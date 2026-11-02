@@ -3,6 +3,8 @@ import {
   isAccountPoolMember,
   normalizedDisplayGroups,
 } from '../types.ts';
+import { argonQuotaDisplay } from '../argonQuota.ts';
+import type { SchedulingGroup } from '../modelCapabilities.ts';
 
 export type RelayStandbyRank =
   | 'PRIMARY'
@@ -18,6 +20,7 @@ export interface RelayCandidateContext {
   excludedIDs: Set<string>;
   servingIDs: Set<string>;
   topRelayAccountIDs: string[];
+  schedulingGroup?: SchedulingGroup;
   candidateMinPercent: number;
 }
 
@@ -61,21 +64,24 @@ function percentOf(buckets: ReturnType<typeof familyBuckets>): number | null {
 export function relayAccountPercent(
   account: AccountInfo,
   snapshot: AccountQuotaSnapshot | undefined,
-  family: 'gemini' | 'claude'
+  family: SchedulingGroup
 ): number | null {
   if (!snapshot || snapshot.isForbidden || snapshot.isError) return null;
   if (family === 'claude' && !isProAccount(account, snapshot)) return null;
+  if (family === 'gemini-argon') {
+    const argon = argonQuotaDisplay(snapshot);
+    if (argon?.state === 'independent' && argon.weekly) return percentOf([argon.weekly]);
+    return argon?.state === 'shared' ? percentOf(familyBuckets(snapshot, 'gemini')) : null;
+  }
   return percentOf(familyBuckets(snapshot, family));
 }
 
 export function relayAccountMinPercent(
   account: AccountInfo,
-  snapshot: AccountQuotaSnapshot | undefined
+  snapshot: AccountQuotaSnapshot | undefined,
+  group?: SchedulingGroup,
 ): number | null {
-  const gemini = relayAccountPercent(account, snapshot, 'gemini');
-  const claude = relayAccountPercent(account, snapshot, 'claude');
-  const values = [gemini, claude].filter((value): value is number => value != null);
-  return values.length > 0 ? Math.min(...values) : null;
+  return group ? relayAccountPercent(account, snapshot, group) : null;
 }
 
 export function relayWeeklyPercent(
@@ -94,7 +100,7 @@ export function relayFiveHourPercent(
 ): number | null {
   if (!snapshot || snapshot.isForbidden || snapshot.isError) return 0;
   const buckets = familyBuckets(snapshot, family, '5h');
-  return buckets.length > 0 ? percentOf(buckets) : relayAccountMinPercent(account, snapshot);
+  return buckets.length > 0 ? percentOf(buckets) : relayAccountMinPercent(account, snapshot, family);
 }
 
 export function isRelayTokenInvalid(
@@ -136,28 +142,24 @@ export function relayCandidateSelectionState(
 
 export function isRelayAccountAvailable(
   account: AccountInfo,
-  snapshot: AccountQuotaSnapshot | undefined
+  snapshot: AccountQuotaSnapshot | undefined,
+  group?: SchedulingGroup,
 ): boolean {
   if (isRelayTokenInvalid(account, snapshot)) return false;
-  if (!snapshot) return true;
-  const percent = relayAccountMinPercent(account, snapshot);
-  return percent == null || percent > 0;
+  const percent = relayAccountMinPercent(account, snapshot, group);
+  return percent != null && percent > 0;
 }
 
 export function relayCandidateRank(
   account: AccountInfo,
   context: RelayCandidateContext,
-  primaryStandbyID: string | null,
-  hasSufficientCandidate: boolean
+  primaryStandbyID: string | null
 ): RelayStandbyRank {
   const snapshot = context.quotas[account.id];
   if (isRelayTokenInvalid(account, snapshot)) return 'INVALID_TOKEN';
   if (!isAccountPoolMember(account, snapshot, context.excludedIDs)) return 'EXCLUDED';
   if (context.servingIDs.has(account.id)) return 'SERVING';
-  const minPercent = relayAccountMinPercent(account, snapshot);
-  const threshold = hasSufficientCandidate ? context.candidateMinPercent : 0;
-  if (minPercent != null && minPercent <= threshold) return 'LOW_QUOTA';
-  if (account.id === primaryStandbyID) return 'PRIMARY';
+  if (context.schedulingGroup && account.id === primaryStandbyID && context.topRelayAccountIDs.includes(account.id)) return 'PRIMARY';
   return 'STANDBY';
 }
 
@@ -165,31 +167,14 @@ export function relayCandidateIDsInPriority(
   candidates: AccountInfo[],
   context: RelayCandidateContext
 ): string[] {
-  const eligible = candidates.filter(
-    (account) =>
-      !context.servingIDs.has(account.id) &&
-      isAccountPoolMember(account, context.quotas[account.id], context.excludedIDs) &&
-      isRelayAccountAvailable(account, context.quotas[account.id])
-  );
-  const healthy = eligible.filter((account) => {
-    const percent = relayAccountMinPercent(account, context.quotas[account.id]);
-    return percent == null || percent > context.candidateMinPercent;
-  });
-  const pool = healthy.length > 0 ? healthy : eligible;
-  const rank = new Map(context.topRelayAccountIDs.map((id, index) => [id, index]));
-  return [...pool]
-    .sort((a, b) => {
-      const rankA = rank.get(a.id) ?? Number.MAX_SAFE_INTEGER;
-      const rankB = rank.get(b.id) ?? Number.MAX_SAFE_INTEGER;
-      if (rankA !== rankB) return rankA - rankB;
-      const weeklyA = relayAccountWeeklyPercentAcrossFamilies(context.quotas[a.id]);
-      const weeklyB = relayAccountWeeklyPercentAcrossFamilies(context.quotas[b.id]);
-      if (weeklyA !== weeklyB) return weeklyB - weeklyA;
-      const fiveA = relayAccountFiveHourPercentAcrossFamilies(a, context.quotas[a.id]);
-      const fiveB = relayAccountFiveHourPercentAcrossFamilies(b, context.quotas[b.id]);
-      return fiveB - fiveA;
-    })
-    .map((account) => account.id);
+  if (!context.schedulingGroup) return [];
+  const selectableIDs = new Set(candidates.filter((account) =>
+    !context.servingIDs.has(account.id) &&
+    !isRelayTokenInvalid(account, context.quotas[account.id]) &&
+    isAccountPoolMember(account, context.quotas[account.id], context.excludedIDs)
+  ).map((account) => account.id));
+  // The RPC already applied group-specific admission and ordering. Absence is not quota exhaustion.
+  return context.topRelayAccountIDs.filter((id) => selectableIDs.has(id));
 }
 
 /**

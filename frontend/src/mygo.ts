@@ -1913,9 +1913,9 @@ export const StudioService = {
   setPrimaryAccount(id: string): Promise<void> {
     return call("StudioService.SetPrimaryAccount", id);
   },
-  /** SetRelayConfig 更新调度池中继策略配置 */
-  setRelayConfig(config: AccountPoolRelayConfig): Promise<void> {
-    return call("StudioService.SetRelayConfig", config);
+  /** SetRelayConfig 按读取时的配置版本更新调度策略，拒绝覆盖已提交的新配置。 */
+  setRelayConfig(config: AccountPoolRelayConfig, expectedRevision: number): Promise<void> {
+    return call("StudioService.SetRelayConfig", config, expectedRevision);
   },
   /** SetWindowBackgroundColor 让窗口及 WebView 的底色跟随前端主题，避免缩放时露出默认底色。 */
   setWindowBackgroundColor(color: string): Promise<void> {

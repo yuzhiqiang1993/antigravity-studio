@@ -3,6 +3,7 @@ import { isMyGo } from 'mygo-runtime';
 import type {
   AppInfo,
   AccountAPIDebugResult,
+  AccountPoolRelayConfig,
   AccountSwitchReport,
   ProviderModelCatalogResult,
   QuotaRefreshResult,
@@ -187,16 +188,13 @@ export const StudioApi = {
   syncHostAccounts: async (): Promise<AccountInfo[]> =>
     ((await StudioService.syncHostAccounts()) as unknown as AccountInfo[]) || [],
 
-  getHostActiveEmails: async (): Promise<{ ide: string; app_cli: string }> => {
-    try {
-      return ((await StudioService.getHostActiveEmails()) as unknown as {
-        ide: string;
-        app_cli: string;
-      }) || { ide: '', app_cli: '' };
-    } catch (err) {
-      console.warn('[IPC] getHostActiveEmails fallback:', err);
-      return { ide: '', app_cli: '' };
+  getHostActiveEmails: async (): Promise<Record<string, string>> => {
+    const emails = await StudioService.getHostActiveEmails();
+    if (!emails || typeof emails !== 'object' || Array.isArray(emails) ||
+        Object.values(emails).some((email) => typeof email !== 'string')) {
+      throw new Error('StudioService.GetHostActiveEmails: expected a host email map');
     }
+    return emails;
   },
 
   refreshQuotas: (): Promise<Record<string, QuotaRefreshResult>> => StudioService.refreshQuotas(),
@@ -1016,8 +1014,11 @@ export const StudioApi = {
     }
   },
 
-  setRelayConfig: async (config: any): Promise<void> => {
-    await StudioService.setRelayConfig(config);
+  setRelayConfig: async (config: AccountPoolRelayConfig, expectedRevision: number): Promise<void> => {
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+      throw new Error('SetRelayConfig requires an explicit non-negative expectedRevision');
+    }
+    await StudioService.setRelayConfig(config, expectedRevision);
   },
 
   getAvailableClaudeModels: async () => {

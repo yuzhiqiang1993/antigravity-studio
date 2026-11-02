@@ -17,7 +17,7 @@ export interface ModelState {
   fetchConfig: () => Promise<void>;
   fetchModels: () => Promise<void>;
   saveConfig: (cfg: AppConfig) => Promise<void>;
-  /** 直接采用后端推送或已持久化的最新配置（不触发额外 RPC） */
+  /** 按配置版本归并后端推送或已持久化的快照（不触发额外 RPC） */
   applyConfig: (cfg: AppConfig) => void;
   /** 本地乐观补丁，用于开关类操作的即时 UI 反馈 */
   patchConfig: (patch: Partial<AppConfig>) => void;
@@ -48,10 +48,7 @@ export const useModelStore = create<ModelState>()((set, get) => ({
   fetchConfig: async () => {
     try {
       const config = await StudioApi.getConfig();
-      set({
-        config,
-        rawJson: JSON.stringify(config, null, 2),
-      });
+      get().applyConfig(config);
     } catch (e) {
       console.error('[useModelStore] fetchConfig error:', e);
     }
@@ -73,9 +70,9 @@ export const useModelStore = create<ModelState>()((set, get) => ({
 
   applyConfig: (cfg: AppConfig) => {
     if (!cfg) return;
-    set({
-      config: cfg,
-      rawJson: JSON.stringify(cfg, null, 2),
+    set((state) => {
+      if ((cfg.config_revision ?? 0) < (state.config?.config_revision ?? 0)) return state;
+      return { config: cfg, rawJson: JSON.stringify(cfg, null, 2) };
     });
   },
 

@@ -85,7 +85,9 @@ export function calculateDisplayAccounts(
   modelTab: AccountModelTab,
   nowEpochSeconds: number = Math.floor(Date.now() / 1000),
   options?: {
-    /** 宿主真实登录邮箱（来自 HostDetailedStatus.active_email） */
+    /** 已解析的运行中/宽限期宿主邮箱；显式空列表不采用旧主号或合并邮箱兜底。 */
+    activeHostEmails?: string[];
+    /** 旧调用方兼容字段；新调用方使用 activeHostEmails。 */
     ideActiveEmail?: string | null;
     appCliActiveEmail?: string | null;
     /** 兜底主号账号 ID（无显式宿主登录时与卡片徽章保持一致置顶） */
@@ -134,15 +136,15 @@ export function calculateDisplayAccounts(
     });
   };
 
-  const ideActiveEmail = (options?.ideActiveEmail || '').trim().toLowerCase();
-  const appCliActiveEmail = (options?.appCliActiveEmail || '').trim().toLowerCase();
-  const fallbackHostAccountId = options?.fallbackHostAccountId ?? null;
+  const activeHostEmails = new Set((options?.activeHostEmails ?? [options?.ideActiveEmail, options?.appCliActiveEmail])
+    .map((email) => (email || '').trim().toLowerCase()).filter(Boolean));
+  const fallbackHostAccountId = options?.activeHostEmails === undefined ? options?.fallbackHostAccountId ?? null : null;
 
   // ── 3. 固定优先级只看真实登录与活跃会话，不依赖调度策略 ──
   const activityRank = (acc: AccountInfo): number => {
     if (!pinActive) return 2;
     const email = (acc.profile?.email || '').trim().toLowerCase();
-    if (email && (email === ideActiveEmail || email === appCliActiveEmail)) return 0;
+    if (email && activeHostEmails.has(email)) return 0;
     if (fallbackHostAccountId && acc.id === fallbackHostAccountId) return 0;
     return currentlyActiveAccountIds.has(acc.id) ? 1 : 2;
   };

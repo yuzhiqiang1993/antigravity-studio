@@ -28,7 +28,7 @@ func TestArgonDashboardBackupPreview(t *testing.T) {
 	if err := svc.accountStore.SaveQuotaSnapshot("backup", snap); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.SetRelayConfig(model.AccountPoolRelayConfig{Enabled: true, Strategy: model.StrategyFailoverRelay, CandidateMinPercent: 5}); err != nil {
+	if err := svc.SetRelayConfig(model.AccountPoolRelayConfig{Enabled: true, Strategy: model.StrategyFailoverRelay, CandidateMinPercent: 5}, svc.GetConfig().ConfigRevision); err != nil {
 		t.Fatal(err)
 	}
 	// Recovery may already assign the backup; reset only runtime assignments so

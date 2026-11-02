@@ -55,6 +55,8 @@ export interface AccountState {
 }
 
 export const useAccountStore = create<AccountState>()((set, get) => {
+  let accountsRequest = 0;
+  let accountListVersion = 0;
   let quotaReadTask: Promise<void> | null = null;
   let refreshAllTask: Promise<Record<string, QuotaRefreshResult>> | null = null;
   const accountTasks = new Map<string, Promise<QuotaRefreshResult>>();
@@ -156,15 +158,17 @@ export const useAccountStore = create<AccountState>()((set, get) => {
     anomalyAccount: null,
 
     fetchAccounts: async () => {
+      const request = ++accountsRequest;
+      const version = accountListVersion;
       set({ loading: true });
       try {
         const accounts = await StudioApi.getAccounts();
-        set({ accounts });
+        if (request === accountsRequest && version === accountListVersion) set({ accounts });
       } catch (error) {
         // 读取失败保留已有账号，不把传输错误当作空快照。
         console.error('[useAccountStore] fetchAccounts error:', error);
       } finally {
-        set({ loading: false });
+        if (request === accountsRequest) set({ loading: false });
       }
     },
 
@@ -185,6 +189,7 @@ export const useAccountStore = create<AccountState>()((set, get) => {
     },
 
     applyAccountList: (accounts) => {
+      accountListVersion++;
       set({ accounts });
     },
 

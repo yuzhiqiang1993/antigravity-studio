@@ -13,6 +13,8 @@ const RECENT_LOG_LIMIT = 20;
 let recentLogsRequest = 0;
 // Both snapshot endpoints write hosts; only the latest-started request may commit them.
 let hostsRequest = 0;
+let sessionsRequest = 0;
+let sessionsVersion = 0;
 const hostProxyOperations = new Set<string>();
 
 function hostProxyKey(hostType: string): string {
@@ -82,6 +84,19 @@ function activeSessionTracksEqual(a: ActiveSessionTrack[], b: ActiveSessionTrack
       x.sourceHost !== y.sourceHost ||
       x.modelId !== y.modelId ||
       x.accountEmail !== y.accountEmail ||
+      x.account_id !== y.account_id ||
+      x.is_official !== y.is_official ||
+      x.isRelayed !== y.isRelayed ||
+      x.requested_model_id !== y.requested_model_id ||
+      x.runtime_model_id !== y.runtime_model_id ||
+      x.upstream_model_id !== y.upstream_model_id ||
+      x.response_model_id !== y.response_model_id ||
+      x.routing_strategy !== y.routing_strategy ||
+      x.decision_reason !== y.decision_reason ||
+      x.host_account_email !== y.host_account_email ||
+      x.provider_name !== y.provider_name ||
+      x.status_code !== y.status_code ||
+      x.scheduling_group !== y.scheduling_group ||
       x.phase !== y.phase ||
       x.flow_phase !== y.flow_phase ||
       x.elapsed_seconds !== y.elapsed_seconds ||
@@ -127,6 +142,7 @@ export interface OverviewState {
   restartProxy: (desiredPort: number) => Promise<number>;
   setLatestEvent: (event: any) => void;
 
+  /** 事件入口；RPC 快照统一通过 fetchOverviewData 归并。 */
   setActiveSessions: (sessions: ActiveSessionTrack[]) => void;
 }
 
@@ -154,12 +170,14 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
 
   fetchOverviewData: async () => {
     const request = ++hostsRequest;
+    const sessionRequest = ++sessionsRequest;
+    const version = sessionsVersion;
     try {
       const data = await StudioApi.getOverviewData();
       if (!data) throw new Error('StudioService.GetOverviewData: no overview data returned');
-      // Session updates are independent of host freshness and host payload validation.
+      // Host-only reads stay independent; a newer session read or event invalidates this snapshot.
       const sessions = data.topology_sessions ?? data.active_sessions;
-      if (Array.isArray(sessions)) {
+      if (sessionRequest === sessionsRequest && version === sessionsVersion && Array.isArray(sessions)) {
         const nextSessions = sessions.map(mapSessionToTrack);
         set((state) =>
           activeSessionTracksEqual(state.activeSessions, nextSessions)
@@ -350,6 +368,7 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
   setLatestEvent: (event: any) => {
     if (!event) return;
     if (Array.isArray(event)) {
+      sessionsVersion++;
       const nextSessions = event.map(mapSessionToTrack);
       set((state) =>
         activeSessionTracksEqual(state.activeSessions, nextSessions)
@@ -357,6 +376,7 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
           : { activeSessions: nextSessions }
       );
     } else if (event.sessions && Array.isArray(event.sessions)) {
+      sessionsVersion++;
       const nextSessions = event.sessions.map(mapSessionToTrack);
       set((state) => ({
         latestEvent: event,
@@ -370,6 +390,8 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
   },
 
   setActiveSessions: (activeSessions) => {
+    // Even a deduplicated/empty event must invalidate older RPC snapshots.
+    sessionsVersion++;
     const nextSessions = (activeSessions ?? []).map(mapSessionToTrack);
     set((state) =>
       activeSessionTracksEqual(state.activeSessions, nextSessions)

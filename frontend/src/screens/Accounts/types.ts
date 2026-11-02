@@ -36,7 +36,7 @@ export const AccountModelTab = {
   CLAUDE: 'CLAUDE' as AccountModelTab,
 };
 
-export function modelTabFamilyKey(tab: AccountModelTab): string {
+export function modelTabFamilyKey(tab: AccountModelTab): 'gemini' | 'claude' {
   return tab === 'GEMINI' ? 'gemini' : 'claude';
 }
 
@@ -122,6 +122,7 @@ export interface AccountCardUiModel {
   proxyConfig?: AccountProxyConfig | null;
   geminiStatus: ModelAvailabilityStatus;
   status: AccountStatus;
+  has_usable_credential: boolean;
   lastErrorMessage?: string | null;
   proChannelTier: AccountProChannelTier;
   isPinned?: boolean;
@@ -204,6 +205,7 @@ export function toUiModel(account: AccountInfo): AccountCardUiModel {
     proxyConfig: account.proxy_config as AccountProxyConfig | null | undefined,
     geminiStatus: normalizeAvailability(account.gemini_status),
     status,
+    has_usable_credential: account.has_usable_credential === true,
     lastErrorMessage: account.last_error_message,
     proChannelTier,
     isPinned: account.is_pinned,
@@ -932,8 +934,10 @@ export interface AccountCardState {
   isIdeActive?: boolean;
   isAppCliActive?: boolean;
   isAppActive?: boolean;
+  activeSessions?: Record<string, unknown>[];
   relayByGroup?: Partial<Record<SchedulingGroup, {
     isServing: boolean;
+    servingStrategies?: AccountPoolRelayStrategy[];
     suspendedBadgeLabel?: string;
     suspendedTooltip?: string;
   }>>;

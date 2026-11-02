@@ -21,7 +21,8 @@ import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from '.
 import { calculateAccountDiagnosis } from './displaySorter';
 import { claudeModelVersions } from './claudeModelVersions';
 import { argonQuotaDisplay } from './argonQuota';
-import { accountCapabilities, type SchedulingGroup } from './modelCapabilities';
+import { accountCapabilities, runtimeSchedulingGroup, type SchedulingGroup } from './modelCapabilities';
+import { accountSessionStrategy, isWorkingAccountSession } from './accountActivity';
 import { resolveAccountModelAvailability, type AccountModelAvailability } from './accountModelAvailability';
 import { RefreshIcon, MoreVertIcon } from '../../components/icons/StudioIcons';
 import repeat from 'react-useanimations/lib/repeat';
@@ -1060,8 +1061,6 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   const isAppCliActive = state.isAppCliActive ?? false;
   const isAppActive = state.isAppActive ?? false;
   const isSwitching = state.isSwitching ?? false;
-  const strategy = state.strategy ?? null;
-  const isInPool = state.isInPool ?? false;
   const isRefreshing = state.isRefreshing ?? false;
 
   const refreshFeedback: AccountOperationFeedback | null = state.refreshFeedback ?? null;
@@ -1080,25 +1079,35 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   const isServingNow = isServingInCurrentTab(state);
   const beamCount = accountMarqueeBeamCount(state);
   const currentFamily = state.modelTab === 'GEMINI' ? 'gemini' : 'claude';
+  const activeSessions = (state.activeSessions ?? []).filter(isWorkingAccountSession);
+  const sessionLabels = (sessions: typeof activeSessions): [string, string][] => sessions.map((session) =>
+    [String(session.session_id || session.id || ''), String(session.title || session.session_id || session.id || '')]);
+  const effectiveBoundCount = activeSessions.filter((session) => accountSessionStrategy(session) === 'STICKY_SESSION').length;
   const relayBadges = (group: SchedulingGroup, active: boolean) => {
     const status = state.relayByGroup?.[group];
-    if (!status || (strategy !== 'FAILOVER_RELAY' && strategy !== 'RESET_FIRST')) return null;
+    const sessions = activeSessions.filter((session) => runtimeSchedulingGroup(session) === group);
+    const servingStrategies = active && status?.isServing ? status.servingStrategies ?? [] : [];
+    const roundRobin = active && sessions.some((session) => accountSessionStrategy(session) === 'ROUND_ROBIN');
+    const stickySessions = active ? sessionLabels(sessions.filter((session) => accountSessionStrategy(session) === 'STICKY_SESSION')) : [];
+    const suspended = status?.suspendedBadgeLabel && status.suspendedTooltip;
+    if (!suspended && servingStrategies.length === 0 && !roundRobin && stickySessions.length === 0) return null;
     return (
       <>
-        {status.suspendedBadgeLabel && status.suspendedTooltip && (
+        {status?.suspendedBadgeLabel && status.suspendedTooltip && (
           <SuspendedBadge label={status.suspendedBadgeLabel} tooltip={status.suspendedTooltip} isDark={isDark} />
         )}
-        {active && status.isServing && (strategy === 'FAILOVER_RELAY'
-          ? <RelayServingBadge isDark={isDark} />
-          : <ExpiringServingBadge isDark={isDark} />)}
+        {servingStrategies.includes('FAILOVER_RELAY') && <RelayServingBadge isDark={isDark} />}
+        {servingStrategies.includes('RESET_FIRST') && <ExpiringServingBadge isDark={isDark} />}
+        {roundRobin && <RoundRobinPoolBadge isDark={isDark} />}
+        {stickySessions.length > 0 && (
+          <SessionBoundBadge boundSessions={stickySessions} boundSessionCount={stickySessions.length}
+            isDark={isDark} onNavigateToSession={actions.onNavigateToSession} />
+        )}
       </>
     );
   };
-  const isEffectiveRoundRobin = strategy === 'ROUND_ROBIN';
-  const isEffectiveSticky = strategy === 'STICKY_SESSION';
-
-  const boundSessions = state.boundSessions ?? [];
-  const effectiveBoundCount = boundSessions.length > 0 ? boundSessions.length : (state.boundSessionCount ?? 0);
+  const currentRuntimeBadges = relayBadges(currentFamily,
+    currentFamily === 'gemini' ? effectiveGeminiActive(state) : effectiveClaudeActive(state));
 
   // 订阅层级：以配额快照的付费计划 (paidTier) 为准；无快照时不显示徽章。
   const tier = useMemo(() => resolveAccountTier(quotaSnapshot), [quotaSnapshot]);
@@ -1108,13 +1117,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   const isSelected = isServingNow;
 
   const proxy = account.proxyConfig;
-  const hasRuntimeBadges =
-    state.relayByGroup?.[currentFamily]?.suspendedBadgeLabel ||
-    (isServingNow && isEffectiveRoundRobin && isInPool) ||
-    (isServingNow && isEffectiveSticky && effectiveBoundCount > 0) ||
-    state.relayByGroup?.[currentFamily]?.isServing ||
-    isProxyValid(proxy) ||
-    anomaly != null;
+  const hasRuntimeBadges = currentRuntimeBadges || isProxyValid(proxy) || anomaly != null;
 
   const displayEmail = isPrivacyMode ? maskEmail(account.email) : account.email;
   const groups = useMemo(() => normalizedDisplayGroups(quotaSnapshot), [quotaSnapshot]);
@@ -1311,18 +1314,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         headerTrailing={
           hasRuntimeBadges ? (
             <>
-              {relayBadges(currentFamily, currentFamily === 'gemini' ? effectiveGeminiActive(state) : effectiveClaudeActive(state))}
-              {isServingNow && isEffectiveRoundRobin && isInPool && (
-                <RoundRobinPoolBadge isDark={isDark} />
-              )}
-              {isServingNow && isEffectiveSticky && effectiveBoundCount > 0 && (
-                <SessionBoundBadge
-                  boundSessions={boundSessions}
-                  boundSessionCount={effectiveBoundCount}
-                  isDark={isDark}
-                  onNavigateToSession={actions.onNavigateToSession}
-                />
-              )}
+              {currentRuntimeBadges}
               {isProxyValid(proxy) && proxy && (
                 <ProxyConfigBadge
                   protocol={proxy.protocol}
@@ -1656,7 +1648,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
               <span>{proxy.protocol}:{proxy.port}</span>
             </button>
           )}
-          {isServingNow && isEffectiveSticky && effectiveBoundCount > 0 && (
+          {isServingNow && effectiveBoundCount > 0 && (
             <span className="text-[var(--studio-text-secondary)]">
               {effectiveBoundCount} 会话
             </span>

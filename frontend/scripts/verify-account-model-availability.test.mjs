@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { resolveAccountModelAvailability as resolve } from '../src/screens/Accounts/accountModelAvailability.ts';
+import { toUiModel } from '../src/screens/Accounts/types.ts';
 
 const now = 1_800_000_000;
 const account = {
   id: 'a', email: 'a@example.test', name: 'A', tier: 'PRO', status: 'ACTIVE',
   claudeStatus: 'UNTESTED', geminiStatus: 'UNTESTED', tags: [], lastUpdated: 0,
-  weight: 0, proChannelTier: 'COMMERCIAL_PAID',
+  weight: 0, proChannelTier: 'COMMERCIAL_PAID', has_usable_credential: true,
 };
 const quota = (id, percentage = 80, extra = {}) => ({
   id, displayName: id, window: 'weekly', percentage, remainingFraction: percentage / 100,
@@ -26,6 +27,25 @@ const available = { state: 'available', reason: 'available' };
 const exhausted = { state: 'unavailable', reason: 'exhausted' };
 const disabled = { state: 'unavailable', reason: 'disabled' };
 const error = { state: 'error', reason: 'account-error' };
+
+test('UI projection preserves authoritative credential usability without copying credentials', () => {
+  const value = snapshot([pool('gemini'), pool('claude'), pool('gemini-argon')], [argonModel]);
+  for (const flags of [
+    { has_usable_credential: true, has_refresh_token: true },
+    { has_usable_credential: true, has_refresh_token: false },
+    { has_usable_credential: false, has_refresh_token: true },
+    { has_usable_credential: false },
+    {},
+  ]) {
+    const card = toUiModel({ id: 'a', status: 'ACTIVE', ...flags, tokens: { refresh_token: 'fake-stale-token' } });
+    assert.equal(card.has_usable_credential, flags.has_usable_credential === true);
+    assert.equal('tokens' in card, false);
+    for (const group of ['gemini', 'claude', 'gemini-argon']) {
+      assert.deepEqual(resolve(card, value, group, false, now), flags.has_usable_credential === true ? available : error);
+      assert.deepEqual(resolve(card, value, group, true, now), { state: 'active', reason: 'using' });
+    }
+  }
+});
 
 test('absent data and historical AVAILABLE do not prove permission or quota', () => {
   for (const group of ['gemini', 'gemini-argon', 'claude']) {
