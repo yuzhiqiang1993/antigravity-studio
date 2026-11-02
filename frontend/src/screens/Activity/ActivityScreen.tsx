@@ -132,23 +132,66 @@ function resolveStrategyBadge(
 
 
 
-/** 端点视觉样式（1:1 对齐 CMP `ActivityEndpointBadge` 的分类着色与图标）。 */
+/** 端点视觉样式（分类语义轻着色与图标，提升扫视识别度，完美适配当前主题色）。 */
 const ENDPOINT_VISUAL_STYLES: Record<
   ActivityEndpointVisualCategory,
   { icon: LucideIcon; className: string; bold?: boolean }
 > = {
-  compression_task: { icon: Minimize2, className: MUTED_BADGE_CLASS, bold: true },
-  title_generation: { icon: Wand2, className: MUTED_BADGE_CLASS, bold: true },
-  terminal_classifier: { icon: Braces, className: MUTED_BADGE_CLASS, bold: true },
-  web_search: { icon: Globe, className: MUTED_BADGE_CLASS, bold: true },
-  command_exec: { icon: Terminal, className: MUTED_BADGE_CLASS },
-  code_edit: { icon: Pencil, className: MUTED_BADGE_CLASS },
-  code_search: { icon: Search, className: MUTED_BADGE_CLASS },
-  file_read: { icon: FileText, className: MUTED_BADGE_CLASS },
-  subagent: { icon: Bot, className: MUTED_BADGE_CLASS },
-  custom_tool: { icon: Puzzle, className: MUTED_BADGE_CLASS },
-  ai_chat: { icon: MessageSquare, className: MUTED_BADGE_CLASS, bold: true },
-  default: { icon: Globe, className: MUTED_BADGE_CLASS },
+  compression_task: {
+    icon: Minimize2,
+    className: 'bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300 border-teal-200/80 dark:border-teal-800/60',
+    bold: true,
+  },
+  title_generation: {
+    icon: Wand2,
+    className: 'bg-purple-50 dark:bg-purple-950/40 text-purple-800 dark:text-purple-300 border-purple-200/80 dark:border-purple-800/60',
+    bold: true,
+  },
+  terminal_classifier: {
+    icon: Braces,
+    className: 'bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_70%,transparent)] text-[var(--studio-text-primary)] border-[var(--md-sys-color-outline-variant)]',
+    bold: true,
+  },
+  web_search: {
+    icon: Globe,
+    className: 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-300 border-indigo-200/80 dark:border-indigo-800/60',
+    bold: true,
+  },
+  command_exec: {
+    icon: Terminal,
+    className: 'bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_70%,transparent)] text-[var(--studio-text-primary)] border-[var(--md-sys-color-outline-variant)]',
+    bold: true,
+  },
+  code_edit: {
+    icon: Pencil,
+    className: 'bg-[color-mix(in_srgb,var(--md-sys-color-tertiary-container)_30%,var(--md-sys-color-surface))] text-[var(--md-sys-color-on-tertiary-container,#7C2D12)] border-[color-mix(in_srgb,var(--md-sys-color-tertiary)_30%,transparent)]',
+  },
+  code_search: {
+    icon: Search,
+    className: 'bg-[color-mix(in_srgb,var(--md-sys-color-tertiary-container)_30%,var(--md-sys-color-surface))] text-[var(--md-sys-color-on-tertiary-container,#7C2D12)] border-[color-mix(in_srgb,var(--md-sys-color-tertiary)_30%,transparent)]',
+  },
+  file_read: {
+    icon: FileText,
+    className: 'bg-[color-mix(in_srgb,var(--md-sys-color-tertiary-container)_30%,var(--md-sys-color-surface))] text-[var(--md-sys-color-on-tertiary-container,#7C2D12)] border-[color-mix(in_srgb,var(--md-sys-color-tertiary)_30%,transparent)]',
+  },
+  subagent: {
+    icon: Bot,
+    className: 'bg-fuchsia-50 dark:bg-fuchsia-950/40 text-fuchsia-800 dark:text-fuchsia-300 border-fuchsia-200/80 dark:border-fuchsia-800/60',
+    bold: true,
+  },
+  custom_tool: {
+    icon: Puzzle,
+    className: 'bg-[color-mix(in_srgb,var(--md-sys-color-tertiary-container)_30%,var(--md-sys-color-surface))] text-[var(--md-sys-color-on-tertiary-container,#7C2D12)] border-[color-mix(in_srgb,var(--md-sys-color-tertiary)_30%,transparent)]',
+  },
+  ai_chat: {
+    icon: MessageSquare,
+    className: 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,var(--md-sys-color-surface))] text-[var(--studio-text-accent)] border-[color-mix(in_srgb,var(--md-sys-color-primary)_25%,transparent)]',
+    bold: true,
+  },
+  default: {
+    icon: Globe,
+    className: 'bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_70%,transparent)] text-[var(--studio-text-primary)] border-[var(--md-sys-color-outline-variant)]',
+  },
 };
 
 function EndpointBadge({
@@ -162,18 +205,18 @@ function EndpointBadge({
   retryCount?: number;
   retryLabel?: string;
 }) {
-  const style = ENDPOINT_VISUAL_STYLES[category];
+  const style = ENDPOINT_VISUAL_STYLES[category] || ENDPOINT_VISUAL_STYLES.default;
   const Icon = style.icon;
   return (
     <div className="flex items-center gap-1.5 shrink-0">
       <span
-        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] ${style.bold ? 'font-bold' : 'font-semibold'} ${style.className}`}
+        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md border text-xs ${style.bold ? 'font-bold' : 'font-semibold'} ${style.className}`}
       >
-        <Icon size={12} />
+        <Icon size={12.5} />
         {label}
       </span>
       {(retryCount ?? 0) > 0 && (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold bg-teal-50 text-teal-700 border-teal-200">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs font-bold bg-teal-50 text-teal-800 border-teal-300 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-700">
           <RefreshCw size={12} />
           {retryLabel ?? `重试 ${retryCount}`}
         </span>
@@ -422,12 +465,7 @@ const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
                   events.onClick?.(e);
                   onClearLogs();
                 }}
-                className="flex h-[32px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
-                style={{
-                  borderColor: "var(--md-sys-color-outline-variant, #CBD5E1)",
-                  backgroundColor: "var(--md-sys-color-surface, #FFFFFF)",
-                  color: "var(--studio-text-secondary, #334155)",
-                }}
+                className="flex h-[32px] items-center gap-1.5 rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)] px-2.5 text-xs font-medium transition-colors hover:bg-[var(--md-sys-color-surface-variant)] cursor-pointer"
               >
                 {animatedIcon}
                 <span>{(s as any).activityClearLogsButton || "清空全部日志"}</span>
@@ -439,10 +477,10 @@ const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
 
           {/* 保留天数说明 */}
           <span
-            className="flex shrink-0 items-center gap-1.5 text-[11px] text-[var(--studio-text-muted)]"
+            className="flex shrink-0 items-center gap-1.5 text-xs text-[var(--studio-text-secondary)]"
             title={s.activityRetentionHint}
           >
-            <Clock size={12} />
+            <Clock size={13} className="text-[var(--studio-text-muted)]" />
             {retentionHint}
           </span>
         </div>
@@ -487,27 +525,23 @@ const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
 
           {/* 搜索框 */}
           <div
-            className="flex h-[32px] flex-1 max-w-[340px] items-center gap-2 rounded-lg border px-2.5 transition-colors focus-within:border-[var(--md-sys-color-primary)]"
-            style={{
-              borderColor: "var(--md-sys-color-outline-variant, #CBD5E1)",
-              backgroundColor: "var(--md-sys-color-surface, #FFFFFF)",
-            }}
+            className="flex h-[32px] flex-1 max-w-[340px] items-center gap-2 rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-2.5 transition-colors focus-within:border-[var(--md-sys-color-primary)]"
           >
-            <Search size={13} className="shrink-0 text-[var(--studio-text-muted,#64748B)]" />
+            <Search size={14} className="shrink-0 text-[var(--studio-text-secondary)]" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => onSearchTermChange(e.target.value)}
               placeholder={(s as any).activitySearchPlaceholder || "搜索接口、模型、账号或错误..."}
-              className="flex-1 min-w-0 bg-transparent text-xs outline-none text-[var(--studio-text-primary,#0F172A)] placeholder:text-[var(--studio-text-muted,#94A3B8)]"
+              className="flex-1 min-w-0 bg-transparent text-[13px] font-medium outline-none text-[var(--studio-text-primary)] placeholder:text-[var(--studio-text-muted)]"
             />
             {searchTerm !== "" && (
               <button
                 type="button"
                 onClick={() => onSearchTermChange("")}
-                className="rounded p-0.5 opacity-60 transition-opacity hover:opacity-100 cursor-pointer"
+                className="rounded p-0.5 text-[var(--studio-text-muted)] hover:text-[var(--studio-text-primary)] transition-colors cursor-pointer"
               >
-                <X size={12} />
+                <X size={13} />
               </button>
             )}
           </div>
@@ -519,77 +553,77 @@ const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
           <div
             onClick={onOpenLatencyStats}
             title={(s as any).activityMetricLatencyDrillTitle || "点击查看模型延迟统计下钻"}
-            className="group flex items-center gap-2.5 px-3 py-1.5 rounded-lg cursor-pointer bg-[var(--md-sys-color-surface-container-low,#F8FAFC)]/70 dark:bg-white/5 border border-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 hover:border-[var(--md-sys-color-primary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_6%,var(--md-sys-color-surface))] transition-all text-xs shadow-2xs"
+            className="group flex items-center gap-2.5 px-3 py-1.5 rounded-lg cursor-pointer bg-[var(--md-sys-color-surface-container-low)] border border-[var(--md-sys-color-outline-variant)] hover:border-[var(--md-sys-color-primary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,var(--md-sys-color-surface))] transition-all text-xs shadow-2xs"
           >
             {/* 首字耗时 */}
-            <div className="flex items-center gap-1">
-              <Zap size={12} className="text-amber-500 shrink-0" />
-              <span className="text-[var(--studio-text-secondary,#475569)] text-[11px]">
+            <div className="flex items-center gap-1.5">
+              <Zap size={13} className="text-amber-500 shrink-0" />
+              <span className="text-[var(--studio-text-secondary)] font-medium text-xs">
                 {(s as any).activityMetricFirstToken || "首字"}
               </span>
-              <span className="font-mono font-semibold text-[var(--studio-text-primary,#0F172A)]">
+              <span className="font-mono font-bold text-xs text-[var(--studio-text-primary)]">
                 {ttftSplit ? `${ttftSplit.value}${ttftSplit.unit}` : "--"}
               </span>
             </div>
 
-            <span className="w-px h-2.5 bg-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 shrink-0" />
+            <span className="w-px h-3 bg-[var(--md-sys-color-outline-variant)] shrink-0" />
 
             {/* 输出速率 */}
-            <div className="flex items-center gap-1">
-              <span className="text-[var(--studio-text-secondary,#475569)] text-[11px]">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[var(--studio-text-secondary)] font-medium text-xs">
                 {(s as any).activityMetricTps || "速率"}
               </span>
               <div className="flex items-baseline gap-0.5">
-                <span className="font-mono font-semibold text-[var(--studio-text-primary,#0F172A)]">
+                <span className="font-mono font-bold text-xs text-[var(--studio-text-primary)]">
                   {tpsValue != null ? `${Math.round(tpsValue * 10) / 10}` : "--"}
                 </span>
                 {tpsValue != null && (
-                  <span className="font-mono text-[10px] text-[var(--studio-text-muted,#94A3B8)]">t/s</span>
+                  <span className="font-mono text-[11.5px] text-[var(--studio-text-muted)]">t/s</span>
                 )}
               </div>
               {e2eTps != null && (
-                <span className="text-[9px] font-mono font-bold px-1 py-0.2 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[var(--md-sys-color-surface-variant)] text-[var(--studio-text-secondary)]">
                   E2E
                 </span>
               )}
             </div>
 
-            <span className="w-px h-2.5 bg-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 shrink-0" />
+            <span className="w-px h-3 bg-[var(--md-sys-color-outline-variant)] shrink-0" />
 
             {/* 会话耗时 */}
-            <div className="flex items-center gap-1">
-              <span className="text-[var(--studio-text-secondary,#475569)] text-[11px]">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[var(--studio-text-secondary)] font-medium text-xs">
                 {(s as any).activityMetricDuration || "耗时"}
               </span>
-              <span className="font-mono font-semibold text-[var(--studio-text-primary,#0F172A)]">
+              <span className="font-mono font-bold text-xs text-[var(--studio-text-primary)]">
                 {durationSplit ? `${durationSplit.value}${durationSplit.unit}` : "--"}
               </span>
             </div>
 
             {/* 下钻箭头 */}
             <ArrowUpRight
-              size={12}
-              className="text-[var(--studio-text-muted,#94A3B8)] group-hover:text-[var(--studio-text-accent)] transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0"
+              size={13}
+              className="text-[var(--studio-text-muted)] group-hover:text-[var(--studio-text-accent)] transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0"
             />
           </div>
 
           {/* 细竖分割线 */}
-          <div className="h-3.5 w-px bg-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 shrink-0" />
+          <div className="h-3.5 w-px bg-[var(--md-sys-color-outline-variant)]/60 shrink-0" />
 
           {/* 缓存命中率 */}
           <div
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--md-sys-color-surface-container-low,#F8FAFC)]/40 dark:bg-white/5 border border-[var(--md-sys-color-outline-variant,#CBD5E1)]/40 text-xs shrink-0"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--md-sys-color-surface-container-low)] border border-[var(--md-sys-color-outline-variant)] text-xs shrink-0"
             title={(s as any).activityMetricCacheHitTooltip || "缓存读取占总输入的比例（含缓存写入）"}
           >
-            <Database size={12} className="text-emerald-500 shrink-0" />
-            <span className="text-[var(--studio-text-secondary,#475569)] text-[11px]">
+            <Database size={13} className="text-emerald-500 shrink-0" />
+            <span className="text-[var(--studio-text-secondary)] font-medium text-xs">
               {(s as any).activityMetricCacheHit || "缓存"}
             </span>
-            <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+            <span className="font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400">
               {cacheAvailable ? `${stats.cache_hit_rate.toFixed(1)}%` : "--"}
             </span>
             {cacheAvailable && (
-              <span className="hidden xl:inline font-mono text-[10.5px] text-[var(--studio-text-muted,#94A3B8)]">
+              <span className="hidden xl:inline font-mono text-[11.5px] text-[var(--studio-text-muted)]">
                 ({stats.cache_samples}次)
               </span>
             )}
@@ -1100,20 +1134,19 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
             const tokenTotal = activityTotalTokens(log);
             const cost = activityCost(log, language === 'en-US');
 
-            // 状态语义 1:1 对齐 CMP ActivityLogRow：
-            // 3xx/4xx 徽章 warning；5xx error；取消态中性。
+            // 状态语义 1:1 对齐 CMP ActivityLogRow，适配主题系统
             const code = log.status_code || 0;
             const isCancelled = log.error_source === 'REQUEST_CANCELLED';
             const isZero = code === 0 && !isCancelled;
             const statusClass = isCancelled
-              ? 'bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+              ? 'bg-[var(--md-sys-color-surface-variant)] text-[var(--studio-text-secondary)] border-[var(--md-sys-color-outline-variant)]'
               : isZero
-                ? 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400 border-sky-200 dark:border-sky-800/60'
+                ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_35%,var(--md-sys-color-surface))] text-[var(--studio-text-accent)] border-[color-mix(in_srgb,var(--md-sys-color-primary)_40%,transparent)]'
                 : code < 300
-                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/60'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800/80'
                   : code < 500
-                    ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/60'
-                    : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800/60';
+                    ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300 border-amber-300 dark:border-amber-800/80'
+                    : 'bg-[color-mix(in_srgb,var(--md-sys-color-error-container)_45%,var(--md-sys-color-surface))] text-[var(--md-sys-color-error)] border-[color-mix(in_srgb,var(--md-sys-color-error)_45%,transparent)]';
             const en = language === 'en-US';
             const statusText = isZero ? (en ? 'Pending' : '请求中') : isCancelled ? (en ? 'Cancelled' : '请求已取消') : String(code);
 
@@ -1134,12 +1167,12 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
             const clientInfo = classifyClientSource(log.client_source);
             const ClientIcon = clientSourceIcon(clientInfo.kind);
             const firstTokenMs = activityFirstOutputMs(log);
-            const firstTone = firstTokenMs === null || firstTokenMs === 0 ? 'text-[var(--studio-text-secondary,#64748B)]'
-              : firstTokenMs <= 2000 ? 'text-emerald-600 dark:text-emerald-400'
-                : firstTokenMs <= 5000 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400';
-            const durationTone = log.duration_ms <= 0 ? 'text-[var(--studio-text-secondary,#64748B)]'
-              : log.duration_ms <= 5000 ? 'text-[var(--studio-text-primary,#0F172A)]'
-                : log.duration_ms <= 15000 ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400';
+            const firstTone = firstTokenMs === null || firstTokenMs === 0 ? 'text-[var(--studio-text-muted)]'
+              : firstTokenMs <= 2000 ? 'text-emerald-700 dark:text-emerald-400'
+                : firstTokenMs <= 5000 ? 'text-amber-700 dark:text-amber-400' : 'text-rose-700 dark:text-rose-400';
+            const durationTone = log.duration_ms <= 0 ? 'text-[var(--studio-text-muted)]'
+              : log.duration_ms <= 5000 ? 'text-[var(--studio-text-primary)]'
+                : log.duration_ms <= 15000 ? 'text-amber-700 dark:text-amber-400' : 'text-rose-700 dark:text-rose-400';
 
             const isSelected = selectedLog?.id === log.id;
 
@@ -1171,16 +1204,16 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                     isCancelled
                       ? 'bg-slate-400 dark:bg-slate-500'
                       : isZero
-                        ? 'bg-sky-400 animate-pulse'
+                        ? 'bg-[var(--md-sys-color-primary)] animate-pulse'
                         : code >= 500
-                          ? 'bg-rose-500'
+                          ? 'bg-[var(--md-sys-color-error)]'
                           : code >= 400
                             ? 'bg-amber-500'
-                            : 'bg-emerald-500/30 group-hover:bg-emerald-500'
+                            : 'bg-emerald-500/40 group-hover:bg-emerald-500'
                   }`}
                 />
 
-                <div className="flex flex-col gap-2.5 px-4 py-3.5">
+                <div className="flex flex-col gap-2 px-4.5 py-3">
                   {/* 首行：端点徽章 + 模型 + 上游 + 时间 + 状态码 */}
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-2">
@@ -1193,19 +1226,19 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
 
                       {searchTerm.trim() &&
                         log.path.toLowerCase().includes(searchTerm.trim().toLowerCase()) && (
-                          <span className="truncate text-[11px] font-mono text-[var(--studio-text-tertiary)]">
+                          <span className="truncate text-xs font-mono text-[var(--studio-text-tertiary)]">
                             {highlightMatch(log.path, searchTerm)}
                           </span>
                         )}
                       {modelDisplay && (
-                        <span className="truncate text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
+                        <span className="truncate text-[14px] font-bold text-[var(--studio-text-primary)]">
                           {highlightMatch(modelDisplay, searchTerm)}
                         </span>
                       )}
                       {upstream && (
                         <button
                           onClick={(e) => handleCopy(upstream, e)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_40%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_70%,transparent)] px-1.5 py-0.5 text-[11px] font-mono font-medium text-[var(--md-sys-color-on-surface-variant)] cursor-pointer"
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_70%,transparent)] px-2 py-0.5 text-xs font-mono font-medium text-[var(--studio-text-secondary)] hover:border-[var(--md-sys-color-primary)] transition-colors cursor-pointer"
                           title={`${(s as any).topologyTickerUpstreamModelTooltip || '上游实际模型'}: ${upstream}`}
                         >
                           {en ? 'Upstream' : '上游'} {upstream}
@@ -1214,34 +1247,34 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2.5">
-                      <span className="text-xs font-mono font-medium text-[var(--studio-text-tertiary)]">
+                      <span className="text-[12.5px] font-mono font-semibold text-[var(--studio-text-secondary)]">
                         {mainTime}
                       </span>
-                      {millisPart && <span className="text-[11px] font-mono text-[var(--studio-text-muted)]">{millisPart}</span>}
-                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold font-mono border ${statusClass}`}>
-                        {isZero && <span className="size-1.5 rounded-full bg-sky-500 animate-pulse" />}
+                      {millisPart && <span className="text-xs font-mono text-[var(--studio-text-muted)]">{millisPart}</span>}
+                      <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold font-mono border shadow-2xs ${statusClass}`}>
+                        {isZero && <span className="size-1.5 rounded-full bg-current animate-pulse" />}
                         {statusText}
                       </span>
                     </div>
                   </div>
 
                   {/* 次行：宿主 + 策略 + 会话 + 账号 + 请求 ID + 右侧性能链条 */}
-                  <div className="flex items-center justify-between gap-3 text-xs text-[var(--md-sys-color-on-surface-variant)]">
+                  <div className="flex items-center justify-between gap-3 text-xs text-[var(--studio-text-secondary)]">
                     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
                       {log.is_subagent && (
                         <span
-                          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-fuchsia-200 dark:border-fuchsia-800/60 bg-fuchsia-50 dark:bg-fuchsia-950/40 px-2 py-0.5 text-[11px] font-semibold text-fuchsia-700 dark:text-fuchsia-300"
+                          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-fuchsia-200 dark:border-fuchsia-800/60 bg-fuchsia-50 dark:bg-fuchsia-950/40 px-2.5 py-0.5 text-xs font-semibold text-fuchsia-800 dark:text-fuchsia-300"
                           title={(s as any).activityBadgeSubagentTitle || '该请求来自子代理（Subagent）会话'}
                         >
-                          <Bot size={11} />
+                          <Bot size={12} />
                           {(s as any).activityBadgeSubagent || '子代理'}
                         </span>
                       )}
                       <span
-                        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${clientInfo.badgeClass}`}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] px-2.5 py-0.5 text-xs font-medium text-[var(--studio-text-secondary)]"
                         title={clientInfo.kind}
                       >
-                        <ClientIcon size={11} />
+                        <ClientIcon size={12} />
                         {clientInfo.label}
                       </span>
                       {log.routed_account_email?.trim() && (
@@ -1251,9 +1284,9 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                           text={accountTooltip}
                         >
                           <span
-                            className={`inline-flex max-w-[260px] items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ${strategyBadge?.className ?? 'border-[var(--md-sys-color-outline-variant)] text-[var(--md-sys-color-on-surface)]'}`}
+                            className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_40%,transparent)] px-2.5 py-0.5 text-xs text-[var(--studio-text-secondary)]"
                           >
-                            <StrategyIcon size={11} className="shrink-0" />
+                            <StrategyIcon size={12} className="shrink-0" />
                             <span className={`truncate ${(log.is_relayed || (log.host_account_email && log.routed_account_email !== log.host_account_email)) ? 'font-bold' : 'font-medium'}`}>
                               {strategyBadge && `${strategyBadge.label} · `}{displayEmail(log.routed_account_email)}
                             </span>
@@ -1263,55 +1296,55 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                       {log.session_id && (
                         <button
                           onClick={(e) => handleCopy(log.session_id!, e)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[11px] text-[var(--studio-text-muted,#94A3B8)] hover:text-[var(--md-sys-color-on-surface)] hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-xs text-[var(--studio-text-muted)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer"
                           title={en ? 'Copy full session ID' : '点击复制完整会话 ID'}
                         >
                           <span>ID: {log.session_id.slice(0, 8)}</span>
-                          {copiedId === log.session_id ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} />}
+                          {copiedId === log.session_id ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
                         </button>
                       )}
                     </div>
 
-                    {/* 指标仅显示已观测到的值，1:1 对齐 CMP ActivityLogRow 的标签弱化与数值高亮分组 */}
+                    {/* 指标仅显示已观测到的值，高对比度键值流 */}
                     {(firstTokenMs !== null || !isZero || tokenTotal !== null || cost) && (
-                      <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 font-mono text-[11px]">
+                      <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 font-mono text-xs">
                         {firstTokenMs !== null && (
                           <span
-                            className="inline-flex items-center gap-1 font-mono text-[11px]"
+                            className="inline-flex items-center gap-1 font-mono text-xs"
                             title={en ? 'Time from request to first meaningful output' : '从请求开始到首个有效输出的耗时'}
                           >
-                            <span className="text-[var(--studio-text-muted,#94A3B8)] font-normal">
+                            <span className="text-[var(--studio-text-secondary)] font-medium">
                               {en ? 'TTFT' : '首字'}
                             </span>
-                            <span className={`font-semibold ${firstTone}`}>
+                            <span className={`font-bold ${firstTone}`}>
                               {activityDuration(firstTokenMs).replace(' s', 's').replace(' ms', 'ms')}
                             </span>
                           </span>
                         )}
                         {firstTokenMs !== null && (!isZero || tokenTotal !== null || cost) && (
-                          <span className="text-[var(--md-sys-color-outline-variant)]/60 select-none">·</span>
+                          <span className="text-[var(--md-sys-color-outline-variant)] font-bold select-none">·</span>
                         )}
                         {!isZero && (
                           <span
-                            className="inline-flex items-center gap-1 font-mono text-[11px]"
+                            className="inline-flex items-center gap-1 font-mono text-xs"
                             title={en ? 'Total request duration' : '请求端到端总耗时'}
                           >
-                            <span className="text-[var(--studio-text-muted,#94A3B8)] font-normal">
+                            <span className="text-[var(--studio-text-secondary)] font-medium">
                               {en ? 'Duration' : '总耗时'}
                             </span>
-                            <span className={`font-semibold ${durationTone}`}>
+                            <span className={`font-bold ${durationTone}`}>
                               {activityDuration(log.duration_ms).replace(' s', 's').replace(' ms', 'ms')}
                             </span>
                           </span>
                         )}
                         {!isZero && (tokenTotal !== null || cost) && (
-                          <span className="text-[var(--md-sys-color-outline-variant)]/60 select-none">·</span>
+                          <span className="text-[var(--md-sys-color-outline-variant)] font-bold select-none">·</span>
                         )}
                         {(tokenTotal !== null || cost) && (
-                          <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
+                          <span className="inline-flex items-center gap-1.5 font-mono text-xs">
                             {tokenTotal !== null && (
                               <span
-                                className="text-[var(--md-sys-color-on-surface-variant)]"
+                                className="text-[var(--studio-text-primary)] font-semibold"
                                 title={activityTokenTooltip(log, tokenTotal, language === 'en-US')}
                               >
                                 {activityTokenLabel(tokenTotal)} tokens
@@ -1319,7 +1352,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                             )}
                             {cost && (
                               <span
-                                className="font-medium text-[var(--studio-text-accent)]"
+                                className="font-bold text-[var(--studio-text-accent)]"
                                 title={cost.tooltip}
                               >
                                 {cost.label}
@@ -1333,7 +1366,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
 
                   {/* 错误原因：带微容器高亮展示 */}
                   {log.error_message?.trim() && (
-                    <div className="line-clamp-3 break-all font-mono text-[11.5px] leading-relaxed text-[var(--md-sys-color-error)] rounded-lg bg-[var(--md-sys-color-error-container)]/25 border border-[var(--md-sys-color-error)]/20 px-2.5 py-1.5">
+                    <div className="line-clamp-3 break-all font-mono text-xs leading-relaxed text-[var(--md-sys-color-error)] rounded-lg bg-[color-mix(in_srgb,var(--md-sys-color-error-container)_35%,var(--md-sys-color-surface))] border border-[color-mix(in_srgb,var(--md-sys-color-error)_30%,transparent)] px-3 py-1.5">
                       {highlightMatch(log.error_message, searchTerm)}
                     </div>
                   )}
@@ -1345,15 +1378,15 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
       </div>
 
       {/* 底部完整分页器栏 */}
-      <div className="flex items-center justify-between pt-2 pb-6 border-t border-[var(--md-sys-color-outline-variant)]/70 text-xs text-[var(--md-sys-color-on-surface-variant)]">
+      <div className="flex items-center justify-between pt-2.5 pb-6 border-t border-[var(--md-sys-color-outline-variant)]/70 text-xs text-[var(--studio-text-secondary)] font-medium">
         <div>
-          共 <strong className="text-[var(--md-sys-color-on-surface)] font-mono">{total}</strong> 条
+          共 <strong className="text-[var(--studio-text-primary)] font-mono font-bold">{total}</strong> 条
           {currentPage > 1 && (
             <button
               onClick={() => setCurrentPage(1)}
-              className="ml-2 inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium text-[var(--studio-text-accent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] cursor-pointer"
+              className="ml-2.5 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold text-[var(--studio-text-accent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_12%,transparent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_20%,transparent)] cursor-pointer transition-colors"
             >
-              <Zap size={11} />
+              <Zap size={12} />
               {followsNow ? (s as any).activityBackToLive || '回到实时' : s.activityBackToFirstPage}
             </button>
           )}
@@ -1368,32 +1401,32 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                   setPageSize(sz);
                   setCurrentPage(1);
                 }}
-                className={`px-2 py-0.5 rounded-md text-xs font-mono font-medium transition-colors cursor-pointer ${pageSize === sz
-                    ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_60%,transparent)] text-[var(--studio-text-accent)] font-bold border border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)]'
-                    : 'text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
+                className={`px-2.5 py-0.5 rounded-md text-xs font-mono transition-colors cursor-pointer ${pageSize === sz
+                    ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_70%,transparent)] text-[var(--studio-text-accent)] font-bold border border-[color-mix(in_srgb,var(--md-sys-color-primary)_50%,transparent)]'
+                    : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)]'
                   }`}
               >
                 {sz}
               </button>
             ))}
-            <span className="text-[var(--studio-text-muted)]">条/页</span>
+            <span className="text-[var(--studio-text-muted)] text-xs">条/页</span>
           </div>
 
           <div className="flex items-center space-x-2">
             <button
               disabled={currentPage <= 1}
               onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              className="p-1 rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-variant)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className="p-1.5 rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-variant)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
             >
               <ChevronLeft size={14} />
             </button>
-            <span className="font-mono text-[var(--md-sys-color-on-surface)] font-medium">
+            <span className="font-mono text-[var(--studio-text-primary)] font-semibold text-xs">
               {currentPage} / {totalPages}
             </span>
             <button
               disabled={currentPage >= totalPages}
               onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              className="p-1 rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-variant)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              className="p-1.5 rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-variant)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
             >
               <ChevronRight size={14} />
             </button>
