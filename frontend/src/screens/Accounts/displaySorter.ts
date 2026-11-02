@@ -127,9 +127,7 @@ export function calculateDisplayAccounts(
     if (resolveTierGroup(snap, acc.status) === 'UNAVAILABLE' || snap?.isError) return true;
     if (String(acc.status || '').trim().toUpperCase() === 'ERROR') return true;
     if (targetFamily === 'claude' && acc.claude_status === 'RESTRICTED') return true;
-    const at = (acc.tokens?.access_token || '').trim();
-    const rt = (acc.tokens?.refresh_token || '').trim();
-    if (at === '' && rt === '') return true;
+    if (acc.has_usable_credential !== true) return true;
     return (['weekly', '5h'] as const).some((window) => {
       const slots = quotaSlotsForFamily(snap, targetFamily, window);
       return slots.length > 0 && slots.every((slot) => slot.isExhausted || slot.percentage <= 0 || slot.remainingFraction <= 0);

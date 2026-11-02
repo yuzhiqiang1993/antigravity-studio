@@ -57,6 +57,10 @@ export interface AccountInfo {
   gemini_status: string;
   /** AVAILABLE, RATE_LIMITED, RESTRICTED, UNTESTED */
   claude_status: string;
+  /** HasUsableCredential 仅用于 IPC 投影，发送前从真实凭据重算；持久化值不能用于调度判断。 */
+  has_usable_credential: boolean;
+  /** HasRefreshToken 仅用于 IPC 投影，发送前从真实 Refresh Token 重算；不信任持久化值。 */
+  has_refresh_token: boolean;
 }
 
 export interface AccountPoolRelayConfig {
@@ -1402,8 +1406,8 @@ export const StudioService = {
   /**
    * AutoInstallUpdate 自动覆盖安装并重启应用。
    *
-   * macOS：挂载 DMG → ditto 覆盖 → 重启。
-   * Windows：NSIS /S 静默安装。
+   * macOS：写接力脚本 → 等进程退出 → 挂载 DMG → ditto 覆盖 → 重启。
+   * Windows：写接力脚本 → 等进程退出 → NSIS /S 静默安装 → 重启。
    * 安装脚本启动成功后自动退出当前应用。
    */
   autoInstallUpdate(): Promise<void> {
@@ -1531,11 +1535,15 @@ export const StudioService = {
   generateSessionTitles(sessionID: string, rejectedTitles: string[]): Promise<string[]> {
     return call("StudioService.GenerateSessionTitles", sessionID, rejectedTitles);
   },
+  /** GetAccountToken 仅在用户明确复制凭据时读取指定账号的 Token，不通过列表或事件下发。 */
+  getAccountToken(accountID: string): Promise<string> {
+    return call("StudioService.GetAccountToken", accountID);
+  },
   /** GetAccountWakeProgress 返回当前批量唤醒进度。 */
   getAccountWakeProgress(): Promise<AccountWakeProgress> {
     return call("StudioService.GetAccountWakeProgress");
   },
-  /** GetAccounts 获取所有账号列表 */
+  /** GetAccounts 获取所有账号列表（Token 脱敏，附带实时凭据可用性）。 */
   getAccounts(): Promise<AccountInfo[]> {
     return call("StudioService.GetAccounts");
   },

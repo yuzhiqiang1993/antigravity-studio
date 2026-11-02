@@ -1060,8 +1060,6 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   const isAppCliActive = state.isAppCliActive ?? false;
   const isAppActive = state.isAppActive ?? false;
   const isSwitching = state.isSwitching ?? false;
-  const isRelayServing = state.isRelayServing ?? false;
-  const isHostSuspended = state.isHostSuspended ?? false;
   const strategy = state.strategy ?? null;
   const isInPool = state.isInPool ?? false;
   const isRefreshing = state.isRefreshing ?? false;
@@ -1079,13 +1077,23 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
       ? t('accountsHostTooltipIde')
       : t('accountsHostTooltipAppCli');
 
-  const isEffectiveFailover = strategy === 'FAILOVER_RELAY' || (strategy === null && isRelayServing);
   const isServingNow = isServingInCurrentTab(state);
   const beamCount = accountMarqueeBeamCount(state);
-  const isRealFailoverServing = isServingNow && isRelayServing && isEffectiveFailover;
-  const isEffectiveExpiring = strategy === 'RESET_FIRST' && isInPool;
-  const effectiveHostSuspended = isHostSuspended && (isEffectiveFailover || isEffectiveExpiring);
-  const isExpiringServing = isServingNow && isRelayServing && isEffectiveExpiring;
+  const currentFamily = state.modelTab === 'GEMINI' ? 'gemini' : 'claude';
+  const relayBadges = (group: SchedulingGroup, active: boolean) => {
+    const status = state.relayByGroup?.[group];
+    if (!status || (strategy !== 'FAILOVER_RELAY' && strategy !== 'RESET_FIRST')) return null;
+    return (
+      <>
+        {status.suspendedBadgeLabel && status.suspendedTooltip && (
+          <SuspendedBadge label={status.suspendedBadgeLabel} tooltip={status.suspendedTooltip} isDark={isDark} />
+        )}
+        {active && status.isServing && (strategy === 'FAILOVER_RELAY'
+          ? <RelayServingBadge isDark={isDark} />
+          : <ExpiringServingBadge isDark={isDark} />)}
+      </>
+    );
+  };
   const isEffectiveRoundRobin = strategy === 'ROUND_ROBIN';
   const isEffectiveSticky = strategy === 'STICKY_SESSION';
 
@@ -1097,15 +1105,14 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
 
   const isRestricted = quotaSnapshot?.isForbidden === true;
   const isAnomaly = anomaly != null;
-  const isSelected = isServingNow || (isRelayServing && (isRealFailoverServing || isExpiringServing));
+  const isSelected = isServingNow;
 
   const proxy = account.proxyConfig;
   const hasRuntimeBadges =
-    effectiveHostSuspended ||
+    state.relayByGroup?.[currentFamily]?.suspendedBadgeLabel ||
     (isServingNow && isEffectiveRoundRobin && isInPool) ||
     (isServingNow && isEffectiveSticky && effectiveBoundCount > 0) ||
-    (isRealFailoverServing && !isAnyActive) ||
-    (isExpiringServing && !effectiveHostSuspended) ||
+    state.relayByGroup?.[currentFamily]?.isServing ||
     isProxyValid(proxy) ||
     anomaly != null;
 
@@ -1126,7 +1133,6 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
     ? groups.find((group) => group.family === 'gemini')?.buckets.find((bucket) => bucket.window === 'weekly')
     : undefined);
 
-  const currentFamily = state.modelTab === 'GEMINI' ? 'gemini' : 'claude';
   const currentGroup = groups.find((g) => (g.family || '').toLowerCase() === currentFamily);
   const fiveHour = currentGroup?.buckets?.find((b) => b.window === '5h');
   const weekly = currentGroup?.buckets?.find((b) => b.window === 'weekly');
@@ -1305,13 +1311,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         headerTrailing={
           hasRuntimeBadges ? (
             <>
-              {effectiveHostSuspended && (
-                <SuspendedBadge
-                  label={state.suspendedBadgeLabel ?? s.accountsBadgeSuspended}
-                  tooltip={state.suspendedTooltip ?? s.accountsBadgeSuspendedQuotaLow}
-                  isDark={isDark}
-                />
-              )}
+              {relayBadges(currentFamily, currentFamily === 'gemini' ? effectiveGeminiActive(state) : effectiveClaudeActive(state))}
               {isServingNow && isEffectiveRoundRobin && isInPool && (
                 <RoundRobinPoolBadge isDark={isDark} />
               )}
@@ -1323,11 +1323,6 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
                   onNavigateToSession={actions.onNavigateToSession}
                 />
               )}
-              {isRealFailoverServing && !isAnyActive ? (
-                <RelayServingBadge isDark={isDark} />
-              ) : isExpiringServing && !effectiveHostSuspended ? (
-                <ExpiringServingBadge isDark={isDark} />
-              ) : null}
               {isProxyValid(proxy) && proxy && (
                 <ProxyConfigBadge
                   protocol={proxy.protocol}
@@ -1352,7 +1347,12 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         >
           <RingQuotaRow
             title={t('accountsArgonWeekly')}
-            titleTrailing={<ModelStatusDot availability={argonAvailability} modelFamily="Argon" isDark={isDark} />}
+            titleTrailing={
+              <>
+                <ModelStatusDot availability={argonAvailability} modelFamily="Argon" isDark={isDark} />
+                {relayBadges('gemini-argon', effectiveArgonActive(state))}
+              </>
+            }
             percentage={argonWeekly?.percentage ?? 0}
             resetTimeEpochSeconds={argonWeekly?.resetTimeEpochSeconds}
             isExhausted={!!argonWeekly?.isExhausted}

@@ -435,6 +435,10 @@ export const StudioApi = {
     }
   },
 
+  getAccountToken: async (accountId: string): Promise<string> => {
+    return await StudioService.getAccountToken(accountId);
+  },
+
   exportAccounts: async (): Promise<string> => {
     try {
       return await StudioService.exportAccounts();

@@ -9,6 +9,7 @@
  * - `presentation/ModelQuotaUiExt.kt`      —— 配额倒计时文案
  * - `components/AccountCardUiModel.kt`     —— 卡片 UI 模型
  */
+import type { SchedulingGroup } from './modelCapabilities.ts';
 import { ACCOUNT_POOL_STRATEGIES } from '../../utils/accountPoolStrategy.ts';
 export type { AccountPoolRelayStrategy } from '../../utils/accountPoolStrategy.ts';
 import type { AccountPoolRelayStrategy } from '../../utils/accountPoolStrategy.ts';
@@ -931,10 +932,11 @@ export interface AccountCardState {
   isIdeActive?: boolean;
   isAppCliActive?: boolean;
   isAppActive?: boolean;
-  isRelayServing?: boolean;
-  isHostSuspended?: boolean;
-  suspendedBadgeLabel?: string | null;
-  suspendedTooltip?: string | null;
+  relayByGroup?: Partial<Record<SchedulingGroup, {
+    isServing: boolean;
+    suspendedBadgeLabel?: string;
+    suspendedTooltip?: string;
+  }>>;
   strategy?: AccountPoolRelayStrategy | null;
   boundSessionCount?: number;
   boundSessions?: [string, string][];

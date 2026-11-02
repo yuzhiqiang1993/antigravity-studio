@@ -12,19 +12,32 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 )
 
 // =========================================================================
 // 3. 多账号管理与配额大盘 (Multi-Account & Quota Pool)
 // =========================================================================
 
-// GetAccounts 获取所有账号列表
-func (s *StudioService) GetAccounts() []model.AccountInfo {
-	accounts := s.accountStore.GetAccounts()
-	for i := range accounts {
-		accounts[i].Tokens = model.OAuthTokens{}
+// accountForIPC 从真实凭据计算可用性，再清空 Token；不修改仓储或调用方持有的账号。
+func accountForIPC(account model.AccountInfo) model.AccountInfo {
+	account.HasUsableCredential = pool.HasUsableCredential(account)
+	account.HasRefreshToken = strings.TrimSpace(account.Tokens.RefreshToken) != ""
+	account.Tokens = model.OAuthTokens{}
+	return account
+}
+
+func accountsForIPC(accounts []model.AccountInfo) []model.AccountInfo {
+	projected := make([]model.AccountInfo, len(accounts))
+	for i, account := range accounts {
+		projected[i] = accountForIPC(account)
 	}
-	return accounts
+	return projected
+}
+
+// GetAccounts 获取所有账号列表（Token 脱敏，附带实时凭据可用性）。
+func (s *StudioService) GetAccounts() []model.AccountInfo {
+	return accountsForIPC(s.accountStore.GetAccounts())
 }
 
 // DebugAccountAPI 调试指定账号的白名单上游接口，仅开发者模式可用。
@@ -38,11 +51,7 @@ func (s *StudioService) GetTopRelayBackupAccounts(hostAccountID string, modelID 
 	if s.accountPool == nil {
 		return []model.AccountInfo{}
 	}
-	accounts := s.accountPool.GetTopRelayBackupAccounts(hostAccountID, modelID)
-	for i := range accounts {
-		accounts[i].Tokens = model.OAuthTokens{}
-	}
-	return accounts
+	return accountsForIPC(s.accountPool.GetTopRelayBackupAccounts(hostAccountID, modelID))
 }
 
 // GetActiveRelayAssignments 获取当前活跃的代跑接力绑定清单（1:1 对齐 CMP activeRelayAssignments）
@@ -238,8 +247,10 @@ func (s *StudioService) WaitForOAuthResult(timeoutSeconds int) (*model.AccountIn
 			s.eventBus.EmitAccountPoolServingChanged()
 		}
 		s.refreshQuotaAfterSignIn(acc)
+		projected := accountForIPC(*acc)
+		return &projected, nil
 	}
-	return acc, nil
+	return nil, nil
 }
 
 // refreshQuotaAfterSignIn 新账号入池后主动拉取一次额度，
@@ -291,7 +302,8 @@ func (s *StudioService) SubmitOAuthCode(rawInput string) (*model.AccountInfo, er
 		s.eventBus.EmitAccountPoolServingChanged()
 	}
 	s.refreshQuotaAfterSignIn(acc)
-	return acc, nil
+	projected := accountForIPC(*acc)
+	return &projected, nil
 }
 
 // ImportBatchInput 批量解析并并发导入输入内容（支持多行 Token、email:token、JSON 及备份数据）
@@ -307,8 +319,11 @@ func (s *StudioService) ImportBatchInput(rawText string) (*auth.BatchImportResul
 		if len(res.ImportedAccounts) > 0 && s.eventBus != nil {
 			s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
 		}
+		projected := *res
+		projected.ImportedAccounts = accountsForIPC(res.ImportedAccounts)
+		return &projected, nil
 	}
-	return res, nil
+	return nil, nil
 }
 
 // ImportManualToken 通过给定的 refresh_token 换取凭据与用户资料并入库
@@ -324,8 +339,10 @@ func (s *StudioService) ImportManualToken(token string) (*model.AccountInfo, err
 		if s.eventBus != nil {
 			s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
 		}
+		projected := accountForIPC(*acc)
+		return &projected, nil
 	}
-	return acc, nil
+	return nil, nil
 }
 
 // ImportBatchTokens 批量导入多条 refresh_token (兼容旧接口)
@@ -340,7 +357,24 @@ func (s *StudioService) ImportBatchTokens(tokens []string) ([]model.AccountInfo,
 	if len(accounts) > 0 && s.eventBus != nil {
 		s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
 	}
-	return accounts, nil
+	return accountsForIPC(accounts), nil
+}
+
+// GetAccountToken 仅在用户明确复制凭据时读取指定账号的 Token，不通过列表或事件下发。
+func (s *StudioService) GetAccountToken(accountID string) (string, error) {
+	for _, account := range s.accountStore.GetAccounts() {
+		if account.ID != accountID {
+			continue
+		}
+		if token := strings.TrimSpace(account.Tokens.RefreshToken); token != "" {
+			return token, nil
+		}
+		if pool.HasUsableCredential(account) {
+			return strings.TrimSpace(account.Tokens.AccessToken), nil
+		}
+		return "", fmt.Errorf("该账号暂无有效 Token")
+	}
+	return "", fmt.Errorf("account not found: %s", accountID)
 }
 
 // ExportAccounts 将当前全部账号安全导出为紧凑 JSON 格式（对齐 KMP 标准 JSON 数组格式）
@@ -699,10 +733,7 @@ func (s *StudioService) SyncHostAccounts() []model.AccountInfo {
 		s.eventBus.EmitAccountListChanged(accounts)
 		s.eventBus.EmitAccountPoolServingChanged()
 	}
-	for i := range accounts {
-		accounts[i].Tokens = model.OAuthTokens{}
-	}
-	return accounts
+	return accountsForIPC(accounts)
 }
 
 // SwitchAccount 逐项更新认证并处理宿主，单项失败不撤销其他已完成项。
@@ -738,6 +769,11 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 			}
 		})
 	}()
+	if report != nil {
+		projected := *report
+		projected.AppliedAccount = accountForIPC(report.AppliedAccount)
+		report = &projected
+	}
 
 	if err == nil && s.hostAccountSync != nil {
 		if syncErr := s.hostAccountSync.SyncContext(ctx); syncErr != nil {

@@ -33,6 +33,7 @@ export function accountSessionSignature(session: AccountRuntimeSession): string 
     session.flow_phase || session.phase,
     session.account_id || session.accountId,
     accountEmail(session),
+    String(session.host_account_email || '').trim().toLowerCase(),
     runtimeSchedulingGroup(session),
     isOfficial(session),
     isWorkingAccountSession(session),
@@ -66,4 +67,24 @@ export function collectAccountModelActivity(
     result.set(account.id, activity);
   }
   return result;
+}
+
+/** A retained binding is active only for its own host, serving account and scheduling group. */
+export function collectActiveAccountRelays(
+  accounts: AccountInfo[],
+  assignments: AccountRuntimeSession[],
+  activity: Map<string, AccountModelActivity>,
+): AccountRuntimeSession[] {
+  const byId = new Map(accounts.map((account) => [account.id, account]));
+  return assignments.filter((assignment) => {
+    const hostId = String(assignment.host_account_id || assignment.hostAccountId || '');
+    const servingId = String(assignment.serving_account_id || assignment.servingAccountId || '');
+    const hostEmail = String(byId.get(hostId)?.profile?.email || '').trim().toLowerCase();
+    const group = runtimeSchedulingGroup(assignment);
+    if (!hostEmail || !servingId || hostId === servingId || !group) return false;
+    return activity.get(servingId)?.sessions.some((session) =>
+      runtimeSchedulingGroup(session) === group &&
+      String(session.host_account_email || '').trim().toLowerCase() === hostEmail
+    ) ?? false;
+  });
 }
