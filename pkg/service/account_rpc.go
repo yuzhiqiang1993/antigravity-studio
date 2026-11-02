@@ -20,7 +20,11 @@ import (
 
 // GetAccounts 获取所有账号列表
 func (s *StudioService) GetAccounts() []model.AccountInfo {
-	return s.accountStore.GetAccounts()
+	accounts := s.accountStore.GetAccounts()
+	for i := range accounts {
+		accounts[i].Tokens = model.OAuthTokens{}
+	}
+	return accounts
 }
 
 // DebugAccountAPI 调试指定账号的白名单上游接口，仅开发者模式可用。
@@ -34,7 +38,11 @@ func (s *StudioService) GetTopRelayBackupAccounts(hostAccountID string, modelID 
 	if s.accountPool == nil {
 		return []model.AccountInfo{}
 	}
-	return s.accountPool.GetTopRelayBackupAccounts(hostAccountID, modelID)
+	accounts := s.accountPool.GetTopRelayBackupAccounts(hostAccountID, modelID)
+	for i := range accounts {
+		accounts[i].Tokens = model.OAuthTokens{}
+	}
+	return accounts
 }
 
 // GetActiveRelayAssignments 获取当前活跃的代跑接力绑定清单（1:1 对齐 CMP activeRelayAssignments）
@@ -690,6 +698,9 @@ func (s *StudioService) SyncHostAccounts() []model.AccountInfo {
 	if s.eventBus != nil {
 		s.eventBus.EmitAccountListChanged(accounts)
 		s.eventBus.EmitAccountPoolServingChanged()
+	}
+	for i := range accounts {
+		accounts[i].Tokens = model.OAuthTokens{}
 	}
 	return accounts
 }

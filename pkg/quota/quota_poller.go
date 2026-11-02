@@ -52,13 +52,13 @@ func NewQuotaPollerWithRefresher(
 	}
 }
 
-func (qp *QuotaPoller) Start() {
+func (qp *QuotaPoller) Start(parent context.Context) {
 	qp.mu.Lock()
 	defer qp.mu.Unlock()
 	if qp.isRunning {
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(parent)
 	done := make(chan struct{})
 	qp.cancel, qp.done, qp.isRunning = cancel, done, true
 	go func() {
@@ -80,9 +80,9 @@ func (qp *QuotaPoller) Stop() {
 }
 
 // Restart 仅用于生命周期重建；配置变更使用 Wake，不取消共享在途任务。
-func (qp *QuotaPoller) Restart() {
+func (qp *QuotaPoller) Restart(parent context.Context) {
 	qp.Stop()
-	qp.Start()
+	qp.Start(parent)
 }
 
 // Wake 合并连续配置通知，只重新计算等待时间，不重置刷新基准或强制抓取。

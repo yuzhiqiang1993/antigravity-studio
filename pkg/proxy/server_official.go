@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 )
@@ -40,9 +39,12 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	explicitModelID := extractExplicitModelID(bodyBytes, cleanPath)
 
 	// 若请求显式指定了已配置的 BYOK 自定义模型变体，转交 BYOK 转发链路处理
+	var requestCfg model.AppConfig
+	if s.configStore != nil {
+		requestCfg = s.configStore.Get()
+	}
 	if s.configStore != nil && explicitModelID != "" {
-		cfg := s.configStore.Get()
-		if _, ok := ResolveBYOKRouteWithIntent(cfg, explicitModelID, RequestWantsImageOutput(bodyBytes), s.officialRuntimeModelIDs()); ok {
+		if _, ok := ResolveBYOKRouteWithIntent(requestCfg, explicitModelID, RequestWantsImageOutput(bodyBytes), s.officialRuntimeModelIDs()); ok {
 			r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 			s.handleChatCompletions(w, r)
 			return
@@ -59,7 +61,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	isSubagent := DetectIsSubagent(r, sessionID, bodyBytes)
 	parentSessionID := ""
 	if sessionID != "" {
-		parentSessionID = host.GetDefaultParentSessionResolver().ResolveParentSessionID(sessionID)
+		parentSessionID = s.resolveParentSessionID(sessionID)
 	}
 	if parentSessionID != "" {
 		isSubagent = true
@@ -96,7 +98,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	requestRelayConfig := model.AccountPoolRelayConfig{Enabled: true, Strategy: model.StrategyFailoverRelay, CandidateMinPercent: 5}
 	if s.configStore != nil {
-		requestRelayConfig = s.configStore.Get().AccountPoolRelayConfig
+		requestRelayConfig = requestCfg.AccountPoolRelayConfig
 	}
 	requestStrategy := requestRelayConfig.Strategy
 	if requestStrategy == "" && s.accountPool != nil {
@@ -414,7 +416,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 			return nil, false
 		}
 		var decision *model.AccountSelectionDecision
-		nextAccount, nextRelayed := s.selectRelayAccount(failed, sessionID, modelID, clientSource, hostAccount, func(selected *model.AccountSelectionDecision) {
+		nextAccount, nextRelayed := s.selectRelayAccount(r.Context(), failed, sessionID, modelID, clientSource, hostAccount, func(selected *model.AccountSelectionDecision) {
 			decision = selected
 		})
 		if decision != nil {
@@ -929,7 +931,7 @@ func applyOfficialActivityAttribution(log *model.ActivityLog, attribution model.
 
 // selectRelayAccount 在账号遭遇限流/故障后挑选接力账号。
 // 传入当前失败账号时，池会将其排除并返回下一个可用候选。
-func (s *Server) selectRelayAccount(failed *model.AccountInfo, sessionID string, modelID string, clientSource string, hostAccount *model.AccountInfo, onDecision ...func(*model.AccountSelectionDecision)) (*model.AccountInfo, bool) {
+func (s *Server) selectRelayAccount(ctx context.Context, failed *model.AccountInfo, sessionID string, modelID string, clientSource string, hostAccount *model.AccountInfo, onDecision ...func(*model.AccountSelectionDecision)) (*model.AccountInfo, bool) {
 	if s.accountPool == nil {
 		return nil, false
 	}
@@ -944,7 +946,7 @@ func (s *Server) selectRelayAccount(failed *model.AccountInfo, sessionID string,
 	}
 	dCtx.ActiveHostIDs = s.resolveActiveHostIDs()
 	if sessionID != "" {
-		if parentID := host.GetDefaultParentSessionResolver().ResolveParentSessionID(sessionID); parentID != "" {
+		if parentID := s.resolveParentSessionID(sessionID); parentID != "" {
 			dCtx.ParentSessionID = parentID
 			dCtx.IsSubagent = true
 		}
@@ -958,14 +960,14 @@ func (s *Server) selectRelayAccount(failed *model.AccountInfo, sessionID string,
 		}
 	}
 	if failed != nil {
-		if decision, err := s.accountPool.SelectNextAfterFailure(context.Background(), failed.ID, dCtx); err == nil && decision != nil && decision.SelectedAccount != nil {
+		if decision, err := s.accountPool.SelectNextAfterFailure(ctx, failed.ID, dCtx); err == nil && decision != nil && decision.SelectedAccount != nil {
 			publishDecision(decision)
 			return decision.SelectedAccount, decision.IsRelayed
 		}
 		return nil, false
 	}
 
-	if decision, err := s.accountPool.SelectAccountWithContext(context.Background(), dCtx); err == nil && decision != nil && decision.SelectedAccount != nil {
+	if decision, err := s.accountPool.SelectAccountWithContext(ctx, dCtx); err == nil && decision != nil && decision.SelectedAccount != nil {
 		publishDecision(decision)
 		return decision.SelectedAccount, decision.IsRelayed
 	}

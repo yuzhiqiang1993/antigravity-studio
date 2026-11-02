@@ -40,6 +40,7 @@ type Server struct {
 	clientRegistry           *network.Registry
 	hostActiveEmailProvider  func(clientSource string) string
 	activeHostEmailsProvider func() []string
+	parentSessionResolver    func(sessionID string) string
 	listener                 net.Listener
 	httpServer               *http.Server
 	httpClient               *http.Client
@@ -55,10 +56,10 @@ func NewServer(
 	accountStore *store.AccountStore,
 	activityStore *store.ActivityStore,
 	accountPool *pool.AccountPool,
+	pricingCatalog *store.PricingCatalog,
 	onEvent func(event model.TopologyEvent),
 ) *Server {
 	inFlight := NewInFlightRegistry()
-	catalog := store.NewPricingCatalog()
 
 	srv := &Server{
 		configStore:      configStore,
@@ -66,7 +67,7 @@ func NewServer(
 		activityStore:    activityStore,
 		accountPool:      accountPool,
 		inFlightRegistry: inFlight,
-		pricingCatalog:   catalog,
+		pricingCatalog:   pricingCatalog,
 		onEvent:          onEvent,
 	}
 	inFlight.SetQuotaResolver(func(accID, accEmail, modelName string) string {
@@ -115,6 +116,26 @@ func (s *Server) SetActiveHostEmailsProvider(provider func() []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.activeHostEmailsProvider = provider
+}
+
+// SetParentSessionResolver 注入宿主层父会话解析器（如 host.GetDefaultParentSessionResolver().ResolveParentSessionID）
+func (s *Server) SetParentSessionResolver(resolver func(string) string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.parentSessionResolver = resolver
+	SetDefaultParentSessionResolver(resolver)
+}
+
+func (s *Server) resolveParentSessionID(sessionID string) string {
+	s.mu.RLock()
+	resolver := s.parentSessionResolver
+	s.mu.RUnlock()
+	if resolver != nil {
+		if res := strings.TrimSpace(resolver(sessionID)); res != "" {
+			return res
+		}
+	}
+	return resolveGlobalParentSession(sessionID)
 }
 
 // SetCatalogProbe 注入官方模型目录探针，用于 fetchAvailableModels 缓存更新与降级兜底

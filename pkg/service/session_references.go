@@ -43,9 +43,13 @@ func (r *sessionReferences) add(id, source string) {
 	r.byID[id][source] = true
 }
 
-func (s *StudioService) collectSessionReferences() sessionReferences {
+func (s *StudioService) collectSessionReferences(parentCtx ...context.Context) sessionReferences {
 	r := sessionReferences{byID: make(map[string]map[string]bool)}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	baseCtx := context.Background()
+	if len(parentCtx) > 0 && parentCtx[0] != nil {
+		baseCtx = parentCtx[0]
+	}
+	ctx, cancel := context.WithTimeout(baseCtx, 10*time.Second)
 	defer cancel()
 	for _, spec := range []struct {
 		hostType model.HostType
@@ -96,13 +100,21 @@ func (s *StudioService) collectSessionReferences() sessionReferences {
 		}
 	}
 	for _, root := range s.sessionRoots() {
+		if ctx.Err() != nil {
+			r.incomplete = true
+			break
+		}
 		if root.sourceType == model.SessionSourceCLI {
-			if err := r.readCLIHistory(filepath.Join(root.rootDir, "history.jsonl")); err != nil {
+			if err := r.readCLIHistory(ctx, filepath.Join(root.rootDir, "history.jsonl")); err != nil {
 				r.incomplete = true
 			}
 		}
 	}
 	return r
+}
+
+func (s *StudioService) collectSessionReferencesContext(ctx context.Context) sessionReferences {
+	return s.collectSessionReferences(ctx)
 }
 
 // SQLite must see the live WAL; immutable=1 would silently ignore uncheckpointed writes.
@@ -263,7 +275,10 @@ func (r *sessionReferences) readLayoutNode(raw json.RawMessage, source string, d
 	return nil
 }
 
-func (r *sessionReferences) readCLIHistory(path string) error {
+func (r *sessionReferences) readCLIHistory(ctx context.Context, path string) error {
+	if ctx != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
 	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -291,6 +306,9 @@ func (r *sessionReferences) readCLIHistory(path string) error {
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	invalid := false
 	for scanner.Scan() {
+		if ctx != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if strings.TrimSpace(scanner.Text()) == "" {
 			continue
 		}

@@ -39,7 +39,7 @@ func newSandboxServer(t *testing.T) (*store.ConfigStore, *store.AccountStore, *s
 	t.Cleanup(func() { _ = activityStore.Close() })
 	accountPool := pool.NewAccountPool(accountStore)
 	accountPool.SetConfigStore(cfgStore)
-	return cfgStore, accountStore, activityStore, proxy.NewServer(cfgStore, accountStore, activityStore, accountPool, nil)
+	return cfgStore, accountStore, activityStore, proxy.NewServer(cfgStore, accountStore, activityStore, accountPool, store.NewPricingCatalogFromJSON(nil), nil)
 }
 
 func startProxy(t *testing.T, server *proxy.Server) int {

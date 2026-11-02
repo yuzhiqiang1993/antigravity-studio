@@ -7,6 +7,7 @@ package catalog
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -71,6 +72,7 @@ func BuildModifiedCatalog(rawBody string, cfg *model.AppConfig, proxyPort int, e
 	// 重新格式化，确保替换后仍是合法 JSON
 	var final map[string]any
 	if err := json.Unmarshal([]byte(rewritten), &final); err != nil {
+		log.Printf("[Catalog] URL 重写后 JSON 重格式化失败: %v", err)
 		return rewritten, nil
 	}
 	return marshalIndent(final)
