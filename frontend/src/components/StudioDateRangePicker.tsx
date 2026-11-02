@@ -1,8 +1,8 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
-import { useTranslation } from '../../../i18n';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { StudioSegmented } from '../../../components/StudioSegmented';
+import { useTranslation } from '../i18n';
+import { StudioDialogScaffold } from './StudioDialogScaffold';
+import { StudioSegmented } from './StudioSegmented';
 
 /**
  * 复合型日期与时间范围选择面板弹窗
@@ -14,7 +14,7 @@ import { StudioSegmented } from '../../../components/StudioSegmented';
  * 4. 完美支持暗色模式与 Material 3 视觉令牌。
  */
 
-export interface UsageDateRangeResult {
+export interface StudioDateRangeResult {
   start_date: string;
   end_date: string;
   start_time: string;
@@ -22,13 +22,13 @@ export interface UsageDateRangeResult {
   follow_now: boolean;
 }
 
-interface UsageDateRangePickerProps {
+interface StudioDateRangePickerProps {
   open: boolean;
-  initial?: UsageDateRangeResult | null;
+  initial?: StudioDateRangeResult | null;
   /** 选择快捷预设（直接切换 timeRange，无需自定义区间） */
   onSelectPreset: (presetKey: string) => void;
   /** 确认自定义区间 */
-  onConfirm: (range: UsageDateRangeResult) => void;
+  onConfirm: (range: StudioDateRangeResult) => void;
   onDismiss: () => void;
 }
 
@@ -77,7 +77,7 @@ function buildMonthGrid(year: number, month: number): (Date | null)[] {
   return cells;
 }
 
-export const UsageDateRangePicker: React.FC<UsageDateRangePickerProps> = ({
+export const StudioDateRangePicker: React.FC<StudioDateRangePickerProps> = ({
   open,
   initial,
   onSelectPreset,
@@ -135,7 +135,18 @@ export const UsageDateRangePicker: React.FC<UsageDateRangePickerProps> = ({
   const todayKey = toDateKey(now);
   const startKey = toDateKey(startDate);
   const effectiveEndKey = followNow ? todayKey : toDateKey(endDate);
-  const isReversed = startKey > effectiveEndKey;
+  const getRangeError = () => {
+    const currentNow = Date.now();
+    const start = new Date(`${startKey}T${startTime || '00:00'}`).getTime();
+    // 固定结束时间包含所选整分钟，与后端区间解析保持一致。
+    const end = followNow
+      ? currentNow
+      : new Date(`${effectiveEndKey}T${endTime || '23:59'}`).getTime() + 59_999;
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return s.studioDateRangeInvalid;
+    if (start > currentNow) return s.studioDateRangeStartInFuture;
+    return start < end ? '' : s.studioDateRangeReversed;
+  };
+  const rangeError = getRangeError();
 
   // 1:1 对齐 CMP applyPreset：更新弹窗内部状态，不立即关闭弹窗
   const applyPreset = (key: string) => {
@@ -154,7 +165,10 @@ export const UsageDateRangePicker: React.FC<UsageDateRangePickerProps> = ({
       setViewMonth(currToday.getMonth());
     } else {
       const days = key === '1d' || key === '24h' ? 1 : Number(key.replace('d', ''));
-      const start = new Date(Date.now() - days * 86_400_000);
+      const start = new Date(currNow);
+      // 与后端一致：1 天是 24 小时，7/14/30 天按本地日历日回退，跨夏令时不偏一小时。
+      if (days === 1) start.setTime(start.getTime() - 86_400_000);
+      else start.setDate(start.getDate() - days);
       setStartDate(start);
       setStartTime(toTimeKey(start));
       setEndDate(currToday);
@@ -192,6 +206,7 @@ export const UsageDateRangePicker: React.FC<UsageDateRangePickerProps> = ({
 
   // 1:1 对齐 CMP 确定动作：若选中了快捷预设则走 onSelectPreset，否则构造 CustomDateRange
   const handleConfirm = () => {
+    if (getRangeError()) return;
     if (selectedPreset) {
       onSelectPreset(selectedPreset);
     } else {
@@ -329,9 +344,9 @@ export const UsageDateRangePicker: React.FC<UsageDateRangePickerProps> = ({
                 <span>{(s as any).usageFollowNowLabel || '结束时间跟随当前时刻'}</span>
               </label>
 
-              {isReversed && (
-                <div className="text-[11px] text-rose-500 pt-1">
-                  结束时间早于开始时间，确认时将自动校正。
+              {rangeError && (
+                <div role="alert" className="text-[11px] text-rose-500 pt-1">
+                  {rangeError}
                 </div>
               )}
             </div>
@@ -348,7 +363,8 @@ export const UsageDateRangePicker: React.FC<UsageDateRangePickerProps> = ({
               <button
                 type="button"
                 onClick={handleConfirm}
-                className="px-4 py-1.5 text-xs font-bold text-[var(--md-sys-color-on-primary)] bg-[var(--md-sys-color-primary)] hover:brightness-95 rounded-lg shadow-xs cursor-pointer transition-all active:scale-95"
+                disabled={Boolean(rangeError)}
+                className="px-4 py-1.5 text-xs font-bold text-[var(--md-sys-color-on-primary)] bg-[var(--md-sys-color-primary)] hover:brightness-95 rounded-lg shadow-xs cursor-pointer transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {(s as any).commonConfirm || '确定'}
               </button>

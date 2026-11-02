@@ -7,7 +7,7 @@ import type { CustomDateRange } from '../../mygo';
 import { UsageTrendChart } from './components/UsageTrendChart';
 import { UsageKpiGrid } from './components/UsageKpiGrid';
 import { UsageDashboardSkeleton } from './components/UsageDashboardSkeleton';
-import { UsageDateRangePicker } from './components/UsageDateRangePicker';
+import { StudioDateRangePicker } from '../../components/StudioDateRangePicker';
 import { TopModelsBreakdownCard } from './components/TopModelsBreakdownCard';
 import type { UsageStats, DailyUsageBucket } from '../../types';
 import { StudioGlassSurface } from '../../components/StudioGlassSurface';
@@ -465,7 +465,7 @@ export const UsageScreen: React.FC = () => {
       </div>
 
       {/* 3. 复合型日期与时间范围选择面板弹窗 (1:1 对齐 CMP UsageScreen.kt:385 根节点弹窗) */}
-      <UsageDateRangePicker
+      <StudioDateRangePicker
         open={showDatePicker}
         initial={customRange}
         onSelectPreset={(key) => {
