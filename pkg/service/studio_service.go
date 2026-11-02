@@ -181,12 +181,9 @@ func NewStudioServiceWithDependencies(
 			accountStore,
 			hostManager,
 			nil,
-			func(ideEmail, appCliEmail string) {
-				if eventBus != nil {
-					eventBus.Emit(EventHostActiveEmailsChanged, map[string]string{
-						"ide":     ideEmail,
-						"app_cli": appCliEmail,
-					})
+			func(_, _ string) {
+				if eventBus != nil && hostAccountSync != nil {
+					eventBus.Emit(EventHostActiveEmailsChanged, hostAccountSync.ActiveHostEmails())
 				}
 			},
 		)
@@ -314,19 +311,23 @@ func NewStudioServiceWithDependencies(
 
 	if proxyServer != nil && hostAccountSync != nil {
 		proxyServer.SetHostActiveEmailProvider(func(clientSource string) string {
-			ide, appCli := hostAccountSync.ActiveEmails()
+			emails := hostAccountSync.ActiveHostEmails()
 			switch clientSource {
 			case "Antigravity IDE":
-				return ide
-			case "Antigravity App", "Antigravity 2.0", "Antigravity CLI", "VS Code":
-				return appCli
+				return emails[model.HostTypeIDE]
+			case "Antigravity App", "Antigravity 2.0":
+				return emails[model.HostTypeApp]
+			case "Antigravity CLI":
+				return emails[model.HostTypeCLI]
+			case "VS Code":
+				return emails[model.HostTypeVSCode]
 			default:
 				return ""
 			}
 		})
 		proxyServer.SetActiveHostEmailsProvider(func() []string {
-			ide, appCli := hostAccountSync.ActiveEmails()
-			return []string{ide, appCli}
+			emails := hostAccountSync.ActiveHostEmails()
+			return []string{emails[model.HostTypeIDE], emails[model.HostTypeApp], emails[model.HostTypeCLI], emails[model.HostTypeVSCode]}
 		})
 	}
 

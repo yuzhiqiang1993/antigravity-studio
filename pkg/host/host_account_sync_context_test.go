@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -120,13 +121,123 @@ func TestHostAccountSyncContextUsesRuntimeSnapshot(t *testing.T) {
 		t.Fatalf("wrong active state: %q %q changes=%d", gotIDE, gotApp, changes)
 	}
 	accounts := s.accountStore.GetAccounts()
-	if len(accounts) != 2 {
-		t.Fatalf("expected runtime profiles only, got %d", len(accounts))
+	if len(accounts) != 3 {
+		t.Fatalf("expected all distinct runtime profiles, got %d", len(accounts))
 	}
 	for _, account := range accounts {
-		if account.Profile.Email != ide && account.Profile.Email != app {
+		if account.Profile.Email != ide && account.Profile.Email != app && account.Profile.Email != cli {
 			t.Fatalf("static or CLI profile won over runtime App: %+v", account)
 		}
+	}
+}
+
+func TestHostAccountSyncKeepsFourHostIdentitiesAndPublishesExpiry(t *testing.T) {
+	s, _ := newIsolatedHostAccountSync(t)
+	ide, app, cli, vscode := "ide@example.com", "app@example.com", "cli@example.com", "vscode@example.com"
+	seedHostAccountSyncSnapshot(s,
+		model.HostDetailedStatus{Type: model.HostTypeIDE, IsRunning: true, ActiveEmail: &ide},
+		model.HostDetailedStatus{Type: model.HostTypeApp, IsRunning: true, ActiveEmail: &app},
+		model.HostDetailedStatus{Type: model.HostTypeCLI, IsRunning: true, ActiveEmail: &cli},
+		model.HostDetailedStatus{Type: model.HostTypeExtension, IsRunning: true, ActiveEmail: &vscode},
+	)
+	changes := 0
+	s.onActiveChanged = func(string, string) { changes++ }
+	if err := s.SyncContext(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"ide": ide, "app": app, "cli": cli, "vscode": vscode, "app_cli": app}
+	if got := s.ActiveHostEmails(); !reflect.DeepEqual(got, want) || changes != 1 {
+		t.Fatalf("host identities merged: got=%v want=%v changes=%d", got, want, changes)
+	}
+	if accounts := s.accountStore.GetAccounts(); len(accounts) != 4 {
+		t.Fatalf("runtime identities not all imported: %+v", accounts)
+	}
+	seedHostAccountSyncSnapshot(s)
+	if err := s.SyncContext(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.ActiveHostEmails(); !reflect.DeepEqual(got, want) || changes != 1 {
+		t.Fatalf("grace evidence discarded: got=%v changes=%d", got, changes)
+	}
+	s.mu.Lock()
+	expired := time.Now().Add(-2 * hostActiveGracePeriod)
+	s.ideActiveAt, s.appCliActiveAt = expired, expired
+	for hostType, activity := range s.activeByHost {
+		activity.at = expired
+		s.activeByHost[hostType] = activity
+	}
+	s.mu.Unlock()
+	// Reading expired evidence must not consume the pending clear notification.
+	_ = s.ActiveHostEmails()
+	for range 2 {
+		if err := s.SyncContext(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for hostType, email := range s.ActiveHostEmails() {
+		if email != "" {
+			t.Errorf("expired %s kept email %q", hostType, email)
+		}
+	}
+	if changes != 2 {
+		t.Fatalf("expiry must emit one clear event, changes=%d", changes)
+	}
+}
+
+func TestHostAccountSyncPublishesSameIdentityAfterEvidenceExpires(t *testing.T) {
+	s, _ := newIsolatedHostAccountSync(t)
+	email := "runtime@example.com"
+	seedHostAccountSyncSnapshot(s,
+		model.HostDetailedStatus{Type: model.HostTypeIDE, IsRunning: true, ActiveEmail: &email},
+		model.HostDetailedStatus{Type: model.HostTypeApp, IsRunning: true, ActiveEmail: &email},
+		model.HostDetailedStatus{Type: model.HostTypeCLI, IsRunning: true, ActiveEmail: &email},
+		model.HostDetailedStatus{Type: model.HostTypeVSCode, IsRunning: true, ActiveEmail: &email},
+	)
+	changes := 0
+	s.onActiveChanged = func(string, string) { changes++ }
+	if err := s.SyncContext(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	expired := time.Now().Add(-2 * hostActiveGracePeriod)
+	s.ideActiveAt, s.appCliActiveAt = expired, expired
+	for hostType, activity := range s.activeByHost {
+		activity.at = expired
+		s.activeByHost[hostType] = activity
+	}
+	s.mu.Unlock()
+	for hostType, active := range s.ActiveHostEmails() {
+		if active != "" {
+			t.Fatalf("expired %s evidence remained visible", hostType)
+		}
+	}
+	for range 2 {
+		if err := s.SyncContext(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if changes != 2 {
+		t.Fatalf("same identity recovery must emit once, changes=%d", changes)
+	}
+	for hostType, active := range s.ActiveHostEmails() {
+		if active != email {
+			t.Errorf("%s identity did not recover: %q", hostType, active)
+		}
+	}
+}
+
+func TestHostAccountSyncRejectsConflictingVSCodeRuntimeIdentity(t *testing.T) {
+	s, _ := newIsolatedHostAccountSync(t)
+	a, b := "a@example.com", "b@example.com"
+	seedHostAccountSyncSnapshot(s,
+		model.HostDetailedStatus{Type: model.HostTypeExtension, IsRunning: true, ActiveEmail: &a},
+		model.HostDetailedStatus{Type: model.HostTypeVSCode, IsRunning: true, ActiveEmail: &b},
+	)
+	if err := s.SyncContext(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.ActiveHostEmails()["vscode"]; got != "" || len(s.accountStore.GetAccounts()) != 0 {
+		t.Fatalf("conflicting runtime evidence was trusted: %q", got)
 	}
 }
 

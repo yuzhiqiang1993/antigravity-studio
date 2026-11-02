@@ -708,14 +708,10 @@ func (s *StudioService) GetClaudeScreeningProgress() auth.ClaudeScreeningProgres
 
 // GetHostActiveEmails 返回宿主当前（含 60s 宽限期）的活跃登录邮箱。
 func (s *StudioService) GetHostActiveEmails() map[string]string {
-	ide, appCli := "", ""
 	if s.hostAccountSync != nil {
-		ide, appCli = s.hostAccountSync.ActiveEmails()
+		return s.hostAccountSync.ActiveHostEmails()
 	}
-	return map[string]string{
-		"ide":     ide,
-		"app_cli": appCli,
-	}
+	return map[string]string{"ide": "", "app_cli": "", "app": "", "cli": "", "vscode": ""}
 }
 
 // SyncHostAccounts 立即触发一次宿主账号同步（对齐 KMP syncHostAccounts）。
