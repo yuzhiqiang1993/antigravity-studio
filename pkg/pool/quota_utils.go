@@ -388,7 +388,9 @@ func HasFiveHourQuotaRemaining(
 	return true
 }
 
-// IsNearDeath 与 CMP AccountUtilityComparator.isNearDeath 对齐。
+// IsNearDeath 判定账号是否处于濒死状态（效用排序与 SWRR 加速的输入）。
+// 判据只使用真实 RemainingFraction 与 IsExhausted：展示取整为 0% 的正余额
+// 不算濒死，与准入、冷却、恢复三处的口径保持一致。
 func IsNearDeath(
 	acc model.AccountInfo,
 	snap *model.AccountQuotaSnapshot,
@@ -421,8 +423,7 @@ func IsNearDeath(
 			if minQuota.IsExhausted {
 				frac = 0
 			}
-			if !isFiniteFraction(frac) || minQuota.IsExhausted ||
-				minQuota.Percentage <= thresholdPercent || fiveHourFraction <= thresholdFraction {
+			if !isFiniteFraction(frac) || minQuota.IsExhausted || frac <= thresholdFraction {
 				return true
 			}
 		}
@@ -435,7 +436,7 @@ func IsNearDeath(
 		if weekly.IsExhausted {
 			frac = 0
 		}
-		if !isFiniteFraction(frac) || weekly.IsExhausted || weekly.Percentage <= 0 || frac <= 0 {
+		if !isFiniteFraction(frac) || weekly.IsExhausted || frac <= 0 {
 			return true
 		}
 	}
@@ -581,6 +582,9 @@ func computeUtilityMetrics(acc model.AccountInfo, snap *model.AccountQuotaSnapsh
 
 // CompareAccountUtility 与 CMP AccountUtilityComparator 对齐：
 // 濒死置底 → 周重置更早优先 → 综合紧迫分更高优先 → 重置时间/余量平局。
+//
+// 这是对外的便捷入口，内部即时计算两侧指标；需要批量排序时应改用
+// compareUtilityMetrics 配合预计算，避免在比较器里反复重算。
 func CompareAccountUtility(
 	a, b model.AccountInfo,
 	snapA, snapB *model.AccountQuotaSnapshot,
@@ -590,7 +594,11 @@ func CompareAccountUtility(
 ) int {
 	ma := computeUtilityMetrics(a, snapA, family, thresholdPercent, nowSec)
 	mb := computeUtilityMetrics(b, snapB, family, thresholdPercent, nowSec)
+	return compareUtilityMetrics(a, b, ma, mb)
+}
 
+// compareUtilityMetrics 只做纯比较，不触发任何配额遍历，供排序预计算后复用。
+func compareUtilityMetrics(a, b model.AccountInfo, ma, mb accountUtilityMetrics) int {
 	if ma.nearDeath != mb.nearDeath {
 		if ma.nearDeath {
 			return 1
@@ -703,6 +711,10 @@ func compareNormalUtility(a, b model.AccountInfo, ma, mb accountUtilityMetrics) 
 }
 
 // SortAccountsByUtility 按 CMP AccountUtilityComparator 对候选账号排序。
+//
+// 与 SortAccountsByResetPriority 一致：先为每个账号预算一次效用指标，再在比较器里
+// 只用预算结果比较。旧实现把 computeUtilityMetrics 放进比较器，相当于 O(N log N)
+// 次桶遍历与快照拷贝，账号数量上来后是纯浪费。
 func SortAccountsByUtility(
 	accounts []model.AccountInfo,
 	quotas map[string]model.AccountQuotaSnapshot,
@@ -716,19 +728,20 @@ func SortAccountsByUtility(
 	sorted := make([]model.AccountInfo, len(accounts))
 	copy(sorted, accounts)
 
-	sort.SliceStable(sorted, func(i, j int) bool {
-		var snapI, snapJ *model.AccountQuotaSnapshot
+	metrics := make(map[string]accountUtilityMetrics, len(sorted))
+	for i := range sorted {
+		var snap *model.AccountQuotaSnapshot
 		if quotas != nil {
 			if v, ok := quotas[sorted[i].ID]; ok {
 				cp := v
-				snapI = &cp
-			}
-			if v, ok := quotas[sorted[j].ID]; ok {
-				cp := v
-				snapJ = &cp
+				snap = &cp
 			}
 		}
-		return CompareAccountUtility(sorted[i], sorted[j], snapI, snapJ, family, thresholdPercent, nowSec) < 0
+		metrics[sorted[i].ID] = computeUtilityMetrics(sorted[i], snap, family, thresholdPercent, nowSec)
+	}
+
+	sort.SliceStable(sorted, func(i, j int) bool {
+		return compareUtilityMetrics(sorted[i], sorted[j], metrics[sorted[i].ID], metrics[sorted[j].ID]) < 0
 	})
 	return sorted
 }
