@@ -50,11 +50,11 @@ func BuildSortKey(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, famil
 
 	isExhausted := false
 	if weekly != nil {
-		isExhausted = QuotaExhausted(*weekly)
+		isExhausted = weekly.IsExhausted || weekly.RemainingFraction <= 0
 	} else if len(fiveHours) > 0 {
 		isExhausted = true
 		for _, q := range fiveHours {
-			if !QuotaExhausted(q) {
+			if !q.IsExhausted && q.RemainingFraction > 0 {
 				isExhausted = false
 				break
 			}
