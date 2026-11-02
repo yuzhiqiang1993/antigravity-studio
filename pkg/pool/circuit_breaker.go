@@ -364,6 +364,14 @@ func (ct *CooldownTracker) Clear() {
 	}
 }
 
+// HasQuotaExhaustionLock 仅检查指定额度作用域的版本锁，不继承全局或 default 锁。
+func (ct *CooldownTracker) HasQuotaExhaustionLock(accountID, scope string) bool {
+	ct.mu.RLock()
+	defer ct.mu.RUnlock()
+	_, ok := ct.exhaustedVersions[cooldownKey(accountID, "quota/"+scope)]
+	return ok
+}
+
 // IsCoolingDown 检查账号是否处于冷却期（支持模型族隔离）。
 // 时间窗未过，或仍存在未清理的配额版本锁，都视为不可调度。
 func (ct *CooldownTracker) IsCoolingDown(accountID string, family ...string) bool {
@@ -467,9 +475,9 @@ func quotasHealthyForFamily(snap *model.AccountQuotaSnapshot, family string, thr
 		if len(buckets) == 0 {
 			return false
 		}
+		// Ordinary recovery needs fresh positive balances, not reset metadata.
 		for _, q := range buckets {
-			if q.Disabled || q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= 0 ||
-				q.ResetTimeEpochSeconds == nil || *q.ResetTimeEpochSeconds <= time.Now().Unix() {
+			if q.Disabled || q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= 0 {
 				return false
 			}
 		}
