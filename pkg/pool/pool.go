@@ -891,8 +891,11 @@ func (p *AccountPool) selectLastGaspFallback(
 		}
 	}
 
-	var best *model.AccountInfo
-	bestFraction := -1.0
+	type fallbackCandidate struct {
+		account  model.AccountInfo
+		fraction float64
+	}
+	var fallbackCandidates []fallbackCandidate
 	for i := range allAccounts {
 		acc := &allAccounts[i]
 		if host != nil && acc.ID == host.ID {
@@ -910,25 +913,42 @@ func (p *AccountPool) selectLastGaspFallback(
 		}
 		frac := FiveHourFraction(snap, quotaFamily)
 		if quotaFamily == model.QuotaGroupGeminiArgon && len(FamilyFiveHourQuotas(snap, quotaFamily)) == 0 {
-			frac = FamilyWeeklyQuota(snap, quotaFamily).RemainingFraction
+			if w := FamilyWeeklyQuota(snap, quotaFamily); w != nil {
+				frac = w.RemainingFraction
+			}
 		}
-		if frac > bestFraction {
-			bestFraction = frac
-			best = acc
-		}
+		fallbackCandidates = append(fallbackCandidates, fallbackCandidate{
+			account:  *acc,
+			fraction: frac,
+		})
 	}
-	if best == nil {
+	if len(fallbackCandidates) == 0 {
 		return nil
 	}
 
-	decision := &model.AccountSelectionDecision{
-		SelectedAccount: best,
-		Strategy:        p.activeStrategyForFallback(cfg),
-		IsRelayed:       true,
-		Reason:          "Last-gasp fallback to backup with largest remaining 5h quota",
-	}
-	if p.reserveDecision(decision, quotaFamily) {
-		return decision
+	// 备选按剩余额度比例从大到小稳定排序；若首选处于 HALF_OPEN 且单探针已被并发抢占，
+	// 顺延尝试次优备用号，避免单次抢占失败导致绝境保底直接弃权。
+	slices.SortStableFunc(fallbackCandidates, func(a, b fallbackCandidate) int {
+		if a.fraction != b.fraction {
+			if a.fraction > b.fraction {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.account.ID, b.account.ID)
+	})
+
+	for i := range fallbackCandidates {
+		cand := &fallbackCandidates[i].account
+		decision := &model.AccountSelectionDecision{
+			SelectedAccount: cand,
+			Strategy:        p.activeStrategyForFallback(cfg),
+			IsRelayed:       true,
+			Reason:          "Last-gasp fallback to backup with largest remaining 5h quota",
+		}
+		if p.reserveDecision(decision, quotaFamily) {
+			return decision
+		}
 	}
 	return nil
 }

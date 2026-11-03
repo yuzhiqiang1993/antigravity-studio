@@ -263,7 +263,18 @@ func filterEligibleCandidates(
 }
 
 func passStage1ProviderMatch(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, modelID string) bool {
-	if ResolveModelFamily(modelID) == "claude" {
+	family := ResolveModelFamily(modelID)
+	quotaFamily := ResolveQuotaFamily(modelID)
+
+	if family == "gemini" {
+		// 对齐 CMP 与 rankedBackupCandidates：Gemini 受限账号不得参与普通 Gemini 模型调度
+		// （Argon 独立配额池按独立规则判定，不直接受普通 Gemini 状态连带影响）。
+		if quotaFamily != model.QuotaGroupGeminiArgon && acc.GeminiStatus == model.ProviderStatusRestricted {
+			return false
+		}
+	}
+
+	if family == "claude" {
 		if acc.ClaudeStatus == model.ProviderStatusRestricted {
 			return false
 		}

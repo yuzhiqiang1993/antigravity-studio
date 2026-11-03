@@ -202,12 +202,11 @@ func (s *SWRRAccountSelector) SelectNextAfterFailure(
 	}
 
 	family := ResolveQuotaFamily(dCtx.ModelID)
-	quotaFamily := ResolveQuotaFamily(dCtx.ModelID)
 	threshold := s.getThresholdPercent()
 	nowSec := time.Now().Unix()
 
 	// 与 CMP 对齐：失败重选时按效用排序，并对临期最优账号施加 2x 权重。
-	sorted := SortAccountsByUtility(remaining, quotas, quotaFamily, threshold)
+	sorted := SortAccountsByUtility(remaining, quotas, family, threshold)
 	top := sorted[0]
 	var topSnap *model.AccountQuotaSnapshot
 	if quotas != nil {
@@ -216,10 +215,10 @@ func (s *SWRRAccountSelector) SelectNextAfterFailure(
 			topSnap = &cp
 		}
 	}
-	hasHighUrgency := !IsNearDeath(top, topSnap, quotaFamily, threshold) &&
-		(IsWeeklyUrgent(topSnap, quotaFamily, threshold, nowSec) ||
-			(IsFiveHourUrgent(topSnap, quotaFamily, threshold, nowSec) &&
-				FiveHourUrgencyScore(topSnap, quotaFamily, nowSec) >= 20.0))
+	hasHighUrgency := !IsNearDeath(top, topSnap, family, threshold) &&
+		(IsWeeklyUrgent(topSnap, family, threshold, nowSec) ||
+			(IsFiveHourUrgent(topSnap, family, threshold, nowSec) &&
+				FiveHourUrgencyScore(topSnap, family, nowSec) >= 20.0))
 
 	weights := make(map[string]int, len(remaining))
 	for _, acc := range remaining {

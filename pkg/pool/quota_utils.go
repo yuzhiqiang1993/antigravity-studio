@@ -420,7 +420,6 @@ func IsNearDeath(
 	}
 
 	thresholdFraction := float64(thresholdPercent) / 100.0
-	fiveHourFraction := fiveHourFractionOf(fiveHours)
 
 	if len(fiveHours) > 0 {
 		minQuota := pickLowestQuota(fiveHours)
@@ -433,8 +432,6 @@ func IsNearDeath(
 				return true
 			}
 		}
-	} else if fiveHourFraction <= thresholdFraction+0.00001 && weekly == nil {
-		return true
 	}
 
 	if weekly != nil {

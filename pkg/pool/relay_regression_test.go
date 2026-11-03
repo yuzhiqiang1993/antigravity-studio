@@ -977,3 +977,103 @@ func TestRequestFailuresAreExcludedBeforeQuotaTiersAndProbeAdmission(t *testing.
 		}
 	}
 }
+
+func TestGeminiRestrictedFilteredFromStandardGeminiRouting(t *testing.T) {
+	acc := relayTestAccount("restricted-gemini", true)
+	acc.GeminiStatus = model.ProviderStatusRestricted
+	snap := relayTestQuota("restricted-gemini", "gemini", 0.8, 0.8)
+
+	// 普通 Gemini 应该被 passStage1ProviderMatch 拦截
+	if passStage1ProviderMatch(acc, &snap, "gemini-2.5-pro") {
+		t.Fatal("expected Gemini restricted account to be filtered from standard Gemini routing")
+	}
+
+	// 账号未受限时应正常通过
+	acc.GeminiStatus = model.AccountStatusActive
+	if !passStage1ProviderMatch(acc, &snap, "gemini-2.5-pro") {
+		t.Fatal("expected active Gemini account to pass Stage 1 provider match")
+	}
+}
+
+func TestLastGaspFallbackTriesNextCandidateOnProbeConflict(t *testing.T) {
+	host := relayTestAccount("host", true)
+	best := relayTestAccount("best", false)
+	second := relayTestAccount("second", false)
+	accounts := []model.AccountInfo{host, best, second}
+
+	now := time.Now().Unix()
+	nowTime := time.Now()
+	// host 已耗尽
+	snapHost := relayTestQuota("host", "gemini", 0.0, 0.0)
+	// best 有 80% 5h 余额
+	snapBest := relayTestQuota("best", "gemini", 0.8, 0.8)
+	// second 有 50% 5h 余额
+	snapSecond := relayTestQuota("second", "gemini", 0.5, 0.5)
+
+	quotas := map[string]model.AccountQuotaSnapshot{
+		"host":   snapHost,
+		"best":   snapBest,
+		"second": snapSecond,
+	}
+
+	p := NewAccountPool(relayTestStore(t, accounts, quotas))
+	// 将 best 置为 HALF_OPEN 且探针已被并发抢占
+	entry := p.circuitBreaker.getEntry("best", "gemini")
+	entry.state = model.CircuitBreakerHalfOpen
+	entry.halfOpenProbeLeased = true
+	entry.probeLeaseTime = nowTime
+
+	dCtx := model.AccountDecisionContext{
+		HostAccountID: "host",
+		ModelID:       "gemini",
+	}
+
+	cfg := model.AccountPoolRelayConfig{
+		Enabled:  true,
+		Strategy: model.StrategyStickySession,
+	}
+
+	decision := p.selectLastGaspFallback(&host, accounts, quotas, "gemini", cfg, dCtx)
+	if decision == nil {
+		t.Fatal("expected last gasp fallback to succeed by trying second candidate")
+	}
+	if decision.SelectedAccount.ID != "second" {
+		t.Fatalf("expected fallback to pick 'second' when 'best' probe leased, got %s", decision.SelectedAccount.ID)
+	}
+	_ = now
+}
+
+func TestLastGaspFallbackNilWeeklyQuotaSafe(t *testing.T) {
+	host := relayTestAccount("host", true)
+	backup := relayTestAccount("backup", false)
+	accounts := []model.AccountInfo{host, backup}
+
+	snapHost := relayTestQuota("host", "gemini", 0.0, 0.0)
+	snapBackup := model.AccountQuotaSnapshot{
+		AccountID: backup.ID,
+		FetchedAt: 200,
+		Groups:    []model.QuotaGroup{},
+		Models:    []model.ModelQuotaInfo{},
+	}
+
+	quotas := map[string]model.AccountQuotaSnapshot{
+		"host":   snapHost,
+		"backup": snapBackup,
+	}
+
+	p := NewAccountPool(relayTestStore(t, accounts, quotas))
+	dCtx := model.AccountDecisionContext{
+		HostAccountID: "host",
+		ModelID:       model.QuotaGroupGeminiArgon,
+	}
+	cfg := model.AccountPoolRelayConfig{
+		Enabled:  true,
+		Strategy: model.StrategyStickySession,
+	}
+
+	// 必须安全返回 nil，绝不能解引用 nil WeeklyQuota 发生 panic
+	decision := p.selectLastGaspFallback(&host, accounts, quotas, model.QuotaGroupGeminiArgon, cfg, dCtx)
+	if decision != nil {
+		t.Fatalf("expected nil decision for completely empty snapshot, got %+v", decision)
+	}
+}
