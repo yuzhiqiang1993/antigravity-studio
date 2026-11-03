@@ -59,6 +59,11 @@ func readSwitchTestRows(t *testing.T, db *sql.DB) map[string]any {
 }
 
 func TestStateDbReadProfileMissingAndInvalidRecords(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
 	codec := &ProtobufCodec{}
 	valid := codec.CreateUnifiedStateEntry("userStatusSentinelKey", codec.CreateMinimalUserStatus("fixture@example.com", ""))
 	for _, tc := range []struct {
@@ -76,7 +81,14 @@ func TestStateDbReadProfileMissingAndInvalidRecords(t *testing.T) {
 		{name: "missing table", noTable: true, wantError: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "state.vscdb")
+			path, err := ResolveStateDbPath(model.HostTypeIDE)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if email, err := NewHostManager().readHostActiveEmailContext(context.Background(), model.HostTypeIDE, nil); err != nil || email != nil {
+				t.Fatalf("missing account database: email=%v err=%v", email, err)
+			}
+			t.Cleanup(func() { _ = os.Remove(path) })
 			db := openSwitchTestDatabase(t, path)
 			// sql.Open 是惰性的，先创建实际数据库文件供 ReadProfile 检查。
 			execSwitchTestSQL(t, db, "PRAGMA user_version = 1")
@@ -96,6 +108,10 @@ func TestStateDbReadProfileMissingAndInvalidRecords(t *testing.T) {
 				}
 			} else if profile == nil || profile.Email != tc.wantEmail {
 				t.Fatal("account record did not return the expected profile")
+			}
+			email, probeErr := NewHostManager().readHostActiveEmailContext(context.Background(), model.HostTypeIDE, nil)
+			if (probeErr != nil) != tc.wantError || (email == nil) != (tc.wantEmail == "") || (email != nil && *email != tc.wantEmail) {
+				t.Fatalf("account probe: email=%v err=%v", email, probeErr)
 			}
 		})
 	}

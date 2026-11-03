@@ -377,6 +377,40 @@ func TestUpdateArtifactTrustLifecycle(t *testing.T) {
 	}
 }
 
+func TestDownloaderCleansOnlyKnownOldAssets(t *testing.T) {
+	dir := t.TempDir()
+	current := "Antigravity-Studio-1.13.0-macos-arm64.dmg"
+	files := map[string]bool{
+		current:                                                 true,
+		"." + current + ".123.part":                             true,
+		"Antigravity Studio 1.2.0 arm64.dmg":                    false,
+		"Antigravity Studio Setup 1.2.0 amd64.exe":              false,
+		"Antigravity-Studio-1.12.0-windows-x64.exe":             false,
+		"antigravity-studio-1.2.0-linux-arm64.tar.gz":           false,
+		"antigravity-studio_1.2.0~rc.1~build_amd64.deb":         false,
+		".Antigravity Studio 1.2.0 arm64.dmg.123.part":          false,
+		".antigravity-studio-1.2.0-linux-arm64.tar.gz.123.part": false,
+		"Antigravity Studio notes.txt":                          true,
+		"Antigravity-Studio-backup.zip":                         true,
+		"antigravity-studio-notes.txt":                          true,
+		"Antigravity Studio 1.2.0 arm64.dmg.bak":                true,
+		".Antigravity notes.123.part":                           true,
+		".Antigravity Studio 1.2.0 arm64.dmg.notes.part":        true,
+	}
+	for name := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("fixture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	NewDownloader(dir).CleanOldUpdateFiles(current)
+	for name, keep := range files {
+		_, err := os.Stat(filepath.Join(dir, name))
+		if (keep && err != nil) || (!keep && !errors.Is(err, os.ErrNotExist)) {
+			t.Errorf("cleanup %q: keep=%v err=%v", name, keep, err)
+		}
+	}
+}
+
 func TestDownloaderRejectsUntrustedRedirect(t *testing.T) {
 	d := NewDownloader(t.TempDir())
 	calls := 0

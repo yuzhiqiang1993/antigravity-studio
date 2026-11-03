@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -551,7 +552,10 @@ func normalizeVersion(version string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(version), "v"), "V")
 }
 
-// CleanOldUpdateFiles 清理下载目录中当前版本之外的旧安装包和孤立的 .part 文件。
+var linuxUpdateNamePattern = regexp.MustCompile(`^(?:antigravity-studio-` + releaseVersionExpression + `-linux-(?:amd64|arm64)\.tar\.gz|antigravity-studio_[0-9]+\.[0-9]+\.[0-9]+(?:~[0-9A-Za-z.-]+){0,2}_(?:amd64|arm64)\.deb)$`)
+var updatePartNamePattern = regexp.MustCompile(`^\.(.+)\.[0-9]+\.part$`)
+
+// CleanOldUpdateFiles 仅清理已知命名的旧更新包及其临时文件，保留当前资产及其临时文件。
 func (d *Downloader) CleanOldUpdateFiles(currentAssetName string) {
 	dir := strings.TrimSpace(d.downloadDir)
 	if dir == "" {
@@ -576,18 +580,14 @@ func (d *Downloader) CleanOldUpdateFiles(currentAssetName string) {
 			continue
 		}
 		name := entry.Name()
-		// 跳过当前版本的资产
-		if name == currentAssetName {
+		assetName := name
+		if match := updatePartNamePattern.FindStringSubmatch(name); match != nil {
+			assetName = match[1]
+		}
+		if assetName == currentAssetName {
 			continue
 		}
-		// 清理孤立的 .part 文件
-		if strings.HasSuffix(name, ".part") && strings.HasPrefix(name, ".Antigravity") {
-			_ = os.Remove(filepath.Join(dir, name))
-			continue
-		}
-		// 清理旧版本安装包（匹配 Antigravity Studio / Antigravity-Studio 命名模式）
-		if (strings.HasPrefix(name, "Antigravity Studio") || strings.HasPrefix(name, "Antigravity-Studio") ||
-			strings.HasPrefix(name, "antigravity-studio")) && name != currentAssetName {
+		if installerNamePattern.MatchString(assetName) || publishedInstallerNamePattern.MatchString(assetName) || linuxUpdateNamePattern.MatchString(assetName) {
 			_ = os.Remove(filepath.Join(dir, name))
 		}
 	}

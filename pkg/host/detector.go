@@ -806,12 +806,16 @@ func (m *HostManager) readHostActiveEmailContext(parent context.Context, hostTyp
 
 	if hostType == model.HostTypeIDE || hostType == model.HostTypeExtension || hostType == model.HostTypeVSCode {
 		dbPath, err := ResolveStateDbPath(hostType)
-		if err == nil && fileExists(dbPath) {
-			profile, err := NewSQLiteStateDbInjector().ReadProfile(parent, dbPath)
-			if err == nil && profile != nil && model.IsValidAccountEmail(profile.Email) {
-				email := strings.TrimSpace(profile.Email)
-				return &email, nil
-			}
+		if err != nil {
+			return nil, err
+		}
+		profile, err := NewSQLiteStateDbInjector().ReadProfile(parent, dbPath)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		if profile != nil && model.IsValidAccountEmail(profile.Email) {
+			email := strings.TrimSpace(profile.Email)
+			return &email, nil
 		}
 	}
 
