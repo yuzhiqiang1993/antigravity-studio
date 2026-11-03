@@ -60,6 +60,16 @@ func TestGetTodayStatsCalculatesAllTodayRequestsWithoutLimit(t *testing.T) {
 		DurationMs: 0,
 	}, nil)
 
+	// 4. 插入一条今日带有耗时的异常/限流记录（如 429 200ms），计入今日总请求数，但按统一口径排除在平均耗时之外
+	activityStore.Enqueue(&model.ActivityLog{
+		ID:         "log-today-error-with-duration",
+		Timestamp:  todayBase.Add(62 * time.Minute).UnixMilli(),
+		Method:     "POST",
+		Path:       "/v1/chat/completions",
+		StatusCode: 429,
+		DurationMs: 200,
+	}, nil)
+
 	if err := activityStore.Close(); err != nil {
 		t.Fatalf("flush activity store: %v", err)
 	}
@@ -74,13 +84,13 @@ func TestGetTodayStatsCalculatesAllTodayRequestsWithoutLimit(t *testing.T) {
 		t.Fatalf("GetTodayStats failed: %v", err)
 	}
 
-	// 今日总请求量应为 61 条（不含昨天）
-	if todayRequests != 61 {
-		t.Errorf("expected 61 today requests, got %d", todayRequests)
+	// 今日总请求量应为 62 条（不含昨天，含 0 耗时与 429 异常）
+	if todayRequests != 62 {
+		t.Errorf("expected 62 today requests, got %d", todayRequests)
 	}
 
-	// 今日平均耗时应全量统计 60 条有效耗时请求，得 1.5s
+	// 今日平均耗时应仅统计 60 条成功有效会话（排除 429 与 0 耗时），均值依然为 1.5s
 	if math.Abs(avgLatencySec-1.5) > 0.001 {
-		t.Errorf("expected avgLatencySec = 1.5s (full day calculation), got %f (if 1.6s, still wrongly limited to 50)", avgLatencySec)
+		t.Errorf("expected avgLatencySec = 1.5s (full day calculation of successful sessions), got %f", avgLatencySec)
 	}
 }

@@ -583,7 +583,10 @@ func (s *ActivityStore) QueryLogsMulti(
 	}, nil
 }
 
-// GetTodayStats 获取今日请求量与今日请求的平均耗时
+// GetTodayStats 获取今日请求量与今日有效会话的平均耗时。
+//
+// 耗时统计口径对齐 QueryLogsMulti / ActivityStatistics（status_code >= 200 AND status_code < 400 AND duration_ms > 0），
+// 真实反映成功会话从发出到完整完成的耗时，排除报错与限流中断造成的瞬间短时延干扰。
 func (s *ActivityStore) GetTodayStats() (todayRequests int64, avgLatencySec float64, err error) {
 	now := time.Now()
 	startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).UnixMilli()
@@ -591,7 +594,7 @@ func (s *ActivityStore) GetTodayStats() (todayRequests int64, avgLatencySec floa
 		return
 	}
 	var avgMs float64
-	if err = s.db.QueryRow(`SELECT coalesce(avg(duration_ms), 0) FROM activity_logs WHERE timestamp >= ? AND duration_ms > 0`, startOfDay).Scan(&avgMs); err != nil {
+	if err = s.db.QueryRow(`SELECT coalesce(avg(duration_ms), 0) FROM activity_logs WHERE timestamp >= ? AND status_code >= 200 AND status_code < 400 AND duration_ms > 0`, startOfDay).Scan(&avgMs); err != nil {
 		return
 	}
 	avgLatencySec = avgMs / 1000.0

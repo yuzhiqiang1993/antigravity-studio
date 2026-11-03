@@ -365,7 +365,7 @@ func (s *StudioService) GetOverviewData() (*model.OverviewData, error) {
 	todayReqs, avgLatencySec, _ := s.activityStore.GetTodayStats()
 	avgLatencyText := "--"
 	if avgLatencySec > 0 {
-		avgLatencyText = fmt.Sprintf("%.1f s", avgLatencySec)
+		avgLatencyText = fmt.Sprintf("%.2f s", avgLatencySec)
 	}
 
 	hosts := s.getHosts(false)
@@ -413,7 +413,7 @@ func (s *StudioService) GetSummary() map[string]any {
 	todayReqs, avgLatencySec, _ := s.activityStore.GetTodayStats()
 	avgLatencyText := "--"
 	if avgLatencySec > 0 {
-		avgLatencyText = fmt.Sprintf("%.1f s", avgLatencySec)
+		avgLatencyText = fmt.Sprintf("%.2f s", avgLatencySec)
 	}
 
 	port := s.gatewayPort()
