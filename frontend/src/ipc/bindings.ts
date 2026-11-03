@@ -17,7 +17,6 @@ import type {
   AccountWakeRequest,
   ActivityLogFilter,
 } from '../mygo';
-import { DEFAULT_GATEWAY_PORT } from '../utils/gatewayPort';
 import type {
   AccountInfo,
   AccountQuotaSnapshot,
@@ -62,29 +61,7 @@ export type SessionsWithStatus = SessionCatalogResult;
 export const StudioApi = {
   // System summary & running status
   getSummary: async (): Promise<SystemSummary> => {
-    try {
-      const summary = await StudioService.getSummary();
-      return (summary as unknown as SystemSummary) || {
-        total_requests: 0,
-        total_tokens: 0,
-        // 端口未知时返回 0，由 resolveGatewayPort 回落到配置端口/Go 版默认端口
-        proxy_port: 0,
-        is_running: false,
-        account_count: 0,
-        active_reqs: 0,
-      };
-    } catch (err) {
-      console.warn('[IPC] getSummary fallback:', err);
-      return {
-        total_requests: 0,
-        total_tokens: 0,
-        // 端口未知时返回 0，由 resolveGatewayPort 回落到配置端口/Go 版默认端口
-        proxy_port: 0,
-        is_running: false,
-        account_count: 0,
-        active_reqs: 0,
-      };
-    }
+    return (await StudioService.getSummary()) as unknown as SystemSummary;
   },
 
   // App info
@@ -518,15 +495,7 @@ export const StudioApi = {
   },
 
   // 聚合所选时间与筛选范围内的全部样本，不受分页影响。
-  getModelLatencyStats: async (query: ActivityLogFilter) => {
-    try {
-      const res = await StudioService.getModelLatencyStats(query);
-      return res;
-    } catch (err) {
-      console.warn('[IPC] getModelLatencyStats fallback:', err);
-      return null;
-    }
-  },
+  getModelLatencyStats: (query: ActivityLogFilter) => StudioService.getModelLatencyStats(query),
 
   getActivityDbDirectory: async () => {
     try {
@@ -973,28 +942,7 @@ export const StudioApi = {
   setWindowBackgroundColor: (color: string): Promise<void> => StudioService.setWindowBackgroundColor(color),
 
   getConfig: async (): Promise<AppConfig> => {
-    try {
-      const cfg = await StudioService.getConfig();
-      return cfg as unknown as AppConfig;
-    } catch (err) {
-      console.warn('[IPC] getConfig fallback:', err);
-      return {
-        schema_version: 2,
-        // CMP 版端口（共享配置字段），Go 版实际端口见 go_proxy_port
-        proxy_port: 8321,
-        go_proxy_port: DEFAULT_GATEWAY_PORT,
-        outbound_proxy: {
-          mode: 'direct',
-          protocol: 'http',
-          host: '',
-          port: 0,
-          fallback_to_direct: true,
-        },
-        providers: [],
-        canonical_models: [],
-        provider_model_bindings: [],
-      } as unknown as AppConfig;
-    }
+    return (await StudioService.getConfig()) as unknown as AppConfig;
   },
 
   saveConfig: async (cfg: AppConfig): Promise<void> => {

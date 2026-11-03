@@ -52,6 +52,7 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
   const { s } = useTranslation();
   const [overview, setOverview] = useState<ModelLatencyOverview | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   // 对比筛选：excludedModels 记录被取消勾选的模型，空集合表示全部模型参与对比。
   const [excludedModels, setExcludedModels] = useState<Set<string>>(() => new Set());
   const [modelQuery, setModelQuery] = useState('');
@@ -65,6 +66,7 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
     let cancelled = false;
     // 显式查询上下文优先于分页切片，避免遗漏时间或其他筛选条件。
     if (query !== undefined || !logs || logs.length === 0) {
+      setLoadError(false);
       setLoading(true);
       (async () => {
         try {
@@ -73,6 +75,7 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
             setOverview(res as ModelLatencyOverview);
           }
         } catch (err) {
+          if (!cancelled) setLoadError(true);
           console.warn('[ModelLatencyStatsDialog] failed to fetch latency overview:', err);
         } finally {
           if (!cancelled) setLoading(false);
@@ -342,6 +345,10 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
               <span className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
                 {(s as any).commonLoading || '加载统计中...'}
               </span>
+            </div>
+          ) : loadError ? (
+            <div role="alert" className="flex h-full items-center justify-center py-12 text-sm text-[var(--md-sys-color-error)]">
+              {s.activityLoadFailed}
             </div>
           ) : allStats.length === 0 ? (
             <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 py-12">
