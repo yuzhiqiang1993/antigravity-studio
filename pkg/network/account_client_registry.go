@@ -298,24 +298,16 @@ func IsValidProxyConfig(cfg model.AccountProxyConfig) bool {
 
 // CacheKey 生成代理配置的缓存键。
 //
-// 1:1 对齐 Kotlin `AccountHttpClientRegistry.cacheKey`：
-// `${protocol}://${sha256(basicCredential) + "@"}${host}:${port}`，
-// 用户名密码参与摘要而不落明文，host 统一小写。
+// 用户名及密码按 ProxyURL 的实际鉴权信息编码后参与摘要，不落明文；host 统一小写。
 func CacheKey(cfg model.AccountProxyConfig) string {
 	authPart := ""
-	if cfg.Username != nil && strings.TrimSpace(*cfg.Username) != "" &&
-		cfg.Password != nil && strings.TrimSpace(*cfg.Password) != "" {
-		credential := basicCredential(*cfg.Username, *cfg.Password)
+	if cfg.Username != nil && strings.TrimSpace(*cfg.Username) != "" {
+		credential := url.UserPassword(*cfg.Username, derefOr(cfg.Password, "")).String()
 		sum := sha256.Sum256([]byte(credential))
 		authPart = hex.EncodeToString(sum[:]) + "@"
 	}
 	host := strings.ToLower(strings.TrimSpace(cfg.Host))
 	return fmt.Sprintf("%s://%s%s:%d", cfg.Protocol, authPart, host, cfg.Port)
-}
-
-// basicCredential 组装 Basic 鉴权原始串（对齐 OkHttp Credentials.basic）。
-func basicCredential(user, pass string) string {
-	return user + ":" + pass
 }
 
 // accountProxyConfig 提取账号的专属代理配置，账号为空时返回 nil。

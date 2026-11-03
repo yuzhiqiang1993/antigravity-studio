@@ -189,11 +189,9 @@ func NewStudioServiceWithDependencies(
 		)
 
 		claudeScreening = auth.NewClaudeScreeningService(auth.ClaudeScreeningDeps{
-			UpdateClaudeStatus:   accountStore.UpdateClaudeStatus,
-			UpdateClaudeStatuses: accountStore.UpdateClaudeStatuses,
-			UpdateTokens: func(email string, tokens model.OAuthTokens) error {
-				return accountStore.UpdateTokens(email, tokens, "", "")
-			},
+			UpdateClaudeStatus:      accountStore.UpdateClaudeStatus,
+			UpdateClaudeStatuses:    accountStore.UpdateClaudeStatuses,
+			UpdateTokensIfUnchanged: accountStore.UpdateTokensIfUnchanged,
 			RefreshAccessToken: func(ctx context.Context, refreshToken string) (string, int64, error) {
 				return auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refreshToken)
 			},
