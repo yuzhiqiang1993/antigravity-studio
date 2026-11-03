@@ -44,7 +44,7 @@ jobs:
           bun-version: latest
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.x'
+          go-version: '1.27.3'
           cache: false
 
       - name: Install Dependencies Before Loading Config
@@ -149,7 +149,7 @@ jobs:
           bun-version: latest
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.x'
+          go-version: '1.27.3'
           cache: false
       - name: Install Dependencies & Tools
         run: |
@@ -189,7 +189,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.x'
+          go-version: '1.27.3'
           cache: false
       - name: Wait, Sign Current Manifests, Download & Verify Before Publish
         env:

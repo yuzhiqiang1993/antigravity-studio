@@ -80,7 +80,13 @@ require_file() { [[ -s "$1" ]] || fail "缺失或空的发布文件: $1"; }
 
 if [[ "$SKIP_BUILD" == false ]]; then
     if [[ ! -x "$ROOT_DIR/.mygo/tools/bin/garble" ]]; then
-        run env GOBIN="$ROOT_DIR/.mygo/tools/bin" go install mvdan.cc/garble@v0.18.0
+        # garble 必须与发布用 Go 同版本；优先用仓库内 SDK 安装。
+        if [[ -x "$ROOT_DIR/.mygo/tools/goroot/bin/go" ]]; then
+            run env GOBIN="$ROOT_DIR/.mygo/tools/bin" GOROOT="$ROOT_DIR/.mygo/tools/goroot" GOTOOLCHAIN=local \
+                PATH="$ROOT_DIR/.mygo/tools/goroot/bin:$PATH" go install mvdan.cc/garble@v0.18.0
+        else
+            run env GOBIN="$ROOT_DIR/.mygo/tools/bin" go install mvdan.cc/garble@v0.18.0
+        fi
     fi
     for target in "${PLATFORMS[@]}"; do
         run sh "$ROOT_DIR/scripts/release-build.sh" "$target"
@@ -95,8 +101,8 @@ for target in "${PLATFORMS[@]}"; do
         darwin/arm64) FILES_TO_PROCESS+=("$out/Antigravity-Studio-$VERSION-macos-arm64.dmg") ;;
         darwin/amd64) FILES_TO_PROCESS+=("$out/Antigravity-Studio-$VERSION-macos-x64.dmg") ;;
         windows/amd64) FILES_TO_PROCESS+=("$out/Antigravity-Studio-$VERSION-windows-x64.exe") ;;
-        darwin/universal) FILES_TO_PROCESS+=("$out/Antigravity Studio $VERSION.dmg") ;;
-        windows/arm64) FILES_TO_PROCESS+=("$out/Antigravity Studio Setup $VERSION $arch.exe") ;;
+        darwin/universal) FILES_TO_PROCESS+=("$out/antigravity-studio-$VERSION.dmg") ;;
+        windows/arm64) FILES_TO_PROCESS+=("$out/antigravity-studio-setup-$VERSION-$arch.exe") ;;
         linux/*)
             deb_version=$(printf '%s' "$VERSION" | sed 's/-/~/; s/-/./g; s/+/~/g')
             FILES_TO_PROCESS+=(

@@ -45,7 +45,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.1'
+          go-version: '1.27.3'
           check-latest: false
           cache: false
 
@@ -92,7 +92,7 @@ jobs:
           $env:GEMINI_DATA_DIR = ''
           $env:ANTIGRAVITY_STUDIO_CONFIG_PATH = ''
           $version = go env GOVERSION
-          if ($LASTEXITCODE -ne 0 -or $version -ne 'go1.27.1') { throw 'Go 1.27.1 required' }
+          if ($LASTEXITCODE -ne 0 -or $version -ne 'go1.27.3') { throw 'Go 1.27.3 required' }
           $arch = go env GOHOSTARCH
           if ($LASTEXITCODE -ne 0 -or $arch -ne 'amd64') { throw 'Native x64 runner required' }
           go version
