@@ -10,16 +10,16 @@ import { StudioSegmented } from '../../../components/StudioSegmented';
 import { StudioInputClearButton } from '../../../components/StudioTextField';
 import type { ActivityLogFilter, ModelLatencyOverview } from '../../../mygo';
 import {
-  averageGenerationTokensPerSecond,
-  calculateModelLatencyStats,
+  aggregateModelLatencyStats,
+  summarizeModelLatencyStats,
   cleanModelId,
-  firstTokenSamples,
   formatLatencyDuration,
   formatLatencyTps,
   getDurationLatencyTier,
   getFirstTokenLatencyTier,
   latencyTierColor,
   sortModelLatencyStats,
+  type LatencyAggregates,
   type LatencyLogLike,
   type ModelLatencySortKey,
   type ModelLatencyStat,
@@ -30,22 +30,6 @@ export interface ModelLatencyStatsDialogProps {
   query?: ActivityLogFilter;
   onDismiss: () => void;
 }
-
-/** 汇总指标（1:1 对齐 CMP `ModelLatencyOverallSummary`）。 */
-interface OverallSummary {
-  validStats: ModelLatencyStat[];
-  totalCompletedRequests: number;
-  activeModelCount: number;
-  overallAvgTtft: number | null;
-  overallAvgTps: number | null;
-  overallAvgDuration: number;
-  maxAvgTtft: number;
-  maxAvgTps: number;
-  maxAvgDuration: number;
-}
-
-/** 汇总指标（不含模型明细），用于按对比范围重算。 */
-type LatencyAggregates = Omit<OverallSummary, 'validStats'>;
 
 /** 弹窗视图：卡片列表 / 并排对比 / 最佳汇总。 */
 type LatencyViewMode = 'cards' | 'compare' | 'best';
@@ -100,76 +84,7 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
     };
   }, [query, logs]);
 
-  const summary: OverallSummary = useMemo(() => {
-    if (overview) {
-      const valid = overview.models.filter((stat) => stat.sampleCount > 0 || stat.completedCount > 0);
-      return {
-        validStats: valid,
-        totalCompletedRequests: overview.totalCompletedRequests,
-        activeModelCount: overview.activeModelCount,
-        overallAvgTtft: overview.overallAvgTtft,
-        overallAvgTps: overview.overallAvgTps,
-        overallAvgDuration: overview.overallAvgDuration,
-        maxAvgTtft: overview.maxAvgTtft,
-        maxAvgTps: overview.maxAvgTps,
-        maxAvgDuration: overview.maxAvgDuration,
-      };
-    }
-
-    if (logs && logs.length > 0) {
-      const stats = calculateModelLatencyStats(logs);
-      const valid = stats.filter((stat) => stat.sampleCount > 0 || stat.completedCount > 0);
-      const totalCompleted = valid.reduce((sum, stat) => sum + stat.completedCount, 0);
-
-      const modelLatencyLogs = logs.filter((log) => {
-        const identity = log.model_identity_json;
-        if (identity && identity.trim() !== '') return true;
-        return Boolean(log.model_id && log.model_id.trim() !== '');
-      });
-
-      const ttftSamples = firstTokenSamples(modelLatencyLogs);
-      const overallAvgTtft =
-        ttftSamples.length > 0 ? Math.trunc(ttftSamples.reduce((a, b) => a + b, 0) / ttftSamples.length) : null;
-
-      const successfulLogs = modelLatencyLogs.filter(
-        (log) => log.status_code >= 200 && log.status_code < 400,
-      );
-      const overallAvgTps = averageGenerationTokensPerSecond(successfulLogs);
-
-      const totalDurationMs = successfulLogs
-        .filter((log) => log.duration_ms > 0)
-        .reduce((sum, log) => sum + log.duration_ms, 0);
-      const overallAvgDuration = totalCompleted > 0 ? Math.trunc(totalDurationMs / totalCompleted) : 0;
-
-      const maxAvgTtft = Math.max(...valid.map((stat) => stat.averageFirstTokenMs), 1);
-      const maxAvgTps = Math.max(...valid.map((stat) => stat.averageTps ?? 0), 100);
-      const maxAvgDuration = Math.max(...valid.map((stat) => stat.averageDurationMs), 1);
-
-      return {
-        validStats: valid,
-        totalCompletedRequests: totalCompleted,
-        activeModelCount: valid.length,
-        overallAvgTtft,
-        overallAvgTps,
-        overallAvgDuration,
-        maxAvgTtft,
-        maxAvgTps,
-        maxAvgDuration,
-      };
-    }
-
-    return {
-      validStats: [],
-      totalCompletedRequests: 0,
-      activeModelCount: 0,
-      overallAvgTtft: null,
-      overallAvgTps: null,
-      overallAvgDuration: 0,
-      maxAvgTtft: 1,
-      maxAvgTps: 100,
-      maxAvgDuration: 1,
-    };
-  }, [overview, logs]);
+  const summary = useMemo(() => summarizeModelLatencyStats(overview, logs), [overview, logs]);
 
   const allStats = summary.validStats;
   const isFiltered = excludedModels.size > 0;
@@ -573,42 +488,6 @@ function tpsFootnoteText(stat: ModelLatencyStat, medianLabel: string): string {
     return `${medianLabel}: ${formatLatencyTps(p50Tps)}`;
   }
   return '--';
-}
-
-/** 按样本数加权求均值（与后端对全量样本求均值的口径等价）。 */
-function weightedAverage(entries: Array<{ value: number; weight: number }>): number | null {
-  let sum = 0;
-  let weight = 0;
-  entries.forEach((entry) => {
-    if (entry.weight <= 0) return;
-    sum += entry.value * entry.weight;
-    weight += entry.weight;
-  });
-  return weight > 0 ? sum / weight : null;
-}
-
-/** 由当前对比范围内的模型重算汇总指标（均值按各模型样本数加权）。 */
-function aggregateModelLatencyStats(stats: ModelLatencyStat[]): LatencyAggregates {
-  const overallAvgTtft = weightedAverage(
-    stats.map((stat) => ({ value: stat.averageFirstTokenMs, weight: stat.sampleCount })),
-  );
-  const overallAvgTps = weightedAverage(
-    stats.map((stat) => ({ value: stat.averageTps ?? 0, weight: stat.throughputSampleCount })),
-  );
-  const overallAvgDuration = weightedAverage(
-    stats.map((stat) => ({ value: stat.averageDurationMs, weight: stat.completedCount })),
-  );
-
-  return {
-    activeModelCount: stats.length,
-    totalCompletedRequests: stats.reduce((sum, stat) => sum + stat.completedCount, 0),
-    overallAvgTtft: overallAvgTtft === null ? null : Math.trunc(overallAvgTtft),
-    overallAvgTps,
-    overallAvgDuration: overallAvgDuration === null ? 0 : Math.trunc(overallAvgDuration),
-    maxAvgTtft: Math.max(1, ...stats.map((stat) => stat.averageFirstTokenMs)),
-    maxAvgTps: Math.max(1, ...stats.map((stat) => stat.averageTps ?? 0)),
-    maxAvgDuration: Math.max(1, ...stats.map((stat) => stat.averageDurationMs)),
-  };
 }
 
 /** 模型对比筛选 chip（多选，选中态用 tonal 强调，hover/联动高亮提升可感知度）。 */

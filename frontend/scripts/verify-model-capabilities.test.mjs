@@ -54,7 +54,34 @@ test('sorting pins every confirmed host and explicit empty identities never fall
   }).map((account) => account.id);
   assert.deepEqual(sorted([' Z-IDE@Test ', 'y-app@test', 'x-cli@test', 'w-vscode@test']),
     ['w-vscode', 'x-cli', 'y-app', 'z-ide', 'a-idle', 'b-legacy']);
-  assert.deepEqual(sorted([]), ['a-idle', 'b-legacy', 'w-vscode', 'x-cli', 'y-app', 'z-ide']);
+  const alphabetical = ['a-idle', 'b-legacy', 'w-vscode', 'x-cli', 'y-app', 'z-ide'];
+  assert.deepEqual(sorted([]), alphabetical);
+  assert.deepEqual(sorted(['', '   ']), alphabetical);
+  assert.deepEqual(sorted(['unknown@test']), alphabetical);
+});
+
+test('omitted host list preserves legacy and fallback priority without changing active-session sorting', () => {
+  const accounts = ['z-primary', 'y-serving', 'b-legacy', 'a-idle'].map((id) => ({
+    id, profile: { email: `${id}@test` }, has_usable_credential: true,
+  }));
+  const sorted = (options, direction = 'ASC') => calculateDisplayAccounts(
+    accounts, '', 'EMAIL_ASC', direction, {}, null, 'GEMINI', now, options,
+  ).map((account) => account.id);
+  const alphabetical = ['a-idle', 'b-legacy', 'y-serving', 'z-primary'];
+  const fallback = { fallbackHostAccountId: 'z-primary' };
+  const fallbackOrder = ['z-primary', 'a-idle', 'b-legacy', 'y-serving'];
+  assert.deepEqual(sorted(undefined), alphabetical);
+  assert.deepEqual(sorted(fallback), fallbackOrder);
+  for (const activeHostEmails of [undefined, null]) {
+    assert.deepEqual(sorted({ ...fallback, activeHostEmails }), fallbackOrder);
+  }
+  assert.deepEqual(sorted({ ...fallback, ideActiveEmail: 'b-legacy@test' }),
+    ['b-legacy', 'a-idle', 'y-serving', 'z-primary']);
+  assert.deepEqual(sorted({ ...fallback, ideActiveEmail: 'unknown@test' }), alphabetical);
+  assert.deepEqual(sorted({ ...fallback, activeHostEmails: [], currentlyActiveAccountIds: new Set(['y-serving']) }),
+    ['y-serving', 'a-idle', 'b-legacy', 'z-primary']);
+  assert.deepEqual(sorted({ ...fallback, activeHostEmails: ['b-legacy@test'], pinActive: false }), alphabetical);
+  assert.deepEqual(sorted({ ...fallback, activeHostEmails: [] }, 'DESC'), [...alphabetical].reverse());
 });
 
 for (const [a, o, cohort] of [

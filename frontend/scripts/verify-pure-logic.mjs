@@ -341,8 +341,8 @@ async function main() {
       { 'bad-active': weeklyQuota('bad-active', now + 5000, 0) }, null, 'GEMINI', now,
       { ideActiveEmail: 'z@test.com', appCliActiveEmail: 'bad@test.com',
         currentlyActiveAccountIds: new Set(['active', 'bad-active']) }
-    ).map((acc) => acc.id), ['host', 'active',
-      ...(direction === 'ASC' ? ['normal-a', 'normal-b'] : ['normal-b', 'normal-a']), 'bad-host', 'bad-active']);
+    ).map((acc) => acc.id), ['host', 'bad-host', 'active',
+      ...(direction === 'ASC' ? ['normal-a', 'normal-b'] : ['normal-b', 'normal-a']), 'bad-active']);
   }
   check('sorter primary without host login is ordinary', calculateDisplayAccounts(
     [account('primary', 'z@test.com', { is_active: true }), account('idle', 'a@test.com')],
