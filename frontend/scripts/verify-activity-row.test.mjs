@@ -60,7 +60,7 @@ test('clock and duration formatting keep CMP list boundaries', () => {
   assert.deepEqual(activityTimeParts(0, true), { time: '-', millis: '' });
   assert.equal(activityDuration(0), '0 ms');
   assert.equal(activityDuration(999), '999 ms');
-  assert.equal(activityDuration(1500), '1.5 s');
+  assert.equal(activityDuration(1500), '1.50 s');
   assert.equal(activityDuration(60_001), '1m');
   assert.equal(activityDuration(70_000), '1m 10s');
 });
