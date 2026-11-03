@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -119,6 +120,97 @@ func TestTitleGenerationContract(t *testing.T) {
 	}
 	if len(titles) != 2 || titles[0] != "排查代理超时原因" || titles[1] != "修复登录回调错误" {
 		t.Fatalf("titles = %v", titles)
+	}
+}
+
+func TestTitleResponseSizeLimit(t *testing.T) {
+	const maxBytes = 1 << 20
+	const title = "排查代理超时原因"
+	const geminiBody = "data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"titles\\\":[\\\"排查代理超时原因\\\"]}\"}]}}]}}\n\ndata: [DONE]\n"
+	const chatBody = `{"choices":[{"message":{"content":"{\"titles\":[\"排查代理超时原因\"]}"}}]}`
+
+	for _, protocol := range []struct {
+		name string
+		body string
+		call func(*http.Client) ([]string, error)
+	}{
+		{"gemini", geminiBody, func(client *http.Client) ([]string, error) {
+			return GenerateTitlesWithGemini(context.Background(), &model.AccountInfo{Tokens: model.OAuthTokens{AccessToken: "test-token"}}, "gemini-test", TitleRequest{Conversation: "排查代理超时", RequestedCount: 1}, true, client)
+		}},
+		{"chat-completions", chatBody, func(client *http.Client) ([]string, error) {
+			return GenerateTitlesViaChatCompletions(context.Background(), "http://127.0.0.1:1", "test-model", "prompt", TitleRequest{Conversation: "排查代理超时", RequestedCount: 1}, true, client)
+		}},
+	} {
+		for _, size := range []int{maxBytes, maxBytes + 1, maxBytes + 4096} {
+			t.Run(fmt.Sprintf("%s/%d", protocol.name, size), func(t *testing.T) {
+				body := &countedTitleResponse{Reader: strings.NewReader(protocol.body + strings.Repeat(" ", size-len(protocol.body)))}
+				client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: body, Request: req}, nil
+				})}
+				titles, err := protocol.call(client)
+				if size == maxBytes {
+					if err != nil || len(titles) != 1 || titles[0] != title {
+						t.Fatalf("response at limit: titles=%v err=%v", titles, err)
+					}
+				} else if err == nil || !strings.Contains(err.Error(), "标题响应超过") || len(titles) != 0 {
+					t.Fatalf("oversized response: titles=%v err=%v", titles, err)
+				}
+				wantRead := size
+				if wantRead > maxBytes+1 {
+					wantRead = maxBytes + 1
+				}
+				if body.read != wantRead || !body.closed {
+					t.Fatalf("response read=%d, want %d, closed=%v", body.read, wantRead, body.closed)
+				}
+			})
+		}
+	}
+}
+
+type countedTitleResponse struct {
+	io.Reader
+	read   int
+	closed bool
+}
+
+func (body *countedTitleResponse) Read(p []byte) (int, error) {
+	n, err := body.Reader.Read(p)
+	body.read += n
+	return n, err
+}
+
+func (body *countedTitleResponse) Close() error {
+	body.closed = true
+	return nil
+}
+
+func TestTitleResponseErrorLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		wantRead    int
+		wantMessage string
+		call        func(*http.Client) ([]string, error)
+	}{
+		{"gemini", 1024, "错误响应达到 1024 字节上限", func(client *http.Client) ([]string, error) {
+			return GenerateTitlesWithGemini(context.Background(), &model.AccountInfo{Tokens: model.OAuthTokens{AccessToken: "test-token"}}, "gemini-test", TitleRequest{Conversation: "排查代理超时"}, true, client)
+		}},
+		{"chat-completions", (1 << 20) + 1, "标题响应超过 1048576 字节", func(client *http.Client) ([]string, error) {
+			return GenerateTitlesViaChatCompletions(context.Background(), "http://127.0.0.1:1", "test-model", "prompt", TitleRequest{Conversation: "排查代理超时"}, true, client)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := &countedTitleResponse{Reader: strings.NewReader(strings.Repeat("x", (1<<20)+4096))}
+			client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusTooManyRequests, Header: make(http.Header), Body: body, Request: req}, nil
+			})}
+			_, err := tc.call(client)
+			if err == nil || !strings.Contains(err.Error(), "HTTP 429") || !strings.Contains(err.Error(), tc.wantMessage) {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if body.read != tc.wantRead || !body.closed {
+				t.Fatalf("response read=%d, want %d, closed=%v", body.read, tc.wantRead, body.closed)
+			}
+		})
 	}
 }
 

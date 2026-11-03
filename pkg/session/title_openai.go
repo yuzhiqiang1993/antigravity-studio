@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -83,8 +82,11 @@ func GenerateTitlesViaChatCompletions(
 	}
 	defer resp.Body.Close()
 
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	raw, err := readTitleResponse(resp.Body)
 	if err != nil {
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("本地代理返回 HTTP %d: %w", resp.StatusCode, err)
+		}
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {

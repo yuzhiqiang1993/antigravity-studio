@@ -33,6 +33,8 @@ const (
 	targetTitleCandidates = 4
 	// 输入给模型的标题不要太长，超出即按分句/单词边界收敛。
 	titleRequestMaxTokens = 2048
+	// 官方和本地代理的标题响应共用相同的字节上限。
+	titleResponseMaxBytes = 1 << 20
 )
 
 // TitleRequest 发送给模型的 JSON 入参。
@@ -119,11 +121,15 @@ func GenerateTitlesWithGemini(
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		rawErr, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		const maxErrorBytes = 1024
+		rawErr, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
+		if len(rawErr) == maxErrorBytes {
+			return nil, fmt.Errorf("上游返回 HTTP %d: %s（错误响应达到 %d 字节上限，可能已截断）", resp.StatusCode, strings.TrimSpace(string(rawErr)), maxErrorBytes)
+		}
 		return nil, fmt.Errorf("上游返回 HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(rawErr)))
 	}
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := readTitleResponse(resp.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -136,6 +142,17 @@ func GenerateTitlesWithGemini(
 		titles = titles[:request.RequestedCount]
 	}
 	return titles, nil
+}
+
+func readTitleResponse(body io.Reader) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(body, titleResponseMaxBytes+1))
+	if len(raw) > titleResponseMaxBytes {
+		return nil, fmt.Errorf("标题响应超过 %d 字节上限", titleResponseMaxBytes)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return raw, nil
 }
 
 // titlePromptTemplate CMP `resources/prompts/session-title.txt` 的原文。

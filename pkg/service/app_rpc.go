@@ -150,6 +150,18 @@ func (s *StudioService) TriggerGC() model.MemoryTrimStats {
 	}
 }
 
+// localProxyBaseURL 返回本地代理的基址（未启动时返回空串）。
+func (s *StudioService) localProxyBaseURL() string {
+	if s.proxyServer == nil {
+		return ""
+	}
+	port := s.proxyServer.GetActualPort()
+	if port <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("http://127.0.0.1:%d", port)
+}
+
 // gatewayPort 返回当前网关端口的唯一权威口径。
 //
 // 优先级：真实监听端口 > 配置端口（go_proxy_port）> 内置默认端口。

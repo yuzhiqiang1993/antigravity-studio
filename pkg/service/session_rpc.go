@@ -7,14 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
@@ -479,247 +477,6 @@ func filterSessions(items []model.SessionItem, filter model.SessionFilter) []mod
 	return filtered
 }
 
-// GenerateSessionTitles 根据会话内容自动生成候选标题。
-//
-// 上下文不再只取第一条 prompt：按时间收集用户诉求（近期预算更大），
-// 再把工程名、涉及文件、提交信息、文档标题作为辅助参考交给模型，
-// 这样标题才跟会话真正相关，而不是复述某个局部动作。
-func (s *StudioService) GenerateSessionTitles(sessionID string, rejectedTitles []string) ([]string, error) {
-	root, hasRoot := s.sessionRootFor(sessionID)
-	if !hasRoot {
-		return nil, fmt.Errorf("未找到会话 %s 所属的数据目录", sessionID)
-	}
-
-	cfg := s.configStore.Get()
-	isZh := !strings.HasPrefix(strings.ToLower(strings.TrimSpace(cfg.Language)), "en")
-
-	brainDir := filepath.Join(root.rootDir, "brain", sessionID)
-	cliHistory := filepath.Join(filepath.Dir(root.rootDir), "antigravity-cli", "history.jsonl")
-
-	contextText := session.ExtractTitleContext(session.TitleContextOptions{
-		TranscriptPath:     resolveTranscriptPath(brainDir),
-		TranscriptFullPath: filepath.Join(brainDir, ".system_generated", "logs", "transcript_full.jsonl"),
-		TaskPath:           filepath.Join(brainDir, "task.md"),
-		PlanPath:           filepath.Join(brainDir, "implementation_plan.md"),
-		WalkthroughPath:    filepath.Join(brainDir, "walkthrough.md"),
-		CLIHistoryPath:     cliHistory,
-		SessionID:          sessionID,
-		WorkspaceName:      s.sessionWorkspaceName(sessionID, root),
-		CurrentTitle:       s.sessionCurrentTitle(sessionID, root),
-		IsZh:               isZh,
-	})
-
-	// 转录不可用时退回旧口径：steps 里的 user_prompt / 汇总库预览
-	if strings.TrimSpace(contextText) == "" {
-		contextText = s.fallbackSessionPrompt(sessionID)
-	}
-	if strings.TrimSpace(contextText) == "" {
-		if local := session.LocalSemanticRefine(""); len(local) > 0 {
-			return local, nil
-		}
-		return nil, fmt.Errorf("没有可用于生成标题的会话内容")
-	}
-
-	currentTitle := s.sessionCurrentTitle(sessionID, root)
-	if active := s.firstUsableAccount(); active != nil {
-		var client *http.Client
-		if s.clientRegistry != nil {
-			client = s.clientRegistry.GetAPIClient(active)
-		}
-
-		// 若当前账号持有 RefreshToken 且 AccessToken 已过期或缺失，则预先完成刷新续期
-		if store.IsOAuthTokenExpired(active.Tokens) && strings.TrimSpace(active.Tokens.RefreshToken) != "" {
-			if newToken, expiresAt, err := auth.GetDefaultOAuthManager().RefreshAccessTokenContext(context.Background(), active.Tokens.RefreshToken, active, s.clientRegistry); err == nil && newToken != "" {
-				active.Tokens.AccessToken = newToken
-				active.Tokens.ExpiryTimestamp = expiresAt
-				if s.accountStore != nil {
-					_ = s.accountStore.UpdateTokens(active.Profile.Email, active.Tokens, "", "")
-				}
-			}
-		}
-
-		request := session.TitleRequest{
-			Conversation:   contextText,
-			CurrentTitle:   currentTitle,
-			RejectedTitles: rejectedTitles,
-			RequestedCount: 4,
-		}
-		if len(rejectedTitles) > 0 {
-			request.RetryInstruction = "上一批候选已被拒绝，请补充 4 个新候选。已拒绝项已加入 rejectedTitles，请严格遵守长度、语言与排除规则。"
-		}
-
-		var lastErr error
-		// 选中的模型决定走哪条链路：
-		// Gemini 走官方 CloudCode 原生端点；其它供应商（BYOK 等）只能由本地代理按配置路由。
-		if isGeminiModel(cfg.AITitleModel) {
-			for _, modelID := range titleModelCandidates(cfg.AITitleModel) {
-				ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
-				titles, err := session.GenerateTitlesWithGemini(ctx, active, modelID, request, isZh, client)
-				cancel()
-				if err == nil && len(titles) > 0 {
-					return titles, nil
-				}
-				if err != nil {
-					lastErr = err
-					log.Printf("[Title] 模型 %s 生成失败: %v", modelID, err)
-				}
-			}
-		} else if baseURL := s.localProxyBaseURL(); baseURL != "" {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			titles, err := session.GenerateTitlesViaChatCompletions(
-				ctx, baseURL, cfg.AITitleModel, session.BuildTitlePrompt(isZh, request.RequestedCount), request, isZh, client,
-			)
-			cancel()
-			if err == nil && len(titles) > 0 {
-				return titles, nil
-			}
-			lastErr = err
-			log.Printf("[Title] 模型 %s 经本地代理生成失败: %v", cfg.AITitleModel, err)
-		} else {
-			lastErr = fmt.Errorf("模型 %s 需要本地代理路由，但代理端口不可用", cfg.AITitleModel)
-			log.Printf("[Title] %v", lastErr)
-		}
-
-		if lastErr != nil {
-			log.Printf("[Title] 云端大模型标题生成未就绪 (最近错误: %v)，平滑降级至本地语义提炼", lastErr)
-		}
-	}
-
-	// 云端不可用时仍给真实内容派生的候选，绝不返回固定假数据，且保证候选数量充盈完整
-	return session.LocalSemanticRefine(contextText), nil
-}
-
-// sessionRootFor 定位会话所在的物理根目录（App / IDE / CLI）。
-func (s *StudioService) sessionRootFor(sessionID string) (sessionRoot, bool) {
-	root, _, err := s.sessionMutationTarget(sessionID)
-	return root, err == nil
-}
-
-// sessionCurrentTitle 读取会话当前标题（自定义标题优先）。
-func (s *StudioService) sessionCurrentTitle(sessionID string, root sessionRoot) string {
-	if custom, _ := s.readSessionCustomMeta(sessionID, root); strings.TrimSpace(custom.Title) != "" {
-		return strings.TrimSpace(custom.Title)
-	}
-	dbPath := filepath.Join(root.rootDir, "conversation_summaries.db")
-	if !fileExists(dbPath) {
-		return ""
-	}
-	db, err := sql.Open("sqlite", fmt.Sprintf("%s?_pragma=busy_timeout(2000)&_pragma=mode(ro)", dbPath))
-	if err != nil {
-		return ""
-	}
-	defer db.Close()
-
-	var title string
-	if err := db.QueryRow("SELECT title FROM conversation_summaries WHERE conversation_id = ? LIMIT 1", sessionID).Scan(&title); err != nil {
-		return ""
-	}
-	return strings.TrimSpace(title)
-}
-
-// sessionWorkspaceName 读取会话所属工程名（用于标题上下文里的辅助定位）。
-func (s *StudioService) sessionWorkspaceName(sessionID string, root sessionRoot) string {
-	if custom, _ := s.readSessionCustomMeta(sessionID, root); strings.TrimSpace(custom.Workspace) != "" {
-		return filepath.Base(custom.Workspace)
-	}
-	if workspace := session.ReadSessionDBWorkspace(filepath.Join(root.rootDir, "conversations", sessionID+".db")); workspace != "" {
-		return filepath.Base(workspace)
-	}
-	return ""
-}
-
-// fallbackSessionPrompt 旧口径兜底：steps 里的 user_prompt 或汇总库预览。
-func (s *StudioService) fallbackSessionPrompt(sessionID string) string {
-	stepsDir := filepath.Join(s.paths.SharedRuntimeDir(), "brain", sessionID, ".system_generated", "steps")
-	if entries, err := os.ReadDir(stepsDir); err == nil {
-		for _, entry := range entries {
-			if !strings.HasSuffix(entry.Name(), ".json") {
-				continue
-			}
-			raw, readErr := os.ReadFile(filepath.Join(stepsDir, entry.Name()))
-			if readErr != nil {
-				continue
-			}
-			var step map[string]any
-			if json.Unmarshal(raw, &step) == nil {
-				if prompt, ok := step["user_prompt"].(string); ok && strings.TrimSpace(prompt) != "" {
-					return prompt
-				}
-			}
-		}
-	}
-
-	dbPath := filepath.Join(s.paths.SharedRuntimeDir(), "conversation_summaries.db")
-	if !fileExists(dbPath) {
-		return ""
-	}
-	db, err := sql.Open("sqlite", fmt.Sprintf("%s?_pragma=busy_timeout(2000)&_pragma=mode(ro)", dbPath))
-	if err != nil {
-		return ""
-	}
-	defer db.Close()
-
-	var preview, title string
-	if err := db.QueryRow("SELECT preview, title FROM conversation_summaries WHERE conversation_id = ?", sessionID).Scan(&preview, &title); err != nil {
-		return ""
-	}
-	if strings.TrimSpace(preview) != "" {
-		return preview
-	}
-	return title
-}
-
-// isGeminiModel 判断模型是否可走官方 CloudCode 的 Gemini 原生端点。
-func isGeminiModel(modelID string) bool {
-	return strings.Contains(strings.ToLower(strings.TrimSpace(modelID)), "gemini")
-}
-
-// localProxyBaseURL 返回本地代理的基址（未启动时返回空串）。
-func (s *StudioService) localProxyBaseURL() string {
-	if s.proxyServer == nil {
-		return ""
-	}
-	port := s.proxyServer.GetActualPort()
-	if port <= 0 {
-		return ""
-	}
-	return fmt.Sprintf("http://127.0.0.1:%d", port)
-}
-
-// titleModelCandidates 标题生成的模型梯队：配置项优先，其余为官方 Gemini 兜底。
-func titleModelCandidates(preferred string) []string {
-	ladder := []string{"gemini-3.8-flash-high", "gemini-3.8-flash-medium", "gemini-2.5-flash"}
-	cleaned := strings.TrimSpace(preferred)
-	if cleaned == "" {
-		return ladder
-	}
-	result := []string{cleaned}
-	for _, model := range ladder {
-		if model != cleaned {
-			result = append(result, model)
-		}
-	}
-	return result
-}
-
-// firstUsableAccount 取当前可用的账号（活跃优先，其次任意有凭据的账号）。
-func (s *StudioService) firstUsableAccount() *model.AccountInfo {
-	accounts := s.accountStore.GetAccounts()
-	for i := range accounts {
-		if accounts[i].Status == model.AccountStatusActive || accounts[i].IsActive {
-			if accounts[i].Tokens.AccessToken != "" {
-				return &accounts[i]
-			}
-		}
-	}
-	for i := range accounts {
-		if accounts[i].Tokens.AccessToken != "" {
-			return &accounts[i]
-		}
-	}
-	return nil
-}
-
 // allSessionRootsFor 查找包含指定会话物理数据或索引的所有物理根目录。
 func (s *StudioService) allSessionRootsFor(sessionID string) []sessionRoot {
 	var matched []sessionRoot
@@ -803,10 +560,13 @@ func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
 			meta["customTitle"], _ = json.Marshal(newTitle)
 			return nil
 		}); metaErr != nil {
-			updateErrors = append(updateErrors, metaErr)
+			updateErrors = append(updateErrors, fmt.Errorf("目录 %s 本地标题更新失败: %w", r.rootDir, metaErr))
 			continue
 		}
-		_, _ = execSessionSummary(r.rootDir, "UPDATE conversation_summaries SET title = ? WHERE conversation_id = ?", newTitle, sessionID)
+		updatedCount++
+		if _, err := execSessionSummary(r.rootDir, "UPDATE conversation_summaries SET title = ? WHERE conversation_id = ?", newTitle, sessionID); err != nil {
+			updateErrors = append(updateErrors, fmt.Errorf("目录 %s 汇总库更新失败: %w", r.rootDir, err))
+		}
 
 		targetHost := model.HostType("")
 		var ideSc *host.ScopedSessionIndex
@@ -815,20 +575,24 @@ func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
 			targetHost = model.HostTypeApp
 		case model.SessionSourceIDE:
 			targetHost = model.HostTypeIDE
-			if sc, scErr := sessionIndexScope(r); scErr == nil {
-				ideSc = &sc
+			sc, scErr := sessionIndexScope(r)
+			if scErr != nil {
+				updateErrors = append(updateErrors, fmt.Errorf("目录 %s 宿主索引作用域解析失败: %w", r.rootDir, scErr))
+				continue
 			}
+			ideSc = &sc
 		case model.SessionSourceCLI:
 			targetHost = model.HostTypeCLI
 		}
-		_ = s.syncHostSessionRename(r, ideSc, targetHost, sessionID, newTitle)
-		updatedCount++
+		if err := s.syncHostSessionRename(r, ideSc, targetHost, sessionID, newTitle); err != nil {
+			updateErrors = append(updateErrors, fmt.Errorf("目录 %s 宿主索引更新失败: %w", r.rootDir, err))
+		}
 	}
 
-	if updatedCount == 0 && len(updateErrors) > 0 {
-		return errors.Join(updateErrors...)
+	if len(updateErrors) > 0 && updatedCount > 0 {
+		return fmt.Errorf("会话 %s 本地标题已提交（%d/%d 个目录），但部分位置更新失败: %w", sessionID, updatedCount, len(matchedRoots), errors.Join(updateErrors...))
 	}
-	return nil
+	return errors.Join(updateErrors...)
 }
 
 // DeleteSession 删除会话所属物理根中的数据，并定向清理宿主索引。
