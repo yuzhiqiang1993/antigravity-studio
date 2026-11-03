@@ -280,8 +280,8 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
     isPrivacy && card.isOfficial ? maskOverviewEmail(card.accountEmailOrProvider) : card.accountEmailOrProvider;
   const modelLabel = composeModelLabel(card.modelName, card.inferenceTier);
   const clientLabel = card.clientSourceNames.join(', ');
-  // CMP：`${elapsedSeconds}s`（Float，一位小数）与原始 token 数（不做千分位）
-  const elapsedLabel = `${card.elapsedSeconds.toFixed(1)}s`;
+  // 会话已用耗时统一保留两位小数展示，原始 token 数不做千分位
+  const elapsedLabel = `${card.elapsedSeconds.toFixed(2)}s`;
   const subInfoText =
     card.tokenCount !== null && card.tokenCount > 0
       ? `${elapsedLabel} · ${card.tokenCount} tokens`

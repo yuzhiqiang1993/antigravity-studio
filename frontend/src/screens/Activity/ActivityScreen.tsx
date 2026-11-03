@@ -980,8 +980,8 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                             className="inline-flex items-center gap-1.5 rounded-md border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_50%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_45%,transparent)] px-2 py-0.5 shadow-2xs"
                             title={
                               firstTokenMs !== null
-                                ? (en ? `TTFT: ${activityDuration(firstTokenMs)}, Total: ${activityDuration(log.duration_ms)}` : `首字耗时: ${activityDuration(firstTokenMs)} · 总耗时: ${activityDuration(log.duration_ms)}`)
-                                : (en ? `Duration: ${activityDuration(log.duration_ms)}` : `总耗时: ${activityDuration(log.duration_ms)}`)
+                                ? (en ? `TTFT: ${activityDuration(firstTokenMs)}, Duration: ${activityDuration(log.duration_ms)}` : `首字耗时: ${activityDuration(firstTokenMs)} · 耗时: ${activityDuration(log.duration_ms)}`)
+                                : (en ? `Duration: ${activityDuration(log.duration_ms)}` : `耗时: ${activityDuration(log.duration_ms)}`)
                             }
                           >
                             <Zap size={11} className={`shrink-0 ${latencyIconTone}`} />
@@ -1001,7 +1001,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                             {!isZero && (
                               <span className="inline-flex items-center gap-1">
                                 <span className="text-[var(--studio-text-secondary)] font-medium">
-                                  {en ? 'Total' : '总耗'}
+                                  {en ? 'Duration' : '耗时'}
                                 </span>
                                 <span className={`font-bold ${durationTone}`}>
                                   {activityDuration(log.duration_ms).replace(' s', 's').replace(' ms', 'ms')}
