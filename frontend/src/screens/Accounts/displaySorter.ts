@@ -138,7 +138,8 @@ export function calculateDisplayAccounts(
 
   const activeHostEmails = new Set((options?.activeHostEmails ?? [options?.ideActiveEmail, options?.appCliActiveEmail])
     .map((email) => (email || '').trim().toLowerCase()).filter(Boolean));
-  const fallbackHostAccountId = options?.activeHostEmails === undefined ? options?.fallbackHostAccountId ?? null : null;
+  // 宿主邮箱全部为空时，用 is_active 主号 ID 兜底置顶
+  const fallbackHostAccountId = activeHostEmails.size === 0 ? options?.fallbackHostAccountId ?? null : null;
 
   // ── 3. 固定优先级只看真实登录与活跃会话，不依赖调度策略 ──
   const activityRank = (acc: AccountInfo): number => {
