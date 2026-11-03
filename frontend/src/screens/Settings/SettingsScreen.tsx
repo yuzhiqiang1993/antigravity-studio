@@ -9,6 +9,7 @@ import { StudioApi } from "../../ipc/bindings";
 import { notify } from "../../stores/useNotificationStore";
 import { useModelStore } from "../../stores/useModelStore";
 import { useThemeStore } from "../../stores/useThemeStore";
+import { useUpdateStore } from "../../stores/useUpdateStore";
 import { configSaveErrorMessage, runConfigSave } from "../../utils/configSave";
 import { DEFAULT_GATEWAY_PORT } from "../../utils/gatewayPort";
 
@@ -58,6 +59,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   initialSection = "general",
 }) => {
   const storeConfig = useModelStore((s) => s.config);
+  const showUpdateBadge = useUpdateStore((s) => s.hasNewVersionBadge || s.downloadState.status === "downloading");
   const activeConfig = propConfig ?? storeConfig;
   const { s, t } = useTranslation();
   const str: Record<string, string> = s as any;
@@ -244,6 +246,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             value: section,
             label: settingsSectionTitle(section, s),
             icon: settingsSectionIcon(section, 14),
+            badge: section === "about" && showUpdateBadge ? (
+              <span className="flex items-center">
+                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[var(--md-sys-color-error)]" />
+                <span className="sr-only">{s.updateAvailableTitle}</span>
+              </span>
+            ) : undefined,
           }))}
         />
       </div>
