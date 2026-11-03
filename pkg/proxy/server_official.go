@@ -8,7 +8,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -348,14 +347,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 真实上游透传：原地指数退避重试 + 429/5xx 智能切号接力
-	upstreamBase := os.Getenv("ANTIGRAVITY_CLOUD_CODE_URL")
-	if upstreamBase == "" {
-		upstreamBase = "https://daily-cloudcode-pa.googleapis.com"
-	}
-	fullURL := strings.TrimRight(upstreamBase, "/") + cleanPath
-	if r.URL.RawQuery != "" {
-		fullURL += "?" + r.URL.RawQuery
-	}
+	fullURL := officialUpstreamURL(r, cleanPath)
 
 	// 控制面请求（fetchUserInfo / loadCodeAssist 等）鉴权候选：
 	// 宿主 Token 与账号 Token 都可能有效（宿主可能刚刷新过，账号库可能是切号前残留），
@@ -533,21 +525,14 @@ retryLoop:
 		if r.Context().Err() != nil {
 			break
 		}
-		upstreamReq, buildErr := http.NewRequestWithContext(r.Context(), r.Method, fullURL, bytes.NewReader(bodyBytes))
+		upstreamReq, buildErr := newOfficialUpstreamRequest(r, fullURL, bodyBytes)
 		if buildErr != nil {
 			attribution.StatusCode = http.StatusInternalServerError
 			recordFailure(http.StatusInternalServerError, "无法创建上游请求: "+buildErr.Error(), "STUDIO_PROXY")
 			http.Error(w, "无法创建上游请求", http.StatusInternalServerError)
 			return
 		}
-		for k, vv := range r.Header {
-			for _, v := range vv {
-				upstreamReq.Header.Add(k, v)
-			}
-		}
-		upstreamReq.Host = upstreamHostOf(fullURL)
 		upstreamReq.Header.Set("Host", upstreamReq.Host)
-		upstreamReq.Header.Del("Content-Length")
 
 		if !isAiChat && len(controlPlaneTokens) > 0 {
 			upstreamReq.Header.Set("Authorization", "Bearer "+controlPlaneTokens[controlPlaneAuthIndex])

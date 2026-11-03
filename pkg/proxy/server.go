@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -782,6 +784,33 @@ func (s *Server) resolveQuotaBadgeText(accountID, accountEmail, modelID string) 
 		return fmt.Sprintf("5h %d%%", fiveHour.Percentage)
 	}
 	return ""
+}
+
+func officialUpstreamURL(r *http.Request, cleanPath string) string {
+	base := os.Getenv("ANTIGRAVITY_CLOUD_CODE_URL")
+	if base == "" {
+		base = "https://daily-cloudcode-pa.googleapis.com"
+	}
+	fullURL := strings.TrimRight(base, "/") + cleanPath
+	if r.URL.RawQuery != "" {
+		fullURL += "?" + r.URL.RawQuery
+	}
+	return fullURL
+}
+
+func newOfficialUpstreamRequest(r *http.Request, fullURL string, body []byte) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, fullURL, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	for name, values := range r.Header {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
+	req.Host = upstreamHostOf(fullURL)
+	req.Header.Del("Content-Length")
+	return req, nil
 }
 
 func upstreamHostOf(rawURL string) string {

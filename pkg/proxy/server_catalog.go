@@ -1,12 +1,10 @@
 package proxy
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
-	"os"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
@@ -58,14 +56,7 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		writeCatalog(payload, http.StatusOK)
 	}
 
-	upstreamBase := os.Getenv("ANTIGRAVITY_CLOUD_CODE_URL")
-	if upstreamBase == "" {
-		upstreamBase = "https://daily-cloudcode-pa.googleapis.com"
-	}
-	fullURL := strings.TrimRight(upstreamBase, "/") + cleanPath
-	if r.URL.RawQuery != "" {
-		fullURL += "?" + r.URL.RawQuery
-	}
+	fullURL := officialUpstreamURL(r, cleanPath)
 
 	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
 	relayDisabled := s.configStore != nil && !cfg.AccountPoolRelayConfig.Enabled
@@ -93,19 +84,12 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 	var lastBody []byte
 	for index := 0; index < len(tokens); index++ {
 		token := tokens[index]
-		req, err := http.NewRequestWithContext(r.Context(), r.Method, fullURL, bytes.NewReader(bodyBytes))
+		req, err := newOfficialUpstreamRequest(r, fullURL, bodyBytes)
 		if err != nil {
 			fallback("构造上游请求失败: " + err.Error())
 			return
 		}
-		for k, vv := range r.Header {
-			for _, v := range vv {
-				req.Header.Add(k, v)
-			}
-		}
 		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Del("Content-Length")
-		req.Host = upstreamHostOf(fullURL)
 
 		client := s.httpClient
 		if s.clientRegistry != nil && account != nil {
@@ -225,14 +209,7 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 		cfg = s.configStore.Get()
 	}
 
-	upstreamBase := os.Getenv("ANTIGRAVITY_CLOUD_CODE_URL")
-	if upstreamBase == "" {
-		upstreamBase = "https://daily-cloudcode-pa.googleapis.com"
-	}
-	fullURL := strings.TrimRight(upstreamBase, "/") + cleanPath
-	if r.URL.RawQuery != "" {
-		fullURL += "?" + r.URL.RawQuery
-	}
+	fullURL := officialUpstreamURL(r, cleanPath)
 
 	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
 	relayDisabled := s.configStore != nil && !cfg.AccountPoolRelayConfig.Enabled
@@ -259,19 +236,12 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 	var respBody []byte
 	var respStatus int
 	for attempt := 0; attempt < 2; attempt++ {
-		upstreamReq, buildErr := http.NewRequestWithContext(r.Context(), r.Method, fullURL, bytes.NewReader(bodyBytes))
+		upstreamReq, buildErr := newOfficialUpstreamRequest(r, fullURL, bodyBytes)
 		if buildErr != nil {
 			break
 		}
-		for k, vv := range r.Header {
-			for _, v := range vv {
-				upstreamReq.Header.Add(k, v)
-			}
-		}
-		upstreamReq.Host = upstreamHostOf(fullURL)
 		upstreamReq.Header.Set("Host", upstreamReq.Host)
 		upstreamReq.Header.Set("Accept-Encoding", "identity")
-		upstreamReq.Header.Del("Content-Length")
 
 		token := s.resolveUpstreamBearerToken(r.Context(), catalogAccount, catalogAccount, catalogIncomingToken, false, false, tokenRefreshed)
 		if token == "" && incomingToken != "" {
