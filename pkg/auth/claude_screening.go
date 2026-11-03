@@ -15,6 +15,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 // Claude 资格筛查服务。
@@ -525,7 +526,7 @@ func (s *ClaudeScreeningService) testAccountClaude(
 	}
 
 	token := strings.TrimSpace(account.Tokens.AccessToken)
-	expired := account.Tokens.ExpiryTimestamp <= time.Now().Unix()+60
+	expired := store.IsOAuthTokenExpiringSoon(account.Tokens, 60)
 	if (token == "" || expired) && strings.TrimSpace(account.Tokens.RefreshToken) != "" {
 		onProgress(0, len(models)*rounds, "正在刷新 Access Token...")
 		if s.deps.RefreshAccessToken == nil {

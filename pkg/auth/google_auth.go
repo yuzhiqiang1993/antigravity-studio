@@ -506,7 +506,10 @@ func (m *OAuthFlowManager) ExchangeTokenAndFetchProfile(code string) (*model.Acc
 	}
 	defer resp.Body.Close()
 
-	body, _ := io.ReadAll(resp.Body)
+	body, err := readGoogleOAuthResponse(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("读取 Token 响应失败 (HTTP %d): %w", resp.StatusCode, err)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("Token 兑换错误 (HTTP %d): %s", resp.StatusCode, string(body))
 	}
@@ -536,7 +539,10 @@ func (m *OAuthFlowManager) ExchangeTokenAndFetchProfile(code string) (*model.Acc
 	}
 	defer userResp.Body.Close()
 
-	userBody, _ := io.ReadAll(userResp.Body)
+	userBody, err := readGoogleOAuthResponse(userResp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("读取用户信息响应失败 (HTTP %d): %w", userResp.StatusCode, err)
+	}
 	var userInfo struct {
 		Email   string `json:"email"`
 		Name    string `json:"name"`
@@ -639,7 +645,10 @@ func (m *OAuthFlowManager) RefreshAccessTokenContext(ctx context.Context, refres
 	}
 	defer resp.Body.Close()
 
-	body, _ := io.ReadAll(resp.Body)
+	body, err := readGoogleOAuthResponse(resp.Body)
+	if err != nil {
+		return "", 0, fmt.Errorf("读取 Token 续期响应失败 (HTTP %d): %w", resp.StatusCode, err)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return "", 0, tokenRefreshError(resp.StatusCode, body)
 	}
@@ -657,6 +666,18 @@ func (m *OAuthFlowManager) RefreshAccessTokenContext(ctx context.Context, refres
 
 	expiresAt := time.Now().UnixMilli() + tokenResp.ExpiresIn*1000
 	return tokenResp.AccessToken, expiresAt, nil
+}
+
+func readGoogleOAuthResponse(body io.Reader) ([]byte, error) {
+	const maxOAuthResponseBytes = 1 << 20
+	data, err := io.ReadAll(io.LimitReader(body, maxOAuthResponseBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxOAuthResponseBytes {
+		return nil, fmt.Errorf("Google OAuth 响应超过 %d 字节限制", maxOAuthResponseBytes)
+	}
+	return data, nil
 }
 
 // tokenRefreshError 把 Google token 端点的错误翻译成用户能照做的提示。
@@ -723,7 +744,10 @@ func (m *OAuthFlowManager) ImportEntryViaRefreshToken(entry RefreshTokenEntry) (
 	}
 	defer userResp.Body.Close()
 
-	userBody, _ := io.ReadAll(userResp.Body)
+	userBody, err := readGoogleOAuthResponse(userResp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("读取用户信息响应失败 (HTTP %d): %w", userResp.StatusCode, err)
+	}
 	var userInfo struct {
 		Email   string `json:"email"`
 		Name    string `json:"name"`

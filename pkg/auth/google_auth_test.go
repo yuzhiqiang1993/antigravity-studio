@@ -25,6 +25,18 @@ func (f refreshContextTransport) RoundTrip(req *http.Request) (*http.Response, e
 	return f(req)
 }
 
+func TestReadWakeStreamRejectsOversizedLine(t *testing.T) {
+	const limit = 2 * 1024 * 1024
+	input := strings.NewReader(strings.Repeat("x", limit+4096))
+	body, err := readWakeStream(input)
+	if err == nil || !strings.Contains(err.Error(), "超过") || len(body) != limit {
+		t.Fatalf("oversized line: bytes=%d, err=%v", len(body), err)
+	}
+	if consumed := limit + 4096 - input.Len(); consumed != limit+1 {
+		t.Fatalf("read %d bytes, want %d", consumed, limit+1)
+	}
+}
+
 func TestRefreshAccessTokenContextCancelsRequest(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
