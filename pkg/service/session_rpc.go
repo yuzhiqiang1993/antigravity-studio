@@ -370,18 +370,40 @@ func confirmedSessionRenameHost(id string, refs, structured sessionReferences) m
 			return ""
 		}
 	}
-	switch {
-	case refs.byID[id][model.SessionSourceStandaloneApp]:
+	for source := range refs.byID[id] {
+		return renameHostForSource(source)
+	}
+	return ""
+}
+
+func renameHostForSource(source string) model.HostType {
+	switch source {
+	case model.SessionSourceStandaloneApp:
 		return model.HostTypeApp
-	case refs.byID[id][model.SessionSourceIDE]:
+	case model.SessionSourceIDE:
 		return model.HostTypeIDE
-	case refs.byID[id][model.SessionSourceVSCode]:
+	case model.SessionSourceVSCode:
 		return model.HostTypeExtension
-	case refs.byID[id][model.SessionSourceCLI]:
+	case model.SessionSourceCLI:
 		return model.HostTypeCLI
 	default:
 		return ""
 	}
+}
+
+// multiRootNotificationHost 在物理证据跨根冲突时，只用结构化引用确认重命名通知目标；
+// 无法确认时返回空串，只改索引不发实时通知。
+func multiRootNotificationHost(id string, structured sessionReferences, source model.SessionSourceType) model.HostType {
+	if structured.incomplete || len(structured.byID[id]) != 1 {
+		return ""
+	}
+	for ref := range structured.byID[id] {
+		if ref == unknownSessionHostClient || !sessionSourceCompatible(ref, source) {
+			return ""
+		}
+		return renameHostForSource(ref)
+	}
+	return ""
 }
 
 // TogglePinSession 切换会话置顶状态
@@ -557,6 +579,8 @@ func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
 
 	updatedCount := 0
 	var updateErrors []error
+	// 物理证据在这里本就不唯一，通知目标只能靠结构化引用确认。
+	structured := s.collectSessionReferences()
 	for _, r := range matchedRoots {
 		if metaErr := s.updateSessionCustomMeta(r, sessionID, func(meta map[string]json.RawMessage) error {
 			meta["customTitle"], _ = json.Marshal(newTitle)
@@ -570,21 +594,15 @@ func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
 			updateErrors = append(updateErrors, fmt.Errorf("目录 %s 汇总库更新失败: %w", r.rootDir, err))
 		}
 
-		targetHost := model.HostType("")
+		targetHost := multiRootNotificationHost(sessionID, structured, r.sourceType)
 		var ideSc *host.ScopedSessionIndex
-		switch r.sourceType {
-		case model.SessionSourceStandaloneApp:
-			targetHost = model.HostTypeApp
-		case model.SessionSourceIDE:
-			targetHost = model.HostTypeIDE
+		if r.sourceType == model.SessionSourceIDE {
 			sc, scErr := sessionIndexScope(r)
 			if scErr != nil {
 				updateErrors = append(updateErrors, fmt.Errorf("目录 %s 宿主索引作用域解析失败: %w", r.rootDir, scErr))
 				continue
 			}
 			ideSc = &sc
-		case model.SessionSourceCLI:
-			targetHost = model.HostTypeCLI
 		}
 		if err := s.syncHostSessionRename(r, ideSc, targetHost, sessionID, newTitle); err != nil {
 			updateErrors = append(updateErrors, fmt.Errorf("目录 %s 宿主索引更新失败: %w", r.rootDir, err))
