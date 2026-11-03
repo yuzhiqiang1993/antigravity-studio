@@ -34,9 +34,6 @@ jobs:
       GOENV: 'off'
       GOFLAGS: '-mod=readonly'
       CGO_ENABLED: '0'
-      # Keep Go storage independent of the disposable user profile below.
-      GOPATH: ${{ runner.temp }}/platform-go
-      GOCACHE: ${{ runner.temp }}/platform-go-cache
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,6 +51,9 @@ jobs:
         env:
           PLATFORM_HOST_TESTS: ${{ matrix.host-tests }}
           PLATFORM_AUTH_TESTS: ${{ matrix.auth-tests }}
+          # runner 上下文仅在 step 级可用；job 级引用会被解析拒绝。
+          GOPATH: ${{ runner.temp }}/platform-go
+          GOCACHE: ${{ runner.temp }}/platform-go-cache
         run: |
           $ErrorActionPreference = 'Stop'
           $root = Join-Path $env:RUNNER_TEMP 'platform-safety'
