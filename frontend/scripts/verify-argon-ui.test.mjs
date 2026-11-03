@@ -325,12 +325,12 @@ test('screen host recognition and sorting use all four identities without promot
     assert.equal(flags.isAppActive, acc.id === 'app');
     assert.equal(flags.isAppCliActive, ['app', 'cli', 'vscode'].includes(acc.id));
   }
-  const context = { targetScopeAccounts: accounts, searchQuery: '', sortMode: 'EMAIL_ASC', sortDirection: 'ASC', quotas: {},
+  const context = { accounts, targetScopeAccounts: accounts, searchQuery: '', sortMode: 'EMAIL_ASC', sortDirection: 'ASC', quotas: {},
     selectedTag: null, modelTab: 'GEMINI', resolvedHostEmails, accountActivity: new Map(), relayConfig: { candidate_min_percent: 5 } };
-  assert.deepEqual(screenValues(['displayAccounts'], context).displayAccounts.map((account) => account.id),
+  assert.deepEqual(screenValues(['dashboardHostAccount', 'displayAccounts'], context).displayAccounts.map((account) => account.id),
     ['app', 'cli', 'ide', 'vscode', 'legacy', 'primary']);
   const cleared = accountActivity.resolveAccountHostEmails({ ide: '', app: '', cli: '', vscode: '', app_cli: 'legacy@test' }, []);
-  const idle = screenValues(['displayAccounts'], { ...context, resolvedHostEmails: cleared }).displayAccounts;
+  const idle = screenValues(['dashboardHostAccount', 'displayAccounts'], { ...context, resolvedHostEmails: cleared }).displayAccounts;
   assert.deepEqual(idle.map((account) => account.id), ['app', 'cli', 'ide', 'legacy', 'primary', 'vscode']);
 });
 

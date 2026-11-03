@@ -91,7 +91,7 @@ export function calculateDisplayAccounts(
     /** 旧调用方兼容字段；新调用方使用 activeHostEmails。 */
     ideActiveEmail?: string | null;
     appCliActiveEmail?: string | null;
-    /** 兜底主号账号 ID（无显式宿主登录时与卡片徽章保持一致置顶） */
+    /** 未提供宿主列表且旧邮箱为空时使用的兜底主号账号 ID。 */
     fallbackHostAccountId?: string | null;
     /** 当前 Tab 正在执行请求的账号 ID 集合 */
     currentlyActiveAccountIds?: Set<string>;
@@ -139,8 +139,9 @@ export function calculateDisplayAccounts(
 
   const activeHostEmails = new Set((options?.activeHostEmails ?? [options?.ideActiveEmail, options?.appCliActiveEmail])
     .map((email) => (email || '').trim().toLowerCase()).filter(Boolean));
-  // 宿主邮箱全部为空时，用 is_active 主号 ID 兜底置顶
-  const fallbackHostAccountId = activeHostEmails.size === 0 ? options?.fallbackHostAccountId ?? null : null;
+  // 与上面的 ?? 一致：只有未提供宿主列表时才允许兜底主号。
+  const fallbackHostAccountId = options?.activeHostEmails == null && activeHostEmails.size === 0
+    ? options?.fallbackHostAccountId ?? null : null;
 
   // ── 3. 固定优先级只看真实登录与活跃会话，不依赖调度策略 ──
   const isHostAccount = (acc: AccountInfo): boolean => {
