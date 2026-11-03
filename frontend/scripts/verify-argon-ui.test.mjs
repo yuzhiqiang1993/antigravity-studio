@@ -1023,3 +1023,11 @@ test('accounts without claude models completely hide claude UI (post-Nov-2 defen
   const pills = findAll(tree, (node) => node.type?.name === 'QuotaPill');
   assert.deepEqual(pills.map((p) => p.props.label), ['Gemini']);
 });
+
+test('compact card renders the Argon row only on the Gemini tab', () => {
+  dictionary = enUS;
+  // 占用条共用同一套结构，按结构计数避免被同名提示文案干扰。
+  const barCount = (html) => html.split('h-1.5 flex-1 overflow-hidden rounded-full').length - 1;
+  assert.equal(barCount(renderCard({ isCompact: true })), 3);
+  assert.equal(barCount(renderCard({ isCompact: true, state: { ...cardProps.state, modelTab: 'CLAUDE' } })), 2);
+});
