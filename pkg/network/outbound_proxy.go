@@ -170,7 +170,12 @@ func inspectOutboundProxy(
 	if environmentProxy != nil && isSelfProxy(*environmentProxy, actualProxyPort) {
 		environmentProxy = nil
 	}
-	effective := effectiveProxies(cfg, systemProxies, environmentProxy)
+	effectiveEnvironment := environmentProxy
+	if effectiveEnvironment != nil && cfg.Mode == model.OutboundProxyModeAuto && noProxyBypass(req, environment) {
+		// 命中 NO_PROXY 时环境代理对该目标不生效，不能在设置页或诊断里当作有效路由。
+		effectiveEnvironment = nil
+	}
+	effective := effectiveProxies(cfg, systemProxies, effectiveEnvironment)
 	return model.OutboundProxyInspection{
 		SystemProxies:    systemProxies,
 		EnvironmentProxy: environmentProxy,
@@ -218,6 +223,92 @@ func detectSystemProxies(
 		}
 	}
 	return dedupeEndpoints(out)
+}
+
+// noProxyBypass 判断请求目标是否命中 NO_PROXY，只用于环境变量代理回退。
+//
+// net/http 的 ProxyFromEnvironment 不认识 ALL_PROXY，因此本包仍需自行回退；
+// 但回退必须同样遵守 NO_PROXY。非 ASCII 主机名或无法确定时不绕过，
+// 宁可继续走代理，也不能错误地改为直连。
+func noProxyBypass(req *http.Request, environment map[string]string) bool {
+	if req == nil || req.URL == nil {
+		return false
+	}
+	host := strings.ToLower(req.URL.Hostname())
+	if host == "" || isNonASCII(host) {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
+		return true
+	}
+	raw := environment["NO_PROXY"]
+	if strings.TrimSpace(raw) == "" {
+		raw = environment["no_proxy"]
+	}
+	port := req.URL.Port()
+	if port == "" {
+		switch req.URL.Scheme {
+		case "http":
+			port = "80"
+		case "https":
+			port = "443"
+		}
+	}
+	for _, entry := range strings.Split(raw, ",") {
+		entry = strings.ToLower(strings.TrimSpace(entry))
+		if entry == "" {
+			continue
+		}
+		if entry == "*" {
+			return true
+		}
+		if _, block, err := net.ParseCIDR(entry); err == nil {
+			if ip != nil && block.Contains(ip) {
+				return true
+			}
+			continue
+		}
+		entryHost, entryPort := entry, ""
+		if h, p, err := net.SplitHostPort(entry); err == nil {
+			entryHost, entryPort = h, p
+		}
+		entryHost = strings.Trim(entryHost, "[]")
+		if entryHost == "" || isNonASCII(entryHost) || (entryPort != "" && entryPort != port) {
+			continue
+		}
+		if entryIP := net.ParseIP(entryHost); entryIP != nil {
+			if entryIP.Equal(ip) {
+				return true
+			}
+			continue
+		}
+		if ip != nil {
+			continue
+		}
+		if strings.HasPrefix(entryHost, ".") {
+			if strings.HasSuffix(host, entryHost) {
+				return true
+			}
+			continue
+		}
+		if host == entryHost || strings.HasSuffix(host, "."+entryHost) {
+			return true
+		}
+	}
+	return false
+}
+
+func isNonASCII(value string) bool {
+	for i := 0; i < len(value); i++ {
+		if value[i] >= 0x80 {
+			return true
+		}
+	}
+	return false
 }
 
 func resolveEnvironmentProxy(environment map[string]string) *model.NetworkProxyEndpoint {
@@ -348,7 +439,13 @@ func resolveGlobalProxyURL(req *http.Request, cfg model.OutboundProxyConfig, gat
 				return proxyURL
 			}
 		}
-		if envProxy := resolveEnvironmentProxy(environmentMapForProxy()); envProxy != nil {
+		// 走到这里说明没有原生系统代理，且 Go 未对环境代理返回路由（含 NO_PROXY 命中）。
+		// 环境代理回退同样必须遵守 NO_PROXY，否则本应直连的地址会被送到代理。
+		environment := environmentMapForProxy()
+		if noProxyBypass(req, environment) {
+			return nil
+		}
+		if envProxy := resolveEnvironmentProxy(environment); envProxy != nil {
 			return pick(*envProxy)
 		}
 		return nil
