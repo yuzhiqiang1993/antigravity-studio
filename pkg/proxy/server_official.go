@@ -295,7 +295,8 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 在途半成品日志：AI 会话请求进入转发即刻落库，前端立即呈现 pending 行
-	// （1:1 对齐 CMP ActivityRecorder.startActivity）
+	// （1:1 对齐 CMP ActivityRecorder.startActivity）。终态日志复用同一个 reqID，
+	// 落库的 INSERT OR REPLACE 会覆盖该行，不会产生两条记录。
 	if isAiChat {
 		s.recordPendingActivity(reqID, r.Method, cleanPath, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, true, compressionState, nil)
 	}
