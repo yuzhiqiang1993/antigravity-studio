@@ -450,6 +450,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
         currentlyActiveAccountIds: servingAccountIds,
         candidateMinPercent: relayConfig.candidate_min_percent,
         pinActive: true,
+        fallbackHostAccountId: dashboardHostAccount?.id,
       }
     );
   }, [
@@ -463,6 +464,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     resolvedHostEmails,
     relayConfig.candidate_min_percent,
     accountActivity,
+    dashboardHostAccount?.id,
   ]);
 
   // E2E 契约别名
