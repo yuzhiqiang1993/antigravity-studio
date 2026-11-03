@@ -56,6 +56,18 @@ if ! (cd "$root" && GOTOOLCHAIN=local "$go_root/bin/go" list -m >/dev/null 2>&1)
 	exit 1
 fi
 
+# garble 必须与构建用的 Go 同版本，否则要到链接阶段才报错；
+# 提前比对二进制自带的构建版本，直接给出修复命令。
+garble_info=$(GOTOOLCHAIN=local "$go_root/bin/go" version -m "$garble_bin" 2>/dev/null || true)
+garble_go=$(printf '%s\n' "$garble_info" | sed -n 's/.*: go\(1\.[0-9.]*\).*/\1/p' | head -1)
+garble_mod=$(printf '%s\n' "$garble_info" | awk '$1 == "mod" { print $3; exit }')
+go_version=$(GOTOOLCHAIN=local "$go_root/bin/go" env GOVERSION 2>/dev/null | sed 's/^go//')
+if [ -n "$garble_go" ] && [ "$garble_go" != "$go_version" ]; then
+	echo "garble was built with go$garble_go but this release uses go$go_version" >&2
+	echo "rebuild it with: GOBIN=\"$root/.mygo/tools/bin\" GOROOT=\"$go_root\" GOTOOLCHAIN=local \"$go_root/bin/go\" install mvdan.cc/garble@${garble_mod:-latest}" >&2
+	exit 1
+fi
+
 mkdir -p "$shim_dir"
 cp "$root/scripts/garble-go" "$shim_dir/go"
 chmod +x "$shim_dir/go"
