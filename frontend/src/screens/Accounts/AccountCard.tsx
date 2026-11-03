@@ -1486,6 +1486,26 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
     ? (anomaly.badgeLabel || anomaly.title || '')
     : t('accountsStandbyDotTooltip');
 
+  // 5h 与周额度在 GEMINI / CLAUDE 两个页签下相同，只有 Argon 行按页签区分。
+  const compactCoreQuotaBars = (
+    <>
+      <CompactQuotaBar
+        label={t('accountsQuotaFiveHourShort')}
+        percentage={fiveHour?.percentage ?? 0}
+        resetTimeEpochSeconds={fiveHour?.resetTimeEpochSeconds}
+        isExhausted={!!fiveHour?.isExhausted}
+        unavailable={!fiveHour}
+      />
+      <CompactQuotaBar
+        label={t('accountsQuotaWeeklyShort')}
+        percentage={weekly?.percentage ?? 0}
+        resetTimeEpochSeconds={weekly?.resetTimeEpochSeconds}
+        isExhausted={!!weekly?.isExhausted}
+        unavailable={!weekly}
+      />
+    </>
+  );
+
   const compactCardContent = (
     <div className="flex w-full flex-1 flex-col justify-between gap-1.5 px-3 py-2.5">
       {/* 1. Header: 状态指示点(含当前登录Tooltip) + 邮箱/备注 + Tier + 右侧更多菜单 */}
@@ -1580,48 +1600,16 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
 
       {/* 2. 紧凑配额条列表 */}
       <div className="flex flex-col gap-1 py-0.5">
-        {state.modelTab === 'GEMINI' ? (
-          <>
-            <CompactQuotaBar
-              label={t('accountsQuotaFiveHourShort')}
-              percentage={fiveHour?.percentage ?? 0}
-              resetTimeEpochSeconds={fiveHour?.resetTimeEpochSeconds}
-              isExhausted={!!fiveHour?.isExhausted}
-              unavailable={!fiveHour}
-            />
-            <CompactQuotaBar
-              label={t('accountsQuotaWeeklyShort')}
-              percentage={weekly?.percentage ?? 0}
-              resetTimeEpochSeconds={weekly?.resetTimeEpochSeconds}
-              isExhausted={!!weekly?.isExhausted}
-              unavailable={!weekly}
-            />
-            <CompactQuotaBar
-              label={t('accountsQuotaArgonShort')}
-              percentage={argonWeekly?.percentage ?? 0}
-              resetTimeEpochSeconds={argonWeekly?.resetTimeEpochSeconds}
-              isExhausted={!!argonWeekly?.isExhausted}
-              unavailable={!argonWeekly}
-              descriptionOverride={argon?.state === 'shared' ? t('accountsArgonShared') : undefined}
-            />
-          </>
-        ) : (
-          <>
-            <CompactQuotaBar
-              label={t('accountsQuotaFiveHourShort')}
-              percentage={fiveHour?.percentage ?? 0}
-              resetTimeEpochSeconds={fiveHour?.resetTimeEpochSeconds}
-              isExhausted={!!fiveHour?.isExhausted}
-              unavailable={!fiveHour}
-            />
-            <CompactQuotaBar
-              label={t('accountsQuotaWeeklyShort')}
-              percentage={weekly?.percentage ?? 0}
-              resetTimeEpochSeconds={weekly?.resetTimeEpochSeconds}
-              isExhausted={!!weekly?.isExhausted}
-              unavailable={!weekly}
-            />
-          </>
+        {compactCoreQuotaBars}
+        {state.modelTab === 'GEMINI' && (
+          <CompactQuotaBar
+            label={t('accountsQuotaArgonShort')}
+            percentage={argonWeekly?.percentage ?? 0}
+            resetTimeEpochSeconds={argonWeekly?.resetTimeEpochSeconds}
+            isExhausted={!!argonWeekly?.isExhausted}
+            unavailable={!argonWeekly}
+            descriptionOverride={argon?.state === 'shared' ? t('accountsArgonShared') : undefined}
+          />
         )}
       </div>
 
