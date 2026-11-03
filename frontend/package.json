@@ -20,11 +20,11 @@
     "gsap": "^3.15.0",
     "lucide-react": "^1.57.0",
     "mygo-runtime": "0.5.5",
-    "react": "^19.3.0",
-    "react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "react-useanimations": "3.1.1",
     "tailwind-merge": "^3.7.0",
-    "zustand": "^5.0.15"
+    "zustand": "^5.0.16"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
@@ -34,7 +34,7 @@
     "javascript-obfuscator": "5.9.0",
     "mygo-cli": "0.5.5",
     "tailwindcss": "^4.3.3",
-    "typescript": "^5.2.2",
-    "vite": "^8.0.5"
+    "typescript": "^5.9.3",
+    "vite": "^8.3.5"
   }
 }
