@@ -794,6 +794,30 @@ func zeroTokenPlaceholder(modelID string, totalTokens int64) bool {
 	return strings.HasPrefix(clean, "MODEL_PLACEHOLDER_") || clean == "" || clean == "UNKNOWN"
 }
 
+// estimateUsageCost 按条目自带的定价键或模型标识查找单价；查不到时保持零值，不猜价格。
+func estimateUsageCost(entry ParsedEntry, lookupPrice func(string) cachedPricingLookup) PricingEstimate {
+	cost := func(res cachedPricingLookup) PricingEstimate {
+		return estimateCostWithRate(res.rate, res.key, true, entry.Input, entry.Output, entry.CacheRead, entry.CacheWrite, entry.Reasoning)
+	}
+	if keys := entry.PricingKeys; len(keys) > 0 {
+		for _, key := range keys {
+			if res := lookupPrice(key); res.ok {
+				return cost(res)
+			}
+		}
+		return PricingEstimate{}
+	}
+	if res := lookupPrice(entry.RawModelID); res.ok {
+		return cost(res)
+	}
+	for _, key := range officialUsagePriceKeysReadOnly(entry.ModelID) {
+		if res := lookupPrice(key); res.ok {
+			return cost(res)
+		}
+	}
+	return PricingEstimate{}
+}
+
 func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, loc *time.Location, kind string, matcher *usageFilterMatcher, pricing *PricingCatalog, cnyRate float64) *model.UsageStats {
 	stats := emptyUsageStats(cnyRate, pricing.Revision())
 	models := map[string]*model.UsageModelBucket{}
@@ -871,25 +895,7 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		}
 		var estimate PricingEstimate
 		if !entry.IdentityUncertain {
-			if len(entry.PricingKeys) == 0 {
-				if res := lookupPrice(entry.RawModelID); res.ok {
-					estimate = estimateCostWithRate(res.rate, res.key, true, entry.Input, entry.Output, entry.CacheRead, entry.CacheWrite, entry.Reasoning)
-				} else {
-					for _, key := range officialUsagePriceKeysReadOnly(entry.ModelID) {
-						if res := lookupPrice(key); res.ok {
-							estimate = estimateCostWithRate(res.rate, res.key, true, entry.Input, entry.Output, entry.CacheRead, entry.CacheWrite, entry.Reasoning)
-							break
-						}
-					}
-				}
-			} else {
-				for _, key := range entry.PricingKeys {
-					if res := lookupPrice(key); res.ok {
-						estimate = estimateCostWithRate(res.rate, res.key, true, entry.Input, entry.Output, entry.CacheRead, entry.CacheWrite, entry.Reasoning)
-						break
-					}
-				}
-			}
+			estimate = estimateUsageCost(entry, lookupPrice)
 		}
 		uncertain := entry.IdentityUncertain || entry.UsageIncomplete || entry.TimeEstimated
 		unpriced := !estimate.Complete || entry.Unattributed > 0
