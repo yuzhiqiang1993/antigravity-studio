@@ -846,6 +846,11 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 			info := resolveModelIdentityCached(entry.RawModelID)
 			entry.ModelID, entry.DisplayName = info.canonicalID, info.displayName
 		}
+		// 屏蔽未解析占位符/未知模型且没有任何 Token 消耗的脏数据（通常为流读取中断 unexpected EOF 或异常占位）
+		cleanModel := strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(entry.ModelID)), "MODELS/")
+		if entry.TotalTokens <= 0 && (strings.HasPrefix(cleanModel, "MODEL_PLACEHOLDER_") || cleanModel == "UNKNOWN" || cleanModel == "") {
+			continue
+		}
 		candidate := candidates[entry.ModelID]
 		if candidate == nil {
 			candidate = &model.UsageModelFilterOption{ID: entry.ModelID, DisplayName: entry.DisplayName}
@@ -959,6 +964,9 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		stats.PromptCacheHitRatio = &ratio
 	}
 	for _, mb := range models {
+		if mb.TotalTokens <= 0 {
+			continue
+		}
 		mb.PricingStatus = "complete"
 		if !mb.PricingMatched {
 			mb.PricingStatus = "unpriced"
@@ -971,6 +979,10 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		stats.SourceBuckets = append(stats.SourceBuckets, *sb)
 	}
 	for _, option := range candidates {
+		cleanOption := strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(option.ID)), "MODELS/")
+		if option.TotalTokens <= 0 && (strings.HasPrefix(cleanOption, "MODEL_PLACEHOLDER_") || cleanOption == "UNKNOWN" || cleanOption == "") {
+			continue
+		}
 		stats.AvailableModels = append(stats.AvailableModels, *option)
 	}
 	sort.Slice(stats.ModelBuckets, func(i, j int) bool {

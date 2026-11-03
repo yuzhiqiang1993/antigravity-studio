@@ -1709,3 +1709,63 @@ func BenchmarkUsageQueryCache(b *testing.B) {
 		})
 	}
 }
+
+func TestUsageFilterZeroTokenPlaceholders(t *testing.T) {
+	at := time.Now().UnixMilli()
+	entries := []ParsedEntry{
+		{
+			RecordID:        "host:valid",
+			ResponseID:      "resp-1",
+			ConversationID:  "conv-1",
+			AppSource:       "ide",
+			ModelID:         "gemini-3.8-flash",
+			RawModelID:      "gemini-3.8-flash",
+			DisplayName:     "Gemini 3.8 Flash",
+			EpochMillis:     at,
+			Input:           80,
+			Output:          20,
+			TotalTokens:     100,
+		},
+		{
+			RecordID:         "host:dirty-placeholder",
+			ResponseID:       "resp-dirty",
+			ConversationID:   "conv-2",
+			AppSource:        "standalone",
+			ModelID:          "MODEL_PLACEHOLDER_M821",
+			RawModelID:       "MODEL_PLACEHOLDER_M821",
+			DisplayName:      "MODEL_PLACEHOLDER_M821",
+			IdentityUncertain: true,
+			UsageIncomplete:  true,
+			EpochMillis:      at,
+			Input:            0,
+			Output:           0,
+			TotalTokens:      0,
+		},
+		{
+			RecordID:         "host:dirty-unknown",
+			ResponseID:       "resp-unknown",
+			ConversationID:   "conv-3",
+			AppSource:        "standalone",
+			ModelID:          "unknown",
+			RawModelID:       "unknown",
+			DisplayName:      "未知模型",
+			IdentityUncertain: true,
+			UsageIncomplete:  true,
+			EpochMillis:      at,
+			Input:            0,
+			Output:           0,
+			TotalTokens:      0,
+		},
+	}
+
+	stats := aggregateUsageEntries(entries, nil, at-1000, at+1000, time.UTC, "today", nil, NewPricingCatalogFromJSON(nil), 7.25)
+	if stats.TotalCalls != 1 || stats.TotalTokens != 100 {
+		t.Fatalf("expected 1 call and 100 tokens, got calls=%d tokens=%d", stats.TotalCalls, stats.TotalTokens)
+	}
+	if len(stats.ModelBuckets) != 1 || stats.ModelBuckets[0].ID != "gemini-3.8-flash" {
+		t.Fatalf("expected only gemini-3.8-flash in ModelBuckets, got: %+v", stats.ModelBuckets)
+	}
+	if len(stats.AvailableModels) != 1 || stats.AvailableModels[0].ID != "gemini-3.8-flash" {
+		t.Fatalf("expected only gemini-3.8-flash in AvailableModels, got: %+v", stats.AvailableModels)
+	}
+}
