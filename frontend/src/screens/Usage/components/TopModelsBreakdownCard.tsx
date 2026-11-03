@@ -33,7 +33,8 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
   const isEnglish = language === 'en-US';
   const colors = usageTokenColors(isDark);
 
-  const rows = buckets.slice(0, MAX_ROWS);
+  const validBuckets = (buckets || []).filter((b) => (b.total_tokens ?? 0) > 0);
+  const rows = validBuckets.slice(0, MAX_ROWS);
 
   return (
     <div
@@ -52,7 +53,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
           {(s as any).usageTopModelsTitle || '热门模型使用排行'}
         </h4>
         <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
-          {((s as any).usageModelCount || '$count 个模型').replace('$count', String(buckets.length))}
+          {((s as any).usageModelCount || '$count 个模型').replace('$count', String(validBuckets.length))}
         </span>
       </div>
 
