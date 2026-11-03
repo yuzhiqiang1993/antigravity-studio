@@ -182,17 +182,27 @@ func TestUpdateTokensIfUnchangedSnapshotAndMerge(t *testing.T) {
 	s, _ := switchStoreFixture(t)
 	original := s.GetAccounts()[1]
 	original.Tokens.TokenType = "Bearer"
+	password := "proxy-password"
+	original.ProxyConfig = &model.AccountProxyConfig{Host: "proxy.local", Password: &password}
+	original.Tags = []string{"saved-tag"}
 	if err := s.SaveAccount(original); err != nil {
 		t.Fatal(err)
 	}
 	snapshot := s.GetAccounts()[1].Tokens
 	*original.Tokens.IDToken = "changed outside store"
+	password = "changed outside store"
+	original.ProxyConfig.Host, original.Tags[0] = "changed", "changed"
 	input := s.GetAccounts()
 	if err := s.SaveAccounts(input); err != nil {
 		t.Fatal(err)
 	}
 	input[1].ID = "changed outside store"
 	*input[1].Tokens.IDToken = "changed list input"
+	*input[1].ProxyConfig.Password = "changed list input"
+	input[1].ProxyConfig.Host, input[1].Tags[0] = "changed", "changed"
+	if got := s.GetAccounts()[1]; got.ProxyConfig.Host != "proxy.local" || *got.ProxyConfig.Password != "proxy-password" || got.Tags[0] != "saved-tag" {
+		t.Fatal("account snapshot shares proxy configuration or tags")
+	}
 	other := s.GetAccounts()[1].Tokens
 	*other.IDToken = "changed list snapshot"
 	single, err := s.GetAccount(context.Background(), "target")
