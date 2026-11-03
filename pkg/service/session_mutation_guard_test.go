@@ -52,6 +52,27 @@ func TestSessionMutationRejectsAmbiguityBeforeBatch(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(app, "conversations", good+".pb")); err != nil {
 		t.Fatalf("batch changed unrelated session: %v", err)
 	}
+
+	writeSessionFixture(t, filepath.Join(app, "conversation_summaries.db"), "not sqlite")
+	annotation := filepath.Join(ide, "annotations", id+".pbtxt")
+	if err := os.Remove(annotation); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(annotation, 0700); err != nil {
+		t.Fatal(err)
+	}
+	err := svc.RenameSession(id, "partial-title")
+	for _, want := range []string{"本地标题已提交", "汇总库更新失败", "宿主索引更新失败", app, ide} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("partial rename missing %q: %v", want, err)
+		}
+	}
+	for _, root := range []string{app, ide} {
+		raw, err := os.ReadFile(filepath.Join(root, "brain", id, "custom-meta.json"))
+		if err != nil || !strings.Contains(string(raw), `"partial-title"`) {
+			t.Fatalf("root %s metadata not committed: %s, %v", root, raw, err)
+		}
+	}
 }
 
 func TestConfirmedSessionRenameHost(t *testing.T) {
