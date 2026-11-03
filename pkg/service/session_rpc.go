@@ -24,6 +24,8 @@ import (
 // 5. 会话管理大盘 (Sessions Roaming)
 // =========================================================================
 
+var errSessionMultipleRoots = errors.New("在多个物理根目录存在，归属有歧义")
+
 // sessionCustomMeta 会话 brain 目录下 custom-meta.json 的增强元数据。
 type sessionCustomMeta struct {
 	Title      string
@@ -279,7 +281,7 @@ func (s *StudioService) checkSessionAmbiguity(ids []string, requireComplete bool
 			}
 			if previous := physical[id]; previous != nil {
 				if !os.SameFile(previous, info) {
-					return nil, refs, fmt.Errorf("会话 %s 在多个物理根目录存在，归属有歧义", id)
+					return nil, refs, fmt.Errorf("会话 %s %w", id, errSessionMultipleRoots)
 				}
 				continue
 			}
@@ -543,7 +545,7 @@ func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
 	}
 
 	// 2. 若报错并非多个物理根目录歧义，直接返回具体错误
-	if !strings.Contains(err.Error(), "在多个物理根目录存在") {
+	if !errors.Is(err, errSessionMultipleRoots) {
 		return err
 	}
 

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -157,7 +158,7 @@ func (s *AccountStore) loadQuotas() error {
 	return nil
 }
 
-// GetAccounts 获取账号列表副本，并复制 IDToken 以保持凭据快照独立。
+// GetAccounts 返回独立快照，调用方修改可变字段不会影响仓储状态。
 func (s *AccountStore) GetAccounts() []model.AccountInfo {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -165,9 +166,23 @@ func (s *AccountStore) GetAccounts() []model.AccountInfo {
 }
 
 func snapshotAccount(account model.AccountInfo) model.AccountInfo {
-	if account.Tokens.IDToken != nil {
-		idToken := *account.Tokens.IDToken
-		account.Tokens.IDToken = &idToken
+	cloneString := func(value *string) *string {
+		if value == nil {
+			return nil
+		}
+		copy := *value
+		return &copy
+	}
+	account.Tokens.IDToken = cloneString(account.Tokens.IDToken)
+	account.Profile.PlanName = cloneString(account.Profile.PlanName)
+	account.LastErrorMessage = cloneString(account.LastErrorMessage)
+	account.CustomNote = cloneString(account.CustomNote)
+	account.Tags = slices.Clone(account.Tags)
+	if account.ProxyConfig != nil {
+		proxy := *account.ProxyConfig
+		proxy.Username = cloneString(proxy.Username)
+		proxy.Password = cloneString(proxy.Password)
+		account.ProxyConfig = &proxy
 	}
 	return account
 }
