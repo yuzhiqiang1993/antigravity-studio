@@ -111,6 +111,9 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
     return aggregateModelLatencyStats(visibleStats);
   }, [isFiltered, summary, visibleStats]);
 
+  // 查询失败时不能沿用上一轮汇总值，否则错误状态会混着旧数据展示。
+  const summaryHidden = loading || loadError;
+
   const toggleModel = (modelId: string) => {
     setExcludedModels((prev) => {
       const next = new Set(prev);
@@ -201,7 +204,7 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
           icon={<Layers size={12} />}
           label={s.activityModelLatencyActiveModels}
           value={
-            loading
+            summaryHidden
               ? '--'
               : isFiltered
                 ? `${visibleSummary.activeModelCount} / ${allStats.length}`
@@ -211,15 +214,15 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
         <SummaryCard
           icon={<Zap size={12} />}
           label={s.activityModelLatencyOverallAvg}
-          value={loading ? '--' : formatLatencyDuration(visibleSummary.overallAvgTtft)}
-          valueColor={loading ? undefined : latencyTierColor(getFirstTokenLatencyTier(visibleSummary.overallAvgTtft))}
+          value={summaryHidden ? '--' : formatLatencyDuration(visibleSummary.overallAvgTtft)}
+          valueColor={summaryHidden ? undefined : latencyTierColor(getFirstTokenLatencyTier(visibleSummary.overallAvgTtft))}
         />
         <SummaryCard
           icon={<Gauge size={12} />}
           label={s.activityModelLatencyOverallAvgTps}
-          value={loading ? '--' : visibleSummary.overallAvgTps !== null ? formatLatencyTps(visibleSummary.overallAvgTps) : '--'}
+          value={summaryHidden ? '--' : visibleSummary.overallAvgTps !== null ? formatLatencyTps(visibleSummary.overallAvgTps) : '--'}
           valueColor={
-            !loading && visibleSummary.overallAvgTps !== null
+            !summaryHidden && visibleSummary.overallAvgTps !== null
               ? 'var(--md-sys-color-secondary, #7C3AED)'
               : undefined
           }
@@ -227,17 +230,17 @@ export const ModelLatencyStatsDialog: React.FC<ModelLatencyStatsDialogProps> = (
         <SummaryCard
           icon={<Clock size={12} />}
           label={s.activityModelLatencyOverallAvgDuration}
-          value={loading ? '--' : visibleSummary.overallAvgDuration > 0 ? formatLatencyDuration(visibleSummary.overallAvgDuration) : '--'}
+          value={summaryHidden ? '--' : visibleSummary.overallAvgDuration > 0 ? formatLatencyDuration(visibleSummary.overallAvgDuration) : '--'}
           valueColor={
-            !loading && visibleSummary.overallAvgDuration > 0
+            !summaryHidden && visibleSummary.overallAvgDuration > 0
               ? latencyTierColor(getDurationLatencyTier(visibleSummary.overallAvgDuration))
               : undefined
           }
         />
       </div>
 
-      {/* 模型对比筛选栏：搜索 + 排序 + 多选 chip */}
-      {!loading && allStats.length > 0 && (
+      {/* 模型对比筛选栅：搜索 + 排序 + 多选 chip */}
+      {!summaryHidden && allStats.length > 0 && (
         <div className="flex shrink-0 flex-col gap-2 pb-3">
           <div className="flex flex-wrap items-center gap-2">
             <div

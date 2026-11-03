@@ -785,6 +785,15 @@ type cachedPricingLookup struct {
 	ok   bool
 }
 
+// zeroTokenPlaceholder 判定未解析占位符或未知模型且无 Token 消耗的脏记录。
+func zeroTokenPlaceholder(modelID string, totalTokens int64) bool {
+	if totalTokens > 0 {
+		return false
+	}
+	clean := strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(modelID)), "MODELS/")
+	return strings.HasPrefix(clean, "MODEL_PLACEHOLDER_") || clean == "" || clean == "UNKNOWN"
+}
+
 func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, loc *time.Location, kind string, matcher *usageFilterMatcher, pricing *PricingCatalog, cnyRate float64) *model.UsageStats {
 	stats := emptyUsageStats(cnyRate, pricing.Revision())
 	models := map[string]*model.UsageModelBucket{}
@@ -847,8 +856,7 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 			entry.ModelID, entry.DisplayName = info.canonicalID, info.displayName
 		}
 		// 屏蔽未解析占位符/未知模型且没有任何 Token 消耗的脏数据（通常为流读取中断 unexpected EOF 或异常占位）
-		cleanModel := strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(entry.ModelID)), "MODELS/")
-		if entry.TotalTokens <= 0 && (strings.HasPrefix(cleanModel, "MODEL_PLACEHOLDER_") || cleanModel == "UNKNOWN" || cleanModel == "") {
+		if zeroTokenPlaceholder(entry.ModelID, entry.TotalTokens) {
 			continue
 		}
 		candidate := candidates[entry.ModelID]
@@ -979,8 +987,7 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		stats.SourceBuckets = append(stats.SourceBuckets, *sb)
 	}
 	for _, option := range candidates {
-		cleanOption := strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(option.ID)), "MODELS/")
-		if option.TotalTokens <= 0 && (strings.HasPrefix(cleanOption, "MODEL_PLACEHOLDER_") || cleanOption == "UNKNOWN" || cleanOption == "") {
+		if zeroTokenPlaceholder(option.ID, option.TotalTokens) {
 			continue
 		}
 		stats.AvailableModels = append(stats.AvailableModels, *option)
