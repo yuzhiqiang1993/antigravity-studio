@@ -119,6 +119,7 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 | 用途 | 命令 |
 | :--- | :--- |
 | 安装根目录与前端依赖 | `task setup` |
+| 依赖升级后彻底重装（清理残留 node_modules） | `task setup:clean` |
 | 桌面开发 | `task dev`（`task run` 为别名） |
 | 仅前端开发 | `bun run --cwd frontend dev`（无桌面 IPC 的浏览器环境不能替代桌面验证） |
 | 前端类型检查、构建与发布资源检查 | `task frontend:build` |
