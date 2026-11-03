@@ -169,3 +169,18 @@ func TestRankedBackupCandidatesExcludeActiveHosts(t *testing.T) {
 		t.Fatalf("background restore bound %q, want %q", serving, backup.ID)
 	}
 }
+
+// Argon 备用预览与真实选号同口径：其它宿主正在登录的账号不作为候选。
+func TestTopRelayPreviewExcludesActiveHosts(t *testing.T) {
+	host, active, backup := relayTestAccount("host", true), relayTestAccount("active-host", false), relayTestAccount("backup", false)
+	quotas := map[string]model.AccountQuotaSnapshot{
+		host.ID:   argonTestQuota(host.ID, .8, time.Hour),
+		active.ID: argonTestQuota(active.ID, .8, 2*time.Hour),
+		backup.ID: argonTestQuota(backup.ID, .8, 3*time.Hour),
+	}
+	p := NewAccountPool(relayTestStore(t, []model.AccountInfo{host, active, backup}, quotas), WithStrategy(model.StrategyStickySession))
+	p.SetActiveHostIDsProvider(func() []string { return []string{active.ID} })
+	if got := p.GetTopRelayBackupAccounts(host.ID, argonHigh); len(got) != 1 || got[0].ID != backup.ID {
+		t.Fatalf("preview=%+v, want only %s", got, backup.ID)
+	}
+}
