@@ -77,7 +77,7 @@ env \
 	CGO_ENABLED=0 \
 	bunx mygo build -platform "$platform"
 
-# MyGo 0.5.5 replaces this target directory from staging on successful builds.
+# MyGo replaces this target directory from staging on successful builds.
 # Check exact output names, not any EXE or only the CLI exit status.
 out="$root/build/${platform%/*}-${platform#*/}"
 arch=${platform#*/}
@@ -91,14 +91,14 @@ case "$platform" in
 darwin/*)
 	bin="$out/Antigravity Studio.app/Contents/MacOS/Antigravity Studio"
 	if [ "$arch" = universal ]; then
-		require_file "$out/Antigravity Studio $version.dmg"
+		require_file "$out/antigravity-studio-$version.dmg"
 	else
-		require_file "$out/Antigravity Studio $version $arch.dmg"
+		require_file "$out/antigravity-studio-$version-$arch.dmg"
 	fi
 	;;
 windows/*)
 	bin="$out/Antigravity Studio.exe"
-	require_file "$out/Antigravity Studio Setup $version $arch.exe"
+	require_file "$out/antigravity-studio-setup-$version-$arch.exe"
 	;;
 linux/*)
 	bin="$out/antigravity-studio"
@@ -126,13 +126,13 @@ echo "[release-check] OK: RPC names survive obfuscation"
 # Other MyGo targets retain their original names.
 case "$platform" in
 darwin/arm64)
-	mv "$out/Antigravity Studio $version arm64.dmg" "$out/Antigravity-Studio-$version-macos-arm64.dmg"
+	mv "$out/antigravity-studio-$version-arm64.dmg" "$out/Antigravity-Studio-$version-macos-arm64.dmg"
 	;;
 darwin/amd64)
-	mv "$out/Antigravity Studio $version amd64.dmg" "$out/Antigravity-Studio-$version-macos-x64.dmg"
+	mv "$out/antigravity-studio-$version-amd64.dmg" "$out/Antigravity-Studio-$version-macos-x64.dmg"
 	;;
 windows/amd64)
-	mv "$out/Antigravity Studio Setup $version amd64.exe" "$out/Antigravity-Studio-$version-windows-x64.exe"
+	mv "$out/antigravity-studio-setup-$version-amd64.exe" "$out/Antigravity-Studio-$version-windows-x64.exe"
 	;;
 esac
 echo "[release-check] Packaging checks passed; NOT yet a trusted update publication."
