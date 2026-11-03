@@ -11,6 +11,13 @@ tasks:
       - bun install
       - bun install --cwd frontend
 
+  setup:clean:
+    summary: Removes installed dependencies and reinstalls, for use after dependency upgrades
+    cmds:
+      - >-
+        bun -e "require('node:fs').rmSync('node_modules', { recursive: true, force: true }); require('node:fs').rmSync('frontend/node_modules', { recursive: true, force: true })"
+      - task: setup
+
   dev:
     summary: Runs the MyGo desktop app with live reload
     cmds:
