@@ -14,8 +14,8 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 
 | 层次 | 技术与约定 |
 | :--- | :--- |
-| 后端 | Go；当前 `go.mod` 声明 `1.27.1` |
-| 桌面宿主 | MyGo；当前 Go SDK、CLI 与前端 runtime 均为 `0.5.5`，升级时保持配套 |
+| 后端 | Go；当前 `go.mod` 声明 `1.27.3` |
+| 桌面宿主 | MyGo；当前 Go SDK、CLI 与前端 runtime 均为 `0.7.4`，升级时保持配套；MyGo 0.7 要求 Go ≥ 1.27.3 |
 | 前端 | React 19 + TypeScript + Vite 8，使用 Bun 安装依赖与运行脚本 |
 | UI | Material Design 3 风格，Tailwind CSS v4、CSS 主题令牌、GSAP / SVG 动效 |
 | 状态管理 | 按业务领域划分的 Zustand store |

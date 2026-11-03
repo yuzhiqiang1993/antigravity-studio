@@ -1,6 +1,6 @@
 {
   "dependencies": {},
   "devDependencies": {
-    "mygo-cli": "0.5.5"
+    "mygo-cli": "0.7.4"
   }
 }
