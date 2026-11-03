@@ -102,16 +102,24 @@ func (p *AccountPool) rankedBackupCandidates(hostAccountID, modelID string, acti
 
 // GetTopRelayBackupAccounts 返回指定模型的备用候选预览（1:1 对齐 CMP AccountPoolManager.getTopRelayBackupAccounts）
 func (p *AccountPool) GetTopRelayBackupAccounts(hostAccountID, modelID string) []model.AccountInfo {
-	if p.accountStore == nil {
+	p.mu.RLock()
+	accountStore := p.accountStore
+	provider := p.activeHostIDsProvider
+	p.mu.RUnlock()
+	if accountStore == nil {
 		return nil
 	}
-	accounts := p.accountStore.GetAccounts()
+	accounts := accountStore.GetAccounts()
 	if len(accounts) == 0 {
 		return nil
 	}
 	cfg := p.getRelayConfigForAccounts(accounts)
 	if !cfg.Enabled {
 		return nil
+	}
+	var activeHostIDs []string
+	if provider != nil {
+		activeHostIDs = provider()
 	}
 
 	family := ResolveQuotaFamily(modelID)
@@ -137,7 +145,7 @@ func (p *AccountPool) GetTopRelayBackupAccounts(hostAccountID, modelID string) [
 	case model.StrategyStickySession, model.StrategyRoundRobin:
 		if family == model.QuotaGroupGeminiArgon {
 			quotas := p.getQuotas()
-			candidates := filterEligibleCandidates(accounts, quotas, model.AccountDecisionContext{HostAccountID: effectiveHostID, ModelID: modelID}, cfg, p.cooldownTracker, p.circuitBreaker, true, true)
+			candidates := filterEligibleCandidates(accounts, quotas, model.AccountDecisionContext{HostAccountID: effectiveHostID, ModelID: modelID, ActiveHostIDs: activeHostIDs}, cfg, p.cooldownTracker, p.circuitBreaker, true, true)
 			for _, candidate := range SortAccountsByUtility(candidates, quotas, family, effectiveCandidateMinPercent(cfg.CandidateMinPercent)) {
 				if candidate.ID != effectiveHostID && candidate.ID != servingID {
 					return []model.AccountInfo{candidate}
