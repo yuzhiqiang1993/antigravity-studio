@@ -162,4 +162,10 @@ func TestRankedBackupCandidatesExcludeActiveHosts(t *testing.T) {
 	if len(preview) != 1 || preview[0].ID != backup.ID {
 		t.Fatalf("preview with provider=%+v, want only %s", preview, backup.ID)
 	}
+
+	// 后台恢复留存的代跑绑定也必须排除其它宿主登录账号。
+	p.CheckAndRestoreHostRelay()
+	if serving := p.selectors.FindServingAccount(model.StrategyFailoverRelay, host.ID, "gemini"); serving != backup.ID {
+		t.Fatalf("background restore bound %q, want %q", serving, backup.ID)
+	}
 }
