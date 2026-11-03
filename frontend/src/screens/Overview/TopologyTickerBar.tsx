@@ -396,7 +396,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
               <div className="max-w-[1360px] 2xl:max-w-[1480px] mx-auto w-full flex h-full min-h-0 items-center justify-between gap-3 px-6 text-xs">
                 <div className="flex min-w-0 items-center gap-2.5">
                   <GitBranch size={14} className="shrink-0 text-[var(--md-sys-color-primary)]" />
-                  <span className="shrink-0 font-semibold text-slate-800 dark:text-slate-200">{s.topologyTickerLatestDispatch}</span>
+                  <span className="shrink-0 font-bold text-[var(--studio-text-primary)]">{s.topologyTickerLatestDispatch}</span>
                   <span className="truncate text-[var(--studio-text-muted)]">{idleText}</span>
                 </div>
                 <div className="flex shrink-0 items-center">
@@ -404,82 +404,78 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="max-w-[1360px] 2xl:max-w-[1480px] mx-auto w-full flex h-full min-h-0 flex-col justify-center gap-1 px-6 py-2 text-xs">
+              <div className="max-w-[1360px] 2xl:max-w-[1480px] mx-auto w-full flex h-full min-h-0 flex-col justify-center gap-1.5 px-6 py-2 text-xs">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-2">
-                    <GitBranch size={13} className="shrink-0 text-[var(--md-sys-color-primary)]" />
-                    <span className="shrink-0 font-semibold text-slate-800 dark:text-slate-200">
+                    <GitBranch size={14} className="shrink-0 text-[var(--md-sys-color-primary)]" />
+                    <span className="shrink-0 font-bold text-[var(--studio-text-primary)] text-xs">
                       {currentItem.official ? s.topologyTickerLatestDispatch : s.topologyTickerLatestCall}
                     </span>
                     <StudioTooltip position="above" maxWidth={560} className="min-w-0 flex-1" text={modelDetails}>
-                      <span className="block truncate text-slate-700 dark:text-slate-200">
-                        {en ? 'Session from ' : '来自'}<span className="font-semibold text-[var(--studio-text-accent)]">{display(currentItem.source)}</span>
+                      <span className="block truncate text-[var(--studio-text-secondary)] text-xs">
+                        {en ? 'Session from ' : '来自 '}<span className="font-bold text-[var(--studio-text-primary)]">{display(currentItem.source)}</span>
                         {currentItem.isSubagent ? (en ? ' (subagent)' : '（子代理）') : ''}
-                        {en ? ' chose ' : ' 的会话，选择的是'}
-                        {modelName && <><span className="font-semibold text-[var(--md-sys-color-primary)]">{modelName}</span>{en ? ' model' : ' 模型'}</>}
+                        {en ? ' chose ' : ' 的会话，选择模型 '}
+                        {modelName && <><span className="font-bold font-mono text-[var(--studio-text-accent)]">{modelName}</span>{en ? ' model' : ''}</>}
                       </span>
                     </StudioTooltip>
-
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     {queuedCount > 0 && (
-                      <span className="text-[11px] font-medium text-slate-700 dark:text-slate-200"
+                      <span className="text-xs font-medium text-[var(--studio-text-secondary)]"
                         title={en ? `${queuedCount} dispatches waiting` : `${queuedCount} 条调度等待展示`}>
-                        {en ? 'Queued' : '待展示'} <span className="font-semibold text-slate-900 dark:text-slate-100">{queuedCount}</span>
+                        {en ? 'Queued' : '待展示'} <span className="font-bold font-mono text-[var(--studio-text-primary)]">{queuedCount}</span>
                       </span>
                     )}
-                    <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium ${statusClass}`}>
+                    <span className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-bold font-mono ${statusClass}`}>
                       <span className={`h-1.5 w-1.5 rounded-full bg-current ${currentItem.isPending ? 'animate-pulse' : ''}`} />{currentItem.statusText}
                     </span>
                     {currentItem.timeStr !== '--:--:--' && (
-                      <span className="flex items-center gap-1 font-mono text-[11px] tabular-nums text-slate-700 dark:text-slate-200">
-                        <Clock size={10} className="text-slate-500 dark:text-slate-400" />{currentItem.timeStr}
+                      <span className="flex items-center gap-1 font-mono text-xs tabular-nums font-semibold text-[var(--studio-text-secondary)]">
+                        <Clock size={11} className="text-[var(--studio-text-muted)]" />{currentItem.timeStr}
                       </span>
                     )}
                     {collapseButton}
                   </div>
                 </div>
 
-                <div className="flex min-w-0 items-center justify-between gap-3 text-[11px]">
+                <div className="flex min-w-0 items-center justify-between gap-3 text-xs">
                   <div className="flex min-w-0 items-center gap-2">
-                    {currentItem.official && <span className="shrink-0 text-slate-600 dark:text-slate-300">{en ? 'Routing strategy:' : '调度策略是'}</span>}
+                    {currentItem.official && <span className="shrink-0 text-[var(--studio-text-muted)] font-medium">{en ? 'Routing strategy:' : '调度策略'}</span>}
                     <StudioTooltip position="above" maxWidth={560}
                       text={display([
-                                          currentItem.official ? currentItem.strategyLabel : s.topologyTickerThirdPartyService,
-                                          currentItem.reason,
-                                          currentItem.hostAccount && `${en ? 'Host account' : '宿主账号'}: ${currentItem.hostAccount}`,
-                                          currentItem.reasonDetail,
-                                        ].filter(Boolean).join('\n'))}>
-                      <span className="inline-flex shrink-0 items-center rounded border border-[color-mix(in_srgb,var(--md-sys-color-primary)_40%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_12%,transparent)] px-1.5 py-0.5 font-medium text-[var(--studio-text-accent)]">
+                        currentItem.official ? currentItem.strategyLabel : s.topologyTickerThirdPartyService,
+                        currentItem.reason,
+                        currentItem.hostAccount && `${en ? 'Host account' : '宿主账号'}: ${currentItem.hostAccount}`,
+                        currentItem.reasonDetail,
+                      ].filter(Boolean).join('\n'))}>
+                      <span className="inline-flex shrink-0 items-center rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] px-2 py-0.5 font-semibold text-xs text-[var(--studio-text-primary)]">
                         {currentItem.official ? currentItem.strategyLabel : s.topologyTickerThirdPartyService}
                       </span>
                     </StudioTooltip>
                     {showUpstream && (
                       <StudioTooltip position="above" maxWidth={560} className="shrink-0" text={modelDetails}>
-                        <span className={`inline-flex whitespace-nowrap rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium shadow-2xs ${
+                        <span className={`inline-flex whitespace-nowrap rounded-md border px-2 py-0.5 font-mono text-xs font-bold shadow-2xs ${
                           isReported
-                            ? 'border-slate-300/80 bg-white/90 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
-                            : 'border-[color-mix(in_srgb,var(--md-sys-color-primary)_35%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] text-[var(--studio-text-accent)]'
+                            ? 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)]'
+                            : 'border-[color-mix(in_srgb,var(--md-sys-color-primary)_40%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_12%,transparent)] text-[var(--studio-text-accent)]'
                         }`}>
                           {en ? 'Upstream' : '上游'} {upstreamModel}
                         </span>
                       </StudioTooltip>
                     )}
-                    <span className="min-w-0 truncate text-slate-700 dark:text-slate-300 font-normal" title={display(currentItem.reason)}>
+                    <span className="min-w-0 truncate text-[var(--studio-text-secondary)] font-normal text-xs" title={display(currentItem.reason)}>
                       {display(currentItem.reason)}
                     </span>
-
                   </div>
-                  <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] tabular-nums text-slate-700 dark:text-slate-300">
-
-                    <span>{currentItem.isPending ? (en ? 'Elapsed' : '已用') : (en ? 'Duration' : '耗时')} <span className="font-semibold text-slate-800 dark:text-slate-100">{formatDuration(currentItem.durationMs)}</span></span>
+                  <div className="flex shrink-0 items-center gap-2.5 font-mono text-xs tabular-nums text-[var(--studio-text-secondary)]">
+                    <span>{currentItem.isPending ? (en ? 'Elapsed' : '已用') : (en ? 'Duration' : '耗时')} <span className="font-bold text-[var(--studio-text-primary)]">{formatDuration(currentItem.durationMs)}</span></span>
                     {currentItem.outputTokens != null && currentItem.outputTokens > 0 && (
-                      <span className="text-purple-600 dark:text-purple-400">{en ? 'Output' : '输出'} {formatTokens(currentItem.outputTokens)} Token</span>
+                      <span className="font-bold text-purple-700 dark:text-purple-300">{en ? 'Output' : '输出'} {formatTokens(currentItem.outputTokens)} Token</span>
                     )}
                     {currentItem.cacheHitPercent != null && (
-                      <span className="text-emerald-600 dark:text-emerald-400">{en ? 'Cache' : '缓存'} {Number(currentItem.cacheHitPercent.toFixed(1))}%</span>
+                      <span className="font-bold text-emerald-700 dark:text-emerald-400">{en ? 'Cache' : '缓存'} {Number(currentItem.cacheHitPercent.toFixed(1))}%</span>
                     )}
-
                   </div>
                 </div>
               </div>
@@ -491,24 +487,24 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
       {/* 2. 底部：最近调度记录区域（由右上角 tableCollapseButton 独立控制表格折叠与展开） */}
       <div
         data-dispatch-table="true"
-        className="border-t border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 py-3 select-text"
+        className="border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface)_96%,transparent)] py-3 select-text"
       >
         <div className="max-w-[1360px] 2xl:max-w-[1480px] mx-auto w-full px-6">
-          <div className={`flex items-center justify-between pb-2.5 ${isTableExpanded ? 'mb-1.5 border-b border-slate-200/60 dark:border-slate-800' : ''} text-xs`}>
+          <div className={`flex items-center justify-between pb-2.5 ${isTableExpanded ? 'mb-1.5 border-b border-[var(--md-sys-color-outline-variant)]' : ''} text-xs`}>
             <div className="flex items-center gap-3">
-              <span className="font-bold text-slate-900 dark:text-slate-100 text-xs tracking-tight">
+              <span className="font-bold text-[var(--studio-text-primary)] text-[13px] tracking-tight">
                 {s.dispatchTableTitle || '最近调度记录'}
               </span>
 
               {/* 快捷过滤药丸组 */}
-              <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-0.5 rounded-lg border border-slate-200/60 dark:border-slate-700/60">
+              <div className="flex items-center gap-1 bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_35%,transparent)] p-0.5 rounded-lg border border-[var(--md-sys-color-outline-variant)]">
                 <button
                   type="button"
                   onClick={() => handleFilterSelect('all')}
-                  className={`px-2 py-0.5 text-[10.5px] rounded-md font-medium transition-all active:scale-95 cursor-pointer ${
+                  className={`px-2.5 py-1 text-xs rounded-md transition-all active:scale-95 cursor-pointer ${
                     filterMode === 'all'
-                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-2xs font-bold'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                      ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] shadow-2xs font-bold'
+                      : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] font-semibold'
                   }`}
                 >
                   {s.dispatchTableFilterAll || '全部'} ({allDispatches.length})
@@ -520,18 +516,18 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                       key={facet.label}
                       type="button"
                       onClick={() => handleFilterSelect(isSelected ? 'all' : facet.label)}
-                      className={`px-2 py-0.5 text-[10.5px] rounded-md font-medium transition-all active:scale-95 cursor-pointer flex items-center gap-1 ${
+                      className={`px-2.5 py-1 text-xs rounded-md transition-all active:scale-95 cursor-pointer flex items-center gap-1.5 ${
                         isSelected
-                          ? 'bg-white dark:bg-slate-700 text-[var(--studio-text-accent)] shadow-2xs font-bold'
-                          : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                          ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-accent)] shadow-2xs font-bold'
+                          : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] font-semibold'
                       }`}
                     >
                       <span>{facet.label}</span>
                       <span
-                        className={`inline-block px-1 py-0.1 text-[9px] rounded-full font-bold ${
+                        className={`inline-block px-1.5 py-0.5 text-[10.5px] rounded-full font-bold font-mono leading-none ${
                           isSelected
                             ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_18%,transparent)] text-[var(--studio-text-accent)]'
-                            : 'bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
+                            : 'bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] text-[var(--studio-text-secondary)]'
                         }`}
                       >
                         {facet.count}
@@ -542,17 +538,17 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                 <button
                   type="button"
                   onClick={() => handleFilterSelect(filterMode === 'error' ? 'all' : 'error')}
-                  className={`px-2 py-0.5 text-[10.5px] rounded-md font-medium transition-all active:scale-95 cursor-pointer flex items-center gap-1 ${
+                  className={`px-2.5 py-1 text-xs rounded-md transition-all active:scale-95 cursor-pointer flex items-center gap-1.5 ${
                     filterMode === 'error'
-                      ? 'bg-rose-500/15 text-rose-800 dark:text-rose-200 shadow-2xs font-bold'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                      ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 shadow-2xs font-bold border border-rose-500/30'
+                      : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] font-semibold'
                   }`}
                 >
                   <span>{s.dispatchTableFilterErrors || '异常与限流'}</span>
                   {errorCount > 0 && (
                     <span
                       ref={errorBadgeRef}
-                      className="inline-block px-1 py-0.1 text-[9px] rounded-full bg-rose-500/20 text-rose-800 dark:text-rose-200 font-bold"
+                      className="inline-block px-1.5 py-0.5 text-[10.5px] rounded-full bg-rose-500/20 text-rose-700 dark:text-rose-300 font-bold font-mono leading-none"
                     >
                       {errorCount}
                     </span>
@@ -578,7 +574,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
           {/* 表格内容区域（表头与数据行，由 GSAP 驱动折叠展开） */}
           <div ref={tableContentRef}>
             {/* 表头规范化 */}
-            <div className="grid grid-cols-[72px_minmax(96px,110px)_minmax(230px,1.8fr)_minmax(76px,86px)_minmax(200px,1.3fr)_minmax(80px,0.75fr)_minmax(76px,0.7fr)] items-center gap-3 py-1.5 px-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-400 border-b border-slate-200/80 dark:border-slate-800 tracking-wider">
+            <div className="grid grid-cols-[78px_minmax(100px,116px)_minmax(230px,1.8fr)_minmax(82px,94px)_minmax(200px,1.3fr)_minmax(86px,0.75fr)_minmax(80px,0.7fr)] items-center gap-3 py-2 px-2 text-xs font-bold text-[var(--studio-text-secondary)] border-b border-[var(--md-sys-color-outline-variant)] tracking-wide">
               <span>{en ? 'Time' : '时间'}</span>
               <span>{en ? 'Tool' : '来源工具'}</span>
               <span>{en ? 'Model' : '请求模型'}</span>
@@ -589,7 +585,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
             </div>
 
             {displayDispatches.length > 0 ? (
-              <div ref={tableBodyRef} className="divide-y divide-slate-100 dark:divide-slate-800/60">
+              <div ref={tableBodyRef} className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_40%,transparent)]">
               {displayDispatches.map((dispatch) => {
                 const accountDisplay = dispatch.official ? dispatch.account : (dispatch.provider || '--');
                 const modelDisplay = readableModelName(
@@ -643,12 +639,12 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                     key={dispatch.id}
                     onClick={() => hasLogDetail && handleInspectLog(dispatch.id)}
                     title={hasLogDetail ? (s.dispatchTableClickDetailHint || '点击查看本次调度完整决策与报文') : undefined}
-                    className={`dispatch-table-row grid grid-cols-[72px_minmax(96px,110px)_minmax(230px,1.8fr)_minmax(76px,86px)_minmax(200px,1.3fr)_minmax(80px,0.75fr)_minmax(76px,0.7fr)] items-center gap-3 py-2 text-[11px] rounded-md transition-colors duration-150 px-1.5 ${
-                      hasLogDetail ? 'cursor-pointer hover:bg-slate-100/80 dark:hover:bg-slate-800/60' : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'
-                    } ${dispatch.isPending ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_5%,transparent)]' : ''}`}
+                    className={`dispatch-table-row grid grid-cols-[78px_minmax(100px,116px)_minmax(230px,1.8fr)_minmax(82px,94px)_minmax(200px,1.3fr)_minmax(86px,0.75fr)_minmax(80px,0.7fr)] items-center gap-3 py-2.5 text-xs rounded-md transition-colors duration-150 px-2 ${
+                      hasLogDetail ? 'cursor-pointer hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_70%,transparent)]' : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_50%,transparent)]'
+                    } ${dispatch.isPending ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)]' : ''}`}
                   >
                       {/* 时间 */}
-                      <div className="flex items-center gap-1.5 font-mono text-slate-700 dark:text-slate-300 text-[11px] font-medium">
+                      <div className="flex items-center gap-1.5 font-mono text-[var(--studio-text-secondary)] text-xs font-semibold tabular-nums">
                         {dispatch.isPending ? (
                           <span className="w-2 h-2 rounded-full bg-[var(--md-sys-color-primary)] animate-pulse shrink-0" />
                         ) : null}
@@ -656,40 +652,40 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                       </div>
 
                       {/* 来源工具 */}
-                      <div className="flex flex-wrap items-center gap-1 min-w-0">
-                        <span className="font-semibold text-slate-900 dark:text-slate-100 truncate text-[11px]">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <span className="font-bold text-[var(--studio-text-primary)] truncate text-xs">
                           {dispatch.source}
                         </span>
                         {dispatch.isSubagent && (
-                          <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 shrink-0" title={en ? 'Subagent session' : '子代理会话'}>
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 shrink-0" title={en ? 'Subagent session' : '子代理会话'}>
                             {s.dispatchTableSubagentBadge || '子代理'}
                           </span>
                         )}
                       </div>
 
                       {/* 请求与上游实际模型 */}
-                      <StudioTooltip position="above" maxWidth={460} className="min-w-0 flex flex-col items-start justify-center gap-0.5" text={rowModelTooltip}>
+                      <StudioTooltip position="above" maxWidth={460} className="min-w-0 flex flex-col items-start justify-center gap-1" text={rowModelTooltip}>
                         {isUpstreamDifferent ? (
                           <>
                             <div className="flex items-center min-w-0 max-w-full">
                               <span
-                                className="font-mono text-[10.5px] text-slate-400 dark:text-slate-500 line-through truncate leading-tight"
+                                className="font-mono text-[11px] text-[var(--studio-text-muted)] line-through truncate leading-tight opacity-80"
                                 title={`${en ? 'Requested' : '请求'}: ${modelDisplay}`}
                               >
                                 {modelDisplay}
                               </span>
                             </div>
                             <div
-                              className="flex items-center gap-1 font-mono text-[11px] text-sky-600 dark:text-sky-400 font-semibold leading-tight min-w-0 max-w-full truncate"
+                              className="flex items-center gap-1 font-mono text-xs text-[var(--studio-text-accent)] font-bold leading-tight min-w-0 max-w-full truncate"
                               title={`${en ? 'Upstream' : '上游'}: ${rowUpstreamModel}`}
                             >
-                              <span className="text-sky-500 dark:text-sky-400 font-bold text-[10px] shrink-0">➔</span>
+                              <span className="text-[var(--studio-text-accent)] font-bold text-[11px] shrink-0">➔</span>
                               <span className="truncate">{rowUpstreamModel}</span>
                             </div>
                           </>
                         ) : (
                           <div className="flex items-center min-w-0 max-w-full">
-                            <span className="inline-flex items-center font-mono text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700/60 truncate">
+                            <span className="inline-flex items-center font-mono text-xs font-semibold px-2 py-0.5 rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_45%,transparent)] text-[var(--studio-text-primary)] truncate">
                               {modelDisplay}
                             </span>
                           </div>
@@ -698,35 +694,35 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
 
                       {/* 调度策略 */}
                       <div className="min-w-0 flex items-center">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold border border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_35%,transparent)] text-[var(--studio-text-secondary)] truncate">
                           {strategyDisplay}
                         </span>
                       </div>
 
                       {/* 调度账号与流转 */}
-                      <StudioTooltip position="above" maxWidth={480} className="min-w-0 flex flex-col items-start justify-center gap-0.5" text={rowAccountTooltip}>
+                      <StudioTooltip position="above" maxWidth={480} className="min-w-0 flex flex-col items-start justify-center gap-1" text={rowAccountTooltip}>
                         {hasDifferentHost ? (
                           <>
                             <div className="flex items-center min-w-0 max-w-full">
                               <span
-                                className="font-mono text-[11px] text-slate-500 dark:text-slate-400 line-through truncate"
+                                className="font-mono text-[11px] text-[var(--studio-text-muted)] line-through truncate opacity-80 leading-tight"
                                 title={`${en ? 'Host Account' : '宿主账号'}: ${dispatch.hostAccount}`}
                               >
                                 {dispatch.hostAccount}
                               </span>
                             </div>
                             <div
-                              className="flex items-center gap-1 font-mono text-[11.5px] text-emerald-700 dark:text-emerald-300 font-bold leading-tight min-w-0 max-w-full truncate"
+                              className="flex items-center gap-1 font-mono text-xs text-emerald-700 dark:text-emerald-400 font-bold leading-tight min-w-0 max-w-full truncate"
                               title={`${en ? 'Serving Account' : '承接账号'}: ${accountDisplay}`}
                             >
-                              <span className="text-slate-400 dark:text-slate-500 font-bold text-[10px] shrink-0">➔</span>
+                              <span className="text-emerald-600 dark:text-emerald-400 font-bold text-[11px] shrink-0">➔</span>
                               <span className="truncate">{accountDisplay}</span>
                             </div>
                           </>
                         ) : (
                           <div className="flex items-center min-w-0 max-w-full">
                             <span
-                              className={`font-mono truncate text-[11.5px] font-semibold ${accountDisplay === '--' ? 'text-slate-400 dark:text-slate-500' : 'text-slate-800 dark:text-slate-100'}`}
+                              className={`font-mono truncate text-xs font-semibold ${accountDisplay === '--' ? 'text-[var(--studio-text-muted)]' : 'text-[var(--studio-text-primary)]'}`}
                               title={`${en ? 'Serving Account' : '承接账号'}: ${accountDisplay}`}
                             >
                               {accountDisplay}
@@ -736,36 +732,36 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                       </StudioTooltip>
 
                       {/* Token / 缓存消耗 */}
-                      <div className="min-w-0 flex flex-col items-end justify-center text-[11px]">
+                      <div className="min-w-0 flex flex-col items-end justify-center text-xs">
                         {dispatch.totalTokens != null && dispatch.totalTokens > 0 ? (
                           <div className="flex flex-col items-end min-w-0 font-mono">
-                            <span className="font-semibold text-slate-800 dark:text-slate-100 tabular-nums text-[11.5px]">
+                            <span className="font-bold text-[var(--studio-text-primary)] tabular-nums text-xs">
                               {formatTokens(dispatch.totalTokens)}
                             </span>
                             {dispatch.cacheHitPercent != null && dispatch.cacheHitPercent > 0 && (
-                              <span className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-400">
+                              <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 leading-tight">
                                 Cache {Number(dispatch.cacheHitPercent.toFixed(0))}%
                               </span>
                             )}
                           </div>
                         ) : (
-                          <span className="text-slate-400 dark:text-slate-500 font-mono">—</span>
+                          <span className="text-[var(--studio-text-muted)] font-mono text-xs">—</span>
                         )}
                       </div>
 
                       {/* 耗时与状态 */}
-                      <div title={dispatch.statusText} className="flex items-center justify-end gap-1.5 font-mono text-[11px]">
+                      <div title={dispatch.statusText} className="flex items-center justify-end gap-1.5 font-mono text-xs">
                         {dispatch.isPending ? (
                           <>
                             <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse shrink-0" />
-                            <span className="tabular-nums font-semibold text-sky-700 dark:text-sky-300">
+                            <span className="tabular-nums font-bold text-sky-700 dark:text-sky-300 text-xs">
                               {s.dispatchTableInFlight || '处理中'}
                             </span>
                           </>
                         ) : (
                           <>
                             <span className={`w-1.5 h-1.5 rounded-full ${durationDotColor} shrink-0`} />
-                            <span className="tabular-nums font-semibold text-slate-800 dark:text-slate-100 text-[11.5px]">
+                            <span className="tabular-nums font-bold text-[var(--studio-text-primary)] text-xs">
                               {formatDuration(duration)}
                             </span>
                           </>
@@ -776,7 +772,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                 })}
               </div>
             ) : (
-              <div className="py-4 text-center text-xs text-slate-500 dark:text-slate-400">
+              <div className="py-6 text-center text-xs text-[var(--studio-text-muted)]">
                 {s.dispatchTableEmpty || '暂无流转记录 · 在编辑器里发条消息即可在此看到调度过程'}
               </div>
             )}
