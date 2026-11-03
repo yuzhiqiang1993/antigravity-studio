@@ -104,6 +104,38 @@ func TestGlobalProxyFuncBlocksWhenStrictAndNoRoute(t *testing.T) {
 	}
 }
 
+// noProxyBypass 直接判定目标是否命中 NO_PROXY，并保持无法确认时的保守结论。
+func TestNoProxyBypass(t *testing.T) {
+	for _, tc := range []struct {
+		name, target, noProxy string
+		want                  bool
+	}{
+		{"exact host", "https://api.example.com", "example.com", true},
+		{"subdomain", "https://api.example.com", ".example.com", true},
+		{"unrelated host", "https://other.com", "example.com", false},
+		{"wildcard", "https://other.com", "*", true},
+		{"port mismatch", "https://example.com:8443", "example.com:443", false},
+		{"port match", "https://example.com", "example.com:443", true},
+		{"cidr", "https://10.1.2.3", "10.0.0.0/8", true},
+		{"loopback always direct", "http://127.0.0.1:8321/health", "", true},
+		{"unicode target stays on proxy", "https://Ｂücher.example", "bücher.example", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req, err := http.NewRequest(http.MethodGet, tc.target, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			environment := map[string]string{"HTTPS_PROXY": "http://proxy.invalid:8080"}
+			if tc.noProxy != "" {
+				environment["NO_PROXY"] = tc.noProxy
+			}
+			if got := noProxyBypass(req, environment); got != tc.want {
+				t.Fatalf("bypass = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // direct 模式必须真正忽略环境变量代理。
 func TestGlobalProxyFuncDirectIgnoresEnvironmentProxy(t *testing.T) {
 	t.Setenv("HTTPS_PROXY", "http://env.local:7890")
