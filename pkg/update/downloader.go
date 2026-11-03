@@ -587,7 +587,8 @@ func (d *Downloader) CleanOldUpdateFiles(currentAssetName string) {
 		if assetName == currentAssetName {
 			continue
 		}
-		if installerNamePattern.MatchString(assetName) || publishedInstallerNamePattern.MatchString(assetName) || linuxUpdateNamePattern.MatchString(assetName) {
+		_, mygoAsset := mygoInstallerVersion(assetName)
+		if installerNamePattern.MatchString(assetName) || mygoAsset || publishedInstallerNamePattern.MatchString(assetName) || linuxUpdateNamePattern.MatchString(assetName) {
 			_ = os.Remove(filepath.Join(dir, name))
 		}
 	}

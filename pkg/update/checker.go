@@ -150,13 +150,14 @@ func platformAssetNames(version, goos, goarch string) []string {
 	publishedNaming := !IsNewer("1.12.0", version)
 	switch goos {
 	case "darwin":
-		names := []string{"Antigravity Studio " + version + " " + goarch + ".dmg", "Antigravity Studio " + version + ".dmg"}
+		// MyGo 0.7 起输出 kebab-case 名称；旧式名称保留以兼容已存在的本地安装包。
+		names := []string{"antigravity-studio-" + version + "-" + goarch + ".dmg", "antigravity-studio-" + version + ".dmg", "Antigravity Studio " + version + " " + goarch + ".dmg", "Antigravity Studio " + version + ".dmg"}
 		if publishedNaming {
 			names = append([]string{"Antigravity-Studio-" + version + "-macos-" + publicArch + ".dmg"}, names...)
 		}
 		return names
 	case "windows":
-		names := []string{"Antigravity Studio Setup " + version + " " + goarch + ".exe"}
+		names := []string{"antigravity-studio-setup-" + version + "-" + goarch + ".exe", "Antigravity Studio Setup " + version + " " + goarch + ".exe"}
 		if publishedNaming && goarch == "amd64" {
 			names = append([]string{"Antigravity-Studio-" + version + "-windows-x64.exe"}, names...)
 		}

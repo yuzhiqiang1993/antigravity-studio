@@ -86,6 +86,25 @@ func launchInstaller(path, goos, goarch string, start func(string, ...string) er
 var installerNamePattern = regexp.MustCompile(`^Antigravity Studio (?:Setup )?(` + releaseVersionExpression + `)(?: (amd64|arm64))?\.(?:dmg|exe)$`)
 var publishedInstallerNamePattern = regexp.MustCompile(`^Antigravity-Studio-(` + releaseVersionExpression + `)-(?:macos|windows)-(?:arm64|x64)\.(?:dmg|exe)$`)
 
+// MyGo 0.7 起的打包产物命名：架构后缀可省略（universal）。
+var (
+	mygoInstallerNamePattern = regexp.MustCompile(`^antigravity-studio(?:-setup)?-(` + releaseVersionExpression + `)-(amd64|arm64)\.(?:dmg|exe)$`)
+	mygoUniversalNamePattern = regexp.MustCompile(`^antigravity-studio(?:-setup)?-(` + releaseVersionExpression + `)\.(?:dmg|exe)$`)
+)
+
+// mygoInstallerVersion 解析 MyGo 0.7 产物名中的版本号。
+// 版本本身可能带连字符后缀，所以先试带架构的形式，再回退到无架构形式。
+func mygoInstallerVersion(name string) (string, bool) {
+	if match := mygoInstallerNamePattern.FindStringSubmatch(name); match != nil {
+		return match[1], true
+	}
+	if match := mygoUniversalNamePattern.FindStringSubmatch(name); match != nil &&
+		!strings.HasSuffix(match[1], "-amd64") && !strings.HasSuffix(match[1], "-arm64") {
+		return match[1], true
+	}
+	return "", false
+}
+
 func canLaunchInstaller(goos, goarch, name string) bool {
 	if goos != "darwin" && goos != "windows" {
 		return false
@@ -94,10 +113,19 @@ func canLaunchInstaller(goos, goarch, name string) bool {
 	if match == nil {
 		match = publishedInstallerNamePattern.FindStringSubmatch(name)
 	}
-	if match == nil {
+	if match != nil {
+		for _, candidate := range platformAssetNames(match[1], goos, goarch) {
+			if candidate == name {
+				return true
+			}
+		}
 		return false
 	}
-	for _, candidate := range platformAssetNames(match[1], goos, goarch) {
+	version, ok := mygoInstallerVersion(name)
+	if !ok {
+		return false
+	}
+	for _, candidate := range platformAssetNames(version, goos, goarch) {
 		if candidate == name {
 			return true
 		}
