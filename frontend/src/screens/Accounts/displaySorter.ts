@@ -70,10 +70,11 @@ export function calculateAccountDiagnosis(
  * 账号展示排序：先区分可用性和真实运行态，再按所选字段比较。
  *
  * 排序层级：
- * 1. 不可用账号一律沉底，不受宿主登录、活跃状态和升降序影响；
- * 2. 宿主真实登录 > 有活跃会话 > 普通账号，不将主号或历史绑定当作真实运行态；
- * 3. 普通账号按选号顺位排列：先有候选资格，再按紧迫度从高到低；
- * 4. 最后按 addedAt、id 稳定兜底。
+ * 1. 当前登录账号始终最前，不受额度耗尽、权限状态和排序方向影响；
+ * 2. 其余不可用账号沉底，不受活跃状态和升降序影响；
+ * 3. 有活跃会话的账号优先于普通账号，不将主号或历史绑定当作真实运行态；
+ * 4. 普通账号按选号顺位排列：先有候选资格，再按紧迫度从高到低；
+ * 5. 最后按 addedAt、id 稳定兜底。
  */
 export function calculateDisplayAccounts(
   accounts: AccountInfo[],
@@ -142,11 +143,14 @@ export function calculateDisplayAccounts(
   const fallbackHostAccountId = activeHostEmails.size === 0 ? options?.fallbackHostAccountId ?? null : null;
 
   // ── 3. 固定优先级只看真实登录与活跃会话，不依赖调度策略 ──
+  const isHostAccount = (acc: AccountInfo): boolean => {
+    const email = (acc.profile?.email || '').trim().toLowerCase();
+    return Boolean(email && activeHostEmails.has(email)) ||
+      Boolean(fallbackHostAccountId && acc.id === fallbackHostAccountId);
+  };
   const activityRank = (acc: AccountInfo): number => {
     if (!pinActive) return 2;
-    const email = (acc.profile?.email || '').trim().toLowerCase();
-    if (email && activeHostEmails.has(email)) return 0;
-    if (fallbackHostAccountId && acc.id === fallbackHostAccountId) return 0;
+    if (isHostAccount(acc)) return 0;
     return currentlyActiveAccountIds.has(acc.id) ? 1 : 2;
   };
 
@@ -287,6 +291,12 @@ export function calculateDisplayAccounts(
 
   // ── 5. 多级排序 ──
   list.sort((a, b) => {
+    if (pinActive) {
+      const hostA = isHostAccount(a);
+      const hostB = isHostAccount(b);
+      if (hostA !== hostB) return hostA ? -1 : 1;
+    }
+
     const sinkA = isUnavailable(a) ? 1 : 0;
     const sinkB = isUnavailable(b) ? 1 : 0;
     if (sinkA !== sinkB) return sinkA - sinkB;
