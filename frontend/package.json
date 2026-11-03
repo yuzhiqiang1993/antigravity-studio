@@ -19,7 +19,7 @@
     "clsx": "^2.1.1",
     "gsap": "^3.15.0",
     "lucide-react": "^1.57.0",
-    "mygo-runtime": "0.5.5",
+    "mygo-runtime": "0.7.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-useanimations": "3.1.1",
@@ -32,7 +32,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.0.0",
     "javascript-obfuscator": "5.9.0",
-    "mygo-cli": "0.5.5",
+    "mygo-cli": "0.7.4",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.9.3",
     "vite": "^8.3.5"

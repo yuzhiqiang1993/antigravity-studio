@@ -174,7 +174,7 @@ Antigravity 各种客户端 (IDE / 桌面端 / CLI / VS Code)
 
 ### 3. 从源码构建
 
-环境要求：Go **1.27.1**、Bun 1.3+。桌面运行时使用 MyGo，不需要 JDK、Gradle 或 CGO；这不代表桌面运行无需 WebView2 / GTK / WebKit 等系统运行库。
+环境要求：Go **1.27.3**、Bun 1.3+。桌面运行时使用 MyGo，不需要 JDK、Gradle 或 CGO；这不代表桌面运行无需 WebView2 / GTK / WebKit 等系统运行库。
 
 ```bash
 # 安装根目录和前端依赖
