@@ -100,6 +100,30 @@ func TestConfirmedSessionRenameHost(t *testing.T) {
 	}
 }
 
+func TestMultiRootNotificationHostRequiresUniqueReference(t *testing.T) {
+	const id = "session-1234"
+	for _, tc := range []struct {
+		name       string
+		structured sessionReferences
+		source     model.SessionSourceType
+		want       model.HostType
+	}{
+		{"no reference", sessionReferences{}, model.SessionSourceStandaloneApp, ""},
+		{"incomplete scan", sessionReferences{incomplete: true}, model.SessionSourceStandaloneApp, ""},
+		{"multiple references", sessionReferences{byID: map[string]map[string]bool{id: {model.SessionSourceIDE: true, model.SessionSourceVSCode: true}}}, model.SessionSourceIDE, ""},
+		{"unknown client", sessionReferences{byID: map[string]map[string]bool{id: {unknownSessionHostClient: true}}}, model.SessionSourceStandaloneApp, ""},
+		{"incompatible physical root", sessionReferences{byID: map[string]map[string]bool{id: {model.SessionSourceIDE: true}}}, model.SessionSourceCLI, ""},
+		{"confirmed IDE", sessionReferences{byID: map[string]map[string]bool{id: {model.SessionSourceIDE: true}}}, model.SessionSourceIDE, model.HostTypeIDE},
+		{"confirmed App", sessionReferences{byID: map[string]map[string]bool{id: {model.SessionSourceStandaloneApp: true}}}, model.SessionSourceStandaloneApp, model.HostTypeApp},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := multiRootNotificationHost(id, tc.structured, tc.source); got != tc.want {
+				t.Fatalf("notification host = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSessionMutationRejectsMultipleHostReferences(t *testing.T) {
 	home := t.TempDir()
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
