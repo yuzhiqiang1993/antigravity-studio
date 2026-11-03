@@ -63,7 +63,6 @@ import { ActivityDetailDialog } from './ActivityDetailDialog';
 import { ModelLatencyStatsDialog } from '../Models/dialogs/ModelLatencyStatsDialog';
 import type { ActivityLog, ActivityLogPage, ActivityPayload } from '../../types';
 import gsap from 'gsap';
-import { MOTION } from '../../components/motion/gsapMotion';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { useTranslation } from '../../i18n';
 import { notify } from '../../stores/useNotificationStore';
@@ -878,8 +877,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   const isFirstMountRef = React.useRef(true);
   const reducedMotion = useReducedMotion();
 
-  // 列表入场编排：1:1 严格对齐会话列表 useSessionListReveal 动效逻辑与参数
-  // 纯垂直微位移 (y: 8 -> 0) + 透明度淡入，无水平偏差，统一全局卡片列表过渡体感
+  // 列表内容过渡：采用常规平滑纯淡入（零位移、无逐项交错，彻底杜绝任何布局与视觉抖动）
   React.useLayoutEffect(() => {
     const container = listContainerRef.current;
     if (!container) return;
@@ -891,41 +889,22 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
 
     if (reducedMotion) return;
 
-    const items = Array.from(container.children).filter(
-      (child): child is HTMLElement => child instanceof HTMLElement && child.getAttribute('data-log-item') === 'true'
-    );
-    if (items.length === 0) return;
-
-    // 一次性读取几何，只挑视口内的前 14 项条目（1:1 对齐 MAX_REVEAL_ITEMS / VIEWPORT_BUFFER_PX）
-    const scrollerRect = container.parentElement?.getBoundingClientRect();
-    const targets = items
-      .filter((el) => {
-        if (!scrollerRect) return true;
-        const rect = el.getBoundingClientRect();
-        return rect.bottom > scrollerRect.top - 48 && rect.top < scrollerRect.bottom + 48;
-      })
-      .slice(0, 14);
-
-    if (targets.length === 0) return;
-
-    gsap.killTweensOf(targets);
+    gsap.killTweensOf(container);
     const tween = gsap.fromTo(
-      targets,
-      { y: 8, opacity: 0 },
+      container,
+      { opacity: 0.35 },
       {
-        y: 0,
         opacity: 1,
-        duration: MOTION.entrance.duration, // 0.26s
-        ease: MOTION.entrance.ease,         // power2.out
-        stagger: { amount: 0.1 },           // 0.1s 均匀交错
+        duration: 0.2,
+        ease: 'power1.out',
         overwrite: 'auto',
-        clearProps: 'transform,opacity',
+        clearProps: 'opacity',
       }
     );
 
     return () => {
       tween.kill();
-      gsap.set(targets, { clearProps: 'transform,opacity' });
+      gsap.set(container, { clearProps: 'opacity' });
     };
   }, [pageData, timeRange, reducedMotion]);
 
@@ -1162,20 +1141,12 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         </div>
       )}
 
-      <div className="relative flex-1 min-h-0 overflow-y-auto pr-1" aria-busy={isLoading}>
-        {/* 有数据时的刷新指示：细进度条，不挤占布局（1:1 对齐会话列表 SessionMasterList） */}
-        {isLoading && pageData && (
-          <div className="pointer-events-none sticky top-0 inset-x-0 z-10 h-[2px] overflow-hidden">
-            <div className="studio-progress-indeterminate h-full w-1/3 rounded-full bg-[var(--md-sys-color-primary)]" />
-          </div>
-        )}
+      <div className="flex-1 min-h-0 overflow-y-auto pr-1" aria-busy={isLoading}>
         {/* 日志条目列表 */}
         <div ref={listTopRef} />
         <div
           ref={listContainerRef}
-          className={`flex flex-col space-y-3 pb-4 transition-opacity duration-200 ${
-            isLoading && pageData ? 'opacity-70 pointer-events-none' : 'opacity-100'
-          }`}
+          className="flex flex-col space-y-3 pb-4"
         >
           {logs.length === 0 && !loadError && (
             <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] py-16 text-[var(--md-sys-color-on-surface-variant)]">

@@ -294,7 +294,7 @@ export function StudioSegmented<T extends string | number | boolean = string>({
               color: isSelected ? effectiveActiveColor : undefined,
             }}
             className={clsx(
-              'relative z-10 flex items-center justify-center rounded-lg cursor-pointer transition-all duration-150 active:scale-[0.96]',
+              'relative z-10 flex items-center justify-center rounded-lg cursor-pointer transition-colors duration-150',
               equalWidth && 'flex-1',
               itemSizeClasses,
               opt.disabled && 'opacity-40 cursor-not-allowed',
