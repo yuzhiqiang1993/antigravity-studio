@@ -35,6 +35,8 @@ const (
 
 	// fetchTimeout 单次上游请求超时
 	fetchTimeout = 30 * time.Second
+
+	maxQuotaResponseBytes = 8 << 20
 )
 
 // TokenRefreshFunc 令牌续期回调：沿用请求 context，返回新的 accessToken。
@@ -434,9 +436,12 @@ func (f *Fetcher) postJSON(ctx context.Context, client *http.Client, url, token,
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	data, err := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxQuotaResponseBytes+1))
 	if err != nil {
 		return "", resp.StatusCode, err
+	}
+	if len(data) > maxQuotaResponseBytes {
+		return "", resp.StatusCode, fmt.Errorf("额度接口响应超过 %d 字节限制", maxQuotaResponseBytes)
 	}
 	return string(data), resp.StatusCode, nil
 }

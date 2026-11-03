@@ -169,8 +169,15 @@ func WakeAccountWithCandidates(account *model.AccountInfo, token string, candida
 
 		// 只读到能判定结果为止：拿到首个有效内容或 [DONE] 即结束，
 		// 避免长输出场景被客户端超时截断，也避免无谓等待整段生成。
-		respBody, _ := readWakeStream(resp.Body)
+		respBody, readErr := readWakeStream(resp.Body)
 		resp.Body.Close()
+		if resp.StatusCode == http.StatusTooManyRequests {
+			isRateLimit = true
+		}
+		if readErr != nil {
+			lastErr = fmt.Sprintf("HTTP %d: 读取唤醒响应失败: %v", resp.StatusCode, readErr)
+			continue
+		}
 
 		latency := time.Since(startTime).Milliseconds()
 
@@ -191,7 +198,6 @@ func WakeAccountWithCandidates(account *model.AccountInfo, token string, candida
 		}
 
 		if resp.StatusCode == http.StatusTooManyRequests {
-			isRateLimit = true
 			lastErr = fmt.Sprintf("429 Too Many Requests (模型 %s 限流)", cand)
 		} else {
 			lastErr = fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(respBody))
@@ -216,13 +222,19 @@ func readWakeStream(body io.Reader) ([]byte, error) {
 	const maxWakeResponseBytes = 2 * 1024 * 1024
 
 	var buf bytes.Buffer
-	reader := bufio.NewReaderSize(body, 4096)
+	reader := bufio.NewReaderSize(io.LimitReader(body, maxWakeResponseBytes+1), 4096)
 
 	for {
 		// 逐行读取，凑满一个 SSE 事件（空行）后再判定
 		line, err := reader.ReadString('\n')
+		buf.WriteString(line)
+		if buf.Len() > maxWakeResponseBytes {
+			return buf.Bytes()[:maxWakeResponseBytes], fmt.Errorf("唤醒响应超过 %d 字节限制", maxWakeResponseBytes)
+		}
+		if err != nil && err != io.EOF {
+			return buf.Bytes(), err
+		}
 		if line != "" {
-			buf.WriteString(line)
 			// 事件结束标记：当前行为空行
 			if strings.TrimSpace(line) == "" {
 				current := buf.String()
@@ -230,15 +242,9 @@ func readWakeStream(body io.Reader) ([]byte, error) {
 					return buf.Bytes(), nil
 				}
 			}
-			if buf.Len() >= maxWakeResponseBytes {
-				return buf.Bytes(), nil
-			}
 		}
-		if err != nil {
-			if err == io.EOF {
-				return buf.Bytes(), nil
-			}
-			return buf.Bytes(), err
+		if err == io.EOF {
+			return buf.Bytes(), nil
 		}
 	}
 }
