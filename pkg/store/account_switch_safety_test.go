@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -156,6 +157,153 @@ func TestCustomTagSaveFailureDoesNotPublish(t *testing.T) {
 				t.Fatal("later save persisted a failed tag operation")
 			}
 		})
+	}
+}
+
+func TestUpdateTokensPreservesExistingBehavior(t *testing.T) {
+	s, _ := switchStoreFixture(t)
+	if err := s.UpdateTokens("TARGET@EXAMPLE.COM", model.OAuthTokens{AccessToken: "renewed", ExpiryTimestamp: 12345}, "new-name", "new-avatar"); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := NewAccountStore(s.paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := reloaded.GetAccounts()[1]
+	if got.Tokens.AccessToken != "renewed" || got.Tokens.RefreshToken != "old-refresh" || got.Tokens.IDToken == nil || *got.Tokens.IDToken != "old-id-token" || got.Profile.Name != "new-name" || got.Profile.AvatarURL != "new-avatar" || got.Status != model.AccountStatusActive || reloaded.GetActiveAccountID() != "first" {
+		t.Fatal("email lookup or credential merge changed")
+	}
+	if err := s.UpdateTokens("missing@example.com", model.OAuthTokens{AccessToken: "unused"}, "", ""); err == nil {
+		t.Fatal("missing account was accepted")
+	}
+}
+
+func TestUpdateTokensIfUnchangedSnapshotAndMerge(t *testing.T) {
+	s, _ := switchStoreFixture(t)
+	original := s.GetAccounts()[1]
+	original.Tokens.TokenType = "Bearer"
+	if err := s.SaveAccount(original); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := s.GetAccounts()[1].Tokens
+	*original.Tokens.IDToken = "changed outside store"
+	input := s.GetAccounts()
+	if err := s.SaveAccounts(input); err != nil {
+		t.Fatal(err)
+	}
+	input[1].ID = "changed outside store"
+	*input[1].Tokens.IDToken = "changed list input"
+	other := s.GetAccounts()[1].Tokens
+	*other.IDToken = "changed list snapshot"
+	single, err := s.GetAccount(context.Background(), "target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	*single.Tokens.IDToken = "changed single snapshot"
+	loaded, err := s.Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	*loaded.Accounts[1].Tokens.IDToken = "changed loaded snapshot"
+	loaded.Accounts[1].Tokens.RefreshToken = "changed loaded refresh token"
+	if got := s.GetAccounts()[1].Tokens; *got.IDToken != "old-id-token" || got.RefreshToken != "old-refresh" {
+		t.Fatal("account input or snapshot shares stored credentials")
+	}
+	committed, err := s.UpdateTokensIfUnchanged("target", snapshot, model.OAuthTokens{AccessToken: "renewed", ExpiryTimestamp: 12345})
+	if err != nil || !committed {
+		t.Fatalf("conditional commit: committed=%v err=%v", committed, err)
+	}
+	reloaded, err := NewAccountStore(s.paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := reloaded.GetAccounts()[1]
+	if got.Tokens.AccessToken != "renewed" || got.Tokens.RefreshToken != "old-refresh" || got.Tokens.TokenType != "Bearer" || got.Tokens.ExpiryTimestamp != 12345 || got.Tokens.IDToken == nil || *got.Tokens.IDToken != "old-id-token" || got.Status != model.AccountStatusActive {
+		t.Fatal("conditional commit failed to merge and persist credentials")
+	}
+}
+
+func TestUpdateTokensIfUnchangedPreservesConcurrentMetadata(t *testing.T) {
+	s, _ := switchStoreFixture(t)
+	account := s.GetAccounts()[1]
+	expected := account.Tokens
+	account.Profile.Name = "updated name"
+	account.Tags = []string{"updated tag"}
+	if err := s.SaveAccount(account); err != nil {
+		t.Fatal(err)
+	}
+	committed, err := s.UpdateTokensIfUnchanged(account.ID, expected, model.OAuthTokens{AccessToken: "renewed", ExpiryTimestamp: 12345})
+	if err != nil || !committed {
+		t.Fatalf("unchanged credentials rejected: committed=%v err=%v", committed, err)
+	}
+	got := s.GetAccounts()[1]
+	if got.Profile.Name != "updated name" || !reflect.DeepEqual(got.Tags, []string{"updated tag"}) || got.Tokens.AccessToken != "renewed" || got.Tokens.RefreshToken != "old-refresh" {
+		t.Fatal("conditional token update lost concurrent metadata")
+	}
+}
+
+func TestUpdateTokensIfUnchangedRejectsStaleSnapshot(t *testing.T) {
+	for _, change := range []string{"access", "refresh", "expiry", "token-type", "id-token", "deleted", "same-email-new-id"} {
+		t.Run(change, func(t *testing.T) {
+			s, _ := switchStoreFixture(t)
+			original := s.GetAccounts()[1]
+			expected := original.Tokens
+			updated := original
+			switch change {
+			case "access":
+				updated.Tokens.AccessToken = "new-access"
+			case "refresh":
+				updated.Tokens.RefreshToken = "new-refresh"
+			case "expiry":
+				updated.Tokens.ExpiryTimestamp = 123
+			case "token-type":
+				updated.Tokens.TokenType = "new-type"
+			case "id-token":
+				newID := "new-id"
+				updated.Tokens.IDToken = &newID
+			case "deleted", "same-email-new-id":
+				if err := s.DeleteAccount(original.ID); err != nil {
+					t.Fatal(err)
+				}
+				if change == "same-email-new-id" {
+					updated.ID = "replacement"
+					if err := s.SaveAccount(updated); err != nil {
+						t.Fatal(err)
+					}
+				}
+			default:
+				t.Fatal("unknown test case")
+			}
+			if change != "deleted" && change != "same-email-new-id" {
+				if err := s.SaveAccount(updated); err != nil {
+					t.Fatal(err)
+				}
+			}
+			wantAccounts := s.GetAccounts()
+			wantBytes, err := os.ReadFile(s.accountPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			committed, err := s.UpdateTokensIfUnchanged(original.ID, expected, model.OAuthTokens{AccessToken: "stale-result"})
+			if err != nil || committed {
+				t.Fatalf("stale snapshot accepted: committed=%v err=%v", committed, err)
+			}
+			gotBytes, err := os.ReadFile(s.accountPath)
+			if err != nil || !bytes.Equal(gotBytes, wantBytes) || !reflect.DeepEqual(s.GetAccounts(), wantAccounts) {
+				t.Fatal("rejected token update changed persisted or in-memory accounts")
+			}
+		})
+	}
+}
+
+func TestUpdateTokensIfUnchangedSaveFailureDoesNotPublish(t *testing.T) {
+	s, _ := switchStoreFixture(t)
+	original := s.GetAccounts()[1]
+	beforeAccounts, beforeID := s.GetAccounts(), s.GetActiveAccountID()
+	s.accountPath = t.TempDir()
+	committed, err := s.UpdateTokensIfUnchanged(original.ID, original.Tokens, model.OAuthTokens{AccessToken: "renewed"})
+	if err == nil || committed || s.GetActiveAccountID() != beforeID || !reflect.DeepEqual(s.GetAccounts(), beforeAccounts) {
+		t.Fatalf("failed save published state: committed=%v err=%v", committed, err)
 	}
 }
 

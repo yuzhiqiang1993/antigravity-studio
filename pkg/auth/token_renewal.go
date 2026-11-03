@@ -231,16 +231,19 @@ func (m *TokenRenewalManager) renewAccountLocked(account model.AccountInfo) erro
 			TokenType:       account.Tokens.TokenType,
 			IDToken:         account.Tokens.IDToken,
 		}
-		if saveErr := m.accountStore.UpdateTokens(account.Profile.Email, newTokens, "", ""); saveErr != nil {
-			_ = m.accountStore.MarkAccountError(account.Profile.Email, "Token 保存写盘失败: "+saveErr.Error())
+		committed, saveErr := m.accountStore.UpdateTokensIfUnchanged(account.ID, account.Tokens, newTokens)
+		if saveErr != nil {
 			return saveErr
+		}
+		if !committed {
+			return fmt.Errorf("账号凭据已变化，请重试续签")
 		}
 		return nil
 	}
 
 	// 刷新失败：尝试从外部宿主凭据自愈
-	if m.tryRecoverFromExternal(account) {
-		return nil
+	if recovered, recoveryErr := m.tryRecoverFromExternal(account); recovered || recoveryErr != nil {
+		return recoveryErr
 	}
 
 	msg := "刷新 Token 失败"
@@ -256,20 +259,24 @@ func (m *TokenRenewalManager) renewAccountLocked(account model.AccountInfo) erro
 
 // tryRecoverFromExternal 用外部宿主当前登录的凭据覆盖本地失效凭据。
 // 仅当邮箱一致且外部 refresh_token 与本地不同时才执行。
-func (m *TokenRenewalManager) tryRecoverFromExternal(account model.AccountInfo) bool {
+func (m *TokenRenewalManager) tryRecoverFromExternal(account model.AccountInfo) (bool, error) {
 	if m.readExternal == nil {
-		return false
+		return false, nil
 	}
 	external := m.readExternal()
 	if external == nil {
-		return false
+		return false, nil
 	}
 	if !strings.EqualFold(external.Profile.Email, account.Profile.Email) {
-		return false
+		return false, nil
 	}
 	externalRefresh := strings.TrimSpace(external.Tokens.RefreshToken)
 	if externalRefresh == "" || externalRefresh == account.Tokens.RefreshToken {
-		return false
+		return false, nil
 	}
-	return m.accountStore.UpdateTokens(account.Profile.Email, external.Tokens, "", "") == nil
+	committed, err := m.accountStore.UpdateTokensIfUnchanged(account.ID, account.Tokens, external.Tokens)
+	if err == nil && !committed {
+		err = fmt.Errorf("账号凭据已变化，跳过外部凭据恢复")
+	}
+	return committed, err
 }

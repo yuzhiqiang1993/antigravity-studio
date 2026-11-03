@@ -622,6 +622,12 @@ func (s *Server) ensureAccountAccessToken(ctx context.Context, acc *model.Accoun
 		}
 		return ""
 	}
+	accountID := acc.ID
+	expected := acc.Tokens
+	if expected.IDToken != nil {
+		idToken := *expected.IDToken
+		expected.IDToken = &idToken
+	}
 	var newToken string
 	var expiresAt int64
 	var err error
@@ -639,11 +645,21 @@ func (s *Server) ensureAccountAccessToken(ctx context.Context, acc *model.Accoun
 		}
 		return ""
 	}
+	if s.accountStore != nil {
+		updated := expected
+		updated.AccessToken = newToken
+		updated.ExpiryTimestamp = expiresAt
+		committed, err := s.accountStore.UpdateTokensIfUnchanged(accountID, expected, updated)
+		if err != nil {
+			log.Printf("[ProxyServer] 账号 %s 的续签凭据保存失败: %v", accountID, err)
+			return ""
+		}
+		if !committed {
+			return ""
+		}
+	}
 	acc.Tokens.AccessToken = newToken
 	acc.Tokens.ExpiryTimestamp = expiresAt
-	if s.accountStore != nil {
-		_ = s.accountStore.UpdateTokens(acc.Profile.Email, acc.Tokens, "", "")
-	}
 	return newToken
 }
 

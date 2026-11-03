@@ -91,6 +91,35 @@ func TestTokenRenewalRecoversMatchingExternalCredentials(t *testing.T) {
 	}
 }
 
+func TestTokenRenewalKeepsNewerCredentials(t *testing.T) {
+	for _, name := range []string{"refresh", "external recovery"} {
+		t.Run(name, func(t *testing.T) {
+			manager, accounts := newRenewalTest(t, nil, nil)
+			manager.refresh = func(string) (string, int64, error) {
+				current := onlyRenewalAccount(t, accounts)
+				current.Tokens.AccessToken, current.Tokens.RefreshToken = "newer-access", "newer-refresh"
+				if err := accounts.SaveAccount(current); err != nil {
+					t.Fatal(err)
+				}
+				if name == "external recovery" {
+					return "", 0, errors.New("invalid_grant")
+				}
+				return "stale-access", time.Now().Add(time.Hour).Unix(), nil
+			}
+			manager.readExternal = func() *model.AccountInfo {
+				return &model.AccountInfo{Profile: model.AccountProfile{Email: renewalTestEmail}, Tokens: model.OAuthTokens{RefreshToken: "external-refresh"}}
+			}
+			if err := manager.RefreshAccount(renewalTestEmail); err == nil {
+				t.Fatal("stale renewal unexpectedly succeeded")
+			}
+			got := onlyRenewalAccount(t, accounts)
+			if got.Tokens.AccessToken != "newer-access" || got.Tokens.RefreshToken != "newer-refresh" || got.Status != model.AccountStatusActive {
+				t.Fatal("stale renewal changed the newer account state")
+			}
+		})
+	}
+}
+
 func TestTokenRenewalFailureDoesNotCrossAccounts(t *testing.T) {
 	refreshErr := errors.New("invalid_grant")
 	external := &model.AccountInfo{

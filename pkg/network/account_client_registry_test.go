@@ -2,10 +2,13 @@ package network
 
 import (
 	"context"
+	"encoding/base64"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,6 +40,131 @@ func TestAccountClientsAreIsolatedByProxyConfig(t *testing.T) {
 	}
 	if got := registry.ActiveScopedTransportCount(); got != 2 {
 		t.Fatalf("scoped transport count = %d, want 2", got)
+	}
+}
+
+func TestAccountProxyAuthenticationIsolation(t *testing.T) {
+	authHeaders := make(chan string, 1)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authHeaders <- r.Header.Get("Proxy-Authorization")
+		_, _ = io.WriteString(w, "ok")
+	}))
+	defer proxy.Close()
+	address := proxy.Listener.Addr().(*net.TCPAddr)
+	text := func(value string) *string { return &value }
+	basic := func(user, password string) string {
+		return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+password))
+	}
+	tests := []struct {
+		name     string
+		username *string
+		password *string
+		wantAuth string
+	}{
+		{name: "no credentials"},
+		{name: "password without username", password: text("ignored")},
+		{name: "alice nil password", username: text("alice"), wantAuth: basic("alice", "")},
+		{name: "alice empty password", username: text("alice"), password: text(""), wantAuth: basic("alice", "")},
+		{name: "alice space password", username: text("alice"), password: text(" "), wantAuth: basic("alice", " ")},
+		{name: "alice secret", username: text("alice"), password: text("secret"), wantAuth: basic("alice", "secret")},
+		{name: "bob nil password", username: text("bob"), wantAuth: basic("bob", "")},
+	}
+
+	for _, reverse := range []bool{false, true} {
+		for _, gatewayFirst := range []bool{false, true} {
+			name := "forward/api-first"
+			if reverse {
+				name = "reverse/api-first"
+			}
+			if gatewayFirst {
+				name = strings.Replace(name, "api-first", "gateway-first", 1)
+			}
+			t.Run(name, func(t *testing.T) {
+				registry := NewRegistry()
+				defer registry.CloseAll()
+				clients := make(map[string]*http.Client, len(tests))
+				configs := make(map[string]model.AccountProxyConfig, len(tests))
+				for i := range tests {
+					index := i
+					if reverse {
+						index = len(tests) - 1 - i
+					}
+					tc := tests[index]
+					cfg := model.AccountProxyConfig{
+						Enabled: true, Protocol: model.OutboundProxyProtocolHTTP,
+						Host: address.IP.String(), Port: address.Port, Username: tc.username, Password: tc.password,
+					}
+					account := &model.AccountInfo{ProxyConfig: &cfg}
+					var apiClient, gatewayClient *http.Client
+					if gatewayFirst {
+						gatewayClient, apiClient = registry.GetGatewayClient(account), registry.GetAPIClient(account)
+					} else {
+						apiClient, gatewayClient = registry.GetAPIClient(account), registry.GetGatewayClient(account)
+					}
+					if apiClient.Transport != gatewayClient.Transport {
+						t.Fatalf("%s: API and gateway must share a transport", tc.name)
+					}
+					clients[tc.name] = apiClient
+					configs[tc.name] = cfg
+					for _, client := range []*http.Client{apiClient, gatewayClient} {
+						req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://destination.invalid/", nil)
+						if err != nil {
+							t.Fatal(err)
+						}
+						resp, err := client.Do(req)
+						if err != nil {
+							t.Fatal(err)
+						}
+						_, _ = io.Copy(io.Discard, resp.Body)
+						resp.Body.Close()
+						if got := <-authHeaders; got != tc.wantAuth {
+							t.Fatalf("%s: proxy authentication mismatch", tc.name)
+						}
+					}
+				}
+				if clients["no credentials"] != clients["password without username"] || clients["alice nil password"] != clients["alice empty password"] {
+					t.Fatal("equivalent effective proxy credentials should share clients")
+				}
+				if got := registry.ActiveScopedTransportCount(); got != 5 {
+					t.Fatalf("distinct proxy transports = %d, want 5", got)
+				}
+				registry.UnregisterProxyClient(configs["alice nil password"])
+				unconfigured := configs["no credentials"]
+				if got := registry.GetAPIClient(&model.AccountInfo{ProxyConfig: &unconfigured}); got != clients["no credentials"] || registry.ActiveScopedTransportCount() != 4 {
+					t.Fatal("unregistering one credential must not evict a different proxy client")
+				}
+			})
+		}
+	}
+}
+
+func TestCacheKeyDistinguishesProxyCredentialBoundaries(t *testing.T) {
+	text := func(value string) *string { return &value }
+	first := model.AccountProxyConfig{Enabled: true, Protocol: model.OutboundProxyProtocolSOCKS5, Host: "proxy.invalid", Port: 1080, Username: text("a:b"), Password: text("secret")}
+	second := model.AccountProxyConfig{Enabled: true, Protocol: model.OutboundProxyProtocolSOCKS5, Host: "proxy.invalid", Port: 1080, Username: text("a"), Password: text("b:secret")}
+	if CacheKey(first) == CacheKey(second) {
+		t.Fatal("different SOCKS credentials must not share a cache key")
+	}
+	for _, order := range [][]model.AccountProxyConfig{{first, second}, {second, first}} {
+		registry := NewRegistry()
+		for _, cfg := range order {
+			if strings.Contains(CacheKey(cfg), "secret") {
+				t.Fatal("proxy credentials must not be included in cache keys as plaintext")
+			}
+			client := registry.GetGatewayClient(&model.AccountInfo{ProxyConfig: &cfg})
+			proxyURL, err := client.Transport.(*http.Transport).Proxy(nil)
+			if err != nil || proxyURL == nil || proxyURL.User == nil {
+				t.Fatal("missing SOCKS proxy authentication")
+			}
+			password, _ := proxyURL.User.Password()
+			if proxyURL.User.Username() != *cfg.Username || password != *cfg.Password {
+				t.Fatal("SOCKS proxy reused different credentials")
+			}
+		}
+		if registry.ActiveScopedTransportCount() != 2 {
+			t.Fatal("different SOCKS credentials must use separate transports")
+		}
+		registry.CloseAll()
 	}
 }
 

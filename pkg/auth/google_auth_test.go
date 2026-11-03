@@ -106,6 +106,32 @@ func TestClaudeScreeningCancellationDoesNotCommitStatus(t *testing.T) {
 	}
 }
 
+func TestClaudeScreeningSkipsChangedCredentials(t *testing.T) {
+	previous := defaultHTTPClient
+	defaultHTTPClient = &http.Client{Transport: refreshContextTransport(func(*http.Request) (*http.Response, error) {
+		t.Fatal("uncommitted credentials reached the upstream")
+		return nil, errors.New("unexpected request")
+	})}
+	t.Cleanup(func() { defaultHTTPClient = previous })
+	commits := 0
+	s := NewClaudeScreeningService(ClaudeScreeningDeps{
+		UpdateClaudeStatus: func(string, model.ProviderStatus) error { commits++; return nil },
+		RefreshAccessToken: func(context.Context, string) (string, int64, error) {
+			return "renewed", time.Now().Add(time.Hour).Unix(), nil
+		},
+		UpdateTokensIfUnchanged: func(string, model.OAuthTokens, model.OAuthTokens) (bool, error) {
+			return false, nil
+		},
+	})
+	account := model.AccountInfo{ID: "fixture", Tokens: model.OAuthTokens{RefreshToken: "refresh"}}
+	s.PrepareScreening([]model.AccountInfo{account}, 1, 1)
+	s.screenOne(context.Background(), account, []ClaudeModelOption{{DisplayName: "Claude", CandidateIDs: []string{"claude"}}}, 1, 1)
+	state := s.GetProgress().States[account.ID]
+	if commits != 0 || state.Status != ClaudeScreeningFailed || state.AssignedStatus != model.ProviderStatusUntested {
+		t.Fatalf("local credential conflict changed model qualification: %+v", state)
+	}
+}
+
 // 浏览器地址栏里的回调地址被原样粘贴时，必须提取出 code，
 // 否则整串 URL 会被当作授权码发给 Google，返回 Malformed auth code。
 func TestExtractAuthCode(t *testing.T) {
@@ -329,4 +355,3 @@ func TestOAuthCallbackFailureRendersErrorPageAndAllowsManualRetry(t *testing.T) 
 		t.Fatalf("unexpected account after manual retry: %+v", acc)
 	}
 }
-

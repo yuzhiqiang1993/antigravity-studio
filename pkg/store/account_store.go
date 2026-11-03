@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -156,12 +157,26 @@ func (s *AccountStore) loadQuotas() error {
 	return nil
 }
 
-// GetAccounts 获取所有账号列表副本
+// GetAccounts 获取账号列表副本，并复制 IDToken 以保持凭据快照独立。
 func (s *AccountStore) GetAccounts() []model.AccountInfo {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	result := make([]model.AccountInfo, len(s.accounts))
-	copy(result, s.accounts)
+	return snapshotAccountList(s.accounts)
+}
+
+func snapshotAccount(account model.AccountInfo) model.AccountInfo {
+	if account.Tokens.IDToken != nil {
+		idToken := *account.Tokens.IDToken
+		account.Tokens.IDToken = &idToken
+	}
+	return account
+}
+
+func snapshotAccountList(accounts []model.AccountInfo) []model.AccountInfo {
+	result := make([]model.AccountInfo, len(accounts))
+	for i := range accounts {
+		result[i] = snapshotAccount(accounts[i])
+	}
 	return result
 }
 
@@ -350,9 +365,8 @@ func (s *AccountStore) saveAccountsLocked(accounts []model.AccountInfo) error {
 		s.requiresInvalidBackup = false
 	}
 
-	if accounts == nil {
-		accounts = []model.AccountInfo{}
-	}
+	// 持久化与内存发布使用同一份凭据快照，避免调用方持有的指针绕过仓储锁。
+	accounts = snapshotAccountList(accounts)
 
 	accData := model.AccountStoreFile{
 		Version:         1,
@@ -718,9 +732,9 @@ func (s *AccountStore) Load(ctx context.Context) (*model.AccountStoreFile, error
 	defer s.mu.RUnlock()
 	res := model.AccountStoreFile{
 		Version:         1,
-		Accounts:        s.accounts,
+		Accounts:        snapshotAccountList(s.accounts),
 		ActiveAccountID: s.activeAccountID,
-		CustomTags:      s.customTags,
+		CustomTags:      append([]string{}, s.customTags...),
 	}
 	return &res, nil
 }
@@ -750,7 +764,7 @@ func (s *AccountStore) GetAccount(ctx context.Context, id string) (*model.Accoun
 	defer s.mu.RUnlock()
 	for _, a := range s.accounts {
 		if a.ID == id || strings.EqualFold(strings.TrimSpace(a.Profile.Email), strings.TrimSpace(id)) {
-			cp := a
+			cp := snapshotAccount(a)
 			return &cp, nil
 		}
 	}
@@ -1114,20 +1128,43 @@ func (s *AccountStore) UpdateTokens(email string, tokens model.OAuthTokens, name
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	for i := range s.accounts {
+		if strings.EqualFold(s.accounts[i].Profile.Email, email) {
+			return s.updateTokensLocked(i, tokens, name, avatarURL)
+		}
+	}
+	return fmt.Errorf("账号不存在: %s", email)
+}
+
+// UpdateTokensIfUnchanged 仅在账号 ID 和完整凭据仍与快照一致时提交续签结果。
+// 返回 false、nil 表示账号已删除或凭据已变化；落盘失败返回错误且不发布新状态。
+func (s *AccountStore) UpdateTokensIfUnchanged(accountID string, expected, tokens model.OAuthTokens) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if accountID == "" {
+		return false, nil
+	}
+	for i := range s.accounts {
+		if s.accounts[i].ID != accountID {
+			continue
+		}
+		if !reflect.DeepEqual(s.accounts[i].Tokens, expected) {
+			return false, nil
+		}
+		if err := s.updateTokensLocked(i, tokens, "", ""); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+// updateTokensLocked 的调用方必须持有 s.mu 写锁。
+func (s *AccountStore) updateTokensLocked(idx int, tokens model.OAuthTokens, name string, avatarURL string) error {
 	accounts := make([]model.AccountInfo, len(s.accounts))
 	copy(accounts, s.accounts)
 	oldActiveID := s.activeAccountID
-
-	idx := -1
-	for i := range accounts {
-		if strings.EqualFold(accounts[i].Profile.Email, email) {
-			idx = i
-			break
-		}
-	}
-	if idx < 0 {
-		return fmt.Errorf("账号不存在: %s", email)
-	}
 
 	acc := accounts[idx]
 	acc.Tokens = MergeOAuthTokens(acc.Tokens, tokens)

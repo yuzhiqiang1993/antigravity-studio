@@ -77,6 +77,8 @@ type ClaudeScreeningProgress struct {
 	States        map[string]AccountClaudeScreeningState `json:"states"`
 }
 
+var errScreeningTokenCommit = errors.New("筛查凭据未保存，未执行探测")
+
 // RateLimitedError 429 限流错误：仅当首轮即失败才判定为 RESTRICTED。
 type RateLimitedError struct{ Msg string }
 
@@ -90,8 +92,8 @@ type ClaudeScreeningDeps struct {
 	UpdateClaudeStatus func(accountID string, status model.ProviderStatus) error
 	// UpdateClaudeStatuses 批量状态回写。
 	UpdateClaudeStatuses func(statuses map[string]model.ProviderStatus) error
-	// UpdateTokens 回写刷新后的令牌。
-	UpdateTokens func(email string, tokens model.OAuthTokens) error
+	// UpdateTokensIfUnchanged 仅在凭据未变化时保存续签结果。
+	UpdateTokensIfUnchanged func(accountID string, expected, tokens model.OAuthTokens) (bool, error)
 	// RefreshAccessToken 令牌续期。
 	RefreshAccessToken func(ctx context.Context, refreshToken string) (string, int64, error)
 	// ClientRegistry 账号级网络客户端注册表（可为 nil，回退全局客户端）。
@@ -391,6 +393,8 @@ func (s *ClaudeScreeningService) screenOne(ctx context.Context, acc model.Accoun
 
 		lastStep := s.currentAttemptOf(acc.ID)
 		switch {
+		case errors.Is(err, errScreeningTokenCommit):
+			assigned = model.ProviderStatusUntested
 		case isRateLimited:
 			// 首轮即 429 视为受限；后续轮次 429 只是临时流控
 			if lastStep <= 1 {
@@ -405,7 +409,7 @@ func (s *ClaudeScreeningService) screenOne(ctx context.Context, acc model.Accoun
 			assigned = model.ProviderStatusRestricted
 		}
 
-		if s.deps.UpdateClaudeStatus != nil {
+		if s.deps.UpdateClaudeStatus != nil && !errors.Is(err, errScreeningTokenCommit) {
 			_ = s.deps.UpdateClaudeStatus(acc.ID, assigned)
 		}
 		s.updateState(acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
@@ -531,14 +535,22 @@ func (s *ClaudeScreeningService) testAccountClaude(
 		if err != nil {
 			return model.ProviderStatusUntested, fmt.Errorf("Token 刷新失败: %w", err)
 		}
-		token = newToken
-		if s.deps.UpdateTokens != nil {
-			_ = s.deps.UpdateTokens(account.Profile.Email, model.OAuthTokens{
+		if err := ctx.Err(); err != nil {
+			return model.ProviderStatusUntested, err
+		}
+		if s.deps.UpdateTokensIfUnchanged != nil {
+			committed, err := s.deps.UpdateTokensIfUnchanged(account.ID, account.Tokens, model.OAuthTokens{
 				AccessToken:     newToken,
-				RefreshToken:    account.Tokens.RefreshToken,
 				ExpiryTimestamp: expiry,
 			})
+			if err != nil {
+				return model.ProviderStatusUntested, fmt.Errorf("%w: %w", errScreeningTokenCommit, err)
+			}
+			if !committed {
+				return model.ProviderStatusUntested, fmt.Errorf("%w: 账号凭据已变化，请重新筛查", errScreeningTokenCommit)
+			}
 		}
+		token = newToken
 	}
 	if token == "" {
 		return model.ProviderStatusUntested, fmt.Errorf("账号缺少可用 Access Token")
