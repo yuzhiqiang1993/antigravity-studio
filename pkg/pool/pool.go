@@ -1251,7 +1251,15 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 			}
 
 			if !servingEligible {
-				backups := p.rankedBackupCandidates(hostID, family, nil, accounts, quotas, cfg)
+				// 后台恢复必须与真实选号同口径：其它宿主正在登录的账号不会被选作备用号。
+				p.mu.RLock()
+				provider := p.activeHostIDsProvider
+				p.mu.RUnlock()
+				var activeHostIDs []string
+				if provider != nil {
+					activeHostIDs = provider()
+				}
+				backups := p.rankedBackupCandidates(hostID, family, activeHostIDs, accounts, quotas, cfg)
 				var nextServingID string
 				for _, b := range backups {
 					if b.ID != hostID && b.ID != servingID {
