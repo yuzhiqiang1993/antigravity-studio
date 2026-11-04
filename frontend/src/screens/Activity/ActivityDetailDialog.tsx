@@ -447,26 +447,28 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   if (!log) return null;
 
   const statusCode = log.status_code ?? 0;
+  const hasError = Boolean(log.error_message || log.error_source) || statusCode >= 400;
   const isCancelled = log.error_source === 'REQUEST_CANCELLED';
-  const isPending = statusCode === 0 && !isCancelled;
+  const isPending = statusCode === 0 && !hasError;
+  const isBodyError = statusCode < 400 && hasError;
   const statusVariant: StatusBadgeVariant = isPending
     ? 'info'
     : isCancelled
       ? 'neutral'
-      : statusCode < 300
-        ? 'success'
-        : statusCode < 500
-          ? 'warning'
-          : 'error';
+      : isBodyError || statusCode >= 500
+        ? 'error'
+        : statusCode < 300
+          ? 'success'
+          : 'warning';
   const statusText = isPending
     ? label('activityPending', '请求中')
     : isCancelled
       ? label('activityRequestCancelled', '请求已取消')
-      : String(statusCode);
+      : isBodyError
+        ? `${s.activityStatusFailed}${statusCode > 0 ? ` (${statusCode})` : ''}`
+        : String(statusCode);
 
   // ===== 错误区块数据（1:1 对齐 CMP ActivityDetailDialog 错误卡）=====
-  const hasError =
-    !!log.error_message || !!log.error_source || (statusCode >= 400 && statusCode > 0);
   const errorMessage =
     log.error_message ||
     (statusCode >= 400 ? `${label('activityDetailStatusPrefix', '上游返回状态码')} ${statusCode}` : '');
