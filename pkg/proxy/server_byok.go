@@ -2,7 +2,9 @@ package proxy
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -445,6 +447,23 @@ func (s *Server) forwardBYOK(
 	convertProtocol := NeedsConversion(downstream, route.Provider.Protocol) &&
 		CanConvert(downstream, route.Provider.Protocol)
 
+	sessionID := ExtractSessionID(r, bodyBytes)
+	releaseReplay, replayGeneration, replayErr := s.historyReplay.Acquire(r.Context(), sessionID)
+	if replayErr != nil {
+		status, source := http.StatusServiceUnavailable, "STUDIO_PROXY"
+		if r.Context().Err() != nil {
+			status, source = 499, "REQUEST_CANCELLED"
+		}
+		markFailure(source, replayErr)
+		http.Error(w, replayErr.Error(), status)
+		return status, nil
+	}
+	defer releaseReplay()
+	scopeJSON, _ := json.Marshal(struct {
+		Provider  model.Provider
+		Execution *ResolvedExecution
+	}{route.Provider, exec})
+	replayScope := sha256.Sum256(scopeJSON)
 	var upstreamBody []byte
 	imageIntent := false
 	if convertProtocol {
@@ -466,6 +485,11 @@ func (s *Server) forwardBYOK(
 			neutralReq.TargetModelID = route.ProviderModelID
 		}
 		neutralReq.Stream = stream
+		if route.Provider.Protocol == model.ProtocolOpenAIChatCompletions {
+			s.historyReplay.Allow(neutralReq, sessionID, replayScope)
+		} else {
+			s.historyReplay.Store(sessionID, replayScope, nil, replayGeneration)
+		}
 
 		// 生图意图：改写为 OpenAI /images/generations（仅 OpenAI Chat Provider 支持）
 		if IsImageIntent(neutralReq) && route.Provider.Protocol == model.ProtocolOpenAIChatCompletions {
@@ -487,6 +511,7 @@ func (s *Server) forwardBYOK(
 			return http.StatusBadGateway, nil
 		}
 	} else {
+		s.historyReplay.Store(sessionID, replayScope, nil, replayGeneration)
 		// 重写请求体中的模型标识，让上游按真实 Provider 模型名执行
 		upstreamBody = rewriteModelField(bodyBytes, exec.TargetUpstreamModelID)
 
@@ -525,6 +550,9 @@ func (s *Server) forwardBYOK(
 	upstreamReq.Header.Del("Content-Length")
 	upstreamReq.Header.Del("Connection")
 	ApplyProviderAuth(upstreamReq.Header, route.Provider)
+	// 网关需要解析响应，不能沿用客户端（或自定义头）的压缩协商。
+	// 优先请求明文，仍兼容不遵循 identity、主动返回 gzip 的上游。
+	upstreamReq.Header.Set("Accept-Encoding", "identity")
 
 	client := s.httpClient
 	if s.clientRegistry != nil {
@@ -564,6 +592,31 @@ func (s *Server) forwardBYOK(
 		return statusCode, nil
 	}
 	defer upstreamResp.Body.Close()
+	encoding := strings.ToLower(strings.TrimSpace(strings.Join(upstreamResp.Header.Values("Content-Encoding"), ",")))
+	var decodeErr error
+	switch encoding {
+	case "", "identity":
+	case "gzip", "x-gzip":
+		var decoded *gzip.Reader
+		decoded, decodeErr = gzip.NewReader(upstreamResp.Body)
+		if decodeErr == nil {
+			defer decoded.Close()
+			upstreamResp.Body = io.NopCloser(decoded)
+			upstreamResp.Uncompressed = true
+			upstreamResp.ContentLength = -1
+			upstreamResp.Header.Del("Content-Length")
+		}
+	default:
+		decodeErr = fmt.Errorf("不支持的上游 Content-Encoding: %s", encoding)
+	}
+	if decodeErr != nil {
+		err := fmt.Errorf("上游响应解压失败: %w", decodeErr)
+		markFailure("UPSTREAM_PROTOCOL", err)
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return http.StatusBadGateway, nil
+	}
+	// 解析与转码后回写的是明文，绝不能保留上游压缩标记。
+	upstreamResp.Header.Del("Content-Encoding")
 	for _, observation := range observations {
 		if observation.onStatusCode != nil {
 			observation.onStatusCode(upstreamResp.StatusCode)
@@ -693,6 +746,9 @@ func (s *Server) forwardBYOK(
 				}
 				markFailure(source, convertErr)
 			}
+			if convertErr == nil {
+				s.historyReplay.Store(sessionID, replayScope, metrics.historyReplay, replayGeneration)
+			}
 			return upstreamResp.StatusCode, metrics
 		}
 
@@ -725,6 +781,9 @@ func (s *Server) forwardBYOK(
 		w.WriteHeader(upstreamResp.StatusCode)
 		_, writeErr := w.Write(converted)
 		markFailure("DOWNSTREAM_TRANSPORT", writeErr)
+		if writeErr == nil {
+			s.historyReplay.Store(sessionID, replayScope, metrics.historyReplay, replayGeneration)
+		}
 		return upstreamResp.StatusCode, metrics
 	}
 

@@ -51,6 +51,7 @@ type Server struct {
 	isRunning                atomic.Bool
 	onEvent                  func(event model.TopologyEvent) // 拓扑图事件回调
 	activeReqs               atomic.Int64
+	historyReplay            historyReplayCache
 }
 
 func NewServer(
@@ -299,6 +300,7 @@ func (s *Server) Stop() error {
 	if s.httpServer != nil {
 		_ = s.httpServer.Shutdown(ctx)
 	}
+	s.historyReplay.Clear()
 	return nil
 }
 

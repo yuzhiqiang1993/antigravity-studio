@@ -42,7 +42,7 @@ func ParseInboundRequestWithDiagnostics(body []byte, streamHint bool, diag *mode
 			if payload["messages"] == nil && root["messages"] == nil {
 				return nil, fmt.Errorf("Anthropic 请求缺少 messages")
 			}
-			return parseAnthropicNeutral(root, payload, streamHint)
+			return parseAnthropicNeutral(root, payload, streamHint, diag)
 		case DownstreamOpenAIChat:
 			if payload["messages"] == nil && root["messages"] == nil {
 				return nil, fmt.Errorf("Chat 请求缺少 messages")
@@ -73,7 +73,7 @@ func ParseInboundRequestWithDiagnostics(body []byte, streamHint bool, diag *mode
 		return parseGeminiNeutral(root, payload, streamHint, diag)
 	case payload["messages"] != nil || root["messages"] != nil:
 		if isAnthropicMessages(payload, root) {
-			return parseAnthropicNeutral(root, payload, streamHint)
+			return parseAnthropicNeutral(root, payload, streamHint, diag)
 		}
 		return parseOpenAIChatNeutral(root, payload, streamHint, diag)
 	case payload["input"] != nil || root["input"] != nil:
@@ -147,9 +147,7 @@ func parseGeminiNeutral(root, payload map[string]any, streamHint bool, diag *mod
 			readGeminiPart(part, msgIdx, partIdx, pending, &contents, &toolResults)
 		}
 
-		if len(contents) > 0 || len(toolResults) == 0 {
-			req.Messages = append(req.Messages, NeutralMessage{Role: role, Contents: contents})
-		}
+		// 先结清同轮工具调用，再发送用户补充文本，避免打断工具结果序列。
 		for _, result := range toolResults {
 			req.Messages = append(req.Messages, NeutralMessage{
 				Role:       NeutralRoleTool,
@@ -157,6 +155,9 @@ func parseGeminiNeutral(root, payload map[string]any, streamHint bool, diag *mod
 				ToolCallID: result.ToolCallID,
 				Name:       result.ToolName,
 			})
+		}
+		if len(contents) > 0 || len(toolResults) == 0 {
+			req.Messages = append(req.Messages, NeutralMessage{Role: role, Contents: contents})
 		}
 	}
 
@@ -364,7 +365,7 @@ func isAnthropicMessages(payload, root map[string]any) bool {
 	return false
 }
 
-func parseAnthropicNeutral(root, payload map[string]any, streamHint bool) (*NeutralRequest, error) {
+func parseAnthropicNeutral(root, payload map[string]any, streamHint bool, diag *model.DiagnosticCollector) (*NeutralRequest, error) {
 	req := &NeutralRequest{
 		OriginalModelID: firstStringValue([]string{"model", "modelId", "model_id"}, root, payload),
 		Stream:          firstBoolValue([]string{"stream"}, payload, root) || streamHint,
@@ -413,9 +414,13 @@ func parseAnthropicNeutral(root, payload map[string]any, streamHint bool) (*Neut
 					contents = append(contents, NeutralContent{Kind: NeutralContentText, Text: stringValue(block, "text")})
 				case "thinking":
 					if block["signature"] != nil {
-						return nil, fmt.Errorf("Anthropic thinking 签名不可跨协议回放")
+						recordPrivateHistoryStripped(diag)
+						continue
 					}
 					contents = append(contents, NeutralContent{Kind: NeutralContentThinking, Text: stringValue(block, "thinking")})
+				case "redacted_thinking":
+					recordPrivateHistoryStripped(diag)
+					continue
 				case "tool_use":
 					if block["input"] != nil {
 						if _, ok := block["input"].(map[string]any); !ok {
@@ -728,6 +733,18 @@ func parseOpenAIChatNeutral(root, payload map[string]any, streamHint bool, diag 
 // ---------------------------------------------------------------------------
 
 func parseResponsesNeutral(root, payload map[string]any, streamHint bool, diag *model.DiagnosticCollector) (*NeutralRequest, error) {
+	// input 可能只是增量；没有完整历史契约时，不能静默丢弃上游续接依赖。
+	for _, source := range []map[string]any{payload, root} {
+		for _, key := range []string{"previous_response_id", "conversation"} {
+			if value := source[key]; value != nil {
+				if text, ok := value.(string); ok && strings.TrimSpace(text) == "" {
+					continue
+				}
+				return nil, fmt.Errorf("Responses %s 依赖上游历史，无法证明 input 包含完整历史，不能跨协议转换", key)
+			}
+		}
+	}
+
 	req := &NeutralRequest{
 		OriginalModelID: firstStringValue([]string{"model", "modelId", "model_id"}, root, payload),
 		Stream:          firstBoolValue([]string{"stream"}, payload, root),
@@ -795,25 +812,31 @@ func parseResponsesNeutral(root, payload map[string]any, streamHint bool, diag *
 						Name:       name,
 					})
 				case "reasoning":
+					recordPrivateHistoryStripped(diag)
 					if item["encrypted_content"] != nil {
-						return nil, fmt.Errorf("Responses reasoning 密封内容不可跨协议回放")
+						continue
 					}
 					var thinking []NeutralContent
-					key := "content"
-					if _, ok := item[key]; !ok {
-						key = "summary"
-					}
-					for _, value := range arrayValue(item, key) {
+					// summary 是上游历史状态，不冒充完整可见思考。
+					for _, value := range arrayValue(item, "content") {
 						part, ok := value.(map[string]any)
-						if !ok || stringValue(part, "type") != "reasoning_text" {
-							return nil, fmt.Errorf("Responses reasoning 摘要或未知内容块不能冒充完整可见思考")
+						if !ok {
+							return nil, fmt.Errorf("Responses reasoning 包含非对象内容块")
 						}
-						thinking = append(thinking, NeutralContent{Kind: NeutralContentThinking, Text: stringValue(part, "text")})
+						switch stringValue(part, "type") {
+						case "summary_text":
+							continue
+						case "reasoning_text":
+							if text := stringValue(part, "text"); text != "" {
+								thinking = append(thinking, NeutralContent{Kind: NeutralContentThinking, Text: text})
+							}
+						default:
+							return nil, fmt.Errorf("Responses reasoning 包含未知内容块")
+						}
 					}
-					if len(thinking) == 0 {
-						return nil, fmt.Errorf("Responses reasoning 无可移植的可见文本")
+					if len(thinking) > 0 {
+						req.Messages = append(req.Messages, NeutralMessage{Role: NeutralRoleAssistant, Contents: thinking})
 					}
-					req.Messages = append(req.Messages, NeutralMessage{Role: NeutralRoleAssistant, Contents: thinking})
 				default:
 					if kind := stringValue(item, "type"); kind != "" && kind != "message" {
 						return nil, fmt.Errorf("Responses input 类型 %q 无法跨协议转换", kind)
@@ -900,6 +923,14 @@ func readResponsesContent(item map[string]any) ([]NeutralContent, error) {
 	return contents, nil
 }
 
+func recordPrivateHistoryStripped(diag *model.DiagnosticCollector) {
+	diag.Record(model.ConversionDiagnostic{
+		Code:     model.DiagnosticHistoryReasoningStripped,
+		Message:  "跨协议续聊未重放旧模型的私有思考状态，正文和工具历史已保留",
+		Severity: model.DiagnosticSeverityWarning,
+	})
+}
+
 // ---------------------------------------------------------------------------
 // 工具调用 ID 追踪
 // ---------------------------------------------------------------------------
@@ -931,6 +962,17 @@ func (p *pendingToolCalls) add(name, id string) {
 
 func (p *pendingToolCalls) resolve(name, explicitID string, msgIdx, partIdx int) string {
 	if explicitID != "" {
+		for toolName, ids := range p.byName {
+			if name != "" && toolName != name {
+				continue
+			}
+			for i, id := range ids {
+				if id == explicitID {
+					p.byName[toolName] = append(ids[:i], ids[i+1:]...)
+					return explicitID
+				}
+			}
+		}
 		return explicitID
 	}
 	if ids := p.byName[name]; len(ids) > 0 {
