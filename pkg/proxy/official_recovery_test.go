@@ -769,8 +769,16 @@ func TestOfficialDisabledHostCredentials(t *testing.T) {
 					return acc.ID + "-refreshed", time.Now().Add(time.Hour).Unix(), nil
 				}
 				attempts := 0
-				s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+				transport := recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
 					attempts++
+					wantTimeout := network.APITimeout
+					if strings.Contains(entry.path, "generateContent") {
+						wantTimeout = network.GatewayTimeout
+					}
+					deadline, ok := r.Context().Deadline()
+					if remaining := time.Until(deadline); !ok || remaining < wantTimeout-time.Second || remaining > wantTimeout {
+						t.Fatalf("upstream timeout=%s (deadline present: %v), want %s", remaining, ok, wantTimeout)
+					}
 					if got := extractBearerToken(r.Header.Get("Authorization")); got != wantToken {
 						t.Fatalf("upstream token=%q want=%q", got, wantToken)
 					}
@@ -781,8 +789,17 @@ func TestOfficialDisabledHostCredentials(t *testing.T) {
 						}
 					}
 					return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"models":{}}`)), Request: r}, nil
-				})}
-				req := httptest.NewRequest(http.MethodPost, entry.path, strings.NewReader(`{"model":"claude-sonnet-4"}`))
+				})
+				s.clientRegistry = network.NewRegistry()
+				t.Cleanup(s.clientRegistry.CloseAll)
+				s.clientRegistry.GlobalAPIClient().Transport = transport
+				s.clientRegistry.GetGatewayClient(nil).Transport = transport
+				s.httpClient = s.buildHttpClient()
+				body := `{"metadata":{"ideType":"ANTIGRAVITY"}}`
+				if strings.Contains(entry.path, "generateContent") {
+					body = `{"model":"claude-sonnet-4"}`
+				}
+				req := httptest.NewRequest(http.MethodPost, entry.path, strings.NewReader(body))
 				if incoming != "" {
 					req.Header.Set("Authorization", "Bearer "+incoming)
 				}

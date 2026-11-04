@@ -204,6 +204,20 @@ func (s *Server) buildHttpClient() *http.Client {
 	}
 }
 
+// generationHTTPClient 的长请求超时不依赖账号是否匹配；无注册表时也不修改共享短请求客户端。
+func (s *Server) generationHTTPClient(account *model.AccountInfo) *http.Client {
+	if s.clientRegistry != nil {
+		return s.clientRegistry.GetGatewayClient(account)
+	}
+	client := s.httpClient
+	if client == nil {
+		client = s.buildHttpClient()
+	}
+	gatewayClient := *client
+	gatewayClient.Timeout = network.GatewayTimeout
+	return &gatewayClient
+}
+
 // Start 启动本地代理服务，支持指定端口与自动顺延容错 (最多顺延 20 个端口: desiredPort ~ desiredPort+20)
 func (s *Server) Start(desiredPort int) (int, error) {
 	s.mu.Lock()

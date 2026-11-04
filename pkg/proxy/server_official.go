@@ -570,8 +570,10 @@ retryLoop:
 		}
 
 		client := s.httpClient
-		if s.clientRegistry != nil && finalAccount != nil {
-			client = s.clientRegistry.GetGatewayClient(finalAccount)
+		if isAiChat {
+			client = s.generationHTTPClient(finalAccount)
+		} else if s.clientRegistry != nil {
+			client = s.clientRegistry.GetAPIClient(finalAccount)
 		}
 		attribution.UpstreamModelID = outgoingModelID(bodyBytes, upstreamReq.URL.Path)
 		syncAttemptAttribution()

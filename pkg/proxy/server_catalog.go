@@ -92,8 +92,8 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		req.Header.Set("Authorization", "Bearer "+token)
 
 		client := s.httpClient
-		if s.clientRegistry != nil && account != nil {
-			client = s.clientRegistry.GetGatewayClient(account)
+		if s.clientRegistry != nil {
+			client = s.clientRegistry.GetAPIClient(account)
 		}
 		resp, err := client.Do(req)
 		if err != nil {
@@ -259,8 +259,8 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 		}
 
 		client := s.httpClient
-		if s.clientRegistry != nil && catalogAccount != nil {
-			client = s.clientRegistry.GetGatewayClient(catalogAccount)
+		if s.clientRegistry != nil {
+			client = s.clientRegistry.GetAPIClient(catalogAccount)
 		}
 		if client == nil {
 			client = s.buildHttpClient()

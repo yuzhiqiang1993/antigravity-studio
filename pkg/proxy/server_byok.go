@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
@@ -554,18 +553,7 @@ func (s *Server) forwardBYOK(
 	// 优先请求明文，仍兼容不遵循 identity、主动返回 gzip 的上游。
 	upstreamReq.Header.Set("Accept-Encoding", "identity")
 
-	client := s.httpClient
-	if s.clientRegistry != nil {
-		client = s.clientRegistry.GetGatewayClient(nil)
-	} else {
-		if client == nil {
-			client = s.buildHttpClient()
-		}
-		// 非流式生成也可能长时间等待；复用 Transport，但不修改共享的短请求客户端。
-		gatewayClient := *client
-		gatewayClient.Timeout = network.GatewayTimeout
-		client = &gatewayClient
-	}
+	client := s.generationHTTPClient(nil)
 	for _, observation := range observations {
 		if observation.onResolved != nil {
 			observation.onResolved(route, exec, outgoingModelID(upstreamBody, upstreamReq.URL.Path))
