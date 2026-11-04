@@ -1225,6 +1225,25 @@ export interface SessionItem {
   is_relay: boolean;
 }
 
+/** SessionWorkspaceMoveResult separates committed metadata from runtime confirmation. */
+export interface SessionWorkspaceMoveResult {
+  workspace: string;
+  project_id: string;
+  synced_hosts: string[];
+  pending_hosts: string[];
+  warnings: string[];
+}
+
+/**
+ * SessionWorkspaceSyncStatus reports read-only verification, not a host reload.
+ * A host is pending if any of its endpoints cannot confirm the target metadata.
+ */
+export interface SessionWorkspaceSyncStatus {
+  synced_hosts: string[];
+  pending_hosts: string[];
+  warnings: string[];
+}
+
 export interface SubagentModelPolicy {
   mode: string;
   model_id: string | null;
@@ -1438,6 +1457,10 @@ export const StudioService = {
   /** CheckHostVersions 强制或非强制检测所有宿主组件最新版本 */
   checkHostVersions(force: boolean): Promise<HostDetailedStatus[]> {
     return call("StudioService.CheckHostVersions", force);
+  },
+  /** CheckSessionWorkspaceSync verifies native metadata after the user reloads hosts. */
+  checkSessionWorkspaceSync(sessionID: string, newWorkspace: string): Promise<SessionWorkspaceSyncStatus | null> {
+    return call("StudioService.CheckSessionWorkspaceSync", sessionID, newWorkspace);
   },
   /** CleanInvalidAccounts 清理所有错误或过期的失效账号 */
   cleanInvalidAccounts(): Promise<number> {
@@ -1795,6 +1818,13 @@ export const StudioService = {
   /** MoveSessionWorkspace 变更会话归属的工作区，并回写宿主物理索引。 */
   moveSessionWorkspace(sessionID: string, newWorkspace: string): Promise<void> {
     return call("StudioService.MoveSessionWorkspace", sessionID, newWorkspace);
+  },
+  /**
+   * MoveSessionWorkspaceWithStatus persists the shared session and checks every visible host.
+   * It never clears titles or restarts a host without explicit user confirmation.
+   */
+  moveSessionWorkspaceWithStatus(sessionID: string, newWorkspace: string): Promise<SessionWorkspaceMoveResult | null> {
+    return call("StudioService.MoveSessionWorkspaceWithStatus", sessionID, newWorkspace);
   },
   /**
    * OpenExternalURL 用系统默认浏览器打开外部链接。

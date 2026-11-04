@@ -169,8 +169,15 @@ func decodeAgyHubSummaries(raw []byte, fallbackMtime int64) (map[string]AgyHubSu
 		sumFields := readFields(summaryField.bytes)
 		var item AgyHubSummaryItem
 		item.ID = id
-		if f := findProtoField(sumFields, 1, 2); f != nil {
-			item.Title = SanitizeUTF8(string(f.bytes))
+		if annotations := findProtoField(sumFields, 15, 2); annotations != nil {
+			if f := findProtoField(readFields(annotations.bytes), 1, 2); f != nil {
+				item.Title = SanitizeUTF8(string(f.bytes))
+			}
+		}
+		if item.Title == "" {
+			if f := findProtoField(sumFields, 1, 2); f != nil {
+				item.Title = SanitizeUTF8(string(f.bytes))
+			}
 		}
 		if f := findProtoField(sumFields, 2, 0); f != nil {
 			item.StepCount = int(f.varint)

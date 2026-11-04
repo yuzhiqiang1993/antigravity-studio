@@ -3,6 +3,7 @@ package host
 import (
 	"database/sql"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
@@ -147,7 +149,10 @@ func syncAppPBTitle(sessionID string, newTitle string, home string) bool {
 		if err != nil {
 			return entryRewrite{action: entryActionKeep}
 		}
-		newSummary := replaceTitleInFields(summaryFields, newTitle)
+		newSummary, err := replaceTitleInFieldsStrict(summaryFields, newTitle)
+		if err != nil {
+			return entryRewrite{action: entryActionKeep}
+		}
 		return entryRewrite{
 			action: entryActionReplace,
 			bytes:  replaceField2(entryFields, newSummary),
@@ -551,22 +556,31 @@ type entryRewrite struct {
 }
 
 func readSessionProtoFields(buffer []byte) ([]sessionProtoField, error) {
-	codec := &ProtobufCodec{}
+	readVarint := func(offset int) (uint64, int, error) {
+		value, n := binary.Uvarint(buffer[offset:])
+		if n <= 0 {
+			return 0, offset, fmt.Errorf("invalid protobuf varint at offset %d", offset)
+		}
+		return value, offset + n, nil
+	}
 	fields := make([]sessionProtoField, 0, 8)
 	offset := 0
 	for offset < len(buffer) {
 		start := offset
-		tag, next, err := codec.DecodeVarint(buffer, offset)
+		tag, next, err := readVarint(offset)
 		if err != nil {
 			return nil, err
 		}
 		offset = next
 		number := int(tag >> 3)
 		wireType := int(tag & 0x7)
+		if tag>>3 == 0 || tag>>3 > (1<<29)-1 {
+			return nil, fmt.Errorf("invalid protobuf field number: %d", tag>>3)
+		}
 
 		switch wireType {
 		case 0:
-			value, next, err := codec.DecodeVarint(buffer, offset)
+			value, next, err := readVarint(offset)
 			if err != nil {
 				return nil, err
 			}
@@ -578,7 +592,7 @@ func readSessionProtoFields(buffer []byte) ([]sessionProtoField, error) {
 				varint:   value,
 			})
 		case 2:
-			length, next, err := codec.DecodeVarint(buffer, offset)
+			length, next, err := readVarint(offset)
 			if err != nil {
 				return nil, err
 			}
@@ -693,25 +707,86 @@ func replaceField2(entryFields []sessionProtoField, newField2 []byte) []byte {
 	return result
 }
 
-func replaceTitleInFields(fields []sessionProtoField, newTitle string) []byte {
-	codec := &ProtobufCodec{}
-	result := make([]byte, 0, len(newTitle)+32)
-	replaced := false
-	for _, field := range fields {
-		if field.number == 1 && field.wireType == 2 {
-			if !replaced {
-				result = append(result, codec.EncodeStringField(1, newTitle)...)
-				replaced = true
-			}
-			continue
-		}
-		result = append(result, field.raw...)
+// RewriteSessionRawSummaryTitle 改写 raw_summary 的原生标题；空 blob 保持为空。
+// 损坏的 protobuf 或 annotations 返回错误，不提供可写入的替代数据。
+func RewriteSessionRawSummaryTitle(rawSummary []byte, title string) ([]byte, error) {
+	if len(rawSummary) == 0 {
+		return nil, nil
 	}
-	if !replaced {
-		prefix := codec.EncodeStringField(1, newTitle)
-		result = append(prefix, result...)
+	fields, err := readSessionProtoFields(rawSummary)
+	if err != nil {
+		return nil, fmt.Errorf("invalid raw summary protobuf: %w", err)
+	}
+	return replaceTitleInFieldsStrict(fields, title)
+}
+
+// 兼容无 error 的旧调用；校验失败时原样保留，需要报告错误的调用使用 strict helper。
+func replaceTitleInFields(fields []sessionProtoField, newTitle string) []byte {
+	result, err := replaceTitleInFieldsStrict(fields, newTitle)
+	if err != nil {
+		for _, field := range fields {
+			result = append(result, field.raw...)
+		}
 	}
 	return result
+}
+
+func replaceTitleInFieldsStrict(fields []sessionProtoField, newTitle string) ([]byte, error) {
+	if !utf8.ValidString(newTitle) {
+		return nil, fmt.Errorf("invalid UTF-8 title")
+	}
+	codec := &ProtobufCodec{}
+	annotations := codec.EncodeStringField(1, newTitle)
+	for _, field := range fields {
+		if field.number == 1 && (field.wireType != 2 || !utf8.Valid(field.bytes)) {
+			return nil, fmt.Errorf("invalid summary field 1")
+		}
+		if field.number != 15 {
+			continue
+		}
+		if field.wireType != 2 {
+			return nil, fmt.Errorf("invalid annotations wire type: %d", field.wireType)
+		}
+		nested, err := readSessionProtoFields(field.bytes)
+		if err != nil {
+			return nil, fmt.Errorf("invalid annotations protobuf: %w", err)
+		}
+		for _, annotation := range nested {
+			if annotation.number == 1 {
+				if annotation.wireType != 2 || !utf8.Valid(annotation.bytes) {
+					return nil, fmt.Errorf("invalid annotations title")
+				}
+				continue
+			}
+			annotations = append(annotations, annotation.raw...)
+		}
+	}
+
+	result := make([]byte, 0, len(newTitle)+len(annotations)+32)
+	titleReplaced, annotationsReplaced := false, false
+	for _, field := range fields {
+		switch field.number {
+		case 1:
+			if !titleReplaced {
+				result = append(result, codec.EncodeStringField(1, newTitle)...)
+				titleReplaced = true
+			}
+		case 15:
+			if !annotationsReplaced {
+				result = append(result, codec.EncodeLengthDelimited(15, annotations)...)
+				annotationsReplaced = true
+			}
+		default:
+			result = append(result, field.raw...)
+		}
+	}
+	if !titleReplaced {
+		result = append(codec.EncodeStringField(1, newTitle), result...)
+	}
+	if !annotationsReplaced {
+		result = append(result, codec.EncodeLengthDelimited(15, annotations)...)
+	}
+	return result, nil
 }
 
 func replaceWorkspaceInFields(fields []sessionProtoField, newURI string, dir string) []byte {
@@ -750,7 +825,7 @@ func replaceWorkspaceInFields(fields []sessionProtoField, newURI string, dir str
 
 func updateIdeSummaryEntry(
 	entryFields []sessionProtoField,
-	transform func(innerFields []sessionProtoField) []byte,
+	transform func(innerFields []sessionProtoField) ([]byte, error),
 ) ([]byte, bool) {
 	rowField := findSessionField(entryFields, 2, 2)
 	if rowField == nil {
@@ -773,7 +848,10 @@ func updateIdeSummaryEntry(
 		return nil, false
 	}
 
-	newInner := transform(innerFields)
+	newInner, err := transform(innerFields)
+	if err != nil {
+		return nil, false
+	}
 	codec := &ProtobufCodec{}
 	newRow := codec.EncodeStringField(1, base64.StdEncoding.EncodeToString(newInner))
 	return replaceField2(entryFields, newRow), true
@@ -785,8 +863,8 @@ func updateTrajectorySummariesBase64(rawBase64 string, sessionID string, newTitl
 		return "", false
 	}
 	rewritten, changed, err := rewriteTopEntries(raw, sessionID, func(entryFields []sessionProtoField) entryRewrite {
-		updated, ok := updateIdeSummaryEntry(entryFields, func(innerFields []sessionProtoField) []byte {
-			return replaceTitleInFields(innerFields, newTitle)
+		updated, ok := updateIdeSummaryEntry(entryFields, func(innerFields []sessionProtoField) ([]byte, error) {
+			return replaceTitleInFieldsStrict(innerFields, newTitle)
 		})
 		if !ok {
 			return entryRewrite{action: entryActionKeep}
@@ -824,8 +902,8 @@ func updateTrajectorySummariesWorkspaceBase64(
 		return "", false
 	}
 	rewritten, changed, err := rewriteTopEntries(raw, sessionID, func(entryFields []sessionProtoField) entryRewrite {
-		updated, ok := updateIdeSummaryEntry(entryFields, func(innerFields []sessionProtoField) []byte {
-			return replaceWorkspaceInFields(innerFields, newURI, dir)
+		updated, ok := updateIdeSummaryEntry(entryFields, func(innerFields []sessionProtoField) ([]byte, error) {
+			return replaceWorkspaceInFields(innerFields, newURI, dir), nil
 		})
 		if !ok {
 			return entryRewrite{action: entryActionKeep}
@@ -896,6 +974,9 @@ func updateTrajectoryMetadataBlob(data []byte, newURI string, dir string) []byte
 				result = append(result, codec.EncodeStringField(7, newURI)...)
 				field7Replaced = true
 			}
+		case field.number == 18 && field.wireType == 2 && string(field.bytes) == "outside-of-project":
+			// 迁移到有效工作区时移除旧的游离标记
+			continue
 		default:
 			result = append(result, field.raw...)
 		}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -161,26 +162,26 @@ func (s *StudioService) sessionRootFor(sessionID string) (sessionRoot, bool) {
 	return root, err == nil
 }
 
-// sessionCurrentTitle 读取会话当前标题（自定义标题优先）。
+// sessionCurrentTitle 读取会话当前标题（自定义标题优先，再回退宿主底座与索引）。
 func (s *StudioService) sessionCurrentTitle(sessionID string, root sessionRoot) string {
 	if custom, _ := s.readSessionCustomMeta(sessionID, root); strings.TrimSpace(custom.Title) != "" {
 		return strings.TrimSpace(custom.Title)
 	}
 	dbPath := filepath.Join(root.rootDir, "conversation_summaries.db")
-	if !fileExists(dbPath) {
-		return ""
+	if fileExists(dbPath) {
+		u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(dbPath), "/"), RawQuery: "mode=ro&_pragma=busy_timeout(2000)"}
+		if db, err := sql.Open("sqlite", u.String()); err == nil {
+			defer db.Close()
+			var title sql.NullString
+			if err := db.QueryRow("SELECT title FROM conversation_summaries WHERE conversation_id = ? LIMIT 1", sessionID).Scan(&title); err == nil && title.Valid && strings.TrimSpace(title.String) != "" {
+				return strings.TrimSpace(title.String)
+			}
+		}
 	}
-	db, err := sql.Open("sqlite", fmt.Sprintf("%s?_pragma=busy_timeout(2000)&_pragma=mode(ro)", dbPath))
-	if err != nil {
-		return ""
+	if root.sourceType == model.SessionSourceCLI {
+		return strings.TrimSpace(session.ReadCliHistory(filepath.Join(root.rootDir, "history.jsonl"))[sessionID].Title)
 	}
-	defer db.Close()
-
-	var title string
-	if err := db.QueryRow("SELECT title FROM conversation_summaries WHERE conversation_id = ? LIMIT 1", sessionID).Scan(&title); err != nil {
-		return ""
-	}
-	return strings.TrimSpace(title)
+	return strings.TrimSpace(session.DecodeAgyHubSummaries(filepath.Join(root.rootDir, "agyhub_summaries_proto.pb"))[sessionID].Title)
 }
 
 // sessionWorkspaceName 读取会话所属工程名（用于标题上下文里的辅助定位）。

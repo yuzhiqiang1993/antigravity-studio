@@ -49,7 +49,8 @@ export const MoveWorkspaceDialog: React.FC<MoveWorkspaceDialogProps> = ({
   }, [availableWorkspaces, searchQuery]);
 
   const effectiveTarget = selectedWorkspace || sanitizeWorkspacePath(customPath);
-  const isValidTarget = Boolean(effectiveTarget && effectiveTarget !== currentWorkspace);
+  // 同目录仍可重试宿主同步：Studio 的归属显示可能已更新，但宿主缓存尚未确认。
+  const isValidTarget = Boolean(effectiveTarget);
 
   const handleSubmit = async () => {
     if (!isValidTarget || isSubmitting) return;
@@ -177,13 +178,11 @@ export const MoveWorkspaceDialog: React.FC<MoveWorkspaceDialogProps> = ({
                     setCustomPath('');
                     setSearchQuery(workspaceFileName(ws) || ws);
                   }}
-                  disabled={isCurrent}
+                  disabled={isSubmitting}
                   className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
                     isSelected
                       ? 'bg-[var(--md-sys-color-primary-container,#E0F2FE)] ring-1 ring-inset ring-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_25%,transparent)]'
-                      : isCurrent
-                        ? 'cursor-not-allowed opacity-55'
-                        : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface,#0F172A)_5%,transparent)]'
+                      : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface,#0F172A)_5%,transparent)]'
                   }`}
                 >
                   <span

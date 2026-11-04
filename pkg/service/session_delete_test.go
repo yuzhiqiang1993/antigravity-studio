@@ -180,11 +180,15 @@ func TestSessionMutationPhysicalSource(t *testing.T) {
 			if svc.sessionCurrentTitle(id, resolved) != "renamed" || svc.sessionWorkspaceName(id, resolved) != "legacy-workspace" {
 				t.Fatal("rename lost workspace or helpers ignored physical metadata")
 			}
-			if err := svc.MoveSessionWorkspace(id, "/new-workspace"); err != nil {
+			newWorkspace := filepath.Join(t.TempDir(), "new-workspace")
+			if err := os.MkdirAll(newWorkspace, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := svc.MoveSessionWorkspace(id, newWorkspace); err != nil {
 				t.Fatal(err)
 			}
 			items, _ := svc.GetSessions(model.SessionFilter{})
-			if len(items) != 1 || items[0].Title != "renamed" || items[0].IsPinned || items[0].WorkspacePath != "/new-workspace" || items[0].SourceType != source {
+			if len(items) != 1 || items[0].Title != "renamed" || items[0].IsPinned || items[0].WorkspacePath != newWorkspace || items[0].SourceType != source {
 				t.Fatalf("mutation not reflected in catalog: %+v", items)
 			}
 			raw, err := os.ReadFile(metaPath)
@@ -196,7 +200,8 @@ func TestSessionMutationPhysicalSource(t *testing.T) {
 				t.Fatalf("unknown JSON changed: %s, %v", raw, err)
 			}
 			var title, workspace string
-			if err := db.QueryRow("SELECT title, workspace_uris FROM conversation_summaries WHERE conversation_id = ?", id).Scan(&title, &workspace); err != nil || title != "renamed" || workspace != `["/new-workspace"]` {
+			expectedWorkspace, _ := json.Marshal([]string{workspaceFileURI(newWorkspace)})
+			if err := db.QueryRow("SELECT title, workspace_uris FROM conversation_summaries WHERE conversation_id = ?", id).Scan(&title, &workspace); err != nil || title != "renamed" || workspace != string(expectedWorkspace) {
 				t.Fatalf("physical summary not updated: %q, %q, %v", title, workspace, err)
 			}
 			if root != appRoot {

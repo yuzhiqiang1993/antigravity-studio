@@ -38,8 +38,9 @@ func RenameScopedSessionIndex(scope ScopedSessionIndex, id, title string) (bool,
 }
 
 // MoveScopedSessionIndexWorkspace updates the selected index's workspace.
-func MoveScopedSessionIndexWorkspace(scope ScopedSessionIndex, id, workspace string) (bool, error) {
-	return mutateScopedSessionIndex(scope, id, "workspace", workspace)
+// An explicit projectID replaces project_id (empty clears it) and clears environment_id.
+func MoveScopedSessionIndexWorkspace(scope ScopedSessionIndex, id, workspace string, projectID ...string) (bool, error) {
+	return mutateScopedSessionIndex(scope, id, "workspace", workspace, projectID...)
 }
 
 // DeleteScopedSessionIndex deletes only from the specified physical source.
@@ -76,7 +77,7 @@ func HasScopedAppSessionSummary(scope ScopedSessionIndex, id string) (bool, erro
 	return matched, err
 }
 
-func mutateScopedSessionIndex(scope ScopedSessionIndex, id, op, value string) (bool, error) {
+func mutateScopedSessionIndex(scope ScopedSessionIndex, id, op, value string, projectID ...string) (bool, error) {
 	scopedSessionIndexMu.Lock()
 	defer scopedSessionIndexMu.Unlock()
 	if !session.IsValidSessionID(id) || !filepath.IsAbs(scope.RootDir) || filepath.Clean(scope.RootDir) != scope.RootDir {
@@ -107,11 +108,11 @@ func mutateScopedSessionIndex(scope ScopedSessionIndex, id, op, value string) (b
 	var err error
 	switch scope.Source {
 	case model.SessionSourceStandaloneApp:
-		changed, err = scopedPBFile(filepath.Join(scope.RootDir, "agyhub_summaries_proto.pb"), id, op, value)
+		changed, err = scopedPBFile(filepath.Join(scope.RootDir, "agyhub_summaries_proto.pb"), id, op, value, projectID...)
 	case model.SessionSourceCLI:
 		return scopedCLIFile(filepath.Join(scope.RootDir, "history.jsonl"), id, op, value)
 	case model.SessionSourceIDE:
-		changed, err = scopedStateDB(scope.IDEStateDB, id, op, value)
+		changed, err = scopedStateDB(scope.IDEStateDB, id, op, value, projectID...)
 	}
 	if err != nil || op == "workspace" {
 		return changed, err
@@ -164,7 +165,7 @@ func scopedReadFile(path string) ([]byte, error) {
 	return data, nil
 }
 
-func scopedPBFile(path, id, op, value string) (bool, error) {
+func scopedPBFile(path, id, op, value string, projectID ...string) (bool, error) {
 	raw, err := scopedReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -172,7 +173,7 @@ func scopedPBFile(path, id, op, value string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	updated, changed, err := scopedRewritePB(raw, id, op, value, false)
+	updated, changed, err := scopedRewritePB(raw, id, op, value, false, projectID...)
 	if err != nil || !changed || bytes.Equal(raw, updated) {
 		return false, err
 	}
@@ -182,7 +183,7 @@ func scopedPBFile(path, id, op, value string) (bool, error) {
 	return true, nil
 }
 
-func scopedRewritePB(raw []byte, id, op, value string, ide bool) ([]byte, bool, error) {
+func scopedRewritePB(raw []byte, id, op, value string, ide bool, projectID ...string) ([]byte, bool, error) {
 	top, err := readSessionProtoFields(raw)
 	if err != nil {
 		return nil, false, err
@@ -231,9 +232,12 @@ func scopedRewritePB(raw []byte, id, op, value string, ide bool) ([]byte, bool, 
 		}
 		var summary []byte
 		if op == "title" {
-			summary = replaceTitleInFields(inner, value)
+			summary, transformErr = replaceTitleInFieldsStrict(inner, value)
+			if transformErr != nil {
+				return entryRewrite{}
+			}
 		} else {
-			summary, transformErr = scopedWorkspaceFields(inner, toWorkspaceFileURI(value), existingDirectory(sanitizeSessionWorkspacePath(value)), false)
+			summary, transformErr = scopedWorkspaceFields(inner, toWorkspaceFileURI(value), existingDirectory(sanitizeSessionWorkspacePath(value)), false, projectID...)
 			if transformErr != nil {
 				return entryRewrite{}
 			}
@@ -262,7 +266,7 @@ func scopedRewritePB(raw []byte, id, op, value string, ide bool) ([]byte, bool, 
 }
 
 // Reuse the existing workspace encoder while carrying forward unknown nested fields.
-func scopedWorkspaceFields(fields []sessionProtoField, uri, dir string, metadata bool) ([]byte, error) {
+func scopedWorkspaceFields(fields []sessionProtoField, uri, dir string, metadata bool, projectID ...string) ([]byte, error) {
 	codec := &ProtobufCodec{}
 	var result []byte
 	seen := false
@@ -273,7 +277,7 @@ func scopedWorkspaceFields(fields []sessionProtoField, uri, dir string, metadata
 				if err != nil {
 					return nil, err
 				}
-				data, err := scopedWorkspaceFields(nested, uri, dir, true)
+				data, err := scopedWorkspaceFields(nested, uri, dir, true, projectID...)
 				if err != nil {
 					return nil, err
 				}
@@ -310,6 +314,12 @@ func scopedWorkspaceFields(fields []sessionProtoField, uri, dir string, metadata
 			}
 		} else if metadata && f.number == 7 && f.wireType == 2 {
 			result = append(result, codec.EncodeStringField(7, uri)...)
+		} else if metadata && f.wireType == 2 && len(projectID) > 0 && (f.number == 18 || f.number == 19) {
+			// Explicit migration replaces every old project ID and discards the old environment.
+			continue
+		} else if metadata && f.number == 18 && f.wireType == 2 && string(f.bytes) == "outside-of-project" {
+			// 未指定 projectID 时保留原有的游离会话标记清理行为。
+			continue
 		} else {
 			result = append(result, f.raw...)
 		}
@@ -321,27 +331,31 @@ func scopedWorkspaceFields(fields []sessionProtoField, uri, dir string, metadata
 		if findSessionField(fields, 7, 2) == nil {
 			result = append(result, codec.EncodeStringField(7, uri)...)
 		}
+		if len(projectID) > 0 && projectID[0] != "" {
+			result = append(result, codec.EncodeStringField(18, projectID[0])...)
+		}
 	} else {
 		if findSessionField(fields, 9, 2) == nil {
 			result = append(result, codec.EncodeLengthDelimited(9, buildWorkspaceInfoBytes(uri, dir))...)
 		}
 		if findSessionField(fields, 17, 2) == nil {
-			result = append(result, codec.EncodeLengthDelimited(17, updateTrajectoryMetadataBlob(nil, uri, dir))...)
+			data, err := scopedWorkspaceFields(nil, uri, dir, true, projectID...)
+			if err != nil {
+				return nil, err
+			}
+			result = append(result, codec.EncodeLengthDelimited(17, data)...)
 		}
 	}
 	return result, nil
 }
 
-func scopedStateDB(path, id, op, value string) (bool, error) {
+func scopedCheckDBFile(path string) error {
 	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
 	if err != nil {
-		return false, err
+		return err
 	}
 	if !info.Mode().IsRegular() {
-		return false, fmt.Errorf("invalid IDE database: %s", path)
+		return fmt.Errorf("invalid session database: %s", path)
 	}
 	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
 		info, err := os.Lstat(path + suffix)
@@ -349,11 +363,32 @@ func scopedStateDB(path, id, op, value string) (bool, error) {
 			continue
 		}
 		if err != nil {
-			return false, err
+			return err
 		}
 		if !info.Mode().IsRegular() {
-			return false, fmt.Errorf("invalid IDE database sidecar: %s", path+suffix)
+			return fmt.Errorf("invalid session database sidecar: %s", path+suffix)
 		}
+	}
+	return nil
+}
+
+func scopedStateDB(path, id, op, value string, projectID ...string) (bool, error) {
+	if op == "workspace" {
+		if !session.IsValidSessionID(id) || !filepath.IsAbs(path) || filepath.Clean(path) != path {
+			return false, fmt.Errorf("invalid session ID or state database path")
+		}
+		if err := scopedCheckDir(filepath.Dir(path)); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return false, nil
+			}
+			return false, err
+		}
+	}
+	if err := scopedCheckDBFile(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
 	}
 	u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(path), "/"), RawQuery: "mode=rw&_pragma=busy_timeout(3000)"}
 	db, err := sql.Open("sqlite", u.String())
@@ -401,7 +436,7 @@ func scopedStateDB(path, id, op, value string) (bool, error) {
 		if err != nil {
 			return false, fmt.Errorf("decode %s: %w", v.key, err)
 		}
-		updated, modified, err := scopedRewritePB(raw, id, op, value, true)
+		updated, modified, err := scopedRewritePB(raw, id, op, value, true, projectID...)
 		if err != nil {
 			return false, fmt.Errorf("rewrite %s: %w", v.key, err)
 		}
@@ -691,4 +726,123 @@ func (c *ConnectRPCHandler) BroadcastDeleteCascadeForHost(ctx context.Context, i
 	}
 	wg.Wait()
 	return delivered, errors.Join(append(failures, ctx.Err())...)
+}
+
+// UpdateSessionDatabaseWorkspace 更新指定根目录下 conversations/<id>.db 中已有的 trajectory_metadata_blob。
+// 显式传入 projectID 时替换 project_id（空串表示清除）并清除 environment_id；省略时沿用原有行为。
+func UpdateSessionDatabaseWorkspace(rootDir, sessionID, workspacePath string, projectID ...string) (bool, error) {
+	scopedSessionIndexMu.Lock()
+	defer scopedSessionIndexMu.Unlock()
+
+	if !session.IsValidSessionID(sessionID) || !filepath.IsAbs(rootDir) || filepath.Clean(rootDir) != rootDir {
+		return false, fmt.Errorf("invalid session ID or root")
+	}
+	for _, dir := range []string{rootDir, filepath.Join(rootDir, "conversations")} {
+		if err := scopedCheckDir(dir); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return false, nil
+			}
+			return false, err
+		}
+	}
+	dbPath := filepath.Join(rootDir, "conversations", sessionID+".db")
+	if err := scopedCheckDBFile(dbPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+
+	sanitizedDir := existingDirectory(sanitizeSessionWorkspacePath(workspacePath))
+	uri := toWorkspaceFileURI(workspacePath)
+
+	u := url.URL{
+		Scheme:   "file",
+		Path:     "/" + strings.TrimPrefix(filepath.ToSlash(dbPath), "/"),
+		RawQuery: "mode=rw&_pragma=busy_timeout(3000)",
+	}
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		return false, err
+	}
+	defer db.Close()
+
+	tx, err := db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	var tableExists bool
+	if err := tx.QueryRow("SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'trajectory_metadata_blob'").Scan(&tableExists); err != nil {
+		return false, err
+	}
+	if !tableExists {
+		return false, nil
+	}
+
+	var existingBlob []byte
+	var size sql.NullInt64
+	row := tx.QueryRow("SELECT length(data), CASE WHEN length(data) <= ? THEN data END FROM trajectory_metadata_blob WHERE id = 'main' LIMIT 1", scopedSessionMaxFile)
+	if err := row.Scan(&size, &existingBlob); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, fmt.Errorf("query trajectory_metadata_blob: %w", err)
+	}
+	if !size.Valid || size.Int64 == 0 || size.Int64 > scopedSessionMaxFile {
+		return false, fmt.Errorf("invalid trajectory_metadata_blob size")
+	}
+	fields, err := readSessionProtoFields(existingBlob)
+	if err != nil {
+		return false, fmt.Errorf("parse trajectory_metadata_blob: %w", err)
+	}
+	updated, err := scopedWorkspaceFields(fields, uri, sanitizedDir, true, projectID...)
+	if err != nil {
+		return false, fmt.Errorf("rewrite trajectory_metadata_blob: %w", err)
+	}
+	if bytes.Equal(existingBlob, updated) {
+		return false, nil
+	}
+	if _, err := tx.Exec("UPDATE trajectory_metadata_blob SET data = ? WHERE id = 'main'", updated); err != nil {
+		return false, fmt.Errorf("update trajectory_metadata_blob: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// SyncHostStateDBTitle 只更新已存在的宿主会话索引，不创建其他宿主的标题副本。
+func SyncHostStateDBTitle(path, id, title string) (bool, error) {
+	scopedSessionIndexMu.Lock()
+	defer scopedSessionIndexMu.Unlock()
+	if !session.IsValidSessionID(id) || !filepath.IsAbs(path) {
+		return false, fmt.Errorf("invalid session ID or state database path")
+	}
+	return scopedStateDB(path, id, "title", title)
+}
+
+// SyncHostStateDBWorkspace 更新指定 state.vscdb 路径下的会话工作区记录。
+// 显式传入 projectID 时替换 project_id（空串表示清除）并清除 environment_id。
+func SyncHostStateDBWorkspace(path, id, workspace string, projectID ...string) (bool, error) {
+	scopedSessionIndexMu.Lock()
+	defer scopedSessionIndexMu.Unlock()
+	return scopedStateDB(path, id, "workspace", workspace, projectID...)
+}
+
+// RewriteSessionRawSummary 改写 conversation_summaries.db 中 raw_summary 二进制 protobuf blob 的工作区字段。
+// 显式传入 projectID 时同样更新嵌套 metadata 的 project_id 并清除 environment_id。
+func RewriteSessionRawSummary(rawSummary []byte, workspacePath string, projectID ...string) ([]byte, error) {
+	if len(rawSummary) == 0 {
+		return nil, nil
+	}
+	fields, err := readSessionProtoFields(rawSummary)
+	if err != nil {
+		return nil, err
+	}
+	sanitizedDir := existingDirectory(sanitizeSessionWorkspacePath(workspacePath))
+	uri := toWorkspaceFileURI(workspacePath)
+	return scopedWorkspaceFields(fields, uri, sanitizedDir, false, projectID...)
 }

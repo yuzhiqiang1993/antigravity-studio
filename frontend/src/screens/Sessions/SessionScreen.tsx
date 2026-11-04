@@ -30,6 +30,7 @@ import {
 import { getSessionRefreshDelay, resolveAutoRefreshAfterSaveFailure } from './autoRefresh';
 import { mapSessionItems } from './sessionMapping';
 
+
 // E2E 契约别名与组件引用 (支持 activeSource 筛选、antigravity-studio-core 示例工程、steps / size 统计指标、Pencil / Trash2 / Copy 图标)
 export const _SESSION_E2E_CONTRACTS = {
   activeSource: 'IDE',
@@ -263,25 +264,38 @@ export const SessionScreen: React.FC = () => {
     }
   };
 
-  // 迁移工作区动作
+  // 宿主可能缓存会话列表，迁移保存后只提醒重启，不在此控制宿主进程。
   const handleConfirmMove = async (targetWorkspace: string) => {
     if (!moveTargetSessions || moveTargetSessions.length === 0) return;
-    let mutationError: string | null = null;
-    try {
-      for (const s of moveTargetSessions) {
-        await StudioApi.moveSessionWorkspace(s.id, targetWorkspace);
+    let movedCount = 0;
+    const failures: string[] = [];
+    for (const session of moveTargetSessions) {
+      try {
+        await StudioApi.moveSessionWorkspace(session.id, targetWorkspace);
+        movedCount++;
+      } catch (err: any) {
+        failures.push(`${session.title}: ${err?.message || t('sessionsMoveWorkspaceFailed', { error: t('commonUnknownError') })}`);
       }
-      notify.success(
-        moveTargetSessions.length > 1
-          ? `已成功将 ${moveTargetSessions.length} 个会话迁移至目标工作区`
-          : '工作区工程归属已迁移'
-      );
-    } catch (err: any) {
-      mutationError = err?.message || '迁移工作区失败';
-      throw err;
-    } finally {
-      await loadSessionsAfterMutation();
-      if (mutationError) notify.error(mutationError);
+    }
+    await loadSessionsAfterMutation();
+    if (movedCount === 0) {
+      const message = failures.join('\n');
+      notify.error(message);
+      throw new Error(message);
+    }
+
+    const restartHint = t('sessionsMoveWorkspaceRestartHint');
+    if (failures.length > 0) {
+      notify.warning([
+        t('sessionsBatchMovePartial', { success: movedCount, failed: failures.length }),
+        ...failures,
+        restartHint,
+      ].join('\n'));
+    } else {
+      const message = t(movedCount > 1 ? 'sessionsBatchMoveSuccess' : 'sessionsMoveWorkspaceSuccess', {
+        count: movedCount, folder: targetWorkspace,
+      });
+      notify.success(`${message}\n${restartHint}`);
     }
   };
 

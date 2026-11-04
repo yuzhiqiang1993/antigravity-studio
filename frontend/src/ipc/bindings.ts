@@ -54,6 +54,27 @@ export interface SessionQueryFilter {
 
 export type SessionsWithStatus = SessionCatalogResult;
 
+export interface SessionWorkspaceSyncStatus {
+  synced_hosts: string[];
+  pending_hosts: string[];
+  warnings: string[];
+}
+
+export interface SessionWorkspaceMoveResult extends SessionWorkspaceSyncStatus {
+  workspace: string;
+  project_id: string;
+}
+
+function requireSessionWorkspaceSyncStatus(value: unknown, method: string): SessionWorkspaceSyncStatus {
+  const status = value as SessionWorkspaceSyncStatus | null;
+  if (!status || ![status.synced_hosts, status.pending_hosts, status.warnings].every(
+    (items) => Array.isArray(items) && items.every((item) => typeof item === 'string')
+  )) {
+    throw new Error(`${method}: invalid response`);
+  }
+  return status;
+}
+
 /**
  * 强类型 MyGo IPC 客户端适配层 (StudioApi)
  * 100% 保持原有页面方法签名完全兼容，底层无缝桥接至 MyGo RPC。
@@ -724,11 +745,28 @@ export const StudioApi = {
     return await StudioService.deleteSessions(sessionIds);
   },
 
-  moveSessionWorkspace: async (sessionId: string, newWorkspace: string) => {
+  moveSessionWorkspace: async (sessionId: string, newWorkspace: string): Promise<SessionWorkspaceMoveResult> => {
     try {
-      await StudioService.moveSessionWorkspace(sessionId, newWorkspace);
+      const result = await StudioService.moveSessionWorkspaceWithStatus(sessionId, newWorkspace);
+      const status = requireSessionWorkspaceSyncStatus(result, 'StudioService.MoveSessionWorkspaceWithStatus');
+      if (!result || typeof result.workspace !== 'string' || typeof result.project_id !== 'string') {
+        throw new Error('StudioService.MoveSessionWorkspaceWithStatus: invalid response');
+      }
+      return { ...status, workspace: result.workspace, project_id: result.project_id };
     } catch (err) {
       console.error('[IPC] moveSessionWorkspace failed:', err);
+      throw err;
+    }
+  },
+
+  checkSessionWorkspaceSync: async (sessionId: string, newWorkspace: string): Promise<SessionWorkspaceSyncStatus> => {
+    try {
+      return requireSessionWorkspaceSyncStatus(
+        await StudioService.checkSessionWorkspaceSync(sessionId, newWorkspace),
+        'StudioService.CheckSessionWorkspaceSync'
+      );
+    } catch (err) {
+      console.error('[IPC] checkSessionWorkspaceSync failed:', err);
       throw err;
     }
   },
