@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -28,8 +27,9 @@ var errSessionMultipleRoots = errors.New("在多个物理根目录存在，归�
 
 // sessionCustomMeta 会话 brain 目录下 custom-meta.json 的增强元数据。
 type sessionCustomMeta struct {
-	Title      string
+	Title      string // 仅兼容解析历史字段；不作为显示或重命名的标题来源。
 	Workspace  string
+	ProjectID  string
 	IsPinned   bool
 	HostClient string
 	HostDetail string
@@ -57,6 +57,7 @@ func readSessionCustomMetaFromBrainDir(bDir string) (sessionCustomMeta, []byte) 
 		CustomTitle string `json:"customTitle"`
 		Title       string `json:"title"`
 		Workspace   string `json:"workspacePath"`
+		ProjectID   string `json:"workspaceProjectId"`
 		IsPinned    bool   `json:"isPinned"`
 		HostClient  string `json:"hostClient"`
 		HostDetail  string `json:"hostDetail"`
@@ -67,6 +68,7 @@ func readSessionCustomMetaFromBrainDir(bDir string) (sessionCustomMeta, []byte) 
 	}
 	custom := sessionCustomMeta{
 		Workspace:  meta.Workspace,
+		ProjectID:  meta.ProjectID,
 		IsPinned:   meta.IsPinned,
 		HostClient: meta.HostClient,
 		HostDetail: meta.HostDetail,
@@ -548,6 +550,10 @@ func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
 		return fmt.Errorf("无效会话 ID: %q", sessionID)
 	}
 
+	newTitle = strings.TrimSpace(newTitle)
+	if newTitle == "" {
+		return fmt.Errorf("会话标题不能为空")
+	}
 	// 1. 尝试常规单一安全目标
 	root, ideScope, target, err := s.safeSessionMutationTarget(sessionID)
 	if err == nil {
@@ -557,12 +563,13 @@ func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
 		}); err != nil {
 			return err
 		}
-		if _, err := execSessionSummary(root.rootDir, "UPDATE conversation_summaries SET title = ? WHERE conversation_id = ?", newTitle, sessionID); err != nil {
-			return fmt.Errorf("会话 %s 本地标题已提交，但汇总库更新失败: %w", sessionID, err)
+		if err := s.updateSessionHostTitle(root.rootDir, sessionID, newTitle); err != nil {
+			return fmt.Errorf("更新本地会话标题失败: %w", err)
 		}
 		if err := s.syncHostSessionRename(root, ideScope, target, sessionID, newTitle); err != nil {
 			return fmt.Errorf("会话 %s 本地标题已提交，但宿主索引更新失败: %w", sessionID, err)
 		}
+		_ = s.broadcastSessionRename(sessionID, newTitle)
 		return nil
 	}
 
@@ -571,7 +578,7 @@ func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
 		return err
 	}
 
-	// 3. 归属有歧义时：不应阻止修改标题，而是将所有存在的物理位置全部更新
+	// 3. 归属有歧义时：不应阻止修改标题，而是将所有存在的物理位置及其宿主索引全部更新
 	matchedRoots := s.allSessionRootsFor(sessionID)
 	if len(matchedRoots) == 0 {
 		return err
@@ -586,13 +593,13 @@ func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
 			meta["customTitle"], _ = json.Marshal(newTitle)
 			return nil
 		}); metaErr != nil {
-			updateErrors = append(updateErrors, fmt.Errorf("目录 %s 本地标题更新失败: %w", r.rootDir, metaErr))
+			updateErrors = append(updateErrors, fmt.Errorf("目录 %s 元数据更新失败: %w", r.rootDir, metaErr))
 			continue
 		}
-		updatedCount++
-		if _, err := execSessionSummary(r.rootDir, "UPDATE conversation_summaries SET title = ? WHERE conversation_id = ?", newTitle, sessionID); err != nil {
+		if err := s.updateSessionHostTitle(r.rootDir, sessionID, newTitle); err != nil {
 			updateErrors = append(updateErrors, fmt.Errorf("目录 %s 汇总库更新失败: %w", r.rootDir, err))
 		}
+		updatedCount++
 
 		targetHost := multiRootNotificationHost(sessionID, structured, r.sourceType)
 		var ideSc *host.ScopedSessionIndex
@@ -609,10 +616,131 @@ func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
 		}
 	}
 
+	if updatedCount > 0 {
+		_ = s.broadcastSessionRename(sessionID, newTitle)
+	}
 	if len(updateErrors) > 0 && updatedCount > 0 {
 		return fmt.Errorf("会话 %s 本地标题已提交（%d/%d 个目录），但部分位置更新失败: %w", sessionID, updatedCount, len(matchedRoots), errors.Join(updateErrors...))
 	}
 	return errors.Join(updateErrors...)
+}
+
+func (s *StudioService) broadcastSessionRename(id, title string) error {
+	if s.hostManager == nil {
+		return nil
+	}
+	expected, err := s.sessionTitleWorkspaces(id)
+	if err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(s.operationContext(), 5*time.Second)
+	defer cancel()
+	_, err = s.hostManager.GetConnectRPCHandler().RenameSharedSessionTitle(ctx, id, title, expected...)
+	return err
+}
+
+func (s *StudioService) sessionTitleWorkspaces(id string) ([]host.SessionTitleWorkspace, error) {
+	var result []host.SessionTitleWorkspace
+	for _, root := range s.sessionRoots() {
+		db, err := openSessionSummary(root.rootDir)
+		if err != nil {
+			return nil, err
+		}
+		if db == nil {
+			continue
+		}
+		columns, err := sessionSummaryColumns(db)
+		if err != nil {
+			db.Close()
+			return nil, err
+		}
+		if !columns["workspace_uris"] {
+			db.Close()
+			continue
+		}
+		projection := "workspace_uris, NULL"
+		if columns["project_id"] {
+			projection = "workspace_uris, project_id"
+		}
+		var uris, project sql.NullString
+		err = db.QueryRow("SELECT "+projection+" FROM conversation_summaries WHERE conversation_id = ?", id).Scan(&uris, &project)
+		db.Close()
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		state := host.SessionTitleWorkspace{ProjectID: project.String, HasProjectID: columns["project_id"]}
+		if uris.Valid && strings.TrimSpace(uris.String) != "" {
+			if err := json.Unmarshal([]byte(uris.String), &state.WorkspaceURIs); err != nil {
+				return nil, fmt.Errorf("宿主工作区快照损坏: %w", err)
+			}
+		}
+		for i, uri := range state.WorkspaceURIs {
+			dir, err := normalizeWorkspaceValue(uri)
+			if err != nil {
+				return nil, err
+			}
+			state.WorkspaceURIs[i] = workspaceFileURI(dir)
+		}
+		result = append(result, state)
+	}
+	return result, nil
+}
+
+// updateSessionHostTitle 在同一事务中更新宿主标题及原生摘要，不写 Studio 标题副本。
+func (s *StudioService) updateSessionHostTitle(rootDir, id, title string) error {
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+		if err := checkSessionWritePath(rootDir, filepath.Join(rootDir, "conversation_summaries.db"+suffix)); err != nil {
+			return err
+		}
+	}
+	db, err := openSessionSummary(rootDir)
+	if err != nil || db == nil {
+		return err
+	}
+	defer db.Close()
+	columns, err := sessionSummaryColumns(db)
+	if err != nil {
+		return err
+	}
+	if !columns["title"] || !columns["conversation_id"] {
+		return fmt.Errorf("宿主会话汇总表缺少标题字段")
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	sets, args := []string{"title = ?"}, []any{title}
+	if columns["raw_summary"] {
+		var size sql.NullInt64
+		var raw []byte
+		err := tx.QueryRow("SELECT length(raw_summary), CASE WHEN length(raw_summary) <= ? THEN raw_summary END FROM conversation_summaries WHERE conversation_id = ?", 16<<20, id).Scan(&size, &raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if size.Valid && size.Int64 > 16<<20 {
+			return fmt.Errorf("宿主会话摘要超过大小上限")
+		}
+		if len(raw) > 0 {
+			updated, err := host.RewriteSessionRawSummaryTitle(raw, title)
+			if err != nil {
+				return fmt.Errorf("宿主会话摘要损坏，未覆盖: %w", err)
+			}
+			sets = append(sets, "raw_summary = ?")
+			args = append(args, updated)
+		}
+	}
+	args = append(args, id)
+	if _, err := tx.Exec("UPDATE conversation_summaries SET "+strings.Join(sets, ", ")+" WHERE conversation_id = ?", args...); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // DeleteSession 删除会话所属物理根中的数据，并定向清理宿主索引。
@@ -952,24 +1080,108 @@ func validSessionIDs(sessionIDs []string) []string {
 
 // MoveSessionWorkspace 变更会话归属的工作区，并回写宿主物理索引。
 func (s *StudioService) MoveSessionWorkspace(sessionID string, newWorkspace string) error {
-	root, ideScope, _, err := s.safeSessionMutationTarget(sessionID)
+	result, err := s.MoveSessionWorkspaceWithStatus(sessionID, newWorkspace)
 	if err != nil {
 		return err
 	}
-	if err := s.updateSessionCustomMeta(root, sessionID, func(meta map[string]json.RawMessage) error {
-		meta["workspacePath"], _ = json.Marshal(newWorkspace)
-		return nil
-	}); err != nil {
-		return err
-	}
-	workspaceURIs, _ := json.Marshal([]string{newWorkspace})
-	if _, err := execSessionSummary(root.rootDir, "UPDATE conversation_summaries SET workspace_uris = ? WHERE conversation_id = ?", string(workspaceURIs), sessionID); err != nil {
-		return fmt.Errorf("会话 %s 本地工作区已提交，但汇总库更新失败: %w", sessionID, err)
-	}
-	if err := s.syncHostSessionWorkspace(root, ideScope, sessionID, newWorkspace); err != nil {
-		return fmt.Errorf("会话 %s 本地工作区已提交，但宿主索引更新失败: %w", sessionID, err)
+	if len(result.PendingHosts) > 0 || len(result.Warnings) > 0 {
+		return fmt.Errorf("会话迁移已保存，但宿主同步尚未确认: %s", strings.Join(append(result.PendingHosts, result.Warnings...), "; "))
 	}
 	return nil
+}
+
+func (s *StudioService) persistSessionWorkspace(root sessionRoot, ideScope *host.ScopedSessionIndex, sessionID, newWorkspace, projectID string) error {
+	// 先回写宿主数据，最后发布 Studio 覆盖值，避免仅修改显示就返回成功。
+	// 1. 同步底层物理会话数据库 conversations/<id>.db 中的 trajectory_metadata_blob
+	// 无论 App、VS Code、IDE 还是 CLI，统一底座均依赖此权威物理文件
+	if _, err := host.UpdateSessionDatabaseWorkspace(root.rootDir, sessionID, newWorkspace, projectID); err != nil {
+		return fmt.Errorf("会话 %s 迁移未完成，底层会话数据库更新失败: %w", sessionID, err)
+	}
+	if ideScope != nil && ideScope.RootDir != "" && ideScope.RootDir != root.rootDir {
+		if _, err := host.UpdateSessionDatabaseWorkspace(ideScope.RootDir, sessionID, newWorkspace, projectID); err != nil {
+			return err
+		}
+	}
+
+	// 2. 同步汇总库 conversation_summaries.db（含 workspace_uris、清理 outside-of-project 及改写 raw_summary blob）
+	if err := s.updateSessionSummaryWorkspace(root.rootDir, sessionID, newWorkspace, projectID); err != nil {
+		return fmt.Errorf("会话 %s 迁移未完成，部分数据可能已更新，汇总库更新失败: %w", sessionID, err)
+	}
+	if ideScope != nil && ideScope.RootDir != "" && ideScope.RootDir != root.rootDir {
+		if err := s.updateSessionSummaryWorkspace(ideScope.RootDir, sessionID, newWorkspace, projectID); err != nil {
+			return err
+		}
+	}
+
+	// 3. 回写各宿主物理索引（pb、state.vscdb、history.jsonl）
+	if err := s.syncHostSessionWorkspace(root, ideScope, sessionID, newWorkspace, projectID); err != nil {
+		return fmt.Errorf("会话 %s 迁移未完成，部分数据可能已更新，宿主索引更新失败: %w", sessionID, err)
+	}
+
+	return s.updateSessionCustomMeta(root, sessionID, func(meta map[string]json.RawMessage) error {
+		meta["workspacePath"], _ = json.Marshal(newWorkspace)
+		meta["workspaceProjectId"], _ = json.Marshal(projectID)
+		return nil
+	})
+}
+
+func (s *StudioService) updateSessionSummaryWorkspace(rootDir, sessionID, newWorkspace, projectID string) error {
+	dbPath := filepath.Join(rootDir, "conversation_summaries.db")
+	if err := checkSessionWritePath(rootDir, dbPath); err != nil {
+		return err
+	}
+	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+
+	db, err := openSessionSummary(rootDir)
+	if err != nil || db == nil {
+		return err
+	}
+	defer db.Close()
+
+	columns, err := sessionSummaryColumns(db)
+	if err != nil {
+		return err
+	}
+	if !columns["workspace_uris"] || !columns["conversation_id"] {
+		return fmt.Errorf("宿主会话汇总表缺少工作区字段")
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	workspaceURIs, _ := json.Marshal([]string{workspaceFileURI(newWorkspace)})
+	sets := []string{"workspace_uris = ?"}
+	args := []any{string(workspaceURIs)}
+	if columns["project_id"] {
+		sets = append(sets, "project_id = ?")
+		args = append(args, projectID)
+	}
+	if columns["raw_summary"] {
+		var raw []byte
+		if err := tx.QueryRow("SELECT raw_summary FROM conversation_summaries WHERE conversation_id = ?", sessionID).Scan(&raw); errors.Is(err, sql.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if len(raw) > 0 {
+			updated, err := host.RewriteSessionRawSummary(raw, newWorkspace, projectID)
+			if err != nil {
+				return fmt.Errorf("宿主会话摘要损坏，未覆盖: %w", err)
+			}
+			sets = append(sets, "raw_summary = ?")
+			args = append(args, updated)
+		}
+	}
+	args = append(args, sessionID)
+	if _, err := tx.Exec("UPDATE conversation_summaries SET "+strings.Join(sets, ", ")+" WHERE conversation_id = ?", args...); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func sessionSourceTypeFromDB(source string) model.SessionSourceType {
@@ -1011,7 +1223,7 @@ func sessionIndexScope(root sessionRoot) (host.ScopedSessionIndex, error) {
 	return scope, err
 }
 
-func (s *StudioService) syncHostSessionRename(root sessionRoot, ideScope *host.ScopedSessionIndex, target model.HostType, sessionID string, newTitle string) error {
+func (s *StudioService) syncHostSessionRename(root sessionRoot, ideScope *host.ScopedSessionIndex, _ model.HostType, sessionID string, newTitle string) error {
 	scope, err := sessionIndexScope(root)
 	if err != nil {
 		return err
@@ -1024,15 +1236,19 @@ func (s *StudioService) syncHostSessionRename(root sessionRoot, ideScope *host.S
 	if indexErr != nil {
 		return indexErr
 	}
-	if s.hostManager != nil && target != "" {
-		go func() {
-			ctx, cancel := context.WithTimeout(s.operationContext(), 5*time.Second)
-			defer cancel()
-			if _, err := s.hostManager.GetConnectRPCHandler().BroadcastConversationAnnotationsForHost(ctx, sessionID, newTitle, target); err != nil {
-				log.Printf("[Session] broadcast rename %s to %s: %v", sessionID, target, err)
-			}
-		}()
+	for _, kind := range []model.HostType{model.HostTypeIDE, model.HostTypeVSCode} {
+		path, err := host.ResolveStateDbPath(kind)
+		if err != nil {
+			return err
+		}
+		if ideScope != nil && path == ideScope.IDEStateDB {
+			continue
+		}
+		if _, err := host.SyncHostStateDBTitle(path, sessionID, newTitle); err != nil {
+			return err
+		}
 	}
+	// 原生标题广播由 RenameSession 统一等待所有可见宿主确认，不按来源单播。
 	return nil
 }
 
@@ -1122,16 +1338,28 @@ func confirmedSessionDeleteHost(root sessionRoot, sessionID string, references m
 	return ""
 }
 
-func (s *StudioService) syncHostSessionWorkspace(root sessionRoot, ideScope *host.ScopedSessionIndex, sessionID string, newWorkspace string) error {
+func (s *StudioService) syncHostSessionWorkspace(root sessionRoot, ideScope *host.ScopedSessionIndex, sessionID string, newWorkspace string, projectID ...string) error {
 	scope, err := sessionIndexScope(root)
 	if err != nil {
 		return err
 	}
-	_, indexErr := host.MoveScopedSessionIndexWorkspace(scope, sessionID, newWorkspace)
+	_, indexErr := host.MoveScopedSessionIndexWorkspace(scope, sessionID, newWorkspace, projectID...)
 	if ideScope != nil {
-		_, err := host.MoveScopedSessionIndexWorkspace(*ideScope, sessionID, newWorkspace)
+		_, err := host.MoveScopedSessionIndexWorkspace(*ideScope, sessionID, newWorkspace, projectID...)
 		indexErr = errors.Join(indexErr, err)
 	}
+
+	// 统一底座宿主覆盖：同步 IDE 与 VS Code 的 state.vscdb 索引（若存在且包含该会话）
+	for _, hostType := range []model.HostType{model.HostTypeIDE, model.HostTypeVSCode} {
+		if statePath, err := host.ResolveStateDbPath(hostType); err == nil && statePath != "" {
+			if ideScope != nil && ideScope.IDEStateDB == statePath {
+				continue
+			}
+			_, err := host.SyncHostStateDBWorkspace(statePath, sessionID, newWorkspace, projectID...)
+			indexErr = errors.Join(indexErr, err)
+		}
+	}
+
 	return indexErr
 }
 

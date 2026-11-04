@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -222,7 +223,11 @@ func TestSharedIDEMutationsOffline(t *testing.T) {
 	if err := svc.RenameSession(id, "new-title"); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.MoveSessionWorkspace(id, "/new-workspace"); err != nil {
+	newWorkspace := filepath.Join(t.TempDir(), "new-workspace")
+	if err := os.MkdirAll(newWorkspace, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.MoveSessionWorkspace(id, newWorkspace); err != nil {
 		t.Fatal(err)
 	}
 	appRaw, err := os.ReadFile(appIndex)
@@ -816,4 +821,125 @@ func TestDeleteDoesNotPurgeOtherHostIndex(t *testing.T) {
 			t.Fatalf("unrelated history changed: %q, %v", raw, err)
 		}
 	})
+}
+
+func TestMoveSessionWorkspaceUnifiedHostPersistence(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(key, home)
+	}
+
+	appRoot := filepath.Join(home, "app")
+	id := "test-session-unified-1234"
+
+	// 1. 构造真实 conversations/<id>.db，包含 trajectory_metadata_blob 与 outside-of-project 字段
+	convDir := filepath.Join(appRoot, "conversations")
+	if err := os.MkdirAll(convDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(convDir, id+".db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	codec := &host.ProtobufCodec{}
+	oldBlob := append(
+		codec.EncodeStringField(6, id),
+		append(codec.EncodeStringField(18, "outside-of-project"), codec.EncodeStringField(7, "file:///old/workspace")...)...,
+	)
+	if _, err := db.Exec(`CREATE TABLE trajectory_metadata_blob (id text DEFAULT "main", data blob, PRIMARY KEY (id));
+		CREATE TABLE steps (idx integer, step_type integer, PRIMARY KEY (idx));
+		INSERT INTO trajectory_metadata_blob VALUES ('main', ?);
+		INSERT INTO steps VALUES (1, 14);`, oldBlob); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	// 2. 构造 conversation_summaries.db，包含 raw_summary blob 和 outside-of-project
+	summaryDBPath := filepath.Join(appRoot, "conversation_summaries.db")
+	sdb, err := sql.Open("sqlite", summaryDBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawSummary := append(
+		codec.EncodeStringField(1, "Test Session"),
+		codec.EncodeLengthDelimited(17, oldBlob)...,
+	)
+	if _, err := sdb.Exec(`CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, preview TEXT, step_count INTEGER, last_modified_time TEXT, workspace_uris TEXT, source TEXT, project_id TEXT, raw_summary BLOB);
+		INSERT INTO conversation_summaries VALUES (?, 'Test Session', '', 1, '2026-11-04T00:00:00Z', '[]', 'antigravity', 'outside-of-project', ?);`, id, rawSummary); err != nil {
+		t.Fatal(err)
+	}
+	sdb.Close()
+
+	// 3. 构造 agyhub_summaries_proto.pb
+	pbEntry := codec.EncodeLengthDelimited(1, append(
+		codec.EncodeStringField(1, id),
+		codec.EncodeLengthDelimited(2, rawSummary)...,
+	))
+	if err := os.WriteFile(filepath.Join(appRoot, "agyhub_summaries_proto.pb"), pbEntry, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 4. 执行 MoveSessionWorkspace
+	svc := &StudioService{
+		paths:                store.NewAppDataPaths(home),
+		sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, appRoot}},
+	}
+	newWS := filepath.Join(home, "my-new-project")
+	if err := os.MkdirAll(newWS, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.MoveSessionWorkspace(id, newWS); err != nil {
+		t.Fatalf("MoveSessionWorkspace failed: %v", err)
+	}
+
+	// 5. 校验物理库 conversations/<id>.db
+	db, err = sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var updatedBlob []byte
+	if err := db.QueryRow("SELECT data FROM trajectory_metadata_blob WHERE id = 'main'").Scan(&updatedBlob); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if bytes.Contains(updatedBlob, []byte("outside-of-project")) {
+		t.Fatal("conversations/<id>.db still contains outside-of-project")
+	}
+	if !bytes.Contains(updatedBlob, []byte("my-new-project")) {
+		t.Fatal("conversations/<id>.db missing new workspace path")
+	}
+
+	// 6. 校验汇总库 conversation_summaries.db
+	sdb, err = sql.Open("sqlite", summaryDBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var projectID string
+	var updatedRaw []byte
+	if err := sdb.QueryRow("SELECT project_id, raw_summary FROM conversation_summaries WHERE conversation_id = ?", id).Scan(&projectID, &updatedRaw); err != nil {
+		t.Fatal(err)
+	}
+	sdb.Close()
+	if projectID == "outside-of-project" {
+		t.Fatalf("conversation_summaries.db project_id not cleared: %q", projectID)
+	}
+	if bytes.Contains(updatedRaw, []byte("outside-of-project")) {
+		t.Fatal("raw_summary still contains outside-of-project")
+	}
+	if !bytes.Contains(updatedRaw, []byte("my-new-project")) {
+		t.Fatal("raw_summary missing new workspace path")
+	}
+
+	// 7. 校验 pb 索引
+	pbData, err := os.ReadFile(filepath.Join(appRoot, "agyhub_summaries_proto.pb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(pbData, []byte("outside-of-project")) {
+		t.Fatal("agyhub_summaries_proto.pb still contains outside-of-project")
+	}
+	if !bytes.Contains(pbData, []byte("my-new-project")) {
+		t.Fatal("agyhub_summaries_proto.pb missing new workspace path")
+	}
 }

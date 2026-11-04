@@ -1427,6 +1427,7 @@ export const enUS = {
   sessionsMoveWorkspaceSuccess: "Successfully moved to workspace: $folder",
   sessionsBatchMoveSuccess: "Successfully moved $count sessions to workspace: $folder",
   sessionsBatchMovePartial: "Migration finished: $success succeeded, $failed failed",
+  sessionsMoveWorkspaceRestartHint: "You may need to restart your host apps to see the changes.",
   sessionsAiTitleSuccess: "Generated suggested title: $title",
   sessionsAiTitleFailed: "Failed to generate AI title: $error",
   sessionsFixSuccess: "Session repair completed: updated $count sessions",
