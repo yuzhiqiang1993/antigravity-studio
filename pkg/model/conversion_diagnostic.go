@@ -35,6 +35,7 @@ const (
 	DiagnosticToolSchemaSanitized         = "TOOL_SCHEMA_SANITIZED"
 	DiagnosticUnsupportedToolType         = "UNSUPPORTED_TOOL_TYPE"
 	DiagnosticUnsupportedInputContent     = "UNSUPPORTED_INPUT_CONTENT"
+	DiagnosticHistoryReasoningStripped    = "HISTORY_REASONING_STRIPPED"
 )
 
 // ConversionDiagnostic 单条诊断记录（1:1 对齐 Kotlin ConversionDiagnostic）。

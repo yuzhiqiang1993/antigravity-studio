@@ -43,6 +43,8 @@ type NeutralContent struct {
 	Data     string
 	// Signature 思考签名（Gemini thoughtSignature）。
 	Signature *string
+	// replayable 只由网关按来源回执确认当前模型的工具轮次，不能由请求字段指定。
+	replayable bool
 	// ToolCallID / ToolName / Arguments 工具调用与工具结果。
 	ToolCallID string
 	ToolName   string

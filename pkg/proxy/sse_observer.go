@@ -29,6 +29,7 @@ type StreamObserver interface {
 
 // SSEMetrics 兼容既有调用方的流式性能指标结构体
 type SSEMetrics struct {
+	historyReplay               *historyReplayReceipt
 	ResponseError               bool
 	ResponseID                  string
 	UsageComplete               bool

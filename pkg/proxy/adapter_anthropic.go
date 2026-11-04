@@ -40,6 +40,16 @@ func BuildAnthropicRequestBody(req *NeutralRequest, exec *ResolvedExecution, dia
 		if err != nil {
 			return nil, err
 		}
+		if encoded == nil {
+			continue
+		}
+		if len(messages) > 0 {
+			last := messages[len(messages)-1].(map[string]any)
+			if last["role"] == encoded["role"] {
+				last["content"] = append(last["content"].([]any), encoded["content"].([]any)...)
+				continue
+			}
+		}
 		messages = append(messages, encoded)
 	}
 
@@ -167,20 +177,6 @@ func BuildAnthropicRequestBody(req *NeutralRequest, exec *ResolvedExecution, dia
 
 // encodeAnthropicMessage 编码单条消息为 Anthropic messages 元素。
 func encodeAnthropicMessage(message NeutralMessage) (map[string]any, error) {
-	// 工具结果：Anthropic 要求放在 user 消息的 tool_result 块中
-	if result := firstToolResult(message.Contents); result != nil {
-		return map[string]any{
-			"role": "user",
-			"content": []any{
-				map[string]any{
-					"type":        "tool_result",
-					"tool_use_id": result.ToolCallID,
-					"content":     result.Text,
-				},
-			},
-		}, nil
-	}
-
 	role := "user"
 	if message.Role == NeutralRoleAssistant {
 		role = "assistant"
@@ -212,6 +208,13 @@ func encodeAnthropicMessage(message NeutralMessage) (map[string]any, error) {
 					"data":       content.Data,
 				},
 			})
+		case NeutralContentToolResult:
+			role = "user"
+			blocks = append(blocks, map[string]any{
+				"type":        "tool_result",
+				"tool_use_id": content.ToolCallID,
+				"content":     content.Text,
+			})
 		case NeutralContentToolCall:
 			input := map[string]any{}
 			if content.Arguments != "" {
@@ -229,7 +232,7 @@ func encodeAnthropicMessage(message NeutralMessage) (map[string]any, error) {
 	}
 
 	if len(blocks) == 0 {
-		blocks = append(blocks, map[string]any{"type": "text", "text": ""})
+		return nil, nil
 	}
 	return map[string]any{"role": role, "content": blocks}, nil
 }

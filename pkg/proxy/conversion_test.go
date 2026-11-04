@@ -375,13 +375,16 @@ func TestCrossVendorReasoningSignaturesAreNotForged(t *testing.T) {
 	if thought := objectField(t, parts[0], "thought"); thought["text"] != "plan" || thought["thoughtSignature"] != nil {
 		t.Errorf("Anthropic signature leaked as Gemini thoughtSignature: %+v", thought)
 	}
-	if _, _, err := proxy.ConvertNonStream([]byte(`{"choices":[{"message":{"reasoning_content":"plan","content":"answer"},"finish_reason":"stop"}]}`), model.ProtocolOpenAIChatCompletions, proxy.DownstreamAnthropic, false, "client-model"); err == nil {
-		t.Fatal("unsigned Chat reasoning must not become replayable Anthropic thinking")
+	output := convertTestNonStream(t, model.ProtocolOpenAIChatCompletions, proxy.DownstreamAnthropic,
+		`{"choices":[{"message":{"reasoning_content":"plan","content":"answer","tool_calls":[{"id":"A","type":"function","function":{"name":"lookup","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`)
+	blocks := arrayField(t, output["content"], "content")
+	if len(blocks) != 2 || objectField(t, blocks[0], "answer")["text"] != "answer" || objectField(t, blocks[1], "tool")["id"] != "A" {
+		t.Fatalf("unsigned reasoning must not block answer/tools: %+v", output)
 	}
-	stream := "data: " + `{"choices":[{"delta":{"reasoning_content":"plan"}}]}` + "\n\ndata: " + `{"choices":[{"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"
+	stream := "data: " + `{"choices":[{"delta":{"reasoning_content":"plan"}}]}` + "\n\ndata: " + `{"choices":[{"delta":{"content":"answer"}}]}` + "\n\ndata: " + `{"choices":[{"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"
 	w := httptest.NewRecorder()
-	if _, err := proxy.ConvertStream(w, strings.NewReader(stream), model.ProtocolOpenAIChatCompletions, proxy.DownstreamAnthropic, false, "client-model", nil); err == nil || strings.Contains(w.Body.String(), `"type":"message_stop"`) {
-		t.Fatalf("unsigned Chat reasoning must not complete Anthropic stream: err=%v body=%s", err, w.Body.String())
+	if _, err := proxy.ConvertStream(w, strings.NewReader(stream), model.ProtocolOpenAIChatCompletions, proxy.DownstreamAnthropic, false, "client-model", nil); err != nil || !strings.Contains(w.Body.String(), `"type":"message_stop"`) || !strings.Contains(w.Body.String(), "answer") || strings.Contains(w.Body.String(), "thinking") {
+		t.Fatalf("unsigned reasoning must be omitted without blocking the stream: err=%v body=%s", err, w.Body.String())
 	}
 }
 
@@ -536,7 +539,7 @@ func TestAnthropicMessageHistoryAcrossUpstreams(t *testing.T) {
 				messages := arrayField(t, output["messages"], "messages")
 				assistant := objectField(t, messages[1], "assistant")
 				fn := objectField(t, objectField(t, arrayField(t, assistant["tool_calls"], "tool_calls")[0], "tool call")["function"], "function")
-				if objectField(t, messages[0], "system")["content"] != "use tools carefully" || assistant["reasoning_content"] != "look it up" || assistant["content"] != "searching" || fn["name"] != "lookup" || objectField(t, messages[2], "result")["tool_call_id"] != "call_1" {
+				if objectField(t, messages[0], "system")["content"] != "use tools carefully" || assistant["reasoning_content"] != nil || assistant["content"] != "searching" || fn["name"] != "lookup" || objectField(t, messages[2], "result")["tool_call_id"] != "call_1" {
 					t.Errorf("Anthropic history -> Chat: %+v", messages)
 				}
 			} else {
@@ -544,7 +547,7 @@ func TestAnthropicMessageHistoryAcrossUpstreams(t *testing.T) {
 				messages := arrayField(t, output["contents"], "contents")
 				parts := arrayField(t, objectField(t, messages[0], "model")["parts"], "parts")
 				response := objectField(t, arrayField(t, objectField(t, messages[1], "user")["parts"], "parts")[0], "result")
-				if objectField(t, arrayField(t, system["parts"], "system parts")[0], "system text")["text"] != "use tools carefully" || objectField(t, parts[0], "thought")["thought"] != true || objectField(t, parts[2], "call")["functionCall"] == nil || objectField(t, response["functionResponse"], "functionResponse")["name"] != "lookup" {
+				if objectField(t, arrayField(t, system["parts"], "system parts")[0], "system text")["text"] != "use tools carefully" || len(parts) != 2 || objectField(t, parts[0], "answer")["text"] != "searching" || objectField(t, parts[1], "call")["functionCall"] == nil || objectField(t, response["functionResponse"], "functionResponse")["name"] != "lookup" {
 					t.Errorf("Anthropic history -> Gemini: %+v", output)
 				}
 			}
@@ -559,13 +562,8 @@ func TestAnthropicMessageHistoryAcrossUpstreams(t *testing.T) {
 		t.Fatal(err)
 	}
 	responsesItems := arrayField(t, responsesBody["input"], "input")
-	if len(responsesItems) != 4 {
-		t.Fatalf("Responses input = %+v", responsesItems)
-	}
-	reasoningItem := objectField(t, responsesItems[0], "reasoning item")
-	summary := arrayField(t, reasoningItem["summary"], "reasoning summary")
-	if reasoningItem["type"] != "reasoning" || objectField(t, summary[0], "summary part")["text"] != "look it up" {
-		t.Errorf("Anthropic thinking -> Responses reasoning item = %+v", reasoningItem)
+	if len(responsesItems) != 3 || objectField(t, responsesItems[0], "answer")["role"] != "assistant" || strings.Contains(string(responsesRaw), `"type":"reasoning"`) {
+		t.Fatalf("Responses input must preserve answer/tools without foreign reasoning: %+v", responsesItems)
 	}
 	withoutThinking := strings.Replace(inbound, `{"type":"thinking","thinking":"look it up"},`, "", 1)
 	req, err = proxy.ParseInboundRequest([]byte(withoutThinking), false)
@@ -585,8 +583,9 @@ func TestAnthropicMessageHistoryAcrossUpstreams(t *testing.T) {
 	if output["instructions"] != "use tools carefully" || len(items) != 3 || objectField(t, items[1], "call")["call_id"] != "call_1" || objectField(t, items[2], "result")["call_id"] != "call_1" || objectField(t, items[2], "result")["output"] != "found" {
 		t.Errorf("Anthropic tool round trip -> Responses = %+v", output)
 	}
-	if _, err := proxy.ParseInboundRequest([]byte(strings.Replace(inbound, `"thinking":"look it up"`, `"thinking":"look it up","signature":"opaque"`, 1)), false); err == nil {
-		t.Error("cross-protocol Anthropic signature must not be silently dropped")
+	signed, err := proxy.ParseInboundRequest([]byte(strings.Replace(inbound, `"thinking":"look it up"`, `"thinking":"look it up","signature":"opaque"`, 1)), false)
+	if err != nil || len(signed.Messages) != 2 || len(signed.Messages[0].Contents) != 2 {
+		t.Fatalf("signed private thinking must not block portable history: req=%+v err=%v", signed, err)
 	}
 }
 
@@ -628,21 +627,19 @@ func TestGeminiSignedHistoryAcrossUpstreams(t *testing.T) {
 		t.Fatal(err)
 	}
 	items := arrayField(t, output["input"], "input")
-	// user message, reasoning, assistant message, function_call, function_call_output
-	if len(items) != 5 {
+	// user message, assistant message, function_call, function_call_output
+	if len(items) != 4 {
 		t.Fatalf("Responses input = %+v", items)
 	}
-	reasoningItem := objectField(t, items[1], "reasoning item")
-	summary := arrayField(t, reasoningItem["summary"], "reasoning summary")
-	if reasoningItem["type"] != "reasoning" || objectField(t, summary[0], "summary part")["text"] != "think" {
-		t.Errorf("reasoning item = %+v", reasoningItem)
+	if strings.Contains(string(raw), `"type":"reasoning"`) || strings.Contains(string(raw), "sig-") {
+		t.Fatalf("foreign reasoning state leaked to Responses: %s", raw)
 	}
-	message := objectField(t, items[2], "assistant message")
+	message := objectField(t, items[1], "assistant message")
 	parts := arrayField(t, message["content"], "assistant content")
 	if message["role"] != "assistant" || objectField(t, parts[0], "text part")["text"] != "done" {
 		t.Errorf("assistant message = %+v", message)
 	}
-	if call := objectField(t, items[3], "function call"); call["type"] != "function_call" || call["call_id"] != "call_1" {
+	if call := objectField(t, items[2], "function call"); call["type"] != "function_call" || call["call_id"] != "call_1" {
 		t.Errorf("function call = %+v", call)
 	}
 }

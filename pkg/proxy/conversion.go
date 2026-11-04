@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -188,7 +189,29 @@ func BuildUpstreamBody(protocol string, req *NeutralRequest, exec *ResolvedExecu
 	if !ok {
 		return nil, fmt.Errorf("暂不支持的 Provider 协议: %s", protocol)
 	}
-	return adapter.buildUpstreamBody(req, exec, diag)
+	// 原生同协议请求走直通；Neutral 路径只重放可移植历史，不能把旧模型的
+	// 思考或签名冒充目标模型的原生推理状态。正文与工具轮次保持不变。
+	portable := *req
+	portable.Messages = make([]NeutralMessage, 0, len(req.Messages))
+	stripped := false
+	for _, message := range req.Messages {
+		contents := make([]NeutralContent, 0, len(message.Contents))
+		for _, content := range message.Contents {
+			if content.Kind == NeutralContentThinking && !(content.replayable && protocol == model.ProtocolOpenAIChatCompletions) {
+				stripped = true
+				continue
+			}
+			contents = append(contents, content)
+		}
+		if len(contents) > 0 {
+			message.Contents = contents
+			portable.Messages = append(portable.Messages, message)
+		}
+	}
+	if stripped {
+		diag.RecordWarning(model.DiagnosticHistoryReasoningStripped, "跨协议续聊未重放旧模型的私有思考状态，正文和工具历史已保留", protocol)
+	}
+	return adapter.buildUpstreamBody(&portable, exec, diag)
 }
 
 // NewUpstreamDecoder 按上游协议创建解码器；未知协议不再回退为 OpenAI Chat。
@@ -294,19 +317,35 @@ func ConvertStreamWithStart(
 
 	completed := false
 	failed := false
+	failStream := func(source string, err error) (*SSEMetrics, error) {
+		metrics.ResponseError = true
+		if !failed && downstreamWriteErr == nil && !errors.Is(err, context.Canceled) {
+			failed = true
+			writeFrames(encoder.Encode(NeutralChunk{Kind: NeutralChunkError, ErrMessage: err.Error(), ErrStatus: 502}))
+		}
+		if downstreamWriteErr != nil {
+			return metrics, &conversionFailure{source: "DOWNSTREAM_TRANSPORT", err: downstreamWriteErr}
+		}
+		return metrics, &conversionFailure{source: source, err: err}
+	}
+	replayObserver := newHistoryReplayObserver()
+	dataEvents, decodedEvents := 0, 0
+	sawDone := false
 	for {
-		payload, done, err := readSSEData(reader)
+		payload, event, done, err := readSSEEvent(reader)
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				break
 			}
 			var protocolErr *sseProtocolError
 			if errors.As(err, &protocolErr) {
-				return metrics, &conversionFailure{source: "UPSTREAM_PROTOCOL", err: protocolErr}
+				return failStream("UPSTREAM_PROTOCOL", protocolErr)
 			}
-			return metrics, &conversionFailure{source: "UPSTREAM_TRANSPORT", err: err}
+			return failStream("UPSTREAM_TRANSPORT", err)
 		}
+		dataEvents++
 		if done {
+			sawDone = true
 			completed = completed || adapter.doneMarkerCompletes
 			break
 		}
@@ -315,19 +354,37 @@ func ConvertStreamWithStart(
 		}
 
 		payloadBytes := []byte(payload)
+		if providerProtocol == model.ProtocolOpenAIResponses || providerProtocol == model.ProtocolAnthropicMessages {
+			var root map[string]json.RawMessage
+			if json.Unmarshal(payloadBytes, &root) == nil && root != nil {
+				_, hasType := root["type"]
+				_, hasError := root["error"]
+				// 显式 type 不覆盖；错误负载优先于 event 中的完成标记。
+				if !hasType && (hasError || (event != "" && event != "message")) {
+					if hasError {
+						event = "error"
+					}
+					root["type"], _ = json.Marshal(event)
+					payloadBytes, _ = json.Marshal(root)
+				}
+			}
+		}
 		chunks, decodeErr := decoder.Decode(payloadBytes)
 		if decodeErr != nil {
-			return metrics, &conversionFailure{source: "UPSTREAM_PROTOCOL", err: decodeErr}
+			return failStream("UPSTREAM_PROTOCOL", decodeErr)
+		}
+		if len(chunks) > 0 {
+			decodedEvents++
 		}
 		if adapter.streamCompleted(payloadBytes, chunks) {
 			completed = true
 		}
 		for _, chunk := range chunks {
+			replayObserver.Observe(chunk)
 			if chunk.Kind == NeutralChunkReasoning && downstream == DownstreamAnthropic && providerProtocol != model.ProtocolAnthropicMessages {
-				err := fmt.Errorf("无法将上游可见思考转换为可回放的 Anthropic thinking（缺少有效签名）")
-				writeFrames(encoder.Encode(NeutralChunk{Kind: NeutralChunkError, ErrMessage: err.Error(), ErrStatus: 502}))
-				metrics.ResponseError = true
-				return metrics, &conversionFailure{source: "STUDIO_ADAPTER", err: err}
+				// Anthropic thinking 必须有原生签名；省略不可回放的思考，
+				// 不因此中断后续正文或工具调用，也不伪造签名。
+				continue
 			}
 			if chunk.Kind == NeutralChunkReasoning && downstream == DownstreamGemini && providerProtocol != model.ProtocolGeminiGenerateContent {
 				chunk.Signature = nil
@@ -391,17 +448,15 @@ func ConvertStreamWithStart(
 				metrics.ResponseError = true
 				return metrics, &conversionFailure{source: "STUDIO_ADAPTER", err: errored.Failure()}
 			}
+			if chunk.Kind == NeutralChunkError {
+				return failStream("UPSTREAM_PROTOCOL", fmt.Errorf("上游返回错误事件: %s", chunk.ErrMessage))
+			}
 		}
 	}
 
-	if failed {
-		return metrics, &conversionFailure{source: "UPSTREAM_PROTOCOL", err: fmt.Errorf("上游返回错误事件")}
-	}
 	if !completed {
-		return metrics, &conversionFailure{
-			source: "UPSTREAM_PROTOCOL",
-			err:    fmt.Errorf("上游 SSE 在收到 %s 协议终止事件前结束", providerProtocol),
-		}
+		return failStream("UPSTREAM_PROTOCOL", fmt.Errorf("上游 SSE 在收到 %s 协议终止事件前结束 (data_events=%d decoded_events=%d saw_done=%t)",
+			providerProtocol, dataEvents, decodedEvents, sawDone))
 	}
 	if completed {
 		writeFrames(encoder.Finish())
@@ -420,6 +475,7 @@ func ConvertStreamWithStart(
 	metrics.LastTokenMs = lastTokenMs
 	metrics.GenerationDurationMs = totalDuration
 	fillUsageMetrics(metrics, encoder.Usage(), outputChars, totalDuration)
+	metrics.historyReplay = replayObserver.Receipt()
 	return metrics, nil
 }
 
@@ -440,17 +496,22 @@ func ConvertNonStream(
 	if err != nil {
 		return nil, nil, &conversionFailure{source: "UPSTREAM_PROTOCOL", err: err}
 	}
-	for index, chunk := range chunks {
+	replayObserver := newHistoryReplayObserver()
+	portable := make([]NeutralChunk, 0, len(chunks))
+	for _, chunk := range chunks {
+		replayObserver.Observe(chunk)
 		if chunk.Kind == NeutralChunkError {
 			return nil, nil, &conversionFailure{source: "UPSTREAM_PROTOCOL", err: fmt.Errorf("上游响应异常: %s", chunk.ErrMessage)}
 		}
 		if chunk.Kind == NeutralChunkReasoning && downstream == DownstreamAnthropic && providerProtocol != model.ProtocolAnthropicMessages {
-			return nil, nil, &conversionFailure{source: "STUDIO_ADAPTER", err: fmt.Errorf("无法将上游可见思考转换为可回放的 Anthropic thinking（缺少有效签名）")}
+			continue
 		}
 		if chunk.Kind == NeutralChunkReasoning && downstream == DownstreamGemini && providerProtocol != model.ProtocolGeminiGenerateContent {
-			chunks[index].Signature = nil
+			chunk.Signature = nil
 		}
+		portable = append(portable, chunk)
 	}
+	chunks = portable
 	// 只发布解码得到的上游元数据，不能使用编码阶段的 requested-model 回退值。
 	for _, chunk := range chunks {
 		if chunk.Kind == NeutralChunkMetadata && chunk.ModelID != "" {
@@ -462,6 +523,7 @@ func ConvertNonStream(
 	if err != nil {
 		return nil, nil, &conversionFailure{source: "STUDIO_ADAPTER", err: err}
 	}
+	metrics.historyReplay = replayObserver.Receipt()
 	return payload, metrics, nil
 }
 
@@ -873,6 +935,12 @@ func (e *sseProtocolError) Error() string { return e.message }
 //
 // done=true 表示收到 `[DONE]` 终止标记。
 func readSSEData(reader *bufio.Reader) (payload string, done bool, err error) {
+	payload, _, done, err = readSSEEvent(reader)
+	return
+}
+
+// readSSEEvent 同时保留事件名；事件名与 data 共用单行及单事件大小限制。
+func readSSEEvent(reader *bufio.Reader) (payload, event string, done bool, err error) {
 	var eventBytes int
 	var data strings.Builder
 	hasData := false
@@ -881,22 +949,27 @@ func readSSEData(reader *bufio.Reader) (payload string, done bool, err error) {
 		if readErr != nil {
 			if errors.Is(readErr, io.EOF) && hasData {
 				payload = data.String()
-				return payload, payload == "[DONE]", nil
+				return payload, event, payload == "[DONE]", nil
 			}
-			return "", false, readErr
+			return "", "", false, readErr
 		}
 		if line == "" {
 			if hasData {
 				payload = data.String()
-				return payload, payload == "[DONE]", nil
+				return payload, event, payload == "[DONE]", nil
 			}
+			event = ""
 			eventBytes = 0
 			continue
 		}
 		if len(line)+1 > maxSSEEventBytes-eventBytes {
-			return "", false, &sseProtocolError{message: fmt.Sprintf("SSE 单事件超过 %d 字节上限", maxSSEEventBytes)}
+			return "", "", false, &sseProtocolError{message: fmt.Sprintf("SSE 单事件超过 %d 字节上限", maxSSEEventBytes)}
 		}
 		eventBytes += len(line) + 1
+		if strings.HasPrefix(line, "event:") {
+			event = strings.TrimPrefix(strings.TrimPrefix(line, "event:"), " ")
+			continue
+		}
 		if !strings.HasPrefix(line, "data:") {
 			continue
 		}

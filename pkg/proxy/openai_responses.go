@@ -42,7 +42,15 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 	if len(d.toolItems) > 1024 || len(d.reasoningSeen) > 1024 {
 		return nil, fmt.Errorf("Responses 流中未收尾的工具或思考分段过多")
 	}
+	if _, ok := root["choices"].([]any); ok {
+		return nil, fmt.Errorf("Responses 协议形状不匹配: 收到 Chat Completions choices")
+	}
 	eventType := stringValue(root, "type")
+	if _, hasType := root["type"]; !hasType {
+		if _, ok := mapValue(root, "error"); ok {
+			eventType = "error"
+		}
+	}
 	chunks := make([]NeutralChunk, 0, 3)
 
 	switch eventType {

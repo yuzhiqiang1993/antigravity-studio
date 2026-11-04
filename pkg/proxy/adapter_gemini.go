@@ -30,9 +30,17 @@ func BuildGeminiRequestBody(req *NeutralRequest, exec *ResolvedExecution) ([]byt
 		if err != nil {
 			return nil, err
 		}
-		if encoded != nil {
-			contents = append(contents, encoded)
+		if encoded == nil {
+			continue
 		}
+		if len(contents) > 0 {
+			last := contents[len(contents)-1].(map[string]any)
+			if last["role"] == encoded["role"] {
+				last["parts"] = append(last["parts"].([]any), encoded["parts"].([]any)...)
+				continue
+			}
+		}
+		contents = append(contents, encoded)
 	}
 
 	body := map[string]any{"contents": contents}
@@ -101,27 +109,6 @@ func BuildGeminiRequestBody(req *NeutralRequest, exec *ResolvedExecution) ([]byt
 
 // encodeGeminiMessage 编码单条消息为 Gemini contents 元素。
 func encodeGeminiMessage(message NeutralMessage) (map[string]any, error) {
-	// 工具结果：Gemini 用 user 角色的 functionResponse 表达
-	if result := firstToolResult(message.Contents); result != nil {
-		if result.ToolName == "" {
-			return nil, fmt.Errorf("Gemini functionResponse 缺少可关联的工具名称")
-		}
-		response := map[string]any{}
-		if result.Text != "" {
-			if err := json.Unmarshal([]byte(result.Text), &response); err != nil {
-				response = map[string]any{"result": result.Text}
-			}
-		}
-		functionResponse := map[string]any{"name": result.ToolName, "response": response}
-		if result.ToolCallID != "" {
-			functionResponse["id"] = result.ToolCallID
-		}
-		return map[string]any{
-			"role":  "user",
-			"parts": []any{map[string]any{"functionResponse": functionResponse}},
-		}, nil
-	}
-
 	role := "user"
 	if message.Role == NeutralRoleAssistant {
 		role = "model"
@@ -148,6 +135,22 @@ func encodeGeminiMessage(message NeutralMessage) (map[string]any, error) {
 			parts = append(parts, map[string]any{
 				"inlineData": map[string]any{"mimeType": content.MimeType, "data": content.Data},
 			})
+		case NeutralContentToolResult:
+			if content.ToolName == "" {
+				return nil, fmt.Errorf("Gemini functionResponse 缺少可关联的工具名称")
+			}
+			response := map[string]any{}
+			if content.Text != "" {
+				if err := json.Unmarshal([]byte(content.Text), &response); err != nil {
+					response = map[string]any{"result": content.Text}
+				}
+			}
+			functionResponse := map[string]any{"name": content.ToolName, "response": response}
+			if content.ToolCallID != "" {
+				functionResponse["id"] = content.ToolCallID
+			}
+			role = "user"
+			parts = append(parts, map[string]any{"functionResponse": functionResponse})
 		case NeutralContentToolCall:
 			args := map[string]any{}
 			if content.Arguments != "" {
