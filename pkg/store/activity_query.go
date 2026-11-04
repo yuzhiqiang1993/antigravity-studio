@@ -9,6 +9,14 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
+// HTTP 状态码保留上游原值，流读取等终态错误通过错误字段判定。
+const (
+	activityHasErrorSQL = "(coalesce(error_source, '') <> '' OR coalesce(error_message, '') <> '')"
+	activitySuccessSQL  = "(status_code >= 200 AND status_code < 400 AND NOT " + activityHasErrorSQL + ")"
+	activityFailedSQL   = "(status_code >= 400 OR " + activityHasErrorSQL + ")"
+	activityPendingSQL  = "((status_code = 0 OR status_code IS NULL) AND NOT " + activityHasErrorSQL + ")"
+)
+
 const fullActivityLogColumns = `
 	id, timestamp, method, path, status_code, duration_ms,
 	first_token_ms, first_text_ms, last_token_ms, generation_duration_ms, tokens_per_second, time_per_output_token_ms,
@@ -411,13 +419,11 @@ func buildActivityWhereInternal(
 			for _, st := range filter.Statuses {
 				switch st {
 				case "success":
-					// 成功含 3xx（1:1 对齐 CMP ActivityStatusKind.SUCCESS）
-					bands = append(bands, "(status_code >= 200 AND status_code < 400)")
+					bands = append(bands, activitySuccessSQL)
 				case "failed":
-					bands = append(bands, "(status_code >= 400)")
+					bands = append(bands, activityFailedSQL)
 				case "pending":
-					// 在途：尚未回填状态码（1:1 对齐 CMP ActivityStatusKind.PENDING）
-					bands = append(bands, "(status_code = 0 OR status_code IS NULL)")
+					bands = append(bands, activityPendingSQL)
 				case "retried":
 					// 重试：发生过重试（1:1 对齐 CMP ActivityStatusKind.RETRIED，与状态码正交）
 					bands = append(bands, "(retry_count > 0)")
@@ -477,11 +483,11 @@ func (s *ActivityStore) QueryLogsMulti(
 
 	// 1. 统计筛选范围内（不受状态过滤截断，确保全部/异常总数基线稳定）的 6 大 KPI。
 	//    口径对齐 CMP `calculateActivityStatistics`：
-	//    - 首字/耗时/速率只取成功请求（2xx–3xx）；
+	//    - 首字/耗时/速率只取成功请求（2xx–3xx 且无终态错误）；
 	//    - 生成速率要求 Version 5 且无不可测原因，另给 E2E 回退；
 	//    - 缓存命中率分母 = 输入 + 缓存读取 + 缓存写入。
 	//    *Samples 为 0 时前端展示“--”，不能用 0 冒充真实测量值。
-	const success = "status_code >= 200 and status_code < 400"
+	const success = activitySuccessSQL
 	const tpsEligible = success + " and tokens_per_second > 0 and speed_metrics_version = 5 and speed_unmeasurable_reason is null"
 	const e2eEligible = success + " and output_tokens > 0 and duration_ms > 0"
 	const ttftEligible = success + " and first_token_ms > 0"
@@ -489,7 +495,7 @@ func (s *ActivityStore) QueryLogsMulti(
 	const cacheEligible = "input_tokens >= 0 and cache_read_tokens >= 0 and coalesce(cache_write_tokens, 0) >= 0"
 
 	statsQuery := fmt.Sprintf(`SELECT count(*),
-	                      coalesce(count(case when status_code >= 400 then 1 end), 0),
+	                      coalesce(count(case when %s then 1 end), 0),
 	                      coalesce(avg(case when %s then first_token_ms end), 0),
 	                      coalesce(count(case when %s then 1 end), 0),
 	                      coalesce(avg(case when %s then tokens_per_second end), 0),
@@ -502,7 +508,7 @@ func (s *ActivityStore) QueryLogsMulti(
 	                        nullif(sum(case when %s then coalesce(input_tokens, 0) + cache_read_tokens + coalesce(cache_write_tokens, 0) end), 0), 0),
 	                      coalesce(count(case when %s then 1 end), 0)
 	               FROM activity_logs%s`,
-		ttftEligible, ttftEligible, tpsEligible, tpsEligible, e2eEligible, e2eEligible,
+		activityFailedSQL, ttftEligible, ttftEligible, tpsEligible, tpsEligible, e2eEligible, e2eEligible,
 		durationEligible, durationEligible, cacheEligible, cacheEligible, cacheEligible, statsWhereSQL)
 	var total, failed int
 	var avgFirstToken, avgTps, avgE2E, avgDuration, cacheHitRate float64
@@ -585,7 +591,7 @@ func (s *ActivityStore) QueryLogsMulti(
 
 // GetTodayStats 获取今日请求量与今日有效会话的平均耗时。
 //
-// 耗时统计口径对齐 QueryLogsMulti / ActivityStatistics（status_code >= 200 AND status_code < 400 AND duration_ms > 0），
+// 耗时统计口径对齐 QueryLogsMulti / ActivityStatistics（2xx–3xx、无终态错误且 duration_ms > 0），
 // 真实反映成功会话从发出到完整完成的耗时，排除报错与限流中断造成的瞬间短时延干扰。
 func (s *ActivityStore) GetTodayStats() (todayRequests int64, avgLatencySec float64, err error) {
 	now := time.Now()
@@ -594,7 +600,7 @@ func (s *ActivityStore) GetTodayStats() (todayRequests int64, avgLatencySec floa
 		return
 	}
 	var avgMs float64
-	if err = s.db.QueryRow(`SELECT coalesce(avg(duration_ms), 0) FROM activity_logs WHERE timestamp >= ? AND status_code >= 200 AND status_code < 400 AND duration_ms > 0`, startOfDay).Scan(&avgMs); err != nil {
+	if err = s.db.QueryRow(`SELECT coalesce(avg(duration_ms), 0) FROM activity_logs WHERE timestamp >= ? AND `+activitySuccessSQL+` AND duration_ms > 0`, startOfDay).Scan(&avgMs); err != nil {
 		return
 	}
 	avgLatencySec = avgMs / 1000.0
@@ -670,12 +676,12 @@ func (s *ActivityStore) ActivityFilterFacetsForQuery(limit int, query *model.Act
 		}
 	}
 
-	// 状态码分档：成功（2xx–3xx）/ 失败（4xx–5xx）/ 在途 / 有重试。
+	// 与状态筛选共用终态判断；重试仍与成功/失败/在途正交。
 	var success, failed, pending, retried int64
 	if err := s.db.QueryRow(`SELECT
-		coalesce(sum(case when status_code >= 200 and status_code < 400 then 1 else 0 end), 0),
-		coalesce(sum(case when status_code >= 400 then 1 else 0 end), 0),
-		coalesce(sum(case when status_code = 0 or status_code is null then 1 else 0 end), 0),
+		coalesce(sum(case when `+activitySuccessSQL+` then 1 else 0 end), 0),
+		coalesce(sum(case when `+activityFailedSQL+` then 1 else 0 end), 0),
+		coalesce(sum(case when `+activityPendingSQL+` then 1 else 0 end), 0),
 		coalesce(sum(case when retry_count > 0 then 1 else 0 end), 0)
 		FROM activity_logs`+whereSQL, args...).Scan(&success, &failed, &pending, &retried); err != nil {
 		return facets, fmt.Errorf("查询日志状态计数失败: %w", err)

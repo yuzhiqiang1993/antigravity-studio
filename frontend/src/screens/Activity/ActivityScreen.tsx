@@ -777,21 +777,26 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
             const tokenTotal = activityTotalTokens(log);
             const cost = activityCost(log, language === 'en-US');
 
-            // 状态语义 1:1 对齐 CMP ActivityLogRow，适配主题系统
+            // HTTP 成功不代表响应体完整；保留状态码，同时体现终态错误。
             const code = log.status_code || 0;
+            const hasError = Boolean(log.error_source || log.error_message);
             const isCancelled = log.error_source === 'REQUEST_CANCELLED';
-            const isZero = code === 0 && !isCancelled;
+            const isZero = code === 0 && !hasError;
+            const isBodyError = code < 400 && hasError;
+            const isError = code >= 500 || isBodyError;
             const statusClass = isCancelled
               ? 'bg-[var(--md-sys-color-surface-variant)] text-[var(--studio-text-secondary)] border-[var(--md-sys-color-outline-variant)]'
               : isZero
                 ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_35%,var(--md-sys-color-surface))] text-[var(--studio-text-accent)] border-[color-mix(in_srgb,var(--md-sys-color-primary)_40%,transparent)]'
-                : code < 300
-                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800/80'
-                  : code < 500
-                    ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300 border-amber-300 dark:border-amber-800/80'
-                    : 'bg-[color-mix(in_srgb,var(--md-sys-color-error-container)_45%,var(--md-sys-color-surface))] text-[var(--md-sys-color-error)] border-[color-mix(in_srgb,var(--md-sys-color-error)_45%,transparent)]';
+                : isError
+                  ? 'bg-[color-mix(in_srgb,var(--md-sys-color-error-container)_45%,var(--md-sys-color-surface))] text-[var(--md-sys-color-error)] border-[color-mix(in_srgb,var(--md-sys-color-error)_45%,transparent)]'
+                  : code < 300
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800/80'
+                    : 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300 border-amber-300 dark:border-amber-800/80';
             const en = language === 'en-US';
-            const statusText = isZero ? (en ? 'Pending' : '请求中') : isCancelled ? (en ? 'Cancelled' : '请求已取消') : String(code);
+            const statusText = isZero ? (en ? 'Pending' : '请求中')
+              : isCancelled ? (en ? 'Cancelled' : '请求已取消')
+                : isBodyError ? `${s.activityStatusFailed}${code > 0 ? ` (${code})` : ''}` : String(code);
 
             const strategyBadge = resolveStrategyBadge(log.routing_strategy, log.is_relayed, {
               relay: s.accountsPoolStrategyRelay || (s as any).activityStrategyRelay,
@@ -912,11 +917,11 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                               ? 'bg-slate-400 dark:bg-slate-500'
                               : isZero
                                 ? 'bg-current animate-pulse'
-                                : code < 300
-                                  ? 'bg-emerald-500 dark:bg-emerald-400'
-                                  : code < 500
-                                    ? 'bg-amber-500 dark:bg-amber-400'
-                                    : 'bg-rose-500 dark:bg-rose-400'
+                                : isError
+                                  ? 'bg-rose-500 dark:bg-rose-400'
+                                  : code < 300
+                                    ? 'bg-emerald-500 dark:bg-emerald-400'
+                                    : 'bg-amber-500 dark:bg-amber-400'
                           }`}
                         />
                         {statusText}

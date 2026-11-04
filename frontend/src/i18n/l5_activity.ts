@@ -47,7 +47,7 @@ export const L5_ACTIVITY_ZH = {
   activityMetricTps: '输出速率',
   activityMetricDuration: '会话耗时',
   activityMetricCacheHit: '缓存命中率',
-  activityMetricFailedFilterTitle: '点击筛选失败请求 (4xx / 5xx)',
+  activityMetricFailedFilterTitle: '点击筛选失败请求（含响应中断）',
   activityMetricTotalFilterTitle: '点击查看全部请求',
   activityMetricLatencyDrillTitle: '点击查看模型延迟统计下钻',
 
@@ -173,7 +173,7 @@ export const L5_ACTIVITY_EN = {
   activityMetricTps: 'Throughput',
   activityMetricDuration: 'Avg Duration',
   activityMetricCacheHit: 'Cache Hit Rate',
-  activityMetricFailedFilterTitle: 'Click to filter failed requests (4xx / 5xx)',
+  activityMetricFailedFilterTitle: 'Click to filter failed requests (including interrupted responses)',
   activityMetricTotalFilterTitle: 'Click to view all requests',
   activityMetricLatencyDrillTitle: 'Click to open model latency drill-down',
 

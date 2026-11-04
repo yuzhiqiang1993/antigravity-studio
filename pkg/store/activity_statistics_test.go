@@ -9,7 +9,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-// 统计口径必须只取成功请求（2xx–3xx）作为首字/耗时/速率样本；
+// 统计口径必须只取成功请求（2xx–3xx 且无终态错误）作为首字/耗时/速率样本；
 // 生成速率要求 Version 5 且无不可测原因；缓存命中率分母包含缓存写入。
 func TestQueryLogsStatisticsUseSuccessfulSamples(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
@@ -21,6 +21,7 @@ func TestQueryLogsStatisticsUseSuccessfulSamples(t *testing.T) {
 	intPtr := func(value int) *int { return &value }
 	int64Ptr := func(value int64) *int64 { return &value }
 	floatPtr := func(value float64) *float64 { return &value }
+	strPtr := func(value string) *string { return &value }
 	version5, version4 := 5, 4
 
 	now := time.Now()
@@ -41,6 +42,7 @@ func TestQueryLogsStatisticsUseSuccessfulSamples(t *testing.T) {
 	b := base("redirect-success", 302, 1000)
 	b.InputTokens, b.OutputTokens = intPtr(50), intPtr(50)
 	b.CacheReadTokens, b.CacheWriteTokens = intPtr(0), intPtr(0)
+	b.ErrorSource, b.ErrorMessage = strPtr(""), strPtr("")
 
 	c := base("failed", 500, 9000)
 	c.FirstTokenMs, c.TokensPerSecond, c.SpeedMetricsVersion = int64Ptr(9000), floatPtr(900), &version5
@@ -52,7 +54,15 @@ func TestQueryLogsStatisticsUseSuccessfulSamples(t *testing.T) {
 	d.FirstTokenMs, d.TokensPerSecond, d.SpeedMetricsVersion = int64Ptr(0), floatPtr(99), &version4
 	d.OutputTokens = intPtr(60)
 
-	for _, item := range []*model.ActivityLog{&a, &b, &c, &d} {
+	// HTTP 200 后读流失败：仅错误来源非空也应排除性能样本，缓存消耗仍保留。
+	e := base("stream-read-failed", 200, 100)
+	e.IsOfficialPassthrough = true
+	e.ErrorSource, e.ErrorMessage = strPtr("UPSTREAM_TRANSPORT"), strPtr("")
+	e.FirstTokenMs, e.TokensPerSecond, e.SpeedMetricsVersion = int64Ptr(10), floatPtr(900), &version5
+	e.InputTokens, e.OutputTokens = intPtr(25), intPtr(20)
+	e.CacheReadTokens, e.CacheWriteTokens = intPtr(50), intPtr(25)
+
+	for _, item := range []*model.ActivityLog{&a, &b, &c, &d, &e} {
 		writer.Enqueue(item, nil)
 	}
 	if err := writer.Close(); err != nil {
@@ -71,8 +81,8 @@ func TestQueryLogsStatisticsUseSuccessfulSamples(t *testing.T) {
 	}
 	stats := page.Statistics
 
-	if stats.TotalCount != 4 || stats.FailedCount != 1 {
-		t.Fatalf("total/failed = %d/%d, want 4/1", stats.TotalCount, stats.FailedCount)
+	if stats.TotalCount != 5 || stats.FailedCount != 2 {
+		t.Fatalf("total/failed = %d/%d, want 5/2", stats.TotalCount, stats.FailedCount)
 	}
 	if stats.FirstTokenSamples != 1 || stats.AverageFirstTokenMs != 500 {
 		t.Fatalf("ttft samples/avg = %d/%v, want 1/500", stats.FirstTokenSamples, stats.AverageFirstTokenMs)
@@ -86,8 +96,23 @@ func TestQueryLogsStatisticsUseSuccessfulSamples(t *testing.T) {
 	if stats.DurationSamples != 3 || math.Abs(stats.AverageDuration-2000) > 0.001 {
 		t.Fatalf("duration samples/avg = %d/%v, want 3/2000", stats.DurationSamples, stats.AverageDuration)
 	}
-	if stats.CacheSamples != 3 || math.Abs(stats.CacheHitRate-400.0/950.0*100) > 0.01 {
-		t.Fatalf("cache samples/rate = %d/%v, want 3/%v", stats.CacheSamples, stats.CacheHitRate, 400.0/950.0*100)
+	if stats.CacheSamples != 4 || math.Abs(stats.CacheHitRate-450.0/1050.0*100) > 0.01 {
+		t.Fatalf("cache samples/rate = %d/%v, want 4/%v", stats.CacheSamples, stats.CacheHitRate, 450.0/1050.0*100)
+	}
+	for _, tc := range []struct {
+		status string
+		want   int
+	}{
+		{"success", 3},
+		{"failed", 2},
+	} {
+		filtered, err := reader.QueryLogsMulti(1, 20, "", "", 0, &model.ActivityLogFilter{Statuses: []string{tc.status}})
+		if err != nil {
+			t.Fatalf("query %s: %v", tc.status, err)
+		}
+		if filtered.Total != tc.want {
+			t.Fatalf("%s total = %d, want %d", tc.status, filtered.Total, tc.want)
+		}
 	}
 }
 
@@ -109,29 +134,30 @@ func TestGetModelLatencyOverviewMatchesOverallStatistics(t *testing.T) {
 
 	// 模型 1：两条成功请求
 	l1 := model.ActivityLog{
-		ID: "m1-req-1", Timestamp: now.Add(-2 * time.Minute).UnixMilli(),
+		ID: "m1-req-1", Timestamp: now.UnixMilli(),
 		Method: "POST", Path: "/v1/chat/completions", StatusCode: 200, DurationMs: 2000,
 		FirstTokenMs: int64Ptr(400), TokensPerSecond: floatPtr(50), SpeedMetricsVersion: &version5,
 		ModelID: strPtr(m1),
 	}
 	l2 := model.ActivityLog{
-		ID: "m1-req-2", Timestamp: now.Add(-time.Minute).UnixMilli(),
+		ID: "m1-req-2", Timestamp: now.UnixMilli(),
 		Method: "POST", Path: "/v1/chat/completions", StatusCode: 200, DurationMs: 4000,
 		FirstTokenMs: int64Ptr(600), TokensPerSecond: floatPtr(70), SpeedMetricsVersion: &version5,
 		ModelID: strPtr(m1),
 	}
-	// 模型 2：一条成功，一条失败
+	// 模型 2：一条成功，一条 HTTP 200 但仅错误消息非空的失败请求。
 	l3 := model.ActivityLog{
-		ID: "m2-req-1", Timestamp: now.Add(-30 * time.Second).UnixMilli(),
+		ID: "m2-req-1", Timestamp: now.UnixMilli(),
 		Method: "POST", Path: "/v1/chat/completions", StatusCode: 200, DurationMs: 3000,
 		FirstTokenMs: int64Ptr(800), TokensPerSecond: floatPtr(30), SpeedMetricsVersion: &version5,
 		ModelID: strPtr(m2),
 	}
 	l4 := model.ActivityLog{
 		ID: "m2-req-2", Timestamp: now.UnixMilli(),
-		Method: "POST", Path: "/v1/chat/completions", StatusCode: 500, DurationMs: 5000,
+		Method: "POST", Path: "/v1/chat/completions", StatusCode: 200, DurationMs: 5000,
 		FirstTokenMs: int64Ptr(5000), TokensPerSecond: floatPtr(10), SpeedMetricsVersion: &version5,
-		ModelID: strPtr(m2),
+		ModelID: strPtr(m2), IsOfficialPassthrough: true,
+		ErrorMessage: strPtr("unexpected EOF"),
 	}
 
 	for _, item := range []*model.ActivityLog{&l1, &l2, &l3, &l4} {
@@ -158,6 +184,15 @@ func TestGetModelLatencyOverviewMatchesOverallStatistics(t *testing.T) {
 	overview, err := reader.GetModelLatencyOverview(model.ActivityLogFilter{})
 	if err != nil {
 		t.Fatalf("get model latency overview: %v", err)
+	}
+
+	// 今日 Overview 与模型统计使用同一成功耗时口径。
+	todayRequests, avgLatencySec, err := reader.GetTodayStats()
+	if err != nil {
+		t.Fatalf("get today stats: %v", err)
+	}
+	if todayRequests != 4 || math.Abs(avgLatencySec-3) > 0.001 {
+		t.Errorf("today requests/avg = %d/%v, want 4/3s", todayRequests, avgLatencySec)
 	}
 
 	// 3. 验证整体汇总与主界面 KPI 严格对齐

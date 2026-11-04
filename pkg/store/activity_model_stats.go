@@ -40,7 +40,7 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 	querySQL := fmt.Sprintf(`SELECT
 		coalesce(model_id, ''),
 		coalesce(model_identity_json, ''),
-		coalesce(status_code, 0),
+		coalesce(%s, 0),
 		coalesce(first_token_ms, 0),
 		coalesce(duration_ms, 0),
 		coalesce(tokens_per_second, 0),
@@ -48,7 +48,7 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 		coalesce(speed_unmeasurable_reason, ''),
 		coalesce(max_chunk_gap_ms, 0),
 		coalesce(stall_count, 0)
-	FROM activity_logs%s`, whereSQL)
+	FROM activity_logs%s`, activitySuccessSQL, whereSQL)
 
 	rows, err := s.db.Query(querySQL, args...)
 	if err != nil {
@@ -59,7 +59,7 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 	type rawRow struct {
 		modelID                 string
 		modelIdentityJSON       string
-		statusCode              int
+		isSuccess               bool
 		firstTokenMs            int64
 		durationMs              int64
 		tokensPerSecond         float64
@@ -94,7 +94,7 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 		if err := rows.Scan(
 			&r.modelID,
 			&r.modelIdentityJSON,
-			&r.statusCode,
+			&r.isSuccess,
 			&r.firstTokenMs,
 			&r.durationMs,
 			&r.tokensPerSecond,
@@ -123,9 +123,8 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 		}
 
 		b.totalRequests++
-		isSuccess := r.statusCode >= 200 && r.statusCode < 400
 
-		if isSuccess {
+		if r.isSuccess {
 			if r.durationMs > 0 {
 				b.completedCount++
 				b.durationList = append(b.durationList, r.durationMs)
