@@ -21,7 +21,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-// 连接池与超时常量（1:1 对齐 `StudioHttpClientFactory` 的共享池参数）。
+// 连接池与超时常量（池参数沿用 `StudioHttpClientFactory` 的共享池设置）。
 const (
 	// ScopedPoolMaxIdleConns 专有连接池最大空闲连接数。
 	ScopedPoolMaxIdleConns = 32
@@ -34,8 +34,9 @@ const (
 
 	// ConnectTimeout 连接超时，api 与 gateway 一致。
 	ConnectTimeout = 15 * time.Second
-	// APITimeout 短请求总超时（含读取）。
-	APITimeout = 20 * time.Second
+	// APITimeout 控制面与短任务的单次请求总超时（含连接及读取）。
+	// 与额度抓取和筛查的 30 秒预算一致；调用方 Context 仍可设置更短的截止时间。
+	APITimeout = 30 * time.Second
 	// GatewayTimeout 长流式请求总超时。
 	GatewayTimeout = 900 * time.Second
 )
