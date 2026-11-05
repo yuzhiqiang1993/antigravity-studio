@@ -1733,3 +1733,73 @@ func TestProxyPricingCatalogAndSessionResolver(t *testing.T) {
 		t.Fatalf("resolveParentSessionID default after reset failed: got %q, want 'parent-123'", got)
 	}
 }
+
+func TestOfficialReactive413StripsHistoricalUserInlineMediaOnly(t *testing.T) {
+	largeB64Old := strings.Repeat("A", 8192)
+	largeB64Model := strings.Repeat("M", 8192)
+	largeB64Latest := strings.Repeat("Z", 8192)
+
+	var attempts atomic.Int32
+	var secondAttemptBody string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := attempts.Add(1)
+		raw, _ := io.ReadAll(r.Body)
+		bodyStr := string(raw)
+		if n == 1 {
+			if !strings.Contains(bodyStr, largeB64Old) {
+				t.Errorf("first attempt unexpectedly modified body before 413")
+			}
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			_, _ = io.WriteString(w, `{"error":{"code":413,"message":"Request Entity Too Large"}}`)
+			return
+		}
+		secondAttemptBody = bodyStr
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `{"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"recovered"}]}}]}}`)
+	}))
+	defer upstream.Close()
+	t.Setenv("ANTIGRAVITY_CLOUD_CODE_URL", upstream.URL)
+
+	srv := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+	srv.httpClient = upstream.Client()
+
+	reqBody := fmt.Sprintf(`{
+		"model":"claude-sonnet-4",
+		"request":{
+			"contents":[
+				{"role":"user","parts":[{"text":"step 1"},{"inlineData":{"mimeType":"image/png","data":%q}}]},
+				{"role":"model","parts":[{"text":"thinking","thought":true,"thoughtSignature":"sig-keep-123"},{"inlineData":{"mimeType":"image/png","data":%q}}]},
+				{"role":"user","parts":[{"text":"latest turn"},{"inlineData":{"mimeType":"image/png","data":%q}}]}
+			]
+		}
+	}`, largeB64Old, largeB64Model, largeB64Latest)
+
+	req := httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", strings.NewReader(reqBody))
+	req.Header.Set("Authorization", "Bearer primary-token")
+	recorder := httptest.NewRecorder()
+	srv.handleOfficialRequest(recorder, req)
+
+	respBytes := recorder.Body.String()
+	if recorder.Code != http.StatusOK || !strings.Contains(respBytes, "recovered") {
+		t.Fatalf("status=%d body=%s", recorder.Code, respBytes)
+	}
+	if got := attempts.Load(); got != 2 {
+		t.Fatalf("attempts = %d, want 2", got)
+	}
+	// 1. 早期 user 轮次的大体积 inlineData 已被剥离并替换为文本说明
+	if strings.Contains(secondAttemptBody, largeB64Old) {
+		t.Fatalf("historical user inlineData was not stripped on 413 retry")
+	}
+	if !strings.Contains(secondAttemptBody, "Historical inline media (image/png) omitted") {
+		t.Fatalf("omission placeholder missing in retry body: %s", secondAttemptBody)
+	}
+	// 2. model 轮次的 thoughtSignature 与 inlineData 严禁被改动
+	if !strings.Contains(secondAttemptBody, "sig-keep-123") || !strings.Contains(secondAttemptBody, largeB64Model) {
+		t.Fatalf("model turn was altered during 413 strip")
+	}
+	// 3. 最新 user 轮次的 inlineData 保持完好
+	if !strings.Contains(secondAttemptBody, largeB64Latest) {
+		t.Fatalf("latest user turn inlineData was unexpectedly stripped")
+	}
+}

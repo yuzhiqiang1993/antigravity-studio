@@ -546,3 +546,51 @@ func TestBYOKAdaptiveStripUnsupportedOptionalParameters(t *testing.T) {
 		t.Fatalf("upstream calls after second request = %d, want 3", got)
 	}
 }
+
+func TestBYOKReactive413StripsHistoricalInlineMedia(t *testing.T) {
+	oldImage := "data:image/png;base64," + strings.Repeat("B", 8192)
+	latestImage := "data:image/png;base64," + strings.Repeat("L", 8192)
+
+	var calls atomic.Int32
+	var retryRaw string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		b, _ := io.ReadAll(r.Body)
+		if n == 1 {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			_, _ = io.WriteString(w, `{"error":{"message":"Request Entity Too Large"}}`)
+			return
+		}
+		retryRaw = string(b)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"model":"provider-model","choices":[{"message":{"role":"assistant","content":"byok-413-ok"},"finish_reason":"stop"}]}`)
+	}))
+	defer upstream.Close()
+
+	cfgStore, _, _, server := newSandboxServer(t)
+	configureProvider(t, cfgStore, model.ProtocolOpenAIChatCompletions, upstream.URL, "provider-model")
+	port := startProxy(t, server)
+
+	reqPayload := fmt.Sprintf(`{
+		"model":"studio-custom-model",
+		"messages":[
+			{"role":"user","content":[{"type":"text","text":"old"},{"type":"image_url","image_url":{"url":%q}}]},
+			{"role":"assistant","content":"ack"},
+			{"role":"user","content":[{"type":"text","text":"new"},{"type":"image_url","image_url":{"url":%q}}]}
+		]
+	}`, oldImage, latestImage)
+
+	resp, raw := requestJSON(t, http.MethodPost, proxyURL(port, "/v1/chat/completions"), reqPayload, nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), "byok-413-ok") {
+		t.Fatalf("status=%d body=%s", resp.StatusCode, raw)
+	}
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("upstream calls = %d, want 2", got)
+	}
+	if strings.Contains(retryRaw, oldImage) {
+		t.Fatalf("old inline image was not stripped on BYOK 413 retry")
+	}
+	if !strings.Contains(retryRaw, latestImage) {
+		t.Fatalf("latest inline image was unexpectedly stripped on BYOK 413 retry")
+	}
+}

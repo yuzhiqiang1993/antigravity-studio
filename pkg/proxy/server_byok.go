@@ -621,6 +621,22 @@ func (s *Server) forwardBYOK(
 		return statusCode, nil
 	}
 
+	// 当上游返回 413（或 400 请求体体积超限）时，被动剥离早期历史轮次的内联媒体并原地重试一次。
+	if isPayloadTooLargeResponse(upstreamResp) {
+		if strippedBody, strippedCount := tryStripHistoricalInlineMedia(upstreamBody); strippedCount > 0 {
+			log.Printf("[ProxyServer] BYOK 上游返回 %d 请求体超限，已剥离 %d 处历史内联媒体 (%d -> %d bytes) 并重试 provider=%s model=%s",
+				upstreamResp.StatusCode, strippedCount, len(upstreamBody), len(strippedBody), route.Provider.Name, exec.TargetUpstreamModelID)
+			retryResp, retryReqErr, retryTransportErr := sendUpstream(strippedBody)
+			if retryReqErr == nil && retryTransportErr == nil && retryResp != nil {
+				_ = upstreamResp.Body.Close()
+				upstreamResp = retryResp
+				upstreamBody = strippedBody
+			} else if retryResp != nil {
+				_ = retryResp.Body.Close()
+			}
+		}
+	}
+
 	// 当上游返回 400 / 422 且明确指认拒绝了某个可选参数（如 reasoning_effort / temperature 等）时，
 	// 记录到缓存、自动剥离该参数并原地重试一次。
 	if upstreamResp.StatusCode == http.StatusBadRequest || upstreamResp.StatusCode == http.StatusUnprocessableEntity {
