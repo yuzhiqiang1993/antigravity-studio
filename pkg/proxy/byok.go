@@ -248,10 +248,38 @@ var officialImageKeywords = []string{
 	"doubao-image", "wanx",
 }
 
-// modalityKeys 输出模态字段的候选键（1:1 对齐 CMP readOutputModalities）。
-var modalityKeys = []string{
-	"responseModalities", "response_modalities",
-	"outputModalities", "output_modalities",
+type modalityFieldSet struct {
+	ResponseModalities      any `json:"responseModalities"`
+	ResponseModalitiesSnake any `json:"response_modalities"`
+	OutputModalities        any `json:"outputModalities"`
+	OutputModalitiesSnake   any `json:"output_modalities"`
+}
+
+func (m *modalityFieldSet) firstPresent() (any, bool) {
+	if m == nil {
+		return nil, false
+	}
+	for _, v := range []any{
+		m.ResponseModalities,
+		m.ResponseModalitiesSnake,
+		m.OutputModalities,
+		m.OutputModalitiesSnake,
+	} {
+		if v != nil {
+			return v, true
+		}
+	}
+	return nil, false
+}
+
+type modalityContainer struct {
+	modalityFieldSet
+	GenerationConfig *modalityFieldSet `json:"generationConfig"`
+}
+
+type modalityRequestEnvelope struct {
+	modalityContainer
+	Request *modalityContainer `json:"request"`
 }
 
 // RequestWantsImageOutput 从请求体判断是否显式要求图片输出
@@ -259,48 +287,35 @@ var modalityKeys = []string{
 //
 // 取值顺序：generationConfig -> payload 顶层 -> root，
 // 支持数组与逗号分隔字符串两种形态。
+// 采用轻量结构体跳过 contents/messages 大数组，避免全量反序列化 map[string]any 导致内存放大。
 func RequestWantsImageOutput(body []byte) bool {
-	var root map[string]any
-	if err := json.Unmarshal(body, &root); err != nil {
+	if len(body) == 0 {
+		return false
+	}
+	var env modalityRequestEnvelope
+	if err := json.Unmarshal(body, &env); err != nil {
 		return false
 	}
 
-	payload := root
-	// payload 容器（CMP 中的 request 子对象优先）
-	if req, ok := root["request"].(map[string]any); ok {
-		payload = req
+	payload := &env.modalityContainer
+	if env.Request != nil {
+		payload = env.Request
 	}
-	generation, _ := payload["generationConfig"].(map[string]any)
 
-	raw := firstModalityValue(generation, payload, root)
-	values := normalizeModalityValues(raw)
-	for _, v := range values {
+	var raw any
+	for _, src := range []*modalityFieldSet{payload.GenerationConfig, &payload.modalityFieldSet, &env.modalityFieldSet} {
+		if v, ok := src.firstPresent(); ok {
+			raw = v
+			break
+		}
+	}
+	for _, v := range normalizeModalityValues(raw) {
 		switch v {
 		case "image", "images":
 			return true
 		}
 	}
 	return false
-}
-
-// firstModalityValue 按 CMP 顺序取第一个出现的模态字段。
-func firstModalityValue(generation, payload, root map[string]any) any {
-	sources := []map[string]any{generation, payload, root}
-	for _, src := range sources {
-		if src == nil {
-			continue
-		}
-		for _, key := range modalityKeys {
-			if v, ok := src[key]; ok {
-				return v
-			}
-		}
-	}
-	// root 上另有 responseModalities 兜底
-	if v, ok := root["responseModalities"]; ok {
-		return v
-	}
-	return nil
 }
 
 // normalizeModalityValues 把模态字段归一化为小写字符串列表。

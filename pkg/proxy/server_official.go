@@ -23,7 +23,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	bodyBytes, err := readRequestBody(r)
 	if err != nil {
-		http.Error(w, "无法读取请求体: "+err.Error(), http.StatusRequestEntityTooLarge)
+		s.writeRequestBodyReadError(w, r, start, true, err)
 		return
 	}
 
@@ -98,6 +98,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		RequestedModelID: explicitModelID,
 		HostAccountEmail: dCtx.HostAccountEmail,
 	}
+	wireUpstreamModelID := outgoingModelID(bodyBytes, cleanPath)
 	if initialUpstreamModel := outgoingModelID(bodyBytes, r.URL.Path); initialUpstreamModel != "" {
 		attribution.UpstreamModelID = initialUpstreamModel
 	} else if modelID != "" {
@@ -575,7 +576,7 @@ retryLoop:
 		} else if s.clientRegistry != nil {
 			client = s.clientRegistry.GetAPIClient(finalAccount)
 		}
-		attribution.UpstreamModelID = outgoingModelID(bodyBytes, upstreamReq.URL.Path)
+		attribution.UpstreamModelID = wireUpstreamModelID
 		syncAttemptAttribution()
 		upstreamAttempts++
 		resp, doErr := client.Do(upstreamReq)

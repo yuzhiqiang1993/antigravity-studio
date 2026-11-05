@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -198,9 +199,10 @@ func (s *Server) findActiveAppAccount() *model.AccountInfo {
 
 // handleOfficialCatalogRequest 处理 fetchAvailableModels 请求：透传拉取官方目录并注入 BYOK 自定义模型与压缩策略。
 func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Request, cleanPath string) {
+	start := time.Now()
 	bodyBytes, err := readRequestBody(r)
 	if err != nil {
-		http.Error(w, "无法读取请求体: "+err.Error(), http.StatusRequestEntityTooLarge)
+		s.writeRequestBodyReadError(w, r, start, true, err)
 		return
 	}
 

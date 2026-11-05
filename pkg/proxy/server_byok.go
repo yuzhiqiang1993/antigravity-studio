@@ -24,7 +24,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	bodyBytes, err := readRequestBody(r)
 	if err != nil {
-		http.Error(w, "无法读取请求体: "+err.Error(), http.StatusRequestEntityTooLarge)
+		s.writeRequestBodyReadError(w, r, start, false, err)
 		return
 	}
 
