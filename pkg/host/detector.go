@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -730,6 +731,18 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 	if envErr != nil {
 		return status, envErr
 	}
+	// 检查 Antigravity 2.0 外部企业网关覆盖（admin_settings.json / AGY_LLM_GATEWAY_URL / ~/.antigravity/settings.json）
+	if hostType == model.HostTypeApp || hostType == model.HostTypeCLI {
+		if enterpriseUrl := detectExternalEnterpriseGateway(hostType, targetEndpoint); enterpriseUrl != "" {
+			if externalUrl == "" {
+				externalUrl = enterpriseUrl
+			}
+			if status.IntegrationState == "MANAGED" {
+				configuredEndpoint = enterpriseUrl
+				status.ConfiguredEndpoint = &configuredEndpoint
+			}
+		}
+	}
 	if externalUrl != "" && externalUrl != targetEndpoint {
 		status.ExternalEndpoint = &externalUrl
 	}
@@ -1390,4 +1403,92 @@ func checkProxyInCliSettings(file string, port int) bool {
 	}
 	expected := fmt.Sprintf("127.0.0.1:%d", port)
 	return strings.Contains(string(data), expected)
+}
+
+var antigravityAdminSettingsPathForTest string
+
+func antigravityAdminSettingsPath() string {
+	if antigravityAdminSettingsPathForTest != "" {
+		return antigravityAdminSettingsPathForTest
+	}
+	if flag.Lookup("test.v") != nil {
+		return ""
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		return "/Library/Application Support/Antigravity/admin_settings.json"
+	case "windows":
+		programData := strings.TrimSpace(os.Getenv("ProgramData"))
+		if programData == "" {
+			programData = `C:\ProgramData`
+		}
+		return filepath.Join(programData, "Antigravity", "admin_settings.json")
+	default:
+		return "/etc/antigravity/admin_settings.json"
+	}
+}
+
+// detectExternalEnterpriseGateway 探测 Antigravity 2.0 外部企业网关配置覆盖。
+// 优先级遵循 Antigravity 官方规则：
+//  1. 系统管理策略 admin_settings.json (gateway.url)
+//  2. 环境变量 AGY_LLM_GATEWAY_URL
+//  3. 用户级 ~/.antigravity/settings.json (gateway.enabled == true && gateway.url != "")
+func detectExternalEnterpriseGateway(hostType model.HostType, targetEndpoint string) string {
+	if adminPath := antigravityAdminSettingsPath(); adminPath != "" {
+		if url := readAntigravityGatewayURL(adminPath, false); url != "" && url != targetEndpoint {
+			return url
+		}
+	}
+	if envURL := strings.TrimSpace(os.Getenv("AGY_LLM_GATEWAY_URL")); envURL != "" && envURL != targetEndpoint {
+		return envURL
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	if hostType == model.HostTypeCLI {
+		cliSettingsPath := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
+		if readCliModelProvider(cliSettingsPath) == "gemini" {
+			return ""
+		}
+	}
+	userSettingsPath := filepath.Join(home, ".antigravity", "settings.json")
+	if url := readAntigravityGatewayURL(userSettingsPath, true); url != "" && url != targetEndpoint {
+		return url
+	}
+	return ""
+}
+
+func readAntigravityGatewayURL(filePath string, requireEnabled bool) string {
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return ""
+	}
+	var parsed struct {
+		Gateway struct {
+			Enabled *bool  `json:"enabled"`
+			URL     string `json:"url"`
+		} `json:"gateway"`
+	}
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		return ""
+	}
+	if requireEnabled && (parsed.Gateway.Enabled == nil || !*parsed.Gateway.Enabled) {
+		return ""
+	}
+	return strings.TrimSpace(parsed.Gateway.URL)
+}
+
+func readCliModelProvider(filePath string) string {
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return ""
+	}
+	var parsed struct {
+		ModelProvider string `json:"modelProvider"`
+	}
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(parsed.ModelProvider)
 }

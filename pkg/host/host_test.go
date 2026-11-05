@@ -810,3 +810,105 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 		}
 	})
 }
+
+func TestDetectExternalEnterpriseGatewayConflict(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME", "ANTIGRAVITY_STUDIO_HOME"} {
+		t.Setenv(key, home)
+	}
+	t.Setenv("AGY_LLM_GATEWAY_URL", "")
+	t.Setenv("ANTIGRAVITY_STUDIO_CONFIG_PATH", filepath.Join(home, "config.json"))
+
+	prevAdminPath := antigravityAdminSettingsPathForTest
+	t.Cleanup(func() { antigravityAdminSettingsPathForTest = prevAdminPath })
+
+	ownership := NewHostOwnershipStore(filepath.Join(home, "receipts"))
+	prevOwnership := GetDefaultOwnershipStore()
+	SetDefaultOwnershipStoreForTest(ownership)
+	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(prevOwnership) })
+	fakeOwnershipEnvironment(t, "", false)
+
+	// 创建假的 CLI 可执行文件并登记已接管收据
+	cliBinDir := filepath.Join(home, "bin")
+	if err := os.MkdirAll(cliBinDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cliExeName := "agy"
+	if filepath.Separator == '\\' {
+		cliExeName = "agy.exe"
+	}
+	cliExe := filepath.Join(cliBinDir, cliExeName)
+	if err := os.WriteFile(cliExe, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := ownership.EnableLaunchIntegration(model.HostTypeCLI, 8321); err != nil {
+		t.Fatal(err)
+	}
+
+	manager := NewHostManager()
+	manager.SetCustomPaths(map[string]string{"cli": cliExe})
+	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return nil, nil }
+
+	// 1. 无外部企业网关时，ConfigurationState 应为 MATCHED
+	status := manager.DetectHost(model.HostTypeCLI, 8321)
+	if status.IntegrationState != "MANAGED" || status.ConfigurationState != model.ConfigStateMatched {
+		t.Fatalf("baseline CLI status = %+v, want MANAGED + MATCHED", status)
+	}
+
+	// 2. ~/.antigravity/settings.json 开启外部企业网关时，应检测到冲突并标记 NEEDS_UPDATE，且不修改原文件
+	userSettingsFile := filepath.Join(home, ".antigravity", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(userSettingsFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	userGatewayJSON := `{"gateway":{"enabled":true,"url":"http://127.0.0.1:29580"}}`
+	if err := os.WriteFile(userSettingsFile, []byte(userGatewayJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager.InvalidateDetectCache()
+	status = manager.DetectHost(model.HostTypeCLI, 8321)
+	if status.ConfigurationState != model.ConfigStateNeedsUpdate {
+		t.Fatalf("with user settings gateway, ConfigurationState = %s, want %s", status.ConfigurationState, model.ConfigStateNeedsUpdate)
+	}
+	if status.ExternalEndpoint == nil || *status.ExternalEndpoint != "http://127.0.0.1:29580" {
+		t.Fatalf("ExternalEndpoint = %v, want http://127.0.0.1:29580", status.ExternalEndpoint)
+	}
+	if status.ConfiguredEndpoint == nil || *status.ConfiguredEndpoint != "http://127.0.0.1:29580" {
+		t.Fatalf("ConfiguredEndpoint = %v, want http://127.0.0.1:29580", status.ConfiguredEndpoint)
+	}
+	if got := readOwnershipTestFile(t, userSettingsFile); got != userGatewayJSON {
+		t.Fatalf("user settings.json was mutated: %s", got)
+	}
+
+	// 3. 若 ~/.gemini/antigravity-cli/settings.json 显式指定 modelProvider="gemini"，CLI 忽略 ~/.antigravity/settings.json
+	cliSettingsFile := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(cliSettingsFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cliSettingsFile, []byte(`{"modelProvider":"gemini"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager.InvalidateDetectCache()
+	status = manager.DetectHost(model.HostTypeCLI, 8321)
+	if status.ConfigurationState != model.ConfigStateMatched {
+		t.Fatalf("when CLI modelProvider=gemini, ConfigurationState = %s, want %s", status.ConfigurationState, model.ConfigStateMatched)
+	}
+
+	// 4. AGY_LLM_GATEWAY_URL 与 admin_settings.json 优先级高于用户设置
+	t.Setenv("AGY_LLM_GATEWAY_URL", "https://env-gateway.example.com")
+	manager.InvalidateDetectCache()
+	status = manager.DetectHost(model.HostTypeCLI, 8321)
+	if status.ConfigurationState != model.ConfigStateNeedsUpdate || status.ExternalEndpoint == nil || *status.ExternalEndpoint != "https://env-gateway.example.com" {
+		t.Fatalf("with AGY_LLM_GATEWAY_URL, status = %+v", status)
+	}
+
+	adminFile := filepath.Join(home, "admin_settings.json")
+	if err := os.WriteFile(adminFile, []byte(`{"gateway":{"url":"https://admin-gateway.example.com"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	antigravityAdminSettingsPathForTest = adminFile
+	manager.InvalidateDetectCache()
+	status = manager.DetectHost(model.HostTypeCLI, 8321)
+	if status.ConfigurationState != model.ConfigStateNeedsUpdate || status.ExternalEndpoint == nil || *status.ExternalEndpoint != "https://admin-gateway.example.com" {
+		t.Fatalf("with admin_settings.json, status = %+v", status)
+	}
+}
