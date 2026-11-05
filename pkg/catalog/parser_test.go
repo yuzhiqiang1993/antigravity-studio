@@ -116,7 +116,8 @@ func TestParseCatalogSnapshotDefaultAgentAndInvalidInput(t *testing.T) {
 
 func TestBuildModifiedCatalogAvoidsOfficialRuntimeModelSlots(t *testing.T) {
 	const rawCatalog = `{"response":{"models":{
-		"claude-sonnet-5-5-low":{"model":"MODEL_PLACEHOLDER_M403","displayName":"Claude Sonnet 5.5 (Low)","roles":["agent"]},
+		"claude-sonnet-5-5-low":{"model":"MODEL_PLACEHOLDER_M403","displayName":"Claude Sonnet 5.5 (Low)","maxContextWindow":200000,"outputTokenLimit":16000,"modelExperiments":{"experiments":{"EXISTING_FLAG":{"stringValue":"keep"}}},"roles":["agent"]},
+		"claude-sonnet-5-5-high":{"model":"MODEL_PLACEHOLDER_M404","displayName":"Claude Sonnet 5.5 (High)","maxContextWindow":200000,"outputTokenLimit":16000,"roles":["agent"]},
 		"future-official-high":{"model":"MODEL_PLACEHOLDER_M999","displayName":"Future Official","roles":["agent"]}
 	}}}`
 	bindingID := "binding-ds"
@@ -131,6 +132,18 @@ func TestBuildModifiedCatalogAvoidsOfficialRuntimeModelSlots(t *testing.T) {
 			{VariantID: "v-ds-low", BindingID: &bindingID, CatalogModelID: "byok-deepseek-low", RuntimeModelID: "MODEL_PLACEHOLDER_M403", DisplayName: "Deepseek-V4.1-Flash (Low)", Kind: model.ModelVariantReasoningVariant, Enabled: true},
 			{VariantID: "v-ds-high", BindingID: &bindingID, CatalogModelID: "byok-deepseek-high", RuntimeModelID: "MODEL_PLACEHOLDER_M999", DisplayName: "Deepseek-V4.1-Flash (High)", Kind: model.ModelVariantReasoningVariant, Enabled: true},
 		},
+		CompressionPolicyAssignments: []model.ModelCompressionPolicyAssignment{{
+			TargetType: model.CompressionTargetOfficialCatalog,
+			TargetID:   "claude-sonnet-5-5-high",
+			Policy: model.ModelCompressionPolicy{
+				Enabled:         true,
+				CheckpointModel: "MODEL_GOOGLE_GEMINI_2_5_FLASH",
+				Strategy:        "CHECKPOINT_STRATEGY_HYBRID",
+				TokenThreshold:  120000,
+				MaxTokenLimit:   180000,
+				MaxOutputTokens: 16000,
+			},
+		}},
 	}
 
 	modified, err := BuildModifiedCatalog(rawCatalog, &cfg, 8321)
@@ -148,6 +161,26 @@ func TestBuildModifiedCatalogAvoidsOfficialRuntimeModelSlots(t *testing.T) {
 	models := parsed.Response.Models
 	if got := models["claude-sonnet-5-5-low"]["model"]; got != "MODEL_PLACEHOLDER_M403" {
 		t.Fatalf("official claude model slot altered: %v", got)
+	}
+	for _, variantID := range []string{"claude-sonnet-5-5-high", "claude-sonnet-5-5-low"} {
+		expsWrapper, _ := models[variantID]["modelExperiments"].(map[string]any)
+		exps, _ := expsWrapper["experiments"].(map[string]any)
+		cp, _ := exps["CASCADE_USE_EXPERIMENT_CHECKPOINTER"].(map[string]any)
+		rawCP, _ := cp["stringValue"].(string)
+		if rawCP == "" {
+			t.Fatalf("%s missing CASCADE_USE_EXPERIMENT_CHECKPOINTER: %+v", variantID, models[variantID])
+		}
+		var cpPayload map[string]any
+		if err := json.Unmarshal([]byte(rawCP), &cpPayload); err != nil {
+			t.Fatalf("decode checkpointer payload for %s: %v", variantID, err)
+		}
+		if cpPayload["token_threshold"] != "120000" || cpPayload["max_token_limit"] != "180000" {
+			t.Fatalf("unexpected checkpointer payload for %s: %+v", variantID, cpPayload)
+		}
+	}
+	lowExps := models["claude-sonnet-5-5-low"]["modelExperiments"].(map[string]any)["experiments"].(map[string]any)
+	if _, preserved := lowExps["EXISTING_FLAG"]; !preserved {
+		t.Fatalf("existing modelExperiments flag was overwritten: %+v", lowExps)
 	}
 	lowSlot, _ := models["byok-deepseek-low"]["model"].(string)
 	highSlot, _ := models["byok-deepseek-high"]["model"].(string)

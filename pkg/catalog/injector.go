@@ -177,7 +177,9 @@ func removeDisabledOfficialModels(root map[string]any, disabledIDs []string) {
 
 // applyCompressionPolicies 把用户配置的压缩策略注入到对应官方模型条目。
 //
-// 1:1 对齐 Kotlin `CatalogInjector.applyOfficialCompressionPolicies(root, assignments)`。
+// 1:1 对齐 Kotlin `CatalogInjector.applyOfficialCompressionPolicies(root, assignments)`：
+// 精确 ID 优先，同模型族（ModelFamilyBase）变体共享分组指派，并将有效策略写入
+// `modelExperiments.experiments.CASCADE_USE_EXPERIMENT_CHECKPOINTER`。
 func applyCompressionPolicies(root map[string]any, assignments []model.ModelCompressionPolicyAssignment) {
 	if len(assignments) == 0 {
 		return
@@ -188,23 +190,89 @@ func applyCompressionPolicies(root map[string]any, assignments []model.ModelComp
 		return
 	}
 
+	exactPolicies := make(map[string]model.ModelCompressionPolicy, len(assignments))
+	familyPolicies := make(map[string]model.ModelCompressionPolicy, len(assignments))
 	for _, assignment := range assignments {
 		if assignment.TargetType != model.CompressionTargetOfficialCatalog {
 			continue
 		}
 		normID := model.NormalizeModelID(assignment.TargetID)
-		for id, value := range models {
-			if model.NormalizeModelID(id) != normID {
-				continue
-			}
-			item, ok := value.(map[string]any)
-			if !ok {
-				continue
-			}
-			item["compressionPolicy"] = assignment.Policy
-			models[id] = item
+		if normID == "" {
+			continue
+		}
+		exactPolicies[normID] = assignment.Policy
+		if family := model.ModelFamilyBase(normID); family != "" {
+			familyPolicies[family] = assignment.Policy
 		}
 	}
+	if len(exactPolicies) == 0 {
+		return
+	}
+
+	for id, value := range models {
+		item, ok := value.(map[string]any)
+		if !ok {
+			continue
+		}
+		normID := model.NormalizeModelID(id)
+		policy, matched := exactPolicies[normID]
+		if !matched {
+			if family := model.ModelFamilyBase(normID); family != "" {
+				policy, matched = familyPolicies[family]
+			}
+		}
+		if !matched {
+			continue
+		}
+
+		maxTokens := itemInt64(item, "maxTokens")
+		contextWindow := maxOf(
+			itemInt64(item, "maxContextWindow", "max_context_window", "contextWindow", "context_window"),
+			maxTokens,
+		)
+		capacity := maxOf(
+			itemInt64(item, "maxInputTokens", "max_input_tokens", "inputTokenLimit", "input_token_limit"),
+			contextWindow,
+			maxTokens,
+		)
+		outputLimit := itemInt64(item, "outputTokenLimit", "output_token_limit", "maxOutputTokens")
+
+		effective := &policy
+		if policy.Enabled {
+			if resolved := model.ResolveEffectiveCompressionPolicy(&policy, capacity, outputLimit); resolved != nil {
+				effective = resolved
+			}
+		}
+
+		item["compressionPolicy"] = *effective
+		mergeCheckpointExperiment(item, effective)
+		models[id] = item
+	}
+}
+
+func mergeCheckpointExperiment(item map[string]any, policy *model.ModelCompressionPolicy) {
+	if item == nil || policy == nil {
+		return
+	}
+	generated := checkpointExperiments(policy)
+	genExps, _ := generated["experiments"].(map[string]any)
+	checkpointerVal := genExps["CASCADE_USE_EXPERIMENT_CHECKPOINTER"]
+
+	var modelExps map[string]any
+	if existing, ok := item["modelExperiments"].(map[string]any); ok {
+		modelExps = cloneMap(existing)
+	} else {
+		modelExps = make(map[string]any, 1)
+	}
+	var exps map[string]any
+	if existingExps, ok := modelExps["experiments"].(map[string]any); ok {
+		exps = cloneMap(existingExps)
+	} else {
+		exps = make(map[string]any, 1)
+	}
+	exps["CASCADE_USE_EXPERIMENT_CHECKPOINTER"] = checkpointerVal
+	modelExps["experiments"] = exps
+	item["modelExperiments"] = modelExps
 }
 
 // responseRoot 返回报文的内容根：优先 `response` 子对象，否则根对象本身。
