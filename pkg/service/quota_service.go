@@ -211,6 +211,22 @@ func (s *QuotaService) RefreshAccount(ctx context.Context, accountID string) (*m
 	return nil, fmt.Errorf("account not found: %s", accountID)
 }
 
+// RefreshAccountSince 在指定账号自 since 以来尚未完成过配额刷新时，执行一次去重刷新。
+// 与手动单刷、全刷和后台轮询共享底层 Refresher 的在途单飞与完成时间记录。
+func (s *QuotaService) RefreshAccountSince(ctx context.Context, accountID string, since time.Time) (*model.AccountQuotaSnapshot, error) {
+	if s == nil || s.accountStore == nil || s.refresher == nil {
+		return nil, fmt.Errorf("quota service not initialized")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	latest, err := s.accountStore.GetAccount(ctx, accountID)
+	if err != nil || latest == nil {
+		return nil, fmt.Errorf("account not found: %s", accountID)
+	}
+	return s.refresher.RefreshAccountSince(ctx, *latest, since)
+}
+
 // EmitQuotaUpdated 串行执行配额提交后的业务副作用，确保每个事件的顺序稳定。
 func (s *QuotaService) EmitQuotaUpdated(event model.QuotaUpdateEvent) {
 	s.eventMu.Lock()

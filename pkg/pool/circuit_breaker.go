@@ -241,6 +241,30 @@ func (cb *AccountCircuitBreaker) GetState(accountID, family string) (model.Circu
 	return entry.state, entry.consecutiveFailures, entry.nextRetryTime
 }
 
+// RemainingOpenWait 返回断路器从 OPEN 转入 HALF_OPEN 所需的剩余等待时间。
+// 若处于 HALF_OPEN 且单探针正被并发占用（未超时），返回 (0, false)。
+func (cb *AccountCircuitBreaker) RemainingOpenWait(accountID, family string) (time.Duration, bool) {
+	entry := cb.getEntry(accountID, family)
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+
+	now := time.Now()
+	switch entry.state {
+	case model.CircuitBreakerOpen:
+		if now.Before(entry.nextRetryTime) {
+			return entry.nextRetryTime.Sub(now), true
+		}
+		return 0, true
+	case model.CircuitBreakerHalfOpen:
+		if entry.halfOpenProbeLeased && now.Sub(entry.probeLeaseTime) <= time.Duration(ProbeTimeoutSecs)*time.Second {
+			return 0, false
+		}
+		return 0, true
+	default:
+		return 0, true
+	}
+}
+
 // Reset 清除指定账号断路器记录
 func (cb *AccountCircuitBreaker) Reset(accountID string) {
 	cb.mu.Lock()
@@ -528,4 +552,39 @@ func (ct *CooldownTracker) GetThawTime(accountID string, family ...string) (time
 	}
 	until, ok := ct.cooldowns[accountID]
 	return until, ok
+}
+
+// RemainingTransientCooldown 返回账号在指定模型族上的瞬时冷却剩余时长。
+// 若存在配额耗尽版本锁（exhaustedVersions），单纯等待时间无法解冻，返回 (0, false)。
+func (ct *CooldownTracker) RemainingTransientCooldown(accountID, family string) (time.Duration, bool) {
+	ct.mu.RLock()
+	defer ct.mu.RUnlock()
+
+	famKey := cooldownKey(accountID, family)
+	if family != "" {
+		if _, ok := ct.exhaustedVersions[famKey]; ok {
+			return 0, false
+		}
+		if _, ok := ct.exhaustedVersions[accountID+":default"]; ok {
+			return 0, false
+		}
+	}
+	if _, ok := ct.exhaustedVersions[accountID]; ok {
+		return 0, false
+	}
+
+	now := time.Now()
+	var latest time.Time
+	if family != "" {
+		if until, ok := ct.cooldowns[famKey]; ok && until.After(latest) {
+			latest = until
+		}
+	}
+	if until, ok := ct.cooldowns[accountID]; ok && until.After(latest) {
+		latest = until
+	}
+	if latest.After(now) {
+		return latest.Sub(now), true
+	}
+	return 0, true
 }

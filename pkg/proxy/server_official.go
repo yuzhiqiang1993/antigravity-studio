@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -122,6 +123,10 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		} else if s.accountPool != nil {
 			decision, err := s.accountPool.SelectAccountWithContext(r.Context(), dCtx)
 			routingDenied = errors.Is(err, pool.ErrRoutingDenied)
+			if err == nil && (decision == nil || decision.SelectedAccount == nil) && !routingDenied {
+				decision, err = s.waitAndReselectTransientRateLimited(r.Context(), dCtx)
+				routingDenied = errors.Is(err, pool.ErrRoutingDenied)
+			}
 			if err == nil && decision != nil {
 				reservation = decision.Reservation
 				account = decision.SelectedAccount
@@ -165,13 +170,13 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 			case model.PreflightNoAccountReasonModelUnsupported:
 				errorMessage = fmt.Sprintf("账号池中没有已确认支持模型 %s 的账号，请刷新账号额度以更新模型权限，已停止重试。", modelID)
 			case model.PreflightNoAccountReasonAllTrulyExhausted:
-				errorMessage = fmt.Sprintf("账号池中针对 %s 的账号额度已耗尽，已停止重试。", familyName)
+				errorMessage = fmt.Sprintf("账号池中针对 %s 的账号额度已耗尽，已停止重试。若页面仍显示有余量，请刷新额度查看最新状态。", familyName)
 			case model.PreflightNoAccountReasonAllRateLimited:
-				errorMessage = fmt.Sprintf("账号池中针对 %s 的账号当前均处于 429 限流中，已停止重试。", familyName)
+				errorMessage = fmt.Sprintf("账号池中针对 %s 的账号当前均处于 429 限流冷却中，已停止重试。若页面仍显示有余量，可刷新额度确认是否已耗尽。", familyName)
 			case model.PreflightNoAccountReasonAllBelowThreshold:
 				errorMessage = fmt.Sprintf("账号池中针对 %s 的账号额度均低于设定门槛（当前 %d%%），已停止重试。", familyName, threshold)
 			default:
-				errorMessage = fmt.Sprintf("账号池中没有符合 %s 调度条件的账号，已停止重试。", familyName)
+				errorMessage = fmt.Sprintf("账号池中没有符合 %s 调度条件的账号，已停止重试。若页面仍显示有余量，请刷新额度后再试。", familyName)
 			}
 
 			log.Printf("[ProxyServer] 预检拦截: 账号池无法为 [%s] 分配可用账号 (原因=%s): %s", familyName, reason, errorMessage)
@@ -638,6 +643,9 @@ retryLoop:
 			}
 			finalAttempt.Complete(&model.RelayResult{StatusCode: resp.StatusCode,
 				DurationMs: time.Since(attemptStart).Milliseconds(), FailureKind: kind})
+			if isAiChat && resp.StatusCode == http.StatusTooManyRequests && finalAccount != nil {
+				s.triggerQuotaRefreshOn429(finalAccount.ID, modelID, attemptStart)
+			}
 		}
 		lastStatusCode = resp.StatusCode
 		if isAiChat {
@@ -743,6 +751,18 @@ retryLoop:
 
 		// 429 且池内有其它候选账号时，切换账号接力，而不是无限等待同一账号
 		nextAccount, nextRelayed := selectRetryAccount(finalAccount)
+		if nextAccount == nil && resp.StatusCode == http.StatusTooManyRequests && isAiChat && relayEnabledForRequest {
+			retryCtx := dCtx
+			retryCtx.ActiveHostIDs = s.resolveActiveHostIDs()
+			retryCtx.FailedAccountIDs = slices.Clone(failedAccountIDs)
+			if decision, err := s.waitAndReselectTransientRateLimited(r.Context(), retryCtx); err == nil && decision != nil && decision.SelectedAccount != nil &&
+				decision.Strategy == requestStrategy && !slices.Contains(failedAccountIDs, decision.SelectedAccount.ID) && relayModeActive() {
+				onRelayDecision(decision)
+				nextAccount, nextRelayed = decision.SelectedAccount, decision.IsRelayed
+			} else if decision != nil {
+				releaseReservation(decision.Reservation)
+			}
+		}
 		if nextAccount != nil && (finalAccount == nil || nextAccount.ID != finalAccount.ID) {
 			log.Printf("[ProxyServer] 账号 %s 遭遇 %d，切换接力至 %s",
 				accountEmailOf(finalAccount), resp.StatusCode, nextAccount.Profile.Email)
@@ -1019,4 +1039,68 @@ func accountEmailOf(acc *model.AccountInfo) string {
 		return "官方直连"
 	}
 	return acc.Profile.Email
+}
+
+const (
+	maxTransientCooldownHorizon = 16 * time.Second
+	maxPreflightRateLimitWait   = 5 * time.Second
+	transientRateLimitPollStep  = 200 * time.Millisecond
+)
+
+// waitAndReselectTransientRateLimited 在池中合格账号仅因瞬时 429 冷却或断路器退避暂不可用时，
+// 执行有上界的短窗口等待并重选，使有真实额度的账号在冷却解冻后继续完成请求，
+// 或在后台 429 配额刷新确认真实耗尽后立即退出等待。
+func (s *Server) waitAndReselectTransientRateLimited(ctx context.Context, dCtx model.AccountDecisionContext) (*model.AccountSelectionDecision, error) {
+	if s.accountPool == nil || ctx.Err() != nil {
+		return nil, nil
+	}
+	wait := s.accountPool.TransientRateLimitWait(dCtx)
+	if wait <= 0 || wait > maxTransientCooldownHorizon {
+		return nil, nil
+	}
+	budget := min(wait+50*time.Millisecond, maxPreflightRateLimitWait)
+	deadline := time.Now().Add(budget)
+
+	for {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return s.accountPool.SelectAccountWithContext(ctx, dCtx)
+		}
+		step := min(transientRateLimitPollStep, remaining)
+		timer := time.NewTimer(step)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, nil
+		case <-timer.C:
+		}
+		decision, err := s.accountPool.SelectAccountWithContext(ctx, dCtx)
+		if err != nil || (decision != nil && decision.SelectedAccount != nil) {
+			return decision, err
+		}
+		nextWait := s.accountPool.TransientRateLimitWait(dCtx)
+		if nextWait <= 0 || nextWait > maxTransientCooldownHorizon {
+			return nil, nil
+		}
+	}
+}
+
+func (s *Server) triggerQuotaRefreshOn429(accountID, modelID string, since time.Time) {
+	if strings.TrimSpace(accountID) == "" {
+		return
+	}
+	s.mu.RLock()
+	trigger := s.quotaRefreshTrigger
+	s.mu.RUnlock()
+	if trigger == nil {
+		return
+	}
+	if s.accountStore != nil {
+		if snap, ok := s.accountStore.GetQuotaSnapshot(accountID); ok {
+			if pool.IsQuotaZero(&snap, pool.ResolveQuotaFamily(modelID)) {
+				return
+			}
+		}
+	}
+	trigger(accountID, since)
 }

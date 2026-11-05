@@ -1077,3 +1077,36 @@ func TestLastGaspFallbackNilWeeklyQuotaSafe(t *testing.T) {
 		t.Fatalf("expected nil decision for completely empty snapshot, got %+v", decision)
 	}
 }
+
+func TestPreflightReasonAndTransientWaitMixedExhaustedAndRateLimited(t *testing.T) {
+	exhausted := relayTestAccount("exhausted", true)
+	cooling := relayTestAccount("cooling", false)
+	accounts := []model.AccountInfo{exhausted, cooling}
+
+	snapExhausted := relayTestQuota("exhausted", "claude", 0.0, 0.45)
+	snapExhausted.Models = []model.ModelQuotaInfo{{ID: "claude-opus-5-5-high"}}
+
+	snapCooling := relayTestQuota("cooling", "claude", 0.62, 0.81)
+	snapCooling.Models = []model.ModelQuotaInfo{{ID: "claude-opus-5-5-high"}}
+
+	quotas := map[string]model.AccountQuotaSnapshot{
+		exhausted.ID: snapExhausted,
+		cooling.ID:   snapCooling,
+	}
+	p := NewAccountPool(relayTestStore(t, accounts, quotas), WithStrategy(model.StrategyResetFirst))
+
+	// cooling 处于 429 瞬时冷却，exhausted 为 0% 且未处于冷却：
+	// 预检原因必须识别为 ALL_RATE_LIMITED，而不能因混合状态掉入 GENERIC_UNQUALIFIED。
+	p.MarkCooldown(cooling.ID, 2*time.Second, "claude")
+	if got := p.ResolvePreflightNoAccountReason("claude", "claude-opus-5-5-high"); got != model.PreflightNoAccountReasonAllRateLimited {
+		t.Fatalf("mixed exhausted+rate-limited preflight reason = %s, want %s", got, model.PreflightNoAccountReasonAllRateLimited)
+	}
+
+	wait := p.TransientRateLimitWait(model.AccountDecisionContext{
+		HostAccountID: exhausted.ID,
+		ModelID:       "claude-opus-5-5-high",
+	})
+	if wait <= 0 || wait > 2*time.Second {
+		t.Fatalf("expected positive transient wait <= 2s, got %v", wait)
+	}
+}

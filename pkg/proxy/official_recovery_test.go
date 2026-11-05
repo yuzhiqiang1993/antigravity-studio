@@ -1803,3 +1803,68 @@ func TestOfficialReactive413StripsHistoricalUserInlineMediaOnly(t *testing.T) {
 		t.Fatalf("latest user turn inlineData was unexpectedly stripped")
 	}
 }
+
+func TestOfficial429TriggersQuotaRefreshAndPreflightWaitsForTransientThaw(t *testing.T) {
+	srv := newOfficialRecoverySandbox(t, model.StrategyResetFirst)
+	if err := srv.configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.AccountPoolRelayConfig.ExcludedAccountIDs = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 将 backup 设为 0% 耗尽，仅 primary 拥有 62% 健康配额
+	snapBackup, _ := srv.accountStore.GetQuotaSnapshot("backup")
+	for gi := range snapBackup.Groups {
+		for bi := range snapBackup.Groups[gi].Buckets {
+			snapBackup.Groups[gi].Buckets[bi].RemainingFraction = 0
+			snapBackup.Groups[gi].Buckets[bi].Percentage = 0
+			snapBackup.Groups[gi].Buckets[bi].IsExhausted = true
+		}
+	}
+	for mi := range snapBackup.Models {
+		snapBackup.Models[mi].RemainingFraction = 0
+		snapBackup.Models[mi].Percentage = 0
+		snapBackup.Models[mi].IsExhausted = true
+	}
+	if err := srv.accountStore.SaveQuotaSnapshot("backup", snapBackup); err != nil {
+		t.Fatal(err)
+	}
+
+	var refreshedAccount atomic.Value
+	srv.SetQuotaRefreshTrigger(func(accountID string, _ time.Time) {
+		refreshedAccount.Store(accountID)
+	})
+
+	// 1. 首次请求收到上游 429 时，自动触发对应账号的配额刷新回调
+	srv.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusTooManyRequests,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(`{"error":{"code":429,"message":"Resource has been exhausted (e.g. check quota)."}}`)),
+			Request:    r,
+		}, nil
+	})}
+	resp1 := runOfficialRecoveryRequest(t, srv, "/v1internal:generateContent", "primary-token")
+	if resp1.Code != http.StatusTooManyRequests {
+		t.Fatalf("status=%d, want 429", resp1.Code)
+	}
+	if got, _ := refreshedAccount.Load().(string); got != "primary" {
+		t.Fatalf("429 quota refresh triggered for %q, want primary", got)
+	}
+
+	// 2. 当有额度的 primary 仅处于短暂瞬时冷却（300ms）时，新请求预检应等待解冻后正常执行成功，而不是直接抛 429
+	srv.accountPool.MarkCooldown("primary", 300*time.Millisecond, "claude")
+	srv.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(`{"candidates":[]}`)),
+			Request:    r,
+		}, nil
+	})}
+	resp2 := runOfficialRecoveryRequest(t, srv, "/v1internal:generateContent", "primary-token")
+	if resp2.Code != http.StatusOK {
+		t.Fatalf("expected request to succeed after short transient cooldown thaw, got status=%d body=%s", resp2.Code, resp2.Body.String())
+	}
+}

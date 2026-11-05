@@ -1401,43 +1401,157 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 	quotaFamily := ResolveQuotaFamily(routingID)
 
 	// 1. 检查是否所有候选账号额度真正耗尽（0%）
-	allTrulyExhausted := true
+	var nonZero []model.AccountInfo
 	for _, acc := range candidates {
 		snap, ok := quotas[acc.ID]
 		if !ok || !IsQuotaZero(&snap, quotaFamily) {
-			allTrulyExhausted = false
-			break
+			nonZero = append(nonZero, acc)
 		}
 	}
-	if allTrulyExhausted {
+	if len(nonZero) == 0 {
 		return model.PreflightNoAccountReasonAllTrulyExhausted
 	}
 
-	// 2. 检查是否全部处于 429 冷却或熔断
-	allRateLimited := true
-	for _, acc := range candidates {
-		if passScopedRouting(acc, snapshotForAccount(quotas, acc.ID), modelID, p.cooldownTracker, p.circuitBreaker) {
-			allRateLimited = false
-			break
+	// 2. 在仍有非零额度的账号中，区分「因 429 冷却/熔断暂不可用」与「全部低于安全门槛」
+	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
+	activeStrategy := p.activeStrategyForFallback(cfg)
+	allowRelaxed := activeStrategy == model.StrategyStickySession || activeStrategy == model.StrategyRoundRobin
+
+	var unblocked []model.AccountInfo
+	hasRateLimitedEligible := false
+	allNonZeroBelowThreshold := true
+	for _, acc := range nonZero {
+		snap := snapshotForAccount(quotas, acc.ID)
+		belowThreshold := snap != nil && IsAccountBelowThreshold(snap, quotaFamily, minPercent)
+		if !belowThreshold {
+			allNonZeroBelowThreshold = false
+		}
+		if passScopedRouting(acc, snap, modelID, p.cooldownTracker, p.circuitBreaker) {
+			unblocked = append(unblocked, acc)
+		} else if !belowThreshold || (allowRelaxed && HasFiveHourQuotaRemaining(snap, quotaFamily, false)) {
+			hasRateLimitedEligible = true
 		}
 	}
-	if allRateLimited {
+	if hasRateLimitedEligible {
+		return model.PreflightNoAccountReasonAllRateLimited
+	}
+	if allNonZeroBelowThreshold {
+		return model.PreflightNoAccountReasonAllBelowThreshold
+	}
+	if len(unblocked) == 0 {
 		return model.PreflightNoAccountReasonAllRateLimited
 	}
 
-	// 3. 检查是否全部低于安全水位门槛
-	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
-	allBelowThreshold := true
-	for _, acc := range candidates {
-		snap, ok := quotas[acc.ID]
-		if !ok || !IsAccountBelowThreshold(&snap, quotaFamily, minPercent) {
-			allBelowThreshold = false
-			break
-		}
-	}
-	if allBelowThreshold {
-		return model.PreflightNoAccountReasonAllBelowThreshold
+	return model.PreflightNoAccountReasonGeneric
+}
+
+// TransientRateLimitWait 计算池中具备合格配额、仅因瞬时 429 冷却或断路器退避而暂不可用的候选账号最短解冻时长。
+// 若所有合格账号均已耗尽、带配额版本锁或无可用候选，返回 0。
+func (p *AccountPool) TransientRateLimitWait(dCtx model.AccountDecisionContext) time.Duration {
+	p.mu.RLock()
+	accStore := p.accountStore
+	p.mu.RUnlock()
+	if accStore == nil {
+		return 0
 	}
 
-	return model.PreflightNoAccountReasonGeneric
+	allAccounts := excludeFailedAccounts(accStore.GetAccounts(), dCtx)
+	if len(allAccounts) == 0 {
+		return 0
+	}
+	quotas := p.getQuotas()
+	p.selectorMu.Lock()
+	defer p.selectorMu.Unlock()
+
+	relayCfg := p.getRelayConfigForAccounts(allAccounts)
+	if !relayCfg.Enabled {
+		return 0
+	}
+	routingID, valid := routingModelID(allAccounts, quotas, dCtx.ModelID)
+	if !valid {
+		return 0
+	}
+	quotaFamily := ResolveQuotaFamily(routingID)
+	minPercent := effectiveCandidateMinPercent(relayCfg.CandidateMinPercent)
+	p.cooldownTracker.CleanRecovered(quotas, minPercent)
+
+	activeStrategy := p.activeStrategyForFallback(relayCfg)
+	allowRelaxed := activeStrategy == model.StrategyStickySession || activeStrategy == model.StrategyRoundRobin
+	excludeActiveHosts := activeStrategy != model.StrategyResetFirst
+
+	excludedMap := make(map[string]bool, len(relayCfg.ExcludedAccountIDs))
+	for _, id := range relayCfg.ExcludedAccountIDs {
+		excludedMap[id] = true
+	}
+	activeHostMap := make(map[string]bool, len(dCtx.ActiveHostIDs))
+	if excludeActiveHosts {
+		for _, id := range dCtx.ActiveHostIDs {
+			activeHostMap[id] = true
+		}
+	}
+
+	var minWait time.Duration
+	for _, acc := range allAccounts {
+		if excludeActiveHosts && acc.ID != dCtx.HostAccountID && activeHostMap[acc.ID] {
+			continue
+		}
+		if excludedMap[acc.ID] {
+			continue
+		}
+		snap := snapshotForAccount(quotas, acc.ID)
+		if !passStage1ProviderMatch(acc, snap, routingID) || !passModelSupport(snap, dCtx.ModelID) || !passStage2Credential(acc, snap) {
+			continue
+		}
+		eligibleQuota := passStage4QuotaAndExcluded(acc, snap, quotaFamily, minPercent, excludedMap, !allowRelaxed)
+		if !eligibleQuota && allowRelaxed {
+			eligibleQuota = HasFiveHourQuotaRemaining(snap, quotaFamily, false)
+		}
+		if !eligibleQuota {
+			continue
+		}
+		// 排除带配额耗尽锁或 403 模型长冷却的账号
+		if p.cooldownTracker != nil {
+			if p.cooldownTracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(snap, dCtx.ModelID)) || !passModelCooldown(acc.ID, snap, dCtx.ModelID, p.cooldownTracker) {
+				continue
+			}
+		}
+		accRoutingID, ok := accountRoutingModelID(snap, dCtx.ModelID)
+		if !ok {
+			continue
+		}
+		group := ResolveQuotaFamily(accRoutingID)
+		if group == model.QuotaGroupGeminiArgon && model.NormalizeModelID(dCtx.ModelID) == group && p.cooldownTracker != nil {
+			variantBlocked := false
+			for _, variant := range []string{"gemini-4-argon-high", "gemini-4-argon-medium", "gemini-4-argon-low"} {
+				if p.cooldownTracker.IsCoolingDown(acc.ID, modelCooldownScope(variant)) {
+					variantBlocked = true
+					break
+				}
+			}
+			if variantBlocked {
+				continue
+			}
+		}
+
+		var cdWait, cbWait time.Duration
+		if p.cooldownTracker != nil {
+			var cdOK bool
+			cdWait, cdOK = p.cooldownTracker.RemainingTransientCooldown(acc.ID, group)
+			if !cdOK {
+				continue
+			}
+		}
+		if p.circuitBreaker != nil {
+			var cbOK bool
+			cbWait, cbOK = p.circuitBreaker.RemainingOpenWait(acc.ID, group)
+			if !cbOK {
+				continue
+			}
+		}
+		wait := max(cdWait, cbWait)
+		if wait > 0 && (minWait == 0 || wait < minWait) {
+			minWait = wait
+		}
+	}
+	return minWait
 }
