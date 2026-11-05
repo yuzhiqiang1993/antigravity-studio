@@ -636,32 +636,103 @@ func StreamSSEThroughWithStart(
 		start = startTime
 	}
 	observer := NewStreamObserverWithStartTime(start, onChunk, onModel...)
-	bufPtr := sseBufferPool.Get().(*[]byte)
-	defer sseBufferPool.Put(bufPtr)
-	buf := *bufPtr
+
+	type rawReadResult struct {
+		chunk []byte
+		err   error
+	}
+	readCh := make(chan rawReadResult)
+	nextRead := make(chan struct{})
+	stopRead := make(chan struct{})
+	defer close(stopRead)
+	go func() {
+		defer close(readCh)
+		bufPtr := sseBufferPool.Get().(*[]byte)
+		defer sseBufferPool.Put(bufPtr)
+		buf := *bufPtr
+		for {
+			n, err := r.Read(buf)
+			var copied []byte
+			if n > 0 {
+				copied = append([]byte(nil), buf[:n]...)
+			}
+			select {
+			case readCh <- rawReadResult{chunk: copied, err: err}:
+			case <-stopRead:
+				return
+			}
+			if err != nil {
+				return
+			}
+			select {
+			case <-nextRead:
+			case <-stopRead:
+				return
+			}
+		}
+	}()
+
+	keepAliveInterval := currentSSEKeepAliveInterval()
+	keepAliveTimer := time.NewTimer(keepAliveInterval)
+	defer keepAliveTimer.Stop()
 
 	var streamErr error
 	for {
-		n, err := r.Read(buf)
-		if n > 0 {
-			chunk := buf[:n]
+		var res rawReadResult
+		var ok bool
+		select {
+		case res, ok = <-readCh:
+			if !keepAliveTimer.Stop() {
+				select {
+				case <-keepAliveTimer.C:
+				default:
+				}
+			}
+			keepAliveTimer.Reset(keepAliveInterval)
+			if !ok {
+				res.err = io.EOF
+			}
+		case <-keepAliveTimer.C:
+			if _, writeErr := io.WriteString(w, ": keepalive\n\n"); writeErr != nil {
+				streamErr = writeErr
+				if closer, ok := r.(io.Closer); ok {
+					_ = closer.Close()
+				}
+				break
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+			keepAliveTimer.Reset(keepAliveInterval)
+			continue
+		}
+
+		if len(res.chunk) > 0 {
+			chunk := res.chunk
 			// Publish upstream metadata before a slow downstream write can block it.
 			_ = observer.FeedBytes(chunk)
 			_, writeErr := w.Write(chunk)
 			if writeErr != nil {
 				streamErr = writeErr
+				if closer, ok := r.(io.Closer); ok {
+					_ = closer.Close()
+				}
 				break
 			}
 			if flusher != nil {
 				flusher.Flush()
 			}
 		}
-		if err != nil {
-			if errors.Is(err, io.EOF) {
+		if res.err != nil {
+			if errors.Is(res.err, io.EOF) {
 				break
 			}
-			streamErr = err
+			streamErr = res.err
 			break
+		}
+		select {
+		case nextRead <- struct{}{}:
+		case <-stopRead:
 		}
 	}
 

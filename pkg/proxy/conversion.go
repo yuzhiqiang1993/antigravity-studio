@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -244,6 +245,35 @@ func NewDownstreamEncoder(downstream DownstreamProtocol, cloudCode bool, modelID
 	}
 }
 
+var sseKeepAliveIntervalNs atomic.Int64
+
+func init() {
+	sseKeepAliveIntervalNs.Store(int64(15 * time.Second))
+}
+
+// SetSSEKeepAliveIntervalForTest 覆写 SSE 保活帧发送间隔，供测试使用。
+func SetSSEKeepAliveIntervalForTest(d time.Duration) func() {
+	prev := sseKeepAliveIntervalNs.Swap(int64(d))
+	return func() {
+		sseKeepAliveIntervalNs.Store(prev)
+	}
+}
+
+func currentSSEKeepAliveInterval() time.Duration {
+	ns := sseKeepAliveIntervalNs.Load()
+	if ns <= 0 {
+		return 15 * time.Second
+	}
+	return time.Duration(ns)
+}
+
+type sseEventReadResult struct {
+	payload string
+	event   string
+	done    bool
+	err     error
+}
+
 // ConvertStream 把上游 SSE 流转换为下游协议 SSE 流。
 //
 // onChunk 与既有字节直通保持一致的回调语义：tokens 为本次增量估算 Token 数，
@@ -331,8 +361,63 @@ func ConvertStreamWithStart(
 	replayObserver := newHistoryReplayObserver()
 	dataEvents, decodedEvents := 0, 0
 	sawDone := false
+
+	eventCh := make(chan sseEventReadResult)
+	nextRead := make(chan struct{})
+	stopRead := make(chan struct{})
+	defer close(stopRead)
+	go func() {
+		defer close(eventCh)
+		for {
+			payload, event, done, err := readSSEEvent(reader)
+			select {
+			case eventCh <- sseEventReadResult{payload: payload, event: event, done: done, err: err}:
+			case <-stopRead:
+				return
+			}
+			if err != nil || done {
+				return
+			}
+			select {
+			case <-nextRead:
+			case <-stopRead:
+				return
+			}
+		}
+	}()
+
+	keepAliveInterval := currentSSEKeepAliveInterval()
+	keepAliveTimer := time.NewTimer(keepAliveInterval)
+	defer keepAliveTimer.Stop()
+
 	for {
-		payload, event, done, err := readSSEEvent(reader)
+		var readRes sseEventReadResult
+		var ok bool
+		select {
+		case readRes, ok = <-eventCh:
+			if !keepAliveTimer.Stop() {
+				select {
+				case <-keepAliveTimer.C:
+				default:
+				}
+			}
+			keepAliveTimer.Reset(keepAliveInterval)
+			if !ok {
+				readRes.err = io.EOF
+			}
+		case <-keepAliveTimer.C:
+			writeFrames([]string{": keepalive\n\n"})
+			if downstreamWriteErr != nil {
+				if closer, ok := body.(io.Closer); ok {
+					_ = closer.Close()
+				}
+				return metrics, &conversionFailure{source: "DOWNSTREAM_TRANSPORT", err: downstreamWriteErr}
+			}
+			keepAliveTimer.Reset(keepAliveInterval)
+			continue
+		}
+
+		payload, event, done, err := readRes.payload, readRes.event, readRes.done, readRes.err
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				break
@@ -350,6 +435,10 @@ func ConvertStreamWithStart(
 			break
 		}
 		if payload == "" {
+			select {
+			case nextRead <- struct{}{}:
+			case <-stopRead:
+			}
 			continue
 		}
 
@@ -451,6 +540,10 @@ func ConvertStreamWithStart(
 			if chunk.Kind == NeutralChunkError {
 				return failStream("UPSTREAM_PROTOCOL", fmt.Errorf("上游返回错误事件: %s", chunk.ErrMessage))
 			}
+		}
+		select {
+		case nextRead <- struct{}{}:
+		case <-stopRead:
 		}
 	}
 

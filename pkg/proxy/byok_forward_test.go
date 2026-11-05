@@ -504,3 +504,45 @@ func TestBYOKRouteAvoidsOfficialRuntimeSlotCollision(t *testing.T) {
 		}
 	}
 }
+
+func TestBYOKAdaptiveStripUnsupportedOptionalParameters(t *testing.T) {
+	var upstreamCalls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callNum := upstreamCalls.Add(1)
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if _, hasEffort := body["reasoning_effort"]; hasEffort {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":{"message":"Unrecognized request argument supplied: reasoning_effort","type":"invalid_request_error"}}`)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"model":"provider-model","choices":[{"message":{"role":"assistant","content":"ok-call-%d"},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":3,"total_tokens":8}}`, callNum)
+	}))
+	defer upstream.Close()
+
+	cfgStore, _, _, server := newSandboxServer(t)
+	configureProvider(t, cfgStore, model.ProtocolOpenAIChatCompletions, upstream.URL, "provider-model")
+	port := startProxy(t, server)
+
+	reqPayload := `{"model":"studio-custom-model","reasoning_effort":"high","messages":[{"role":"user","content":"hi"}]}`
+
+	// 第 1 次请求：触发上游 400 -> 自动剥离 reasoning_effort 并重试成功（共消耗 2 次上游调用）
+	resp1, raw1 := requestJSON(t, http.MethodPost, proxyURL(port, "/v1/chat/completions"), reqPayload, nil)
+	if resp1.StatusCode != http.StatusOK || !strings.Contains(string(raw1), "ok-call-2") {
+		t.Fatalf("first request status=%d body=%s", resp1.StatusCode, raw1)
+	}
+	if got := upstreamCalls.Load(); got != 2 {
+		t.Fatalf("upstream calls after first request = %d, want 2", got)
+	}
+
+	// 第 2 次请求：命中内存缓存，预先剥离 reasoning_effort，仅消耗 1 次上游调用直接成功
+	resp2, raw2 := requestJSON(t, http.MethodPost, proxyURL(port, "/v1/chat/completions"), reqPayload, nil)
+	if resp2.StatusCode != http.StatusOK || !strings.Contains(string(raw2), "ok-call-3") {
+		t.Fatalf("second request status=%d body=%s", resp2.StatusCode, raw2)
+	}
+	if got := upstreamCalls.Load(); got != 3 {
+		t.Fatalf("upstream calls after second request = %d, want 3", got)
+	}
+}

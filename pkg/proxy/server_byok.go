@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -527,44 +528,84 @@ func (s *Server) forwardBYOK(
 		return http.StatusUnprocessableEntity, nil
 	}
 
-	upstreamReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, upstreamURL, bytes.NewReader(upstreamBody))
-	if err != nil {
-		markFailure("STUDIO_PROXY", err)
-		http.Error(w, "无法创建上游请求: "+err.Error(), http.StatusInternalServerError)
+	upstreamBody = s.stripCachedUnsupportedBYOKParams(route.Provider.ID, exec.TargetUpstreamModelID, upstreamBody)
+	client := s.generationHTTPClient(nil)
+	var resolvedNotified bool
+	sendUpstream := func(bodyBytes []byte) (*http.Response, error, error) {
+		req, reqErr := http.NewRequestWithContext(r.Context(), http.MethodPost, upstreamURL, bytes.NewReader(bodyBytes))
+		if reqErr != nil {
+			return nil, reqErr, nil
+		}
+		if !resolvedNotified {
+			resolvedNotified = true
+			for _, observation := range observations {
+				if observation.onResolved != nil {
+					observation.onResolved(route, exec, outgoingModelID(bodyBytes, req.URL.Path))
+				}
+			}
+		}
+		// 透传客户端头，再覆盖协议鉴权与 Provider 自定义头
+		for k, vv := range r.Header {
+			for _, v := range vv {
+				req.Header.Add(k, v)
+			}
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if stream {
+			req.Header.Set("Accept", "text/event-stream")
+		}
+		// 逐跳头不向上游透传
+		req.Header.Del("Host")
+		req.Header.Del("Content-Length")
+		req.Header.Del("Connection")
+		ApplyProviderAuth(req.Header, route.Provider)
+		// 网关需要解析响应，不能沿用客户端（或自定义头）的压缩协商。
+		// 优先请求明文，仍兼容不遵循 identity、主动返回 gzip 的上游。
+		req.Header.Set("Accept-Encoding", "identity")
+
+		resp, doErr := client.Do(req)
+		if doErr != nil {
+			return nil, nil, doErr
+		}
+		encoding := strings.ToLower(strings.TrimSpace(strings.Join(resp.Header.Values("Content-Encoding"), ",")))
+		switch encoding {
+		case "", "identity":
+		case "gzip", "x-gzip":
+			decoded, gzErr := gzip.NewReader(resp.Body)
+			if gzErr != nil {
+				_ = resp.Body.Close()
+				return nil, fmt.Errorf("上游响应解压失败: %w", gzErr), nil
+			}
+			origBody := resp.Body
+			resp.Body = &gzipReadCloser{Reader: decoded, underlying: origBody}
+			resp.Uncompressed = true
+			resp.ContentLength = -1
+			resp.Header.Del("Content-Length")
+		default:
+			_ = resp.Body.Close()
+			return nil, fmt.Errorf("上游响应解压失败: 不支持的上游 Content-Encoding: %s", encoding), nil
+		}
+		// 解析与转码后回写的是明文，绝不能保留上游压缩标记。
+		resp.Header.Del("Content-Encoding")
+		return resp, nil, nil
+	}
+
+	upstreamResp, reqOrDecodeErr, transportErr := sendUpstream(upstreamBody)
+	if reqOrDecodeErr != nil && upstreamResp == nil && transportErr == nil {
+		if strings.HasPrefix(reqOrDecodeErr.Error(), "上游响应解压失败:") {
+			markFailure("UPSTREAM_PROTOCOL", reqOrDecodeErr)
+			http.Error(w, reqOrDecodeErr.Error(), http.StatusBadGateway)
+			return http.StatusBadGateway, nil
+		}
+		markFailure("STUDIO_PROXY", reqOrDecodeErr)
+		http.Error(w, "无法创建上游请求: "+reqOrDecodeErr.Error(), http.StatusInternalServerError)
 		return http.StatusInternalServerError, nil
 	}
-
-	// 透传客户端头，再覆盖协议鉴权与 Provider 自定义头
-	for k, vv := range r.Header {
-		for _, v := range vv {
-			upstreamReq.Header.Add(k, v)
-		}
-	}
-	upstreamReq.Header.Set("Content-Type", "application/json")
-	if stream {
-		upstreamReq.Header.Set("Accept", "text/event-stream")
-	}
-	// 逐跳头不向上游透传
-	upstreamReq.Header.Del("Host")
-	upstreamReq.Header.Del("Content-Length")
-	upstreamReq.Header.Del("Connection")
-	ApplyProviderAuth(upstreamReq.Header, route.Provider)
-	// 网关需要解析响应，不能沿用客户端（或自定义头）的压缩协商。
-	// 优先请求明文，仍兼容不遵循 identity、主动返回 gzip 的上游。
-	upstreamReq.Header.Set("Accept-Encoding", "identity")
-
-	client := s.generationHTTPClient(nil)
-	for _, observation := range observations {
-		if observation.onResolved != nil {
-			observation.onResolved(route, exec, outgoingModelID(upstreamBody, upstreamReq.URL.Path))
-		}
-	}
-	upstreamResp, err := client.Do(upstreamReq)
-	if err != nil {
-		log.Printf("[ProxyServer] BYOK 上游请求失败 provider=%s: %v", route.Provider.Name, err)
+	if transportErr != nil {
+		log.Printf("[ProxyServer] BYOK 上游请求失败 provider=%s: %v", route.Provider.Name, transportErr)
 		source := "UPSTREAM_TRANSPORT"
 		statusCode := http.StatusBadGateway
-		message := "上游服务不可达: " + err.Error()
+		message := "上游服务不可达: " + transportErr.Error()
 		if r.Context().Err() == context.Canceled {
 			source = "REQUEST_CANCELLED"
 			statusCode = 499
@@ -579,32 +620,31 @@ func (s *Server) forwardBYOK(
 		http.Error(w, message, statusCode)
 		return statusCode, nil
 	}
-	defer upstreamResp.Body.Close()
-	encoding := strings.ToLower(strings.TrimSpace(strings.Join(upstreamResp.Header.Values("Content-Encoding"), ",")))
-	var decodeErr error
-	switch encoding {
-	case "", "identity":
-	case "gzip", "x-gzip":
-		var decoded *gzip.Reader
-		decoded, decodeErr = gzip.NewReader(upstreamResp.Body)
-		if decodeErr == nil {
-			defer decoded.Close()
-			upstreamResp.Body = io.NopCloser(decoded)
-			upstreamResp.Uncompressed = true
-			upstreamResp.ContentLength = -1
-			upstreamResp.Header.Del("Content-Length")
+
+	// 当上游返回 400 / 422 且明确指认拒绝了某个可选参数（如 reasoning_effort / temperature 等）时，
+	// 记录到缓存、自动剥离该参数并原地重试一次。
+	if upstreamResp.StatusCode == http.StatusBadRequest || upstreamResp.StatusCode == http.StatusUnprocessableEntity {
+		snippet, _ := io.ReadAll(io.LimitReader(upstreamResp.Body, 4096))
+		if strippedBody, strippedKeys := s.tryStripUnsupportedBYOKParams(route.Provider.ID, exec.TargetUpstreamModelID, upstreamBody, snippet); len(strippedKeys) > 0 {
+			_ = upstreamResp.Body.Close()
+			log.Printf("[ProxyServer] BYOK 上游拒绝可选参数 %v，自动剥离并重试 provider=%s model=%s",
+				strippedKeys, route.Provider.Name, exec.TargetUpstreamModelID)
+			retryResp, retryReqErr, retryTransportErr := sendUpstream(strippedBody)
+			if retryReqErr == nil && retryTransportErr == nil && retryResp != nil {
+				upstreamResp = retryResp
+				upstreamBody = strippedBody
+			} else {
+				if retryResp != nil {
+					_ = retryResp.Body.Close()
+				}
+				upstreamResp.Body = io.NopCloser(bytes.NewReader(snippet))
+			}
+		} else {
+			upstreamResp.Body = io.NopCloser(io.MultiReader(bytes.NewReader(snippet), upstreamResp.Body))
 		}
-	default:
-		decodeErr = fmt.Errorf("不支持的上游 Content-Encoding: %s", encoding)
 	}
-	if decodeErr != nil {
-		err := fmt.Errorf("上游响应解压失败: %w", decodeErr)
-		markFailure("UPSTREAM_PROTOCOL", err)
-		http.Error(w, err.Error(), http.StatusBadGateway)
-		return http.StatusBadGateway, nil
-	}
-	// 解析与转码后回写的是明文，绝不能保留上游压缩标记。
-	upstreamResp.Header.Del("Content-Encoding")
+	defer upstreamResp.Body.Close()
+
 	for _, observation := range observations {
 		if observation.onStatusCode != nil {
 			observation.onStatusCode(upstreamResp.StatusCode)
@@ -853,4 +893,127 @@ func rewriteModelField(body []byte, providerModelID string) []byte {
 		return body
 	}
 	return rewritten
+}
+
+type gzipReadCloser struct {
+	io.Reader
+	underlying io.Closer
+}
+
+func (g *gzipReadCloser) Close() error {
+	if c, ok := g.Reader.(io.Closer); ok {
+		_ = c.Close()
+	}
+	if g.underlying != nil {
+		return g.underlying.Close()
+	}
+	return nil
+}
+
+var optionalBYOKStripCandidates = []string{
+	"reasoning_effort",
+	"temperature",
+	"top_p",
+	"top_k",
+	"stream_options",
+	"web_search_options",
+}
+
+var unsupportedParamErrorHints = []string{
+	"unsupported",
+	"unknown",
+	"unrecognized",
+	"not support",
+	"not permitted",
+	"not allowed",
+	"extra_forbidden",
+	"extra inputs are not permitted",
+	"invalid_request_error",
+}
+
+func byokUnsupportedCacheKey(providerID, modelID string) string {
+	return providerID + "\x00" + modelID
+}
+
+func (s *Server) stripCachedUnsupportedBYOKParams(providerID, modelID string, body []byte) []byte {
+	if s == nil || providerID == "" || modelID == "" || len(body) == 0 {
+		return body
+	}
+	val, ok := s.unsupportedBYOKParams.Load(byokUnsupportedCacheKey(providerID, modelID))
+	if !ok {
+		return body
+	}
+	paramSet, ok := val.(*sync.Map)
+	if !ok {
+		return body
+	}
+	var root map[string]any
+	if err := json.Unmarshal(body, &root); err != nil {
+		return body
+	}
+	changed := false
+	paramSet.Range(func(k, _ any) bool {
+		if key, ok := k.(string); ok {
+			if _, exists := root[key]; exists {
+				delete(root, key)
+				changed = true
+			}
+		}
+		return true
+	})
+	if !changed {
+		return body
+	}
+	rewritten, err := json.Marshal(root)
+	if err != nil {
+		return body
+	}
+	return rewritten
+}
+
+func (s *Server) tryStripUnsupportedBYOKParams(providerID, modelID string, body, errorSnippet []byte) ([]byte, []string) {
+	if len(body) == 0 || len(errorSnippet) == 0 {
+		return nil, nil
+	}
+	errLower := strings.ToLower(string(errorSnippet))
+	hasRejectionHint := false
+	for _, hint := range unsupportedParamErrorHints {
+		if strings.Contains(errLower, hint) {
+			hasRejectionHint = true
+			break
+		}
+	}
+	if !hasRejectionHint {
+		return nil, nil
+	}
+	var root map[string]any
+	if err := json.Unmarshal(body, &root); err != nil {
+		return nil, nil
+	}
+	var stripped []string
+	for _, candidate := range optionalBYOKStripCandidates {
+		if _, exists := root[candidate]; !exists {
+			continue
+		}
+		if strings.Contains(errLower, strings.ToLower(candidate)) {
+			delete(root, candidate)
+			stripped = append(stripped, candidate)
+		}
+	}
+	if len(stripped) == 0 {
+		return nil, nil
+	}
+	rewritten, err := json.Marshal(root)
+	if err != nil {
+		return nil, nil
+	}
+	if s != nil && providerID != "" && modelID != "" {
+		actual, _ := s.unsupportedBYOKParams.LoadOrStore(byokUnsupportedCacheKey(providerID, modelID), &sync.Map{})
+		if paramSet, ok := actual.(*sync.Map); ok {
+			for _, key := range stripped {
+				paramSet.Store(key, true)
+			}
+		}
+	}
+	return rewritten, stripped
 }
