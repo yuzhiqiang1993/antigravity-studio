@@ -29,6 +29,8 @@ const (
 	ScopedPoolKeepAlive = 5 * time.Minute
 	// ScopedGatewayPingInterval 网关侧 HTTP/2 保活 ping 间隔。
 	ScopedGatewayPingInterval = 30 * time.Second
+	// ScopedGatewayPingTimeout 网关侧 HTTP/2 ping 响应超时（超时未回包即判定静默断连并主动关闭连接）。
+	ScopedGatewayPingTimeout = 10 * time.Second
 	// ScopedMaxConnsPerHost 单宿主最大并发连接数（对齐 maxRequestsPerHost = 8）。
 	ScopedMaxConnsPerHost = 8
 
@@ -112,6 +114,13 @@ func (r *Registry) InvalidateGlobalPool() {
 	}
 }
 
+func defaultHTTP2Config() *http.HTTP2Config {
+	return &http.HTTP2Config{
+		SendPingTimeout: ScopedGatewayPingInterval,
+		PingTimeout:     ScopedGatewayPingTimeout,
+	}
+}
+
 // buildGlobalTransport 共享 Transport，参数对齐 `StudioHttpClientFactory` 的共享池。
 //
 // Proxy 走动态选路：未配置出站代理时等价于 `http.ProxyFromEnvironment`，
@@ -127,6 +136,7 @@ func (r *Registry) buildGlobalTransport() *http.Transport {
 		TLSHandshakeTimeout:   ConnectTimeout,
 		ResponseHeaderTimeout: 0,
 		ForceAttemptHTTP2:     true,
+		HTTP2:                 defaultHTTP2Config(),
 	}
 }
 
@@ -244,9 +254,9 @@ func (r *Registry) scopedTransportLocked(key string, cfg *model.AccountProxyConf
 		IdleConnTimeout:     ScopedPoolKeepAlive,
 		TLSHandshakeTimeout: ConnectTimeout,
 		ForceAttemptHTTP2:   isStreaming,
+		HTTP2:               defaultHTTP2Config(),
 	}
 	if isStreaming {
-		// Go 无 HTTP/2 pingInterval 直控接口，这里以更长的空闲超时兜底长流式链路活性。
 		transport.IdleConnTimeout = ScopedGatewayPingInterval * 3
 	}
 
