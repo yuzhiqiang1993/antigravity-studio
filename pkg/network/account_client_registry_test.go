@@ -323,3 +323,30 @@ func TestOutboundProxyPolicy(t *testing.T) {
 		})
 	}
 }
+
+func TestTransportsEnableHTTP2PingHealthCheck(t *testing.T) {
+	registry := NewRegistry()
+	defer registry.CloseAll()
+
+	globalTr, ok := registry.GlobalTransport().(*http.Transport)
+	if !ok || globalTr.HTTP2 == nil {
+		t.Fatalf("global transport missing HTTP2Config: %#v", registry.GlobalTransport())
+	}
+	if globalTr.HTTP2.SendPingTimeout != ScopedGatewayPingInterval || globalTr.HTTP2.PingTimeout != ScopedGatewayPingTimeout {
+		t.Fatalf("global HTTP2Config = %+v, want SendPingTimeout=%v PingTimeout=%v",
+			globalTr.HTTP2, ScopedGatewayPingInterval, ScopedGatewayPingTimeout)
+	}
+
+	scopedAcc := &model.AccountInfo{ID: "scoped", ProxyConfig: &model.AccountProxyConfig{
+		Enabled: true, Protocol: model.OutboundProxyProtocolHTTP, Host: "proxy.local", Port: 8080,
+	}}
+	gwClient := registry.GetGatewayClient(scopedAcc)
+	scopedTr, ok := gwClient.Transport.(*http.Transport)
+	if !ok || scopedTr.HTTP2 == nil {
+		t.Fatalf("scoped transport missing HTTP2Config: %#v", gwClient.Transport)
+	}
+	if scopedTr.HTTP2.SendPingTimeout != ScopedGatewayPingInterval || scopedTr.HTTP2.PingTimeout != ScopedGatewayPingTimeout {
+		t.Fatalf("scoped HTTP2Config = %+v, want SendPingTimeout=%v PingTimeout=%v",
+			scopedTr.HTTP2, ScopedGatewayPingInterval, ScopedGatewayPingTimeout)
+	}
+}
