@@ -303,10 +303,10 @@ func TestCriticalInputRejections(t *testing.T) {
 		}
 	})
 
-	t.Run("request body exceeds explicit 64 MiB limit", func(t *testing.T) {
+	t.Run("request body exceeds explicit 256 MiB limit", func(t *testing.T) {
 		_, _, _, server := newSandboxServer(t)
 		port := startProxy(t, server)
-		const oversized = (64 << 20) + 1
+		const oversized = (256 << 20) + 1
 		req, err := http.NewRequest(http.MethodPost, proxyURL(port, "/v1/chat/completions"), io.LimitReader(repeatingXReader{}, oversized))
 		if err != nil {
 			t.Fatalf("new request: %v", err)

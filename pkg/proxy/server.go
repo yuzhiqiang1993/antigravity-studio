@@ -422,14 +422,59 @@ func applyCORSHeaders(w http.ResponseWriter, origin string) {
 	w.Header().Set("Access-Control-Allow-Headers", "*")
 }
 
-// maxRequestBodyBytes 单请求体上限（图片 base64 与长上下文留足余量）。
-const maxRequestBodyBytes = 64 << 20
+// maxRequestBodyBytes 单请求体上限（多模态 base64、长会话历史与 Checkpointer 压缩留足余量）。
+const maxRequestBodyBytes = 256 << 20
 
 // readRequestBody 读取请求体并施加上限，避免超大报文打爆内存。
 func readRequestBody(r *http.Request) ([]byte, error) {
 	limited := http.MaxBytesReader(nil, r.Body, maxRequestBodyBytes)
 	defer limited.Close()
 	return io.ReadAll(limited)
+}
+
+// writeRequestBodyReadError 统一处理请求体读取失败（区分 413 超限、499 取消与 400 传输中断），
+// 打印诊断日志并按需写入活动日志，避免超大报文被拒时在控制台与活动列表中静默消失。
+func (s *Server) writeRequestBodyReadError(w http.ResponseWriter, r *http.Request, start time.Time, isOfficial bool, err error) {
+	statusCode := http.StatusBadRequest
+	errorSource := "DOWNSTREAM_TRANSPORT"
+	var maxBytesErr *http.MaxBytesError
+	switch {
+	case errors.As(err, &maxBytesErr):
+		statusCode = http.StatusRequestEntityTooLarge
+		errorSource = "STUDIO_PROXY"
+	case errors.Is(err, context.Canceled) || r.Context().Err() != nil:
+		statusCode = 499
+		errorSource = "REQUEST_CANCELLED"
+	}
+
+	cleanPath := NormalizeProxyPath(r.URL.Path)
+	log.Printf("[ProxyServer] 读取请求体失败 status=%d path=%s content_length=%d: %v",
+		statusCode, cleanPath, r.ContentLength, err)
+
+	msg := "无法读取请求体: " + err.Error()
+	http.Error(w, msg, statusCode)
+
+	if s.activityStore != nil && (IsGenerationPath(cleanPath) || (s.configStore != nil && s.configStore.Get().CollectNonChatLogs)) {
+		reqID := fmt.Sprintf("req_%d_%d", time.Now().UnixNano(), reqCounter.Add(1))
+		clientSource := DetectClientSource(r)
+		sessionID := ExtractSessionID(r, nil)
+		modelID := extractExplicitModelID(nil, cleanPath)
+		failedLog := &model.ActivityLog{
+			ID:                    reqID,
+			Timestamp:             start.UnixMilli(),
+			Method:                r.Method,
+			Path:                  cleanPath,
+			StatusCode:            statusCode,
+			DurationMs:            time.Since(start).Milliseconds(),
+			ModelID:               nonEmptyString(modelID),
+			ClientSource:          nonEmptyString(clientSource),
+			SessionID:             nonEmptyString(sessionID),
+			IsOfficialPassthrough: isOfficial,
+			ErrorMessage:          &msg,
+			ErrorSource:           &errorSource,
+		}
+		s.enqueueActivity(failedLog, nil)
+	}
 }
 
 // truncateForLog 截断日志内容，避免把整段上游报文写进日志。
@@ -865,8 +910,37 @@ func (s *Server) handleFallback(w http.ResponseWriter, r *http.Request) {
 	proxy.ServeHTTP(w, r)
 }
 
+type modelSelectorFields struct {
+	Model               string `json:"model"`
+	ModelID             string `json:"model_id"`
+	RequestedModel      string `json:"requestedModel"`
+	RequestedModelUnder string `json:"requested_model"`
+	PlanModel           string `json:"planModel"`
+	PlanModelUnder      string `json:"plan_model"`
+}
+
+func (f *modelSelectorFields) candidates() []string {
+	if f == nil {
+		return nil
+	}
+	return []string{
+		f.Model,
+		f.RequestedModel,
+		f.RequestedModelUnder,
+		f.PlanModel,
+		f.PlanModelUnder,
+		f.ModelID,
+	}
+}
+
+type modelSelectorEnvelope struct {
+	modelSelectorFields
+	Request *modelSelectorFields `json:"request"`
+}
+
 // outgoingModelID 检查真正发出的请求，不将默认模型或配置别名当作 wire selector。
 // 多个已知 selector 不一致时保留未知，避免在 URL 与 body 之间擅自选择。
+// 使用轻量结构体解析顶层与 request 标量字段，避免将几十 MB 的 contents 反序列化为 map[string]any。
 func outgoingModelID(body []byte, path string) string {
 	selected := ""
 	conflict := false
@@ -880,14 +954,14 @@ func outgoingModelID(body []byte, path string) string {
 		}
 		selected = value
 	}
-	var root map[string]any
-	if json.Unmarshal(body, &root) == nil {
-		request, _ := root["request"].(map[string]any)
-		for _, object := range []map[string]any{root, request} {
-			for _, key := range []string{"model", "model_id", "requestedModel", "requested_model", "planModel", "plan_model"} {
-				if value, ok := object[key].(string); ok {
-					add(value)
-				}
+	if len(body) > 0 {
+		var env modelSelectorEnvelope
+		if json.Unmarshal(body, &env) == nil {
+			for _, candidate := range env.candidates() {
+				add(candidate)
+			}
+			for _, candidate := range env.Request.candidates() {
+				add(candidate)
 			}
 		}
 	}
@@ -924,51 +998,18 @@ func sniffModelFromHeaders(header http.Header) string {
 }
 
 func extractExplicitModelID(bodyBytes []byte, path string) string {
-	var m struct {
-		Model               string `json:"model"`
-		ModelID             string `json:"model_id"`
-		RequestedModel      string `json:"requestedModel"`
-		RequestedModelUnder string `json:"requested_model"`
-		PlanModel           string `json:"planModel"`
-		PlanModelUnder      string `json:"plan_model"`
-		Request             *struct {
-			Model               string `json:"model"`
-			ModelID             string `json:"model_id"`
-			RequestedModel      string `json:"requestedModel"`
-			RequestedModelUnder string `json:"requested_model"`
-			PlanModel           string `json:"planModel"`
-			PlanModelUnder      string `json:"plan_model"`
-		} `json:"request"`
-	}
+	var m modelSelectorEnvelope
 	if len(bodyBytes) > 0 {
 		_ = json.Unmarshal(bodyBytes, &m)
 	}
-	candidates := []string{
-		m.Model,
-		m.RequestedModel,
-		m.RequestedModelUnder,
-		m.PlanModel,
-		m.PlanModelUnder,
-		m.ModelID,
-	}
-	for _, candidate := range candidates {
+	for _, candidate := range m.candidates() {
 		if trimmed := strings.TrimPrefix(strings.TrimSpace(candidate), "models/"); trimmed != "" {
 			return trimmed
 		}
 	}
-	if m.Request != nil {
-		reqCandidates := []string{
-			m.Request.Model,
-			m.Request.RequestedModel,
-			m.Request.RequestedModelUnder,
-			m.Request.PlanModel,
-			m.Request.PlanModelUnder,
-			m.Request.ModelID,
-		}
-		for _, candidate := range reqCandidates {
-			if trimmed := strings.TrimPrefix(strings.TrimSpace(candidate), "models/"); trimmed != "" {
-				return trimmed
-			}
+	for _, candidate := range m.Request.candidates() {
+		if trimmed := strings.TrimPrefix(strings.TrimSpace(candidate), "models/"); trimmed != "" {
+			return trimmed
 		}
 	}
 	if idx := strings.Index(path, "/models/"); idx != -1 {
