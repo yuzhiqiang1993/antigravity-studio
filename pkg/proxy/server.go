@@ -43,6 +43,7 @@ type Server struct {
 	hostActiveEmailProvider  func(clientSource string) string
 	activeHostEmailsProvider func() []string
 	parentSessionResolver    func(sessionID string) string
+	quotaRefreshTrigger      func(accountID string, since time.Time)
 	listener                 net.Listener
 	httpServer               *http.Server
 	httpClient               *http.Client
@@ -147,6 +148,13 @@ func (s *Server) SetCatalogProbe(cp *catalog.Probe) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.catalogProbe = cp
+}
+
+// SetQuotaRefreshTrigger 注入账号配额按需刷新回调，供上游返回 429 且本地快照仍显示有余量时触发。
+func (s *Server) SetQuotaRefreshTrigger(trigger func(accountID string, since time.Time)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.quotaRefreshTrigger = trigger
 }
 
 func (s *Server) officialRuntimeModelIDs() map[string]bool {

@@ -362,6 +362,9 @@ func NewStudioServiceWithDependencies(
 			resolver = host.GetDefaultParentSessionResolver().ResolveParentSessionID
 		}
 		proxyServer.SetParentSessionResolver(resolver)
+		proxyServer.SetQuotaRefreshTrigger(func(accountID string, since time.Time) {
+			svc.refreshAccountOn429Async(accountID, since)
+		})
 		if _, err := svc.pricingSnapshot(); err != nil {
 			log.Printf("[Pricing] 初始化计价失败: %v", err)
 		}
@@ -516,6 +519,25 @@ func (s *StudioService) operationContext() context.Context {
 		return s.lifecycleCtx
 	}
 	return context.Background()
+}
+
+func (s *StudioService) refreshAccountOn429Async(accountID string, since time.Time) {
+	if s == nil || s.quotaService == nil || strings.TrimSpace(accountID) == "" {
+		return
+	}
+	s.lifecycleMu.Lock()
+	if s.closed || !s.started || s.lifecycleCtx == nil {
+		s.lifecycleMu.Unlock()
+		return
+	}
+	ctx := s.lifecycleCtx
+	s.backgroundWG.Add(1)
+	s.lifecycleMu.Unlock()
+
+	go func() {
+		defer s.backgroundWG.Done()
+		_, _ = s.quotaService.RefreshAccountSince(ctx, accountID, since)
+	}()
 }
 
 func min(a, b int) int {
