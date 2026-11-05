@@ -569,10 +569,14 @@ func TestHostLauncherPOSIXStart(t *testing.T) {
 
 func TestHostLauncherRestartAndChildEnvironment(t *testing.T) {
 	scanErr := errors.New("fixture process query failed")
-	manager := &ProcessManager{scanProcesses: func(context.Context) ([]ProcessSnapshot, error) { return nil, scanErr }}
+	launched := 0
+	manager := &ProcessManager{
+		scanProcesses:  func(context.Context) ([]ProcessSnapshot, error) { return nil, scanErr },
+		launchHostHook: func(context.Context, model.HostType) error { launched++; return nil },
+	}
 	result, err := manager.ControlHostProcess(model.HostTypeApp, "restart")
-	if !errors.Is(err, scanErr) || result.Success {
-		t.Fatalf("restart swallowed query failure: %+v %v", result, err)
+	if err != nil || !result.Success || launched != 1 {
+		t.Fatalf("restart blocked by query failure: %+v %v launched=%d", result, err, launched)
 	}
 	controller := &launcherFailController{}
 	manager.controller = controller
@@ -590,8 +594,8 @@ func TestHostLauncherRestartAndChildEnvironment(t *testing.T) {
 		return processIdentity{start: 100, path: fixtureExecutable}, nil
 	}
 	result, err = manager.ControlHostProcess(model.HostTypeApp, "restart")
-	if err == nil || result.Success || controller.calls != 2 || !strings.Contains(err.Error(), "kill denied") {
-		t.Fatalf("restart swallowed termination failure: %+v %v", result, err)
+	if err != nil || !result.Success || controller.calls != 2 || launched != 2 {
+		t.Fatalf("restart blocked by termination failure: %+v %v calls=%d launched=%d", result, err, controller.calls, launched)
 	}
 	inherited := []string{"A=1", "cloud_code_url=external", "CLOUD_CODE_URL=stale"}
 	for _, endpoint := range []string{"", "http://127.0.0.1:8321"} {

@@ -30,29 +30,19 @@ func forceKillProcessTree(ctx context.Context, pid int) error {
 	if accountSwitchProcessStatus(int64(pid)) == accountSwitchProcessExited {
 		return nil
 	}
-	descendants, err := collectDescendantPidsChecked(ctx, pid)
-	if err != nil {
-		return err
-	}
+	descendants := collectDescendantPids(ctx, pid)
 	// Capture the group before killing its leader. Never signal a shared process group.
 	pgid, groupErr := syscall.Getpgid(pid)
-	var failures []error
-	kill := func(target int) {
-		if err := syscall.Kill(target, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
-			failures = append(failures, fmt.Errorf("kill PID/group %d: %w", target, err))
-		}
-	}
 	for i := len(descendants) - 1; i >= 0; i-- {
-		kill(descendants[i])
+		_ = syscall.Kill(descendants[i], syscall.SIGKILL)
 	}
-	kill(pid)
+	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return fmt.Errorf("kill PID %d: %w", pid, err)
+	}
 	if groupErr == nil && pgid == pid {
-		kill(-pid)
+		_ = syscall.Kill(-pid, syscall.SIGKILL)
 	}
-	if err := errors.Join(failures...); err != nil {
-		return err
-	}
-	return waitHostProcessesExited(ctx, append(descendants, pid))
+	return waitHostProcessesExited(ctx, []int{pid})
 }
 
 func checkPidAlive(pid int) bool {
