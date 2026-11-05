@@ -1820,8 +1820,8 @@ export const StudioService = {
     return call("StudioService.MoveSessionWorkspace", sessionID, newWorkspace);
   },
   /**
-   * MoveSessionWorkspaceWithStatus persists the shared session and checks every visible host.
-   * It never clears titles or restarts a host without explicit user confirmation.
+   * MoveSessionWorkspaceWithStatus 将会话迁移至目标工作区目录，并回写宿主物理库与索引。
+   * 支持无脑正常迁移：不因运行时多宿主引用而阻断，目标目录未在宿主打开时也允许正常迁移并写回底层索引。
    */
   moveSessionWorkspaceWithStatus(sessionID: string, newWorkspace: string): Promise<SessionWorkspaceMoveResult | null> {
     return call("StudioService.MoveSessionWorkspaceWithStatus", sessionID, newWorkspace);

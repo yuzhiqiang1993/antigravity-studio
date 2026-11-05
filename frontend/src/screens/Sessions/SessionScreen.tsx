@@ -264,7 +264,6 @@ export const SessionScreen: React.FC = () => {
     }
   };
 
-  // 宿主可能缓存会话列表，迁移保存后只提醒重启，不在此控制宿主进程。
   const handleConfirmMove = async (targetWorkspace: string) => {
     if (!moveTargetSessions || moveTargetSessions.length === 0) return;
     let movedCount = 0;
@@ -284,18 +283,15 @@ export const SessionScreen: React.FC = () => {
       throw new Error(message);
     }
 
-    const restartHint = t('sessionsMoveWorkspaceRestartHint');
     if (failures.length > 0) {
       notify.warning([
         t('sessionsBatchMovePartial', { success: movedCount, failed: failures.length }),
         ...failures,
-        restartHint,
       ].join('\n'));
     } else {
-      const message = t(movedCount > 1 ? 'sessionsBatchMoveSuccess' : 'sessionsMoveWorkspaceSuccess', {
+      notify.success(t(movedCount > 1 ? 'sessionsBatchMoveSuccess' : 'sessionsMoveWorkspaceSuccess', {
         count: movedCount, folder: targetWorkspace,
-      });
-      notify.success(`${message}\n${restartHint}`);
+      }));
     }
   };
 

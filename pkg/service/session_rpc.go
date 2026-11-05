@@ -1080,14 +1080,8 @@ func validSessionIDs(sessionIDs []string) []string {
 
 // MoveSessionWorkspace 变更会话归属的工作区，并回写宿主物理索引。
 func (s *StudioService) MoveSessionWorkspace(sessionID string, newWorkspace string) error {
-	result, err := s.MoveSessionWorkspaceWithStatus(sessionID, newWorkspace)
-	if err != nil {
-		return err
-	}
-	if len(result.PendingHosts) > 0 || len(result.Warnings) > 0 {
-		return fmt.Errorf("会话迁移已保存，但宿主同步尚未确认: %s", strings.Join(append(result.PendingHosts, result.Warnings...), "; "))
-	}
-	return nil
+	_, err := s.MoveSessionWorkspaceWithStatus(sessionID, newWorkspace)
+	return err
 }
 
 func (s *StudioService) persistSessionWorkspace(root sessionRoot, ideScope *host.ScopedSessionIndex, sessionID, newWorkspace, projectID string) error {
@@ -1104,18 +1098,29 @@ func (s *StudioService) persistSessionWorkspace(root sessionRoot, ideScope *host
 	}
 
 	// 2. 同步汇总库 conversation_summaries.db（含 workspace_uris、清理 outside-of-project 及改写 raw_summary blob）
-	if err := s.updateSessionSummaryWorkspace(root.rootDir, sessionID, newWorkspace, projectID); err != nil {
+	rawSummary, err := s.updateSessionSummaryWorkspace(root.rootDir, sessionID, newWorkspace, projectID)
+	if err != nil {
 		return fmt.Errorf("会话 %s 迁移未完成，部分数据可能已更新，汇总库更新失败: %w", sessionID, err)
 	}
 	if ideScope != nil && ideScope.RootDir != "" && ideScope.RootDir != root.rootDir {
-		if err := s.updateSessionSummaryWorkspace(ideScope.RootDir, sessionID, newWorkspace, projectID); err != nil {
+		if ideRaw, err := s.updateSessionSummaryWorkspace(ideScope.RootDir, sessionID, newWorkspace, projectID); err != nil {
 			return err
+		} else if len(rawSummary) == 0 {
+			rawSummary = ideRaw
 		}
 	}
 
 	// 3. 回写各宿主物理索引（pb、state.vscdb、history.jsonl）
 	if err := s.syncHostSessionWorkspace(root, ideScope, sessionID, newWorkspace, projectID); err != nil {
 		return fmt.Errorf("会话 %s 迁移未完成，部分数据可能已更新，宿主索引更新失败: %w", sessionID, err)
+	}
+	if len(rawSummary) == 0 {
+		rawSummary = host.ReadScopedAppSessionSummary(root.rootDir, sessionID)
+	}
+	if s.hostManager != nil && len(rawSummary) > 0 {
+		ctx, cancel := context.WithTimeout(s.operationContext(), 5*time.Second)
+		_ = s.hostManager.GetConnectRPCHandler().BroadcastSessionSummaryUpdate(ctx, sessionID, rawSummary)
+		cancel()
 	}
 
 	return s.updateSessionCustomMeta(root, sessionID, func(meta map[string]json.RawMessage) error {
@@ -1125,33 +1130,33 @@ func (s *StudioService) persistSessionWorkspace(root sessionRoot, ideScope *host
 	})
 }
 
-func (s *StudioService) updateSessionSummaryWorkspace(rootDir, sessionID, newWorkspace, projectID string) error {
+func (s *StudioService) updateSessionSummaryWorkspace(rootDir, sessionID, newWorkspace, projectID string) ([]byte, error) {
 	dbPath := filepath.Join(rootDir, "conversation_summaries.db")
 	if err := checkSessionWritePath(rootDir, dbPath); err != nil {
-		return err
+		return nil, err
 	}
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
-		return nil
+		return nil, nil
 	} else if err != nil {
-		return err
+		return nil, err
 	}
 
 	db, err := openSessionSummary(rootDir)
 	if err != nil || db == nil {
-		return err
+		return nil, err
 	}
 	defer db.Close()
 
 	columns, err := sessionSummaryColumns(db)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !columns["workspace_uris"] || !columns["conversation_id"] {
-		return fmt.Errorf("宿主会话汇总表缺少工作区字段")
+		return nil, fmt.Errorf("宿主会话汇总表缺少工作区字段")
 	}
 	tx, err := db.Begin()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer tx.Rollback()
 	workspaceURIs, _ := json.Marshal([]string{workspaceFileURI(newWorkspace)})
@@ -1161,27 +1166,32 @@ func (s *StudioService) updateSessionSummaryWorkspace(rootDir, sessionID, newWor
 		sets = append(sets, "project_id = ?")
 		args = append(args, projectID)
 	}
+	var updatedRaw []byte
 	if columns["raw_summary"] {
 		var raw []byte
 		if err := tx.QueryRow("SELECT raw_summary FROM conversation_summaries WHERE conversation_id = ?", sessionID).Scan(&raw); errors.Is(err, sql.ErrNoRows) {
-			return nil
+			return nil, nil
 		} else if err != nil {
-			return err
+			return nil, err
 		}
 		if len(raw) > 0 {
 			updated, err := host.RewriteSessionRawSummary(raw, newWorkspace, projectID)
 			if err != nil {
-				return fmt.Errorf("宿主会话摘要损坏，未覆盖: %w", err)
+				return nil, fmt.Errorf("宿主会话摘要损坏，未覆盖: %w", err)
 			}
+			updatedRaw = updated
 			sets = append(sets, "raw_summary = ?")
 			args = append(args, updated)
 		}
 	}
 	args = append(args, sessionID)
 	if _, err := tx.Exec("UPDATE conversation_summaries SET "+strings.Join(sets, ", ")+" WHERE conversation_id = ?", args...); err != nil {
-		return err
+		return nil, err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return updatedRaw, nil
 }
 
 func sessionSourceTypeFromDB(source string) model.SessionSourceType {

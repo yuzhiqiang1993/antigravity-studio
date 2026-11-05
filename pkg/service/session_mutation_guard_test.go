@@ -5,8 +5,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -941,5 +943,132 @@ func TestMoveSessionWorkspaceUnifiedHostPersistence(t *testing.T) {
 	}
 	if !bytes.Contains(pbData, []byte("my-new-project")) {
 		t.Fatal("agyhub_summaries_proto.pb missing new workspace path")
+	}
+}
+
+// TestMoveSessionWorkspaceSeamlessMultiHostReferences 验证无脑正常迁移：
+// 当物理会话在 IDE、VS Code 等多个宿主的 state.vscdb 中均存在引用痕迹，且目标工作区为未在宿主打开过的新目录（无 projectID）时，
+// 迁移应直接成功，绝不报“存在多个宿主引用或声明，归属有歧义”或“无法确认目标目录宿主项目 ID”。
+func TestMoveSessionWorkspaceSeamlessMultiHostReferences(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(key, home)
+	}
+	appRoot := filepath.Join(home, "app")
+	ideRoot := filepath.Join(home, "ide")
+	id := "test-session-multi-ref-seamless"
+
+	// 1. 创建物理文件与汇总库
+	convDir := filepath.Join(appRoot, "conversations")
+	if err := os.MkdirAll(convDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(convDir, id+".db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	codec := &host.ProtobufCodec{}
+	oldBlob := append(codec.EncodeStringField(6, id), codec.EncodeStringField(7, "file:///old/project")...)
+	if _, err := db.Exec(`CREATE TABLE trajectory_metadata_blob (id text DEFAULT "main", data blob, PRIMARY KEY (id));
+		INSERT INTO trajectory_metadata_blob VALUES ('main', ?);`, oldBlob); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	summaryDBPath := filepath.Join(appRoot, "conversation_summaries.db")
+	sdb, err := sql.Open("sqlite", summaryDBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sdb.Exec(`CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, preview TEXT, step_count INTEGER, last_modified_time TEXT, workspace_uris TEXT, source TEXT, project_id TEXT);
+		INSERT INTO conversation_summaries VALUES (?, 'Multi Ref Session', '', 1, '2026-11-04T00:00:00Z', '["file:///old/project"]', 'antigravity', '');`, id); err != nil {
+		t.Fatal(err)
+	}
+	sdb.Close()
+
+	// 2. 模拟 IDE 与 VS Code 的 state.vscdb 中同时记录该会话引用（引发多宿主引用）
+	ideStatePath, err := host.ResolveStateDbPath(model.HostTypeIDE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionStateFixture(t, filepath.Join(filepath.Dir(filepath.Dir(ideStatePath)), "workspaceStorage", "ws-ide", "state.vscdb"), map[string]any{"lastConversationId": id})
+
+	vscodeStatePath, err := host.ResolveStateDbPath(model.HostTypeVSCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionStateFixture(t, filepath.Join(filepath.Dir(filepath.Dir(vscodeStatePath)), "workspaceStorage", "ws-vscode", "state.vscdb"), map[string]any{"lastConversationId": id})
+
+	svc := &StudioService{
+		paths:                store.NewAppDataPaths(home),
+		sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, appRoot}, {model.SessionSourceIDE, ideRoot}},
+		hostManager:          host.NewHostManager(),
+	}
+
+	// 3. 目标目录：全新目录，尚未被宿主打开，无 projectId
+	targetWorkspace := filepath.Join(home, "my-brand-new-workspace")
+
+	// 4. 执行 MoveSessionWorkspace
+	if err := svc.MoveSessionWorkspace(id, targetWorkspace); err != nil {
+		t.Fatalf("MoveSessionWorkspace failed: %v", err)
+	}
+
+	// 5. 校验物理库更新
+	db, err = sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var updatedBlob []byte
+	if err := db.QueryRow("SELECT data FROM trajectory_metadata_blob WHERE id = 'main'").Scan(&updatedBlob); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if !bytes.Contains(updatedBlob, []byte("my-brand-new-workspace")) {
+		t.Fatal("conversations/<id>.db missing new workspace path")
+	}
+
+	// 6. 校验汇总库更新
+	sdb, err = sql.Open("sqlite", summaryDBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var uris string
+	if err := sdb.QueryRow("SELECT workspace_uris FROM conversation_summaries WHERE conversation_id = ?", id).Scan(&uris); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(uris, "my-brand-new-workspace") {
+		sdb.Close()
+		t.Fatalf("conversation_summaries.db workspace_uris = %q, want new workspace", uris)
+	}
+
+	// 7. 验证存在历史多根目录工程与当前单目录活跃工程、且自身 custom-meta 带有旧错误 projectId 时，优先命中活跃单目录工程
+	activeTarget := filepath.Join(home, "active-single-workspace")
+	if err := os.MkdirAll(activeTarget, 0755); err != nil {
+		sdb.Close()
+		t.Fatal(err)
+	}
+	activeURI := workspaceFileURI(activeTarget)
+	otherURI := workspaceFileURI(filepath.Join(home, "other-workspace"))
+	multiURIsJSON, _ := json.Marshal([]string{activeURI, otherURI})
+	singleURIsJSON, _ := json.Marshal([]string{activeURI})
+	if _, err := sdb.Exec(`
+		INSERT INTO conversation_summaries VALUES ('old-multi-session', 'Old Multi', '', 1, '2026-10-01T00:00:00Z', ?, 'antigravity', 'stale-multi-proj');
+		INSERT INTO conversation_summaries VALUES ('new-single-session', 'New Single', '', 1, '2026-11-05T00:00:00Z', ?, 'antigravity', 'active-single-proj');
+	`, string(multiURIsJSON), string(singleURIsJSON)); err != nil {
+		sdb.Close()
+		t.Fatal(err)
+	}
+	sdb.Close()
+
+	writeSessionFixture(t, filepath.Join(appRoot, "brain", id, "custom-meta.json"),
+		`{"workspacePath":`+strconv.Quote(activeTarget)+`,"workspaceProjectId":"stale-multi-proj"}`)
+
+	res, err := svc.MoveSessionWorkspaceWithStatus(id, activeTarget)
+	if err != nil {
+		t.Fatalf("MoveSessionWorkspaceWithStatus to active single workspace failed: %v", err)
+	}
+	if res.ProjectID != "active-single-proj" {
+		t.Fatalf("resolved ProjectID = %q, want active-single-proj", res.ProjectID)
 	}
 }
