@@ -512,6 +512,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	var finalAttempt *pool.RelayAttempt
 	var attemptStart time.Time
+	var inlineMediaStripped bool
 	defer func() {
 		finalAttempt.Cancel()
 		releaseReservation(reservation)
@@ -612,6 +613,22 @@ retryLoop:
 				continue
 			}
 			break
+		}
+
+		// 上游返回 413（或 400 请求体超限）时，被动剥离早期历史轮次的内联媒体并原地重试一次。
+		// 413 属于请求体过大而非账号异常，重试前 Cancel 释放本次租约而不记账号失败。
+		if isAiChat && !inlineMediaStripped && attempt < maxOfficialRetries && isPayloadTooLargeResponse(resp) {
+			inlineMediaStripped = true
+			if strippedBody, strippedCount := tryStripHistoricalInlineMedia(bodyBytes); strippedCount > 0 {
+				finalAttempt.Cancel()
+				if acquireInPlaceRetry() {
+					log.Printf("[ProxyServer] 上游返回 %d 请求体超限，已剥离 %d 处历史内联媒体 (%d -> %d bytes) 并原地重试",
+						resp.StatusCode, strippedCount, len(bodyBytes), len(strippedBody))
+					_ = resp.Body.Close()
+					bodyBytes = strippedBody
+					continue
+				}
+			}
 		}
 
 		if resp.StatusCode >= 400 {
