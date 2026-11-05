@@ -84,10 +84,7 @@ func (p *ProcessManager) ControlHostProcessContext(ctx context.Context, hostType
 		result.Message = fmt.Sprintf("%s 已关闭", hostTypeLabel(hostType))
 
 	case "restart":
-		if err := p.terminateHostContext(ctx, hostType); err != nil {
-			result.Message = err.Error()
-			return result, err
-		}
+		_, _ = p.terminateSwitchHostContext(ctx, hostType)
 		err := p.launchHostContext(ctx, hostType)
 		if err != nil {
 			result.Message = err.Error()
@@ -183,7 +180,10 @@ func (p *ProcessManager) launchHostContext(ctx context.Context, hostType model.H
 	if runtime.GOOS == "darwin" && strings.HasSuffix(strings.ToLower(installation.Root), ".app") {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		return exec.CommandContext(ctx, "open", "-n", "--env", "CLOUD_CODE_URL="+endpoint, installation.Root).Run()
+		if endpoint != "" {
+			return exec.CommandContext(ctx, "open", "-n", "--env", "CLOUD_CODE_URL="+endpoint, installation.Root).Run()
+		}
+		return exec.CommandContext(ctx, "open", "-n", installation.Root).Run()
 	}
 	cmd := hostLaunchCommand(installation.Executable, endpoint, os.Environ())
 	if err := cmd.Start(); err != nil {
@@ -244,6 +244,9 @@ func (p *ProcessManager) terminateHostProcessesContext(parent context.Context, h
 				continue
 			}
 			if verifyErr := p.verifyControlProcess(process); verifyErr != nil {
+				if !checkPidAlive(pid) {
+					continue
+				}
 				failures = append(failures, errors.Join(err, verifyErr))
 				continue
 			}
@@ -400,6 +403,11 @@ processLoop:
 		}
 		candidate.executableUnverified = false
 		configured := sameControlPath(candidate.executablePath, resolvedExecutable) || sameControlPath(argvExecutable, resolvedExecutable)
+		if !configured && candidate.executablePath != "" && resolvedExecutable != "" {
+			if real, err := filepath.EvalSymlinks(candidate.executablePath); err == nil {
+				configured = sameControlPath(real, resolvedExecutable)
+			}
+		}
 		if !configured && argvExecutable != "" && resolvedExecutable != "" {
 			if real, err := filepath.EvalSymlinks(argvExecutable); err == nil {
 				configured = sameControlPath(real, resolvedExecutable)

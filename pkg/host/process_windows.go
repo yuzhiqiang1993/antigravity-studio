@@ -29,25 +29,11 @@ func forceKillProcessTree(ctx context.Context, pid int) error {
 	if accountSwitchProcessStatus(int64(pid)) == accountSwitchProcessExited {
 		return nil
 	}
-	snapshots, err := NewProcessProbe().ScanProcesses(ctx)
-	if err != nil {
-		return fmt.Errorf("confirm process tree before termination: %w", err)
-	}
-	pids := []int{pid}
-	seen := map[int]bool{pid: true}
-	for i := 0; i < len(pids); i++ {
-		for _, snapshot := range snapshots {
-			if snapshot.PPID == pids[i] && snapshot.PID > 0 && !seen[snapshot.PID] {
-				seen[snapshot.PID] = true
-				pids = append(pids, snapshot.PID)
-			}
-		}
-	}
-	_, err = runProbeCommand(ctx, "taskkill.exe", "/F", "/T", "/PID", strconv.Itoa(pid))
+	_, err := runProbeCommand(ctx, "taskkill.exe", "/F", "/T", "/PID", strconv.Itoa(pid))
 	if err != nil && accountSwitchProcessStatus(int64(pid)) != accountSwitchProcessExited {
 		return fmt.Errorf("taskkill tree PID %d: %w", pid, err)
 	}
-	return waitHostProcessesExited(ctx, pids)
+	return waitHostProcessesExited(ctx, []int{pid})
 }
 
 func checkPidAlive(pid int) bool {
