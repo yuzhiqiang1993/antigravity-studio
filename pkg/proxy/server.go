@@ -52,6 +52,7 @@ type Server struct {
 	onEvent                  func(event model.TopologyEvent) // 拓扑图事件回调
 	activeReqs               atomic.Int64
 	historyReplay            historyReplayCache
+	unsupportedBYOKParams    sync.Map
 }
 
 func NewServer(

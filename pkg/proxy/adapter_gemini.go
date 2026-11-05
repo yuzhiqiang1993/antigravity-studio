@@ -181,6 +181,8 @@ func buildGeminiTools(tools []NeutralToolDefinition) []any {
 		schema := tool.Parameters
 		if schema == nil {
 			schema = map[string]any{"type": "object", "properties": map[string]any{}}
+		} else if normalized, ok := NormalizeJSONSchema(schema).(map[string]any); ok {
+			schema = normalized
 		}
 		declarations = append(declarations, map[string]any{
 			"name":        tool.Name,

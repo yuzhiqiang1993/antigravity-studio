@@ -853,3 +853,96 @@ func TestToolCallEncodingAcrossProtocols(t *testing.T) {
 		})
 	}
 }
+
+func TestNormalizeJSONSchemaForStrictUpstreams(t *testing.T) {
+	rawSchema := `{
+		"type": "OBJECT",
+		"$defs": {
+			"Tag": {
+				"type": "STRING",
+				"minLength": "2"
+			},
+			"Node": {
+				"type": "object",
+				"properties": {
+					"name": {"type": "string"},
+					"children": {
+						"type": "array",
+						"items": {"$ref": "#/$defs/Node"}
+					}
+				}
+			}
+		},
+		"properties": {
+			"bareArray": {
+				"type": "ARRAY"
+			},
+			"homogeneousPrefix": {
+				"type": "array",
+				"prefixItems": [
+					{"type": "STRING"},
+					{"type": "string"}
+				]
+			},
+			"heterogeneousTuple": {
+				"type": "array",
+				"items": [
+					{"type": "string"},
+					{"type": "number"}
+				]
+			},
+			"tagRef": {
+				"$ref": "#/$defs/Tag",
+				"description": "override desc"
+			},
+			"tree": {
+				"$ref": "#/$defs/Node"
+			}
+		}
+	}`
+	var input map[string]any
+	if err := json.Unmarshal([]byte(rawSchema), &input); err != nil {
+		t.Fatalf("unmarshal input schema: %v", err)
+	}
+	normalized := objectField(t, proxy.NormalizeJSONSchema(input), "normalized root")
+	props := objectField(t, normalized["properties"], "properties")
+
+	bareArray := objectField(t, props["bareArray"], "bareArray")
+	if bareArray["type"] != "array" {
+		t.Fatalf("bareArray.type = %v, want array", bareArray["type"])
+	}
+	if items := objectField(t, bareArray["items"], "bareArray.items"); len(items) != 0 {
+		t.Fatalf("bareArray.items = %+v, want empty object", items)
+	}
+
+	homogeneous := objectField(t, props["homogeneousPrefix"], "homogeneousPrefix")
+	if _, hasPrefix := homogeneous["prefixItems"]; hasPrefix {
+		t.Fatalf("prefixItems should be removed after normalization: %+v", homogeneous)
+	}
+	if itemType := objectField(t, homogeneous["items"], "homogeneous.items")["type"]; itemType != "string" {
+		t.Fatalf("homogeneous.items.type = %v, want string", itemType)
+	}
+
+	heterogeneous := objectField(t, props["heterogeneousTuple"], "heterogeneousTuple")
+	if items := objectField(t, heterogeneous["items"], "heterogeneous.items"); len(items) != 0 {
+		t.Fatalf("heterogeneous tuple items should collapse to empty object, got %+v", items)
+	}
+
+	tagRef := objectField(t, props["tagRef"], "tagRef")
+	if tagRef["type"] != "string" || tagRef["minLength"] != float64(2) || tagRef["description"] != "override desc" {
+		t.Fatalf("tagRef inline resolution failed: %+v", tagRef)
+	}
+	if _, hasRef := tagRef["$ref"]; hasRef {
+		t.Fatalf("tagRef should not retain $ref: %+v", tagRef)
+	}
+
+	tree := objectField(t, props["tree"], "tree")
+	treeProps := objectField(t, tree["properties"], "tree.properties")
+	children := objectField(t, treeProps["children"], "tree.children")
+	if children["type"] != "array" {
+		t.Fatalf("tree.children.type = %v, want array", children["type"])
+	}
+	if childItems := objectField(t, children["items"], "tree.children.items"); len(childItems) != 0 {
+		t.Fatalf("self-referencing $ref cycle should resolve to empty object {}, got %+v", childItems)
+	}
+}

@@ -42,9 +42,36 @@ var schemaArrayKeys = map[string]struct{}{
 
 // NormalizeJSONSchema 递归规范化工具参数 schema。
 func NormalizeJSONSchema(value any) any {
+	root, ok := value.(map[string]any)
+	if !ok {
+		return value
+	}
+	return normalizeJSONSchemaWithRoot(root, root, nil)
+}
+
+func normalizeJSONSchemaWithRoot(value any, root map[string]any, activeRefs map[string]bool) any {
 	object, ok := value.(map[string]any)
 	if !ok {
 		return value
+	}
+
+	if ref, ok := object["$ref"].(string); ok && strings.HasPrefix(ref, "#/") {
+		if activeRefs[ref] {
+			return normalizeRefSiblings(object, root, activeRefs)
+		}
+		if target, found := resolveLocalJSONPointer(root, ref); found {
+			nextRefs := cloneRefSet(activeRefs)
+			nextRefs[ref] = true
+			base, _ := normalizeJSONSchemaWithRoot(target, root, nextRefs).(map[string]any)
+			merged := make(map[string]any, len(base)+len(object))
+			for k, v := range base {
+				merged[k] = v
+			}
+			for k, v := range normalizeRefSiblings(object, root, nextRefs) {
+				merged[k] = v
+			}
+			return finalizeArraySchema(merged)
+		}
 	}
 
 	normalized := make(map[string]any, len(object))
@@ -63,7 +90,7 @@ func NormalizeJSONSchema(value any) any {
 			if nested, ok := child.(map[string]any); ok {
 				mapped := make(map[string]any, len(nested))
 				for name, schema := range nested {
-					mapped[name] = NormalizeJSONSchema(schema)
+					mapped[name] = normalizeJSONSchemaWithRoot(schema, root, activeRefs)
 				}
 				normalized[key] = mapped
 			} else {
@@ -74,7 +101,7 @@ func NormalizeJSONSchema(value any) any {
 			if nested, ok := child.(map[string]any); ok {
 				mapped := make(map[string]any, len(nested))
 				for name, dependency := range nested {
-					mapped[name] = NormalizeJSONSchema(dependency)
+					mapped[name] = normalizeJSONSchemaWithRoot(dependency, root, activeRefs)
 				}
 				normalized[key] = mapped
 			} else {
@@ -85,7 +112,7 @@ func NormalizeJSONSchema(value any) any {
 			if items, ok := child.([]any); ok {
 				normalizedItems := make([]any, len(items))
 				for i, item := range items {
-					normalizedItems[i] = NormalizeJSONSchema(item)
+					normalizedItems[i] = normalizeJSONSchemaWithRoot(item, root, activeRefs)
 				}
 				normalized[key] = normalizedItems
 			} else {
@@ -96,21 +123,116 @@ func NormalizeJSONSchema(value any) any {
 			if items, ok := child.([]any); ok {
 				normalizedItems := make([]any, len(items))
 				for i, item := range items {
-					normalizedItems[i] = NormalizeJSONSchema(item)
+					normalizedItems[i] = normalizeJSONSchemaWithRoot(item, root, activeRefs)
 				}
-				normalized[key] = normalizedItems
+				normalized[key] = collapseTupleSchemaItems(normalizedItems)
 			} else {
-				normalized[key] = NormalizeJSONSchema(child)
+				normalized[key] = normalizeJSONSchemaWithRoot(child, root, activeRefs)
 			}
 
 		case isSchemaSingleKey(key):
-			normalized[key] = NormalizeJSONSchema(child)
+			normalized[key] = normalizeJSONSchemaWithRoot(child, root, activeRefs)
 
 		default:
 			normalized[key] = child
 		}
 	}
+	return finalizeArraySchema(normalized)
+}
+
+func normalizeRefSiblings(object map[string]any, root map[string]any, activeRefs map[string]bool) map[string]any {
+	if len(object) <= 1 {
+		return map[string]any{}
+	}
+	withoutRef := make(map[string]any, len(object)-1)
+	for k, v := range object {
+		if k == "$ref" {
+			continue
+		}
+		withoutRef[k] = v
+	}
+	res, _ := normalizeJSONSchemaWithRoot(withoutRef, root, activeRefs).(map[string]any)
+	if res == nil {
+		return map[string]any{}
+	}
+	return res
+}
+
+func cloneRefSet(src map[string]bool) map[string]bool {
+	out := make(map[string]bool, len(src)+1)
+	for k, v := range src {
+		out[k] = v
+	}
+	return out
+}
+
+func resolveLocalJSONPointer(root map[string]any, ref string) (map[string]any, bool) {
+	if !strings.HasPrefix(ref, "#/") {
+		return nil, false
+	}
+	var current any = root
+	for _, token := range strings.Split(ref[2:], "/") {
+		token = strings.ReplaceAll(strings.ReplaceAll(token, "~1", "/"), "~0", "~")
+		m, ok := current.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		next, exists := m[token]
+		if !exists {
+			return nil, false
+		}
+		current = next
+	}
+	target, ok := current.(map[string]any)
+	return target, ok
+}
+
+func finalizeArraySchema(normalized map[string]any) map[string]any {
+	if prefixItems, ok := normalized["prefixItems"].([]any); ok {
+		if _, hasItems := normalized["items"].(map[string]any); !hasItems {
+			normalized["items"] = collapseTupleSchemaItems(prefixItems)
+		}
+		delete(normalized, "prefixItems")
+	}
+	if schemaHasArrayType(normalized["type"]) && normalized["items"] == nil {
+		normalized["items"] = map[string]any{}
+	}
 	return normalized
+}
+
+func collapseTupleSchemaItems(items []any) map[string]any {
+	var first map[string]any
+	for _, item := range items {
+		m, ok := item.(map[string]any)
+		if !ok || len(m) == 0 {
+			return map[string]any{}
+		}
+		if first == nil {
+			first = m
+			continue
+		}
+		if !reflect.DeepEqual(first, m) {
+			return map[string]any{}
+		}
+	}
+	if first == nil {
+		return map[string]any{}
+	}
+	return first
+}
+
+func schemaHasArrayType(schemaType any) bool {
+	switch v := schemaType.(type) {
+	case string:
+		return v == "array"
+	case []any:
+		for _, item := range v {
+			if s, ok := item.(string); ok && s == "array" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // SchemaChanged 判断规范化前后是否发生变化（用于记录有损转换诊断）。
