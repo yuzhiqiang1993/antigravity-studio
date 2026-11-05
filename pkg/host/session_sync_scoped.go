@@ -270,6 +270,8 @@ func scopedWorkspaceFields(fields []sessionProtoField, uri, dir string, metadata
 	codec := &ProtobufCodec{}
 	var result []byte
 	seen := false
+	seenSummaryWorkspace := false
+	seenWorkspaceURI := false
 	for _, f := range fields {
 		if f.wireType == 2 && ((!metadata && (f.number == 9 || f.number == 17)) || (metadata && f.number == 1)) {
 			if f.number == 17 {
@@ -283,6 +285,12 @@ func scopedWorkspaceFields(fields []sessionProtoField, uri, dir string, metadata
 				}
 				result = append(result, codec.EncodeLengthDelimited(17, data)...)
 			} else {
+				if metadata && seen {
+					continue
+				}
+				if !metadata && f.number == 9 && seenSummaryWorkspace {
+					continue
+				}
 				old, err := readSessionProtoFields(f.bytes)
 				if err != nil {
 					return nil, err
@@ -308,12 +316,18 @@ func scopedWorkspaceFields(fields []sessionProtoField, uri, dir string, metadata
 					}
 				}
 				result = append(result, codec.EncodeLengthDelimited(f.number, data)...)
-			}
-			if metadata {
-				seen = true
+				if metadata {
+					seen = true
+				} else if f.number == 9 {
+					seenSummaryWorkspace = true
+				}
 			}
 		} else if metadata && f.number == 7 && f.wireType == 2 {
+			if seenWorkspaceURI {
+				continue
+			}
 			result = append(result, codec.EncodeStringField(7, uri)...)
+			seenWorkspaceURI = true
 		} else if metadata && f.wireType == 2 && len(projectID) > 0 && (f.number == 18 || f.number == 19) {
 			// Explicit migration replaces every old project ID and discards the old environment.
 			continue
@@ -328,14 +342,14 @@ func scopedWorkspaceFields(fields []sessionProtoField, uri, dir string, metadata
 		if !seen {
 			result = append(result, codec.EncodeLengthDelimited(1, buildWorkspaceInfoBytes(uri, dir))...)
 		}
-		if findSessionField(fields, 7, 2) == nil {
+		if !seenWorkspaceURI {
 			result = append(result, codec.EncodeStringField(7, uri)...)
 		}
 		if len(projectID) > 0 && projectID[0] != "" {
 			result = append(result, codec.EncodeStringField(18, projectID[0])...)
 		}
 	} else {
-		if findSessionField(fields, 9, 2) == nil {
+		if !seenSummaryWorkspace {
 			result = append(result, codec.EncodeLengthDelimited(9, buildWorkspaceInfoBytes(uri, dir))...)
 		}
 		if findSessionField(fields, 17, 2) == nil {
@@ -801,9 +815,7 @@ func UpdateSessionDatabaseWorkspace(rootDir, sessionID, workspacePath string, pr
 	if err != nil {
 		return false, fmt.Errorf("rewrite trajectory_metadata_blob: %w", err)
 	}
-	if bytes.Equal(existingBlob, updated) {
-		return false, nil
-	}
+	changed := !bytes.Equal(existingBlob, updated)
 	if _, err := tx.Exec("UPDATE trajectory_metadata_blob SET data = ? WHERE id = 'main'", updated); err != nil {
 		return false, fmt.Errorf("update trajectory_metadata_blob: %w", err)
 	}
@@ -811,7 +823,43 @@ func UpdateSessionDatabaseWorkspace(rootDir, sessionID, workspacePath string, pr
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}
-	return true, nil
+	_ = db.Close()
+	now := time.Now()
+	_ = os.Chtimes(dbPath, now, now)
+	return changed, nil
+}
+
+// ReadScopedAppSessionSummary 从 agyhub_summaries_proto.pb 中读取指定会话的 CascadeTrajectorySummary 二进制记录。
+func ReadScopedAppSessionSummary(rootDir, sessionID string) []byte {
+	scopedSessionIndexMu.Lock()
+	defer scopedSessionIndexMu.Unlock()
+
+	if !session.IsValidSessionID(sessionID) || !filepath.IsAbs(rootDir) {
+		return nil
+	}
+	raw, err := scopedReadFile(filepath.Join(rootDir, "agyhub_summaries_proto.pb"))
+	if err != nil || len(raw) == 0 {
+		return nil
+	}
+	top, err := readSessionProtoFields(raw)
+	if err != nil {
+		return nil
+	}
+	for _, field := range top {
+		if field.number != 1 || field.wireType != 2 {
+			continue
+		}
+		entry, err := readSessionProtoFields(field.bytes)
+		if err != nil {
+			continue
+		}
+		key := findSessionField(entry, 1, 2)
+		val := findSessionField(entry, 2, 2)
+		if key != nil && val != nil && string(key.bytes) == sessionID && len(val.bytes) > 0 {
+			return append([]byte(nil), val.bytes...)
+		}
+	}
+	return nil
 }
 
 // SyncHostStateDBTitle 只更新已存在的宿主会话索引，不创建其他宿主的标题副本。

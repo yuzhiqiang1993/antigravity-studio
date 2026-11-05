@@ -144,7 +144,7 @@ func (c *ConnectRPCHandler) RenameSharedSessionTitle(ctx context.Context, id, ti
 
 // ResolveSessionWorkspaceProject finds an existing, exact-directory project on
 // every confirmed endpoint that can see the conversation. Offline/not-found
-// conversations have no project to resolve; uncertain endpoints are errors.
+// conversations fall back to any reachable endpoint; uncertain endpoints are errors.
 func (c *ConnectRPCHandler) ResolveSessionWorkspaceProject(ctx context.Context, sessionID, workspace string) (string, error) {
 	target, err := sessionWorkspaceTarget(sessionID, workspace)
 	if err != nil {
@@ -156,9 +156,16 @@ func (c *ConnectRPCHandler) ResolveSessionWorkspaceProject(ctx context.Context, 
 	}
 	var projectID string
 	var failures []error
+	var fallbackEndpoints []*ActiveLSEndpoint
 	for _, cand := range candidates {
-		endpoint, _, err := c.sessionWorkspaceConversation(ctx, cand, sessionID)
+		endpoint, err := c.resolveCandidateEndpoint(ctx, cand)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%s PID %d: %w", cand.HostType, cand.PID, err))
+			continue
+		}
+		_, err = c.readConversationMetadataFromEndpoint(ctx, endpoint, sessionID)
 		if errors.Is(err, errSessionWorkspaceNotFound) {
+			fallbackEndpoints = append(fallbackEndpoints, endpoint)
 			continue
 		}
 		if err == nil {
@@ -176,10 +183,46 @@ func (c *ConnectRPCHandler) ResolveSessionWorkspaceProject(ctx context.Context, 
 			failures = append(failures, fmt.Errorf("%s PID %d: %w", cand.HostType, cand.PID, err))
 		}
 	}
+	if projectID == "" && len(failures) == 0 {
+		for _, endpoint := range fallbackEndpoints {
+			if id, err := c.sessionWorkspaceProject(ctx, endpoint, target); err == nil && id != "" {
+				if projectID != "" && projectID != id {
+					return "", errors.New("conflicting project IDs for the target workspace across endpoints")
+				}
+				projectID = id
+			}
+		}
+	}
 	if err := errors.Join(append(failures, ctx.Err())...); err != nil {
 		return "", err
 	}
 	return projectID, nil
+}
+
+// BroadcastSessionSummaryUpdate pushes the rewritten CascadeTrajectorySummary to
+// all active language_server endpoints via JetboxWriteSummary so their in-memory
+// summary store updates immediately and does not overwrite disk on host restart.
+func (c *ConnectRPCHandler) BroadcastSessionSummaryUpdate(ctx context.Context, sessionID string, rawSummary []byte) int {
+	if !session.IsValidSessionID(sessionID) || len(rawSummary) == 0 {
+		return 0
+	}
+	candidates, err := c.sessionWorkspaceCandidates(ctx)
+	if err != nil || len(candidates) == 0 {
+		return 0
+	}
+	codec := &ProtobufCodec{}
+	payload := append(codec.EncodeStringField(1, sessionID), codec.EncodeLengthDelimited(2, rawSummary)...)
+	delivered := 0
+	for _, cand := range candidates {
+		endpoint, err := c.resolveCandidateEndpoint(ctx, cand)
+		if err != nil || endpoint == nil {
+			continue
+		}
+		if err := c.writeSessionWorkspaceProtoRPC(ctx, endpoint, "JetboxWriteSummary", payload); err == nil {
+			delivered++
+		}
+	}
+	return delivered
 }
 
 // CheckSessionWorkspace checks all visible hosts, independent of the session's
@@ -248,30 +291,46 @@ func (c *ConnectRPCHandler) sessionWorkspaceCandidates(ctx context.Context) ([]L
 	return candidates, nil
 }
 
-func (c *ConnectRPCHandler) sessionWorkspaceConversation(ctx context.Context, cand LSCandidate, id string) (*ActiveLSEndpoint, *sessionWorkspaceMetadata, error) {
+func (c *ConnectRPCHandler) resolveCandidateEndpoint(ctx context.Context, cand LSCandidate) (*ActiveLSEndpoint, error) {
 	endpoint, err := c.verifiedCachedEndpoint(ctx, cand, time.Now())
 	if err != nil {
-		return nil, nil, errors.New("endpoint listener verification failed")
+		return nil, errors.New("endpoint listener verification failed")
 	}
 	if endpoint == nil {
 		endpoint, err = c.ResolveActiveEndpoint(ctx, cand)
 		if err != nil {
-			return nil, nil, errors.New("endpoint probe failed")
+			return nil, errors.New("endpoint probe failed")
 		}
 		c.mu.Lock()
 		c.endpointCache[cand.PID] = *endpoint
 		c.mu.Unlock()
 	}
+	return endpoint, nil
+}
+
+func (c *ConnectRPCHandler) readConversationMetadataFromEndpoint(ctx context.Context, endpoint *ActiveLSEndpoint, id string) (*sessionWorkspaceMetadata, error) {
 	var response struct {
 		Metadata *sessionWorkspaceMetadata `json:"metadata"`
 	}
 	if err := c.readSessionWorkspaceRPC(ctx, endpoint, "GetConversationMetadata", map[string]string{"conversation_id": id}, &response); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if response.Metadata == nil {
-		return nil, nil, errors.New("GetConversationMetadata returned no metadata")
+		return nil, errors.New("GetConversationMetadata returned no metadata")
 	}
-	return endpoint, response.Metadata, nil
+	return response.Metadata, nil
+}
+
+func (c *ConnectRPCHandler) sessionWorkspaceConversation(ctx context.Context, cand LSCandidate, id string) (*ActiveLSEndpoint, *sessionWorkspaceMetadata, error) {
+	endpoint, err := c.resolveCandidateEndpoint(ctx, cand)
+	if err != nil {
+		return nil, nil, err
+	}
+	metadata, err := c.readConversationMetadataFromEndpoint(ctx, endpoint, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	return endpoint, metadata, nil
 }
 
 func (c *ConnectRPCHandler) sessionWorkspaceProject(ctx context.Context, endpoint *ActiveLSEndpoint, target string) (string, error) {
@@ -307,12 +366,14 @@ func (c *ConnectRPCHandler) sessionWorkspaceProject(ctx context.Context, endpoin
 	if err := c.readSessionWorkspaceRPC(ctx, endpoint, "ReadProjects", map[string]any{"ids": listed.ProjectIDs}, &read); err != nil {
 		return "", err
 	}
-	var matched string
+	var singleMatches []string
+	var multiMatches []string
 	for _, project := range read.Projects {
 		if _, ok := ids[project.ID]; !ok {
 			return "", errors.New("ReadProjects returned an unlisted project ID")
 		}
 		ids[project.ID] = true
+		uniqueURIs := make(map[string]bool)
 		for _, resource := range project.ProjectResources.Resources {
 			folders := []string{resource.FolderURI}
 			if resource.GitFolder != nil {
@@ -324,14 +385,16 @@ func (c *ConnectRPCHandler) sessionWorkspaceProject(ctx context.Context, endpoin
 				}
 				uri, err := normalizeSessionWorkspaceURI(folder)
 				if err != nil {
-					return "", errors.New("ReadProjects returned an invalid folder URI")
+					continue
 				}
-				if uri == target {
-					if matched != "" && matched != project.ID {
-						return "", errors.New("multiple projects match the target workspace directory")
-					}
-					matched = project.ID
-				}
+				uniqueURIs[uri] = true
+			}
+		}
+		if uniqueURIs[target] {
+			if len(uniqueURIs) == 1 {
+				singleMatches = append(singleMatches, project.ID)
+			} else {
+				multiMatches = append(multiMatches, project.ID)
 			}
 		}
 	}
@@ -340,10 +403,44 @@ func (c *ConnectRPCHandler) sessionWorkspaceProject(ctx context.Context, endpoin
 			return "", errors.New("ReadProjects did not return every listed project")
 		}
 	}
-	if matched == "" {
-		return "", errors.New("no existing project matches the target workspace")
+	// Prefer an exact single-folder project over historical multi-folder projects.
+	if len(singleMatches) == 1 {
+		return singleMatches[0], nil
 	}
-	return matched, nil
+	if len(singleMatches) > 1 {
+		return "", errors.New("multiple projects match the target workspace directory")
+	}
+	if len(multiMatches) == 1 {
+		return multiMatches[0], nil
+	}
+	if len(multiMatches) > 1 {
+		return "", errors.New("multiple projects match the target workspace directory")
+	}
+	return "", errors.New("no existing project matches the target workspace")
+}
+
+func (c *ConnectRPCHandler) writeSessionWorkspaceProtoRPC(ctx context.Context, endpoint *ActiveLSEndpoint, method string, payload []byte) error {
+	target := fmt.Sprintf("%s://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/%s", endpoint.Protocol, endpoint.Port, method)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/proto")
+	req.Header.Set("Connect-Protocol-Version", "1")
+	if endpoint.CSRFToken != "" {
+		req.Header.Set("X-Codeium-Csrf-Token", endpoint.CSRFToken)
+		req.Header.Set("X-CSRF-Token", endpoint.CSRFToken)
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s returned HTTP %d", method, resp.StatusCode)
+	}
+	return nil
 }
 
 // Keep both successful and error JSON bounded. Only the Connect not_found code
