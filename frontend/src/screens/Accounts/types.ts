@@ -221,9 +221,8 @@ export function isProxyValid(proxy?: AccountProxyConfig | null): boolean {
 // 3. 配额快照派生（1:1 对齐 AccountQuotaSnapshot.kt 扩展属性）
 // ============================================================================
 
-/** 快照错误消息是否具有明确的 401 凭据失效特征 */
-export function isSnapshotCredentialExpired(snapshot?: AccountQuotaSnapshot | null): boolean {
-  const msg = snapshot?.errorMessage;
+/** 错误文本是否具有明确的 401 凭据失效特征 */
+export function isCredentialFailureMessage(msg?: string | null): boolean {
   if (!msg) return false;
   const lower = msg.toLowerCase();
   return (
@@ -234,6 +233,11 @@ export function isSnapshotCredentialExpired(snapshot?: AccountQuotaSnapshot | nu
     msg.includes('Token 已失效') ||
     lower.includes('token revoked')
   );
+}
+
+/** 快照错误消息是否具有明确的 401 凭据失效特征 */
+export function isSnapshotCredentialExpired(snapshot?: AccountQuotaSnapshot | null): boolean {
+  return isCredentialFailureMessage(snapshot?.errorMessage);
 }
 
 /** 快照错误消息是否属于网络超时/连接失败 */
@@ -605,8 +609,11 @@ export function resolveAccountAnomaly(
   snapshot: AccountQuotaSnapshot | null | undefined,
   s: Record<string, string>
 ): AccountAnomaly | null {
-  // 1. 凭据失效（401 / EXPIRED）——最高优先级
-  if (account.status === 'EXPIRED' || isSnapshotCredentialExpired(snapshot)) {
+  // 1. 凭据失效（401 / EXPIRED / ERROR 携带失效原因）——最高优先级
+  const credentialFailureMessage = account.lastErrorMessage || snapshot?.errorMessage || '';
+  const expiredErrorStatus =
+    account.status === 'ERROR' && isCredentialFailureMessage(credentialFailureMessage);
+  if (account.status === 'EXPIRED' || expiredErrorStatus || isSnapshotCredentialExpired(snapshot)) {
     const errorMsg =
       snapshot?.errorMessage || account.lastErrorMessage || 'HTTP 401 Unauthorized';
     return {

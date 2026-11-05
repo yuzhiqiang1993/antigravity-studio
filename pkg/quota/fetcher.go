@@ -127,10 +127,14 @@ func (f *Fetcher) FetchAccountQuotaContext(ctx context.Context, account model.Ac
 		expirySec = expirySec / 1000
 	}
 	isExpired := expirySec > 0 && expirySec <= nowSec+60
+	var preflightRefreshErr error
 	if (strings.TrimSpace(token) == "" || isExpired) && account.Tokens.RefreshToken != "" && f.tokenRefresh != nil {
 		attemptedRefresh = true
-		if newToken, err := f.tokenRefresh(ctx, account.Tokens.RefreshToken); err == nil && newToken != "" {
+		newToken, err := f.tokenRefresh(ctx, account.Tokens.RefreshToken)
+		if err == nil && newToken != "" {
 			token = newToken
+		} else {
+			preflightRefreshErr = err
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -138,6 +142,10 @@ func (f *Fetcher) FetchAccountQuotaContext(ctx context.Context, account model.Ac
 	}
 
 	if strings.TrimSpace(token) == "" {
+		if preflightRefreshErr != nil {
+			// 保留续签失败的原始原因（如 invalid_grant），供上层判定凭据是否真的失效。
+			return nil, fmt.Errorf("Access Token 续签失败: %w", preflightRefreshErr)
+		}
 		return nil, fmt.Errorf("无法获取有效的 Access Token")
 	}
 
@@ -160,6 +168,10 @@ func (f *Fetcher) FetchAccountQuotaContext(ctx context.Context, account model.Ac
 			if refreshErr == nil && newToken != "" {
 				token = newToken
 				continue
+			}
+			if refreshErr != nil {
+				// 401 叠加续签失败才是凭据失效的完整证据；两个原因都要留给上层。
+				return nil, fmt.Errorf("%v；续签失败: %w", err, refreshErr)
 			}
 		}
 

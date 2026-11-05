@@ -830,6 +830,11 @@ retryLoop:
 	// 账号与决策已经在最后一次实际尝试前同步，不再用待重试候选覆盖归因。
 	attribution.StatusCode = upstreamResp.StatusCode
 	publishAttribution()
+	// 续签自愈全部失败后的 401 才代表凭据确已失效：触发一次配额刷新，
+	// 由配额链路落失效快照并标记账号，避免卡片继续展示上一份有效余量。
+	if isAiChat && upstreamResp.StatusCode == http.StatusUnauthorized && finalAccount != nil {
+		s.emitQuotaRefresh(finalAccount.ID, attemptStart)
+	}
 	if upstreamResp.StatusCode < 400 {
 		terminalPhase = model.PhaseCompleted
 	}
@@ -1089,12 +1094,7 @@ func (s *Server) triggerQuotaRefreshOn429(accountID, modelID string, since time.
 	if strings.TrimSpace(accountID) == "" {
 		return
 	}
-	s.mu.RLock()
-	trigger := s.quotaRefreshTrigger
-	s.mu.RUnlock()
-	if trigger == nil {
-		return
-	}
+	// 配额已确认耗尽时无需再刷，避免每轮 429 都打一次配额接口。
 	if s.accountStore != nil {
 		if snap, ok := s.accountStore.GetQuotaSnapshot(accountID); ok {
 			if pool.IsQuotaZero(&snap, pool.ResolveQuotaFamily(modelID)) {
@@ -1102,5 +1102,17 @@ func (s *Server) triggerQuotaRefreshOn429(accountID, modelID string, since time.
 			}
 		}
 	}
-	trigger(accountID, since)
+	s.emitQuotaRefresh(accountID, since)
+}
+
+func (s *Server) emitQuotaRefresh(accountID string, since time.Time) {
+	if strings.TrimSpace(accountID) == "" {
+		return
+	}
+	s.mu.RLock()
+	trigger := s.quotaRefreshTrigger
+	s.mu.RUnlock()
+	if trigger != nil {
+		trigger(accountID, since)
+	}
 }

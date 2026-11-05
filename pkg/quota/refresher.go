@@ -132,6 +132,7 @@ func (r *Refresher) refreshDelayLocked(accountID string, interval time.Duration,
 func (r *Refresher) fetchAndCommit(ctx context.Context, account model.AccountInfo) (*model.AccountQuotaSnapshot, error) {
 	snapshot, err := r.fetcher.FetchAccountQuotaContext(ctx, account)
 	if err != nil {
+		r.commitCredentialFailure(ctx, account, err)
 		return nil, err
 	}
 	if snapshot == nil {
@@ -157,6 +158,86 @@ func (r *Refresher) fetchAndCommit(ctx context.Context, account model.AccountInf
 		})
 	}
 	return snapshot, nil
+}
+
+// IsCredentialFailure 判定刷新错误是否属于凭据失效，而不是网络或上游瞬时故障。
+// 与前端 isSnapshotCredentialExpired 共用同一组标记，避免两侧判定口径分叉。
+func IsCredentialFailure(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	for _, marker := range []string{
+		"401", "unauthorized", "invalid_grant", "invalid grant",
+		"token expired", "token revoked", "token 已失效", "暂无可用凭据",
+	} {
+		if strings.Contains(message, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// commitCredentialFailure 在凭据确已失效时落一份错误快照并标记账号。
+//
+// 只处理「续签也救不回来」的失败：网络中断、上游 5xx 照旧返回错误、不动账号状态。
+// 账号状态直接决定能否被调度，因此仅有 401 字样还不够——
+// 只有当 Refresh Token 缺失，或错误明确指向 Refresh Token 已失效时才标记 EXPIRED，
+// 避免把一次上游抖动固化成「失效」并让有额度的账号退出调度。
+func (r *Refresher) commitCredentialFailure(ctx context.Context, account model.AccountInfo, cause error) {
+	if r.accountStore == nil || ctx.Err() != nil || !IsCredentialFailure(cause) {
+		return
+	}
+	message := cause.Error()
+	failed := model.AccountQuotaSnapshot{
+		AccountID:    account.ID,
+		Email:        account.Profile.Email,
+		FetchedAt:    time.Now().UnixMilli(),
+		IsError:      true,
+		ErrorMessage: &message,
+		Models:       []model.ModelQuotaInfo{},
+		Groups:       []model.QuotaGroup{},
+	}
+	// 订阅层级不是凭据结论，沿用已知证据，避免卡片同时误降级。
+	if existing, ok := r.accountStore.GetQuotaSnapshot(account.ID); ok {
+		failed.TierName = existing.TierName
+		failed.Tier = existing.Tier
+		failed.IsPro = existing.IsPro
+		failed.CurrentTierID = existing.CurrentTierID
+		failed.PaidTierID = existing.PaidTierID
+		failed.PaidTierName = existing.PaidTierName
+		failed.ProChannelTier = existing.ProChannelTier
+		failed.AICredits = existing.AICredits
+	}
+	if err := r.accountStore.SaveQuotaSnapshot(account.ID, failed); err != nil {
+		return
+	}
+	status := model.AccountStatusExpired
+	if strings.TrimSpace(account.Tokens.RefreshToken) != "" && !isRefreshTokenRevoked(cause) {
+		status = account.Status
+	}
+	_ = r.accountStore.MarkAccountStatus(account.ID, status, &message)
+	if r.broadcaster != nil {
+		r.broadcaster.EmitQuotaUpdated(model.QuotaUpdateEvent{
+			AccountID: account.ID,
+			Email:     account.Profile.Email,
+			Quota:     failed,
+		})
+	}
+}
+
+// isRefreshTokenRevoked 判定错误是否说明 Refresh Token 本身已不可用（而非可续签的 Access Token 过期）。
+func isRefreshTokenRevoked(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	for _, marker := range []string{"invalid_grant", "invalid grant", "revoked", "暂无可用凭据"} {
+		if strings.Contains(message, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // preserveAuthoritativeTierEvidence 当上游 loadCodeAssist 偶发漏返 paidTier（仅返回 currentTier=free-tier）时，
