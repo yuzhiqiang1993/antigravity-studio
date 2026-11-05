@@ -1210,6 +1210,12 @@ func (s *AccountStore) updateTokensLocked(idx int, tokens model.OAuthTokens, nam
 // MarkAccountError 将账号标记为 ERROR 并记录错误原因（对齐 AccountStore.markAccountError）。
 // 账号不存在时静默成功，避免巡检循环因个别脏数据中断。
 func (s *AccountStore) MarkAccountError(email string, errorMessage string) error {
+	return s.MarkAccountStatus(email, model.AccountStatusError, &errorMessage)
+}
+
+// MarkAccountStatus 按 ID 或邮箱更新账号状态与错误信息，errorMessage 传 nil 表示清除。
+// 状态未变化时跳过落盘，供配额巡检与续签自愈反复调用。
+func (s *AccountStore) MarkAccountStatus(idOrEmail string, status model.AccountStatus, errorMessage *string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -1218,7 +1224,8 @@ func (s *AccountStore) MarkAccountError(email string, errorMessage string) error
 
 	idx := -1
 	for i := range accounts {
-		if strings.EqualFold(accounts[i].Profile.Email, email) {
+		if accounts[i].ID == idOrEmail ||
+			strings.EqualFold(strings.TrimSpace(accounts[i].Profile.Email), strings.TrimSpace(idOrEmail)) {
 			idx = i
 			break
 		}
@@ -1226,10 +1233,16 @@ func (s *AccountStore) MarkAccountError(email string, errorMessage string) error
 	if idx < 0 {
 		return nil
 	}
+	if accounts[idx].Status == status && reflect.DeepEqual(accounts[idx].LastErrorMessage, errorMessage) {
+		return nil
+	}
 
-	msg := errorMessage
-	accounts[idx].Status = model.AccountStatusError
-	accounts[idx].LastErrorMessage = &msg
+	accounts[idx].Status = status
+	accounts[idx].LastErrorMessage = nil
+	if errorMessage != nil {
+		msg := *errorMessage
+		accounts[idx].LastErrorMessage = &msg
+	}
 	return s.saveAccountsLocked(accounts)
 }
 

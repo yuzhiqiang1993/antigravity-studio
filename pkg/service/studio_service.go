@@ -363,7 +363,7 @@ func NewStudioServiceWithDependencies(
 		}
 		proxyServer.SetParentSessionResolver(resolver)
 		proxyServer.SetQuotaRefreshTrigger(func(accountID string, since time.Time) {
-			svc.refreshAccountOn429Async(accountID, since)
+			svc.refreshAccountQuotaAsync(accountID, since)
 		})
 		if _, err := svc.pricingSnapshot(); err != nil {
 			log.Printf("[Pricing] 初始化计价失败: %v", err)
@@ -521,7 +521,9 @@ func (s *StudioService) operationContext() context.Context {
 	return context.Background()
 }
 
-func (s *StudioService) refreshAccountOn429Async(accountID string, since time.Time) {
+// refreshAccountQuotaAsync 后台按需刷新单个账号配额，不阻塞当前请求。
+// 上游 429 与续签失败后的 401 都走这里：前者校正余量，后者落失效快照并标记账号。
+func (s *StudioService) refreshAccountQuotaAsync(accountID string, since time.Time) {
 	if s == nil || s.quotaService == nil || strings.TrimSpace(accountID) == "" {
 		return
 	}

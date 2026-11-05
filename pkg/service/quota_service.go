@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"sync"
@@ -238,10 +239,40 @@ func (s *QuotaService) EmitQuotaUpdated(event model.QuotaUpdateEvent) {
 	if s.accountPool != nil {
 		s.accountPool.CheckAndRestoreHostRelay()
 	}
+	// 凭据失效与恢复都会改变账号状态，前端账号列表需要同步刷新，不能只推配额。
+	credentialStateChanged := s.syncCredentialState(event)
 	if s.eventBus != nil {
 		s.eventBus.EmitQuotaUpdated(event)
 		s.eventBus.EmitAccountPoolServingChanged()
+		if credentialStateChanged {
+			s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
+		}
 	}
+}
+
+// syncCredentialState 让账号状态跟随配额结论，并返回是否需要向前端重推账号列表。
+//
+// 失效标记由 Refresher 在凭据类失败时统一写入；这里只负责广播，并把重新拉取成功的
+// 失效账号恢复为 ACTIVE：一次成功抓取本身就证明 Access Token 可用，不必等续签巡检。
+func (s *QuotaService) syncCredentialState(event model.QuotaUpdateEvent) bool {
+	if s.accountStore == nil {
+		return false
+	}
+	account, err := s.accountStore.GetAccount(context.Background(), event.AccountID)
+	if err != nil || account == nil {
+		return false
+	}
+	if event.Quota.IsError {
+		return event.Quota.ErrorMessage != nil && quota.IsCredentialFailure(errors.New(*event.Quota.ErrorMessage))
+	}
+	if event.Quota.IsForbidden || account.Status != model.AccountStatusExpired {
+		return false
+	}
+	// 既有失效原因不是凭据问题时不擅自解除，交由对应流程处理。
+	if account.LastErrorMessage != nil && !quota.IsCredentialFailure(errors.New(*account.LastErrorMessage)) {
+		return false
+	}
+	return s.accountStore.MarkAccountStatus(account.ID, model.AccountStatusActive, nil) == nil
 }
 
 func successfulQuotaRefresh(account model.AccountInfo, snapshot *model.AccountQuotaSnapshot) model.QuotaRefreshResult {
