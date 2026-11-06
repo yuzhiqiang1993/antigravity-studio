@@ -132,13 +132,6 @@ func (s *ClaudeScreeningService) SetAvailableModels(models []ClaudeModelOption) 
 	s.mu.Unlock()
 }
 
-// GetAvailableModels 返回当前候选模型集合。
-func (s *ClaudeScreeningService) GetAvailableModels() []ClaudeModelOption {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]ClaudeModelOption{}, s.models...)
-}
-
 // GetProgress 返回进度快照。
 func (s *ClaudeScreeningService) GetProgress() ClaudeScreeningProgress {
 	s.mu.Lock()

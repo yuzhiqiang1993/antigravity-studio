@@ -13,16 +13,6 @@ import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
 
 export type HostKey = 'app' | 'extension' | 'cli' | 'ide';
 
-/** 拓扑大盘与宿主看板固定自上而下的视觉展示优先级：App -> VS Code -> CLI -> IDE */
-export const HOST_DISPLAY_ORDER: Record<HostKey, number> = {
-  app: 0,
-  extension: 1,
-  cli: 2,
-  ide: 3,
-};
-
-export const HOST_KEYS: HostKey[] = ['app', 'extension', 'cli', 'ide'];
-
 /** 宿主官方下载页（1:1 对齐 HostType.officialUrl） */
 export const HOST_OFFICIAL_URL: Record<HostKey, string> = {
   app: 'https://antigravity.google/download#antigravity-2',
@@ -141,10 +131,6 @@ export function isPhaseInFlight(phase: SessionFlowPhase): boolean {
 
 export function hasDeliveredReply(phase: SessionFlowPhase): boolean {
   return phase === 'STREAMING_BACK' || phase === 'COMPLETED';
-}
-
-export function isPhaseFailure(phase: SessionFlowPhase): boolean {
-  return phase === 'FAILED' || phase === 'INTERRUPTED' || phase === 'CANCELLED';
 }
 
 const PHASE_WEIGHTS: Record<SessionFlowPhase, number> = {
@@ -428,20 +414,6 @@ export function resolveAccountModelQuota(
   }
 
   return null;
-}
-
-/**
- * 从全局账号与配额池中解析指定账号目标模型的当前 5 小时剩余百分比。
- * 作为前端拓扑大盘与会话节点的 Single Source of Truth，彻底避免各卡片数据因发起时间差而出现不一致。
- */
-export function resolveAccountFiveHourQuota(
-  accounts?: AccountInfo[],
-  quotas?: Record<string, AccountQuotaSnapshot>,
-  email?: string,
-  modelName?: string
-): number | null {
-  const resolved = resolveAccountModelQuota(accounts, quotas, email, modelName);
-  return resolved?.percent ?? null;
 }
 
 /** 将活跃会话列表按 (宿主, 账号, 模型) 聚合为目标卡片列表 */
@@ -751,15 +723,6 @@ export function maskOverviewEmail(account: string): string {
   return maskEmail(value);
 }
 
-/** 把已脱敏的邮箱回填进原文，保持文案与展示口径一致 */
-export function replaceRawEmailWithMasked(text: string, rawAccount: string, maskedAccount: string): string {
-  if (!text) return text;
-  if (rawAccount.includes('@') && rawAccount !== maskedAccount) {
-    return text.split(rawAccount).join(maskedAccount);
-  }
-  return text;
-}
-
 /** 仅时分秒（1:1 对齐 CMP `formatTimeOnly`） */
 export function formatClockTime(timestampMs: number): string {
   if (!timestampMs || timestampMs <= 0) return '--:--:--';
@@ -875,61 +838,6 @@ export function quotaBadgeColor(percent: number, isDark: boolean): string {
   return isDark ? '#34D399' : '#059669';
 }
 
-/**
- * 模板插值：同时支持 `{{name}}` 与 Kotlin 风格的 `$name` 占位符。
- * 使用 `\b` 词边界，避免 `$provider` 误伤 `$providerCount`。
- */
-export function interpolate(template: string, params: Record<string, string | number>): string {
-  let output = String(template ?? '');
-  const keys = Object.keys(params).sort((a, b) => b.length - a.length);
-  for (const key of keys) {
-    const value = String(params[key]);
-    output = output.split(`{{${key}}}`).join(value);
-    output = output.replace(new RegExp(`\\$${key}\\b`, 'g'), value);
-  }
-  return output;
-}
-
-/** 将整段文本中的关键实体精准提取并应用高亮样式（1:1 对齐 CMP `buildHighlightedText`） */
-export interface HighlightSegment {
-  text: string;
-  highlighted: boolean;
-}
-
-export function buildHighlightSegments(fullText: string, targets: string[]): HighlightSegment[] {
-  const text = String(fullText ?? '');
-  if (!text) return [];
-  const validTargets = Array.from(new Set(targets.filter((t) => t && t.trim()))).sort(
-    (a, b) => b.length - a.length
-  );
-  if (validTargets.length === 0) return [{ text, highlighted: false }];
-
-  const ranges: Array<[number, number]> = [];
-  for (const target of validTargets) {
-    let startIndex = 0;
-    while (startIndex < text.length) {
-      const idx = text.indexOf(target, startIndex);
-      if (idx === -1) break;
-      const range: [number, number] = [idx, idx + target.length - 1];
-      const overlaps = ranges.some((existing) => Math.max(existing[0], range[0]) <= Math.min(existing[1], range[1]));
-      if (!overlaps) ranges.push(range);
-      startIndex = idx + target.length;
-    }
-  }
-  if (ranges.length === 0) return [{ text, highlighted: false }];
-
-  ranges.sort((a, b) => a[0] - b[0]);
-  const segments: HighlightSegment[] = [];
-  let lastIndex = 0;
-  for (const [start, end] of ranges) {
-    if (start > lastIndex) segments.push({ text: text.slice(lastIndex, start), highlighted: false });
-    segments.push({ text: text.slice(start, end + 1), highlighted: true });
-    lastIndex = end + 1;
-  }
-  if (lastIndex < text.length) segments.push({ text: text.slice(lastIndex), highlighted: false });
-  return segments;
-}
-
 // =============================================================================
 // 7. 几何基础类型
 // =============================================================================
@@ -954,28 +862,6 @@ export function isZeroPoint(point: Point | null | undefined): boolean {
 
 export function centerRight(bounds: Bounds): Point {
   return { x: bounds.x + bounds.width, y: bounds.y + bounds.height / 2 };
-}
-
-export function centerLeft(bounds: Bounds): Point {
-  return { x: bounds.x, y: bounds.y + bounds.height / 2 };
-}
-
-export function centerOf(bounds: Bounds): Point {
-  return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
-}
-
-/** 把屏幕坐标点换算为容器内相对坐标 */
-export function toLocalPoint(rect: DOMRect, containerRect: DOMRect): Point {
-  return { x: rect.left - containerRect.left, y: rect.top - containerRect.top };
-}
-
-export function toLocalBounds(rect: DOMRect, containerRect: DOMRect): Bounds {
-  return {
-    x: rect.left - containerRect.left,
-    y: rect.top - containerRect.top,
-    width: rect.width,
-    height: rect.height,
-  };
 }
 
 /**

@@ -354,18 +354,3 @@ export function extractToolCalls(extraJson?: string | null): ActivityToolCall[] 
   }
   return [];
 }
-
-/** 获取主要工具调用的展示信息（1:1 对齐 CMP ActivityLog.primaryToolTarget 与 primaryToolSummary）。 */
-export function extractPrimaryToolCall(log: {
-  tool_call_name?: string | null;
-  extra_metadata_json?: string | null;
-}): ActivityToolCall | null {
-  const list = extractToolCalls(log.extra_metadata_json);
-  if (list.length > 0) {
-    return list[0];
-  }
-  if (log.tool_call_name) {
-    return { name: log.tool_call_name };
-  }
-  return null;
-}

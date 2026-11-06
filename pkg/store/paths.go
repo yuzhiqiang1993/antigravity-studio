@@ -11,10 +11,8 @@ const (
 	ConfigFileName               = "config.v2.json"
 	AccountsFileName             = "accounts.v1.json"
 	QuotasFileName               = "quotas.v1.json"
-	WindowStateFileName          = "window_state.json"
 	ActivityDBFileName           = "activity_logs.db"
 	OfficialCatalogCacheFileName = ".official_catalog_cache.json"
-	AppLockFileName              = "app.lock"    // CMP 兼容锁
 	GoAppLockFileName            = "app-go.lock" // Go 版专用锁：允许与 CMP 版同时运行
 )
 
@@ -100,11 +98,6 @@ func (p *AppDataPaths) QuotasFile() string {
 	return filepath.Join(p.RootDir(), QuotasFileName)
 }
 
-// WindowStateFile 返回 window_state.json 绝对路径
-func (p *AppDataPaths) WindowStateFile() string {
-	return filepath.Join(p.RootDir(), WindowStateFileName)
-}
-
 // DeepStatsSummaryFile 返回 .deep_stats_summary.json 绝对路径
 func (p *AppDataPaths) DeepStatsSummaryFile() string {
 	return filepath.Join(p.RootDir(), ".deep_stats_summary.json")
@@ -113,11 +106,6 @@ func (p *AppDataPaths) DeepStatsSummaryFile() string {
 // DeepStatsCacheFile 返回 .deep_stats_cache.json 绝对路径
 func (p *AppDataPaths) DeepStatsCacheFile() string {
 	return filepath.Join(p.RootDir(), ".deep_stats_cache.json")
-}
-
-// PricingCatalogFile 返回 pricing_catalog.json 绝对路径
-func (p *AppDataPaths) PricingCatalogFile() string {
-	return filepath.Join(p.RootDir(), "pricing_catalog.json")
 }
 
 // ExchangeRateCacheFile 返回 exchange_rate_cache.json 绝对路径
@@ -154,11 +142,6 @@ func (p *AppDataPaths) ActivityDBPath() string {
 // OfficialCatalogCacheFile 返回官方模型目录快照缓存文件绝对路径
 func (p *AppDataPaths) OfficialCatalogCacheFile() string {
 	return filepath.Join(p.RootDir(), OfficialCatalogCacheFileName)
-}
-
-// AppLockFile 返回桌面端单实例排他文件锁绝对路径
-func (p *AppDataPaths) AppLockFile() string {
-	return filepath.Join(p.RootDir(), AppLockFileName)
 }
 
 // GoAppLockFile 返回 Go 版专用实例锁路径。

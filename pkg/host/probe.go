@@ -433,30 +433,3 @@ func ClassifyHost(s ProcessSnapshot) (model.HostType, bool) {
 
 	return "", false
 }
-
-// DetectHosts 按进程特征归类出运行中的宿主
-func (p *ProcessProbe) DetectHosts(ctx context.Context) ([]model.HostInfo, error) {
-	snapshots, err := p.ScanProcesses(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	var results []model.HostInfo
-	myPid := os.Getpid()
-
-	for _, s := range resolveProcessAncestry(snapshots) {
-		if s.PID == myPid {
-			continue
-		}
-		if hostType, ok := ClassifyHost(s); ok {
-			results = append(results, model.HostInfo{
-				Type:        hostType,
-				PID:         s.PID,
-				Executable:  s.Executable,
-				CommandLine: s.CommandLine,
-				IsAlive:     true,
-			})
-		}
-	}
-	return results, nil
-}

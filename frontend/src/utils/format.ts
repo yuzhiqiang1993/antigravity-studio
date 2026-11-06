@@ -15,23 +15,8 @@ export function formatDuration(ms?: number | null): string {
   return `${(ms / 1000).toFixed(2)}s`;
 }
 
-export function formatTimestamp(timestampMs?: number | null): string {
-  if (!timestampMs) return '-';
-  const d = new Date(timestampMs);
-  return d.toLocaleTimeString('zh-CN', { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0');
-}
-
 export function formatDateTime(timestampMs?: number | null): string {
   if (!timestampMs) return '-';
   const d = new Date(timestampMs);
   return `${d.getMonth() + 1}/${d.getDate()} ${d.toLocaleTimeString('zh-CN', { hour12: false })}`;
-}
-
-export function formatResetCountdown(resetTimeMs?: number | null): string {
-  if (!resetTimeMs) return '额度正常';
-  const diff = resetTimeMs - Date.now();
-  if (diff <= 0) return '已重置';
-  const hours = Math.floor(diff / (1000 * 60 * 60));
-  const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-  return `${hours}h ${minutes}m 后重置`;
 }

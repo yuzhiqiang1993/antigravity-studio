@@ -7,7 +7,6 @@
 
 import type { HostKey, Point, SessionFlowPhase, TopologySession } from '../types';
 import { ZERO_POINT } from '../types';
-import { hostTopologyColors } from './hostTheme';
 import { TOPOLOGY_FADE_OUT_MS } from './TopologyMotionLifecycle';
 
 /** 去程飞行时长（ms，调快至 1500ms 呈现轻盈流畅的数据流穿梭） */
@@ -30,12 +29,6 @@ export interface FlightPacket {
 /** 请求光球由左向右运行，回复光球由右向左运行，各自持有独立时钟 */
 export function packetDurationMs(isForward: boolean): number {
   return isForward ? FORWARD_DURATION_MS : RETURN_DURATION_MS;
-}
-
-/** 请求按宿主着色，回复统一翡翠绿 */
-export function packetColor(packet: FlightPacket, isDark: boolean): string {
-  if (packet.isForward) return hostTopologyColors(packet.host, isDark).forwardBall;
-  return hostTopologyColors('cli', isDark).returnBall;
 }
 
 /** 中枢内部也占用真实弧长，三段共享同一个线性飞行时钟。 */

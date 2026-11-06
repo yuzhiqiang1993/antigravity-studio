@@ -40,9 +40,6 @@ export function modelTabFamilyKey(tab: AccountModelTab): 'gemini' | 'claude' {
   return tab === 'GEMINI' ? 'gemini' : 'claude';
 }
 
-/** 账号列表视图模式 */
-export type AccountsViewMode = 'GRID' | 'LIST';
-
 /** 账号列表排序维度 */
 export type AccountsSortMode =
   | 'DEFAULT'
@@ -345,26 +342,6 @@ export function normalizedDisplayGroups(
 // ============================================================================
 // 4. 账号视图角标与统计（1:1 对齐 AccountsViewTypes.kt）
 // ============================================================================
-
-/** 计算账号视图角标文案：存在搜索/标签过滤时显示 "匹配数/总数" */
-export function calculateAccountsBadge(
-  totalCount: number,
-  displayCount: number,
-  searchQuery: string,
-  selectedTag?: string | null
-): string {
-  return searchQuery.trim() !== '' || selectedTag != null
-    ? `${displayCount}/${totalCount}`
-    : `${totalCount}`;
-}
-
-/** 统计凭据已失效的账号数量 */
-export function calculateExpiredAccountsCount(
-  accounts: AccountInfo[],
-  quotas: Record<string, AccountQuotaSnapshot>
-): number {
-  return accounts.filter((acc) => isCredentialExpired(acc, quotas[acc.id])).length;
-}
 
 /**
  * 判定账号是否具备 Claude 模型使用资格（1:1 对齐 isClaudeEligibleAccount）
@@ -860,70 +837,8 @@ export function isAccountPoolMember(
 }
 
 // ============================================================================
-// 9. 活跃服务账号状态解析（1:1 对齐 resolveActiveServingAccounts）
-// ============================================================================
-
-export interface ActiveServingAccountState {
-  isGeminiActive: boolean;
-  isClaudeActive: boolean;
-  modelFamily: string;
-}
-
-export function resolveActiveServingAccounts(
-  executionStates: Record<string, { status?: string; account_id?: string | null; model_family?: string | null }>,
-  sessionServingAccounts: Record<string, string>
-): Record<string, ActiveServingAccountState> {
-  const grouped: Record<string, { modelFamily?: string | null }[]> = {};
-  Object.values(executionStates).forEach((state) => {
-    const status = String(state.status || '').toUpperCase();
-    if (status !== 'WORKING' || !state.account_id) return;
-    const key = state.account_id;
-    if (!grouped[key]) grouped[key] = [];
-    grouped[key].push({ modelFamily: state.model_family });
-  });
-
-  const result: Record<string, ActiveServingAccountState> = {};
-  Object.entries(grouped).forEach(([accountId, states]) => {
-    let gemini = false;
-    let claude = false;
-    for (const state of states) {
-      const fam = (state.modelFamily || '').toLowerCase().trim();
-      if (fam.includes('gemini')) gemini = true;
-      if (fam.includes('claude')) claude = true;
-    }
-    if (!gemini || !claude) {
-      Object.entries(sessionServingAccounts)
-        .filter(([, accId]) => accId === accountId)
-        .forEach(([key]) => {
-          const family = key.split(':').pop()?.toLowerCase() || '';
-          if (family.includes('gemini')) gemini = true;
-          if (family.includes('claude')) claude = true;
-        });
-    }
-    if (!gemini && !claude) gemini = true;
-
-    const family =
-      gemini && claude
-        ? 'mixed'
-        : claude && !gemini
-          ? 'claude'
-          : gemini && !claude
-            ? 'gemini'
-            : states
-                .map((st) => (st.modelFamily || '').toLowerCase().trim())
-                .find((f) => f !== '') || 'gemini';
-
-    result[accountId] = { isGeminiActive: gemini, isClaudeActive: claude, modelFamily: family };
-  });
-
-  return result;
-}
-
-// ============================================================================
 // 10. 卡片状态与动作（1:1 对齐 AccountCardState / AccountCardActions）
 // ============================================================================
-
-export type AccountOperation = 'REFRESH' | 'SWITCH';
 
 export interface AccountOperationFeedback {
   id: number;
@@ -995,13 +910,6 @@ export function effectiveClaudeActive(state: AccountCardState): boolean {
     ((family?.includes('claude') ?? false) || family === 'mixed');
 }
 
-export function isDualModelServing(state: AccountCardState): boolean {
-  return (
-    (effectiveGeminiActive(state) && effectiveClaudeActive(state)) ||
-    (state.isActivelyServing === true && state.servingModelFamily === 'mixed')
-  );
-}
-
 export function effectiveArgonActive(state: AccountCardState): boolean {
   if (state.isArgonActive !== undefined) return state.isArgonActive;
   return state.isActivelyServing === true && state.servingModelFamily === 'gemini-argon';
@@ -1028,32 +936,6 @@ export function directionLabel(
   s: Record<string, string>
 ): string {
   return direction === 'ASC' ? s.accountsDirectionAsc : s.accountsDirectionDesc;
-}
-
-export function sortFieldLabel(
-  mode: AccountsSortMode,
-  s: Record<string, string>
-): string {
-  switch (mode) {
-    case 'DEFAULT':
-      return s.accountsSortByDefault;
-    case 'CLAUDE_PRIORITY':
-      return s.accountsSortByClaudePriority;
-    case 'GEMINI_FIVE_HOUR_QUOTA_DESC':
-      return s.accountsGeminiWindowFieldQuotaFiveHour;
-    case 'GEMINI_WEEKLY_QUOTA_DESC':
-      return s.accountsGeminiWindowFieldQuotaWeekly;
-    case 'GEMINI_FIVE_HOUR_RESET_ASC':
-      return s.accountsGeminiWindowFieldResetFiveHour;
-    case 'GEMINI_WEEKLY_RESET_ASC':
-      return s.accountsGeminiWindowFieldResetWeekly;
-    case 'CLAUDE_AVAILABILITY':
-      return s.accountsSortByClaudeAvailability;
-    case 'EMAIL_ASC':
-      return s.accountsSortFieldEmail;
-    default:
-      return s.accountsSortByDefault;
-  }
 }
 
 export function sortTabAwareFieldLabel(

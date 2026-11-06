@@ -235,32 +235,6 @@ func (s *AccountStore) SetActiveAccountID(id string) error {
 	return nil
 }
 
-// RestoreSwitchState 在切号事务回滚时恢复账号 active 标记、activeAccountId 与 Token。
-func (s *AccountStore) RestoreSwitchState(activeID string, flags map[string]bool, tokens map[string]model.OAuthTokens) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	accounts := make([]model.AccountInfo, len(s.accounts))
-	copy(accounts, s.accounts)
-	oldAccounts := make([]model.AccountInfo, len(s.accounts))
-	copy(oldAccounts, s.accounts)
-	for i := range accounts {
-		if active, ok := flags[accounts[i].ID]; ok {
-			accounts[i].IsActive = active
-		}
-		if original, ok := tokens[accounts[i].ID]; ok {
-			accounts[i].Tokens = original
-		}
-	}
-	oldActive := s.activeAccountID
-	s.activeAccountID = activeID
-	if err := s.saveAccountsLocked(accounts); err != nil {
-		s.activeAccountID = oldActive
-		s.accounts = oldAccounts
-		return err
-	}
-	return nil
-}
-
 // GetCustomTags 获取用户自定义分类标签
 func (s *AccountStore) GetCustomTags() []string {
 	s.mu.RLock()
@@ -673,11 +647,6 @@ func (s *AccountStore) SetPrimaryAccount(id string) error {
 	return nil
 }
 
-// ReloadQuotas 重新从磁盘加载配额
-func (s *AccountStore) ReloadQuotas() error {
-	return s.loadQuotas()
-}
-
 // SaveQuotaSnapshot 原子写回单个账号的配额快照到 `quotas.v1.json`。
 //
 // 用于 `RefreshQuotas` 从上游真实拉取后的持久化。
@@ -784,16 +753,6 @@ func (s *AccountStore) GetAccount(ctx context.Context, id string) (*model.Accoun
 		}
 	}
 	return nil, fmt.Errorf("account not found: %s", id)
-}
-
-// UpsertAccount Clean Architecture 账号增改接口
-func (s *AccountStore) UpsertAccount(ctx context.Context, account model.AccountInfo) error {
-	return s.SaveAccount(account)
-}
-
-// DeleteAccountByID Clean Architecture 账号删除接口
-func (s *AccountStore) DeleteAccountByID(ctx context.Context, id string) error {
-	return s.DeleteAccount(id)
 }
 
 // TogglePinAccount 切换账号的置顶状态
@@ -1318,30 +1277,6 @@ func (s *AccountStore) UpdateClaudeStatus(accountID string, status model.Provide
 	}
 
 	accounts[idx].ClaudeStatus = status
-	return s.saveAccountsLocked(accounts)
-}
-
-// UpdateGeminiStatuses 批量更新 Gemini 状态（对齐 AccountStore.updateGeminiStatuses）。
-func (s *AccountStore) UpdateGeminiStatuses(statuses map[string]model.ProviderStatus) error {
-	if len(statuses) == 0 {
-		return nil
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	accounts := make([]model.AccountInfo, len(s.accounts))
-	copy(accounts, s.accounts)
-
-	changed := false
-	for i := range accounts {
-		if status, ok := statuses[accounts[i].ID]; ok {
-			accounts[i].GeminiStatus = status
-			changed = true
-		}
-	}
-	if !changed {
-		return nil
-	}
 	return s.saveAccountsLocked(accounts)
 }
 

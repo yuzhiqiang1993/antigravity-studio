@@ -178,14 +178,6 @@ func (m *AppHostShimManager) RestoreLegacyShimContext(ctx context.Context, custo
 	})
 }
 
-// RestoreLegacyWindowsShimContext preserves the previous Windows-only API.
-func (m *AppHostShimManager) RestoreLegacyWindowsShimContext(ctx context.Context, custom string) error {
-	if runtime.GOOS != "windows" {
-		return ctx.Err()
-	}
-	return m.RestoreLegacyShimContext(ctx, custom)
-}
-
 func ensureLegacyAppStopped(ctx context.Context, installation hostInstallation, root, goos string, scan func(context.Context) ([]ProcessSnapshot, error)) error {
 	if err := ctx.Err(); err != nil {
 		return err

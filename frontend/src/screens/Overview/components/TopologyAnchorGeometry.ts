@@ -1,55 +1,11 @@
 /**
- * 拓扑锚点几何计算（1:1 移植 CMP `TopologyAnchorGeometry.kt`）
- *
- * 槽位独立于并发数映射到实测卡片边缘；退场和槽位复用不会移动其他会话的端点。
+ * 拓扑锚点几何计算
  */
-
-import type { Point } from '../types';
-
-/**
- * 目标卡片接入端点偏移。
- * slot < 4 时沿左边缘纵向细分；溢出槽位向顶边/底边延展。
- */
-export function calculateTargetAnchorOffset(slot: number, cardWidth: number, cardHeight: number): Point {
-  const inset = cornerInset(cardWidth, cardHeight);
-  if (slot < 4) {
-    return { x: 0, y: edgeOffset(slot, cardHeight, inset) };
-  }
-  const overflow = slot - 4;
-  const x = inset + (cardWidth - 2 * inset) * edgeFraction(Math.floor(overflow / 2));
-  const y = overflow % 2 === 0 ? -cardHeight / 2 : cardHeight / 2;
-  return { x, y };
-}
-
-/** 宿主卡片引出端点偏移（严格沿右边缘纵向细分） */
-export function calculateHostAnchorOffset(slot: number, cardWidth: number, cardHeight: number): Point {
-  return { x: 0, y: edgeOffset(slot, cardHeight, cornerInset(cardWidth, cardHeight)) };
-}
-
-/**
- * 端点纵向偏移（稳定槽位细分）。
- *
- * 关键性质：偏移只由 **slot** 决定，与当前并发数无关。
- * 因此新会话加入或旧会话退场时，已有会话的端点绝不会移动，
- * 连线形状在生命周期内保持恒定（并发数驱动均分会让线当场变弯）。
- *
- * @param maxInset 端点距卡片上下边缘的最小留白；卡片较矮（宿主微卡 52px）时
- *                 调小可获得更大的端点间距，避免相邻会话的端点圆环互相压住。
- */
-export function stableEdgeOffset(
-  slot: number,
-  cardWidth: number,
-  cardHeight: number,
-  maxInset = 12
-): number {
-  const inset = Math.min(maxInset, cardWidth / 4, cardHeight / 4);
-  return (edgeFraction(slot) - 0.5) * (cardHeight - 2 * inset);
-}
 
 /**
  * 均分锚点偏移：把 total 条线在卡片高度内按 i/(n+1) 等距排布。
  *
- * 相比 CMP 的二分槽位（1/2、1/4、3/4、1/8…），并发数变化时不会出现
+ * 相比二分槽位（1/2、1/4、3/4、1/8…），并发数变化时不会出现
  * 「两条线挤在边缘」或「贴到顶部/底部」；顺序仍按稳定 slot 排序，
  * 因此同一会话在并发数不变时位置固定。
  */
@@ -63,36 +19,6 @@ export function calculateEvenAnchorOffset(
   const index = Math.min(Math.max(0, Math.floor(position)), count - 1);
   const usable = Math.max(1, length - 2 * inset);
   return ((index + 1) / (count + 1) - 0.5) * usable;
-}
-
-/** 锚点内缩：保证端点不贴卡片圆角与边界。 */
-export function anchorInset(cardWidth: number, cardHeight: number): number {
-  return cornerInset(cardWidth, cardHeight);
-}
-
-function cornerInset(cardWidth: number, cardHeight: number): number {
-  return Math.min(12, cardWidth / 4, cardHeight / 4);
-}
-
-function edgeOffset(slot: number, length: number, inset: number): number {
-  return (edgeFraction(slot) - 0.5) * (length - 2 * inset);
-}
-
-/**
- * 依次细分空隙：1/2、1/4、3/4、1/8……
- * 无需按当前并发数取模或重新分配，槽位一经分配即永久静止。
- */
-function edgeFraction(slot: number): number {
-  const safeSlot = Math.max(0, Math.floor(slot));
-  const index = safeSlot + 1;
-  const level = highestOneBit(index);
-  return (2 * (index - level) + 1) / (2 * level);
-}
-
-/** 等价于 Kotlin `java.lang.Long.highestOneBit(index)` */
-function highestOneBit(value: number): number {
-  if (value <= 0) return 0;
-  return 2 ** Math.floor(Math.log2(value));
 }
 
 /**

@@ -134,24 +134,6 @@ func (m *TokenRenewalManager) accountLock(email string) *sync.Mutex {
 	return lock
 }
 
-// RefreshAllNow 手动触发所有账号的 Token 续期，返回成功刷新的账号数。
-func (m *TokenRenewalManager) RefreshAllNow() (int, error) {
-	if m.accountStore == nil {
-		return 0, fmt.Errorf("account store not initialized")
-	}
-
-	refreshed := 0
-	for _, account := range m.accountStore.GetAccounts() {
-		if strings.TrimSpace(account.Tokens.RefreshToken) == "" {
-			continue
-		}
-		if m.refreshOne(account) {
-			refreshed++
-		}
-	}
-	return refreshed, nil
-}
-
 // RefreshAccount 手动刷新指定账号（按邮箱，忽略大小写）。
 func (m *TokenRenewalManager) RefreshAccount(email string) error {
 	if m.accountStore == nil {
@@ -209,14 +191,6 @@ func (m *TokenRenewalManager) checkAndRenewTokens(ctx context.Context) {
 		_ = m.renewAccountLocked(account)
 		lock.Unlock()
 	}
-}
-
-// refreshOne 在账号锁内执行一次续期，返回是否成功。
-func (m *TokenRenewalManager) refreshOne(account model.AccountInfo) bool {
-	lock := m.accountLock(account.Profile.Email)
-	lock.Lock()
-	defer lock.Unlock()
-	return m.renewAccountLocked(account) == nil
 }
 
 // renewAccountLocked 调用底层刷新并落盘；失败时尝试外部凭据自愈。

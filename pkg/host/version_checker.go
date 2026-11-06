@@ -109,20 +109,6 @@ func (c *HostVersionChecker) notifyResolved(hostKey string, info model.HostVersi
 	}
 }
 
-// SetHTTPFetcherForTest 设置单元测试专用的 HTTP 抓取器
-func (c *HostVersionChecker) SetHTTPFetcherForTest(fetcher HostHTTPFetcher) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.httpFetcher = fetcher
-}
-
-// ClearCache 清理缓存（供测试使用）
-func (c *HostVersionChecker) ClearCache() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.cache = make(map[string]model.HostVersionInfo)
-}
-
 // GetCached 获取已缓存的版本信息
 func (c *HostVersionChecker) GetCached(hostKey string) (model.HostVersionInfo, bool) {
 	c.mu.RLock()

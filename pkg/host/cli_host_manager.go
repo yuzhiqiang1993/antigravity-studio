@@ -1,14 +1,11 @@
 package host
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
-
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 var (
@@ -46,45 +43,6 @@ func GetDefaultCliLauncherPath() string {
 	}
 
 	return filepath.Join(home, ".local", "bin", "agy-studio")
-}
-
-// GenerateLauncherScriptContent 保留旧 API；无法绑定真实入口时返回拒绝运行的脚本。
-func GenerateLauncherScriptContent(port int) string {
-	installation, err := resolveHostInstallation(context.Background(), model.HostTypeCLI, "")
-	if err == nil {
-		content, buildErr := buildCliLauncher(runtime.GOOS, installation.Executable, GetDefaultOwnershipStore().launchFile, port)
-		if buildErr == nil {
-			return content
-		}
-	}
-	if runtime.GOOS == "windows" {
-		return "@echo off\r\nexit /b 1\r\n"
-	}
-	return "#!/bin/sh\nexit 1\n"
-}
-
-// InstallCliLauncher 安装或更新 agy-studio 启动脚本
-func InstallCliLauncher(port int) (string, error) {
-	return InstallCliLauncherForPath(port, "")
-}
-
-func InstallCliLauncherForPath(port int, custom string) (string, error) {
-	installation, err := resolveHostInstallation(context.Background(), model.HostTypeCLI, custom)
-	if err != nil {
-		return "", err
-	}
-	path := GetDefaultCliLauncherPath()
-	if cliTargetsLauncher(installation.Executable, path) {
-		return "", fmt.Errorf("CLI launcher cannot target itself")
-	}
-	content, err := buildCliLauncher(runtime.GOOS, installation.Executable, GetDefaultOwnershipStore().launchFile, port)
-	if err != nil {
-		return "", err
-	}
-	if _, err := replaceCliLauncherFiles(path, content, installation.Executable, GetDefaultOwnershipStore().launchFile, port); err != nil {
-		return "", err
-	}
-	return path, nil
 }
 
 // UninstallCliLauncher 安全卸载 agy-studio 启动脚本

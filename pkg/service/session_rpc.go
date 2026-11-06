@@ -977,19 +977,6 @@ func openSessionSummary(rootDir string) (*sql.DB, error) {
 	return sql.Open("sqlite", fmt.Sprintf("%s?_pragma=busy_timeout(5000)", dbPath))
 }
 
-func execSessionSummary(rootDir, query string, args ...any) (int64, error) {
-	db, err := openSessionSummary(rootDir)
-	if err != nil || db == nil {
-		return 0, err
-	}
-	defer db.Close()
-	result, err := db.Exec(query, args...)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 // markSessionsDeleted 写入删除墓碑（对齐 CMP markSessionsAsDeleted），
 // 防止宿主索引或 brain 目录残留导致会话在下次扫描时死灰复然。
 func markSessionsDeleted(rootDir string, sessionIDs []string) error {

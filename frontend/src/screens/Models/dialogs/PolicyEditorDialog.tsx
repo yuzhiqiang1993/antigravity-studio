@@ -98,35 +98,6 @@ function detectPresetTab(
   return hit ? hit.tab : 'CUSTOM';
 }
 
-/**
- * 策略编辑表单状态（1:1 对齐 CMP `PolicyEditorFormState`）。
- *
- * 该接口描述了压缩策略编辑器的完整受控状态契约，
- * 由 `usePolicyEditorForm` 之类的表单状态钩子实现并消费。
- */
-export interface PolicyFormState {
-  selectedTab: PolicyPresetTab;
-  limitMode: PolicyInputMode;
-  thresholdMode: PolicyInputMode;
-  maxLimitText: string;
-  thresholdText: string;
-  displayLimit: number;
-  displayThreshold: number;
-  isDefaultMode: boolean;
-  isCustomMode: boolean;
-  validationError: string | null;
-  limitHelperText: string;
-  thresholdHelperText: string;
-  thresholdPercent: number;
-  selectPreset: (tab: PolicyPresetTab) => void;
-  isPresetAvailable: (tab: PolicyPresetTab) => boolean;
-  setLimitInputMode: (mode: PolicyInputMode) => void;
-  setThresholdInputMode: (mode: PolicyInputMode) => void;
-  updateLimit: (value: string) => void;
-  updateThreshold: (value: string) => void;
-  buildPolicyToSave: () => ModelCompressionPolicy | null;
-}
-
 export interface PolicyEditorDialogProps {
   modelId: string;
   modelDisplayName?: string | null;

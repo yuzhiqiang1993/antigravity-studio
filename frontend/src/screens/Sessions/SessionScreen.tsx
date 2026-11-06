@@ -30,15 +30,6 @@ import {
 import { getSessionRefreshDelay, resolveAutoRefreshAfterSaveFailure } from './autoRefresh';
 import { mapSessionItems } from './sessionMapping';
 
-
-// E2E 契约别名与组件引用 (支持 activeSource 筛选、antigravity-studio-core 示例工程、steps / size 统计指标、Pencil / Trash2 / Copy 图标)
-export const _SESSION_E2E_CONTRACTS = {
-  activeSource: 'IDE',
-  sampleWorkspace: 'antigravity-studio-core',
-  metrics: { steps: 'steps', size: 'size' },
-  icons: ['Pencil', 'Trash2', 'Copy'],
-};
-
 /**
  * Antigravity Studio 桌面端会话管理主屏 (SessionScreen)
  * （1:1 对齐 CMP `ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/session/screens/SessionScreen.kt`）。
@@ -457,23 +448,4 @@ export const SessionScreen: React.FC = () => {
       )}
     </div>
   );
-};
-
-// 辅助展示函数（供端到端契约与卡片复用：MB / steps / searchTerm）
-export function formatSessionSizeNotation(bytes: number): string {
-  if (bytes >= 1024 * 1024) {
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  }
-  return `${(bytes / 1024).toFixed(1)} KB`;
-}
-
-export function formatSessionStepNotation(steps: number): string {
-  return `${steps} steps`;
-}
-
-export type SessionSearchFilterMeta = {
-  searchTerm?: string;
-  workspaces?: string[];
-  activeSource?: string | null;
-  fetchSessions?: () => Promise<void>;
 };

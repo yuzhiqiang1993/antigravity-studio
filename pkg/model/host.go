@@ -75,17 +75,3 @@ type HostVersionInfo struct {
 	LastCheckedAt  int64  `json:"last_checked_at"`
 	RolloutPercent *int   `json:"rollout_percent,omitempty"`
 }
-
-// IsStagedRollout 是否处于灰度发布阶段 (< 100%)
-func (h HostVersionInfo) IsStagedRollout() bool {
-	return h.RolloutPercent != nil && *h.RolloutPercent < 100
-}
-
-// HostInfo 进程级探测结构（对齐 HostInspector 契约）
-type HostInfo struct {
-	Type        HostType `json:"type"`
-	PID         int      `json:"pid"`
-	Executable  string   `json:"executable"`
-	CommandLine string   `json:"command_line"`
-	IsAlive     bool     `json:"is_alive"`
-}

@@ -58,7 +58,7 @@ type LSCandidate struct {
 	CommandLine    string
 }
 
-// ConnectRPCHotReloader 运行时热重载核心接口（对齐 Backend Spec 6.1.4 与 PROJECT.md 契约）
+// ConnectRPCHotReloader 运行时热重载核心接口
 type ConnectRPCHotReloader interface {
 	ReloadProxyURL(ctx context.Context, lspPort int, csrfToken string, proxyPort int) error
 	BroadcastProxyURL(ctx context.Context, proxyPort int) (int, error)
@@ -162,14 +162,7 @@ func (c *ConnectRPCHandler) discoverLanguageServers(ctx context.Context, targetH
 	return candidates, nil
 }
 
-// FindListeningPorts 查询指定 PID 监听的本地 TCP 端口
-func (c *ConnectRPCHandler) FindListeningPorts(ctx context.Context, pid int) []int {
-	ports, err := c.FindListeningPortsContext(ctx, pid)
-	logProbeError("host TCP port discovery failed", err)
-	return ports
-}
-
-// FindListeningPortsContext 保留可诊断错误；旧入口仍兼容并记录失败。
+// FindListeningPortsContext 查询指定 PID 监听的本地 TCP 端口并保留可诊断错误。
 func (c *ConnectRPCHandler) FindListeningPortsContext(ctx context.Context, pid int) ([]int, error) {
 	if c.findListeningPorts != nil {
 		return c.findListeningPorts(ctx, pid)
@@ -196,11 +189,6 @@ func (c *ConnectRPCHandler) ScrapeCsrfTokenFromHTML(ctx context.Context, protoco
 		}
 	}
 	return ""
-}
-
-// ProbePortEndpoint 测试端口健康状态
-func (c *ConnectRPCHandler) ProbePortEndpoint(ctx context.Context, protocol string, port int, csrfToken string) bool {
-	return c.probePortEndpoint(ctx, protocol, port, csrfToken) == nil
 }
 
 func (c *ConnectRPCHandler) probePortEndpoint(ctx context.Context, protocol string, port int, csrfToken string) error {

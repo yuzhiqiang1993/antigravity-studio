@@ -20,27 +20,6 @@ import (
 // 宿主活跃态防抖宽限期，对齐 Kotlin DefaultHostAccountService。
 const hostActiveGracePeriod = 60 * time.Second
 
-// legacyCredentialRepairInterval 历史凭据自愈的最小检查间隔。
-// 该修复只针对旧版本写坏的数据，修好即永久生效，无需跟随 5s 同步节奏。
-const legacyCredentialRepairInterval = 10 * time.Minute
-
-var (
-	legacyCredentialRepairMu sync.Mutex
-	legacyCredentialRepairAt time.Time
-)
-
-// shouldCheckLegacyCredentialRepair 判断本轮同步是否需要执行历史凭据自愈。
-func shouldCheckLegacyCredentialRepair() bool {
-	legacyCredentialRepairMu.Lock()
-	defer legacyCredentialRepairMu.Unlock()
-	now := time.Now()
-	if !legacyCredentialRepairAt.IsZero() && now.Sub(legacyCredentialRepairAt) < legacyCredentialRepairInterval {
-		return false
-	}
-	legacyCredentialRepairAt = now
-	return true
-}
-
 // fileStamp 文件戳（mtime + size）。
 // SQLite WAL 模式下写入可能只落到 -wal，因此 state.vscdb 的戳必须同时覆盖 db 与 -wal。
 type fileStamp struct {

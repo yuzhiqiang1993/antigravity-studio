@@ -117,10 +117,6 @@ func hostTypeLabel(hostType model.HostType) string {
 	}
 }
 
-func (p *ProcessManager) launchHost(hostType model.HostType) error {
-	return p.launchHostContext(context.Background(), hostType)
-}
-
 func (p *ProcessManager) customHostPath(hostType model.HostType) string {
 	p.customPathsMu.RLock()
 	defer p.customPathsMu.RUnlock()
@@ -185,10 +181,6 @@ func (p *ProcessManager) launchHostContext(ctx context.Context, hostType model.H
 	// The GUI outlives this RPC; reap it without tying its lifetime to the RPC context.
 	go func() { _ = cmd.Wait() }()
 	return nil
-}
-
-func (p *ProcessManager) terminateHost(hostType model.HostType) error {
-	return p.terminateHostContext(context.Background(), hostType)
 }
 
 func (p *ProcessManager) terminateHostContext(parent context.Context, hostType model.HostType) error {
@@ -279,24 +271,6 @@ func (p *ProcessManager) terminateHostProcessesContext(parent context.Context, h
 	return true, nil
 }
 
-func (p *ProcessManager) findHostPids(hostType model.HostType) []int {
-	pids, err := p.findHostPidsContext(context.Background(), hostType)
-	logProbeError("find host processes", err)
-	return pids
-}
-
-func (p *ProcessManager) findHostPidsContext(parent context.Context, hostType model.HostType) ([]int, error) {
-	processes, err := p.findHostProcessesContext(parent, hostType)
-	if err != nil {
-		return nil, err
-	}
-	var pids []int
-	for _, process := range processes {
-		pids = append(pids, process.PID)
-	}
-	return pids, nil
-}
-
 func (p *ProcessManager) verifyControlProcess(s ProcessSnapshot) error {
 	verify := p.verifyProcess
 	if verify == nil {
@@ -318,6 +292,18 @@ func (p *ProcessManager) verifyControlProcess(s ProcessSnapshot) error {
 
 func (p *ProcessManager) findHostProcessesContext(parent context.Context, hostType model.HostType) ([]ProcessSnapshot, error) {
 	return p.findControlHostProcessesContext(parent, hostType, false)
+}
+
+func (p *ProcessManager) findHostPidsContext(parent context.Context, hostType model.HostType) ([]int, error) {
+	processes, err := p.findHostProcessesContext(parent, hostType)
+	if err != nil {
+		return nil, err
+	}
+	pids := make([]int, 0, len(processes))
+	for _, process := range processes {
+		pids = append(pids, process.PID)
+	}
+	return pids, nil
 }
 
 func (p *ProcessManager) findSwitchHostProcessesContext(parent context.Context, hostType model.HostType) ([]ProcessSnapshot, error) {

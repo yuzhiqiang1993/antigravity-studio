@@ -467,15 +467,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     dashboardHostAccount?.id,
   ]);
 
-  // E2E 契约别名
-  const searchTerm = searchQuery;
-  const filteredAccounts = displayAccounts;
-  const activeModelTab = modelTab.toLowerCase();
-  void (activeModelTab === 'gemini');
-  void (activeModelTab === 'claude');
-  void searchTerm;
-  void filteredAccounts;
-
   // 层级筛选在排序结果之后叠加，不改变现有搜索/标签语义
   const visibleAccounts = useMemo(
     () => displayAccounts.filter((account) =>
@@ -569,19 +560,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       notify.error(t('noticeQuotaRefreshFailedSingle', { error: err?.message || t('commonError') }));
     }
   };
-
-  // 设为主号
-  const handleSetPrimary = async (accountId: string) => {
-    try {
-      await StudioApi.setPrimaryAccount(accountId);
-      await refreshServingState();
-      onRefresh();
-      notify.success(t('accountsPrimarySetSuccess'));
-    } catch (err: any) {
-      notify.error(err?.message || t('accountsPrimarySetFailed'));
-    }
-  };
-  void handleSetPrimary;
 
   // 删除账号
   const handleDeleteAccount = (acc: AccountInfo) => {

@@ -84,25 +84,6 @@ export function relayAccountMinPercent(
   return group ? relayAccountPercent(account, snapshot, group) : null;
 }
 
-export function relayWeeklyPercent(
-  snapshot: AccountQuotaSnapshot | undefined,
-  family: 'gemini' | 'claude'
-): number | null {
-  if (!snapshot || snapshot.isForbidden || snapshot.isError) return 0;
-  const buckets = familyBuckets(snapshot, family, 'weekly');
-  return buckets.length > 0 ? percentOf(buckets) : 100;
-}
-
-export function relayFiveHourPercent(
-  account: AccountInfo,
-  snapshot: AccountQuotaSnapshot | undefined,
-  family: 'gemini' | 'claude'
-): number | null {
-  if (!snapshot || snapshot.isForbidden || snapshot.isError) return 0;
-  const buckets = familyBuckets(snapshot, family, '5h');
-  return buckets.length > 0 ? percentOf(buckets) : relayAccountMinPercent(account, snapshot, family);
-}
-
 export function isRelayTokenInvalid(
   account: AccountInfo,
   snapshot: AccountQuotaSnapshot | undefined
@@ -138,16 +119,6 @@ export function relayCandidateSelectionState(
     allSelected: selectable.length > 0 && selectedCount === selectable.length,
     noneSelected: selectable.length > 0 && selectedCount === 0,
   };
-}
-
-export function isRelayAccountAvailable(
-  account: AccountInfo,
-  snapshot: AccountQuotaSnapshot | undefined,
-  group?: SchedulingGroup,
-): boolean {
-  if (isRelayTokenInvalid(account, snapshot)) return false;
-  const percent = relayAccountMinPercent(account, snapshot, group);
-  return percent != null && percent > 0;
 }
 
 export function relayCandidateRank(
@@ -189,22 +160,6 @@ export function relayAccountWeeklyPercentAcrossFamilies(
     group.buckets.filter((bucket) => bucket.window === 'weekly')
   );
   return weekly.length > 0 ? (percentOf(weekly) ?? 100) : 100;
-}
-
-/**
- * 对齐 CMP getAccountFiveHourPercent：优先取全部 5H 桶最小值，
- * 无 5H 桶时回退到账号全族最小余量。
- */
-export function relayAccountFiveHourPercentAcrossFamilies(
-  account: AccountInfo,
-  snapshot: AccountQuotaSnapshot | undefined
-): number {
-  if (!snapshot || snapshot.isForbidden || snapshot.isError) return 0;
-  const fiveHour = normalizedDisplayGroups(snapshot).flatMap((group) =>
-    group.buckets.filter((bucket) => bucket.window === '5h')
-  );
-  if (fiveHour.length > 0) return percentOf(fiveHour) ?? 0;
-  return relayAccountMinPercent(account, snapshot) ?? 100;
 }
 
 export function relayCandidateSearchText(account: AccountInfo): string {

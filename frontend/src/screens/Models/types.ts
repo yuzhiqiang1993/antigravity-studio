@@ -16,7 +16,6 @@ export type {
 
 /** 前端本地协议/模态/角色别名：mygo 生成类型不再导出这些枚举。 */
 export type ModelModality = 'text' | 'image' | 'audio' | 'video' | 'document';
-export type ModelRole = 'agent' | 'image_generation';
 export type ProviderProtocol =
   | 'openai_chat_completions'
   | 'openai_responses'
@@ -246,34 +245,6 @@ export interface CompressionPolicyAssignment {
 export interface TokenLimitOption {
   limit: number;
   label: string;
-}
-
-/** 官方模型卡片派生输入。 */
-export interface OfficialCardStateInput {
-  group: GroupedOfficialModel;
-  disabledCatalogModelIds: string[];
-  compressionPolicyAssignments: CompressionPolicyAssignment[];
-  onToggle: () => void;
-  onEditPolicy: () => void;
-  onOpenVisionDetail: () => void;
-  onOpenReasoningDetail: () => void;
-  onOpenInfoDetail: () => void;
-}
-
-/** 自定义模型卡片派生输入。 */
-export interface CustomCardStateInput {
-  model: ProviderModelBinding;
-  testStatus?: ModelTestStatus | null;
-  hasPolicy: boolean;
-  policy?: ModelCompressionPolicy | null;
-  onEditModel: () => void;
-  onDeleteModel: () => void;
-  onTestModel: () => void;
-  onToggleEnabled: () => void;
-  onEditPolicy: () => void;
-  onOpenVisionDetail: () => void;
-  onOpenReasoningDetail: () => void;
-  onOpenInfoDetail: () => void;
 }
 
 /** 模型耗时统计条目（1:1 对齐 CMP `ModelLatencyStat`）。 */

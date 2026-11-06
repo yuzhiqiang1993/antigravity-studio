@@ -215,15 +215,6 @@ func BuildUpstreamBody(protocol string, req *NeutralRequest, exec *ResolvedExecu
 	return adapter.buildUpstreamBody(&portable, exec, diag)
 }
 
-// NewUpstreamDecoder 按上游协议创建解码器；未知协议不再回退为 OpenAI Chat。
-func NewUpstreamDecoder(protocol string) upstreamDecoder {
-	adapter, ok := protocolAdapters[protocol]
-	if !ok {
-		return nil
-	}
-	return adapter.newDecoder()
-}
-
 // NeutralEncoder 下游编码器统一接口。
 type NeutralEncoder interface {
 	Encode(chunk NeutralChunk) []string

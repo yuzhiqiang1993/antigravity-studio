@@ -50,25 +50,6 @@ export function formatTokenDisplay(limit?: number | null, notSetText = '--'): st
   return String(limit);
 }
 
-/** 解析自定义 Token 输入（1:1 对齐 CMP `parseCustomTokenInput`，K=1024 / M=1048576）。 */
-export function parseCustomTokenInput(text: string): number | null {
-  const clean = text.trim().toLowerCase().replace(/,/g, '').replace(/_/g, '');
-  if (!clean) return null;
-  if (clean.endsWith('m')) {
-    const num = Number.parseFloat(clean.slice(0, -1).trim());
-    if (!Number.isFinite(num)) return null;
-    return Math.trunc(num * 1_048_576);
-  }
-  if (clean.endsWith('k')) {
-    const num = Number.parseFloat(clean.slice(0, -1).trim());
-    if (!Number.isFinite(num)) return null;
-    return Math.trunc(num * 1024);
-  }
-  if (!/^\d+$/.test(clean)) return null;
-  const parsed = Number.parseInt(clean, 10);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 /** 规范化 Base URL（1:1 对齐 CMP `normalizeBaseUrl`，本地地址补 http，其余补 https）。 */
 export function normalizeBaseUrl(url: string): string {
   const trimmed = url.trim();
@@ -190,14 +171,6 @@ export function protocolDescriptionKey(protocol: ProviderProtocol): ProtocolDesc
 /** 协议短标签（用于卡片与表格的紧凑展示）。 */
 export function protocolShortLabel(protocol: string): string {
   return protocol.replace(/_/g, ' ').toUpperCase();
-}
-
-/** 生成 Provider 唯一 id（1:1 对齐 CMP `p_${Uuid.random().take(8)}`）。 */
-export function createProviderId(): string {
-  const random = typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID().replace(/-/g, '')
-    : Math.random().toString(16).slice(2).padEnd(16, '0');
-  return `p_${random.slice(0, 8)}`;
 }
 
 /** 生成模型绑定唯一 id（1:1 对齐 CMP `Uuid.random().toString()`）。 */

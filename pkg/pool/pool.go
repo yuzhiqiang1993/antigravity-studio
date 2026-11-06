@@ -60,20 +60,6 @@ func WithParentSessionResolver(resolve func(string) string) Option {
 	}
 }
 
-// WithActiveHostIDsProvider 注入「其它宿主当前登录账号」的账号 ID 提供者。
-//
-// 仅用于 GetRankedBackupCandidates / GetTopRelayBackupAccounts 这类预览接口：
-// 真实选号已由代理在 AccountDecisionContext.ActiveHostIDs 逐请求传入。预览若不排除
-// 这些账号，会把实际不会被选中的账号显示成「可用备用」，与请求结果不一致。
-func WithActiveHostIDsProvider(provider func() []string) Option {
-	return func(p *AccountPool) {
-		if provider == nil {
-			return
-		}
-		p.activeHostIDsProvider = provider
-	}
-}
-
 // AccountPool 账号池调度引擎统一外观门面类
 type AccountPool struct {
 	// selectorMu serializes in-memory selection/binding commits with strategy resets.
@@ -143,13 +129,6 @@ func (p *AccountPool) SetConfigStore(cs *store.ConfigStore) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.configStore = cs
-}
-
-// SetQuotaStore 动态注入配额存储
-func (p *AccountPool) SetQuotaStore(qs store.QuotaStore) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.quotaStore = qs
 }
 
 // SetStrategy 只应用运行时策略，不负责持久化。
@@ -256,14 +235,6 @@ func (p *AccountPool) MarkCooldown(accountID string, duration time.Duration, fam
 func (p *AccountPool) ClearCooldown(accountID string) {
 	p.cooldownTracker.ClearCooldown(accountID)
 	p.circuitBreaker.Reset(accountID)
-}
-
-// GetAccountStatus 获取全部账号的当前状态
-func (p *AccountPool) GetAccountStatus() []model.AccountInfo {
-	if p.accountStore == nil {
-		return []model.AccountInfo{}
-	}
-	return p.accountStore.GetAccounts()
 }
 
 // ReportRelayResult is the compatibility entry point. Upstream integrations should
