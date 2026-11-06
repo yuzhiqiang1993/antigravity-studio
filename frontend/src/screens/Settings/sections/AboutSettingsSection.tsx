@@ -312,10 +312,10 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
           >
             <div className="flex items-center gap-1.5 font-bold text-[var(--md-sys-color-tertiary)]">
               <ShieldCheck size={14} />
-              <span>开发者模式特权已就绪</span>
+              <span>开发者模式已开启</span>
             </div>
             <p className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
-              已开放模型中心【官方目录原始报文】与【修改后报文】审查入口，网络超时与重试日志将完整打印至标准输出。
+              可在「模型」页查看官方原始 JSON 与改写后的 JSON，并记录完整请求与响应报文。
             </p>
           </div>
         )}

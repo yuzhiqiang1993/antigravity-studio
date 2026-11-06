@@ -77,7 +77,7 @@ const CLIENT_SOURCE_TABLE: Record<ClientSourceKind, Omit<ClientSourceInfo, 'kind
     badgeClass: MUTED_BADGE_CLASS,
   },
   unknown: {
-    label: '未知宿主',
+    label: '未知客户端',
     labelEn: 'Unknown',
     badgeClass: MUTED_BADGE_CLASS,
   },
@@ -120,7 +120,7 @@ export function classifyClientSource(raw?: string | null): ClientSourceInfo {
   // 未知来源：保留原值展示，避免把陌生宿主误标成 Antigravity
   return {
     kind: 'unknown',
-    label: (raw ?? '').trim() || '未知宿主',
+    label: (raw ?? '').trim() || '未知客户端',
     labelEn: (raw ?? '').trim() || 'Unknown',
     badgeClass: CLIENT_SOURCE_TABLE.unknown.badgeClass,
   };

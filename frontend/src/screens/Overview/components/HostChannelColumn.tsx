@@ -413,7 +413,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                               ? 'bg-[var(--md-sys-color-primary)]/80 text-white cursor-wait'
                               : 'bg-[var(--md-sys-color-primary)] text-white hover:brightness-110 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
                           }`}
-                          title="一键接入 Studio 调度拓扑"
+                          title="接入本地代理"
                         >
                           {operatingHost === key ? (
                             <RotateCw size={10} className="animate-spin shrink-0" />
@@ -635,7 +635,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                               ? 'bg-[var(--md-sys-color-primary)]/80 text-white cursor-wait'
                               : 'bg-[var(--md-sys-color-primary)] text-white hover:brightness-110 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
                           }`}
-                          title="一键接入 Studio 调度拓扑"
+                          title="接入本地代理"
                         >
                           {operatingHost === idleKey ? (
                             <RotateCw size={9} className="animate-spin shrink-0" />

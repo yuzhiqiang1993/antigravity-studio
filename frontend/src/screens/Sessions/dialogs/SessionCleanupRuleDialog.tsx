@@ -88,7 +88,7 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
   return (
     <StudioDialogScaffold
       title={t('sessionsCleanupRuleDialogTitle' as never) || '会话清理与快速筛选规则'}
-      subtitle={t('sessionsCleanupRuleDialogSubtitle' as never) || '设置陈旧未活动或低交互测试会话的命中条件，以便快速批量归档或清理'}
+      subtitle={t('sessionsCleanupRuleDialogSubtitle' as never) || '按未打开天数、对话步数或损坏状态筛选，方便批量清理'}
       icon={<Filter size={20} />}
       maxWidth={520}
       onDismiss={onDismiss}

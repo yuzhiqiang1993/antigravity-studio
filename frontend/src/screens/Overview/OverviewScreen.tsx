@@ -273,7 +273,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
 
   const handleCopyAddress = () => {
     navigator.clipboard.writeText(`http://127.0.0.1:${port}`);
-    notify.success("本地透明网关地址已复制至剪贴板");
+    notify.success("已复制本地代理地址");
   };
 
   const getHostMetaTitle = (key: HostKey) => {

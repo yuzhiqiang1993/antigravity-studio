@@ -75,7 +75,7 @@ export const L5_ACTIVITY_ZH = {
   // 详情抽屉增量
   activityDetailStatusPrefix: '上游返回状态码',
   activityDetailOfficialAccount: '官方直连',
-  activityDetailUnknownHost: '未知宿主',
+  activityDetailUnknownHost: '未知客户端',
   activityDetailUnrecorded: '未记录',
   activityDetailRequestId: '请求 ID',
   activityDetailStickySession: '粘性会话',

@@ -946,7 +946,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         )}
         <DetailRow
           name={label('activityDetailClientSource', '请求客户端')}
-          value={log.client_source || label('activityDetailUnknownHost', '未知宿主')}
+          value={log.client_source || label('activityDetailUnknownHost', '未知客户端')}
         />
         {log.session_id && (
           <DetailRow
@@ -970,7 +970,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         )}
         {isDifferentAccount && log.host_account_email && (
           <DetailRow
-            name={label('activityDetailHostAccount', '宿主主账号')}
+            name={label('activityDetailHostAccount', '客户端当前账号')}
             value={displayEmail(log.host_account_email)}
           />
         )}

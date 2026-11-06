@@ -531,7 +531,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   // 刷新所有账号配额
   const handleRefreshAllQuotas = async () => {
     if (useAccountStore.getState().isRefreshingAll) return;
-    notify.info(t('accountsRefreshingTooltip' as never) || '正在向 Google 官方上游并发查询所有账号最新额度...');
+    notify.info(t('accountsRefreshingTooltip' as never) || '正在刷新全部账号额度...');
     try {
       const results = Object.values(await useAccountStore.getState().refreshQuotas());
       const failures = results.filter((result) => !result.success);
