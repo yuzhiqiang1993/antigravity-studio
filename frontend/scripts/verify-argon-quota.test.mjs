@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { argonQuotaDisplay, standardQuotaGroups } from '../src/screens/Accounts/argonQuota.ts';
 import { aggregateFamilyQuota, calculatePoolQuotaSummaries, normalizedDisplayGroups } from '../src/screens/Accounts/types.ts';
 import { calculateAccountDiagnosis } from '../src/screens/Accounts/displaySorter.ts';
+import { familyQuotaBuckets, lowestQuota } from '../src/screens/Accounts/quotaBuckets.ts';
 import { relayAccountWeeklyPercentAcrossFamilies } from '../src/screens/Accounts/dialogs/accountPoolRelayLogic.ts';
 
 const now = 1_800_000_000;
@@ -108,6 +109,71 @@ test('旧快照缺 ID 和混合桶也不会让 Argon 污染普通指标', () => 
   assert.deepEqual(standardQuotaGroups([mixed]), [standard]);
   assert.deepEqual(standardQuotaGroups([{ ...argon, id: undefined }, standard]), [standard]);
   assert.deepEqual(argonQuotaDisplay({ groups: [mixed] }), { state: 'independent', weekly: argon.buckets[0] });
+});
+
+test('普通族和 Argon 的代表桶统一取最低实际余量，耗尽为零，平局取更早重置', () => {
+  for (const family of ['gemini', 'claude', 'gemini-argon']) {
+    for (const window of ['5h', 'weekly']) {
+      if (family === 'gemini-argon' && window === '5h') continue;
+      const high = bucket(`${family}-high`, window, 90);
+      const low = bucket(`${family}-low`, window, 20);
+      const earlier = { ...low, id: `${family}-earlier`, resetTimeEpochSeconds: now + 1800 };
+      const exhausted = { ...high, id: `${family}-exhausted`, isExhausted: true };
+      for (const chosen of [earlier, exhausted]) {
+        const slots = [high, low, earlier, ...(chosen === exhausted ? [exhausted] : [])];
+        const groups = slots.map((slot) => ({ id: family, family: family === 'claude' ? 'claude' : 'gemini', buckets: [slot] }));
+        const snapshot = { groups };
+        assert.equal(lowestQuota(slots), chosen);
+        if (family === 'gemini-argon') assert.equal(argonQuotaDisplay(snapshot).weekly, chosen);
+        else assert.equal(lowestQuota(familyQuotaBuckets(normalizedDisplayGroups(snapshot), family, window)), chosen);
+        assert.deepEqual(calculateAccountDiagnosis(snapshot, family, now),
+          calculateAccountDiagnosis({ groups: [{ ...groups[0], buckets: [chosen] }] }, family, now));
+      }
+    }
+  }
+});
+
+test('普通 5h 跨分组同 ID 保留首项，weekly 不去重', () => {
+  for (const family of ['gemini', 'claude']) {
+    const first = { ...bucket(`${family}-5h`, '5h', 80), family };
+    const duplicate = { ...first, remainingFraction: .01, percentage: 1 };
+    const weeklyFirst = { ...first, id: `${family}-weekly`, window: 'weekly' };
+    const weeklyDuplicate = { ...weeklyFirst, remainingFraction: .2, percentage: 20 };
+    const groups = [{ family, buckets: [first, weeklyFirst] },
+      { family, buckets: [duplicate, weeklyDuplicate] }];
+    assert.deepEqual(familyQuotaBuckets(groups, family, '5h'), [first]);
+    assert.deepEqual(familyQuotaBuckets([...groups].reverse(), family, '5h'), [duplicate]);
+    assert.deepEqual(familyQuotaBuckets(groups, family, 'weekly'), [weeklyFirst, weeklyDuplicate]);
+    const score = calculateAccountDiagnosis({ groups }, family, now);
+    assert.equal(score.fiveHourScore, 80);
+    assert.equal(score.weeklyScore, 480);
+  }
+});
+
+test('models-only 保留全部真实窗口，unknown 不充当 5h，也不复制 weekly', () => {
+  for (const family of ['gemini', 'claude']) {
+    const five = { ...bucket(`${family}-5h`, '5h', 70), family };
+    const weekly = { ...bucket(`${family}-weekly`, 'weekly', 40), family };
+    const unknown = { ...bucket(`${family}-unknown`, 'unknown', 90), family };
+    const lowerFive = { ...five, id: `${family}-lower`, percentage: 20, remainingFraction: .2 };
+    for (const models of [[five], [weekly], [unknown], [unknown, five, weekly, lowerFive]]) {
+      const groups = normalizedDisplayGroups({ models });
+      assert.deepEqual(groups.flatMap((group) => group.buckets), models);
+      for (const window of ['5h', 'weekly']) {
+        assert.deepEqual(familyQuotaBuckets(groups, family, window), models.filter((model) => model.window === window));
+      }
+      const score = calculateAccountDiagnosis({ models }, family, now);
+      assert.equal(score.fiveHourScore, models.includes(lowerFive) ? 20 : models.includes(five) ? 70 : null);
+      assert.equal(score.weeklyScore, models.includes(weekly) ? 960 : null);
+    }
+    // 普通族缺失的窗口可从 models 补真实证据，已有分组窗口不被模型档位覆盖。
+    const mixed = { groups: [{ family, buckets: [weekly] }], models: [unknown, five, { ...weekly, remainingFraction: .9 }] };
+    const normalized = normalizedDisplayGroups(mixed);
+    assert.deepEqual(familyQuotaBuckets(normalized, family, '5h'), [five]);
+    assert.deepEqual(familyQuotaBuckets(normalized, family, 'weekly'), [weekly]);
+    assert.equal(calculateAccountDiagnosis(mixed, family, now).fiveHourScore, 70);
+    assert.equal(calculateAccountDiagnosis(mixed, family, now).weeklyScore, 960);
+  }
 });
 
 test('池汇总分别统计独立 Argon 与共享账号，不重复计入 Gemini', () => {

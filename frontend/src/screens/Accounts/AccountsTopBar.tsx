@@ -185,9 +185,7 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
 
   const reverseTooltip =
     sortMode === 'DEFAULT' || sortMode === 'CLAUDE_PRIORITY'
-      ? direction === 'DESC'
-        ? t('accountsDirectionDesc')
-        : t('accountsDirectionAsc')
+      ? t('accountsRoutingDirectionHint')
       : `${t('accountsDirectionSection')}: ${directionLabel(direction, t as unknown as Record<string, string>)} → ${directionLabel(oppositeDirection(direction), t as unknown as Record<string, string>)}`;
 
   const isAutoRefreshActive =

@@ -1,4 +1,5 @@
 import type { AccountQuotaSnapshot, ModelQuotaInfo, QuotaGroup } from '../../types';
+import { lowestQuota } from './quotaBuckets.ts';
 
 export function isArgonQuota(model: ModelQuotaInfo): boolean {
   return /argon|^model_placeholder_m41[789]$/i.test(model.id);
@@ -34,7 +35,7 @@ export function argonQuotaDisplay(snapshot?: AccountQuotaSnapshot | null): Argon
       : (group.buckets || []).filter(isArgonQuota));
   // 有 summary 时以 summary 为准，不能把旧模型的 weekly 标记当成独立池。
   const buckets = groups.length > 0 ? independent : models;
-  const weekly = buckets.find((bucket) => bucket.window === 'weekly' && !bucket.disabled);
+  const weekly = lowestQuota(buckets.filter((bucket) => bucket.window === 'weekly' && !bucket.disabled));
   if (weekly) return { state: 'independent', weekly };
   if (independent.length > 0) return { state: 'unknown' };
   const hasEnabledModel = models.some((model) => !model.disabled && model.window === '5h');

@@ -267,7 +267,8 @@ func effectiveCandidateMinPercent(percent int) int {
 
 // IsEligibleForWeeklyResetSelection 严格准入：要求目标模型族的完整配额证据。
 //
-// 判定口径（与单账号直通 passDirectModelRouting、健康池 isEligibleForHealthyRoutingPool 对齐）：
+// 与健康池共用基于真实余量的 5h 候选门槛；单账号直通仅要求正余额，不套用该阈值。
+// 严格准入额外要求周桶及有效未来重置时间：
 //   - 周桶必须存在、未耗尽、真实余量正数，且重置时间是有效未来时间；
 //   - 5h 桶「存在则全部严格高于阈值」，但**不要求必须存在**。
 //
@@ -343,8 +344,7 @@ func isEligibleForHealthyRoutingPool(
 	if len(fiveHours) > 0 {
 		for _, q := range fiveHours {
 			frac := q.RemainingFraction
-			if q.IsExhausted || q.Percentage <= thresholdPercent ||
-				!isFiniteFraction(frac) || frac <= float64(thresholdPercent)/100.0 {
+			if q.IsExhausted || !isFiniteFraction(frac) || frac <= float64(thresholdPercent)/100.0 {
 				return false
 			}
 		}
@@ -595,20 +595,7 @@ func compareUtilityMetrics(a, b model.AccountInfo, ma, mb accountUtilityMetrics)
 		return compareNormalUtility(a, b, ma, mb)
 	}
 
-	if ma.weeklyResetSec != nil && mb.weeklyResetSec != nil && *ma.weeklyResetSec != *mb.weeklyResetSec {
-		if *ma.weeklyResetSec < *mb.weeklyResetSec {
-			return -1
-		}
-		return 1
-	}
-
-	if ma.combinedScore != mb.combinedScore {
-		if ma.combinedScore > mb.combinedScore {
-			return -1
-		}
-		return 1
-	}
-
+	// 统一先比有效周重置时间，缺失或过期排最后，避免混用首要排序键破坏传递性。
 	aWeeklyReset := int64(math.MaxInt64)
 	if ma.weeklyResetSec != nil {
 		aWeeklyReset = *ma.weeklyResetSec
@@ -619,6 +606,13 @@ func compareUtilityMetrics(a, b model.AccountInfo, ma, mb accountUtilityMetrics)
 	}
 	if aWeeklyReset != bWeeklyReset {
 		if aWeeklyReset < bWeeklyReset {
+			return -1
+		}
+		return 1
+	}
+
+	if ma.combinedScore != mb.combinedScore {
+		if ma.combinedScore > mb.combinedScore {
 			return -1
 		}
 		return 1
@@ -696,7 +690,8 @@ func compareNormalUtility(a, b model.AccountInfo, ma, mb accountUtilityMetrics) 
 	return 0
 }
 
-// SortAccountsByUtility 按 CMP AccountUtilityComparator 对候选账号排序。
+// SortAccountsByUtility 优先非濒死账号，按有效周重置升序（缺失或过期最后）、
+// 综合紧迫分降序、5h 重置升序及常规效用兜底排序；双方濒死时仅比较常规效用。
 //
 // 与 SortAccountsByResetPriority 一致：先为每个账号预算一次效用指标，再在比较器里
 // 只用预算结果比较。旧实现把 computeUtilityMetrics 放进比较器，相当于 O(N log N)
