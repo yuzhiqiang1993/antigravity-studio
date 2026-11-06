@@ -1,6 +1,8 @@
 import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
 import { resolveTierGroup } from './tierResolver.ts';
-import { argonQuotaDisplay, isArgonQuota, standardQuotaGroups } from './argonQuota.ts';
+import { argonQuotaDisplay, isArgonQuota } from './argonQuota.ts';
+import { familyQuotaBuckets, lowestQuota } from './quotaBuckets.ts';
+import { normalizedDisplayGroups } from './types.ts';
 import type { SchedulingGroup } from './modelCapabilities';
 import type {
   AccountsSortDirection,
@@ -350,36 +352,9 @@ function quotaSlotsForFamily(
       : (snapshot.models || []).filter(isArgonQuota);
     return buckets.filter((bucket) => !bucket.disabled && bucket.window === window);
   }
-  const groups = standardQuotaGroups(snapshot.groups || [])
-    .filter((group) => (group.family || '').toLowerCase() === family)
-    .flatMap((group) => group.buckets || [])
-    .filter((bucket) => bucket.window === window);
-  const slots = groups.length > 0 ? groups : (snapshot.models || []).filter(
-    (model) =>
-      model.window === window && !model.disabled && !isArgonQuota(model) &&
-      ((model.family || '').toLowerCase() === family ||
-        (!model.family && (model.id || '').toLowerCase().includes(family)))
-  );
-  if (window === 'weekly') return slots;
-  const seen = new Set<string>();
-  return slots.filter((slot) => {
-    if (seen.has(slot.id)) return false;
-    seen.add(slot.id);
-    return true;
-  });
+  return familyQuotaBuckets(normalizedDisplayGroups(snapshot), family, window);
 }
 
-/** 与 Go pickLowestQuota 一致：最低余量优先，平局取更早重置的桶。 */
-function lowestQuota(slots: ModelQuotaInfo[]): ModelQuotaInfo | null {
-  return slots.reduce<ModelQuotaInfo | null>((best, slot) => {
-    if (!best) return slot;
-    const fraction = slot.isExhausted ? 0 : slot.remainingFraction;
-    const bestFraction = best.isExhausted ? 0 : best.remainingFraction;
-    return fraction < bestFraction || (fraction === bestFraction &&
-      (slot.resetTimeEpochSeconds ?? Number.MAX_SAFE_INTEGER) < (best.resetTimeEpochSeconds ?? Number.MAX_SAFE_INTEGER))
-      ? slot : best;
-  }, null);
-}
 
 function isEligibleForDisplayPriority(
   snapshot: AccountQuotaSnapshot | null | undefined,
@@ -392,10 +367,11 @@ function isEligibleForDisplayPriority(
   const weekly = lowestQuota(quotaSlotsForFamily(snapshot, family, 'weekly'));
   if (!weekly || weekly.isExhausted || !Number.isFinite(weekly.remainingFraction) ||
     weekly.remainingFraction <= 0 || weekly.remainingFraction > 1 ||
-    !weekly.resetTimeEpochSeconds || weekly.resetTimeEpochSeconds <= nowEpochSeconds) return false;
+    !Number.isFinite(weekly.resetTimeEpochSeconds) || !weekly.resetTimeEpochSeconds ||
+    weekly.resetTimeEpochSeconds <= nowEpochSeconds) return false;
   const fiveHours = quotaSlotsForFamily(snapshot, family, '5h');
-  const threshold = (thresholdPercent < 3 ? 5 : thresholdPercent) / 100;
-  return fiveHours.length > 0 && fiveHours.every((slot) =>
+  const threshold = (thresholdPercent < 1 ? 5 : thresholdPercent) / 100;
+  return fiveHours.every((slot) =>
     !slot.isExhausted && Number.isFinite(slot.remainingFraction) &&
     slot.remainingFraction > threshold && slot.remainingFraction <= 1
   );

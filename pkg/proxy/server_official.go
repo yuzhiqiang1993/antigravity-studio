@@ -158,7 +158,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 			}
 			reason := s.accountPool.ResolvePreflightNoAccountReason(family, modelID)
 			threshold := 5
-			if requestRelayConfig.CandidateMinPercent >= 3 {
+			if requestRelayConfig.CandidateMinPercent >= 1 {
 				threshold = requestRelayConfig.CandidateMinPercent
 			}
 			var errorMessage string

@@ -16,6 +16,7 @@ export type { AccountPoolRelayStrategy } from '../../utils/accountPoolStrategy.t
 import type { AccountPoolRelayStrategy } from '../../utils/accountPoolStrategy.ts';
 import { isPaidTier, resolveAccountTier } from './tierResolver.ts';
 import { argonQuotaDisplay, isArgonQuota, standardQuotaGroups } from './argonQuota.ts';
+import { familyQuotaBuckets } from './quotaBuckets.ts';
 export { resolveAccountTier } from './tierResolver.ts';
 export type { ResolvedTier, TierEvidence } from './tierResolver.ts';
 import type {
@@ -279,8 +280,8 @@ export function effectiveProChannelTier(
 }
 
 /**
- * 归一化展示分组（1:1 对齐 AccountQuotaSnapshot.normalizedDisplayGroups）：
- * 优先使用 groups；否则按 models 推导普通 gemini / claude 分组。
+ * 卡片与评分共用的普通模型族分组来源，不合成或改写额度窗口。
+ * 普通 gemini / claude 按窗口优先使用 groups；缺失时仅从 models 补真实窗口。
  * Argon 独立池由 argonQuotaDisplay 展示，不参与普通模型族指标。
  */
 export function normalizedDisplayGroups(
@@ -288,52 +289,34 @@ export function normalizedDisplayGroups(
 ): QuotaGroup[] {
   if (!snapshot) return [];
   const groups = snapshot.groups || [];
-  if (groups.length > 0) return standardQuotaGroups(groups);
-
+  const result = standardQuotaGroups(groups);
   const models = (snapshot.models || []).filter((model) => !model.disabled && !isArgonQuota(model));
-  if (models.length === 0) return [];
+  const matchesFamily = (m: ModelQuotaInfo, family: string) =>
+    (m.family || '').toLowerCase() === family ||
+    (!m.family && (m.id || '').toLowerCase().includes(family));
 
-  const result: QuotaGroup[] = [];
-  const isGemini = (m: ModelQuotaInfo) =>
-    m.family === 'gemini' || m.id.includes('gemini');
-  const isClaude = (m: ModelQuotaInfo) =>
-    m.family === 'claude' || m.id.includes('claude') || m.id.includes('gpt');
+  const fallbackModels = (family: string) => models.filter((model) =>
+    matchesFamily(model, family) && (groups.length === 0 ||
+      ((model.window === '5h' || model.window === 'weekly') &&
+        familyQuotaBuckets(result, family, model.window).length === 0)));
 
-  const geminiModels = models.filter(isGemini);
+  const geminiModels = fallbackModels('gemini');
   if (geminiModels.length > 0) {
-    const fiveHour =
-      geminiModels.find((m) => m.window === '5h') || geminiModels[0];
-    const weekly =
-      geminiModels.find((m) => m.window === 'weekly') || {
-        ...fiveHour,
-        id: 'gemini-weekly',
-        displayName: '周额度',
-        window: 'weekly',
-      };
     result.push({
       family: 'gemini',
       label: 'Gemini',
       displayName: 'Gemini',
-      buckets: [fiveHour, weekly],
+      buckets: geminiModels,
     } as QuotaGroup);
   }
 
-  const claudeModels = models.filter(isClaude);
+  const claudeModels = fallbackModels('claude');
   if (claudeModels.length > 0) {
-    const fiveHour =
-      claudeModels.find((m) => m.window === '5h') || claudeModels[0];
-    const weekly =
-      claudeModels.find((m) => m.window === 'weekly') || {
-        ...fiveHour,
-        id: 'claude-weekly',
-        displayName: '周额度',
-        window: 'weekly',
-      };
     result.push({
       family: 'claude',
       label: 'Claude',
       displayName: 'Claude',
-      buckets: [fiveHour, weekly],
+      buckets: claudeModels,
     } as QuotaGroup);
   }
 

@@ -372,6 +372,51 @@ async function main() {
   check('urgency does not score forbidden snapshots', calculateAccountDiagnosis({ ...scoredQuota, isForbidden: true }, 'gemini', now).formattedFiveHourScore, '—');
   check('urgency does not rank expired windows as urgent', calculateAccountDiagnosis(scoredQuota, 'gemini', now + 172800).formattedWeeklyScore, '—');
 
+  // 候选资格先于紧迫分；1% / 3% 阈值均采用真实余额，边界为严格大于。
+  for (const [threshold, fraction, eligible] of [[1, .01, false], [1, .0101, true],
+    [1, .03, true], [3, .03, false], [3, .0301, true], [0, .03, false]]) {
+    const subject = weeklyQuota('subject', now + 3600);
+    subject.groups[0].buckets[0].remainingFraction = fraction;
+    subject.groups[0].buckets[0].percentage = Math.round(fraction * 100);
+    const reference = weeklyQuota('reference', now + 86400);
+    for (const direction of ['ASC', 'DESC']) {
+      check(`sorter threshold ${threshold}, true balance ${fraction}, ${direction}`, calculateDisplayAccounts(
+        [account('subject', 'subject@test'), account('reference', 'reference@test')], '', 'DEFAULT', direction,
+        { subject, reference }, null, 'GEMINI', now, { candidateMinPercent: threshold }
+      ).map((acc) => acc.id), eligible ? ['subject', 'reference'] : ['reference', 'subject']);
+    }
+  }
+  for (const family of ['gemini', 'claude']) {
+    const subject = weeklyQuota('subject', now + 3600, 50, family);
+    subject.groups[0].buckets = subject.groups[0].buckets.filter((bucket) => bucket.window === 'weekly');
+    const reference = weeklyQuota('reference', now + 86400, 50, family);
+    const order = (snapshot, clock = now) => calculateDisplayAccounts(
+      [account('reference', 'reference@test'), account('subject', 'subject@test')], '', 'DEFAULT', 'DESC',
+      { subject: snapshot, reference }, null, family === 'claude' ? 'CLAUDE' : 'GEMINI', clock,
+      { candidateMinPercent: 1 }
+    ).map((acc) => acc.id);
+    check(`weekly-only ${family} is eligible`, order(subject), ['subject', 'reference']);
+    check(`weekly expiry ${family} reorders unchanged snapshots`, order(subject, now + 3600), ['reference', 'subject']);
+    for (const reset of [undefined, NaN, Infinity, now]) {
+      const invalid = structuredClone(subject);
+      invalid.groups[0].buckets[0].resetTimeEpochSeconds = reset;
+      check(`weekly-only ${family} invalid reset ${reset} cannot gain priority`, order(invalid), ['reference', 'subject']);
+    }
+    const multiple = weeklyQuota('subject', now + 3600, 50, family);
+    multiple.groups.push({ family, buckets: [{ ...multiple.groups[0].buckets[0], id: `${family}-second-5h`, remainingFraction: .01, percentage: 1 }] });
+    check(`every ${family} 5h bucket must exceed threshold`, order(multiple), ['reference', 'subject']);
+  }
+  const tiedEarly = weeklyQuota('early', now + 3600, 25);
+  const tiedLate = weeklyQuota('late', now + 7200, 50);
+  tiedLate.groups[0].buckets[0].remainingFraction = .8;
+  tiedEarly.groups[0].buckets[0].remainingFraction = .4;
+  for (const direction of ['ASC', 'DESC']) {
+    check(`direction breaks urgency ties by reset priority ${direction}`, calculateDisplayAccounts(
+      [account('late', 'late@test'), account('early', 'early@test')], '', 'DEFAULT', direction,
+      { early: tiedEarly, late: tiedLate }, null, 'GEMINI', now
+    ).map((acc) => acc.id), direction === 'ASC' ? ['early', 'late'] : ['late', 'early']);
+  }
+
   // 超时解析必须遵守 CMP 的 coerceAtLeast 下限语义（0/负数被下限吸收，而非回落默认值）
   close('connect default', prov.resolveTimeoutMs('', 30, 1), 30000);
   close('connect garbage', prov.resolveTimeoutMs('abc', 30, 1), 30000);

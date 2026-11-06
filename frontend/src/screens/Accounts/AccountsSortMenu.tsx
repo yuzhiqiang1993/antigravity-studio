@@ -80,7 +80,7 @@ export const AccountsSortMenuContent: React.FC<AccountsSortMenuProps> = ({
 
       {/* 4. 排序方向 */}
       <StudioMenuSectionLabel text={t('accountsDirectionSection')} />
-      <div className="px-2 pt-0.5">
+      <div className="px-2 pt-0.5" title={sortMode === 'DEFAULT' || sortMode === 'CLAUDE_PRIORITY' ? t('accountsRoutingDirectionHint') : undefined}>
         <StudioSegmented<AccountsSortDirection>
           size="xs"
           equalWidth

@@ -432,7 +432,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     [accounts, activeRelayAssignments, accountActivity, modelTab]
   );
 
-  // 过滤与排序后的展示列表（1:1 对齐 CMP AccountDisplaySorter）
+  // 过滤与排序后的展示列表；边界时钟只负责使 memo 失效，评分使用重算时的当前时间。
   const displayAccounts = useMemo(() => {
     // 与卡片共用四宿主身份；全部清空时不能把默认主号重新当成运行中的宿主。
     const servingAccountIds = new Set<string>();
@@ -450,7 +450,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       quotas,
       selectedTag,
       modelTab,
-      undefined,
+      Math.floor(Date.now() / 1000),
       {
         activeHostEmails: Object.values(resolvedHostEmails),
         currentlyActiveAccountIds: servingAccountIds,
@@ -467,6 +467,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     quotas,
     selectedTag,
     modelTab,
+    availabilityNowSeconds,
     resolvedHostEmails,
     relayConfig.candidate_min_percent,
     accountActivity,

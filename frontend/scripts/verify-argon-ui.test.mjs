@@ -12,6 +12,7 @@ import * as availability from '../src/screens/Accounts/accountModelAvailability.
 import * as accountActivity from '../src/screens/Accounts/accountActivity.ts';
 import * as argonQuota from '../src/screens/Accounts/argonQuota.ts';
 import * as sorter from '../src/screens/Accounts/displaySorter.ts';
+import * as quotaBuckets from '../src/screens/Accounts/quotaBuckets.ts';
 import * as relayLogic from '../src/screens/Accounts/dialogs/accountPoolRelayLogic.ts';
 import * as strategies from '../src/utils/accountPoolStrategy.ts';
 import * as configSave from '../src/utils/configSave.ts';
@@ -44,7 +45,7 @@ const usedIcons = Object.fromEntries(['Key', 'Zap', 'Network', 'Trash2', 'Tags',
   'TriangleAlert', 'CircleAlert', 'Unlock', 'Pin', 'Braces', 'Route', 'Search', 'Info', 'ChevronDown', 'Filter', 'Timer']
   .map((name) => [name, icons[name]]));
 const base = { React, useState: React.useState, useMemo: React.useMemo, useRef: React.useRef, ...usedIcons,
-  ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...argonQuota, ...sorter, ...relayLogic, ...strategies, ...configSave,
+  ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...argonQuota, ...sorter, ...quotaBuckets, ...relayLogic, ...strategies, ...configSave,
   useTranslation, claudeModelVersions, ...animations, StudioAnimatedIcon,
 };
 const { AccountCardComponent: Card } = compile('AccountCard.tsx', ['AccountCardComponent'], {
@@ -55,6 +56,7 @@ const { AccountCardComponent: Card } = compile('AccountCard.tsx', ['AccountCardC
   }, children),
   StudioCircularGauge: ({ percentage }) => React.createElement('svg', { 'data-quota': percentage }),
   useAnimatedQuotaPercentage: (value) => value,
+  QuotaRefreshCountdown: () => null,
   StudioDropdownMenu: () => null, StudioDropdownMenuItem: pass, StudioMenuDivider: () => null,
   SwitchAccountIcon: icons.ArrowLeftRight, RefreshIcon: icons.RefreshCw, MoreVertIcon: icons.Ellipsis,
 });
@@ -87,6 +89,88 @@ for (const [locale, dict] of [['zh', zhCN], ['en', enUS]]) {
     }
   });
 }
+
+test('grid and compact cards share the score representative across all same-family groups and Argon pools', (context) => {
+  context.mock.method(Date, 'now', () => 2_099_913_600_000);
+  dictionary = enUS;
+  for (const modelTab of ['GEMINI', 'CLAUDE']) {
+    const family = modelTab.toLowerCase();
+    const high = [bucket(`${family}-high-5h`, '5h', 91), bucket(`${family}-high-weekly`, 'weekly', 92)];
+    const low = [bucket(`${family}-low-5h`, '5h', 21), bucket(`${family}-low-weekly`, 'weekly', 22)];
+    const earlier = low.map((value) => ({ ...value, id: `${value.id}-early`, resetTimeEpochSeconds: value.resetTimeEpochSeconds - 3600 }));
+    const argonHigh = bucket('gemini-argon-weekly-high', 'weekly', 90);
+    const argonLow = bucket('gemini-argon-weekly-low', 'weekly', 30);
+    const argonEarly = { ...argonLow, id: 'gemini-argon-weekly-early', resetTimeEpochSeconds: argonLow.resetTimeEpochSeconds - 7200 };
+    for (const exhausted of [false, true]) {
+      const chosen = earlier.map((value) => exhausted ? { ...value, remainingFraction: .9, percentage: 90, isExhausted: true } : value);
+      for (const shared of [false, true]) {
+        const argonChosen = exhausted ? { ...argonEarly, remainingFraction: .9, percentage: 90, isExhausted: true } : argonEarly;
+        const models = [bucket('gemini-4-argon-high', '5h', 80)];
+        const extraGroups = shared ? [] : [{ id: 'gemini-argon', family: 'gemini', buckets: [argonHigh, argonLow, argonChosen] }];
+        const quotaSnapshot = { models, groups: [{ family, buckets: high }, { family, buckets: low },
+          { family, buckets: chosen }, { family, buckets: [{ ...low[0], percentage: 0, remainingFraction: 0, disabled: true }] }, ...extraGroups] };
+        const expected = { models, groups: [{ family, buckets: chosen },
+          ...(shared ? [] : [{ id: 'gemini-argon', family: 'gemini', buckets: [argonChosen] }])] };
+        for (const isCompact of [false, true]) {
+          const props = { isCompact, state: { modelTab, isDebugMode: true } };
+          assert.equal(renderCard({ ...props, quotaSnapshot }), renderCard({ ...props, quotaSnapshot: expected }));
+          const html = renderCard({ ...props, quotaSnapshot });
+          assert.doesNotMatch(html, /(?:91|92)%/);
+          if (exhausted) {
+            assert.doesNotMatch(html, /90%/);
+            assert.match(html, /0%/);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('models-only card uses existing placeholders for missing windows in both layouts', () => {
+  dictionary = enUS;
+  for (const modelTab of ['GEMINI', 'CLAUDE']) {
+    const family = modelTab.toLowerCase();
+    for (const window of ['5h', 'weekly', 'unknown']) {
+      const model = { ...bucket(`${family}-model`, window, 37), family };
+      for (const isCompact of [false, true]) {
+        const props = { isCompact, state: { modelTab }, quotaSnapshot: { models: [model] } };
+        const html = renderCard(props);
+        assert.equal(html, renderCard({ ...props, quotaSnapshot: { groups: [{ family, buckets: [model] }] } }));
+        assert.equal([...html.matchAll(/>37%<|37%<\/span>/g)].length, window === 'unknown' ? 0 : 1);
+        assert.match(html, /--%/);
+      }
+    }
+  }
+});
+
+test('cards and scores use real model windows only where ordinary group windows are missing', () => {
+  dictionary = enUS;
+  for (const modelTab of ['GEMINI', 'CLAUDE']) {
+    const family = modelTab.toLowerCase();
+    const weekly = bucket(`${family}-weekly`, 'weekly', 40);
+    const five = { ...bucket(`${family}-5h`, '5h', 30), family };
+    const quotaSnapshot = { groups: [{ family, buckets: [weekly] }], models: [five,
+      { ...weekly, family, percentage: 90, remainingFraction: .9 }] };
+    for (const isCompact of [false, true]) {
+      const props = { isCompact, state: { modelTab, isDebugMode: true } };
+      assert.equal(renderCard({ ...props, quotaSnapshot }), renderCard({ ...props,
+        quotaSnapshot: { groups: [{ family, buckets: [weekly, five] }] } }));
+    }
+  }
+});
+
+test('routing and direction hints describe display urgency and tie-breaking concisely', () => {
+  for (const [dict, urgency, tie, reset] of [
+    [zhCN, /紧迫度/, /同分/, /重置顺位/],
+    [enUS, /urgency/i, /ties/i, /reset order/i],
+  ]) {
+    for (const key of ['accountsDefaultSortHint', 'accountsSortByClaudePriorityTooltip', 'accountsRoutingDirectionHint']) {
+      assert.match(dict[key], urgency);
+      assert.match(dict[key], tie);
+      assert.match(dict[key], reset);
+    }
+  }
+});
 
 test('debug-only scores show separate Gemini/Argon rows and do not leak onto Claude cards', (context) => {
   context.mock.method(Date, 'now', () => 2_099_913_600_000);
@@ -326,12 +410,64 @@ test('screen host recognition and sorting use all four identities without promot
     assert.equal(flags.isAppCliActive, ['app', 'cli', 'vscode'].includes(acc.id));
   }
   const context = { accounts, targetScopeAccounts: accounts, searchQuery: '', sortMode: 'EMAIL_ASC', sortDirection: 'ASC', quotas: {},
-    selectedTag: null, modelTab: 'GEMINI', resolvedHostEmails, accountActivity: new Map(), relayConfig: { candidate_min_percent: 5 } };
+    selectedTag: null, modelTab: 'GEMINI', resolvedHostEmails, availabilityNowSeconds: 2_099_913_600,
+    accountActivity: new Map(), relayConfig: { candidate_min_percent: 5 } };
   assert.deepEqual(screenValues(['dashboardHostAccount', 'displayAccounts'], context).displayAccounts.map((account) => account.id),
     ['app', 'cli', 'ide', 'vscode', 'legacy', 'primary']);
   const cleared = accountActivity.resolveAccountHostEmails({ ide: '', app: '', cli: '', vscode: '', app_cli: 'legacy@test' }, []);
   const idle = screenValues(['dashboardHostAccount', 'displayAccounts'], { ...context, resolvedHostEmails: cleared }).displayAccounts;
   assert.deepEqual(idle.map((account) => account.id), ['app', 'cli', 'ide', 'legacy', 'primary', 'vscode']);
+});
+
+test('display memo reorders unchanged quotas at the existing expiry clock boundary', (testContext) => {
+  const now = 2_099_913_600;
+  let currentTime = now;
+  testContext.mock.method(Date, 'now', () => currentTime * 1000);
+  const accounts = ['near', 'far'].map((id) => ({ id, profile: { email: `${id}@test` }, has_usable_credential: true }));
+  const quotas = Object.fromEntries(accounts.map(({ id }) => [id, { groups: [{ family: 'gemini',
+    buckets: [{ ...bucket(`gemini-${id}-weekly`, 'weekly', 50), resetTimeEpochSeconds: now + (id === 'near' ? 60 : 3600) }] }] }]));
+  for (const sortDirection of ['ASC', 'DESC']) {
+    let memo;
+    const context = { targetScopeAccounts: accounts, quotas, searchQuery: '', sortMode: 'DEFAULT', sortDirection,
+      selectedTag: null, modelTab: 'GEMINI', resolvedHostEmails: {}, accountActivity: new Map(),
+      relayConfig: { candidate_min_percent: 1 }, dashboardHostAccount: null,
+      useMemo: (fn, deps) => {
+        if (!memo || deps.some((dep, index) => !Object.is(dep, memo.deps[index]))) memo = { deps, value: fn() };
+        return memo.value;
+      } };
+    const order = (clock) => {
+      currentTime = clock;
+      return screenValues(['displayAccounts'], { ...context, availabilityNowSeconds: clock }).displayAccounts.map(({ id }) => id);
+    };
+    assert.deepEqual(order(now), ['near', 'far']);
+    assert.deepEqual(order(now + 60), ['far', 'near']);
+  }
+});
+
+test('search changes recompute urgency using current time between expiry boundaries', (testContext) => {
+  const now = 2_099_913_600;
+  let currentTime = now;
+  testContext.mock.method(Date, 'now', () => currentTime * 1000);
+  const accounts = ['A', 'B'].map((id) => ({ id, profile: { email: `${id}@test` }, has_usable_credential: true }));
+  const quotas = Object.fromEntries(accounts.map(({ id }) => [id, { groups: [{ family: 'gemini',
+    buckets: [{ ...bucket(`gemini-${id}-weekly`, 'weekly', id === 'A' ? 50 : 100),
+      resetTimeEpochSeconds: now + (id === 'A' ? 60 : 90) * 60 }] }] }]));
+  for (const sortDirection of ['ASC', 'DESC']) {
+    let memo;
+    const context = { targetScopeAccounts: accounts, quotas, sortMode: 'DEFAULT', sortDirection,
+      selectedTag: null, modelTab: 'GEMINI', resolvedHostEmails: {}, accountActivity: new Map(),
+      availabilityNowSeconds: now, relayConfig: { candidate_min_percent: 1 }, dashboardHostAccount: null,
+      useMemo: (fn, deps) => {
+        if (!memo || deps.some((dep, index) => !Object.is(dep, memo.deps[index]))) memo = { deps, value: fn() };
+        return memo.value;
+      } };
+    const order = (searchQuery) => screenValues(['displayAccounts'], { ...context, searchQuery }).displayAccounts.map(({ id }) => id);
+    currentTime = now;
+    assert.deepEqual(order(''), ['B', 'A']);
+    currentTime = now + 40 * 60;
+    assert.deepEqual(order(''), ['B', 'A']); // 无依赖变化时仍复用 memo，不引入轮询。
+    assert.deepEqual(order('@test'), ['A', 'B']);
+  }
 });
 
 test('preview RPC uses the explicit scheduling group and ignores a response from the previous group', async () => {

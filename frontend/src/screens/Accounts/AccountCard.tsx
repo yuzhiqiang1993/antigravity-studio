@@ -61,6 +61,7 @@ import {
   resetDisplayText,
   type AccountModelTab,
 } from './types';
+import { familyQuotaBuckets, lowestQuota } from './quotaBuckets.ts';
 
 // ============================================================================
 // 徽章配色（1:1 对齐 StudioBadgeColors）
@@ -441,7 +442,7 @@ const RingQuotaRow: React.FC<{
   isDark,
 }) => {
   const { t, s } = useTranslation();
-  const pct = unavailable ? 0 : Math.min(Math.max(percentage ?? 0, 0), 100);
+  const pct = unavailable || isExhausted ? 0 : Math.min(Math.max(percentage ?? 0, 0), 100);
   const barColor = unavailable || isBlockedByWeekly
     ? 'var(--studio-text-muted, #64748B)'
     : quotaColorVar(pct);
@@ -561,9 +562,8 @@ const RingQuotaMatrixBlock: React.FC<{
   const familyLabel = modelTab === 'GEMINI' ? 'Gemini' : 'Claude';
   const group = groups.find((g) => (g.family || '').toLowerCase() === family);
 
-
-  const fiveHour = group?.buckets?.find((b) => b.window === '5h');
-  const weekly = group?.buckets?.find((b) => b.window === 'weekly');
+  const fiveHour = lowestQuota(familyQuotaBuckets(groups, family, '5h'));
+  const weekly = lowestQuota(familyQuotaBuckets(groups, family, 'weekly'));
 
   const isWeeklyExhausted = !!weekly && ((weekly.percentage ?? 0) <= 0 || weekly.isExhausted);
 
@@ -837,7 +837,7 @@ const CompactQuotaBar: React.FC<{
   isBlockedByWeekly = false,
 }) => {
   const { t, s } = useTranslation();
-  const pct = unavailable ? 0 : Math.min(Math.max(percentage ?? 0, 0), 100);
+  const pct = unavailable || isExhausted ? 0 : Math.min(Math.max(percentage ?? 0, 0), 100);
   const barColor = unavailable || isBlockedByWeekly
     ? 'var(--studio-text-muted, #64748B)'
     : quotaColorVar(pct);
@@ -1136,12 +1136,11 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   const argonAvailability = availability('gemini-argon', effectiveArgonActive(state));
   const claudeAvailability = availability('claude', effectiveClaudeActive(state));
   const argonWeekly = argon?.weekly ?? (argon?.state === 'shared'
-    ? groups.find((group) => group.family === 'gemini')?.buckets.find((bucket) => bucket.window === 'weekly')
+    ? lowestQuota(familyQuotaBuckets(groups, 'gemini', 'weekly'))
     : undefined);
 
-  const currentGroup = groups.find((g) => (g.family || '').toLowerCase() === currentFamily);
-  const fiveHour = currentGroup?.buckets?.find((b) => b.window === '5h');
-  const weekly = currentGroup?.buckets?.find((b) => b.window === 'weekly');
+  const fiveHour = lowestQuota(familyQuotaBuckets(groups, currentFamily, '5h'));
+  const weekly = lowestQuota(familyQuotaBuckets(groups, currentFamily, 'weekly'));
 
   const scoreSnapshot = state.quotaRefreshFailed ? null : quotaSnapshot;
   // availabilityNowSeconds 只在过期边界推进；评分使用本次渲染时间。

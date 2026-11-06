@@ -52,6 +52,89 @@ func relayTestStore(t *testing.T, accounts []model.AccountInfo, quotas map[strin
 	return as
 }
 
+func TestUtilitySortingHealthyPoolPermutations(t *testing.T) {
+	now := time.Now().Unix()
+	accounts := []model.AccountInfo{relayTestAccount("A", false), relayTestAccount("B", false), relayTestAccount("C", false)}
+	quotas := make(map[string]model.AccountQuotaSnapshot)
+	for i, acc := range accounts {
+		snap := relayTestQuota(acc.ID, "gemini", .1, .8)
+		weeklyReset, fiveHourReset := now+24*3600, now+4*3600
+		snap.Groups[0].Buckets[0].ResetTimeEpochSeconds = &weeklyReset
+		snap.Groups[0].Buckets[1].ResetTimeEpochSeconds = &fiveHourReset
+		switch acc.ID {
+		case "B":
+			weeklyReset = now + 48*3600
+			snap.Groups[0].Buckets[0].RemainingFraction = 1
+			snap.Groups[0].Buckets[0].Percentage = 100
+		case "C":
+			fiveHourReset = now + 2*3600
+			snap.Groups[0].Buckets = snap.Groups[0].Buckets[1:]
+			snap.Groups[0].Buckets[0].RemainingFraction = 1
+			snap.Groups[0].Buckets[0].Percentage = 100
+		}
+		if !isEligibleForHealthyRoutingPool(&snap, "gemini", 5, now) || IsNearDeath(acc, &snap, "gemini", 5) {
+			t.Fatalf("%s must qualify for the ordinary healthy tier", acc.ID)
+		}
+		if got, want := CombinedUrgencyScore(&snap, "gemini", now), []float64{35, 95, 50}[i]; got != want {
+			t.Fatalf("%s combined score=%v, want %v", acc.ID, got, want)
+		}
+		quotas[acc.ID] = snap
+	}
+	for _, order := range [][3]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}} {
+		t.Run(accounts[order[0]].ID+accounts[order[1]].ID+accounts[order[2]].ID, func(t *testing.T) {
+			input := []model.AccountInfo{accounts[order[0]], accounts[order[1]], accounts[order[2]]}
+			healthy := FilterEligibleCandidates(input, quotas, model.AccountDecisionContext{ModelID: "gemini"}, model.AccountPoolRelayConfig{CandidateMinPercent: 5}, nil, nil)
+			if len(healthy) != 3 {
+				t.Fatalf("healthy candidates=%v, want all three", healthy)
+			}
+			got := SortAccountsByUtility(healthy, quotas, "gemini", 5)
+			for i, acc := range got {
+				if acc.ID != accounts[i].ID {
+					t.Fatalf("sorted=%s%s%s, want ABC", got[0].ID, got[1].ID, got[2].ID)
+				}
+			}
+		})
+	}
+}
+
+func TestHealthyPoolUsesRealFiveHourThreshold(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		remaining float64
+		exhausted bool
+		eligible  bool
+	}{
+		{"rounded above threshold", .014, false, true},
+		{"exact threshold", .01, false, false},
+		{"exhausted flag", .014, true, false},
+		{"invalid fraction", math.NaN(), false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			candidate, healthy := relayTestAccount("candidate", false), relayTestAccount("healthy", false)
+			snap := relayTestQuota(candidate.ID, "gemini", .8, .8)
+			snap.Groups[0].Buckets[1].RemainingFraction = tc.remaining
+			snap.Groups[0].Buckets[1].Percentage = 1
+			snap.Groups[0].Buckets[1].IsExhausted = tc.exhausted
+			if got := isEligibleForHealthyRoutingPool(&snap, "gemini", 1, time.Now().Unix()); got != tc.eligible {
+				t.Fatalf("healthy admission=%t, want %t", got, tc.eligible)
+			}
+			quotas := map[string]model.AccountQuotaSnapshot{
+				candidate.ID: snap,
+				healthy.ID:   relayTestQuota(healthy.ID, "gemini", .8, .8),
+			}
+			// A healthy peer prevents the relaxed fallback from masking rejection.
+			got := FilterEligibleCandidates([]model.AccountInfo{candidate, healthy}, quotas, model.AccountDecisionContext{ModelID: "gemini"}, model.AccountPoolRelayConfig{CandidateMinPercent: 1}, nil, nil)
+			wantCount := 1
+			if tc.eligible {
+				wantCount = 2
+			}
+			if len(got) != wantCount || got[len(got)-1].ID != healthy.ID {
+				t.Fatalf("healthy candidates=%v, want count=%d including healthy peer", got, wantCount)
+			}
+		})
+	}
+}
+
 func TestLastGaspPreservesRoutingGuards(t *testing.T) {
 	for _, strategy := range []model.AccountSelectionStrategy{model.StrategyStickySession, model.StrategyRoundRobin} {
 		for _, guard := range []string{"claude restricted", "jio", "gemini promo", "no claude group", "error status", "standby status", "expired", "no credential", "forbidden snapshot", "error snapshot", "other host", "excluded", "cooldown", "breaker"} {
