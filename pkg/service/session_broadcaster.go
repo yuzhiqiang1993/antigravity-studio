@@ -28,7 +28,7 @@ type SessionBroadcaster struct {
 func NewSessionBroadcaster(registry *proxy.InFlightRegistry, bus *EventBus) *SessionBroadcaster {
 	// 独立构造时也连接即时与周期出口，不依赖 StudioService 的装配顺序。
 	if registry != nil && bus != nil {
-		registry.SetBroadcaster(func(sessions []model.ActiveSessionNodeState) {
+		registry.SetBroadcasterIfUnset(func(sessions []model.ActiveSessionNodeState) {
 			bus.Emit(EventTopology, sessions)
 		})
 	}

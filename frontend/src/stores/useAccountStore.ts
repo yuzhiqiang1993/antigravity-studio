@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { AccountInfo, AccountQuotaSnapshot } from '../types';
 import { StudioApi } from '../ipc/bindings';
-import type { QuotaRefreshResult } from '../mygo';
+import type { QuotaRefreshResult, QuotaRefreshState } from '../mygo';
 import type { AccountModelTab, AccountsSortMode, AccountsSortDirection } from '../screens/Accounts/types';
 import type { TierFilterValue } from '../screens/Accounts/tierResolver';
 
@@ -13,6 +13,7 @@ export interface AccountState {
   loading: boolean;
   isRefreshingAll: boolean;
   refreshingAccountIds: Set<string>;
+  quotaRefreshStates: Record<string, QuotaRefreshState>;
 
   /** 账号页面：模型族分段 (Gemini / Claude)，切页后保留 */
   modelTab: AccountModelTab;
@@ -34,6 +35,8 @@ export interface AccountState {
 
   fetchAccounts: () => Promise<void>;
   fetchQuotas: () => Promise<void>;
+  fetchQuotaRefreshStates: () => Promise<void>;
+  applyQuotaRefreshState: (state: QuotaRefreshState) => void;
   /** 用后端推送的最新列表直接替换本地状态，避免额外一次全量拉取 */
   applyAccountList: (accounts: AccountInfo[]) => void;
   applyQuotaSnapshot: (accountId: string, snapshot: AccountQuotaSnapshot) => void;
@@ -58,6 +61,7 @@ export const useAccountStore = create<AccountState>()((set, get) => {
   let accountsRequest = 0;
   let accountListVersion = 0;
   let quotaReadTask: Promise<void> | null = null;
+  let refreshStatesRequest = 0;
   let refreshAllTask: Promise<Record<string, QuotaRefreshResult>> | null = null;
   const accountTasks = new Map<string, Promise<QuotaRefreshResult>>();
 
@@ -145,6 +149,7 @@ export const useAccountStore = create<AccountState>()((set, get) => {
     loading: false,
     isRefreshingAll: false,
     refreshingAccountIds: new Set<string>(),
+    quotaRefreshStates: {},
     modelTab: 'GEMINI',
     searchQuery: '',
     selectedTag: null,
@@ -180,6 +185,30 @@ export const useAccountStore = create<AccountState>()((set, get) => {
         console.error('[useAccountStore] fetchQuotas error:', error);
       }).finally(() => { quotaReadTask = null; });
       return quotaReadTask;
+    },
+
+    fetchQuotaRefreshStates: async () => {
+      const request = ++refreshStatesRequest;
+      const statesAtRead = get().quotaRefreshStates;
+      try {
+        const incoming = await StudioApi.getQuotaRefreshStates();
+        if (request !== refreshStatesRequest) return;
+        set((state) => {
+          const quotaRefreshStates = { ...state.quotaRefreshStates };
+          for (const [id, next] of Object.entries(incoming)) {
+            // A start/finish event received during the RPC owns the newer state.
+            if (quotaRefreshStates[id] === statesAtRead[id]) quotaRefreshStates[id] = next;
+          }
+          return { quotaRefreshStates };
+        });
+      } catch (error) {
+        console.warn('[useAccountStore] fetchQuotaRefreshStates error:', error);
+      }
+    },
+
+    applyQuotaRefreshState: (next) => {
+      if (!next?.accountId) return;
+      set((state) => ({ quotaRefreshStates: { ...state.quotaRefreshStates, [next.accountId]: next } }));
     },
 
     applyQuotaSnapshot: (accountId, snapshot) => {

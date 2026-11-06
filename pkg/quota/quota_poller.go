@@ -2,6 +2,7 @@ package quota
 
 import (
 	"context"
+	"log"
 	"sync"
 	"time"
 
@@ -145,7 +146,7 @@ func (qp *QuotaPoller) activeIDs() map[string]bool {
 
 func quotaInterval(cfg model.AppConfig, active bool) time.Duration {
 	seconds := cfg.QuotaBackgroundIntervalSeconds
-	fallback := 600
+	fallback := 1800
 	if active {
 		seconds, fallback = cfg.QuotaActiveIntervalSeconds, 60
 	}
@@ -153,6 +154,34 @@ func quotaInterval(cfg model.AppConfig, active bool) time.Duration {
 		seconds = fallback
 	}
 	return time.Duration(seconds) * time.Second
+}
+
+// RefreshState 与实际调度共用分类及计时，只读取内存和已加载的快照。
+func (qp *QuotaPoller) RefreshState(accountID string) model.QuotaRefreshState {
+	cfg := qp.pollConfig()
+	return qp.refreshState(accountID, cfg, qp.activeIDs()[accountID], time.Now())
+}
+
+func (qp *QuotaPoller) RefreshStates() map[string]model.QuotaRefreshState {
+	states := make(map[string]model.QuotaRefreshState)
+	if qp.accountStore == nil || qp.refresher == nil {
+		return states
+	}
+	cfg, active, now := qp.pollConfig(), qp.activeIDs(), time.Now()
+	for _, account := range qp.accountStore.GetAccounts() {
+		states[account.ID] = qp.refreshState(account.ID, cfg, active[account.ID], now)
+	}
+	return states
+}
+
+func (qp *QuotaPoller) refreshState(accountID string, cfg model.AppConfig, active bool, now time.Time) model.QuotaRefreshState {
+	state := qp.refresher.RefreshState(accountID, quotaInterval(cfg, active), now)
+	state.AutoRefreshEnabled = cfg.QuotaAutoRefreshEnabled
+	state.IsActive = active
+	if !state.AutoRefreshEnabled {
+		state.NextRefreshAt = 0
+	}
+	return state
 }
 
 func (qp *QuotaPoller) nextWait() time.Duration {
@@ -254,7 +283,9 @@ func (qp *QuotaPoller) refreshBatch(ctx context.Context, accounts []model.Accoun
 				target = *latest
 			}
 			interval := quotaInterval(cfg, qp.activeIDs()[target.ID])
-			_, _ = qp.refresher.RefreshAccountIfDue(ctx, target, interval)
+			if _, err := qp.refresher.RefreshAccountIfDue(ctx, target, interval); err != nil && ctx.Err() == nil {
+				log.Printf("[QuotaPoller] account %s quota refresh failed: %v", target.ID, err)
+			}
 		}(account)
 	}
 	wg.Wait()
