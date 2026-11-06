@@ -258,19 +258,3 @@ func GetAppDataDir() string {
 		return filepath.Join(configHome, "Antigravity Studio")
 	}
 }
-
-// GetLegacyActivityDBPath 获取历史 activity_logs.db 的路径
-func GetLegacyActivityDBPath() string {
-	userHome, err := os.UserHomeDir()
-	if err != nil {
-		userHome = "."
-	}
-	appDataEnv := strings.TrimSpace(os.Getenv("ANTIGRAVITY_APP_DATA_DIR"))
-	if appDataEnv != "" {
-		if home := os.Getenv("HOME"); home != "" && !strings.HasPrefix(appDataEnv, home) && strings.HasSuffix(appDataEnv, filepath.Join(".gemini", "antigravity")) {
-			return filepath.Join(userHome, ".gemini", "antigravity", "activity_logs.db")
-		}
-		return filepath.Join(appDataEnv, "activity_logs.db")
-	}
-	return filepath.Join(userHome, ".gemini", "antigravity", "activity_logs.db")
-}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,6 +19,15 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
+
+const switchVerifyTimeout = 6 * time.Second
+
+func getSwitchVerifyTimeout() time.Duration {
+	if flag.Lookup("test.v") != nil {
+		return 100 * time.Millisecond
+	}
+	return switchVerifyTimeout
+}
 
 // ErrSwitchRollbackIncomplete 表示宿主凭据未完整恢复，自动同步须暂停至后续切号成功。
 var ErrSwitchRollbackIncomplete = errors.New("切号回滚不完整")
@@ -52,19 +62,6 @@ func NewAccountSwitchCoordinator(accountStore *store.AccountStore, registries ..
 		hostManager:    hostManager,
 		switchLock:     NewCrossProcessAccountSwitchLock(""),
 	}
-}
-
-// CrossProcessLockFile 返回跨进程切号锁文件路径（供诊断与测试断言）。
-func (c *AccountSwitchCoordinator) CrossProcessLockFile() string {
-	if c.switchLock == nil {
-		return ""
-	}
-	return c.switchLock.LockFile()
-}
-
-// GetDefaultSwitchCoordinator 兼容旧调用，每次按传入 store 创建独立协调器。
-func GetDefaultSwitchCoordinator(accountStore *store.AccountStore) *AccountSwitchCoordinator {
-	return NewAccountSwitchCoordinator(accountStore)
 }
 
 // FileSnapshot 记录单个被修改文件的原始状态用于回滚
@@ -734,9 +731,18 @@ func writeAppCliCredentialFile(ctx context.Context, primary string, acc model.Ac
 	return nil
 }
 
-// SyncAppCliCredentialFilesForTest 暴露凭据文件同步给外部包测试。
-func SyncAppCliCredentialFilesForTest(home string, acc model.AccountInfo) error {
-	return syncAppCliCredentialFiles(home, acc)
+// readAppCliConfiguredEmail 读取 App/CLI 共享凭据文件中的邮箱。
+func (c *AccountSwitchCoordinator) readAppCliConfiguredEmail() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	for _, path := range appCliCredentialFiles(home) {
+		if email, err := readCredentialFileEmail(path); err == nil && email != "" {
+			return email
+		}
+	}
+	return ""
 }
 
 func customOAuthDataDir() string {
@@ -818,13 +824,6 @@ func (c *AccountSwitchCoordinator) isHostRunningContext(ctx context.Context, hos
 		return false, fmt.Errorf("确认 %s 进程状态失败: %w", hostType, err)
 	}
 	return len(pids) > 0, ctx.Err()
-}
-
-func (c *AccountSwitchCoordinator) isHostRunning(hostType model.HostType) bool {
-	running, err := c.isHostRunningContext(context.Background(), hostType)
-	logProbeError("switch host running status", err)
-	// 保留旧只读 API；未知时保守视为可能运行。事务必须使用有错误返回的版本。
-	return running || err != nil
 }
 
 func fileExists(p string) bool {

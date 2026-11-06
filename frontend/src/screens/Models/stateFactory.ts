@@ -1,6 +1,6 @@
 import type { I18nDictionary } from '../../i18n';
 import { resolveModelBrand } from './components/ModelBrand';
-import { resolveGroupDefaultPolicy, resolveGroupPolicy, isGroupDisabled, collectGroupCatalogIds } from './grouping';
+import { resolveGroupPolicy, isGroupDisabled } from './grouping';
 import { defaultForCustomModel, resolveOfficialContextLimit } from './policyUtils';
 import { configuredLevels, levelLabel, REASONING_LEVEL_ORDER } from './reasoningSupport';
 import { formatTokenDisplay } from './providerUtils';
@@ -165,14 +165,4 @@ export function buildCustomMetaInfo(model: ProviderModelBinding): ModelMetaInfo 
     outputLimit: model.token_limits?.output_token_limit ?? null,
     roles: model.capabilities?.roles ?? [],
   };
-}
-
-/** 官方分组默认策略（用于策略弹窗的「默认」档与可用性判断）。 */
-export function officialGroupDefaultPolicy(group: GroupedOfficialModel): ModelCompressionPolicy {
-  return resolveGroupDefaultPolicy(group);
-}
-
-/** 官方分组的全部目录 id（用于整组启用/停用）。 */
-export function officialGroupCatalogIds(group: GroupedOfficialModel): string[] {
-  return collectGroupCatalogIds(group);
 }

@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,9 +21,6 @@ import (
 type HostManager struct {
 	probe             *ProcessProbe
 	connectRPCHandler *ConnectRPCHandler
-	stateDbInjector   *SQLiteStateDbInjector
-	envManager        *EnvManager
-	processController *ProcessController
 	versionChecker    *HostVersionChecker
 	// customPathsMu 保护 customPaths：GetHosts 会写入，而宿主监视器/账号同步
 	// 会在后台协程里并发读取（历史 race：SetCustomPaths vs DetectHost）。
@@ -66,9 +62,6 @@ func NewHostManager(onVersionUpdate ...func(hostKey string, info model.HostVersi
 	m := &HostManager{
 		probe:             NewProcessProbe(),
 		connectRPCHandler: NewConnectRPCHandler(),
-		stateDbInjector:   NewSQLiteStateDbInjector(),
-		envManager:        NewEnvManager(),
-		processController: NewProcessController(),
 		versionChecker:    NewHostVersionChecker(onVersionUpdate...),
 		customPaths:       make(map[string]string),
 		detectTTL:         defaultDetectCacheTTL,
@@ -145,29 +138,9 @@ func (m *HostManager) customPath(hostType string) string {
 	return strings.TrimSpace(m.customPaths[hostType])
 }
 
-// GetProbe 获取进程探针
-func (m *HostManager) GetProbe() *ProcessProbe {
-	return m.probe
-}
-
 // GetConnectRPCHandler 获取 ConnectRPC 处理器
 func (m *HostManager) GetConnectRPCHandler() *ConnectRPCHandler {
 	return m.connectRPCHandler
-}
-
-// GetStateDbInjector 获取 State.vscdb 注入器
-func (m *HostManager) GetStateDbInjector() *SQLiteStateDbInjector {
-	return m.stateDbInjector
-}
-
-// GetEnvManager 获取环境变量管理器
-func (m *HostManager) GetEnvManager() *EnvManager {
-	return m.envManager
-}
-
-// GetProcessController 获取进程控制器
-func (m *HostManager) GetProcessController() *ProcessController {
-	return m.processController
 }
 
 // hostScan 是一次进程表快照的探测上下文。
@@ -236,11 +209,6 @@ func (s *hostScan) pidsFor(hostType model.HostType) []int {
 		return nil
 	}
 	return s.pidsByType[hostType]
-}
-
-// scanHosts 扫描一次进程表并按宿主类型归并 PID。
-func (m *HostManager) scanHosts() (*hostScan, error) {
-	return m.scanHostsContext(context.Background())
 }
 
 func (m *HostManager) scanHostsContext(parent context.Context) (*hostScan, error) {
@@ -338,12 +306,6 @@ func (m *HostManager) DetectAll(actualPort int) []model.HostDetailedStatus {
 	return m.detectAll(actualPort, false)
 }
 
-// DetectAllFresh 强制重新扫描宿主状态，绕过结果缓存。
-// 供需要强一致性的场景（如版本检测强制刷新）使用。
-func (m *HostManager) DetectAllFresh(actualPort int) []model.HostDetailedStatus {
-	return m.detectAll(actualPort, true)
-}
-
 // InvalidateDetectCache 丢弃宿主探测缓存。
 // 注入、还原或自定义路径变化后调用，保证界面立即回显真实状态。
 func (m *HostManager) InvalidateDetectCache() {
@@ -414,13 +376,6 @@ func (m *HostManager) detectAllContext(ctx context.Context, actualPort int, fres
 		}
 	}
 	return results, err
-}
-
-// detectAllOnce 在单次进程表快照上完成 4 个宿主探测。
-func (m *HostManager) detectAllOnce(actualPort int) []model.HostDetailedStatus {
-	results, err := m.detectAllOnceContext(context.Background(), actualPort)
-	logProbeError("detect hosts", err)
-	return results
 }
 
 // degradedHostScan 构造「进程表不可用」时的降级快照：没有 PID 与进程记录，
@@ -783,15 +738,9 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 	return status, ctx.Err()
 }
 
-// readHostActiveEmail 读取宿主运行态账号；静态凭据不作为运行态证据。
+// readHostActiveEmailContext 读取宿主运行态账号；静态凭据不作为运行态证据。
 // App / CLI 通过常驻 language_server 的 GetUserStatus 读取。
 // scan 非空时复用其进程表快照，避免重复执行 ps。
-func (m *HostManager) readHostActiveEmail(hostType model.HostType, scan *hostScan) *string {
-	email, err := m.readHostActiveEmailContext(context.Background(), hostType, scan)
-	logProbeError("read host account", err)
-	return email
-}
-
 func (m *HostManager) readHostActiveEmailContext(parent context.Context, hostType model.HostType, scan *hostScan) (*string, error) {
 	if hostType == model.HostTypeApp || hostType == model.HostTypeCLI {
 		var snapshots []ProcessSnapshot
@@ -886,11 +835,7 @@ func (m *HostManager) InjectProxyContext(ctx context.Context, hostType model.Hos
 		_ = GetDefaultShimManager().RestoreLegacyShimContext(ctx, m.customPath("app"))
 	}
 	defer m.InvalidateDetectCache()
-	return m.injectProxyByTypeContext(ctx, adapter.hostType, port)
-}
-
-func (m *HostManager) injectProxyByType(hostType model.HostType, port int) error {
-	return m.injectProxyByTypeContext(context.Background(), hostType, port)
+	return adapter.inject(m, ctx, port)
 }
 
 func (m *HostManager) injectProxyByTypeContext(ctx context.Context, hostType model.HostType, port int) error {
@@ -948,11 +893,6 @@ func (m *HostManager) injectProxyByTypeContext(ctx context.Context, hostType mod
 	}
 }
 
-// ReapplyActiveIntegrations 按已有接管收据重新下发端点。
-func (m *HostManager) ReapplyActiveIntegrations(port int) {
-	logProbeError("reapply host integrations", m.ReapplyActiveIntegrationsContext(context.Background(), port))
-}
-
 func activeIntegrationHosts() ([]model.HostType, error) {
 	store := GetDefaultOwnershipStore()
 	launch, _ := store.ReadLaunchReceipt()
@@ -997,26 +937,7 @@ func (m *HostManager) ReapplyActiveIntegrationsContext(ctx context.Context, port
 	return errors.Join(failures...)
 }
 
-// isHostRunning 判断宿主进程当前是否在运行。
-func (m *HostManager) isHostRunning(hostType model.HostType) bool {
-	return len(m.findHostPIDs(hostType)) > 0
-}
-
-// hasDeliveryTarget 判断指定宿主当前是否存在可下发的 Language Server。
-//
-// 未知归属的进程不参与下发，也不阻止已确认目标。
-// 宿主未运行时允许预配置；宿主正在运行却没有可确认的语言服务时不能报告接管成功。
-func (m *HostManager) hasDeliveryTarget(hostType model.HostType) bool {
-	found, err := m.hasDeliveryTargetContext(context.Background(), hostType)
-	logProbeError("find endpoint delivery target", err)
-	return found
-}
-
 func (m *HostManager) hasDeliveryTargetContext(ctx context.Context, hostType model.HostType) (bool, error) {
-	return m.checkDeliveryTargetContext(ctx, hostType, false)
-}
-
-func (m *HostManager) checkDeliveryTargetContext(ctx context.Context, hostType model.HostType, _ bool) (bool, error) {
 	scan, err := m.scanHostsContext(ctx)
 	if err != nil {
 		if isProcessScanPermissionError(err) {
@@ -1044,7 +965,7 @@ func (m *HostManager) checkDeliveryTargetContext(ctx context.Context, hostType m
 func (m *HostManager) applyEndpointIfTarget(ctx context.Context, hostType model.HostType, port int, hasTarget bool) error {
 	if !hasTarget {
 		var err error
-		hasTarget, err = m.checkDeliveryTargetContext(ctx, hostType, false)
+		hasTarget, err = m.hasDeliveryTargetContext(ctx, hostType)
 		if err != nil {
 			return err
 		}
@@ -1054,13 +975,6 @@ func (m *HostManager) applyEndpointIfTarget(ctx context.Context, hostType model.
 	}
 	_, err := m.applyEndpointContext(ctx, hostType, port, 10)
 	return err
-}
-
-// applyEndpoint 向指定宿主下发端点，并在其后台重试。
-func (m *HostManager) applyEndpoint(hostType model.HostType, port int, attempts int) int {
-	count, err := m.applyEndpointContext(context.Background(), hostType, port, attempts)
-	logProbeError("apply host endpoint", err)
-	return count
 }
 
 func (m *HostManager) applyEndpointContext(ctx context.Context, hostType model.HostType, port int, attempts int) (int, error) {
@@ -1095,14 +1009,8 @@ func (m *HostManager) applyEndpointContext(ctx context.Context, hostType model.H
 	return total, lastErr
 }
 
-// RebroadcastActiveIntegrations 只重新广播已有接管端点，不改写配置与收据。
+// RebroadcastActiveIntegrationsContext 只重新广播已有接管端点，不改写配置与收据。
 // 供宿主或运行中的 Language Server 重启后多次重试，返回成功下发的宿主数量。
-func (m *HostManager) RebroadcastActiveIntegrations(port int) int {
-	count, err := m.RebroadcastActiveIntegrationsContext(context.Background(), port)
-	logProbeError("rebroadcast host integrations", err)
-	return count
-}
-
 func (m *HostManager) RebroadcastActiveIntegrationsContext(ctx context.Context, port int) (int, error) {
 	if err := m.lockIntegrationContext(ctx); err != nil {
 		return 0, err
@@ -1141,16 +1049,12 @@ func (m *HostManager) RestoreProxyContext(ctx context.Context, hostType model.Ho
 		return err
 	}
 	defer m.integrationMu.Unlock()
-	if err := m.restoreProxyByTypeContext(ctx, adapter.hostType, proxyPort); err != nil {
+	if err := adapter.restore(m, ctx, proxyPort); err != nil {
 		return err
 	}
 	// 接管状态已变化，丢弃探测缓存让界面立即回显。
 	m.InvalidateDetectCache()
 	return nil
-}
-
-func (m *HostManager) restoreProxyByType(hostType model.HostType) error {
-	return m.restoreProxyByTypeContext(context.Background(), hostType, 0)
 }
 
 func (m *HostManager) restoreProxyByTypeContext(ctx context.Context, hostType model.HostType, proxyPort int) error {
@@ -1210,32 +1114,9 @@ func (m *HostManager) restoreProxyByTypeContext(ctx context.Context, hostType mo
 	return restoreErr
 }
 
-// NotifyProxyPortChanged 代理端口顺延变更时的通知方法（对齐 PROJECT.md 契约）
+// NotifyProxyPortChanged 代理端口变更时向运行中宿主广播新端点
 func (m *HostManager) NotifyProxyPortChanged(newPort int) error {
 	return m.connectRPCHandler.NotifyProxyPortChanged(newPort)
-}
-
-// findProcessPids 查找进程 PID（兼容保底）
-func findProcessPids(name string) []int {
-	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
-		return nil
-	}
-	out, err := runProbeCommand(context.Background(), "pgrep", "-f", name)
-	if err != nil {
-		return nil
-	}
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	var pids []int
-	for _, l := range lines {
-		l = strings.TrimSpace(l)
-		if l == "" {
-			continue
-		}
-		if pid, err := strconv.Atoi(l); err == nil && pid > 0 && pid != os.Getpid() {
-			pids = append(pids, pid)
-		}
-	}
-	return pids
 }
 
 func checkProxyInSettings(file string, port int) bool {
@@ -1245,15 +1126,6 @@ func checkProxyInSettings(file string, port int) bool {
 	}
 	endpoint, ok := extractJetskiEndpoint(string(data))
 	return ok && port > 0 && port <= 65535 && endpoint == fmt.Sprintf("http://127.0.0.1:%d", port)
-}
-
-func checkProxyInCliSettings(file string, port int) bool {
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return false
-	}
-	expected := fmt.Sprintf("127.0.0.1:%d", port)
-	return strings.Contains(string(data), expected)
 }
 
 var antigravityAdminSettingsPathForTest string

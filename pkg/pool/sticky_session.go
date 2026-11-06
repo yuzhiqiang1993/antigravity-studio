@@ -154,14 +154,6 @@ func (s *StickySessionAccountSelector) CurrentBindings() map[string]string {
 	return res
 }
 
-// InvalidateSession 废除指定 session 的粘性绑定
-func (s *StickySessionAccountSelector) InvalidateSession(sessionID, family string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.invalidateSessionLocked(sessionID, family)
-}
-
 func (s *StickySessionAccountSelector) invalidateSessionLocked(sessionID, family string) {
 	key := s.makeKey(sessionID, family)
 	if elem, ok := s.evictMap[key]; ok {
@@ -240,30 +232,11 @@ func defaultParentSessionResolver(sessionID string) string {
 	return strings.TrimSpace(parent)
 }
 
-func (s *StickySessionAccountSelector) setParentSessionResolver(resolve func(string) string) {
-	if resolve == nil {
-		resolve = defaultParentSessionResolver
-	}
-	s.parentSessionResolver = resolve
-}
-
 func (s *StickySessionAccountSelector) resolveParentSessionID(sessionID string) string {
 	if s.parentSessionResolver == nil {
 		return defaultParentSessionResolver(sessionID)
 	}
 	return strings.TrimSpace(s.parentSessionResolver(sessionID))
-}
-
-// FindBoundAccountBySessionPrefix 查找同一会话（任意模型族）的现有绑定。
-// 用于辅助任务在未命中精确模型族 Key 时复用主会话已绑定的账号。
-func (s *StickySessionAccountSelector) FindBoundAccountBySessionPrefix(sessionID string) (string, bool) {
-	if sessionID == "" {
-		return "", false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.findBoundAccountBySessionPrefixLocked(sessionID)
 }
 
 func (s *StickySessionAccountSelector) findBoundAccountBySessionPrefixLocked(sessionID string, excludedGroup ...string) (string, bool) {

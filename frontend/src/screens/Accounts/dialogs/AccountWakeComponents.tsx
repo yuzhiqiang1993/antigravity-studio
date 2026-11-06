@@ -70,12 +70,6 @@ export const EMPTY_WAKE_PROGRESS: AccountWakeProgress = {
 /** 向导步骤（1:1 对齐 CMP `AccountWakeStep`） */
 export type AccountWakeStep = 'SELECT_ACCOUNTS' | 'CONFIGURE_MODELS' | 'EXECUTION_RESULTS';
 
-export const WAKE_STEP_ORDER: AccountWakeStep[] = [
-  'SELECT_ACCOUNTS',
-  'CONFIGURE_MODELS',
-  'EXECUTION_RESULTS',
-];
-
 /** 标签筛选药丸（1:1 对齐 CMP `TagFilterPill`） */
 export const TagFilterPill: React.FC<{
   label: string;

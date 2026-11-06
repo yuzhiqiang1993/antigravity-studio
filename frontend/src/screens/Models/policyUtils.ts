@@ -1,4 +1,3 @@
-import { INPUT_TOKEN_LIMIT_OPTIONS, OUTPUT_TOKEN_LIMIT_OPTIONS } from './providerUtils.ts';
 import type {
   ModelCompressionPolicy,
   OfficialCatalogModel,
@@ -116,16 +115,6 @@ export function normalizeLimitSource(raw?: string | null): TokenLimitSourceId {
     default:
       return 'unknown';
   }
-}
-
-/** 命中快捷上限选项时返回其标签，否则返回 null。 */
-export function matchLimitOptionLabel(limit?: number | null): string | null {
-  if (limit === undefined || limit === null) return null;
-  return (
-    INPUT_TOKEN_LIMIT_OPTIONS.find((option) => option.limit === limit)?.label ??
-    OUTPUT_TOKEN_LIMIT_OPTIONS.find((option) => option.limit === limit)?.label ??
-    null
-  );
 }
 
 /** 官方目录的上下文窗口；只有缺失时才使用输入上限或旧版 maxTokens。 */

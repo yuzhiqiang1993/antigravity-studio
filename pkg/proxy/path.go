@@ -414,15 +414,6 @@ func IsOfficialCatalogFetchPath(path string) bool {
 		strings.Contains(lower, "fetchavailablemodels")
 }
 
-// IsFixedGetPath 判定固定 GET 控制面路径。
-func IsFixedGetPath(path string) bool {
-	switch path {
-	case "/", "/health", "/healthz", "/v1/models", "/v1beta/models", "/antigravity/official-catalog":
-		return true
-	}
-	return false
-}
-
 // IsOfficialPassthroughPath 判定是否应走官方云端代码透传（大小写不敏感）。
 func IsOfficialPassthroughPath(path string) bool {
 	lower := strings.ToLower(path)

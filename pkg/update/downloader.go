@@ -17,7 +17,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -90,20 +89,6 @@ func NewDownloaderWithTransport(downloadsDir string, policy SignaturePolicy, tra
 		signingKey:      releaseSigningPublicKeyPEM,
 		signaturePolicy: policy,
 	}
-}
-
-// NewDownloaderForTest 供服务层/集成测试注入本地 TLS 服务器与临时目录。
-func NewDownloaderForTest(downloadsDir string, client *http.Client) *Downloader {
-	downloader := NewDownloader(downloadsDir)
-	downloader.client = client
-	downloader.allowTest = true
-	downloader.signingKey = releaseSigningPublicKeyOverride
-	return downloader
-}
-
-// SetReleaseSigningPublicKeyForTest 替换内置公钥；传空串恢复生产公钥。
-func SetReleaseSigningPublicKeyForTest(key string) {
-	releaseSigningPublicKeyOverride = key
 }
 
 // FindCached returns a verified artifact already present on disk.
@@ -590,18 +575,6 @@ func (d *Downloader) CleanOldUpdateFiles(currentAssetName string) {
 		_, mygoAsset := mygoInstallerVersion(assetName)
 		if installerNamePattern.MatchString(assetName) || mygoAsset || publishedInstallerNamePattern.MatchString(assetName) || linuxUpdateNamePattern.MatchString(assetName) {
 			_ = os.Remove(filepath.Join(dir, name))
-		}
-	}
-}
-
-// ProgressThrottler serializes caller callbacks when download runs concurrently.
-func ProgressThrottler(callback func(model.UpdateDownloadProgress)) func(model.UpdateDownloadProgress) {
-	var mu sync.Mutex
-	return func(progress model.UpdateDownloadProgress) {
-		mu.Lock()
-		defer mu.Unlock()
-		if callback != nil {
-			callback(progress)
 		}
 	}
 }

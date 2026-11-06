@@ -80,11 +80,6 @@ func (eb *EventBus) Emit(eventName string, data any) {
 	}
 }
 
-// EmitClaudeScreeningProgress 广播 Claude 筛查实时进度
-func (eb *EventBus) EmitClaudeScreeningProgress(progress auth.ClaudeScreeningProgress) {
-	_ = MyGoEventClaudeScreeningProgress.Broadcast(progress)
-}
-
 // EmitAccountWakeProgress 广播账号批量唤醒实时进度。
 func (eb *EventBus) EmitAccountWakeProgress(progress model.AccountWakeProgress) {
 	_ = MyGoEventAccountWakeProgress.Broadcast(progress)
@@ -120,14 +115,6 @@ func (eb *EventBus) EmitActivityLogRecord(log model.ActivityLog) {
 	_ = MyGoEventActivityLogRecord.Broadcast(log)
 }
 
-// EmitActivityLogRecorded 兼容旧版方法签名
-func (eb *EventBus) EmitActivityLogRecorded(log model.ActivityLog) {
-	eb.EmitActivityLogRecord(log)
-}
-
-// SetApp 兼容旧版 Wails App 引用设置（MyGo 无需持有 app 实例，Broadcast 为全局无状态单例）
-func (eb *EventBus) SetApp(app any) {}
-
 // EmitUpdateAvailable 广播版本更新提醒事件
 func (eb *EventBus) EmitUpdateAvailable(result model.UpdateCheckResult) {
 	_ = MyGoEventUpdateAvailable.Broadcast(result)
@@ -136,11 +123,6 @@ func (eb *EventBus) EmitUpdateAvailable(result model.UpdateCheckResult) {
 // EmitUpdateDownloadProgress 广播更新包下载状态，供 About/UpdateDialog 渲染。
 func (eb *EventBus) EmitUpdateDownloadProgress(state model.UpdateDownloadState) {
 	_ = MyGoEventUpdateDownloadProgress.Broadcast(state)
-}
-
-// EmitModelCatalogUpdated 广播模型目录全量同步完成事件
-func (eb *EventBus) EmitModelCatalogUpdated(catalog map[string]any) {
-	_ = MyGoEventModelCatalogUpdate.Broadcast(catalog)
 }
 
 // EmitConfigChanged 广播系统配置全量更新事件

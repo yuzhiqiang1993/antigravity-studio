@@ -46,11 +46,6 @@ export function levelFromKey(key: string): ReasoningLevel | null {
   return hit ?? null;
 }
 
-/** 枚举 → 档位 key。 */
-export function levelToKey(level: ReasoningLevel): string {
-  return LEVEL_KEYS[level];
-}
-
 /** 档位展示标签（1:1 对齐 CMP `ReasoningLevel.label`）。 */
 export function levelLabel(level: ReasoningLevel): string {
   switch (level) {

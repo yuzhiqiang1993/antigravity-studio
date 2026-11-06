@@ -297,11 +297,6 @@ type FetchResult struct {
 	RefreshedIn bool
 }
 
-// FetchOfficialModels 保留原有无 context 调用方式。
-func (p *Probe) FetchOfficialModels(opts FetchOptions) (*FetchResult, error) {
-	return p.Fetch(context.Background(), opts)
-}
-
 // Fetch 基于账号凭据拉取官方模型列表，并将 context 绑定到全部上游请求。
 func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, error) {
 	if err := ctx.Err(); err != nil {

@@ -69,39 +69,3 @@ func (s ActiveSessionNodeState) ToSessionItem() SessionItem {
 		HostDetail:           &account,
 	}
 }
-
-// DominantFlowPhase 计算多个阶段集合中的显性主导阶段
-// 优先级严格为：STREAMING_BACK (5) > THINKING (4) > DISPATCHING (3) > COMPLETED/FINISHED (2) > FAILED/INTERRUPTED/CANCELLED (1) > UNKNOWN (0)
-func DominantFlowPhase(phases []SessionFlowPhase) SessionFlowPhase {
-	if len(phases) == 0 {
-		return PhaseUnknown
-	}
-
-	phaseWeight := func(p SessionFlowPhase) int {
-		switch p {
-		case PhaseStreamingBack:
-			return 5
-		case PhaseThinking:
-			return 4
-		case PhaseDispatching:
-			return 3
-		case PhaseCompleted, PhaseFinished:
-			return 2
-		case PhaseFailed, PhaseInterrupted, PhaseCancelled:
-			return 1
-		default:
-			return 0
-		}
-	}
-
-	dominant := phases[0]
-	maxWeight := phaseWeight(dominant)
-	for _, p := range phases[1:] {
-		w := phaseWeight(p)
-		if w > maxWeight {
-			dominant = p
-			maxWeight = w
-		}
-	}
-	return dominant
-}

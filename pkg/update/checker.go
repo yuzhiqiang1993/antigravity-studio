@@ -24,11 +24,6 @@ type Checker struct {
 	client *http.Client
 }
 
-// NewChecker 创建检查器，使用默认 Transport。
-func NewChecker() *Checker {
-	return NewCheckerWithTransport(nil)
-}
-
 // NewCheckerWithTransport 创建检查器；transport 非 nil 时复用其代理和连接池配置。
 func NewCheckerWithTransport(transport http.RoundTripper) *Checker {
 	return &Checker{client: &http.Client{Timeout: 10 * time.Second, Transport: transport}}

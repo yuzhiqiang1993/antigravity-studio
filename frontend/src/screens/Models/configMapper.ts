@@ -1,5 +1,5 @@
 import { createBindingId } from './providerUtils';
-import { defaultForCustomModel, normalizeLimitSource } from './policyUtils';
+import { normalizeLimitSource } from './policyUtils';
 import {
   customMapping,
   encodeReasoningLevels,
@@ -603,6 +603,3 @@ export function createManualCatalogModel(
     isUnavailable: false,
   };
 }
-
-/** 供外部复用的默认策略构造（避免重复实现）。 */
-export const defaultCatalogPolicy = defaultForCustomModel;

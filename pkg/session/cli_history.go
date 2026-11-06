@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -22,11 +21,6 @@ type CliConversation struct {
 	WorkspacePath   string
 	StepCount       int
 	TimestampMillis int64
-}
-
-// CliHistoryPath 返回 CLI 历史文件路径（与 SharedRuntimeDir 同级）。
-func CliHistoryPath(sharedRuntimeDir string) string {
-	return filepath.Join(filepath.Dir(sharedRuntimeDir), "antigravity-cli", "history.jsonl")
 }
 
 // DecodeCLIHistoryLine 统一解析 CLI JSONL 行，并兼容文件首行 UTF-8 BOM。

@@ -6,10 +6,9 @@ import type { L6_SETTINGS_ZH } from './l6_settings';
 import type { L6_GLOBAL_ZH } from './l6_global';
 
 /**
- * 权威中文字典（基线词条 + 各攻坚线增量词条）。
+ * 完整中文字典类型（基础词条 + 各模块补充词条）。
  *
- * `L5_*` / `L6_*` 为各页面独立增量文件，key 集合与 `en_US` 侧严格一一对应，
- * 且不得与基线或彼此重复。
+ * `L5_*` / `L6_*` 的 key 集合与 `en_US` 侧保持一一对应，且不与基础词条重复。
  */
 export type I18nDictionary = typeof zhCN &
   typeof L5_SESSIONS_ZH &

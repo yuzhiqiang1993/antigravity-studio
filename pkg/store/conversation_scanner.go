@@ -601,16 +601,3 @@ func usageScanRawConversation(entries []ParsedEntry) RawConversation {
 	}
 	return conversation
 }
-
-// StartBackgroundScan 在后台异步启动一轮会话扫描，并在应用启动 2 秒后执行。
-func (r *UsageRepository) StartBackgroundScan() {
-	if flag.Lookup("test.v") != nil {
-		return
-	}
-	go func() {
-		time.Sleep(2 * time.Second)
-		if _, _, err := r.ScanHostConversations(); err != nil {
-			log.Printf("[UsageScanner] 后台扫描失败: %v", err)
-		}
-	}()
-}

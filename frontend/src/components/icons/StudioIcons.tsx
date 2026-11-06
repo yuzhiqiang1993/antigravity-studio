@@ -192,23 +192,6 @@ export const EyeOffIcon: React.FC<IconProps> = ({ size = 18, className = '', sty
 );
 
 /**
- * 添加加号 (1:1 对齐 CMP Icons.Outlined.Add)
- */
-export const AddIcon: React.FC<IconProps> = ({ size = 16, className = '', style }) => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="currentColor"
-    className={className}
-    style={style}
-  >
-    <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
-  </svg>
-);
-
-/**
  * 下拉箭头 (1:1 对齐 CMP Icons.Outlined.KeyboardArrowDown)
  */
 export const ChevronDownIcon: React.FC<IconProps> = ({ size = 14, className = '', style }) => (

@@ -76,8 +76,3 @@ export const ModelBrandChip: React.FC<ModelBrandChipProps> = ({ brand, size = 36
 export function brandName(brand: ModelBrandId): string {
   return (MODEL_BRANDS[brand] ?? MODEL_BRANDS.CUSTOM).brandName;
 }
-
-/** 品牌主题色变量。 */
-export function brandColorVar(brand: ModelBrandId): string {
-  return (MODEL_BRANDS[brand] ?? MODEL_BRANDS.CUSTOM).colorVar;
-}

@@ -31,8 +31,8 @@ const (
 )
 
 // 桌面架构与托盘生命周期契约：
-// • 标题栏规范: MacTitleBarHiddenInset (支持 macOS 无缝一体化毛玻璃)
-// • 系统托盘: app.SystemTray.New() (支持 Menubar 快速切号与后台驻留)
+// • 标题栏规范: mygo.TitleBarHiddenInset (支持 macOS 无缝一体化毛玻璃)
+// • 系统托盘: mygo.NewTray() (支持状态栏常驻、唤起/隐藏主窗口与安全退出)
 
 // 内嵌系统托盘 Template 图标
 //

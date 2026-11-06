@@ -1,14 +1,10 @@
 /**
- * L6 攻坚线 —— 全局共享文案增量 i18n 词条（第二批）。
+ * 全局共享模块词条。
  *
  * 归属：`components/**`、`stores/**`、`utils/**`、`ipc/**`、`screens/Settings/**`
  *       以及跨页面复用的宿主 / 服务商 / 筛选器 / 调度状态文案。
  *
- * 与 `l6_settings.ts` 同属 L6 增量字典，拆分只是为了单文件可读性；
- * 两文件在 `i18n/index.ts` 中一并合并。
- *
- * 契约：`L6_GLOBAL_ZH` 与 `L6_GLOBAL_EN` 的 **key 集合必须完全一致**，
- *       且不得与基线字典或其它 L5/L6 增量文件的 key 重复。
+ * 契约：`L6_GLOBAL_ZH` 与 `L6_GLOBAL_EN` 的 key 集合必须一致，且不与其它词典文件重复。
  */
 export const L6_GLOBAL_ZH = {
   // ── 宿主（Host）类型与生命周期 ──

@@ -25,17 +25,6 @@ func init() {
 	mygo.App.OnQuit(func() { desktopNotificationsStopped.Store(true) })
 }
 
-// SetDesktopNotifierForTest 替换通知实现，返回恢复函数。
-func SetDesktopNotifierForTest(fn DesktopNotifier) func() {
-	previous := desktopNotifier
-	if fn == nil {
-		desktopNotifier = nil
-	} else {
-		desktopNotifier = func(_ context.Context, title, message string) { fn(title, message) }
-	}
-	return func() { desktopNotifier = previous }
-}
-
 // notifyDesktop 在配置允许时弹出一条系统通知。
 func (s *StudioService) notifyDesktop(message string) {
 	if s == nil || strings.TrimSpace(message) == "" {

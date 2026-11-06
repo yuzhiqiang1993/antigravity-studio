@@ -2,7 +2,6 @@ package quota
 
 import (
 	"context"
-	"fmt"
 	"sync"
 	"time"
 
@@ -259,12 +258,4 @@ func (qp *QuotaPoller) refreshBatch(ctx context.Context, accounts []model.Accoun
 		}(account)
 	}
 	wg.Wait()
-}
-
-// RefreshSingle 手动立即刷新单个账号，仍共享在途防重及自动刷新时间基准。
-func (qp *QuotaPoller) RefreshSingle(account model.AccountInfo) (*model.AccountQuotaSnapshot, error) {
-	if qp.refresher == nil {
-		return nil, fmt.Errorf("quota refresher not initialized")
-	}
-	return qp.refresher.RefreshAccount(context.Background(), account)
 }

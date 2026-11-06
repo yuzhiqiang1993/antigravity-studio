@@ -812,39 +812,3 @@ func (s *SQLiteStateDbInjector) readOAuthTokensRaw(ctx context.Context, dbPath s
 	}
 	return nil, 0, errors.New("no valid oauth tokens found in payload")
 }
-
-// RepairLegacyIdeCredentialExpiry 修复历史版本把毫秒写入 OAuthTokenInfo.expiry（秒）的问题。
-//
-// 旧版本会令 IDE 误判 Token 数千年后才过期，从而永不刷新，AccessToken 到期后直接掉登录。
-// 返回是否实际执行了重写。
-func RepairLegacyIdeCredentialExpiry(ctx context.Context) (bool, error) {
-	dbPath, err := ResolveStateDbPath(model.HostTypeIDE)
-	if err != nil {
-		return false, err
-	}
-	return repairLegacyCredentialExpiry(ctx, dbPath)
-}
-
-// repairLegacyCredentialExpiry 针对指定 state.vscdb 执行修复，便于测试与多路径复用。
-func repairLegacyCredentialExpiry(ctx context.Context, dbPath string) (bool, error) {
-	if _, err := os.Stat(dbPath); err != nil {
-		return false, nil
-	}
-	injector := NewSQLiteStateDbInjector()
-	tokens, rawExpiry, err := injector.readOAuthTokensRaw(ctx, dbPath)
-	if err != nil {
-		return false, err
-	}
-	if rawExpiry <= 100_000_000_000 {
-		return false, nil
-	}
-	profile, _ := injector.ReadProfile(ctx, dbPath)
-	if profile == nil || strings.TrimSpace(profile.Email) == "" {
-		// 读不到账号时宁可不写，避免用空邮箱覆盖 userStatus。
-		return false, nil
-	}
-	if err := injector.InjectOAuthCredentials(ctx, dbPath, *tokens, profile.Email); err != nil {
-		return false, err
-	}
-	return true, nil
-}

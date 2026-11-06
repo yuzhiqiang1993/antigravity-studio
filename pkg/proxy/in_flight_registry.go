@@ -336,17 +336,6 @@ func (r *InFlightRegistry) GetActiveSessions() []model.ActiveSessionNodeState {
 	return r.snapshotLocked(time.Now())
 }
 
-// GetActiveSessionItems 获取与 SessionItem 结构兼容的活跃列表
-func (r *InFlightRegistry) GetActiveSessionItems() []model.SessionItem {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	items := make([]model.SessionItem, 0, len(r.sessions))
-	for _, state := range r.snapshotLocked(time.Now()) {
-		items = append(items, state.ToSessionItem())
-	}
-	return items
-}
-
 // ActiveCount 返回当前非退场中的活跃请求数
 func (r *InFlightRegistry) ActiveCount() int {
 	r.mu.RLock()
@@ -358,36 +347,6 @@ func (r *InFlightRegistry) ActiveCount() int {
 		}
 	}
 	return count
-}
-
-// ActiveAccountIDs 返回当前处于非退场状态的在途请求账号 ID 列表（对齐 CMP activeServingAccountIds）
-func (r *InFlightRegistry) ActiveAccountIDs() []string {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	seen := make(map[string]bool)
-	var res []string
-	for _, e := range r.sessions {
-		if !e.isRetiring && e.accountID != "" && !seen[e.accountID] {
-			seen[e.accountID] = true
-			res = append(res, e.accountID)
-		}
-	}
-	return res
-}
-
-// ActiveAccountEmails 返回当前处于非退场状态的在途请求账号邮箱列表
-func (r *InFlightRegistry) ActiveAccountEmails() []string {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	seen := make(map[string]bool)
-	var res []string
-	for _, e := range r.sessions {
-		if !e.isRetiring && e.accountEmail != "" && !seen[e.accountEmail] {
-			seen[e.accountEmail] = true
-			res = append(res, e.accountEmail)
-		}
-	}
-	return res
 }
 
 func (r *InFlightRegistry) snapshotLocked(now time.Time) []model.ActiveSessionNodeState {

@@ -94,11 +94,7 @@ func readCliVersionContext(ctx context.Context, cliPath string) string {
 	return version
 }
 
-// probeCliVersion 执行 `<cli> --version` 并提取首个语义化版本号。
-func probeCliVersion(cliPath string) string {
-	return probeCliVersionContext(context.Background(), cliPath)
-}
-
+// probeCliVersionContext 执行 `<cli> --version` 并提取首个语义化版本号。
 func probeCliVersionContext(parent context.Context, cliPath string) string {
 	// Batch entries require a shell; detection never executes their source through CMD.
 	if runtime.GOOS == "windows" && strings.EqualFold(filepath.Ext(cliPath), ".cmd") {

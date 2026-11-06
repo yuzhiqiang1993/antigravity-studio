@@ -12,16 +12,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-// CalculateWeeklyResetScore 根据周重置剩余秒数计算优先分 (Use-it-or-lose-it)
-// Score = 100.0 * (86400.0 / (86400.0 + Δt))
-func CalculateWeeklyResetScore(secondsUntilReset int64) float64 {
-	if secondsUntilReset <= 0 {
-		return 100.0
-	}
-	deltaT := float64(secondsUntilReset)
-	return 100.0 * (86400.0 / (86400.0 + deltaT))
-}
-
 // ExtractFamilyQuotaInfo 从快照中提取目标模型族的周配额与 5h 配额
 func ExtractFamilyQuotaInfo(snap *model.AccountQuotaSnapshot, family string) (weeklyInfo *model.ModelQuotaInfo, fiveHourInfo *model.ModelQuotaInfo) {
 	weeklyInfo = FamilyWeeklyQuota(snap, family)

@@ -194,9 +194,3 @@ export function themePrimary(): string {
   const value = getComputedStyle(document.documentElement).getPropertyValue('--md-sys-color-primary').trim();
   return value || '#0284C7';
 }
-
-/** 当前是否处于暗色主题（以 html.dark 类为唯一真理源，1:1 对齐 CMP `MaterialTheme.isDark`） */
-export function isDarkTheme(): boolean {
-  if (typeof document === 'undefined') return false;
-  return document.documentElement.classList.contains('dark');
-}

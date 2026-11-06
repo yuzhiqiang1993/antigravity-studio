@@ -1,7 +1,6 @@
 package proxy
 
 import (
-	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -45,20 +44,6 @@ func ExtractToolDigest(toolName string, args map[string]any) model.ActivityToolC
 	}
 
 	tc.Target = target
-	return tc
-}
-
-// ExtractToolDigestFromJSON 从 JSON 字符串解析工具特征
-func ExtractToolDigestFromJSON(toolName, jsonStr string) model.ActivityToolCall {
-	tc := model.ActivityToolCall{Name: toolName}
-	trimmed := strings.TrimSpace(jsonStr)
-	if trimmed == "" {
-		return tc
-	}
-	var args map[string]any
-	if err := json.Unmarshal([]byte(trimmed), &args); err == nil && len(args) > 0 {
-		return ExtractToolDigest(toolName, args)
-	}
 	return tc
 }
 

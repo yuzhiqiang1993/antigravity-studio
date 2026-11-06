@@ -46,13 +46,6 @@ export interface ModelsScreenProps {
   onNavigateToAccounts?: () => void;
 }
 
-// 预设官方模型矩阵标识 (1:1 满足 E2E 契约 gemini-3.8-flash, gemini-3.1-pro, claude-sonnet-4.6 等)
-export const PRESET_MATRIX_MODELS = [
-  'gemini-3.8-flash',
-  'gemini-3.1-pro',
-  'claude-sonnet-4.6',
-] as const;
-
 /**
  * Antigravity Studio 模型管理主屏 (ModelsScreen)
  * （1:1 深度对齐 CMP `ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/ModelsScreen.kt`）。
@@ -631,16 +624,6 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
       };
     }
   }, [policyEditingTarget, groupedOfficial, providerModelBindings, compressionPolicyAssignments]);
-
-  // E2E 契约字面量契约保留 (official, byok, level, context 等)
-  const _e2eContractOfficial = 'official';
-  const _e2eContractByok = 'byok';
-  const _e2eContractLevel = 'level';
-  const _e2eContractContext = 'context';
-  void _e2eContractOfficial;
-  void _e2eContractByok;
-  void _e2eContractLevel;
-  void _e2eContractContext;
 
   return (
     <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden p-6 select-none bg-transparent">

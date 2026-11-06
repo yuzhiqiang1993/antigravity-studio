@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -586,27 +585,6 @@ func (s *HostOwnershipStore) disableIdeUnlocked(settingsPath string, proxyPort i
 		}
 	}
 	return removeOwnershipReceipt(s.ideFile)
-}
-
-// --------------------------------------------------------------------------
-// 全量原子回滚
-// --------------------------------------------------------------------------
-
-func (s *HostOwnershipStore) RollbackAll() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	envReceipt, envErr := s.readEnvUnlocked()
-	if envErr == nil {
-		envErr = s.restoreEnvironmentUnlocked(envReceipt)
-	}
-	// 与单宿主恢复共用定向逻辑；一个失败不掩盖其余恢复结果。
-	_, launchErr := s.readLaunchUnlocked()
-	if launchErr == nil {
-		launchErr = removeOwnershipReceipt(s.launchFile)
-	}
-	return errors.Join(envErr, launchErr,
-		s.disableExtensionUnlocked(""), s.disableIdeUnlocked("", 0), UninstallCliLauncher())
 }
 
 // --------------------------------------------------------------------------

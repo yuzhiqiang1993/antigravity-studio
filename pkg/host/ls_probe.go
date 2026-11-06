@@ -62,17 +62,6 @@ type lsCandidate struct {
 	findPorts func(context.Context, int) ([]int, error)
 }
 
-// 兼容旧调用方；需要生命周期取消/错误传播的调用方应使用 Context 入口。
-func probeLanguageServerEmail(hostType string) *string {
-	return probeLanguageServerEmailFromSnapshot(hostType, nil)
-}
-
-func probeLanguageServerEmailFromSnapshot(hostType string, snapshots []ProcessSnapshot) *string {
-	email, err := probeLanguageServerEmailFromSnapshotContext(context.Background(), hostType, snapshots)
-	logProbeError("host account probe failed", err)
-	return email
-}
-
 func probeLanguageServerEmailFromSnapshotContext(ctx context.Context, hostType string, snapshots []ProcessSnapshot) (*string, error) {
 	ctx, cancel := context.WithTimeout(ctx, lsProbeTimeout)
 	defer cancel()
@@ -128,14 +117,6 @@ func probeLanguageServerCandidateEmails(ctx context.Context, candidates []lsCand
 		}
 	}
 	return nil, errors.Join(append(failures, ctx.Err())...)
-}
-
-func discoverLanguageServerCandidates(hostType string, snapshots []ProcessSnapshot) []lsCandidate {
-	ctx, cancel := context.WithTimeout(context.Background(), lsProbeTimeout)
-	defer cancel()
-	candidates, err := discoverLanguageServerCandidatesContext(ctx, hostType, snapshots)
-	logProbeError("host account endpoint discovery failed", err)
-	return candidates
 }
 
 func discoverLanguageServerCandidatesContext(ctx context.Context, hostType string, snapshots []ProcessSnapshot) ([]lsCandidate, error) {
@@ -230,12 +211,6 @@ func matchesHostProcess(hostType, command string) bool {
 	return matchesCandidateHost(model.HostType(hostType), command)
 }
 
-func requestLanguageServerUserStatus(c lsCandidate, port int) string {
-	email, err := requestLanguageServerUserStatusContext(context.Background(), c, port)
-	logProbeError("host account request failed", err)
-	return email
-}
-
 // 先试本地自签 https，再试 http；两次尝试共享调用方的取消与期限。
 func requestLanguageServerUserStatusContext(parent context.Context, c lsCandidate, port int) (string, error) {
 	ctx, cancel := context.WithTimeout(parent, lsProbeTimeout)
@@ -290,11 +265,6 @@ func requestLanguageServerUserStatusWithClient(ctx context.Context, c lsCandidat
 		}
 	}
 	return "", errors.Join(append(failures, ctx.Err())...)
-}
-
-func parseLanguageServerUserStatus(body []byte) string {
-	email, _ := parseLanguageServerUserStatusChecked(body)
-	return email
 }
 
 func parseLanguageServerUserStatusChecked(body []byte) (string, error) {

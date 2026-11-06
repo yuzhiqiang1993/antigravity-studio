@@ -1,6 +1,7 @@
 package host
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -12,8 +13,8 @@ type hostAdapter struct {
 	aliases   []model.HostType
 	detectAll bool
 	detect    func(*HostManager, int, *hostScan) model.HostDetailedStatus
-	inject    func(*HostManager, int) error
-	restore   func(*HostManager) error
+	inject    func(*HostManager, context.Context, int) error
+	restore   func(*HostManager, context.Context, int) error
 }
 
 func managedHostAdapter(hostType model.HostType, detectAll bool, aliases ...model.HostType) hostAdapter {
@@ -24,11 +25,11 @@ func managedHostAdapter(hostType model.HostType, detectAll bool, aliases ...mode
 		detect: func(manager *HostManager, port int, scan *hostScan) model.HostDetailedStatus {
 			return manager.detectHostWithPIDs(hostType, port, scan)
 		},
-		inject: func(manager *HostManager, port int) error {
-			return manager.injectProxyByType(hostType, port)
+		inject: func(manager *HostManager, ctx context.Context, port int) error {
+			return manager.injectProxyByTypeContext(ctx, hostType, port)
 		},
-		restore: func(manager *HostManager) error {
-			return manager.restoreProxyByType(hostType)
+		restore: func(manager *HostManager, ctx context.Context, proxyPort int) error {
+			return manager.restoreProxyByTypeContext(ctx, hostType, proxyPort)
 		},
 	}
 }

@@ -333,26 +333,6 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 	}, nil
 }
 
-// WaitForCallback 异步阻塞等待浏览器回调
-func (m *OAuthFlowManager) WaitForCallback(timeout time.Duration) (string, error) {
-	m.mu.Lock()
-	flow := m.activeFlow
-	m.mu.Unlock()
-
-	if flow == nil {
-		return "", fmt.Errorf("当前没有进行中的 OAuth 流程")
-	}
-
-	select {
-	case code := <-flow.codeChan:
-		return code, nil
-	case err := <-flow.errChan:
-		return "", err
-	case <-time.After(timeout):
-		return "", fmt.Errorf("OAuth 授权等待超时")
-	}
-}
-
 // WaitForOAuthResult 异步等待 OAuth 授权完成并换取完整账号资料
 func (m *OAuthFlowManager) WaitForOAuthResult(timeout time.Duration) (*model.AccountInfo, error) {
 	m.mu.Lock()

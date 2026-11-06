@@ -19,11 +19,9 @@ export { L6_SETTINGS_ZH, L6_SETTINGS_EN } from './l6_settings';
 export { L6_GLOBAL_ZH, L6_GLOBAL_EN } from './l6_global';
 
 /**
- * 合并后的权威字典。
+ * 合并后的完整词典。
  *
- * 基线词条来自 Kotlin Desktop 自动生成的 `zh_CN` / `en_US`；各攻坚线新增词条
- * 按模块拆分在 `l5_*.ts` / `l6_*.ts` 中增量叠加，保证多条并行工作线各自只写
- * 自己的文件，不会互相覆盖。
+ * 基础词条位于 `zh_CN` / `en_US`，按业务模块拆分的补充词条位于 `l5_*.ts` / `l6_*.ts`。
  */
 const ZH_DICT = {
   ...zhCN,

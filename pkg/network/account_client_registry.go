@@ -350,31 +350,6 @@ func (r *Registry) UnregisterProxyClient(cfg model.AccountProxyConfig) {
 	r.removeKey(CacheKey(cfg))
 }
 
-// EvictUnusedClients 清理不再被任何活跃账号引用的孤儿客户端。
-//
-// 1:1 对齐 Kotlin `AccountHttpClientRegistry.evictUnusedClients`。
-func (r *Registry) EvictUnusedClients(activeConfigs []model.AccountProxyConfig) {
-	valid := make(map[string]bool, len(activeConfigs))
-	for _, cfg := range activeConfigs {
-		if IsValidProxyConfig(cfg) {
-			valid[CacheKey(cfg)] = true
-		}
-	}
-
-	r.mu.Lock()
-	var stale []string
-	for key := range r.transports {
-		if !valid[key] {
-			stale = append(stale, key)
-		}
-	}
-	r.mu.Unlock()
-
-	for _, key := range stale {
-		r.removeKey(key)
-	}
-}
-
 // CloseAll 释放全部专有资源。
 func (r *Registry) CloseAll() {
 	r.mu.Lock()

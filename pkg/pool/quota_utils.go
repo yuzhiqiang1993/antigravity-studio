@@ -583,23 +583,6 @@ func computeUtilityMetrics(acc model.AccountInfo, snap *model.AccountQuotaSnapsh
 	return m
 }
 
-// CompareAccountUtility 与 CMP AccountUtilityComparator 对齐：
-// 濒死置底 → 周重置更早优先 → 综合紧迫分更高优先 → 重置时间/余量平局。
-//
-// 这是对外的便捷入口，内部即时计算两侧指标；需要批量排序时应改用
-// compareUtilityMetrics 配合预计算，避免在比较器里反复重算。
-func CompareAccountUtility(
-	a, b model.AccountInfo,
-	snapA, snapB *model.AccountQuotaSnapshot,
-	family string,
-	thresholdPercent int,
-	nowSec int64,
-) int {
-	ma := computeUtilityMetrics(a, snapA, family, thresholdPercent, nowSec)
-	mb := computeUtilityMetrics(b, snapB, family, thresholdPercent, nowSec)
-	return compareUtilityMetrics(a, b, ma, mb)
-}
-
 // compareUtilityMetrics 只做纯比较，不触发任何配额遍历，供排序预计算后复用。
 func compareUtilityMetrics(a, b model.AccountInfo, ma, mb accountUtilityMetrics) int {
 	if ma.nearDeath != mb.nearDeath {

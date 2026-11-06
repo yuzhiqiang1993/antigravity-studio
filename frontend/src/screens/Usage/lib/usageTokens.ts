@@ -8,17 +8,6 @@
 // 布局与卡片基础尺寸（遵循 8dp 网格体系）
 export const CardPadding = 16;
 
-export const ChartTokens = {
-  containerHeight: 220,
-  plotTop: 24,
-  plotBottomPadding: 12,
-  plotHorizontalPadding: 12,
-  axisHeight: 40,
-  axisTopPadding: 4,
-  axisSpacing: 2,
-  strokeWidth: 2,
-} as const;
-
 export const TooltipTokens = {
   width: 206,
   cornerRadius: 8,

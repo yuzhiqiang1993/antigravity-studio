@@ -71,31 +71,6 @@ func SyncHostSessionRename(
 	}
 }
 
-// SyncHostSessionWorkspace 把会话工作区同步到对应宿主的物理索引。
-func SyncHostSessionWorkspace(
-	sourceType model.SessionSourceType,
-	sessionID string,
-	newWorkspacePath string,
-	userHome string,
-	stateDbFile string,
-) bool {
-	home := resolveSessionHome(userHome)
-	if home == "" || strings.TrimSpace(sessionID) == "" {
-		return false
-	}
-
-	switch sourceType {
-	case model.SessionSourceStandaloneApp, model.SessionSourceVSCode:
-		return syncAppPBWorkspace(sessionID, newWorkspacePath, home)
-	case model.SessionSourceIDE:
-		return syncIdeStateDBWorkspace(sessionID, newWorkspacePath, stateDbFile, home)
-	case model.SessionSourceCLI:
-		return syncCLIHistoryWorkspace(sessionID, newWorkspacePath, home)
-	default:
-		return true
-	}
-}
-
 // PurgeHostSession 从所有宿主索引中彻底移除会话，并删除 annotations 注解。
 //
 // 对齐 CMP SessionHostSyncService.purgeHostSession：无论会话来自哪个宿主，
@@ -184,38 +159,6 @@ func deleteAppPBSummary(sessionID string, home string) bool {
 	return store.WriteFileAtomically(path, rewritten, true) == nil
 }
 
-func syncAppPBWorkspace(sessionID string, newWorkspacePath string, home string) bool {
-	path := appPBPath(home)
-	raw, ok := readSessionFile(path)
-	if !ok {
-		return false
-	}
-
-	cleanPath := sanitizeSessionWorkspacePath(newWorkspacePath)
-	newURI := toWorkspaceFileURI(cleanPath)
-	dir := existingDirectory(cleanPath)
-
-	rewritten, changed, err := rewriteTopEntries(raw, sessionID, func(entryFields []sessionProtoField) entryRewrite {
-		summaryField := findSessionField(entryFields, 2, 2)
-		if summaryField == nil {
-			return entryRewrite{action: entryActionKeep}
-		}
-		summaryFields, err := readSessionProtoFields(summaryField.bytes)
-		if err != nil {
-			return entryRewrite{action: entryActionKeep}
-		}
-		newSummary := replaceWorkspaceInFields(summaryFields, newURI, dir)
-		return entryRewrite{
-			action: entryActionReplace,
-			bytes:  replaceField2(entryFields, newSummary),
-		}
-	})
-	if err != nil || !changed {
-		return false
-	}
-	return store.WriteFileAtomically(path, rewritten, true) == nil
-}
-
 // ──────────────────────────────────────────────────────────────────────────────
 // IDE 物理存储：state.vscdb ItemTable + annotations
 // ──────────────────────────────────────────────────────────────────────────────
@@ -273,40 +216,6 @@ func deleteIdeStateDBSummary(sessionID string, stateDbFile string, home string) 
 			continue
 		}
 		updated, changed := deleteTrajectorySummaryFromBase64(raw, sessionID)
-		if !changed || updated == raw {
-			continue
-		}
-		if _, err := db.Exec("UPDATE ItemTable SET value = ? WHERE key = ?", updated, key); err == nil {
-			anyUpdated = true
-		}
-	}
-	return anyUpdated
-}
-
-func syncIdeStateDBWorkspace(sessionID string, newWorkspacePath string, stateDbFile string, home string) bool {
-	path := resolveIDEStateDBPath(stateDbFile, home)
-	if path == "" {
-		return false
-	}
-
-	cleanPath := sanitizeSessionWorkspacePath(newWorkspacePath)
-	newURI := toWorkspaceFileURI(cleanPath)
-	dir := existingDirectory(cleanPath)
-
-	db, err := openStateDB(path)
-	if err != nil {
-		return false
-	}
-	defer db.Close()
-
-	keys := collectTrajectorySummaryKeys(db)
-	anyUpdated := false
-	for _, key := range keys {
-		raw, ok := readItemTableValue(db, key)
-		if !ok || strings.TrimSpace(raw) == "" {
-			continue
-		}
-		updated, changed := updateTrajectorySummariesWorkspaceBase64(raw, sessionID, newURI, dir)
 		if !changed || updated == raw {
 			continue
 		}
@@ -389,10 +298,6 @@ func collectTrajectorySummaryKeys(db *sql.DB) []string {
 
 func syncCLIHistoryTitle(sessionID string, newTitle string, home string) bool {
 	return updateCLIHistoryLine(home, sessionID, "display", newTitle)
-}
-
-func syncCLIHistoryWorkspace(sessionID string, newWorkspacePath string, home string) bool {
-	return updateCLIHistoryLine(home, sessionID, "workspace", sanitizeSessionWorkspacePath(newWorkspacePath))
 }
 
 func updateCLIHistoryLine(home string, sessionID string, field string, value string) bool {
@@ -720,17 +625,6 @@ func RewriteSessionRawSummaryTitle(rawSummary []byte, title string) ([]byte, err
 	return replaceTitleInFieldsStrict(fields, title)
 }
 
-// 兼容无 error 的旧调用；校验失败时原样保留，需要报告错误的调用使用 strict helper。
-func replaceTitleInFields(fields []sessionProtoField, newTitle string) []byte {
-	result, err := replaceTitleInFieldsStrict(fields, newTitle)
-	if err != nil {
-		for _, field := range fields {
-			result = append(result, field.raw...)
-		}
-	}
-	return result
-}
-
 func replaceTitleInFieldsStrict(fields []sessionProtoField, newTitle string) ([]byte, error) {
 	if !utf8.ValidString(newTitle) {
 		return nil, fmt.Errorf("invalid UTF-8 title")
@@ -787,40 +681,6 @@ func replaceTitleInFieldsStrict(fields []sessionProtoField, newTitle string) ([]
 		result = append(result, codec.EncodeLengthDelimited(15, annotations)...)
 	}
 	return result, nil
-}
-
-func replaceWorkspaceInFields(fields []sessionProtoField, newURI string, dir string) []byte {
-	codec := &ProtobufCodec{}
-	workspaceInfo := buildWorkspaceInfoBytes(newURI, dir)
-	result := make([]byte, 0, len(fields)*8+len(workspaceInfo))
-	field9Replaced := false
-	field17Replaced := false
-
-	for _, field := range fields {
-		switch {
-		case field.number == 9 && field.wireType == 2:
-			if !field9Replaced {
-				result = append(result, codec.EncodeLengthDelimited(9, workspaceInfo)...)
-				field9Replaced = true
-			}
-		case field.number == 17 && field.wireType == 2:
-			if !field17Replaced {
-				updated := updateTrajectoryMetadataBlob(field.bytes, newURI, dir)
-				result = append(result, codec.EncodeLengthDelimited(17, updated)...)
-				field17Replaced = true
-			}
-		default:
-			result = append(result, field.raw...)
-		}
-	}
-	if !field9Replaced {
-		result = append(result, codec.EncodeLengthDelimited(9, workspaceInfo)...)
-	}
-	if !field17Replaced {
-		updated := updateTrajectoryMetadataBlob(nil, newURI, dir)
-		result = append(result, codec.EncodeLengthDelimited(17, updated)...)
-	}
-	return result
 }
 
 func updateIdeSummaryEntry(
@@ -891,31 +751,6 @@ func deleteTrajectorySummaryFromBase64(rawBase64 string, sessionID string) (stri
 	return base64.StdEncoding.EncodeToString(rewritten), true
 }
 
-func updateTrajectorySummariesWorkspaceBase64(
-	rawBase64 string,
-	sessionID string,
-	newURI string,
-	dir string,
-) (string, bool) {
-	raw, err := decodeSessionBase64Lenient(rawBase64)
-	if err != nil {
-		return "", false
-	}
-	rewritten, changed, err := rewriteTopEntries(raw, sessionID, func(entryFields []sessionProtoField) entryRewrite {
-		updated, ok := updateIdeSummaryEntry(entryFields, func(innerFields []sessionProtoField) ([]byte, error) {
-			return replaceWorkspaceInFields(innerFields, newURI, dir), nil
-		})
-		if !ok {
-			return entryRewrite{action: entryActionKeep}
-		}
-		return entryRewrite{action: entryActionReplace, bytes: updated}
-	})
-	if err != nil || !changed {
-		return "", false
-	}
-	return base64.StdEncoding.EncodeToString(rewritten), true
-}
-
 // ──────────────────────────────────────────────────────────────────────────────
 // 工作区 URI / Git 元数据
 // ──────────────────────────────────────────────────────────────────────────────
@@ -947,46 +782,6 @@ func buildWorkspaceInfoBytes(workspaceURI string, dir string) []byte {
 		if git.branch != "" {
 			result = append(result, codec.EncodeStringField(4, git.branch)...)
 		}
-	}
-	return result
-}
-
-func updateTrajectoryMetadataBlob(data []byte, newURI string, dir string) []byte {
-	codec := &ProtobufCodec{}
-	workspaceInfo := buildWorkspaceInfoBytes(newURI, dir)
-	fields, err := readSessionProtoFields(data)
-	if err != nil {
-		fields = nil
-	}
-
-	result := make([]byte, 0, len(data)+len(workspaceInfo)+32)
-	field1Replaced := false
-	field7Replaced := false
-	for _, field := range fields {
-		switch {
-		case field.number == 1 && field.wireType == 2:
-			if !field1Replaced {
-				result = append(result, codec.EncodeLengthDelimited(1, workspaceInfo)...)
-				field1Replaced = true
-			}
-		case field.number == 7 && field.wireType == 2:
-			if !field7Replaced {
-				result = append(result, codec.EncodeStringField(7, newURI)...)
-				field7Replaced = true
-			}
-		case field.number == 18 && field.wireType == 2 && string(field.bytes) == "outside-of-project":
-			// 迁移到有效工作区时移除旧的游离标记
-			continue
-		default:
-			result = append(result, field.raw...)
-		}
-	}
-	if !field1Replaced {
-		prefix := codec.EncodeLengthDelimited(1, workspaceInfo)
-		result = append(prefix, result...)
-	}
-	if !field7Replaced {
-		result = append(result, codec.EncodeStringField(7, newURI)...)
 	}
 	return result
 }

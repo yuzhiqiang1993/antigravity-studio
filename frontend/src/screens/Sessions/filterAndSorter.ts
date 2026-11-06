@@ -424,34 +424,6 @@ export function toggleSelectSession(state: SessionUiState, sessionId: string): S
   return { ...state, selectedSessionIds: set };
 }
 
-/** 全选 / 全不选当前可见会话（1:1 对齐 CMP `toggleSelectAllVisible`）。 */
-export function toggleSelectAllVisible(state: SessionUiState): SessionUiState {
-  const visibleIds = state.filteredSessions.map((s) => s.id);
-  const allSelected =
-    visibleIds.length > 0 && visibleIds.every((id) => state.selectedSessionIds.has(id));
-  return {
-    ...state,
-    selectedSessionIds: allSelected ? new Set<string>() : new Set(visibleIds),
-  };
-}
-
-/** 为指定会话展开其所属分组（1:1 对齐 CMP `expandGroupForSession`）。 */
-export function expandGroupForSession(state: SessionUiState, sessionId: string): SessionUiState {
-  const targetGroup = state.groups.find((g) => g.items.some((it) => it.id === sessionId));
-  if (!targetGroup || !state.collapsedGroupKeys.has(targetGroup.groupKey)) return state;
-
-  const newCollapsed = new Set(state.collapsedGroupKeys);
-  newCollapsed.delete(targetGroup.groupKey);
-
-  return {
-    ...state,
-    collapsedGroupKeys: newCollapsed,
-    groups: state.groups.map((g) =>
-      g.groupKey === targetGroup.groupKey ? { ...g, isExpanded: true } : g
-    ),
-  };
-}
-
 /**
  * 判断两条会话摘要的展示字段是否一致。
  *
