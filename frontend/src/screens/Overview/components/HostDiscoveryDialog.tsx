@@ -23,25 +23,25 @@ const DISCOVERY_HOSTS: HostDiscoveryMeta[] = [
   {
     key: 'app',
     title: 'Antigravity App',
-    subtitle: '新一代 AI 原生独立桌面应用环境',
+    subtitle: 'Antigravity 官方独立桌面端',
     downloadUrl: 'https://antigravity.google/download#antigravity-2',
   },
   {
     key: 'extension',
     title: 'Antigravity for VS Code',
-    subtitle: 'VS Code 官方原生插件，支持代码流式补全与行间交互',
+    subtitle: '在 VS Code 中使用 Antigravity 补全与对话',
     downloadUrl: 'https://marketplace.visualstudio.com/items?itemName=Google.antigravity',
   },
   {
     key: 'cli',
     title: 'Antigravity CLI',
-    subtitle: '命令行开发工具，为终端交互注入完整多账号能力',
+    subtitle: '在终端直接使用的命令行工具',
     downloadUrl: 'https://antigravity.google/download#cli',
   },
   {
     key: 'ide',
     title: 'Antigravity IDE',
-    subtitle: '官方定制独立集成开发环境，深度适配上下文压缩协议',
+    subtitle: 'Antigravity 官方定制 IDE',
     downloadUrl: 'https://antigravity.google/download#ide',
   },
 ];
@@ -63,8 +63,8 @@ export const HostDiscoveryDialog: React.FC<HostDiscoveryDialogProps> = ({
 
   return (
     <StudioDialogScaffold
-      title={(s as any).hostDiscoveryDialogTitle || '宿主开发工具生态'}
-      subtitle={(s as any).hostDiscoveryDialogSubtitle || '探索并接入 Antigravity 官方全套客户端生态'}
+      title={(s as any).hostDiscoveryDialogTitle || '支持的客户端'}
+      subtitle={(s as any).hostDiscoveryDialogSubtitle || '查看并接入已安装的 Antigravity 客户端'}
       icon={<Compass size={18} className="text-sky-500" />}
       maxWidth={620}
       onDismiss={onDismiss}
@@ -84,7 +84,7 @@ export const HostDiscoveryDialog: React.FC<HostDiscoveryDialogProps> = ({
         {/* 官方下载指引提示横幅 */}
         <div className="flex items-center justify-between p-3.5 rounded-xl bg-sky-50/70 dark:bg-sky-950/40 border border-sky-100 dark:border-sky-900/60 text-xs">
           <span className="text-[var(--studio-text-secondary,#334155)] font-medium">
-            官方提供全套桌面、IDE 与终端工具，已安装工具由 Studio 自动纳管并接管流量。
+            已安装的客户端会自动识别，点一下即可开启本地代理。
           </span>
           <a
             href="https://antigravity.google"

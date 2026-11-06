@@ -310,14 +310,14 @@ export const SessionScreen: React.FC = () => {
     (session: SessionSummary) => {
       notify.confirm({
         title: t('sessionsDeleteConfirmTitle' as never) || '删除会话确认',
-        message: `确定要彻底删除会话 "${session.title}" 吗？此操作将物理清除该会话全部记录及本地脑图缓存，且不可撤销。${t('sessionsDeleteSharedWarning' as never)}`,
-        confirmLabel: t('commonDelete' as never) || '彻底删除',
+        message: `确定删除会话「${session.title}」吗？该会话的对话记录与本地文件会一并删除，无法恢复。${t('sessionsDeleteSharedWarning' as never)}`,
+        confirmLabel: t('commonDelete' as never) || '确定删除',
         isDestructive: true,
         onConfirm: async () => {
           let mutationError: string | null = null;
           try {
             await StudioApi.deleteSession(session.id);
-            notify.success(t('sessionsDeleteSuccess' as never) || '会话已物理删除');
+            notify.success(t('sessionsDeleteSuccess' as never) || '已删除会话');
           } catch (err: any) {
             mutationError = err?.message || '删除失败';
           } finally {
@@ -334,8 +334,8 @@ export const SessionScreen: React.FC = () => {
   const handleBatchDelete = (sessionIds: string[]) => {
     notify.confirm({
       title: t('sessionsBatchDeleteConfirmTitle' as never) || '批量删除确认',
-      message: `确定要物理删除已勾选的 ${sessionIds.length} 个会话吗？对应脑图记录与上下文将被彻底清理。${t('sessionsDeleteSharedWarning' as never)}`,
-      confirmLabel: `彻底删除 (${sessionIds.length})`,
+      message: `确定删除选中的 ${sessionIds.length} 个会话吗？关联的对话记录和本地文件会一并删除，无法恢复。${t('sessionsDeleteSharedWarning' as never)}`,
+      confirmLabel: `确定删除 (${sessionIds.length})`,
       isDestructive: true,
       onConfirm: async () => {
         let mutationError: string | null = null;

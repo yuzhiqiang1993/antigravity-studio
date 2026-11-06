@@ -17,7 +17,7 @@ export const L6_GLOBAL_ZH = {
   hostTypeCli: 'Antigravity CLI',
   hostTypeExtension: 'VS Code 扩展',
   hostTypeVsCode: 'VS Code',
-  hostTypeUnknown: '未知宿主',
+  hostTypeUnknown: '未知客户端',
   hostShortIde: 'IDE',
   hostShortApp: 'App',
   hostShortCli: 'CLI',

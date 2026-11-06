@@ -77,7 +77,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
 
     const unlisten = eventSub.on((event: any) => {
       if (event.success) {
-        notify.success('Google 账号授权成功！已安全加入账号池');
+        notify.success('账号已添加');
         setIsAuthorizing(false);
         onSuccess();
         onClose();
@@ -114,7 +114,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
         StudioApi.waitForOAuthResult(180)
           .then((acc) => {
             if (acc) {
-              notify.success(t('accountsAuthSuccess') || 'Google 账号授权成功！已安全加入账号池');
+              notify.success(t('accountsAuthSuccess') || '账号已添加');
               setIsAuthorizing(false);
               onSuccess();
               onClose();

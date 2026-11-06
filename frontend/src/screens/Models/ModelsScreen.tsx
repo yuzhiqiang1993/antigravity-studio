@@ -266,7 +266,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
       if (snap?.models && snap.models.length > 0) {
         setOfficialCatalogModels((snap.models as any[]).map(toFrontendOfficialModel));
       }
-      notify.success('官方模型目录已成功刷新同步');
+      notify.success('官方模型列表已更新');
     } catch (err: any) {
       setOfficialModelsError(err?.message || '同步官方模型失败');
       notify.error(err?.message || '同步官方模型失败');
