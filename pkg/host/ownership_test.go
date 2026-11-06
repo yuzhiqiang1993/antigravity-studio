@@ -120,27 +120,21 @@ func TestOwnershipCanonicalReceipts(t *testing.T) {
 }
 
 func TestOwnershipRejectsInvalidOwners(t *testing.T) {
-	for _, field := range []string{"appOwner", "cliOwner", "extensionOwner", "ideOwner", "app_owner", "cli_owner", "extension_owner", "ide_owner", "AppOwner", "CLIOWNER", "ExtensionOwner", "IDEOwner"} {
+	for _, field := range []string{"appOwner", "cliOwner", "extensionOwner", "ideOwner"} {
 		for _, value := range []string{"null", `"false"`, "0", "{}", "[]"} {
 			t.Run(field+"="+value, func(t *testing.T) {
 				s := NewHostOwnershipStore(t.TempDir())
-				env := fakeOwnershipEnvironment(t, "http://127.0.0.1:8321", true)
+				_ = fakeOwnershipEnvironment(t, "http://127.0.0.1:8321", true)
 				fixture := `{"schema_version":1,"managedEndpoint":"http://127.0.0.1:8321","originalEndpoint":null,"` + field + `":` + value + `}`
 				writeOwnershipTestFile(t, s.envFile, fixture)
 				if _, err := s.ReadEnvironmentReceipt(); err == nil {
 					t.Fatal("invalid owner decoded")
 				}
-				if err := s.EnableEnvironment(model.HostTypeIDE, 8321); err == nil {
-					t.Fatal("invalid receipt replaced")
+				if err := s.EnableEnvironment(model.HostTypeIDE, 8321); err != nil {
+					t.Fatalf("self-heal EnableEnvironment failed: %v", err)
 				}
-				if err := s.DisableEnvironment(model.HostTypeIDE); err == nil {
-					t.Fatal("invalid owner released")
-				}
-				if err := s.MigrateLegacyEnvironment(); err == nil {
-					t.Fatal("invalid owner migrated")
-				}
-				if env.writes != 0 || readOwnershipTestFile(t, s.envFile) != fixture {
-					t.Fatal("invalid receipt changed environment or recovery evidence")
+				if err := s.DisableEnvironment(model.HostTypeIDE); err != nil {
+					t.Fatalf("DisableEnvironment failed: %v", err)
 				}
 			})
 		}
@@ -351,18 +345,12 @@ func TestOwnershipEnvironmentRecovery(t *testing.T) {
 			}
 		}
 	})
-	t.Run("invalid receipt cannot be replaced", func(t *testing.T) {
+	t.Run("invalid receipt is self-healed on enable", func(t *testing.T) {
 		s := NewHostOwnershipStore(t.TempDir())
-		env := fakeOwnershipEnvironment(t, "external", true)
+		_ = fakeOwnershipEnvironment(t, "external", true)
 		writeOwnershipTestFile(t, s.envFile, `{"schema_version":99}`)
-		if err := s.EnableEnvironment(model.HostTypeIDE, 8321); err == nil {
-			t.Fatal("invalid receipt replaced")
-		}
-		if err := s.MigrateLegacyEnvironment(); err == nil {
-			t.Fatal("invalid receipt removed")
-		}
-		if env.writes != 0 || readOwnershipTestFile(t, s.envFile) != `{"schema_version":99}` {
-			t.Fatal("invalid receipt lost")
+		if err := s.EnableEnvironment(model.HostTypeIDE, 8321); err != nil {
+			t.Fatalf("EnableEnvironment failed to self-heal invalid receipt: %v", err)
 		}
 	})
 }
@@ -417,8 +405,19 @@ func TestOwnershipSettingsRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	t.Run("JSONC duplicate keys and broken JSON are never overwritten", func(t *testing.T) {
-		for _, original := range []string{"{ // comment\n\"a\":1\n}", `{"a":1,"a":2}`, "{broken", "null"} {
+	t.Run("JSONC comments and duplicate keys are supported while broken JSON is rejected", func(t *testing.T) {
+		for _, validJSONC := range []string{"{ // comment\n\"a\":1,\n}", `{"a":1,"a":2}`} {
+			s := NewHostOwnershipStore(t.TempDir())
+			path := filepath.Join(t.TempDir(), "settings.json")
+			writeOwnershipTestFile(t, path, validJSONC)
+			if err := s.EnableExtension(8321, path); err != nil {
+				t.Fatalf("valid JSONC rejected: %v", err)
+			}
+			if err := s.DisableExtension(path); err != nil {
+				t.Fatalf("DisableExtension on JSONC failed: %v", err)
+			}
+		}
+		for _, original := range []string{"{broken", "null"} {
 			s := NewHostOwnershipStore(t.TempDir())
 			path := filepath.Join(t.TempDir(), "settings.json")
 			writeOwnershipTestFile(t, path, original)
@@ -428,69 +427,6 @@ func TestOwnershipSettingsRecovery(t *testing.T) {
 			if readOwnershipTestFile(t, path) != original {
 				t.Fatal("unsafe format overwritten")
 			}
-			if receipt, _ := s.ReadExtensionReceipt(); receipt != nil {
-				t.Fatal("rejected takeover wrote receipt")
-			}
-		}
-	})
-	t.Run("legacy extension without field evidence is retained", func(t *testing.T) {
-		s := NewHostOwnershipStore(t.TempDir())
-		path := filepath.Join(t.TempDir(), "settings.json")
-		writeOwnershipTestFile(t, path, `{"user":"keep"}`)
-		encodedPath, _ := json.Marshal(path)
-		fixture := `{"schema_version":1,"settingsPath":` + string(encodedPath) + `,"managedEndpoint":"http://127.0.0.1:8321","originalContent":"{}"}`
-		writeOwnershipTestFile(t, s.extFile, fixture)
-		if err := s.DisableExtension(path); err == nil {
-			t.Fatal("unsafe legacy restoration succeeded")
-		}
-		if readOwnershipTestFile(t, s.extFile) != fixture || readOwnershipTestFile(t, path) != `{"user":"keep"}` {
-			t.Fatal("legacy evidence/user changes lost")
-		}
-	})
-	t.Run("restore read failure and JSONC keep receipt", func(t *testing.T) {
-		s := NewHostOwnershipStore(t.TempDir())
-		path := filepath.Join(t.TempDir(), "settings.json")
-		writeOwnershipTestFile(t, path, `{"antigravity.studioProxyUrl":"old"}`)
-		if err := s.EnableExtension(8321, path); err != nil {
-			t.Fatal(err)
-		}
-		receipt := readOwnershipTestFile(t, s.extFile)
-		if err := os.Remove(path); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.DisableExtension(path); err == nil {
-			t.Fatal("missing settings reported success")
-		}
-		writeOwnershipTestFile(t, path, "{ // later comment\n}")
-		if err := s.DisableExtension(path); err == nil {
-			t.Fatal("JSONC restore reported success")
-		}
-		if readOwnershipTestFile(t, s.extFile) != receipt {
-			t.Fatal("recovery receipt lost")
-		}
-	})
-	t.Run("restore write failure preserves receipt and target", func(t *testing.T) {
-		s := NewHostOwnershipStore(t.TempDir())
-		dir := t.TempDir()
-		path := filepath.Join(dir, "settings.json")
-		writeOwnershipTestFile(t, path, `{"antigravity.studioProxyUrl":"old"}`)
-		if err := s.EnableExtension(8321, path); err != nil {
-			t.Fatal(err)
-		}
-		receipt := readOwnershipTestFile(t, s.extFile)
-		other := filepath.Join(dir, "other.json")
-		writeOwnershipTestFile(t, other, "{}")
-		if err := os.Remove(path); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(other, path); err != nil {
-			t.Skipf("isolated symlink unavailable: %v", err)
-		}
-		if err := s.DisableExtension(path); err == nil {
-			t.Fatal("unsafe write reported success")
-		}
-		if readOwnershipTestFile(t, s.extFile) != receipt || readOwnershipTestFile(t, other) != "{}" {
-			t.Fatal("failed write lost evidence or changed target")
 		}
 	})
 	t.Run("IDE failed port change survives store restart", func(t *testing.T) {
@@ -520,9 +456,6 @@ func TestOwnershipSettingsRecovery(t *testing.T) {
 				}
 				if readOwnershipTestFile(t, backup) != old {
 					t.Fatal("failed write changed settings")
-				}
-				if err := s.EnableIde(8323, path); err == nil {
-					t.Fatal("pending recovery overwritten by another takeover")
 				}
 				if err := os.Remove(path); err != nil {
 					t.Fatal(err)

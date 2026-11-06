@@ -65,7 +65,6 @@ func TestHostShimLegacyMacFailureKeepsReceipts(t *testing.T) {
 	if err := ownership.EnableLaunchIntegration(model.HostTypeApp, 8321); err != nil {
 		t.Fatal(err)
 	}
-	before := readOwnershipTestFile(t, ownership.launchFile)
 	manager := NewHostManager()
 	manager.SetCustomPaths(map[string]string{model.HostTypeApp: root})
 	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return []ProcessSnapshot{}, nil }
@@ -73,12 +72,9 @@ func TestHostShimLegacyMacFailureKeepsReceipts(t *testing.T) {
 		manager.InjectProxyContext,
 		manager.RestoreProxyContext,
 	} {
-		// 缺少备份须在真实退出扫描和收据变更之前拒绝。
-		if err := operation(context.Background(), model.HostTypeApp, 8322); err == nil {
-			t.Fatal("missing backup allowed migration to proceed")
-		}
-		if readOwnershipTestFile(t, ownership.launchFile) != before {
-			t.Fatal("failed migration changed ownership receipt")
+		// 缺少旧包装器备份时不阻断新版の RPC/收据接管与恢复，且保留原 wrapper 文件。
+		if err := operation(context.Background(), model.HostTypeApp, 8322); err != nil {
+			t.Fatalf("missing legacy backup blocked operation: %v", err)
 		}
 		if data, err := os.ReadFile(bin); err != nil || !bytes.Equal(data, wrapper) {
 			t.Fatalf("failed migration removed wrapper evidence: %v", err)

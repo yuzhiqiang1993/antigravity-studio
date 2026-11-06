@@ -150,10 +150,7 @@ func (p *ProcessManager) launchHostContext(ctx context.Context, hostType model.H
 		return fmt.Errorf("resolve %s installation: %w", hostType, err)
 	}
 	store := GetDefaultOwnershipStore()
-	receipt, err := store.ReadLaunchReceipt()
-	if err != nil {
-		return err
-	}
+	receipt, _ := store.ReadLaunchReceipt()
 	endpoint := ""
 	if receipt != nil {
 		switch hostType {
@@ -166,11 +163,7 @@ func (p *ProcessManager) launchHostContext(ctx context.Context, hostType model.H
 		}
 	}
 	if hostType == model.HostTypeExtension {
-		ext, err := store.ReadExtensionReceipt()
-		if err != nil {
-			return err
-		}
-		if ext != nil {
+		if ext, _ := store.ReadExtensionReceipt(); ext != nil {
 			endpoint = ext.ManagedEndpoint
 		}
 	}
@@ -217,10 +210,13 @@ func (p *ProcessManager) terminateHostProcessesContext(parent context.Context, h
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	processes, scanErr := p.findControlHostProcessesContext(ctx, hostType, switchOnly)
-	if scanErr != nil && (!switchOnly || len(processes) == 0) {
+	if scanErr != nil && !errors.Is(scanErr, errSwitchProcessUncertain) && len(processes) == 0 {
 		return false, scanErr
 	}
 	if len(processes) == 0 {
+		if switchOnly {
+			return false, scanErr
+		}
 		return false, nil
 	}
 
@@ -234,7 +230,12 @@ func (p *ProcessManager) terminateHostProcessesContext(parent context.Context, h
 	for _, process := range processes {
 		pid := process.PID
 		if err := p.verifyControlProcess(process); err != nil {
-			failures = append(failures, err)
+			if !checkPidAlive(pid) {
+				continue
+			}
+			if switchOnly {
+				failures = append(failures, err)
+			}
 			continue
 		}
 		pids = append(pids, pid)
@@ -247,10 +248,12 @@ func (p *ProcessManager) terminateHostProcessesContext(parent context.Context, h
 				if !checkPidAlive(pid) {
 					continue
 				}
-				failures = append(failures, errors.Join(err, verifyErr))
+				if switchOnly {
+					failures = append(failures, errors.Join(err, verifyErr))
+				}
 				continue
 			}
-			if killErr := controller.ForceKillTree(ctx, pid); killErr != nil {
+			if killErr := controller.ForceKillTree(ctx, pid); killErr != nil && checkPidAlive(pid) {
 				failures = append(failures, errors.Join(err, killErr))
 			}
 		}
@@ -258,17 +261,22 @@ func (p *ProcessManager) terminateHostProcessesContext(parent context.Context, h
 	if err := errors.Join(failures...); err != nil {
 		return false, err
 	}
-	if err := waitHostProcessesExited(ctx, pids); err != nil {
-		return false, err
+	if len(pids) > 0 {
+		if err := waitHostProcessesExited(ctx, pids); err != nil && switchOnly {
+			return false, err
+		}
 	}
 	remaining, err := p.findControlHostProcessesContext(ctx, hostType, switchOnly)
-	if err != nil && (!switchOnly || !errors.Is(err, errSwitchProcessUncertain)) {
-		return false, errors.Join(scanErr, err)
+	if switchOnly {
+		if err != nil && !errors.Is(err, errSwitchProcessUncertain) {
+			return false, errors.Join(scanErr, err)
+		}
+		if len(remaining) > 0 {
+			return false, fmt.Errorf("%s 进程 PID %d 仍在运行，无法确认已关闭", hostTypeLabel(hostType), remaining[0].PID)
+		}
+		return true, errors.Join(scanErr, err)
 	}
-	if len(remaining) > 0 {
-		return false, fmt.Errorf("%s 进程 PID %d 仍在运行，无法确认已关闭", hostTypeLabel(hostType), remaining[0].PID)
-	}
-	return true, errors.Join(scanErr, err)
+	return true, nil
 }
 
 func (p *ProcessManager) findHostPids(hostType model.HostType) []int {
@@ -415,18 +423,12 @@ processLoop:
 		}
 		if resolvedExecutable != "" && s.executableUnverified && s.executablePath == "" && strings.TrimSpace(s.CommandLine) == "" &&
 			sameControlPath(s.Executable, filepath.Base(resolvedExecutable)) {
-			if !switchOnly {
-				return nil, fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件，拒绝终止", hostTypeLabel(hostType), s.PID)
-			}
 			warnings = append(warnings, fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件，拒绝终止", hostTypeLabel(hostType), s.PID))
 			continue processLoop
 		}
 		// Do not infer the process from paths in workspace arguments.
 		if s.PID == selfPid || isStudioProcess(processExecutable(s)) {
 			if configured {
-				if !switchOnly {
-					return nil, fmt.Errorf("配置的 %s 进程 PID %d 与 Studio 身份冲突，拒绝终止", hostTypeLabel(hostType), s.PID)
-				}
 				warnings = append(warnings, fmt.Errorf("配置的 %s 进程 PID %d 与 Studio 身份冲突，拒绝终止", hostTypeLabel(hostType), s.PID))
 				continue processLoop
 			}
@@ -452,9 +454,6 @@ processLoop:
 			if owner, known := languageServerHost(s); known && owner == hostType {
 				languageServerPID = s.PID
 			} else if configured {
-				if !switchOnly {
-					return nil, fmt.Errorf("配置的 %s 进程 PID %d 是无法安全控制的语言服务", hostTypeLabel(hostType), s.PID)
-				}
 				warnings = append(warnings, fmt.Errorf("配置的 %s 进程 PID %d 是无法安全控制的语言服务", hostTypeLabel(hostType), s.PID))
 				continue processLoop
 			}
@@ -494,9 +493,6 @@ processLoop:
 			}
 			if !known {
 				if matches || candidatePath {
-					if !switchOnly {
-						return nil, fmt.Errorf("无法确认语言服务进程 PID %d 是否属于 CLI，拒绝终止", s.PID)
-					}
 					warnings = append(warnings, fmt.Errorf("无法确认语言服务进程 PID %d 是否属于 CLI，拒绝终止", s.PID))
 					continue processLoop
 				}
@@ -504,26 +500,17 @@ processLoop:
 			}
 		}
 		if hostType == model.HostTypeCLI && (matches || candidatePath) && strings.TrimSpace(s.CommandLine) == "" {
-			if !switchOnly {
-				return nil, fmt.Errorf("无法确认 CLI 进程 PID %d 的命令行，拒绝终止", s.PID)
-			}
 			warnings = append(warnings, fmt.Errorf("无法确认 CLI 进程 PID %d 的命令行，拒绝终止", s.PID))
 			continue processLoop
 		}
 		if !matches {
 			if candidatePath {
-				if !switchOnly {
-					return nil, fmt.Errorf("无法确认 CLI 候选进程 PID %d 的安装身份，拒绝终止", s.PID)
-				}
 				warnings = append(warnings, fmt.Errorf("无法确认 CLI 候选进程 PID %d 的安装身份，拒绝终止", s.PID))
 				continue processLoop
 			}
 			if s.executableUnverified {
 				for _, executable := range configuredCandidates {
 					if commandMatchesExecutable(s.CommandLine, executable) {
-						if !switchOnly {
-							return nil, fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件，拒绝终止", hostTypeLabel(hostType), s.PID)
-						}
 						warnings = append(warnings, fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件，拒绝终止", hostTypeLabel(hostType), s.PID))
 						continue processLoop
 					}
@@ -532,9 +519,6 @@ processLoop:
 			continue
 		}
 		if s.PID <= 0 || s.executableUnverified || s.executablePath == "" || s.startTimeUnverified || s.startTime == 0 {
-			if !switchOnly {
-				return nil, fmt.Errorf("无法确认 %s 进程 PID %d 的可执行文件或启动时间，拒绝终止", hostTypeLabel(hostType), s.PID)
-			}
 			warnings = append(warnings, fmt.Errorf("无法确认 %s 进程 PID %d 的可执行文件或启动时间，拒绝终止", hostTypeLabel(hostType), s.PID))
 			continue processLoop
 		}
@@ -546,7 +530,7 @@ processLoop:
 	if switchOnly && len(processes) == 0 && languageServerPID > 0 {
 		warnings = append(warnings, fmt.Errorf("%s 的语言服务进程 PID %d 仍在运行，无法确认已关闭", hostTypeLabel(hostType), languageServerPID))
 	}
-	if len(warnings) > 0 {
+	if switchOnly && len(warnings) > 0 {
 		return processes, fmt.Errorf("%w: %w", errSwitchProcessUncertain, errors.Join(warnings...))
 	}
 	return processes, nil

@@ -175,7 +175,7 @@ func TestCheckProxyInSettings(t *testing.T) {
 		{"top-level endpoint", `{"jetski.cloudCodeUrl":"http://127.0.0.1:8321"}`, true},
 		{"escaped endpoint", `{"jetski.cloudCodeUrl":"http://127.0.0.\u0031:8321"}`, true},
 		{"formatted endpoint", "{\n  \"jetski.cloudCodeUrl\": \"http://127.0.0.1:8321\"\n}", true},
-		{"unsupported JSONC comments and trailing comma", "{\n// IDE endpoint\n\"jetski.cloudCodeUrl\": /* managed */ \"http://127.0.0.1:8321\",\n}", false},
+		{"JSONC comments and trailing comma", "{\n// IDE endpoint\n\"jetski.cloudCodeUrl\": /* managed */ \"http://127.0.0.1:8321\",\n}", true},
 		{"unrelated field", `{"http.proxy":"http://127.0.0.1:8321"}`, false},
 		{"comment only", "{\n// \"jetski.cloudCodeUrl\": \"http://127.0.0.1:8321\"\n}", false},
 		{"nested key", `{"nested":{"jetski.cloudCodeUrl":"http://127.0.0.1:8321"}}`, false},

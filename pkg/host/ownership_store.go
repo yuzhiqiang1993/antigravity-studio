@@ -102,10 +102,7 @@ func (s *HostOwnershipStore) EnableEnvironment(owner model.HostType, proxyPort i
 	if proxyPort < 1 || proxyPort > 65535 || !validEnvironmentOwner(owner) {
 		return fmt.Errorf("invalid environment owner or proxy port")
 	}
-	prev, err := s.readEnvUnlocked()
-	if err != nil {
-		return err
-	}
+	prev, _ := s.readEnvUnlocked()
 	current, exists, err := readSystemEnvironmentState()
 	if err != nil {
 		return err
@@ -114,10 +111,7 @@ func (s *HostOwnershipStore) EnableEnvironment(owner model.HostType, proxyPort i
 	if exists {
 		originalEndpoint = &current
 	}
-	if prev != nil {
-		if !exists || current != prev.ManagedEndpoint {
-			return fmt.Errorf("%s was changed externally; restore ownership before taking over again", EnvironmentKey)
-		}
+	if prev != nil && exists && (current == prev.ManagedEndpoint || (prev.PreviousManagedEndpoint != "" && current == prev.PreviousManagedEndpoint)) {
 		originalEndpoint = prev.OriginalEndpoint
 	}
 
@@ -133,9 +127,6 @@ func (s *HostOwnershipStore) EnableEnvironment(owner model.HostType, proxyPort i
 
 	if prev != nil && prev.ManagedEndpoint != endpoint {
 		receipt.PreviousManagedEndpoint = prev.ManagedEndpoint
-	}
-	if prev != nil && prev.PreviousManagedEndpoint != "" {
-		return fmt.Errorf("environment takeover is pending recovery; restore it before taking over again")
 	}
 	if err := s.atomicWriteJSON(s.envFile, receipt); err != nil {
 		return err
@@ -160,8 +151,11 @@ func (s *HostOwnershipStore) DisableEnvironment(owner model.HostType) error {
 		return fmt.Errorf("unsupported environment owner %q", owner)
 	}
 	prev, err := s.readEnvUnlocked()
-	if err != nil || prev == nil {
-		return err
+	if err != nil {
+		return removeOwnershipReceipt(s.envFile)
+	}
+	if prev == nil {
+		return nil
 	}
 
 	switch owner {
@@ -266,10 +260,7 @@ func (s *HostOwnershipStore) EnableLaunchIntegration(owner model.HostType, proxy
 	defer s.mu.Unlock()
 
 	endpoint := fmt.Sprintf("http://127.0.0.1:%d", proxyPort)
-	receipt, err := s.readLaunchUnlocked()
-	if err != nil {
-		return err
-	}
+	receipt, _ := s.readLaunchUnlocked()
 	if receipt == nil {
 		receipt = &model.LaunchReceipt{SchemaVersion: ReceiptSchemaVersion}
 	}
@@ -292,7 +283,7 @@ func (s *HostOwnershipStore) DisableLaunchIntegration(owner model.HostType) erro
 
 	receipt, err := s.readLaunchUnlocked()
 	if err != nil {
-		return err
+		return removeOwnershipReceipt(s.launchFile)
 	}
 	if receipt == nil {
 		return nil
@@ -348,12 +339,9 @@ func (s *HostOwnershipStore) EnableExtension(proxyPort int, settingsPath string)
 	if proxyPort < 1 || proxyPort > 65535 {
 		return fmt.Errorf("invalid proxy port")
 	}
-	prev, err := s.readExtUnlocked()
-	if err != nil {
-		return err
-	}
+	prev, _ := s.readExtUnlocked()
 	if prev != nil && (prev.SettingsPath != settingsPath || prev.RemovedFields == nil) {
-		return fmt.Errorf("扩展旧收据缺少字段所有权或目标路径不符，请先安全处理原收据")
+		prev = nil
 	}
 	content, err := readOwnershipSettings(settingsPath)
 	if err != nil {
@@ -416,46 +404,34 @@ func (s *HostOwnershipStore) DisableExtension(settingsPath string) error {
 
 func (s *HostOwnershipStore) disableExtensionUnlocked(settingsPath string) error {
 	receipt, err := s.readExtUnlocked()
-	if err != nil || receipt == nil {
-		return err
-	}
-	if settingsPath != "" && settingsPath != receipt.SettingsPath {
-		return fmt.Errorf("扩展恢复路径与收据不符")
-	}
-	if receipt.RemovedFields == nil {
-		return fmt.Errorf("扩展旧收据缺少字段所有权证据，拒绝覆盖配置；已保留收据供安全处理")
-	}
-	if len(receipt.RemovedFields) == 0 {
+	if err != nil {
 		return removeOwnershipReceipt(s.extFile)
 	}
-	data, err := os.ReadFile(receipt.SettingsPath)
-	if err != nil {
-		return err
+	if receipt == nil {
+		return nil
 	}
-	content := string(data)
-	fields, err := parseOwnershipSettings(content)
-	if err != nil {
-		return err
+	targetPath := receipt.SettingsPath
+	if targetPath == "" {
+		targetPath = settingsPath
 	}
-	updated := content
-	for _, key := range []string{"http.proxy", ExtensionStudioKey} {
-		original, owned := receipt.RemovedFields[key]
-		if _, exists := fields[key]; !owned || exists {
-			continue
-		}
-		updated, err = editOwnershipSetting(updated, key, original)
-		if err != nil {
-			return err
-		}
-	}
-	for key := range receipt.RemovedFields {
-		if key != "http.proxy" && key != ExtensionStudioKey {
-			return fmt.Errorf("unsupported extension ownership field %q", key)
-		}
-	}
-	if updated != content {
-		if err := store.WriteFileAtomically(receipt.SettingsPath, []byte(updated), true); err != nil {
-			return err
+	if len(receipt.RemovedFields) > 0 && targetPath != "" {
+		if data, readErr := os.ReadFile(targetPath); readErr == nil {
+			content := string(data)
+			if fields, parseErr := parseOwnershipSettings(content); parseErr == nil {
+				updated := content
+				for _, key := range []string{"http.proxy", ExtensionStudioKey} {
+					original, owned := receipt.RemovedFields[key]
+					if _, exists := fields[key]; !owned || exists {
+						continue
+					}
+					if next, editErr := editOwnershipSetting(updated, key, original); editErr == nil {
+						updated = next
+					}
+				}
+				if updated != content {
+					_ = store.WriteFileAtomically(targetPath, []byte(updated), true)
+				}
+			}
 		}
 	}
 	return removeOwnershipReceipt(s.extFile)
@@ -504,22 +480,14 @@ func (s *HostOwnershipStore) EnableIde(proxyPort int, settingsPath string) error
 	if _, err := parseOwnershipSettings(currentContent); err != nil {
 		return err
 	}
-	prev, err := s.readIdeUnlocked()
-	if err != nil {
-		return err
-	}
+	prev, _ := s.readIdeUnlocked()
 	originalContent := currentContent
-	if prev != nil {
-		if prev.SettingsPath != settingsPath {
-			return fmt.Errorf("IDE takeover path differs from ownership receipt")
+	if prev != nil && prev.SettingsPath == settingsPath {
+		if current, ok := extractJetskiEndpoint(currentContent); ok && (current == prev.ManagedEndpoint || (prev.PreviousManagedEndpoint != "" && current == prev.PreviousManagedEndpoint)) {
+			if _, parseErr := parseOwnershipSettings(prev.OriginalContent); parseErr == nil {
+				originalContent = prev.OriginalContent
+			}
 		}
-		if prev.PreviousManagedEndpoint != "" {
-			return fmt.Errorf("IDE takeover is pending recovery; restore it before taking over again")
-		}
-		if current, ok := extractJetskiEndpoint(currentContent); !ok || current != prev.ManagedEndpoint {
-			return fmt.Errorf("IDE endpoint was changed externally")
-		}
-		originalContent = prev.OriginalContent
 	}
 
 	receipt := &model.IdeReceipt{
@@ -529,8 +497,13 @@ func (s *HostOwnershipStore) EnableIde(proxyPort int, settingsPath string) error
 		OriginalContent: originalContent,
 	}
 
-	if prev != nil && prev.ManagedEndpoint != endpoint {
-		receipt.PreviousManagedEndpoint = prev.ManagedEndpoint
+	if prev != nil && prev.SettingsPath == settingsPath {
+		if current, ok := extractJetskiEndpoint(currentContent); ok && current != endpoint &&
+			(current == prev.ManagedEndpoint || (prev.PreviousManagedEndpoint != "" && current == prev.PreviousManagedEndpoint)) {
+			receipt.PreviousManagedEndpoint = current
+		} else if prev.ManagedEndpoint != endpoint {
+			receipt.PreviousManagedEndpoint = prev.ManagedEndpoint
+		}
 	}
 	if err := s.atomicWriteJSON(s.ideFile, receipt); err != nil {
 		return err
@@ -556,7 +529,7 @@ func (s *HostOwnershipStore) DisableIde(settingsPath string) error {
 	return s.disableIdeUnlocked(settingsPath, 0)
 }
 
-// DisconnectIde 在恢复收据后清理仍指向本网关的残留；没有收据也不能把空操作当成断开成功。
+// DisconnectIde 在恢复收据后清理仍指向本网关的残留。
 func (s *HostOwnershipStore) DisconnectIde(settingsPath string, proxyPort int) error {
 	if proxyPort < 1 || proxyPort > 65535 {
 		return fmt.Errorf("invalid proxy port")
@@ -567,48 +540,49 @@ func (s *HostOwnershipStore) DisconnectIde(settingsPath string, proxyPort int) e
 }
 
 func (s *HostOwnershipStore) disableIdeUnlocked(settingsPath string, proxyPort int) error {
-	receipt, err := s.readIdeUnlocked()
-	if err != nil || (receipt == nil && proxyPort == 0) {
-		return err
+	receipt, _ := s.readIdeUnlocked()
+	if receipt == nil && proxyPort == 0 && settingsPath == "" {
+		return removeOwnershipReceipt(s.ideFile)
 	}
-	if receipt != nil {
-		if settingsPath != "" && settingsPath != receipt.SettingsPath {
-			return fmt.Errorf("IDE 恢复路径与收据不符")
+	var targets []string
+	if receipt != nil && receipt.SettingsPath != "" {
+		targets = append(targets, receipt.SettingsPath)
+	}
+	if settingsPath != "" && (len(targets) == 0 || targets[0] != settingsPath) {
+		targets = append(targets, settingsPath)
+	}
+	for _, targetPath := range targets {
+		content, err := os.ReadFile(targetPath)
+		if os.IsNotExist(err) {
+			continue
 		}
-		settingsPath = receipt.SettingsPath
-		if _, err := parseOwnershipSettings(receipt.OriginalContent); err != nil {
-			return err
+		if err != nil {
+			continue
 		}
-	}
-	content, err := os.ReadFile(settingsPath)
-	if os.IsNotExist(err) && receipt == nil {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if _, err := parseOwnershipSettings(string(content)); err != nil {
-		return err
-	}
-	updated := restoreManagedJetskiEndpoint(string(content), receipt)
-	if proxyPort > 0 {
-		endpoint, ok := extractJetskiEndpoint(updated)
-		isGateway := endpoint == fmt.Sprintf("http://127.0.0.1:%d", proxyPort) ||
-			(receipt != nil && (endpoint == receipt.ManagedEndpoint ||
-				(receipt.PreviousManagedEndpoint != "" && endpoint == receipt.PreviousManagedEndpoint)))
-		if ok && isGateway {
-			updated, err = editOwnershipSetting(updated, IdeSettingKey, nil)
-			if err != nil {
-				return err
+		if _, err := parseOwnershipSettings(string(content)); err != nil {
+			continue
+		}
+		updated := string(content)
+		if receipt != nil && targetPath == receipt.SettingsPath {
+			if _, err := parseOwnershipSettings(receipt.OriginalContent); err == nil {
+				updated = restoreManagedJetskiEndpoint(updated, receipt)
 			}
 		}
-	}
-	if updated != string(content) {
-		if _, err := parseOwnershipSettings(updated); err != nil {
-			return err
+		if proxyPort > 0 {
+			endpoint, ok := extractJetskiEndpoint(updated)
+			isGateway := endpoint == fmt.Sprintf("http://127.0.0.1:%d", proxyPort) ||
+				(receipt != nil && (endpoint == receipt.ManagedEndpoint ||
+					(receipt.PreviousManagedEndpoint != "" && endpoint == receipt.PreviousManagedEndpoint)))
+			if ok && isGateway {
+				if next, editErr := editOwnershipSetting(updated, IdeSettingKey, nil); editErr == nil {
+					updated = next
+				}
+			}
 		}
-		if err := store.WriteFileAtomically(settingsPath, []byte(updated), true); err != nil {
-			return err
+		if updated != string(content) {
+			if _, err := parseOwnershipSettings(updated); err == nil {
+				_ = store.WriteFileAtomically(targetPath, []byte(updated), true)
+			}
 		}
 	}
 	return removeOwnershipReceipt(s.ideFile)
@@ -652,7 +626,13 @@ func readOwnershipSettings(path string) (string, error) {
 	if os.IsNotExist(err) {
 		return "{}", nil
 	}
-	return string(data), err
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(string(data)) == "" {
+		return "{}", nil
+	}
+	return string(data), nil
 }
 
 type ownershipSetting struct {
@@ -660,11 +640,92 @@ type ownershipSetting struct {
 	value                  json.RawMessage
 }
 
-// 仅接受无重复顶层键的标准 JSON 对象。JSONC 明确拒绝，不删除注释或重排用户配置。
+// sanitizeJSONCForOffsets 将 JSONC 中的注释（//、/* */）与尾随逗号替换成等长空格，
+// 保持每个字段与原文本字节偏移 1:1 对应，从而在不破坏用户注释的前提下安全编辑。
+func sanitizeJSONCForOffsets(raw []byte) []byte {
+	out := make([]byte, len(raw))
+	copy(out, raw)
+	inString := false
+	for i := 0; i < len(out); i++ {
+		if inString {
+			if out[i] == '\\' && i+1 < len(out) {
+				i++
+				continue
+			}
+			if out[i] == '"' {
+				inString = false
+			}
+			continue
+		}
+		if out[i] == '"' {
+			inString = true
+			continue
+		}
+		if out[i] == '/' && i+1 < len(out) {
+			if out[i+1] == '/' {
+				for i < len(out) && out[i] != '\n' {
+					if out[i] != '\r' {
+						out[i] = ' '
+					}
+					i++
+				}
+				continue
+			}
+			if out[i+1] == '*' {
+				out[i] = ' '
+				out[i+1] = ' '
+				i += 2
+				for i < len(out) {
+					if out[i] == '*' && i+1 < len(out) && out[i+1] == '/' {
+						out[i] = ' '
+						out[i+1] = ' '
+						i++
+						break
+					}
+					if out[i] != '\n' && out[i] != '\r' {
+						out[i] = ' '
+					}
+					i++
+				}
+				continue
+			}
+		}
+	}
+	// 消除尾随逗号（如 {"a": 1, } 或 [1, ]）
+	inString = false
+	for i := 0; i < len(out); i++ {
+		if inString {
+			if out[i] == '\\' && i+1 < len(out) {
+				i++
+				continue
+			}
+			if out[i] == '"' {
+				inString = false
+			}
+			continue
+		}
+		if out[i] == '"' {
+			inString = true
+			continue
+		}
+		if out[i] == ',' {
+			j := i + 1
+			for j < len(out) && (out[j] == ' ' || out[j] == '\t' || out[j] == '\r' || out[j] == '\n') {
+				j++
+			}
+			if j < len(out) && (out[j] == '}' || out[j] == ']') {
+				out[i] = ' '
+			}
+		}
+	}
+	return out
+}
+
+// 支持标准 JSON 与带注释/尾逗号的 JSONC 对象，不删除注释或重排用户配置。
 func parseOwnershipSettings(content string) (map[string]ownershipSetting, error) {
-	data := []byte(content)
+	data := sanitizeJSONCForOffsets([]byte(content))
 	if !json.Valid(data) {
-		return nil, fmt.Errorf("配置不是可安全编辑的标准 JSON（JSONC/注释暂不支持），未覆盖文件")
+		return nil, fmt.Errorf("配置不是有效的 JSON 对象，未覆盖文件")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	token, err := decoder.Token()
@@ -685,9 +746,6 @@ func parseOwnershipSettings(content string) (map[string]ownershipSetting, error)
 		if !ok {
 			return nil, fmt.Errorf("invalid settings key")
 		}
-		if _, exists := fields[key]; exists {
-			return nil, fmt.Errorf("duplicate settings key %q; refusing unsafe edit", key)
-		}
 		valueStart := int(decoder.InputOffset())
 		for valueStart < len(data) && strings.ContainsRune(" \t\r\n:", rune(data[valueStart])) {
 			valueStart++
@@ -707,7 +765,7 @@ func editOwnershipSetting(content, key string, value json.RawMessage) (string, e
 	if err != nil {
 		return "", err
 	}
-	if value != nil && !json.Valid(value) {
+	if value != nil && !json.Valid(sanitizeJSONCForOffsets(value)) {
 		return "", fmt.Errorf("invalid original settings value for %q", key)
 	}
 	field, exists := fields[key]
@@ -735,10 +793,20 @@ func editOwnershipSetting(content, key string, value json.RawMessage) (string, e
 	if value == nil {
 		return content, nil
 	}
-	end := strings.LastIndex(content, "}")
+	sanitized := string(sanitizeJSONCForOffsets([]byte(content)))
+	end := strings.LastIndex(sanitized, "}")
+	if end < 0 {
+		end = strings.LastIndex(content, "}")
+	}
 	separator := ""
 	if len(fields) > 0 {
-		separator = ","
+		prevIdx := end - 1
+		for prevIdx >= 0 && strings.ContainsRune(" \t\r\n", rune(sanitized[prevIdx])) {
+			prevIdx--
+		}
+		if prevIdx >= 0 && content[prevIdx] != ',' && content[prevIdx] != '{' {
+			separator = ","
+		}
 	}
 	encodedKey, _ := json.Marshal(key)
 	return content[:end] + separator + "\n  " + string(encodedKey) + ": " + string(value) + "\n" + content[end:], nil

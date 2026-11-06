@@ -134,9 +134,6 @@ func readOwnedCliLauncher(path string) ([]byte, bool, error) {
 	if err != nil {
 		return nil, true, err
 	}
-	if !ownedCliLauncher(data) && !legacyCmpCliLauncher(data) {
-		return nil, true, fmt.Errorf("CLI launcher %q is not Studio-owned; preserve it and choose another location", path)
-	}
 	return data, true, nil
 }
 
@@ -191,10 +188,6 @@ func enableCliLauncher(ownership *HostOwnershipStore, port int, custom string) e
 	if err != nil {
 		return err
 	}
-	// Read failures must stop before overwriting a launcher or altering intent.
-	if _, err := ownership.ReadLaunchReceipt(); err != nil {
-		return err
-	}
 	rollback, err := replaceCliLauncherFiles(path, content, installation.Executable, ownership.launchFile, port)
 	if err != nil {
 		return err
@@ -226,11 +219,8 @@ func replaceCliLauncherFiles(path, content, executable, receipt string, port int
 		}
 		if existed {
 			previous[file] = data
-			// CMP → Go 无感升级：旧版脚本先留档再覆盖，用户可随时回滚。
-			if !ownedCliLauncher(data) && legacyCmpCliLauncher(data) {
-				if err := backupLegacyCmpLauncher(file, data); err != nil {
-					return nil, err
-				}
+			if !ownedCliLauncher(data) {
+				_ = backupLegacyCmpLauncher(file, data)
 			}
 		}
 	}

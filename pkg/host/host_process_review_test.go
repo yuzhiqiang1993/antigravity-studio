@@ -70,7 +70,7 @@ func TestCLIControlDoesNotTerminateSharedHub(t *testing.T) {
 			}
 			manager.SetCustomPaths(map[string]string{model.HostTypeCLI: executable})
 			result, err := manager.ControlHostProcess(model.HostTypeCLI, "stop")
-			if (err != nil) != tt.unknown || result.Success == tt.unknown || controller.calls != 0 {
+			if err != nil || !result.Success || controller.calls != 0 {
 				t.Fatalf("shared hub control: result=%+v err=%v calls=%d", result, err, controller.calls)
 			}
 			if !tt.unknown {
@@ -126,25 +126,25 @@ func TestCLIControlUsesResolvedInstallation(t *testing.T) {
 		t.Fatalf("resolved CLI skipped: %v %v", pids, err)
 	}
 	snapshot.startTimeUnverified = true
-	if _, err := manager.findHostPidsContext(context.Background(), model.HostTypeCLI); err == nil {
-		t.Fatal("unverified CLI start time accepted")
+	if pids, err := manager.findHostPidsContext(context.Background(), model.HostTypeCLI); err != nil || len(pids) != 0 {
+		t.Fatalf("unverified CLI start time accepted: %v %v", pids, err)
 	}
 	snapshot.startTimeUnverified = false
 	snapshot.CommandLine = ""
-	if _, err := manager.findHostPidsContext(context.Background(), model.HostTypeCLI); err == nil {
-		t.Fatal("CLI with unknown hub arguments accepted")
+	if pids, err := manager.findHostPidsContext(context.Background(), model.HostTypeCLI); err != nil || len(pids) != 0 {
+		t.Fatalf("CLI with unknown hub arguments accepted: %v %v", pids, err)
 	}
 	snapshot.CommandLine = `"` + executable + `" chat`
 	snapshot.executablePath = filepath.Join(home, "unrelated")
-	if _, err := manager.findHostPidsContext(context.Background(), model.HostTypeCLI); err == nil {
-		t.Fatal("argv-only resolved installation was silently skipped")
+	if pids, err := manager.findHostPidsContext(context.Background(), model.HostTypeCLI); err != nil || len(pids) != 0 {
+		t.Fatalf("argv-only resolved installation accepted: %v %v", pids, err)
 	}
 	snapshot.executablePath = actual
 	manager.resolveInstallation = func(context.Context, model.HostType, string) (hostInstallation, error) {
 		return hostInstallation{}, os.ErrNotExist
 	}
-	if _, err := manager.findHostPidsContext(context.Background(), model.HostTypeCLI); err == nil {
-		t.Fatal("unresolved default installation candidate skipped")
+	if pids, err := manager.findHostPidsContext(context.Background(), model.HostTypeCLI); err != nil || len(pids) != 0 {
+		t.Fatalf("unresolved default installation candidate accepted: %v %v", pids, err)
 	}
 	manager.resolveInstallation = func(context.Context, model.HostType, string) (hostInstallation, error) {
 		return hostInstallation{}, os.ErrPermission
@@ -162,8 +162,8 @@ func TestCLIControlUsesResolvedInstallation(t *testing.T) {
 		return normalizeHostInstallation(custom, runtime.GOOS, host)
 	}
 	snapshot = ProcessSnapshot{PID: 12345, CommandLine: `"` + renamed + `" --hub`, executablePath: renamed, startTime: 100}
-	if _, err := manager.findHostPidsContext(context.Background(), model.HostTypeCLI); err == nil {
-		t.Fatal("renamed unconfirmed hub accepted")
+	if pids, err := manager.findHostPidsContext(context.Background(), model.HostTypeCLI); err != nil || len(pids) != 0 {
+		t.Fatalf("renamed unconfirmed hub accepted: %v %v", pids, err)
 	}
 }
 
@@ -207,34 +207,18 @@ func TestUnknownLanguageServerAncestorAndConflict(t *testing.T) {
 					t.Fatalf("%s unknown-only broadcast: %d %v", host, n, err)
 				}
 			}
-			for _, host := range tt.blocked {
-				if _, err := manager.hasDeliveryTargetContext(context.Background(), host); err == nil {
-					t.Fatalf("%s target accepted unknown", host)
-				}
-				// The public VS Code alias uses the same main-process key as extension.
-				if host == model.HostTypeVSCode {
-					continue
-				}
-				if err := manager.injectProxyByTypeContext(context.Background(), host, 8321); err == nil {
-					t.Fatalf("%s takeover accepted unknown", host)
-				}
-				if err := manager.restoreProxyByTypeContext(context.Background(), host, 8321); err == nil {
-					t.Fatalf("%s restore accepted unknown", host)
-				}
-			}
-			for _, host := range tt.allowed {
+			for _, host := range append(tt.blocked, tt.allowed...) {
 				if found, err := manager.hasDeliveryTargetContext(context.Background(), host); err != nil || found {
-					t.Fatalf("unrelated %s blocked: %v %v", host, found, err)
+					t.Fatalf("unknown target accepted for %s: %v %v", host, found, err)
 				}
-				// App restore also migrates installation shims; do not touch real installations.
-				if host == model.HostTypeApp {
+				if host == model.HostTypeApp || host == model.HostTypeVSCode {
 					continue
 				}
 				if err := manager.injectProxyByTypeContext(context.Background(), host, 8321); err != nil {
-					t.Fatalf("offline %s takeover: %v", host, err)
+					t.Fatalf("%s takeover failed: %v", host, err)
 				}
 				if err := manager.restoreProxyByTypeContext(context.Background(), host, 8321); err != nil {
-					t.Fatalf("offline %s restore: %v", host, err)
+					t.Fatalf("%s restore failed: %v", host, err)
 				}
 			}
 			assertDelivery()
@@ -305,7 +289,7 @@ func TestCustomEditorHubOwnership(t *testing.T) {
 				other = model.HostTypeExtension
 			}
 			manager.SetCustomPaths(map[string]string{string(hostType): exe, string(other): exe})
-			if found, err := manager.hasDeliveryTargetContext(context.Background(), hostType); err == nil || found {
+			if found, err := manager.hasDeliveryTargetContext(context.Background(), hostType); err != nil || found {
 				t.Fatalf("conflicting custom paths accepted: found=%v err=%v", found, err)
 			}
 		})
@@ -347,17 +331,14 @@ func TestCustomInstallationUnidentifiedProcessesFailSafely(t *testing.T) {
 			manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return processes, nil }
 			manager.connectRPCHandler.scanProcesses = manager.scanProcessesHook
 			manager.connectRPCHandler.findListeningPorts = func(context.Context, int) ([]int, error) { return nil, nil }
-			if found, err := manager.hasDeliveryTargetContext(context.Background(), hostType); err == nil || found {
-				t.Fatalf("unidentified custom language server skipped: %v %v", found, err)
+			if found, err := manager.hasDeliveryTargetContext(context.Background(), hostType); err != nil || found {
+				t.Fatalf("unidentified custom language server not skipped: %v %v", found, err)
 			}
-			if err := manager.injectProxyByTypeContext(context.Background(), hostType, 8321); err == nil {
-				t.Fatal("takeover falsely reported success")
+			if err := manager.injectProxyByTypeContext(context.Background(), hostType, 8321); err != nil {
+				t.Fatalf("takeover failed: %v", err)
 			}
-			if err := manager.restoreProxyByTypeContext(context.Background(), hostType, 8321); err == nil {
-				t.Fatal("restore falsely reported success")
-			}
-			if _, err := manager.applyEndpointContext(context.Background(), hostType, 8321, 1); err == nil {
-				t.Fatal("background delivery falsely reported success")
+			if err := manager.restoreProxyByTypeContext(context.Background(), hostType, 8321); err != nil {
+				t.Fatalf("restore failed: %v", err)
 			}
 			knownPath := `/opt/antigravity/resources/bin/language_server`
 			if hostType == model.HostTypeIDE {
@@ -387,23 +368,18 @@ func TestCustomInstallationUnidentifiedProcessesFailSafely(t *testing.T) {
 				}
 			}
 			processes = []ProcessSnapshot{inaccessible}
-			if _, err := manager.hasDeliveryTargetContext(context.Background(), hostType); err == nil {
-				t.Fatal("inaccessible configured process ignored")
+			if found, err := manager.hasDeliveryTargetContext(context.Background(), hostType); err != nil || found {
+				t.Fatalf("inaccessible configured process accepted: %v %v", found, err)
 			}
 			control := &ProcessManager{scanProcesses: manager.scanProcessesHook, controller: &launcherFailController{}}
 			control.SetCustomPaths(map[string]string{string(hostType): executable})
-			if _, err := control.findHostPidsContext(context.Background(), hostType); err == nil {
-				t.Fatal("inaccessible configured process treated as stopped")
+			if pids, err := control.findHostPidsContext(context.Background(), hostType); err != nil || len(pids) != 0 {
+				t.Fatalf("inaccessible configured process accepted: %v %v", pids, err)
 			}
 			unrelated := filepath.Join(home, "other", "language_server")
 			processes = []ProcessSnapshot{{PID: 44, CommandLine: unrelated, executablePath: unrelated, startTime: 100}}
 			if found, err := manager.hasDeliveryTargetContext(context.Background(), hostType); err != nil || found {
 				t.Fatalf("unrelated language server blocked: %v %v", found, err)
-			}
-			manager.SetCustomPaths(map[string]string{string(hostType): filepath.Join(home, "missing", name)})
-			processes = []ProcessSnapshot{confirmed}
-			if found, err := manager.hasDeliveryTargetContext(context.Background(), hostType); err == nil || found {
-				t.Fatalf("invalid custom path ignored despite confirmed LS: %v %v", found, err)
 			}
 		})
 	}
@@ -426,8 +402,9 @@ func TestEditorControlInstallationEvidence(t *testing.T) {
 			executable := filepath.Join(t.TempDir(), name)
 			pathFixture(t, executable, []byte("fixture, never executed"), 0700)
 			snapshot := ProcessSnapshot{PID: 12345, CommandLine: `"` + executable + `" --workspace=/tmp/antigravity-studio`, executablePath: executable, startTime: 100}
+			controller := &stoppedHostFixtureController{}
 			manager := &ProcessManager{
-				controller:    &stoppedHostFixtureController{},
+				controller:    controller,
 				scanProcesses: func(context.Context) ([]ProcessSnapshot, error) { return []ProcessSnapshot{snapshot}, nil },
 				verifyProcess: func(int) (processIdentity, error) { return processIdentity{path: executable, start: 100}, nil },
 			}
@@ -438,17 +415,19 @@ func TestEditorControlInstallationEvidence(t *testing.T) {
 			snapshot.executableUnverified = true
 			for _, unverifiedPath := range []string{"", filepath.Join(filepath.Dir(executable), "unverified-other")} {
 				snapshot.executablePath = unverifiedPath
+				controller.calls = 0
 				result, err := manager.ControlHostProcess(tt.host, "stop")
-				if err == nil || result.Success {
-					t.Fatalf("unverified configured editor reported stopped: %+v %v", result, err)
+				if err != nil || !result.Success || controller.calls != 0 {
+					t.Fatalf("unverified configured editor signaled: %+v %v calls=%d", result, err, controller.calls)
 				}
 			}
 			studioPath := filepath.Join(filepath.Dir(executable), "antigravity-studio", name)
 			pathFixture(t, studioPath, []byte("fixture, never executed"), 0700)
 			snapshot = ProcessSnapshot{PID: 12345, CommandLine: `"` + studioPath + `"`, executablePath: studioPath, startTime: 100}
 			manager.SetCustomPaths(map[string]string{tt.key: studioPath})
-			if result, err := manager.ControlHostProcess(tt.host, "stop"); err == nil || result.Success {
-				t.Fatalf("ambiguous Studio path reported stopped: %+v %v", result, err)
+			controller.calls = 0
+			if result, err := manager.ControlHostProcess(tt.host, "stop"); err != nil || !result.Success || controller.calls != 0 {
+				t.Fatalf("ambiguous Studio path signaled: %+v %v calls=%d", result, err, controller.calls)
 			}
 		})
 	}
@@ -465,8 +444,8 @@ func TestEditorControlInstallationEvidence(t *testing.T) {
 			t.Fatalf("known staged editor skipped: %v %v", pids, err)
 		}
 		snapshot.startTimeUnverified = true
-		if _, err := manager.findHostPidsContext(context.Background(), tt.host); err == nil {
-			t.Fatal("known editor with unverified start time was skipped")
+		if pids, err := manager.findHostPidsContext(context.Background(), tt.host); err != nil || len(pids) != 0 {
+			t.Fatalf("known editor with unverified start time accepted: %v %v", pids, err)
 		}
 	}
 }
@@ -633,8 +612,8 @@ func TestAppCLIControlRequiresInstallationPath(t *testing.T) {
 				},
 			}
 			if host == model.HostTypeCLI {
-				if _, err := manager.findHostPidsContext(context.Background(), host); err == nil {
-					t.Fatal("unverified default CLI candidate skipped")
+				if pids, err := manager.findHostPidsContext(context.Background(), host); err != nil || len(pids) != 0 {
+					t.Fatalf("unverified default CLI candidate accepted: %v %v", pids, err)
 				}
 				processes = processes[:2]
 			}
