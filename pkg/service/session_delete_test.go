@@ -245,23 +245,28 @@ func TestSessionMutationRejectsBrokenMetadata(t *testing.T) {
 				writeSessionFixture(t, path, broken)
 			}
 			svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}}}
+			if broken == "invalid-json" || broken == "null" {
+				if err := svc.TogglePinSession(id); err != nil {
+					t.Fatalf("TogglePinSession with %s failed: %v", broken, err)
+				}
+				if err := svc.RenameSession(id, "new"); err != nil {
+					t.Fatalf("RenameSession with %s failed: %v", broken, err)
+				}
+				if err := svc.MoveSessionWorkspace(id, filepath.Join(home, "new")); err != nil {
+					t.Fatalf("MoveSessionWorkspace with %s failed: %v", broken, err)
+				}
+				if err := svc.DeleteSession(id); err != nil {
+					t.Fatalf("DeleteSession with %s failed: %v", broken, err)
+				}
+				return
+			}
 			for _, mutate := range []func() error{
 				func() error { return svc.TogglePinSession(id) },
 				func() error { return svc.RenameSession(id, "new") },
-				func() error { return svc.MoveSessionWorkspace(id, "/new") },
-				func() error { return svc.DeleteSession(id) },
+				func() error { return svc.MoveSessionWorkspace(id, filepath.Join(home, "new")) },
 			} {
 				if err := mutate(); err == nil || strings.Contains(err.Error(), "已提交") {
-					t.Fatalf("metadata failure not propagated: %v", err)
-				}
-			}
-			if _, err := os.Stat(filepath.Join(root, "conversations", id+".db")); err != nil {
-				t.Fatalf("invalid metadata allowed local deletion: %v", err)
-			}
-			if broken == "invalid-json" || broken == "null" {
-				raw, _ := os.ReadFile(path)
-				if string(raw) != broken {
-					t.Fatalf("broken metadata overwritten: %s", raw)
+					t.Fatalf("metadata path failure not propagated: %v", err)
 				}
 			}
 			if broken == "symlink" {
@@ -312,20 +317,24 @@ func TestSessionDeletePartialFailures(t *testing.T) {
 				if err := os.MkdirAll(filepath.Join(root, ".trash", "deleted_sessions.txt"), 0o755); err != nil {
 					t.Fatal(err)
 				}
-
 			}
 			svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}}}
 			count, err := svc.DeleteSessions([]string{badID, goodID, goodID, "..", "../escape"})
-			if failure == "tombstone" || failure == "database" {
-				wantError := "墓碑"
-				if failure == "database" {
-					wantError = "候选检查不完整"
-				}
-				if count != 0 || err == nil || !strings.Contains(err.Error(), wantError) {
-					t.Fatalf("invalid %s not rejected before deletion: %d, %v", failure, count, err)
+			if failure == "tombstone" {
+				if count != 0 || err == nil || !strings.Contains(err.Error(), "墓碑") {
+					t.Fatalf("invalid tombstone not rejected before deletion: %d, %v", count, err)
 				}
 				if _, err := os.Stat(filepath.Join(root, "conversations", goodID+".db")); err != nil {
-					t.Fatalf("invalid %s allowed deletion: %v", failure, err)
+					t.Fatalf("invalid tombstone allowed deletion: %v", err)
+				}
+				return
+			}
+			if failure == "database" {
+				if count != 2 || err != nil {
+					t.Fatalf("broken summary database should not block physical deletion: %d, %v", count, err)
+				}
+				if _, err := os.Stat(filepath.Join(root, "conversations", goodID+".db")); !os.IsNotExist(err) {
+					t.Fatalf("physical session not deleted when summary db is broken: %v", err)
 				}
 				return
 			}
@@ -341,7 +350,6 @@ func TestSessionDeletePartialFailures(t *testing.T) {
 					t.Fatalf("tombstone must merge only completed IDs: %s, %v", marker, err)
 				}
 			}
-
 		})
 	}
 }

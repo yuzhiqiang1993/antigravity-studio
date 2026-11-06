@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -13,7 +14,6 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
@@ -27,7 +27,6 @@ type SessionWorkspaceMoveResult struct {
 }
 
 // MoveSessionWorkspaceWithStatus 将会话迁移至目标工作区目录，并回写宿主物理库与索引。
-// 支持无脑正常迁移：不因运行时多宿主引用而阻断，目标目录未在宿主打开时也允许正常迁移并写回底层索引。
 func (s *StudioService) MoveSessionWorkspaceWithStatus(sessionID, newWorkspace string) (*SessionWorkspaceMoveResult, error) {
 	if !session.IsValidSessionID(sessionID) {
 		return nil, fmt.Errorf("无效会话 ID: %q", sessionID)
@@ -37,87 +36,27 @@ func (s *StudioService) MoveSessionWorkspaceWithStatus(sessionID, newWorkspace s
 		return nil, err
 	}
 
-	// 1. 物理实体歧义防御：若在多个不同的物理根目录均独立存在物理文件，则报告物理歧义
-	var physicalRoots []sessionRoot
-	for _, r := range s.sessionRoots() {
-		for _, suffix := range []string{".db", ".pb"} {
-			path := filepath.Join(r.rootDir, "conversations", sessionID+suffix)
-			if entry, err := os.Lstat(path); err == nil && !entry.IsDir() {
-				physicalRoots = append(physicalRoots, r)
-				break
-			}
-		}
-	}
-	if len(physicalRoots) > 1 {
-		return nil, fmt.Errorf("会话 %s 在多个物理根目录存在，归属有歧义", sessionID)
-	}
-
-	// 2. 元数据冲突防御：检查不同物理根目录下是否存在相互冲突或不兼容的 hostClient 显式声明
-	declaredSources := make(map[model.SessionSourceType]bool)
-	for _, r := range s.sessionRoots() {
-		metaPath := filepath.Join(r.rootDir, "brain", sessionID, "custom-meta.json")
-		if raw, readErr := os.ReadFile(metaPath); readErr == nil {
-			var meta map[string]json.RawMessage
-			if json.Unmarshal(raw, &meta) != nil || meta == nil {
-				return nil, fmt.Errorf("读取或解析会话元数据失败: %s", metaPath)
-			}
-			if clientRaw, ok := meta["hostClient"]; ok {
-				var client string
-				if json.Unmarshal(clientRaw, &client) == nil {
-					if src := declaredSessionSource(client); src != "" {
-						declaredSources[src] = true
-						if !sessionSourceCompatible(src, r.sourceType) {
-							return nil, fmt.Errorf("会话 %s 存在多个宿主引用或声明，归属有歧义", sessionID)
-						}
-					}
-				}
-			}
-		}
-	}
-	if len(declaredSources) > 1 {
-		return nil, fmt.Errorf("会话 %s 存在多个宿主引用或声明，归属有歧义", sessionID)
-	}
-
-	// 3. 定位权威物理会话根目录
-	root, _, err := s.sessionMutationTarget(sessionID)
+	roots, err := s.sessionMutationRoots(sessionID)
 	if err != nil {
-		if len(physicalRoots) == 1 {
-			root = physicalRoots[0]
-		} else {
-			matched := s.allSessionRootsFor(sessionID)
-			if len(matched) == 0 {
-				return nil, fmt.Errorf("未找到会话 %s 所属的数据目录", sessionID)
-			}
-			root = matched[0]
-		}
-	}
-
-	// 4. 匹配关联的 IDE 作用域（若存在）
-	var ideScope *host.ScopedSessionIndex
-	if root.sourceType == model.SessionSourceIDE {
-		if sc, scErr := sessionIndexScope(root); scErr == nil {
-			ideScope = &sc
-		}
-	} else if root.sourceType == model.SessionSourceStandaloneApp {
-		for _, candidate := range s.sessionRoots() {
-			if candidate.sourceType == model.SessionSourceIDE {
-				if sc, scErr := sessionIndexScope(candidate); scErr == nil {
-					ideScope = &sc
-					break
-				}
-			}
-		}
-	}
-
-	// 5. 解析目标工作区 ProjectID（尽力而为，没有也能无脑正常迁移）
-	projectID, _ := s.resolveWorkspaceProject(root.rootDir, sessionID, workspace)
-
-	// 6. 持久化到底层物理库与各宿主索引
-	if err := s.persistSessionWorkspace(root, ideScope, sessionID, workspace, projectID); err != nil {
 		return nil, err
 	}
 
-	// 7. 尽力向运行中的宿主同步状态
+	projectID, _ := s.resolveWorkspaceProject(roots[0].rootDir, sessionID, workspace)
+
+	var moveErrors []error
+	updated := 0
+	for _, root := range roots {
+		ideScope := s.findIDEScopeForRoot(root)
+		if err := s.persistSessionWorkspace(root, ideScope, sessionID, workspace, projectID); err != nil {
+			moveErrors = append(moveErrors, err)
+			continue
+		}
+		updated++
+	}
+	if updated == 0 && len(moveErrors) > 0 {
+		return nil, errors.Join(moveErrors...)
+	}
+
 	result := &SessionWorkspaceMoveResult{
 		Workspace:    workspace,
 		ProjectID:    projectID,
