@@ -12,7 +12,7 @@ import (
 // AppVersion 当前应用版本（唯一事实源）。
 //
 // 与 mygo.config.ts 中的应用版本保持一致。
-const AppVersion = "1.13.0"
+const AppVersion = "1.14.0"
 
 // BuildTime 构建时间，由构建脚本通过 -ldflags "-X ...BuildTime=..." 注入。
 //
