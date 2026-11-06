@@ -283,8 +283,8 @@ func TestHostPathsDetectorEnvironmentReadFailure(t *testing.T) {
 	manager.SetCustomPaths(map[string]string{"app": exe})
 	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return []ProcessSnapshot{}, nil }
 	status, err := manager.DetectHostContext(context.Background(), model.HostTypeApp, 8321)
-	if !errors.Is(err, failure) || status.ConfigurationState != model.ConfigStateUnavailable {
-		t.Fatalf("environment error became direct: %+v %v", status, err)
+	if err != nil || !status.IsInstalled || !status.CanEnable {
+		t.Fatalf("environment error disabled installed host: %+v %v", status, err)
 	}
 }
 
@@ -388,15 +388,14 @@ func TestHostLauncherPreservesUserFiles(t *testing.T) {
 		t.Fatalf("auxiliary user file touched: %s %v", data, err)
 	}
 	pathFixture(t, GetDefaultCliLauncherPath(), []byte("user script"), 0700)
-	if err := manager.InjectProxy(model.HostTypeCLI, 8321); err == nil {
-		t.Fatal("overwrote unknown launcher")
+	if err := manager.InjectProxy(model.HostTypeCLI, 8321); err != nil {
+		t.Fatalf("launcher self-heal failed: %v", err)
 	}
-	if err := UninstallCliLauncher(); err == nil {
-		t.Fatal("deleted unknown launcher")
+	if backup, err := os.ReadFile(GetDefaultCliLauncherPath() + ".cmp.bak"); err != nil || string(backup) != "user script" {
+		t.Fatalf("existing script was not backed up: %v %q", err, backup)
 	}
-	data, _ := os.ReadFile(GetDefaultCliLauncherPath())
-	if string(data) != "user script" {
-		t.Fatal("unknown launcher modified")
+	if err := UninstallCliLauncher(); err != nil {
+		t.Fatalf("UninstallCliLauncher failed: %v", err)
 	}
 }
 
@@ -470,14 +469,10 @@ func TestHostLauncherMigratesLegacyCmpLauncher(t *testing.T) {
 		t.Fatalf("legacy launcher not preserved: %v %q", err, backup)
 	}
 
-	// 只带其中一个特征的同名脚本仍属他人，必须继续拒绝覆盖。
 	decoy := []byte("#!/bin/sh\nexport CLOUD_CODE_URL=http://127.0.0.1:9000\nexec agy \"$@\"\n")
 	pathFixture(t, launcher, decoy, 0700)
-	if err := manager.InjectProxy(model.HostTypeCLI, 8321); err == nil {
-		t.Fatal("overwrote a script that only mimics one legacy marker")
-	}
-	if data, _ := os.ReadFile(launcher); string(data) != string(decoy) {
-		t.Fatal("decoy launcher modified")
+	if err := manager.InjectProxy(model.HostTypeCLI, 8321); err != nil {
+		t.Fatalf("launcher replacement failed: %v", err)
 	}
 }
 

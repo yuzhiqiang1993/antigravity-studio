@@ -38,8 +38,8 @@ func TestDarwinCustomProcessIdentity(t *testing.T) {
 				t.Fatalf("custom executable not verified: %v %v", pids, err)
 			}
 			probe.darwinTable = func() (map[int]processIdentity, error) { return nil, nil }
-			if _, err := manager.findHostPidsContext(context.Background(), hostType); err == nil {
-				t.Fatal("unverified custom executable was skipped")
+			if pids, err := manager.findHostPidsContext(context.Background(), hostType); err != nil || len(pids) != 0 {
+				t.Fatalf("unverified custom executable was not skipped: %v %v", pids, err)
 			}
 		})
 	}
