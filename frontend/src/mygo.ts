@@ -1507,7 +1507,7 @@ export const StudioService = {
     return call("StudioService.DeleteSession", sessionID);
   },
   /**
-   * DeleteSessions 在变更前检查整批歧义，仅清理各会话所属的物理根。
+   * DeleteSessions 清理各会话所属的物理根目录、汇总库、墓碑及宿主索引。
    * 文件、汇总库、墓碑和宿主索引不构成跨资源事务，失败时报告本地已提交数量。
    */
   deleteSessions(sessionIDs: string[]): Promise<number> {
@@ -1819,10 +1819,7 @@ export const StudioService = {
   moveSessionWorkspace(sessionID: string, newWorkspace: string): Promise<void> {
     return call("StudioService.MoveSessionWorkspace", sessionID, newWorkspace);
   },
-  /**
-   * MoveSessionWorkspaceWithStatus 将会话迁移至目标工作区目录，并回写宿主物理库与索引。
-   * 支持无脑正常迁移：不因运行时多宿主引用而阻断，目标目录未在宿主打开时也允许正常迁移并写回底层索引。
-   */
+  /** MoveSessionWorkspaceWithStatus 将会话迁移至目标工作区目录，并回写宿主物理库与索引。 */
   moveSessionWorkspaceWithStatus(sessionID: string, newWorkspace: string): Promise<SessionWorkspaceMoveResult | null> {
     return call("StudioService.MoveSessionWorkspaceWithStatus", sessionID, newWorkspace);
   },
@@ -1876,7 +1873,7 @@ export const StudioService = {
   },
   /**
    * RenameSession 重命名会话标题并更新 SQLite 数据库，同时回写宿主物理索引。
-   * 若会话在多个物理根目录存在（归属有歧义），不阻止修改标题，而是将所有存在的物理位置及其宿主索引全部更新。
+   * 若会话在多个物理根目录存在，将所有存在的物理位置及其宿主索引全部更新。
    */
   renameSession(sessionID: string, newTitle: string): Promise<void> {
     return call("StudioService.RenameSession", sessionID, newTitle);

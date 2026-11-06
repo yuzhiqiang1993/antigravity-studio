@@ -108,6 +108,11 @@ func (s *StudioService) collectSessionReferences(parentCtx ...context.Context) s
 			if err := r.readCLIHistory(ctx, filepath.Join(root.rootDir, "history.jsonl")); err != nil {
 				r.incomplete = true
 			}
+			if rows, err := s.loadAppSessionRows(filepath.Join(root.rootDir, "conversation_summaries.db")); err == nil {
+				for id := range rows {
+					r.add(id, model.SessionSourceCLI)
+				}
+			}
 		}
 	}
 	return r

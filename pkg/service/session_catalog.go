@@ -232,25 +232,31 @@ func (s *StudioService) collectSessionCandidatesWithStatus(references sessionRef
 			if err != nil {
 				incomplete = true
 			}
+		} else if root.sourceType == model.SessionSourceCLI {
+			pbPath := filepath.Join(root.rootDir, "jetbox_summaries_proto.pb")
+			if !fileExists(pbPath) {
+				pbPath = filepath.Join(root.rootDir, "agyhub_summaries_proto.pb")
+			}
+			index, _ = session.DecodeAgyHubSummariesWithStatus(pbPath)
 		}
 		var cliHistory map[string]session.CliConversation
 		if root.sourceType == model.SessionSourceCLI {
 			cliHistory = session.ReadCliHistory(filepath.Join(root.rootDir, "history.jsonl"))
 		}
-		var rows map[string]appSessionRow
-		if root.sourceType == model.SessionSourceStandaloneApp {
-			rows, err = s.loadAppSessionRows(filepath.Join(root.rootDir, "conversation_summaries.db"))
-			if err != nil {
-				incomplete = true
-			}
+		rows, err := s.loadAppSessionRows(filepath.Join(root.rootDir, "conversation_summaries.db"))
+		if err != nil && root.sourceType == model.SessionSourceStandaloneApp {
+			incomplete = true
 		}
 
 		deleted := loadDeletedSessionIDs(root.rootDir)
-		ids := make([]string, 0, len(index)+len(cliHistory))
+		ids := make([]string, 0, len(index)+len(cliHistory)+len(rows))
 		for id := range index {
 			ids = append(ids, id)
 		}
 		for id := range cliHistory {
+			ids = append(ids, id)
+		}
+		for id := range rows {
 			ids = append(ids, id)
 		}
 		physicalIDs, err := listConversationSessionIDs(filepath.Join(root.rootDir, "conversations"))
@@ -337,7 +343,7 @@ func (s *StudioService) resolveSessionCandidate(
 
 	transcriptPath := resolveTranscriptPath(brainDir)
 	hasTranscript := transcriptPath != ""
-	inIndex := candidate.index != nil || candidate.cli != nil
+	inIndex := candidate.index != nil || candidate.cli != nil || candidate.row != nil
 
 	// 幽灵行防线（对齐 CMP）：无物理库、无转录、且索引未指向有效 brain 目录时坚决丢弃。
 	if !hasPhysicalDB && !hasTranscript && !(inIndex && hasBrainDir) {
@@ -377,9 +383,14 @@ func (s *StudioService) resolveSessionCandidate(
 		return model.SessionItem{}, false, false
 	}
 
+	rowTitle := ""
+	if candidate.row != nil {
+		rowTitle = candidate.row.title
+	}
 	title := firstNonEmpty(
 		custom.Title,
 		sessionIndexTitle(candidate),
+		rowTitle,
 		transcriptMetaTitle(meta),
 		sessionRowTitle(candidate.row),
 		readTaskMarkdownTitle(brainDir),
@@ -444,12 +455,7 @@ func (s *StudioService) resolveSessionCandidate(
 
 	sourceType, hostDetail := resolveSessionSource(root, custom, id, vsCodeHelper)
 
-	isAbnormal := false
-	if root.sourceType == model.SessionSourceCLI {
-		isAbnormal = candidate.cli == nil
-	} else {
-		isAbnormal = !hasPhysicalDB && !hasTranscript
-	}
+	isAbnormal := !hasPhysicalDB && !hasTranscript
 
 	item := model.SessionItem{
 		ID:                   id,

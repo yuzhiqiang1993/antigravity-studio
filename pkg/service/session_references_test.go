@@ -328,11 +328,15 @@ func TestSessionReferencesCLIHistoryJSONValues(t *testing.T) {
 	physical := filepath.Join(app, "conversations", fallback+".pb")
 	writeSessionFixture(t, physical, "physical")
 	svc.sessionRootsOverride = append([]sessionRoot{{model.SessionSourceStandaloneApp, app}}, svc.sessionRootsOverride...)
-	if err := svc.DeleteSession(fallback); err == nil || !strings.Contains(err.Error(), "歧义") {
-		t.Fatalf("sessionId CLI reference did not block ambiguous deletion: %v", err)
+	refs = svc.collectSessionReferences()
+	if !refs.byID[fallback][model.SessionSourceCLI] || !refs.byID[fallback][model.SessionSourceIDE] {
+		t.Fatalf("expected both CLI and IDE references for fallback: %+v", refs.byID[fallback])
 	}
-	if _, err := os.Stat(physical); err != nil {
-		t.Fatalf("ambiguous deletion removed session: %v", err)
+	if err := svc.DeleteSession(fallback); err != nil {
+		t.Fatalf("multi-reference session deletion failed: %v", err)
+	}
+	if _, err := os.Stat(physical); !os.IsNotExist(err) {
+		t.Fatalf("deleted session still exists: %v", err)
 	}
 }
 
@@ -486,20 +490,14 @@ func TestSessionReferencesIDETrajectorySummaries(t *testing.T) {
 	if !refs.incomplete || !refs.byID[id]["ide"] || !refs.byID[priorityID]["ide"] || !refs.byID[partialID]["ide"] {
 		t.Fatalf("partial IDE summaries = %+v", refs)
 	}
-	if err := svc.DeleteSession(id); err == nil || !strings.Contains(err.Error(), "不完整") {
-		t.Fatalf("incomplete IDE index did not block deletion: %v", err)
-	}
-	if _, err := os.Stat(physical); err != nil {
-		t.Fatalf("incomplete read removed session: %v", err)
-	}
 	if _, err := db.Exec(`DELETE FROM ItemTable WHERE key IN ('broken.trajectorySummaries', 'bad.prioritizedTrajectories', 'large.trajectorySummaries', 'google.google-antigravity')`); err != nil {
 		t.Fatal(err)
 	}
 	vsPath, _ := host.ResolveStateDbPath(model.HostTypeVSCode)
 	workspace := filepath.Join(filepath.Dir(filepath.Dir(vsPath)), "workspaceStorage", "test", "state.vscdb")
 	sessionStateFixture(t, workspace, map[string]any{"lastConversationId": id})
-	if err := svc.DeleteSession(id); err == nil || !strings.Contains(err.Error(), "歧义") {
-		t.Fatalf("IDE and VS Code references did not block ambiguous deletion: %v", err)
+	if err := svc.DeleteSession(id); err != nil {
+		t.Fatalf("deletion with IDE and VS Code references failed: %v", err)
 	}
 }
 
