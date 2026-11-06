@@ -17,6 +17,7 @@ import type { AccountQuotaSnapshot, QuotaGroup } from '../../types';
 import { StudioTooltip } from '../../components/StudioTooltip';
 import { StudioMarqueeBorder } from '../../components/StudioMarqueeBorder';
 import { StudioCircularGauge, useAnimatedQuotaPercentage } from './StudioCircularGauge';
+import { QuotaRefreshCountdown } from './QuotaRefreshCountdown';
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from './StudioMenu';
 import { calculateAccountDiagnosis } from './displaySorter';
 import { claudeModelVersions } from './claudeModelVersions';
@@ -773,6 +774,8 @@ const CardActionButton: React.FC<{
     <button
       type="button"
       disabled={!enabled}
+      aria-label={tooltip}
+      aria-busy={playing || rotating || undefined}
       onClick={(e) => {
         events.onClick?.(e);
         onClick?.();
@@ -788,7 +791,7 @@ const CardActionButton: React.FC<{
       className={`flex ${sizeClass} items-center justify-center rounded-lg transition-all hover:bg-black/5 dark:hover:bg-white/10 active:scale-95 cursor-pointer disabled:cursor-not-allowed disabled:opacity-45`}
       style={{ color: effectiveStrokeColor }}
     >
-      <span className={rotating ? 'animate-spin' : undefined}>
+      <span className={`inline-flex ${rotating ? 'animate-spin motion-reduce:animate-none' : ''}`}>
         {animatedIconNode ?? icon}
       </span>
     </button>
@@ -921,8 +924,8 @@ const AccountCardMenu: React.FC<{
             }}
           />
           <StudioDropdownMenuItem
-            text={t('accountsRefreshThisTooltip')}
-            animation={refresh}
+            text={isRefreshing ? t('accountsRefreshingTooltip') : t('accountsRefreshThisTooltip')}
+            animation={isRefreshing ? undefined : refresh}
             leadingIcon={
               <RefreshIcon
                 size={16}
@@ -1406,9 +1409,10 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
 
       {/* 3. 底部元数据与操作栏 */}
       <div className="mt-auto flex h-[34px] w-full shrink-0 items-center justify-between">
-        <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 flex-1 items-center gap-2 pr-1">
           <StudioTooltip
             text={operationFeedback?.message ?? t('accountsLastSyncTime', { time: timeStr })}
+            className="min-w-0"
           >
             <span
               className="block truncate font-mono text-[11px] font-medium"
@@ -1417,6 +1421,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
               {operationFeedback?.message ?? timeStr}
             </span>
           </StudioTooltip>
+          {state.isDebugMode && <QuotaRefreshCountdown state={state.quotaRefreshState} isRefreshing={isRefreshingNow} />}
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
@@ -1441,7 +1446,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
           />
 
           <CardActionButton
-            animation={refreshFeedback ? undefined : refresh}
+            animation={isRefreshingNow || refreshFeedback ? undefined : refresh}
             interaction="click-replay"
             icon={refreshFeedback ? feedbackIcon(refreshFeedback) : <RefreshIcon size={14} />}
             playing={isRefreshingNow}
@@ -1450,7 +1455,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
               (isRefreshingNow ? t('accountsRefreshingTooltip') : t('accountsRefreshThisTooltip'))
             }
             enabled={!isRefreshingNow}
-            rotating={isRefreshingNow && !refresh}
+            rotating={isRefreshingNow}
             onClick={() => {
               if (!isRefreshingNow) actions.onRefresh();
             }}
@@ -1642,6 +1647,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
             </span>
           )}
         </div>
+        {state.isDebugMode && <QuotaRefreshCountdown state={state.quotaRefreshState} isRefreshing={isRefreshingNow} />}
         <span
           className="shrink-0 font-mono text-[10px] text-[var(--studio-text-muted, #94A3B8)]"
           title={t('accountsLastSyncTime', { time: timeStr })}

@@ -29,6 +29,7 @@ var (
 	MyGoEventTopology                  = mygo.NewEvent[model.TopologyEvent]("topology_event")
 	MyGoEventActiveSessions            = mygo.NewEvent[[]model.ActiveSessionNodeState]("active_sessions_event")
 	MyGoEventAccountQuotaUpdate        = mygo.NewEvent[model.QuotaUpdateEvent]("account_quota_updated")
+	MyGoEventQuotaRefreshState         = mygo.NewEvent[model.QuotaRefreshState]("quota_refresh_state")
 	MyGoEventAccountListUpdate         = mygo.NewEvent[[]model.AccountInfo]("account_list_updated")
 	MyGoEventProxyStatusChanged        = mygo.NewEvent[model.ProxyStatusEvent]("proxy_status_changed")
 	MyGoEventHostStatusChanged         = mygo.NewEvent[model.HostStatusEvent]("host_status_changed")
@@ -93,6 +94,11 @@ func (eb *EventBus) EmitTopologyEvent(event model.TopologyEvent) {
 // EmitQuotaUpdated 广播账号配额刷新与倒计时更新事件
 func (eb *EventBus) EmitQuotaUpdated(event model.QuotaUpdateEvent) {
 	_ = MyGoEventAccountQuotaUpdate.Broadcast(event)
+}
+
+// EmitQuotaRefreshState 广播刷新开始与结束，包括失败后的下一次调度时间。
+func (eb *EventBus) EmitQuotaRefreshState(state model.QuotaRefreshState) {
+	_ = MyGoEventQuotaRefreshState.Broadcast(state)
 }
 
 // EmitAccountListChanged 广播脱敏账号列表及当前凭据可用性，不修改输入账号。

@@ -1107,6 +1107,21 @@ export interface QuotaRefreshResult {
   fetchedAt: number;
 }
 
+/**
+ * QuotaRefreshState 是调度器的实时状态；时间戳为 Unix 毫秒，不触发上游请求。
+ * NextRefreshAt 为 0 表示自动刷新关闭或正在刷新；到期但尚未执行时显示等待调度。
+ */
+export interface QuotaRefreshState {
+  accountId: string;
+  isRefreshing: boolean;
+  autoRefreshEnabled: boolean;
+  isActive: boolean;
+  intervalSeconds: number;
+  nextRefreshAt: number;
+  lastAttemptAt: number;
+  lastError?: string;
+}
+
 /** QuotaUpdateEvent 账号配额刷新事件（推送至前端账号卡片配额环） */
 export interface QuotaUpdateEvent {
   account_id: string;
@@ -1705,6 +1720,10 @@ export const StudioService = {
   getProviderPresets(): Promise<ProviderPresetTemplate[]> {
     return call("StudioService.GetProviderPresets");
   },
+  /** GetQuotaRefreshStates 获取后台调度的真实倒计时和在途状态，不请求上游。 */
+  getQuotaRefreshStates(): Promise<Record<string, QuotaRefreshState>> {
+    return call("StudioService.GetQuotaRefreshStates");
+  },
   /** GetQuotas 获取所有账号配额快照 */
   getQuotas(): Promise<Record<string, AccountQuotaSnapshot>> {
     return call("StudioService.GetQuotas");
@@ -2154,6 +2173,7 @@ export const events = {
   topologyEvent: event<TopologyEvent>("topology_event"),
   activeSessionsEvent: event<ActiveSessionNodeState[]>("active_sessions_event"),
   accountQuotaUpdated: event<QuotaUpdateEvent>("account_quota_updated"),
+  quotaRefreshState: event<QuotaRefreshState>("quota_refresh_state"),
   accountListUpdated: event<AccountInfo[]>("account_list_updated"),
   proxyStatusChanged: event<ProxyStatusEvent>("proxy_status_changed"),
   hostStatusChanged: event<HostStatusEvent>("host_status_changed"),

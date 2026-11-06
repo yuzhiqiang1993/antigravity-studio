@@ -9,6 +9,7 @@
  * - `presentation/ModelQuotaUiExt.kt`      —— 配额倒计时文案
  * - `components/AccountCardUiModel.kt`     —— 卡片 UI 模型
  */
+import type { QuotaRefreshState } from '../../mygo';
 import type { SchedulingGroup } from './modelCapabilities.ts';
 import { ACCOUNT_POOL_STRATEGIES } from '../../utils/accountPoolStrategy.ts';
 export type { AccountPoolRelayStrategy } from '../../utils/accountPoolStrategy.ts';
@@ -848,6 +849,7 @@ export interface AccountOperationFeedback {
 
 export interface AccountCardState {
   isRefreshing?: boolean;
+  quotaRefreshState?: QuotaRefreshState;
   quotaRefreshFailed?: boolean;
   availabilityNowSeconds?: number;
   refreshFeedback?: AccountOperationFeedback | null;

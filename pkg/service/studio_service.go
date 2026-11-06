@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"log"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -139,13 +140,6 @@ func NewStudioServiceWithDependencies(
 		eventBus = NewEventBus()
 	}
 
-	if proxyServer != nil && proxyServer.GetInFlightRegistry() != nil {
-		reg := proxyServer.GetInFlightRegistry()
-		reg.SetBroadcaster(func(sessions []model.ActiveSessionNodeState) {
-			eventBus.Emit(EventTopology, sessions)
-		})
-	}
-
 	clientRegistry := network.NewRegistry()
 	if configStore != nil {
 		// 全局出站代理按请求动态选路：设置页保存后无需重启或重建连接池即可生效。
@@ -248,6 +242,35 @@ func NewStudioServiceWithDependencies(
 				return activeQuotaAccounts(accountStore.GetAccounts(), proxyServer.GetInFlightRegistry().GetActiveSessions())
 			},
 		)
+		quotaService.refreshStateProvider = quotaPoller.RefreshState
+	}
+
+	if proxyServer != nil && proxyServer.GetInFlightRegistry() != nil {
+		var previousActiveIDs map[string]bool
+		proxyServer.GetInFlightRegistry().SetBroadcaster(func(sessions []model.ActiveSessionNodeState) {
+			if quotaPoller != nil {
+				activeIDs := make(map[string]bool)
+				for _, account := range activeQuotaAccounts(accountStore.GetAccounts(), sessions) {
+					activeIDs[account.ID] = true
+				}
+				// 只在账号集合变化时唤醒，不跟随流式指标或退场动画刷新调度器。
+				if !maps.Equal(previousActiveIDs, activeIDs) {
+					for id := range previousActiveIDs {
+						if !activeIDs[id] {
+							quotaService.EmitQuotaRefreshState(id)
+						}
+					}
+					for id := range activeIDs {
+						if !previousActiveIDs[id] {
+							quotaService.EmitQuotaRefreshState(id)
+						}
+					}
+					previousActiveIDs = activeIDs
+					quotaPoller.Wake()
+				}
+			}
+			eventBus.Emit(EventTopology, sessions)
+		})
 	}
 
 	if proxyServer != nil && clientRegistry != nil {

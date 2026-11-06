@@ -7,6 +7,7 @@ import type {
   AccountSwitchReport,
   ProviderModelCatalogResult,
   QuotaRefreshResult,
+  QuotaRefreshState,
   UpdateCheckResult,
   UpdateDownloadState,
   OutboundProxyInspection,
@@ -178,6 +179,9 @@ export const StudioApi = {
     if (!result) throw new Error('账号接口调试未返回结果');
     return result;
   },
+
+  getQuotaRefreshStates: (): Promise<Record<string, QuotaRefreshState>> =>
+    StudioService.getQuotaRefreshStates(),
 
   getQuotas: async (): Promise<Record<string, AccountQuotaSnapshot>> => {
     const quotas = await StudioService.getQuotas();

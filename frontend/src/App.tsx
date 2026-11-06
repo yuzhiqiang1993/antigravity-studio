@@ -86,6 +86,9 @@ export default function App() {
     const cancelQuota = StudioEvents.onQuotaUpdated((event) => {
       useAccountStore.getState().applyQuotaSnapshot(event.account_id, event.quota);
     });
+    const cancelQuotaRefresh = StudioEvents.onQuotaRefreshState((state) => {
+      useAccountStore.getState().applyQuotaRefreshState(state);
+    });
 
     // 系统配置变更直接采用后端推送的最新快照
     const cancelConfig = StudioEvents.onConfigUpdated((nextConfig) => {
@@ -127,6 +130,7 @@ export default function App() {
       if (now - lastFocusTrigger < 800) return;
       lastFocusTrigger = now;
       StudioApi.syncHostAccounts().catch(() => {});
+      void useAccountStore.getState().fetchQuotaRefreshStates();
       // 先强制刷新宿主缓存（更新本地版本与安装态），再拉取总览快照，避免旧缓存覆盖强制刷新结果
       useOverviewStore
         .getState()
@@ -151,6 +155,7 @@ export default function App() {
       cancelActiveSessions();
       cancelActivityLog();
       cancelQuota();
+      cancelQuotaRefresh();
       cancelConfig();
       cancelAccountList();
       cancelHostEmails();

@@ -91,6 +91,7 @@ func (r *Refresher) refresh(ctx context.Context, account model.AccountInfo, inte
 	call := &refreshCall{done: make(chan struct{})}
 	r.inFlight[account.ID] = call
 	r.mu.Unlock()
+	r.emitRefreshState(account.ID)
 
 	call.snapshot, call.err = r.fetchAndCommit(ctx, account)
 	r.mu.Lock()
@@ -100,7 +101,45 @@ func (r *Refresher) refresh(ctx context.Context, account model.AccountInfo, inte
 	delete(r.inFlight, account.ID)
 	close(call.done)
 	r.mu.Unlock()
+	if ctx.Err() == nil {
+		r.emitRefreshState(account.ID)
+	}
 	return call.snapshot, call.err
+}
+
+// emitRefreshState 在锁外通知，接收方可安全回读最新调度状态。
+func (r *Refresher) emitRefreshState(accountID string) {
+	if broadcaster, ok := r.broadcaster.(interface{ EmitQuotaRefreshState(string) }); ok {
+		broadcaster.EmitQuotaRefreshState(accountID)
+	}
+}
+
+// RefreshState 返回真实在途任务及最近尝试的计时，失败也遵守配置间隔。
+func (r *Refresher) RefreshState(accountID string, interval time.Duration, now time.Time) model.QuotaRefreshState {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state := model.QuotaRefreshState{
+		AccountID: accountID, IsRefreshing: r.inFlight[accountID] != nil,
+		IntervalSeconds: int(interval / time.Second),
+	}
+	if last := r.completed[accountID]; last != nil {
+		state.LastAttemptAt = last.finishedAt.UnixMilli()
+		if last.err != nil {
+			state.LastError = last.err.Error()
+		}
+	} else if r.accountStore != nil {
+		if snapshot, ok := r.accountStore.GetQuotaSnapshot(accountID); ok {
+			state.LastAttemptAt = snapshot.FetchedAt
+		}
+	}
+	if !state.IsRefreshing {
+		if state.LastAttemptAt > 0 {
+			state.NextRefreshAt = state.LastAttemptAt + interval.Milliseconds()
+		} else {
+			state.NextRefreshAt = now.UnixMilli()
+		}
+	}
+	return state
 }
 
 // NextRefreshDelay 以最近完成的尝试为准；进程首次启动时参考持久化快照。

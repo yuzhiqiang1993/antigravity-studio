@@ -79,6 +79,17 @@ func (r *InFlightRegistry) SetBroadcaster(bc func([]model.ActiveSessionNodeState
 	r.broadcastPending = r.broadcasting
 }
 
+// SetBroadcasterIfUnset 为独立使用的广播器补齐出口，不覆盖组合根装配的业务通知。
+func (r *InFlightRegistry) SetBroadcasterIfUnset(bc func([]model.ActiveSessionNodeState)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.onBroadcast == nil {
+		r.onBroadcast = bc
+		r.lastBroadcast = nil
+		r.broadcastPending = r.broadcasting
+	}
+}
+
 // SetQuotaResolver 注入动态配额解析器，使在途会话快照与账号配额更新保持实时强同步。
 func (r *InFlightRegistry) SetQuotaResolver(resolver QuotaResolverFunc) {
 	r.mu.Lock()

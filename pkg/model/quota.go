@@ -85,6 +85,19 @@ type QuotaRefreshResult struct {
 	FetchedAt   int64   `json:"fetchedAt"`
 }
 
+// QuotaRefreshState 是调度器的实时状态；时间戳为 Unix 毫秒，不触发上游请求。
+// NextRefreshAt 为 0 表示自动刷新关闭或正在刷新；到期但尚未执行时显示等待调度。
+type QuotaRefreshState struct {
+	AccountID          string `json:"accountId"`
+	IsRefreshing       bool   `json:"isRefreshing"`
+	AutoRefreshEnabled bool   `json:"autoRefreshEnabled"`
+	IsActive           bool   `json:"isActive"`
+	IntervalSeconds    int    `json:"intervalSeconds"`
+	NextRefreshAt      int64  `json:"nextRefreshAt"`
+	LastAttemptAt      int64  `json:"lastAttemptAt"`
+	LastError          string `json:"lastError,omitempty"`
+}
+
 // ModelQuotaInfo 单个模型或模型族的配额槽位
 type ModelQuotaInfo struct {
 	ID                    string      `json:"id"`

@@ -1,6 +1,6 @@
 import { events } from '../mygo';
 import type { TopologyEvent, ActivityLog, AccountInfo } from '../types';
-import type { AccountWakeProgress, QuotaUpdateEvent, UpdateCheckResult } from '../mygo';
+import type { AccountWakeProgress, QuotaRefreshState, QuotaUpdateEvent, UpdateCheckResult } from '../mygo';
 
 export type EventCallback<T = any> = (data: T) => void;
 
@@ -57,6 +57,15 @@ export const StudioEvents = {
       return () => {};
     } catch (e) {
       console.warn('[Events] Failed to bind accountQuotaUpdated:', e);
+      return () => {};
+    }
+  },
+
+  onQuotaRefreshState: (callback: EventCallback<QuotaRefreshState>): (() => void) => {
+    try {
+      return events.quotaRefreshState.on(callback);
+    } catch (e) {
+      console.warn('[Events] Failed to bind quotaRefreshState:', e);
       return () => {};
     }
   },

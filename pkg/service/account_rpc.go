@@ -824,6 +824,14 @@ func (s *StudioService) GetQuotas() map[string]model.AccountQuotaSnapshot {
 	return s.accountStore.GetQuotas()
 }
 
+// GetQuotaRefreshStates 获取后台调度的真实倒计时和在途状态，不请求上游。
+func (s *StudioService) GetQuotaRefreshStates() map[string]model.QuotaRefreshState {
+	if s.quotaPoller == nil {
+		return map[string]model.QuotaRefreshState{}
+	}
+	return s.quotaPoller.RefreshStates()
+}
+
 // RefreshQuotas 向 Google 官方上游真实拉取所有账号的最新配额。
 func (s *StudioService) RefreshQuotas() (map[string]model.QuotaRefreshResult, error) {
 	return s.quotaService.RefreshAll(s.operationContext())

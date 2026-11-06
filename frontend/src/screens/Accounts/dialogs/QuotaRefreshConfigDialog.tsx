@@ -62,7 +62,7 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
   const { t } = useTranslation();
   const [enabled, setEnabled] = useState(initialEnabled);
   const [activeSeconds, setActiveSeconds] = useState(initialActive || 60);
-  const [bgSeconds, setBgSeconds] = useState(initialBg === 600 ? 1800 : (initialBg || 1800));
+  const [bgSeconds, setBgSeconds] = useState(initialBg > 0 ? initialBg : 1800);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
 
@@ -73,7 +73,7 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
     if (!open || savingRef.current) return;
     setEnabled(initialEnabled);
     setActiveSeconds(initialActive || 60);
-    setBgSeconds(initialBg === 600 ? 1800 : (initialBg || 1800));
+    setBgSeconds(initialBg > 0 ? initialBg : 1800);
   }, [open, initialEnabled, initialActive, initialBg]);
 
   if (!open) return null;

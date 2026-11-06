@@ -133,7 +133,7 @@ func (s *ConfigStore) load() error {
 		cfg.GoProxyPort = model.DefaultGoProxyPort
 		migrated = true
 	}
-	if cfg.QuotaBackgroundIntervalSeconds == 0 || cfg.QuotaBackgroundIntervalSeconds == 600 {
+	if cfg.QuotaBackgroundIntervalSeconds <= 0 {
 		cfg.QuotaBackgroundIntervalSeconds = 1800
 		migrated = true
 	}

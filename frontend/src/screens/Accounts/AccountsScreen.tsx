@@ -120,6 +120,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   // 5. 正在刷新的账号 ID 集合与全局刷新状态
   const refreshingAccountIds = useAccountStore((state) => state.refreshingAccountIds);
   const isRefreshingAll = useAccountStore((state) => state.isRefreshingAll);
+  const quotaRefreshStates = useAccountStore((state) => state.quotaRefreshStates);
 
   // 6. 已提交配置读取共享 store；排除列表内容未变时保持引用，避免重复查询候选账号。
   const configRevision = useModelStore((state) => state.config?.config_revision ?? null);
@@ -143,6 +144,11 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const quotaAutoRefreshEnabled = useModelStore((state) => state.config?.quota_auto_refresh_enabled ?? true);
   const quotaActiveIntervalSeconds = useModelStore((state) => state.config?.quota_active_interval_seconds ?? 60);
   const quotaBackgroundIntervalSeconds = useModelStore((state) => state.config?.quota_background_interval_seconds ?? 1800);
+
+  useEffect(() => {
+    // Only reads backend scheduling state; never starts an upstream quota fetch.
+    void useAccountStore.getState().fetchQuotaRefreshStates();
+  }, [accounts, quotaAutoRefreshEnabled, quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds]);
 
   // 8. 宿主状态与在途会话（真实运行态）
   const hosts = useOverviewStore((state) => state.hosts);
@@ -868,7 +874,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           >
           {renderedAccounts.map((acc) => {
             const snap = quotas[acc.id] || null;
-            const isSingleRefreshing = refreshingAccountIds.has(acc.id) || isRefreshingAll;
+            const isSingleRefreshing = quotaRefreshStates[acc.id]?.isRefreshing ?? refreshingAccountIds.has(acc.id);
 
             const cardUiModel = toUiModel(acc);
             const anomaly = resolveAccountAnomaly(cardUiModel, snap, s);
@@ -923,6 +929,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
             const cardState: AccountCardState = {
               isRefreshing: isSingleRefreshing,
+              quotaRefreshState: quotaRefreshStates[acc.id],
               quotaRefreshFailed: quotaRefreshFailures[acc.id] !== undefined &&
                 (!snap || snap.fetchedAt <= quotaRefreshFailures[acc.id]),
               availabilityNowSeconds,

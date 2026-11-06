@@ -17,16 +17,18 @@ import (
 
 // QuotaService 组装手动刷新结果，并协调成功提交后的配额事件副作用。
 type QuotaService struct {
-	eventMu      sync.Mutex
-	refreshMu    sync.Mutex
-	refreshAll   *quotaRefreshBatch
-	refreshCalls map[string]*quotaRefreshCall
-	manualSlots  chan struct{}
-	accountStore *store.AccountStore
-	refresher    *quota.Refresher
-	proxyServer  *proxy.Server
-	accountPool  *pool.AccountPool
-	eventBus     *EventBus
+	eventMu              sync.Mutex
+	refreshStateMu       sync.Mutex
+	refreshMu            sync.Mutex
+	refreshAll           *quotaRefreshBatch
+	refreshCalls         map[string]*quotaRefreshCall
+	manualSlots          chan struct{}
+	accountStore         *store.AccountStore
+	refresher            *quota.Refresher
+	proxyServer          *proxy.Server
+	accountPool          *pool.AccountPool
+	eventBus             *EventBus
+	refreshStateProvider func(string) model.QuotaRefreshState
 }
 
 type quotaRefreshCall struct {
@@ -226,6 +228,15 @@ func (s *QuotaService) RefreshAccountSince(ctx context.Context, accountID string
 		return nil, fmt.Errorf("account not found: %s", accountID)
 	}
 	return s.refresher.RefreshAccountSince(ctx, *latest, since)
+}
+
+// EmitQuotaRefreshState 发布手动、自动及按需刷新共用的真实任务状态。
+func (s *QuotaService) EmitQuotaRefreshState(accountID string) {
+	s.refreshStateMu.Lock()
+	defer s.refreshStateMu.Unlock()
+	if s.eventBus != nil && s.refreshStateProvider != nil {
+		s.eventBus.EmitQuotaRefreshState(s.refreshStateProvider(accountID))
+	}
 }
 
 // EmitQuotaUpdated 串行执行配额提交后的业务副作用，确保每个事件的顺序稳定。
