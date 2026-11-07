@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"math"
 	"net/http"
 	"slices"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 func TestInFlightBroadcastSerializesReentryAndConcurrentTriggers(t *testing.T) {
@@ -162,4 +164,59 @@ func TestInFlightBroadcastRetirementStepsAndReappearance(t *testing.T) {
 			t.Fatal("broadcast after close")
 		}
 	})
+}
+
+func TestResolveQuotaBadgeTextFormatting(t *testing.T) {
+	accountStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gemini := "gemini"
+	if err := accountStore.SaveQuotaSnapshot("acc-1", model.AccountQuotaSnapshot{
+		AccountID: "acc-1",
+		Groups: []model.QuotaGroup{
+			{
+				ID:     "gemini",
+				Family: gemini,
+				Buckets: []model.ModelQuotaInfo{
+					{ID: "gemini-5h", Family: &gemini, Window: model.QuotaWindowFiveHour, RemainingFraction: 0.99997, Percentage: 100},
+					{ID: "gemini-weekly", Family: &gemini, Window: model.QuotaWindowWeekly, RemainingFraction: 1, Percentage: 100},
+				},
+			},
+			{
+				ID:     model.QuotaGroupGeminiArgon,
+				Family: gemini,
+				Buckets: []model.ModelQuotaInfo{
+					{ID: "gemini-argon-wtu-weekly", Family: &gemini, Window: model.QuotaWindowWeekly, RemainingFraction: 0.44284213, Percentage: 44},
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := &Server{accountStore: accountStore}
+	if got := srv.resolveQuotaBadgeText("acc-1", "", "gemini-3.8-flash"); got != "5h 99.99%" {
+		t.Fatalf("gemini badge = %q, want 5h 99.99%%", got)
+	}
+	if got := srv.resolveQuotaBadgeText("acc-1", "", "gemini-4-argon-high"); got != "周 44.28%" {
+		t.Fatalf("argon badge = %q, want 周 44.28%%", got)
+	}
+
+	for _, tc := range []struct {
+		q    model.ModelQuotaInfo
+		want string
+		ok   bool
+	}{
+		{model.ModelQuotaInfo{RemainingFraction: 1}, "100%", true},
+		{model.ModelQuotaInfo{RemainingFraction: 0.00003}, "0.01%", true},
+		{model.ModelQuotaInfo{RemainingFraction: 0}, "0%", true},
+		{model.ModelQuotaInfo{RemainingFraction: 0.8, IsExhausted: true}, "0%", true},
+		{model.ModelQuotaInfo{RemainingFraction: math.NaN()}, "", false},
+	} {
+		got, ok := formatQuotaBadgePercent(&tc.q)
+		if ok != tc.ok || got != tc.want {
+			t.Fatalf("formatQuotaBadgePercent(%+v) = (%q, %v), want (%q, %v)", tc.q, got, ok, tc.want, tc.ok)
+		}
+	}
 }

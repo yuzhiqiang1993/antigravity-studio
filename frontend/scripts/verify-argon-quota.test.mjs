@@ -5,7 +5,13 @@ import ts from 'typescript';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { argonQuotaDisplay, standardQuotaGroups } from '../src/screens/Accounts/argonQuota.ts';
-import { aggregateFamilyQuota, calculatePoolQuotaSummaries, normalizedDisplayGroups } from '../src/screens/Accounts/types.ts';
+import {
+  aggregateFamilyQuota,
+  calculatePoolQuotaSummaries,
+  formatQuotaPercent,
+  normalizedDisplayGroups,
+  resolveQuotaPercent,
+} from '../src/screens/Accounts/types.ts';
 import { calculateAccountDiagnosis } from '../src/screens/Accounts/displaySorter.ts';
 import { familyQuotaBuckets, lowestQuota } from '../src/screens/Accounts/quotaBuckets.ts';
 import { relayAccountWeeklyPercentAcrossFamilies } from '../src/screens/Accounts/dialogs/accountPoolRelayLogic.ts';
@@ -187,7 +193,7 @@ test('池汇总分别统计独立 Argon 与共享账号，不重复计入 Gemini
   const accounts = Object.keys(quotas).map((id) => ({ id }));
   const summaries = calculatePoolQuotaSummaries(accounts, quotas, new Set(['excluded']));
   const result = summaries.find((summary) => summary.family === 'gemini-argon');
-  assert.deepEqual(result.weekly, { remainingSum: 175, validAccounts: 2, exhaustedAccounts: 0, overallPercentage: 88 });
+  assert.deepEqual(result.weekly, { remainingSum: 175, validAccounts: 2, exhaustedAccounts: 0, overallPercentage: 87.5 });
   assert.equal(result.sharedAccounts, 1);
   assert.equal(result.fiveHour, null);
   assert.equal(result.effectiveCapacity, null);
@@ -224,9 +230,10 @@ assert.ok(blockInitializer, 'Argon display component exists');
 const blockCode = ts.transpileModule(`const Component = ${blockInitializer.getText(cardAST)};`, {
   compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ESNext },
 }).outputText;
-const Row = new Function('React', 'useTranslation', 'quotaColorVar', 'resetDisplayText', 'useAnimatedQuotaPercentage', 'StudioCircularGauge', `${blockCode}; return Component;`)(
+const Row = new Function('React', 'useTranslation', 'quotaColorVar', 'formatQuotaPercent', 'resetDisplayText', 'useAnimatedQuotaPercentage', 'StudioCircularGauge', `${blockCode}; return Component;`)(
   React, () => ({ t: (key) => key === 'accountsQuotaUnknown' ? '额度待确认' : key, s: {} }),
   (pct) => pct <= 0 ? 'red' : 'green',
+  formatQuotaPercent,
   () => ['重置倒计时', '10/30 09:53'],
   (pct) => pct,
   (props) => React.createElement('svg', { 'data-quota': props.percentage, 'data-color': props.barColor }),
@@ -249,7 +256,7 @@ test('无额度显示待确认而非 0%，不残留重置时间；有无额度�
       assert.match(html, /data-color="var\(--studio-text-muted, #64748B\)"/);
       assert.doesNotMatch(html, /重置倒计时|10\/30/);
     } else {
-      assert.match(html, /77%/);
+      assert.match(html, /77\.00%/);
       assert.match(html, /重置倒计时/);
       assert.doesNotMatch(html, /暂不可用/);
     }
@@ -273,4 +280,33 @@ test('无权限证据不猜测；错误和禁止快照不展示旧 Argon 额度'
   assert.equal(argonQuotaDisplay({ models: [], groups: [] }), null);
   assert.equal(argonQuotaDisplay({ groups: [argon], isError: true }), null);
   assert.equal(argonQuotaDisplay({ models: [enabled], isForbidden: true }), null);
+});
+
+test('两位小数精度规范：真满额与真耗尽简写整数，非满非空钳制 [0.01, 99.99] 且池聚合消除二次取整', () => {
+  assert.equal(formatQuotaPercent(resolveQuotaPercent({ remainingFraction: 1, percentage: 100, isExhausted: false })), '100');
+  assert.equal(formatQuotaPercent(resolveQuotaPercent({ remainingFraction: 0.9999763, percentage: 100, isExhausted: false })), '99.99');
+  assert.equal(formatQuotaPercent(resolveQuotaPercent({ remainingFraction: 0.9479719, percentage: 95, isExhausted: false })), '94.80');
+  assert.equal(formatQuotaPercent(resolveQuotaPercent({ remainingFraction: 0.00003, percentage: 0, isExhausted: false })), '0.01');
+  assert.equal(formatQuotaPercent(resolveQuotaPercent({ remainingFraction: 0, percentage: 0, isExhausted: true })), '0');
+
+  const slot = (remainingFraction, percentage) => ({
+    models: [enabled],
+    groups: [standard, { ...argon, buckets: [{
+      id: 'gemini-argon-weekly', family: 'gemini', window: 'weekly',
+      remainingFraction, percentage, resetTimeEpochSeconds: now + 3600, isExhausted: remainingFraction <= 0,
+    }] }],
+  });
+  const summaries = calculatePoolQuotaSummaries(
+    [{ id: 'lowPos' }, { id: 'nearlyFull' }, { id: 'expired', status: 'EXPIRED' }],
+    {
+      lowPos: slot(0.003, 0),
+      nearlyFull: slot(0.99997, 100),
+      expired: slot(1, 100),
+    },
+    new Set()
+  );
+  const argonPool = summaries.find((s) => s.family === 'gemini-argon');
+  assert.equal(argonPool.weekly.validAccounts, 2);
+  assert.equal(argonPool.weekly.exhaustedAccounts, 0);
+  assert.equal(formatQuotaPercent(argonPool.weekly.overallPercentage), '50.15');
 });

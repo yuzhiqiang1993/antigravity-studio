@@ -1,6 +1,8 @@
 import React from 'react';
 import type { AccountQuotaSnapshot } from '../../../types';
-import { argonQuotaDisplay } from '../argonQuota';
+import { argonQuotaDisplay, standardQuotaGroups } from '../argonQuota';
+import { familyQuotaBuckets, lowestQuota } from '../quotaBuckets';
+import { formatQuotaPercent, isQuotaTrulyExhausted, resolveQuotaPercent } from '../types';
 export {
   type WakeModelOption,
 } from './accountWakeDefaults';
@@ -207,10 +209,11 @@ export function resolveArgonWeeklyInfo(
     const weekly = argon.weekly;
     if (!weekly) return null;
     const cd = formatWeeklyCountdown(weekly.resetTimeEpochSeconds, nowEpochSeconds);
-    const pct = weekly.percentage ?? 0;
-    const pctText = `${Math.round(pct)}%`;
+    const exhausted = isQuotaTrulyExhausted(weekly);
+    const pct = resolveQuotaPercent(weekly);
+    const pctText = `${formatQuotaPercent(pct)}%`;
     let displayText = pctText;
-    if (weekly.isExhausted) {
+    if (exhausted) {
       displayText = cd ? `${exhaustedLabel} · ${cd}` : exhaustedLabel;
     } else if (cd) {
       displayText = `${pctText} · ${cd}`;
@@ -221,23 +224,25 @@ export function resolveArgonWeeklyInfo(
       percentage: pct,
       countdown: cd,
       displayText,
-      isExhausted: weekly.isExhausted,
+      isExhausted: exhausted,
     };
   }
 
   if (argon.state === 'shared') {
-    const groups = snapshot.groups || [];
-    const geminiGroup = groups.find((g) => (g.family || '').toLowerCase() === 'gemini');
+    const stdGroups = standardQuotaGroups(snapshot.groups || []);
     const weekly =
-      geminiGroup?.buckets?.find((b) => b.window === 'weekly') ??
-      (snapshot.models || []).find(
-        (m) => (m.family || '').toLowerCase() === 'gemini' && m.window === 'weekly'
+      lowestQuota(familyQuotaBuckets(stdGroups, 'gemini', 'weekly')) ??
+      lowestQuota(
+        (snapshot.models || []).filter(
+          (m) => !m.disabled && (m.family || '').toLowerCase() === 'gemini' && m.window === 'weekly'
+        )
       );
     const cd = weekly ? formatWeeklyCountdown(weekly.resetTimeEpochSeconds, nowEpochSeconds) : null;
-    const pct = weekly?.percentage;
-    const pctText = pct != null ? `${Math.round(pct)}%` : '';
+    const exhausted = isQuotaTrulyExhausted(weekly);
+    const pct = weekly ? resolveQuotaPercent(weekly) : undefined;
+    const pctText = pct != null ? `${formatQuotaPercent(pct)}%` : '';
     let displayText = sharedLabel;
-    if (weekly?.isExhausted) {
+    if (exhausted) {
       displayText = `${sharedLabel} · ${exhaustedLabel}`;
     } else if (pctText) {
       displayText = `${sharedLabel} · ${pctText}`;
@@ -248,7 +253,7 @@ export function resolveArgonWeeklyInfo(
       percentage: pct,
       countdown: cd,
       displayText,
-      isExhausted: weekly?.isExhausted,
+      isExhausted: exhausted,
     };
   }
 

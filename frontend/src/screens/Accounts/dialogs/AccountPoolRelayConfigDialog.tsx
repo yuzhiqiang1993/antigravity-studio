@@ -11,6 +11,7 @@ import {
   DEFAULT_CANDIDATE_MIN_PERCENT,
   DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
   PRESET_CANDIDATE_MIN_PERCENTS,
+  formatQuotaPercent,
   maskEmail,
   isClaudeEligibleAccount,
 } from '../types';
@@ -679,14 +680,14 @@ const QuotaPill: React.FC<{ label: string; percent: number | null }> = ({ label,
           : 'var(--md-sys-color-error, #B91C1C)';
   return (
     <span
-      className="shrink-0 rounded border px-1.5 py-px font-mono text-[10px]"
+      className="shrink-0 rounded border px-1.5 py-px font-mono text-[10px] tabular-nums"
       style={{
         color,
         borderColor: 'color-mix(in srgb, currentColor 30%, transparent)',
         backgroundColor: 'color-mix(in srgb, currentColor 8%, transparent)',
       }}
     >
-      {label}: {percent == null ? '--' : `${percent}%`}
+      {label}: {percent == null ? '--' : `${formatQuotaPercent(percent)}%`}
     </span>
   );
 };

@@ -119,7 +119,7 @@ export function useAnimatedQuotaPercentage(target: number, duration: number = 40
     const step = (now: number) => {
       const t = Math.min((now - start) / duration, 1);
       const eased = 1 - Math.pow(1 - t, 3);
-      fromRef.current = Math.round(from + diff * eased);
+      fromRef.current = Math.round((from + diff * eased) * 100) / 100;
       setVal(fromRef.current);
       if (t < 1) {
         rafRef.current = requestAnimationFrame(step);

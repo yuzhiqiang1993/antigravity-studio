@@ -17,6 +17,7 @@ import {
   PRESET_CANDIDATE_MIN_PERCENTS,
   DEFAULT_CANDIDATE_MIN_PERCENT,
   calculatePoolQuotaSummaries,
+  formatQuotaPercent,
   quotaColorVar,
   type AccountModelTab,
   type PoolFamilyQuotaSummary,
@@ -250,7 +251,7 @@ const PoolWindowCompactIndicator: React.FC<{
         {label}
       </span>
       <span
-        className="font-mono text-[13px] font-bold"
+        className="font-mono text-[13px] font-bold tabular-nums"
         style={{
           color:
             quota != null
@@ -258,7 +259,7 @@ const PoolWindowCompactIndicator: React.FC<{
               : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 40%, transparent)',
         }}
       >
-        {quota != null ? `${percent}%` : '--'}
+        {quota != null ? `${formatQuotaPercent(percent)}%` : '--'}
       </span>
     </div>
   );
@@ -396,12 +397,12 @@ const PoolQuotaRunway: React.FC<{
               {label}
             </span>
             <span
-              className="font-mono text-[13px] font-bold"
+              className="font-mono text-[13px] font-bold tabular-nums"
               style={{
                 color: quota ? quotaColorVar(quota.overallPercentage) : 'var(--studio-text-muted, #64748B)',
               }}
             >
-              {quota ? `${quota.overallPercentage}%` : '--'}
+              {quota ? `${formatQuotaPercent(quota.overallPercentage)}%` : '--'}
             </span>
           </div>
           <div

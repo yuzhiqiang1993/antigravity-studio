@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -826,7 +827,7 @@ func (s *Server) recoverFromUnauthorized(ctx context.Context, current *model.Acc
 	return nil, false
 }
 
-// resolveQuotaBadgeText 从账号配额快照中提取目标模型族的 5h 剩余百分比徽章。
+// resolveQuotaBadgeText 从账号配额快照中提取目标模型（含 Argon 独立/共享池）的剩余百分比徽章。
 // 支持 accountID 与 accountEmail 双向查找，确保账号标识不完整时仍能命中配额。
 func (s *Server) resolveQuotaBadgeText(accountID, accountEmail, modelID string) string {
 	if s.accountStore == nil {
@@ -848,12 +849,41 @@ func (s *Server) resolveQuotaBadgeText(accountID, accountEmail, modelID string) 
 	if !ok {
 		return ""
 	}
-	family := pool.ResolveModelFamily(modelID)
-	_, fiveHour := pool.ExtractFamilyQuotaInfo(&snap, family)
-	if fiveHour != nil {
-		return fmt.Sprintf("5h %d%%", fiveHour.Percentage)
+	family := pool.ResolveQuotaFamily(modelID)
+	weekly, fiveHour := pool.ExtractFamilyQuotaInfo(&snap, family)
+	if pctText, ok := formatQuotaBadgePercent(fiveHour); ok {
+		return "5h " + pctText
+	}
+	if pctText, ok := formatQuotaBadgePercent(weekly); ok {
+		return "周 " + pctText
 	}
 	return ""
+}
+
+func formatQuotaBadgePercent(q *model.ModelQuotaInfo) (string, bool) {
+	if q == nil || q.Disabled {
+		return "", false
+	}
+	if q.IsExhausted {
+		return "0%", true
+	}
+	frac := q.RemainingFraction
+	if math.IsNaN(frac) || math.IsInf(frac, 0) || frac < 0 || frac > 1 {
+		return "", false
+	}
+	if frac <= 0 {
+		return "0%", true
+	}
+	if frac >= 1 {
+		return "100%", true
+	}
+	pct := math.Round(frac*10000) / 100
+	if pct < 0.01 {
+		pct = 0.01
+	} else if pct > 99.99 {
+		pct = 99.99
+	}
+	return fmt.Sprintf("%.2f%%", pct), true
 }
 
 func officialUpstreamURL(r *http.Request, cleanPath string) string {
