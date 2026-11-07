@@ -53,7 +53,7 @@ export function resolveHostVisibleSubagentCandidates(
 
   for (const binding of enabledBindings as ProviderModelBinding[]) {
     const provider = providersById.get(binding.provider_config_id);
-    if (!provider) continue;
+    if (!provider || provider.enabled === false) continue;
     for (const variant of enabledVariants) {
       if ((variant.binding_id ?? '') !== binding.binding_id) continue;
       candidates.push({

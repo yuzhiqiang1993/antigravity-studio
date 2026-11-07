@@ -192,3 +192,61 @@ func TestBuildModifiedCatalogAvoidsOfficialRuntimeModelSlots(t *testing.T) {
 		t.Fatalf("BYOK runtime slots collided with official slots: low=%q high=%q", lowSlot, highSlot)
 	}
 }
+
+func TestSubagentPolicyPreservesOfficialTieredModelIDsAndParsesNumericThinkingLevel(t *testing.T) {
+	const rawCatalog = `{"response":{
+		"models":{
+			"gemini-3.5-flash-lite":{"model":"MODEL_PLACEHOLDER_M301","displayName":"Gemini 3.5 Flash Lite","supportsThinking":true,"thinkingLevel":1},
+			"gemini-4-argon-medium":{"model":"MODEL_PLACEHOLDER_M418","displayName":"Gemini 4 Argon (Medium)","supportsThinking":true,"thinkingLevel":2},
+			"gemini-3.8-flash-high":{"model":"MODEL_PLACEHOLDER_M318","displayName":"Gemini 3.8 Flash (High)","supportsThinking":true,"thinkingLevel":3}
+		},
+		"tieredModelIds":{
+			"flashLite":["gemini-3.5-flash-lite"],
+			"flash":["gemini-3.8-flash-high"],
+			"pro":["gemini-3.8-flash-high"]
+		}
+	}}`
+
+	snapshot, err := ParseCatalogSnapshot(rawCatalog)
+	if err != nil {
+		t.Fatalf("ParseCatalogSnapshot: %v", err)
+	}
+	wantLevels := map[string]string{
+		"gemini-3.5-flash-lite": "Low",
+		"gemini-4-argon-medium": "Medium",
+		"gemini-3.8-flash-high": "High",
+	}
+	for _, m := range snapshot.Models {
+		want, ok := wantLevels[m.CatalogModelID]
+		if !ok {
+			continue
+		}
+		if !m.SupportsReasoning || m.ReasoningProfile == nil || m.ReasoningProfile.Level == nil || *m.ReasoningProfile.Level != want {
+			t.Fatalf("model %s reasoning profile = %+v (supports=%v), want level %q",
+				m.CatalogModelID, m.ReasoningProfile, m.SupportsReasoning, want)
+		}
+	}
+
+	target := "gemini-3.8-flash-high"
+	cfg := model.AppConfig{
+		SubagentModelPolicy: model.SubagentModelPolicy{
+			Mode:    model.SubagentModelModeCustom,
+			ModelID: &target,
+		},
+	}
+	modified, err := BuildModifiedCatalog(rawCatalog, &cfg, 8321)
+	if err != nil {
+		t.Fatalf("BuildModifiedCatalog: %v", err)
+	}
+	var decoded struct {
+		Response struct {
+			TieredModelIDs map[string][]string `json:"tieredModelIds"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal([]byte(modified), &decoded); err != nil {
+		t.Fatalf("decode modified catalog: %v", err)
+	}
+	if !reflect.DeepEqual(decoded.Response.TieredModelIDs["flashLite"], []string{"gemini-3.5-flash-lite"}) {
+		t.Fatalf("flashLite tier polluted by SubagentModelPolicy: %+v", decoded.Response.TieredModelIDs)
+	}
+}

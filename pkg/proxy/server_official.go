@@ -36,27 +36,16 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	explicitModelID := extractExplicitModelID(bodyBytes, cleanPath)
+	origExplicitModelID := extractExplicitModelID(bodyBytes, cleanPath)
+	explicitModelID := origExplicitModelID
 
-	// 若请求显式指定了已配置的 BYOK 自定义模型变体，转交 BYOK 转发链路处理
 	var requestCfg model.AppConfig
 	if s.configStore != nil {
 		requestCfg = s.configStore.Get()
 	}
 	relayDisabledForRequest := s.configStore != nil && !requestCfg.AccountPoolRelayConfig.Enabled
-	if s.configStore != nil && explicitModelID != "" {
-		if _, ok := ResolveBYOKRouteWithIntent(requestCfg, explicitModelID, RequestWantsImageOutput(bodyBytes), s.officialRuntimeModelIDs()); ok {
-			r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
-			s.handleChatCompletions(w, r)
-			return
-		}
-	}
 
 	isAiChat := IsAiChatOrCompletionPath(cleanPath, explicitModelID != "")
-	modelID := explicitModelID
-	if modelID == "" && isAiChat {
-		modelID = "gemini-2.5-pro"
-	}
 	sessionID := ExtractSessionID(r, bodyBytes)
 	clientSource := DetectClientSource(r, sessionID)
 	isSubagent := DetectIsSubagent(r, sessionID, bodyBytes)
@@ -69,6 +58,41 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	compressionState := DetectContextCompressionState(bodyBytes)
+	isAuxTask := IsAuxiliaryTask(compressionState) || isBackgroundNonAgentRequest(bodyBytes)
+
+	if s.configStore != nil && isAiChat && !isAuxTask {
+		if isSubagent {
+			if decision := s.resolveSubagentPolicyDecision(requestCfg, explicitModelID, parentSessionID); decision.Applied {
+				rewrittenBody, rewrittenPath := rewriteSubagentRequest(
+					bodyBytes, r.URL.Path, decision.TargetModelID, decision.BYOKRoute != nil, decision.OfficialModel,
+				)
+				bodyBytes = rewrittenBody
+				if rewrittenPath != r.URL.Path {
+					r.URL.Path = rewrittenPath
+					cleanPath = NormalizeProxyPath(r.URL.Path)
+				}
+				explicitModelID = decision.TargetModelID
+				r = withOriginalRequestedModel(r, origExplicitModelID)
+			}
+		} else if sessionID != "" && explicitModelID != "" {
+			s.mainSessionModels.Record(sessionID, explicitModelID)
+		}
+	}
+
+	// 若生效模型命中已配置的 BYOK 自定义模型变体，转交 BYOK 转发链路处理
+	if s.configStore != nil && explicitModelID != "" {
+		if _, ok := ResolveBYOKRouteWithIntent(requestCfg, explicitModelID, RequestWantsImageOutput(bodyBytes), s.officialRuntimeModelIDs()); ok {
+			r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+			s.handleChatCompletions(w, r)
+			return
+		}
+	}
+
+	modelID := explicitModelID
+	if modelID == "" && isAiChat {
+		modelID = "gemini-2.5-pro"
+	}
+
 	dCtx := model.AccountDecisionContext{
 		ModelID:         modelID,
 		SessionID:       sessionID,
@@ -96,7 +120,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		dCtx.ActiveHostIDs = s.resolveActiveHostIDs()
 	}
 	attribution := model.SessionAttribution{
-		RequestedModelID: explicitModelID,
+		RequestedModelID: originalRequestedModelFromRequest(r, origExplicitModelID),
 		HostAccountEmail: dCtx.HostAccountEmail,
 	}
 	wireUpstreamModelID := outgoingModelID(bodyBytes, cleanPath)

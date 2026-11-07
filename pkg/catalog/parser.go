@@ -104,7 +104,7 @@ func ParseCatalogSnapshot(body string) (model.OfficialCatalogSnapshot, error) {
 
 		thinkingBudget := itemInt(item, "thinkingBudget")
 		minThinkingBudget := itemInt(item, "minThinkingBudget")
-		reasoningLevel := parseReasoningLevel(firstNonEmpty(itemString(item, "thinkingLevel"), itemString(item, "reasoningLevel")))
+		reasoningLevel := itemReasoningLevel(item, "thinkingLevel", "reasoningLevel")
 
 		var reasoningProfile *model.ReasoningProfile
 		if thinkingBudget != nil || minThinkingBudget != nil || reasoningLevel != nil {
@@ -470,19 +470,69 @@ func parseTags(item map[string]any) *model.OfficialModelTags {
 	return &model.OfficialModelTags{Title: title, Description: desc}
 }
 
+// itemReasoningLevel 从对象中解析推理等级（同时兼容字符串与官方目录 0/1/2/3 数字枚举）。
+func itemReasoningLevel(obj map[string]any, keys ...string) *string {
+	for _, k := range keys {
+		raw, exists := obj[k]
+		if !exists || raw == nil {
+			continue
+		}
+		switch v := raw.(type) {
+		case string:
+			if parsed := parseReasoningLevel(v); parsed != nil {
+				return parsed
+			}
+		case float64:
+			if parsed := parseNumericReasoningLevel(int(v)); parsed != nil {
+				return parsed
+			}
+		case int:
+			if parsed := parseNumericReasoningLevel(v); parsed != nil {
+				return parsed
+			}
+		case json.Number:
+			if i, err := v.Int64(); err == nil {
+				if parsed := parseNumericReasoningLevel(int(i)); parsed != nil {
+					return parsed
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func parseNumericReasoningLevel(code int) *string {
+	switch code {
+	case 0:
+		v := "Off"
+		return &v
+	case 1:
+		v := "Low"
+		return &v
+	case 2:
+		v := "Medium"
+		return &v
+	case 3:
+		v := "High"
+		return &v
+	default:
+		return nil
+	}
+}
+
 // parseReasoningLevel 解析思考推理等级字符串。
 func parseReasoningLevel(raw string) *string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "off", "none", "disabled":
+	case "off", "none", "disabled", "0":
 		v := "Off"
 		return &v
-	case "low":
+	case "low", "1":
 		v := "Low"
 		return &v
-	case "medium", "mid":
+	case "medium", "mid", "2":
 		v := "Medium"
 		return &v
-	case "high":
+	case "high", "3":
 		v := "High"
 		return &v
 	case "thinking", "dynamic", "adaptive":
