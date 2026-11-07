@@ -452,11 +452,9 @@ func injectRoleReferences(container map[string]any, entries []map[string]any) ma
 	return out
 }
 
-// injectTieredReferences 写入分层档位引用并按需覆写子代理档位
-// （1:1 对齐 Kotlin `CatalogInjector.injectTieredReferences`）。
-func injectTieredReferences(container map[string]any, entries []map[string]any, cfg *model.AppConfig) map[string]any {
-	models, ok := container["models"].(map[string]any)
-	if !ok {
+// injectTieredReferences 写入自定义分层档位引用（不再篡改官方 flash/pro/flashLite 档位）。
+func injectTieredReferences(container map[string]any, entries []map[string]any, _ *model.AppConfig) map[string]any {
+	if _, ok := container["models"].(map[string]any); !ok {
 		return container
 	}
 
@@ -470,8 +468,7 @@ func injectTieredReferences(container map[string]any, entries []map[string]any, 
 		}
 	}
 
-	policy := cfg.SubagentModelPolicy
-	if len(tieredIDs) == 0 && !policy.OverridesCatalog() {
+	if len(tieredIDs) == 0 {
 		return container
 	}
 
@@ -483,31 +480,13 @@ func injectTieredReferences(container map[string]any, entries []map[string]any, 
 		current = cloneMap(current)
 	}
 
-	if len(tieredIDs) > 0 {
-		existing := toStringList(current["custom"])
-		for _, id := range tieredIDs {
-			if !containsString(existing, id) {
-				existing = append(existing, id)
-			}
-		}
-		current["custom"] = existing
-	}
-
-	// 子代理模型覆写：仅当指定模型确实存在于 models 字典时才改写，
-	// 否则客户端会报 "model not found" 导致子代理完全无法启动。
-	var overrideID string
-	if policy.OverridesCatalog() && policy.ModelID != nil {
-		candidate := model.NormalizeModelID(*policy.ModelID)
-		if _, exists := models[candidate]; exists {
-			overrideID = candidate
+	existing := toStringList(current["custom"])
+	for _, id := range tieredIDs {
+		if !containsString(existing, id) {
+			existing = append(existing, id)
 		}
 	}
-	if overrideID != "" {
-		single := []string{overrideID}
-		for _, tier := range SubagentTierKeys {
-			current[tier] = single
-		}
-	}
+	current["custom"] = existing
 
 	out["tieredModelIds"] = current
 	return out

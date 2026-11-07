@@ -97,10 +97,11 @@ func StripDisplayLevelSuffix(displayName string) string {
 	}
 }
 
-// SubagentModelPolicyOverridesCatalog 判断策略是否需要改写目录 tieredModelIds
-// （1:1 对齐 Kotlin `SubagentModelPolicy.overridesCatalog` 计算属性）。
+// SubagentModelPolicyOverridesCatalog 判断策略是否需要改写目录 tieredModelIds。
+// 新版 Antigravity 子代理策略已迁移至网关请求入口按会话身份实时路由，目录层不再改写 tieredModelIds，
+// 避免污染宿主 Sonar 安全监控等共用档位任务。
 func (p SubagentModelPolicy) OverridesCatalog() bool {
-	return p.Mode == SubagentModelModeCustom && p.ModelID != nil && strings.TrimSpace(*p.ModelID) != ""
+	return false
 }
 
 // ResolveEffectiveCompressionPolicy 按真实容量约束校正压缩策略（1:1 对齐

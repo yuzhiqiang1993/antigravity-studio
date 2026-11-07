@@ -1689,14 +1689,19 @@ async function main() {
   const subagent = await loadModule('src/screens/Settings/subagentModelUtils.ts');
   const cfg = {
     disabled_official_catalog_model_ids: ['disabled-model'],
-    providers: [{ id: 'p1', name: 'Magpie' }],
+    providers: [
+      { id: 'p1', name: 'Magpie' },
+      { id: 'p-off', name: 'OffProvider', enabled: false },
+    ],
     provider_model_bindings: [
       { binding_id: 'b1', provider_config_id: 'p1', display_name: 'Bound Model', enabled: true },
       { binding_id: 'b2', provider_config_id: 'p1', display_name: 'Disabled', enabled: false },
+      { binding_id: 'b3', provider_config_id: 'p-off', display_name: 'Off Provider Model', enabled: true },
     ],
     model_route_variants: [
       { binding_id: 'b1', catalog_model_id: 'custom-a', display_name: '', kind: 'direct', enabled: true },
       { binding_id: 'b2', catalog_model_id: 'disabled-binding', display_name: '', kind: 'direct', enabled: true },
+      { binding_id: 'b3', catalog_model_id: 'disabled-provider-model', display_name: '', kind: 'direct', enabled: true },
       { binding_id: 'b1', catalog_model_id: 'tiered', display_name: '', kind: 'tiered', enabled: true },
       { binding_id: 'b1', catalog_model_id: 'missing-provider', display_name: '', kind: 'direct', enabled: true },
     ],
@@ -1712,6 +1717,7 @@ async function main() {
   check('subagent official disabled filtered', gotCandidates.some((c) => c.id === 'disabled-model'), false);
   check('subagent custom bound', gotCandidates.some((c) => c.id === 'custom-a' && c.sourceName === 'Magpie'), true);
   check('subagent disabled binding filtered', gotCandidates.some((c) => c.id === 'disabled-binding'), false);
+  check('subagent disabled provider filtered', gotCandidates.some((c) => c.id === 'disabled-provider-model'), false);
   check('subagent tiered filtered', gotCandidates.some((c) => c.id === 'tiered'), false);
   check('subagent same provider variants included', gotCandidates.some((c) => c.id === 'missing-provider'), true);
   check('subagent tier names', subagent.resolveOfficialTierModelNames(officialModels), ['Tier Model']);

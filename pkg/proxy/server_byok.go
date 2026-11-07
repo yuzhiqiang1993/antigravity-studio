@@ -39,7 +39,8 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	if modelID == "" {
 		modelID = extractExplicitModelID(bodyBytes, NormalizeProxyPath(r.URL.Path))
 	}
-	requestedModelID := modelID
+	alreadyRewritten := r != nil && r.Context().Value(originalRequestedModelKey{}) != nil
+	requestedModelID := originalRequestedModelFromRequest(r, modelID)
 	if modelID == "" {
 		modelID = "gemini-2.5-pro"
 	}
@@ -65,6 +66,23 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
 	hostAccount := s.findHostOrActiveAccount(incomingToken, clientSource)
 	compressionState := DetectContextCompressionState(bodyBytes)
+	isAuxTask := IsAuxiliaryTask(compressionState) || isBackgroundNonAgentRequest(bodyBytes)
+
+	if s.configStore != nil && !alreadyRewritten && !isAuxTask {
+		cfg := s.configStore.Get()
+		if isSubagent {
+			if decision := s.resolveSubagentPolicyDecision(cfg, modelID, parentSessionID); decision.Applied && decision.BYOKRoute != nil {
+				rewrittenBody, rewrittenPath := rewriteSubagentRequest(bodyBytes, r.URL.Path, decision.TargetModelID, true, nil)
+				bodyBytes = rewrittenBody
+				if rewrittenPath != r.URL.Path {
+					r.URL.Path = rewrittenPath
+				}
+				modelID = decision.TargetModelID
+			}
+		} else if sessionID != "" && requestedModelID != "" {
+			s.mainSessionModels.Record(sessionID, requestedModelID)
+		}
+	}
 
 	dCtx := model.AccountDecisionContext{
 		ModelID:         modelID,

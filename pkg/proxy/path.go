@@ -271,19 +271,30 @@ func extractRemotePort(remoteAddr string) int {
 	return port
 }
 
+var backgroundNonAgentRequestRegex = regexp.MustCompile(`(?i)["'](?:requestId|requestType)["']\s*:\s*["'](?:agent_monitoring|checkpoint|search)(?:[/"'])`)
+
+func isBackgroundNonAgentRequest(rawBody []byte) bool {
+	if len(rawBody) == 0 {
+		return false
+	}
+	limit := min(len(rawBody), 16384)
+	return backgroundNonAgentRequestRegex.Match(rawBody[:limit])
+}
+
 // DetectIsSubagent 判定请求是否属于子代理（Subagent）会话。
 //
 // 判定优先级（1:1 对齐 CMP RouteTopologyCoordinator / SessionDataSources / ParentSessionResolver）：
 // 1. 请求头显式声明：X-Is-Subagent / X-Antigravity-Subagent / X-Subagent 等；
 // 2. 请求体 JSON 特征字段：is_subagent / isSubagent / subagent；
-// 3. 官方 Antigravity 子代理提示词特异性指令特征（比落库早 8-33 秒）：
+// 3. 排除非对话后台请求（agent_monitoring / checkpoint / search），防止审查/摘要正文命中提示词特征误判；
+// 4. 官方 Antigravity 子代理提示词特异性指令特征（比落库早 8-33 秒）：
 //   - "reply to your parent"
 //   - "Message from Parent Agent"
 //   - "You are a specialized agent" / "You are a specialized"
 //   - "pipeline coordinator"
 //   - 同时包含 "**Task**:" 与 "**Additional Context**:"
 //
-// 4. 宿主本地目录 / 数据库探测（subagents/ 目录、messages/ 首条消息、conversation_summaries.db）。
+// 5. 宿主本地目录 / 数据库探测（subagents/ 目录、messages/ 首条消息、conversation_summaries.db）。
 func DetectIsSubagent(r *http.Request, sessionID string, bodyBytes []byte) bool {
 	// 1. 请求头
 	if r != nil {
@@ -295,7 +306,7 @@ func DetectIsSubagent(r *http.Request, sessionID string, bodyBytes []byte) bool 
 		}
 	}
 
-	// 2 & 3. 请求体特征（快速前缀与子代理 Prompt 签名）
+	// 2 & 3 & 4. 请求体特征（快速前缀与子代理 Prompt 签名）
 	if len(bodyBytes) > 0 {
 		maxLen := 16384
 		if len(bodyBytes) < maxLen {
@@ -314,6 +325,12 @@ func DetectIsSubagent(r *http.Request, sessionID string, bodyBytes []byte) bool 
 			return true
 		}
 
+		// 宿主后台安全监控（agent_monitoring）、上下文压缩（checkpoint）与联网搜索（search）
+		// 可能在被审查/压缩的正文里携带子代理对话片段，绝不能因此误判为子代理会话。
+		if backgroundNonAgentRequestRegex.MatchString(snippet) {
+			return false
+		}
+
 		// 官方子代理系统提示词核心特征（1:1 对齐 CMP SessionDataSources.kt:475）
 		if strings.Contains(lower, "reply to your parent") ||
 			strings.Contains(lower, "message from parent agent") ||
@@ -325,7 +342,7 @@ func DetectIsSubagent(r *http.Request, sessionID string, bodyBytes []byte) bool 
 		}
 	}
 
-	// 4. 宿主本地目录 / 数据库探测（若 sessionID 真实存在）
+	// 5. 宿主本地目录 / 数据库探测（若 sessionID 真实存在）
 	cleanID := strings.TrimSpace(sessionID)
 	if cleanID != "" {
 		if resolveGlobalParentSession(cleanID) != "" {
