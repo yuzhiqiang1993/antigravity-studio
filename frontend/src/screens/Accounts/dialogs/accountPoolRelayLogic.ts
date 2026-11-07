@@ -2,6 +2,7 @@ import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import {
   isAccountPoolMember,
   normalizedDisplayGroups,
+  resolveQuotaPercent,
 } from '../types.ts';
 import { argonQuotaDisplay } from '../argonQuota.ts';
 import type { SchedulingGroup } from '../modelCapabilities.ts';
@@ -54,11 +55,7 @@ function familyBuckets(
 
 function percentOf(buckets: ReturnType<typeof familyBuckets>): number | null {
   if (buckets.length === 0) return null;
-  return Math.min(
-    ...buckets.map((bucket) =>
-      bucket.isExhausted ? 0 : Math.min(Math.max(bucket.percentage ?? 0, 0), 100)
-    )
-  );
+  return Math.min(...buckets.map((bucket) => resolveQuotaPercent(bucket)));
 }
 
 export function relayAccountPercent(

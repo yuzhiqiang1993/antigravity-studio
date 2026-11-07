@@ -16,7 +16,23 @@ export type { AccountPoolRelayStrategy } from '../../utils/accountPoolStrategy.t
 import type { AccountPoolRelayStrategy } from '../../utils/accountPoolStrategy.ts';
 import { isPaidTier, resolveAccountTier } from './tierResolver.ts';
 import { argonQuotaDisplay, isArgonQuota, standardQuotaGroups } from './argonQuota.ts';
-import { familyQuotaBuckets } from './quotaBuckets.ts';
+import { familyQuotaBuckets, lowestQuota } from './quotaBuckets.ts';
+import {
+  clampQuotaPercent2,
+  isQuotaTrulyExhausted,
+  isQuotaTrulyFull,
+  isValidQuotaItem,
+  resolveRawQuotaPercent,
+} from '../../utils/quotaFormat.ts';
+export {
+  clampQuotaPercent2,
+  formatQuotaPercent,
+  isQuotaTrulyExhausted,
+  isQuotaTrulyFull,
+  isValidQuotaItem,
+  resolveQuotaPercent,
+  resolveRawQuotaPercent,
+} from '../../utils/quotaFormat.ts';
 export { resolveAccountTier } from './tierResolver.ts';
 export type { ResolvedTier, TierEvidence } from './tierResolver.ts';
 import type {
@@ -437,7 +453,7 @@ export function resetDisplayText(
   s: Record<string, string>,
   nowEpochSeconds: number = Math.floor(Date.now() / 1000)
 ): [string, string | null] {
-  const full = (item.percentage ?? 0) >= 100;
+  const full = isQuotaTrulyFull(item);
   const reset = item.resetTimeEpochSeconds;
   if (!reset || (full && reset <= nowEpochSeconds)) {
     return [full ? s.accountsQuotaFull : s.accountsQuotaResetSoon, null];
@@ -661,14 +677,18 @@ export interface PoolFamilyQuotaSummary {
 function summarizeWindow(
   remainingSum: number,
   validAccounts: number,
-  exhaustedAccounts: number
+  exhaustedAccounts: number,
+  fullAccounts: number
 ): PoolWindowQuota | null {
   if (validAccounts <= 0) return null;
   return {
-    remainingSum,
+    remainingSum: Math.round(remainingSum * 100) / 100,
     validAccounts,
     exhaustedAccounts,
-    overallPercentage: Math.round(remainingSum / validAccounts),
+    overallPercentage: clampQuotaPercent2(remainingSum / validAccounts, {
+      trulyFull: fullAccounts === validAccounts,
+      trulyExhausted: exhaustedAccounts === validAccounts,
+    }),
   };
 }
 
@@ -682,78 +702,98 @@ export function aggregateFamilyQuota(
   let fiveHourRemainingSum = 0;
   let fiveHourValidAccounts = 0;
   let fiveHourExhaustedAccounts = 0;
+  let fiveHourFullAccounts = 0;
 
   let weeklyRemainingSum = 0;
   let weeklyValidAccounts = 0;
   let weeklyExhaustedAccounts = 0;
+  let weeklyFullAccounts = 0;
 
   let effectiveRemainingSum = 0;
   let effectiveValidAccounts = 0;
   let effectiveExhaustedAccounts = 0;
+  let effectiveFullAccounts = 0;
+
+  const targetFamily = family.toLowerCase();
 
   for (const acc of accounts) {
     const snapshot = quotas[acc.id];
     if (!snapshot || snapshot.isForbidden || snapshot.isError) continue;
 
     const groups = snapshot.groups || [];
-    const buckets =
-      groups.length > 0
-        ? standardQuotaGroups(groups).find((g) => (g.family || '').toLowerCase() === family.toLowerCase())?.buckets ||
-          []
-        : (snapshot.models || []).filter(
-            (m) =>
-              !m.disabled && !isArgonQuota(m) &&
-              ((m.family || '').toLowerCase() === family.toLowerCase() ||
-                m.id.toLowerCase().includes(family.toLowerCase()))
-          );
+    let fiveHourBucket: ModelQuotaInfo | null = null;
+    let weeklyBucket: ModelQuotaInfo | null = null;
 
-    const fiveHourBucket = buckets.find((b) => b.window === '5h');
-    const weeklyBucket = buckets.find((b) => b.window === 'weekly');
-
-    if (fiveHourBucket) {
-      const pct = Math.min(Math.max(fiveHourBucket.percentage ?? 0, 0), 100);
-      fiveHourRemainingSum += pct;
-      fiveHourValidAccounts += 1;
-      if (pct <= 0 || fiveHourBucket.isExhausted) fiveHourExhaustedAccounts += 1;
+    if (groups.length > 0) {
+      const stdGroups = standardQuotaGroups(groups);
+      fiveHourBucket = lowestQuota(familyQuotaBuckets(stdGroups, targetFamily, '5h'));
+      weeklyBucket = lowestQuota(familyQuotaBuckets(stdGroups, targetFamily, 'weekly'));
+    } else {
+      const familyModels = (snapshot.models || []).filter(
+        (m) =>
+          !m.disabled &&
+          !isArgonQuota(m) &&
+          ((m.family || '').toLowerCase() === targetFamily ||
+            m.id.toLowerCase().includes(targetFamily))
+      );
+      fiveHourBucket = lowestQuota(familyModels.filter((b) => b.window === '5h'));
+      weeklyBucket = lowestQuota(familyModels.filter((b) => b.window === 'weekly'));
     }
 
-    if (weeklyBucket) {
-      const pct = Math.min(Math.max(weeklyBucket.percentage ?? 0, 0), 100);
-      weeklyRemainingSum += pct;
+    const hasValidFiveHour = isValidQuotaItem(fiveHourBucket);
+    const hasValidWeekly = isValidQuotaItem(weeklyBucket);
+
+    if (hasValidFiveHour) {
+      fiveHourRemainingSum += resolveRawQuotaPercent(fiveHourBucket);
+      fiveHourValidAccounts += 1;
+      if (isQuotaTrulyExhausted(fiveHourBucket)) fiveHourExhaustedAccounts += 1;
+      if (isQuotaTrulyFull(fiveHourBucket)) fiveHourFullAccounts += 1;
+    }
+
+    if (hasValidWeekly) {
+      weeklyRemainingSum += resolveRawQuotaPercent(weeklyBucket);
       weeklyValidAccounts += 1;
-      if (pct <= 0 || weeklyBucket.isExhausted) weeklyExhaustedAccounts += 1;
+      if (isQuotaTrulyExhausted(weeklyBucket)) weeklyExhaustedAccounts += 1;
+      if (isQuotaTrulyFull(weeklyBucket)) weeklyFullAccounts += 1;
     }
 
     // 有效可调度 5 小时容量：周额度耗尽的账号贡献为 0
-    if (fiveHourBucket || weeklyBucket) {
-      const isWeeklyExhausted =
-        !!weeklyBucket && ((weeklyBucket.percentage ?? 0) <= 0 || weeklyBucket.isExhausted);
-      const rawFiveHourPct = fiveHourBucket
-        ? Math.min(Math.max(fiveHourBucket.percentage ?? 0, 0), 100)
-        : 100;
+    if (hasValidFiveHour || hasValidWeekly) {
+      const isWeeklyExhausted = hasValidWeekly && isQuotaTrulyExhausted(weeklyBucket);
+      const rawFiveHourPct = hasValidFiveHour ? resolveRawQuotaPercent(fiveHourBucket) : 100;
       const effectiveContribution = isWeeklyExhausted ? 0 : rawFiveHourPct;
+      const isEffectiveExhausted =
+        isWeeklyExhausted || (hasValidFiveHour && isQuotaTrulyExhausted(fiveHourBucket));
+      const isEffectiveFull =
+        !isEffectiveExhausted && (!hasValidFiveHour || isQuotaTrulyFull(fiveHourBucket));
 
       effectiveRemainingSum += effectiveContribution;
       effectiveValidAccounts += 1;
-      if (
-        effectiveContribution <= 0 ||
-        isWeeklyExhausted ||
-        (fiveHourBucket != null && fiveHourBucket.isExhausted)
-      ) {
-        effectiveExhaustedAccounts += 1;
-      }
+      if (isEffectiveExhausted) effectiveExhaustedAccounts += 1;
+      if (isEffectiveFull) effectiveFullAccounts += 1;
     }
   }
 
   const summary: PoolFamilyQuotaSummary = {
     family,
     label,
-    fiveHour: summarizeWindow(fiveHourRemainingSum, fiveHourValidAccounts, fiveHourExhaustedAccounts),
-    weekly: summarizeWindow(weeklyRemainingSum, weeklyValidAccounts, weeklyExhaustedAccounts),
+    fiveHour: summarizeWindow(
+      fiveHourRemainingSum,
+      fiveHourValidAccounts,
+      fiveHourExhaustedAccounts,
+      fiveHourFullAccounts
+    ),
+    weekly: summarizeWindow(
+      weeklyRemainingSum,
+      weeklyValidAccounts,
+      weeklyExhaustedAccounts,
+      weeklyFullAccounts
+    ),
     effectiveCapacity: summarizeWindow(
       effectiveRemainingSum,
       effectiveValidAccounts,
-      effectiveExhaustedAccounts
+      effectiveExhaustedAccounts,
+      effectiveFullAccounts
     ),
   };
 
@@ -768,6 +808,7 @@ function aggregateArgonQuota(
   let remainingSum = 0;
   let validAccounts = 0;
   let exhaustedAccounts = 0;
+  let fullAccounts = 0;
   let sharedAccounts = 0;
   for (const account of accounts) {
     const display = argonQuotaDisplay(quotas[account.id]);
@@ -776,16 +817,16 @@ function aggregateArgonQuota(
       continue;
     }
     const weekly = display?.state === 'independent' ? display.weekly : undefined;
-    if (!weekly || !Number.isFinite(weekly.percentage)) continue;
-    const percent = weekly.isExhausted ? 0 : Math.min(Math.max(weekly.percentage, 0), 100);
-    remainingSum += percent;
+    if (!isValidQuotaItem(weekly)) continue;
+    remainingSum += resolveRawQuotaPercent(weekly);
     validAccounts += 1;
-    if (percent <= 0) exhaustedAccounts += 1;
+    if (isQuotaTrulyExhausted(weekly)) exhaustedAccounts += 1;
+    if (isQuotaTrulyFull(weekly)) fullAccounts += 1;
   }
   if (validAccounts === 0 && sharedAccounts === 0) return null;
   return {
     family: 'gemini-argon', label: 'Gemini 4 Argon',
-    fiveHour: null, weekly: summarizeWindow(remainingSum, validAccounts, exhaustedAccounts),
+    fiveHour: null, weekly: summarizeWindow(remainingSum, validAccounts, exhaustedAccounts, fullAccounts),
     effectiveCapacity: null, sharedAccounts,
   };
 }
@@ -796,7 +837,9 @@ export function calculatePoolQuotaSummaries(
   quotas: Record<string, AccountQuotaSnapshot>,
   excludedAccountIds: Set<string>
 ): PoolFamilyQuotaSummary[] {
-  const members = accounts.filter((acc) => !excludedAccountIds.has(acc.id));
+  const members = accounts.filter((acc) =>
+    isAccountPoolMember(acc, quotas[acc.id], excludedAccountIds)
+  );
   const result: PoolFamilyQuotaSummary[] = [];
   const gemini = aggregateFamilyQuota('gemini', 'Gemini', members, quotas);
   if (gemini) result.push(gemini);

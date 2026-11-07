@@ -8,6 +8,7 @@ import {
   maskOverviewEmail,
   quotaBadgeColor,
 } from '../types';
+import { formatQuotaPercent } from '../../../utils/quotaFormat';
 import { deeperServingStreamerColor, hostTopologyColors, modelBrandColor } from './hostTheme';
 import {
   useTopologyAppear,
@@ -368,7 +369,7 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
                   {/* 配额徽标：目标模型有 5h 显示 5h，无 5h 尝试显示周额度（如 Argon）；三方模型或都获取不到时不显示 */}
                   {card.isOfficial && (card.quotaPercent ?? card.fiveHourQuotaPercent) !== null && Boolean(card.quotaBadgeText) && (
                     <span
-                      className="shrink-0 rounded-[3px] border px-1 py-px font-mono text-[10px] font-medium leading-none"
+                      className="shrink-0 rounded-[3px] border px-1 py-px font-mono text-[10px] font-medium leading-none tabular-nums"
                       style={{
                         backgroundColor: `color-mix(in srgb, ${quotaBadgeColor(
                           (card.quotaPercent ?? card.fiveHourQuotaPercent)!,
@@ -382,8 +383,8 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
                       }}
                     >
                       {card.quotaWindow === 'weekly'
-                        ? `${s.accountsPoolQuotaWeeklyLabel} ${card.quotaPercent ?? card.fiveHourQuotaPercent}%`
-                        : card.quotaBadgeText}
+                        ? `${s.accountsPoolQuotaWeeklyLabel} ${formatQuotaPercent((card.quotaPercent ?? card.fiveHourQuotaPercent)!)}%`
+                        : `${s.accountsPoolQuotaFiveHourLabel} ${formatQuotaPercent((card.quotaPercent ?? card.fiveHourQuotaPercent)!)}%`}
                     </span>
                   )}
                 </div>

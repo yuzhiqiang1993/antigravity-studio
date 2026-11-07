@@ -665,17 +665,17 @@ async function main() {
     },
   };
 
-  // 普通 Gemini 模型：优先命中 5h 91%
+  // 普通 Gemini 模型：优先命中 5h 91.00%
   const geminiQuota = topo.resolveAccountModelQuota(sampleAccounts, sampleQuotas, 'a@example.com', 'gemini-3.8-flash-high');
   check('gemini model uses 5h quota', geminiQuota?.window, '5h');
   check('gemini model 5h percentage', geminiQuota?.percent, 91);
-  check('gemini model badge text', geminiQuota?.badgeText, '5h 91%');
+  check('gemini model badge text', geminiQuota?.badgeText, '5h 91.00%');
 
-  // Argon 模型：命中 Argon 周额度（85%），不再错误获取普通 Gemini 的 5h 91%
+  // Argon 模型：命中 Argon 周额度（85.00%），不再错误获取普通 Gemini 的 5h
   const argonQuota = topo.resolveAccountModelQuota(sampleAccounts, sampleQuotas, 'a@example.com', 'gemini-4-argon-medium');
   check('argon model uses weekly quota', argonQuota?.window, 'weekly');
   check('argon model weekly percentage', argonQuota?.percent, 85);
-  check('argon model badge text', argonQuota?.badgeText, '周 85%');
+  check('argon model badge text', argonQuota?.badgeText, '周 85.00%');
 
   // 聚合到卡片：Argon 节点显示周配额
   const argonCard = topo.aggregateByAccountAndModel(
@@ -685,7 +685,7 @@ async function main() {
   )[0];
   check('argon card quota window is weekly', argonCard.quotaWindow, 'weekly');
   check('argon card quota percent is 85', argonCard.quotaPercent, 85);
-  check('argon card badge text is 周 85%', argonCard.quotaBadgeText, '周 85%');
+  check('argon card badge text is 周 85.00%', argonCard.quotaBadgeText, '周 85.00%');
 
   // 三方模型（非官方）：配额徽标都获取不到或者是三方模型就不显示
   const byokCard = topo.aggregateByAccountAndModel(

@@ -47,6 +47,8 @@ import {
   AccountOperationFeedback,
   effectiveProChannelTier,
   formatAccountCardDate,
+  formatQuotaPercent,
+  isQuotaTrulyExhausted,
   isSnapshotCredentialExpired,
   isProxyValid,
   isServingInCurrentTab,
@@ -57,6 +59,7 @@ import {
   maskEmail,
   normalizedDisplayGroups,
   resolveAccountTier,
+  resolveQuotaPercent,
   quotaColorVar,
   resetDisplayText,
   type AccountModelTab,
@@ -519,10 +522,10 @@ const RingQuotaRow: React.FC<{
 
       <div className="flex shrink-0 items-center gap-1.5">
         <span
-          className="w-[46px] text-right font-mono text-[16px] font-bold"
+          className="min-w-[60px] text-right font-mono text-[15px] font-bold tabular-nums whitespace-nowrap"
           style={{ color: barColor }}
         >
-          {unavailable ? '—' : `${animatedPct}%`}
+          {unavailable ? '—' : `${formatQuotaPercent(animatedPct)}%`}
         </span>
         <StudioCircularGauge percentage={pct} barColor={barColor} size={26} strokeWidth={4.5} />
       </div>
@@ -565,7 +568,7 @@ const RingQuotaMatrixBlock: React.FC<{
   const fiveHour = lowestQuota(familyQuotaBuckets(groups, family, '5h'));
   const weekly = lowestQuota(familyQuotaBuckets(groups, family, 'weekly'));
 
-  const isWeeklyExhausted = !!weekly && ((weekly.percentage ?? 0) <= 0 || weekly.isExhausted);
+  const isWeeklyExhausted = isQuotaTrulyExhausted(weekly);
 
   const header = (
     <div className="flex h-6 w-full items-center justify-between">
@@ -653,7 +656,7 @@ const RingQuotaMatrixBlock: React.FC<{
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               <span
-                className="w-[46px] text-right font-mono text-[16px] font-bold"
+                className="min-w-[60px] text-right font-mono text-[15px] font-bold tabular-nums whitespace-nowrap"
                 style={{ color: 'var(--studio-text-muted, #5A6B80)' }}
               >
                 --%
@@ -677,9 +680,9 @@ const RingQuotaMatrixBlock: React.FC<{
       {fiveHour ? (
         <RingQuotaRow
           title={t('accountsQuotaFiveHour')}
-          percentage={fiveHour.percentage ?? 0}
+          percentage={resolveQuotaPercent(fiveHour)}
           resetTimeEpochSeconds={fiveHour.resetTimeEpochSeconds}
-          isExhausted={!!fiveHour.isExhausted}
+          isExhausted={isQuotaTrulyExhausted(fiveHour)}
           isBlockedByWeekly={isWeeklyExhausted}
           weeklyResetCountdown={weekly ? String(weekly.resetTimeEpochSeconds ?? '') : null}
           isDark={isDark}
@@ -695,7 +698,7 @@ const RingQuotaMatrixBlock: React.FC<{
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <span className="w-[46px] text-right font-mono text-[16px] font-bold text-[var(--studio-text-muted)]">--%</span>
+            <span className="min-w-[60px] text-right font-mono text-[15px] font-bold tabular-nums whitespace-nowrap text-[var(--studio-text-muted)]">--%</span>
             <StudioCircularGauge percentage={0} barColor="transparent" size={26} strokeWidth={4.5} />
           </div>
         </div>
@@ -703,9 +706,9 @@ const RingQuotaMatrixBlock: React.FC<{
       {weekly ? (
         <RingQuotaRow
           title={t('accountsQuotaWeekly')}
-          percentage={weekly.percentage ?? 0}
+          percentage={resolveQuotaPercent(weekly)}
           resetTimeEpochSeconds={weekly.resetTimeEpochSeconds}
-          isExhausted={!!weekly.isExhausted}
+          isExhausted={isQuotaTrulyExhausted(weekly)}
           isBlockedByWeekly={false}
           isDark={isDark}
         />
@@ -720,7 +723,7 @@ const RingQuotaMatrixBlock: React.FC<{
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <span className="w-[46px] text-right font-mono text-[16px] font-bold text-[var(--studio-text-muted)]">--%</span>
+            <span className="min-w-[60px] text-right font-mono text-[15px] font-bold tabular-nums whitespace-nowrap text-[var(--studio-text-muted)]">--%</span>
             <StudioCircularGauge percentage={0} barColor="transparent" size={26} strokeWidth={4.5} />
           </div>
         </div>
@@ -860,7 +863,7 @@ const CompactQuotaBar: React.FC<{
       );
 
   const tooltipText = `${label}: ${description}${formattedDate ? ` (${formattedDate})` : ''} · ${
-    unavailable ? '--%' : `${pct}%`
+    unavailable ? '--%' : `${formatQuotaPercent(pct)}%`
   }`;
 
   return (
@@ -879,10 +882,10 @@ const CompactQuotaBar: React.FC<{
           />
         </div>
         <span
-          className="w-8 shrink-0 text-right font-mono text-[11px] font-bold"
+          className="min-w-[44px] shrink-0 text-right font-mono text-[11px] font-bold tabular-nums whitespace-nowrap"
           style={{ color: barColor }}
         >
-          {unavailable ? '--%' : `${pct}%`}
+          {unavailable ? '--%' : `${formatQuotaPercent(pct)}%`}
         </span>
       </div>
     </StudioTooltip>
@@ -1347,9 +1350,9 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
                 {relayBadges('gemini-argon', effectiveArgonActive(state))}
               </>
             }
-            percentage={argonWeekly?.percentage ?? 0}
+            percentage={resolveQuotaPercent(argonWeekly)}
             resetTimeEpochSeconds={argonWeekly?.resetTimeEpochSeconds}
-            isExhausted={!!argonWeekly?.isExhausted}
+            isExhausted={isQuotaTrulyExhausted(argonWeekly)}
             isBlockedByWeekly={false}
             unavailable={!argonWeekly}
             prominentTitle
@@ -1495,16 +1498,16 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
     <>
       <CompactQuotaBar
         label={t('accountsQuotaFiveHourShort')}
-        percentage={fiveHour?.percentage ?? 0}
+        percentage={resolveQuotaPercent(fiveHour)}
         resetTimeEpochSeconds={fiveHour?.resetTimeEpochSeconds}
-        isExhausted={!!fiveHour?.isExhausted}
+        isExhausted={isQuotaTrulyExhausted(fiveHour)}
         unavailable={!fiveHour}
       />
       <CompactQuotaBar
         label={t('accountsQuotaWeeklyShort')}
-        percentage={weekly?.percentage ?? 0}
+        percentage={resolveQuotaPercent(weekly)}
         resetTimeEpochSeconds={weekly?.resetTimeEpochSeconds}
-        isExhausted={!!weekly?.isExhausted}
+        isExhausted={isQuotaTrulyExhausted(weekly)}
         unavailable={!weekly}
       />
     </>
@@ -1608,9 +1611,9 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         {state.modelTab === 'GEMINI' && (
           <CompactQuotaBar
             label={t('accountsQuotaArgonShort')}
-            percentage={argonWeekly?.percentage ?? 0}
+            percentage={resolveQuotaPercent(argonWeekly)}
             resetTimeEpochSeconds={argonWeekly?.resetTimeEpochSeconds}
-            isExhausted={!!argonWeekly?.isExhausted}
+            isExhausted={isQuotaTrulyExhausted(argonWeekly)}
             unavailable={!argonWeekly}
             descriptionOverride={argon?.state === 'shared' ? t('accountsArgonShared') : undefined}
           />

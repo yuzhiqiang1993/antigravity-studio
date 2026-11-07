@@ -5,7 +5,13 @@
  * domain/model/host/HostTypes.kt，作为 React 侧唯一的数据真理源。
  */
 
-import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
+import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
+import { lowestQuota } from '../Accounts/quotaBuckets.ts';
+import {
+  formatQuotaPercent,
+  isValidQuotaItem,
+  resolveQuotaPercent,
+} from '../../utils/quotaFormat.ts';
 
 // =============================================================================
 // 1. 宿主类型（严格限定 4 种：app / extension / cli / ide，绝不引入第三方 IDE）
@@ -317,55 +323,46 @@ export function resolveAccountModelQuota(
   const isArgon = isArgonModelName(modelName);
   const isClaude = !isArgon && (modelName || '').toLowerCase().includes('claude');
 
+  const toWindowQuota = (
+    items: ModelQuotaInfo[],
+    window: '5h' | 'weekly'
+  ): ResolvedModelQuota | null => {
+    const slot = lowestQuota(items.filter((b) => b.window === window && !b.disabled));
+    if (!isValidQuotaItem(slot)) return null;
+    const pct = resolveQuotaPercent(slot);
+    const prefix = window === 'weekly' ? '周' : '5h';
+    return { percent: pct, window, badgeText: `${prefix} ${formatQuotaPercent(pct)}%` };
+  };
+
   if (isArgon) {
-    // 1. Argon 模型：优先检查是否有具体 5 小时配额桶（前瞻兼容）
+    // 1. Argon 模型：优先检查是否有具体 5 小时配额桶（前瞻兼容），其次检查独立周配额
     const groups = snapshot.groups || [];
     const argonBuckets = groups.flatMap((g) =>
       g.id?.toLowerCase() === 'gemini-argon'
         ? g.buckets || []
         : (g.buckets || []).filter((b) => isArgonModelName(b.id))
     );
-    const fiveHourBucket = argonBuckets.find((b) => b.window === '5h' && !b.disabled);
-    if (fiveHourBucket && typeof fiveHourBucket.percentage === 'number') {
-      const pct = fiveHourBucket.isExhausted ? 0 : Math.max(0, Math.min(100, fiveHourBucket.percentage));
-      return { percent: pct, window: '5h', badgeText: `5h ${pct}%` };
+    const fromArgonGroup = toWindowQuota(argonBuckets, '5h') ?? toWindowQuota(argonBuckets, 'weekly');
+    if (fromArgonGroup) return fromArgonGroup;
+
+    // 若 groups 未命中，仅在无 summary groups 时检查 models（兼容未带 groups 的轻量快照）
+    if (groups.length === 0) {
+      const argonModels = (snapshot.models || []).filter((m) => isArgonModelName(m.id) && !m.disabled);
+      const fromArgonModels = toWindowQuota(argonModels, '5h') ?? toWindowQuota(argonModels, 'weekly');
+      if (fromArgonModels) return fromArgonModels;
     }
 
-    // 2. 检查是否有周配额（Argon 独立池）
-    const weeklyBucket = argonBuckets.find((b) => b.window === 'weekly' && !b.disabled);
-    if (weeklyBucket && typeof weeklyBucket.percentage === 'number') {
-      const pct = weeklyBucket.isExhausted ? 0 : Math.max(0, Math.min(100, weeklyBucket.percentage));
-      return { percent: pct, window: 'weekly', badgeText: `周 ${pct}%` };
-    }
-
-    // 若 groups 未命中，检查 models（兼容未带 groups 的轻量快照）
-    const argonModels = (snapshot.models || []).filter((m) => isArgonModelName(m.id) && !m.disabled);
-    const fiveHourModel = argonModels.find((m) => m.window === '5h');
-    if (fiveHourModel && typeof fiveHourModel.percentage === 'number') {
-      const pct = fiveHourModel.isExhausted ? 0 : Math.max(0, Math.min(100, fiveHourModel.percentage));
-      return { percent: pct, window: '5h', badgeText: `5h ${pct}%` };
-    }
-    const weeklyModel = argonModels.find((m) => m.window === 'weekly');
-    if (weeklyModel && typeof weeklyModel.percentage === 'number') {
-      const pct = weeklyModel.isExhausted ? 0 : Math.max(0, Math.min(100, weeklyModel.percentage));
-      return { percent: pct, window: 'weekly', badgeText: `周 ${pct}%` };
-    }
-
-    // 3. 若为 Argon 共享池（无独立 Argon 配额，但有 Gemini 共享额度），按共享池取 5h 或周配额
+    // 3. 若为 Argon 共享池（无独立 Argon 配额，但有启用的 Argon 5h 模型与 Gemini 共享额度），按共享池取 5h 或周配额
     const hasEnabledArgon = (snapshot.models || []).some((m) => isArgonModelName(m.id) && !m.disabled);
     if (hasEnabledArgon) {
-      const geminiGroups = groups.filter((g) => g.family?.toLowerCase() === 'gemini' && g.id?.toLowerCase() !== 'gemini-argon');
-      const geminiBuckets = geminiGroups.flatMap((g) => g.buckets || []);
-      const gemini5h = geminiBuckets.find((b) => b.window === '5h' && !b.disabled);
-      if (gemini5h && typeof gemini5h.percentage === 'number') {
-        const pct = gemini5h.isExhausted ? 0 : Math.max(0, Math.min(100, gemini5h.percentage));
-        return { percent: pct, window: '5h', badgeText: `5h ${pct}%` };
-      }
-      const geminiWeekly = geminiBuckets.find((b) => b.window === 'weekly' && !b.disabled);
-      if (geminiWeekly && typeof geminiWeekly.percentage === 'number') {
-        const pct = geminiWeekly.isExhausted ? 0 : Math.max(0, Math.min(100, geminiWeekly.percentage));
-        return { percent: pct, window: 'weekly', badgeText: `周 ${pct}%` };
-      }
+      const geminiGroups = groups.filter(
+        (g) => g.family?.toLowerCase() === 'gemini' && g.id?.toLowerCase() !== 'gemini-argon'
+      );
+      const geminiBuckets = geminiGroups.flatMap((g) =>
+        (g.buckets || []).filter((b) => !isArgonModelName(b.id))
+      );
+      const fromShared = toWindowQuota(geminiBuckets, '5h') ?? toWindowQuota(geminiBuckets, 'weekly');
+      if (fromShared) return fromShared;
     }
 
     return null;
@@ -379,19 +376,8 @@ export function resolveAccountModelQuota(
   );
   const familyBuckets = familyGroups.flatMap((g) => (g.buckets || []).filter((b) => !isArgonModelName(b.id)));
 
-  // 1. 优先尝试 5 小时额度
-  const fiveHourBucket = familyBuckets.find((b) => b.window === '5h' && !b.disabled);
-  if (fiveHourBucket && typeof fiveHourBucket.percentage === 'number') {
-    const pct = fiveHourBucket.isExhausted ? 0 : Math.max(0, Math.min(100, fiveHourBucket.percentage));
-    return { percent: pct, window: '5h', badgeText: `5h ${pct}%` };
-  }
-
-  // 2. 次选周额度
-  const weeklyBucket = familyBuckets.find((b) => b.window === 'weekly' && !b.disabled);
-  if (weeklyBucket && typeof weeklyBucket.percentage === 'number') {
-    const pct = weeklyBucket.isExhausted ? 0 : Math.max(0, Math.min(100, weeklyBucket.percentage));
-    return { percent: pct, window: 'weekly', badgeText: `周 ${pct}%` };
-  }
+  const fromFamilyGroups = toWindowQuota(familyBuckets, '5h') ?? toWindowQuota(familyBuckets, 'weekly');
+  if (fromFamilyGroups) return fromFamilyGroups;
 
   // 若 groups 无匹配，查 models
   const familyModels = (snapshot.models || []).filter((m) => {
@@ -401,19 +387,7 @@ export function resolveAccountModelQuota(
     return m.id.toLowerCase().includes(family) || m.displayName.toLowerCase().includes(family);
   });
 
-  const fiveHourModel = familyModels.find((m) => m.window === '5h');
-  if (fiveHourModel && typeof fiveHourModel.percentage === 'number') {
-    const pct = fiveHourModel.isExhausted ? 0 : Math.max(0, Math.min(100, fiveHourModel.percentage));
-    return { percent: pct, window: '5h', badgeText: `5h ${pct}%` };
-  }
-
-  const weeklyModel = familyModels.find((m) => m.window === 'weekly');
-  if (weeklyModel && typeof weeklyModel.percentage === 'number') {
-    const pct = weeklyModel.isExhausted ? 0 : Math.max(0, Math.min(100, weeklyModel.percentage));
-    return { percent: pct, window: 'weekly', badgeText: `周 ${pct}%` };
-  }
-
-  return null;
+  return toWindowQuota(familyModels, '5h') ?? toWindowQuota(familyModels, 'weekly');
 }
 
 /** 将活跃会话列表按 (宿主, 账号, 模型) 聚合为目标卡片列表 */
@@ -438,13 +412,17 @@ export function aggregateByAccountAndModel(
         latestSessionQuotaMap.set(quotaKey, {
           percent: s.quotaPercent,
           window: s.quotaWindow ?? '5h',
-          badgeText: s.quotaBadgeText || (s.quotaWindow === 'weekly' ? `周 ${s.quotaPercent}%` : `5h ${s.quotaPercent}%`),
+          badgeText:
+            s.quotaBadgeText ||
+            (s.quotaWindow === 'weekly'
+              ? `周 ${formatQuotaPercent(s.quotaPercent)}%`
+              : `5h ${formatQuotaPercent(s.quotaPercent)}%`),
         });
       } else if (s.fiveHourQuotaPercent !== null && s.fiveHourQuotaPercent !== undefined) {
         latestSessionQuotaMap.set(quotaKey, {
           percent: s.fiveHourQuotaPercent,
           window: '5h',
-          badgeText: s.quotaBadgeText || `5h ${s.fiveHourQuotaPercent}%`,
+          badgeText: s.quotaBadgeText || `5h ${formatQuotaPercent(s.fiveHourQuotaPercent)}%`,
         });
       }
     }
@@ -523,7 +501,13 @@ export function aggregateByAccountAndModel(
     } else if (localSession) {
       finalPercent = localSession.quotaPercent ?? localSession.fiveHourQuotaPercent ?? null;
       finalWindow = localSession.quotaWindow ?? (localSession.fiveHourQuotaPercent !== null ? '5h' : null);
-      finalBadgeText = localSession.quotaBadgeText || (finalPercent !== null ? (finalWindow === 'weekly' ? `周 ${finalPercent}%` : `5h ${finalPercent}%`) : '');
+      finalBadgeText =
+        localSession.quotaBadgeText ||
+        (finalPercent !== null
+          ? finalWindow === 'weekly'
+            ? `周 ${formatQuotaPercent(finalPercent)}%`
+            : `5h ${formatQuotaPercent(finalPercent)}%`
+          : '');
     }
 
     result.push({
@@ -602,13 +586,13 @@ export function normalizeTopologySession(raw: any, startedAtMs: number): Topolog
 
   if (quotaPercent === null && quotaBadgeText) {
     if (/^5h\s+/i.test(quotaBadgeText)) {
-      const parsed = Number.parseInt(quotaBadgeText.replace(/^5h\s+/i, '').replace('%', '').trim(), 10);
+      const parsed = Number.parseFloat(quotaBadgeText.replace(/^5h\s+/i, '').replace('%', '').trim());
       if (Number.isFinite(parsed)) {
         quotaPercent = parsed;
         quotaWindow = '5h';
       }
     } else if (/^(?:周|7d|weekly)\s+/i.test(quotaBadgeText)) {
-      const parsed = Number.parseInt(quotaBadgeText.replace(/^(?:周|7d|weekly)\s+/i, '').replace('%', '').trim(), 10);
+      const parsed = Number.parseFloat(quotaBadgeText.replace(/^(?:周|7d|weekly)\s+/i, '').replace('%', '').trim());
       if (Number.isFinite(parsed)) {
         quotaPercent = parsed;
         quotaWindow = 'weekly';

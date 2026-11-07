@@ -117,7 +117,7 @@ test('grid and compact cards share the score representative across all same-fami
           const html = renderCard({ ...props, quotaSnapshot });
           assert.doesNotMatch(html, /(?:91|92)%/);
           if (exhausted) {
-            assert.doesNotMatch(html, /90%/);
+            assert.doesNotMatch(html, /90(?:\.00)?%/);
             assert.match(html, /0%/);
           }
         }
@@ -136,7 +136,7 @@ test('models-only card uses existing placeholders for missing windows in both la
         const props = { isCompact, state: { modelTab }, quotaSnapshot: { models: [model] } };
         const html = renderCard(props);
         assert.equal(html, renderCard({ ...props, quotaSnapshot: { groups: [{ family, buckets: [model] }] } }));
-        assert.equal([...html.matchAll(/>37%<|37%<\/span>/g)].length, window === 'unknown' ? 0 : 1);
+        assert.equal([...html.matchAll(/>37\.00%<|37\.00%<\/span>/g)].length, window === 'unknown' ? 0 : 1);
         assert.match(html, /--%/);
       }
     }
@@ -1007,7 +1007,7 @@ test('quota popup shows independent Argon weekly separately, shared source and a
   assert.ok(html.includes(t('accountsPoolArgonSharedCount', { count: 1 })));
   assert.ok(html.includes(enUS.accountsPoolQuotaKnownOnly));
   assert.match(html, /0%/);
-  assert.match(html, /92%/);
+  assert.match(html, /92\.00%/);
   assert.ok(!renderToStaticMarkup(React.createElement(Runway, { summaries, modelTab: 'CLAUDE' }))
     .includes(enUS.accountsArgonWeekly));
   const sharedOnly = renderToStaticMarkup(React.createElement(Runway, {
@@ -1030,7 +1030,7 @@ test('compact Argon weekly is shown only with independent data; zero remains vis
       const html = renderToStaticMarkup(React.createElement(Action, { summaries, modelTab, isDark: false }));
       const visible = modelTab === 'GEMINI' && percentage != null;
       assert.equal(html.includes(enUS.accountsPoolArgonWeeklyLabel), visible);
-      if (visible) assert.ok(html.includes(`${percentage}%`));
+      if (visible) assert.ok(html.includes(percentage === 0 ? '0%' : `${percentage}.00%`));
     }
   }
   const empty = renderToStaticMarkup(React.createElement(Action, { summaries: [], modelTab: 'GEMINI', isDark: false }));
@@ -1050,8 +1050,8 @@ test('Gemini dashboard excludes independent Argon quota and retains global contr
     relayConfig: { enabled: true, strategy: 'FAILOVER_RELAY', candidate_min_percent: 5, excluded_account_ids: [] },
     modelTab: 'GEMINI', isDark: true,
   }));
-  assert.match(html, /91%/);
-  assert.match(html, /92%/);
+  assert.match(html, /91\.00%/);
+  assert.match(html, /92\.00%/);
   assert.ok(html.includes(enUS.accountsGlobalScheduling));
   assert.ok(html.includes(t('accountsPoolAccountCount', { count: 2 })));
   assert.ok(html.includes(enUS.accountsPoolArgonWeeklyLabel));
