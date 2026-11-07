@@ -77,7 +77,7 @@ export const L6_SETTINGS_ZH = {
   settingsOutboundAuthPassword: '密码',
 
   // ── 子代理模型 ──
-  settingsSubagentCardDesc: '决定 Antigravity 拉起子代理时使用哪个模型',
+  settingsSubagentCardDesc: '设置 Antigravity 创建子代理时的模型策略',
   settingsSubagentCandidateEmpty: '宿主当前没有已启用的可用模型',
   settingsSubagentSourceOfficial: '官方模型',
   settingsSubagentSourceCustom: '自定义服务商',
@@ -293,7 +293,7 @@ export const L6_SETTINGS_EN = {
   settingsOutboundAuthUsername: 'Username',
   settingsOutboundAuthPassword: 'Password',
 
-  settingsSubagentCardDesc: 'Which model Antigravity uses when spawning subagents',
+  settingsSubagentCardDesc: 'Configure model policy for spawned Antigravity subagents',
   settingsSubagentCandidateEmpty: 'No enabled models available in the host client',
   settingsSubagentSourceOfficial: 'Official models',
   settingsSubagentSourceCustom: 'Custom providers',
