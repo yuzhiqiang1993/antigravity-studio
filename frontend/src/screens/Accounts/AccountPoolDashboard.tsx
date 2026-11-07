@@ -52,7 +52,7 @@ const PoolControls: React.FC<{
   const hasClaudeAccounts = (claudeCount ?? 0) > 0;
 
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5">
       {hasClaudeAccounts && onSelectModelTab ? (
         <div className="flex items-center">
           <AccountModelTabBar
@@ -73,7 +73,7 @@ const PoolControls: React.FC<{
       <div className="flex items-center gap-1.5 whitespace-nowrap">
         {hasClaudeAccounts && onSelectModelTab && (
           <>
-            <span aria-hidden="true" className="mx-1 h-4 w-px bg-[var(--md-sys-color-outline-variant)]" />
+            <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-[var(--md-sys-color-outline-variant)]" />
             <span className="text-[11px] font-medium text-[var(--studio-text-secondary)]">
               {t('accountsDispatchLabel')}
             </span>
@@ -81,9 +81,6 @@ const PoolControls: React.FC<{
         )}
         <StudioSwitch checked={relayConfig.enabled} onCheckedChange={onToggleEnabled}
           label={<span className="sr-only">{t('accountsGlobalScheduling')}</span>} />
-        <span className="text-[11px] font-medium text-[var(--studio-text-secondary)]">
-          {t(relayConfig.enabled ? 'accountsDispatchOn' : 'accountsDispatchOff')}
-        </span>
       </div>
 
       <div className="flex items-center">
@@ -243,7 +240,7 @@ const PoolWindowCompactIndicator: React.FC<{
   const percent = quota?.overallPercentage ?? 0;
   const color = quota != null ? quotaColorVar(percent) : 'transparent';
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex items-center gap-1 whitespace-nowrap">
       <span
         className="text-[12px] font-medium"
         style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
@@ -276,7 +273,6 @@ const PoolQuotaAction: React.FC<{
 
   const isClaudeActive = modelTab === 'CLAUDE';
   const activeFamily = isClaudeActive ? 'claude' : 'gemini';
-  const activeLabel = isClaudeActive ? 'Claude' : 'Gemini';
   const activeAccent = isClaudeActive
     ? 'var(--studio-brand-claude, #C2410C)'
     : 'var(--studio-brand-gemini, #4338CA)';
@@ -293,7 +289,7 @@ const PoolQuotaAction: React.FC<{
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
-          className="flex min-h-7 max-w-full cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-2.5 py-1 transition-colors hover:brightness-[0.98]"
+          className="flex h-7 max-w-full cursor-pointer items-center gap-x-2 rounded-md border px-2 transition-colors hover:brightness-[0.98]"
           style={{
             backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${
               isDark ? 35 : 50
@@ -303,25 +299,9 @@ const PoolQuotaAction: React.FC<{
             }%, transparent)`,
           }}
         >
-          <span className="flex items-center gap-1.5">
-            <span
-              className="h-2 w-2 rounded-full transition-colors duration-200"
-              style={{ backgroundColor: activeAccent }}
-            />
-            <span
-              className="text-[13px] font-bold"
-              style={{ color: 'var(--studio-text-primary, #0F172A)' }}
-            >
-              {activeLabel}
-            </span>
-          </span>
           <span
-            className="h-3.5 w-px"
-            style={{
-              backgroundColor: `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${
-                isDark ? 35 : 50
-              }%, transparent)`,
-            }}
+            className="h-2 w-2 shrink-0 rounded-full transition-colors duration-200"
+            style={{ backgroundColor: activeAccent }}
           />
           <PoolWindowCompactIndicator label={t('accountsPoolQuotaFiveHourLabel')} quota={fiveHour} />
           <PoolWindowCompactIndicator label={t('accountsPoolQuotaWeeklyLabel')} quota={weekly} />
@@ -523,7 +503,7 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
   const quotaAction = <PoolQuotaAction summaries={summaries} modelTab={modelTab} isDark={isDark} />;
 
   return (
-    <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-2 px-4 py-1.5">
+    <div className="flex w-full flex-wrap items-center gap-x-1.5 gap-y-1.5 px-4 py-1.5">
       {controls}
       {threshold}
       {settings}

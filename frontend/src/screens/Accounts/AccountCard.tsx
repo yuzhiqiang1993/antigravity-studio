@@ -522,7 +522,7 @@ const RingQuotaRow: React.FC<{
 
       <div className="flex shrink-0 items-center gap-1.5">
         <span
-          className="min-w-[60px] text-right font-mono text-[15px] font-bold tabular-nums whitespace-nowrap"
+          className="min-w-[64px] text-right font-mono text-[16px] font-bold tabular-nums whitespace-nowrap"
           style={{ color: barColor }}
         >
           {unavailable ? '—' : `${formatQuotaPercent(animatedPct)}%`}
@@ -656,7 +656,7 @@ const RingQuotaMatrixBlock: React.FC<{
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               <span
-                className="min-w-[60px] text-right font-mono text-[15px] font-bold tabular-nums whitespace-nowrap"
+                className="min-w-[64px] text-right font-mono text-[16px] font-bold tabular-nums whitespace-nowrap"
                 style={{ color: 'var(--studio-text-muted, #5A6B80)' }}
               >
                 --%
@@ -698,7 +698,7 @@ const RingQuotaMatrixBlock: React.FC<{
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <span className="min-w-[60px] text-right font-mono text-[15px] font-bold tabular-nums whitespace-nowrap text-[var(--studio-text-muted)]">--%</span>
+            <span className="min-w-[64px] text-right font-mono text-[16px] font-bold tabular-nums whitespace-nowrap text-[var(--studio-text-muted)]">--%</span>
             <StudioCircularGauge percentage={0} barColor="transparent" size={26} strokeWidth={4.5} />
           </div>
         </div>
@@ -723,7 +723,7 @@ const RingQuotaMatrixBlock: React.FC<{
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <span className="min-w-[60px] text-right font-mono text-[15px] font-bold tabular-nums whitespace-nowrap text-[var(--studio-text-muted)]">--%</span>
+            <span className="min-w-[64px] text-right font-mono text-[16px] font-bold tabular-nums whitespace-nowrap text-[var(--studio-text-muted)]">--%</span>
             <StudioCircularGauge percentage={0} barColor="transparent" size={26} strokeWidth={4.5} />
           </div>
         </div>
