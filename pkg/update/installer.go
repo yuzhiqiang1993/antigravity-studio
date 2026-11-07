@@ -270,6 +270,115 @@ rm -f "$0"
 	return cmd.Process.Release()
 }
 
+// escapePowerShellSingleQuote 转义 PowerShell 单引号字符串内的单引号。
+func escapePowerShellSingleQuote(s string) string {
+	return strings.ReplaceAll(s, "'", "''")
+}
+
+func windowsDir(p string) string {
+	idx := strings.LastIndex(p, `\`)
+	if idx >= 0 {
+		return p[:idx]
+	}
+	return filepath.Dir(p)
+}
+
+// buildWindowsUpdateScript 构造 Windows 下 NSIS 静默更新接力 PowerShell 脚本。
+//
+// 核心设计：
+// 1. 等待主进程退出（最多 30 秒），超时强杀；
+// 2. 缓冲等待 1000ms 避开 Windows 内核句柄释放与防病毒软件后置扫描的死锁窗口；
+// 3. 严格遵循 NSIS 规范传入 /S /D=<installDir>，确保覆盖当前应用运行目录；
+// 4. 严格校验安装器退出码 $setup.ExitCode：仅在成功（0）时拉起新版本；
+// 5. 若安装失败，记录日志至 %TEMP%\antigravity_update.log 并弹窗提示，坚决阻断重启旧程序以避免误导。
+func buildWindowsUpdateScript(pid int, exePath, appExe string) string {
+	installDir := windowsDir(appExe)
+	escExePath := escapePowerShellSingleQuote(exePath)
+	escAppExe := escapePowerShellSingleQuote(appExe)
+	escInstallDir := escapePowerShellSingleQuote(installDir)
+
+	return fmt.Sprintf(`$ErrorActionPreference = 'Stop'
+$logFile = Join-Path $env:TEMP 'antigravity_update.log'
+
+function Write-UpdateLog($msg) {
+    $timestamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+    Add-Content -Path $logFile -Value "[$timestamp] $msg" -ErrorAction SilentlyContinue
+}
+
+Write-UpdateLog "=== Antigravity Studio 更新接力开始 ==="
+Write-UpdateLog "目标进程 PID: %d"
+Write-UpdateLog "安装包路径: '%s'"
+Write-UpdateLog "目标安装目录: '%s'"
+Write-UpdateLog "目标应用可执行文件: '%s'"
+
+# 1. 等待目标进程退出（最多 30 秒，超时强杀）
+$proc = $null
+try { $proc = Get-Process -Id %d -ErrorAction SilentlyContinue } catch {}
+if ($proc) {
+    try {
+        if (-not $proc.WaitForExit(30000)) {
+            Write-UpdateLog "等待进程退出超时(30s)，尝试强制终止"
+            Stop-Process -Id %d -Force -ErrorAction SilentlyContinue
+        }
+    } catch {}
+}
+
+# 2. 缓冲等待内核释放文件写句柄与安全软件退出扫描
+Start-Sleep -Milliseconds 1000
+
+# 3. 启动 NSIS 静默安装，并通过 /D= 显式指定安装目录（注：NSIS 规范要求 /D 为末尾参数且不可加引号）
+$installerPath = '%s'
+$installDir = '%s'
+$appExe = '%s'
+$setupArgs = "/S /D=$installDir"
+
+Write-UpdateLog "执行安装器: $installerPath $setupArgs"
+$setup = Start-Process -FilePath $installerPath -ArgumentList $setupArgs -PassThru -Wait
+$exitCode = $setup.ExitCode
+Write-UpdateLog "安装器执行完毕，退出码: $exitCode"
+
+# 4. 根据退出码决定重启或报错
+if ($exitCode -eq 0) {
+    Write-UpdateLog "安装成功，重启应用: $appExe"
+    if (Test-Path $appExe) {
+        Start-Process -FilePath $appExe
+    } else {
+        Write-UpdateLog "警告: 安装完成后未找到可执行文件: $appExe"
+    }
+} else {
+    Write-UpdateLog "安装失败，退出码: $exitCode，阻断自动重启"
+    try {
+        $wshell = New-Object -ComObject Wscript.Shell
+        $msg = @"
+Antigravity Studio 自动更新失败 (退出码: $exitCode)。
+
+安装包路径:
+$installerPath
+
+日志路径:
+$logFile
+
+您可以手动运行安装包完成升级。
+"@
+        [void]$wshell.Popup($msg, 0, "更新失败", 0x10)
+    } catch {}
+}
+
+# 5. 清理脚本自身
+Remove-Item -Path $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
+`,
+		pid,
+		escExePath,
+		escInstallDir,
+		escAppExe,
+		pid,
+		pid,
+		escExePath,
+		escInstallDir,
+		escAppExe,
+	)
+}
+
 // autoInstallWindows 写 PowerShell 接力脚本：等待当前进程退出 → NSIS /S 静默安装 → 重启应用。
 func autoInstallWindows(exePath string, pid int) error {
 	// 获取当前可执行文件路径，安装完成后用于重启
@@ -278,27 +387,7 @@ func autoInstallWindows(exePath string, pid int) error {
 		return fmt.Errorf("获取当前应用路径失败: %w", err)
 	}
 
-	// PowerShell 接力脚本：
-	// 1. 等待当前进程退出（最多 30 秒）
-	// 2. 执行 NSIS /S 静默安装并等待安装器完成
-	// 3. 重启应用
-	// 4. 自删脚本
-	scriptContent := fmt.Sprintf(`$ErrorActionPreference = 'Stop'
-# 等待当前进程退出（最多 30 秒）
-$proc = $null
-try { $proc = Get-Process -Id %d -ErrorAction SilentlyContinue } catch {}
-if ($proc) {
-    try { $proc.WaitForExit(30000) } catch {}
-}
-# 执行 NSIS 静默安装并等待完成
-$setup = Start-Process -FilePath '%s' -ArgumentList '/S' -PassThru -Wait
-# 重启应用
-if (Test-Path '%s') {
-    Start-Process -FilePath '%s'
-}
-# 自删脚本
-Remove-Item -Path $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
-`, pid, exePath, appExe, appExe)
+	scriptContent := buildWindowsUpdateScript(pid, exePath, appExe)
 
 	scriptPath := filepath.Join(os.TempDir(), "antigravity_update_install.ps1")
 	if err := os.WriteFile(scriptPath, []byte(scriptContent), 0o644); err != nil {
