@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Bot, ChevronDown, Info, RefreshCw, Shield, SlidersHorizontal, TriangleAlert } from 'lucide-react';
+import { Bot, ChevronDown, Info, RefreshCw, SlidersHorizontal, TriangleAlert } from 'lucide-react';
 import type { AppConfig } from '../../../mygo';
 import { StudioApi } from '../../../ipc/bindings';
 import { useTranslation } from '../../../i18n';
@@ -15,7 +15,6 @@ import { toFrontendOfficialModel } from '../../Models/catalogModelMapper';
 import type { OfficialCatalogModel } from '../../Models/types';
 import {
   resolveHostVisibleSubagentCandidates,
-  resolveOfficialTierModelNames,
   type SubagentModelMode,
 } from '../subagentModelUtils';
 
@@ -47,15 +46,11 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
   }, []);
 
   const policy = config?.subagent_model_policy;
-  const selectedMode = (policy?.mode as SubagentModelMode) || 'official_default';
+  const selectedMode: SubagentModelMode = policy?.mode === 'custom' ? 'custom' : 'inherit';
   const selectedModelId = policy?.model_id ?? null;
   const candidates = useMemo(
     () => (config ? resolveHostVisibleSubagentCandidates(config, officialModels, s) : []),
     [config, officialModels, s],
-  );
-  const officialTierModelNames = useMemo(
-    () => resolveOfficialTierModelNames(officialModels),
-    [officialModels],
   );
   const isCurrentModelAvailable =
     selectedMode !== 'custom' ||
@@ -93,7 +88,6 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
               )
             }
             options={[
-              { value: 'official_default', label: s.settingsSubagentModeOfficial },
               { value: 'inherit', label: s.settingsSubagentModeInherit },
               { value: 'custom', label: s.settingsSubagentModeCustom },
             ]}
@@ -103,110 +97,80 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
 
       <PolicyModeBanner mode={selectedMode} isModelAvailable={isCurrentModelAvailable} />
 
-      {selectedMode !== 'inherit' && (
+      {selectedMode === 'custom' && (
         <>
           <SettingsDivider />
           <div className="py-1">
             <SettingRow
               icon={<Bot size={18} />}
               title={s.settingsSubagentTargetModel}
-              description={
-                selectedMode === 'official_default' && officialTierModelNames.length > 0
-                  ? s.settingsSubagentOfficialTargetDesc
-                  : s.settingsSubagentTargetModelDesc
-              }
+              description={s.settingsSubagentTargetModelDesc}
             >
-              {selectedMode === 'official_default' ? (
-                <div className="flex flex-wrap items-center justify-end gap-1">
-                  {officialTierModelNames.length === 0 ? (
-                    <span className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                      {s.commonNotSet}
+              <div className="relative w-[280px]">
+                <button
+                  type="button"
+                  onClick={() => setModelMenuOpen((open) => !open)}
+                  className="flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 transition-colors"
+                  style={{
+                    borderColor: modelMenuOpen
+                      ? 'var(--md-sys-color-primary)'
+                      : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
+                    backgroundColor: modelMenuOpen
+                      ? 'var(--md-sys-color-surface-container-high)'
+                      : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 55%, transparent)',
+                  }}
+                >
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <Bot size={12} className="shrink-0 text-[var(--md-sys-color-primary)]" />
+                    <span className="truncate font-mono text-xs text-[var(--md-sys-color-on-surface)]">
+                      {activeCandidate
+                        ? `[${activeCandidate.sourceName}] ${activeCandidate.displayName}`
+                        : selectedModelId?.trim()
+                          ? selectedModelId
+                          : s.commonNotSet}
                     </span>
+                  </span>
+                  <ChevronDown
+                    size={13}
+                    className={`shrink-0 text-[var(--md-sys-color-on-surface-variant)] transition-transform ${
+                      modelMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                <StudioDropdownMenu
+                  open={modelMenuOpen}
+                  onClose={() => setModelMenuOpen(false)}
+                  align="right"
+                  minWidth={280}
+                  maxHeight={300}
+                >
+                  {candidates.length === 0 ? (
+                    <div className="px-3 py-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
+                      {s.settingsSubagentCandidateEmpty}
+                    </div>
                   ) : (
-                    officialTierModelNames.map((name) => (
-                      <span
-                        key={name}
-                        className="rounded-md border px-2 py-1 text-[11px]"
-                        style={{
-                          backgroundColor:
-                            'color-mix(in srgb, var(--md-sys-color-surface-variant) 70%, transparent)',
-                          borderColor:
-                            'color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent)',
-                          color: 'var(--md-sys-color-on-surface)',
-                        }}
-                      >
-                        {name}
-                      </span>
+                    groupedCandidates.map(([sourceName, items], groupIndex) => (
+                      <div key={sourceName}>
+                        {groupIndex > 0 && <StudioMenuDivider />}
+                        <StudioMenuSectionLabel text={sourceName} />
+                        {items.map((candidate) => (
+                          <StudioDropdownMenuItem
+                            key={candidate.id}
+                            text={candidate.displayName}
+                            isSelected={candidate.id === selectedModelId}
+                            showCheckSlot
+                            onClick={() => {
+                              updatePolicy('custom', candidate.id);
+                              setModelMenuOpen(false);
+                            }}
+                          />
+                        ))}
+                      </div>
                     ))
                   )}
-                </div>
-              ) : (
-                <div className="relative w-[280px]">
-                  <button
-                    type="button"
-                    onClick={() => setModelMenuOpen((open) => !open)}
-                    className="flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 transition-colors"
-                    style={{
-                      borderColor: modelMenuOpen
-                        ? 'var(--md-sys-color-primary)'
-                        : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
-                      backgroundColor: modelMenuOpen
-                        ? 'var(--md-sys-color-surface-container-high)'
-                        : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 55%, transparent)',
-                    }}
-                  >
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <Bot size={12} className="shrink-0 text-[var(--md-sys-color-primary)]" />
-                      <span className="truncate font-mono text-xs text-[var(--md-sys-color-on-surface)]">
-                        {activeCandidate
-                          ? `[${activeCandidate.sourceName}] ${activeCandidate.displayName}`
-                          : selectedModelId?.trim()
-                            ? selectedModelId
-                            : s.commonNotSet}
-                      </span>
-                    </span>
-                    <ChevronDown
-                      size={13}
-                      className={`shrink-0 text-[var(--md-sys-color-on-surface-variant)] transition-transform ${
-                        modelMenuOpen ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-
-                  <StudioDropdownMenu
-                    open={modelMenuOpen}
-                    onClose={() => setModelMenuOpen(false)}
-                    align="right"
-                    minWidth={280}
-                    maxHeight={300}
-                  >
-                    {candidates.length === 0 ? (
-                      <div className="px-3 py-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                        {s.settingsSubagentCandidateEmpty}
-                      </div>
-                    ) : (
-                      groupedCandidates.map(([sourceName, items], groupIndex) => (
-                        <div key={sourceName}>
-                          {groupIndex > 0 && <StudioMenuDivider />}
-                          <StudioMenuSectionLabel text={sourceName} />
-                          {items.map((candidate) => (
-                            <StudioDropdownMenuItem
-                              key={candidate.id}
-                              text={candidate.displayName}
-                              isSelected={candidate.id === selectedModelId}
-                              showCheckSlot
-                              onClick={() => {
-                                updatePolicy('custom', candidate.id);
-                                setModelMenuOpen(false);
-                              }}
-                            />
-                          ))}
-                        </div>
-                      ))
-                    )}
-                  </StudioDropdownMenu>
-                </div>
-              )}
+                </StudioDropdownMenu>
+              </div>
             </SettingRow>
           </div>
         </>
@@ -229,26 +193,19 @@ const PolicyModeBanner: React.FC<{ mode: SubagentModelMode; isModelAvailable: bo
         desc: s.settingsSubagentModelNotFound,
         color: 'var(--md-sys-color-error)',
       }
-    : mode === 'official_default'
+    : mode === 'custom'
       ? {
-          icon: <Shield size={18} />,
-          title: s.settingsSubagentModeOfficial,
-          desc: s.settingsSubagentModeOfficialDesc,
+          icon: <Info size={18} />,
+          title: s.settingsSubagentModeCustom,
+          desc: s.settingsSubagentModeCustomDesc,
           color: 'var(--md-sys-color-primary)',
         }
-      : mode === 'inherit'
-        ? {
+      : {
           icon: <RefreshCw size={18} />,
-            title: s.settingsSubagentModeInherit,
-            desc: s.settingsSubagentModeInheritDesc,
-            color: 'var(--md-sys-color-tertiary, #0D9488)',
-          }
-        : {
-            icon: <Info size={18} />,
-            title: s.settingsSubagentModeCustom,
-            desc: s.settingsSubagentModeCustomDesc,
-            color: 'var(--md-sys-color-primary)',
-          };
+          title: s.settingsSubagentModeInherit,
+          desc: s.settingsSubagentModeInheritDesc,
+          color: 'var(--md-sys-color-tertiary, #0D9488)',
+        };
 
   return (
     <div
