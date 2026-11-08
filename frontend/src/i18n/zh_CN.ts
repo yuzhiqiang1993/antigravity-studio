@@ -1278,6 +1278,7 @@ export const zhCN = {
   providerManualAddModelTitle: "手动添加自定义模型",
   providerModelIdPlaceholder: "模型 ID (如 gpt-4o, claude-3-7-sonnet)",
   providerModelNamePlaceholder: "显示名称 (选填)",
+  providerModelNameEditTooltip: "修改模型显示名称",
   providerModelVendorPlaceholder: "厂商名称 (选填，如 OpenAI)",
   providerModelIdRequired: "模型 ID 不能为空",
   providerModelAlreadyExists: "该模型 ID 已在列表中",

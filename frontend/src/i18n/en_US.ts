@@ -1278,6 +1278,7 @@ export const enUS = {
   providerManualAddModelTitle: "Manually Add Custom Model",
   providerModelIdPlaceholder: "Model ID (e.g. gpt-4o, claude-3-7-sonnet)",
   providerModelNamePlaceholder: "Display name (optional)",
+  providerModelNameEditTooltip: "Edit model display name",
   providerModelVendorPlaceholder: "Vendor (optional, e.g. OpenAI)",
   providerModelIdRequired: "Model ID is required",
   providerModelAlreadyExists: "Model ID already exists in the list",
