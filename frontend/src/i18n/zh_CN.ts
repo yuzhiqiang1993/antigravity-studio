@@ -686,7 +686,7 @@ export const zhCN = {
   activityNoMatchingDesc: "尝试输入其他关键词或清除筛选条件",
   activityPassthrough: "官方直连",
   activityRouted: "三方路由",
-  activitySearchPlaceholder: "搜索接口、模型、服务商或错误...",
+  activitySearchPlaceholder: "搜索接口、模型或错误...",
   activityTotal: "最近请求",
   activityTotalTooltip: "当前统计的最近请求数，点击查看全部",
   activityFailedTotal: "异常请求",
