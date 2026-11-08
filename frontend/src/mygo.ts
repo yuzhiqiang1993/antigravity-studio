@@ -1862,6 +1862,10 @@ export const StudioService = {
   queryLogs(page: number, pageSize: number, search: string, modelID: string, statusCode: number): Promise<ActivityLogPage> {
     return call("StudioService.QueryLogs", page, pageSize, search, modelID, statusCode);
   },
+  /** QuickWakeAccount 快捷唤醒指定单账号（支持 targets 并发探测与独立生命周期）。 */
+  quickWakeAccount(accountID: string, targets: AccountWakeTarget[], prompt: string): Promise<AccountWakeItemState | null> {
+    return call("StudioService.QuickWakeAccount", accountID, targets, prompt);
+  },
   /** QuitAfterUpdate 退出应用；安装器已在 InstallUpdate 中启动。 */
   quitAfterUpdate(): Promise<void> {
     return call("StudioService.QuitAfterUpdate");
@@ -2021,6 +2025,10 @@ export const StudioService = {
   /** StopHostWatcher 停止宿主状态监视与接管对账，并等待二者退出。 */
   stopHostWatcher(): Promise<void> {
     return call("StudioService.StopHostWatcher");
+  },
+  /** StopQuickWakeAccount 中止指定单账号的快捷唤醒任务。 */
+  stopQuickWakeAccount(accountID: string): Promise<void> {
+    return call("StudioService.StopQuickWakeAccount", accountID);
   },
   /**
    * SubmitOAuthCode 提交授权码换取 Token 并保存新账号

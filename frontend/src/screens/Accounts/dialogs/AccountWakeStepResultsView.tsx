@@ -178,6 +178,7 @@ export interface AccountWakeStepResultsViewProps {
   wakeGemini: boolean;
   wakeArgon: boolean;
   wakeClaude: boolean;
+  isSingleMode?: boolean;
   onToggleExpanded: (accountId: string) => void;
 }
 
@@ -191,6 +192,7 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
   wakeGemini,
   wakeArgon,
   wakeClaude,
+  isSingleMode = false,
   onToggleExpanded,
 }) => {
   const { t } = useTranslation();
@@ -209,85 +211,87 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
 
   return (
     <div className="flex h-full w-full flex-col gap-2.5">
-      {/* 1. 总览面板 */}
-      <div
-        className="flex w-full flex-col gap-2 rounded-xl border px-3.5 py-2.5"
-        style={{
-          backgroundColor: isRunning
-            ? 'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 22%, transparent)'
-            : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 40%, transparent)',
-          borderColor: isRunning
-            ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)'
-            : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)',
-        }}
-      >
-        <div className="flex w-full items-center justify-between">
-          <div className="flex min-w-0 items-center gap-2">
-            {isRunning ? (
-              <>
-                <Loader2
-                  size={16}
-                  className="shrink-0 animate-spin"
-                  style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
-                />
-                <span
-                  className="truncate text-[12px] font-semibold"
-                  style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
-                >
-                  {t('accountsWakeStep3RunningHint')}
-                </span>
-              </>
-            ) : (
-              <>
-                <CheckCircle2
-                  size={16}
-                  className="shrink-0"
-                  style={{ color: 'var(--studio-status-success, #047857)' }}
-                />
-                <span
-                  className="truncate text-[12px] font-semibold"
-                  style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
-                >
-                  {t('accountsWakeStep3FinishedSummary', {
-                    success: successCount,
-                    failed: failedCount,
-                    total: progress.totalCount,
-                  })}
-                </span>
-              </>
-            )}
+      {/* 1. 总览面板（单账号模式下隐藏） */}
+      {!isSingleMode && (
+        <div
+          className="flex w-full flex-col gap-2 rounded-xl border px-3.5 py-2.5"
+          style={{
+            backgroundColor: isRunning
+              ? 'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 22%, transparent)'
+              : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 40%, transparent)',
+            borderColor: isRunning
+              ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)'
+              : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)',
+          }}
+        >
+          <div className="flex w-full items-center justify-between">
+            <div className="flex min-w-0 items-center gap-2">
+              {isRunning ? (
+                <>
+                  <Loader2
+                    size={16}
+                    className="shrink-0 animate-spin"
+                    style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+                  />
+                  <span
+                    className="truncate text-[12px] font-semibold"
+                    style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+                  >
+                    {t('accountsWakeStep3RunningHint')}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2
+                    size={16}
+                    className="shrink-0"
+                    style={{ color: 'var(--studio-status-success, #047857)' }}
+                  />
+                  <span
+                    className="truncate text-[12px] font-semibold"
+                    style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+                  >
+                    {t('accountsWakeStep3FinishedSummary', {
+                      success: successCount,
+                      failed: failedCount,
+                      total: progress.totalCount,
+                    })}
+                  </span>
+                </>
+              )}
+            </div>
+
+            <span
+              className="shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 70%, transparent)',
+                borderColor:
+                  'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)',
+                color: isRunning
+                  ? 'var(--md-sys-color-primary, #0284C7)'
+                  : 'var(--md-sys-color-on-surface, #0F172A)',
+              }}
+            >
+              {progress.finishedCount} / {progress.totalCount}
+            </span>
           </div>
 
-          <span
-            className="shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold"
-            style={{
-              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 70%, transparent)',
-              borderColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)',
-              color: isRunning
-                ? 'var(--md-sys-color-primary, #0284C7)'
-                : 'var(--md-sys-color-on-surface, #0F172A)',
-            }}
-          >
-            {progress.finishedCount} / {progress.totalCount}
-          </span>
-        </div>
-
-        <div
-          className="h-1.5 w-full overflow-hidden rounded-full"
-          style={{ backgroundColor: 'var(--md-sys-color-surface-variant, #F1F5F9)' }}
-        >
           <div
-            className="h-full rounded-full transition-all duration-300"
-            style={{
-              width: `${progressRatio * 100}%`,
-              backgroundColor: isRunning
-                ? 'var(--md-sys-color-primary, #0284C7)'
-                : 'var(--studio-status-success, #047857)',
-            }}
-          />
+            className="h-1.5 w-full overflow-hidden rounded-full"
+            style={{ backgroundColor: 'var(--md-sys-color-surface-variant, #F1F5F9)' }}
+          >
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{
+                width: `${progressRatio * 100}%`,
+                backgroundColor: isRunning
+                  ? 'var(--md-sys-color-primary, #0284C7)'
+                  : 'var(--studio-status-success, #047857)',
+              }}
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       {/* 2. 结果卡片流 */}
       <div

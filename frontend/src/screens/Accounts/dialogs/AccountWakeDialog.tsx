@@ -5,6 +5,7 @@ import { StudioApi } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
 import { useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
+import { useAccountStore } from '../../../stores/useAccountStore';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioSegmentedControl } from '../StudioForm';
 import { AccountWakeStepSelectView } from './AccountWakeStepSelectView';
@@ -15,18 +16,19 @@ import {
   AccountWakeStep,
   AccountWakeTarget,
   EMPTY_WAKE_PROGRESS,
+  QuotaStatusPill,
+  familyFiveHourCountdown,
 } from './AccountWakeComponents';
 import { mapBackendWakeProgress } from './accountWakeDefaults';
-import { isClaudeEligibleAccount } from '../types';
+import { isClaudeEligibleAccount, maskEmail } from '../types';
 import { argonQuotaDisplay } from '../argonQuota';
 
 /**
- * 一键唤醒三步向导
- * （1:1 对齐 CMP `dialogs/AccountWakeDialog.kt`，固定尺寸 860×660）
+ * 一键唤醒向导
  *
- * 步骤一：选择账号（标签筛选 + 快捷选择 + 搜索）
- * 步骤二：模型与参数（目标模型族 + 模型选择 + 并发数 + 提示词）
- * 步骤三：执行与结果（进度总览 + 结果卡片流）
+ * 支持两种模式：
+ * 1. 批量向导模式（从顶栏唤起）：三步向导（选账号 -> 配置模型 -> 执行汇总），尺寸 860x660
+ * 2. 单账号快捷模式（从账号卡片菜单唤起）：紧凑尺寸 580px，直达模型与参数配置，单号并发探测且执行完成后自动刷新配额。
  */
 export interface AccountWakeDialogProps {
   accounts: AccountInfo[];
@@ -44,8 +46,15 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
   onDismiss,
 }) => {
   const { t } = useTranslation();
+  const isSingleMode = Boolean(initialSelectedAccountId);
+  const targetAccount = useMemo(
+    () => (isSingleMode ? accounts.find((a) => a.id === initialSelectedAccountId) ?? null : null),
+    [accounts, initialSelectedAccountId, isSingleMode]
+  );
 
-  const [currentStep, setCurrentStep] = useState<AccountWakeStep>('SELECT_ACCOUNTS');
+  const [currentStep, setCurrentStep] = useState<AccountWakeStep>(
+    isSingleMode ? 'CONFIGURE_MODELS' : 'SELECT_ACCOUNTS'
+  );
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
     initialSelectedAccountId ? new Set([initialSelectedAccountId]) : new Set()
   );
@@ -58,8 +67,26 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
   const [customConcurrency, setCustomConcurrency] = useState<number | null>(null);
   const [wakePrompt, setWakePrompt] = useState('');
 
-  const [progress, setProgress] = useState<AccountWakeProgress>(EMPTY_WAKE_PROGRESS);
-  const [expandedAccountIds, setExpandedAccountIds] = useState<string[]>([]);
+  const [progress, setProgress] = useState<AccountWakeProgress>(
+    isSingleMode && initialSelectedAccountId
+      ? {
+          isRunning: false,
+          totalCount: 1,
+          finishedCount: 0,
+          successCount: 0,
+          failedCount: 0,
+          states: {
+            [initialSelectedAccountId]: {
+              isSelected: true,
+              status: 'PENDING',
+            },
+          },
+        }
+      : EMPTY_WAKE_PROGRESS
+  );
+  const [expandedAccountIds, setExpandedAccountIds] = useState<string[]>(
+    initialSelectedAccountId ? [initialSelectedAccountId] : []
+  );
   const progressRef = useRef(progress);
   const initialAccountsRef = useRef(accounts);
   progressRef.current = progress;
@@ -71,8 +98,10 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultPrompt]);
 
-  // 后端托管任务进度：弹窗关闭后任务继续运行，重新打开可恢复观察。
+  // 后端托管任务进度（仅批量向导模式接入全局事件与准备接口；单账号模式独立运作避免状态串扰）
   useEffect(() => {
+    if (isSingleMode) return;
+
     let active = true;
     const applyProgress = (next: AccountWakeProgress) => {
       if (!active) return;
@@ -85,13 +114,14 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
         )
       );
     };
+
     const initialize = async () => {
       try {
         const current = await StudioApi.getAccountWakeProgress();
         if (!active) return;
-        if (current && (current.is_running || current.total_count > 0)) {
+        if (current && current.is_running) {
           applyProgress(mapBackendWakeProgress(current));
-          if (current.is_running || current.finished_count > 0) setCurrentStep('EXECUTION_RESULTS');
+          setCurrentStep('EXECUTION_RESULTS');
           return;
         }
         const prepared = await StudioApi.prepareAccountWake(
@@ -100,18 +130,13 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
             email: account.profile?.email || '',
           }))
         );
-        if (initialSelectedAccountId) {
-          await StudioApi.setAccountWakeSelection([], false);
-          const selected = await StudioApi.setAccountWakeSelection([initialSelectedAccountId], true);
-          applyProgress(mapBackendWakeProgress(selected));
-        } else {
-          applyProgress(mapBackendWakeProgress(prepared));
-        }
+        applyProgress(mapBackendWakeProgress(prepared));
       } catch (err) {
         console.error('Failed to prepare account wake:', err);
       }
     };
     initialize();
+
     const unbind = StudioEvents.onAccountWakeProgress((next) => {
       const mapped = mapBackendWakeProgress(next);
       const wasRunning = progressRef.current.isRunning;
@@ -122,12 +147,13 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
         );
       }
     });
+
     return () => {
       active = false;
       unbind();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialSelectedAccountId, t]);
+  }, [isSingleMode, t]);
 
   const allAvailableTags = useMemo(
     () => Array.from(new Set(accounts.flatMap((a) => a.tags || []))).sort(),
@@ -147,11 +173,13 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
     [accounts, selectedTagFilter, searchQuery]
   );
 
-  const selectedCount = accounts.filter((a) => selectedIds.has(a.id)).length;
+  const selectedCount = isSingleMode ? 1 : accounts.filter((a) => selectedIds.has(a.id)).length;
   const filteredSelectedCount = filteredAccounts.filter((a) => selectedIds.has(a.id)).length;
   const isAllFilteredSelected =
     filteredAccounts.length > 0 && filteredSelectedCount === filteredAccounts.length;
-  const selectedAccounts = accounts.filter((a) => selectedIds.has(a.id));
+  const selectedAccounts = isSingleMode && targetAccount
+    ? [targetAccount]
+    : accounts.filter((a) => selectedIds.has(a.id));
 
   const recommendedConcurrency = Math.max(1, Math.ceil(selectedCount / 2));
   const effectiveConcurrency = Math.min(
@@ -240,6 +268,91 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
   const handleStart = async () => {
     if (selectedCount === 0 || activeTargets.length === 0 || isRunning) return;
     setCurrentStep('EXECUTION_RESULTS');
+
+    if (isSingleMode && targetAccount) {
+      setProgress({
+        isRunning: true,
+        totalCount: 1,
+        finishedCount: 0,
+        successCount: 0,
+        failedCount: 0,
+        states: {
+          [targetAccount.id]: {
+            isSelected: true,
+            status: 'RUNNING',
+            prompt: wakePrompt.trim() || defaultPrompt,
+          },
+        },
+      });
+      try {
+        const res = await StudioApi.quickWakeAccount(
+          targetAccount.id,
+          activeTargets,
+          wakePrompt.trim() || defaultPrompt
+        );
+        if (res) {
+          const isSuccess = res.status === 'SUCCESS' || res.status === 'PARTIAL_SUCCESS';
+          setProgress({
+            isRunning: false,
+            totalCount: 1,
+            finishedCount: 1,
+            successCount: isSuccess ? 1 : 0,
+            failedCount: isSuccess ? 0 : 1,
+            states: {
+              [targetAccount.id]: {
+                isSelected: true,
+                status: res.status,
+                prompt: res.prompt,
+                geminiModel: res.gemini_model,
+                geminiMessage: res.gemini_message,
+                geminiResponse: res.gemini_response,
+                geminiSuccess: res.gemini_success,
+                geminiAssignedStatus: res.gemini_assigned_status,
+                geminiSkipped: res.gemini_skipped,
+                argonModel: res.argon_model,
+                argonMessage: res.argon_message,
+                argonResponse: res.argon_response,
+                argonSuccess: res.argon_success,
+                argonAssignedStatus: res.argon_assigned_status,
+                argonSkipped: res.argon_skipped,
+                claudeModel: res.claude_model,
+                claudeMessage: res.claude_message,
+                claudeResponse: res.claude_response,
+                claudeSuccess: res.claude_success,
+                claudeAssignedStatus: res.claude_assigned_status,
+                claudeSkipped: res.claude_skipped,
+                errorMessage: res.error_message,
+              },
+            },
+          });
+
+          if (isSuccess) {
+            notify.success(t('accountsWakeSingleSuccessNotice'));
+            // 唤醒成功自动串联静默更新该账号最新配额快照
+            void useAccountStore.getState().refreshAccountQuota(targetAccount.id).catch(() => {});
+          } else if (res.status === 'RATE_LIMITED') {
+            notify.warning(t('accountsWakeStatusRateLimited'));
+          } else {
+            notify.error(res.error_message || t('accountsWakeStatusFailed'));
+          }
+        }
+      } catch (err: any) {
+        notify.error(err?.message || t('accountsWakeStatusFailed'));
+        setProgress((prev) => ({
+          ...prev,
+          isRunning: false,
+          states: {
+            [targetAccount.id]: {
+              isSelected: true,
+              status: 'FAILED',
+              errorMessage: err?.message,
+            },
+          },
+        }));
+      }
+      return;
+    }
+
     try {
       await StudioApi.startAccountWake({
         account_ids: selectedAccounts.map((account) => account.id),
@@ -254,6 +367,26 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
   };
 
   const handleStop = async () => {
+    if (isSingleMode && targetAccount) {
+      try {
+        await StudioApi.stopQuickWakeAccount(targetAccount.id);
+        setProgress((prev) => ({
+          ...prev,
+          isRunning: false,
+          states: {
+            [targetAccount.id]: {
+              isSelected: true,
+              status: 'FAILED',
+              errorMessage: '唤醒任务已中止',
+            },
+          },
+        }));
+      } catch (err: any) {
+        notify.error(err?.message || t('accountsWakeStatusFailed'));
+      }
+      return;
+    }
+
     try {
       const stopped = await StudioApi.stopAccountWake();
       setProgress(mapBackendWakeProgress(stopped));
@@ -265,6 +398,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
   // ---------- 步骤切换守卫 ----------
   const canGoToStep = (step: AccountWakeStep): boolean => {
     if (isRunning) return false;
+    if (isSingleMode) return step !== 'SELECT_ACCOUNTS';
     if (step === 'CONFIGURE_MODELS') return selectedCount > 0;
     if (step === 'EXECUTION_RESULTS')
       return progress.finishedCount > 0 || progress.totalCount > 0;
@@ -287,21 +421,31 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
     return null;
   };
 
+  const targetSnapshot = targetAccount ? quotas[targetAccount.id] : null;
+  const targetArgon = targetSnapshot ? argonQuotaDisplay(targetSnapshot) : null;
+  const now = Math.floor(Date.now() / 1000);
+
   return (
     <StudioDialogScaffold
       bare
-      title={t('accountsWakeTitle')}
-      maxWidth={860}
-      height={660}
+      title={isSingleMode ? t('accountsWakeSingleTitle') : t('accountsWakeTitle')}
+      maxWidth={isSingleMode ? 580 : 860}
+      height={isSingleMode ? undefined : 660}
       maxHeight="92vh"
-      cardStyle={{ minWidth: 640 }}
+      cardStyle={{ minWidth: isSingleMode ? 460 : 640 }}
       onDismiss={onDismiss}
       disableBackdropClose={isRunning}
       disableEscapeKey={isRunning}
     >
-      <div className="flex h-full w-full flex-col p-6">
+      <div className={`flex w-full flex-col p-6 ${isSingleMode ? 'min-h-[440px]' : 'h-full'}`}>
         {/* 1. Header 顶栏 */}
-        <div className="flex w-full items-center justify-between pb-4 border-b shrink-0" style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)' }}>
+        <div
+          className="flex w-full items-center justify-between pb-3.5 border-b shrink-0"
+          style={{
+            borderColor:
+              'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)',
+          }}
+        >
           <div className="flex items-center gap-3.5">
             <span
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border shadow-xs transition-transform"
@@ -317,7 +461,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
             <div className="flex flex-col gap-0.5">
               <div className="flex items-center gap-2">
                 <h2 className="text-[18px] font-bold tracking-tight text-[var(--studio-text-primary,#0F172A)]">
-                  {t('accountsWakeTitle')}
+                  {isSingleMode ? t('accountsWakeSingleTitle') : t('accountsWakeTitle')}
                 </h2>
                 <span
                   className="rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wide border select-none"
@@ -353,36 +497,105 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
           </button>
         </div>
 
-        {/* 2. 三段导航 */}
-        <div className="w-full pt-3.5 pb-2 shrink-0">
-          <StudioSegmentedControl<AccountWakeStep>
-            items={[
-              {
-                key: 'SELECT_ACCOUNTS',
-                label: t('accountsWakeStep1Title'),
-                badge: stepBadge('SELECT_ACCOUNTS'),
-              },
-              {
-                key: 'CONFIGURE_MODELS',
-                label: t('accountsWakeStep2Title'),
-                badge: stepBadge('CONFIGURE_MODELS'),
-              },
-              {
-                key: 'EXECUTION_RESULTS',
-                label: t('accountsWakeStep3Title'),
-                badge: stepBadge('EXECUTION_RESULTS'),
-              },
-            ]}
-            selectedKey={currentStep}
-            onSelect={handleSelectStep}
-            height={36}
-            equalWidth
-            className="w-full"
-          />
-        </div>
+        {/* 2. 导航/单账号信息条 */}
+        {isSingleMode && targetAccount ? (
+          <div className="w-full pt-3 pb-1 shrink-0">
+            <div
+              className="flex w-full items-center justify-between rounded-xl border px-3.5 py-2"
+              style={{
+                backgroundColor:
+                  'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 85%, transparent)',
+                borderColor:
+                  'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
+              }}
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="truncate text-[13px] font-semibold text-[var(--studio-text-primary,#0F172A)]">
+                  {isPrivacyMode
+                    ? maskEmail(targetAccount.profile?.email || '')
+                    : targetAccount.profile?.email || ''}
+                </span>
+                {targetAccount.custom_note && (
+                  <span className="hidden truncate text-[11px] font-medium text-[var(--studio-text-secondary,#475569)] sm:inline">
+                    ({targetAccount.custom_note})
+                  </span>
+                )}
+                {targetAccount.profile?.tier && (
+                  <span
+                    className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider"
+                    style={{
+                      backgroundColor:
+                        'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 12%, transparent)',
+                      color: 'var(--md-sys-color-primary, #0284C7)',
+                    }}
+                  >
+                    {targetAccount.profile.tier}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5 flex-wrap">
+                <QuotaStatusPill
+                  label="Gemini"
+                  countdown={familyFiveHourCountdown(targetSnapshot ?? undefined, 'gemini', now)}
+                  activeColor="var(--md-sys-color-primary, #0284C7)"
+                  inactiveText={t('accountsWakeWindowInactive')}
+                />
+                {targetArgon && targetArgon.state !== 'disabled' && (
+                  <span
+                    className="flex h-6 items-center gap-1.5 rounded-full border px-2 text-[10.5px] font-medium leading-none"
+                    style={{
+                      backgroundColor: 'color-mix(in srgb, #F59E0B 10%, transparent)',
+                      borderColor: 'color-mix(in srgb, #F59E0B 32%, transparent)',
+                      color: '#D97706',
+                    }}
+                  >
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#F59E0B]" />
+                    <span>Argon {targetArgon.state === 'independent' ? '独立' : '共用'}</span>
+                  </span>
+                )}
+                {isClaudeEligibleAccount(targetAccount, targetSnapshot) && (
+                  <QuotaStatusPill
+                    label="Claude"
+                    countdown={familyFiveHourCountdown(targetSnapshot ?? undefined, 'claude', now)}
+                    activeColor="var(--md-sys-color-secondary, #6366F1)"
+                    inactiveText={t('accountsWakeWindowInactive')}
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="w-full pt-3.5 pb-2 shrink-0">
+            <StudioSegmentedControl<AccountWakeStep>
+              items={[
+                {
+                  key: 'SELECT_ACCOUNTS',
+                  label: t('accountsWakeStep1Title'),
+                  badge: stepBadge('SELECT_ACCOUNTS'),
+                },
+                {
+                  key: 'CONFIGURE_MODELS',
+                  label: t('accountsWakeStep2Title'),
+                  badge: stepBadge('CONFIGURE_MODELS'),
+                },
+                {
+                  key: 'EXECUTION_RESULTS',
+                  label: t('accountsWakeStep3Title'),
+                  badge: stepBadge('EXECUTION_RESULTS'),
+                },
+              ]}
+              selectedKey={currentStep}
+              onSelect={handleSelectStep}
+              height={36}
+              equalWidth
+              className="w-full"
+            />
+          </div>
+        )}
 
         {/* 3. 内容区 */}
-        <div className="flex min-h-0 w-full flex-1 flex-col py-1 overflow-hidden">
+        <div className="flex min-h-0 w-full flex-1 flex-col py-1 overflow-hidden mt-1">
           {currentStep === 'SELECT_ACCOUNTS' && (
             <AccountWakeStepSelectView
               filteredAccounts={filteredAccounts}
@@ -412,6 +625,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
               recommendedConcurrency={recommendedConcurrency}
               wakePrompt={wakePrompt}
               defaultPrompt={defaultPrompt}
+              hideConcurrency={isSingleMode}
               onToggleWakeGemini={setWakeGemini}
               onToggleWakeArgon={setWakeArgon}
               onToggleWakeClaude={setWakeClaude}
@@ -432,6 +646,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
               wakeGemini={wakeGemini}
               wakeArgon={wakeArgon}
               wakeClaude={wakeClaude}
+              isSingleMode={isSingleMode}
               onToggleExpanded={(accountId) =>
                 setExpandedAccountIds((prev) =>
                   prev.includes(accountId)
@@ -453,7 +668,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
         >
           {/* 左区 */}
           <div className="flex min-w-0 items-center gap-2">
-            {currentStep === 'SELECT_ACCOUNTS' && (
+            {!isSingleMode && currentStep === 'SELECT_ACCOUNTS' && (
               <div
                 className="flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[12px] font-medium"
                 style={{
@@ -475,7 +690,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
               </div>
             )}
 
-            {currentStep === 'CONFIGURE_MODELS' && (
+            {!isSingleMode && currentStep === 'CONFIGURE_MODELS' && (
               <FooterButton
                 label={t('accountsWakePrevStep')}
                 icon={<ArrowLeft size={16} />}
@@ -497,10 +712,12 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
               >
                 <Loader2 size={14} className="animate-spin" />
                 <span>
-                  {t('accountsWakeStatusRunning', {
-                    current: Math.min(progress.finishedCount + 1, progress.totalCount),
-                    total: progress.totalCount,
-                  })}
+                  {isSingleMode
+                    ? t('accountsWakeDetailsCalling')
+                    : t('accountsWakeStatusRunning', {
+                        current: Math.min(progress.finishedCount + 1, progress.totalCount),
+                        total: progress.totalCount,
+                      })}
                 </span>
               </div>
             )}
@@ -508,7 +725,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
 
           {/* 右区 */}
           <div className="flex shrink-0 items-center gap-2">
-            {currentStep === 'SELECT_ACCOUNTS' && (
+            {!isSingleMode && currentStep === 'SELECT_ACCOUNTS' && (
               <>
                 <FooterButton
                   label={t('commonCancel')}
@@ -529,7 +746,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
               <>
                 <FooterButton label={t('commonCancel')} variant="outlined" onClick={onDismiss} />
                 <FooterButton
-                  label={t('accountsWakeStartBtn')}
+                  label={isSingleMode ? t('accountsWakeExecuteNow') : t('accountsWakeStartBtn')}
                   icon={<Zap size={16} />}
                   variant="primary"
                   disabled={selectedCount === 0 || activeTargets.length === 0}
@@ -547,12 +764,14 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
                     isDestructive
                     onClick={handleStop}
                   />
-                  <FooterButton
-                    label={t('accountsWakeRunInBackground')}
-                    icon={<ExternalLink size={16} />}
-                    variant="primary"
-                    onClick={onDismiss}
-                  />
+                  {!isSingleMode && (
+                    <FooterButton
+                      label={t('accountsWakeRunInBackground')}
+                      icon={<ExternalLink size={16} />}
+                      variant="primary"
+                      onClick={onDismiss}
+                    />
+                  )}
                 </>
               ) : (
                 <>

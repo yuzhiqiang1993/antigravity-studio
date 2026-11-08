@@ -24,6 +24,7 @@ export interface AccountWakeStepConfigureViewProps {
   recommendedConcurrency: number;
   wakePrompt: string;
   defaultPrompt: string;
+  hideConcurrency?: boolean;
   onToggleWakeGemini: (checked: boolean) => void;
   onToggleWakeArgon: (checked: boolean) => void;
   onToggleWakeClaude: (checked: boolean) => void;
@@ -41,6 +42,7 @@ export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureView
   recommendedConcurrency,
   wakePrompt,
   defaultPrompt,
+  hideConcurrency = false,
   onToggleWakeGemini,
   onToggleWakeArgon,
   onToggleWakeClaude,
@@ -87,75 +89,77 @@ export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureView
       </div>
 
       {/* 2. 并发数步进器 */}
-      <div
-        className="flex w-full items-center justify-between rounded-xl border px-4 py-2.5 transition-colors"
-        style={{
-          backgroundColor:
-            'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 30%, transparent)',
-          borderColor:
-            'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
-        }}
-      >
-        <div className="flex min-w-0 items-center gap-2">
-          <Gauge size={18} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
-          <span
-            className="text-[14px] font-semibold"
-            style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
-          >
-            {t('accountsWakeConcurrencyLabel')}
-          </span>
-          <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
-            ({t('accountsWakeConcurrencyRecommended', { recommended: recommendedConcurrency })} ·{' '}
-            {t('accountsWakeConcurrencyRange', { min: minConcurrency, max: maxConcurrency })})
-          </span>
-        </div>
-
+      {!hideConcurrency && (
         <div
-          className="flex shrink-0 items-center rounded-lg border p-1"
+          className="flex w-full items-center justify-between rounded-xl border px-4 py-2.5 transition-colors"
           style={{
-            backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+            backgroundColor:
+              'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 30%, transparent)',
             borderColor:
-              'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)',
+              'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
           }}
         >
-          <button
-            type="button"
-            disabled={effectiveConcurrency <= minConcurrency}
-            onClick={() => onConcurrencyChange(Math.max(minConcurrency, effectiveConcurrency - 1))}
-            className={`flex h-6.5 w-7 items-center justify-center rounded transition-colors ${
-              effectiveConcurrency > minConcurrency
-                ? 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/10'
-                : 'cursor-not-allowed opacity-45'
-            }`}
-            style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
-            aria-label="decrease"
+          <div className="flex min-w-0 items-center gap-2">
+            <Gauge size={18} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
+            <span
+              className="text-[14px] font-semibold"
+              style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+            >
+              {t('accountsWakeConcurrencyLabel')}
+            </span>
+            <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+              ({t('accountsWakeConcurrencyRecommended', { recommended: recommendedConcurrency })} ·{' '}
+              {t('accountsWakeConcurrencyRange', { min: minConcurrency, max: maxConcurrency })})
+            </span>
+          </div>
+
+          <div
+            className="flex shrink-0 items-center rounded-lg border p-1"
+            style={{
+              backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+              borderColor:
+                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)',
+            }}
           >
-            <Minus size={14} />
-          </button>
-          <span
-            className="flex h-6.5 min-w-[28px] items-center justify-center text-[13px] font-bold"
-            style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
-          >
-            {effectiveConcurrency}
-          </span>
-          <button
-            type="button"
-            disabled={effectiveConcurrency >= maxConcurrency}
-            onClick={() =>
-              onConcurrencyChange(Math.min(maxConcurrency, effectiveConcurrency + 1))
-            }
-            className={`flex h-6.5 w-7 items-center justify-center rounded transition-colors ${
-              effectiveConcurrency < maxConcurrency
-                ? 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/10'
-                : 'cursor-not-allowed opacity-45'
-            }`}
-            style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
-            aria-label="increase"
-          >
-            <Plus size={14} />
-          </button>
+            <button
+              type="button"
+              disabled={effectiveConcurrency <= minConcurrency}
+              onClick={() => onConcurrencyChange(Math.max(minConcurrency, effectiveConcurrency - 1))}
+              className={`flex h-6.5 w-7 items-center justify-center rounded transition-colors ${
+                effectiveConcurrency > minConcurrency
+                  ? 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/10'
+                  : 'cursor-not-allowed opacity-45'
+              }`}
+              style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
+              aria-label="decrease"
+            >
+              <Minus size={14} />
+            </button>
+            <span
+              className="flex h-6.5 min-w-[28px] items-center justify-center text-[13px] font-bold"
+              style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+            >
+              {effectiveConcurrency}
+            </span>
+            <button
+              type="button"
+              disabled={effectiveConcurrency >= maxConcurrency}
+              onClick={() =>
+                onConcurrencyChange(Math.min(maxConcurrency, effectiveConcurrency + 1))
+              }
+              className={`flex h-6.5 w-7 items-center justify-center rounded transition-colors ${
+                effectiveConcurrency < maxConcurrency
+                  ? 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/10'
+                  : 'cursor-not-allowed opacity-45'
+              }`}
+              style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
+              aria-label="increase"
+            >
+              <Plus size={14} />
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* 3. 唤醒提示词 */}
       <div

@@ -15,6 +15,7 @@ import (
 )
 
 type accountWakeCandidatesFn func(
+	ctx context.Context,
 	account *model.AccountInfo,
 	token string,
 	candidates []string,
@@ -34,6 +35,9 @@ type accountWakeRunner struct {
 	progress          model.AccountWakeProgress
 	cancel            context.CancelFunc
 	runID             uint64
+
+	singleMu      sync.Mutex
+	singleCancels map[string]context.CancelFunc
 }
 
 func newAccountWakeRunner(
@@ -50,19 +54,21 @@ func newAccountWakeRunner(
 		refresh:           refresh,
 		getOfficialModels: getOfficialModels,
 		wake: func(
+			ctx context.Context,
 			account *model.AccountInfo,
 			token string,
 			candidates []string,
 			prompt string,
 			registry *network.Registry,
 		) (*auth.AccountWakeResult, error) {
-			return auth.WakeAccountWithCandidates(account, token, candidates, prompt, registry)
+			return auth.WakeAccountWithCandidatesContext(ctx, account, token, candidates, prompt, registry)
 		},
 		onProgress: onProgress,
 		onChanged:  onChanged,
 		progress: model.AccountWakeProgress{
 			States: map[string]model.AccountWakeItemState{},
 		},
+		singleCancels: make(map[string]context.CancelFunc),
 	}
 }
 
@@ -230,7 +236,104 @@ func (r *accountWakeRunner) Stop() model.AccountWakeProgress {
 		}
 	}
 	r.notifyLocked()
+
+	r.singleMu.Lock()
+	for _, c := range r.singleCancels {
+		if c != nil {
+			c()
+		}
+	}
+	r.singleCancels = make(map[string]context.CancelFunc)
+	r.singleMu.Unlock()
+
 	return r.snapshotLocked()
+}
+
+// StopSingle 中止指定账号的快捷唤醒任务。
+func (r *accountWakeRunner) StopSingle(accountID string) {
+	r.singleMu.Lock()
+	cancel, ok := r.singleCancels[accountID]
+	if ok {
+		delete(r.singleCancels, accountID)
+	}
+	r.singleMu.Unlock()
+	if ok && cancel != nil {
+		cancel()
+	}
+}
+
+// WakeSingle 快捷唤醒指定单个账号（支持 targets 并发探测与独立生命周期）。
+func (r *accountWakeRunner) WakeSingle(
+	ctx context.Context,
+	accountID string,
+	targets []model.AccountWakeTarget,
+	prompt string,
+) (*model.AccountWakeItemState, error) {
+	if r.account == nil {
+		return nil, fmt.Errorf("账号存储未初始化")
+	}
+	accounts := r.account.GetAccounts()
+	var targetAccount *model.AccountInfo
+	for i := range accounts {
+		if accounts[i].ID == accountID {
+			targetAccount = &accounts[i]
+			break
+		}
+	}
+	if targetAccount == nil {
+		return nil, fmt.Errorf("未找到目标账号: %s", accountID)
+	}
+	if !hasWakeCredentials(*targetAccount) {
+		return nil, fmt.Errorf("账号未配置有效凭据")
+	}
+
+	targetMap := make(map[model.AccountWakeTarget]bool, len(targets))
+	for _, t := range targets {
+		if t == model.AccountWakeTargetGemini || t == model.AccountWakeTargetArgon || t == model.AccountWakeTargetClaude {
+			targetMap[t] = true
+		}
+	}
+	if len(targetMap) == 0 {
+		return nil, fmt.Errorf("至少选择一个唤醒目标")
+	}
+
+	subCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	r.singleMu.Lock()
+	if oldCancel, exists := r.singleCancels[accountID]; exists && oldCancel != nil {
+		oldCancel()
+	}
+	r.singleCancels[accountID] = cancel
+	r.singleMu.Unlock()
+
+	defer func() {
+		r.singleMu.Lock()
+		delete(r.singleCancels, accountID)
+		r.singleMu.Unlock()
+	}()
+
+	token := r.accessToken(*targetAccount, model.AccountWakeRequest{})
+	state := r.executeSingleAccountWake(subCtx, *targetAccount, token, targetMap, prompt)
+
+	if r.account != nil {
+		changed := false
+		if state.GeminiAssignedStatus != nil {
+			if err := r.account.UpdateGeminiStatus(accountID, *state.GeminiAssignedStatus); err == nil {
+				changed = true
+			}
+		}
+		if state.ClaudeAssignedStatus != nil {
+			if err := r.account.UpdateClaudeStatus(accountID, *state.ClaudeAssignedStatus); err == nil {
+				changed = true
+			}
+		}
+		if changed && r.onChanged != nil {
+			r.onChanged()
+		}
+	}
+
+	return &state, nil
 }
 
 func (r *accountWakeRunner) run(
@@ -286,7 +389,18 @@ func (r *accountWakeRunner) wakeOne(
 		return
 	}
 	token := r.accessToken(account, req)
-	prompt := strings.TrimSpace(req.Prompt)
+	state := r.executeSingleAccountWake(ctx, account, token, targets, req.Prompt)
+	r.applyState(runID, account.ID, state, state.Status == model.AccountWakeStatusSuccess || state.Status == model.AccountWakeStatusPartialSuccess)
+}
+
+func (r *accountWakeRunner) executeSingleAccountWake(
+	ctx context.Context,
+	account model.AccountInfo,
+	token string,
+	targets map[model.AccountWakeTarget]bool,
+	prompt string,
+) model.AccountWakeItemState {
+	prompt = strings.TrimSpace(prompt)
 	if prompt == "" {
 		prompt = "hi，你是什么模型"
 	}
@@ -297,10 +411,15 @@ func (r *accountWakeRunner) wakeOne(
 		IsSelected: true,
 		Prompt:     stringPtr(prompt),
 	}
-	executedTargets := 0
-	successCount := 0
-	rateLimited := false
-	var errors []string
+
+	var (
+		mu              sync.Mutex
+		executedTargets int
+		successCount    int
+		rateLimited     bool
+		errors          []string
+		wg              sync.WaitGroup
+	)
 
 	// 1. Gemini 目标
 	if targets[model.AccountWakeTargetGemini] {
@@ -311,28 +430,37 @@ func (r *accountWakeRunner) wakeOne(
 		} else {
 			executedTargets++
 			state.GeminiModel = stringPtr(candidates[0])
-			result, err := r.wake(&account, token, candidates, prompt, r.registry)
-			if err != nil {
-				state.GeminiSuccess = boolPtr(false)
-				state.GeminiMessage = stringPtr(err.Error())
-				errors = append(errors, "GEMINI: "+err.Error())
-			} else if result.Success {
-				successCount++
-				state.GeminiSuccess = boolPtr(true)
-				state.GeminiMessage = stringPtr("Gemini 额度窗口已激活")
-				state.GeminiResponse = stringPtr(result.ResponseText)
-				state.GeminiModel = stringPtr(result.ExecutedModelID)
-				state.GeminiAssignedStatus = providerStatusPtr(model.ProviderStatusAvailable)
-			} else {
-				rateLimited = rateLimited || result.IsRateLimited
-				state.GeminiSuccess = boolPtr(false)
-				state.GeminiMessage = stringPtr(result.ErrorMessage)
-				state.GeminiModel = stringPtr(result.ExecutedModelID)
-				errors = append(errors, "GEMINI: "+result.ErrorMessage)
-				state.GeminiAssignedStatus = providerStatusPtr(
-					assignedWakeStatus(account.GeminiStatus, result.IsRateLimited, result.ErrorMessage),
-				)
-			}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if ctx.Err() != nil {
+					return
+				}
+				result, err := r.wake(ctx, &account, token, candidates, prompt, r.registry)
+				mu.Lock()
+				defer mu.Unlock()
+				if err != nil {
+					state.GeminiSuccess = boolPtr(false)
+					state.GeminiMessage = stringPtr(err.Error())
+					errors = append(errors, "GEMINI: "+err.Error())
+				} else if result.Success {
+					successCount++
+					state.GeminiSuccess = boolPtr(true)
+					state.GeminiMessage = stringPtr("Gemini 额度窗口已激活")
+					state.GeminiResponse = stringPtr(result.ResponseText)
+					state.GeminiModel = stringPtr(result.ExecutedModelID)
+					state.GeminiAssignedStatus = providerStatusPtr(model.ProviderStatusAvailable)
+				} else {
+					rateLimited = rateLimited || result.IsRateLimited
+					state.GeminiSuccess = boolPtr(false)
+					state.GeminiMessage = stringPtr(result.ErrorMessage)
+					state.GeminiModel = stringPtr(result.ExecutedModelID)
+					errors = append(errors, "GEMINI: "+result.ErrorMessage)
+					state.GeminiAssignedStatus = providerStatusPtr(
+						assignedWakeStatus(account.GeminiStatus, result.IsRateLimited, result.ErrorMessage),
+					)
+				}
+			}()
 		}
 	}
 
@@ -345,25 +473,34 @@ func (r *accountWakeRunner) wakeOne(
 		} else {
 			executedTargets++
 			state.ArgonModel = stringPtr(candidates[0])
-			result, err := r.wake(&account, token, candidates, prompt, r.registry)
-			if err != nil {
-				state.ArgonSuccess = boolPtr(false)
-				state.ArgonMessage = stringPtr(err.Error())
-				errors = append(errors, "ARGON: "+err.Error())
-			} else if result.Success {
-				successCount++
-				state.ArgonSuccess = boolPtr(true)
-				state.ArgonMessage = stringPtr("Argon 额度窗口已激活")
-				state.ArgonResponse = stringPtr(result.ResponseText)
-				state.ArgonModel = stringPtr(result.ExecutedModelID)
-				state.ArgonAssignedStatus = providerStatusPtr(model.ProviderStatusAvailable)
-			} else {
-				rateLimited = rateLimited || result.IsRateLimited
-				state.ArgonSuccess = boolPtr(false)
-				state.ArgonMessage = stringPtr(result.ErrorMessage)
-				state.ArgonModel = stringPtr(result.ExecutedModelID)
-				errors = append(errors, "ARGON: "+result.ErrorMessage)
-			}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if ctx.Err() != nil {
+					return
+				}
+				result, err := r.wake(ctx, &account, token, candidates, prompt, r.registry)
+				mu.Lock()
+				defer mu.Unlock()
+				if err != nil {
+					state.ArgonSuccess = boolPtr(false)
+					state.ArgonMessage = stringPtr(err.Error())
+					errors = append(errors, "ARGON: "+err.Error())
+				} else if result.Success {
+					successCount++
+					state.ArgonSuccess = boolPtr(true)
+					state.ArgonMessage = stringPtr("Argon 额度窗口已激活")
+					state.ArgonResponse = stringPtr(result.ResponseText)
+					state.ArgonModel = stringPtr(result.ExecutedModelID)
+					state.ArgonAssignedStatus = providerStatusPtr(model.ProviderStatusAvailable)
+				} else {
+					rateLimited = rateLimited || result.IsRateLimited
+					state.ArgonSuccess = boolPtr(false)
+					state.ArgonMessage = stringPtr(result.ErrorMessage)
+					state.ArgonModel = stringPtr(result.ExecutedModelID)
+					errors = append(errors, "ARGON: "+result.ErrorMessage)
+				}
+			}()
 		}
 	}
 
@@ -376,29 +513,46 @@ func (r *accountWakeRunner) wakeOne(
 		} else {
 			executedTargets++
 			state.ClaudeModel = stringPtr(candidates[0])
-			result, err := r.wake(&account, token, candidates, prompt, r.registry)
-			if err != nil {
-				state.ClaudeSuccess = boolPtr(false)
-				state.ClaudeMessage = stringPtr(err.Error())
-				errors = append(errors, "CLAUDE: "+err.Error())
-			} else if result.Success {
-				successCount++
-				state.ClaudeSuccess = boolPtr(true)
-				state.ClaudeMessage = stringPtr("Claude 额度窗口已激活")
-				state.ClaudeResponse = stringPtr(result.ResponseText)
-				state.ClaudeModel = stringPtr(result.ExecutedModelID)
-				state.ClaudeAssignedStatus = providerStatusPtr(model.ProviderStatusAvailable)
-			} else {
-				rateLimited = rateLimited || result.IsRateLimited
-				state.ClaudeSuccess = boolPtr(false)
-				state.ClaudeMessage = stringPtr(result.ErrorMessage)
-				state.ClaudeModel = stringPtr(result.ExecutedModelID)
-				errors = append(errors, "CLAUDE: "+result.ErrorMessage)
-				state.ClaudeAssignedStatus = providerStatusPtr(
-					assignedWakeStatus(account.ClaudeStatus, result.IsRateLimited, result.ErrorMessage),
-				)
-			}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if ctx.Err() != nil {
+					return
+				}
+				result, err := r.wake(ctx, &account, token, candidates, prompt, r.registry)
+				mu.Lock()
+				defer mu.Unlock()
+				if err != nil {
+					state.ClaudeSuccess = boolPtr(false)
+					state.ClaudeMessage = stringPtr(err.Error())
+					errors = append(errors, "CLAUDE: "+err.Error())
+				} else if result.Success {
+					successCount++
+					state.ClaudeSuccess = boolPtr(true)
+					state.ClaudeMessage = stringPtr("Claude 额度窗口已激活")
+					state.ClaudeResponse = stringPtr(result.ResponseText)
+					state.ClaudeModel = stringPtr(result.ExecutedModelID)
+					state.ClaudeAssignedStatus = providerStatusPtr(model.ProviderStatusAvailable)
+				} else {
+					rateLimited = rateLimited || result.IsRateLimited
+					state.ClaudeSuccess = boolPtr(false)
+					state.ClaudeMessage = stringPtr(result.ErrorMessage)
+					state.ClaudeModel = stringPtr(result.ExecutedModelID)
+					errors = append(errors, "CLAUDE: "+result.ErrorMessage)
+					state.ClaudeAssignedStatus = providerStatusPtr(
+						assignedWakeStatus(account.ClaudeStatus, result.IsRateLimited, result.ErrorMessage),
+					)
+				}
+			}()
 		}
+	}
+
+	wg.Wait()
+
+	if ctx.Err() != nil && executedTargets > 0 && successCount == 0 && !rateLimited {
+		state.Status = model.AccountWakeStatusFailed
+		state.ErrorMessage = stringPtr("唤醒任务已中止")
+		return state
 	}
 
 	if executedTargets == 0 {
@@ -415,7 +569,7 @@ func (r *accountWakeRunner) wakeOne(
 	if len(errors) > 0 {
 		state.ErrorMessage = stringPtr(strings.Join(errors, "; "))
 	}
-	r.applyState(runID, account.ID, state, successCount > 0 || executedTargets == 0)
+	return state
 }
 
 func isArgonModelName(id string) bool {
