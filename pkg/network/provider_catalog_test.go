@@ -82,3 +82,55 @@ func TestParseModelCatalogReasoningAndModalities(t *testing.T) {
 		t.Fatalf("unexpected anthropic off mapping: %+v", opus.ReasoningMappings["off"])
 	}
 }
+
+func TestParseModelCatalogPreservesNamespacePrefix(t *testing.T) {
+	raw := []byte(`{
+		"object": "list",
+		"data": [
+			{
+				"id": "Vertex/gemini-4-argon",
+				"name": "gemini-4-argon",
+				"owned_by": "google"
+			},
+			{
+				"id": "pxpipe/gemini-4-argon",
+				"display_name": "gemini-4-argon",
+				"owned_by": "google"
+			},
+			{
+				"id": "google/gemini-2.0-flash",
+				"name": "Google: Gemini 2.0 Flash",
+				"owned_by": "google"
+			}
+		]
+	}`)
+
+	models := ParseModelCatalog(raw, model.ProtocolOpenAIChatCompletions)
+	if len(models) != 3 {
+		t.Fatalf("expected 3 models, got %d", len(models))
+	}
+
+	// 1. Vertex/gemini-4-argon 上游返回 name 丢失了 Vertex/ 前缀，DisplayName 必须置空以直接沿用完整 ID
+	if models[0].ID != "Vertex/gemini-4-argon" {
+		t.Fatalf("expected ID Vertex/gemini-4-argon, got %q", models[0].ID)
+	}
+	if models[0].DisplayName != "" {
+		t.Fatalf("expected DisplayName to be empty to preserve Vertex/ prefix, got %q", models[0].DisplayName)
+	}
+
+	// 2. pxpipe/gemini-4-argon 上游返回 display_name 丢失了 pxpipe/ 前缀，同样置空
+	if models[1].ID != "pxpipe/gemini-4-argon" {
+		t.Fatalf("expected ID pxpipe/gemini-4-argon, got %q", models[1].ID)
+	}
+	if models[1].DisplayName != "" {
+		t.Fatalf("expected DisplayName to be empty to preserve pxpipe/ prefix, got %q", models[1].DisplayName)
+	}
+
+	// 3. google/gemini-2.0-flash 上游提供了带有品牌前缀的人类可读名，正常保留
+	if models[2].ID != "google/gemini-2.0-flash" {
+		t.Fatalf("expected ID google/gemini-2.0-flash, got %q", models[2].ID)
+	}
+	if models[2].DisplayName != "Google: Gemini 2.0 Flash" {
+		t.Fatalf("expected DisplayName 'Google: Gemini 2.0 Flash', got %q", models[2].DisplayName)
+	}
+}

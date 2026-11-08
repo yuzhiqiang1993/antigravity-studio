@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Search,
   SearchX,
@@ -6,6 +6,8 @@ import {
   ChevronDown,
   Info,
   Trash2,
+  Pencil,
+  Check,
 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
@@ -525,6 +527,21 @@ const CatalogModelRowCard: React.FC<{
   const [outputMenuOpen, setOutputMenuOpen] = useState(false);
   const [tokenDialogTarget, setTokenDialogTarget] = useState<'input' | 'output' | null>(null);
   const [customValue, setCustomValue] = useState('');
+  const [isEditingName, setIsEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState(config.name);
+
+  useEffect(() => {
+    setNameDraft(config.name);
+  }, [config.name]);
+
+  const commitNameEdit = () => {
+    const trimmed = nameDraft.trim();
+    const finalName = trimmed !== '' ? trimmed : config.id;
+    if (finalName !== config.name) {
+      onUpdateModelConfig({ ...config, name: finalName });
+    }
+    setIsEditingName(false);
+  };
 
   const isInputMissing = isChecked && (!config.inputTokenLimit || config.inputTokenLimit <= 0);
   const isOutputMissing = isChecked && (!config.outputTokenLimit || config.outputTokenLimit <= 0);
@@ -593,26 +610,79 @@ const CatalogModelRowCard: React.FC<{
           )}
 
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <span
-                className="min-w-0 flex-1 truncate text-[14px] font-semibold"
-                style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
-                title={config.name}
-              >
-                {config.name}
-              </span>
-              {config.isUnavailable && (
-                <span
-                  className="shrink-0 rounded px-1.5 py-px text-[10px]"
-                  style={{
-                    backgroundColor: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 12%, transparent)',
-                    color: 'var(--studio-status-warning, #92400E)',
+            {isEditingName ? (
+              <div className="flex min-w-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                <input
+                  autoFocus
+                  type="text"
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      commitNameEdit();
+                    } else if (e.key === 'Escape') {
+                      setNameDraft(config.name);
+                      setIsEditingName(false);
+                    }
                   }}
+                  onBlur={commitNameEdit}
+                  placeholder={config.id}
+                  className="h-7 min-w-0 flex-1 rounded-md border px-2 text-[13px] font-semibold outline-none transition-colors"
+                  style={{
+                    backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+                    borderColor: 'var(--md-sys-color-primary, #0284C7)',
+                    color: 'var(--md-sys-color-on-surface, #0F172A)',
+                  }}
+                />
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={commitNameEdit}
+                  className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border transition-colors hover:brightness-105"
+                  style={{
+                    backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 12%, transparent)',
+                    borderColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)',
+                    color: 'var(--md-sys-color-primary, #0284C7)',
+                  }}
+                  title={s.commonSave || '保存'}
                 >
-                  {s.providerUnprobedCatalog}
+                  <Check size={13} />
+                </button>
+              </div>
+            ) : (
+              <div className="group/name flex min-w-0 items-center gap-1.5">
+                <span
+                  className="min-w-0 truncate text-[14px] font-semibold"
+                  style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+                  title={config.name}
+                >
+                  {config.name}
                 </span>
-              )}
-            </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setNameDraft(config.name);
+                    setIsEditingName(true);
+                  }}
+                  className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-[var(--studio-icon-muted)] opacity-0 transition-opacity group-hover/name:opacity-100 hover:text-[var(--md-sys-color-primary,#0284C7)]"
+                  title={s.providerModelNameEditTooltip || '修改模型显示名称'}
+                >
+                  <Pencil size={12} />
+                </button>
+                {config.isUnavailable && (
+                  <span
+                    className="shrink-0 rounded px-1.5 py-px text-[10px]"
+                    style={{
+                      backgroundColor: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 12%, transparent)',
+                      color: 'var(--studio-status-warning, #92400E)',
+                    }}
+                  >
+                    {s.providerUnprobedCatalog}
+                  </span>
+                )}
+              </div>
+            )}
             <span
               className="truncate font-mono text-[12px]"
               style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 70%, transparent)' }}

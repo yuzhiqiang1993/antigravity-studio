@@ -269,8 +269,17 @@ func parseCatalogModelObject(object map[string]any, fallbackID string, protocol 
 	info.DisplayName = firstString(object, "display_name", "displayName", "label", "title")
 	if info.DisplayName == "" {
 		info.DisplayName = firstString(object, "name")
-		if info.DisplayName == id || strings.HasPrefix(info.DisplayName, "models/") {
+	}
+	if info.DisplayName != "" {
+		trimmedDisp := strings.TrimSpace(info.DisplayName)
+		if trimmedDisp == id || strings.HasPrefix(trimmedDisp, "models/") {
 			info.DisplayName = ""
+		} else if strings.Contains(id, "/") && (strings.HasSuffix(id, "/"+trimmedDisp) || strings.EqualFold(id[strings.LastIndex(id, "/")+1:], trimmedDisp)) {
+			// 上游模型 ID 包含命名空间/渠道路径（如 Vertex/gemini-4-argon），而上游给出的 name 或 display_name
+			// 仅为末尾叶子名（gemini-4-argon），丢弃了上游命名空间。置空以直接沿用完整 ID，防止前缀被移除导致同名冲突（#29）。
+			info.DisplayName = ""
+		} else {
+			info.DisplayName = trimmedDisp
 		}
 	}
 	info.Vendor = firstString(object, "owned_by", "ownedBy", "provider", "vendor", "organization")
