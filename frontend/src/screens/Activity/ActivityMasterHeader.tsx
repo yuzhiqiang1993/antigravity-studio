@@ -253,8 +253,8 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
 
       {/* 2. 第二行：状态维度 + 搜索 + 性能/缓存指标流 */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2">
-        {/* 左侧控制组：状态分段器 + 搜索框 */}
-        <div className="flex flex-1 items-center gap-2.5 min-w-[280px]">
+        {/* 左侧控制组：状态分段器 + 搜索框（根据剩余空间自适应） */}
+        <div className="flex flex-1 items-center gap-2.5 min-w-[260px]">
           {/* 状态滑动分段器 */}
           <div className="flex items-center shrink-0">
             <StudioSegmented<string>
@@ -285,16 +285,16 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
 
           <span className="h-3.5 w-px bg-[var(--md-sys-color-outline-variant)]/60 shrink-0" />
 
-          {/* 搜索框 */}
+          {/* 搜索框：自适应填满剩余空间 */}
           <div
-            className="flex h-[32px] flex-1 max-w-[340px] items-center gap-2 rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-2.5 transition-colors focus-within:border-[var(--md-sys-color-primary)]"
+            className="flex h-[32px] flex-1 min-w-[140px] items-center gap-2 rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-2.5 transition-colors focus-within:border-[var(--md-sys-color-primary)]"
           >
             <Search size={14} className="shrink-0 text-[var(--studio-text-secondary)]" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => onSearchTermChange(e.target.value)}
-              placeholder={(s as any).activitySearchPlaceholder || "搜索接口、模型、账号或错误..."}
+              placeholder={(s as any).activitySearchPlaceholder || "搜索接口、模型或错误..."}
               className="flex-1 min-w-0 bg-transparent text-[13px] font-medium outline-none text-[var(--studio-text-primary)] placeholder:text-[var(--studio-text-muted)]"
             />
             {searchTerm !== "" && (

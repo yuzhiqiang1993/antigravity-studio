@@ -686,7 +686,7 @@ export const enUS = {
   activityNoMatchingDesc: "Try searching with different keywords or clearing active filters",
   activityPassthrough: "Official Passthrough",
   activityRouted: "Custom Route",
-  activitySearchPlaceholder: "Search endpoint, model, provider, or error",
+  activitySearchPlaceholder: "Search endpoint, model, or error",
   activityTotal: "Recent requests",
   activityTotalTooltip: "Recent requests matching current filter; click to view all",
   activityFailedTotal: "Failed requests",
