@@ -16,6 +16,8 @@ import type {
   SessionCatalogResult,
   AccountWakeProgress,
   AccountWakeRequest,
+  AccountWakeTarget,
+  AccountWakeItemState,
   ActivityLogFilter,
 } from '../mygo';
 import type {
@@ -1039,6 +1041,18 @@ export const StudioApi = {
 
   getAccountWakeProgress: async (): Promise<AccountWakeProgress> => {
     return await StudioService.getAccountWakeProgress();
+  },
+
+  quickWakeAccount: async (
+    accountID: string,
+    targets: AccountWakeTarget[],
+    prompt: string
+  ): Promise<AccountWakeItemState | null> => {
+    return await StudioService.quickWakeAccount(accountID, targets, prompt);
+  },
+
+  stopQuickWakeAccount: async (accountID: string): Promise<void> => {
+    await StudioService.stopQuickWakeAccount(accountID);
   },
 
   prepareClaudeScreening: async (defaultRounds: number = 1, modelCount: number = 0) => {

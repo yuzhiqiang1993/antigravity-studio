@@ -1,10 +1,13 @@
 package service
 
 import (
+	"context"
 	"reflect"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -136,5 +139,90 @@ func TestResolveAccountWakeCandidatesDynamic(t *testing.T) {
 	argonC := runner.resolveAccountWakeCandidates(accC, model.AccountWakeTargetArgon)
 	if len(argonC) != 0 {
 		t.Fatalf("accC should have empty Argon candidates, got %v", argonC)
+	}
+}
+
+func TestWakeSingleAccount(t *testing.T) {
+	tmpDir := t.TempDir()
+	paths := store.NewAppDataPaths(tmpDir)
+	accountStore, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	acc := model.AccountInfo{
+		ID:      "acc-single",
+		Profile: model.AccountProfile{Email: "single@test.com", Tier: "PRO"},
+		Tokens: model.OAuthTokens{
+			AccessToken: "test-token",
+		},
+	}
+	if err := accountStore.SaveAccount(acc); err != nil {
+		t.Fatal(err)
+	}
+
+	snap := model.AccountQuotaSnapshot{
+		AccountID: "acc-single",
+		Models: []model.ModelQuotaInfo{
+			{ID: "gemini-3.8-flash-high"},
+			{ID: "claude-sonnet-4-6"},
+		},
+	}
+	_ = accountStore.SaveQuotaSnapshot(acc.ID, snap)
+
+	officialModels := []model.OfficialCatalogModel{
+		{CatalogModelID: "gemini-3.8-flash-high", Roles: []string{"agent"}},
+		{CatalogModelID: "claude-sonnet-4-6", Roles: []string{"agent"}},
+	}
+
+	runner := newAccountWakeRunner(
+		accountStore,
+		nil,
+		nil,
+		func() []model.OfficialCatalogModel { return officialModels },
+		nil,
+		nil,
+	)
+
+	// mock runner 的 wake 函数
+	runner.wake = func(
+		ctx context.Context,
+		account *model.AccountInfo,
+		token string,
+		candidates []string,
+		prompt string,
+		registry *network.Registry,
+	) (*auth.AccountWakeResult, error) {
+		return &auth.AccountWakeResult{
+			AccountID:       account.ID,
+			Email:           account.Profile.Email,
+			ModelID:         candidates[0],
+			ExecutedModelID: candidates[0],
+			Success:         true,
+			ResponseText:    "pong",
+		}, nil
+	}
+
+	targets := []model.AccountWakeTarget{
+		model.AccountWakeTargetGemini,
+		model.AccountWakeTargetArgon, // 快照中没有 Argon，应该被自动跳过
+		model.AccountWakeTargetClaude,
+	}
+
+	res, err := runner.WakeSingle(context.Background(), acc.ID, targets, "ping")
+	if err != nil {
+		t.Fatalf("WakeSingle failed: %v", err)
+	}
+	if res.Status != model.AccountWakeStatusSuccess {
+		t.Fatalf("res.Status = %v, want SUCCESS", res.Status)
+	}
+	if res.GeminiSuccess == nil || !*res.GeminiSuccess {
+		t.Fatalf("Gemini should be success")
+	}
+	if res.ClaudeSuccess == nil || !*res.ClaudeSuccess {
+		t.Fatalf("Claude should be success")
+	}
+	if res.ArgonSkipped == nil || !*res.ArgonSkipped {
+		t.Fatalf("Argon should be skipped")
 	}
 }

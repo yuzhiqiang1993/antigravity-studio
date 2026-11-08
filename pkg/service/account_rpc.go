@@ -543,6 +543,29 @@ func (s *StudioService) WakeAccount(accountID string, targetModel string, prompt
 	return auth.WakeAccount(target, token, targetModel, prompt, s.clientRegistry)
 }
 
+// QuickWakeAccount 快捷唤醒指定单账号（支持 targets 并发探测与独立生命周期）。
+func (s *StudioService) QuickWakeAccount(accountID string, targets []model.AccountWakeTarget, prompt string) (*model.AccountWakeItemState, error) {
+	s.lifecycleMu.Lock()
+	closed := s.closed
+	s.lifecycleMu.Unlock()
+	if closed {
+		return nil, fmt.Errorf("服务已关闭")
+	}
+	if s.accountWake == nil {
+		return nil, fmt.Errorf("账号唤醒服务未初始化")
+	}
+	return s.accountWake.WakeSingle(s.operationContext(), accountID, targets, prompt)
+}
+
+// StopQuickWakeAccount 中止指定单账号的快捷唤醒任务。
+func (s *StudioService) StopQuickWakeAccount(accountID string) error {
+	if s.accountWake == nil {
+		return nil
+	}
+	s.accountWake.StopSingle(accountID)
+	return nil
+}
+
 // PrepareAccountWake 初始化账号唤醒选择态与进度快照。
 func (s *StudioService) PrepareAccountWake(accounts []model.AccountWakeSelectionAccount) model.AccountWakeProgress {
 	if s.accountWake == nil {

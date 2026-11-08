@@ -41,15 +41,22 @@ type AccountWakeResult struct {
 
 // ResolveCloudCodeProjectID 解析该账号关联的 CloudCode 项目标识
 func ResolveCloudCodeProjectID(email, token string) string {
+	return ResolveCloudCodeProjectIDWithClient(context.Background(), email, token, nil)
+}
+
+// ResolveCloudCodeProjectIDWithClient 使用指定 HTTP 客户端与 Context 解析 CloudCode 项目标识
+func ResolveCloudCodeProjectIDWithClient(ctx context.Context, email, token string, client *http.Client) string {
 	if val, ok := cachedProjectIDs.Load(email); ok {
 		if s, ok := val.(string); ok && s != "" {
 			return s
 		}
 	}
 
-	client := &http.Client{Timeout: 5 * time.Second}
+	if client == nil {
+		client = &http.Client{Timeout: 5 * time.Second}
+	}
 	reqBody := []byte(`{"metadata":{"ideType":"ANTIGRAVITY"}}`)
-	req, err := http.NewRequest(http.MethodPost, defaultCloudCodeBaseURL+"/v1internal:loadCodeAssist", bytes.NewReader(reqBody))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, defaultCloudCodeBaseURL+"/v1internal:loadCodeAssist", bytes.NewReader(reqBody))
 	if err != nil {
 		return defaultEnterpriseProjID
 	}
@@ -78,18 +85,31 @@ func ResolveCloudCodeProjectID(email, token string) string {
 
 // WakeAccount 执行真实的 Google 上游 /v1internal:streamGenerateContent 探测与会话唤醒（单模型入参兼容包装）
 func WakeAccount(account *model.AccountInfo, token string, targetModel string, prompt string, clientRegistry ...*network.Registry) (*AccountWakeResult, error) {
+	return WakeAccountContext(context.Background(), account, token, targetModel, prompt, clientRegistry...)
+}
+
+// WakeAccountContext 带上下文的单模型唤醒探测包装
+func WakeAccountContext(ctx context.Context, account *model.AccountInfo, token string, targetModel string, prompt string, clientRegistry ...*network.Registry) (*AccountWakeResult, error) {
 	var candidates []string
 	if trimmed := strings.TrimSpace(targetModel); trimmed != "" {
 		candidates = append(candidates, trimmed)
 	}
-	return WakeAccountWithCandidates(account, token, candidates, prompt, clientRegistry...)
+	return WakeAccountWithCandidatesContext(ctx, account, token, candidates, prompt, clientRegistry...)
 }
 
 // WakeAccountWithCandidates 使用账号动态可用的候选模型链执行唤醒探测。
 // 不包含任何硬编码的模型链，完全由传入的账号实际可用模型依次尝试。
 func WakeAccountWithCandidates(account *model.AccountInfo, token string, candidates []string, prompt string, clientRegistry ...*network.Registry) (*AccountWakeResult, error) {
+	return WakeAccountWithCandidatesContext(context.Background(), account, token, candidates, prompt, clientRegistry...)
+}
+
+// WakeAccountWithCandidatesContext 带上下文控制的候选模型链探测执行函数。
+func WakeAccountWithCandidatesContext(ctx context.Context, account *model.AccountInfo, token string, candidates []string, prompt string, clientRegistry ...*network.Registry) (*AccountWakeResult, error) {
 	if account == nil {
 		return nil, fmt.Errorf("account cannot be nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	effectivePrompt := strings.TrimSpace(prompt)
@@ -111,19 +131,24 @@ func WakeAccountWithCandidates(account *model.AccountInfo, token string, candida
 		return nil, fmt.Errorf("未指定有效候选模型")
 	}
 
-	// 1. 解析/读取项目 ID
-	projectID := ResolveCloudCodeProjectID(account.Profile.Email, token)
-
 	client := &http.Client{Timeout: 18 * time.Second}
 	if len(clientRegistry) > 0 && clientRegistry[0] != nil && account != nil {
 		client = clientRegistry[0].GetAPIClient(account)
 	}
+
+	// 1. 解析/读取项目 ID（复用账号专属客户端）
+	projectID := ResolveCloudCodeProjectIDWithClient(ctx, account.Profile.Email, token, client)
+
 	var lastErr string
 	isRateLimit := false
 
 	startTime := time.Now()
 
 	for _, cand := range uniqueCandidates {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
 		payload := map[string]any{
 			"project": projectID,
 			"model":   cand,
@@ -145,7 +170,7 @@ func WakeAccountWithCandidates(account *model.AccountInfo, token string, candida
 
 		bodyBytes, _ := json.Marshal(payload)
 		req, err := http.NewRequestWithContext(
-			context.Background(),
+			ctx,
 			http.MethodPost,
 			defaultCloudCodeBaseURL+"/v1internal:streamGenerateContent",
 			bytes.NewReader(bodyBytes),
@@ -169,7 +194,7 @@ func WakeAccountWithCandidates(account *model.AccountInfo, token string, candida
 
 		// 只读到能判定结果为止：拿到首个有效内容或 [DONE] 即结束，
 		// 避免长输出场景被客户端超时截断，也避免无谓等待整段生成。
-		respBody, readErr := readWakeStream(resp.Body)
+		respBody, readErr := readWakeStreamContext(ctx, resp.Body)
 		resp.Body.Close()
 		if resp.StatusCode == http.StatusTooManyRequests {
 			isRateLimit = true
@@ -216,15 +241,23 @@ func WakeAccountWithCandidates(account *model.AccountInfo, token string, candida
 	}, nil
 }
 
-// readWakeStream 按 SSE 事件边界增量读取响应，拿到首个可判定结果后提前返回。
-// 上限 2MB 防止异常上游无限输出；超限或读错时返回已读部分。
+// readWakeStream 按 SSE 事件边界增量读取响应（默认 Background Context）。
 func readWakeStream(body io.Reader) ([]byte, error) {
+	return readWakeStreamContext(context.Background(), body)
+}
+
+// readWakeStreamContext 按 SSE 事件边界增量读取响应，拿到首个可判定结果后提前返回。
+// 上限 2MB 防止异常上游无限输出；超限或读错时返回已读部分。
+func readWakeStreamContext(ctx context.Context, body io.Reader) ([]byte, error) {
 	const maxWakeResponseBytes = 2 * 1024 * 1024
 
 	var buf bytes.Buffer
 	reader := bufio.NewReaderSize(io.LimitReader(body, maxWakeResponseBytes+1), 4096)
 
 	for {
+		if err := ctx.Err(); err != nil {
+			return buf.Bytes(), err
+		}
 		// 逐行读取，凑满一个 SSE 事件（空行）后再判定
 		line, err := reader.ReadString('\n')
 		buf.WriteString(line)
