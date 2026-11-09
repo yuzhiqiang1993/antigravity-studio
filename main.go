@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -50,7 +51,7 @@ func init() {
 	// 1. 设置 80MB 堆内存软上限（GOMEMLIMIT），防止大请求或突发长上下文导致内存无界膨胀；
 	// 2. 将 GCPercent 设为前台档位，减少频繁打字机流式分配下的过度 GC 损耗。
 	// 可见性切换时的 GOGC 口径统一由 service.ApplyGCProfile 维护。
-	debug.SetMemoryLimit(80 * 1024 * 1024)
+	debug.SetMemoryLimit(service.MemoryLimitNormal)
 	debug.SetGCPercent(service.GCPercentForeground)
 }
 
@@ -125,8 +126,16 @@ func main() {
 		pool.WithParentSessionResolver(host.GetDefaultParentSessionResolver().ResolveParentSessionID),
 	)
 
+	initialLightweight := configStore.Get().LightweightMode
+	var isLightweight atomic.Bool
+	isLightweight.Store(initialLightweight)
+	var isFlyoutVisible atomic.Bool
+
 	var isWindowVisible atomic.Bool
-	isWindowVisible.Store(true)
+	isWindowVisible.Store(!initialLightweight)
+	if initialLightweight {
+		service.ApplyLightweightGCProfile()
+	}
 
 	var isQuitting atomic.Bool
 	isQuitting.Store(false)
@@ -175,6 +184,29 @@ func main() {
 	var trayCtrlPtr atomic.Pointer[trayController]
 	var trayCreated atomic.Bool
 
+	// 在途会话实时广播：驱动中枢拓扑的请求/响应光球与阶段动画
+	sessionBroadcaster := service.NewSessionBroadcaster(proxyServer.GetInFlightRegistry(), eventBus)
+	if !initialLightweight {
+		sessionBroadcaster.Start()
+	}
+	defer func() {
+		if tc := trayCtrlPtr.Load(); tc != nil {
+			tc.Close()
+		}
+		sessionBroadcaster.Stop()
+		studioService.Close()
+		_ = proxyServer.Stop()
+		_ = activityStore.Close()
+	}()
+
+	syncSessionBroadcaster := func() {
+		if isWindowVisible.Load() || isFlyoutVisible.Load() {
+			sessionBroadcaster.Start()
+		} else if isLightweight.Load() {
+			sessionBroadcaster.Stop()
+		}
+	}
+
 	requestTrayRefresh := func() {
 		if tc := trayCtrlPtr.Load(); tc != nil {
 			tc.RequestRefresh()
@@ -197,79 +229,19 @@ func main() {
 		}
 	}
 
-	showMainWindow := func() {
-		if tc := trayCtrlPtr.Load(); tc != nil {
-			tc.HideFlyout()
-		}
-		win := mainWindowPtr.Load()
-		if win == nil || win.IsDestroyed() {
-			return
-		}
-		if win.IsMinimized() {
-			win.Restore()
-		}
-		win.Show()
-		win.Focus()
-		isWindowVisible.Store(true)
-		service.ApplyGCProfile(false)
-		requestTrayRefresh()
-	}
+	var mainWinCreateMu sync.Mutex
+	var hideMainWindow func()
 
-	hideMainWindow := func() {
-		win := mainWindowPtr.Load()
-		if win == nil || win.IsDestroyed() {
-			return
+	ensureMainWindow := func() *mygo.Window {
+		if win := mainWindowPtr.Load(); win != nil && !win.IsDestroyed() {
+			return win
 		}
-		saveWindowBounds(win)
-		win.Hide()
-		isWindowVisible.Store(false)
-		service.ApplyGCProfile(true)
-		go trimMemory()
-		requestTrayRefresh()
-	}
-
-	quitApplication := func() {
-		isQuitting.Store(true)
-		go func() {
-			time.Sleep(QuitWatchdogTimeoutMs * time.Millisecond)
-			os.Exit(0)
-		}()
-		mygo.App.Quit()
-	}
-
-	// 4. 绑定服务供前端 Typed RPC 访问
-	mygo.Bind(studioService)
-	service.SetWindowHooksForMain(showMainWindow, hideMainWindow)
-	service.SetQuitHookForMain(func() {
-		isQuitting.Store(true)
-	})
-	// 在途会话实时广播：驱动中枢拓扑的请求/响应光球与阶段动画
-	sessionBroadcaster := service.NewSessionBroadcaster(proxyServer.GetInFlightRegistry(), eventBus)
-	sessionBroadcaster.Start()
-	defer func() {
-		if tc := trayCtrlPtr.Load(); tc != nil {
-			tc.Close()
+		mainWinCreateMu.Lock()
+		defer mainWinCreateMu.Unlock()
+		if win := mainWindowPtr.Load(); win != nil && !win.IsDestroyed() {
+			return win
 		}
-		sessionBroadcaster.Stop()
-		studioService.Close()
-		_ = proxyServer.Stop()
-		_ = activityStore.Close()
-	}()
 
-	// 5. 配置桌面应用生命周期
-	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
-		isQuitting.Store(true)
-	})
-	mygo.App.OnSecondInstance(func(_ []string, _ string) {
-		showMainWindow()
-	})
-	mygo.App.OnActivate(func(_ bool) {
-		if !isWindowVisible.Load() {
-			showMainWindow()
-		}
-	})
-
-	mygo.App.WhenReady(func() {
 		cfg := configStore.Get()
 		winWidth := cfg.WindowState.Width
 		if winWidth < MinWindowWidth {
@@ -314,28 +286,180 @@ func main() {
 			hideMainWindow()
 		})
 
+		return mainWindow
+	}
+
+	destroyMainWindow := func() {
+		win := mainWindowPtr.Swap(nil)
+		if win == nil || win.IsDestroyed() {
+			return
+		}
+		studioService.SetMainWindow(nil)
+		saveWindowBounds(win)
+		isWindowVisible.Store(false)
+		win.Destroy()
+	}
+
+	showMainWindow := func() {
+		if tc := trayCtrlPtr.Load(); tc != nil {
+			tc.HideFlyout()
+		}
+		if isLightweight.Load() || configStore.Get().LightweightMode {
+			if err := configStore.Update(func(cfg *model.AppConfig) error {
+				cfg.LightweightMode = false
+				return nil
+			}); err == nil {
+				eventBus.EmitConfigChanged(configStore.Get())
+			}
+			isLightweight.Store(false)
+			mygo.App.Dock.Show()
+			service.TrimStudioServiceMemory(studioService, false)
+			if tc := trayCtrlPtr.Load(); tc != nil {
+				tc.OnLightweightModeChanged(false)
+			}
+		}
+		win := ensureMainWindow()
+		if win == nil || win.IsDestroyed() {
+			return
+		}
+		if win.IsMinimized() {
+			win.Restore()
+		}
+		win.Show()
+		win.Focus()
+		isWindowVisible.Store(true)
+		service.ApplyGCProfile(false)
+		syncSessionBroadcaster()
+		requestTrayRefresh()
+	}
+
+	hideMainWindow = func() {
+		win := mainWindowPtr.Load()
+		if win == nil || win.IsDestroyed() {
+			return
+		}
+		saveWindowBounds(win)
+		win.Hide()
+		isWindowVisible.Store(false)
+		service.ApplyGCProfile(true)
+		syncSessionBroadcaster()
+		go trimMemory()
+		requestTrayRefresh()
+	}
+
+	applyLightweightMode := func(enabled bool) {
+		isLightweight.Store(enabled)
+		if enabled {
+			destroyMainWindow()
+			mygo.App.Dock.Hide()
+			service.ApplyLightweightGCProfile()
+			syncSessionBroadcaster()
+			if tc := trayCtrlPtr.Load(); tc != nil {
+				tc.OnLightweightModeChanged(true)
+			}
+			go func() {
+				service.TrimStudioServiceMemory(studioService, true)
+				trimMemory()
+			}()
+		} else {
+			mygo.App.Dock.Show()
+			service.TrimStudioServiceMemory(studioService, false)
+			if tc := trayCtrlPtr.Load(); tc != nil {
+				tc.OnLightweightModeChanged(false)
+			}
+			showMainWindow()
+		}
+	}
+
+	setLightweightFromTray := func(enabled bool) {
+		_ = studioService.SetLightweightMode(enabled)
+	}
+
+	quitApplication := func() {
+		isQuitting.Store(true)
+		go func() {
+			time.Sleep(QuitWatchdogTimeoutMs * time.Millisecond)
+			os.Exit(0)
+		}()
+		mygo.App.Quit()
+	}
+
+	// 4. 绑定服务供前端 Typed RPC 访问
+	mygo.Bind(studioService)
+	service.SetWindowHooksForMain(showMainWindow, hideMainWindow)
+	service.SetLightweightModeHookForMain(applyLightweightMode)
+	service.SetQuitHookForMain(func() {
+		isQuitting.Store(true)
+	})
+
+	// 5. 配置桌面应用生命周期
+	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+		isQuitting.Store(true)
+	})
+	mygo.App.OnWindowAllClosed(func() {
+		// 轻量模式下销毁主窗口与闲置浮窗后保持后台网关与托盘常驻，不触发默认退出。
+	})
+	mygo.App.OnSecondInstance(func(_ []string, _ string) {
+		showMainWindow()
+	})
+	mygo.App.OnActivate(func(_ bool) {
+		// 轻量模式下无 Dock 图标，避免点击托盘浮窗或系统通知激活时误拉起主窗口退出轻量模式
+		if !isLightweight.Load() && !isWindowVisible.Load() {
+			showMainWindow()
+		}
+	})
+
+	mygo.App.WhenReady(func() {
 		// 6. 配置系统托盘 (Tray / Menubar)
 		tc, err := newTrayController(trayControllerDeps{
-			ConfigStore:     configStore,
-			AccountStore:    accountStore,
-			ProxyServer:     proxyServer,
-			AccountPool:     accountPool,
-			EventBus:        eventBus,
-			IsWindowVisible: isWindowVisible.Load,
-			IsQuitting:      isQuitting.Load,
-			OnShowWindow:    showMainWindow,
-			OnHideWindow:    hideMainWindow,
-			OnQuitApp:       quitApplication,
+			ConfigStore:               configStore,
+			AccountStore:              accountStore,
+			ProxyServer:               proxyServer,
+			AccountPool:               accountPool,
+			EventBus:                  eventBus,
+			IsWindowVisible:           isWindowVisible.Load,
+			IsQuitting:                isQuitting.Load,
+			IsLightweightMode:         isLightweight.Load,
+			OnShowWindow:              showMainWindow,
+			OnHideWindow:              hideMainWindow,
+			OnSetLightweightMode:      setLightweightFromTray,
+			OnFlyoutVisibilityChanged: func(v bool) { isFlyoutVisible.Store(v); syncSessionBroadcaster() },
+			OnIdleFlyoutReleased: func() {
+				go func() {
+					service.TrimStudioServiceMemory(studioService, true)
+					trimMemory()
+				}()
+			},
+			OnQuitApp:                 quitApplication,
 		})
 		if err == nil && tc != nil {
 			trayCtrlPtr.Store(tc)
 			trayCreated.Store(true)
+			if !isLightweight.Load() {
+				win := ensureMainWindow()
+				if win != nil {
+					win.Show()
+				}
+				isWindowVisible.Store(true)
+			} else {
+				go func() {
+					service.TrimStudioServiceMemory(studioService, true)
+					trimMemory()
+				}()
+			}
 		} else {
 			log.Printf("[Tray] creation failed; close-to-hide disabled: %v", err)
+			isLightweight.Store(false)
+			mygo.App.Dock.Show()
+			win := ensureMainWindow()
+			if win != nil {
+				win.Show()
+			}
+			isWindowVisible.Store(true)
 		}
 	})
 
-	// 7. 后台周期性内存修剪协程（仅在窗口隐藏时生效）
+	// 7. 后台周期性内存修剪协程（仅在窗口隐藏或轻量模式时生效）
 	// 可见时不做任何主动修剪：GOMEMLIMIT 已兜住上限，周期性 FreeOSMemory
 	// 只会在用户操作过程中制造无意义的 GC 停顿。
 	ctx, cancelMemoryTrim := context.WithCancel(context.Background())
@@ -359,7 +483,7 @@ func main() {
 				}
 				var stats runtime.MemStats
 				runtime.ReadMemStats(&stats)
-				if lastTrimHeap > 0 && stats.HeapAlloc+8*1024*1024 >= lastTrimHeap {
+				if lastTrimHeap > 0 && stats.HeapAlloc <= lastTrimHeap+4*1024*1024 {
 					continue
 				}
 				trimMemory()
@@ -368,6 +492,10 @@ func main() {
 			}
 		}
 	}()
+
+	if initialLightweight && runtime.GOOS == "darwin" {
+		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+	}
 
 	// 8. 启动 MyGo 桌面事件循环
 	if err := mygo.App.Run(); err != nil {

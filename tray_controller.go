@@ -15,22 +15,27 @@ import (
 )
 
 const (
-	trayFlyoutWidth  = 368
-	trayFlyoutHeight = 576
+	trayFlyoutWidth                  = 368
+	trayFlyoutHeight                 = 600
+	trayFlyoutLightweightIdleTimeout = 20 * time.Second
 )
 
 // trayControllerDeps 定义系统托盘控制器的依赖集合。
 type trayControllerDeps struct {
-	ConfigStore     *store.ConfigStore
-	AccountStore    *store.AccountStore
-	ProxyServer     *proxy.Server
-	AccountPool     *pool.AccountPool
-	EventBus        *service.EventBus
-	IsWindowVisible func() bool
-	IsQuitting      func() bool
-	OnShowWindow    func()
-	OnHideWindow    func()
-	OnQuitApp       func()
+	ConfigStore               *store.ConfigStore
+	AccountStore              *store.AccountStore
+	ProxyServer               *proxy.Server
+	AccountPool               *pool.AccountPool
+	EventBus                  *service.EventBus
+	IsWindowVisible           func() bool
+	IsQuitting                func() bool
+	IsLightweightMode         func() bool
+	OnShowWindow              func()
+	OnHideWindow              func()
+	OnSetLightweightMode      func(enabled bool)
+	OnFlyoutVisibilityChanged func(visible bool)
+	OnIdleFlyoutReleased      func()
+	OnQuitApp                 func()
 }
 
 // trayController 系统托盘悬浮面板与状态栏控制器。
@@ -39,13 +44,20 @@ type trayControllerDeps struct {
 type trayController struct {
 	deps      trayControllerDeps
 	tray      *mygo.Tray
-	flyout    *mygo.Window
 	iconCache *trayIconCache
 	refreshCh chan struct{}
 	ctx       context.Context
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
 	closeOnce sync.Once
+
+	// flyoutMu 仅保护 flyout、flyoutCreating、flyoutIdleTimer 与 flyoutSeq 字段本身，
+	// 严禁在持锁状态下调用任何阻塞的 mygo GUI 方法，避免与主线程回调死锁。
+	flyoutMu        sync.Mutex
+	flyout          *mygo.Window
+	flyoutCreating  bool
+	flyoutIdleTimer *time.Timer
+	flyoutSeq       uint64
 
 	forceIconRefresh atomic.Bool
 
@@ -64,8 +76,10 @@ type trayController struct {
 
 	lastToolTip string
 
-	linuxHideWinItem   *mygo.MenuItem
-	lastHideWinEnabled bool
+	linuxHideWinItem       *mygo.MenuItem
+	lastHideWinEnabled     bool
+	linuxLightweightItem   *mygo.MenuItem
+	lastLightweightChecked bool
 }
 
 // newTrayController 创建并初始化系统托盘与 Flyout 悬浮卡片控制器（须在 WhenReady 主线程调用）。
@@ -83,35 +97,21 @@ func newTrayController(deps trayControllerDeps) (*trayController, error) {
 		return nil, err
 	}
 
-	flyout := mygo.NewFlyout(mygo.FlyoutOptions{
-		Tray:         tray,
-		Placement:    mygo.PlacementBottom,
-		Gap:          6,
-		Width:        trayFlyoutWidth,
-		Height:       trayFlyoutHeight,
-		Focusable:    true,
-		Shadow:       true,
-		CornerRadius: 18,
-		Hidden:       true,
-		URL:          "/?tray=1",
-	})
-	flyout.OnClose(func(e *mygo.CloseEvent) {
-		if deps.IsQuitting != nil && deps.IsQuitting() {
-			return
-		}
-		e.PreventDefault()
-		flyout.Hide()
-	})
-
 	ctx, cancel := context.WithCancel(context.Background())
 	ctrl := &trayController{
 		deps:      deps,
 		tray:      tray,
-		flyout:    flyout,
 		iconCache: newTrayIconCache(trayIconSolidMac),
 		refreshCh: make(chan struct{}, 1),
 		ctx:       ctx,
 		cancel:    cancel,
+	}
+
+	lightweight := deps.IsLightweightMode != nil && deps.IsLightweightMode()
+	if !lightweight {
+		// 非轻量模式下预创建隐藏的 Flyout，保证首次点击 0ms 瞬开；
+		// 轻量模式启动时不预创建 Flyout，实现启动即 0 个 WebView 子进程。
+		ctrl.ensureFlyout()
 	}
 
 	if runtime.GOOS == "linux" {
@@ -126,6 +126,17 @@ func newTrayController(deps trayControllerDeps) (*trayController, error) {
 			},
 		}
 		ctrl.lastHideWinEnabled = winVisible
+		ctrl.linuxLightweightItem = &mygo.MenuItem{
+			Label:   "轻量模式",
+			Type:    mygo.MenuItemCheckbox,
+			Checked: lightweight,
+			Click: func(item *mygo.MenuItem, _ *mygo.Window) {
+				if deps.OnSetLightweightMode != nil {
+					deps.OnSetLightweightMode(item.Checked)
+				}
+			},
+		}
+		ctrl.lastLightweightChecked = lightweight
 		menu := mygo.NewMenu([]*mygo.MenuItem{
 			{
 				Label: "打开托盘面板",
@@ -142,6 +153,7 @@ func newTrayController(deps trayControllerDeps) (*trayController, error) {
 				},
 			},
 			ctrl.linuxHideWinItem,
+			ctrl.linuxLightweightItem,
 			mygo.Separator(),
 			{
 				Label: "退出 Antigravity Studio",
@@ -180,31 +192,192 @@ func newTrayController(deps trayControllerDeps) (*trayController, error) {
 	return ctrl, nil
 }
 
-// HideFlyout 收起托盘悬浮卡片窗口。
-func (c *trayController) HideFlyout() {
-	if c.flyout != nil && !c.flyout.IsDestroyed() && c.flyout.IsVisible() {
-		c.flyout.Hide()
+func (c *trayController) currentFlyout() *mygo.Window {
+	c.flyoutMu.Lock()
+	f := c.flyout
+	c.flyoutMu.Unlock()
+	return f
+}
+
+func (c *trayController) cancelFlyoutIdleTimer() {
+	c.flyoutMu.Lock()
+	t := c.flyoutIdleTimer
+	c.flyoutIdleTimer = nil
+	c.flyoutMu.Unlock()
+	if t != nil {
+		t.Stop()
 	}
+}
+
+// ensureFlyout 按需懒创建托盘悬浮窗；已存在且未销毁时直接复用。
+func (c *trayController) ensureFlyout() *mygo.Window {
+	c.cancelFlyoutIdleTimer()
+
+	c.flyoutMu.Lock()
+	c.flyoutSeq++
+	if c.flyout != nil && !c.flyout.IsDestroyed() {
+		f := c.flyout
+		c.flyoutMu.Unlock()
+		return f
+	}
+	c.flyoutCreating = true
+	c.flyoutMu.Unlock()
+
+	if c.tray == nil {
+		c.flyoutMu.Lock()
+		c.flyoutCreating = false
+		c.flyoutMu.Unlock()
+		return nil
+	}
+
+	flyout := mygo.NewFlyout(mygo.FlyoutOptions{
+		Tray:         c.tray,
+		Placement:    mygo.PlacementBottom,
+		Gap:          6,
+		Width:        trayFlyoutWidth,
+		Height:       trayFlyoutHeight,
+		Focusable:    true,
+		Shadow:       true,
+		CornerRadius: 18,
+		Hidden:       true,
+		URL:          "/?tray=1",
+	})
+	flyout.OnClose(func(e *mygo.CloseEvent) {
+		if c.deps.IsQuitting != nil && c.deps.IsQuitting() {
+			return
+		}
+		e.PreventDefault()
+		c.hideFlyoutAndScheduleIdle(flyout)
+	})
+
+	var redundant *mygo.Window
+	c.flyoutMu.Lock()
+	c.flyoutCreating = false
+	c.flyoutSeq++
+	if c.flyout != nil && !c.flyout.IsDestroyed() {
+		redundant = flyout
+		flyout = c.flyout
+	} else {
+		c.flyout = flyout
+	}
+	c.flyoutMu.Unlock()
+
+	if redundant != nil && redundant != flyout {
+		redundant.Destroy()
+	}
+	return flyout
+}
+
+// HideFlyout 收起托盘悬浮卡片窗口，并在轻量模式下挂起静置回收定时器。
+func (c *trayController) HideFlyout() {
+	c.hideFlyoutAndScheduleIdle(c.currentFlyout())
+}
+
+func (c *trayController) hideFlyoutAndScheduleIdle(f *mygo.Window) {
+	if f != nil && !f.IsDestroyed() && f.IsVisible() {
+		f.Hide()
+		if c.deps.OnFlyoutVisibilityChanged != nil {
+			c.deps.OnFlyoutVisibilityChanged(false)
+		}
+	}
+	c.SyncLightweightIdleTimer()
+}
+
+// SyncLightweightIdleTimer 根据当前轻量模式开关与浮窗可见性启停 20s 静置销毁定时器。
+func (c *trayController) SyncLightweightIdleTimer() {
+	if c.deps.IsLightweightMode == nil || !c.deps.IsLightweightMode() {
+		c.cancelFlyoutIdleTimer()
+		return
+	}
+	f := c.currentFlyout()
+	if f == nil || f.IsDestroyed() || f.IsVisible() {
+		c.cancelFlyoutIdleTimer()
+		return
+	}
+
+	c.flyoutMu.Lock()
+	if c.flyoutIdleTimer != nil {
+		c.flyoutIdleTimer.Stop()
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(trayFlyoutLightweightIdleTimeout, func() {
+		c.releaseIdleFlyout(timer)
+	})
+	c.flyoutIdleTimer = timer
+	c.flyoutMu.Unlock()
+}
+
+func (c *trayController) releaseIdleFlyout(firedTimer *time.Timer) {
+	if c.ctx != nil && c.ctx.Err() != nil {
+		return
+	}
+	if c.deps.IsQuitting != nil && c.deps.IsQuitting() {
+		return
+	}
+	if c.deps.IsLightweightMode == nil || !c.deps.IsLightweightMode() {
+		return
+	}
+
+	c.flyoutMu.Lock()
+	if firedTimer != nil && c.flyoutIdleTimer == firedTimer {
+		c.flyoutIdleTimer = nil
+	}
+	f := c.flyout
+	seq := c.flyoutSeq
+	c.flyoutMu.Unlock()
+
+	if f == nil || f.IsDestroyed() || f.IsVisible() {
+		return
+	}
+
+	var target *mygo.Window
+	c.flyoutMu.Lock()
+	if c.flyout == f && c.flyoutSeq == seq && !f.IsDestroyed() {
+		target = c.flyout
+		c.flyout = nil
+	}
+	c.flyoutMu.Unlock()
+
+	if target == nil {
+		return
+	}
+	target.Destroy()
+	if c.deps.OnIdleFlyoutReleased != nil {
+		c.deps.OnIdleFlyoutReleased()
+	}
+}
+
+// OnLightweightModeChanged 供主入口在切换轻量模式时同步静置回收计时并刷新菜单勾选状态。
+func (c *trayController) OnLightweightModeChanged(_ bool) {
+	c.SyncLightweightIdleTimer()
+	c.RequestRefresh()
 }
 
 // ToggleFlyout 切换托盘悬浮卡片显隐；展开前重设尺寸以按当前屏幕托盘图标坐标精准居中定位。
 func (c *trayController) ToggleFlyout() {
-	if c.flyout == nil || c.flyout.IsDestroyed() {
+	c.cancelFlyoutIdleTimer()
+	f := c.currentFlyout()
+	if f != nil && !f.IsDestroyed() && f.IsVisible() {
+		c.hideFlyoutAndScheduleIdle(f)
 		return
 	}
-	if c.flyout.IsVisible() {
-		c.flyout.Hide()
+	f = c.ensureFlyout()
+	if f == nil || f.IsDestroyed() {
 		return
 	}
-	c.flyout.SetSize(trayFlyoutWidth, trayFlyoutHeight)
-	c.flyout.Show()
-	c.flyout.Focus()
+	f.SetSize(trayFlyoutWidth, trayFlyoutHeight)
+	f.Show()
+	f.Focus()
+	if c.deps.OnFlyoutVisibilityChanged != nil {
+		c.deps.OnFlyoutVisibilityChanged(true)
+	}
 }
 
 // popUpContextMenu 在右键点击托盘图标时临时弹出极简兜底原生菜单，返回后立即清空菜单以保持左键直达 Flyout。
 func (c *trayController) popUpContextMenu() {
 	c.HideFlyout()
 	winVisible := c.deps.IsWindowVisible != nil && c.deps.IsWindowVisible()
+	lightweight := c.deps.IsLightweightMode != nil && c.deps.IsLightweightMode()
 	menu := mygo.NewMenu([]*mygo.MenuItem{
 		{
 			Label: "打开主窗口",
@@ -220,6 +393,16 @@ func (c *trayController) popUpContextMenu() {
 			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 				if c.deps.OnHideWindow != nil {
 					c.deps.OnHideWindow()
+				}
+			},
+		},
+		{
+			Label:   "轻量模式",
+			Type:    mygo.MenuItemCheckbox,
+			Checked: lightweight,
+			Click: func(item *mygo.MenuItem, _ *mygo.Window) {
+				if c.deps.OnSetLightweightMode != nil {
+					c.deps.OnSetLightweightMode(item.Checked)
 				}
 			},
 		},
@@ -276,6 +459,7 @@ func (c *trayController) runLoop() {
 // Close 幂等注销监听并停止后台防抖协程（注意不要在此处调用 tray.Destroy）。
 func (c *trayController) Close() {
 	c.closeOnce.Do(func() {
+		c.cancelFlyoutIdleTimer()
 		if c.unsubEventBus != nil {
 			c.unsubEventBus()
 		}
@@ -328,12 +512,19 @@ func (c *trayController) refresh() {
 		c.lastToolTip = snap.ToolTip
 	}
 
-	// Linux 原生菜单下增量同步“隐藏主窗口”可用态
+	// Linux 原生菜单下增量同步“隐藏主窗口”与“轻量模式”可用/勾选态
 	if c.linuxHideWinItem != nil {
 		winVisible := c.deps.IsWindowVisible != nil && c.deps.IsWindowVisible()
 		if winVisible != c.lastHideWinEnabled {
 			c.linuxHideWinItem.SetEnabled(winVisible)
 			c.lastHideWinEnabled = winVisible
+		}
+	}
+	if c.linuxLightweightItem != nil {
+		lightweight := c.deps.IsLightweightMode != nil && c.deps.IsLightweightMode()
+		if lightweight != c.lastLightweightChecked {
+			c.linuxLightweightItem.SetChecked(lightweight)
+			c.lastLightweightChecked = lightweight
 		}
 	}
 }

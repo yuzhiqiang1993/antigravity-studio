@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"image/png"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
@@ -364,5 +366,78 @@ func TestTrayIconCacheEncoding(t *testing.T) {
 				t.Errorf("cache failed to reuse slice buffer for state=%v dark=%v", state, dark)
 			}
 		}
+	}
+}
+
+func TestTrayLightweightModeLifecycleContract(t *testing.T) {
+	if trayFlyoutWidth != 368 {
+		t.Fatalf("trayFlyoutWidth = %d, want 368", trayFlyoutWidth)
+	}
+	if trayFlyoutHeight != 600 {
+		t.Fatalf("trayFlyoutHeight = %d, want 600", trayFlyoutHeight)
+	}
+	if trayFlyoutLightweightIdleTimeout != 20*time.Second {
+		t.Fatalf("trayFlyoutLightweightIdleTimeout = %v, want 20s", trayFlyoutLightweightIdleTimeout)
+	}
+
+	var lightweight atomic.Bool
+	lightweight.Store(true)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	ctrl := &trayController{
+		deps: trayControllerDeps{
+			IsLightweightMode: lightweight.Load,
+		},
+		refreshCh: make(chan struct{}, 1),
+		ctx:       ctx,
+		cancel:    cancel,
+	}
+
+	// 1. 预置一个挂起的 idle 定时器，验证退出轻量模式时能立即取消并置空
+	ctrl.flyoutMu.Lock()
+	ctrl.flyoutIdleTimer = time.NewTimer(time.Hour)
+	ctrl.flyoutMu.Unlock()
+
+	lightweight.Store(false)
+	ctrl.OnLightweightModeChanged(false)
+
+	ctrl.flyoutMu.Lock()
+	hasTimerAfterDisable := ctrl.flyoutIdleTimer != nil
+	ctrl.flyoutMu.Unlock()
+	if hasTimerAfterDisable {
+		t.Fatalf("expected flyoutIdleTimer to be cleared when lightweight mode is disabled")
+	}
+
+	// 验证 RequestRefresh 已被触发
+	select {
+	case <-ctrl.refreshCh:
+	default:
+		t.Fatalf("expected OnLightweightModeChanged to trigger RequestRefresh")
+	}
+
+	// 2. 轻量模式下当 flyout 为 nil 时，SyncLightweightIdleTimer 与 HideFlyout 安全空操作且不挂定时器
+	lightweight.Store(true)
+	ctrl.HideFlyout()
+	ctrl.OnLightweightModeChanged(true)
+
+	ctrl.flyoutMu.Lock()
+	hasTimerWithoutFlyout := ctrl.flyoutIdleTimer != nil
+	ctrl.flyoutMu.Unlock()
+	if hasTimerWithoutFlyout {
+		t.Fatalf("expected no flyoutIdleTimer when flyout is nil")
+	}
+
+	// 3. 验证 Close() 能安全停止挂起的定时器
+	ctrl.flyoutMu.Lock()
+	ctrl.flyoutIdleTimer = time.NewTimer(time.Hour)
+	ctrl.flyoutMu.Unlock()
+
+	ctrl.Close()
+
+	ctrl.flyoutMu.Lock()
+	hasTimerAfterClose := ctrl.flyoutIdleTimer != nil
+	ctrl.flyoutMu.Unlock()
+	if hasTimerAfterClose {
+		t.Fatalf("expected Close() to stop and clear flyoutIdleTimer")
 	}
 }
