@@ -1,6 +1,8 @@
 package service
 
 import (
+	"sync"
+
 	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -46,11 +48,63 @@ var (
 )
 
 // EventBus 统一事件广播总线，通过 MyGo 的 Broadcast 方法向所有连接的前端页面广播
-type EventBus struct{}
+type EventBus struct {
+	mu            sync.RWMutex
+	nextSubID     uint64
+	trayListeners map[uint64]func()
+}
 
 // NewEventBus 创建事件总线实例
 func NewEventBus() *EventBus {
-	return &EventBus{}
+	return &EventBus{
+		trayListeners: make(map[uint64]func()),
+	}
+}
+
+// SubscribeTrayState 注册进程内系统托盘状态观察者，返回幂等退订闭包。
+func (eb *EventBus) SubscribeTrayState(fn func()) func() {
+	if eb == nil || fn == nil {
+		return func() {}
+	}
+	eb.mu.Lock()
+	if eb.trayListeners == nil {
+		eb.trayListeners = make(map[uint64]func())
+	}
+	eb.nextSubID++
+	id := eb.nextSubID
+	eb.trayListeners[id] = fn
+	eb.mu.Unlock()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			eb.mu.Lock()
+			delete(eb.trayListeners, id)
+			eb.mu.Unlock()
+		})
+	}
+}
+
+func (eb *EventBus) notifyTrayListeners() {
+	if eb == nil {
+		return
+	}
+	eb.mu.RLock()
+	if len(eb.trayListeners) == 0 {
+		eb.mu.RUnlock()
+		return
+	}
+	listeners := make([]func(), 0, len(eb.trayListeners))
+	for _, fn := range eb.trayListeners {
+		if fn != nil {
+			listeners = append(listeners, fn)
+		}
+	}
+	eb.mu.RUnlock()
+
+	for _, fn := range listeners {
+		fn()
+	}
 }
 
 // Emit 兼容动态事件派发
@@ -63,6 +117,7 @@ func (eb *EventBus) Emit(eventName string, data any) {
 	case EventTopology:
 		if sess, ok := data.([]model.ActiveSessionNodeState); ok {
 			_ = MyGoEventActiveSessions.Broadcast(sess)
+			eb.notifyTrayListeners()
 		} else if top, ok := data.(model.TopologyEvent); ok {
 			_ = MyGoEventTopology.Broadcast(top)
 		}
@@ -94,21 +149,25 @@ func (eb *EventBus) EmitTopologyEvent(event model.TopologyEvent) {
 // EmitQuotaUpdated 广播账号配额刷新与倒计时更新事件
 func (eb *EventBus) EmitQuotaUpdated(event model.QuotaUpdateEvent) {
 	_ = MyGoEventAccountQuotaUpdate.Broadcast(event)
+	eb.notifyTrayListeners()
 }
 
 // EmitQuotaRefreshState 广播刷新开始与结束，包括失败后的下一次调度时间。
 func (eb *EventBus) EmitQuotaRefreshState(state model.QuotaRefreshState) {
 	_ = MyGoEventQuotaRefreshState.Broadcast(state)
+	eb.notifyTrayListeners()
 }
 
 // EmitAccountListChanged 广播脱敏账号列表及当前凭据可用性，不修改输入账号。
 func (eb *EventBus) EmitAccountListChanged(accounts []model.AccountInfo) {
 	_ = MyGoEventAccountListUpdate.Broadcast(accountsForIPC(accounts))
+	eb.notifyTrayListeners()
 }
 
 // EmitProxyStatusChanged 广播本地反向代理端口、服务启动/停止事件
 func (eb *EventBus) EmitProxyStatusChanged(event model.ProxyStatusEvent) {
 	_ = MyGoEventProxyStatusChanged.Broadcast(event)
+	eb.notifyTrayListeners()
 }
 
 // EmitHostStatusChanged 广播宿主进程、环境变量接管状态事件
@@ -134,6 +193,7 @@ func (eb *EventBus) EmitUpdateDownloadProgress(state model.UpdateDownloadState) 
 // EmitConfigChanged 广播系统配置全量更新事件
 func (eb *EventBus) EmitConfigChanged(cfg model.AppConfig) {
 	_ = MyGoEventConfigChanged.Broadcast(cfg)
+	eb.notifyTrayListeners()
 }
 
 // EmitOAuthCompleted 广播 Google OAuth 授权完成事件，账号沿用 IPC 脱敏投影。
@@ -143,9 +203,11 @@ func (eb *EventBus) EmitOAuthCompleted(event model.OAuthCompletedEvent) {
 		event.Account = &account
 	}
 	_ = MyGoEventOAuthCompleted.Broadcast(event)
+	eb.notifyTrayListeners()
 }
 
 // EmitAccountPoolServingChanged 广播调度池代跑服务接力状态变更事件（1:1 对齐 CMP StateFlow 触发 UI 响应式重算）
 func (eb *EventBus) EmitAccountPoolServingChanged() {
 	_ = MyGoEventAccountPoolServingChanged.Broadcast(true)
+	eb.notifyTrayListeners()
 }

@@ -80,12 +80,30 @@ func (s *StudioService) OpenExternalURL(target string) error {
 	return auth.OpenBrowserURL(context.Background(), trimmed)
 }
 
+var (
+	showWindowHookForMain func()
+	hideWindowHookForMain func()
+)
+
+// SetWindowHooksForMain 由桌面组合根注入主窗口显隐控制逻辑（同步维护可见性标志、GC 档位与托盘浮窗收起）。
+func SetWindowHooksForMain(onShow, onHide func()) {
+	showWindowHookForMain = onShow
+	hideWindowHookForMain = onHide
+}
+
 // ShowWindow 呼出并聚焦主窗口
 func (s *StudioService) ShowWindow() {
+	if showWindowHookForMain != nil {
+		showWindowHookForMain()
+		return
+	}
 	s.mu.RLock()
 	win := s.mainWindow
 	s.mu.RUnlock()
 	if win != nil {
+		if win.IsMinimized() {
+			win.Restore()
+		}
 		win.Show()
 		win.Focus()
 	}
@@ -95,6 +113,10 @@ func (s *StudioService) ShowWindow() {
 
 // HideWindow 最小化/隐藏主窗口至系统托盘，并执行内存修剪
 func (s *StudioService) HideWindow() {
+	if hideWindowHookForMain != nil {
+		hideWindowHookForMain()
+		return
+	}
 	s.mu.RLock()
 	win := s.mainWindow
 	s.mu.RUnlock()

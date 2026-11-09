@@ -7,8 +7,13 @@ import (
 	"log"
 	"reflect"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 func TestDesktopNotificationTextIsData(t *testing.T) {
@@ -127,4 +132,179 @@ func TestDesktopNotificationUsesServiceLifecycle(t *testing.T) {
 		t.Fatal("service closed before the notification task finished")
 	}
 	s.notifyDesktop("must be ignored after close")
+}
+
+func TestNotifyDesktopHelper(t *testing.T) {
+	// 验证 s == nil 防御
+	NotifyDesktop(nil, "ignored")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	paths := store.NewAppDataPaths(t.TempDir())
+	configStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.DesktopNotificationsEnabled = true
+		return nil
+	})
+
+	s := &StudioService{
+		lifecycleCtx: ctx,
+		lifecycleCancel: cancel,
+		configStore: configStore,
+	}
+
+	previous := desktopNotifier
+	notified := make(chan string, 1)
+	desktopNotifier = func(_ context.Context, _, msg string) {
+		notified <- msg
+	}
+	t.Cleanup(func() { desktopNotifier = previous })
+
+	NotifyDesktop(s, "hello tray notification")
+	select {
+	case msg := <-notified:
+		if msg != "hello tray notification" {
+			t.Fatalf("unexpected notification message: %s", msg)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("desktop notification was not delivered")
+	}
+}
+
+func TestEventBusSubscribeTrayState(t *testing.T) {
+	// 边界检查：nil bus 与 nil fn
+	var nilBus *EventBus
+	unsubNil := nilBus.SubscribeTrayState(func() {})
+	if unsubNil == nil {
+		t.Fatal("SubscribeTrayState on nil bus should return a non-nil no-op function")
+	}
+	unsubNil()
+
+	bus := NewEventBus()
+	unsubNilFn := bus.SubscribeTrayState(nil)
+	if unsubNilFn == nil {
+		t.Fatal("SubscribeTrayState with nil fn should return a non-nil no-op function")
+	}
+	unsubNilFn()
+
+	var triggerCount atomic.Int64
+	listener := func() {
+		triggerCount.Add(1)
+	}
+
+	unsub := bus.SubscribeTrayState(listener)
+
+	// 1. 验证触发托盘事件的各个广播入口
+	bus.EmitAccountListChanged([]model.AccountInfo{})
+	if got := triggerCount.Load(); got != 1 {
+		t.Fatalf("EmitAccountListChanged trigger count=%d, want 1", got)
+	}
+
+	bus.EmitQuotaUpdated(model.QuotaUpdateEvent{})
+	if got := triggerCount.Load(); got != 2 {
+		t.Fatalf("EmitQuotaUpdated trigger count=%d, want 2", got)
+	}
+
+	bus.EmitQuotaRefreshState(model.QuotaRefreshState{})
+	if got := triggerCount.Load(); got != 3 {
+		t.Fatalf("EmitQuotaRefreshState trigger count=%d, want 3", got)
+	}
+
+	bus.EmitProxyStatusChanged(model.ProxyStatusEvent{})
+	if got := triggerCount.Load(); got != 4 {
+		t.Fatalf("EmitProxyStatusChanged trigger count=%d, want 4", got)
+	}
+
+	bus.EmitConfigChanged(model.AppConfig{})
+	if got := triggerCount.Load(); got != 5 {
+		t.Fatalf("EmitConfigChanged trigger count=%d, want 5", got)
+	}
+
+	bus.EmitOAuthCompleted(model.OAuthCompletedEvent{})
+	if got := triggerCount.Load(); got != 6 {
+		t.Fatalf("EmitOAuthCompleted trigger count=%d, want 6", got)
+	}
+
+	bus.EmitAccountPoolServingChanged()
+	if got := triggerCount.Load(); got != 7 {
+		t.Fatalf("EmitAccountPoolServingChanged trigger count=%d, want 7", got)
+	}
+
+	bus.Emit(EventTopology, []model.ActiveSessionNodeState{})
+	if got := triggerCount.Load(); got != 8 {
+		t.Fatalf("Emit(EventTopology, []ActiveSessionNodeState) trigger count=%d, want 8", got)
+	}
+
+	// 2. 验证不会触发托盘通知的事件
+	bus.Emit(EventTopology, model.TopologyEvent{})
+	if got := triggerCount.Load(); got != 8 {
+		t.Fatalf("Emit(EventTopology, TopologyEvent) should not trigger tray listeners, got=%d", got)
+	}
+
+	bus.EmitTopologyEvent(model.TopologyEvent{})
+	if got := triggerCount.Load(); got != 8 {
+		t.Fatalf("EmitTopologyEvent should not trigger tray listeners, got=%d", got)
+	}
+
+	bus.EmitActivityLogRecord(model.ActivityLog{})
+	if got := triggerCount.Load(); got != 8 {
+		t.Fatalf("EmitActivityLogRecord should not trigger tray listeners, got=%d", got)
+	}
+
+	bus.EmitHostStatusChanged(model.HostStatusEvent{})
+	if got := triggerCount.Load(); got != 8 {
+		t.Fatalf("EmitHostStatusChanged should not trigger tray listeners, got=%d", got)
+	}
+
+	bus.Emit(EventModelCatalogUpdate, map[string]any{})
+	if got := triggerCount.Load(); got != 8 {
+		t.Fatalf("Emit(EventModelCatalogUpdate) should not trigger tray listeners, got=%d", got)
+	}
+
+	// 3. 验证幂等退订
+	unsub()
+	unsub() // 幂等调用
+
+	bus.EmitAccountListChanged([]model.AccountInfo{})
+	bus.EmitConfigChanged(model.AppConfig{})
+	if got := triggerCount.Load(); got != 8 {
+		t.Fatalf("unsubscribed listener was triggered, got=%d, want 8", got)
+	}
+
+	// 4. 并发安全性验证（并发注册、派发、注销与重入安全）
+	const goroutines = 20
+	var wg sync.WaitGroup
+	wg.Add(goroutines * 3)
+
+	for i := 0; i < goroutines; i++ {
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 50; j++ {
+				bus.EmitConfigChanged(model.AppConfig{})
+				bus.Emit(EventTopology, []model.ActiveSessionNodeState{})
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 20; j++ {
+				// 注册且在回调中读取事件总线或做其它无锁操作，验证无锁重入死锁
+				u := bus.SubscribeTrayState(func() {
+					// 确保不会死锁
+				})
+				time.Sleep(time.Microsecond * 10)
+				u()
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 50; j++ {
+				bus.Emit(EventTopology, model.TopologyEvent{})
+			}
+		}()
+	}
+
+	wg.Wait()
 }
