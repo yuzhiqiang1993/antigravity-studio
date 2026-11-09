@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { Info } from 'lucide-react';
 import { relayCandidateSelectionState } from '../screens/Accounts/dialogs/accountPoolRelayLogic';
 import { familyQuotaBuckets, lowestQuota } from '../screens/Accounts/quotaBuckets';
 import { resolveAccountTier, type ResolvedTier } from '../screens/Accounts/tierResolver';
@@ -260,6 +261,8 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
   appConfig,
 }) => {
   const [filterMode, setFilterMode] = useState<'all' | 'error'>('all');
+  const [showStrategyNote, setShowStrategyNote] = useState<boolean>(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const bentoStyle = useMemo(() => getTrayBentoCardStyle(isDark), [isDark]);
 
   // 严格复用项目权威策略枚举与标签映射（大写 RESET_FIRST / FAILOVER_RELAY / STICKY_SESSION / ROUND_ROBIN）
@@ -377,9 +380,10 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
   );
 
   return (
-    <div className="px-4 flex-1 min-h-0 flex flex-col gap-2.5 pb-2.5">
-      {/* 1. 只读：账号池调度状态卡片（100% 对齐主界面 AccountPoolDashboard，无历史文案） */}
-      <div className="rounded-[14px] px-3.5 py-2.5 shrink-0 space-y-2" style={bentoStyle}>
+    <div className="px-3.5 flex-1 min-h-0 flex flex-col gap-2 pb-2">
+      {/* 1. 只读：账号池调度状态微仪表（高密度单层 Bento） */}
+      <div className="rounded-[13px] px-3 py-2 shrink-0 space-y-1.5 transition-colors" style={bentoStyle}>
+        {/* 第 1 行：元信息条 */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
@@ -407,16 +411,20 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
                 >
                   {copy.dispatch.thresholdBadge(effectiveMinPercent)}
                 </span>
-                <span
-                  className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold whitespace-nowrap"
+                <button
+                  type="button"
+                  title={`${strategyDisplay.summary}（${copy.dispatch.strategyNoteToggle}）`}
+                  onClick={() => setShowStrategyNote((v) => !v)}
+                  className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
                   style={{
                     background:
                       'color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent)',
                     color: 'var(--studio-text-accent)',
                   }}
                 >
-                  {strategyDisplay.label}
-                </span>
+                  <span>{strategyDisplay.label}</span>
+                  <Info size={11} strokeWidth={2} className="opacity-70" />
+                </button>
               </>
             ) : (
               <span
@@ -433,29 +441,18 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
           </div>
         </div>
 
-        {/* 开启调度时展示全池配额余量概览；关闭调度或无池数据时展示宿主登录账号 */}
+        {/* 开启调度时展示各模型池平均余量；关闭调度或无池数据时展示宿主登录账号 */}
         {relayEnabled && hasPoolQuotaData ? (
-          <div
-            className="rounded-[10px] px-2.5 py-1.5 space-y-1"
-            style={{
-              background: isDark
-                ? 'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 65%, transparent)'
-                : 'color-mix(in srgb, var(--md-sys-color-surface) 82%, transparent)',
-              border:
-                '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
-            }}
-          >
-            {/* Gemini (+ Argon) 池平均余量 */}
+          <div className="space-y-1 pt-0.5">
+            {/* Gemini (+ Argon) 行 */}
             {(geminiPool || argonWeekly) && (
-              <div className="flex items-center justify-between gap-2 min-w-0">
-                <span className="inline-flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center justify-between gap-2 min-w-0 text-[11px]">
+                <span className="inline-flex items-center gap-1.5 shrink-0 font-medium text-[var(--studio-text-primary)]">
                   <span
                     className="w-1.5 h-1.5 rounded-full shrink-0"
                     style={{ backgroundColor: 'var(--studio-brand-gemini, #4338CA)' }}
                   />
-                  <span className="text-[11px] font-semibold text-[var(--studio-text-primary)]">
-                    Gemini
-                  </span>
+                  <span>Gemini</span>
                 </span>
                 <div className="flex items-center gap-2.5 shrink-0">
                   <PoolWindowValue
@@ -476,23 +473,21 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
               </div>
             )}
 
-            {/* Claude 池平均余量（存在可用 Claude 账号时独立一行两端对齐，绝不挤压重叠） */}
+            {/* Claude 行 */}
             {claudePool && (
               <div
-                className={`flex items-center justify-between gap-2 min-w-0 ${
+                className={`flex items-center justify-between gap-2 min-w-0 text-[11px] ${
                   geminiPool || argonWeekly
-                    ? 'pt-1 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_35%,transparent)]'
+                    ? 'pt-0.5 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_30%,transparent)]'
                     : ''
                 }`}
               >
-                <span className="inline-flex items-center gap-1.5 shrink-0">
+                <span className="inline-flex items-center gap-1.5 shrink-0 font-medium text-[var(--studio-text-primary)]">
                   <span
                     className="w-1.5 h-1.5 rounded-full shrink-0"
                     style={{ backgroundColor: 'var(--studio-brand-claude, #C2410C)' }}
                   />
-                  <span className="text-[11px] font-semibold text-[var(--studio-text-primary)]">
-                    Claude
-                  </span>
+                  <span>Claude</span>
                 </span>
                 <div className="flex items-center gap-2.5 shrink-0">
                   <PoolWindowValue
@@ -508,16 +503,7 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
             )}
           </div>
         ) : (
-          <div
-            className="rounded-[10px] px-2.5 py-1.5 flex items-center justify-between gap-1.5"
-            style={{
-              background: isDark
-                ? 'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 65%, transparent)'
-                : 'color-mix(in srgb, var(--md-sys-color-surface) 82%, transparent)',
-              border:
-                '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
-            }}
-          >
+          <div className="flex items-center justify-between gap-1.5 pt-0.5">
             <div className="flex items-center gap-1.5 min-w-0">
               <span
                 className="w-1.5 h-1.5 rounded-full shrink-0"
@@ -546,24 +532,21 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
           </div>
         )}
 
-        {/* 当前策略标准说明（100% 对齐 zh_CN.ts / en_US.ts 现有调度说明） */}
-        <div
-          className="text-[10.5px] leading-tight text-[var(--studio-text-muted)] truncate"
-          title={relayEnabled ? strategyDisplay.summary : copy.dispatch.disabledSummary}
-        >
-          {relayEnabled ? strategyDisplay.summary : copy.dispatch.disabledSummary}
-        </div>
+        {/* 仅在用户主动点击或悬停时展开当前策略标准说明 */}
+        {showStrategyNote && (
+          <div
+            className="text-[10.5px] leading-relaxed text-[var(--studio-text-muted)] pt-1 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_30%,transparent)]"
+          >
+            {relayEnabled ? strategyDisplay.summary : copy.dispatch.disabledSummary}
+          </div>
+        )}
       </div>
 
-      {/* 2. 只读：最近调度记录流卡片（对齐中枢页 TopologyTickerBar，展示真实调度策略而非历史文案） */}
-      <div
-        className="rounded-[14px] p-3 flex-1 min-h-0 flex flex-col"
-        style={bentoStyle}
-      >
-        <div className="flex items-center justify-between gap-2 shrink-0 mb-2">
-          <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
-            {copy.dispatch.recentLogsTitle}
-          </span>
+      {/* 2. 最近调度记录列表工具栏（去外框嵌套，通栏展示） */}
+      <div className="flex items-center justify-between gap-2 shrink-0 pt-0.5">
+        <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
+          {copy.dispatch.recentLogsTitle}
+        </span>
 
           {/* 只读视图筛选胶囊（全部 / 异常） */}
           <div
@@ -600,222 +583,278 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
               {copy.dispatch.filterErrors(errorCount)}
             </button>
           </div>
+      </div>
+
+      {/* 3. 最近调度记录滚动流（空间扩大 48%，单条卡片支持点击原地展开） */}
+      {displayDispatches.length === 0 ? (
+        <div className="flex-1 min-h-0 flex items-center justify-center text-center px-4 rounded-[13px]" style={bentoStyle}>
+          <span className="text-[11.5px] text-[var(--studio-text-muted)] leading-relaxed">
+            {filterMode === 'error'
+              ? copy.dispatch.emptyErrorLogs
+              : copy.dispatch.emptyLogs}
+          </span>
         </div>
+      ) : (
+        <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5 select-text">
+          {displayDispatches.map((dispatch) => {
+            const isExpanded = expandedId === dispatch.id;
+            const accountDisplay = dispatch.official
+              ? dispatch.account
+              : dispatch.provider || '--';
+            const modelDisplay = readableModelName(
+              dispatch.requestedModel || dispatch.runtimeModel,
+              dispatch.official && dispatch.requestedModel
+                ? dispatch.requestedModel
+                : dispatch.displayModel,
+              appConfig
+            );
+            const rowUpstreamModel = (
+              dispatch.responseModel ||
+              dispatch.upstreamModel ||
+              ''
+            )
+              .replace(/^models\//i, '')
+              .trim();
+            const isUpstreamDifferent = Boolean(
+              rowUpstreamModel &&
+                rowUpstreamModel.toLowerCase() !==
+                  modelDisplay.replace(/^models\//i, '').toLowerCase()
+            );
+            const hasDifferentHost = Boolean(
+              dispatch.hostAccount &&
+                dispatch.account &&
+                dispatch.hostAccount !== dispatch.account
+            );
 
-        {displayDispatches.length === 0 ? (
-          <div className="flex-1 min-h-0 flex items-center justify-center text-center px-4">
-            <span className="text-[11.5px] text-[var(--studio-text-muted)] leading-relaxed">
-              {filterMode === 'error'
-                ? copy.dispatch.emptyErrorLogs
-                : copy.dispatch.emptyLogs}
-            </span>
-          </div>
-        ) : (
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5 select-text">
-            {displayDispatches.map((dispatch) => {
-              const accountDisplay = dispatch.official
-                ? dispatch.account
-                : dispatch.provider || '--';
-              const modelDisplay = readableModelName(
-                dispatch.requestedModel || dispatch.runtimeModel,
-                dispatch.official && dispatch.requestedModel
-                  ? dispatch.requestedModel
-                  : dispatch.displayModel,
-                appConfig
-              );
-              const rowUpstreamModel = (
-                dispatch.responseModel ||
-                dispatch.upstreamModel ||
-                ''
-              )
-                .replace(/^models\//i, '')
-                .trim();
-              const isUpstreamDifferent = Boolean(
-                rowUpstreamModel &&
-                  rowUpstreamModel.toLowerCase() !==
-                    modelDisplay.replace(/^models\//i, '').toLowerCase()
-              );
-              const hasDifferentHost = Boolean(
-                dispatch.hostAccount &&
-                  dispatch.account &&
-                  dispatch.hostAccount !== dispatch.account
-              );
+            const rawStrategyText = dispatch.official
+              ? dispatch.strategyLabel
+              : copy.dispatch.thirdPartyService;
+            const showStrategyBadge = Boolean(
+              rawStrategyText &&
+                rawStrategyText !== copy.dispatch.strategyUnrecorded &&
+                rawStrategyText !== '策略未记录' &&
+                rawStrategyText !== 'Strategy not recorded'
+            );
 
-              // 对齐 TopologyTickerBar：展示本次请求真实命中的调度策略（如 重置优先 / 故障转移 / 粘性会话 / 负载均衡 / 第三方服务）
-              const rawStrategyText = dispatch.official
-                ? dispatch.strategyLabel
-                : copy.dispatch.thirdPartyService;
-              const showStrategyBadge = Boolean(
-                rawStrategyText &&
-                  rawStrategyText !== copy.dispatch.strategyUnrecorded &&
-                  rawStrategyText !== '策略未记录' &&
-                  rawStrategyText !== 'Strategy not recorded'
-              );
+            const dotColor = dispatch.isPending
+              ? 'var(--md-sys-color-primary)'
+              : dispatch.statusTone === 'error'
+                ? 'var(--md-sys-color-error)'
+                : dispatch.statusTone === 'success'
+                  ? '#10B981'
+                  : 'var(--studio-text-muted)';
 
-              const dotColor = dispatch.isPending
-                ? 'var(--md-sys-color-primary)'
-                : dispatch.statusTone === 'error'
-                  ? 'var(--md-sys-color-error)'
-                  : dispatch.statusTone === 'success'
-                    ? '#10B981'
-                    : 'var(--studio-text-muted)';
+            const baseReason = compactDispatchReason(dispatch.reason, accountDisplay);
+            const reqPrefix = copy.isEn ? `Req ${modelDisplay}` : `请求 ${modelDisplay}`;
+            const conciseReason = isUpstreamDifferent
+              ? `${reqPrefix}${baseReason ? ` · ${baseReason}` : ''}`
+              : baseReason;
 
-              const hoverDetail = [
-                `${dispatch.timeStr} · ${dispatch.source}`,
-                `${modelDisplay}${isUpstreamDifferent ? ` ➔ ${rowUpstreamModel}` : ''}`,
-                hasDifferentHost
-                  ? `${dispatch.hostAccount} ➔ ${accountDisplay}`
-                  : accountDisplay,
-                showStrategyBadge ? rawStrategyText : '',
-                dispatch.reason,
-                dispatch.reasonDetail,
-              ]
-                .filter(Boolean)
-                .join('\n');
+            // 当存在模型别名改写、跨账号切换、报错或非平凡故障重试时，默认展示第 3 行提示
+            const hasSpecialEvent = Boolean(
+              isUpstreamDifferent ||
+                hasDifferentHost ||
+                dispatch.statusTone === 'error' ||
+                /切至备用|重试|保底|冷却|恢复/i.test(dispatch.reason)
+            );
 
-              const baseReason = compactDispatchReason(dispatch.reason, accountDisplay);
-              const reqPrefix = copy.isEn ? `Req ${modelDisplay}` : `请求 ${modelDisplay}`;
-              const conciseReason = isUpstreamDifferent
-                ? `${reqPrefix}${baseReason ? ` · ${baseReason}` : ''}`
-                : baseReason;
-
-              return (
-                <div
-                  key={dispatch.id}
-                  title={hoverDetail}
-                  className="rounded-[10px] px-2.5 py-2 space-y-1 transition-colors"
-                  style={{
-                    background: dispatch.isPending
-                      ? 'color-mix(in srgb, var(--md-sys-color-primary) 9%, var(--md-sys-color-surface))'
-                      : isDark
-                        ? 'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 55%, transparent)'
-                        : 'color-mix(in srgb, var(--md-sys-color-surface) 84%, transparent)',
-                    border: dispatch.isPending
+            return (
+              <div
+                key={dispatch.id}
+                onClick={() => setExpandedId(isExpanded ? null : dispatch.id)}
+                className="rounded-[10px] px-2.5 py-1.5 transition-all cursor-pointer group"
+                style={{
+                  background: dispatch.isPending
+                    ? 'color-mix(in srgb, var(--md-sys-color-primary) 9%, var(--md-sys-color-surface))'
+                    : isDark
+                      ? 'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 55%, transparent)'
+                      : 'color-mix(in srgb, var(--md-sys-color-surface) 84%, transparent)',
+                  border: isExpanded
+                    ? '1px solid color-mix(in srgb, var(--md-sys-color-primary) 55%, transparent)'
+                    : dispatch.isPending
                       ? '1px solid color-mix(in srgb, var(--md-sys-color-primary) 32%, transparent)'
                       : dispatch.statusTone === 'error'
                         ? '1px solid color-mix(in srgb, var(--md-sys-color-error) 28%, transparent)'
                         : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 38%, transparent)',
-                  }}
-                >
-                  {/* 第 1 行：状态点 + 实际模型名称 (+ 子代理) | 耗时/状态 + 时间 */}
-                  <div className="flex items-center justify-between gap-2 min-w-0">
-                    <div className="flex items-center gap-1.5 min-w-0">
+                }}
+              >
+                {/* 第 1 行：状态点 + 模型名 (+ 子代理) | 耗时/状态 + 时间 */}
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        dispatch.isPending ? 'animate-pulse' : ''
+                      }`}
+                      style={{ backgroundColor: dotColor }}
+                    />
+                    <span
+                      className={`font-mono text-[12px] font-semibold truncate ${
+                        isUpstreamDifferent
+                          ? 'text-[var(--studio-text-accent)]'
+                          : 'text-[var(--studio-text-primary)]'
+                      }`}
+                    >
+                      {isUpstreamDifferent ? rowUpstreamModel : modelDisplay}
+                    </span>
+                    {dispatch.isSubagent && (
                       <span
-                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                          dispatch.isPending ? 'animate-pulse' : ''
-                        }`}
-                        style={{ backgroundColor: dotColor }}
-                      />
-                      <span
-                        className={`font-mono text-[12px] font-semibold truncate ${
-                          isUpstreamDifferent
-                            ? 'text-[var(--studio-text-accent)]'
-                            : 'text-[var(--studio-text-primary)]'
-                        }`}
-                      >
-                        {isUpstreamDifferent ? rowUpstreamModel : modelDisplay}
-                      </span>
-                      {dispatch.isSubagent && (
-                        <span
-                          className="px-1.5 py-[0.5px] rounded text-[9.5px] font-semibold shrink-0 whitespace-nowrap"
-                          style={{
-                            background:
-                              'color-mix(in srgb, var(--md-sys-color-secondary) 14%, transparent)',
-                            color: 'var(--md-sys-color-secondary)',
-                          }}
-                        >
-                          {copy.dispatch.subagentBadge}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0 font-mono text-[11px] tabular-nums">
-                      {dispatch.isPending ? (
-                        <span
-                          className="font-semibold"
-                          style={{ color: 'var(--studio-text-accent)' }}
-                        >
-                          {copy.dispatch.inFlightStatus}
-                        </span>
-                      ) : dispatch.statusTone === 'error' ? (
-                        <span
-                          className="font-semibold"
-                          style={{ color: 'var(--md-sys-color-error)' }}
-                        >
-                          {dispatch.statusText} · {formatDuration(dispatch.durationMs)}
-                        </span>
-                      ) : (
-                        <span className="font-semibold text-[var(--studio-text-primary)]">
-                          {formatDuration(dispatch.durationMs)}
-                        </span>
-                      )}
-                      <span className="text-[10.5px] text-[var(--studio-text-muted)]">
-                        {dispatch.timeStr}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* 第 2 行：来源工具 + 实际调度策略胶囊 + 调度账号 | Token 与缓存命中 */}
-                  <div className="flex items-center justify-between gap-2 text-[11px] min-w-0">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span
-                        className="px-1.5 py-[0.5px] rounded text-[10px] font-medium shrink-0 whitespace-nowrap"
+                        className="px-1.5 py-[0.5px] rounded text-[9.5px] font-semibold shrink-0 whitespace-nowrap"
                         style={{
                           background:
-                            'color-mix(in srgb, var(--md-sys-color-surface-variant) 70%, transparent)',
-                          color: 'var(--studio-text-secondary)',
+                            'color-mix(in srgb, var(--md-sys-color-secondary) 14%, transparent)',
+                          color: 'var(--md-sys-color-secondary)',
                         }}
                       >
-                        {compactSourceLabel(dispatch.source)}
+                        {copy.dispatch.subagentBadge}
                       </span>
+                    )}
+                  </div>
 
-                      {showStrategyBadge && (
+                  <div className="flex items-center gap-1.5 shrink-0 font-mono text-[11px] tabular-nums">
+                    {dispatch.isPending ? (
+                      <span
+                        className="font-semibold"
+                        style={{ color: 'var(--studio-text-accent)' }}
+                      >
+                        {copy.dispatch.inFlightStatus}
+                      </span>
+                    ) : dispatch.statusTone === 'error' ? (
+                      <span
+                        className="font-semibold"
+                        style={{ color: 'var(--md-sys-color-error)' }}
+                      >
+                        {dispatch.statusText} · {formatDuration(dispatch.durationMs)}
+                      </span>
+                    ) : (
+                      <span className="font-semibold text-[var(--studio-text-primary)]">
+                        {formatDuration(dispatch.durationMs)}
+                      </span>
+                    )}
+                    <span className="text-[10.5px] text-[var(--studio-text-muted)]">
+                      {dispatch.timeStr}
+                    </span>
+                  </div>
+                </div>
+
+                {/* 第 2 行：来源工具 + 策略胶囊 + 调度账号 | Token 与缓存命中 */}
+                <div className="flex items-center justify-between gap-2 text-[11px] min-w-0 mt-0.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      className="px-1.5 py-[0.5px] rounded text-[10px] font-medium shrink-0 whitespace-nowrap"
+                      style={{
+                        background:
+                          'color-mix(in srgb, var(--md-sys-color-surface-variant) 70%, transparent)',
+                        color: 'var(--studio-text-secondary)',
+                      }}
+                    >
+                      {compactSourceLabel(dispatch.source)}
+                    </span>
+
+                    {showStrategyBadge && (
+                      <span
+                        className="px-1.5 py-[0.5px] rounded text-[9.5px] font-semibold shrink-0 whitespace-nowrap"
+                        style={{
+                          background:
+                            'color-mix(in srgb, var(--md-sys-color-primary) 13%, transparent)',
+                          color: 'var(--studio-text-accent)',
+                        }}
+                      >
+                        {rawStrategyText}
+                      </span>
+                    )}
+
+                    <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] truncate">
+                      {accountDisplay}
+                    </span>
+                  </div>
+
+                  {dispatch.totalTokens != null && dispatch.totalTokens > 0 && (
+                    <div className="flex items-center gap-1 shrink-0 font-mono text-[10.5px] tabular-nums whitespace-nowrap">
+                      <span className="text-[var(--studio-text-secondary)] font-medium">
+                        {formatTokens(dispatch.totalTokens)}
+                      </span>
+                      {dispatch.cacheHitPercent != null && dispatch.cacheHitPercent > 0 && (
                         <span
-                          className="px-1.5 py-[0.5px] rounded text-[9.5px] font-semibold shrink-0 whitespace-nowrap"
-                          style={{
-                            background:
-                              'color-mix(in srgb, var(--md-sys-color-primary) 13%, transparent)',
-                            color: 'var(--studio-text-accent)',
-                          }}
+                          className="font-semibold"
+                          style={{ color: 'var(--md-sys-color-tertiary, #0D9488)' }}
                         >
-                          {rawStrategyText}
+                          · {copy.dispatch.cacheBadge(Math.round(dispatch.cacheHitPercent))}
                         </span>
                       )}
-
-                      <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] truncate">
-                        {accountDisplay}
-                      </span>
                     </div>
+                  )}
+                </div>
 
-                    {dispatch.totalTokens != null && dispatch.totalTokens > 0 && (
-                      <div className="flex items-center gap-1 shrink-0 font-mono text-[10.5px] tabular-nums whitespace-nowrap">
-                        <span className="text-[var(--studio-text-secondary)] font-medium">
-                          {formatTokens(dispatch.totalTokens)}
+                {/* 第 3 行：非平凡事件/改写/切号/异常时在折叠态简要提示 */}
+                {!isExpanded && hasSpecialEvent && conciseReason && (
+                  <div className="text-[10.5px] leading-tight text-[var(--studio-text-muted)] truncate mt-1">
+                    {conciseReason}
+                  </div>
+                )}
+
+                {/* 展开详情抽屉（点击原地展开全量决策信息） */}
+                {isExpanded && (
+                  <div
+                    className="mt-1.5 pt-1.5 border-t space-y-1 text-[10.5px] leading-tight select-text"
+                    style={{
+                      borderColor:
+                        'color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)',
+                    }}
+                  >
+                    {/* 宿主与调度全路径 */}
+                    {dispatch.hostAccount && (
+                      <div className="flex items-center gap-1.5 truncate">
+                        <span className="text-[var(--studio-text-muted)] shrink-0">
+                          {copy.dispatch.detailHost}:
                         </span>
-                        {dispatch.cacheHitPercent != null && dispatch.cacheHitPercent > 0 && (
-                          <span
-                            className="font-semibold"
-                            style={{ color: 'var(--md-sys-color-tertiary, #0D9488)' }}
-                          >
-                            · {copy.dispatch.cacheBadge(Math.round(dispatch.cacheHitPercent))}
+                        <span className="text-[var(--studio-text-secondary)] font-mono truncate">
+                          {dispatch.hostAccount}
+                        </span>
+                        {hasDifferentHost && (
+                          <>
+                            <span className="text-[var(--studio-text-muted)] shrink-0">➔</span>
+                            <span className="text-[var(--studio-text-accent)] font-mono font-medium truncate">
+                              {dispatch.account}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 模型映射全路径 */}
+                    {isUpstreamDifferent && (
+                      <div className="flex items-center gap-1.5 truncate">
+                        <span className="text-[var(--studio-text-muted)] shrink-0">
+                          {copy.dispatch.detailRequested}:
+                        </span>
+                        <span className="text-[var(--studio-text-secondary)] font-mono truncate">
+                          {dispatch.requestedModel || modelDisplay}
+                        </span>
+                        <span className="text-[var(--studio-text-muted)] shrink-0">➔</span>
+                        <span className="text-[var(--studio-text-accent)] font-mono font-medium truncate">
+                          {rowUpstreamModel}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* 决策全量说明 */}
+                    {dispatch.reason && (
+                      <div className="text-[var(--studio-text-primary)]">
+                        {dispatch.reason}
+                        {dispatch.reasonDetail && (
+                          <span className="text-[var(--studio-text-muted)] ml-1">
+                            ({dispatch.reasonDetail})
                           </span>
                         )}
                       </div>
                     )}
                   </div>
-
-                  {/* 第 3 行：只读选号决策原因或异常说明 */}
-                  {conciseReason && (
-                    <div className="text-[10.5px] leading-tight text-[var(--studio-text-muted)] truncate">
-                      {conciseReason}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

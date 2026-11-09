@@ -232,14 +232,14 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
       : 0;
 
   return (
-    <div className="px-4 flex-1 min-h-0 flex flex-col gap-2.5 pb-2.5">
+    <div className="px-3.5 flex-1 min-h-0 flex flex-col gap-2 pb-2">
       {/* 1. 二级时间范围分段器（4 等分胶囊） */}
       <StudioSegmented<TrayTimeRange>
         options={copy.timeRanges}
         value={timeRange}
         onChange={onTimeRangeChange}
         size="xs"
-        height={30}
+        height={28}
         equalWidth
         aria-label={copy.usage.timeRangeAria}
         className="rounded-[10px]"
