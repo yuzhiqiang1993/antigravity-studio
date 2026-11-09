@@ -34,7 +34,7 @@ import type {
 
 export type { AccountSwitchReport } from '../mygo';
 
-export type AccountDebugEndpoint = 'loadCodeAssist' | 'retrieveUserQuotaSummary' | 'fetchAvailableModels';
+export type AccountDebugEndpoint = 'loadCodeAssist' | 'retrieveUserQuotaSummary' | 'fetchAvailableModels' | 'streamGenerateContent';
 export type AccountExportFormat = 'studio' | 'cpa' | 'sub2api' | 'refresh_tokens';
 
 export function requireHostStatuses(value: unknown, method: string): HostDetailedStatus[] {
@@ -176,8 +176,10 @@ export const StudioApi = {
     return (accs as unknown as AccountInfo[]) || [];
   },
 
-  debugAccountAPI: async (accountId: string, endpoint: AccountDebugEndpoint): Promise<AccountAPIDebugResult> => {
-    const result = await StudioService.debugAccountAPI(accountId, endpoint);
+  debugAccountAPI: async (accountId: string, endpoint: AccountDebugEndpoint, targetModel?: string): Promise<AccountAPIDebugResult> => {
+    const result = targetModel
+      ? await StudioService.debugAccountAPI(accountId, endpoint, targetModel)
+      : await StudioService.debugAccountAPI(accountId, endpoint);
     if (!result) throw new Error('账号接口调试未返回结果');
     return result;
   },

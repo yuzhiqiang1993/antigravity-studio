@@ -107,6 +107,86 @@ func TestAccountDebugProject(t *testing.T) {
 	}
 }
 
+func TestAccountDebugStreamGenerateContent(t *testing.T) {
+	t.Run("specifiedModel", func(t *testing.T) {
+		var calls atomic.Int32
+		debugTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			if r.URL.Path == "/v1internal:loadCodeAssist" {
+				_, _ = io.WriteString(w, `{"cloudaicompanionProject":"probe-project"}`)
+				return
+			}
+			if r.URL.Path != "/v1internal:streamGenerateContent" {
+				t.Errorf("unexpected target: %s", r.URL.Path)
+			}
+			if r.Header.Get("Accept") != "text/event-stream" {
+				t.Errorf("missing Accept text/event-stream header, got: %s", r.Header.Get("Accept"))
+			}
+			var payload struct {
+				Project string `json:"project"`
+				Model   string `json:"model"`
+				Request struct {
+					Model            string `json:"model"`
+					GenerationConfig struct {
+						MaxOutputTokens int `json:"maxOutputTokens"`
+					} `json:"generationConfig"`
+				} `json:"request"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				t.Fatalf("decode payload error: %v", err)
+			}
+			if payload.Project != "probe-project" || payload.Model != "gemini-2.5-pro" || payload.Request.GenerationConfig.MaxOutputTokens != 1 {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, `data: {"response":{"candidates":[{"content":{"parts":[{"text":"pong"}]}}]}}`+"\n\n")
+		})
+
+		got := NewFetcher(nil, nil).DebugAccountAPI(context.Background(), debugTestAccount(), "streamGenerateContent", "gemini-2.5-pro")
+		if got.Error != "" || len(got.Attempts) != 2 || calls.Load() != 2 {
+			t.Fatalf("unexpected result: %+v", got)
+		}
+		if got.Attempts[1].Endpoint != "streamGenerateContent" || got.Attempts[1].StatusCode != 200 {
+			t.Fatalf("unexpected stream attempt: %+v", got.Attempts[1])
+		}
+	})
+
+	t.Run("dynamicModelDetection", func(t *testing.T) {
+		var calls atomic.Int32
+		debugTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			if r.URL.Path == "/v1internal:loadCodeAssist" {
+				_, _ = io.WriteString(w, `{"cloudaicompanionProject":"probe-project"}`)
+				return
+			}
+			if r.URL.Path == "/v1internal:fetchAvailableModels" {
+				_, _ = io.WriteString(w, `{"models":{"models":[{"modelId":"gemini-1.5-flash"},{"modelId":"gemini-2.5-flash"}]}}`)
+				return
+			}
+			if r.URL.Path != "/v1internal:streamGenerateContent" {
+				t.Errorf("unexpected target: %s", r.URL.Path)
+			}
+			var payload struct {
+				Model string `json:"model"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&payload)
+			if payload.Model != "gemini-2.5-flash" {
+				t.Errorf("expected dynamically selected gemini-2.5-flash, got: %s", payload.Model)
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, `data: {"response":{}}`+"\n\n")
+		})
+
+		got := NewFetcher(nil, nil).DebugAccountAPI(context.Background(), debugTestAccount(), "streamGenerateContent")
+		if got.Error != "" || len(got.Attempts) != 3 || calls.Load() != 3 {
+			t.Fatalf("unexpected dynamic result: %+v", got)
+		}
+		if got.Attempts[0].Endpoint != "loadCodeAssist" || got.Attempts[1].Endpoint != "fetchAvailableModels" || got.Attempts[2].Endpoint != "streamGenerateContent" {
+			t.Fatalf("unexpected attempt flow: %+v", got.Attempts)
+		}
+	})
+}
+
 func TestAccountDebugProjectPreflightFailure(t *testing.T) {
 	for _, tt := range []struct {
 		name    string

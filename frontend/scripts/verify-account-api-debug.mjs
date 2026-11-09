@@ -30,12 +30,13 @@ function deferred() {
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
-function harness(accountId = 'target-id', endpoint = 'loadCodeAssist') {
+function harness(accountId = 'target-id', endpoint = 'loadCodeAssist', selectedModel = '') {
   const pending = deferred();
   const calls = [];
   const state = { loading: false, failure: '', result: null, attemptIndex: 0, copied: null };
   const context = {
     accountId, endpoint, busy: { current: false }, requestSequence: { current: 0 },
+    selectedModelRef: { current: selectedModel },
     t: (key) => key,
     StudioApi: { debugAccountAPI: (...args) => { calls.push(args); return pending.promise; } },
     ...Object.fromEntries(Object.keys(state).map((key) => [
@@ -164,4 +165,27 @@ test('menu, parent and IPC wiring retain developer gates and no global refresh f
   assert.match(screen, /key=\{debugAccount\.id\}/);
   const bindings = read('../src/ipc/bindings.ts');
   assert.match(bindings, /debugAccountAPI:[\s\S]*?StudioService\.debugAccountAPI\(accountId, endpoint\)/);
+});
+
+test('identifies banned accounts and detects streamGenerateContent endpoint', () => {
+  const isBannedFn = source.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'isBannedAttempt');
+  assert.ok(isBannedFn, 'isBannedAttempt exists');
+  const isBanned = compile(isBannedFn.getText(source), {
+    BANNED_PATTERNS: /\b(?:tos_violation|terms of service|service has been disabled|project_suspended|consumer_suspended|service_disabled|billing_disabled|account has been suspended|violation of terms)\b/i,
+  });
+
+  assert.equal(isBanned({ statusCode: 200, body: 'ok' }), false);
+  assert.equal(isBanned({ statusCode: 403, body: '[{"error":{"message":"The caller does not have permission","details":[{"reason":"TOS_VIOLATION"}]}}]' }), true);
+  assert.equal(isBanned({ statusCode: 400, body: 'Terms of service violation' }), true);
+  assert.equal(isBanned({ statusCode: 403, body: 'Permission denied: other reason' }), false);
+
+  const endpointsDecl = initializer('endpoints');
+  assert.match(endpointsDecl, /'streamGenerateContent'/);
+
+  const h = harness('acc-probe', 'streamGenerateContent', 'gemini-2.5-pro');
+  const run = h.send();
+  h.pending.resolve(response('acc-probe', 'streamGenerateContent'));
+  run.then(() => {
+    assert.deepEqual(h.calls, [['acc-probe', 'streamGenerateContent', 'gemini-2.5-pro']]);
+  });
 });
