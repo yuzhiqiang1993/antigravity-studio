@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -96,6 +97,41 @@ func (r *Registry) SetGatewayPortProvider(provider func() int) {
 	r.mu.Lock()
 	r.gatewayPort = provider
 	r.mu.Unlock()
+}
+
+// IsSelfGatewayURL 判断给定 URL 是否指向当前 Studio 本地模型网关自身。
+// 用于防止额度唤醒、凭据探测等指定账号直通任务误打入本地网关而触发账号池调度策略。
+func (r *Registry) IsSelfGatewayURL(rawURL string) bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	portProvider := r.gatewayPort
+	r.mu.Unlock()
+	if portProvider == nil {
+		return false
+	}
+	gatewayPort := portProvider()
+	if gatewayPort < 1 {
+		return false
+	}
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || parsed.Hostname() == "" {
+		return false
+	}
+	port, _ := strconv.Atoi(parsed.Port())
+	if port == 0 {
+		switch strings.ToLower(parsed.Scheme) {
+		case "http":
+			port = 80
+		case "https":
+			port = 443
+		}
+	}
+	return isSelfProxy(model.NetworkProxyEndpoint{
+		Host: parsed.Hostname(),
+		Port: port,
+	}, gatewayPort)
 }
 
 // InvalidateGlobalPool 替换全局客户端与 Transport，并关闭旧连接池的空闲连接。
