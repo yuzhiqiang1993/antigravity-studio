@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -365,5 +366,112 @@ func TestOAuthCallbackFailureRendersErrorPageAndAllowsManualRetry(t *testing.T) 
 	}
 	if acc == nil || acc.Profile.Email != "retry@example.com" {
 		t.Fatalf("unexpected account after manual retry: %+v", acc)
+	}
+}
+
+func TestWakeAccountCandidateFailureAlignment(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1internal:loadCodeAssist":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"cloudaicompanionProject":"proj-wake-test"}`))
+		case "/v1internal:streamGenerateContent":
+			var payload struct {
+				Model string `json:"model"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&payload)
+			switch payload.Model {
+			case "gemini-3.8-flash-high":
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte(`{"error":"rate_limited"}`))
+			case "gemini-2.5-flash":
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`账号无权限调用 gemini-2.5-flash`))
+			case "gemini-500-first":
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`upstream error`))
+			case "gemini-cancel-second":
+				cancel()
+				w.WriteHeader(http.StatusGatewayTimeout)
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer upstream.Close()
+	t.Setenv("ANTIGRAVITY_CLOUD_CODE_URL", upstream.URL)
+
+	acc := &model.AccountInfo{
+		ID:      "acc-wake-align",
+		Profile: model.AccountProfile{Email: "wake-align@example.com"},
+	}
+
+	// 1. 首模型 429、回退模型 403：ExecutedModelID / ErrorMessage / IsRateLimited 必须同源指向 429 模型
+	res, err := WakeAccountWithCandidatesContext(
+		context.Background(),
+		acc,
+		"tok-1",
+		[]string{"gemini-3.8-flash-high", "gemini-2.5-flash"},
+		"ping",
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Success || !res.IsRateLimited || res.ExecutedModelID != "gemini-3.8-flash-high" {
+		t.Fatalf("unexpected wake result: %+v", res)
+	}
+	if !strings.Contains(res.ErrorMessage, "gemini-3.8-flash-high") || strings.Contains(res.ErrorMessage, "gemini-2.5-flash") {
+		t.Fatalf("mismatched wake error message: %q", res.ErrorMessage)
+	}
+
+	// 2. 首模型 500、回退模型期间取消上下文：返回当前实际尝试的模型 ID
+	cancelRes, cancelErr := WakeAccountWithCandidatesContext(
+		ctx,
+		acc,
+		"tok-1",
+		[]string{"gemini-500-first", "gemini-cancel-second"},
+		"ping",
+	)
+	if !errors.Is(cancelErr, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", cancelErr)
+	}
+	if cancelRes == nil || cancelRes.ExecutedModelID != "gemini-cancel-second" {
+		t.Fatalf("expected ExecutedModelID=gemini-cancel-second on cancel, got %+v", cancelRes)
+	}
+}
+
+func TestClaudeScreeningMessageAndNotFoundLabel(t *testing.T) {
+	m1 := ClaudeModelOption{ID: "claude-sonnet-4-6", DisplayName: "Claude Sonnet 4.6", CandidateIDs: []string{"claude-sonnet-4-6", "MODEL_PLACEHOLDER_M403"}}
+	m2 := ClaudeModelOption{ID: "claude-opus-4-6", DisplayName: "Claude Opus 4.6"}
+	m3 := ClaudeModelOption{ID: "claude-haiku-4-5", DisplayName: "Claude Haiku 4.5"}
+
+	if got := formatClaudeScreeningSuccessMessage([]ClaudeModelOption{m1}, 2); got != "通过 Claude Sonnet 4.6 2 次发信检测，确认稳定可用" {
+		t.Fatalf("single model message = %q", got)
+	}
+	if got := formatClaudeScreeningSuccessMessage([]ClaudeModelOption{m1, m2}, 2); got != "通过 Claude Sonnet 4.6 / Claude Opus 4.6 共 4 次发信检测，确认稳定可用" {
+		t.Fatalf("two models message = %q", got)
+	}
+	if got := formatClaudeScreeningSuccessMessage([]ClaudeModelOption{m1, m2, m3}, 2); got != "通过 Claude Sonnet 4.6 等 3 个模型共 6 次发信检测，确认稳定可用" {
+		t.Fatalf("three models message = %q", got)
+	}
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer upstream.Close()
+	t.Setenv("ANTIGRAVITY_CLOUD_CODE_URL", upstream.URL)
+
+	svc := NewClaudeScreeningService(ClaudeScreeningDeps{})
+	err := svc.executeRound(context.Background(), model.AccountInfo{ID: "acc-claude"}, m1, 1, "tok", "proj")
+	if err == nil {
+		t.Fatal("expected 404 error")
+	}
+	if strings.Contains(err.Error(), "MODEL_PLACEHOLDER_") || !strings.Contains(err.Error(), "claude-sonnet-4-6") {
+		t.Fatalf("expected public model ID in 404 error, got %q", err.Error())
 	}
 }

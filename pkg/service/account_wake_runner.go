@@ -445,6 +445,9 @@ func (r *accountWakeRunner) executeSingleAccountWake(
 				mu.Lock()
 				defer mu.Unlock()
 				if err != nil {
+					if result != nil && strings.TrimSpace(result.ExecutedModelID) != "" {
+						state.GeminiModel = stringPtr(result.ExecutedModelID)
+					}
 					state.GeminiSuccess = boolPtr(false)
 					state.GeminiMessage = stringPtr(err.Error())
 					errors = append(errors, "GEMINI: "+err.Error())
@@ -461,8 +464,10 @@ func (r *accountWakeRunner) executeSingleAccountWake(
 					state.GeminiMessage = stringPtr(result.ErrorMessage)
 					state.GeminiModel = stringPtr(result.ExecutedModelID)
 					errors = append(errors, "GEMINI: "+result.ErrorMessage)
-					state.GeminiAssignedStatus = providerStatusPtr(
-						assignedWakeStatus(account.GeminiStatus, result.IsRateLimited, result.ErrorMessage),
+					state.GeminiAssignedStatus = assignedWakeStatus(
+						account.GeminiStatus,
+						result.IsRateLimited,
+						result.ErrorMessage,
 					)
 				}
 			}()
@@ -488,6 +493,9 @@ func (r *accountWakeRunner) executeSingleAccountWake(
 				mu.Lock()
 				defer mu.Unlock()
 				if err != nil {
+					if result != nil && strings.TrimSpace(result.ExecutedModelID) != "" {
+						state.ArgonModel = stringPtr(result.ExecutedModelID)
+					}
 					state.ArgonSuccess = boolPtr(false)
 					state.ArgonMessage = stringPtr(err.Error())
 					errors = append(errors, "ARGON: "+err.Error())
@@ -528,6 +536,9 @@ func (r *accountWakeRunner) executeSingleAccountWake(
 				mu.Lock()
 				defer mu.Unlock()
 				if err != nil {
+					if result != nil && strings.TrimSpace(result.ExecutedModelID) != "" {
+						state.ClaudeModel = stringPtr(result.ExecutedModelID)
+					}
 					state.ClaudeSuccess = boolPtr(false)
 					state.ClaudeMessage = stringPtr(err.Error())
 					errors = append(errors, "CLAUDE: "+err.Error())
@@ -544,8 +555,10 @@ func (r *accountWakeRunner) executeSingleAccountWake(
 					state.ClaudeMessage = stringPtr(result.ErrorMessage)
 					state.ClaudeModel = stringPtr(result.ExecutedModelID)
 					errors = append(errors, "CLAUDE: "+result.ErrorMessage)
-					state.ClaudeAssignedStatus = providerStatusPtr(
-						assignedWakeStatus(account.ClaudeStatus, result.IsRateLimited, result.ErrorMessage),
+					state.ClaudeAssignedStatus = assignedWakeStatus(
+						account.ClaudeStatus,
+						result.IsRateLimited,
+						result.ErrorMessage,
 					)
 				}
 			}()
@@ -595,7 +608,29 @@ func isClaudeModelName(id string) bool {
 }
 
 func isGeminiModelName(id string) bool {
-	return !isArgonModelName(id) && !isClaudeModelName(id)
+	lower := strings.ToLower(strings.TrimSpace(id))
+	if !strings.Contains(lower, "gemini") || isArgonModelName(lower) || isClaudeModelName(lower) {
+		return false
+	}
+	for _, nonChat := range []string{"image", "imagen", "audio", "tts", "embedding", "veo", "live"} {
+		if strings.Contains(lower, nonChat) {
+			return false
+		}
+	}
+	return true
+}
+
+func isWakeEligibleOfficialModel(m model.OfficialCatalogModel) bool {
+	if len(m.Roles) == 0 {
+		return true
+	}
+	for _, r := range m.Roles {
+		switch strings.ToLower(strings.TrimSpace(r)) {
+		case "agent", "chat", "command":
+			return true
+		}
+	}
+	return false
 }
 
 func hasAgentRole(m model.OfficialCatalogModel) bool {
@@ -684,9 +719,16 @@ func (r *accountWakeRunner) resolveAccountWakeCandidates(
 	}
 
 	// 2. 收集官方目录中符合该族的模型并排序
+	knownOfficial := make(map[string]bool, len(official))
 	var familyOfficial []model.OfficialCatalogModel
 	for _, m := range official {
-		if m.IsDeprecated {
+		if norm := strings.ToLower(model.NormalizeModelID(m.CatalogModelID)); norm != "" {
+			knownOfficial[norm] = true
+		}
+		if normRuntime := strings.ToLower(model.NormalizeModelID(m.RuntimeModelID)); normRuntime != "" {
+			knownOfficial[normRuntime] = true
+		}
+		if m.IsDeprecated || !isWakeEligibleOfficialModel(m) {
 			continue
 		}
 		match := false
@@ -759,6 +801,9 @@ func (r *accountWakeRunner) resolveAccountWakeCandidates(
 			if q.Disabled || strings.HasSuffix(strings.ToLower(q.ID), "-disabled") {
 				continue
 			}
+			if knownOfficial[strings.ToLower(model.NormalizeModelID(q.ID))] {
+				continue
+			}
 			match := false
 			switch target {
 			case model.AccountWakeTargetGemini:
@@ -787,14 +832,22 @@ func (r *accountWakeRunner) resolveAccountWakeCandidates(
 	return candidates
 }
 
-func assignedWakeStatus(current model.ProviderStatus, rateLimited bool, message string) model.ProviderStatus {
-	if rateLimited || strings.Contains(message, "429") || strings.Contains(strings.ToLower(message), "toomanyrequests") {
+func assignedWakeStatus(current model.ProviderStatus, rateLimited bool, message string) *model.ProviderStatus {
+	lower := strings.ToLower(strings.TrimSpace(message))
+	if rateLimited || strings.Contains(lower, "429") || strings.Contains(lower, "toomanyrequests") || strings.Contains(lower, "too many requests") {
 		if current == model.ProviderStatusAvailable {
-			return model.ProviderStatusAvailable
+			return providerStatusPtr(model.ProviderStatusAvailable)
 		}
-		return model.ProviderStatusRateLimited
+		return providerStatusPtr(model.ProviderStatusRateLimited)
 	}
-	return model.ProviderStatusRestricted
+	if strings.Contains(lower, "http 403") ||
+		strings.HasPrefix(lower, "403") ||
+		strings.Contains(lower, "permission_denied") ||
+		strings.Contains(lower, "permission denied") ||
+		strings.Contains(lower, "forbidden") {
+		return providerStatusPtr(model.ProviderStatusRestricted)
+	}
+	return nil
 }
 
 func (r *accountWakeRunner) accessToken(account model.AccountInfo, req model.AccountWakeRequest) string {

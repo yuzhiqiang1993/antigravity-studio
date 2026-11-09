@@ -2,6 +2,7 @@ package network
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -211,4 +212,53 @@ func closedPort(t *testing.T) int {
 		t.Fatalf("release port: %v", err)
 	}
 	return port
+}
+
+func TestOfficialModelProbesTargetModel(t *testing.T) {
+	var seenModel string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1internal:loadCodeAssist":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"cloudaicompanionProject":{"id":"proj-official-probe"}}`))
+		case "/v1internal:streamGenerateContent":
+			var body struct {
+				Project string `json:"project"`
+				Model   string `json:"model"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			seenModel = body.Model
+			if body.Project != "proj-official-probe" {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte("unexpected project: " + body.Project))
+				return
+			}
+			if body.Model == "claude-opus-5-5" {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`PERMISSION_DENIED: model not allowed`))
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]}}]}\n\n"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("ANTIGRAVITY_CLOUD_CODE_URL", srv.URL)
+
+	acc := &model.AccountInfo{
+		ID:     "acc-probe",
+		Tokens: model.OAuthTokens{AccessToken: "valid-token"},
+	}
+
+	okRes := TestOfficialModel(context.Background(), acc, "models/gemini-3.8-flash-high", srv.Client())
+	if okRes.Status != "success" || seenModel != "gemini-3.8-flash-high" || !strings.Contains(okRes.Message, "gemini-3.8-flash-high") {
+		t.Fatalf("expected model probe success, got seen=%q res=%+v", seenModel, okRes)
+	}
+
+	denyRes := TestOfficialModel(context.Background(), acc, "claude-opus-5-5", srv.Client())
+	if denyRes.Status != "error" || denyRes.StatusCode != http.StatusForbidden || !strings.Contains(denyRes.Error, "claude-opus-5-5") {
+		t.Fatalf("expected 403 model probe failure, got %+v", denyRes)
+	}
 }

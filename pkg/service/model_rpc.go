@@ -16,6 +16,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 func (s *StudioService) loadOfficialCatalogCache() {
@@ -745,11 +746,18 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 		}, nil
 	}
 
+	probeAcc := *activeAcc
+	if store.IsOAuthTokenExpiringSoon(probeAcc.Tokens, 60) && strings.TrimSpace(probeAcc.Tokens.RefreshToken) != "" {
+		if refreshed, err := s.refreshAccountTokenContext(ctx, probeAcc.Tokens.RefreshToken); err == nil && refreshed != "" {
+			probeAcc.Tokens.AccessToken = refreshed
+		}
+	}
+
 	var client *http.Client
 	if s.clientRegistry != nil {
-		client = s.clientRegistry.GetAPIClient(activeAcc)
+		client = s.clientRegistry.GetAPIClient(&probeAcc)
 	}
-	res := network.TestOfficialModel(ctx, activeAcc, modelID, client)
+	res := network.TestOfficialModel(ctx, &probeAcc, modelID, client)
 	return res, nil
 }
 
