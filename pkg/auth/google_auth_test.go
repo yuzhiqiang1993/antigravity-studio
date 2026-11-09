@@ -530,4 +530,12 @@ func TestWakeAccountStreamEarlyExitOnCloudCodeEnvelope(t *testing.T) {
 	if elapsed > 2*time.Second {
 		t.Fatalf("expected early exit on first SSE chunk, took %v", elapsed)
 	}
+
+	// 验证当环境变量误指向本地 Studio 调度网关端口时，唤醒请求强制绕过本地网关直连官方上游，不触发账号池调度策略
+	reg := network.NewRegistry()
+	reg.SetGatewayPortProvider(func() int { return 8321 })
+	t.Setenv("ANTIGRAVITY_CLOUD_CODE_URL", "http://127.0.0.1:8321")
+	if got := wakeCloudCodeBaseURL(reg); got != defaultCloudCodeBaseURL {
+		t.Fatalf("expected self gateway URL to bypass local scheduling proxy and use %q, got %q", defaultCloudCodeBaseURL, got)
+	}
 }

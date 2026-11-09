@@ -52,8 +52,13 @@ type AccountWakeResult struct {
 	ExecutedModelID string `json:"executed_model_id"`
 }
 
-func wakeCloudCodeBaseURL() string {
+// wakeCloudCodeBaseURL 解析唤醒请求的目标 CloudCode 上游基地址。
+// 额度唤醒必须使用当前指定账号凭据直连官方上游，严禁将请求发往本地网关触发 AccountPool 调度策略换号。
+func wakeCloudCodeBaseURL(clientRegistry ...*network.Registry) string {
 	if custom := strings.TrimRight(strings.TrimSpace(os.Getenv("ANTIGRAVITY_CLOUD_CODE_URL")), "/"); custom != "" {
+		if len(clientRegistry) > 0 && clientRegistry[0] != nil && clientRegistry[0].IsSelfGatewayURL(custom) {
+			return defaultCloudCodeBaseURL
+		}
 		return custom
 	}
 	return defaultCloudCodeBaseURL
@@ -66,7 +71,13 @@ func ResolveCloudCodeProjectID(email, token string) string {
 
 // ResolveCloudCodeProjectIDWithClient 使用指定 HTTP 客户端与 Context 解析 CloudCode 项目标识
 func ResolveCloudCodeProjectIDWithClient(ctx context.Context, email, token string, client *http.Client) string {
-	baseURL := wakeCloudCodeBaseURL()
+	return resolveCloudCodeProjectIDAtBaseURL(ctx, wakeCloudCodeBaseURL(), email, token, client)
+}
+
+func resolveCloudCodeProjectIDAtBaseURL(ctx context.Context, baseURL, email, token string, client *http.Client) string {
+	if baseURL == "" {
+		baseURL = defaultCloudCodeBaseURL
+	}
 	cacheKey := baseURL + "|" + email
 	if val, ok := cachedProjectIDs.Load(cacheKey); ok {
 		if s, ok := val.(string); ok && s != "" {
@@ -203,9 +214,9 @@ func WakeAccountWithCandidatesContext(ctx context.Context, account *model.Accoun
 		client = clientRegistry[0].GetAPIClient(account)
 	}
 
-	// 1. 解析/读取项目 ID（复用账号专属客户端）
-	projectID := ResolveCloudCodeProjectIDWithClient(ctx, account.Profile.Email, token, client)
-	baseURL := wakeCloudCodeBaseURL()
+	// 1. 解析/读取项目 ID（复用账号专属客户端，直连目标上游，绝不经过本地调度网关）
+	baseURL := wakeCloudCodeBaseURL(clientRegistry...)
+	projectID := resolveCloudCodeProjectIDAtBaseURL(ctx, baseURL, account.Profile.Email, token, client)
 
 	type wakeAttemptFailure struct {
 		modelID     string
