@@ -318,6 +318,11 @@ func (r *accountWakeRunner) WakeSingle(
 
 	if r.account != nil {
 		changed := false
+		if fatalErr, isFatal := fatalAccountWakeError(state); isFatal {
+			if err := r.account.MarkAccountStatus(accountID, model.AccountStatusError, &fatalErr); err == nil {
+				changed = true
+			}
+		}
 		if state.GeminiAssignedStatus != nil {
 			if err := r.account.UpdateGeminiStatus(accountID, *state.GeminiAssignedStatus); err == nil {
 				changed = true
@@ -854,6 +859,11 @@ func (r *accountWakeRunner) applyState(
 
 	if r.account != nil {
 		changed := false
+		if fatalErr, isFatal := fatalAccountWakeError(state); isFatal {
+			if err := r.account.MarkAccountStatus(accountID, model.AccountStatusError, &fatalErr); err == nil {
+				changed = true
+			}
+		}
 		if state.GeminiAssignedStatus != nil {
 			if err := r.account.UpdateGeminiStatus(accountID, *state.GeminiAssignedStatus); err == nil {
 				changed = true
@@ -899,3 +909,31 @@ func (r *accountWakeRunner) notifyLocked() {
 func stringPtr(value string) *string                                     { return &value }
 func boolPtr(value bool) *bool                                           { return &value }
 func providerStatusPtr(value model.ProviderStatus) *model.ProviderStatus { return &value }
+
+func fatalAccountWakeError(state model.AccountWakeItemState) (string, bool) {
+	candidates := []string{}
+	if state.GeminiMessage != nil {
+		candidates = append(candidates, *state.GeminiMessage)
+	}
+	if state.ArgonMessage != nil {
+		candidates = append(candidates, *state.ArgonMessage)
+	}
+	if state.ClaudeMessage != nil {
+		candidates = append(candidates, *state.ClaudeMessage)
+	}
+	if state.ErrorMessage != nil {
+		candidates = append(candidates, *state.ErrorMessage)
+	}
+	for _, raw := range candidates {
+		lower := strings.ToLower(raw)
+		if strings.Contains(lower, "tos_violation") ||
+			strings.Contains(lower, "violation of terms of service") ||
+			strings.Contains(lower, "service has been disabled in this account") ||
+			strings.Contains(lower, "account has been suspended") ||
+			strings.Contains(lower, "project has been suspended") ||
+			strings.Contains(lower, "consumer_suspended") {
+			return raw, true
+		}
+	}
+	return "", false
+}

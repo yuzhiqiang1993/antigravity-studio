@@ -115,8 +115,9 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 	if !ok || snapshot.AccountID != account.ID || snapshot.Email != account.Profile.Email || len(snapshot.Models) != 1 {
 		t.Fatalf("committed snapshot = %+v, found=%v", snapshot, ok)
 	}
-	if got := calls.Load(); got != 3 {
-		t.Fatalf("completed refresh made %d requests, want 3", got)
+	// 一次完整的配额刷新包含 4 个请求：loadCodeAssist、retrieveUserQuotaSummary、fetchAvailableModels 与可用性探针
+	if got := calls.Load(); got != 4 {
+		t.Fatalf("completed refresh made %d requests, want 4", got)
 	}
 	if got := recorder.count(); got != 1 {
 		t.Fatalf("broadcast count = %d, want 1", got)
@@ -133,7 +134,7 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 	if _, err := refresher.RefreshAccountSince(context.Background(), account, requestedAt); err != nil {
 		t.Fatal(err)
 	}
-	if snapshot, err := refresher.RefreshAccountIfDue(context.Background(), account, time.Minute); snapshot != nil || err != nil || calls.Load() != 3 {
+	if snapshot, err := refresher.RefreshAccountIfDue(context.Background(), account, time.Minute); snapshot != nil || err != nil || calls.Load() != 4 {
 		t.Fatalf("completion was followed by a duplicate refresh: snapshot=%+v err=%v calls=%d", snapshot, err, calls.Load())
 	}
 
