@@ -69,6 +69,8 @@ export interface TrayCopy {
     fetchError: string;
   };
   footer: {
+    lightweightMode: string;
+    lightweightHint: string;
     openMainWindow: string;
     quit: string;
   };
@@ -191,6 +193,8 @@ const ZH_COPY: TrayCopy = {
     fetchError: '拉取异常',
   },
   footer: {
+    lightweightMode: '轻量模式',
+    lightweightHint: '关闭主窗口释放内存，后台代理与账号调度保持运行',
     openMainWindow: '打开主窗口',
     quit: '退出',
   },
@@ -264,6 +268,8 @@ const EN_COPY: TrayCopy = {
     fetchError: 'Fetch error',
   },
   footer: {
+    lightweightMode: 'Lightweight Mode',
+    lightweightHint: 'Closes main window to free memory while keeping proxy and scheduling active',
     openMainWindow: 'Open Studio',
     quit: 'Quit',
   },
