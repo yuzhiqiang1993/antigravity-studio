@@ -475,3 +475,59 @@ func TestClaudeScreeningMessageAndNotFoundLabel(t *testing.T) {
 		t.Fatalf("expected public model ID in 404 error, got %q", err.Error())
 	}
 }
+
+func TestWakeAccountStreamEarlyExitOnCloudCodeEnvelope(t *testing.T) {
+	streamBlocked := make(chan struct{})
+	defer close(streamBlocked)
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1internal:loadCodeAssist":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"cloudaicompanionProject":{"id":"proj-early-exit"}}`))
+		case "/v1internal:streamGenerateContent":
+			w.Header().Set("Content-Type", "text/event-stream")
+			flusher, _ := w.(http.Flusher)
+			// 发送 CloudCode 标准包裹格式的首帧，随后挂起流模拟长输出
+			_, _ = w.Write([]byte("data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hi! I am Gemini.\"}]}}]}}\n\n"))
+			if flusher != nil {
+				flusher.Flush()
+			}
+			select {
+			case <-r.Context().Done():
+			case <-streamBlocked:
+			}
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer upstream.Close()
+	t.Setenv("ANTIGRAVITY_CLOUD_CODE_URL", upstream.URL)
+
+	var observed []string
+	ctx := WithWakeCandidateObserver(context.Background(), func(modelID string) {
+		observed = append(observed, modelID)
+	})
+
+	start := time.Now()
+	res, err := WakeAccountWithCandidatesContext(
+		ctx,
+		&model.AccountInfo{ID: "acc-early-exit"},
+		"tok-early",
+		[]string{"gemini-3.8-flash-high"},
+		"ping",
+	)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !res.Success || res.ResponseText != "Hi! I am Gemini." || res.ExecutedModelID != "gemini-3.8-flash-high" {
+		t.Fatalf("unexpected wake result: %+v", res)
+	}
+	if len(observed) != 1 || observed[0] != "gemini-3.8-flash-high" {
+		t.Fatalf("unexpected candidate observer calls: %v", observed)
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("expected early exit on first SSE chunk, took %v", elapsed)
+	}
+}

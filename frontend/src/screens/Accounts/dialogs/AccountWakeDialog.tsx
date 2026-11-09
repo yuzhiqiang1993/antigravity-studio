@@ -38,6 +38,35 @@ export interface AccountWakeDialogProps {
   onDismiss: () => void;
 }
 
+interface SingleWakeSession {
+  progress: AccountWakeProgress;
+  wakeGemini: boolean;
+  wakeArgon: boolean;
+  wakeClaude: boolean;
+  wakePrompt: string;
+  startedAtMs: number;
+  elapsedMs: number;
+  listeners: Set<(next: AccountWakeProgress, elapsedMs: number) => void>;
+}
+
+const singleWakeSessions = new Map<string, SingleWakeSession>();
+
+function updateSingleWakeProgress(
+  accountId: string,
+  progress: AccountWakeProgress,
+  elapsedMs?: number
+) {
+  const session = singleWakeSessions.get(accountId);
+  if (!session) return;
+  session.progress = progress;
+  if (elapsedMs != null) {
+    session.elapsedMs = elapsedMs;
+  } else if (session.startedAtMs > 0) {
+    session.elapsedMs = Math.max(0, Date.now() - session.startedAtMs);
+  }
+  session.listeners.forEach((listener) => listener(progress, session.elapsedMs));
+}
+
 export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
   accounts,
   quotas,
@@ -52,8 +81,18 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
     [accounts, initialSelectedAccountId, isSingleMode]
   );
 
+  const existingSingleSession =
+    isSingleMode && initialSelectedAccountId
+      ? singleWakeSessions.get(initialSelectedAccountId)
+      : undefined;
+  const resumeRunningSingle = Boolean(existingSingleSession?.progress.isRunning);
+
   const [currentStep, setCurrentStep] = useState<AccountWakeStep>(
-    isSingleMode ? 'CONFIGURE_MODELS' : 'SELECT_ACCOUNTS'
+    isSingleMode
+      ? resumeRunningSingle
+        ? 'EXECUTION_RESULTS'
+        : 'CONFIGURE_MODELS'
+      : 'SELECT_ACCOUNTS'
   );
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
     initialSelectedAccountId ? new Set([initialSelectedAccountId]) : new Set()
@@ -61,31 +100,46 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
   const [selectedTagFilter, setSelectedTagFilter] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const [wakeGemini, setWakeGemini] = useState(true);
-  const [wakeArgon, setWakeArgon] = useState(true);
-  const [wakeClaude, setWakeClaude] = useState(true);
+  const [wakeGemini, setWakeGemini] = useState(
+    resumeRunningSingle && existingSingleSession ? existingSingleSession.wakeGemini : true
+  );
+  const [wakeArgon, setWakeArgon] = useState(
+    resumeRunningSingle && existingSingleSession ? existingSingleSession.wakeArgon : true
+  );
+  const [wakeClaude, setWakeClaude] = useState(
+    resumeRunningSingle && existingSingleSession ? existingSingleSession.wakeClaude : true
+  );
   const [customConcurrency, setCustomConcurrency] = useState<number | null>(null);
-  const [wakePrompt, setWakePrompt] = useState('');
+  const [wakePrompt, setWakePrompt] = useState(
+    resumeRunningSingle && existingSingleSession ? existingSingleSession.wakePrompt : ''
+  );
 
   const [progress, setProgress] = useState<AccountWakeProgress>(
     isSingleMode && initialSelectedAccountId
-      ? {
-          isRunning: false,
-          totalCount: 1,
-          finishedCount: 0,
-          successCount: 0,
-          failedCount: 0,
-          states: {
-            [initialSelectedAccountId]: {
-              isSelected: true,
-              status: 'PENDING',
+      ? resumeRunningSingle && existingSingleSession
+        ? existingSingleSession.progress
+        : {
+            isRunning: false,
+            totalCount: 1,
+            finishedCount: 0,
+            successCount: 0,
+            failedCount: 0,
+            states: {
+              [initialSelectedAccountId]: {
+                isSelected: true,
+                status: 'PENDING',
+              },
             },
-          },
-        }
+          }
       : EMPTY_WAKE_PROGRESS
   );
   const [expandedAccountIds, setExpandedAccountIds] = useState<string[]>(
     initialSelectedAccountId ? [initialSelectedAccountId] : []
+  );
+  const [elapsedMs, setElapsedMs] = useState<number>(
+    resumeRunningSingle && existingSingleSession
+      ? Math.max(0, Date.now() - existingSingleSession.startedAtMs)
+      : existingSingleSession?.elapsedMs ?? 0
   );
   const progressRef = useRef(progress);
   const initialAccountsRef = useRef(accounts);
@@ -94,9 +148,94 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
   const defaultPrompt = t('accountsWakeDefaultPrompt');
 
   useEffect(() => {
+    if (resumeRunningSingle && existingSingleSession?.wakePrompt) {
+      return;
+    }
     setWakePrompt(defaultPrompt);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultPrompt]);
+
+  // 单账号模式订阅后台进行中的单号唤醒进度与后端子目标增量推送
+  useEffect(() => {
+    if (!isSingleMode || !initialSelectedAccountId) return;
+    let session = singleWakeSessions.get(initialSelectedAccountId);
+    if (!session) {
+      session = {
+        progress: progressRef.current,
+        wakeGemini: true,
+        wakeArgon: true,
+        wakeClaude: true,
+        wakePrompt: defaultPrompt,
+        startedAtMs: 0,
+        elapsedMs: 0,
+        listeners: new Set(),
+      };
+      singleWakeSessions.set(initialSelectedAccountId, session);
+    }
+    const listener = (next: AccountWakeProgress, nextElapsed: number) => {
+      setProgress(next);
+      setElapsedMs(nextElapsed);
+    };
+    session.listeners.add(listener);
+    if (session.progress.isRunning) {
+      setProgress(session.progress);
+      setElapsedMs(Math.max(0, Date.now() - session.startedAtMs));
+      setCurrentStep('EXECUTION_RESULTS');
+    }
+
+    const unbindEvents = StudioEvents.onAccountWakeProgress((next) => {
+      const currentSession = singleWakeSessions.get(initialSelectedAccountId);
+      const item = next?.states?.[initialSelectedAccountId];
+      if (!currentSession || !currentSession.progress.isRunning || !item) return;
+      updateSingleWakeProgress(initialSelectedAccountId, {
+        ...currentSession.progress,
+        states: {
+          ...currentSession.progress.states,
+          [initialSelectedAccountId]: {
+            ...currentSession.progress.states[initialSelectedAccountId],
+            status: 'RUNNING',
+            prompt: item.prompt ?? currentSession.wakePrompt,
+            geminiModel: item.gemini_model,
+            geminiMessage: item.gemini_message,
+            geminiResponse: item.gemini_response,
+            geminiSuccess: item.gemini_success,
+            geminiAssignedStatus: item.gemini_assigned_status,
+            geminiSkipped: item.gemini_skipped,
+            argonModel: item.argon_model,
+            argonMessage: item.argon_message,
+            argonResponse: item.argon_response,
+            argonSuccess: item.argon_success,
+            argonAssignedStatus: item.argon_assigned_status,
+            argonSkipped: item.argon_skipped,
+            claudeModel: item.claude_model,
+            claudeMessage: item.claude_message,
+            claudeResponse: item.claude_response,
+            claudeSuccess: item.claude_success,
+            claudeAssignedStatus: item.claude_assigned_status,
+            claudeSkipped: item.claude_skipped,
+          },
+        },
+      });
+    });
+
+    return () => {
+      session?.listeners.delete(listener);
+      unbindEvents();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSingleMode, initialSelectedAccountId]);
+
+  // 单账号执行中的实时秒表
+  useEffect(() => {
+    if (!isSingleMode || !initialSelectedAccountId || !progress.isRunning) return;
+    const timer = window.setInterval(() => {
+      const session = singleWakeSessions.get(initialSelectedAccountId);
+      if (session && session.startedAtMs > 0) {
+        setElapsedMs(Math.max(0, Date.now() - session.startedAtMs));
+      }
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [isSingleMode, initialSelectedAccountId, progress.isRunning]);
 
   // 后端托管任务进度（仅批量向导模式接入全局事件与准备接口；单账号模式独立运作避免状态串扰）
   useEffect(() => {
@@ -270,36 +409,55 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
     setCurrentStep('EXECUTION_RESULTS');
 
     if (isSingleMode && targetAccount) {
-      setProgress({
+      const accountId = targetAccount.id;
+      const effectivePrompt = wakePrompt.trim() || defaultPrompt;
+      const startedAtMs = Date.now();
+      const runningProgress: AccountWakeProgress = {
         isRunning: true,
         totalCount: 1,
         finishedCount: 0,
         successCount: 0,
         failedCount: 0,
         states: {
-          [targetAccount.id]: {
+          [accountId]: {
             isSelected: true,
             status: 'RUNNING',
-            prompt: wakePrompt.trim() || defaultPrompt,
+            prompt: effectivePrompt,
           },
         },
+      };
+      const existing = singleWakeSessions.get(accountId);
+      singleWakeSessions.set(accountId, {
+        progress: runningProgress,
+        wakeGemini,
+        wakeArgon,
+        wakeClaude,
+        wakePrompt: effectivePrompt,
+        startedAtMs,
+        elapsedMs: 0,
+        listeners: existing?.listeners ?? new Set(),
       });
+      updateSingleWakeProgress(accountId, runningProgress, 0);
+
       try {
         const res = await StudioApi.quickWakeAccount(
-          targetAccount.id,
+          accountId,
           activeTargets,
-          wakePrompt.trim() || defaultPrompt
+          effectivePrompt
         );
+        if (!singleWakeSessions.get(accountId)?.progress.isRunning) {
+          return;
+        }
         if (res) {
           const isSuccess = res.status === 'SUCCESS' || res.status === 'PARTIAL_SUCCESS';
-          setProgress({
+          updateSingleWakeProgress(accountId, {
             isRunning: false,
             totalCount: 1,
             finishedCount: 1,
             successCount: isSuccess ? 1 : 0,
             failedCount: isSuccess ? 0 : 1,
             states: {
-              [targetAccount.id]: {
+              [accountId]: {
                 isSelected: true,
                 status: res.status,
                 prompt: res.prompt,
@@ -329,26 +487,33 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
           if (isSuccess) {
             notify.success(t('accountsWakeSingleSuccessNotice'));
             // 唤醒成功自动串联静默更新该账号最新配额快照
-            void useAccountStore.getState().refreshAccountQuota(targetAccount.id).catch(() => {});
+            void useAccountStore.getState().refreshAccountQuota(accountId).catch(() => {});
           } else if (res.status === 'RATE_LIMITED') {
             notify.warning(t('accountsWakeStatusRateLimited'));
           } else {
             notify.error(res.error_message || t('accountsWakeStatusFailed'));
           }
+          void useAccountStore.getState().fetchAccounts().catch(() => {});
         }
       } catch (err: any) {
+        if (!singleWakeSessions.get(accountId)?.progress.isRunning) {
+          return;
+        }
         notify.error(err?.message || t('accountsWakeStatusFailed'));
-        setProgress((prev) => ({
-          ...prev,
+        updateSingleWakeProgress(accountId, {
           isRunning: false,
+          totalCount: 1,
+          finishedCount: 1,
+          successCount: 0,
+          failedCount: 1,
           states: {
-            [targetAccount.id]: {
+            [accountId]: {
               isSelected: true,
               status: 'FAILED',
               errorMessage: err?.message,
             },
           },
-        }));
+        });
       }
       return;
     }
@@ -368,19 +533,22 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
 
   const handleStop = async () => {
     if (isSingleMode && targetAccount) {
+      const accountId = targetAccount.id;
       try {
-        await StudioApi.stopQuickWakeAccount(targetAccount.id);
-        setProgress((prev) => ({
-          ...prev,
+        await StudioApi.stopQuickWakeAccount(accountId);
+        updateSingleWakeProgress(accountId, {
+          ...progressRef.current,
           isRunning: false,
+          finishedCount: 1,
+          failedCount: 1,
           states: {
-            [targetAccount.id]: {
+            [accountId]: {
               isSelected: true,
               status: 'FAILED',
               errorMessage: '唤醒任务已中止',
             },
           },
-        }));
+        });
       } catch (err: any) {
         notify.error(err?.message || t('accountsWakeStatusFailed'));
       }
@@ -484,13 +652,8 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
 
           <button
             type="button"
-            disabled={isRunning}
             onClick={onDismiss}
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
-              isRunning
-                ? 'cursor-not-allowed opacity-50'
-                : 'cursor-pointer text-[var(--studio-text-muted)] hover:bg-black/5 dark:hover:bg-white/10 hover:text-[var(--studio-text-primary)]'
-            }`}
+            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[var(--studio-text-muted)] transition-colors hover:bg-black/5 hover:text-[var(--studio-text-primary)] dark:hover:bg-white/10"
             aria-label={t('commonClose')}
           >
             <X size={18} />
@@ -647,6 +810,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
               wakeArgon={wakeArgon}
               wakeClaude={wakeClaude}
               isSingleMode={isSingleMode}
+              elapsedMs={isSingleMode ? elapsedMs : undefined}
               onToggleExpanded={(accountId) =>
                 setExpandedAccountIds((prev) =>
                   prev.includes(accountId)
@@ -699,7 +863,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
               />
             )}
 
-            {currentStep === 'EXECUTION_RESULTS' && isRunning && (
+            {!isSingleMode && currentStep === 'EXECUTION_RESULTS' && isRunning && (
               <div
                 className="flex items-center gap-2 rounded-lg border px-3 py-1 text-[12px] font-semibold"
                 style={{
@@ -712,12 +876,10 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
               >
                 <Loader2 size={14} className="animate-spin" />
                 <span>
-                  {isSingleMode
-                    ? t('accountsWakeDetailsCalling')
-                    : t('accountsWakeStatusRunning', {
-                        current: Math.min(progress.finishedCount + 1, progress.totalCount),
-                        total: progress.totalCount,
-                      })}
+                  {t('accountsWakeStatusRunning', {
+                    current: Math.min(progress.finishedCount + 1, progress.totalCount),
+                    total: progress.totalCount,
+                  })}
                 </span>
               </div>
             )}
@@ -764,14 +926,12 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
                     isDestructive
                     onClick={handleStop}
                   />
-                  {!isSingleMode && (
-                    <FooterButton
-                      label={t('accountsWakeRunInBackground')}
-                      icon={<ExternalLink size={16} />}
-                      variant="primary"
-                      onClick={onDismiss}
-                    />
-                  )}
+                  <FooterButton
+                    label={t('accountsWakeRunInBackground')}
+                    icon={<ExternalLink size={16} />}
+                    variant="primary"
+                    onClick={onDismiss}
+                  />
                 </>
               ) : (
                 <>
