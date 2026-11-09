@@ -1084,6 +1084,30 @@ export const StudioApi = {
   getClaudeScreeningProgress: async () => {
     return await StudioService.getClaudeScreeningProgress();
   },
+
+  showWindow: async (): Promise<void> => {
+    try {
+      await StudioService.showWindow();
+    } catch (err) {
+      console.warn('[IPC] showWindow fallback:', err);
+    }
+  },
+
+  hideWindow: async (): Promise<void> => {
+    try {
+      await StudioService.hideWindow();
+    } catch (err) {
+      console.warn('[IPC] hideWindow fallback:', err);
+    }
+  },
+
+  quitApp: async (): Promise<void> => {
+    try {
+      await StudioService.quitApp();
+    } catch (err) {
+      console.warn('[IPC] quitApp fallback:', err);
+    }
+  },
 };
 
 export { events } from '../mygo';
