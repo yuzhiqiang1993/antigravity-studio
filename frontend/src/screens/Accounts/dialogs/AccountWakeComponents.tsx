@@ -103,13 +103,13 @@ export const TagFilterPill: React.FC<{
   </button>
 );
 
-/** 配额状态药丸（对齐 App M3 Pill 风格） */
+/** 配额状态药丸（遵循 App M3 低饱和语义令牌：已激活采用主题色，未激活采用中性表面色，拒绝多色杂乱堆叠） */
 export const QuotaStatusPill: React.FC<{
   label: string;
   windowLabel?: string;
   valueText?: string | null;
   countdown?: string | null;
-  activeColor: string;
+  activeColor?: string;
   inactiveText?: string;
   isActive?: boolean;
 }> = ({
@@ -117,7 +117,6 @@ export const QuotaStatusPill: React.FC<{
   windowLabel = '5H',
   valueText,
   countdown,
-  activeColor,
   inactiveText = '未激活',
   isActive: explicitActive,
 }) => {
@@ -125,35 +124,35 @@ export const QuotaStatusPill: React.FC<{
   const displayText =
     valueText ??
     (countdown != null
-      ? `${windowLabel}: ${countdown}`
-      : `${windowLabel}: ${inactiveText}`);
+      ? `${windowLabel} · ${countdown}`
+      : `${windowLabel} · ${inactiveText}`);
 
   return (
     <span
-      className="inline-flex h-6 items-center gap-1.5 rounded-full border px-2 text-[10.5px] font-medium leading-none select-none transition-colors"
+      className="inline-flex h-[22px] items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium leading-none tabular-nums select-none transition-colors"
       style={{
         backgroundColor: active
-          ? `color-mix(in srgb, ${activeColor} 10%, transparent)`
-          : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 45%, transparent)',
+          ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 9%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 55%, transparent)',
         borderColor: active
-          ? `color-mix(in srgb, ${activeColor} 32%, transparent)`
-          : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
+          ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 26%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
         color: active
-          ? activeColor
-          : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 80%, transparent)',
+          ? 'var(--studio-text-accent, var(--md-sys-color-primary, #0284C7))'
+          : 'var(--studio-text-tertiary, var(--md-sys-color-on-surface-variant, #475569))',
       }}
     >
       <span
         className="h-1.5 w-1.5 shrink-0 rounded-full transition-all"
         style={{
           backgroundColor: active
-            ? activeColor
-            : 'color-mix(in srgb, var(--md-sys-color-outline, #94A3B8) 60%, transparent)',
-          boxShadow: active ? `0 0 4px color-mix(in srgb, ${activeColor} 60%, transparent)` : 'none',
+            ? 'var(--md-sys-color-primary, #0284C7)'
+            : 'color-mix(in srgb, var(--md-sys-color-outline, #94A3B8) 55%, transparent)',
         }}
       />
       <span className="whitespace-nowrap tracking-tight">
-        <strong className="font-semibold">{label}</strong> {displayText}
+        <strong className="font-semibold">{label}</strong>{' '}
+        <span className="opacity-90">{displayText}</span>
       </span>
     </span>
   );

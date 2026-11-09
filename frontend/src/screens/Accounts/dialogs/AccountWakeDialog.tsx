@@ -1,5 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { X, Zap, ArrowRight, ArrowLeft, Check, Settings2, ExternalLink, Loader2 } from 'lucide-react';
+import {
+  X,
+  Zap,
+  ArrowRight,
+  ArrowLeft,
+  Check,
+  Settings2,
+  ExternalLink,
+  Loader2,
+  UserCircle2,
+} from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { StudioApi } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
@@ -16,8 +26,6 @@ import {
   AccountWakeStep,
   AccountWakeTarget,
   EMPTY_WAKE_PROGRESS,
-  QuotaStatusPill,
-  familyFiveHourCountdown,
 } from './AccountWakeComponents';
 import { mapBackendWakeProgress } from './accountWakeDefaults';
 import { isClaudeEligibleAccount, maskEmail } from '../types';
@@ -590,8 +598,6 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
   };
 
   const targetSnapshot = targetAccount ? quotas[targetAccount.id] : null;
-  const targetArgon = targetSnapshot ? argonQuotaDisplay(targetSnapshot) : null;
-  const now = Math.floor(Date.now() / 1000);
 
   return (
     <StudioDialogScaffold
@@ -600,12 +606,12 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
       maxWidth={isSingleMode ? 580 : 860}
       height={isSingleMode ? undefined : 660}
       maxHeight="92vh"
-      cardStyle={{ minWidth: isSingleMode ? 460 : 640 }}
+      cardStyle={{ minWidth: isSingleMode ? 480 : 640 }}
       onDismiss={onDismiss}
       disableBackdropClose={isRunning}
       disableEscapeKey={isRunning}
     >
-      <div className={`flex w-full flex-col p-6 ${isSingleMode ? 'min-h-[440px]' : 'h-full'}`}>
+      <div className={`flex w-full flex-col p-6 ${isSingleMode ? '' : 'h-full'}`}>
         {/* 1. Header 顶栏 */}
         <div
           className="flex w-full items-center justify-between pb-3.5 border-b shrink-0"
@@ -660,72 +666,57 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
           </button>
         </div>
 
-        {/* 2. 导航/单账号信息条 */}
+        {/* 2. 导航/单账号极简身份条（对齐 AccountSwitchDialog 风格，不堆叠重复配额胶囊） */}
         {isSingleMode && targetAccount ? (
-          <div className="w-full pt-3 pb-1 shrink-0">
+          <div className="w-full pt-3.5 pb-2 shrink-0">
             <div
-              className="flex w-full items-center justify-between rounded-xl border px-3.5 py-2"
+              className="flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5"
               style={{
                 backgroundColor:
-                  'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 85%, transparent)',
+                  'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 80%, transparent)',
                 borderColor:
-                  'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
+                  'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 38%, transparent)',
               }}
             >
-              <div className="flex min-w-0 items-center gap-2">
-                <span className="truncate text-[13px] font-semibold text-[var(--studio-text-primary,#0F172A)]">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                <span
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full"
+                  style={{
+                    backgroundColor:
+                      'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 75%, transparent)',
+                  }}
+                >
+                  <UserCircle2
+                    size={16}
+                    style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+                  />
+                </span>
+                <span className="truncate text-[13.5px] font-semibold leading-snug text-[var(--studio-text-primary,#0F172A)]">
                   {isPrivacyMode
                     ? maskEmail(targetAccount.profile?.email || '')
                     : targetAccount.profile?.email || ''}
                 </span>
                 {targetAccount.custom_note && (
-                  <span className="hidden truncate text-[11px] font-medium text-[var(--studio-text-secondary,#475569)] sm:inline">
+                  <span className="truncate text-[11.5px] font-medium text-[var(--studio-text-tertiary,#475569)]">
                     ({targetAccount.custom_note})
-                  </span>
-                )}
-                {targetAccount.profile?.tier && (
-                  <span
-                    className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider"
-                    style={{
-                      backgroundColor:
-                        'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 12%, transparent)',
-                      color: 'var(--md-sys-color-primary, #0284C7)',
-                    }}
-                  >
-                    {targetAccount.profile.tier}
                   </span>
                 )}
               </div>
 
-              <div className="flex shrink-0 items-center gap-1.5 flex-wrap">
-                <QuotaStatusPill
-                  label="Gemini"
-                  countdown={familyFiveHourCountdown(targetSnapshot ?? undefined, 'gemini', now)}
-                  activeColor="var(--md-sys-color-primary, #0284C7)"
-                  inactiveText={t('accountsWakeWindowInactive')}
-                />
-                {targetArgon && targetArgon.state !== 'disabled' && (
-                  <span
-                    className="flex h-6 items-center gap-1.5 rounded-full border px-2 text-[10.5px] font-medium leading-none"
-                    style={{
-                      backgroundColor: 'color-mix(in srgb, #F59E0B 10%, transparent)',
-                      borderColor: 'color-mix(in srgb, #F59E0B 32%, transparent)',
-                      color: '#D97706',
-                    }}
-                  >
-                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#F59E0B]" />
-                    <span>Argon {targetArgon.state === 'independent' ? '独立' : '共用'}</span>
-                  </span>
-                )}
-                {isClaudeEligibleAccount(targetAccount, targetSnapshot) && (
-                  <QuotaStatusPill
-                    label="Claude"
-                    countdown={familyFiveHourCountdown(targetSnapshot ?? undefined, 'claude', now)}
-                    activeColor="var(--md-sys-color-secondary, #6366F1)"
-                    inactiveText={t('accountsWakeWindowInactive')}
-                  />
-                )}
-              </div>
+              {targetAccount.profile?.tier && (
+                <span
+                  className="shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider select-none"
+                  style={{
+                    backgroundColor:
+                      'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 65%, transparent)',
+                    borderColor:
+                      'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+                    color: 'var(--studio-text-secondary, #334155)',
+                  }}
+                >
+                  {targetAccount.profile.tier}
+                </span>
+              )}
             </div>
           </div>
         ) : (
@@ -789,6 +780,8 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
               wakePrompt={wakePrompt}
               defaultPrompt={defaultPrompt}
               hideConcurrency={isSingleMode}
+              singleAccount={isSingleMode ? targetAccount : null}
+              singleSnapshot={isSingleMode ? targetSnapshot : null}
               onToggleWakeGemini={setWakeGemini}
               onToggleWakeArgon={setWakeArgon}
               onToggleWakeClaude={setWakeClaude}
