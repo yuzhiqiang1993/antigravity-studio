@@ -168,10 +168,9 @@ const AssignedStatusBadge: React.FC<{ family: string; status: string }> = ({
   );
 };
 
-/** 单模型族实时状态行 */
+/** 单模型族实时状态行（统一 M3 表面与文字层次，去除多色混杂） */
 const FamilyTargetRow: React.FC<{
   label: string;
-  labelColor: string;
   modelName?: string | null;
   skipped?: boolean | null;
   success?: boolean | null;
@@ -181,7 +180,6 @@ const FamilyTargetRow: React.FC<{
   isAccountRunning: boolean;
 }> = ({
   label,
-  labelColor,
   modelName,
   skipped,
   success,
@@ -194,44 +192,62 @@ const FamilyTargetRow: React.FC<{
   const isFamilyRunning = isAccountRunning && !skipped && success == null;
 
   return (
-    <div className="flex w-full items-start gap-2">
+    <div className="flex w-full items-start gap-3">
       <span
-        className="w-[72px] shrink-0 pt-0.5 text-[11px] font-bold"
-        style={{ color: labelColor }}
+        className="w-[68px] shrink-0 pt-0.5 text-[12px] font-semibold"
+        style={{ color: 'var(--studio-text-primary, #0F172A)' }}
       >
-        {label}:
+        {label}
       </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
         {skipped ? (
           <span
-            className="inline-flex w-fit items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium"
+            className="inline-flex w-fit items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium"
             style={{
               backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 70%, transparent)',
-              color: 'var(--md-sys-color-outline, #94A3B8)',
+                'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 60%, transparent)',
+              borderColor:
+                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
+              color: 'var(--studio-text-muted, #64748B)',
             }}
           >
-            <MinusCircle size={10} />
+            <MinusCircle size={11} />
             {text || t('accountsWakeTargetSkippedBadge')}
           </span>
         ) : (
           <>
             {modelName != null && (
               <div className="flex items-center gap-1.5">
-                <span className="text-[10.5px] font-mono font-semibold" style={{ color: labelColor }}>
-                  {t('accountsWakeDetailsModel')}: {modelName}
+                <span
+                  className="inline-flex items-center rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium"
+                  style={{
+                    backgroundColor:
+                      'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 55%, transparent)',
+                    borderColor:
+                      'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
+                    color: 'var(--studio-text-secondary, #334155)',
+                  }}
+                >
+                  {modelName}
                 </span>
                 {isFamilyRunning && (
-                  <Loader2 size={11} className="animate-spin" style={{ color: labelColor }} />
+                  <Loader2
+                    size={12}
+                    className="animate-spin"
+                    style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+                  />
                 )}
                 {success === true && (
                   <CheckCircle2
-                    size={12}
+                    size={13}
                     style={{ color: 'var(--studio-status-success, #047857)' }}
                   />
                 )}
                 {success === false && (
-                  <CircleAlert size={12} style={{ color: 'var(--md-sys-color-error, #B91C1C)' }} />
+                  <CircleAlert
+                    size={13}
+                    style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}
+                  />
                 )}
               </div>
             )}
@@ -240,16 +256,16 @@ const FamilyTargetRow: React.FC<{
                 <Loader2
                   size={12}
                   className="shrink-0 animate-spin"
-                  style={{ color: labelColor }}
+                  style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
                 />
               )}
               <span
-                className="break-words text-[12px]"
+                className="break-words text-[12px] leading-snug"
                 style={{
                   color:
                     success === false
                       ? 'var(--md-sys-color-error, #B91C1C)'
-                      : 'var(--md-sys-color-on-surface-variant, #475569)',
+                      : 'var(--studio-text-tertiary, #475569)',
                 }}
               >
                 {text}
@@ -549,16 +565,16 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
               }}
             >
               {/* 提示词行 */}
-              <div className="flex w-full items-start gap-2">
+              <div className="flex w-full items-start gap-3 pb-1 border-b" style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)' }}>
                 <span
-                  className="w-[72px] shrink-0 text-[11px] font-bold"
-                  style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+                  className="w-[68px] shrink-0 text-[12px] font-semibold"
+                  style={{ color: 'var(--studio-text-secondary, #334155)' }}
                 >
-                  {t('accountsWakeDetailsRequest')}:
+                  {t('accountsWakeDetailsRequest')}
                 </span>
                 <span
                   className="min-w-0 flex-1 text-[12px]"
-                  style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
+                  style={{ color: 'var(--studio-text-tertiary, #475569)' }}
                 >
                   {itemState?.prompt ?? wakePrompt}
                 </span>
@@ -568,7 +584,6 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
               {wakeGemini && (
                 <FamilyTargetRow
                   label="Gemini"
-                  labelColor="var(--md-sys-color-primary, #0284C7)"
                   modelName={itemState?.geminiModel}
                   skipped={itemState?.geminiSkipped}
                   success={itemState?.geminiSuccess}
@@ -583,7 +598,6 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
               {wakeArgon && (
                 <FamilyTargetRow
                   label="Argon"
-                  labelColor="#D97706"
                   modelName={itemState?.argonModel}
                   skipped={itemState?.argonSkipped}
                   success={itemState?.argonSuccess}
@@ -596,7 +610,6 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
               {wakeClaude && (
                 <FamilyTargetRow
                   label="Claude"
-                  labelColor="var(--md-sys-color-secondary, #6366F1)"
                   modelName={itemState?.claudeModel}
                   skipped={itemState?.claudeSkipped}
                   success={itemState?.claudeSuccess}
@@ -692,7 +705,7 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
                 </div>
               </div>
 
-              {/* 行 2：配额状态药丸 */}
+              {/* 行 2：配额状态药丸（统一 M3 低饱和胶囊） */}
               <div
                 role="button"
                 onClick={() => onToggleExpanded(account.id)}
@@ -701,28 +714,19 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
                 <QuotaStatusPill
                   label="Gemini"
                   countdown={familyFiveHourCountdown(snapshot, 'gemini', now)}
-                  activeColor="var(--md-sys-color-primary, #0284C7)"
                   inactiveText={t('accountsWakeWindowInactive')}
                 />
                 {argonDisp && argonDisp.state !== 'disabled' && (
-                  <span
-                    className="flex h-6 items-center gap-1.5 rounded-md border px-2 text-[10px] leading-none"
-                    style={{
-                      backgroundColor: 'color-mix(in srgb, #F59E0B 12%, transparent)',
-                      borderColor: 'color-mix(in srgb, #F59E0B 40%, transparent)',
-                      color: '#D97706',
-                      fontWeight: 600,
-                    }}
-                  >
-                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#F59E0B]" />
-                    Argon: {argonDisp.state === 'independent' ? '独立配额' : '共用配额'}
-                  </span>
+                  <QuotaStatusPill
+                    label="Argon"
+                    valueText={argonDisp.state === 'independent' ? '独立池' : '共用池'}
+                    isActive={argonDisp.state === 'independent'}
+                  />
                 )}
                 {wakeClaude && isClaudeEligibleAccount(account, snapshot) && (
                   <QuotaStatusPill
                     label="Claude"
                     countdown={familyFiveHourCountdown(snapshot, 'claude', now)}
-                    activeColor="var(--md-sys-color-secondary, #6366F1)"
                     inactiveText={t('accountsWakeWindowInactive')}
                   />
                 )}
