@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ExternalLink,
+  Feather,
   Power,
   RefreshCw,
   Settings,
 } from 'lucide-react';
 import { StudioBrandMark } from '../components/StudioBrandMark';
 import { StudioSegmented } from '../components/StudioSegmented';
+import { StudioSwitch } from '../components/StudioSwitch';
 import { StudioApi } from '../ipc/bindings';
 import { StudioEvents } from '../ipc/events';
 import type {
@@ -114,6 +116,8 @@ export const TrayPopoverApp: React.FC = () => {
 
   // 只读配置、账号池、宿主邮箱与最近调度记录流
   const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
+  const [lightweightMode, setLightweightMode] = useState<boolean>(false);
+  const [lightweightSaving, setLightweightSaving] = useState<boolean>(false);
   const [relayConfig, setRelayConfig] = useState<AccountPoolRelayConfig>(DEFAULT_RELAY_CONFIG);
   const [accounts, setAccounts] = useState<AccountInfo[]>([]);
   const [quotas, setQuotas] = useState<Record<string, AccountQuotaSnapshot>>({});
@@ -217,6 +221,7 @@ export const TrayPopoverApp: React.FC = () => {
   const applyAppConfig = useCallback((cfg: AppConfig | null | undefined) => {
     if (!cfg) return;
     setAppConfig(cfg);
+    setLightweightMode(Boolean(cfg.lightweight_mode));
     if (cfg.account_pool_relay_config) {
       setRelayConfig(cfg.account_pool_relay_config);
     }
@@ -495,6 +500,23 @@ export const TrayPopoverApp: React.FC = () => {
     }
   }, [isManualRefreshing, syncAllCoreState]);
 
+  const handleToggleLightweight = useCallback(
+    async (nextEnabled: boolean) => {
+      if (lightweightSaving) return;
+      const prev = lightweightMode;
+      setLightweightMode(nextEnabled);
+      setLightweightSaving(true);
+      try {
+        await StudioApi.setLightweightMode(nextEnabled);
+      } catch {
+        setLightweightMode(prev);
+      } finally {
+        setLightweightSaving(false);
+      }
+    },
+    [lightweightMode, lightweightSaving]
+  );
+
   const handleOpenMainWindow = useCallback(() => {
     void StudioApi.showWindow();
   }, []);
@@ -506,7 +528,7 @@ export const TrayPopoverApp: React.FC = () => {
   const isOnline = proxyRunning && proxyPort > 0;
 
   return (
-    <div className="w-[368px] h-[576px] overflow-hidden flex flex-col select-none rounded-[18px] relative bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]">
+    <div className="w-[368px] h-[600px] overflow-hidden flex flex-col select-none rounded-[18px] relative bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]">
       {/* Studio 标志性顶部主题环境柔光 */}
       <div
         aria-hidden="true"
@@ -634,15 +656,56 @@ export const TrayPopoverApp: React.FC = () => {
         )}
       </main>
 
-      {/* 4. 底部极简操作栏 Footer（打开主窗口 | 退出） */}
-      <footer
-        className="relative z-10 border-t px-4 py-2.5 shrink-0"
-        style={{
-          borderColor:
-            'color-mix(in srgb, var(--md-sys-color-outline-variant) 52%, transparent)',
-        }}
-      >
-        <div className="flex items-center justify-between gap-2">
+      {/* 4. 底部双层操作栏 Footer（轻量模式 | 打开主窗口 & 退出） */}
+      <footer className="relative z-10 shrink-0">
+        {/* 第一行：轻量模式开关栏 */}
+        <div
+          className="px-4 py-2 border-t flex items-center justify-between gap-3"
+          style={{
+            borderColor:
+              'color-mix(in srgb, var(--md-sys-color-outline-variant) 52%, transparent)',
+          }}
+        >
+          <button
+            type="button"
+            title={copy.footer.lightweightHint}
+            disabled={lightweightSaving}
+            onClick={() => {
+              void handleToggleLightweight(!lightweightMode);
+            }}
+            className="inline-flex items-center gap-2 min-w-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Feather
+              size={14.5}
+              strokeWidth={1.75}
+              className="shrink-0 transition-colors"
+              style={{
+                color: lightweightMode
+                  ? 'var(--studio-text-accent)'
+                  : 'var(--studio-icon-muted)',
+              }}
+            />
+            <span className="text-[12.5px] font-medium text-[var(--studio-text-primary)] truncate">
+              {copy.footer.lightweightMode}
+            </span>
+          </button>
+
+          <StudioSwitch
+            checked={lightweightMode}
+            disabled={lightweightSaving}
+            onChange={handleToggleLightweight}
+            size="md"
+          />
+        </div>
+
+        {/* 第二行：窗口控制栏 */}
+        <div
+          className="px-4 py-2 border-t flex items-center justify-between gap-2"
+          style={{
+            borderColor:
+              'color-mix(in srgb, var(--md-sys-color-outline-variant) 52%, transparent)',
+          }}
+        >
           <button
             type="button"
             onClick={handleOpenMainWindow}

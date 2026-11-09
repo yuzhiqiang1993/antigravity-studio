@@ -453,6 +453,7 @@ export interface AppConfig {
   session_auto_refresh_seconds: number;
   window_state: WindowState;
   desktop_notifications_enabled: boolean;
+  lightweight_mode: boolean;
   subagent_model_policy: SubagentModelPolicy;
   model_presets?: ModelPreset[];
 }
@@ -1962,6 +1963,10 @@ export const StudioService = {
   /** SetApp 兼容桌面生命周期测试注入 */
   setApp(app: unknown): Promise<void> {
     return call("StudioService.SetApp", app);
+  },
+  /** SetLightweightMode 切换轻量模式并持久化配置，同步通知桌面宿主销毁或恢复主窗口。 */
+  setLightweightMode(enabled: boolean): Promise<void> {
+    return call("StudioService.SetLightweightMode", enabled);
   },
   /** SetMainWindow 设置关联的主窗口引用 */
   setMainWindow(win: Window | null): Promise<void> {

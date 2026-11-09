@@ -1108,6 +1108,15 @@ export const StudioApi = {
       console.warn('[IPC] quitApp fallback:', err);
     }
   },
+
+  setLightweightMode: async (enabled: boolean): Promise<void> => {
+    try {
+      await StudioService.setLightweightMode(enabled);
+    } catch (err) {
+      console.warn('[IPC] setLightweightMode failed:', err);
+      throw err;
+    }
+  },
 };
 
 export { events } from '../mygo';
