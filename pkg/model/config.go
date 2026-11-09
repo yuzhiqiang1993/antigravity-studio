@@ -59,6 +59,7 @@ type AppConfig struct {
 	SessionAutoRefreshSeconds       int                                `json:"session_auto_refresh_seconds"`
 	WindowState                     WindowState                        `json:"window_state"`
 	DesktopNotificationsEnabled     bool                               `json:"desktop_notifications_enabled"`
+	LightweightMode                 bool                               `json:"lightweight_mode"`
 	SubagentModelPolicy             SubagentModelPolicy                `json:"subagent_model_policy"`
 	ModelPresets                    []ModelPreset                      `json:"model_presets,omitempty"`
 }

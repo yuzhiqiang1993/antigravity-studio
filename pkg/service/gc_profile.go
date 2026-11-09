@@ -3,11 +3,17 @@ package service
 import "runtime/debug"
 
 const (
-	// GCPercentForeground 前台 GOGC。
-	// 配合启动时设置的 GOMEMLIMIT，避免流式补全场景下过度 GC 拖慢首字与吞吐。
+	// MemoryLimitNormal 常规模式堆内存软上限（80 MiB）。
+	MemoryLimitNormal int64 = 80 * 1024 * 1024
+	// MemoryLimitLightweight 轻量模式堆内存软上限（48 MiB），促使空闲堆页更快归还操作系统。
+	MemoryLimitLightweight int64 = 48 * 1024 * 1024
+
+	// GCPercentForeground 前台可见 GOGC。
 	GCPercentForeground = 80
-	// GCPercentBackground 托盘驻留 GOGC：窗口不可见时尽快回收，压低常驻 RSS。
+	// GCPercentBackground 常规隐藏到托盘 GOGC。
 	GCPercentBackground = 20
+	// GCPercentLightweight 轻量模式 GOGC。
+	GCPercentLightweight = 15
 )
 
 // ApplyGCProfile 按窗口可见性统一切换 GC 口径。
@@ -16,8 +22,16 @@ const (
 // 导致 GOMEMLIMIT + GOGC=80 的组合在首次显示/隐藏之后失效。
 func ApplyGCProfile(hidden bool) {
 	if hidden {
+		debug.SetMemoryLimit(MemoryLimitNormal)
 		debug.SetGCPercent(GCPercentBackground)
 		return
 	}
+	debug.SetMemoryLimit(MemoryLimitNormal)
 	debug.SetGCPercent(GCPercentForeground)
+}
+
+// ApplyLightweightGCProfile 应用轻量模式 GC 与内存软上限配置。
+func ApplyLightweightGCProfile() {
+	debug.SetMemoryLimit(MemoryLimitLightweight)
+	debug.SetGCPercent(GCPercentLightweight)
 }

@@ -462,6 +462,9 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 		s.backgroundWG.Add(1)
 		go func() {
 			defer s.backgroundWG.Done()
+			if s.configStore != nil && s.configStore.Get().LightweightMode {
+				return
+			}
 			timer := time.NewTimer(300 * time.Millisecond)
 			defer timer.Stop()
 			select {
@@ -470,6 +473,9 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 			case <-timer.C:
 			}
 			if ctx.Err() != nil {
+				return
+			}
+			if s.configStore != nil && s.configStore.Get().LightweightMode {
 				return
 			}
 			if _, err := s.GetUsageStats("today", nil, nil); err != nil {
@@ -570,4 +576,26 @@ func min(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// TrimStudioServiceMemory 供桌面宿主或测试调用的内存修剪包级函数，避免注册为 MyGo 前端 RPC。
+func TrimStudioServiceMemory(s *StudioService, lightweight bool) {
+	if s == nil {
+		return
+	}
+	if lightweight {
+		if s.usageRepo != nil {
+			s.usageRepo.TrimMemory()
+		}
+		if s.activityStore != nil {
+			s.activityStore.ShrinkMemory(true)
+		}
+		if s.clientRegistry != nil {
+			s.clientRegistry.CloseIdleConnections()
+		}
+		return
+	}
+	if s.activityStore != nil {
+		s.activityStore.ShrinkMemory(false)
+	}
 }

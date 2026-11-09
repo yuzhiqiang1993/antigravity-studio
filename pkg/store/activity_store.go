@@ -45,6 +45,26 @@ func (s *ActivityStore) DB() *sql.DB {
 	return s.db
 }
 
+// ShrinkMemory 调整 SQLite 连接池与内存缓存占用。
+func (s *ActivityStore) ShrinkMemory(lightweight bool) {
+	if s == nil {
+		return
+	}
+	s.mu.RLock()
+	closed := s.closed || s.db == nil
+	db := s.db
+	s.mu.RUnlock()
+	if closed {
+		return
+	}
+	if lightweight {
+		db.SetMaxIdleConns(1)
+		_, _ = db.Exec("PRAGMA shrink_memory;")
+		return
+	}
+	db.SetMaxIdleConns(2)
+}
+
 // NewActivityStore 初始化 SQLite 日志存储引擎
 func NewActivityStore(paths ...*AppDataPaths) (*ActivityStore, error) {
 	p := NewAppDataPaths()

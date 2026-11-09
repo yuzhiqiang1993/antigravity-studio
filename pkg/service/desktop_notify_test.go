@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -307,4 +308,102 @@ func TestEventBusSubscribeTrayState(t *testing.T) {
 	}
 
 	wg.Wait()
+}
+
+func TestStudioServiceLightweightModeAndGCProfile(t *testing.T) {
+	// 1. 验证 GC Profile 切换函数正常调用
+	ApplyLightweightGCProfile()
+	ApplyGCProfile(true)
+	ApplyGCProfile(false)
+
+	// 2. 初始化 StudioService 与关联依赖
+	paths := store.NewAppDataPaths(t.TempDir())
+	configStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bus := NewEventBus()
+	activityStore, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = activityStore.Close() })
+
+	s := &StudioService{
+		configStore:    configStore,
+		eventBus:       bus,
+		activityStore:  activityStore,
+		clientRegistry: sClientRegistry(),
+	}
+
+	// 3. 注册 hook
+	var hookCalls []bool
+	var mu sync.Mutex
+	SetLightweightModeHookForMain(func(enabled bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		hookCalls = append(hookCalls, enabled)
+	})
+	t.Cleanup(func() { SetLightweightModeHookForMain(nil) })
+
+	var trayStateNotified int
+	unsub := bus.SubscribeTrayState(func() {
+		mu.Lock()
+		trayStateNotified++
+		mu.Unlock()
+	})
+	defer unsub()
+
+	// 4. 调用 SetLightweightMode(true)
+	if err := s.SetLightweightMode(true); err != nil {
+		t.Fatalf("SetLightweightMode(true) failed: %v", err)
+	}
+	if !s.configStore.Get().LightweightMode {
+		t.Fatal("expected LightweightMode to be true in configStore")
+	}
+
+	mu.Lock()
+	if len(hookCalls) != 1 || !hookCalls[0] {
+		t.Fatalf("expected hook to be called with [true], got %+v", hookCalls)
+	}
+	if trayStateNotified != 1 {
+		t.Fatalf("expected 1 tray notification, got %d", trayStateNotified)
+	}
+	mu.Unlock()
+
+	// 5. 调用 SetLightweightMode(false)
+	if err := s.SetLightweightMode(false); err != nil {
+		t.Fatalf("SetLightweightMode(false) failed: %v", err)
+	}
+	if s.configStore.Get().LightweightMode {
+		t.Fatal("expected LightweightMode to be false in configStore")
+	}
+
+	mu.Lock()
+	if len(hookCalls) != 2 || hookCalls[1] {
+		t.Fatalf("expected hook to be called with [true, false], got %+v", hookCalls)
+	}
+	mu.Unlock()
+
+	// 6. SaveConfig 变更 LightweightMode 同步触发 hook
+	cfg := s.configStore.Get()
+	cfg.LightweightMode = true
+	if err := s.SaveConfig(cfg); err != nil {
+		t.Fatalf("SaveConfig failed: %v", err)
+	}
+
+	mu.Lock()
+	if len(hookCalls) != 3 || !hookCalls[2] {
+		t.Fatalf("expected hook to be called after SaveConfig, got %+v", hookCalls)
+	}
+	mu.Unlock()
+
+	// 7. TrimStudioServiceMemory 安全调用
+	TrimStudioServiceMemory(nil, true)
+	TrimStudioServiceMemory(s, true)
+	TrimStudioServiceMemory(s, false)
+}
+
+func sClientRegistry() *network.Registry {
+	return network.NewRegistry()
 }

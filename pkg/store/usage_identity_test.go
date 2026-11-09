@@ -1779,3 +1779,69 @@ func TestUsageFilterZeroTokenPlaceholders(t *testing.T) {
 		t.Fatalf("expected only gemini-3.8-flash in AvailableModels, got: %+v", stats.AvailableModels)
 	}
 }
+
+func TestUsageRepositoryTrimMemory(t *testing.T) {
+	// 验证 nil 安全
+	(*UsageRepository)(nil).TrimMemory()
+
+	usage := usageTestJoin(usageTestVarint(2, 10), usageTestVarint(10, 2))
+	path := usageTestDB(t, [][]byte{usageTestGen(usage, "m", "m")}, nil)
+	repo, _, pricing, _, _ := usageQueryTestRepository(t)
+	repo.conversationRoots = []conversationScanRoot{{filepath.Dir(path), "cli"}}
+
+	stats, err := repo.QueryUsageStatsWithPricing("7d", nil, nil, pricing, false)
+	if err != nil || stats.TotalCalls != 1 {
+		t.Fatalf("query failed: stats=%+v err=%v", stats, err)
+	}
+
+	repo.mu.RLock()
+	hasCachedEntries := len(repo.cachedEntries) > 0
+	repo.mu.RUnlock()
+	if !hasCachedEntries {
+		t.Fatal("expected cachedEntries to be populated after query")
+	}
+
+	repo.queryMu.Lock()
+	hasQueryEntries := len(repo.query.entries) > 0
+	scannedMtimesCount := len(repo.scannedMtimes)
+	repo.queryMu.Unlock()
+	if !hasQueryEntries {
+		t.Fatal("expected query.entries to be populated after query")
+	}
+	if scannedMtimesCount != 1 {
+		t.Fatalf("expected 1 scannedMtime, got %d", scannedMtimesCount)
+	}
+
+	// 执行 TrimMemory
+	repo.TrimMemory()
+
+	repo.mu.RLock()
+	cachedNil := repo.cachedEntries == nil
+	repo.mu.RUnlock()
+	if !cachedNil {
+		t.Fatal("expected cachedEntries to be nil after TrimMemory")
+	}
+
+	repo.queryMu.Lock()
+	queryEmpty := len(repo.query.entries) == 0
+	scannedMtimesKept := len(repo.scannedMtimes) == 1
+	rawUsedZero := repo.query.rawUsed.IsZero()
+	usedZero := repo.query.used.IsZero()
+	repo.queryMu.Unlock()
+
+	if !queryEmpty {
+		t.Fatal("expected query.entries to be cleared after TrimMemory")
+	}
+	if !scannedMtimesKept {
+		t.Fatal("expected scannedMtimes to be preserved across TrimMemory")
+	}
+	if !rawUsedZero || !usedZero {
+		t.Fatal("expected rawUsed and used timestamps to be reset")
+	}
+
+	// 内存修剪后，后续查询仍能正常返回正确统计结果
+	statsAfter, err := repo.QueryUsageStatsWithPricing("7d", nil, nil, pricing, false)
+	if err != nil || statsAfter.TotalCalls != 1 {
+		t.Fatalf("query after trim failed: stats=%+v err=%v", statsAfter, err)
+	}
+}
