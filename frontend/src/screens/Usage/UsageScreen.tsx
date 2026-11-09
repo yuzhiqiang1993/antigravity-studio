@@ -3,19 +3,18 @@ import refresh from 'react-useanimations/lib/refresh';
 import { StudioIconButton } from '../../components/StudioIconButton';
 import { Calendar, ChevronDown, RefreshCw } from 'lucide-react';
 import { StudioApi } from '../../ipc/bindings';
-import type { CustomDateRange } from '../../mygo';
 import { UsageTrendChart } from './components/UsageTrendChart';
 import { UsageKpiGrid } from './components/UsageKpiGrid';
 import { UsageDashboardSkeleton } from './components/UsageDashboardSkeleton';
 import { StudioDateRangePicker } from '../../components/StudioDateRangePicker';
 import { TopModelsBreakdownCard } from './components/TopModelsBreakdownCard';
+import { UsageMultiFilterMenu } from './components/UsageMultiFilterMenu';
 import type { UsageStats, DailyUsageBucket } from '../../types';
 import { StudioGlassSurface } from '../../components/StudioGlassSurface';
 import { StudioSegmented } from '../../components/StudioSegmented';
 import {
   StudioDropdownMenu,
   StudioDropdownMenuItem,
-  StudioMenuDivider,
   StudioChipTrigger,
 } from '../Accounts/StudioMenu';
 import { StudioTooltip } from '../../components/StudioTooltip';
@@ -41,14 +40,13 @@ import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
  */
 type UsageStatsExt = UsageStats;
 
-// 来源客户端配置（1:1 对齐 CMP usageSourceXxx 词条）
+// 来源客户端选项（不含 'all'，全部态由 UsageMultiFilterMenu 头部统一承载）
 const SOURCE_OPTIONS = [
-  { key: 'all', labelKey: 'usageSourceAll', defaultLabel: '全部来源' },
   { key: 'standalone', labelKey: 'usageSourceApp', defaultLabel: 'Antigravity App' },
   { key: 'ide', labelKey: 'usageSourceIde', defaultLabel: 'Antigravity IDE' },
   { key: 'cli', labelKey: 'usageSourceCli', defaultLabel: 'Antigravity CLI' },
   { key: 'vscode', labelKey: 'usageSourceVsCode', defaultLabel: 'VS Code' },
-];
+] as const;
 
 const AUTO_REFRESH_INTERVALS = [0, 5, 10, 30, 60];
 
@@ -60,8 +58,18 @@ const sharedUsageStatsController = new UsageStatsController((query, force) =>
 
 export function preloadDefaultUsageStats(): void {
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  const st = useUsageStore.getState();
+  const sourcesAll = st.selectedSources.includes('all') || st.selectedSources.length === 0;
+  const modelsAll = st.selectedModels.includes('all') || st.selectedModels.length === 0;
+  const filter =
+    sourcesAll && modelsAll
+      ? null
+      : {
+          sources: sourcesAll ? [] : st.selectedSources,
+          models: modelsAll ? [] : st.selectedModels,
+        };
   void sharedUsageStatsController
-    .preload({ timeRange: 'today', custom: null, filter: null })
+    .preload({ timeRange: st.timeRange, custom: st.customRange, filter })
     .finally(() => {
       useUsageStore.getState().setLastFinishedAt(Date.now());
     });
@@ -86,19 +94,28 @@ export const UsageScreen: React.FC = () => {
       typeof window !== 'undefined' &&
       Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches));
 
-  // 初始默认选项为"今天"（1:1 对齐 CMP UsageModels.kt:335 `UsageTimeRange.CALENDAR_TODAY`）
-  const [timeRange, setTimeRange] = useState<string>('today');
-  const [customRange, setCustomRange] = useState<CustomDateRange | null>(null);
+  // 时间区间与模型/来源多选筛选条件（提升至 useUsageStore，切页期间保留）
+  const timeRange = useUsageStore((st) => st.timeRange);
+  const setTimeRange = useUsageStore((st) => st.setTimeRange);
+  const customRange = useUsageStore((st) => st.customRange);
+  const setCustomRange = useUsageStore((st) => st.setCustomRange);
+  const selectedModels = useUsageStore((st) => st.selectedModels);
+  const setSelectedModels = useUsageStore((st) => st.setSelectedModels);
+  const toggleModel = useUsageStore((st) => st.toggleModel);
+  const toggleModelsBatch = useUsageStore((st) => st.toggleModelsBatch);
+  const selectedSources = useUsageStore((st) => st.selectedSources);
+  const setSelectedSources = useUsageStore((st) => st.setSelectedSources);
+  const toggleSource = useUsageStore((st) => st.toggleSource);
+  const knownModelNames = useUsageStore((st) => st.knownModelNames);
+  const rememberModels = useUsageStore((st) => st.rememberModels);
+
   const [showDatePicker, setShowDatePicker] = useState<boolean>(false);
+  const [showModelDropdown, setShowModelDropdown] = useState<boolean>(false);
+  const [showSourceDropdown, setShowSourceDropdown] = useState<boolean>(false);
+
   const statsController = sharedUsageStatsController;
   const [usageView, setUsageView] = useState(() => statsController.getView());
   const isPageVisible = usePageVisibility();
-
-  // 模型与来源筛选
-  const [selectedModel, setSelectedModel] = useState<string>('all');
-  const [selectedSources, setSelectedSources] = useState<string[]>(['all']);
-  const [showModelDropdown, setShowModelDropdown] = useState<boolean>(false);
-  const [showSourceDropdown, setShowSourceDropdown] = useState<boolean>(false);
 
   // 定时自动刷新状态机（默认 60 秒，状态提升至 useUsageStore 避免切页后被重置）
   const autoRefreshInterval = useUsageStore((st) => st.autoRefreshInterval);
@@ -132,33 +149,21 @@ export const UsageScreen: React.FC = () => {
     ];
   }, [customRange, s, isEnglish]);
 
-  // 来源多选切换（含"全部"互斥语义）
-  const toggleSource = (key: string) => {
-    setSelectedSources((prev) => {
-      if (key === 'all') return ['all'];
-      const withoutAll = prev.filter((k) => k !== 'all');
-      if (withoutAll.includes(key)) {
-        const next = withoutAll.filter((k) => k !== key);
-        return next.length === 0 ? ['all'] : next;
-      }
-      return [...withoutAll, key];
-    });
-  };
-
-  // 组装后端筛选条件：全部来源 / 全部模型时传 null（后端不过滤）
-  // （1:1 对齐 Kotlin UsageRepository.setSelectedSources/setSelectedModel）
+  // 组装后端筛选条件：全部来源 & 全部模型时传 null（后端不过滤）
   const usageFilter = useMemo(() => {
     const sourcesAll = selectedSources.includes('all') || selectedSources.length === 0;
-    const modelAll = selectedModel === 'all' || !selectedModel;
-    if (sourcesAll && modelAll) return null;
+    const modelsAll = selectedModels.includes('all') || selectedModels.length === 0;
+    if (sourcesAll && modelsAll) return null;
     return {
       sources: sourcesAll ? [] : selectedSources,
-      model: modelAll ? '' : selectedModel,
+      models: modelsAll ? [] : selectedModels,
     };
-  }, [selectedSources, selectedModel]);
+  }, [selectedSources, selectedModels]);
 
-  const query = useMemo(() => ({ timeRange, custom: customRange, filter: usageFilter }),
-    [timeRange, customRange, usageFilter]);
+  const query = useMemo(
+    () => ({ timeRange, custom: customRange, filter: usageFilter }),
+    [timeRange, customRange, usageFilter]
+  );
   const queryKey = usageQueryKey(query);
   const lastDisplayRef = useRef<UsageDisplaySnapshot | null>(null);
   const { stats, chartTimeRange, loadError, isLoading, nextDisplay } = resolveUsageDisplayState(
@@ -170,6 +175,12 @@ export const UsageScreen: React.FC = () => {
     lastDisplayRef.current
   );
   lastDisplayRef.current = nextDisplay;
+
+  useEffect(() => {
+    if (stats?.available_models && stats.available_models.length > 0) {
+      rememberModels(stats.available_models);
+    }
+  }, [stats?.available_models, rememberModels]);
 
   const fetchStats = useCallback(
     async (force = false) => {
@@ -189,7 +200,11 @@ export const UsageScreen: React.FC = () => {
 
   useEffect(() => {
     statsController.setVisible(isPageVisible);
-    if (!isPageVisible) setShowModelDropdown(false);
+    if (!isPageVisible) {
+      setShowModelDropdown(false);
+      setShowSourceDropdown(false);
+      setShowAutoRefreshDropdown(false);
+    }
   }, [statsController, isPageVisible]);
 
   useEffect(() => {
@@ -210,24 +225,38 @@ export const UsageScreen: React.FC = () => {
     }
   );
 
-  // 来源展示名映射
-  const currentSourceLabel = useMemo(() => {
-    if (selectedSources.includes('all') || selectedSources.length === 0) {
-      return (s as any).usageSourceAll || '全部来源';
-    }
-    if (selectedSources.length === 1) {
-      const match = SOURCE_OPTIONS.find((opt) => opt.key === selectedSources[0]);
-      return match ? (s as any)[match.labelKey] || match.defaultLabel : selectedSources[0];
-    }
-    return `${(s as any).usageSourceAll || '全部来源'} (${selectedSources.length})`;
-  }, [selectedSources, s]);
+  // 模型筛选项（保留已选但在当前区间暂为 0 calls 的模型，避免切时间段后无法单独取消）
+  const modelFilterOptions = useMemo(() => {
+    const avail = stats?.available_models ?? [];
+    const availIds = new Set(avail.map((m) => m.id));
+    const missingSelected = selectedModels
+      .filter((id) => id !== 'all' && !availIds.has(id))
+      .map((id) => ({
+        id,
+        label: knownModelNames[id] || id,
+        trailingText: '0 calls',
+      }));
+    const current = avail.map((m) => ({
+      id: m.id,
+      label: m.display_name || m.id,
+      trailingText: m.call_count > 0 ? `${m.call_count} calls` : '0 calls',
+    }));
+    return [...missingSelected, ...current];
+  }, [stats?.available_models, selectedModels, knownModelNames]);
 
-  // 模型展示名
-  const currentModelLabel = useMemo(() => {
-    if (selectedModel === 'all') return (s as any).usageModelAll || '全部模型';
-    const hit = (stats?.available_models ?? []).find((m) => m.id === selectedModel);
-    return hit?.display_name || selectedModel;
-  }, [selectedModel, stats?.available_models, s]);
+  const allModelsTrailingText = useMemo(() => {
+    const total = (stats?.available_models ?? []).reduce((sum, m) => sum + (m.call_count || 0), 0);
+    return total > 0 ? `${total} calls` : null;
+  }, [stats?.available_models]);
+
+  const sourceFilterOptions = useMemo(
+    () =>
+      SOURCE_OPTIONS.map((opt) => ({
+        id: opt.key,
+        label: (s as any)[opt.labelKey] || opt.defaultLabel,
+      })),
+    [s]
+  );
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-transparent select-none">
@@ -267,88 +296,47 @@ export const UsageScreen: React.FC = () => {
             options={timePresets}
           />
 
-          {/* 右侧控制组：模型筛选 + 来源筛选 + 自动刷新 + 刷新按钮 */}
+          {/* 右侧控制组：模型多选筛选 + 来源多选筛选 + 自动刷新 + 刷新按钮 */}
           <div className="flex items-center gap-2">
-            {/* 1. 模型筛选下拉 */}
-            <div className="relative">
-              <StudioTooltip text={(s as any).usageFilterModelTooltip || '按调用的 AI 模型筛选用量'}>
-                <StudioChipTrigger
-                  height={32}
-                  active={selectedModel !== 'all'}
-                  onClick={() => setShowModelDropdown((v) => !v)}
-                >
-                  <span className="max-w-[140px] truncate">{currentModelLabel}</span>
-                </StudioChipTrigger>
-              </StudioTooltip>
+            {/* 1. 模型多选筛选下拉 */}
+            <UsageMultiFilterMenu
+              allLabel={(s as any).usageModelAll || '全部模型'}
+              allTrailingText={allModelsTrailingText}
+              tooltip={(s as any).usageFilterModelTooltip || '按调用的 AI 模型筛选用量'}
+              options={modelFilterOptions}
+              selectedIds={selectedModels}
+              onToggle={toggleModel}
+              onToggleBatch={toggleModelsBatch}
+              onReset={() => setSelectedModels(['all'])}
+              open={showModelDropdown}
+              onOpenChange={(next) => {
+                setShowModelDropdown(next);
+                if (next) {
+                  setShowSourceDropdown(false);
+                  setShowAutoRefreshDropdown(false);
+                }
+              }}
+              minWidth={260}
+            />
 
-              <StudioDropdownMenu
-                open={showModelDropdown}
-                onClose={() => setShowModelDropdown(false)}
-                align="right"
-                minWidth={220}
-                maxHeight={320}
-              >
-                <StudioDropdownMenuItem
-                  text={(s as any).usageModelAll || '全部模型'}
-                  isSelected={selectedModel === 'all'}
-                  onClick={() => {
-                    setSelectedModel('all');
-                    setShowModelDropdown(false);
-                  }}
-                />
-                {(stats?.available_models ?? []).length > 0 && <StudioMenuDivider />}
-                {(stats?.available_models ?? []).map((m) => (
-                  <StudioDropdownMenuItem
-                    key={m.id}
-                    text={m.display_name}
-                    trailingText={m.call_count > 0 ? `${m.call_count} calls` : null}
-                    isSelected={selectedModel === m.id}
-                    onClick={() => {
-                      setSelectedModel(m.id);
-                      setShowModelDropdown(false);
-                    }}
-                  />
-                ))}
-              </StudioDropdownMenu>
-            </div>
-
-            {/* 2. 来源多选下拉 */}
-            <div className="relative">
-              <StudioTooltip text={(s as any).usageFilterSourceTooltip || '按客户端来源筛选用量'}>
-                <StudioChipTrigger
-                  height={32}
-                  active={!selectedSources.includes('all')}
-                  onClick={() => setShowSourceDropdown((v) => !v)}
-                >
-                  <span className="max-w-[140px] truncate">{currentSourceLabel}</span>
-                </StudioChipTrigger>
-              </StudioTooltip>
-
-              <StudioDropdownMenu
-                open={showSourceDropdown}
-                onClose={() => setShowSourceDropdown(false)}
-                align="right"
-                minWidth={180}
-              >
-                {SOURCE_OPTIONS.map((opt, idx) => {
-                  const isChecked =
-                    opt.key === 'all'
-                      ? selectedSources.includes('all') || selectedSources.length === 0
-                      : selectedSources.includes(opt.key) && !selectedSources.includes('all');
-                  return (
-                    <React.Fragment key={opt.key}>
-                      {idx === 1 && <StudioMenuDivider />}
-                      <StudioDropdownMenuItem
-                        text={(s as any)[opt.labelKey] || opt.defaultLabel}
-                        showCheckSlot
-                        isSelected={isChecked}
-                        onClick={() => toggleSource(opt.key)}
-                      />
-                    </React.Fragment>
-                  );
-                })}
-              </StudioDropdownMenu>
-            </div>
+            {/* 2. 来源多选筛选下拉 */}
+            <UsageMultiFilterMenu
+              allLabel={(s as any).usageSourceAll || '全部来源'}
+              tooltip={(s as any).usageFilterSourceTooltip || '按客户端来源筛选用量'}
+              options={sourceFilterOptions}
+              selectedIds={selectedSources}
+              onToggle={toggleSource}
+              onReset={() => setSelectedSources(['all'])}
+              open={showSourceDropdown}
+              onOpenChange={(next) => {
+                setShowSourceDropdown(next);
+                if (next) {
+                  setShowModelDropdown(false);
+                  setShowAutoRefreshDropdown(false);
+                }
+              }}
+              minWidth={196}
+            />
 
             {/* 3. 定时自动刷新下拉 */}
             <div className="relative">
@@ -356,7 +344,16 @@ export const UsageScreen: React.FC = () => {
                 <StudioChipTrigger
                   height={32}
                   active={autoRefreshInterval > 0}
-                  onClick={() => setShowAutoRefreshDropdown((v) => !v)}
+                  onClick={() => {
+                    setShowAutoRefreshDropdown((v) => {
+                      const next = !v;
+                      if (next) {
+                        setShowModelDropdown(false);
+                        setShowSourceDropdown(false);
+                      }
+                      return next;
+                    });
+                  }}
                 >
                   <span className="flex items-center gap-1.5">
                     {autoRefreshInterval > 0 && (

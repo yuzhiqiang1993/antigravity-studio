@@ -435,6 +435,16 @@ func TestUsageRequestPricingAndUnifiedQueries(t *testing.T) {
 	if filtered.PricingRevision != pricing.Revision() {
 		t.Fatal("query lost price revision")
 	}
+	multiFiltered, err := repo.GetUsageStats("7d", nil, &model.UsageFilter{
+		Models:  []string{" FREE ", "gemini-4-argon", "free"},
+		Sources: []string{"all", "cli"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if multiFiltered.TotalTokens != 300015 || multiFiltered.TotalCalls != 4 || len(multiFiltered.ModelBuckets) != 2 || len(multiFiltered.AvailableModels) != 4 {
+		t.Fatalf("multi-model filter: %+v", multiFiltered)
+	}
 }
 
 func TestUsageObservationReconciliation(t *testing.T) {
@@ -839,7 +849,7 @@ func TestUsageQueryCacheHistoryPricingForce(t *testing.T) {
 	repo.query.lastScan = time.Now().Add(-2 * usageScanInterval)
 	lastScan := repo.query.lastScan
 	repo.queryMu.Unlock()
-	filter = &model.UsageFilter{Sources: []string{"CLI", "ide"}, Model: "m"}
+	filter = &model.UsageFilter{Sources: []string{"CLI", "ide"}, Models: []string{"m"}}
 	hit := query(pricing, false)
 	if hit.TotalCalls != 2 || hit.ModelBuckets[0].ID != "m" || *hit.PromptCacheHitRatio != 0 || repo.query.lastScan != lastScan {
 		t.Fatalf("history/normalized key/owned response did not hit: %+v", hit)

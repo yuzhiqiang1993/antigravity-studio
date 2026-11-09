@@ -138,6 +138,13 @@ func usageQueryKey(kind string, custom *model.CustomDateRange, filters *model.Us
 		}
 		sort.Strings(sources)
 	}
+	var models []string
+	if !matcher.allowAllModels {
+		for modelKey := range matcher.models {
+			models = append(models, modelKey)
+		}
+		sort.Strings(models)
+	}
 	fixed := kind == "custom" && custom != nil && !custom.FollowNow && strings.TrimSpace(custom.EndDate) != ""
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	ttl := usageDynamicTTL
@@ -161,13 +168,13 @@ func usageQueryKey(kind string, custom *model.CustomDateRange, filters *model.Us
 	// Calendar/zone changes invalidate even stable rolling-window keys. Actual
 	// milliseconds are retained only for fixed bounds (and custom fixed starts).
 	encoded, _ := json.Marshal(struct {
-		Kind, Model, Location, Zone, Day, Revision string
-		Sources                                    []string
-		Start, End                                 int64
-		Offset                                     int
-		Fixed                                      bool
+		Kind, Location, Zone, Day, Revision string
+		Sources, Models                     []string
+		Start, End                          int64
+		Offset                              int
+		Fixed                               bool
 	}{
-		Kind: kind, Model: usageModelFilterKey(matcher.model), Sources: sources,
+		Kind: kind, Models: models, Sources: sources,
 		Location: now.Location().String(), Zone: zone, Offset: offset,
 		Day: now.Format("2006-01-02"), Revision: revision,
 		Start: start, End: end, Fixed: fixed,

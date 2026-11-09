@@ -308,13 +308,13 @@ type UsageSourceBucket struct {
 	CostUsd     float64 `json:"cost_usd"`
 }
 
-// UsageFilter 用量统计的筛选条件（1:1 对齐 Kotlin UsageRepository 的
-// selectedSources / selectedModel 聚合输入）。
+// UsageFilter 用量统计的筛选条件。
 //
-// Sources 为空或包含 "all" 表示全部来源；Model 为空或 "all" 表示全部模型。
+// Sources 为空或包含 "all" 表示全部来源；Models / Model 为空或包含 "all" 表示全部模型。
 type UsageFilter struct {
 	Sources []string `json:"sources"`
-	Model   string   `json:"model"`
+	Models  []string `json:"models,omitempty"`
+	Model   string   `json:"model,omitempty"`
 }
 
 // IsZero 判断筛选条件是否等价于无筛选（nil 或全量）。
@@ -322,12 +322,37 @@ func (f *UsageFilter) IsZero() bool {
 	if f == nil {
 		return true
 	}
+	hasSource := false
 	for _, src := range f.Sources {
-		if strings.TrimSpace(src) != "" {
-			return false
+		s := strings.TrimSpace(src)
+		if strings.EqualFold(s, "all") {
+			hasSource = false
+			break
+		}
+		if s != "" {
+			hasSource = true
 		}
 	}
-	return strings.TrimSpace(f.Model) == "" || strings.TrimSpace(f.Model) == "all"
+	if hasSource {
+		return false
+	}
+	hasModel := false
+	if m := strings.TrimSpace(f.Model); m != "" {
+		if strings.EqualFold(m, "all") {
+			return true
+		}
+		hasModel = true
+	}
+	for _, raw := range f.Models {
+		m := strings.TrimSpace(raw)
+		if strings.EqualFold(m, "all") {
+			return true
+		}
+		if m != "" {
+			hasModel = true
+		}
+	}
+	return !hasModel
 }
 
 // UsageModelFilterOption 用量页模型筛选项
