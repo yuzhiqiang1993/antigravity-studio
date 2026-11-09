@@ -1501,9 +1501,12 @@ export const StudioService = {
   createCustomTag(tag: string): Promise<void> {
     return call("StudioService.CreateCustomTag", tag);
   },
-  /** DebugAccountAPI 调试指定账号的白名单上游接口，仅开发者模式可用。 */
-  debugAccountAPI(accountID: string, endpoint: string): Promise<AccountAPIDebugResult | null> {
-    return call("StudioService.DebugAccountAPI", accountID, endpoint);
+  /**
+   * DebugAccountAPI 调试指定账号的白名单上游接口，仅开发者模式可用。
+   * targetModel 为可选的目标模型 ID（当 endpoint 为 streamGenerateContent 时生效；为空时自动选用账号实际可用模型）。
+   */
+  debugAccountAPI(accountID: string, endpoint: string, ...targetModel: string[]): Promise<AccountAPIDebugResult | null> {
+    return call("StudioService.DebugAccountAPI", accountID, endpoint, ...targetModel);
   },
   /** DeleteAccount 删除指定账号 */
   deleteAccount(id: string): Promise<void> {

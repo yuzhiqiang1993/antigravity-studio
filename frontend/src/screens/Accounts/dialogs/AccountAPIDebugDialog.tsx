@@ -4,9 +4,11 @@ import {
   Check,
   CircleAlert,
   Copy,
+  ExternalLink,
   Info,
   Loader2,
   Send,
+  ShieldAlert,
   ShieldCheck,
   TriangleAlert,
 } from 'lucide-react';
@@ -19,24 +21,37 @@ import { StudioSegmented } from '../../../components/StudioSegmented';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 import { copyTextToClipboard } from '../../../utils/clipboard';
+import { useAccountStore } from '../../../stores/useAccountStore';
+import { extractVerificationUrl } from '../types';
 
 const endpoints: AccountDebugEndpoint[] = [
   'loadCodeAssist',
   'retrieveUserQuotaSummary',
   'fetchAvailableModels',
+  'streamGenerateContent',
 ];
 
 const endpointLabelKeys = {
   loadCodeAssist: 'accountsDebugApiEndpointLoadCodeAssist',
   retrieveUserQuotaSummary: 'accountsDebugApiEndpointRetrieveUserQuotaSummary',
   fetchAvailableModels: 'accountsDebugApiEndpointFetchAvailableModels',
+  streamGenerateContent: 'accountsDebugApiEndpointStreamGenerateContent',
 } as const;
 
 const endpointHintKeys = {
   loadCodeAssist: 'accountsDebugApiHintLoadCodeAssist',
   retrieveUserQuotaSummary: 'accountsDebugApiHintRetrieveUserQuotaSummary',
   fetchAvailableModels: 'accountsDebugApiHintFetchAvailableModels',
+  streamGenerateContent: 'accountsDebugApiHintStreamGenerateContent',
 } as const;
+
+const BANNED_PATTERNS = /\b(?:tos_violation|terms of service|service has been disabled|project_suspended|consumer_suspended|service_disabled|billing_disabled|account has been suspended|violation of terms)\b/i;
+
+function isBannedAttempt(attempt?: AccountAPIDebugAttempt): boolean {
+  if (!attempt) return false;
+  const isErrStatus = attempt.statusCode === 403 || attempt.statusCode === 400;
+  return isErrStatus && (BANNED_PATTERNS.test(attempt.body) || BANNED_PATTERNS.test(attempt.error));
+}
 
 function formatBody(body: string): string {
   try {
@@ -117,6 +132,34 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = ({
 }) => {
   const { t } = useTranslation();
   const [endpoint, setEndpoint] = useState<AccountDebugEndpoint>('loadCodeAssist');
+  const quotaSnapshot = useAccountStore((state) => state.quotas[accountId]);
+  const availableModels = useMemo(() => {
+    const list = quotaSnapshot?.models || [];
+    const valid = list.filter((m) => !m.disabled && m.id?.trim());
+    return [...valid].sort((a, b) => {
+      const score = (id: string) => {
+        const lower = id.toLowerCase();
+        let s = 0;
+        if (lower.includes('flash')) s += 1000;
+        else if (lower.includes('pro')) s += 500;
+        if (lower.includes('3.') || lower.includes('3-') || lower.includes('gemini-3')) s += 300;
+        else if (lower.includes('2.5') || lower.includes('2-5')) s += 250;
+        else if (lower.includes('2.0') || lower.includes('2-0')) s += 200;
+        else if (lower.includes('1.5') || lower.includes('1-5')) s += 100;
+        return s;
+      };
+      return score(b.id) - score(a.id);
+    });
+  }, [quotaSnapshot]);
+
+  const [selectedModel, setSelectedModel] = useState<string>('');
+
+  useEffect(() => {
+    if (availableModels.length > 0 && !selectedModel) {
+      setSelectedModel(availableModels[0].id);
+    }
+  }, [availableModels, selectedModel]);
+
   const [result, setResult] = useState<AccountAPIDebugResult | null>(null);
   const [failure, setFailure] = useState('');
   const [loading, setLoading] = useState(false);
@@ -128,6 +171,8 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = ({
   const busy = useRef(false);
   const contentRef = useRef<HTMLDivElement>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const selectedModelRef = useRef(selectedModel);
+  selectedModelRef.current = selectedModel;
 
   useEffect(() => {
     const previousFocus = document.activeElement;
@@ -158,6 +203,8 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = ({
   }, []);
 
   const attempt: AccountAPIDebugAttempt | undefined = result?.attempts[attemptIndex];
+  const banned = isBannedAttempt(attempt);
+  const appealUrl = banned && attempt ? extractVerificationUrl(attempt.body) : null;
   const requestDetail = attempt
     ? `${t('accountsDebugApiRequestHeaders')}\n${attempt.requestHeaders}\n\n${t('accountsDebugApiRequest')}\n${attempt.requestBody}`
     : '';
@@ -176,7 +223,10 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = ({
     setFailure('');
     setCopied(null);
     try {
-      const next = await StudioApi.debugAccountAPI(accountId, endpoint);
+      const targetModel = endpoint === 'streamGenerateContent' ? selectedModelRef.current : '';
+      const next = targetModel
+        ? await StudioApi.debugAccountAPI(accountId, endpoint, targetModel)
+        : await StudioApi.debugAccountAPI(accountId, endpoint);
       if (sequence !== requestSequence.current) return;
       if (next.accountId !== accountId || next.endpoint !== endpoint) {
         setFailure(t('accountsDebugApiAccountMismatch'));
@@ -278,6 +328,41 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = ({
               }))}
             />
           </div>
+          {endpoint === 'streamGenerateContent' && (
+            <div className={`flex items-center gap-1.5 transition-opacity ${loading ? 'pointer-events-none opacity-60' : ''}`}>
+              <span className="text-[11px] font-medium" style={{ color: 'var(--studio-text-secondary, #334155)' }}>
+                {t('accountsDebugApiModelSelect')}:
+              </span>
+              <select
+                aria-label={t('accountsDebugApiModelSelect')}
+                value={selectedModel}
+                onChange={(e) => setSelectedModel(e.target.value)}
+                disabled={loading}
+                className="h-7.5 max-w-[220px] rounded-lg border px-2 py-0 font-mono text-[11px] transition-colors focus:outline-none focus:ring-1 focus:ring-(--md-sys-color-primary)"
+                style={{
+                  backgroundColor: 'var(--md-sys-color-surface-container-low, #F8FAFC)',
+                  borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+                  color: 'var(--studio-text-primary, #0F172A)',
+                }}
+              >
+                {availableModels.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.id}
+                  </option>
+                ))}
+                {availableModels.length === 0 && (
+                  <>
+                    <option value="">{t('accountsDebugApiAutoModel')}</option>
+                    <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+                    <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+                  </>
+                )}
+                {availableModels.length > 0 && (
+                  <option value="">{t('accountsDebugApiAutoModel')}</option>
+                )}
+              </select>
+            </div>
+          )}
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <StudioButton
               size="sm"
@@ -404,9 +489,11 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = ({
                           </span>
                           <span className="flex w-full items-center gap-1.5">
                             <StatusChip code={item.statusCode} />
-                            {(item.truncated || (item.error && !item.error.startsWith('HTTP '))) && (
+                            {isBannedAttempt(item) ? (
+                              <ShieldAlert size={12} style={{ color: 'var(--studio-status-error, #B91C1C)' }} />
+                            ) : (item.truncated || (item.error && !item.error.startsWith('HTTP '))) ? (
                               <TriangleAlert size={11} style={{ color: 'var(--studio-status-warning, #92400E)' }} />
-                            )}
+                            ) : null}
                             <span className="ml-auto font-mono text-[10px]" style={{ color: 'var(--studio-text-muted, #64748B)' }}>
                               {item.durationMs} ms
                             </span>
@@ -504,6 +591,41 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = ({
                     </StudioTooltip>
                   </div>
                 </div>
+
+                {banned && (
+                  <div
+                    role="alert"
+                    className="flex shrink-0 flex-col gap-1.5 border-b p-3 text-[11px] leading-5"
+                    style={{
+                      ...dividerStyle,
+                      backgroundColor: 'color-mix(in srgb, var(--studio-status-error-container, #FEE2E2) 80%, transparent)',
+                      color: 'var(--studio-status-on-error-container, #7F1D1D)',
+                    }}
+                  >
+                    <div className="flex items-center gap-2 font-semibold">
+                      <ShieldAlert size={15} className="shrink-0 text-red-600 dark:text-red-400" />
+                      <span>{t('accountsDebugApiBannedTitle')}</span>
+                    </div>
+                    <p className="text-[11px] opacity-90">{t('accountsDebugApiBannedDesc')}</p>
+                    {appealUrl && (
+                      <div className="pt-1">
+                        <a
+                          href={appealUrl}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors hover:brightness-110 active:brightness-95"
+                          style={{
+                            backgroundColor: 'var(--studio-status-error, #B91C1C)',
+                            color: '#FFFFFF',
+                          }}
+                        >
+                          <span>{t('accountsDebugApiAppealAction')}</span>
+                          <ExternalLink size={12} />
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {attempt.truncated && (
                   <p

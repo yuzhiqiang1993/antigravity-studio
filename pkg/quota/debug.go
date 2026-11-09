@@ -22,7 +22,7 @@ const (
 
 func IsAccountDebugEndpoint(endpoint string) bool {
 	switch endpoint {
-	case "loadCodeAssist", "retrieveUserQuotaSummary", "fetchAvailableModels":
+	case "loadCodeAssist", "retrieveUserQuotaSummary", "fetchAvailableModels", "streamGenerateContent":
 		return true
 	default:
 		return false
@@ -30,11 +30,16 @@ func IsAccountDebugEndpoint(endpoint string) bool {
 }
 
 // DebugAccountAPI 使用账号专属网络配置，但不生成、保存配额或套餐信息。
-func (f *Fetcher) DebugAccountAPI(ctx context.Context, account model.AccountInfo, endpoint string) *model.AccountAPIDebugResult {
-	return f.debugAccountAPI(ctx, account, endpoint, accountDebugTimeout)
+// 可选的 targetModel 用于在 streamGenerateContent 时指定待测试的模型；若未指定则自动从账号可用模型中动态挑选。
+func (f *Fetcher) DebugAccountAPI(ctx context.Context, account model.AccountInfo, endpoint string, targetModel ...string) *model.AccountAPIDebugResult {
+	return f.debugAccountAPI(ctx, account, endpoint, accountDebugTimeout, targetModel...)
 }
 
-func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo, endpoint string, timeout time.Duration) *model.AccountAPIDebugResult {
+func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo, endpoint string, timeout time.Duration, targetModel ...string) *model.AccountAPIDebugResult {
+	var modelID string
+	if len(targetModel) > 0 {
+		modelID = strings.TrimSpace(targetModel[0])
+	}
 	result := &model.AccountAPIDebugResult{AccountID: account.ID, Endpoint: endpoint, Attempts: []model.AccountAPIDebugAttempt{}}
 	if !IsAccountDebugEndpoint(endpoint) {
 		result.Error = "不支持的调试端点"
@@ -124,7 +129,42 @@ func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo
 		result.Error = "loadCodeAssist 前置响应缺少有效 cloudaicompanionProject，未请求目标端点"
 		return result
 	}
-	requestBody, _ := json.Marshal(map[string]string{"project": project})
+	var requestBody []byte
+	if endpoint == "streamGenerateContent" {
+		probeModel := modelID
+		if probeModel == "" {
+			// 未指定目标模型时，前置调用 fetchAvailableModels 动态解析此账号实际可用模型
+			modelsReqBody, _ := json.Marshal(map[string]string{"project": project})
+			modelsRespBody, err := request("fetchAvailableModels", string(modelsReqBody))
+			if err == nil {
+				parsedModels := parseModelQuotas(modelsRespBody)
+				probeModel = selectProbeModel(parsedModels)
+			}
+			if probeModel == "" {
+				probeModel = "gemini-2.5-flash"
+			}
+		}
+		requestBody, _ = json.Marshal(map[string]any{
+			"project": project,
+			"model":   probeModel,
+			"request": map[string]any{
+				"model": probeModel,
+				"contents": []map[string]any{
+					{
+						"role": "user",
+						"parts": []map[string]any{
+							{"text": "ping"},
+						},
+					},
+				},
+				"generationConfig": map[string]any{
+					"maxOutputTokens": 1,
+				},
+			},
+		})
+	} else {
+		requestBody, _ = json.Marshal(map[string]string{"project": project})
+	}
 	if _, err := request(endpoint, string(requestBody)); err != nil {
 		result.Error = endpoint + " 失败: " + err.Error()
 	}
@@ -149,6 +189,9 @@ func debugPostJSON(ctx context.Context, client *http.Client, target, endpoint, t
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("User-Agent", cloudCodeUserAgent(provider...))
 	req.Header.Set("Content-Type", "application/json")
+	if endpoint == "streamGenerateContent" {
+		req.Header.Set("Accept", "text/event-stream")
+	}
 	if dump, dumpErr := httputil.DumpRequestOut(req, false); dumpErr == nil {
 		if _, headers, ok := strings.Cut(string(dump), "\r\n"); ok {
 			attempt.RequestHeaders = strings.TrimSuffix(headers, "\r\n\r\n")

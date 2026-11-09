@@ -589,18 +589,49 @@ func IsFatalAccountProbeError(body string, statusCode int) bool {
 	return false
 }
 
-// selectProbeModel 从抓取到的模型列表中挑选一个轻量 Flash 模型作为探针。
+// selectProbeModel 从抓取到的模型列表中挑选一个最优轻量活跃模型作为探针，优先最新一代的可用 Flash/Pro 模型。
 func selectProbeModel(modelQuotas []model.ModelQuotaInfo) string {
+	bestModel := ""
+	bestScore := -1 << 30
 	for _, m := range modelQuotas {
-		id := strings.ToLower(m.ID)
-		if strings.Contains(id, "flash") && !m.Disabled {
-			return m.ID
+		if m.Disabled || strings.TrimSpace(m.ID) == "" {
+			continue
+		}
+		score := probeModelScore(m.ID)
+		if score > bestScore {
+			bestScore = score
+			bestModel = m.ID
 		}
 	}
-	for _, m := range modelQuotas {
-		if !m.Disabled && m.ID != "" {
-			return m.ID
-		}
+	if bestModel != "" {
+		return bestModel
 	}
 	return "gemini-2.5-flash"
+}
+
+func probeModelScore(id string) int {
+	lower := strings.ToLower(id)
+	score := 0
+	// 优先轻量低延迟模型作为探针
+	if strings.Contains(lower, "flash") {
+		score += 1000
+	} else if strings.Contains(lower, "pro") {
+		score += 500
+	}
+	// 优先较新版本（3.x > 2.5 > 2.0 > 1.5）
+	switch {
+	case strings.Contains(lower, "3.") || strings.Contains(lower, "3-") || strings.Contains(lower, "gemini-3"):
+		score += 300
+	case strings.Contains(lower, "2.5") || strings.Contains(lower, "2-5"):
+		score += 250
+	case strings.Contains(lower, "2.0") || strings.Contains(lower, "2-0") || strings.Contains(lower, "gemini-2"):
+		score += 200
+	case strings.Contains(lower, "1.5") || strings.Contains(lower, "1-5"):
+		score += 100
+	}
+	// 过滤明显不适合单次文字生成探测的模型（如纯绘图、音频、实时交互流）
+	if strings.Contains(lower, "image") || strings.Contains(lower, "imagen") || strings.Contains(lower, "live") {
+		score -= 800
+	}
+	return score
 }

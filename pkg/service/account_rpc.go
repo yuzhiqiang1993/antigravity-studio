@@ -41,8 +41,13 @@ func (s *StudioService) GetAccounts() []model.AccountInfo {
 }
 
 // DebugAccountAPI 调试指定账号的白名单上游接口，仅开发者模式可用。
-func (s *StudioService) DebugAccountAPI(accountID string, endpoint string) (*model.AccountAPIDebugResult, error) {
-	return s.debugAccountAPI(accountID, endpoint)
+// targetModel 为可选的目标模型 ID（当 endpoint 为 streamGenerateContent 时生效；为空时自动选用账号实际可用模型）。
+func (s *StudioService) DebugAccountAPI(accountID string, endpoint string, targetModel ...string) (*model.AccountAPIDebugResult, error) {
+	var modelID string
+	if len(targetModel) > 0 {
+		modelID = targetModel[0]
+	}
+	return s.debugAccountAPI(accountID, endpoint, modelID)
 }
 
 // GetTopRelayBackupAccounts 返回模型或调度组的接力候选预览，不修改配置或服务绑定。

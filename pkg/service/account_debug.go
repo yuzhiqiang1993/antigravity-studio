@@ -7,7 +7,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/quota"
 )
 
-func (s *StudioService) debugAccountAPI(accountID, endpoint string) (*model.AccountAPIDebugResult, error) {
+func (s *StudioService) debugAccountAPI(accountID, endpoint, targetModel string) (*model.AccountAPIDebugResult, error) {
 	result := &model.AccountAPIDebugResult{AccountID: accountID, Endpoint: endpoint, Attempts: []model.AccountAPIDebugAttempt{}}
 	// 预期的拒绝和上游失败都走统一结果形状，避免 IPC 丢失 attempts。
 	if s.configStore == nil || !s.configStore.Get().DeveloperMode {
@@ -34,7 +34,7 @@ func (s *StudioService) debugAccountAPI(accountID, endpoint string) (*model.Acco
 			ctx = context.Background()
 		}
 		fetcher := quota.NewFetcher(s.refreshAccountTokenContext, s.clientRegistry, cloudCodeUserAgentProvider())
-		return fetcher.DebugAccountAPI(ctx, account, endpoint), nil
+		return fetcher.DebugAccountAPI(ctx, account, endpoint, targetModel), nil
 	}
 	result.Error = "未找到指定 ID 的账号"
 	return result, nil
