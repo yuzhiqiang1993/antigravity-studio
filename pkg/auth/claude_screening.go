@@ -423,10 +423,23 @@ func (s *ClaudeScreeningService) screenOne(ctx context.Context, acc model.Accoun
 		st.Status = ClaudeScreeningSuccess
 		st.CurrentAttempt = totalSteps
 		st.TotalAttempts = totalSteps
-		st.Message = fmt.Sprintf("通过 %s %d 次发信检测，确认稳定可用", models[0].DisplayName, rounds)
+		st.Message = formatClaudeScreeningSuccessMessage(models, rounds)
 		st.AssignedStatus = model.ProviderStatusAvailable
 		return st
 	})
+}
+
+func formatClaudeScreeningSuccessMessage(models []ClaudeModelOption, rounds int) string {
+	switch len(models) {
+	case 0:
+		return fmt.Sprintf("通过 %d 次发信检测，确认稳定可用", rounds)
+	case 1:
+		return fmt.Sprintf("通过 %s %d 次发信检测，确认稳定可用", models[0].DisplayName, rounds)
+	case 2:
+		return fmt.Sprintf("通过 %s / %s 共 %d 次发信检测，确认稳定可用", models[0].DisplayName, models[1].DisplayName, len(models)*rounds)
+	default:
+		return fmt.Sprintf("通过 %s 等 %d 个模型共 %d 次发信检测，确认稳定可用", models[0].DisplayName, len(models), len(models)*rounds)
+	}
 }
 
 func (s *ClaudeScreeningService) currentAttemptOf(accountID string) int {
@@ -621,8 +634,12 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 					}
 					return &RateLimitedError{Msg: fmt.Sprintf("429: 触发限流（已重试 %d 次仍受限）", claudeRateLimitRetries)}
 				case http.StatusNotFound:
-					if lastErr == nil || strings.HasPrefix(lastErr.Error(), "404") {
-						lastErr = fmt.Errorf("404: 模型未就绪 (%s)", candidateModel)
+					if lastErr == nil {
+						label := strings.TrimSpace(m.ID)
+						if label == "" {
+							label = candidateModel
+						}
+						lastErr = fmt.Errorf("404: 模型未就绪 (%s)", label)
 					}
 				case http.StatusUnauthorized:
 					lastErr = fmt.Errorf("401: Token 失效")

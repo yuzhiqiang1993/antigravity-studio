@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
 
@@ -49,6 +50,19 @@ func TestResolveAccountWakeCandidatesDynamic(t *testing.T) {
 			Roles:          []string{"agent"},
 			AgentSortOrder: &order1,
 		},
+		{
+			CatalogModelID: "gpt-4o",
+			Roles:          []string{"agent"},
+			AgentSortOrder: &order1,
+		},
+		{
+			CatalogModelID: "gemini-3.1-flash-image",
+			Roles:          []string{"image_generation"},
+		},
+		{
+			CatalogModelID: "gemini-2.5-flash-tab",
+			Roles:          []string{"tab"},
+		},
 	}
 
 	runner := newAccountWakeRunner(
@@ -70,6 +84,9 @@ func TestResolveAccountWakeCandidatesDynamic(t *testing.T) {
 		Models: []model.ModelQuotaInfo{
 			{ID: "gemini-3.8-flash-high"},
 			{ID: "gemini-3.8-pro"},
+			{ID: "gemini-3.1-flash-image"},
+			{ID: "gemini-2.5-flash-tab"},
+			{ID: "gpt-4o"},
 			{ID: "gemini-4-argon"},
 			{ID: "claude-sonnet-4-6"},
 			{ID: "claude-opus-5-5"},
@@ -224,5 +241,117 @@ func TestWakeSingleAccount(t *testing.T) {
 	}
 	if res.ArgonSkipped == nil || !*res.ArgonSkipped {
 		t.Fatalf("Argon should be skipped")
+	}
+}
+
+func TestWakeAssignedStatusAndErrorModelSync(t *testing.T) {
+	tmpDir := t.TempDir()
+	paths := store.NewAppDataPaths(tmpDir)
+	accountStore, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	acc := model.AccountInfo{
+		ID:           "acc-status",
+		GeminiStatus: model.ProviderStatusAvailable,
+		ClaudeStatus: model.ProviderStatusAvailable,
+		Profile:      model.AccountProfile{Email: "status@test.com", Tier: "PRO"},
+		Tokens:       model.OAuthTokens{AccessToken: "test-token"},
+	}
+	if err := accountStore.SaveAccount(acc); err != nil {
+		t.Fatal(err)
+	}
+	_ = accountStore.SaveQuotaSnapshot(acc.ID, model.AccountQuotaSnapshot{
+		AccountID: acc.ID,
+		Models: []model.ModelQuotaInfo{
+			{ID: "gemini-3.8-flash-high"},
+			{ID: "gemini-3.8-pro"},
+			{ID: "claude-sonnet-4-6"},
+		},
+	})
+
+	officialModels := []model.OfficialCatalogModel{
+		{CatalogModelID: "gemini-3.8-flash-high", Roles: []string{"agent"}},
+		{CatalogModelID: "gemini-3.8-pro", Roles: []string{"agent"}},
+		{CatalogModelID: "claude-sonnet-4-6", Roles: []string{"agent"}},
+	}
+
+	runner := newAccountWakeRunner(
+		accountStore,
+		nil,
+		nil,
+		func() []model.OfficialCatalogModel { return officialModels },
+		nil,
+		nil,
+	)
+
+	// 1. Gemini 500 服务端错误不应标记为 RESTRICTED；Claude 403 明确权限拒绝应标记为 RESTRICTED
+	runner.wake = func(
+		ctx context.Context,
+		account *model.AccountInfo,
+		token string,
+		candidates []string,
+		prompt string,
+		registry *network.Registry,
+	) (*auth.AccountWakeResult, error) {
+		if candidates[0] == "gemini-3.8-flash-high" {
+			return &auth.AccountWakeResult{
+				AccountID:       account.ID,
+				ModelID:         candidates[0],
+				ExecutedModelID: "gemini-3.8-pro",
+				Success:         false,
+				ErrorMessage:    "HTTP 503: upstream unavailable",
+			}, nil
+		}
+		return &auth.AccountWakeResult{
+			AccountID:       account.ID,
+			ModelID:         candidates[0],
+			ExecutedModelID: candidates[0],
+			Success:         false,
+			ErrorMessage:    "HTTP 403: PERMISSION_DENIED",
+		}, nil
+	}
+
+	res, err := runner.WakeSingle(
+		context.Background(),
+		acc.ID,
+		[]model.AccountWakeTarget{model.AccountWakeTargetGemini, model.AccountWakeTargetClaude},
+		"ping",
+	)
+	if err != nil {
+		t.Fatalf("WakeSingle failed: %v", err)
+	}
+	if res.GeminiAssignedStatus != nil {
+		t.Fatalf("expected nil GeminiAssignedStatus on HTTP 503, got %v", *res.GeminiAssignedStatus)
+	}
+	if res.GeminiModel == nil || *res.GeminiModel != "gemini-3.8-pro" {
+		t.Fatalf("expected GeminiModel=gemini-3.8-pro, got %v", res.GeminiModel)
+	}
+	if res.ClaudeAssignedStatus == nil || *res.ClaudeAssignedStatus != model.ProviderStatusRestricted {
+		t.Fatalf("expected ClaudeAssignedStatus=RESTRICTED on HTTP 403, got %v", res.ClaudeAssignedStatus)
+	}
+
+	// 2. wake 返回 error 且附带 ExecutedModelID 时，错误分支也必须同步模型名称
+	runner.wake = func(
+		ctx context.Context,
+		account *model.AccountInfo,
+		token string,
+		candidates []string,
+		prompt string,
+		registry *network.Registry,
+	) (*auth.AccountWakeResult, error) {
+		return &auth.AccountWakeResult{
+			AccountID:       account.ID,
+			ModelID:         candidates[0],
+			ExecutedModelID: "gemini-3.8-pro",
+		}, errors.New("context deadline exceeded")
+	}
+	errRes, err := runner.WakeSingle(context.Background(), acc.ID, []model.AccountWakeTarget{model.AccountWakeTargetGemini}, "ping")
+	if err != nil {
+		t.Fatalf("WakeSingle failed: %v", err)
+	}
+	if errRes.GeminiModel == nil || *errRes.GeminiModel != "gemini-3.8-pro" {
+		t.Fatalf("expected GeminiModel updated to gemini-3.8-pro on error, got %v", errRes.GeminiModel)
 	}
 }

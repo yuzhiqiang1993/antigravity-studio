@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -229,7 +230,7 @@ func TestProviderModel(ctx context.Context, provider model.Provider, modelID str
 // TestOfficialModel 真实探测官方模型连通性与延迟。
 func TestOfficialModel(ctx context.Context, account *model.AccountInfo, modelID string, client *http.Client) *model.ModelTestResult {
 	start := time.Now()
-	if account == nil || account.Tokens.AccessToken == "" {
+	if account == nil || strings.TrimSpace(account.Tokens.AccessToken) == "" {
 		return &model.ModelTestResult{
 			BindingID:  modelID,
 			Status:     "error",
@@ -239,14 +240,19 @@ func TestOfficialModel(ctx context.Context, account *model.AccountInfo, modelID 
 		}
 	}
 
-	url := "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"
-	payload := `{"metadata":{"ideType":"ANTIGRAVITY"}}`
+	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("ANTIGRAVITY_CLOUD_CODE_URL")), "/")
+	if baseURL == "" {
+		baseURL = defaultOutboundProbeBaseURL
+	}
+	userAgent := DefaultCloudCodeHostUserAgent()
 
 	if client == nil {
 		client = &http.Client{Timeout: 10 * time.Second}
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(payload))
+	loadURL := baseURL + "/v1internal:loadCodeAssist"
+	loadPayload := `{"metadata":{"ideType":"ANTIGRAVITY"}}`
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, loadURL, strings.NewReader(loadPayload))
 	if err != nil {
 		return &model.ModelTestResult{
 			BindingID:  modelID,
@@ -258,7 +264,7 @@ func TestOfficialModel(ctx context.Context, account *model.AccountInfo, modelID 
 	}
 	req.Header.Set("Authorization", "Bearer "+account.Tokens.AccessToken)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "antigravity/2.24.0")
+	req.Header.Set("User-Agent", userAgent)
 
 	resp, err := client.Do(req)
 	latency := time.Since(start).Milliseconds()
@@ -271,9 +277,25 @@ func TestOfficialModel(ctx context.Context, account *model.AccountInfo, modelID 
 			Error:      "官方网络探测失败: " + err.Error(),
 		}
 	}
-	defer resp.Body.Close()
+	loadBody, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	resp.Body.Close()
 
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		errSnippet := strings.TrimSpace(string(loadBody))
+		if len(errSnippet) > 1024 {
+			errSnippet = errSnippet[:1024]
+		}
+		return &model.ModelTestResult{
+			BindingID:  modelID,
+			Status:     "error",
+			LatencyMs:  latency,
+			StatusCode: resp.StatusCode,
+			Error:      fmt.Sprintf("官方接口返回 HTTP %d: %s", resp.StatusCode, errSnippet),
+		}
+	}
+
+	targetModel := model.NormalizeModelID(modelID)
+	if targetModel == "" {
 		return &model.ModelTestResult{
 			BindingID:  modelID,
 			Status:     "success",
@@ -283,12 +305,97 @@ func TestOfficialModel(ctx context.Context, account *model.AccountInfo, modelID 
 		}
 	}
 
-	rawErr, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	projectID := parseCloudCodeProjectID(loadBody)
+	if projectID == "" {
+		projectID = "cloudaicompanion-enterprise"
+	}
+
+	probePayload, _ := json.Marshal(map[string]any{
+		"project": projectID,
+		"model":   targetModel,
+		"request": map[string]any{
+			"model": targetModel,
+			"contents": []map[string]any{
+				{
+					"role": "user",
+					"parts": []map[string]any{
+						{"text": "ping"},
+					},
+				},
+			},
+			"generationConfig": map[string]any{
+				"candidateCount":  1,
+				"maxOutputTokens": 1,
+			},
+		},
+	})
+
+	probeReq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/v1internal:streamGenerateContent", bytes.NewReader(probePayload))
+	if err != nil {
+		return &model.ModelTestResult{
+			BindingID:  modelID,
+			Status:     "error",
+			LatencyMs:  time.Since(start).Milliseconds(),
+			StatusCode: 0,
+			Error:      err.Error(),
+		}
+	}
+	probeReq.Header.Set("Authorization", "Bearer "+account.Tokens.AccessToken)
+	probeReq.Header.Set("Content-Type", "application/json")
+	probeReq.Header.Set("Accept", "text/event-stream")
+	probeReq.Header.Set("User-Agent", userAgent)
+	probeReq.Header.Set("X-Goog-Api-Client", "antigravity-cockpit")
+
+	probeResp, err := client.Do(probeReq)
+	latency = time.Since(start).Milliseconds()
+	if err != nil {
+		return &model.ModelTestResult{
+			BindingID:  modelID,
+			Status:     "error",
+			LatencyMs:  latency,
+			StatusCode: 0,
+			Error:      fmt.Sprintf("官方模型 %s 探测失败: %s", targetModel, err.Error()),
+		}
+	}
+	defer probeResp.Body.Close()
+
+	if probeResp.StatusCode >= 200 && probeResp.StatusCode < 300 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(probeResp.Body, 4096))
+		return &model.ModelTestResult{
+			BindingID:  modelID,
+			Status:     "success",
+			LatencyMs:  time.Since(start).Milliseconds(),
+			StatusCode: probeResp.StatusCode,
+			Message:    fmt.Sprintf("官方模型 %s 连通正常", targetModel),
+		}
+	}
+
+	rawErr, _ := io.ReadAll(io.LimitReader(probeResp.Body, 1024))
 	return &model.ModelTestResult{
 		BindingID:  modelID,
 		Status:     "error",
 		LatencyMs:  latency,
-		StatusCode: resp.StatusCode,
-		Error:      fmt.Sprintf("官方接口返回 HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(rawErr))),
+		StatusCode: probeResp.StatusCode,
+		Error:      fmt.Sprintf("官方模型 %s 返回 HTTP %d: %s", targetModel, probeResp.StatusCode, strings.TrimSpace(string(rawErr))),
 	}
+}
+
+func parseCloudCodeProjectID(body []byte) string {
+	var root struct {
+		Project json.RawMessage `json:"cloudaicompanionProject"`
+	}
+	if err := json.Unmarshal(body, &root); err != nil || len(root.Project) == 0 {
+		return ""
+	}
+	var project string
+	if json.Unmarshal(root.Project, &project) == nil && strings.TrimSpace(project) != "" {
+		return strings.TrimSpace(project)
+	}
+	var obj struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(root.Project, &obj) == nil {
+		return strings.TrimSpace(obj.ID)
+	}
+	return ""
 }

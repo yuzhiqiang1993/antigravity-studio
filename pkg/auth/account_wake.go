@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +40,13 @@ type AccountWakeResult struct {
 	ExecutedModelID string `json:"executed_model_id"`
 }
 
+func wakeCloudCodeBaseURL() string {
+	if custom := strings.TrimRight(strings.TrimSpace(os.Getenv("ANTIGRAVITY_CLOUD_CODE_URL")), "/"); custom != "" {
+		return custom
+	}
+	return defaultCloudCodeBaseURL
+}
+
 // ResolveCloudCodeProjectID 解析该账号关联的 CloudCode 项目标识
 func ResolveCloudCodeProjectID(email, token string) string {
 	return ResolveCloudCodeProjectIDWithClient(context.Background(), email, token, nil)
@@ -46,7 +54,9 @@ func ResolveCloudCodeProjectID(email, token string) string {
 
 // ResolveCloudCodeProjectIDWithClient 使用指定 HTTP 客户端与 Context 解析 CloudCode 项目标识
 func ResolveCloudCodeProjectIDWithClient(ctx context.Context, email, token string, client *http.Client) string {
-	if val, ok := cachedProjectIDs.Load(email); ok {
+	baseURL := wakeCloudCodeBaseURL()
+	cacheKey := baseURL + "|" + email
+	if val, ok := cachedProjectIDs.Load(cacheKey); ok {
 		if s, ok := val.(string); ok && s != "" {
 			return s
 		}
@@ -56,7 +66,7 @@ func ResolveCloudCodeProjectIDWithClient(ctx context.Context, email, token strin
 		client = &http.Client{Timeout: 5 * time.Second}
 	}
 	reqBody := []byte(`{"metadata":{"ideType":"ANTIGRAVITY"}}`)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, defaultCloudCodeBaseURL+"/v1internal:loadCodeAssist", bytes.NewReader(reqBody))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/v1internal:loadCodeAssist", bytes.NewReader(reqBody))
 	if err != nil {
 		return defaultEnterpriseProjID
 	}
@@ -75,7 +85,7 @@ func ResolveCloudCodeProjectIDWithClient(ctx context.Context, email, token strin
 			Project string `json:"cloudaicompanionProject"`
 		}
 		if err := json.NewDecoder(resp.Body).Decode(&root); err == nil && root.Project != "" {
-			cachedProjectIDs.Store(email, root.Project)
+			cachedProjectIDs.Store(cacheKey, root.Project)
 			return root.Project
 		}
 	}
@@ -138,15 +148,43 @@ func WakeAccountWithCandidatesContext(ctx context.Context, account *model.Accoun
 
 	// 1. 解析/读取项目 ID（复用账号专属客户端）
 	projectID := ResolveCloudCodeProjectIDWithClient(ctx, account.Profile.Email, token, client)
+	baseURL := wakeCloudCodeBaseURL()
 
-	var lastErr string
-	isRateLimit := false
+	type wakeAttemptFailure struct {
+		modelID     string
+		errMsg      string
+		isRateLimit bool
+	}
+	var chosenFailure *wakeAttemptFailure
+	recordFailure := func(modelID, errMsg string, rateLimited bool) {
+		// 若前序候选已命中 429 限流而回退候选非 429（如无权限 403 / 404），
+		// 保留 429 尝试的模型、报错和限流标记，确保 ExecutedModelID、ErrorMessage 与 IsRateLimited 始终同源。
+		if chosenFailure != nil && chosenFailure.isRateLimit && !rateLimited {
+			return
+		}
+		chosenFailure = &wakeAttemptFailure{
+			modelID:     modelID,
+			errMsg:      errMsg,
+			isRateLimit: rateLimited,
+		}
+	}
 
 	startTime := time.Now()
 
 	for _, cand := range uniqueCandidates {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			execModel := cand
+			if chosenFailure != nil && chosenFailure.modelID != "" {
+				execModel = chosenFailure.modelID
+			}
+			return &AccountWakeResult{
+				AccountID:       account.ID,
+				Email:           account.Profile.Email,
+				ModelID:         uniqueCandidates[0],
+				LatencyMs:       time.Since(startTime).Milliseconds(),
+				ErrorMessage:    err.Error(),
+				ExecutedModelID: execModel,
+			}, err
 		}
 
 		payload := map[string]any{
@@ -172,11 +210,11 @@ func WakeAccountWithCandidatesContext(ctx context.Context, account *model.Accoun
 		req, err := http.NewRequestWithContext(
 			ctx,
 			http.MethodPost,
-			defaultCloudCodeBaseURL+"/v1internal:streamGenerateContent",
+			baseURL+"/v1internal:streamGenerateContent",
 			bytes.NewReader(bodyBytes),
 		)
 		if err != nil {
-			lastErr = err.Error()
+			recordFailure(cand, err.Error(), false)
 			continue
 		}
 
@@ -188,7 +226,17 @@ func WakeAccountWithCandidatesContext(ctx context.Context, account *model.Accoun
 
 		resp, err := client.Do(req)
 		if err != nil {
-			lastErr = err.Error()
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return &AccountWakeResult{
+					AccountID:       account.ID,
+					Email:           account.Profile.Email,
+					ModelID:         uniqueCandidates[0],
+					LatencyMs:       time.Since(startTime).Milliseconds(),
+					ErrorMessage:    ctxErr.Error(),
+					ExecutedModelID: cand,
+				}, ctxErr
+			}
+			recordFailure(cand, err.Error(), false)
 			continue
 		}
 
@@ -196,11 +244,20 @@ func WakeAccountWithCandidatesContext(ctx context.Context, account *model.Accoun
 		// 避免长输出场景被客户端超时截断，也避免无谓等待整段生成。
 		respBody, readErr := readWakeStreamContext(ctx, resp.Body)
 		resp.Body.Close()
-		if resp.StatusCode == http.StatusTooManyRequests {
-			isRateLimit = true
-		}
+		rateLimited := resp.StatusCode == http.StatusTooManyRequests
 		if readErr != nil {
-			lastErr = fmt.Sprintf("HTTP %d: 读取唤醒响应失败: %v", resp.StatusCode, readErr)
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return &AccountWakeResult{
+					AccountID:       account.ID,
+					Email:           account.Profile.Email,
+					ModelID:         uniqueCandidates[0],
+					LatencyMs:       time.Since(startTime).Milliseconds(),
+					ErrorMessage:    ctxErr.Error(),
+					IsRateLimited:   rateLimited,
+					ExecutedModelID: cand,
+				}, ctxErr
+			}
+			recordFailure(cand, fmt.Sprintf("HTTP %d: 读取唤醒响应失败: %v", resp.StatusCode, readErr), rateLimited)
 			continue
 		}
 
@@ -222,11 +279,20 @@ func WakeAccountWithCandidatesContext(ctx context.Context, account *model.Accoun
 			}, nil
 		}
 
-		if resp.StatusCode == http.StatusTooManyRequests {
-			lastErr = fmt.Sprintf("429 Too Many Requests (模型 %s 限流)", cand)
+		if rateLimited {
+			recordFailure(cand, fmt.Sprintf("429 Too Many Requests (模型 %s 限流)", cand), true)
 		} else {
-			lastErr = fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(respBody))
+			recordFailure(cand, fmt.Sprintf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody))), false)
 		}
+	}
+
+	execModel := uniqueCandidates[len(uniqueCandidates)-1]
+	var lastErr string
+	isRateLimit := false
+	if chosenFailure != nil {
+		execModel = chosenFailure.modelID
+		lastErr = chosenFailure.errMsg
+		isRateLimit = chosenFailure.isRateLimit
 	}
 
 	return &AccountWakeResult{
@@ -237,7 +303,7 @@ func WakeAccountWithCandidatesContext(ctx context.Context, account *model.Accoun
 		LatencyMs:       time.Since(startTime).Milliseconds(),
 		ErrorMessage:    lastErr,
 		IsRateLimited:   isRateLimit,
-		ExecutedModelID: uniqueCandidates[len(uniqueCandidates)-1],
+		ExecutedModelID: execModel,
 	}, nil
 }
 
