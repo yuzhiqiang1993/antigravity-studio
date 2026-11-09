@@ -81,14 +81,20 @@ func (s *StudioService) OpenExternalURL(target string) error {
 }
 
 var (
-	showWindowHookForMain func()
-	hideWindowHookForMain func()
+	showWindowHookForMain      func()
+	hideWindowHookForMain      func()
+	lightweightModeHookForMain func(enabled bool)
 )
 
 // SetWindowHooksForMain 由桌面组合根注入主窗口显隐控制逻辑（同步维护可见性标志、GC 档位与托盘浮窗收起）。
 func SetWindowHooksForMain(onShow, onHide func()) {
 	showWindowHookForMain = onShow
 	hideWindowHookForMain = onHide
+}
+
+// SetLightweightModeHookForMain 由桌面主入口注入轻量模式切换钩子。
+func SetLightweightModeHookForMain(fn func(enabled bool)) {
+	lightweightModeHookForMain = fn
 }
 
 // ShowWindow 呼出并聚焦主窗口
@@ -262,6 +268,7 @@ var ErrConfigConflict = errors.New("configuration changed; reload before saving"
 func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 	relayChanged := false
 	previousOutbound := s.configStore.Get().OutboundProxy
+	previousLightweight := s.configStore.Get().LightweightMode
 	if _, err := s.updateConfig(func(current *model.AppConfig) error {
 		if cfg.ConfigRevision != current.ConfigRevision {
 			return fmt.Errorf("%w (配置已更新，请重新加载后再保存)", ErrConfigConflict)
@@ -288,6 +295,9 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 		// 出站代理目标切换后旧 Transport 仍持有指向旧代理的空闲连接，必须整体替换。
 		s.clientRegistry.InvalidateGlobalPool()
 	}
+	if previousLightweight != s.configStore.Get().LightweightMode && lightweightModeHookForMain != nil {
+		lightweightModeHookForMain(s.configStore.Get().LightweightMode)
+	}
 	if s.quotaPoller != nil {
 		s.quotaPoller.Wake()
 	}
@@ -301,6 +311,24 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 // UpdateAppConfig 规范别名
 func (s *StudioService) UpdateAppConfig(cfg model.AppConfig) error {
 	return s.SaveConfig(cfg)
+}
+
+// SetLightweightMode 切换轻量模式并持久化配置，同步通知桌面宿主销毁或恢复主窗口。
+func (s *StudioService) SetLightweightMode(enabled bool) error {
+	prev := false
+	if s.configStore != nil {
+		prev = s.configStore.Get().LightweightMode
+	}
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.LightweightMode = enabled
+		return nil
+	}); err != nil {
+		return err
+	}
+	if (prev != enabled || enabled) && lightweightModeHookForMain != nil {
+		lightweightModeHookForMain(enabled)
+	}
+	return nil
 }
 
 // SetActivityAutoScroll 持久化日志页自动滚动开关

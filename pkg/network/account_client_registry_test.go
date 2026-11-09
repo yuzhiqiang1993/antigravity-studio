@@ -350,3 +350,43 @@ func TestTransportsEnableHTTP2PingHealthCheck(t *testing.T) {
 			scopedTr.HTTP2, ScopedGatewayPingInterval, ScopedGatewayPingTimeout)
 	}
 }
+
+func TestRegistryCloseIdleConnections(t *testing.T) {
+	// 验证 nil 安全
+	(*Registry)(nil).CloseIdleConnections()
+
+	registry := NewRegistry()
+	defer registry.CloseAll()
+
+	scopedAcc := &model.AccountInfo{
+		ID: "scoped-account",
+		ProxyConfig: &model.AccountProxyConfig{
+			Enabled:  true,
+			Protocol: model.OutboundProxyProtocolHTTP,
+			Host:     "127.0.0.1",
+			Port:     8080,
+		},
+	}
+
+	client := registry.GetGatewayClient(scopedAcc)
+	if client == nil {
+		t.Fatal("expected non-nil gateway client")
+	}
+
+	if count := registry.ActiveScopedTransportCount(); count != 1 {
+		t.Fatalf("expected 1 active scoped transport, got %d", count)
+	}
+
+	// 幂等调用 CloseIdleConnections，不应清空注册表或删除 Transport
+	registry.CloseIdleConnections()
+	registry.CloseIdleConnections()
+
+	if count := registry.ActiveScopedTransportCount(); count != 1 {
+		t.Fatalf("expected active scoped transport count to remain 1, got %d", count)
+	}
+
+	clientAfter := registry.GetGatewayClient(scopedAcc)
+	if clientAfter != client {
+		t.Fatal("expected GetGatewayClient to return the same client instance after closing idle connections")
+	}
+}

@@ -127,6 +127,25 @@ func (r *UsageRepository) SetDB(db *sql.DB) {
 	r.sharedDB = db
 }
 
+// TrimMemory 清空内存中的全量解析条目与聚合查询缓存，保留磁盘增量扫描游标（scannedMtimes / diskCacheFileInfo）。
+func (r *UsageRepository) TrimMemory() {
+	if r == nil {
+		return
+	}
+	r.queryMu.Lock()
+	defer r.queryMu.Unlock()
+	if r.query.closed {
+		return
+	}
+	r.stopUsageCleanupLocked()
+	r.clearUsageQueriesLocked()
+	r.query.rawUsed = time.Time{}
+	r.query.used = time.Time{}
+	r.mu.Lock()
+	r.cachedEntries = nil
+	r.mu.Unlock()
+}
+
 func (r *UsageRepository) Close() error {
 	r.queryMu.Lock()
 	defer r.queryMu.Unlock()

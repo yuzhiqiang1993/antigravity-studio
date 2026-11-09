@@ -386,6 +386,28 @@ func (r *Registry) UnregisterProxyClient(cfg model.AccountProxyConfig) {
 	r.removeKey(CacheKey(cfg))
 }
 
+// CloseIdleConnections 关闭全局及专有连接池的所有空闲连接，保持实例与连接池配置供后续请求复用。
+func (r *Registry) CloseIdleConnections() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	var list []*http.Transport
+	if r.globalTransport != nil {
+		list = append(list, r.globalTransport)
+	}
+	for _, t := range r.transports {
+		if t != nil {
+			list = append(list, t)
+		}
+	}
+	r.mu.Unlock()
+
+	for _, t := range list {
+		t.CloseIdleConnections()
+	}
+}
+
 // CloseAll 释放全部专有资源。
 func (r *Registry) CloseAll() {
 	r.mu.Lock()

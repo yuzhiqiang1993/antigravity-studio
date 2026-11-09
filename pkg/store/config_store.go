@@ -105,6 +105,7 @@ func DefaultAppConfig() model.AppConfig {
 			IsMaximized: false,
 		},
 		DesktopNotificationsEnabled: true,
+		LightweightMode:             false,
 		SubagentModelPolicy: model.SubagentModelPolicy{
 			Mode: model.SubagentModelModeOfficialDefault,
 		},
