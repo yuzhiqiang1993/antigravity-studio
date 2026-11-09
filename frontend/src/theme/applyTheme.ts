@@ -92,7 +92,11 @@ export function applyTheme(mode: 'system' | 'light' | 'dark', paletteId: string)
   // 深色取 primary（保留色相，且各色板在深色底上均 ≥4.7:1）。
   root.style.setProperty('--studio-text-accent', isDark ? scheme.primary : scheme.onPrimaryContainer);
 
-  if (isMyGo()) {
+  const isTrayPopover =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('tray') === '1';
+
+  if (isMyGo() && !isTrayPopover) {
     void StudioApi.setWindowBackgroundColor(scheme.surface).catch((error) => {
       console.warn('[Theme] Failed to sync window background:', error);
     });
