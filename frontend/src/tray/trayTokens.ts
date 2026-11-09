@@ -21,6 +21,7 @@ export interface TrayCopy {
   header: {
     inFlight: (n: number) => string;
     offline: string;
+    gatewayTooltip: (port: number, inFlight: number) => string;
     refreshTitle: string;
     openSettingsTitle: string;
     mainViewSwitchAria: string;
@@ -53,6 +54,7 @@ export interface TrayCopy {
     fiveHourPrefix: string;
     weeklyPrefix: string;
     argonPrefix: string;
+    strategyNoteToggle: string;
     recentLogsTitle: string;
     filterAll: (n: number) => string;
     filterErrors: (n: number) => string;
@@ -67,6 +69,12 @@ export interface TrayCopy {
     forbidden403: string;
     pendingFetch: string;
     fetchError: string;
+    detailHost: string;
+    detailServing: string;
+    detailRequested: string;
+    detailResponse: string;
+    detailTokens: string;
+    detailDuration: string;
   };
   footer: {
     lightweightMode: string;
@@ -145,6 +153,8 @@ const ZH_COPY: TrayCopy = {
   header: {
     inFlight: (n) => `处理中 ${n}`,
     offline: '离线',
+    gatewayTooltip: (port, inFlight) =>
+      `Antigravity 本地网关 :${port}${inFlight > 0 ? ` · 当前 ${inFlight} 个请求处理中` : ' · 运行中'}`,
     refreshTitle: '刷新',
     openSettingsTitle: '打开主窗口',
     mainViewSwitchAria: '切换视图',
@@ -177,6 +187,7 @@ const ZH_COPY: TrayCopy = {
     fiveHourPrefix: '5h',
     weeklyPrefix: '周',
     argonPrefix: 'Argon',
+    strategyNoteToggle: '点击切换策略说明',
     recentLogsTitle: '最近调度记录',
     filterAll: (n) => `全部 (${n})`,
     filterErrors: (n) => `异常 (${n})`,
@@ -191,6 +202,12 @@ const ZH_COPY: TrayCopy = {
     forbidden403: '403 受限',
     pendingFetch: '额度待确认',
     fetchError: '拉取异常',
+    detailHost: '宿主账号',
+    detailServing: '调度账号',
+    detailRequested: '请求模型',
+    detailResponse: '实际响应',
+    detailTokens: '消耗 Token',
+    detailDuration: '响应耗时',
   },
   footer: {
     lightweightMode: '轻量模式',
@@ -220,6 +237,8 @@ const EN_COPY: TrayCopy = {
   header: {
     inFlight: (n) => `${n} active`,
     offline: 'Offline',
+    gatewayTooltip: (port, inFlight) =>
+      `Antigravity Gateway :${port}${inFlight > 0 ? ` · ${inFlight} active request(s)` : ' · Online'}`,
     refreshTitle: 'Refresh',
     openSettingsTitle: 'Open Studio',
     mainViewSwitchAria: 'Switch view',
@@ -252,6 +271,7 @@ const EN_COPY: TrayCopy = {
     fiveHourPrefix: '5h',
     weeklyPrefix: 'Wk',
     argonPrefix: 'Argon',
+    strategyNoteToggle: 'Click to toggle strategy note',
     recentLogsTitle: 'Recent Dispatches',
     filterAll: (n) => `All (${n})`,
     filterErrors: (n) => `Errors (${n})`,
@@ -266,6 +286,12 @@ const EN_COPY: TrayCopy = {
     forbidden403: '403 Restricted',
     pendingFetch: 'Quota unconfirmed',
     fetchError: 'Fetch error',
+    detailHost: 'Host Account',
+    detailServing: 'Serving Account',
+    detailRequested: 'Requested Model',
+    detailResponse: 'Response Model',
+    detailTokens: 'Tokens',
+    detailDuration: 'Duration',
   },
   footer: {
     lightweightMode: 'Lightweight Mode',
