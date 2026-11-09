@@ -488,7 +488,7 @@ export interface AccountAnomaly {
   verificationUrl?: string | null;
 }
 
-const VALIDATION_FIELD_RE = /"?validation_?url"?\s*:\s*"(https?:\/\/[^"]+)"/i;
+const VALIDATION_FIELD_RE = /"?(?:validation_?url|appeal_?url)"?\s*:\s*"(https?:\/\/[^"]+)"/i;
 const ACCOUNTS_URL_RE = /https?:\/\/accounts\.google\.com\/[^\s"'<>]+/i;
 
 function findValidationUrlInJson(node: unknown): string | null {
@@ -504,7 +504,7 @@ function findValidationUrlInJson(node: unknown): string | null {
     const obj = node as Record<string, unknown>;
     for (const [key, value] of Object.entries(obj)) {
       const lower = key.toLowerCase();
-      if (lower === 'validation_url' || lower === 'validationurl' || lower === 'verify_url') {
+      if (lower === 'validation_url' || lower === 'validationurl' || lower === 'verify_url' || lower === 'appeal_url' || lower === 'appealurl') {
         const url = typeof value === 'string' ? value.trim() : '';
         if (url.startsWith('http')) {
           return url.replace(/\\u0026/g, '&').replace(/\\\//g, '/');
@@ -598,6 +598,18 @@ export function resolveAccountAnomaly(
       title: s.accountsAnomalyExpiredTitle,
       rawError: errorMsg,
       suggestion: s.accountsAnomalyExpiredSuggestion,
+    };
+  }
+
+  // 1.5 违反服务条款 / 账号或服务已被封禁 (ToS Violation / Suspended)
+  const isToSViolation = /tos_violation|terms of service|violation of terms|service has been disabled|account has been suspended|project has been suspended/i.test(credentialFailureMessage);
+  if (account.status === 'ERROR' && isToSViolation) {
+    return {
+      badgeLabel: s.accountsBadgeRestricted || '服务封禁',
+      title: s.accountsAnomalyRestrictedTitle || '账号服务已被 Google 封禁',
+      rawError: credentialFailureMessage,
+      suggestion: '该账号因违反服务条款 (ToS) 或 GCP 项目被暂停，已无法调用模型生成。建议提交官方申诉或更换其他可用账号。',
+      verificationUrl: extractVerificationUrl(credentialFailureMessage) || 'https://forms.gle/hGzM9MEUv2azZsrb9',
     };
   }
 

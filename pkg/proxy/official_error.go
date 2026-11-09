@@ -1,7 +1,6 @@
 package proxy
 
 import (
-	"encoding/json"
 	"io"
 	"strings"
 	"unicode"
@@ -42,12 +41,8 @@ func (c *officialErrorCapture) message() string {
 	if !c.complete || c.overflow || !utf8.Valid(c.body) {
 		return ""
 	}
-	var payload struct {
-		Error struct {
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if json.Unmarshal(c.body, &payload) != nil {
+	payload, ok := parseOfficialErrorPayload(c.body)
+	if !ok || payload.Error.Message == "" {
 		return ""
 	}
 	message := strings.TrimSpace(strings.Map(func(r rune) rune {

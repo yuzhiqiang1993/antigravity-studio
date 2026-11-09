@@ -26,6 +26,9 @@ func TestRelayFailureEvidenceAndBodyReplay(t *testing.T) {
 		{"weekly message", `{"error":{"message":"Weekly quota exhausted"}}`, "quota_exhausted", 429},
 		{"model denied", `{"error":{"message":"model not enabled"}}`, "", 403},
 		{"revoked", `{"error":{"details":[{"reason":"CREDENTIALS_REVOKED"}]}}`, "account_unavailable", 401},
+		{"tos violation array", `[{"error":{"code":403,"message":"This service has been disabled in this account for violation of Terms of Service.","details":[{"reason":"TOS_VIOLATION"}]}}]`, "account_unavailable", 403},
+		{"project suspended", `{"error":{"code":403,"message":"Project has been suspended.","details":[{"reason":"PROJECT_SUSPENDED"}]}}`, "account_unavailable", 403},
+		{"service disabled message", `{"error":{"code":403,"message":"service has been disabled in this account"}}`, "account_unavailable", 403},
 		{"unstructured", `weekly quota exhausted`, "", 429},
 		{"oversized", strings.Repeat("x", 100000), "", 429},
 	} {

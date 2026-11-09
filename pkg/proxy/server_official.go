@@ -662,11 +662,18 @@ retryLoop:
 
 		if resp.StatusCode >= 400 {
 			kind := ""
+			errMsg := ""
 			if finalAttempt != nil {
-				kind = relayFailureKind(resp)
+				kind, errMsg = inspectRelayResponse(resp)
 			}
 			finalAttempt.Complete(&model.RelayResult{StatusCode: resp.StatusCode,
 				DurationMs: time.Since(attemptStart).Milliseconds(), FailureKind: kind})
+			if kind == "account_unavailable" && finalAccount != nil && s.accountStore != nil {
+				if strings.TrimSpace(errMsg) == "" {
+					errMsg = "账号服务已被封禁或暂停使用 (ToS Violation / Account Suspended)"
+				}
+				_ = s.accountStore.MarkAccountStatus(finalAccount.ID, model.AccountStatusError, &errMsg)
+			}
 			if isAiChat && resp.StatusCode == http.StatusTooManyRequests && finalAccount != nil {
 				s.triggerQuotaRefreshOn429(finalAccount.ID, modelID, attemptStart)
 			}

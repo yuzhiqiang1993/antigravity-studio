@@ -3,6 +3,7 @@ package quota
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -234,5 +235,46 @@ func TestPreserveAuthoritativeTierEvidenceKeepsProOnTransientMissingPaidTier(t *
 	preserveAuthoritativeTierEvidence(downgraded, existing)
 	if downgraded.Tier != model.TierFree || downgraded.IsPro || downgraded.PaidTierID != "free-tier" {
 		t.Fatalf("explicit downgrade must remain FREE, got %+v", downgraded)
+	}
+}
+
+func TestExecuteQuotaFetchIdentifiesToSViolationProbe(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1internal:loadCodeAssist":
+			_, _ = w.Write([]byte(`{"currentTier":{"id":"free-tier","name":"Antigravity"},"paidTier":{"id":"g1-pro-tier","name":"Google AI Pro"},"cloudaicompanionProject":"aicode-consumers"}`))
+		case "/v1internal:retrieveUserQuotaSummary":
+			_, _ = w.Write([]byte(`{"quotaSummary":{"groups":{"gemini":{"buckets":[{"window":"5h","remainingFraction":1.0}]}}}}`))
+		case "/v1internal:fetchAvailableModels":
+			_, _ = w.Write([]byte(`{"models":{"gemini-2.5-flash":{"displayName":"Gemini Flash"}}}`))
+		case "/v1internal:streamGenerateContent":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`[{"error":{"code":403,"message":"This service has been disabled in this account for violation of Terms of Service.","details":[{"reason":"TOS_VIOLATION"}]}}]`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	t.Setenv(envCloudCodeURL, server.URL)
+
+	fetcher := NewFetcher(nil, nil)
+	snapshot, err := fetcher.FetchAccountQuota(model.AccountInfo{
+		ID:     "acc-tos",
+		Tokens: model.OAuthTokens{AccessToken: "token"},
+	})
+	if err != nil {
+		t.Fatalf("FetchAccountQuota should not return hard transport error on probe forbidden, got: %v", err)
+	}
+	if !snapshot.IsForbidden {
+		t.Fatalf("expected snapshot.IsForbidden=true, got false")
+	}
+	if snapshot.ErrorMessage == nil || !strings.Contains(*snapshot.ErrorMessage, "TOS_VIOLATION") {
+		t.Fatalf("expected ErrorMessage to contain TOS_VIOLATION, got: %v", snapshot.ErrorMessage)
+	}
+	if len(snapshot.Models) != 0 || len(snapshot.Groups) != 0 {
+		t.Fatalf("expected cleared models and groups on forbidden snapshot, got models=%d groups=%d", len(snapshot.Models), len(snapshot.Groups))
+	}
+	if !snapshot.IsPro || snapshot.PaidTierID != "g1-pro-tier" {
+		t.Fatalf("expected preserved tier evidence, got isPro=%v paidTierId=%q", snapshot.IsPro, snapshot.PaidTierID)
 	}
 }

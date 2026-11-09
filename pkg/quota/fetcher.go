@@ -388,6 +388,37 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 		return nil, fmt.Errorf("拉取账号配额失败: %w", lastErr)
 	}
 
+	// ===== 阶段 4：探测底层 GCP 与推理服务可用性（识别 ToS 封禁与服务挂起） =====
+	probeModel := selectProbeModel(modelQuotas)
+	for _, host := range cloudCodeHosts() {
+		probeCtx, probeCancel := context.WithTimeout(ctx, 6*time.Second)
+		body, status, err := f.probeAccountInference(probeCtx, client, host, token, projectID, probeModel)
+		probeCancel()
+		if err == nil && IsFatalAccountProbeError(body, status) {
+			raw := formatRawErrorResponse(body)
+			snapshot := &model.AccountQuotaSnapshot{
+				AccountID:      account.ID,
+				Email:          account.Profile.Email,
+				FetchedAt:      time.Now().UnixMilli(),
+				TierName:       tierName,
+				Tier:           detectedTier,
+				IsPro:          isPro,
+				ProChannelTier: proChannelTierOf(isPro),
+				AICredits:      aiCredits,
+				Models:         []model.ModelQuotaInfo{},
+				Groups:         []model.QuotaGroup{},
+				IsForbidden:    true,
+				IsError:        false,
+				ErrorMessage:   &raw,
+			}
+			applyTierEvidence(snapshot, lead)
+			return snapshot, nil
+		}
+		if status == http.StatusOK {
+			break
+		}
+	}
+
 	if len(quotaGroups) == 0 {
 		log.Printf("[Quota] retrieveUserQuotaSummary: no parsed summary buckets; retaining %d model quota slots without complete summary evidence", len(modelQuotas))
 	}
@@ -497,4 +528,79 @@ func jsonString(s string) string {
 		return `""`
 	}
 	return string(b)
+}
+
+// probeAccountInference 执行一次 1-token 极简推理探测。
+//
+// 只要上游返回 HTTP 200，说明 GCP 与推理服务可用，立即关闭连接提前返回；
+// 若上游返回 403/400 等错误，则读取完整错误报文以供判定是否为 ToS 封禁。
+func (f *Fetcher) probeAccountInference(ctx context.Context, client *http.Client, host, token, projectID, modelID string) (string, int, error) {
+	payload := fmt.Sprintf(`{"project":%s,"model":%s,"request":{"model":%s,"contents":[{"role":"user","parts":[{"text":"ping"}]}],"generationConfig":{"maxOutputTokens":1}}}`,
+		jsonString(projectID), jsonString(modelID), jsonString(modelID))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, host+"/v1internal:streamGenerateContent", bytes.NewBufferString(payload))
+	if err != nil {
+		return "", 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("User-Agent", cloudCodeUserAgent(f.userAgentProvider))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", 0, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode == http.StatusOK {
+		return "", resp.StatusCode, nil
+	}
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxQuotaResponseBytes+1))
+	if err != nil {
+		return "", resp.StatusCode, err
+	}
+	return string(data), resp.StatusCode, nil
+}
+
+// IsFatalAccountProbeError 判定探针返回的响应是否属于账号级封号/禁用（如 ToS Violation / Project Suspended）。
+func IsFatalAccountProbeError(body string, statusCode int) bool {
+	if statusCode != http.StatusForbidden && statusCode != http.StatusBadRequest {
+		return false
+	}
+	lower := strings.ToLower(body)
+	fatalMarkers := []string{
+		"tos_violation",
+		"terms of service",
+		"service has been disabled",
+		"project_suspended",
+		"consumer_suspended",
+		"service_disabled",
+		"billing_disabled",
+		"account has been suspended",
+		"account_disabled",
+		"account_banned",
+	}
+	for _, marker := range fatalMarkers {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// selectProbeModel 从抓取到的模型列表中挑选一个轻量 Flash 模型作为探针。
+func selectProbeModel(modelQuotas []model.ModelQuotaInfo) string {
+	for _, m := range modelQuotas {
+		id := strings.ToLower(m.ID)
+		if strings.Contains(id, "flash") && !m.Disabled {
+			return m.ID
+		}
+	}
+	for _, m := range modelQuotas {
+		if !m.Disabled && m.ID != "" {
+			return m.ID
+		}
+	}
+	return "gemini-2.5-flash"
 }
