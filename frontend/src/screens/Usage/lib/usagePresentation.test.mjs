@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { UsageStatsController, usageQueryKey, resolveUsageDisplayState } from './usageStatsController.ts';
+import {
+  UsageStatsController,
+  usageQueryKey,
+  resolveUsageDisplayState,
+  toggleMultiFilterItem,
+  toggleMultiFilterBatch,
+} from './usageStatsController.ts';
 import { usageCostLabel, formatUsdAmount, formatUsageAxisLabel } from './usageNumberFormatter.ts';
 import { downsampleBuckets, prepareUsageTrendBuckets } from './chartGeometry.ts';
 import { zhCN } from '../../../i18n/zh_CN.ts';
@@ -347,6 +353,21 @@ test('Usage keys include full custom bounds, follow-now, sorted sources, model, 
   const now = new Date(2026, 9, 23, 12);
   const key = usageQueryKey(q, now);
   assert.equal(key, usageQueryKey({ ...q, filter: { ...q.filter, sources: ['cli', 'ide', 'cli'] } }, now));
+  assert.equal(key, usageQueryKey({ ...q, filter: { sources: ['ide', 'cli'], models: [' A '] } }, now));
+  const multiModelKey = usageQueryKey({ ...q, filter: { sources: ['ide'], models: ['gemini-4-argon-c', 'Gemini-4-Argon'] } }, now);
+  assert.equal(multiModelKey, usageQueryKey({ ...q, filter: { sources: ['ide'], models: ['gemini-4-argon', 'GEMINI-4-ARGON-C', 'gemini-4-argon'] } }, now));
+  assert.equal(
+    usageQueryKey(query('today', null), now),
+    usageQueryKey(query('today', { sources: ['all'], models: ['all'] }), now)
+  );
+  assert.deepEqual(toggleMultiFilterItem(['all'], 'm1'), ['m1']);
+  assert.deepEqual(toggleMultiFilterItem(['m1'], 'm2'), ['m1', 'm2']);
+  assert.deepEqual(toggleMultiFilterItem(['m1', 'm2'], 'm1'), ['m2']);
+  assert.deepEqual(toggleMultiFilterItem(['m2'], 'm2'), ['all']);
+  assert.deepEqual(toggleMultiFilterBatch(['all'], ['a', 'b']), ['a', 'b']);
+  assert.deepEqual(toggleMultiFilterBatch(['c'], ['a', 'b']), ['c', 'a', 'b']);
+  assert.deepEqual(toggleMultiFilterBatch(['c', 'a', 'b'], ['a', 'b']), ['c']);
+  assert.deepEqual(toggleMultiFilterBatch(['a', 'b'], ['a', 'b']), ['all']);
   for (const [field, value] of Object.entries({ start_date: '2026-01-02', end_date: '2026-01-03', start_time: '01:01', end_time: '02:01', follow_now: true })) {
     assert.notEqual(key, usageQueryKey({ ...q, custom: { ...custom, [field]: value } }, now), field);
   }

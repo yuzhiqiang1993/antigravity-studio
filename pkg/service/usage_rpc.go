@@ -78,8 +78,7 @@ func (s *StudioService) pruneActivityLogsNowContext(ctx context.Context) {
 // GetUsageStats 聚合指定时间跨度的用量统计实体。
 //
 // timeRange 为 "custom" 时必须提供 customRange，否则按无效区间返回零值统计。
-// filters 为 nil 表示不做来源/模型筛选；1:1 对齐 Kotlin UsageRepository 的
-// selectedSources / selectedModel 聚合输入。
+// filters 为 nil 表示不做来源/模型筛选；支持 sources / models 多选集合过滤（兼容单值 model）。
 // 1:1 对齐 Kotlin `UsageTimeUtils` 的 TimeBounds 解析语义。
 func (s *StudioService) GetUsageStats(timeRange string, customRange *model.CustomDateRange, filters *model.UsageFilter) (*model.UsageStats, error) {
 	return s.queryUsageStats(timeRange, customRange, filters, false)

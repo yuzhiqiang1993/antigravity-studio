@@ -6,6 +6,46 @@ export interface UsageQuery {
   filter: UsageFilter | null;
 }
 
+export function normalizeUsageFilterValues(
+  items?: readonly string[] | null,
+  single?: string | null
+): string[] {
+  const merged: string[] = [];
+  if (single) merged.push(single);
+  if (items) merged.push(...items);
+  const cleaned: string[] = [];
+  for (const raw of merged) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (trimmed.toLowerCase() === 'all') return [];
+    cleaned.push(trimmed.toLowerCase());
+  }
+  return [...new Set(cleaned)].sort();
+}
+
+export function toggleMultiFilterItem(prev: readonly string[], key: string): string[] {
+  if (key === 'all') return ['all'];
+  const withoutAll = prev.filter((k) => k !== 'all');
+  if (withoutAll.includes(key)) {
+    const next = withoutAll.filter((k) => k !== key);
+    return next.length === 0 ? ['all'] : next;
+  }
+  return [...withoutAll, key];
+}
+
+export function toggleMultiFilterBatch(prev: readonly string[], keys: readonly string[]): string[] {
+  const validKeys = keys.filter((k) => k && k !== 'all');
+  if (validKeys.length === 0) return [...prev];
+  const withoutAll = prev.filter((k) => k !== 'all');
+  const allSelected = validKeys.every((k) => withoutAll.includes(k));
+  if (allSelected) {
+    const removeSet = new Set(validKeys);
+    const next = withoutAll.filter((k) => !removeSet.has(k));
+    return next.length === 0 ? ['all'] : next;
+  }
+  return Array.from(new Set([...withoutAll, ...validKeys]));
+}
+
 export function usageQueryKey(query: UsageQuery, now = new Date()): string {
   const { timeRange, custom, filter } = query;
   const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -13,7 +53,8 @@ export function usageQueryKey(query: UsageQuery, now = new Date()): string {
   return JSON.stringify([
     timeRange,
     custom && [custom.start_date, custom.end_date, custom.start_time, custom.end_time, custom.follow_now],
-    [...new Set(filter?.sources ?? [])].sort(), filter?.model ?? '',
+    normalizeUsageFilterValues(filter?.sources),
+    normalizeUsageFilterValues(filter?.models, filter?.model),
     Intl.DateTimeFormat().resolvedOptions().timeZone, now.getTimezoneOffset(),
     dayStart.getTime(), dayEnd.getTime(),
   ]);

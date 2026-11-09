@@ -1326,14 +1326,14 @@ export interface UpdateDownloadState {
 }
 
 /**
- * UsageFilter 用量统计的筛选条件（1:1 对齐 Kotlin UsageRepository 的
- * selectedSources / selectedModel 聚合输入）。
+ * UsageFilter 用量统计的筛选条件。
  *
- * Sources 为空或包含 "all" 表示全部来源；Model 为空或 "all" 表示全部模型。
+ * Sources 为空或包含 "all" 表示全部来源；Models / Model 为空或包含 "all" 表示全部模型。
  */
 export interface UsageFilter {
   sources: string[];
-  model: string;
+  models?: string[];
+  model?: string;
 }
 
 /** UsageModelBucket 单模型聚合桶（1:1 对齐 Kotlin `usage/ModelUsageBucket`）。 */
@@ -1774,8 +1774,7 @@ export const StudioService = {
    * GetUsageStats 聚合指定时间跨度的用量统计实体。
    *
    * timeRange 为 "custom" 时必须提供 customRange，否则按无效区间返回零值统计。
-   * filters 为 nil 表示不做来源/模型筛选；1:1 对齐 Kotlin UsageRepository 的
-   * selectedSources / selectedModel 聚合输入。
+   * filters 为 nil 表示不做来源/模型筛选；支持 sources / models 多选集合过滤（兼容单值 model）。
    * 1:1 对齐 Kotlin `UsageTimeUtils` 的 TimeBounds 解析语义。
    */
   getUsageStats(timeRange: string, customRange: CustomDateRange | null, filters: UsageFilter | null): Promise<UsageStats | null> {

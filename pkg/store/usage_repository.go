@@ -1048,37 +1048,58 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 type usageFilterMatcher struct {
 	allowAllSources bool
 	sources         map[string]bool
-	model           string
+	allowAllModels  bool
+	models          map[string]bool
 }
 
 func newUsageFilterMatcher(filters *model.UsageFilter) *usageFilterMatcher {
-	m := &usageFilterMatcher{allowAllSources: true, sources: map[string]bool{}}
+	m := &usageFilterMatcher{
+		allowAllSources: true,
+		sources:         map[string]bool{},
+		allowAllModels:  true,
+		models:          map[string]bool{},
+	}
 	if filters == nil {
 		return m
 	}
-	all := false
+	allSources := false
 	for _, raw := range filters.Sources {
 		raw = strings.TrimSpace(raw)
 		if raw == "" {
 			continue
 		}
 		if strings.EqualFold(raw, "all") {
-			all = true
+			allSources = true
 			continue
 		}
 		m.sources[normalizeSource(raw)] = true
 	}
-	m.allowAllSources = all || len(m.sources) == 0
-	if id := strings.TrimSpace(filters.Model); !strings.EqualFold(id, "all") {
-		m.model = id
+	m.allowAllSources = allSources || len(m.sources) == 0
+
+	allModels := false
+	addModel := func(raw string) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return
+		}
+		if strings.EqualFold(raw, "all") {
+			allModels = true
+			return
+		}
+		m.models[usageModelFilterKey(raw)] = true
 	}
+	addModel(filters.Model)
+	for _, raw := range filters.Models {
+		addModel(raw)
+	}
+	m.allowAllModels = allModels || len(m.models) == 0
 	return m
 }
 func (m *usageFilterMatcher) matchSource(source string) bool {
 	return m == nil || m.allowAllSources || m.sources[normalizeSource(source)]
 }
 func (m *usageFilterMatcher) matchModel(id, display string) bool {
-	return m == nil || m.model == "" || strings.EqualFold(id, m.model)
+	return m == nil || m.allowAllModels || m.models[usageModelFilterKey(id)]
 }
 
 func normalizeSource(source string) string {
