@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	_ "embed"
-	"fmt"
 	"io"
 	"log"
 	"os"
@@ -85,7 +84,13 @@ func main() {
 		return
 	}
 
-	// 0. 应用单实例排他文件锁（1:1 对齐 CMP AppInstanceLock）
+	// 0. 桌面级单实例锁（先于存储目录与文件锁探测，转发唤醒命令）
+	if !mygo.App.RequestSingleInstanceLock() {
+		log.Println("⚠️ 已有 Antigravity Studio 实例正在运行，已请求唤醒现有窗口")
+		return
+	}
+
+	// 应用单实例排他文件锁（第二道防线，1:1 对齐 CMP AppInstanceLock）
 	paths := store.NewAppDataPaths()
 	initFileLogging(paths.RootDir())
 	instanceLock := host.GetDefaultAppInstanceLock()
@@ -166,8 +171,75 @@ func main() {
 	}
 	service.StartStudioService(studioService)
 
+	var mainWindowPtr atomic.Pointer[mygo.Window]
+	var trayCtrlPtr atomic.Pointer[trayController]
+	var trayCreated atomic.Bool
+
+	requestTrayRefresh := func() {
+		if tc := trayCtrlPtr.Load(); tc != nil {
+			tc.RequestRefresh()
+		}
+	}
+
+	saveWindowBounds := func(win *mygo.Window) {
+		if win == nil || win.IsDestroyed() {
+			return
+		}
+		b := win.Bounds()
+		if err := configStore.Update(func(cfg *model.AppConfig) error {
+			cfg.WindowState.Width = b.Width
+			cfg.WindowState.Height = b.Height
+			cfg.WindowState.X = &b.X
+			cfg.WindowState.Y = &b.Y
+			return nil
+		}); err == nil {
+			eventBus.EmitConfigChanged(configStore.Get())
+		}
+	}
+
+	showMainWindow := func() {
+		if tc := trayCtrlPtr.Load(); tc != nil {
+			tc.HideFlyout()
+		}
+		win := mainWindowPtr.Load()
+		if win == nil || win.IsDestroyed() {
+			return
+		}
+		if win.IsMinimized() {
+			win.Restore()
+		}
+		win.Show()
+		win.Focus()
+		isWindowVisible.Store(true)
+		service.ApplyGCProfile(false)
+		requestTrayRefresh()
+	}
+
+	hideMainWindow := func() {
+		win := mainWindowPtr.Load()
+		if win == nil || win.IsDestroyed() {
+			return
+		}
+		saveWindowBounds(win)
+		win.Hide()
+		isWindowVisible.Store(false)
+		service.ApplyGCProfile(true)
+		go trimMemory()
+		requestTrayRefresh()
+	}
+
+	quitApplication := func() {
+		isQuitting.Store(true)
+		go func() {
+			time.Sleep(QuitWatchdogTimeoutMs * time.Millisecond)
+			os.Exit(0)
+		}()
+		mygo.App.Quit()
+	}
+
 	// 4. 绑定服务供前端 Typed RPC 访问
 	mygo.Bind(studioService)
+	service.SetWindowHooksForMain(showMainWindow, hideMainWindow)
 	service.SetQuitHookForMain(func() {
 		isQuitting.Store(true)
 	})
@@ -175,6 +247,9 @@ func main() {
 	sessionBroadcaster := service.NewSessionBroadcaster(proxyServer.GetInFlightRegistry(), eventBus)
 	sessionBroadcaster.Start()
 	defer func() {
+		if tc := trayCtrlPtr.Load(); tc != nil {
+			tc.Close()
+		}
 		sessionBroadcaster.Stop()
 		studioService.Close()
 		_ = proxyServer.Stop()
@@ -184,6 +259,14 @@ func main() {
 	// 5. 配置桌面应用生命周期
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 		isQuitting.Store(true)
+	})
+	mygo.App.OnSecondInstance(func(_ []string, _ string) {
+		showMainWindow()
+	})
+	mygo.App.OnActivate(func(_ bool) {
+		if !isWindowVisible.Load() {
+			showMainWindow()
+		}
 	})
 
 	mygo.App.WhenReady(func() {
@@ -210,8 +293,8 @@ func main() {
 			StateKey:        "main",
 		})
 
+		mainWindowPtr.Store(mainWindow)
 		studioService.SetMainWindow(mainWindow)
-		var trayCreated atomic.Bool
 
 		// 拦截窗口关闭事件 -> 转为隐藏至系统托盘，实现常驻保活；退出应用时则放行正常关闭
 		mainWindow.OnClose(func(e *mygo.CloseEvent) {
@@ -220,137 +303,33 @@ func main() {
 			}
 			e.PreventDefault()
 
-			// 持久化保存窗口尺寸与位置
-			b := mainWindow.Bounds()
-			if err := configStore.Update(func(cfg *model.AppConfig) error {
-				cfg.WindowState.Width = b.Width
-				cfg.WindowState.Height = b.Height
-				cfg.WindowState.X = &b.X
-				cfg.WindowState.Y = &b.Y
-				return nil
-			}); err == nil {
-				eventBus.EmitConfigChanged(configStore.Get())
-			}
-
 			if !trayCreated.Load() {
 				// 没有可恢复入口时不允许把唯一窗口隐藏到后台。
+				saveWindowBounds(mainWindow)
 				log.Print("[Tray] unavailable; closing the window quits the application")
 				isQuitting.Store(true)
 				mygo.App.Quit()
 				return
 			}
-			mainWindow.Hide()
-			isWindowVisible.Store(false)
-
-			// 窗口收起后切到后台 GC 口径并深度释放内存
-			service.ApplyGCProfile(true)
-			go trimMemory()
+			hideMainWindow()
 		})
 
 		// 6. 配置系统托盘 (Tray / Menubar)
-		trayOpts := mygo.TrayOptions{
-			ToolTip: "Antigravity Studio",
-		}
-		if len(trayIconSolidMac) > 0 {
-			trayOpts.Icon = trayIconSolidMac
-			trayOpts.IconIsTemplate = true
-		}
-		tray, err := mygo.NewTray(trayOpts)
-		if err == nil && tray != nil {
-			// SDK 成功不等于系统托盘已可见；原生桌面验收仍是发布门槛。
+		tc, err := newTrayController(trayControllerDeps{
+			ConfigStore:     configStore,
+			AccountStore:    accountStore,
+			ProxyServer:     proxyServer,
+			AccountPool:     accountPool,
+			EventBus:        eventBus,
+			IsWindowVisible: isWindowVisible.Load,
+			IsQuitting:      isQuitting.Load,
+			OnShowWindow:    showMainWindow,
+			OnHideWindow:    hideMainWindow,
+			OnQuitApp:       quitApplication,
+		})
+		if err == nil && tc != nil {
+			trayCtrlPtr.Store(tc)
 			trayCreated.Store(true)
-			var rebuildTrayMenu func()
-			rebuildTrayMenu = func() {
-				currentCfg := configStore.Get()
-				accs := accountStore.GetAccounts()
-				var activeAcc *model.AccountInfo
-				for i := range accs {
-					if accs[i].IsActive {
-						activeAcc = &accs[i]
-						break
-					}
-				}
-				if activeAcc == nil && len(accs) > 0 {
-					activeAcc = &accs[0]
-				}
-
-				email := "--"
-				if activeAcc != nil {
-					email = activeAcc.Profile.Email
-				}
-
-				tooltip := fmt.Sprintf("Antigravity Studio - %s", email)
-				strat := currentCfg.AccountPoolRelayConfig.Strategy
-				if currentCfg.AccountPoolRelayConfig.Enabled {
-					switch strat {
-					case model.StrategyResetFirst:
-						tooltip = fmt.Sprintf("重置优先: %s (主号: %s)", email, email)
-					case model.StrategyRoundRobin:
-						tooltip = fmt.Sprintf("轮询模式: %s (共 %d 个账号)", email, len(accs))
-					case model.StrategyStickySession:
-						tooltip = fmt.Sprintf("粘性会话: %s", email)
-					case model.StrategyFailoverRelay:
-						tooltip = fmt.Sprintf("故障转移: %s", email)
-					}
-				}
-				tray.SetToolTip(tooltip)
-
-				statusLabel := fmt.Sprintf("● 代理运行中 (:%d)", actualPort)
-				if actualPort <= 0 {
-					statusLabel = "● 代理未就绪"
-				}
-
-				menuItems := []*mygo.MenuItem{
-					{Label: statusLabel, Disabled: true},
-					{Label: fmt.Sprintf("当前账号: %s", email), Disabled: true},
-					mygo.Separator(),
-				}
-
-				menuItems = append(menuItems,
-					&mygo.MenuItem{
-						Label: "打开主面板",
-						Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
-							mainWindow.Show()
-							mainWindow.Focus()
-							isWindowVisible.Store(true)
-							service.ApplyGCProfile(false)
-						},
-					},
-					&mygo.MenuItem{
-						Label: "隐藏主面板",
-						Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
-							mainWindow.Hide()
-							isWindowVisible.Store(false)
-							service.ApplyGCProfile(true)
-							go trimMemory()
-						},
-					},
-					mygo.Separator(),
-					&mygo.MenuItem{
-						Label: "退出 Antigravity Studio",
-						Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
-							isQuitting.Store(true)
-							go func() {
-								time.Sleep(QuitWatchdogTimeoutMs * time.Millisecond)
-								os.Exit(0)
-							}()
-							mygo.App.Quit()
-						},
-					},
-				)
-
-				tray.SetMenu(mygo.NewMenu(menuItems))
-			}
-			rebuildTrayMenu()
-
-			// 托盘左键单击呼出
-			tray.OnClick(func() {
-				mainWindow.Show()
-				mainWindow.Focus()
-				isWindowVisible.Store(true)
-				service.ApplyGCProfile(false)
-				rebuildTrayMenu()
-			})
 		} else {
 			log.Printf("[Tray] creation failed; close-to-hide disabled: %v", err)
 		}
