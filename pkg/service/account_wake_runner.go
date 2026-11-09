@@ -314,7 +314,15 @@ func (r *accountWakeRunner) WakeSingle(
 	}()
 
 	token := r.accessToken(*targetAccount, model.AccountWakeRequest{})
-	state := r.executeSingleAccountWake(subCtx, *targetAccount, token, targetMap, prompt)
+	state := r.executeSingleAccountWake(subCtx, *targetAccount, token, targetMap, prompt, func(partial model.AccountWakeItemState) {
+		r.mu.Lock()
+		if !r.progress.IsRunning && r.onProgress != nil {
+			out := r.snapshotLocked()
+			out.States[accountID] = partial
+			r.onProgress(out)
+		}
+		r.mu.Unlock()
+	})
 
 	if r.account != nil {
 		changed := false
@@ -394,7 +402,12 @@ func (r *accountWakeRunner) wakeOne(
 		return
 	}
 	token := r.accessToken(account, req)
-	state := r.executeSingleAccountWake(ctx, account, token, targets, req.Prompt)
+	state := r.executeSingleAccountWake(ctx, account, token, targets, req.Prompt, func(partial model.AccountWakeItemState) {
+		r.updateState(runID, account.ID, model.AccountWakeStatusRunning, func(st *model.AccountWakeItemState) {
+			*st = partial
+			st.Status = model.AccountWakeStatusRunning
+		})
+	})
 	r.applyState(runID, account.ID, state, state.Status == model.AccountWakeStatusSuccess || state.Status == model.AccountWakeStatusPartialSuccess)
 }
 
@@ -404,6 +417,7 @@ func (r *accountWakeRunner) executeSingleAccountWake(
 	token string,
 	targets map[model.AccountWakeTarget]bool,
 	prompt string,
+	onUpdate ...func(model.AccountWakeItemState),
 ) model.AccountWakeItemState {
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" {
@@ -417,6 +431,14 @@ func (r *accountWakeRunner) executeSingleAccountWake(
 		Prompt:     stringPtr(prompt),
 	}
 
+	emitUpdate := func(snapshot model.AccountWakeItemState) {
+		for _, fn := range onUpdate {
+			if fn != nil {
+				fn(snapshot)
+			}
+		}
+	}
+
 	var (
 		mu              sync.Mutex
 		executedTargets int
@@ -424,6 +446,7 @@ func (r *accountWakeRunner) executeSingleAccountWake(
 		rateLimited     bool
 		errors          []string
 		wg              sync.WaitGroup
+		tasks           []func()
 	)
 
 	// 1. Gemini 目标
@@ -435,15 +458,24 @@ func (r *accountWakeRunner) executeSingleAccountWake(
 		} else {
 			executedTargets++
 			state.GeminiModel = stringPtr(candidates[0])
-			wg.Add(1)
-			go func() {
+			tasks = append(tasks, func() {
 				defer wg.Done()
 				if ctx.Err() != nil {
 					return
 				}
-				result, err := r.wake(ctx, &account, token, candidates, prompt, r.registry)
+				targetCtx := auth.WithWakeCandidateObserver(ctx, func(modelID string) {
+					mu.Lock()
+					if state.GeminiModel == nil || *state.GeminiModel != modelID {
+						state.GeminiModel = stringPtr(modelID)
+						snap := state
+						mu.Unlock()
+						emitUpdate(snap)
+						return
+					}
+					mu.Unlock()
+				})
+				result, err := r.wake(targetCtx, &account, token, candidates, prompt, r.registry)
 				mu.Lock()
-				defer mu.Unlock()
 				if err != nil {
 					if result != nil && strings.TrimSpace(result.ExecutedModelID) != "" {
 						state.GeminiModel = stringPtr(result.ExecutedModelID)
@@ -470,7 +502,10 @@ func (r *accountWakeRunner) executeSingleAccountWake(
 						result.ErrorMessage,
 					)
 				}
-			}()
+				snap := state
+				mu.Unlock()
+				emitUpdate(snap)
+			})
 		}
 	}
 
@@ -483,15 +518,24 @@ func (r *accountWakeRunner) executeSingleAccountWake(
 		} else {
 			executedTargets++
 			state.ArgonModel = stringPtr(candidates[0])
-			wg.Add(1)
-			go func() {
+			tasks = append(tasks, func() {
 				defer wg.Done()
 				if ctx.Err() != nil {
 					return
 				}
-				result, err := r.wake(ctx, &account, token, candidates, prompt, r.registry)
+				targetCtx := auth.WithWakeCandidateObserver(ctx, func(modelID string) {
+					mu.Lock()
+					if state.ArgonModel == nil || *state.ArgonModel != modelID {
+						state.ArgonModel = stringPtr(modelID)
+						snap := state
+						mu.Unlock()
+						emitUpdate(snap)
+						return
+					}
+					mu.Unlock()
+				})
+				result, err := r.wake(targetCtx, &account, token, candidates, prompt, r.registry)
 				mu.Lock()
-				defer mu.Unlock()
 				if err != nil {
 					if result != nil && strings.TrimSpace(result.ExecutedModelID) != "" {
 						state.ArgonModel = stringPtr(result.ExecutedModelID)
@@ -513,7 +557,10 @@ func (r *accountWakeRunner) executeSingleAccountWake(
 					state.ArgonModel = stringPtr(result.ExecutedModelID)
 					errors = append(errors, "ARGON: "+result.ErrorMessage)
 				}
-			}()
+				snap := state
+				mu.Unlock()
+				emitUpdate(snap)
+			})
 		}
 	}
 
@@ -526,15 +573,24 @@ func (r *accountWakeRunner) executeSingleAccountWake(
 		} else {
 			executedTargets++
 			state.ClaudeModel = stringPtr(candidates[0])
-			wg.Add(1)
-			go func() {
+			tasks = append(tasks, func() {
 				defer wg.Done()
 				if ctx.Err() != nil {
 					return
 				}
-				result, err := r.wake(ctx, &account, token, candidates, prompt, r.registry)
+				targetCtx := auth.WithWakeCandidateObserver(ctx, func(modelID string) {
+					mu.Lock()
+					if state.ClaudeModel == nil || *state.ClaudeModel != modelID {
+						state.ClaudeModel = stringPtr(modelID)
+						snap := state
+						mu.Unlock()
+						emitUpdate(snap)
+						return
+					}
+					mu.Unlock()
+				})
+				result, err := r.wake(targetCtx, &account, token, candidates, prompt, r.registry)
 				mu.Lock()
-				defer mu.Unlock()
 				if err != nil {
 					if result != nil && strings.TrimSpace(result.ExecutedModelID) != "" {
 						state.ClaudeModel = stringPtr(result.ExecutedModelID)
@@ -561,8 +617,19 @@ func (r *accountWakeRunner) executeSingleAccountWake(
 						result.ErrorMessage,
 					)
 				}
-			}()
+				snap := state
+				mu.Unlock()
+				emitUpdate(snap)
+			})
 		}
+	}
+
+	// 启动前立即广播初始候选模型与已跳过目标，使前端 0ms 显示具体模型与跳过状态
+	emitUpdate(state)
+
+	for _, task := range tasks {
+		wg.Add(1)
+		go task()
 	}
 
 	wg.Wait()

@@ -24,8 +24,20 @@ const (
 )
 
 var (
-	cachedProjectIDs sync.Map
+	cachedProjectIDs   sync.Map
+	projectResolveMu   sync.Mutex
+	projectResolveWait = make(map[string]chan struct{})
 )
+
+type wakeCandidateObserverKey struct{}
+
+// WithWakeCandidateObserver 注入候选模型尝试回调，用于在开始请求或回退候选时实时通知当前执行的模型 ID。
+func WithWakeCandidateObserver(ctx context.Context, fn func(modelID string)) context.Context {
+	if fn == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, wakeCandidateObserverKey{}, fn)
+}
 
 // AccountWakeResult 账号唤醒探测结果 (1:1 对齐 CMP AccountWakeCallResult)
 type AccountWakeResult struct {
@@ -62,6 +74,39 @@ func ResolveCloudCodeProjectIDWithClient(ctx context.Context, email, token strin
 		}
 	}
 
+	// 同账号并发唤醒多个模型族时合并 in-flight loadCodeAssist 请求，避免重复等待
+	projectResolveMu.Lock()
+	if val, ok := cachedProjectIDs.Load(cacheKey); ok {
+		if s, ok := val.(string); ok && s != "" {
+			projectResolveMu.Unlock()
+			return s
+		}
+	}
+	if waitCh, exists := projectResolveWait[cacheKey]; exists {
+		projectResolveMu.Unlock()
+		select {
+		case <-waitCh:
+			if val, ok := cachedProjectIDs.Load(cacheKey); ok {
+				if s, ok := val.(string); ok && s != "" {
+					return s
+				}
+			}
+			return defaultEnterpriseProjID
+		case <-ctx.Done():
+			return defaultEnterpriseProjID
+		}
+	}
+	waitCh := make(chan struct{})
+	projectResolveWait[cacheKey] = waitCh
+	projectResolveMu.Unlock()
+
+	defer func() {
+		projectResolveMu.Lock()
+		delete(projectResolveWait, cacheKey)
+		close(waitCh)
+		projectResolveMu.Unlock()
+	}()
+
 	if client == nil {
 		client = &http.Client{Timeout: 5 * time.Second}
 	}
@@ -82,11 +127,23 @@ func ResolveCloudCodeProjectIDWithClient(ctx context.Context, email, token strin
 
 	if resp.StatusCode == http.StatusOK {
 		var root struct {
-			Project string `json:"cloudaicompanionProject"`
+			Project json.RawMessage `json:"cloudaicompanionProject"`
 		}
-		if err := json.NewDecoder(resp.Body).Decode(&root); err == nil && root.Project != "" {
-			cachedProjectIDs.Store(cacheKey, root.Project)
-			return root.Project
+		if err := json.NewDecoder(resp.Body).Decode(&root); err == nil && len(root.Project) > 0 {
+			var project string
+			if json.Unmarshal(root.Project, &project) != nil {
+				var obj struct {
+					ID string `json:"id"`
+				}
+				if json.Unmarshal(root.Project, &obj) == nil {
+					project = obj.ID
+				}
+			}
+			project = strings.TrimSpace(project)
+			if project != "" {
+				cachedProjectIDs.Store(cacheKey, project)
+				return project
+			}
 		}
 	}
 
@@ -186,6 +243,9 @@ func WakeAccountWithCandidatesContext(ctx context.Context, account *model.Accoun
 				ExecutedModelID: execModel,
 			}, err
 		}
+		if obs, ok := ctx.Value(wakeCandidateObserverKey{}).(func(string)); ok && obs != nil {
+			obs(cand)
+		}
 
 		payload := map[string]any{
 			"project": projectID,
@@ -201,7 +261,8 @@ func WakeAccountWithCandidatesContext(ctx context.Context, account *model.Accoun
 					},
 				},
 				"generationConfig": map[string]any{
-					"candidateCount": 1,
+					"candidateCount":  1,
+					"maxOutputTokens": 32,
 				},
 			},
 		}
@@ -349,31 +410,62 @@ func readWakeStreamContext(ctx context.Context, body io.Reader) ([]byte, error) 
 }
 
 func extractStreamResponseText(body string) string {
-	var sb strings.Builder
+	var textBuf strings.Builder
+	var thoughtBuf strings.Builder
 	lines := strings.Split(body, "\n")
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "data:") {
-			data := strings.TrimPrefix(trimmed, "data:")
-			var obj map[string]any
-			if err := json.Unmarshal([]byte(data), &obj); err == nil {
-				if candidates, ok := obj["candidates"].([]any); ok && len(candidates) > 0 {
-					if c0, ok := candidates[0].(map[string]any); ok {
-						if content, ok := c0["content"].(map[string]any); ok {
-							if parts, ok := content["parts"].([]any); ok {
-								for _, p := range parts {
-									if pm, ok := p.(map[string]any); ok {
-										if t, ok := pm["text"].(string); ok {
-											sb.WriteString(t)
-										}
-									}
-								}
-							}
-						}
-					}
+		if !strings.HasPrefix(trimmed, "data:") {
+			continue
+		}
+		data := strings.TrimSpace(strings.TrimPrefix(trimmed, "data:"))
+		if data == "" || data == "[DONE]" {
+			continue
+		}
+		var obj map[string]any
+		if err := json.Unmarshal([]byte(data), &obj); err != nil {
+			continue
+		}
+		target := obj
+		if nested, ok := obj["response"].(map[string]any); ok {
+			target = nested
+		}
+		candidates, ok := target["candidates"].([]any)
+		if !ok || len(candidates) == 0 {
+			continue
+		}
+		c0, ok := candidates[0].(map[string]any)
+		if !ok {
+			continue
+		}
+		content, ok := c0["content"].(map[string]any)
+		if !ok {
+			continue
+		}
+		parts, ok := content["parts"].([]any)
+		if !ok {
+			continue
+		}
+		for _, p := range parts {
+			pm, ok := p.(map[string]any)
+			if !ok {
+				continue
+			}
+			isThought, _ := pm["thought"].(bool)
+			if t, ok := pm["text"].(string); ok && t != "" {
+				if isThought {
+					thoughtBuf.WriteString(t)
+				} else {
+					textBuf.WriteString(t)
 				}
+			}
+			if th, ok := pm["thought"].(string); ok && th != "" {
+				thoughtBuf.WriteString(th)
 			}
 		}
 	}
-	return strings.TrimSpace(sb.String())
+	if res := strings.TrimSpace(textBuf.String()); res != "" {
+		return res
+	}
+	return strings.TrimSpace(thoughtBuf.String())
 }
