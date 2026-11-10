@@ -16,9 +16,11 @@ func TestActivityStoreMigratesFirstTextColumn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new activity store: %v", err)
 	}
-	// 模拟加列之前写入的数据库。
-	if _, err := first.DB().Exec(`ALTER TABLE activity_logs DROP COLUMN first_text_ms`); err != nil {
-		t.Fatalf("simulate legacy schema: %v", err)
+	// 模拟缺失 first_text_ms 和 is_subagent 的旧版数据库。
+	for _, col := range []string{"first_text_ms", "is_subagent"} {
+		if _, err := first.DB().Exec(`ALTER TABLE activity_logs DROP COLUMN ` + col); err != nil {
+			t.Fatalf("simulate legacy schema drop %s: %v", col, err)
+		}
 	}
 	if err := first.Close(); err != nil {
 		t.Fatalf("close legacy store: %v", err)
@@ -42,6 +44,7 @@ func TestActivityStoreMigratesFirstTextColumn(t *testing.T) {
 		FirstTextMs:      &firstText,
 		CompressionState: &state,
 		RetryCount:       2,
+		IsSubagent:       true,
 	}, nil)
 	if err := reopened.Close(); err != nil {
 		t.Fatalf("flush store: %v", err)
@@ -69,5 +72,8 @@ func TestActivityStoreMigratesFirstTextColumn(t *testing.T) {
 	}
 	if item.RetryCount != 2 {
 		t.Fatalf("retry_count = %d, want 2", item.RetryCount)
+	}
+	if !item.IsSubagent {
+		t.Fatalf("is_subagent = %v, want true", item.IsSubagent)
 	}
 }
