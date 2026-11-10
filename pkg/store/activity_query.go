@@ -617,17 +617,21 @@ func (s *ActivityStore) GetTodayTrayMetrics() (model.TodayTrayMetrics, error) {
 	now := time.Now()
 	startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).UnixMilli()
 
-	// 1. 今日总请求数
-	_ = s.db.QueryRow(`SELECT count(*) FROM activity_logs WHERE timestamp >= ?`, startOfDay).Scan(&metrics.TodayRequests)
-
-	// 2. 今日成功会话平均耗时（秒）
-	var avgMs float64
-	_ = s.db.QueryRow(`SELECT coalesce(avg(duration_ms), 0) FROM activity_logs WHERE timestamp >= ? AND `+activitySuccessSQL+` AND duration_ms > 0`, startOfDay).Scan(&avgMs)
-	metrics.AvgLatencySec = avgMs / 1000.0
-
-	// 3. 今日平均 TPS
+	// 1–3. 今日请求数、成功会话平均耗时与平均 TPS 共用一次扫描。
 	const tpsCond = activitySuccessSQL + ` AND tokens_per_second > 0 AND speed_metrics_version = 5 AND speed_unmeasurable_reason IS NULL`
-	_ = s.db.QueryRow(`SELECT coalesce(avg(tokens_per_second), 0) FROM activity_logs WHERE timestamp >= ? AND `+tpsCond, startOfDay).Scan(&metrics.AvgTPS)
+	var avgMs float64
+	if err := s.db.QueryRow(`
+		SELECT count(*),
+		       coalesce(avg(CASE WHEN `+activitySuccessSQL+` AND duration_ms > 0 THEN duration_ms END), 0),
+		       coalesce(avg(CASE WHEN `+tpsCond+` THEN tokens_per_second END), 0)
+		FROM activity_logs WHERE timestamp >= ?`, startOfDay).Scan(&metrics.TodayRequests, &avgMs, &metrics.AvgTPS); err != nil {
+		// Scan 可能已写入部分结果；清零后逐项回退，保留独立的零值默认。
+		metrics.TodayRequests, avgMs, metrics.AvgTPS = 0, 0, 0
+		_ = s.db.QueryRow(`SELECT count(*) FROM activity_logs WHERE timestamp >= ?`, startOfDay).Scan(&metrics.TodayRequests)
+		_ = s.db.QueryRow(`SELECT coalesce(avg(duration_ms), 0) FROM activity_logs WHERE timestamp >= ? AND `+activitySuccessSQL+` AND duration_ms > 0`, startOfDay).Scan(&avgMs)
+		_ = s.db.QueryRow(`SELECT coalesce(avg(tokens_per_second), 0) FROM activity_logs WHERE timestamp >= ? AND `+tpsCond, startOfDay).Scan(&metrics.AvgTPS)
+	}
+	metrics.AvgLatencySec = avgMs / 1000.0
 
 	// 4. 最新调用的模型展示名（优先复用 model_identity_json 中现成的可读展示名，避免暴露 byok-... 等内部 ID）
 	rows, err := s.db.Query(`
