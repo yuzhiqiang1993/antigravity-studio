@@ -168,6 +168,20 @@ func (s *AccountStore) GetAccounts() []model.AccountInfo {
 	return snapshotAccountList(s.accounts)
 }
 
+// GetAccountByEmail 按邮箱查找首个账号并返回独立快照，未找到时返回 nil。
+func (s *AccountStore) GetAccountByEmail(email string) *model.AccountInfo {
+	email = strings.TrimSpace(email)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for i := range s.accounts {
+		if strings.EqualFold(strings.TrimSpace(s.accounts[i].Profile.Email), email) {
+			account := snapshotAccount(s.accounts[i])
+			return &account
+		}
+	}
+	return nil
+}
+
 func snapshotAccount(account model.AccountInfo) model.AccountInfo {
 	cloneString := func(value *string) *string {
 		if value == nil {

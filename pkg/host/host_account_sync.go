@@ -633,14 +633,7 @@ func (s *HostAccountSyncService) importHostAccount(
 		return
 	}
 
-	accounts := s.accountStore.GetAccounts()
-	var existing *model.AccountInfo
-	for i := range accounts {
-		if strings.EqualFold(strings.TrimSpace(accounts[i].Profile.Email), email) {
-			existing = &accounts[i]
-			break
-		}
-	}
+	existing := s.accountStore.GetAccountByEmail(email)
 
 	refreshToken := ""
 	if existing != nil {
