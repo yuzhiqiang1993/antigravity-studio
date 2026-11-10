@@ -4,7 +4,6 @@ import (
 	"context"
 	"runtime"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -59,8 +58,6 @@ type trayController struct {
 	flyoutCreating  bool
 	flyoutIdleTimer *time.Timer
 	flyoutSeq       uint64
-
-	forceIconRefresh atomic.Bool
 
 	unsubEventBus func()
 	offClick      func()
@@ -176,7 +173,6 @@ func newTrayController(deps trayControllerDeps) (*trayController, error) {
 	}
 
 	ctrl.offAppearance = tray.OnAppearanceChange(func() {
-		ctrl.forceIconRefresh.Store(true)
 		ctrl.RequestRefresh()
 	})
 
@@ -487,9 +483,11 @@ func (c *trayController) refresh() {
 	snap := collectTraySnapshot(c.deps.ConfigStore, c.deps.AccountStore, c.deps.ProxyServer, c.deps.AccountPool, c.deps.ActivityStore)
 
 	// 1. 四态动态图标更新
+	// 注意：仅在真实 dark 状态或 VisualState 变化时调用 SetIcon。
+	// macOS (Tahoe/Sequoia) 在 SetIcon 后生成 NSStatusItem Replicant 快照时会瞬时切换按钮 Appearance
+	// 并触发 KVO effectiveAppearance，若无条件强制 SetIcon 会造成 150ms 无限重绘与点击打断死循环。
 	dark := c.tray.Dark()
-	forceIcon := c.forceIconRefresh.Swap(false)
-	if !c.iconInitialized || snap.VisualState != c.lastVisualState || dark != c.lastDark || forceIcon {
+	if !c.iconInitialized || snap.VisualState != c.lastVisualState || dark != c.lastDark {
 		pngBytes, isTemplate := c.iconCache.Icon(snap.VisualState, dark)
 		_ = c.tray.SetIcon(pngBytes, isTemplate)
 		c.iconInitialized = true
