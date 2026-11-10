@@ -162,3 +162,97 @@ func TestGetTodayTrayMetrics(t *testing.T) {
 		t.Errorf("expected LatestModel = %s, got %s", modelName2, metrics.LatestModel)
 	}
 }
+
+func TestGetTodayTrayMetricsResolvesLatestModelDisplay(t *testing.T) {
+	now := time.Now()
+	todayBase := time.Date(now.Year(), now.Month(), now.Day(), 3, 0, 0, 0, now.Location())
+
+	cases := []struct {
+		name         string
+		modelID      string
+		identityJSON string
+		want         string
+	}{
+		{
+			name:         "BYOK 优先展示 model_identity_json 中的 display_name",
+			modelID:      "byok-group-auto-deepseek-2c5c041e-max",
+			identityJSON: `{"requested_model_id":"byok-group-auto-deepseek-2c5c041e-max","variant_id":"variant-791e9abb-max","catalog_model_id":"byok-group-auto-deepseek-2c5c041e-max","runtime_model_id":"MODEL_PLACEHOLDER_M870","provider_model_id":"group/auto-deepseek","response_model_id":"raccoon/sn-deepseek-v4-1-flash","display_name":"auto/deepseek-4.1-flash (MAX)","reasoning_profile":{"level":"max"}}`,
+			want:         "auto/deepseek-4.1-flash (MAX)",
+		},
+		{
+			name:         "BYOK display_name 未自带档位时按 reasoning_profile 补齐",
+			modelID:      "byok-glm-53-flash-11112222-high",
+			identityJSON: `{"provider_model_id":"glm-5.3-flash","display_name":"GLM-5.3-Flash","reasoning_profile":{"level":"high"}}`,
+			want:         "GLM-5.3-Flash (High)",
+		},
+		{
+			name:         "BYOK 缺失有效 display_name 时回退到 provider_model_id",
+			modelID:      "byok-group-auto-deepseek-2c5c041e-max",
+			identityJSON: `{"catalog_model_id":"byok-group-auto-deepseek-2c5c041e-max","provider_model_id":"group/auto-deepseek","display_name":"byok-auto-fallback"}`,
+			want:         "group/auto-deepseek",
+		},
+		{
+			name:         "官方请求保留完整 model_id，不退化为截断 response_model_id",
+			modelID:      "gemini-3.8-flash-high",
+			identityJSON: `{"requested_model_id":"gemini-3.8-flash-high","response_model_id":"gemini-3.8-flash-h","upstream_model_id":"gemini-3.8-flash-high"}`,
+			want:         "gemini-3.8-flash-high",
+		},
+		{
+			name:         "官方占位符从 upstream_model_id 还原可读模型名",
+			modelID:      "MODEL_PLACEHOLDER_M318",
+			identityJSON: `{"requested_model_id":"MODEL_PLACEHOLDER_M318","upstream_model_id":"gemini-3.8-flash-high"}`,
+			want:         "gemini-3.8-flash-high",
+		},
+		{
+			name:         "官方占位符无 JSON 快照时使用已知占位符映射兜底",
+			modelID:      "MODEL_PLACEHOLDER_M318",
+			identityJSON: "",
+			want:         "gemini-3.8-flash",
+		},
+	}
+
+	for idx, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			paths := store.NewAppDataPaths(t.TempDir())
+			activityStore, err := store.NewActivityStore(paths)
+			if err != nil {
+				t.Fatalf("new activity store: %v", err)
+			}
+			defer activityStore.Close()
+
+			modelID := tc.modelID
+			var identityPtr *string
+			if tc.identityJSON != "" {
+				raw := tc.identityJSON
+				identityPtr = &raw
+			}
+			activityStore.Enqueue(&model.ActivityLog{
+				ID:                fmt.Sprintf("case-%d", idx),
+				Timestamp:         todayBase.Add(time.Duration(idx+1) * time.Minute).UnixMilli(),
+				Method:            "POST",
+				Path:              "/v1/chat/completions",
+				StatusCode:        200,
+				DurationMs:        1200,
+				ModelID:           &modelID,
+				ModelIdentityJSON: identityPtr,
+			}, nil)
+
+			if err := activityStore.Close(); err != nil {
+				t.Fatalf("flush activity store: %v", err)
+			}
+			reader, err := store.NewActivityStore(paths)
+			if err != nil {
+				t.Fatalf("reopen activity store: %v", err)
+			}
+			defer reader.Close()
+
+			metrics, err := reader.GetTodayTrayMetrics()
+			if err != nil {
+				t.Fatalf("GetTodayTrayMetrics failed: %v", err)
+			}
+			if metrics.LatestModel != tc.want {
+				t.Errorf("LatestModel = %q, want %q", metrics.LatestModel, tc.want)
+			}
+		})
+	}
+}

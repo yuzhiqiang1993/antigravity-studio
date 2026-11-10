@@ -130,7 +130,7 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
     if (trayConfig.show_active_sessions) parts.push(isLabeled ? (isZh ? '会话 1' : 'SES 1') : '1');
     if (trayConfig.show_avg_duration) parts.push(isLabeled ? (isZh ? '耗时 1.25s' : 'LAT 1.25s') : '1.25s');
     if (trayConfig.show_tps) parts.push(isLabeled ? 'TPS 45.2' : '45.2t/s');
-    if (trayConfig.show_latest_model) parts.push('3.5-flash');
+    if (trayConfig.show_latest_model) parts.push('gemini-3.8-flash-high');
     return parts.join(' · ');
   }, [language, trayConfig]);
 
@@ -438,7 +438,7 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
             <SettingRow
               icon={<Sparkles size={18} />}
               title="最新使用模型"
-              description="显示最近一次调用的模型代号（自动裁剪品牌前缀）"
+              description="显示最近一次调用的模型名称"
             >
               <StudioSwitch
                 checked={!!trayConfig.show_latest_model}
