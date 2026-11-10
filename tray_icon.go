@@ -190,25 +190,14 @@ func renderIconWithBadge(base []byte, state trayVisualState, dark bool) ([]byte,
 	return buf.Bytes(), nil
 }
 
-// cleanModelDisplayName 提取紧凑精炼的模型展示名称，剥离多余品牌与组织前缀
+// cleanModelDisplayName 规范化状态栏与托盘提示的模型展示名称，保留完整品牌与模型名
 func cleanModelDisplayName(raw string) string {
 	m := strings.TrimSpace(raw)
 	if m == "" {
 		return ""
 	}
-	prefixes := []string{
-		"gemini-",
-		"claude-",
-		"anthropic/",
-		"openai/",
-		"google/",
-	}
-	lower := strings.ToLower(m)
-	for _, p := range prefixes {
-		if strings.HasPrefix(lower, p) {
-			m = m[len(p):]
-			break
-		}
+	if strings.HasPrefix(strings.ToLower(m), "models/") {
+		m = strings.TrimSpace(m[len("models/"):])
 	}
 	return m
 }

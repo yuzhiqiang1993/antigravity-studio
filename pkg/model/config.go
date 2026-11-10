@@ -265,9 +265,9 @@ func GetAppDataDir() string {
 type TrayTitleStyle = string
 
 const (
-	// TrayTitleStyleCompact 极简紧凑风格 (例如: 1 · 1.25s · 45.2t/s · 3.5-flash)
+	// TrayTitleStyleCompact 极简紧凑风格 (例如: 1 · 1.25s · 45.2t/s · gemini-3.8-flash-high)
 	TrayTitleStyleCompact TrayTitleStyle = "compact"
-	// TrayTitleStyleLabeled 微标签紧凑风格 (例如: SES 1 · LAT 1.25s · TPS 45 · 3.5-flash)
+	// TrayTitleStyleLabeled 微标签紧凑风格 (例如: SES 1 · LAT 1.25s · TPS 45 · gemini-3.8-flash-high)
 	TrayTitleStyleLabeled TrayTitleStyle = "labeled"
 )
 
@@ -277,7 +277,7 @@ type TrayTitleConfig struct {
 	ShowActiveSessions bool           `json:"show_active_sessions"` // 显示活跃会话数（默认 true）
 	ShowAvgDuration    bool           `json:"show_avg_duration"`    // 显示今日平均耗时（如 1.25s）
 	ShowTPS            bool           `json:"show_tps"`             // 显示今日平均 TPS（如 45.2t/s）
-	ShowLatestModel    bool           `json:"show_latest_model"`    // 显示最新调用的模型名称（如 3.5-flash）
+	ShowLatestModel    bool           `json:"show_latest_model"`    // 显示最新调用的模型名称（如 gemini-3.8-flash-high）
 	Style              TrayTitleStyle `json:"style"`                // 排布风格：compact 或 labeled
 }
 

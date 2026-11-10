@@ -352,9 +352,30 @@ func TestFormatDarwinTrayTitle(t *testing.T) {
 			Style:              model.TrayTitleStyleCompact,
 		},
 	}
-	wantCompact := " 2 · 1.25s · 45.2t/s · 3.5-flash-lite"
+	wantCompact := " 2 · 1.25s · 45.2t/s · gemini-3.5-flash-lite"
 	if got := formatDarwinTrayTitle(compactSnap); got != wantCompact {
 		t.Errorf("formatDarwinTrayTitle(compact) = %q, want %q", got, wantCompact)
+	}
+
+	// 多指标紧凑风格（BYOK 原样展示）
+	compactByokSnap := traySnapshot{
+		ProxyRunning:  true,
+		ProxyPort:     8321,
+		InFlightCount: 1,
+		AvgLatencySec: 10.59,
+		AvgTPS:        136.2,
+		LatestModel:   "auto/deepseek-4.1-flash (MAX)",
+		TrayConfig: model.TrayTitleConfig{
+			ShowActiveSessions: true,
+			ShowAvgDuration:    true,
+			ShowTPS:            true,
+			ShowLatestModel:    true,
+			Style:              model.TrayTitleStyleCompact,
+		},
+	}
+	wantCompactByok := " 1 · 10.59s · 136.2t/s · auto/deepseek-4.1-flash (MAX)"
+	if got := formatDarwinTrayTitle(compactByokSnap); got != wantCompactByok {
+		t.Errorf("formatDarwinTrayTitle(compactByok) = %q, want %q", got, wantCompactByok)
 	}
 
 	// 多指标微标签风格 (默认中文)
@@ -374,7 +395,7 @@ func TestFormatDarwinTrayTitle(t *testing.T) {
 			Style:              model.TrayTitleStyleLabeled,
 		},
 	}
-	wantLabeledZh := " 会话 2 · 耗时 1.25s · TPS 45.2 · sonnet-4"
+	wantLabeledZh := " 会话 2 · 耗时 1.25s · TPS 45.2 · claude-sonnet-4"
 	if got := formatDarwinTrayTitle(labeledSnapZh); got != wantLabeledZh {
 		t.Errorf("formatDarwinTrayTitle(labeledZh) = %q, want %q", got, wantLabeledZh)
 	}
@@ -396,7 +417,7 @@ func TestFormatDarwinTrayTitle(t *testing.T) {
 			Style:              model.TrayTitleStyleLabeled,
 		},
 	}
-	wantLabeledEn := " SES 2 · LAT 1.25s · TPS 45.2 · sonnet-4"
+	wantLabeledEn := " SES 2 · LAT 1.25s · TPS 45.2 · claude-sonnet-4"
 	if got := formatDarwinTrayTitle(labeledSnapEn); got != wantLabeledEn {
 		t.Errorf("formatDarwinTrayTitle(labeledEn) = %q, want %q", got, wantLabeledEn)
 	}

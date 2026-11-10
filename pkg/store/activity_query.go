@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -628,11 +629,27 @@ func (s *ActivityStore) GetTodayTrayMetrics() (model.TodayTrayMetrics, error) {
 	const tpsCond = activitySuccessSQL + ` AND tokens_per_second > 0 AND speed_metrics_version = 5 AND speed_unmeasurable_reason IS NULL`
 	_ = s.db.QueryRow(`SELECT coalesce(avg(tokens_per_second), 0) FROM activity_logs WHERE timestamp >= ? AND `+tpsCond, startOfDay).Scan(&metrics.AvgTPS)
 
-	// 4. 最新调用的模型 ID
-	var latestModel sql.NullString
-	_ = s.db.QueryRow(`SELECT model_id FROM activity_logs WHERE model_id IS NOT NULL AND model_id != '' ORDER BY timestamp DESC LIMIT 1`).Scan(&latestModel)
-	if latestModel.Valid {
-		metrics.LatestModel = latestModel.String
+	// 4. 最新调用的模型展示名（优先复用 model_identity_json 中现成的可读展示名，避免暴露 byok-... 等内部 ID）
+	rows, err := s.db.Query(`
+		SELECT coalesce(model_id, ''), coalesce(model_identity_json, '')
+		FROM activity_logs
+		WHERE (trim(coalesce(model_id, '')) != '' AND lower(trim(model_id)) != 'unknown')
+		   OR trim(coalesce(model_identity_json, '')) != ''
+		ORDER BY timestamp DESC, rowid DESC
+		LIMIT 5
+	`)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var rawModelID, rawIdentityJSON string
+			if scanErr := rows.Scan(&rawModelID, &rawIdentityJSON); scanErr != nil {
+				continue
+			}
+			if resolved := resolveTrayLatestModel(rawModelID, rawIdentityJSON); resolved != "" {
+				metrics.LatestModel = resolved
+				break
+			}
+		}
 	}
 
 	return metrics, nil
@@ -743,4 +760,153 @@ func (s *ActivityStore) GetPayload(logID string) (*model.ActivityPayload, error)
 		return nil, err
 	}
 	return &p, nil
+}
+
+type trayModelIdentityDoc struct {
+	DetailedDisplayName      string                          `json:"detailedDisplayName"`
+	DetailedDisplayNameSnake string                          `json:"detailed_display_name"`
+	DisplayName              string                          `json:"displayName"`
+	DisplayNameSnake         string                          `json:"display_name"`
+	CanonicalModelID         string                          `json:"canonicalModelId"`
+	CanonicalModelIDSnake    string                          `json:"canonical_model_id"`
+	ProviderModelID          string                          `json:"providerModelId"`
+	ProviderModelIDSnake     string                          `json:"provider_model_id"`
+	UpstreamModelID          string                          `json:"upstreamModelId"`
+	UpstreamModelIDSnake     string                          `json:"upstream_model_id"`
+	RequestedModelID         string                          `json:"requestedModelId"`
+	RequestedModelIDSnake    string                          `json:"requested_model_id"`
+	PrimaryModelID           string                          `json:"primaryModelId"`
+	PrimaryModelIDSnake      string                          `json:"primary_model_id"`
+	CatalogModelID           string                          `json:"catalogModelId"`
+	CatalogModelIDSnake      string                          `json:"catalog_model_id"`
+	ResponseModelID          string                          `json:"responseModelId"`
+	ResponseModelIDSnake     string                          `json:"response_model_id"`
+	RuntimeModelID           string                          `json:"runtimeModelId"`
+	RuntimeModelIDSnake      string                          `json:"runtime_model_id"`
+	ReasoningProfile         *model.ActivityReasoningProfile `json:"reasoning_profile"`
+	ReasoningProfileCamel    *model.ActivityReasoningProfile `json:"reasoningProfile"`
+}
+
+func stripModelWrapperPrefix(raw string) string {
+	s := strings.TrimSpace(raw)
+	for {
+		lower := strings.ToLower(s)
+		trimmed := s
+		for _, p := range []string{
+			"official-variant:", "official-binding:",
+			"variant:", "binding:", "catalog:", "runtime:",
+			"models/",
+		} {
+			if strings.HasPrefix(lower, p) {
+				trimmed = strings.TrimSpace(s[len(p):])
+				break
+			}
+		}
+		if trimmed == s {
+			return s
+		}
+		s = trimmed
+	}
+}
+
+func isInternalModelIdentifier(raw string) bool {
+	cleaned := stripModelWrapperPrefix(raw)
+	if cleaned == "" {
+		return true
+	}
+	lower := strings.ToLower(cleaned)
+	if lower == "unknown" {
+		return true
+	}
+	for _, prefix := range []string{"byok-", "variant-", "binding-", "catalog-", "runtime-", "model_placeholder_"} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func firstNonEmptyTrimmed(values ...string) string {
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+// resolveTrayLatestModel 从活动日志的 model_id 与 model_identity_json 中解析最适合托盘/状态栏展示的模型名称：
+// 1. 优先复用 BYOK/身份快照中现成的 detailed_display_name / display_name（如 "auto/deepseek-4.1-flash (MAX)"）；
+// 2. 官方请求未写 display_name 时，保留非内部的 model_id（如 "gemini-3.8-flash-high"），避免误退化为截断的 response_model_id；
+// 3. 若 model_id 为内部合成或占位 ID（byok-* / MODEL_PLACEHOLDER_*），从身份快照挑选真实可读模型名或查占位符映射兜底。
+func resolveTrayLatestModel(rawModelID, rawIdentityJSON string) string {
+	var doc trayModelIdentityDoc
+	hasDoc := false
+	if trimmedJSON := strings.TrimSpace(rawIdentityJSON); trimmedJSON != "" {
+		if err := json.Unmarshal([]byte(trimmedJSON), &doc); err == nil {
+			hasDoc = true
+		}
+	}
+
+	if hasDoc {
+		if detailed := firstNonEmptyTrimmed(doc.DetailedDisplayNameSnake, doc.DetailedDisplayName); detailed != "" && !isInternalModelIdentifier(detailed) {
+			return detailed
+		}
+		if base := firstNonEmptyTrimmed(doc.DisplayNameSnake, doc.DisplayName); base != "" && !isInternalModelIdentifier(base) {
+			profile := doc.ReasoningProfile
+			if profile == nil {
+				profile = doc.ReasoningProfileCamel
+			}
+			if profile != nil && profile.Level != nil {
+				level := model.ReasoningLevel(strings.ToLower(strings.TrimSpace(string(*profile.Level))))
+				if level != "" && level != model.ReasoningLevelOff {
+					if label := model.ActivityReasoningLevelLabel(level); label != "" && !strings.Contains(strings.ToLower(base), strings.ToLower(label)) {
+						return model.StripDisplayLevelSuffix(base) + " (" + label + ")"
+					}
+				}
+			}
+			return base
+		}
+	}
+
+	cleanedModelID := stripModelWrapperPrefix(rawModelID)
+	if cleanedModelID != "" && !isInternalModelIdentifier(cleanedModelID) {
+		return cleanedModelID
+	}
+
+	if hasDoc {
+		for _, candidate := range []string{
+			doc.CanonicalModelIDSnake, doc.CanonicalModelID,
+			doc.ProviderModelIDSnake, doc.ProviderModelID,
+			doc.UpstreamModelIDSnake, doc.UpstreamModelID,
+			doc.RequestedModelIDSnake, doc.RequestedModelID,
+			doc.PrimaryModelIDSnake, doc.PrimaryModelID,
+			doc.CatalogModelIDSnake, doc.CatalogModelID,
+			doc.ResponseModelIDSnake, doc.ResponseModelID,
+			doc.RuntimeModelIDSnake, doc.RuntimeModelID,
+		} {
+			if cleaned := stripModelWrapperPrefix(candidate); cleaned != "" && !isInternalModelIdentifier(cleaned) {
+				return cleaned
+			}
+		}
+
+		for _, placeholder := range []string{
+			cleanedModelID,
+			doc.CanonicalModelIDSnake, doc.CanonicalModelID,
+			doc.UpstreamModelIDSnake, doc.UpstreamModelID,
+			doc.RequestedModelIDSnake, doc.RequestedModelID,
+			doc.RuntimeModelIDSnake, doc.RuntimeModelID,
+		} {
+			if canonical, ok := usagePlaceholderModels[strings.ToUpper(stripModelWrapperPrefix(placeholder))]; ok {
+				return canonical
+			}
+		}
+	} else if canonical, ok := usagePlaceholderModels[strings.ToUpper(cleanedModelID)]; ok {
+		return canonical
+	}
+
+	if strings.EqualFold(cleanedModelID, "unknown") {
+		return ""
+	}
+	return cleanedModelID
 }
