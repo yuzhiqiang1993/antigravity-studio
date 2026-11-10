@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -31,6 +32,7 @@ type AccountStore struct {
 	customTags            []string
 	quotas                map[string]model.AccountQuotaSnapshot
 	requiresInvalidBackup bool
+	pendingNormalization  bool
 }
 
 // NewAccountStore 初始化账号与配额存储仓储
@@ -127,6 +129,7 @@ func (s *AccountStore) loadAccounts() error {
 		s.activeAccountID = ""
 	}
 	if needsNormalize {
+		s.pendingNormalization = true
 		_ = s.saveAccountsLocked(s.accounts)
 	}
 	return nil
@@ -377,6 +380,7 @@ func (s *AccountStore) saveAccountsLocked(accounts []model.AccountInfo) error {
 	}
 
 	s.accounts = accounts
+	s.pendingNormalization = false
 	return nil
 }
 
@@ -494,6 +498,15 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 			if accounts[i].ID != s.activeAccountID {
 				accounts[i].IsActive = false
 			}
+		}
+	}
+
+	// 认证导入可能由宿主周期性触发；仅在状态未变且账号文件仍为普通文件时跳过落盘。
+	if authenticationImport && !s.requiresInvalidBackup && !s.pendingNormalization && s.activeAccountID == oldActive && reflect.DeepEqual(s.accounts, accounts) {
+		// Windows 的 Mode().Perm() 不能反映 ACL，不用于判断是否需要重写。
+		if info, err := os.Lstat(s.accountPath); err == nil && info.Mode().IsRegular() &&
+			(runtime.GOOS == "windows" || info.Mode().Perm()&0o077 == 0) {
+			return nil
 		}
 	}
 
@@ -953,6 +966,7 @@ func (s *AccountStore) commitSwitchedAccount(acc model.AccountInfo, writeMirror 
 	defer clear(originalBytes)
 	originalExisted := readErr == nil
 	originalAccounts, originalActive, originalBackup := s.accounts, s.activeAccountID, s.requiresInvalidBackup
+	originalPending := s.pendingNormalization
 
 	accounts := make([]model.AccountInfo, len(s.accounts))
 	copy(accounts, s.accounts)
@@ -995,10 +1009,12 @@ func (s *AccountStore) commitSwitchedAccount(acc model.AccountInfo, writeMirror 
 	s.activeAccountID = target.ID
 	if err := s.saveAccountsLocked(accounts); err != nil {
 		s.accounts, s.activeAccountID, s.requiresInvalidBackup = originalAccounts, originalActive, originalBackup
+		s.pendingNormalization = originalPending
 		return err
 	}
 	if err := writeMirror(target); err != nil {
 		s.accounts, s.activeAccountID, s.requiresInvalidBackup = originalAccounts, originalActive, originalBackup
+		s.pendingNormalization = originalPending
 		var restoreErr error
 		if originalExisted {
 			restoreErr = WriteFileAtomically(s.accountPath, originalBytes, true)
@@ -1010,6 +1026,7 @@ func (s *AccountStore) commitSwitchedAccount(acc model.AccountInfo, writeMirror 
 		}
 		err = fmt.Errorf("write active account mirror: %w", err)
 		if restoreErr != nil {
+			s.pendingNormalization = true
 			return errors.Join(err, fmt.Errorf("补偿账号文件失败，磁盘状态可能不一致: %w", restoreErr))
 		}
 		return err
