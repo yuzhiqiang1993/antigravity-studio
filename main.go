@@ -303,6 +303,7 @@ func main() {
 	showMainWindow := func() {
 		if tc := trayCtrlPtr.Load(); tc != nil {
 			tc.HideFlyout()
+			tc.HideMenuFlyout()
 		}
 		if isLightweight.Load() || configStore.Get().LightweightMode {
 			if err := configStore.Update(func(cfg *model.AppConfig) error {
@@ -387,6 +388,12 @@ func main() {
 	// 4. 绑定服务供前端 Typed RPC 访问
 	mygo.Bind(studioService)
 	service.SetWindowHooksForMain(showMainWindow, hideMainWindow)
+	service.SetWindowVisibilityHookForMain(isWindowVisible.Load)
+	service.SetTrayPanelHookForMain(func() {
+		if tc := trayCtrlPtr.Load(); tc != nil {
+			tc.OpenFlyout()
+		}
+	})
 	service.SetLightweightModeHookForMain(applyLightweightMode)
 	service.SetQuitHookForMain(func() {
 		isQuitting.Store(true)

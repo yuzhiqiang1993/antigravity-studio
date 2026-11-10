@@ -44,6 +44,7 @@ export interface SystemSummary {
   total_tokens: number;
   proxy_port: number;
   is_running: boolean;
+  window_visible?: boolean;
   account_count: number;
   active_reqs?: number;
 }

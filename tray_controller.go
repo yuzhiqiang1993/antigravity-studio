@@ -2,14 +2,11 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service"
@@ -19,6 +16,10 @@ import (
 const (
 	trayFlyoutWidth                  = 368
 	trayFlyoutHeight                 = 600
+	trayContextMenuWidth             = 264
+	trayContextMenuHeight            = 336
+	trayContextMenuMinHeight         = 140
+	trayContextMenuMaxHeight         = 480
 	trayFlyoutLightweightIdleTimeout = 20 * time.Second
 )
 
@@ -54,13 +55,18 @@ type trayController struct {
 	wg        sync.WaitGroup
 	closeOnce sync.Once
 
-	// flyoutMu 仅保护 flyout、flyoutCreating、flyoutIdleTimer 与 flyoutSeq 字段本身，
+	// flyoutMu 仅保护 flyout / menuFlyout 状态标志、flyoutIdleTimer 与递增序列号本身，
 	// 严禁在持锁状态下调用任何阻塞的 mygo GUI 方法，避免与主线程回调死锁。
-	flyoutMu        sync.Mutex
-	flyout          *mygo.Window
-	flyoutCreating  bool
-	flyoutIdleTimer *time.Timer
-	flyoutSeq       uint64
+	flyoutMu           sync.Mutex
+	flyout             *mygo.Window
+	flyoutCreating     bool
+	flyoutIdleTimer    *time.Timer
+	flyoutSeq          uint64
+	menuFlyout         *mygo.Window
+	menuFlyoutCreating bool
+	menuFlyoutReady    bool
+	menuFlyoutSeq      uint64
+	pendingMenuShow    bool
 
 	unsubEventBus func()
 	offClick      func()
@@ -110,9 +116,10 @@ func newTrayController(deps trayControllerDeps) (*trayController, error) {
 
 	lightweight := deps.IsLightweightMode != nil && deps.IsLightweightMode()
 	if !lightweight {
-		// 非轻量模式下预创建隐藏的 Flyout，保证首次点击 0ms 瞬开；
-		// 轻量模式启动时不预创建 Flyout，实现启动即 0 个 WebView 子进程。
+		// 非轻量模式下预创建隐藏的 Flyout 与自定义右键菜单，保证首次点击 0ms 瞬开；
+		// 轻量模式启动时不预创建任何 Flyout，实现启动即 0 个 WebView 子进程。
 		ctrl.ensureFlyout()
+		ctrl.ensureMenuFlyout()
 	}
 
 	if runtime.GOOS == "linux" {
@@ -178,7 +185,7 @@ func newTrayController(deps trayControllerDeps) (*trayController, error) {
 			ctrl.ToggleFlyout()
 		})
 		ctrl.offRightClick = tray.OnRightClick(func() {
-			ctrl.popUpContextMenu()
+			ctrl.ToggleMenuFlyout()
 		})
 	}
 
@@ -204,6 +211,13 @@ func (c *trayController) currentFlyout() *mygo.Window {
 	f := c.flyout
 	c.flyoutMu.Unlock()
 	return f
+}
+
+func (c *trayController) currentMenuFlyout() *mygo.Window {
+	c.flyoutMu.Lock()
+	mf := c.menuFlyout
+	c.flyoutMu.Unlock()
+	return mf
 }
 
 func (c *trayController) cancelFlyoutIdleTimer() {
@@ -275,9 +289,101 @@ func (c *trayController) ensureFlyout() *mygo.Window {
 	return flyout
 }
 
+// ensureMenuFlyout 按需懒创建托盘自定义右键悬浮菜单（FitContent 自适应高度，风格与左键主面板完全统一）。
+func (c *trayController) ensureMenuFlyout() *mygo.Window {
+	c.cancelFlyoutIdleTimer()
+
+	c.flyoutMu.Lock()
+	c.menuFlyoutSeq++
+	if c.menuFlyout != nil && !c.menuFlyout.IsDestroyed() {
+		mf := c.menuFlyout
+		c.flyoutMu.Unlock()
+		return mf
+	}
+	c.menuFlyoutCreating = true
+	c.menuFlyoutReady = false
+	c.flyoutMu.Unlock()
+
+	if c.tray == nil {
+		c.flyoutMu.Lock()
+		c.menuFlyoutCreating = false
+		c.flyoutMu.Unlock()
+		return nil
+	}
+
+	mf := mygo.NewFlyout(mygo.FlyoutOptions{
+		Tray:         c.tray,
+		Placement:    mygo.PlacementBottom,
+		Gap:          6,
+		Width:        trayContextMenuWidth,
+		Height:       trayContextMenuHeight,
+		FitContent:   true,
+		MinWidth:     trayContextMenuWidth,
+		MaxWidth:     trayContextMenuWidth,
+		MinHeight:    trayContextMenuMinHeight,
+		MaxHeight:    trayContextMenuMaxHeight,
+		Focusable:    true,
+		Shadow:       true,
+		CornerRadius: 16,
+		Hidden:       true,
+		URL:          "/?tray=menu",
+	})
+
+	var redundant *mygo.Window
+	c.flyoutMu.Lock()
+	c.menuFlyoutCreating = false
+	c.menuFlyoutSeq++
+	if c.menuFlyout != nil && !c.menuFlyout.IsDestroyed() {
+		redundant = mf
+		mf = c.menuFlyout
+	} else {
+		c.menuFlyout = mf
+		c.menuFlyoutReady = false
+	}
+	c.flyoutMu.Unlock()
+
+	if redundant != nil && redundant != mf {
+		redundant.Destroy()
+		return mf
+	}
+
+	mf.OnReadyToShow(func() {
+		var showNow bool
+		c.flyoutMu.Lock()
+		if c.menuFlyout == mf {
+			c.menuFlyoutReady = true
+			if c.pendingMenuShow {
+				c.pendingMenuShow = false
+				showNow = true
+			}
+		}
+		c.flyoutMu.Unlock()
+		if showNow && !mf.IsDestroyed() {
+			c.showMenuFlyoutWindow(mf)
+		}
+	})
+	mf.OnClose(func(e *mygo.CloseEvent) {
+		if c.deps.IsQuitting != nil && c.deps.IsQuitting() {
+			return
+		}
+		e.PreventDefault()
+		c.hideMenuFlyoutAndScheduleIdle(mf)
+	})
+	return mf
+}
+
 // HideFlyout 收起托盘悬浮卡片窗口，并在轻量模式下挂起静置回收定时器。
 func (c *trayController) HideFlyout() {
 	c.hideFlyoutAndScheduleIdle(c.currentFlyout())
+}
+
+// HideMenuFlyout 收起托盘自定义右键悬浮菜单，并清除尚未完成的等待展示标记。
+func (c *trayController) HideMenuFlyout() {
+	c.flyoutMu.Lock()
+	c.pendingMenuShow = false
+	mf := c.menuFlyout
+	c.flyoutMu.Unlock()
+	c.hideMenuFlyoutAndScheduleIdle(mf)
 }
 
 func (c *trayController) hideFlyoutAndScheduleIdle(f *mygo.Window) {
@@ -290,14 +396,32 @@ func (c *trayController) hideFlyoutAndScheduleIdle(f *mygo.Window) {
 	c.SyncLightweightIdleTimer()
 }
 
-// SyncLightweightIdleTimer 根据当前轻量模式开关与浮窗可见性启停 20s 静置销毁定时器。
+func (c *trayController) hideMenuFlyoutAndScheduleIdle(mf *mygo.Window) {
+	c.flyoutMu.Lock()
+	c.pendingMenuShow = false
+	c.flyoutMu.Unlock()
+	if mf != nil && !mf.IsDestroyed() && mf.IsVisible() {
+		mf.Hide()
+	}
+	c.SyncLightweightIdleTimer()
+}
+
+// SyncLightweightIdleTimer 根据当前轻量模式开关与双浮窗可见性启停 20s 静置销毁定时器。
+// 仅当轻量模式开启、至少存在一个未销毁浮窗且所有浮窗均已隐藏时挂起定时回收。
 func (c *trayController) SyncLightweightIdleTimer() {
 	if c.deps.IsLightweightMode == nil || !c.deps.IsLightweightMode() {
 		c.cancelFlyoutIdleTimer()
 		return
 	}
 	f := c.currentFlyout()
-	if f == nil || f.IsDestroyed() || f.IsVisible() {
+	mf := c.currentMenuFlyout()
+	fAlive := f != nil && !f.IsDestroyed()
+	mfAlive := mf != nil && !mf.IsDestroyed()
+	if !fAlive && !mfAlive {
+		c.cancelFlyoutIdleTimer()
+		return
+	}
+	if (fAlive && f.IsVisible()) || (mfAlive && mf.IsVisible()) {
 		c.cancelFlyoutIdleTimer()
 		return
 	}
@@ -329,26 +453,43 @@ func (c *trayController) releaseIdleFlyout(firedTimer *time.Timer) {
 	if firedTimer != nil && c.flyoutIdleTimer == firedTimer {
 		c.flyoutIdleTimer = nil
 	}
+	if c.pendingMenuShow {
+		c.flyoutMu.Unlock()
+		return
+	}
 	f := c.flyout
-	seq := c.flyoutSeq
+	fSeq := c.flyoutSeq
+	mf := c.menuFlyout
+	mfSeq := c.menuFlyoutSeq
 	c.flyoutMu.Unlock()
 
-	if f == nil || f.IsDestroyed() || f.IsVisible() {
+	if (f != nil && !f.IsDestroyed() && f.IsVisible()) || (mf != nil && !mf.IsDestroyed() && mf.IsVisible()) {
 		return
 	}
 
-	var target *mygo.Window
+	var targetMain, targetMenu *mygo.Window
 	c.flyoutMu.Lock()
-	if c.flyout == f && c.flyoutSeq == seq && !f.IsDestroyed() {
-		target = c.flyout
+	if c.flyout == f && c.flyoutSeq == fSeq && f != nil && !f.IsDestroyed() {
+		targetMain = c.flyout
 		c.flyout = nil
 	}
+	if c.menuFlyout == mf && c.menuFlyoutSeq == mfSeq && mf != nil && !mf.IsDestroyed() {
+		targetMenu = c.menuFlyout
+		c.menuFlyout = nil
+		c.menuFlyoutReady = false
+		c.pendingMenuShow = false
+	}
 	c.flyoutMu.Unlock()
 
-	if target == nil {
+	if targetMain == nil && targetMenu == nil {
 		return
 	}
-	target.Destroy()
+	if targetMain != nil {
+		targetMain.Destroy()
+	}
+	if targetMenu != nil {
+		targetMenu.Destroy()
+	}
 	if c.deps.OnIdleFlyoutReleased != nil {
 		c.deps.OnIdleFlyoutReleased()
 	}
@@ -360,15 +501,7 @@ func (c *trayController) OnLightweightModeChanged(_ bool) {
 	c.RequestRefresh()
 }
 
-// ToggleFlyout 切换托盘悬浮卡片显隐；展开前重设尺寸以按当前屏幕托盘图标坐标精准居中定位。
-func (c *trayController) ToggleFlyout() {
-	c.cancelFlyoutIdleTimer()
-	f := c.currentFlyout()
-	if f != nil && !f.IsDestroyed() && f.IsVisible() {
-		c.hideFlyoutAndScheduleIdle(f)
-		return
-	}
-	f = c.ensureFlyout()
+func (c *trayController) showMainFlyoutWindow(f *mygo.Window) {
 	if f == nil || f.IsDestroyed() {
 		return
 	}
@@ -380,209 +513,79 @@ func (c *trayController) ToggleFlyout() {
 	}
 }
 
-func (c *trayController) updateRelayConfig(mutate func(rc *model.AccountPoolRelayConfig)) {
-	if c.deps.ConfigStore == nil {
+func (c *trayController) showMenuFlyoutWindow(mf *mygo.Window) {
+	if mf == nil || mf.IsDestroyed() {
 		return
 	}
-	if err := c.deps.ConfigStore.Update(func(cfg *model.AppConfig) error {
-		mutate(&cfg.AccountPoolRelayConfig)
-		return nil
-	}); err == nil {
-		if c.deps.EventBus != nil {
-			c.deps.EventBus.EmitConfigChanged(c.deps.ConfigStore.Get())
-		}
-		c.RequestRefresh()
+	w, h := mf.ContentSize()
+	if w < trayContextMenuWidth {
+		w = trayContextMenuWidth
 	}
+	if h < trayContextMenuMinHeight {
+		h = trayContextMenuHeight
+	}
+	mf.SetSize(w, h)
+	mf.Show()
+	mf.Focus()
 }
 
-func strategyDisplayNameForLocale(s model.AccountSelectionStrategy, isZh bool) string {
-	if isZh {
-		return strategyDisplayName(s)
-	}
-	switch s {
-	case model.StrategyResetFirst:
-		return "Reset First"
-	case model.StrategyRoundRobin:
-		return "Round Robin"
-	case model.StrategyStickySession:
-		return "Sticky Session"
-	case model.StrategyFailoverRelay, "":
-		return "Failover Relay"
-	default:
-		return string(s)
-	}
+// OpenFlyout 收起右键菜单并确定打开聚焦左键主托盘悬浮面板。
+func (c *trayController) OpenFlyout() {
+	c.cancelFlyoutIdleTimer()
+	c.HideMenuFlyout()
+	f := c.ensureFlyout()
+	c.showMainFlyoutWindow(f)
 }
 
-func formatGatewayMenuLabel(snap traySnapshot, isZh bool) string {
-	if !snap.ProxyRunning || snap.ProxyPort <= 0 {
-		if isZh {
-			return "网关未启动"
-		}
-		return "Gateway Offline"
+// ToggleFlyout 切换托盘悬浮卡片显隐；展开前重设尺寸以按当前屏幕托盘图标坐标精准居中定位。
+func (c *trayController) ToggleFlyout() {
+	c.cancelFlyoutIdleTimer()
+	c.HideMenuFlyout()
+	f := c.currentFlyout()
+	if f != nil && !f.IsDestroyed() && f.IsVisible() {
+		c.hideFlyoutAndScheduleIdle(f)
+		return
 	}
-	if snap.RateLimitedBlocked {
-		if isZh {
-			return fmt.Sprintf("网关运行中 · :%d (全部限流)", snap.ProxyPort)
-		}
-		return fmt.Sprintf("Gateway · :%d (Rate Limited)", snap.ProxyPort)
-	}
-	if snap.InFlightCount > 0 {
-		if isZh {
-			return fmt.Sprintf("网关运行中 · :%d (%d 个活跃)", snap.ProxyPort, snap.InFlightCount)
-		}
-		return fmt.Sprintf("Gateway · :%d (%d active)", snap.ProxyPort, snap.InFlightCount)
-	}
-	if isZh {
-		return fmt.Sprintf("网关运行中 · :%d", snap.ProxyPort)
-	}
-	return fmt.Sprintf("Gateway Running · :%d", snap.ProxyPort)
+	f = c.ensureFlyout()
+	c.showMainFlyoutWindow(f)
 }
 
-// popUpContextMenu 在右键点击托盘图标时临时弹出带状态指示、快捷调度切换与 Retina 矢量图标的原生菜单，
-// 返回后立即清空菜单以保持左键直达 Flyout。
-func (c *trayController) popUpContextMenu() {
+// ToggleMenuFlyout 切换托盘右键自定义悬浮菜单显隐（macOS / Windows）。
+func (c *trayController) ToggleMenuFlyout() {
+	c.cancelFlyoutIdleTimer()
 	c.HideFlyout()
-	winVisible := c.deps.IsWindowVisible != nil && c.deps.IsWindowVisible()
-	lightweight := c.deps.IsLightweightMode != nil && c.deps.IsLightweightMode()
-	snap := collectTraySnapshot(c.deps.ConfigStore, c.deps.AccountStore, c.deps.ProxyServer, c.deps.AccountPool, c.deps.ActivityStore)
-	isZh := snap.Language == "" || strings.HasPrefix(strings.ToLower(snap.Language), "zh")
-	icons := getTrayMenuIcons()
 
-	var dispatchLabel string
-	if !snap.RelayEnabled {
-		if isZh {
-			dispatchLabel = "账号调度 · 仅主账号"
-		} else {
-			dispatchLabel = "Dispatch · Primary Only"
-		}
-	} else {
-		stratName := strategyDisplayNameForLocale(snap.Strategy, isZh)
-		if isZh {
-			dispatchLabel = fmt.Sprintf("账号调度 · %s", stratName)
-		} else {
-			dispatchLabel = fmt.Sprintf("Dispatch · %s", stratName)
-		}
+	mf := c.currentMenuFlyout()
+	if mf != nil && !mf.IsDestroyed() && mf.IsVisible() {
+		c.hideMenuFlyoutAndScheduleIdle(mf)
+		return
 	}
 
-	makeStrategyItem := func(strat model.AccountSelectionStrategy) *mygo.MenuItem {
-		return &mygo.MenuItem{
-			Label:   strategyDisplayNameForLocale(strat, isZh),
-			Type:    mygo.MenuItemRadio,
-			Checked: snap.RelayEnabled && snap.Strategy == strat,
-			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
-				c.updateRelayConfig(func(rc *model.AccountPoolRelayConfig) {
-					rc.Enabled = true
-					rc.Strategy = strat
-				})
-			},
-		}
+	c.flyoutMu.Lock()
+	if c.pendingMenuShow && mf != nil && !mf.IsDestroyed() {
+		c.pendingMenuShow = false
+		c.flyoutMu.Unlock()
+		c.SyncLightweightIdleTimer()
+		return
+	}
+	c.flyoutMu.Unlock()
+
+	mf = c.ensureMenuFlyout()
+	if mf == nil || mf.IsDestroyed() {
+		return
 	}
 
-	enableRelayLabel := "启用多账号调度"
-	openFlyoutLabel := "打开托盘面板"
-	openWinLabel := "打开主窗口"
-	hideWinLabel := "隐藏主窗口"
-	lightweightLabel := "轻量模式"
-	quitLabel := "退出 Antigravity Studio"
-	if !isZh {
-		enableRelayLabel = "Enable Account Pool"
-		openFlyoutLabel = "Open Tray Panel"
-		openWinLabel = "Open Main Window"
-		hideWinLabel = "Hide Main Window"
-		lightweightLabel = "Lightweight Mode"
-		quitLabel = "Quit Antigravity Studio"
+	c.flyoutMu.Lock()
+	ready := c.menuFlyoutReady && c.menuFlyout == mf
+	if !ready {
+		c.pendingMenuShow = true
 	}
+	c.flyoutMu.Unlock()
 
-	items := []*mygo.MenuItem{
-		{
-			Label: formatGatewayMenuLabel(snap, isZh),
-			Icon:  icons.StatusDot(snap.VisualState),
-			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
-				c.ToggleFlyout()
-			},
-		},
-		{
-			Label: dispatchLabel,
-			Icon:  icons.Strategy,
-			Submenu: []*mygo.MenuItem{
-				{
-					Label:   enableRelayLabel,
-					Type:    mygo.MenuItemCheckbox,
-					Checked: snap.RelayEnabled,
-					Click: func(item *mygo.MenuItem, _ *mygo.Window) {
-						c.updateRelayConfig(func(rc *model.AccountPoolRelayConfig) {
-							rc.Enabled = item.Checked
-						})
-					},
-				},
-				mygo.Separator(),
-				makeStrategyItem(model.StrategyResetFirst),
-				makeStrategyItem(model.StrategyFailoverRelay),
-				makeStrategyItem(model.StrategyStickySession),
-				makeStrategyItem(model.StrategyRoundRobin),
-			},
-		},
-		mygo.Separator(),
-		{
-			Label: openFlyoutLabel,
-			Icon:  icons.Flyout,
-			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
-				c.ToggleFlyout()
-			},
-		},
-		{
-			Label: openWinLabel,
-			Icon:  icons.WindowShow,
-			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
-				if c.deps.OnShowWindow != nil {
-					c.deps.OnShowWindow()
-				}
-			},
-		},
+	if !ready {
+		return
 	}
-
-	if winVisible {
-		items = append(items, &mygo.MenuItem{
-			Label: hideWinLabel,
-			Icon:  icons.WindowHide,
-			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
-				if c.deps.OnHideWindow != nil {
-					c.deps.OnHideWindow()
-				}
-			},
-		})
-	}
-
-	items = append(
-		items,
-		mygo.Separator(),
-		&mygo.MenuItem{
-			Label:   lightweightLabel,
-			Icon:    icons.Lightweight,
-			Type:    mygo.MenuItemCheckbox,
-			Checked: lightweight,
-			Click: func(item *mygo.MenuItem, _ *mygo.Window) {
-				if c.deps.OnSetLightweightMode != nil {
-					c.deps.OnSetLightweightMode(item.Checked)
-				}
-			},
-		},
-		mygo.Separator(),
-		&mygo.MenuItem{
-			Label: quitLabel,
-			Icon:  icons.Quit,
-			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
-				if c.deps.OnQuitApp != nil {
-					c.deps.OnQuitApp()
-				}
-			},
-		},
-	)
-
-	menu := mygo.NewMenu(items)
-	c.tray.SetMenu(menu)
-	c.tray.PopUpMenu()
-	c.tray.SetMenu(nil)
+	c.showMenuFlyoutWindow(mf)
 }
 
 // RequestRefresh 外部及主线程非阻塞请求托盘刷新，具有尾随合并防抖能力。

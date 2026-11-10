@@ -1,5 +1,5 @@
 import { StudioService } from '../mygo';
-import { isMyGo } from 'mygo-runtime';
+import { currentWindow, isMyGo } from 'mygo-runtime';
 import type {
   AppInfo,
   AccountAPIDebugResult,
@@ -1115,6 +1115,23 @@ export const StudioApi = {
     } catch (err) {
       console.warn('[IPC] setLightweightMode failed:', err);
       throw err;
+    }
+  },
+
+  openTrayPanel: async (): Promise<void> => {
+    try {
+      await StudioService.openTrayPanel();
+    } catch (err) {
+      console.warn('[IPC] openTrayPanel fallback:', err);
+    }
+  },
+
+  closeTrayPopup: async (): Promise<void> => {
+    if (!isMyGo()) return;
+    try {
+      await currentWindow?.close?.();
+    } catch (err) {
+      console.warn('[IPC] closeTrayPopup fallback:', err);
     }
   },
 };

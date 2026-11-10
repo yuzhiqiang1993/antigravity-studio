@@ -1870,6 +1870,10 @@ export const StudioService = {
   openExternalURL(target: string): Promise<void> {
     return call("StudioService.OpenExternalURL", target);
   },
+  /** OpenTrayPanel 收起右键菜单并打开托盘主悬浮面板。 */
+  openTrayPanel(): Promise<void> {
+    return call("StudioService.OpenTrayPanel");
+  },
   /** PrepareAccountWake 初始化账号唤醒选择态与进度快照。 */
   prepareAccountWake(accounts: AccountWakeSelectionAccount[]): Promise<AccountWakeProgress> {
     return call("StudioService.PrepareAccountWake", accounts);

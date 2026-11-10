@@ -455,6 +455,12 @@ func TestTrayLightweightModeLifecycleContract(t *testing.T) {
 	if trayFlyoutHeight != 600 {
 		t.Fatalf("trayFlyoutHeight = %d, want 600", trayFlyoutHeight)
 	}
+	if trayContextMenuWidth != 264 {
+		t.Fatalf("trayContextMenuWidth = %d, want 264", trayContextMenuWidth)
+	}
+	if trayContextMenuMinHeight != 140 || trayContextMenuMaxHeight != 480 {
+		t.Fatalf("unexpected context menu height bounds: min=%d max=%d", trayContextMenuMinHeight, trayContextMenuMaxHeight)
+	}
 	if trayFlyoutLightweightIdleTimeout != 20*time.Second {
 		t.Fatalf("trayFlyoutLightweightIdleTimeout = %v, want 20s", trayFlyoutLightweightIdleTimeout)
 	}
@@ -494,16 +500,25 @@ func TestTrayLightweightModeLifecycleContract(t *testing.T) {
 		t.Fatalf("expected OnLightweightModeChanged to trigger RequestRefresh")
 	}
 
-	// 2. 轻量模式下当 flyout 为 nil 时，SyncLightweightIdleTimer 与 HideFlyout 安全空操作且不挂定时器
+	// 2. 轻量模式下当 flyout 与 menuFlyout 均为 nil 时，HideFlyout / HideMenuFlyout 清理状态且不挂定时器
 	lightweight.Store(true)
+	ctrl.flyoutMu.Lock()
+	ctrl.pendingMenuShow = true
+	ctrl.flyoutMu.Unlock()
+
 	ctrl.HideFlyout()
+	ctrl.HideMenuFlyout()
 	ctrl.OnLightweightModeChanged(true)
 
 	ctrl.flyoutMu.Lock()
 	hasTimerWithoutFlyout := ctrl.flyoutIdleTimer != nil
+	pendingAfterHide := ctrl.pendingMenuShow
 	ctrl.flyoutMu.Unlock()
 	if hasTimerWithoutFlyout {
-		t.Fatalf("expected no flyoutIdleTimer when flyout is nil")
+		t.Fatalf("expected no flyoutIdleTimer when flyout and menuFlyout are nil")
+	}
+	if pendingAfterHide {
+		t.Fatalf("expected HideMenuFlyout() to clear pendingMenuShow")
 	}
 
 	// 3. 验证 Close() 能安全停止挂起的定时器
@@ -521,7 +536,7 @@ func TestTrayLightweightModeLifecycleContract(t *testing.T) {
 	}
 }
 
-func TestTrayContextMenuIconsAndLabels(t *testing.T) {
+func TestTrayContextMenuIcons(t *testing.T) {
 	dotPNG := renderMenuStatusDotPNG(color.NRGBA{R: 16, G: 185, B: 129, A: 255})
 	if len(dotPNG) == 0 {
 		t.Fatalf("renderMenuStatusDotPNG returned empty slice")
@@ -554,13 +569,5 @@ func TestTrayContextMenuIconsAndLabels(t *testing.T) {
 		if decoded.Bounds().Dx() != 32 || decoded.Bounds().Dy() != 32 {
 			t.Errorf("template icon %d bounds = %v, want 32x32", idx, decoded.Bounds())
 		}
-	}
-
-	runningSnap := traySnapshot{ProxyRunning: true, ProxyPort: 8321, InFlightCount: 2}
-	if got := formatGatewayMenuLabel(runningSnap, true); got != "网关运行中 · :8321 (2 个活跃)" {
-		t.Errorf("formatGatewayMenuLabel(zh) = %q", got)
-	}
-	if got := formatGatewayMenuLabel(runningSnap, false); got != "Gateway · :8321 (2 active)" {
-		t.Errorf("formatGatewayMenuLabel(en) = %q", got)
 	}
 }
