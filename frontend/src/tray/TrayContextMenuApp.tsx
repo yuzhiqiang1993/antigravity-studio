@@ -73,6 +73,9 @@ export const TrayContextMenuApp: React.FC = () => {
   const [windowVisible, setWindowVisible] = useState<boolean>(false);
 
   const appConfigRef = useRef<AppConfig | null>(null);
+  const configSyncSeqRef = useRef<number>(0);
+  const appliedConfigSeqRef = useRef<number>(0);
+  const mountedRef = useRef<boolean>(false);
   const [relayConfig, setRelayConfig] = useState<AccountPoolRelayConfig>(DEFAULT_RELAY_CONFIG);
   const [relaySaving, setRelaySaving] = useState<boolean>(false);
   const [lightweightMode, setLightweightMode] = useState<boolean>(false);
@@ -83,6 +86,7 @@ export const TrayContextMenuApp: React.FC = () => {
 
   // 1. 强制根视口透明，避免圆角外部漏底白边
   useLayoutEffect(() => {
+    mountedRef.current = true;
     const html = document.documentElement;
     const body = document.body;
     const prevHtmlBg = html.style.getPropertyValue('background');
@@ -98,6 +102,7 @@ export const TrayContextMenuApp: React.FC = () => {
     enforceTransparentViewport();
 
     return () => {
+      mountedRef.current = false;
       if (prevHtmlBg) html.style.setProperty('background', prevHtmlBg, prevHtmlBgPriority);
       else html.style.removeProperty('background');
       if (prevHtmlBgColor) {
@@ -116,13 +121,7 @@ export const TrayContextMenuApp: React.FC = () => {
     };
   }, []);
 
-  // 2. 初始化并同步应用主题、调色板与系统深浅色
-  useEffect(() => {
-    void useThemeStore.getState().initTheme().finally(() => {
-      enforceTransparentViewport();
-    });
-  }, []);
-
+  // 2. 先应用本地主题；配置读取成功后由 applyAppConfig 同步主题
   useEffect(() => {
     applyTheme(themeMode, palette);
     enforceTransparentViewport();
@@ -141,9 +140,16 @@ export const TrayContextMenuApp: React.FC = () => {
     return () => mql.removeEventListener('change', onChange);
   }, []);
 
-  const applyAppConfig = useCallback((cfg: AppConfig | null | undefined) => {
-    if (!cfg) return;
+  const applyAppConfig = useCallback((cfg: AppConfig | null | undefined, seq: number) => {
+    if (!cfg || !mountedRef.current) return;
+    // 版本优先；同版本按请求发起或事件到达顺序防止旧快照回写。
+    const revision = cfg.config_revision ?? 0;
+    const currentRevision = appConfigRef.current?.config_revision ?? 0;
+    if (revision < currentRevision || (revision === currentRevision && seq < appliedConfigSeqRef.current)) return;
     appConfigRef.current = cfg;
+    appliedConfigSeqRef.current = seq;
+    useThemeStore.getState().syncFromConfig(cfg);
+    enforceTransparentViewport();
     setLightweightMode(Boolean(cfg.lightweight_mode));
     if (cfg.account_pool_relay_config) {
       setRelayConfig(cfg.account_pool_relay_config);
@@ -176,13 +182,10 @@ export const TrayContextMenuApp: React.FC = () => {
   }, []);
 
   const fetchLatestConfig = useCallback(async () => {
+    const seq = ++configSyncSeqRef.current;
     try {
       const cfg = await StudioApi.getConfig();
-      if (cfg) {
-        useThemeStore.getState().syncFromConfig(cfg);
-        enforceTransparentViewport();
-        applyAppConfig(cfg);
-      }
+      applyAppConfig(cfg, seq);
     } catch {
       // 忽略轻量配置查询异常
     }
@@ -214,14 +217,19 @@ export const TrayContextMenuApp: React.FC = () => {
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         triggerSync();
+      } else {
+        lastVisibilitySyncAtRef.current = 0;
       }
     };
 
+    const onBlur = () => { lastVisibilitySyncAtRef.current = 0; };
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('focus', triggerSync);
+    window.addEventListener('blur', onBlur);
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', triggerSync);
+      window.removeEventListener('blur', onBlur);
     };
   }, [syncMenuState]);
 
@@ -232,9 +240,7 @@ export const TrayContextMenuApp: React.FC = () => {
     unsubs.push(
       StudioEvents.onConfigUpdated((nextCfg) => {
         if (!nextCfg) return;
-        useThemeStore.getState().syncFromConfig(nextCfg as AppConfig);
-        enforceTransparentViewport();
-        applyAppConfig(nextCfg as AppConfig);
+        applyAppConfig(nextCfg as AppConfig, ++configSyncSeqRef.current);
         // 配置更新（如轻量模式变更）可能伴随主窗口销毁/拉起，延迟刷新一次实时可见态
         if (delayedSummaryTimerRef.current) {
           clearTimeout(delayedSummaryTimerRef.current);
@@ -287,18 +293,22 @@ export const TrayContextMenuApp: React.FC = () => {
       if (relaySaving) return;
       setRelaySaving(true);
       const prevRelay = relayConfig;
-      const nextRelay = mutate(prevRelay);
-      setRelayConfig(nextRelay);
+      setRelayConfig(mutate(prevRelay));
 
       try {
         let currentCfg = appConfigRef.current;
         if (!currentCfg || typeof currentCfg.config_revision !== 'number') {
-          currentCfg = await StudioApi.getConfig();
-          if (currentCfg) {
-            applyAppConfig(currentCfg);
-          }
+          const seq = ++configSyncSeqRef.current;
+          const cfg = await StudioApi.getConfig();
+          applyAppConfig(cfg, seq);
+          currentCfg = appConfigRef.current;
         }
-        const expectedRevision = currentCfg?.config_revision ?? 0;
+        if (!currentCfg?.account_pool_relay_config) {
+          throw new Error('Relay configuration unavailable');
+        }
+        const expectedRevision = currentCfg.config_revision ?? 0;
+        const nextRelay = mutate(currentCfg.account_pool_relay_config);
+        setRelayConfig(nextRelay);
         await StudioApi.setRelayConfig(nextRelay, expectedRevision);
         if (appConfigRef.current && appConfigRef.current.config_revision === expectedRevision) {
           appConfigRef.current = {
@@ -309,7 +319,7 @@ export const TrayContextMenuApp: React.FC = () => {
         }
       } catch (err) {
         console.warn('[TrayContextMenu] Failed to update relay config:', err);
-        setRelayConfig(prevRelay);
+        setRelayConfig(appConfigRef.current?.account_pool_relay_config ?? prevRelay);
         await fetchLatestConfig();
       } finally {
         setRelaySaving(false);
@@ -368,7 +378,7 @@ export const TrayContextMenuApp: React.FC = () => {
       try {
         await StudioApi.setLightweightMode(nextEnabled);
       } catch {
-        setLightweightMode(prev);
+        setLightweightMode(appConfigRef.current?.lightweight_mode ?? prev);
         void fetchSummary();
       } finally {
         setLightweightSaving(false);
