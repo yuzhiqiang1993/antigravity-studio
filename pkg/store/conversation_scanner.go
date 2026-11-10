@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
 var scanGlobalMutex sync.Mutex
@@ -425,6 +427,9 @@ func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64
 // placeholder. A nonempty WAL may hold committed data even when the DB is empty;
 // leave that case to the reader's error path rather than assume it has no usage.
 func isUninitializedUsageConversation(databasePath string) (bool, error) {
+	session.ConversationFilesMu.RLock()
+	defer session.ConversationFilesMu.RUnlock()
+
 	for i, path := range []string{databasePath, databasePath + "-wal"} {
 		info, err := os.Stat(path)
 		if err != nil {

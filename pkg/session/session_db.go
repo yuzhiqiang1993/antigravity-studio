@@ -2,11 +2,17 @@ package session
 
 import (
 	"database/sql"
-	"fmt"
+	"net/url"
 	"os"
+	"path/filepath"
+	"strings"
+	"sync"
 
 	_ "modernc.org/sqlite"
 )
+
+// ConversationFilesMu 协调 Studio 内的会话数据库访问与物理删除，不约束宿主进程。
+var ConversationFilesMu sync.RWMutex
 
 // 会话级 sqlite 读取（1:1 对齐 CMP `IdeSessionStorageHelper`）。
 //
@@ -37,6 +43,9 @@ func ReadSessionDBWorkspace(dbFile string) string {
 
 // ReadSessionDBStepCount 统计会话级 sqlite 中的真实步数（step_type = 14）。
 func ReadSessionDBStepCount(dbFile string) int {
+	ConversationFilesMu.RLock()
+	defer ConversationFilesMu.RUnlock()
+
 	if !sessionFileExists(dbFile) {
 		return 0
 	}
@@ -54,6 +63,9 @@ func ReadSessionDBStepCount(dbFile string) int {
 }
 
 func readSessionDBBlob(dbFile string) ([]byte, bool) {
+	ConversationFilesMu.RLock()
+	defer ConversationFilesMu.RUnlock()
+
 	if !sessionFileExists(dbFile) {
 		return nil, false
 	}
@@ -74,7 +86,16 @@ func readSessionDBBlob(dbFile string) ([]byte, bool) {
 }
 
 func openSessionDBReadOnly(dbFile string) (*sql.DB, error) {
-	return sql.Open("sqlite", fmt.Sprintf("%s?_pragma=busy_timeout(2000)&_pragma=mode(ro)", dbFile))
+	path, err := filepath.Abs(dbFile)
+	if err != nil {
+		return nil, err
+	}
+	path = filepath.ToSlash(path)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	u := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=busy_timeout(2000)"}
+	return sql.Open("sqlite", u.String())
 }
 
 func sessionFileExists(path string) bool {

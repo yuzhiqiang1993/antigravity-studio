@@ -747,6 +747,8 @@ func (c *ConnectRPCHandler) BroadcastDeleteCascadeForHost(ctx context.Context, i
 func UpdateSessionDatabaseWorkspace(rootDir, sessionID, workspacePath string, projectID ...string) (bool, error) {
 	scopedSessionIndexMu.Lock()
 	defer scopedSessionIndexMu.Unlock()
+	session.ConversationFilesMu.RLock()
+	defer session.ConversationFilesMu.RUnlock()
 
 	if !session.IsValidSessionID(sessionID) || !filepath.IsAbs(rootDir) || filepath.Clean(rootDir) != rootDir {
 		return false, fmt.Errorf("invalid session ID or root")
