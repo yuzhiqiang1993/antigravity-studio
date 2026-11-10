@@ -515,7 +515,7 @@ export const TrayPopoverApp: React.FC = () => {
   const isOnline = proxyRunning && proxyPort > 0;
 
   return (
-    <div className="w-[368px] h-[600px] overflow-hidden flex flex-col select-none rounded-[18px] relative bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]">
+    <div className="tray-popover-root w-[368px] h-[600px] overflow-hidden flex flex-col select-none rounded-[18px] relative bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]">
       {/* Studio 标志性顶部主题环境柔光 */}
       <div
         aria-hidden="true"
