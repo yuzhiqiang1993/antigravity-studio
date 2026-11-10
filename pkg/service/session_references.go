@@ -44,6 +44,10 @@ func (r *sessionReferences) add(id, source string) {
 }
 
 func (s *StudioService) collectSessionReferences(parentCtx ...context.Context) sessionReferences {
+	return s.collectSessionReferencesWithSummaries(nil, parentCtx...)
+}
+
+func (s *StudioService) collectSessionReferencesWithSummaries(summaries map[string]map[string]appSessionRow, parentCtx ...context.Context) sessionReferences {
 	r := sessionReferences{byID: make(map[string]map[string]bool)}
 	baseCtx := context.Background()
 	if len(parentCtx) > 0 && parentCtx[0] != nil {
@@ -108,7 +112,16 @@ func (s *StudioService) collectSessionReferences(parentCtx ...context.Context) s
 			if err := r.readCLIHistory(ctx, filepath.Join(root.rootDir, "history.jsonl")); err != nil {
 				r.incomplete = true
 			}
-			if rows, err := s.loadAppSessionRows(filepath.Join(root.rootDir, "conversation_summaries.db")); err == nil {
+			dbPath := filepath.Join(root.rootDir, "conversation_summaries.db")
+			rows, loaded := summaries[dbPath]
+			var err error
+			if !loaded {
+				rows, err = s.loadAppSessionRows(dbPath)
+				if err == nil && summaries != nil {
+					summaries[dbPath] = rows
+				}
+			}
+			if err == nil {
 				for id := range rows {
 					r.add(id, model.SessionSourceCLI)
 				}
