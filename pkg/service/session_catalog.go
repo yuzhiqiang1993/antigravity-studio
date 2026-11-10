@@ -1,10 +1,12 @@
 package service
 
 import (
+	"bufio"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -404,9 +406,10 @@ func (s *StudioService) resolveSessionCandidate(
 		rowTitle,
 		transcriptMetaTitle(meta),
 		sessionRowTitle(candidate.row),
-		readTaskMarkdownTitle(brainDir),
-		sessionDefaultTitlePrefix+shortSessionID(id),
 	)
+	if title == "" {
+		title = firstNonEmpty(readTaskMarkdownTitle(brainDir), sessionDefaultTitlePrefix+shortSessionID(id))
+	}
 	title = cleanSessionDisplayTitle(title)
 
 	var workspacePath string
@@ -767,21 +770,29 @@ func transcriptHasSubagentMarkerFile(path string) bool {
 
 // readTaskMarkdownTitle 从 brain/task.md 首行提炼标题。
 func readTaskMarkdownTitle(brainDir string) string {
-	raw, err := os.ReadFile(filepath.Join(brainDir, "task.md"))
-	if err != nil || len(raw) == 0 {
+	file, err := os.Open(filepath.Join(brainDir, "task.md"))
+	if err != nil {
 		return ""
 	}
-	for _, line := range strings.Split(string(raw), "\n") {
+	defer file.Close()
+
+	reader := bufio.NewReader(file)
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return ""
+		}
 		cleaned := strings.TrimSpace(strings.TrimLeft(line, "#"))
-		if cleaned == "" {
-			continue
+		if cleaned != "" {
+			if len([]rune(cleaned)) > 36 {
+				return session.TruncateRunes(cleaned, 36) + "..."
+			}
+			return strings.Clone(cleaned)
 		}
-		if len([]rune(cleaned)) > 36 {
-			return session.TruncateRunes(cleaned, 36) + "..."
+		if err != nil {
+			return ""
 		}
-		return cleaned
 	}
-	return ""
 }
 
 func sessionIndexTitle(candidate sessionCandidate) string {

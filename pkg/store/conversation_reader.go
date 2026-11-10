@@ -203,17 +203,26 @@ func resolveBrainTitleAndSourceFromBrainDir(brainDir, conversationID, defaultApp
 	// 2. 检查 task.md 提取第一行作为标题
 	if title == defaultTitle {
 		taskPath := filepath.Join(brainDir, "task.md")
-		if data, err := os.ReadFile(taskPath); err == nil && len(data) > 0 {
-			lines := strings.Split(string(data), "\n")
-			for _, line := range lines {
+		if file, err := os.Open(taskPath); err == nil {
+			defer file.Close()
+			reader := bufio.NewReader(file)
+			for {
+				line, err := reader.ReadString('\n')
+				if err != nil && !errors.Is(err, io.EOF) {
+					break
+				}
 				line = strings.TrimSpace(line)
 				line = strings.TrimPrefix(line, "#")
 				line = strings.TrimSpace(line)
 				if line != "" {
 					if len([]rune(line)) > 40 {
-						line = string([]rune(line)[:40])
+						title = string([]rune(line)[:40])
+					} else {
+						title = strings.Clone(line)
 					}
-					title = line
+					break
+				}
+				if err != nil {
 					break
 				}
 			}
