@@ -107,13 +107,64 @@ func NewActivityStore(paths ...*AppDataPaths) (*ActivityStore, error) {
 	return store, nil
 }
 
+var activityLogColumnDefs = []struct {
+	name string
+	decl string
+}{
+	{"timestamp", "INTEGER NOT NULL DEFAULT 0"},
+	{"method", "TEXT NOT NULL DEFAULT ''"},
+	{"path", "TEXT NOT NULL DEFAULT ''"},
+	{"status_code", "INTEGER NOT NULL DEFAULT 0"},
+	{"duration_ms", "INTEGER NOT NULL DEFAULT 0"},
+	{"first_token_ms", "INTEGER"},
+	{"first_text_ms", "INTEGER"},
+	{"last_token_ms", "INTEGER"},
+	{"generation_duration_ms", "INTEGER"},
+	{"tokens_per_second", "REAL"},
+	{"time_per_output_token_ms", "REAL"},
+	{"performance_output_tokens", "INTEGER"},
+	{"first_chunk_performance_tokens", "INTEGER"},
+	{"speed_metrics_version", "INTEGER"},
+	{"speed_unmeasurable_reason", "TEXT"},
+	{"max_chunk_gap_ms", "INTEGER"},
+	{"stall_count", "INTEGER NOT NULL DEFAULT 0"},
+	{"stall_duration_ms", "INTEGER"},
+	{"input_tokens", "INTEGER"},
+	{"output_tokens", "INTEGER"},
+	{"cache_read_tokens", "INTEGER"},
+	{"cache_write_tokens", "INTEGER"},
+	{"reasoning_tokens", "INTEGER"},
+	{"unattributed_tokens", "INTEGER"},
+	{"total_tokens", "INTEGER"},
+	{"model_id", "TEXT"},
+	{"provider_name", "TEXT"},
+	{"client_source", "TEXT"},
+	{"is_official_passthrough", "INTEGER NOT NULL DEFAULT 0"},
+	{"retry_count", "INTEGER NOT NULL DEFAULT 0"},
+	{"session_id", "TEXT"},
+	{"host_account_email", "TEXT"},
+	{"routed_account_id", "TEXT"},
+	{"routed_account_email", "TEXT"},
+	{"is_relayed", "INTEGER NOT NULL DEFAULT 0"},
+	{"error_message", "TEXT"},
+	{"error_source", "TEXT"},
+	{"has_payload", "INTEGER NOT NULL DEFAULT 0"},
+	{"compression_state", "TEXT"},
+	{"checkpoint_index", "INTEGER"},
+	{"tool_call_name", "TEXT"},
+	{"model_identity_json", "TEXT"},
+	{"extra_metadata_json", "TEXT"},
+	{"routing_strategy", "TEXT"},
+	{"is_subagent", "INTEGER NOT NULL DEFAULT 0"},
+}
+
 func (s *ActivityStore) initTables() error {
 	// 显式确保连接外键使能
 	if _, err := s.db.Exec(`PRAGMA foreign_keys = ON;`); err != nil {
 		return fmt.Errorf("failed to enable foreign_keys: %w", err)
 	}
 
-	createLogsSQL := `
+	createTablesSQL := `
 	CREATE TABLE IF NOT EXISTS activity_logs (
 		id TEXT NOT NULL PRIMARY KEY,
 		timestamp INTEGER NOT NULL,
@@ -162,15 +213,6 @@ func (s *ActivityStore) initTables() error {
 		routing_strategy TEXT,
 		is_subagent INTEGER NOT NULL DEFAULT 0
 	);
-	CREATE INDEX IF NOT EXISTS index_activity_logs_timestamp ON activity_logs (timestamp);
-	CREATE INDEX IF NOT EXISTS index_activity_logs_status_code ON activity_logs (status_code);
-	CREATE INDEX IF NOT EXISTS index_activity_logs_duration_ms ON activity_logs (duration_ms);
-	CREATE INDEX IF NOT EXISTS index_activity_logs_first_token_ms ON activity_logs (first_token_ms);
-	CREATE INDEX IF NOT EXISTS index_activity_logs_model_id ON activity_logs (model_id);
-	CREATE INDEX IF NOT EXISTS index_activity_logs_compression_state ON activity_logs (compression_state);
-	CREATE INDEX IF NOT EXISTS index_activity_logs_ts_client ON activity_logs (timestamp DESC, client_source);
-	CREATE INDEX IF NOT EXISTS index_activity_logs_model_ts ON activity_logs (model_id, timestamp DESC);
-	CREATE INDEX IF NOT EXISTS index_activity_logs_session_ts ON activity_logs (session_id, timestamp);
 
 	CREATE TABLE IF NOT EXISTS activity_payloads (
 		log_id TEXT NOT NULL PRIMARY KEY,
@@ -181,34 +223,47 @@ func (s *ActivityStore) initTables() error {
 		FOREIGN KEY(log_id) REFERENCES activity_logs(id) ON DELETE CASCADE
 	);`
 
-	if _, err := s.db.Exec(createLogsSQL); err != nil {
+	if _, err := s.db.Exec(createTablesSQL); err != nil {
 		return err
 	}
 
-	// 历史库由 CMP Room v8 创建，没有 first_text_ms；SQLite ADD COLUMN 只改元数据，
-	// 可重复执行，不重写现有行。
-	if err := s.ensureActivityColumn("activity_logs", "first_text_ms", "INTEGER"); err != nil {
-		return fmt.Errorf("failed to add first_text_ms column: %w", err)
+	// 历史库可能由旧版本创建，缺失 is_subagent、first_text_ms 等后续演进列；
+	// 在创建索引前统一扫描并幂等补齐所有缺失列。
+	if err := s.ensureActivityLogColumns(); err != nil {
+		return fmt.Errorf("failed to migrate activity_logs columns: %w", err)
 	}
 
-	// Go 的库结构已比 CMP v8 多一列，user_version 仅作为本实现的修订号；
-	// CMP 已归档，Room 的 schema 校验不再作为兼容目标。
+	createIndexesSQL := `
+	CREATE INDEX IF NOT EXISTS index_activity_logs_timestamp ON activity_logs (timestamp);
+	CREATE INDEX IF NOT EXISTS index_activity_logs_status_code ON activity_logs (status_code);
+	CREATE INDEX IF NOT EXISTS index_activity_logs_duration_ms ON activity_logs (duration_ms);
+	CREATE INDEX IF NOT EXISTS index_activity_logs_first_token_ms ON activity_logs (first_token_ms);
+	CREATE INDEX IF NOT EXISTS index_activity_logs_model_id ON activity_logs (model_id);
+	CREATE INDEX IF NOT EXISTS index_activity_logs_compression_state ON activity_logs (compression_state);
+	CREATE INDEX IF NOT EXISTS index_activity_logs_ts_client ON activity_logs (timestamp DESC, client_source);
+	CREATE INDEX IF NOT EXISTS index_activity_logs_model_ts ON activity_logs (model_id, timestamp DESC);
+	CREATE INDEX IF NOT EXISTS index_activity_logs_session_ts ON activity_logs (session_id, timestamp);`
+
+	if _, err := s.db.Exec(createIndexesSQL); err != nil {
+		return err
+	}
+
 	var userVer int
-	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&userVer); err == nil && userVer < 9 {
-		_, _ = s.db.Exec(`PRAGMA user_version = 9;`)
+	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&userVer); err == nil && userVer < 10 {
+		_, _ = s.db.Exec(`PRAGMA user_version = 10;`)
 	}
 
 	return nil
 }
 
-// ensureActivityColumn 为历史库补列。table / column / decl 均为代码内常量，不接受外部输入。
-func (s *ActivityStore) ensureActivityColumn(table, column, decl string) error {
-	rows, err := s.db.Query(`PRAGMA table_info(` + table + `)`)
+// ensureActivityLogColumns 为历史库一次性检查并补齐所有缺失列。
+func (s *ActivityStore) ensureActivityLogColumns() error {
+	rows, err := s.db.Query(`PRAGMA table_info(activity_logs)`)
 	if err != nil {
 		return err
 	}
 
-	found := false
+	existing := make(map[string]bool, len(activityLogColumnDefs)+1)
 	for rows.Next() {
 		var (
 			cid          int
@@ -222,9 +277,7 @@ func (s *ActivityStore) ensureActivityColumn(table, column, decl string) error {
 			rows.Close()
 			return err
 		}
-		if name == column {
-			found = true
-		}
+		existing[name] = true
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -232,11 +285,15 @@ func (s *ActivityStore) ensureActivityColumn(table, column, decl string) error {
 	}
 	rows.Close()
 
-	if found {
-		return nil
+	for _, col := range activityLogColumnDefs {
+		if existing[col.name] {
+			continue
+		}
+		if _, err := s.db.Exec(`ALTER TABLE activity_logs ADD COLUMN ` + col.name + ` ` + col.decl); err != nil {
+			return fmt.Errorf("add column %s: %w", col.name, err)
+		}
 	}
-	_, err = s.db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + decl)
-	return err
+	return nil
 }
 
 // Enqueue 异步投递日志项到写入队列
