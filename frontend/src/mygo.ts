@@ -1668,6 +1668,10 @@ export const StudioService = {
   getConfig(): Promise<AppConfig> {
     return call("StudioService.GetConfig");
   },
+  /** GetCustomTags 获取全局自定义分类标签列表 */
+  getCustomTags(): Promise<string[]> {
+    return call("StudioService.GetCustomTags");
+  },
   /** GetEventBus 获取关联的 IPC 事件广播总线 */
   getEventBus(): Promise<EventBus | null> {
     return call("StudioService.GetEventBus");

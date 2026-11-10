@@ -7,6 +7,7 @@ import type { TierFilterValue } from '../screens/Accounts/tierResolver';
 
 export interface AccountState {
   accounts: AccountInfo[];
+  customTags: string[];
   quotas: Record<string, AccountQuotaSnapshot>;
   /** Cached snapshot version at the last failed refresh; zero is a valid version. */
   quotaRefreshFailures: Record<string, number>;
@@ -34,6 +35,7 @@ export interface AccountState {
   anomalyAccount: AccountInfo | null;
 
   fetchAccounts: () => Promise<void>;
+  fetchCustomTags: () => Promise<void>;
   fetchQuotas: () => Promise<void>;
   fetchQuotaRefreshStates: () => Promise<void>;
   applyQuotaRefreshState: (state: QuotaRefreshState) => void;
@@ -59,6 +61,7 @@ export interface AccountState {
 
 export const useAccountStore = create<AccountState>()((set, get) => {
   let accountsRequest = 0;
+  let customTagsRequest = 0;
   let accountListVersion = 0;
   let quotaReadTask: Promise<void> | null = null;
   let refreshStatesRequest = 0;
@@ -144,6 +147,7 @@ export const useAccountStore = create<AccountState>()((set, get) => {
 
   return {
     accounts: [],
+    customTags: [],
     quotas: {},
     quotaRefreshFailures: {},
     loading: false,
@@ -174,6 +178,16 @@ export const useAccountStore = create<AccountState>()((set, get) => {
         console.error('[useAccountStore] fetchAccounts error:', error);
       } finally {
         if (request === accountsRequest) set({ loading: false });
+      }
+    },
+
+    fetchCustomTags: async () => {
+      const request = ++customTagsRequest;
+      try {
+        const customTags = await StudioApi.getCustomTags();
+        if (request === customTagsRequest) set({ customTags });
+      } catch (error) {
+        console.error('[useAccountStore] fetchCustomTags error:', error);
       }
     },
 
