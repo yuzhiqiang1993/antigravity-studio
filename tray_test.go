@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"image/color"
 	"image/png"
 	"strings"
 	"sync/atomic"
@@ -517,5 +518,49 @@ func TestTrayLightweightModeLifecycleContract(t *testing.T) {
 	ctrl.flyoutMu.Unlock()
 	if hasTimerAfterClose {
 		t.Fatalf("expected Close() to stop and clear flyoutIdleTimer")
+	}
+}
+
+func TestTrayContextMenuIconsAndLabels(t *testing.T) {
+	dotPNG := renderMenuStatusDotPNG(color.NRGBA{R: 16, G: 185, B: 129, A: 255})
+	if len(dotPNG) == 0 {
+		t.Fatalf("renderMenuStatusDotPNG returned empty slice")
+	}
+	img, err := png.Decode(bytes.NewReader(dotPNG))
+	if err != nil {
+		t.Fatalf("failed to decode status dot PNG: %v", err)
+	}
+	if img.Bounds().Dx() != 32 || img.Bounds().Dy() != 32 {
+		t.Errorf("unexpected dot PNG bounds: %v, want 32x32", img.Bounds())
+	}
+
+	sdfs := []func(float64, float64) float64{
+		drawFlyoutIconSDF,
+		drawLayersIconSDF,
+		drawWindowShowIconSDF,
+		drawWindowHideIconSDF,
+		drawFeatherIconSDF,
+		drawPowerIconSDF,
+	}
+	for idx, sdf := range sdfs {
+		raw := renderMenuTemplateIconPNG(sdf)
+		if len(raw) == 0 {
+			t.Fatalf("template icon %d returned empty PNG", idx)
+		}
+		decoded, err := png.Decode(bytes.NewReader(raw))
+		if err != nil {
+			t.Fatalf("template icon %d decode error: %v", idx, err)
+		}
+		if decoded.Bounds().Dx() != 32 || decoded.Bounds().Dy() != 32 {
+			t.Errorf("template icon %d bounds = %v, want 32x32", idx, decoded.Bounds())
+		}
+	}
+
+	runningSnap := traySnapshot{ProxyRunning: true, ProxyPort: 8321, InFlightCount: 2}
+	if got := formatGatewayMenuLabel(runningSnap, true); got != "网关运行中 · :8321 (2 个活跃)" {
+		t.Errorf("formatGatewayMenuLabel(zh) = %q", got)
+	}
+	if got := formatGatewayMenuLabel(runningSnap, false); got != "Gateway · :8321 (2 active)" {
+		t.Errorf("formatGatewayMenuLabel(en) = %q", got)
 	}
 }

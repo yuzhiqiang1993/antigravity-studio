@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service"
@@ -113,9 +116,11 @@ func newTrayController(deps trayControllerDeps) (*trayController, error) {
 	}
 
 	if runtime.GOOS == "linux" {
+		icons := getTrayMenuIcons()
 		winVisible := deps.IsWindowVisible != nil && deps.IsWindowVisible()
 		ctrl.linuxHideWinItem = &mygo.MenuItem{
 			Label:    "隐藏主窗口",
+			Icon:     icons.WindowHide,
 			Disabled: !winVisible,
 			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 				if deps.OnHideWindow != nil {
@@ -126,6 +131,7 @@ func newTrayController(deps trayControllerDeps) (*trayController, error) {
 		ctrl.lastHideWinEnabled = winVisible
 		ctrl.linuxLightweightItem = &mygo.MenuItem{
 			Label:   "轻量模式",
+			Icon:    icons.Lightweight,
 			Type:    mygo.MenuItemCheckbox,
 			Checked: lightweight,
 			Click: func(item *mygo.MenuItem, _ *mygo.Window) {
@@ -138,12 +144,14 @@ func newTrayController(deps trayControllerDeps) (*trayController, error) {
 		menu := mygo.NewMenu([]*mygo.MenuItem{
 			{
 				Label: "打开托盘面板",
+				Icon:  icons.Flyout,
 				Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 					ctrl.ToggleFlyout()
 				},
 			},
 			{
 				Label: "打开主窗口",
+				Icon:  icons.WindowShow,
 				Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 					if deps.OnShowWindow != nil {
 						deps.OnShowWindow()
@@ -151,10 +159,12 @@ func newTrayController(deps trayControllerDeps) (*trayController, error) {
 				},
 			},
 			ctrl.linuxHideWinItem,
+			mygo.Separator(),
 			ctrl.linuxLightweightItem,
 			mygo.Separator(),
 			{
 				Label: "退出 Antigravity Studio",
+				Icon:  icons.Quit,
 				Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 					if deps.OnQuitApp != nil {
 						deps.OnQuitApp()
@@ -370,31 +380,185 @@ func (c *trayController) ToggleFlyout() {
 	}
 }
 
-// popUpContextMenu 在右键点击托盘图标时临时弹出极简兜底原生菜单，返回后立即清空菜单以保持左键直达 Flyout。
+func (c *trayController) updateRelayConfig(mutate func(rc *model.AccountPoolRelayConfig)) {
+	if c.deps.ConfigStore == nil {
+		return
+	}
+	if err := c.deps.ConfigStore.Update(func(cfg *model.AppConfig) error {
+		mutate(&cfg.AccountPoolRelayConfig)
+		return nil
+	}); err == nil {
+		if c.deps.EventBus != nil {
+			c.deps.EventBus.EmitConfigChanged(c.deps.ConfigStore.Get())
+		}
+		c.RequestRefresh()
+	}
+}
+
+func strategyDisplayNameForLocale(s model.AccountSelectionStrategy, isZh bool) string {
+	if isZh {
+		return strategyDisplayName(s)
+	}
+	switch s {
+	case model.StrategyResetFirst:
+		return "Reset First"
+	case model.StrategyRoundRobin:
+		return "Round Robin"
+	case model.StrategyStickySession:
+		return "Sticky Session"
+	case model.StrategyFailoverRelay, "":
+		return "Failover Relay"
+	default:
+		return string(s)
+	}
+}
+
+func formatGatewayMenuLabel(snap traySnapshot, isZh bool) string {
+	if !snap.ProxyRunning || snap.ProxyPort <= 0 {
+		if isZh {
+			return "网关未启动"
+		}
+		return "Gateway Offline"
+	}
+	if snap.RateLimitedBlocked {
+		if isZh {
+			return fmt.Sprintf("网关运行中 · :%d (全部限流)", snap.ProxyPort)
+		}
+		return fmt.Sprintf("Gateway · :%d (Rate Limited)", snap.ProxyPort)
+	}
+	if snap.InFlightCount > 0 {
+		if isZh {
+			return fmt.Sprintf("网关运行中 · :%d (%d 个活跃)", snap.ProxyPort, snap.InFlightCount)
+		}
+		return fmt.Sprintf("Gateway · :%d (%d active)", snap.ProxyPort, snap.InFlightCount)
+	}
+	if isZh {
+		return fmt.Sprintf("网关运行中 · :%d", snap.ProxyPort)
+	}
+	return fmt.Sprintf("Gateway Running · :%d", snap.ProxyPort)
+}
+
+// popUpContextMenu 在右键点击托盘图标时临时弹出带状态指示、快捷调度切换与 Retina 矢量图标的原生菜单，
+// 返回后立即清空菜单以保持左键直达 Flyout。
 func (c *trayController) popUpContextMenu() {
 	c.HideFlyout()
 	winVisible := c.deps.IsWindowVisible != nil && c.deps.IsWindowVisible()
 	lightweight := c.deps.IsLightweightMode != nil && c.deps.IsLightweightMode()
-	menu := mygo.NewMenu([]*mygo.MenuItem{
+	snap := collectTraySnapshot(c.deps.ConfigStore, c.deps.AccountStore, c.deps.ProxyServer, c.deps.AccountPool, c.deps.ActivityStore)
+	isZh := snap.Language == "" || strings.HasPrefix(strings.ToLower(snap.Language), "zh")
+	icons := getTrayMenuIcons()
+
+	var dispatchLabel string
+	if !snap.RelayEnabled {
+		if isZh {
+			dispatchLabel = "账号调度 · 仅主账号"
+		} else {
+			dispatchLabel = "Dispatch · Primary Only"
+		}
+	} else {
+		stratName := strategyDisplayNameForLocale(snap.Strategy, isZh)
+		if isZh {
+			dispatchLabel = fmt.Sprintf("账号调度 · %s", stratName)
+		} else {
+			dispatchLabel = fmt.Sprintf("Dispatch · %s", stratName)
+		}
+	}
+
+	makeStrategyItem := func(strat model.AccountSelectionStrategy) *mygo.MenuItem {
+		return &mygo.MenuItem{
+			Label:   strategyDisplayNameForLocale(strat, isZh),
+			Type:    mygo.MenuItemRadio,
+			Checked: snap.RelayEnabled && snap.Strategy == strat,
+			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
+				c.updateRelayConfig(func(rc *model.AccountPoolRelayConfig) {
+					rc.Enabled = true
+					rc.Strategy = strat
+				})
+			},
+		}
+	}
+
+	enableRelayLabel := "启用多账号调度"
+	openFlyoutLabel := "打开托盘面板"
+	openWinLabel := "打开主窗口"
+	hideWinLabel := "隐藏主窗口"
+	lightweightLabel := "轻量模式"
+	quitLabel := "退出 Antigravity Studio"
+	if !isZh {
+		enableRelayLabel = "Enable Account Pool"
+		openFlyoutLabel = "Open Tray Panel"
+		openWinLabel = "Open Main Window"
+		hideWinLabel = "Hide Main Window"
+		lightweightLabel = "Lightweight Mode"
+		quitLabel = "Quit Antigravity Studio"
+	}
+
+	items := []*mygo.MenuItem{
 		{
-			Label: "打开主窗口",
+			Label: formatGatewayMenuLabel(snap, isZh),
+			Icon:  icons.StatusDot(snap.VisualState),
+			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
+				c.ToggleFlyout()
+			},
+		},
+		{
+			Label: dispatchLabel,
+			Icon:  icons.Strategy,
+			Submenu: []*mygo.MenuItem{
+				{
+					Label:   enableRelayLabel,
+					Type:    mygo.MenuItemCheckbox,
+					Checked: snap.RelayEnabled,
+					Click: func(item *mygo.MenuItem, _ *mygo.Window) {
+						c.updateRelayConfig(func(rc *model.AccountPoolRelayConfig) {
+							rc.Enabled = item.Checked
+						})
+					},
+				},
+				mygo.Separator(),
+				makeStrategyItem(model.StrategyResetFirst),
+				makeStrategyItem(model.StrategyFailoverRelay),
+				makeStrategyItem(model.StrategyStickySession),
+				makeStrategyItem(model.StrategyRoundRobin),
+			},
+		},
+		mygo.Separator(),
+		{
+			Label: openFlyoutLabel,
+			Icon:  icons.Flyout,
+			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
+				c.ToggleFlyout()
+			},
+		},
+		{
+			Label: openWinLabel,
+			Icon:  icons.WindowShow,
 			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 				if c.deps.OnShowWindow != nil {
 					c.deps.OnShowWindow()
 				}
 			},
 		},
-		{
-			Label:    "隐藏主窗口",
-			Disabled: !winVisible,
+	}
+
+	if winVisible {
+		items = append(items, &mygo.MenuItem{
+			Label: hideWinLabel,
+			Icon:  icons.WindowHide,
 			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 				if c.deps.OnHideWindow != nil {
 					c.deps.OnHideWindow()
 				}
 			},
-		},
-		{
-			Label:   "轻量模式",
+		})
+	}
+
+	items = append(
+		items,
+		mygo.Separator(),
+		&mygo.MenuItem{
+			Label:   lightweightLabel,
+			Icon:    icons.Lightweight,
 			Type:    mygo.MenuItemCheckbox,
 			Checked: lightweight,
 			Click: func(item *mygo.MenuItem, _ *mygo.Window) {
@@ -404,15 +568,18 @@ func (c *trayController) popUpContextMenu() {
 			},
 		},
 		mygo.Separator(),
-		{
-			Label: "退出 Antigravity Studio",
+		&mygo.MenuItem{
+			Label: quitLabel,
+			Icon:  icons.Quit,
 			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 				if c.deps.OnQuitApp != nil {
 					c.deps.OnQuitApp()
 				}
 			},
 		},
-	})
+	)
+
+	menu := mygo.NewMenu(items)
 	c.tray.SetMenu(menu)
 	c.tray.PopUpMenu()
 	c.tray.SetMenu(nil)
