@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode"
@@ -33,9 +34,69 @@ const (
 )
 
 var (
-	workspaceURIRegex = regexp.MustCompile(`(?:file|vscode-remote|ssh)://[^\x00-\x1F\x7F]+`)
-	agyHubTimeFields  = []int{3, 10, 7}
+	workspaceURIRegex    = regexp.MustCompile(`(?:file|vscode-remote|ssh)://[^\x00-\x1F\x7F]+`)
+	annotationTitleRegex = regexp.MustCompile(`title:\s*"((?:\\.|[^"\\])*)"`)
+	agyHubTimeFields     = []int{3, 10, 7}
 )
+
+// ReadAnnotationTitle 读取根目录 annotations/<id>.pbtxt 中的会话标题与文件修改时间。
+func ReadAnnotationTitle(rootDir, sessionID string) (string, int64) {
+	if strings.TrimSpace(rootDir) == "" || !IsValidSessionID(sessionID) {
+		return "", 0
+	}
+	path := filepath.Join(rootDir, "annotations", sessionID+".pbtxt")
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 1<<20 {
+		return "", 0
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || len(raw) == 0 {
+		return "", 0
+	}
+	title := ParseAnnotationTitle(string(raw))
+	if title == "" {
+		return "", 0
+	}
+	return title, info.ModTime().UnixMilli()
+}
+
+// ParseAnnotationTitle 提取 pbtxt 注解中的 title 字段并还原转义。
+func ParseAnnotationTitle(raw string) string {
+	match := annotationTitleRegex.FindStringSubmatch(raw)
+	if len(match) < 2 {
+		return ""
+	}
+	return strings.TrimSpace(unescapeAnnotationString(match[1]))
+}
+
+func unescapeAnnotationString(raw string) string {
+	if !strings.ContainsRune(raw, '\\') {
+		return SanitizeUTF8(raw)
+	}
+	var b strings.Builder
+	b.Grow(len(raw))
+	for i := 0; i < len(raw); i++ {
+		if raw[i] == '\\' && i+1 < len(raw) {
+			i++
+			switch raw[i] {
+			case 'n':
+				b.WriteByte('\n')
+			case 'r':
+				b.WriteByte('\r')
+			case 't':
+				b.WriteByte('\t')
+			case '"', '\\', '\'':
+				b.WriteByte(raw[i])
+			default:
+				b.WriteByte('\\')
+				b.WriteByte(raw[i])
+			}
+			continue
+		}
+		b.WriteByte(raw[i])
+	}
+	return SanitizeUTF8(b.String())
+}
 
 // DecodeAgyHubSummaries 解析 App 端会话汇总索引；无法读取时保留已解析的条目。
 func DecodeAgyHubSummaries(file string) map[string]AgyHubSummaryItem {
