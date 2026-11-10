@@ -830,10 +830,14 @@ html.dark .studio-segmented-pill {
   outline: none;
 }
 
-/* 表单控件由组件自身的边框/光环表达焦点，避免叠加成双层描边 */
+/* 表单控件、分段滑块按钮与托盘浮窗由组件自身状态表达，避免窗口 Focus 时出现被裁切的双层蓝框 */
 input:focus-visible,
 textarea:focus-visible,
-select:focus-visible {
+select:focus-visible,
+.studio-segmented-track button:focus,
+.studio-segmented-track button:focus-visible,
+.tray-popover-root :focus,
+.tray-popover-root :focus-visible {
   outline: none;
 }
 
