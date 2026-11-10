@@ -72,7 +72,7 @@ export const useModelStore = create<ModelState>()((set, get) => ({
     if (!cfg) return;
     set((state) => {
       if ((cfg.config_revision ?? 0) < (state.config?.config_revision ?? 0)) return state;
-      return { config: cfg, rawJson: JSON.stringify(cfg, null, 2) };
+      return { config: cfg, rawJson: JSON.stringify(cfg) };
     });
   },
 
@@ -82,7 +82,7 @@ export const useModelStore = create<ModelState>()((set, get) => ({
       const next = { ...state.config, ...patch };
       return {
         config: next,
-        rawJson: JSON.stringify(next, null, 2),
+        rawJson: JSON.stringify(next),
       };
     });
   },

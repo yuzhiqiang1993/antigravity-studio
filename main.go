@@ -42,7 +42,6 @@ var trayIconSolidMac []byte
 // trimMemory 主动触发一次全量 GC 并把空闲内存归还操作系统。
 // 仅用于窗口隐藏到托盘、用户手动修剪等场景；窗口可见时不得调用。
 func trimMemory() {
-	runtime.GC()
 	debug.FreeOSMemory()
 }
 
