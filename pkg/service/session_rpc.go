@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
@@ -885,6 +887,9 @@ type sessionDeleteResult struct {
 
 // 每根只提交一次汇总库事务、一次墓碑；文件错误逐 ID 保留，不阻断其他会话。
 func deleteSessionsFromRoot(rootDir string, sessionIDs []string) (map[string]sessionDeleteResult, error) {
+	session.ConversationFilesMu.Lock()
+	defer session.ConversationFilesMu.Unlock()
+
 	results := make(map[string]sessionDeleteResult, len(sessionIDs))
 	if _, err := os.Stat(rootDir); os.IsNotExist(err) {
 		return results, nil
@@ -903,19 +908,6 @@ func deleteSessionsFromRoot(rootDir string, sessionIDs []string) (map[string]ses
 	if info, err := os.Lstat(markerPath); err == nil && !info.Mode().IsRegular() {
 		return results, fmt.Errorf("会话墓碑不是普通文件: %s", markerPath)
 	}
-	if db, err := openSessionSummary(rootDir); err == nil && db != nil {
-		if tx, txErr := db.Begin(); txErr == nil {
-			for _, id := range sessionIDs {
-				if result, execErr := tx.Exec("DELETE FROM conversation_summaries WHERE conversation_id = ?", id); execErr == nil {
-					if rows, rowsErr := result.RowsAffected(); rowsErr == nil && rows > 0 {
-						results[id] = sessionDeleteResult{found: true}
-					}
-				}
-			}
-			_ = tx.Commit()
-		}
-		_ = db.Close()
-	}
 	var completed []string
 	for _, id := range sessionIDs {
 		result := results[id]
@@ -927,6 +919,21 @@ func deleteSessionsFromRoot(rootDir string, sessionIDs []string) (map[string]ses
 		}
 	}
 	if len(completed) > 0 {
+		if db, err := openSessionSummary(rootDir); err == nil && db != nil {
+			if tx, txErr := db.Begin(); txErr == nil {
+				for _, id := range completed {
+					if result, execErr := tx.Exec("DELETE FROM conversation_summaries WHERE conversation_id = ?", id); execErr == nil {
+						if rows, rowsErr := result.RowsAffected(); rowsErr == nil && rows > 0 {
+							result := results[id]
+							result.found = true
+							results[id] = result
+						}
+					}
+				}
+				_ = tx.Commit()
+			}
+			_ = db.Close()
+		}
 		if err := markSessionsDeleted(rootDir, completed); err != nil {
 			for _, id := range completed {
 				result := results[id]
@@ -944,7 +951,15 @@ func deleteSessionFiles(rootDir, sessionID string) (bool, error) {
 	}
 	found := false
 	for _, suffix := range []string{".db", ".db-wal", ".db-shm", ".pb"} {
-		if err := os.Remove(filepath.Join(rootDir, "conversations", sessionID+suffix)); err == nil {
+		path := filepath.Join(rootDir, "conversations", sessionID+suffix)
+		err := os.Remove(path)
+		// ERROR_SHARING_VIOLATION 可能在短暂读取结束后解除。
+		const windowsSharingViolation syscall.Errno = 32
+		for attempt := 0; runtime.GOOS == "windows" && errors.Is(err, windowsSharingViolation) && attempt < 5; attempt++ {
+			time.Sleep(100 * time.Millisecond)
+			err = os.Remove(path)
+		}
+		if err == nil {
 			found = true
 		} else if !os.IsNotExist(err) {
 			return found, fmt.Errorf("删除会话文件: %w", err)

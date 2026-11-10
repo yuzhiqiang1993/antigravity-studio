@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	_ "modernc.org/sqlite"
 )
 
@@ -456,6 +457,9 @@ func mergeConversationUsage(genEntries, stepEntries []ParsedEntry) []ParsedEntry
 // ReadConversationEntries 从指定会话 SQLite 数据库（conversations/<id>.db）
 // 中提取全部有效的用量条目（1:1 对齐 CMP SqliteConversationReader.readConversationDb 与 UsageLogScanner fallback）。
 func ReadConversationEntries(dbPath string, conversationID string, appSource string) ([]ParsedEntry, string, error) {
+	session.ConversationFilesMu.RLock()
+	defer session.ConversationFilesMu.RUnlock()
+
 	fi, err := os.Stat(dbPath)
 	if err != nil {
 		return nil, "", err
@@ -485,6 +489,7 @@ func ReadConversationEntries(dbPath string, conversationID string, appSource str
 	// 2. 读取 gen_metadata 表
 	rows, err := db.Query("SELECT idx, data FROM gen_metadata ORDER BY idx ASC")
 	if err != nil {
+		_ = db.Close()
 		// 若 gen_metadata 失败但 steps 中有记录，仍返回 steps 结果
 		if len(stepIndex.entries) > 0 {
 			return enrichConversationEntriesWithTranscript(mergeConversationUsage(nil, stepIndex.entries), dbPath, conversationID, appSource), title, nil
@@ -580,11 +585,15 @@ func ReadConversationEntries(dbPath string, conversationID string, appSource str
 	}
 
 	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		_ = db.Close()
 		if fbEntries, fbTitle, ok := readFallbackTranscript(dbPath, conversationID, appSource); ok {
 			return fbEntries, fbTitle, nil
 		}
 		return nil, title, err
 	}
+	_ = rows.Close()
+	_ = db.Close()
 	merged := mergeConversationUsage(genEntries, stepIndex.entries)
 	if len(merged) == 0 {
 		if fbEntries, fbTitle, ok := readFallbackTranscript(dbPath, conversationID, appSource); ok {
