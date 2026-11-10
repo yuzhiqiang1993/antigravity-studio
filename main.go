@@ -183,6 +183,45 @@ func main() {
 	var trayCtrlPtr atomic.Pointer[trayController]
 	var trayCreated atomic.Bool
 
+	var trimMu sync.Mutex
+	var lastTrimHeap uint64
+	autoTrimMemory := func(force bool) {
+		trimMu.Lock()
+		defer trimMu.Unlock()
+		if isQuitting.Load() {
+			return
+		}
+		visible := isWindowVisible.Load()
+		if tc := trayCtrlPtr.Load(); !visible && tc != nil {
+			visible = tc.hasVisibleFlyout()
+		}
+		if visible || isWindowVisible.Load() || isQuitting.Load() {
+			if force {
+				// 缓存清理后的 GC 被推迟时，让下次空闲检查重新尝试。
+				lastTrimHeap = 0
+			}
+			return
+		}
+		if !force && lastTrimHeap > 0 {
+			var stats runtime.MemStats
+			runtime.ReadMemStats(&stats)
+			if stats.HeapAlloc <= lastTrimHeap+4*1024*1024 {
+				return
+			}
+		}
+		if isWindowVisible.Load() || isQuitting.Load() {
+			if force {
+				lastTrimHeap = 0
+			}
+			return
+		}
+		// 可见性检查之后窗口仍可能打开；不阻塞 UI 来消除这一竞态。
+		trimMemory()
+		var stats runtime.MemStats
+		runtime.ReadMemStats(&stats)
+		lastTrimHeap = stats.HeapAlloc
+	}
+
 	// 在途会话实时广播：驱动中枢拓扑的请求/响应光球与阶段动画
 	sessionBroadcaster := service.NewSessionBroadcaster(proxyServer.GetInFlightRegistry(), eventBus)
 	if !initialLightweight {
@@ -343,7 +382,7 @@ func main() {
 		isWindowVisible.Store(false)
 		service.ApplyGCProfile(true)
 		syncSessionBroadcaster()
-		go trimMemory()
+		go autoTrimMemory(true)
 		requestTrayRefresh()
 	}
 
@@ -359,7 +398,7 @@ func main() {
 			}
 			go func() {
 				service.TrimStudioServiceMemory(studioService, true)
-				trimMemory()
+				autoTrimMemory(true)
 			}()
 		} else {
 			mygo.App.Dock.Show()
@@ -434,10 +473,10 @@ func main() {
 			OnIdleFlyoutReleased: func() {
 				go func() {
 					service.TrimStudioServiceMemory(studioService, true)
-					trimMemory()
+					autoTrimMemory(true)
 				}()
 			},
-			OnQuitApp:                 quitApplication,
+			OnQuitApp: quitApplication,
 		})
 		if err == nil && tc != nil {
 			trayCtrlPtr.Store(tc)
@@ -451,7 +490,7 @@ func main() {
 			} else {
 				go func() {
 					service.TrimStudioServiceMemory(studioService, true)
-					trimMemory()
+					autoTrimMemory(true)
 				}()
 			}
 		} else {
@@ -466,9 +505,7 @@ func main() {
 		}
 	})
 
-	// 7. 后台周期性内存修剪协程（仅在窗口隐藏或轻量模式时生效）
-	// 可见时不做任何主动修剪：GOMEMLIMIT 已兜住上限，周期性 FreeOSMemory
-	// 只会在用户操作过程中制造无意义的 GC 停顿。
+	// 7. 后台周期性内存修剪协程。自动修剪共用可见性保护和上次修剪基线。
 	ctx, cancelMemoryTrim := context.WithCancel(context.Background())
 	defer cancelMemoryTrim()
 
@@ -476,26 +513,12 @@ func main() {
 		trimTicker := time.NewTicker(45 * time.Second)
 		defer trimTicker.Stop()
 
-		// lastTrimHeap 记录上一次修剪后的堆占用，托盘驻留期间堆没有明显增长就跳过，
-		// 避免“定时唤醒 → 全量 GC → 无内存可回收”的空转。
-		var lastTrimHeap uint64
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-trimTicker.C:
-				if isWindowVisible.Load() {
-					lastTrimHeap = 0
-					continue
-				}
-				var stats runtime.MemStats
-				runtime.ReadMemStats(&stats)
-				if lastTrimHeap > 0 && stats.HeapAlloc <= lastTrimHeap+4*1024*1024 {
-					continue
-				}
-				trimMemory()
-				runtime.ReadMemStats(&stats)
-				lastTrimHeap = stats.HeapAlloc
+				autoTrimMemory(false)
 			}
 		}
 	}()
