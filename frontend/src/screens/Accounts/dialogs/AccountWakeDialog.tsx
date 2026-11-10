@@ -73,6 +73,9 @@ function updateSingleWakeProgress(
     session.elapsedMs = Math.max(0, Date.now() - session.startedAtMs);
   }
   session.listeners.forEach((listener) => listener(progress, session.elapsedMs));
+  if (!progress.isRunning && session.listeners.size === 0) {
+    singleWakeSessions.delete(accountId);
+  }
 }
 
 export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
@@ -228,6 +231,10 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
 
     return () => {
       session?.listeners.delete(listener);
+      const current = singleWakeSessions.get(initialSelectedAccountId);
+      if (current && !current.progress.isRunning && current.listeners.size === 0) {
+        singleWakeSessions.delete(initialSelectedAccountId);
+      }
       unbindEvents();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

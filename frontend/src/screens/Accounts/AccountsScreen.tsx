@@ -136,6 +136,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     rate_limit_cooldown_seconds: rateLimitCooldownSeconds,
     excluded_account_ids: excludedAccountIds,
   }), [relayEnabled, relayStrategy, candidateMinPercent, rateLimitCooldownSeconds, excludedAccountIds]);
+  const excludedAccountSet = useMemo(() => new Set(excludedAccountIds), [excludedAccountIds]);
 
   const relaySavePending = useRef(false);
   const [relaySaving, setRelaySaving] = useState(false);
@@ -897,7 +898,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
             const servingModelFamily = modelTab === 'GEMINI' && isArgonActive && !isGeminiActive ? 'gemini-argon' : targetFamily;
 
 
-            const isInPool = isAccountPoolMember(acc, snap ?? undefined, new Set(relayConfig.excluded_account_ids));
+            const isInPool = isAccountPoolMember(acc, snap ?? undefined, excludedAccountSet);
             const isHostAccount = isIdeActive || isAppCliActive;
             const relayByGroup: AccountCardState['relayByGroup'] = {};
             for (const group of ['gemini', 'gemini-argon', 'claude'] as const) {
