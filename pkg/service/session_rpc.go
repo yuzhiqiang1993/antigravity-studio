@@ -29,13 +29,14 @@ var errSessionMultipleRoots = errors.New("在多个物理根目录存在，归�
 
 // sessionCustomMeta 会话 brain 目录下 custom-meta.json 的增强元数据。
 type sessionCustomMeta struct {
-	Title      string // 仅兼容解析历史字段；不作为显示或重命名的标题来源。
-	Workspace  string
-	ProjectID  string
-	IsPinned   bool
-	HostClient string
-	HostDetail string
-	IsSubagent bool
+	Title          string
+	TitleUpdatedAt int64
+	Workspace      string
+	ProjectID      string
+	IsPinned       bool
+	HostClient     string
+	HostDetail     string
+	IsSubagent     bool
 }
 
 // readSessionCustomMeta 目标根优先，再按列表既有顺序回退；同时保留原始 JSON 供旧元数据迁移。
@@ -56,14 +57,16 @@ func readSessionCustomMetaFromBrainDir(bDir string) (sessionCustomMeta, []byte) 
 		return sessionCustomMeta{}, nil
 	}
 	var meta struct {
-		CustomTitle string `json:"customTitle"`
-		Title       string `json:"title"`
-		Workspace   string `json:"workspacePath"`
-		ProjectID   string `json:"workspaceProjectId"`
-		IsPinned    bool   `json:"isPinned"`
-		HostClient  string `json:"hostClient"`
-		HostDetail  string `json:"hostDetail"`
-		IsSubagent  bool   `json:"isSubagent"`
+		CustomTitle    string `json:"customTitle"`
+		Title          string `json:"title"`
+		TitleUpdatedAt int64  `json:"titleUpdatedAt"`
+		UpdatedAt      int64  `json:"updatedAt"`
+		Workspace      string `json:"workspacePath"`
+		ProjectID      string `json:"workspaceProjectId"`
+		IsPinned       bool   `json:"isPinned"`
+		HostClient     string `json:"hostClient"`
+		HostDetail     string `json:"hostDetail"`
+		IsSubagent     bool   `json:"isSubagent"`
 	}
 	if json.Unmarshal(data, &meta) != nil {
 		return sessionCustomMeta{}, nil
@@ -80,6 +83,11 @@ func readSessionCustomMetaFromBrainDir(bDir string) (sessionCustomMeta, []byte) 
 		custom.Title = meta.CustomTitle
 	} else if meta.Title != "" {
 		custom.Title = meta.Title
+	}
+	if meta.TitleUpdatedAt > 0 {
+		custom.TitleUpdatedAt = meta.TitleUpdatedAt
+	} else if meta.UpdatedAt > 0 {
+		custom.TitleUpdatedAt = meta.UpdatedAt
 	}
 	return custom, data
 }
@@ -107,6 +115,13 @@ func (s *StudioService) updateSessionCustomMeta(root sessionRoot, sessionID stri
 	if len(raw) > 0 {
 		if json.Unmarshal(raw, &dataMap) != nil || dataMap == nil {
 			dataMap = make(map[string]json.RawMessage)
+		}
+	}
+	if _, hasTitle := dataMap["customTitle"]; hasTitle {
+		if _, hasTitleTs := dataMap["titleUpdatedAt"]; !hasTitleTs {
+			if prevUpdated, ok := dataMap["updatedAt"]; ok {
+				dataMap["titleUpdatedAt"] = prevUpdated
+			}
 		}
 	}
 	if err := transform(dataMap); err != nil {
@@ -647,6 +662,7 @@ func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
 	for _, r := range matchedRoots {
 		if metaErr := s.updateSessionCustomMeta(r, sessionID, func(meta map[string]json.RawMessage) error {
 			meta["customTitle"], _ = json.Marshal(newTitle)
+			meta["titleUpdatedAt"] = json.RawMessage(fmt.Sprintf("%d", time.Now().UnixMilli()))
 			return nil
 		}); metaErr != nil {
 			updateErrors = append(updateErrors, fmt.Errorf("目录 %s 元数据更新失败: %w", r.rootDir, metaErr))
@@ -1201,6 +1217,13 @@ func (s *StudioService) syncHostSessionRename(root sessionRoot, ideScope *host.S
 		return err
 	}
 	_, indexErr := host.RenameScopedSessionIndex(scope, sessionID, newTitle)
+	if root.sourceType == model.SessionSourceCLI {
+		_, err := host.RenameScopedSessionIndex(host.ScopedSessionIndex{
+			Source:  model.SessionSourceStandaloneApp,
+			RootDir: root.rootDir,
+		}, sessionID, newTitle)
+		indexErr = errors.Join(indexErr, err)
+	}
 	if ideScope != nil {
 		_, err := host.RenameScopedSessionIndex(*ideScope, sessionID, newTitle)
 		indexErr = errors.Join(indexErr, err)

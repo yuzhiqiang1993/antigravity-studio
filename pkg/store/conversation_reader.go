@@ -180,13 +180,16 @@ func resolveBrainTitleAndSourceFromBrainDir(brainDir, conversationID, defaultApp
 	title := defaultTitle
 	appSource := defaultAppSource
 
-	// 1. 优先读取 custom-meta.json
+	// 1. 读取 custom-meta.json 与宿主实时注解，按更新时间裁决
+	var customUpdatedAt int64
 	customMetaPath := filepath.Join(brainDir, "custom-meta.json")
 	if data, err := os.ReadFile(customMetaPath); err == nil && len(data) > 0 {
 		var meta struct {
-			CustomTitle string `json:"customTitle"`
-			Title       string `json:"title"`
-			HostClient  string `json:"hostClient"`
+			CustomTitle    string `json:"customTitle"`
+			Title          string `json:"title"`
+			TitleUpdatedAt int64  `json:"titleUpdatedAt"`
+			UpdatedAt      int64  `json:"updatedAt"`
+			HostClient     string `json:"hostClient"`
 		}
 		if err := json.Unmarshal(data, &meta); err == nil {
 			if strings.TrimSpace(meta.CustomTitle) != "" {
@@ -194,8 +197,21 @@ func resolveBrainTitleAndSourceFromBrainDir(brainDir, conversationID, defaultApp
 			} else if strings.TrimSpace(meta.Title) != "" {
 				title = strings.TrimSpace(meta.Title)
 			}
+			if meta.TitleUpdatedAt > 0 {
+				customUpdatedAt = meta.TitleUpdatedAt
+			} else if meta.UpdatedAt > 0 {
+				customUpdatedAt = meta.UpdatedAt
+			}
 			if strings.EqualFold(meta.HostClient, "vscode") {
 				appSource = "vscode"
+			}
+		}
+	}
+	if strings.EqualFold(filepath.Base(filepath.Dir(brainDir)), "brain") {
+		rootDir := filepath.Dir(filepath.Dir(brainDir))
+		if annTitle, annModMs := session.ReadAnnotationTitle(rootDir, conversationID); annTitle != "" {
+			if title == defaultTitle || (customUpdatedAt > 0 && annModMs > customUpdatedAt) {
+				title = annTitle
 			}
 		}
 	}

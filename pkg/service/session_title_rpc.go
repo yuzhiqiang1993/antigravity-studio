@@ -162,26 +162,46 @@ func (s *StudioService) sessionRootFor(sessionID string) (sessionRoot, bool) {
 	return root, err == nil
 }
 
-// sessionCurrentTitle 读取会话当前标题（自定义标题优先，再回退宿主底座与索引）。
+// sessionCurrentTitle 读取会话当前标题（结合宿主实时注解/索引与自定义标题更新时间裁决）。
 func (s *StudioService) sessionCurrentTitle(sessionID string, root sessionRoot) string {
-	if custom, _ := s.readSessionCustomMeta(sessionID, root); strings.TrimSpace(custom.Title) != "" {
-		return strings.TrimSpace(custom.Title)
-	}
+	custom, _ := s.readSessionCustomMeta(sessionID, root)
+	annotationTitle, annotationModMs := session.ReadAnnotationTitle(root.rootDir, sessionID)
+
+	var rowTitle string
+	var rowModMs int64
 	dbPath := filepath.Join(root.rootDir, "conversation_summaries.db")
 	if fileExists(dbPath) {
+		rowModMs = latestFileModTimeMillis(dbPath, dbPath+"-wal")
 		u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(dbPath), "/"), RawQuery: "mode=ro&_pragma=busy_timeout(2000)"}
 		if db, err := sql.Open("sqlite", u.String()); err == nil {
 			defer db.Close()
 			var title sql.NullString
-			if err := db.QueryRow("SELECT title FROM conversation_summaries WHERE conversation_id = ? LIMIT 1", sessionID).Scan(&title); err == nil && title.Valid && strings.TrimSpace(title.String) != "" {
-				return strings.TrimSpace(title.String)
+			if err := db.QueryRow("SELECT title FROM conversation_summaries WHERE conversation_id = ? LIMIT 1", sessionID).Scan(&title); err == nil && title.Valid {
+				rowTitle = strings.TrimSpace(title.String)
 			}
 		}
+	}
+
+	var indexTitle string
+	var indexModMs int64
+	pbPath := filepath.Join(root.rootDir, "agyhub_summaries_proto.pb")
+	if root.sourceType == model.SessionSourceCLI {
+		if jetbox := filepath.Join(root.rootDir, "jetbox_summaries_proto.pb"); fileExists(jetbox) {
+			pbPath = jetbox
+		}
+	}
+	if fileExists(pbPath) {
+		indexModMs = latestFileModTimeMillis(pbPath)
+		indexTitle = strings.TrimSpace(session.DecodeAgyHubSummaries(pbPath)[sessionID].Title)
+	}
+
+	if title := selectSessionAuthoritativeTitle(custom, annotationTitle, annotationModMs, indexTitle, indexModMs, rowTitle, rowModMs); title != "" {
+		return title
 	}
 	if root.sourceType == model.SessionSourceCLI {
 		return strings.TrimSpace(session.ReadCliHistory(filepath.Join(root.rootDir, "history.jsonl"))[sessionID].Title)
 	}
-	return strings.TrimSpace(session.DecodeAgyHubSummaries(filepath.Join(root.rootDir, "agyhub_summaries_proto.pb"))[sessionID].Title)
+	return ""
 }
 
 // sessionWorkspaceName 读取会话所属工程名（用于标题上下文里的辅助定位）。

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -351,6 +352,63 @@ func TestSessionDeletePartialFailures(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSessionCatalogReflectsHostRenameAfterStudioRename(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(key, home)
+	}
+	root := filepath.Join(home, ".gemini", "antigravity")
+	id := "6b738d0e-61ff-4a0e-b937-2661ae7ca4a7"
+	writeSessionFixture(t, filepath.Join(root, "conversations", id+".db"), "")
+	writeSessionFixture(t, filepath.Join(root, "brain", id, ".system_generated", "logs", "transcript.jsonl"), `{"type":"USER_INPUT","content":"hello"}`+"\n")
+
+	db, err := sql.Open("sqlite", filepath.Join(root, "conversation_summaries.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, preview TEXT, step_count INTEGER, last_modified_time TEXT, workspace_uris TEXT, source TEXT);
+		INSERT INTO conversation_summaries VALUES (?, '初始标题', '', 5, '2026-11-10 08:31:29+00:00', '[]', '')`, id); err != nil {
+		t.Fatal(err)
+	}
+
+	appRoot := sessionRoot{sourceType: model.SessionSourceStandaloneApp, rootDir: root}
+	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{appRoot}}
+
+	if err := svc.RenameSession(id, "修改ccswitch模型统计用量"); err != nil {
+		t.Fatalf("studio rename failed: %v", err)
+	}
+	items, err := svc.GetSessions(model.SessionFilter{})
+	if err != nil || len(items) != 1 || items[0].Title != "修改ccswitch模型统计用量" {
+		t.Fatalf("after studio rename = %+v, %v", items, err)
+	}
+
+	// 模拟宿主端修改标题：先实时写 annotations/<id>.pbtxt（汇总库尚未异步落盘）
+	annPath := filepath.Join(root, "annotations", id+".pbtxt")
+	writeSessionFixture(t, annPath, `title:"Token 上报"  last_user_view_time:{seconds:1794301150  nanos:554000000}`)
+	future := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(annPath, future, future); err != nil {
+		t.Fatal(err)
+	}
+
+	items, err = svc.GetSessions(model.SessionFilter{})
+	if err != nil || len(items) != 1 || items[0].Title != "Token 上报" {
+		t.Fatalf("after host annotation rename = %+v, %v", items, err)
+	}
+	if got := svc.sessionCurrentTitle(id, appRoot); got != "Token 上报" {
+		t.Fatalf("sessionCurrentTitle = %q, want Token 上报", got)
+	}
+
+	// 置顶不应刷新 titleUpdatedAt 导致旧 customTitle 重新盖过宿主标题
+	if err := svc.TogglePinSession(id); err != nil {
+		t.Fatalf("TogglePinSession failed: %v", err)
+	}
+	items, err = svc.GetSessions(model.SessionFilter{})
+	if err != nil || len(items) != 1 || items[0].Title != "Token 上报" || !items[0].IsPinned {
+		t.Fatalf("after pin = %+v, %v", items, err)
 	}
 }
 

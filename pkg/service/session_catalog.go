@@ -53,11 +53,13 @@ type appSessionRow struct {
 
 // sessionCandidate 待解析的会话候选，承载各宿主索引来源。
 type sessionCandidate struct {
-	id    string
-	root  sessionRoot
-	index *session.AgyHubSummaryItem
-	cli   *session.CliConversation
-	row   *appSessionRow
+	id         string
+	root       sessionRoot
+	index      *session.AgyHubSummaryItem
+	indexModMs int64
+	cli        *session.CliConversation
+	row        *appSessionRow
+	rowModMs   int64
 }
 
 // sessionRoots 返回三端物理根目录（与 CMP dataSources 完全一致）。
@@ -234,8 +236,11 @@ func (s *StudioService) collectSessionCandidatesWithSummaries(references session
 		}
 
 		var index map[string]session.AgyHubSummaryItem
+		var indexModMs int64
 		if root.sourceType == model.SessionSourceStandaloneApp {
-			index, err = session.DecodeAgyHubSummariesWithStatus(filepath.Join(root.rootDir, "agyhub_summaries_proto.pb"))
+			pbPath := filepath.Join(root.rootDir, "agyhub_summaries_proto.pb")
+			indexModMs = latestFileModTimeMillis(pbPath)
+			index, err = session.DecodeAgyHubSummariesWithStatus(pbPath)
 			if err != nil {
 				incomplete = true
 			}
@@ -244,6 +249,7 @@ func (s *StudioService) collectSessionCandidatesWithSummaries(references session
 			if !fileExists(pbPath) {
 				pbPath = filepath.Join(root.rootDir, "agyhub_summaries_proto.pb")
 			}
+			indexModMs = latestFileModTimeMillis(pbPath)
 			index, _ = session.DecodeAgyHubSummariesWithStatus(pbPath)
 		}
 		var cliHistory map[string]session.CliConversation
@@ -251,6 +257,7 @@ func (s *StudioService) collectSessionCandidatesWithSummaries(references session
 			cliHistory = session.ReadCliHistory(filepath.Join(root.rootDir, "history.jsonl"))
 		}
 		dbPath := filepath.Join(root.rootDir, "conversation_summaries.db")
+		rowModMs := latestFileModTimeMillis(dbPath, dbPath+"-wal")
 		rows, loaded := summaries[dbPath]
 		if !loaded {
 			rows, err = s.loadAppSessionRows(dbPath)
@@ -288,7 +295,7 @@ func (s *StudioService) collectSessionCandidatesWithSummaries(references session
 				continue
 			}
 			dup[rootKey] = true
-			candidate := sessionCandidate{id: id, root: root}
+			candidate := sessionCandidate{id: id, root: root, indexModMs: indexModMs, rowModMs: rowModMs}
 			if index != nil {
 				if entry, ok := index[id]; ok {
 					copied := entry
@@ -396,14 +403,22 @@ func (s *StudioService) resolveSessionCandidate(
 		return model.SessionItem{}, false, false
 	}
 
+	annotationTitle, annotationModMs := session.ReadAnnotationTitle(root.rootDir, id)
 	rowTitle := ""
+	rowModMs := candidate.rowModMs
 	if candidate.row != nil {
 		rowTitle = candidate.row.title
+		if ts := parseSessionTimestampMillis(candidate.row.lastModTime); ts > rowModMs {
+			rowModMs = ts
+		}
+	}
+	indexTitle := ""
+	if candidate.index != nil {
+		indexTitle = candidate.index.Title
 	}
 	title := firstNonEmpty(
-		custom.Title,
-		sessionIndexTitle(candidate),
-		rowTitle,
+		selectSessionAuthoritativeTitle(custom, annotationTitle, annotationModMs, indexTitle, candidate.indexModMs, rowTitle, rowModMs),
+		sessionCLITitle(candidate),
 		transcriptMetaTitle(meta),
 		sessionRowTitle(candidate.row),
 	)
@@ -795,10 +810,34 @@ func readTaskMarkdownTitle(brainDir string) string {
 	}
 }
 
-func sessionIndexTitle(candidate sessionCandidate) string {
-	if candidate.index != nil && strings.TrimSpace(candidate.index.Title) != "" {
-		return candidate.index.Title
+func selectSessionAuthoritativeTitle(
+	custom sessionCustomMeta,
+	annotationTitle string, annotationModMs int64,
+	indexTitle string, indexModMs int64,
+	rowTitle string, rowModMs int64,
+) string {
+	customTitle := strings.TrimSpace(custom.Title)
+	if customTitle == "" {
+		return firstNonEmpty(annotationTitle, indexTitle, rowTitle)
 	}
+	if custom.TitleUpdatedAt > 0 {
+		for _, candidate := range []struct {
+			title string
+			modMs int64
+		}{
+			{annotationTitle, annotationModMs},
+			{indexTitle, indexModMs},
+			{rowTitle, rowModMs},
+		} {
+			if t := strings.TrimSpace(candidate.title); t != "" && t != customTitle && candidate.modMs > custom.TitleUpdatedAt {
+				return t
+			}
+		}
+	}
+	return customTitle
+}
+
+func sessionCLITitle(candidate sessionCandidate) string {
 	if candidate.cli != nil && strings.TrimSpace(candidate.cli.Title) != "" {
 		return candidate.cli.Title
 	}
