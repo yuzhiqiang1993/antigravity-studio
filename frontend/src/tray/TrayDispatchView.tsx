@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Info } from 'lucide-react';
+import { Activity, Info, Layers } from 'lucide-react';
 import { relayCandidateSelectionState } from '../screens/Accounts/dialogs/accountPoolRelayLogic';
 import { familyQuotaBuckets, lowestQuota } from '../screens/Accounts/quotaBuckets';
 import { resolveAccountTier, type ResolvedTier } from '../screens/Accounts/tierResolver';
@@ -386,6 +386,12 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
         {/* 第 1 行：元信息条 */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
+            <Layers
+              size={12.5}
+              strokeWidth={2}
+              style={{ color: 'var(--md-sys-color-primary)' }}
+              className="shrink-0 opacity-85"
+            />
             <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
               {copy.dispatch.schedulingTitle}
             </span>
@@ -544,9 +550,17 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
 
       {/* 2. 最近调度记录列表工具栏（去外框嵌套，通栏展示） */}
       <div className="flex items-center justify-between gap-2 shrink-0 pt-0.5">
-        <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
-          {copy.dispatch.recentLogsTitle}
-        </span>
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Activity
+            size={13}
+            strokeWidth={2.1}
+            style={{ color: 'var(--md-sys-color-primary)' }}
+            className="shrink-0"
+          />
+          <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
+            {copy.dispatch.recentLogsTitle}
+          </span>
+        </div>
 
           {/* 只读视图筛选胶囊（全部 / 异常） */}
           <div
