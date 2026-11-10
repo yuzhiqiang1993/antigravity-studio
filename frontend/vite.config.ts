@@ -35,15 +35,6 @@ export default defineConfig(({ command, mode }) => ({
             }
             return 'vendor-libs';
           }
-          if (id.includes('/screens/Accounts/dialogs/AccountWake')) {
-            return 'dialog-account-wake';
-          }
-          if (id.includes('/screens/Accounts/dialogs/ClaudeScreening')) {
-            return 'dialog-claude-screening';
-          }
-          if (id.includes('/screens/Accounts/dialogs/')) {
-            return 'dialogs-accounts-general';
-          }
         },
       },
     },
