@@ -1300,7 +1300,7 @@ export interface TrayTitleConfig {
   show_avg_duration: boolean;
   /** 显示今日平均 TPS（如 45.2t/s） */
   show_tps: boolean;
-  /** 显示最新调用的模型名称（如 3.5-flash） */
+  /** 显示最新调用的模型名称（如 gemini-3.8-flash-high） */
   show_latest_model: boolean;
   /** 排布风格：compact 或 labeled */
   style: string;
