@@ -82,6 +82,14 @@ export interface TrayCopy {
     openMainWindow: string;
     quit: string;
   };
+  contextMenu: {
+    schedulingTitle: string;
+    primaryOnly: string;
+    openTrayPanel: string;
+    openMainWindow: string;
+    hideMainWindow: string;
+    quitApp: string;
+  };
 }
 
 /**
@@ -215,6 +223,14 @@ const ZH_COPY: TrayCopy = {
     openMainWindow: '打开主窗口',
     quit: '退出',
   },
+  contextMenu: {
+    schedulingTitle: '账号调度',
+    primaryOnly: '仅主账号',
+    openTrayPanel: '打开托盘面板',
+    openMainWindow: '打开主窗口',
+    hideMainWindow: '隐藏主窗口',
+    quitApp: '退出 Antigravity Studio',
+  },
 };
 
 const EN_COPY: TrayCopy = {
@@ -298,6 +314,14 @@ const EN_COPY: TrayCopy = {
     lightweightHint: 'Closes main window to free memory while keeping proxy and scheduling active',
     openMainWindow: 'Open Studio',
     quit: 'Quit',
+  },
+  contextMenu: {
+    schedulingTitle: 'Pool Dispatch',
+    primaryOnly: 'Primary',
+    openTrayPanel: 'Open Tray Panel',
+    openMainWindow: 'Open Main Window',
+    hideMainWindow: 'Hide Main Window',
+    quitApp: 'Quit Antigravity Studio',
   },
 };
 

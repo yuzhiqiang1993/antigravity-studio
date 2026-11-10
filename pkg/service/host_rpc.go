@@ -443,6 +443,7 @@ func (s *StudioService) GetSummary() map[string]any {
 		"total_tokens":   tokenCount,
 		"proxy_port":     port,
 		"is_running":     isRunning,
+		"window_visible": s.isMainWindowVisible(),
 		"account_count":  len(s.accountStore.GetAccounts()),
 		"active_reqs":    activeReqs,
 		"avg_latency":    avgLatencyText,

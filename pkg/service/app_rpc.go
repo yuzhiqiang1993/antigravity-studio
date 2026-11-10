@@ -81,9 +81,11 @@ func (s *StudioService) OpenExternalURL(target string) error {
 }
 
 var (
-	showWindowHookForMain      func()
-	hideWindowHookForMain      func()
-	lightweightModeHookForMain func(enabled bool)
+	showWindowHookForMain         func()
+	hideWindowHookForMain         func()
+	isWindowVisibleHookForMain    func() bool
+	openTrayPanelHookForMain      func()
+	lightweightModeHookForMain    func(enabled bool)
 )
 
 // SetWindowHooksForMain 由桌面组合根注入主窗口显隐控制逻辑（同步维护可见性标志、GC 档位与托盘浮窗收起）。
@@ -92,9 +94,36 @@ func SetWindowHooksForMain(onShow, onHide func()) {
 	hideWindowHookForMain = onHide
 }
 
+// SetWindowVisibilityHookForMain 由桌面组合根注入主窗口实时可见性查询。
+func SetWindowVisibilityHookForMain(fn func() bool) {
+	isWindowVisibleHookForMain = fn
+}
+
+// SetTrayPanelHookForMain 由桌面组合根注入唤起托盘主悬浮面板钩子。
+func SetTrayPanelHookForMain(fn func()) {
+	openTrayPanelHookForMain = fn
+}
+
 // SetLightweightModeHookForMain 由桌面主入口注入轻量模式切换钩子。
 func SetLightweightModeHookForMain(fn func(enabled bool)) {
 	lightweightModeHookForMain = fn
+}
+
+// OpenTrayPanel 收起右键菜单并打开托盘主悬浮面板。
+func (s *StudioService) OpenTrayPanel() {
+	if openTrayPanelHookForMain != nil {
+		openTrayPanelHookForMain()
+	}
+}
+
+func (s *StudioService) isMainWindowVisible() bool {
+	if isWindowVisibleHookForMain != nil {
+		return isWindowVisibleHookForMain()
+	}
+	s.mu.RLock()
+	win := s.mainWindow
+	s.mu.RUnlock()
+	return win != nil && !win.IsDestroyed() && win.IsVisible()
 }
 
 // ShowWindow 呼出并聚焦主窗口
