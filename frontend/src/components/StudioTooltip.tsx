@@ -60,13 +60,13 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
   delay = 240,
   className,
 }) => {
-  const reducedMotion = useReducedMotion();
+  const [mounted, setMounted] = useState(false);
+  const reducedMotion = useReducedMotion(mounted);
   const [coords, setCoords] = useState<{
     top: number;
     left: number;
     placement: TooltipPosition;
   } | null>(null);
-  const [mounted, setMounted] = useState(false);
 
   const anchorRef = useRef<HTMLSpanElement | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);

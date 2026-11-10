@@ -160,9 +160,18 @@ export class TopologyFlightPackets {
       if (!validTrack && animate) return;
 
       // 卡片移动时跟随同一个请求；请求替换或退场后保留最后一条完整轨迹直到抵达。
-      this.flights = this.flights.map((flight) =>
-        flight.requestId === session.requestId ? { ...flight, packet: { ...flight.packet, from, hubLeft, hubRight, to } } : flight
-      );
+      for (const flight of this.flights) {
+        if (flight.requestId !== session.requestId) continue;
+        const packet = flight.packet;
+        if (
+          !Object.is(packet.from.x, from.x) || !Object.is(packet.from.y, from.y) ||
+          !Object.is(packet.hubLeft.x, hubLeft.x) || !Object.is(packet.hubLeft.y, hubLeft.y) ||
+          !Object.is(packet.hubRight.x, hubRight.x) || !Object.is(packet.hubRight.y, hubRight.y) ||
+          !Object.is(packet.to.x, to.x) || !Object.is(packet.to.y, to.y)
+        ) {
+          flight.packet = { ...packet, from, hubLeft, hubRight, to };
+        }
+      }
 
       const launchPacket = (isForward: boolean, startMs: number) => {
         this.flights.push({
