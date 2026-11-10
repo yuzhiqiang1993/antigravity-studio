@@ -220,6 +220,14 @@ func (c *trayController) currentMenuFlyout() *mygo.Window {
 	return mf
 }
 
+func (c *trayController) hasVisibleFlyout() bool {
+	c.flyoutMu.Lock()
+	f, mf := c.flyout, c.menuFlyout
+	c.flyoutMu.Unlock()
+	return (f != nil && !f.IsDestroyed() && f.IsVisible()) ||
+		(mf != nil && !mf.IsDestroyed() && mf.IsVisible())
+}
+
 func (c *trayController) cancelFlyoutIdleTimer() {
 	c.flyoutMu.Lock()
 	t := c.flyoutIdleTimer
