@@ -321,6 +321,84 @@ func TestFormatDarwinTrayTitle(t *testing.T) {
 	if got := formatDarwinTrayTitle(idleSnap); got != "" {
 		t.Errorf("formatDarwinTrayTitle(idle) = %q, want ''", got)
 	}
+
+	// 纯图标模式
+	iconOnlySnap := traySnapshot{
+		ProxyRunning:  true,
+		ProxyPort:     8321,
+		InFlightCount: 5,
+		TrayConfig: model.TrayTitleConfig{
+			ShowOnlyIcon: true,
+		},
+	}
+	if got := formatDarwinTrayTitle(iconOnlySnap); got != "" {
+		t.Errorf("formatDarwinTrayTitle(iconOnly) = %q, want ''", got)
+	}
+
+	// 多指标紧凑风格
+	compactSnap := traySnapshot{
+		ProxyRunning:  true,
+		ProxyPort:     8321,
+		InFlightCount: 2,
+		AvgLatencySec: 1.25,
+		AvgTPS:        45.2,
+		LatestModel:   "gemini-3.5-flash-lite",
+		TrayConfig: model.TrayTitleConfig{
+			ShowActiveSessions: true,
+			ShowAvgDuration:    true,
+			ShowTPS:            true,
+			ShowLatestModel:    true,
+			Style:              model.TrayTitleStyleCompact,
+		},
+	}
+	wantCompact := " 2 · 1.25s · 45.2t/s · 3.5-flash-lite"
+	if got := formatDarwinTrayTitle(compactSnap); got != wantCompact {
+		t.Errorf("formatDarwinTrayTitle(compact) = %q, want %q", got, wantCompact)
+	}
+
+	// 多指标微标签风格 (默认中文)
+	labeledSnapZh := traySnapshot{
+		ProxyRunning:  true,
+		ProxyPort:     8321,
+		InFlightCount: 2,
+		AvgLatencySec: 1.25,
+		AvgTPS:        45.2,
+		LatestModel:   "claude-sonnet-4",
+		Language:      "zh-CN",
+		TrayConfig: model.TrayTitleConfig{
+			ShowActiveSessions: true,
+			ShowAvgDuration:    true,
+			ShowTPS:            true,
+			ShowLatestModel:    true,
+			Style:              model.TrayTitleStyleLabeled,
+		},
+	}
+	wantLabeledZh := " 会话 2 · 耗时 1.25s · TPS 45.2 · sonnet-4"
+	if got := formatDarwinTrayTitle(labeledSnapZh); got != wantLabeledZh {
+		t.Errorf("formatDarwinTrayTitle(labeledZh) = %q, want %q", got, wantLabeledZh)
+	}
+
+	// 多指标微标签风格 (英文)
+	labeledSnapEn := traySnapshot{
+		ProxyRunning:  true,
+		ProxyPort:     8321,
+		InFlightCount: 2,
+		AvgLatencySec: 1.25,
+		AvgTPS:        45.2,
+		LatestModel:   "claude-sonnet-4",
+		Language:      "en-US",
+		TrayConfig: model.TrayTitleConfig{
+			ShowActiveSessions: true,
+			ShowAvgDuration:    true,
+			ShowTPS:            true,
+			ShowLatestModel:    true,
+			Style:              model.TrayTitleStyleLabeled,
+		},
+	}
+	wantLabeledEn := " SES 2 · LAT 1.25s · TPS 45.2 · sonnet-4"
+	if got := formatDarwinTrayTitle(labeledSnapEn); got != wantLabeledEn {
+		t.Errorf("formatDarwinTrayTitle(labeledEn) = %q, want %q", got, wantLabeledEn)
+	}
 }
 
 func TestTrayIconCacheEncoding(t *testing.T) {

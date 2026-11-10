@@ -27,6 +27,11 @@ type traySnapshot struct {
 	VisualState        trayVisualState
 	RateLimitedBlocked bool
 	ToolTip            string
+	TrayConfig         model.TrayTitleConfig
+	AvgLatencySec      float64
+	AvgTPS             float64
+	LatestModel        string
+	Language           string
 }
 
 // traySnapshotInput 构造托盘快照的输入源。
@@ -39,6 +44,7 @@ type traySnapshotInput struct {
 	InFlightCount    int
 	AccountPool      *pool.AccountPool
 	RelayAssignments []model.RelayServingAssignment
+	Metrics          model.TodayTrayMetrics
 }
 
 // collectTraySnapshot 从运行时存储、网关服务与调度池采集实时托盘快照。
@@ -47,6 +53,7 @@ func collectTraySnapshot(
 	accountStore *store.AccountStore,
 	proxyServer *proxy.Server,
 	accountPool *pool.AccountPool,
+	activityStore *store.ActivityStore,
 ) traySnapshot {
 	var cfg model.AppConfig
 	if configStore != nil {
@@ -69,6 +76,11 @@ func collectTraySnapshot(
 		inFlightCount = proxyServer.GetActiveRequestsCount()
 	}
 
+	var metrics model.TodayTrayMetrics
+	if activityStore != nil {
+		metrics, _ = activityStore.GetTodayTrayMetrics()
+	}
+
 	return buildTraySnapshot(traySnapshotInput{
 		Config:        cfg,
 		Accounts:      accounts,
@@ -77,6 +89,7 @@ func collectTraySnapshot(
 		ProxyPort:     proxyPort,
 		InFlightCount: inFlightCount,
 		AccountPool:   accountPool,
+		Metrics:       metrics,
 	})
 }
 
@@ -212,6 +225,7 @@ func buildTraySnapshot(in traySnapshotInput) traySnapshot {
 		relayServingEmail,
 		rateLimitedBlocked,
 		len(in.Accounts),
+		in.Metrics,
 	)
 
 	return traySnapshot{
@@ -228,6 +242,11 @@ func buildTraySnapshot(in traySnapshotInput) traySnapshot {
 		VisualState:        visualState,
 		RateLimitedBlocked: rateLimitedBlocked,
 		ToolTip:            tooltip,
+		TrayConfig:         model.NormalizeTrayTitleConfig(in.Config.TrayConfig),
+		AvgLatencySec:      in.Metrics.AvgLatencySec,
+		AvgTPS:             in.Metrics.AvgTPS,
+		LatestModel:        in.Metrics.LatestModel,
+		Language:           in.Config.Language,
 	}
 }
 
@@ -589,6 +608,7 @@ func formatTrayToolTip(
 	_ string,
 	rateLimitedBlocked bool,
 	accountCount int,
+	metrics ...model.TodayTrayMetrics,
 ) string {
 	if !running || port <= 0 {
 		return "Antigravity Studio · 代理未就绪"
@@ -610,9 +630,26 @@ func formatTrayToolTip(
 	}
 
 	if inFlight > 0 {
-		base += fmt.Sprintf(" · %d 个请求处理中", inFlight)
+		base += fmt.Sprintf(" · %d 个会话", inFlight)
 	} else if rateLimitedBlocked {
 		base += " · 429 冷却中"
 	}
+
+	if len(metrics) > 0 {
+		m := metrics[0]
+		if m.AvgLatencySec > 0 {
+			base += fmt.Sprintf(" · 耗时 %.2fs", m.AvgLatencySec)
+		}
+		if m.AvgTPS > 0 {
+			base += fmt.Sprintf(" · TPS %.1f", m.AvgTPS)
+		}
+		if m.LatestModel != "" {
+			clean := cleanModelDisplayName(m.LatestModel)
+			if clean != "" {
+				base += fmt.Sprintf(" · %s", clean)
+			}
+		}
+	}
+
 	return base
 }

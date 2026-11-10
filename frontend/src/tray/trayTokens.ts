@@ -151,10 +151,10 @@ const ZH_COPY: TrayCopy = {
     { value: 'cost', label: '成本' },
   ],
   header: {
-    inFlight: (n) => `处理中 ${n}`,
+    inFlight: (n) => `会话 ${n}`,
     offline: '离线',
     gatewayTooltip: (port, inFlight) =>
-      `Antigravity 本地网关 :${port}${inFlight > 0 ? ` · 当前 ${inFlight} 个请求处理中` : ' · 运行中'}`,
+      `Antigravity 本地网关 :${port}${inFlight > 0 ? ` · 当前 ${inFlight} 个会话` : ' · 运行中'}`,
     refreshTitle: '刷新',
     openSettingsTitle: '打开主窗口',
     mainViewSwitchAria: '切换视图',
@@ -238,7 +238,7 @@ const EN_COPY: TrayCopy = {
     inFlight: (n) => `${n} active`,
     offline: 'Offline',
     gatewayTooltip: (port, inFlight) =>
-      `Antigravity Gateway :${port}${inFlight > 0 ? ` · ${inFlight} active request(s)` : ' · Online'}`,
+      `Antigravity Gateway :${port}${inFlight > 0 ? ` · ${inFlight} active session(s)` : ' · Online'}`,
     refreshTitle: 'Refresh',
     openSettingsTitle: 'Open Studio',
     mainViewSwitchAria: 'Switch view',

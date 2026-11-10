@@ -239,29 +239,29 @@ func TestEventBusSubscribeTrayState(t *testing.T) {
 		t.Fatalf("Emit(EventTopology, []ActiveSessionNodeState) trigger count=%d, want 8", got)
 	}
 
+	bus.EmitActivityLogRecord(model.ActivityLog{})
+	if got := triggerCount.Load(); got != 9 {
+		t.Fatalf("EmitActivityLogRecord trigger count=%d, want 9", got)
+	}
+
 	// 2. 验证不会触发托盘通知的事件
 	bus.Emit(EventTopology, model.TopologyEvent{})
-	if got := triggerCount.Load(); got != 8 {
+	if got := triggerCount.Load(); got != 9 {
 		t.Fatalf("Emit(EventTopology, TopologyEvent) should not trigger tray listeners, got=%d", got)
 	}
 
 	bus.EmitTopologyEvent(model.TopologyEvent{})
-	if got := triggerCount.Load(); got != 8 {
+	if got := triggerCount.Load(); got != 9 {
 		t.Fatalf("EmitTopologyEvent should not trigger tray listeners, got=%d", got)
 	}
 
-	bus.EmitActivityLogRecord(model.ActivityLog{})
-	if got := triggerCount.Load(); got != 8 {
-		t.Fatalf("EmitActivityLogRecord should not trigger tray listeners, got=%d", got)
-	}
-
 	bus.EmitHostStatusChanged(model.HostStatusEvent{})
-	if got := triggerCount.Load(); got != 8 {
+	if got := triggerCount.Load(); got != 9 {
 		t.Fatalf("EmitHostStatusChanged should not trigger tray listeners, got=%d", got)
 	}
 
 	bus.Emit(EventModelCatalogUpdate, map[string]any{})
-	if got := triggerCount.Load(); got != 8 {
+	if got := triggerCount.Load(); got != 9 {
 		t.Fatalf("Emit(EventModelCatalogUpdate) should not trigger tray listeners, got=%d", got)
 	}
 
@@ -271,8 +271,8 @@ func TestEventBusSubscribeTrayState(t *testing.T) {
 
 	bus.EmitAccountListChanged([]model.AccountInfo{})
 	bus.EmitConfigChanged(model.AppConfig{})
-	if got := triggerCount.Load(); got != 8 {
-		t.Fatalf("unsubscribed listener was triggered, got=%d, want 8", got)
+	if got := triggerCount.Load(); got != 9 {
+		t.Fatalf("unsubscribed listener was triggered, got=%d, want 9", got)
 	}
 
 	// 4. 并发安全性验证（并发注册、派发、注销与重入安全）

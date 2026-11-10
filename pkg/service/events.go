@@ -178,6 +178,7 @@ func (eb *EventBus) EmitHostStatusChanged(event model.HostStatusEvent) {
 // EmitActivityLogRecord 广播实时日志产生事件
 func (eb *EventBus) EmitActivityLogRecord(log model.ActivityLog) {
 	_ = MyGoEventActivityLogRecord.Broadcast(log)
+	eb.notifyTrayListeners()
 }
 
 // EmitUpdateAvailable 广播版本更新提醒事件

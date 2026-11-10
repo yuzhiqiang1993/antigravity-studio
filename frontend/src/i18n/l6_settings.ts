@@ -25,8 +25,8 @@ export const L6_SETTINGS_ZH = {
   commonDismissNotice: '关闭',
 
   // ── TopHeader 顶部状态条 ──
-  topHeaderActiveRequests: '$count 个在途请求',
-  topHeaderNoActiveRequests: '当前无在途请求',
+  topHeaderActiveRequests: '$count 个会话活跃',
+  topHeaderNoActiveRequests: '当前无活跃会话',
   topHeaderMemoryBadge: '本地轻量运行',
   topHeaderProxyReady: '代理未就绪',
   topHeaderCopyProxyAddress: '复制本地反代地址',
