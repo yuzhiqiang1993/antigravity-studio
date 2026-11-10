@@ -100,7 +100,7 @@ func (s *StudioService) queryUsageStats(timeRange string, customRange *model.Cus
 	if repo == nil {
 		repo = store.NewUsageRepository(s.paths, pricing)
 		if s.activityStore != nil && s.activityStore.DB() != nil {
-			repo.SetDB(s.activityStore.DB())
+			repo.SetActivityStore(s.activityStore)
 		}
 		defer repo.Close()
 	}

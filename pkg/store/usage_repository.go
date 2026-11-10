@@ -93,6 +93,7 @@ type UsageRepository struct {
 	// and Close share queryMu so only one full aggregation can run per repository.
 	queryMu              sync.Mutex
 	query                usageQueryState
+	activityStore        *ActivityStore
 	mu                   sync.RWMutex
 	paths                *AppDataPaths
 	pricingCatalog       *PricingCatalog
@@ -122,9 +123,35 @@ func NewUsageRepository(paths *AppDataPaths, pricing *PricingCatalog) *UsageRepo
 }
 
 func (r *UsageRepository) SetDB(db *sql.DB) {
+	r.queryMu.Lock()
+	defer r.queryMu.Unlock()
+	if r.query.closed {
+		return
+	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.sharedDB = db
+	r.mu.Unlock()
+	r.activityStore = nil
+	r.query.activityVersion = 0
+	r.clearUsageQueriesLocked()
+}
+
+// SetActivityStore binds the shared database and its in-process change version.
+func (r *UsageRepository) SetActivityStore(activity *ActivityStore) {
+	if activity == nil {
+		return
+	}
+	r.queryMu.Lock()
+	defer r.queryMu.Unlock()
+	if r.query.closed {
+		return
+	}
+	r.mu.Lock()
+	r.sharedDB = activity.DB()
+	r.mu.Unlock()
+	r.activityStore = activity
+	r.clearUsageQueriesLocked()
+	r.query.activityVersion = activity.activityVersion.Load()
 }
 
 // TrimMemory 清空内存中的全量解析条目与聚合查询缓存，保留磁盘增量扫描游标（scannedMtimes / diskCacheFileInfo）。
@@ -153,6 +180,7 @@ func (r *UsageRepository) Close() error {
 	r.stopUsageCleanupLocked()
 	r.clearUsageQueriesLocked()
 	r.query.fileInfo = nil
+	r.activityStore = nil
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.cachedEntries = nil

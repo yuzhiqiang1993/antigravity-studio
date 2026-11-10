@@ -210,7 +210,7 @@ func NewStudioServiceWithDependencies(
 	if pricingCatalog != nil {
 		usageRepo = store.NewUsageRepository(p, pricingCatalog)
 		if activityStore != nil && activityStore.DB() != nil {
-			usageRepo.SetDB(activityStore.DB())
+			usageRepo.SetActivityStore(activityStore)
 		}
 	}
 
@@ -428,7 +428,7 @@ func (s *StudioService) start() {
 	if s.usageRepo == nil {
 		s.usageRepo = store.NewUsageRepository(s.paths, s.pricingCatalog)
 		if s.activityStore != nil && s.activityStore.DB() != nil {
-			s.usageRepo.SetDB(s.activityStore.DB())
+			s.usageRepo.SetActivityStore(s.activityStore)
 		}
 	}
 	s.pricingMu.Unlock()
