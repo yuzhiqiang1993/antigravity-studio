@@ -36,6 +36,14 @@ func extractParameterOverrides(body []byte) RequestParameterOverrides {
 		return RequestParameterOverrides{}
 	}
 
+	return extractParameterOverridesFromRoot(root, RequestWantsImageOutput(body))
+}
+
+// extractParameterOverridesFromRoot 复用请求级 JSON 对象，不修改其内容。
+func extractParameterOverridesFromRoot(root map[string]any, wantsImageOutput bool) RequestParameterOverrides {
+	if root == nil {
+		return RequestParameterOverrides{}
+	}
 	p := newRequestPayload(root)
 	return RequestParameterOverrides{
 		Temperature:      p.firstFloat("temperature"),
@@ -46,7 +54,7 @@ func extractParameterOverrides(body []byte) RequestParameterOverrides {
 		ReasoningLevel:   p.readReasoningLevel(),
 		ReasoningBudget:  p.readReasoningBudget(),
 		IncludeThoughts:  p.readIncludeThoughts(),
-		WantsImageOutput: RequestWantsImageOutput(body),
+		WantsImageOutput: wantsImageOutput,
 	}
 }
 
