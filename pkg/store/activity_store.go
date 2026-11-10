@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -20,16 +21,17 @@ type logItem struct {
 }
 
 type ActivityStore struct {
-	db            *sql.DB
-	path          string
-	queue         chan logItem
-	ctx           context.Context
-	cancel        context.CancelFunc
-	wg            sync.WaitGroup
-	closeOnce     sync.Once
-	mu            sync.RWMutex
-	closed        bool
-	recordHandler func(*model.ActivityLog)
+	db              *sql.DB
+	path            string
+	queue           chan logItem
+	ctx             context.Context
+	cancel          context.CancelFunc
+	wg              sync.WaitGroup
+	closeOnce       sync.Once
+	mu              sync.RWMutex
+	closed          bool
+	recordHandler   func(*model.ActivityLog)
+	activityVersion atomic.Uint64
 }
 
 // SetRecordListener 注入落库回调：每条日志写入成功后同步触发，
@@ -384,6 +386,9 @@ func (s *ActivityStore) insertBatch(items []logItem) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	if len(recorded) > 0 {
+		s.activityVersion.Add(1)
+	}
 
 	// 事务提交成功后逐条广播（pending 与终态都走这条链，前端按 id upsert）
 	s.mu.RLock()
@@ -427,8 +432,13 @@ func (s *ActivityStore) PruneLogs(ctx context.Context, retentionDays int) (int64
 	// 2. 兜底清除遗留孤儿报文
 	_, _ = tx.ExecContext(ctx, `DELETE FROM activity_payloads WHERE log_id NOT IN (SELECT id FROM activity_logs)`)
 
-	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("failed to commit pruning: %w", err)
+	commitErr := tx.Commit()
+	if deletedCount > 0 {
+		// On commit error the driver may have already committed the deletion.
+		s.activityVersion.Add(1)
+	}
+	if commitErr != nil {
+		return 0, fmt.Errorf("failed to commit pruning: %w", commitErr)
 	}
 
 	// 3. 截断 WAL 文件以释放物理磁盘占用
@@ -448,7 +458,10 @@ func (s *ActivityStore) CheckpointWAL(ctx context.Context) error {
 // DELETE 只打空闲页标记，不会缩小 db 文件；WAL 也需要 checkpoint 才能截断。
 // 两步都不做的话，用户清空日志后在文件管理器里看到的体积毫无变化。
 func (s *ActivityStore) ClearLogs() error {
-	if _, err := s.db.Exec(`DELETE FROM activity_logs; DELETE FROM activity_payloads;`); err != nil {
+	_, err := s.db.Exec(`DELETE FROM activity_logs; DELETE FROM activity_payloads;`)
+	// A failed multi-statement execution may still have deleted logs.
+	s.activityVersion.Add(1)
+	if err != nil {
 		return err
 	}
 	// VACUUM 把释放出的页交还操作系统；必须先于 checkpoint，否则 WAL 会重新膨胀。

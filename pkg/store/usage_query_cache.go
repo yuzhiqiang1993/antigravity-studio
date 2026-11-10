@@ -43,6 +43,7 @@ type usageQueryState struct {
 	entries                 []usageQueryEntry
 	bytes                   int
 	sequence                uint64
+	activityVersion         uint64
 	pricingRevision         string
 	fileKnown               bool
 	fileInfo                os.FileInfo
@@ -60,6 +61,14 @@ func (r *UsageRepository) QueryUsageStatsWithPricing(kind string, custom *model.
 	defer r.queryMu.Unlock()
 	if r.query.closed {
 		return nil, errUsageRepositoryClosed
+	}
+	if r.activityStore != nil {
+		// A commit during this query must remain visible to the next query.
+		version := r.activityStore.activityVersion.Load()
+		if version != r.query.activityVersion {
+			r.clearUsageQueriesLocked()
+			r.query.activityVersion = version
+		}
 	}
 	defer r.scheduleUsageCleanupLocked()
 	if force {
