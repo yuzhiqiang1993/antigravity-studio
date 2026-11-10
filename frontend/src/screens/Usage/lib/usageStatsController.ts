@@ -120,6 +120,7 @@ interface Request {
 const MAX_CACHE_ENTRIES = 3;
 const MAX_CACHE_BYTES = 1024 * 1024;
 const HIDDEN_RELEASE_MS = 30_000;
+const detachedUsageListener = () => {};
 
 /** Only summaries live here; the backend owns scan throttling and freshness. */
 export class UsageStatsController {
@@ -142,12 +143,19 @@ export class UsageStatsController {
   // Reconnecting also supports React's effect cleanup/setup replay without a second in-flight RPC.
   connect(listener: (view: UsageView) => void): void {
     this.listener = listener;
+    if (this.visible) {
+      clearTimeout(this.releaseTimer);
+      this.releaseTimer = undefined;
+    } else {
+      this.scheduleRelease();
+    }
     this.publish(this.view);
   }
 
   disconnect(listener?: (view: UsageView) => void): void {
     if (!listener || this.listener === listener) {
-      this.listener = () => {};
+      this.listener = detachedUsageListener;
+      this.scheduleRelease();
     }
   }
 
@@ -161,11 +169,10 @@ export class UsageStatsController {
 
   preload(query: UsageQuery): Promise<void> {
     if (!this.visible) return Promise.resolve();
+    if (!this.listener) this.listener = detachedUsageListener;
+    if (this.listener === detachedUsageListener) this.scheduleRelease();
     const key = usageQueryKey(query);
     if (this.cache.has(key)) return Promise.resolve();
-    if (!this.listener) {
-      this.listener = () => {};
-    }
     return this.request(query, false);
   }
 
@@ -283,13 +290,26 @@ export class UsageStatsController {
   setVisible(visible: boolean): void {
     if (this.visible === visible) return;
     this.visible = visible;
-    clearTimeout(this.releaseTimer);
-    this.releaseTimer = undefined;
-    if (visible || !this.listener) return;
+    if (visible) {
+      if (this.listener !== detachedUsageListener) {
+        clearTimeout(this.releaseTimer);
+        this.releaseTimer = undefined;
+      }
+      return;
+    }
+    if (!this.listener) return;
     this.invalidate();
     this.publish({ ...this.view, loading: false });
+    this.scheduleRelease();
+  }
+
+  private scheduleRelease(): void {
+    if (this.releaseTimer !== undefined) return;
     this.releaseTimer = setTimeout(() => {
       this.releaseTimer = undefined;
+      // End the grace period without freeing the in-flight slot or accepting its late result.
+      this.invalidate();
+      if (this.listener === detachedUsageListener) this.listener = null;
       this.clearCache();
       this.publish(emptyUsageView());
     }, HIDDEN_RELEASE_MS);
