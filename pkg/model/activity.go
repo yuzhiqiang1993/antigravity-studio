@@ -376,3 +376,11 @@ type OverviewData struct {
 	ActiveSessions      []SessionItem            `json:"active_sessions"`
 	TopologySessions    []ActiveSessionNodeState `json:"topology_sessions,omitempty"`
 }
+
+// TodayTrayMetrics 承载托盘状态栏展示所需的今日运行指标快照
+type TodayTrayMetrics struct {
+	TodayRequests int64   `json:"today_requests"`  // 今日总请求数
+	AvgLatencySec float64 `json:"avg_latency_sec"` // 今日成功会话平均耗时（秒）
+	AvgTPS        float64 `json:"avg_tps"`         // 今日平均每秒吐字速率（Tokens/s）
+	LatestModel   string  `json:"latest_model"`    // 最近一次调用的模型名称
+}

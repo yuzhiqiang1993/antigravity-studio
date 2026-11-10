@@ -24,6 +24,7 @@ const (
 type trayControllerDeps struct {
 	ConfigStore               *store.ConfigStore
 	AccountStore              *store.AccountStore
+	ActivityStore             *store.ActivityStore
 	ProxyServer               *proxy.Server
 	AccountPool               *pool.AccountPool
 	EventBus                  *service.EventBus
@@ -483,7 +484,7 @@ func (c *trayController) refresh() {
 		return
 	}
 
-	snap := collectTraySnapshot(c.deps.ConfigStore, c.deps.AccountStore, c.deps.ProxyServer, c.deps.AccountPool)
+	snap := collectTraySnapshot(c.deps.ConfigStore, c.deps.AccountStore, c.deps.ProxyServer, c.deps.AccountPool, c.deps.ActivityStore)
 
 	// 1. 四态动态图标更新
 	dark := c.tray.Dark()

@@ -2,12 +2,16 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"math"
 	"strconv"
+	"strings"
 	"sync"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 // trayVisualState 定义托盘图标的四态视觉枚举。
@@ -185,16 +189,92 @@ func renderIconWithBadge(base []byte, state trayVisualState, dark bool) ([]byte,
 	return buf.Bytes(), nil
 }
 
-// formatDarwinTrayTitle 根据托盘快照格式化 macOS 菜单栏标题。
+// cleanModelDisplayName 提取紧凑精炼的模型展示名称，剥离多余品牌与组织前缀
+func cleanModelDisplayName(raw string) string {
+	m := strings.TrimSpace(raw)
+	if m == "" {
+		return ""
+	}
+	prefixes := []string{
+		"gemini-",
+		"claude-",
+		"anthropic/",
+		"openai/",
+		"google/",
+	}
+	lower := strings.ToLower(m)
+	for _, p := range prefixes {
+		if strings.HasPrefix(lower, p) {
+			m = m[len(p):]
+			break
+		}
+	}
+	return m
+}
+
+// formatDarwinTrayTitle 根据托盘快照与配置策略格式化 macOS 菜单栏标题。
 func formatDarwinTrayTitle(snap traySnapshot) string {
 	if !snap.ProxyRunning || snap.ProxyPort <= 0 {
 		return " !"
 	}
-	if snap.InFlightCount > 0 {
-		return " " + strconv.Itoa(snap.InFlightCount)
-	}
 	if snap.RateLimitedBlocked {
 		return " 429"
 	}
-	return ""
+
+	cfg := model.NormalizeTrayTitleConfig(snap.TrayConfig)
+	if cfg.ShowOnlyIcon {
+		return ""
+	}
+
+	var items []string
+	isLabeled := cfg.Style == model.TrayTitleStyleLabeled
+	isZh := snap.Language == "" || strings.HasPrefix(strings.ToLower(snap.Language), "zh")
+
+	// 1. 活跃会话数 (按用户定稿: 中文用“会话 2”，英文用“SES 2”)
+	if cfg.ShowActiveSessions && snap.InFlightCount > 0 {
+		if isLabeled {
+			if isZh {
+				items = append(items, "会话 "+strconv.Itoa(snap.InFlightCount))
+			} else {
+				items = append(items, "SES "+strconv.Itoa(snap.InFlightCount))
+			}
+		} else {
+			items = append(items, strconv.Itoa(snap.InFlightCount))
+		}
+	}
+
+	// 2. 今日平均耗时（秒，保留两位小数；中文用“耗时 1.25s”，英文用“LAT 1.25s”）
+	if cfg.ShowAvgDuration && snap.AvgLatencySec > 0 {
+		if isLabeled {
+			if isZh {
+				items = append(items, fmt.Sprintf("耗时 %.2fs", snap.AvgLatencySec))
+			} else {
+				items = append(items, fmt.Sprintf("LAT %.2fs", snap.AvgLatencySec))
+			}
+		} else {
+			items = append(items, fmt.Sprintf("%.2fs", snap.AvgLatencySec))
+		}
+	}
+
+	// 3. 今日平均 TPS (用户要求: 只有 TPS 可以不动)
+	if cfg.ShowTPS && snap.AvgTPS > 0 {
+		if isLabeled {
+			items = append(items, fmt.Sprintf("TPS %.1f", snap.AvgTPS))
+		} else {
+			items = append(items, fmt.Sprintf("%.1ft/s", snap.AvgTPS))
+		}
+	}
+
+	// 4. 最新使用模型
+	if cfg.ShowLatestModel && snap.LatestModel != "" {
+		cleaned := cleanModelDisplayName(snap.LatestModel)
+		if cleaned != "" {
+			items = append(items, cleaned)
+		}
+	}
+
+	if len(items) == 0 {
+		return ""
+	}
+	return " " + strings.Join(items, " · ")
 }

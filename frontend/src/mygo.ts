@@ -454,6 +454,7 @@ export interface AppConfig {
   window_state: WindowState;
   desktop_notifications_enabled: boolean;
   lightweight_mode: boolean;
+  tray_config: TrayTitleConfig;
   subagent_model_policy: SubagentModelPolicy;
   model_presets?: ModelPreset[];
 }
@@ -1287,6 +1288,22 @@ export interface TopologyEvent {
   duration_ms: number;
   speed_tps: number;
   is_relayed: boolean;
+}
+
+/** TrayTitleConfig 控制 macOS 状态栏托盘标题与指标的显示策略 */
+export interface TrayTitleConfig {
+  /** 仅显示图标（关闭所有文字标题） */
+  show_only_icon: boolean;
+  /** 显示活跃会话数（默认 true） */
+  show_active_sessions: boolean;
+  /** 显示今日平均耗时（如 1.25s） */
+  show_avg_duration: boolean;
+  /** 显示今日平均 TPS（如 45.2t/s） */
+  show_tps: boolean;
+  /** 显示最新调用的模型名称（如 3.5-flash） */
+  show_latest_model: boolean;
+  /** 排布风格：compact 或 labeled */
+  style: string;
 }
 
 /** UpdateCheckResult 检查更新结果（RPC 返回体）。 */

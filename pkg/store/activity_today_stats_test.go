@@ -94,3 +94,71 @@ func TestGetTodayStatsCalculatesAllTodayRequestsWithoutLimit(t *testing.T) {
 		t.Errorf("expected avgLatencySec = 1.5s (full day calculation of successful sessions), got %f", avgLatencySec)
 	}
 }
+
+func TestGetTodayTrayMetrics(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	activityStore, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatalf("new activity store: %v", err)
+	}
+	defer activityStore.Close()
+
+	now := time.Now()
+	todayBase := time.Date(now.Year(), now.Month(), now.Day(), 2, 0, 0, 0, now.Location())
+
+	modelName1 := "gemini-3.5-flash-lite"
+	modelName2 := "gemini-4-argon-c"
+	tpsVal := 45.5
+	version := 5
+
+	activityStore.Enqueue(&model.ActivityLog{
+		ID:                  "log-1",
+		Timestamp:           todayBase.Add(1 * time.Minute).UnixMilli(),
+		Method:              "POST",
+		Path:                "/v1/chat/completions",
+		StatusCode:          200,
+		DurationMs:          1000,
+		ModelID:             &modelName1,
+		TokensPerSecond:     &tpsVal,
+		SpeedMetricsVersion: &version,
+	}, nil)
+
+	activityStore.Enqueue(&model.ActivityLog{
+		ID:                  "log-2",
+		Timestamp:           todayBase.Add(2 * time.Minute).UnixMilli(),
+		Method:              "POST",
+		Path:                "/v1/chat/completions",
+		StatusCode:          200,
+		DurationMs:          2000,
+		ModelID:             &modelName2,
+		TokensPerSecond:     &tpsVal,
+		SpeedMetricsVersion: &version,
+	}, nil)
+
+	if err := activityStore.Close(); err != nil {
+		t.Fatalf("flush activity store: %v", err)
+	}
+	reader, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatalf("reopen activity store: %v", err)
+	}
+	defer reader.Close()
+
+	metrics, err := reader.GetTodayTrayMetrics()
+	if err != nil {
+		t.Fatalf("GetTodayTrayMetrics failed: %v", err)
+	}
+
+	if metrics.TodayRequests != 2 {
+		t.Errorf("expected 2 today requests, got %d", metrics.TodayRequests)
+	}
+	if math.Abs(metrics.AvgLatencySec-1.5) > 0.001 {
+		t.Errorf("expected AvgLatencySec = 1.5, got %f", metrics.AvgLatencySec)
+	}
+	if math.Abs(metrics.AvgTPS-45.5) > 0.001 {
+		t.Errorf("expected AvgTPS = 45.5, got %f", metrics.AvgTPS)
+	}
+	if metrics.LatestModel != modelName2 {
+		t.Errorf("expected LatestModel = %s, got %s", modelName2, metrics.LatestModel)
+	}
+}

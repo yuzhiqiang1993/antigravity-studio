@@ -60,6 +60,7 @@ type AppConfig struct {
 	WindowState                     WindowState                        `json:"window_state"`
 	DesktopNotificationsEnabled     bool                               `json:"desktop_notifications_enabled"`
 	LightweightMode                 bool                               `json:"lightweight_mode"`
+	TrayConfig                      TrayTitleConfig                    `json:"tray_config"`
 	SubagentModelPolicy             SubagentModelPolicy                `json:"subagent_model_policy"`
 	ModelPresets                    []ModelPreset                      `json:"model_presets,omitempty"`
 }
@@ -258,4 +259,36 @@ func GetAppDataDir() string {
 		}
 		return filepath.Join(configHome, "Antigravity Studio")
 	}
+}
+
+// TrayTitleStyle 控制状态栏指标文字的排布风格
+type TrayTitleStyle = string
+
+const (
+	// TrayTitleStyleCompact 极简紧凑风格 (例如: 1 · 1.25s · 45.2t/s · 3.5-flash)
+	TrayTitleStyleCompact TrayTitleStyle = "compact"
+	// TrayTitleStyleLabeled 微标签紧凑风格 (例如: SES 1 · LAT 1.25s · TPS 45 · 3.5-flash)
+	TrayTitleStyleLabeled TrayTitleStyle = "labeled"
+)
+
+// TrayTitleConfig 控制 macOS 状态栏托盘标题与指标的显示策略
+type TrayTitleConfig struct {
+	ShowOnlyIcon       bool           `json:"show_only_icon"`       // 仅显示图标（关闭所有文字标题）
+	ShowActiveSessions bool           `json:"show_active_sessions"` // 显示活跃会话数（默认 true）
+	ShowAvgDuration    bool           `json:"show_avg_duration"`    // 显示今日平均耗时（如 1.25s）
+	ShowTPS            bool           `json:"show_tps"`             // 显示今日平均 TPS（如 45.2t/s）
+	ShowLatestModel    bool           `json:"show_latest_model"`    // 显示最新调用的模型名称（如 3.5-flash）
+	Style              TrayTitleStyle `json:"style"`                // 排布风格：compact 或 labeled
+}
+
+// NormalizeTrayTitleConfig 规范化托盘配置并确保安全默认值
+func NormalizeTrayTitleConfig(c TrayTitleConfig) TrayTitleConfig {
+	if c.Style != TrayTitleStyleLabeled {
+		c.Style = TrayTitleStyleCompact
+	}
+	// 当完全是初始零值时，默认开启活跃会话显示
+	if !c.ShowOnlyIcon && !c.ShowActiveSessions && !c.ShowAvgDuration && !c.ShowTPS && !c.ShowLatestModel {
+		c.ShowActiveSessions = true
+	}
+	return c
 }

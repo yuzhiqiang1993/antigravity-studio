@@ -106,6 +106,14 @@ func DefaultAppConfig() model.AppConfig {
 		},
 		DesktopNotificationsEnabled: true,
 		LightweightMode:             false,
+		TrayConfig: model.TrayTitleConfig{
+			ShowOnlyIcon:       false,
+			ShowActiveSessions: true,
+			ShowAvgDuration:    false,
+			ShowTPS:            false,
+			ShowLatestModel:    false,
+			Style:              model.TrayTitleStyleCompact,
+		},
 		SubagentModelPolicy: model.SubagentModelPolicy{
 			Mode: model.SubagentModelModeOfficialDefault,
 		},
@@ -136,6 +144,11 @@ func (s *ConfigStore) load() error {
 	}
 	if cfg.QuotaBackgroundIntervalSeconds <= 0 {
 		cfg.QuotaBackgroundIntervalSeconds = 1800
+		migrated = true
+	}
+	normalizedTray := model.NormalizeTrayTitleConfig(cfg.TrayConfig)
+	if !reflect.DeepEqual(cfg.TrayConfig, normalizedTray) {
+		cfg.TrayConfig = normalizedTray
 		migrated = true
 	}
 	if model.MigrateCustomRuntimeModelIDs(&cfg) {

@@ -414,6 +414,7 @@ func main() {
 		tc, err := newTrayController(trayControllerDeps{
 			ConfigStore:               configStore,
 			AccountStore:              accountStore,
+			ActivityStore:             activityStore,
 			ProxyServer:               proxyServer,
 			AccountPool:               accountPool,
 			EventBus:                  eventBus,

@@ -607,6 +607,37 @@ func (s *ActivityStore) GetTodayStats() (todayRequests int64, avgLatencySec floa
 	return
 }
 
+// GetTodayTrayMetrics 聚合今日运行指标快照（耗时、TPS 与最新模型）供系统状态栏与托盘使用。
+func (s *ActivityStore) GetTodayTrayMetrics() (model.TodayTrayMetrics, error) {
+	var metrics model.TodayTrayMetrics
+	if s == nil || s.db == nil {
+		return metrics, nil
+	}
+	now := time.Now()
+	startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).UnixMilli()
+
+	// 1. 今日总请求数
+	_ = s.db.QueryRow(`SELECT count(*) FROM activity_logs WHERE timestamp >= ?`, startOfDay).Scan(&metrics.TodayRequests)
+
+	// 2. 今日成功会话平均耗时（秒）
+	var avgMs float64
+	_ = s.db.QueryRow(`SELECT coalesce(avg(duration_ms), 0) FROM activity_logs WHERE timestamp >= ? AND `+activitySuccessSQL+` AND duration_ms > 0`, startOfDay).Scan(&avgMs)
+	metrics.AvgLatencySec = avgMs / 1000.0
+
+	// 3. 今日平均 TPS
+	const tpsCond = activitySuccessSQL + ` AND tokens_per_second > 0 AND speed_metrics_version = 5 AND speed_unmeasurable_reason IS NULL`
+	_ = s.db.QueryRow(`SELECT coalesce(avg(tokens_per_second), 0) FROM activity_logs WHERE timestamp >= ? AND `+tpsCond, startOfDay).Scan(&metrics.AvgTPS)
+
+	// 4. 最新调用的模型 ID
+	var latestModel sql.NullString
+	_ = s.db.QueryRow(`SELECT model_id FROM activity_logs WHERE model_id IS NOT NULL AND model_id != '' ORDER BY timestamp DESC LIMIT 1`).Scan(&latestModel)
+	if latestModel.Valid {
+		metrics.LatestModel = latestModel.String
+	}
+
+	return metrics, nil
+}
+
 // QueryLogsFilter 基于结构化过滤器分页查询日志
 func (s *ActivityStore) QueryLogsFilter(filter model.ActivityLogFilter) (model.ActivityLogPage, error) {
 	return s.QueryLogsMulti(filter.Page, filter.PageSize, filter.Search, filter.ModelID, filter.StatusCode, &filter)

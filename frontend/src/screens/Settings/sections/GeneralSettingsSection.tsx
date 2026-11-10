@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { clsx } from 'clsx';
 import {
   Settings as SettingsIcon,
@@ -11,8 +11,16 @@ import {
   ChevronDown,
   Zap,
   Bell,
+  Activity,
+  LayoutDashboard,
+  Sliders,
+  Radio,
+  Clock,
+  Gauge,
 } from 'lucide-react';
 import type { AppConfig } from '../../../types';
+import type { TrayTitleConfig } from '../../../mygo';
+import { StudioBrandMark } from '../../../components/StudioBrandMark';
 import { useTranslation } from '../../../i18n';
 import { useThemeStore } from '../../../stores/useThemeStore';
 import type { ThemePaletteId } from '../../../theme/tokens';
@@ -98,6 +106,33 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
 
 
   const customHostPaths = (config?.custom_host_paths ?? {}) as Record<string, string | undefined>;
+
+  const trayConfig: TrayTitleConfig = useMemo(() => ({
+    show_only_icon: false,
+    show_active_sessions: true,
+    show_avg_duration: false,
+    show_tps: false,
+    show_latest_model: false,
+    style: 'compact',
+    ...(config?.tray_config || {}),
+  }), [config?.tray_config]);
+
+  const handleUpdateTrayConfig = useCallback((patch: Partial<TrayTitleConfig>) => {
+    const next: TrayTitleConfig = { ...trayConfig, ...patch };
+    onUpdateConfig({ tray_config: next });
+  }, [onUpdateConfig, trayConfig]);
+
+  const previewText = useMemo(() => {
+    if (trayConfig.show_only_icon) return '';
+    const isLabeled = trayConfig.style === 'labeled';
+    const isZh = language === 'zh-CN';
+    const parts: string[] = [];
+    if (trayConfig.show_active_sessions) parts.push(isLabeled ? (isZh ? '会话 1' : 'SES 1') : '1');
+    if (trayConfig.show_avg_duration) parts.push(isLabeled ? (isZh ? '耗时 1.25s' : 'LAT 1.25s') : '1.25s');
+    if (trayConfig.show_tps) parts.push(isLabeled ? 'TPS 45.2' : '45.2t/s');
+    if (trayConfig.show_latest_model) parts.push('3.5-flash');
+    return parts.join(' · ');
+  }, [language, trayConfig]);
 
   return (
     <div className="flex w-full flex-col gap-4">
@@ -293,7 +328,128 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
         </SettingRow>
       </SettingsCard>
 
-      {/* ── 卡片 2：账号与应用设置 ── */}
+      {/* ── 卡片 2：状态栏显示 ── */}
+      <SettingsCard title="状态栏显示" icon={<Activity size={18} />}>
+        {/* 仅显示图标 */}
+        <SettingRow
+          icon={<LayoutDashboard size={18} />}
+          title="仅显示图标"
+          description="状态栏仅保留应用图标，隐藏所有文本与指标"
+        >
+          <StudioSwitch
+            checked={!!trayConfig.show_only_icon}
+            onChange={(checked) => handleUpdateTrayConfig({ show_only_icon: checked })}
+          />
+        </SettingRow>
+
+        {!trayConfig.show_only_icon && (
+          <>
+            <SettingsDivider />
+
+            {/* 效果实时预览条 */}
+            <div className="py-2 flex items-center justify-between gap-4">
+              <div className="flex flex-col gap-0.5">
+                <span className="text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
+                  状态栏效果预览
+                </span>
+                <span className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
+                  当前配置在 macOS 菜单栏上的呈现效果
+                </span>
+              </div>
+              <div
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono font-medium shadow-2xs select-none"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 70%, transparent)',
+                  border: '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+                }}
+              >
+                <StudioBrandMark className="w-3.5 h-3.5 shrink-0" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" />
+                <span className="text-[var(--studio-text-primary)]">
+                  {previewText || '（无额外指标）'}
+                </span>
+              </div>
+            </div>
+
+            <SettingsDivider />
+
+            {/* 排布风格 */}
+            <SettingRow
+              icon={<Sliders size={18} />}
+              title="排布风格"
+              description="极简紧凑兼顾信息与宽度；微标签带有清晰简写字头"
+            >
+              <StudioSegmented<'compact' | 'labeled'>
+                size="sm"
+                value={trayConfig.style === 'labeled' ? 'labeled' : 'compact'}
+                onChange={(style) => handleUpdateTrayConfig({ style })}
+                options={[
+                  { value: 'compact', label: language === 'zh-CN' ? '极简紧凑' : 'Compact' },
+                  { value: 'labeled', label: language === 'zh-CN' ? '微标签 (会话/耗时)' : 'Labeled (SES/LAT)' },
+                ]}
+              />
+            </SettingRow>
+
+            <SettingsDivider />
+
+            {/* 活跃会话数 */}
+            <SettingRow
+              icon={<Radio size={18} />}
+              title="活跃会话"
+              description="有请求正在处理时，显示当前活跃会话数量"
+            >
+              <StudioSwitch
+                checked={trayConfig.show_active_sessions !== false}
+                onChange={(checked) => handleUpdateTrayConfig({ show_active_sessions: checked })}
+              />
+            </SettingRow>
+
+            <SettingsDivider />
+
+            {/* 今日平均响应耗时 */}
+            <SettingRow
+              icon={<Clock size={18} />}
+              title="今日平均耗时"
+              description="显示今日成功完成会话的平均耗时（保留两位小数）"
+            >
+              <StudioSwitch
+                checked={!!trayConfig.show_avg_duration}
+                onChange={(checked) => handleUpdateTrayConfig({ show_avg_duration: checked })}
+              />
+            </SettingRow>
+
+            <SettingsDivider />
+
+            {/* 输出吞吐速率 TPS */}
+            <SettingRow
+              icon={<Gauge size={18} />}
+              title="输出速度 (TPS)"
+              description="显示今日模型平均每秒输出 Token 吐字速率"
+            >
+              <StudioSwitch
+                checked={!!trayConfig.show_tps}
+                onChange={(checked) => handleUpdateTrayConfig({ show_tps: checked })}
+              />
+            </SettingRow>
+
+            <SettingsDivider />
+
+            {/* 最新使用模型 */}
+            <SettingRow
+              icon={<Sparkles size={18} />}
+              title="最新使用模型"
+              description="显示最近一次调用的模型代号（自动裁剪品牌前缀）"
+            >
+              <StudioSwitch
+                checked={!!trayConfig.show_latest_model}
+                onChange={(checked) => handleUpdateTrayConfig({ show_latest_model: checked })}
+              />
+            </SettingRow>
+          </>
+        )}
+      </SettingsCard>
+
+      {/* ── 卡片 3：账号与应用设置 ── */}
       <SettingsCard title={s.settingsAccountAndAppCardTitle} icon={<Users size={18} />}>
         {onConfigureHostPath && (
           <>

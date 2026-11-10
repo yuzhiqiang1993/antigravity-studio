@@ -64,7 +64,7 @@ export const L5_ACTIVITY_ZH = {
   activityDefaultAccount: '默认账号',
 
   // 筛选弹窗增量
-  activityFilterStatusPending: '在途 pending',
+  activityFilterStatusPending: '处理中 pending',
   activityFilterStatusRetried: '重试 retried',
   activityFilterEndpointsHint: '按端点分类快速筛选',
 
