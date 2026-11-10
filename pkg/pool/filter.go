@@ -217,7 +217,9 @@ func filterEligibleCandidates(
 		if !passScopedRouting(acc, snap, dCtx.ModelID, tracker, breaker) {
 			continue
 		}
-		stage3Pass = append(stage3Pass, acc)
+		if allowRelaxed {
+			stage3Pass = append(stage3Pass, acc)
+		}
 
 		// Stage 4: Excluded & Quota threshold（严格策略要求完整周/5h 配额证据）
 		if !passStage4QuotaAndExcluded(acc, snap, quotaFamily, minPercent, excludedMap, !allowRelaxed) {

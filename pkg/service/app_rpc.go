@@ -158,10 +158,7 @@ func (s *StudioService) HideWindow() {
 	if win != nil {
 		win.Hide()
 		ApplyGCProfile(true)
-		go func() {
-			runtime.GC()
-			debug.FreeOSMemory()
-		}()
+		go debug.FreeOSMemory()
 	}
 }
 
@@ -185,7 +182,6 @@ func (s *StudioService) TriggerGC() model.MemoryTrimStats {
 	var mBefore, mAfter runtime.MemStats
 	runtime.ReadMemStats(&mBefore)
 
-	runtime.GC()
 	debug.FreeOSMemory()
 
 	runtime.ReadMemStats(&mAfter)

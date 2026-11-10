@@ -87,7 +87,8 @@ func (h *VsCodeSessionStorageHelper) scanVsCodeSessionsLocked() {
 		if err := row.Scan(&rawValue); err == nil && rawValue != "" {
 			matches := uuidRegex.FindAllString(rawValue, -1)
 			for _, m := range matches {
-				newMap[strings.ToLower(m)] = true
+				// ToLower 对已小写的 UUID 返回原子串，Clone 避免缓存持有整个 rawValue。
+				newMap[strings.Clone(strings.ToLower(m))] = true
 			}
 		}
 		_ = db.Close()
