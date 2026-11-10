@@ -3,7 +3,6 @@ import {
   ExternalLink,
   Feather,
   Power,
-  RefreshCw,
   Settings,
 } from 'lucide-react';
 import { StudioBrandMark } from '../components/StudioBrandMark';
@@ -133,8 +132,7 @@ export const TrayPopoverApp: React.FC = () => {
   const timeRangeRef = useRef<TrayTimeRange>(timeRange);
   timeRangeRef.current = timeRange;
 
-  // 顶栏手动刷新状态与防抖引用
-  const [isManualRefreshing, setIsManualRefreshing] = useState<boolean>(false);
+  // 防抖与同步时钟引用
   const logUsageDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastVisibilitySyncAtRef = useRef<number>(0);
 
@@ -490,16 +488,6 @@ export const TrayPopoverApp: React.FC = () => {
     }
   }, []);
 
-  const handleManualHeaderRefresh = useCallback(async () => {
-    if (isManualRefreshing) return;
-    setIsManualRefreshing(true);
-    try {
-      await syncAllCoreState(true, true);
-    } finally {
-      setIsManualRefreshing(false);
-    }
-  }, [isManualRefreshing, syncAllCoreState]);
-
   const handleToggleLightweight = useCallback(
     async (nextEnabled: boolean) => {
       if (lightweightSaving) return;
@@ -599,21 +587,8 @@ export const TrayPopoverApp: React.FC = () => {
           />
         </div>
 
-        {/* 右侧：刷新 + 主窗口/设置 */}
-        <div className="flex items-center gap-0.5 justify-end shrink-0">
-          <button
-            type="button"
-            title={copy.header.refreshTitle}
-            aria-label={copy.header.refreshTitle}
-            onClick={handleManualHeaderRefresh}
-            className="w-7 h-7 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer text-[var(--studio-icon-muted)] hover:text-[var(--studio-icon-hover)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)]"
-          >
-            <RefreshCw
-              size={14}
-              strokeWidth={1.75}
-              className={isManualRefreshing ? 'animate-spin' : ''}
-            />
-          </button>
+        {/* 右侧：主窗口/设置 */}
+        <div className="flex items-center justify-end shrink-0">
           <button
             type="button"
             title={copy.header.openSettingsTitle}
