@@ -104,6 +104,7 @@ export const TrayPopoverApp: React.FC = () => {
     themeMode === 'dark' || (themeMode === 'system' && systemPrefersDark);
 
   const [activeTab, setActiveTab] = useState<TrayMainTab>(readInitialTab);
+  const activeTabRef = useRef<TrayMainTab>(activeTab);
   const [timeRange, setTimeRange] = useState<TrayTimeRange>('today');
 
   // 网关与在途状态（纯只读观测）
@@ -114,6 +115,10 @@ export const TrayPopoverApp: React.FC = () => {
 
   // 只读配置、账号池、宿主邮箱与最近调度记录流
   const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
+  const appConfigRef = useRef<AppConfig | null>(null);
+  const configSyncSeqRef = useRef<number>(0);
+  const appliedConfigSeqRef = useRef<number>(0);
+  const mountedRef = useRef<boolean>(false);
   const [lightweightMode, setLightweightMode] = useState<boolean>(false);
   const [lightweightSaving, setLightweightSaving] = useState<boolean>(false);
   const [relayConfig, setRelayConfig] = useState<AccountPoolRelayConfig>(DEFAULT_RELAY_CONFIG);
@@ -157,6 +162,7 @@ export const TrayPopoverApp: React.FC = () => {
 
   // 1. 保持 macOS 悬浮面板四角完全透明无白边漏底
   useLayoutEffect(() => {
+    mountedRef.current = true;
     const html = document.documentElement;
     const body = document.body;
     const prevHtmlBg = html.style.getPropertyValue('background');
@@ -172,6 +178,7 @@ export const TrayPopoverApp: React.FC = () => {
     enforceTransparentViewport();
 
     return () => {
+      mountedRef.current = false;
       if (prevHtmlBg) html.style.setProperty('background', prevHtmlBg, prevHtmlBgPriority);
       else html.style.removeProperty('background');
       if (prevHtmlBgColor) {
@@ -190,13 +197,7 @@ export const TrayPopoverApp: React.FC = () => {
     };
   }, []);
 
-  // 2. 初始化主题并实时响应系统深浅色与 palette 变化
-  useEffect(() => {
-    void useThemeStore.getState().initTheme().finally(() => {
-      enforceTransparentViewport();
-    });
-  }, []);
-
+  // 2. 先应用本地主题；配置读取成功后由 applyAppConfig 同步主题
   useEffect(() => {
     applyTheme(themeMode, palette);
     enforceTransparentViewport();
@@ -215,8 +216,16 @@ export const TrayPopoverApp: React.FC = () => {
     return () => mql.removeEventListener('change', onChange);
   }, []);
 
-  const applyAppConfig = useCallback((cfg: AppConfig | null | undefined) => {
-    if (!cfg) return;
+  const applyAppConfig = useCallback((cfg: AppConfig | null | undefined, seq: number) => {
+    if (!cfg || !mountedRef.current) return;
+    // 版本优先；同版本按请求发起或事件到达顺序防止旧快照回写。
+    const revision = cfg.config_revision ?? 0;
+    const currentRevision = appConfigRef.current?.config_revision ?? 0;
+    if (revision < currentRevision || (revision === currentRevision && seq < appliedConfigSeqRef.current)) return;
+    appConfigRef.current = cfg;
+    appliedConfigSeqRef.current = seq;
+    useThemeStore.getState().syncFromConfig(cfg);
+    enforceTransparentViewport();
     setAppConfig(cfg);
     setLightweightMode(Boolean(cfg.lightweight_mode));
     if (cfg.account_pool_relay_config) {
@@ -229,17 +238,21 @@ export const TrayPopoverApp: React.FC = () => {
   }, []);
 
   const fetchLatestConfig = useCallback(async () => {
+    const seq = ++configSyncSeqRef.current;
     try {
       const cfg = await StudioApi.getConfig();
-      if (cfg) {
-        useThemeStore.getState().syncFromConfig(cfg);
-        enforceTransparentViewport();
-        applyAppConfig(cfg);
-      }
+      applyAppConfig(cfg, seq);
     } catch {
       // 忽略轻量配置查询异常
     }
   }, [applyAppConfig]);
+
+  const clearLogUsageDebounce = useCallback(() => {
+    if (logUsageDebounceRef.current !== null) {
+      clearTimeout(logUsageDebounceRef.current);
+      logUsageDebounceRef.current = null;
+    }
+  }, []);
 
   const fetchUsageForRange = useCallback(
     async (targetRange: TrayTimeRange, forceRefresh = false) => {
@@ -252,13 +265,13 @@ export const TrayPopoverApp: React.FC = () => {
         const result = forceRefresh
           ? await StudioApi.refreshUsageStats(queryRange, customArg, null)
           : await StudioApi.getUsageStats(queryRange, customArg, null);
-        if (seq === usageReqSeqRef.current && result) {
+        if (mountedRef.current && seq === usageReqSeqRef.current && result) {
           setUsageStats(result);
         }
       } catch (err) {
         console.warn('[TrayPopover] Failed to load usage stats:', err);
       } finally {
-        if (seq === usageReqSeqRef.current) {
+        if (mountedRef.current && seq === usageReqSeqRef.current) {
           setUsageLoading(false);
         }
       }
@@ -364,27 +377,30 @@ export const TrayPopoverApp: React.FC = () => {
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         triggerVisibleSync();
+      } else {
+        lastVisibilitySyncAtRef.current = 0;
       }
     };
 
+    const onBlur = () => { lastVisibilitySyncAtRef.current = 0; };
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('focus', triggerVisibleSync);
+    window.addEventListener('blur', onBlur);
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', triggerVisibleSync);
+      window.removeEventListener('blur', onBlur);
     };
   }, [syncAllCoreState]);
 
-  // 4. 实时事件总线订阅（隐藏时跳过重型 Usage 查询）
+  // 4. 实时事件总线订阅（可见时防抖，仅用量页查询统计）
   useEffect(() => {
     const unsubs: Array<() => void> = [];
 
     unsubs.push(
       StudioEvents.onConfigUpdated((nextCfg) => {
         if (!nextCfg) return;
-        useThemeStore.getState().syncFromConfig(nextCfg as AppConfig);
-        enforceTransparentViewport();
-        applyAppConfig(nextCfg as AppConfig);
+        applyAppConfig(nextCfg as AppConfig, ++configSyncSeqRef.current);
       })
     );
 
@@ -447,16 +463,14 @@ export const TrayPopoverApp: React.FC = () => {
         if (newLog && newLog.id && newLog.status_code !== 0) {
           setRecentLogs((prev) => mergeRecentLogs([newLog, ...prev]));
         }
-        // 面板隐藏时零开销跳过重拉 Usage 统计，等下次点开面板时由 visibilitychange 秒刷
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
           return;
         }
-        if (logUsageDebounceRef.current) {
-          clearTimeout(logUsageDebounceRef.current);
-        }
+        clearLogUsageDebounce();
         logUsageDebounceRef.current = setTimeout(() => {
           logUsageDebounceRef.current = null;
-          if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+          if (mountedRef.current && activeTabRef.current === 'usage' &&
+              (typeof document === 'undefined' || document.visibilityState !== 'hidden')) {
             void fetchUsageForRange(timeRangeRef.current, false);
           }
         }, 700);
@@ -471,21 +485,24 @@ export const TrayPopoverApp: React.FC = () => {
           // 忽略解绑异常
         }
       }
-      if (logUsageDebounceRef.current) {
-        clearTimeout(logUsageDebounceRef.current);
-        logUsageDebounceRef.current = null;
-      }
+      clearLogUsageDebounce();
     };
-  }, [applyAppConfig, fetchLatestConfig, fetchUsageForRange, toNormalizedSessions]);
+  }, [applyAppConfig, clearLogUsageDebounce, fetchLatestConfig, fetchUsageForRange, toNormalizedSessions]);
 
   const handleTabChange = useCallback((nextTab: TrayMainTab) => {
+    const previousTab = activeTabRef.current;
+    activeTabRef.current = nextTab;
+    if (nextTab !== previousTab && nextTab === 'usage' &&
+        (typeof document === 'undefined' || document.visibilityState !== 'hidden')) {
+      void fetchUsageForRange(timeRangeRef.current, false);
+    }
     setActiveTab(nextTab);
     try {
       window.localStorage.setItem(TRAY_ACTIVE_TAB_STORAGE_KEY, nextTab);
     } catch {
       // 忽略存储写入异常
     }
-  }, []);
+  }, [fetchUsageForRange]);
 
   const handleToggleLightweight = useCallback(
     async (nextEnabled: boolean) => {
@@ -496,7 +513,7 @@ export const TrayPopoverApp: React.FC = () => {
       try {
         await StudioApi.setLightweightMode(nextEnabled);
       } catch {
-        setLightweightMode(prev);
+        setLightweightMode(appConfigRef.current?.lightweight_mode ?? prev);
       } finally {
         setLightweightSaving(false);
       }
