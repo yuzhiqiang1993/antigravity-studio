@@ -80,7 +80,7 @@ type StudioServiceDependencies struct {
 }
 
 // activeQuotaAccounts 只使用网关实际观测到的官方在途会话，不把选号偏好当作活跃证据。
-func activeQuotaAccounts(accounts []model.AccountInfo, sessions []model.ActiveSessionNodeState) []model.AccountInfo {
+func activeQuotaAccounts(accountStore *store.AccountStore, sessions []model.ActiveSessionNodeState) []model.AccountInfo {
 	ids := make(map[string]bool)
 	emails := make(map[string]bool)
 	for _, session := range sessions {
@@ -94,9 +94,12 @@ func activeQuotaAccounts(accounts []model.AccountInfo, sessions []model.ActiveSe
 			emails[email] = true
 		}
 	}
+	if len(ids) == 0 && len(emails) == 0 {
+		return nil
+	}
 	seen := make(map[string]bool)
 	var active []model.AccountInfo
-	for _, account := range accounts {
+	for _, account := range accountStore.GetAccounts() {
 		if !seen[account.ID] && (ids[account.ID] || emails[strings.ToLower(strings.TrimSpace(account.Profile.Email))]) {
 			seen[account.ID] = true
 			active = append(active, account)
@@ -239,7 +242,7 @@ func NewStudioServiceWithDependencies(
 				if proxyServer == nil || proxyServer.GetInFlightRegistry() == nil {
 					return nil
 				}
-				return activeQuotaAccounts(accountStore.GetAccounts(), proxyServer.GetInFlightRegistry().GetActiveSessions())
+				return activeQuotaAccounts(accountStore, proxyServer.GetInFlightRegistry().GetActiveSessions())
 			},
 		)
 		quotaService.refreshStateProvider = quotaPoller.RefreshState
@@ -250,7 +253,7 @@ func NewStudioServiceWithDependencies(
 		proxyServer.GetInFlightRegistry().SetBroadcaster(func(sessions []model.ActiveSessionNodeState) {
 			if quotaPoller != nil {
 				activeIDs := make(map[string]bool)
-				for _, account := range activeQuotaAccounts(accountStore.GetAccounts(), sessions) {
+				for _, account := range activeQuotaAccounts(accountStore, sessions) {
 					activeIDs[account.ID] = true
 				}
 				// 只在账号集合变化时唤醒，不跟随流式指标或退场动画刷新调度器。
