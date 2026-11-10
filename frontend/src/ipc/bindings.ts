@@ -404,6 +404,15 @@ export const StudioApi = {
     }
   },
 
+  getCustomTags: async (): Promise<string[]> => {
+    try {
+      return (await StudioService.getCustomTags()) || [];
+    } catch (err) {
+      console.error('[IPC] getCustomTags failed:', err);
+      throw err;
+    }
+  },
+
   createCustomTag: async (tag: string): Promise<void> => {
     try {
       await StudioService.createCustomTag(tag);

@@ -140,6 +140,14 @@ func (s *StudioService) CleanInvalidAccounts() (int, error) {
 	return count, nil
 }
 
+// GetCustomTags 获取全局自定义分类标签列表
+func (s *StudioService) GetCustomTags() []string {
+	if s.accountStore == nil {
+		return []string{}
+	}
+	return s.accountStore.GetCustomTags()
+}
+
 // CreateCustomTag 创建全局自定义分类标签
 func (s *StudioService) CreateCustomTag(tag string) error {
 	if err := s.accountStore.CreateCustomTag(tag); err != nil {

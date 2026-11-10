@@ -79,6 +79,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   onNavigateToSession,
 }) => {
   const storeAccounts = useAccountStore((s) => s.accounts);
+  const customTags = useAccountStore((s) => s.customTags);
   const storeQuotas = useAccountStore((s) => s.quotas);
   const accounts = propAccounts ?? storeAccounts;
   const quotas = propQuotas ?? storeQuotas;
@@ -405,20 +406,28 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     relayConfig.excluded_account_ids,
   ]);
 
-  // 所有可用标签与计数
+  // 所有可用标签与计数（合并全局自定义标签库与账号已绑定标签）
   const { allAvailableTags, tagCounts } = useMemo(() => {
     const counts: Record<string, number> = {};
     const set = new Set<string>();
+    (customTags || []).forEach((tag) => {
+      const trimmed = tag.trim();
+      if (trimmed) {
+        set.add(trimmed);
+        counts[trimmed] = counts[trimmed] || 0;
+      }
+    });
     accounts.forEach((acc) => {
       (acc.tags || []).forEach((tag) => {
-        if (tag.trim()) {
-          set.add(tag);
-          counts[tag] = (counts[tag] || 0) + 1;
+        const trimmed = tag.trim();
+        if (trimmed) {
+          set.add(trimmed);
+          counts[trimmed] = (counts[trimmed] || 0) + 1;
         }
       });
     });
     return { allAvailableTags: Array.from(set).sort(), tagCounts: counts };
-  }, [accounts]);
+  }, [accounts, customTags]);
 
   // 保留的绑定只有匹配来源主号、服务账号、调度组与请求策略的在途请求才能激活。
   const targetFamily = modelTabFamilyKey(modelTab);
@@ -1199,14 +1208,23 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           tagCounts={tagCounts}
           onCreateTag={async (tag) => {
             await StudioApi.createCustomTag(tag);
+            await useAccountStore.getState().fetchCustomTags();
             onRefresh();
           }}
           onRenameTag={async (oldTag, newTag) => {
             await StudioApi.renameCustomTag(oldTag, newTag);
+            if (selectedTag === oldTag) {
+              setSelectedTag(newTag.trim());
+            }
+            await useAccountStore.getState().fetchCustomTags();
             onRefresh();
           }}
           onDeleteTag={async (tag) => {
             await StudioApi.deleteCustomTag(tag);
+            if (selectedTag === tag) {
+              setSelectedTag(null);
+            }
+            await useAccountStore.getState().fetchCustomTags();
             onRefresh();
           }}
           isDark={isDark}
