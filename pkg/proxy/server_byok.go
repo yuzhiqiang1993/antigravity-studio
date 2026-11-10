@@ -406,7 +406,8 @@ func (s *Server) forwardBYOK(
 	// 请求体已在入参中给出：据此判断显式生图意图，
 	// 使未配置的官方生图模型 ID 能重定向到已配置的 BYOK 生图模型
 	// （1:1 对齐 Kotlin RouteResolver.resolveImageGenerationVariant）
-	route, ok := ResolveBYOKRouteWithIntent(cfg, requestedModelID, RequestWantsImageOutput(bodyBytes), s.officialRuntimeModelIDs())
+	wantsImageOutput := RequestWantsImageOutput(bodyBytes)
+	route, ok := ResolveBYOKRouteWithIntent(cfg, requestedModelID, wantsImageOutput, s.officialRuntimeModelIDs())
 	if !ok {
 		markFailure("STUDIO_PROXY", fmt.Errorf("模型未配置可用的 Provider 路由: %s", requestedModelID))
 		http.Error(w, fmt.Sprintf("模型未配置可用的 Provider 路由: %s", requestedModelID), http.StatusNotFound)
@@ -433,7 +434,8 @@ func (s *Server) forwardBYOK(
 		http.Error(w, "路由上下文不完整，无法解析执行参数", http.StatusInternalServerError)
 		return http.StatusInternalServerError, nil
 	}
-	exec, err := ResolveExecution(cfg, route.Variant, extractParameterOverrides(bodyBytes))
+	root := decodeJSONObject(bodyBytes)
+	exec, err := ResolveExecution(cfg, route.Variant, extractParameterOverridesFromRoot(root, wantsImageOutput))
 	if err != nil {
 		log.Printf("[ProxyServer] 执行参数解析失败 variant=%s: %v", route.VariantID, err)
 		markFailure("STUDIO_PROXY", err)
@@ -451,7 +453,7 @@ func (s *Server) forwardBYOK(
 	// 避免上游返回难以归因的上下文超限错误
 	// （1:1 对齐 Kotlin RouteResolver.validateInputTokenBudget）
 	if budgetErr := ValidateInputTokenBudget(
-		route.Provider, *route.Binding, decodeJSONObject(bodyBytes), exec.ExtraBody,
+		route.Provider, *route.Binding, root, exec.ExtraBody,
 	); budgetErr != nil {
 		log.Printf("[ProxyServer] 输入 Token 预检拒绝 provider=%s: %v", route.Provider.Name, budgetErr)
 		markFailure("STUDIO_PROXY", budgetErr)
