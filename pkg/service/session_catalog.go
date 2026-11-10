@@ -80,8 +80,9 @@ func (s *StudioService) buildSessionCatalog() []model.SessionItem {
 
 // buildSessionCatalogWithStatus 保留同一次来源扫描的完整性状态，即使没有候选会话。
 func (s *StudioService) buildSessionCatalogWithStatus() ([]model.SessionItem, bool) {
-	references := s.collectSessionReferences()
-	candidates, catalogIncomplete := s.collectSessionCandidatesWithStatus(references)
+	summaries := make(map[string]map[string]appSessionRow)
+	references := s.collectSessionReferencesWithSummaries(summaries)
+	candidates, catalogIncomplete := s.collectSessionCandidatesWithSummaries(references, summaries)
 	subagents, subagentIncomplete := s.sessionCandidateSubagentsWithStatus(candidates)
 	references.incomplete = references.incomplete || catalogIncomplete || subagentIncomplete
 	if len(candidates) == 0 {
@@ -208,6 +209,10 @@ func (s *StudioService) collectSessionCandidatesWithReferences(references sessio
 }
 
 func (s *StudioService) collectSessionCandidatesWithStatus(references sessionReferences) ([]sessionCandidate, bool) {
+	return s.collectSessionCandidatesWithSummaries(references, nil)
+}
+
+func (s *StudioService) collectSessionCandidatesWithSummaries(references sessionReferences, summaries map[string]map[string]appSessionRow) ([]sessionCandidate, bool) {
 	var candidates []sessionCandidate
 	incomplete := false
 	dup := make(map[string]bool)
@@ -243,7 +248,13 @@ func (s *StudioService) collectSessionCandidatesWithStatus(references sessionRef
 		if root.sourceType == model.SessionSourceCLI {
 			cliHistory = session.ReadCliHistory(filepath.Join(root.rootDir, "history.jsonl"))
 		}
-		rows, err := s.loadAppSessionRows(filepath.Join(root.rootDir, "conversation_summaries.db"))
+		dbPath := filepath.Join(root.rootDir, "conversation_summaries.db")
+		rows, loaded := summaries[dbPath]
+		if !loaded {
+			rows, err = s.loadAppSessionRows(dbPath)
+		} else {
+			err = nil
+		}
 		if err != nil && root.sourceType == model.SessionSourceStandaloneApp {
 			incomplete = true
 		}
