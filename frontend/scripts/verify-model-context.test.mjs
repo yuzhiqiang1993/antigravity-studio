@@ -3,7 +3,7 @@ import test from 'node:test';
 import { resolveOfficialContextLimit } from '../src/screens/Models/policyUtils.ts';
 import { mergeDiscoveredTokenLimit } from '../src/screens/Models/configMapper.ts';
 import { resolveModelContextProfile, resolveModelContextWindow } from '../src/utils/modelContextWindow.ts';
-import { resolveContextUsage } from '../src/utils/contextBreakdown.ts';
+import { formatContextSummaryText, resolveContextLimitMeta, resolveContextUsage } from '../src/utils/contextBreakdown.ts';
 import { resolveGroupDefaultPolicy, resolveGroupPolicy } from '../src/screens/Models/grouping.ts';
 
 test('official context uses the catalog window instead of smaller maxTokens', () => {
@@ -397,4 +397,67 @@ test('Plan A resolves checkpointer working limit, physical window, threshold, an
   assert.equal(fallbackUsage.physicalLimit, 1048576);
   assert.equal(fallbackUsage.compressionThreshold, 50000);
   assert.equal(fallbackUsage.limitKind, 'official_compression');
+});
+
+test('formatContextSummaryText and resolveContextLimitMeta focus on window size and remaining space without checkpointer jargon', () => {
+  const profile = {
+    workingLimit: 256000,
+    physicalLimit: 1048576,
+    compressionThreshold: 50000,
+    limitKind: 'official_compression',
+  };
+
+  const rawBreakdown = {
+    system_prompt_tokens: 12500,
+    tools_tokens: 5500,
+    messages_tokens: 116500,
+    mcp_tokens: 509,
+    skills_tokens: 4900,
+    total_tokens: 139909,
+    context_limit: 256000,
+    system_prompt_pct: 4.9,
+    tools_pct: 2.2,
+    messages_pct: 45.5,
+    mcp_pct: 0.2,
+    skills_pct: 1.9,
+    total_pct: 54.7,
+    physical_context_limit: 1048576,
+    compression_threshold: 50000,
+    limit_kind: 'official_compression',
+  };
+
+  const usage = resolveContextUsage(139909, profile, rawBreakdown);
+  const summaryZh = formatContextSummaryText(usage, false);
+  assert.equal(summaryZh.hasLimit, true);
+  assert.equal(summaryZh.usedStr, '139.9K');
+  assert.equal(summaryZh.limitStr, '256.0K');
+  assert.equal(summaryZh.remainingStr, '116.1K');
+  assert.equal(summaryZh.physicalStr, '1.0M');
+  assert.equal(summaryZh.physicalRatioPct, '13.3');
+  assert.equal(summaryZh.tooltipText, '54.7% · 已用 139.9K / 256.0K · 剩余 116.1K · 物理窗口 1.0M');
+  assert.ok(!summaryZh.tooltipText.includes('预备线'));
+
+  const summaryEn = formatContextSummaryText(usage, true);
+  assert.equal(summaryEn.tooltipText, '54.7% · 139.9K / 256.0K used · 116.1K left · Model max 1.0M');
+  assert.ok(!summaryEn.tooltipText.includes('Trigger'));
+
+  const metaZh = resolveContextLimitMeta(usage, summaryZh.limitStr, false);
+  assert.equal(metaZh.kindBadge, '默认压缩上限');
+  assert.ok(!metaZh.kindBadge.includes('检查点'));
+
+  const customMeta = resolveContextLimitMeta({ limitKind: 'custom_compression' }, '512.0K', false);
+  assert.equal(customMeta.kindBadge, '自定义上限');
+
+  // 超出配置上限的场景应正确显示超出数量，且物理窗口等于工作上限时不重复展示
+  const overUsage = resolveContextUsage(280000, {
+    workingLimit: 256000,
+    physicalLimit: 256000,
+    compressionThreshold: 50000,
+    limitKind: 'physical',
+  }, null);
+  const overSummary = formatContextSummaryText(overUsage, false);
+  assert.equal(overSummary.remainingTokens, -24000);
+  assert.equal(overSummary.overStr, '24.0K');
+  assert.equal(overSummary.physicalStr, null);
+  assert.equal(overSummary.tooltipText, '109.4% · 已用 280.0K / 256.0K · 超出 24.0K');
 });

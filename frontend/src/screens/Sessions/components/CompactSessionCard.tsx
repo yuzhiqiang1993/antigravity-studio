@@ -117,12 +117,6 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
       (session.contextBreakdown?.context_limit && session.contextBreakdown.context_limit > 0
         ? session.contextBreakdown.context_limit
         : null);
-    const ctxThreshold =
-      contextProfile.compressionThreshold ??
-      (session.contextBreakdown?.compression_threshold &&
-      session.contextBreakdown.compression_threshold > 0
-        ? session.contextBreakdown.compression_threshold
-        : null);
     const ctxPhysical =
       contextProfile.physicalLimit ??
       (session.contextBreakdown?.physical_context_limit &&
@@ -138,10 +132,17 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
       const tipLines = [
         `${language === 'en-US' ? 'Context (Ctx)' : '当前上下文 (Ctx)'}: ${ctxTokens.toLocaleString()} Tokens${ratioPart}`,
       ];
-      if (ctxThreshold) {
-        tipLines.push(
-          `${language === 'en-US' ? 'Trigger' : '压缩预备线'}: ${formatCompactTokens(ctxThreshold)}`,
-        );
+      if (ctxWindow) {
+        const remaining = ctxWindow - ctxTokens;
+        if (remaining >= 0) {
+          tipLines.push(
+            `${language === 'en-US' ? 'Remaining' : '剩余可用'}: ${formatCompactTokens(remaining)}`,
+          );
+        } else {
+          tipLines.push(
+            `${language === 'en-US' ? 'Over limit' : '超出上限'}: ${formatCompactTokens(-remaining)}`,
+          );
+        }
       }
       if (ctxPhysical && ctxWindow && ctxPhysical !== ctxWindow) {
         tipLines.push(

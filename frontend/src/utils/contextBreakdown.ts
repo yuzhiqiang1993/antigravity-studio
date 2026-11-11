@@ -213,3 +213,112 @@ export function resolveContextUsage(
     categories: [],
   };
 }
+
+/**
+ * 解析当前生效上限的人性化口径说明：聚焦用户真实关心的「配置上限来源」而非内部技术术语。
+ */
+export function resolveContextLimitMeta(
+  usage: Pick<ResolvedContextUsage, 'limitKind'>,
+  limitStr: string,
+  en: boolean,
+): {
+  kindBadge: string;
+  kindTooltip: string;
+  badgeVariant: 'sky' | 'indigo' | 'neutral';
+} {
+  if (usage.limitKind === 'custom_compression') {
+    return {
+      kindBadge: en ? 'Custom Limit' : '自定义上限',
+      kindTooltip: en
+        ? `Using custom context limit configured in Models (${limitStr})`
+        : `已在「模型」页为当前模型自定义上下文上限（${limitStr}）`,
+      badgeVariant: 'indigo',
+    };
+  }
+  if (usage.limitKind === 'official_compression') {
+    return {
+      kindBadge: en ? 'Auto-Compact' : '默认压缩上限',
+      kindTooltip: en
+        ? `Default context limit before Antigravity auto-compaction (${limitStr}, adjustable in Models)`
+        : `Antigravity 官方默认在接近 ${limitStr} 时自动压缩上下文（可在「模型」页调整）`,
+      badgeVariant: 'sky',
+    };
+  }
+  return {
+    kindBadge: en ? 'Model Window' : '物理窗口上限',
+    kindTooltip: en
+      ? `Using full model hardware context window (${limitStr})`
+      : `直接使用底层模型的完整物理上下文窗口（${limitStr}）`,
+    badgeVariant: 'neutral',
+  };
+}
+
+/**
+ * 格式化「已用 / 配置上限」与「剩余可用」摘要文本，供上下文面板、卡片提示与悬浮浮标共用。
+ */
+export function formatContextSummaryText(
+  usage: Pick<ResolvedContextUsage, 'totalTokens' | 'contextLimit' | 'totalPct' | 'physicalLimit'>,
+  en: boolean,
+): {
+  hasLimit: boolean;
+  usedStr: string;
+  limitStr: string;
+  remainingTokens: number;
+  remainingStr: string;
+  overStr: string;
+  physicalStr: string | null;
+  physicalRatioPct: string | null;
+  tooltipText: string;
+} {
+  const hasLimit = usage.contextLimit > 0;
+  const usedStr = formatContextTokensUpper(usage.totalTokens);
+  const limitStr = hasLimit ? formatContextTokensUpper(usage.contextLimit) : '';
+  const remainingTokens = hasLimit ? usage.contextLimit - usage.totalTokens : 0;
+  const remainingStr = hasLimit ? formatContextTokensUpper(Math.max(0, remainingTokens)) : '';
+  const overStr = hasLimit ? formatContextTokensUpper(Math.max(0, -remainingTokens)) : '';
+
+  const hasDistinctPhysical = Boolean(
+    usage.physicalLimit &&
+    usage.physicalLimit > 0 &&
+    usage.physicalLimit !== usage.contextLimit,
+  );
+  const physicalTokens = hasDistinctPhysical ? (usage.physicalLimit as number) : 0;
+  const physicalStr = hasDistinctPhysical ? formatContextTokensUpper(physicalTokens) : null;
+  const physicalRatioPct =
+    hasDistinctPhysical && physicalTokens > 0
+      ? ((usage.totalTokens / physicalTokens) * 100).toFixed(1)
+      : null;
+
+  const physicalSuffix = physicalStr
+    ? en
+      ? ` · Model max ${physicalStr}`
+      : ` · 物理窗口 ${physicalStr}`
+    : '';
+
+  let tooltipText: string;
+  if (!hasLimit) {
+    tooltipText = en
+      ? `${usedStr} · Context used (limit unknown)`
+      : `${usedStr} · 上下文已使用（上限未配置）`;
+  } else if (remainingTokens >= 0) {
+    tooltipText = en
+      ? `${usage.totalPct.toFixed(1)}% · ${usedStr} / ${limitStr} used · ${remainingStr} left${physicalSuffix}`
+      : `${usage.totalPct.toFixed(1)}% · 已用 ${usedStr} / ${limitStr} · 剩余 ${remainingStr}${physicalSuffix}`;
+  } else {
+    tooltipText = en
+      ? `${usage.totalPct.toFixed(1)}% · ${usedStr} / ${limitStr} used · ${overStr} over${physicalSuffix}`
+      : `${usage.totalPct.toFixed(1)}% · 已用 ${usedStr} / ${limitStr} · 超出 ${overStr}${physicalSuffix}`;
+  }
+
+  return {
+    hasLimit,
+    usedStr,
+    limitStr,
+    remainingTokens,
+    remainingStr,
+    overStr,
+    physicalStr,
+    physicalRatioPct,
+    tooltipText,
+  };
+}
