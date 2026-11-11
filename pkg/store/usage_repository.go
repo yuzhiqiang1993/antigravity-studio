@@ -107,9 +107,10 @@ type UsageRepository struct {
 	diskCacheUpdatedAt   int64
 	diskCacheVersion     int
 	diskCacheMtimes      map[string]int64
-	cachedEntries        []ParsedEntry
-	cachedConvoCount     int
-	cacheLoadErr         error
+	cachedEntries         []ParsedEntry
+	cachedConvoCount      int
+	cachedIdentityVersion uint64
+	cacheLoadErr          error
 	conversationRoots    []conversationScanRoot
 	// Protected by scanGlobalMutex; coupled to this instance's source cache.
 	scannedMtimes map[string]int64
@@ -371,14 +372,31 @@ func cloneUsageMtimes(src map[string]int64) map[string]int64 {
 func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 	path := r.paths.DeepStatsCacheFile()
 	fi, err := os.Stat(path)
+	idVer := UsageIdentityRevision()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.cachedEntries != nil && err == nil && sameUsageCacheFile(fi, r.diskCacheFileInfo) {
+	if r.cachedEntries != nil && r.cachedIdentityVersion == idVer && err == nil && sameUsageCacheFile(fi, r.diskCacheFileInfo) {
 		return r.cachedEntries, r.cachedConvoCount, r.diskCacheUpdatedAt
 	}
 	if err != nil {
 		if os.IsNotExist(err) {
 			r.cacheLoadErr = nil
+			if r.cachedEntries != nil && r.cachedIdentityVersion != idVer {
+				for i := range r.cachedEntries {
+					if r.cachedEntries[i].RawModelID != "" {
+						info := resolveModelIdentityCached(r.cachedEntries[i].RawModelID)
+						r.cachedEntries[i].ModelID, r.cachedEntries[i].DisplayName = info.canonicalID, info.displayName
+						if r.cachedEntries[i].IdentityConflict {
+							r.cachedEntries[i].IdentityUncertain = true
+						} else if isPlaceholderOrEmpty(r.cachedEntries[i].RawModelID) && !info.uncertain {
+							r.cachedEntries[i].IdentityUncertain = false
+						} else {
+							r.cachedEntries[i].IdentityUncertain = r.cachedEntries[i].IdentityUncertain || info.uncertain
+						}
+					}
+				}
+				r.cachedIdentityVersion = idVer
+			}
 			return r.cachedEntries, r.cachedConvoCount, r.diskCacheUpdatedAt
 		}
 		r.cacheLoadErr = fmt.Errorf("stat usage cache: %w", err)
@@ -442,7 +460,13 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 			if entry.RawModelID != "" {
 				info := resolveModelIdentityCached(entry.RawModelID)
 				entry.ModelID, entry.DisplayName = info.canonicalID, info.displayName
-				entry.IdentityUncertain = entry.IdentityUncertain || info.uncertain
+				if entry.IdentityConflict {
+					entry.IdentityUncertain = true
+				} else if isPlaceholderOrEmpty(entry.RawModelID) && !info.uncertain {
+					entry.IdentityUncertain = false
+				} else {
+					entry.IdentityUncertain = entry.IdentityUncertain || info.uncertain
+				}
 			} else {
 				if entry.ModelID == "" || entry.ModelID == "unknown" {
 					info := resolveModelIdentityCached("")
@@ -461,6 +485,7 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 		}
 	}
 	r.cachedEntries, r.cachedConvoCount, r.diskCacheUpdatedAt = entries, len(cache.Conversations), cache.UpdatedAt
+	r.cachedIdentityVersion = idVer
 	r.diskCacheVersion = cache.Version
 	if cache.Version == usageDiskCacheVersion && len(cache.ScannedMtimes) > 0 {
 		r.diskCacheMtimes = cloneUsageMtimes(cache.ScannedMtimes)
@@ -596,7 +621,7 @@ func readUsageActivityRows(rows *sql.Rows, related map[usageRespKey]bool) ([]Par
 			// A response contradicting a known snapshot must not silently change billing identity.
 			if response := firstUsageString(identity.ResponseModelID); response != "" {
 				resolved, _ := ResolveModelIdentity(response, "")
-				if _, known := usageOfficialModels[resolved]; known && resolved != entry.ModelID {
+				if !isTruncatedResponseModelID(resolved) && isKnownOfficialModelIdentity(resolved) && resolved != entry.ModelID {
 					entry.IdentityUncertain = true
 				}
 			}

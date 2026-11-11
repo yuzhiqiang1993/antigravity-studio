@@ -658,15 +658,14 @@ func (r *accountWakeRunner) executeSingleAccountWake(
 }
 
 func isArgonModelName(id string) bool {
-	lower := strings.ToLower(strings.TrimSpace(id))
-	return strings.Contains(lower, "argon") ||
-		lower == "model_placeholder_m417" ||
-		lower == "model_placeholder_m418" ||
-		lower == "model_placeholder_m419"
+	return store.DefaultOfficialIdentityRegistry().IsArgonIdentifier(id)
 }
 
 func isClaudeModelName(id string) bool {
 	lower := strings.ToLower(strings.TrimSpace(id))
+	if canon, ok := store.DefaultOfficialIdentityRegistry().LookupPlaceholder(lower); ok {
+		lower = canon
+	}
 	return strings.Contains(lower, "claude") ||
 		strings.Contains(lower, "anthropic") ||
 		strings.Contains(lower, "sonnet") ||
@@ -676,7 +675,13 @@ func isClaudeModelName(id string) bool {
 
 func isGeminiModelName(id string) bool {
 	lower := strings.ToLower(strings.TrimSpace(id))
-	if !strings.Contains(lower, "gemini") || isArgonModelName(lower) || isClaudeModelName(lower) {
+	if isArgonModelName(lower) || isClaudeModelName(lower) {
+		return false
+	}
+	if canon, ok := store.DefaultOfficialIdentityRegistry().LookupPlaceholder(lower); ok {
+		lower = canon
+	}
+	if !strings.Contains(lower, "gemini") {
 		return false
 	}
 	for _, nonChat := range []string{"image", "imagen", "audio", "tts", "embedding", "veo", "live"} {
@@ -727,15 +732,15 @@ func (r *accountWakeRunner) resolveAccountWakeCandidates(
 
 	// 1. 权限准入前置检查
 	switch target {
-	case model.AccountWakeTargetArgon:
-		if snap != nil && !snap.IsForbidden && !snap.IsError {
-			hasEnabledArgon := false
-			for _, m := range snap.Models {
-				if isArgonModelName(m.ID) && !m.Disabled && !strings.HasSuffix(strings.ToLower(m.ID), "-disabled") {
-					hasEnabledArgon = true
-					break
+		case model.AccountWakeTargetArgon:
+			if snap != nil && !snap.IsForbidden && !snap.IsError {
+				hasEnabledArgon := false
+				for _, m := range snap.Models {
+					if (isArgonModelName(m.ID) || (m.RuntimeModelID != "" && isArgonModelName(m.RuntimeModelID))) && !m.Disabled && !strings.HasSuffix(strings.ToLower(m.ID), "-disabled") {
+						hasEnabledArgon = true
+						break
+					}
 				}
-			}
 			if !hasEnabledArgon {
 				for _, g := range snap.Groups {
 					if strings.EqualFold(g.ID, model.QuotaGroupGeminiArgon) {
@@ -803,7 +808,7 @@ func (r *accountWakeRunner) resolveAccountWakeCandidates(
 		case model.AccountWakeTargetGemini:
 			match = isGeminiModelName(m.CatalogModelID)
 		case model.AccountWakeTargetArgon:
-			match = isArgonModelName(m.CatalogModelID)
+			match = isArgonModelName(m.CatalogModelID) || isArgonModelName(m.CanonicalModelID) || isArgonModelName(m.RuntimeModelID)
 		case model.AccountWakeTargetClaude:
 			match = isClaudeModelName(m.CatalogModelID)
 		}
@@ -876,7 +881,7 @@ func (r *accountWakeRunner) resolveAccountWakeCandidates(
 			case model.AccountWakeTargetGemini:
 				match = isGeminiModelName(q.ID)
 			case model.AccountWakeTargetArgon:
-				match = isArgonModelName(q.ID)
+				match = isArgonModelName(q.ID) || (q.RuntimeModelID != "" && isArgonModelName(q.RuntimeModelID))
 			case model.AccountWakeTargetClaude:
 				match = isClaudeModelName(q.ID)
 			}

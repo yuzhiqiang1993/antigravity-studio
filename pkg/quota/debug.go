@@ -141,7 +141,8 @@ func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo
 				probeModel = selectProbeModel(parsedModels)
 			}
 			if probeModel == "" {
-				probeModel = "gemini-2.5-flash"
+				result.Error = "未获取到可用于推理探测的活跃官方模型，请先同步模型目录或手动指定调试模型"
+				return result
 			}
 		}
 		requestBody, _ = json.Marshal(map[string]any{

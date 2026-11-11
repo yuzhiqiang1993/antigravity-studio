@@ -1,24 +1,84 @@
 package pool
 
 import (
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 // ResolveQuotaFamily 返回调度/额度视图分组；模型族仍由 ResolveModelFamily 返回。
 // 实际消耗的额度池还需结合账号快照调用 ResolveQuotaScope。
 func ResolveQuotaFamily(modelID string) string {
-	id := strings.ToLower(strings.TrimSpace(modelID))
-	if strings.Contains(id, "argon") || isArgonPlaceholder(id) {
+	if store.DefaultOfficialIdentityRegistry().IsArgonIdentifier(modelID) {
 		return model.QuotaGroupGeminiArgon
 	}
 	return ResolveModelFamily(modelID)
 }
 
-func isArgonPlaceholder(id string) bool {
-	return id == "model_placeholder_m417" || id == "model_placeholder_m418" || id == "model_placeholder_m419"
+// ResolveKnownArgonVariantIDs 聚合全池快照与动态身份注册表中的已知可用 Argon 模型变体。
+// 不含任何硬编码模型列表；若快照与注册表均未发现具体变体，返回 nil。
+func ResolveKnownArgonVariantIDs(quotas ...map[string]model.AccountQuotaSnapshot) []string {
+	reg := store.DefaultOfficialIdentityRegistry()
+	seen := make(map[string]struct{})
+	var out []string
+	add := func(raw string) {
+		norm := strings.TrimSpace(model.NormalizeModelID(raw))
+		lower := strings.ToLower(norm)
+		if norm == "" || lower == model.QuotaGroupGeminiArgon ||
+			strings.HasSuffix(lower, "-disabled") ||
+			strings.HasSuffix(lower, "-weekly") ||
+			strings.HasSuffix(lower, "-5h") {
+			return
+		}
+		if _, exists := seen[lower]; exists {
+			return
+		}
+		seen[lower] = struct{}{}
+		out = append(out, norm)
+	}
+
+	for _, variant := range reg.KnownArgonVariants() {
+		add(variant)
+	}
+	for _, qmap := range quotas {
+		for _, snap := range qmap {
+			bucketIDs := make(map[string]bool)
+			for _, g := range snap.Groups {
+				for _, b := range g.Buckets {
+					if bid := strings.ToLower(strings.TrimSpace(model.NormalizeModelID(b.ID))); bid != "" {
+						bucketIDs[bid] = true
+					}
+				}
+			}
+			for _, q := range snap.Models {
+				norm := strings.TrimSpace(model.NormalizeModelID(q.ID))
+				lower := strings.ToLower(norm)
+				if norm == "" || q.Disabled || bucketIDs[lower] {
+					continue
+				}
+				if isArgonQuota(q) ||
+					(q.RuntimeModelID != "" && ResolveQuotaFamily(q.RuntimeModelID) == model.QuotaGroupGeminiArgon) ||
+					(q.Family != nil && strings.EqualFold(*q.Family, model.QuotaGroupGeminiArgon)) {
+					add(norm)
+				}
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func resolveArgonVariantsForScope(snap *model.AccountQuotaSnapshot, poolQuotas ...map[string]model.AccountQuotaSnapshot) []string {
+	if len(poolQuotas) > 0 {
+		return ResolveKnownArgonVariantIDs(poolQuotas...)
+	}
+	if snap != nil {
+		return ResolveKnownArgonVariantIDs(map[string]model.AccountQuotaSnapshot{snap.AccountID: *snap})
+	}
+	return ResolveKnownArgonVariantIDs()
 }
 
 func isArgonQuota(q model.ModelQuotaInfo) bool {
@@ -58,7 +118,7 @@ func hasIndependentArgonQuota(snap *model.AccountQuotaSnapshot) bool {
 	return false
 }
 
-func passArgonModelSupport(snap *model.AccountQuotaSnapshot, modelID string) bool {
+func passArgonModelSupport(snap *model.AccountQuotaSnapshot, modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) bool {
 	routingID, valid := accountRoutingModelID(snap, modelID)
 	if !valid {
 		return false
@@ -93,8 +153,12 @@ func passArgonModelSupport(snap *model.AccountQuotaSnapshot, modelID string) boo
 	if id != model.QuotaGroupGeminiArgon {
 		return false
 	}
-	// 仅模型族概览要求全部档位可用；具体模型/placeholder 必须有精确证据。
-	for _, variant := range []string{"gemini-4-argon-high", "gemini-4-argon-medium", "gemini-4-argon-low"} {
+	// 仅模型族概览要求全部已知变体可用；为空时不盲目放行模糊组请求，具体模型/placeholder 必须有精确证据。
+	variants := resolveArgonVariantsForScope(snap, poolQuotas...)
+	if len(variants) == 0 {
+		return false
+	}
+	for _, variant := range variants {
 		if !passArgonModelSupport(snap, variant) {
 			return false
 		}
@@ -136,7 +200,7 @@ func (p *AccountPool) passDirectModelRouting(acc *model.AccountInfo, modelID str
 	}
 	p.cooldownTracker.CleanRecovered(quotas, 0)
 	snap := quotas[acc.ID]
-	if !passModelSupport(snapshotForAccount(quotas, acc.ID), modelID) {
+	if !passModelSupport(snapshotForAccount(quotas, acc.ID), modelID, quotas) {
 		return false
 	}
 	routingID, valid := accountRoutingModelID(&snap, modelID)
@@ -144,7 +208,7 @@ func (p *AccountPool) passDirectModelRouting(acc *model.AccountInfo, modelID str
 		return false
 	}
 	if !passStage1ProviderMatch(*acc, &snap, routingID) || !passStage2Credential(*acc, &snap) ||
-		!passScopedRouting(*acc, &snap, modelID, p.cooldownTracker, p.circuitBreaker) {
+		!passScopedRouting(*acc, &snap, modelID, p.cooldownTracker, p.circuitBreaker, quotas) {
 		return false
 	}
 	group := ResolveQuotaFamily(routingID)

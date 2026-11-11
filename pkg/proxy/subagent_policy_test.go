@@ -338,4 +338,82 @@ func TestSubagentModelPolicyGatewayRoutingMatrix(t *testing.T) {
 	}
 }
 
+func TestResolveOfficialThinkingSpecRegistryAndZeroHardcode(t *testing.T) {
+	reg := store.NewOfficialIdentityRegistry("")
+	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
+
+	reg.LearnFromCatalogModels([]model.OfficialCatalogModel{
+		{
+			CatalogModelID: "gemini-4-argon-medium",
+			RuntimeModelID: "MODEL_PLACEHOLDER_M418",
+			DisplayName:    "Gemini 4 Argon (Medium)",
+		},
+		{
+			CatalogModelID: "gemini-3-flash",
+			RuntimeModelID: "MODEL_PLACEHOLDER_M18",
+			DisplayName:    "Gemini 3 Flash",
+		},
+		{
+			CatalogModelID: "tab_jump_flash_lite_preview",
+			RuntimeModelID: "MODEL_PLACEHOLDER_M28",
+		},
+		{
+			CatalogModelID: "gemini-3.1-flash-image",
+			RuntimeModelID: "MODEL_PLACEHOLDER_M21",
+		},
+	})
+
+	// 1. 离线且无真实目录时，不再对具体型号硬编码预算或档位；未知或仅剥离出无档位规范基名的 ID 统一返回 keep。
+	for _, id := range []string{"gemini-2.5-pro", "gpt-oss-120b", "gemini-2.5-flash", "gemini-3-flash", "unknown-future-model", "MODEL_PLACEHOLDER_M418"} {
+		if spec := resolveOfficialThinkingSpec(id, nil); spec.mode != "keep" {
+			t.Fatalf("offline %s spec = %+v, want keep", id, spec)
+		}
+	}
+
+	// 2. 纯档位词缀、括号窗口剥离与结构化非推理前缀仍正常工作，且支持通过注册表展开非推理/内部占位符。
+	cases := []struct {
+		id    string
+		mode  string
+		level string
+	}{
+		{"custom-low", "level", "LOW"},
+		{"custom-lite", "level", "LOW"},
+		{"custom-medium", "level", "MEDIUM"},
+		{"custom-high[1m]", "level", "HIGH"},
+		{"custom-tiered", "level", "HIGH"},
+		{"MODEL_PLACEHOLDER_M28", "none", ""},
+		{"MODEL_PLACEHOLDER_M21", "none", ""},
+		{"tab_jump_flash_lite_preview", "none", ""},
+		{"chat_20706", "none", ""},
+		{"custom-image", "none", ""},
+	}
+	for _, tc := range cases {
+		spec := resolveOfficialThinkingSpec(tc.id, nil)
+		if spec.mode != tc.mode || spec.level != tc.level {
+			t.Fatalf("resolveOfficialThinkingSpec(%s) = %+v, want mode=%s level=%s", tc.id, spec, tc.mode, tc.level)
+		}
+	}
+
+	// 3. 接入真实目录时，优先通过注册表展开或运行时 ID 匹配读取目录真实 ReasoningProfile。
+	probe := catalog.NewProbe()
+	if err := probe.SetRawCatalog(`{"models":{
+		"gemini-3-flash":{"displayName":"Gemini 3 Flash","supportsThinking":true,"thinkingLevel":3},
+		"gemini-4-argon-medium":{"model":"MODEL_PLACEHOLDER_M418","displayName":"Gemini 4 Argon (Medium)","supportsThinking":true,"thinkingLevel":2},
+		"custom-budget-only":{"model":"MODEL_PLACEHOLDER_M777","displayName":"Budget Model","supportsThinking":true,"thinkingBudget":2048}
+	}}`, nil); err != nil {
+		t.Fatal(err)
+	}
+	reg.LearnFromCatalogModels(probe.IdentityModels())
+
+	if spec := resolveOfficialThinkingSpec("MODEL_PLACEHOLDER_M18", nil, probe); spec.mode != "level" || spec.level != "HIGH" {
+		t.Fatalf("catalog expanded M18 spec = %+v, want HIGH", spec)
+	}
+	if spec := resolveOfficialThinkingSpec("MODEL_PLACEHOLDER_M418", nil, probe); spec.mode != "level" || spec.level != "MEDIUM" {
+		t.Fatalf("catalog M418 spec = %+v, want MEDIUM", spec)
+	}
+	if spec := resolveOfficialThinkingSpec("MODEL_PLACEHOLDER_M777", nil, probe); spec.mode != "budget" || spec.budget != 2048 {
+		t.Fatalf("catalog expanded M777 spec = %+v, want budget=2048", spec)
+	}
+}
+
 var _ = (*Server)(nil)

@@ -7,7 +7,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 const maxTrackedMainSessions = 512
@@ -215,12 +217,14 @@ func (s *Server) validateSubagentTargetModel(
 	s.mu.RUnlock()
 	if probe != nil && probe.HasData() {
 		models := probe.Models()
-		for i := range models {
-			m := &models[i]
-			if strings.EqualFold(model.NormalizeModelID(m.CatalogModelID), candidate) ||
-				(m.RuntimeModelID != "" && strings.EqualFold(model.NormalizeModelID(m.RuntimeModelID), candidate)) {
-				copied := *m
-				return copied.CatalogModelID, nil, &copied, true
+		if matched := findCatalogModelByCandidate(models, candidate, ""); matched != nil {
+			return matched.CatalogModelID, nil, matched, true
+		}
+		if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
+			if canon, ok := reg.LookupPlaceholder(candidate); ok && canon != "" {
+				if matched := findCatalogModelByCandidate(models, candidate, canon); matched != nil {
+					return matched.CatalogModelID, nil, matched, true
+				}
 			}
 		}
 		return "", nil, nil, false
@@ -228,6 +232,31 @@ func (s *Server) validateSubagentTargetModel(
 
 	officialFallback := inferOfficialCatalogModelFallback(candidate)
 	return candidate, nil, officialFallback, true
+}
+
+func findCatalogModelByCandidate(models []model.OfficialCatalogModel, candidate, expandedCanon string) *model.OfficialCatalogModel {
+	for i := range models {
+		m := &models[i]
+		if strings.EqualFold(model.NormalizeModelID(m.CatalogModelID), candidate) ||
+			(m.RuntimeModelID != "" && strings.EqualFold(model.NormalizeModelID(m.RuntimeModelID), candidate)) {
+			copied := *m
+			return &copied
+		}
+	}
+	if expandedCanon == "" {
+		return nil
+	}
+	normExpanded := model.NormalizeModelID(expandedCanon)
+	for i := range models {
+		m := &models[i]
+		if strings.EqualFold(model.NormalizeModelID(m.CatalogModelID), normExpanded) ||
+			(m.CanonicalModelID != "" && strings.EqualFold(model.NormalizeModelID(m.CanonicalModelID), normExpanded)) ||
+			(m.BaseModelID != "" && strings.EqualFold(model.NormalizeModelID(m.BaseModelID), normExpanded)) {
+			copied := *m
+			return &copied
+		}
+	}
+	return nil
 }
 
 // rewriteSubagentRequest 使用 json.RawMessage 局部改写子代理请求的目标模型与思考配置，
@@ -406,7 +435,10 @@ type officialThinkingSpec struct {
 	budget int
 }
 
-func resolveOfficialThinkingSpec(targetModelID string, meta *model.OfficialCatalogModel) officialThinkingSpec {
+func resolveOfficialThinkingSpec(targetModelID string, meta *model.OfficialCatalogModel, probeOpt ...*catalog.Probe) officialThinkingSpec {
+	if meta == nil && len(probeOpt) > 0 && probeOpt[0] != nil {
+		meta = lookupCatalogModelForThinking(probeOpt[0], targetModelID)
+	}
 	if meta != nil {
 		if !meta.SupportsReasoning {
 			return officialThinkingSpec{mode: "none"}
@@ -422,6 +454,10 @@ func resolveOfficialThinkingSpec(targetModelID string, meta *model.OfficialCatal
 					return officialThinkingSpec{mode: "level", level: "MEDIUM"}
 				case "high":
 					return officialThinkingSpec{mode: "level", level: "HIGH"}
+				case "adaptive":
+					if meta.ReasoningProfile.BudgetTokens == nil {
+						return officialThinkingSpec{mode: "keep"}
+					}
 				}
 			}
 			if meta.ReasoningProfile.BudgetTokens != nil {
@@ -432,21 +468,67 @@ func resolveOfficialThinkingSpec(targetModelID string, meta *model.OfficialCatal
 	return inferOfficialThinkingSpecByID(targetModelID)
 }
 
+func lookupCatalogModelForThinking(probe *catalog.Probe, targetModelID string) *model.OfficialCatalogModel {
+	if probe == nil {
+		return nil
+	}
+	candidate := model.NormalizeModelID(targetModelID)
+	if candidate == "" {
+		return nil
+	}
+	expandedCanon := ""
+	if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
+		if canon, ok := reg.LookupPlaceholder(candidate); ok {
+			expandedCanon = canon
+		}
+	}
+	for _, list := range [][]model.OfficialCatalogModel{probe.Models(), probe.IdentityModels()} {
+		if matched := findCatalogModelByCandidate(list, candidate, expandedCanon); matched != nil {
+			return matched
+		}
+	}
+	return nil
+}
+
+func normalizeThinkingModelIdentifier(modelID string) string {
+	trimmed := strings.TrimSpace(model.NormalizeModelID(modelID))
+	trimmed = strings.TrimPrefix(strings.ToLower(trimmed), "models/")
+	return strings.TrimSpace(trimmed)
+}
+
 func inferOfficialThinkingSpecByID(modelID string) officialThinkingSpec {
-	id := strings.ToLower(model.NormalizeModelID(modelID))
+	id := normalizeThinkingModelIdentifier(modelID)
+	if id == "" {
+		return officialThinkingSpec{mode: "keep"}
+	}
+	if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
+		if canon, ok := reg.LookupPlaceholder(id); ok && canon != "" {
+			id = normalizeThinkingModelIdentifier(canon)
+		}
+	}
+	stripped := model.StripContextWindowSuffix(id)
+	if stripped == "" {
+		stripped = id
+	}
+
 	switch {
-	case strings.Contains(id, "image") || strings.HasPrefix(id, "tab_") || strings.HasPrefix(id, "chat_"):
+	case strings.Contains(stripped, "image") ||
+		strings.Contains(stripped, "imagen") ||
+		strings.HasPrefix(stripped, "tab_") ||
+		strings.HasPrefix(stripped, "chat_") ||
+		strings.HasPrefix(stripped, "internal_") ||
+		strings.HasSuffix(stripped, "-off") ||
+		strings.HasSuffix(stripped, "-none") ||
+		strings.HasSuffix(stripped, "-disabled"):
 		return officialThinkingSpec{mode: "none"}
-	case id == "gemini-2.5-pro":
-		return officialThinkingSpec{mode: "budget", budget: 1024}
-	case strings.HasPrefix(id, "gpt-oss-"):
-		return officialThinkingSpec{mode: "budget", budget: 8192}
-	case strings.HasSuffix(id, "-low") || strings.Contains(id, "-lite") || id == "gemini-2.5-flash" || id == "gemini-2.5-flash-thinking":
+	case strings.HasSuffix(stripped, "-low") || strings.HasSuffix(stripped, "-minimal"):
 		return officialThinkingSpec{mode: "level", level: "LOW"}
-	case strings.HasSuffix(id, "-medium"):
+	case strings.HasSuffix(stripped, "-medium") || strings.HasSuffix(stripped, "-mid"):
 		return officialThinkingSpec{mode: "level", level: "MEDIUM"}
-	case strings.HasSuffix(id, "-high") || strings.HasSuffix(id, "-tiered") || id == "gemini-3-flash":
+	case strings.HasSuffix(stripped, "-high") || strings.HasSuffix(stripped, "-tiered"):
 		return officialThinkingSpec{mode: "level", level: "HIGH"}
+	case strings.Contains(stripped, "-lite"):
+		return officialThinkingSpec{mode: "level", level: "LOW"}
 	default:
 		return officialThinkingSpec{mode: "keep"}
 	}

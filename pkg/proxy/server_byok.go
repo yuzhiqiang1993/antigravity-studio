@@ -45,7 +45,8 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	alreadyRewritten := r != nil && r.Context().Value(originalRequestedModelKey{}) != nil
 	requestedModelID := originalRequestedModelFromRequest(r, modelID)
 	if modelID == "" {
-		modelID = "gemini-2.5-pro"
+		http.Error(w, "model is required", http.StatusBadRequest)
+		return
 	}
 	isStream := reqMeta.Stream ||
 		strings.Contains(strings.ToLower(r.URL.Path), "streamgeneratecontent") ||

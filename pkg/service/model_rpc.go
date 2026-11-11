@@ -27,6 +27,9 @@ func (s *StudioService) loadOfficialCatalogCache() {
 	if data, err := os.ReadFile(s.paths.OfficialCatalogCacheFile()); err == nil && len(data) > 0 {
 		// 禁用名单不参与目录过滤：接口返回的官方模型（含用户已禁用的）都要保留在目录里。
 		_ = s.catalogProbe.SetRawCatalog(string(data), nil)
+		if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
+			reg.LearnFromCatalogModels(s.catalogProbe.IdentityModels())
+		}
 		s.reconcileCustomRuntimeModelIDs()
 	}
 }
@@ -409,7 +412,7 @@ func defaultCompressionPolicyFor(binding model.ProviderModelBinding) *model.Mode
 
 	policy := &model.ModelCompressionPolicy{
 		Enabled:                     true,
-		CheckpointModel:             "MODEL_PLACEHOLDER_M1",
+		CheckpointModel:             "",
 		Strategy:                    "CHECKPOINT_STRATEGY_SAME_MODEL",
 		MaxOverheadRatio:            "0.30",
 		MovingWindowSize:            "1",
@@ -893,10 +896,14 @@ func (s *StudioService) ExplainNetworkDiagnosis(diag model.NetworkDiagnosis) str
 		return ""
 	}
 	cfg := s.configStore.Get()
+	modelID := s.resolvePreferredAdviceModelID(cfg.AITitleModel)
+	if modelID == "" {
+		return ""
+	}
 	isZh := !strings.HasPrefix(strings.ToLower(strings.TrimSpace(cfg.Language)), "en")
 	ctx, cancel := context.WithTimeout(s.operationContext(), 6*time.Second)
 	defer cancel()
-	advice, err := network.AdviseNetwork(ctx, baseURL, cfg.AITitleModel, diag, isZh)
+	advice, err := network.AdviseNetwork(ctx, baseURL, modelID, diag, isZh)
 	if err != nil {
 		log.Printf("[Network] AI 建议生成失败: %v", err)
 		return ""
@@ -960,6 +967,9 @@ func (s *StudioService) syncOfficialModels(ctx context.Context) error {
 	})
 	if err != nil {
 		return fmt.Errorf("同步官方模型失败: %w", err)
+	}
+	if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
+		reg.LearnFromCatalogModels(s.catalogProbe.IdentityModels())
 	}
 	s.reconcileCustomRuntimeModelIDs()
 

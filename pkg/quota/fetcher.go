@@ -16,11 +16,14 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 const (
@@ -390,32 +393,34 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 
 	// ===== 阶段 4：探测底层 GCP 与推理服务可用性（识别 ToS 封禁与服务挂起） =====
 	probeModel := selectProbeModel(modelQuotas)
-	for _, host := range cloudCodeHosts() {
-		probeCtx, probeCancel := context.WithTimeout(ctx, 6*time.Second)
-		body, status, err := f.probeAccountInference(probeCtx, client, host, token, projectID, probeModel)
-		probeCancel()
-		if err == nil && IsFatalAccountProbeError(body, status) {
-			raw := formatRawErrorResponse(body)
-			snapshot := &model.AccountQuotaSnapshot{
-				AccountID:      account.ID,
-				Email:          account.Profile.Email,
-				FetchedAt:      time.Now().UnixMilli(),
-				TierName:       tierName,
-				Tier:           detectedTier,
-				IsPro:          isPro,
-				ProChannelTier: proChannelTierOf(isPro),
-				AICredits:      aiCredits,
-				Models:         []model.ModelQuotaInfo{},
-				Groups:         []model.QuotaGroup{},
-				IsForbidden:    true,
-				IsError:        false,
-				ErrorMessage:   &raw,
+	if probeModel != "" {
+		for _, host := range cloudCodeHosts() {
+			probeCtx, probeCancel := context.WithTimeout(ctx, 6*time.Second)
+			body, status, err := f.probeAccountInference(probeCtx, client, host, token, projectID, probeModel)
+			probeCancel()
+			if err == nil && IsFatalAccountProbeError(body, status) {
+				raw := formatRawErrorResponse(body)
+				snapshot := &model.AccountQuotaSnapshot{
+					AccountID:      account.ID,
+					Email:          account.Profile.Email,
+					FetchedAt:      time.Now().UnixMilli(),
+					TierName:       tierName,
+					Tier:           detectedTier,
+					IsPro:          isPro,
+					ProChannelTier: proChannelTierOf(isPro),
+					AICredits:      aiCredits,
+					Models:         []model.ModelQuotaInfo{},
+					Groups:         []model.QuotaGroup{},
+					IsForbidden:    true,
+					IsError:        false,
+					ErrorMessage:   &raw,
+				}
+				applyTierEvidence(snapshot, lead)
+				return snapshot, nil
 			}
-			applyTierEvidence(snapshot, lead)
-			return snapshot, nil
-		}
-		if status == http.StatusOK {
-			break
+			if status == http.StatusOK {
+				break
+			}
 		}
 	}
 
@@ -450,6 +455,7 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 		Groups:         quotaGroups,
 	}
 	applyTierEvidence(snapshot, lead)
+	store.DefaultOfficialIdentityRegistry().LearnFromQuotaSnapshot(*snapshot)
 	return snapshot, nil
 }
 
@@ -589,49 +595,111 @@ func IsFatalAccountProbeError(body string, statusCode int) bool {
 	return false
 }
 
-// selectProbeModel 从抓取到的模型列表中挑选一个最优轻量活跃模型作为探针，优先最新一代的可用 Flash/Pro 模型。
+var probeVersionRegex = regexp.MustCompile(`(?i)(\d+)(?:[._-](\d+))?([bkm])?`)
+
+// selectProbeModel 从抓取到的模型列表中动态挑选最优轻量活跃文本模型作为探针：
+// 剔除 Disabled、内部专用模型、非纯文本媒体模型，并避开稀缺 Argon 周配额池；无可用模型时返回 ""。
 func selectProbeModel(modelQuotas []model.ModelQuotaInfo) string {
+	reg := store.DefaultOfficialIdentityRegistry()
 	bestModel := ""
 	bestScore := -1 << 30
 	for _, m := range modelQuotas {
-		if m.Disabled || strings.TrimSpace(m.ID) == "" {
+		rawID := strings.TrimSpace(m.ID)
+		if m.Disabled || rawID == "" {
 			continue
 		}
-		score := probeModelScore(m.ID)
-		if score > bestScore {
+		lowerRaw := strings.ToLower(rawID)
+		if strings.HasSuffix(lowerRaw, "-disabled") {
+			continue
+		}
+		scoreTarget := rawID
+		isUnresolvedPlaceholder := false
+		if strings.HasPrefix(lowerRaw, "model_placeholder_") {
+			if canon, ok := reg.LookupPlaceholder(rawID); ok {
+				scoreTarget = canon
+			} else {
+				isUnresolvedPlaceholder = true
+			}
+		}
+		if reg.IsArgonIdentifier(rawID) || reg.IsArgonIdentifier(scoreTarget) ||
+			(m.RuntimeModelID != "" && reg.IsArgonIdentifier(m.RuntimeModelID)) ||
+			(m.Family != nil && strings.EqualFold(*m.Family, model.QuotaGroupGeminiArgon)) ||
+			strings.Contains(strings.ToLower(m.DisplayName), "argon") {
+			continue
+		}
+		if isProbeExcludedModel(lowerRaw) || isProbeExcludedModel(strings.ToLower(scoreTarget)) {
+			continue
+		}
+		score := probeModelScore(scoreTarget)
+		if !m.IsExhausted {
+			score += 10
+		}
+		if isUnresolvedPlaceholder {
+			score -= 500
+		} else if scoreTarget != rawID {
+			score -= 50
+		}
+		if score > bestScore || (score == bestScore && (bestModel == "" || rawID < bestModel)) {
 			bestScore = score
-			bestModel = m.ID
+			bestModel = rawID
 		}
 	}
-	if bestModel != "" {
-		return bestModel
+	return bestModel
+}
+
+func isProbeExcludedModel(lower string) bool {
+	for _, prefix := range []string{"tab_", "chat_", "internal_", "checkpointer", "summarizer"} {
+		if strings.HasPrefix(lower, prefix) || strings.Contains(lower, "checkpointer") || strings.Contains(lower, "summarizer") {
+			return true
+		}
 	}
-	return "gemini-2.5-flash"
+	for _, media := range []string{"image", "imagen", "audio", "tts", "embedding", "veo", "live"} {
+		if strings.Contains(lower, media) {
+			return true
+		}
+	}
+	return false
 }
 
 func probeModelScore(id string) int {
-	lower := strings.ToLower(id)
+	lower := strings.ToLower(strings.TrimSpace(id))
 	score := 0
-	// 优先轻量低延迟模型作为探针
 	if strings.Contains(lower, "flash") {
 		score += 1000
 	} else if strings.Contains(lower, "pro") {
-		score += 500
+		score += 400
 	}
-	// 优先较新版本（3.x > 2.5 > 2.0 > 1.5）
-	switch {
-	case strings.Contains(lower, "3.") || strings.Contains(lower, "3-") || strings.Contains(lower, "gemini-3"):
-		score += 300
-	case strings.Contains(lower, "2.5") || strings.Contains(lower, "2-5"):
-		score += 250
-	case strings.Contains(lower, "2.0") || strings.Contains(lower, "2-0") || strings.Contains(lower, "gemini-2"):
+	if strings.Contains(lower, "lite") {
+		score += 20
+	}
+	if strings.Contains(lower, "gemini") {
 		score += 200
-	case strings.Contains(lower, "1.5") || strings.Contains(lower, "1-5"):
-		score += 100
 	}
-	// 过滤明显不适合单次文字生成探测的模型（如纯绘图、音频、实时交互流）
-	if strings.Contains(lower, "image") || strings.Contains(lower, "imagen") || strings.Contains(lower, "live") {
-		score -= 800
+	if strings.Contains(lower, "thinking") || strings.Contains(lower, "max") || strings.Contains(lower, "ultra") {
+		score -= 100
+	}
+	if !strings.HasPrefix(lower, "model_placeholder_") {
+		score += probeVersionBonus(lower)
 	}
 	return score
+}
+
+func probeVersionBonus(lower string) int {
+	for _, match := range probeVersionRegex.FindAllStringSubmatch(lower, -1) {
+		if len(match) < 4 || match[3] != "" || len(match[1]) >= 8 {
+			continue
+		}
+		major, err := strconv.Atoi(match[1])
+		if err != nil || major <= 0 || major >= 20 {
+			continue
+		}
+		minor := 0
+		if match[2] != "" && len(match[2]) < 8 {
+			if parsedMinor, err := strconv.Atoi(match[2]); err == nil && parsedMinor >= 0 && parsedMinor < 100 {
+				minor = parsedMinor
+			}
+		}
+		return major*100 + minor*10
+	}
+	return 0
 }

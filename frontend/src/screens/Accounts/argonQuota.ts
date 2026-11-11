@@ -1,8 +1,10 @@
 import type { AccountQuotaSnapshot, ModelQuotaInfo, QuotaGroup } from '../../types';
 import { lowestQuota } from './quotaBuckets.ts';
 
-export function isArgonQuota(model: ModelQuotaInfo): boolean {
-  return /argon|^model_placeholder_m41[789]$/i.test(model.id);
+export function isArgonQuota(model: ModelQuotaInfo & { scheduling_group?: string; schedulingGroup?: string }): boolean {
+  const group = String(model.scheduling_group || model.schedulingGroup || '').toLowerCase();
+  if (group === 'gemini-argon' || model.family?.toLowerCase() === 'gemini-argon') return true;
+  return /\bargon\b/i.test(model.id || '') || /\bargon\b/i.test(model.displayName || '');
 }
 
 /** 普通 Gemini/Claude 指标不包含 Argon 独立池或具体档位。 */

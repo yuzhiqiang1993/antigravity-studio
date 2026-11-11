@@ -20,7 +20,22 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
+func registerOfficialIdentityForTest(t testing.TB, models ...model.OfficialCatalogModel) {
+	t.Helper()
+	reg := NewOfficialIdentityRegistry("")
+	if len(models) > 0 {
+		reg.LearnFromCatalogModels(models)
+	}
+	t.Cleanup(SetDefaultOfficialIdentityRegistry(reg))
+}
+
 func TestUsageModelIdentity(t *testing.T) {
+	registerOfficialIdentityForTest(t,
+		model.OfficialCatalogModel{CanonicalModelID: "gemini-4-argon-low", RuntimeModelID: "MODEL_PLACEHOLDER_M417"},
+		model.OfficialCatalogModel{CanonicalModelID: "gemini-4-argon-medium", RuntimeModelID: "MODEL_PLACEHOLDER_M418"},
+		model.OfficialCatalogModel{CanonicalModelID: "gemini-4-argon-high", RuntimeModelID: "MODEL_PLACEHOLDER_M419"},
+		model.OfficialCatalogModel{CanonicalModelID: "gemini-3.8-flash-tiered", RuntimeModelID: "MODEL_PLACEHOLDER_M322", DisplayName: "Gemini 3.8 Flash"},
+	)
 	for _, tc := range []struct{ raw, display, id, name string }{
 		{"MODEL_PLACEHOLDER_M417", "Gemini Flash Trial", "gemini-4-argon", "Gemini 4 Argon"},
 		{"MODEL_PLACEHOLDER_M418", "", "gemini-4-argon", "Gemini 4 Argon"},
@@ -266,6 +281,10 @@ func usageTestGen(usage []byte, model, display string) []byte {
 }
 
 func TestUsageReaderRawIdentityAndTime(t *testing.T) {
+	registerOfficialIdentityForTest(t,
+		model.OfficialCatalogModel{CanonicalModelID: "gemini-4-argon-low", RuntimeModelID: "MODEL_PLACEHOLDER_M417"},
+		model.OfficialCatalogModel{CanonicalModelID: "gemini-4-argon-medium", RuntimeModelID: "MODEL_PLACEHOLDER_M418"},
+	)
 	usage := usageTestJoin(usageTestVarint(2, 10), usageTestVarint(10, 0), usageTestVarint(3, 5), usageTestVarint(9, 5))
 	path := usageTestDB(t, [][]byte{
 		usageTestGen(usage, "MODEL_PLACEHOLDER_M417", "Gemini Flash Trial"),
@@ -311,6 +330,9 @@ func TestUsageReaderRawIdentityAndTime(t *testing.T) {
 }
 
 func TestUsageScannerColdRescanAndCacheProvenance(t *testing.T) {
+	registerOfficialIdentityForTest(t,
+		model.OfficialCatalogModel{CanonicalModelID: "gemini-4-argon-high", RuntimeModelID: "MODEL_PLACEHOLDER_M419"},
+	)
 	usage := usageTestJoin(usageTestVarint(2, 10), usageTestVarint(10, 2))
 	path := usageTestDB(t, [][]byte{usageTestGen(usage, "MODEL_PLACEHOLDER_M419", "Flash Trial")}, nil)
 	paths := NewAppDataPaths(t.TempDir())

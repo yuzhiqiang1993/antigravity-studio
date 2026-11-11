@@ -1677,8 +1677,8 @@ export const StudioService = {
   /**
    * GetAiTitleModelOptions 返回 AI 标题可选的模型。
    *
-   * 数据来自模型目录（与模型页同源）：只取用户当前启用、且能走官方 CloudCode 端点的
-   * Gemini 模型。不在本地维护静态清单，模型页新增或禁用模型会直接反映到下拉里。
+   * 数据来自官方模型目录（内存探针 → 磁盘目录缓存 → 账号配额快照派生）：
+   * 仅保留非废弃的 Gemini 文本模型；冷启动尚未同步任何目录与配额时返回空切片。
    */
   getAiTitleModelOptions(): Promise<TitleModelOption[]> {
     return call("StudioService.GetAiTitleModelOptions");
@@ -2214,7 +2214,7 @@ export const StudioService = {
   updateAccountTier(id: string, tier: string): Promise<void> {
     return call("StudioService.UpdateAccountTier", id, tier);
   },
-  /** UpdateAiTitleModel 更新会话 AI 标题使用的模型（对齐 CMP updateAiTitleModel）。 */
+  /** UpdateAiTitleModel 更新会话 AI 标题使用的模型；传入空串表示恢复随动态目录自动选择。 */
   updateAiTitleModel(modelID: string): Promise<void> {
     return call("StudioService.UpdateAiTitleModel", modelID);
   },

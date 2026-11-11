@@ -190,6 +190,7 @@ func (r *Refresher) fetchAndCommit(ctx context.Context, account model.AccountInf
 	if err := r.accountStore.SaveQuotaSnapshot(account.ID, *snapshot); err != nil {
 		return snapshot, err
 	}
+	store.DefaultOfficialIdentityRegistry().LearnFromQuotaSnapshot(*snapshot)
 	if snapshot.IsForbidden && snapshot.ErrorMessage != nil && IsFatalAccountProbeError(*snapshot.ErrorMessage, http.StatusForbidden) {
 		_ = r.accountStore.MarkAccountStatus(account.ID, model.AccountStatusError, snapshot.ErrorMessage)
 	}

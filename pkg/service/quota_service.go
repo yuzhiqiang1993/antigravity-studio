@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strings"
 	"sync"
 	"time"
 
@@ -243,6 +244,14 @@ func (s *QuotaService) EmitQuotaRefreshState(accountID string) {
 func (s *QuotaService) EmitQuotaUpdated(event model.QuotaUpdateEvent) {
 	s.eventMu.Lock()
 	defer s.eventMu.Unlock()
+
+	if s.accountStore != nil && strings.TrimSpace(event.AccountID) != "" {
+		if snap, ok := s.accountStore.GetQuotas()[event.AccountID]; ok {
+			if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
+				reg.LearnFromQuotaSnapshot(snap)
+			}
+		}
+	}
 
 	if s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil {
 		s.proxyServer.GetInFlightRegistry().RefreshAccountQuotas(event.AccountID)

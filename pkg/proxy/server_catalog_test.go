@@ -1,0 +1,137 @@
+package proxy
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+)
+
+func TestOfficialCatalogLearningPreservesProbeAndResolvesEmptyModels(t *testing.T) {
+	reg := store.NewOfficialIdentityRegistry("")
+	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
+
+	// 1. 通道 2：handleOfficialCatalog 与 handleOfficialCatalogRequest 2xx 时写入身份注册表（含 isInternal），同时保留 !probe.HasData() 保护。
+	for _, path := range []string{"/v1internal:fetchAvailableModels", "/v1internal:getAvailableModels", "/v1internal:listAvailableModels"} {
+		t.Run("channel2_"+path, func(t *testing.T) {
+			s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
+			if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+				cfg.AccountPoolRelayConfig.Enabled = false
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			probe := catalog.NewProbe()
+			const existingRaw = `{"models":{"app-existing":{"model":"MODEL_PLACEHOLDER_M90","displayName":"App Existing"}}}`
+			if err := probe.SetRawCatalog(existingRaw, nil); err != nil {
+				t.Fatal(err)
+			}
+			s.SetCatalogProbe(probe)
+
+			const upstreamCatalog = `{"response":{"models":{
+				"gemini-4-argon-medium":{"model":"MODEL_PLACEHOLDER_M418","displayName":"Gemini 4 Argon (Medium)","maxContextWindow":300000},
+				"chat_20706":{"model":"MODEL_PLACEHOLDER_M1","canonicalModelId":"gemini-3-flash","displayName":"Internal Chat","isInternal":true}
+			}}}`
+			s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": {"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(upstreamCatalog)),
+					Request:    r,
+				}, nil
+			})}
+
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
+			req.Header.Set("Authorization", "Bearer primary-token")
+			rec := httptest.NewRecorder()
+			if strings.Contains(path, "fetch") {
+				s.handleOfficialRequest(rec, req)
+			} else {
+				s.handleOfficialCatalogRequest(rec, req, path)
+			}
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+			}
+			if probe.RawBody() != existingRaw {
+				t.Fatalf("existing probe cache overwritten: got %s", probe.RawBody())
+			}
+			if got, ok := reg.LookupPlaceholder("MODEL_PLACEHOLDER_M418"); !ok || got != "gemini-4-argon" {
+				t.Fatalf("expected registry to learn M418 -> gemini-4-argon, got %q (ok=%v)", got, ok)
+			}
+			if got, ok := reg.LookupPlaceholder("MODEL_PLACEHOLDER_M1"); !ok || got != "gemini-3-flash" {
+				t.Fatalf("expected registry to learn internal M1 -> gemini-3-flash, got %q (ok=%v)", got, ok)
+			}
+		})
+	}
+}
+
+func TestEmptyModelRequestHandlingD3(t *testing.T) {
+	// 1. BYOK 缺失 model 且路径无法推断时，直接返回 HTTP 400 model is required。
+	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"messages":[{"role":"user","content":"hi"}]}`))
+	rec := httptest.NewRecorder()
+	s.handleChatCompletions(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "model is required") {
+		t.Fatalf("BYOK empty model = (%d, %q), want 400 model is required", rec.Code, rec.Body.String())
+	}
+
+	// 2. 官方链路目录全空时，isAiChat && modelID=="" 返回 HTTP 400。
+	offReq := httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", strings.NewReader(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`))
+	offReq.Header.Set("Authorization", "Bearer primary-token")
+	offRec := httptest.NewRecorder()
+	s.handleOfficialRequest(offRec, offReq)
+	if offRec.Code != http.StatusBadRequest || !strings.Contains(offRec.Body.String(), "model is required") {
+		t.Fatalf("Official empty catalog/model = (%d, %q), want 400 model is required", offRec.Code, offRec.Body.String())
+	}
+
+	// 3. 官方动态默认模型解析顺序：DefaultAgentModelID -> TierGroups 首可用文本模型 -> 最高分非内部文本模型。
+	probe := catalog.NewProbe()
+	s.SetCatalogProbe(probe)
+
+	if err := probe.SetRawCatalog(`{
+		"models":{
+			"def-agent":{"displayName":"Default Agent","roles":["agent"]},
+			"tier-pro":{"displayName":"Tier Pro","roles":["agent"]}
+		},
+		"defaultAgentModelId":"def-agent",
+		"tieredModelIds":{"pro":["tier-pro"]}
+	}`, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.resolveOfficialDefaultModelID(nil); got != "def-agent" {
+		t.Fatalf("DefaultAgentModelID priority got %q, want def-agent", got)
+	}
+
+	if err := probe.SetRawCatalog(`{
+		"models":{
+			"model-v1-low":{"displayName":"Model v1 Low","roles":["agent"]},
+			"tier-pro":{"displayName":"Tier Pro","roles":["agent"]}
+		},
+		"tieredModelIds":{"pro":["tier-pro"]}
+	}`, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.resolveOfficialDefaultModelID(nil); got != "tier-pro" {
+		t.Fatalf("TierGroups priority got %q, want tier-pro", got)
+	}
+
+	if err := probe.SetRawCatalog(`{
+		"models":{
+			"chat_20706":{"displayName":"Internal","isInternal":true,"roles":["agent"]},
+			"model-3-image":{"displayName":"Image Only","roles":["image_generation"]},
+			"model-2.5-text":{"displayName":"Text 2.5","recommended":true,"roles":["agent"]},
+			"model-3.8-text":{"displayName":"Text 3.8","recommended":true,"roles":["agent"]}
+		}
+	}`, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.resolveOfficialDefaultModelID(nil); got != "model-3.8-text" {
+		t.Fatalf("Highest-scored text model got %q, want model-3.8-text", got)
+	}
+}

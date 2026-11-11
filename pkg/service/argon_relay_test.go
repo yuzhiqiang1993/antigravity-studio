@@ -6,9 +6,18 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 func TestArgonDashboardBackupPreview(t *testing.T) {
+	reg := store.NewOfficialIdentityRegistry("")
+	reg.LearnFromCatalogModels([]model.OfficialCatalogModel{
+		{CatalogModelID: "gemini-4-argon-high", CanonicalModelID: "gemini-4-argon-high"},
+		{CatalogModelID: "gemini-4-argon-medium", CanonicalModelID: "gemini-4-argon-medium"},
+		{CatalogModelID: "gemini-4-argon-low", CanonicalModelID: "gemini-4-argon-low"},
+	})
+	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
+
 	svc, _ := newRelayConfigService(t)
 	accounts := []model.AccountInfo{}
 	for _, id := range []string{"host", "backup"} {

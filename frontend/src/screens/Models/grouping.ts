@@ -42,40 +42,83 @@ export function splitModelName(rawName: string): { baseName: string; variantLabe
 }
 
 /**
- * 官方模型分组（1:1 对齐 CMP `groupOfficialModels`）：
- * 同名基础模型合并为一组，档位按 High → Medium → Low → Thinking → Max → Default 排序。
+ * 官方模型分组（1:1 对齐 CMP `groupOfficialModels` 与 Go 端 `GroupOfficialModels`）：
+ * 按剥离档位后的 BaseName 与家族/供应商复合键聚合，防止跨家族同名碰撞。
+ * 档位按 High → Medium → Low → Thinking → Max → Default 排序。
  */
 export function groupOfficialModels(models: OfficialCatalogModel[]): GroupedOfficialModel[] {
   const mainModels = filterMainAgentModels(models);
   if (mainModels.length === 0) return [];
 
+  const groupOrder: string[] = [];
   const groupMap = new Map<string, OfficialModelVariant[]>();
   const baseItemMap = new Map<string, OfficialCatalogModel>();
+  const baseNameMap = new Map<string, string>();
 
   mainModels.forEach((model) => {
     const rawName = model.displayName?.trim() ? model.displayName : model.catalogModelId;
     const { baseName, variantLabel } = splitModelName(rawName);
     const label = variantLabel ?? (model.supportsReasoning ? 'Thinking' : 'Default');
 
-    if (!baseItemMap.has(baseName)) baseItemMap.set(baseName, model);
-    const bucket = groupMap.get(baseName);
+    const groupKey = `${baseName}\x00${officialModelFamilyKey(model)}`;
+    if (!baseItemMap.has(groupKey)) {
+      baseItemMap.set(groupKey, model);
+      baseNameMap.set(groupKey, baseName);
+      groupOrder.push(groupKey);
+    }
+    const bucket = groupMap.get(groupKey);
     if (bucket) {
       bucket.push({ label, model });
     } else {
-      groupMap.set(baseName, [{ label, model }]);
+      groupMap.set(groupKey, [{ label, model }]);
     }
   });
 
-  return Array.from(groupMap.entries()).map(([baseName, variants]) => {
+  return groupOrder.map((groupKey) => {
+    const variants = groupMap.get(groupKey) ?? [];
     const sortedVariants = [...variants].sort(
       (a, b) => (LEVEL_ORDER[a.label] ?? 99) - (LEVEL_ORDER[b.label] ?? 99),
     );
     return {
-      baseName,
-      baseItem: baseItemMap.get(baseName) ?? sortedVariants[0].model,
+      baseName: baseNameMap.get(groupKey) ?? groupKey,
+      baseItem: baseItemMap.get(groupKey) ?? sortedVariants[0]?.model,
       variants: sortedVariants,
     };
   });
+}
+
+export function officialModelFamilyKey(model: OfficialCatalogModel): string {
+  let vendor = (model.providerVendor ?? '').trim().toLowerCase();
+  vendor = vendor.replace(/^model_provider_/, '');
+  const family = leadingModelFamilyToken(
+    model.canonicalModelId,
+    model.providerModelId,
+    model.catalogModelId,
+    model.runtimeModelId,
+  );
+  return `${vendor}|${family}`;
+}
+
+function leadingModelFamilyToken(...candidates: Array<string | null | undefined>): string {
+  for (const raw of candidates) {
+    if (!raw) continue;
+    let norm = raw.trim().toLowerCase();
+    if (norm.startsWith('models/')) norm = norm.slice('models/'.length);
+    const bracket = norm.indexOf('[');
+    if (bracket >= 0) norm = norm.slice(0, bracket);
+    if (!norm || norm.startsWith('model_placeholder_') || isShortPlaceholderId(norm)) continue;
+    const modelIdx = norm.indexOf('/models/');
+    if (modelIdx >= 0) norm = norm.slice(modelIdx + '/models/'.length);
+    const parts = norm.split(/[-_/. ]+/);
+    for (const part of parts) {
+      if (part) return part;
+    }
+  }
+  return '';
+}
+
+function isShortPlaceholderId(norm: string): boolean {
+  return /^m\d+$/.test(norm);
 }
 
 /** 分组内全部官方模型 id。 */

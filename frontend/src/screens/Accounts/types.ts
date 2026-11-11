@@ -837,7 +837,7 @@ function aggregateArgonQuota(
   }
   if (validAccounts === 0 && sharedAccounts === 0) return null;
   return {
-    family: 'gemini-argon', label: 'Gemini 4 Argon',
+    family: 'gemini-argon', label: 'Argon',
     fiveHour: null, weekly: summarizeWindow(remainingSum, validAccounts, exhaustedAccounts, fullAccounts),
     effectiveCapacity: null, sharedAccounts,
   };

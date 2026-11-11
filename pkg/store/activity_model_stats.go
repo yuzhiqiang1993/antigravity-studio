@@ -325,8 +325,20 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 type modelIdentityDoc struct {
 	PrimaryModelID           string `json:"primaryModelId"`
 	PrimaryModelIDSnake      string `json:"primary_model_id"`
+	CanonicalModelID         string `json:"canonicalModelId"`
+	CanonicalModelIDSnake    string `json:"canonical_model_id"`
+	UpstreamModelID          string `json:"upstreamModelId"`
+	UpstreamModelIDSnake     string `json:"upstream_model_id"`
+	RequestedModelID         string `json:"requestedModelId"`
+	RequestedModelIDSnake    string `json:"requested_model_id"`
+	CatalogModelID           string `json:"catalogModelId"`
+	CatalogModelIDSnake      string `json:"catalog_model_id"`
+	ProviderModelID          string `json:"providerModelId"`
+	ProviderModelIDSnake     string `json:"provider_model_id"`
 	RuntimeModelID           string `json:"runtimeModelId"`
 	RuntimeModelIDSnake      string `json:"runtime_model_id"`
+	ResponseModelID          string `json:"responseModelId"`
+	ResponseModelIDSnake     string `json:"response_model_id"`
 	DisplayName              string `json:"displayName"`
 	DisplayNameSnake         string `json:"display_name"`
 	DetailedDisplayName      string `json:"detailedDisplayName"`
@@ -334,43 +346,77 @@ type modelIdentityDoc struct {
 }
 
 func resolveModelIdentityDoc(rawJSON, fallbackModelID string) (primaryID string, displayName *string) {
+	reg := DefaultOfficialIdentityRegistry()
+	var placeholders []string
+
 	if s := strings.TrimSpace(rawJSON); s != "" {
 		var doc modelIdentityDoc
 		if err := json.Unmarshal([]byte(s), &doc); err == nil {
-			id := doc.PrimaryModelID
+			id := firstNonInternalModelCandidate(
+				doc.PrimaryModelID, doc.PrimaryModelIDSnake,
+				doc.CanonicalModelID, doc.CanonicalModelIDSnake,
+				doc.UpstreamModelID, doc.UpstreamModelIDSnake,
+				doc.CatalogModelID, doc.CatalogModelIDSnake,
+				doc.ProviderModelID, doc.ProviderModelIDSnake,
+				doc.RequestedModelID, doc.RequestedModelIDSnake,
+				doc.RuntimeModelID, doc.RuntimeModelIDSnake,
+			)
+			placeholders = append(placeholders,
+				doc.PrimaryModelID, doc.PrimaryModelIDSnake,
+				doc.CanonicalModelID, doc.CanonicalModelIDSnake,
+				doc.UpstreamModelID, doc.UpstreamModelIDSnake,
+				doc.RequestedModelID, doc.RequestedModelIDSnake,
+				doc.RuntimeModelID, doc.RuntimeModelIDSnake,
+			)
 			if id == "" {
-				id = doc.PrimaryModelIDSnake
+				for _, ph := range placeholders {
+					if canon, ok := reg.LookupPlaceholder(ph); ok {
+						id = canon
+						break
+					}
+				}
 			}
 			if id == "" {
-				id = doc.RuntimeModelID
-			}
-			if id == "" {
-				id = doc.RuntimeModelIDSnake
+				id = firstNonEmptyTrimmed(
+					doc.PrimaryModelID, doc.PrimaryModelIDSnake,
+					doc.RuntimeModelID, doc.RuntimeModelIDSnake,
+				)
 			}
 			if id != "" {
-				name := doc.DetailedDisplayName
-				if name == "" {
-					name = doc.DetailedDisplayNameSnake
-				}
-				if name == "" {
-					name = doc.DisplayName
-				}
-				if name == "" {
-					name = doc.DisplayNameSnake
-				}
+				name := firstNonInternalModelCandidate(
+					doc.DetailedDisplayName, doc.DetailedDisplayNameSnake,
+					doc.DisplayName, doc.DisplayNameSnake,
+				)
 				var ptr *string
-				if strings.TrimSpace(name) != "" {
-					cleanName := strings.TrimSpace(name)
-					ptr = &cleanName
+				if name != "" {
+					ptr = &name
 				}
 				return id, ptr
 			}
 		}
 	}
-	if s := strings.TrimSpace(fallbackModelID); s != "" {
-		return s, nil
+
+	if fallback := strings.TrimSpace(fallbackModelID); fallback != "" {
+		if canon, ok := reg.LookupPlaceholder(fallback); ok {
+			disp := reg.ResolveCanonicalDisplayName(canon)
+			if disp != "" {
+				return canon, &disp
+			}
+			return canon, nil
+		}
+		return fallback, nil
 	}
 	return "", nil
+}
+
+func firstNonInternalModelCandidate(values ...string) string {
+	for _, value := range values {
+		cleaned := stripModelWrapperPrefix(value)
+		if cleaned != "" && !isInternalModelIdentifier(cleaned) {
+			return cleaned
+		}
+	}
+	return ""
 }
 
 func calculateIntPercentile(values []int64, percentile float64) int64 {

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { AppConfig, ProviderConfig } from '../types';
+import type { OfficialCatalogSnapshot } from '../mygo';
 import { StudioApi } from '../ipc/bindings';
 
 export interface ModelState {
@@ -13,9 +14,11 @@ export interface ModelState {
   isProviderWizardOpen: boolean;
   searchQuery: string;
   models: any[];
+  officialCatalog: OfficialCatalogSnapshot | null;
 
   fetchConfig: () => Promise<void>;
   fetchModels: () => Promise<void>;
+  fetchOfficialCatalog: () => Promise<void>;
   saveConfig: (cfg: AppConfig) => Promise<void>;
   /** 按配置版本归并后端推送或已持久化的快照（不触发额外 RPC） */
   applyConfig: (cfg: AppConfig) => void;
@@ -44,6 +47,7 @@ export const useModelStore = create<ModelState>()((set, get) => ({
   isProviderWizardOpen: false,
   searchQuery: '',
   models: [],
+  officialCatalog: null,
 
   fetchConfig: async () => {
     try {
@@ -60,6 +64,17 @@ export const useModelStore = create<ModelState>()((set, get) => ({
       set({ models: models || [] });
     } catch (e) {
       console.error('[useModelStore] fetchModels error:', e);
+    }
+  },
+
+  fetchOfficialCatalog: async () => {
+    try {
+      const snapshot = await StudioApi.getOfficialCatalog();
+      if (snapshot && Array.isArray(snapshot.models)) {
+        set({ officialCatalog: snapshot });
+      }
+    } catch (e) {
+      console.error('[useModelStore] fetchOfficialCatalog error:', e);
     }
   },
 

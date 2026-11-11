@@ -8,23 +8,10 @@ export interface WakeModelOption {
   providerBadge: string;
 }
 
-/** 历史离线默认模型回退列表（仅用于空目录离线工具测试） */
-export const DEFAULT_GEMINI_WAKE_MODELS: WakeModelOption[] = [
-  { id: 'gemini-3.8-flash-high', displayName: 'gemini-3.8-flash-high', providerBadge: 'Google' },
-  { id: 'gemini-3.8-flash-tiered', displayName: 'gemini-3.8-flash-tiered', providerBadge: 'Google' },
-  { id: 'gemini-3.7-flash-high', displayName: 'gemini-3.7-flash-high', providerBadge: 'Google' },
-  { id: 'gemini-2.5-flash', displayName: 'gemini-2.5-flash', providerBadge: 'Google' },
-];
+/** 动态唤醒模型未同步时的空模型列表（遵循零硬编码原则，不预置写死模型） */
+export const DEFAULT_GEMINI_WAKE_MODELS: WakeModelOption[] = [];
 
-export const DEFAULT_CLAUDE_WAKE_MODELS: WakeModelOption[] = [
-  { id: 'claude-sonnet-4-6', displayName: 'claude-sonnet-4-6', providerBadge: 'Anthropic' },
-  {
-    id: 'claude-opus-4-6-thinking',
-    displayName: 'claude-opus-4-6-thinking',
-    providerBadge: 'Anthropic',
-  },
-  { id: 'claude-3-7-sonnet', displayName: 'claude-3-7-sonnet', providerBadge: 'Anthropic' },
-];
+export const DEFAULT_CLAUDE_WAKE_MODELS: WakeModelOption[] = [];
 
 /** 将后端 snake_case 唤醒进度映射为三步向导使用的 camelCase 结构。 */
 export function mapBackendWakeProgress(progress: AccountWakeProgress): DialogWakeProgress {

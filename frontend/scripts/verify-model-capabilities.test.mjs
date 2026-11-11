@@ -119,6 +119,10 @@ test('only exact Opus 5.5 and Argon model identities count, not labels, sibling 
     assert.equal(accountCapabilities(snapshot(model(id))).argon, 'unknown');
   }
   assert.equal(accountCapabilities(snapshot(model('Claude-Opus-5.5-high'))).opus55, 'supported');
+  assert.equal(accountCapabilities(snapshot(model('claude-opus-6-0-high'))).opus55, 'supported');
+  assert.equal(accountCapabilities(snapshot(model('gemini-5-argon-low'))).argon, 'supported');
+  assert.equal(accountCapabilities(snapshot(model('custom-argon-variant', 80, { scheduling_group: 'gemini-argon' }))).argon, 'supported');
+  assert.equal(accountCapabilities(snapshot(model('claude-opus-4-6-thinking'), disabled(model('claude-opus-5-5-disabled')))).opus55, 'disabled');
 });
 
 test('disabled sentinel wins over residual enabled variants; individual variants remain distinct', () => {
@@ -231,7 +235,9 @@ test('runtime serving is group-scoped while model family remains gemini', () => 
   assert.equal(runtimeSchedulingGroup({ family: 'gemini', scheduling_group: 'gemini-argon' }), 'gemini-argon');
   assert.equal(runtimeSchedulingGroup({ runtime_model_id: argon.id, requested_model_id: 'gemini-3-pro', model_name: 'Custom alias' }), 'gemini-argon');
   assert.equal(runtimeSchedulingGroup({ scheduling_group: 'gemini', model_id: argon.id }), 'gemini');
-  assert.equal(runtimeSchedulingGroup({ model_name: 'MODEL_PLACEHOLDER_M418' }), 'gemini-argon');
+  assert.equal(runtimeSchedulingGroup({ model_name: 'MODEL_PLACEHOLDER_M418' }), null);
+  assert.equal(runtimeSchedulingGroup({ model_name: 'MODEL_PLACEHOLDER_M418', scheduling_group: 'gemini-argon' }), 'gemini-argon');
+  assert.equal(runtimeSchedulingGroup({ model_name: 'MODEL_PLACEHOLDER_M418', canonical_model_id: 'gemini-4-argon-medium' }), 'gemini-argon');
   assert.equal(runtimeSchedulingGroup({ family: 'gemini' }), 'gemini');
   assert.equal(runtimeSchedulingGroup({}), null);
   const state = { modelTab: 'GEMINI', isActivelyServing: true, servingModelFamily: 'gemini-argon' };

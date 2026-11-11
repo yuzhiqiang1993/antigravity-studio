@@ -96,7 +96,7 @@ func DefaultAppConfig() model.AppConfig {
 		QuotaAutoRefreshEnabled:        true,
 		QuotaActiveIntervalSeconds:     60,
 		QuotaBackgroundIntervalSeconds: 1800,
-		AITitleModel:                   "gemini-3.8-flash-high",
+		AITitleModel:                   "",
 		HasCompletedOnboarding:         true,
 		SessionAutoRefreshSeconds:      60,
 		WindowState: model.WindowState{

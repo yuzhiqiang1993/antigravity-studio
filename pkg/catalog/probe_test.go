@@ -204,3 +204,77 @@ func TestProbeFetchPreservesCacheOnFailureOrEmptyCatalog(t *testing.T) {
 		})
 	}
 }
+
+func TestProbeHasDataIdentityModelsAndExclusionGuards(t *testing.T) {
+	t.Setenv(envCloudCodeURL, "")
+	const validPayload = `{"models":{
+		"gemini-3-flash":{"model":"MODEL_PLACEHOLDER_M18","displayName":"Gemini 3 Flash"},
+		"chat_20706":{"model":"MODEL_PLACEHOLDER_M1","displayName":"Internal Chat","isInternal":true},
+		"byok-custom":{"model":"MODEL_BYOK_1","displayName":"BYOK Custom"}
+	}}`
+
+	var nextBody string
+	probe := NewProbeWithHTTPDoer(httpDoerFunc(func(req *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(req.URL.Path, "loadCodeAssist") {
+			return probeResponse(http.StatusOK, `{}`), nil
+		}
+		return probeResponse(http.StatusOK, nextBody), nil
+	}))
+
+	if probe.HasData() {
+		t.Fatal("fresh probe should report HasData() == false")
+	}
+
+	if err := probe.SetRawCatalog(validPayload, []string{"byok-custom"}); err != nil {
+		t.Fatalf("SetRawCatalog valid: %v", err)
+	}
+	if !probe.HasData() {
+		t.Fatal("expected HasData() == true after valid SetRawCatalog")
+	}
+	if got := probe.Models(); len(got) != 1 || got[0].CatalogModelID != "gemini-3-flash" {
+		t.Fatalf("probe.Models() = %+v, want only gemini-3-flash", got)
+	}
+	if got := probe.IdentityModels(); len(got) != 2 {
+		t.Fatalf("probe.IdentityModels() len = %d, want 2 (visible + internal, excluding byok-custom)", len(got))
+	}
+
+	wantModels := probe.Models()
+	wantIdentity := probe.IdentityModels()
+
+	for name, body := range map[string]string{
+		"empty":         "",
+		"only-excluded": `{"models":{"byok-custom":{"model":"MODEL_BYOK_1","displayName":"BYOK Custom"}}}`,
+		"only-internal": `{"models":{"chat_999":{"model":"MODEL_PLACEHOLDER_M99","isInternal":true}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := probe.SetRawCatalog(body, []string{"byok-custom"}); err != nil {
+				t.Fatalf("SetRawCatalog(%s): %v", name, err)
+			}
+			if !probe.HasData() || probe.RawBody() != validPayload ||
+				!reflect.DeepEqual(probe.Models(), wantModels) ||
+				!reflect.DeepEqual(probe.IdentityModels(), wantIdentity) {
+				t.Fatalf("SetRawCatalog(%s) mutated cached state", name)
+			}
+
+			if body == "" {
+				return
+			}
+			nextBody = body
+			if _, err := probe.Fetch(context.Background(), FetchOptions{
+				AccessToken:      "token",
+				ExpiryTimestamp:  time.Now().Add(time.Hour).Unix(),
+				ExcludedModelIDs: []string{"byok-custom"},
+			}); err == nil {
+				t.Fatalf("Fetch(%s) expected error", name)
+			}
+			if probe.RawBody() != validPayload || !reflect.DeepEqual(probe.Models(), wantModels) {
+				t.Fatalf("Fetch(%s) overwrote cached catalog", name)
+			}
+		})
+	}
+
+	probe.Clear()
+	if probe.HasData() || probe.RawBody() != "" || len(probe.Models()) != 0 || len(probe.IdentityModels()) != 0 {
+		t.Fatal("Clear() did not reset all probe state")
+	}
+}

@@ -44,6 +44,7 @@ type usageQueryState struct {
 	bytes                   int
 	sequence                uint64
 	activityVersion         uint64
+	identityVersion         uint64
 	pricingRevision         string
 	fileKnown               bool
 	fileInfo                os.FileInfo
@@ -69,6 +70,10 @@ func (r *UsageRepository) QueryUsageStatsWithPricing(kind string, custom *model.
 			r.clearUsageQueriesLocked()
 			r.query.activityVersion = version
 		}
+	}
+	if idVer := UsageIdentityRevision(); idVer != r.query.identityVersion {
+		r.clearUsageQueriesLocked()
+		r.query.identityVersion = idVer
 	}
 	defer r.scheduleUsageCleanupLocked()
 	if force {

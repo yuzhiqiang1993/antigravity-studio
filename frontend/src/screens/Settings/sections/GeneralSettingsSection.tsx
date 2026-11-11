@@ -35,10 +35,11 @@ import {
   StudioMenuDivider,
   StudioMenuSectionLabel,
 } from '../../../components/StudioMenu';
-import { FALLBACK_TITLE_MODEL_OPTIONS, type TitleModelOptionFallback } from './titleModelOptions';
+import {
+  DEFAULT_AUTO_TITLE_MODEL_OPTION,
+  type TitleModelOptionFallback,
+} from './titleModelOptions';
 import { StudioApi } from '../../../ipc/bindings';
-
-export { OFFICIAL_TITLE_MODELS } from './titleModelOptions';
 
 
 /** 宿主路径键（1:1 对齐 CMP `config.customHostPaths` 的四个键）。 */
@@ -73,24 +74,39 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
     useThemeStore();
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
 
-  const currentModel = (config?.ai_title_model as string) || 'gemini-3.8-flash-high';
-  // 标题模型来自模型目录（与会话弹窗同源），目录未就绪时回退到 CMP 的官方默认项
-  const [titleModelOptions, setTitleModelOptions] = useState<TitleModelOptionFallback[]>(FALLBACK_TITLE_MODEL_OPTIONS);
+  const currentModel = (config?.ai_title_model as string) || '';
+  const autoOptionLabel = language === 'zh-CN' ? '自动选择推荐模型' : 'Auto (Recommended)';
+  const autoOptionGroup = language === 'zh-CN' ? '推荐' : 'Recommended';
+
+  // 标题模型来自后端动态目录 RPC；首项为「自动选择推荐模型（跟随目录推荐）」
+  const [titleModelOptions, setTitleModelOptions] = useState<TitleModelOptionFallback[]>([
+    {
+      ...DEFAULT_AUTO_TITLE_MODEL_OPTION,
+      displayName: autoOptionLabel,
+      groupName: autoOptionGroup,
+    },
+  ]);
+
   useEffect(() => {
     StudioApi.getAiTitleModelOptions()
       .then((options) => {
-        if (options.length > 0) {
-          setTitleModelOptions(
-            options.map((option) => ({
-              id: option.id,
-              displayName: option.display_name || option.id,
-              groupName: option.group_name || 'Gemini',
-            }))
-          );
-        }
+        const dynamicList: TitleModelOptionFallback[] = [
+          {
+            ...DEFAULT_AUTO_TITLE_MODEL_OPTION,
+            displayName: autoOptionLabel,
+            groupName: autoOptionGroup,
+          },
+          ...options.map((option) => ({
+            id: option.id,
+            displayName: option.display_name || option.id,
+            groupName: option.group_name || 'Gemini',
+            variantLabel: option.variant_label,
+          })),
+        ];
+        setTitleModelOptions(dynamicList);
       })
       .catch(() => {});
-  }, []);
+  }, [autoOptionGroup, autoOptionLabel]);
 
   const modelGroups = useMemo(() => {
     const groups = new Map<string, TitleModelOptionFallback[]>();
@@ -130,7 +146,10 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
     if (trayConfig.show_active_sessions) parts.push(isLabeled ? (isZh ? '会话 1' : 'SES 1') : '1');
     if (trayConfig.show_avg_duration) parts.push(isLabeled ? (isZh ? '耗时 1.25s' : 'LAT 1.25s') : '1.25s');
     if (trayConfig.show_tps) parts.push(isLabeled ? 'TPS 45.2' : '45.2t/s');
-    if (trayConfig.show_latest_model) parts.push('gemini-3.8-flash-high');
+    if (trayConfig.show_latest_model) {
+      const sampleModel = currentModel || (language === 'zh-CN' ? '自动模型' : 'auto-model');
+      parts.push(sampleModel);
+    }
     return parts.join(' · ');
   }, [language, trayConfig]);
 

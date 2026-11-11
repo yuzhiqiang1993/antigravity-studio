@@ -53,6 +53,13 @@ func NewQuotaPollerWithRefresher(
 }
 
 func (qp *QuotaPoller) Start(parent context.Context) {
+	if qp.accountStore != nil {
+		for _, account := range qp.accountStore.GetAccounts() {
+			if snap, ok := qp.accountStore.GetQuotaSnapshot(account.ID); ok {
+				store.DefaultOfficialIdentityRegistry().LearnFromQuotaSnapshot(snap)
+			}
+		}
+	}
 	qp.mu.Lock()
 	defer qp.mu.Unlock()
 	if qp.isRunning {

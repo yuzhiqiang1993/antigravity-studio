@@ -167,7 +167,7 @@ test('menu, parent and IPC wiring retain developer gates and no global refresh f
   assert.match(bindings, /debugAccountAPI:[\s\S]*?StudioService\.debugAccountAPI\(accountId, endpoint\)/);
 });
 
-test('identifies banned accounts and detects streamGenerateContent endpoint', () => {
+test('identifies banned accounts and detects streamGenerateContent endpoint', async () => {
   const isBannedFn = source.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'isBannedAttempt');
   assert.ok(isBannedFn, 'isBannedAttempt exists');
   const isBanned = compile(isBannedFn.getText(source), {
@@ -182,10 +182,52 @@ test('identifies banned accounts and detects streamGenerateContent endpoint', ()
   const endpointsDecl = initializer('endpoints');
   assert.match(endpointsDecl, /'streamGenerateContent'/);
 
-  const h = harness('acc-probe', 'streamGenerateContent', 'gemini-2.5-pro');
+  // 未同步任何模型时，绝不硬编码注入具体型号或展示静态 <option>
+  const rawSource = readFileSync(fileURLToPath(new URL('../src/screens/Accounts/dialogs/AccountAPIDebugDialog.tsx', import.meta.url)), 'utf8');
+  assert.doesNotMatch(rawSource, /<option[^>]+value="gemini-/i);
+  assert.match(rawSource, /暂无可用模型，请先刷新配额/);
+
+  const hEmpty = harness('acc-probe', 'streamGenerateContent', '');
+  const emptyRun = hEmpty.send();
+  hEmpty.pending.resolve(response('acc-probe', 'streamGenerateContent'));
+  await emptyRun;
+  assert.deepEqual(hEmpty.calls, [['acc-probe', 'streamGenerateContent']]);
+
+  const h = harness('acc-probe', 'streamGenerateContent', 'custom-probe-model');
   const run = h.send();
   h.pending.resolve(response('acc-probe', 'streamGenerateContent'));
-  run.then(() => {
-    assert.deepEqual(h.calls, [['acc-probe', 'streamGenerateContent', 'gemini-2.5-pro']]);
+  await run;
+  assert.deepEqual(h.calls, [['acc-probe', 'streamGenerateContent', 'custom-probe-model']]);
+
+  // 动态评分与目录回退排序验证（高版本 Flash > 低版本 Flash > Pro > 占位符/参数标）
+  const availableExpr = initializer('availableModels');
+  const computeModels = (quotaSnapshot, officialCatalog) =>
+    compile(`() => { const useMemo = (fn) => fn(); return ${availableExpr}; }`, {
+      quotaSnapshot,
+      officialCatalog,
+    })();
+  assert.deepEqual(computeModels(undefined, null), []);
+  const fromQuota = computeModels({
+    models: [
+      { id: 'gpt-oss-120b', disabled: false },
+      { id: 'gemini-3.8-pro', disabled: false },
+      { id: 'gemini-4.2-flash-lite', disabled: false },
+      { id: 'gemini-3.8-flash-high', disabled: false },
+      { id: 'disabled-flash', disabled: true },
+    ],
+  }, null);
+  assert.deepEqual(fromQuota.map((m) => m.id), [
+    'gemini-4.2-flash-lite',
+    'gemini-3.8-flash-high',
+    'gemini-3.8-pro',
+    'gpt-oss-120b',
+  ]);
+  const fromCatalog = computeModels(undefined, {
+    models: [
+      { catalog_model_id: 'catalog-pro-2.5', is_deprecated: false },
+      { catalog_model_id: 'catalog-flash-4.5', is_deprecated: false },
+      { catalog_model_id: 'deprecated-flash-9.0', is_deprecated: true },
+    ],
   });
+  assert.deepEqual(fromCatalog.map((m) => m.id), ['catalog-flash-4.5', 'catalog-pro-2.5']);
 });

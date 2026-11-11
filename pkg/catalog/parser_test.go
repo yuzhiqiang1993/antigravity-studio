@@ -250,3 +250,123 @@ func TestSubagentPolicyPreservesOfficialTieredModelIDsAndParsesNumericThinkingLe
 		t.Fatalf("flashLite tier polluted by SubagentModelPolicy: %+v", decoded.Response.TieredModelIDs)
 	}
 }
+
+func TestParseCatalogSnapshotExcludesInternalButIdentityIncludes(t *testing.T) {
+	const body = `{"response":{
+		"models":{
+			"chat_20706":{
+				"model":"MODEL_PLACEHOLDER_M1",
+				"canonicalModelId":"gemini-3-flash",
+				"displayName":"Internal Flash",
+				"maxContextWindow":131072,
+				"isInternal":true,
+				"tagTitle":"Internal",
+				"roles":["agent"]
+			},
+			"chat_23310":{
+				"model":"MODEL_PLACEHOLDER_M2",
+				"displayName":"Internal Command",
+				"is_internal":true,
+				"roles":["command"]
+			},
+			"gemini-4-carbon-disabled":{
+				"model":"MODEL_PLACEHOLDER_M670",
+				"displayName":"Carbon Ultra",
+				"disabled":true,
+				"tagTitle":"Unavailable",
+				"tagDescription":"Ultra tier only"
+			},
+			"gemini-3-flash":{
+				"model":"MODEL_PLACEHOLDER_M18",
+				"displayName":"Gemini 3 Flash",
+				"maxContextWindow":1000000,
+				"tagTitle":"Notice",
+				"tagDescription":"Check details",
+				"roles":["agent"]
+			}
+		},
+		"defaultAgentModelId":"chat_20706",
+		"agentModelSorts":[{"groups":[{"modelIds":["chat_20706","gemini-3-flash"]}]}],
+		"tieredModelIds":{"pro":["chat_20706","gemini-3-flash"],"internal-only":["chat_23310"]}
+	}}`
+
+	snapshot, err := ParseCatalogSnapshot(body)
+	if err != nil {
+		t.Fatalf("ParseCatalogSnapshot: %v", err)
+	}
+	if len(snapshot.Models) != 1 || snapshot.Models[0].CatalogModelID != "gemini-3-flash" {
+		t.Fatalf("snapshot.Models = %+v, want only gemini-3-flash", snapshot.Models)
+	}
+	if snapshot.DefaultAgentModelID != "" {
+		t.Fatalf("DefaultAgentModelID = %q, want empty when internal", snapshot.DefaultAgentModelID)
+	}
+	if !reflect.DeepEqual(snapshot.TierGroups["pro"], []string{"gemini-3-flash"}) {
+		t.Fatalf("TierGroups[pro] = %v, want [gemini-3-flash]", snapshot.TierGroups["pro"])
+	}
+	if len(snapshot.TierGroups["internal-only"]) != 0 {
+		t.Fatalf("TierGroups[internal-only] = %v, want empty", snapshot.TierGroups["internal-only"])
+	}
+	if !reflect.DeepEqual(snapshot.RoleModelIDs["agent"], []string{"gemini-3-flash"}) || len(snapshot.RoleModelIDs["command"]) != 0 {
+		t.Fatalf("RoleModelIDs = %+v", snapshot.RoleModelIDs)
+	}
+
+	identityModels := ParseCatalogIdentityModels(body)
+	if len(identityModels) != 4 {
+		t.Fatalf("len(ParseCatalogIdentityModels) = %d, want 4", len(identityModels))
+	}
+	byID := make(map[string]model.OfficialCatalogModel, len(identityModels))
+	for _, m := range identityModels {
+		byID[m.CatalogModelID] = m
+	}
+
+	chat := byID["chat_20706"]
+	if chat.RuntimeModelID != model.NormalizeModelID("MODEL_PLACEHOLDER_M1") ||
+		chat.CanonicalModelID != "gemini-3-flash" ||
+		chat.DisplayName != "Internal Flash" ||
+		chat.ContextWindow == nil || *chat.ContextWindow != 131072 ||
+		chat.Tags == nil || chat.Tags.Title != "Internal" {
+		t.Fatalf("identity model chat_20706 = %+v", chat)
+	}
+	carbon := byID["gemini-4-carbon-disabled"]
+	if carbon.RuntimeModelID != model.NormalizeModelID("MODEL_PLACEHOLDER_M670") ||
+		carbon.Tags == nil || carbon.Tags.Title != "Unavailable" || carbon.Tags.Description != "Ultra tier only" {
+		t.Fatalf("identity model gemini-4-carbon-disabled = %+v", carbon)
+	}
+}
+
+func TestParseTagsFormats(t *testing.T) {
+	const body = `{"models":{
+		"nested":{"tags":{"title":"New","description":"Nested detail"}},
+		"flat":{"tagTitle":"Notice","tagDescription":"Removed on 2026-11-18"},
+		"flat-snake":{"tag_title":"Deprecated","tag_description":"Use successor"},
+		"arr-two":{"tags":["Notice","End of life"]},
+		"arr-one":{"tags":["Preview"]},
+		"scalar":{"tags":"Beta"},
+		"hybrid":{"tags":{"title":"Notice"},"tagDescription":"Merged detail"},
+		"none":{"displayName":"Plain"}
+	}}`
+	snapshot, err := ParseCatalogSnapshot(body)
+	if err != nil {
+		t.Fatalf("ParseCatalogSnapshot: %v", err)
+	}
+	got := make(map[string]*model.OfficialModelTags, len(snapshot.Models))
+	for _, m := range snapshot.Models {
+		got[m.CatalogModelID] = m.Tags
+	}
+
+	want := map[string]*model.OfficialModelTags{
+		"nested":     {Title: "New", Description: "Nested detail"},
+		"flat":       {Title: "Notice", Description: "Removed on 2026-11-18"},
+		"flat-snake": {Title: "Deprecated", Description: "Use successor"},
+		"arr-two":    {Title: "Notice", Description: "End of life"},
+		"arr-one":    {Title: "Preview"},
+		"scalar":     {Title: "Beta"},
+		"hybrid":     {Title: "Notice", Description: "Merged detail"},
+		"none":       nil,
+	}
+	for id, wantTag := range want {
+		if !reflect.DeepEqual(got[id], wantTag) {
+			t.Fatalf("tags[%s] = %+v, want %+v", id, got[id], wantTag)
+		}
+	}
+}

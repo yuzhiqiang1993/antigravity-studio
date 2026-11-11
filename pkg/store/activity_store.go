@@ -101,6 +101,9 @@ func NewActivityStore(paths ...*AppDataPaths) (*ActivityStore, error) {
 		return nil, fmt.Errorf("failed to init tables: %w", err)
 	}
 
+	// 启动自愈通道 4：从已落盘的历史高置信官方记录恢复已识别的占位符身份映射
+	DefaultOfficialIdentityRegistry().LearnFromActivityHistory(store.db)
+
 	store.wg.Add(1)
 	go store.batchWriter()
 
