@@ -782,11 +782,19 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
                     </span>
                   </div>
 
-                  {dispatch.totalTokens != null && dispatch.totalTokens > 0 && (
+                  {((dispatch.contextTokens != null && dispatch.contextTokens > 0) ||
+                    (dispatch.totalTokens != null && dispatch.totalTokens > 0)) && (
                     <div className="flex items-center gap-1 shrink-0 font-mono text-[10.5px] tabular-nums whitespace-nowrap">
                       <span className="text-[var(--studio-text-secondary)] font-medium">
-                        {formatTokens(dispatch.totalTokens)}
+                        {dispatch.contextTokens != null && dispatch.contextTokens > 0
+                          ? `Ctx ${formatTokens(dispatch.contextTokens)}`
+                          : formatTokens(dispatch.totalTokens!)}
                       </span>
+                      {dispatch.tokensPerSecond != null && dispatch.tokensPerSecond > 0 && (
+                        <span className="text-[var(--studio-text-secondary)]">
+                          · {Math.round(dispatch.tokensPerSecond)} tok/s
+                        </span>
+                      )}
                       {dispatch.cacheHitPercent != null && dispatch.cacheHitPercent > 0 && (
                         <span
                           className="font-semibold"
@@ -859,6 +867,30 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
                           <span className="text-[var(--studio-text-muted)] ml-1">
                             ({dispatch.reasonDetail})
                           </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 上下文与生成速率指标明细 */}
+                    {((dispatch.contextTokens != null && dispatch.contextTokens > 0) ||
+                      (dispatch.outputTokens != null && dispatch.outputTokens > 0) ||
+                      (dispatch.firstTokenMs != null && dispatch.firstTokenMs > 0) ||
+                      (dispatch.tokensPerSecond != null && dispatch.tokensPerSecond > 0)) && (
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] tabular-nums text-[var(--studio-text-secondary)]">
+                        {dispatch.contextTokens != null && dispatch.contextTokens > 0 && (
+                          <span>Ctx {formatTokens(dispatch.contextTokens)}</span>
+                        )}
+                        {dispatch.outputTokens != null && dispatch.outputTokens > 0 && (
+                          <span>Out {formatTokens(dispatch.outputTokens)}</span>
+                        )}
+                        {dispatch.totalTokens != null && dispatch.totalTokens > 0 && (
+                          <span>Total {formatTokens(dispatch.totalTokens)}</span>
+                        )}
+                        {dispatch.firstTokenMs != null && dispatch.firstTokenMs > 0 && (
+                          <span>TTFT {formatDuration(dispatch.firstTokenMs)}</span>
+                        )}
+                        {dispatch.tokensPerSecond != null && dispatch.tokensPerSecond > 0 && (
+                          <span>{Math.round(dispatch.tokensPerSecond)} tok/s</span>
                         )}
                       </div>
                     )}

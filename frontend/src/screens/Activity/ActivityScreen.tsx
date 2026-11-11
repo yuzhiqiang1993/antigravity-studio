@@ -56,7 +56,7 @@ import { notify } from '../../stores/useNotificationStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useModelStore } from '../../stores/useModelStore';
 import {
-  activityCost, activityDuration, activityModelSubtitle, activityResponseModel,
+  activityContextTokens, activityCost, activityDuration, activityGenerationTps, activityModelSubtitle, activityResponseModel,
   activityTimeParts, activityTokenLabel, activityTokenTooltip, activityTotalTokens, activityFirstOutputMs,
   activityAccountTooltip
 } from './activityRow';
@@ -775,6 +775,8 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
             const modelDisplay = activityModelSubtitle(log, modelConfig, language === 'en-US');
             const upstream = activityResponseModel(log);
             const tokenTotal = activityTotalTokens(log);
+            const ctxTokens = activityContextTokens(log);
+            const genTps = activityGenerationTps(log);
             const cost = activityCost(log, language === 'en-US');
 
             // HTTP 成功不代表响应体完整；保留状态码，同时体现终态错误。
@@ -1013,12 +1015,33 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                                 </span>
                               </span>
                             )}
+                            {genTps !== null && genTps > 0 && (
+                              <>
+                                <span className="text-[var(--studio-text-muted)] opacity-40 select-none">·</span>
+                                <span className="font-bold text-sky-700 dark:text-sky-300">
+                                  {Math.round(genTps)} tok/s
+                                </span>
+                              </>
+                            )}
                           </div>
                         )}
 
                         {/* 资源账单胶囊 */}
                         {(tokenTotal !== null || cost) && (
                           <div className="inline-flex items-center gap-1.5 rounded-md border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_50%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_45%,transparent)] px-2 py-0.5 shadow-2xs">
+                            {ctxTokens !== null && ctxTokens > 0 && (
+                              <>
+                                <span
+                                  className="text-indigo-700 dark:text-indigo-300 font-semibold cursor-help"
+                                  title={activityTokenTooltip(log, tokenTotal ?? ctxTokens, language === 'en-US')}
+                                >
+                                  Ctx {activityTokenLabel(ctxTokens)}
+                                </span>
+                                {tokenTotal !== null && (
+                                  <span className="text-[var(--studio-text-muted)] opacity-40 select-none">·</span>
+                                )}
+                              </>
+                            )}
                             {tokenTotal !== null && (
                               <span
                                 className="text-[var(--studio-text-primary)] font-semibold cursor-help"

@@ -23,6 +23,8 @@ import type { SessionSummary } from '../types';
 import { cleanDisplayTitle, workspaceFileName } from '../filterAndSorter';
 import { getSessionSources, resolveSourceDisplayName } from '../types';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
+import { formatCompactTokens, resolveModelContextWindow } from '../../../utils/modelContextWindow';
+import { ContextUsageIndicator } from '../../../components/ContextUsageIndicator';
 
 export interface CompactSessionCardProps {
   session: SessionSummary;
@@ -98,13 +100,39 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
     return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
   }, [session.sizeBytes]);
 
-  const tokenText = useMemo(() => {
-    const tokens = session.totalTokens || 0;
-    if (tokens <= 0) return '';
-    if (tokens < 1000) return `${tokens} tok`;
-    if (tokens < 1_000_000) return `${(tokens / 1000).toFixed(1)}k tok`;
-    return `${(tokens / 1_000_000).toFixed(2)}M tok`;
-  }, [session.totalTokens]);
+  const { tokenText, tokenTooltip, isHighContext } = useMemo(() => {
+    const ctxTokens = session.contextTokens || 0;
+    const totalTokens = session.totalTokens || 0;
+    const ctxWindow = resolveModelContextWindow(session.lastModelId);
+    const ctxRatio = ctxTokens > 0 && ctxWindow ? (ctxTokens / ctxWindow) * 100 : null;
+    if (ctxTokens > 0) {
+      const ratioPart =
+        ctxRatio != null && ctxWindow
+          ? ` (${ctxRatio.toFixed(1)}% / ${formatCompactTokens(ctxWindow)})`
+          : '';
+      const tipLines = [
+        `${language === 'en-US' ? 'Context (Ctx)' : '当前上下文 (Ctx)'}: ${ctxTokens.toLocaleString()} Tokens${ratioPart}`,
+      ];
+      if (totalTokens > 0) {
+        tipLines.push(
+          `${language === 'en-US' ? 'Cumulative' : '累计消耗'}: ${totalTokens.toLocaleString()} Tokens`,
+        );
+      }
+      return {
+        tokenText: `Ctx ${formatCompactTokens(ctxTokens)}`,
+        tokenTooltip: tipLines.join(' · '),
+        isHighContext: ctxRatio != null && ctxRatio >= 75,
+      };
+    }
+    if (totalTokens <= 0) {
+      return { tokenText: '', tokenTooltip: '', isHighContext: false };
+    }
+    return {
+      tokenText: `${formatCompactTokens(totalTokens)} tok`,
+      tokenTooltip: `${language === 'en-US' ? 'Cumulative' : '累计消耗'}: ${totalTokens.toLocaleString()} Tokens`,
+      isHighContext: false,
+    };
+  }, [session.contextTokens, session.totalTokens, session.lastModelId, language]);
 
   const isLargeFile = (session.sizeBytes || 0) >= 50 * 1024 * 1024;
 
@@ -338,15 +366,38 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
             </button>
           </StudioTooltip>
 
-          {/* 右侧对齐：Token 消耗与文件存储体积 */}
+          {/* 右侧对齐：上下文/Token 消耗与文件存储体积 */}
           <div className="flex-1" />
           {tokenText && (
-            <span
-              className="text-xs font-mono tabular-nums text-[var(--studio-text-muted,#64748B)]"
-              title={`${(session.totalTokens || 0).toLocaleString()} Tokens`}
-            >
-              {tokenText}
-            </span>
+            (session.contextTokens || 0) > 0 ? (
+              <ContextUsageIndicator
+                contextTokens={session.contextTokens}
+                contextLimit={resolveModelContextWindow(session.lastModelId)}
+                breakdown={session.contextBreakdown}
+                size="xs"
+              >
+                <span
+                  className={`text-xs font-mono tabular-nums ${
+                    isHighContext
+                      ? 'font-semibold text-amber-600 dark:text-amber-400'
+                      : 'text-[var(--studio-text-muted,#64748B)]'
+                  }`}
+                >
+                  {tokenText}
+                </span>
+              </ContextUsageIndicator>
+            ) : (
+              <span
+                className={`text-xs font-mono tabular-nums ${
+                  isHighContext
+                    ? 'font-semibold text-amber-600 dark:text-amber-400'
+                    : 'text-[var(--studio-text-muted,#64748B)]'
+                }`}
+                title={tokenTooltip}
+              >
+                {tokenText}
+              </span>
+            )
           )}
           {tokenText && session.sizeBytes > 0 && (
             <span className="text-xs text-[var(--studio-text-muted,#64748B)] opacity-50">·</span>
