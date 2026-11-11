@@ -54,7 +54,7 @@ func applyActivityMetrics(log *model.ActivityLog, metrics *SSEMetrics) {
 // 让前端列表立刻出现"在途"行；终态由同一 reqID 的 INSERT OR REPLACE 覆盖写回。
 //
 // 1:1 对齐 CMP ActivityRecorder.startActivity 的 pending 发布语义。
-func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSource, modelID string, ts int64, isSubagent, isOfficial bool, compressionState ContextCompressionState, byokRoute *BYOKRoute) {
+func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSource, modelID string, ts int64, isSubagent, isOfficial bool, compressionState ContextCompressionState, checkpointIndex *int, byokRoute *BYOKRoute) {
 	if s.activityStore == nil {
 		return
 	}
@@ -69,6 +69,7 @@ func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSou
 		StatusCode:            0, // 0 = 在途挂起
 		IsSubagent:            isSubagent,
 		IsOfficialPassthrough: isOfficial,
+		CheckpointIndex:       checkpointIndex,
 	}
 	if modelID != "" {
 		m := modelID

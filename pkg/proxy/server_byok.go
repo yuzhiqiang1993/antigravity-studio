@@ -69,6 +69,10 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
 	hostAccount := s.findHostOrActiveAccount(incomingToken, clientSource)
 	compressionState := DetectContextCompressionState(bodyBytes)
+	var checkpointIndex *int
+	if compressionState == CompressionStateCompressed {
+		checkpointIndex = ExtractCheckpointIndex(bodyBytes)
+	}
 	isAuxTask := IsAuxiliaryTask(compressionState) || isBackgroundNonAgentRequest(bodyBytes)
 
 	if s.configStore != nil && !alreadyRewritten && !isAuxTask {
@@ -144,6 +148,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			attribution.UpstreamModelID = modelID
 		}
 	}
+	contextWeights := AnalyzeRequestContextWeights(bodyBytes)
 	var reqID string
 	if s.inFlightRegistry != nil {
 		// 拓扑卡片展示可读模型名（含推理档位），而不是内部 variant/catalog ID
@@ -152,6 +157,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			topologyLabel = ResolveTopologyModelLabel(s.configStore.Get(), modelID, bodyBytes, officialIDs)
 		}
 		reqID = s.inFlightRegistry.RegisterSession(r, sessionID, clientSource, accountEmail, topologyLabel, isSubagent, !isBYOK, accountID, attribution)
+		s.inFlightRegistry.SetContextWeights(reqID, contextWeights)
 		if isBYOK {
 			s.inFlightRegistry.SetQuotaBadge(reqID, "BYOK")
 		} else if badge := s.resolveQuotaBadgeText(accountID, accountEmail, modelID); badge != "" {
@@ -182,12 +188,14 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		if s.inFlightRegistry != nil {
 			tokens := int64(0)
+			ctxTokens := int64(0)
 			if metrics != nil {
 				tokens = int64(metrics.TotalTokens)
+				ctxTokens = int64(metrics.InputTokens) + int64(metrics.CacheReadTokens) + int64(metrics.CacheWriteTokens)
 			}
 			publishAttribution()
 			s.inFlightRegistry.UpdatePhase(reqID, terminalPhase, 0, 0)
-			s.inFlightRegistry.CompleteSession(reqID, tokens)
+			s.inFlightRegistry.CompleteSession(reqID, tokens, ctxTokens)
 		}
 	}()
 
@@ -205,7 +213,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 	// 在途半成品日志：请求一进入转发即刻落库，前端立即呈现 pending 行
 	// （1:1 对齐 CMP ActivityRecorder.startActivity）
-	s.recordPendingActivity(reqID, r.Method, r.URL.Path, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, false, compressionState, byokRoute)
+	s.recordPendingActivity(reqID, r.Method, r.URL.Path, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, false, compressionState, checkpointIndex, byokRoute)
 
 	// 真实 BYOK 转发链路：解析路由 -> 组装上游请求 -> 流式/非流式回写
 	var statusCode int
@@ -257,6 +265,13 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		// Keep the executed upstream namespace. A canonical identity is not evidence
 		// that another provider's price applies; an unmatched upstream stays unpriced.
 		metaMap := s.activityUsageMetadata(attribution.UpstreamModelID, metrics, upstreamErrorSource == nil && statusCode < 400 && r.Context().Err() == nil, false)
+		if metrics != nil {
+			if ctxTokens := int64(metrics.InputTokens) + int64(metrics.CacheReadTokens) + int64(metrics.CacheWriteTokens); ctxTokens > 0 {
+				if cb := BuildContextBreakdown(contextWeights, ctxTokens, ResolveModelContextWindow(modelID)); cb != nil {
+					metaMap["context_breakdown"] = cb
+				}
+			}
+		}
 		if relayCategory != "" {
 			metaMap["relay_category"] = relayCategory
 		}
@@ -297,6 +312,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		applyActivityMetrics(finalLog, metrics)
 		state := string(compressionState)
 		finalLog.CompressionState = &state
+		finalLog.CheckpointIndex = checkpointIndex
 
 		// 录制字段补全（对齐 CMP ActivityRecorder 的 finishActivity 字段集）：
 		// 会话、调度策略、BYOK 供应商、流式性能细分与缓存 Token 维度
@@ -815,6 +831,11 @@ func (s *Server) forwardBYOK(
 
 			var recordedTTFT int64
 			usageObserver := NewStreamObserverWithStartTime(start, nil)
+			if s.inFlightRegistry != nil {
+				usageObserver.onContext = func(ctxTokens int64) {
+					s.inFlightRegistry.SetContextTokens(reqID, ctxTokens)
+				}
+			}
 			metrics, convertErr := ConvertStreamWithStart(
 				w,
 				io.TeeReader(upstreamResp.Body, usageObserver),
@@ -919,7 +940,13 @@ func (s *Server) forwardBYOK(
 	}
 	if isStreaming {
 		var recordedTTFT int64
-		metrics, streamErr := StreamSSEThroughWithStart(w, streamSource, start, func(tokens int, isFirst bool) {
+		var onContext func(int64)
+		if s.inFlightRegistry != nil {
+			onContext = func(ctxTokens int64) {
+				s.inFlightRegistry.SetContextTokens(reqID, ctxTokens)
+			}
+		}
+		metrics, streamErr := StreamSSEThroughWithContext(w, streamSource, start, func(tokens int, isFirst bool) {
 			elapsed := time.Since(start).Milliseconds()
 			if elapsed <= 0 {
 				elapsed = 1
@@ -938,7 +965,7 @@ func (s *Server) forwardBYOK(
 					Tokens:    tokens,
 				})
 			}
-		}, onResponseModel)
+		}, onContext, onResponseModel)
 		if metrics != nil && metrics.FirstTokenMs == 0 && recordedTTFT > 0 {
 			metrics.FirstTokenMs = recordedTTFT
 		}

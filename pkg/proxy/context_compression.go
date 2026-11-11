@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -25,16 +26,18 @@ var (
 	checkpointRequestRegex = regexp.MustCompile(`(?i)["'](?:requestId|requestType)["']\s*:\s*["']checkpoint[/"']`)
 	chatPrefixRegex        = regexp.MustCompile(`(?i)["']requestId["']\s*:\s*["']chat/`)
 	searchPrefixRegex      = regexp.MustCompile(`(?i)["'](?:requestId|requestType)["']\s*:\s*["']search[/"']`)
+	checkpointIndexRegex   = regexp.MustCompile(`(?i)["'](?:checkpointIndex|checkpoint_index)["']\s*:\s*(\d+)`)
 )
 
-// DetectContextCompressionState 识别请求是否属于宿主后台的上下文压缩/辅助任务。
+// DetectContextCompressionState 识别请求是否属于宿主后台的上下文压缩/辅助任务，或携带已压缩的上下文摘要。
 //
 // 对齐 CMP 的核心规则：
-//  1. `requestId: agent/...` 是主交互请求，拥有最高优先级，绝不被正文中的提示词误判；
+//  1. `requestId: agent/...` 是主交互请求，绝不被正文中的后台提示词误判为辅助任务；若包含 `<CONTEXT_SUMMARY>` 则标记为 `compressed`；
 //  2. `chat/...` + 终端等待分类器指令 → TERMINAL_CLASSIFIER；
 //  3. `search/...` / `chat/...` / `checkpoint/...` + 搜索引擎指令 → WEB_SEARCH；
 //  4. `checkpoint/...` + 标题生成指令 → TITLE_GENERATION；
-//  5. 其余 `checkpoint/...` → COMPRESSION_TASK。
+//  5. 其余 `checkpoint/...` → COMPRESSION_TASK；
+//  6. 其他请求若携带 `<CONTEXT_SUMMARY>` 摘要块 → COMPRESSED。
 func DetectContextCompressionState(rawBody []byte) ContextCompressionState {
 	if len(rawBody) == 0 {
 		return CompressionStateNone
@@ -46,8 +49,11 @@ func DetectContextCompressionState(rawBody []byte) ContextCompressionState {
 	}
 	snippet := string(rawBody[:snippetLen])
 
-	// 主交互请求铁律：agent/... 永远视为正常对话。
+	// 主交互请求铁律：agent/... 永远视为正常对话（若携带压缩摘要则记为 compressed，仍不属于辅助任务）。
 	if agentRequestRegex.MatchString(snippet) {
+		if hasCompressedContextSummary(rawBody) {
+			return CompressionStateCompressed
+		}
 		return CompressionStateNone
 	}
 
@@ -63,7 +69,44 @@ func DetectContextCompressionState(rawBody []byte) ContextCompressionState {
 	if checkpointRequestRegex.MatchString(snippet) {
 		return CompressionStateCompressionTask
 	}
+	if hasCompressedContextSummary(rawBody) {
+		return CompressionStateCompressed
+	}
 	return CompressionStateNone
+}
+
+// ExtractCheckpointIndex 提取请求中携带的上下文压缩检查点序号（存在时返回 >= 0 指针）。
+func ExtractCheckpointIndex(rawBody []byte) *int {
+	if len(rawBody) == 0 {
+		return nil
+	}
+	snippetLen := len(rawBody)
+	if snippetLen > maxCompressionScanChars*4 {
+		snippetLen = maxCompressionScanChars * 4
+	}
+	if m := checkpointIndexRegex.FindSubmatch(rawBody[:snippetLen]); len(m) >= 2 {
+		if idx, err := strconv.Atoi(string(m[1])); err == nil && idx >= 0 {
+			return &idx
+		}
+	}
+	count := strings.Count(string(rawBody), "<CONTEXT_SUMMARY>")
+	if count > 0 {
+		return &count
+	}
+	return nil
+}
+
+func hasCompressedContextSummary(rawBody []byte) bool {
+	if len(rawBody) == 0 {
+		return false
+	}
+	const scanLimit = 65536
+	haystack := rawBody
+	if len(haystack) > scanLimit {
+		haystack = haystack[:scanLimit]
+	}
+	s := string(haystack)
+	return strings.Contains(s, "<CONTEXT_SUMMARY>") && strings.Contains(s, "</CONTEXT_SUMMARY>")
 }
 
 // IsAuxiliaryTask 判定该状态是否属于账号池意义上的辅助任务。

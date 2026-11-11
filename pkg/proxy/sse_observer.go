@@ -99,8 +99,9 @@ type DefaultStreamObserver struct {
 	responseStatusIncomplete bool
 	cacheWriteTokens         int
 
-	onChunk func(tokens int, isFirst bool)
-	onModel []func(string)
+	onChunk   func(tokens int, isFirst bool)
+	onContext func(contextTokens int64)
+	onModel   []func(string)
 }
 
 // NewStreamObserver 创建 SSE 字节流观测器实例
@@ -642,6 +643,18 @@ func StreamSSEThroughWithStart(
 	onChunk func(tokens int, isFirst bool),
 	onModel ...func(string),
 ) (*SSEMetrics, error) {
+	return StreamSSEThroughWithContext(w, r, startTime, onChunk, nil, onModel...)
+}
+
+// StreamSSEThroughWithContext 增量直通传输并实时回调上下文 Token 水位（Input + CacheRead + CacheWrite）
+func StreamSSEThroughWithContext(
+	w http.ResponseWriter,
+	r io.Reader,
+	startTime time.Time,
+	onChunk func(tokens int, isFirst bool),
+	onContext func(contextTokens int64),
+	onModel ...func(string),
+) (*SSEMetrics, error) {
 	flusher, _ := w.(http.Flusher)
 
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -654,6 +667,7 @@ func StreamSSEThroughWithStart(
 		start = startTime
 	}
 	observer := NewStreamObserverWithStartTime(start, onChunk, onModel...)
+	observer.onContext = onContext
 
 	type rawReadResult struct {
 		chunk []byte
@@ -938,6 +952,12 @@ func (o *DefaultStreamObserver) observeUsage(root, effective map[string]any) {
 			o.usageInconsistent = true
 		}
 		o.totalTokens = value(o.usage.TotalTokens)
+	}
+	if o.onContext != nil && !o.usageInvalid {
+		ctxTokens := int64(o.inputTokens) + int64(o.cacheReadTokens) + int64(o.cacheWriteTokens)
+		if ctxTokens > 0 {
+			o.onContext(ctxTokens)
+		}
 	}
 }
 

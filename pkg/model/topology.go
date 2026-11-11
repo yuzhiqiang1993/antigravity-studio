@@ -45,7 +45,10 @@ type ActiveSessionNodeState struct {
 	TokensPerSecond    float64          `json:"tokens_per_second"`
 	TimeToFirstTokenMs int64            `json:"time_to_first_token_ms"`
 	ElapsedSeconds     int              `json:"elapsed_seconds"`
-	FlowPhase          SessionFlowPhase `json:"flow_phase"`
+	TokenCount         int64             `json:"token_count,omitempty"`
+	ContextTokens      int64             `json:"context_tokens,omitempty"`
+	ContextBreakdown   *ContextBreakdown `json:"context_breakdown,omitempty"`
+	FlowPhase          SessionFlowPhase  `json:"flow_phase"`
 	ExitAlpha          float64          `json:"exit_alpha"`
 	IsRetiring         bool             `json:"is_retiring"`
 	IsSubagent         bool             `json:"is_subagent"`
@@ -62,7 +65,10 @@ func (s ActiveSessionNodeState) ToSessionItem() SessionItem {
 		ClientSourceName:     s.ClientSourceName,
 		WorkspaceName:        s.ModelName,
 		StepCount:            s.ElapsedSeconds,
-		TotalTokens:          int64(s.TokensPerSecond),
+		TotalTokens:          s.TokenCount,
+		ContextTokens:        s.ContextTokens,
+		ContextBreakdown:     s.ContextBreakdown,
+		LastModelID:          s.ModelName,
 		UpdatedAtEpochMillis: time.Now().UnixMilli(),
 		CreatedAtEpochMillis: time.Now().UnixMilli(),
 		IsSubagent:           s.IsSubagent,

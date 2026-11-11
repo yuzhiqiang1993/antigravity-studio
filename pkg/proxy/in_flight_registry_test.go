@@ -220,3 +220,38 @@ func TestResolveQuotaBadgeTextFormatting(t *testing.T) {
 		}
 	}
 }
+
+func TestInFlightContextTokensAndCompressionDetection(t *testing.T) {
+	reg := NewInFlightRegistry()
+	defer reg.Close()
+	reqID := reg.RegisterSession(nil, "sess-1", "app", "user@example.com", "gemini-4-argon-medium", false)
+	reg.SetContextTokens(reqID, 73200)
+
+	snap := reg.GetActiveSessions()
+	if len(snap) != 1 || snap[0].ContextTokens != 73200 {
+		t.Fatalf("GetActiveSessions ContextTokens = %+v, want 73200", snap)
+	}
+
+	reg.CompleteSession(reqID, 75000, 73200)
+	snapAfter := reg.GetActiveSessions()
+	if len(snapAfter) != 1 || snapAfter[0].TokenCount != 75000 || snapAfter[0].ContextTokens != 73200 {
+		t.Fatalf("CompleteSession GetActiveSessions = %+v, want TokenCount=75000 ContextTokens=73200", snapAfter)
+	}
+	item := snapAfter[0].ToSessionItem()
+	if item.TotalTokens != 75000 || item.ContextTokens != 73200 || item.LastModelID != "gemini-4-argon-medium" {
+		t.Fatalf("ToSessionItem = %+v, want TotalTokens=75000 ContextTokens=73200 LastModelID=gemini-4-argon-medium", item)
+	}
+
+	body := []byte(`{"requestId":"agent/123","checkpoint_index":42,"request":{"contents":[{"role":"user","parts":[{"text":"<CONTEXT_SUMMARY>\ntruncated history\n</CONTEXT_SUMMARY>"}]}]}}`)
+	state := DetectContextCompressionState(body)
+	if state != CompressionStateCompressed {
+		t.Fatalf("DetectContextCompressionState = %v, want %v", state, CompressionStateCompressed)
+	}
+	if IsAuxiliaryTask(state) {
+		t.Fatalf("IsAuxiliaryTask(CompressionStateCompressed) = true, want false")
+	}
+	cp := ExtractCheckpointIndex(body)
+	if cp == nil || *cp != 42 {
+		t.Fatalf("ExtractCheckpointIndex = %v, want 42", cp)
+	}
+}

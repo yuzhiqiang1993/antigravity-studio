@@ -40,7 +40,10 @@ type SessionItem struct {
 	WorkspacePath             string `json:"workspace_path"`
 	WorkspaceName             string `json:"workspace_name"`
 	StepCount                 int    `json:"step_count"`
-	TotalTokens               int64  `json:"total_tokens"`
+	TotalTokens               int64             `json:"total_tokens"`
+	ContextTokens             int64             `json:"context_tokens,omitempty"`
+	ContextBreakdown          *ContextBreakdown `json:"context_breakdown,omitempty"`
+	LastModelID               string            `json:"last_model_id,omitempty"`
 	UpdatedAtEpochMillis      int64  `json:"updated_at_epoch_millis"`
 	CreatedAtEpochMillis      int64  `json:"created_at_epoch_millis"`
 	SizeBytes                 int64  `json:"size_bytes"`

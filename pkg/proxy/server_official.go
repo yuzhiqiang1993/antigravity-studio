@@ -58,6 +58,10 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	compressionState := DetectContextCompressionState(bodyBytes)
+	var checkpointIndex *int
+	if compressionState == CompressionStateCompressed {
+		checkpointIndex = ExtractCheckpointIndex(bodyBytes)
+	}
 	isAuxTask := IsAuxiliaryTask(compressionState) || isBackgroundNonAgentRequest(bodyBytes)
 
 	if s.configStore != nil && isAiChat && !isAuxTask {
@@ -209,7 +213,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 			if s.inFlightRegistry != nil {
 				preReqID = s.inFlightRegistry.RegisterSession(r, sessionID, clientSource, "", modelID, isSubagent, true, attribution)
 			}
-			s.recordPendingActivity(preReqID, r.Method, cleanPath, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, true, compressionState, nil)
+			s.recordPendingActivity(preReqID, r.Method, cleanPath, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, true, compressionState, checkpointIndex, nil)
 
 			isStreaming := strings.Contains(r.Header.Get("Accept"), "text/event-stream") ||
 				strings.Contains(cleanPath, "streamGenerateContent")
@@ -271,6 +275,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 				}
 				state := string(compressionState)
 				failedLog.CompressionState = &state
+				failedLog.CheckpointIndex = checkpointIndex
 				if sessionID != "" {
 					failedLog.SessionID = &sessionID
 				}
@@ -313,9 +318,15 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		accountID = account.ID
 	}
 
+	var contextWeights ContextWeights
+	if isAiChat {
+		contextWeights = AnalyzeRequestContextWeights(bodyBytes)
+	}
+
 	var reqID string
 	if isAiChat && s.inFlightRegistry != nil {
 		reqID = s.inFlightRegistry.RegisterSession(r, sessionID, clientSource, accountEmail, modelID, isSubagent, true, accountID, attribution)
+		s.inFlightRegistry.SetContextWeights(reqID, contextWeights)
 		if badge := s.resolveQuotaBadgeText(accountID, accountEmail, modelID); badge != "" {
 			s.inFlightRegistry.SetQuotaBadge(reqID, badge)
 		}
@@ -328,7 +339,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	// （1:1 对齐 CMP ActivityRecorder.startActivity）。终态日志复用同一个 reqID，
 	// 落库的 INSERT OR REPLACE 会覆盖该行，不会产生两条记录。
 	if isAiChat {
-		s.recordPendingActivity(reqID, r.Method, cleanPath, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, true, compressionState, nil)
+		s.recordPendingActivity(reqID, r.Method, cleanPath, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, true, compressionState, checkpointIndex, nil)
 	}
 
 	publishAttribution := func() {
@@ -349,8 +360,10 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		if isAiChat && s.inFlightRegistry != nil {
 			tokens := int64(0)
+			ctxTokens := int64(0)
 			if metrics != nil {
 				tokens = int64(metrics.TotalTokens)
+				ctxTokens = int64(metrics.InputTokens) + int64(metrics.CacheReadTokens) + int64(metrics.CacheWriteTokens)
 			}
 			if r.Context().Err() != nil {
 				terminalPhase = model.PhaseCancelled
@@ -361,7 +374,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 			}
 			publishAttribution()
 			s.inFlightRegistry.UpdatePhase(reqID, terminalPhase, 0, 0)
-			s.inFlightRegistry.CompleteSession(reqID, tokens)
+			s.inFlightRegistry.CompleteSession(reqID, tokens, ctxTokens)
 		}
 	}()
 
@@ -509,6 +522,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		state := string(compressionState)
 		failedLog.CompressionState = &state
+		failedLog.CheckpointIndex = checkpointIndex
 		applyOfficialActivityAttribution(failedLog, attribution)
 		payload := s.captureActivityPayload(s.developerModeEnabled(), r, bodyBytes, nil, nil)
 		s.enqueueActivity(failedLog, payload)
@@ -918,7 +932,13 @@ retryLoop:
 	}
 	responseBody := &responseTransportReader{Reader: upstreamBody}
 	if isStreaming {
-		metrics, responseErr = StreamSSEThroughWithStart(w, responseBody, start, func(tokens int, isFirst bool) {
+		var onContext func(int64)
+		if isAiChat && s.inFlightRegistry != nil {
+			onContext = func(ctxTokens int64) {
+				s.inFlightRegistry.SetContextTokens(reqID, ctxTokens)
+			}
+		}
+		metrics, responseErr = StreamSSEThroughWithContext(w, responseBody, start, func(tokens int, isFirst bool) {
 			elapsed := time.Since(start).Milliseconds()
 			if elapsed <= 0 {
 				elapsed = 1
@@ -937,7 +957,7 @@ retryLoop:
 					Tokens:    tokens,
 				})
 			}
-		}, onResponseModel)
+		}, onContext, onResponseModel)
 	} else {
 		metrics, responseErr = copyResponseWithUsageObservation(w, responseBody, onResponseModel)
 	}
@@ -953,6 +973,13 @@ retryLoop:
 		// Earlier attempts may have consumed tokens but their usage is not retained.
 		// Conservatively mark all retried requests incomplete, including transport retries.
 		metaMap := s.activityUsageMetadata(modelID, metrics, upstreamAttempts == 1 && responseErr == nil && upstreamResp.StatusCode < 400 && r.Context().Err() == nil, true)
+		if metrics != nil {
+			if ctxTokens := int64(metrics.InputTokens) + int64(metrics.CacheReadTokens) + int64(metrics.CacheWriteTokens); ctxTokens > 0 {
+				if cb := BuildContextBreakdown(contextWeights, ctxTokens, ResolveModelContextWindow(modelID)); cb != nil {
+					metaMap["context_breakdown"] = cb
+				}
+			}
+		}
 		meta, _ := json.Marshal(metaMap)
 		mStr := string(meta)
 		extraMetaJSON := &mStr
@@ -985,6 +1012,7 @@ retryLoop:
 		}
 		state := string(compressionState)
 		finalLog.CompressionState = &state
+		finalLog.CheckpointIndex = checkpointIndex
 
 		// 录制字段补全（对齐 CMP ActivityRecorder 的 finishActivity 字段集）：
 		// 会话、调度策略、宿主登录账号、流式性能细分与缓存 Token 维度
