@@ -167,6 +167,9 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		}
 		reqID = s.inFlightRegistry.RegisterSession(r, sessionID, clientSource, accountEmail, topologyLabel, isSubagent, !isBYOK, accountID, attribution)
 		s.inFlightRegistry.SetContextWeights(reqID, contextWeights)
+		if byokRoute != nil {
+			s.inFlightRegistry.SetContextProfile(reqID, s.ResolveBYOKModelContextProfile(byokRoute, attribution.UpstreamModelID, attribution.RuntimeModelID, attribution.RequestedModelID, modelID))
+		}
 		if isBYOK {
 			s.inFlightRegistry.SetQuotaBadge(reqID, "BYOK")
 		} else if badge := s.resolveQuotaBadgeText(accountID, accountEmail, modelID); badge != "" {
@@ -225,10 +228,12 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	s.recordPendingActivity(reqID, r.Method, r.URL.Path, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, false, compressionState, checkpointIndex, byokRoute, &purpose)
 
 	// 真实 BYOK 转发链路：解析路由 -> 组装上游请求 -> 流式/非流式回写
+	resolvedBYOKRoute := byokRoute
 	var statusCode int
 	var upstreamErrorSource, upstreamErrorMessage *string
 	statusCode, metrics = s.forwardBYOK(w, r, bodyBytes, modelID, isStream, reqID, clientSource, &upstreamErrorSource, &upstreamErrorMessage, start, byokObservation{
 		onResolved: func(route *BYOKRoute, exec *ResolvedExecution, upstreamModelID string) {
+			resolvedBYOKRoute = route
 			isBYOK = true
 			isRelayed, routingStrategy, decisionReason = false, "", ""
 			accountID, accountEmail = "", ""
@@ -242,6 +247,9 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			attribution.RoutingStrategy, attribution.DecisionReason = "", ""
 			attribution.IsRelayed = false
 			identity = resolvedBYOKModelIdentity(route, exec, requestedModelID)
+			if s.inFlightRegistry != nil {
+				s.inFlightRegistry.SetContextProfile(reqID, s.ResolveBYOKModelContextProfile(route, attribution.UpstreamModelID, attribution.RuntimeModelID, attribution.ResponseModelID, attribution.RequestedModelID, modelID))
+			}
 			publishAttribution()
 		},
 		onResponseModel: onResponseModel,
@@ -280,7 +288,11 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 				ExtractResponsePurpose(metrics.OutputText, purpose, metaMap)
 			}
 			if ctxTokens := int64(metrics.InputTokens) + int64(metrics.CacheReadTokens) + int64(metrics.CacheWriteTokens); ctxTokens > 0 {
-				if cb := BuildContextBreakdown(contextWeights, ctxTokens, ResolveModelContextWindow(modelID)); cb != nil {
+				if cb := BuildContextBreakdownWithProfile(
+					contextWeights,
+					ctxTokens,
+					s.ResolveBYOKModelContextProfile(resolvedBYOKRoute, attribution.UpstreamModelID, attribution.RuntimeModelID, attribution.ResponseModelID, attribution.RequestedModelID, modelID),
+				); cb != nil {
 					metaMap["context_breakdown"] = cb
 				}
 			}

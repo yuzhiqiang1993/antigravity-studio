@@ -23,7 +23,8 @@ import type { SessionSummary } from '../types';
 import { cleanDisplayTitle, workspaceFileName } from '../filterAndSorter';
 import { getSessionSources, resolveSourceDisplayName } from '../types';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
-import { formatCompactTokens, resolveModelContextWindow } from '../../../utils/modelContextWindow';
+import { formatCompactTokens, resolveModelContextProfile } from '../../../utils/modelContextWindow';
+import { useModelStore } from '../../../stores/useModelStore';
 import { ContextUsageIndicator } from '../../../components/ContextUsageIndicator';
 
 export interface CompactSessionCardProps {
@@ -100,10 +101,34 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
     return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
   }, [session.sizeBytes]);
 
+  const config = useModelStore((state) => state.config);
+  const officialCatalog = useModelStore((state) => state.officialCatalog);
+
+  const contextProfile = useMemo(
+    () => resolveModelContextProfile(session.lastModelId, config, officialCatalog),
+    [session.lastModelId, config, officialCatalog],
+  );
+
   const { tokenText, tokenTooltip, isHighContext } = useMemo(() => {
     const ctxTokens = session.contextTokens || 0;
     const totalTokens = session.totalTokens || 0;
-    const ctxWindow = resolveModelContextWindow(session.lastModelId);
+    const ctxWindow =
+      contextProfile.workingLimit ??
+      (session.contextBreakdown?.context_limit && session.contextBreakdown.context_limit > 0
+        ? session.contextBreakdown.context_limit
+        : null);
+    const ctxThreshold =
+      contextProfile.compressionThreshold ??
+      (session.contextBreakdown?.compression_threshold &&
+      session.contextBreakdown.compression_threshold > 0
+        ? session.contextBreakdown.compression_threshold
+        : null);
+    const ctxPhysical =
+      contextProfile.physicalLimit ??
+      (session.contextBreakdown?.physical_context_limit &&
+      session.contextBreakdown.physical_context_limit > 0
+        ? session.contextBreakdown.physical_context_limit
+        : null);
     const ctxRatio = ctxTokens > 0 && ctxWindow ? (ctxTokens / ctxWindow) * 100 : null;
     if (ctxTokens > 0) {
       const ratioPart =
@@ -113,6 +138,16 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
       const tipLines = [
         `${language === 'en-US' ? 'Context (Ctx)' : '当前上下文 (Ctx)'}: ${ctxTokens.toLocaleString()} Tokens${ratioPart}`,
       ];
+      if (ctxThreshold) {
+        tipLines.push(
+          `${language === 'en-US' ? 'Trigger' : '压缩预备线'}: ${formatCompactTokens(ctxThreshold)}`,
+        );
+      }
+      if (ctxPhysical && ctxWindow && ctxPhysical !== ctxWindow) {
+        tipLines.push(
+          `${language === 'en-US' ? 'Physical Window' : '物理窗口'}: ${formatCompactTokens(ctxPhysical)}`,
+        );
+      }
       if (totalTokens > 0) {
         tipLines.push(
           `${language === 'en-US' ? 'Cumulative' : '累计消耗'}: ${totalTokens.toLocaleString()} Tokens`,
@@ -132,7 +167,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
       tokenTooltip: `${language === 'en-US' ? 'Cumulative' : '累计消耗'}: ${totalTokens.toLocaleString()} Tokens`,
       isHighContext: false,
     };
-  }, [session.contextTokens, session.totalTokens, session.lastModelId, language]);
+  }, [session.contextTokens, session.totalTokens, session.contextBreakdown, contextProfile, language]);
 
   const isLargeFile = (session.sizeBytes || 0) >= 50 * 1024 * 1024;
 
@@ -372,7 +407,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
             (session.contextTokens || 0) > 0 ? (
               <ContextUsageIndicator
                 contextTokens={session.contextTokens}
-                contextLimit={resolveModelContextWindow(session.lastModelId)}
+                contextLimit={contextProfile}
                 breakdown={session.contextBreakdown}
                 size="xs"
               >

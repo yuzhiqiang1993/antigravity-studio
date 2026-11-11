@@ -20,7 +20,7 @@ import { useModelStore } from '../../stores/useModelStore';
 import { identityDisplayName, parseModelIdentity } from '../Overview/types';
 import { displayActivityEmail, maskActivityTextEmails } from './displayPrivacy';
 import { activityContextTokens, activityCost, activityGenerationTps, activityThroughputTps, activityTotalTokens, parseActivityPurposeDetail } from './activityRow';
-import { formatCompactTokens, resolveModelContextWindow } from '../../utils/modelContextWindow';
+import { formatCompactTokens, resolveModelContextProfile } from '../../utils/modelContextWindow';
 import { ContextUsageCardBody } from '../../components/ContextUsageIndicator';
 import { parseContextBreakdownFromMetadata, resolveContextUsage } from '../../utils/contextBreakdown';
 import { useTranslation } from '../../i18n';
@@ -433,6 +433,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   // 调试明细（Headers / 报文）只在开发者模式下展示；关闭时连空态一起隐藏。
   const isDebugMode = useModelStore((state) => Boolean(state.config?.developer_mode));
   const appConfig = useModelStore((state) => state.config);
+  const officialCatalog = useModelStore((state) => state.officialCatalog);
   const en = language === 'en-US';
   const label = (key: string, fallback: string) => (s as any)[key] || fallback;
 
@@ -484,18 +485,34 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   const cost = activityCost(log, en);
   const displayTotalTokens = activityTotalTokens(log);
   const displayContextTokens = activityContextTokens(log);
-  const modelContextWindow = resolveModelContextWindow(
-    log.model_id,
+  const identity = parseModelIdentity(log.model_identity_json);
+  const contextProfile = resolveModelContextProfile(
+    [
+      identity?.variant_id,
+      identity?.provider_model_id,
+      identity?.runtime_model_id,
+      identity?.catalog_model_id,
+      identity?.upstream_model_id,
+      identity?.response_model_id,
+      identity?.requested_model_id,
+      identity?.display_name,
+      log.model_id,
+    ],
     appConfig,
+    officialCatalog,
   );
-  const contextUsagePercent =
-    displayContextTokens != null && modelContextWindow != null && modelContextWindow > 0
-      ? (displayContextTokens / modelContextWindow) * 100
-      : null;
   const savedBreakdown = parseContextBreakdownFromMetadata(log.extra_metadata_json);
   const resolvedContextUsage =
     displayContextTokens != null && displayContextTokens > 0
-      ? resolveContextUsage(displayContextTokens, modelContextWindow, savedBreakdown)
+      ? resolveContextUsage(displayContextTokens, contextProfile, savedBreakdown)
+      : null;
+  const modelContextWindow =
+    resolvedContextUsage?.contextLimit && resolvedContextUsage.contextLimit > 0
+      ? resolvedContextUsage.contextLimit
+      : contextProfile.workingLimit;
+  const contextUsagePercent =
+    displayContextTokens != null && modelContextWindow != null && modelContextWindow > 0
+      ? (displayContextTokens / modelContextWindow) * 100
       : null;
   const hasTokenInfo =
     displayTotalTokens != null ||
@@ -598,7 +615,6 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   }
 
   // ===== 路由与上下文归因（1:1 对齐 CMP ActivityDetailDialog 路由区块）=====
-  const identity = parseModelIdentity(log.model_identity_json);
   const targetModel = identityDisplayName(identity).trim() || (log.model_id || '').trim();
   const requestedModel =
     typeof identity?.requested_model_id === 'string' ? identity.requested_model_id.trim() : '';
@@ -964,6 +980,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         </SectionCard>
       )}
 
+      {/* 1. 工具执行（CMP ActivityToolProgress 位于详情首位） */}
       <ToolProgressBlock
         toolCalls={extractToolCalls(log.extra_metadata_json)}
         toolCallName={log.tool_call_name}
@@ -1167,7 +1184,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
               <MetricTile
                 label={label('activityDetailContextTokens', '上下文 (Ctx)')}
                 value={
-                  contextUsagePercent != null && modelContextWindow != null
+                  contextUsagePercent != null && modelContextWindow != null && modelContextWindow > 0
                     ? `${formatTokens(displayContextTokens)} (${contextUsagePercent.toFixed(1)}% / ${formatCompactTokens(modelContextWindow)})`
                     : formatTokens(displayContextTokens)
                 }

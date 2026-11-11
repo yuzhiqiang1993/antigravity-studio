@@ -42,10 +42,16 @@ export function createOfficialCardState(
   const item = group.baseItem;
   const policy = resolveGroupPolicy(group, compressionPolicyAssignments);
   const hasPolicy = policy !== null;
+  const officialCatalogPolicy =
+    item.compressionPolicy ??
+    group.variants.find((variant) => variant.model.compressionPolicy)?.model.compressionPolicy ??
+    null;
 
   const compressionLabel = policy
     ? formatTokenDisplay(policy.max_token_limit, s.commonNotSet)
-    : s.modelsOfficialDefault;
+    : officialCatalogPolicy && officialCatalogPolicy.max_token_limit > 0
+      ? `${s.modelsOfficialDefault} · ${formatTokenDisplay(officialCatalogPolicy.max_token_limit, s.commonNotSet)}`
+      : s.modelsOfficialDefault;
 
   const contextText = formatTokenDisplay(
     resolveOfficialContextLimit(item),

@@ -6,6 +6,7 @@ package catalog
 import (
 	"encoding/json"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -280,6 +281,7 @@ func parseOfficialCatalogModel(catalogModelID string, item map[string]any, ctx c
 		TierGroupIDs:         distinctStrings(ctx.tierGroupsByModel[catalogModelID]),
 		QuotaInfo:            quotaInfo,
 		Tags:                 parseTags(item),
+		CompressionPolicy:    parseCheckpointExperimentPolicy(item),
 		RawExtra:             item,
 	}
 	m.IdentityResolution = model.ModelIdentityResolution{
@@ -537,6 +539,147 @@ func parseTags(item map[string]any) *model.OfficialModelTags {
 		return nil
 	}
 	return &model.OfficialModelTags{Title: title, Description: desc}
+}
+
+// parseCheckpointExperimentPolicy 从 `modelExperiments.experiments.CASCADE_USE_EXPERIMENT_CHECKPOINTER`
+// 提取官方模型默认检查点压缩策略（兼容字符串数字与原生数字两种 JSON 编码）。
+func parseCheckpointExperimentPolicy(item map[string]any) *model.ModelCompressionPolicy {
+	modelExps, ok := item["modelExperiments"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	exps, ok := modelExps["experiments"].(map[string]any)
+	if !ok {
+		return nil
+	}
+
+	var cp map[string]any
+	switch entry := exps["CASCADE_USE_EXPERIMENT_CHECKPOINTER"].(type) {
+	case map[string]any:
+		if rawStr, ok := entry["stringValue"].(string); ok && strings.TrimSpace(rawStr) != "" {
+			if err := json.Unmarshal([]byte(rawStr), &cp); err != nil {
+				return nil
+			}
+		} else {
+			cp = entry
+		}
+	case string:
+		if strings.TrimSpace(entry) == "" {
+			return nil
+		}
+		if err := json.Unmarshal([]byte(entry), &cp); err != nil {
+			return nil
+		}
+	default:
+		return nil
+	}
+	if len(cp) == 0 {
+		return nil
+	}
+
+	policy := model.ModelCompressionPolicy{
+		Enabled:                      boolOr(itemBool(cp, "enabled"), false),
+		CheckpointModel:              itemString(cp, "checkpoint_model"),
+		Strategy:                     itemString(cp, "strategy"),
+		MaxOverheadRatio:             parseFlexibleString(cp, "max_overhead_ratio"),
+		MovingWindowSize:             parseFlexibleString(cp, "moving_window_size"),
+		UseLastPlannerModel:          boolOr(itemBool(cp, "use_last_planner_model"), false),
+		IsSync:                       boolOr(itemBool(cp, "is_sync"), false),
+		MaxUserRequests:              intOr(parseFlexibleInt(cp, "max_user_requests"), 0),
+		IncludeLastUserMessage:       boolOr(itemBool(cp, "include_last_user_message"), false),
+		IncludeConversationLog:       boolOr(itemBool(cp, "include_conversation_log"), false),
+		IncludeRunningTaskSnapshots:  boolOr(itemBool(cp, "include_running_task_snapshots"), false),
+		IncludeSubagentSnapshots:     boolOr(itemBool(cp, "include_subagent_snapshots"), false),
+		IncludeArtifactSnapshots:     boolOr(itemBool(cp, "include_artifact_snapshots"), false),
+		UseModelReportedTokenCount:   boolOr(itemBool(cp, "use_model_reported_token_count"), false),
+		SessionSummaryPromptOverride: rawStringField(cp, "session_summary_prompt_override"),
+		TokenThreshold:               int64Or(parseFlexibleInt64(cp, "token_threshold"), 0),
+		MaxTokenLimit:                int64Or(parseFlexibleInt64(cp, "max_token_limit"), 0),
+		MaxOutputTokens:              int64Or(parseFlexibleInt64(cp, "max_output_tokens"), 0),
+	}
+
+	if retryObj, ok := cp["retry_config"].(map[string]any); ok {
+		policy.RetryConfig = model.CustomModelCheckpointRetryConfig{
+			MaxRetries:             intOr(parseFlexibleInt(retryObj, "max_retries"), 0),
+			InitialSleepDurationMs: int64Or(parseFlexibleInt64(retryObj, "initial_sleep_duration_ms"), 0),
+			ExponentialMultiplier:  intOr(parseFlexibleInt(retryObj, "exponential_multiplier"), 0),
+			IncludeErrorFeedback:   boolOr(itemBool(retryObj, "include_error_feedback"), false),
+		}
+	}
+
+	if policy.MaxTokenLimit <= 0 && policy.TokenThreshold <= 0 && policy.MaxOutputTokens <= 0 && policy.Strategy == "" && !policy.Enabled {
+		return nil
+	}
+	return &policy
+}
+
+func parseFlexibleInt(obj map[string]any, keys ...string) *int {
+	if v := parseFlexibleInt64(obj, keys...); v != nil {
+		iv := int(*v)
+		return &iv
+	}
+	return nil
+}
+
+func parseFlexibleInt64(obj map[string]any, keys ...string) *int64 {
+	if v := itemInt64(obj, keys...); v != nil {
+		return v
+	}
+	for _, k := range keys {
+		if s, ok := obj[k].(string); ok {
+			trimmed := strings.TrimSpace(s)
+			if trimmed == "" {
+				continue
+			}
+			if parsed, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
+				return &parsed
+			}
+		}
+	}
+	return nil
+}
+
+func parseFlexibleString(obj map[string]any, keys ...string) string {
+	for _, k := range keys {
+		switch v := obj[k].(type) {
+		case string:
+			if s := strings.TrimSpace(v); s != "" {
+				return s
+			}
+		case float64:
+			return strconv.FormatFloat(v, 'f', -1, 64)
+		case int64:
+			return strconv.FormatInt(v, 10)
+		case int:
+			return strconv.Itoa(v)
+		case json.Number:
+			if s := strings.TrimSpace(v.String()); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
+func rawStringField(obj map[string]any, key string) string {
+	if s, ok := obj[key].(string); ok {
+		return s
+	}
+	return ""
+}
+
+func intOr(v *int, fallback int) int {
+	if v == nil {
+		return fallback
+	}
+	return *v
+}
+
+func int64Or(v *int64, fallback int64) int64 {
+	if v == nil {
+		return fallback
+	}
+	return *v
 }
 
 // itemReasoningLevel 从对象中解析推理等级（同时兼容字符串与官方目录 0/1/2/3 数字枚举）。

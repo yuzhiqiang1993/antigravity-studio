@@ -9,6 +9,26 @@ import {
   resolveContextUsage,
   type ResolvedContextUsage,
 } from '../utils/contextBreakdown';
+import type { ModelContextProfile } from '../utils/modelContextWindow';
+
+function formatContextMetaSummary(usage: ResolvedContextUsage, en: boolean): string | null {
+  if (!(usage.contextLimit > 0)) return null;
+  const parts: string[] = [];
+  if (usage.limitKind === 'custom_compression') {
+    parts.push(en ? 'Custom limit' : '自定义压缩上限');
+  } else if (usage.limitKind === 'official_compression') {
+    parts.push(en ? 'Checkpointer limit' : '检查点工作上限');
+  }
+  if (usage.compressionThreshold && usage.compressionThreshold > 0) {
+    const tStr = formatContextTokensUpper(usage.compressionThreshold);
+    parts.push(en ? `Trigger ${tStr}` : `压缩预备线 ${tStr}`);
+  }
+  if (usage.physicalLimit && usage.physicalLimit > 0 && usage.physicalLimit !== usage.contextLimit) {
+    const pStr = formatContextTokensUpper(usage.physicalLimit);
+    parts.push(en ? `Physical ${pStr}` : `物理窗口 ${pStr}`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
 
 export interface ContextUsageCardBodyProps {
   usage: ResolvedContextUsage;
@@ -26,9 +46,12 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
 }) => {
   const { language } = useTranslation();
   const en = language === 'en-US';
+  const hasLimit = usage.contextLimit > 0;
+  const hasCategories = usage.categories.length > 0;
   const usedStr = formatContextTokensUpper(usage.totalTokens);
-  const limitStr = formatContextTokensUpper(usage.contextLimit);
-  const totalPctStr = usage.totalPct.toFixed(1);
+  const limitStr = hasLimit ? formatContextTokensUpper(usage.contextLimit) : '';
+  const totalPctStr = hasLimit ? usage.totalPct.toFixed(1) : '';
+  const metaSummary = formatContextMetaSummary(usage, en);
 
   return (
     <div
@@ -61,68 +84,110 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
 
       {/* 主百分比与 Token 总数 */}
       <div className="mt-2.5 flex items-baseline gap-2 flex-wrap">
-        <span className="text-[26px] font-bold tracking-tight text-neutral-900 dark:text-neutral-100 leading-none font-mono tabular-nums">
-          {totalPctStr}%
-        </span>
-        <span className="text-[12px] text-neutral-500 dark:text-neutral-400 font-normal font-mono tabular-nums">
-          {en ? `used ${usedStr}/ ${limitStr}` : `已使用 ${usedStr}/ ${limitStr}`}
-        </span>
+        {hasLimit ? (
+          <>
+            <span className="text-[26px] font-bold tracking-tight text-neutral-900 dark:text-neutral-100 leading-none font-mono tabular-nums">
+              {totalPctStr}%
+            </span>
+            <span className="text-[12px] text-neutral-500 dark:text-neutral-400 font-normal font-mono tabular-nums">
+              {en ? `used ${usedStr}/ ${limitStr}` : `已使用 ${usedStr}/ ${limitStr}`}
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="text-[26px] font-bold tracking-tight text-neutral-900 dark:text-neutral-100 leading-none font-mono tabular-nums">
+              {usedStr}
+            </span>
+            <span className="text-[12px] text-neutral-500 dark:text-neutral-400 font-normal">
+              {en ? 'tokens used (limit unconfigured)' : '已用（窗口上限未配置）'}
+            </span>
+          </>
+        )}
       </div>
 
-      {/* 五段式彩色比例进度条 */}
-      <div className="mt-3 h-2 w-full rounded-full bg-neutral-200/75 dark:bg-neutral-800 overflow-hidden flex items-stretch gap-[1.5px]">
-        {usage.categories.map((cat) => {
-          if (cat.pct <= 0) return null;
-          const clampedPct = Math.min(100, Math.max(0.4, cat.pct));
-          return (
-            <div
-              key={cat.key}
-              className="h-full shrink-0 transition-[width] duration-300 first:rounded-l-full"
-              style={{
-                width: `${clampedPct}%`,
-                backgroundColor: cat.color,
-              }}
-              title={`${en ? cat.labelEn : cat.labelZh}: ${cat.pct.toFixed(1)}% (${formatContextTokensUpper(cat.tokens)})`}
-            />
-          );
-        })}
-      </div>
+      {metaSummary && (
+        <div className="mt-1.5 text-[11px] leading-snug text-neutral-500 dark:text-neutral-400 font-mono tabular-nums">
+          {metaSummary}
+        </div>
+      )}
+
+      {/* 彩色比例进度条 */}
+      {hasCategories ? (
+        <div className="mt-3 h-2 w-full rounded-full bg-neutral-200/75 dark:bg-neutral-800 overflow-hidden flex items-stretch gap-[1.5px]">
+          {usage.categories.map((cat) => {
+            const widthPct =
+              hasLimit && usage.totalPct <= 100
+                ? cat.pct
+                : usage.totalTokens > 0
+                  ? (cat.tokens / usage.totalTokens) * 100
+                  : 0;
+            if (widthPct <= 0) return null;
+            const clampedPct = Math.min(100, Math.max(0.4, widthPct));
+            return (
+              <div
+                key={cat.key}
+                className="h-full shrink-0 transition-[width] duration-300 first:rounded-l-full"
+                style={{
+                  width: `${clampedPct}%`,
+                  backgroundColor: cat.color,
+                }}
+                title={`${en ? cat.labelEn : cat.labelZh}: ${hasLimit ? `${cat.pct.toFixed(1)}% · ` : ''}${formatContextTokensUpper(cat.tokens)}`}
+              />
+            );
+          })}
+        </div>
+      ) : hasLimit ? (
+        <div className="mt-3 h-2 w-full rounded-full bg-neutral-200/75 dark:bg-neutral-800 overflow-hidden flex items-stretch">
+          <div
+            className="h-full bg-slate-400 dark:bg-slate-500 rounded-full transition-[width] duration-300"
+            style={{ width: `${Math.min(100, Math.max(1, usage.totalPct))}%` }}
+          />
+        </div>
+      ) : null}
 
       {/* 分类明细列表 */}
-      <div className="mt-4 flex flex-col gap-2.5">
-        {usage.categories.map((cat) => (
-          <div
-            key={cat.key}
-            className="flex items-center justify-between gap-3 text-[12.5px] leading-snug group"
-            title={`${formatContextTokensUpper(cat.tokens)} tokens`}
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span
-                className="w-2.5 h-2.5 rounded-full shrink-0 shadow-[0_0_0_1px_rgba(0,0,0,0.04)]"
-                style={{ backgroundColor: cat.color }}
-              />
-              <span className="text-neutral-700 dark:text-neutral-200 truncate">
-                {en ? cat.labelEn : cat.labelZh}
-              </span>
+      {hasCategories ? (
+        <div className="mt-4 flex flex-col gap-2.5">
+          {usage.categories.map((cat) => (
+            <div
+              key={cat.key}
+              className="flex items-center justify-between gap-3 text-[12.5px] leading-snug group"
+              title={`${formatContextTokensUpper(cat.tokens)} tokens`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span
+                  className="w-2.5 h-2.5 rounded-full shrink-0 shadow-[0_0_0_1px_rgba(0,0,0,0.04)]"
+                  style={{ backgroundColor: cat.color }}
+                />
+                <span className="text-neutral-700 dark:text-neutral-200 truncate">
+                  {en ? cat.labelEn : cat.labelZh}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0 font-mono tabular-nums">
+                <span className="text-[11px] text-neutral-400 dark:text-neutral-500 opacity-0 group-hover:opacity-100 transition-opacity">
+                  {formatContextTokensUpper(cat.tokens)}
+                </span>
+                <span className="text-neutral-500 dark:text-neutral-400 font-medium">
+                  {hasLimit ? `${cat.pct.toFixed(1)}%` : formatContextTokensUpper(cat.tokens)}
+                </span>
+              </div>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0 font-mono tabular-nums">
-              <span className="text-[11px] text-neutral-400 dark:text-neutral-500 opacity-0 group-hover:opacity-100 transition-opacity">
-                {formatContextTokensUpper(cat.tokens)}
-              </span>
-              <span className="text-neutral-500 dark:text-neutral-400 font-medium">
-                {cat.pct.toFixed(1)}%
-              </span>
-            </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      ) : (
+        <div className="mt-3.5 text-[12px] text-neutral-400 dark:text-neutral-500 leading-relaxed">
+          {en
+            ? 'Detailed category breakdown unavailable (no request body weights captured).'
+            : '当前记录未采集到请求体结构权重，暂无五大分类拆解。'}
+        </div>
+      )}
     </div>
   );
 };
 
 export interface ContextUsageIndicatorProps {
   contextTokens: number | null | undefined;
-  contextLimit?: number | null;
+  contextLimit?: number | ModelContextProfile | null;
   breakdown?: ContextBreakdown | null;
   /** 尺寸：xs (14px 表格行内), sm (18px 紧凑卡片), md (22px 默认) */
   size?: 'xs' | 'sm' | 'md';
@@ -223,22 +288,38 @@ export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
 
   if (!usage) return null;
 
+  const hasLimit = usage.contextLimit > 0;
   const usedStr = formatContextTokensUpper(usage.totalTokens);
-  const limitStr = formatContextTokensUpper(usage.contextLimit);
-  const tooltipText = en
-    ? `${usage.totalPct.toFixed(1)}% · ${usedStr} / ${limitStr} Context used`
-    : `${usage.totalPct.toFixed(1)}% · ${usedStr} / ${limitStr} 上下文已使用`;
+  const limitStr = hasLimit ? formatContextTokensUpper(usage.contextLimit) : '';
+  const extraParts: string[] = [];
+  if (usage.compressionThreshold && usage.compressionThreshold > 0) {
+    const tStr = formatContextTokensUpper(usage.compressionThreshold);
+    extraParts.push(en ? `Trigger ${tStr}` : `预备线 ${tStr}`);
+  }
+  if (usage.physicalLimit && usage.physicalLimit > 0 && usage.physicalLimit !== usage.contextLimit) {
+    const pStr = formatContextTokensUpper(usage.physicalLimit);
+    extraParts.push(en ? `Physical ${pStr}` : `物理 ${pStr}`);
+  }
+  const extraSuffix = extraParts.length > 0 ? ` · ${extraParts.join(' · ')}` : '';
+  const tooltipText = hasLimit
+    ? en
+      ? `${usage.totalPct.toFixed(1)}% · ${usedStr} / ${limitStr} Context used${extraSuffix}`
+      : `${usage.totalPct.toFixed(1)}% · ${usedStr} / ${limitStr} 上下文已使用${extraSuffix}`
+    : en
+      ? `${usedStr} · Context used (limit unknown)`
+      : `${usedStr} · 上下文已使用（上限未知）`;
 
-  const ratio = Math.min(1, Math.max(0, usage.totalPct / 100));
+  const ratio = hasLimit ? Math.min(1, Math.max(0, usage.totalPct / 100)) : 0;
   const svgDim = size === 'xs' ? 14 : size === 'sm' ? 16 : 20;
   const strokeWidth = size === 'xs' ? 2.8 : 2.6;
   const radius = 9;
   const circumference = 2 * Math.PI * radius;
-  const dashOffset = circumference * (1 - ratio);
+  const dashOffset = hasLimit ? circumference * (1 - ratio) : circumference;
 
   // 颜色依据水位渐进：常态柔和蓝灰（对齐截图）、高水位琥珀橙、极限危险红
-  const ringStroke =
-    usage.totalPct >= 90
+  const ringStroke = !hasLimit
+    ? 'currentColor'
+    : usage.totalPct >= 90
       ? '#EF4444'
       : usage.totalPct >= 75
         ? '#F59E0B'

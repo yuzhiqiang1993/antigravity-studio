@@ -81,7 +81,47 @@ func NewServer(
 	inFlight.SetQuotaResolver(func(accID, accEmail, modelName string) string {
 		return srv.resolveQuotaBadgeText(accID, accEmail, modelName)
 	})
+	inFlight.SetContextLimitResolver(func(modelCandidates ...string) int64 {
+		return srv.ResolveModelContextLimit(modelCandidates...)
+	})
+	inFlight.SetContextProfileResolver(func(modelCandidates ...string) ModelContextProfile {
+		return srv.ResolveModelContextProfile(modelCandidates...)
+	})
 	return srv
+}
+
+// ResolveModelContextLimit 按动态优先级从真实数据源（压缩策略与物理窗口）解析模型上下文工作上限。
+func (s *Server) ResolveModelContextLimit(modelCandidates ...string) int64 {
+	return s.ResolveModelContextProfile(modelCandidates...).WorkingLimit
+}
+
+// ResolveBYOKModelContextLimit 按动态优先级解析上下文工作上限；当命中特定 BYOKRoute 时优先消费其真实绑定与策略。
+func (s *Server) ResolveBYOKModelContextLimit(byokRoute *BYOKRoute, modelCandidates ...string) int64 {
+	return s.ResolveBYOKModelContextProfile(byokRoute, modelCandidates...).WorkingLimit
+}
+
+// ResolveModelContextProfile 按动态优先级解析方案 A 完整上下文画像（WorkingLimit / PhysicalLimit / CompressionThreshold / LimitKind）。
+func (s *Server) ResolveModelContextProfile(modelCandidates ...string) ModelContextProfile {
+	return s.ResolveBYOKModelContextProfile(nil, modelCandidates...)
+}
+
+// ResolveBYOKModelContextProfile 按动态优先级解析方案 A 上下文画像；当命中特定 BYOKRoute 时优先消费其真实绑定与压缩策略。
+func (s *Server) ResolveBYOKModelContextProfile(byokRoute *BYOKRoute, modelCandidates ...string) ModelContextProfile {
+	if s == nil {
+		return ModelContextProfile{}
+	}
+	s.mu.RLock()
+	var cfg *model.AppConfig
+	if s.configStore != nil {
+		c := s.configStore.Get()
+		cfg = &c
+	}
+	probe := s.catalogProbe
+	s.mu.RUnlock()
+	if byokRoute != nil {
+		return ResolveModelContextProfile(modelCandidates, cfg, probe, byokRoute)
+	}
+	return ResolveModelContextProfile(modelCandidates, cfg, probe)
 }
 
 // GetInFlightRegistry 获取在途请求注册表

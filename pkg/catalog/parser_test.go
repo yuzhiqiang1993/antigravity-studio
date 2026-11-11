@@ -193,6 +193,65 @@ func TestBuildModifiedCatalogAvoidsOfficialRuntimeModelSlots(t *testing.T) {
 	}
 }
 
+func TestParseCatalogSnapshotExtractsCheckpointerCompressionPolicies(t *testing.T) {
+	const rawCatalog = `{"models":{
+		"gemini-4-argon-medium":{
+			"displayName":"Gemini 4 Argon (Medium)",
+			"maxTokens":1048576,
+			"maxOutputTokens":65536,
+			"modelExperiments":{"experiments":{
+				"CASCADE_USE_EXPERIMENT_CHECKPOINTER":{
+					"stringValue":"{\"strategy\":\"CHECKPOINT_STRATEGY_SAME_MODEL\",\"max_token_limit\":\"256000\",\"token_threshold\":\"50000\",\"max_overhead_ratio\":\"0.15\",\"enabled\":true,\"max_output_tokens\":\"32768\",\"checkpoint_model\":\"MODEL_PLACEHOLDER_M50\",\"use_last_planner_model\":true,\"is_sync\":true,\"max_user_requests\":10,\"include_artifact_snapshots\":true,\"use_model_reported_token_count\":true,\"session_summary_prompt_override\":\"argon-prompt\",\"retry_config\":{\"max_retries\":4,\"initial_sleep_duration_ms\":1000,\"exponential_multiplier\":2}}"
+				}
+			}}
+		},
+		"gemini-2.5-pro":{
+			"displayName":"Gemini 2.5 Pro",
+			"maxTokens":1048576,
+			"maxOutputTokens":65535,
+			"modelExperiments":{"experiments":{
+				"CASCADE_USE_EXPERIMENT_CHECKPOINTER":{
+					"stringValue":"{\"strategy\":\"CHECKPOINT_STRATEGY_SINGLE_PROMPT\",\"max_token_limit\":\"128000\",\"token_threshold\":\"50000\",\"max_overhead_ratio\":\"0.15\",\"enabled\":true,\"max_output_tokens\":\"16384\",\"use_last_planner_model\":false,\"is_sync\":false,\"max_user_requests\":10,\"use_model_reported_token_count\":true}"
+				}
+			}}
+		},
+		"gemini-3.1-flash-image":{"displayName":"Gemini 3.1 Flash Image","maxTokens":65536,"maxOutputTokens":65536}
+	}}`
+
+	snap, err := ParseCatalogSnapshot(rawCatalog)
+	if err != nil {
+		t.Fatalf("ParseCatalogSnapshot: %v", err)
+	}
+	byID := make(map[string]model.OfficialCatalogModel, len(snap.Models))
+	for _, m := range snap.Models {
+		byID[m.CatalogModelID] = m
+	}
+
+	argon := byID["gemini-4-argon-medium"].CompressionPolicy
+	if argon == nil {
+		t.Fatal("gemini-4-argon-medium CompressionPolicy should not be nil")
+	}
+	if argon.MaxTokenLimit != 256000 || argon.TokenThreshold != 50000 || argon.MaxOutputTokens != 32768 ||
+		argon.Strategy != "CHECKPOINT_STRATEGY_SAME_MODEL" || !argon.IsSync || !argon.UseLastPlannerModel ||
+		!argon.UseModelReportedTokenCount || argon.SessionSummaryPromptOverride != "argon-prompt" ||
+		argon.MaxOverheadRatio != "0.15" || argon.RetryConfig.MaxRetries != 4 {
+		t.Fatalf("unexpected argon compression policy: %+v", argon)
+	}
+
+	pro := byID["gemini-2.5-pro"].CompressionPolicy
+	if pro == nil {
+		t.Fatal("gemini-2.5-pro CompressionPolicy should not be nil")
+	}
+	if pro.MaxTokenLimit != 128000 || pro.TokenThreshold != 50000 || pro.MaxOutputTokens != 16384 ||
+		pro.Strategy != "CHECKPOINT_STRATEGY_SINGLE_PROMPT" || pro.IsSync || pro.UseLastPlannerModel {
+		t.Fatalf("unexpected gemini-2.5-pro compression policy: %+v", pro)
+	}
+
+	if byID["gemini-3.1-flash-image"].CompressionPolicy != nil {
+		t.Fatalf("image model should not invent compression policy: %+v", byID["gemini-3.1-flash-image"].CompressionPolicy)
+	}
+}
+
 func TestSubagentPolicyPreservesOfficialTieredModelIDsAndParsesNumericThinkingLevel(t *testing.T) {
 	const rawCatalog = `{"response":{
 		"models":{
