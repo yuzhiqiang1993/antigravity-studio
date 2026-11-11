@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { X, Loader2 } from 'lucide-react';
+import { X, Loader2, Check } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
@@ -7,7 +7,7 @@ import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { ReasoningConfigDialog } from './ReasoningConfigDialog';
 import { ProviderPresetStep } from './ProviderPresetStep';
-import { ProviderConnectionStep } from './ProviderConnectionStep';
+import { ProviderConnectionStep, type VertexAuthMode } from './ProviderConnectionStep';
 import { ProviderModelSelectionStep } from './ProviderModelSelectionStep';
 import {
   suggestedEndpoints,
@@ -16,6 +16,8 @@ import {
   detectPresetId,
   resolveTimeoutMs,
   resolveMaxRetries,
+  isVertexProvider,
+  fillTemplate,
 } from '../providerUtils';
 import {
   buildDiscoveredReasoningDraft,
@@ -31,6 +33,40 @@ import type {
   CatalogModelConfig,
   PresetProviderTemplate,
 } from '../types';
+
+interface ParsedServiceAccountJson {
+  clientEmail: string;
+  projectId: string;
+}
+
+/** 仅在客户端解析拖入的服务账号 JSON 摘要，不在表单中明文回显私钥。 */
+function parseServiceAccountJson(raw: string): ParsedServiceAccountJson | null {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('{')) return null;
+  try {
+    const parsed = JSON.parse(trimmed) as {
+      type?: unknown;
+      client_email?: unknown;
+      private_key?: unknown;
+      project_id?: unknown;
+    };
+    if (
+      parsed.type !== 'service_account' ||
+      typeof parsed.client_email !== 'string' ||
+      !parsed.client_email.trim() ||
+      typeof parsed.private_key !== 'string' ||
+      !parsed.private_key.trim()
+    ) {
+      return null;
+    }
+    return {
+      clientEmail: parsed.client_email.trim(),
+      projectId: typeof parsed.project_id === 'string' ? parsed.project_id.trim() : '',
+    };
+  } catch {
+    return null;
+  }
+}
 
 /** 按协议给出供应商展示名（用于模型卡片副标题）。 */
 function vendorLabelOf(protocol: ProviderProtocol): string {
@@ -104,8 +140,24 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     (initialProvider?.protocol as ProviderProtocol) || 'openai_chat_completions'
   );
   const [baseUrl, setBaseUrl] = useState<string>(initialProvider?.base_url || '');
-  const [apiKey, setApiKey] = useState<string>(initialProvider?.api_key || '');
+  const initialInlineSa = initialProvider?.api_key
+    ? parseServiceAccountJson(initialProvider.api_key)
+    : null;
+  const [apiKey, setApiKey] = useState<string>(
+    initialInlineSa ? '' : initialProvider?.api_key || ''
+  );
   const [credentialsFile, setCredentialsFile] = useState<string>(initialProvider?.credentials_file || '');
+  const [droppedCredentialsJson, setDroppedCredentialsJson] = useState<string>(
+    initialInlineSa ? initialProvider?.api_key || '' : ''
+  );
+  const [inlineServiceAccountEmail, setInlineServiceAccountEmail] = useState<string | null>(
+    initialInlineSa?.clientEmail || null
+  );
+  const [vertexAuthMode, setVertexAuthMode] = useState<VertexAuthMode>(() => {
+    if (initialProvider?.credentials_file || initialInlineSa) return 'service_account';
+    if (initialProvider?.api_key) return 'api_key';
+    return 'service_account';
+  });
   const [gcpProjectId, setGcpProjectId] = useState<string>(initialProvider?.gcp_project_id || '');
   const [gcpLocation, setGcpLocation] = useState<string>(initialProvider?.gcp_location || '');
   const [serviceAccountEmail, setServiceAccountEmail] = useState<string | null>(null);
@@ -176,24 +228,29 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
       });
   }, []);
 
+  const autoFillProjectId = useCallback((projectId?: string) => {
+    if (!projectId) return;
+    setGcpProjectId((prev) => {
+      const trimmed = prev.trim();
+      if (trimmed === '' || trimmed === autoFilledProjectRef.current) {
+        autoFilledProjectRef.current = projectId;
+        return projectId;
+      }
+      return prev;
+    });
+  }, []);
+
   // 检验并提取服务账号凭据文件摘要（不含私钥）
   const applyCredentialsInfo = useCallback(
     (info: { path?: string; project_id?: string; client_email?: string } | null, autoFillProject: boolean) => {
       if (!info) return;
       setServiceAccountEmail(info.client_email || null);
       setCredentialsError(null);
-      if (autoFillProject && info.project_id) {
-        setGcpProjectId((prev) => {
-          const trimmed = prev.trim();
-          if (trimmed === '' || trimmed === autoFilledProjectRef.current) {
-            autoFilledProjectRef.current = info.project_id!;
-            return info.project_id!;
-          }
-          return prev;
-        });
+      if (autoFillProject) {
+        autoFillProjectId(info.project_id);
       }
     },
-    []
+    [autoFillProjectId]
   );
 
   const inspectCredentialsPath = useCallback(
@@ -227,12 +284,42 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
       if (!info) return;
       markDirty();
       setCredentialsFile(info.path);
+      setDroppedCredentialsJson('');
+      setInlineServiceAccountEmail(null);
       applyCredentialsInfo(info, true);
     } catch (err: any) {
       setServiceAccountEmail(null);
       setCredentialsError(err?.message || String(err) || '读取凭据文件失败');
     }
   }, [s.providerCredentialsFileDialogTitle, markDirty, applyCredentialsInfo]);
+
+  const handleDropCredentialsJson = useCallback(
+    (rawJson: string) => {
+      const parsed = parseServiceAccountJson(rawJson);
+      if (!parsed) {
+        setInlineServiceAccountEmail(null);
+        setCredentialsError('无法识别该 JSON 文件：请确认包含 Google 服务账号的 client_email 与 private_key');
+        return;
+      }
+      markDirty();
+      setCredentialsFile('');
+      setServiceAccountEmail(null);
+      setDroppedCredentialsJson(rawJson.trim());
+      setInlineServiceAccountEmail(parsed.clientEmail);
+      setCredentialsError(null);
+      autoFillProjectId(parsed.projectId);
+    },
+    [markDirty, autoFillProjectId]
+  );
+
+  const handleClearCredentials = useCallback(() => {
+    markDirty();
+    setCredentialsFile('');
+    setDroppedCredentialsJson('');
+    setServiceAccountEmail(null);
+    setInlineServiceAccountEmail(null);
+    setCredentialsError(null);
+  }, [markDirty]);
 
   // 预设选择回调
   const handleSelectPreset = useCallback((preset: PresetProviderTemplate) => {
@@ -242,8 +329,9 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     setBaseUrl(preset.default_base_url || '');
     const proto = (preset.protocol as ProviderProtocol) || 'openai_chat_completions';
     setProtocol(proto);
-    if (preset.id === 'vertex_ai' && !gcpLocation.trim()) {
-      setGcpLocation('global');
+    if (preset.id === 'vertex_ai') {
+      if (!gcpLocation.trim()) setGcpLocation('global');
+      setVertexAuthMode('service_account');
     }
 
     // 推荐端点
@@ -255,10 +343,14 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     setCurrentStep('CONFIG_CONNECTION');
   }, [markDirty, gcpLocation]);
 
-  const handleSelectCustom = useCallback(() => {
+  const handleSelectCustom = useCallback((initialName?: string) => {
     markDirty();
     setSelectedPresetId(null);
-    if (!name) setName('自定义服务商');
+    if (initialName && initialName.trim()) {
+      setName(initialName.trim());
+    } else if (!name) {
+      setName('自定义服务商');
+    }
     setCurrentStep('CONFIG_CONNECTION');
   }, [name, markDirty]);
 
@@ -307,14 +399,22 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     setCurrentStep('SELECT_MODELS');
   }, [initialModels, markDirty]);
 
+  const isVertex = isVertexProvider(baseUrl, protocol);
+  const resolvedCredentialsFile =
+    isVertex && vertexAuthMode === 'api_key' ? '' : credentialsFile.trim();
+  const resolvedApiKey =
+    isVertex && vertexAuthMode === 'service_account'
+      ? (resolvedCredentialsFile ? '' : droppedCredentialsJson.trim())
+      : apiKey.trim();
+
   const buildProviderPayload = useCallback(
     (providerName: string, enabled: boolean): Provider => ({
       id: providerId,
       name: providerName,
       protocol,
       base_url: baseUrl.trim(),
-      api_key: apiKey.trim() || undefined,
-      credentials_file: credentialsFile.trim() || undefined,
+      api_key: resolvedApiKey || undefined,
+      credentials_file: resolvedCredentialsFile || undefined,
       gcp_project_id: gcpProjectId.trim() || undefined,
       gcp_location: gcpLocation.trim() || undefined,
       models_endpoint: modelsEndpoint.trim() || undefined,
@@ -330,8 +430,8 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
       providerId,
       protocol,
       baseUrl,
-      apiKey,
-      credentialsFile,
+      resolvedApiKey,
+      resolvedCredentialsFile,
       gcpProjectId,
       gcpLocation,
       modelsEndpoint,
@@ -468,13 +568,23 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
       const preservedModels = Array.from(existingById.values());
       const models = [...discoveredModels, ...preservedModels];
       setFetchedModelConfigs(models);
-      setSelectedModelIds(
-        Array.from(new Set([...selectedModelIds, ...discovered.map((item) => item.id)]))
-      );
-      notify.success(
-        `已从上游拉取 ${discovered.length} 个模型` +
-          (preservedModels.length > 0 ? `，保留 ${preservedModels.length} 个本地模型` : '')
-      );
+      const hasExistingSelection = selectedModelIds.length > 0;
+      const nextSelectedIds = hasExistingSelection
+        ? selectedModelIds.filter((id) => models.some((m) => m.id === id))
+        : discovered.length <= 8
+          ? discovered.map((item) => item.id)
+          : [];
+      setSelectedModelIds(nextSelectedIds);
+      if (!hasExistingSelection && discovered.length > 8) {
+        notify.info(
+          fillTemplate(s.providerModelSelectionHint, { total: discovered.length })
+        );
+      } else {
+        notify.success(
+          `已从上游拉取 ${discovered.length} 个模型` +
+            (preservedModels.length > 0 ? `，保留 ${preservedModels.length} 个本地模型` : '')
+        );
+      }
       markDirty();
       setCurrentStep('SELECT_MODELS');
     } catch (err: any) {
@@ -482,7 +592,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     } finally {
       setIsFetching(false);
     }
-  }, [baseUrl, buildDraftProvider, fetchedModelConfigs, protocol, selectedModelIds, markDirty]);
+  }, [baseUrl, buildDraftProvider, fetchedModelConfigs, protocol, selectedModelIds, s.providerModelSelectionHint, markDirty]);
 
   // Debug：拉取上游模型列表原始报文并交由父级查看（对齐 CMP requestModelCatalogDebug）
   const [isDebugFetching, setIsDebugFetching] = useState(false);
@@ -613,8 +723,8 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
       name !== (initialProvider?.name || '') ||
       baseUrl !== (initialProvider?.base_url || '') ||
       protocol !== initialProvider?.protocol ||
-      apiKey !== (initialProvider?.api_key || '') ||
-      credentialsFile !== (initialProvider?.credentials_file || '') ||
+      resolvedApiKey !== (initialProvider?.api_key || '').trim() ||
+      resolvedCredentialsFile !== (initialProvider?.credentials_file || '').trim() ||
       gcpProjectId !== (initialProvider?.gcp_project_id || '') ||
       gcpLocation !== (initialProvider?.gcp_location || '') ||
       modelsEndpoint !== (initialProvider?.models_endpoint || '') ||
@@ -651,57 +761,73 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
             </h2>
           </div>
 
-          {/* 步骤指示器：小圆数字 + 标签 + 细连接线 */}
-          {!isSingleModelMode && (
-            <div className="flex items-center gap-1.5">
-              {(['SELECT_PRESET', 'CONFIG_CONNECTION', 'SELECT_MODELS'] as const).map((step, index) => {
-                const isActive = currentStep === step;
-                const isPast = ['SELECT_PRESET', 'CONFIG_CONNECTION', 'SELECT_MODELS'].indexOf(currentStep) > index;
-                const labels = ['预设', '连接', '模型'];
-                return (
-                  <React.Fragment key={step}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!isFetching && (isPast || isActive)) {
-                          if (step === 'SELECT_PRESET' && initialProvider) return;
-                          setCurrentStep(step);
-                        }
-                      }}
-                      disabled={isFetching || (!isPast && !isActive)}
-                      className={`flex items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors ${
-                        isPast || isActive ? 'cursor-pointer' : 'cursor-default'
-                      }`}
-                    >
-                      <span
-                        className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${
-                          isActive
-                            ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
-                            : 'bg-slate-200 dark:bg-slate-700 text-[var(--studio-text-muted)]'
+          {/* 步骤指示器：编辑现有服务商仅展示「连接 — 模型」两步，已完成步骤显示对勾 */}
+          {!isSingleModelMode && (() => {
+            const stepItems: { key: ProviderEditStep; label: string }[] = initialProvider
+              ? [
+                  { key: 'CONFIG_CONNECTION', label: '连接' },
+                  { key: 'SELECT_MODELS', label: '模型' },
+                ]
+              : [
+                  { key: 'SELECT_PRESET', label: '预设' },
+                  { key: 'CONFIG_CONNECTION', label: '连接' },
+                  { key: 'SELECT_MODELS', label: '模型' },
+                ];
+            const activeIndex = stepItems.findIndex((item) => item.key === currentStep);
+            return (
+              <div className="flex items-center gap-1.5">
+                {stepItems.map((item, index) => {
+                  const isActive = item.key === currentStep;
+                  const isPast = activeIndex > index;
+                  const clickable = !isFetching && (isPast || isActive);
+                  return (
+                    <React.Fragment key={item.key}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (clickable) setCurrentStep(item.key);
+                        }}
+                        disabled={!clickable}
+                        className={`flex items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors ${
+                          clickable ? 'cursor-pointer hover:bg-slate-100/80 dark:hover:bg-slate-800/60' : 'cursor-default'
                         }`}
                       >
-                        {index + 1}
-                      </span>
-                      <span
-                        className={`text-xs font-medium ${
-                          isActive
-                            ? 'text-[var(--studio-text-accent)] font-semibold'
-                            : isPast
-                              ? 'text-[var(--studio-text-muted)]'
-                              : 'text-[var(--studio-text-muted)]'
-                        }`}
-                      >
-                        {labels[index]}
-                      </span>
-                    </button>
-                    {index < 2 && (
-                      <span className="h-px w-3 bg-slate-200 dark:bg-slate-700" />
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            </div>
-          )}
+                        <span
+                          className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold transition-colors ${
+                            isActive
+                              ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
+                              : isPast
+                                ? 'bg-emerald-500/15 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400'
+                                : 'bg-slate-200 dark:bg-slate-700 text-[var(--studio-text-muted)]'
+                          }`}
+                        >
+                          {isPast ? <Check size={11} strokeWidth={2.75} /> : index + 1}
+                        </span>
+                        <span
+                          className={`text-xs ${
+                            isActive
+                              ? 'font-semibold text-[var(--studio-text-accent)]'
+                              : isPast
+                                ? 'font-medium text-slate-600 dark:text-slate-300'
+                                : 'font-medium text-[var(--studio-text-muted)]'
+                          }`}
+                        >
+                          {item.label}
+                        </span>
+                      </button>
+                      {index < stepItems.length - 1 && (
+                        <span
+                          className={`h-px w-4 transition-colors ${
+                            isPast ? 'bg-emerald-500/40' : 'bg-slate-200 dark:bg-slate-700'
+                          }`}
+                        />
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </div>
+            );
+          })()}
 
           <div className="flex min-w-0 flex-1 justify-end">
             <button
@@ -779,11 +905,25 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
               isFetching={isFetching}
               onBaseUrlBlur={handleBaseUrlBlur}
               onSkipFetch={handleSkipFetch}
+              onSubmit={() => {
+                if (!isFetching && !isSaving && name.trim() && baseUrl.trim()) {
+                  handleFetchModels();
+                }
+              }}
               gcp={{
+                authMode: vertexAuthMode,
+                onAuthModeChange: (mode) => {
+                  setVertexAuthMode(mode);
+                  setFetchError(null);
+                  markDirty();
+                },
                 credentialsFile,
                 onCredentialsFileChange: (val) => {
                   setCredentialsFile(val);
-                  if (!val.trim()) {
+                  if (val.trim()) {
+                    setDroppedCredentialsJson('');
+                    setInlineServiceAccountEmail(null);
+                  } else {
                     setServiceAccountEmail(null);
                     setCredentialsError(null);
                   }
@@ -793,7 +933,10 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                   inspectCredentialsPath(val, true);
                 },
                 onPickCredentialsFile: handlePickCredentialsFile,
+                onDropCredentialsJson: handleDropCredentialsJson,
+                onClearCredentials: handleClearCredentials,
                 serviceAccountEmail,
+                inlineServiceAccountEmail,
                 credentialsError,
                 projectId: gcpProjectId,
                 onProjectIdChange: (val) => {
@@ -857,7 +1000,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
 
         {/* 底部保存与导航控制条（1:1 对齐 CMP ProviderEditorFooter：透明背景、仅顶部分隔线） */}
         <div className="flex h-[58px] shrink-0 items-center justify-between border-t border-slate-200/60 dark:border-slate-800/60 px-[22px]">
-          {/* 左侧：上一步 */}
+          {/* 左侧：错误提示 / 上一步 / Debug 原始响应 */}
           <div className="flex items-center gap-2">
             {saveError ? (
               <span className="text-xs text-rose-600 dark:text-rose-400 font-medium">
@@ -885,11 +1028,22 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                     {s.providerPrevStep}
                   </button>
                 )}
+                {isDebugMode && currentStep !== 'SELECT_PRESET' && (
+                  <button
+                    type="button"
+                    onClick={handleDebugCatalog}
+                    disabled={isFetching || isDebugFetching || isSaving || !name.trim() || !baseUrl.trim()}
+                    className="flex h-[34px] items-center gap-1.5 px-2.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-750 disabled:opacity-40 cursor-pointer transition-colors"
+                  >
+                    {isDebugFetching ? <Loader2 size={13} className="animate-spin" /> : null}
+                    {s.providerViewModelsResponse}
+                  </button>
+                )}
               </>
             )}
           </div>
 
-          {/* 右侧：已选数量 / debug / 跳过 / 取消 / 主按钮 */}
+          {/* 右侧：已选数量 / 跳过或管理已有 / 取消 / 主按钮 */}
           <div className="flex items-center gap-2.5">
             {currentStep === 'SELECT_MODELS' && !isSingleModelMode && (
               <span className="text-xs text-[var(--studio-text-muted)]">
@@ -899,18 +1053,6 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
               </span>
             )}
 
-            {isDebugMode && currentStep !== 'SELECT_PRESET' && (
-              <button
-                type="button"
-                onClick={handleDebugCatalog}
-                disabled={isFetching || isDebugFetching || isSaving || !name.trim() || !baseUrl.trim()}
-                className="flex h-[38px] items-center gap-1.5 px-3 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-750 disabled:opacity-40 cursor-pointer transition-colors"
-              >
-                {isDebugFetching ? <Loader2 size={14} className="animate-spin" /> : null}
-                {s.providerViewModelsResponse}
-              </button>
-            )}
-
             {currentStep === 'CONFIG_CONNECTION' && (
               <button
                 type="button"
@@ -918,7 +1060,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                 disabled={isFetching || isSaving || !name.trim() || !baseUrl.trim()}
                 className="h-[38px] px-4 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-750 disabled:opacity-40 cursor-pointer transition-colors"
               >
-                {s.providerSkipFetchManualAdd}
+                {initialModels.length > 0 ? s.providerStepManageExistingModels : s.providerSkipFetchManualAdd}
               </button>
             )}
 

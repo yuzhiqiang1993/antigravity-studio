@@ -8,6 +8,7 @@ import {
   Trash2,
   Pencil,
   Check,
+  X,
 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
@@ -71,6 +72,7 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
   const [query, setQuery] = useState('');
   const [filterTab, setFilterTab] = useState<ModelSelectionFilter>('ALL');
   const [showAddDialog, setShowAddDialog] = useState(false);
+  const [addDialogInitialId, setAddDialogInitialId] = useState('');
   const [batchContextOpen, setBatchContextOpen] = useState(false);
   const [batchOutputOpen, setBatchOutputOpen] = useState(false);
   const [customBatchTarget, setCustomBatchTarget] = useState<'context' | 'output' | null>(null);
@@ -204,7 +206,7 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <div
-              className="flex h-8 w-[200px] items-center gap-2 rounded-lg border px-2.5"
+              className="flex h-8 w-[220px] items-center gap-1.5 rounded-lg border px-2.5"
               style={{
                 backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
                 borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
@@ -218,6 +220,17 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
                 className="min-w-0 flex-1 bg-transparent text-[12px] outline-none"
                 style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
               />
+              {query.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  title={s.commonClear}
+                  aria-label={s.commonClear}
+                  className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-black/5 hover:text-slate-600 dark:hover:bg-white/10 dark:hover:text-slate-200"
+                >
+                  <X size={12} />
+                </button>
+              )}
             </div>
 
             <StudioSegmented<ModelSelectionFilter>
@@ -255,7 +268,10 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
 
             <button
               type="button"
-              onClick={() => setShowAddDialog(true)}
+              onClick={() => {
+                setAddDialogInitialId('');
+                setShowAddDialog(true);
+              }}
               className="inline-flex h-[30px] cursor-pointer items-center gap-1 rounded-lg px-2.5 text-[12px] font-semibold transition-all hover:brightness-[1.05] active:scale-[0.98]"
               style={{
                 backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
@@ -266,6 +282,22 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
               <span>{s.providerAddNewModel}</span>
             </button>
           </div>
+        </div>
+      )}
+
+      {/* 大量模型未预选时给出轻量提示 */}
+      {!isSingleModelMode && fetchedModelConfigs.length > 8 && selectedModelIds.length === 0 && (
+        <div
+          className="flex w-full items-center gap-2 rounded-lg border px-3 py-1.5"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, transparent)',
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 25%, transparent)',
+          }}
+        >
+          <Info size={15} className="shrink-0" style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
+          <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+            {fillTemplate(s.providerModelSelectionHint, { total: fetchedModelConfigs.length })}
+          </span>
         </div>
       )}
 
@@ -422,19 +454,40 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
                 ? s.providerNoModelsEmpty
                 : s.providerNoModelsEmptyPrompt}
           </span>
-          {fetchedModelConfigs.length === 0 && (
+          {query.trim() !== '' && filterTab === 'ALL' ? (
             <button
               type="button"
-              onClick={() => setShowAddDialog(true)}
-              className="mt-1 inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[12px] font-semibold transition-all hover:brightness-[1.05] active:scale-[0.98]"
+              onClick={() => {
+                setAddDialogInitialId(query.trim());
+                setShowAddDialog(true);
+              }}
+              className="mt-1 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-[12px] font-semibold transition-colors hover:bg-black/5 dark:hover:bg-white/10"
               style={{
-                backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-                color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+                borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+                color: 'var(--md-sys-color-primary, #0284C7)',
               }}
             >
-              <Plus size={16} />
-              <span>{s.providerAddNewModel}</span>
+              <Plus size={15} />
+              <span>{fillTemplate(s.providerManualAddWithQuery, { query: query.trim() })}</span>
             </button>
+          ) : (
+            fetchedModelConfigs.length === 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAddDialogInitialId('');
+                  setShowAddDialog(true);
+                }}
+                className="mt-1 inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[12px] font-semibold transition-all hover:brightness-[1.05] active:scale-[0.98]"
+                style={{
+                  backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
+                  color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+                }}
+              >
+                <Plus size={16} />
+                <span>{s.providerAddNewModel}</span>
+              </button>
+            )
           )}
         </div>
       ) : (
@@ -466,6 +519,7 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
       {showAddDialog && (
         <ManualAddModelDialog
           existingIds={fetchedModelConfigs.map((model) => model.id)}
+          initialId={addDialogInitialId}
           defaultVendor={defaultVendor}
           onDismiss={() => setShowAddDialog(false)}
           onConfirm={(id, name, vendor) => {
@@ -1087,12 +1141,13 @@ const CustomTokenInputDialog: React.FC<{
 /** 手动添加模型弹窗（对齐 CMP `ManualAddModelDialog`，厂商名称支持从上一阶段预填）。 */
 const ManualAddModelDialog: React.FC<{
   existingIds: string[];
+  initialId?: string;
   defaultVendor?: string;
   onDismiss: () => void;
   onConfirm: (id: string, name: string, vendor: string) => void;
-}> = ({ existingIds, defaultVendor, onDismiss, onConfirm }) => {
+}> = ({ existingIds, initialId, defaultVendor, onDismiss, onConfirm }) => {
   const { s } = useTranslation();
-  const [inputId, setInputId] = useState('');
+  const [inputId, setInputId] = useState(initialId ?? '');
   const [inputName, setInputName] = useState('');
   const [inputVendor, setInputVendor] = useState(defaultVendor ?? '');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -1108,6 +1163,13 @@ const ManualAddModelDialog: React.FC<{
       return;
     }
     onConfirm(trimmedId, inputName.trim(), inputVendor.trim());
+  };
+
+  const handleEnterSubmit = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter' && inputId.trim() !== '') {
+      event.preventDefault();
+      trySubmit();
+    }
   };
 
   const fieldClass =
@@ -1146,10 +1208,12 @@ const ManualAddModelDialog: React.FC<{
         </span>
         <input
           value={inputId}
+          autoFocus
           onChange={(event) => {
             setInputId(event.target.value);
             if (errorMessage !== null) setErrorMessage(null);
           }}
+          onKeyDown={handleEnterSubmit}
           placeholder={s.providerModelIdPlaceholder}
           className={fieldClass}
           style={{
@@ -1167,6 +1231,7 @@ const ManualAddModelDialog: React.FC<{
         <input
           value={inputName}
           onChange={(event) => setInputName(event.target.value)}
+          onKeyDown={handleEnterSubmit}
           placeholder={s.providerModelNamePlaceholder}
           className={fieldClass}
           style={{
@@ -1184,6 +1249,7 @@ const ManualAddModelDialog: React.FC<{
         <input
           value={inputVendor}
           onChange={(event) => setInputVendor(event.target.value)}
+          onKeyDown={handleEnterSubmit}
           placeholder={s.providerModelVendorPlaceholder}
           className={fieldClass}
           style={{
