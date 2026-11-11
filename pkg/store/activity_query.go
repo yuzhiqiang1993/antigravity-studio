@@ -107,10 +107,33 @@ func (s *ActivityStore) GetSummary() (totalRequests int64, totalTokens int64, er
 	return
 }
 
+// SessionTokenStats 会话级 Token 聚合与最新上下文快照
+type SessionTokenStats struct {
+	TotalTokens   int64
+	ContextTokens int64
+	LastModelID   string
+}
+
 // SumTokensBySession 按 session_id 聚合真实 Token 消耗。
 //
 // 供会话列表展示真实用量，替代「按步数推算」的伪数据；无记录的会话不出现在结果中。
 func (s *ActivityStore) SumTokensBySession() (map[string]int64, error) {
+	stats, err := s.QuerySessionTokenStats()
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[string]int64, len(stats))
+	for id, st := range stats {
+		result[id] = st.TotalTokens
+	}
+	return result, nil
+}
+
+// QuerySessionTokenStats 按 session_id 汇总累计 Token 并提取该会话最新一轮有效主对话请求的上下文水位。
+//
+// 上下文水位排除子代理 (is_subagent=1) 与辅助任务 (title_generation/web_search/terminal_classifier/compression_task)，
+// 避免生成会话标题等百级 Token 的后台请求冲掉真实长对话上下文。
+func (s *ActivityStore) QuerySessionTokenStats() (map[string]SessionTokenStats, error) {
 	rows, err := s.db.Query(`
 		SELECT session_id, coalesce(sum(total_tokens), 0)
 		FROM activity_logs
@@ -121,16 +144,52 @@ func (s *ActivityStore) SumTokensBySession() (map[string]int64, error) {
 	}
 	defer rows.Close()
 
-	result := make(map[string]int64)
+	result := make(map[string]SessionTokenStats)
 	for rows.Next() {
 		var sessionID string
 		var tokens int64
 		if err := rows.Scan(&sessionID, &tokens); err != nil {
 			return nil, err
 		}
-		result[sessionID] = tokens
+		result[sessionID] = SessionTokenStats{TotalTokens: tokens}
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	ctxRows, err := s.db.Query(`
+		SELECT session_id,
+		       coalesce(input_tokens, 0) + coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0) + coalesce(output_tokens, 0) AS ctx_tokens,
+		       coalesce(model_id, '')
+		FROM activity_logs
+		WHERE session_id IS NOT NULL AND session_id <> ''
+		  AND status_code >= 200 AND status_code < 400
+		  AND is_subagent = 0
+		  AND coalesce(lower(compression_state), '') NOT IN ('title_generation', 'web_search', 'terminal_classifier', 'compression_task')
+		  AND (coalesce(input_tokens, 0) + coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0) + coalesce(output_tokens, 0)) > 0
+		ORDER BY timestamp DESC, rowid DESC`)
+	if err != nil {
+		return result, nil
+	}
+	defer ctxRows.Close()
+
+	seen := make(map[string]bool, len(result))
+	for ctxRows.Next() {
+		var sessionID, modelID string
+		var ctxTokens int64
+		if err := ctxRows.Scan(&sessionID, &ctxTokens, &modelID); err != nil {
+			continue
+		}
+		if seen[sessionID] {
+			continue
+		}
+		seen[sessionID] = true
+		entry := result[sessionID]
+		entry.ContextTokens = ctxTokens
+		entry.LastModelID = modelID
+		result[sessionID] = entry
+	}
+	return result, nil
 }
 
 // QueryLogs 条件分页查询日志（完整 45 列）

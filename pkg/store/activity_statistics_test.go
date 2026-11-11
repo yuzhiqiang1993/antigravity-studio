@@ -251,3 +251,78 @@ func TestGetModelLatencyOverviewMatchesOverallStatistics(t *testing.T) {
 		t.Errorf("mod2 avg duration = %d, want 3000", mod2.AverageDurationMs)
 	}
 }
+
+func TestQuerySessionTokenStats(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	writer, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatalf("open activity store: %v", err)
+	}
+	intPtr := func(value int) *int { return &value }
+	sid := "sess-ctx-test"
+	modelMain := "gemini-4-argon-medium"
+	modelAux := "gemini-2.5-flash"
+	compNone := "none"
+	compTitle := "title_generation"
+
+	entries := []*model.ActivityLog{
+		{
+			ID: "turn-1", Timestamp: 1000, SessionID: &sid,
+			Method: "POST", Path: "/v1internal:streamGenerateContent", StatusCode: 200,
+			ModelID: &modelMain, CompressionState: &compNone,
+			InputTokens: intPtr(1000), CacheReadTokens: intPtr(4000), OutputTokens: intPtr(500),
+			ReasoningTokens: intPtr(300), TotalTokens: intPtr(5800),
+		},
+		{
+			ID: "turn-2-main", Timestamp: 2000, SessionID: &sid,
+			Method: "POST", Path: "/v1internal:streamGenerateContent", StatusCode: 200,
+			ModelID: &modelMain, CompressionState: &compNone,
+			InputTokens: intPtr(2000), CacheReadTokens: intPtr(70000), CacheWriteTokens: intPtr(500),
+			OutputTokens: intPtr(700), ReasoningTokens: intPtr(1200), TotalTokens: intPtr(74400),
+		},
+		{
+			ID: "turn-3-subagent", Timestamp: 3000, SessionID: &sid,
+			Method: "POST", Path: "/v1internal:streamGenerateContent", StatusCode: 200,
+			ModelID: &modelAux, IsSubagent: true, CompressionState: &compNone,
+			InputTokens: intPtr(500), OutputTokens: intPtr(200), TotalTokens: intPtr(700),
+		},
+		{
+			ID: "turn-4-title", Timestamp: 4000, SessionID: &sid,
+			Method: "POST", Path: "/v1internal:generateContent", StatusCode: 200,
+			ModelID: &modelAux, CompressionState: &compTitle,
+			InputTokens: intPtr(300), OutputTokens: intPtr(20), TotalTokens: intPtr(320),
+		},
+	}
+	for _, item := range entries {
+		writer.Enqueue(item, nil)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("flush activity store: %v", err)
+	}
+
+	reader, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatalf("reopen activity store: %v", err)
+	}
+	defer reader.Close()
+
+	stats, err := reader.QuerySessionTokenStats()
+	if err != nil {
+		t.Fatalf("QuerySessionTokenStats: %v", err)
+	}
+	got, ok := stats[sid]
+	if !ok {
+		t.Fatalf("missing session stats for %s", sid)
+	}
+	// TotalTokens 包含全部 4 次请求: 5800 + 74400 + 700 + 320 = 81220
+	if got.TotalTokens != 81220 {
+		t.Fatalf("TotalTokens = %d, want 81220", got.TotalTokens)
+	}
+	// ContextTokens 取最新主对话 turn-2-main 的 input(2000)+cache_read(70000)+cache_write(500)+output(700) = 73200（排除思考 1200、子代理与标题生成）
+	if got.ContextTokens != 73200 {
+		t.Fatalf("ContextTokens = %d, want 73200", got.ContextTokens)
+	}
+	if got.LastModelID != modelMain {
+		t.Fatalf("LastModelID = %q, want %q", got.LastModelID, modelMain)
+	}
+}
