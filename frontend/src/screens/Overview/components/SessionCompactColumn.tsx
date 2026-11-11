@@ -18,6 +18,8 @@ import {
   type TopologyMotionScheduler,
 } from './TopologyCardMotion';
 import { TopologyPin } from './TopologyPin';
+import { ContextUsageIndicator } from '../../../components/ContextUsageIndicator';
+import { resolveModelContextWindow } from '../../../utils/modelContextWindow';
 
 interface SessionCompactColumnProps {
   /** 已按稳定顺序排列的目标卡片 */
@@ -283,10 +285,23 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
   const clientLabel = card.clientSourceNames.join(', ');
   // 会话已用耗时统一保留两位小数展示，原始 token 数不做千分位
   const elapsedLabel = `${card.elapsedSeconds.toFixed(2)}s`;
-  const subInfoText =
-    card.tokenCount !== null && card.tokenCount > 0
-      ? `${elapsedLabel} · ${card.tokenCount} tokens`
-      : elapsedLabel;
+  const subParts = [elapsedLabel];
+  if (card.contextTokens != null && card.contextTokens > 0) {
+    const ctxText =
+      card.contextTokens < 1000
+        ? `${card.contextTokens}`
+        : card.contextTokens < 1_000_000
+          ? `${(card.contextTokens / 1000).toFixed(1).replace(/\.0$/, '')}k`
+          : `${(card.contextTokens / 1_000_000).toFixed(2)}M`;
+    subParts.push(`Ctx ${ctxText}`);
+  }
+  if (card.tokensPerSecond != null && card.tokensPerSecond > 0) {
+    subParts.push(`${Math.round(card.tokensPerSecond)} tok/s`);
+  }
+  if (card.tokenCount !== null && card.tokenCount > 0) {
+    subParts.push(`${card.tokenCount} tokens`);
+  }
+  const subInfoText = subParts.join(' · ');
 
   return (
     <div
@@ -389,12 +404,19 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
                   )}
                 </div>
 
-                <span
-                  className="ml-2 shrink-0 font-mono text-[11px] font-medium tabular-nums text-right text-slate-600 dark:text-slate-300"
-                  style={{ minWidth: `${Math.max(5, Math.ceil(subInfoText.length / 4) * 4)}ch` }}
-                >
-                  {subInfoText}
-                </span>
+                <div className="ml-2 shrink-0 flex items-center gap-1.5 font-mono text-[11px] font-medium tabular-nums text-right text-slate-600 dark:text-slate-300">
+                  {card.contextTokens != null && card.contextTokens > 0 && (
+                    <ContextUsageIndicator
+                      contextTokens={card.contextTokens}
+                      contextLimit={resolveModelContextWindow(card.modelName)}
+                      breakdown={card.contextBreakdown}
+                      size="xs"
+                    />
+                  )}
+                  <span style={{ minWidth: `${Math.max(5, Math.ceil(subInfoText.length / 4) * 4)}ch` }}>
+                    {subInfoText}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
