@@ -109,13 +109,23 @@ export function activityTotalTokens(log: ActivityTokenFields): number | null {
   return parts.length ? parts.reduce((sum, value) => sum + value, 0) : null;
 }
 
+export function activityContextTokens(log: ActivityTokenFields): number | null {
+  const parts = [log.input_tokens, log.cache_read_tokens, log.cache_write_tokens]
+    .filter((value): value is number => value != null && Number.isFinite(value) && value >= 0);
+  if (!parts.length) return null;
+  const sum = parts.reduce((acc, value) => acc + value, 0);
+  return sum > 0 ? sum : null;
+}
+
 export function activityTokenLabel(total: number): string {
   return total < 1000 ? String(total) : `${Math.round(total / 100) / 10}k`;
 }
 
 export function activityTokenTooltip(log: ActivityTokenFields, total: number, en = false): string {
   const value = (count: number | null) => count == null || count < 0 ? '—' : count.toLocaleString('en-US');
+  const ctx = activityContextTokens(log);
   const items = [
+    ...(ctx != null ? [`${en ? 'Context (Ctx)' : '上下文 (Ctx)'}: ${value(ctx)}`] : []),
     `${en ? 'Input' : '输入'}: ${value(log.input_tokens)}`,
     `${en ? 'Output' : '输出'}: ${value(log.output_tokens)}`,
     `${en ? 'Reasoning' : '思考'}: ${value(log.reasoning_tokens)}`,

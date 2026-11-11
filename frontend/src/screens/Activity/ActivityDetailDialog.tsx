@@ -19,7 +19,10 @@ import { StatusBadge, type StatusBadgeVariant } from '../../components/StatusBad
 import { useModelStore } from '../../stores/useModelStore';
 import { identityDisplayName, parseModelIdentity } from '../Overview/types';
 import { displayActivityEmail, maskActivityTextEmails } from './displayPrivacy';
-import { activityCost, activityGenerationTps, activityThroughputTps, activityTotalTokens } from './activityRow';
+import { activityContextTokens, activityCost, activityGenerationTps, activityThroughputTps, activityTotalTokens } from './activityRow';
+import { formatCompactTokens, resolveModelContextWindow } from '../../utils/modelContextWindow';
+import { ContextUsageCardBody } from '../../components/ContextUsageIndicator';
+import { parseContextBreakdownFromMetadata, resolveContextUsage } from '../../utils/contextBreakdown';
 import { useTranslation } from '../../i18n';
 import {
   classifyAgentAction,
@@ -428,6 +431,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   const { s, language } = useTranslation();
   // 调试明细（Headers / 报文）只在开发者模式下展示；关闭时连空态一起隐藏。
   const isDebugMode = useModelStore((state) => Boolean(state.config?.developer_mode));
+  const appConfig = useModelStore((state) => state.config);
   const en = language === 'en-US';
   const label = (key: string, fallback: string) => (s as any)[key] || fallback;
 
@@ -478,6 +482,20 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   // ===== 成本 / Token =====
   const cost = activityCost(log, en);
   const displayTotalTokens = activityTotalTokens(log);
+  const displayContextTokens = activityContextTokens(log);
+  const modelContextWindow = resolveModelContextWindow(
+    log.model_id,
+    appConfig,
+  );
+  const contextUsagePercent =
+    displayContextTokens != null && modelContextWindow != null && modelContextWindow > 0
+      ? (displayContextTokens / modelContextWindow) * 100
+      : null;
+  const savedBreakdown = parseContextBreakdownFromMetadata(log.extra_metadata_json);
+  const resolvedContextUsage =
+    displayContextTokens != null && displayContextTokens > 0
+      ? resolveContextUsage(displayContextTokens, modelContextWindow, savedBreakdown)
+      : null;
   const hasTokenInfo =
     displayTotalTokens != null ||
     log.input_tokens != null ||
@@ -1010,17 +1028,29 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
       {hasTokenInfo && (
         <SectionCard title={label('activityDetailTokenSection', 'Token 消耗明细')}>
           <div className="grid grid-cols-3 gap-2">
+            {displayContextTokens != null && (
+              <MetricTile
+                label={label('activityDetailContextTokens', '上下文 (Ctx)')}
+                value={
+                  contextUsagePercent != null && modelContextWindow != null
+                    ? `${formatTokens(displayContextTokens)} (${contextUsagePercent.toFixed(1)}% / ${formatCompactTokens(modelContextWindow)})`
+                    : formatTokens(displayContextTokens)
+                }
+                emphasis
+              />
+            )}
             <MetricTile label={label('activityDetailPromptTokens', '输入 (Prompt)')} value={formatTokens(log.input_tokens)} />
             <MetricTile
               label={label('activityDetailCompletionTokens', '输出 (Completion)')}
               value={formatTokens(log.output_tokens)}
             />
-            <MetricTile
-              label={label('activityDetailTotalTokens', '总计 (Total)')}
-              value={formatTokens(displayTotalTokens)}
-              emphasis
-            />
+              <MetricTile label={label('activityDetailTotalTokens', '总计 (Total)')} value={formatTokens(displayTotalTokens)} emphasis={displayContextTokens == null} />
           </div>
+          {resolvedContextUsage && (
+            <div className="mt-2 pt-3 border-t border-slate-200/70 dark:border-slate-800/70">
+              <ContextUsageCardBody usage={resolvedContextUsage} embedded />
+            </div>
+          )}
           {(log.reasoning_tokens != null ||
             log.cache_read_tokens != null ||
             log.cache_write_tokens != null ||

@@ -5,6 +5,8 @@
  * 与 `core/model/.../session/SessionSummary.kt`。
  */
 
+import type { ContextBreakdown } from '../../mygo';
+
 /** 会话来源类型（1:1 对齐 CMP `SessionSourceType`）。 */
 export type SessionSourceType =
   | 'IDE'
@@ -28,6 +30,12 @@ export interface SessionSummary {
   stepCount: number;
   /** 会话累计 Token 消耗 */
   totalTokens?: number;
+  /** 会话当前上下文大小（最新一轮主对话 Input + CacheRead + CacheWrite + Output Tokens） */
+  contextTokens?: number;
+  /** 会话最新上下文分类拆解 */
+  contextBreakdown?: ContextBreakdown | null;
+  /** 会话最近使用的主模型 ID */
+  lastModelId?: string;
   /** 会话总大小（字节） */
   sizeBytes: number;
   /** 最后修改时间（epoch 毫秒） */
