@@ -18,22 +18,21 @@ import (
 // 1:1 对齐 Kotlin 原版 `proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/network/ConnectionTester.kt`。
 
 // TestProviderModel 真实探测自定义 Provider 模型连通性与延迟。
-// joinProviderPath 拼接版本化端点，避免 Base URL 已含 /v1 时出现 /v1/v1 双前缀。
-//
-// 例：base=https://api.openai.com/v1 → .../v1/chat/completions
-//
-//	base=https://gateway.example.com  → .../v1/chat/completions
+// joinProviderPath 拼接版本化端点，避免 Base URL 已含版本段（如 /v1、/v1/publishers/google、/v4）时出现双前缀。
 func joinProviderPath(baseURL, versionedPath, plainPath string) string {
 	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	for _, suffix := range []string{"/v1", "/v1beta", "/v1alpha", "/v1alpha1"} {
-		if strings.HasSuffix(base, suffix) {
-			return base + plainPath
-		}
+	if HasAPIVersionSegment(base) {
+		return base + plainPath
 	}
 	return base + versionedPath
 }
 
 func TestProviderModel(ctx context.Context, provider model.Provider, modelID string) *model.ModelTestResult {
+	return TestProviderModelWithClient(ctx, provider, modelID, nil)
+}
+
+// TestProviderModelWithClient 使用指定 HTTP 客户端（如全局出站代理客户端）探测自定义 Provider 模型连通性。
+func TestProviderModelWithClient(ctx context.Context, provider model.Provider, modelID string, baseClient *http.Client) *model.ModelTestResult {
 	start := time.Now()
 
 	timeoutMs := provider.RequestTimeoutMs
@@ -45,13 +44,18 @@ func TestProviderModel(ctx context.Context, provider model.Provider, modelID str
 	}
 	timeout := time.Duration(timeoutMs) * time.Millisecond
 
-	client := &http.Client{
-		Timeout: timeout,
-		Transport: &http.Transport{
-			Proxy:                 http.ProxyFromEnvironment,
-			ResponseHeaderTimeout: timeout,
-			TLSHandshakeTimeout:   10 * time.Second,
-		},
+	var client *http.Client
+	if baseClient != nil {
+		client = withTimeoutClient(baseClient, timeout)
+	} else {
+		client = &http.Client{
+			Timeout: timeout,
+			Transport: &http.Transport{
+				Proxy:                 http.ProxyFromEnvironment,
+				ResponseHeaderTimeout: timeout,
+				TLSHandshakeTimeout:   10 * time.Second,
+			},
+		}
 	}
 
 	baseURL := strings.TrimRight(strings.TrimSpace(provider.BaseURL), "/")
@@ -106,7 +110,7 @@ func TestProviderModel(ctx context.Context, provider model.Provider, modelID str
 			}
 			payload := map[string]any{
 				"contents": []map[string]any{
-					{"parts": []map[string]string{{"text": "Reply with OK."}}},
+					{"role": "user", "parts": []map[string]string{{"text": "Reply with OK."}}},
 				},
 				"generationConfig": map[string]any{
 					"maxOutputTokens": 8,
@@ -151,11 +155,7 @@ func TestProviderModel(ctx context.Context, provider model.Provider, modelID str
 	} else {
 		// 仅探测服务商可达性
 		reqMethod = http.MethodGet
-		if provider.ModelsEndpoint != nil && strings.TrimSpace(*provider.ModelsEndpoint) != "" {
-			reqURL = *provider.ModelsEndpoint
-		} else {
-			reqURL = baseURL + "/models"
-		}
+		reqURL = ResolveModelsEndpoint(provider)
 		if provider.APIKey != nil && *provider.APIKey != "" {
 			if provider.Protocol == model.ProtocolAnthropicMessages {
 				headers["x-api-key"] = *provider.APIKey
@@ -176,6 +176,20 @@ func TestProviderModel(ctx context.Context, provider model.Provider, modelID str
 		headers[k] = v
 	}
 
+	// 服务账号 JSON 鉴权：换取 access token，并补全 Vertex 项目级地址
+	reqURL, googleToken, err := ResolveGoogleServiceAccountAuth(ctx, client, provider, reqURL)
+	if err != nil {
+		return &model.ModelTestResult{
+			BindingID: modelID,
+			Status:    "error",
+			LatencyMs: time.Since(start).Milliseconds(),
+			Error:     err.Error(),
+		}
+	}
+	if modelID == "" {
+		reqURL = vertexPublisherModelsEndpoint(reqURL)
+	}
+
 	httpReq, err := http.NewRequestWithContext(ctx, reqMethod, reqURL, bytes.NewReader(reqBody))
 	if err != nil {
 		return &model.ModelTestResult{
@@ -189,6 +203,7 @@ func TestProviderModel(ctx context.Context, provider model.Provider, modelID str
 	for k, v := range headers {
 		httpReq.Header.Set(k, v)
 	}
+	ApplyGoogleBearer(httpReq.Header, provider, googleToken)
 
 	resp, err := client.Do(httpReq)
 	latency := time.Since(start).Milliseconds()

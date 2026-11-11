@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
@@ -55,14 +56,22 @@ func (s *StudioService) reconcileCustomRuntimeModelIDs() {
 	})
 }
 
+// providerHTTPClient 返回复用全局出站代理策略的 HTTP 客户端；未注入 Registry 时回退 nil（使用默认客户端）。
+func (s *StudioService) providerHTTPClient() *http.Client {
+	if s.clientRegistry == nil {
+		return nil
+	}
+	return &http.Client{Transport: s.clientRegistry.GlobalTransport()}
+}
+
 // TestProviderModelInline 用「尚未保存」的供应商配置测试单个模型。
 //
 // 供「添加供应商」向导使用：此时 Provider 还没落库，无法按 ID 查找，
-// 因此直接接受内联配置并复用 network.TestProviderModel 的真实探测。
+// 因此直接接受内联配置并复用 network.TestProviderModelWithClient 的真实探测。
 func (s *StudioService) TestProviderModelInline(provider model.Provider, modelID string) *model.ModelTestResult {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
-	return network.TestProviderModel(ctx, provider, modelID)
+	return network.TestProviderModelWithClient(ctx, provider, modelID, s.providerHTTPClient())
 }
 
 // FetchProviderModels 探测供应商真实模型列表（只读探测，不写入配置）。
@@ -72,7 +81,7 @@ func (s *StudioService) TestProviderModelInline(provider model.Provider, modelID
 func (s *StudioService) FetchProviderModels(provider model.Provider) model.ProviderModelCatalogResult {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	return network.FetchProviderModels(ctx, provider)
+	return network.FetchProviderModelsWithClient(ctx, provider, s.providerHTTPClient())
 }
 
 // =========================================================================
@@ -209,7 +218,7 @@ func (s *StudioService) SeedOfficialCatalogForTest(rawBody string) error {
 	return s.catalogProbe.SetRawCatalog(rawBody, nil)
 }
 
-// GetModelPresets 获取受支持的全部 35 个服务商模型预设模板（1:1 对齐 Kotlin ProviderPresets.kt）
+// GetModelPresets 获取受支持的服务商模型预设模板（1:1 对齐 Kotlin ProviderPresets.kt）
 func (s *StudioService) GetModelPresets() []model.ModelPreset {
 	var list []model.ModelPreset
 	for _, p := range model.AllProviderPresets {
@@ -224,9 +233,39 @@ func (s *StudioService) GetModelPresets() []model.ModelPreset {
 	return list
 }
 
-// GetProviderPresets 获取详细的 35 个服务商全元数据模板（含协议、基地址与标签）
+// GetProviderPresets 获取详细的服务商全元数据模板（含协议、基地址与标签）
 func (s *StudioService) GetProviderPresets() []model.ProviderPresetTemplate {
 	return model.AllProviderPresets
+}
+
+// SelectGoogleCredentialsFile 打开系统文件选择器选取 Google 服务账号凭据文件并校验；
+// 返回路径与项目 ID、服务账号邮箱等非敏感摘要，取消选择时返回 nil。
+func (s *StudioService) SelectGoogleCredentialsFile(title string) (*model.GoogleCredentialsFileInfo, error) {
+	s.mu.RLock()
+	win := s.mainWindow
+	s.mu.RUnlock()
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Parent:  win,
+		Title:   title,
+		Filters: []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}},
+	})
+	if err != nil || len(paths) == 0 || paths[0] == "" {
+		return nil, err
+	}
+	return s.InspectGoogleCredentialsFile(paths[0])
+}
+
+// InspectGoogleCredentialsFile 校验指定路径的服务账号凭据文件并返回非敏感摘要（不含私钥）。
+func (s *StudioService) InspectGoogleCredentialsFile(path string) (*model.GoogleCredentialsFileInfo, error) {
+	account, err := network.LoadGoogleCredentialsFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return &model.GoogleCredentialsFileInfo{
+		Path:        strings.TrimSpace(path),
+		ProjectID:   account.ProjectID,
+		ClientEmail: account.ClientEmail,
+	}, nil
 }
 
 // SaveProviderConfig 保存或更新用户自定义 Provider 配置至 config.v2.json
@@ -709,7 +748,7 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 		if b.BindingID == modelID || b.ProviderModelID == modelID {
 			for _, p := range cfg.Providers {
 				if p.ID == b.ProviderConfigID {
-					res := network.TestProviderModel(ctx, p, b.ProviderModelID)
+					res := network.TestProviderModelWithClient(ctx, p, b.ProviderModelID, s.providerHTTPClient())
 					res.BindingID = b.BindingID
 					return res, nil
 				}
@@ -720,7 +759,7 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 	// 2. 若指定了 Provider 自身 ID（未选定具体模型），直接测试服务商端点健康
 	for _, p := range cfg.Providers {
 		if p.ID == modelID {
-			res := network.TestProviderModel(ctx, p, "")
+			res := network.TestProviderModelWithClient(ctx, p, "", s.providerHTTPClient())
 			res.BindingID = modelID
 			return res, nil
 		}

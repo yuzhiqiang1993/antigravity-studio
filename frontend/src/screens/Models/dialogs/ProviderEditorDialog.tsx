@@ -105,6 +105,12 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
   );
   const [baseUrl, setBaseUrl] = useState<string>(initialProvider?.base_url || '');
   const [apiKey, setApiKey] = useState<string>(initialProvider?.api_key || '');
+  const [credentialsFile, setCredentialsFile] = useState<string>(initialProvider?.credentials_file || '');
+  const [gcpProjectId, setGcpProjectId] = useState<string>(initialProvider?.gcp_project_id || '');
+  const [gcpLocation, setGcpLocation] = useState<string>(initialProvider?.gcp_location || '');
+  const [serviceAccountEmail, setServiceAccountEmail] = useState<string | null>(null);
+  const [credentialsError, setCredentialsError] = useState<string | null>(null);
+  const autoFilledProjectRef = useRef<string>('');
   const [modelsEndpoint, setModelsEndpoint] = useState<string>(initialProvider?.models_endpoint || '');
   const [generateEndpoint, setGenerateEndpoint] = useState<string>(initialProvider?.generate_endpoint || '');
   // 上次自动填充的端点：Base URL 改变后旧推荐值无法再由新地址反推，需单独记住
@@ -170,6 +176,64 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
       });
   }, []);
 
+  // 检验并提取服务账号凭据文件摘要（不含私钥）
+  const applyCredentialsInfo = useCallback(
+    (info: { path?: string; project_id?: string; client_email?: string } | null, autoFillProject: boolean) => {
+      if (!info) return;
+      setServiceAccountEmail(info.client_email || null);
+      setCredentialsError(null);
+      if (autoFillProject && info.project_id) {
+        setGcpProjectId((prev) => {
+          const trimmed = prev.trim();
+          if (trimmed === '' || trimmed === autoFilledProjectRef.current) {
+            autoFilledProjectRef.current = info.project_id!;
+            return info.project_id!;
+          }
+          return prev;
+        });
+      }
+    },
+    []
+  );
+
+  const inspectCredentialsPath = useCallback(
+    async (rawPath: string, autoFillProject: boolean) => {
+      const trimmed = rawPath.trim();
+      if (!trimmed) {
+        setServiceAccountEmail(null);
+        setCredentialsError(null);
+        return;
+      }
+      try {
+        const info = await StudioApi.inspectGoogleCredentialsFile(trimmed);
+        applyCredentialsInfo(info, autoFillProject);
+      } catch (err: any) {
+        setServiceAccountEmail(null);
+        setCredentialsError(err?.message || String(err) || '凭据文件无效');
+      }
+    },
+    [applyCredentialsInfo]
+  );
+
+  useEffect(() => {
+    if (initialProvider?.credentials_file) {
+      inspectCredentialsPath(initialProvider.credentials_file, false);
+    }
+  }, [initialProvider?.credentials_file, inspectCredentialsPath]);
+
+  const handlePickCredentialsFile = useCallback(async () => {
+    try {
+      const info = await StudioApi.selectGoogleCredentialsFile(s.providerCredentialsFileDialogTitle);
+      if (!info) return;
+      markDirty();
+      setCredentialsFile(info.path);
+      applyCredentialsInfo(info, true);
+    } catch (err: any) {
+      setServiceAccountEmail(null);
+      setCredentialsError(err?.message || String(err) || '读取凭据文件失败');
+    }
+  }, [s.providerCredentialsFileDialogTitle, markDirty, applyCredentialsInfo]);
+
   // 预设选择回调
   const handleSelectPreset = useCallback((preset: PresetProviderTemplate) => {
     markDirty();
@@ -178,6 +242,9 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     setBaseUrl(preset.default_base_url || '');
     const proto = (preset.protocol as ProviderProtocol) || 'openai_chat_completions';
     setProtocol(proto);
+    if (preset.id === 'vertex_ai' && !gcpLocation.trim()) {
+      setGcpLocation('global');
+    }
 
     // 推荐端点
     const { models: sugModels, generate: sugGen } = suggestedEndpoints(preset.default_base_url || '', proto);
@@ -186,7 +253,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     lastAutoEndpointsRef.current = { models: sugModels, generate: sugGen };
 
     setCurrentStep('CONFIG_CONNECTION');
-  }, [markDirty]);
+  }, [markDirty, gcpLocation]);
 
   const handleSelectCustom = useCallback(() => {
     markDirty();
@@ -240,34 +307,47 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     setCurrentStep('SELECT_MODELS');
   }, [initialModels, markDirty]);
 
+  const buildProviderPayload = useCallback(
+    (providerName: string, enabled: boolean): Provider => ({
+      id: providerId,
+      name: providerName,
+      protocol,
+      base_url: baseUrl.trim(),
+      api_key: apiKey.trim() || undefined,
+      credentials_file: credentialsFile.trim() || undefined,
+      gcp_project_id: gcpProjectId.trim() || undefined,
+      gcp_location: gcpLocation.trim() || undefined,
+      models_endpoint: modelsEndpoint.trim() || undefined,
+      generate_endpoint: generateEndpoint.trim() || undefined,
+      connect_timeout_ms: resolveTimeoutMs(connectTimeoutSeconds, 30, 1),
+      stream_idle_timeout_ms: resolveTimeoutMs(streamIdleTimeoutSeconds, 600, 5),
+      request_timeout_ms: resolveTimeoutMs(requestTimeoutSeconds, 600, 1),
+      max_retries: resolveMaxRetries(maxRetriesText),
+      retry_delay_ms: 1000,
+      enabled,
+    }),
+    [
+      providerId,
+      protocol,
+      baseUrl,
+      apiKey,
+      credentialsFile,
+      gcpProjectId,
+      gcpLocation,
+      modelsEndpoint,
+      generateEndpoint,
+      connectTimeoutSeconds,
+      streamIdleTimeoutSeconds,
+      requestTimeoutSeconds,
+      maxRetriesText,
+    ]
+  );
+
   // 当前表单对应的草稿 Provider（未保存，用于只读探测）
-  const buildDraftProvider = useCallback((): Provider => ({
-    id: providerId,
-    name: name.trim() || 'Custom Provider',
-    protocol,
-    base_url: baseUrl.trim(),
-    api_key: apiKey.trim() || undefined,
-    models_endpoint: modelsEndpoint.trim() || undefined,
-    generate_endpoint: generateEndpoint.trim() || undefined,
-    connect_timeout_ms: resolveTimeoutMs(connectTimeoutSeconds, 30, 1),
-    stream_idle_timeout_ms: resolveTimeoutMs(streamIdleTimeoutSeconds, 600, 5),
-    request_timeout_ms: resolveTimeoutMs(requestTimeoutSeconds, 600, 1),
-    max_retries: resolveMaxRetries(maxRetriesText),
-    retry_delay_ms: 1000,
-    enabled: true,
-  }), [
-    providerId,
-    name,
-    protocol,
-    baseUrl,
-    apiKey,
-    modelsEndpoint,
-    generateEndpoint,
-    connectTimeoutSeconds,
-    streamIdleTimeoutSeconds,
-    requestTimeoutSeconds,
-    maxRetriesText,
-  ]);
+  const buildDraftProvider = useCallback(
+    (): Provider => buildProviderPayload(name.trim() || 'Custom Provider', true),
+    [buildProviderPayload, name]
+  );
 
   // 拉取真实模型列表（只读探测：不落库、不用假模型探活）
   const handleFetchModels = useCallback(async () => {
@@ -485,21 +565,10 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     setIsSaving(true);
     setSaveError(null);
     try {
-      const finalProvider: Provider = {
-        id: providerId,
-        name: name.trim(),
-        protocol,
-        base_url: baseUrl.trim(),
-        api_key: apiKey.trim() || undefined,
-        models_endpoint: modelsEndpoint.trim() || undefined,
-        generate_endpoint: generateEndpoint.trim() || undefined,
-        connect_timeout_ms: resolveTimeoutMs(connectTimeoutSeconds, 30, 1),
-        stream_idle_timeout_ms: resolveTimeoutMs(streamIdleTimeoutSeconds, 600, 5),
-        request_timeout_ms: resolveTimeoutMs(requestTimeoutSeconds, 600, 1),
-        max_retries: resolveMaxRetries(maxRetriesText),
-        retry_delay_ms: 1000,
-        enabled: initialProvider ? initialProvider.enabled : true,
-      };
+      const finalProvider: Provider = buildProviderPayload(
+        name.trim(),
+        initialProvider ? initialProvider.enabled : true
+      );
 
       // 选中的模型转换为 ProviderModelBinding 列表
       const bindings = buildFinalProviderModelBindings(
@@ -527,14 +596,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     selectedModelIds,
     providerId,
     protocol,
-    baseUrl,
-    apiKey,
-    modelsEndpoint,
-    generateEndpoint,
-    connectTimeoutSeconds,
-    streamIdleTimeoutSeconds,
-    requestTimeoutSeconds,
-    maxRetriesText,
+    buildProviderPayload,
     initialProvider,
     fetchedModelConfigs,
     hasIncompleteSelected,
@@ -552,6 +614,9 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
       baseUrl !== (initialProvider?.base_url || '') ||
       protocol !== initialProvider?.protocol ||
       apiKey !== (initialProvider?.api_key || '') ||
+      credentialsFile !== (initialProvider?.credentials_file || '') ||
+      gcpProjectId !== (initialProvider?.gcp_project_id || '') ||
+      gcpLocation !== (initialProvider?.gcp_location || '') ||
       modelsEndpoint !== (initialProvider?.models_endpoint || '') ||
       generateEndpoint !== (initialProvider?.generate_endpoint || '')
     ));
@@ -714,6 +779,33 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
               isFetching={isFetching}
               onBaseUrlBlur={handleBaseUrlBlur}
               onSkipFetch={handleSkipFetch}
+              gcp={{
+                credentialsFile,
+                onCredentialsFileChange: (val) => {
+                  setCredentialsFile(val);
+                  if (!val.trim()) {
+                    setServiceAccountEmail(null);
+                    setCredentialsError(null);
+                  }
+                  markDirty();
+                },
+                onCredentialsFileBlur: (val) => {
+                  inspectCredentialsPath(val, true);
+                },
+                onPickCredentialsFile: handlePickCredentialsFile,
+                serviceAccountEmail,
+                credentialsError,
+                projectId: gcpProjectId,
+                onProjectIdChange: (val) => {
+                  setGcpProjectId(val);
+                  markDirty();
+                },
+                location: gcpLocation,
+                onLocationChange: (val) => {
+                  setGcpLocation(val);
+                  markDirty();
+                },
+              }}
             />
           )}
 
