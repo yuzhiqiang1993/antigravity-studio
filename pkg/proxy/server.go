@@ -56,6 +56,7 @@ type Server struct {
 	historyReplay            historyReplayCache
 	mainSessionModels        mainSessionModelTracker
 	thoughtSignatures        geminiThoughtSignatureCache
+	sessionCompressions      sessionCompressionTracker
 	unsupportedBYOKParams    sync.Map
 }
 

@@ -1015,6 +1015,8 @@ retryLoop:
 				}
 			}
 		}
+		requestSucceeded := upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 400 && !responseFailed && responseErr == nil && r.Context().Err() == nil
+		compressionPatch := s.applySessionCompressionMetadata(metaMap, reqID, purpose, sessionID, isAuxTask, isSubagent, metrics, requestSucceeded)
 		meta, _ := json.Marshal(metaMap)
 		mStr := string(meta)
 		extraMetaJSON := &mStr
@@ -1090,6 +1092,7 @@ retryLoop:
 		payload := s.captureActivityPayload(s.developerModeEnabled(), r, bodyBytes, nil, nil)
 		applyOfficialActivityAttribution(finalLog, attribution)
 		s.enqueueActivity(finalLog, payload)
+		s.commitCompressionTaskPatch(compressionPatch)
 	}
 
 	failureKind := ""

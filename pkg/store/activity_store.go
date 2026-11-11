@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -16,8 +17,10 @@ import (
 )
 
 type logItem struct {
-	log     *model.ActivityLog
-	payload *model.ActivityPayload
+	log        *model.ActivityLog
+	payload    *model.ActivityPayload
+	patchLogID string
+	patchMeta  map[string]any
 }
 
 type ActivityStore struct {
@@ -316,6 +319,27 @@ func (s *ActivityStore) Enqueue(log *model.ActivityLog, payload *model.ActivityP
 	}
 }
 
+// PatchExtraMetadata 将扩展元数据合并写入指定日志的 extra_metadata_json。
+// 复用同一写入通道确保晚于同 ID 日志的入库时机，并在更新后通知前端按 id upsert。
+func (s *ActivityStore) PatchExtraMetadata(logID string, patch map[string]any) {
+	if s == nil || logID == "" || len(patch) == 0 {
+		return
+	}
+	cloned := make(map[string]any, len(patch))
+	for k, v := range patch {
+		cloned[k] = v
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.closed {
+		return
+	}
+	select {
+	case s.queue <- logItem{patchLogID: logID, patchMeta: cloned}:
+	default:
+	}
+}
+
 func (s *ActivityStore) batchWriter() {
 	defer s.wg.Done()
 	ticker := time.NewTicker(500 * time.Millisecond)
@@ -341,6 +365,13 @@ func (s *ActivityStore) batchWriter() {
 				// 通道已关闭，将剩余积压全量落盘后退出
 				flush()
 				return
+			}
+			if item.patchLogID != "" {
+				flush()
+				if err := s.applyExtraMetadataPatch(item.patchLogID, item.patchMeta); err != nil {
+					log.Printf("[ActivityStore] 更新日志扩展元数据失败 (%s): %v", item.patchLogID, err)
+				}
+				continue
 			}
 			batch = append(batch, item)
 			if len(batch) >= 50 {
@@ -459,6 +490,47 @@ func (s *ActivityStore) insertBatch(items []logItem) error {
 			record := *l
 			handler(&record)
 		}
+	}
+	return nil
+}
+
+func (s *ActivityStore) applyExtraMetadataPatch(logID string, patch map[string]any) error {
+	row := s.db.QueryRow(fmt.Sprintf(`SELECT %s FROM activity_logs WHERE id = ?`, fullActivityLogColumns), logID)
+	updated, err := scanFullActivityLog(row)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil
+		}
+		return err
+	}
+
+	meta := make(map[string]any)
+	if updated.ExtraMetadataJSON != nil && *updated.ExtraMetadataJSON != "" {
+		_ = json.Unmarshal([]byte(*updated.ExtraMetadataJSON), &meta)
+		if meta == nil {
+			meta = make(map[string]any)
+		}
+	}
+	for k, v := range patch {
+		meta[k] = v
+	}
+	raw, err := json.Marshal(meta)
+	if err != nil {
+		return err
+	}
+	encoded := string(raw)
+	if _, err := s.db.Exec(`UPDATE activity_logs SET extra_metadata_json = ? WHERE id = ?`, encoded, logID); err != nil {
+		return err
+	}
+	updated.ExtraMetadataJSON = &encoded
+	s.activityVersion.Add(1)
+
+	s.mu.RLock()
+	handler := s.recordHandler
+	s.mu.RUnlock()
+	if handler != nil {
+		record := updated
+		handler(&record)
 	}
 	return nil
 }

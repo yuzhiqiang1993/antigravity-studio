@@ -148,6 +148,16 @@ export const L5_ACTIVITY_ZH = {
   activityDetailSearchQuery: '检索词',
   activityDetailParentSession: '关联父会话',
   activityDetailSubagentTask: '子代理任务',
+  activityBadgeCompressed: '已压缩',
+  activityBadgeCompressedTitle: '该会话已压缩历史并基于摘要续接对话',
+  activityBadgeCompressionResumed: '压缩续接',
+  activityBadgeCompressionResumedTitle: '上下文压缩完成后的首轮续接对话',
+  activityDetailCompressionBefore: '压缩前上下文',
+  activityDetailCompressionAfter: '压缩后上下文',
+  activityDetailCompressionReleased: '释放 / 压缩率',
+  activityDetailCompressionSummaryOut: '生成摘要输出',
+  activityDetailCompressionLinkedTask: '关联压缩任务',
+  activityDetailCompressionAwaiting: '等待下轮续接请求确认...',
 } as const;
 
 export const L5_ACTIVITY_EN = {
@@ -292,4 +302,14 @@ export const L5_ACTIVITY_EN = {
   activityDetailSearchQuery: 'Search Query',
   activityDetailParentSession: 'Parent Session',
   activityDetailSubagentTask: 'Subagent Task',
+  activityBadgeCompressed: 'Compressed',
+  activityBadgeCompressedTitle: 'Conversation history compressed with summary continuation',
+  activityBadgeCompressionResumed: 'Resumed After Compression',
+  activityBadgeCompressionResumedTitle: 'First conversation turn immediately following context compression',
+  activityDetailCompressionBefore: 'Pre-compression Context',
+  activityDetailCompressionAfter: 'Post-compression Context',
+  activityDetailCompressionReleased: 'Reduction / Released',
+  activityDetailCompressionSummaryOut: 'Summary Output',
+  activityDetailCompressionLinkedTask: 'Compression Task ID',
+  activityDetailCompressionAwaiting: 'Awaiting next turn confirmation...',
 } as const;

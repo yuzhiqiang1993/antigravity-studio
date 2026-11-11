@@ -75,7 +75,11 @@ func hasCompressedContextSummary(rawBody []byte) bool {
 		haystack = haystack[:scanLimit]
 	}
 	s := string(haystack)
-	return strings.Contains(s, "<CONTEXT_SUMMARY>") && strings.Contains(s, "</CONTEXT_SUMMARY>")
+	if strings.Contains(s, "<CONTEXT_SUMMARY>") && strings.Contains(s, "</CONTEXT_SUMMARY>") {
+		return true
+	}
+	return containsFoldASCII(haystack, `\u003ccontext_summary\u003e`) &&
+		containsFoldASCII(haystack, `\u003c/context_summary\u003e`)
 }
 
 // IsAuxiliaryTask 判定该状态是否属于账号池意义上的辅助任务。

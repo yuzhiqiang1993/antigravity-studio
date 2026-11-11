@@ -6,6 +6,7 @@ import {
   activityFirstOutputMs, activityGenerationTps, activityThroughputTps,
   activityAccountTooltip,
   activityPurposeSummary, parseActivityPurposeDetail,
+  activityCompressionMetrics,
 } from '../src/screens/Activity/activityRow.ts';
 import {
   resolveActivityEndpoint,
@@ -242,5 +243,76 @@ test('endpointClassifier recognizes agent_monitoring, second review, and chapter
   assert.equal(enFilters.agent_monitoring, 'Safety Review');
   assert.equal(enFilters.chapter_title, 'Chapter Title');
   assert.equal(enFilters.compression_task, 'Context Compression');
+});
+
+test('activityCompressionMetrics extracts before and after tokens with reduction percentage', () => {
+  // 1. 刚完成的压缩任务，且已回填压缩后大小
+  const taskLog = log({
+    compression_state: 'compression_task',
+    checkpoint_index: 2,
+    output_tokens: 5121,
+    extra_metadata_json: JSON.stringify({
+      purpose_subtype: 'compression',
+      parent_session_id: '104f95d5-f086-4235-94f1-6b4f4b257c91',
+      compression_before_tokens: 259073,
+      compression_after_tokens: 33833,
+      compression_saved_tokens: 225240,
+      compression_summary_tokens: 5121,
+    }),
+  });
+
+  const taskMetrics = activityCompressionMetrics(taskLog, false);
+  assert.equal(taskMetrics?.beforeTokens, 259073);
+  assert.equal(taskMetrics?.afterTokens, 33833);
+  assert.equal(taskMetrics?.reductionPercent, 87);
+  assert.equal(taskMetrics?.summaryTokens, 5121);
+  assert.equal(taskMetrics?.summaryLabel, '259.1k → 33.8k (-87%)');
+  assert.match(taskMetrics?.tooltip || '', /压缩前: 259,073 tokens/);
+  assert.match(taskMetrics?.tooltip || '', /压缩后: 33,833 tokens/);
+  assert.match(taskMetrics?.tooltip || '', /释放上下文: 225,240 tokens \(压缩率 87%\)/);
+  assert.match(taskMetrics?.tooltip || '', /摘要输出: 5,121 tokens/);
+
+  // 校验包含压缩指标时的 activityPurposeSummary 拼装
+  const summaryZh = activityPurposeSummary(taskLog, false);
+  assert.equal(summaryZh, '压缩对话至检查点 #2 · 会话 104f95d5 · 259.1k → 33.8k (-87%)');
+  const summaryEn = activityPurposeSummary(taskLog, true);
+  assert.equal(summaryEn, 'Compress to checkpoint #2 · Session 104f95d5 · 259.1k → 33.8k (-87%)');
+
+  // 2. 存量历史日志中只有自身上下文的 compression_task（尚未回填 after）
+  const legacyTaskLog = log({
+    compression_state: 'compression_task',
+    checkpoint_index: 1,
+    input_tokens: 15000,
+    cache_read_tokens: 245000,
+    output_tokens: 4200,
+    extra_metadata_json: JSON.stringify({
+      purpose_subtype: 'compression',
+      parent_session_id: '104f95d5-f086-4235-94f1-6b4f4b257c91',
+    }),
+  });
+  const legacyMetrics = activityCompressionMetrics(legacyTaskLog, false);
+  assert.equal(legacyMetrics?.beforeTokens, 260000);
+  assert.equal(legacyMetrics?.afterTokens, null);
+  assert.equal(legacyMetrics?.summaryLabel, '压缩前 260k · 摘要 4.2k');
+
+  // 3. 紧接压缩任务之后的主对话请求（刚刚压缩过）
+  const resumedTurnLog = log({
+    compression_state: 'compressed',
+    input_tokens: 33833,
+    extra_metadata_json: JSON.stringify({
+      compression_just_happened: true,
+      compression_before_tokens: 259073,
+      compression_after_tokens: 33833,
+      compression_saved_tokens: 225240,
+      compression_task_log_id: 'req_compress_1',
+    }),
+  });
+  const resumedMetrics = activityCompressionMetrics(resumedTurnLog, false);
+  assert.equal(resumedMetrics?.justHappened, true);
+  assert.equal(resumedMetrics?.beforeTokens, 259073);
+  assert.equal(resumedMetrics?.afterTokens, 33833);
+  assert.equal(resumedMetrics?.summaryLabel, '259.1k → 33.8k (-87%)');
+  assert.equal(activityPurposeSummary(resumedTurnLog, false), '压缩续接 · 259.1k → 33.8k (-87%)');
+  assert.equal(activityPurposeSummary(resumedTurnLog, true), 'Compressed · 259.1k → 33.8k (-87%)');
 });
 
