@@ -26,6 +26,8 @@ export interface SessionSummary {
   title: string;
   preview: string;
   stepCount: number;
+  /** 会话累计 Token 消耗 */
+  totalTokens?: number;
   /** 会话总大小（字节） */
   sizeBytes: number;
   /** 最后修改时间（epoch 毫秒） */

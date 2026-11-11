@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
 func TestUsageModelIdentity(t *testing.T) {
@@ -1843,5 +1844,65 @@ func TestUsageRepositoryTrimMemory(t *testing.T) {
 	statsAfter, err := repo.QueryUsageStatsWithPricing("7d", nil, nil, pricing, false)
 	if err != nil || statsAfter.TotalCalls != 1 {
 		t.Fatalf("query after trim failed: stats=%+v err=%v", statsAfter, err)
+	}
+}
+
+func TestGenMetadataIncrementalAndLatencyFields(t *testing.T) {
+	clearIncrementalGenCache()
+	t.Cleanup(clearIncrementalGenCache)
+
+	usage1 := usageTestJoin(usageTestVarint(2, 100), usageTestVarint(10, 50))
+	ttft1 := usageTestJoin(usageTestVarint(1, 1), usageTestVarint(2, 250_000_000))   // 1250ms
+	dur1 := usageTestJoin(usageTestVarint(1, 3), usageTestVarint(2, 500_000_000))    // 3500ms
+	chatModel1 := usageTestJoin(
+		usageTestBytes(4, usage1),
+		usageTestBytes(11, ttft1),
+		usageTestBytes(12, dur1),
+		usageTestBytes(19, []byte("gemini-3.8-flash")),
+		usageTestBytes(21, []byte("Gemini 3.8 Flash")),
+	)
+	row1 := usageTestBytes(1, chatModel1)
+
+	path := usageTestDB(t, [][]byte{row1}, nil)
+	entries, _, err := ReadConversationEntries(path, "conv-inc", "ide")
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("initial read failed: err=%v entries=%+v", err, entries)
+	}
+	if entries[0].FirstTokenMs != 1250 || entries[0].StreamDurationMs != 3500 || entries[0].TotalTokens != 150 {
+		t.Fatalf("unexpected latency/token fields: %+v", entries[0])
+	}
+	if gotTokens := session.ReadSessionDBTotalTokens(path); gotTokens != 150 {
+		t.Fatalf("ReadSessionDBTotalTokens = %d, want 150", gotTokens)
+	}
+
+	// 追加第 2 行，验证增量游标合并
+	usage2 := usageTestJoin(usageTestVarint(2, 200), usageTestVarint(10, 80))
+	chatModel2 := usageTestJoin(
+		usageTestBytes(4, usage2),
+		usageTestBytes(19, []byte("gemini-3.8-flash")),
+		usageTestBytes(21, []byte("Gemini 3.8 Flash")),
+	)
+	row2 := usageTestBytes(1, chatModel2)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`INSERT INTO gen_metadata VALUES (1, ?)`, row2); err != nil {
+		t.Fatal(err)
+	}
+
+	entries2, _, err := ReadConversationEntries(path, "conv-inc", "ide")
+	if err != nil || len(entries2) != 2 || entries2[0].TotalTokens != 150 || entries2[1].TotalTokens != 280 {
+		t.Fatalf("incremental append read failed: err=%v entries=%+v", err, entries2)
+	}
+
+	// 模拟 Undo 回撤：删除第 2 行并修改第 1 行，验证锚点失配后自动回退全量扫描
+	if _, err := db.Exec(`DELETE FROM gen_metadata WHERE idx = 1; UPDATE gen_metadata SET data = ? WHERE idx = 0`, row2); err != nil {
+		t.Fatal(err)
+	}
+	entries3, _, err := ReadConversationEntries(path, "conv-inc", "ide")
+	if err != nil || len(entries3) != 1 || entries3[0].TotalTokens != 280 {
+		t.Fatalf("undo fallback read failed: err=%v entries=%+v", err, entries3)
 	}
 }

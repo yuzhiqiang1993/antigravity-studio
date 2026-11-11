@@ -435,6 +435,7 @@ export function isSameSessionSummary(previous: SessionSummary, next: SessionSumm
     previous.id === next.id &&
     previous.title === next.title &&
     previous.stepCount === next.stepCount &&
+    (previous.totalTokens ?? 0) === (next.totalTokens ?? 0) &&
     previous.sizeBytes === next.sizeBytes &&
     previous.updatedAtEpochMillis === next.updatedAtEpochMillis &&
     previous.workspacePath === next.workspacePath &&

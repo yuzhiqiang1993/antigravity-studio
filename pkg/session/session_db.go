@@ -2,6 +2,7 @@ package session
 
 import (
 	"database/sql"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -13,6 +14,18 @@ import (
 
 // ConversationFilesMu 协调 Studio 内的会话数据库访问与物理删除，不约束宿主进程。
 var ConversationFilesMu sync.RWMutex
+
+type sessionDBTokenCacheEntry struct {
+	sig    int64
+	tokens int64
+}
+
+var (
+	sessionDBTokensMu    sync.Mutex
+	sessionDBTokensCache = make(map[string]sessionDBTokenCacheEntry)
+)
+
+const maxSessionDBTokensCacheSize = 256
 
 // 会话级 sqlite 读取（1:1 对齐 CMP `IdeSessionStorageHelper`）。
 //
@@ -60,6 +73,116 @@ func ReadSessionDBStepCount(dbFile string) int {
 		return 0
 	}
 	return count
+}
+
+// ReadSessionDBTotalTokens 汇总会话级 sqlite gen_metadata 中的累计 Token（含 .db/.db-wal 签名缓存）。
+func ReadSessionDBTotalTokens(dbFile string) int64 {
+	ConversationFilesMu.RLock()
+	defer ConversationFilesMu.RUnlock()
+
+	sig, ok := sessionDBFileSignature(dbFile)
+	if !ok {
+		return 0
+	}
+	sessionDBTokensMu.Lock()
+	if cached, hit := sessionDBTokensCache[dbFile]; hit && cached.sig == sig {
+		sessionDBTokensMu.Unlock()
+		return cached.tokens
+	}
+	sessionDBTokensMu.Unlock()
+
+	db, err := openSessionDBReadOnly(dbFile)
+	if err != nil {
+		return 0
+	}
+	defer db.Close()
+
+	rows, err := db.Query("SELECT data FROM gen_metadata WHERE data IS NOT NULL")
+	if err != nil {
+		return 0
+	}
+	defer rows.Close()
+
+	var total int64
+	for rows.Next() {
+		var blob []byte
+		if err := rows.Scan(&blob); err != nil || len(blob) == 0 {
+			continue
+		}
+		rowTokens := extractGenMetadataRowTokens(blob)
+		if rowTokens > 0 && rowTokens <= math.MaxInt64-total {
+			total += rowTokens
+		}
+	}
+	if rows.Err() != nil {
+		return 0
+	}
+
+	sessionDBTokensMu.Lock()
+	if len(sessionDBTokensCache) >= maxSessionDBTokensCacheSize {
+		for k := range sessionDBTokensCache {
+			delete(sessionDBTokensCache, k)
+			break
+		}
+	}
+	sessionDBTokensCache[dbFile] = sessionDBTokenCacheEntry{sig: sig, tokens: total}
+	sessionDBTokensMu.Unlock()
+	return total
+}
+
+func sessionDBFileSignature(dbFile string) (int64, bool) {
+	info, err := os.Stat(dbFile)
+	if err != nil || info.IsDir() || info.Size() <= 0 {
+		return 0, false
+	}
+	sig := (int64(17)*31+info.ModTime().UnixMilli())*31 + info.Size()
+	if walInfo, walErr := os.Stat(dbFile + "-wal"); walErr == nil && !walInfo.IsDir() {
+		sig = (sig*31+walInfo.ModTime().UnixMilli())*31 + walInfo.Size()
+	} else {
+		sig = sig * 31 * 31
+	}
+	return sig, true
+}
+
+func extractGenMetadataRowTokens(blob []byte) int64 {
+	topFields := readProtoFields(blob)
+	chatField := findProtoField(topFields, 1, 2)
+	if chatField == nil || len(chatField.bytes) == 0 {
+		return 0
+	}
+	chatFields := readProtoFields(chatField.bytes)
+	usageField := findProtoField(chatFields, 4, 2)
+	if usageField == nil || len(usageField.bytes) == 0 {
+		return 0
+	}
+	uFields := readProtoFields(usageField.bytes)
+	readCount := func(num int) int64 {
+		f := findProtoField(uFields, num, 0)
+		if f == nil || f.varint > math.MaxInt64 {
+			return 0
+		}
+		return int64(f.varint)
+	}
+	input := readCount(2)
+	cacheWrite := readCount(4)
+	cacheRead := readCount(5)
+	reasoning := readCount(9)
+	var outTotal int64
+	if findProtoField(uFields, 10, 0) != nil {
+		outTotal = readCount(10) + reasoning
+	} else {
+		outTotal = readCount(3)
+		if outTotal < reasoning {
+			outTotal = reasoning
+		}
+	}
+	var sum int64
+	for _, v := range []int64{input, cacheWrite, cacheRead, outTotal} {
+		if v > 0 && v <= math.MaxInt64-sum {
+			sum += v
+		}
+	}
+	return sum
 }
 
 func readSessionDBBlob(dbFile string) ([]byte, bool) {
