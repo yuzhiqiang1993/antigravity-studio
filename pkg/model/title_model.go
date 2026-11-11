@@ -7,8 +7,8 @@ import (
 
 // 会话标题模型选项。
 //
-// 数据来源与模型页一致：官方 catalog → 主 Agent 筛选 → 分组 → 仅保留 Gemini。
-// 这里不维护静态可用清单，仅在目录尚未就绪时回退到 CMP 的官方默认项。
+// 数据来源与模型页一致：官方 catalog（或缓存/配额快照） → 主 Agent 筛选 → 分组 → 仅保留 Gemini 文本模型。
+// 不再内置任何硬编码模型回退列表；目录尚未同步时返回空切片。
 
 // TitleModelOption 标题模型下拉项。
 type TitleModelOption struct {
@@ -16,21 +16,6 @@ type TitleModelOption struct {
 	DisplayName  string `json:"display_name"`
 	GroupName    string `json:"group_name"`
 	VariantLabel string `json:"variant_label,omitempty"`
-}
-
-// OfficialGeminiTitleFallbackOptions CMP `DEFAULT_OFFICIAL_GEMINI_TITLE_OPTIONS` 的等价兜底。
-var OfficialGeminiTitleFallbackOptions = []TitleModelOption{
-	{ID: "gemini-3.8-flash-high", DisplayName: "Gemini 3.8 Flash (High)", GroupName: "Gemini 3.8 Flash", VariantLabel: "High"},
-	{ID: "gemini-3.8-flash-medium", DisplayName: "Gemini 3.8 Flash (Medium)", GroupName: "Gemini 3.8 Flash", VariantLabel: "Medium"},
-	{ID: "gemini-3.8-flash-low", DisplayName: "Gemini 3.8 Flash (Low)", GroupName: "Gemini 3.8 Flash", VariantLabel: "Low"},
-	{ID: "gemini-3.7-flash-high", DisplayName: "Gemini 3.7 Flash (High)", GroupName: "Gemini 3.7 Flash", VariantLabel: "High"},
-	{ID: "gemini-3.7-flash-medium", DisplayName: "Gemini 3.7 Flash (Medium)", GroupName: "Gemini 3.7 Flash", VariantLabel: "Medium"},
-	{ID: "gemini-3.7-flash-low", DisplayName: "Gemini 3.7 Flash (Low)", GroupName: "Gemini 3.7 Flash", VariantLabel: "Low"},
-	{ID: "gemini-3.6-flash-high", DisplayName: "Gemini 3.6 Flash (High)", GroupName: "Gemini 3.6 Flash", VariantLabel: "High"},
-	{ID: "gemini-3.6-flash-medium", DisplayName: "Gemini 3.6 Flash (Medium)", GroupName: "Gemini 3.6 Flash", VariantLabel: "Medium"},
-	{ID: "gemini-3.6-flash-low", DisplayName: "Gemini 3.6 Flash (Low)", GroupName: "Gemini 3.6 Flash", VariantLabel: "Low"},
-	{ID: "gemini-3.1-pro-high", DisplayName: "Gemini 3.1 Pro (High)", GroupName: "Gemini 3.1 Pro", VariantLabel: "High"},
-	{ID: "gemini-3.1-pro-low", DisplayName: "Gemini 3.1 Pro (Low)", GroupName: "Gemini 3.1 Pro", VariantLabel: "Low"},
 }
 
 // titleVariantOrder 档位排序权重（1:1 对齐 CMP levelOrder）。
@@ -95,7 +80,7 @@ func FilterMainAgentModels(models []OfficialCatalogModel) []OfficialCatalogModel
 	return filtered
 }
 
-// GroupOfficialModels 官方模型分组（1:1 对齐 CMP groupOfficialModels）。
+// GroupOfficialModels 官方模型分组（按剥离档位后的 BaseName 与家族/供应商复合键聚合，防止跨家族同名碰撞）。
 func GroupOfficialModels(models []OfficialCatalogModel) []GroupedOfficialModel {
 	mainModels := FilterMainAgentModels(models)
 	if len(mainModels) == 0 {
@@ -105,6 +90,7 @@ func GroupOfficialModels(models []OfficialCatalogModel) []GroupedOfficialModel {
 	groupOrder := make([]string, 0, len(mainModels))
 	groupMap := make(map[string][]OfficialModelVariant, len(mainModels))
 	baseItemMap := make(map[string]OfficialCatalogModel, len(mainModels))
+	baseNameMap := make(map[string]string, len(mainModels))
 
 	for _, m := range mainModels {
 		rawName := strings.TrimSpace(m.DisplayName)
@@ -121,16 +107,18 @@ func GroupOfficialModels(models []OfficialCatalogModel) []GroupedOfficialModel {
 			}
 		}
 
-		if _, ok := baseItemMap[baseName]; !ok {
-			baseItemMap[baseName] = m
-			groupOrder = append(groupOrder, baseName)
+		groupKey := baseName + "\x00" + officialModelFamilyKey(m)
+		if _, ok := baseItemMap[groupKey]; !ok {
+			baseItemMap[groupKey] = m
+			baseNameMap[groupKey] = baseName
+			groupOrder = append(groupOrder, groupKey)
 		}
-		groupMap[baseName] = append(groupMap[baseName], OfficialModelVariant{Label: label, Model: m})
+		groupMap[groupKey] = append(groupMap[groupKey], OfficialModelVariant{Label: label, Model: m})
 	}
 
 	groups := make([]GroupedOfficialModel, 0, len(groupOrder))
-	for _, baseName := range groupOrder {
-		variants := groupMap[baseName]
+	for _, groupKey := range groupOrder {
+		variants := groupMap[groupKey]
 		sort.SliceStable(variants, func(i, j int) bool {
 			left, leftOK := titleVariantOrder[variants[i].Label]
 			right, rightOK := titleVariantOrder[variants[j].Label]
@@ -143,12 +131,64 @@ func GroupOfficialModels(models []OfficialCatalogModel) []GroupedOfficialModel {
 			return left < right
 		})
 		groups = append(groups, GroupedOfficialModel{
-			BaseName: baseName,
-			BaseItem: baseItemMap[baseName],
+			BaseName: baseNameMap[groupKey],
+			BaseItem: baseItemMap[groupKey],
 			Variants: variants,
 		})
 	}
 	return groups
+}
+
+func officialModelFamilyKey(m OfficialCatalogModel) string {
+	vendor := strings.ToLower(strings.TrimSpace(m.ProviderVendor))
+	vendor = strings.TrimPrefix(vendor, "model_provider_")
+	if vendor == "" {
+		api := strings.ToLower(strings.TrimSpace(m.CatalogAPIProvider))
+		api = strings.TrimPrefix(api, "api_provider_")
+		vendor = api
+	}
+	family := leadingModelFamilyToken(
+		m.BaseModelID,
+		m.CanonicalModelID,
+		m.ProviderModelID,
+		m.CatalogModelID,
+		m.RuntimeModelID,
+	)
+	return vendor + "|" + family
+}
+
+func leadingModelFamilyToken(candidates ...string) string {
+	for _, raw := range candidates {
+		norm := NormalizeModelID(raw)
+		if norm == "" || strings.HasPrefix(norm, "model_placeholder_") || IsShortPlaceholderModelID(norm) {
+			continue
+		}
+		if idx := strings.Index(norm, "/models/"); idx >= 0 {
+			norm = norm[idx+len("/models/"):]
+		}
+		parts := strings.FieldsFunc(norm, func(r rune) bool {
+			return r == '-' || r == '_' || r == '/' || r == '.' || r == ' '
+		})
+		for _, part := range parts {
+			if part != "" {
+				return part
+			}
+		}
+	}
+	return ""
+}
+
+// IsShortPlaceholderModelID 判断规范化模型 ID 是否为简短占位符（如 m18）。
+func IsShortPlaceholderModelID(norm string) bool {
+	if len(norm) < 2 || norm[0] != 'm' {
+		return false
+	}
+	for i := 1; i < len(norm); i++ {
+		if norm[i] < '0' || norm[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // SplitModelName 从 `Name (Variant)` 拆出基础名与档位标签。
@@ -171,20 +211,21 @@ func SplitModelName(rawName string) (baseName string, variantLabel string) {
 
 // DeriveTitleModelOptions 由官方目录派生标题模型选项。
 //
-// 与 CMP `resolveOfficialGeminiTitleOptions` 一致：复用模型页的分组结果，
-// 只保留 Gemini 系列；目录为空时回退到官方默认项。
+// 复用模型页的分组结果，仅保留适合文本标题生成的 Gemini 变体；目录尚未同步时返回空切片。
 func DeriveTitleModelOptions(models []OfficialCatalogModel) []TitleModelOption {
 	if len(models) == 0 {
-		return OfficialGeminiTitleFallbackOptions
+		return []TitleModelOption{}
 	}
 
 	options := make([]TitleModelOption, 0, len(models))
 	for _, group := range GroupOfficialModels(models) {
-		if !strings.Contains(strings.ToLower(group.BaseName), "gemini") &&
-			!strings.Contains(strings.ToLower(group.BaseItem.CatalogModelID), "gemini") {
+		if !isGeminiTitleGroup(group) {
 			continue
 		}
 		for _, variant := range group.Variants {
+			if HasNonTextTitleModality(variant.Model.CatalogModelID, variant.Model.DisplayName) {
+				continue
+			}
 			displayName := strings.TrimSpace(variant.Model.DisplayName)
 			if displayName == "" {
 				if variant.Label != "" && variant.Label != "Default" {
@@ -203,9 +244,32 @@ func DeriveTitleModelOptions(models []OfficialCatalogModel) []TitleModelOption {
 	}
 
 	if len(options) == 0 {
-		return OfficialGeminiTitleFallbackOptions
+		return []TitleModelOption{}
 	}
 	return options
+}
+
+func isGeminiTitleGroup(group GroupedOfficialModel) bool {
+	return strings.Contains(strings.ToLower(group.BaseName), "gemini") ||
+		strings.Contains(strings.ToLower(group.BaseItem.CatalogModelID), "gemini") ||
+		strings.Contains(strings.ToLower(group.BaseItem.CanonicalModelID), "gemini") ||
+		strings.Contains(strings.ToLower(group.BaseItem.CatalogAPIProvider), "gemini")
+}
+
+// HasNonTextTitleModality 判断模型标识或名称是否包含图像/语音/视频/向量等非文本标题生成模态词。
+func HasNonTextTitleModality(values ...string) bool {
+	for _, raw := range values {
+		tokens := strings.FieldsFunc(strings.ToLower(raw), func(r rune) bool {
+			return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'))
+		})
+		for _, tok := range tokens {
+			switch tok {
+			case "image", "imagen", "tts", "veo", "embedding", "whisper", "audio", "speech", "video":
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func containsRole(roles []string, want string) bool {

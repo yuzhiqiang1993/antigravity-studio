@@ -22,7 +22,6 @@ import (
 // 提示词要求模型先判断用户真实目标，再落成一句语义完整的短语；
 // 输出解析按码点/单词计长，超长时优先在标点处收尾，而不是硬切。
 
-const defaultTitleModel = "gemini-2.5-flash"
 const cloudCodeTitleEndpoint = "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse"
 
 const (
@@ -61,8 +60,9 @@ func GenerateTitlesWithGemini(
 	if strings.TrimSpace(request.Conversation) == "" {
 		return nil, fmt.Errorf("没有可用于生成标题的会话内容")
 	}
+	modelID = strings.TrimSpace(modelID)
 	if modelID == "" {
-		modelID = defaultTitleModel
+		return nil, fmt.Errorf("未指定标题模型")
 	}
 	if request.RequestedCount <= 0 {
 		request.RequestedCount = targetTitleCandidates

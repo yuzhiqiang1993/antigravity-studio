@@ -27,7 +27,7 @@ export function defaultForCustomModel(
 
   const base: ModelCompressionPolicy = {
     enabled: true,
-    checkpoint_model: 'MODEL_PLACEHOLDER_M50',
+    checkpoint_model: '',
     strategy: 'CHECKPOINT_STRATEGY_SAME_MODEL',
     max_overhead_ratio: '0.0',
     moving_window_size: '0.0',

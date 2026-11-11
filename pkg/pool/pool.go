@@ -748,9 +748,9 @@ func (p *AccountPool) selectLastGaspFallback(
 				snap = &cp
 			}
 		}
-		if !passModelSupport(snap, dCtx.ModelID) ||
+		if !passModelSupport(snap, dCtx.ModelID, quotas) ||
 			!passStage1ProviderMatch(acc, snap, routingID) || !passStage2Credential(acc, snap) ||
-			!passScopedRouting(acc, snap, dCtx.ModelID, p.cooldownTracker, p.circuitBreaker) {
+			!passScopedRouting(acc, snap, dCtx.ModelID, p.cooldownTracker, p.circuitBreaker, quotas) {
 			return false
 		}
 		return HasFiveHourQuotaRemaining(snap, quotaFamily, false)
@@ -1189,7 +1189,7 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 			snap, hasSnap := quotas[hostID]
 			canRestoreHost := false
 			if hasSnap && !excluded[hostID] && HasUsableCredential(*hostAccount) && !CredentialExpired(*hostAccount, &snap) {
-				if passScopedRouting(*hostAccount, &snap, family, p.cooldownTracker, p.circuitBreaker) && passArgonModelSupport(&snap, family) && passStage2Credential(*hostAccount, &snap) {
+				if passScopedRouting(*hostAccount, &snap, family, p.cooldownTracker, p.circuitBreaker, quotas) && passArgonModelSupport(&snap, family, quotas) && passStage2Credential(*hostAccount, &snap) {
 					canRestoreHost = IsEligibleForWeeklyResetSelection(&snap, family, minPercent, nowSec)
 				}
 			}
@@ -1215,7 +1215,7 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 			if servingAccount != nil && !excluded[servingID] && HasUsableCredential(*servingAccount) {
 				sSnap, sHasSnap := quotas[servingID]
 				if sHasSnap && !CredentialExpired(*servingAccount, &sSnap) {
-					if passScopedRouting(*servingAccount, &sSnap, family, p.cooldownTracker, p.circuitBreaker) && passArgonModelSupport(&sSnap, family) && passStage2Credential(*servingAccount, &sSnap) {
+					if passScopedRouting(*servingAccount, &sSnap, family, p.cooldownTracker, p.circuitBreaker, quotas) && passArgonModelSupport(&sSnap, family, quotas) && passStage2Credential(*servingAccount, &sSnap) {
 						servingEligible = IsEligibleForWeeklyResetSelection(&sSnap, family, minPercent, nowSec)
 					}
 				}
@@ -1361,7 +1361,7 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 	}
 	supported := make([]model.AccountInfo, 0, len(candidates))
 	for _, acc := range candidates {
-		if passModelSupport(snapshotForAccount(quotas, acc.ID), modelID) {
+		if passModelSupport(snapshotForAccount(quotas, acc.ID), modelID, quotas) {
 			supported = append(supported, acc)
 		}
 	}
@@ -1397,7 +1397,7 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 		if !belowThreshold {
 			allNonZeroBelowThreshold = false
 		}
-		if passScopedRouting(acc, snap, modelID, p.cooldownTracker, p.circuitBreaker) {
+		if passScopedRouting(acc, snap, modelID, p.cooldownTracker, p.circuitBreaker, quotas) {
 			unblocked = append(unblocked, acc)
 		} else if !belowThreshold || (allowRelaxed && HasFiveHourQuotaRemaining(snap, quotaFamily, false)) {
 			hasRateLimitedEligible = true
@@ -1470,7 +1470,7 @@ func (p *AccountPool) TransientRateLimitWait(dCtx model.AccountDecisionContext) 
 			continue
 		}
 		snap := snapshotForAccount(quotas, acc.ID)
-		if !passStage1ProviderMatch(acc, snap, routingID) || !passModelSupport(snap, dCtx.ModelID) || !passStage2Credential(acc, snap) {
+		if !passStage1ProviderMatch(acc, snap, routingID) || !passModelSupport(snap, dCtx.ModelID, quotas) || !passStage2Credential(acc, snap) {
 			continue
 		}
 		eligibleQuota := passStage4QuotaAndExcluded(acc, snap, quotaFamily, minPercent, excludedMap, !allowRelaxed)
@@ -1492,8 +1492,9 @@ func (p *AccountPool) TransientRateLimitWait(dCtx model.AccountDecisionContext) 
 		}
 		group := ResolveQuotaFamily(accRoutingID)
 		if group == model.QuotaGroupGeminiArgon && model.NormalizeModelID(dCtx.ModelID) == group && p.cooldownTracker != nil {
-			variantBlocked := false
-			for _, variant := range []string{"gemini-4-argon-high", "gemini-4-argon-medium", "gemini-4-argon-low"} {
+			variants := ResolveKnownArgonVariantIDs(quotas)
+			variantBlocked := len(variants) == 0
+			for _, variant := range variants {
 				if p.cooldownTracker.IsCoolingDown(acc.ID, modelCooldownScope(variant)) {
 					variantBlocked = true
 					break

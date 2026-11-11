@@ -164,6 +164,12 @@ func TestGetTodayTrayMetrics(t *testing.T) {
 }
 
 func TestGetTodayTrayMetricsResolvesLatestModelDisplay(t *testing.T) {
+	reg := store.NewOfficialIdentityRegistry("")
+	reg.LearnFromCatalogModels([]model.OfficialCatalogModel{
+		{CanonicalModelID: "gemini-3.8-flash-high", RuntimeModelID: "MODEL_PLACEHOLDER_M318"},
+	})
+	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
+
 	now := time.Now()
 	todayBase := time.Date(now.Year(), now.Month(), now.Day(), 3, 0, 0, 0, now.Location())
 

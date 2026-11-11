@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
@@ -241,7 +242,8 @@ func TestGenerateSessionTitlesRefresh(t *testing.T) {
 				return
 			}
 			if tc.oversize {
-				if titleCalls != 4 || len(titles) != 4 || titles[0] != "排查代理连接超时" {
+				// 目录未同步时无硬编码备选模型梯队，仅对首选模型 gemini-test 执行单次调用失败后即平滑降级至本地提炼
+				if titleCalls != 1 || len(titles) != 4 || titles[0] != "排查代理连接超时" {
 					t.Fatalf("oversized fallback: titles=%v title calls=%d", titles, titleCalls)
 				}
 			} else if titleCalls != 1 || len(titles) != 1 || titles[0] != "排查代理超时原因" {
@@ -572,5 +574,307 @@ func TestTitleAccountSelectionKeepsExistingAccessPriority(t *testing.T) {
 	}
 	if account := svc.firstUsableAccount(); account == nil || account.ID != "active" {
 		t.Fatalf("active refresh-only account not preferred: %+v", account)
+	}
+}
+
+func TestTitleModelOptionsAndUpdateZeroHardcoding(t *testing.T) {
+	tempDir := t.TempDir()
+	paths := store.NewAppDataPaths(tempDir)
+	reg := store.NewOfficialIdentityRegistry(filepath.Join(tempDir, "model_identity_cache.json"))
+	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
+
+	config, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	svc := &StudioService{paths: paths, configStore: config, accountStore: accounts}
+
+	// 1. 冷启动零硬编码：探针/磁盘缓存/配额快照均为空时返回空切片
+	if opts := svc.GetAiTitleModelOptions(); len(opts) != 0 {
+		t.Fatalf("expected empty title model options on cold start, got %+v", opts)
+	}
+	if err := svc.UpdateAiTitleModel("gemini-test-flash"); err == nil || !strings.Contains(err.Error(), "尚未同步可用官方模型") {
+		t.Fatalf("expected unsynced catalog error, got %v", err)
+	}
+	if err := svc.UpdateAiTitleModel(""); err != nil {
+		t.Fatalf("expected clearing title model to succeed, got %v", err)
+	}
+	if cfg := config.Get(); cfg.AITitleModel != "" {
+		t.Fatalf("expected empty AITitleModel in config, got %q", cfg.AITitleModel)
+	}
+
+	// 2. 磁盘缓存回退：探针为空时，由 .official_catalog_cache.json 动态派生选项
+	cacheJSON := `{
+		"models": {
+			"gemini-test-flash-high": {
+				"displayName": "Gemini Test Flash (High)",
+				"roles": ["agent"],
+				"recommended": true
+			},
+			"gemini-test-flash-low": {
+				"displayName": "Gemini Test Flash (Low)",
+				"roles": ["agent"],
+				"recommended": true
+			},
+			"gemini-test-image": {
+				"displayName": "Gemini Test Image",
+				"roles": ["agent"],
+				"recommended": true
+			},
+			"chat_internal": {
+				"displayName": "Internal Chat",
+				"isInternal": true
+			}
+		}
+	}`
+	cacheFile := paths.OfficialCatalogCacheFile()
+	if err := os.MkdirAll(filepath.Dir(cacheFile), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cacheFile, []byte(cacheJSON), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := svc.GetAiTitleModelOptions()
+	if len(opts) != 2 {
+		t.Fatalf("expected 2 valid text gemini options from disk cache, got %d: %+v", len(opts), opts)
+	}
+	if opts[0].ID != "gemini-test-flash-high" && opts[1].ID != "gemini-test-flash-high" {
+		t.Fatalf("expected gemini-test-flash-high in options: %+v", opts)
+	}
+	if err := svc.UpdateAiTitleModel("gemini-test-flash-high"); err != nil {
+		t.Fatalf("expected update to succeed for valid option, got %v", err)
+	}
+	if err := svc.UpdateAiTitleModel("gemini-nonexistent"); err == nil || !strings.Contains(err.Error(), "不可用于标题生成") {
+		t.Fatalf("expected invalid model rejection, got %v", err)
+	}
+
+	// 3. 账号配额快照 + 身份注册表回退
+	_ = os.Remove(cacheFile)
+	reg.LearnFromCatalogModels([]model.OfficialCatalogModel{{
+		CatalogModelID:   "gemini-quota-flash-high",
+		CanonicalModelID: "gemini-quota-flash-high",
+		RuntimeModelID:   "MODEL_PLACEHOLDER_M99",
+		DisplayName:      "Gemini Quota Flash (High)",
+	}})
+	if err := accounts.SaveQuotaSnapshot("acc-1", model.AccountQuotaSnapshot{
+		AccountID: "acc-1",
+		Models: []model.ModelQuotaInfo{
+			{ID: "MODEL_PLACEHOLDER_M99", DisplayName: "Gemini Quota Flash (High)", RemainingFraction: 1.0},
+			{ID: "gemini-argon-model", DisplayName: "Gemini Argon", RemainingFraction: 1.0},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	quotaOpts := svc.GetAiTitleModelOptions()
+	if len(quotaOpts) != 1 || quotaOpts[0].ID != "gemini-quota-flash" {
+		t.Fatalf("expected 1 quota-derived option excluding argon, got %+v", quotaOpts)
+	}
+}
+
+func TestGenerateSessionTitlesDynamicCandidatesAndColdStart(t *testing.T) {
+	tempDir := t.TempDir()
+	paths := store.NewAppDataPaths(tempDir)
+	reg := store.NewOfficialIdentityRegistry(filepath.Join(tempDir, "model_identity_cache.json"))
+	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
+
+	config, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.SaveAccounts([]model.AccountInfo{
+		{
+			ID:       "acc-active",
+			IsActive: true,
+			Status:   model.AccountStatusActive,
+			Tokens:   model.OAuthTokens{AccessToken: "active-access-token"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	root := filepath.Join(tempDir, "ide-session-root")
+	id := "11111111-2222-3333-4444-555555555555"
+	writeSessionFixture(t, filepath.Join(root, "conversations", id+".pb"), "physical session")
+	writeSessionFixture(t, filepath.Join(root, "brain", id, ".system_generated", "logs", "transcript.jsonl"), `{"type":"USER_INPUT","content":"排查网络连接异常"}`+"\n")
+
+	// 动态候选链路：目录中存在 Pro、Flash 高低版本、以及 Argon
+	// Flash 优于 Pro，高版本 4.2 优于低版本 2.0，Argon 自动排除
+	probe := catalog.NewProbe()
+	catalogJSON := `{
+		"models": {
+			"gemini-1.0-pro": {
+				"displayName": "Gemini 1.0 Pro",
+				"roles": ["agent"],
+				"recommended": true
+			},
+			"gemini-2.0-flash-low": {
+				"displayName": "Gemini 2.0 Flash (Low)",
+				"roles": ["agent"],
+				"recommended": true
+			},
+			"gemini-4.2-flash-high": {
+				"displayName": "Gemini 4.2 Flash (High)",
+				"roles": ["agent"],
+				"recommended": true
+			},
+			"gemini-4.2-flash-medium": {
+				"displayName": "Gemini 4.2 Flash (Medium)",
+				"roles": ["agent"],
+				"recommended": true
+			},
+			"gemini-9-argon": {
+				"displayName": "Gemini 9 Argon",
+				"roles": ["agent"],
+				"recommended": true
+			}
+		}
+	}`
+	if err := probe.SetRawCatalog(catalogJSON, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	calledModels := make([]string, 0)
+	var mu sync.Mutex
+	registry := network.NewRegistry()
+	registry.GetAPIClient(nil).Transport = sessionTitleRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		var env struct {
+			Model string `json:"model"`
+		}
+		bodyBytes, _ := io.ReadAll(req.Body)
+		_ = json.Unmarshal(bodyBytes, &env)
+		calledModels = append(calledModels, env.Model)
+
+		if env.Model == "gemini-4.2-flash-high" {
+			// 模拟首选高优先级候选暂时失败，自动尝试次优候选
+			return &http.Response{
+				StatusCode: http.StatusTooManyRequests,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(`{"error":{"code":429,"message":"resource exhausted"}}`)),
+				Request:    req,
+			}, nil
+		}
+		if env.Model == "gemini-4.2-flash-medium" {
+			respJSON := "data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"titles\\\":[\\\"排查网络异常\\\"]}\"}]}}]}}\n\ndata: [DONE]\n"
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(respJSON)),
+				Request:    req,
+			}, nil
+		}
+		return &http.Response{StatusCode: 500, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("unexpected")), Request: req}, nil
+	})
+
+	svc := &StudioService{
+		paths:                paths,
+		configStore:          config,
+		accountStore:         accounts,
+		clientRegistry:       registry,
+		catalogProbe:         probe,
+		sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}},
+	}
+
+	titles, err := svc.GenerateSessionTitles(id, nil)
+	if err != nil {
+		t.Fatalf("GenerateSessionTitles failed: %v", err)
+	}
+	if len(titles) != 1 || titles[0] != "排查网络异常" {
+		t.Fatalf("expected title '排查网络异常', got %+v", titles)
+	}
+
+	mu.Lock()
+	if len(calledModels) != 2 || calledModels[0] != "gemini-4.2-flash-high" || calledModels[1] != "gemini-4.2-flash-medium" {
+		t.Fatalf("expected dynamic model call order [gemini-4.2-flash-high, gemini-4.2-flash-medium], got %+v", calledModels)
+	}
+	mu.Unlock()
+
+	// 冷启动空目录且未配置 AITitleModel：不向上游发起任何 HTTP 请求，平滑降级至本地提炼
+	emptySvc := &StudioService{
+		paths:                paths,
+		configStore:          config,
+		accountStore:         accounts,
+		clientRegistry:       registry,
+		sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}},
+	}
+	mu.Lock()
+	calledModels = nil
+	mu.Unlock()
+
+	coldTitles, err := emptySvc.GenerateSessionTitles(id, nil)
+	if err != nil {
+		t.Fatalf("GenerateSessionTitles cold start failed: %v", err)
+	}
+	if len(coldTitles) != 4 || coldTitles[0] != "排查网络连接异常" {
+		t.Fatalf("expected local semantic fallback, got %+v", coldTitles)
+	}
+	mu.Lock()
+	if len(calledModels) != 0 {
+		t.Fatalf("expected 0 upstream calls on cold start without synced models, got %d", len(calledModels))
+	}
+	mu.Unlock()
+}
+
+func TestExplainNetworkDiagnosisZeroHardcodingAndDynamicSelection(t *testing.T) {
+	tempDir := t.TempDir()
+	paths := store.NewAppDataPaths(tempDir)
+	reg := store.NewOfficialIdentityRegistry(filepath.Join(tempDir, "model_identity_cache.json"))
+	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
+
+	config, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	svc := &StudioService{paths: paths, configStore: config}
+
+	// 1. 无任何可用模型配置与目录时，ExplainNetworkDiagnosis 安全返回空，绝不发送空模型或硬编码字符串
+	if advice := svc.ExplainNetworkDiagnosis(model.NetworkDiagnosis{}); advice != "" {
+		t.Fatalf("expected empty advice on cold start without models, got %q", advice)
+	}
+	if resolved := svc.resolvePreferredAdviceModelID(""); resolved != "" {
+		t.Fatalf("expected empty resolved advice model on cold start, got %q", resolved)
+	}
+
+	// 2. 动态加载目录后，自动挑选顶层 Flash 模型
+	probe := catalog.NewProbe()
+	catalogJSON := `{
+		"models": {
+			"gemini-1.5-pro": {
+				"displayName": "Gemini 1.5 Pro",
+				"roles": ["agent"],
+				"recommended": true
+			},
+			"gemini-3.5-flash-high": {
+				"displayName": "Gemini 3.5 Flash (High)",
+				"roles": ["agent"],
+				"recommended": true
+			}
+		}
+	}`
+	if err := probe.SetRawCatalog(catalogJSON, nil); err != nil {
+		t.Fatal(err)
+	}
+	svc.catalogProbe = probe
+
+	if resolved := svc.resolvePreferredAdviceModelID(""); resolved != "gemini-3.5-flash-high" {
+		t.Fatalf("expected gemini-3.5-flash-high as advice model, got %q", resolved)
+	}
+
+	// 3. 用户显式配置覆盖
+	if resolved := svc.resolvePreferredAdviceModelID("custom-override-model"); resolved != "custom-override-model" {
+		t.Fatalf("expected custom-override-model, got %q", resolved)
 	}
 }

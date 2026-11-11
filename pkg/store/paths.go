@@ -13,6 +13,7 @@ const (
 	QuotasFileName               = "quotas.v1.json"
 	ActivityDBFileName           = "activity_logs.db"
 	OfficialCatalogCacheFileName = ".official_catalog_cache.json"
+	ModelIdentityCacheFileName   = ".model_identity_cache.json"
 	GoAppLockFileName            = "app-go.lock" // Go 版专用锁：允许与 CMP 版同时运行
 )
 
@@ -142,6 +143,11 @@ func (p *AppDataPaths) ActivityDBPath() string {
 // OfficialCatalogCacheFile 返回官方模型目录快照缓存文件绝对路径
 func (p *AppDataPaths) OfficialCatalogCacheFile() string {
 	return filepath.Join(p.RootDir(), OfficialCatalogCacheFileName)
+}
+
+// ModelIdentityCacheFile 返回动态模型身份注册表缓存文件绝对路径
+func (p *AppDataPaths) ModelIdentityCacheFile() string {
+	return filepath.Join(p.RootDir(), ModelIdentityCacheFileName)
 }
 
 // GoAppLockFile 返回 Go 版专用实例锁路径。

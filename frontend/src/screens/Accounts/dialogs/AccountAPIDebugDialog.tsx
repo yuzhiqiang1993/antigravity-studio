@@ -22,6 +22,7 @@ import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { useAccountStore } from '../../../stores/useAccountStore';
+import { useModelStore } from '../../../stores/useModelStore';
 import { extractVerificationUrl } from '../types';
 
 const endpoints: AccountDebugEndpoint[] = [
@@ -130,27 +131,41 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = ({
   accountEmail,
   onDismiss,
 }) => {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const [endpoint, setEndpoint] = useState<AccountDebugEndpoint>('loadCodeAssist');
   const quotaSnapshot = useAccountStore((state) => state.quotas[accountId]);
+  const officialCatalog = useModelStore((state) => state.officialCatalog);
   const availableModels = useMemo(() => {
     const list = quotaSnapshot?.models || [];
-    const valid = list.filter((m) => !m.disabled && m.id?.trim());
+    let valid = list
+      .filter((m) => !m.disabled && m.id?.trim())
+      .map((m) => ({ id: m.id, displayName: m.displayName || m.id }));
+    if (valid.length === 0 && officialCatalog?.models) {
+      valid = officialCatalog.models
+        .filter((m) => !m.is_deprecated && m.catalog_model_id?.trim())
+        .map((m) => ({ id: m.catalog_model_id, displayName: m.display_name || m.catalog_model_id }));
+    }
     return [...valid].sort((a, b) => {
       const score = (id: string) => {
         const lower = id.toLowerCase();
         let s = 0;
         if (lower.includes('flash')) s += 1000;
         else if (lower.includes('pro')) s += 500;
-        if (lower.includes('3.') || lower.includes('3-') || lower.includes('gemini-3')) s += 300;
-        else if (lower.includes('2.5') || lower.includes('2-5')) s += 250;
-        else if (lower.includes('2.0') || lower.includes('2-0')) s += 200;
-        else if (lower.includes('1.5') || lower.includes('1-5')) s += 100;
+        // 排除大参数标（如 120b）、长日期与纯占位符
+        const clean = lower.replace(/\b\d+b\b/gi, '').replace(/\b20\d{6}\b/g, '');
+        const match = clean.match(/(\d+)(?:[._-](\d+))?/);
+        if (match) {
+          const major = parseInt(match[1], 10) || 0;
+          const minor = parseInt(match[2] || '0', 10) || 0;
+          if (major < 20) {
+            s += major * 100 + minor * 10;
+          }
+        }
         return s;
       };
       return score(b.id) - score(a.id);
     });
-  }, [quotaSnapshot]);
+  }, [quotaSnapshot, officialCatalog]);
 
   const [selectedModel, setSelectedModel] = useState<string>('');
 
@@ -351,11 +366,11 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = ({
                   </option>
                 ))}
                 {availableModels.length === 0 && (
-                  <>
-                    <option value="">{t('accountsDebugApiAutoModel')}</option>
-                    <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-                    <option value="gemini-2.5-pro">gemini-2.5-pro</option>
-                  </>
+                  <option value="" disabled>
+                    {language === 'en-US'
+                      ? 'No models synced — refresh quota first'
+                      : '暂无可用模型，请先刷新配额'}
+                  </option>
                 )}
                 {availableModels.length > 0 && (
                   <option value="">{t('accountsDebugApiAutoModel')}</option>

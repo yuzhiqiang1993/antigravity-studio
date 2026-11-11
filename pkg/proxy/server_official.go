@@ -94,7 +94,11 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 
 	modelID := explicitModelID
 	if modelID == "" && isAiChat {
-		modelID = "gemini-2.5-pro"
+		modelID = s.resolveOfficialDefaultModelID(&requestCfg)
+		if modelID == "" {
+			http.Error(w, "model is required", http.StatusBadRequest)
+			return
+		}
 	}
 
 	dCtx := model.AccountDecisionContext{

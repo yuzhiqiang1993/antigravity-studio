@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { argonQuotaDisplay, standardQuotaGroups } from '../src/screens/Accounts/argonQuota.ts';
+import { argonQuotaDisplay, isArgonQuota, standardQuotaGroups } from '../src/screens/Accounts/argonQuota.ts';
 import {
   aggregateFamilyQuota,
   calculatePoolQuotaSummaries,
@@ -25,7 +25,7 @@ const standard = {
   family: 'gemini', label: 'Gemini', buckets: [bucket('gemini-5h', '5h'), bucket('gemini-weekly', 'weekly')],
 };
 const argon = {
-  id: 'gemini-argon', family: 'gemini', label: 'Gemini 4 Argon',
+  id: 'gemini-argon', family: 'gemini', label: 'Argon',
   buckets: [bucket('gemini-argon-weekly', 'weekly', 0)],
 };
 const enabled = bucket('gemini-4-argon-high', '5h');
@@ -193,6 +193,7 @@ test('池汇总分别统计独立 Argon 与共享账号，不重复计入 Gemini
   const accounts = Object.keys(quotas).map((id) => ({ id }));
   const summaries = calculatePoolQuotaSummaries(accounts, quotas, new Set(['excluded']));
   const result = summaries.find((summary) => summary.family === 'gemini-argon');
+  assert.equal(result.label, 'Argon');
   assert.deepEqual(result.weekly, { remainingSum: 175, validAccounts: 2, exhaustedAccounts: 0, overallPercentage: 87.5 });
   assert.equal(result.sharedAccounts, 1);
   assert.equal(result.fiveHour, null);
@@ -240,7 +241,7 @@ const Row = new Function('React', 'useTranslation', 'quotaColorVar', 'formatQuot
 );
 
 const renderRow = (props) => renderToStaticMarkup(React.createElement(Row, {
-  title: 'Gemini 4 Argon 周配额', percentage: 77, isExhausted: false,
+  title: 'Argon 周配额', percentage: 77, isExhausted: false,
   isBlockedByWeekly: false, isDark: false, prominentTitle: true, ...props,
 }));
 
@@ -309,4 +310,12 @@ test('两位小数精度规范：真满额与真耗尽简写整数，非满非�
   assert.equal(argonPool.weekly.validAccounts, 2);
   assert.equal(argonPool.weekly.exhaustedAccounts, 0);
   assert.equal(formatQuotaPercent(argonPool.weekly.overallPercentage), '50.15');
+});
+
+test('isArgonQuota 不硬编码占位符，支持通用 argon 字根与调度组识别', () => {
+  assert.equal(isArgonQuota({ id: 'MODEL_PLACEHOLDER_M418' }), false);
+  assert.equal(isArgonQuota({ id: 'MODEL_PLACEHOLDER_M418', scheduling_group: 'gemini-argon' }), true);
+  assert.equal(isArgonQuota({ id: 'MODEL_PLACEHOLDER_M418', family: 'gemini-argon' }), true);
+  assert.equal(isArgonQuota({ id: 'gemini-5-argon-high' }), true);
+  assert.equal(isArgonQuota({ id: 'gemini-3.8-flash' }), false);
 });

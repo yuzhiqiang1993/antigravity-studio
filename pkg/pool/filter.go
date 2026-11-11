@@ -33,14 +33,14 @@ func ResolveModelFamily(modelID string) string {
 
 // passModelSupport requires account-specific evidence for an exact official model.
 // Family-only IDs are internal quota/dashboard queries, not concrete model permissions.
-func passModelSupport(snap *model.AccountQuotaSnapshot, modelID string) bool {
+func passModelSupport(snap *model.AccountQuotaSnapshot, modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) bool {
 	id := model.NormalizeModelID(modelID)
 	routingID, valid := accountRoutingModelID(snap, id)
 	if !valid {
 		return false
 	}
 	if ResolveQuotaFamily(routingID) == model.QuotaGroupGeminiArgon {
-		return passArgonModelSupport(snap, id)
+		return passArgonModelSupport(snap, id, poolQuotas...)
 	}
 	if id == "" || id == "claude" || id == "gemini" {
 		return true
@@ -204,7 +204,7 @@ func filterEligibleCandidates(
 		}
 
 		// Stage 1: Provider Match
-		if !passStage1ProviderMatch(acc, snap, routingID) || !passModelSupport(snap, dCtx.ModelID) {
+		if !passStage1ProviderMatch(acc, snap, routingID) || !passModelSupport(snap, dCtx.ModelID, quotas) {
 			continue
 		}
 
@@ -214,7 +214,7 @@ func filterEligibleCandidates(
 		}
 
 		// Stage 3: Cooldown & Breaker
-		if !passScopedRouting(acc, snap, dCtx.ModelID, tracker, breaker) {
+		if !passScopedRouting(acc, snap, dCtx.ModelID, tracker, breaker, quotas) {
 			continue
 		}
 		if allowRelaxed {

@@ -57,6 +57,9 @@ type Probe struct {
 	// models 最近一次解析后的模型列表（已按 agentSortOrder 排序）
 	models []model.OfficialCatalogModel
 
+	// identityModels 最近一次解析的完整身份模型列表（含 isInternal 与 disabled 条目，剔除 excludedModelIDs）
+	identityModels []model.OfficialCatalogModel
+
 	// snapshot 最近一次解析后的完整快照（含 tierGroups / roleModelIds / replacements）
 	snapshot model.OfficialCatalogSnapshot
 
@@ -131,6 +134,15 @@ func (p *Probe) Models() []model.OfficialCatalogModel {
 	return out
 }
 
+// IdentityModels 返回最近一次解析的完整身份模型列表（含 isInternal 与 disabled 条目，返回副本）。
+func (p *Probe) IdentityModels() []model.OfficialCatalogModel {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	out := make([]model.OfficialCatalogModel, len(p.identityModels))
+	copy(out, p.identityModels)
+	return out
+}
+
 // Snapshot 返回最近一次解析后的完整快照。
 func (p *Probe) Snapshot() model.OfficialCatalogSnapshot {
 	p.mu.RLock()
@@ -153,6 +165,7 @@ func (p *Probe) Clear() {
 	defer p.mu.Unlock()
 	p.rawBody = ""
 	p.models = nil
+	p.identityModels = nil
 	p.snapshot = model.OfficialCatalogSnapshot{}
 	p.officialRuntimeIDs = nil
 }
@@ -197,29 +210,36 @@ func (p *Probe) RecordOfficialRuntimeIDsFromRaw(body string, excludedModelIDs ..
 //
 // 报文不含任何模型（上游异常响应）时直接忽略，不用空目录覆盖已有目录。
 func (p *Probe) SetRawCatalog(body string, excludedModelIDs []string) error {
+	_, err := p.applyRawCatalog(body, excludedModelIDs)
+	return err
+}
+
+func (p *Probe) applyRawCatalog(body string, excludedModelIDs []string) (bool, error) {
 	if strings.TrimSpace(body) == "" {
-		return nil
+		return false, nil
 	}
 	snapshot, err := ParseCatalogSnapshot(body)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if len(snapshot.Models) == 0 {
-		return nil
+		return false, nil
 	}
 
 	excluded := make(map[string]struct{}, len(excludedModelIDs))
 	for _, id := range excludedModelIDs {
-		excluded[model.NormalizeModelID(id)] = struct{}{}
+		if norm := model.NormalizeModelID(id); norm != "" {
+			excluded[norm] = struct{}{}
+		}
 	}
 
-	incoming := make([]model.OfficialCatalogModel, 0, len(snapshot.Models))
-	for _, m := range snapshot.Models {
-		if _, skip := excluded[model.NormalizeModelID(m.CatalogModelID)]; skip {
-			continue
-		}
-		incoming = append(incoming, m)
+	incoming := filterExcludedModels(snapshot.Models, excluded)
+	if len(incoming) == 0 {
+		return false, nil
 	}
+	identityModels := filterExcludedModels(ParseCatalogIdentityModels(body), excluded)
+	sortModels(incoming)
+	sortModels(identityModels)
 
 	observedRuntimeIDs := CollectOfficialRuntimeModelIDsFromRaw(body, excludedModelIDs...)
 
@@ -246,12 +266,25 @@ func (p *Probe) SetRawCatalog(body string, excludedModelIDs []string) error {
 
 	// 服务端声明废弃的模型仍保留在列表中并标记 IsDeprecated，由展示层与下发层各自处理，
 	// 这里不再额外过滤，保证「接口返回什么就有什么」。
-	sortModels(incoming)
-
 	p.models = incoming
+	p.identityModels = identityModels
 	p.snapshot = snapshot
 	p.snapshot.Models = incoming
-	return nil
+	return true, nil
+}
+
+func filterExcludedModels(models []model.OfficialCatalogModel, excluded map[string]struct{}) []model.OfficialCatalogModel {
+	if len(models) == 0 {
+		return nil
+	}
+	out := make([]model.OfficialCatalogModel, 0, len(models))
+	for _, m := range models {
+		if _, skip := excluded[model.NormalizeModelID(m.CatalogModelID)]; skip {
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
 }
 
 // sortModels 按 agentSortOrder 升序、其次按 CatalogModelID 字典序排序。
@@ -400,18 +433,13 @@ func (p *Probe) executeFetch(ctx context.Context, token string, excludedModelIDs
 			continue
 		}
 
-		snapshot, parseErr := ParseCatalogSnapshot(body)
-		if parseErr != nil {
-			lastErr = parseErr
+		applied, applyErr := p.applyRawCatalog(body, excludedModelIDs)
+		if applyErr != nil {
+			lastErr = applyErr
 			continue
 		}
-		if len(snapshot.Models) == 0 {
+		if !applied {
 			lastErr = fmt.Errorf("官方接口未返回任何可用模型")
-			continue
-		}
-
-		if err := p.SetRawCatalog(body, excludedModelIDs); err != nil {
-			lastErr = err
 			continue
 		}
 

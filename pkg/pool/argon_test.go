@@ -290,13 +290,21 @@ func TestArgonWeeklyOnlyThresholds(t *testing.T) {
 }
 
 func TestArgonExactModelEvidence(t *testing.T) {
+	reg := store.NewOfficialIdentityRegistry("")
+	reg.LearnFromCatalogModels([]model.OfficialCatalogModel{
+		{CatalogModelID: "gemini-4-argon-low", RuntimeModelID: "MODEL_PLACEHOLDER_M417", CanonicalModelID: "gemini-4-argon-low"},
+		{CatalogModelID: "gemini-4-argon-medium", RuntimeModelID: "MODEL_PLACEHOLDER_M418", CanonicalModelID: "gemini-4-argon-medium"},
+		{CatalogModelID: argonHigh, RuntimeModelID: "MODEL_PLACEHOLDER_M419", CanonicalModelID: argonHigh},
+	})
+	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
+
 	for _, id := range []string{argonHigh, "gemini-4-argon-medium", "gemini-4-argon-low", "MODEL_PLACEHOLDER_M417", "MODEL_PLACEHOLDER_M418", "MODEL_PLACEHOLDER_M419"} {
 		t.Run(id, func(t *testing.T) {
 			if ResolveModelFamily(id) != "gemini" || ResolveQuotaFamily(id) != model.QuotaGroupGeminiArgon {
 				t.Fatal("model family and quota family must stay separate")
 			}
 			snap := argonTestQuota("account", .8, time.Hour)
-			if isArgonPlaceholder(strings.ToLower(id)) {
+			if strings.HasPrefix(id, "MODEL_PLACEHOLDER_") {
 				if passArgonModelSupport(&snap, id) {
 					t.Fatal("placeholder without explicit mapping must not borrow sibling permissions")
 				}
@@ -764,5 +772,39 @@ func TestArgonStrategySortingUsesIndependentQuota(t *testing.T) {
 				t.Fatalf("backup ranking used ordinary pool: %+v", got)
 			}
 		})
+	}
+}
+
+func TestDynamicArgonVariantDiscoveryAndUnknownBoundary(t *testing.T) {
+	emptyReg := store.NewOfficialIdentityRegistry("")
+	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(emptyReg))
+
+	if got := ResolveQuotaFamily("MODEL_PLACEHOLDER_M999"); got != "gemini" {
+		t.Fatalf("unregistered placeholder classified as %q, want gemini", got)
+	}
+	groupOnly := argonTestQuota("group-only", .8, time.Hour)
+	groupOnly.Models = nil
+	if passArgonModelSupport(&groupOnly, model.QuotaGroupGeminiArgon) {
+		t.Fatal("empty known variants allowed ambiguous group-only Argon query")
+	}
+	if passModelSupport(&groupOnly, "MODEL_PLACEHOLDER_M999") {
+		t.Fatal("unregistered placeholder passed model support")
+	}
+
+	emptyReg.LearnFromCatalogModels([]model.OfficialCatalogModel{
+		{CatalogModelID: "gemini-5-argon-pro", CanonicalModelID: "gemini-5-argon-pro", RuntimeModelID: "MODEL_PLACEHOLDER_M801"},
+	})
+	if got := ResolveQuotaFamily("MODEL_PLACEHOLDER_M801"); got != model.QuotaGroupGeminiArgon {
+		t.Fatalf("registered Argon placeholder classified as %q, want %s", got, model.QuotaGroupGeminiArgon)
+	}
+	poolSnap := argonTestQuota("peer", .8, time.Hour)
+	poolSnap.Models = []model.ModelQuotaInfo{
+		{ID: "gemini-5-argon-lite", Window: model.QuotaWindowWeekly, RemainingFraction: .8},
+		{ID: "gemini-5-argon-disabled", Disabled: true},
+	}
+	variants := ResolveKnownArgonVariantIDs(map[string]model.AccountQuotaSnapshot{"peer": poolSnap})
+	want := []string{"gemini-5-argon-lite", "gemini-5-argon-pro"}
+	if strings.Join(variants, ",") != strings.Join(want, ",") {
+		t.Fatalf("ResolveKnownArgonVariantIDs = %v, want %v", variants, want)
 	}
 }

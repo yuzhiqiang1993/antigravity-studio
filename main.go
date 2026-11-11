@@ -93,6 +93,9 @@ func main() {
 	// 应用单实例排他文件锁（第二道防线，1:1 对齐 CMP AppInstanceLock）
 	paths := store.NewAppDataPaths()
 	initFileLogging(paths.RootDir())
+	// 先装配磁盘持久化的官方模型身份注册表，再初始化 ActivityStore/AccountStore 等存储，
+	// 确保历史用量自愈与目录缓存学习在启动期即落盘到应用数据目录。
+	store.SetDefaultOfficialIdentityRegistry(store.NewOfficialIdentityRegistry(paths.ModelIdentityCacheFile()))
 	instanceLock := host.GetDefaultAppInstanceLock()
 	if !instanceLock.TryAcquire(paths.GoAppLockFile(), 600) {
 		log.Println("⚠️ 已有 Antigravity Studio (Go) 实例正在运行，拒绝重复启动以避免端口冲突与配置踩踏")

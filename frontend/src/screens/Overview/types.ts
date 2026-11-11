@@ -305,7 +305,7 @@ export interface ResolvedModelQuota {
 }
 
 export function isArgonModelName(modelName?: string): boolean {
-  return /argon|^model_placeholder_m41[789]$/i.test(modelName || '');
+  return /argon/i.test(modelName || '');
 }
 
 /**

@@ -49,7 +49,7 @@ func passModelCooldown(accountID string, snap *model.AccountQuotaSnapshot, model
 	return true
 }
 
-func passScopedRouting(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, modelID string, tracker *CooldownTracker, breaker *AccountCircuitBreaker) bool {
+func passScopedRouting(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, modelID string, tracker *CooldownTracker, breaker *AccountCircuitBreaker, poolQuotas ...map[string]model.AccountQuotaSnapshot) bool {
 	routingID, valid := accountRoutingModelID(snap, modelID)
 	if !valid {
 		return false
@@ -66,7 +66,11 @@ func passScopedRouting(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, 
 	}
 	// A group-only dashboard cannot promise a particular permitted variant.
 	if group == model.QuotaGroupGeminiArgon && model.NormalizeModelID(modelID) == group {
-		for _, variant := range []string{"gemini-4-argon-high", "gemini-4-argon-medium", "gemini-4-argon-low"} {
+		variants := resolveArgonVariantsForScope(snap, poolQuotas...)
+		if len(variants) == 0 {
+			return false
+		}
+		for _, variant := range variants {
 			if tracker.IsCoolingDown(acc.ID, modelCooldownScope(variant)) {
 				return false
 			}

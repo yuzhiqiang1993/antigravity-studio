@@ -178,7 +178,24 @@ export const StudioEvents = {
   },
 
   /**
-   * 监听模型目录更新完成事件。
+   * 监听官方模型目录更新完成事件。
+   */
+  onModelCatalogUpdated: (callback: EventCallback<Record<string, unknown>>): (() => void) => {
+    try {
+      if ((events as any)?.modelCatalogUpdated?.on) {
+        return (events as any).modelCatalogUpdated.on((evt: Record<string, unknown>) => {
+          callback(evt);
+        });
+      }
+      return () => {};
+    } catch (e) {
+      console.warn('[Events] Failed to bind modelCatalogUpdated:', e);
+      return () => {};
+    }
+  },
+
+  /**
+   * 监听应用更新检查结果事件。
    */
   onUpdateAvailable: (callback: EventCallback<UpdateCheckResult>): (() => void) => {
     try {

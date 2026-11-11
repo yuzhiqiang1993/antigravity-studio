@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 // 层级判据来自真实上游样本：所有层级的 name 都可能是 "Antigravity"，
@@ -276,5 +277,84 @@ func TestExecuteQuotaFetchIdentifiesToSViolationProbe(t *testing.T) {
 	}
 	if !snapshot.IsPro || snapshot.PaidTierID != "g1-pro-tier" {
 		t.Fatalf("expected preserved tier evidence, got isPro=%v paidTierId=%q", snapshot.IsPro, snapshot.PaidTierID)
+	}
+}
+
+func TestSelectProbeModelDynamicScoringAndExclusions(t *testing.T) {
+	reg := store.NewOfficialIdentityRegistry("")
+	reg.LearnFromCatalogModels([]model.OfficialCatalogModel{
+		{CatalogModelID: "gemini-4-argon-low", CanonicalModelID: "gemini-4-argon-low", RuntimeModelID: "MODEL_PLACEHOLDER_M417"},
+	})
+	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
+
+	got := selectProbeModel([]model.ModelQuotaInfo{
+		{ID: "gemini-3.9-flash", Disabled: true},
+		{ID: "tab_jump_flash_lite_preview"},
+		{ID: "chat_20706"},
+		{ID: "gemini-4-argon-high"},
+		{ID: "MODEL_PLACEHOLDER_M417"},
+		{ID: "gemini-3.1-flash-image"},
+		{ID: "gpt-oss-120b"},
+		{ID: "gemini-2.5-flash"},
+		{ID: "gemini-3-flash"},
+		{ID: "gemini-3.5-flash-lite"},
+		{ID: "gemini-3.8-flash"},
+	})
+	if got != "gemini-3.8-flash" {
+		t.Fatalf("selectProbeModel() = %q, want %q", got, "gemini-3.8-flash")
+	}
+
+	emptyGot := selectProbeModel([]model.ModelQuotaInfo{
+		{ID: "gemini-4-argon-high"},
+		{ID: "tab_flash_lite_preview"},
+		{ID: "gemini-3.8-flash-disabled", Disabled: true},
+		{ID: "gemini-3.1-flash-image"},
+	})
+	if emptyGot != "" {
+		t.Fatalf("selectProbeModel(no eligible text model) = %q, want empty", emptyGot)
+	}
+}
+
+func TestFetchAccountQuotaLearnsIdentitySnapshot(t *testing.T) {
+	reg := store.NewOfficialIdentityRegistry("")
+	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
+
+	var streamCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1internal:loadCodeAssist":
+			_, _ = w.Write([]byte(`{"currentTier":{"id":"free-tier"},"cloudaicompanionProject":"p"}`))
+		case "/v1internal:retrieveUserQuotaSummary":
+			_, _ = w.Write([]byte(`{"groups":[{"id":"gemini_argon","family":"gemini","buckets":[{"bucketId":"gemini-argon-weekly","window":"weekly","remainingFraction":0.5}]}]}`))
+		case "/v1internal:fetchAvailableModels":
+			_, _ = w.Write([]byte(`{"models":{"gemini-5-argon-pro":{"model":"models/MODEL_PLACEHOLDER_M801","quotaInfo":{"remainingFraction":0.5}}}}`))
+		case "/v1internal:streamGenerateContent":
+			streamCalls.Add(1)
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	t.Setenv(envCloudCodeURL, server.URL)
+
+	snapshot, err := NewFetcher(nil, nil).FetchAccountQuota(model.AccountInfo{
+		ID:     "acc-learn",
+		Tokens: model.OAuthTokens{AccessToken: "token"},
+	})
+	if err != nil {
+		t.Fatalf("FetchAccountQuota failed: %v", err)
+	}
+	if len(snapshot.Models) != 1 {
+		t.Fatalf("expected 1 model quota, got %d", len(snapshot.Models))
+	}
+	if streamCalls.Load() != 0 {
+		t.Fatalf("expected Argon-only account not to burn inference probe, got %d calls", streamCalls.Load())
+	}
+	if canon, ok := reg.LookupPlaceholder("MODEL_PLACEHOLDER_M801"); !ok || canon != "gemini-5-argon-pro" {
+		t.Fatalf("LookupPlaceholder(M801) = (%q, %v), want gemini-5-argon-pro", canon, ok)
+	}
+	if !reg.IsArgonIdentifier("MODEL_PLACEHOLDER_M801") {
+		t.Fatal("expected Channel 3 quota learning to classify M801 as Argon")
 	}
 }

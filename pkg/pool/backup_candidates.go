@@ -79,10 +79,10 @@ func (p *AccountPool) rankedBackupCandidates(hostAccountID, modelID string, acti
 		if snapshot.IsForbidden || snapshot.IsError || CredentialExpired(account, &snapshot) {
 			continue
 		}
-		if !passScopedRouting(account, &snapshot, modelID, p.cooldownTracker, p.circuitBreaker) {
+		if !passScopedRouting(account, &snapshot, modelID, p.cooldownTracker, p.circuitBreaker, quotas) {
 			continue
 		}
-		if !passStage1ProviderMatch(account, &snapshot, routingID) || !passModelSupport(&snapshot, modelID) {
+		if !passStage1ProviderMatch(account, &snapshot, routingID) || !passModelSupport(&snapshot, modelID, quotas) {
 			continue
 		}
 		if quotaFamily == model.QuotaGroupGeminiArgon && !passStage2Credential(account, &snapshot) {

@@ -881,12 +881,15 @@ func isInternalModelIdentifier(raw string) bool {
 	if lower == "unknown" {
 		return true
 	}
-	for _, prefix := range []string{"byok-", "variant-", "binding-", "catalog-", "runtime-", "model_placeholder_"} {
+	for _, prefix := range []string{
+		"byok-", "variant-", "binding-", "catalog-", "runtime-", "model_placeholder_",
+		"tab_", "chat_", "internal_", "checkpointer", "summarizer",
+	} {
 		if strings.HasPrefix(lower, prefix) {
 			return true
 		}
 	}
-	return false
+	return DefaultOfficialIdentityRegistry().isKnownInternal(lower)
 }
 
 func firstNonEmptyTrimmed(values ...string) string {
@@ -899,9 +902,9 @@ func firstNonEmptyTrimmed(values ...string) string {
 }
 
 // resolveTrayLatestModel 从活动日志的 model_id 与 model_identity_json 中解析最适合托盘/状态栏展示的模型名称：
-// 1. 优先复用 BYOK/身份快照中现成的 detailed_display_name / display_name（如 "auto/deepseek-4.1-flash (MAX)"）；
-// 2. 官方请求未写 display_name 时，保留非内部的 model_id（如 "gemini-3.8-flash-high"），避免误退化为截断的 response_model_id；
-// 3. 若 model_id 为内部合成或占位 ID（byok-* / MODEL_PLACEHOLDER_*），从身份快照挑选真实可读模型名或查占位符映射兜底。
+// 1. 优先复用 BYOK/身份快照中现成的非脏 detailed_display_name / display_name；
+// 2. 官方请求未写 display_name 时，保留非内部的 model_id，避免误退化为截断的 response_model_id；
+// 3. 若 model_id 为内部合成或占位 ID，从身份快照挑选真实可读模型名或查动态注册表还原。
 func resolveTrayLatestModel(rawModelID, rawIdentityJSON string) string {
 	var doc trayModelIdentityDoc
 	hasDoc := false
@@ -912,10 +915,10 @@ func resolveTrayLatestModel(rawModelID, rawIdentityJSON string) string {
 	}
 
 	if hasDoc {
-		if detailed := firstNonEmptyTrimmed(doc.DetailedDisplayNameSnake, doc.DetailedDisplayName); detailed != "" && !isInternalModelIdentifier(detailed) {
+		if detailed := firstNonEmptyTrimmed(doc.DetailedDisplayNameSnake, doc.DetailedDisplayName); detailed != "" && !isInternalModelIdentifier(detailed) && !upperConstantRegex.MatchString(detailed) {
 			return detailed
 		}
-		if base := firstNonEmptyTrimmed(doc.DisplayNameSnake, doc.DisplayName); base != "" && !isInternalModelIdentifier(base) {
+		if base := firstNonEmptyTrimmed(doc.DisplayNameSnake, doc.DisplayName); base != "" && !isInternalModelIdentifier(base) && !upperConstantRegex.MatchString(base) {
 			profile := doc.ReasoningProfile
 			if profile == nil {
 				profile = doc.ReasoningProfileCamel
@@ -937,6 +940,7 @@ func resolveTrayLatestModel(rawModelID, rawIdentityJSON string) string {
 		return cleanedModelID
 	}
 
+	reg := DefaultOfficialIdentityRegistry()
 	if hasDoc {
 		for _, candidate := range []string{
 			doc.CanonicalModelIDSnake, doc.CanonicalModelID,
@@ -960,11 +964,11 @@ func resolveTrayLatestModel(rawModelID, rawIdentityJSON string) string {
 			doc.RequestedModelIDSnake, doc.RequestedModelID,
 			doc.RuntimeModelIDSnake, doc.RuntimeModelID,
 		} {
-			if canonical, ok := usagePlaceholderModels[strings.ToUpper(stripModelWrapperPrefix(placeholder))]; ok {
+			if canonical, ok := reg.LookupPlaceholder(placeholder); ok {
 				return canonical
 			}
 		}
-	} else if canonical, ok := usagePlaceholderModels[strings.ToUpper(cleanedModelID)]; ok {
+	} else if canonical, ok := reg.LookupPlaceholder(cleanedModelID); ok {
 		return canonical
 	}
 

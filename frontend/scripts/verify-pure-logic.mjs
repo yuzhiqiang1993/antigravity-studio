@@ -1669,21 +1669,39 @@ async function main() {
   check('gateway rejects negative', gw.resolveGatewayPort(-1, 0), 8321);
   check('gateway rejects NaN', gw.resolveGatewayPort(NaN, NaN), 8321);
 
-  // ---------- Settings 标题模型选项（与 CMP 的 11 项及顺序一致） ----------
+  // ---------- Settings 标题模型选项（已废弃静态清单，首项为自动选择） ----------
   const titleModels = await loadModule('src/screens/Settings/sections/titleModelOptions.ts');
-  check('settings title models match CMP options', titleModels.OFFICIAL_TITLE_MODELS, [
-    'gemini-3.8-flash-high',
-    'gemini-3.8-flash-medium',
-    'gemini-3.8-flash-low',
-    'gemini-3.7-flash-high',
-    'gemini-3.7-flash-medium',
-    'gemini-3.7-flash-low',
-    'gemini-3.6-flash-high',
-    'gemini-3.6-flash-medium',
-    'gemini-3.6-flash-low',
-    'gemini-3.1-pro-high',
-    'gemini-3.1-pro-low',
+  check('settings default title model is auto empty string', titleModels.DEFAULT_AUTO_TITLE_MODEL_OPTION.id, '');
+  check('settings fallback title models length is 1', titleModels.FALLBACK_TITLE_MODEL_OPTIONS.length, 1);
+
+  // ---------- Models 官方模型分组（M2 同名跨家族复合键隔离） ----------
+  const grouping = await loadModule('src/screens/Models/grouping.ts');
+  const isolatedGroups = grouping.groupOfficialModels([
+    {
+      catalogModelId: 'gemini-alpha-low',
+      displayName: 'Alpha (Low)',
+      providerVendor: 'MODEL_PROVIDER_GOOGLE',
+      isRecommended: true,
+      roles: ['agent'],
+    },
+    {
+      catalogModelId: 'gemini-alpha-high',
+      displayName: 'Alpha (High)',
+      providerVendor: 'MODEL_PROVIDER_GOOGLE',
+      isRecommended: true,
+      roles: ['agent'],
+    },
+    {
+      catalogModelId: 'claude-alpha-high',
+      displayName: 'Alpha (High)',
+      providerVendor: 'MODEL_PROVIDER_ANTHROPIC',
+      isRecommended: true,
+      roles: ['agent'],
+    },
   ]);
+  check('grouping isolates same baseName across vendors', isolatedGroups.length, 2);
+  check('grouping preserves baseName', isolatedGroups[0].baseName, 'Alpha');
+  check('grouping preserves baseName 2', isolatedGroups[1].baseName, 'Alpha');
 
   // ---------- subagentModelUtils（策略候选与官方档位解析） ----------
   const subagent = await loadModule('src/screens/Settings/subagentModelUtils.ts');
@@ -1767,9 +1785,9 @@ async function main() {
   const claudeOptions = wakeCatalog.extractWakeModelOptions(wakeModels, 'claude', new Set());
   check('wake claude identifies family', claudeOptions.map((o) => o.id), ['claude-sonnet-4-6']);
   check(
-    'wake empty catalog default fallback',
-    wakeCatalog.extractWakeModelOptions([], 'claude', new Set())[0].id,
-    'claude-sonnet-4-6'
+    'wake empty catalog returns empty without hardcoded model',
+    wakeCatalog.extractWakeModelOptions([], 'claude', new Set()),
+    []
   );
 
   const mappedProgress = wakeCatalog.mapBackendWakeProgress({

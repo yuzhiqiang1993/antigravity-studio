@@ -12,49 +12,54 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
+type catalogParseContext struct {
+	deprecated        map[string]string
+	agentOrder        map[string]*int64
+	roleByModel       map[string][]string
+	hasRoleMetadata   bool
+	tierGroupsByModel map[string][]string
+}
+
 // ParseCatalogSnapshot 解析官方 fetchAvailableModels 原生响应报文。
 //
 // 1:1 对齐 Kotlin `parseOfficialCatalogSnapshot(body)`：
 //   - 兼容 `{response:{...}}` 与根级两种报文结构；
-//   - 解析 `models` 字典（key 为 catalogModelId，value 为模型元数据）；
+//   - 解析 `models` 字典（key 为 catalogModelId，value 为模型元数据），过滤 `disabled` 与 `isInternal` 条目；
 //   - 解析 `deprecatedModelIds` 得到替换关系；
 //   - 解析 `agentModelSorts` 得到 agentSortOrder；
 //   - 解析 `tieredModelIds` 得到 tierGroupIds；
 //   - 解析 roles 元数据，缺省时回退为 `["agent"]`；
 //   - 任何解析异常都返回空快照而非 panic（对齐 Kotlin 的 try/catch 兜底）。
 func ParseCatalogSnapshot(body string) (model.OfficialCatalogSnapshot, error) {
-	empty := model.OfficialCatalogSnapshot{}
-	body = strings.TrimSpace(body)
-	if body == "" {
-		return empty, nil
+	return parseCatalogSnapshot(body, false), nil
+}
+
+// ParseCatalogIdentityModels 解析官方目录中用于身份学习的完整模型条目。
+//
+// 与 ParseCatalogSnapshot 共用字段解析逻辑，但保留 `isInternal` 与 `disabled` 条目，
+// 供上层身份注册表学习内部占位符到标准模型名/展示名的动态映射。
+func ParseCatalogIdentityModels(body string) []model.OfficialCatalogModel {
+	snapshot := parseCatalogSnapshot(body, true)
+	if len(snapshot.Models) == 0 {
+		return nil
+	}
+	return snapshot.Models
+}
+
+func parseCatalogSnapshot(body string, includeHidden bool) model.OfficialCatalogSnapshot {
+	response, modelsObject, ok := extractCatalogResponse(body)
+	if !ok {
+		return model.OfficialCatalogSnapshot{}
 	}
 
-	var root map[string]any
-	if err := json.Unmarshal([]byte(body), &root); err != nil {
-		return empty, nil
-	}
-
-	// 兼容 `{response:{...}}` 包装
-	response := root
-	if nested, ok := root["response"].(map[string]any); ok {
-		response = nested
-	}
-
-	modelsObject, ok := response["models"].(map[string]any)
-	if !ok || len(modelsObject) == 0 {
-		return empty, nil
-	}
-
-	disabledIDs := make(map[string]bool)
-	for rawID, rawValue := range modelsObject {
-		if item, ok := rawValue.(map[string]any); ok && boolOr(itemBool(item, "disabled"), false) {
-			disabledIDs[model.NormalizeModelID(rawID)] = true
-		}
+	var hiddenIDs map[string]bool
+	if !includeHidden {
+		hiddenIDs = collectHiddenCatalogModelIDs(modelsObject)
 	}
 
 	deprecated := parseDeprecatedModelIDs(response)
 	agentOrder := parseAgentModelOrder(response)
-	for id := range disabledIDs {
+	for id := range hiddenIDs {
 		delete(agentOrder, id)
 	}
 	roleByModel, hasRoleMetadata := parseOfficialModelRoles(response, agentOrder)
@@ -62,20 +67,28 @@ func ParseCatalogSnapshot(body string) (model.OfficialCatalogSnapshot, error) {
 	for groupID, ids := range tierGroups {
 		available := make([]string, 0, len(ids))
 		for _, id := range ids {
-			if !disabledIDs[id] {
+			if !hiddenIDs[id] {
 				available = append(available, id)
 			}
 		}
 		tierGroups[groupID] = available
 	}
 	defaultAgentModelID := normalizeOptional(itemString(response, "defaultAgentModelId"))
-	if disabledIDs[defaultAgentModelID] {
+	if hiddenIDs[defaultAgentModelID] {
 		defaultAgentModelID = ""
 	}
 
 	replacements := make(map[string]string, len(deprecated))
 	for k, v := range deprecated {
 		replacements[k] = v
+	}
+
+	ctx := catalogParseContext{
+		deprecated:        deprecated,
+		agentOrder:        agentOrder,
+		roleByModel:       roleByModel,
+		hasRoleMetadata:   hasRoleMetadata,
+		tierGroupsByModel: tierGroupsByModel,
 	}
 
 	models := make([]model.OfficialCatalogModel, 0, len(modelsObject))
@@ -86,122 +99,15 @@ func ParseCatalogSnapshot(body string) (model.OfficialCatalogSnapshot, error) {
 		}
 
 		catalogModelID := model.NormalizeModelID(rawID)
-		if catalogModelID == "" || disabledIDs[catalogModelID] {
+		if catalogModelID == "" || hiddenIDs[catalogModelID] {
 			continue
 		}
 
-		runtimeModelID := normalizeOptional(itemString(item, "model"))
-		providerModelID := itemString(item, "vertexModelId")
-		canonicalModelID := itemString(item, "canonicalModelId")
-		if canonicalModelID == "" {
-			canonicalModelID = providerModelID
+		parsed, replacementID := parseOfficialCatalogModel(catalogModelID, item, ctx)
+		if replacementID != "" {
+			replacements[catalogModelID] = replacementID
 		}
-		baseModelID := itemString(item, "baseModelId")
-		version := itemString(item, "version")
-		displayName := firstNonEmpty(itemString(item, "displayName"), itemString(item, "label"), catalogModelID)
-		catalogAPIProvider := itemString(item, "apiProvider")
-		providerVendor := itemString(item, "modelProvider")
-
-		thinkingBudget := itemInt(item, "thinkingBudget")
-		minThinkingBudget := itemInt(item, "minThinkingBudget")
-		reasoningLevel := itemReasoningLevel(item, "thinkingLevel", "reasoningLevel")
-
-		var reasoningProfile *model.ReasoningProfile
-		if thinkingBudget != nil || minThinkingBudget != nil || reasoningLevel != nil {
-			reasoningProfile = &model.ReasoningProfile{
-				Level:           reasoningLevel,
-				BudgetTokens:    thinkingBudget,
-				MinBudgetTokens: minThinkingBudget,
-				Source:          string(model.IdentitySourceOfficialProviderModel),
-			}
-		}
-
-		maxTokens := itemInt64(item, "maxTokens")
-		contextWindow := maxOf(
-			itemInt64(item, "maxContextWindow", "max_context_window", "contextWindow", "context_window"),
-			maxTokens,
-		)
-		inputTokenLimit := maxOf(
-			itemInt64(item, "maxInputTokens", "max_input_tokens", "inputTokenLimit", "input_token_limit"),
-			contextWindow,
-			maxTokens,
-		)
-		outputTokenLimit := itemInt64(item, "outputTokenLimit", "output_token_limit", "maxOutputTokens")
-
-		// 替换关系：优先取条目内的 replacement，其次取全局 deprecated 映射
-		itemReplacement := normalizeOptional(firstNonEmpty(parseReplacementValue(item["replacement"]), itemString(item, "replacementModelId")))
-		replacementCatalogModelID := itemReplacement
-		if replacementCatalogModelID == "" {
-			if v, ok := deprecated[catalogModelID]; ok {
-				replacementCatalogModelID = v
-			}
-		}
-		if replacementCatalogModelID != "" {
-			replacements[catalogModelID] = replacementCatalogModelID
-		}
-
-		// roles：全局 role 映射 + 条目直声明的 roles，去重；若全局有 role 元数据但本模型无角色则留空
-		directRoles := parseStringValues(item["roles"])
-		roles := distinctStrings(append(append([]string{}, roleByModel[catalogModelID]...), directRoles...))
-		if len(roles) == 0 && !hasRoleMetadata {
-			roles = []string{"agent"}
-		}
-
-		var quotaInfo *model.OfficialModelQuotaInfo
-		if quotaObj, ok := item["quotaInfo"].(map[string]any); ok {
-			quotaInfo = &model.OfficialModelQuotaInfo{
-				RemainingFraction: itemFloat(quotaObj, "remainingFraction", "remaining_fraction"),
-				ResetTime:         itemString(quotaObj, "resetTime", "reset_time"),
-			}
-		}
-
-		status := model.IdentityStatusUnresolved
-		confidence := model.IdentityConfidenceUnknown
-		if providerModelID != "" || canonicalModelID != "" {
-			status = model.IdentityStatusResolved
-			confidence = model.IdentityConfidenceExact
-		}
-
-		supportsReasoning := itemBool(item, "supportsThinking", "supportsReasoning")
-		if supportsReasoning == nil {
-			v := reasoningProfile != nil
-			supportsReasoning = &v
-		}
-
-		m := model.OfficialCatalogModel{
-			CatalogModelID:       catalogModelID,
-			RuntimeModelID:       runtimeModelID,
-			ProviderModelID:      providerModelID,
-			CanonicalModelID:     canonicalModelID,
-			BaseModelID:          baseModelID,
-			Version:              version,
-			DisplayName:          displayName,
-			CatalogAPIProvider:   catalogAPIProvider,
-			ProviderVendor:       providerVendor,
-			ReasoningProfile:     reasoningProfile,
-			ContextWindow:        contextWindow,
-			MaxTokens:            maxTokens,
-			InputTokenLimit:      inputTokenLimit,
-			OutputTokenLimit:     outputTokenLimit,
-			SupportsVision:       boolOr(itemBool(item, "supportsImages", "supportsVision", "supportsImageInput"), true),
-			SupportsTools:        boolOr(itemBool(item, "supportsTools"), true),
-			SupportsReasoning:    boolOr(supportsReasoning, false),
-			IsRecommended:        boolOr(itemBool(item, "recommended"), true),
-			IsDeprecated:         replacementCatalogModelID != "",
-			ReplacementCatalogID: replacementCatalogModelID,
-			AgentSortOrder:       agentOrder[catalogModelID],
-			Roles:                roles,
-			TierGroupIDs:         distinctStrings(tierGroupsByModel[catalogModelID]),
-			QuotaInfo:            quotaInfo,
-			Tags:                 parseTags(item),
-			RawExtra:             item,
-		}
-		m.IdentityResolution = model.ModelIdentityResolution{
-			Status:     status,
-			Source:     model.IdentitySourceOfficialProviderModel,
-			Confidence: confidence,
-		}
-		models = append(models, m)
+		models = append(models, parsed)
 	}
 
 	sortModels(models)
@@ -229,7 +135,159 @@ func ParseCatalogSnapshot(body string) (model.OfficialCatalogSnapshot, error) {
 		DefaultAgentModelID: defaultAgentModelID,
 		RoleModelIDs:        roleModelIDs,
 		FetchedAt:           time.Now().UnixMilli(),
-	}, nil
+	}
+}
+
+func extractCatalogResponse(body string) (map[string]any, map[string]any, bool) {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return nil, nil, false
+	}
+
+	var root map[string]any
+	if err := json.Unmarshal([]byte(body), &root); err != nil {
+		return nil, nil, false
+	}
+
+	// 兼容 `{response:{...}}` 包装
+	response := root
+	if nested, ok := root["response"].(map[string]any); ok {
+		response = nested
+	}
+
+	modelsObject, ok := response["models"].(map[string]any)
+	if !ok || len(modelsObject) == 0 {
+		return nil, nil, false
+	}
+	return response, modelsObject, true
+}
+
+func collectHiddenCatalogModelIDs(modelsObject map[string]any) map[string]bool {
+	hiddenIDs := make(map[string]bool)
+	for rawID, rawValue := range modelsObject {
+		item, ok := rawValue.(map[string]any)
+		if !ok {
+			continue
+		}
+		if boolOr(itemBool(item, "disabled"), false) || boolOr(itemBool(item, "isInternal", "is_internal"), false) {
+			if norm := model.NormalizeModelID(rawID); norm != "" {
+				hiddenIDs[norm] = true
+			}
+		}
+	}
+	return hiddenIDs
+}
+
+func parseOfficialCatalogModel(catalogModelID string, item map[string]any, ctx catalogParseContext) (model.OfficialCatalogModel, string) {
+	runtimeModelID := normalizeOptional(itemString(item, "model"))
+	providerModelID := itemString(item, "vertexModelId")
+	canonicalModelID := itemString(item, "canonicalModelId")
+	if canonicalModelID == "" {
+		canonicalModelID = providerModelID
+	}
+	baseModelID := itemString(item, "baseModelId")
+	version := itemString(item, "version")
+	displayName := firstNonEmpty(itemString(item, "displayName"), itemString(item, "label"), catalogModelID)
+	catalogAPIProvider := itemString(item, "apiProvider")
+	providerVendor := itemString(item, "modelProvider")
+
+	thinkingBudget := itemInt(item, "thinkingBudget")
+	minThinkingBudget := itemInt(item, "minThinkingBudget")
+	reasoningLevel := itemReasoningLevel(item, "thinkingLevel", "reasoningLevel")
+
+	var reasoningProfile *model.ReasoningProfile
+	if thinkingBudget != nil || minThinkingBudget != nil || reasoningLevel != nil {
+		reasoningProfile = &model.ReasoningProfile{
+			Level:           reasoningLevel,
+			BudgetTokens:    thinkingBudget,
+			MinBudgetTokens: minThinkingBudget,
+			Source:          string(model.IdentitySourceOfficialProviderModel),
+		}
+	}
+
+	maxTokens := itemInt64(item, "maxTokens")
+	contextWindow := maxOf(
+		itemInt64(item, "maxContextWindow", "max_context_window", "contextWindow", "context_window"),
+		maxTokens,
+	)
+	inputTokenLimit := maxOf(
+		itemInt64(item, "maxInputTokens", "max_input_tokens", "inputTokenLimit", "input_token_limit"),
+		contextWindow,
+		maxTokens,
+	)
+	outputTokenLimit := itemInt64(item, "outputTokenLimit", "output_token_limit", "maxOutputTokens")
+
+	// 替换关系：优先取条目内的 replacement，其次取全局 deprecated 映射
+	itemReplacement := normalizeOptional(firstNonEmpty(parseReplacementValue(item["replacement"]), itemString(item, "replacementModelId")))
+	replacementCatalogModelID := itemReplacement
+	if replacementCatalogModelID == "" {
+		if v, ok := ctx.deprecated[catalogModelID]; ok {
+			replacementCatalogModelID = v
+		}
+	}
+
+	// roles：全局 role 映射 + 条目直声明的 roles，去重；若全局有 role 元数据但本模型无角色则留空
+	directRoles := parseStringValues(item["roles"])
+	roles := distinctStrings(append(append([]string{}, ctx.roleByModel[catalogModelID]...), directRoles...))
+	if len(roles) == 0 && !ctx.hasRoleMetadata {
+		roles = []string{"agent"}
+	}
+
+	var quotaInfo *model.OfficialModelQuotaInfo
+	if quotaObj, ok := item["quotaInfo"].(map[string]any); ok {
+		quotaInfo = &model.OfficialModelQuotaInfo{
+			RemainingFraction: itemFloat(quotaObj, "remainingFraction", "remaining_fraction"),
+			ResetTime:         itemString(quotaObj, "resetTime", "reset_time"),
+		}
+	}
+
+	status := model.IdentityStatusUnresolved
+	confidence := model.IdentityConfidenceUnknown
+	if providerModelID != "" || canonicalModelID != "" {
+		status = model.IdentityStatusResolved
+		confidence = model.IdentityConfidenceExact
+	}
+
+	supportsReasoning := itemBool(item, "supportsThinking", "supportsReasoning")
+	if supportsReasoning == nil {
+		v := reasoningProfile != nil
+		supportsReasoning = &v
+	}
+
+	m := model.OfficialCatalogModel{
+		CatalogModelID:       catalogModelID,
+		RuntimeModelID:       runtimeModelID,
+		ProviderModelID:      providerModelID,
+		CanonicalModelID:     canonicalModelID,
+		BaseModelID:          baseModelID,
+		Version:              version,
+		DisplayName:          displayName,
+		CatalogAPIProvider:   catalogAPIProvider,
+		ProviderVendor:       providerVendor,
+		ReasoningProfile:     reasoningProfile,
+		ContextWindow:        contextWindow,
+		MaxTokens:            maxTokens,
+		InputTokenLimit:      inputTokenLimit,
+		OutputTokenLimit:     outputTokenLimit,
+		SupportsVision:       boolOr(itemBool(item, "supportsImages", "supportsVision", "supportsImageInput"), true),
+		SupportsTools:        boolOr(itemBool(item, "supportsTools"), true),
+		SupportsReasoning:    boolOr(supportsReasoning, false),
+		IsRecommended:        boolOr(itemBool(item, "recommended"), true),
+		IsDeprecated:         replacementCatalogModelID != "",
+		ReplacementCatalogID: replacementCatalogModelID,
+		AgentSortOrder:       ctx.agentOrder[catalogModelID],
+		Roles:                roles,
+		TierGroupIDs:         distinctStrings(ctx.tierGroupsByModel[catalogModelID]),
+		QuotaInfo:            quotaInfo,
+		Tags:                 parseTags(item),
+		RawExtra:             item,
+	}
+	m.IdentityResolution = model.ModelIdentityResolution{
+		Status:     status,
+		Source:     model.IdentitySourceOfficialProviderModel,
+		Confidence: confidence,
+	}
+	return m, replacementCatalogModelID
 }
 
 // parseDeprecatedModelIDs 解析 `deprecatedModelIds` 得到「旧模型 → 新模型」映射。
@@ -456,14 +514,25 @@ func parseTierGroups(value any) (map[string][]string, map[string][]string) {
 	return byGroup, byModel
 }
 
-// parseTags 解析模型条目的 tags 元数据。
+// parseTags 解析模型条目的 tags 元数据（兼容嵌套 tags 对象、扁平 tags 字符串/数组及 tagTitle/tagDescription 字段）。
 func parseTags(item map[string]any) *model.OfficialModelTags {
-	tagsObj, ok := item["tags"].(map[string]any)
-	if !ok {
-		return nil
+	var title, desc string
+	if tagsObj, ok := item["tags"].(map[string]any); ok {
+		title = itemString(tagsObj, "title")
+		desc = itemString(tagsObj, "description")
+	} else if values := distinctStrings(parseStringValues(item["tags"])); len(values) > 0 {
+		title = values[0]
+		if len(values) > 1 {
+			desc = strings.Join(values[1:], "; ")
+		}
 	}
-	title := itemString(tagsObj, "title")
-	desc := itemString(tagsObj, "description")
+
+	if title == "" {
+		title = itemString(item, "tagTitle", "tag_title")
+	}
+	if desc == "" {
+		desc = itemString(item, "tagDescription", "tag_description")
+	}
 	if title == "" && desc == "" {
 		return nil
 	}

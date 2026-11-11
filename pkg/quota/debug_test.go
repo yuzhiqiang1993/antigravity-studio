@@ -160,7 +160,7 @@ func TestAccountDebugStreamGenerateContent(t *testing.T) {
 				return
 			}
 			if r.URL.Path == "/v1internal:fetchAvailableModels" {
-				_, _ = io.WriteString(w, `{"models":{"models":[{"modelId":"gemini-1.5-flash"},{"modelId":"gemini-2.5-flash"}]}}`)
+				_, _ = io.WriteString(w, `{"models":{"gemini-1.5-flash":{},"gemini-2.5-flash":{}}}`)
 				return
 			}
 			if r.URL.Path != "/v1internal:streamGenerateContent" {
@@ -183,6 +183,27 @@ func TestAccountDebugStreamGenerateContent(t *testing.T) {
 		}
 		if got.Attempts[0].Endpoint != "loadCodeAssist" || got.Attempts[1].Endpoint != "fetchAvailableModels" || got.Attempts[2].Endpoint != "streamGenerateContent" {
 			t.Fatalf("unexpected attempt flow: %+v", got.Attempts)
+		}
+	})
+
+	t.Run("noActiveModelFailsWithoutFabricating", func(t *testing.T) {
+		var streamCalls atomic.Int32
+		debugTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1internal:loadCodeAssist" {
+				_, _ = io.WriteString(w, `{"cloudaicompanionProject":"probe-project"}`)
+				return
+			}
+			if r.URL.Path == "/v1internal:fetchAvailableModels" {
+				_, _ = io.WriteString(w, `{"models":{"gemini-4-argon-high":{},"tab_jump_flash_lite_preview":{},"gemini-3.8-flash-disabled":{"disabled":true},"gemini-3.1-flash-image":{}}}`)
+				return
+			}
+			streamCalls.Add(1)
+			w.WriteHeader(http.StatusBadRequest)
+		})
+
+		got := NewFetcher(nil, nil).DebugAccountAPI(context.Background(), debugTestAccount(), "streamGenerateContent")
+		if got.Error == "" || streamCalls.Load() != 0 || len(got.Attempts) != 2 {
+			t.Fatalf("expected explicit error without probing fictitious model: got=%+v streamCalls=%d", got, streamCalls.Load())
 		}
 	})
 }

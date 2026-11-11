@@ -433,6 +433,7 @@ func (s *StudioService) start() {
 	}
 	s.pricingMu.Unlock()
 	s.loadOfficialCatalogCache()
+	s.learnStoredAccountQuotas()
 	if s.hostAccountSync != nil {
 		s.hostAccountSync.Start(5 * time.Second)
 	}

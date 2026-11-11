@@ -1,9 +1,5 @@
 import type { OfficialCatalogModel } from '../../../mygo.ts';
-import {
-  DEFAULT_CLAUDE_WAKE_MODELS,
-  DEFAULT_GEMINI_WAKE_MODELS,
-  type WakeModelOption,
-} from './accountWakeDefaults.ts';
+import type { WakeModelOption } from './accountWakeDefaults.ts';
 
 export { mapBackendWakeProgress } from './accountWakeDefaults.ts';
 
@@ -17,9 +13,7 @@ export function extractWakeModelOptions(
   family: 'gemini' | 'claude',
   disabledModelIDs: Set<string>
 ): WakeModelOption[] {
-  const fallback =
-    family === 'gemini' ? DEFAULT_GEMINI_WAKE_MODELS : DEFAULT_CLAUDE_WAKE_MODELS;
-  if (models.length === 0) return fallback;
+  if (models.length === 0) return [];
 
   const isClaude = (model: OfficialCatalogModel) =>
     [
@@ -48,8 +42,7 @@ export function extractWakeModelOptions(
     ].some((value) => value?.toLowerCase().includes('gemini'));
   });
   if (familyModels.length === 0) {
-    // 若官方目录已返回且完全不包含 Claude 模型，说明已无 Claude 支持，返回空数组避免虚假展示
-    return family === 'claude' ? [] : fallback;
+    return [];
   }
 
   const active = familyModels.filter((model) => !model.is_deprecated);
@@ -81,5 +74,5 @@ export function extractWakeModelOptions(
     }))
     .filter((option, index, list) => list.findIndex((item) => item.id === option.id) === index);
 
-  return options.length > 0 ? options : family === 'claude' ? [] : fallback;
+  return options;
 }
