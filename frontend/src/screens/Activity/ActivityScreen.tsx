@@ -61,7 +61,7 @@ import { useModelStore } from '../../stores/useModelStore';
 import {
   activityContextTokens, activityCost, activityDuration, activityGenerationTps, activityModelSubtitle, activityResponseModel,
   activityTimeParts, activityTokenLabel, activityTokenTooltip, activityTotalTokens, activityFirstOutputMs,
-  activityAccountTooltip,
+  activityAccountTooltip, activityCompressionMetrics,
 } from './activityRow';
 
 interface ActivityScreenProps {
@@ -864,6 +864,9 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                   : 'text-emerald-500';
 
             const isSelected = selectedLog?.id === log.id;
+            const compressionMetrics = activityCompressionMetrics(log, en);
+            const isCompressedState = (log.compression_state || '').trim().toLowerCase() === 'compressed';
+            const isCompressionTask = (log.compression_state || '').trim().toLowerCase() === 'compression_task';
 
             return (
               <div
@@ -898,6 +901,38 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                         retryCount={log.retry_count}
                         retryLabel={`${en ? 'Retry' : '重试'} ${log.retry_count}`}
                       />
+                      {isCompressionTask && log.checkpoint_index != null && (
+                        <span
+                          className="inline-flex shrink-0 items-center rounded-md border border-teal-200 dark:border-teal-800/60 bg-teal-50/80 dark:bg-teal-950/40 px-1.5 py-0.5 font-mono text-[11px] font-bold text-teal-800 dark:text-teal-300"
+                          title={`检查点序号: #${log.checkpoint_index}`}
+                        >
+                          #{log.checkpoint_index}
+                        </span>
+                      )}
+                      {isCompressedState && (
+                        compressionMetrics?.justHappened ? (
+                          <span
+                            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-teal-300 dark:border-teal-700/80 bg-teal-50 dark:bg-teal-950/60 px-2 py-0.5 text-xs font-bold text-teal-800 dark:text-teal-300 shadow-2xs"
+                            title={(s as any).activityBadgeCompressionResumedTitle || '上下文压缩完成后的首轮续接对话'}
+                          >
+                            <Minimize2 size={11.5} />
+                            {(s as any).activityBadgeCompressionResumed || '压缩续接'}
+                            {log.checkpoint_index != null && <span className="font-mono text-[10.5px] opacity-80">#{log.checkpoint_index}</span>}
+                          </span>
+                        ) : (
+                          <span
+                            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--studio-text-secondary)]"
+                            title={
+                              log.checkpoint_index != null
+                                ? `${(s as any).activityBadgeCompressedTitle || '该会话已压缩历史并基于摘要续接对话'} (#${log.checkpoint_index})`
+                                : (s as any).activityBadgeCompressedTitle || '该会话已压缩历史并基于摘要续接对话'
+                            }
+                          >
+                            {(s as any).activityBadgeCompressed || '已压缩'}
+                            {log.checkpoint_index != null && <span className="font-mono text-[10.5px] opacity-70">#{log.checkpoint_index}</span>}
+                          </span>
+                        )
+                      )}
 
                       {searchTerm.trim() &&
                         log.path.toLowerCase().includes(searchTerm.trim().toLowerCase()) && (
@@ -999,8 +1034,21 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                     </div>
 
                     {/* 指标微胶囊组（方案 A：指标解构与微容器聚合） */}
-                    {(firstTokenMs !== null || !isZero || tokenTotal !== null || cost) && (
+                    {(firstTokenMs !== null || !isZero || tokenTotal !== null || cost || compressionMetrics) && (
                       <div className="flex shrink-0 items-center gap-1.5 font-mono text-xs">
+                        {/* 上下文压缩对比微胶囊 */}
+                        {compressionMetrics && (
+                          <div
+                            className="inline-flex items-center gap-1.5 rounded-md border border-teal-300/80 dark:border-teal-700/70 bg-teal-50/80 dark:bg-teal-950/45 px-2 py-0.5 shadow-2xs cursor-help"
+                            title={compressionMetrics.tooltip}
+                          >
+                            <Minimize2 size={11} className="shrink-0 text-teal-700 dark:text-teal-300" />
+                            <span className="font-semibold text-teal-800 dark:text-teal-200">
+                              {compressionMetrics.summaryLabel}
+                            </span>
+                          </div>
+                        )}
+
                         {/* 耗时链路胶囊 */}
                         {(firstTokenMs !== null || !isZero) && (
                           <div

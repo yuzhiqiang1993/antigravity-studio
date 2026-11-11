@@ -19,7 +19,7 @@ import { StatusBadge, type StatusBadgeVariant } from '../../components/StatusBad
 import { useModelStore } from '../../stores/useModelStore';
 import { identityDisplayName, parseModelIdentity } from '../Overview/types';
 import { displayActivityEmail, maskActivityTextEmails } from './displayPrivacy';
-import { activityContextTokens, activityCost, activityGenerationTps, activityThroughputTps, activityTotalTokens, parseActivityPurposeDetail } from './activityRow';
+import { activityContextTokens, activityCost, activityGenerationTps, activityThroughputTps, activityTotalTokens, activityTokenLabel, activityCompressionMetrics, parseActivityPurposeDetail } from './activityRow';
 import { formatCompactTokens, resolveModelContextProfile } from '../../utils/modelContextWindow';
 import { ContextUsageCardBody } from '../../components/ContextUsageIndicator';
 import { parseContextBreakdownFromMetadata, resolveContextUsage } from '../../utils/contextBreakdown';
@@ -622,6 +622,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
     typeof identity?.response_model_id === 'string' ? identity.response_model_id.trim() : '';
 
   const purpose = parseActivityPurposeDetail(log);
+  const compressionMetrics = activityCompressionMetrics(log, en);
   const phaseLabel = resolveEndpointPhaseLabel(log, en);
   const compression = parseCompressionState(log.compression_state);
   const compressionKeys: Record<string, string> = {
@@ -706,6 +707,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
     compression === 'web_search' ||
     compression === 'terminal_classifier' ||
     compression === 'compression_task' ||
+    Boolean(compressionMetrics) ||
     Boolean(purpose?.subagentTask);
 
   const actionKeys: Record<string, string> = {
@@ -932,6 +934,59 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
               name={label('activityDetailTriggerReason', '触发原因')}
               value={maskActivityTextEmails(purposeTriggerReason, isPrivacyMode)}
             />
+          )}
+          {compressionMetrics && (
+            <>
+              {compressionMetrics.beforeTokens != null && (
+                <DetailRow
+                  name={label('activityDetailCompressionBefore', '压缩前上下文')}
+                  value={
+                    <span>
+                      {compressionMetrics.beforeTokens.toLocaleString()} tokens ({activityTokenLabel(compressionMetrics.beforeTokens)})
+                      {compressionMetrics.isEstimatedBefore && (
+                        <span className="ml-1.5 text-[10.5px] opacity-70">({en ? 'Estimated' : '参考上轮估算'})</span>
+                      )}
+                    </span>
+                  }
+                  mono
+                />
+              )}
+              <DetailRow
+                name={label('activityDetailCompressionAfter', '压缩后上下文')}
+                value={
+                  compressionMetrics.afterTokens != null ? (
+                    `${compressionMetrics.afterTokens.toLocaleString()} tokens (${activityTokenLabel(compressionMetrics.afterTokens)})`
+                  ) : (
+                    <span className="text-amber-600 dark:text-amber-400">
+                      {label('activityDetailCompressionAwaiting', '等待下轮续接请求确认...')}
+                    </span>
+                  )
+                }
+                mono
+              />
+              {compressionMetrics.savedTokens != null && compressionMetrics.savedTokens > 0 && (
+                <DetailRow
+                  name={label('activityDetailCompressionReleased', '释放 / 压缩率')}
+                  value={`${compressionMetrics.savedTokens.toLocaleString()} tokens (${activityTokenLabel(compressionMetrics.savedTokens)})${compressionMetrics.reductionPercent != null ? ` · -${compressionMetrics.reductionPercent}%` : ''}`}
+                  tone="var(--md-sys-color-primary, #059669)"
+                  mono
+                />
+              )}
+              {compressionMetrics.summaryTokens != null && compressionMetrics.summaryTokens > 0 && (
+                <DetailRow
+                  name={label('activityDetailCompressionSummaryOut', '生成摘要输出')}
+                  value={`${compressionMetrics.summaryTokens.toLocaleString()} tokens`}
+                  mono
+                />
+              )}
+              {purpose?.compressionTaskLogId && (
+                <DetailRow
+                  name={label('activityDetailCompressionLinkedTask', '关联压缩任务')}
+                  value={purpose.compressionTaskLogId}
+                  mono
+                />
+              )}
+            </>
           )}
           {inspectTargetText && (
             <DetailRow

@@ -46,27 +46,19 @@ func DetectRequestPurpose(bodyBytes []byte, path string, requestedModel string) 
 	snippetLen := min(len(bodyBytes), maxCompressionScanChars)
 	snippet := string(bodyBytes[:snippetLen])
 
-	// 1. 优先判定 agent_monitoring（安全与护栏审查）
-	if isAgentMonitoringRequest(bodyBytes, snippet) {
-		info.CompressionState = CompressionStateAgentMonitoring
-		info.PurposeSubtype = "agent_monitoring"
-		// 若为 tiered 模型（如 gemini-3.8-flash-tiered）或包含二审特征，标记为复审
-		if strings.Contains(strings.ToLower(requestedModel), "tiered") ||
-			containsFoldASCII(bodyBytes, "second-level review") ||
-			containsFoldASCII(bodyBytes, "secondary review") {
-			info.IsSecondReview = true
-		}
-		promptBytes := bodyBytes
-		if decoded := extractDecodedPromptText(bodyBytes); len(decoded) > 0 {
-			promptBytes = decoded
-		}
-		extractPendingToolCall(promptBytes, &info)
-		extractStepInfo(promptBytes, &info)
-		return info
+	// 1. 优先判定显式 agent_monitoring（安全与护栏审查）
+	if hasExplicitAgentMonitoringMarker(bodyBytes, snippet) {
+		return populateAgentMonitoringInfo(bodyBytes, requestedModel)
 	}
 
-	// 2. 主会话正常请求：requestId 包含 agent/
-	if agentRequestRegex.MatchString(snippet) {
+	// 2. 明确 Checkpointer 5 段式上下文压缩任务（checkpoint/<session>/<ts>/<subID>/<step>）：
+	//    优先级高于对话正文文本检测，避免长对话历史中引用护栏/标题/搜索关键词时误判。
+	if m := matchFiveSegmentCheckpoint(bodyBytes, snippet); len(m) >= 3 {
+		return populateCompressionTaskInfo(bodyBytes, m)
+	}
+
+	// 3. 主会话正常请求（requestId 包含 agent/）：不受历史消息正文关键词干扰
+	if agentRequestRegex.MatchString(snippet) || hasJSONStringFieldPrefix(bodyBytes, "requestid", "agent/") {
 		if hasCompressedContextSummary(bodyBytes) {
 			info.CompressionState = CompressionStateCompressed
 			info.CheckpointIndex = ExtractCheckpointIndex(bodyBytes)
@@ -76,56 +68,91 @@ func DetectRequestPurpose(bodyBytes []byte, path string, requestedModel string) 
 		return info
 	}
 
-	// 3. 终端分类器
-	if isTerminalClassifierRequestFull(bodyBytes, snippet) {
+	sysInstruction, hasJSONSys := extractPurposeSystemInstruction(bodyBytes)
+
+	// 4. 终端分类器
+	if isTerminalClassifierRequestFull(bodyBytes, snippet, sysInstruction, hasJSONSys) {
 		info.CompressionState = CompressionStateTerminalClassifier
 		info.PurposeSubtype = "terminal_classifier"
 		return info
 	}
 
-	// 4. 后台联网搜索
-	if isWebSearchRequestFull(bodyBytes, snippet) {
+	// 5. 后台联网搜索
+	if isWebSearchRequestFull(bodyBytes, snippet, sysInstruction, hasJSONSys) {
 		info.CompressionState = CompressionStateWebSearch
 		info.PurposeSubtype = "web_search"
 		extractSearchQuery(bodyBytes, &info)
 		return info
 	}
 
-	// 5. 检查点请求（checkpoint/...）
+	// 6. 检查点请求（2 段式 checkpoint/<uuid> 等）：仅在 systemInstruction 中识别标题/章节指令
 	if hasCheckpointMarker(bodyBytes, snippet) {
-		// 全文匹配标题生成指令（避免前置大图或长对话导致 systemInstruction 被挤出 16KB）
-		if containsFoldASCII(bodyBytes, "conversation title generator") {
+		if matchesSystemInstructionKeyword(bodyBytes, sysInstruction, hasJSONSys, "conversation title generator") {
 			info.CompressionState = CompressionStateTitleGeneration
 			info.PurposeSubtype = "conversation_title"
 			return info
 		}
-		if containsFoldASCII(bodyBytes, "title chapters of a conversation") ||
-			containsFoldASCII(bodyBytes, "you title chapters") {
+		if matchesSystemInstructionKeyword(bodyBytes, sysInstruction, hasJSONSys, "title chapters of a conversation", "you title chapters") {
 			info.CompressionState = CompressionStateChapterTitle
 			info.PurposeSubtype = "chapter_title"
 			return info
 		}
 
 		// 上下文压缩任务（真实 Checkpointer 摘要）
-		info.CompressionState = CompressionStateCompressionTask
-		info.PurposeSubtype = "compression"
-		info.CheckpointIndex = ExtractCheckpointIndex(bodyBytes)
-		if m := checkpointFiveSegmentRegex.FindSubmatch(bodyBytes[:min(len(bodyBytes), 32768)]); len(m) >= 3 {
-			info.ParentSessionID = string(m[1])
-			if idx, err := strconv.Atoi(string(m[2])); err == nil && info.CheckpointIndex == nil {
-				info.CheckpointIndex = &idx
-			}
-		}
-		return info
+		return populateCompressionTaskInfo(bodyBytes, nil)
 	}
 
-	// 6. 其它携带压缩摘要的请求
+	// 7. 无明确 requestId 前缀时的安全审查文本特征兜底
+	if (bytes.Contains(bodyBytes, []byte("<PENDING_TOOL_CALL>")) || containsFoldASCII(bodyBytes, `\u003cpending_tool_call\u003e`)) &&
+		containsFoldASCII(bodyBytes, "safety and security rater") {
+		return populateAgentMonitoringInfo(bodyBytes, requestedModel)
+	}
+
+	// 8. 其它携带压缩摘要的请求
 	if hasCompressedContextSummary(bodyBytes) {
 		info.CompressionState = CompressionStateCompressed
 		info.CheckpointIndex = ExtractCheckpointIndex(bodyBytes)
 		return info
 	}
 
+	return info
+}
+
+func populateAgentMonitoringInfo(bodyBytes []byte, requestedModel string) RequestPurposeInfo {
+	info := RequestPurposeInfo{
+		CompressionState: CompressionStateAgentMonitoring,
+		PurposeSubtype:   "agent_monitoring",
+	}
+	// 若为 tiered 模型（如 gemini-3.8-flash-tiered）或包含二审特征，标记为复审
+	if strings.Contains(strings.ToLower(requestedModel), "tiered") ||
+		containsFoldASCII(bodyBytes, "second-level review") ||
+		containsFoldASCII(bodyBytes, "secondary review") {
+		info.IsSecondReview = true
+	}
+	promptBytes := bodyBytes
+	if decoded := extractDecodedPromptText(bodyBytes); len(decoded) > 0 {
+		promptBytes = decoded
+	}
+	extractPendingToolCall(promptBytes, &info)
+	extractStepInfo(promptBytes, &info)
+	return info
+}
+
+func populateCompressionTaskInfo(bodyBytes []byte, fiveSegMatch [][]byte) RequestPurposeInfo {
+	info := RequestPurposeInfo{
+		CompressionState: CompressionStateCompressionTask,
+		PurposeSubtype:   "compression",
+		CheckpointIndex:  ExtractCheckpointIndex(bodyBytes),
+	}
+	if len(fiveSegMatch) < 3 {
+		fiveSegMatch = checkpointFiveSegmentRegex.FindSubmatch(bodyBytes[:min(len(bodyBytes), 32768)])
+	}
+	if len(fiveSegMatch) >= 3 {
+		info.ParentSessionID = string(fiveSegMatch[1])
+		if idx, err := strconv.Atoi(string(fiveSegMatch[2])); err == nil && info.CheckpointIndex == nil {
+			info.CheckpointIndex = &idx
+		}
+	}
 	return info
 }
 
@@ -143,56 +170,144 @@ func ExtractSubagentTask(bodyBytes []byte) string {
 	return ""
 }
 
-func isAgentMonitoringRequest(bodyBytes []byte, snippet string) bool {
+func hasJSONStringFieldExact(bodyBytes []byte, fieldLower, valLower string) bool {
+	return containsFoldASCII(bodyBytes, `"`+fieldLower+`":"`+valLower+`"`) ||
+		containsFoldASCII(bodyBytes, `"`+fieldLower+`": "`+valLower+`"`)
+}
+
+func hasJSONStringFieldPrefix(bodyBytes []byte, fieldLower, prefixLower string) bool {
+	return containsFoldASCII(bodyBytes, `"`+fieldLower+`":"`+prefixLower) ||
+		containsFoldASCII(bodyBytes, `"`+fieldLower+`": "`+prefixLower)
+}
+
+func hasExplicitAgentMonitoringMarker(bodyBytes []byte, snippet string) bool {
 	if agentMonitoringPattern.MatchString(snippet) {
 		return true
 	}
-	// 针对可能因键序重编码导致 requestId/requestType 移至 16KB 之后的情况
-	if containsFoldASCII(bodyBytes, `"requesttype":"agent_monitoring"`) ||
-		containsFoldASCII(bodyBytes, `"requesttype": "agent_monitoring"`) ||
-		containsFoldASCII(bodyBytes, `"requestid":"agent_monitoring/`) ||
-		containsFoldASCII(bodyBytes, `"requestid": "agent_monitoring/`) {
-		return true
+	return hasJSONStringFieldExact(bodyBytes, "requesttype", "agent_monitoring") ||
+		hasJSONStringFieldPrefix(bodyBytes, "requestid", "agent_monitoring/")
+}
+
+func matchFiveSegmentCheckpoint(bodyBytes []byte, snippet string) [][]byte {
+	if m := checkpointFiveSegmentRegex.FindSubmatch([]byte(snippet)); len(m) >= 3 {
+		return m
 	}
-	if (bytes.Contains(bodyBytes, []byte("<PENDING_TOOL_CALL>")) || containsFoldASCII(bodyBytes, `\u003cpending_tool_call\u003e`)) &&
-		containsFoldASCII(bodyBytes, "safety and security rater") {
-		return true
+	if containsFoldASCII(bodyBytes, "checkpoint/") {
+		return checkpointFiveSegmentRegex.FindSubmatch(bodyBytes)
 	}
-	return false
+	return nil
 }
 
 func hasCheckpointMarker(bodyBytes []byte, snippet string) bool {
 	if checkpointRequestRegex.MatchString(snippet) {
 		return true
 	}
-	return containsFoldASCII(bodyBytes, `"requesttype":"checkpoint"`) ||
-		containsFoldASCII(bodyBytes, `"requesttype": "checkpoint"`) ||
-		containsFoldASCII(bodyBytes, `"requestid":"checkpoint/`) ||
-		containsFoldASCII(bodyBytes, `"requestid": "checkpoint/`)
+	return hasJSONStringFieldExact(bodyBytes, "requesttype", "checkpoint") ||
+		hasJSONStringFieldPrefix(bodyBytes, "requestid", "checkpoint/")
 }
 
-func isTerminalClassifierRequestFull(bodyBytes []byte, snippet string) bool {
-	if isTerminalClassifierRequest(snippet) {
-		return true
+type rawSystemInstruction struct {
+	Parts []struct {
+		Text string `json:"text"`
+	} `json:"parts"`
+	Text string `json:"text"`
+}
+
+func parseSystemInstructionRaw(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
 	}
+	var direct string
+	if json.Unmarshal(raw, &direct) == nil && direct != "" {
+		return direct
+	}
+	var obj rawSystemInstruction
+	if json.Unmarshal(raw, &obj) != nil {
+		return ""
+	}
+	var sb strings.Builder
+	if obj.Text != "" {
+		sb.WriteString(obj.Text)
+	}
+	for _, p := range obj.Parts {
+		if p.Text != "" {
+			if sb.Len() > 0 {
+				sb.WriteByte('\n')
+			}
+			sb.WriteString(p.Text)
+		}
+	}
+	return sb.String()
+}
+
+// extractPurposeSystemInstruction 从标准 Gemini / Cloud Code 请求 JSON 中精准抽取系统指令文本，
+// 避免长对话 history 中出现关键词时把正常对话或 Checkpointer 压缩误分类为系统后台任务。
+func extractPurposeSystemInstruction(bodyBytes []byte) (string, bool) {
+	var root struct {
+		Request struct {
+			SystemInstruction      json.RawMessage `json:"systemInstruction"`
+			SystemInstructionSnake json.RawMessage `json:"system_instruction"`
+		} `json:"request"`
+		SystemInstruction      json.RawMessage `json:"systemInstruction"`
+		SystemInstructionSnake json.RawMessage `json:"system_instruction"`
+	}
+	if json.Unmarshal(bodyBytes, &root) != nil {
+		return "", false
+	}
+	for _, raw := range []json.RawMessage{
+		root.Request.SystemInstruction,
+		root.Request.SystemInstructionSnake,
+		root.SystemInstruction,
+		root.SystemInstructionSnake,
+	} {
+		if text := parseSystemInstructionRaw(raw); text != "" {
+			return text, true
+		}
+	}
+	return "", true
+}
+
+func matchesSystemInstructionKeyword(bodyBytes []byte, sysInstruction string, hasJSONSys bool, keywords ...string) bool {
+	if hasJSONSys {
+		if sysInstruction == "" {
+			return false
+		}
+		sysBytes := []byte(sysInstruction)
+		for _, kw := range keywords {
+			if containsFoldASCII(sysBytes, kw) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, kw := range keywords {
+		if containsFoldASCII(bodyBytes, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func isTerminalClassifierRequestFull(bodyBytes []byte, snippet, sysInstruction string, hasJSONSys bool) bool {
 	hasChat := chatPrefixRegex.MatchString(snippet) ||
-		containsFoldASCII(bodyBytes, `"requestid":"chat/`) ||
-		containsFoldASCII(bodyBytes, `"requestid": "chat/`)
-	return hasChat && containsFoldASCII(bodyBytes, "actively waiting for the user to type something into stdin")
+		hasJSONStringFieldPrefix(bodyBytes, "requestid", "chat/")
+	if !hasChat {
+		return false
+	}
+	return matchesSystemInstructionKeyword(bodyBytes, sysInstruction, hasJSONSys, "actively waiting for the user to type something into stdin")
 }
 
-func isWebSearchRequestFull(bodyBytes []byte, snippet string) bool {
-	if isWebSearchRequest(snippet) {
-		return true
-	}
-	if containsFoldASCII(bodyBytes, `"requesttype":"web_search"`) ||
-		containsFoldASCII(bodyBytes, `"requesttype": "web_search"`) {
+func isWebSearchRequestFull(bodyBytes []byte, snippet, sysInstruction string, hasJSONSys bool) bool {
+	if hasJSONStringFieldExact(bodyBytes, "requesttype", "web_search") {
 		return true
 	}
 	hasSearchOrigin := searchPrefixRegex.MatchString(snippet) ||
 		hasCheckpointMarker(bodyBytes, snippet) ||
 		chatPrefixRegex.MatchString(snippet)
-	return hasSearchOrigin && containsFoldASCII(bodyBytes, "search engine bot")
+	if !hasSearchOrigin {
+		return false
+	}
+	return matchesSystemInstructionKeyword(bodyBytes, sysInstruction, hasJSONSys, "search engine bot")
 }
 
 func extractPendingToolCall(promptBytes []byte, info *RequestPurposeInfo) {

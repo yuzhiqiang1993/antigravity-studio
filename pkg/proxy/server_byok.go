@@ -303,6 +303,8 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		if decisionReason != "" {
 			metaMap["decision_reason"] = decisionReason
 		}
+		requestSucceeded := upstreamErrorSource == nil && statusCode < 400 && r.Context().Err() == nil && (metrics == nil || !metrics.ResponseError)
+		compressionPatch := s.applySessionCompressionMetadata(metaMap, reqID, purpose, sessionID, isAuxTask, isSubagent, metrics, requestSucceeded)
 		if len(metaMap) > 0 {
 			meta, _ := json.Marshal(metaMap)
 			mStr := string(meta)
@@ -374,6 +376,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 		payload := s.captureActivityPayload(s.developerModeEnabled(), r, bodyBytes, nil, nil)
 		s.enqueueActivity(finalLog, payload)
+		s.commitCompressionTaskPatch(compressionPatch)
 	}
 
 	if s.onEvent != nil {

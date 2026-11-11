@@ -213,6 +213,127 @@ export interface ActivityPurposeDetail {
   isSecondReview?: boolean;
   parentSessionId?: string;
   subagentTask?: string;
+  compressionBeforeTokens?: number | null;
+  compressionAfterTokens?: number | null;
+  compressionSummaryTokens?: number | null;
+  compressionSavedTokens?: number | null;
+  compressionJustHappened?: boolean;
+  compressionBeforeEstimated?: boolean;
+  compressionTaskLogId?: string | null;
+}
+
+/** 结构化上下文压缩指标（包含前后对比与人类可读标签）。 */
+export interface ActivityCompressionMetrics {
+  beforeTokens: number | null;
+  afterTokens: number | null;
+  summaryTokens: number | null;
+  savedTokens: number | null;
+  reductionPercent: number | null;
+  isEstimatedBefore: boolean;
+  isTask: boolean;
+  justHappened: boolean;
+  summaryLabel: string;
+  tooltip: string;
+}
+
+/** 解析活动记录中的上下文压缩前后 Token 变化指标。 */
+export function activityCompressionMetrics(
+  log: Pick<ActivityLog, 'compression_state' | 'checkpoint_index' | 'extra_metadata_json'> &
+    Partial<ActivityTokenFields>,
+  en = false,
+): ActivityCompressionMetrics | null {
+  const state = (log.compression_state || '').trim().toLowerCase();
+  const detail = parseActivityPurposeDetail(log);
+  const isTask = state === 'compression_task';
+  const justHappened = detail?.compressionJustHappened === true;
+
+  let beforeTokens: number | null = detail?.compressionBeforeTokens ?? null;
+  if (isTask && beforeTokens == null) {
+    // 兼容历史存量压缩任务：若当时尚未记录 before 字段，使用该行自身上下文 Token 兜底
+    beforeTokens = activityContextTokens(log as ActivityTokenFields);
+  }
+
+  const afterTokens: number | null =
+    detail?.compressionAfterTokens ??
+    (justHappened ? activityContextTokens(log as ActivityTokenFields) : null);
+
+  if (beforeTokens == null && !isTask && !justHappened) {
+    return null;
+  }
+
+  const summaryTokens: number | null =
+    detail?.compressionSummaryTokens ??
+    (isTask && typeof log.output_tokens === 'number' && log.output_tokens > 0 ? log.output_tokens : null);
+
+  const savedTokens: number | null =
+    detail?.compressionSavedTokens ??
+    (beforeTokens != null && afterTokens != null ? Math.max(0, beforeTokens - afterTokens) : null);
+
+  const reductionPercent: number | null =
+    beforeTokens != null && beforeTokens > 0 && afterTokens != null && afterTokens <= beforeTokens
+      ? Math.round(((beforeTokens - afterTokens) / beforeTokens) * 100)
+      : null;
+
+  const isEstimatedBefore = detail?.compressionBeforeEstimated === true;
+
+  let summaryLabel = '';
+  if (beforeTokens != null && afterTokens != null) {
+    const change = `${activityTokenLabel(beforeTokens)} → ${activityTokenLabel(afterTokens)}`;
+    summaryLabel = reductionPercent != null ? `${change} (-${reductionPercent}%)` : change;
+  } else if (beforeTokens != null) {
+    if (summaryTokens != null && summaryTokens > 0) {
+      summaryLabel = en
+        ? `Before ${activityTokenLabel(beforeTokens)} · Summary ${activityTokenLabel(summaryTokens)}`
+        : `压缩前 ${activityTokenLabel(beforeTokens)} · 摘要 ${activityTokenLabel(summaryTokens)}`;
+    } else {
+      summaryLabel = en
+        ? `Before ${activityTokenLabel(beforeTokens)} · Awaiting next turn`
+        : `压缩前 ${activityTokenLabel(beforeTokens)} · 待续接确认`;
+    }
+  }
+
+  const tooltipLines: string[] = [];
+  if (beforeTokens != null) {
+    tooltipLines.push(
+      en
+        ? `Before: ${beforeTokens.toLocaleString()} tokens${isEstimatedBefore ? ' (Estimated from previous turn)' : ''}`
+        : `压缩前: ${beforeTokens.toLocaleString()} tokens${isEstimatedBefore ? ' (参考上轮估算)' : ''}`,
+    );
+  }
+  if (afterTokens != null) {
+    tooltipLines.push(
+      en ? `After: ${afterTokens.toLocaleString()} tokens` : `压缩后: ${afterTokens.toLocaleString()} tokens`,
+    );
+  }
+  if (savedTokens != null && savedTokens > 0) {
+    const rateText = reductionPercent != null ? ` (${en ? 'Reduction' : '压缩率'} ${reductionPercent}%)` : '';
+    tooltipLines.push(
+      en ? `Released: ${savedTokens.toLocaleString()} tokens${rateText}` : `释放上下文: ${savedTokens.toLocaleString()} tokens${rateText}`,
+    );
+  }
+  if (summaryTokens != null && summaryTokens > 0) {
+    tooltipLines.push(
+      en ? `Summary Output: ${summaryTokens.toLocaleString()} tokens` : `摘要输出: ${summaryTokens.toLocaleString()} tokens`,
+    );
+  }
+  if (detail?.compressionTaskLogId) {
+    tooltipLines.push(
+      en ? `Task ID: ${detail.compressionTaskLogId}` : `关联压缩任务: ${detail.compressionTaskLogId}`,
+    );
+  }
+
+  return {
+    beforeTokens,
+    afterTokens,
+    summaryTokens,
+    savedTokens,
+    reductionPercent,
+    isEstimatedBefore,
+    isTask,
+    justHappened,
+    summaryLabel,
+    tooltip: tooltipLines.join('\n'),
+  };
 }
 
 /** 解析后台与辅助请求在 extra_metadata_json 中携带的结构化用途与结果。 */
@@ -243,6 +364,13 @@ export function parseActivityPurposeDetail(
       isSecondReview: raw.is_second_review === true ? true : undefined,
       parentSessionId: str('parent_session_id'),
       subagentTask: str('subagent_task'),
+      compressionBeforeTokens: num('compression_before_tokens'),
+      compressionAfterTokens: num('compression_after_tokens'),
+      compressionSummaryTokens: num('compression_summary_tokens'),
+      compressionSavedTokens: num('compression_saved_tokens'),
+      compressionJustHappened: raw.compression_just_happened === true ? true : undefined,
+      compressionBeforeEstimated: raw.compression_before_estimated === true ? true : undefined,
+      compressionTaskLogId: str('compression_task_log_id'),
     };
     const hasAny = Object.values(detail).some((v) => v !== undefined);
     return hasAny ? detail : null;
@@ -307,7 +435,18 @@ export function activityPurposeSummary(
     if (detail?.parentSessionId) {
       parts.push(en ? `Session ${detail.parentSessionId.slice(0, 8)}` : `会话 ${detail.parentSessionId.slice(0, 8)}`);
     }
+    const metrics = activityCompressionMetrics(log as any, en);
+    if (metrics?.summaryLabel) {
+      parts.push(metrics.summaryLabel);
+    }
     return parts.length > 0 ? parts.join(' · ') : null;
+  }
+
+  if (state === 'compressed' && detail?.compressionJustHappened) {
+    const metrics = activityCompressionMetrics(log as any, en);
+    if (metrics?.summaryLabel) {
+      return en ? `Compressed · ${metrics.summaryLabel}` : `压缩续接 · ${metrics.summaryLabel}`;
+    }
   }
 
   if (state === 'terminal_classifier' && detail?.verdict) {
