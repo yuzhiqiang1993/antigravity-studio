@@ -542,6 +542,12 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	var finalAttempt *pool.RelayAttempt
 	var attemptStart time.Time
 	var inlineMediaStripped bool
+	var thoughtSigSanitized bool
+	thoughtScopeKey := ""
+	if isAiChat {
+		thoughtScopeKey = "official:" + modelID
+		bodyBytes, _ = s.thoughtSignatures.PrepareRequest(sessionID, thoughtScopeKey, bodyBytes)
+	}
 	defer func() {
 		finalAttempt.Cancel()
 		releaseReservation(reservation)
@@ -655,6 +661,20 @@ retryLoop:
 						resp.StatusCode, strippedCount, len(bodyBytes), len(strippedBody))
 					_ = resp.Body.Close()
 					bodyBytes = strippedBody
+					continue
+				}
+			}
+		}
+
+		// 上游返回 400 Invalid thought signature 时，被动清洗异源历史思考签名并原地重试一次。
+		if isAiChat && !thoughtSigSanitized && attempt < maxOfficialRetries && isInvalidThoughtSignatureResponse(resp) {
+			thoughtSigSanitized = true
+			if sanitizedBody, sanitizedCount := s.thoughtSignatures.SanitizeOnError(sessionID, thoughtScopeKey, bodyBytes); sanitizedCount > 0 {
+				finalAttempt.Cancel()
+				if acquireInPlaceRetry() {
+					log.Printf("[ProxyServer] 官方上游返回 400 思考签名不兼容，已清洗 %d 个异源历史轮次并原地重试", sanitizedCount)
+					_ = resp.Body.Close()
+					bodyBytes = sanitizedBody
 					continue
 				}
 			}
@@ -922,6 +942,9 @@ retryLoop:
 		metrics, responseErr = copyResponseWithUsageObservation(w, responseBody, onResponseModel)
 	}
 	responseFailed = metrics != nil && metrics.ResponseError
+	if isAiChat && upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 && metrics != nil {
+		s.thoughtSignatures.RecordIssued(thoughtScopeKey, metrics.ThoughtSignatures)
+	}
 
 	duration := time.Since(start).Milliseconds()
 

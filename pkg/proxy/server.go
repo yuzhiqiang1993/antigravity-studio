@@ -55,6 +55,7 @@ type Server struct {
 	activeReqs               atomic.Int64
 	historyReplay            historyReplayCache
 	mainSessionModels        mainSessionModelTracker
+	thoughtSignatures        geminiThoughtSignatureCache
 	unsupportedBYOKParams    sync.Map
 }
 
@@ -327,6 +328,7 @@ func (s *Server) Stop() error {
 	}
 	s.historyReplay.Clear()
 	s.mainSessionModels.Clear()
+	s.thoughtSignatures.Clear()
 	return nil
 }
 

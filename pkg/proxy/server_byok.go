@@ -1,11 +1,13 @@
 package proxy
 
 import (
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -485,9 +487,11 @@ func (s *Server) forwardBYOK(
 		Execution *ResolvedExecution
 	}{route.Provider, exec})
 	replayScope := sha256.Sum256(scopeJSON)
+	thoughtScopeKey := "byok:" + route.Provider.ID + ":" + exec.TargetUpstreamModelID
 	var upstreamBody []byte
 	imageIntent := false
 	if convertProtocol {
+		_, _ = s.thoughtSignatures.PrepareRequest(sessionID, thoughtScopeKey, nil)
 		neutralReq, parseErr := ParseInboundRequestWithDiagnostics(bodyBytes, stream, diag, downstream)
 		if parseErr != nil {
 			log.Printf("[ProxyServer] 入站请求归一失败 variant=%s: %v", route.VariantID, parseErr)
@@ -524,6 +528,9 @@ func (s *Server) forwardBYOK(
 			upstreamBody, err = BuildOpenAIImageRequest(neutralReq, route.ProviderModelID)
 		} else {
 			upstreamBody, err = BuildUpstreamBody(route.Provider.Protocol, neutralReq, exec, diag)
+			if err == nil && route.Provider.Protocol == model.ProtocolGeminiGenerateContent {
+				upstreamBody, _ = s.thoughtSignatures.PrepareRequest(sessionID, thoughtScopeKey, upstreamBody)
+			}
 		}
 		if err != nil {
 			log.Printf("[ProxyServer] 上游请求体构造失败 variant=%s: %v", route.VariantID, err)
@@ -533,8 +540,16 @@ func (s *Server) forwardBYOK(
 		}
 	} else {
 		s.historyReplay.Store(sessionID, replayScope, nil, replayGeneration)
-		// 重写请求体中的模型标识，让上游按真实 Provider 模型名执行
-		upstreamBody = rewriteModelField(bodyBytes, exec.TargetUpstreamModelID)
+		if route.Provider.Protocol == model.ProtocolGeminiGenerateContent {
+			// Gemini / Vertex AI 标准 generateContent 仅接收 GenerateContentRequest 本体，
+			// 需剥离 Cloud Code (/v1internal) 外壳及网关路由字段，同时无损保留内层 thoughtSignature 等字段。
+			upstreamBody = unwrapGeminiRequestBody(bodyBytes)
+			upstreamBody, _ = s.thoughtSignatures.PrepareRequest(sessionID, thoughtScopeKey, upstreamBody)
+		} else {
+			_, _ = s.thoughtSignatures.PrepareRequest(sessionID, thoughtScopeKey, nil)
+			// 重写请求体中的模型标识，让上游按真实 Provider 模型名执行
+			upstreamBody = rewriteModelField(bodyBytes, exec.TargetUpstreamModelID)
+		}
 
 		// 应用生效参数（温度 / topP / topK / maxTokens / extraBody）
 		upstreamBody = applyParamOverrides(upstreamBody, exec, diag)
@@ -587,6 +602,10 @@ func (s *Server) forwardBYOK(
 		req.Header.Del("Host")
 		req.Header.Del("Content-Length")
 		req.Header.Del("Connection")
+		// /v1internal 入站携带的是宿主访问官方 Cloud Code 的 OAuth 令牌，禁止透传给 BYOK 上游
+		if IsCloudCodeEnvelope(r.URL.Path) {
+			req.Header.Del("Authorization")
+		}
 		ApplyProviderAuth(req.Header, route.Provider)
 		network.ApplyGoogleBearer(req.Header, route.Provider, googleToken)
 		// 网关需要解析响应，不能沿用客户端（或自定义头）的压缩协商。
@@ -667,6 +686,22 @@ func (s *Server) forwardBYOK(
 		}
 	}
 
+	// 当 Gemini / Vertex AI 上游返回 400 Invalid thought signature 时，自动清洗异源历史思考签名并原地重试一次。
+	if route.Provider.Protocol == model.ProtocolGeminiGenerateContent && isInvalidThoughtSignatureResponse(upstreamResp) {
+		if sanitizedBody, sanitizedTurns := s.thoughtSignatures.SanitizeOnError(sessionID, thoughtScopeKey, upstreamBody); sanitizedTurns > 0 {
+			log.Printf("[ProxyServer] BYOK 上游返回 400 思考签名不兼容，已清洗 %d 个异源历史轮次并重试 provider=%s model=%s",
+				sanitizedTurns, route.Provider.Name, exec.TargetUpstreamModelID)
+			retryResp, retryReqErr, retryTransportErr := sendUpstream(sanitizedBody)
+			if retryReqErr == nil && retryTransportErr == nil && retryResp != nil {
+				_ = upstreamResp.Body.Close()
+				upstreamResp = retryResp
+				upstreamBody = sanitizedBody
+			} else if retryResp != nil {
+				_ = retryResp.Body.Close()
+			}
+		}
+	}
+
 	// 当上游返回 400 / 422 且明确指认拒绝了某个可选参数（如 reasoning_effort / temperature 等）时，
 	// 记录到缓存、自动剥离该参数并原地重试一次。
 	if upstreamResp.StatusCode == http.StatusBadRequest || upstreamResp.StatusCode == http.StatusUnprocessableEntity {
@@ -709,6 +744,9 @@ func (s *Server) forwardBYOK(
 		snippet, _ := io.ReadAll(io.LimitReader(upstreamResp.Body, 4096))
 		log.Printf("[ProxyServer] BYOK 上游错误 provider=%s model=%s status=%d body=%s",
 			route.Provider.Name, exec.TargetUpstreamModelID, upstreamResp.StatusCode, truncateForLog(snippet, 800))
+		if payload, ok := parseOfficialErrorPayload(snippet); ok && strings.TrimSpace(payload.Error.Message) != "" {
+			markFailure("UPSTREAM_RESPONSE", errors.New(strings.TrimSpace(payload.Error.Message)))
+		}
 		upstreamResp.Body = io.NopCloser(io.MultiReader(bytes.NewReader(snippet), upstreamResp.Body))
 	}
 
@@ -861,13 +899,27 @@ func (s *Server) forwardBYOK(
 		return upstreamResp.StatusCode, metrics
 	}
 
+	needsCloudCodeWrap := route.Provider.Protocol == model.ProtocolGeminiGenerateContent &&
+		IsCloudCodeEnvelope(r.URL.Path) &&
+		upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300
+	if needsCloudCodeWrap {
+		w.Header().Del("Content-Length")
+	}
 	emitDiagnostics(w, diag)
 	w.WriteHeader(upstreamResp.StatusCode)
 
 	responseBody := &responseTransportReader{Reader: upstreamResp.Body}
+	var streamSource io.Reader = responseBody
+	if needsCloudCodeWrap {
+		if isStreaming {
+			streamSource = newCloudCodeSSEWrapReader(responseBody)
+		} else {
+			streamSource = newCloudCodeJSONWrapReader(responseBody)
+		}
+	}
 	if isStreaming {
 		var recordedTTFT int64
-		metrics, streamErr := StreamSSEThroughWithStart(w, responseBody, start, func(tokens int, isFirst bool) {
+		metrics, streamErr := StreamSSEThroughWithStart(w, streamSource, start, func(tokens int, isFirst bool) {
 			elapsed := time.Since(start).Milliseconds()
 			if elapsed <= 0 {
 				elapsed = 1
@@ -890,11 +942,19 @@ func (s *Server) forwardBYOK(
 		if metrics != nil && metrics.FirstTokenMs == 0 && recordedTTFT > 0 {
 			metrics.FirstTokenMs = recordedTTFT
 		}
-		markFailure(responseBody.errorSource(streamErr), streamErr)
+		if upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 && metrics != nil {
+			s.thoughtSignatures.RecordIssued(thoughtScopeKey, metrics.ThoughtSignatures)
+		}
+		if !(upstreamResp.StatusCode >= 400 && errors.Is(streamErr, errIncompleteSSE)) {
+			markFailure(responseBody.errorSource(streamErr), streamErr)
+		}
 		return upstreamResp.StatusCode, metrics
 	}
 
-	metrics, copyErr := copyResponseWithUsageObservation(w, responseBody, onResponseModel)
+	metrics, copyErr := copyResponseWithUsageObservation(w, streamSource, onResponseModel)
+	if upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 && metrics != nil {
+		s.thoughtSignatures.RecordIssued(thoughtScopeKey, metrics.ThoughtSignatures)
+	}
 	markFailure(responseBody.errorSource(copyErr), copyErr)
 	if metrics.ResponseError {
 		markFailure("UPSTREAM_RESPONSE", fmt.Errorf("上游响应包含错误"))
@@ -939,6 +999,158 @@ func rewriteModelField(body []byte, providerModelID string) []byte {
 		return body
 	}
 	return rewritten
+}
+
+// geminiStandardRequestFields 是标准 Gemini / Vertex GenerateContentRequest 支持的顶层字段，
+// 当外层请求将这些字段放在 request 包装层同级时，解包时在内部未定义的情况下予以保留。
+var geminiStandardRequestFields = []string{
+	"contents",
+	"systemInstruction", "system_instruction",
+	"tools",
+	"toolConfig", "tool_config",
+	"safetySettings", "safety_settings",
+	"cachedContent", "cached_content",
+	"generationConfig", "generation_config",
+	"labels",
+}
+
+// geminiEnvelopeAndRoutingFields 是 Cloud Code (/v1internal) 外壳及网关路由扩展字段，
+// 标准 Gemini API 与 Vertex AI generateContent 会对未知顶层字段直接返回 400 INVALID_ARGUMENT。
+var geminiEnvelopeAndRoutingFields = []string{
+	"model", "requestedModel", "requested_model", "planModel", "plan_model", "modelId", "model_id",
+	"project", "request", "requestId", "request_id", "requestType", "request_type",
+	"userAgent", "user_agent", "enabledCreditTypes", "enabled_credit_types",
+	"session_id", "sessionId", "stream", "streaming",
+}
+
+// unwrapGeminiRequestBody 解包 Cloud Code (/v1internal) 的 request 外壳并剥离非标准顶层字段，
+// 使用 json.RawMessage 保持 contents（含 thoughtSignature、inlineData 等）字节级无损。
+func unwrapGeminiRequestBody(body []byte) []byte {
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(body, &root); err != nil || root == nil {
+		return body
+	}
+	if rawReq, ok := root["request"]; ok && len(bytes.TrimSpace(rawReq)) > 0 {
+		var inner map[string]json.RawMessage
+		if err := json.Unmarshal(rawReq, &inner); err == nil && inner != nil {
+			for _, key := range geminiStandardRequestFields {
+				if val, exists := root[key]; exists {
+					if _, innerExists := inner[key]; !innerExists {
+						inner[key] = val
+					}
+				}
+			}
+			root = inner
+		}
+	}
+	for _, key := range geminiEnvelopeAndRoutingFields {
+		delete(root, key)
+	}
+	rewritten, err := json.Marshal(root)
+	if err != nil {
+		return body
+	}
+	return rewritten
+}
+
+// wrapCloudCodeJSONBody 将标准 Gemini / Vertex GenerateContentResponse 包装为
+// Cloud Code (/v1internal) 期望的 {"response": ..., "traceId": "", "metadata": {}} 结构。
+func wrapCloudCodeJSONBody(raw []byte) []byte {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return raw
+	}
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &probe); err != nil {
+		return raw
+	}
+	if _, hasResp := probe["response"]; hasResp {
+		return raw
+	}
+	if _, hasErr := probe["error"]; hasErr {
+		return raw
+	}
+	wrapped, err := json.Marshal(struct {
+		Response json.RawMessage `json:"response"`
+		TraceID  string          `json:"traceId"`
+		Metadata map[string]any  `json:"metadata"`
+	}{
+		Response: json.RawMessage(trimmed),
+		TraceID:  "",
+		Metadata: map[string]any{},
+	})
+	if err != nil {
+		return raw
+	}
+	return wrapped
+}
+
+type cloudCodeSSEWrapReader struct {
+	reader *bufio.Reader
+	buf    bytes.Buffer
+	eof    bool
+}
+
+func newCloudCodeSSEWrapReader(r io.Reader) io.Reader {
+	return &cloudCodeSSEWrapReader{
+		reader: bufio.NewReaderSize(r, 64*1024),
+	}
+}
+
+func (c *cloudCodeSSEWrapReader) Read(p []byte) (int, error) {
+	for c.buf.Len() == 0 {
+		if c.eof {
+			return 0, io.EOF
+		}
+		payload, event, done, err := readSSEEvent(c.reader)
+		if err != nil {
+			if err == io.EOF {
+				c.eof = true
+				if done || strings.TrimSpace(payload) == "" {
+					return 0, io.EOF
+				}
+			} else {
+				return 0, err
+			}
+		}
+		if done {
+			continue
+		}
+		trimmed := strings.TrimSpace(payload)
+		if trimmed == "" {
+			continue
+		}
+		wrapped := wrapCloudCodeJSONBody([]byte(trimmed))
+		if event != "" {
+			c.buf.WriteString("event: ")
+			c.buf.WriteString(event)
+			c.buf.WriteByte('\n')
+		}
+		c.buf.WriteString("data: ")
+		c.buf.Write(wrapped)
+		c.buf.WriteString("\n\n")
+	}
+	return c.buf.Read(p)
+}
+
+type cloudCodeJSONWrapReader struct {
+	source io.Reader
+	buf    *bytes.Reader
+}
+
+func newCloudCodeJSONWrapReader(r io.Reader) io.Reader {
+	return &cloudCodeJSONWrapReader{source: r}
+}
+
+func (c *cloudCodeJSONWrapReader) Read(p []byte) (int, error) {
+	if c.buf == nil {
+		raw, err := io.ReadAll(c.source)
+		if err != nil {
+			return 0, err
+		}
+		c.buf = bytes.NewReader(wrapCloudCodeJSONBody(raw))
+	}
+	return c.buf.Read(p)
 }
 
 type gzipReadCloser struct {
