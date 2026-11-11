@@ -577,6 +577,13 @@ export interface DiscoveredModelInfo {
 /** EventBus 统一事件广播总线，通过 MyGo 的 Broadcast 方法向所有连接的前端页面广播 */
 export interface EventBus {}
 
+/** GoogleCredentialsFileInfo 服务账号凭据文件的非敏感摘要，供配置界面自动填充（不含私钥）。 */
+export interface GoogleCredentialsFileInfo {
+  path: string;
+  project_id: string;
+  client_email: string;
+}
+
 /** HostControlResult 宿主进程与服务控制回执 */
 export interface HostControlResult {
   host_type: string;
@@ -1016,6 +1023,13 @@ export interface Provider {
   max_retries: number;
   retry_delay_ms: number;
   enabled: boolean;
+  /**
+   * Google Cloud（Vertex AI）服务账号鉴权：凭据文件路径优先于 API Key 中粘贴的服务账号 JSON；
+   * 项目 ID 为空时取凭据中的 project_id，位置为空时按 API 地址推断（默认 global）。
+   */
+  credentials_file?: string;
+  gcp_project_id?: string;
+  gcp_location?: string;
 }
 
 export interface ProviderModelBinding {
@@ -1050,7 +1064,7 @@ export interface ProviderModelCatalogResult {
   status_code?: number;
 }
 
-/** ProviderPresetTemplate 35 个权威平台服务商模板定义（对齐 Kotlin ProviderPresets.kt） */
+/** ProviderPresetTemplate 服务商预设模板定义（对齐 Kotlin ProviderPresets.kt） */
 export interface ProviderPresetTemplate {
   id: string;
   name: string;
@@ -1696,7 +1710,7 @@ export const StudioService = {
   getModelLatencyStats(query: ActivityLogFilter | null): Promise<ModelLatencyOverview | null> {
     return call("StudioService.GetModelLatencyStats", query);
   },
-  /** GetModelPresets 获取受支持的全部 35 个服务商模型预设模板（1:1 对齐 Kotlin ProviderPresets.kt） */
+  /** GetModelPresets 获取受支持的服务商模型预设模板（1:1 对齐 Kotlin ProviderPresets.kt） */
   getModelPresets(): Promise<ModelPreset[]> {
     return call("StudioService.GetModelPresets");
   },
@@ -1741,7 +1755,7 @@ export const StudioService = {
   getOverviewData(): Promise<OverviewData | null> {
     return call("StudioService.GetOverviewData");
   },
-  /** GetProviderPresets 获取详细的 35 个服务商全元数据模板（含协议、基地址与标签） */
+  /** GetProviderPresets 获取详细的服务商全元数据模板（含协议、基地址与标签） */
   getProviderPresets(): Promise<ProviderPresetTemplate[]> {
     return call("StudioService.GetProviderPresets");
   },
@@ -1837,6 +1851,10 @@ export const StudioService = {
   /** InjectHostProxy 注入宿主代理配置；完整状态由 HostWatcher 广播，RPC 不等待账号探测。 */
   injectHostProxy(hostType: string): Promise<void> {
     return call("StudioService.InjectHostProxy", hostType);
+  },
+  /** InspectGoogleCredentialsFile 校验指定路径的服务账号凭据文件并返回非敏感摘要（不含私钥）。 */
+  inspectGoogleCredentialsFile(path: string): Promise<GoogleCredentialsFileInfo | null> {
+    return call("StudioService.InspectGoogleCredentialsFile", path);
   },
   /**
    * InspectOutboundProxy 返回系统代理、环境代理与当前模式实际生效的路由。
@@ -1969,6 +1987,13 @@ export const StudioService = {
    */
   seedOfficialCatalogForTest(rawBody: string): Promise<void> {
     return call("StudioService.SeedOfficialCatalogForTest", rawBody);
+  },
+  /**
+   * SelectGoogleCredentialsFile 打开系统文件选择器选取 Google 服务账号凭据文件并校验；
+   * 返回路径与项目 ID、服务账号邮箱等非敏感摘要，取消选择时返回 nil。
+   */
+  selectGoogleCredentialsFile(title: string): Promise<GoogleCredentialsFileInfo | null> {
+    return call("StudioService.SelectGoogleCredentialsFile", title);
   },
   /** SetAccountWakeSelection 设置唤醒账号的选中态；传空 accountIDs 表示全选或全不选。 */
   setAccountWakeSelection(accountIDs: string[], selected: boolean): Promise<AccountWakeProgress> {
@@ -2108,7 +2133,7 @@ export const StudioService = {
    * TestProviderModelInline 用「尚未保存」的供应商配置测试单个模型。
    *
    * 供「添加供应商」向导使用：此时 Provider 还没落库，无法按 ID 查找，
-   * 因此直接接受内联配置并复用 network.TestProviderModel 的真实探测。
+   * 因此直接接受内联配置并复用 network.TestProviderModelWithClient 的真实探测。
    */
   testProviderModelInline(provider: Provider, modelID: string): Promise<ModelTestResult | null> {
     return call("StudioService.TestProviderModelInline", provider, modelID);

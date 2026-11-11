@@ -26,6 +26,18 @@ type Provider struct {
 	MaxRetries          int               `json:"max_retries"`
 	RetryDelayMs        int64             `json:"retry_delay_ms"`
 	Enabled             bool              `json:"enabled"`
+	// Google Cloud（Vertex AI）服务账号鉴权：凭据文件路径优先于 API Key 中粘贴的服务账号 JSON；
+	// 项目 ID 为空时取凭据中的 project_id，位置为空时按 API 地址推断（默认 global）。
+	CredentialsFile *string `json:"credentials_file,omitempty"`
+	GCPProjectID    *string `json:"gcp_project_id,omitempty"`
+	GCPLocation     *string `json:"gcp_location,omitempty"`
+}
+
+// GoogleCredentialsFileInfo 服务账号凭据文件的非敏感摘要，供配置界面自动填充（不含私钥）。
+type GoogleCredentialsFileInfo struct {
+	Path        string `json:"path"`
+	ProjectID   string `json:"project_id"`
+	ClientEmail string `json:"client_email"`
 }
 
 // ProviderConfig 保持向后兼容别名

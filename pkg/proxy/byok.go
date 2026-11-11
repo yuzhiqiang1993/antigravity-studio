@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 // BYOKRoute 解析后的自备模型（BYOK）执行路由
@@ -489,7 +490,12 @@ func BuildUpstreamURL(provider model.Provider, providerModelID string, stream bo
 		raw := strings.TrimSpace(*provider.GenerateEndpoint)
 		if raw != "" {
 			if strings.Contains(raw, "{model}") {
-				return strings.ReplaceAll(raw, "{model}", url.PathEscape(providerModelID)), nil
+				target := strings.ReplaceAll(raw, "{model}", url.PathEscape(providerModelID))
+				// 前端推荐的 Gemini 端点固定为 :generateContent，流式请求需切换到 SSE 方法
+				if stream && provider.Protocol == model.ProtocolGeminiGenerateContent && strings.HasSuffix(target, ":generateContent") {
+					target = strings.TrimSuffix(target, ":generateContent") + ":streamGenerateContent?alt=sse"
+				}
+				return target, nil
 			}
 			// 未带占位符但已包含完整路径时直接使用
 			if strings.Contains(raw, "://") && strings.Contains(raw, "/") &&
@@ -521,7 +527,8 @@ func BuildUpstreamURL(provider model.Provider, providerModelID string, stream bo
 			method = "streamGenerateContent"
 		}
 		prefix := base
-		if !strings.HasSuffix(prefix, "/v1beta") && !strings.HasSuffix(prefix, "/v1") {
+		// Vertex AI 等地址的版本段位于路径中部（/v1/publishers/google），已含版本时不再追加
+		if !network.HasAPIVersionSegment(prefix) {
 			prefix += "/v1beta"
 		}
 		target := prefix + "/models/" + url.PathEscape(providerModelID) + ":" + method

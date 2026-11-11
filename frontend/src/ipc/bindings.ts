@@ -859,6 +859,16 @@ export const StudioApi = {
     }
   },
 
+  /** 系统文件选择器选取 Google 服务账号凭据文件；取消时返回 null，文件无效时抛错。 */
+  selectGoogleCredentialsFile: async (title: string) => {
+    return await StudioService.selectGoogleCredentialsFile(title);
+  },
+
+  /** 校验手动填写的凭据文件路径，返回项目 ID 与服务账号邮箱。 */
+  inspectGoogleCredentialsFile: async (path: string) => {
+    return await StudioService.inspectGoogleCredentialsFile(path);
+  },
+
   saveProviderConfig: async (provider: any) => {
     try {
       await StudioService.saveProviderConfig(provider);

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
@@ -550,6 +551,14 @@ func (s *Server) forwardBYOK(
 
 	upstreamBody = s.stripCachedUnsupportedBYOKParams(route.Provider.ID, exec.TargetUpstreamModelID, upstreamBody)
 	client := s.generationHTTPClient(nil)
+	// 服务账号 JSON 鉴权：换取 access token，并把 Vertex 地址补全为项目级路径
+	upstreamURL, googleToken, err := network.ResolveGoogleServiceAccountAuth(r.Context(), client, route.Provider, upstreamURL)
+	if err != nil {
+		log.Printf("[ProxyServer] Provider 服务账号鉴权失败 provider=%s: %v", route.Provider.Name, err)
+		markFailure("UPSTREAM_AUTH", err)
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return http.StatusBadGateway, nil
+	}
 	var resolvedNotified bool
 	sendUpstream := func(bodyBytes []byte) (*http.Response, error, error) {
 		req, reqErr := http.NewRequestWithContext(r.Context(), http.MethodPost, upstreamURL, bytes.NewReader(bodyBytes))
@@ -579,6 +588,7 @@ func (s *Server) forwardBYOK(
 		req.Header.Del("Content-Length")
 		req.Header.Del("Connection")
 		ApplyProviderAuth(req.Header, route.Provider)
+		network.ApplyGoogleBearer(req.Header, route.Provider, googleToken)
 		// 网关需要解析响应，不能沿用客户端（或自定义头）的压缩协商。
 		// 优先请求明文，仍兼容不遵循 identity、主动返回 gzip 的上游。
 		req.Header.Set("Accept-Encoding", "identity")

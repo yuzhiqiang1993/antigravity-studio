@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -38,11 +39,55 @@ func ResolveModelsEndpoint(provider model.Provider) string {
 	return base + "/models"
 }
 
+// HasAPIVersionSegment 判断地址路径中是否已有 API 版本段（v1 / v1beta / v1beta1 / v4 等）。
+func HasAPIVersionSegment(rawURL string) bool {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	for _, segment := range strings.Split(parsed.Path, "/") {
+		if IsAPIVersionSegment(segment) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsAPIVersionSegment 判断单个路径段是否为 API 版本号（如 v1 / v1beta / v4）。
+func IsAPIVersionSegment(segment string) bool {
+	rest, ok := strings.CutPrefix(segment, "v")
+	if !ok || rest == "" || rest[0] < '0' || rest[0] > '9' {
+		return false
+	}
+	rest = strings.TrimLeft(rest, "0123456789")
+	for _, tag := range []string{"alpha", "beta"} {
+		if after, found := strings.CutPrefix(rest, tag); found {
+			rest = strings.TrimLeft(after, "0123456789")
+			break
+		}
+	}
+	return rest == ""
+}
+
+func withTimeoutClient(base *http.Client, timeout time.Duration) *http.Client {
+	if base == nil {
+		return &http.Client{Timeout: timeout}
+	}
+	copied := *base
+	copied.Timeout = timeout
+	return &copied
+}
+
 // FetchProviderModels 拉取上游模型列表。
 //
 // 纯探测：不写入任何配置，失败时通过 ErrorMessage 返回原因（不抛错），
 // 便于前端在「添加供应商」向导里即时展示。
 func FetchProviderModels(ctx context.Context, provider model.Provider) model.ProviderModelCatalogResult {
+	return FetchProviderModelsWithClient(ctx, provider, nil)
+}
+
+// FetchProviderModelsWithClient 使用指定 HTTP 客户端（如全局出站代理客户端）拉取上游模型列表。
+func FetchProviderModelsWithClient(ctx context.Context, provider model.Provider, baseClient *http.Client) model.ProviderModelCatalogResult {
 	endpoint := ResolveModelsEndpoint(provider)
 	if endpoint == "" {
 		return model.ProviderModelCatalogResult{ErrorMessage: "未配置 Base URL 或模型列表地址"}
@@ -58,6 +103,17 @@ func FetchProviderModels(ctx context.Context, provider model.Provider) model.Pro
 	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	client := withTimeoutClient(baseClient, timeout)
+	endpoint, googleToken, err := ResolveGoogleServiceAccountAuth(reqCtx, client, provider, endpoint)
+	if err != nil {
+		return model.ProviderModelCatalogResult{
+			Endpoint:     endpoint,
+			ErrorMessage: err.Error(),
+			ErrorHint:    "请检查服务账号 JSON 是否完整、私钥是否已被禁用，以及网络能否访问 oauth2.googleapis.com",
+		}
+	}
+	endpoint = vertexPublisherModelsEndpoint(endpoint)
+
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return model.ProviderModelCatalogResult{
@@ -67,9 +123,9 @@ func FetchProviderModels(ctx context.Context, provider model.Provider) model.Pro
 		}
 	}
 	applyCatalogAuth(req, provider)
+	ApplyGoogleBearer(req.Header, provider, googleToken)
 	req.Header.Set("Accept", "application/json")
 
-	client := &http.Client{Timeout: timeout}
 	resp, err := client.Do(req)
 	if err != nil {
 		return model.ProviderModelCatalogResult{
@@ -206,6 +262,9 @@ func parseCatalogNode(node any, protocol model.ProviderProtocol) []model.Discove
 		if data, exists := value["data"]; exists {
 			return parseCatalogNode(data, protocol)
 		}
+		if publisherModels, exists := value["publisherModels"]; exists {
+			return parseCatalogNode(publisherModels, protocol) // Vertex AI publisher 模型列表
+		}
 		if modelsNode, exists := value["models"]; exists {
 			if modelMap, ok := modelsNode.(map[string]any); ok {
 				return parseCatalogModelMap(modelMap, protocol)
@@ -272,7 +331,7 @@ func parseCatalogModelObject(object map[string]any, fallbackID string, protocol 
 	}
 	if info.DisplayName != "" {
 		trimmedDisp := strings.TrimSpace(info.DisplayName)
-		if trimmedDisp == id || strings.HasPrefix(trimmedDisp, "models/") {
+		if trimmedDisp == id || strings.HasPrefix(trimmedDisp, "models/") || strings.HasPrefix(trimmedDisp, "publishers/") {
 			info.DisplayName = ""
 		} else if strings.Contains(id, "/") && (strings.HasSuffix(id, "/"+trimmedDisp) || strings.EqualFold(id[strings.LastIndex(id, "/")+1:], trimmedDisp)) {
 			// 上游模型 ID 包含命名空间/渠道路径（如 Vertex/gemini-4-argon），而上游给出的 name 或 display_name
@@ -675,9 +734,14 @@ func containsAnyFold(values []string, targets ...string) bool {
 	return false
 }
 
-// normalizeModelID 归一模型 ID：去掉 Gemini 的 "models/" 前缀。
+// normalizeModelID 归一模型 ID：去掉 Gemini 的 "models/" 与 Vertex 的 "publishers/{publisher}/models/" 前缀。
 func normalizeModelID(id string, protocol model.ProviderProtocol) string {
 	trimmed := strings.TrimSpace(id)
+	if strings.HasPrefix(trimmed, "publishers/") {
+		if index := strings.Index(trimmed, "/models/"); index >= 0 {
+			return trimmed[index+len("/models/"):]
+		}
+	}
 	if protocol == model.ProtocolGeminiGenerateContent || strings.HasPrefix(trimmed, "models/") {
 		trimmed = strings.TrimPrefix(trimmed, "models/")
 	}

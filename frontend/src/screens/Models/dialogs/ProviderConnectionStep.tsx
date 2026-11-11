@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, ChevronRight, AlertCircle } from 'lucide-react';
+import { Eye, EyeOff, ChevronRight, AlertCircle, FileKey } from 'lucide-react';
 import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/StudioMenu';
 import { useTranslation } from '../../../i18n';
-import { PROTOCOL_OPTIONS, protocolDescriptionKey } from '../providerUtils';
+import { PROTOCOL_OPTIONS, isVertexProvider, protocolDescriptionKey, vertexEndpointPreview } from '../providerUtils';
 import type { ProviderProtocol } from '../types';
 
 export interface ProviderConnectionStepProps {
@@ -31,7 +31,24 @@ export interface ProviderConnectionStepProps {
   /** 规范化失焦回调（由父级统一调用 normalizeBaseUrl） */
   onBaseUrlBlur: (value: string) => void;
   onSkipFetch?: (() => void) | null;
+  /** Google Cloud 服务账号配置（仅 Vertex AI 地址展示） */
+  gcp?: GoogleCloudFieldsProps;
   className?: string;
+}
+
+/** Vertex AI 服务账号字段：凭据文件、项目 ID 与位置。 */
+export interface GoogleCloudFieldsProps {
+  credentialsFile: string;
+  onCredentialsFileChange: (value: string) => void;
+  onCredentialsFileBlur: (value: string) => void;
+  onPickCredentialsFile: () => void;
+  /** 凭据文件校验结果：服务账号邮箱或错误信息 */
+  serviceAccountEmail: string | null;
+  credentialsError: string | null;
+  projectId: string;
+  onProjectIdChange: (value: string) => void;
+  location: string;
+  onLocationChange: (value: string) => void;
 }
 
 /** 桌面端紧凑标准单行输入框（1:1 对齐 CMP `ProviderConnectionStep.StudioCustomTextField`，固定高度 38px）。 */
@@ -163,6 +180,7 @@ export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = ({
   isFetching,
   onBaseUrlBlur,
   onSkipFetch,
+  gcp,
   className,
 }) => {
   const { s } = useTranslation();
@@ -186,6 +204,9 @@ export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = ({
       errorRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
   }, [fetchError]);
+
+  const isVertex = Boolean(gcp) && isVertexProvider(baseUrl, protocol);
+  const hintColor = 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 80%, transparent)';
 
   const selectedProtocolLabel =
     PROTOCOL_OPTIONS.find((option) => option.protocol === protocol)?.label ?? '';
@@ -294,10 +315,100 @@ export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = ({
             onPasswordToggle={() => setShowApiKey((visible) => !visible)}
           />
           <span className="text-[12px]" style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 80%, transparent)' }}>
-            {s.providerApiKeyDesc}
+            {isVertex ? s.providerApiKeyVertexDesc : s.providerApiKeyDesc}
           </span>
         </div>
       </div>
+
+      {/* Vertex AI：服务账号凭据文件 + 项目 / 位置 */}
+      {isVertex && gcp && (
+        <div
+          className="flex w-full flex-col gap-3 rounded-[10px] border px-3.5 py-3"
+          style={{
+            backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 55%, transparent)',
+          }}
+        >
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[13px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+              {s.providerGcpSectionTitle}
+            </span>
+            <span className="text-[12px]" style={{ color: hintColor }}>
+              {s.providerGcpSectionDesc}
+            </span>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <FieldLabel text={s.providerCredentialsFileLabel} />
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <CompactTextField
+                  value={gcp.credentialsFile}
+                  onValueChange={gcp.onCredentialsFileChange}
+                  onBlur={gcp.onCredentialsFileBlur}
+                  placeholder={s.providerCredentialsFilePlaceholder}
+                  disabled={isFetching}
+                />
+              </div>
+              <button
+                type="button"
+                disabled={isFetching}
+                onClick={gcp.onPickCredentialsFile}
+                className="flex h-[38px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium transition-colors hover:bg-black/[0.03] disabled:cursor-not-allowed disabled:opacity-60 dark:hover:bg-white/[0.06]"
+                style={{
+                  borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+                  color: 'var(--md-sys-color-on-surface, #0F172A)',
+                }}
+              >
+                <FileKey size={15} />
+                {s.providerCredentialsFilePick}
+              </button>
+            </div>
+            {gcp.credentialsError ? (
+              <span className="text-[12px]" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>
+                {gcp.credentialsError}
+              </span>
+            ) : gcp.serviceAccountEmail ? (
+              <span className="truncate text-[12px]" style={{ color: hintColor }}>
+                {s.providerCredentialsServiceAccount}
+                {gcp.serviceAccountEmail}
+              </span>
+            ) : null}
+          </div>
+
+          <div className="flex flex-col gap-4 sm:flex-row">
+            <div className="flex flex-1 flex-col gap-1.5">
+              <FieldLabel text={s.providerGcpProjectLabel} />
+              <CompactTextField
+                value={gcp.projectId}
+                onValueChange={gcp.onProjectIdChange}
+                placeholder={s.providerGcpProjectPlaceholder}
+                disabled={isFetching}
+              />
+            </div>
+            <div className="flex flex-1 flex-col gap-1.5">
+              <FieldLabel text={s.providerGcpLocationLabel} />
+              <CompactTextField
+                value={gcp.location}
+                onValueChange={gcp.onLocationChange}
+                placeholder={s.providerGcpLocationPlaceholder}
+                disabled={isFetching}
+              />
+            </div>
+          </div>
+
+          {gcp.credentialsFile.trim() !== '' && (
+            <div className="flex min-w-0 items-baseline gap-2">
+              <span className="shrink-0 text-[12px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+                {s.providerGcpEndpointPreview}
+              </span>
+              <code className="min-w-0 truncate text-[12px]" title={vertexEndpointPreview(baseUrl, gcp.projectId, gcp.location)} style={{ color: hintColor }}>
+                {vertexEndpointPreview(baseUrl, gcp.projectId, gcp.location)}
+              </code>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 高级设置折叠区 */}
       <div

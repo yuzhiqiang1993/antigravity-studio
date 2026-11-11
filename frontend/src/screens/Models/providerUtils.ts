@@ -62,21 +62,31 @@ export function normalizeBaseUrl(url: string): string {
   return `${scheme}${trimmed}`;
 }
 
+/** 路径中已有 API 版本段（v1 / v1beta / v4 等，可位于中部如 Vertex 的 /v1/publishers/google）时不再追加。 */
+function hasApiVersionSegment(base: string): boolean {
+  try {
+    return new URL(base).pathname.split('/').some((segment) => /^v\d+((alpha|beta)\d*)?$/.test(segment));
+  } catch {
+    return false;
+  }
+}
+
 /** 依据 Base URL 与协议推断模型列表 / 生成对话端点（1:1 对齐 CMP `suggestedEndpoints`）。 */
 export function suggestedEndpoints(baseUrl: string, protocol: ProviderProtocol): { models: string; generate: string } {
   const normalized = normalizeBaseUrl(baseUrl);
   const base = normalized.replace(/\/+$/, '');
   if (!base) return { models: '', generate: '' };
+  const versioned = hasApiVersionSegment(base);
 
   if (protocol === 'gemini_generate_content') {
-    const apiBase = base.endsWith('/v1beta') ? base : `${base}/v1beta`;
+    const apiBase = versioned ? base : `${base}/v1beta`;
     return {
       models: `${apiBase}/models`,
       generate: `${apiBase}/models/{model}:generateContent`,
     };
   }
 
-  const apiBase = base.endsWith('/v1') ? base : `${base}/v1`;
+  const apiBase = versioned ? base : `${base}/v1`;
   const generatePath = protocol === 'anthropic_messages'
     ? '/messages'
     : protocol === 'openai_responses'
@@ -146,6 +156,29 @@ export function extractHost(url: string): string {
     .pop()!
     .split('/')[0]
     .toLowerCase();
+}
+
+/** 是否为 Vertex AI 地址（Gemini 协议 + aiplatform.googleapis.com 域名）。 */
+export function isVertexProvider(baseUrl: string, protocol: ProviderProtocol): boolean {
+  return protocol === 'gemini_generate_content' && extractHost(baseUrl).endsWith('aiplatform.googleapis.com');
+}
+
+/**
+ * 服务账号鉴权下的实际生成端点预览（与后端 `network.VertexProjectURL` 规则一致）：
+ * 位置为空按域名推断（默认 global）；global / us / eu 使用全局域名，其余区域切换到 `{region}-aiplatform` 域名。
+ */
+export function vertexEndpointPreview(baseUrl: string, projectId: string, location: string): string {
+  const host = extractHost(baseUrl);
+  let loc = location.trim();
+  let targetHost = host;
+  if (!loc) {
+    loc = host.endsWith('-aiplatform.googleapis.com') ? host.replace('-aiplatform.googleapis.com', '') : 'global';
+  } else if (['global', 'us', 'eu'].includes(loc)) {
+    targetHost = 'aiplatform.googleapis.com';
+  } else {
+    targetHost = `${loc}-aiplatform.googleapis.com`;
+  }
+  return `https://${targetHost}/v1/projects/${projectId.trim() || '{project}'}/locations/${loc}/publishers/google/models/{model}:generateContent`;
 }
 
 /** 协议说明文案 key（1:1 对齐 CMP `ProviderConnectionStep` 的协议描述分支）。 */
