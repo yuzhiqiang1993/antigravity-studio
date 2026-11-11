@@ -536,6 +536,10 @@ export interface ContextBreakdown {
   mcp_pct: number;
   skills_pct: number;
   total_pct: number;
+  /** 方案 A 元信息：工作上限口径（压缩线 vs 物理上限）、物理上下文窗口与检查点触发预备线 */
+  physical_context_limit?: number;
+  compression_threshold?: number;
+  limit_kind?: string;
 }
 
 /**
@@ -712,6 +716,8 @@ export interface ModelCompressionPolicy {
   include_running_task_snapshots: boolean;
   include_subagent_snapshots: boolean;
   include_artifact_snapshots: boolean;
+  use_model_reported_token_count?: boolean;
+  session_summary_prompt_override?: string;
   retry_config: CustomModelCheckpointRetryConfig;
   token_threshold: number;
   max_token_limit: number;
@@ -944,6 +950,7 @@ export interface OfficialCatalogModel {
   tier_group_ids: string[];
   quota_info?: OfficialModelQuotaInfo;
   tags?: OfficialModelTags;
+  compression_policy?: ModelCompressionPolicy;
   raw_extra?: Record<string, unknown>;
 }
 

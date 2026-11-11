@@ -201,11 +201,13 @@ type ModelCompressionPolicy struct {
 	IncludeConversationLog      bool                             `json:"include_conversation_log"`
 	IncludeRunningTaskSnapshots bool                             `json:"include_running_task_snapshots"`
 	IncludeSubagentSnapshots    bool                             `json:"include_subagent_snapshots"`
-	IncludeArtifactSnapshots    bool                             `json:"include_artifact_snapshots"`
-	RetryConfig                 CustomModelCheckpointRetryConfig `json:"retry_config"`
-	TokenThreshold              int64                            `json:"token_threshold"`
-	MaxTokenLimit               int64                            `json:"max_token_limit"`
-	MaxOutputTokens             int64                            `json:"max_output_tokens"`
+	IncludeArtifactSnapshots     bool                             `json:"include_artifact_snapshots"`
+	UseModelReportedTokenCount   bool                             `json:"use_model_reported_token_count,omitempty"`
+	SessionSummaryPromptOverride string                           `json:"session_summary_prompt_override,omitempty"`
+	RetryConfig                  CustomModelCheckpointRetryConfig `json:"retry_config"`
+	TokenThreshold               int64                            `json:"token_threshold"`
+	MaxTokenLimit                int64                            `json:"max_token_limit"`
+	MaxOutputTokens              int64                            `json:"max_output_tokens"`
 }
 
 type ModelCompressionPolicyAssignment struct {

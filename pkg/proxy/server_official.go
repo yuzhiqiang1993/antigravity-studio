@@ -1006,7 +1006,11 @@ retryLoop:
 				ExtractResponsePurpose(metrics.OutputText, purpose, metaMap)
 			}
 			if ctxTokens := int64(metrics.InputTokens) + int64(metrics.CacheReadTokens) + int64(metrics.CacheWriteTokens); ctxTokens > 0 {
-				if cb := BuildContextBreakdown(contextWeights, ctxTokens, ResolveModelContextWindow(modelID)); cb != nil {
+				if cb := BuildContextBreakdownWithProfile(
+					contextWeights,
+					ctxTokens,
+					s.ResolveModelContextProfile(attribution.UpstreamModelID, attribution.RuntimeModelID, attribution.ResponseModelID, attribution.RequestedModelID, modelID),
+				); cb != nil {
 					metaMap["context_breakdown"] = cb
 				}
 			}

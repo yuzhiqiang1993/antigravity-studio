@@ -19,7 +19,8 @@ import {
 } from './TopologyCardMotion';
 import { TopologyPin } from './TopologyPin';
 import { ContextUsageIndicator } from '../../../components/ContextUsageIndicator';
-import { resolveModelContextWindow } from '../../../utils/modelContextWindow';
+import { resolveModelContextProfile } from '../../../utils/modelContextWindow';
+import { useModelStore } from '../../../stores/useModelStore';
 
 interface SessionCompactColumnProps {
   /** 已按稳定顺序排列的目标卡片 */
@@ -210,6 +211,8 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
   onMotion,
 }) => {
   const { s } = useTranslation();
+  const config = useModelStore((state) => state.config);
+  const officialCatalog = useModelStore((state) => state.officialCatalog);
   const cardRef = useRef<HTMLDivElement | null>(null);
   useTopologyCardMotion(cardRef, { present, dataAlpha: card.exitAlpha, onMotion });
   const pinSnapshot = useRef({ anchorOffsets, sessionColors });
@@ -408,7 +411,7 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
                   {card.contextTokens != null && card.contextTokens > 0 && (
                     <ContextUsageIndicator
                       contextTokens={card.contextTokens}
-                      contextLimit={resolveModelContextWindow(card.modelName)}
+                      contextLimit={resolveModelContextProfile(card.modelName, config, officialCatalog)}
                       breakdown={card.contextBreakdown}
                       size="xs"
                     />

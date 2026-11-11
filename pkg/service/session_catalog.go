@@ -488,11 +488,13 @@ func (s *StudioService) resolveSessionCandidate(
 	isAbnormal := !hasPhysicalDB && !hasTranscript
 
 	var totalTokens, contextTokens int64
+	var contextBreakdown *model.ContextBreakdown
 	var lastModelID string
 	if tokensBySession != nil {
 		st := tokensBySession[id]
 		totalTokens = st.TotalTokens
 		contextTokens = st.ContextTokens
+		contextBreakdown = st.ContextBreakdown
 		lastModelID = st.LastModelID
 		if (totalTokens <= 0 || contextTokens <= 0) && fileExists(dbFile) {
 			dbStats := session.ReadSessionDBTokenStats(dbFile)
@@ -525,6 +527,7 @@ func (s *StudioService) resolveSessionCandidate(
 		StepCount:            stepCount,
 		TotalTokens:          totalTokens,
 		ContextTokens:        contextTokens,
+		ContextBreakdown:     contextBreakdown,
 		LastModelID:          lastModelID,
 		UpdatedAtEpochMillis: updatedMs,
 		CreatedAtEpochMillis: updatedMs,

@@ -18,4 +18,9 @@ type ContextBreakdown struct {
 	McpPct          float64 `json:"mcp_pct"`
 	SkillsPct       float64 `json:"skills_pct"`
 	TotalPct        float64 `json:"total_pct"`
+
+	// 方案 A 元信息：工作上限口径（压缩线 vs 物理上限）、物理上下文窗口与检查点触发预备线
+	PhysicalContextLimit int64  `json:"physical_context_limit,omitempty"`
+	CompressionThreshold int64  `json:"compression_threshold,omitempty"`
+	LimitKind            string `json:"limit_kind,omitempty"`
 }

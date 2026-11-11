@@ -1,4 +1,5 @@
 import type { ContextBreakdown } from '../mygo';
+import type { ContextLimitKind, ModelContextProfile } from './modelContextWindow';
 
 export interface ContextCategoryItem {
   key: 'system_prompt' | 'tools' | 'messages' | 'mcp' | 'skills';
@@ -13,6 +14,9 @@ export interface ResolvedContextUsage {
   totalTokens: number;
   contextLimit: number;
   totalPct: number;
+  physicalLimit?: number | null;
+  compressionThreshold?: number | null;
+  limitKind?: ContextLimitKind | string | null;
   categories: ContextCategoryItem[];
 }
 
@@ -54,42 +58,102 @@ export function parseContextBreakdownFromMetadata(
 }
 
 /**
- * 解析并补齐上下文五大类别用量拆解：
- * 1. 若已有后端传入或历史落库的精准 breakdown，直接使用；
- * 2. 若无详细权重信息（如早期历史会话或仅知 contextTokens），按 Antigravity 标准基线推算分布。
+ * 解析上下文用量与真实分类拆解：
+ * 1. 动态上限 (`contextLimit`) 优先，其次采纳后端已解析的 `backendBreakdown.context_limit`；均缺失时保持为 0（未知），绝不回退硬编码 300K。
+ * 2. 若后端未采集到真实请求体权重明细，则返回空 `categories`（禁止伪造模拟百分比）。
  */
 export function resolveContextUsage(
   contextTokens: number,
-  contextLimit?: number | null,
+  contextLimitOrProfile?: number | ModelContextProfile | null,
   backendBreakdown?: ContextBreakdown | null,
 ): ResolvedContextUsage {
-  const safeLimit =
-    contextLimit && contextLimit > 0
-      ? contextLimit
-      : backendBreakdown?.context_limit && backendBreakdown.context_limit > 0
-        ? backendBreakdown.context_limit
-        : 300_000;
+  const inputIsProfile =
+    contextLimitOrProfile !== null &&
+    contextLimitOrProfile !== undefined &&
+    typeof contextLimitOrProfile === 'object';
+
+  const profileLimit = inputIsProfile
+    ? contextLimitOrProfile.workingLimit
+    : typeof contextLimitOrProfile === 'number'
+      ? contextLimitOrProfile
+      : null;
+
+  const hasLiveWorkingLimit = profileLimit != null && profileLimit > 0;
+  const safeLimit = hasLiveWorkingLimit
+    ? profileLimit
+    : backendBreakdown?.context_limit && backendBreakdown.context_limit > 0
+      ? backendBreakdown.context_limit
+      : 0;
+
+  let physicalLimit: number | null = null;
+  let compressionThreshold: number | null = null;
+  let limitKind: string | null = null;
+
+  if (inputIsProfile && hasLiveWorkingLimit) {
+    physicalLimit =
+      contextLimitOrProfile.physicalLimit && contextLimitOrProfile.physicalLimit > 0
+        ? contextLimitOrProfile.physicalLimit
+        : backendBreakdown?.physical_context_limit && backendBreakdown.physical_context_limit > 0
+          ? backendBreakdown.physical_context_limit
+          : null;
+    compressionThreshold =
+      contextLimitOrProfile.compressionThreshold && contextLimitOrProfile.compressionThreshold > 0
+        ? contextLimitOrProfile.compressionThreshold
+        : null;
+    limitKind = contextLimitOrProfile.limitKind ?? null;
+  } else if (!hasLiveWorkingLimit) {
+    physicalLimit =
+      backendBreakdown?.physical_context_limit && backendBreakdown.physical_context_limit > 0
+        ? backendBreakdown.physical_context_limit
+        : null;
+    compressionThreshold =
+      backendBreakdown?.compression_threshold && backendBreakdown.compression_threshold > 0
+        ? backendBreakdown.compression_threshold
+        : null;
+    limitKind = backendBreakdown?.limit_kind ?? null;
+  } else {
+    physicalLimit =
+      backendBreakdown?.physical_context_limit && backendBreakdown.physical_context_limit > 0
+        ? backendBreakdown.physical_context_limit
+        : null;
+    if (backendBreakdown && backendBreakdown.context_limit === safeLimit) {
+      compressionThreshold =
+        backendBreakdown.compression_threshold && backendBreakdown.compression_threshold > 0
+          ? backendBreakdown.compression_threshold
+          : null;
+      limitKind = backendBreakdown.limit_kind ?? null;
+    }
+  }
 
   const safeUsed = Math.max(
     0,
     contextTokens > 0 ? contextTokens : backendBreakdown?.total_tokens ?? 0,
   );
 
-  const pct = (tokens: number) => Math.round((tokens / safeLimit) * 1000) / 10;
+  const pct = (tokens: number) =>
+    safeLimit > 0 ? Math.round((tokens / safeLimit) * 1000) / 10 : 0;
 
   if (
     backendBreakdown &&
     backendBreakdown.total_tokens > 0 &&
     (backendBreakdown.system_prompt_tokens > 0 ||
       backendBreakdown.tools_tokens > 0 ||
-      backendBreakdown.messages_tokens > 0)
+      backendBreakdown.messages_tokens > 0 ||
+      backendBreakdown.mcp_tokens > 0 ||
+      backendBreakdown.skills_tokens > 0)
   ) {
-    // 如果传入的 safeLimit 与后端记录一致（或无覆盖），直接使用后端百分比；否则基于真实 tokens 和当前 safeLimit 重算百分比
-    const sameLimit = backendBreakdown.context_limit === safeLimit;
+    // 只有当限额一致且有效时沿用后端百分比，否则按真实 tokens 与当前窗口重算
+    const sameLimit =
+      safeLimit > 0 &&
+      backendBreakdown.context_limit === safeLimit &&
+      backendBreakdown.total_tokens === safeUsed;
     return {
       totalTokens: safeUsed,
       contextLimit: safeLimit,
       totalPct: sameLimit ? backendBreakdown.total_pct : pct(safeUsed),
+      physicalLimit,
+      compressionThreshold,
+      limitKind,
       categories: [
         {
           key: 'system_prompt',
@@ -139,79 +203,13 @@ export function resolveContextUsage(
     };
   }
 
-  // 前端回退估算（与后端 BuildContextBreakdown 保持完全一致口径）
-  const baseSys = 10_500;
-  const baseTools = 37_200;
-  const baseSkills = 3_600;
-  const baseMcp = 600;
-  const baseFixed = baseSys + baseTools + baseSkills + baseMcp; // 51900
-
-  let sysTok = 0;
-  let toolsTok = 0;
-  let msgTok = 0;
-  let mcpTok = 0;
-  let skillsTok = 0;
-
-  if (safeUsed >= baseFixed) {
-    sysTok = baseSys;
-    toolsTok = baseTools;
-    skillsTok = baseSkills;
-    mcpTok = baseMcp;
-    msgTok = safeUsed - baseFixed;
-  } else if (safeUsed > 0) {
-    const scale = safeUsed / baseFixed;
-    sysTok = Math.round(baseSys * scale);
-    toolsTok = Math.round(baseTools * scale);
-    skillsTok = Math.round(baseSkills * scale);
-    mcpTok = Math.round(baseMcp * scale);
-    msgTok = Math.max(0, safeUsed - sysTok - toolsTok - skillsTok - mcpTok);
-  }
-
   return {
     totalTokens: safeUsed,
     contextLimit: safeLimit,
     totalPct: pct(safeUsed),
-    categories: [
-      {
-        key: 'system_prompt',
-        labelZh: '系统提示词',
-        labelEn: 'System Prompt',
-        color: CONTEXT_CATEGORY_COLORS.system_prompt,
-        tokens: sysTok,
-        pct: pct(sysTok),
-      },
-      {
-        key: 'tools',
-        labelZh: '工具及子智能体',
-        labelEn: 'Tools & Subagents',
-        color: CONTEXT_CATEGORY_COLORS.tools,
-        tokens: toolsTok,
-        pct: pct(toolsTok),
-      },
-      {
-        key: 'messages',
-        labelZh: '对话消息',
-        labelEn: 'Conversation Messages',
-        color: CONTEXT_CATEGORY_COLORS.messages,
-        tokens: msgTok,
-        pct: pct(msgTok),
-      },
-      {
-        key: 'mcp',
-        labelZh: '连接器及MCP',
-        labelEn: 'Connectors & MCP',
-        color: CONTEXT_CATEGORY_COLORS.mcp,
-        tokens: mcpTok,
-        pct: pct(mcpTok),
-      },
-      {
-        key: 'skills',
-        labelZh: '技能',
-        labelEn: 'Skills',
-        color: CONTEXT_CATEGORY_COLORS.skills,
-        tokens: skillsTok,
-        pct: pct(skillsTok),
-      },
-    ],
+    physicalLimit,
+    compressionThreshold,
+    limitKind,
+    categories: [],
   };
 }

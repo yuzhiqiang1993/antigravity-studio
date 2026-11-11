@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { resolveOfficialContextLimit } from '../src/screens/Models/policyUtils.ts';
 import { mergeDiscoveredTokenLimit } from '../src/screens/Models/configMapper.ts';
+import { resolveModelContextProfile, resolveModelContextWindow } from '../src/utils/modelContextWindow.ts';
+import { resolveContextUsage } from '../src/utils/contextBreakdown.ts';
+import { resolveGroupDefaultPolicy, resolveGroupPolicy } from '../src/screens/Models/grouping.ts';
 
 test('official context uses the catalog window instead of smaller maxTokens', () => {
   assert.equal(resolveOfficialContextLimit({ contextWindow: 10000, maxTokens: 2000, inputTokenLimit: 10000 }), 10000);
@@ -20,4 +23,378 @@ test('discovered limits update catalog values but preserve explicit and legacy s
 test('missing upstream limits stay unset until configured', () => {
   assert.deepEqual(mergeDiscoveredTokenLimit(null, null, null), { value: null, source: 'unknown' });
   assert.deepEqual(mergeDiscoveredTokenLimit(null, null, 65536), { value: 65536, source: 'catalog' });
+});
+
+test('dynamic priority resolution resolves official and BYOK model context windows without hardcoding', () => {
+  const officialCatalog = {
+    schema_version: 1,
+    fetched_at: Date.now(),
+    tier_groups: {},
+    role_model_ids: {},
+    replacements: [],
+    models: [
+      {
+        catalog_model_id: 'gemini-3.8-flash-high',
+        runtime_model_id: 'gemini-3.8-flash-high',
+        display_name: 'Gemini 3.8 Flash',
+        supports_vision: true,
+        supports_tools: true,
+        supports_reasoning: true,
+        is_recommended: true,
+        is_deprecated: false,
+        roles: [],
+        tier_group_ids: [],
+        identity_resolution: 'DYNAMIC',
+        max_tokens: 1048576,
+      },
+      {
+        catalog_model_id: 'claude-opus-5-5-thinking',
+        display_name: 'Claude Opus 5.5 Thinking',
+        supports_vision: true,
+        supports_tools: true,
+        supports_reasoning: true,
+        is_recommended: true,
+        is_deprecated: false,
+        roles: [],
+        tier_group_ids: [],
+        identity_resolution: 'DYNAMIC',
+        context_window: 1000000,
+        max_tokens: 200000,
+      },
+      {
+        catalog_model_id: 'shared-name-model',
+        display_name: 'Shared Name',
+        supports_vision: true,
+        supports_tools: true,
+        supports_reasoning: true,
+        is_recommended: true,
+        is_deprecated: false,
+        roles: [],
+        tier_group_ids: [],
+        identity_resolution: 'DYNAMIC',
+        max_tokens: 1048576,
+      },
+    ],
+  };
+
+  const config = {
+    provider_model_bindings: [
+      {
+        binding_id: 'bind-deepseek',
+        provider_config_id: 'prov-1',
+        provider_model_id: 'deepseek-chat',
+        canonical_model_id: null,
+        provider_vendor: 'deepseek',
+        display_name: 'DeepSeek Chat',
+        identity_resolution: 'USER_EXPLICIT',
+        source: 'byok',
+        capabilities: { supports_streaming: true, supports_reasoning: false, supports_tools: true, supports_vision: false },
+        token_limits: {
+          context_window: 131072,
+          context_window_source: 'configured',
+          input_token_limit_source: 'unknown',
+          output_token_limit_source: 'unknown',
+        },
+        enabled: true,
+      },
+      {
+        binding_id: 'bind-shared-unset',
+        provider_config_id: 'prov-2',
+        provider_model_id: 'shared-name-model',
+        canonical_model_id: null,
+        provider_vendor: 'custom',
+        display_name: 'Shared Name Custom',
+        identity_resolution: 'USER_EXPLICIT',
+        source: 'byok',
+        capabilities: { supports_streaming: true, supports_reasoning: false, supports_tools: true, supports_vision: false },
+        token_limits: {
+          context_window_source: 'unknown',
+          input_token_limit_source: 'unknown',
+          output_token_limit_source: 'unknown',
+        },
+        enabled: true,
+      },
+    ],
+    model_route_variants: [
+      {
+        variant_id: 'byok-group-auto-deepseek',
+        binding_id: 'bind-deepseek',
+        catalog_model_id: 'deepseek-chat',
+        runtime_model_id: 'deepseek-chat',
+        display_name: 'DeepSeek Auto',
+        kind: 'custom',
+        tier_member_variant_ids: [],
+        enabled: true,
+      },
+      {
+        variant_id: 'byok-shared-unset',
+        binding_id: 'bind-shared-unset',
+        catalog_model_id: 'shared-name-model',
+        runtime_model_id: 'shared-name-model',
+        display_name: 'Shared Unset Auto',
+        kind: 'custom',
+        tier_member_variant_ids: [],
+        enabled: true,
+      },
+    ],
+  };
+
+  // 1. 官方目录模型：解析真实 1048576，禁止退回 300K
+  assert.equal(
+    resolveModelContextWindow('gemini-3.8-flash-high', config, officialCatalog),
+    1048576,
+  );
+  assert.equal(
+    resolveModelContextWindow('claude-opus-5-5-thinking', config, officialCatalog),
+    1000000,
+  );
+
+  // 2. BYOK 配置模型：优先使用 configured token_limits
+  assert.equal(
+    resolveModelContextWindow('byok-group-auto-deepseek', config, officialCatalog),
+    131072,
+  );
+  assert.equal(
+    resolveModelContextWindow('deepseek-chat', config, officialCatalog),
+    131072,
+  );
+
+  // 3. BYOK 独占性：未配置上限的 BYOK 模型返回 null，绝不误穿帮套用同名官方上限
+  assert.equal(
+    resolveModelContextWindow('byok-shared-unset', config, officialCatalog),
+    null,
+  );
+
+  // 4. 显式容量标签支持
+  assert.equal(
+    resolveModelContextWindow('custom-model[1m]', null, null),
+    1000000,
+  );
+  assert.equal(
+    resolveModelContextWindow('custom-model[256k]', null, null),
+    256000,
+  );
+
+  // 5. 完全未知模型：诚实返回 null，绝不返回伪造的 300K / 200K / 128K
+  assert.equal(
+    resolveModelContextWindow('completely-unknown-model', config, officialCatalog),
+    null,
+  );
+});
+
+test('resolveContextUsage avoids simulated breakdowns and handles unknown limits cleanly', () => {
+  // 无真实权重时，categories 必须为空数组，禁止伪造 10500 / 37200 / 3600 / 600
+  const emptyWeightsUsage = resolveContextUsage(169400, 1048576, null);
+  assert.equal(emptyWeightsUsage.totalTokens, 169400);
+  assert.equal(emptyWeightsUsage.contextLimit, 1048576);
+  assert.equal(emptyWeightsUsage.totalPct, 16.2);
+  assert.equal(emptyWeightsUsage.categories.length, 0);
+
+  // 窗口上限未知时，contextLimit 为 0，百分比为 0，禁止回退 300K
+  const unknownLimitUsage = resolveContextUsage(120000, null, null);
+  assert.equal(unknownLimitUsage.totalTokens, 120000);
+  assert.equal(unknownLimitUsage.contextLimit, 0);
+  assert.equal(unknownLimitUsage.totalPct, 0);
+
+  // 有真实后端 breakdown 时，按真实限额准确计算百分比
+  const realBreakdown = {
+    system_prompt_tokens: 3500,
+    tools_tokens: 12400,
+    messages_tokens: 150000,
+    mcp_tokens: 500,
+    skills_tokens: 3000,
+    total_tokens: 169400,
+    context_limit: 1048576,
+    system_prompt_pct: 0.3,
+    tools_pct: 1.2,
+    messages_pct: 14.3,
+    mcp_pct: 0.0,
+    skills_pct: 0.3,
+    total_pct: 16.2,
+  };
+  const resolved = resolveContextUsage(169400, 1048576, realBreakdown);
+  assert.equal(resolved.contextLimit, 1048576);
+  assert.equal(resolved.categories.length, 5);
+  assert.equal(resolved.categories[0].tokens, 3500);
+  assert.equal(resolved.categories[1].tokens, 12400);
+  assert.equal(resolved.categories[2].tokens, 150000);
+});
+
+test('Plan A resolves checkpointer working limit, physical window, threshold, and 1B family override', () => {
+  const officialCatalog = {
+    schema_version: 1,
+    fetched_at: Date.now(),
+    tier_groups: {},
+    role_model_ids: {},
+    replacements: [],
+    models: [
+      {
+        catalog_model_id: 'gemini-4-argon-medium',
+        runtime_model_id: 'MODEL_PLACEHOLDER_M418',
+        display_name: 'Gemini 4 Argon (Medium)',
+        supports_vision: true,
+        supports_tools: true,
+        supports_reasoning: true,
+        is_recommended: true,
+        is_deprecated: false,
+        roles: [],
+        tier_group_ids: [],
+        identity_resolution: 'DYNAMIC',
+        max_tokens: 1048576,
+        output_token_limit: 65536,
+        compression_policy: {
+          enabled: true,
+          checkpoint_model: 'MODEL_PLACEHOLDER_M50',
+          strategy: 'CHECKPOINT_STRATEGY_SAME_MODEL',
+          max_overhead_ratio: '0.15',
+          moving_window_size: '',
+          use_last_planner_model: true,
+          is_sync: true,
+          max_user_requests: 10,
+          include_last_user_message: true,
+          include_conversation_log: false,
+          include_running_task_snapshots: true,
+          include_subagent_snapshots: true,
+          include_artifact_snapshots: true,
+          retry_config: {
+            max_retries: 4,
+            initial_sleep_duration_ms: 1000,
+            exponential_multiplier: 2,
+            include_error_feedback: false,
+          },
+          token_threshold: 50000,
+          max_token_limit: 256000,
+          max_output_tokens: 32768,
+        },
+      },
+    ],
+  };
+
+  // 1. 官方 checkpointer 生效（256K 工作上限 / 50K 预备线 / 1.05M 物理窗口）
+  const officialProfile = resolveModelContextProfile('gemini-4-argon-medium', null, officialCatalog);
+  assert.deepEqual(officialProfile, {
+    workingLimit: 256000,
+    physicalLimit: 1048576,
+    compressionThreshold: 50000,
+    limitKind: 'official_compression',
+  });
+  assert.equal(resolveModelContextWindow('gemini-4-argon-medium', null, officialCatalog), 256000);
+
+  // 2. 用户在 -high 变体上配置的自定义压缩策略，对同家族 -medium 生效（1B）
+  const customCfg = {
+    compression_policy_assignments: [
+      {
+        target_type: 'official_catalog_model',
+        target_id: 'gemini-4-argon-high',
+        policy: {
+          ...officialCatalog.models[0].compression_policy,
+          max_token_limit: 500000,
+          token_threshold: 120000,
+        },
+      },
+    ],
+    provider_model_bindings: [
+      {
+        binding_id: 'bind-200k',
+        provider_config_id: 'prov-custom',
+        provider_model_id: 'custom-200k',
+        canonical_model_id: null,
+        provider_vendor: 'custom',
+        display_name: 'Custom 200K',
+        identity_resolution: 'USER_EXPLICIT',
+        source: 'byok',
+        capabilities: { supports_streaming: true, supports_reasoning: false, supports_tools: true, supports_vision: false },
+        token_limits: {
+          context_window: 200000,
+          output_token_limit: 16000,
+          context_window_source: 'configured',
+          input_token_limit_source: 'unknown',
+          output_token_limit_source: 'configured',
+        },
+        compression_policy: {
+          ...officialCatalog.models[0].compression_policy,
+          max_token_limit: 120000,
+          token_threshold: 40000,
+          max_output_tokens: 16000,
+        },
+        enabled: true,
+      },
+    ],
+  };
+
+  const customProfile = resolveModelContextProfile('gemini-4-argon-medium', customCfg, officialCatalog);
+  assert.deepEqual(customProfile, {
+    workingLimit: 500000,
+    physicalLimit: 1048576,
+    compressionThreshold: 120000,
+    limitKind: 'custom_compression',
+  });
+
+  // 3. BYOK 自定义压缩策略生效且受物理窗口约束
+  const byokProfile = resolveModelContextProfile('custom-200k', customCfg, officialCatalog);
+  assert.deepEqual(byokProfile, {
+    workingLimit: 120000,
+    physicalLimit: 200000,
+    compressionThreshold: 40000,
+    limitKind: 'custom_compression',
+  });
+
+  // 4. Models 分组策略匹配与官方真实默认值提取
+  const fakeGroup = {
+    baseName: 'Gemini 4 Argon',
+    baseItem: {
+      catalogModelId: 'gemini-4-argon-medium',
+      displayName: 'Gemini 4 Argon (Medium)',
+      maxTokens: 1048576,
+      outputTokenLimit: 65536,
+      compressionPolicy: officialCatalog.models[0].compression_policy,
+    },
+    variants: [
+      {
+        label: 'Medium',
+        model: {
+          catalogModelId: 'gemini-4-argon-medium',
+          displayName: 'Gemini 4 Argon (Medium)',
+          compressionPolicy: officialCatalog.models[0].compression_policy,
+        },
+      },
+    ],
+  };
+  const groupPolicy = resolveGroupPolicy(fakeGroup, customCfg.compression_policy_assignments);
+  assert.equal(groupPolicy?.max_token_limit, 500000);
+  const groupDefault = resolveGroupDefaultPolicy(fakeGroup);
+  assert.equal(groupDefault.max_token_limit, 256000);
+  assert.equal(groupDefault.token_threshold, 50000);
+
+  // 5. resolveContextUsage 支持 Plan A 画像与 >100% 超过工作上限统计
+  const overflowUsage = resolveContextUsage(280000, officialProfile, null);
+  assert.equal(overflowUsage.contextLimit, 256000);
+  assert.equal(overflowUsage.physicalLimit, 1048576);
+  assert.equal(overflowUsage.compressionThreshold, 50000);
+  assert.equal(overflowUsage.limitKind, 'official_compression');
+  assert.equal(overflowUsage.totalPct, 109.4);
+
+  // 6. 在线目录缺席时回退 backendBreakdown 的方案 A 元信息
+  const fallbackUsage = resolveContextUsage(169400, { workingLimit: null, physicalLimit: null, compressionThreshold: null, limitKind: null }, {
+    system_prompt_tokens: 3500,
+    tools_tokens: 12400,
+    messages_tokens: 150000,
+    mcp_tokens: 500,
+    skills_tokens: 3000,
+    total_tokens: 169400,
+    context_limit: 256000,
+    system_prompt_pct: 1.4,
+    tools_pct: 4.8,
+    messages_pct: 58.6,
+    mcp_pct: 0.2,
+    skills_pct: 1.2,
+    total_pct: 66.2,
+    physical_context_limit: 1048576,
+    compression_threshold: 50000,
+    limit_kind: 'official_compression',
+  });
+  assert.equal(fallbackUsage.contextLimit, 256000);
+  assert.equal(fallbackUsage.physicalLimit, 1048576);
+  assert.equal(fallbackUsage.compressionThreshold, 50000);
+  assert.equal(fallbackUsage.limitKind, 'official_compression');
 });

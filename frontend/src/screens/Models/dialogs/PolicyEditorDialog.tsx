@@ -145,13 +145,15 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
   );
   const [limitMode, setLimitMode] = useState<PolicyInputMode>('TOKENS');
   const [thresholdMode, setThresholdMode] = useState<PolicyInputMode>(
-    initialPolicy ? 'TOKENS' : 'PERCENT',
+    initialPolicy || defaultPolicy ? 'TOKENS' : 'PERCENT',
   );
   const [maxLimitText, setMaxLimitText] = useState(() =>
     String((initialPolicy ?? resolvedDefault).max_token_limit),
   );
   const [thresholdText, setThresholdText] = useState(() =>
-    initialPolicy ? String(initialPolicy.token_threshold) : '54',
+    initialPolicy || defaultPolicy
+      ? String((initialPolicy ?? resolvedDefault).token_threshold)
+      : '54',
   );
 
   const isDefaultMode = selectedTab === 'DEFAULT';
@@ -257,8 +259,13 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
       setThresholdMode('TOKENS');
       setMaxLimitText(String(definition.limitTokens));
       setThresholdText(String(definition.thresholdTokens));
+    } else if (tab === 'DEFAULT') {
+      setLimitMode('TOKENS');
+      setThresholdMode('TOKENS');
+      setMaxLimitText(String(resolvedDefault.max_token_limit));
+      setThresholdText(String(resolvedDefault.token_threshold));
     }
-  }, []);
+  }, [resolvedDefault]);
 
   const isPresetAvailable = useCallback(
     (tab: PolicyPresetTab): boolean => {
@@ -312,8 +319,6 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
     const parsed = parseTokenOrSuffix(trimmed);
     if (parsed !== null && parsed > 100) setLimitMode('TOKENS');
     setMaxLimitText(trimmed);
-    setThresholdMode('PERCENT');
-    setThresholdText('54');
   }, []);
 
   const updateThreshold = useCallback((value: string) => {
@@ -333,11 +338,11 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
     if (isDefaultMode) return null;
     return {
       ...resolvedDefault,
+      enabled: true,
       token_threshold: displayThreshold,
       max_token_limit: displayLimit,
       max_output_tokens: safeOutputReserve,
-      use_last_planner_model: true,
-      strategy: 'CHECKPOINT_STRATEGY_SAME_MODEL',
+      strategy: resolvedDefault.strategy || 'CHECKPOINT_STRATEGY_SAME_MODEL',
     };
   }, [isDefaultMode, resolvedDefault, displayThreshold, displayLimit, safeOutputReserve]);
 

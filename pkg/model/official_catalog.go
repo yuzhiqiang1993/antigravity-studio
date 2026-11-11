@@ -89,6 +89,7 @@ type OfficialCatalogModel struct {
 	TierGroupIDs         []string                `json:"tier_group_ids"`
 	QuotaInfo            *OfficialModelQuotaInfo `json:"quota_info,omitempty"`
 	Tags                 *OfficialModelTags      `json:"tags,omitempty"`
+	CompressionPolicy    *ModelCompressionPolicy `json:"compression_policy,omitempty"`
 	RawExtra             map[string]any          `json:"raw_extra,omitempty"`
 }
 

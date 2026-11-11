@@ -109,9 +109,10 @@ func (s *ActivityStore) GetSummary() (totalRequests int64, totalTokens int64, er
 
 // SessionTokenStats 会话级 Token 聚合与最新上下文快照
 type SessionTokenStats struct {
-	TotalTokens   int64
-	ContextTokens int64
-	LastModelID   string
+	TotalTokens      int64
+	ContextTokens    int64
+	ContextBreakdown *model.ContextBreakdown
+	LastModelID      string
 }
 
 // SumTokensBySession 按 session_id 聚合真实 Token 消耗。
@@ -160,7 +161,8 @@ func (s *ActivityStore) QuerySessionTokenStats() (map[string]SessionTokenStats, 
 	ctxRows, err := s.db.Query(`
 		SELECT session_id,
 		       coalesce(input_tokens, 0) + coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0) + coalesce(output_tokens, 0) AS ctx_tokens,
-		       coalesce(model_id, '')
+		       coalesce(model_id, ''),
+		       coalesce(extra_metadata_json, '')
 		FROM activity_logs
 		WHERE session_id IS NOT NULL AND session_id <> ''
 		  AND status_code >= 200 AND status_code < 400
@@ -175,9 +177,9 @@ func (s *ActivityStore) QuerySessionTokenStats() (map[string]SessionTokenStats, 
 
 	seen := make(map[string]bool, len(result))
 	for ctxRows.Next() {
-		var sessionID, modelID string
+		var sessionID, modelID, extraMetaJSON string
 		var ctxTokens int64
-		if err := ctxRows.Scan(&sessionID, &ctxTokens, &modelID); err != nil {
+		if err := ctxRows.Scan(&sessionID, &ctxTokens, &modelID, &extraMetaJSON); err != nil {
 			continue
 		}
 		if seen[sessionID] {
@@ -187,9 +189,24 @@ func (s *ActivityStore) QuerySessionTokenStats() (map[string]SessionTokenStats, 
 		entry := result[sessionID]
 		entry.ContextTokens = ctxTokens
 		entry.LastModelID = modelID
+		entry.ContextBreakdown = parseContextBreakdownFromExtraMetadata(extraMetaJSON)
 		result[sessionID] = entry
 	}
 	return result, nil
+}
+
+func parseContextBreakdownFromExtraMetadata(raw string) *model.ContextBreakdown {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || !strings.Contains(trimmed, `"context_breakdown"`) {
+		return nil
+	}
+	var payload struct {
+		ContextBreakdown *model.ContextBreakdown `json:"context_breakdown"`
+	}
+	if err := json.Unmarshal([]byte(trimmed), &payload); err != nil {
+		return nil
+	}
+	return payload.ContextBreakdown
 }
 
 // QueryLogs 条件分页查询日志（完整 45 列）

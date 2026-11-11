@@ -16,7 +16,7 @@ import { formatDuration, formatTokens } from '../../utils/format';
 import { readableModelName } from '../../utils/modelDisplayName';
 import { useModelStore } from '../../stores/useModelStore';
 import { ContextUsageIndicator } from '../../components/ContextUsageIndicator';
-import { resolveModelContextWindow } from '../../utils/modelContextWindow';
+import { resolveModelContextProfile } from '../../utils/modelContextWindow';
 
 // CMP 对齐：66dp 双行（首行来源与状态，次行策略与遥测）。
 export const TOPOLOGY_TICKER_HEIGHT = 66;
@@ -103,6 +103,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
   const reducedMotion = useReducedMotion();
   const en = language === 'en-US';
   const config = useModelStore((state) => state.config);
+  const officialCatalog = useModelStore((state) => state.officialCatalog);
   const [isHovered, setIsHovered] = useState(false);
   const [isTableExpanded, setIsTableExpanded] = useState(true);
   const [filterMode, setFilterMode] = useState<string>('all');
@@ -510,7 +511,11 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                     {currentItem.contextTokens != null && currentItem.contextTokens > 0 && (
                       <ContextUsageIndicator
                         contextTokens={currentItem.contextTokens}
-                        contextLimit={resolveModelContextWindow(currentItem.upstreamModel || currentItem.runtimeModel || currentItem.requestedModel, config)}
+                        contextLimit={resolveModelContextProfile(
+                          [currentItem.upstreamModel, currentItem.runtimeModel, currentItem.requestedModel],
+                          config,
+                          officialCatalog,
+                        )}
                         breakdown={currentItem.contextBreakdown}
                         size="xs"
                       >
@@ -870,7 +875,11 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                                 {dispatch.contextTokens != null && dispatch.contextTokens > 0 ? (
                                   <ContextUsageIndicator
                                     contextTokens={dispatch.contextTokens}
-                                    contextLimit={resolveModelContextWindow(dispatch.upstreamModel || dispatch.runtimeModel || dispatch.requestedModel, config)}
+                                    contextLimit={resolveModelContextProfile(
+                                      [dispatch.upstreamModel, dispatch.runtimeModel, dispatch.requestedModel],
+                                      config,
+                                      officialCatalog,
+                                    )}
                                     breakdown={dispatch.contextBreakdown}
                                     size="xs"
                                   >

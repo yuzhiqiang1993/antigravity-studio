@@ -135,25 +135,85 @@ export function isGroupDisabled(
   return collectGroupCatalogIds(group).some((id) => disabledSet.has(id));
 }
 
-/** 取分组命中的压缩策略（1:1 对齐 CMP `OfficialModelCardItem` 的 targetId 匹配）。 */
+const REASONING_LEVEL_SUFFIXES = [
+  '-extra-low', '-adaptive', '-x-high', '-x_high', '-xhigh', '-medium',
+  '-standard', '-minimal', '-thinking', '-direct', '-default', '-auto',
+  '-high', '-max', '-low', '-off',
+];
+
+export function stripContextWindowSuffix(value: string): string {
+  return value.replace(/\[\s*\d+(?:\.\d+)?[kmgt]?\s*\]/gi, '').trim();
+}
+
+export function stripReasoningLevelSuffix(value: string): string {
+  const normalized = value.trim().toLowerCase();
+  for (const suffix of REASONING_LEVEL_SUFFIXES) {
+    if (normalized.endsWith(suffix) && normalized.length > suffix.length) {
+      return normalized.slice(0, normalized.length - suffix.length);
+    }
+  }
+  return normalized;
+}
+
+export function modelFamilyBase(value: string): string {
+  const stripped = stripReasoningLevelSuffix(value);
+  return stripped.endsWith('-tiered') ? stripped.slice(0, -'-tiered'.length) : stripped;
+}
+
+/** 按精确 ID → 同模型族基名 → 去窗宽后缀基名匹配官方压缩策略指派。 */
+export function findOfficialCompressionAssignment(
+  candidateIds: Array<string | null | undefined>,
+  assignments: { target_type: string; target_id: string; policy: ModelCompressionPolicy }[],
+): { target_type: string; target_id: string; policy: ModelCompressionPolicy } | null {
+  const cleanIds = candidateIds.map((id) => (id ?? '').trim()).filter(Boolean);
+  if (cleanIds.length === 0 || assignments.length === 0) return null;
+  const officialAssignments = assignments.filter((a) => a.target_type === 'official_catalog_model');
+  if (officialAssignments.length === 0) return null;
+
+  for (const id of cleanIds) {
+    const norm = id.toLowerCase();
+    const hit = officialAssignments.find((a) => a.target_id.trim().toLowerCase() === norm);
+    if (hit) return hit;
+  }
+  for (const id of cleanIds) {
+    const fam = modelFamilyBase(id);
+    if (!fam) continue;
+    const hit = officialAssignments.find((a) => modelFamilyBase(a.target_id) === fam);
+    if (hit) return hit;
+  }
+  for (const id of cleanIds) {
+    const fam = modelFamilyBase(stripContextWindowSuffix(id));
+    if (!fam) continue;
+    const hit = officialAssignments.find(
+      (a) => modelFamilyBase(stripContextWindowSuffix(a.target_id)) === fam,
+    );
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** 取分组命中的压缩策略（支持同模型族变体共享策略）。 */
 export function resolveGroupPolicy(
   group: GroupedOfficialModel,
   assignments: { target_type: string; target_id: string; policy: ModelCompressionPolicy }[],
 ): ModelCompressionPolicy | null {
-  const hit = assignments.find(
-    (assignment) =>
-      assignment.target_type === 'official_catalog_model' &&
-      assignment.target_id === group.baseItem.catalogModelId,
-  );
-  return hit ? hit.policy : null;
+  const ids = [
+    group.baseItem.catalogModelId,
+    ...group.variants.map((variant) => variant.model.catalogModelId),
+  ];
+  return findOfficialCompressionAssignment(ids, assignments)?.policy ?? null;
 }
 
-/** 取分组默认压缩策略（未显式配置时的回落值）。 */
+/** 取分组默认压缩策略（优先采用官方目录真实 checkpointer 策略，其次按容量兜底）。 */
 export function resolveGroupDefaultPolicy(group: GroupedOfficialModel): ModelCompressionPolicy {
   const model = group.baseItem;
-  const contextLimit = resolveOfficialContextLimit(model);
-  return (
+  const catalogPolicy =
     model.compressionPolicy ??
-    defaultForCustomModel(contextLimit, model.outputTokenLimit ?? null)
-  );
+    group.variants.find((variant) => variant.model.compressionPolicy)?.model.compressionPolicy ??
+    null;
+  if (catalogPolicy) {
+    return catalogPolicy;
+  }
+  const contextLimit = resolveOfficialContextLimit(model);
+  return defaultForCustomModel(contextLimit, model.outputTokenLimit ?? null);
 }

@@ -492,15 +492,13 @@ func injectTieredReferences(container map[string]any, entries []map[string]any, 
 	return out
 }
 
-// checkpointExperiments 生成压缩策略的 modelExperiments 载荷
-// （1:1 对齐 Kotlin `CatalogCompressionApplier.checkpointExperiments`）。
-func checkpointExperiments(policy *model.ModelCompressionPolicy) map[string]any {
+// checkpointPayloadMap 生成检查点配置的核心 JSON 载荷映射。
+func checkpointPayloadMap(policy *model.ModelCompressionPolicy) map[string]any {
 	payload := map[string]any{
 		"enabled":                        policy.Enabled,
 		"checkpoint_model":               policy.CheckpointModel,
 		"strategy":                       policy.Strategy,
 		"max_overhead_ratio":             policy.MaxOverheadRatio,
-		"moving_window_size":             policy.MovingWindowSize,
 		"use_last_planner_model":         policy.UseLastPlannerModel,
 		"is_sync":                        policy.IsSync,
 		"max_user_requests":              policy.MaxUserRequests,
@@ -519,6 +517,22 @@ func checkpointExperiments(policy *model.ModelCompressionPolicy) map[string]any 
 		"max_token_limit":   fmt.Sprintf("%d", policy.MaxTokenLimit),
 		"max_output_tokens": fmt.Sprintf("%d", policy.MaxOutputTokens),
 	}
+	if strings.TrimSpace(policy.MovingWindowSize) != "" {
+		payload["moving_window_size"] = policy.MovingWindowSize
+	}
+	if policy.UseModelReportedTokenCount {
+		payload["use_model_reported_token_count"] = true
+	}
+	if policy.SessionSummaryPromptOverride != "" {
+		payload["session_summary_prompt_override"] = policy.SessionSummaryPromptOverride
+	}
+	return payload
+}
+
+// checkpointExperiments 生成压缩策略的 modelExperiments 载荷
+// （1:1 对齐 Kotlin `CatalogCompressionApplier.checkpointExperiments`）。
+func checkpointExperiments(policy *model.ModelCompressionPolicy) map[string]any {
+	payload := checkpointPayloadMap(policy)
 	encoded, _ := json.Marshal(payload)
 	return map[string]any{
 		"experiments": map[string]any{

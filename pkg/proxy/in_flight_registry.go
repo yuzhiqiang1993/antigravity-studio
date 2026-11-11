@@ -33,30 +33,41 @@ type activeEntry struct {
 	isRetiring         bool
 	isSubagent         bool
 	startTime          time.Time
-	tokens             int64
-	contextTokens      int64
-	contextWeights     ContextWeights
-	contextBreakdown   *model.ContextBreakdown
-	completedAt        time.Time
-	cancelRetirement   chan struct{}
+	tokens                 int64
+	contextTokens          int64
+	contextLimit           int64
+	contextProfile         ModelContextProfile
+	explicitContextLimit   bool
+	contextWeights         ContextWeights
+	contextBreakdown       *model.ContextBreakdown
+	completedAt            time.Time
+	cancelRetirement       chan struct{}
 }
 
 // QuotaResolverFunc 动态解析在途会话账号与模型的实时配额徽章文案
 type QuotaResolverFunc func(accountID, accountEmail, modelName string) string
 
+// ContextLimitResolverFunc 动态解析在途会话模型的真实上下文窗口上限
+type ContextLimitResolverFunc func(modelCandidates ...string) int64
+
+// ContextProfileResolverFunc 动态解析在途会话模型的方案 A 上下文画像
+type ContextProfileResolverFunc func(modelCandidates ...string) ModelContextProfile
+
 // InFlightRegistry 线程安全的本地飞行中在途请求注册表（对齐 Kotlin RouteTopologyCoordinator.kt）
 type InFlightRegistry struct {
-	mu               sync.RWMutex
-	sessions         map[string]*activeEntry // key: requestID
-	bySessionID      map[string]string       // sessionID -> requestID
-	onBroadcast      func([]model.ActiveSessionNodeState)
-	lastBroadcast    []model.ActiveSessionNodeState
-	broadcasting     bool
-	broadcastPending bool
-	quotaResolver    QuotaResolverFunc
-	stopTicker       chan struct{}
-	tickerRunning    bool
-	closed           bool
+	mu                     sync.RWMutex
+	sessions               map[string]*activeEntry // key: requestID
+	bySessionID            map[string]string       // sessionID -> requestID
+	onBroadcast            func([]model.ActiveSessionNodeState)
+	lastBroadcast          []model.ActiveSessionNodeState
+	broadcasting           bool
+	broadcastPending       bool
+	quotaResolver          QuotaResolverFunc
+	contextLimitResolver   ContextLimitResolverFunc
+	contextProfileResolver ContextProfileResolverFunc
+	stopTicker             chan struct{}
+	tickerRunning          bool
+	closed                 bool
 }
 
 // NewInFlightRegistry 创建在途请求注册表实例
@@ -98,6 +109,65 @@ func (r *InFlightRegistry) SetQuotaResolver(resolver QuotaResolverFunc) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.quotaResolver = resolver
+}
+
+// SetContextLimitResolver 注入动态模型上下文上限解析器。
+func (r *InFlightRegistry) SetContextLimitResolver(resolver ContextLimitResolverFunc) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.contextLimitResolver = resolver
+}
+
+// SetContextProfileResolver 注入动态方案 A 上下文画像解析器。
+func (r *InFlightRegistry) SetContextProfileResolver(resolver ContextProfileResolverFunc) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.contextProfileResolver = resolver
+}
+
+func (r *InFlightRegistry) resolveEntryContextProfileLocked(e *activeEntry) ModelContextProfile {
+	if e == nil {
+		return ModelContextProfile{}
+	}
+	if e.contextProfile.WorkingLimit > 0 {
+		return e.contextProfile
+	}
+	if e.contextLimit > 0 {
+		return ModelContextProfile{WorkingLimit: e.contextLimit}
+	}
+	if r.contextProfileResolver != nil {
+		profile := r.contextProfileResolver(
+			e.attribution.UpstreamModelID,
+			e.attribution.RuntimeModelID,
+			e.attribution.RequestedModelID,
+			e.modelName,
+		)
+		if profile.WorkingLimit > 0 {
+			e.contextProfile = profile
+			e.contextLimit = profile.WorkingLimit
+			return profile
+		}
+	}
+	if r.contextLimitResolver == nil {
+		return ModelContextProfile{}
+	}
+	limit := r.contextLimitResolver(
+		e.attribution.UpstreamModelID,
+		e.attribution.RuntimeModelID,
+		e.attribution.RequestedModelID,
+		e.modelName,
+	)
+	if limit > 0 {
+		profile := ModelContextProfile{WorkingLimit: limit}
+		e.contextProfile = profile
+		e.contextLimit = limit
+		return profile
+	}
+	return ModelContextProfile{}
+}
+
+func (r *InFlightRegistry) resolveEntryContextLimitLocked(e *activeEntry) int64 {
+	return r.resolveEntryContextProfileLocked(e).WorkingLimit
 }
 
 // RefreshAccountQuotas 显式刷新指定账号（或全部账号）的在途请求配额徽章并触发广播。
@@ -234,6 +304,36 @@ func (r *InFlightRegistry) UpdateAttribution(reqID, accountID, accountEmail stri
 		entry.accountEmail = accountEmail
 		entry.isOfficial = isOfficial
 		entry.attribution = attribution
+		if !entry.explicitContextLimit && (r.contextProfileResolver != nil || r.contextLimitResolver != nil) {
+			var nextProfile ModelContextProfile
+			if r.contextProfileResolver != nil {
+				nextProfile = r.contextProfileResolver(
+					attribution.UpstreamModelID,
+					attribution.RuntimeModelID,
+					attribution.ResponseModelID,
+					attribution.RequestedModelID,
+					entry.modelName,
+				)
+			}
+			if nextProfile.WorkingLimit <= 0 && r.contextLimitResolver != nil {
+				if nextLimit := r.contextLimitResolver(
+					attribution.UpstreamModelID,
+					attribution.RuntimeModelID,
+					attribution.ResponseModelID,
+					attribution.RequestedModelID,
+					entry.modelName,
+				); nextLimit > 0 {
+					nextProfile = ModelContextProfile{WorkingLimit: nextLimit}
+				}
+			}
+			if nextProfile.WorkingLimit > 0 && (nextProfile != entry.contextProfile || nextProfile.WorkingLimit != entry.contextLimit) {
+				entry.contextProfile = nextProfile
+				entry.contextLimit = nextProfile.WorkingLimit
+				if entry.contextTokens > 0 {
+					entry.contextBreakdown = BuildContextBreakdownWithProfile(entry.contextWeights, entry.contextTokens, nextProfile)
+				}
+			}
+		}
 	}
 	r.mu.Unlock()
 	go r.triggerBroadcast()
@@ -275,6 +375,36 @@ func (r *InFlightRegistry) SetQuotaBadge(reqID string, badgeText string) {
 	go r.triggerBroadcast()
 }
 
+// SetContextLimit 显式设置在途请求模型的真实上下文窗口上限（用于 BYOK 等路由阶段已确定绑定的场景）。
+func (r *InFlightRegistry) SetContextLimit(reqID string, limit int64) {
+	if limit <= 0 {
+		return
+	}
+	r.SetContextProfile(reqID, ModelContextProfile{WorkingLimit: limit})
+}
+
+// SetContextProfile 显式设置在途请求模型的方案 A 上下文画像（用于 BYOK 等路由阶段已确定绑定的场景）。
+func (r *InFlightRegistry) SetContextProfile(reqID string, profile ModelContextProfile) {
+	if profile.WorkingLimit <= 0 {
+		return
+	}
+	r.mu.Lock()
+	changed := false
+	if entry, ok := r.sessions[reqID]; ok && (entry.contextProfile != profile || entry.contextLimit != profile.WorkingLimit) {
+		entry.contextProfile = profile
+		entry.contextLimit = profile.WorkingLimit
+		entry.explicitContextLimit = true
+		if entry.contextTokens > 0 {
+			entry.contextBreakdown = BuildContextBreakdownWithProfile(entry.contextWeights, entry.contextTokens, profile)
+			changed = true
+		}
+	}
+	r.mu.Unlock()
+	if changed {
+		go r.triggerBroadcast()
+	}
+}
+
 // SetContextWeights 保存在途请求的五大上下文权重分布，以便收到 contextTokens 时按实测拆解各分类占比。
 func (r *InFlightRegistry) SetContextWeights(reqID string, weights ContextWeights) {
 	if weights.TotalLen() <= 0 {
@@ -284,7 +414,8 @@ func (r *InFlightRegistry) SetContextWeights(reqID string, weights ContextWeight
 	if entry, ok := r.sessions[reqID]; ok {
 		entry.contextWeights = weights
 		if entry.contextTokens > 0 {
-			entry.contextBreakdown = BuildContextBreakdown(weights, entry.contextTokens, ResolveModelContextWindow(entry.modelName))
+			profile := r.resolveEntryContextProfileLocked(entry)
+			entry.contextBreakdown = BuildContextBreakdownWithProfile(weights, entry.contextTokens, profile)
 		}
 	}
 	r.mu.Unlock()
@@ -299,7 +430,8 @@ func (r *InFlightRegistry) SetContextTokens(reqID string, contextTokens int64) {
 	changed := false
 	if entry, ok := r.sessions[reqID]; ok && entry.contextTokens != contextTokens {
 		entry.contextTokens = contextTokens
-		entry.contextBreakdown = BuildContextBreakdown(entry.contextWeights, contextTokens, ResolveModelContextWindow(entry.modelName))
+		profile := r.resolveEntryContextProfileLocked(entry)
+		entry.contextBreakdown = BuildContextBreakdownWithProfile(entry.contextWeights, contextTokens, profile)
 		changed = true
 	}
 	r.mu.Unlock()
@@ -355,7 +487,8 @@ func (r *InFlightRegistry) CompleteSession(reqID string, totalTokens int64, cont
 	}
 	if len(contextTokens) > 0 && contextTokens[0] > 0 {
 		entry.contextTokens = contextTokens[0]
-		entry.contextBreakdown = BuildContextBreakdown(entry.contextWeights, contextTokens[0], ResolveModelContextWindow(entry.modelName))
+		profile := r.resolveEntryContextProfileLocked(entry)
+		entry.contextBreakdown = BuildContextBreakdownWithProfile(entry.contextWeights, contextTokens[0], profile)
 	}
 
 	if entry.flowPhase != model.PhaseFailed &&

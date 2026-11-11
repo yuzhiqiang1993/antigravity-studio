@@ -3,6 +3,10 @@ package proxy
 import (
 	"strings"
 	"testing"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 func TestAnalyzeRequestContextWeightsAndBreakdown(t *testing.T) {
@@ -41,12 +45,283 @@ func TestAnalyzeRequestContextWeightsAndBreakdown(t *testing.T) {
 	}
 }
 
-func TestBuildContextBreakdownFallback(t *testing.T) {
-	breakdown := BuildContextBreakdown(ContextWeights{}, 169400, 300000)
-	if breakdown == nil {
-		t.Fatal("expected non-nil fallback breakdown")
+func TestBuildContextBreakdownWithoutWeightsReturnsNil(t *testing.T) {
+	if breakdown := BuildContextBreakdown(ContextWeights{}, 169400, 1048576); breakdown != nil {
+		t.Fatalf("expected nil breakdown when real weights are absent, got %+v", breakdown)
 	}
-	if breakdown.SystemPromptPct != 3.5 || breakdown.ToolsPct != 12.4 || breakdown.McpPct != 0.2 || breakdown.SkillsPct != 1.2 || breakdown.MessagesPct != 39.2 {
-		t.Fatalf("unexpected fallback percentages: %+v", breakdown)
+}
+
+func TestBuildContextBreakdownWithoutKnownLimitKeepsZeroPercentages(t *testing.T) {
+	weights := ContextWeights{
+		SystemPromptLen: 300,
+		MessagesLen:     700,
+	}
+	breakdown := BuildContextBreakdown(weights, 120000, 0)
+	if breakdown == nil {
+		t.Fatal("expected non-nil breakdown when real weights exist")
+	}
+	if breakdown.ContextLimit != 0 {
+		t.Fatalf("expected ContextLimit = 0 when unknown, got %d", breakdown.ContextLimit)
+	}
+	if breakdown.TotalPct != 0 || breakdown.SystemPromptPct != 0 || breakdown.MessagesPct != 0 {
+		t.Fatalf("expected zero percentages when contextLimit <= 0, got %+v", breakdown)
+	}
+	if breakdown.SystemPromptTokens+breakdown.MessagesTokens != 120000 {
+		t.Fatalf("expected token distribution to sum to 120000, got %+v", breakdown)
+	}
+}
+
+func TestResolveModelContextProfilePlanAOfficialAndCustomAndBYOK(t *testing.T) {
+	rawCatalog := `{
+		"models": {
+			"gemini-4-argon-medium": {
+				"displayName": "Gemini 4 Argon (Medium)",
+				"recommended": true,
+				"maxTokens": 1048576,
+				"maxOutputTokens": 65536,
+				"model": "MODEL_PLACEHOLDER_M418",
+				"modelExperiments": {
+					"experiments": {
+						"CASCADE_USE_EXPERIMENT_CHECKPOINTER": {
+							"stringValue": "{\"enabled\":true,\"max_token_limit\":\"256000\",\"token_threshold\":\"50000\",\"max_output_tokens\":\"32768\"}"
+						}
+					}
+				}
+			},
+			"tab_jump_flash_lite_preview": {
+				"displayName": "Tab Jump Flash Lite",
+				"recommended": true,
+				"maxTokens": 16384,
+				"maxOutputTokens": 4096
+			}
+		}
+	}`
+	probe := catalog.NewProbe()
+	if err := probe.SetRawCatalog(rawCatalog, nil); err != nil {
+		t.Fatalf("SetRawCatalog failed: %v", err)
+	}
+
+	// 1. 官方检查点工作上限优先于 1M 物理窗口
+	officialProfile := ResolveModelContextProfile([]string{"gemini-4-argon-medium"}, &model.AppConfig{}, probe)
+	if officialProfile.WorkingLimit != 256000 || officialProfile.PhysicalLimit != 1048576 || officialProfile.CompressionThreshold != 50000 || officialProfile.LimitKind != LimitKindOfficialCompression {
+		t.Fatalf("unexpected official Plan A profile: %+v", officialProfile)
+	}
+
+	// Breakdown 携带完整方案 A 元信息
+	bd := BuildContextBreakdownWithProfile(ContextWeights{SystemPromptLen: 300, MessagesLen: 700}, 169400, officialProfile)
+	if bd == nil || bd.ContextLimit != 256000 || bd.PhysicalContextLimit != 1048576 || bd.CompressionThreshold != 50000 || bd.LimitKind != LimitKindOfficialCompression {
+		t.Fatalf("unexpected ContextBreakdown metadata: %+v", bd)
+	}
+	if bd.TotalPct != 66.2 {
+		t.Fatalf("expected TotalPct = 66.2 against 256k working limit, got %.1f", bd.TotalPct)
+	}
+
+	// 2. 用户在 -high 变体上配置的自定义压缩策略，对同家族 -medium 运行时模型生效（1B）
+	customCfg := &model.AppConfig{
+		CompressionPolicyAssignments: []model.ModelCompressionPolicyAssignment{
+			{
+				TargetType: model.CompressionTargetOfficialCatalog,
+				TargetID:   "gemini-4-argon-high",
+				Policy: model.ModelCompressionPolicy{
+					Enabled:         true,
+					MaxTokenLimit:   500000,
+					TokenThreshold:  120000,
+					MaxOutputTokens: 32768,
+				},
+			},
+		},
+	}
+	customProfile := ResolveModelContextProfile([]string{"gemini-4-argon-medium"}, customCfg, probe)
+	if customProfile.WorkingLimit != 500000 || customProfile.PhysicalLimit != 1048576 || customProfile.CompressionThreshold != 120000 || customProfile.LimitKind != LimitKindCustomCompression {
+		t.Fatalf("unexpected custom override Plan A profile: %+v", customProfile)
+	}
+
+	// 3. 无 checkpointer 实验配置的官方模型回退物理窗口
+	noCheckpointerProfile := ResolveModelContextProfile([]string{"tab_jump_flash_lite_preview"}, customCfg, probe)
+	if noCheckpointerProfile.WorkingLimit != 16384 || noCheckpointerProfile.PhysicalLimit != 16384 || noCheckpointerProfile.CompressionThreshold != 0 || noCheckpointerProfile.LimitKind != LimitKindPhysical {
+		t.Fatalf("unexpected non-checkpointer profile: %+v", noCheckpointerProfile)
+	}
+
+	// 4. BYOK 严格隔离（即使模型名与官方相同，未配上限时不得串读官方），配置了压缩线则优先用压缩线
+	unsetBYOK := &BYOKRoute{
+		VariantID: "byok-argon",
+		BindingID: "binding-unset",
+		Binding:   &model.ProviderModelBinding{BindingID: "binding-unset", Source: "byok"},
+	}
+	if p := ResolveModelContextProfile([]string{"gemini-4-argon-medium"}, customCfg, probe, unsetBYOK); p.WorkingLimit != 0 || p.PhysicalLimit != 0 || p.LimitKind != "" {
+		t.Fatalf("expected empty profile for isolated unset BYOK, got %+v", p)
+	}
+
+	ctx200k := int64(200000)
+	out16k := int64(16000)
+	byokCfg := &model.AppConfig{
+		CompressionPolicyAssignments: []model.ModelCompressionPolicyAssignment{
+			{
+				TargetType: model.CompressionTargetProviderBinding,
+				TargetID:   "binding-byok-200k",
+				Policy: model.ModelCompressionPolicy{
+					Enabled:         true,
+					MaxTokenLimit:   120000,
+					TokenThreshold:  40000,
+					MaxOutputTokens: 16000,
+				},
+			},
+		},
+	}
+	configuredBYOK := &BYOKRoute{
+		VariantID: "byok-custom",
+		BindingID: "binding-byok-200k",
+		Binding: &model.ProviderModelBinding{
+			BindingID: "binding-byok-200k",
+			Source:    "byok",
+			TokenLimits: model.ModelTokenLimits{
+				ContextWindow:    &ctx200k,
+				OutputTokenLimit: &out16k,
+			},
+		},
+	}
+	byokProfile := ResolveModelContextProfile([]string{"gemini-4-argon-medium"}, byokCfg, probe, configuredBYOK)
+	if byokProfile.WorkingLimit != 120000 || byokProfile.PhysicalLimit != 200000 || byokProfile.CompressionThreshold != 40000 || byokProfile.LimitKind != LimitKindCustomCompression {
+		t.Fatalf("unexpected BYOK Plan A profile: %+v", byokProfile)
+	}
+
+	// 5. InFlightRegistry 注入 ContextProfileResolver 后快照携带完整方案 A 元信息
+	reg := NewInFlightRegistry()
+	defer reg.Close()
+	reg.SetContextProfileResolver(func(candidates ...string) ModelContextProfile {
+		return ResolveModelContextProfile(candidates, &model.AppConfig{}, probe)
+	})
+	reqID := reg.RegisterSession(nil, "sess-plan-a", "app", "a@test.com", "Gemini 4 Argon (Medium)", false, true, "acc-1", model.SessionAttribution{
+		RuntimeModelID: "gemini-4-argon-medium",
+	})
+	reg.SetContextWeights(reqID, ContextWeights{SystemPromptLen: 200, MessagesLen: 800})
+	reg.SetContextTokens(reqID, 128000)
+	reg.mu.RLock()
+	entryBD := reg.sessions[reqID].contextBreakdown
+	reg.mu.RUnlock()
+	if entryBD == nil || entryBD.ContextLimit != 256000 || entryBD.PhysicalContextLimit != 1048576 || entryBD.CompressionThreshold != 50000 || entryBD.LimitKind != LimitKindOfficialCompression {
+		t.Fatalf("expected InFlightRegistry contextBreakdown to contain Plan A profile, got %+v", entryBD)
+	}
+}
+
+func TestResolveModelContextLimitPriority(t *testing.T) {
+	ptr64 := func(v int64) *int64 { return &v }
+	ptrStr := func(s string) *string { return &s }
+
+	probe := catalog.NewProbe()
+	rawCatalog := `{
+		"response": {
+			"models": {
+				"gemini-3.8-flash-high": {
+					"displayName": "Gemini 3.8 Flash",
+					"model": "gemini-3.8-flash-high",
+					"maxTokens": 1048576
+				},
+				"claude-opus-5-5-thinking": {
+					"displayName": "Claude Opus 5.5 Thinking",
+					"contextWindow": 1000000,
+					"maxTokens": 200000
+				},
+				"shared-name-model": {
+					"displayName": "Shared Name",
+					"maxTokens": 1048576
+				}
+			}
+		}
+	}`
+	if err := probe.SetRawCatalog(rawCatalog, nil); err != nil {
+		t.Fatalf("SetRawCatalog failed: %v", err)
+	}
+
+	cfg := &model.AppConfig{
+		ProviderModelBindings: []model.ProviderModelBinding{
+			{
+				BindingID:       "bind-deepseek",
+				ProviderModelID: "deepseek-chat",
+				TokenLimits: model.ModelTokenLimits{
+					ContextWindow: ptr64(131072),
+				},
+			},
+			{
+				BindingID:       "bind-shared-unset",
+				ProviderModelID: "shared-name-model",
+			},
+		},
+		ModelRouteVariants: []model.ModelRouteVariant{
+			{
+				VariantID:      "byok-group-auto-deepseek",
+				RuntimeModelID: "deepseek-chat",
+				BindingID:      ptrStr("bind-deepseek"),
+			},
+			{
+				VariantID:      "byok-shared-unset",
+				RuntimeModelID: "shared-name-model",
+				BindingID:      ptrStr("bind-shared-unset"),
+			},
+		},
+	}
+
+	directRoute := &BYOKRoute{
+		Binding: &model.ProviderModelBinding{
+			BindingID:       "bind-route",
+			ProviderModelID: "gemini-3.8-flash-high",
+			TokenLimits: model.ModelTokenLimits{
+				InputTokenLimit: ptr64(256000),
+			},
+		},
+	}
+	unsetRoute := &BYOKRoute{
+		Binding: &model.ProviderModelBinding{
+			BindingID:       "bind-unset-route",
+			ProviderModelID: "gemini-3.8-flash-high",
+		},
+	}
+
+	if got := ResolveModelContextLimit([]string{"gemini-3.8-flash-high"}, cfg, probe, directRoute); got != 256000 {
+		t.Fatalf("expected BYOKRoute limit 256000 to win, got %d", got)
+	}
+	if got := ResolveModelContextLimit([]string{"gemini-3.8-flash-high"}, cfg, probe, unsetRoute); got != 0 {
+		t.Fatalf("expected explicit unset BYOKRoute not to leak official catalog limit, got %d", got)
+	}
+	if got := ResolveModelContextLimit([]string{"byok-group-auto-deepseek"}, cfg, probe); got != 131072 {
+		t.Fatalf("expected BYOK config limit 131072, got %d", got)
+	}
+	if got := ResolveModelContextLimit([]string{"shared-name-model"}, cfg, probe); got != 0 {
+		t.Fatalf("expected unset BYOK config variant not to leak official limit, got %d", got)
+	}
+	if got := ResolveModelContextLimit([]string{"gemini-3.8-flash-high"}, cfg, probe); got != 1048576 {
+		t.Fatalf("expected official maxTokens 1048576, got %d", got)
+	}
+	if got := ResolveModelContextLimit([]string{"claude-opus-5-5-thinking"}, cfg, probe); got != 1000000 {
+		t.Fatalf("expected official contextWindow 1000000 over maxTokens, got %d", got)
+	}
+	if got := ResolveModelContextLimit([]string{"completely-unknown-model"}, cfg, probe); got != 0 {
+		t.Fatalf("expected unknown model limit 0, got %d", got)
+	}
+}
+
+func TestResolveModelContextLimitRegistryAndSuffixFallback(t *testing.T) {
+	reg := store.NewOfficialIdentityRegistry("")
+	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
+
+	ctxWin := int64(300000)
+	reg.LearnFromCatalogModels([]model.OfficialCatalogModel{{
+		CatalogModelID: "gemini-4-argon-medium",
+		RuntimeModelID: "MODEL_PLACEHOLDER_M418",
+		DisplayName:    "Gemini 4 Argon (Medium)",
+		ContextWindow:  &ctxWin,
+	}})
+
+	if got := ResolveModelContextLimit([]string{"MODEL_PLACEHOLDER_M418"}, nil, nil); got != 300000 {
+		t.Fatalf("expected learned registry placeholder limit 300000, got %d", got)
+	}
+	if got := ResolveModelContextLimit([]string{"claude-opus-5-5[1m]"}, nil, nil); got != 1000000 {
+		t.Fatalf("expected bracket suffix [1m] limit 1000000, got %d", got)
+	}
+	if got := ResolveModelContextLimit([]string{"custom-model[200k]"}, nil, nil); got != 200000 {
+		t.Fatalf("expected bracket suffix [200k] limit 200000, got %d", got)
+	}
+	if got := ResolveModelContextLimit([]string{"unseen-without-tag"}, nil, nil); got != 0 {
+		t.Fatalf("expected unknown limit 0, got %d", got)
 	}
 }

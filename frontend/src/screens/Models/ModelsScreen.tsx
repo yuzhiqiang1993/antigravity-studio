@@ -14,7 +14,7 @@ import { useTabContentTransition } from '../../components/motion/gsapMotion';
 import { SegmentedTab } from './components/SegmentedTab';
 import { OfficialModelsView } from './components/OfficialModelsView';
 import { CustomProviderView } from './components/CustomProviderView';
-import { groupOfficialModels } from './grouping';
+import { findOfficialCompressionAssignment, groupOfficialModels } from './grouping';
 import { defaultForCustomModel, resolveOfficialContextLimit } from './policyUtils';
 import { resolveProviderBindingsForSave } from './configMapper';
 import { fillTemplate } from './providerUtils';
@@ -590,9 +590,21 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
       const variant = match?.variants.find((v) => v.model.catalogModelId === targetId);
       const model = variant?.model || match?.baseItem;
 
-      const currentPolicy = compressionPolicyAssignments.find(
-        (a) => a.target_type === targetType && a.target_id === targetId
-      )?.policy;
+      const currentAssignment = findOfficialCompressionAssignment(
+        [
+          targetId,
+          ...(match
+            ? [match.baseItem.catalogModelId, ...match.variants.map((v) => v.model.catalogModelId)]
+            : []),
+        ],
+        compressionPolicyAssignments,
+      );
+      const currentPolicy = currentAssignment?.policy;
+      const officialCatalogPolicy =
+        model?.compressionPolicy ??
+        match?.baseItem.compressionPolicy ??
+        match?.variants.find((v) => v.model.compressionPolicy)?.model.compressionPolicy ??
+        null;
 
       const contextWindow = model ? resolveOfficialContextLimit(model) : null;
       const outputLimit = model?.outputTokenLimit ?? null;
@@ -602,8 +614,8 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
         contextWindow,
         outputLimit,
         isCustomModel: false,
-        initialPolicy: currentPolicy || model?.compressionPolicy || null,
-        defaultPolicy: model?.compressionPolicy ?? defaultForCustomModel(contextWindow, outputLimit),
+        initialPolicy: currentPolicy || officialCatalogPolicy || null,
+        defaultPolicy: officialCatalogPolicy ?? defaultForCustomModel(contextWindow, outputLimit),
       };
     } else {
       const customModel = providerModelBindings.find((b) => b.binding_id === targetId);
