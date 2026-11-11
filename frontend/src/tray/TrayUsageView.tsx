@@ -35,7 +35,7 @@ interface TrayUsageViewProps {
   onTimeRangeChange: (next: TrayTimeRange) => void;
 }
 
-type TrayUsageStageTab = 'models' | 'trend';
+type TrayUsageStageTab = 'trend' | 'models';
 
 const PLOT_LEFT = 36;
 const PLOT_RIGHT_PAD = 6;
@@ -90,7 +90,7 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
   timeRange,
   onTimeRangeChange,
 }) => {
-  const [stageTab, setStageTab] = useState<TrayUsageStageTab>('models');
+  const [stageTab, setStageTab] = useState<TrayUsageStageTab>('trend');
   const [metric, setMetric] = useState<TrayTrendMetric>('tokens');
   const [expandedModelId, setExpandedModelId] = useState<string | null>(null);
   const [expandedBucketDate, setExpandedBucketDate] = useState<string | null>(null);
@@ -474,7 +474,7 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
           </span>
         </div>
 
-        {/* 视图切换胶囊（模型 / 趋势，与调度页 全部 / 异常 完全同款） */}
+        {/* 视图切换胶囊（趋势 / 模型，与调度页 全部 / 异常 完全同款） */}
         <div
           className="inline-flex items-center gap-0.5 p-0.5 rounded-lg"
           style={{
@@ -486,17 +486,6 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
         >
           <button
             type="button"
-            onClick={() => setStageTab('models')}
-            className={`px-2 py-0.5 rounded-[6px] text-[10.5px] font-medium tabular-nums transition-colors cursor-pointer ${
-              stageTab === 'models'
-                ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] font-semibold shadow-2xs'
-                : 'text-[var(--studio-text-muted)] hover:text-[var(--studio-text-secondary)]'
-            }`}
-          >
-            {isEn ? `Models (${modelBuckets.length})` : `模型 (${modelBuckets.length})`}
-          </button>
-          <button
-            type="button"
             onClick={() => setStageTab('trend')}
             className={`px-2 py-0.5 rounded-[6px] text-[10.5px] font-medium tabular-nums transition-colors cursor-pointer ${
               stageTab === 'trend'
@@ -505,6 +494,17 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
             }`}
           >
             {isEn ? 'Trend' : '趋势'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setStageTab('models')}
+            className={`px-2 py-0.5 rounded-[6px] text-[10.5px] font-medium tabular-nums transition-colors cursor-pointer ${
+              stageTab === 'models'
+                ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] font-semibold shadow-2xs'
+                : 'text-[var(--studio-text-muted)] hover:text-[var(--studio-text-secondary)]'
+            }`}
+          >
+            {isEn ? `Models (${modelBuckets.length})` : `模型 (${modelBuckets.length})`}
           </button>
         </div>
       </div>
