@@ -1,34 +1,17 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
+import { Sparkles, X } from 'lucide-react';
 import type { ContextBreakdown } from '../mygo';
 import { useTranslation } from '../i18n';
 import { StudioTooltip } from './StudioTooltip';
 import {
+  formatContextSummaryText,
   formatContextTokensUpper,
+  resolveContextLimitMeta,
   resolveContextUsage,
   type ResolvedContextUsage,
 } from '../utils/contextBreakdown';
 import type { ModelContextProfile } from '../utils/modelContextWindow';
-
-function formatContextMetaSummary(usage: ResolvedContextUsage, en: boolean): string | null {
-  if (!(usage.contextLimit > 0)) return null;
-  const parts: string[] = [];
-  if (usage.limitKind === 'custom_compression') {
-    parts.push(en ? 'Custom limit' : '自定义压缩上限');
-  } else if (usage.limitKind === 'official_compression') {
-    parts.push(en ? 'Checkpointer limit' : '检查点工作上限');
-  }
-  if (usage.compressionThreshold && usage.compressionThreshold > 0) {
-    const tStr = formatContextTokensUpper(usage.compressionThreshold);
-    parts.push(en ? `Trigger ${tStr}` : `压缩预备线 ${tStr}`);
-  }
-  if (usage.physicalLimit && usage.physicalLimit > 0 && usage.physicalLimit !== usage.contextLimit) {
-    const pStr = formatContextTokensUpper(usage.physicalLimit);
-    parts.push(en ? `Physical ${pStr}` : `物理窗口 ${pStr}`);
-  }
-  return parts.length > 0 ? parts.join(' · ') : null;
-}
 
 export interface ContextUsageCardBodyProps {
   usage: ResolvedContextUsage;
@@ -37,7 +20,9 @@ export interface ContextUsageCardBodyProps {
 }
 
 /**
- * 上下文用量拆解卡片内容（对齐 Antigravity 官方上下文用量面板：百分比、总比例、分段彩条与 5 大分类明细）
+ * 上下文用量拆解卡片内容：
+ * 聚焦用户直接关心的核心回答——「当前配额上限是多少、已用多少、还剩多少」，
+ * 仅在物理模型硬件窗口大于当前压缩上限时保留对照参考，去除晦涩的检查点预备线噪音。
  */
 export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
   usage,
@@ -46,27 +31,60 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
 }) => {
   const { language } = useTranslation();
   const en = language === 'en-US';
-  const hasLimit = usage.contextLimit > 0;
   const hasCategories = usage.categories.length > 0;
-  const usedStr = formatContextTokensUpper(usage.totalTokens);
-  const limitStr = hasLimit ? formatContextTokensUpper(usage.contextLimit) : '';
+  const {
+    hasLimit,
+    usedStr,
+    limitStr,
+    remainingTokens,
+    remainingStr,
+    overStr,
+    physicalStr,
+    physicalRatioPct,
+  } = formatContextSummaryText(usage, en);
   const totalPctStr = hasLimit ? usage.totalPct.toFixed(1) : '';
-  const metaSummary = formatContextMetaSummary(usage, en);
+  const { kindBadge, kindTooltip, badgeVariant } = resolveContextLimitMeta(usage, limitStr, en);
+
+  const remainingToneClass =
+    remainingTokens < 0 || usage.totalPct >= 90
+      ? 'text-rose-600 dark:text-rose-400 font-medium'
+      : usage.totalPct >= 75
+        ? 'text-amber-600 dark:text-amber-400 font-medium'
+        : 'text-emerald-700 dark:text-emerald-400 font-medium';
 
   return (
     <div
       className={
         embedded
-          ? 'w-full'
-          : 'w-[288px] rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200/90 dark:border-neutral-700/80 shadow-[0_14px_38px_-6px_rgba(0,0,0,0.16),0_4px_12px_-4px_rgba(0,0,0,0.08)] dark:shadow-[0_14px_38px_-6px_rgba(0,0,0,0.55)] p-4.5 text-left select-none'
+          ? 'w-full text-left select-none'
+          : 'w-[336px] max-w-[calc(100vw-24px)] rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200/90 dark:border-neutral-700/80 shadow-[0_16px_40px_-6px_rgba(0,0,0,0.14),0_4px_12px_-4px_rgba(0,0,0,0.06)] dark:shadow-[0_16px_40px_-6px_rgba(0,0,0,0.6)] p-4.5 text-left select-none'
       }
       onClick={(e) => e.stopPropagation()}
     >
-      {/* 标题栏 */}
+      {/* 头部：标题 + 通俗口径来源标签 + 关闭按钮 */}
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[13px] font-medium text-neutral-700 dark:text-neutral-200">
-          {en ? 'Context Usage' : '上下文用量'}
-        </span>
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center justify-center w-5 h-5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 shrink-0">
+            <Sparkles className="w-3.5 h-3.5" />
+          </div>
+          <span className="text-[13px] font-semibold text-neutral-800 dark:text-neutral-200 truncate">
+            {en ? 'Context Usage' : '上下文用量'}
+          </span>
+          {hasLimit && (
+            <span
+              title={kindTooltip}
+              className={`text-[10.5px] font-medium px-1.5 py-0.5 rounded-md whitespace-nowrap ${
+                badgeVariant === 'sky'
+                  ? 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200/60 dark:border-sky-800/60'
+                  : badgeVariant === 'indigo'
+                    ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60'
+                    : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border border-neutral-200/60 dark:border-neutral-700/60'
+              }`}
+            >
+              {kindBadge}
+            </span>
+          )}
+        </div>
         {onClose && (
           <button
             type="button"
@@ -75,107 +93,138 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
               onClose();
             }}
             aria-label={en ? 'Close' : '关闭'}
-            className="p-1 -mr-1 rounded-md text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100 dark:hover:text-neutral-200 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+            className="p-1 -mr-1 rounded-md text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100 dark:hover:text-neutral-200 dark:hover:bg-neutral-800 transition-colors cursor-pointer shrink-0"
           >
             <X className="w-3.5 h-3.5" strokeWidth={2} />
           </button>
         )}
       </div>
 
-      {/* 主百分比与 Token 总数 */}
-      <div className="mt-2.5 flex items-baseline gap-2 flex-wrap">
+      {/* 主指标：占用百分比 + 已用 / 当前上限 */}
+      <div className="mt-3 flex items-baseline gap-2 flex-wrap">
         {hasLimit ? (
           <>
-            <span className="text-[26px] font-bold tracking-tight text-neutral-900 dark:text-neutral-100 leading-none font-mono tabular-nums">
+            <span className="text-[28px] font-bold tracking-tight text-neutral-900 dark:text-neutral-100 leading-none font-mono tabular-nums">
               {totalPctStr}%
             </span>
-            <span className="text-[12px] text-neutral-500 dark:text-neutral-400 font-normal font-mono tabular-nums">
-              {en ? `used ${usedStr}/ ${limitStr}` : `已使用 ${usedStr}/ ${limitStr}`}
+            <span className="text-[12.5px] text-neutral-500 dark:text-neutral-400 font-normal font-mono tabular-nums whitespace-nowrap">
+              {en ? `${usedStr} / ${limitStr} used` : `已用 ${usedStr} / ${limitStr}`}
             </span>
           </>
         ) : (
           <>
-            <span className="text-[26px] font-bold tracking-tight text-neutral-900 dark:text-neutral-100 leading-none font-mono tabular-nums">
+            <span className="text-[28px] font-bold tracking-tight text-neutral-900 dark:text-neutral-100 leading-none font-mono tabular-nums">
               {usedStr}
             </span>
             <span className="text-[12px] text-neutral-500 dark:text-neutral-400 font-normal">
-              {en ? 'tokens used (limit unconfigured)' : '已用（窗口上限未配置）'}
+              {en ? 'tokens used (limit unconfigured)' : '已用（上下文窗口未配置）'}
             </span>
           </>
         )}
       </div>
 
-      {metaSummary && (
-        <div className="mt-1.5 text-[11px] leading-snug text-neutral-500 dark:text-neutral-400 font-mono tabular-nums">
-          {metaSummary}
+      {/* 核心可用空间摘要行：还剩多少 + 底层物理窗口参照 */}
+      {hasLimit && (
+        <div className="mt-2 flex items-center justify-between gap-3 text-[11.5px] font-mono tabular-nums">
+          <span className={`whitespace-nowrap ${remainingToneClass}`}>
+            {remainingTokens >= 0
+              ? en
+                ? `${remainingStr} remaining`
+                : `剩余可用 ${remainingStr}`
+              : en
+                ? `Over by ${overStr}`
+                : `超出上限 ${overStr}`}
+          </span>
+          {physicalStr && (
+            <span
+              className="text-neutral-400 dark:text-neutral-500 whitespace-nowrap"
+              title={
+                en
+                  ? `Underlying model hardware window: ${physicalStr} (${physicalRatioPct}% used)`
+                  : `底层模型完整物理窗口：${physicalStr}（当前占硬件窗口 ${physicalRatioPct}%）`
+              }
+            >
+              {en ? `Model max ${physicalStr}` : `物理窗口 ${physicalStr}`}
+              {physicalRatioPct ? ` (${physicalRatioPct}%)` : ''}
+            </span>
+          )}
         </div>
       )}
 
       {/* 彩色比例进度条 */}
-      {hasCategories ? (
-        <div className="mt-3 h-2 w-full rounded-full bg-neutral-200/75 dark:bg-neutral-800 overflow-hidden flex items-stretch gap-[1.5px]">
-          {usage.categories.map((cat) => {
-            const widthPct =
-              hasLimit && usage.totalPct <= 100
-                ? cat.pct
-                : usage.totalTokens > 0
-                  ? (cat.tokens / usage.totalTokens) * 100
-                  : 0;
-            if (widthPct <= 0) return null;
-            const clampedPct = Math.min(100, Math.max(0.4, widthPct));
-            return (
-              <div
-                key={cat.key}
-                className="h-full shrink-0 transition-[width] duration-300 first:rounded-l-full"
-                style={{
-                  width: `${clampedPct}%`,
-                  backgroundColor: cat.color,
-                }}
-                title={`${en ? cat.labelEn : cat.labelZh}: ${hasLimit ? `${cat.pct.toFixed(1)}% · ` : ''}${formatContextTokensUpper(cat.tokens)}`}
-              />
-            );
-          })}
-        </div>
-      ) : hasLimit ? (
-        <div className="mt-3 h-2 w-full rounded-full bg-neutral-200/75 dark:bg-neutral-800 overflow-hidden flex items-stretch">
-          <div
-            className="h-full bg-slate-400 dark:bg-slate-500 rounded-full transition-[width] duration-300"
-            style={{ width: `${Math.min(100, Math.max(1, usage.totalPct))}%` }}
-          />
-        </div>
-      ) : null}
+      <div className="mt-3">
+        {hasCategories ? (
+          <div className="h-2.5 w-full rounded-full bg-neutral-100 dark:bg-neutral-800/90 overflow-hidden flex items-stretch gap-[1.5px] p-[1px] border border-neutral-200/50 dark:border-neutral-700/50">
+            {usage.categories.map((cat) => {
+              const widthPct =
+                hasLimit && usage.totalPct <= 100
+                  ? cat.pct
+                  : usage.totalTokens > 0
+                    ? (cat.tokens / usage.totalTokens) * 100
+                    : 0;
+              if (widthPct <= 0) return null;
+              const clampedPct = Math.min(100, Math.max(0.5, widthPct));
+              return (
+                <div
+                  key={cat.key}
+                  className="h-full shrink-0 transition-[width] duration-300 first:rounded-l-full"
+                  style={{
+                    width: `${clampedPct}%`,
+                    backgroundColor: cat.color,
+                  }}
+                  title={`${en ? cat.labelEn : cat.labelZh}: ${hasLimit ? `${cat.pct.toFixed(1)}% · ` : ''}${formatContextTokensUpper(cat.tokens)}`}
+                />
+              );
+            })}
+          </div>
+        ) : hasLimit ? (
+          <div className="h-2.5 w-full rounded-full bg-neutral-100 dark:bg-neutral-800/90 overflow-hidden flex items-stretch p-[1px] border border-neutral-200/50 dark:border-neutral-700/50">
+            <div
+              className="h-full bg-slate-400 dark:bg-slate-500 rounded-full transition-[width] duration-300"
+              style={{ width: `${Math.min(100, Math.max(1, usage.totalPct))}%` }}
+            />
+          </div>
+        ) : null}
+      </div>
 
-      {/* 分类明细列表 */}
+      {/* 5 大核心分类明细：分类圆点 + 名称 + 真实 Tokens + 占比双列平铺 */}
       {hasCategories ? (
-        <div className="mt-4 flex flex-col gap-2.5">
+        <div className="mt-3.5 pt-3 border-t border-neutral-100 dark:border-neutral-800 flex flex-col gap-1.5">
+          <div className="flex items-center justify-between text-[10.5px] font-medium text-neutral-400 dark:text-neutral-500 uppercase tracking-wider mb-0.5">
+            <span>{en ? 'Component' : '分类构成'}</span>
+            <div className="flex items-center gap-3 font-mono">
+              <span>Tokens</span>
+              <span className="w-11 text-right">{en ? 'Ratio' : '占比'}</span>
+            </div>
+          </div>
           {usage.categories.map((cat) => (
             <div
               key={cat.key}
-              className="flex items-center justify-between gap-3 text-[12.5px] leading-snug group"
-              title={`${formatContextTokensUpper(cat.tokens)} tokens`}
+              className="flex items-center justify-between gap-3 text-[12.5px] leading-snug px-1.5 py-1 -mx-1.5 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800/50 transition-colors group"
+              title={`${cat.tokens.toLocaleString()} tokens`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <span
-                  className="w-2.5 h-2.5 rounded-full shrink-0 shadow-[0_0_0_1px_rgba(0,0,0,0.04)]"
+                  className="w-2.5 h-2.5 rounded-full shrink-0 shadow-[0_0_0_1px_rgba(0,0,0,0.06)]"
                   style={{ backgroundColor: cat.color }}
                 />
-                <span className="text-neutral-700 dark:text-neutral-200 truncate">
+                <span className="text-neutral-700 dark:text-neutral-200 truncate font-normal">
                   {en ? cat.labelEn : cat.labelZh}
                 </span>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0 font-mono tabular-nums">
-                <span className="text-[11px] text-neutral-400 dark:text-neutral-500 opacity-0 group-hover:opacity-100 transition-opacity">
+              <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
+                <span className="text-[11.5px] text-neutral-400 dark:text-neutral-500 font-normal">
                   {formatContextTokensUpper(cat.tokens)}
                 </span>
-                <span className="text-neutral-500 dark:text-neutral-400 font-medium">
-                  {hasLimit ? `${cat.pct.toFixed(1)}%` : formatContextTokensUpper(cat.tokens)}
+                <span className="text-[12.5px] text-neutral-800 dark:text-neutral-200 font-semibold w-11 text-right">
+                  {hasLimit ? `${cat.pct.toFixed(1)}%` : '—'}
                 </span>
               </div>
             </div>
           ))}
         </div>
       ) : (
-        <div className="mt-3.5 text-[12px] text-neutral-400 dark:text-neutral-500 leading-relaxed">
+        <div className="mt-3 text-[12px] text-neutral-400 dark:text-neutral-500 leading-relaxed">
           {en
             ? 'Detailed category breakdown unavailable (no request body weights captured).'
             : '当前记录未采集到请求体结构权重，暂无五大分类拆解。'}
@@ -197,7 +246,7 @@ export interface ContextUsageIndicatorProps {
 }
 
 /**
- * 环形上下文用量指示器（悬停显示简洁配额浮标，点击弹出完整分类拆解面板）
+ * 环形上下文用量指示器（悬停显示用量/上限/剩余，点击弹出完整分类拆解面板）
  */
 export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
   contextTokens,
@@ -227,8 +276,8 @@ export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
     if (!trigger) return;
 
     const rect = trigger.getBoundingClientRect();
-    const popWidth = popover?.offsetWidth || 288;
-    const popHeight = popover?.offsetHeight || 276;
+    const popWidth = popover?.offsetWidth || 336;
+    const popHeight = popover?.offsetHeight || 320;
     const margin = 10;
 
     // 优先展示在图标上方，上方空间不足时退到下方
@@ -288,26 +337,7 @@ export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
 
   if (!usage) return null;
 
-  const hasLimit = usage.contextLimit > 0;
-  const usedStr = formatContextTokensUpper(usage.totalTokens);
-  const limitStr = hasLimit ? formatContextTokensUpper(usage.contextLimit) : '';
-  const extraParts: string[] = [];
-  if (usage.compressionThreshold && usage.compressionThreshold > 0) {
-    const tStr = formatContextTokensUpper(usage.compressionThreshold);
-    extraParts.push(en ? `Trigger ${tStr}` : `预备线 ${tStr}`);
-  }
-  if (usage.physicalLimit && usage.physicalLimit > 0 && usage.physicalLimit !== usage.contextLimit) {
-    const pStr = formatContextTokensUpper(usage.physicalLimit);
-    extraParts.push(en ? `Physical ${pStr}` : `物理 ${pStr}`);
-  }
-  const extraSuffix = extraParts.length > 0 ? ` · ${extraParts.join(' · ')}` : '';
-  const tooltipText = hasLimit
-    ? en
-      ? `${usage.totalPct.toFixed(1)}% · ${usedStr} / ${limitStr} Context used${extraSuffix}`
-      : `${usage.totalPct.toFixed(1)}% · ${usedStr} / ${limitStr} 上下文已使用${extraSuffix}`
-    : en
-      ? `${usedStr} · Context used (limit unknown)`
-      : `${usedStr} · 上下文已使用（上限未知）`;
+  const { hasLimit, tooltipText } = formatContextSummaryText(usage, en);
 
   const ratio = hasLimit ? Math.min(1, Math.max(0, usage.totalPct / 100)) : 0;
   const svgDim = size === 'xs' ? 14 : size === 'sm' ? 16 : 20;
@@ -316,7 +346,7 @@ export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
   const circumference = 2 * Math.PI * radius;
   const dashOffset = hasLimit ? circumference * (1 - ratio) : circumference;
 
-  // 颜色依据水位渐进：常态柔和蓝灰（对齐截图）、高水位琥珀橙、极限危险红
+  // 颜色依据水位渐进：常态柔和蓝灰（对齐 Antigravity 原生指示环）、高水位琥珀橙、极限危险红
   const ringStroke = !hasLimit
     ? 'currentColor'
     : usage.totalPct >= 90
