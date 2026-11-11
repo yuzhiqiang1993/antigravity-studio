@@ -14,6 +14,8 @@ const (
 	CompressionStateCompressed         ContextCompressionState = "compressed"
 	CompressionStateCompressionTask    ContextCompressionState = "compression_task"
 	CompressionStateTitleGeneration    ContextCompressionState = "title_generation"
+	CompressionStateChapterTitle       ContextCompressionState = "chapter_title"
+	CompressionStateAgentMonitoring    ContextCompressionState = "agent_monitoring"
 	CompressionStateTerminalClassifier ContextCompressionState = "terminal_classifier"
 	CompressionStateWebSearch          ContextCompressionState = "web_search"
 )
@@ -39,40 +41,7 @@ var (
 //  5. 其余 `checkpoint/...` → COMPRESSION_TASK；
 //  6. 其他请求若携带 `<CONTEXT_SUMMARY>` 摘要块 → COMPRESSED。
 func DetectContextCompressionState(rawBody []byte) ContextCompressionState {
-	if len(rawBody) == 0 {
-		return CompressionStateNone
-	}
-
-	snippetLen := len(rawBody)
-	if snippetLen > maxCompressionScanChars {
-		snippetLen = maxCompressionScanChars
-	}
-	snippet := string(rawBody[:snippetLen])
-
-	// 主交互请求铁律：agent/... 永远视为正常对话（若携带压缩摘要则记为 compressed，仍不属于辅助任务）。
-	if agentRequestRegex.MatchString(snippet) {
-		if hasCompressedContextSummary(rawBody) {
-			return CompressionStateCompressed
-		}
-		return CompressionStateNone
-	}
-
-	if isTerminalClassifierRequest(snippet) {
-		return CompressionStateTerminalClassifier
-	}
-	if isWebSearchRequest(snippet) {
-		return CompressionStateWebSearch
-	}
-	if isTitleGenerationRequest(snippet) {
-		return CompressionStateTitleGeneration
-	}
-	if checkpointRequestRegex.MatchString(snippet) {
-		return CompressionStateCompressionTask
-	}
-	if hasCompressedContextSummary(rawBody) {
-		return CompressionStateCompressed
-	}
-	return CompressionStateNone
+	return DetectRequestPurpose(rawBody, "", "").CompressionState
 }
 
 // ExtractCheckpointIndex 提取请求中携带的上下文压缩检查点序号（存在时返回 >= 0 指针）。
@@ -115,6 +84,8 @@ func hasCompressedContextSummary(rawBody []byte) bool {
 func IsAuxiliaryTask(state ContextCompressionState) bool {
 	switch state {
 	case CompressionStateTitleGeneration,
+		CompressionStateChapterTitle,
+		CompressionStateAgentMonitoring,
 		CompressionStateWebSearch,
 		CompressionStateTerminalClassifier,
 		CompressionStateCompressionTask:
@@ -132,13 +103,6 @@ func isTerminalClassifierRequest(snippet string) bool {
 		snippet,
 		"actively waiting for the user to type something into stdin",
 	)
-}
-
-func isTitleGenerationRequest(snippet string) bool {
-	if !checkpointRequestRegex.MatchString(snippet) {
-		return false
-	}
-	return containsInSystemInstructionOrWhole(snippet, "conversation title generator")
 }
 
 func isWebSearchRequest(snippet string) bool {

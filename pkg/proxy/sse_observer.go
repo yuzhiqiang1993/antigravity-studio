@@ -55,6 +55,7 @@ type SSEMetrics struct {
 	ToolCallName                string
 	ToolCalls                   []model.ActivityToolCall
 	ThoughtSignatures           []string
+	OutputText                  string
 }
 
 // DefaultStreamObserver 遵循 RFC 双换行状态机的 SSE 字节流观测器
@@ -98,6 +99,7 @@ type DefaultStreamObserver struct {
 	finalUsageObserved       bool
 	responseStatusIncomplete bool
 	cacheWriteTokens         int
+	outputText               strings.Builder
 
 	onChunk   func(tokens int, isFirst bool)
 	onContext func(contextTokens int64)
@@ -313,6 +315,7 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 					chunkTokens += max(1, len(content)/3)
 					hasText = true
 					deliversText = true
+					o.appendOutputText(content)
 				}
 				if reasoning, ok := delta["reasoning_content"].(string); ok && len(reasoning) > 0 {
 					chunkTokens += max(1, len(reasoning)/3)
@@ -366,6 +369,7 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 				chunkTokens += max(1, len(text)/3)
 				hasText = true
 				deliversText = true
+				o.appendOutputText(text)
 			}
 		}
 	}
@@ -375,6 +379,7 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 				chunkTokens += max(1, len(text)/3)
 				hasText = true
 				deliversText = true
+				o.appendOutputText(text)
 			}
 			if thinking, ok := delta["thinking"].(string); ok && len(thinking) > 0 {
 				chunkTokens += max(1, len(thinking)/3)
@@ -406,6 +411,7 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 								chars += len(text)
 								if thought, _ := partMap["thought"].(bool); !thought {
 									deliversText = true
+									o.appendOutputText(text)
 								}
 							}
 							if thoughtStr, ok := partMap["thought"].(string); ok {
@@ -449,6 +455,7 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 			chunkTokens += max(1, len(delta)/3)
 			hasText = true
 			deliversText = true
+			o.appendOutputText(delta)
 		}
 	case "response.reasoning_text.delta", "response.reasoning_summary_text.delta":
 		if delta := stringValue(root, "delta"); delta != "" {
@@ -805,6 +812,7 @@ func StreamSSEThroughWithContext(
 		ToolCallName:                observer.toolCallName,
 		ToolCalls:                   observer.toolCalls,
 		ThoughtSignatures:           observer.thoughtSignatures,
+		OutputText:                  observer.outputText.String(),
 	}, streamErr
 }
 
@@ -1010,7 +1018,27 @@ func (o *DefaultStreamObserver) applyUsage(metrics *SSEMetrics, complete bool) *
 	metrics.ToolCallName = o.toolCallName
 	metrics.ToolCalls = o.toolCalls
 	metrics.ThoughtSignatures = o.thoughtSignatures
+	metrics.OutputText = o.outputText.String()
 	return metrics
+}
+
+const maxObservedOutputTextBytes = 4096
+
+func (o *DefaultStreamObserver) appendOutputText(text string) {
+	if text == "" || o.outputText.Len() >= maxObservedOutputTextBytes {
+		return
+	}
+	rem := maxObservedOutputTextBytes - o.outputText.Len()
+	if len(text) > rem {
+		for rem > 0 && (text[rem]&0xC0) == 0x80 {
+			rem--
+		}
+		if rem <= 0 {
+			return
+		}
+		text = text[:rem]
+	}
+	o.outputText.WriteString(text)
 }
 
 func observeNonStreamUsage(body []byte, metrics *SSEMetrics, onModel ...func(string)) *SSEMetrics {

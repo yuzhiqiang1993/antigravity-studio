@@ -47,22 +47,29 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 
 	isAiChat := IsAiChatOrCompletionPath(cleanPath, explicitModelID != "")
 	sessionID := ExtractSessionID(r, bodyBytes)
+	purpose := DetectRequestPurpose(bodyBytes, cleanPath, explicitModelID)
+	compressionState := purpose.CompressionState
+	checkpointIndex := purpose.CheckpointIndex
+	isAuxTask := IsAuxiliaryTask(compressionState) || isBackgroundNonAgentRequest(bodyBytes)
+
 	clientSource := DetectClientSource(r, sessionID)
-	isSubagent := DetectIsSubagent(r, sessionID, bodyBytes)
+	isMonitoring := compressionState == CompressionStateAgentMonitoring
+	isSubagent := !isMonitoring && DetectIsSubagent(r, sessionID, bodyBytes)
 	parentSessionID := ""
-	if sessionID != "" {
+	if sessionID != "" && !isMonitoring {
 		parentSessionID = s.resolveParentSessionID(sessionID)
 	}
-	if parentSessionID != "" {
+	if parentSessionID != "" && !isMonitoring {
 		isSubagent = true
 	}
-
-	compressionState := DetectContextCompressionState(bodyBytes)
-	var checkpointIndex *int
-	if compressionState == CompressionStateCompressed {
-		checkpointIndex = ExtractCheckpointIndex(bodyBytes)
+	if isSubagent {
+		if purpose.ParentSessionID == "" && parentSessionID != "" {
+			purpose.ParentSessionID = parentSessionID
+		}
+		if purpose.SubagentTask == "" {
+			purpose.SubagentTask = ExtractSubagentTask(bodyBytes)
+		}
 	}
-	isAuxTask := IsAuxiliaryTask(compressionState) || isBackgroundNonAgentRequest(bodyBytes)
 
 	if s.configStore != nil && isAiChat && !isAuxTask {
 		if isSubagent {
@@ -107,7 +114,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		IsSubagent:      isSubagent,
 		ParentSessionID: parentSessionID,
 		ClientSource:    clientSource,
-		IsAuxiliaryTask: IsAuxiliaryTask(compressionState),
+		IsAuxiliaryTask: isAuxTask,
 	}
 	var account *model.AccountInfo
 	var isRelayed bool
@@ -217,7 +224,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 			if s.inFlightRegistry != nil {
 				preReqID = s.inFlightRegistry.RegisterSession(r, sessionID, clientSource, "", modelID, isSubagent, true, attribution)
 			}
-			s.recordPendingActivity(preReqID, r.Method, cleanPath, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, true, compressionState, checkpointIndex, nil)
+			s.recordPendingActivity(preReqID, r.Method, cleanPath, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, true, compressionState, checkpointIndex, nil, &purpose)
 
 			isStreaming := strings.Contains(r.Header.Get("Accept"), "text/event-stream") ||
 				strings.Contains(cleanPath, "streamGenerateContent")
@@ -280,6 +287,14 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 				state := string(compressionState)
 				failedLog.CompressionState = &state
 				failedLog.CheckpointIndex = checkpointIndex
+				purposeMeta := make(map[string]any)
+				ApplyPurposeToMetadata(purposeMeta, purpose)
+				if len(purposeMeta) > 0 {
+					if raw, err := json.Marshal(purposeMeta); err == nil {
+						s := string(raw)
+						failedLog.ExtraMetadataJSON = &s
+					}
+				}
 				if sessionID != "" {
 					failedLog.SessionID = &sessionID
 				}
@@ -343,7 +358,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	// （1:1 对齐 CMP ActivityRecorder.startActivity）。终态日志复用同一个 reqID，
 	// 落库的 INSERT OR REPLACE 会覆盖该行，不会产生两条记录。
 	if isAiChat {
-		s.recordPendingActivity(reqID, r.Method, cleanPath, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, true, compressionState, checkpointIndex, nil)
+		s.recordPendingActivity(reqID, r.Method, cleanPath, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, true, compressionState, checkpointIndex, nil, &purpose)
 	}
 
 	publishAttribution := func() {
@@ -527,6 +542,14 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		state := string(compressionState)
 		failedLog.CompressionState = &state
 		failedLog.CheckpointIndex = checkpointIndex
+		purposeMeta := make(map[string]any)
+		ApplyPurposeToMetadata(purposeMeta, purpose)
+		if len(purposeMeta) > 0 {
+			if raw, err := json.Marshal(purposeMeta); err == nil {
+				s := string(raw)
+				failedLog.ExtraMetadataJSON = &s
+			}
+		}
 		applyOfficialActivityAttribution(failedLog, attribution)
 		payload := s.captureActivityPayload(s.developerModeEnabled(), r, bodyBytes, nil, nil)
 		s.enqueueActivity(failedLog, payload)
@@ -977,7 +1000,11 @@ retryLoop:
 		// Earlier attempts may have consumed tokens but their usage is not retained.
 		// Conservatively mark all retried requests incomplete, including transport retries.
 		metaMap := s.activityUsageMetadata(modelID, metrics, upstreamAttempts == 1 && responseErr == nil && upstreamResp.StatusCode < 400 && r.Context().Err() == nil, true)
+		ApplyPurposeToMetadata(metaMap, purpose)
 		if metrics != nil {
+			if metrics.OutputText != "" {
+				ExtractResponsePurpose(metrics.OutputText, purpose, metaMap)
+			}
 			if ctxTokens := int64(metrics.InputTokens) + int64(metrics.CacheReadTokens) + int64(metrics.CacheWriteTokens); ctxTokens > 0 {
 				if cb := BuildContextBreakdown(contextWeights, ctxTokens, ResolveModelContextWindow(modelID)); cb != nil {
 					metaMap["context_breakdown"] = cb

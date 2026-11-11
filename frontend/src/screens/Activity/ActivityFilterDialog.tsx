@@ -19,7 +19,7 @@ import { StudioDialogScaffold } from '../../components/StudioDialogScaffold';
 import { StudioButton } from '../../components/StudioButton';
 import { StudioCheckbox } from '../../components/StudioCheckbox';
 import { StudioSegmented } from '../../components/StudioSegmented';
-import { resolveActivityEndpoint } from './endpointClassifier';
+import { buildCompressionFilterLabels, resolveActivityEndpoint } from './endpointClassifier';
 
 /**
  * 调用日志多维筛选面板。
@@ -75,15 +75,6 @@ type EndpointCategoryTab = 'all' | 'core' | 'system';
 
 /** 稳定空数组引用，避免 useMemo 依赖每次渲染都变化。 */
 const EMPTY_ENDPOINT_FACETS: { key: string; count: number }[] = [];
-
-const COMPRESSION_LABELS: Record<string, string> = {
-  compression_task: '上下文压缩',
-  title_generation: '标题生成',
-  terminal_classifier: '终端分类',
-  web_search: '联网搜索',
-  compressed: '已压缩',
-  none: '无压缩',
-};
 
 const STATUS_CONFIG: Record<string, { label: string; dotClass: string }> = {
   success: { label: '成功', dotClass: 'bg-emerald-500' },
@@ -330,7 +321,11 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
   onResetAll,
   onDismiss,
 }) => {
-  const { s } = useTranslation();
+  const { s, language } = useTranslation();
+  const compressionLabels = useMemo(
+    () => buildCompressionFilterLabels(language === 'en-US'),
+    [language],
+  );
   const [facets, setFacets] = useState<Facets | null>(null);
   const [draft, setDraft] = useState<ActivityFilterState>(filter);
   const [endpointTab, setEndpointTab] = useState<EndpointCategoryTab>('all');
@@ -537,14 +532,14 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
               />
 
               <FacetGroupCard
-                title={(s as any).activityFilterCompressionStates || '压缩状态'}
+                title={(s as any).activityFilterCompressionStates || '任务与上下文'}
                 icon={<Archive size={14} />}
                 items={facets.compression_states}
                 selected={draft.compressionStates}
-                labels={COMPRESSION_LABELS}
+                labels={compressionLabels}
                 onToggle={(k) => toggle('compressionStates', k)}
                 onClear={() => clearDimension('compressionStates')}
-                searchPlaceholder={(s as any).commonSearch || '搜索压缩状态...'}
+                searchPlaceholder={(s as any).commonSearch || (language === 'en-US' ? 'Search tasks & context...' : '搜索任务与上下文...')}
                 noMatchLabel={noMatchLabel}
                 clearLabel={clearLabel}
                 minSearchCount={8}

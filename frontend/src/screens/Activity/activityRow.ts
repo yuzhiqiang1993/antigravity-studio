@@ -198,3 +198,126 @@ export function activityAccountTooltip(
   ].filter(Boolean).join('\n');
 }
 
+export interface ActivityPurposeDetail {
+  subtype?: string;
+  pendingTool?: string;
+  pendingTarget?: string;
+  stepNumber?: number;
+  stepTitle?: string;
+  searchQuery?: string;
+  generatedTitle?: string;
+  verdict?: string;
+  severity?: number;
+  confidence?: number;
+  reason?: string;
+  isSecondReview?: boolean;
+  parentSessionId?: string;
+  subagentTask?: string;
+}
+
+/** 解析后台与辅助请求在 extra_metadata_json 中携带的结构化用途与结果。 */
+export function parseActivityPurposeDetail(
+  log: Pick<ActivityLog, 'extra_metadata_json'>,
+): ActivityPurposeDetail | null {
+  if (!log.extra_metadata_json) return null;
+  try {
+    const raw = JSON.parse(log.extra_metadata_json);
+    if (!raw || typeof raw !== 'object') return null;
+    const str = (k: string): string | undefined =>
+      typeof raw[k] === 'string' && raw[k].trim() ? raw[k].trim() : undefined;
+    const num = (k: string): number | undefined =>
+      typeof raw[k] === 'number' && Number.isFinite(raw[k]) ? raw[k] : undefined;
+
+    const detail: ActivityPurposeDetail = {
+      subtype: str('purpose_subtype'),
+      pendingTool: str('pending_tool'),
+      pendingTarget: str('pending_target'),
+      stepNumber: num('step_number'),
+      stepTitle: str('step_title'),
+      searchQuery: str('search_query'),
+      generatedTitle: str('generated_title'),
+      verdict: str('verdict'),
+      severity: num('severity'),
+      confidence: num('confidence'),
+      reason: str('reason'),
+      isSecondReview: raw.is_second_review === true ? true : undefined,
+      parentSessionId: str('parent_session_id'),
+      subagentTask: str('subagent_task'),
+    };
+    const hasAny = Object.values(detail).some((v) => v !== undefined);
+    return hasAny ? detail : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 格式化列表行中“为什么出现、做了什么”的单行紧凑摘要（统一用 ` · ` 分隔）。 */
+export function activityPurposeSummary(
+  log: Pick<ActivityLog, 'compression_state' | 'checkpoint_index' | 'is_subagent' | 'extra_metadata_json'>,
+  en = false,
+): string | null {
+  const state = (log.compression_state || '').trim().toLowerCase();
+  const detail = parseActivityPurposeDetail(log);
+
+  if (state === 'agent_monitoring') {
+    const prefix = detail?.isSecondReview ? (en ? 'Re-review' : '复审') : (en ? 'Review' : '审查');
+    const target = detail?.pendingTool
+      ? detail.pendingTarget
+        ? `${detail.pendingTool} (${detail.pendingTarget})`
+        : detail.pendingTool
+      : detail?.stepTitle;
+    const head = target ? `${prefix} ${target}` : null;
+    const stepPart = detail?.stepNumber != null ? (en ? `Step #${detail.stepNumber}` : `步 #${detail.stepNumber}`) : null;
+    const verdictPart =
+      detail?.severity != null
+        ? detail.severity <= 3
+          ? (en ? `Passed (risk ${detail.severity}/10)` : `通过 (风险 ${detail.severity}/10)`)
+          : (en ? `Needs review (risk ${detail.severity}/10)` : `需确认 (风险 ${detail.severity}/10)`)
+        : null;
+    const parts = [head, stepPart, verdictPart].filter(Boolean);
+    return parts.length > 0 ? parts.join(' · ') : (en ? 'Background safety guard evaluation' : '工具安全审查 (后台护栏)');
+  }
+
+  if (state === 'title_generation') {
+    if (detail?.generatedTitle) {
+      return `${en ? 'Title: ' : '生成标题：'}${detail.generatedTitle}`;
+    }
+    return null;
+  }
+
+  if (state === 'chapter_title') {
+    if (detail?.generatedTitle) {
+      return `${en ? 'Chapter: ' : '生成章节：'}${detail.generatedTitle}`;
+    }
+    return null;
+  }
+
+  if (state === 'web_search') {
+    if (detail?.searchQuery) {
+      return `${en ? 'Search: ' : '检索：'}${detail.searchQuery}`;
+    }
+    return null;
+  }
+
+  if (state === 'compression_task') {
+    const parts: string[] = [];
+    if (log.checkpoint_index != null) {
+      parts.push(en ? `Compress to checkpoint #${log.checkpoint_index}` : `压缩对话至检查点 #${log.checkpoint_index}`);
+    }
+    if (detail?.parentSessionId) {
+      parts.push(en ? `Session ${detail.parentSessionId.slice(0, 8)}` : `会话 ${detail.parentSessionId.slice(0, 8)}`);
+    }
+    return parts.length > 0 ? parts.join(' · ') : null;
+  }
+
+  if (state === 'terminal_classifier' && detail?.verdict) {
+    return `${en ? 'Terminal verdict: ' : '判定终端状态：'}${detail.verdict}`;
+  }
+
+  if (log.is_subagent && detail?.subagentTask) {
+    return `${en ? 'Subtask: ' : '子任务：'}${detail.subagentTask}`;
+  }
+
+  return null;
+}
+

@@ -131,7 +131,7 @@ func (s *ActivityStore) SumTokensBySession() (map[string]int64, error) {
 
 // QuerySessionTokenStats 按 session_id 汇总累计 Token 并提取该会话最新一轮有效主对话请求的上下文水位。
 //
-// 上下文水位排除子代理 (is_subagent=1) 与辅助任务 (title_generation/web_search/terminal_classifier/compression_task)，
+// 上下文水位排除子代理 (is_subagent=1) 与辅助任务 (title_generation/chapter_title/agent_monitoring/web_search/terminal_classifier/compression_task)，
 // 避免生成会话标题等百级 Token 的后台请求冲掉真实长对话上下文。
 func (s *ActivityStore) QuerySessionTokenStats() (map[string]SessionTokenStats, error) {
 	rows, err := s.db.Query(`
@@ -165,7 +165,7 @@ func (s *ActivityStore) QuerySessionTokenStats() (map[string]SessionTokenStats, 
 		WHERE session_id IS NOT NULL AND session_id <> ''
 		  AND status_code >= 200 AND status_code < 400
 		  AND is_subagent = 0
-		  AND coalesce(lower(compression_state), '') NOT IN ('title_generation', 'web_search', 'terminal_classifier', 'compression_task')
+		  AND coalesce(lower(compression_state), '') NOT IN ('title_generation', 'chapter_title', 'agent_monitoring', 'web_search', 'terminal_classifier', 'compression_task')
 		  AND (coalesce(input_tokens, 0) + coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0) + coalesce(output_tokens, 0)) > 0
 		ORDER BY timestamp DESC, rowid DESC`)
 	if err != nil {
@@ -227,9 +227,11 @@ type searchGroup struct {
 }
 
 var compressionSearchGroups = []searchGroup{
+	{terms: []string{"安全审查", "安全复审", "安全护栏", "护栏", "safety", "monitoring", "agent_monitoring"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"agent_monitoring"}},
 	{terms: []string{"上下文压缩", "压缩任务", "checkpoint"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"compression_task"}},
 	{terms: []string{"压缩上下文", "已压缩", "checkpoint"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"compressed"}},
 	{terms: []string{"会话标题", "标题生成", "title"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"title_generation"}},
+	{terms: []string{"章节标题", "章节", "chapter", "chapter_title"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"chapter_title"}},
 	{terms: []string{"终端交互", "终端输入", "终端", "terminal", "stdin", "interaction"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"terminal_classifier"}},
 	{terms: []string{"联网搜索", "搜索", "search"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"web_search"}},
 }
@@ -511,7 +513,7 @@ func buildActivityWhereInternal(
 			// 对齐 CMP isAiChatRequest：排除压缩任务/标题生成/联网搜索等辅助请求，
 			// 覆盖官方生成路径与 BYOK 的 chat / messages / responses 协议。
 			whereClauses = append(whereClauses, "(lower(path) LIKE '%generatecontent%' OR lower(path) LIKE '%chat%' OR lower(path) LIKE '%complet%' OR lower(path) LIKE '%messages%' OR lower(path) LIKE '%responses%')")
-			whereClauses = append(whereClauses, "(compression_state IS NULL OR lower(compression_state) NOT IN ('terminal_classifier', 'title_generation', 'web_search'))")
+			whereClauses = append(whereClauses, "(compression_state IS NULL OR lower(compression_state) NOT IN ('terminal_classifier', 'title_generation', 'chapter_title', 'agent_monitoring', 'web_search', 'compression_task'))")
 		}
 	}
 

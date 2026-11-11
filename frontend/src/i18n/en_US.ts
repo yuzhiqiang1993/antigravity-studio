@@ -1864,7 +1864,7 @@ export const enUS = {
   usageEmptyData: "No usage data in this range",
   activityFilterTitle: "Log Filters",
   activityFilterMatchHint: "Matching $matching / $total",
-  activityFilterCompressionStates: "Compression State",
+  activityFilterCompressionStates: "Task & Context",
   activityFilterRequestType: "Request Type",
   paletteEmerald: "Emerald Mist",
   activityClearSuccess: "Activity logs cleared",

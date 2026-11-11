@@ -1864,7 +1864,7 @@ export const zhCN = {
   usageEmptyData: "当前区间暂无用量数据",
   activityFilterTitle: "日志筛选",
   activityFilterMatchHint: "命中 $matching / $total 条",
-  activityFilterCompressionStates: "压缩状态",
+  activityFilterCompressionStates: "任务与上下文",
   activityFilterRequestType: "请求类型",
   paletteEmerald: "绿岚翡翠",
   activityClearSuccess: "调用日志已清空",

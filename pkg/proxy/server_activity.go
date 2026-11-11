@@ -54,7 +54,7 @@ func applyActivityMetrics(log *model.ActivityLog, metrics *SSEMetrics) {
 // 让前端列表立刻出现"在途"行；终态由同一 reqID 的 INSERT OR REPLACE 覆盖写回。
 //
 // 1:1 对齐 CMP ActivityRecorder.startActivity 的 pending 发布语义。
-func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSource, modelID string, ts int64, isSubagent, isOfficial bool, compressionState ContextCompressionState, checkpointIndex *int, byokRoute *BYOKRoute) {
+func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSource, modelID string, ts int64, isSubagent, isOfficial bool, compressionState ContextCompressionState, checkpointIndex *int, byokRoute *BYOKRoute, purpose *RequestPurposeInfo) {
 	if s.activityStore == nil {
 		return
 	}
@@ -94,7 +94,11 @@ func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSou
 			pending.ModelIdentityJSON = nonEmptyString(string(identity))
 		}
 	}
-	metadata, _ := json.Marshal(s.activityUsageMetadata(modelID, nil, false, false))
+	metaMap := s.activityUsageMetadata(modelID, nil, false, false)
+	if purpose != nil {
+		ApplyPurposeToMetadata(metaMap, *purpose)
+	}
+	metadata, _ := json.Marshal(metaMap)
 	encoded := string(metadata)
 	pending.ExtraMetadataJSON = &encoded
 	s.enqueueActivity(pending, nil)

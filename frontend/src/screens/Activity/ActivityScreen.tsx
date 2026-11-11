@@ -27,11 +27,14 @@ import {
   X,
   SearchX,
   Loader2,
+  ShieldCheck,
+  Bookmark,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { StudioApi } from '../../ipc/bindings';
 import { StudioEvents } from '../../ipc/events';
 import {
+  buildCompressionFilterLabels,
   resolveEndpointPhaseLabel,
   resolveEndpointVisualCategory,
   type ActivityEndpointVisualCategory,
@@ -58,7 +61,7 @@ import { useModelStore } from '../../stores/useModelStore';
 import {
   activityContextTokens, activityCost, activityDuration, activityGenerationTps, activityModelSubtitle, activityResponseModel,
   activityTimeParts, activityTokenLabel, activityTokenTooltip, activityTotalTokens, activityFirstOutputMs,
-  activityAccountTooltip
+  activityAccountTooltip,
 } from './activityRow';
 
 interface ActivityScreenProps {
@@ -114,6 +117,11 @@ const ENDPOINT_VISUAL_STYLES: Record<
   ActivityEndpointVisualCategory,
   { icon: LucideIcon; className: string; bold?: boolean }
 > = {
+  agent_monitoring: {
+    icon: ShieldCheck,
+    className: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/60',
+    bold: true,
+  },
   compression_task: {
     icon: Minimize2,
     className: 'bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300 border-teal-200/80 dark:border-teal-800/60',
@@ -122,6 +130,11 @@ const ENDPOINT_VISUAL_STYLES: Record<
   title_generation: {
     icon: Wand2,
     className: 'bg-purple-50 dark:bg-purple-950/40 text-purple-800 dark:text-purple-300 border-purple-200/80 dark:border-purple-800/60',
+    bold: true,
+  },
+  chapter_title: {
+    icon: Bookmark,
+    className: 'bg-violet-50 dark:bg-violet-950/40 text-violet-800 dark:text-violet-300 border-violet-200/80 dark:border-violet-800/60',
     bold: true,
   },
   terminal_classifier: {
@@ -712,6 +725,13 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                   : `接口 (${filter.endpoints.length})`,
                 () => setFilter((prev) => ({ ...prev, endpoints: [] }))
               )}
+            {filter.compressionStates.length > 0 && (() => {
+              const compLabels = buildCompressionFilterLabels(language === 'en-US');
+              const text = filter.compressionStates.length === 1
+                ? compLabels[filter.compressionStates[0]] || filter.compressionStates[0]
+                : `${(s as any).activityFilterCompressionStates || '任务与上下文'} (${filter.compressionStates.length})`;
+              return renderFilterChip(text, () => setFilter((prev) => ({ ...prev, compressionStates: [] })));
+            })()}
           </div>
           <div className="flex shrink-0 items-center gap-3 text-xs text-[var(--md-sys-color-on-surface-variant)]">
             <span>匹配 {total} 条</span>
