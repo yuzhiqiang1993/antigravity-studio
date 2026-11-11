@@ -257,6 +257,9 @@ export interface ActiveSessionNodeState {
   tokens_per_second: number;
   time_to_first_token_ms: number;
   elapsed_seconds: number;
+  token_count?: number;
+  context_tokens?: number;
+  context_breakdown?: ContextBreakdown;
   flow_phase: SessionFlowPhase;
   exit_alpha: number;
   is_retiring: boolean;
@@ -515,6 +518,25 @@ export interface ClaudeScreeningProgress {
 
 /** ClaudeScreeningStatus 单账号筛查状态。 */
 export type ClaudeScreeningStatus = "PENDING" | "TESTING" | "SUCCESS" | "FAILED";
+
+/** ContextBreakdown 记录上下文用量的五大分类明细（对齐 Antigravity 官方上下文用量面板） */
+export interface ContextBreakdown {
+  /** 各类别 Token 数 */
+  system_prompt_tokens: number;
+  tools_tokens: number;
+  messages_tokens: number;
+  mcp_tokens: number;
+  skills_tokens: number;
+  total_tokens: number;
+  context_limit: number;
+  /** 各类别占总上下文窗口的百分比（如 3.5 代表 3.5%） */
+  system_prompt_pct: number;
+  tools_pct: number;
+  messages_pct: number;
+  mcp_pct: number;
+  skills_pct: number;
+  total_pct: number;
+}
 
 /**
  * UsageStats 用量统计走势聚合实体 (对齐 Kotlin DeepUsageStats)
@@ -1242,6 +1264,9 @@ export interface SessionItem {
   workspace_name: string;
   step_count: number;
   total_tokens: number;
+  context_tokens?: number;
+  context_breakdown?: ContextBreakdown;
+  last_model_id?: string;
   updated_at_epoch_millis: number;
   created_at_epoch_millis: number;
   size_bytes: number;

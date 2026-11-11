@@ -17,6 +17,7 @@ type TranscriptMeta struct {
 	StepCount           int
 	LastTimestampMillis int64
 	TotalTokens         int64
+	ContextTokens       int64
 }
 
 const (
@@ -73,7 +74,11 @@ func ReadTranscriptMeta(path string) *TranscriptMeta {
 				}
 			}
 			if hasTokens {
-				meta.TotalTokens += extractTranscriptTokens(obj)
+				tokens, ctx := extractTranscriptTokens(obj)
+				meta.TotalTokens += tokens
+				if ctx > 0 {
+					meta.ContextTokens = ctx
+				}
 			}
 		}
 		return meta
@@ -161,23 +166,38 @@ func extractTranscriptTimestamp(obj map[string]any) int64 {
 	return int64ValueOf(raw)
 }
 
-func extractTranscriptTokens(obj map[string]any) int64 {
+func extractTranscriptTokens(obj map[string]any) (int64, int64) {
 	usage, ok := obj["usage"].(map[string]any)
 	if !ok {
 		usage, ok = obj["modelUsage"].(map[string]any)
 	}
 	if !ok {
-		return 0
+		return 0, 0
 	}
 	input := int64ValueOf(usage["input_tokens"])
 	if input == 0 {
 		input = int64ValueOf(usage["prompt_tokens"])
 	}
+	if input == 0 {
+		input = int64ValueOf(usage["promptTokenCount"])
+	}
+	cacheRead := int64ValueOf(usage["cache_read_input_tokens"])
+	if cacheRead == 0 {
+		cacheRead = int64ValueOf(usage["cache_read_tokens"])
+	}
+	cacheWrite := int64ValueOf(usage["cache_creation_input_tokens"])
+	if cacheWrite == 0 {
+		cacheWrite = int64ValueOf(usage["cache_write_tokens"])
+	}
 	output := int64ValueOf(usage["output_tokens"])
 	if output == 0 {
 		output = int64ValueOf(usage["completion_tokens"])
 	}
-	return input + output
+	if output == 0 {
+		output = int64ValueOf(usage["candidatesTokenCount"])
+	}
+	total := input + cacheRead + cacheWrite + output
+	return total, total
 }
 
 // cleanRawPrompt 清洗用户原始输入（对齐 CMP SessionTitleRules.cleanRawPrompt 的核心规则）。

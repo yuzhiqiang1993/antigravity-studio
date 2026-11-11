@@ -16,6 +16,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 // 会话目录构建（1:1 对齐 CMP `SessionRepositoryImpl` + `SessionDataSource`）。
@@ -93,9 +94,9 @@ func (s *StudioService) buildSessionCatalogWithStatus() ([]model.SessionItem, bo
 		return nil, references.incomplete
 	}
 
-	tokensBySession := map[string]int64{}
+	tokensBySession := map[string]store.SessionTokenStats{}
 	if s.activityStore != nil {
-		if aggregated, err := s.activityStore.SumTokensBySession(); err == nil {
+		if aggregated, err := s.activityStore.QuerySessionTokenStats(); err == nil {
 			tokensBySession = aggregated
 		}
 	}
@@ -349,7 +350,7 @@ func (s *StudioService) resolveSessionCandidate(
 	candidate sessionCandidate,
 	subagents map[string]bool,
 	vsCodeHelper *host.VsCodeSessionStorageHelper,
-	tokensBySession map[string]int64,
+	tokensBySession map[string]store.SessionTokenStats,
 ) (model.SessionItem, bool, bool) {
 	id := candidate.id
 	root := candidate.root
@@ -486,14 +487,32 @@ func (s *StudioService) resolveSessionCandidate(
 
 	isAbnormal := !hasPhysicalDB && !hasTranscript
 
-	var totalTokens int64
+	var totalTokens, contextTokens int64
+	var lastModelID string
 	if tokensBySession != nil {
-		totalTokens = tokensBySession[id]
-		if totalTokens <= 0 && fileExists(dbFile) {
-			totalTokens = session.ReadSessionDBTotalTokens(dbFile)
+		st := tokensBySession[id]
+		totalTokens = st.TotalTokens
+		contextTokens = st.ContextTokens
+		lastModelID = st.LastModelID
+		if (totalTokens <= 0 || contextTokens <= 0) && fileExists(dbFile) {
+			dbStats := session.ReadSessionDBTokenStats(dbFile)
+			if totalTokens <= 0 {
+				totalTokens = dbStats.TotalTokens
+			}
+			if contextTokens <= 0 {
+				contextTokens = dbStats.ContextTokens
+			}
+			if lastModelID == "" {
+				lastModelID = dbStats.LastModelID
+			}
 		}
-		if totalTokens <= 0 && meta != nil && meta.TotalTokens > 0 {
-			totalTokens = meta.TotalTokens
+		if (totalTokens <= 0 || contextTokens <= 0) && meta != nil {
+			if totalTokens <= 0 && meta.TotalTokens > 0 {
+				totalTokens = meta.TotalTokens
+			}
+			if contextTokens <= 0 && meta.ContextTokens > 0 {
+				contextTokens = meta.ContextTokens
+			}
 		}
 	}
 
@@ -505,6 +524,8 @@ func (s *StudioService) resolveSessionCandidate(
 		WorkspaceName:        workspaceName,
 		StepCount:            stepCount,
 		TotalTokens:          totalTokens,
+		ContextTokens:        contextTokens,
+		LastModelID:          lastModelID,
 		UpdatedAtEpochMillis: updatedMs,
 		CreatedAtEpochMillis: updatedMs,
 		SizeBytes:            sessionPhysicalSize(root.rootDir, id),
