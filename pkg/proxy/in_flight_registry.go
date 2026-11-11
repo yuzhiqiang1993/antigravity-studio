@@ -34,6 +34,9 @@ type activeEntry struct {
 	isSubagent         bool
 	startTime          time.Time
 	tokens             int64
+	contextTokens      int64
+	contextWeights     ContextWeights
+	contextBreakdown   *model.ContextBreakdown
 	completedAt        time.Time
 	cancelRetirement   chan struct{}
 }
@@ -272,6 +275,39 @@ func (r *InFlightRegistry) SetQuotaBadge(reqID string, badgeText string) {
 	go r.triggerBroadcast()
 }
 
+// SetContextWeights 保存在途请求的五大上下文权重分布，以便收到 contextTokens 时按实测拆解各分类占比。
+func (r *InFlightRegistry) SetContextWeights(reqID string, weights ContextWeights) {
+	if weights.TotalLen() <= 0 {
+		return
+	}
+	r.mu.Lock()
+	if entry, ok := r.sessions[reqID]; ok {
+		entry.contextWeights = weights
+		if entry.contextTokens > 0 {
+			entry.contextBreakdown = BuildContextBreakdown(weights, entry.contextTokens, ResolveModelContextWindow(entry.modelName))
+		}
+	}
+	r.mu.Unlock()
+}
+
+// SetContextTokens 更新在途请求的上下文 Token 水位（Input + CacheRead + CacheWrite）
+func (r *InFlightRegistry) SetContextTokens(reqID string, contextTokens int64) {
+	if contextTokens <= 0 {
+		return
+	}
+	r.mu.Lock()
+	changed := false
+	if entry, ok := r.sessions[reqID]; ok && entry.contextTokens != contextTokens {
+		entry.contextTokens = contextTokens
+		entry.contextBreakdown = BuildContextBreakdown(entry.contextWeights, contextTokens, ResolveModelContextWindow(entry.modelName))
+		changed = true
+	}
+	r.mu.Unlock()
+	if changed {
+		go r.triggerBroadcast()
+	}
+}
+
 // RecordChunk 流式返回分块时更新指标并切入 STREAMING_BACK 阶段
 func (r *InFlightRegistry) RecordChunk(reqID string, chunkTokens int, isFirst bool, elapsedMs int64) {
 	r.mu.Lock()
@@ -305,7 +341,7 @@ func (r *InFlightRegistry) RecordChunk(reqID string, chunkTokens int, isFirst bo
 }
 
 // CompleteSession 请求结束，设置 isRetiring 状态并触发平滑退场
-func (r *InFlightRegistry) CompleteSession(reqID string, totalTokens int64) {
+func (r *InFlightRegistry) CompleteSession(reqID string, totalTokens int64, contextTokens ...int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -316,6 +352,10 @@ func (r *InFlightRegistry) CompleteSession(reqID string, totalTokens int64) {
 
 	if totalTokens > 0 {
 		entry.tokens = totalTokens
+	}
+	if len(contextTokens) > 0 && contextTokens[0] > 0 {
+		entry.contextTokens = contextTokens[0]
+		entry.contextBreakdown = BuildContextBreakdown(entry.contextWeights, contextTokens[0], ResolveModelContextWindow(entry.modelName))
 	}
 
 	if entry.flowPhase != model.PhaseFailed &&
@@ -398,6 +438,9 @@ func (r *InFlightRegistry) snapshotLocked(now time.Time) []model.ActiveSessionNo
 			TokensPerSecond:    e.tokensPerSecond,
 			TimeToFirstTokenMs: e.timeToFirstTokenMs,
 			ElapsedSeconds:     e.elapsedSeconds,
+			TokenCount:         e.tokens,
+			ContextTokens:      e.contextTokens,
+			ContextBreakdown:   e.contextBreakdown,
 			FlowPhase:          e.flowPhase,
 			ExitAlpha:          alpha,
 			IsRetiring:         e.isRetiring,
