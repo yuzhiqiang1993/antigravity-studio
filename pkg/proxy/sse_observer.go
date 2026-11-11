@@ -54,6 +54,7 @@ type SSEMetrics struct {
 	ReasoningTokens             int
 	ToolCallName                string
 	ToolCalls                   []model.ActivityToolCall
+	ThoughtSignatures           []string
 }
 
 // DefaultStreamObserver 遵循 RFC 双换行状态机的 SSE 字节流观测器
@@ -85,6 +86,7 @@ type DefaultStreamObserver struct {
 	hasUpstreamUsage         bool
 	toolCallName             string
 	toolCalls                []model.ActivityToolCall
+	thoughtSignatures        []string
 	responseModelID          string
 	responseError            bool
 	responseID               string
@@ -396,6 +398,9 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 					chars := 0
 					for _, p := range parts {
 						if partMap, ok := p.(map[string]any); ok {
+							if sig := firstStringValue([]string{"thoughtSignature", "thought_signature"}, partMap); sig != "" {
+								o.recordThoughtSignature(sig)
+							}
 							if text, ok := partMap["text"].(string); ok && text != "" {
 								chars += len(text)
 								if thought, _ := partMap["thought"].(bool); !thought {
@@ -533,6 +538,19 @@ func (o *DefaultStreamObserver) recordToolCall(tc model.ActivityToolCall) {
 		}
 	}
 	o.toolCalls = append(o.toolCalls, tc)
+}
+
+func (o *DefaultStreamObserver) recordThoughtSignature(sig string) {
+	sig = strings.TrimSpace(sig)
+	if sig == "" || len(o.thoughtSignatures) >= 64 {
+		return
+	}
+	for _, existing := range o.thoughtSignatures {
+		if existing == sig {
+			return
+		}
+	}
+	o.thoughtSignatures = append(o.thoughtSignatures, sig)
 }
 
 // Finalize 最终计算流式指标，生成 model.StreamMetrics
@@ -772,6 +790,7 @@ func StreamSSEThroughWithStart(
 		ReasoningTokens:             observer.reasoningTokens,
 		ToolCallName:                observer.toolCallName,
 		ToolCalls:                   observer.toolCalls,
+		ThoughtSignatures:           observer.thoughtSignatures,
 	}, streamErr
 }
 
@@ -970,6 +989,7 @@ func (o *DefaultStreamObserver) applyUsage(metrics *SSEMetrics, complete bool) *
 	metrics.ReasoningTokens, metrics.TotalTokens = o.reasoningTokens, o.totalTokens
 	metrics.ToolCallName = o.toolCallName
 	metrics.ToolCalls = o.toolCalls
+	metrics.ThoughtSignatures = o.thoughtSignatures
 	return metrics
 }
 

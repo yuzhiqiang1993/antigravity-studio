@@ -475,6 +475,7 @@ func buildBYOKRoute(
 
 // BuildUpstreamURL 按 Provider 协议与配置拼装真实上游请求地址。
 func BuildUpstreamURL(provider model.Provider, providerModelID string, stream bool) (string, error) {
+	providerModelID = model.StripContextWindowSuffix(strings.TrimSpace(providerModelID))
 	base := strings.TrimRight(strings.TrimSpace(provider.BaseURL), "/")
 	if base == "" {
 		if provider.GenerateEndpoint != nil {
@@ -552,6 +553,7 @@ func ApplyProviderAuth(header http.Header, provider model.Provider) {
 	switch provider.Protocol {
 	case model.ProtocolAnthropicMessages:
 		if apiKey != "" {
+			header.Del("Authorization")
 			header.Set("x-api-key", apiKey)
 		}
 		if header.Get("anthropic-version") == "" {
@@ -559,6 +561,8 @@ func ApplyProviderAuth(header http.Header, provider model.Provider) {
 		}
 	case model.ProtocolGeminiGenerateContent:
 		if apiKey != "" {
+			header.Del("Authorization")
+			header.Del("x-api-key")
 			header.Set("x-goog-api-key", apiKey)
 		}
 	default:
