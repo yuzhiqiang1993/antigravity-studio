@@ -6,6 +6,7 @@
  */
 
 import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
+import type { ContextBreakdown } from '../../mygo';
 import { lowestQuota } from '../Accounts/quotaBuckets.ts';
 import {
   formatQuotaPercent,
@@ -224,6 +225,10 @@ export interface TopologySession {
   inferenceTier: string;
   elapsedSeconds: number;
   tokenCount: number | null;
+  contextTokens?: number | null;
+  contextBreakdown?: ContextBreakdown | null;
+  tokensPerSecond?: number | null;
+  timeToFirstTokenMs?: number | null;
   /** 退场过渡透明度 */
   exitAlpha: number;
   startedAtMs: number;
@@ -278,6 +283,10 @@ export interface TargetCardNode {
   activeSessionCount: number;
   elapsedSeconds: number;
   tokenCount: number | null;
+  contextTokens?: number | null;
+  contextBreakdown?: ContextBreakdown | null;
+  tokensPerSecond?: number | null;
+  timeToFirstTokenMs?: number | null;
   exitAlpha: number;
   sessionIds: string[];
   /** 该卡片上当前活跃请求的 requestId（与光缆锚点、端点圆环一一对应） */
@@ -440,6 +449,16 @@ export function aggregateByAccountAndModel(
   groups.forEach((list, key) => {
     const first = list[0];
     const totalTokens = list.map((s) => s.tokenCount).filter((v): v is number => v !== null && v !== undefined);
+    const contextTokensList = list.map((s) => s.contextTokens).filter((v): v is number => v !== null && v !== undefined && v > 0);
+    const tpsList = list.map((s) => s.tokensPerSecond).filter((v): v is number => v !== null && v !== undefined && v > 0);
+    const ttftList = list.map((s) => s.timeToFirstTokenMs).filter((v): v is number => v !== null && v !== undefined && v > 0);
+    const maxContextTokens = contextTokensList.length > 0 ? Math.max(...contextTokensList) : null;
+    const maxContextBreakdown =
+      list.find((s) => s.contextTokens === maxContextTokens && s.contextBreakdown)?.contextBreakdown ??
+      list.find((s) => s.contextBreakdown)?.contextBreakdown ??
+      null;
+    const latestTps = tpsList.length > 0 ? tpsList[tpsList.length - 1] : null;
+    const minTtft = ttftList.length > 0 ? Math.min(...ttftList) : null;
     const distinctSessions = Array.from(new Set(list.map((s) => s.sessionId)));
     const dominant = dominantFlowPhase(list.map((s) => s.phase)) ?? first.phase;
 
@@ -458,6 +477,10 @@ export function aggregateByAccountAndModel(
         activeSessionCount: distinctSessions.length,
         elapsedSeconds: list.reduce((acc, s) => Math.max(acc, s.elapsedSeconds), first.elapsedSeconds),
         tokenCount: totalTokens.length > 0 ? totalTokens.reduce((a, b) => a + b, 0) : null,
+        contextTokens: maxContextTokens,
+        contextBreakdown: maxContextBreakdown,
+        tokensPerSecond: latestTps,
+        timeToFirstTokenMs: minTtft,
         exitAlpha: list.reduce((acc, s) => Math.max(acc, s.exitAlpha), 0),
         sessionIds: distinctSessions,
         requestIds: Array.from(new Set(list.map((s) => s.requestId))),
@@ -523,6 +546,10 @@ export function aggregateByAccountAndModel(
       activeSessionCount: distinctSessions.length,
       elapsedSeconds: list.reduce((acc, s) => Math.max(acc, s.elapsedSeconds), first.elapsedSeconds),
       tokenCount: totalTokens.length > 0 ? totalTokens.reduce((a, b) => a + b, 0) : null,
+      contextTokens: maxContextTokens,
+      contextBreakdown: maxContextBreakdown,
+      tokensPerSecond: latestTps,
+      timeToFirstTokenMs: minTtft,
       exitAlpha: list.reduce((acc, s) => Math.max(acc, s.exitAlpha), 0),
       sessionIds: distinctSessions,
       requestIds: Array.from(new Set(list.map((s) => s.requestId))),
@@ -633,6 +660,10 @@ export function normalizeTopologySession(raw: any, startedAtMs: number): Topolog
     inferenceTier: firstNonEmpty(raw.inference_tier, raw.inferenceTier),
     elapsedSeconds,
     tokenCount: toNullableNumber(raw.token_count ?? raw.tokenCount ?? raw.total_tokens),
+    contextTokens: toNullableNumber(raw.context_tokens ?? raw.contextTokens),
+    contextBreakdown: (raw.context_breakdown ?? raw.contextBreakdown ?? null) as ContextBreakdown | null,
+    tokensPerSecond: toNullableNumber(raw.tokens_per_second ?? raw.tokensPerSecond),
+    timeToFirstTokenMs: toNullableNumber(raw.time_to_first_token_ms ?? raw.timeToFirstTokenMs),
     exitAlpha: Math.max(0, Math.min(1, toNumber(raw.exit_alpha ?? raw.exitAlpha, 1))),
     startedAtMs,
     phase,

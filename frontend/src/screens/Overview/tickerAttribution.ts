@@ -1,5 +1,7 @@
 import type { ActivityLog } from '../../types';
+import type { ContextBreakdown } from '../../mygo';
 import { accountPoolStrategyLabel } from '../../utils/accountPoolStrategy';
+import { activityFirstOutputMs, activityGenerationTps } from '../Activity/activityRow';
 import type { TickerQueueItem } from './useTickerQueue';
 import {
   formatClockTime,
@@ -29,8 +31,15 @@ export interface TickerAttribution extends TickerQueueItem {
   statusText: string;
   statusTone: 'pending' | 'success' | 'error' | 'neutral';
   durationMs: number;
+  contextTokens: number | null;
+  contextBreakdown?: ContextBreakdown | null;
+  inputTokens: number | null;
   outputTokens: number | null;
+  cacheReadTokens: number | null;
+  cacheWriteTokens: number | null;
   totalTokens: number | null;
+  tokensPerSecond: number | null;
+  firstTokenMs: number | null;
   cacheHitPercent: number | null;
   timeStr: string;
 }
@@ -228,7 +237,21 @@ export function buildTickerAttributions(
       session?.sourceHost ? HOST_DISPLAY_NAME[session.sourceHost] : undefined);
     const timestamp = nonnegative(log?.timestamp) ?? nonnegative(session?.startedAtMs) ?? 0;
     const totalTokens = nonnegative(log?.total_tokens) ?? nonnegative(session?.tokenCount);
+    const inputTokens = nonnegative(log?.input_tokens);
     const cacheTokens = nonnegative(log?.cache_read_tokens);
+    const cacheWriteTokens = nonnegative(log?.cache_write_tokens);
+    const logContextSum =
+      inputTokens !== null || cacheTokens !== null || cacheWriteTokens !== null
+        ? (inputTokens ?? 0) + (cacheTokens ?? 0) + (cacheWriteTokens ?? 0)
+        : null;
+    const contextTokens =
+      (logContextSum !== null && logContextSum > 0 ? logContextSum : null) ??
+      nonnegative(session?.contextTokens);
+    const cacheDenom = contextTokens ?? totalTokens;
+    const tokensPerSecond =
+      (log ? activityGenerationTps(log) : null) ?? nonnegative(session?.tokensPerSecond);
+    const firstTokenMs =
+      (log ? activityFirstOutputMs(log) : null) ?? nonnegative(session?.timeToFirstTokenMs);
     const status = requestStatus(session, log, en);
     const outcome = outcomeReason(log, status, en);
     const serving = official
@@ -268,10 +291,20 @@ export function buildTickerAttributions(
         log?.error_source,
       ].filter(Boolean).join('\n')),
       durationMs: nonnegative(log?.duration_ms) ?? nonnegative((session?.elapsedSeconds ?? 0) * 1000) ?? 0,
+      contextTokens,
+      contextBreakdown:
+        (metadata.context_breakdown as ContextBreakdown | undefined) ??
+        session?.contextBreakdown ??
+        null,
+      inputTokens,
       outputTokens: nonnegative(log?.output_tokens),
+      cacheReadTokens: cacheTokens,
+      cacheWriteTokens,
       totalTokens,
-      cacheHitPercent: cacheTokens !== null && totalTokens !== null && totalTokens > 0
-        ? Math.max(0, Math.min(100, cacheTokens / totalTokens * 100))
+      tokensPerSecond,
+      firstTokenMs,
+      cacheHitPercent: cacheTokens !== null && cacheDenom !== null && cacheDenom > 0
+        ? Math.max(0, Math.min(100, cacheTokens / cacheDenom * 100))
         : null,
       timeStr: formatClockTime(timestamp),
     };
