@@ -53,6 +53,8 @@ type RawEntry struct {
 	Reasoning         int64           `json:"reasoning"`
 	Unattributed      int64           `json:"unattributed"`
 	TotalTokens       int64           `json:"totalTokens"`
+	FirstTokenMs      int64           `json:"firstTokenMs,omitempty"`
+	StreamDurationMs  int64           `json:"streamDurationMs,omitempty"`
 	Timestamp         string          `json:"timestamp"`
 	EpochMillis       int64           `json:"epochMillis"`
 	AppSource         string          `json:"appSource"`
@@ -77,6 +79,7 @@ type ParsedEntry struct {
 	EpochMillis                                                                int64
 	Timestamp                                                                  string
 	Input, Output, CacheRead, CacheWrite, Reasoning, Unattributed, TotalTokens int64
+	FirstTokenMs, StreamDurationMs                                             int64
 	// Proven conflicts survive replacement; missing/uncertain observations may be corrected.
 	UsageConflict, IdentityConflict bool
 	ObservedModelID                 string // First certain canonical identity, not necessarily the winner's model.
@@ -171,6 +174,7 @@ func (r *UsageRepository) TrimMemory() {
 	r.mu.Lock()
 	r.cachedEntries = nil
 	r.mu.Unlock()
+	clearIncrementalGenCache()
 }
 
 func (r *UsageRepository) Close() error {
@@ -181,6 +185,7 @@ func (r *UsageRepository) Close() error {
 	r.clearUsageQueriesLocked()
 	r.query.fileInfo = nil
 	r.activityStore = nil
+	clearIncrementalGenCache()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.cachedEntries = nil
@@ -403,6 +408,7 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 				UsageConflict: raw.UsageConflict, IdentityConflict: raw.IdentityConflict, ObservedModelID: raw.ObservedModelID,
 				Input: raw.Input, Output: raw.Output, CacheRead: raw.CacheRead, CacheWrite: raw.CacheWrite,
 				Reasoning: raw.Reasoning, Unattributed: raw.Unattributed, TotalTokens: raw.TotalTokens,
+				FirstTokenMs: raw.FirstTokenMs, StreamDurationMs: raw.StreamDurationMs,
 				EpochMillis: raw.EpochMillis, Timestamp: raw.Timestamp, conversationTitle: conv.Title}
 			if entry.AppSource == "" {
 				entry.AppSource = convSource

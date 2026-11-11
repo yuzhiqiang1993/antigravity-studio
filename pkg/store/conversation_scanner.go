@@ -598,6 +598,7 @@ func usageScanRawConversation(entries []ParsedEntry) RawConversation {
 			CacheRead: entry.CacheRead, CacheWrite: entry.CacheWrite, Reasoning: entry.Reasoning,
 			Unattributed: entry.Unattributed, Timestamp: entry.Timestamp, EpochMillis: entry.EpochMillis,
 			AppSource: entry.AppSource, TotalTokens: entry.TotalTokens,
+			FirstTokenMs: entry.FirstTokenMs, StreamDurationMs: entry.StreamDurationMs,
 			RawModelID: entry.RawModelID, RawDisplayName: entry.RawDisplayName, RecordID: entry.RecordID,
 			IdentityUncertain: entry.IdentityUncertain, UsageIncomplete: entry.UsageIncomplete, TimeEstimated: entry.TimeEstimated,
 			UsageConflict: entry.UsageConflict, IdentityConflict: entry.IdentityConflict, ObservedModelID: entry.ObservedModelID,

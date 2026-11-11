@@ -98,6 +98,14 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
     return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
   }, [session.sizeBytes]);
 
+  const tokenText = useMemo(() => {
+    const tokens = session.totalTokens || 0;
+    if (tokens <= 0) return '';
+    if (tokens < 1000) return `${tokens} tok`;
+    if (tokens < 1_000_000) return `${(tokens / 1000).toFixed(1)}k tok`;
+    return `${(tokens / 1_000_000).toFixed(2)}M tok`;
+  }, [session.totalTokens]);
+
   const isLargeFile = (session.sizeBytes || 0) >= 50 * 1024 * 1024;
 
   const timeText = useMemo(() => {
@@ -330,8 +338,19 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
             </button>
           </StudioTooltip>
 
-          {/* 右侧对齐：文件存储体积 */}
+          {/* 右侧对齐：Token 消耗与文件存储体积 */}
           <div className="flex-1" />
+          {tokenText && (
+            <span
+              className="text-xs font-mono tabular-nums text-[var(--studio-text-muted,#64748B)]"
+              title={`${(session.totalTokens || 0).toLocaleString()} Tokens`}
+            >
+              {tokenText}
+            </span>
+          )}
+          {tokenText && session.sizeBytes > 0 && (
+            <span className="text-xs text-[var(--studio-text-muted,#64748B)] opacity-50">·</span>
+          )}
           {session.sizeBytes > 0 && (
             <span
               className={`text-xs font-mono tabular-nums ${

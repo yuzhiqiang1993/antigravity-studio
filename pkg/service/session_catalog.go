@@ -486,6 +486,17 @@ func (s *StudioService) resolveSessionCandidate(
 
 	isAbnormal := !hasPhysicalDB && !hasTranscript
 
+	var totalTokens int64
+	if tokensBySession != nil {
+		totalTokens = tokensBySession[id]
+		if totalTokens <= 0 && fileExists(dbFile) {
+			totalTokens = session.ReadSessionDBTotalTokens(dbFile)
+		}
+		if totalTokens <= 0 && meta != nil && meta.TotalTokens > 0 {
+			totalTokens = meta.TotalTokens
+		}
+	}
+
 	item := model.SessionItem{
 		ID:                   id,
 		Title:                title,
@@ -493,7 +504,7 @@ func (s *StudioService) resolveSessionCandidate(
 		WorkspacePath:        workspacePath,
 		WorkspaceName:        workspaceName,
 		StepCount:            stepCount,
-		TotalTokens:          tokensBySession[id],
+		TotalTokens:          totalTokens,
 		UpdatedAtEpochMillis: updatedMs,
 		CreatedAtEpochMillis: updatedMs,
 		SizeBytes:            sessionPhysicalSize(root.rootDir, id),

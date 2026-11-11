@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"math"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
@@ -64,6 +66,28 @@ func readCreatedAtTimestamp(chatFields []ProtoField) (int64, string) {
 		return 0, ""
 	}
 	return parseTimestampMessage(tsField.Bytes)
+}
+
+// parseDurationMillis 解析 google.protobuf.Duration 消息 (field 1: seconds, field 2: nanos) 为毫秒。
+func parseDurationMillis(durationBytes []byte) int64 {
+	if len(durationBytes) == 0 {
+		return 0
+	}
+	fields, err := ReadProtoFields(durationBytes)
+	if err != nil {
+		return 0
+	}
+	var seconds, nanos int64
+	if secField := FindProtoField(fields, 1, wireVarint); secField != nil && secField.Varint <= math.MaxInt64 {
+		seconds = int64(secField.Varint)
+	}
+	if nanoField := FindProtoField(fields, 2, wireVarint); nanoField != nil && nanoField.Varint <= 999_999_999 {
+		nanos = int64(nanoField.Varint)
+	}
+	if seconds < 0 || nanos < 0 || seconds > (math.MaxInt64-nanos/1_000_000)/1000 {
+		return 0
+	}
+	return seconds*1000 + nanos/1_000_000
 }
 
 // readStringMetadata 从 chatFields 的 field 20 (键值对数组) 中读取指定 key 的 string 值。
@@ -511,8 +535,8 @@ func ReadConversationEntries(dbPath string, conversationID string, appSource str
 	// 1. 读取 steps 表的时间戳索引及用量
 	stepIndex := readStepInfo(db, conversationID, resolvedSource, fallbackTs)
 
-	// 2. 读取 gen_metadata 表
-	rows, err := db.Query("SELECT idx, data FROM gen_metadata ORDER BY idx ASC")
+	// 2. 读取 gen_metadata 表（支持双游标增量解析与 Undo 回退自愈）
+	decodedRows, err := readGenMetadataRows(db, dbPath)
 	if err != nil {
 		_ = db.Close()
 		// 若 gen_metadata 失败但 steps 中有记录，仍返回 steps 结果
@@ -524,76 +548,24 @@ func ReadConversationEntries(dbPath string, conversationID string, appSource str
 		}
 		return nil, title, err
 	}
-	defer rows.Close()
+	_ = db.Close()
 
-	var genEntries []ParsedEntry
-	for rows.Next() {
-		var idx int
-		var blob []byte
-		if err := rows.Scan(&idx, &blob); err != nil || len(blob) == 0 {
+	genEntries := make([]ParsedEntry, 0, len(decodedRows))
+	for _, row := range decodedRows {
+		if !row.valid {
 			continue
 		}
-
-		topFields, err := ReadProtoFields(blob)
-		if err != nil {
-			continue
-		}
-
-		// top-level field 4 = topStepId (UUID)
-		var topStepID string
-		if sf := FindProtoField(topFields, 4, wireLengthDelim); sf != nil && len(sf.Bytes) > 0 {
-			topStepID = strings.TrimSpace(sf.AsString())
-		}
-
-		// top-level field 1 = chat_model
-		chatModelField := FindProtoField(topFields, 1, wireLengthDelim)
-		if chatModelField == nil || len(chatModelField.Bytes) == 0 {
-			continue
-		}
-
-		chatFields, err := ReadProtoFields(chatModelField.Bytes)
-		if err != nil {
-			continue
-		}
-
-		// chat_model field 4 = usage；缺失时保留调用，不能把缺失当作完整的零值。
-		var usageFields []ProtoField
-		var usageErr error
-		if usageField := FindProtoField(chatFields, 4, wireLengthDelim); usageField != nil {
-			usageFields, usageErr = ReadProtoFields(usageField.Bytes)
-		}
-		entry := readConversationUsage(usageFields)
-		entry.UsageIncomplete = entry.UsageIncomplete || usageErr != nil
-		entry.RecordID = fmt.Sprintf("%s:%s:gen_metadata:%d", resolvedSource, conversationID, idx)
+		entry := row.baseEntry
+		entry.RecordID = fmt.Sprintf("%s:%s:gen_metadata:%d", resolvedSource, conversationID, row.idx)
 		entry.ConversationID, entry.AppSource = conversationID, resolvedSource
-		if entry.ResponseID == "" {
-			entry.ResponseID = fmt.Sprintf("cli-gen-%d", idx)
-		}
-
-		// 原始字段单独保存；缺失身份由 resolver 返回 unknown，不能默认 Flash。
-		var modelID, dispName string
-		if rf := FindProtoField(chatFields, 19, wireLengthDelim); rf != nil && len(rf.Bytes) > 0 {
-			modelID = rf.AsString()
-		}
-		if df := FindProtoField(chatFields, 21, wireLengthDelim); df != nil && len(df.Bytes) > 0 {
-			dispName = df.AsString()
-		}
-		if strings.TrimSpace(modelID) == "" {
-			if runtimeModel := readStringMetadata(chatFields, "model_enum"); runtimeModel != "" {
-				modelID = runtimeModel
-			}
-		}
-		entry.RawModelID, entry.RawDisplayName = modelID, dispName
-		entry.ModelID, entry.DisplayName = ResolveModelIdentity(modelID, dispName)
-		entry.IdentityUncertain = usageIdentityUncertain(modelID)
 
 		// 时间戳提取（严格对齐 CMP SqliteConversationReader.readCreatedAtTimestamp）:
 		// 1) 优先从 chatFields[9][4] 提取消息创建绝对时间戳
 		// 2) 其次根据 topStepId 从 stepIndex.byUuid 提取
 		// 3) 兜底采用文件修改时间戳；两表 idx 是局部序号，不是可靠关联。
-		epochMillis, iso := readCreatedAtTimestamp(chatFields)
-		if epochMillis <= 0 && topStepID != "" {
-			if ep, ok := stepIndex.byUuid[topStepID]; ok && ep > 0 {
+		epochMillis, iso := row.createdEpoch, row.createdISO
+		if epochMillis <= 0 && row.topStepID != "" {
+			if ep, ok := stepIndex.byUuid[row.topStepID]; ok && ep > 0 {
 				epochMillis = ep
 			}
 		}
@@ -608,17 +580,6 @@ func ReadConversationEntries(dbPath string, conversationID string, appSource str
 		entry.EpochMillis, entry.Timestamp = epochMillis, iso
 		genEntries = append(genEntries, entry)
 	}
-
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		_ = db.Close()
-		if fbEntries, fbTitle, ok := readFallbackTranscript(dbPath, conversationID, appSource); ok {
-			return fbEntries, fbTitle, nil
-		}
-		return nil, title, err
-	}
-	_ = rows.Close()
-	_ = db.Close()
 	merged := mergeConversationUsage(genEntries, stepIndex.entries)
 	if len(merged) == 0 {
 		if fbEntries, fbTitle, ok := readFallbackTranscript(dbPath, conversationID, appSource); ok {
@@ -626,6 +587,204 @@ func ReadConversationEntries(dbPath string, conversationID string, appSource str
 		}
 	}
 	return enrichConversationEntriesWithTranscript(merged, dbPath, conversationID, appSource), title, nil
+}
+
+type decodedGenMetadataRow struct {
+	idx          int
+	dataHash     uint64
+	valid        bool
+	topStepID    string
+	baseEntry    ParsedEntry
+	createdEpoch int64
+	createdISO   string
+}
+
+type incrementalGenState struct {
+	maxIdx int
+	rows   []decodedGenMetadataRow
+}
+
+const maxIncrementalGenCacheSize = 32
+
+var (
+	incrementalGenMu    sync.Mutex
+	incrementalGenCache = make(map[string]incrementalGenState)
+)
+
+func hashGenBlob(blob []byte) uint64 {
+	h := fnv.New64a()
+	_, _ = h.Write(blob)
+	return h.Sum64()
+}
+
+func decodeGenMetadataRow(idx int, blob []byte) decodedGenMetadataRow {
+	out := decodedGenMetadataRow{
+		idx:      idx,
+		dataHash: hashGenBlob(blob),
+	}
+	if len(blob) == 0 {
+		return out
+	}
+	topFields, err := ReadProtoFields(blob)
+	if err != nil {
+		return out
+	}
+	if sf := FindProtoField(topFields, 4, wireLengthDelim); sf != nil && len(sf.Bytes) > 0 {
+		out.topStepID = strings.TrimSpace(sf.AsString())
+	}
+	chatModelField := FindProtoField(topFields, 1, wireLengthDelim)
+	if chatModelField == nil || len(chatModelField.Bytes) == 0 {
+		return out
+	}
+	chatFields, err := ReadProtoFields(chatModelField.Bytes)
+	if err != nil {
+		return out
+	}
+
+	// chat_model field 4 = usage；缺失时保留调用，不能把缺失当作完整的零值。
+	var usageFields []ProtoField
+	var usageErr error
+	if usageField := FindProtoField(chatFields, 4, wireLengthDelim); usageField != nil {
+		usageFields, usageErr = ReadProtoFields(usageField.Bytes)
+	}
+	entry := readConversationUsage(usageFields)
+	entry.UsageIncomplete = entry.UsageIncomplete || usageErr != nil
+	if entry.ResponseID == "" {
+		entry.ResponseID = fmt.Sprintf("cli-gen-%d", idx)
+	}
+
+	// 提取流式首字耗时 (field 11: TTFT Duration) 与流式生成耗时 (field 12: Stream Duration)
+	if ttftField := FindProtoField(chatFields, 11, wireLengthDelim); ttftField != nil {
+		entry.FirstTokenMs = parseDurationMillis(ttftField.Bytes)
+	}
+	if streamField := FindProtoField(chatFields, 12, wireLengthDelim); streamField != nil {
+		entry.StreamDurationMs = parseDurationMillis(streamField.Bytes)
+	}
+
+	// 原始字段单独保存；缺失身份由 resolver 返回 unknown，不能默认 Flash。
+	var modelID, dispName string
+	if rf := FindProtoField(chatFields, 19, wireLengthDelim); rf != nil && len(rf.Bytes) > 0 {
+		modelID = rf.AsString()
+	}
+	if df := FindProtoField(chatFields, 21, wireLengthDelim); df != nil && len(df.Bytes) > 0 {
+		dispName = df.AsString()
+	}
+	if strings.TrimSpace(modelID) == "" {
+		if runtimeModel := readStringMetadata(chatFields, "model_enum"); runtimeModel != "" {
+			modelID = runtimeModel
+		}
+	}
+	entry.RawModelID, entry.RawDisplayName = modelID, dispName
+	entry.ModelID, entry.DisplayName = ResolveModelIdentity(modelID, dispName)
+	entry.IdentityUncertain = usageIdentityUncertain(modelID)
+
+	out.createdEpoch, out.createdISO = readCreatedAtTimestamp(chatFields)
+	out.baseEntry = entry
+	out.valid = true
+	return out
+}
+
+func scanGenMetadataQuery(rows *sql.Rows) ([]decodedGenMetadataRow, error) {
+	defer rows.Close()
+	var result []decodedGenMetadataRow
+	for rows.Next() {
+		var idx int
+		var blob []byte
+		if err := rows.Scan(&idx, &blob); err != nil {
+			continue
+		}
+		result = append(result, decodeGenMetadataRow(idx, blob))
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func readGenMetadataRows(db *sql.DB, dbPath string) ([]decodedGenMetadataRow, error) {
+	var rowCount, maxIdx int
+	if err := db.QueryRow("SELECT COUNT(*), COALESCE(MAX(idx), -1) FROM gen_metadata").Scan(&rowCount, &maxIdx); err != nil {
+		return nil, err
+	}
+	if rowCount == 0 || maxIdx < 0 {
+		incrementalGenMu.Lock()
+		delete(incrementalGenCache, dbPath)
+		incrementalGenMu.Unlock()
+		return nil, nil
+	}
+
+	incrementalGenMu.Lock()
+	prev, hasPrev := incrementalGenCache[dbPath]
+	incrementalGenMu.Unlock()
+
+	if hasPrev && len(prev.rows) >= 2 && rowCount >= len(prev.rows) && maxIdx >= prev.maxIdx {
+		anchorPos := len(prev.rows) - 2
+		anchorRow := prev.rows[anchorPos]
+		firstMatched := true
+		if anchorPos > 0 {
+			var firstBlob []byte
+			if err := db.QueryRow("SELECT data FROM gen_metadata WHERE idx = ? LIMIT 1", prev.rows[0].idx).Scan(&firstBlob); err != nil || hashGenBlob(firstBlob) != prev.rows[0].dataHash {
+				firstMatched = false
+			}
+		}
+		if firstMatched {
+			deltaQuery, err := db.Query("SELECT idx, data FROM gen_metadata WHERE idx >= ? ORDER BY idx ASC", anchorRow.idx)
+			if err == nil {
+				deltaRows, scanErr := scanGenMetadataQuery(deltaQuery)
+				if scanErr == nil && len(deltaRows) > 0 &&
+					deltaRows[0].idx == anchorRow.idx &&
+					deltaRows[0].dataHash == anchorRow.dataHash &&
+					anchorPos+len(deltaRows) == rowCount {
+					merged := make([]decodedGenMetadataRow, 0, rowCount)
+					merged = append(merged, prev.rows[:anchorPos]...)
+					merged = append(merged, deltaRows...)
+					saveIncrementalGenState(dbPath, incrementalGenState{
+						maxIdx: merged[len(merged)-1].idx,
+						rows:   merged,
+					})
+					return merged, nil
+				}
+			}
+		}
+	}
+
+	fullQuery, err := db.Query("SELECT idx, data FROM gen_metadata ORDER BY idx ASC")
+	if err != nil {
+		return nil, err
+	}
+	allRows, err := scanGenMetadataQuery(fullQuery)
+	if err != nil {
+		return nil, err
+	}
+	if len(allRows) == rowCount && len(allRows) > 0 {
+		saveIncrementalGenState(dbPath, incrementalGenState{
+			maxIdx: allRows[len(allRows)-1].idx,
+			rows:   allRows,
+		})
+	} else {
+		incrementalGenMu.Lock()
+		delete(incrementalGenCache, dbPath)
+		incrementalGenMu.Unlock()
+	}
+	return allRows, nil
+}
+
+func saveIncrementalGenState(dbPath string, state incrementalGenState) {
+	incrementalGenMu.Lock()
+	defer incrementalGenMu.Unlock()
+	if _, exists := incrementalGenCache[dbPath]; !exists && len(incrementalGenCache) >= maxIncrementalGenCacheSize {
+		for k := range incrementalGenCache {
+			delete(incrementalGenCache, k)
+			break
+		}
+	}
+	incrementalGenCache[dbPath] = state
+}
+
+func clearIncrementalGenCache() {
+	incrementalGenMu.Lock()
+	clear(incrementalGenCache)
+	incrementalGenMu.Unlock()
 }
 
 // enrichConversationEntriesWithTranscript 当 SQLite 条目存在不完整记录时，

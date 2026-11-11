@@ -34,6 +34,7 @@ export function mapSessionItemToSummary(item: SessionItemWithSources): SessionSu
     title: item.title || `会话 (${item.id.slice(0, 8)})`,
     preview: '',
     stepCount: item.step_count || 0,
+    totalTokens: item.total_tokens || 0,
     sizeBytes: item.size_bytes || 0,
     updatedAtEpochMillis: item.updated_at_epoch_millis || Date.now(),
     workspacePath: item.workspace_path || '',
@@ -70,6 +71,7 @@ export function mapSessionItems(items: SessionItemWithSources[]): SessionSummary
     ]);
     byId.set(next.id, {
       ...previous,
+      totalTokens: Math.max(previous.totalTokens || 0, next.totalTokens || 0),
       sourceHosts: [...sources],
       sourceInferredHosts: [...sources].filter((host) => !confirmed.has(host)),
       sourceInferred: previous.sourceInferred || next.sourceInferred,
