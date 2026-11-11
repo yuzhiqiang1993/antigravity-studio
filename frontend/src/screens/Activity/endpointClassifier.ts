@@ -33,6 +33,8 @@ export type ContextCompressionState =
   | 'compressed'
   | 'compression_task'
   | 'title_generation'
+  | 'chapter_title'
+  | 'agent_monitoring'
   | 'terminal_classifier'
   | 'web_search';
 
@@ -91,10 +93,37 @@ export function parseCompressionState(value?: string | null): ContextCompression
     compressed: 'compressed',
     compression_task: 'compression_task',
     title_generation: 'title_generation',
+    chapter_title: 'chapter_title',
+    agent_monitoring: 'agent_monitoring',
     terminal_classifier: 'terminal_classifier',
     web_search: 'web_search',
   };
   return lookup[value.trim().toLowerCase()] ?? 'none';
+}
+
+/** 获取筛选器与活跃筛选条共用的任务/上下文状态展示名。 */
+export function buildCompressionFilterLabels(isEnglish = false): Record<string, string> {
+  return isEnglish
+    ? {
+        agent_monitoring: 'Safety Review',
+        compression_task: 'Context Compression',
+        title_generation: 'Session Title',
+        chapter_title: 'Chapter Title',
+        terminal_classifier: 'Terminal Interaction Check',
+        web_search: 'Web Search',
+        compressed: 'Compressed',
+        none: 'Normal Context',
+      }
+    : {
+        agent_monitoring: '安全审查',
+        compression_task: '上下文压缩',
+        title_generation: '会话标题生成',
+        chapter_title: '章节标题生成',
+        terminal_classifier: '终端交互检测',
+        web_search: '联网搜索',
+        compressed: '已压缩',
+        none: '无压缩',
+      };
 }
 
 interface EndpointText {
@@ -224,8 +253,10 @@ export function resolveActivityEndpoint(path: string, isEnglish = false): Activi
 
 /** 端点视觉分类（1:1 对齐 CMP `ActivityEndpointVisualCategory`）。 */
 export type ActivityEndpointVisualCategory =
+  | 'agent_monitoring'
   | 'compression_task'
   | 'title_generation'
+  | 'chapter_title'
   | 'terminal_classifier'
   | 'web_search'
   | 'command_exec'
@@ -245,13 +276,18 @@ export function resolveEndpointVisualCategory(log: {
   path?: string;
   compression_state?: string | null;
   tool_call_name?: string | null;
+  extra_metadata_json?: string | null;
 }): ActivityEndpointVisualCategory {
   const state = parseCompressionState(log.compression_state);
   switch (state) {
+    case 'agent_monitoring':
+      return 'agent_monitoring';
     case 'compression_task':
       return 'compression_task';
     case 'title_generation':
       return 'title_generation';
+    case 'chapter_title':
+      return 'chapter_title';
     case 'terminal_classifier':
       return 'terminal_classifier';
     case 'web_search':
@@ -293,15 +329,30 @@ export function resolveEndpointPhaseLabel(
     path?: string;
     compression_state?: string | null;
     tool_call_name?: string | null;
+    extra_metadata_json?: string | null;
   },
   isEnglish = false
 ): string {
   const state = parseCompressionState(log.compression_state);
+  if (state === 'agent_monitoring') {
+    let isSecondReview = false;
+    if (log.extra_metadata_json) {
+      try {
+        isSecondReview = JSON.parse(log.extra_metadata_json)?.is_second_review === true;
+      } catch {
+        // ignore invalid metadata
+      }
+    }
+    if (isSecondReview) return isEnglish ? 'Safety Re-review' : '安全复审';
+    return isEnglish ? 'Safety Review' : '安全审查';
+  }
   const stateLabel: Record<ContextCompressionState, { zh: string; en: string } | null> = {
     none: null,
     compressed: null,
+    agent_monitoring: { zh: '安全审查', en: 'Safety Review' },
     compression_task: { zh: '上下文压缩', en: 'Context Compression' },
-    title_generation: { zh: '会话标题生成', en: 'Session Title Generation' },
+    title_generation: { zh: '会话标题生成', en: 'Session Title' },
+    chapter_title: { zh: '章节标题生成', en: 'Chapter Title' },
     terminal_classifier: { zh: '终端交互检测', en: 'Terminal Interaction' },
     web_search: { zh: '联网搜索', en: 'Web Search' },
   };

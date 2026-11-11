@@ -57,24 +57,32 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		sessionID = ExtractSessionID(r, bodyBytes)
 	}
 
+	purpose := DetectRequestPurpose(bodyBytes, r.URL.Path, requestedModelID)
+	compressionState := purpose.CompressionState
+	checkpointIndex := purpose.CheckpointIndex
+	isAuxTask := IsAuxiliaryTask(compressionState) || isBackgroundNonAgentRequest(bodyBytes)
+
 	clientSource := DetectClientSource(r, sessionID)
-	isSubagent := DetectIsSubagent(r, sessionID, bodyBytes)
+	isMonitoring := compressionState == CompressionStateAgentMonitoring
+	isSubagent := !isMonitoring && DetectIsSubagent(r, sessionID, bodyBytes)
 	parentSessionID := ""
-	if sessionID != "" {
+	if sessionID != "" && !isMonitoring {
 		parentSessionID = s.resolveParentSessionID(sessionID)
 	}
-	if parentSessionID != "" {
+	if parentSessionID != "" && !isMonitoring {
 		isSubagent = true
+	}
+	if isSubagent {
+		if purpose.ParentSessionID == "" && parentSessionID != "" {
+			purpose.ParentSessionID = parentSessionID
+		}
+		if purpose.SubagentTask == "" {
+			purpose.SubagentTask = ExtractSubagentTask(bodyBytes)
+		}
 	}
 
 	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
 	hostAccount := s.findHostOrActiveAccount(incomingToken, clientSource)
-	compressionState := DetectContextCompressionState(bodyBytes)
-	var checkpointIndex *int
-	if compressionState == CompressionStateCompressed {
-		checkpointIndex = ExtractCheckpointIndex(bodyBytes)
-	}
-	isAuxTask := IsAuxiliaryTask(compressionState) || isBackgroundNonAgentRequest(bodyBytes)
 
 	if s.configStore != nil && !alreadyRewritten && !isAuxTask {
 		cfg := s.configStore.Get()
@@ -98,7 +106,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		IsSubagent:      isSubagent,
 		ParentSessionID: parentSessionID,
 		ClientSource:    clientSource,
-		IsAuxiliaryTask: IsAuxiliaryTask(compressionState),
+		IsAuxiliaryTask: isAuxTask,
 	}
 	if hostAccount != nil {
 		dCtx.HostAccountEmail = hostAccount.Profile.Email
@@ -214,7 +222,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 	// 在途半成品日志：请求一进入转发即刻落库，前端立即呈现 pending 行
 	// （1:1 对齐 CMP ActivityRecorder.startActivity）
-	s.recordPendingActivity(reqID, r.Method, r.URL.Path, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, false, compressionState, checkpointIndex, byokRoute)
+	s.recordPendingActivity(reqID, r.Method, r.URL.Path, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, false, compressionState, checkpointIndex, byokRoute, &purpose)
 
 	// 真实 BYOK 转发链路：解析路由 -> 组装上游请求 -> 流式/非流式回写
 	var statusCode int
@@ -266,7 +274,11 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		// Keep the executed upstream namespace. A canonical identity is not evidence
 		// that another provider's price applies; an unmatched upstream stays unpriced.
 		metaMap := s.activityUsageMetadata(attribution.UpstreamModelID, metrics, upstreamErrorSource == nil && statusCode < 400 && r.Context().Err() == nil, false)
+		ApplyPurposeToMetadata(metaMap, purpose)
 		if metrics != nil {
+			if metrics.OutputText != "" {
+				ExtractResponsePurpose(metrics.OutputText, purpose, metaMap)
+			}
 			if ctxTokens := int64(metrics.InputTokens) + int64(metrics.CacheReadTokens) + int64(metrics.CacheWriteTokens); ctxTokens > 0 {
 				if cb := BuildContextBreakdown(contextWeights, ctxTokens, ResolveModelContextWindow(modelID)); cb != nil {
 					metaMap["context_breakdown"] = cb

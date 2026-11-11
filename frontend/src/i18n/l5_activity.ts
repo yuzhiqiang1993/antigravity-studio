@@ -130,6 +130,24 @@ export const L5_ACTIVITY_ZH = {
   activityModelLatencyBestSingle: '仅 1 个模型有该指标数据',
   activityModelLatencyColCalls: '调用次数',
   activityModelLatencyCompletedOnly: '完成 $count',
+
+  // 精细化请求用途与动作摘要
+  activityEndpointAgentMonitoring: '安全审查',
+  activityEndpointAgentReview: '安全复审',
+  activityEndpointChapterTitle: '章节标题生成',
+  activityContextAgentMonitoringDesc: '工具安全审查 (后台护栏)',
+  activityContextAgentReviewDesc: '工具安全复审 (二级校验)',
+  activityContextChapterTitleDesc: '对话章节标题生成',
+  activityDetailPurposeSection: '调用用途与结果',
+  activityDetailPurposeType: '调用用途',
+  activityDetailTriggerReason: '触发原因',
+  activityDetailInspectTarget: '处理对象',
+  activityDetailVerdict: '判定结果',
+  activityDetailReasonDesc: '判定说明',
+  activityDetailGeneratedTitle: '生成结果',
+  activityDetailSearchQuery: '检索词',
+  activityDetailParentSession: '关联父会话',
+  activityDetailSubagentTask: '子代理任务',
 } as const;
 
 export const L5_ACTIVITY_EN = {
@@ -256,4 +274,22 @@ export const L5_ACTIVITY_EN = {
   activityModelLatencyBestSingle: 'Only one model has data',
   activityModelLatencyColCalls: 'Calls',
   activityModelLatencyCompletedOnly: '$count completed',
+
+  // Refined request purpose & action summary
+  activityEndpointAgentMonitoring: 'Safety Review',
+  activityEndpointAgentReview: 'Safety Re-review',
+  activityEndpointChapterTitle: 'Chapter Title',
+  activityContextAgentMonitoringDesc: 'Tool Safety Review (Background Guard)',
+  activityContextAgentReviewDesc: 'Tool Safety Re-review (Second Check)',
+  activityContextChapterTitleDesc: 'Conversation Chapter Title Generation',
+  activityDetailPurposeSection: 'Purpose & Result',
+  activityDetailPurposeType: 'Purpose',
+  activityDetailTriggerReason: 'Trigger Reason',
+  activityDetailInspectTarget: 'Target',
+  activityDetailVerdict: 'Verdict',
+  activityDetailReasonDesc: 'Rationale',
+  activityDetailGeneratedTitle: 'Generated Title',
+  activityDetailSearchQuery: 'Search Query',
+  activityDetailParentSession: 'Parent Session',
+  activityDetailSubagentTask: 'Subagent Task',
 } as const;

@@ -5,8 +5,13 @@ import {
   activityTimeParts, activityTokenLabel, activityTokenTooltip, activityTotalTokens,
   activityFirstOutputMs, activityGenerationTps, activityThroughputTps,
   activityAccountTooltip,
+  activityPurposeSummary, parseActivityPurposeDetail,
 } from '../src/screens/Activity/activityRow.ts';
-import { resolveActivityEndpoint } from '../src/screens/Activity/endpointClassifier.ts';
+import {
+  resolveActivityEndpoint,
+  resolveEndpointPhaseLabel,
+  buildCompressionFilterLabels,
+} from '../src/screens/Activity/endpointClassifier.ts';
 import { displayActivityEmail } from '../src/screens/Activity/displayPrivacy.ts';
 
 const log = (patch = {}) => ({
@@ -157,5 +162,85 @@ test('activityAccountTooltip formats relayed and direct dispatches 1:1 with over
   assert.match(privacyTip, /宿主账号: yuz\*\*\dem***@lab\.test/);
   assert.match(privacyTip, /承接账号: zhi\*\*\dem***@lab\.test/);
   assert.match(privacyTip, /选号原因: 按周额度刷新时间，分配给 zhi\*\*\dem***@lab\.test/);
+});
+
+test('activityPurposeSummary and parseActivityPurposeDetail format background task purposes cleanly', () => {
+  const monitoringLog = log({
+    compression_state: 'agent_monitoring',
+    extra_metadata_json: JSON.stringify({
+      purpose_subtype: 'agent_monitoring',
+      is_second_review: true,
+      pending_tool: 'run_command',
+      pending_target: 'git status',
+      step_number: 1,
+      severity: 0,
+    }),
+  });
+
+  const parsed = parseActivityPurposeDetail(monitoringLog);
+  assert.equal(parsed?.pendingTool, 'run_command');
+  assert.equal(parsed?.pendingTarget, 'git status');
+  assert.equal(parsed?.isSecondReview, true);
+  assert.equal(parsed?.stepNumber, 1);
+  assert.equal(parsed?.severity, 0);
+
+  const summaryZh = activityPurposeSummary(monitoringLog, false);
+  assert.equal(summaryZh, '复审 run_command (git status) · 步 #1 · 通过 (风险 0/10)');
+
+  const summaryEn = activityPurposeSummary(monitoringLog, true);
+  assert.equal(summaryEn, 'Re-review run_command (git status) · Step #1 · Passed (risk 0/10)');
+
+  const compressionLog = log({
+    compression_state: 'compression_task',
+    checkpoint_index: 3,
+    extra_metadata_json: JSON.stringify({
+      purpose_subtype: 'compression_task',
+      parent_session_id: '104f95d5-f086-4235-94f1-6b4f4b257c91',
+    }),
+  });
+  assert.equal(activityPurposeSummary(compressionLog, false), '压缩对话至检查点 #3 · 会话 104f95d5');
+  assert.equal(activityPurposeSummary(compressionLog, true), 'Compress to checkpoint #3 · Session 104f95d5');
+
+  const titleLog = log({
+    compression_state: 'title_generation',
+    extra_metadata_json: JSON.stringify({
+      purpose_subtype: 'conversation_title',
+      generated_title: '排查 gemini 3.5 调度',
+    }),
+  });
+  assert.equal(activityPurposeSummary(titleLog, false), '生成标题：排查 gemini 3.5 调度');
+  assert.equal(activityPurposeSummary(titleLog, true), 'Title: 排查 gemini 3.5 调度');
+});
+
+test('endpointClassifier recognizes agent_monitoring, second review, and chapter_title', () => {
+  const firstReview = {
+    compression_state: 'agent_monitoring',
+    extra_metadata_json: JSON.stringify({ is_second_review: false }),
+  };
+  assert.equal(resolveEndpointPhaseLabel(firstReview, false), '安全审查');
+  assert.equal(resolveEndpointPhaseLabel(firstReview, true), 'Safety Review');
+
+  const secondReview = {
+    compression_state: 'agent_monitoring',
+    extra_metadata_json: JSON.stringify({ is_second_review: true }),
+  };
+  assert.equal(resolveEndpointPhaseLabel(secondReview, false), '安全复审');
+  assert.equal(resolveEndpointPhaseLabel(secondReview, true), 'Safety Re-review');
+
+  const chapterTitle = {
+    compression_state: 'chapter_title',
+  };
+  assert.equal(resolveEndpointPhaseLabel(chapterTitle, false), '章节标题生成');
+  assert.equal(resolveEndpointPhaseLabel(chapterTitle, true), 'Chapter Title');
+
+  const zhFilters = buildCompressionFilterLabels(false);
+  assert.equal(zhFilters.agent_monitoring, '安全审查');
+  assert.equal(zhFilters.chapter_title, '章节标题生成');
+  assert.equal(zhFilters.compression_task, '上下文压缩');
+
+  const enFilters = buildCompressionFilterLabels(true);
+  assert.equal(enFilters.agent_monitoring, 'Safety Review');
+  assert.equal(enFilters.chapter_title, 'Chapter Title');
+  assert.equal(enFilters.compression_task, 'Context Compression');
 });
 

@@ -271,14 +271,22 @@ func extractRemotePort(remoteAddr string) int {
 	return port
 }
 
-var backgroundNonAgentRequestRegex = regexp.MustCompile(`(?i)["'](?:requestId|requestType)["']\s*:\s*["'](?:agent_monitoring|checkpoint|search)(?:[/"'])`)
+var backgroundNonAgentRequestRegex = regexp.MustCompile(`(?i)["'](?:requestId|requestType)["']\s*:\s*["'](?:agent_monitoring|checkpoint|web_search|search)(?:[/"'])`)
 
 func isBackgroundNonAgentRequest(rawBody []byte) bool {
 	if len(rawBody) == 0 {
 		return false
 	}
-	limit := min(len(rawBody), 16384)
-	return backgroundNonAgentRequestRegex.Match(rawBody[:limit])
+	if backgroundNonAgentRequestRegex.Match(rawBody[:min(len(rawBody), 16384)]) {
+		return true
+	}
+	if len(rawBody) > 16384 {
+		tailStart := max(16384, len(rawBody)-4096)
+		if backgroundNonAgentRequestRegex.Match(rawBody[tailStart:]) {
+			return true
+		}
+	}
+	return false
 }
 
 // DetectIsSubagent 判定请求是否属于子代理（Subagent）会话。
@@ -325,9 +333,9 @@ func DetectIsSubagent(r *http.Request, sessionID string, bodyBytes []byte) bool 
 			return true
 		}
 
-		// 宿主后台安全监控（agent_monitoring）、上下文压缩（checkpoint）与联网搜索（search）
+		// 宿主后台安全监控（agent_monitoring）、上下文压缩（checkpoint）与联网搜索（web_search/search）
 		// 可能在被审查/压缩的正文里携带子代理对话片段，绝不能因此误判为子代理会话。
-		if backgroundNonAgentRequestRegex.MatchString(snippet) {
+		if isBackgroundNonAgentRequest(bodyBytes) {
 			return false
 		}
 
@@ -456,7 +464,8 @@ func IsAiChatOrCompletionPath(path string, hasExplicitModel bool) bool {
 
 var (
 	// 对齐 CMP ContextCompressionDetector 正则体系
-	requestIdSessionRegex   = regexp.MustCompile(`["']requestId["']\s*:\s*["'](?:agent|checkpoint|chat)/([0-9a-fA-F\-]{36})`)
+	// 注意 checkpoint/<UUID>（2 段）是一次性标题生成任务 ID，并非真实会话 ID；仅 5 段式 checkpoint/<session>/<ts>/... 的首段 UUID 为父会话 ID。
+	requestIdSessionRegex   = regexp.MustCompile(`["']requestId["']\s*:\s*["'](?:(?:agent|chat)/([0-9a-fA-F\-]{36})|checkpoint/([0-9a-fA-F\-]{36})/)`)
 	sessionIdJsonRegex      = regexp.MustCompile(`["'](?:conversationId|sessionId|session_id)["']\s*:\s*["']([0-9a-fA-F\-]{36}|[^"']+)["']`)
 	conversationPromptRegex = regexp.MustCompile(`Conversation ID:\s*([0-9a-fA-F\-]{36})`)
 )
@@ -506,9 +515,15 @@ func ExtractSessionID(r *http.Request, bodyBytes []byte) string {
 			snippet = string(bodyBytes[:headLimit]) + "\n" + string(bodyBytes[len(bodyBytes)-tailLimit:])
 		}
 
-		// 1. CMP 最优先：从 agent/checkpoint/chat 的 requestId 中提取 36 位会话 UUID
-		if m := requestIdSessionRegex.FindStringSubmatch(snippet); len(m) >= 2 && strings.TrimSpace(m[1]) != "" {
-			return strings.TrimSpace(m[1])
+		// 1. CMP 最优先：从 agent/chat/5段checkpoint 的 requestId 中提取 36 位会话 UUID
+		if m := requestIdSessionRegex.FindStringSubmatch(snippet); len(m) >= 3 {
+			sid := strings.TrimSpace(m[1])
+			if sid == "" {
+				sid = strings.TrimSpace(m[2])
+			}
+			if sid != "" {
+				return sid
+			}
 		}
 		// 2. 字段名直取（忽略官方空串 FNV-1a 64 位占位哈希 -3750763034362895579，避免掩盖真实 Conversation ID）
 		for _, m := range sessionIdJsonRegex.FindAllStringSubmatch(snippet, 4) {

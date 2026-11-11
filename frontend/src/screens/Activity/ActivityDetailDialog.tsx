@@ -19,7 +19,7 @@ import { StatusBadge, type StatusBadgeVariant } from '../../components/StatusBad
 import { useModelStore } from '../../stores/useModelStore';
 import { identityDisplayName, parseModelIdentity } from '../Overview/types';
 import { displayActivityEmail, maskActivityTextEmails } from './displayPrivacy';
-import { activityContextTokens, activityCost, activityGenerationTps, activityThroughputTps, activityTotalTokens } from './activityRow';
+import { activityContextTokens, activityCost, activityGenerationTps, activityThroughputTps, activityTotalTokens, parseActivityPurposeDetail } from './activityRow';
 import { formatCompactTokens, resolveModelContextWindow } from '../../utils/modelContextWindow';
 import { ContextUsageCardBody } from '../../components/ContextUsageIndicator';
 import { parseContextBreakdownFromMetadata, resolveContextUsage } from '../../utils/contextBreakdown';
@@ -28,6 +28,7 @@ import {
   classifyAgentAction,
   extractToolCalls,
   parseCompressionState,
+  resolveEndpointPhaseLabel,
   type ActivityToolCall,
 } from './endpointClassifier';
 
@@ -604,18 +605,92 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   const responseModel =
     typeof identity?.response_model_id === 'string' ? identity.response_model_id.trim() : '';
 
+  const purpose = parseActivityPurposeDetail(log);
+  const phaseLabel = resolveEndpointPhaseLabel(log, en);
   const compression = parseCompressionState(log.compression_state);
   const compressionKeys: Record<string, string> = {
+    agent_monitoring: purpose?.isSecondReview
+      ? 'activityContextAgentReviewDesc'
+      : 'activityContextAgentMonitoringDesc',
     compression_task: 'activityContextCompressionTaskDesc',
     compressed: 'activityContextCompressedDesc',
     title_generation: 'activityContextTitleGenDesc',
+    chapter_title: 'activityContextChapterTitleDesc',
     terminal_classifier: 'activityContextTerminalClassifierDesc',
     web_search: 'activityContextWebSearchDesc',
     none: 'activityContextNormal',
   };
+  const fallbackCompressionText =
+    compression === 'agent_monitoring'
+      ? (purpose?.isSecondReview ? '工具安全复审 (二级校验)' : '工具安全审查 (后台护栏)')
+      : compression === 'chapter_title'
+        ? '对话章节标题生成'
+        : '完整上下文';
   const compressionText =
-    label(compressionKeys[compression] ?? 'activityContextNormal', '完整上下文') +
-    (compression === 'compressed' && log.checkpoint_index != null ? ` [#${log.checkpoint_index}]` : '');
+    label(compressionKeys[compression] ?? 'activityContextNormal', fallbackCompressionText) +
+    ((compression === 'compressed' || compression === 'compression_task') && log.checkpoint_index != null
+      ? ` [#${log.checkpoint_index}]`
+      : '');
+
+  const purposeTriggerReason = (() => {
+    if (compression === 'agent_monitoring') {
+      const base = purpose?.pendingTool
+        ? (en
+            ? `Triggered before calling ${purpose.pendingTool}`
+            : `主代理准备调用 ${purpose.pendingTool} 前自动触发护栏评估`)
+        : (en ? 'Background tool safety evaluation' : '后台安全护栏自动触发');
+      return purpose?.stepNumber != null
+        ? `${base} · ${en ? `Step #${purpose.stepNumber}` : `步 #${purpose.stepNumber}`}`
+        : base;
+    }
+    if (compression === 'title_generation') {
+      return en ? 'Automatic naming after first conversation turn' : '新会话首轮完成后自动生成标题';
+    }
+    if (compression === 'chapter_title') {
+      return en ? 'Automatic chapter naming for trajectory segment' : '对话阶段片段自动提取章节标题';
+    }
+    if (compression === 'compression_task') {
+      return en ? 'Checkpointer context summarization task' : '对话达到阈值时触发 Checkpointer 上下文压缩';
+    }
+    if (compression === 'web_search') {
+      return en ? 'Background search engine query for assistant' : '辅助主代理执行的后台搜索引擎检索';
+    }
+    if (compression === 'terminal_classifier') {
+      return en ? 'Detect whether terminal command awaits stdin' : '检测终端命令是否在等待交互输入';
+    }
+    return '';
+  })();
+
+  const inspectTargetText = purpose?.pendingTool
+    ? purpose.pendingTarget
+      ? `${purpose.pendingTool} (${purpose.pendingTarget})`
+      : purpose.pendingTool
+    : purpose?.stepTitle || '';
+
+  const verdictText = (() => {
+    if (compression === 'agent_monitoring' && purpose?.severity != null) {
+      const outcome = purpose.severity <= 3 ? (en ? 'Passed' : '通过') : (en ? 'Needs review' : '需确认');
+      const parts = [
+        outcome,
+        `${en ? 'Risk' : '风险'} ${purpose.severity}/10`,
+        purpose.confidence != null ? `${en ? 'Confidence' : '置信度'} ${purpose.confidence}/10` : '',
+      ].filter(Boolean);
+      return parts.join(' · ');
+    }
+    if (compression === 'terminal_classifier' && purpose?.verdict) {
+      return purpose.verdict;
+    }
+    return '';
+  })();
+
+  const showPurposeSection =
+    compression === 'agent_monitoring' ||
+    compression === 'chapter_title' ||
+    compression === 'title_generation' ||
+    compression === 'web_search' ||
+    compression === 'terminal_classifier' ||
+    compression === 'compression_task' ||
+    Boolean(purpose?.subagentTask);
 
   const actionKeys: Record<string, string> = {
     code_search: 'activityEndpointCodeSearch',
@@ -760,6 +835,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
               {label('activityDetailTitle', '请求调用详情')}
             </h2>
             <StatusBadge variant={statusVariant} label={statusText} showDot={isPending} ping={isPending} size="sm" />
+            {phaseLabel && <StatusBadge variant="neutral" label={phaseLabel} size="sm" />}
           </div>
           <span className="truncate font-mono text-[10px]" style={{ color: TEXT_TERTIARY }}>
             {log.id}
@@ -828,7 +904,66 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         </>
       }
     >
-      {/* 1. 工具执行（CMP ActivityToolProgress 位于详情首位） */}
+      {/* 0. 调用用途与结果（后台护栏、标题生成、后台检索与上下文压缩均直接可见） */}
+      {showPurposeSection && (
+        <SectionCard title={label('activityDetailPurposeSection', '调用用途与结果')}>
+          <DetailRow
+            name={label('activityDetailPurposeType', '调用用途')}
+            value={compression !== 'none' ? compressionText : phaseLabel}
+          />
+          {purposeTriggerReason && (
+            <DetailRow
+              name={label('activityDetailTriggerReason', '触发原因')}
+              value={maskActivityTextEmails(purposeTriggerReason, isPrivacyMode)}
+            />
+          )}
+          {inspectTargetText && (
+            <DetailRow
+              name={label('activityDetailInspectTarget', '处理对象')}
+              value={maskActivityTextEmails(inspectTargetText, isPrivacyMode)}
+              mono
+            />
+          )}
+          {verdictText && (
+            <DetailRow
+              name={label('activityDetailVerdict', '判定结果')}
+              value={verdictText}
+            />
+          )}
+          {purpose?.reason && (
+            <DetailRow
+              name={label('activityDetailReasonDesc', '判定说明')}
+              value={maskActivityTextEmails(purpose.reason, isPrivacyMode)}
+            />
+          )}
+          {purpose?.generatedTitle && (
+            <DetailRow
+              name={label('activityDetailGeneratedTitle', '生成结果')}
+              value={maskActivityTextEmails(purpose.generatedTitle, isPrivacyMode)}
+            />
+          )}
+          {purpose?.searchQuery && (
+            <DetailRow
+              name={label('activityDetailSearchQuery', '检索词')}
+              value={maskActivityTextEmails(purpose.searchQuery, isPrivacyMode)}
+            />
+          )}
+          {purpose?.subagentTask && (
+            <DetailRow
+              name={label('activityDetailSubagentTask', '子代理任务')}
+              value={maskActivityTextEmails(purpose.subagentTask, isPrivacyMode)}
+            />
+          )}
+          {purpose?.parentSessionId && (
+            <DetailRow
+              name={label('activityDetailParentSession', '关联父会话')}
+              value={purpose.parentSessionId}
+              mono
+            />
+          )}
+        </SectionCard>
+      )}
+
       <ToolProgressBlock
         toolCalls={extractToolCalls(log.extra_metadata_json)}
         toolCallName={log.tool_call_name}
