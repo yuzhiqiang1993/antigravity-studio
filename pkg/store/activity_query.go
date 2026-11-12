@@ -282,11 +282,11 @@ var routeSearchGroups = []searchGroup{
 
 var actionSearchGroups = []searchGroup{
 	{terms: []string{"代码检索", "代码搜索", "search", "grep"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('grep_search', 'find_by_name', 'list_dir')"}},
-	{terms: []string{"文件阅读", "查看文件", "view", "read"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('view_file', 'read_resource')"}},
-	{terms: []string{"代码编辑", "修改代码", "edit", "write"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('replace_file_content', 'write_to_file')"}},
+	{terms: []string{"文件阅读", "查看文件", "读取文件", "view", "read"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('view_file', 'read_resource', 'read_file')"}},
+	{terms: []string{"代码编辑", "修改代码", "创建文件", "edit", "write"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('replace_file_content', 'write_to_file', 'edit_file', 'write_file')"}},
 	{terms: []string{"命令执行", "终端命令", "command", "run"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('run_command', 'manage_task')"}},
 	{terms: []string{"联网检索", "web"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('search_web', 'read_url_content')"}},
-	{terms: []string{"委派代理", "子代理", "subagent"}, clauses: []string{"is_subagent = 1 OR lower(coalesce(tool_call_name, '')) IN ('invoke_subagent', 'manage_subagents', 'send_message', 'define_subagent')"}},
+	{terms: []string{"委派代理", "子代理", "多代理", "蜂群", "subagent", "swarm"}, clauses: []string{"is_subagent = 1 OR lower(coalesce(tool_call_name, '')) IN ('invoke_subagent', 'manage_subagents', 'send_message', 'define_subagent', 'swarm', 'read_board', 'post_message', 'swarm_wait')"}},
 }
 
 // semanticSearchClauses 匹配方向与 CMP 一致：展示名/别名包含查询词即命中。

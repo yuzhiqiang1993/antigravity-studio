@@ -22,8 +22,8 @@ func ExtractToolDigest(toolName string, args map[string]any) model.ActivityToolC
 	var target string
 	switch cleanName {
 
-	case "replace_file_content", "write_to_file", "edit_file":
-		filePath := firstNonEmptyString(args, "TargetFile", "target_file", "file_path", "path", "file")
+	case "replace_file_content", "write_to_file", "edit_file", "write_file":
+		filePath := firstNonEmptyString(args, "TargetFile", "target_file", "file_path", "path", "file", "Path")
 		if filePath != "" {
 			target = extractFileName(filePath)
 		}

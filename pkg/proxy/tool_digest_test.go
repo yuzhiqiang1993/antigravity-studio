@@ -30,6 +30,26 @@ func TestExtractToolDigest(t *testing.T) {
 		}
 	})
 
+	t.Run("edit_file with Path", func(t *testing.T) {
+		args := map[string]any{
+			"Path": "/Users/fixture/workspace/antigravity-studio-core/frontend/src/ActivityStreamRow.tsx",
+		}
+		tc := ExtractToolDigest("edit_file", args)
+		if tc.Target != "ActivityStreamRow.tsx" {
+			t.Errorf("expected target 'ActivityStreamRow.tsx', got '%s'", tc.Target)
+		}
+	})
+
+	t.Run("write_file with Path", func(t *testing.T) {
+		args := map[string]any{
+			"Path": "/Users/fixture/workspace/antigravity-studio-core/pkg/service/session_titles.go",
+		}
+		tc := ExtractToolDigest("write_file", args)
+		if tc.Target != "session_titles.go" {
+			t.Errorf("expected target 'session_titles.go', got '%s'", tc.Target)
+		}
+	})
+
 	t.Run("view_file with lines", func(t *testing.T) {
 		args := map[string]any{
 			"AbsolutePath": "/Users/fixture/workspace/ActivityDetail.kt",

@@ -62,9 +62,12 @@ const TOOL_ACTION_MAP: Record<string, AgentActionType> = {
   find_by_name: 'code_search',
   list_dir: 'code_search',
   view_file: 'file_read',
+  read_file: 'file_read',
   read_resource: 'file_read',
   replace_file_content: 'code_edit',
+  edit_file: 'code_edit',
   write_to_file: 'code_edit',
+  write_file: 'code_edit',
   run_command: 'command_exec',
   manage_task: 'command_exec',
   search_web: 'web_search',
@@ -73,6 +76,10 @@ const TOOL_ACTION_MAP: Record<string, AgentActionType> = {
   manage_subagents: 'subagent',
   send_message: 'subagent',
   define_subagent: 'subagent',
+  swarm: 'subagent',
+  read_board: 'subagent',
+  post_message: 'subagent',
+  swarm_wait: 'subagent',
 };
 
 /**
@@ -362,9 +369,9 @@ export function resolveEndpointPhaseLabel(
   const actionType = classifyAgentAction(log.tool_call_name);
   const actionLabel: Record<AgentActionType, { zh: string; en: string }> = {
     chat_response: { zh: '会话回复', en: 'Chat Response' },
-    code_search: { zh: '搜索代码', en: 'Code Search' },
-    file_read: { zh: '查看文件', en: 'File Read' },
-    code_edit: { zh: '修改代码', en: 'Code Edit' },
+    code_search: { zh: '检索文件', en: 'File Search' },
+    file_read: { zh: '读取文件', en: 'Read File' },
+    code_edit: { zh: '修改文件', en: 'Edit File' },
     command_exec: { zh: '执行命令', en: 'Command Exec' },
     web_search: { zh: '网页搜索', en: 'Web Search' },
     subagent: { zh: '子代理', en: 'Subagent' },

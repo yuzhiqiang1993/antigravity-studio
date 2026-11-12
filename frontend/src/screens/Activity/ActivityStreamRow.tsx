@@ -83,6 +83,7 @@ export interface ActivityStreamRowItem {
 
   phaseLabel: string;
   visualCategory: ActivityEndpointVisualCategory;
+  actionTarget?: string | null;
   retryCount: number;
   sessionStep?: number | null;
   checkpointIndex?: number | null;
@@ -246,6 +247,27 @@ function compactDuration(ms: number): string {
   return activityDuration(ms).replace(' s', 's').replace(' ms', 'ms');
 }
 
+/** 提取动作的操作目标（如读写的文件名、审查的目标命令等） */
+export function extractActionTarget(log?: { extra_metadata_json?: string | null; tool_call_name?: string | null } | null): string | null {
+  if (!log?.extra_metadata_json) return null;
+  try {
+    const meta = JSON.parse(log.extra_metadata_json);
+    if (Array.isArray(meta?.tool_calls) && meta.tool_calls.length > 0) {
+      for (const tc of meta.tool_calls) {
+        if (tc && typeof tc.target === 'string' && tc.target.trim()) {
+          return tc.target.trim();
+        }
+      }
+    }
+    if (typeof meta?.pending_target === 'string' && meta.pending_target.trim()) {
+      return meta.pending_target.trim();
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 export function buildStreamRowFromActivityLog(params: {
   log: ActivityLog;
   en: boolean;
@@ -326,6 +348,7 @@ export function buildStreamRowFromActivityLog(params: {
 
     phaseLabel,
     visualCategory,
+    actionTarget: extractActionTarget(log),
     retryCount: log.retry_count || 0,
     sessionStep: purposeDetail?.stepNumber ?? null,
     checkpointIndex: log.checkpoint_index,
@@ -490,6 +513,7 @@ export function buildStreamRowFromTickerDispatch(params: {
 
     phaseLabel,
     visualCategory,
+    actionTarget: extractActionTarget(rawLog),
     retryCount: rawLog?.retry_count || 0,
     sessionStep: purposeDetail?.stepNumber ?? null,
     checkpointIndex: rawLog?.checkpoint_index,
@@ -833,6 +857,7 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
               <EndpointBadge
                 label={item.phaseLabel}
                 category={item.visualCategory}
+                target={item.actionTarget}
                 retryCount={item.retryCount}
                 retryLabel={`${en ? 'Retry' : '重试'} ${item.retryCount}`}
               />

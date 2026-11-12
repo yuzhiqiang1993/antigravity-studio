@@ -488,7 +488,9 @@ async function main() {
   check('ep cs task', ep.parseCompressionState('compression_task'), 'compression_task');
   check('ep cs unknown', ep.parseCompressionState('bogus'), 'none');
   check('ep phase compression', ep.resolveEndpointPhaseLabel({ path: '/x', compression_state: 'compression_task' }), '上下文压缩');
-  check('ep phase tool edit', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'replace_file_content' }), '修改代码');
+  check('ep phase tool edit', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'replace_file_content' }), '修改文件');
+  check('ep phase tool edit_file', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'edit_file' }), '修改文件');
+  check('ep phase tool read_file', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'read_file' }), '读取文件');
   check('ep phase chat', ep.resolveEndpointPhaseLabel({ path: '/v1/chat/completions' }), '会话回复');
   check('ep compression wins',
     ep.resolveEndpointPhaseLabel({ path: '/x', compression_state: 'web_search', tool_call_name: 'replace_file_content' }), '联网搜索');

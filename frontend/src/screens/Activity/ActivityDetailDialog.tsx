@@ -321,11 +321,11 @@ const ToolProgressBlock: React.FC<{
           action === 'command_exec'
             ? label('activityEndpointCommandExec', '执行命令')
             : action === 'code_edit'
-              ? label('activityEndpointCodeEdit', '修改代码')
+              ? label('activityEndpointCodeEdit', '修改文件')
               : action === 'file_read'
-                ? label('activityEndpointFileRead', '查看文件')
+                ? label('activityEndpointFileRead', '读取文件')
                 : action === 'code_search'
-                  ? label('activityEndpointCodeSearch', '搜索代码')
+                  ? label('activityEndpointCodeSearch', '检索文件')
                   : action === 'web_search'
                     ? label('activityEndpointWebSearchTool', '网页搜索')
                     : action === 'subagent'
