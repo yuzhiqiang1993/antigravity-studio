@@ -117,6 +117,17 @@ export function activityContextTokens(log: ActivityTokenFields): number | null {
   return sum > 0 ? sum : null;
 }
 
+/** 提示词缓存命中率百分比（0~100），无缓存读取时返回 null */
+export function activityCacheHitPercent(log: ActivityTokenFields): number | null {
+  const read = log.cache_read_tokens;
+  if (read == null || read <= 0) return null;
+  const input = log.input_tokens ?? 0;
+  const write = log.cache_write_tokens ?? 0;
+  const denom = input + read + write;
+  if (denom <= 0) return null;
+  return Math.max(0, Math.min(100, (read / denom) * 100));
+}
+
 export function activityTokenLabel(total: number): string {
   return total < 1000 ? String(total) : `${Math.round(total / 100) / 10}k`;
 }

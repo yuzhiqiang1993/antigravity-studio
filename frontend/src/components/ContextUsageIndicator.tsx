@@ -240,6 +240,8 @@ export interface ContextUsageIndicatorProps {
   breakdown?: ContextBreakdown | null;
   /** 尺寸：xs (14px 表格行内), sm (18px 紧凑卡片), md (22px 默认) */
   size?: 'xs' | 'sm' | 'md';
+  /** 是否隐藏左侧圆环，仅保留右侧自定义进度条/文本等 children 内容 */
+  hideRing?: boolean;
   /** 可选附带标签（如 "Ctx 169.4k"），点击整块区域皆可展开面板 */
   children?: React.ReactNode;
   className?: string;
@@ -253,6 +255,7 @@ export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
   contextLimit,
   breakdown,
   size = 'sm',
+  hideRing = false,
   children,
   className = '',
 }) => {
@@ -373,36 +376,38 @@ export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
               : 'p-1 hover:bg-neutral-100 dark:hover:bg-neutral-800/80'
           } ${open ? 'bg-neutral-100 dark:bg-neutral-800/90' : ''} ${className}`}
         >
-          <svg
-            width={svgDim}
-            height={svgDim}
-            viewBox="0 0 24 24"
-            className="shrink-0 overflow-visible"
-            aria-hidden="true"
-          >
-            <circle
-              cx="12"
-              cy="12"
-              r={radius}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={strokeWidth}
-              className="text-neutral-200 dark:text-neutral-700"
-            />
-            <circle
-              cx="12"
-              cy="12"
-              r={radius}
-              fill="none"
-              stroke={ringStroke}
-              strokeWidth={strokeWidth}
-              strokeDasharray={circumference}
-              strokeDashoffset={dashOffset}
-              strokeLinecap="round"
-              transform="rotate(-90 12 12)"
-              className="transition-[stroke-dashoffset,stroke] duration-300"
-            />
-          </svg>
+          {!hideRing && (
+            <svg
+              width={svgDim}
+              height={svgDim}
+              viewBox="0 0 24 24"
+              className="shrink-0 overflow-visible"
+              aria-hidden="true"
+            >
+              <circle
+                cx="12"
+                cy="12"
+                r={radius}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={strokeWidth}
+                className="text-neutral-200 dark:text-neutral-700"
+              />
+              <circle
+                cx="12"
+                cy="12"
+                r={radius}
+                fill="none"
+                stroke={ringStroke}
+                strokeWidth={strokeWidth}
+                strokeDasharray={circumference}
+                strokeDashoffset={dashOffset}
+                strokeLinecap="round"
+                transform="rotate(-90 12 12)"
+                className="transition-[stroke-dashoffset,stroke] duration-300"
+              />
+            </svg>
+          )}
           {children}
         </button>
       </StudioTooltip>

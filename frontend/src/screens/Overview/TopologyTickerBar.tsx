@@ -15,40 +15,19 @@ import { useTranslation } from '../../i18n';
 import { formatDuration, formatTokens } from '../../utils/format';
 import { readableModelName } from '../../utils/modelDisplayName';
 import { useModelStore } from '../../stores/useModelStore';
+import { useSessionStore } from '../../stores/useSessionStore';
 import { ContextUsageIndicator } from '../../components/ContextUsageIndicator';
 import { resolveModelContextProfile } from '../../utils/modelContextWindow';
+import { copyTextToClipboard } from '../../utils/clipboard';
+import { notify } from '../../stores/useNotificationStore';
+import {
+  ActivityStreamRow,
+  buildStreamRowFromTickerDispatch,
+  type ActivityStreamLabels,
+} from '../Activity/ActivityStreamRow';
 
 // CMP 对齐：66dp 双行（首行来源与状态，次行策略与遥测）。
 export const TOPOLOGY_TICKER_HEIGHT = 66;
-
-/**
- * 精简调度理由摘要，去除与账号链路重复的归属尾缀，仅在宽容器中作为决策依据补充展示。
- */
-function extractConciseDispatchReason(
-  reason: string,
-  isPending: boolean,
-  statusTone: 'pending' | 'success' | 'error' | 'neutral',
-): string {
-  const trimmed = reason.trim();
-  if (!trimmed || isPending) return '';
-  let text = trimmed
-    .replace(/\s*·\s*(?:账号未记录|服务商未记录|Account unconfirmed|Serving account not recorded|Provider not recorded)$/i, '')
-    .replace(/\s*·\s*(?:账号|服务商|Account|Provider)\s+.+$/i, '')
-    .trim();
-  if (statusTone === 'error' || statusTone === 'neutral') {
-    return text;
-  }
-  text = text
-    .replace(/^Assigned to\s+\S+\s+by\s+/i, '')
-    .replace(/[，,]\s*分配给\s+.+$/i, '')
-    .replace(/\s*分配给\s+.+$/i, '')
-    .replace(/[：:]\s*.+$/, '')
-    .trim();
-  if (!text || /^(?:由账号|Serving account)/i.test(text) || /^Assigned to\s+/i.test(text)) {
-    return '';
-  }
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
 
 export interface TopologyTickerBarProps {
   activeSessions?: TopologySession[];
@@ -104,12 +83,31 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
   const en = language === 'en-US';
   const config = useModelStore((state) => state.config);
   const officialCatalog = useModelStore((state) => state.officialCatalog);
+  const storeSessions = useSessionStore((state) => state.sessions);
   const [isHovered, setIsHovered] = useState(false);
   const [isTableExpanded, setIsTableExpanded] = useState(true);
   const [filterMode, setFilterMode] = useState<string>('all');
   const [inspectingLog, setInspectingLog] = useState<ActivityLog | null>(null);
   const [inspectingPayload, setInspectingPayload] = useState<ActivityPayload | null>(null);
   const [loadingPayload, setLoadingPayload] = useState(false);
+  const [copiedSessionId, setCopiedSessionId] = useState<string | null>(null);
+
+  const streamLabels = useMemo<ActivityStreamLabels>(() => ({
+    pending: en ? 'Pending' : '进行中',
+    thirdPartyService: s.topologyTickerThirdPartyService,
+    subagent: s.dispatchTableSubagentBadge,
+    subagentTitle: en ? 'Subagent session' : '子代理会话',
+  }), [en, s]);
+
+  const handleCopySessionId = useCallback((text: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    void copyTextToClipboard(text).then((ok) => {
+      if (!ok) return;
+      setCopiedSessionId(text);
+      notify.success((s as any).commonCopied || (en ? 'Copied to clipboard' : '已复制到剪贴板'));
+      setTimeout(() => setCopiedSessionId((cur) => (cur === text ? null : cur)), 1500);
+    }).catch(() => notify.error(en ? 'Copy failed' : '复制失败'));
+  }, [en, s]);
 
   const tableContentRef = useRef<HTMLDivElement | null>(null);
   const tableArrowIconRef = useRef<HTMLSpanElement | null>(null);
@@ -125,6 +123,24 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
     }
     return map;
   }, [recentLogs]);
+
+  const sessionTitleMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const sess of storeSessions) {
+      if (sess.id && sess.title?.trim()) map.set(sess.id, sess.title.trim());
+    }
+    for (const log of recentLogs) {
+      const sid = log.session_id?.trim();
+      const title = log.session_title?.trim();
+      if (sid && title) map.set(sid, title);
+    }
+    for (const sess of activeSessions) {
+      const sid = sess.sessionId?.trim();
+      const title = sess.sessionTitle?.trim();
+      if (sid && title && !map.has(sid)) map.set(sid, title);
+    }
+    return map;
+  }, [storeSessions, recentLogs, activeSessions]);
 
   const handleInspectLog = useCallback(async (logId: string) => {
     const log = logMap.get(logId);
@@ -628,331 +644,31 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
 
           {/* 表格内容区域（采用三区容器查询响应式流转行：宽屏展示完整链路与理由，窄屏自动让位关键标识） */}
           <div ref={tableContentRef} className="@container">
-            {/* 三区对齐表头：左侧时间轨道 · 中间流转主链 · 右侧遥测与耗时锚点 */}
-            <div className="flex items-center justify-between gap-4 py-2 px-3 text-xs font-bold text-[var(--studio-text-secondary)] border-b border-[var(--md-sys-color-outline-variant)] tracking-wide">
-              <div className="flex items-center gap-4 min-w-0 flex-1">
-                <span className="w-[74px] shrink-0">{s.dispatchTableColTime || '时间'}</span>
-                <span className="min-w-0 truncate">
-                  {en ? 'Source, Model & Routing Decision' : '来源 · 请求模型与调度决策'}
-                </span>
-              </div>
-              <div className="flex items-center gap-4 @[960px]:gap-5 shrink-0">
-                <span className="hidden @[780px]:block text-right w-[144px] @[1020px]:w-[172px]">
-                  {en ? 'In / Out · Cache' : '输入输出 / 缓存'}
-                </span>
-                <span className="text-right min-w-[104px] @[780px]:w-[108px] @[1020px]:w-[116px]">
-                  {en ? 'Context / TPS' : '上下文 / 速率'}
-                </span>
-                <span className="text-right w-[88px] shrink-0">
-                  {s.dispatchTableColDuration || '耗时与状态'}
-                </span>
-              </div>
-            </div>
-
             {displayDispatches.length > 0 ? (
               <div ref={tableBodyRef} className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_40%,transparent)]">
-              {displayDispatches.map((dispatch) => {
-                const accountDisplay = dispatch.official ? dispatch.account : (dispatch.provider || '--');
-                const modelDisplay = readableModelName(
-                  dispatch.requestedModel || dispatch.runtimeModel,
-                  dispatch.official && dispatch.requestedModel ? dispatch.requestedModel : dispatch.displayModel,
-                  config,
-                );
-                const rowUpstreamModel = (dispatch.responseModel || dispatch.upstreamModel || '').replace(/^models\//i, '').trim();
-                const isUpstreamDifferent = Boolean(
-                  rowUpstreamModel && rowUpstreamModel.toLowerCase() !== modelDisplay.replace(/^models\//i, '').toLowerCase()
-                );
-                const rowModelTooltip = [
-                  `${en ? 'Requested model' : '请求模型'}: ${dispatch.requestedModel || modelDisplay}`,
-                  dispatch.runtimeModel && `${en ? 'Configured mapping' : '配置映射'}: ${dispatch.runtimeModel}`,
-                  dispatch.upstreamModel && `${en ? 'Sent upstream' : '实际发往'}: ${dispatch.upstreamModel}`,
-                  dispatch.responseModel && `${en ? 'Reported upstream' : '实际响应'}: ${dispatch.responseModel}`,
-                ].filter(Boolean).join('\n');
-
-                const hasDifferentHost = Boolean(dispatch.hostAccount && dispatch.account && dispatch.hostAccount !== dispatch.account);
-                const rowAccountTooltip = hasDifferentHost
-                  ? [
-                      en ? '【Relayed Dispatch】' : '【代跑调度】',
-                      `${en ? 'Host Account' : '宿主账号'}: ${dispatch.hostAccount}`,
-                      `${en ? 'Serving Account' : '承接账号'}: ${accountDisplay}`,
-                      dispatch.strategyLabel && `${en ? 'Strategy' : '调度策略'}: ${dispatch.strategyLabel}`,
-                      dispatch.reason && `${en ? 'Reason' : '选号原因'}: ${dispatch.reason}`,
-                    ].filter(Boolean).join('\n')
-                  : [
-                      `${en ? 'Serving Account' : '承接账号'}: ${accountDisplay}`,
-                      dispatch.strategyLabel && `${en ? 'Strategy' : '调度策略'}: ${dispatch.strategyLabel}`,
-                      dispatch.reason && dispatch.reason !== dispatch.strategyLabel && `${en ? 'Reason' : '选号原因'}: ${dispatch.reason}`,
-                    ].filter(Boolean).join('\n');
-
-                const strategyDisplay = dispatch.official ? dispatch.strategyLabel : s.topologyTickerThirdPartyService;
-                const duration = dispatch.durationMs;
-                const conciseReason = extractConciseDispatchReason(dispatch.reason, dispatch.isPending, dispatch.statusTone);
-
-                const durationDotColor = dispatch.statusTone === 'error'
-                  ? 'bg-rose-500'
-                  : dispatch.statusTone !== 'success'
-                    ? 'bg-slate-400'
-                    : duration < 5000
-                      ? 'bg-emerald-500'
-                      : duration < 15000
-                        ? 'bg-sky-500'
-                        : 'bg-amber-500';
-
-                const hasLogDetail = logMap.has(dispatch.id);
-
-                return (
-                  <div
-                    key={dispatch.id}
-                    onClick={() => hasLogDetail && handleInspectLog(dispatch.id)}
-                    aria-label={hasLogDetail ? (s.dispatchTableClickDetailHint || '点击查看本次调度完整决策与报文') : undefined}
-                    className={`dispatch-table-row flex items-center justify-between gap-4 py-2.5 px-3 text-xs rounded-md transition-colors duration-150 ${
-                      hasLogDetail ? 'cursor-pointer hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_70%,transparent)]' : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_50%,transparent)]'
-                    } ${dispatch.isPending ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)]' : ''}`}
-                  >
-                      {/* 左区 + 中区组合：保证时间轨道与中间流转区在任意窗口宽度严格对齐表头 */}
-                      <div className="flex items-center gap-4 min-w-0 flex-1">
-                        {/* 1. 左侧时间锚点 */}
-                        <div className="w-[74px] shrink-0 flex items-center gap-1.5 font-mono text-[var(--studio-text-primary)] text-xs font-semibold tabular-nums whitespace-nowrap">
-                          {dispatch.isPending ? (
-                            <span className="w-2 h-2 rounded-full bg-[var(--md-sys-color-primary)] animate-pulse shrink-0" />
-                          ) : (
-                            <span className={`w-1.5 h-1.5 rounded-full ${durationDotColor} shrink-0 opacity-75`} />
-                          )}
-                          <span>{dispatch.timeStr}</span>
-                        </div>
-
-                        {/* 2. 中间流转主链（统一无边框规整双行：第1行来源与模型，第2行策略、账号与决策理由） */}
-                        <div className="min-w-0 flex-1 flex flex-col justify-center gap-1.5">
-                          {/* 第 1 行：来源工具 · 子代理标识 · 模型路由 */}
-                          <div className="flex items-center gap-1.5 min-w-0 leading-tight">
-                            <span className="shrink-0 font-semibold text-[var(--studio-text-primary)] text-xs whitespace-nowrap">
-                              {dispatch.source}
-                            </span>
-                            {dispatch.isSubagent && (
-                              <span
-                                className="inline-flex items-center px-1.5 py-[1px] rounded text-[10px] font-semibold bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 shrink-0 leading-tight"
-                                title={en ? 'Subagent session' : '子代理会话'}
-                              >
-                                {s.dispatchTableSubagentBadge || '子代理'}
-                              </span>
-                            )}
-                            <span className="shrink-0 text-[var(--studio-text-muted)] opacity-45 select-none">·</span>
-                            <StudioTooltip position="above" maxWidth={480} className="min-w-0 flex items-center gap-1.5 overflow-hidden" text={rowModelTooltip}>
-                              {isUpstreamDifferent ? (
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <span className="hidden @[760px]:inline font-mono text-[11px] text-[var(--studio-text-muted)] line-through opacity-75 truncate">
-                                    {modelDisplay}
-                                  </span>
-                                  <span className="text-[11px] text-[var(--studio-text-accent)] font-bold shrink-0">➔</span>
-                                  <span className="font-mono text-xs text-[var(--studio-text-accent)] font-bold truncate">
-                                    {rowUpstreamModel}
-                                  </span>
-                                </div>
-                              ) : (
-                                <span className="font-mono text-xs font-semibold text-[var(--studio-text-accent)] truncate">
-                                  {modelDisplay}
-                                </span>
-                              )}
-                            </StudioTooltip>
-                          </div>
-
-                          {/* 第 2 行：策略柔底徽标 · 账号链路 · 自适应决策依据 */}
-                          <div className="flex items-center gap-2 min-w-0 leading-tight">
-                            <span className="inline-flex items-center px-1.5 py-[1px] rounded text-[10.5px] font-medium bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_65%,transparent)] text-[var(--studio-text-secondary)] shrink-0 leading-tight">
-                              {strategyDisplay}
-                            </span>
-                            <StudioTooltip position="above" maxWidth={520} className="min-w-0 flex items-center gap-1 overflow-hidden shrink" text={rowAccountTooltip}>
-                              {hasDifferentHost ? (
-                                <div className="flex items-center gap-1 min-w-0">
-                                  <span className="hidden @[760px]:inline font-mono text-[11px] text-[var(--studio-text-muted)] line-through opacity-75 truncate">
-                                    {dispatch.hostAccount}
-                                  </span>
-                                  <span className="text-emerald-600 dark:text-emerald-400 font-bold text-[11px] shrink-0">➔</span>
-                                  <span className="font-mono text-xs text-emerald-700 dark:text-emerald-400 font-bold truncate">
-                                    {accountDisplay}
-                                  </span>
-                                </div>
-                              ) : (
-                                <span className={`font-mono truncate text-xs font-medium ${accountDisplay === '--' ? 'text-[var(--studio-text-muted)]' : 'text-[var(--studio-text-secondary)]'}`}>
-                                  {accountDisplay}
-                                </span>
-                              )}
-                            </StudioTooltip>
-                            {conciseReason && (
-                              <span
-                                className={`hidden @[960px]:inline min-w-0 flex-1 truncate text-[11px] ${
-                                  dispatch.statusTone === 'error'
-                                    ? 'text-rose-600 dark:text-rose-400 font-medium'
-                                    : 'text-[var(--studio-text-muted)]'
-                                }`}
-                                title={dispatch.reason}
-                              >
-                                · {conciseReason}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* 3. 右侧遥测仪表集群：输入输出/缓存 · 上下文/速率 · 耗时/TTFT */}
-                      <div className="flex items-center gap-4 @[960px]:gap-5 shrink-0">
-                        {/* 输入输出与缓存命中（桌面宽度独立成列，避免挤压上下文环形锚点） */}
-                        <div
-                          className="hidden @[780px]:flex flex-col items-end justify-center gap-1 w-[144px] @[1020px]:w-[172px] font-mono text-xs tabular-nums whitespace-nowrap"
-                          title={[
-                            dispatch.inputTokens != null && dispatch.inputTokens > 0
-                              ? `${en ? 'Input (uncached)' : '输入 (未缓存)'}: ${dispatch.inputTokens.toLocaleString()}`
-                              : null,
-                            dispatch.cacheReadTokens != null && dispatch.cacheReadTokens > 0
-                              ? `${en ? 'Cache read' : '缓存读取'}: ${dispatch.cacheReadTokens.toLocaleString()}`
-                              : null,
-                            dispatch.cacheWriteTokens != null && dispatch.cacheWriteTokens > 0
-                              ? `${en ? 'Cache write' : '缓存写入'}: ${dispatch.cacheWriteTokens.toLocaleString()}`
-                              : null,
-                            dispatch.outputTokens != null && dispatch.outputTokens > 0
-                              ? `${en ? 'Output' : '输出'}: ${dispatch.outputTokens.toLocaleString()}`
-                              : null,
-                            dispatch.totalTokens != null && dispatch.totalTokens > 0
-                              ? `${en ? 'Total' : '总计'}: ${dispatch.totalTokens.toLocaleString()}`
-                              : null,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        >
-                          {(dispatch.inputTokens != null && dispatch.inputTokens > 0) ||
-                          (dispatch.outputTokens != null && dispatch.outputTokens > 0) ||
-                          (dispatch.cacheHitPercent != null && dispatch.cacheHitPercent > 0) ? (
-                            <>
-                              {((dispatch.inputTokens != null && dispatch.inputTokens > 0) ||
-                                (dispatch.outputTokens != null && dispatch.outputTokens > 0)) && (
-                                <span className="flex items-center justify-end gap-1.5 leading-tight text-[11.5px]">
-                                  {dispatch.inputTokens != null && dispatch.inputTokens > 0 && (
-                                    <span className="inline-flex items-baseline gap-0.5">
-                                      <span className="text-[10.5px] font-normal text-[var(--studio-text-muted)]">In</span>
-                                      <span className="font-semibold text-[var(--studio-text-secondary)]">
-                                        {formatTokens(dispatch.inputTokens)}
-                                      </span>
-                                    </span>
-                                  )}
-                                  {dispatch.inputTokens != null &&
-                                    dispatch.inputTokens > 0 &&
-                                    dispatch.outputTokens != null &&
-                                    dispatch.outputTokens > 0 && (
-                                      <span className="text-[var(--studio-text-muted)] opacity-40">/</span>
-                                    )}
-                                  {dispatch.outputTokens != null && dispatch.outputTokens > 0 && (
-                                    <span className="inline-flex items-baseline gap-0.5">
-                                      <span className="text-[10.5px] font-normal text-[var(--studio-text-muted)]">Out</span>
-                                      <span className="font-semibold text-[var(--studio-text-primary)]">
-                                        {formatTokens(dispatch.outputTokens)}
-                                      </span>
-                                    </span>
-                                  )}
-                                </span>
-                              )}
-                              {dispatch.cacheHitPercent != null && dispatch.cacheHitPercent > 0 && (
-                                <span className="flex items-center justify-end gap-1 text-[11px] font-semibold leading-tight text-emerald-700 dark:text-emerald-400">
-                                  <span>Cache {Number(dispatch.cacheHitPercent.toFixed(0))}%</span>
-                                  {dispatch.cacheReadTokens != null && dispatch.cacheReadTokens > 0 && (
-                                    <span className="hidden @[1020px]:inline font-normal opacity-80">
-                                      ({formatTokens(dispatch.cacheReadTokens)})
-                                    </span>
-                                  )}
-                                </span>
-                              )}
-                            </>
-                          ) : (
-                            <span className="text-[var(--studio-text-muted)]">—</span>
-                          )}
-                        </div>
-
-                        {/* 上下文水位与生成速率（环形图标严格右对齐，便于逐行扫视） */}
-                        <div className="min-w-[104px] @[780px]:w-[108px] @[1020px]:w-[116px] flex flex-col items-end justify-center gap-1 font-mono text-xs tabular-nums whitespace-nowrap">
-                          {(dispatch.contextTokens != null && dispatch.contextTokens > 0) ||
-                          (dispatch.totalTokens != null && dispatch.totalTokens > 0) ? (
-                            <>
-                              <span className="flex items-center justify-end leading-tight">
-                                {dispatch.contextTokens != null && dispatch.contextTokens > 0 ? (
-                                  <ContextUsageIndicator
-                                    contextTokens={dispatch.contextTokens}
-                                    contextLimit={resolveModelContextProfile(
-                                      [dispatch.upstreamModel, dispatch.runtimeModel, dispatch.requestedModel],
-                                      config,
-                                      officialCatalog,
-                                    )}
-                                    breakdown={dispatch.contextBreakdown}
-                                    size="xs"
-                                  >
-                                    <span className="font-bold text-[var(--studio-text-primary)]">
-                                      Ctx {formatTokens(dispatch.contextTokens)}
-                                    </span>
-                                  </ContextUsageIndicator>
-                                ) : (
-                                  <span className="font-bold text-[var(--studio-text-primary)]">
-                                    {`${formatTokens(dispatch.totalTokens!)} tok`}
-                                  </span>
-                                )}
-                              </span>
-                              {((dispatch.tokensPerSecond != null && dispatch.tokensPerSecond > 0) ||
-                                (dispatch.cacheHitPercent != null && dispatch.cacheHitPercent > 0)) && (
-                                <span className="flex items-center justify-end gap-1.5 text-[11px] font-bold leading-tight">
-                                  {dispatch.cacheHitPercent != null && dispatch.cacheHitPercent > 0 && (
-                                    <span className="inline @[780px]:hidden text-emerald-700 dark:text-emerald-400">
-                                      Cache {Number(dispatch.cacheHitPercent.toFixed(0))}%
-                                    </span>
-                                  )}
-                                  {dispatch.cacheHitPercent != null &&
-                                    dispatch.cacheHitPercent > 0 &&
-                                    dispatch.tokensPerSecond != null &&
-                                    dispatch.tokensPerSecond > 0 && (
-                                      <span className="inline @[780px]:hidden text-[var(--studio-text-muted)] opacity-50">
-                                        ·
-                                      </span>
-                                    )}
-                                  {dispatch.tokensPerSecond != null && dispatch.tokensPerSecond > 0 && (
-                                    <span className="text-sky-700 dark:text-sky-300">
-                                      {Math.round(dispatch.tokensPerSecond)} tok/s
-                                    </span>
-                                  )}
-                                </span>
-                              )}
-                            </>
-                          ) : (
-                            <span className="text-[var(--studio-text-muted)]">—</span>
-                          )}
-                        </div>
-
-                        {/* 耗时与首字/状态 */}
-                        <div className="w-[88px] shrink-0 flex flex-col items-end justify-center gap-1 font-mono text-xs tabular-nums whitespace-nowrap">
-                          <div className="flex items-center justify-end gap-1.5 leading-tight">
-                            {dispatch.isPending ? (
-                              <>
-                                <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse shrink-0" />
-                                <span className="font-bold text-sky-700 dark:text-sky-300 text-xs">
-                                  {s.dispatchTableInFlight || '处理中'}
-                                </span>
-                              </>
-                            ) : (
-                              <>
-                                <span className={`w-1.5 h-1.5 rounded-full ${durationDotColor} shrink-0`} />
-                                <span className="font-bold text-[var(--studio-text-primary)] text-xs">
-                                  {formatDuration(duration)}
-                                </span>
-                              </>
-                            )}
-                          </div>
-                          {!dispatch.isPending && dispatch.statusTone === 'error' ? (
-                            <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400 leading-tight truncate max-w-full">
-                              {dispatch.statusText}
-                            </span>
-                          ) : dispatch.firstTokenMs != null && dispatch.firstTokenMs > 0 ? (
-                            <span className="text-[11px] text-[var(--studio-text-muted)] leading-tight">
-                              TTFT {formatDuration(dispatch.firstTokenMs)}
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
-                    </div>
+                {displayDispatches.map((dispatch) => {
+                  const hasLogDetail = logMap.has(dispatch.id);
+                  const rawLog = logMap.get(dispatch.id);
+                  return (
+                    <ActivityStreamRow
+                      key={dispatch.id}
+                      item={buildStreamRowFromTickerDispatch({
+                        dispatch,
+                        rawLog,
+                        en,
+                        modelConfig: config,
+                        officialCatalog,
+                        sessionTitleMap,
+                        labels: streamLabels,
+                      })}
+                      en={en}
+                      clickable={hasLogDetail}
+                      copiedSessionId={copiedSessionId}
+                      ariaLabel={hasLogDetail ? (s.dispatchTableClickDetailHint || '点击查看本次调度完整决策与报文') : undefined}
+                      labels={streamLabels}
+                      onClick={() => hasLogDetail && handleInspectLog(dispatch.id)}
+                      onCopySessionId={handleCopySessionId}
+                    />
                   );
                 })}
               </div>

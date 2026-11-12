@@ -6,7 +6,7 @@ import {
   activityFirstOutputMs, activityGenerationTps, activityThroughputTps,
   activityAccountTooltip,
   activityPurposeSummary, parseActivityPurposeDetail,
-  activityCompressionMetrics,
+  activityCompressionMetrics, activityCacheHitPercent,
 } from '../src/screens/Activity/activityRow.ts';
 import {
   resolveActivityEndpoint,
@@ -314,5 +314,21 @@ test('activityCompressionMetrics extracts before and after tokens with reduction
   assert.equal(resumedMetrics?.summaryLabel, '259.1k → 33.8k (-87%)');
   assert.equal(activityPurposeSummary(resumedTurnLog, false), '压缩续接 · 259.1k → 33.8k (-87%)');
   assert.equal(activityPurposeSummary(resumedTurnLog, true), 'Compressed · 259.1k → 33.8k (-87%)');
+});
+
+test('parseActivityPurposeDetail extracts stepNumber for session steps', () => {
+  const item = log({
+    extra_metadata_json: JSON.stringify({
+      step_number: 768,
+    }),
+  });
+  const detail = parseActivityPurposeDetail(item);
+  assert.equal(detail?.stepNumber, 768);
+});
+
+test('activityCacheHitPercent computes prompt cache ratio correctly', () => {
+  assert.equal(Math.round(activityCacheHitPercent({ input_tokens: 2300, cache_read_tokens: 278200, cache_write_tokens: 0 })), 99);
+  assert.equal(activityCacheHitPercent({ input_tokens: 1000, cache_read_tokens: 0 }), null);
+  assert.equal(activityCacheHitPercent({ input_tokens: 0, cache_read_tokens: null }), null);
 });
 

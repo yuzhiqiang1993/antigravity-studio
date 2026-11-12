@@ -15,6 +15,8 @@ import {
 export interface TickerAttribution extends TickerQueueItem {
   official: boolean;
   source: string;
+  sessionId?: string;
+  sessionTitle?: string;
   isSubagent: boolean;
   isRelayed: boolean;
   requestedModel: string;
@@ -267,12 +269,19 @@ export function buildTickerAttributions(
             : (en ? `Call completed via ${provider}` : `已通过 ${provider} 完成调用`)
           : (en ? 'Provider not recorded' : '未记录服务商');
 
+    const sessionId = [log?.session_id, metadata.parent_session_id, session?.sessionId]
+      .find((value): value is string => typeof value === 'string' && value.trim() !== '')?.trim();
+    const sessionTitle = [log?.session_title, session?.sessionTitle]
+      .find((value): value is string => typeof value === 'string' && value.trim() !== '')?.trim();
+
     return {
       id,
       timestamp,
       ...status,
       official,
       source: mask(source || (en ? 'Unknown source' : '来源未知')),
+      sessionId,
+      sessionTitle,
       isSubagent: log?.is_subagent ?? session?.isSubagent ?? false,
       isRelayed: log?.is_relayed ?? session?.isRelayed ?? false,
       requestedModel,
