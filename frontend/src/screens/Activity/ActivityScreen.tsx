@@ -30,6 +30,7 @@ import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useModelStore } from '../../stores/useModelStore';
 import { useSessionStore } from '../../stores/useSessionStore';
 import { formatSessionCopyText } from '../../utils/sessionCopy';
+import { workspaceFileName } from '../Sessions/filterAndSorter';
 
 interface ActivityScreenProps {
   onRefresh: () => void;
@@ -274,6 +275,18 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     }
     return map;
   }, [storeSessions, logs]);
+  const sessionWorkspaceMap = useMemo(() => {
+    const map = new Map<string, { name: string; path?: string }>();
+    for (const sess of storeSessions) {
+      if (sess.id) {
+        const name = sess.workspace_name || workspaceFileName(sess.workspace_path) || '';
+        if (name) {
+          map.set(sess.id, { name, path: sess.workspace_path });
+        }
+      }
+    }
+    return map;
+  }, [storeSessions]);
   const total = pageData?.total || 0;
   const totalPages = pageData?.total_pages || 1;
   const listTopRef = React.useRef<HTMLDivElement>(null);
@@ -598,6 +611,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                   modelConfig,
                   officialCatalog,
                   sessionTitleMap,
+                  sessionWorkspaceMap,
                   labels: streamLabels,
                 })}
                 en={en}
