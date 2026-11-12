@@ -32,6 +32,7 @@ import {
   resolveEndpointPhaseLabel,
   type ActivityToolCall,
 } from './endpointClassifier';
+import { extractActionTarget } from './ActivityStreamRow';
 
 interface ActivityDetailDialogProps {
   log: ActivityLog | null;
@@ -288,16 +289,21 @@ const PayloadBodyBlock: React.FC<{
 const ToolProgressBlock: React.FC<{
   toolCalls: ActivityToolCall[];
   toolCallName?: string | null;
+  actionTarget?: string | null;
   isPrivacyMode: boolean;
   onCopy: (text: string, field: string) => void;
   copiedField: string | null;
-}> = ({ toolCalls, toolCallName, isPrivacyMode, onCopy, copiedField }) => {
+}> = ({ toolCalls, toolCallName, actionTarget, isPrivacyMode, onCopy, copiedField }) => {
   const { s, language } = useTranslation();
   const en = language === 'en-US';
   const label = (key: string, fallback: string) => (s as any)[key] || fallback;
   const displayToolText = (text: string) => maskActivityTextEmails(text, isPrivacyMode);
   const items: ActivityToolCall[] =
-    toolCalls.length > 0 ? toolCalls : toolCallName ? [{ name: toolCallName }] : [];
+    toolCalls.length > 0
+      ? toolCalls
+      : toolCallName
+        ? [{ name: toolCallName, target: actionTarget ?? undefined }]
+        : [];
 
   if (items.length === 0) return null;
 
@@ -689,7 +695,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
     ? purpose.pendingTarget
       ? `${purpose.pendingTool} (${purpose.pendingTarget})`
       : purpose.pendingTool
-    : purpose?.stepTitle || '';
+    : purpose?.pendingTarget || purpose?.stepTitle || '';
 
   const verdictText = (() => {
     if (compression === 'agent_monitoring' && purpose?.severity != null) {
@@ -715,7 +721,8 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
     compression === 'terminal_classifier' ||
     compression === 'compression_task' ||
     Boolean(compressionMetrics) ||
-    Boolean(purpose?.subagentTask);
+    Boolean(purpose?.subagentTask) ||
+    Boolean(purpose?.pendingTarget);
 
   const actionKeys: Record<string, string> = {
     code_search: 'activityEndpointCodeSearch',
@@ -996,11 +1003,54 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
             </>
           )}
           {inspectTargetText && (
-            <DetailRow
-              name={label('activityDetailInspectTarget', '处理对象')}
-              value={maskActivityTextEmails(inspectTargetText, isPrivacyMode)}
-              mono
-            />
+            <div className="space-y-1.5 pt-0.5">
+              <div className="flex items-center justify-between text-xs">
+                <span style={{ color: TEXT_TERTIARY }}>{label('activityDetailInspectTarget', '处理对象')}</span>
+                {purpose?.pendingTool && (
+                  <span
+                    className="rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold"
+                    style={{
+                      backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 60%, transparent)',
+                      borderColor: OUTLINE,
+                      color: TEXT_SECONDARY,
+                    }}
+                  >
+                    {purpose.pendingTool}
+                  </span>
+                )}
+              </div>
+              {purpose?.pendingTarget ? (
+                <div className="relative">
+                  <pre
+                    className="select-text whitespace-pre-wrap break-all rounded-md border p-2.5 pr-14 font-mono text-[11px]"
+                    style={{
+                      backgroundColor: SURFACE_SUNKEN,
+                      borderColor: OUTLINE,
+                      color: 'var(--md-sys-color-on-surface, #0F172A)',
+                    }}
+                  >
+                    {maskActivityTextEmails(purpose.pendingTarget, isPrivacyMode)}
+                  </pre>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(maskActivityTextEmails(purpose.pendingTarget!, isPrivacyMode), 'inspect-target')}
+                    className="absolute right-2 top-2 flex cursor-pointer items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px]"
+                    style={{ backgroundColor: SURFACE_CARD, borderColor: OUTLINE, color: TEXT_TERTIARY }}
+                    title={en ? 'Copy' : '复制'}
+                  >
+                    {copiedField === 'inspect-target' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                    <span>{copiedField === 'inspect-target' ? label('commonCopied', '已复制') : en ? 'Copy' : '复制'}</span>
+                  </button>
+                </div>
+              ) : (
+                <div
+                  className="rounded-md border p-2 font-mono text-xs select-text break-all font-semibold text-right"
+                  style={{ backgroundColor: SURFACE_SUNKEN, borderColor: OUTLINE, color: TEXT_PRIMARY }}
+                >
+                  {maskActivityTextEmails(inspectTargetText, isPrivacyMode)}
+                </div>
+              )}
+            </div>
           )}
           {verdictText && (
             <DetailRow
@@ -1046,6 +1096,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
       <ToolProgressBlock
         toolCalls={extractToolCalls(log.extra_metadata_json)}
         toolCallName={log.tool_call_name}
+        actionTarget={extractActionTarget(log)}
         isPrivacyMode={isPrivacyMode}
         onCopy={handleCopy}
         copiedField={copiedField}

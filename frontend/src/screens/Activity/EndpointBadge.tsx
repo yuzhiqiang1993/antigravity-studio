@@ -104,22 +104,16 @@ export function EndpointBadge({
 }) {
   const style = ENDPOINT_VISUAL_STYLES[category] || ENDPOINT_VISUAL_STYLES.default;
   const Icon = style.icon;
+  const badgeTitle = target ? `${label}: ${target}` : label;
   return (
     <div className="flex items-center gap-1.5 shrink-0 min-w-0 max-w-full">
       <span
+        title={badgeTitle}
         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs ${style.bold ? 'font-semibold' : 'font-medium'} ${style.className} shrink-0`}
       >
         <Icon size={12} className="shrink-0" />
         <span>{label}</span>
       </span>
-      {target && (
-        <span
-          className="font-mono text-xs text-[var(--studio-text-secondary)] font-medium truncate max-w-[200px] @[900px]:max-w-[340px] @[1180px]:max-w-[500px] @[1360px]:max-w-[720px] @[1540px]:max-w-none select-text"
-          title={target}
-        >
-          {target}
-        </span>
-      )}
       {(retryCount ?? 0) > 0 && (
         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-300/60 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-700/60 shrink-0">
           <RefreshCw size={11} className="shrink-0" />
