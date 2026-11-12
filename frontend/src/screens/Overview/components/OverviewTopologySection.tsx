@@ -176,6 +176,14 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     return orderedKeys.map((k) => cardMap.get(k)).filter((c): c is TargetCardNode => Boolean(c));
   }, [rawTargetCards, hostIndexMap]);
 
+  const cardOrderMap = useMemo(() => {
+    const map = new Map<string, number>();
+    targetCards.forEach((card, idx) => {
+      map.set(card.key, idx);
+    });
+    return map;
+  }, [targetCards]);
+
   // 3. DOM 测量与锚点采集（全局动态联动同步体系）
   const [hostBounds, setHostBounds] = useState<Record<string, Bounds>>({});
   const [hubCenterBounds, setHubCenterBounds] = useState<Bounds | null>(null);
@@ -373,29 +381,39 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
   }, [hostBounds, activeHostKeys]);
 
   /**
-   * 每个会话在两侧卡片边缘的纵向偏移（居中对称均分排布）。
+   * 每个会话在两侧卡片边缘的纵向偏移（全链路拓扑单调保序排布）。
    *
-   * 采用组内稳定 slot 排序 + calculateEvenAnchorOffset 均分：
-   * 1. 彻底解决二分法在 2 并发时严重偏心（一个在中心，一个在偏上）的问题；
-   * 2. 彻底解决 3+ 并发时上密下疏、被顶到卡片顶沿导致连线异常向上拱起的问题；
-   * 3. 纵向偏移严格单调递增，为全链路无交叉提供严格的几何基准。
+   * 采用全局拓扑比较器：同一宿主内的会话严格按照其连向的目标卡片顺序（cardOrder）及卡片内槽位（targetSlot）排序。
+   * 从物理起点根除交叉，确保宿主引出端点与中枢接入端点的几何顺序 100% 同向单调，彻底杜绝空中 "X" 形缠绕。
    */
   const hostOffsetByRequest = useMemo(() => {
     const map = new Map<string, number>();
-    const byHost = new Map<string, Array<{ sess: (typeof normalizedSessions)[number]; slot: number }>>();
+    const byHost = new Map<string, Array<{ sess: (typeof normalizedSessions)[number]; targetSlot: number; hostSlot: number; cardOrder: number }>>();
+
     for (const sess of normalizedSessions) {
       const hostKey = normalizeHostKey(sess.sourceHost) ?? sess.sourceHost;
       if (!hostKey) continue;
-      const slot = hostSlotMap.get(topologySlotKey(sess)) ?? 0;
+      const cardKey = targetCardKey(sess);
+      const cardOrder = cardOrderMap.get(cardKey) ?? 999;
+      const targetSlot = targetSlotMap.get(topologySlotKey(sess)) ?? 0;
+      const hostSlot = hostSlotMap.get(topologySlotKey(sess)) ?? 0;
       const list = byHost.get(hostKey) ?? [];
-      list.push({ sess, slot });
+      list.push({ sess, targetSlot, hostSlot, cardOrder });
       byHost.set(hostKey, list);
     }
 
     byHost.forEach((items, hostKey) => {
       const b = hostBounds[hostKey];
       if (!b) return;
-      items.sort((a, b) => a.slot - b.slot);
+
+      // 严格拓扑保序：目标卡片靠上的会话在宿主端点也排在上方，消除宿主到中枢的交叉线
+      items.sort((a, b) => {
+        if (a.cardOrder !== b.cardOrder) return a.cardOrder - b.cardOrder;
+        if (a.targetSlot !== b.targetSlot) return a.targetSlot - b.targetSlot;
+        if (a.hostSlot !== b.hostSlot) return a.hostSlot - b.hostSlot;
+        return a.sess.requestId.localeCompare(b.sess.requestId);
+      });
+
       const total = items.length;
       items.forEach((item, rank) => {
         // 宿主微卡 52px 高，留白 8px，等距均分
@@ -404,23 +422,35 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
       });
     });
     return map;
-  }, [normalizedSessions, hostBounds, hostSlotMap]);
+  }, [normalizedSessions, hostBounds, cardOrderMap, targetSlotMap, hostSlotMap]);
 
   const targetOffsetByRequest = useMemo(() => {
     const map = new Map<string, number>();
-    const byTarget = new Map<string, Array<{ sess: (typeof normalizedSessions)[number]; slot: number }>>();
+    const byTarget = new Map<string, Array<{ sess: (typeof normalizedSessions)[number]; targetSlot: number; hostSlot: number; hostOrder: number }>>();
+
     for (const sess of normalizedSessions) {
       const cardKey = targetCardKey(sess);
-      const slot = targetSlotMap.get(topologySlotKey(sess)) ?? 0;
+      const hostKey = normalizeHostKey(sess.sourceHost) ?? sess.sourceHost ?? '';
+      const hostOrder = hostIndexMap.get(hostKey) ?? 999;
+      const targetSlot = targetSlotMap.get(topologySlotKey(sess)) ?? 0;
+      const hostSlot = hostSlotMap.get(topologySlotKey(sess)) ?? 0;
       const list = byTarget.get(cardKey) ?? [];
-      list.push({ sess, slot });
+      list.push({ sess, targetSlot, hostSlot, hostOrder });
       byTarget.set(cardKey, list);
     }
 
     byTarget.forEach((items, cardKey) => {
       const b = targetCardBounds[cardKey];
       if (!b) return;
-      items.sort((a, b) => a.slot - b.slot);
+
+      // 严格拓扑保序：与宿主端点、中枢端点完全一致的单调次序
+      items.sort((a, b) => {
+        if (a.hostOrder !== b.hostOrder) return a.hostOrder - b.hostOrder;
+        if (a.targetSlot !== b.targetSlot) return a.targetSlot - b.targetSlot;
+        if (a.hostSlot !== b.hostSlot) return a.hostSlot - b.hostSlot;
+        return a.sess.requestId.localeCompare(b.sess.requestId);
+      });
+
       const total = items.length;
       items.forEach((item, rank) => {
         // 目标卡片为固定 94px 高，留白 12px，等距均分
@@ -429,7 +459,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
       });
     });
     return map;
-  }, [normalizedSessions, targetCardBounds, targetSlotMap]);
+  }, [normalizedSessions, targetCardBounds, hostIndexMap, targetSlotMap, hostSlotMap]);
 
   const sessionHostAnchors = useMemo<Point[]>(() => {
     return normalizedSessions.map((sess) => {
@@ -488,13 +518,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
       };
     }
 
-    // 3. 建立右侧目标卡片的排序索引（反映在右列从上到下的 DOM 顺序）
-    const cardOrderMap = new Map<string, number>();
-    targetCards.forEach((card, idx) => {
-      cardOrderMap.set(card.key, idx);
-    });
-
-    // 4. 将所有会话按「宿主顺序 -> 目标卡片顺序 -> 槽位顺序」建立全局从上到下的确定性单调次序
+    // 3. 将所有会话按「宿主顺序 -> 目标卡片顺序 -> 槽位顺序」建立全局从上到下的确定性单调次序
     const sessionItems = normalizedSessions.map((sess, globalIdx) => {
       const hostKey = normalizeHostKey(sess.sourceHost) ?? sess.sourceHost ?? '';
       const hostOrder = hostIndexMap.get(hostKey) ?? 999;
@@ -502,14 +526,15 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
       const cardOrder = cardOrderMap.get(cardKey) ?? 999;
       const targetSlot = targetSlotMap.get(topologySlotKey(sess)) ?? 0;
       const hostSlot = hostSlotMap.get(topologySlotKey(sess)) ?? 0;
-      return { globalIdx, hostOrder, cardOrder, targetSlot, hostSlot };
+      return { globalIdx, hostOrder, cardOrder, targetSlot, hostSlot, requestId: sess.requestId };
     });
 
     sessionItems.sort((a, b) => {
       if (a.hostOrder !== b.hostOrder) return a.hostOrder - b.hostOrder;
       if (a.cardOrder !== b.cardOrder) return a.cardOrder - b.cardOrder;
       if (a.targetSlot !== b.targetSlot) return a.targetSlot - b.targetSlot;
-      return a.hostSlot - b.hostSlot;
+      if (a.hostSlot !== b.hostSlot) return a.hostSlot - b.hostSlot;
+      return a.requestId.localeCompare(b.requestId);
     });
 
     // 5. 自适应呼吸排布：在中枢安全区间内舒缓均分排布
@@ -550,6 +575,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     activeHostKeys,
     normalizedSessions,
     targetCards,
+    cardOrderMap,
     hostIndexMap,
     targetSlotMap,
     hostSlotMap,
