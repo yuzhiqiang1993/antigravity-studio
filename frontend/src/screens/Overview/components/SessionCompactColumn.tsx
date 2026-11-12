@@ -18,9 +18,6 @@ import {
   type TopologyMotionScheduler,
 } from './TopologyCardMotion';
 import { TopologyPin } from './TopologyPin';
-import { ContextUsageIndicator } from '../../../components/ContextUsageIndicator';
-import { resolveModelContextProfile } from '../../../utils/modelContextWindow';
-import { useModelStore } from '../../../stores/useModelStore';
 
 interface SessionCompactColumnProps {
   /** 已按稳定顺序排列的目标卡片 */
@@ -210,8 +207,6 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
   onMotion,
 }) => {
   const { s } = useTranslation();
-  const config = useModelStore((state) => state.config);
-  const officialCatalog = useModelStore((state) => state.officialCatalog);
   const cardRef = useRef<HTMLDivElement | null>(null);
   useTopologyCardMotion(cardRef, { present, dataAlpha: card.exitAlpha, onMotion });
   const pinSnapshot = useRef({ anchorOffsets, sessionColors });
@@ -286,16 +281,8 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
   const modelLabel = composeModelLabel(card.modelName, card.inferenceTier);
   const clientLabel = card.clientSourceNames.join(', ');
   const routeLabel = clientLabel ? `${clientLabel} · ${modelLabel}` : modelLabel;
-  // 会话已用耗时统一保留两位小数展示，原始 token 数不做千分位
+  // 会话已用耗时统一保留两位小数展示
   const elapsedLabel = `${card.elapsedSeconds.toFixed(2)}s`;
-  const ctxText =
-    card.contextTokens != null && card.contextTokens > 0
-      ? card.contextTokens < 1000
-        ? `${card.contextTokens}`
-        : card.contextTokens < 1_000_000
-          ? `${(card.contextTokens / 1000).toFixed(1).replace(/\.0$/, '')}k`
-          : `${(card.contextTokens / 1_000_000).toFixed(2)}M`
-      : null;
   const quotaValue = card.quotaPercent ?? card.fiveHourQuotaPercent;
   const hasQuotaBadge = card.isOfficial && quotaValue !== null && Boolean(card.quotaBadgeText);
 
@@ -320,7 +307,7 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
         <div
           className="flex w-full flex-col justify-between overflow-hidden rounded-[12px] border"
           style={{
-            // 固定卡片高度：三行结构（账号+状态 / 来源·模型+配额 / 耗时·速率·Token+上下文）
+            // 固定卡片高度：三行结构（账号+状态 / 来源·模型 / 耗时+额度）
             // 杜绝长文本撑高导致相邻卡片挤在一起或端点均分出现上下偏斜
             height: 94,
             minHeight: 94,
@@ -331,7 +318,7 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
             transition: 'border-color 300ms linear',
           }}
         >
-          {/* 上层主体：第 1 行账号与状态，第 2 行来源·模型与配额 */}
+          {/* 上层主体：第 1 行账号与状态，第 2 行来源·模型 */}
           <div className="flex min-h-0 flex-1 flex-col justify-center gap-1.5 px-3.5 pt-2 pb-1.5">
             {/* 第 1 行：账号/邮箱 + 子代理微标（左） | 阶段状态标签（右） */}
             <div className="flex h-5 w-full min-w-0 items-center justify-between gap-2">
@@ -370,8 +357,8 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
               </span>
             </div>
 
-            {/* 第 2 行：客户端来源 · 模型名称（左） | 额度徽标（右） */}
-            <div className="flex h-5 w-full min-w-0 items-center justify-between gap-2">
+            {/* 第 2 行：独占整行展示客户端来源 · 模型名称 */}
+            <div className="flex h-5 w-full min-w-0 items-center overflow-hidden">
               <span
                 className="min-w-0 flex-1 truncate text-[12px] font-semibold leading-5"
                 style={{ color: modelColor }}
@@ -379,26 +366,10 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
               >
                 {routeLabel}
               </span>
-
-              {/* 配额徽标：目标模型有 5h 显示 5h，无 5h 尝试显示周额度（如 Argon）；三方模型或都获取不到时不显示 */}
-              {hasQuotaBadge && quotaValue !== null && (
-                <span
-                  className="inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none tabular-nums"
-                  style={{
-                    backgroundColor: `color-mix(in srgb, ${quotaBadgeColor(quotaValue, isDark)} ${isDark ? 15 : 10}%, transparent)`,
-                    borderColor: `color-mix(in srgb, ${quotaBadgeColor(quotaValue, isDark)} ${isDark ? 35 : 25}%, transparent)`,
-                    color: quotaBadgeColor(quotaValue, isDark),
-                  }}
-                >
-                  {card.quotaWindow === 'weekly'
-                    ? `${s.accountsPoolQuotaWeeklyLabel} ${formatQuotaPercent(quotaValue)}%`
-                    : `${s.accountsPoolQuotaFiveHourLabel} ${formatQuotaPercent(quotaValue)}%`}
-                </span>
-              )}
             </div>
           </div>
 
-          {/* 第 3 行：实时遥测底栏（左：耗时 · 速率 · Token；右：可点击上下文指示器） */}
+          {/* 第 3 行：底栏（左：已用时间；右：模型额度徽标） */}
           <div
             className="flex h-[28px] w-full shrink-0 items-center justify-between gap-2 border-t px-3.5 font-mono text-[11px] tabular-nums"
             style={{
@@ -408,48 +379,25 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
                 : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 36%, transparent)',
             }}
           >
-            <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden whitespace-nowrap">
-              <span className="inline-flex shrink-0 items-center gap-1 font-medium text-slate-700 dark:text-slate-200">
-                <Clock size={11} className="shrink-0 text-slate-400 dark:text-slate-500" />
-                <span>{elapsedLabel}</span>
+            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-medium text-slate-700 dark:text-slate-200">
+              <Clock size={11} className="shrink-0 text-slate-400 dark:text-slate-500" />
+              <span>{elapsedLabel}</span>
+            </span>
+
+            {/* 配额徽标：目标模型有 5h 显示 5h，无 5h 尝试显示周额度（如 Argon）；三方模型或都获取不到时不显示 */}
+            {hasQuotaBadge && quotaValue !== null && (
+              <span
+                className="inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none tabular-nums"
+                style={{
+                  backgroundColor: `color-mix(in srgb, ${quotaBadgeColor(quotaValue, isDark)} ${isDark ? 15 : 10}%, transparent)`,
+                  borderColor: `color-mix(in srgb, ${quotaBadgeColor(quotaValue, isDark)} ${isDark ? 35 : 25}%, transparent)`,
+                  color: quotaBadgeColor(quotaValue, isDark),
+                }}
+              >
+                {card.quotaWindow === 'weekly'
+                  ? `${s.accountsPoolQuotaWeeklyLabel} ${formatQuotaPercent(quotaValue)}%`
+                  : `${s.accountsPoolQuotaFiveHourLabel} ${formatQuotaPercent(quotaValue)}%`}
               </span>
-
-              {card.tokensPerSecond != null && card.tokensPerSecond > 0 && (
-                <>
-                  <span aria-hidden="true" className="shrink-0 text-slate-300 dark:text-slate-600">·</span>
-                  <span className="shrink-0 font-semibold text-sky-700 dark:text-sky-300">
-                    {Math.round(card.tokensPerSecond)} tok/s
-                  </span>
-                </>
-              )}
-
-              {card.tokenCount !== null && card.tokenCount > 0 && (
-                <>
-                  <span aria-hidden="true" className="shrink-0 text-slate-300 dark:text-slate-600">·</span>
-                  <span
-                    className="min-w-0 truncate font-medium text-slate-500 dark:text-slate-400"
-                    title={`${card.tokenCount} tokens`}
-                  >
-                    {card.tokenCount} tokens
-                  </span>
-                </>
-              )}
-            </div>
-
-            {ctxText && (
-              <div className="shrink-0 flex items-center">
-                <ContextUsageIndicator
-                  contextTokens={card.contextTokens}
-                  contextLimit={resolveModelContextProfile(card.modelName, config, officialCatalog)}
-                  breakdown={card.contextBreakdown}
-                  size="xs"
-                  className="!py-0.5 !px-1.5 text-[11px]"
-                >
-                  <span className="whitespace-nowrap font-semibold text-indigo-700 dark:text-indigo-300">
-                    Ctx {ctxText}
-                  </span>
-                </ContextUsageIndicator>
-              </div>
             )}
           </div>
         </div>
