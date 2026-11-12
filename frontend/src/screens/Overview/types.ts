@@ -209,6 +209,7 @@ export function normalizePhase(raw: unknown): SessionFlowPhase {
 
 export interface TopologySession {
   sessionId: string;
+  sessionTitle?: string;
   sourceHost: HostKey | null;
   isOfficial: boolean;
   accountEmailOrProvider: string;
@@ -649,6 +650,7 @@ export function normalizeTopologySession(raw: any, startedAtMs: number): Topolog
 
   return {
     sessionId,
+    sessionTitle: firstNonEmpty(raw.session_title, raw.sessionTitle) || undefined,
     sourceHost,
     isOfficial,
     accountEmailOrProvider: account || firstNonEmpty(raw.provider_name, raw.providerName),

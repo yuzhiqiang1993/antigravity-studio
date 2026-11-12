@@ -1,49 +1,19 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  Search,
-  Copy,
   ChevronLeft,
   ChevronRight,
-  Activity,
   Zap,
-  Check,
   Clock,
-  Bolt,
-  MessageSquare,
-  Terminal,
-  FileText,
-  Pencil,
-  Globe,
-  Bot,
-  Puzzle,
-  Wand2,
-  Minimize2,
-  Braces,
-  RefreshCw,
-  Link2,
-  AppWindow,
-  Code2,
-  Monitor,
   X,
   SearchX,
   Loader2,
-  ShieldCheck,
-  Bookmark,
 } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
 import { StudioApi } from '../../ipc/bindings';
 import { StudioEvents } from '../../ipc/events';
-import {
-  buildCompressionFilterLabels,
-  resolveEndpointPhaseLabel,
-  resolveEndpointVisualCategory,
-  type ActivityEndpointVisualCategory,
-} from './endpointClassifier';
+import { buildCompressionFilterLabels } from './endpointClassifier';
 import { classifyClientSource } from './clientClassifier';
-import { MUTED_BADGE_CLASS } from '../../theme/mutedBadge';
-import { displayActivityEmail } from './displayPrivacy';
+import { ActivityStreamRow, buildStreamRowFromActivityLog } from './ActivityStreamRow';
 import { PageHeader } from '../../components/PageHeader';
-import { StudioTooltip } from '../../components/StudioTooltip';
 import { StudioDateRangePicker } from '../../components/StudioDateRangePicker';
 import type { ActivityLogFilter, CustomDateRange } from '../../mygo';
 import { usePageVisibility, useVisibilityAwarePolling } from '../../hooks/usePageVisibility';
@@ -58,215 +28,11 @@ import { useTranslation } from '../../i18n';
 import { notify } from '../../stores/useNotificationStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useModelStore } from '../../stores/useModelStore';
-import {
-  activityContextTokens, activityCost, activityDuration, activityGenerationTps, activityModelSubtitle, activityResponseModel,
-  activityTimeParts, activityTokenLabel, activityTokenTooltip, activityTotalTokens, activityFirstOutputMs,
-  activityAccountTooltip, activityCompressionMetrics,
-} from './activityRow';
+import { useSessionStore } from '../../stores/useSessionStore';
 
 interface ActivityScreenProps {
   onRefresh: () => void;
   onOpenNetworkSettings?: () => void;
-}
-
-/**
- * 调度策略微标解析（统一对齐账号模块的 4 个全局策略）：
- * FAILOVER_RELAY 故障转移 / STICKY_SESSION 粘性会话 /
- * ROUND_ROBIN 负载均衡 / RESET_FIRST 重置优先。
- *
- * 后端未落 strategy 时（历史数据或 BYOK 链路）不渲染徽标，
- * 避免像旧版那样把所有行都错误标注为"重置优先"。
- */
-function resolveStrategyBadge(
-  routingStrategy?: string | null,
-  isRelayed?: boolean | null,
-  labels?: Record<string, string>
-): { label: string; className: string } | null {
-  const raw = (routingStrategy || '').trim().toUpperCase();
-  const strategy = raw === 'SWRR' ? 'ROUND_ROBIN' : raw;
-  const relay = labels?.relay ?? '故障转移';
-  const sticky = labels?.sticky ?? '粘性会话';
-  const roundRobin = labels?.roundRobin ?? '负载均衡';
-  const resetFirst = labels?.resetFirst ?? '重置优先';
-  // 策略属于调度元信息，不承担语义状态，统一用低饱和中性徽标。
-  const className = MUTED_BADGE_CLASS;
-  if (strategy) {
-    switch (strategy) {
-      case 'FAILOVER_RELAY':
-        return { label: relay, className };
-      case 'STICKY_SESSION':
-        return { label: sticky, className };
-      case 'ROUND_ROBIN':
-        return { label: roundRobin, className };
-      case 'RESET_FIRST':
-        return { label: resetFirst, className };
-      default:
-        return null;
-    }
-  }
-  if (isRelayed) {
-    return { label: relay, className };
-  }
-  return null;
-}
-
-
-
-/** 端点视觉样式（分类语义轻着色与图标，提升扫视识别度，完美适配当前主题色）。 */
-const ENDPOINT_VISUAL_STYLES: Record<
-  ActivityEndpointVisualCategory,
-  { icon: LucideIcon; className: string; bold?: boolean }
-> = {
-  agent_monitoring: {
-    icon: ShieldCheck,
-    className: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/60',
-    bold: true,
-  },
-  compression_task: {
-    icon: Minimize2,
-    className: 'bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300 border-teal-200/80 dark:border-teal-800/60',
-    bold: true,
-  },
-  title_generation: {
-    icon: Wand2,
-    className: 'bg-purple-50 dark:bg-purple-950/40 text-purple-800 dark:text-purple-300 border-purple-200/80 dark:border-purple-800/60',
-    bold: true,
-  },
-  chapter_title: {
-    icon: Bookmark,
-    className: 'bg-violet-50 dark:bg-violet-950/40 text-violet-800 dark:text-violet-300 border-violet-200/80 dark:border-violet-800/60',
-    bold: true,
-  },
-  terminal_classifier: {
-    icon: Braces,
-    className: 'bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_70%,transparent)] text-[var(--studio-text-primary)] border-[var(--md-sys-color-outline-variant)]',
-    bold: true,
-  },
-  web_search: {
-    icon: Globe,
-    className: 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-300 border-indigo-200/80 dark:border-indigo-800/60',
-    bold: true,
-  },
-  command_exec: {
-    icon: Terminal,
-    className: 'bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_70%,transparent)] text-[var(--studio-text-primary)] border-[var(--md-sys-color-outline-variant)]',
-    bold: true,
-  },
-  code_edit: {
-    icon: Pencil,
-    className: 'bg-[color-mix(in_srgb,var(--md-sys-color-tertiary-container)_30%,var(--md-sys-color-surface))] text-[var(--md-sys-color-on-tertiary-container,#7C2D12)] border-[color-mix(in_srgb,var(--md-sys-color-tertiary)_30%,transparent)]',
-  },
-  code_search: {
-    icon: Search,
-    className: 'bg-[color-mix(in_srgb,var(--md-sys-color-tertiary-container)_30%,var(--md-sys-color-surface))] text-[var(--md-sys-color-on-tertiary-container,#7C2D12)] border-[color-mix(in_srgb,var(--md-sys-color-tertiary)_30%,transparent)]',
-  },
-  file_read: {
-    icon: FileText,
-    className: 'bg-[color-mix(in_srgb,var(--md-sys-color-tertiary-container)_30%,var(--md-sys-color-surface))] text-[var(--md-sys-color-on-tertiary-container,#7C2D12)] border-[color-mix(in_srgb,var(--md-sys-color-tertiary)_30%,transparent)]',
-  },
-  subagent: {
-    icon: Bot,
-    className: 'bg-fuchsia-50 dark:bg-fuchsia-950/40 text-fuchsia-800 dark:text-fuchsia-300 border-fuchsia-200/80 dark:border-fuchsia-800/60',
-    bold: true,
-  },
-  custom_tool: {
-    icon: Puzzle,
-    className: 'bg-[color-mix(in_srgb,var(--md-sys-color-tertiary-container)_30%,var(--md-sys-color-surface))] text-[var(--md-sys-color-on-tertiary-container,#7C2D12)] border-[color-mix(in_srgb,var(--md-sys-color-tertiary)_30%,transparent)]',
-  },
-  ai_chat: {
-    icon: MessageSquare,
-    className: 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,var(--md-sys-color-surface))] text-[var(--studio-text-accent)] border-[color-mix(in_srgb,var(--md-sys-color-primary)_25%,transparent)]',
-    bold: true,
-  },
-  default: {
-    icon: Globe,
-    className: 'bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_70%,transparent)] text-[var(--studio-text-primary)] border-[var(--md-sys-color-outline-variant)]',
-  },
-};
-
-function EndpointBadge({
-  label,
-  category,
-  retryCount,
-  retryLabel,
-}: {
-  label: string;
-  category: ActivityEndpointVisualCategory;
-  retryCount?: number;
-  retryLabel?: string;
-}) {
-  const style = ENDPOINT_VISUAL_STYLES[category] || ENDPOINT_VISUAL_STYLES.default;
-  const Icon = style.icon;
-  return (
-    <div className="flex items-center gap-1.5 shrink-0">
-      <span
-        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md border text-xs ${style.bold ? 'font-bold' : 'font-semibold'} ${style.className}`}
-      >
-        <Icon size={12.5} />
-        {label}
-      </span>
-      {(retryCount ?? 0) > 0 && (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs font-bold bg-teal-50 text-teal-800 border-teal-300 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-700">
-          <RefreshCw size={12} />
-          {retryLabel ?? `重试 ${retryCount}`}
-        </span>
-      )}
-    </div>
-  );
-}
-
-/** 客户端来源徽章图标（1:1 对齐 CMP `ClientSourceBadge` 的图标分配）。 */
-function clientSourceIcon(kind: string): LucideIcon {
-  switch (kind) {
-    case 'vscode':
-      return Braces;
-    case 'jetbrains':
-    case 'ide':
-      return Code2;
-    case 'zed':
-      return Zap;
-    case 'xcode':
-      return Monitor;
-    case 'app':
-      return AppWindow;
-    case 'cli':
-      return Terminal;
-    default:
-      return Code2;
-  }
-}
-
-/** 路由策略徽章图标（统一对齐 4 大调度策略）。 */
-function strategyIcon(strategy?: string | null, isRelayed?: boolean | null): LucideIcon {
-  const raw = (strategy || '').trim().toUpperCase();
-  const normalized = raw === 'SWRR' ? 'ROUND_ROBIN' : raw;
-  switch (normalized) {
-    case 'RESET_FIRST':
-      return Clock;
-    case 'ROUND_ROBIN':
-      return RefreshCw;
-    case 'STICKY_SESSION':
-      return Link2;
-    case 'FAILOVER_RELAY':
-      return Bolt;
-    default:
-      return isRelayed ? Bolt : Activity;
-  }
-}
-
-/** 搜索命中高亮：把命中片段包上 <mark>（1:1 对齐 CMP HighlightedText）。 */
-function highlightMatch(text: string, keyword: string): React.ReactNode {
-  const kw = keyword.trim();
-  if (!kw || !text) return text;
-  const idx = text.toLowerCase().indexOf(kw.toLowerCase());
-  if (idx < 0) return text;
-  return (
-    <>
-      {text.slice(0, idx)}
-      <mark className="bg-amber-100 text-amber-800 rounded px-0.5">{text.slice(idx, idx + kw.length)}</mark>
-      {text.slice(idx + kw.length)}
-    </>
-  );
 }
 
 // 仅用于无筛选首页；筛选结果始终由后端判定。
@@ -289,6 +55,7 @@ function upsertActivityLogs(page: ActivityLogPage, updates: Iterable<ActivityLog
 
 export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSettings }) => {
   const { t, s, language } = useTranslation();
+  const en = language === 'en-US';
   const [pageData, setPageData] = useState<ActivityLogPage | null>(null);
   const [timeRange, setTimeRange] = useState('today');
   const [customRange, setCustomRange] = useState<CustomDateRange | null>(null);
@@ -317,6 +84,8 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
 
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
   const modelConfig = useModelStore((state) => state.config);
+  const officialCatalog = useModelStore((state) => state.officialCatalog);
+  const storeSessions = useSessionStore((state) => state.sessions);
 
   const selectedLogId = selectedLog?.id;
   const developerMode = Boolean(modelConfig?.developer_mode);
@@ -480,7 +249,23 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     });
   };
 
-  const logs = pageData?.items || [];
+  const logs = useMemo(() => pageData?.items || [], [pageData]);
+  const sessionTitleMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const sess of storeSessions) {
+      if (sess.id && sess.title?.trim()) {
+        map.set(sess.id, sess.title.trim());
+      }
+    }
+    for (const item of logs) {
+      const sid = item.session_id?.trim();
+      const title = item.session_title?.trim();
+      if (sid && title) {
+        map.set(sid, title);
+      }
+    }
+    return map;
+  }, [storeSessions, logs]);
   const total = pageData?.total || 0;
   const totalPages = pageData?.total_pages || 1;
   const listTopRef = React.useRef<HTMLDivElement>(null);
@@ -613,9 +398,19 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   };
 
 
-  // 账号展示（无账号时展示本地化兜底文案；隐私模式才脱敏）
-  const displayEmail = (email?: string | null) =>
-    displayActivityEmail(email, isPrivacyMode, (s as any).activityDefaultAccount || '默认账号');
+  const streamLabels = useMemo(() => ({
+    statusFailed: s.activityStatusFailed,
+    pending: (s as any).activityPending,
+    cancelled: (s as any).activityRequestCancelled,
+    relay: s.accountsPoolStrategyRelay || (s as any).activityStrategyRelay,
+    sticky: s.accountsPoolStrategySticky || (s as any).activityStrategySticky,
+    roundRobin: s.accountsPoolStrategyRoundRobin || (s as any).activityStrategyRoundRobin,
+    resetFirst: s.accountsPoolStrategyResetFirst || (s as any).activityStrategyResetFirst,
+    subagent: (s as any).activityBadgeSubagent,
+    subagentTitle: (s as any).activityBadgeSubagentTitle,
+    upstreamModelTooltip: (s as any).topologyTickerUpstreamModelTooltip,
+    officialAccount: (s as any).activityDefaultAccount,
+  }), [s]);
 
   const ttftSplit = stats.first_token_samples > 0 ? splitDuration(stats.average_first_token_ms) : null;
   const durationSplit = stats.duration_samples > 0 ? splitDuration(stats.average_duration) : null;
@@ -764,7 +559,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         <div ref={listTopRef} />
         <div
           ref={listContainerRef}
-          className="flex flex-col space-y-3 pb-4"
+          className="@container flex flex-col pb-4"
         >
           {logs.length === 0 && !loadError && (
             <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] py-16 text-[var(--md-sys-color-on-surface-variant)]">
@@ -783,368 +578,30 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
               )}
             </div>
           )}
-          {logs.map((log) => {
-
-            const { time: mainTime, millis: millisPart } = activityTimeParts(log.timestamp, timeRange !== 'today');
-
-            // 端点语义按真实路径与工具名解析
-            const phaseLabel = log.status_code === 0 && !log.path?.trim()
-              ? (language === 'en-US' ? 'Request in progress' : '请求处理中')
-              : resolveEndpointPhaseLabel(log, language === 'en-US');
-            const visualCategory = resolveEndpointVisualCategory(log);
-            const modelDisplay = activityModelSubtitle(log, modelConfig, language === 'en-US');
-            const upstream = activityResponseModel(log);
-            const tokenTotal = activityTotalTokens(log);
-            const ctxTokens = activityContextTokens(log);
-            const genTps = activityGenerationTps(log);
-            const cost = activityCost(log, language === 'en-US');
-
-            // HTTP 成功不代表响应体完整；保留状态码，同时体现终态错误。
-            const code = log.status_code || 0;
-            const hasError = Boolean(log.error_source || log.error_message);
-            const isCancelled = log.error_source === 'REQUEST_CANCELLED';
-            const isZero = code === 0 && !hasError;
-            const isBodyError = code < 400 && hasError;
-            const isError = code >= 500 || isBodyError;
-            const statusClass = isCancelled
-              ? 'bg-[var(--md-sys-color-surface-variant)] text-[var(--studio-text-secondary)] border-[var(--md-sys-color-outline-variant)]'
-              : isZero
-                ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_35%,var(--md-sys-color-surface))] text-[var(--studio-text-accent)] border-[color-mix(in_srgb,var(--md-sys-color-primary)_40%,transparent)]'
-                : isError
-                  ? 'bg-[color-mix(in_srgb,var(--md-sys-color-error-container)_45%,var(--md-sys-color-surface))] text-[var(--md-sys-color-error)] border-[color-mix(in_srgb,var(--md-sys-color-error)_45%,transparent)]'
-                  : code < 300
-                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800/80'
-                    : 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300 border-amber-300 dark:border-amber-800/80';
-            const en = language === 'en-US';
-            const statusText = isZero ? (en ? 'Pending' : '请求中')
-              : isCancelled ? (en ? 'Cancelled' : '请求已取消')
-                : isBodyError ? `${s.activityStatusFailed}${code > 0 ? ` (${code})` : ''}` : String(code);
-
-            const strategyBadge = resolveStrategyBadge(log.routing_strategy, log.is_relayed, {
-              relay: s.accountsPoolStrategyRelay || (s as any).activityStrategyRelay,
-              sticky: s.accountsPoolStrategySticky || (s as any).activityStrategySticky,
-              roundRobin: s.accountsPoolStrategyRoundRobin || (s as any).activityStrategyRoundRobin,
-              resetFirst: s.accountsPoolStrategyResetFirst || (s as any).activityStrategyResetFirst,
-            });
-            const accountTooltip = activityAccountTooltip(
-              log,
-              strategyBadge?.label,
-              en,
-              displayEmail,
-              isPrivacyMode,
-            );
-            const StrategyIcon = strategyIcon(log.routing_strategy, log.is_relayed);
-            const clientInfo = classifyClientSource(log.client_source);
-            const ClientIcon = clientSourceIcon(clientInfo.kind);
-            const firstTokenMs = activityFirstOutputMs(log);
-            // 优化首字与总耗时阈值：避免大模型正常思考与长输入生成（如 5s~8s）被误标为错误红
-            const firstTone = firstTokenMs === null || firstTokenMs === 0
-              ? 'text-[var(--studio-text-muted)]'
-              : firstTokenMs <= 3000
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : firstTokenMs <= 8000
-                  ? 'text-[var(--studio-text-primary)]'
-                  : firstTokenMs <= 15000
-                    ? 'text-amber-600 dark:text-amber-400'
-                    : 'text-rose-600 dark:text-rose-400';
-
-            const durationTone = log.duration_ms <= 0
-              ? 'text-[var(--studio-text-muted)]'
-              : log.duration_ms <= 6000
-                ? 'text-[var(--studio-text-primary)]'
-                : log.duration_ms <= 18000
-                  ? 'text-amber-600 dark:text-amber-400'
-                  : 'text-rose-600 dark:text-rose-400';
-
-            const latencyIconTone =
-              (firstTokenMs !== null && firstTokenMs > 15000) || log.duration_ms > 18000
-                ? 'text-rose-500'
-                : (firstTokenMs !== null && firstTokenMs > 8000) || log.duration_ms > 6000
-                  ? 'text-amber-500'
-                  : 'text-emerald-500';
-
-            const isSelected = selectedLog?.id === log.id;
-            const compressionMetrics = activityCompressionMetrics(log, en);
-            const isCompressedState = (log.compression_state || '').trim().toLowerCase() === 'compressed';
-            const isCompressionTask = (log.compression_state || '').trim().toLowerCase() === 'compression_task';
-
-            return (
-              <div
+          <div className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_40%,transparent)]">
+            {logs.map((log) => (
+              <ActivityStreamRow
                 key={log.id}
-                data-log-item="true"
+                item={buildStreamRowFromActivityLog({
+                  log,
+                  en,
+                  includeDate: timeRange !== 'today',
+                  isPrivacyMode,
+                  modelConfig,
+                  officialCatalog,
+                  sessionTitleMap,
+                  labels: streamLabels,
+                })}
+                en={en}
+                isSelected={selectedLog?.id === log.id}
+                searchTerm={searchTerm}
+                copiedSessionId={copiedId}
+                labels={streamLabels}
                 onClick={() => setSelectedLog(log)}
-                className={`group relative min-h-[72px] overflow-hidden rounded-xl border cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${isSelected
-                    ? 'border-[var(--md-sys-color-primary)] ring-1 ring-[var(--md-sys-color-primary)]/20 shadow-xs'
-                    : code >= 500
-                      ? 'border-rose-300/80 dark:border-rose-900/60 shadow-2xs hover:border-rose-400'
-                      : code >= 400
-                        ? 'border-amber-300/80 dark:border-amber-900/60 shadow-2xs hover:border-amber-400'
-                        : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)] shadow-2xs'
-                  }`}
-                style={{
-                  contentVisibility: 'auto',
-                  containIntrinsicSize: '96px',
-                  backgroundColor: isSelected
-                    ? 'color-mix(in srgb, var(--md-sys-color-primary-container) 25%, var(--md-sys-color-surface))'
-                    : code >= 500
-                      ? 'color-mix(in srgb, var(--md-sys-color-error-container) 8%, var(--md-sys-color-surface))'
-                      : 'var(--md-sys-color-surface)',
-                }}
-              >
-                <div className="flex flex-col gap-2 px-4.5 py-3">
-                  {/* 首行：端点徽章 + 模型 + 上游 + 时间 + 状态码 */}
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <EndpointBadge
-                        label={phaseLabel}
-                        category={visualCategory}
-                        retryCount={log.retry_count}
-                        retryLabel={`${en ? 'Retry' : '重试'} ${log.retry_count}`}
-                      />
-                      {isCompressionTask && log.checkpoint_index != null && (
-                        <span
-                          className="inline-flex shrink-0 items-center rounded-md border border-teal-200 dark:border-teal-800/60 bg-teal-50/80 dark:bg-teal-950/40 px-1.5 py-0.5 font-mono text-[11px] font-bold text-teal-800 dark:text-teal-300"
-                          title={`检查点序号: #${log.checkpoint_index}`}
-                        >
-                          #{log.checkpoint_index}
-                        </span>
-                      )}
-                      {isCompressedState && (
-                        compressionMetrics?.justHappened ? (
-                          <span
-                            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-teal-300 dark:border-teal-700/80 bg-teal-50 dark:bg-teal-950/60 px-2 py-0.5 text-xs font-bold text-teal-800 dark:text-teal-300 shadow-2xs"
-                            title={(s as any).activityBadgeCompressionResumedTitle || '上下文压缩完成后的首轮续接对话'}
-                          >
-                            <Minimize2 size={11.5} />
-                            {(s as any).activityBadgeCompressionResumed || '压缩续接'}
-                            {log.checkpoint_index != null && <span className="font-mono text-[10.5px] opacity-80">#{log.checkpoint_index}</span>}
-                          </span>
-                        ) : (
-                          <span
-                            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--studio-text-secondary)]"
-                            title={
-                              log.checkpoint_index != null
-                                ? `${(s as any).activityBadgeCompressedTitle || '该会话已压缩历史并基于摘要续接对话'} (#${log.checkpoint_index})`
-                                : (s as any).activityBadgeCompressedTitle || '该会话已压缩历史并基于摘要续接对话'
-                            }
-                          >
-                            {(s as any).activityBadgeCompressed || '已压缩'}
-                            {log.checkpoint_index != null && <span className="font-mono text-[10.5px] opacity-70">#{log.checkpoint_index}</span>}
-                          </span>
-                        )
-                      )}
-
-                      {searchTerm.trim() &&
-                        log.path.toLowerCase().includes(searchTerm.trim().toLowerCase()) && (
-                          <span className="truncate text-xs font-mono text-[var(--studio-text-tertiary)]">
-                            {highlightMatch(log.path, searchTerm)}
-                          </span>
-                        )}
-                      {modelDisplay && (
-                        <span className="truncate text-[14px] font-bold text-[var(--studio-text-primary)]">
-                          {highlightMatch(modelDisplay, searchTerm)}
-                        </span>
-                      )}
-                      {upstream && (
-                        <button
-                          onClick={(e) => handleCopy(upstream, e)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_70%,transparent)] px-2 py-0.5 text-xs font-mono font-medium text-[var(--studio-text-secondary)] hover:border-[var(--md-sys-color-primary)] transition-colors cursor-pointer"
-                          title={`${(s as any).topologyTickerUpstreamModelTooltip || '上游实际模型'}: ${upstream}`}
-                        >
-                          {en ? 'Upstream' : '上游'} {upstream}
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-3">
-                      <div className="inline-flex items-baseline font-mono text-xs">
-                        <span className="text-[12.5px] font-semibold text-[var(--studio-text-secondary)]">
-                          {mainTime}
-                        </span>
-                        {millisPart && (
-                          <span className="text-[11.5px] text-[var(--studio-text-muted)]">
-                            {millisPart}
-                          </span>
-                        )}
-                      </div>
-                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-bold font-mono border shadow-2xs ${statusClass}`}>
-                        <span
-                          className={`size-1.5 rounded-full shrink-0 ${
-                            isCancelled
-                              ? 'bg-slate-400 dark:bg-slate-500'
-                              : isZero
-                                ? 'bg-current animate-pulse'
-                                : isError
-                                  ? 'bg-rose-500 dark:bg-rose-400'
-                                  : code < 300
-                                    ? 'bg-emerald-500 dark:bg-emerald-400'
-                                    : 'bg-amber-500 dark:bg-amber-400'
-                          }`}
-                        />
-                        {statusText}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* 次行：宿主 + 策略 + 会话 + 账号 + 请求 ID + 右侧性能链条 */}
-                  <div className="flex items-center justify-between gap-3 text-xs text-[var(--studio-text-secondary)]">
-                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-                      {log.is_subagent && (
-                        <span
-                          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-fuchsia-200 dark:border-fuchsia-800/60 bg-fuchsia-50 dark:bg-fuchsia-950/40 px-2.5 py-0.5 text-xs font-semibold text-fuchsia-800 dark:text-fuchsia-300"
-                          title={(s as any).activityBadgeSubagentTitle || '该请求来自子代理（Subagent）会话'}
-                        >
-                          <Bot size={12} />
-                          {(s as any).activityBadgeSubagent || '子代理'}
-                        </span>
-                      )}
-                      <span
-                        className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] px-2.5 py-0.5 text-xs font-medium text-[var(--studio-text-secondary)]"
-                        title={clientInfo.kind}
-                      >
-                        <ClientIcon size={12} />
-                        {clientInfo.label}
-                      </span>
-                      {log.routed_account_email?.trim() && (
-                        <StudioTooltip
-                          position="above"
-                          maxWidth={480}
-                          text={accountTooltip}
-                        >
-                          <span
-                            className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_40%,transparent)] px-2.5 py-0.5 text-xs text-[var(--studio-text-secondary)]"
-                          >
-                            <StrategyIcon size={12} className="shrink-0" />
-                            <span className={`truncate ${(log.is_relayed || (log.host_account_email && log.routed_account_email !== log.host_account_email)) ? 'font-bold' : 'font-medium'}`}>
-                              {strategyBadge && `${strategyBadge.label} · `}{displayEmail(log.routed_account_email)}
-                            </span>
-                          </span>
-                        </StudioTooltip>
-                      )}
-                      {log.session_id && (
-                        <button
-                          onClick={(e) => handleCopy(log.session_id!, e)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-xs text-[var(--studio-text-muted)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer"
-                          title={en ? 'Copy full session ID' : '点击复制完整会话 ID'}
-                        >
-                          <span>ID: {log.session_id.slice(0, 8)}</span>
-                          {copiedId === log.session_id ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
-                        </button>
-                      )}
-                    </div>
-
-                    {/* 指标微胶囊组（方案 A：指标解构与微容器聚合） */}
-                    {(firstTokenMs !== null || !isZero || tokenTotal !== null || cost || compressionMetrics) && (
-                      <div className="flex shrink-0 items-center gap-1.5 font-mono text-xs">
-                        {/* 上下文压缩对比微胶囊 */}
-                        {compressionMetrics && (
-                          <div
-                            className="inline-flex items-center gap-1.5 rounded-md border border-teal-300/80 dark:border-teal-700/70 bg-teal-50/80 dark:bg-teal-950/45 px-2 py-0.5 shadow-2xs cursor-help"
-                            title={compressionMetrics.tooltip}
-                          >
-                            <Minimize2 size={11} className="shrink-0 text-teal-700 dark:text-teal-300" />
-                            <span className="font-semibold text-teal-800 dark:text-teal-200">
-                              {compressionMetrics.summaryLabel}
-                            </span>
-                          </div>
-                        )}
-
-                        {/* 耗时链路胶囊 */}
-                        {(firstTokenMs !== null || !isZero) && (
-                          <div
-                            className="inline-flex items-center gap-1.5 rounded-md border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_50%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_45%,transparent)] px-2 py-0.5 shadow-2xs"
-                            title={
-                              firstTokenMs !== null
-                                ? (en ? `TTFT: ${activityDuration(firstTokenMs)}, Duration: ${activityDuration(log.duration_ms)}` : `首字耗时: ${activityDuration(firstTokenMs)} · 耗时: ${activityDuration(log.duration_ms)}`)
-                                : (en ? `Duration: ${activityDuration(log.duration_ms)}` : `耗时: ${activityDuration(log.duration_ms)}`)
-                            }
-                          >
-                            <Zap size={11} className={`shrink-0 ${latencyIconTone}`} />
-                            {firstTokenMs !== null && (
-                              <span className="inline-flex items-center gap-1">
-                                <span className="text-[var(--studio-text-secondary)] font-medium">
-                                  {en ? 'TTFT' : '首字'}
-                                </span>
-                                <span className={`font-bold ${firstTone}`}>
-                                  {activityDuration(firstTokenMs).replace(' s', 's').replace(' ms', 'ms')}
-                                </span>
-                              </span>
-                            )}
-                            {firstTokenMs !== null && !isZero && (
-                              <span className="text-[var(--studio-text-muted)] opacity-40 select-none">·</span>
-                            )}
-                            {!isZero && (
-                              <span className="inline-flex items-center gap-1">
-                                <span className="text-[var(--studio-text-secondary)] font-medium">
-                                  {en ? 'Duration' : '耗时'}
-                                </span>
-                                <span className={`font-bold ${durationTone}`}>
-                                  {activityDuration(log.duration_ms).replace(' s', 's').replace(' ms', 'ms')}
-                                </span>
-                              </span>
-                            )}
-                            {genTps !== null && genTps > 0 && (
-                              <>
-                                <span className="text-[var(--studio-text-muted)] opacity-40 select-none">·</span>
-                                <span className="font-bold text-sky-700 dark:text-sky-300">
-                                  {Math.round(genTps)} tok/s
-                                </span>
-                              </>
-                            )}
-                          </div>
-                        )}
-
-                        {/* 资源账单胶囊 */}
-                        {(tokenTotal !== null || cost) && (
-                          <div className="inline-flex items-center gap-1.5 rounded-md border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_50%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_45%,transparent)] px-2 py-0.5 shadow-2xs">
-                            {ctxTokens !== null && ctxTokens > 0 && (
-                              <>
-                                <span
-                                  className="text-indigo-700 dark:text-indigo-300 font-semibold cursor-help"
-                                  title={activityTokenTooltip(log, tokenTotal ?? ctxTokens, language === 'en-US')}
-                                >
-                                  Ctx {activityTokenLabel(ctxTokens)}
-                                </span>
-                                {tokenTotal !== null && (
-                                  <span className="text-[var(--studio-text-muted)] opacity-40 select-none">·</span>
-                                )}
-                              </>
-                            )}
-                            {tokenTotal !== null && (
-                              <span
-                                className="text-[var(--studio-text-primary)] font-semibold cursor-help"
-                                title={activityTokenTooltip(log, tokenTotal, language === 'en-US')}
-                              >
-                                {activityTokenLabel(tokenTotal)} tokens
-                              </span>
-                            )}
-                            {tokenTotal !== null && cost && (
-                              <span className="text-[var(--studio-text-muted)] opacity-40 select-none">·</span>
-                            )}
-                            {cost && (
-                              <span
-                                className="font-bold text-[var(--studio-text-accent)] cursor-help"
-                                title={cost.tooltip}
-                              >
-                                {cost.label}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 错误原因：带微容器高亮展示 */}
-                  {log.error_message?.trim() && (
-                    <div className="line-clamp-3 break-all font-mono text-xs leading-relaxed text-[var(--md-sys-color-error)] rounded-lg bg-[color-mix(in_srgb,var(--md-sys-color-error-container)_35%,var(--md-sys-color-surface))] border border-[color-mix(in_srgb,var(--md-sys-color-error)_30%,transparent)] px-3 py-1.5">
-                      {highlightMatch(log.error_message, searchTerm)}
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+                onCopySessionId={handleCopy}
+              />
+            ))}
+          </div>
         </div>
       </div>
 

@@ -17,6 +17,7 @@ import { StudioDialogScaffold } from '../../components/StudioDialogScaffold';
 import { StudioButton } from '../../components/StudioButton';
 import { StatusBadge, type StatusBadgeVariant } from '../../components/StatusBadge';
 import { useModelStore } from '../../stores/useModelStore';
+import { useSessionStore } from '../../stores/useSessionStore';
 import { identityDisplayName, parseModelIdentity } from '../Overview/types';
 import { displayActivityEmail, maskActivityTextEmails } from './displayPrivacy';
 import { activityContextTokens, activityCost, activityGenerationTps, activityThroughputTps, activityTotalTokens, activityTokenLabel, activityCompressionMetrics, parseActivityPurposeDetail } from './activityRow';
@@ -434,6 +435,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   const isDebugMode = useModelStore((state) => Boolean(state.config?.developer_mode));
   const appConfig = useModelStore((state) => state.config);
   const officialCatalog = useModelStore((state) => state.officialCatalog);
+  const storeSessions = useSessionStore((state) => state.sessions);
   const en = language === 'en-US';
   const label = (key: string, fallback: string) => (s as any)[key] || fallback;
 
@@ -622,6 +624,11 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
     typeof identity?.response_model_id === 'string' ? identity.response_model_id.trim() : '';
 
   const purpose = parseActivityPurposeDetail(log);
+  const sessionLookupId = (log.session_id || purpose?.parentSessionId || '').trim();
+  const sessionTitle =
+    log.session_title?.trim() ||
+    (sessionLookupId ? storeSessions.find((item) => item.id === sessionLookupId)?.title?.trim() : '') ||
+    '';
   const compressionMetrics = activityCompressionMetrics(log, en);
   const phaseLabel = resolveEndpointPhaseLabel(log, en);
   const compression = parseCompressionState(log.compression_state);
@@ -1173,11 +1180,23 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
           name={label('activityDetailClientSource', '请求客户端')}
           value={log.client_source || label('activityDetailUnknownHost', '未知客户端')}
         />
+        {sessionTitle && (
+          <DetailRow
+            name={en ? 'Session Title' : '所属会话'}
+            value={sessionTitle}
+          />
+        )}
         {log.session_id && (
           <DetailRow
             name={label('activityDetailStickySession', '粘性会话')}
             value={<span title={log.session_id}>{log.session_id}</span>}
             mono
+          />
+        )}
+        {purpose?.stepNumber != null && (
+          <DetailRow
+            name={en ? 'Session Step' : '会话步骤'}
+            value={en ? `Step #${purpose.stepNumber}` : `第 ${purpose.stepNumber} 步`}
           />
         )}
         {strategy && (
