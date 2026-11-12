@@ -263,15 +263,18 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 		o.usageInvalid = true
 		return
 	}
+	o.parsePayloadValue(anyVal, now)
+}
 
+// parsePayloadValue 观测已解码的 SSE 载荷；数组载荷逐元素递归，不再重新编解码。
+func (o *DefaultStreamObserver) parsePayloadValue(anyVal any, now time.Time) {
 	var root map[string]any
 	switch v := anyVal.(type) {
 	case map[string]any:
 		root = v
 	case []any:
 		for _, item := range v {
-			raw, _ := json.Marshal(item)
-			o.parsePayloadBytes(raw, now)
+			o.parsePayloadValue(item, now)
 		}
 		return
 	}
@@ -691,12 +694,10 @@ func StreamSSEThroughWithContext(
 		buf := *bufPtr
 		for {
 			n, err := r.Read(buf)
-			var copied []byte
-			if n > 0 {
-				copied = append([]byte(nil), buf[:n]...)
-			}
+			// 零拷贝交付：读协程在收到 nextRead 前不会复用 buf，消费方（FeedBytes 内部拷贝、
+			// io.Writer 不得保留 p）用完 chunk 后才发 nextRead，退出时也不再访问 chunk。
 			select {
-			case readCh <- rawReadResult{chunk: copied, err: err}:
+			case readCh <- rawReadResult{chunk: buf[:n], err: err}:
 			case <-stopRead:
 				return
 			}

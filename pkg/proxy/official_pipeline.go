@@ -1009,26 +1009,8 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 				s.inFlightRegistry.SetContextTokens(p.reqID, ctxTokens)
 			}
 		}
-		p.metrics, p.responseErr = StreamSSEThroughWithContext(p.w, responseBody, p.start, func(tokens int, isFirst bool) {
-			elapsed := time.Since(p.start).Milliseconds()
-			if elapsed <= 0 {
-				elapsed = 1
-			}
-			if isFirst && recordedTTFT == 0 {
-				recordedTTFT = elapsed
-			}
-			if p.isAiChat && s.inFlightRegistry != nil {
-				s.inFlightRegistry.RecordChunk(p.reqID, tokens, isFirst, elapsed)
-			}
-			if p.isAiChat && isFirst && s.onEvent != nil {
-				s.onEvent(model.TopologyEvent{
-					Type:      "token_chunk",
-					RequestID: p.reqID,
-					ModelID:   p.modelID,
-					Tokens:    tokens,
-				})
-			}
-		}, onContext, p.onResponseModel)
+		p.metrics, p.responseErr = StreamSSEThroughWithContext(p.w, responseBody, p.start,
+			s.newStreamChunkCallback(p.reqID, p.modelID, p.start, p.isAiChat, &recordedTTFT), onContext, p.onResponseModel)
 	} else {
 		p.metrics, p.responseErr = copyResponseWithUsageObservation(p.w, responseBody, p.onResponseModel)
 	}

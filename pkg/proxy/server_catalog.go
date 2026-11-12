@@ -109,7 +109,7 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 			}
 			continue
 		}
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+		body, readErr := readLimitedBody(resp.Body, maxOfficialCatalogBytes)
 		_ = resp.Body.Close()
 		if readErr != nil {
 			http.Error(w, "读取上游模型目录失败: "+readErr.Error(), http.StatusBadGateway)
@@ -279,7 +279,7 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 			}
 			break
 		}
-		data, readErr := io.ReadAll(resp.Body)
+		data, readErr := readLimitedBody(resp.Body, maxOfficialCatalogBytes)
 		_ = resp.Body.Close()
 		if readErr != nil {
 			http.Error(w, "读取上游模型目录失败: "+readErr.Error(), http.StatusBadGateway)

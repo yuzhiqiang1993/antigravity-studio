@@ -486,6 +486,27 @@ func readRequestBody(r *http.Request) ([]byte, error) {
 	return io.ReadAll(limited)
 }
 
+const (
+	// maxUpstreamBodyBytes 需整体缓冲的上游非流式响应上限（生图 base64 等留足余量，与请求体上限一致）。
+	maxUpstreamBodyBytes = 256 << 20
+	// maxOfficialCatalogBytes 官方模型目录响应上限。
+	maxOfficialCatalogBytes = 8 << 20
+)
+
+var errUpstreamBodyTooLarge = errors.New("上游响应体超过本地缓冲上限")
+
+// readLimitedBody 读取至多 limit 字节；超限返回错误，不把截断内容当作完整响应。
+func readLimitedBody(r io.Reader, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return data, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("%w（%d MiB）", errUpstreamBodyTooLarge, limit>>20)
+	}
+	return data, nil
+}
+
 // writeRequestBodyReadError 统一处理请求体读取失败（区分 413 超限、499 取消与 400 传输中断），
 // 打印诊断日志并按需写入活动日志，避免超大报文被拒时在控制台与活动列表中静默消失。
 func (s *Server) writeRequestBodyReadError(w http.ResponseWriter, r *http.Request, start time.Time, isOfficial bool, err error) {

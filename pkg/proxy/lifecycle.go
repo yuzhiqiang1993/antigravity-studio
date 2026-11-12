@@ -356,3 +356,30 @@ func (ar ActivityRecorder) RecordTerminal(p terminalActivityParams) {
 	s.enqueueActivity(finalLog, payload)
 	s.commitCompressionTaskPatch(compressionPatch)
 }
+
+// newStreamChunkCallback 构造流式分片回调：记录首包 TTFT，并在 observe 为真时登记在途分片与首包拓扑事件。
+func (s *Server) newStreamChunkCallback(reqID, modelID string, start time.Time, observe bool, recordedTTFT *int64) func(tokens int, isFirst bool) {
+	return func(tokens int, isFirst bool) {
+		elapsed := time.Since(start).Milliseconds()
+		if elapsed <= 0 {
+			elapsed = 1
+		}
+		if isFirst && *recordedTTFT == 0 {
+			*recordedTTFT = elapsed
+		}
+		if !observe {
+			return
+		}
+		if s.inFlightRegistry != nil {
+			s.inFlightRegistry.RecordChunk(reqID, tokens, isFirst, elapsed)
+		}
+		if isFirst && s.onEvent != nil {
+			s.onEvent(model.TopologyEvent{
+				Type:      "token_chunk",
+				RequestID: reqID,
+				ModelID:   modelID,
+				Tokens:    tokens,
+			})
+		}
+	}
+}

@@ -62,8 +62,12 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
 	hostAccount := s.findHostOrActiveAccount(incomingToken, clientSource)
 
+	// 入口冻结单份配置快照，子代理策略、路由解析、拓扑标签与转发阶段共用，避免请求内配置漂移。
+	var cfg model.AppConfig
+	if s.configStore != nil {
+		cfg = s.configStore.Get()
+	}
 	if s.configStore != nil && !alreadyRewritten && !isAuxTask {
-		cfg := s.configStore.Get()
 		if isSubagent {
 			if decision := s.resolveSubagentPolicyDecision(cfg, modelID, parentSessionID); decision.Applied && decision.BYOKRoute != nil {
 				rewrittenBody, rewrittenPath := rewriteSubagentRequest(bodyBytes, r.URL.Path, decision.TargetModelID, true, nil)
@@ -91,12 +95,12 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		dCtx.HostAccountID = hostAccount.ID
 	}
 	dCtx.ActiveHostIDs = s.resolveActiveHostIDs()
-	var byokRoute *BYOKRoute
 	officialIDs := s.officialRuntimeModelIDs()
+	var prepared byokPrepared
 	if s.configStore != nil {
-		cfg := s.configStore.Get()
-		byokRoute, _ = ResolveBYOKRouteWithIntent(cfg, modelID, RequestWantsImageOutput(bodyBytes), officialIDs)
+		prepared = prepareBYOKRequest(cfg, bodyBytes, modelID, sessionID, officialIDs)
 	}
+	byokRoute := prepared.route
 	isBYOK := byokRoute != nil
 
 	var isRelayed bool
@@ -141,7 +145,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		// 拓扑卡片展示可读模型名（含推理档位），而不是内部 variant/catalog ID
 		topologyLabel := modelID
 		if s.configStore != nil {
-			topologyLabel = ResolveTopologyModelLabel(s.configStore.Get(), modelID, bodyBytes, officialIDs)
+			topologyLabel = ResolveTopologyModelLabel(cfg, modelID, bodyBytes, officialIDs)
 		}
 		reqID = s.inFlightRegistry.RegisterSession(r, sessionID, clientSource, accountEmail, topologyLabel, isSubagent, !isBYOK, accountID, attribution)
 		s.inFlightRegistry.SetContextWeights(reqID, contextWeights)
@@ -200,7 +204,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	resolvedBYOKRoute := byokRoute
 	var statusCode int
 	var upstreamErrorSource, upstreamErrorMessage *string
-	statusCode, metrics = s.forwardBYOK(w, r, bodyBytes, modelID, isStream, reqID, clientSource, &upstreamErrorSource, &upstreamErrorMessage, start, byokObservation{
+	statusCode, metrics = s.forwardBYOK(w, r, bodyBytes, modelID, isStream, reqID, clientSource, &upstreamErrorSource, &upstreamErrorMessage, start, prepared, byokObservation{
 		onResolved: func(route *BYOKRoute, exec *ResolvedExecution, upstreamModelID string) {
 			resolvedBYOKRoute = route
 			isBYOK = true
@@ -326,6 +330,46 @@ func resolvedBYOKModelIdentity(route *BYOKRoute, exec *ResolvedExecution, reques
 	return identity
 }
 
+// byokPrepared 是入口一次性解析的 BYOK 请求上下文，转发阶段直接复用，
+// 避免同一请求内重复读取配置、解析生图意图、路由与会话 ID。
+type byokPrepared struct {
+	cfg              model.AppConfig
+	route            *BYOKRoute
+	wantsImageOutput bool
+	sessionID        string
+}
+
+func prepareBYOKRequest(cfg model.AppConfig, bodyBytes []byte, modelID, sessionID string, officialIDs map[string]bool) byokPrepared {
+	// 请求体中的显式生图意图使未配置的官方生图模型 ID 能重定向到已配置的 BYOK 生图模型
+	// （1:1 对齐 Kotlin RouteResolver.resolveImageGenerationVariant）
+	wantsImageOutput := RequestWantsImageOutput(bodyBytes)
+	route, _ := ResolveBYOKRouteWithIntent(cfg, modelID, wantsImageOutput, officialIDs)
+	return byokPrepared{cfg: cfg, route: route, wantsImageOutput: wantsImageOutput, sessionID: sessionID}
+}
+
+// buildBYOKPassthroughBody 构造同协议直通的上游请求体：剥壳或改写模型名，再应用生效参数。
+func (s *Server) buildBYOKPassthroughBody(
+	bodyBytes []byte,
+	route *BYOKRoute,
+	exec *ResolvedExecution,
+	diag *model.DiagnosticCollector,
+	sessionID, thoughtScopeKey string,
+) []byte {
+	var upstreamBody []byte
+	if route.Provider.Protocol == model.ProtocolGeminiGenerateContent {
+		// Gemini / Vertex AI 标准 generateContent 仅接收 GenerateContentRequest 本体，
+		// 需剥离 Cloud Code (/v1internal) 外壳及网关路由字段，同时无损保留内层 thoughtSignature 等字段。
+		upstreamBody = unwrapGeminiRequestBody(bodyBytes)
+		upstreamBody, _ = s.thoughtSignatures.PrepareRequest(sessionID, thoughtScopeKey, upstreamBody)
+	} else {
+		_, _ = s.thoughtSignatures.PrepareRequest(sessionID, thoughtScopeKey, nil)
+		// 重写请求体中的模型标识，让上游按真实 Provider 模型名执行
+		upstreamBody = rewriteModelField(bodyBytes, exec.TargetUpstreamModelID)
+	}
+	// 应用生效参数（温度 / topP / topK / maxTokens / extraBody）
+	return applyParamOverrides(upstreamBody, exec, diag)
+}
+
 // forwardBYOK 执行真实的 BYOK 上游转发，返回上游状态码与流式性能指标。
 func (s *Server) forwardBYOK(
 	w http.ResponseWriter,
@@ -338,6 +382,7 @@ func (s *Server) forwardBYOK(
 	errorSource **string,
 	errorMessage **string,
 	start time.Time,
+	prepared byokPrepared,
 	observations ...byokObservation,
 ) (int, *SSEMetrics) {
 	onResponseModel := func(modelID string) {
@@ -359,14 +404,8 @@ func (s *Server) forwardBYOK(
 			*errorMessage = &message
 		}
 	}
-	cfg := s.configStore.Get()
-
-	// 请求体已在入参中给出：据此判断显式生图意图，
-	// 使未配置的官方生图模型 ID 能重定向到已配置的 BYOK 生图模型
-	// （1:1 对齐 Kotlin RouteResolver.resolveImageGenerationVariant）
-	wantsImageOutput := RequestWantsImageOutput(bodyBytes)
-	route, ok := ResolveBYOKRouteWithIntent(cfg, requestedModelID, wantsImageOutput, s.officialRuntimeModelIDs())
-	if !ok {
+	cfg, route, wantsImageOutput := prepared.cfg, prepared.route, prepared.wantsImageOutput
+	if route == nil {
 		markFailure("STUDIO_PROXY", fmt.Errorf("模型未配置可用的 Provider 路由: %s", requestedModelID))
 		http.Error(w, fmt.Sprintf("模型未配置可用的 Provider 路由: %s", requestedModelID), http.StatusNotFound)
 		return http.StatusNotFound, nil
@@ -425,7 +464,7 @@ func (s *Server) forwardBYOK(
 	convertProtocol := NeedsConversion(downstream, route.Provider.Protocol) &&
 		CanConvert(downstream, route.Provider.Protocol)
 
-	sessionID := ExtractSessionID(r, bodyBytes)
+	sessionID := prepared.sessionID
 	releaseReplay, replayGeneration, replayErr := s.historyReplay.Acquire(r.Context(), sessionID)
 	if replayErr != nil {
 		status, source := http.StatusServiceUnavailable, "STUDIO_PROXY"
@@ -495,19 +534,7 @@ func (s *Server) forwardBYOK(
 		}
 	} else {
 		s.historyReplay.Store(sessionID, replayScope, nil, replayGeneration)
-		if route.Provider.Protocol == model.ProtocolGeminiGenerateContent {
-			// Gemini / Vertex AI 标准 generateContent 仅接收 GenerateContentRequest 本体，
-			// 需剥离 Cloud Code (/v1internal) 外壳及网关路由字段，同时无损保留内层 thoughtSignature 等字段。
-			upstreamBody = unwrapGeminiRequestBody(bodyBytes)
-			upstreamBody, _ = s.thoughtSignatures.PrepareRequest(sessionID, thoughtScopeKey, upstreamBody)
-		} else {
-			_, _ = s.thoughtSignatures.PrepareRequest(sessionID, thoughtScopeKey, nil)
-			// 重写请求体中的模型标识，让上游按真实 Provider 模型名执行
-			upstreamBody = rewriteModelField(bodyBytes, exec.TargetUpstreamModelID)
-		}
-
-		// 应用生效参数（温度 / topP / topK / maxTokens / extraBody）
-		upstreamBody = applyParamOverrides(upstreamBody, exec, diag)
+		upstreamBody = s.buildBYOKPassthroughBody(bodyBytes, route, exec, diag, sessionID, thoughtScopeKey)
 	}
 
 	// 工具/参数丢失门禁：出现 ERROR 级诊断（STRICT 下任意诊断）时以 422 拒绝
@@ -720,7 +747,7 @@ func (s *Server) forwardBYOK(
 
 	// 生图响应：解析 b64_json 后按下游协议编码为内联图片
 	if imageIntent && upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 {
-		rawBody, readErr := io.ReadAll(upstreamResp.Body)
+		rawBody, readErr := readLimitedBody(upstreamResp.Body, maxUpstreamBodyBytes)
 		if readErr != nil {
 			markFailure("UPSTREAM_TRANSPORT", readErr)
 			emitDiagnostics(w, diag)
@@ -783,26 +810,7 @@ func (s *Server) forwardBYOK(
 				cloudCode,
 				requestedModelID,
 				start,
-				func(tokens int, isFirst bool) {
-					elapsed := time.Since(start).Milliseconds()
-					if elapsed <= 0 {
-						elapsed = 1
-					}
-					if isFirst && recordedTTFT == 0 {
-						recordedTTFT = elapsed
-					}
-					if s.inFlightRegistry != nil {
-						s.inFlightRegistry.RecordChunk(reqID, tokens, isFirst, elapsed)
-					}
-					if isFirst && s.onEvent != nil {
-						s.onEvent(model.TopologyEvent{
-							Type:      "token_chunk",
-							RequestID: reqID,
-							ModelID:   requestedModelID,
-							Tokens:    tokens,
-						})
-					}
-				},
+				s.newStreamChunkCallback(reqID, requestedModelID, start, true, &recordedTTFT),
 				onResponseModel,
 			)
 			usageObserver.Finalize(time.Since(start).Milliseconds(), upstreamResp.StatusCode)
@@ -824,7 +832,7 @@ func (s *Server) forwardBYOK(
 			return upstreamResp.StatusCode, metrics
 		}
 
-		rawBody, readErr := io.ReadAll(upstreamResp.Body)
+		rawBody, readErr := readLimitedBody(upstreamResp.Body, maxUpstreamBodyBytes)
 		if readErr != nil {
 			log.Printf("[ProxyServer] 读取上游非流式响应失败 variant=%s: %v", route.VariantID, readErr)
 			source := "UPSTREAM_TRANSPORT"
@@ -885,26 +893,8 @@ func (s *Server) forwardBYOK(
 				s.inFlightRegistry.SetContextTokens(reqID, ctxTokens)
 			}
 		}
-		metrics, streamErr := StreamSSEThroughWithContext(w, streamSource, start, func(tokens int, isFirst bool) {
-			elapsed := time.Since(start).Milliseconds()
-			if elapsed <= 0 {
-				elapsed = 1
-			}
-			if isFirst && recordedTTFT == 0 {
-				recordedTTFT = elapsed
-			}
-			if s.inFlightRegistry != nil {
-				s.inFlightRegistry.RecordChunk(reqID, tokens, isFirst, elapsed)
-			}
-			if isFirst && s.onEvent != nil {
-				s.onEvent(model.TopologyEvent{
-					Type:      "token_chunk",
-					RequestID: reqID,
-					ModelID:   requestedModelID,
-					Tokens:    tokens,
-				})
-			}
-		}, onContext, onResponseModel)
+		metrics, streamErr := StreamSSEThroughWithContext(w, streamSource, start,
+			s.newStreamChunkCallback(reqID, requestedModelID, start, true, &recordedTTFT), onContext, onResponseModel)
 		if metrics != nil && metrics.FirstTokenMs == 0 && recordedTTFT > 0 {
 			metrics.FirstTokenMs = recordedTTFT
 		}
@@ -1110,7 +1100,7 @@ func newCloudCodeJSONWrapReader(r io.Reader) io.Reader {
 
 func (c *cloudCodeJSONWrapReader) Read(p []byte) (int, error) {
 	if c.buf == nil {
-		raw, err := io.ReadAll(c.source)
+		raw, err := readLimitedBody(c.source, maxUpstreamBodyBytes)
 		if err != nil {
 			return 0, err
 		}
