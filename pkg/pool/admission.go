@@ -35,6 +35,8 @@ type AdmissionOptions struct {
 	ExcludeActiveHosts    bool
 	StrictWeeklySelection bool
 	RequireSnapshot       bool
+	// SkipScopedRouting 跳过 Stage 3（冷却/断路器），用于计算瞬时冷却解冻时长；此时 PassedStage3 保持 false。
+	SkipScopedRouting bool
 }
 
 // AdmissionResult 记录账号准入评估的阶段结果与拒绝原因。
@@ -79,11 +81,13 @@ func EvaluateAccountAdmission(acc model.AccountInfo, opts AdmissionOptions) Admi
 	}
 
 	// Stage 3: Scoped Cooldown & Breaker
-	if !passScopedRouting(acc, res.Snapshot, opts.ModelID, opts.Tracker, opts.Breaker, opts.PoolQuotas) {
-		res.Rejection = AdmissionRejectedRoutingBlock
-		return res
+	if !opts.SkipScopedRouting {
+		if !passScopedRouting(acc, res.Snapshot, opts.ModelID, opts.Tracker, opts.Breaker, opts.PoolQuotas) {
+			res.Rejection = AdmissionRejectedRoutingBlock
+			return res
+		}
+		res.PassedStage3 = true
 	}
-	res.PassedStage3 = true
 
 	// Stage 4: Excluded & Quota threshold
 	if opts.ExcludedMap[acc.ID] {

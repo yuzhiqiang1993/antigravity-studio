@@ -303,21 +303,3 @@ func passStage3CooldownAndBreaker(acc model.AccountInfo, family string, tracker 
 	}
 	return true
 }
-
-func passStage4QuotaAndExcluded(
-	acc model.AccountInfo,
-	snap *model.AccountQuotaSnapshot,
-	family string,
-	minPercent int,
-	excludedMap map[string]bool,
-	strictWeeklySelection bool,
-) bool {
-	if excludedMap[acc.ID] {
-		return false
-	}
-
-	if strictWeeklySelection {
-		return IsEligibleForWeeklyResetSelection(snap, family, minPercent, time.Now().Unix())
-	}
-	return isEligibleForHealthyRoutingPool(snap, family, minPercent, time.Now().Unix())
-}
