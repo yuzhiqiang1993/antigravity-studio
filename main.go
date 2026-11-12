@@ -281,6 +281,17 @@ func main() {
 		}
 	}
 
+	var quitWatchdogOnce sync.Once
+	armQuitWatchdog := func() {
+		isQuitting.Store(true)
+		quitWatchdogOnce.Do(func() {
+			go func() {
+				time.Sleep(QuitWatchdogTimeoutMs * time.Millisecond)
+				os.Exit(0)
+			}()
+		})
+	}
+
 	var mainWinCreateMu sync.Mutex
 	var hideMainWindow func()
 
@@ -331,7 +342,7 @@ func main() {
 				// 没有可恢复入口时不允许把唯一窗口隐藏到后台。
 				saveWindowBounds(mainWindow)
 				log.Print("[Tray] unavailable; closing the window quits the application")
-				isQuitting.Store(true)
+				armQuitWatchdog()
 				mygo.App.Quit()
 				return
 			}
@@ -429,11 +440,7 @@ func main() {
 	}
 
 	quitApplication := func() {
-		isQuitting.Store(true)
-		go func() {
-			time.Sleep(QuitWatchdogTimeoutMs * time.Millisecond)
-			os.Exit(0)
-		}()
+		armQuitWatchdog()
 		mygo.App.Quit()
 	}
 
@@ -447,13 +454,11 @@ func main() {
 		}
 	})
 	service.SetLightweightModeHookForMain(applyLightweightMode)
-	service.SetQuitHookForMain(func() {
-		isQuitting.Store(true)
-	})
+	service.SetQuitHookForMain(armQuitWatchdog)
 
 	// 5. 配置桌面应用生命周期
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
-		isQuitting.Store(true)
+		armQuitWatchdog()
 	})
 	mygo.App.OnWindowAllClosed(func() {
 		// 轻量模式下销毁主窗口与闲置浮窗后保持后台网关与托盘常驻，不触发默认退出。
