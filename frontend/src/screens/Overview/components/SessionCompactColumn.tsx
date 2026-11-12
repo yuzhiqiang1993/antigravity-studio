@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef } from 'react';
-import { Route } from 'lucide-react';
+import { Clock, Route } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { StudioMarqueeBorder } from '../../../components/StudioMarqueeBorder';
 import type { TargetCardNode } from '../types';
@@ -45,12 +45,12 @@ interface SessionCompactColumnProps {
 const cardKey = (card: TargetCardNode) => card.key;
 
 /**
- * 右侧目标节点微卡列表（按 账号 + 模型 聚合，宽度 340px，自适应垂直居中）
+ * 右侧目标节点微卡列表（按 账号 + 模型 聚合，自适应三行固定高度）
  *
  * 1:1 对齐 CMP `SessionCompactColumn.kt`：
  * 1. 同一个账号和模型只聚合展示一张卡片，多个并发会话共用该目标节点卡片；
  * 2. 只有不同账号，或同一个账号不同模型时，才分为多张卡片；
- * 3. 当有多个并发会话接入同一卡片时，卡片展示 [X 并发] 胶囊，左侧锚点支持多会话独立光缆平顺汇入。
+ * 3. 当有多个并发会话接入同一卡片时，左侧锚点支持多会话独立光缆平顺汇入。
  */
 export const SessionCompactColumn: React.FC<SessionCompactColumnProps> = ({
   cards,
@@ -76,10 +76,9 @@ export const SessionCompactColumn: React.FC<SessionCompactColumnProps> = ({
       style={{
         display: 'flex',
         alignItems: 'center',
-        // 空态时紧凑收敛 (280px ~ 320px)；有会话时自适应内容宽度 (280px ~ 360px，超大屏自适应至 440px)
-        width: entries.length === 0 ? 'clamp(280px, 20vw, 320px)' : 'fit-content',
-        minWidth: 'clamp(280px, 20vw, 340px)',
-        maxWidth: 'clamp(360px, 26vw, 440px)',
+        // 空态时紧凑收敛 (280px ~ 320px)；有会话时保持稳定响应式宽度，避免流式指标到达后宽度跳变带动光缆抖动
+        width: entries.length === 0 ? 'clamp(280px, 20vw, 320px)' : 'clamp(336px, 25.5vw, 420px)',
+        maxWidth: '100%',
       }}
     >
       {entries.length === 0 ? (
@@ -286,25 +285,19 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
     isPrivacy && card.isOfficial ? maskOverviewEmail(card.accountEmailOrProvider) : card.accountEmailOrProvider;
   const modelLabel = composeModelLabel(card.modelName, card.inferenceTier);
   const clientLabel = card.clientSourceNames.join(', ');
+  const routeLabel = clientLabel ? `${clientLabel} · ${modelLabel}` : modelLabel;
   // 会话已用耗时统一保留两位小数展示，原始 token 数不做千分位
   const elapsedLabel = `${card.elapsedSeconds.toFixed(2)}s`;
-  const subParts = [elapsedLabel];
-  if (card.contextTokens != null && card.contextTokens > 0) {
-    const ctxText =
-      card.contextTokens < 1000
+  const ctxText =
+    card.contextTokens != null && card.contextTokens > 0
+      ? card.contextTokens < 1000
         ? `${card.contextTokens}`
         : card.contextTokens < 1_000_000
           ? `${(card.contextTokens / 1000).toFixed(1).replace(/\.0$/, '')}k`
-          : `${(card.contextTokens / 1_000_000).toFixed(2)}M`;
-    subParts.push(`Ctx ${ctxText}`);
-  }
-  if (card.tokensPerSecond != null && card.tokensPerSecond > 0) {
-    subParts.push(`${Math.round(card.tokensPerSecond)} tok/s`);
-  }
-  if (card.tokenCount !== null && card.tokenCount > 0) {
-    subParts.push(`${card.tokenCount} tokens`);
-  }
-  const subInfoText = subParts.join(' · ');
+          : `${(card.contextTokens / 1_000_000).toFixed(2)}M`
+      : null;
+  const quotaValue = card.quotaPercent ?? card.fiveHourQuotaPercent;
+  const hasQuotaBadge = card.isOfficial && quotaValue !== null && Boolean(card.quotaBadgeText);
 
   return (
     <div
@@ -325,12 +318,12 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
         className="rounded-[12px]"
       >
         <div
-          className="w-full rounded-[12px] border overflow-hidden"
+          className="flex w-full flex-col justify-between overflow-hidden rounded-[12px] border"
           style={{
-            // 固定卡片高度：两行内容（账号 + 模型）各自单行，杜绝长邮箱/长模型名撑高
-            // 导致相邻卡片挤在一起或端点均分出现上下偏斜
-            height: 72,
-            minHeight: 72,
+            // 固定卡片高度：三行结构（账号+状态 / 来源·模型+配额 / 耗时·速率·Token+上下文）
+            // 杜绝长文本撑高导致相邻卡片挤在一起或端点均分出现上下偏斜
+            height: 94,
+            minHeight: 94,
             boxSizing: 'border-box',
             backgroundColor: isDark ? 'rgba(15, 23, 42, 0.9)' : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 95%, transparent)',
             borderColor,
@@ -338,90 +331,126 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
             transition: 'border-color 300ms linear',
           }}
         >
-          <div className="flex h-full w-full items-center px-3.5 py-2">
-            <div className="flex min-w-0 flex-1 flex-col gap-2">
-              {/* 【上层：账号/邮箱（左） + 阶段状态标签（右上角）】 */}
-              <div className="flex h-5 w-full items-center justify-between">
-                <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <span className="truncate text-[14px] font-semibold leading-5" style={{ color: 'var(--md-sys-color-on-surface)' }}>
-                    {displayAccount}
-                  </span>
-
-                  {card.isSubagent && (
-                    <span
-                      className="shrink-0 rounded-[4px] border px-1.5 py-0.5 text-[10.5px] font-bold leading-none"
-                      style={{
-                        backgroundColor: `color-mix(in srgb, var(--md-sys-color-tertiary) ${isDark ? 20 : 12}%, transparent)`,
-                        borderColor: `color-mix(in srgb, var(--md-sys-color-tertiary) ${isDark ? 50 : 35}%, transparent)`,
-                        color: 'var(--md-sys-color-tertiary)',
-                      }}
-                    >
-                      {s.topologySubagentBadge}
-                    </span>
-                  )}
-
-                </div>
-
-                <span className="ml-2 shrink-0" />
-
-                {/* 右上角：阶段状态微标签 */}
+          {/* 上层主体：第 1 行账号与状态，第 2 行来源·模型与配额 */}
+          <div className="flex min-h-0 flex-1 flex-col justify-center gap-1.5 px-3.5 pt-2 pb-1.5">
+            {/* 第 1 行：账号/邮箱 + 子代理微标（左） | 阶段状态标签（右） */}
+            <div className="flex h-5 w-full min-w-0 items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
                 <span
-                  className="shrink-0 rounded-[4px] border px-1.5 py-0.5 text-[11px] font-bold leading-none"
+                  className="min-w-0 truncate text-[13.5px] font-semibold leading-5"
+                  style={{ color: 'var(--md-sys-color-on-surface)' }}
+                  title={displayAccount}
+                >
+                  {displayAccount}
+                </span>
+
+                {card.isSubagent && (
+                  <span
+                    className="shrink-0 whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 text-[10.5px] font-bold leading-none"
+                    style={{
+                      backgroundColor: `color-mix(in srgb, var(--md-sys-color-tertiary) ${isDark ? 20 : 12}%, transparent)`,
+                      borderColor: `color-mix(in srgb, var(--md-sys-color-tertiary) ${isDark ? 50 : 35}%, transparent)`,
+                      color: 'var(--md-sys-color-tertiary)',
+                    }}
+                  >
+                    {s.topologySubagentBadge}
+                  </span>
+                )}
+              </div>
+
+              <span
+                className="inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 text-[11px] font-bold leading-none"
+                style={{
+                  backgroundColor: `color-mix(in srgb, ${statusColor} ${isDark ? 15 : 10}%, transparent)`,
+                  borderColor: `color-mix(in srgb, ${statusColor} ${isDark ? 45 : 35}%, transparent)`,
+                  color: statusColor,
+                }}
+              >
+                {s[phaseLabelKey(card.phase) as keyof typeof s] as string}
+              </span>
+            </div>
+
+            {/* 第 2 行：客户端来源 · 模型名称（左） | 额度徽标（右） */}
+            <div className="flex h-5 w-full min-w-0 items-center justify-between gap-2">
+              <span
+                className="min-w-0 flex-1 truncate text-[12px] font-semibold leading-5"
+                style={{ color: modelColor }}
+                title={routeLabel}
+              >
+                {routeLabel}
+              </span>
+
+              {/* 配额徽标：目标模型有 5h 显示 5h，无 5h 尝试显示周额度（如 Argon）；三方模型或都获取不到时不显示 */}
+              {hasQuotaBadge && quotaValue !== null && (
+                <span
+                  className="inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none tabular-nums"
                   style={{
-                    backgroundColor: `color-mix(in srgb, ${statusColor} ${isDark ? 15 : 10}%, transparent)`,
-                    borderColor: `color-mix(in srgb, ${statusColor} ${isDark ? 45 : 35}%, transparent)`,
-                    color: statusColor,
+                    backgroundColor: `color-mix(in srgb, ${quotaBadgeColor(quotaValue, isDark)} ${isDark ? 15 : 10}%, transparent)`,
+                    borderColor: `color-mix(in srgb, ${quotaBadgeColor(quotaValue, isDark)} ${isDark ? 35 : 25}%, transparent)`,
+                    color: quotaBadgeColor(quotaValue, isDark),
                   }}
                 >
-                  {s[phaseLabelKey(card.phase) as keyof typeof s] as string}
+                  {card.quotaWindow === 'weekly'
+                    ? `${s.accountsPoolQuotaWeeklyLabel} ${formatQuotaPercent(quotaValue)}%`
+                    : `${s.accountsPoolQuotaFiveHourLabel} ${formatQuotaPercent(quotaValue)}%`}
                 </span>
-              </div>
-
-              {/* 【下层：模型名称 + 5小时额度 + 耗时】 */}
-              <div className="flex h-5 w-full items-center justify-between">
-                <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <span className="truncate text-[12px] font-semibold leading-5" style={{ color: modelColor }}>
-                    {clientLabel ? `${clientLabel} · ${modelLabel}` : modelLabel}
-                  </span>
-
-                  {/* 配额徽标：目标模型有 5h 显示 5h，无 5h 尝试显示周额度（如 Argon）；三方模型或都获取不到时不显示 */}
-                  {card.isOfficial && (card.quotaPercent ?? card.fiveHourQuotaPercent) !== null && Boolean(card.quotaBadgeText) && (
-                    <span
-                      className="shrink-0 rounded-[3px] border px-1 py-px font-mono text-[10px] font-medium leading-none tabular-nums"
-                      style={{
-                        backgroundColor: `color-mix(in srgb, ${quotaBadgeColor(
-                          (card.quotaPercent ?? card.fiveHourQuotaPercent)!,
-                          isDark
-                        )} ${isDark ? 15 : 10}%, transparent)`,
-                        borderColor: `color-mix(in srgb, ${quotaBadgeColor(
-                          (card.quotaPercent ?? card.fiveHourQuotaPercent)!,
-                          isDark
-                        )} ${isDark ? 35 : 25}%, transparent)`,
-                        color: quotaBadgeColor((card.quotaPercent ?? card.fiveHourQuotaPercent)!, isDark),
-                      }}
-                    >
-                      {card.quotaWindow === 'weekly'
-                        ? `${s.accountsPoolQuotaWeeklyLabel} ${formatQuotaPercent((card.quotaPercent ?? card.fiveHourQuotaPercent)!)}%`
-                        : `${s.accountsPoolQuotaFiveHourLabel} ${formatQuotaPercent((card.quotaPercent ?? card.fiveHourQuotaPercent)!)}%`}
-                    </span>
-                  )}
-                </div>
-
-                <div className="ml-2 shrink-0 flex items-center gap-1.5 font-mono text-[11px] font-medium tabular-nums text-right text-slate-600 dark:text-slate-300">
-                  {card.contextTokens != null && card.contextTokens > 0 && (
-                    <ContextUsageIndicator
-                      contextTokens={card.contextTokens}
-                      contextLimit={resolveModelContextProfile(card.modelName, config, officialCatalog)}
-                      breakdown={card.contextBreakdown}
-                      size="xs"
-                    />
-                  )}
-                  <span style={{ minWidth: `${Math.max(5, Math.ceil(subInfoText.length / 4) * 4)}ch` }}>
-                    {subInfoText}
-                  </span>
-                </div>
-              </div>
+              )}
             </div>
+          </div>
+
+          {/* 第 3 行：实时遥测底栏（左：耗时 · 速率 · Token；右：可点击上下文指示器） */}
+          <div
+            className="flex h-[28px] w-full shrink-0 items-center justify-between gap-2 border-t px-3.5 font-mono text-[11px] tabular-nums"
+            style={{
+              borderColor: isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(148, 163, 184, 0.22)',
+              backgroundColor: isDark
+                ? 'rgba(30, 41, 59, 0.42)'
+                : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 36%, transparent)',
+            }}
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden whitespace-nowrap">
+              <span className="inline-flex shrink-0 items-center gap-1 font-medium text-slate-700 dark:text-slate-200">
+                <Clock size={11} className="shrink-0 text-slate-400 dark:text-slate-500" />
+                <span>{elapsedLabel}</span>
+              </span>
+
+              {card.tokensPerSecond != null && card.tokensPerSecond > 0 && (
+                <>
+                  <span aria-hidden="true" className="shrink-0 text-slate-300 dark:text-slate-600">·</span>
+                  <span className="shrink-0 font-semibold text-sky-700 dark:text-sky-300">
+                    {Math.round(card.tokensPerSecond)} tok/s
+                  </span>
+                </>
+              )}
+
+              {card.tokenCount !== null && card.tokenCount > 0 && (
+                <>
+                  <span aria-hidden="true" className="shrink-0 text-slate-300 dark:text-slate-600">·</span>
+                  <span
+                    className="min-w-0 truncate font-medium text-slate-500 dark:text-slate-400"
+                    title={`${card.tokenCount} tokens`}
+                  >
+                    {card.tokenCount} tokens
+                  </span>
+                </>
+              )}
+            </div>
+
+            {ctxText && (
+              <div className="shrink-0 flex items-center">
+                <ContextUsageIndicator
+                  contextTokens={card.contextTokens}
+                  contextLimit={resolveModelContextProfile(card.modelName, config, officialCatalog)}
+                  breakdown={card.contextBreakdown}
+                  size="xs"
+                  className="!py-0.5 !px-1.5 text-[11px]"
+                >
+                  <span className="whitespace-nowrap font-semibold text-indigo-700 dark:text-indigo-300">
+                    Ctx {ctxText}
+                  </span>
+                </ContextUsageIndicator>
+              </div>
+            )}
           </div>
         </div>
       </StudioMarqueeBorder>
