@@ -14,20 +14,14 @@ export interface SessionState {
   searchQuery: string;
   suggestedTitles: string[];
   isGeneratingAiTitles: boolean;
-  isRenameModalOpen: boolean;
-  currentEditingSession: SessionItem | null;
 
   fetchSessions: () => Promise<void>;
   fetchSessionsAfterMutation: () => Promise<void>;
-  renameSession: (id: string, newTitle: string) => Promise<void>;
   generateAiTitles: (id: string, rejectedTitles?: string[]) => Promise<string[]>;
-  deleteSession: (id: string) => Promise<void>;
 
   setActiveHostFilter: (filter: string) => void;
   setSelectedWorkspace: (workspace: string) => void;
   setSearchQuery: (query: string) => void;
-  setRenameModalOpen: (open: boolean) => void;
-  setCurrentEditingSession: (session: SessionItem | null) => void;
 }
 
 let sessionsInFlight: Promise<void> | null = null;
@@ -44,8 +38,6 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
   searchQuery: '',
   suggestedTitles: [],
   isGeneratingAiTitles: false,
-  isRenameModalOpen: false,
-  currentEditingSession: null,
 
   fetchSessions: () => {
     if (sessionsInFlight) return sessionsInFlight;
@@ -80,16 +72,6 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
     return sessionsAfterMutation;
   },
 
-  renameSession: async (id: string, newTitle: string) => {
-    set((state) => ({
-      sessions: state.sessions.map((s) =>
-        s.id === id ? { ...s, title: newTitle } : s
-      ),
-      isRenameModalOpen: false,
-      currentEditingSession: null,
-    }));
-  },
-
   generateAiTitles: async (id: string, rejectedTitles: string[] = []) => {
     set({ isGeneratingAiTitles: true });
     try {
@@ -102,15 +84,7 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
     }
   },
 
-  deleteSession: async (id: string) => {
-    set((state) => ({
-      sessions: state.sessions.filter((s) => s.id !== id),
-    }));
-  },
-
   setActiveHostFilter: (activeHostFilter) => set({ activeHostFilter }),
   setSelectedWorkspace: (selectedWorkspace) => set({ selectedWorkspace }),
   setSearchQuery: (searchQuery) => set({ searchQuery }),
-  setRenameModalOpen: (isRenameModalOpen) => set({ isRenameModalOpen }),
-  setCurrentEditingSession: (currentEditingSession) => set({ currentEditingSession }),
 }));

@@ -602,16 +602,6 @@ export const StudioApi = {
     }
   },
 
-  // Usage Metrics
-  getUsageMetrics: async (): Promise<any> => {
-    try {
-      return (await StudioService.getUsageMetrics()) || {};
-    } catch (err) {
-      console.warn('[IPC] getUsageMetrics fallback:', err);
-      return {};
-    }
-  },
-
   // Host Environments & Proxy Controls
   getHosts: async (): Promise<HostDetailedStatus[]> =>
     requireHostStatuses(await StudioService.getHosts(), 'StudioService.GetHosts'),
@@ -679,12 +669,7 @@ export const StudioApi = {
   },
 
   restartProxy: async (desiredPort: number): Promise<number> => {
-    try {
-      return await StudioService.restartProxy(desiredPort);
-    } catch (err) {
-      console.warn('[IPC] restartProxy fallback:', err);
-      return desiredPort;
-    }
+    return await StudioService.restartProxy(desiredPort);
   },
 
   triggerGC: async () => {
@@ -1020,12 +1005,7 @@ export const StudioApi = {
   },
 
   testOutboundProxy: async (cfg: OutboundProxyConfig): Promise<OutboundProxyTestResult | null> => {
-    try {
-      return await StudioService.testOutboundProxy(cfg);
-    } catch (err) {
-      console.warn('[IPC] testOutboundProxy fallback:', err);
-      return null;
-    }
+    return await StudioService.testOutboundProxy(cfg);
   },
 
   // App Configuration
@@ -1045,12 +1025,7 @@ export const StudioApi = {
   },
 
   updateProxyPort: async (port: number): Promise<number> => {
-    try {
-      return await StudioService.updateProxyPort(port);
-    } catch (err) {
-      console.warn('[IPC] updateProxyPort fallback:', err);
-      return port;
-    }
+    return await StudioService.updateProxyPort(port);
   },
 
   setRelayConfig: async (config: AccountPoolRelayConfig, expectedRevision: number): Promise<void> => {
