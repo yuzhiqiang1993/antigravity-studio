@@ -169,3 +169,41 @@ export function relayCandidateSearchText(account: AccountInfo): string {
     .join(' ')
     .toLowerCase();
 }
+
+export type RelayPoolDisableReason =
+  | 'no_accounts'
+  | 'single_account'
+  | 'empty_pool'
+  | 'host_only_pool'
+  | null;
+
+export function resolveRelayPoolDisableReason(
+  accounts: AccountInfo[],
+  quotas: Record<string, AccountQuotaSnapshot>,
+  excludedIDs: Set<string>,
+  hostAccountIDs: Set<string>,
+): RelayPoolDisableReason {
+  if (accounts.length === 0) return 'no_accounts';
+  if (accounts.length < 2) return 'single_account';
+  const poolMembers = accounts.filter(
+    (account) => !isRelayTokenInvalid(account, quotas[account.id]) && !excludedIDs.has(account.id)
+  );
+  if (poolMembers.length === 0) return 'empty_pool';
+  if (poolMembers.length === 1 && hostAccountIDs.has(poolMembers[0].id)) {
+    return 'host_only_pool';
+  }
+  return null;
+}
+
+export function relayDisableReasonTooltipKey(reason: Exclude<RelayPoolDisableReason, null>) {
+  switch (reason) {
+    case 'single_account':
+      return 'accountsRelaySingleAccountTooltip' as const;
+    case 'empty_pool':
+      return 'accountsRelayEmptyPoolTooltip' as const;
+    case 'host_only_pool':
+      return 'accountsRelayHostOnlyPoolTooltip' as const;
+    default:
+      return 'accountsRelayNoAccountsTooltip' as const;
+  }
+}

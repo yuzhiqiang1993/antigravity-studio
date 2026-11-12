@@ -438,17 +438,29 @@ func (s *StudioService) GetSummary() map[string]any {
 		strategyName = "负载均衡"
 	}
 
+	var accountCount int
+	var relayStatus relayPoolStatus
+	if s.accountStore != nil {
+		accounts := s.accountStore.GetAccounts()
+		accountCount = len(accounts)
+		if s.configStore != nil {
+			relayStatus = s.evaluateRelayPoolStatus(accounts, s.accountStore.GetQuotas(), s.configStore.Get().AccountPoolRelayConfig)
+		}
+	}
+
 	return map[string]any{
-		"total_requests": reqCount,
-		"today_requests": todayReqs,
-		"total_tokens":   tokenCount,
-		"proxy_port":     port,
-		"is_running":     isRunning,
-		"window_visible": s.isMainWindowVisible(),
-		"account_count":  len(s.accountStore.GetAccounts()),
-		"active_reqs":    activeReqs,
-		"avg_latency":    avgLatencyText,
-		"strategy":       strategyName,
+		"total_requests":             reqCount,
+		"today_requests":             todayReqs,
+		"total_tokens":               tokenCount,
+		"proxy_port":                 port,
+		"is_running":                 isRunning,
+		"window_visible":             s.isMainWindowVisible(),
+		"account_count":              accountCount,
+		"relay_pool_count":           relayStatus.PoolMemberCount,
+		"relay_pool_disabled_reason": relayStatus.DisableReason,
+		"active_reqs":                activeReqs,
+		"avg_latency":                avgLatencyText,
+		"strategy":                   strategyName,
 	}
 }
 

@@ -85,6 +85,7 @@ export interface TrayCopy {
   contextMenu: {
     schedulingTitle: string;
     primaryOnly: string;
+    needMoreAccountsTooltip: (count: number, reason?: string | null) => string;
     openTrayPanel: string;
     openMainWindow: string;
     hideMainWindow: string;
@@ -226,6 +227,17 @@ const ZH_COPY: TrayCopy = {
   contextMenu: {
     schedulingTitle: '账号调度',
     primaryOnly: '仅主账号',
+    needMoreAccountsTooltip: (count, reason) => {
+      if (reason === 'empty_pool') {
+        return '账号池暂无可用账号，请在调度配置中保留有效成员或新增账号后再开启调度';
+      }
+      if (reason === 'host_only_pool') {
+        return '账号池中只有当前宿主自己的账号，请至少再保留或新增 1 个其他账号后再开启调度';
+      }
+      return count === 1
+        ? '账号池仅 1 个账号，需要新增账号到账号池才能开启调度'
+        : '账号池暂无账号，需要新增账号到账号池（至少 2 个账号）才能开启调度';
+    },
     openTrayPanel: '打开托盘面板',
     openMainWindow: '打开主窗口',
     hideMainWindow: '隐藏主窗口',
@@ -318,6 +330,17 @@ const EN_COPY: TrayCopy = {
   contextMenu: {
     schedulingTitle: 'Pool Dispatch',
     primaryOnly: 'Primary',
+    needMoreAccountsTooltip: (count, reason) => {
+      if (reason === 'empty_pool') {
+        return 'No available accounts in the pool. Include eligible members or add accounts to enable dispatch.';
+      }
+      if (reason === 'host_only_pool') {
+        return 'Only the active host account is in the pool. Keep or add at least one other account to enable dispatch.';
+      }
+      return count === 1
+        ? 'Only 1 account in the pool. Add another account to the pool to enable dispatch.'
+        : 'No accounts in the pool. Add at least 2 accounts to the pool to enable dispatch.';
+    },
     openTrayPanel: 'Open Tray Panel',
     openMainWindow: 'Open Main Window',
     hideMainWindow: 'Hide Main Window',

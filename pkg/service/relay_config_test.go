@@ -23,7 +23,10 @@ func newRelayConfigService(t *testing.T) (*StudioService, *store.AppDataPaths) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := as.SaveAccounts([]model.AccountInfo{{ID: "account-a", Profile: model.AccountProfile{Email: "alice@example.invalid"}}}); err != nil {
+	if err := as.SaveAccounts([]model.AccountInfo{
+		{ID: "account-a", Profile: model.AccountProfile{Email: "alice@example.invalid"}, Tokens: model.OAuthTokens{AccessToken: "alice-at", RefreshToken: "alice-rt"}},
+		{ID: "account-b", Profile: model.AccountProfile{Email: "bob@example.invalid"}, Tokens: model.OAuthTokens{AccessToken: "bob-at", RefreshToken: "bob-rt"}},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	return &StudioService{configStore: cs, accountStore: as, accountPool: pool.NewAccountPool(as, pool.WithConfigStore(cs)), paths: paths}, paths
@@ -277,5 +280,220 @@ func TestFullConfigSaveUsesRelayNormalizationAndValidation(t *testing.T) {
 	}
 	if !reflect.DeepEqual(svc.GetConfig(), got) {
 		t.Fatal("invalid full save changed committed config")
+	}
+}
+
+func TestSingleAccountRelayGuardAutoDisablesAndBlocksEnable(t *testing.T) {
+	svc, paths := newRelayConfigService(t)
+	if err := svc.SetRelayConfig(model.AccountPoolRelayConfig{
+		Enabled:                  true,
+		Strategy:                 model.StrategyRoundRobin,
+		CandidateMinPercent:      10,
+		RateLimitCooldownSeconds: 45,
+	}, svc.GetConfig().ConfigRevision); err != nil {
+		t.Fatalf("enable with 2 accounts: %v", err)
+	}
+
+	// 删除至仅剩 1 个账号时应自动关闭调度并持久化，同时保留原有策略参数。
+	if err := svc.DeleteAccount("account-b"); err != nil {
+		t.Fatalf("DeleteAccount: %v", err)
+	}
+	got := svc.GetConfig()
+	if got.AccountPoolRelayConfig.Enabled {
+		t.Fatal("relay should auto-disable when only 1 account remains")
+	}
+	if got.AccountPoolRelayConfig.Strategy != model.StrategyRoundRobin || got.AccountPoolRelayConfig.CandidateMinPercent != 10 {
+		t.Fatalf("guard unexpectedly reset relay parameters: %+v", got.AccountPoolRelayConfig)
+	}
+
+	// 单账号下禁止通过 SetRelayConfig 或 SaveConfig 打开调度。
+	if err := svc.SetRelayConfig(model.AccountPoolRelayConfig{Enabled: true, Strategy: model.StrategyResetFirst}, got.ConfigRevision); !errors.Is(err, ErrRelayRequiresMultipleAccounts) {
+		t.Fatalf("SetRelayConfig enabled=true error=%v, want ErrRelayRequiresMultipleAccounts", err)
+	}
+	fullCfg := svc.GetConfig()
+	fullCfg.AccountPoolRelayConfig.Enabled = true
+	if err := svc.SaveConfig(fullCfg); !errors.Is(err, ErrRelayRequiresMultipleAccounts) {
+		t.Fatalf("SaveConfig enabled=true error=%v, want ErrRelayRequiresMultipleAccounts", err)
+	}
+
+	// 单账号下保持 enabled=false 时仍允许保存策略默认值及其他配置项。
+	fullCfg = svc.GetConfig()
+	fullCfg.ThemeMode = "light"
+	fullCfg.AccountPoolRelayConfig.Enabled = false
+	fullCfg.AccountPoolRelayConfig.Strategy = model.StrategyResetFirst
+	if err := svc.SaveConfig(fullCfg); err != nil {
+		t.Fatalf("SaveConfig with enabled=false: %v", err)
+	}
+	if svc.GetConfig().ThemeMode != "light" || svc.GetConfig().AccountPoolRelayConfig.Enabled {
+		t.Fatalf("unexpected config after disabled save: %+v", svc.GetConfig())
+	}
+
+	// 新增第 2 个账号时保持关闭（不自动打开），但允许用户手动开启。
+	if err := svc.SaveAccount(model.AccountInfo{
+		ID:      "account-c",
+		Profile: model.AccountProfile{Email: "carol@example.invalid"},
+		Tokens:  model.OAuthTokens{AccessToken: "carol-at", RefreshToken: "carol-rt"},
+	}); err != nil {
+		t.Fatalf("SaveAccount: %v", err)
+	}
+	if svc.GetConfig().AccountPoolRelayConfig.Enabled {
+		t.Fatal("adding 2nd account must not auto-enable relay")
+	}
+	if err := svc.SetRelayConfig(model.AccountPoolRelayConfig{Enabled: true, Strategy: model.StrategyResetFirst}, svc.GetConfig().ConfigRevision); err != nil {
+		t.Fatalf("enable after adding 2nd account: %v", err)
+	}
+	if !svc.GetConfig().AccountPoolRelayConfig.Enabled {
+		t.Fatal("relay should be enabled with 2 accounts")
+	}
+
+	// 即使磁盘旧配置在单账号下为 enabled=true，重启装配时也会自动关闭并落盘。
+	if err := svc.DeleteAccount("account-c"); err != nil {
+		t.Fatalf("DeleteAccount: %v", err)
+	}
+	cs2, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cs2.Update(func(cfg *model.AppConfig) error {
+		cfg.AccountPoolRelayConfig.Enabled = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	as2, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted := NewStudioService(cs2, as2, nil, pool.NewAccountPool(as2, pool.WithConfigStore(cs2)), nil, paths)
+	t.Cleanup(restarted.Close)
+	if restarted.GetConfig().AccountPoolRelayConfig.Enabled {
+		t.Fatal("NewStudioService must auto-disable single-account relay on startup")
+	}
+}
+
+func TestRelayPoolEmptyOrHostOnlyAutoDisablesAndBlocksEnable(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	cs, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	as, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := model.AccountInfo{
+		ID:       "host-acc",
+		IsActive: true,
+		Status:   model.AccountStatusActive,
+		Profile:  model.AccountProfile{Email: "host@example.invalid"},
+		Tokens:   model.OAuthTokens{AccessToken: "host-at", RefreshToken: "host-rt"},
+	}
+	backup := model.AccountInfo{
+		ID:      "backup-acc",
+		Status:  model.AccountStatusActive,
+		Profile: model.AccountProfile{Email: "backup@example.invalid"},
+		Tokens:  model.OAuthTokens{AccessToken: "backup-at", RefreshToken: "backup-rt"},
+	}
+	if err := as.SaveAccounts([]model.AccountInfo{host, backup}); err != nil {
+		t.Fatal(err)
+	}
+
+	bus := NewEventBus()
+	ap := pool.NewAccountPool(as, pool.WithConfigStore(cs))
+	svc := &StudioService{configStore: cs, accountStore: as, accountPool: ap, eventBus: bus, paths: paths}
+	qs := NewQuotaService(nil, as, nil, ap, bus)
+	qs.onRelayEligibilityChanged = svc.enforceRelayAccountCountGuard
+	svc.quotaService = qs
+
+	// 1. 两个账号都在池中：允许开启调度。
+	if err := svc.SetRelayConfig(model.AccountPoolRelayConfig{
+		Enabled:  true,
+		Strategy: model.StrategyStickySession,
+	}, svc.GetConfig().ConfigRevision); err != nil {
+		t.Fatalf("enable with 2 pool members: %v", err)
+	}
+
+	// 2. 排除全部账号（账号池 0 个）且仍提交 Enabled=true 时必须被 ErrRelayPoolEmpty 拒绝。
+	rev := svc.GetConfig().ConfigRevision
+	if err := svc.SetRelayConfig(model.AccountPoolRelayConfig{
+		Enabled:            true,
+		Strategy:           model.StrategyStickySession,
+		ExcludedAccountIDs: []string{host.ID, backup.ID},
+	}, rev); !errors.Is(err, ErrRelayPoolEmpty) {
+		t.Fatalf("empty pool SetRelayConfig enabled=true err=%v, want ErrRelayPoolEmpty", err)
+	}
+	// 但提交 Enabled=false 保存排除列表时必须成功，并在 GetSummary 中反映 0 成员和 empty_pool。
+	if err := svc.SetRelayConfig(model.AccountPoolRelayConfig{
+		Enabled:            false,
+		Strategy:           model.StrategyStickySession,
+		ExcludedAccountIDs: []string{host.ID, backup.ID},
+	}, rev); err != nil {
+		t.Fatalf("empty pool SetRelayConfig enabled=false: %v", err)
+	}
+
+	// 3. 只排除备用号，仅剩当前宿主自己（host-acc）：禁止开启（ErrRelayHostOnlyPool）。
+	if err := svc.SetRelayConfig(model.AccountPoolRelayConfig{
+		Enabled:            true,
+		Strategy:           model.StrategyStickySession,
+		ExcludedAccountIDs: []string{backup.ID},
+	}, svc.GetConfig().ConfigRevision); !errors.Is(err, ErrRelayHostOnlyPool) {
+		t.Fatalf("host-only pool SetRelayConfig enabled=true err=%v, want ErrRelayHostOnlyPool", err)
+	}
+
+	// 4. 反例验证：排除当前宿主自己，仅保留非宿主备用号 backup-acc 替宿主代跑，应允许开启。
+	if err := svc.SetRelayConfig(model.AccountPoolRelayConfig{
+		Enabled:            true,
+		Strategy:           model.StrategyStickySession,
+		ExcludedAccountIDs: []string{host.ID},
+	}, svc.GetConfig().ConfigRevision); err != nil {
+		t.Fatalf("backup-only relay should stay allowed: %v", err)
+	}
+
+	// 5. 当仅剩的非宿主号被设为主号（成为当前宿主自己）时，应自动关闭调度。
+	if err := svc.SetPrimaryAccount(backup.ID); err != nil {
+		t.Fatalf("SetPrimaryAccount: %v", err)
+	}
+	if svc.GetConfig().AccountPoolRelayConfig.Enabled {
+		t.Fatal("relay must auto-disable when the sole pool member becomes active host")
+	}
+
+	// 6. 恢复两账号入池并开启调度；随后通过配额快照将非宿主号标记为 IsForbidden，仅剩宿主自己时应自动关闭。
+	if err := svc.SetRelayConfig(model.AccountPoolRelayConfig{
+		Enabled:  true,
+		Strategy: model.StrategyStickySession,
+	}, svc.GetConfig().ConfigRevision); err != nil {
+		t.Fatalf("re-enable with 2 pool members: %v", err)
+	}
+	if err := as.SaveQuotaSnapshot(host.ID, model.AccountQuotaSnapshot{AccountID: host.ID, IsForbidden: true}); err != nil {
+		t.Fatal(err)
+	}
+	qs.EmitQuotaUpdated(model.QuotaUpdateEvent{AccountID: host.ID})
+	if svc.GetConfig().AccountPoolRelayConfig.Enabled {
+		t.Fatal("relay must auto-disable when quota failure leaves only active host in pool")
+	}
+
+	// 7. 磁盘遗留全排除 + Enabled=true 时，NewStudioService 启动守卫也必须自动关闭并落盘。
+	if err := cs.Update(func(cfg *model.AppConfig) error {
+		cfg.AccountPoolRelayConfig = model.AccountPoolRelayConfig{
+			Enabled:            true,
+			Strategy:           model.StrategyStickySession,
+			ExcludedAccountIDs: []string{host.ID, backup.ID},
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reloadedCS, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloadedAS, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted := NewStudioService(reloadedCS, reloadedAS, nil, pool.NewAccountPool(reloadedAS, pool.WithConfigStore(reloadedCS)), nil, paths)
+	t.Cleanup(restarted.Close)
+	if restarted.GetConfig().AccountPoolRelayConfig.Enabled {
+		t.Fatal("NewStudioService must auto-disable empty-pool relay on startup")
 	}
 }

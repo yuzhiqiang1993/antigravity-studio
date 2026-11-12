@@ -979,6 +979,8 @@ async function main() {
         'handleToggleRelayEnabled', 'handleUpdateCandidateMinPercent',
       ], {
         StudioApi, runConfigSave, configSaveErrorMessage, relaySavePending, relayConfig: published, configRevision, t,
+        accounts: [{ id: 'a' }, { id: 'b' }],
+        relayDisableReason: null,
         accountPoolStrategyLabel: strategies.accountPoolStrategyLabel,
         language: 'zh-CN',
         useModelStore: {
@@ -1034,7 +1036,7 @@ async function main() {
       const React = { useEffect: () => {}, createElement: (type, props, ...children) =>
         ({ type, props: { ...props, children: children.flat(Infinity) } }) };
       const leaves = Object.fromEntries(['Route', 'Check', 'Search', 'TriangleAlert', 'Info', 'ChevronDown',
-        'StudioDialogScaffold', 'StudioButton', 'StudioSwitch', 'StudioSelect', 'FilterChip', 'EmptyCandidate', 'QuotaPill', 'RankBadge']
+        'StudioDialogScaffold', 'StudioButton', 'StudioSwitch', 'StudioTooltip', 'StudioSelect', 'FilterChip', 'EmptyCandidate', 'QuotaPill', 'RankBadge']
         .map((name) => [name, name]));
       const { AccountPoolRelayConfigDialog: Dialog } = compileDeclarations(dialog,
         ['normalizeExcludedIDs', 'STRATEGY_DETAILS', 'COOLDOWNS', 'AccountPoolRelayConfigDialog'], {
@@ -1119,6 +1121,38 @@ async function main() {
         screen.text.includes('onSave={saveRelayConfig}'), true);
       check('relay dashboard disables pending writes',
         screen.text.includes('disabled={relaySaving || showRelayConfigModal}'), true);
+      check('relay pool disable reason: 0/1 accounts', [
+        relayLogic.resolveRelayPoolDisableReason([], {}, new Set(), new Set()),
+        relayLogic.resolveRelayPoolDisableReason([{ id: 'a', has_usable_credential: true }], {}, new Set(), new Set()),
+      ], ['no_accounts', 'single_account']);
+      check('relay pool disable reason: empty pool & host-only pool', [
+        relayLogic.resolveRelayPoolDisableReason(
+          [{ id: 'a', has_usable_credential: true }, { id: 'b', has_usable_credential: true }],
+          {},
+          new Set(['a', 'b']),
+          new Set(['a'])
+        ),
+        relayLogic.resolveRelayPoolDisableReason(
+          [{ id: 'a', has_usable_credential: true }, { id: 'b', has_usable_credential: true }],
+          {},
+          new Set(['b']),
+          new Set(['a'])
+        ),
+      ], ['empty_pool', 'host_only_pool']);
+      check('relay pool disable reason: backup-only and multi-member remain enabled', [
+        relayLogic.resolveRelayPoolDisableReason(
+          [{ id: 'a', has_usable_credential: true }, { id: 'b', has_usable_credential: true }],
+          {},
+          new Set(['a']),
+          new Set(['a'])
+        ),
+        relayLogic.resolveRelayPoolDisableReason(
+          [{ id: 'a', has_usable_credential: true }, { id: 'b', has_usable_credential: true }],
+          {},
+          new Set(),
+          new Set(['a'])
+        ),
+      ], [null, null]);
     }
 
     // 执行真实页面测试回调和 IPC 包装；所有 RPC 都由内存 runtime 控制。

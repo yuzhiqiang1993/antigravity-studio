@@ -576,17 +576,6 @@ func TestStudioServiceCoreAccountLifecycle(t *testing.T) {
 		paths:        paths,
 	}
 
-	cfg := svc.GetConfig()
-	cfg.Language = "zh-CN"
-	cfg.AccountPoolRelayConfig = model.AccountPoolRelayConfig{
-		Enabled:                  true,
-		Strategy:                 model.StrategyResetFirst,
-		RateLimitCooldownSeconds: 45,
-	}
-	if err := svc.SaveConfig(cfg); err != nil {
-		t.Fatalf("SaveConfig: %v", err)
-	}
-
 	accounts := []model.AccountInfo{
 		{
 			ID:       "primary",
@@ -606,6 +595,17 @@ func TestStudioServiceCoreAccountLifecycle(t *testing.T) {
 		if err := svc.SaveAccount(account); err != nil {
 			t.Fatalf("SaveAccount(%s): %v", account.ID, err)
 		}
+	}
+
+	cfg := svc.GetConfig()
+	cfg.Language = "zh-CN"
+	cfg.AccountPoolRelayConfig = model.AccountPoolRelayConfig{
+		Enabled:                  true,
+		Strategy:                 model.StrategyResetFirst,
+		RateLimitCooldownSeconds: 45,
+	}
+	if err := svc.SaveConfig(cfg); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
 	}
 	if err := svc.SetPrimaryAccount("backup"); err != nil {
 		t.Fatalf("SetPrimaryAccount: %v", err)

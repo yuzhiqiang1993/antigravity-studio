@@ -3,6 +3,7 @@ import { Route, Check, Search, TriangleAlert, Info, ChevronDown } from 'lucide-r
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
 import { StudioSwitch } from '../../../components/StudioSwitch';
+import { StudioTooltip } from '../../../components/StudioTooltip';
 import { StudioSelect } from '../../../components/StudioMenu';
 import { useTranslation } from '../../../i18n';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
@@ -21,12 +22,13 @@ import {
 } from '../../../utils/accountPoolStrategy';
 import {
   isRelayTokenInvalid,
-
   relayAccountPercent,
   relayCandidateIDsInPriority,
   relayCandidateRank,
   relayCandidateSearchText,
   relayCandidateSelectionState,
+  relayDisableReasonTooltipKey,
+  resolveRelayPoolDisableReason,
   type RelayCandidateContext,
 } from './accountPoolRelayLogic';
 import type { AccountPoolRelayConfig, AccountPoolRelayStrategy } from '../types';
@@ -229,6 +231,20 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
     if (!savingRef.current) onClose();
   };
 
+  const relayDisableHostIDs = useMemo(() => {
+    if (hostAccountIDs.size > 0) return hostAccountIDs;
+    return new Set(
+      accounts
+        .filter((acc) => acc.is_active && acc.status !== 'ERROR' && acc.status !== 'EXPIRED')
+        .map((acc) => acc.id)
+    );
+  }, [accounts, hostAccountIDs]);
+
+  const relayDisableReason = resolveRelayPoolDisableReason(accounts, quotas, excludedIDs, relayDisableHostIDs);
+  const insufficientAccounts = relayDisableReason !== null;
+  const effectiveEnabled = !insufficientAccounts && enabled;
+  const switchDisabledTooltip = relayDisableReason ? t(relayDisableReasonTooltipKey(relayDisableReason)) : '';
+
   const handleSave = async () => {
     if (savingRef.current) return;
     savingRef.current = true;
@@ -239,7 +255,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
         () => {
           if (baseRevision === null) throw new Error(t('accountsRelayConfigUnavailable'));
           return onSave({
-            enabled,
+            enabled: effectiveEnabled,
             strategy,
             candidate_min_percent: candidateMinPercent,
             rate_limit_cooldown_seconds: cooldownSeconds,
@@ -330,14 +346,22 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
           }}
         >
           <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
-            <div title={t('accountsRelayEnableHint')}>
-              <StudioSwitch
-                checked={enabled}
-                onChange={setEnabled}
-                size="sm"
-                label={<span className="text-xs font-semibold">{t('accountsRelayEnableSwitch')}</span>}
-              />
-            </div>
+            <StudioTooltip
+              text={switchDisabledTooltip}
+              enabled={insufficientAccounts}
+            >
+              <div title={insufficientAccounts ? undefined : t('accountsRelayEnableHint')}>
+                <StudioSwitch
+                  checked={effectiveEnabled}
+                  disabled={insufficientAccounts}
+                  onChange={(val) => {
+                    if (!insufficientAccounts) setEnabled(val);
+                  }}
+                  size="sm"
+                  label={<span className="text-xs font-semibold">{t('accountsRelayEnableSwitch')}</span>}
+                />
+              </div>
+            </StudioTooltip>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <div className="flex items-center gap-2 text-[11px] text-[var(--studio-text-secondary)]" title={t('accountsRelayThresholdHint')}>
                 <span>{t('accountsRelayThresholdLabel')}</span>
@@ -408,8 +432,8 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
 
           <div className="mt-2 flex items-center gap-1.5 text-[11px] text-[var(--studio-text-secondary)]">
             <Info size={13} className="shrink-0 text-[var(--md-sys-color-primary)]" />
-            <p className="min-w-0 flex-1 truncate" title={enabled ? t(strategyDetails.summaryKey) : t('accountsRelayEnableHint')}>
-              {enabled ? t(strategyDetails.summaryKey) : t('accountsRelayEnableHint')}
+            <p className="min-w-0 flex-1 truncate" title={effectiveEnabled ? t(strategyDetails.summaryKey) : t('accountsRelayEnableHint')}>
+              {effectiveEnabled ? t(strategyDetails.summaryKey) : t('accountsRelayEnableHint')}
             </p>
             <details className="group relative shrink-0">
               <summary className="flex cursor-pointer list-none items-center gap-1 rounded px-1 text-[var(--studio-text-accent)] focus-visible:outline-2 focus-visible:outline-offset-2">

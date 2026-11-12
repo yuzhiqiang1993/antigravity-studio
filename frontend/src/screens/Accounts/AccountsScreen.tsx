@@ -42,7 +42,11 @@ import { useQuotaResetClock } from '../../hooks/useQuotaResetClock';
 import { accountSessionSignature, collectAccountModelActivity, collectActiveAccountRelays, resolveAccountHostEmails } from './accountActivity';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { DEFAULT_ACCOUNT_POOL_STRATEGY, accountPoolStrategyLabel } from '../../utils/accountPoolStrategy';
-import { relayCandidateSelectionState, relaySuspensionMessageKeys } from './dialogs/accountPoolRelayLogic';
+import {
+  relayCandidateSelectionState,
+  relaySuspensionMessageKeys,
+  resolveRelayPoolDisableReason,
+} from './dialogs/accountPoolRelayLogic';
 import { configSaveErrorMessage, runConfigSave } from '../../utils/configSave';
 import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 
@@ -296,6 +300,30 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const poolAccountCount = relayCandidateSelectionState(
     accounts, quotas, new Set(relayConfig.excluded_account_ids)
   ).selectedCount;
+
+  const relayHostAccountIDs = useMemo(() => {
+    const emailSet = new Set(
+      Object.values(resolvedHostEmails)
+        .map((email) => String(email || '').trim().toLowerCase())
+        .filter(Boolean)
+    );
+    const ids = new Set(
+      accounts
+        .filter((acc) => emailSet.has(String(acc.profile?.email || '').trim().toLowerCase()))
+        .map((acc) => acc.id)
+    );
+    if (ids.size > 0) return ids;
+    return new Set(
+      accounts
+        .filter((acc) => acc.is_active && acc.status !== 'ERROR' && acc.status !== 'EXPIRED')
+        .map((acc) => acc.id)
+    );
+  }, [accounts, resolvedHostEmails]);
+
+  const relayDisableReason = useMemo(
+    () => resolveRelayPoolDisableReason(accounts, quotas, excludedAccountSet, relayHostAccountIDs),
+    [accounts, quotas, excludedAccountSet, relayHostAccountIDs]
+  );
 
   const targetScopeAccounts = useMemo(
     () => (modelTab === 'CLAUDE' ? claudeEligibleAccounts : accounts),
@@ -688,16 +716,18 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
   const handleSelectStrategy = (strategy: AccountPoolRelayStrategy) =>
     handleQuickRelaySave(
-      { ...relayConfig, strategy },
+      { ...relayConfig, enabled: relayDisableReason !== null ? false : relayConfig.enabled, strategy },
       `${t('accountsPoolStrategyLabel' as never) || '调度策略已切换'}: ${accountPoolStrategyLabel(strategy, t, language)}`,
     );
 
-  const handleToggleRelayEnabled = (enabled: boolean) =>
-    handleQuickRelaySave({ ...relayConfig, enabled });
+  const handleToggleRelayEnabled = (enabled: boolean) => {
+    if (enabled && relayDisableReason !== null) return Promise.resolve(false);
+    return handleQuickRelaySave({ ...relayConfig, enabled });
+  };
 
   const handleUpdateCandidateMinPercent = (percent: number) =>
     handleQuickRelaySave(
-      { ...relayConfig, candidate_min_percent: percent },
+      { ...relayConfig, enabled: relayDisableReason !== null ? false : relayConfig.enabled, candidate_min_percent: percent },
       `${t('accountsPoolThreshold' as never) || '换号阈值已更新为'} ${percent}%`,
     );
 
@@ -819,7 +849,9 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           poolRelayContent={
             <fieldset disabled={relaySaving || showRelayConfigModal} aria-busy={relaySaving} className="m-0 min-w-0 border-0 p-0">
               <AccountPoolDashboard
+                totalAccountCount={accounts.length}
                 poolAccountCount={poolAccountCount}
+                relayDisableReason={relayDisableReason}
                 relayConfig={relayConfig}
                 onToggleEnabled={handleToggleRelayEnabled}
                 onSelectStrategy={handleSelectStrategy}

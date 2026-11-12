@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 )
 
 // SetMainWindow 设置关联的主窗口引用
@@ -259,13 +261,19 @@ func (s *StudioService) GetAppConfig() model.AppConfig {
 }
 
 func (s *StudioService) updateConfig(mutator func(*model.AppConfig) error) (model.AppConfig, error) {
+	return s.updateConfigWithAccounts(func(cfg *model.AppConfig, _ []model.AccountInfo) error {
+		return mutator(cfg)
+	})
+}
+
+func (s *StudioService) updateConfigWithAccounts(mutator func(*model.AppConfig, []model.AccountInfo) error) (model.AppConfig, error) {
+	s.pricingMu.Lock()
 	var accounts []model.AccountInfo
 	if s.accountStore != nil {
 		accounts = s.accountStore.GetAccounts()
 	}
-	s.pricingMu.Lock()
 	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
-		if err := mutator(cfg); err != nil {
+		if err := mutator(cfg, accounts); err != nil {
 			return err
 		}
 		relay, err := model.NormalizeAccountPoolRelayConfig(cfg.AccountPoolRelayConfig)
@@ -287,16 +295,140 @@ func (s *StudioService) updateConfig(mutator func(*model.AppConfig) error) (mode
 	return committed, nil
 }
 
+const (
+	relayDisableReasonNoAccounts    = "no_accounts"
+	relayDisableReasonSingleAccount = "single_account"
+	relayDisableReasonEmptyPool     = "empty_pool"
+	relayDisableReasonHostOnlyPool  = "host_only_pool"
+)
+
+type relayPoolStatus struct {
+	TotalCount      int
+	PoolMemberCount int
+	DisableReason   string
+}
+
 var ErrConfigConflict = errors.New("configuration changed; reload before saving")
+var ErrRelayRequiresMultipleAccounts = errors.New("账号池至少需要 2 个账号才能开启账号调度，请先新增账号")
+var ErrRelayPoolEmpty = errors.New("账号池中暂无可用账号，请至少保留有效账号或新增账号后再开启调度")
+var ErrRelayHostOnlyPool = errors.New("账号池中只有当前宿主自己的账号，请再保留或新增至少 1 个其他账号后再开启调度")
+var errRelayGuardNoChange = errors.New("relay guard no change")
+
+func (s *StudioService) resolveCurrentHostAccountIDs(accounts []model.AccountInfo) map[string]bool {
+	hostIDs := make(map[string]bool, 4)
+	if s.hostAccountSync != nil {
+		emails := s.hostAccountSync.ActiveHostEmails()
+		emailSet := make(map[string]bool, len(emails))
+		for _, raw := range emails {
+			if normalized := strings.ToLower(strings.TrimSpace(raw)); normalized != "" {
+				emailSet[normalized] = true
+			}
+		}
+		if len(emailSet) > 0 {
+			for i := range accounts {
+				if email := strings.ToLower(strings.TrimSpace(accounts[i].Profile.Email)); email != "" && emailSet[email] {
+					hostIDs[accounts[i].ID] = true
+				}
+			}
+			return hostIDs
+		}
+	}
+	for i := range accounts {
+		if accounts[i].IsActive && accounts[i].Status != model.AccountStatusError && accounts[i].Status != model.AccountStatusExpired {
+			hostIDs[accounts[i].ID] = true
+		}
+	}
+	return hostIDs
+}
+
+func isAccountEligiblePoolMember(
+	account model.AccountInfo,
+	quotas map[string]model.AccountQuotaSnapshot,
+	excludedMap map[string]bool,
+) bool {
+	if excludedMap[account.ID] {
+		return false
+	}
+	if account.Status == model.AccountStatusExpired || account.Status == model.AccountStatusError {
+		return false
+	}
+	if !pool.HasUsableCredential(account) {
+		return false
+	}
+	if quotas != nil {
+		if snap, ok := quotas[account.ID]; ok && (snap.IsForbidden || snap.IsError) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *StudioService) evaluateRelayPoolStatus(
+	accounts []model.AccountInfo,
+	quotas map[string]model.AccountQuotaSnapshot,
+	relay model.AccountPoolRelayConfig,
+) relayPoolStatus {
+	normalizedExcluded := model.NormalizeRelayExcludedAccountIDs(relay.ExcludedAccountIDs, accounts)
+	excludedMap := make(map[string]bool, len(normalizedExcluded))
+	for _, id := range normalizedExcluded {
+		excludedMap[id] = true
+	}
+
+	var members []model.AccountInfo
+	for _, acc := range accounts {
+		if isAccountEligiblePoolMember(acc, quotas, excludedMap) {
+			members = append(members, acc)
+		}
+	}
+
+	status := relayPoolStatus{
+		TotalCount:      len(accounts),
+		PoolMemberCount: len(members),
+	}
+	switch {
+	case len(accounts) == 0:
+		status.DisableReason = relayDisableReasonNoAccounts
+	case len(accounts) < 2:
+		status.DisableReason = relayDisableReasonSingleAccount
+	case len(members) == 0:
+		status.DisableReason = relayDisableReasonEmptyPool
+	case len(members) == 1:
+		hostIDs := s.resolveCurrentHostAccountIDs(accounts)
+		if hostIDs[members[0].ID] {
+			status.DisableReason = relayDisableReasonHostOnlyPool
+		}
+	}
+	return status
+}
+
+func (s *StudioService) validateRelayConfigWithAccounts(accounts []model.AccountInfo, relay model.AccountPoolRelayConfig) error {
+	if !relay.Enabled || s.accountStore == nil {
+		return nil
+	}
+	status := s.evaluateRelayPoolStatus(accounts, s.accountStore.GetQuotas(), relay)
+	switch status.DisableReason {
+	case relayDisableReasonNoAccounts, relayDisableReasonSingleAccount:
+		return ErrRelayRequiresMultipleAccounts
+	case relayDisableReasonEmptyPool:
+		return ErrRelayPoolEmpty
+	case relayDisableReasonHostOnlyPool:
+		return ErrRelayHostOnlyPool
+	default:
+		return nil
+	}
+}
 
 // SaveConfig 保存整份快照，拒绝覆盖快照读取后已经提交的字段级更新。
 func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 	relayChanged := false
 	previousOutbound := s.configStore.Get().OutboundProxy
 	previousLightweight := s.configStore.Get().LightweightMode
-	if _, err := s.updateConfig(func(current *model.AppConfig) error {
+	if _, err := s.updateConfigWithAccounts(func(current *model.AppConfig, accounts []model.AccountInfo) error {
 		if cfg.ConfigRevision != current.ConfigRevision {
 			return fmt.Errorf("%w (配置已更新，请重新加载后再保存)", ErrConfigConflict)
+		}
+		if err := s.validateRelayConfigWithAccounts(accounts, cfg.AccountPoolRelayConfig); err != nil {
+			return err
 		}
 		if cfg.QuotaActiveIntervalSeconds != current.QuotaActiveIntervalSeconds || cfg.QuotaBackgroundIntervalSeconds != current.QuotaBackgroundIntervalSeconds {
 			if err := validateQuotaRefreshIntervals(cfg.QuotaActiveIntervalSeconds, cfg.QuotaBackgroundIntervalSeconds); err != nil {
@@ -494,9 +626,12 @@ func (s *StudioService) UpdateTheme(theme string, palette string) error {
 
 // SetRelayConfig 按读取时的配置版本更新调度策略，拒绝覆盖已提交的新配置。
 func (s *StudioService) SetRelayConfig(config model.AccountPoolRelayConfig, expectedRevision int64) error {
-	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+	if _, err := s.updateConfigWithAccounts(func(cfg *model.AppConfig, accounts []model.AccountInfo) error {
 		if expectedRevision != cfg.ConfigRevision {
 			return fmt.Errorf("%w (配置已更新，请重新加载后再保存)", ErrConfigConflict)
+		}
+		if err := s.validateRelayConfigWithAccounts(accounts, config); err != nil {
+			return err
 		}
 		cfg.AccountPoolRelayConfig = config
 		return nil
@@ -505,6 +640,32 @@ func (s *StudioService) SetRelayConfig(config model.AccountPoolRelayConfig, expe
 	}
 	s.applyRelayConfig()
 	return nil
+}
+
+// enforceRelayAccountCountGuard 当总账号不足、账号池为空或仅包含当前宿主自己时，自动关闭账号调度并清理代跑绑定。
+func (s *StudioService) enforceRelayAccountCountGuard() {
+	if s == nil || s.configStore == nil || s.accountStore == nil {
+		return
+	}
+	disabledByGuard := false
+	if _, err := s.updateConfigWithAccounts(func(cfg *model.AppConfig, accounts []model.AccountInfo) error {
+		if !cfg.AccountPoolRelayConfig.Enabled {
+			return errRelayGuardNoChange
+		}
+		status := s.evaluateRelayPoolStatus(accounts, s.accountStore.GetQuotas(), cfg.AccountPoolRelayConfig)
+		if status.DisableReason == "" {
+			return errRelayGuardNoChange
+		}
+		cfg.AccountPoolRelayConfig.Enabled = false
+		disabledByGuard = true
+		return nil
+	}); err != nil && !errors.Is(err, errRelayGuardNoChange) {
+		log.Printf("[RelayGuard] 自动关闭调度失败: %v", err)
+		return
+	}
+	if disabledByGuard {
+		s.applyRelayConfig()
+	}
 }
 
 func (s *StudioService) applyRelayConfig() {

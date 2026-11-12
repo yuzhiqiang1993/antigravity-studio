@@ -10,6 +10,7 @@ import { AccountModelTabBar } from './AccountModelTabBar';
 import { useTranslation } from '../../i18n';
 import { accountPoolStrategyLabel as relayStrategyLabel } from '../../utils/accountPoolStrategy';
 export { accountPoolStrategyLabel as relayStrategyLabel } from '../../utils/accountPoolStrategy';
+import { relayDisableReasonTooltipKey, type RelayPoolDisableReason } from './dialogs/accountPoolRelayLogic';
 import {
   AccountPoolRelayConfig,
   AccountPoolRelayStrategy,
@@ -28,6 +29,8 @@ import {
 /** 调度控制中枢：标题 / 调度池 Tab + 开关 + 策略选择胶囊（1:1 对齐 PoolControls） */
 const PoolControls: React.FC<{
   relayConfig: AccountPoolRelayConfig;
+  totalAccountCount: number;
+  relayDisableReason?: RelayPoolDisableReason;
   onToggleEnabled: (enabled: boolean) => void;
   onSelectStrategy: (strategy: AccountPoolRelayStrategy) => void;
   modelTab: AccountModelTab;
@@ -37,6 +40,8 @@ const PoolControls: React.FC<{
   isDark: boolean;
 }> = ({
   relayConfig,
+  totalAccountCount,
+  relayDisableReason,
   onToggleEnabled,
   onSelectStrategy,
   modelTab,
@@ -50,6 +55,18 @@ const PoolControls: React.FC<{
 
   const strategyName = relayStrategyLabel(relayConfig.strategy, t);
   const hasClaudeAccounts = (claudeCount ?? 0) > 0;
+  const effectiveDisableReason: RelayPoolDisableReason =
+    relayDisableReason !== undefined
+      ? relayDisableReason
+      : totalAccountCount === 0
+        ? 'no_accounts'
+        : totalAccountCount < 2
+          ? 'single_account'
+          : null;
+  const insufficientAccounts = effectiveDisableReason !== null;
+  const switchDisabledTooltip = effectiveDisableReason
+    ? t(relayDisableReasonTooltipKey(effectiveDisableReason))
+    : '';
 
   return (
     <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5">
@@ -79,8 +96,14 @@ const PoolControls: React.FC<{
             </span>
           </>
         )}
-        <StudioSwitch checked={relayConfig.enabled} onCheckedChange={onToggleEnabled}
-          label={<span className="sr-only">{t('accountsGlobalScheduling')}</span>} />
+        <StudioTooltip text={switchDisabledTooltip} enabled={insufficientAccounts}>
+          <StudioSwitch
+            checked={!insufficientAccounts && relayConfig.enabled}
+            disabled={insufficientAccounts}
+            onCheckedChange={onToggleEnabled}
+            label={<span className="sr-only">{t('accountsGlobalScheduling')}</span>}
+          />
+        </StudioTooltip>
       </div>
 
       <div className="flex items-center">
@@ -431,7 +454,9 @@ const PoolQuotaRunway: React.FC<{
  */
 export interface AccountPoolDashboardProps {
   accounts: AccountInfo[];
+  totalAccountCount?: number;
   poolAccountCount: number;
+  relayDisableReason?: RelayPoolDisableReason;
   quotas: Record<string, AccountQuotaSnapshot>;
   relayConfig: AccountPoolRelayConfig;
   onOpenSettings: () => void;
@@ -448,7 +473,9 @@ export interface AccountPoolDashboardProps {
 
 export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
   accounts,
+  totalAccountCount,
   poolAccountCount,
+  relayDisableReason,
   quotas,
   relayConfig,
   onOpenSettings,
@@ -476,6 +503,8 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
   const controls = (
     <PoolControls
       relayConfig={relayConfig}
+      totalAccountCount={totalAccountCount ?? accounts.length}
+      relayDisableReason={relayDisableReason}
       onToggleEnabled={onToggleEnabled}
       onSelectStrategy={onSelectStrategy}
       modelTab={modelTab}
