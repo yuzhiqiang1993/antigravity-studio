@@ -1,0 +1,131 @@
+package pool
+
+import (
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+// AdmissionRejectionReason 标识账号准入评估在各阶段的拒绝原因。
+type AdmissionRejectionReason int
+
+const (
+	AdmissionAllowed AdmissionRejectionReason = iota
+	AdmissionRejectedActiveHost
+	AdmissionRejectedProviderOrModel
+	AdmissionRejectedCredential
+	AdmissionRejectedRoutingBlock
+	AdmissionRejectedExcluded
+	AdmissionRejectedQuota
+)
+
+// AdmissionOptions 控制统一准入评估在不同调用场景下的行为差异。
+type AdmissionOptions struct {
+	ModelID               string
+	RoutingModelID        string
+	QuotaFamily           string
+	HostAccountID         string
+	ActiveHostMap         map[string]bool
+	ExcludedMap           map[string]bool
+	PoolQuotas            map[string]model.AccountQuotaSnapshot
+	Tracker               *CooldownTracker
+	Breaker               *AccountCircuitBreaker
+	MinPercent            int
+	NowSec                int64
+	ExcludeActiveHosts    bool
+	StrictWeeklySelection bool
+	RequireSnapshot       bool
+}
+
+// AdmissionResult 记录账号准入评估的阶段结果与拒绝原因。
+type AdmissionResult struct {
+	Eligible       bool
+	PassedStage3   bool
+	Rejection      AdmissionRejectionReason
+	Snapshot       *model.AccountQuotaSnapshot
+	HasQuotaRecord bool
+}
+
+// EvaluateAccountAdmission 统一评估单账号在指定模型与调度上下文下的准入资格。
+// 各调用方（选号过滤、备选预览、后台恢复、无号预检诊断）共用此单一事实来源。
+func EvaluateAccountAdmission(acc model.AccountInfo, opts AdmissionOptions) AdmissionResult {
+	var res AdmissionResult
+	if opts.ExcludeActiveHosts && acc.ID != opts.HostAccountID && opts.ActiveHostMap[acc.ID] {
+		res.Rejection = AdmissionRejectedActiveHost
+		return res
+	}
+
+	if opts.PoolQuotas != nil {
+		if s, ok := opts.PoolQuotas[acc.ID]; ok {
+			res.Snapshot = &s
+			res.HasQuotaRecord = true
+		}
+	}
+	if opts.RequireSnapshot && !res.HasQuotaRecord {
+		res.Rejection = AdmissionRejectedQuota
+		return res
+	}
+
+	// Stage 1: Provider Match & Model Support
+	if !passStage1ProviderMatch(acc, res.Snapshot, opts.RoutingModelID) || !passModelSupport(res.Snapshot, opts.ModelID, opts.PoolQuotas) {
+		res.Rejection = AdmissionRejectedProviderOrModel
+		return res
+	}
+
+	// Stage 2: Enabled & Credential
+	if !passStage2Credential(acc, res.Snapshot) {
+		res.Rejection = AdmissionRejectedCredential
+		return res
+	}
+
+	// Stage 3: Scoped Cooldown & Breaker
+	if !passScopedRouting(acc, res.Snapshot, opts.ModelID, opts.Tracker, opts.Breaker, opts.PoolQuotas) {
+		res.Rejection = AdmissionRejectedRoutingBlock
+		return res
+	}
+	res.PassedStage3 = true
+
+	// Stage 4: Excluded & Quota threshold
+	if opts.ExcludedMap[acc.ID] {
+		res.Rejection = AdmissionRejectedExcluded
+		return res
+	}
+
+	nowSec := opts.NowSec
+	if nowSec == 0 {
+		nowSec = time.Now().Unix()
+	}
+	var quotaOK bool
+	if opts.StrictWeeklySelection {
+		quotaOK = IsEligibleForWeeklyResetSelection(res.Snapshot, opts.QuotaFamily, opts.MinPercent, nowSec)
+	} else {
+		quotaOK = isEligibleForHealthyRoutingPool(res.Snapshot, opts.QuotaFamily, opts.MinPercent, nowSec)
+	}
+	if !quotaOK {
+		res.Rejection = AdmissionRejectedQuota
+		return res
+	}
+
+	res.Eligible = true
+	res.Rejection = AdmissionAllowed
+	return res
+}
+
+func buildExcludedAccountMap(excludedIDs []string) map[string]bool {
+	excluded := make(map[string]bool, len(excludedIDs))
+	for _, id := range excludedIDs {
+		excluded[id] = true
+	}
+	return excluded
+}
+
+func buildActiveHostAccountMap(activeHostIDs []string, enabled bool) map[string]bool {
+	if !enabled {
+		return nil
+	}
+	active := make(map[string]bool, len(activeHostIDs))
+	for _, id := range activeHostIDs {
+		active[id] = true
+	}
+	return active
+}

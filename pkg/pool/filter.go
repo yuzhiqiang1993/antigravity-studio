@@ -173,18 +173,20 @@ func filterEligibleCandidates(
 	quotaFamily := ResolveQuotaFamily(routingID)
 	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
 
-	excludedMap := make(map[string]bool, len(cfg.ExcludedAccountIDs))
-	for _, id := range cfg.ExcludedAccountIDs {
-		excludedMap[id] = true
-	}
-
-	// 其它宿主客户端（IDE / App-CLI）正在登录的账号：
-	// Failover / Sticky / RR 不将其作为备用号；ResetFirst 全池选举时仍可参与。
-	activeHostMap := make(map[string]bool, len(dCtx.ActiveHostIDs))
-	if excludeActiveHosts {
-		for _, id := range dCtx.ActiveHostIDs {
-			activeHostMap[id] = true
-		}
+	opts := AdmissionOptions{
+		ModelID:               dCtx.ModelID,
+		RoutingModelID:        routingID,
+		QuotaFamily:           quotaFamily,
+		HostAccountID:         dCtx.HostAccountID,
+		ActiveHostMap:         buildActiveHostAccountMap(dCtx.ActiveHostIDs, excludeActiveHosts),
+		ExcludedMap:           buildExcludedAccountMap(cfg.ExcludedAccountIDs),
+		PoolQuotas:            quotas,
+		Tracker:               tracker,
+		Breaker:               breaker,
+		MinPercent:            minPercent,
+		NowSec:                time.Now().Unix(),
+		ExcludeActiveHosts:    excludeActiveHosts,
+		StrictWeeklySelection: !allowRelaxed,
 	}
 
 	// 记录各阶段存活账号
@@ -192,40 +194,13 @@ func filterEligibleCandidates(
 	var stage4Pass []model.AccountInfo
 
 	for _, acc := range accounts {
-		if excludeActiveHosts && acc.ID != dCtx.HostAccountID && activeHostMap[acc.ID] {
-			continue
-		}
-
-		var snap *model.AccountQuotaSnapshot
-		if quotas != nil {
-			if s, ok := quotas[acc.ID]; ok {
-				snap = &s
-			}
-		}
-
-		// Stage 1: Provider Match
-		if !passStage1ProviderMatch(acc, snap, routingID) || !passModelSupport(snap, dCtx.ModelID, quotas) {
-			continue
-		}
-
-		// Stage 2: Enabled & Credential
-		if !passStage2Credential(acc, snap) {
-			continue
-		}
-
-		// Stage 3: Cooldown & Breaker
-		if !passScopedRouting(acc, snap, dCtx.ModelID, tracker, breaker, quotas) {
-			continue
-		}
-		if allowRelaxed {
+		res := EvaluateAccountAdmission(acc, opts)
+		if allowRelaxed && res.PassedStage3 {
 			stage3Pass = append(stage3Pass, acc)
 		}
-
-		// Stage 4: Excluded & Quota threshold（严格策略要求完整周/5h 配额证据）
-		if !passStage4QuotaAndExcluded(acc, snap, quotaFamily, minPercent, excludedMap, !allowRelaxed) {
-			continue
+		if res.Eligible {
+			stage4Pass = append(stage4Pass, acc)
 		}
-		stage4Pass = append(stage4Pass, acc)
 	}
 
 	// 若 Stage 4 有合格账号，直接返回
@@ -242,16 +217,10 @@ func filterEligibleCandidates(
 	// 放宽 5h 阈值至“仍有剩余”，但仍要求未冷却/未熔断、周额度未耗尽。
 	var relaxed []model.AccountInfo
 	for _, acc := range stage3Pass {
-		var snap *model.AccountQuotaSnapshot
-		if quotas != nil {
-			if s, ok := quotas[acc.ID]; ok {
-				snap = &s
-			}
-		}
-		if excludedMap[acc.ID] {
+		if opts.ExcludedMap[acc.ID] {
 			continue
 		}
-		if HasFiveHourQuotaRemaining(snap, quotaFamily, false) {
+		if HasFiveHourQuotaRemaining(snapshotForAccount(quotas, acc.ID), quotaFamily, false) {
 			relaxed = append(relaxed, acc)
 		}
 	}

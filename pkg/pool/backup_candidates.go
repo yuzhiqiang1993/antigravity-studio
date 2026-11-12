@@ -41,7 +41,6 @@ func (p *AccountPool) rankedBackupCandidates(hostAccountID, modelID string, acti
 	if !valid {
 		return nil
 	}
-	family := ResolveModelFamily(routingID)
 	quotaFamily := ResolveQuotaFamily(routingID)
 	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
 
@@ -53,12 +52,9 @@ func (p *AccountPool) rankedBackupCandidates(hostAccountID, modelID string, acti
 		effectiveHost = InferHostAccount(accounts)
 	}
 
-	excluded := make(map[string]bool, len(accounts))
+	excluded := buildExcludedAccountMap(cfg.ExcludedAccountIDs)
 	if effectiveHost != nil {
 		excluded[effectiveHost.ID] = true
-	}
-	for _, accountID := range cfg.ExcludedAccountIDs {
-		excluded[accountID] = true
 	}
 	// 其它宿主正在登录的账号不会被真实选号当作备用；预览也必须排除，
 	// 否则界面会显示一个实际用不上的候选。当前主号自身不在排除之列。
@@ -67,34 +63,26 @@ func (p *AccountPool) rankedBackupCandidates(hostAccountID, modelID string, acti
 			excluded[accountID] = true
 		}
 	}
+
+	opts := AdmissionOptions{
+		ModelID:               modelID,
+		RoutingModelID:        routingID,
+		QuotaFamily:           quotaFamily,
+		ExcludedMap:           excluded,
+		PoolQuotas:            quotas,
+		Tracker:               p.cooldownTracker,
+		Breaker:               p.circuitBreaker,
+		MinPercent:            minPercent,
+		NowSec:                time.Now().Unix(),
+		StrictWeeklySelection: true,
+		RequireSnapshot:       true,
+	}
+
 	eligible := make([]model.AccountInfo, 0, len(accounts))
 	for _, account := range accounts {
-		if excluded[account.ID] || !HasUsableCredential(account) {
-			continue
+		if EvaluateAccountAdmission(account, opts).Eligible {
+			eligible = append(eligible, account)
 		}
-		snapshot, ok := quotas[account.ID]
-		if !ok {
-			continue
-		}
-		if snapshot.IsForbidden || snapshot.IsError || CredentialExpired(account, &snapshot) {
-			continue
-		}
-		if !passScopedRouting(account, &snapshot, modelID, p.cooldownTracker, p.circuitBreaker, quotas) {
-			continue
-		}
-		if !passStage1ProviderMatch(account, &snapshot, routingID) || !passModelSupport(&snapshot, modelID, quotas) {
-			continue
-		}
-		if quotaFamily == model.QuotaGroupGeminiArgon && !passStage2Credential(account, &snapshot) {
-			continue
-		}
-		if quotaFamily != model.QuotaGroupGeminiArgon && family == "gemini" && account.GeminiStatus == model.ProviderStatusRestricted {
-			continue
-		}
-		if !IsEligibleForWeeklyResetSelection(&snapshot, quotaFamily, minPercent, time.Now().Unix()) {
-			continue
-		}
-		eligible = append(eligible, account)
 	}
 
 	return SortAccountsByResetPriority(eligible, quotas, quotaFamily)
