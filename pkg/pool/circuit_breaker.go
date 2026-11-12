@@ -447,9 +447,14 @@ func (ct *CooldownTracker) CleanRecovered(quotas map[string]model.AccountQuotaSn
 	}
 	now := time.Now()
 
-	ct.mu.Lock()
-	defer ct.mu.Unlock()
+	type recoveredEntry struct {
+		accountID string
+		family    string
+	}
+	var recovered []recoveredEntry
 
+	ct.mu.Lock()
+	breaker := ct.breaker
 	for key, failedVersion := range ct.exhaustedVersions {
 		if until, ok := ct.cooldowns[key]; ok && now.Before(until) {
 			continue
@@ -469,9 +474,14 @@ func (ct *CooldownTracker) CleanRecovered(quotas map[string]model.AccountQuotaSn
 
 		delete(ct.exhaustedVersions, key)
 		delete(ct.cooldowns, key)
-		if ct.breaker != nil && !strings.HasPrefix(family, "quota/") {
-			ct.breaker.RecordSuccess(accountID, family)
+		if breaker != nil && !strings.HasPrefix(family, "quota/") {
+			recovered = append(recovered, recoveredEntry{accountID: accountID, family: family})
 		}
+	}
+	ct.mu.Unlock()
+
+	for _, item := range recovered {
+		breaker.RecordSuccess(item.accountID, item.family)
 	}
 }
 
