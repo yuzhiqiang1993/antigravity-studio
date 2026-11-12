@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -34,7 +33,7 @@ var ErrSwitchRollbackIncomplete = errors.New("切号回滚不完整")
 
 // AccountSwitchCoordinator 串行协调各宿主的独立认证更新。
 type AccountSwitchCoordinator struct {
-	mu             sync.Mutex
+	mu             contextMutex
 	accountStore   *store.AccountStore
 	processManager *ProcessManager
 	hostManager    *HostManager
@@ -166,10 +165,8 @@ func (c *AccountSwitchCoordinator) ExecuteSwitchContext(ctx context.Context, req
 
 // executeSwitchLocked 保留互斥，但等待可取消；外部凭据不参与全局事务。
 func (c *AccountSwitchCoordinator) executeSwitchLocked(ctx context.Context, req model.AccountSwitchRequest, onProgress func(string)) (report *model.AccountSwitchReport, resultErr error) {
-	for !c.mu.TryLock() {
-		if err := waitSwitchContext(ctx, 10*time.Millisecond); err != nil {
-			return nil, err
-		}
+	if err := c.mu.LockContext(ctx); err != nil {
+		return nil, err
 	}
 	defer c.mu.Unlock()
 	if err := ctx.Err(); err != nil {

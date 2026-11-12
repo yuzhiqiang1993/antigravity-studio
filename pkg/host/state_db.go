@@ -521,7 +521,11 @@ func openExistingStateDb(path, mode string) (*sql.DB, error) {
 		return nil, err
 	}
 	uri := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(abs), "/")}
-	uri.RawQuery = "mode=" + mode + "&_pragma=busy_timeout(5000)"
+	rawQuery := "mode=" + mode + "&_pragma=busy_timeout(5000)"
+	if mode == "ro" {
+		rawQuery += "&_pragma=query_only(true)"
+	}
+	uri.RawQuery = rawQuery
 	return sql.Open("sqlite", uri.String())
 }
 
@@ -600,12 +604,10 @@ func (s *stateDbCredentialSnapshot) restore(ctx context.Context) error {
 
 // ReadProfile 实现读取并反序列化 state.vscdb 中的用户信息；账号记录不存在时返回 nil, nil。
 func (s *SQLiteStateDbInjector) ReadProfile(ctx context.Context, dbPath string) (*model.AccountProfile, error) {
-	if _, err := os.Stat(dbPath); err != nil {
-		return nil, err
+	db, err := openExistingStateDb(dbPath, "ro")
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
-
-	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)", dbPath)
-	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -626,13 +628,10 @@ func (s *SQLiteStateDbInjector) ReadProfile(ctx context.Context, dbPath string) 
 
 // ReadVsCodeExtensionEmail 从 VS Code 扩展状态键（google.google-antigravity）中读取最近登录邮箱。
 func (s *SQLiteStateDbInjector) ReadVsCodeExtensionEmail(ctx context.Context, dbPath string) (string, error) {
-	if _, err := os.Stat(dbPath); err != nil {
-		return "", err
+	db, err := openExistingStateDb(dbPath, "ro")
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
 	}
-
-	uri := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(dbPath), "/")}
-	uri.RawQuery = "mode=ro&_pragma=busy_timeout(2000)&_pragma=query_only(true)"
-	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		return "", err
 	}
@@ -765,12 +764,7 @@ func (s *SQLiteStateDbInjector) ReadOAuthTokens(ctx context.Context, dbPath stri
 // readOAuthTokensRaw 读取原始凭据，并额外返回 protobuf Timestamp 中未经归一化的秒字段值。
 // 历史版本曾把毫秒写入该字段，可通过 rawExpiry > 1e11 识别并修复。
 func (s *SQLiteStateDbInjector) readOAuthTokensRaw(ctx context.Context, dbPath string) (*model.OAuthTokens, int64, error) {
-	if _, err := os.Stat(dbPath); err != nil {
-		return nil, 0, err
-	}
-
-	dsn := fmt.Sprintf("%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)", dbPath)
-	db, err := sql.Open("sqlite", dsn)
+	db, err := openExistingStateDb(dbPath, "ro")
 	if err != nil {
 		return nil, 0, err
 	}
