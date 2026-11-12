@@ -15,6 +15,7 @@ import type {
   UsageStats,
   DailyUsageBucket,
   SessionItem,
+  SystemSummaryDTO,
 } from '../mygo';
 
 export type {
@@ -35,19 +36,11 @@ export type {
   UsageStats,
   DailyUsageBucket,
   SessionItem,
+  SystemSummaryDTO,
+  SystemSummaryDTO as SystemSummary,
 };
 
 export type NavTab = 'overview' | 'accounts' | 'models' | 'sessions' | 'hosts' | 'usage' | 'activity' | 'settings';
-
-export interface SystemSummary {
-  total_requests: number;
-  total_tokens: number;
-  proxy_port: number;
-  is_running: boolean;
-  window_visible?: boolean;
-  account_count: number;
-  active_reqs?: number;
-}
 
 export interface ActiveSessionTrack {
   id: string;

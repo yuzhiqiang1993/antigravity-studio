@@ -436,7 +436,6 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
         const res = await StudioApi.testModelConnection({
           binding_id: model.binding_id,
           model_id: model.provider_model_id,
-          provider_id: model.provider_config_id,
         });
         const elapsed = Math.round(performance.now() - startTime);
         const isSuccess = res?.status === 'success';
@@ -457,7 +456,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
         } else {
           setFailureDetail({
             modelName: model.display_name,
-            errorMessage: error,
+            errorMessage: error ?? '测试未返回明确成功结果',
             statusCode: res?.status_code,
             latencyMs: res?.latency_ms || elapsed,
             onRetry: () => handleTestSingleModel(model),

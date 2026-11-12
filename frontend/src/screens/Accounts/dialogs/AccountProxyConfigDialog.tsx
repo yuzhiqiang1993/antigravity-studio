@@ -126,8 +126,8 @@ export const AccountProxyConfigDialog: React.FC<AccountProxyConfigDialogProps> =
                   protocol,
                   host: host.trim(),
                   port: isPortValid ? portNumber : 1080,
-                  username: username.trim() !== '' ? username.trim() : null,
-                  password: password.trim() !== '' ? password.trim() : null,
+                  username: username.trim() !== '' ? username.trim() : undefined,
+                  password: password.trim() !== '' ? password.trim() : undefined,
                 });
               }
             }}

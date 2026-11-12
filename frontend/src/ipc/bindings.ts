@@ -1,13 +1,27 @@
 import { StudioService } from '../mygo';
 import { currentWindow, isMyGo } from 'mygo-runtime';
 import type {
+  AccountProxyConfig,
   AppInfo,
   AccountAPIDebugResult,
   AccountPoolRelayConfig,
   AccountSwitchReport,
+  CustomDateRange,
+  HostControlResult,
+  ModelCompressionPolicy,
+  ModelTestRequest,
+  ModelTestResult,
+  OAuthURLResponse,
+  OutboundProxyConfig,
+  OutboundProxyTestResult,
+  OverviewData,
+  Provider,
+  ProviderModelBinding,
   ProviderModelCatalogResult,
   QuotaRefreshResult,
   QuotaRefreshState,
+  RelayServingAssignment,
+  TitleModelOption,
   UpdateCheckResult,
   UpdateDownloadState,
   OutboundProxyInspection,
@@ -19,6 +33,8 @@ import type {
   AccountWakeTarget,
   AccountWakeItemState,
   ActivityLogFilter,
+  UsageFilter,
+  UsageStats,
 } from '../mygo';
 import type {
   AccountInfo,
@@ -85,43 +101,43 @@ function requireSessionWorkspaceSyncStatus(value: unknown, method: string): Sess
 export const StudioApi = {
   // System summary & running status
   getSummary: async (): Promise<SystemSummary> => {
-    return (await StudioService.getSummary()) as unknown as SystemSummary;
+    return await StudioService.getSummary();
   },
 
   // App info
   getAppInfo: async (): Promise<AppInfo> => {
-    return (await StudioService.getAppInfo()) as unknown as AppInfo;
+    return await StudioService.getAppInfo();
   },
 
   // Provider model discovery
-  fetchProviderModels: async (provider: any): Promise<ProviderModelCatalogResult> => {
-    return (await StudioService.fetchProviderModels(provider)) as unknown as ProviderModelCatalogResult;
+  fetchProviderModels: async (provider: Provider): Promise<ProviderModelCatalogResult> => {
+    return await StudioService.fetchProviderModels(provider);
   },
 
-  testProviderModelInline: async (provider: any, modelID: string): Promise<any> => {
+  testProviderModelInline: async (provider: Provider, modelID: string): Promise<ModelTestResult | null> => {
     return await StudioService.testProviderModelInline(provider, modelID);
   },
 
   // App update
-  checkForUpdate: async (): Promise<UpdateCheckResult> => {
-    return (await StudioService.checkForUpdate()) as unknown as UpdateCheckResult;
+  checkForUpdate: async (): Promise<UpdateCheckResult | null> => {
+    return await StudioService.checkForUpdate();
   },
 
   getUpdateDownloadState: async (): Promise<UpdateDownloadState> => {
-    return (await StudioService.getUpdateDownloadState()) as unknown as UpdateDownloadState;
+    return await StudioService.getUpdateDownloadState();
   },
 
   getRuntimePerformanceSnapshot: async (): Promise<RuntimePerformanceSnapshot> => {
-    return (await StudioService.getRuntimePerformanceSnapshot()) as unknown as RuntimePerformanceSnapshot;
+    return await StudioService.getRuntimePerformanceSnapshot();
   },
 
-  inspectOutboundProxy: async (cfg: any): Promise<OutboundProxyInspection> => {
-    return (await StudioService.inspectOutboundProxy(cfg)) as unknown as OutboundProxyInspection;
+  inspectOutboundProxy: async (cfg: OutboundProxyConfig): Promise<OutboundProxyInspection> => {
+    return await StudioService.inspectOutboundProxy(cfg);
   },
 
   /** 网络体检：后端完成判定，前端按 issue 本地化文案。 */
   diagnoseNetwork: async (): Promise<NetworkDiagnosis> => {
-    return (await StudioService.diagnoseNetwork()) as unknown as NetworkDiagnosis;
+    return await StudioService.diagnoseNetwork();
   },
 
   /** 可选的大模型润色建议；失败返回空串，不阻断体检结果展示。 */
@@ -173,7 +189,7 @@ export const StudioApi = {
   // Accounts & Quotas
   getAccounts: async (): Promise<AccountInfo[]> => {
     const accs = await StudioService.getAccounts();
-    return (accs as unknown as AccountInfo[]) || [];
+    return accs || [];
   },
 
   debugAccountAPI: async (accountId: string, endpoint: AccountDebugEndpoint, targetModel?: string): Promise<AccountAPIDebugResult> => {
@@ -189,11 +205,11 @@ export const StudioApi = {
 
   getQuotas: async (): Promise<Record<string, AccountQuotaSnapshot>> => {
     const quotas = await StudioService.getQuotas();
-    return (quotas || {}) as unknown as Record<string, AccountQuotaSnapshot>;
+    return quotas || {};
   },
 
   syncHostAccounts: async (): Promise<AccountInfo[]> =>
-    ((await StudioService.syncHostAccounts()) as unknown as AccountInfo[]) || [],
+    (await StudioService.syncHostAccounts()) || [],
 
   getHostActiveEmails: async (): Promise<Record<string, string>> => {
     const emails = await StudioService.getHostActiveEmails();
@@ -212,7 +228,7 @@ export const StudioApi = {
     backgroundIntervalSec: number
   ): Promise<void> => {
     try {
-      await (StudioService as any).updateQuotaRefreshConfig(
+      await StudioService.updateQuotaRefreshConfig(
         enabled,
         activeIntervalSec,
         backgroundIntervalSec
@@ -224,7 +240,7 @@ export const StudioApi = {
   },
 
   saveAccount: async (acc: AccountInfo): Promise<void> => {
-    await StudioService.saveAccount(acc as any);
+    await StudioService.saveAccount(acc);
   },
 
   deleteAccount: async (id: string): Promise<void> => {
@@ -249,7 +265,7 @@ export const StudioApi = {
 
   updateAccountNote: async (id: string, note: string): Promise<void> => {
     try {
-      await (StudioService as any).updateAccountNote(id, note);
+      await StudioService.updateAccountNote(id, note);
     } catch (err) {
       console.warn('[IPC] updateAccountNote fallback:', err);
       throw err;
@@ -258,32 +274,32 @@ export const StudioApi = {
 
   updateAccountTier: async (id: string, tier: string): Promise<void> => {
     try {
-      await (StudioService as any).updateAccountTier(id, tier);
+      await StudioService.updateAccountTier(id, tier);
     } catch (err) {
       console.warn('[IPC] updateAccountTier fallback:', err);
       throw err;
     }
   },
 
-  updateAccountProxyConfig: async (id: string, proxyConfig: any): Promise<void> => {
+  updateAccountProxyConfig: async (id: string, proxyConfig: AccountProxyConfig | null): Promise<void> => {
     try {
-      await (StudioService as any).updateAccountProxyConfig(id, proxyConfig);
+      await StudioService.updateAccountProxyConfig(id, proxyConfig);
     } catch (err) {
       console.warn('[IPC] updateAccountProxyConfig fallback:', err);
       throw err;
     }
   },
 
-  startGoogleOAuth: async (openBrowser: boolean = true): Promise<{ auth_url: string; redirect_uri: string; state: string } | null> => {
+  startGoogleOAuth: async (openBrowser: boolean = true): Promise<OAuthURLResponse | null> => {
     try {
-      return (await StudioService.startGoogleOAuth(openBrowser)) as any;
+      return await StudioService.startGoogleOAuth(openBrowser);
     } catch (err) {
       console.error('[IPC] startGoogleOAuth failed:', err);
       return null;
     }
   },
 
-  submitOAuthCode: async (code: string): Promise<any> => {
+  submitOAuthCode: async (code: string): Promise<AccountInfo | null> => {
     try {
       return await StudioService.submitOAuthCode(code);
     } catch (err) {
@@ -347,7 +363,7 @@ export const StudioApi = {
     }
   },
 
-  getActiveRelayAssignments: async (): Promise<any[]> => {
+  getActiveRelayAssignments: async (): Promise<RelayServingAssignment[]> => {
     try {
       return (await StudioService.getActiveRelayAssignments()) || [];
     } catch (err) {
@@ -366,7 +382,7 @@ export const StudioApi = {
 
   waitForOAuthResult: async (timeoutSeconds: number = 180): Promise<AccountInfo | null> => {
     try {
-      return (await StudioService.waitForOAuthResult(timeoutSeconds)) as any;
+      return await StudioService.waitForOAuthResult(timeoutSeconds);
     } catch (err) {
       console.error('[IPC] waitForOAuthResult failed:', err);
       throw err;
@@ -482,7 +498,7 @@ export const StudioApi = {
   // Activity Logs & Payload Audit
   // 概览只查询已结束的调用；失败交给 store 处理，不能用空列表覆盖已有记录。
   getRecentLogs: async (limit: number = 20): Promise<ActivityLog[]> => {
-    return ((await StudioService.getRecentLogs(limit)) as unknown as ActivityLog[]) || [];
+    return (await StudioService.getRecentLogs(limit)) || [];
   },
 
   queryLogs: async (
@@ -493,8 +509,7 @@ export const StudioApi = {
     statusCode: number = 0
   ): Promise<ActivityLogPage> => {
     try {
-      const res = await StudioService.queryLogs(page, pageSize, search, modelId, statusCode);
-      return res as unknown as ActivityLogPage;
+      return await StudioService.queryLogs(page, pageSize, search, modelId, statusCode);
     } catch (err) {
       console.warn('[IPC] queryLogs fallback:', err);
       return {
@@ -556,7 +571,7 @@ export const StudioApi = {
 
   getLogPayload: async (logId: string): Promise<ActivityPayload | null> => {
     try {
-      return (await StudioService.getLogPayload(logId)) as unknown as ActivityPayload | null;
+      return await StudioService.getLogPayload(logId);
     } catch (err) {
       console.warn('[IPC] getLogPayload fallback:', err);
       return null;
@@ -606,7 +621,7 @@ export const StudioApi = {
 
   checkHostVersions: async (force: boolean = false): Promise<HostDetailedStatus[]> => {
     try {
-      return ((await StudioService.checkHostVersions(force)) as unknown as HostDetailedStatus[]) || [];
+      return (await StudioService.checkHostVersions(force)) || [];
     } catch (err) {
       console.warn('[IPC] checkHostVersions fallback:', err);
       return [];
@@ -631,12 +646,17 @@ export const StudioApi = {
     }
   },
 
-  controlHostProcess: async (hostType: string, action: string): Promise<any> => {
+  controlHostProcess: async (hostType: string, action: string): Promise<HostControlResult> => {
     try {
-      return await StudioService.controlHostProcess(hostType, action);
+      return (await StudioService.controlHostProcess(hostType, action)) ?? {
+        success: false,
+        message: '',
+        host_type: hostType,
+        action,
+      };
     } catch (err) {
       console.warn('[IPC] controlHostProcess fallback:', err);
-      return { success: false, message: String(err) };
+      return { success: false, message: String(err), host_type: hostType, action };
     }
   },
 
@@ -677,19 +697,19 @@ export const StudioApi = {
   },
 
   // Overview cockpit
-  getOverviewData: async () => (await StudioService.getOverviewData()) as any,
+  getOverviewData: async (): Promise<OverviewData | null> => StudioService.getOverviewData(),
 
   // Sessions Roaming
   getSessions: async (filter: SessionQueryFilter = {}): Promise<SessionItem[]> => {
     const payload = {
       query: filter.query ?? '',
-      source_type: filter.source_type ?? null,
-      selected_workspace: filter.selected_workspace ?? null,
+      source_type: filter.source_type ?? undefined,
+      selected_workspace: filter.selected_workspace ?? undefined,
       group_by_path: filter.group_by_path ?? false,
       sort_order: filter.sort_order ?? 'recent',
     };
     try {
-      return ((await StudioService.getSessions(payload as any)) as unknown as SessionItem[]) || [];
+      return (await StudioService.getSessions(payload)) || [];
     } catch (err) {
       console.warn('[IPC] getSessions fallback:', err);
       return [];
@@ -711,9 +731,9 @@ export const StudioApi = {
     return result;
   },
 
-  generateSessionTitles: async (sessionId: string, rejectedTitles: string[] = []) => {
+  generateSessionTitles: async (sessionId: string, rejectedTitles: string[] = []): Promise<string[]> => {
     try {
-      return ((await StudioService.generateSessionTitles(sessionId, rejectedTitles)) as string[]) || [];
+      return (await StudioService.generateSessionTitles(sessionId, rejectedTitles)) || [];
     } catch (err) {
       console.warn('[IPC] generateSessionTitles fallback:', err);
       return [];
@@ -724,16 +744,9 @@ export const StudioApi = {
     await StudioService.updateAiTitleModel(modelId);
   },
 
-  getAiTitleModelOptions: async (): Promise<Array<{ id: string; display_name: string; group_name?: string; variant_label?: string }>> => {
+  getAiTitleModelOptions: async (): Promise<TitleModelOption[]> => {
     try {
-      return (
-        (await StudioService.getAiTitleModelOptions()) as unknown as Array<{
-          id: string;
-          display_name: string;
-          group_name?: string;
-          variant_label?: string;
-        }>
-      ) || [];
+      return (await StudioService.getAiTitleModelOptions()) || [];
     } catch (err) {
       console.warn('[IPC] getAiTitleModelOptions fallback:', err);
       return [];
@@ -806,11 +819,19 @@ export const StudioApi = {
   },
 
   // Usage Analytics & Trends
-  getUsageStats: async (timeRange: string = '7d', customRange?: any, filters?: any) => {
+  getUsageStats: async (
+    timeRange: string = '7d',
+    customRange?: CustomDateRange | null,
+    filters?: UsageFilter | null
+  ): Promise<UsageStats | null> => {
     // 计价加载失败必须由用量页展示，不能回退成空值后继续显示旧金额。
     return await StudioService.getUsageStats(timeRange, customRange ?? null, filters ?? null);
   },
-  refreshUsageStats: async (timeRange: string = '7d', customRange?: any, filters?: any) => {
+  refreshUsageStats: async (
+    timeRange: string = '7d',
+    customRange?: CustomDateRange | null,
+    filters?: UsageFilter | null
+  ): Promise<UsageStats | null> => {
     return await StudioService.refreshUsageStats(timeRange, customRange ?? null, filters ?? null);
   },
 
@@ -869,7 +890,7 @@ export const StudioApi = {
     return await StudioService.inspectGoogleCredentialsFile(path);
   },
 
-  saveProviderConfig: async (provider: any) => {
+  saveProviderConfig: async (provider: Provider) => {
     try {
       await StudioService.saveProviderConfig(provider);
     } catch (err) {
@@ -922,7 +943,7 @@ export const StudioApi = {
     }
   },
 
-  saveProviderWithBindings: async (provider: any, bindings: any[]): Promise<void> => {
+  saveProviderWithBindings: async (provider: Provider, bindings: ProviderModelBinding[]): Promise<void> => {
     try {
       await StudioService.saveProviderWithBindings(provider, bindings);
     } catch (err) {
@@ -958,7 +979,7 @@ export const StudioApi = {
     }
   },
 
-  updateSingleModel: async (binding: any): Promise<void> => {
+  updateSingleModel: async (binding: ProviderModelBinding): Promise<void> => {
     try {
       await StudioService.updateSingleModel(binding);
     } catch (err) {
@@ -967,7 +988,11 @@ export const StudioApi = {
     }
   },
 
-  saveCompressionPolicy: async (targetType: string, targetId: string, policy: any): Promise<void> => {
+  saveCompressionPolicy: async (
+    targetType: string,
+    targetId: string,
+    policy: ModelCompressionPolicy | null
+  ): Promise<void> => {
     try {
       await StudioService.saveCompressionPolicy(targetType, targetId, policy);
     } catch (err) {
@@ -976,7 +1001,7 @@ export const StudioApi = {
     }
   },
 
-  testProviderModels: async (providerId: string): Promise<any[]> => {
+  testProviderModels: async (providerId: string): Promise<ModelTestResult[]> => {
     try {
       return await StudioService.testProviderModels(providerId);
     } catch (err) {
@@ -985,18 +1010,18 @@ export const StudioApi = {
     }
   },
 
-  testModelConnection: async (req: any) => {
+  testModelConnection: async (req: ModelTestRequest): Promise<ModelTestResult | null> => {
     try {
-      return (await StudioService.testModelConnection(req)) as any;
+      return await StudioService.testModelConnection(req);
     } catch (err) {
       console.warn('[IPC] testModelConnection failed:', err);
       throw err;
     }
   },
 
-  testOutboundProxy: async (cfg: any) => {
+  testOutboundProxy: async (cfg: OutboundProxyConfig): Promise<OutboundProxyTestResult | null> => {
     try {
-      return (await StudioService.testOutboundProxy(cfg)) as any;
+      return await StudioService.testOutboundProxy(cfg);
     } catch (err) {
       console.warn('[IPC] testOutboundProxy fallback:', err);
       return null;
@@ -1007,14 +1032,14 @@ export const StudioApi = {
   setWindowBackgroundColor: (color: string): Promise<void> => StudioService.setWindowBackgroundColor(color),
 
   getConfig: async (): Promise<AppConfig> => {
-    return (await StudioService.getConfig()) as unknown as AppConfig;
+    return await StudioService.getConfig();
   },
 
   saveConfig: async (cfg: AppConfig): Promise<void> => {
     // 浏览器预览无原生运行时，保留原有 no-op；原生保存失败必须由调用方处理。
     if (!isMyGo()) return;
     const revision = cfg.config_revision ?? 0;
-    await StudioService.saveConfig(cfg as any);
+    await StudioService.saveConfig(cfg);
     // 后端 CAS 成功恰好推进一版；本地草稿保留该提交版本，便于连续编辑。
     cfg.config_revision = revision + 1;
   },

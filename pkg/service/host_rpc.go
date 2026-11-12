@@ -417,10 +417,14 @@ func (s *StudioService) GetOverviewData() (*model.OverviewData, error) {
 	}, nil
 }
 
-// GetSummary 获取系统汇总指标字典
-func (s *StudioService) GetSummary() map[string]any {
-	reqCount, tokenCount, _ := s.activityStore.GetSummary()
-	todayReqs, avgLatencySec, _ := s.activityStore.GetTodayStats()
+// GetSummary 获取系统汇总指标
+func (s *StudioService) GetSummary() model.SystemSummaryDTO {
+	var reqCount, tokenCount, todayReqs int64
+	var avgLatencySec float64
+	if s.activityStore != nil {
+		reqCount, tokenCount, _ = s.activityStore.GetSummary()
+		todayReqs, avgLatencySec, _ = s.activityStore.GetTodayStats()
+	}
 	avgLatencyText := "--"
 	if avgLatencySec > 0 {
 		avgLatencyText = fmt.Sprintf("%.2f s", avgLatencySec)
@@ -446,19 +450,19 @@ func (s *StudioService) GetSummary() map[string]any {
 		}
 	}
 
-	return map[string]any{
-		"total_requests":             reqCount,
-		"today_requests":             todayReqs,
-		"total_tokens":               tokenCount,
-		"proxy_port":                 port,
-		"is_running":                 isRunning,
-		"window_visible":             s.isMainWindowVisible(),
-		"account_count":              accountCount,
-		"relay_pool_count":           relayStatus.PoolMemberCount,
-		"relay_pool_disabled_reason": relayStatus.DisableReason,
-		"active_reqs":                activeReqs,
-		"avg_latency":                avgLatencyText,
-		"strategy":                   strategyName,
+	return model.SystemSummaryDTO{
+		TotalRequests:           reqCount,
+		TodayRequests:           todayReqs,
+		TotalTokens:             tokenCount,
+		ProxyPort:               port,
+		IsRunning:               isRunning,
+		WindowVisible:           s.isMainWindowVisible(),
+		AccountCount:            accountCount,
+		RelayPoolCount:          relayStatus.PoolMemberCount,
+		RelayPoolDisabledReason: relayStatus.DisableReason,
+		ActiveReqs:              activeReqs,
+		AvgLatency:              avgLatencyText,
+		Strategy:                strategyName,
 	}
 }
 

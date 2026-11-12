@@ -9,7 +9,8 @@
  * - `presentation/ModelQuotaUiExt.kt`      —— 配额倒计时文案
  * - `components/AccountCardUiModel.kt`     —— 卡片 UI 模型
  */
-import type { QuotaRefreshState } from '../../mygo';
+import type { AccountProxyConfig, QuotaRefreshState } from '../../mygo';
+export type { AccountProxyConfig } from '../../mygo';
 import type { SchedulingGroup } from './modelCapabilities.ts';
 import { ACCOUNT_POOL_STRATEGIES } from '../../utils/accountPoolStrategy.ts';
 export type { AccountPoolRelayStrategy } from '../../utils/accountPoolStrategy.ts';
@@ -141,15 +142,6 @@ export interface AccountCardUiModel {
   lastErrorMessage?: string | null;
   proChannelTier: AccountProChannelTier;
   isPinned?: boolean;
-}
-
-export interface AccountProxyConfig {
-  enabled: boolean;
-  protocol: 'http' | 'socks5' | string;
-  host: string;
-  port: number;
-  username?: string | null;
-  password?: string | null;
 }
 
 /** 账号邮箱脱敏（1:1 对齐 AccountCardUiModel.maskedEmail） */

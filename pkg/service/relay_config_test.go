@@ -430,6 +430,10 @@ func TestRelayPoolEmptyOrHostOnlyAutoDisablesAndBlocksEnable(t *testing.T) {
 	}, rev); err != nil {
 		t.Fatalf("empty pool SetRelayConfig enabled=false: %v", err)
 	}
+	summary := svc.GetSummary()
+	if summary.RelayPoolCount != 0 || summary.RelayPoolDisabledReason != relayDisableReasonEmptyPool {
+		t.Fatalf("GetSummary relay pool = (%d, %q), want (0, %q)", summary.RelayPoolCount, summary.RelayPoolDisabledReason, relayDisableReasonEmptyPool)
+	}
 
 	// 3. 只排除备用号，仅剩当前宿主自己（host-acc）：禁止开启（ErrRelayHostOnlyPool）。
 	if err := svc.SetRelayConfig(model.AccountPoolRelayConfig{

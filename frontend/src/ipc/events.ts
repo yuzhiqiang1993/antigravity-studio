@@ -1,8 +1,18 @@
 import { events } from '../mygo';
-import type { TopologyEvent, ActivityLog, AccountInfo } from '../types';
-import type { AccountWakeProgress, QuotaRefreshState, QuotaUpdateEvent, UpdateCheckResult } from '../mygo';
+import type { TopologyEvent, ActivityLog, AccountInfo, AppConfig } from '../types';
+import type {
+  AccountWakeProgress,
+  ActiveSessionNodeState,
+  ClaudeScreeningProgress,
+  HostStatusEvent,
+  ProxyStatusEvent,
+  QuotaRefreshState,
+  QuotaUpdateEvent,
+  UpdateCheckResult,
+  UpdateDownloadState,
+} from '../mygo';
 
-export type EventCallback<T = any> = (data: T) => void;
+export type EventCallback<T = unknown> = (data: T) => void;
 
 /**
  * 强类型 MyGo 桌面事件监听器 (StudioEvents)
@@ -14,7 +24,7 @@ export const StudioEvents = {
   onTopologyEvent: (callback: EventCallback<TopologyEvent>): (() => void) => {
     try {
       if (events?.topologyEvent?.on) {
-        return events.topologyEvent.on((event: any) => {
+        return events.topologyEvent.on((event) => {
           callback(event);
         });
       }
@@ -30,10 +40,10 @@ export const StudioEvents = {
    *
    * 1:1 对齐 CMP `RouteTopologyViewModel` 消费的 active_sessions 流。
    */
-  onActiveSessions: (callback: EventCallback<any[]>): (() => void) => {
+  onActiveSessions: (callback: EventCallback<ActiveSessionNodeState[]>): (() => void) => {
     try {
-      if ((events as any)?.activeSessionsEvent?.on) {
-        return (events as any).activeSessionsEvent.on((event: any) => {
+      if (events?.activeSessionsEvent?.on) {
+        return events.activeSessionsEvent.on((event) => {
           callback(event);
         });
       }
@@ -63,7 +73,10 @@ export const StudioEvents = {
 
   onQuotaRefreshState: (callback: EventCallback<QuotaRefreshState>): (() => void) => {
     try {
-      return events.quotaRefreshState.on(callback);
+      if (events?.quotaRefreshState?.on) {
+        return events.quotaRefreshState.on(callback);
+      }
+      return () => {};
     } catch (e) {
       console.warn('[Events] Failed to bind quotaRefreshState:', e);
       return () => {};
@@ -77,7 +90,7 @@ export const StudioEvents = {
   onAccountListUpdated: (callback: EventCallback<AccountInfo[]>): (() => void) => {
     try {
       if (events?.accountListUpdated?.on) {
-        return events.accountListUpdated.on((accounts: AccountInfo[]) => {
+        return events.accountListUpdated.on((accounts) => {
           callback(accounts ?? []);
         });
       }
@@ -91,12 +104,10 @@ export const StudioEvents = {
   /**
    * 监听本地代理状态事件
    */
-  onProxyStatusChanged: (
-    callback: EventCallback<{ isRunning: boolean; port: number }>
-  ): (() => void) => {
+  onProxyStatusChanged: (callback: EventCallback<ProxyStatusEvent>): (() => void) => {
     try {
       if (events?.proxyStatusChanged?.on) {
-        return events.proxyStatusChanged.on((event: any) => {
+        return events.proxyStatusChanged.on((event) => {
           callback(event);
         });
       }
@@ -110,10 +121,10 @@ export const StudioEvents = {
   /**
    * 监听宿主环境感知事件
    */
-  onHostStatusChanged: (callback: EventCallback<any>): (() => void) => {
+  onHostStatusChanged: (callback: EventCallback<HostStatusEvent>): (() => void) => {
     try {
       if (events?.hostStatusChanged?.on) {
-        return events.hostStatusChanged.on((event: any) => {
+        return events.hostStatusChanged.on((event) => {
           callback(event);
         });
       }
@@ -149,7 +160,7 @@ export const StudioEvents = {
   onActivityLogAppended: (callback: EventCallback<ActivityLog>): (() => void) => {
     try {
       if (events?.activityLogRecorded?.on) {
-        return events.activityLogRecorded.on((event: any) => {
+        return events.activityLogRecorded.on((event) => {
           callback(event);
         });
       }
@@ -163,10 +174,10 @@ export const StudioEvents = {
   /**
    * 监听系统配置变更
    */
-  onConfigUpdated: (callback: EventCallback<any>): (() => void) => {
+  onConfigUpdated: (callback: EventCallback<AppConfig>): (() => void) => {
     try {
-      if ((events as any)?.configUpdated?.on) {
-        return (events as any).configUpdated.on((cfg: any) => {
+      if (events?.configUpdated?.on) {
+        return events.configUpdated.on((cfg) => {
           callback(cfg);
         });
       }
@@ -182,8 +193,8 @@ export const StudioEvents = {
    */
   onModelCatalogUpdated: (callback: EventCallback<Record<string, unknown>>): (() => void) => {
     try {
-      if ((events as any)?.modelCatalogUpdated?.on) {
-        return (events as any).modelCatalogUpdated.on((evt: Record<string, unknown>) => {
+      if (events?.modelCatalogUpdated?.on) {
+        return events.modelCatalogUpdated.on((evt) => {
           callback(evt);
         });
       }
@@ -199,8 +210,8 @@ export const StudioEvents = {
    */
   onUpdateAvailable: (callback: EventCallback<UpdateCheckResult>): (() => void) => {
     try {
-      if ((events as any)?.updateAvailable?.on) {
-        return (events as any).updateAvailable.on((info: UpdateCheckResult) => {
+      if (events?.updateAvailable?.on) {
+        return events.updateAvailable.on((info) => {
           callback(info);
         });
       }
@@ -214,10 +225,10 @@ export const StudioEvents = {
   /**
    * 监听更新包下载进度。
    */
-  onUpdateDownloadProgress: (callback: EventCallback<any>): (() => void) => {
+  onUpdateDownloadProgress: (callback: EventCallback<UpdateDownloadState>): (() => void) => {
     try {
-      if ((events as any)?.updateDownloadProgress?.on) {
-        return (events as any).updateDownloadProgress.on((state: any) => {
+      if (events?.updateDownloadProgress?.on) {
+        return events.updateDownloadProgress.on((state) => {
           callback(state);
         });
       }
@@ -231,10 +242,10 @@ export const StudioEvents = {
   /**
    * 监听 Claude 筛查进度广播
    */
-  onClaudeScreeningProgress: (callback: EventCallback<any>): (() => void) => {
+  onClaudeScreeningProgress: (callback: EventCallback<ClaudeScreeningProgress>): (() => void) => {
     try {
-      if ((events as any)?.claudeScreeningProgress?.on) {
-        return (events as any).claudeScreeningProgress.on((p: any) => {
+      if (events?.claudeScreeningProgress?.on) {
+        return events.claudeScreeningProgress.on((p) => {
           callback(p);
         });
       }
@@ -250,8 +261,8 @@ export const StudioEvents = {
    */
   onAccountWakeProgress: (callback: EventCallback<AccountWakeProgress>): (() => void) => {
     try {
-      if ((events as any)?.accountWakeProgress?.on) {
-        return (events as any).accountWakeProgress.on((p: AccountWakeProgress) => {
+      if (events?.accountWakeProgress?.on) {
+        return events.accountWakeProgress.on((p) => {
           callback(p);
         });
       }
@@ -267,8 +278,8 @@ export const StudioEvents = {
    */
   onAccountPoolServingChanged: (callback: EventCallback<boolean>): (() => void) => {
     try {
-      if ((events as any)?.accountPoolServingChanged?.on) {
-        return (events as any).accountPoolServingChanged.on((changed: boolean) => {
+      if (events?.accountPoolServingChanged?.on) {
+        return events.accountPoolServingChanged.on((changed) => {
           callback(changed);
         });
       }
