@@ -87,12 +87,12 @@ func (s *SWRRAccountSelector) computeEffectiveWeights(
 			}
 		}
 
-		weeklyUrgent := !IsNearDeath(acc, snap, family, thresholdPercent) &&
-			IsWeeklyUrgent(snap, family, thresholdPercent, nowSec)
-		fiveHourUrgent := !IsNearDeath(acc, snap, family, thresholdPercent) &&
-			!weeklyUrgent && IsFiveHourUrgent(snap, family, thresholdPercent, nowSec)
+		// 濒死判定与 5h 分各算一次，综合分复用 5h 分，避免同一账号重复遍历配额桶。
+		nearDeath := IsNearDeath(acc, snap, family, thresholdPercent)
+		weeklyUrgent := !nearDeath && IsWeeklyUrgent(snap, family, thresholdPercent, nowSec)
+		fiveHourUrgent := !nearDeath && !weeklyUrgent && IsFiveHourUrgent(snap, family, thresholdPercent, nowSec)
 		fiveHourScore := FiveHourUrgencyScore(snap, family, nowSec)
-		combinedScore := CombinedUrgencyScore(snap, family, nowSec)
+		combinedScore := fiveHourScore + WeeklyUrgencyScore(snap, family, nowSec)*WeeklyWeightMultiplier
 
 		urgencyBoost := 1.0
 		if weeklyUrgent || (fiveHourUrgent && fiveHourScore >= 35.0) {
@@ -161,7 +161,7 @@ func (s *SWRRAccountSelector) SelectAccount(
 
 	family := ResolveQuotaFamily(dCtx.ModelID)
 	threshold := s.getThresholdPercent()
-	weights := s.computeEffectiveWeights(accounts, quotas, ResolveQuotaFamily(dCtx.ModelID), threshold)
+	weights := s.computeEffectiveWeights(accounts, quotas, family, threshold)
 	chosen := s.step(accounts, weights, family)
 
 	// 记录主会话本次分配到的账号，供后续子代理透明跟随（对齐 CMP RoundRobin）。

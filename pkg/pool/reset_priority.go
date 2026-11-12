@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"math"
 	"sort"
-	"strings"
-	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -148,112 +146,11 @@ type AccountSelector interface {
 
 // ResetFirstAccountSelector 周重置优先选择器
 type ResetFirstAccountSelector struct {
-	mu      sync.Mutex
-	serving map[string]string // key: hostID + ":" + family
+	servingMapStore
 }
 
 func NewResetFirstAccountSelector() *ResetFirstAccountSelector {
-	return &ResetFirstAccountSelector{
-		serving: make(map[string]string),
-	}
-}
-
-// GetServingAccount 获取宿主主号针对指定模型族当前选出的服务账号 ID。
-func (s *ResetFirstAccountSelector) GetServingAccount(hostID, family string) string {
-	if hostID == "" {
-		return ""
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.serving[servingKey(hostID, family)]
-}
-
-// SetServingAccount 更新宿主主号的代跑映射。
-func (s *ResetFirstAccountSelector) SetServingAccount(hostID, family, servingID string) {
-	if hostID == "" {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	key := servingKey(hostID, family)
-	if servingID == "" || servingID == hostID {
-		delete(s.serving, key)
-		return
-	}
-	s.serving[key] = servingID
-}
-
-// Clear 清空全部代跑映射。
-func (s *ResetFirstAccountSelector) Clear() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.serving = make(map[string]string)
-}
-
-// GetServingMap 返回内部映射副本 (key: hostID:family, value: servingID)
-func (s *ResetFirstAccountSelector) GetServingMap() map[string]string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	res := make(map[string]string, len(s.serving))
-	for k, v := range s.serving {
-		res[k] = v
-	}
-	return res
-}
-
-// GetHostServingAccounts 返回宿主到当前代跑号的映射 (key: hostID, value: servingID)
-func (s *ResetFirstAccountSelector) GetHostServingAccounts() map[string]string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	res := make(map[string]string)
-	for k, v := range s.serving {
-		hostID := k
-		if idx := strings.Index(k, ":"); idx != -1 {
-			hostID = k[:idx]
-		}
-		res[hostID] = v
-	}
-	return res
-}
-
-// GetAllServingAccountIDs 返回当前正在承担代跑职责的所有账号 ID（去重）
-func (s *ResetFirstAccountSelector) GetAllServingAccountIDs() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	seen := make(map[string]bool)
-	var res []string
-	for _, v := range s.serving {
-		if v != "" && !seen[v] {
-			seen[v] = true
-			res = append(res, v)
-		}
-	}
-	return res
-}
-
-// GetActiveRelayAssignments 返回结构化的代跑分配记录列表
-func (s *ResetFirstAccountSelector) GetActiveRelayAssignments() []model.RelayServingAssignment {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var res []model.RelayServingAssignment
-	for k, v := range s.serving {
-		if v == "" {
-			continue
-		}
-		hostID := k
-		family := "gemini"
-		if idx := strings.Index(k, ":"); idx != -1 {
-			hostID = k[:idx]
-			family = k[idx+1:]
-		}
-		res = append(res, model.RelayServingAssignment{
-			HostAccountID:    hostID,
-			ServingAccountID: v,
-			Family:           ResolveModelFamily(family),
-			SchedulingGroup:  family,
-		})
-	}
-	return res
+	return &ResetFirstAccountSelector{servingMapStore: newServingMapStore()}
 }
 
 func (s *ResetFirstAccountSelector) Strategy() model.AccountSelectionStrategy {

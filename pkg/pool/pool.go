@@ -726,45 +726,48 @@ func (p *AccountPool) selectLastGaspFallback(
 		return nil
 	}
 	quotaFamily := ResolveQuotaFamily(routingID)
-	excluded := make(map[string]bool, len(cfg.ExcludedAccountIDs))
-	for _, id := range cfg.ExcludedAccountIDs {
-		excluded[id] = true
+	hostID := ""
+	if host != nil {
+		hostID = host.ID
 	}
-
-	isUsable := func(acc model.AccountInfo, requireRefresh bool) bool {
-		if excluded[acc.ID] || accountFailed(acc.ID, dCtx) {
-			return false
-		}
-		if (host == nil || acc.ID != host.ID) && slices.Contains(dCtx.ActiveHostIDs, acc.ID) {
-			return false
+	// 绝境保底沿用统一准入的 Stage 1–3 与排除名单，额度门槛放宽为「5h 仍有余量」。
+	opts := AdmissionOptions{
+		ModelID:            dCtx.ModelID,
+		RoutingModelID:     routingID,
+		QuotaFamily:        quotaFamily,
+		HostAccountID:      hostID,
+		ActiveHostMap:      buildActiveHostAccountMap(dCtx.ActiveHostIDs, true),
+		ExcludedMap:        buildExcludedAccountMap(cfg.ExcludedAccountIDs),
+		PoolQuotas:         quotas,
+		Tracker:            p.cooldownTracker,
+		Breaker:            p.circuitBreaker,
+		ExcludeActiveHosts: true,
+	}
+	usableSnapshot := func(acc model.AccountInfo, requireRefresh bool) (*model.AccountQuotaSnapshot, bool) {
+		if accountFailed(acc.ID, dCtx) {
+			return nil, false
 		}
 		if requireRefresh && strings.TrimSpace(acc.Tokens.RefreshToken) == "" {
-			return false
+			return nil, false
 		}
-		var snap *model.AccountQuotaSnapshot
-		if quotas != nil {
-			if v, ok := quotas[acc.ID]; ok {
-				cp := v
-				snap = &cp
-			}
+		res := EvaluateAccountAdmission(acc, opts)
+		if !res.PassedStage3 || res.Rejection == AdmissionRejectedExcluded {
+			return nil, false
 		}
-		if !passModelSupport(snap, dCtx.ModelID, quotas) ||
-			!passStage1ProviderMatch(acc, snap, routingID) || !passStage2Credential(acc, snap) ||
-			!passScopedRouting(acc, snap, dCtx.ModelID, p.cooldownTracker, p.circuitBreaker, quotas) {
-			return false
-		}
-		return HasFiveHourQuotaRemaining(snap, quotaFamily, false)
+		return res.Snapshot, HasFiveHourQuotaRemaining(res.Snapshot, quotaFamily, false)
 	}
 
-	if host != nil && isUsable(*host, false) {
-		decision := &model.AccountSelectionDecision{
-			SelectedAccount: host,
-			Strategy:        p.activeStrategyForFallback(cfg),
-			IsRelayed:       false,
-			Reason:          "Last-gasp fallback to host account with remaining 5h quota",
-		}
-		if p.reserveDecision(decision, quotaFamily) {
-			return decision
+	if host != nil {
+		if _, ok := usableSnapshot(*host, false); ok {
+			decision := &model.AccountSelectionDecision{
+				SelectedAccount: host,
+				Strategy:        p.activeStrategyForFallback(cfg),
+				IsRelayed:       false,
+				Reason:          "Last-gasp fallback to host account with remaining 5h quota",
+			}
+			if p.reserveDecision(decision, quotaFamily) {
+				return decision
+			}
 		}
 	}
 
@@ -778,15 +781,9 @@ func (p *AccountPool) selectLastGaspFallback(
 		if host != nil && acc.ID == host.ID {
 			continue
 		}
-		if !isUsable(*acc, true) {
+		snap, ok := usableSnapshot(*acc, true)
+		if !ok {
 			continue
-		}
-		var snap *model.AccountQuotaSnapshot
-		if quotas != nil {
-			if v, ok := quotas[acc.ID]; ok {
-				cp := v
-				snap = &cp
-			}
 		}
 		frac := FiveHourFraction(snap, quotaFamily)
 		if quotaFamily == model.QuotaGroupGeminiArgon && len(FamilyFiveHourQuotas(snap, quotaFamily)) == 0 {
@@ -1140,32 +1137,7 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 		if !hasServingState {
 			return
 		}
-		servingMap := servingState.GetServingMap()
-		type targetKey struct {
-			hostID string
-			family string
-		}
-		targetMap := make(map[targetKey]string)
-		for k, servingID := range servingMap {
-			hostID := k
-			family := "gemini"
-			if idx := strings.Index(k, ":"); idx != -1 {
-				hostID = k[:idx]
-				family = k[idx+1:]
-			}
-			targetMap[targetKey{hostID: hostID, family: family}] = servingID
-		}
-
-		// 主动将当前宿主主号纳入检查集，以便在主号跌破阈值时主动进入故障转移选举
-		effectiveHost := InferHostAccount(accounts)
-		if effectiveHost != nil {
-			for _, fam := range []string{"gemini", "claude", model.QuotaGroupGeminiArgon} {
-				key := targetKey{hostID: effectiveHost.ID, family: fam}
-				if _, exists := targetMap[key]; !exists {
-					targetMap[key] = ""
-				}
-			}
-		}
+		targetMap := buildRelayTargetMap(servingState.GetServingMap(), accounts)
 
 		for target, servingID := range targetMap {
 			hostID := target.hostID
@@ -1242,32 +1214,7 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 		if !hasServingState {
 			return
 		}
-		servingMap := servingState.GetServingMap()
-		type targetKey struct {
-			hostID string
-			family string
-		}
-		targetMap := make(map[targetKey]string)
-		for k, servingID := range servingMap {
-			hostID := k
-			family := "gemini"
-			if idx := strings.Index(k, ":"); idx != -1 {
-				hostID = k[:idx]
-				family = k[idx+1:]
-			}
-			targetMap[targetKey{hostID: hostID, family: family}] = servingID
-		}
-
-		// 1:1 对齐 CMP：不仅检查已有映射，还必须将宿主主账号纳入目标检查集，主动选举最优临期账号
-		effectiveHost := InferHostAccount(accounts)
-		if effectiveHost != nil {
-			for _, fam := range []string{"gemini", "claude", model.QuotaGroupGeminiArgon} {
-				key := targetKey{hostID: effectiveHost.ID, family: fam}
-				if _, exists := targetMap[key]; !exists {
-					targetMap[key] = ""
-				}
-			}
-		}
+		targetMap := buildRelayTargetMap(servingState.GetServingMap(), accounts)
 
 		for target, servingID := range targetMap {
 			hostID := target.hostID
@@ -1462,31 +1409,27 @@ func (p *AccountPool) TransientRateLimitWait(dCtx model.AccountDecisionContext) 
 	allowRelaxed := activeStrategy == model.StrategyStickySession || activeStrategy == model.StrategyRoundRobin
 	excludeActiveHosts := activeStrategy != model.StrategyResetFirst
 
-	excludedMap := make(map[string]bool, len(relayCfg.ExcludedAccountIDs))
-	for _, id := range relayCfg.ExcludedAccountIDs {
-		excludedMap[id] = true
-	}
-	activeHostMap := make(map[string]bool, len(dCtx.ActiveHostIDs))
-	if excludeActiveHosts {
-		for _, id := range dCtx.ActiveHostIDs {
-			activeHostMap[id] = true
-		}
+	// Stage 3 由下方逐项计算剩余冷却/退避时长，故准入评估跳过它。
+	opts := AdmissionOptions{
+		ModelID:               dCtx.ModelID,
+		RoutingModelID:        routingID,
+		QuotaFamily:           quotaFamily,
+		HostAccountID:         dCtx.HostAccountID,
+		ActiveHostMap:         buildActiveHostAccountMap(dCtx.ActiveHostIDs, excludeActiveHosts),
+		ExcludedMap:           buildExcludedAccountMap(relayCfg.ExcludedAccountIDs),
+		PoolQuotas:            quotas,
+		MinPercent:            minPercent,
+		ExcludeActiveHosts:    excludeActiveHosts,
+		StrictWeeklySelection: !allowRelaxed,
+		SkipScopedRouting:     true,
 	}
 
 	var minWait time.Duration
 	for _, acc := range allAccounts {
-		if excludeActiveHosts && acc.ID != dCtx.HostAccountID && activeHostMap[acc.ID] {
-			continue
-		}
-		if excludedMap[acc.ID] {
-			continue
-		}
-		snap := snapshotForAccount(quotas, acc.ID)
-		if !passStage1ProviderMatch(acc, snap, routingID) || !passModelSupport(snap, dCtx.ModelID, quotas) || !passStage2Credential(acc, snap) {
-			continue
-		}
-		eligibleQuota := passStage4QuotaAndExcluded(acc, snap, quotaFamily, minPercent, excludedMap, !allowRelaxed)
-		if !eligibleQuota && allowRelaxed {
+		res := EvaluateAccountAdmission(acc, opts)
+		snap := res.Snapshot
+		eligibleQuota := res.Eligible
+		if !eligibleQuota && allowRelaxed && res.Rejection == AdmissionRejectedQuota {
 			eligibleQuota = HasFiveHourQuotaRemaining(snap, quotaFamily, false)
 		}
 		if !eligibleQuota {
@@ -1538,4 +1481,29 @@ func (p *AccountPool) TransientRateLimitWait(dCtx model.AccountDecisionContext) 
 		}
 	}
 	return minWait
+}
+
+// relayTarget 是后台恢复巡检的单个检查目标（宿主主号 + 调度分组）。
+type relayTarget struct {
+	hostID string
+	family string
+}
+
+// buildRelayTargetMap 把已有代跑映射展开为检查目标，并主动纳入当前宿主主号的各调度分组，
+// 以便主号跌破阈值时进入选举、恢复资格时切回主号。
+func buildRelayTargetMap(servingMap map[string]string, accounts []model.AccountInfo) map[relayTarget]string {
+	targetMap := make(map[relayTarget]string, len(servingMap)+3)
+	for k, servingID := range servingMap {
+		hostID, family := splitServingKey(k)
+		targetMap[relayTarget{hostID: hostID, family: family}] = servingID
+	}
+	if effectiveHost := InferHostAccount(accounts); effectiveHost != nil {
+		for _, fam := range []string{"gemini", "claude", model.QuotaGroupGeminiArgon} {
+			key := relayTarget{hostID: effectiveHost.ID, family: fam}
+			if _, exists := targetMap[key]; !exists {
+				targetMap[key] = ""
+			}
+		}
+	}
+	return targetMap
 }

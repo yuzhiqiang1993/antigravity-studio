@@ -3,6 +3,7 @@ package pool
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 
@@ -17,14 +18,11 @@ import (
 //  3. 仅当当前代跑账号也失效时，才按周重置优先级重新选举；
 //  4. 主号恢复资格后立即清空代跑映射并切回主号。
 type FailoverRelayAccountSelector struct {
-	mu      sync.Mutex
-	serving map[string]string // key: hostID + ":" + family, value: servingAccountID
+	servingMapStore
 }
 
 func NewFailoverRelayAccountSelector() *FailoverRelayAccountSelector {
-	return &FailoverRelayAccountSelector{
-		serving: make(map[string]string),
-	}
+	return &FailoverRelayAccountSelector{servingMapStore: newServingMapStore()}
 }
 
 func (s *FailoverRelayAccountSelector) Strategy() model.AccountSelectionStrategy {
@@ -38,8 +36,26 @@ func servingKey(hostID, family string) string {
 	return hostID + ":" + family
 }
 
-// GetServingAccount 获取宿主主号针对指定模型族当前锁定的代跑账号 ID。
-func (s *FailoverRelayAccountSelector) GetServingAccount(hostID, family string) string {
+// splitServingKey 把 hostID:family 拆回宿主 ID 与调度分组，缺省分组为 gemini。
+func splitServingKey(key string) (hostID, family string) {
+	if idx := strings.Index(key, ":"); idx != -1 {
+		return key[:idx], key[idx+1:]
+	}
+	return key, "gemini"
+}
+
+// servingMapStore 是故障转移与周重置优先策略共用的宿主代跑映射（key: hostID:family, value: servingID）。
+type servingMapStore struct {
+	mu      sync.Mutex
+	serving map[string]string
+}
+
+func newServingMapStore() servingMapStore {
+	return servingMapStore{serving: make(map[string]string)}
+}
+
+// GetServingAccount 获取宿主主号针对指定调度分组当前锁定的代跑账号 ID。
+func (s *servingMapStore) GetServingAccount(hostID, family string) string {
 	if hostID == "" {
 		return ""
 	}
@@ -49,7 +65,7 @@ func (s *FailoverRelayAccountSelector) GetServingAccount(hostID, family string) 
 }
 
 // SetServingAccount 设置或清除宿主主号的代跑账号。
-func (s *FailoverRelayAccountSelector) SetServingAccount(hostID, family, servingID string) {
+func (s *servingMapStore) SetServingAccount(hostID, family, servingID string) {
 	if hostID == "" {
 		return
 	}
@@ -58,7 +74,7 @@ func (s *FailoverRelayAccountSelector) SetServingAccount(hostID, family, serving
 	s.setServingAccountLocked(hostID, family, servingID)
 }
 
-func (s *FailoverRelayAccountSelector) setServingAccountLocked(hostID, family, servingID string) {
+func (s *servingMapStore) setServingAccountLocked(hostID, family, servingID string) {
 	if hostID == "" {
 		return
 	}
@@ -71,40 +87,33 @@ func (s *FailoverRelayAccountSelector) setServingAccountLocked(hostID, family, s
 }
 
 // Clear 清空全部代跑映射。
-func (s *FailoverRelayAccountSelector) Clear() {
+func (s *servingMapStore) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.serving = make(map[string]string)
 }
 
 // GetServingMap 返回内部映射副本 (key: hostID:family, value: servingID)
-func (s *FailoverRelayAccountSelector) GetServingMap() map[string]string {
+func (s *servingMapStore) GetServingMap() map[string]string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res := make(map[string]string, len(s.serving))
-	for k, v := range s.serving {
-		res[k] = v
-	}
-	return res
+	return maps.Clone(s.serving)
 }
 
 // GetHostServingAccounts 返回宿主到当前代跑号的映射 (key: hostID, value: servingID)
-func (s *FailoverRelayAccountSelector) GetHostServingAccounts() map[string]string {
+func (s *servingMapStore) GetHostServingAccounts() map[string]string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	res := make(map[string]string)
 	for k, v := range s.serving {
-		hostID := k
-		if idx := strings.Index(k, ":"); idx != -1 {
-			hostID = k[:idx]
-		}
+		hostID, _ := splitServingKey(k)
 		res[hostID] = v
 	}
 	return res
 }
 
 // GetAllServingAccountIDs 返回当前正在承担代跑职责的所有账号 ID（去重）
-func (s *FailoverRelayAccountSelector) GetAllServingAccountIDs() []string {
+func (s *servingMapStore) GetAllServingAccountIDs() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	seen := make(map[string]bool)
@@ -119,7 +128,7 @@ func (s *FailoverRelayAccountSelector) GetAllServingAccountIDs() []string {
 }
 
 // GetActiveRelayAssignments 返回结构化的代跑分配记录列表
-func (s *FailoverRelayAccountSelector) GetActiveRelayAssignments() []model.RelayServingAssignment {
+func (s *servingMapStore) GetActiveRelayAssignments() []model.RelayServingAssignment {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var res []model.RelayServingAssignment
@@ -127,12 +136,7 @@ func (s *FailoverRelayAccountSelector) GetActiveRelayAssignments() []model.Relay
 		if v == "" {
 			continue
 		}
-		hostID := k
-		family := "gemini"
-		if idx := strings.Index(k, ":"); idx != -1 {
-			hostID = k[:idx]
-			family = k[idx+1:]
-		}
+		hostID, family := splitServingKey(k)
 		res = append(res, model.RelayServingAssignment{
 			HostAccountID:    hostID,
 			ServingAccountID: v,
