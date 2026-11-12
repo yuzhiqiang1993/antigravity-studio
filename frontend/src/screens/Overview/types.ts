@@ -722,17 +722,8 @@ export function normalizeTopologySessions(
 // 6. 通用小工具
 // =============================================================================
 
-/** 邮箱脱敏（1:1 对齐 CMP `AppLog.maskEmail`） */
-export function maskEmail(email: string | null | undefined): string {
-  const value = String(email ?? '').trim();
-  if (!value) return '<empty>';
-  const atIndex = value.indexOf('@');
-  if (atIndex <= 0) return '***';
-  const prefix = value.slice(0, atIndex);
-  const domain = value.slice(atIndex);
-  const maskedPrefix = prefix.length <= 3 ? `${prefix.slice(0, 1)}***` : `${prefix.slice(0, 3)}***`;
-  return `${maskedPrefix}${domain}`;
-}
+export { maskEmail } from '../../utils/privacy.ts';
+import { maskEmail } from '../../utils/privacy.ts';
 
 /** 已是脱敏态则原样返回，避免二次打码 */
 export function maskOverviewEmail(account: string): string {

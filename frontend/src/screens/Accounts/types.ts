@@ -144,15 +144,7 @@ export interface AccountCardUiModel {
   isPinned?: boolean;
 }
 
-/** 账号邮箱脱敏（1:1 对齐 AccountCardUiModel.maskedEmail） */
-export function maskEmail(email: string): string {
-  const parts = (email || '').split('@');
-  if (parts.length !== 2) return email;
-  const local = parts[0];
-  const domain = parts[1];
-  const visibleLength = Math.min(Math.max(Math.floor(local.length / 2), 2), 4);
-  return local.slice(0, visibleLength) + '****@' + domain;
-}
+export { maskEmail } from '../../utils/privacy.ts';
 
 function normalizeTier(tier?: string | null): AccountTier {
   const t = String(tier || '').toUpperCase();
