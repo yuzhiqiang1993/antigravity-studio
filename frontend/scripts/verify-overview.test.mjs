@@ -463,6 +463,19 @@ test('compact hosts retain path and process controls, and busy controls cannot r
   ]);
   assert.match(mixed, /接入其他工具/);
   assert.match(mixed, /title="重新检测宿主安装与版本更新状态"/);
+
+  // 已接入宿主卡片统一等宽（grid-cols-1 + w-full），更新徽标置于描述副行，避免与标题/运行状态互相覆盖
+  const withUpdate = render([
+    { type: 'app', is_installed: true, is_running: true, integration_state: 'MANAGED', version: '2.31.2' },
+    { type: 'extension', is_installed: true, is_running: true, integration_state: 'MANAGED', version: '1.11.0', latest_version: '1.12.0', has_update: true },
+  ]);
+  assert.match(withUpdate, /grid-cols-1 gap-2 w-full/);
+  assert.match(withUpdate, /↑ v1\.12\.0/);
+  const extSection = withUpdate.slice(withUpdate.indexOf('data-topo-host="extension"'));
+  const descIndex = extSection.indexOf('VS Code 编辑器插件');
+  assert.ok(descIndex > 0);
+  assert.doesNotMatch(extSection.slice(0, descIndex), /↑ v1\.12\.0/);
+  assert.match(extSection.slice(descIndex, extSection.indexOf('运行中', descIndex)), /↑ v1\.12\.0/);
 });
 
 test('CLI launch command uses pure agy-studio on default gateway port and prefixes CLOUD_CODE_URL only on custom ports', () => {

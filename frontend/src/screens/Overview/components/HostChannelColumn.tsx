@@ -283,7 +283,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
   }, [showIdleExpanded, onMotion, reducedMotion]);
 
   return (
-    <div className={className ?? 'w-[288px] xl:w-[320px] 2xl:w-[350px] shrink-0 transition-all duration-200'}>
+    <div className={className ?? 'w-[308px] xl:w-[336px] 2xl:w-[360px] shrink-0 transition-all duration-200'}>
       {hostsError && (
         <div role="status" className="mb-2 text-xs text-[var(--md-sys-color-error)] break-words">
           {s.hostStatusCheckFailed.replace('$error', () => hostsError)}
@@ -346,9 +346,9 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                 return (
                   <div
                     key={key}
-                    className="flex items-center justify-between gap-2 p-1.5 rounded-lg border border-slate-200/60 dark:border-slate-800/80 bg-white/80 dark:bg-slate-800/60 hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
+                    className="flex w-full min-w-0 items-center justify-between gap-2 p-1.5 rounded-lg border border-slate-200/60 dark:border-slate-800/80 bg-white/80 dark:bg-slate-800/60 hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
                   >
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
                       <span
                         className="w-6 h-6 rounded-md border flex items-center justify-center shrink-0"
                         style={{
@@ -363,11 +363,11 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                           style={{ filter: isDark && key !== 'extension' ? 'brightness(0) invert(1)' : undefined }}
                         />
                       </span>
-                      <div className="min-w-0">
-                        <div className="font-semibold text-slate-700 dark:text-slate-200 text-[11px] truncate leading-tight flex items-center gap-1.5 flex-nowrap">
-                          <span className="shrink-0">{meta.title}</span>
+                      <div className="min-w-0 flex-1 overflow-hidden">
+                        <div className="font-semibold text-slate-700 dark:text-slate-200 text-[11px] leading-tight flex items-center gap-1.5 min-w-0 flex-nowrap overflow-hidden">
+                          <span className="min-w-0 truncate">{meta.title}</span>
                           {version && (
-                            <span className="font-mono text-[9px] text-slate-500 dark:text-slate-400 shrink-0 font-normal">
+                            <span className="font-mono text-[9px] text-slate-500 dark:text-slate-400 shrink-0 whitespace-nowrap font-normal">
                               {version.startsWith('v') ? version : `v${version}`}
                             </span>
                           )}
@@ -375,7 +375,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="正在运行" />
                           )}
                         </div>
-                        <div className="text-[9.5px] text-slate-400 flex items-center gap-1.5 mt-0.5 min-w-0">
+                        <div className="text-[9.5px] text-slate-400 flex items-center gap-1.5 mt-0.5 min-w-0 overflow-hidden">
                           {isChecking ? (
                             <span className="inline-flex items-center gap-1 text-[9.5px] text-sky-600 dark:text-sky-400 font-medium">
                               <Loader2 size={9} className="animate-spin shrink-0 text-sky-500" />
@@ -453,7 +453,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
             </div>
           </div>
         ) : (
-          <div className="grid gap-2">
+          <div className="grid grid-cols-1 gap-2 w-full">
             {connectedKeys.map((key) => (
               <HostChannelBayItem
                 key={key}
@@ -485,27 +485,27 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
 
       {/* 已接入时：底部轻量把手与就地抽屉 (就地折叠展开，杜绝 absolute 浮窗截断) */}
       {connectedKeys.length > 0 && idleKeys.length > 0 && (
-        <div className="mt-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-900/30 overflow-hidden shadow-2xs">
+        <div className="mt-2 w-full min-w-0 rounded-xl border border-dashed border-slate-300 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-900/30 overflow-hidden shadow-2xs">
           <div className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 transition-colors">
             <button
               type="button"
               onClick={() => setShowIdleExpanded((prev) => !prev)}
-              className="flex-1 flex items-center gap-1.5 min-w-0 text-left text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 text-[11px] font-medium cursor-pointer group"
+              className="flex-1 flex items-center gap-1.5 min-w-0 overflow-hidden text-left text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 text-[11px] font-medium cursor-pointer group"
               title="接入其他未接入的开发工具"
             >
               <Plus size={12} className="text-slate-400 group-hover:text-[var(--studio-text-accent)] transition-colors shrink-0" />
-              <span className="truncate">接入其他工具</span>
+              <span className="shrink-0 whitespace-nowrap">接入其他工具</span>
               {idleKeys.some((k) => hostMap[k]?.has_update) ? (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 shrink-0">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 shrink-0 whitespace-nowrap">
                   <span>↑ 有新版本</span>
                 </span>
               ) : idleKeys.some((k) => hostMap[k]?.is_running) ? (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 shrink-0 animate-pulse">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 shrink-0 whitespace-nowrap animate-pulse">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                   <span>有运行中工具</span>
                 </span>
               ) : (
-                <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono shrink-0">
+                <span className="min-w-0 truncate text-[10px] text-slate-400 dark:text-slate-500 font-mono">
                   ({idleKeys.map((k) => getHostMeta(k, s).title.replace('Antigravity ', '')).join(', ')})
                 </span>
               )}
@@ -566,9 +566,9 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                 return (
                   <div
                     key={idleKey}
-                    className="flex items-center justify-between gap-2 p-1.5 rounded-lg border border-slate-200/50 dark:border-slate-700/50 bg-white/70 dark:bg-slate-800/70 hover:bg-white dark:hover:bg-slate-800 transition-colors"
+                    className="flex w-full min-w-0 items-center justify-between gap-2 p-1.5 rounded-lg border border-slate-200/50 dark:border-slate-700/50 bg-white/70 dark:bg-slate-800/70 hover:bg-white dark:hover:bg-slate-800 transition-colors"
                   >
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
                       <span
                         className="w-5 h-5 rounded-md border flex items-center justify-center shrink-0"
                         style={{
@@ -585,11 +585,11 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                           }}
                         />
                       </span>
-                      <div className="min-w-0">
-                        <div className="font-semibold text-slate-700 dark:text-slate-200 text-[10.5px] truncate leading-tight flex items-center gap-1.5 flex-nowrap">
-                          <span className="shrink-0">{idleMeta.title}</span>
+                      <div className="min-w-0 flex-1 overflow-hidden">
+                        <div className="font-semibold text-slate-700 dark:text-slate-200 text-[10.5px] leading-tight flex items-center gap-1.5 min-w-0 flex-nowrap overflow-hidden">
+                          <span className="min-w-0 truncate">{idleMeta.title}</span>
                           {version && (
-                            <span className="font-mono text-[9px] text-slate-500 dark:text-slate-400 shrink-0 font-normal">
+                            <span className="font-mono text-[9px] text-slate-500 dark:text-slate-400 shrink-0 whitespace-nowrap font-normal">
                               {version.startsWith('v') ? version : `v${version}`}
                             </span>
                           )}
@@ -597,7 +597,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="正在运行" />
                           )}
                         </div>
-                        <div className="text-[9px] text-slate-400 flex items-center gap-1.5 mt-0.5 min-w-0">
+                        <div className="text-[9px] text-slate-400 flex items-center gap-1.5 mt-0.5 min-w-0 overflow-hidden">
                           {isIdleChecking ? (
                             <span className="inline-flex items-center gap-1 text-[9px] text-sky-600 dark:text-sky-400 font-medium">
                               <Loader2 size={8} className="animate-spin shrink-0 text-sky-500" />
@@ -844,7 +844,7 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
       ref={bayRef}
       data-topo-host={hostKey}
       onClick={onSelect}
-      className={`group relative rounded-xl border px-2.5 py-2 select-none shadow-[0_2px_8px_-2px_rgba(15,23,42,0.06)] hover:shadow-md transition-all duration-200 ${
+      className={`group relative w-full min-w-0 rounded-xl border px-2.5 py-2 select-none shadow-[0_2px_8px_-2px_rgba(15,23,42,0.06)] hover:shadow-md transition-all duration-200 ${
         !isInstalled
           ? 'border-dashed border-slate-300/80 bg-slate-50/50 dark:border-slate-700/80 dark:bg-slate-900/40'
           : isSelected
@@ -886,10 +886,10 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
 
       {/* 1. 头部：图标 + 标题 + 运行状态 */}
       <div
-        className="flex items-center justify-between gap-2"
+        className="flex items-center justify-between gap-2 min-w-0"
         title={`${meta.title} (${version ? (version.startsWith('v') ? version : `v${version}`) : '就绪'}) · ${isRunning ? (s.hostStatusRunning || '运行中') : (s.hostStatusStopped || '未启动')} · ${hostKey === 'ide' ? 'IDE 独立凭据' : 'App/CLI 共享凭据'}`}
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
           <div
             className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 ${
               !isInstalled ? 'opacity-60 grayscale border-dashed' : ''
@@ -902,38 +902,44 @@ const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
             <img src={HOST_ICON_SRC[hostKey]} alt="" className="w-4 h-4 object-contain" />
           </div>
 
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 flex-nowrap">
-              <span className="text-[12px] xl:text-[12.5px] font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap shrink-0">
+          <div className="min-w-0 flex-1 overflow-hidden">
+            <div className="flex items-center gap-1.5 min-w-0 flex-nowrap overflow-hidden">
+              <span className="min-w-0 truncate text-[12px] xl:text-[12.5px] font-bold text-slate-800 dark:text-slate-100">
                 {meta.title}
               </span>
               {version && (
-                <span className="font-mono text-[9.5px] text-slate-600 dark:text-slate-300 shrink-0">
+                <span className="font-mono text-[9.5px] text-slate-600 dark:text-slate-300 shrink-0 whitespace-nowrap">
                   {version.startsWith('v') ? version : `v${version}`}
                 </span>
               )}
-              {hasUpdate && latestVersion && (
+            </div>
+            {/* 宽屏展示描述，有新版本时在副标题行展示更新徽标，避免挤压/覆盖右侧运行状态 */}
+            {hasUpdate && latestVersion ? (
+              <div className="mt-0.5 flex items-center gap-1.5 min-w-0 overflow-hidden">
+                <span className="hidden xl:block min-w-0 truncate text-[9.5px] text-slate-400 dark:text-slate-500">
+                  {meta.desc}
+                </span>
                 <a
                   href={updateUrl}
                   target="_blank"
                   rel="noreferrer"
                   onClick={(e) => e.stopPropagation()}
-                  className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[9px] font-mono font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
+                  className="inline-flex items-center gap-0.5 px-1.5 py-px rounded text-[8.5px] font-mono font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
                   title={`发现官方新版本 v${latestVersion.replace(/^v/, '')}，点击前往官网查看或更新 ↗`}
                 >
                   <span>↑ v{latestVersion.replace(/^v/, '')}</span>
                 </a>
-              )}
-            </div>
-            {/* 宽屏时展示富描述 */}
-            <div className="hidden xl:block text-[9.5px] text-slate-400 dark:text-slate-500 truncate mt-0.5">
-              {meta.desc}
-            </div>
+              </div>
+            ) : (
+              <div className="hidden xl:block text-[9.5px] text-slate-400 dark:text-slate-500 truncate mt-0.5">
+                {meta.desc}
+              </div>
+            )}
           </div>
         </div>
 
         {/* 右上角运行状态微标 (胶囊化规范) */}
-        <div className="shrink-0 flex items-center">
+        <div className="shrink-0 flex items-center whitespace-nowrap">
           {!isInstalled ? (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700/80">
               {!host && missingHostStatus === s.hostStatusChecking ? (
