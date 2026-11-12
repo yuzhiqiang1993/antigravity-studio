@@ -33,13 +33,51 @@ type HostManager struct {
 	// detectMu 串行化宿主探测并保护缓存；版本号让配置切换无需等慢探测即可失效缓存。
 	// HostWatcher（3s）与前端 5s 心跳会高频触发探测，而单次完整探测需要
 	// 扫描进程表并为每个宿主解析安装/接管/账号状态，是后台最大的一处固定开销。
-	detectMu              sync.Mutex
+	detectMu              contextMutex
 	detectCache           map[int]detectCacheEntry
 	detectCacheGeneration atomic.Uint64
 	detectTTL             time.Duration
 
 	// scanProcessesHook 供测试替换进程表扫描，用于断言单次探测只扫描一次。
 	scanProcessesHook func(ctx context.Context) ([]ProcessSnapshot, error)
+}
+
+// contextMutex 使用容量为 1 的缓冲 channel 实现可响应 ctx.Done() 的互斥信号量，
+// 避免 TryLock + time.After 自旋分配定时器。
+type contextMutex struct {
+	initOnce sync.Once
+	ch       chan struct{}
+}
+
+func (m *contextMutex) sem() chan struct{} {
+	m.initOnce.Do(func() {
+		m.ch = make(chan struct{}, 1)
+	})
+	return m.ch
+}
+
+func (m *contextMutex) Lock() {
+	m.sem() <- struct{}{}
+}
+
+func (m *contextMutex) Unlock() {
+	<-m.sem()
+}
+
+func (m *contextMutex) LockContext(ctx context.Context) error {
+	if ctx == nil {
+		m.Lock()
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case m.sem() <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // detectCacheEntry 是按端口分桶的探测结果。
@@ -331,12 +369,8 @@ func (m *HostManager) detectAllContext(ctx context.Context, actualPort int, fres
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	for !m.detectMu.TryLock() {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(10 * time.Millisecond):
-		}
+	if err := m.detectMu.LockContext(ctx); err != nil {
+		return nil, err
 	}
 	defer m.detectMu.Unlock()
 	if err := ctx.Err(); err != nil {

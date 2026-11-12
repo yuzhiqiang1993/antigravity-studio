@@ -82,13 +82,14 @@ func (s *StudioService) GenerateSessionTitles(sessionID string, rejectedTitles [
 		}
 
 		var lastErr error
+		opCtx := s.operationContext()
 		// 未指定模型或选中 Gemini 时走官方 CloudCode 原生端点（按动态目录候选依次尝试）；
 		// 明确指定非 Gemini（如 BYOK）模型时，经由本地代理按配置路由。
 		if strings.TrimSpace(cfg.AITitleModel) == "" || isGeminiModel(cfg.AITitleModel) {
 			// 续签可能与重新授权或删除并发；旧结果只能在条件提交成功后使用。
 			if store.IsOAuthTokenExpired(active.Tokens) && strings.TrimSpace(active.Tokens.RefreshToken) != "" {
 				expected := active.Tokens
-				newToken, expiresAt, err := auth.GetDefaultOAuthManager().RefreshAccessTokenContext(context.Background(), expected.RefreshToken, active, s.clientRegistry)
+				newToken, expiresAt, err := auth.GetDefaultOAuthManager().RefreshAccessTokenContext(opCtx, expected.RefreshToken, active, s.clientRegistry)
 				refreshed := model.OAuthTokens{AccessToken: newToken, ExpiryTimestamp: expiresAt}
 				if err != nil || !usableTitleAccessToken(refreshed) {
 					return session.LocalSemanticRefine(contextText), nil
@@ -128,7 +129,7 @@ func (s *StudioService) GenerateSessionTitles(sessionID string, rejectedTitles [
 				lastErr = fmt.Errorf("尚未同步可用官方模型，请先刷新账号额度或同步模型目录")
 			}
 			for _, modelID := range candidates {
-				ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+				ctx, cancel := context.WithTimeout(opCtx, 12*time.Second)
 				titles, err := session.GenerateTitlesWithGemini(ctx, active, modelID, request, isZh, client)
 				cancel()
 				if err == nil && len(titles) > 0 {
@@ -140,7 +141,7 @@ func (s *StudioService) GenerateSessionTitles(sessionID string, rejectedTitles [
 				}
 			}
 		} else if baseURL := s.localProxyBaseURL(); baseURL != "" {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			ctx, cancel := context.WithTimeout(opCtx, 30*time.Second)
 			titles, err := session.GenerateTitlesViaChatCompletions(
 				ctx, baseURL, cfg.AITitleModel, session.BuildTitlePrompt(isZh, request.RequestedCount), request, isZh, client,
 			)

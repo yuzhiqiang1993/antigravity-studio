@@ -17,6 +17,8 @@ const (
 	TokenCheckInterval = 60 * time.Second
 	// TokenExpiryBufferSeconds 到期前 5 分钟开始刷新
 	TokenExpiryBufferSeconds int64 = 300
+	// maxTokenRenewalConcurrency 后台多账号续签最大并发度
+	maxTokenRenewalConcurrency = 4
 )
 
 // TokenRefresher 底层 OAuth 刷新函数签名。
@@ -165,32 +167,50 @@ func (m *TokenRenewalManager) RefreshAccount(email string) error {
 	return nil
 }
 
-// checkAndRenewTokens 巡检所有即将过期的账号并静默续期。
+// checkAndRenewTokens 巡检所有即将过期的账号并有界并发静默续期。
 func (m *TokenRenewalManager) checkAndRenewTokens(ctx context.Context) {
 	if m.accountStore == nil {
 		return
 	}
 
+	var candidates []model.AccountInfo
 	for _, account := range m.accountStore.GetAccounts() {
-		select {
-		case <-ctx.Done():
-			return
-		default:
-		}
-
 		if strings.TrimSpace(account.Tokens.RefreshToken) == "" {
 			continue
 		}
 		if !store.IsOAuthTokenExpiringSoon(account.Tokens, TokenExpiryBufferSeconds) {
 			continue
 		}
-
-		lock := m.accountLock(account.Profile.Email)
-		lock.Lock()
-		// 巡检失败只记录错误，不中断其他账号
-		_ = m.renewAccountLocked(account)
-		lock.Unlock()
+		candidates = append(candidates, account)
 	}
+	if len(candidates) == 0 {
+		return
+	}
+
+	sem := make(chan struct{}, maxTokenRenewalConcurrency)
+	var wg sync.WaitGroup
+	for _, account := range candidates {
+		select {
+		case <-ctx.Done():
+			wg.Wait()
+			return
+		case sem <- struct{}{}:
+		}
+		wg.Add(1)
+		go func(acc model.AccountInfo) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if ctx.Err() != nil {
+				return
+			}
+			lock := m.accountLock(acc.Profile.Email)
+			lock.Lock()
+			// 巡检失败只记录错误，不中断其他账号
+			_ = m.renewAccountLocked(acc)
+			lock.Unlock()
+		}(account)
+	}
+	wg.Wait()
 }
 
 // renewAccountLocked 调用底层刷新并落盘；失败时尝试外部凭据自愈。
