@@ -35,32 +35,7 @@ export const StudioCircularGauge: React.FC<StudioCircularGaugeProps> = ({
   const clamped = Math.min(Math.max(percentage, 0), 100);
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
-  const [offset, setOffset] = useState(circumference * (1 - clamped / 100));
-  const rafRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    const target = circumference * (1 - clamped / 100);
-    if (reducedMotion) {
-      setOffset(target);
-      return;
-    }
-    const start = performance.now();
-    const from = offset;
-    if (from === target) return;
-    const duration = 400;
-    const step = (now: number) => {
-      const t = Math.min((now - start) / duration, 1);
-      // easeOutCubic
-      const eased = 1 - Math.pow(1 - t, 3);
-      setOffset(from + (target - from) * eased);
-      if (t < 1) rafRef.current = requestAnimationFrame(step);
-    };
-    rafRef.current = requestAnimationFrame(step);
-    return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clamped, circumference, reducedMotion]);
+  const targetOffset = circumference * (1 - clamped / 100);
 
   return (
     <svg
@@ -88,9 +63,13 @@ export const StudioCircularGauge: React.FC<StudioCircularGaugeProps> = ({
         strokeWidth={strokeWidth}
         strokeLinecap="round"
         strokeDasharray={circumference}
-        strokeDashoffset={reducedMotion ? circumference * (1 - clamped / 100) : offset}
+        strokeDashoffset={targetOffset}
         transform={`rotate(-90 ${size / 2} ${size / 2})`}
-        style={{ transition: 'stroke 200ms ease-out' }}
+        style={{
+          transition: reducedMotion
+            ? 'none'
+            : 'stroke-dashoffset 400ms cubic-bezier(0.22, 1, 0.36, 1), stroke 200ms ease-out',
+        }}
       />
     </svg>
   );

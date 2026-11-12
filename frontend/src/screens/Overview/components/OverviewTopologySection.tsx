@@ -34,11 +34,12 @@ import { resolveGatewayPort } from '../../../utils/gatewayPort';
 import { DEFAULT_ACCOUNT_POOL_STRATEGY } from '../../../utils/accountPoolStrategy';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { useModelStore } from '../../../stores/useModelStore';
+import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
 import { useReducedMotion, prefersReducedMotion } from '../../../hooks/useReducedMotion';
 
 export interface OverviewTopologySectionProps {
   hosts: HostDetailedStatus[];
-  activeSessions: any[];
+  activeSessions?: any[];
   summary: any;
   recentLogs?: ActivityLog[];
   latestEvent?: any;
@@ -62,10 +63,10 @@ export interface OverviewTopologySectionProps {
 
 export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = ({
   hosts,
-  activeSessions: rawSessions,
+  activeSessions: rawSessionsProp,
   summary,
   recentLogs,
-  latestEvent,
+  latestEvent: latestEventProp,
   isDark = false,
   isPrivacy = false,
   isTickerCollapsed = false,
@@ -83,6 +84,10 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
   onViewAllLogs,
   className,
 }) => {
+  const storeActiveSessions = useInFlightSessionStore((st) => st.activeSessions);
+  const storeLatestEvent = useInFlightSessionStore((st) => st.latestEvent);
+  const rawSessions = rawSessionsProp ?? storeActiveSessions;
+  const latestEvent = latestEventProp ?? storeLatestEvent;
   const { s } = useTranslation();
   const reducedMotion = useReducedMotion();
   const containerRef = useRef<HTMLDivElement | null>(null);

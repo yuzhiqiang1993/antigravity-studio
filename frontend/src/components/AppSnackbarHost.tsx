@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CheckCircle2, XCircle, AlertTriangle, Info, X } from 'lucide-react';
 import { useNotificationStore, type NoticeKind } from '../stores/useNotificationStore';
@@ -45,8 +45,17 @@ export const AppSnackbarHost: React.FC = () => {
   const notice = useNotificationStore((s) => s.notice);
   const dismissNotice = useNotificationStore((s) => s.dismissNotice);
   const [visible, setVisible] = useState(false);
+  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearDismissTimer = useCallback(() => {
+    if (dismissTimerRef.current !== null) {
+      clearTimeout(dismissTimerRef.current);
+      dismissTimerRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
+    clearDismissTimer();
     if (!notice) {
       setVisible(false);
       return;
@@ -55,14 +64,19 @@ export const AppSnackbarHost: React.FC = () => {
     const showTimer = requestAnimationFrame(() => setVisible(true));
     const hideTimer = setTimeout(() => {
       setVisible(false);
-      setTimeout(dismissNotice, 220);
+      clearDismissTimer();
+      dismissTimerRef.current = setTimeout(() => {
+        dismissTimerRef.current = null;
+        dismissNotice();
+      }, 220);
     }, AUTO_DISMISS_MS);
 
     return () => {
       cancelAnimationFrame(showTimer);
       clearTimeout(hideTimer);
+      clearDismissTimer();
     };
-  }, [notice?.id, dismissNotice, notice]);
+  }, [notice?.id, dismissNotice, notice, clearDismissTimer]);
 
   if (!notice) return null;
 
@@ -87,7 +101,11 @@ export const AppSnackbarHost: React.FC = () => {
           type="button"
           onClick={() => {
             setVisible(false);
-            setTimeout(dismissNotice, 200);
+            clearDismissTimer();
+            dismissTimerRef.current = setTimeout(() => {
+              dismissTimerRef.current = null;
+              dismissNotice();
+            }, 200);
           }}
           className="shrink-0 rounded-md p-0.5 opacity-80 transition-opacity hover:opacity-100"
           style={{ color: style.fg }}
