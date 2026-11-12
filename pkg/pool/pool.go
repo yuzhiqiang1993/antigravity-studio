@@ -1129,10 +1129,7 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 	// 1. 检查并清理 429 冷却与版本锁
 	p.cooldownTracker.CleanRecovered(quotas, minPercent)
 
-	excluded := make(map[string]bool)
-	for _, id := range cfg.ExcludedAccountIDs {
-		excluded[id] = true
-	}
+	excludedMap := buildExcludedAccountMap(cfg.ExcludedAccountIDs)
 
 	nowSec := time.Now().Unix()
 	p.selectors.ClearExcept(strategy)
@@ -1185,15 +1182,22 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 				continue
 			}
 
-			// 检查宿主是否恢复健康
-			snap, hasSnap := quotas[hostID]
-			canRestoreHost := false
-			if hasSnap && !excluded[hostID] && HasUsableCredential(*hostAccount) && !CredentialExpired(*hostAccount, &snap) {
-				if passScopedRouting(*hostAccount, &snap, family, p.cooldownTracker, p.circuitBreaker, quotas) && passArgonModelSupport(&snap, family, quotas) && passStage2Credential(*hostAccount, &snap) {
-					canRestoreHost = IsEligibleForWeeklyResetSelection(&snap, family, minPercent, nowSec)
-				}
+			admissionOpts := AdmissionOptions{
+				ModelID:               family,
+				RoutingModelID:        family,
+				QuotaFamily:           family,
+				ExcludedMap:           excludedMap,
+				PoolQuotas:            quotas,
+				Tracker:               p.cooldownTracker,
+				Breaker:               p.circuitBreaker,
+				MinPercent:            minPercent,
+				NowSec:                nowSec,
+				StrictWeeklySelection: true,
+				RequireSnapshot:       true,
 			}
 
+			// 检查宿主是否恢复健康
+			canRestoreHost := EvaluateAccountAdmission(*hostAccount, admissionOpts).Eligible
 			if canRestoreHost {
 				if servingID != "" {
 					servingState.SetServingAccount(hostID, family, "")
@@ -1211,15 +1215,7 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 					}
 				}
 			}
-			servingEligible := false
-			if servingAccount != nil && !excluded[servingID] && HasUsableCredential(*servingAccount) {
-				sSnap, sHasSnap := quotas[servingID]
-				if sHasSnap && !CredentialExpired(*servingAccount, &sSnap) {
-					if passScopedRouting(*servingAccount, &sSnap, family, p.cooldownTracker, p.circuitBreaker, quotas) && passArgonModelSupport(&sSnap, family, quotas) && passStage2Credential(*servingAccount, &sSnap) {
-						servingEligible = IsEligibleForWeeklyResetSelection(&sSnap, family, minPercent, nowSec)
-					}
-				}
-			}
+			servingEligible := servingAccount != nil && EvaluateAccountAdmission(*servingAccount, admissionOpts).Eligible
 
 			if !servingEligible {
 				// 后台恢复必须与真实选号同口径：其它宿主正在登录的账号不会被选作备用号。
@@ -1318,14 +1314,11 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 	}
 
 	cfg := p.getRelayConfigForAccounts(allAccounts)
-	excluded := make(map[string]bool)
-	for _, id := range cfg.ExcludedAccountIDs {
-		excluded[id] = true
-	}
+	excludedMap := buildExcludedAccountMap(cfg.ExcludedAccountIDs)
 
 	var candidates []model.AccountInfo
 	for _, acc := range allAccounts {
-		if !excluded[acc.ID] && HasUsableCredential(acc) {
+		if !excludedMap[acc.ID] && HasUsableCredential(acc) {
 			candidates = append(candidates, acc)
 		}
 	}
@@ -1359,47 +1352,66 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 	if !valid {
 		return model.PreflightNoAccountReasonModelUnsupported
 	}
-	supported := make([]model.AccountInfo, 0, len(candidates))
-	for _, acc := range candidates {
-		if passModelSupport(snapshotForAccount(quotas, acc.ID), modelID, quotas) {
-			supported = append(supported, acc)
-		}
-	}
-	if len(supported) == 0 {
-		return model.PreflightNoAccountReasonModelUnsupported
-	}
-	candidates = supported
 	quotaFamily := ResolveQuotaFamily(routingID)
-
-	// 1. 检查是否所有候选账号额度真正耗尽（0%）
-	var nonZero []model.AccountInfo
-	for _, acc := range candidates {
-		snap, ok := quotas[acc.ID]
-		if !ok || !IsQuotaZero(&snap, quotaFamily) {
-			nonZero = append(nonZero, acc)
-		}
-	}
-	if len(nonZero) == 0 {
-		return model.PreflightNoAccountReasonAllTrulyExhausted
-	}
-
-	// 2. 在仍有非零额度的账号中，区分「因 429 冷却/熔断暂不可用」与「全部低于安全门槛」
 	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
 	activeStrategy := p.activeStrategyForFallback(cfg)
 	allowRelaxed := activeStrategy == model.StrategyStickySession || activeStrategy == model.StrategyRoundRobin
 
-	var unblocked []model.AccountInfo
+	// 先通过统一准入评估器筛选出通过 Stage 1 (模型支持/厂商匹配) 的候选集合。
+	opts := AdmissionOptions{
+		ModelID:               modelID,
+		RoutingModelID:        routingID,
+		QuotaFamily:           quotaFamily,
+		ExcludedMap:           excludedMap,
+		PoolQuotas:            quotas,
+		Tracker:               p.cooldownTracker,
+		Breaker:               p.circuitBreaker,
+		MinPercent:            minPercent,
+		NowSec:                time.Now().Unix(),
+		StrictWeeklySelection: !allowRelaxed,
+	}
+
+	supported := make([]model.AccountInfo, 0, len(candidates))
+	results := make([]AdmissionResult, 0, len(candidates))
+	for _, acc := range candidates {
+		// 保持既有预检逻辑：支持度先按 passModelSupport 诊断。
+		if !passModelSupport(snapshotForAccount(quotas, acc.ID), modelID, quotas) {
+			continue
+		}
+		supported = append(supported, acc)
+		results = append(results, EvaluateAccountAdmission(acc, opts))
+	}
+	if len(supported) == 0 {
+		return model.PreflightNoAccountReasonModelUnsupported
+	}
+
+	// 1. 检查是否所有候选账号额度真正耗尽（0%）
+	var nonZeroIndices []int
+	for i := range supported {
+		snap := results[i].Snapshot
+		if snap == nil || !IsQuotaZero(snap, quotaFamily) {
+			nonZeroIndices = append(nonZeroIndices, i)
+		}
+	}
+	if len(nonZeroIndices) == 0 {
+		return model.PreflightNoAccountReasonAllTrulyExhausted
+	}
+
+	// 2. 在仍有非零额度的账号中，区分「因 429 冷却/熔断暂不可用」与「全部低于安全门槛」
+	hasUnblocked := false
 	hasRateLimitedEligible := false
 	allNonZeroBelowThreshold := true
-	for _, acc := range nonZero {
-		snap := snapshotForAccount(quotas, acc.ID)
+	for _, idx := range nonZeroIndices {
+		res := results[idx]
+		snap := res.Snapshot
 		belowThreshold := snap != nil && IsAccountBelowThreshold(snap, quotaFamily, minPercent)
 		if !belowThreshold {
 			allNonZeroBelowThreshold = false
 		}
-		if passScopedRouting(acc, snap, modelID, p.cooldownTracker, p.circuitBreaker, quotas) {
-			unblocked = append(unblocked, acc)
-		} else if !belowThreshold || (allowRelaxed && HasFiveHourQuotaRemaining(snap, quotaFamily, false)) {
+		// 若通过 Stage 3（未被冷却或熔断阻断），或者因 Stage 1/2 之外未被阻断
+		if res.Rejection != AdmissionRejectedRoutingBlock && res.Rejection != AdmissionRejectedProviderOrModel && res.Rejection != AdmissionRejectedCredential {
+			hasUnblocked = true
+		} else if res.Rejection == AdmissionRejectedRoutingBlock && (!belowThreshold || (allowRelaxed && HasFiveHourQuotaRemaining(snap, quotaFamily, false))) {
 			hasRateLimitedEligible = true
 		}
 	}
@@ -1409,7 +1421,7 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 	if allNonZeroBelowThreshold {
 		return model.PreflightNoAccountReasonAllBelowThreshold
 	}
-	if len(unblocked) == 0 {
+	if !hasUnblocked {
 		return model.PreflightNoAccountReasonAllRateLimited
 	}
 
