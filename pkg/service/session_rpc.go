@@ -680,6 +680,7 @@ func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
 	}
 
 	if updatedCount > 0 {
+		s.invalidateSessionTitleCache(sessionID)
 		_ = s.broadcastSessionRename(sessionID, newTitle)
 	}
 	if len(updateErrors) > 0 && updatedCount > 0 {
@@ -889,6 +890,9 @@ func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
 		if syncErr != nil {
 			failures = append(failures, fmt.Errorf("会话 %s 本地已删除，但宿主同步未完成: %w", id, syncErr))
 		}
+	}
+	if deleted > 0 {
+		s.invalidateSessionTitleCache(cleaned...)
 	}
 	if err := errors.Join(failures...); err != nil {
 		return deleted, fmt.Errorf("批量删除部分失败，本地确认成功 %d/%d 个会话: %w", deleted, len(cleaned), err)

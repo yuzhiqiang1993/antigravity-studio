@@ -161,12 +161,22 @@ func (s *StudioService) GetUsageMetrics() (map[string]any, error) {
 
 // GetRecentLogs 获取概览最近已结束的调用日志；在途请求由会话事件提供。
 func (s *StudioService) GetRecentLogs(limit int) ([]model.ActivityLog, error) {
-	return s.activityStore.ListRecentCompleted(limit)
+	logs, err := s.activityStore.ListRecentCompleted(limit)
+	if err != nil {
+		return nil, err
+	}
+	s.enrichActivityLogsSessionTitles(logs)
+	return logs, nil
 }
 
 // QueryLogs 条件分页查询调用日志
 func (s *StudioService) QueryLogs(page, pageSize int, search, modelID string, statusCode int) (model.ActivityLogPage, error) {
-	return s.activityStore.QueryLogs(page, pageSize, search, modelID, statusCode)
+	res, err := s.activityStore.QueryLogs(page, pageSize, search, modelID, statusCode)
+	if err != nil {
+		return model.ActivityLogPage{}, err
+	}
+	s.enrichActivityLogsSessionTitles(res.Items)
+	return res, nil
 }
 
 // GetActivityLogs 结构化分页查询调用日志（支持时间范围与六个维度过滤）。
@@ -178,6 +188,7 @@ func (s *StudioService) GetActivityLogs(query *model.ActivityQuery) (*model.Acti
 	if err != nil {
 		return nil, err
 	}
+	s.enrichActivityLogsSessionTitles(res.Items)
 	return &res, nil
 }
 

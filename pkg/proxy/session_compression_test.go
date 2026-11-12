@@ -48,6 +48,9 @@ func TestDetectRequestPurposeIgnoresKeywordsQuotedInHistory(t *testing.T) {
 		if info.ParentSessionID != sessionID {
 			t.Fatalf("ParentSessionID = %q, want %q", info.ParentSessionID, sessionID)
 		}
+		if info.StepNumber == nil || *info.StepNumber != 2072 {
+			t.Fatalf("StepNumber = %v, want 2072", info.StepNumber)
+		}
 	})
 
 	t.Run("main agent request never hijacked by safety rater keywords inside history", func(t *testing.T) {
@@ -67,6 +70,9 @@ func TestDetectRequestPurposeIgnoresKeywordsQuotedInHistory(t *testing.T) {
 		info := DetectRequestPurpose(body, "/v1internal:streamGenerateContent", "gemini-3.8-flash-high")
 		if info.CompressionState != CompressionStateCompressed {
 			t.Fatalf("CompressionState = %q, want %q", info.CompressionState, CompressionStateCompressed)
+		}
+		if info.StepNumber == nil || *info.StepNumber != 457 {
+			t.Fatalf("StepNumber = %v, want 457", info.StepNumber)
 		}
 	})
 

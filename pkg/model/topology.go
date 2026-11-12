@@ -35,6 +35,7 @@ type SessionAttribution struct {
 type ActiveSessionNodeState struct {
 	SessionAttribution
 	SessionID          string           `json:"session_id"`
+	SessionTitle       string           `json:"session_title,omitempty"`
 	SourceHost         string           `json:"source_host"` // app, vscode, cli, ide
 	ClientSourceName   string           `json:"client_source_name,omitempty"`
 	AccountEmail       string           `json:"account_email"`
