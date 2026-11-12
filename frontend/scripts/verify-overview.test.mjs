@@ -227,6 +227,16 @@ test('dispatch table uses captured identity, handles missing fields and masks ac
   ]);
   assert.match(strategyHtml, /重置优先/);
   assert.match(strategyHtml, /故障转移/);
+
+  const directPassthrough = render([log('direct', {
+    routed_account_email: null,
+    host_account_email: 'host@example.test',
+    routing_strategy: null,
+    extra_metadata_json: '{"decision_reason":"Relay disabled; keep host account"}',
+  })]);
+  assert.match(directPassthrough, /host@example\.test/);
+  assert.match(directPassthrough, /官方直连/);
+  assert.doesNotMatch(directPassthrough, /策略未记录|账号待确认|尚未记录账号/);
 });
 
 test('recent logs keep live completions across stale fetches and remain bounded', async () => {
@@ -624,4 +634,40 @@ test('target dispatch cards render three non-overlapping rows with route, quota,
   assert.match(html, /等待模型回复/);
   assert.match(html, /9\.00s/);
   assert.doesNotMatch(html, /BYOK/);
+
+  // 即使极端情况官方直连会话缺少任何账号字段，卡片第 1 行也显示「官方默认直连」，绝不渲染空白行
+  const fallbackDirectHtml = renderToStaticMarkup(React.createElement(SessionCompactColumn, {
+    isDark: false,
+    isPrivacy: false,
+    onAnchorPositioned() {},
+    onIdleAnchorPositioned() {},
+    cards: [{
+      key: 'app@@@@gemini-3.8-flash-high@@false',
+      accountEmailOrProvider: '',
+      modelName: 'gemini-3.8-flash-high',
+      inferenceTier: '',
+      isOfficial: true,
+      quotaBadgeText: '',
+      fiveHourQuotaPercent: null,
+      quotaPercent: null,
+      quotaWindow: null,
+      activeSessionCount: 1,
+      elapsedSeconds: 1,
+      tokenCount: null,
+      contextTokens: null,
+      contextBreakdown: null,
+      tokensPerSecond: null,
+      timeToFirstTokenMs: null,
+      exitAlpha: 1,
+      sessionIds: ['s3'],
+      requestIds: ['r3'],
+      phase: 'THINKING',
+      clientSourceNames: ['Antigravity App'],
+      sourceHost: 'app',
+      isSubagent: false,
+      isActivelyWorking: true,
+    }],
+  }));
+  assert.match(fallbackDirectHtml, /官方默认直连/);
+  assert.match(fallbackDirectHtml, /Antigravity App · gemini-3\.8-flash-high/);
 });

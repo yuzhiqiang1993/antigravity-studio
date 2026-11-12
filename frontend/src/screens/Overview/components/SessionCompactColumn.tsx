@@ -276,8 +276,10 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
   const isServingActive = present && card.isActivelyWorking && card.exitAlpha >= 1;
   const deeperStreamerColor = deeperServingStreamerColor(cableColor, isDark);
 
-  const displayAccount =
-    isPrivacy && card.isOfficial ? maskOverviewEmail(card.accountEmailOrProvider) : card.accountEmailOrProvider;
+  const rawAccountLabel = card.accountEmailOrProvider.trim();
+  const displayAccount = rawAccountLabel
+    ? (isPrivacy && card.isOfficial ? maskOverviewEmail(rawAccountLabel) : rawAccountLabel)
+    : (card.isOfficial ? s.overviewOfficialDirect : (card.clientSourceNames[0] || s.overviewOfficialDirect));
   const modelLabel = composeModelLabel(card.modelName, card.inferenceTier);
   const clientLabel = card.clientSourceNames.join(', ');
   const routeLabel = clientLabel ? `${clientLabel} · ${modelLabel}` : modelLabel;
