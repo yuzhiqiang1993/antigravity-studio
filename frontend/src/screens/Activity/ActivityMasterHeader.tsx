@@ -2,12 +2,13 @@ import React, { useMemo } from 'react';
 import filterAnim from 'react-useanimations/lib/filter';
 import playPause from 'react-useanimations/lib/playPause';
 import trash2 from 'react-useanimations/lib/trash2';
-import { ArrowUpRight, Calendar, ChevronDown, Clock, Database, Filter, Pause, Play, Search, Trash2, X, Zap } from 'lucide-react';
+import { ArrowUpRight, Calendar, ChevronDown, Clock, Database, Eye, EyeOff, Filter, Pause, Play, Search, Trash2, X, Zap } from 'lucide-react';
 import { StudioAnimatedIcon } from '../../components/StudioAnimatedIcon';
 import { StudioGlassSurface } from '../../components/StudioGlassSurface';
 import { StudioSegmented } from '../../components/StudioSegmented';
 import type { CustomDateRange } from '../../mygo';
 import { isFilterActive, type ActivityFilterState } from './ActivityFilterDialog';
+import { usePrivacyStore } from '../../stores/usePrivacyStore';
 
 /** 统计当前生效的筛选项数量（用于按钮徽标）。 */
 function totalActiveFilterCount(f: ActivityFilterState): number {
@@ -85,6 +86,8 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
   onOpenLatencyStats,
   s,
 }) => {
+  const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
+  const togglePrivacyMode = usePrivacyStore((state) => state.togglePrivacyMode);
   const isFailedSelected = filter.statuses.length === 1 && filter.statuses.includes("failed");
   const customEnd = customRange?.follow_now || !customRange?.end_date
     ? s.activityTimeNow : customRange.end_date;
@@ -234,6 +237,28 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
               </button>
             )}
           />
+
+          {/* 隐私脱敏模式切换 */}
+          <button
+            type="button"
+            onClick={togglePrivacyMode}
+            className="flex h-[32px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer active:scale-95"
+            title={isPrivacyMode ? (s.privacyModeTooltipOn || '退出隐私模式（显示完整项目、会话与账号）') : (s.privacyModeTooltipOff || '开启隐私脱敏模式（脱敏项目、会话与账号，方便截图分享）')}
+            style={{
+              borderColor: isPrivacyMode
+                ? "color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 50%, transparent)"
+                : "var(--md-sys-color-outline-variant, #CBD5E1)",
+              backgroundColor: isPrivacyMode
+                ? "color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, var(--md-sys-color-surface,#FFFFFF))"
+                : "var(--md-sys-color-surface, #FFFFFF)",
+              color: isPrivacyMode
+                ? "var(--md-sys-color-primary, #0284C7)"
+                : "var(--studio-text-secondary, #334155)",
+            }}
+          >
+            {isPrivacyMode ? <EyeOff size={13} /> : <Eye size={13} />}
+            <span>{isPrivacyMode ? (s.privacyModeOn || '隐私模式已开') : (s.privacyModeOff || '隐私模式')}</span>
+          </button>
 
           <span className="h-3.5 w-px bg-[var(--md-sys-color-outline-variant)]/60 mx-1 shrink-0" />
 

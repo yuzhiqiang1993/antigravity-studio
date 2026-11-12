@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import type {
   AccountInfo,
   ActivityLog,
@@ -62,6 +63,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   const { s } = useTranslation();
   const themeMode = useThemeStore((st) => st.themeMode);
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
+  const togglePrivacyMode = usePrivacyStore((state) => state.togglePrivacyMode);
   const isDark =
     themeMode === "dark" ||
     (themeMode === "system" &&
@@ -299,6 +301,21 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
       >
         <div className="flex items-center justify-between min-h-[36px]">
           <h1 className="text-2xl font-bold text-[var(--studio-text-accent)] tracking-tight select-none">{s.navOverview}</h1>
+          <div className="flex items-center gap-2 app-region-no-drag" data-app-region="no-drag">
+            <button
+              type="button"
+              onClick={togglePrivacyMode}
+              className={`text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 ${
+                isPrivacyMode
+                  ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_15%,transparent)] text-[var(--md-sys-color-primary)] border-[color-mix(in_srgb,var(--md-sys-color-primary)_35%,transparent)] shadow-2xs'
+                  : 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] border-[var(--md-sys-color-outline-variant)]'
+              }`}
+              title={isPrivacyMode ? (s.privacyModeTooltipOn || '退出隐私模式（显示完整项目、会话与账号）') : (s.privacyModeTooltipOff || '开启隐私脱敏模式（脱敏项目、会话与账号，方便截图分享）')}
+            >
+              {isPrivacyMode ? <EyeOff size={14} className="text-[var(--md-sys-color-primary)]" /> : <Eye size={14} />}
+              <span>{isPrivacyMode ? (s.privacyModeOn || '隐私模式已开') : (s.privacyModeOff || '隐私模式')}</span>
+            </button>
+          </div>
         </div>
       </div>
 

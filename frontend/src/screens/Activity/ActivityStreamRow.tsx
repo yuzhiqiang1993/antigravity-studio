@@ -33,7 +33,12 @@ import {
 } from '../../utils/contextBreakdown';
 import { readableModelName } from '../../utils/modelDisplayName';
 import { classifyClientSource } from './clientClassifier';
-import { displayActivityEmail } from './displayPrivacy';
+import {
+  displayActivityEmail,
+  maskActivityProject,
+  maskActivityTitle,
+  maskActivitySessionId,
+} from './displayPrivacy';
 import { EndpointBadge } from './EndpointBadge';
 import {
   resolveEndpointPhaseLabel,
@@ -96,6 +101,7 @@ export interface ActivityStreamRowItem {
   sessionTitle?: string;
   workspaceName?: string;
   workspacePath?: string;
+  isPrivacyMode?: boolean;
 
   displayModel: string;
   upstreamModel?: string;
@@ -362,9 +368,10 @@ export function buildStreamRowFromActivityLog(params: {
     isSubagent: log.is_subagent,
 
     sessionId: sessionId || undefined,
-    sessionTitle: sessionTitle || undefined,
-    workspaceName: wsInfo?.name,
-    workspacePath: wsInfo?.path,
+    sessionTitle: isPrivacyMode ? maskActivityTitle(sessionTitle, true) : (sessionTitle || undefined),
+    workspaceName: isPrivacyMode ? maskActivityProject(wsInfo?.name, true) : wsInfo?.name,
+    workspacePath: isPrivacyMode ? undefined : wsInfo?.path,
+    isPrivacyMode,
 
     displayModel: modelDisplay,
     upstreamModel: upstream || undefined,
@@ -413,13 +420,24 @@ export function buildStreamRowFromTickerDispatch(params: {
   dispatch: TickerAttribution;
   rawLog?: ActivityLog;
   en: boolean;
+  isPrivacyMode?: boolean;
   modelConfig: AppConfig | null;
   officialCatalog: OfficialCatalogSnapshot | null;
   sessionTitleMap?: Map<string, string>;
   sessionWorkspaceMap?: Map<string, { name: string; path?: string }>;
   labels?: ActivityStreamLabels;
 }): ActivityStreamRowItem {
-  const { dispatch, rawLog, en, modelConfig, officialCatalog, sessionTitleMap, sessionWorkspaceMap, labels } = params;
+  const {
+    dispatch,
+    rawLog,
+    en,
+    isPrivacyMode = false,
+    modelConfig,
+    officialCatalog,
+    sessionTitleMap,
+    sessionWorkspaceMap,
+    labels,
+  } = params;
   const statusCode = rawLog?.status_code ?? 0;
   const statusTone: ActivityStreamRowItem['statusTone'] = dispatch.isPending
     ? 'pending'
@@ -476,14 +494,16 @@ export function buildStreamRowFromTickerDispatch(params: {
     ? dispatch.strategyLabel
     : (labels?.thirdPartyService || (en ? 'Third-party' : '第三方服务'));
 
-  const accountDisplay = dispatch.official ? dispatch.account : (dispatch.provider || '--');
+  const hostDisplay = dispatch.hostAccount ? displayActivityEmail(dispatch.hostAccount, isPrivacyMode, '') : null;
+  const routedDisplay = dispatch.account ? displayActivityEmail(dispatch.account, isPrivacyMode, '') : null;
+  const accountDisplay = dispatch.official ? routedDisplay : (dispatch.provider || '--');
   const hasDifferentHost = Boolean(
     dispatch.official && dispatch.hostAccount && dispatch.account && dispatch.hostAccount !== dispatch.account,
   );
   const accountTooltip = hasDifferentHost
     ? [
         en ? '【Relayed Dispatch】' : '【代跑调度】',
-        `${en ? 'Host Account' : '宿主账号'}: ${dispatch.hostAccount}`,
+        hostDisplay && `${en ? 'Host Account' : '宿主账号'}: ${hostDisplay}`,
         `${en ? 'Serving Account' : '承接账号'}: ${accountDisplay}`,
         dispatch.strategyLabel && `${en ? 'Strategy' : '调度策略'}: ${dispatch.strategyLabel}`,
         dispatch.reason && `${en ? 'Reason' : '选号原因'}: ${dispatch.reason}`,
@@ -531,9 +551,10 @@ export function buildStreamRowFromTickerDispatch(params: {
     isSubagent: dispatch.isSubagent,
 
     sessionId: sessionId || undefined,
-    sessionTitle: sessionTitle || undefined,
-    workspaceName: wsInfo?.name,
-    workspacePath: wsInfo?.path,
+    sessionTitle: isPrivacyMode ? maskActivityTitle(sessionTitle, true) : (sessionTitle || undefined),
+    workspaceName: isPrivacyMode ? maskActivityProject(wsInfo?.name, true) : wsInfo?.name,
+    workspacePath: isPrivacyMode ? undefined : wsInfo?.path,
+    isPrivacyMode,
 
     displayModel: modelDisplay,
     upstreamModel: upstreamModel || undefined,
@@ -545,8 +566,8 @@ export function buildStreamRowFromTickerDispatch(params: {
     routingStrategy: rawLog?.routing_strategy,
     strategyLabel: strategyDisplay,
     isRelayed: hasDifferentHost,
-    hostAccount: dispatch.official ? dispatch.hostAccount : null,
-    routedAccount: dispatch.official ? dispatch.account : null,
+    hostAccount: dispatch.official ? hostDisplay : null,
+    routedAccount: dispatch.official ? routedDisplay : null,
     providerName: dispatch.official ? null : (dispatch.provider || '--'),
     accountTooltip,
     routingReason: conciseReason || undefined,
@@ -703,6 +724,8 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
     item.isOfficial && item.isRelayed && item.hostAccount && item.routedAccount && item.hostAccount !== item.routedAccount,
   );
 
+  const isPrivacy = Boolean(item.isPrivacyMode);
+
   const sessionBody = item.sessionTitle ? (
     <>
       <MessageSquare size={13} className="shrink-0 text-[var(--studio-text-accent)] opacity-85" />
@@ -712,7 +735,7 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
     </>
   ) : item.sessionId ? (
     <span className="font-mono text-xs text-[var(--studio-text-secondary)] font-medium truncate opacity-85">
-      ID: {item.sessionId.slice(0, 8)}
+      ID: {isPrivacy ? maskActivitySessionId(item.sessionId, true) : item.sessionId.slice(0, 8)}
     </span>
   ) : (
     <span className="font-sans text-xs text-[var(--studio-text-secondary)] font-medium opacity-70 select-none">
@@ -723,13 +746,13 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
   const sessionCopyTooltip = copiedSessionId === item.sessionId
     ? (en ? 'Copied to clipboard' : '已复制')
     : item.sessionTitle
-      ? `${en ? 'Click to copy session ID' : '点击复制会话 ID'}${item.sessionId ? `\nID: ${item.sessionId}` : ''}`
+      ? `${en ? 'Click to copy session ID' : '点击复制会话 ID'}${item.sessionId ? `\nID: ${isPrivacy ? maskActivitySessionId(item.sessionId, true) : item.sessionId}` : ''}`
       : (en ? 'Click to copy session ID' : '点击复制会话 ID');
 
   const sessionTooltip = item.sessionTitle
-    ? `${en ? 'Session' : '所属会话'}: ${item.sessionTitle}${item.sessionId ? `\nID: ${item.sessionId}` : ''}${item.sessionStep != null ? `\n${en ? 'Turn Step' : '关联步数'}: #${item.sessionStep}` : ''}${onCopySessionId && item.sessionId ? `\n${en ? 'Click to copy session ID' : '点击复制完整会话 ID'}` : ''}`
+    ? `${en ? 'Session' : '所属会话'}: ${item.sessionTitle}${item.sessionId ? `\nID: ${isPrivacy ? maskActivitySessionId(item.sessionId, true) : item.sessionId}` : ''}${item.sessionStep != null ? `\n${en ? 'Turn Step' : '关联步数'}: #${item.sessionStep}` : ''}${onCopySessionId && item.sessionId ? `\n${en ? 'Click to copy session ID' : '点击复制完整会话 ID'}` : ''}`
     : item.sessionId
-      ? `${en ? 'Session ID' : '会话 ID'}: ${item.sessionId}${item.sessionStep != null ? `\n${en ? 'Turn Step' : '关联步数'}: #${item.sessionStep}` : ''}${onCopySessionId ? `\n${en ? 'Click to copy' : '点击复制'}` : ''}`
+      ? `${en ? 'Session ID' : '会话 ID'}: ${isPrivacy ? maskActivitySessionId(item.sessionId, true) : item.sessionId}${item.sessionStep != null ? `\n${en ? 'Turn Step' : '关联步数'}: #${item.sessionStep}` : ''}${onCopySessionId ? `\n${en ? 'Click to copy' : '点击复制'}` : ''}`
       : (en ? 'System Task' : '系统任务');
 
   const statusDotClass = isPending
@@ -753,7 +776,7 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
       data-log-item="true"
       onClick={clickable ? onClick : undefined}
       aria-label={ariaLabel}
-      className={`dispatch-table-row group relative py-2 px-1 select-text ${
+      className={`dispatch-table-row group relative py-1.5 select-text ${
         clickable ? 'cursor-pointer' : ''
       }`}
     >
