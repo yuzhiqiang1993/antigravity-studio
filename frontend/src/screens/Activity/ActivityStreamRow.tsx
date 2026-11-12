@@ -9,6 +9,7 @@ import {
   Clock,
   Code2,
   Copy,
+  Cpu,
   Folder,
   Link2,
   MessageSquare,
@@ -758,7 +759,7 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
     >
       {/* 核心卡片容器（去除外部左轨，卡片占满宽度；三层清晰结构） */}
       <div
-        className={`w-full rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_85%,transparent)] bg-[var(--md-sys-color-surface)] shadow-2xs transition-all duration-150 overflow-hidden ${
+        className={`@container w-full rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_85%,transparent)] bg-[var(--md-sys-color-surface)] shadow-2xs transition-all duration-150 overflow-hidden ${
           isSelected
             ? 'ring-2 ring-[var(--md-sys-color-primary)] border-[var(--md-sys-color-primary)] bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_25%,var(--md-sys-color-surface))] shadow-xs'
             : isError
@@ -783,7 +784,7 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
                 <>
                   <span className="text-[var(--studio-text-tertiary)] opacity-60 font-bold select-none">·</span>
                   <span
-                    className="inline-flex items-center gap-1 font-mono text-xs text-[var(--studio-text-secondary)] font-medium shrink-0 max-w-[150px] @[900px]:max-w-[220px] truncate select-text cursor-default"
+                    className="inline-flex items-center gap-1 font-mono text-xs text-[var(--studio-text-secondary)] font-medium shrink-0 max-w-[150px] @[900px]:max-w-[240px] @[1180px]:max-w-[340px] @[1360px]:max-w-[460px] @[1540px]:max-w-none truncate select-text cursor-default"
                     title={item.workspacePath ? `${item.workspaceName}\n${item.workspacePath}` : item.workspaceName}
                   >
                     <Folder size={12} className="shrink-0 text-[var(--studio-text-secondary)] opacity-75" />
@@ -792,9 +793,9 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
                 </>
               )}
 
-              {/* 2. 会话标题或系统任务槽位（保持列排版整齐） */}
+              {/* 2. 会话标题或系统任务槽位（宽屏时自适应展开完整显示） */}
               <span className="text-[var(--studio-text-tertiary)] opacity-60 font-bold select-none">·</span>
-              <div className="min-w-0 shrink max-w-[280px] @[820px]:max-w-[400px] @[1120px]:max-w-[560px] overflow-hidden">
+              <div className="min-w-0 shrink max-w-[280px] @[820px]:max-w-[440px] @[1120px]:max-w-[640px] @[1360px]:max-w-[880px] @[1540px]:max-w-none overflow-hidden">
                 {item.sessionId && onCopySessionId ? (
                   <StudioTooltip
                     position="above"
@@ -853,99 +854,112 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
             </div>
           </div>
 
-          {/* 第二行：执行了什么动作, 模型是什么, 调度策略与账号信息 */}
+          {/* 第二行：动作与目标 → 调度与账号 → 模型路由（按分段分隔块展示） */}
           <div className="flex items-center gap-3 min-w-0 pt-0.5 min-h-[26px]">
-            {/* 左侧信息流：动作微标 · 模型路由 · 调度策略 · 账号信息 */}
-            <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden font-mono text-xs whitespace-nowrap">
-              {/* 动作微标 */}
-              <EndpointBadge
-                label={item.phaseLabel}
-                category={item.visualCategory}
-                target={item.actionTarget}
-                retryCount={item.retryCount}
-                retryLabel={`${en ? 'Retry' : '重试'} ${item.retryCount}`}
-              />
+            {/* 左侧分段信息流：动作微标与目标 · 调度策略与账号 · 模型路由 */}
+            <div className="flex items-center gap-2 @[900px]:gap-2.5 min-w-0 flex-1 overflow-hidden font-mono text-xs whitespace-nowrap">
+              {/* 1. 动作微标与目标 */}
+              <div className="inline-flex shrink-0 items-center gap-1.5 min-w-0">
+                <EndpointBadge
+                  label={item.phaseLabel}
+                  category={item.visualCategory}
+                  target={item.actionTarget}
+                  retryCount={item.retryCount}
+                  retryLabel={`${en ? 'Retry' : '重试'} ${item.retryCount}`}
+                />
 
-              {item.isCompressionTask && item.checkpointIndex != null && (
-                <span
-                  className="shrink-0 font-mono text-xs font-bold text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/40 px-1.5 py-[1px] rounded border border-teal-200 dark:border-teal-800/40 select-none"
-                  title={`${en ? 'Checkpoint' : '检查点序号'}: #${item.checkpointIndex}`}
-                >
-                  #{item.checkpointIndex}
-                </span>
+                {item.isCompressionTask && item.checkpointIndex != null && (
+                  <span
+                    className="shrink-0 font-mono text-xs font-bold text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/40 px-1.5 py-[1px] rounded border border-teal-200 dark:border-teal-800/40 select-none"
+                    title={`${en ? 'Checkpoint' : '检查点序号'}: #${item.checkpointIndex}`}
+                  >
+                    #{item.checkpointIndex}
+                  </span>
+                )}
+              </div>
+
+              {/* 2. 调度策略与账号信息（独立分段胶囊块，宽屏时充分展开账号邮箱） */}
+              {(item.strategyLabel || accountLabel) && (
+                <div className="inline-flex shrink-0 @[1540px]:shrink items-center gap-1.5 px-2 py-0.5 rounded-lg text-xs bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_45%,transparent)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_50%,transparent)]">
+                  {item.strategyLabel && (
+                    <span className="inline-flex items-center gap-1 font-semibold text-[var(--studio-text-primary)]">
+                      <StrategyIcon size={11} className="text-[var(--studio-text-secondary)] shrink-0" />
+                      <span className="whitespace-nowrap">{item.strategyLabel}</span>
+                    </span>
+                  )}
+
+                  {item.strategyLabel && accountLabel && (
+                    <span className="text-[var(--studio-text-tertiary)] opacity-40 font-bold select-none">·</span>
+                  )}
+
+                  {accountLabel && (
+                    <StudioTooltip
+                      position="above"
+                      maxWidth={560}
+                      className="min-w-0 flex items-center shrink"
+                      text={item.accountTooltip}
+                    >
+                      {showRelayedHost ? (
+                        <div className="flex items-center gap-1 min-w-0 cursor-help font-mono text-xs">
+                          <span
+                            className="hidden @[960px]:inline text-[var(--studio-text-secondary)] opacity-80 max-w-[140px] @[1000px]:max-w-[200px] @[1180px]:max-w-[280px] @[1360px]:max-w-[380px] @[1540px]:max-w-none truncate"
+                            title={item.hostAccount || undefined}
+                          >
+                            {item.hostAccount}
+                          </span>
+                          <span className="hidden @[960px]:inline text-emerald-600 dark:text-emerald-400 font-bold text-[11px] shrink-0 mx-0.5">
+                            ➔
+                          </span>
+                          <span
+                            className="font-mono text-xs text-[var(--studio-text-primary)] font-bold truncate max-w-[160px] @[1000px]:max-w-[220px] @[1180px]:max-w-[300px] @[1360px]:max-w-[400px] @[1540px]:max-w-none"
+                            title={item.routedAccount || undefined}
+                          >
+                            {item.routedAccount}
+                          </span>
+                        </div>
+                      ) : (
+                        <span
+                          className={`font-mono text-xs truncate cursor-help max-w-[200px] @[1000px]:max-w-[280px] @[1180px]:max-w-[380px] @[1360px]:max-w-[500px] @[1540px]:max-w-none ${
+                            accountLabel === '--'
+                              ? 'text-[var(--studio-text-tertiary)]'
+                              : 'text-[var(--studio-text-primary)] font-semibold'
+                          }`}
+                        >
+                          {accountLabel}
+                        </span>
+                      )}
+                    </StudioTooltip>
+                  )}
+                </div>
               )}
 
-              {/* 模型路由 */}
+              {/* 3. 模型路由（独立分段胶囊块，宽屏时完整展示模型全称） */}
               {(item.displayModel || item.upstreamModel) && (
-                <>
-                  <span className="text-[var(--studio-text-tertiary)] opacity-60 font-bold select-none">·</span>
+                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-xs bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_45%,transparent)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_50%,transparent)] min-w-0 shrink overflow-hidden">
+                  <Cpu size={12} className="text-[var(--studio-text-secondary)] shrink-0" />
                   <StudioTooltip
                     position="above"
-                    maxWidth={520}
+                    maxWidth={560}
                     className="min-w-0 flex items-center gap-1.5 overflow-hidden shrink"
                     text={item.modelTooltip}
                   >
                     {isUpstreamDifferent ? (
                       <div className="flex items-center gap-1.5 font-mono text-xs">
-                        <span className="hidden @[800px]:inline text-[var(--studio-text-secondary)] font-medium truncate max-w-[200px] @[1200px]:max-w-[320px]">
+                        <span className="hidden @[800px]:inline text-[var(--studio-text-secondary)] font-medium truncate max-w-[180px] @[1000px]:max-w-[240px] @[1180px]:max-w-[320px] @[1360px]:max-w-[420px] @[1540px]:max-w-none">
                           {highlight(item.displayModel)}
                         </span>
                         <span className="hidden @[800px]:inline text-[var(--studio-text-accent)] font-bold shrink-0 mx-0.5">➔</span>
-                        <span className="font-bold text-[var(--studio-text-primary)] truncate max-w-[260px] @[1200px]:max-w-[420px]">
+                        <span className="font-bold text-[var(--studio-text-primary)] truncate max-w-[240px] @[1000px]:max-w-[320px] @[1180px]:max-w-[420px] @[1360px]:max-w-[560px] @[1540px]:max-w-none">
                           {highlight(item.upstreamModel!)}
                         </span>
                       </div>
                     ) : (
-                      <span className="font-mono text-xs font-bold text-[var(--studio-text-primary)] truncate max-w-[360px] @[1200px]:max-w-[560px]">
+                      <span className="font-mono text-xs font-bold text-[var(--studio-text-primary)] truncate max-w-[320px] @[1000px]:max-w-[440px] @[1180px]:max-w-[580px] @[1360px]:max-w-[760px] @[1540px]:max-w-none">
                         {highlight(item.displayModel)}
                       </span>
                     )}
                   </StudioTooltip>
-                </>
-              )}
-
-              {/* 3. 调度策略（单行、不折行） */}
-              {item.strategyLabel && (
-                <>
-                  <span className="text-[var(--studio-text-tertiary)] opacity-60 font-bold select-none">·</span>
-                  <span className="inline-flex shrink-0 items-center gap-1 px-1.5 py-[2px] rounded font-sans text-xs font-semibold whitespace-nowrap bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_85%,transparent)] text-[var(--studio-text-primary)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)]">
-                    <StrategyIcon size={11} className="text-[var(--studio-text-secondary)] shrink-0" />
-                    <span className="whitespace-nowrap">{item.strategyLabel}</span>
-                  </span>
-                </>
-              )}
-
-              {/* 4. 账号信息 */}
-              {accountLabel && (
-                <>
-                  <span className="text-[var(--studio-text-tertiary)] opacity-60 font-bold select-none">·</span>
-                  <StudioTooltip
-                    position="above"
-                    maxWidth={520}
-                    className="min-w-0 flex items-center gap-1 overflow-hidden shrink"
-                    text={item.accountTooltip}
-                  >
-                    {showRelayedHost ? (
-                      <div className="flex items-center gap-1 min-w-0 cursor-help font-mono text-xs">
-                        <span className="hidden @[960px]:inline text-[var(--studio-text-secondary)] opacity-80 max-w-[140px] truncate" title={item.hostAccount || undefined}>
-                          {item.hostAccount}
-                        </span>
-                        <span className="hidden @[960px]:inline text-emerald-600 dark:text-emerald-400 font-bold text-[11px] shrink-0 mx-0.5">➔</span>
-                        <span className="font-mono text-xs text-[var(--studio-text-primary)] font-bold truncate" title={item.routedAccount || undefined}>
-                          {item.routedAccount}
-                        </span>
-                      </div>
-                    ) : (
-                      <span
-                        className={`font-mono text-xs truncate cursor-help ${
-                          accountLabel === '--' ? 'text-[var(--studio-text-tertiary)]' : 'text-[var(--studio-text-primary)] font-semibold'
-                        }`}
-                      >
-                        {accountLabel}
-                      </span>
-                    )}
-                  </StudioTooltip>
-                </>
+                </div>
               )}
             </div>
           </div>

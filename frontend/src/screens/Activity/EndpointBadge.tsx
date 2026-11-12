@@ -114,7 +114,7 @@ export function EndpointBadge({
       </span>
       {target && (
         <span
-          className="font-mono text-xs text-[var(--studio-text-secondary)] font-medium truncate max-w-[180px] @[900px]:max-w-[280px] @[1200px]:max-w-[380px] select-text"
+          className="font-mono text-xs text-[var(--studio-text-secondary)] font-medium truncate max-w-[200px] @[900px]:max-w-[340px] @[1180px]:max-w-[500px] @[1360px]:max-w-[720px] @[1540px]:max-w-none select-text"
           title={target}
         >
           {target}
