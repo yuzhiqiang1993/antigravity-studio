@@ -1,0 +1,358 @@
+package proxy
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+// requestSessionContext 聚合官方透传与 BYOK 链路共享的会话、客户端来源、意图与子代理上下文。
+type requestSessionContext struct {
+	SessionID        string
+	ClientSource     string
+	Purpose          RequestPurposeInfo
+	CompressionState ContextCompressionState
+	CheckpointIndex  *int
+	IsAuxTask        bool
+	IsSubagent       bool
+	ParentSessionID  string
+}
+
+func (s *Server) resolveRequestSessionContext(
+	r *http.Request,
+	bodyBytes []byte,
+	pathForPurpose string,
+	explicitSessionID string,
+	modelForPurpose string,
+) requestSessionContext {
+	sessionID := explicitSessionID
+	if sessionID == "" {
+		sessionID = ExtractSessionID(r, bodyBytes)
+	}
+
+	purpose := DetectRequestPurpose(bodyBytes, pathForPurpose, modelForPurpose)
+	compressionState := purpose.CompressionState
+	isAuxTask := IsAuxiliaryTask(compressionState) || isBackgroundNonAgentRequest(bodyBytes)
+
+	clientSource := DetectClientSource(r, sessionID)
+	isMonitoring := compressionState == CompressionStateAgentMonitoring
+	isSubagent := !isMonitoring && DetectIsSubagent(r, sessionID, bodyBytes)
+	parentSessionID := ""
+	if sessionID != "" && !isMonitoring {
+		parentSessionID = s.resolveParentSessionID(sessionID)
+	}
+	if parentSessionID != "" && !isMonitoring {
+		isSubagent = true
+	}
+	if isSubagent {
+		if purpose.ParentSessionID == "" && parentSessionID != "" {
+			purpose.ParentSessionID = parentSessionID
+		}
+		if purpose.SubagentTask == "" {
+			purpose.SubagentTask = ExtractSubagentTask(bodyBytes)
+		}
+	}
+
+	return requestSessionContext{
+		SessionID:        sessionID,
+		ClientSource:     clientSource,
+		Purpose:          purpose,
+		CompressionState: compressionState,
+		CheckpointIndex:  purpose.CheckpointIndex,
+		IsAuxTask:        isAuxTask,
+		IsSubagent:       isSubagent,
+		ParentSessionID:  parentSessionID,
+	}
+}
+
+// ActivityRecorder 统一封装官方与 BYOK 链路的拓扑事件、在途登记与活动日志落库。
+type ActivityRecorder struct {
+	server *Server
+}
+
+func (s *Server) activityRecorder() ActivityRecorder {
+	return ActivityRecorder{server: s}
+}
+
+type terminalActivityParams struct {
+	ReqID               string
+	Request             *http.Request
+	Path                string
+	BodyBytes           []byte
+	Start               time.Time
+	DurationMs          int64
+	Session             requestSessionContext
+	ModelID             string
+	PricingModelID      string
+	AccountID           string
+	AccountEmail        string
+	HostAccountEmail    string
+	IsOfficial          bool
+	IsRelayed           bool
+	RoutingStrategy     model.AccountSelectionStrategy
+	DecisionReason      string
+	Attribution         model.SessionAttribution
+	Identity            *model.ActivityModelIdentity
+	ByokProviderName    string
+	ByokRelayCategory   string
+	StatusCode          int
+	Metrics             *SSEMetrics
+	UsageComplete       bool
+	RequestSucceeded    bool
+	RecordedTTFT        int64
+	RetryCount          int
+	ContextWeights      ContextWeights
+	ContextProfile      ModelContextProfile
+	ErrorMessage        string
+	ErrorSource         string
+	ResponseErrorSource string
+	ResponseErrorMsg    string
+}
+
+func (ar ActivityRecorder) EmitTopologyStart(reqID, modelID, accountID, accountEmail, clientSource string, isRelayed bool) {
+	if ar.server == nil || ar.server.onEvent == nil {
+		return
+	}
+	ar.server.onEvent(model.TopologyEvent{
+		Type:        "request_start",
+		RequestID:   reqID,
+		ModelID:     modelID,
+		AccountID:   accountID,
+		AccountName: accountEmail,
+		Client:      clientSource,
+		IsRelayed:   isRelayed,
+	})
+}
+
+func (ar ActivityRecorder) EmitTopologyEnd(reqID, modelID string, durationMs int64) {
+	if ar.server == nil || ar.server.onEvent == nil {
+		return
+	}
+	ar.server.onEvent(model.TopologyEvent{
+		Type:       "request_end",
+		RequestID:  reqID,
+		ModelID:    modelID,
+		DurationMs: durationMs,
+	})
+}
+
+func (ar ActivityRecorder) RecordPending(
+	reqID string,
+	r *http.Request,
+	cleanPath string,
+	sess requestSessionContext,
+	modelID string,
+	ts int64,
+	isOfficial bool,
+	byokRoute *BYOKRoute,
+) {
+	if ar.server == nil {
+		return
+	}
+	ar.server.recordPendingActivity(
+		reqID,
+		r.Method,
+		cleanPath,
+		sess.SessionID,
+		sess.ClientSource,
+		modelID,
+		ts,
+		sess.IsSubagent,
+		isOfficial,
+		sess.CompressionState,
+		sess.CheckpointIndex,
+		byokRoute,
+		&sess.Purpose,
+	)
+}
+
+// RecordFailure 记录尚未进入响应流前的快速失败或预检拦截日志。
+func (ar ActivityRecorder) RecordFailure(p terminalActivityParams) {
+	s := ar.server
+	if s == nil || s.activityStore == nil {
+		return
+	}
+	duration := p.DurationMs
+	if duration == 0 && !p.Start.IsZero() {
+		duration = time.Since(p.Start).Milliseconds()
+	}
+	errMsg := p.ErrorMessage
+	errSrc := p.ErrorSource
+
+	failedLog := &model.ActivityLog{
+		ID:                    p.ReqID,
+		Timestamp:             p.Start.UnixMilli(),
+		Method:                p.Request.Method,
+		Path:                  p.Path,
+		StatusCode:            p.StatusCode,
+		DurationMs:            duration,
+		ModelID:               nonEmptyString(p.ModelID),
+		ClientSource:          nonEmptyString(p.Session.ClientSource),
+		IsOfficialPassthrough: p.IsOfficial,
+		RoutedAccountID:       nonEmptyString(p.AccountID),
+		RoutedAccountEmail:    nonEmptyString(p.AccountEmail),
+		IsRelayed:             p.IsRelayed,
+		SessionID:             nonEmptyString(p.Session.SessionID),
+		HostAccountEmail:      nonEmptyString(p.HostAccountEmail),
+		IsSubagent:            p.Session.IsSubagent,
+		ErrorMessage:          nonEmptyString(errMsg),
+		ErrorSource:           nonEmptyString(errSrc),
+		RetryCount:            p.RetryCount,
+	}
+	state := string(p.Session.CompressionState)
+	failedLog.CompressionState = &state
+	failedLog.CheckpointIndex = p.Session.CheckpointIndex
+	if p.RoutingStrategy != "" {
+		st := string(p.RoutingStrategy)
+		failedLog.RoutingStrategy = &st
+	}
+
+	purposeMeta := make(map[string]any)
+	ApplyPurposeToMetadata(purposeMeta, p.Session.Purpose)
+	if len(purposeMeta) > 0 {
+		if raw, err := json.Marshal(purposeMeta); err == nil {
+			encoded := string(raw)
+			failedLog.ExtraMetadataJSON = &encoded
+		}
+	}
+
+	if p.IsOfficial {
+		applyOfficialActivityAttribution(failedLog, p.Attribution)
+	}
+	payload := s.captureActivityPayload(s.developerModeEnabled(), p.Request, p.BodyBytes, nil, nil)
+	s.enqueueActivity(failedLog, payload)
+}
+
+// RecordTerminal 组装并异步落库终态活动日志（含用量、计价、上下文分解与压缩任务补丁）。
+func (ar ActivityRecorder) RecordTerminal(p terminalActivityParams) {
+	s := ar.server
+	if s == nil || s.activityStore == nil {
+		return
+	}
+
+	pricingModelID := p.PricingModelID
+	if pricingModelID == "" {
+		pricingModelID = p.ModelID
+	}
+	metaMap := s.activityUsageMetadata(pricingModelID, p.Metrics, p.UsageComplete, p.IsOfficial)
+	ApplyPurposeToMetadata(metaMap, p.Session.Purpose)
+	if p.Metrics != nil {
+		if p.Metrics.OutputText != "" {
+			ExtractResponsePurpose(p.Metrics.OutputText, p.Session.Purpose, metaMap)
+		}
+		if ctxTokens := int64(p.Metrics.InputTokens) + int64(p.Metrics.CacheReadTokens) + int64(p.Metrics.CacheWriteTokens); ctxTokens > 0 {
+			if cb := BuildContextBreakdownWithProfile(p.ContextWeights, ctxTokens, p.ContextProfile); cb != nil {
+				metaMap["context_breakdown"] = cb
+			}
+		}
+	}
+	if !p.IsOfficial {
+		if p.ByokRelayCategory != "" {
+			metaMap["relay_category"] = p.ByokRelayCategory
+		}
+		if p.DecisionReason != "" {
+			metaMap["decision_reason"] = p.DecisionReason
+		}
+	}
+
+	compressionPatch := s.applySessionCompressionMetadata(
+		metaMap,
+		p.ReqID,
+		p.Session.Purpose,
+		p.Session.SessionID,
+		p.Session.IsAuxTask,
+		p.Session.IsSubagent,
+		p.Metrics,
+		p.RequestSucceeded,
+	)
+
+	var extraMetaJSON *string
+	if p.IsOfficial || len(metaMap) > 0 {
+		if meta, err := json.Marshal(metaMap); err == nil {
+			mStr := string(meta)
+			extraMetaJSON = &mStr
+		}
+	}
+
+	var identityJSON *string
+	if !p.IsOfficial && p.Identity != nil {
+		if raw, err := json.Marshal(p.Identity); err == nil {
+			encoded := string(raw)
+			identityJSON = &encoded
+		}
+	}
+
+	routedID := nonEmptyString(p.AccountID)
+	routedEmail := nonEmptyString(p.AccountEmail)
+	if !p.IsOfficial {
+		routedID = &p.AccountID
+		routedEmail = &p.AccountEmail
+	}
+
+	clientSource := p.Session.ClientSource
+	finalLog := &model.ActivityLog{
+		ID:                    p.ReqID,
+		Timestamp:             p.Start.UnixMilli(),
+		Method:                p.Request.Method,
+		Path:                  p.Path,
+		StatusCode:            p.StatusCode,
+		DurationMs:            p.DurationMs,
+		ModelID:               nonEmptyString(p.ModelID),
+		ModelIdentityJSON:     identityJSON,
+		ClientSource:          &clientSource,
+		IsOfficialPassthrough: p.IsOfficial,
+		RoutedAccountID:       routedID,
+		RoutedAccountEmail:    routedEmail,
+		IsRelayed:             p.IsRelayed,
+		ExtraMetadataJSON:     extraMetaJSON,
+		IsSubagent:            p.Session.IsSubagent,
+		RetryCount:            p.RetryCount,
+	}
+	applyActivityMetrics(finalLog, p.Metrics)
+	if p.RecordedTTFT > 0 && finalLog.FirstTokenMs == nil {
+		ttft := p.RecordedTTFT
+		finalLog.FirstTokenMs = &ttft
+	}
+	state := string(p.Session.CompressionState)
+	finalLog.CompressionState = &state
+	finalLog.CheckpointIndex = p.Session.CheckpointIndex
+
+	if p.Session.SessionID != "" {
+		sid := p.Session.SessionID
+		finalLog.SessionID = &sid
+	}
+	if p.RoutingStrategy != "" {
+		st := string(p.RoutingStrategy)
+		finalLog.RoutingStrategy = &st
+	}
+	if p.IsOfficial && p.HostAccountEmail != "" {
+		hostEmail := p.HostAccountEmail
+		finalLog.HostAccountEmail = &hostEmail
+	}
+	if !p.IsOfficial && p.ByokProviderName != "" {
+		finalLog.ProviderName = nonEmptyString(strings.TrimSpace(p.ByokProviderName))
+	}
+	if p.ErrorMessage != "" || p.ErrorSource != "" {
+		msg := p.ErrorMessage
+		src := p.ErrorSource
+		if msg == "" {
+			msg = "上游返回错误"
+		}
+		if src == "" {
+			src = "UPSTREAM_RESPONSE"
+		}
+		finalLog.ErrorMessage = &msg
+		finalLog.ErrorSource = &src
+	}
+	applyTerminalActivityError(finalLog, p.Request.Context().Err(), p.ResponseErrorSource, p.ResponseErrorMsg)
+
+	payload := s.captureActivityPayload(s.developerModeEnabled(), p.Request, p.BodyBytes, nil, nil)
+	if p.IsOfficial {
+		applyOfficialActivityAttribution(finalLog, p.Attribution)
+	}
+	s.enqueueActivity(finalLog, payload)
+	s.commitCompressionTaskPatch(compressionPatch)
+}

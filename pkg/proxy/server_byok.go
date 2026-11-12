@@ -52,34 +52,12 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		strings.Contains(strings.ToLower(r.URL.Path), "streamgeneratecontent") ||
 		strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/event-stream")
 
-	sessionID := reqMeta.SessionID
-	if sessionID == "" {
-		sessionID = ExtractSessionID(r, bodyBytes)
-	}
-
-	purpose := DetectRequestPurpose(bodyBytes, r.URL.Path, requestedModelID)
-	compressionState := purpose.CompressionState
-	checkpointIndex := purpose.CheckpointIndex
-	isAuxTask := IsAuxiliaryTask(compressionState) || isBackgroundNonAgentRequest(bodyBytes)
-
-	clientSource := DetectClientSource(r, sessionID)
-	isMonitoring := compressionState == CompressionStateAgentMonitoring
-	isSubagent := !isMonitoring && DetectIsSubagent(r, sessionID, bodyBytes)
-	parentSessionID := ""
-	if sessionID != "" && !isMonitoring {
-		parentSessionID = s.resolveParentSessionID(sessionID)
-	}
-	if parentSessionID != "" && !isMonitoring {
-		isSubagent = true
-	}
-	if isSubagent {
-		if purpose.ParentSessionID == "" && parentSessionID != "" {
-			purpose.ParentSessionID = parentSessionID
-		}
-		if purpose.SubagentTask == "" {
-			purpose.SubagentTask = ExtractSubagentTask(bodyBytes)
-		}
-	}
+	sess := s.resolveRequestSessionContext(r, bodyBytes, r.URL.Path, reqMeta.SessionID, requestedModelID)
+	sessionID := sess.SessionID
+	clientSource := sess.ClientSource
+	isAuxTask := sess.IsAuxTask
+	isSubagent := sess.IsSubagent
+	parentSessionID := sess.ParentSessionID
 
 	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
 	hostAccount := s.findHostOrActiveAccount(incomingToken, clientSource)
@@ -211,21 +189,12 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	if s.onEvent != nil {
-		s.onEvent(model.TopologyEvent{
-			Type:        "request_start",
-			RequestID:   reqID,
-			ModelID:     modelID,
-			AccountID:   accountID,
-			AccountName: accountEmail,
-			Client:      clientSource,
-			IsRelayed:   isRelayed,
-		})
-	}
+	recorder := s.activityRecorder()
+	recorder.EmitTopologyStart(reqID, modelID, accountID, accountEmail, clientSource, isRelayed)
 
 	// 在途半成品日志：请求一进入转发即刻落库，前端立即呈现 pending 行
 	// （1:1 对齐 CMP ActivityRecorder.startActivity）
-	s.recordPendingActivity(reqID, r.Method, r.URL.Path, sessionID, clientSource, modelID, start.UnixMilli(), isSubagent, false, compressionState, checkpointIndex, byokRoute, &purpose)
+	recorder.RecordPending(reqID, r, r.URL.Path, sess, modelID, start.UnixMilli(), false, byokRoute)
 
 	// 真实 BYOK 转发链路：解析路由 -> 组装上游请求 -> 流式/非流式回写
 	resolvedBYOKRoute := byokRoute
@@ -271,122 +240,64 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	duration := time.Since(start).Milliseconds()
 
 	if s.activityStore != nil {
-		// 切号原因类别：用于中枢调度条区分「429 限流冷却」与「额度告急」
-		// （对齐 CMP `DecisionCategory.FAILOVER_RATE_LIMIT / FAILOVER_EXHAUSTED` 的展示口径）
 		relayCategory := ""
 		if isRelayed {
 			relayCategory = s.classifyRelayCategory(dCtx.HostAccountEmail)
 		}
-
-		var extraMetaJSON *string
-		// Keep the executed upstream namespace. A canonical identity is not evidence
-		// that another provider's price applies; an unmatched upstream stays unpriced.
-		metaMap := s.activityUsageMetadata(attribution.UpstreamModelID, metrics, upstreamErrorSource == nil && statusCode < 400 && r.Context().Err() == nil, false)
-		ApplyPurposeToMetadata(metaMap, purpose)
-		if metrics != nil {
-			if metrics.OutputText != "" {
-				ExtractResponsePurpose(metrics.OutputText, purpose, metaMap)
-			}
-			if ctxTokens := int64(metrics.InputTokens) + int64(metrics.CacheReadTokens) + int64(metrics.CacheWriteTokens); ctxTokens > 0 {
-				if cb := BuildContextBreakdownWithProfile(
-					contextWeights,
-					ctxTokens,
-					s.ResolveBYOKModelContextProfile(resolvedBYOKRoute, attribution.UpstreamModelID, attribution.RuntimeModelID, attribution.ResponseModelID, attribution.RequestedModelID, modelID),
-				); cb != nil {
-					metaMap["context_breakdown"] = cb
-				}
-			}
-		}
-		if relayCategory != "" {
-			metaMap["relay_category"] = relayCategory
-		}
-		if decisionReason != "" {
-			metaMap["decision_reason"] = decisionReason
-		}
-		requestSucceeded := upstreamErrorSource == nil && statusCode < 400 && r.Context().Err() == nil && (metrics == nil || !metrics.ResponseError)
-		compressionPatch := s.applySessionCompressionMetadata(metaMap, reqID, purpose, sessionID, isAuxTask, isSubagent, metrics, requestSucceeded)
-		if len(metaMap) > 0 {
-			meta, _ := json.Marshal(metaMap)
-			mStr := string(meta)
-			extraMetaJSON = &mStr
-		}
-
-		var identityJSON *string
-		if identity != nil {
-			if raw, err := json.Marshal(identity); err == nil {
-				encoded := string(raw)
-				identityJSON = &encoded
-			}
-		}
-
-		finalLog := &model.ActivityLog{
-			ID:                    reqID,
-			Timestamp:             start.UnixMilli(),
-			Method:                r.Method,
-			Path:                  r.URL.Path,
-			StatusCode:            statusCode,
-			DurationMs:            duration,
-			ModelID:               &modelID,
-			ModelIdentityJSON:     identityJSON,
-			ClientSource:          &clientSource,
-			IsOfficialPassthrough: false,
-			RoutedAccountID:       &accountID,
-			RoutedAccountEmail:    &accountEmail,
-			IsRelayed:             isRelayed,
-			ExtraMetadataJSON:     extraMetaJSON,
-			IsSubagent:            isSubagent,
-		}
-		applyActivityMetrics(finalLog, metrics)
-		state := string(compressionState)
-		finalLog.CompressionState = &state
-		finalLog.CheckpointIndex = checkpointIndex
-
-		// 录制字段补全（对齐 CMP ActivityRecorder 的 finishActivity 字段集）：
-		// 会话、调度策略、BYOK 供应商、流式性能细分与缓存 Token 维度
-		if sessionID != "" {
-			sid := sessionID
-			finalLog.SessionID = &sid
-		}
-		if routingStrategy != "" {
-			st := string(routingStrategy)
-			finalLog.RoutingStrategy = &st
-		}
+		byokProviderName := ""
 		if isBYOK {
-			provider := attribution.ProviderName
-			finalLog.ProviderName = nonEmptyString(provider)
+			byokProviderName = attribution.ProviderName
 		}
+		errMsg, errSrc := "", ""
 		if statusCode >= 400 || upstreamErrorSource != nil {
-			msg := fmt.Sprintf("上游返回状态码 %d", statusCode)
-			src := "UPSTREAM_RESPONSE"
+			errMsg = fmt.Sprintf("上游返回状态码 %d", statusCode)
+			errSrc = "UPSTREAM_RESPONSE"
 			if upstreamErrorMessage != nil {
-				msg = *upstreamErrorMessage
+				errMsg = *upstreamErrorMessage
 			}
 			if upstreamErrorSource != nil {
-				src = *upstreamErrorSource
+				errSrc = *upstreamErrorSource
 			}
-			finalLog.ErrorMessage = &msg
-			finalLog.ErrorSource = &src
 		}
 		responseErrorSource, responseErrorMessage := "", ""
 		if metrics != nil && metrics.ResponseError {
 			responseErrorSource = "UPSTREAM_RESPONSE"
 			responseErrorMessage = "上游流返回错误事件"
 		}
-		applyTerminalActivityError(finalLog, r.Context().Err(), responseErrorSource, responseErrorMessage)
-
-		payload := s.captureActivityPayload(s.developerModeEnabled(), r, bodyBytes, nil, nil)
-		s.enqueueActivity(finalLog, payload)
-		s.commitCompressionTaskPatch(compressionPatch)
-	}
-
-	if s.onEvent != nil {
-		s.onEvent(model.TopologyEvent{
-			Type:       "request_end",
-			RequestID:  reqID,
-			ModelID:    modelID,
-			DurationMs: duration,
+		recorder.RecordTerminal(terminalActivityParams{
+			ReqID:               reqID,
+			Request:             r,
+			Path:                r.URL.Path,
+			BodyBytes:           bodyBytes,
+			Start:               start,
+			DurationMs:          duration,
+			Session:             sess,
+			ModelID:             modelID,
+			PricingModelID:      attribution.UpstreamModelID,
+			AccountID:           accountID,
+			AccountEmail:        accountEmail,
+			IsOfficial:          false,
+			IsRelayed:           isRelayed,
+			RoutingStrategy:     routingStrategy,
+			DecisionReason:      decisionReason,
+			Attribution:         attribution,
+			Identity:            identity,
+			ByokProviderName:    byokProviderName,
+			ByokRelayCategory:   relayCategory,
+			StatusCode:          statusCode,
+			Metrics:             metrics,
+			UsageComplete:       upstreamErrorSource == nil && statusCode < 400 && r.Context().Err() == nil,
+			RequestSucceeded:    upstreamErrorSource == nil && statusCode < 400 && r.Context().Err() == nil && (metrics == nil || !metrics.ResponseError),
+			ContextWeights:      contextWeights,
+			ContextProfile:      s.ResolveBYOKModelContextProfile(resolvedBYOKRoute, attribution.UpstreamModelID, attribution.RuntimeModelID, attribution.ResponseModelID, attribution.RequestedModelID, modelID),
+			ErrorMessage:        errMsg,
+			ErrorSource:         errSrc,
+			ResponseErrorSource: responseErrorSource,
+			ResponseErrorMsg:    responseErrorMessage,
 		})
 	}
+
+	recorder.EmitTopologyEnd(reqID, modelID, duration)
 }
 
 type byokObservation struct {
