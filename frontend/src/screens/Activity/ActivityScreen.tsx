@@ -134,6 +134,8 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     routes: filter.routes.length ? filter.routes : undefined,
     statuses: filter.statuses.length ? filter.statuses : undefined,
     compression_states: filter.compressionStates.length ? filter.compressionStates : undefined,
+    models: filter.models?.length ? filter.models : undefined,
+    sessions: filter.sessions?.length ? filter.sessions : undefined,
     only_ai_chat: filter.onlyAiChat || undefined,
   }), [currentPage, pageSize, debouncedSearch, timeRange, customRange, filter]);
   const followsNow = timeRange !== 'custom' || !customRange?.end_date || customRange.follow_now;

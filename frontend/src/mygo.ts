@@ -272,6 +272,7 @@ export interface ActiveSessionNodeState {
 export interface ActivityFilterFacet {
   key: string;
   count: number;
+  label?: string;
 }
 
 /** ActivityFilterFacets 筛选面板可用的各维度候选及其计数。 */
@@ -281,6 +282,8 @@ export interface ActivityFilterFacets {
   routes: ActivityFilterFacet[];
   statuses: ActivityFilterFacet[];
   compression_states: ActivityFilterFacet[];
+  models?: ActivityFilterFacet[];
+  sessions?: ActivityFilterFacet[];
 }
 
 /**
@@ -370,6 +373,10 @@ export interface ActivityLogFilter {
   statuses?: string[];
   /** 压缩状态集合，空表示不限制 */
   compression_states?: string[];
+  /** 模型集合，空表示不限制 */
+  models?: string[];
+  /** 会话集合，空表示不限制 */
+  sessions?: string[];
   /** 仅看大模型会话/生成请求 */
   only_ai_chat?: boolean;
 }
