@@ -28,7 +28,7 @@ type HostManager struct {
 	customPaths   map[string]string
 
 	// integrationMu 串行化接管意图读取、配置修改与运行时下发，防止旧的后台对账重新接管已断开的宿主。
-	integrationMu sync.Mutex
+	integrationMu contextMutex
 
 	// detectMu 串行化宿主探测并保护缓存；版本号让配置切换无需等慢探测即可失效缓存。
 	// HostWatcher（3s）与前端 5s 心跳会高频触发探测，而单次完整探测需要
@@ -859,19 +859,7 @@ func (m *HostManager) InjectProxy(hostType model.HostType, port int) error {
 }
 
 func (m *HostManager) lockIntegrationContext(ctx context.Context) error {
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if m.integrationMu.TryLock() {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
+	return m.integrationMu.LockContext(ctx)
 }
 
 func (m *HostManager) InjectProxyContext(ctx context.Context, hostType model.HostType, port int) error {

@@ -73,7 +73,7 @@ type CrossProcessAccountSwitchLock struct {
 	lockTimeout       time.Duration
 	heartbeatInterval time.Duration
 
-	inProcess      sync.Mutex
+	inProcess      contextMutex
 	lastReleaseErr error
 }
 
@@ -134,17 +134,8 @@ func (l *CrossProcessAccountSwitchLock) WithLock(owner string, block func() erro
 // WithLockContext 支持取消进程内及 guard 等待；取消后不再进入 block。
 // 已执行的 block 仍须自行响应上下文；心跳和释放跟随 block 生命周期，不因取消提前解锁。
 func (l *CrossProcessAccountSwitchLock) WithLockContext(ctx context.Context, owner string, block func() error) error {
-	if err := ctx.Err(); err != nil {
+	if err := l.inProcess.LockContext(ctx); err != nil {
 		return err
-	}
-	for !l.inProcess.TryLock() {
-		timer := time.NewTimer(10 * time.Millisecond)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		case <-timer.C:
-		}
 	}
 	defer l.inProcess.Unlock()
 	if err := ctx.Err(); err != nil {

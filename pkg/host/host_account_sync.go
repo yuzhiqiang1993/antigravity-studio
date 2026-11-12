@@ -76,7 +76,7 @@ type hostAccountActivity struct {
 //   - 切号事务通过 BeginSwitch / EndSwitch 暂停同步，PrepareForSwitch 仅失效旧证据。
 type HostAccountSyncService struct {
 	mu              sync.Mutex
-	syncMu          sync.Mutex
+	syncMu          contextMutex
 	syncBlockedErr  error // 由 syncMu 保护；Start/Stop 和 BeginSwitch 均不能解除。
 	accountStore    *store.AccountStore
 	hostManager     *HostManager
@@ -199,18 +199,7 @@ func (s *HostAccountSyncService) EndSwitch(switchErrors ...error) {
 }
 
 func (s *HostAccountSyncService) lockSync(ctx context.Context) error {
-	for !s.syncMu.TryLock() {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		s.syncMu.Unlock()
-		return err
-	}
-	return nil
+	return s.syncMu.LockContext(ctx)
 }
 
 // PrepareForSwitch 在切号前失效旧探测证据（对齐 KMP prepareForSwitch）。
