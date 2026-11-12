@@ -16,6 +16,8 @@ import { formatDuration, formatTokens } from '../../utils/format';
 import { readableModelName } from '../../utils/modelDisplayName';
 import { useModelStore } from '../../stores/useModelStore';
 import { useSessionStore } from '../../stores/useSessionStore';
+import { usePrivacyStore } from '../../stores/usePrivacyStore';
+import { displayActivityEmail, maskActivityTextEmails } from '../Activity/displayPrivacy';
 import { ContextUsageIndicator } from '../../components/ContextUsageIndicator';
 import { resolveModelContextProfile } from '../../utils/modelContextWindow';
 import { copyTextToClipboard } from '../../utils/clipboard';
@@ -86,6 +88,8 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
   const config = useModelStore((state) => state.config);
   const officialCatalog = useModelStore((state) => state.officialCatalog);
   const storeSessions = useSessionStore((state) => state.sessions);
+  const isGlobalPrivacy = usePrivacyStore((state) => state.isPrivacyMode);
+  const effectivePrivacy = Boolean(isPrivacy ?? isGlobalPrivacy);
   const [isHovered, setIsHovered] = useState(false);
   const [isTableExpanded, setIsTableExpanded] = useState(true);
   const [filterMode, setFilterMode] = useState<string>('all');
@@ -513,9 +517,9 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                     <StudioTooltip position="above" maxWidth={560}
                       text={display([
                         currentItem.official ? currentItem.strategyLabel : s.topologyTickerThirdPartyService,
-                        currentItem.reason,
-                        currentItem.hostAccount && `${en ? 'Host account' : '宿主账号'}: ${currentItem.hostAccount}`,
-                        currentItem.reasonDetail,
+                        currentItem.reason && maskActivityTextEmails(currentItem.reason, effectivePrivacy),
+                        currentItem.hostAccount && `${en ? 'Host account' : '宿主账号'}: ${displayActivityEmail(currentItem.hostAccount, effectivePrivacy, '')}`,
+                        currentItem.reasonDetail && maskActivityTextEmails(currentItem.reasonDetail, effectivePrivacy),
                       ].filter(Boolean).join('\n'))}>
                       <span className="inline-flex shrink-0 items-center rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] px-2 py-0.5 font-semibold text-xs text-[var(--studio-text-primary)]">
                         {currentItem.official ? currentItem.strategyLabel : s.topologyTickerThirdPartyService}
@@ -655,7 +659,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                   onClick={onViewAllLogs}
                   className="text-xs font-semibold text-[var(--md-sys-color-primary)] hover:underline cursor-pointer flex items-center gap-1 active:scale-95 transition-transform"
                 >
-                  <span>{s.dispatchTableOpenAll || '查看完整日志 ↗'}</span>
+                  <span>{s.dispatchTableOpenAll || '查看更多日志 ↗'}</span>
                 </button>
               )}
               {tableCollapseButton}
@@ -676,6 +680,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                         dispatch,
                         rawLog,
                         en,
+                        isPrivacyMode: effectivePrivacy,
                         modelConfig: config,
                         officialCatalog,
                         sessionTitleMap,
@@ -708,7 +713,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
           log={inspectingLog}
           payload={inspectingPayload}
           loadingPayload={loadingPayload}
-          isPrivacyMode={Boolean(isPrivacy)}
+          isPrivacyMode={effectivePrivacy}
           onClose={handleCloseInspect}
         />
       )}
