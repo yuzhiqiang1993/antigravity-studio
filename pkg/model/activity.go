@@ -102,6 +102,10 @@ type ActivityLogFilter struct {
 	Statuses []string `json:"statuses,omitempty"`
 	// 压缩状态集合，空表示不限制
 	CompressionStates []string `json:"compression_states,omitempty"`
+	// 模型集合，空表示不限制
+	Models []string `json:"models,omitempty"`
+	// 会话集合，空表示不限制
+	Sessions []string `json:"sessions,omitempty"`
 	// 仅看大模型会话/生成请求
 	OnlyAiChat bool `json:"only_ai_chat,omitempty"`
 }
@@ -110,6 +114,7 @@ type ActivityLogFilter struct {
 type ActivityFilterFacet struct {
 	Key   string `json:"key"`
 	Count int64  `json:"count"`
+	Label string `json:"label,omitempty"`
 }
 
 // ActivityFilterFacets 筛选面板可用的各维度候选及其计数。
@@ -119,6 +124,8 @@ type ActivityFilterFacets struct {
 	Routes            []ActivityFilterFacet `json:"routes"`
 	Statuses          []ActivityFilterFacet `json:"statuses"`
 	CompressionStates []ActivityFilterFacet `json:"compression_states"`
+	Models            []ActivityFilterFacet `json:"models,omitempty"`
+	Sessions          []ActivityFilterFacet `json:"sessions,omitempty"`
 }
 
 // ActivityStatistics 日志聚合指标 (对齐 ActivityScreen 6 个 KPI 卡片)。

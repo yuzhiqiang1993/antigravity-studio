@@ -229,6 +229,18 @@ func (s *StudioService) GetActivityFilterFacets(limit int, query *model.Activity
 	if err != nil {
 		return nil, err
 	}
+	if len(facets.Sessions) > 0 {
+		reqs := make(map[string]string, len(facets.Sessions))
+		for _, sf := range facets.Sessions {
+			reqs[sf.Key] = sf.Key
+		}
+		titleMap := s.resolveSessionTitleMap(reqs)
+		for i := range facets.Sessions {
+			if title, ok := titleMap[facets.Sessions[i].Key]; ok && strings.TrimSpace(title) != "" {
+				facets.Sessions[i].Label = strings.TrimSpace(title)
+			}
+		}
+	}
 	return &facets, nil
 }
 

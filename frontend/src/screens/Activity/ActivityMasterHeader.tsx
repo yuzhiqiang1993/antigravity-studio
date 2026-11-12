@@ -18,6 +18,8 @@ function totalActiveFilterCount(f: ActivityFilterState): number {
     f.routes.length +
     f.statuses.length +
     f.compressionStates.length +
+    (f.models?.length || 0) +
+    (f.sessions?.length || 0) +
     (f.onlyAiChat ? 1 : 0)
   );
 }

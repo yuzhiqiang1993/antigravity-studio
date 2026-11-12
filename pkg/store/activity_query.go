@@ -526,6 +526,16 @@ func buildActivityWhereInternal(
 			whereClauses = append(whereClauses, clause)
 			args = append(args, clauseArgs...)
 		}
+		if len(filter.Models) > 0 {
+			clause, clauseArgs := inClause("coalesce(model_id, '')", filter.Models)
+			whereClauses = append(whereClauses, clause)
+			args = append(args, clauseArgs...)
+		}
+		if len(filter.Sessions) > 0 {
+			clause, clauseArgs := inClause("coalesce(nullif(json_extract(extra_metadata_json, '$.parent_session_id'), ''), session_id)", filter.Sessions)
+			whereClauses = append(whereClauses, clause)
+			args = append(args, clauseArgs...)
+		}
 		if filter.OnlyAiChat {
 			// 对齐 CMP isAiChatRequest：排除压缩任务/标题生成/联网搜索等辅助请求，
 			// 覆盖官方生成路径与 BYOK 的 chat / messages / responses 协议。
@@ -758,6 +768,8 @@ func (s *ActivityStore) ActivityFilterFacetsForQuery(limit int, query *model.Act
 		Routes:            []model.ActivityFilterFacet{},
 		Statuses:          []model.ActivityFilterFacet{},
 		CompressionStates: []model.ActivityFilterFacet{},
+		Models:            []model.ActivityFilterFacet{},
+		Sessions:          []model.ActivityFilterFacet{},
 	}
 	if limit <= 0 {
 		limit = 50
@@ -771,9 +783,9 @@ func (s *ActivityStore) ActivityFilterFacetsForQuery(limit int, query *model.Act
 	}
 	whereSQL, args := buildActivityWhere("", "", 0, nil, bounds)
 
-	// 与查询过滤共用客户端和路由表达式，合并 4 组聚合扫描为单次 UNION ALL 查询
+	// 与查询过滤共用客户端和路由表达式，合并 6 组聚合扫描为单次 UNION ALL 查询
 	var unionArgs []any
-	for i := 0; i < 4; i++ {
+	for i := 0; i < 6; i++ {
 		unionArgs = append(unionArgs, args...)
 		unionArgs = append(unionArgs, limit)
 	}
@@ -786,7 +798,11 @@ func (s *ActivityStore) ActivityFilterFacetsForQuery(limit int, query *model.Act
 		SELECT 'client' AS kind, k, c FROM (SELECT %s AS k, count(*) AS c FROM activity_logs %s AND client_source IS NOT NULL AND client_source != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT ?)
 		UNION ALL
 		SELECT 'route' AS kind, k, c FROM (SELECT %s AS k, count(*) AS c FROM activity_logs %s GROUP BY k ORDER BY c DESC, k ASC LIMIT ?)
-	`, whereSQL, whereSQL, clientKindCaseSQL(), whereSQL, activityRouteKeySQL(), whereSQL)
+		UNION ALL
+		SELECT 'model' AS kind, k, c FROM (SELECT coalesce(model_id, '') AS k, count(*) AS c FROM activity_logs %s AND model_id IS NOT NULL AND model_id != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT ?)
+		UNION ALL
+		SELECT 'session' AS kind, k, c FROM (SELECT coalesce(nullif(json_extract(extra_metadata_json, '$.parent_session_id'), ''), session_id) AS k, count(*) AS c FROM activity_logs %s AND session_id IS NOT NULL AND session_id != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT ?)
+	`, whereSQL, whereSQL, clientKindCaseSQL(), whereSQL, activityRouteKeySQL(), whereSQL, whereSQL, whereSQL)
 
 	rows, err := s.db.Query(combinedSQL, unionArgs...)
 	if err != nil {
@@ -809,6 +825,10 @@ func (s *ActivityStore) ActivityFilterFacetsForQuery(limit int, query *model.Act
 			facets.Clients = append(facets.Clients, f)
 		case "route":
 			facets.Routes = append(facets.Routes, f)
+		case "model":
+			facets.Models = append(facets.Models, f)
+		case "session":
+			facets.Sessions = append(facets.Sessions, f)
 		}
 	}
 	if err := rows.Err(); err != nil {
