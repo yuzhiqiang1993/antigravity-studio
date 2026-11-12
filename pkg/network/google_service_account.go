@@ -260,9 +260,9 @@ func ApplyGoogleBearer(header http.Header, provider model.Provider, token string
 	header.Set("Authorization", "Bearer "+token)
 }
 
-// vertexPublisherModelsEndpoint 把 Vertex 模型列表地址改写为 v1beta1 publisher 列表：
+// VertexPublisherModelsEndpoint 把 Vertex 模型列表地址改写为 v1beta1 publisher 列表：
 // v1 与项目级路径均不提供 publisher 模型列表（实测 404）。
-func vertexPublisherModelsEndpoint(endpoint string) string {
+func VertexPublisherModelsEndpoint(endpoint string) string {
 	parsed, err := url.Parse(endpoint)
 	if err != nil || !strings.HasSuffix(parsed.Host, "aiplatform.googleapis.com") ||
 		!strings.HasSuffix(strings.TrimRight(parsed.Path, "/"), "/publishers/google/models") {
