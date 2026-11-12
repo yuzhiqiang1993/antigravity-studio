@@ -607,11 +607,13 @@ interface CubicPath {
 
 const SAMPLE_COUNT = 64;
 
-/** 自适应计算 S 阶贝塞尔曲线控制点的横向外推量，兼顾大跨度与大落差，消除反常拱起 */
+/** 自适应计算 S 阶贝塞尔曲线控制点的横向外推量，兼顾大跨度与大落差，消除反常拱起与急折 */
 function calculateBezierControlDx(from: Point, to: Point): number {
   const spanX = Math.max(0, to.x - from.x);
-  // 柔和外推系数 0.40，并设置限制区间 [36, 110]，杜绝横向过度拉伸导致的大肚子拱起
-  return Math.max(36, Math.min(spanX * 0.4, 110));
+  const spanY = Math.abs(to.y - from.y);
+  // 基础水平外推系数 0.40，辅以大垂直落差平滑补偿（最多 +16px），限制在 [36, 116]，兼顾舒展切线与防过度拱起
+  const baseDx = spanX * 0.4 + Math.min(spanY * 0.06, 16);
+  return Math.max(36, Math.min(baseDx, 116));
 }
 
 /** 构建 S 阶贝塞尔（控制点自适应柔和外推） */

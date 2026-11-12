@@ -451,116 +451,109 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     });
   }, [normalizedSessions, targetCardBounds, targetOffsetByRequest]);
 
-  // 7. 计算各光缆与中枢引脚锚点（严格拓扑保序 Planar Routing + 14px 呼吸间距）
-  const { hubLeftAnchors, sessionHubLeftAnchors } = useMemo(() => {
-    if (!hubCenterBounds) return { hubLeftAnchors: [], sessionHubLeftAnchors: [] };
+  // 7. 计算各光缆与中枢引脚锚点（严格水平贯通 Planar Bus 对齐 + 拓扑保序 + 呼吸间距）
+  const { hubLeftAnchors, sessionHubLeftAnchors, hubRightAnchors } = useMemo(() => {
+    if (!hubCenterBounds) {
+      return { hubLeftAnchors: [], sessionHubLeftAnchors: [], hubRightAnchors: [] };
+    }
     const leftX = hubCenterBounds.x + 6;
+    const rightX = hubCenterBounds.x + hubCenterBounds.width - 6;
     const centerY = hubCenterBounds.y + hubCenterBounds.height / 2;
-    // 动态扩展中枢可用高度（最高 60% 约 160px），让多宿主、多会话在中枢边框充分舒展
-    const spanH = Math.min(hubCenterBounds.height * 0.6, 165);
+    const count = normalizedSessions.length;
 
-    const count = activeHostKeys.length;
+    // 1. 中枢平直安全可用区域：上下各留白 32px（中枢高 268px，20px 圆角，安全区高 204px）
+    const SAFE_INSET = 32;
+    const minY = hubCenterBounds.y + SAFE_INSET;
+    const maxY = hubCenterBounds.y + hubCenterBounds.height - SAFE_INSET;
+    const usableHeight = Math.max(20, maxY - minY);
+
+    // 2. 宿主待机虚线引出端点（供无活跃会话的宿主展示微光待机虚线）
+    const hostCount = activeHostKeys.length;
+    const spanH = Math.min(hubCenterBounds.height * 0.6, 165);
     const leftPins: Point[] =
-      count === 0
+      hostCount === 0
         ? []
-        : count === 1
+        : hostCount === 1
         ? [{ x: leftX, y: centerY }]
         : activeHostKeys.map((_, i) => ({
             x: leftX,
-            y: centerY - spanH / 2 + (i * spanH) / (count - 1),
+            y: centerY - spanH / 2 + (i * spanH) / (hostCount - 1),
           }));
 
-    // 每个会话在中枢左侧拥有独立物理接入点：
-    // 关键：与宿主卡片端点的 Y 轴几何排序保持 100% 同向单调，彻底根除空中 "X" 形交叉！
-    const sessionLeftPins: Point[] = new Array(normalizedSessions.length);
-    const PIN_GAP = 14; // 14px 呼吸间距，保证光晕与背景描边绝不粘连叠死
+    if (count === 0) {
+      return {
+        hubLeftAnchors: leftPins,
+        sessionHubLeftAnchors: [],
+        hubRightAnchors: [{ x: rightX, y: centerY }],
+      };
+    }
 
-    activeHostKeys.forEach((hostKey, hIdx) => {
-      const basePin = hIdx < leftPins.length ? leftPins[hIdx] : { x: leftX, y: centerY };
-      const groupItems: Array<{ globalIdx: number; slot: number }> = [];
-      normalizedSessions.forEach((sess, gIdx) => {
-        const hk = normalizeHostKey(sess.sourceHost) ?? sess.sourceHost;
-        if (hk === hostKey) {
-          const slot = hostSlotMap.get(topologySlotKey(sess)) ?? 0;
-          groupItems.push({ globalIdx: gIdx, slot });
-        }
-      });
-
-      // 严格按 slot 升序排序，与卡片端点从上到下的 rank 顺序严格一致
-      groupItems.sort((a, b) => a.slot - b.slot);
-      const subCount = groupItems.length;
-
-      groupItems.forEach((item, localRank) => {
-        const rankOffset = (localRank - (subCount - 1) / 2) * PIN_GAP;
-        sessionLeftPins[item.globalIdx] = {
-          x: leftX,
-          y: basePin.y + rankOffset,
-        };
-      });
+    // 3. 建立右侧目标卡片的排序索引（反映在右列从上到下的 DOM 顺序）
+    const cardOrderMap = new Map<string, number>();
+    targetCards.forEach((card, idx) => {
+      cardOrderMap.set(card.key, idx);
     });
 
-    for (let i = 0; i < normalizedSessions.length; i += 1) {
+    // 4. 将所有会话按「宿主顺序 -> 目标卡片顺序 -> 槽位顺序」建立全局从上到下的确定性单调次序
+    const sessionItems = normalizedSessions.map((sess, globalIdx) => {
+      const hostKey = normalizeHostKey(sess.sourceHost) ?? sess.sourceHost ?? '';
+      const hostOrder = hostIndexMap.get(hostKey) ?? 999;
+      const cardKey = targetCardKey(sess);
+      const cardOrder = cardOrderMap.get(cardKey) ?? 999;
+      const targetSlot = targetSlotMap.get(topologySlotKey(sess)) ?? 0;
+      const hostSlot = hostSlotMap.get(topologySlotKey(sess)) ?? 0;
+      return { globalIdx, hostOrder, cardOrder, targetSlot, hostSlot };
+    });
+
+    sessionItems.sort((a, b) => {
+      if (a.hostOrder !== b.hostOrder) return a.hostOrder - b.hostOrder;
+      if (a.cardOrder !== b.cardOrder) return a.cardOrder - b.cardOrder;
+      if (a.targetSlot !== b.targetSlot) return a.targetSlot - b.targetSlot;
+      return a.hostSlot - b.hostSlot;
+    });
+
+    // 5. 自适应呼吸排布：在中枢安全区间内舒缓均分排布
+    const idealGap = Math.min(22, Math.max(14, count > 1 ? usableHeight / (count - 1) : 20));
+    const totalSpread = Math.min(usableHeight, (count - 1) * idealGap);
+    const startY = centerY - totalSpread / 2;
+    const stepY = count > 1 ? totalSpread / (count - 1) : 0;
+
+    // 6. 双侧端点水平对齐贯通（Y_left === Y_right，消除上下折角，实现极致端到端连贯性）
+    const sessionLeftPins: Point[] = new Array(count);
+    const rightPins: Point[] = new Array(count);
+
+    sessionItems.forEach((item, rank) => {
+      const computedY = count === 1 ? centerY : startY + rank * stepY;
+      const clampedY = Math.min(maxY, Math.max(minY, computedY));
+      sessionLeftPins[item.globalIdx] = {
+        x: leftX,
+        y: clampedY,
+      };
+      rightPins[item.globalIdx] = {
+        x: rightX,
+        y: clampedY,
+      };
+    });
+
+    for (let i = 0; i < count; i += 1) {
       if (!sessionLeftPins[i]) {
         sessionLeftPins[i] = { x: leftX, y: centerY };
       }
-    }
-
-    return { hubLeftAnchors: leftPins, sessionHubLeftAnchors: sessionLeftPins };
-  }, [hubCenterBounds, activeHostKeys, normalizedSessions, hostSlotMap]);
-
-  const hubRightAnchors = useMemo<Point[]>(() => {
-    if (!hubCenterBounds) return [];
-    const rightX = hubCenterBounds.x + hubCenterBounds.width - 6;
-    const centerY = hubCenterBounds.y + hubCenterBounds.height / 2;
-    if (normalizedSessions.length === 0) {
-      return [{ x: rightX, y: centerY }];
-    }
-
-    // 中枢右侧出点：结合左侧入点 Y 与右侧目标卡片端点 Y，平滑导流并严格保证右段单调保序
-    const rightPins: Point[] = new Array(normalizedSessions.length);
-
-    // 按目标卡片分组，使连向同一目标卡片的光缆在中枢出点端也是严格单调排布，彻底消除右侧自交叉
-    const byTarget = new Map<string, Array<{ globalIdx: number; slot: number }>>();
-    normalizedSessions.forEach((sess, gIdx) => {
-      const cardKey = targetCardKey(sess);
-      const slot = targetSlotMap.get(topologySlotKey(sess)) ?? 0;
-      const list = byTarget.get(cardKey) ?? [];
-      list.push({ globalIdx: gIdx, slot });
-      byTarget.set(cardKey, list);
-    });
-
-    const PIN_GAP = 14;
-    byTarget.forEach((items) => {
-      // 按 targetSlot 升序排序，与目标卡片端点的 rank 一致
-      items.sort((a, b) => a.slot - b.slot);
-      const subCount = items.length;
-
-      // 计算该组在中枢右侧的基准高度：融合入点高度均值与目标卡片端点高度
-      const avgLeftY =
-        items.reduce((sum, item) => sum + (sessionHubLeftAnchors[item.globalIdx]?.y ?? centerY), 0) / subCount;
-      const firstTargetAnchor = sessionAnchors[items[0].globalIdx];
-      const targetY = firstTargetAnchor && firstTargetAnchor.y > 0 ? firstTargetAnchor.y : avgLeftY;
-      // 向右侧目标卡片方向做 30% 平滑倾斜引导
-      const baseY = avgLeftY * 0.7 + targetY * 0.3;
-
-      items.forEach((item, localRank) => {
-        const rankOffset = (localRank - (subCount - 1) / 2) * PIN_GAP;
-        rightPins[item.globalIdx] = {
-          x: rightX,
-          y: baseY + rankOffset,
-        };
-      });
-    });
-
-    for (let i = 0; i < normalizedSessions.length; i += 1) {
       if (!rightPins[i]) {
-        const leftPin = sessionHubLeftAnchors[i];
-        rightPins[i] = { x: rightX, y: leftPin ? leftPin.y : centerY };
+        rightPins[i] = { x: rightX, y: centerY };
       }
     }
 
-    return rightPins;
-  }, [hubCenterBounds, normalizedSessions, sessionHubLeftAnchors, sessionAnchors, targetSlotMap]);
+    return { hubLeftAnchors: leftPins, sessionHubLeftAnchors: sessionLeftPins, hubRightAnchors: rightPins };
+  }, [
+    hubCenterBounds,
+    activeHostKeys,
+    normalizedSessions,
+    targetCards,
+    hostIndexMap,
+    targetSlotMap,
+    hostSlotMap,
+  ]);
 
   const activeHostIndices = useMemo(() => {
     const set = new Set<number>();
