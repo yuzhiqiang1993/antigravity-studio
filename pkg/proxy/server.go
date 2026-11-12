@@ -684,6 +684,23 @@ func (s *Server) findHostAccount(incomingToken string, clientSourceOpt ...string
 	return nil
 }
 
+// resolveDisplayHostEmail 仅用于中枢/日志观测展示：当关闭调度且请求携带宿主自行刷新的未知 Token 时，
+// 优先从 JWT 或宿主活跃邮箱探测当前正在使用的账号邮箱；绝不用于替换透传 Bearer Token 或绑定凭据账户。
+func (s *Server) resolveDisplayHostEmail(incomingToken string, clientSource string) string {
+	if jwtEmail := extractEmailFromJWT(incomingToken); jwtEmail != "" {
+		return jwtEmail
+	}
+	s.mu.RLock()
+	provider := s.hostActiveEmailProvider
+	s.mu.RUnlock()
+	if provider != nil && strings.TrimSpace(clientSource) != "" {
+		if email := strings.TrimSpace(provider(clientSource)); email != "" {
+			return email
+		}
+	}
+	return ""
+}
+
 // findHostOrActiveAccount 保留启用调度时的历史推断与默认主号回退。
 func (s *Server) findHostOrActiveAccount(incomingToken string, clientSourceOpt ...string) *model.AccountInfo {
 	if host := s.findHostAccount(incomingToken); host != nil {

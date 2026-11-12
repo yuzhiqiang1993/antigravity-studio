@@ -787,6 +787,11 @@ func TestOfficialDisabledHostCredentials(t *testing.T) {
 						if len(sessions) != 1 || sessions[0].AccountID != wantAccount || sessions[0].RoutingStrategy != "" || sessions[0].IsRelayed {
 							t.Fatalf("host attribution=%+v want account=%q", sessions, wantAccount)
 						}
+						if identity == "unknown token with current host" {
+							if sessions[0].HostAccountEmail != "backup@example.invalid" || sessions[0].DecisionReason != "Relay disabled; keep host account" {
+								t.Fatalf("unknown token host display attribution=%+v", sessions[0])
+							}
+						}
 					}
 					return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"models":{}}`)), Request: r}, nil
 				})

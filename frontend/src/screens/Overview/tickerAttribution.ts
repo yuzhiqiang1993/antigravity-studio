@@ -62,14 +62,29 @@ function capturedText(...values: unknown[]): string {
   return values.find((value): value is string => typeof value === 'string') ?? '';
 }
 
+function firstNonBlankText(...values: unknown[]): string {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim() !== '') return value;
+  }
+  return '';
+}
+
+function isRelayDisabledReason(rawReason: string): boolean {
+  return /^Relay disabled\b/i.test(rawReason.trim());
+}
+
 function nonnegative(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
-function strategyLabel(strategy: string, en: boolean): string {
-  return strategy.trim()
-    ? accountPoolStrategyLabel(strategy, undefined, en ? 'en-US' : 'zh-CN')
-    : en ? 'Strategy not recorded' : '策略未记录';
+function strategyLabel(strategy: string, en: boolean, rawReason = ''): string {
+  if (strategy.trim()) {
+    return accountPoolStrategyLabel(strategy, undefined, en ? 'en-US' : 'zh-CN');
+  }
+  if (isRelayDisabledReason(rawReason)) {
+    return en ? 'Direct' : '官方直连';
+  }
+  return en ? 'Strategy not recorded' : '策略未记录';
 }
 
 export function selectionReason(raw: string, target: string, en: boolean): string {
@@ -226,7 +241,12 @@ export function buildTickerAttributions(
     const displayModel = identityDisplayName(metadata) || session?.modelName || runtimeModel
       || log?.model_id || upstreamModel || requestedModel || (en ? 'Unknown model' : '未知模型');
     const rawProvider = capturedText(log?.provider_name, session?.providerName);
-    const rawAccount = capturedText(log?.routed_account_email, session?.accountEmailOrProvider);
+    const rawAccount = firstNonBlankText(
+      log?.routed_account_email,
+      session?.accountEmailOrProvider,
+      log?.host_account_email,
+      session?.hostAccountEmail,
+    );
     const accountKnown = rawAccount.trim() && rawAccount !== rawProvider
       && !/^(BYOK|官方账号|Official Account)$/i.test(rawAccount.trim());
     const account = mask(accountKnown ? rawAccount : (en ? 'Account unconfirmed' : '账号待确认'));
@@ -234,6 +254,7 @@ export function buildTickerAttributions(
     const official = log?.is_official_passthrough ?? session?.isOfficial ?? false;
     const target = official ? account : provider;
     const rawReason = capturedText(metadata.decision_reason, session?.decisionReason);
+    const relayDisabled = isRelayDisabledReason(rawReason);
     const strategy = capturedText(metadata.routing_strategy, log?.routing_strategy, session?.routingStrategy);
     const source = capturedText(log?.client_source, session?.clientSourceName,
       session?.sourceHost ? HOST_DISPLAY_NAME[session.sourceHost] : undefined);
@@ -257,12 +278,20 @@ export function buildTickerAttributions(
     const status = requestStatus(session, log, en);
     const outcome = outcomeReason(log, status, en);
     const serving = official
-      ? accountKnown ? (en ? `Account ${account}` : `账号 ${account}`) : (en ? 'Serving account not recorded' : '账号未记录')
+      ? accountKnown
+        ? (en ? `Account ${account}` : `账号 ${account}`)
+        : relayDisabled
+          ? (en ? 'Client direct passthrough' : '客户端凭据直连')
+          : (en ? 'Serving account not recorded' : '账号未记录')
       : provider ? (en ? `Provider ${provider}` : `服务商 ${provider}`) : (en ? 'Provider not recorded' : '服务商未记录');
     const reason = outcome
       ? `${outcome} · ${serving}`
       : official
-        ? accountKnown ? selectionReason(rawReason, target, en) : (en ? 'Serving account not recorded' : '尚未记录账号')
+        ? accountKnown
+          ? selectionReason(rawReason, target, en)
+          : relayDisabled
+            ? (en ? 'Relay disabled, passing through client credentials' : '未开启账号轮换，按客户端凭据直连')
+            : (en ? 'Serving account not recorded' : '尚未记录账号')
         : provider
           ? status.isPending
             ? (en ? `Calling via ${provider}` : `正在通过 ${provider} 发起请求`)
@@ -290,9 +319,9 @@ export function buildTickerAttributions(
       upstreamModel,
       responseModel,
       account,
-      hostAccount: mask(capturedText(log?.host_account_email, session?.hostAccountEmail)),
+      hostAccount: mask(firstNonBlankText(log?.host_account_email, session?.hostAccountEmail)),
       provider,
-      strategyLabel: mask(strategyLabel(strategy, en)),
+      strategyLabel: mask(strategyLabel(strategy, en, rawReason)),
       reason,
       reasonDetail: mask([
         rawReason && `${en ? 'Selection record' : '选号记录'}: ${rawReason}`,

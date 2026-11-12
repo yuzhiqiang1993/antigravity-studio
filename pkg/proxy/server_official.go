@@ -130,6 +130,8 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	if hostAccount != nil {
 		dCtx.HostAccountEmail = hostAccount.Profile.Email
 		dCtx.HostAccountID = hostAccount.ID
+	} else if relayDisabledForRequest {
+		dCtx.HostAccountEmail = s.resolveDisplayHostEmail(incomingToken, clientSource)
 	}
 	if !relayDisabledForRequest {
 		dCtx.ActiveHostIDs = s.resolveActiveHostIDs()
@@ -159,6 +161,7 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	if isAiChat {
 		if relayDisabledForRequest {
 			account = hostAccount
+			decisionReason = "Relay disabled; keep host account"
 		} else if s.accountPool != nil {
 			decision, err := s.accountPool.SelectAccountWithContext(r.Context(), dCtx)
 			routingDenied = errors.Is(err, pool.ErrRoutingDenied)
@@ -346,7 +349,11 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	if isAiChat && s.inFlightRegistry != nil {
 		reqID = s.inFlightRegistry.RegisterSession(r, sessionID, clientSource, accountEmail, modelID, isSubagent, true, accountID, attribution)
 		s.inFlightRegistry.SetContextWeights(reqID, contextWeights)
-		if badge := s.resolveQuotaBadgeText(accountID, accountEmail, modelID); badge != "" {
+		badgeEmail := accountEmail
+		if badgeEmail == "" {
+			badgeEmail = attribution.HostAccountEmail
+		}
+		if badge := s.resolveQuotaBadgeText(accountID, badgeEmail, modelID); badge != "" {
 			s.inFlightRegistry.SetQuotaBadge(reqID, badge)
 		}
 		s.inFlightRegistry.UpdatePhase(reqID, model.PhaseThinking, 0, 0)
@@ -519,7 +526,11 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 		attribution.IsRelayed = isRelayed
 		publishAttribution()
 		if accountChanged && isAiChat && s.inFlightRegistry != nil {
-			s.inFlightRegistry.SetQuotaBadge(reqID, s.resolveQuotaBadgeText(accountID, accountEmail, modelID))
+			badgeEmail := accountEmail
+			if badgeEmail == "" {
+				badgeEmail = attribution.HostAccountEmail
+			}
+			s.inFlightRegistry.SetQuotaBadge(reqID, s.resolveQuotaBadgeText(accountID, badgeEmail, modelID))
 		}
 	}
 
@@ -1035,8 +1046,8 @@ retryLoop:
 			ModelID:               loggedModelID,
 			ClientSource:          &clientSource,
 			IsOfficialPassthrough: true,
-			RoutedAccountID:       &accountID,
-			RoutedAccountEmail:    &accountEmail,
+			RoutedAccountID:       nonEmptyString(accountID),
+			RoutedAccountEmail:    nonEmptyString(accountEmail),
 			IsRelayed:             isRelayed,
 			ExtraMetadataJSON:     extraMetaJSON,
 			IsSubagent:            isSubagent,

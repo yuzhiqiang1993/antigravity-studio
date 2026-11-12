@@ -33,6 +33,7 @@ import { TopologyTickerBar } from '../TopologyTickerBar';
 import { resolveGatewayPort } from '../../../utils/gatewayPort';
 import { DEFAULT_ACCOUNT_POOL_STRATEGY } from '../../../utils/accountPoolStrategy';
 import { useAccountStore } from '../../../stores/useAccountStore';
+import { useModelStore } from '../../../stores/useModelStore';
 import { useReducedMotion, prefersReducedMotion } from '../../../hooks/useReducedMotion';
 
 export interface OverviewTopologySectionProps {
@@ -685,12 +686,16 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     idleAnchor,
   ]);
 
+  const relayEnabled = useModelStore((st) => st.config?.account_pool_relay_config?.enabled);
   const gatewayPort = resolveGatewayPort(summary?.proxy_port);
   const isGatewayRunning = summary?.is_running ?? true;
   const totalRequestsToday = summary?.today_requests ?? (summary?.total_requests ?? 0);
   const avgLatencyText = summary?.avg_latency || '--';
   const activeChannelsCount = summary?.active_reqs ?? normalizedSessions.length;
-  const routingStrategyName = summary?.strategy || DEFAULT_ACCOUNT_POOL_STRATEGY;
+  const routingStrategyName =
+    relayEnabled === false
+      ? s.accountsPoolDisabledStatus
+      : summary?.strategy || DEFAULT_ACCOUNT_POOL_STRATEGY;
 
   return (
     <div

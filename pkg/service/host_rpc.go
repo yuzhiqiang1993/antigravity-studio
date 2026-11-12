@@ -352,6 +352,27 @@ func (s *StudioService) IsCockpitPluginInstalled() bool {
 // 9. 全景驾驶舱与代理控制 (Overview Cockpit & Gateway Control)
 // =========================================================================
 
+func (s *StudioService) routingStrategySummaryName() string {
+	if s.configStore != nil && !s.configStore.Get().AccountPoolRelayConfig.Enabled {
+		return "调度已关闭"
+	}
+	if s.accountPool == nil {
+		return "故障转移"
+	}
+	switch s.accountPool.GetStrategy() {
+	case model.StrategyResetFirst:
+		return "重置优先"
+	case model.StrategyFailoverRelay:
+		return "故障转移"
+	case model.StrategyStickySession:
+		return "粘性会话"
+	case model.StrategyRoundRobin:
+		return "负载均衡"
+	default:
+		return "故障转移"
+	}
+}
+
 // GetOverviewData 聚合全景调度驾驶舱综合状态数据
 func (s *StudioService) GetOverviewData() (*model.OverviewData, error) {
 	port := s.gatewayPort()
@@ -369,19 +390,7 @@ func (s *StudioService) GetOverviewData() (*model.OverviewData, error) {
 	}
 
 	hosts := s.getHosts(false)
-
-	strategy := s.accountPool.GetStrategy()
-	strategyName := "故障转移"
-	switch strategy {
-	case model.StrategyResetFirst:
-		strategyName = "重置优先"
-	case model.StrategyFailoverRelay:
-		strategyName = "故障转移"
-	case model.StrategyStickySession:
-		strategyName = "粘性会话"
-	case model.StrategyRoundRobin:
-		strategyName = "负载均衡"
-	}
+	strategyName := s.routingStrategySummaryName()
 
 	// 仅返回实际在途请求。空列表时前端 1:1 展示原版「静息待命」待机卡片
 	var activeSessions []model.SessionItem
@@ -425,18 +434,7 @@ func (s *StudioService) GetSummary() map[string]any {
 		activeReqs = s.proxyServer.GetActiveRequestsCount()
 	}
 
-	strategy := s.accountPool.GetStrategy()
-	strategyName := "故障转移"
-	switch strategy {
-	case model.StrategyResetFirst:
-		strategyName = "重置优先"
-	case model.StrategyFailoverRelay:
-		strategyName = "故障转移"
-	case model.StrategyStickySession:
-		strategyName = "粘性会话"
-	case model.StrategyRoundRobin:
-		strategyName = "负载均衡"
-	}
+	strategyName := s.routingStrategySummaryName()
 
 	var accountCount int
 	var relayStatus relayPoolStatus

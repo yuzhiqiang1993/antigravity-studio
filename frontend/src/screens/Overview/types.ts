@@ -603,7 +603,9 @@ export function normalizeTopologySession(raw: any, startedAtMs: number): Topolog
     raw.account_name,
     raw.accountName,
     raw.host_detail,
-    raw.hostDetail
+    raw.hostDetail,
+    raw.host_account_email,
+    raw.hostAccountEmail
   );
   const quotaBadgeText = firstNonEmpty(raw.quota_badge_text, raw.quotaBadgeText, raw.quota_badge);
 
