@@ -91,7 +91,8 @@ func TestGenerationUsesGatewayTimeout(t *testing.T) {
 				} else {
 					req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 					body := []byte(`{"model":"custom","messages":[{"role":"user","content":"hi"}]}`)
-					status, _ = s.forwardBYOK(recorder, req, body, "custom", stream, "test", "", &source, &message, time.Now())
+					prepared := prepareBYOKRequest(s.configStore.Get(), body, "custom", ExtractSessionID(req, body), s.officialRuntimeModelIDs())
+					status, _ = s.forwardBYOK(recorder, req, body, "custom", stream, "test", "", &source, &message, time.Now(), prepared)
 				}
 				if calls != 1 || status != http.StatusOK || source != nil || !strings.Contains(recorder.Body.String(), "ok") {
 					t.Fatalf("forwarding: calls=%d status=%d source=%v body=%s", calls, status, source, recorder.Body.String())
