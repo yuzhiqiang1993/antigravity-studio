@@ -11,6 +11,7 @@ import type { SettingsSectionId } from './screens/Settings/components/SettingsSe
 import type { NavTab } from './types';
 import { useThemeStore } from './stores/useThemeStore';
 import { useOverviewStore } from './stores/useOverviewStore';
+import { useInFlightSessionStore } from './stores/useInFlightSessionStore';
 import { useAccountStore } from './stores/useAccountStore';
 import { useSessionStore } from './stores/useSessionStore';
 import { useModelStore } from './stores/useModelStore';
@@ -72,14 +73,14 @@ export default function App() {
   useEffect(() => {
     initTheme();
 
-    // Bind the MyGo 'topology_event' event channel（直接注入 Store，不触碰 App 局部渲染态）
+    // Bind the MyGo 'topology_event' event channel（直接注入独立流式 Store，不触碰 App 或 Overview 顶层渲染态）
     const cancelTopology = StudioEvents.onTopologyEvent((event) => {
-      useOverviewStore.getState().setLatestEvent(event);
+      useInFlightSessionStore.getState().setLatestEvent(event);
     });
 
     // 在途会话节点状态：后端代理注册表实时广播，驱动拓扑图真实在途渲染
     const cancelActiveSessions = StudioEvents.onActiveSessions((sessions) => {
-      if (Array.isArray(sessions)) useOverviewStore.getState().setActiveSessions(sessions as any);
+      if (Array.isArray(sessions)) useInFlightSessionStore.getState().setActiveSessions(sessions as any);
     });
     const cancelActivityLog = StudioEvents.onActivityLogAppended((log) => {
       useOverviewStore.getState().applyActivityLog(log);

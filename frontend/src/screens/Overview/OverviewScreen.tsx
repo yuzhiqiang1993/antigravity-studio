@@ -50,16 +50,12 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   const storeSummary = useOverviewStore((st) => st.summary);
   const storeHosts = useOverviewStore((st) => st.hosts);
   const storeRecentLogs = useOverviewStore((st) => st.recentLogs);
-  const storeLatestEvent = useOverviewStore((st) => st.latestEvent);
-  const storeActiveSessions = useOverviewStore((st) => st.activeSessions);
   const storeConfig = useModelStore((st) => st.config);
 
   const config = propConfig ?? storeConfig;
   const summary = propSummary ?? storeSummary;
   const hosts = propHosts ?? storeHosts;
   const recentLogs = propRecentLogs ?? storeRecentLogs;
-  const latestEvent = propLatestEvent ?? storeLatestEvent;
-  const activeSessions = propActiveSessions ?? storeActiveSessions;
   const { s } = useTranslation();
   const themeMode = useThemeStore((st) => st.themeMode);
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
@@ -324,10 +320,10 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
         {/* 核心调度拓扑大盘：左侧宿主接驳通道 + 中央网关中枢 + 右侧目标模型 + 底部调度信息 */}
         <OverviewTopologySection
           hosts={hosts}
-          activeSessions={activeSessions as any}
+          activeSessions={propActiveSessions as any}
           summary={summary}
           recentLogs={recentLogs}
-          latestEvent={latestEvent}
+          latestEvent={propLatestEvent}
           isDark={isDark}
           isPrivacy={isPrivacyMode}
           isTickerCollapsed={tickerCollapsed}

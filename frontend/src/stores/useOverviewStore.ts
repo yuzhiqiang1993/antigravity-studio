@@ -8,13 +8,15 @@ import type {
 } from '../types';
 import { StudioApi, requireHostStatuses } from '../ipc/bindings';
 import { resolveHostIntegrationState } from '../utils/hostIntegrationState';
+import {
+  activeSessionTracksEqual,
+  useInFlightSessionStore,
+} from './useInFlightSessionStore';
 
 const RECENT_LOG_LIMIT = 20;
 let recentLogsRequest = 0;
 // Both snapshot endpoints write hosts; only the latest-started request may commit them.
 let hostsRequest = 0;
-let sessionsRequest = 0;
-let sessionsVersion = 0;
 const hostProxyOperations = new Set<string>();
 
 function hostProxyKey(hostType: string): string {
@@ -36,80 +38,6 @@ function mergeRecentLogs(logs: ActivityLog[]): ActivityLog[] {
     .map((log) => [log.id, log])).values()]
     .sort((a, b) => b.timestamp - a.timestamp)
     .slice(0, RECENT_LOG_LIMIT);
-}
-
-function mapSessionToTrack(s: any): ActiveSessionTrack {
-  let phase: 'forward' | 'thinking' | 'streaming' | 'completed' = 'forward';
-  const fp = String(s.flow_phase || s.phase || '').toUpperCase();
-  if (fp === 'THINKING') phase = 'thinking';
-  else if (fp === 'STREAMING_BACK' || fp === 'STREAMING') phase = 'streaming';
-  else if (fp === 'COMPLETED' || fp === 'FINISHED') phase = 'completed';
-
-  let host: 'ide' | 'cursor' | 'vscode' | 'cli' | 'app' = 'app';
-  // `source_type` 是后端权威字段（source_host 在部分载荷里不存在）
-  const sh = String(s.source_host || s.source_type || s.client || '').toLowerCase();
-  // 展示名 "Antigravity App" 与历史值 "Antigravity 2.0" 都要归到 app
-  if (sh.includes('antigravity app') || sh.includes('antigravity 2.0') || sh === 'app' || sh === 'standalone_app') host = 'app';
-  else if (sh.includes('ide')) host = 'ide';
-  else if (sh.includes('cursor')) host = 'cursor';
-  else if (sh.includes('vscode') || sh.includes('vs code') || sh.includes('extension') || sh.includes('cockpit')) host = 'vscode';
-  else if (sh.includes('cli') || sh.includes('agy')) host = 'cli';
-
-  return {
-    ...s,
-    id: s.id || s.session_id || s.request_id || '',
-    sourceHost: host,
-    modelId: s.model_name || s.model_id || '',
-    accountEmail: s.account_email || s.account_name || '',
-    startTime: Date.now() - (s.elapsed_seconds || 0) * 1000,
-    tokens: s.tokens ?? s.token_count ?? 0,
-    speedTps: s.tokens_per_second || s.speed_tps || 0,
-    isRelayed: Boolean(s.is_relayed),
-    phase,
-    isSubagent: Boolean(s.is_subagent ?? s.isSubagent),
-    is_subagent: Boolean(s.is_subagent ?? s.isSubagent),
-  };
-}
-
-function activeSessionTracksEqual(a: ActiveSessionTrack[], b: ActiveSessionTrack[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    const x: any = a[i];
-    const y: any = b[i];
-    if (
-      x.id !== y.id ||
-      x.request_id !== y.request_id ||
-      x.session_id !== y.session_id ||
-      x.sourceHost !== y.sourceHost ||
-      x.modelId !== y.modelId ||
-      x.accountEmail !== y.accountEmail ||
-      x.account_id !== y.account_id ||
-      x.is_official !== y.is_official ||
-      x.isRelayed !== y.isRelayed ||
-      x.requested_model_id !== y.requested_model_id ||
-      x.runtime_model_id !== y.runtime_model_id ||
-      x.upstream_model_id !== y.upstream_model_id ||
-      x.response_model_id !== y.response_model_id ||
-      x.routing_strategy !== y.routing_strategy ||
-      x.decision_reason !== y.decision_reason ||
-      x.host_account_email !== y.host_account_email ||
-      x.provider_name !== y.provider_name ||
-      x.status_code !== y.status_code ||
-      x.scheduling_group !== y.scheduling_group ||
-      x.phase !== y.phase ||
-      x.flow_phase !== y.flow_phase ||
-      x.elapsed_seconds !== y.elapsed_seconds ||
-      x.tokens !== y.tokens ||
-      x.exit_alpha !== y.exit_alpha ||
-      x.is_retiring !== y.is_retiring ||
-      x.quota_badge_text !== y.quota_badge_text ||
-      x.isSubagent !== y.isSubagent
-    ) {
-      return false;
-    }
-  }
-  return true;
 }
 
 function hostsEqual(a: HostDetailedStatus[], b: HostDetailedStatus[]): boolean {
@@ -170,20 +98,23 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
 
   fetchOverviewData: async () => {
     const request = ++hostsRequest;
-    const sessionRequest = ++sessionsRequest;
-    const version = sessionsVersion;
+    const { request: sessionRequest, version } = useInFlightSessionStore.getState().beginOverviewRead();
     try {
       const data = await StudioApi.getOverviewData();
       if (!data) throw new Error('StudioService.GetOverviewData: no overview data returned');
       // Host-only reads stay independent; a newer session read or event invalidates this snapshot.
       const sessions = data.topology_sessions ?? data.active_sessions;
-      if (sessionRequest === sessionsRequest && version === sessionsVersion && Array.isArray(sessions)) {
-        const nextSessions = sessions.map(mapSessionToTrack);
-        set((state) =>
-          activeSessionTracksEqual(state.activeSessions, nextSessions)
-            ? state
-            : { activeSessions: nextSessions }
-        );
+      if (Array.isArray(sessions)) {
+        const nextSessions = useInFlightSessionStore
+          .getState()
+          .commitOverviewRead(sessionRequest, version, sessions);
+        if (nextSessions) {
+          set((state) =>
+            activeSessionTracksEqual(state.activeSessions, nextSessions)
+              ? state
+              : { activeSessions: nextSessions }
+          );
+        }
       }
       if (request !== hostsRequest) return;
       const hosts = requireHostStatuses(data.hosts, 'StudioService.GetOverviewData.hosts');
@@ -367,32 +298,22 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
 
   setLatestEvent: (event: any) => {
     if (!event) return;
-    if (Array.isArray(event)) {
-      sessionsVersion++;
-      const nextSessions = event.map(mapSessionToTrack);
-      set((state) =>
-        activeSessionTracksEqual(state.activeSessions, nextSessions)
-          ? state
-          : { activeSessions: nextSessions }
-      );
-    } else if (event.sessions && Array.isArray(event.sessions)) {
-      sessionsVersion++;
-      const nextSessions = event.sessions.map(mapSessionToTrack);
-      set((state) => ({
-        latestEvent: event,
-        activeSessions: activeSessionTracksEqual(state.activeSessions, nextSessions)
-          ? state.activeSessions
-          : nextSessions,
-      }));
-    } else {
-      set({ latestEvent: event });
-    }
+    useInFlightSessionStore.getState().setLatestEvent(event);
+    const { activeSessions: nextSessions, latestEvent: nextEvent } = useInFlightSessionStore.getState();
+    set((state) => {
+      const sessionsChanged = !activeSessionTracksEqual(state.activeSessions, nextSessions);
+      const eventChanged = state.latestEvent !== nextEvent;
+      if (!sessionsChanged && !eventChanged) return state;
+      return {
+        ...(eventChanged ? { latestEvent: nextEvent } : {}),
+        ...(sessionsChanged ? { activeSessions: nextSessions } : {}),
+      };
+    });
   },
 
   setActiveSessions: (activeSessions) => {
-    // Even a deduplicated/empty event must invalidate older RPC snapshots.
-    sessionsVersion++;
-    const nextSessions = (activeSessions ?? []).map(mapSessionToTrack);
+    useInFlightSessionStore.getState().setActiveSessions(activeSessions);
+    const nextSessions = useInFlightSessionStore.getState().activeSessions;
     set((state) =>
       activeSessionTracksEqual(state.activeSessions, nextSessions)
         ? state

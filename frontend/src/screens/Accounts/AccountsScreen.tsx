@@ -2,6 +2,7 @@ import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react'
 import { RefreshCw } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
+import type { QuotaRefreshState } from '../../mygo';
 import { StudioApi } from '../../ipc/bindings';
 import type { AccountExportFormat, AccountWakeProgress as BackendWakeProgress } from '../../ipc/bindings';
 import { notify } from '../../stores/useNotificationStore';
@@ -10,7 +11,7 @@ import { useModelStore } from '../../stores/useModelStore';
 import { useOverviewStore } from '../../stores/useOverviewStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useAccountViewStore } from '../../stores/useAccountViewStore';
-import { useTranslation } from '../../i18n';
+import { useTranslation, type I18nDictionary } from '../../i18n';
 import { AccountsTopBar } from './AccountsTopBar';
 import { AccountPoolDashboard } from './AccountPoolDashboard';
 import { AccountCard } from './AccountCard';
@@ -39,7 +40,13 @@ import { TierFilterChips, type TierFilterOption } from './TierFilterChips';
 import { useCoalescedGridOrder, useFlipGridAnimation } from '../../hooks/useFlipGridAnimation';
 import { useAccountsTransition } from './useAccountsTransition';
 import { useQuotaResetClock } from '../../hooks/useQuotaResetClock';
-import { accountSessionSignature, collectAccountModelActivity, collectActiveAccountRelays, resolveAccountHostEmails } from './accountActivity';
+import {
+  accountSessionSignature,
+  collectAccountModelActivity,
+  collectActiveAccountRelays,
+  resolveAccountHostEmails,
+  type AccountRuntimeSession,
+} from './accountActivity';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { DEFAULT_ACCOUNT_POOL_STRATEGY, accountPoolStrategyLabel } from '../../utils/accountPoolStrategy';
 import {
@@ -66,6 +73,182 @@ const QuotaRefreshConfigDialog = React.lazy(() => import('./dialogs/QuotaRefresh
 const ClaudeScreeningDialog = React.lazy(() => import('./dialogs/ClaudeScreeningDialog').then(m => ({ default: m.ClaudeScreeningDialog })));
 import type { ClaudeScreeningProgress } from '../../ipc/bindings';
 import { StudioEvents } from '../../ipc/events';
+
+const EMPTY_RELAY_BY_GROUP: NonNullable<AccountCardState['relayByGroup']> = {};
+const EMPTY_RELAY_MAP = new Map<string, NonNullable<AccountCardState['relayByGroup']>>();
+const EMPTY_SESSIONS: AccountRuntimeSession[] = [];
+
+interface AccountCardHandlers {
+  onSetActive: (acc: AccountInfo) => void;
+  onRefresh: (accountId: string) => void;
+  onCopyToken: (acc: AccountInfo) => void;
+  onDelete: (acc: AccountInfo) => void;
+  onTogglePin: (accountId: string) => void;
+  onCopyEmail: (acc: AccountInfo) => void;
+  onConfigureProxy: (acc: AccountInfo) => void;
+  onWake: (accountId: string) => void;
+  onManageTags: (acc: AccountInfo) => void;
+  onScreenClaude: (accountId: string) => void;
+  onNavigateToSession: (sessionId: string) => void;
+  onDebugAPI: (acc: AccountInfo) => void;
+  onOpenAnomaly: (acc: AccountInfo) => void;
+}
+
+interface AccountCardItemProps {
+  acc: AccountInfo;
+  snap: AccountQuotaSnapshot | null;
+  isSingleRefreshing: boolean;
+  quotaRefreshState: QuotaRefreshState | undefined;
+  quotaRefreshFailed: boolean;
+  availabilityNowSeconds: number;
+  isPrivacyMode: boolean;
+  isIdeActive: boolean;
+  isAppCliActive: boolean;
+  isAppActive: boolean;
+  isSwitching: boolean;
+  switchFeedback: AccountOperationFeedback | null;
+  relayByGroup: NonNullable<AccountCardState['relayByGroup']>;
+  rawAccountSessions: AccountRuntimeSession[];
+  isInPool: boolean;
+  isActivelyServing: boolean;
+  servingModelFamily: string;
+  isGeminiActive: boolean;
+  isArgonActive: boolean;
+  isClaudeActive: boolean;
+  isDebugMode: boolean;
+  modelTab: AccountModelTab;
+  isDark: boolean;
+  isCompactMode: boolean;
+  hasNavigateToSession: boolean;
+  handlers: AccountCardHandlers;
+  s: I18nDictionary;
+}
+
+const AccountCardItem = React.memo<AccountCardItemProps>(({
+  acc,
+  snap,
+  isSingleRefreshing,
+  quotaRefreshState,
+  quotaRefreshFailed,
+  availabilityNowSeconds,
+  isPrivacyMode,
+  isIdeActive,
+  isAppCliActive,
+  isAppActive,
+  isSwitching,
+  switchFeedback,
+  relayByGroup,
+  rawAccountSessions,
+  isInPool,
+  isActivelyServing,
+  servingModelFamily,
+  isGeminiActive,
+  isArgonActive,
+  isClaudeActive,
+  isDebugMode,
+  modelTab,
+  isDark,
+  isCompactMode,
+  hasNavigateToSession,
+  handlers,
+  s,
+}) => {
+  const cardUiModel = useMemo(() => toUiModel(acc), [acc]);
+  const anomaly = useMemo(
+    () => resolveAccountAnomaly(cardUiModel, snap, s),
+    [cardUiModel, snap, s]
+  );
+  const accSessions = useMemo(() => {
+    if (rawAccountSessions.length === 0) return EMPTY_SESSIONS;
+    const filtered = rawAccountSessions.filter((session) =>
+      modelTab === 'CLAUDE'
+        ? runtimeSchedulingGroup(session) === 'claude'
+        : runtimeSchedulingGroup(session) !== 'claude'
+    );
+    return filtered.length === 0 ? EMPTY_SESSIONS : filtered;
+  }, [rawAccountSessions, modelTab]);
+
+  const cardState = useMemo<AccountCardState>(() => ({
+    isRefreshing: isSingleRefreshing,
+    quotaRefreshState,
+    quotaRefreshFailed,
+    availabilityNowSeconds,
+    isPrivacyMode,
+    isIdeActive,
+    isAppCliActive,
+    isAppActive,
+    isSwitching,
+    switchFeedback,
+    relayByGroup,
+    activeSessions: accSessions,
+    isInPool,
+    isActivelyServing,
+    servingModelFamily,
+    isGeminiActive,
+    isArgonActive,
+    isClaudeActive,
+    isPinned: acc.is_pinned,
+    isDebugMode,
+    modelTab,
+  }), [
+    isSingleRefreshing,
+    quotaRefreshState,
+    quotaRefreshFailed,
+    availabilityNowSeconds,
+    isPrivacyMode,
+    isIdeActive,
+    isAppCliActive,
+    isAppActive,
+    isSwitching,
+    switchFeedback,
+    relayByGroup,
+    accSessions,
+    isInPool,
+    isActivelyServing,
+    servingModelFamily,
+    isGeminiActive,
+    isArgonActive,
+    isClaudeActive,
+    acc.is_pinned,
+    isDebugMode,
+    modelTab,
+  ]);
+
+  const cardActions = useMemo<AccountCardActions>(() => ({
+    onSetActive: () => handlers.onSetActive(acc),
+    onRefresh: () => handlers.onRefresh(acc.id),
+    onCopyToken: () => handlers.onCopyToken(acc),
+    onDelete: () => handlers.onDelete(acc),
+    onTogglePin: () => handlers.onTogglePin(acc.id),
+    onCopyEmail: () => handlers.onCopyEmail(acc),
+    onConfigureProxy: () => handlers.onConfigureProxy(acc),
+    onWake: () => handlers.onWake(acc.id),
+    onManageTags: () => handlers.onManageTags(acc),
+    onScreenClaude: () => handlers.onScreenClaude(acc.id),
+    onNavigateToSession: hasNavigateToSession ? handlers.onNavigateToSession : null,
+    onDebugAPI: isDebugMode ? () => handlers.onDebugAPI(acc) : null,
+  }), [acc, handlers, isDebugMode, hasNavigateToSession]);
+
+  const onOpenAnomaly = useMemo(
+    () => () => handlers.onOpenAnomaly(acc),
+    [acc, handlers]
+  );
+
+  return (
+    <div data-flip-id={acc.id} className="flex w-full flex-col">
+      <AccountCard
+        account={cardUiModel}
+        quotaSnapshot={snap}
+        state={cardState}
+        actions={cardActions}
+        anomaly={anomaly}
+        onOpenAnomaly={onOpenAnomaly}
+        isDark={isDark}
+        isCompact={isCompactMode}
+      />
+    </div>
+  );
+});
 
 export interface AccountsScreenProps {
   accounts?: AccountInfo[];
@@ -470,6 +653,71 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     [accounts, activeRelayAssignments, accountActivity, modelTab]
   );
 
+  const relayByGroupByAccountId = useMemo(() => {
+    if (activeTabRelays.length === 0) return EMPTY_RELAY_MAP;
+    const emailById = new Map<string, string>();
+    for (const account of accounts) {
+      emailById.set(account.id, account.profile?.email || String(account.id));
+    }
+    const groups = ['gemini', 'gemini-argon', 'claude'] as const;
+    const relaysByGroup = {
+      gemini: activeTabRelays.filter((assignment) => runtimeSchedulingGroup(assignment) === 'gemini'),
+      'gemini-argon': activeTabRelays.filter((assignment) => runtimeSchedulingGroup(assignment) === 'gemini-argon'),
+      claude: activeTabRelays.filter((assignment) => runtimeSchedulingGroup(assignment) === 'claude'),
+    };
+    const involvedIds = new Set<string>();
+    for (const assignment of activeTabRelays) {
+      const sid = String(assignment.serving_account_id || assignment.servingAccountId || '');
+      const hid = String(assignment.host_account_id || assignment.hostAccountId || '');
+      if (sid) involvedIds.add(sid);
+      if (hid) involvedIds.add(hid);
+    }
+    const map = new Map<string, NonNullable<AccountCardState['relayByGroup']>>();
+    for (const acc of accounts) {
+      if (!involvedIds.has(acc.id)) continue;
+      const accEmail = (acc.profile?.email || '').trim().toLowerCase();
+      const matchesHostEmail = (email: string) => Boolean(accEmail && accEmail === email);
+      const isIdeActive = matchesHostEmail(resolvedHostEmails.ide);
+      const isAppCliActive = [
+        resolvedHostEmails.app,
+        resolvedHostEmails.cli,
+        resolvedHostEmails.vscode,
+        resolvedHostEmails.app_cli,
+      ].some(matchesHostEmail);
+      const isHostAccount = isIdeActive || isAppCliActive;
+
+      const relayByGroup: NonNullable<AccountCardState['relayByGroup']> = {};
+      for (const group of groups) {
+        const groupRelays = relaysByGroup[group];
+        const targetRelay = isHostAccount
+          ? groupRelays.find((assignment) => (assignment.host_account_id || assignment.hostAccountId) === acc.id)
+          : undefined;
+        const status: NonNullable<AccountCardState['relayByGroup']>[typeof group] = {
+          isServing: groupRelays.some((assignment) => (assignment.serving_account_id || assignment.servingAccountId) === acc.id),
+          servingStrategies: groupRelays
+            .filter((assignment) => (assignment.serving_account_id || assignment.servingAccountId) === acc.id)
+            .map((assignment) => assignment.routing_strategy as AccountPoolRelayStrategy),
+        };
+        if (targetRelay) {
+          const servingId = String(targetRelay.serving_account_id || targetRelay.servingAccountId || '');
+          const servingEmail = emailById.get(servingId) || servingId;
+          const keys = relaySuspensionMessageKeys(
+            String(targetRelay.suspended_reason || targetRelay.suspendedReason || ''),
+            String(targetRelay.routing_strategy || '')
+          );
+          status.suspendedBadgeLabel = t(keys.label);
+          status.suspendedTooltip = t(keys.tooltip, {
+            threshold: relayConfig.candidate_min_percent,
+            servingEmail: isPrivacyMode ? maskEmail(servingEmail) : servingEmail,
+          });
+        }
+        relayByGroup[group] = status;
+      }
+      map.set(acc.id, relayByGroup);
+    }
+    return map;
+  }, [activeTabRelays, accounts, resolvedHostEmails, relayConfig.candidate_min_percent, isPrivacyMode, t]);
+
   // 过滤与排序后的展示列表；边界时钟只负责使 memo 失效，评分使用重算时的当前时间。
   const displayAccounts = useMemo(() => {
     // 与卡片共用四宿主身份；全部清空时不能把默认主号重新当成运行中的宿主。
@@ -768,6 +1016,68 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     return null;
   }, [resolvedHostEmails, accounts]);
 
+  const handlersRef = useRef<AccountCardHandlers>({} as AccountCardHandlers);
+  handlersRef.current = {
+    onSetActive: (acc) => {
+      setAccountToSwitch(acc);
+      setShowSwitchModal(true);
+    },
+    onRefresh: handleRefreshSingleAccount,
+    onCopyToken: async (acc) => {
+      try {
+        const token = await StudioApi.getAccountToken(acc.id);
+        await copyTextToClipboard(token, t('accountsExportCopiedNotice', { count: 1 }));
+      } catch (error) {
+        notify.error(t('accountsExportCopyFailedNotice', { error: configSaveErrorMessage(error) }));
+      }
+    },
+    onDelete: handleDeleteAccount,
+    onTogglePin: handleTogglePin,
+    onCopyEmail: (acc) => {
+      const email = acc.profile?.email || acc.id;
+      copyTextToClipboard(email, '已复制邮箱地址');
+    },
+    onConfigureProxy: (acc) => {
+      setAccountForProxy(acc);
+      setShowProxyModal(true);
+    },
+    onWake: (accountId) => {
+      setWakeAccountId(accountId);
+      setShowWakeModal(true);
+    },
+    onManageTags: (acc) => {
+      setAccountForTags(acc);
+      setShowTagsModal(true);
+    },
+    onScreenClaude: (accountId) => {
+      setClaudeScreeningAccountId(accountId);
+      setShowClaudeScreeningModal(true);
+    },
+    onNavigateToSession: (sessionId) => onNavigateToSession?.(sessionId),
+    onDebugAPI: (acc) => setDebugAccount({ id: acc.id, email: acc.profile?.email || acc.id }),
+    onOpenAnomaly: (acc) => {
+      setAccountForAnomaly(acc);
+      setShowAnomalyModal(true);
+    },
+  };
+
+  const stableHandlers = useMemo<AccountCardHandlers>(() => ({
+    onSetActive: (acc) => handlersRef.current.onSetActive(acc),
+    onRefresh: (id) => handlersRef.current.onRefresh(id),
+    onCopyToken: (acc) => handlersRef.current.onCopyToken(acc),
+    onDelete: (acc) => handlersRef.current.onDelete(acc),
+    onTogglePin: (id) => handlersRef.current.onTogglePin(id),
+    onCopyEmail: (acc) => handlersRef.current.onCopyEmail(acc),
+    onConfigureProxy: (acc) => handlersRef.current.onConfigureProxy(acc),
+    onWake: (id) => handlersRef.current.onWake(id),
+    onManageTags: (acc) => handlersRef.current.onManageTags(acc),
+    onScreenClaude: (id) => handlersRef.current.onScreenClaude(id),
+    onNavigateToSession: (sid) => handlersRef.current.onNavigateToSession(sid),
+    onDebugAPI: (acc) => handlersRef.current.onDebugAPI(acc),
+    onOpenAnomaly: (acc) => handlersRef.current.onOpenAnomaly(acc),
+  }), []);
+  const hasNavigateToSession = Boolean(onNavigateToSession);
+
   return (
     <div className="flex flex-col h-full overflow-hidden bg-transparent select-none">
       {/* 顶部吸顶区域（Header + 一体化 TopBar）：绝对固定在顶部，支持拖拽与双击最大化，滚动时纹丝不动 */}
@@ -918,10 +1228,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           {renderedAccounts.map((acc) => {
             const snap = quotas[acc.id] || null;
             const isSingleRefreshing = quotaRefreshStates[acc.id]?.isRefreshing ?? refreshingAccountIds.has(acc.id);
-
-            const cardUiModel = toUiModel(acc);
-            const anomaly = resolveAccountAnomaly(cardUiModel, snap, s);
-
             const accEmail = (acc.profile?.email || '').trim().toLowerCase();
             const matchesHostEmail = (email: string) => Boolean(accEmail && accEmail === email);
             const isIdeActive = matchesHostEmail(resolvedHostEmails.ide);
@@ -934,130 +1240,42 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
             const isArgonActive = activity?.argon ?? false;
             const isClaudeActive = activity?.claude ?? false;
             const isActivelyServing = modelTab === 'GEMINI' ? isGeminiActive || isArgonActive : isClaudeActive;
-            const accSessions = (activity?.sessions ?? []).filter((session) =>
-              modelTab === 'CLAUDE' ? runtimeSchedulingGroup(session) === 'claude' : runtimeSchedulingGroup(session) !== 'claude');
             const servingModelFamily = modelTab === 'GEMINI' && isArgonActive && !isGeminiActive ? 'gemini-argon' : targetFamily;
-
-
             const isInPool = isAccountPoolMember(acc, snap ?? undefined, excludedAccountSet);
-            const isHostAccount = isIdeActive || isAppCliActive;
-            const relayByGroup: AccountCardState['relayByGroup'] = {};
-            for (const group of ['gemini', 'gemini-argon', 'claude'] as const) {
-              const groupRelays = activeTabRelays.filter((assignment) => runtimeSchedulingGroup(assignment) === group);
-              const targetRelay = isHostAccount ? groupRelays.find((assignment) =>
-                (assignment.host_account_id || assignment.hostAccountId) === acc.id
-              ) : undefined;
-              const status: NonNullable<AccountCardState['relayByGroup']>[typeof group] = {
-                isServing: groupRelays.some((assignment) =>
-                  (assignment.serving_account_id || assignment.servingAccountId) === acc.id),
-                servingStrategies: groupRelays.filter((assignment) =>
-                  (assignment.serving_account_id || assignment.servingAccountId) === acc.id)
-                  .map((assignment) => assignment.routing_strategy as AccountPoolRelayStrategy),
-              };
-              if (targetRelay) {
-                const servingId = targetRelay.serving_account_id || targetRelay.servingAccountId;
-                const servingAccount = accounts.find((account) => account.id === servingId);
-                const servingEmail = servingAccount?.profile?.email || String(servingId);
-                const keys = relaySuspensionMessageKeys(
-                  String(targetRelay.suspended_reason || targetRelay.suspendedReason || ''), String(targetRelay.routing_strategy || '')
-                );
-                status.suspendedBadgeLabel = t(keys.label);
-                status.suspendedTooltip = t(keys.tooltip, {
-                  threshold: relayConfig.candidate_min_percent,
-                  servingEmail: isPrivacyMode ? maskEmail(servingEmail) : servingEmail,
-                });
-              }
-              relayByGroup[group] = status;
-            }
-
-            const cardState: AccountCardState = {
-              isRefreshing: isSingleRefreshing,
-              quotaRefreshState: quotaRefreshStates[acc.id],
-              quotaRefreshFailed: quotaRefreshFailures[acc.id] !== undefined &&
-                (!snap || snap.fetchedAt <= quotaRefreshFailures[acc.id]),
-              availabilityNowSeconds,
-              isPrivacyMode,
-              isIdeActive,
-              isAppCliActive,
-              isAppActive,
-              isSwitching: switchingAccountId === acc.id,
-              switchFeedback: switchFeedbackByAccountId[acc.id] ?? null,
-              relayByGroup,
-              activeSessions: accSessions,
-              isInPool,
-              isActivelyServing,
-              servingModelFamily,
-              isGeminiActive,
-              isArgonActive,
-              isClaudeActive,
-              isPinned: acc.is_pinned,
-              isDebugMode,
-              modelTab,
-            };
-
-            const cardActions: AccountCardActions = {
-              // 1:1 对齐 CMP：点击卡片切号/设为主号按钮唤起切号弹窗
-              onSetActive: () => {
-                setAccountToSwitch(acc);
-                setShowSwitchModal(true);
-              },
-              onRefresh: () => handleRefreshSingleAccount(acc.id),
-              onCopyToken: async () => {
-                try {
-                  const token = await StudioApi.getAccountToken(acc.id);
-                  await copyTextToClipboard(token, t('accountsExportCopiedNotice', { count: 1 }));
-                } catch (error) {
-                  notify.error(t('accountsExportCopyFailedNotice', { error: configSaveErrorMessage(error) }));
-                }
-              },
-              onDelete: () => handleDeleteAccount(acc),
-              onTogglePin: () => handleTogglePin(acc.id),
-              onCopyEmail: () => {
-                const email = acc.profile?.email || acc.id;
-                copyTextToClipboard(email, '已复制邮箱地址');
-              },
-              onConfigureProxy: () => {
-                setAccountForProxy(acc);
-                setShowProxyModal(true);
-              },
-              onWake: () => {
-                setWakeAccountId(acc.id);
-                setShowWakeModal(true);
-              },
-              onManageTags: () => {
-                setAccountForTags(acc);
-                setShowTagsModal(true);
-              },
-              onScreenClaude: () => {
-                setClaudeScreeningAccountId(acc.id);
-                setShowClaudeScreeningModal(true);
-              },
-              onNavigateToSession: onNavigateToSession ?? null,
-              onDebugAPI: isDebugMode
-                ? () => setDebugAccount({ id: acc.id, email: acc.profile?.email || acc.id })
-                : null,
-            };
+            const quotaRefreshFailed = quotaRefreshFailures[acc.id] !== undefined &&
+              (!snap || snap.fetchedAt <= quotaRefreshFailures[acc.id]);
 
             return (
-              <div
+              <AccountCardItem
                 key={acc.id}
-                data-flip-id={acc.id}
-                className="flex w-full flex-col"
-              >
-                <AccountCard
-                  account={cardUiModel}
-                  quotaSnapshot={snap}
-                  state={cardState}
-                  actions={cardActions}
-                  anomaly={anomaly}
-                  onOpenAnomaly={() => {
-                    setAccountForAnomaly(acc);
-                    setShowAnomalyModal(true);
-                  }}
-                  isDark={isDark}
-                  isCompact={isCompactMode}
-                />
-              </div>
+                acc={acc}
+                snap={snap}
+                isSingleRefreshing={isSingleRefreshing}
+                quotaRefreshState={quotaRefreshStates[acc.id]}
+                quotaRefreshFailed={quotaRefreshFailed}
+                availabilityNowSeconds={availabilityNowSeconds}
+                isPrivacyMode={isPrivacyMode}
+                isIdeActive={isIdeActive}
+                isAppCliActive={isAppCliActive}
+                isAppActive={isAppActive}
+                isSwitching={switchingAccountId === acc.id}
+                switchFeedback={switchFeedbackByAccountId[acc.id] ?? null}
+                relayByGroup={relayByGroupByAccountId.get(acc.id) ?? EMPTY_RELAY_BY_GROUP}
+                rawAccountSessions={activity?.sessions ?? EMPTY_SESSIONS}
+                isInPool={isInPool}
+                isActivelyServing={isActivelyServing}
+                servingModelFamily={servingModelFamily}
+                isGeminiActive={isGeminiActive}
+                isArgonActive={isArgonActive}
+                isClaudeActive={isClaudeActive}
+                isDebugMode={isDebugMode}
+                modelTab={modelTab}
+                isDark={isDark}
+                isCompactMode={isCompactMode}
+                hasNavigateToSession={hasNavigateToSession}
+                handlers={stableHandlers}
+                s={s}
+              />
             );
           })}
         </div>
