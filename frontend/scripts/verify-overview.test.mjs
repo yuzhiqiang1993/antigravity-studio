@@ -534,7 +534,7 @@ test('dispatch table defaults to at most 20 items and keeps dedicated collapse c
   assert.equal((tablePart.match(/dispatch-table-row/g) || []).length, 20);
 });
 
-test('target dispatch cards render three non-overlapping rows with full route, quota, and streaming telemetry', () => {
+test('target dispatch cards render three non-overlapping rows with route, quota, and elapsed time', () => {
   const html = renderToStaticMarkup(React.createElement(SessionCompactColumn, {
     isDark: false,
     isPrivacy: true,
@@ -596,16 +596,14 @@ test('target dispatch cards render three non-overlapping rows with full route, q
     ],
   }));
 
-  // 第 1 行：脱敏账号 + 子代理徽标 + 阶段状态；第 2 行：客户端 · 模型 + 官方额度；第 3 行：耗时 · tok/s · tokens + Ctx
+  // 第 1 行：脱敏账号 + 子代理徽标 + 阶段状态；第 2 行：客户端 · 模型；第 3 行：已用时间 + 官方额度（不展示瞬态流式上下文/速率/token）
   assert.match(html, /res\*\*\*@example\.com/);
   assert.match(html, /子代理/);
   assert.match(html, /正在回传回复/);
   assert.match(html, /VS Code · gemini-3\.8-flash-high/);
   assert.match(html, /5h 88\.42%/);
   assert.match(html, /23\.00s/);
-  assert.match(html, /68 tok\/s/);
-  assert.match(html, /1615 tokens/);
-  assert.match(html, /Ctx 127\.7k/);
+  assert.doesNotMatch(html, /tok\/s|1615 tokens|Ctx /);
 
   // BYOK 卡片不显示额度徽标，保留耗时与等待态
   assert.match(html, /OpenRouter/);
