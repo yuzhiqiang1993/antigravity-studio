@@ -8,6 +8,7 @@ import { SessionCleanupRuleDialog } from './dialogs/SessionCleanupRuleDialog';
 import { useTranslation } from '../../i18n';
 import { usePageVisibility } from '../../hooks/usePageVisibility';
 import { useSessionStore } from '../../stores/useSessionStore';
+import { useModelStore } from '../../stores/useModelStore';
 import { notify } from '../../stores/useNotificationStore';
 import { StudioApi } from '../../ipc/bindings';
 import {
@@ -45,8 +46,10 @@ export const SessionScreen: React.FC = () => {
   const lastFinishedAt = useSessionStore((state) => state.lastFinishedAt);
   const loadSessions = useSessionStore((state) => state.fetchSessions);
   const loadSessionsAfterMutation = useSessionStore((state) => state.fetchSessionsAfterMutation);
+  const pendingSearchQuery = useSessionStore((state) => state.searchQuery);
   const isPageVisible = usePageVisibility();
-  const [configLoaded, setConfigLoaded] = useState(false);
+  const sessionAutoRefreshSeconds = useModelStore((state) => state.config?.session_auto_refresh_seconds);
+  const configLoaded = sessionAutoRefreshSeconds !== undefined || Boolean(useModelStore.getState().config);
 
   const [uiState, setUiState] = useState<SessionUiState>(() => updateWithSessions({
     sessions: [],
@@ -71,7 +74,7 @@ export const SessionScreen: React.FC = () => {
     titleSuggestionErrors: {},
     availableWorkspaces: [],
     isSelectionMode: false,
-    autoRefreshIntervalSeconds: 60,
+    autoRefreshIntervalSeconds: typeof sessionAutoRefreshSeconds === 'number' && sessionAutoRefreshSeconds >= 0 ? sessionAutoRefreshSeconds : 60,
   }, isPageVisible ? mapSessionItems(sessions) : [], uncategorizedLabel));
 
   const isRefreshing = loading || lastFinishedAt === null;
@@ -80,6 +83,33 @@ export const SessionScreen: React.FC = () => {
   const [renameTargetSession, setRenameTargetSession] = useState<SessionSummary | null>(null);
   const [moveTargetSessions, setMoveTargetSessions] = useState<SessionSummary[] | null>(null);
   const [showCleanupRuleDialog, setShowCleanupRuleDialog] = useState(false);
+
+  // 消费从账号页卡片跳转带来的检索关键字
+  useEffect(() => {
+    if (pendingSearchQuery && pendingSearchQuery.trim()) {
+      setUiState((prev) =>
+        updateFilter(
+          prev,
+          { ...prev.currentFilter, query: pendingSearchQuery.trim() },
+          prev.activeSourceTab,
+          false,
+          uncategorizedLabel
+        )
+      );
+      useSessionStore.getState().setSearchQuery('');
+    }
+  }, [pendingSearchQuery, uncategorizedLabel]);
+
+  // 同步全局 store 中的自动刷新周期
+  useEffect(() => {
+    if (typeof sessionAutoRefreshSeconds === 'number' && sessionAutoRefreshSeconds >= 0) {
+      setUiState((prev) =>
+        prev.autoRefreshIntervalSeconds === sessionAutoRefreshSeconds
+          ? prev
+          : { ...prev, autoRefreshIntervalSeconds: sessionAutoRefreshSeconds }
+      );
+    }
+  }, [sessionAutoRefreshSeconds]);
 
   // 原始列表留在 store 跨切页复用；隐藏时仅释放页面派生数据，恢复不触发请求。
   useEffect(() => {
@@ -103,21 +133,6 @@ export const SessionScreen: React.FC = () => {
       return { ...updated, selectedSessionIds: new Set([...prev.selectedSessionIds].filter((id) => existingIds.has(id))) };
     });
   }, [sessions, isPageVisible, renameTargetSession, moveTargetSessions, showCleanupRuleDialog, uncategorizedLabel, loading, lastFinishedAt, sessionsError, sourceDetectionIncomplete]);
-
-  useEffect(() => {
-    let cancelled = false;
-    StudioApi.getConfig()
-      .then((cfg) => {
-        if (cancelled) return;
-        const seconds = cfg?.session_auto_refresh_seconds;
-        if (typeof seconds === 'number' && seconds >= 0) {
-          setUiState((prev) => ({ ...prev, autoRefreshIntervalSeconds: seconds }));
-        }
-      })
-      .catch(() => {})
-      .finally(() => { if (!cancelled) setConfigLoaded(true); });
-    return () => { cancelled = true; };
-  }, []);
 
   // 等配置就绪后再调度，避免切页时默认周期覆盖“关闭”或更长的已保存周期。
   // 手动刷新也更新完成时间并重排定时器；在途期间不计时，成功/失败结束后再等待一周期。

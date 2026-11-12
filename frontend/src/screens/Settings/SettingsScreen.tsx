@@ -109,8 +109,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   }, []);
 
   useEffect(() => {
-    if (localConfig) void inspectOutbound(readOutboundProxy(localConfig));
-  }, [localConfig, inspectOutbound]);
+    if (activeTab === "network" && localConfig) {
+      void inspectOutbound(readOutboundProxy(localConfig));
+    }
+  }, [activeTab, localConfig, inspectOutbound]);
 
   const developerMode = Boolean(localConfig?.developer_mode);
   const sections = visibleSections(developerMode);
@@ -130,8 +132,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         () => StudioApi.saveConfig(next),
         () => {
           setLocalConfig(next);
+          useModelStore.getState().applyConfig(next);
           notify.success("配置已保存");
-          onRefresh();
         },
         (error) => {
           // 常规分区会先预览动效开关，失败时恢复已保存值。
@@ -142,7 +144,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         },
       );
     },
-    [localConfig, onRefresh]
+    [localConfig]
   );
 
   const handleRestartProxy = async () => {
