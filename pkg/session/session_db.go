@@ -42,12 +42,80 @@ const maxSessionDBTokensCacheSize = 256
 //   - `trajectory_metadata_blob` 保存工作区 URI；
 //   - `steps` 表按 `step_type = 14` 统计真实交互步数。
 
-// ReadSessionDBWorkspace 从会话级 sqlite 的 trajectory_metadata_blob 提取工作区路径。
-func ReadSessionDBWorkspace(dbFile string) string {
-	blob, ok := readSessionDBBlob(dbFile)
-	if !ok {
-		return ""
+// SessionDBMetadata 单次连接聚合读取的会话数据库元数据。
+type SessionDBMetadata struct {
+	StepCount  int
+	Workspace  string
+	TokenStats SessionDBTokenStats
+}
+
+// ReadSessionDBMetadata 使用单个只读数据库连接按需聚合读取步数、工作区与 Token 统计，
+// 避免在目录扫描时对同一物理 .db 文件多次 open/close。
+func ReadSessionDBMetadata(dbFile string, needStepCount, needWorkspace, needTokens bool) SessionDBMetadata {
+	var result SessionDBMetadata
+	if !needStepCount && !needWorkspace && !needTokens {
+		return result
 	}
+
+	ConversationFilesMu.RLock()
+	defer ConversationFilesMu.RUnlock()
+
+	if !sessionFileExists(dbFile) {
+		return result
+	}
+
+	var sig int64
+	var hasSig bool
+	if needTokens {
+		sig, hasSig = sessionDBFileSignature(dbFile)
+		if hasSig {
+			sessionDBTokensMu.Lock()
+			if cached, hit := sessionDBTokensCache[dbFile]; hit && cached.sig == sig {
+				result.TokenStats = SessionDBTokenStats{
+					TotalTokens:   cached.tokens,
+					ContextTokens: cached.contextTokens,
+					LastModelID:   cached.lastModelID,
+				}
+				needTokens = false
+			}
+			sessionDBTokensMu.Unlock()
+		} else {
+			needTokens = false
+		}
+	}
+
+	if !needStepCount && !needWorkspace && !needTokens {
+		return result
+	}
+
+	db, err := openSessionDBReadOnly(dbFile)
+	if err != nil {
+		return result
+	}
+	defer db.Close()
+
+	if needStepCount {
+		var count int
+		if err := db.QueryRow("SELECT COUNT(*) FROM steps WHERE step_type = 14").Scan(&count); err == nil {
+			result.StepCount = count
+		}
+	}
+	if needWorkspace {
+		var blob []byte
+		if err := db.QueryRow("SELECT data FROM trajectory_metadata_blob WHERE id = 'main' LIMIT 1").Scan(&blob); err == nil && len(blob) > 0 {
+			result.Workspace = parseWorkspaceFromBlob(blob)
+		}
+	}
+	if needTokens {
+		if stats, ok := querySessionDBTokenStats(db); ok {
+			result.TokenStats = stats
+			storeSessionDBTokenCache(dbFile, sig, stats)
+		}
+	}
+	return result
+}
+
+func parseWorkspaceFromBlob(blob []byte) string {
 	fields := readProtoFields(blob)
 	if field := findProtoField(fields, 7, 2); field != nil && field.bytes != nil {
 		return SanitizeWorkspacePath(string(field.bytes))
@@ -63,61 +131,10 @@ func ReadSessionDBWorkspace(dbFile string) string {
 	return ""
 }
 
-// ReadSessionDBStepCount 统计会话级 sqlite 中的真实步数（step_type = 14）。
-func ReadSessionDBStepCount(dbFile string) int {
-	ConversationFilesMu.RLock()
-	defer ConversationFilesMu.RUnlock()
-
-	if !sessionFileExists(dbFile) {
-		return 0
-	}
-	db, err := openSessionDBReadOnly(dbFile)
-	if err != nil {
-		return 0
-	}
-	defer db.Close()
-
-	var count int
-	if err := db.QueryRow("SELECT COUNT(*) FROM steps WHERE step_type = 14").Scan(&count); err != nil {
-		return 0
-	}
-	return count
-}
-
-// ReadSessionDBTotalTokens 汇总会话级 sqlite gen_metadata 中的累计 Token（含 .db/.db-wal 签名缓存）。
-func ReadSessionDBTotalTokens(dbFile string) int64 {
-	return ReadSessionDBTokenStats(dbFile).TotalTokens
-}
-
-// ReadSessionDBTokenStats 汇总会话级 sqlite gen_metadata 中的累计 Token、末轮上下文 Token 水位与最近模型。
-func ReadSessionDBTokenStats(dbFile string) SessionDBTokenStats {
-	ConversationFilesMu.RLock()
-	defer ConversationFilesMu.RUnlock()
-
-	sig, ok := sessionDBFileSignature(dbFile)
-	if !ok {
-		return SessionDBTokenStats{}
-	}
-	sessionDBTokensMu.Lock()
-	if cached, hit := sessionDBTokensCache[dbFile]; hit && cached.sig == sig {
-		sessionDBTokensMu.Unlock()
-		return SessionDBTokenStats{
-			TotalTokens:   cached.tokens,
-			ContextTokens: cached.contextTokens,
-			LastModelID:   cached.lastModelID,
-		}
-	}
-	sessionDBTokensMu.Unlock()
-
-	db, err := openSessionDBReadOnly(dbFile)
-	if err != nil {
-		return SessionDBTokenStats{}
-	}
-	defer db.Close()
-
+func querySessionDBTokenStats(db *sql.DB) (SessionDBTokenStats, bool) {
 	rows, err := db.Query("SELECT data FROM gen_metadata WHERE data IS NOT NULL ORDER BY idx ASC")
 	if err != nil {
-		return SessionDBTokenStats{}
+		return SessionDBTokenStats{}, false
 	}
 	defer rows.Close()
 
@@ -140,10 +157,18 @@ func ReadSessionDBTokenStats(dbFile string) SessionDBTokenStats {
 		}
 	}
 	if rows.Err() != nil {
-		return SessionDBTokenStats{}
+		return SessionDBTokenStats{}, false
 	}
+	return SessionDBTokenStats{
+		TotalTokens:   total,
+		ContextTokens: lastContext,
+		LastModelID:   lastModel,
+	}, true
+}
 
+func storeSessionDBTokenCache(dbFile string, sig int64, stats SessionDBTokenStats) {
 	sessionDBTokensMu.Lock()
+	defer sessionDBTokensMu.Unlock()
 	if len(sessionDBTokensCache) >= maxSessionDBTokensCacheSize {
 		for k := range sessionDBTokensCache {
 			delete(sessionDBTokensCache, k)
@@ -152,16 +177,34 @@ func ReadSessionDBTokenStats(dbFile string) SessionDBTokenStats {
 	}
 	sessionDBTokensCache[dbFile] = sessionDBTokenCacheEntry{
 		sig:           sig,
-		tokens:        total,
-		contextTokens: lastContext,
-		lastModelID:   lastModel,
+		tokens:        stats.TotalTokens,
+		contextTokens: stats.ContextTokens,
+		lastModelID:   stats.LastModelID,
 	}
-	sessionDBTokensMu.Unlock()
-	return SessionDBTokenStats{
-		TotalTokens:   total,
-		ContextTokens: lastContext,
-		LastModelID:   lastModel,
+}
+
+// ReadSessionDBWorkspace 从会话级 sqlite 的 trajectory_metadata_blob 提取工作区路径。
+func ReadSessionDBWorkspace(dbFile string) string {
+	blob, ok := readSessionDBBlob(dbFile)
+	if !ok {
+		return ""
 	}
+	return parseWorkspaceFromBlob(blob)
+}
+
+// ReadSessionDBStepCount 统计会话级 sqlite 中的真实步数（step_type = 14）。
+func ReadSessionDBStepCount(dbFile string) int {
+	return ReadSessionDBMetadata(dbFile, true, false, false).StepCount
+}
+
+// ReadSessionDBTotalTokens 汇总会话级 sqlite gen_metadata 中的累计 Token（含 .db/.db-wal 签名缓存）。
+func ReadSessionDBTotalTokens(dbFile string) int64 {
+	return ReadSessionDBTokenStats(dbFile).TotalTokens
+}
+
+// ReadSessionDBTokenStats 汇总会话级 sqlite gen_metadata 中的累计 Token、末轮上下文 Token 水位与最近模型。
+func ReadSessionDBTokenStats(dbFile string) SessionDBTokenStats {
+	return ReadSessionDBMetadata(dbFile, false, false, true).TokenStats
 }
 
 func sessionDBFileSignature(dbFile string) (int64, bool) {
