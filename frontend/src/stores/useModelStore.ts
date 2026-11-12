@@ -107,14 +107,12 @@ export const useModelStore = create<ModelState>()((set, get) => ({
     const startTime = performance.now();
     try {
       // 真实调用 MyGo RPC 测试模型连通性与往返延迟
-      const res = await StudioApi.testModelConnection({ binding_id: modelId, BindingID: modelId } as any);
+      const res = await StudioApi.testModelConnection({ binding_id: modelId });
       const elapsed = Math.round(performance.now() - startTime);
       const latency =
         res && typeof res.latency_ms === 'number' && res.latency_ms > 0
           ? res.latency_ms
-          : (res && typeof (res as any).LatencyMs === 'number' && (res as any).LatencyMs > 0
-            ? (res as any).LatencyMs
-            : Math.max(1, elapsed));
+          : Math.max(1, elapsed);
 
       set((state) => ({
         modelLatencies: { ...state.modelLatencies, [modelId]: latency },

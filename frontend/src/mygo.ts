@@ -1314,6 +1314,22 @@ export interface SubagentModelPolicy {
   model_id: string | null;
 }
 
+/** SystemSummaryDTO 系统运行与网关概览汇总强类型契约。 */
+export interface SystemSummaryDTO {
+  total_requests: number;
+  today_requests: number;
+  total_tokens: number;
+  proxy_port: number;
+  is_running: boolean;
+  window_visible: boolean;
+  account_count: number;
+  relay_pool_count: number;
+  relay_pool_disabled_reason: string;
+  active_reqs: number;
+  avg_latency: string;
+  strategy: string;
+}
+
 /** TitleModelOption 标题模型下拉项。 */
 export interface TitleModelOption {
   id: string;
@@ -1821,8 +1837,8 @@ export const StudioService = {
   getSessionsWithStatus(filter: SessionFilter): Promise<SessionCatalogResult> {
     return call("StudioService.GetSessionsWithStatus", filter);
   },
-  /** GetSummary 获取系统汇总指标字典 */
-  getSummary(): Promise<Record<string, unknown>> {
+  /** GetSummary 获取系统汇总指标 */
+  getSummary(): Promise<SystemSummaryDTO> {
     return call("StudioService.GetSummary");
   },
   /**
