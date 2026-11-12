@@ -37,15 +37,6 @@ func IsAPIVersionSegment(segment string) bool {
 	return network.IsAPIVersionSegment(segment)
 }
 
-func withTimeoutClient(base *http.Client, timeout time.Duration) *http.Client {
-	if base == nil {
-		return &http.Client{Timeout: timeout}
-	}
-	copied := *base
-	copied.Timeout = timeout
-	return &copied
-}
-
 // FetchProviderModels 拉取上游模型列表。
 //
 // 纯探测：不写入任何配置，失败时通过 ErrorMessage 返回原因（不抛错），
@@ -71,7 +62,7 @@ func FetchProviderModelsWithClient(ctx context.Context, provider model.Provider,
 	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	client := withTimeoutClient(baseClient, timeout)
+	client := network.WithTimeoutClient(baseClient, timeout)
 	endpoint, googleToken, err := network.ResolveGoogleServiceAccountAuth(reqCtx, client, provider, endpoint)
 	if err != nil {
 		return model.ProviderModelCatalogResult{
