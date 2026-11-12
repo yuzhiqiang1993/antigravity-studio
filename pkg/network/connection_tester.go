@@ -28,7 +28,8 @@ func joinProviderPath(baseURL, versionedPath, plainPath string) string {
 	return base + versionedPath
 }
 
-func withTimeoutClient(base *http.Client, timeout time.Duration) *http.Client {
+// WithTimeoutClient 复制 base 并设置超时，保留其 Transport（出站代理与连接池）；base 为空时回落默认 Transport。
+func WithTimeoutClient(base *http.Client, timeout time.Duration) *http.Client {
 	if base == nil {
 		return &http.Client{Timeout: timeout}
 	}
@@ -103,7 +104,7 @@ func TestProviderModelWithClient(ctx context.Context, provider model.Provider, m
 
 	var client *http.Client
 	if baseClient != nil {
-		client = withTimeoutClient(baseClient, timeout)
+		client = WithTimeoutClient(baseClient, timeout)
 	} else {
 		client = &http.Client{
 			Timeout: timeout,

@@ -64,23 +64,70 @@ type googleCachedToken struct {
 	expiresAt time.Time
 }
 
+// googleTokenCall 是同一服务账号的在途换取任务，done 关闭后 token/err 只读。
+type googleTokenCall struct {
+	done  chan struct{}
+	token string
+	err   error
+}
+
+// googleTokenCache 仅在读写 map 时短暂持锁，网络换取在锁外执行，并按账号合并并发请求。
 var googleTokenCache = struct {
 	sync.Mutex
-	entries map[string]googleCachedToken
-}{entries: make(map[string]googleCachedToken)}
+	entries  map[string]googleCachedToken
+	inFlight map[string]*googleTokenCall
+}{entries: make(map[string]googleCachedToken), inFlight: make(map[string]*googleTokenCall)}
 
-// GoogleAccessToken 返回服务账号的 access token，未过期时复用缓存。
+// GoogleAccessToken 返回服务账号的 access token，未过期时复用缓存；同一账号的并发请求只换取一次。
 func GoogleAccessToken(ctx context.Context, client *http.Client, account *GoogleServiceAccount) (string, error) {
 	cacheKey := account.ClientEmail + "|" + account.PrivateKeyID
-	googleTokenCache.Lock()
-	defer googleTokenCache.Unlock()
-	if cached, ok := googleTokenCache.entries[cacheKey]; ok && time.Now().Add(googleTokenRefreshSkew).Before(cached.expiresAt) {
-		return cached.token, nil
-	}
+	for {
+		googleTokenCache.Lock()
+		if cached, ok := googleTokenCache.entries[cacheKey]; ok && time.Now().Add(googleTokenRefreshSkew).Before(cached.expiresAt) {
+			googleTokenCache.Unlock()
+			return cached.token, nil
+		}
+		call := googleTokenCache.inFlight[cacheKey]
+		if call == nil {
+			call = &googleTokenCall{done: make(chan struct{})}
+			googleTokenCache.inFlight[cacheKey] = call
+			googleTokenCache.Unlock()
+			return runGoogleTokenCall(ctx, client, account, cacheKey, call)
+		}
+		googleTokenCache.Unlock()
 
+		select {
+		case <-call.done:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+		// 发起方请求被取消不代表本请求失败：自身上下文仍有效时重新竞选发起方。
+		if call.err != nil && ctx.Err() == nil &&
+			(errors.Is(call.err, context.Canceled) || errors.Is(call.err, context.DeadlineExceeded)) {
+			continue
+		}
+		return call.token, call.err
+	}
+}
+
+func runGoogleTokenCall(ctx context.Context, client *http.Client, account *GoogleServiceAccount, cacheKey string, call *googleTokenCall) (string, error) {
+	token, expiresAt, err := exchangeGoogleToken(ctx, client, account)
+	googleTokenCache.Lock()
+	delete(googleTokenCache.inFlight, cacheKey)
+	if err == nil {
+		googleTokenCache.entries[cacheKey] = googleCachedToken{token: token, expiresAt: expiresAt}
+	}
+	googleTokenCache.Unlock()
+	call.token, call.err = token, err
+	close(call.done)
+	return token, err
+}
+
+// exchangeGoogleToken 按 JWT Bearer 流程向 token_uri 换取 access token（不持有缓存锁）。
+func exchangeGoogleToken(ctx context.Context, client *http.Client, account *GoogleServiceAccount) (string, time.Time, error) {
 	assertion, err := signGoogleJWT(account, time.Now())
 	if err != nil {
-		return "", err
+		return "", time.Time{}, err
 	}
 	tokenURI := account.TokenURI
 	if tokenURI == "" {
@@ -92,36 +139,32 @@ func GoogleAccessToken(ctx context.Context, client *http.Client, account *Google
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURI, strings.NewReader(form.Encode()))
 	if err != nil {
-		return "", err
+		return "", time.Time{}, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
+		client = WithTimeoutClient(nil, 30*time.Second)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("服务账号换取令牌失败: %w", err)
+		return "", time.Time{}, fmt.Errorf("服务账号换取令牌失败: %w", err)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("服务账号换取令牌失败: HTTP %d %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return "", time.Time{}, fmt.Errorf("服务账号换取令牌失败: HTTP %d %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	var payload struct {
 		AccessToken string `json:"access_token"`
 		ExpiresIn   int    `json:"expires_in"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil || payload.AccessToken == "" {
-		return "", errors.New("服务账号换取令牌失败: 响应缺少 access_token")
+		return "", time.Time{}, errors.New("服务账号换取令牌失败: 响应缺少 access_token")
 	}
 	if payload.ExpiresIn <= 0 {
 		payload.ExpiresIn = 3600
 	}
-	googleTokenCache.entries[cacheKey] = googleCachedToken{
-		token:     payload.AccessToken,
-		expiresAt: time.Now().Add(time.Duration(payload.ExpiresIn) * time.Second),
-	}
-	return payload.AccessToken, nil
+	return payload.AccessToken, time.Now().Add(time.Duration(payload.ExpiresIn) * time.Second), nil
 }
 
 func signGoogleJWT(account *GoogleServiceAccount, now time.Time) (string, error) {
