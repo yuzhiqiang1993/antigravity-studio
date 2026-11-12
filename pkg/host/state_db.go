@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -621,6 +622,44 @@ func (s *SQLiteStateDbInjector) ReadProfile(ctx context.Context, dbPath string) 
 	}
 
 	return s.parseProfileFromUserStatusRaw(rawValue)
+}
+
+// ReadVsCodeExtensionEmail 从 VS Code 扩展状态键（google.google-antigravity）中读取最近登录邮箱。
+func (s *SQLiteStateDbInjector) ReadVsCodeExtensionEmail(ctx context.Context, dbPath string) (string, error) {
+	if _, err := os.Stat(dbPath); err != nil {
+		return "", err
+	}
+
+	uri := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(dbPath), "/")}
+	uri.RawQuery = "mode=ro&_pragma=busy_timeout(2000)&_pragma=query_only(true)"
+	db, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		return "", err
+	}
+	defer db.Close()
+
+	var rawValue string
+	err = db.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ? LIMIT 1;", "google.google-antigravity").Scan(&rawValue)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+
+	var root struct {
+		AntigravityStorage struct {
+			LastLoginUsername string `json:"agy.onboarding.lastLoginUsername"`
+		} `json:"antigravity-storage"`
+	}
+	if err := json.Unmarshal([]byte(rawValue), &root); err != nil {
+		return "", nil
+	}
+	email := strings.TrimSpace(root.AntigravityStorage.LastLoginUsername)
+	if !model.IsValidAccountEmail(email) {
+		return "", nil
+	}
+	return email, nil
 }
 
 func (s *SQLiteStateDbInjector) parseProfileFromUserStatusRaw(raw string) (*model.AccountProfile, error) {
