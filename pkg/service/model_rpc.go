@@ -84,7 +84,7 @@ func (s *StudioService) TestProviderModelInline(provider model.Provider, modelID
 func (s *StudioService) FetchProviderModels(provider model.Provider) model.ProviderModelCatalogResult {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	return network.FetchProviderModelsWithClient(ctx, provider, s.providerHTTPClient())
+	return catalog.FetchProviderModelsWithClient(ctx, provider, s.providerHTTPClient())
 }
 
 // =========================================================================

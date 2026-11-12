@@ -1,4 +1,4 @@
-package network
+package catalog
 
 import (
 	"testing"
@@ -132,5 +132,13 @@ func TestParseModelCatalogPreservesNamespacePrefix(t *testing.T) {
 	}
 	if models[2].DisplayName != "Google: Gemini 2.0 Flash" {
 		t.Fatalf("expected DisplayName 'Google: Gemini 2.0 Flash', got %q", models[2].DisplayName)
+	}
+}
+
+func TestParseVertexPublisherModels(t *testing.T) {
+	body := []byte(`{"publisherModels":[{"name":"publishers/google/models/gemini-4-carbon","versionId":"default"},{"name":"publishers/google/models/gemini-4-argon"}]}`)
+	models := ParseModelCatalog(body, model.ProtocolGeminiGenerateContent)
+	if len(models) != 2 || models[0].ID != "gemini-4-carbon" || models[0].DisplayName != "" || models[1].ID != "gemini-4-argon" {
+		t.Fatalf("解析结果错误: %+v", models)
 	}
 }

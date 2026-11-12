@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -25,6 +26,62 @@ func joinProviderPath(baseURL, versionedPath, plainPath string) string {
 		return base + plainPath
 	}
 	return base + versionedPath
+}
+
+func withTimeoutClient(base *http.Client, timeout time.Duration) *http.Client {
+	if base == nil {
+		return &http.Client{Timeout: timeout}
+	}
+	copied := *base
+	copied.Timeout = timeout
+	return &copied
+}
+
+// ResolveModelsEndpoint 计算模型列表端点。
+func ResolveModelsEndpoint(provider model.Provider) string {
+	if provider.ModelsEndpoint != nil {
+		if endpoint := strings.TrimSpace(*provider.ModelsEndpoint); endpoint != "" {
+			return endpoint
+		}
+	}
+	base := strings.TrimRight(strings.TrimSpace(provider.BaseURL), "/")
+	if base == "" {
+		return ""
+	}
+	if strings.HasSuffix(base, "/models") {
+		return base
+	}
+	return base + "/models"
+}
+
+// HasAPIVersionSegment 判断地址路径中是否已有 API 版本段（v1 / v1beta / v1beta1 / v4 等）。
+func HasAPIVersionSegment(rawURL string) bool {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	for _, segment := range strings.Split(parsed.Path, "/") {
+		if IsAPIVersionSegment(segment) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsAPIVersionSegment 判断单个路径段是否为 API 版本号（如 v1 / v1beta / v4）。
+func IsAPIVersionSegment(segment string) bool {
+	rest, ok := strings.CutPrefix(segment, "v")
+	if !ok || rest == "" || rest[0] < '0' || rest[0] > '9' {
+		return false
+	}
+	rest = strings.TrimLeft(rest, "0123456789")
+	for _, tag := range []string{"alpha", "beta"} {
+		if after, found := strings.CutPrefix(rest, tag); found {
+			rest = strings.TrimLeft(after, "0123456789")
+			break
+		}
+	}
+	return rest == ""
 }
 
 func TestProviderModel(ctx context.Context, provider model.Provider, modelID string) *model.ModelTestResult {
@@ -187,7 +244,7 @@ func TestProviderModelWithClient(ctx context.Context, provider model.Provider, m
 		}
 	}
 	if modelID == "" {
-		reqURL = vertexPublisherModelsEndpoint(reqURL)
+		reqURL = VertexPublisherModelsEndpoint(reqURL)
 	}
 
 	httpReq, err := http.NewRequestWithContext(ctx, reqMethod, reqURL, bytes.NewReader(reqBody))

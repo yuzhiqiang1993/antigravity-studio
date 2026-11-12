@@ -133,16 +133,8 @@ func TestVertexURLRewrites(t *testing.T) {
 	if got := VertexProjectURL(keep, "other", ""); got != keep {
 		t.Fatalf("已含 projects 不应改写: %s", got)
 	}
-	if got := vertexPublisherModelsEndpoint("https://aiplatform.googleapis.com/v1/projects/p/locations/global/publishers/google/models"); got !=
+	if got := VertexPublisherModelsEndpoint("https://aiplatform.googleapis.com/v1/projects/p/locations/global/publishers/google/models"); got !=
 		"https://aiplatform.googleapis.com/v1beta1/publishers/google/models?pageSize=200" {
 		t.Fatalf("模型列表改写错误: %s", got)
-	}
-}
-
-func TestParseVertexPublisherModels(t *testing.T) {
-	body := []byte(`{"publisherModels":[{"name":"publishers/google/models/gemini-4-carbon","versionId":"default"},{"name":"publishers/google/models/gemini-4-argon"}]}`)
-	models := ParseModelCatalog(body, model.ProtocolGeminiGenerateContent)
-	if len(models) != 2 || models[0].ID != "gemini-4-carbon" || models[0].DisplayName != "" || models[1].ID != "gemini-4-argon" {
-		t.Fatalf("解析结果错误: %+v", models)
 	}
 }
