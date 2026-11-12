@@ -149,19 +149,33 @@ func main() {
 	}
 
 	// 实时日志链路：落库成功后向桌面前端广播 activity_log_recorded
-	// （对齐 CMP ActivityRecorder 的发布流，pending 与终态均按日志 id upsert）
+	// （对齐 CMP ActivityRecorder 的发布流，pending 与终态均按日志 id upsert；
+	// 标题补全采用有界通道异步解耦，避免阻塞 activityStore.batchWriter 批量落库）
 	var studioServicePtr atomic.Pointer[service.StudioService]
+	recordCh := make(chan model.ActivityLog, 256)
+	defer close(recordCh)
+	go func() {
+		for record := range recordCh {
+			enriched := record
+			if svc := studioServicePtr.Load(); svc != nil {
+				buf := [1]model.ActivityLog{enriched}
+				service.EnrichActivityLogsSessionTitles(svc, buf[:])
+				enriched = buf[0]
+			}
+			eventBus.EmitActivityLogRecord(enriched)
+		}
+	}()
+
 	activityStore.SetRecordListener(func(record *model.ActivityLog) {
 		if record == nil {
 			return
 		}
-		enriched := *record
-		if svc := studioServicePtr.Load(); svc != nil {
-			buf := [1]model.ActivityLog{enriched}
-			service.EnrichActivityLogsSessionTitles(svc, buf[:])
-			enriched = buf[0]
+		select {
+		case recordCh <- *record:
+		default:
+			// 队列满时降级直接广播未补全标题的原始日志，确保绝不阻塞 batchWriter
+			eventBus.EmitActivityLogRecord(*record)
 		}
-		eventBus.EmitActivityLogRecord(enriched)
 	})
 
 	// 3. 先完成代理与 RPC 服务的依赖装配，再启动网络和后台任务。

@@ -114,6 +114,9 @@ type UsageRepository struct {
 	conversationRoots    []conversationScanRoot
 	// Protected by scanGlobalMutex; coupled to this instance's source cache.
 	scannedMtimes map[string]int64
+	rateMu        sync.RWMutex
+	rateMtime     time.Time
+	rateCached    float64
 }
 
 func NewUsageRepository(paths *AppDataPaths, pricing *PricingCatalog) *UsageRepository {
@@ -254,12 +257,34 @@ func fileURIPath(path string) string {
 }
 
 func (r *UsageRepository) GetExchangeRate() float64 {
-	if data, err := os.ReadFile(r.paths.ExchangeRateCacheFile()); err == nil {
+	cacheFile := r.paths.ExchangeRateCacheFile()
+	info, err := os.Stat(cacheFile)
+	if err != nil {
+		return 7.25
+	}
+	r.rateMu.RLock()
+	if !r.rateMtime.IsZero() && r.rateMtime.Equal(info.ModTime()) && r.rateCached > 0 {
+		rate := r.rateCached
+		r.rateMu.RUnlock()
+		return rate
+	}
+	r.rateMu.RUnlock()
+
+	r.rateMu.Lock()
+	defer r.rateMu.Unlock()
+	if !r.rateMtime.IsZero() && r.rateMtime.Equal(info.ModTime()) && r.rateCached > 0 {
+		return r.rateCached
+	}
+	if data, err := os.ReadFile(cacheFile); err == nil {
 		var rate ExchangeRateCache
 		if json.Unmarshal(data, &rate) == nil && rate.UsdToCny > 0 && !math.IsInf(rate.UsdToCny, 0) {
+			r.rateMtime = info.ModTime()
+			r.rateCached = rate.UsdToCny
 			return rate.UsdToCny
 		}
 	}
+	r.rateMtime = info.ModTime()
+	r.rateCached = 7.25
 	return 7.25
 }
 

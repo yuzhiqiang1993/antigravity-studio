@@ -32,6 +32,7 @@ type ActivityStore struct {
 	wg              sync.WaitGroup
 	closeOnce       sync.Once
 	mu              sync.RWMutex
+	writeMu         sync.Mutex // 串行化批量插入、修剪与全库清空，杜绝并发 VACUUM / CheckpointWAL 竞态
 	closed          bool
 	recordHandler   func(*model.ActivityLog)
 	activityVersion atomic.Uint64
@@ -351,7 +352,10 @@ func (s *ActivityStore) batchWriter() {
 		if len(batch) == 0 {
 			return
 		}
-		if err := s.insertBatch(batch); err != nil {
+		s.writeMu.Lock()
+		err := s.insertBatch(batch)
+		s.writeMu.Unlock()
+		if err != nil {
 			log.Printf("[ActivityStore] 批量写入日志失败: %v", err)
 		}
 		clear(batch)
@@ -368,7 +372,10 @@ func (s *ActivityStore) batchWriter() {
 			}
 			if item.patchLogID != "" {
 				flush()
-				if err := s.applyExtraMetadataPatch(item.patchLogID, item.patchMeta); err != nil {
+				s.writeMu.Lock()
+				err := s.applyExtraMetadataPatch(item.patchLogID, item.patchMeta)
+				s.writeMu.Unlock()
+				if err != nil {
 					log.Printf("[ActivityStore] 更新日志扩展元数据失败 (%s): %v", item.patchLogID, err)
 				}
 				continue
@@ -537,6 +544,16 @@ func (s *ActivityStore) applyExtraMetadataPatch(logID string, patch map[string]a
 
 // PruneLogs 按保留天数清理过期记录并触发 WAL Checkpoint
 func (s *ActivityStore) PruneLogs(ctx context.Context, retentionDays int) (int64, error) {
+	s.mu.RLock()
+	if s.closed || s.db == nil {
+		s.mu.RUnlock()
+		return 0, fmt.Errorf("activity store is closed")
+	}
+	s.mu.RUnlock()
+
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
 	if retentionDays < 1 {
 		retentionDays = 7
 	} else if retentionDays > 30 {
@@ -589,7 +606,18 @@ func (s *ActivityStore) CheckpointWAL(ctx context.Context) error {
 //
 // DELETE 只打空闲页标记，不会缩小 db 文件；WAL 也需要 checkpoint 才能截断。
 // 两步都不做的话，用户清空日志后在文件管理器里看到的体积毫无变化。
+// 必须在 writeMu 互斥保护下与 batchWriter 串行执行，避免并发写入与 VACUUM 冲突。
 func (s *ActivityStore) ClearLogs() error {
+	s.mu.RLock()
+	if s.closed || s.db == nil {
+		s.mu.RUnlock()
+		return fmt.Errorf("activity store is closed")
+	}
+	s.mu.RUnlock()
+
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
 	_, err := s.db.Exec(`DELETE FROM activity_logs; DELETE FROM activity_payloads;`)
 	// A failed multi-statement execution may still have deleted logs.
 	s.activityVersion.Add(1)

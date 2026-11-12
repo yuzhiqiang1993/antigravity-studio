@@ -159,33 +159,33 @@ func (s *ActivityStore) QuerySessionTokenStats() (map[string]SessionTokenStats, 
 	}
 
 	ctxRows, err := s.db.Query(`
-		SELECT session_id,
-		       coalesce(input_tokens, 0) + coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0) + coalesce(output_tokens, 0) AS ctx_tokens,
-		       coalesce(model_id, ''),
-		       coalesce(extra_metadata_json, '')
-		FROM activity_logs
-		WHERE session_id IS NOT NULL AND session_id <> ''
-		  AND status_code >= 200 AND status_code < 400
-		  AND is_subagent = 0
-		  AND coalesce(lower(compression_state), '') NOT IN ('title_generation', 'chapter_title', 'agent_monitoring', 'web_search', 'terminal_classifier', 'compression_task')
-		  AND (coalesce(input_tokens, 0) + coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0) + coalesce(output_tokens, 0)) > 0
-		ORDER BY timestamp DESC, rowid DESC`)
+		WITH ranked AS (
+			SELECT session_id,
+			       coalesce(input_tokens, 0) + coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0) + coalesce(output_tokens, 0) AS ctx_tokens,
+			       coalesce(model_id, '') AS model_id,
+			       coalesce(extra_metadata_json, '') AS extra_metadata_json,
+			       row_number() OVER (PARTITION BY session_id ORDER BY timestamp DESC, rowid DESC) AS rn
+			FROM activity_logs
+			WHERE session_id IS NOT NULL AND session_id <> ''
+			  AND status_code >= 200 AND status_code < 400
+			  AND is_subagent = 0
+			  AND coalesce(lower(compression_state), '') NOT IN ('title_generation', 'chapter_title', 'agent_monitoring', 'web_search', 'terminal_classifier', 'compression_task')
+			  AND (coalesce(input_tokens, 0) + coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0) + coalesce(output_tokens, 0)) > 0
+		)
+		SELECT session_id, ctx_tokens, model_id, extra_metadata_json
+		FROM ranked
+		WHERE rn = 1`)
 	if err != nil {
 		return result, nil
 	}
 	defer ctxRows.Close()
 
-	seen := make(map[string]bool, len(result))
 	for ctxRows.Next() {
 		var sessionID, modelID, extraMetaJSON string
 		var ctxTokens int64
 		if err := ctxRows.Scan(&sessionID, &ctxTokens, &modelID, &extraMetaJSON); err != nil {
 			continue
 		}
-		if seen[sessionID] {
-			continue
-		}
-		seen[sessionID] = true
 		entry := result[sessionID]
 		entry.ContextTokens = ctxTokens
 		entry.LastModelID = modelID
@@ -770,40 +770,49 @@ func (s *ActivityStore) ActivityFilterFacetsForQuery(limit int, query *model.Act
 		return facets, err
 	}
 	whereSQL, args := buildActivityWhere("", "", 0, nil, bounds)
-	queryArgs := append(args, limit)
 
-	// 与查询过滤共用客户端和路由表达式，避免候选计数与筛选口径分离。
-	groupQueries := []struct {
-		column string
-		where  string
-		out    *[]model.ActivityFilterFacet
-	}{
-		{"path", " AND path IS NOT NULL AND path != ''", &facets.Endpoints},
-		{"coalesce(compression_state, '')", " AND coalesce(compression_state, '') != ''", &facets.CompressionStates},
-		{clientKindCaseSQL(), " AND client_source IS NOT NULL AND client_source != ''", &facets.Clients},
-		{activityRouteKeySQL(), "", &facets.Routes},
+	// 与查询过滤共用客户端和路由表达式，合并 4 组聚合扫描为单次 UNION ALL 查询
+	var unionArgs []any
+	for i := 0; i < 4; i++ {
+		unionArgs = append(unionArgs, args...)
+		unionArgs = append(unionArgs, limit)
 	}
-	for _, q := range groupQueries {
-		rows, err := s.db.Query(
-			"SELECT "+q.column+" AS k, count(*) AS c FROM activity_logs"+whereSQL+q.where+" GROUP BY k ORDER BY c DESC, k ASC LIMIT ?",
-			queryArgs...,
-		)
-		if err != nil {
-			return facets, fmt.Errorf("查询日志筛选项失败: %w", err)
+
+	combinedSQL := fmt.Sprintf(`
+		SELECT 'endpoint' AS kind, k, c FROM (SELECT path AS k, count(*) AS c FROM activity_logs %s AND path IS NOT NULL AND path != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT ?)
+		UNION ALL
+		SELECT 'compression' AS kind, k, c FROM (SELECT coalesce(compression_state, '') AS k, count(*) AS c FROM activity_logs %s AND coalesce(compression_state, '') != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT ?)
+		UNION ALL
+		SELECT 'client' AS kind, k, c FROM (SELECT %s AS k, count(*) AS c FROM activity_logs %s AND client_source IS NOT NULL AND client_source != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT ?)
+		UNION ALL
+		SELECT 'route' AS kind, k, c FROM (SELECT %s AS k, count(*) AS c FROM activity_logs %s GROUP BY k ORDER BY c DESC, k ASC LIMIT ?)
+	`, whereSQL, whereSQL, clientKindCaseSQL(), whereSQL, activityRouteKeySQL(), whereSQL)
+
+	rows, err := s.db.Query(combinedSQL, unionArgs...)
+	if err != nil {
+		return facets, fmt.Errorf("查询日志筛选项失败: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var kind string
+		var f model.ActivityFilterFacet
+		if err := rows.Scan(&kind, &f.Key, &f.Count); err != nil {
+			return facets, fmt.Errorf("读取日志筛选项失败: %w", err)
 		}
-		for rows.Next() {
-			var f model.ActivityFilterFacet
-			if err := rows.Scan(&f.Key, &f.Count); err != nil {
-				rows.Close()
-				return facets, fmt.Errorf("读取日志筛选项失败: %w", err)
-			}
-			*q.out = append(*q.out, f)
+		switch kind {
+		case "endpoint":
+			facets.Endpoints = append(facets.Endpoints, f)
+		case "compression":
+			facets.CompressionStates = append(facets.CompressionStates, f)
+		case "client":
+			facets.Clients = append(facets.Clients, f)
+		case "route":
+			facets.Routes = append(facets.Routes, f)
 		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return facets, fmt.Errorf("遍历日志筛选项失败: %w", err)
-		}
+	}
+	if err := rows.Err(); err != nil {
+		return facets, fmt.Errorf("遍历日志筛选项失败: %w", err)
 	}
 
 	// 与状态筛选共用终态判断；重试仍与成功/失败/在途正交。

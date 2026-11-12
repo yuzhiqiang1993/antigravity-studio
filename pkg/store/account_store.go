@@ -1283,6 +1283,9 @@ func (s *AccountStore) UpdateGeminiStatus(accountID string, status model.Provide
 	if idx < 0 {
 		return fmt.Errorf("未找到账号: %s", accountID)
 	}
+	if accounts[idx].GeminiStatus == status {
+		return nil
+	}
 
 	accounts[idx].GeminiStatus = status
 	return s.saveAccountsLocked(accounts)
@@ -1306,6 +1309,9 @@ func (s *AccountStore) UpdateClaudeStatus(accountID string, status model.Provide
 	if idx < 0 {
 		return fmt.Errorf("未找到账号: %s", accountID)
 	}
+	if accounts[idx].ClaudeStatus == status {
+		return nil
+	}
 
 	accounts[idx].ClaudeStatus = status
 	return s.saveAccountsLocked(accounts)
@@ -1325,8 +1331,10 @@ func (s *AccountStore) UpdateClaudeStatuses(statuses map[string]model.ProviderSt
 	changed := false
 	for i := range accounts {
 		if status, ok := statuses[accounts[i].ID]; ok {
-			accounts[i].ClaudeStatus = status
-			changed = true
+			if accounts[i].ClaudeStatus != status {
+				accounts[i].ClaudeStatus = status
+				changed = true
+			}
 		}
 	}
 	if !changed {
@@ -1370,6 +1378,9 @@ func (s *AccountStore) UpdateAccountProxyConfig(id string, proxyConfig *model.Ac
 	copy(accounts, s.accounts)
 	for i := range accounts {
 		if accounts[i].ID == id || strings.EqualFold(accounts[i].Profile.Email, id) {
+			if reflect.DeepEqual(accounts[i].ProxyConfig, proxyConfig) {
+				return nil
+			}
 			accounts[i].ProxyConfig = proxyConfig
 			return s.saveAccountsLocked(accounts)
 		}
