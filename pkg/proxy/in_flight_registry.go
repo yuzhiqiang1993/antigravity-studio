@@ -232,7 +232,16 @@ func (r *InFlightRegistry) RegisterSession(
 	clientSourceName := strings.TrimSpace(host)
 	sourceHost := HostKeyFromClientSource(host)
 	if sourceHost == "" {
-		sourceHost = detectSourceHost(req)
+		detected := DetectClientSource(req, sessID)
+		sourceHost = HostKeyFromClientSource(detected)
+		if sourceHost == "" && req != nil {
+			sourceHost = HostKeyFromClientSource(req.Header.Get("X-Client-Source"))
+		}
+		if sourceHost == "" {
+			sourceHost = "app"
+		} else if clientSourceName == "" {
+			clientSourceName = detected
+		}
 	}
 	if clientSourceName == "" {
 		clientSourceName = sourceHost
@@ -753,30 +762,4 @@ func generateRequestID(req *http.Request) string {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	return fmt.Sprintf("req_%d_%s", time.Now().UnixMilli(), hex.EncodeToString(b))
-}
-
-func detectSourceHost(req *http.Request) string {
-	if req == nil {
-		return "app"
-	}
-	ua := strings.ToLower(req.Header.Get("User-Agent"))
-	if strings.Contains(ua, "antigravity-ide") || strings.Contains(ua, "cursor") {
-		return "ide"
-	}
-	if strings.Contains(ua, "vscode") || strings.Contains(ua, "code") {
-		return "vscode"
-	}
-	if strings.Contains(ua, "cli") || strings.Contains(ua, "agy") {
-		return "cli"
-	}
-	if strings.Contains(ua, "antigravity") {
-		return "app"
-	}
-	if client := strings.ToLower(req.Header.Get("X-Client-Source")); client != "" {
-		switch client {
-		case "ide", "vscode", "cli", "app":
-			return client
-		}
-	}
-	return "app"
 }
