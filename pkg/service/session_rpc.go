@@ -41,7 +41,15 @@ type sessionCustomMeta struct {
 
 // readSessionCustomMeta 目标根优先，再按列表既有顺序回退；同时保留原始 JSON 供旧元数据迁移。
 func (s *StudioService) readSessionCustomMeta(sessionID string, root sessionRoot) (sessionCustomMeta, []byte) {
-	for _, candidate := range append([]sessionRoot{root}, s.sessionRoots()...) {
+	if root.rootDir != "" {
+		if custom, raw := readSessionCustomMetaFromBrainDir(filepath.Join(root.rootDir, "brain", sessionID)); raw != nil {
+			return custom, raw
+		}
+	}
+	for _, candidate := range s.sessionRoots() {
+		if candidate.rootDir == root.rootDir {
+			continue
+		}
 		if custom, raw := readSessionCustomMetaFromBrainDir(filepath.Join(candidate.rootDir, "brain", sessionID)); raw != nil {
 			return custom, raw
 		}

@@ -18,6 +18,7 @@ import (
 //
 // 拉取静态 release 元数据比对 SemVer；结果写回 last_check_update_timestamp 并广播事件。
 func (s *StudioService) CheckForUpdate() (*model.UpdateCheckResult, error) {
+	s.mu.Lock()
 	if s.updateChecker == nil {
 		var transport http.RoundTripper
 		if s.clientRegistry != nil {
@@ -25,10 +26,13 @@ func (s *StudioService) CheckForUpdate() (*model.UpdateCheckResult, error) {
 		}
 		s.updateChecker = update.NewCheckerWithTransport(transport)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	checker := s.updateChecker
+	s.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(s.operationContext(), 15*time.Second)
 	defer cancel()
 
-	release, err := s.updateChecker.Check(ctx, model.AppVersion, "")
+	release, err := checker.Check(ctx, model.AppVersion, "")
 	if err != nil {
 		return nil, classifyUpdateError(err)
 	}
@@ -103,7 +107,7 @@ func (s *StudioService) StartUpdateDownload(version string) error {
 		s.lifecycleMu.Unlock()
 		return errors.New("更新版本已变化，请重新检查更新")
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(s.operationContext())
 	s.updateCancel = cancel
 	s.updateDownloadState = model.UpdateDownloadState{Status: "downloading"}
 	s.updateWG.Add(1)
