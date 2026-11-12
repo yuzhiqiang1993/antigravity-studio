@@ -366,6 +366,28 @@ export function resolveEndpointPhaseLabel(
   const stateText = stateLabel[state];
   if (stateText) return isEnglish ? stateText.en : stateText.zh;
 
+  if (log.tool_call_name) {
+    const clean = log.tool_call_name.trim().toLowerCase();
+    switch (clean) {
+      case 'swarm_wait':
+        return isEnglish ? 'Wait Board' : '等待协作';
+      case 'read_board':
+        return isEnglish ? 'Read Board' : '读取看板';
+      case 'post_message':
+        return isEnglish ? 'Post Message' : '发送消息';
+      case 'swarm':
+        return isEnglish ? 'Swarm Dispatch' : '蜂群调度';
+      case 'invoke_subagent':
+        return isEnglish ? 'Invoke Subagent' : '唤起子代理';
+      case 'manage_subagents':
+        return isEnglish ? 'Manage Subagents' : '管理子代理';
+      case 'send_message':
+        return isEnglish ? 'Send Message' : '发送消息';
+      case 'define_subagent':
+        return isEnglish ? 'Define Subagent' : '定义子代理';
+    }
+  }
+
   const actionType = classifyAgentAction(log.tool_call_name);
   const actionLabel: Record<AgentActionType, { zh: string; en: string }> = {
     chat_response: { zh: '会话回复', en: 'Chat Response' },

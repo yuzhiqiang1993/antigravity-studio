@@ -19,6 +19,7 @@ import { useSessionStore } from '../../stores/useSessionStore';
 import { ContextUsageIndicator } from '../../components/ContextUsageIndicator';
 import { resolveModelContextProfile } from '../../utils/modelContextWindow';
 import { copyTextToClipboard } from '../../utils/clipboard';
+import { formatSessionCopyText } from '../../utils/sessionCopy';
 import { notify } from '../../stores/useNotificationStore';
 import {
   ActivityStreamRow,
@@ -99,15 +100,22 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
     subagentTitle: en ? 'Subagent session' : '子代理会话',
   }), [en, s]);
 
-  const handleCopySessionId = useCallback((text: string, e: React.MouseEvent) => {
+  useEffect(() => {
+    if (useSessionStore.getState().sessions.length === 0) {
+      void useSessionStore.getState().fetchSessions();
+    }
+  }, []);
+
+  const handleCopySessionId = useCallback((sessionId: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    void copyTextToClipboard(text).then((ok) => {
+    const copyText = formatSessionCopyText(sessionId);
+    void copyTextToClipboard(copyText).then((ok) => {
       if (!ok) return;
-      setCopiedSessionId(text);
-      notify.success((s as any).commonCopied || (en ? 'Copied to clipboard' : '已复制到剪贴板'));
-      setTimeout(() => setCopiedSessionId((cur) => (cur === text ? null : cur)), 1500);
+      setCopiedSessionId(sessionId);
+      notify.success(en ? 'Copied session ID & path' : '已复制会话 ID 与路径');
+      setTimeout(() => setCopiedSessionId((cur) => (cur === sessionId ? null : cur)), 1500);
     }).catch(() => notify.error(en ? 'Copy failed' : '复制失败'));
-  }, [en, s]);
+  }, [en]);
 
   const tableContentRef = useRef<HTMLDivElement | null>(null);
   const tableArrowIconRef = useRef<HTMLSpanElement | null>(null);

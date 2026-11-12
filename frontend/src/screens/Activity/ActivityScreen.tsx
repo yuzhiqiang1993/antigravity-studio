@@ -29,6 +29,7 @@ import { notify } from '../../stores/useNotificationStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useModelStore } from '../../stores/useModelStore';
 import { useSessionStore } from '../../stores/useSessionStore';
+import { formatSessionCopyText } from '../../utils/sessionCopy';
 
 interface ActivityScreenProps {
   onRefresh: () => void;
@@ -207,11 +208,18 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     };
   }, [fetchLogs]);
 
-  const handleCopy = (text: string, e: React.MouseEvent) => {
+  useEffect(() => {
+    if (useSessionStore.getState().sessions.length === 0) {
+      void useSessionStore.getState().fetchSessions();
+    }
+  }, []);
+
+  const handleCopy = (sessionId: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    void navigator.clipboard.writeText(text).then(() => {
-      setCopiedId(text);
-      notify.success(language === 'en-US' ? 'Copied' : '已复制');
+    const copyText = formatSessionCopyText(sessionId);
+    void navigator.clipboard.writeText(copyText).then(() => {
+      setCopiedId(sessionId);
+      notify.success(language === 'en-US' ? 'Copied' : '已复制会话 ID 与路径');
       setTimeout(() => setCopiedId(null), 1500);
     }).catch(() => notify.error(language === 'en-US' ? 'Copy failed' : '复制失败'));
   };
