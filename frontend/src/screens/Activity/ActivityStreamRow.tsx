@@ -708,6 +708,12 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
     </span>
   );
 
+  const sessionCopyTooltip = copiedSessionId === item.sessionId
+    ? (en ? 'Copied to clipboard' : '已复制')
+    : item.sessionTitle
+      ? `${en ? 'Click to copy session ID' : '点击复制会话 ID'}${item.sessionId ? `\nID: ${item.sessionId}` : ''}`
+      : (en ? 'Click to copy session ID' : '点击复制会话 ID');
+
   const sessionTooltip = item.sessionTitle
     ? `${en ? 'Session' : '所属会话'}: ${item.sessionTitle}${item.sessionId ? `\nID: ${item.sessionId}` : ''}${item.sessionStep != null ? `\n${en ? 'Turn Step' : '关联步数'}: #${item.sessionStep}` : ''}${onCopySessionId && item.sessionId ? `\n${en ? 'Click to copy session ID' : '点击复制完整会话 ID'}` : ''}`
     : item.sessionId
@@ -765,28 +771,45 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
               <span className="text-[var(--studio-text-tertiary)] opacity-60 font-bold select-none">·</span>
               <div className="min-w-0 shrink max-w-[260px] @[820px]:max-w-[380px] @[1120px]:max-w-[520px] overflow-hidden">
                 {item.sessionId && onCopySessionId ? (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onCopySessionId(item.sessionId!, e);
-                    }}
-                    className="inline-flex items-center gap-1.5 text-left hover:text-[var(--studio-text-accent)] transition-colors cursor-pointer group/title max-w-full"
-                    title={sessionTooltip}
+                  <StudioTooltip
+                    position="above"
+                    maxWidth={460}
+                    className="min-w-0 flex items-center overflow-hidden"
+                    text={sessionCopyTooltip}
                   >
-                    {sessionBody}
-                    {copiedSessionId === item.sessionId ? (
-                      <Check size={12} className="shrink-0 text-emerald-600" />
-                    ) : (
-                      <Copy size={12} className="shrink-0 opacity-0 group-hover/title:opacity-70 transition-opacity" />
-                    )}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onCopySessionId(item.sessionId!, e);
+                      }}
+                      className="inline-flex items-center gap-1.5 text-left hover:text-[var(--studio-text-accent)] transition-colors cursor-pointer group/title max-w-full"
+                    >
+                      {sessionBody}
+                      {copiedSessionId === item.sessionId ? (
+                        <Check size={12} className="shrink-0 text-emerald-600" />
+                      ) : (
+                        <Copy size={11} className="shrink-0 opacity-0 group-hover/title:opacity-85 transition-opacity text-[var(--studio-text-secondary)]" />
+                      )}
+                    </button>
+                  </StudioTooltip>
                 ) : (
                   <div className="inline-flex items-center gap-1.5 max-w-full" title={sessionTooltip}>
                     {sessionBody}
                   </div>
                 )}
               </div>
+
+              {/* 子代理会话身份微标（标在会话旁，明确调用者身份） */}
+              {item.isSubagent && (
+                <span
+                  className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-[1px] text-[11px] font-semibold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/40 select-none"
+                  title={labels?.subagentTitle || (en ? 'Subagent session' : '该请求来自子代理（Subagent）会话')}
+                >
+                  <Bot size={11} className="shrink-0" />
+                  <span>{labels?.subagent || (en ? 'Subagent' : '子代理')}</span>
+                </span>
+              )}
 
               {/* 3. 调度策略（单行、不折行） */}
               {item.strategyLabel && (
@@ -868,16 +891,6 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
                   title={`${en ? 'Checkpoint' : '检查点序号'}: #${item.checkpointIndex}`}
                 >
                   #{item.checkpointIndex}
-                </span>
-              )}
-
-              {item.isSubagent && (
-                <span
-                  className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-[1px] text-xs font-semibold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/40"
-                  title={labels?.subagentTitle || (en ? 'Subagent session' : '该请求来自子代理（Subagent）会话')}
-                >
-                  <Bot size={12} />
-                  {labels?.subagent || (en ? 'Subagent' : '子代理')}
                 </span>
               )}
 
