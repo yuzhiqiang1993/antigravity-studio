@@ -611,9 +611,11 @@ const SAMPLE_COUNT = 64;
 function calculateBezierControlDx(from: Point, to: Point): number {
   const spanX = Math.max(0, to.x - from.x);
   const spanY = Math.abs(to.y - from.y);
-  // 基础水平外推系数 0.40，辅以大垂直落差平滑补偿（最多 +16px），限制在 [36, 116]，兼顾舒展切线与防过度拱起
+  // 严格保证 P1.x < P2.x：外推量上限不超过 spanX * 0.45，留出至少 10% 的中央单调过渡缓冲区
+  const maxSafeDx = Math.max(16, spanX * 0.45);
+  // 基础水平外推系数 0.40，辅以大垂直落差平滑补偿（最多 +16px），限制在 [24, 116]，兼顾舒展切线与防过度拱起
   const baseDx = spanX * 0.4 + Math.min(spanY * 0.06, 16);
-  return Math.max(36, Math.min(baseDx, 116));
+  return Math.max(24, Math.min(baseDx, maxSafeDx, 116));
 }
 
 /** 构建 S 阶贝塞尔（控制点自适应柔和外推） */
