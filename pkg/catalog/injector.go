@@ -7,7 +7,6 @@ package catalog
 import (
 	"encoding/json"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -59,23 +58,36 @@ func BuildModifiedCatalog(rawBody string, cfg *model.AppConfig, proxyPort int, e
 	// 3. 注入自定义虚拟模型与上游（实时避让官方运行期槽位）
 	InjectCustomModels(root, cfg, officialOccupied)
 
-	// 4. 重写官方 URL 为本地代理端口
+	// 4. 在 JSON 树上把官方 URL 重写为本地代理端口，再一次性格式化输出
 	proxyTarget := fmt.Sprintf("http://127.0.0.1:%d", proxyPort)
-	rewritten, err := marshalIndent(root)
-	if err != nil {
-		return "", err
-	}
-	for _, host := range officialHosts {
-		rewritten = strings.ReplaceAll(rewritten, host, proxyTarget)
-	}
+	return marshalIndent(rewriteOfficialHosts(root, proxyTarget))
+}
 
-	// 重新格式化，确保替换后仍是合法 JSON
-	var final map[string]any
-	if err := json.Unmarshal([]byte(rewritten), &final); err != nil {
-		log.Printf("[Catalog] URL 重写后 JSON 重格式化失败: %v", err)
-		return rewritten, nil
+// rewriteOfficialHosts 递归替换字符串值与键中的官方地址，避免整份目录序列化后再解析一遍。
+func rewriteOfficialHosts(v any, target string) any {
+	switch node := v.(type) {
+	case string:
+		for _, host := range officialHosts {
+			node = strings.ReplaceAll(node, host, target)
+		}
+		return node
+	case map[string]any:
+		for key, child := range node {
+			newKey := rewriteOfficialHosts(key, target).(string)
+			if newKey != key {
+				delete(node, key)
+			}
+			node[newKey] = rewriteOfficialHosts(child, target)
+		}
+		return node
+	case []any:
+		for i, child := range node {
+			node[i] = rewriteOfficialHosts(child, target)
+		}
+		return node
+	default:
+		return v
 	}
-	return marshalIndent(final)
 }
 
 // CollectOfficialRuntimeModelIDs 提取目录根对象中所有官方模型占用的运行期 ID（"model" 字段）。

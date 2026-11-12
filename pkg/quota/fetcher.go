@@ -182,6 +182,36 @@ func (f *Fetcher) FetchAccountQuotaContext(ctx context.Context, account model.Ac
 	}
 }
 
+// buildForbiddenQuotaSnapshot 构造 403 风控/无许可快照，携带已探明的层级证据供前端区分原因。
+func buildForbiddenQuotaSnapshot(
+	account model.AccountInfo,
+	body string,
+	tierName *string,
+	detectedTier model.AccountTier,
+	isPro bool,
+	aiCredits *float64,
+	lead loadCodeAssistResult,
+) *model.AccountQuotaSnapshot {
+	raw := formatRawErrorResponse(body)
+	snapshot := &model.AccountQuotaSnapshot{
+		AccountID:      account.ID,
+		Email:          account.Profile.Email,
+		FetchedAt:      time.Now().UnixMilli(),
+		TierName:       tierName,
+		Tier:           detectedTier,
+		IsPro:          isPro,
+		ProChannelTier: proChannelTierOf(isPro),
+		AICredits:      aiCredits,
+		Models:         []model.ModelQuotaInfo{},
+		Groups:         []model.QuotaGroup{},
+		IsForbidden:    true,
+		IsError:        false,
+		ErrorMessage:   &raw,
+	}
+	applyTierEvidence(snapshot, lead)
+	return snapshot
+}
+
 // executeQuotaFetch 执行一次完整的三阶段抓取：loadCodeAssist → retrieveUserQuotaSummary → fetchAvailableModels。
 func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountInfo, token string) (*model.AccountQuotaSnapshot, error) {
 	if err := ctx.Err(); err != nil {
@@ -218,24 +248,7 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 			}
 			if status == http.StatusForbidden {
 				if isGoogleValidationChallenge(body) {
-					raw := formatRawErrorResponse(body)
-					snapshot := &model.AccountQuotaSnapshot{
-						AccountID:      account.ID,
-						Email:          account.Profile.Email,
-						FetchedAt:      time.Now().UnixMilli(),
-						TierName:       tierName,
-						Tier:           detectedTier,
-						IsPro:          isPro,
-						ProChannelTier: proChannelTierOf(isPro),
-						AICredits:      aiCredits,
-						Models:         []model.ModelQuotaInfo{},
-						Groups:         []model.QuotaGroup{},
-						IsForbidden:    true,
-						IsError:        false,
-						ErrorMessage:   &raw,
-					}
-					applyTierEvidence(snapshot, lead)
-					return snapshot, nil
+					return buildForbiddenQuotaSnapshot(account, body, tierName, detectedTier, isPro, aiCredits, lead), nil
 				}
 				lastErr = fmt.Errorf("loadCodeAssist HTTP 403 Forbidden: 非官方风控响应或代理网关拦截")
 				break
@@ -306,24 +319,7 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 			if isGoogleValidationChallenge(body) {
 				// 403 权限不足/需安全验证：返回 forbidden 标记与原始错误响应体，
 				// 同时保留层级证据，供前端区分「地区不支持/无许可」与真实验证挑战。
-				raw := formatRawErrorResponse(body)
-				snapshot := &model.AccountQuotaSnapshot{
-					AccountID:      account.ID,
-					Email:          account.Profile.Email,
-					FetchedAt:      time.Now().UnixMilli(),
-					TierName:       tierName,
-					Tier:           detectedTier,
-					IsPro:          isPro,
-					ProChannelTier: proChannelTierOf(isPro),
-					AICredits:      aiCredits,
-					Models:         []model.ModelQuotaInfo{},
-					Groups:         []model.QuotaGroup{},
-					IsForbidden:    true,
-					IsError:        false,
-					ErrorMessage:   &raw,
-				}
-				applyTierEvidence(snapshot, lead)
-				return snapshot, nil
+				return buildForbiddenQuotaSnapshot(account, body, tierName, detectedTier, isPro, aiCredits, lead), nil
 			}
 			lastErr = fmt.Errorf("retrieveUserQuotaSummary HTTP 403 Forbidden: 非官方风控响应或代理网关拦截")
 			continue
@@ -356,24 +352,7 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 		if status == http.StatusForbidden {
 			// 局部非核心端点 403 隔离：阶段 2 已成功时不把整个快照标记为 forbidden
 			if len(quotaGroups) == 0 && isGoogleValidationChallenge(body) {
-				raw := formatRawErrorResponse(body)
-				snapshot := &model.AccountQuotaSnapshot{
-					AccountID:      account.ID,
-					Email:          account.Profile.Email,
-					FetchedAt:      time.Now().UnixMilli(),
-					TierName:       tierName,
-					Tier:           detectedTier,
-					IsPro:          isPro,
-					ProChannelTier: proChannelTierOf(isPro),
-					AICredits:      aiCredits,
-					Models:         []model.ModelQuotaInfo{},
-					Groups:         []model.QuotaGroup{},
-					IsForbidden:    true,
-					IsError:        false,
-					ErrorMessage:   &raw,
-				}
-				applyTierEvidence(snapshot, lead)
-				return snapshot, nil
+				return buildForbiddenQuotaSnapshot(account, body, tierName, detectedTier, isPro, aiCredits, lead), nil
 			}
 			lastErr = fmt.Errorf("fetchAvailableModels HTTP 403 Forbidden: 非官方风控或局部模型限制")
 			continue
@@ -399,24 +378,7 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 			body, status, err := f.probeAccountInference(probeCtx, client, host, token, projectID, probeModel)
 			probeCancel()
 			if err == nil && IsFatalAccountProbeError(body, status) {
-				raw := formatRawErrorResponse(body)
-				snapshot := &model.AccountQuotaSnapshot{
-					AccountID:      account.ID,
-					Email:          account.Profile.Email,
-					FetchedAt:      time.Now().UnixMilli(),
-					TierName:       tierName,
-					Tier:           detectedTier,
-					IsPro:          isPro,
-					ProChannelTier: proChannelTierOf(isPro),
-					AICredits:      aiCredits,
-					Models:         []model.ModelQuotaInfo{},
-					Groups:         []model.QuotaGroup{},
-					IsForbidden:    true,
-					IsError:        false,
-					ErrorMessage:   &raw,
-				}
-				applyTierEvidence(snapshot, lead)
-				return snapshot, nil
+				return buildForbiddenQuotaSnapshot(account, body, tierName, detectedTier, isPro, aiCredits, lead), nil
 			}
 			if status == http.StatusOK {
 				break
