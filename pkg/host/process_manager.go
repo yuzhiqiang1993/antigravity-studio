@@ -569,15 +569,54 @@ func trustedDefaultControlPath(s ProcessSnapshot, hostType model.HostType) bool 
 	return false
 }
 
+// launchEnvBlockedKeys 列出不能转发给宿主的父进程环境变量（精确匹配，忽略大小写）。
+//
+// 宿主 App / IDE / VSCode 都是 Electron 应用，父进程里控制 Electron 行为的变量会
+// 直接改变它们的行为：ELECTRON_RUN_AS_NODE=1 会让 Electron 以 Node 模式运行，
+// 进程启动后立刻退出（rc=0）、不创建任何 renderer / gpu 子进程，表现为
+// 「点了打开没有反应」；NODE_OPTIONS 会把 Studio 自己注入的 --require 中间层带进
+// 宿主的 Node 运行时。这两类只属于 Studio 自己的运行环境，一律不向下转发。
+var launchEnvBlockedKeys = []string{
+	"CLOUD_CODE_URL", // 由 endpoint 参数按需重新写入
+	"ELECTRON_RUN_AS_NODE",
+	"NODE_OPTIONS",
+	"NODE_EXTRA_CA_CERTS", // Studio 的抓包/代理根证书不该带进宿主
+}
+
+// launchEnvBlockedPrefixes 按前缀拦截整族变量：同一个宿主环境被 Node 工具链
+// 拉起时，通常是成组注入的（ELECTRON_*、NODE_*、npm_config_*），逐个列举会漏。
+// 只拦控制宿主自身运行时行为的变量，PATH / SystemRoot / TEMP / 代理设置等照常转发。
+var launchEnvBlockedPrefixes = []string{
+	"ELECTRON_",
+	"NODE_",
+	"npm_config_",
+}
+
+func launchEnvBlocked(key string) bool {
+	for _, blocked := range launchEnvBlockedKeys {
+		if strings.EqualFold(key, blocked) {
+			return true
+		}
+	}
+	upper := strings.ToUpper(key)
+	for _, prefix := range launchEnvBlockedPrefixes {
+		if strings.HasPrefix(upper, strings.ToUpper(prefix)) {
+			return true
+		}
+	}
+	return false
+}
+
 func hostLaunchCommand(executable, endpoint string, inherited []string) *exec.Cmd {
 	cmd := exec.Command(executable)
 	cmd.Dir = filepath.Dir(executable)
 	cmd.Env = make([]string, 0, len(inherited)+1)
 	for _, value := range inherited {
 		key, _, _ := strings.Cut(value, "=")
-		if !strings.EqualFold(key, "CLOUD_CODE_URL") {
-			cmd.Env = append(cmd.Env, value)
+		if launchEnvBlocked(key) {
+			continue
 		}
+		cmd.Env = append(cmd.Env, value)
 	}
 	if endpoint != "" {
 		cmd.Env = append(cmd.Env, "CLOUD_CODE_URL="+endpoint)
