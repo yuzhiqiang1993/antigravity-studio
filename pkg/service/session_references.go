@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
@@ -26,10 +27,24 @@ const (
 	layoutKeyPrefix      = "antigravity-multi-conversation-layout-v3-"
 )
 
+type workspaceStateCacheEntry struct {
+	mtimeNano  int64
+	size       int64
+	stateBytes int64
+	sessionIDs []string
+	invalid    bool
+}
+
+var (
+	workspaceStateCacheMu sync.RWMutex
+	workspaceStateCache   = make(map[string]workspaceStateCacheEntry)
+)
+
 type sessionReferences struct {
 	byID       map[string]map[string]bool
 	stateBytes int64
 	incomplete bool
+	captureIDs *[]string
 }
 
 func (r *sessionReferences) add(id, source string) {
@@ -41,6 +56,9 @@ func (r *sessionReferences) add(id, source string) {
 		r.byID[id] = make(map[string]bool)
 	}
 	r.byID[id][source] = true
+	if r.captureIDs != nil {
+		*r.captureIDs = append(*r.captureIDs, id)
+	}
 }
 
 func (s *StudioService) collectSessionReferences(parentCtx ...context.Context) sessionReferences {
@@ -147,10 +165,40 @@ func (r *sessionReferences) readStateDB(ctx context.Context, path, source string
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("invalid state database")
 	}
+
+	if workspace {
+		workspaceStateCacheMu.RLock()
+		cached, ok := workspaceStateCache[path]
+		workspaceStateCacheMu.RUnlock()
+		if ok && cached.mtimeNano == info.ModTime().UnixNano() && cached.size == info.Size() {
+			if r.stateBytes+cached.stateBytes > maxSessionStateTotal {
+				return fmt.Errorf("session state size budget exceeded")
+			}
+			r.stateBytes += cached.stateBytes
+			for _, id := range cached.sessionIDs {
+				r.add(id, source)
+			}
+			if cached.invalid {
+				return fmt.Errorf("invalid session state")
+			}
+			return nil
+		}
+	}
+
+	var captured []string
+	prevCapture := r.captureIDs
+	if workspace {
+		r.captureIDs = &captured
+	}
+	startBytes := r.stateBytes
+
 	uri := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(path), "/")}
 	uri.RawQuery = "mode=ro&_pragma=busy_timeout(2000)&_pragma=query_only(true)"
 	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
+		if workspace {
+			r.captureIDs = prevCapture
+		}
 		return err
 	}
 	defer db.Close()
@@ -161,6 +209,9 @@ func (r *sessionReferences) readStateDB(ctx context.Context, path, source string
 		WHERE key = ? OR (? AND (key LIKE '%trajectorySummaries%' OR key LIKE '%prioritizedTrajectories%'))`,
 		maxSessionStateBytes, "google.google-antigravity", source == model.SessionSourceIDE)
 	if err != nil {
+		if workspace {
+			r.captureIDs = prevCapture
+		}
 		return err
 	}
 	defer rows.Close()
@@ -193,8 +244,29 @@ func (r *sessionReferences) readStateDB(ctx context.Context, path, source string
 		}
 	}
 	if err := rows.Err(); err != nil {
+		if workspace {
+			r.captureIDs = prevCapture
+		}
 		return err
 	}
+
+	if workspace {
+		r.captureIDs = prevCapture
+		bytesRead := r.stateBytes - startBytes
+		workspaceStateCacheMu.Lock()
+		if len(workspaceStateCache) > 4096 {
+			clear(workspaceStateCache)
+		}
+		workspaceStateCache[path] = workspaceStateCacheEntry{
+			mtimeNano:  info.ModTime().UnixNano(),
+			size:       info.Size(),
+			stateBytes: bytesRead,
+			sessionIDs: captured,
+			invalid:    invalid,
+		}
+		workspaceStateCacheMu.Unlock()
+	}
+
 	if invalid {
 		return fmt.Errorf("invalid session state")
 	}

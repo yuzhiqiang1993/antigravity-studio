@@ -616,14 +616,16 @@ func (s *StudioService) SetAccountWakeSelection(accountIDs []string, selected bo
 // StartAccountWake 启动后端托管的批量账号唤醒任务。
 func (s *StudioService) StartAccountWake(req model.AccountWakeRequest) error {
 	s.lifecycleMu.Lock()
-	defer s.lifecycleMu.Unlock()
-	if s.closed {
+	closed := s.closed
+	ctx := s.lifecycleCtx
+	s.lifecycleMu.Unlock()
+	if closed {
 		return fmt.Errorf("服务已关闭")
 	}
 	if s.accountWake == nil {
 		return fmt.Errorf("账号唤醒服务未初始化")
 	}
-	return s.accountWake.Start(req)
+	return s.accountWake.Start(ctx, req)
 }
 
 // StopAccountWake 中止当前批量唤醒任务。
@@ -683,8 +685,10 @@ func (s *StudioService) SetAllClaudeScreeningSelected(selected bool) {
 // StartClaudeScreening 启动 Claude 批量发信筛查
 func (s *StudioService) StartClaudeScreening(modelIDs []string, rounds, concurrency int) error {
 	s.lifecycleMu.Lock()
-	defer s.lifecycleMu.Unlock()
-	if s.closed {
+	closed := s.closed
+	ctx := s.lifecycleCtx
+	s.lifecycleMu.Unlock()
+	if closed {
 		return fmt.Errorf("服务已关闭")
 	}
 	if s.claudeScreening == nil {
@@ -712,7 +716,6 @@ func (s *StudioService) StartClaudeScreening(modelIDs []string, rounds, concurre
 		Concurrency: concurrency,
 	}
 
-	ctx := s.lifecycleCtx
 	if ctx == nil {
 		ctx = context.Background()
 	}

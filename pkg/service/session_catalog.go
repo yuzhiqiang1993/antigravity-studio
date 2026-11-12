@@ -112,11 +112,10 @@ func (s *StudioService) buildSessionCatalogWithStatus() ([]model.SessionItem, bo
 		if _, err := resolveTranscriptPathWithStatus(filepath.Join(candidate.root.rootDir, "brain", candidate.id)); err != nil {
 			references.incomplete = true
 		}
-		item, physical, ok := s.resolveSessionCandidate(candidate, subagents, vsCodeHelper, tokensBySession)
+		item, custom, physical, ok := s.resolveSessionCandidate(candidate, subagents, vsCodeHelper, tokensBySession)
 		if !ok {
 			continue
 		}
-		custom, _ := s.readSessionCustomMeta(candidate.id, candidate.root)
 		if source := declaredSessionSource(custom.HostClient); source != "" {
 			references.add(item.ID, source)
 		}
@@ -177,7 +176,7 @@ func (s *StudioService) sessionMutationTarget(sessionID string) (sessionRoot, mo
 			if candidate.id != sessionID {
 				continue
 			}
-			item, physical, ok := s.resolveSessionCandidate(candidate, subagents, vsCodeHelper, nil)
+			item, _, physical, ok := s.resolveSessionCandidate(candidate, subagents, vsCodeHelper, nil)
 			if !ok {
 				continue
 			}
@@ -351,7 +350,7 @@ func (s *StudioService) resolveSessionCandidate(
 	subagents map[string]bool,
 	vsCodeHelper *host.VsCodeSessionStorageHelper,
 	tokensBySession map[string]store.SessionTokenStats,
-) (model.SessionItem, bool, bool) {
+) (model.SessionItem, sessionCustomMeta, bool, bool) {
 	id := candidate.id
 	root := candidate.root
 
@@ -368,16 +367,16 @@ func (s *StudioService) resolveSessionCandidate(
 
 	// 幽灵行防线（对齐 CMP）：无物理库、无转录、且索引未指向有效 brain 目录时坚决丢弃。
 	if !hasPhysicalDB && !hasTranscript && !(inIndex && hasBrainDir) {
-		return model.SessionItem{}, false, false
+		return model.SessionItem{}, sessionCustomMeta{}, false, false
 	}
 
 	custom, _ := s.readSessionCustomMeta(id, root)
 	// 官方父会话元数据可先于摘要索引的子代理标记落盘，不能仅依赖索引或标题。
 	if custom.IsSubagent || subagents[id] || (candidate.index != nil && candidate.index.IsSubagent) {
-		return model.SessionItem{}, false, false
+		return model.SessionItem{}, sessionCustomMeta{}, false, false
 	}
 	if hasTranscript && transcriptHasSubagentMarkerFile(transcriptPath) {
-		return model.SessionItem{}, false, false
+		return model.SessionItem{}, sessionCustomMeta{}, false, false
 	}
 
 	var meta *session.TranscriptMeta
@@ -423,7 +422,7 @@ func (s *StudioService) resolveSessionCandidate(
 
 	// CMP 会丢弃 CLI 端的空会话（0 步）。
 	if root.sourceType == model.SessionSourceCLI && stepCount <= 0 {
-		return model.SessionItem{}, false, false
+		return model.SessionItem{}, sessionCustomMeta{}, false, false
 	}
 
 	annotationTitle, annotationModMs := session.ReadAnnotationTitle(root.rootDir, id)
@@ -570,7 +569,7 @@ func (s *StudioService) resolveSessionCandidate(
 		item.ClientSourceName = detail
 		item.HostDetail = &detail
 	}
-	return item, hasPhysicalDB || hasTranscript, true
+	return item, custom, hasPhysicalDB || hasTranscript, true
 }
 
 // resolveSessionSource 判定会话真实宿主来源（四级梯次对齐 CMP）。

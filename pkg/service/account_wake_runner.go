@@ -139,7 +139,7 @@ func (r *accountWakeRunner) SetSelected(accountIDs []string, selected bool) mode
 	return r.snapshotLocked()
 }
 
-func (r *accountWakeRunner) Start(req model.AccountWakeRequest) error {
+func (r *accountWakeRunner) Start(parentCtx context.Context, req model.AccountWakeRequest) error {
 	r.mu.Lock()
 	deferredUnlock := true
 	defer func() {
@@ -203,7 +203,10 @@ func (r *accountWakeRunner) Start(req model.AccountWakeRequest) error {
 		state.IsSelected = true
 		states[account.ID] = state
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parentCtx)
 	r.cancel = cancel
 	r.runID++
 	runID := r.runID
