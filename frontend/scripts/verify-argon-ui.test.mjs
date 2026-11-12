@@ -738,7 +738,7 @@ function dialogHarness() {
     slots[index] = dependencies;
     if (!previous || dependencies.some((value, i) => !Object.is(value, previous[i]))) effects.push(effect);
   } };
-  const leaves = Object.fromEntries(['StudioDialogScaffold', 'StudioButton', 'StudioSwitch', 'StudioSelect'].map((key) => [key, key]));
+  const leaves = Object.fromEntries(['StudioDialogScaffold', 'StudioButton', 'StudioSwitch', 'StudioTooltip', 'StudioSelect'].map((key) => [key, key]));
   const { AccountPoolRelayConfigDialog: Dialog } = compile('dialogs/AccountPoolRelayConfigDialog.tsx', ['AccountPoolRelayConfigDialog'], {
     ...base, ...leaves, React: mockReact, useState, useRef: (value) => useState(() => ({ current: value }))[0], useMemo: (fn) => fn(),
   });
@@ -1166,4 +1166,53 @@ test('compact card renders the Argon row only on the Gemini tab', () => {
   const barCount = (html) => html.split('h-1.5 flex-1 overflow-hidden rounded-full').length - 1;
   assert.equal(barCount(renderCard({ isCompact: true })), 3);
   assert.equal(barCount(renderCard({ isCompact: true, state: { ...cardProps.state, modelTab: 'CLAUDE' } })), 2);
+});
+
+test('relay dialog auto-disables and locks switch when pool becomes empty or host-only', async () => {
+  dictionary = zhCN;
+  const { props, render } = dialogHarness();
+  props.accounts = [
+    { id: 'host', profile: { email: 'host@example.test' }, has_usable_credential: true, is_active: true },
+    { id: 'backup', profile: { email: 'backup@example.test' }, has_usable_credential: true },
+  ];
+  props.quotas = {};
+  props.ideActiveEmail = 'host@example.test';
+  props.config = { ...props.config, enabled: true, excluded_account_ids: [] };
+  let saved;
+  props.onSave = async (value) => { saved = value; };
+
+  let tree = render();
+  const findSwitch = (root) => findAll(root, (node) => node.type === 'StudioSwitch')[0];
+  const findTooltip = (root, pred) => findAll(root, (node) => node.type === 'StudioTooltip' && pred(node))[0];
+  assert.equal(findSwitch(tree).props.disabled, false);
+  assert.equal(findSwitch(tree).props.checked, true);
+
+  // 取消勾选备用号，只剩当前宿主自己
+  const backupCheck = checks(tree).find((node) => node.props['aria-label'] === 'backup@example.test');
+  backupCheck.props.onChange({ target: { checked: false } });
+  tree = render();
+  assert.equal(findSwitch(tree).props.disabled, true);
+  assert.equal(findSwitch(tree).props.checked, false);
+  assert.equal(
+    findTooltip(tree, (node) => String(node.props.text || '').includes('宿主'))?.props.enabled,
+    true
+  );
+
+  // 保存时应强制以 enabled: false 提交
+  await save(tree).props.onClick();
+  assert.equal(saved.enabled, false);
+  assert.deepEqual(saved.excluded_account_ids, ['backup']);
+
+  // 继续取消宿主号，变为账号池 0 个
+  const hostCheck = checks(tree).find((node) => node.props['aria-label'] === 'host@example.test');
+  hostCheck.props.onChange({ target: { checked: false } });
+  tree = render();
+  assert.equal(findSwitch(tree).props.disabled, true);
+  assert.equal(findSwitch(tree).props.checked, false);
+  assert.equal(
+    findTooltip(tree, (node) => String(node.props.text || '').includes('暂无可用账号'))?.props.enabled,
+    true
+  );
+  await save(tree).props.onClick();
+  assert.equal(saved.enabled, false);
 });

@@ -176,6 +176,8 @@ func NewStudioServiceWithDependencies(
 		updateCloudCodeHostVersion(hostKey, info.LatestVersion)
 	})
 
+	var svc *StudioService
+	var svcPtr atomic.Pointer[StudioService]
 	var hostAccountSync *host.HostAccountSyncService
 	var claudeScreening *auth.ClaudeScreeningService
 	if accountStore != nil {
@@ -184,6 +186,9 @@ func NewStudioServiceWithDependencies(
 			hostManager,
 			nil,
 			func(_, _ string) {
+				if cur := svcPtr.Load(); cur != nil {
+					cur.enforceRelayAccountCountGuard()
+				}
 				if eventBus != nil && hostAccountSync != nil {
 					eventBus.Emit(EventHostActiveEmailsChanged, hostAccountSync.ActiveHostEmails())
 				}
@@ -227,8 +232,6 @@ func NewStudioServiceWithDependencies(
 	}
 
 	userAgentProvider := cloudCodeUserAgentProvider()
-	var svc *StudioService
-	var svcPtr atomic.Pointer[StudioService]
 	quotaFetcher := quota.NewFetcher(func(ctx context.Context, refreshToken string) (string, error) {
 		if svc != nil {
 			return svc.refreshAccountTokenContext(ctx, refreshToken)
@@ -322,6 +325,7 @@ func NewStudioServiceWithDependencies(
 		parentSessionResolver: resolver,
 	}
 	svcPtr.Store(svc)
+	quotaService.onRelayEligibilityChanged = svc.enforceRelayAccountCountGuard
 	if accountStore != nil {
 		svc.accountWake = newAccountWakeRunner(
 			accountStore,
@@ -407,6 +411,7 @@ func NewStudioServiceWithDependencies(
 			log.Printf("[Pricing] 初始化计价失败: %v", err)
 		}
 	}
+	svc.enforceRelayAccountCountGuard()
 	return svc
 }
 

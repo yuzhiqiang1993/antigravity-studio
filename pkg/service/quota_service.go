@@ -28,8 +28,9 @@ type QuotaService struct {
 	refresher            *quota.Refresher
 	proxyServer          *proxy.Server
 	accountPool          *pool.AccountPool
-	eventBus             *EventBus
-	refreshStateProvider func(string) model.QuotaRefreshState
+	eventBus                   *EventBus
+	refreshStateProvider       func(string) model.QuotaRefreshState
+	onRelayEligibilityChanged  func()
 }
 
 type quotaRefreshCall struct {
@@ -261,6 +262,9 @@ func (s *QuotaService) EmitQuotaUpdated(event model.QuotaUpdateEvent) {
 	}
 	// 凭据失效与恢复都会改变账号状态，前端账号列表需要同步刷新，不能只推配额。
 	credentialStateChanged := s.syncCredentialState(event)
+	if s.onRelayEligibilityChanged != nil {
+		s.onRelayEligibilityChanged()
+	}
 	if s.eventBus != nil {
 		s.eventBus.EmitQuotaUpdated(event)
 		s.eventBus.EmitAccountPoolServingChanged()

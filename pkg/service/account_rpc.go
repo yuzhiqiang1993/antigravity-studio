@@ -84,9 +84,23 @@ func (s *StudioService) GetAllServingAccountIDs() []string {
 	return s.accountPool.GetAllServingAccountIDs()
 }
 
+func (s *StudioService) emitAccountMutation(emitServing bool) {
+	s.enforceRelayAccountCountGuard()
+	if s.eventBus != nil && s.accountStore != nil {
+		s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
+		if emitServing {
+			s.eventBus.EmitAccountPoolServingChanged()
+		}
+	}
+}
+
 // SaveAccount 新增或更新账号
 func (s *StudioService) SaveAccount(acc model.AccountInfo) error {
-	return s.accountStore.SaveAccount(acc)
+	if err := s.accountStore.SaveAccount(acc); err != nil {
+		return err
+	}
+	s.emitAccountMutation(true)
+	return nil
 }
 
 // UpdateAccount 契约别名
@@ -96,7 +110,11 @@ func (s *StudioService) UpdateAccount(acc model.AccountInfo) error {
 
 // DeleteAccount 删除指定账号
 func (s *StudioService) DeleteAccount(id string) error {
-	return s.accountStore.DeleteAccount(id)
+	if err := s.accountStore.DeleteAccount(id); err != nil {
+		return err
+	}
+	s.emitAccountMutation(true)
+	return nil
 }
 
 // SetPrimaryAccount 设为主账号
@@ -108,10 +126,7 @@ func (s *StudioService) SetPrimaryAccount(id string) error {
 		s.accountPool.ClearCooldown(id)
 		s.accountPool.CheckAndRestoreHostRelay()
 	}
-	if s.eventBus != nil {
-		s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
-		s.eventBus.EmitAccountPoolServingChanged()
-	}
+	s.emitAccountMutation(true)
 	return nil
 }
 
@@ -133,10 +148,7 @@ func (s *StudioService) CleanInvalidAccounts() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if s.eventBus != nil {
-		s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
-		s.eventBus.EmitAccountPoolServingChanged()
-	}
+	s.emitAccountMutation(true)
 	return count, nil
 }
 
@@ -255,10 +267,7 @@ func (s *StudioService) WaitForOAuthResult(timeoutSeconds int) (*model.AccountIn
 		if err := s.accountStore.SaveAccount(*acc); err != nil {
 			return nil, err
 		}
-		if s.eventBus != nil {
-			s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
-			s.eventBus.EmitAccountPoolServingChanged()
-		}
+		s.emitAccountMutation(true)
 		s.refreshQuotaAfterSignIn(acc)
 		projected := accountForIPC(*acc)
 		return &projected, nil
@@ -310,10 +319,7 @@ func (s *StudioService) SubmitOAuthCode(rawInput string) (*model.AccountInfo, er
 	if err := s.accountStore.SaveAccount(*acc); err != nil {
 		return nil, fmt.Errorf("保存新账号失败: %w", err)
 	}
-	if s.eventBus != nil {
-		s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
-		s.eventBus.EmitAccountPoolServingChanged()
-	}
+	s.emitAccountMutation(true)
 	s.refreshQuotaAfterSignIn(acc)
 	projected := accountForIPC(*acc)
 	return &projected, nil
@@ -329,8 +335,8 @@ func (s *StudioService) ImportBatchInput(rawText string) (*auth.BatchImportResul
 		for _, acc := range res.ImportedAccounts {
 			_ = s.accountStore.ImportAuthenticatedAccount(acc)
 		}
-		if len(res.ImportedAccounts) > 0 && s.eventBus != nil {
-			s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
+		if len(res.ImportedAccounts) > 0 {
+			s.emitAccountMutation(true)
 		}
 		projected := *res
 		projected.ImportedAccounts = accountsForIPC(res.ImportedAccounts)
@@ -349,9 +355,7 @@ func (s *StudioService) ImportManualToken(token string) (*model.AccountInfo, err
 		if err := s.accountStore.SaveAccount(*acc); err != nil {
 			return nil, err
 		}
-		if s.eventBus != nil {
-			s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
-		}
+		s.emitAccountMutation(true)
 		projected := accountForIPC(*acc)
 		return &projected, nil
 	}
@@ -367,8 +371,8 @@ func (s *StudioService) ImportBatchTokens(tokens []string) ([]model.AccountInfo,
 	for _, acc := range accounts {
 		_ = s.accountStore.ImportAuthenticatedAccount(acc)
 	}
-	if len(accounts) > 0 && s.eventBus != nil {
-		s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
+	if len(accounts) > 0 {
+		s.emitAccountMutation(true)
 	}
 	return accountsForIPC(accounts), nil
 }
@@ -476,8 +480,8 @@ func (s *StudioService) ImportAccounts(jsonContent string) (int, error) {
 				}
 			}
 		}
-		if count > 0 && s.eventBus != nil {
-			s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
+		if count > 0 {
+			s.emitAccountMutation(true)
 		}
 		return count, nil
 	}
@@ -523,8 +527,8 @@ func (s *StudioService) ImportAccounts(jsonContent string) (int, error) {
 		}
 	}
 
-	if count > 0 && s.eventBus != nil {
-		s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
+	if count > 0 {
+		s.emitAccountMutation(true)
 	}
 	return count, nil
 }
@@ -757,6 +761,7 @@ func (s *StudioService) SyncHostAccounts() []model.AccountInfo {
 			log.Printf("[Host] sync accounts: %v", err)
 		}
 	}
+	s.enforceRelayAccountCountGuard()
 	accounts := s.accountStore.GetAccounts()
 	if s.accountPool != nil {
 		s.accountPool.CheckAndRestoreHostRelay()
@@ -815,6 +820,7 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 	if ctx.Err() != nil {
 		return report, err
 	}
+	s.enforceRelayAccountCountGuard()
 	if s.accountPool != nil {
 		s.accountPool.CheckAndRestoreHostRelay()
 	}

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { StudioBrandMark } from '../components/StudioBrandMark';
 import { StudioSwitch } from '../components/StudioSwitch';
+import { StudioTooltip } from '../components/StudioTooltip';
 import { StudioApi } from '../ipc/bindings';
 import { StudioEvents } from '../ipc/events';
 import type { AccountPoolRelayConfig } from '../mygo';
@@ -78,6 +79,8 @@ export const TrayContextMenuApp: React.FC = () => {
   const mountedRef = useRef<boolean>(false);
   const [relayConfig, setRelayConfig] = useState<AccountPoolRelayConfig>(DEFAULT_RELAY_CONFIG);
   const [relaySaving, setRelaySaving] = useState<boolean>(false);
+  const [accountCount, setAccountCount] = useState<number | null>(null);
+  const [relayDisableReason, setRelayDisableReason] = useState<string | null | undefined>(undefined);
   const [lightweightMode, setLightweightMode] = useState<boolean>(false);
   const [lightweightSaving, setLightweightSaving] = useState<boolean>(false);
 
@@ -176,6 +179,17 @@ export const TrayContextMenuApp: React.FC = () => {
       if (typeof summary.window_visible === 'boolean') {
         setWindowVisible(summary.window_visible);
       }
+      if (typeof summary.account_count === 'number') {
+        setAccountCount(summary.account_count);
+      }
+      if ('relay_pool_disabled_reason' in summary) {
+        const reason = typeof summary.relay_pool_disabled_reason === 'string' && summary.relay_pool_disabled_reason !== ''
+          ? summary.relay_pool_disabled_reason
+          : null;
+        setRelayDisableReason(reason);
+      } else {
+        setRelayDisableReason(undefined);
+      }
     } catch {
       // 忽略轻量摘要查询异常
     }
@@ -273,6 +287,25 @@ export const TrayContextMenuApp: React.FC = () => {
       })
     );
 
+    unsubs.push(
+      StudioEvents.onAccountListUpdated((accounts) => {
+        setAccountCount(Array.isArray(accounts) ? accounts.length : 0);
+        void fetchSummary();
+      })
+    );
+
+    unsubs.push(
+      StudioEvents.onQuotaUpdated(() => {
+        void fetchSummary();
+      })
+    );
+
+    unsubs.push(
+      StudioEvents.onHostActiveEmailsChanged(() => {
+        void fetchSummary();
+      })
+    );
+
     return () => {
       for (const off of unsubs) {
         try {
@@ -328,18 +361,41 @@ export const TrayContextMenuApp: React.FC = () => {
     [applyAppConfig, fetchLatestConfig, relayConfig, relaySaving]
   );
 
+  const effectiveDisableReason =
+    relayDisableReason !== undefined
+      ? relayDisableReason
+      : accountCount !== null && accountCount < 2
+        ? accountCount === 1
+          ? 'single_account'
+          : 'no_accounts'
+        : null;
+  const insufficientAccounts = effectiveDisableReason !== null;
+  const effectiveRelayEnabled = !insufficientAccounts && relayConfig.enabled;
+
   const handleToggleRelay = useCallback(
     (enabled: boolean) => {
+      if (enabled && insufficientAccounts) return;
       void commitRelayUpdate((prev) => ({
         ...prev,
         enabled,
       }));
     },
-    [commitRelayUpdate]
+    [commitRelayUpdate, insufficientAccounts]
   );
 
   const handleSelectStrategy = useCallback(
     (strategy: AccountPoolRelayStrategy) => {
+      if (insufficientAccounts) {
+        if (normalizePoolStrategy(relayConfig.strategy) === strategy && !relayConfig.enabled) {
+          return;
+        }
+        void commitRelayUpdate((prev) => ({
+          ...prev,
+          enabled: false,
+          strategy,
+        }));
+        return;
+      }
       if (relayConfig.enabled && normalizePoolStrategy(relayConfig.strategy) === strategy) {
         return;
       }
@@ -349,7 +405,7 @@ export const TrayContextMenuApp: React.FC = () => {
         strategy,
       }));
     },
-    [commitRelayUpdate, relayConfig.enabled, relayConfig.strategy]
+    [commitRelayUpdate, insufficientAccounts, relayConfig.enabled, relayConfig.strategy]
   );
 
   const handleOpenTrayPanel = useCallback(() => {
@@ -483,7 +539,7 @@ export const TrayContextMenuApp: React.FC = () => {
                 strokeWidth={2}
                 className="shrink-0 transition-colors"
                 style={{
-                  color: relayConfig.enabled
+                  color: effectiveRelayEnabled
                     ? 'var(--studio-text-accent)'
                     : 'var(--studio-text-muted)',
                 }}
@@ -491,7 +547,7 @@ export const TrayContextMenuApp: React.FC = () => {
               <span className="text-[11.5px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
                 {copy.contextMenu.schedulingTitle}
               </span>
-              {!relayConfig.enabled && (
+              {!effectiveRelayEnabled && (
                 <span
                   className="px-1.5 py-[1px] rounded-full text-[10px] font-medium whitespace-nowrap"
                   style={{
@@ -504,17 +560,24 @@ export const TrayContextMenuApp: React.FC = () => {
               )}
             </div>
 
-            <StudioSwitch
-              checked={relayConfig.enabled}
-              disabled={relaySaving}
-              onChange={handleToggleRelay}
-              size="sm"
-            />
+            <StudioTooltip
+              text={copy.contextMenu.needMoreAccountsTooltip(accountCount ?? 0, effectiveDisableReason)}
+              enabled={insufficientAccounts}
+              position="below"
+              maxWidth={220}
+            >
+              <StudioSwitch
+                checked={effectiveRelayEnabled}
+                disabled={relaySaving || insufficientAccounts}
+                onChange={handleToggleRelay}
+                size="sm"
+              />
+            </StudioTooltip>
           </div>
 
           <div className="mt-1.5 grid grid-cols-2 gap-1">
             {MENU_STRATEGIES.map((strategy) => {
-              const isSelected = relayConfig.enabled && activeStrategy === strategy;
+              const isSelected = effectiveRelayEnabled && activeStrategy === strategy;
               const label = accountPoolStrategyLabel(strategy, undefined, language);
               return (
                 <button
@@ -542,7 +605,7 @@ export const TrayContextMenuApp: React.FC = () => {
                             : 'rgba(255,255,255,0.58)',
                           border:
                             '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
-                          color: relayConfig.enabled
+                          color: effectiveRelayEnabled
                             ? 'var(--studio-text-secondary)'
                             : 'var(--studio-text-muted)',
                         }
