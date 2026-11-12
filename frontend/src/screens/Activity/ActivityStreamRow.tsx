@@ -620,7 +620,7 @@ export interface ActivityStreamRowProps {
  * 方案 B（优化版）：会话聚落时间线 + 显式上下文占比进度条统一视图。
  * 供「调用日志」与「中枢最近调度记录」共同复用。
  */
-export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
+const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
   item,
   en,
   isSelected = false,
@@ -877,11 +877,11 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
             </div>
           </div>
 
-          {/* 第二行：动作与目标 → 调度与账号 → 模型路由（按分段分隔块展示） */}
+          {/* 第二行：动作微标 → 调度与账号 → 模型路由（按分段分隔块展示） */}
           <div className="flex items-center gap-3 min-w-0 pt-0.5 min-h-[26px]">
-            {/* 左侧分段信息流：动作微标与目标 · 调度策略与账号 · 模型路由 */}
+            {/* 左侧分段信息流：动作微标 · 调度策略与账号 · 模型路由 */}
             <div className="flex items-center gap-2 @[900px]:gap-2.5 min-w-0 flex-1 overflow-hidden font-mono text-xs whitespace-nowrap">
-              {/* 1. 动作微标与目标 */}
+              {/* 1. 动作微标 */}
               <div className="inline-flex shrink-0 items-center gap-1.5 min-w-0">
                 <EndpointBadge
                   label={item.phaseLabel}
@@ -1129,3 +1129,5 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
     </div>
   );
 };
+
+export const ActivityStreamRow = React.memo(ActivityStreamRowComponent);
