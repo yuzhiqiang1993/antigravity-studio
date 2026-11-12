@@ -474,7 +474,7 @@ test('hub stops RAF and settles SVG transforms immediately, then redraws static 
   api.hover(false);
   api.window.devicePixelRatio = 2;
   api.resize();
-  assert.equal(api.canvas.width, 160);
+  assert.equal(api.canvas.width, 180);
   assert.ok(api.stats.clears > paints);
   assert.equal(api.stats.frames, frames);
   assert.equal(api.pendingFrame, false);

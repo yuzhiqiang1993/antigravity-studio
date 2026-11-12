@@ -110,7 +110,7 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
       data-topo-hub="true"
       className={`relative ${className ?? 'shrink-0'}`}
       style={{
-        width: 184,
+        width: 176,
         height: 268,
         borderRadius: 20,
         backgroundColor: isDark ? 'rgba(13, 21, 39, 0.94)' : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 96%, transparent)',
@@ -150,7 +150,7 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
         />
       ))}
 
-      <div className="flex h-full w-full flex-col items-center justify-between px-3 py-3">
+      <div className="flex h-full w-full flex-col items-center justify-between px-2.5 py-3">
         <HubCenterVisual
           iconRef={iconRef}
           primary={primary}
@@ -491,15 +491,15 @@ function HubCenterVisual({
 
       // DPR 适配
       const dpr = window.devicePixelRatio || 1;
-      if (canvas.width !== 80 * dpr || canvas.height !== 80 * dpr) {
-        canvas.width = 80 * dpr;
-        canvas.height = 80 * dpr;
+      if (canvas.width !== 90 * dpr || canvas.height !== 90 * dpr) {
+        canvas.width = 90 * dpr;
+        canvas.height = 90 * dpr;
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, 80, 80);
+      ctx.clearRect(0, 0, 90, 90);
 
-      const cx = 40;
-      const cy = 40;
+      const cx = 45;
+      const cy = 45;
       if (state.primary !== lastPrimary) {
         lastPrimary = state.primary;
         cachedThemeRgb = parseHexColor(state.primary);
@@ -519,8 +519,8 @@ function HubCenterVisual({
           const p2 = fastOutSlowIn(t2);
           const rot = ((now % 2700) / 2700) * 360; // 2700ms linear
 
-          const pulseBaseRadius = 26;
-          const pulseMaxSpread = 16;
+          const pulseBaseRadius = 30;
+          const pulseMaxSpread = 17;
 
           // 雷达波 1（舒缓向外延展）
           const r1 = pulseBaseRadius + pulseMaxSpread * p1;
@@ -558,13 +558,13 @@ function HubCenterVisual({
           // 主弧 0° 到 75°
           ctx.strokeStyle = toRgba(themeRgb, 0.80 * wAlpha);
           ctx.beginPath();
-          ctx.arc(0, 0, 35, 0, (75 * Math.PI) / 180);
+          ctx.arc(0, 0, 40, 0, (75 * Math.PI) / 180);
           ctx.stroke();
 
           // 辅弧 180° 到 210° (30 度)
           ctx.strokeStyle = toRgba(themeRgb, 0.30 * wAlpha);
           ctx.beginPath();
-          ctx.arc(0, 0, 35, Math.PI, (210 * Math.PI) / 180);
+          ctx.arc(0, 0, 40, Math.PI, (210 * Math.PI) / 180);
           ctx.stroke();
 
           ctx.restore();
@@ -582,7 +582,7 @@ function HubCenterVisual({
           const idleRotation = ((now % 6000) / 6000) * 360;
 
           // 光学径向羽化辉光
-          const haloRadius = 30 + 5 * idleBreath + (state.isHovered ? 4 : 0);
+          const haloRadius = 34 + 5 * idleBreath + (state.isHovered ? 4 : 0);
           const peakAlpha = (0.24 + 0.12 * idleBreath + (state.isHovered ? 0.08 : 0)) * iAlpha;
           const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, haloRadius);
           grad.addColorStop(0, toRgba(themeRgb, peakAlpha));
@@ -596,8 +596,8 @@ function HubCenterVisual({
           ctx.fill();
           ctx.restore();
 
-          // 极简虚线待机轨道（r=35, dash 4 8）
-          const orbitRadius = 35;
+          // 极简虚线待机轨道（r=40, dash 4 8）
+          const orbitRadius = 40;
           ctx.save();
           ctx.strokeStyle = toRgba(themeRgb, (state.isDark ? 0.18 : 0.12) * iAlpha);
           ctx.lineWidth = 1;
@@ -646,7 +646,7 @@ function HubCenterVisual({
           const blastT = blastElapsed / 650;
           const currentBlastProgress = fastOutSlowIn(blastT);
           const currentBlastAlpha = 0.65 * (1 - blastT);
-          const blastRadius = 24 + 24 * currentBlastProgress;
+          const blastRadius = 26 + 26 * currentBlastProgress;
           ctx.save();
           ctx.strokeStyle = toRgba(themeRgb, currentBlastAlpha * (state.isDark ? 0.85 : 0.65));
           ctx.lineWidth = Math.max(0.5, 2.2 - 1.2 * currentBlastProgress);
@@ -722,29 +722,29 @@ function HubCenterVisual({
 
   return (
     <div
-      className="relative flex h-20 w-20 items-center justify-center pt-0.5"
+      className="relative flex h-[90px] w-[90px] items-center justify-center pt-0.5"
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       style={{ userSelect: 'none' }}
     >
-      {/* CMP 原生 Canvas 动画层 (80dp x 80dp) */}
+      {/* CMP 原生 Canvas 动画层 (90dp x 90dp) */}
       <canvas
         ref={canvasRef}
-        className="pointer-events-none absolute inset-0 h-20 w-20"
-        style={{ width: 80, height: 80 }}
+        className="pointer-events-none absolute inset-0 h-[90px] w-[90px]"
+        style={{ width: 90, height: 90 }}
       />
 
       {/* 中心 Logo 容器保持原尺寸与连线锚点，仅右侧触手响应工作态。 */}
       <div
         ref={iconRef}
-        className="relative flex h-[54px] w-[54px] cursor-pointer items-center justify-center transition-transform duration-75"
+        className="relative flex h-[62px] w-[62px] cursor-pointer items-center justify-center transition-transform duration-75"
         style={{ willChange: 'transform' }}
       >
         <svg
           ref={markRef}
           role="img"
           aria-label={contentDescription}
-          className="h-[52px] w-[52px]"
+          className="h-[60px] w-[60px]"
           viewBox="0 0 1024 1024"
           fill={primary}
         >
