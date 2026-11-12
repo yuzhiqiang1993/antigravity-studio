@@ -40,6 +40,7 @@ type ActivityLog struct {
 	IsOfficialPassthrough       bool     `json:"is_official_passthrough"`
 	RetryCount                  int      `json:"retry_count"`
 	SessionID                   *string  `json:"session_id"`
+	SessionTitle                *string  `json:"session_title,omitempty"`
 	HostAccountEmail            *string  `json:"host_account_email"`
 	RoutedAccountID             *string  `json:"routed_account_id"`
 	RoutedAccountEmail          *string  `json:"routed_account_email"`

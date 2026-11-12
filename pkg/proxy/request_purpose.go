@@ -30,6 +30,7 @@ var (
 	pendingToolRegex           = regexp.MustCompile(`(?i)Tool:\s*([^\r\n]+)`)
 	stepTagRegex               = regexp.MustCompile(`(?i)<STEP_(\d+)>([^\r\n<]*)`)
 	checkpointFiveSegmentRegex = regexp.MustCompile(`(?i)["']requestId["']\s*:\s*["']checkpoint/([0-9a-fA-F\-]{36})/\d+/[0-9a-fA-F\-]{36}/(\d+)`)
+	requestIdStepRegex         = regexp.MustCompile(`(?i)["']requestId["']\s*:\s*["'](?:agent|checkpoint)(?:/|\\/)[^"']*(?:/|\\/)(\d+)["']`)
 	subagentTaskRegex          = regexp.MustCompile(`(?m)^\*\*Task\*\*:\s*([^\r\n]+)`)
 )
 
@@ -65,6 +66,7 @@ func DetectRequestPurpose(bodyBytes []byte, path string, requestedModel string) 
 		} else {
 			info.CompressionState = CompressionStateNone
 		}
+		extractStepInfoFromRequest(bodyBytes, snippet, &info)
 		return info
 	}
 
@@ -112,9 +114,11 @@ func DetectRequestPurpose(bodyBytes []byte, path string, requestedModel string) 
 	if hasCompressedContextSummary(bodyBytes) {
 		info.CompressionState = CompressionStateCompressed
 		info.CheckpointIndex = ExtractCheckpointIndex(bodyBytes)
+		extractStepInfoFromRequest(bodyBytes, snippet, &info)
 		return info
 	}
 
+	extractStepInfoFromRequest(bodyBytes, snippet, &info)
 	return info
 }
 
@@ -149,10 +153,14 @@ func populateCompressionTaskInfo(bodyBytes []byte, fiveSegMatch [][]byte) Reques
 	}
 	if len(fiveSegMatch) >= 3 {
 		info.ParentSessionID = string(fiveSegMatch[1])
-		if idx, err := strconv.Atoi(string(fiveSegMatch[2])); err == nil && info.CheckpointIndex == nil {
-			info.CheckpointIndex = &idx
+		if idx, err := strconv.Atoi(string(fiveSegMatch[2])); err == nil {
+			info.StepNumber = &idx
+			if info.CheckpointIndex == nil {
+				info.CheckpointIndex = &idx
+			}
 		}
 	}
+	extractStepInfoFromRequest(bodyBytes, "", &info)
 	return info
 }
 
@@ -437,6 +445,43 @@ func extractDecodedPromptText(bodyBytes []byte) []byte {
 		return nil
 	}
 	return []byte(sb.String())
+}
+
+func matchRequestIDStep(bodyBytes []byte, snippet string) []byte {
+	if snippet != "" {
+		if m := requestIdStepRegex.FindSubmatch([]byte(snippet)); len(m) >= 2 {
+			return m[1]
+		}
+	}
+	if len(bodyBytes) > 0 {
+		head := bodyBytes[:min(len(bodyBytes), 32768)]
+		if m := requestIdStepRegex.FindSubmatch(head); len(m) >= 2 {
+			return m[1]
+		}
+		if len(bodyBytes) > 32768 {
+			tail := bodyBytes[max(0, len(bodyBytes)-16384):]
+			if m := requestIdStepRegex.FindSubmatch(tail); len(m) >= 2 {
+				return m[1]
+			}
+			if containsFoldASCII(bodyBytes, "requestid") {
+				if m := requestIdStepRegex.FindSubmatch(bodyBytes); len(m) >= 2 {
+					return m[1]
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func extractStepInfoFromRequest(bodyBytes []byte, snippet string, info *RequestPurposeInfo) {
+	if info == nil || info.StepNumber != nil {
+		return
+	}
+	if stepBytes := matchRequestIDStep(bodyBytes, snippet); len(stepBytes) > 0 {
+		if stepNum, err := strconv.Atoi(string(stepBytes)); err == nil {
+			info.StepNumber = &stepNum
+		}
+	}
 }
 
 func extractStepInfo(promptBytes []byte, info *RequestPurposeInfo) {

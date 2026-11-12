@@ -246,6 +246,7 @@ export interface ActiveSessionNodeState {
   is_relayed?: boolean;
   status_code?: number;
   session_id: string;
+  session_title?: string;
   /** app, vscode, cli, ide */
   source_host: string;
   client_source_name?: string;
@@ -322,6 +323,7 @@ export interface ActivityLog {
   is_official_passthrough: boolean;
   retry_count: number;
   session_id: string | null;
+  session_title?: string;
   host_account_email: string | null;
   routed_account_id: string | null;
   routed_account_email: string | null;

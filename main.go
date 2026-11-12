@@ -150,8 +150,18 @@ func main() {
 
 	// 实时日志链路：落库成功后向桌面前端广播 activity_log_recorded
 	// （对齐 CMP ActivityRecorder 的发布流，pending 与终态均按日志 id upsert）
-	activityStore.SetRecordListener(func(log *model.ActivityLog) {
-		eventBus.EmitActivityLogRecord(*log)
+	var studioServicePtr atomic.Pointer[service.StudioService]
+	activityStore.SetRecordListener(func(record *model.ActivityLog) {
+		if record == nil {
+			return
+		}
+		enriched := *record
+		if svc := studioServicePtr.Load(); svc != nil {
+			buf := [1]model.ActivityLog{enriched}
+			service.EnrichActivityLogsSessionTitles(svc, buf[:])
+			enriched = buf[0]
+		}
+		eventBus.EmitActivityLogRecord(enriched)
 	})
 
 	// 3. 先完成代理与 RPC 服务的依赖装配，再启动网络和后台任务。
@@ -171,6 +181,7 @@ func main() {
 			ParentSessionResolver: parentSessionResolver,
 		},
 	)
+	studioServicePtr.Store(studioService)
 
 	// Go 版默认端口与 CMP 版本兼容，升级时继续使用 8321
 	desiredPort := configStore.Get().EffectiveGoProxyPort()

@@ -388,6 +388,7 @@ func (s *StudioService) GetOverviewData() (*model.OverviewData, error) {
 	var topologySessions []model.ActiveSessionNodeState
 	if s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil {
 		topologySessions = s.proxyServer.GetInFlightRegistry().GetActiveSessions()
+		s.enrichActiveSessionsTitles(topologySessions)
 		activeSessions = make([]model.SessionItem, 0, len(topologySessions))
 		for _, session := range topologySessions {
 			activeSessions = append(activeSessions, session.ToSessionItem())

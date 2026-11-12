@@ -7,6 +7,7 @@ import (
 	"maps"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -64,8 +65,12 @@ type StudioService struct {
 	hostReapplyDone     chan struct{}
 	hostReconcilerStop  chan struct{}
 	hostReconcilerDone  chan struct{}
-	usageRepo           *store.UsageRepository
-	prunerStopCh        chan struct{}
+	usageRepo             *store.UsageRepository
+	prunerStopCh          chan struct{}
+	parentSessionResolver func(string) string
+	titleCacheMu          sync.Mutex
+	titleCache            map[string]cachedSessionTitle
+	titleNowFunc          func() time.Time
 
 	// sessionRootsOverride 仅供测试注入沙箱会话根目录。
 	sessionRootsOverride []sessionRoot
@@ -223,6 +228,7 @@ func NewStudioServiceWithDependencies(
 
 	userAgentProvider := cloudCodeUserAgentProvider()
 	var svc *StudioService
+	var svcPtr atomic.Pointer[StudioService]
 	quotaFetcher := quota.NewFetcher(func(ctx context.Context, refreshToken string) (string, error) {
 		if svc != nil {
 			return svc.refreshAccountTokenContext(ctx, refreshToken)
@@ -272,6 +278,9 @@ func NewStudioServiceWithDependencies(
 					quotaPoller.Wake()
 				}
 			}
+			if cur := svcPtr.Load(); cur != nil {
+				cur.enrichActiveSessionsTitles(sessions)
+			}
 			eventBus.Emit(EventTopology, sessions)
 		})
 	}
@@ -285,27 +294,34 @@ func NewStudioServiceWithDependencies(
 		proxyServer.SetCatalogProbe(catalogProbe)
 	}
 
-	svc = &StudioService{
-		configStore:      configStore,
-		accountStore:     accountStore,
-		activityStore:    activityStore,
-		accountPool:      accountPool,
-		proxyServer:      proxyServer,
-		hostManager:      hostManager,
-		eventBus:         eventBus,
-		catalogProbe:     catalogProbe,
-		quotaService:     quotaService,
-		paths:            p,
-		clientRegistry:   clientRegistry,
-		hostAccountSync:  hostAccountSync,
-		claudeScreening:  claudeScreening,
-		quotaPoller:      quotaPoller,
-		pricingCatalog:   pricingCatalog,
-		usageRepo:        usageRepo,
-		updateDownloader: update.NewDownloaderWithTransport("", update.SignatureRequired, clientRegistry.GlobalTransport()),
-		prunerStopCh:     make(chan struct{}),
-		closeDone:        make(chan struct{}),
+	resolver := deps.ParentSessionResolver
+	if resolver == nil {
+		resolver = host.GetDefaultParentSessionResolver().ResolveParentSessionID
 	}
+
+	svc = &StudioService{
+		configStore:           configStore,
+		accountStore:          accountStore,
+		activityStore:         activityStore,
+		accountPool:           accountPool,
+		proxyServer:           proxyServer,
+		hostManager:           hostManager,
+		eventBus:              eventBus,
+		catalogProbe:          catalogProbe,
+		quotaService:          quotaService,
+		paths:                 p,
+		clientRegistry:        clientRegistry,
+		hostAccountSync:       hostAccountSync,
+		claudeScreening:       claudeScreening,
+		quotaPoller:           quotaPoller,
+		pricingCatalog:        pricingCatalog,
+		usageRepo:             usageRepo,
+		updateDownloader:      update.NewDownloaderWithTransport("", update.SignatureRequired, clientRegistry.GlobalTransport()),
+		prunerStopCh:          make(chan struct{}),
+		closeDone:             make(chan struct{}),
+		parentSessionResolver: resolver,
+	}
+	svcPtr.Store(svc)
 	if accountStore != nil {
 		svc.accountWake = newAccountWakeRunner(
 			accountStore,
@@ -383,10 +399,6 @@ func NewStudioServiceWithDependencies(
 
 	// 组合根可能先启动 proxy，再启动 service 的后台任务。
 	if proxyServer != nil {
-		resolver := deps.ParentSessionResolver
-		if resolver == nil {
-			resolver = host.GetDefaultParentSessionResolver().ResolveParentSessionID
-		}
 		proxyServer.SetParentSessionResolver(resolver)
 		proxyServer.SetQuotaRefreshTrigger(func(accountID string, since time.Time) {
 			svc.refreshAccountQuotaAsync(accountID, since)
