@@ -685,9 +685,9 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
   );
 
   const sessionTooltip = item.sessionTitle
-    ? `${en ? 'Session' : '所属会话'}: ${item.sessionTitle}${item.sessionId ? `\nID: ${item.sessionId}` : ''}${onCopySessionId && item.sessionId ? `\n${en ? 'Click to copy session ID' : '点击复制完整会话 ID'}` : ''}`
+    ? `${en ? 'Session' : '所属会话'}: ${item.sessionTitle}${item.sessionId ? `\nID: ${item.sessionId}` : ''}${item.sessionStep != null ? `\n${en ? 'Turn Step' : '关联步数'}: #${item.sessionStep}` : ''}${onCopySessionId && item.sessionId ? `\n${en ? 'Click to copy session ID' : '点击复制完整会话 ID'}` : ''}`
     : item.sessionId
-      ? `${en ? 'Session ID' : '会话 ID'}: ${item.sessionId}${onCopySessionId ? `\n${en ? 'Click to copy' : '点击复制'}` : ''}`
+      ? `${en ? 'Session ID' : '会话 ID'}: ${item.sessionId}${item.sessionStep != null ? `\n${en ? 'Turn Step' : '关联步数'}: #${item.sessionStep}` : ''}${onCopySessionId ? `\n${en ? 'Click to copy' : '点击复制'}` : ''}`
       : (en ? 'System Task' : '系统任务');
 
   const statusDotClass = isPending
@@ -825,8 +825,8 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
             </div>
           </div>
 
-          {/* 第二行：执行了什么动作, 模型是什么  <--->  最右侧当前是哪一步 */}
-          <div className="flex items-center justify-between gap-3 min-w-0 pt-0.5 min-h-[26px]">
+          {/* 第二行：执行了什么动作, 模型是什么 */}
+          <div className="flex items-center gap-3 min-w-0 pt-0.5 min-h-[26px]">
             {/* 左侧：执行了什么动作 + 模型是什么 */}
             <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
               {/* 动作微标 */}
@@ -868,34 +868,22 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
                   >
                     {isUpstreamDifferent ? (
                       <div className="flex items-center gap-1.5 font-mono text-xs">
-                        <span className="hidden @[800px]:inline text-[var(--studio-text-secondary)] font-medium truncate max-w-[180px]">
+                        <span className="hidden @[800px]:inline text-[var(--studio-text-secondary)] font-medium truncate max-w-[200px] @[1200px]:max-w-[320px]">
                           {highlight(item.displayModel)}
                         </span>
                         <span className="hidden @[800px]:inline text-[var(--studio-text-accent)] font-bold shrink-0 mx-0.5">➔</span>
-                        <span className="font-bold text-[var(--studio-text-primary)] truncate max-w-[240px]">
+                        <span className="font-bold text-[var(--studio-text-primary)] truncate max-w-[260px] @[1200px]:max-w-[420px]">
                           {highlight(item.upstreamModel!)}
                         </span>
                       </div>
                     ) : (
-                      <span className="font-mono text-xs font-bold text-[var(--studio-text-primary)] truncate max-w-[320px]">
+                      <span className="font-mono text-xs font-bold text-[var(--studio-text-primary)] truncate max-w-[360px] @[1200px]:max-w-[560px]">
                         {highlight(item.displayModel)}
                       </span>
                     )}
                   </StudioTooltip>
                 </>
               )}
-            </div>
-
-            {/* 最右侧：当前是哪一步 */}
-            <div className="shrink-0 flex items-center">
-              {item.sessionStep != null ? (
-                <span
-                  className="font-mono text-[11px] font-bold text-[var(--studio-text-secondary)] bg-[var(--studio-surface-subtle)] dark:bg-slate-800/80 px-2 py-0.5 rounded-full border border-[var(--studio-border-subtle)] select-none whitespace-nowrap shadow-2xs"
-                  title={en ? `Step #${item.sessionStep} in current session` : `当前会话第 ${item.sessionStep} 步`}
-                >
-                  {en ? `Step #${item.sessionStep}` : `第 ${item.sessionStep} 步`}
-                </span>
-              ) : null}
             </div>
           </div>
         </div>
