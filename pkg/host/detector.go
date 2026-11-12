@@ -797,6 +797,24 @@ func (m *HostManager) readHostActiveEmailContext(parent context.Context, hostTyp
 			email := strings.TrimSpace(profile.Email)
 			return &email, nil
 		}
+		if hostType == model.HostTypeExtension || hostType == model.HostTypeVSCode {
+			var snapshots []ProcessSnapshot
+			if scan != nil {
+				snapshots = scan.processes
+			}
+			if email, lsErr := probeLanguageServerEmailFromSnapshotContext(parent, string(model.HostTypeExtension), snapshots); lsErr == nil && email != nil && model.IsValidAccountEmail(*email) {
+				trimmed := strings.TrimSpace(*email)
+				return &trimmed, nil
+			}
+			extEmail, extErr := NewSQLiteStateDbInjector().ReadVsCodeExtensionEmail(parent, dbPath)
+			if extErr != nil && !errors.Is(extErr, os.ErrNotExist) {
+				return nil, extErr
+			}
+			if model.IsValidAccountEmail(extEmail) {
+				trimmed := strings.TrimSpace(extEmail)
+				return &trimmed, nil
+			}
+		}
 	}
 
 	return nil, parent.Err()

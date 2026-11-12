@@ -288,3 +288,32 @@ func TestStateDbCredentialSnapshotFailsClosed(t *testing.T) {
 		t.Fatal("failed capture changed database")
 	}
 }
+
+func TestVsCodeExtensionEmailReadsLastLoginUsername(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+
+	path, err := ResolveStateDbPath(model.HostTypeExtension)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := openSwitchTestDatabase(t, path)
+	execSwitchTestSQL(t, db, "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
+	execSwitchTestSQL(t, db, "INSERT INTO ItemTable VALUES (?, ?)",
+		"google.google-antigravity",
+		`{"antigravity-storage":{"agy.onboarding.lastLoginUsername":"vscode.user@example.com"}}`,
+	)
+
+	got, err := NewSQLiteStateDbInjector().ReadVsCodeExtensionEmail(context.Background(), path)
+	if err != nil || got != "vscode.user@example.com" {
+		t.Fatalf("ReadVsCodeExtensionEmail = (%q, %v), want vscode.user@example.com", got, err)
+	}
+
+	email, err := NewHostManager().readHostActiveEmailContext(context.Background(), model.HostTypeExtension, &hostScan{})
+	if err != nil || email == nil || *email != "vscode.user@example.com" {
+		t.Fatalf("readHostActiveEmailContext(extension) = (%v, %v), want vscode.user@example.com", email, err)
+	}
+}
