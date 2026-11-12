@@ -9,6 +9,7 @@ import {
   Clock,
   Code2,
   Copy,
+  Folder,
   Link2,
   MessageSquare,
   Minimize2,
@@ -92,6 +93,8 @@ export interface ActivityStreamRowItem {
 
   sessionId?: string;
   sessionTitle?: string;
+  workspaceName?: string;
+  workspacePath?: string;
 
   displayModel: string;
   upstreamModel?: string;
@@ -276,9 +279,10 @@ export function buildStreamRowFromActivityLog(params: {
   modelConfig: AppConfig | null;
   officialCatalog: OfficialCatalogSnapshot | null;
   sessionTitleMap?: Map<string, string>;
+  sessionWorkspaceMap?: Map<string, { name: string; path?: string }>;
   labels?: ActivityStreamLabels;
 }): ActivityStreamRowItem {
-  const { log, en, includeDate = false, isPrivacyMode, modelConfig, officialCatalog, sessionTitleMap, labels } = params;
+  const { log, en, includeDate = false, isPrivacyMode, modelConfig, officialCatalog, sessionTitleMap, sessionWorkspaceMap, labels } = params;
   const { time: mainTime, millis: millisPart } = activityTimeParts(log.timestamp, includeDate);
   const phaseLabel = log.status_code === 0 && !log.path?.trim()
     ? (labels?.pending || (en ? 'Request in progress' : '请求处理中'))
@@ -337,6 +341,7 @@ export function buildStreamRowFromActivityLog(params: {
   const hostEmail = log.host_account_email?.trim() ? displayEmail(log.host_account_email) : null;
   const routedEmail = log.routed_account_email?.trim() ? displayEmail(log.routed_account_email) : null;
   const isRelayed = Boolean(log.is_relayed || (log.host_account_email && log.routed_account_email && log.host_account_email !== log.routed_account_email));
+  const wsInfo = sessionId ? sessionWorkspaceMap?.get(sessionId) : undefined;
 
   return {
     id: log.id,
@@ -357,6 +362,8 @@ export function buildStreamRowFromActivityLog(params: {
 
     sessionId: sessionId || undefined,
     sessionTitle: sessionTitle || undefined,
+    workspaceName: wsInfo?.name,
+    workspacePath: wsInfo?.path,
 
     displayModel: modelDisplay,
     upstreamModel: upstream || undefined,
@@ -408,9 +415,10 @@ export function buildStreamRowFromTickerDispatch(params: {
   modelConfig: AppConfig | null;
   officialCatalog: OfficialCatalogSnapshot | null;
   sessionTitleMap?: Map<string, string>;
+  sessionWorkspaceMap?: Map<string, { name: string; path?: string }>;
   labels?: ActivityStreamLabels;
 }): ActivityStreamRowItem {
-  const { dispatch, rawLog, en, modelConfig, officialCatalog, sessionTitleMap, labels } = params;
+  const { dispatch, rawLog, en, modelConfig, officialCatalog, sessionTitleMap, sessionWorkspaceMap, labels } = params;
   const statusCode = rawLog?.status_code ?? 0;
   const statusTone: ActivityStreamRowItem['statusTone'] = dispatch.isPending
     ? 'pending'
@@ -453,6 +461,7 @@ export function buildStreamRowFromTickerDispatch(params: {
 
   const purposeDetail = rawLog ? parseActivityPurposeDetail(rawLog) : null;
   const sessionId = rawLog?.session_id?.trim() || purposeDetail?.parentSessionId?.trim() || dispatch.sessionId?.trim() || '';
+  const wsInfo = sessionId ? sessionWorkspaceMap?.get(sessionId) : undefined;
   const sessionTitle =
     rawLog?.session_title?.trim() ||
     dispatch.sessionTitle?.trim() ||
@@ -522,6 +531,8 @@ export function buildStreamRowFromTickerDispatch(params: {
 
     sessionId: sessionId || undefined,
     sessionTitle: sessionTitle || undefined,
+    workspaceName: wsInfo?.name,
+    workspacePath: wsInfo?.path,
 
     displayModel: modelDisplay,
     upstreamModel: upstreamModel || undefined,
@@ -767,9 +778,23 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
                 <span>{item.clientLabel}</span>
               </span>
 
+              {/* 所属工作区 / 工程目录 */}
+              {item.workspaceName && (
+                <>
+                  <span className="text-[var(--studio-text-tertiary)] opacity-60 font-bold select-none">·</span>
+                  <span
+                    className="inline-flex items-center gap-1 font-mono text-xs text-[var(--studio-text-secondary)] font-medium shrink-0 max-w-[150px] @[900px]:max-w-[220px] truncate select-text cursor-default"
+                    title={item.workspacePath ? `${item.workspaceName}\n${item.workspacePath}` : item.workspaceName}
+                  >
+                    <Folder size={12} className="shrink-0 text-[var(--studio-text-secondary)] opacity-75" />
+                    <span className="truncate">{highlight(item.workspaceName)}</span>
+                  </span>
+                </>
+              )}
+
               {/* 2. 会话标题或系统任务槽位（保持列排版整齐） */}
               <span className="text-[var(--studio-text-tertiary)] opacity-60 font-bold select-none">·</span>
-              <div className="min-w-0 shrink max-w-[260px] @[820px]:max-w-[380px] @[1120px]:max-w-[520px] overflow-hidden">
+              <div className="min-w-0 shrink max-w-[280px] @[820px]:max-w-[400px] @[1120px]:max-w-[560px] overflow-hidden">
                 {item.sessionId && onCopySessionId ? (
                   <StudioTooltip
                     position="above"
@@ -810,50 +835,6 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
                   <span>{labels?.subagent || (en ? 'Subagent' : '子代理')}</span>
                 </span>
               )}
-
-              {/* 3. 调度策略（单行、不折行） */}
-              {item.strategyLabel && (
-                <>
-                  <span className="text-[var(--studio-text-tertiary)] opacity-60 font-bold select-none">·</span>
-                  <span className="inline-flex shrink-0 items-center gap-1 px-1.5 py-[2px] rounded font-sans text-xs font-semibold whitespace-nowrap bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_85%,transparent)] text-[var(--studio-text-primary)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)]">
-                    <StrategyIcon size={11} className="text-[var(--studio-text-secondary)] shrink-0" />
-                    <span className="whitespace-nowrap">{item.strategyLabel}</span>
-                  </span>
-                </>
-              )}
-
-              {/* 4. 账号信息 */}
-              {accountLabel && (
-                <>
-                  <span className="text-[var(--studio-text-tertiary)] opacity-60 font-bold select-none">·</span>
-                  <StudioTooltip
-                    position="above"
-                    maxWidth={520}
-                    className="min-w-0 flex items-center gap-1 overflow-hidden shrink"
-                    text={item.accountTooltip}
-                  >
-                    {showRelayedHost ? (
-                      <div className="flex items-center gap-1 min-w-0 cursor-help font-mono text-xs">
-                        <span className="hidden @[960px]:inline text-[var(--studio-text-secondary)] opacity-80 max-w-[140px] truncate" title={item.hostAccount || undefined}>
-                          {item.hostAccount}
-                        </span>
-                        <span className="hidden @[960px]:inline text-emerald-600 dark:text-emerald-400 font-bold text-[11px] shrink-0 mx-0.5">➔</span>
-                        <span className="font-mono text-xs text-[var(--studio-text-primary)] font-bold truncate" title={item.routedAccount || undefined}>
-                          {item.routedAccount}
-                        </span>
-                      </div>
-                    ) : (
-                      <span
-                        className={`font-mono text-xs truncate cursor-help ${
-                          accountLabel === '--' ? 'text-[var(--studio-text-tertiary)]' : 'text-[var(--studio-text-primary)] font-semibold'
-                        }`}
-                      >
-                        {accountLabel}
-                      </span>
-                    )}
-                  </StudioTooltip>
-                </>
-              )}
             </div>
 
             {/* 右侧：时间和状态 */}
@@ -872,10 +853,10 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
             </div>
           </div>
 
-          {/* 第二行：执行了什么动作, 模型是什么 */}
+          {/* 第二行：执行了什么动作, 模型是什么, 调度策略与账号信息 */}
           <div className="flex items-center gap-3 min-w-0 pt-0.5 min-h-[26px]">
-            {/* 左侧：执行了什么动作 + 模型是什么 */}
-            <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+            {/* 左侧信息流：动作微标 · 模型路由 · 调度策略 · 账号信息 */}
+            <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden font-mono text-xs whitespace-nowrap">
               {/* 动作微标 */}
               <EndpointBadge
                 label={item.phaseLabel}
@@ -917,6 +898,50 @@ export const ActivityStreamRow: React.FC<ActivityStreamRowProps> = ({
                     ) : (
                       <span className="font-mono text-xs font-bold text-[var(--studio-text-primary)] truncate max-w-[360px] @[1200px]:max-w-[560px]">
                         {highlight(item.displayModel)}
+                      </span>
+                    )}
+                  </StudioTooltip>
+                </>
+              )}
+
+              {/* 3. 调度策略（单行、不折行） */}
+              {item.strategyLabel && (
+                <>
+                  <span className="text-[var(--studio-text-tertiary)] opacity-60 font-bold select-none">·</span>
+                  <span className="inline-flex shrink-0 items-center gap-1 px-1.5 py-[2px] rounded font-sans text-xs font-semibold whitespace-nowrap bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_85%,transparent)] text-[var(--studio-text-primary)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)]">
+                    <StrategyIcon size={11} className="text-[var(--studio-text-secondary)] shrink-0" />
+                    <span className="whitespace-nowrap">{item.strategyLabel}</span>
+                  </span>
+                </>
+              )}
+
+              {/* 4. 账号信息 */}
+              {accountLabel && (
+                <>
+                  <span className="text-[var(--studio-text-tertiary)] opacity-60 font-bold select-none">·</span>
+                  <StudioTooltip
+                    position="above"
+                    maxWidth={520}
+                    className="min-w-0 flex items-center gap-1 overflow-hidden shrink"
+                    text={item.accountTooltip}
+                  >
+                    {showRelayedHost ? (
+                      <div className="flex items-center gap-1 min-w-0 cursor-help font-mono text-xs">
+                        <span className="hidden @[960px]:inline text-[var(--studio-text-secondary)] opacity-80 max-w-[140px] truncate" title={item.hostAccount || undefined}>
+                          {item.hostAccount}
+                        </span>
+                        <span className="hidden @[960px]:inline text-emerald-600 dark:text-emerald-400 font-bold text-[11px] shrink-0 mx-0.5">➔</span>
+                        <span className="font-mono text-xs text-[var(--studio-text-primary)] font-bold truncate" title={item.routedAccount || undefined}>
+                          {item.routedAccount}
+                        </span>
+                      </div>
+                    ) : (
+                      <span
+                        className={`font-mono text-xs truncate cursor-help ${
+                          accountLabel === '--' ? 'text-[var(--studio-text-tertiary)]' : 'text-[var(--studio-text-primary)] font-semibold'
+                        }`}
+                      >
+                        {accountLabel}
                       </span>
                     )}
                   </StudioTooltip>

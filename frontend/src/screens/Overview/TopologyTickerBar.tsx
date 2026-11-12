@@ -20,6 +20,7 @@ import { ContextUsageIndicator } from '../../components/ContextUsageIndicator';
 import { resolveModelContextProfile } from '../../utils/modelContextWindow';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { formatSessionCopyText } from '../../utils/sessionCopy';
+import { workspaceFileName } from '../Sessions/filterAndSorter';
 import { notify } from '../../stores/useNotificationStore';
 import {
   ActivityStreamRow,
@@ -149,6 +150,17 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
     }
     return map;
   }, [storeSessions, recentLogs, activeSessions]);
+
+  const sessionWorkspaceMap = useMemo(() => {
+    const map = new Map<string, { name: string; path?: string }>();
+    for (const sess of storeSessions) {
+      if (sess.id) {
+        const name = sess.workspace_name || workspaceFileName(sess.workspace_path) || '';
+        if (name) map.set(sess.id, { name, path: sess.workspace_path });
+      }
+    }
+    return map;
+  }, [storeSessions]);
 
   const handleInspectLog = useCallback(async (logId: string) => {
     const log = logMap.get(logId);
@@ -667,6 +679,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                         modelConfig: config,
                         officialCatalog,
                         sessionTitleMap,
+                        sessionWorkspaceMap,
                         labels: streamLabels,
                       })}
                       en={en}
