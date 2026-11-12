@@ -395,8 +395,30 @@ func (s *StudioService) resolveSessionCandidate(
 	if stepCount <= 0 && candidate.row != nil {
 		stepCount = candidate.row.stepCount
 	}
-	if stepCount <= 0 && hasPhysicalDB {
-		stepCount = session.ReadSessionDBStepCount(dbFile)
+	hasSQLiteDB := fileExists(dbFile)
+	needDBStep := stepCount <= 0 && hasSQLiteDB
+
+	// 若尚未确认 CLI 是否为空会话且需要物理 DB 步数，需先读取 stepCount；
+	// 否则一次性聚合读取本次构建所需的全部 DB 字段，避免多次 open/close。
+	hasWorkspaceFromMemory := custom.Workspace != "" ||
+		(candidate.index != nil && candidate.index.WorkspacePath != "") ||
+		(candidate.cli != nil && candidate.cli.WorkspacePath != "") ||
+		(candidate.row != nil && len(candidate.row.workspaces) > 0)
+	needDBWorkspace := !hasWorkspaceFromMemory && hasSQLiteDB
+
+	var needDBTokens bool
+	var st store.SessionTokenStats
+	if tokensBySession != nil {
+		st = tokensBySession[id]
+		needDBTokens = (st.TotalTokens <= 0 || st.ContextTokens <= 0) && hasSQLiteDB
+	}
+
+	var dbMeta session.SessionDBMetadata
+	if needDBStep || needDBWorkspace || needDBTokens {
+		dbMeta = session.ReadSessionDBMetadata(dbFile, needDBStep, needDBWorkspace, needDBTokens)
+		if needDBStep {
+			stepCount = dbMeta.StepCount
+		}
 	}
 
 	// CMP 会丢弃 CLI 端的空会话（0 步）。
@@ -449,8 +471,12 @@ func (s *StudioService) resolveSessionCandidate(
 				workspacePath = sanitizeSessionWorkspace(candidate.row.workspaces[0])
 			}
 		}
-		if workspacePath == "" && hasPhysicalDB {
-			workspacePath = session.ReadSessionDBWorkspace(dbFile)
+		if workspacePath == "" && hasSQLiteDB {
+			if needDBWorkspace {
+				workspacePath = dbMeta.Workspace
+			} else {
+				workspacePath = session.ReadSessionDBWorkspace(dbFile)
+			}
 		}
 		workspacePaths = append(workspacePaths, workspacePath)
 		workspacePaths = dedupeSessionPaths(workspacePaths)
@@ -491,13 +517,12 @@ func (s *StudioService) resolveSessionCandidate(
 	var contextBreakdown *model.ContextBreakdown
 	var lastModelID string
 	if tokensBySession != nil {
-		st := tokensBySession[id]
 		totalTokens = st.TotalTokens
 		contextTokens = st.ContextTokens
 		contextBreakdown = st.ContextBreakdown
 		lastModelID = st.LastModelID
-		if (totalTokens <= 0 || contextTokens <= 0) && fileExists(dbFile) {
-			dbStats := session.ReadSessionDBTokenStats(dbFile)
+		if needDBTokens {
+			dbStats := dbMeta.TokenStats
 			if totalTokens <= 0 {
 				totalTokens = dbStats.TotalTokens
 			}
