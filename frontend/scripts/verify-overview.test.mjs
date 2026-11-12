@@ -9,6 +9,7 @@ import { L6_GLOBAL_ZH, L6_GLOBAL_EN } from '../src/i18n/l6_global.ts';
 import { useOverviewStore } from '../src/stores/useOverviewStore.ts';
 import { TopologyTickerBar } from '../src/screens/Overview/TopologyTickerBar.tsx';
 import { HostChannelColumn, getCliInstallCommand, getCliLaunchCommand } from '../src/screens/Overview/components/HostChannelColumn.tsx';
+import { SessionCompactColumn } from '../src/screens/Overview/components/SessionCompactColumn.tsx';
 import { HOST_OFFICIAL_URL } from '../src/screens/Overview/types.ts';
 import { zhCN } from '../src/i18n/zh_CN.ts';
 
@@ -531,4 +532,85 @@ test('dispatch table defaults to at most 20 items and keeps dedicated collapse c
   assert.doesNotMatch(tablePart, /inert=""/);
   assert.doesNotMatch(tablePart.slice(0, tablePart.indexOf('>')), /aria-hidden|inert|height:0/);
   assert.equal((tablePart.match(/dispatch-table-row/g) || []).length, 20);
+});
+
+test('target dispatch cards render three non-overlapping rows with full route, quota, and streaming telemetry', () => {
+  const html = renderToStaticMarkup(React.createElement(SessionCompactColumn, {
+    isDark: false,
+    isPrivacy: true,
+    onAnchorPositioned() {},
+    onIdleAnchorPositioned() {},
+    cards: [
+      {
+        key: 'extension@@resa@example.com@@gemini-3.8-flash-high@@true',
+        accountEmailOrProvider: 'resa@example.com',
+        modelName: 'gemini-3.8-flash-high',
+        inferenceTier: '',
+        isOfficial: true,
+        quotaBadgeText: '5h 88.42%',
+        fiveHourQuotaPercent: 88.42,
+        quotaPercent: 88.42,
+        quotaWindow: '5h',
+        activeSessionCount: 1,
+        elapsedSeconds: 23,
+        tokenCount: 1615,
+        contextTokens: 127700,
+        contextBreakdown: null,
+        tokensPerSecond: 68.4,
+        timeToFirstTokenMs: 789,
+        exitAlpha: 1,
+        sessionIds: ['s1'],
+        requestIds: ['r1'],
+        phase: 'STREAMING_BACK',
+        clientSourceNames: ['VS Code'],
+        sourceHost: 'extension',
+        isSubagent: true,
+        isActivelyWorking: true,
+      },
+      {
+        key: 'app@@OpenRouter@@anthropic/claude-sonnet-4@@false',
+        accountEmailOrProvider: 'OpenRouter',
+        modelName: 'anthropic/claude-sonnet-4',
+        inferenceTier: '',
+        isOfficial: false,
+        quotaBadgeText: 'BYOK',
+        fiveHourQuotaPercent: null,
+        quotaPercent: null,
+        quotaWindow: null,
+        activeSessionCount: 1,
+        elapsedSeconds: 9,
+        tokenCount: null,
+        contextTokens: null,
+        contextBreakdown: null,
+        tokensPerSecond: null,
+        timeToFirstTokenMs: null,
+        exitAlpha: 1,
+        sessionIds: ['s2'],
+        requestIds: ['r2'],
+        phase: 'THINKING',
+        clientSourceNames: ['Antigravity App'],
+        sourceHost: 'app',
+        isSubagent: false,
+        isActivelyWorking: true,
+      },
+    ],
+  }));
+
+  // 第 1 行：脱敏账号 + 子代理徽标 + 阶段状态；第 2 行：客户端 · 模型 + 官方额度；第 3 行：耗时 · tok/s · tokens + Ctx
+  assert.match(html, /res\*\*\*@example\.com/);
+  assert.match(html, /子代理/);
+  assert.match(html, /正在回传回复/);
+  assert.match(html, /VS Code · gemini-3\.8-flash-high/);
+  assert.match(html, /5h 88\.42%/);
+  assert.match(html, /23\.00s/);
+  assert.match(html, /68 tok\/s/);
+  assert.match(html, /1615 tokens/);
+  assert.match(html, /Ctx 127\.7k/);
+
+  // BYOK 卡片不显示额度徽标，保留耗时与等待态
+  assert.match(html, /OpenRouter/);
+  assert.match(html, /Antigravity App · anthropic\/claude-sonnet-4/);
+  assert.match(html, /等待模型回复/);
+  assert.match(html, /9\.00s/);
+  assert.doesNotMatch(html, /BYOK/);
 });

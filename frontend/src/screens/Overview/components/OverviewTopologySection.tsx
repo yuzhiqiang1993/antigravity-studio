@@ -417,7 +417,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
       items.sort((a, b) => a.slot - b.slot);
       const total = items.length;
       items.forEach((item, rank) => {
-        // 目标卡片为固定 72px 高，留白 12px，等距均分
+        // 目标卡片为固定 94px 高，留白 12px，等距均分
         const offset = calculateEvenAnchorOffset(rank, total, b.height, 12);
         map.set(item.sess.requestId, offset);
       });
