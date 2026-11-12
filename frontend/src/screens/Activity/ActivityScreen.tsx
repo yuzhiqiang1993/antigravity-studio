@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -78,6 +78,16 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     loading: boolean;
   } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    };
+  }, []);
   // 多维筛选（1:1 对齐 CMP ActivityLogFilter 六维度）
   const [filter, setFilter] = useState<ActivityFilterState>(EMPTY_FILTER);
   const [showFilterDialog, setShowFilterDialog] = useState(false);
@@ -221,7 +231,13 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     void navigator.clipboard.writeText(copyText).then(() => {
       setCopiedId(sessionId);
       notify.success(language === 'en-US' ? 'Copied' : '已复制会话 ID 与路径');
-      setTimeout(() => setCopiedId(null), 1500);
+      if (copiedTimerRef.current !== null) {
+        clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopiedId(null);
+      }, 1500);
     }).catch(() => notify.error(language === 'en-US' ? 'Copy failed' : '复制失败'));
   };
 
@@ -287,6 +303,50 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     }
     return map;
   }, [storeSessions]);
+
+
+
+  const streamLabels = useMemo(() => ({
+    statusFailed: s.activityStatusFailed,
+    pending: (s as any).activityPending,
+    cancelled: (s as any).activityRequestCancelled,
+    relay: s.accountsPoolStrategyRelay || (s as any).activityStrategyRelay,
+    sticky: s.accountsPoolStrategySticky || (s as any).activityStrategySticky,
+    roundRobin: s.accountsPoolStrategyRoundRobin || (s as any).activityStrategyRoundRobin,
+    resetFirst: s.accountsPoolStrategyResetFirst || (s as any).activityStrategyResetFirst,
+    subagent: (s as any).activityBadgeSubagent,
+    subagentTitle: (s as any).activityBadgeSubagentTitle,
+    upstreamModelTooltip: (s as any).topologyTickerUpstreamModelTooltip,
+    officialAccount: (s as any).activityDefaultAccount,
+  }), [s]);
+
+  const streamItems = useMemo(() => {
+    const includeDate = timeRange !== 'today';
+    return logs.map((log) => ({
+      log,
+      item: buildStreamRowFromActivityLog({
+        log,
+        en,
+        includeDate,
+        isPrivacyMode,
+        modelConfig,
+        officialCatalog,
+        sessionTitleMap,
+        sessionWorkspaceMap,
+        labels: streamLabels,
+      }),
+    }));
+  }, [
+    logs,
+    en,
+    timeRange,
+    isPrivacyMode,
+    modelConfig,
+    officialCatalog,
+    sessionTitleMap,
+    sessionWorkspaceMap,
+    streamLabels,
+  ]);
   const total = pageData?.total || 0;
   const totalPages = pageData?.total_pages || 1;
   const listTopRef = React.useRef<HTMLDivElement>(null);
@@ -419,19 +479,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   };
 
 
-  const streamLabels = useMemo(() => ({
-    statusFailed: s.activityStatusFailed,
-    pending: (s as any).activityPending,
-    cancelled: (s as any).activityRequestCancelled,
-    relay: s.accountsPoolStrategyRelay || (s as any).activityStrategyRelay,
-    sticky: s.accountsPoolStrategySticky || (s as any).activityStrategySticky,
-    roundRobin: s.accountsPoolStrategyRoundRobin || (s as any).activityStrategyRoundRobin,
-    resetFirst: s.accountsPoolStrategyResetFirst || (s as any).activityStrategyResetFirst,
-    subagent: (s as any).activityBadgeSubagent,
-    subagentTitle: (s as any).activityBadgeSubagentTitle,
-    upstreamModelTooltip: (s as any).topologyTickerUpstreamModelTooltip,
-    officialAccount: (s as any).activityDefaultAccount,
-  }), [s]);
+
 
   const ttftSplit = stats.first_token_samples > 0 ? splitDuration(stats.average_first_token_ms) : null;
   const durationSplit = stats.duration_samples > 0 ? splitDuration(stats.average_duration) : null;
@@ -600,20 +648,10 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
             </div>
           )}
           <div className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_40%,transparent)]">
-            {logs.map((log) => (
+            {streamItems.map(({ log, item }) => (
               <ActivityStreamRow
                 key={log.id}
-                item={buildStreamRowFromActivityLog({
-                  log,
-                  en,
-                  includeDate: timeRange !== 'today',
-                  isPrivacyMode,
-                  modelConfig,
-                  officialCatalog,
-                  sessionTitleMap,
-                  sessionWorkspaceMap,
-                  labels: streamLabels,
-                })}
+                item={item}
                 en={en}
                 isSelected={selectedLog?.id === log.id}
                 searchTerm={searchTerm}
@@ -727,17 +765,19 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         />
       )}
 
-      <ActivityDetailDialog
-        log={selectedLog}
-        payload={selectedPayload}
-        loadingPayload={loadingPayload}
-        isPrivacyMode={isPrivacyMode}
-        onOpenNetworkSettings={onOpenNetworkSettings}
-        onClose={() => {
-          setSelectedLog(null);
-          setPayloadState(null);
-        }}
-      />
+      {selectedLog && (
+        <ActivityDetailDialog
+          log={selectedLog}
+          payload={selectedPayload}
+          loadingPayload={loadingPayload}
+          isPrivacyMode={isPrivacyMode}
+          onOpenNetworkSettings={onOpenNetworkSettings}
+          onClose={() => {
+            setSelectedLog(null);
+            setPayloadState(null);
+          }}
+        />
+      )}
     </div>
   );
 };

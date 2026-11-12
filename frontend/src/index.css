@@ -545,6 +545,28 @@ html[data-reduced-motion="true"] .studio-progress-indeterminate {
   animation: studio-shimmer 1200ms linear infinite;
 }
 
+@keyframes studio-shimmer-sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.studio-shimmer-sweep {
+  animation: studio-shimmer-sweep 1400ms linear infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-shimmer-sweep {
+    animation: none;
+    transform: translateX(0);
+  }
+}
+
+html[data-reduced-motion="true"] .studio-shimmer-sweep {
+  animation: none;
+  transform: translateX(0);
+}
+
 /* 旋转加载 (1:1 对齐 CMP AppTokens.Motion.durationRotate = 800ms) */
 @keyframes studio-rotate {
   to { transform: rotate(360deg); }

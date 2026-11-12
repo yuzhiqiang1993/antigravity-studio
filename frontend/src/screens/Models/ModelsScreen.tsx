@@ -2,10 +2,11 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Plus, AlertTriangle } from 'lucide-react';
 import type { AppConfig, Provider, ProviderModelBinding } from './types';
 import { StudioApi } from '../../ipc/bindings';
-import { events } from '../../mygo';
+import { StudioEvents } from '../../ipc/events';
 import { notify } from '../../stores/useNotificationStore';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { useModelStore } from '../../stores/useModelStore';
+import { useAccountStore } from '../../stores/useAccountStore';
 import { useTranslation } from '../../i18n';
 import { toFrontendOfficialModel } from './catalogModelMapper';
 import { PageHeader } from '../../components/PageHeader';
@@ -63,9 +64,13 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
   const patchConfig = useModelStore((state) => state.patchConfig);
   const activeConfig = externalConfig || storeConfig;
 
-  // 2. 账号与官方模型数据
-  const [accounts, setAccounts] = useState<any[]>([]);
-  const [officialCatalogModels, setOfficialCatalogModels] = useState<OfficialCatalogModel[]>([]);
+  // 2. 账号与官方模型数据：直接复用全局 Store
+  const accounts = useAccountStore((state) => state.accounts);
+  const storeCatalog = useModelStore((state) => state.officialCatalog);
+  const officialCatalogModels = useMemo<OfficialCatalogModel[]>(() => {
+    if (!storeCatalog?.models || storeCatalog.models.length === 0) return [];
+    return (storeCatalog.models as any[]).map(toFrontendOfficialModel);
+  }, [storeCatalog]);
   const [isFetchingOfficial, setIsFetchingOfficial] = useState(false);
   const [officialModelsError, setOfficialModelsError] = useState<string | null>(null);
 
@@ -118,54 +123,38 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
 
   // ── 数据拉取与同步 ──
 
-  const loadInitialData = useCallback(async () => {
-    try {
-      const [cfg, accs, catalogSnap] = await Promise.all([
-        StudioApi.getConfig(),
-        StudioApi.getAccounts(),
-        StudioApi.getOfficialCatalog(),
-      ]);
-      if (cfg) applyConfig(cfg);
-      if (accs) setAccounts(accs);
-      if (catalogSnap?.models && catalogSnap.models.length > 0) {
-        setOfficialCatalogModels((catalogSnap.models as any[]).map(toFrontendOfficialModel));
-      } else {
-        setOfficialCatalogModels([]);
-        // 若有已录入账号，静默触发一次官方模型拉取
-        if (accs && accs.length > 0) {
-          setIsFetchingOfficial(true);
-          StudioApi.syncOfficialModels()
-            .then(() => StudioApi.getOfficialCatalog())
-            .then((snap) => {
-              if (snap?.models && snap.models.length > 0) {
-                setOfficialCatalogModels((snap.models as any[]).map(toFrontendOfficialModel));
-              }
-            })
-            .catch(() => {})
-            .finally(() => setIsFetchingOfficial(false));
-        }
-      }
-    } catch (err) {
-      console.warn('Failed to load models screen initial data:', err);
+  useEffect(() => {
+    if (!storeConfig) {
+      void useModelStore.getState().fetchConfig();
     }
-  }, [applyConfig]);
+    if (!storeCatalog) {
+      void useModelStore.getState().fetchOfficialCatalog();
+    }
+    if (accounts.length === 0) {
+      void useAccountStore.getState().fetchAccounts();
+    }
+  }, [storeConfig, storeCatalog, accounts.length]);
 
   useEffect(() => {
-    loadInitialData();
+    // 若有已录入账号但官方目录仍为空，触发一次官方模型拉取
+    if (accounts.length > 0 && (!storeCatalog?.models || storeCatalog.models.length === 0)) {
+      setIsFetchingOfficial(true);
+      StudioApi.syncOfficialModels()
+        .then(() => useModelStore.getState().fetchOfficialCatalog())
+        .catch(() => {})
+        .finally(() => setIsFetchingOfficial(false));
+    }
+  }, [accounts.length, storeCatalog]);
 
-    // 模型目录更新事件（配置变更由 App 层统一订阅 configUpdated，此处不再重复处理）
-    const unbindCatalog = events.modelCatalogUpdated.on(() => {
-      StudioApi.getOfficialCatalog().then((snap) => {
-        if (snap?.models && snap.models.length > 0) {
-          setOfficialCatalogModels((snap.models as any[]).map(toFrontendOfficialModel));
-        }
-      });
+  useEffect(() => {
+    // 模型目录更新事件（复用全局 StudioEvents 并支持正常清理）
+    const unbind = StudioEvents.onModelCatalogUpdated(() => {
+      void useModelStore.getState().fetchOfficialCatalog();
     });
-
     return () => {
-      unbindCatalog();
+      unbind();
     };
-  }, [loadInitialData]);
+  }, []);
 
   // ── 模型分组与 Tab 计算 ──
 
@@ -230,10 +219,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
       setIsOfficialTestSuccess(false);
       // 1:1 对齐 CMP：拉取上游官方目录并测试网络往返延迟
       await StudioApi.syncOfficialModels();
-      const snap = await StudioApi.getOfficialCatalog();
-      if (snap?.models && snap.models.length > 0) {
-        setOfficialCatalogModels((snap.models as any[]).map(toFrontendOfficialModel));
-      }
+      await useModelStore.getState().fetchOfficialCatalog();
       const elapsed = Math.round(performance.now() - startTime);
       const duration = `${elapsed}ms`;
       const summary = fillTemplate(s.modelsTestSuccess, { latency: duration }) || `测试成功 (${duration})`;
@@ -248,17 +234,14 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
     } finally {
       setIsTestingOfficial(false);
     }
-  }, []);
+  }, [s.modelsTestSuccess, s.modelsTestFailed]);
 
   const handleRefreshOfficial = useCallback(async () => {
     setIsFetchingOfficial(true);
     setOfficialModelsError(null);
     try {
       await StudioApi.syncOfficialModels();
-      const snap = await StudioApi.getOfficialCatalog();
-      if (snap?.models && snap.models.length > 0) {
-        setOfficialCatalogModels((snap.models as any[]).map(toFrontendOfficialModel));
-      }
+      await useModelStore.getState().fetchOfficialCatalog();
       notify.success('官方模型列表已更新');
     } catch (err: any) {
       setOfficialModelsError(err?.message || '同步官方模型失败');

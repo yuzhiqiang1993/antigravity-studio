@@ -377,6 +377,14 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const [switchFeedbackByAccountId, setSwitchFeedbackByAccountId] = useState<
     Record<string, AccountOperationFeedback>
   >({});
+  const feedbackTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+  useEffect(() => {
+    return () => {
+      feedbackTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+      feedbackTimersRef.current.clear();
+    };
+  }, []);
   const [relayPreviewGroup, setRelayPreviewGroup] = useState<SchedulingGroup>(modelTabFamilyKey(modelTab));
   const [relayPreview, setRelayPreview] = useState<{ group: SchedulingGroup; revision: number | null; accounts: AccountInfo[] } | null>(null);
   const topRelayAccounts = relayPreview?.group === relayPreviewGroup && relayPreview.revision === configRevision ? relayPreview.accounts : [];
@@ -802,7 +810,10 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       if (prev[accountId]?.id !== id) return prev;
       return { ...prev, [accountId]: { id, message, kind } };
     });
-    window.setTimeout(() => {
+    const existing = feedbackTimersRef.current.get(accountId);
+    if (existing) window.clearTimeout(existing);
+    const timer = window.setTimeout(() => {
+      feedbackTimersRef.current.delete(accountId);
       setSwitchFeedbackByAccountId((prev) => {
         if (prev[accountId]?.id !== id) return prev;
         const next = { ...prev };
@@ -810,6 +821,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
         return next;
       });
     }, 2400);
+    feedbackTimersRef.current.set(accountId, timer);
   };
 
   // 刷新所有账号配额

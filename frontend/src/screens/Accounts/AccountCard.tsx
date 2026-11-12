@@ -13,13 +13,14 @@ import {
   Pin,
   Braces,
 } from 'lucide-react';
-import type { AccountQuotaSnapshot, QuotaGroup } from '../../types';
+import type { AccountQuotaSnapshot, QuotaGroup, ModelQuotaInfo } from '../../types';
+import type { QuotaRefreshState, AccountProxyConfig } from '../../mygo';
 import { StudioTooltip } from '../../components/StudioTooltip';
 import { StudioMarqueeBorder } from '../../components/StudioMarqueeBorder';
 import { StudioCircularGauge, useAnimatedQuotaPercentage } from './StudioCircularGauge';
 import { QuotaRefreshCountdown } from './QuotaRefreshCountdown';
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from './StudioMenu';
-import { calculateAccountDiagnosis } from './displaySorter';
+import { calculateAccountDiagnosis, type AccountUrgencyDiagnosis } from './displaySorter';
 import { claudeModelVersions } from './claudeModelVersions';
 import { argonQuotaDisplay } from './argonQuota';
 import { accountCapabilities, runtimeSchedulingGroup, type SchedulingGroup } from './modelCapabilities';
@@ -364,7 +365,7 @@ const ProxyConfigBadge: React.FC<{
 const AccountAnomalyBadge: React.FC<{
   anomaly: AccountAnomaly;
   isDark: boolean;
-  onClick: () => void;
+  onClick?: () => void;
 }> = ({ anomaly, isDark, onClick }) => {
   const { t } = useTranslation();
   const style = errorBadgeStyle(isDark);
@@ -869,7 +870,7 @@ const CompactQuotaBar: React.FC<{
   return (
     <StudioTooltip text={tooltipText} position="below">
       <div className="flex h-4 w-full cursor-pointer items-center gap-2">
-        <span className="w-9 shrink-0 text-[11px] font-medium text-[var(--studio-text-secondary, #475569)]">
+        <span className="w-9 shrink-0 text-[11px] font-medium text-[var(--studio-text-secondary,#475569)]">
           {label}
         </span>
         <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-700/60">
@@ -1049,6 +1050,589 @@ export interface AccountCardProps {
  * 结构：身份行（邮箱 + 备注 + 订阅徽章）→ 环形配额矩阵（含运行时状态徽章）→ 底部时间戳与操作栏。
  * 活跃服务时叠加跑马灯流光边框与呼吸光晕。
  */
+interface AccountFullCardBodyProps {
+  displayEmail: string;
+  account: AccountCardUiModel;
+  actions: AccountCardActions;
+  isAnyActive: boolean;
+  hostTooltip: string;
+  isAuthFailed: boolean;
+  tier: string | null;
+  tierStyle: BadgeStyle | null;
+  tierTooltip: string | null;
+  tierLabelMap: Record<string, string>;
+  groups: QuotaGroup[];
+  isDark: boolean;
+  modelTab: AccountModelTab;
+  isRefreshing: boolean;
+  geminiAvailability: AccountModelAvailability;
+  claudeAvailability: AccountModelAvailability;
+  claudeVersions: ReturnType<typeof claudeModelVersions>;
+  isRestricted: boolean;
+  isAnomaly: boolean;
+  quotaSnapshot?: AccountQuotaSnapshot | null;
+  anomaly: AccountAnomaly | null;
+  hasRuntimeBadges: boolean | React.ReactNode;
+  currentRuntimeBadges: React.ReactNode;
+  proxy: AccountProxyConfig | null | undefined;
+  onOpenAnomaly?: () => void;
+  argonAvailability: AccountModelAvailability;
+  relayBadges: (group: SchedulingGroup, active: boolean) => React.ReactNode;
+  argonWeekly: ModelQuotaInfo | null | undefined;
+  argon: ReturnType<typeof argonQuotaDisplay>;
+  effectiveArgonActive: boolean;
+  isDebugMode?: boolean;
+  diagnosis: AccountUrgencyDiagnosis | null;
+  argonDiagnosis: AccountUrgencyDiagnosis | null;
+  operationFeedback: AccountOperationFeedback | null;
+  timeStr: string;
+  feedbackColor: string;
+  quotaRefreshState?: QuotaRefreshState;
+  isRefreshingNow: boolean;
+  switchFeedback: AccountOperationFeedback | null;
+  isSwitching: boolean;
+  refreshFeedback: AccountOperationFeedback | null;
+  menuOpen: boolean;
+  setMenuOpen: (open: boolean) => void;
+  state: AccountCardState;
+  feedbackIcon: (fb: AccountOperationFeedback | null) => React.ReactNode;
+  s: any;
+  t: (key: any, params?: any) => string;
+}
+
+const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = ({
+  displayEmail,
+  account,
+  actions,
+  isAnyActive,
+  hostTooltip,
+  isAuthFailed,
+  tier,
+  tierStyle,
+  tierTooltip,
+  tierLabelMap,
+  groups,
+  isDark,
+  modelTab,
+  isRefreshing,
+  geminiAvailability,
+  claudeAvailability,
+  claudeVersions,
+  isRestricted,
+  isAnomaly,
+  quotaSnapshot,
+  anomaly,
+  hasRuntimeBadges,
+  currentRuntimeBadges,
+  proxy,
+  onOpenAnomaly,
+  argonAvailability,
+  relayBadges,
+  argonWeekly,
+  argon,
+  effectiveArgonActive,
+  isDebugMode,
+  diagnosis,
+  argonDiagnosis,
+  operationFeedback,
+  timeStr,
+  feedbackColor,
+  quotaRefreshState,
+  isRefreshingNow,
+  switchFeedback,
+  isSwitching,
+  refreshFeedback,
+  menuOpen,
+  setMenuOpen,
+  state,
+  feedbackIcon,
+  s,
+  t,
+}) => {
+  return (
+    <div className="flex w-full flex-1 flex-col gap-3 px-4 py-5">
+      {/* 1. 身份行：邮箱 + 备注（左） + 订阅徽章（右） */}
+      <div className="flex h-6 w-full items-center justify-between">
+        <div className="flex min-w-0 flex-1 items-center pr-1.5">
+          <StudioTooltip text={t('accountsEmailTooltip', { email: displayEmail })} position="below">
+            <button
+              type="button"
+              onClick={() => actions.onCopyEmail?.()}
+              className="flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded px-0.5 py-0.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <span
+                className="truncate text-[14px] font-semibold"
+                style={{ color: 'var(--studio-text-primary, #0F172A)' }}
+              >
+                {displayEmail}
+              </span>
+              {account.customNote && account.customNote.trim() !== '' && (
+                <span
+                  className="truncate text-[12px] font-medium"
+                  style={{ color: 'var(--studio-text-secondary, #334155)' }}
+                >
+                  ({account.customNote.trim()})
+                </span>
+              )}
+            </button>
+          </StudioTooltip>
+          {isAnyActive && (
+            <StudioTooltip text={hostTooltip} position="below">
+              <span
+                className="ml-1.5 inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide whitespace-nowrap select-none"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, var(--studio-status-success-container, #DCFCE7) 70%, transparent)',
+                  color: 'var(--studio-status-on-success-container, #064E3B)',
+                  borderColor: 'color-mix(in srgb, var(--studio-status-success, #047857) 30%, transparent)',
+                }}
+              >
+                {t('accountsHostBadgeCurrent')}
+              </span>
+            </StudioTooltip>
+          )}
+        </div>
+
+        {!isAuthFailed && tier != null && tierStyle && (
+          <div className="flex shrink-0 items-center">
+            {tierTooltip ? (
+              <StudioTooltip text={tierTooltip} position="below">
+                <span
+                  className="inline-flex h-5 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide"
+                  style={{
+                    backgroundColor: tierStyle.bg,
+                    color: tierStyle.text,
+                    borderColor: tierStyle.border,
+                  }}
+                >
+                  {tierLabelMap[tier]}
+                </span>
+              </StudioTooltip>
+            ) : (
+              <span
+                className="inline-flex h-5 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide"
+                style={{
+                  backgroundColor: tierStyle.bg,
+                  color: tierStyle.text,
+                  borderColor: tierStyle.border,
+                }}
+              >
+                {tierLabelMap[tier]}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 2. 环形配额矩阵 + 运行时状态徽章 */}
+      <RingQuotaMatrixBlock
+        groups={groups}
+        isDark={isDark}
+        modelTab={modelTab}
+        isRefreshing={isRefreshing}
+        availability={modelTab === 'GEMINI' ? geminiAvailability : claudeAvailability}
+        claudeVersions={claudeVersions}
+        isForbidden={isRestricted}
+        isError={!!quotaSnapshot?.isError || (isAnomaly && !isRestricted)}
+        statusLabel={anomaly?.badgeLabel ?? null}
+        onScreenClaude={actions.onScreenClaude}
+        headerTrailing={
+          hasRuntimeBadges ? (
+            <>
+              {currentRuntimeBadges}
+              {isProxyValid(proxy) && proxy && (
+                <ProxyConfigBadge
+                  protocol={proxy.protocol}
+                  host={proxy.host}
+                  port={proxy.port}
+                  isDark={isDark}
+                  onConfigureProxy={actions.onConfigureProxy}
+                />
+              )}
+              {anomaly != null && (
+                <AccountAnomalyBadge anomaly={anomaly} isDark={isDark} onClick={onOpenAnomaly || (() => {})} />
+              )}
+            </>
+          ) : null
+        }
+      />
+
+      {modelTab === 'GEMINI' && (
+        <div
+          className="w-full shrink-0 border-t py-2"
+          style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
+        >
+          <RingQuotaRow
+            title={t('accountsArgonWeekly')}
+            titleTrailing={
+              <>
+                <ModelStatusDot availability={argonAvailability} modelFamily="Argon" isDark={isDark} />
+                {relayBadges('gemini-argon', effectiveArgonActive)}
+              </>
+            }
+            percentage={resolveQuotaPercent(argonWeekly)}
+            resetTimeEpochSeconds={argonWeekly?.resetTimeEpochSeconds}
+            isExhausted={isQuotaTrulyExhausted(argonWeekly)}
+            isBlockedByWeekly={false}
+            unavailable={!argonWeekly}
+            prominentTitle
+            descriptionOverride={argon?.state === 'shared' ? t('accountsArgonShared') : undefined}
+            isDark={isDark}
+          />
+        </div>
+      )}
+
+      {/* 分组诊断不跨额度池相加，也不代表实际 SWRR 权重。 */}
+      {isDebugMode && diagnosis && (
+        <div
+          className="mt-auto w-full border-t pt-2"
+          title={t('accountsQuotaUrgencyHint')}
+          style={{ borderColor: 'var(--md-sys-color-outline-variant)', color: 'var(--md-sys-color-on-surface-variant)' }}
+        >
+          <table className="w-full table-fixed text-[11px] leading-5">
+            <caption className="mb-1 text-left text-[10px] font-medium tracking-wide">
+              {t('accountsQuotaDebugScores')}
+            </caption>
+            <thead>
+              <tr className="text-right">
+                <th scope="col" className="text-left font-normal">{t('accountsQuotaScoreGroup')}</th>
+                <th scope="col" className="font-normal">{t('accountsWeeklyUrgencyScore')}</th>
+                <th scope="col" className="font-normal">{t('accountsFiveHourUrgencyScore')}</th>
+                <th scope="col" className="font-normal">{t('accountsCombinedUrgencyScore')}</th>
+              </tr>
+            </thead>
+            <tbody className="text-right font-mono tabular-nums">
+              <tr>
+                <th scope="row" className="text-left font-sans font-medium">{modelTab === 'CLAUDE' ? 'Claude' : 'Gemini'}</th>
+                <td>{diagnosis.formattedWeeklyScore}</td>
+                <td>{diagnosis.formattedFiveHourScore}</td>
+                <td className="font-bold">{diagnosis.formattedCombinedScore}</td>
+              </tr>
+              {argonDiagnosis && (
+                <tr>
+                  <th scope="row" className="text-left font-sans font-medium">Argon</th>
+                  {argon?.state === 'shared' ? (
+                    <td colSpan={3} className="font-sans">{t('accountsQuotaScoreShared')}</td>
+                  ) : argon?.state === 'disabled' ? (
+                    <td colSpan={3} className="font-sans">{t('accountsModelDisabled')}</td>
+                  ) : (
+                    <>
+                      <td>{argonDiagnosis.formattedWeeklyScore}</td>
+                      <td>{argonDiagnosis.formattedFiveHourScore}</td>
+                      <td className="font-bold">{argonDiagnosis.formattedCombinedScore}</td>
+                    </>
+                  )}
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* 3. 底部元数据与操作栏 */}
+      <div className="mt-auto flex h-[34px] w-full shrink-0 items-center justify-between">
+        <div className="flex min-w-0 flex-1 items-center gap-2 pr-1">
+          <StudioTooltip
+            text={operationFeedback?.message ?? t('accountsLastSyncTime', { time: timeStr })}
+            className="min-w-0"
+          >
+            <span
+              className="block truncate font-mono text-[11px] font-medium"
+              style={{ color: feedbackColor }}
+            >
+              {operationFeedback?.message ?? timeStr}
+            </span>
+          </StudioTooltip>
+          {isDebugMode && <QuotaRefreshCountdown state={quotaRefreshState} isRefreshing={isRefreshingNow} />}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          <CardActionButton
+            animation={switchFeedback ? undefined : repeat}
+            interaction="click-replay"
+            icon={
+              switchFeedback ? (
+                feedbackIcon(switchFeedback)
+              ) : (
+                <Repeat size={14} />
+              )
+            }
+            playing={isSwitching}
+            rotating={switchFeedback?.kind == null && switchFeedback != null}
+            tooltip={
+              switchFeedback?.message ??
+              (isAnyActive ? t('accountsSyncToOtherHost') : t('accountsSetAsActiveTooltip'))
+            }
+            enabled={!isSwitching}
+            onClick={actions.onSetActive}
+          />
+
+          <CardActionButton
+            animation={isRefreshingNow || refreshFeedback ? undefined : refresh}
+            interaction="click-replay"
+            icon={refreshFeedback ? feedbackIcon(refreshFeedback) : <RefreshIcon size={14} />}
+            playing={isRefreshingNow}
+            tooltip={
+              refreshFeedback?.message ??
+              (isRefreshingNow ? t('accountsRefreshingTooltip') : t('accountsRefreshThisTooltip'))
+            }
+            enabled={!isRefreshingNow}
+            rotating={isRefreshingNow}
+            onClick={() => {
+              if (!isRefreshingNow) actions.onRefresh();
+            }}
+          />
+
+          <div className="relative">
+            <CardActionButton
+              animation={moreVertical}
+              interaction="hover"
+              icon={<MoreVertIcon size={14} />}
+              tooltip={menuOpen ? '' : t('accountsMoreActionsTooltip')}
+              onClick={() => setMenuOpen(true)}
+            />
+            <AccountCardMenu
+              open={menuOpen}
+              onClose={() => setMenuOpen(false)}
+              actions={actions}
+              state={state}
+              s={s}
+              t={t}
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface AccountCompactCardBodyProps {
+  dotTooltip: string;
+  isAnyActive: boolean;
+  isServingNow: boolean;
+  primaryColor: string;
+  isAnomaly: boolean;
+  displayEmail: string;
+  account: AccountCardUiModel;
+  actions: AccountCardActions;
+  isAuthFailed: boolean;
+  tier: string | null;
+  tierStyle: BadgeStyle | null;
+  tierTooltip: string | null;
+  tierLabelMap: Record<string, string>;
+  fiveHour: ModelQuotaInfo | null | undefined;
+  weekly: ModelQuotaInfo | null | undefined;
+  argonWeekly: ModelQuotaInfo | null | undefined;
+  argon: ReturnType<typeof argonQuotaDisplay>;
+  modelTab: AccountModelTab;
+  anomaly: AccountAnomaly | null;
+  onOpenAnomaly?: () => void;
+  proxy: AccountProxyConfig | null | undefined;
+  effectiveBoundCount: number;
+  isDebugMode?: boolean;
+  quotaRefreshState?: QuotaRefreshState;
+  isRefreshingNow: boolean;
+  timeStr: string;
+  menuOpen: boolean;
+  setMenuOpen: (open: boolean) => void;
+  state: AccountCardState;
+  s: any;
+  t: (key: any, params?: any) => string;
+}
+
+const AccountCompactCardBody: React.FC<AccountCompactCardBodyProps> = ({
+  dotTooltip,
+  isAnyActive,
+  isServingNow,
+  primaryColor,
+  isAnomaly,
+  displayEmail,
+  account,
+  actions,
+  isAuthFailed,
+  tier,
+  tierStyle,
+  tierTooltip,
+  tierLabelMap,
+  fiveHour,
+  weekly,
+  argonWeekly,
+  argon,
+  modelTab,
+  anomaly,
+  onOpenAnomaly,
+  proxy,
+  effectiveBoundCount,
+  isDebugMode,
+  quotaRefreshState,
+  isRefreshingNow,
+  timeStr,
+  menuOpen,
+  setMenuOpen,
+  state,
+  s,
+  t,
+}) => {
+  return (
+    <div className="flex w-full flex-1 flex-col justify-between gap-1.5 px-3 py-2.5">
+      {/* 1. Header: 状态指示点(含当前登录Tooltip) + 邮箱/备注 + Tier + 右侧更多菜单 */}
+      <div className="flex h-6 w-full items-center justify-between gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          {/* 状态呼吸指示点（带 Tooltip 提示当前登录状态） */}
+          <StudioTooltip text={dotTooltip} position="below">
+            <span
+              className="relative flex h-2.5 w-2.5 shrink-0 cursor-pointer items-center justify-center rounded-full transition-transform hover:scale-125"
+              style={{
+                backgroundColor: isAnyActive
+                  ? 'var(--studio-status-success, #10B981)'
+                  : isServingNow
+                  ? primaryColor
+                  : isAnomaly
+                  ? 'var(--studio-status-warning, #D97706)'
+                  : 'var(--studio-icon-base, #94A3B8)',
+                boxShadow: isAnyActive
+                  ? '0 0 0 2px color-mix(in srgb, var(--studio-status-success, #10B981) 35%, transparent), 0 0 6px var(--studio-status-success, #10B981)'
+                  : isServingNow
+                  ? `0 0 0 2px color-mix(in srgb, ${primaryColor} 35%, transparent), 0 0 6px ${primaryColor}`
+                  : undefined,
+              }}
+            >
+              {isAnyActive && (
+                <span
+                  className="absolute -inset-0.5 animate-ping rounded-full opacity-40"
+                  style={{ backgroundColor: 'var(--studio-status-success, #10B981)' }}
+                />
+              )}
+            </span>
+          </StudioTooltip>
+
+          <StudioTooltip text={t('accountsEmailTooltip', { email: displayEmail })} position="below">
+            <button
+              type="button"
+              onClick={() => actions.onCopyEmail?.()}
+              className="flex min-w-0 shrink cursor-pointer items-center gap-1 rounded px-0.5 py-0.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <span
+                className="truncate text-[13px] font-semibold"
+                style={{ color: 'var(--studio-text-primary, #0F172A)' }}
+              >
+                {displayEmail}
+              </span>
+              {account.customNote && account.customNote.trim() !== '' && (
+                <span
+                  className="hidden truncate text-[11px] font-medium sm:inline"
+                  style={{ color: 'var(--studio-text-secondary, #334155)' }}
+                >
+                  ({account.customNote.trim()})
+                </span>
+              )}
+            </button>
+          </StudioTooltip>
+
+          {!isAuthFailed && tier != null && tierStyle && (
+            <span
+              className="inline-flex h-[18px] shrink-0 items-center rounded border px-1.5 text-[10px] font-bold leading-none whitespace-nowrap select-none"
+              style={{
+                backgroundColor: tierStyle.bg,
+                color: tierStyle.text,
+                borderColor: tierStyle.border,
+              }}
+              title={tierTooltip || undefined}
+            >
+              {tierLabelMap[tier]}
+            </span>
+          )}
+        </div>
+
+        {/* 右侧微操作栏：精简模式下全部收拢在更多菜单内 */}
+        <div className="relative shrink-0">
+          <CardActionButton
+            animation={moreVertical}
+            icon={<MoreVertIcon size={16} />}
+            size="sm"
+            tooltip={menuOpen ? '' : t('accountsMoreActionsTooltip')}
+            onClick={() => setMenuOpen(true)}
+          />
+          <AccountCardMenu
+            open={menuOpen}
+            onClose={() => setMenuOpen(false)}
+            actions={actions}
+            state={state}
+            s={s}
+            t={t}
+            includeActions={true}
+          />
+        </div>
+      </div>
+
+      {/* 2. 紧凑配额条列表 */}
+      <div className="flex flex-col gap-1 py-0.5">
+        <CompactQuotaBar
+          label={t('accountsQuotaFiveHourShort')}
+          percentage={resolveQuotaPercent(fiveHour)}
+          resetTimeEpochSeconds={fiveHour?.resetTimeEpochSeconds}
+          isExhausted={isQuotaTrulyExhausted(fiveHour)}
+          unavailable={!fiveHour}
+        />
+        <CompactQuotaBar
+          label={t('accountsQuotaWeeklyShort')}
+          percentage={resolveQuotaPercent(weekly)}
+          resetTimeEpochSeconds={weekly?.resetTimeEpochSeconds}
+          isExhausted={isQuotaTrulyExhausted(weekly)}
+          unavailable={!weekly}
+        />
+        {state.modelTab === 'GEMINI' && (
+          <CompactQuotaBar
+            label={t('accountsQuotaArgonShort')}
+            percentage={resolveQuotaPercent(argonWeekly)}
+            resetTimeEpochSeconds={argonWeekly?.resetTimeEpochSeconds}
+            isExhausted={isQuotaTrulyExhausted(argonWeekly)}
+            unavailable={!argonWeekly}
+            descriptionOverride={argon?.state === 'shared' ? t('accountsArgonShared') : undefined}
+          />
+        )}
+      </div>
+
+      {/* 3. Footer: 微状态（异常、代理、会话） + 最后更新时间 */}
+      <div className="flex h-4 w-full items-center justify-between text-[10px]">
+        <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+          {anomaly != null && (
+            <button
+              type="button"
+              onClick={onOpenAnomaly}
+              className="flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400 truncate cursor-pointer hover:underline"
+            >
+              <TriangleAlert size={11} className="shrink-0" />
+              <span className="truncate">{anomaly.badgeLabel || anomaly.title}</span>
+            </button>
+          )}
+          {proxy && isProxyValid(proxy) && (
+            <button
+              type="button"
+              onClick={() => actions.onConfigureProxy?.()}
+              className="inline-flex cursor-pointer items-center gap-0.5 font-medium text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]"
+            >
+              <Network size={10} className="shrink-0" />
+              <span>{proxy.protocol}:{proxy.port}</span>
+            </button>
+          )}
+          {isServingNow && effectiveBoundCount > 0 && (
+            <span className="text-[var(--studio-text-secondary)]">
+              {t('accountsBadgeSessionBound', { count: effectiveBoundCount })}
+            </span>
+          )}
+        </div>
+        {isDebugMode && <QuotaRefreshCountdown state={quotaRefreshState} isRefreshing={isRefreshingNow} />}
+        <span
+          className="shrink-0 font-mono text-[10px] text-[var(--studio-text-muted,#94A3B8)]"
+          title={t('accountsLastSyncTime', { time: timeStr })}
+        >
+          {timeStr.split(' ')[1] || timeStr}
+        </span>
+      </div>
+    </div>
+  );
+};
+
 const AccountCardComponent: React.FC<AccountCardProps> = ({
   account,
   quotaSnapshot,
@@ -1230,261 +1814,6 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
     }
   };
 
-  const cardContent = (
-    <div className="flex w-full flex-1 flex-col gap-3 px-4 py-5">
-      {/* 1. 身份行：邮箱 + 备注（左） + 订阅徽章（右） */}
-      <div className="flex h-6 w-full items-center justify-between">
-        <div className="flex min-w-0 flex-1 items-center pr-1.5">
-          <StudioTooltip text={t('accountsEmailTooltip', { email: displayEmail })} position="below">
-            <button
-              type="button"
-              onClick={() => actions.onCopyEmail?.()}
-              className="flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded px-0.5 py-0.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-            >
-              <span
-                className="truncate text-[14px] font-semibold"
-                style={{ color: 'var(--studio-text-primary, #0F172A)' }}
-              >
-                {displayEmail}
-              </span>
-              {account.customNote && account.customNote.trim() !== '' && (
-                <span
-                  className="truncate text-[12px] font-medium"
-                  style={{ color: 'var(--studio-text-secondary, #334155)' }}
-                >
-                  ({account.customNote.trim()})
-                </span>
-              )}
-            </button>
-          </StudioTooltip>
-          {isAnyActive && (
-            <StudioTooltip text={hostTooltip} position="below">
-              <span
-                className="ml-1.5 inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide whitespace-nowrap select-none"
-                style={{
-                  backgroundColor: 'color-mix(in srgb, var(--studio-status-success-container, #DCFCE7) 70%, transparent)',
-                  color: 'var(--studio-status-on-success-container, #064E3B)',
-                  borderColor: 'color-mix(in srgb, var(--studio-status-success, #047857) 30%, transparent)',
-                }}
-              >
-                {t('accountsHostBadgeCurrent')}
-              </span>
-            </StudioTooltip>
-          )}
-        </div>
-
-        {!isAuthFailed && tier != null && tierStyle && (
-          <div className="flex shrink-0 items-center">
-            {tierTooltip ? (
-              <StudioTooltip text={tierTooltip} position="below">
-                <span
-                  className="inline-flex h-5 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide"
-                  style={{
-                    backgroundColor: tierStyle.bg,
-                    color: tierStyle.text,
-                    borderColor: tierStyle.border,
-                  }}
-                >
-                  {tierLabelMap[tier]}
-                </span>
-              </StudioTooltip>
-            ) : (
-              <span
-                className="inline-flex h-5 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide"
-                style={{
-                  backgroundColor: tierStyle.bg,
-                  color: tierStyle.text,
-                  borderColor: tierStyle.border,
-                }}
-              >
-                {tierLabelMap[tier]}
-              </span>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* 2. 环形配额矩阵 + 运行时状态徽章 */}
-      <RingQuotaMatrixBlock
-        groups={groups}
-        isDark={isDark}
-        modelTab={state.modelTab}
-        isRefreshing={isRefreshing}
-        availability={state.modelTab === 'GEMINI' ? geminiAvailability : claudeAvailability}
-        claudeVersions={claudeVersions}
-        isForbidden={isRestricted}
-        isError={!!quotaSnapshot?.isError || (isAnomaly && !isRestricted)}
-        statusLabel={anomaly?.badgeLabel ?? null}
-        onScreenClaude={actions.onScreenClaude}
-        headerTrailing={
-          hasRuntimeBadges ? (
-            <>
-              {currentRuntimeBadges}
-              {isProxyValid(proxy) && proxy && (
-                <ProxyConfigBadge
-                  protocol={proxy.protocol}
-                  host={proxy.host}
-                  port={proxy.port}
-                  isDark={isDark}
-                  onConfigureProxy={actions.onConfigureProxy}
-                />
-              )}
-              {anomaly != null && (
-                <AccountAnomalyBadge anomaly={anomaly} isDark={isDark} onClick={onOpenAnomaly} />
-              )}
-            </>
-          ) : null
-        }
-      />
-
-      {state.modelTab === 'GEMINI' && (
-        <div
-          className="w-full shrink-0 border-t py-2"
-          style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
-        >
-          <RingQuotaRow
-            title={t('accountsArgonWeekly')}
-            titleTrailing={
-              <>
-                <ModelStatusDot availability={argonAvailability} modelFamily="Argon" isDark={isDark} />
-                {relayBadges('gemini-argon', effectiveArgonActive(state))}
-              </>
-            }
-            percentage={resolveQuotaPercent(argonWeekly)}
-            resetTimeEpochSeconds={argonWeekly?.resetTimeEpochSeconds}
-            isExhausted={isQuotaTrulyExhausted(argonWeekly)}
-            isBlockedByWeekly={false}
-            unavailable={!argonWeekly}
-            prominentTitle
-            descriptionOverride={argon?.state === 'shared' ? t('accountsArgonShared') : undefined}
-            isDark={isDark}
-          />
-        </div>
-      )}
-
-      {/* 分组诊断不跨额度池相加，也不代表实际 SWRR 权重。 */}
-      {state.isDebugMode && diagnosis && (
-        <div
-          className="mt-auto w-full border-t pt-2"
-          title={t('accountsQuotaUrgencyHint')}
-          style={{ borderColor: 'var(--md-sys-color-outline-variant)', color: 'var(--md-sys-color-on-surface-variant)' }}
-        >
-          <table className="w-full table-fixed text-[11px] leading-5">
-            <caption className="mb-1 text-left text-[10px] font-medium tracking-wide">
-              {t('accountsQuotaDebugScores')}
-            </caption>
-            <thead>
-              <tr className="text-right">
-                <th scope="col" className="text-left font-normal">{t('accountsQuotaScoreGroup')}</th>
-                <th scope="col" className="font-normal">{t('accountsWeeklyUrgencyScore')}</th>
-                <th scope="col" className="font-normal">{t('accountsFiveHourUrgencyScore')}</th>
-                <th scope="col" className="font-normal">{t('accountsCombinedUrgencyScore')}</th>
-              </tr>
-            </thead>
-            <tbody className="text-right font-mono tabular-nums">
-              <tr>
-                <th scope="row" className="text-left font-sans font-medium">{state.modelTab === 'CLAUDE' ? 'Claude' : 'Gemini'}</th>
-                <td>{diagnosis.formattedWeeklyScore}</td>
-                <td>{diagnosis.formattedFiveHourScore}</td>
-                <td className="font-bold">{diagnosis.formattedCombinedScore}</td>
-              </tr>
-              {argonDiagnosis && (
-                <tr>
-                  <th scope="row" className="text-left font-sans font-medium">Argon</th>
-                  {argon?.state === 'shared' && !state.quotaRefreshFailed ? (
-                    <td colSpan={3} className="font-sans">{t('accountsQuotaScoreShared')}</td>
-                  ) : argon?.state === 'disabled' ? (
-                    <td colSpan={3} className="font-sans">{t('accountsModelDisabled')}</td>
-                  ) : (
-                    <>
-                      <td>{argonDiagnosis.formattedWeeklyScore}</td>
-                      <td>{argonDiagnosis.formattedFiveHourScore}</td>
-                      <td className="font-bold">{argonDiagnosis.formattedCombinedScore}</td>
-                    </>
-                  )}
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* 3. 底部元数据与操作栏 */}
-      <div className="mt-auto flex h-[34px] w-full shrink-0 items-center justify-between">
-        <div className="flex min-w-0 flex-1 items-center gap-2 pr-1">
-          <StudioTooltip
-            text={operationFeedback?.message ?? t('accountsLastSyncTime', { time: timeStr })}
-            className="min-w-0"
-          >
-            <span
-              className="block truncate font-mono text-[11px] font-medium"
-              style={{ color: feedbackColor }}
-            >
-              {operationFeedback?.message ?? timeStr}
-            </span>
-          </StudioTooltip>
-          {state.isDebugMode && <QuotaRefreshCountdown state={state.quotaRefreshState} isRefreshing={isRefreshingNow} />}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1">
-          <CardActionButton
-            animation={switchFeedback ? undefined : repeat}
-            interaction="click-replay"
-            icon={
-              switchFeedback ? (
-                feedbackIcon(switchFeedback)
-              ) : (
-                <Repeat size={14} />
-              )
-            }
-            playing={isSwitching}
-            rotating={switchFeedback?.kind == null && switchFeedback != null}
-            tooltip={
-              switchFeedback?.message ??
-              (isAnyActive ? t('accountsSyncToOtherHost') : t('accountsSetAsActiveTooltip'))
-            }
-            enabled={!isSwitching}
-            onClick={actions.onSetActive}
-          />
-
-          <CardActionButton
-            animation={isRefreshingNow || refreshFeedback ? undefined : refresh}
-            interaction="click-replay"
-            icon={refreshFeedback ? feedbackIcon(refreshFeedback) : <RefreshIcon size={14} />}
-            playing={isRefreshingNow}
-            tooltip={
-              refreshFeedback?.message ??
-              (isRefreshingNow ? t('accountsRefreshingTooltip') : t('accountsRefreshThisTooltip'))
-            }
-            enabled={!isRefreshingNow}
-            rotating={isRefreshingNow}
-            onClick={() => {
-              if (!isRefreshingNow) actions.onRefresh();
-            }}
-          />
-
-          <div className="relative">
-            <CardActionButton
-              animation={moreVertical}
-              interaction="hover"
-              icon={<MoreVertIcon size={14} />}
-              tooltip={menuOpen ? '' : t('accountsMoreActionsTooltip')}
-              onClick={() => setMenuOpen(true)}
-            />
-            <AccountCardMenu
-              open={menuOpen}
-              onClose={() => setMenuOpen(false)}
-              actions={actions}
-              state={state}
-              s={s}
-              t={t}
-            />
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-
   const dotTooltip = isAnyActive
     ? hostTooltip
     : isServingNow
@@ -1492,173 +1821,6 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
     : anomaly != null
     ? (anomaly.badgeLabel || anomaly.title || '')
     : t('accountsStandbyDotTooltip');
-
-  // 5h 与周额度在 GEMINI / CLAUDE 两个页签下相同，只有 Argon 行按页签区分。
-  const compactCoreQuotaBars = (
-    <>
-      <CompactQuotaBar
-        label={t('accountsQuotaFiveHourShort')}
-        percentage={resolveQuotaPercent(fiveHour)}
-        resetTimeEpochSeconds={fiveHour?.resetTimeEpochSeconds}
-        isExhausted={isQuotaTrulyExhausted(fiveHour)}
-        unavailable={!fiveHour}
-      />
-      <CompactQuotaBar
-        label={t('accountsQuotaWeeklyShort')}
-        percentage={resolveQuotaPercent(weekly)}
-        resetTimeEpochSeconds={weekly?.resetTimeEpochSeconds}
-        isExhausted={isQuotaTrulyExhausted(weekly)}
-        unavailable={!weekly}
-      />
-    </>
-  );
-
-  const compactCardContent = (
-    <div className="flex w-full flex-1 flex-col justify-between gap-1.5 px-3 py-2.5">
-      {/* 1. Header: 状态指示点(含当前登录Tooltip) + 邮箱/备注 + Tier + 右侧更多菜单 */}
-      <div className="flex h-6 w-full items-center justify-between gap-1.5">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          {/* 状态呼吸指示点（带 Tooltip 提示当前登录状态） */}
-          <StudioTooltip text={dotTooltip} position="below">
-            <span
-              className="relative flex h-2.5 w-2.5 shrink-0 cursor-pointer items-center justify-center rounded-full transition-transform hover:scale-125"
-              style={{
-                backgroundColor: isAnyActive
-                  ? 'var(--studio-status-success, #10B981)'
-                  : isServingNow
-                  ? primaryColor
-                  : isAnomaly
-                  ? 'var(--studio-status-warning, #D97706)'
-                  : 'var(--studio-icon-base, #94A3B8)',
-                boxShadow: isAnyActive
-                  ? '0 0 0 2px color-mix(in srgb, var(--studio-status-success, #10B981) 35%, transparent), 0 0 6px var(--studio-status-success, #10B981)'
-                  : isServingNow
-                  ? `0 0 0 2px color-mix(in srgb, ${primaryColor} 35%, transparent), 0 0 6px ${primaryColor}`
-                  : undefined,
-              }}
-            >
-              {isAnyActive && (
-                <span
-                  className="absolute -inset-0.5 animate-ping rounded-full opacity-40"
-                  style={{ backgroundColor: 'var(--studio-status-success, #10B981)' }}
-                />
-              )}
-            </span>
-          </StudioTooltip>
-
-          <StudioTooltip text={t('accountsEmailTooltip', { email: displayEmail })} position="below">
-            <button
-              type="button"
-              onClick={() => actions.onCopyEmail?.()}
-              className="flex min-w-0 shrink cursor-pointer items-center gap-1 rounded px-0.5 py-0.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-            >
-              <span
-                className="truncate text-[13px] font-semibold"
-                style={{ color: 'var(--studio-text-primary, #0F172A)' }}
-              >
-                {displayEmail}
-              </span>
-              {account.customNote && account.customNote.trim() !== '' && (
-                <span
-                  className="hidden truncate text-[11px] font-medium sm:inline"
-                  style={{ color: 'var(--studio-text-secondary, #334155)' }}
-                >
-                  ({account.customNote.trim()})
-                </span>
-              )}
-            </button>
-          </StudioTooltip>
-
-          {!isAuthFailed && tier != null && tierStyle && (
-            <span
-              className="inline-flex h-[18px] shrink-0 items-center rounded border px-1.5 text-[10px] font-bold leading-none whitespace-nowrap select-none"
-              style={{
-                backgroundColor: tierStyle.bg,
-                color: tierStyle.text,
-                borderColor: tierStyle.border,
-              }}
-              title={tierTooltip || undefined}
-            >
-              {tierLabelMap[tier]}
-            </span>
-          )}
-        </div>
-
-        {/* 右侧微操作栏：精简模式下全部收拢在更多菜单内 */}
-        <div className="relative shrink-0">
-          <CardActionButton
-            animation={moreVertical}
-            icon={<MoreVertIcon size={16} />}
-            size="sm"
-            tooltip={menuOpen ? '' : t('accountsMoreActionsTooltip')}
-            onClick={() => setMenuOpen(true)}
-          />
-          <AccountCardMenu
-            open={menuOpen}
-            onClose={() => setMenuOpen(false)}
-            actions={actions}
-            state={state}
-            s={s}
-            t={t}
-            includeActions={true}
-          />
-        </div>
-      </div>
-
-      {/* 2. 紧凑配额条列表 */}
-      <div className="flex flex-col gap-1 py-0.5">
-        {compactCoreQuotaBars}
-        {state.modelTab === 'GEMINI' && (
-          <CompactQuotaBar
-            label={t('accountsQuotaArgonShort')}
-            percentage={resolveQuotaPercent(argonWeekly)}
-            resetTimeEpochSeconds={argonWeekly?.resetTimeEpochSeconds}
-            isExhausted={isQuotaTrulyExhausted(argonWeekly)}
-            unavailable={!argonWeekly}
-            descriptionOverride={argon?.state === 'shared' ? t('accountsArgonShared') : undefined}
-          />
-        )}
-      </div>
-
-      {/* 3. Footer: 微状态（异常、代理、会话） + 最后更新时间 */}
-      <div className="flex h-4 w-full items-center justify-between text-[10px]">
-        <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
-          {anomaly != null && (
-            <button
-              type="button"
-              onClick={onOpenAnomaly}
-              className="flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400 truncate cursor-pointer hover:underline"
-            >
-              <TriangleAlert size={11} className="shrink-0" />
-              <span className="truncate">{anomaly.badgeLabel || anomaly.title}</span>
-            </button>
-          )}
-          {proxy && isProxyValid(proxy) && (
-            <button
-              type="button"
-              onClick={() => actions.onConfigureProxy?.()}
-              className="inline-flex cursor-pointer items-center gap-0.5 font-medium text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]"
-            >
-              <Network size={10} className="shrink-0" />
-              <span>{proxy.protocol}:{proxy.port}</span>
-            </button>
-          )}
-          {isServingNow && effectiveBoundCount > 0 && (
-            <span className="text-[var(--studio-text-secondary)]">
-              {effectiveBoundCount} 会话
-            </span>
-          )}
-        </div>
-        {state.isDebugMode && <QuotaRefreshCountdown state={state.quotaRefreshState} isRefreshing={isRefreshingNow} />}
-        <span
-          className="shrink-0 font-mono text-[10px] text-[var(--studio-text-muted, #94A3B8)]"
-          title={t('accountsLastSyncTime', { time: timeStr })}
-        >
-          {timeStr.split(' ')[1] || timeStr}
-        </span>
-      </div>
-    </div>
-  );
 
   return (
     <StudioMarqueeBorder
@@ -1714,7 +1876,91 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         key={isCompact ? 'compact' : 'full'}
         className="relative flex flex-1 flex-col studio-card-content-fade"
       >
-        {isCompact ? compactCardContent : cardContent}
+        {isCompact ? (
+          <AccountCompactCardBody
+            dotTooltip={dotTooltip}
+            isAnyActive={isAnyActive}
+            isServingNow={isServingNow}
+            primaryColor={primaryColor}
+            isAnomaly={isAnomaly}
+            displayEmail={displayEmail}
+            account={account}
+            actions={actions}
+            isAuthFailed={isAuthFailed}
+            tier={tier}
+            tierStyle={tierStyle}
+            tierTooltip={tierTooltip}
+            tierLabelMap={tierLabelMap}
+            fiveHour={fiveHour}
+            weekly={weekly}
+            argonWeekly={argonWeekly}
+            argon={argon}
+            modelTab={state.modelTab}
+            anomaly={anomaly}
+            onOpenAnomaly={onOpenAnomaly}
+            proxy={proxy}
+            effectiveBoundCount={effectiveBoundCount}
+            isDebugMode={state.isDebugMode}
+            quotaRefreshState={state.quotaRefreshState}
+            isRefreshingNow={isRefreshingNow}
+            timeStr={timeStr}
+            menuOpen={menuOpen}
+            setMenuOpen={setMenuOpen}
+            state={state}
+            s={s}
+            t={t}
+          />
+        ) : (
+          <AccountFullCardBody
+            displayEmail={displayEmail}
+            account={account}
+            actions={actions}
+            isAnyActive={isAnyActive}
+            hostTooltip={hostTooltip}
+            isAuthFailed={isAuthFailed}
+            tier={tier}
+            tierStyle={tierStyle}
+            tierTooltip={tierTooltip}
+            tierLabelMap={tierLabelMap}
+            groups={groups}
+            isDark={isDark}
+            modelTab={state.modelTab}
+            isRefreshing={isRefreshing}
+            geminiAvailability={geminiAvailability}
+            claudeAvailability={claudeAvailability}
+            claudeVersions={claudeVersions}
+            isRestricted={isRestricted}
+            isAnomaly={isAnomaly}
+            quotaSnapshot={quotaSnapshot}
+            anomaly={anomaly}
+            hasRuntimeBadges={hasRuntimeBadges}
+            currentRuntimeBadges={currentRuntimeBadges}
+            proxy={proxy}
+            onOpenAnomaly={onOpenAnomaly}
+            argonAvailability={argonAvailability}
+            relayBadges={relayBadges}
+            argonWeekly={argonWeekly}
+            argon={argon}
+            effectiveArgonActive={effectiveArgonActive(state)}
+            isDebugMode={state.isDebugMode}
+            diagnosis={diagnosis}
+            argonDiagnosis={argonDiagnosis}
+            operationFeedback={operationFeedback}
+            timeStr={timeStr}
+            feedbackColor={feedbackColor}
+            quotaRefreshState={state.quotaRefreshState}
+            isRefreshingNow={isRefreshingNow}
+            switchFeedback={switchFeedback}
+            isSwitching={isSwitching}
+            refreshFeedback={refreshFeedback}
+            menuOpen={menuOpen}
+            setMenuOpen={setMenuOpen}
+            state={state}
+            feedbackIcon={feedbackIcon}
+            s={s}
+            t={t}
+          />
+        )}
       </div>
     </StudioMarqueeBorder>
   );
