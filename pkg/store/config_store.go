@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -20,6 +21,7 @@ type ConfigStore struct {
 	paths       *AppDataPaths
 	filePath    string
 	config      model.AppConfig
+	snapshot    atomic.Pointer[model.AppConfig]
 	relayConfig atomic.Pointer[model.AccountPoolRelayConfig]
 }
 
@@ -167,24 +169,19 @@ func (s *ConfigStore) Load(ctx context.Context) (*model.AppConfig, error) {
 	if err := s.load(); err != nil {
 		return nil, err
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	cfg, err := cloneAppConfig(s.config)
-	if err != nil {
-		return nil, fmt.Errorf("failed to clone config: %w", err)
-	}
+	cfg := s.Get()
 	return &cfg, nil
 }
 
-// Get 获取当前内存配置的独立副本。
+// Get 获取当前内存配置的独立副本（无锁读取 Copy-On-Write 快照并轻量克隆引用字段）。
 func (s *ConfigStore) Get() model.AppConfig {
+	snap := s.snapshot.Load()
+	if snap != nil {
+		return cloneAppConfigStruct(*snap)
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	cfg, err := cloneAppConfig(s.config)
-	if err != nil {
-		panic(fmt.Sprintf("invalid in-memory config: %v", err))
-	}
-	return cfg
+	return cloneAppConfigStruct(s.config)
 }
 
 // GetRelayConfig 获取最近成功提交的调度配置独立副本，不等待配置落盘。
@@ -222,10 +219,7 @@ func (s *ConfigStore) Update(mutator func(*model.AppConfig) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	draft, err := cloneAppConfig(s.config)
-	if err != nil {
-		return fmt.Errorf("failed to clone config: %w", err)
-	}
+	draft := cloneAppConfigStruct(s.config)
 	if err := mutator(&draft); err != nil {
 		return err
 	}
@@ -264,18 +258,165 @@ func (s *ConfigStore) saveLocked(cfg model.AppConfig) error {
 func (s *ConfigStore) publishLocked(cfg model.AppConfig) {
 	relay := cfg.AccountPoolRelayConfig
 	relay.ExcludedAccountIDs = slices.Clone(relay.ExcludedAccountIDs)
+	snap := cloneAppConfigStruct(cfg)
 	s.config = cfg
+	s.snapshot.Store(&snap)
 	s.relayConfig.Store(&relay)
 }
 
-func cloneAppConfig(cfg model.AppConfig) (model.AppConfig, error) {
-	data, err := json.Marshal(cfg)
-	if err != nil {
-		return model.AppConfig{}, err
+func cloneStringPtr(v *string) *string {
+	if v == nil {
+		return nil
 	}
-	var clone model.AppConfig
-	if err := json.Unmarshal(data, &clone); err != nil {
-		return model.AppConfig{}, err
+	cp := *v
+	return &cp
+}
+
+func cloneBoolPtr(v *bool) *bool {
+	if v == nil {
+		return nil
 	}
-	return clone, nil
+	cp := *v
+	return &cp
+}
+
+func cloneIntPtr(v *int) *int {
+	if v == nil {
+		return nil
+	}
+	cp := *v
+	return &cp
+}
+
+func cloneInt64Ptr(v *int64) *int64 {
+	if v == nil {
+		return nil
+	}
+	cp := *v
+	return &cp
+}
+
+func cloneAnyValue(v any) any {
+	switch val := v.(type) {
+	case map[string]any:
+		if val == nil {
+			return nil
+		}
+		out := make(map[string]any, len(val))
+		for k, item := range val {
+			out[k] = cloneAnyValue(item)
+		}
+		return out
+	case []any:
+		if val == nil {
+			return nil
+		}
+		out := make([]any, len(val))
+		for i, item := range val {
+			out[i] = cloneAnyValue(item)
+		}
+		return out
+	case []string:
+		return slices.Clone(val)
+	default:
+		return val
+	}
+}
+
+func cloneAppConfigStruct(cfg model.AppConfig) model.AppConfig {
+	if cfg.OutboundProxy.Auth != nil {
+		auth := *cfg.OutboundProxy.Auth
+		cfg.OutboundProxy.Auth = &auth
+	}
+
+	if cfg.Providers != nil {
+		providers := make([]model.Provider, len(cfg.Providers))
+		for i, p := range cfg.Providers {
+			p.ModelsEndpoint = cloneStringPtr(p.ModelsEndpoint)
+			p.GenerateEndpoint = cloneStringPtr(p.GenerateEndpoint)
+			p.APIKey = cloneStringPtr(p.APIKey)
+			p.Headers = maps.Clone(p.Headers)
+			p.HeaderOverrides = maps.Clone(p.HeaderOverrides)
+			p.CredentialsFile = cloneStringPtr(p.CredentialsFile)
+			p.GCPProjectID = cloneStringPtr(p.GCPProjectID)
+			p.GCPLocation = cloneStringPtr(p.GCPLocation)
+			providers[i] = p
+		}
+		cfg.Providers = providers
+	}
+
+	if cfg.CanonicalModels != nil {
+		models := make([]model.CanonicalModel, len(cfg.CanonicalModels))
+		for i, m := range cfg.CanonicalModels {
+			m.BaseModelID = cloneStringPtr(m.BaseModelID)
+			m.Version = cloneStringPtr(m.Version)
+			m.PricingAliases = slices.Clone(m.PricingAliases)
+			models[i] = m
+		}
+		cfg.CanonicalModels = models
+	}
+
+	if cfg.ProviderModelBindings != nil {
+		bindings := make([]model.ProviderModelBinding, len(cfg.ProviderModelBindings))
+		for i, b := range cfg.ProviderModelBindings {
+			b.CanonicalModelID = cloneStringPtr(b.CanonicalModelID)
+			b.Capabilities.Roles = slices.Clone(b.Capabilities.Roles)
+			b.Capabilities.InputModalities = slices.Clone(b.Capabilities.InputModalities)
+			b.Capabilities.OutputModalities = slices.Clone(b.Capabilities.OutputModalities)
+			b.Capabilities.InputMimeTypes = slices.Clone(b.Capabilities.InputMimeTypes)
+			b.Capabilities.Reasoning.Supported = cloneBoolPtr(b.Capabilities.Reasoning.Supported)
+			b.Capabilities.Reasoning.ThinkingBudget = cloneIntPtr(b.Capabilities.Reasoning.ThinkingBudget)
+			b.Capabilities.Reasoning.MinThinkingBudget = cloneIntPtr(b.Capabilities.Reasoning.MinThinkingBudget)
+			b.Capabilities.Reasoning.Type = cloneStringPtr(b.Capabilities.Reasoning.Type)
+			if b.Capabilities.Reasoning.Levels != nil {
+				levels := make(map[string]any, len(b.Capabilities.Reasoning.Levels))
+				for k, v := range b.Capabilities.Reasoning.Levels {
+					levels[k] = cloneAnyValue(v)
+				}
+				b.Capabilities.Reasoning.Levels = levels
+			}
+			b.TokenLimits.ContextWindow = cloneInt64Ptr(b.TokenLimits.ContextWindow)
+			b.TokenLimits.InputTokenLimit = cloneInt64Ptr(b.TokenLimits.InputTokenLimit)
+			b.TokenLimits.OutputTokenLimit = cloneInt64Ptr(b.TokenLimits.OutputTokenLimit)
+			if b.CompressionPolicy != nil {
+				cp := *b.CompressionPolicy
+				b.CompressionPolicy = &cp
+			}
+			b.Tokenizer = cloneAnyValue(b.Tokenizer)
+			bindings[i] = b
+		}
+		cfg.ProviderModelBindings = bindings
+	}
+
+	if cfg.ModelRouteVariants != nil {
+		variants := make([]model.ModelRouteVariant, len(cfg.ModelRouteVariants))
+		for i, v := range cfg.ModelRouteVariants {
+			v.BindingID = cloneStringPtr(v.BindingID)
+			v.TierMemberVariantIDs = slices.Clone(v.TierMemberVariantIDs)
+			if v.ReasoningProfile != nil {
+				rp := *v.ReasoningProfile
+				rp.Level = cloneStringPtr(rp.Level)
+				rp.Mapping = cloneAnyValue(rp.Mapping)
+				rp.BudgetTokens = cloneIntPtr(rp.BudgetTokens)
+				rp.MinBudgetTokens = cloneIntPtr(rp.MinBudgetTokens)
+				v.ReasoningProfile = &rp
+			}
+			variants[i] = v
+		}
+		cfg.ModelRouteVariants = variants
+	}
+
+	cfg.CompressionPolicyAssignments = slices.Clone(cfg.CompressionPolicyAssignments)
+	cfg.DisabledOfficialCatalogModelIDs = slices.Clone(cfg.DisabledOfficialCatalogModelIDs)
+	cfg.CustomHostPaths = maps.Clone(cfg.CustomHostPaths)
+	cfg.AccountPoolRelayConfig.ExcludedAccountIDs = slices.Clone(cfg.AccountPoolRelayConfig.ExcludedAccountIDs)
+	cfg.LastSwitchApplyToIDE = cloneBoolPtr(cfg.LastSwitchApplyToIDE)
+	cfg.LastSwitchApplyToAppCLI = cloneBoolPtr(cfg.LastSwitchApplyToAppCLI)
+	cfg.IgnoredVersion = cloneStringPtr(cfg.IgnoredVersion)
+	cfg.CustomPricingPath = cloneStringPtr(cfg.CustomPricingPath)
+	cfg.WindowState.X = cloneIntPtr(cfg.WindowState.X)
+	cfg.WindowState.Y = cloneIntPtr(cfg.WindowState.Y)
+	cfg.SubagentModelPolicy.ModelID = cloneStringPtr(cfg.SubagentModelPolicy.ModelID)
+	cfg.ModelPresets = slices.Clone(cfg.ModelPresets)
+	return cfg
 }
