@@ -84,7 +84,7 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 	requestedAt := time.Now()
 	done := make(chan struct{})
 	go func() {
-		poller.refreshBatch(context.Background(), []model.AccountInfo{account}, 1)
+		poller.refreshBatch(context.Background(), []model.AccountInfo{account}, nil, 1)
 		close(done)
 	}()
 
@@ -94,7 +94,7 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 		t.Fatal("quota refresh did not start")
 	}
 
-	poller.refreshBatch(context.Background(), []model.AccountInfo{account}, 1)
+	poller.refreshBatch(context.Background(), []model.AccountInfo{account}, nil, 1)
 	waitCtx, cancelWait := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancelWait()
 	if _, err := refresher.RefreshAccount(waitCtx, account); err != context.DeadlineExceeded {
@@ -152,7 +152,7 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 	if err := accountStore.SaveAccounts([]model.AccountInfo{account, failedCommit}); err != nil {
 		t.Fatal(err)
 	}
-	poller.refreshBatch(context.Background(), []model.AccountInfo{failedCommit}, 1)
+	poller.refreshBatch(context.Background(), []model.AccountInfo{failedCommit}, nil, 1)
 	if _, ok := accountStore.GetQuotaSnapshot(failedCommit.ID); ok {
 		t.Fatal("failed commit published an in-memory snapshot")
 	}
@@ -163,7 +163,7 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 	beforeCancel := calls.Load()
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	poller.refreshBatch(cancelled, []model.AccountInfo{{ID: "cancelled"}}, 1)
+	poller.refreshBatch(cancelled, []model.AccountInfo{{ID: "cancelled"}}, nil, 1)
 	if got := calls.Load(); got != beforeCancel {
 		t.Fatalf("cancelled refresh made requests: before=%d after=%d", beforeCancel, got)
 	}

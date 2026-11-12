@@ -3,6 +3,7 @@ package quota
 import (
 	"context"
 	"log"
+	"maps"
 	"sync"
 	"time"
 
@@ -202,15 +203,21 @@ func (qp *QuotaPoller) nextWait() time.Duration {
 	// 即使当前没有活跃账号，也定期感知分类变化；不使用 1s 空转轮询。
 	wait := min(maxIdleWait, quotaInterval(cfg, true))
 	active := qp.activeIDs()
+	refreshing := qp.refreshingSnapshot()
 	now := time.Now()
-	qp.refreshingMu.RLock()
-	defer qp.refreshingMu.RUnlock()
 	for _, account := range qp.accountStore.GetAccounts() {
-		if !qp.refreshingAccountIDs[account.ID] {
+		if !refreshing[account.ID] {
 			wait = min(wait, qp.refresher.NextRefreshDelay(account.ID, quotaInterval(cfg, active[account.ID]), now))
 		}
 	}
 	return max(time.Second, wait)
+}
+
+// refreshingSnapshot 复制在途账号集合，避免持 refreshingMu 调用 Refresher（其内部另有锁）。
+func (qp *QuotaPoller) refreshingSnapshot() map[string]bool {
+	qp.refreshingMu.RLock()
+	defer qp.refreshingMu.RUnlock()
+	return maps.Clone(qp.refreshingAccountIDs)
 }
 
 func (qp *QuotaPoller) checkAndTrigger(ctx context.Context, tasks *sync.WaitGroup) {
@@ -222,9 +229,14 @@ func (qp *QuotaPoller) checkAndTrigger(ctx context.Context, tasks *sync.WaitGrou
 		return
 	}
 	active := qp.activeIDs()
+	// 已在排队/执行的账号跳过：任务完成时的 Wake 不应为它们再派发空批次。
+	refreshing := qp.refreshingSnapshot()
 	now := time.Now()
 	var due []model.AccountInfo
 	for _, account := range qp.accountStore.GetAccounts() {
+		if refreshing[account.ID] {
+			continue
+		}
 		if qp.refresher.NextRefreshDelay(account.ID, quotaInterval(cfg, active[account.ID]), now) <= 0 {
 			due = append(due, account)
 		}
@@ -235,11 +247,13 @@ func (qp *QuotaPoller) checkAndTrigger(ctx context.Context, tasks *sync.WaitGrou
 	tasks.Add(1)
 	go func() {
 		defer tasks.Done()
-		qp.refreshBatch(ctx, due, CalculateConcurrency(len(due)))
+		qp.refreshBatch(ctx, due, active, CalculateConcurrency(len(due)))
 	}()
 }
 
-func (qp *QuotaPoller) refreshBatch(ctx context.Context, accounts []model.AccountInfo, concurrency int) {
+// refreshBatch 复用本轮调度的活跃分类 active，避免每个任务出队时重复调用 activeAccountsProvider；
+// 到期判断仍在 Refresher 锁内按最新账号与完成时间重新校验。
+func (qp *QuotaPoller) refreshBatch(ctx context.Context, accounts []model.AccountInfo, active map[string]bool, concurrency int) {
 	if len(accounts) == 0 || concurrency <= 0 {
 		return
 	}
@@ -277,7 +291,7 @@ func (qp *QuotaPoller) refreshBatch(ctx context.Context, accounts []model.Accoun
 			case <-ctx.Done():
 				return
 			}
-			// 出队后重读开关、分类、凭据和到期状态；等待期间可能已有手动刷新。
+			// 出队后重读开关、凭据和到期状态；等待期间可能已有手动刷新。
 			cfg := qp.pollConfig()
 			if !cfg.QuotaAutoRefreshEnabled || ctx.Err() != nil {
 				return
@@ -289,7 +303,7 @@ func (qp *QuotaPoller) refreshBatch(ctx context.Context, accounts []model.Accoun
 				}
 				target = *latest
 			}
-			interval := quotaInterval(cfg, qp.activeIDs()[target.ID])
+			interval := quotaInterval(cfg, active[target.ID])
 			if _, err := qp.refresher.RefreshAccountIfDue(ctx, target, interval); err != nil && ctx.Err() == nil {
 				log.Printf("[QuotaPoller] account %s quota refresh failed: %v", target.ID, err)
 			}
