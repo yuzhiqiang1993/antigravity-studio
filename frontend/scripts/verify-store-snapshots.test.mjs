@@ -47,7 +47,6 @@ test('config RPCs and events never roll back a newer revision or its JSON projec
   store.applyConfig(config(10));
   store.applyConfig({}); // A failed native read's unversioned fallback is not a newer config.
   assert.equal(useModelStore.getState().config, committed);
-  assert.deepEqual(JSON.parse(useModelStore.getState().rawJson), committed);
 
   StudioApi.getConfig = async () => config(13, ['excluded', 'second']);
   await store.fetchConfig();

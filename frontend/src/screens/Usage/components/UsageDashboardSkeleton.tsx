@@ -1,50 +1,21 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { useReducedMotion } from '../../../hooks/useReducedMotion';
+import React from 'react';
 
 /**
  * 用量统计页高性能骨架加载大盘。
  *
  * 1:1 对齐 Kotlin `ui/.../screens/usage/UsageSkeletonDashboard.kt`：
- * 1. 采用单一共享 Shimmer Brush（React Context 下发），
- *    杜绝数百个独立 Transition 造成的 CPU/GPU 满载与掉帧卡顿；
+ * 1. 采用纯 CSS GPU 加速动画（.studio-shimmer-sweep），
+ *    彻底消除 rAF 逐帧更新 React Context 导致的每秒 60 次 VDOM 重渲染；
  * 2. 与真实大盘核心模块 1:1 镜像对齐，保证加载过渡无高度跳动。
  */
 
-interface ShimmerContextValue {
-  /** 当前流光相位（0~1），由单一动画源驱动 */
-  phase: number;
-}
+export const useShimmerPhase = () => 0.5;
 
-const ShimmerContext = createContext<ShimmerContextValue>({ phase: 0 });
-
-export const useShimmerPhase = () => useContext(ShimmerContext).phase;
-
-/** 整盘共享的单一流光动画源。 */
+/** 整盘共享的单一流光动画容器。 */
 export const ShimmerProvider: React.FC<{ children: React.ReactNode; durationMs?: number }> = ({
   children,
-  durationMs = 1400,
 }) => {
-  const reducedMotion = useReducedMotion();
-  const [phase, setPhase] = useState(0);
-
-  useEffect(() => {
-    // 尊重减少动态偏好：静止骨架，不跑动画
-    if (reducedMotion) {
-      setPhase(0.5);
-      return;
-    }
-    let raf = 0;
-    const start = performance.now();
-    const tick = (now: number) => {
-      setPhase(((now - start) % durationMs) / durationMs);
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [durationMs, reducedMotion]);
-
-  const value = useMemo(() => ({ phase: reducedMotion ? 0.5 : phase }), [phase, reducedMotion]);
-  return <ShimmerContext.Provider value={value}>{children}</ShimmerContext.Provider>;
+  return <>{children}</>;
 };
 
 interface BoneProps {
@@ -54,11 +25,8 @@ interface BoneProps {
   radius?: number;
 }
 
-/** 单根骨架条：颜色由共享相位推导，自身无动画状态。 */
+/** 单根骨架条：纯 CSS GPU 加速扫光动画。 */
 const Bone: React.FC<BoneProps> = ({ className = '', width = '100%', height = 12, radius = 6 }) => {
-  const phase = useShimmerPhase();
-  // 高光带宽度 40%，在 -40%~140% 区间往复扫过
-  const sweep = -40 + phase * 180;
   return (
     <div
       className={`relative overflow-hidden ${className}`}
@@ -70,11 +38,9 @@ const Bone: React.FC<BoneProps> = ({ className = '', width = '100%', height = 12
       }}
     >
       <div
-        className="absolute inset-0"
+        className="absolute inset-0 studio-shimmer-sweep"
         style={{
           background: 'linear-gradient(100deg, transparent 20%, rgba(255,255,255,0.55) 50%, transparent 80%)',
-          transform: `translateX(${sweep}%)`,
-          willChange: 'transform',
         }}
       />
     </div>

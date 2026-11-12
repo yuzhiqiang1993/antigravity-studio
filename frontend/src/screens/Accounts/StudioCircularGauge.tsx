@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 
 /**
@@ -78,40 +78,6 @@ export const StudioCircularGauge: React.FC<StudioCircularGaugeProps> = ({
 /**
  * 平滑记忆数字动画（1:1 对齐 CMP `rememberAnimatedQuotaPercentage`）
  */
-export function useAnimatedQuotaPercentage(target: number, duration: number = 400): number {
-  const reducedMotion = useReducedMotion();
-  const [val, setVal] = useState(target);
-  const fromRef = useRef(target);
-  const rafRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (reducedMotion || duration <= 0) {
-      fromRef.current = target;
-      setVal(target);
-      return;
-    }
-    if (fromRef.current === target) return;
-    const start = performance.now();
-    const from = fromRef.current;
-    const diff = target - from;
-
-    const step = (now: number) => {
-      const t = Math.min((now - start) / duration, 1);
-      const eased = 1 - Math.pow(1 - t, 3);
-      fromRef.current = Math.round((from + diff * eased) * 100) / 100;
-      setVal(fromRef.current);
-      if (t < 1) {
-        rafRef.current = requestAnimationFrame(step);
-      } else {
-        fromRef.current = target;
-      }
-    };
-
-    rafRef.current = requestAnimationFrame(step);
-    return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-    };
-  }, [target, duration, reducedMotion]);
-
-  return reducedMotion ? target : val;
+export function useAnimatedQuotaPercentage(target: number, _duration: number = 400): number {
+  return target;
 }

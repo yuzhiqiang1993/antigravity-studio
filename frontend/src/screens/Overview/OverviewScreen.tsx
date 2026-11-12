@@ -70,6 +70,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   const [operatingHost, setOperatingHost] = useState<string | null>(null);
   const hostOperationInFlight = useRef(false);
   const [refreshingHost, setRefreshingHost] = useState<string | null>(null);
+  const refreshingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showDiscoveryDialog, setShowDiscoveryDialog] = useState(false);
   const [isCockpitInstalled, setIsCockpitInstalled] = useState<boolean | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -97,9 +98,15 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
 
   const isIdeInstalled = Boolean(hostMap["ide"]?.is_installed);
 
-  // 挂载及切入概览页时即时同步宿主探测状态
+  // 挂载及切入概览页时即时同步宿主探测状态，并在卸载时清理微延时定时器
   useEffect(() => {
     useOverviewStore.getState().fetchHosts().catch(() => {});
+    return () => {
+      if (refreshingTimerRef.current !== null) {
+        clearTimeout(refreshingTimerRef.current);
+        refreshingTimerRef.current = null;
+      }
+    };
   }, []);
 
   // 当存在尚未安装的宿主时，设置 8 秒温和后台探测轮询，一旦全部安装完成立即自动停止
@@ -265,7 +272,13 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
       notify.error(s.hostStatusCheckFailed.replace('$error', () =>
         error instanceof Error ? error.message : String(error)));
     } finally {
-      setTimeout(() => setRefreshingHost(null), 600);
+      if (refreshingTimerRef.current !== null) {
+        clearTimeout(refreshingTimerRef.current);
+      }
+      refreshingTimerRef.current = setTimeout(() => {
+        refreshingTimerRef.current = null;
+        setRefreshingHost(null);
+      }, 600);
     }
   };
 
