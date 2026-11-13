@@ -106,14 +106,9 @@ func TestProviderModelWithClient(ctx context.Context, provider model.Provider, m
 	if baseClient != nil {
 		client = WithTimeoutClient(baseClient, timeout)
 	} else {
-		client = &http.Client{
-			Timeout: timeout,
-			Transport: &http.Transport{
-				Proxy:                 http.ProxyFromEnvironment,
-				ResponseHeaderTimeout: timeout,
-				TLSHandshakeTimeout:   10 * time.Second,
-			},
-		}
+		var closeIdle func()
+		client, closeIdle = newAutoProxyClient(timeout)
+		defer closeIdle()
 	}
 
 	baseURL := strings.TrimRight(strings.TrimSpace(provider.BaseURL), "/")
@@ -320,7 +315,9 @@ func TestOfficialModel(ctx context.Context, account *model.AccountInfo, modelID 
 	userAgent := DefaultCloudCodeHostUserAgent()
 
 	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
+		var closeIdle func()
+		client, closeIdle = newAutoProxyClient(10 * time.Second)
+		defer closeIdle()
 	}
 
 	loadURL := baseURL + "/v1internal:loadCodeAssist"
@@ -471,4 +468,18 @@ func parseCloudCodeProjectID(body []byte) string {
 		return strings.TrimSpace(obj.ID)
 	}
 	return ""
+}
+
+func newAutoProxyClient(timeout time.Duration) (*http.Client, func()) {
+	tr := &http.Transport{
+		Proxy: func(req *http.Request) (*url.URL, error) {
+			return resolveGlobalProxyURL(req, model.OutboundProxyConfig{Mode: model.OutboundProxyModeAuto}, 0), nil
+		},
+		ResponseHeaderTimeout: timeout,
+		TLSHandshakeTimeout:   10 * time.Second,
+	}
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: tr,
+	}, tr.CloseIdleConnections
 }

@@ -139,22 +139,44 @@ func InspectOutboundProxy(cfg model.OutboundProxyConfig, environment map[string]
 // 系统代理设置变动对长连接影响很小，30s 足够及时。
 const systemProxyCacheTTL = 30 * time.Second
 
+type systemProxyDetectCall struct {
+	done   chan struct{}
+	result []model.NetworkProxyEndpoint
+}
+
 var (
-	systemProxyCacheMu   sync.Mutex
-	systemProxyCache     []model.NetworkProxyEndpoint
-	systemProxyCacheTime time.Time
+	systemProxyCacheMu       sync.Mutex
+	systemProxyCache         []model.NetworkProxyEndpoint
+	systemProxyCacheTime     time.Time
+	systemProxyDetectPending *systemProxyDetectCall
 )
 
-// detectNativeSystemProxiesCached 带 TTL 缓存的系统代理探测。
+// detectNativeSystemProxiesCached 带 TTL 缓存与在途合并的系统代理探测，不在持锁期间执行外部子进程。
 func detectNativeSystemProxiesCached() []model.NetworkProxyEndpoint {
 	systemProxyCacheMu.Lock()
-	defer systemProxyCacheMu.Unlock()
 	if time.Since(systemProxyCacheTime) < systemProxyCacheTTL {
-		return systemProxyCache
+		cached := systemProxyCache
+		systemProxyCacheMu.Unlock()
+		return cached
 	}
+	if call := systemProxyDetectPending; call != nil {
+		systemProxyCacheMu.Unlock()
+		<-call.done
+		return call.result
+	}
+	call := &systemProxyDetectCall{done: make(chan struct{})}
+	systemProxyDetectPending = call
+	systemProxyCacheMu.Unlock()
+
 	detected := detectNativeSystemProxies()
+
+	systemProxyCacheMu.Lock()
 	systemProxyCache = detected
 	systemProxyCacheTime = time.Now()
+	call.result = detected
+	systemProxyDetectPending = nil
+	close(call.done)
+	systemProxyCacheMu.Unlock()
 	return detected
 }
 
