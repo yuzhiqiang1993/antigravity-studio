@@ -20,8 +20,8 @@ import { EcosystemCockpitBanner } from "./components/EcosystemCockpitBanner";
 import { CustomHostPathDialog } from "../Settings/dialogs/CustomHostPathDialog";
 import { useOverviewStore } from "../../stores/useOverviewStore";
 import { useModelStore } from "../../stores/useModelStore";
-import { useThemeStore } from "../../stores/useThemeStore";
 import { usePrivacyStore } from "../../stores/usePrivacyStore";
+import { useIsDarkTheme } from "../../hooks/useIsDarkTheme";
 import { useTranslation } from "../../i18n";
 import type { HostKey } from "./types";
 
@@ -57,14 +57,9 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   const hosts = propHosts ?? storeHosts;
   const recentLogs = propRecentLogs ?? storeRecentLogs;
   const { t, s } = useTranslation();
-  const themeMode = useThemeStore((st) => st.themeMode);
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
   const togglePrivacyMode = usePrivacyStore((state) => state.togglePrivacyMode);
-  const isDark =
-    themeMode === "dark" ||
-    (themeMode === "system" &&
-      typeof window !== "undefined" &&
-      Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches));
+  const isDark = useIsDarkTheme();
 
   const [tickerCollapsed, setTickerCollapsed] = useState(false);
   const [operatingHost, setOperatingHost] = useState<string | null>(null);
@@ -100,7 +95,9 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
 
   // 挂载及切入概览页时即时同步宿主探测状态，并在卸载时清理微延时定时器
   useEffect(() => {
-    useOverviewStore.getState().fetchHosts().catch(() => {});
+    if (!useOverviewStore.getState().hostsLoaded) {
+      useOverviewStore.getState().fetchHosts().catch(() => {});
+    }
     return () => {
       if (refreshingTimerRef.current !== null) {
         clearTimeout(refreshingTimerRef.current);

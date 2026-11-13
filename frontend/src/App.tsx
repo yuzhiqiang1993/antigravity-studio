@@ -58,7 +58,6 @@ export default function App() {
     useAccountStore.getState().fetchCustomTags();
     useAccountStore.getState().fetchQuotas();
     useOverviewStore.getState().fetchRecentLogs();
-    useOverviewStore.getState().fetchHosts();
     useModelStore.getState().fetchConfig();
     useModelStore.getState().fetchOfficialCatalog();
   }, []);
@@ -112,12 +111,16 @@ export default function App() {
     // 宿主活跃邮箱变更事件（实时推送 60s 宽限期结算后的真实宿主登录态）
     const cancelHostEmails = StudioEvents.onHostActiveEmailsChanged(() => {
       useOverviewStore.getState().fetchSummary();
-      useOverviewStore.getState().fetchHosts();
     });
 
     // 宿主代理接管状态变更事件
     const cancelHostStatus = StudioEvents.onHostStatusChanged((event) => {
       useOverviewStore.getState().handleHostStatusChanged(event);
+    });
+
+    // 本地网关代理运行态/端口变更事件
+    const cancelProxyStatus = StudioEvents.onProxyStatusChanged(() => {
+      useOverviewStore.getState().fetchSummary();
     });
 
     const cancelUpdate = StudioEvents.onUpdateAvailable((info) => {
@@ -138,13 +141,8 @@ export default function App() {
       lastFocusTrigger = now;
       StudioApi.syncHostAccounts().catch(() => {});
       void useAccountStore.getState().fetchQuotaRefreshStates();
-      // 先强制刷新宿主缓存（更新本地版本与安装态），再拉取总览快照，避免旧缓存覆盖强制刷新结果
-      useOverviewStore
-        .getState()
-        .fetchHosts(true)
-        .finally(() => {
-          useOverviewStore.getState().fetchOverviewData().catch(() => {});
-        });
+      // 聚焦恢复时强制刷新宿主缓存与总览快照
+      useOverviewStore.getState().fetchHosts(true).catch(() => {});
     };
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
@@ -168,6 +166,7 @@ export default function App() {
       cancelAccountList();
       cancelHostEmails();
       cancelHostStatus();
+      cancelProxyStatus();
       cancelUpdate();
       cancelUpdateDownload();
       window.removeEventListener('focus', handleWindowActive);
