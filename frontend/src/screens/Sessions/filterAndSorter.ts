@@ -430,6 +430,15 @@ export function toggleSelectSession(state: SessionUiState, sessionId: string): S
  * 用于刷新时复用旧对象：字段没变的会话保持同一引用，卡片就能被 React.memo 跳过，
  * 避免每 60 秒把整份列表的卡片全部重渲染一遍。
  */
+function stringArrayEqual(a?: readonly string[] | null, b?: readonly string[] | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 export function isSameSessionSummary(previous: SessionSummary, next: SessionSummary): boolean {
   return (
     previous.id === next.id &&
@@ -447,9 +456,9 @@ export function isSameSessionSummary(previous: SessionSummary, next: SessionSumm
     previous.sourceInferred === next.sourceInferred &&
     previous.sourceDetectionIncomplete === next.sourceDetectionIncomplete &&
     previous.sourceUnknown === next.sourceUnknown &&
-    JSON.stringify(previous.sourceHosts) === JSON.stringify(next.sourceHosts) &&
-    JSON.stringify(previous.sourceInferredHosts) === JSON.stringify(next.sourceInferredHosts) &&
-    JSON.stringify(previous.workspacePaths) === JSON.stringify(next.workspacePaths) &&
+    stringArrayEqual(previous.sourceHosts, next.sourceHosts) &&
+    stringArrayEqual(previous.sourceInferredHosts, next.sourceInferredHosts) &&
+    stringArrayEqual(previous.workspacePaths, next.workspacePaths) &&
     previous.hostDetail === next.hostDetail &&
     previous.directoryPath === next.directoryPath &&
     previous.isSubagent === next.isSubagent &&
