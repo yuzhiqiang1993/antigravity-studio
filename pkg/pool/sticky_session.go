@@ -17,6 +17,7 @@ const (
 
 type lruItem struct {
 	key       string // sessionID:family
+	family    string
 	accountID string
 	updatedAt time.Time
 }
@@ -29,6 +30,7 @@ type StickySessionAccountSelector struct {
 	mu                    sync.Mutex
 	evictMap              map[string]*list.Element
 	lruList               *list.List
+	bindingCounts         map[string]map[string]int // family -> accountID -> count
 	capacity              int
 	thresholdPercent      int
 	parentSessionResolver func(string) string
@@ -38,6 +40,7 @@ func NewStickySessionAccountSelector() *StickySessionAccountSelector {
 	return &StickySessionAccountSelector{
 		evictMap:              make(map[string]*list.Element),
 		lruList:               list.New(),
+		bindingCounts:         make(map[string]map[string]int),
 		capacity:              StickySessionMaxCapacity,
 		thresholdPercent:      5,
 		parentSessionResolver: defaultParentSessionResolver,
@@ -58,11 +61,58 @@ func (s *StickySessionAccountSelector) Strategy() model.AccountSelectionStrategy
 	return model.StrategyStickySession
 }
 
-func (s *StickySessionAccountSelector) makeKey(sessionID, family string) string {
+func (s *StickySessionAccountSelector) normalizeFamily(family string) string {
 	if family == "" {
-		family = "gemini"
+		return "gemini"
 	}
-	return sessionID + ":" + family
+	return family
+}
+
+func (s *StickySessionAccountSelector) makeKey(sessionID, family string) string {
+	return sessionID + ":" + s.normalizeFamily(family)
+}
+
+func (s *StickySessionAccountSelector) addBindingCountLocked(family, accountID string) {
+	if accountID == "" {
+		return
+	}
+	family = s.normalizeFamily(family)
+	if s.bindingCounts == nil {
+		s.bindingCounts = make(map[string]map[string]int)
+	}
+	groupCounts := s.bindingCounts[family]
+	if groupCounts == nil {
+		groupCounts = make(map[string]int)
+		s.bindingCounts[family] = groupCounts
+	}
+	groupCounts[accountID]++
+}
+
+func (s *StickySessionAccountSelector) subBindingCountLocked(family, accountID string) {
+	if accountID == "" || s.bindingCounts == nil {
+		return
+	}
+	family = s.normalizeFamily(family)
+	groupCounts := s.bindingCounts[family]
+	if groupCounts == nil {
+		return
+	}
+	if next := groupCounts[accountID] - 1; next > 0 {
+		groupCounts[accountID] = next
+	} else {
+		delete(groupCounts, accountID)
+	}
+}
+
+func (s *StickySessionAccountSelector) removeElementLocked(elem *list.Element) {
+	if elem == nil {
+		return
+	}
+	s.lruList.Remove(elem)
+	if item, ok := elem.Value.(*lruItem); ok && item != nil {
+		delete(s.evictMap, item.key)
+		s.subBindingCountLocked(item.family, item.accountID)
+	}
 }
 
 // BindSession 手动或自动将 session 绑定至账号
@@ -77,12 +127,18 @@ func (s *StickySessionAccountSelector) BindSession(sessionID, family, accountID 
 }
 
 func (s *StickySessionAccountSelector) bindSessionLocked(sessionID, family, accountID string) {
+	family = s.normalizeFamily(family)
 	key := s.makeKey(sessionID, family)
 	now := time.Now()
 
 	if elem, ok := s.evictMap[key]; ok {
 		s.lruList.MoveToFront(elem)
 		item := elem.Value.(*lruItem)
+		if item.accountID != accountID || item.family != family {
+			s.subBindingCountLocked(item.family, item.accountID)
+			s.addBindingCountLocked(family, accountID)
+		}
+		item.family = family
 		item.accountID = accountID
 		item.updatedAt = now
 		return
@@ -93,18 +149,18 @@ func (s *StickySessionAccountSelector) bindSessionLocked(sessionID, family, acco
 		if oldest == nil {
 			break
 		}
-		s.lruList.Remove(oldest)
-		oldItem := oldest.Value.(*lruItem)
-		delete(s.evictMap, oldItem.key)
+		s.removeElementLocked(oldest)
 	}
 
 	item := &lruItem{
 		key:       key,
+		family:    family,
 		accountID: accountID,
 		updatedAt: now,
 	}
 	elem := s.lruList.PushFront(item)
 	s.evictMap[key] = elem
+	s.addBindingCountLocked(family, accountID)
 }
 
 // GetBoundAccount 获取指定 sessionID 绑定的账号 ID
@@ -137,6 +193,7 @@ func (s *StickySessionAccountSelector) Clear() {
 	defer s.mu.Unlock()
 	s.evictMap = make(map[string]*list.Element)
 	s.lruList.Init()
+	s.bindingCounts = make(map[string]map[string]int)
 }
 
 // CurrentBindings 返回当前全部活跃会话绑定（对齐 CMP sessionServingAccounts）
@@ -157,8 +214,7 @@ func (s *StickySessionAccountSelector) CurrentBindings() map[string]string {
 func (s *StickySessionAccountSelector) invalidateSessionLocked(sessionID, family string) {
 	key := s.makeKey(sessionID, family)
 	if elem, ok := s.evictMap[key]; ok {
-		s.lruList.Remove(elem)
-		delete(s.evictMap, key)
+		s.removeElementLocked(elem)
 	}
 }
 
@@ -175,9 +231,7 @@ func (s *StickySessionAccountSelector) InvalidateAccount(accountID string) {
 		}
 	}
 	for _, elem := range toRemove {
-		s.lruList.Remove(elem)
-		item := elem.Value.(*lruItem)
-		delete(s.evictMap, item.key)
+		s.removeElementLocked(elem)
 	}
 }
 
@@ -205,22 +259,16 @@ func (s *StickySessionAccountSelector) InvalidateAccountFamily(accountID, family
 		}
 	}
 	for _, elem := range toRemove {
-		s.lruList.Remove(elem)
-		item := elem.Value.(*lruItem)
-		delete(s.evictMap, item.key)
+		s.removeElementLocked(elem)
 	}
 }
 
-// countBindingsLocked 统计各候选账号当前活跃绑定的会话数
+// countBindingsLocked 直接返回增量维护的模型族绑定计数表，避免持锁遍历 1000 节点链表。
 func (s *StickySessionAccountSelector) countBindingsLocked(group string) map[string]int {
-	counts := make(map[string]int)
-	for elem := s.lruList.Front(); elem != nil; elem = elem.Next() {
-		item := elem.Value.(*lruItem)
-		if strings.HasSuffix(item.key, ":"+group) {
-			counts[item.accountID]++
-		}
+	if s.bindingCounts == nil {
+		return nil
 	}
-	return counts
+	return s.bindingCounts[s.normalizeFamily(group)]
 }
 
 // defaultParentSessionResolver 仅解析 pool 自身约定的 parent::child 格式。
@@ -276,9 +324,10 @@ func (s *StickySessionAccountSelector) SelectAccount(
 		effectiveSessionID = parentID
 	}
 
-	// 查找、分配和写入绑定必须原子完成，避免同一新会话被并发分配到不同账号。
+	host := ResolveHostAccount(accounts, dCtx)
+
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	threshold := s.thresholdPercent
 
 	// 辅助任务（标题生成 / 终端分类器）：只复用已有绑定，绝不占用新的会话账号。
 	// 对齐 CMP StickySessionAccountSelector 场景 B。
@@ -287,7 +336,7 @@ func (s *StickySessionAccountSelector) SelectAccount(
 			if boundAccID, ok := s.getBoundAccountLocked(effectiveSessionID, family); ok {
 				for i := range accounts {
 					if accounts[i].ID == boundAccID {
-						host := ResolveHostAccount(accounts, dCtx)
+						s.mu.Unlock()
 						return &model.AccountSelectionDecision{
 							SelectedAccount: &accounts[i],
 							Strategy:        model.StrategyStickySession,
@@ -302,7 +351,7 @@ func (s *StickySessionAccountSelector) SelectAccount(
 				if boundAccID, ok := s.findBoundAccountBySessionPrefixLocked(effectiveSessionID, model.QuotaGroupGeminiArgon); ok {
 					for i := range accounts {
 						if accounts[i].ID == boundAccID {
-							host := ResolveHostAccount(accounts, dCtx)
+							s.mu.Unlock()
 							return &model.AccountSelectionDecision{
 								SelectedAccount: &accounts[i], Strategy: model.StrategyStickySession,
 								IsRelayed: IsRelayedAccount(&accounts[i], host),
@@ -313,10 +362,10 @@ func (s *StickySessionAccountSelector) SelectAccount(
 				}
 			}
 		}
+		s.mu.Unlock()
 
-		sorted := SortAccountsByUtility(accounts, quotas, ResolveQuotaFamily(dCtx.ModelID), s.thresholdPercent)
+		sorted := SortAccountsByUtility(accounts, quotas, family, threshold)
 		chosen := sorted[0]
-		host := ResolveHostAccount(accounts, dCtx)
 		return &model.AccountSelectionDecision{
 			SelectedAccount: &chosen,
 			Strategy:        model.StrategyStickySession,
@@ -330,7 +379,7 @@ func (s *StickySessionAccountSelector) SelectAccount(
 		if boundAccID, ok := s.getBoundAccountLocked(effectiveSessionID, family); ok {
 			for i := range accounts {
 				if accounts[i].ID == boundAccID {
-					host := ResolveHostAccount(accounts, dCtx)
+					s.mu.Unlock()
 					reason := "Reused existing sticky session binding"
 					if isSubagent && effectiveSessionID != sessionID {
 						reason = "Inherited parent sticky session binding: " + effectiveSessionID
@@ -347,46 +396,54 @@ func (s *StickySessionAccountSelector) SelectAccount(
 			s.invalidateSessionLocked(effectiveSessionID, family)
 		}
 	}
+	s.mu.Unlock()
 
-	// 2. 全新绑定：独占优先与平滑分摊
-	counts := s.countBindingsLocked(family)
+	// 在锁外预计算候选账号效用顺序；其任意子集保持相同相对次序。
+	sorted := SortAccountsByUtility(accounts, quotas, family, threshold)
 
-	// 优先挑选活跃绑定数为 0 的空闲账号（独占优先）
-	var idleCandidates []model.AccountInfo
-	for _, acc := range accounts {
-		if counts[acc.ID] == 0 {
-			idleCandidates = append(idleCandidates, acc)
+	// 查找、分配和写入绑定在锁内原子收口，避免同一新会话被并发分配到不同账号。
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if effectiveSessionID != "" {
+		if boundAccID, ok := s.getBoundAccountLocked(effectiveSessionID, family); ok {
+			for i := range accounts {
+				if accounts[i].ID == boundAccID {
+					reason := "Reused existing sticky session binding"
+					if isSubagent && effectiveSessionID != sessionID {
+						reason = "Inherited parent sticky session binding: " + effectiveSessionID
+					}
+					return &model.AccountSelectionDecision{
+						SelectedAccount: &accounts[i],
+						Strategy:        model.StrategyStickySession,
+						IsRelayed:       IsRelayedAccount(&accounts[i], host),
+						Reason:          reason,
+					}, nil
+				}
+			}
+			s.invalidateSessionLocked(effectiveSessionID, family)
 		}
 	}
 
+	// 2. 全新绑定：独占优先（counts == 0）与最少绑定平滑分摊，直接从已排序列表中取首个最小负载账号
+	counts := s.countBindingsLocked(family)
+	minCount := int(^uint(0) >> 1)
 	var chosen model.AccountInfo
-	if len(idleCandidates) > 0 {
-		// 空闲账号按 CMP AccountUtilityComparator 挑最优
-		sorted := SortAccountsByUtility(idleCandidates, quotas, ResolveQuotaFamily(dCtx.ModelID), s.thresholdPercent)
-		chosen = sorted[0]
-	} else {
-		// 全池均被绑定，挑绑定数最少且效用最优的账号平滑分摊
-		minCount := int(^uint(0) >> 1)
-		for _, acc := range accounts {
-			if cnt := counts[acc.ID]; cnt < minCount {
-				minCount = cnt
+	for _, acc := range sorted {
+		cnt := counts[acc.ID]
+		if cnt < minCount {
+			minCount = cnt
+			chosen = acc
+			if minCount == 0 {
+				break
 			}
 		}
-		var leastLoaded []model.AccountInfo
-		for _, acc := range accounts {
-			if counts[acc.ID] == minCount {
-				leastLoaded = append(leastLoaded, acc)
-			}
-		}
-		sorted := SortAccountsByUtility(leastLoaded, quotas, ResolveQuotaFamily(dCtx.ModelID), s.thresholdPercent)
-		chosen = sorted[0]
 	}
 
 	if effectiveSessionID != "" {
 		s.bindSessionLocked(effectiveSessionID, family, chosen.ID)
 	}
 
-	host := ResolveHostAccount(accounts, dCtx)
 	return &model.AccountSelectionDecision{
 		SelectedAccount: &chosen,
 		Strategy:        model.StrategyStickySession,
