@@ -236,3 +236,32 @@ func TestQuotaIdentityJSONCompatibility(t *testing.T) {
 		t.Fatalf("new fields round trip = %+v (%v)", got, err)
 	}
 }
+
+func TestParseModelQuotasAgentSortAndMetadataFamily(t *testing.T) {
+	body := `{
+		"models": {
+			"gemini-3.8-flash-high": {"displayName":"Gemini 3.8 Flash (High)","recommended":true,"quotaInfo":{"remainingFraction":0.43}},
+			"orchestrator-argon": {"displayName":"Orchestrator (Argon)","apiProvider":"API_PROVIDER_GOOGLE_GEMINI","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true,"tagTitle":"New","quotaInfo":{"remainingFraction":0.17}},
+			"tab_flash_lite_preview": {"apiProvider":"API_PROVIDER_GOOGLE_GEMINI","recommended":false,"quotaInfo":{"remainingFraction":1}}
+		},
+		"agentModelSorts": [{"displayName":"Recommended","groups":[{"modelIds":["orchestrator-argon","gemini-3.8-flash-high"]}]}]
+	}`
+	groups := parseQuotaSummaryGroups(`{"groups":[` + ordinaryGeminiSummary + `,` + argonSummary + `]}`)
+	quotas := parseModelQuotas(body, groups)
+	byID := make(map[string]model.ModelQuotaInfo, len(quotas))
+	for _, q := range quotas {
+		byID[q.ID] = q
+	}
+	orch := byID["orchestrator-argon"]
+	if orch.Family == nil || *orch.Family != "gemini" || orch.Window != model.QuotaWindowWeekly || orch.AgentSortOrder == nil || *orch.AgentSortOrder != 0 || orch.TagTitle != "New" {
+		t.Fatalf("orchestrator metadata family/order failed: %+v", orch)
+	}
+	flash38 := byID["gemini-3.8-flash-high"]
+	if flash38.AgentSortOrder == nil || *flash38.AgentSortOrder != 1 {
+		t.Fatalf("gemini 3.8 sort order failed: %+v", flash38)
+	}
+	tab := byID["tab_flash_lite_preview"]
+	if tab.Family == nil || *tab.Family != "other" || tab.AgentSortOrder != nil {
+		t.Fatalf("internal tab model must stay non-gemini and unsorted: %+v", tab)
+	}
+}

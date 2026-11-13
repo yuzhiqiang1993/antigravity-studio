@@ -299,6 +299,7 @@ func parseModelQuotas(body string, summaries ...[]model.QuotaGroup) []model.Mode
 		}
 	}
 	out := make([]model.ModelQuotaInfo, 0, len(modelsObj))
+	agentOrder := parseAgentModelSortOrder(root)
 	for modelID, value := range modelsObj {
 		obj, ok := value.(map[string]any)
 		if !ok {
@@ -312,9 +313,26 @@ func parseModelQuotas(body string, summaries ...[]model.QuotaGroup) []model.Mode
 		if displayName == "" {
 			displayName = modelID
 		}
+		tagTitle := firstString(obj, "tagTitle", "tag_title")
+		tagDescription := firstString(obj, "tagDescription", "tag_description")
+		recommended, _ := obj["recommended"].(bool)
+		var sortOrderPtr *int
+		if order, hasOrder := agentOrder[modelID]; hasOrder {
+			v := order
+			sortOrderPtr = &v
+		}
+
 		family := classifyFamily(modelID)
+		if (family == "other" || family == "") && (sortOrderPtr != nil || recommended || tagTitle != "") {
+			apiProvider := firstString(obj, "apiProvider", "api_provider")
+			modelProvider := firstString(obj, "modelProvider", "model_provider")
+			if metaFamily := classifyFamilyFromMetadata(displayName, apiProvider, modelProvider); metaFamily != "" {
+				family = metaFamily
+			}
+		}
+
 		window := model.QuotaWindowFiveHour
-		if family == "gemini" && strings.Contains(strings.ToLower(modelID), "argon") && argonWeekly {
+		if family == "gemini" && strings.Contains(strings.ToLower(modelID+" "+displayName), "argon") && argonWeekly {
 			window = model.QuotaWindowWeekly
 		}
 		if !hasQuota {
@@ -333,9 +351,78 @@ func parseModelQuotas(body string, summaries ...[]model.QuotaGroup) []model.Mode
 			ResetTimeEpochSeconds: resetEpochOf(quotaObj),
 			IsExhausted:           hasQuota && fractionOf(quotaObj) <= 0,
 			Disabled:              disabled,
+			TagTitle:              tagTitle,
+			TagDescription:        tagDescription,
+			AgentSortOrder:        sortOrderPtr,
 		})
 	}
 	return out
+}
+
+// parseAgentModelSortOrder 解析官方 agentModelSorts[].groups[].modelIds[] 的顺序索引。
+func parseAgentModelSortOrder(root map[string]any) map[string]int {
+	sorts, ok := root["agentModelSorts"].([]any)
+	if !ok {
+		return nil
+	}
+	out := make(map[string]int)
+	idx := 0
+	for _, sortEntry := range sorts {
+		sortObj, ok := sortEntry.(map[string]any)
+		if !ok {
+			continue
+		}
+		groups, ok := sortObj["groups"].([]any)
+		if !ok {
+			continue
+		}
+		for _, groupEntry := range groups {
+			groupObj, ok := groupEntry.(map[string]any)
+			if !ok {
+				continue
+			}
+			rawIDs, ok := groupObj["modelIds"].([]any)
+			if !ok {
+				continue
+			}
+			for _, rawID := range rawIDs {
+				idStr, ok := rawID.(string)
+				if !ok {
+					continue
+				}
+				norm := model.NormalizeModelID(idStr)
+				if norm == "" {
+					continue
+				}
+				if _, exists := out[norm]; !exists {
+					out[norm] = idx
+					idx++
+				}
+			}
+		}
+	}
+	return out
+}
+
+// classifyFamilyFromMetadata 在模型 ID 未携带族前缀时，通过展示名称与官方 provider 元数据识别模型族。
+func classifyFamilyFromMetadata(displayName, apiProvider, modelProvider string) string {
+	lowerName := strings.ToLower(displayName)
+	lowerAPI := strings.ToLower(apiProvider)
+	lowerProvider := strings.ToLower(modelProvider)
+
+	switch {
+	case strings.Contains(lowerName, "claude"), strings.Contains(lowerName, "anthropic"),
+		strings.Contains(lowerAPI, "anthropic"), strings.Contains(lowerProvider, "anthropic"):
+		return "claude"
+	case strings.Contains(lowerAPI, "openai"), strings.Contains(lowerProvider, "openai"):
+		return "gpt"
+	case strings.Contains(lowerName, "gemini"), strings.Contains(lowerName, "argon"),
+		strings.Contains(lowerAPI, "gemini"),
+		(strings.Contains(lowerProvider, "google") && !strings.Contains(lowerAPI, "internal")):
+		return "gemini"
+	default:
+		return ""
+	}
 }
 
 // classifyFamily 按模型 ID 归类到模型族。
