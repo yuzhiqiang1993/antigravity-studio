@@ -3,9 +3,30 @@ import { UserCircle2, Copy, Check, RotateCw } from 'lucide-react';
 import type { AccountInfo, HostDetailedStatus } from '../../../types';
 
 import { StudioTooltip } from '../../../components/StudioTooltip';
+import { StudioCheckbox } from '../../../components/StudioCheckbox';
 import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { maskEmail, type AccountTier } from '../types';
+
+export type RestartHostKey = 'ide' | 'app' | 'extension';
+
+export function buildSwitchConfirmPayload(
+  hosts: HostDetailedStatus[],
+  restartSelection: Record<RestartHostKey, boolean>,
+) {
+  const ideRunning = hosts.some((host) => host.type === 'ide' && host.is_running === true);
+  const appRunning = hosts.some((host) => host.type === 'app' && host.is_running === true);
+  const vsCodeRunning = hosts.some(
+    (host) => (host.type === 'extension' || host.type === 'vscode') && host.is_running === true,
+  );
+  return {
+    applyToIde: true,
+    applyToAppCli: true,
+    restartIde: ideRunning && restartSelection.ide,
+    restartApp: appRunning && restartSelection.app,
+    restartVsCode: vsCodeRunning && restartSelection.extension,
+  };
+}
 
 function tierLabel(tier: AccountTier): string {
   switch (tier) {
@@ -76,6 +97,11 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
   const [isCheckingHosts, setIsCheckingHosts] = useState(true);
   const [hostCheckFailed, setHostCheckFailed] = useState(false);
   const [hostCheckAttempt, setHostCheckAttempt] = useState(0);
+  const [restartSelection, setRestartSelection] = useState<Record<RestartHostKey, boolean>>({
+    ide: true,
+    app: true,
+    extension: true,
+  });
 
   useEffect(() => {
     let disposed = false;
@@ -100,6 +126,11 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
     { key: 'extension' as const, title: 'VS Code', running: extension?.is_running === true },
   ].filter((host) => host.running);
   const hasRunningClients = runningHosts.length > 0;
+  const hasSelectedRestart = runningHosts.some((host) => restartSelection[host.key]);
+  const setRestartHostSelected = (key: RestartHostKey, next: boolean) => {
+    if (isSwitching) return;
+    setRestartSelection((prev) => ({ ...prev, [key]: next }));
+  };
   const canConfirm = !isSwitching && !isCheckingHosts;
   const displayEmail = isPrivacyMode ? maskEmail(targetAccount.profile?.email || '') : targetAccount.profile?.email || '';
   const tierStyle = tier ? tierBadgeStyle(tier, isDark) : null;
@@ -129,18 +160,12 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
             <button
               type="button"
               disabled={!canConfirm}
-              onClick={() => onConfirm({
-                applyToIde: true,
-                applyToAppCli: true,
-                restartIde: ide?.is_running === true,
-                restartApp: app?.is_running === true,
-                restartVsCode: extension?.is_running === true,
-              })}
+              onClick={() => onConfirm(buildSwitchConfirmPayload(hosts, restartSelection))}
               className="flex h-9 items-center gap-1.5 rounded-lg px-4 text-[12px] font-semibold transition-colors active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
               style={{ backgroundColor: 'var(--md-sys-color-primary)', color: 'var(--md-sys-color-on-primary)' }}
             >
               {isSwitching && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />}
-              {isSwitching ? t('accountsSwitching') : hasRunningClients ? t('accountsSwitchConfirmRestart') : t('accountsSwitchConfirm')}
+              {isSwitching ? t('accountsSwitching') : hasSelectedRestart ? t('accountsSwitchConfirmRestart') : t('accountsSwitchConfirm')}
             </button>
           </div>
         </>
@@ -210,14 +235,65 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
               <>
                 <p className="text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchAutoRestartNotice')}</p>
                 <ul className="flex flex-col gap-2">
-                  {runningHosts.map((host) => (
-                    <li key={host.key} className="flex items-center justify-between gap-3 rounded-[10px] border px-3 py-3" style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}>
-                      <span className="text-[14px] font-medium">{host.title}</span>
-                      <RotateCw size={16} aria-hidden="true" style={{ color: 'var(--md-sys-color-primary)' }} />
-                    </li>
-                  ))}
+                  {runningHosts.map((host) => {
+                    const checked = restartSelection[host.key];
+                    return (
+                      <li
+                        key={host.key}
+                        onClick={() => setRestartHostSelected(host.key, !checked)}
+                        className={`flex items-center justify-between gap-3 rounded-[10px] border px-3 py-2.5 transition-colors ${
+                          isSwitching
+                            ? 'cursor-not-allowed opacity-60'
+                            : 'cursor-pointer hover:bg-black/[0.02] dark:hover:bg-white/[0.04]'
+                        }`}
+                        style={{
+                          borderColor: checked
+                            ? 'color-mix(in srgb, var(--md-sys-color-primary) 45%, var(--md-sys-color-outline-variant))'
+                            : 'var(--md-sys-color-outline-variant)',
+                        }}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <RotateCw
+                            size={15}
+                            aria-hidden="true"
+                            className="shrink-0 transition-colors"
+                            style={{
+                              color: checked ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-on-surface-variant)',
+                              opacity: checked ? 1 : 0.45,
+                            }}
+                          />
+                          <span
+                            className="truncate text-[14px] font-medium transition-opacity"
+                            style={{
+                              color: 'var(--md-sys-color-on-surface)',
+                              opacity: checked ? 1 : 0.65,
+                            }}
+                          >
+                            {host.title}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span
+                            className="text-[11px]"
+                            style={{
+                              color: checked ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-on-surface-variant)',
+                              opacity: checked ? 0.9 : 0.7,
+                            }}
+                          >
+                            {checked ? t('accountsSwitchWillRestart') : t('accountsSwitchSkipRestart')}
+                          </span>
+                          <StudioCheckbox
+                            checked={checked}
+                            disabled={isSwitching}
+                            size={18}
+                            onChange={(next) => setRestartHostSelected(host.key, next)}
+                          />
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
-                {extension?.is_running && (
+                {extension?.is_running && restartSelection.extension && (
                   <p className="text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchVsCodeRestartNotice')}</p>
                 )}
               </>
