@@ -348,11 +348,6 @@ func (s *StudioService) MigrateSharedHostEnvironment() error {
 	return err
 }
 
-// IsCockpitPluginInstalled 探测 Antigravity Cockpit 插件是否已安装（1:1 对齐 CMP DefaultHostService.isCockpitPluginInstalled）
-func (s *StudioService) IsCockpitPluginInstalled() bool {
-	return host.IsCockpitPluginInstalled()
-}
-
 // =========================================================================
 // 9. 全景驾驶舱与代理控制 (Overview Cockpit & Gateway Control)
 // =========================================================================

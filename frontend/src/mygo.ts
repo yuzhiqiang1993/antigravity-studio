@@ -475,6 +475,7 @@ export interface AppConfig {
   lightweight_mode: boolean;
   tray_config: TrayTitleConfig;
   subagent_model_policy: SubagentModelPolicy;
+  composer_hud: ComposerHUDConfig;
   model_presets?: ModelPreset[];
 }
 
@@ -534,6 +535,13 @@ export interface ClaudeScreeningProgress {
 
 /** ClaudeScreeningStatus 单账号筛查状态。 */
 export type ClaudeScreeningStatus = "PENDING" | "TESTING" | "SUCCESS" | "FAILED";
+
+/** ComposerHUDConfig 宿主 Composer HUD 热注入与提示词优化偏好配置 */
+export interface ComposerHUDConfig {
+  auto_inject: boolean;
+  optimize_style: string;
+  optimize_model: string;
+}
 
 /** ContextBreakdown 记录上下文用量的五大分类明细（对齐 Antigravity 官方上下文用量面板） */
 export interface ContextBreakdown {
@@ -1939,10 +1947,6 @@ export const StudioService = {
   /** InstallUpdate 启动已下载并校验过的安装包。 */
   installUpdate(): Promise<void> {
     return call("StudioService.InstallUpdate");
-  },
-  /** IsCockpitPluginInstalled 探测 Antigravity Cockpit 插件是否已安装（1:1 对齐 CMP DefaultHostService.isCockpitPluginInstalled） */
-  isCockpitPluginInstalled(): Promise<boolean> {
-    return call("StudioService.IsCockpitPluginInstalled");
   },
   /** MigrateSharedHostEnvironment 仅按已有 ownership 收据安全恢复本应用托管的环境变量。 */
   migrateSharedHostEnvironment(): Promise<void> {

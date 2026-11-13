@@ -649,15 +649,6 @@ export const StudioApi = {
     }
   },
 
-  isCockpitPluginInstalled: async (): Promise<boolean> => {
-    try {
-      return await StudioService.isCockpitPluginInstalled();
-    } catch (err) {
-      console.warn('[IPC] isCockpitPluginInstalled fallback:', err);
-      return false;
-    }
-  },
-
   restartProxy: async (desiredPort: number): Promise<number> => {
     return await StudioService.restartProxy(desiredPort);
   },
