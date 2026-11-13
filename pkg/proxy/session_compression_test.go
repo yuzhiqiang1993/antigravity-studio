@@ -131,8 +131,8 @@ func TestSessionCompressionTrackerAndStoreBackfill(t *testing.T) {
 	t.Cleanup(func() { _ = activityStore.Close() })
 
 	var (
-		mu       sync.Mutex
-		emitted  = make(map[string][]string)
+		mu        sync.Mutex
+		emitted   = make(map[string][]string)
 		patchedCh = make(chan model.ActivityLog, 1)
 	)
 	activityStore.SetRecordListener(func(l *model.ActivityLog) {
@@ -195,16 +195,16 @@ func TestSessionCompressionTrackerAndStoreBackfill(t *testing.T) {
 	compMetaRaw, _ := json.Marshal(compMeta)
 	compMetaStr := string(compMetaRaw)
 	activityStore.Enqueue(&model.ActivityLog{
-		ID:               "req_compress_1",
-		Timestamp:        time.Now().UnixMilli(),
-		Method:           http.MethodPost,
-		Path:             "/v1internal:streamGenerateContent",
-		StatusCode:       200,
-		SessionID:        &sessionID,
-		CompressionState: &compState,
-		InputTokens:      intPtr(15073),
-		CacheReadTokens:  intPtr(244000),
-		OutputTokens:     intPtr(5121),
+		ID:                "req_compress_1",
+		Timestamp:         time.Now().UnixMilli(),
+		Method:            http.MethodPost,
+		Path:              "/v1internal:streamGenerateContent",
+		StatusCode:        200,
+		SessionID:         &sessionID,
+		CompressionState:  &compState,
+		InputTokens:       intPtr(15073),
+		CacheReadTokens:   intPtr(244000),
+		OutputTokens:      intPtr(5121),
 		ExtraMetadataJSON: &compMetaStr,
 	}, nil)
 
