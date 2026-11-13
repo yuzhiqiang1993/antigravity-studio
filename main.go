@@ -148,13 +148,15 @@ func main() {
 		eventBus.EmitTopologyEvent(event)
 	}
 
-	// 实时日志链路：落库成功后向桌面前端广播 activity_log_recorded
+	// 实时日志链路：落库成功后向桌面上层广播 activity_log_recorded
 	// （对齐 CMP ActivityRecorder 的发布流，pending 与终态均按日志 id upsert；
 	// 标题补全采用有界通道异步解耦，避免阻塞 activityStore.batchWriter 批量落库）
 	var studioServicePtr atomic.Pointer[service.StudioService]
 	recordCh := make(chan model.ActivityLog, 256)
-	defer close(recordCh)
+	var recordWg sync.WaitGroup
+	recordWg.Add(1)
 	go func() {
+		defer recordWg.Done()
 		for record := range recordCh {
 			enriched := record
 			if svc := studioServicePtr.Load(); svc != nil {
@@ -260,8 +262,11 @@ func main() {
 			tc.Close()
 		}
 		sessionBroadcaster.Stop()
-		studioService.Close()
 		_ = proxyServer.Stop()
+		activityStore.SetRecordListener(nil)
+		close(recordCh)
+		recordWg.Wait()
+		studioService.Close()
 		_ = activityStore.Close()
 	}()
 
