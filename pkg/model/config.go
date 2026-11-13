@@ -63,6 +63,7 @@ type AppConfig struct {
 	LightweightMode                 bool                               `json:"lightweight_mode"`
 	TrayConfig                      TrayTitleConfig                    `json:"tray_config"`
 	SubagentModelPolicy             SubagentModelPolicy                `json:"subagent_model_policy"`
+	ComposerHUD                     ComposerHUDConfig                  `json:"composer_hud"`
 	ModelPresets                    []ModelPreset                      `json:"model_presets,omitempty"`
 }
 

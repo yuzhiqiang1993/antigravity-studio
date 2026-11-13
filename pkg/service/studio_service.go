@@ -26,45 +26,49 @@ import (
 
 // StudioService 面向前端暴露的统一应用服务（MyGo 自动生成前端 TypeScript 绑定）
 type StudioService struct {
-	mu                  sync.RWMutex
-	pricingMu           sync.Mutex // 串行配置提交、价格加载与 proxy 快照发布。
-	lifecycleMu         sync.Mutex
-	lifecycleCtx        context.Context
-	lifecycleCancel     context.CancelFunc
-	started             bool
-	closed              bool
-	closeDone           chan struct{}
-	backgroundWG        sync.WaitGroup
-	updateWG            sync.WaitGroup
-	configStore         *store.ConfigStore
-	accountStore        *store.AccountStore
-	activityStore       *store.ActivityStore
-	accountPool         *pool.AccountPool
-	proxyServer         *proxy.Server
-	hostManager         *host.HostManager
-	eventBus            *EventBus
-	catalogProbe        *catalog.Probe
-	quotaService        *QuotaService
-	clientRegistry      *network.Registry
-	paths               *store.AppDataPaths
-	mainWindow          *mygo.Window
-	hostAccountSync     *host.HostAccountSyncService
-	claudeScreening     *auth.ClaudeScreeningService
-	accountWake         *accountWakeRunner
-	quotaPoller         *quota.QuotaPoller
-	pricingCatalog      *store.PricingCatalog
-	updateChecker       *update.Checker
-	updateDownloader    *update.Downloader
-	updateRelease       *model.ReleaseInfo
-	updateAsset         *model.ReleaseAsset
-	updateCancel        context.CancelFunc
-	updateArtifact      *model.DownloadedUpdateArtifact
-	updateDownloadState model.UpdateDownloadState
-	hostWatcher         *host.HostWatcher
-	hostWatcherCancel   context.CancelFunc
-	hostReapplyDone     chan struct{}
-	hostReconcilerStop  chan struct{}
-	hostReconcilerDone  chan struct{}
+	mu                    sync.RWMutex
+	pricingMu             sync.Mutex // 串行配置提交、价格加载与 proxy 快照发布。
+	lifecycleMu           sync.Mutex
+	lifecycleCtx          context.Context
+	lifecycleCancel       context.CancelFunc
+	started               bool
+	closed                bool
+	closeDone             chan struct{}
+	backgroundWG          sync.WaitGroup
+	updateWG              sync.WaitGroup
+	configStore           *store.ConfigStore
+	accountStore          *store.AccountStore
+	activityStore         *store.ActivityStore
+	accountPool           *pool.AccountPool
+	proxyServer           *proxy.Server
+	hostManager           *host.HostManager
+	eventBus              *EventBus
+	catalogProbe          *catalog.Probe
+	quotaService          *QuotaService
+	clientRegistry        *network.Registry
+	paths                 *store.AppDataPaths
+	mainWindow            *mygo.Window
+	hostAccountSync       *host.HostAccountSyncService
+	claudeScreening       *auth.ClaudeScreeningService
+	accountWake           *accountWakeRunner
+	quotaPoller           *quota.QuotaPoller
+	pricingCatalog        *store.PricingCatalog
+	updateChecker         *update.Checker
+	updateDownloader      *update.Downloader
+	updateRelease         *model.ReleaseInfo
+	updateAsset           *model.ReleaseAsset
+	updateCancel          context.CancelFunc
+	updateArtifact        *model.DownloadedUpdateArtifact
+	updateDownloadState   model.UpdateDownloadState
+	hostWatcher           *host.HostWatcher
+	hostWatcherCancel     context.CancelFunc
+	hostReapplyDone       chan struct{}
+	hostReconcilerStop    chan struct{}
+	hostReconcilerDone    chan struct{}
+	cdpManager            *host.CDPManager
+	hudPushCh             chan string
+	inFlightHUDMu         sync.Mutex
+	inFlightHUDCache      map[string]hudInFlightPushState
 	usageRepo             *store.UsageRepository
 	prunerStopCh          chan struct{}
 	parentSessionResolver func(string) string
@@ -82,6 +86,7 @@ type StudioServiceDependencies struct {
 	EventBus              *EventBus
 	PricingCatalog        *store.PricingCatalog
 	ParentSessionResolver func(string) string
+	CDPManager            *host.CDPManager
 }
 
 // activeQuotaAccounts 只使用网关实际观测到的官方在途会话，不把选号偏好当作活跃证据。
@@ -283,6 +288,7 @@ func NewStudioServiceWithDependencies(
 			}
 			if cur := svcPtr.Load(); cur != nil {
 				cur.enrichActiveSessionsTitles(sessions)
+				cur.notifyInFlightHUD(sessions)
 			}
 			eventBus.Emit(EventTopology, sessions)
 		})
@@ -302,6 +308,17 @@ func NewStudioServiceWithDependencies(
 		resolver = host.GetDefaultParentSessionResolver().ResolveParentSessionID
 	}
 
+	cdpManager := deps.CDPManager
+	if cdpManager == nil {
+		cdpManager = host.NewCDPManager()
+	}
+	cdpManager.SetHostManager(hostManager)
+	if configStore != nil {
+		cdpManager.SetCustomPaths(configStore.Get().CustomHostPaths)
+	}
+	cdpManager.SetBridgeHandler(func(ctx context.Context, hostType model.HostType, targetID string, payloadJSON string) (string, error) {
+		return svc.handleCDPBridgeRequest(ctx, hostType, targetID, payloadJSON)
+	})
 	svc = &StudioService{
 		configStore:           configStore,
 		accountStore:          accountStore,
@@ -309,6 +326,8 @@ func NewStudioServiceWithDependencies(
 		accountPool:           accountPool,
 		proxyServer:           proxyServer,
 		hostManager:           hostManager,
+		cdpManager:            cdpManager,
+		hudPushCh:             make(chan string, 16),
 		eventBus:              eventBus,
 		catalogProbe:          catalogProbe,
 		quotaService:          quotaService,
@@ -467,8 +486,10 @@ func (s *StudioService) start() {
 	}
 	s.startActivityLogPruner(ctx)
 	s.startHostWatcherLocked(ctx)
+	s.startHUDPushWorkerLocked(ctx)
 	if flag.Lookup("test.v") == nil {
 		s.startAutomaticTasks(ctx)
+		s.startCDPAutoInjectLocked(ctx)
 	}
 }
 
@@ -557,6 +578,9 @@ func (s *StudioService) Close() {
 	s.CancelUpdateDownload()
 	s.updateWG.Wait()
 	s.backgroundWG.Wait()
+	if s.cdpManager != nil {
+		s.cdpManager.Close()
+	}
 	if s.usageRepo != nil {
 		_ = s.usageRepo.Close()
 	}

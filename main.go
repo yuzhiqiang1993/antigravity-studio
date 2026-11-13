@@ -159,7 +159,10 @@ func main() {
 		defer recordWg.Done()
 		for record := range recordCh {
 			enriched := record
-			if svc := studioServicePtr.Load(); svc != nil {
+			svc := studioServicePtr.Load()
+			if svc != nil {
+				// 先于标题补全唤醒 HUD，避免跨库标题解析拖慢终态指标广播
+				service.NotifyActivityLogged(svc, &enriched)
 				buf := [1]model.ActivityLog{enriched}
 				service.EnrichActivityLogsSessionTitles(svc, buf[:])
 				enriched = buf[0]

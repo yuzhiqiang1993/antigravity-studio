@@ -25,6 +25,7 @@ const (
 	EventAccountWakeProgress       = "account_wake_progress"
 	EventAccountPoolServingChanged = "account_pool_serving_changed"
 	EventOpenRelayConfigDialog     = "open_relay_config_dialog"
+	EventHostCDPStatusChanged      = "host_cdp_status_changed"
 )
 
 // MyGo 强类型桌面事件通道声明
@@ -47,6 +48,7 @@ var (
 	MyGoEventAccountWakeProgress       = mygo.NewEvent[model.AccountWakeProgress]("account_wake_progress")
 	MyGoEventAccountPoolServingChanged = mygo.NewEvent[bool]("account_pool_serving_changed")
 	MyGoEventOpenRelayConfigDialog     = mygo.NewEvent[string]("open_relay_config_dialog")
+	MyGoEventHostCDPStatusChanged      = mygo.NewEvent[[]model.HostCDPStatus]("host_cdp_status_changed")
 )
 
 // EventBus 统一事件广播总线，通过 MyGo 的 Broadcast 方法向所有连接的前端页面广播
@@ -218,4 +220,12 @@ func (eb *EventBus) EmitAccountPoolServingChanged() {
 // EmitOpenRelayConfigDialog 通知主窗口打开调度配置弹窗（可选目标标识，如 "model_dispatch"）。
 func (eb *EventBus) EmitOpenRelayConfigDialog(targetMode string) {
 	_ = MyGoEventOpenRelayConfigDialog.Broadcast(targetMode)
+}
+
+// EmitHostCDPStatusChanged 广播宿主 CDP 注入状态变更事件。
+func (eb *EventBus) EmitHostCDPStatusChanged(statuses []model.HostCDPStatus) {
+	if statuses == nil {
+		statuses = []model.HostCDPStatus{}
+	}
+	_ = MyGoEventHostCDPStatusChanged.Broadcast(statuses)
 }

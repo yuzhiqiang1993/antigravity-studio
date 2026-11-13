@@ -16,6 +16,7 @@ import { resolveGatewayPort } from "../../utils/gatewayPort";
 import { OverviewTopologySection } from "./components/OverviewTopologySection";
 import { HostDiscoveryDialog } from "./components/HostDiscoveryDialog";
 import { ExternalEnvironmentNoticeBanner } from "./components/ExternalEnvironmentNoticeBanner";
+import { HostComposerCdpPanel } from "../../components/HostComposerCdpPanel";
 import { CustomHostPathDialog } from "../Settings/dialogs/CustomHostPathDialog";
 import { useOverviewStore } from "../../stores/useOverviewStore";
 import { useModelStore } from "../../stores/useModelStore";
@@ -354,6 +355,9 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
             isDark={isDark}
           />
         ))}
+
+        {/* 宿主 Composer 增强中枢 (CDP 一键注入与调试状态控制) */}
+        <HostComposerCdpPanel variant="overview" isDark={isDark} />
       </div>
 
       {/* 宿主生态全景发现对话框 */}

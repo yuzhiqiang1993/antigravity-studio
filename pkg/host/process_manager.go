@@ -25,6 +25,8 @@ type ProcessManager struct {
 	controller          HostProcessController
 	customPathsMu       sync.RWMutex
 	customPaths         map[string]string
+	remoteDebugLaunchMu sync.RWMutex
+	remoteDebugLaunch   map[model.HostType]bool
 	scanProcesses       func(context.Context) ([]ProcessSnapshot, error)
 	verifyProcess       func(int) (processIdentity, error)
 	resolveInstallation func(context.Context, model.HostType, string) (hostInstallation, error)
@@ -130,7 +132,53 @@ func (p *ProcessManager) customHostPath(hostType model.HostType) string {
 	return custom
 }
 
+// SetRemoteDebugLaunch 设置拉起 IDE / VS Code 宿主时是否显式附加 --remote-debugging-port=0 参数。
+func (p *ProcessManager) SetRemoteDebugLaunch(hostType model.HostType, enabled bool) {
+	if hostType == model.HostTypeVSCode {
+		hostType = model.HostTypeExtension
+	}
+	p.remoteDebugLaunchMu.Lock()
+	defer p.remoteDebugLaunchMu.Unlock()
+	if p.remoteDebugLaunch == nil {
+		p.remoteDebugLaunch = make(map[model.HostType]bool)
+	}
+	p.remoteDebugLaunch[hostType] = enabled
+}
+
+func (p *ProcessManager) shouldLaunchWithRemoteDebug(hostType model.HostType) bool {
+	if hostType != model.HostTypeIDE && hostType != model.HostTypeExtension && hostType != model.HostTypeVSCode {
+		return false
+	}
+	norm := hostType
+	if norm == model.HostTypeVSCode {
+		norm = model.HostTypeExtension
+	}
+	p.remoteDebugLaunchMu.RLock()
+	enabled, exists := p.remoteDebugLaunch[norm]
+	p.remoteDebugLaunchMu.RUnlock()
+	if exists {
+		return enabled
+	}
+	// 若未显式覆盖且对应宿主 argv.json 已开启远程调试，则在由 Studio 拉起时同步附带参数兜底
+	if st, err := InspectHostArgvDebug(norm); err == nil && st.Configured {
+		return true
+	}
+	return false
+}
+
 func (p *ProcessManager) launchHostContext(ctx context.Context, hostType model.HostType) error {
+	return p.launchHostWithArgsContext(ctx, hostType)
+}
+
+// LaunchHostWithArgsContext 启动指定宿主并附加可选命令行参数（例如 --remote-debugging-port=0）。
+func (p *ProcessManager) LaunchHostWithArgsContext(ctx context.Context, hostType model.HostType, extraArgs ...string) error {
+	if hostType == model.HostTypeVSCode {
+		hostType = model.HostTypeExtension
+	}
+	return p.launchHostWithArgsContext(ctx, hostType, extraArgs...)
+}
+
+func (p *ProcessManager) launchHostWithArgsContext(ctx context.Context, hostType model.HostType, extraArgs ...string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -166,21 +214,42 @@ func (p *ProcessManager) launchHostContext(ctx context.Context, hostType model.H
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+
+	args := append([]string(nil), extraArgs...)
+	if p.shouldLaunchWithRemoteDebug(hostType) && !containsArgPrefix(args, "--remote-debugging-port") {
+		args = append(args, "--remote-debugging-port=0")
+	}
+
 	if runtime.GOOS == "darwin" && strings.HasSuffix(strings.ToLower(installation.Root), ".app") {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
+		openArgs := []string{"-n"}
 		if endpoint != "" {
-			return exec.CommandContext(ctx, "open", "-n", "--env", "CLOUD_CODE_URL="+endpoint, installation.Root).Run()
+			openArgs = append(openArgs, "--env", "CLOUD_CODE_URL="+endpoint)
 		}
-		return exec.CommandContext(ctx, "open", "-n", installation.Root).Run()
+		openArgs = append(openArgs, installation.Root)
+		if len(args) > 0 {
+			openArgs = append(openArgs, "--args")
+			openArgs = append(openArgs, args...)
+		}
+		return exec.CommandContext(ctx, "open", openArgs...).Run()
 	}
-	cmd := hostLaunchCommand(installation.Executable, endpoint, os.Environ())
+	cmd := hostLaunchCommandWithArgs(installation.Executable, endpoint, os.Environ(), args...)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start %s: %w", hostType, err)
 	}
 	// The GUI outlives this RPC; reap it without tying its lifetime to the RPC context.
 	go func() { _ = cmd.Wait() }()
 	return nil
+}
+
+func containsArgPrefix(args []string, prefix string) bool {
+	for _, arg := range args {
+		if arg == prefix || strings.HasPrefix(arg, prefix+"=") {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *ProcessManager) terminateHostContext(parent context.Context, hostType model.HostType) error {
@@ -608,7 +677,11 @@ func launchEnvBlocked(key string) bool {
 }
 
 func hostLaunchCommand(executable, endpoint string, inherited []string) *exec.Cmd {
-	cmd := exec.Command(executable)
+	return hostLaunchCommandWithArgs(executable, endpoint, inherited)
+}
+
+func hostLaunchCommandWithArgs(executable, endpoint string, inherited []string, extraArgs ...string) *exec.Cmd {
+	cmd := exec.Command(executable, extraArgs...)
 	cmd.Dir = filepath.Dir(executable)
 	cmd.Env = make([]string, 0, len(inherited)+1)
 	for _, value := range inherited {

@@ -1,0 +1,653 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import { test } from 'bun:test';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const hudSourcePath = path.resolve(__dirname, '../../pkg/host/composer_hud.js');
+const hudSource = fs.readFileSync(hudSourcePath, 'utf8');
+
+function createFakeDOMSandbox(options = {}) {
+  const listeners = new Map();
+  let footerWidth = options.footerWidth ?? 720;
+  let rafSeq = 0;
+  const rafQueue = new Map();
+  const resizeCallbacks = [];
+  const bridgeCalls = [];
+  const storage = new Map(Object.entries(options.storage || {}));
+
+  class FakeClassList {
+    constructor(el) {
+      this.el = el;
+      this.set = new Set();
+    }
+    _sync() {
+      this.el.className = Array.from(this.set).join(' ');
+    }
+    add(...tokens) {
+      for (const t of tokens) if (t) this.set.add(t);
+      this._sync();
+    }
+    remove(...tokens) {
+      for (const t of tokens) this.set.delete(t);
+      this._sync();
+    }
+    contains(token) {
+      return this.set.has(token);
+    }
+  }
+
+  class FakeElement {
+    constructor(tagName, namespace = '') {
+      this.tagName = String(tagName || 'div').toUpperCase();
+      this.namespace = namespace;
+      this.attributes = new Map();
+      this.style = {};
+      this.children = [];
+      this.parentNode = null;
+      this.parentElement = null;
+      this.className = '';
+      this.classList = new FakeClassList(this);
+      this._textContent = '';
+      this.id = '';
+      this.type = '';
+      this.title = '';
+      this.disabled = false;
+      this.isConnected = true;
+      this.evListeners = new Map();
+    }
+    set className(val) {
+      this._className = String(val || '');
+      if (this.classList) {
+        this.classList.set = new Set(this._className.split(/\s+/).filter(Boolean));
+      }
+    }
+    get className() {
+      return this._className || '';
+    }
+    set textContent(val) {
+      this._textContent = val === undefined || val === null ? '' : String(val);
+    }
+    get textContent() {
+      if (this._textContent) return this._textContent;
+      return this.children.map((c) => c.textContent).join('');
+    }
+    setAttribute(k, v) {
+      this.attributes.set(k, String(v));
+      if (k === 'class') this.className = String(v);
+      if (k === 'id') this.id = String(v);
+    }
+    removeAttribute(k) {
+      this.attributes.delete(k);
+    }
+    getAttribute(k) {
+      return this.attributes.has(k) ? this.attributes.get(k) : null;
+    }
+    get firstChild() {
+      return this.children[0] || null;
+    }
+    appendChild(child) {
+      if (child.parentNode && child.parentNode !== this) {
+        child.parentNode.removeChild(child);
+      }
+      child.parentNode = this;
+      child.parentElement = this;
+      this.children.push(child);
+      return child;
+    }
+    insertBefore(newNode, refNode) {
+      if (!refNode) return this.appendChild(newNode);
+      if (newNode.parentNode && newNode.parentNode !== this) {
+        newNode.parentNode.removeChild(newNode);
+      }
+      const idx = this.children.indexOf(refNode);
+      newNode.parentNode = this;
+      newNode.parentElement = this;
+      if (idx === -1) this.children.push(newNode);
+      else this.children.splice(idx, 0, newNode);
+      return newNode;
+    }
+    removeChild(child) {
+      const idx = this.children.indexOf(child);
+      if (idx >= 0) {
+        this.children.splice(idx, 1);
+        child.parentNode = null;
+        child.parentElement = null;
+      }
+      return child;
+    }
+    addEventListener(type, fn) {
+      if (!this.evListeners.has(type)) this.evListeners.set(type, new Set());
+      this.evListeners.get(type).add(fn);
+    }
+    removeEventListener(type, fn) {
+      this.evListeners.get(type)?.delete(fn);
+    }
+    click() {
+      const fns = this.evListeners.get('click');
+      if (fns) {
+        const ev = { preventDefault() {}, stopPropagation() {} };
+        for (const fn of fns) fn(ev);
+      }
+    }
+    contains(other) {
+      let cur = other;
+      while (cur) {
+        if (cur === this) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    }
+    getBoundingClientRect() {
+      return { left: 120, top: 600, width: footerWidth, height: 32 };
+    }
+    closest(selector) {
+      let cur = this;
+      while (cur) {
+        if (matchesSimpleSelector(cur, selector)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    }
+    querySelector(selector) {
+      return this.querySelectorAll(selector)[0] || null;
+    }
+    querySelectorAll(selector) {
+      const out = [];
+      const walk = (node) => {
+        for (const ch of node.children) {
+          if (matchesSimpleSelector(ch, selector)) out.push(ch);
+          walk(ch);
+        }
+      };
+      walk(this);
+      return out;
+    }
+  }
+
+  function matchesSimpleSelector(el, selectorList) {
+    const parts = selectorList.split(',').map((s) => s.trim()).filter(Boolean);
+    return parts.some((part) => {
+      if (part === '[data-studio-hud="1"]') return el.getAttribute('data-studio-hud') === '1';
+      if (part === '[data-studio-hud-top="1"]') return el.getAttribute('data-studio-hud-top') === '1';
+      if (part === '[data-studio-hud-marquee="1"]') return el.getAttribute('data-studio-hud-marquee') === '1';
+      if (part === '.agy-studio-hud-fold-btn') return el.classList.contains('agy-studio-hud-fold-btn');
+      if (part === '.agy-studio-hud-top-fold') return el.classList.contains('agy-studio-hud-top-fold');
+      if (part === '.agy-studio-hud-quota-pill') return el.classList.contains('agy-studio-hud-quota-pill');
+      if (part === '.agy-studio-hud-seg') return el.classList.contains('agy-studio-hud-seg');
+      if (part === '.agy-studio-hud-pct') return el.classList.contains('agy-studio-hud-pct');
+      if (part === '.agy-studio-hud-cap') return el.classList.contains('agy-studio-hud-cap');
+      if (part === '.surface-composer-card .agy-composer-footer') {
+        return el.classList.contains('agy-composer-footer') && Boolean(el.parentElement?.closest('.surface-composer-card'));
+      }
+      if (part === '.surface-composer-card') return el.classList.contains('surface-composer-card');
+      if (part === '.agy-composer-footer') return el.classList.contains('agy-composer-footer');
+      if (part === '[data-testid="agent-input-box"]') return el.getAttribute('data-testid') === 'agent-input-box';
+      if (part === '[data-testid="conversation-view"]') return el.getAttribute('data-testid') === 'conversation-view';
+      if (part === 'button[data-testid="model-selector-trigger"]') {
+        return el.tagName === 'BUTTON' && el.getAttribute('data-testid') === 'model-selector-trigger';
+      }
+      if (part === 'button[data-testid="permissions-selector-trigger"]') {
+        return el.tagName === 'BUTTON' && el.getAttribute('data-testid') === 'permissions-selector-trigger';
+      }
+      if (part.includes('[contenteditable="true"]')) return el.getAttribute('contenteditable') === 'true';
+      if (part.includes('data-cascade-id')) return Boolean(el.getAttribute('data-cascade-id'));
+      return false;
+    });
+  }
+
+  const documentEl = new FakeElement('html');
+  const head = new FakeElement('head');
+  const body = new FakeElement('body');
+  documentEl.appendChild(head);
+  documentEl.appendChild(body);
+
+  const convView = new FakeElement('div');
+  convView.setAttribute('data-testid', 'conversation-view');
+  convView.setAttribute('data-cascade-id', options.cascadeId ?? '');
+  const card = new FakeElement('div');
+  card.className = 'surface-composer-card';
+  const input = new FakeElement('div');
+  input.setAttribute('contenteditable', 'true');
+  const footer = new FakeElement('div');
+  footer.className = 'agy-composer-footer';
+  const modelBtn = new FakeElement('button');
+  modelBtn.setAttribute('data-testid', 'model-selector-trigger');
+  modelBtn.setAttribute('data-context-window', '200K');
+  modelBtn.textContent = 'Gemini 4 Hydrogen Extra';
+  const permBtn = new FakeElement('button');
+  permBtn.setAttribute('data-testid', 'permissions-selector-trigger');
+  permBtn.textContent = 'Turbo';
+
+  footer.appendChild(modelBtn);
+  footer.appendChild(permBtn);
+  card.appendChild(input);
+  card.appendChild(footer);
+  convView.appendChild(card);
+  body.appendChild(convView);
+
+  const documentObj = {
+    documentElement: documentEl,
+    head,
+    body,
+    hidden: false,
+    createElement: (tag) => new FakeElement(tag),
+    createElementNS: (ns, tag) => new FakeElement(tag, ns),
+    getElementById: (id) => {
+      const stack = [documentEl];
+      while (stack.length) {
+        const cur = stack.shift();
+        if (cur.id === id) return cur;
+        stack.push(...cur.children);
+      }
+      return null;
+    },
+    querySelector: (sel) => documentEl.querySelector(sel),
+    querySelectorAll: (sel) => documentEl.querySelectorAll(sel),
+    addEventListener: (t, fn) => {
+      if (!listeners.has(t)) listeners.set(t, new Set());
+      listeners.get(t).add(fn);
+    },
+    removeEventListener: (t, fn) => listeners.get(t)?.delete(fn),
+  };
+
+  const windowObj = {
+    innerWidth: 1024,
+    location: { href: 'https://127.0.0.1:9000/', pathname: '/', search: '', hash: '' },
+    history: {
+      pushState: () => {},
+      replaceState: () => {},
+    },
+    getComputedStyle: () => ({ backgroundColor: 'rgb(255, 255, 255)' }),
+    addEventListener: (t, fn) => {
+      if (!listeners.has(`win:${t}`)) listeners.set(`win:${t}`, new Set());
+      listeners.get(`win:${t}`).add(fn);
+    },
+    removeEventListener: (t, fn) => listeners.get(`win:${t}`)?.delete(fn),
+    requestAnimationFrame: (cb) => {
+      const id = ++rafSeq;
+      rafQueue.set(id, cb);
+      return id;
+    },
+    cancelAnimationFrame: (id) => {
+      rafQueue.delete(id);
+    },
+    __studioBridge: (payloadJson) => {
+      bridgeCalls.push(JSON.parse(payloadJson));
+    },
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+    },
+  };
+
+  class FakeMutationObserver {
+    observe() {}
+    disconnect() {}
+  }
+  class FakeResizeObserver {
+    constructor(cb) {
+      resizeCallbacks.push(cb);
+    }
+    observe() {}
+    disconnect() {}
+  }
+
+  const sandbox = {
+    window: windowObj,
+    document: documentObj,
+    navigator: {},
+    URLSearchParams,
+    ResizeObserver: FakeResizeObserver,
+    MutationObserver: FakeMutationObserver,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    Object,
+    Array,
+    Math,
+    Number,
+    String,
+    Boolean,
+    JSON,
+    Map,
+    Set,
+    Error,
+    Promise,
+    Date,
+    RegExp,
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(hudSource, sandbox);
+
+  const flushRAF = () => {
+    const items = Array.from(rafQueue.entries());
+    rafQueue.clear();
+    for (const [, cb] of items) cb(performance.now());
+  };
+
+  const setFooterWidth = (w) => {
+    footerWidth = w;
+    for (const cb of resizeCallbacks) cb();
+  };
+
+  const hud = () => footer.querySelector('[data-studio-hud="1"]');
+  const topHud = () => convView.querySelector('[data-studio-hud-top="1"]');
+  const marquee = () => documentObj.querySelector('[data-studio-hud-marquee="1"]');
+
+  return {
+    window: windowObj,
+    document: documentObj,
+    convView,
+    card,
+    footer,
+    hud,
+    topHud,
+    marquee,
+    flushRAF,
+    setFooterWidth,
+    bridgeCalls,
+    storage,
+    pendingRAFCount: () => rafQueue.size,
+  };
+}
+
+function rowTextMap(hud) {
+  const map = new Map();
+  const walk = (node) => {
+    if (node.classList?.contains('agy-studio-hud-row')) {
+      const hidden = node.classList.contains('is-hidden');
+      const label = node.children[0]?.children?.[1]?.textContent || '';
+      const val = node.children[1]?.textContent || '';
+      map.set(label, { hidden, val });
+    }
+    for (const ch of node.children || []) walk(ch);
+  };
+  walk(hud);
+  return map;
+}
+
+function statTextMap(hud) {
+  const map = new Map();
+  const walk = (node) => {
+    if (node.classList?.contains('agy-studio-hud-stat')) {
+      const label = node.children[0]?.textContent || '';
+      const val = node.children[1]?.textContent || '';
+      map.set(label, val);
+    }
+    for (const ch of node.children || []) walk(ch);
+  };
+  walk(hud);
+  return map;
+}
+
+function kvTextMap(root) {
+  const map = new Map();
+  const walk = (node) => {
+    if (node.classList?.contains('agy-studio-hud-kv')) {
+      const k = node.children[0]?.textContent || '';
+      const v = node.children[1]?.textContent || '';
+      map.set(k, v);
+    }
+    for (const ch of node.children || []) walk(ch);
+  };
+  walk(root);
+  return map;
+}
+
+test('composer_hud renders v2 seamless dock layout, merged context ratio, and persistent expand/collapse states', () => {
+  const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
+  const hud = env.hud();
+  const topHud = env.topHud();
+  const foldBtn = hud.querySelector('.agy-studio-hud-fold-btn');
+  const topFoldBtn = topHud.querySelector('.agy-studio-hud-top-fold');
+  assert.ok(hud, 'HUD must mount into .agy-composer-footer');
+  assert.ok(topHud, 'Top strip must mount above composer card');
+  assert.ok(foldBtn && topFoldBtn, 'Both bottom and top fold buttons must exist');
+  assert.equal(hud.getAttribute('data-theme'), 'light');
+  assert.equal(topHud.getAttribute('data-theme'), 'light');
+  assert.equal(topHud.parentNode, env.convView, 'Top strip should sit inside conversation container');
+  assert.ok(
+    env.convView.children.indexOf(topHud) < env.convView.children.indexOf(env.card),
+    'Top strip must appear strictly above .surface-composer-card'
+  );
+
+  // 默认展开校验
+  assert.equal(topHud.classList.contains('is-collapsed'), false);
+  assert.equal(hud.classList.contains('is-collapsed'), false);
+  assert.equal(foldBtn.classList.contains('is-expanded'), true);
+
+  // 1. Initial empty/syncing snapshot
+  assert.match(hud.textContent, /--%/);
+  assert.match(hud.textContent, /优化/);
+  assert.doesNotMatch(hud.textContent, /t\/s/);
+  assert.equal(topHud.classList.contains('is-empty'), true);
+  assert.match(topHud.textContent, /新会话|同步中/);
+  const initKV = kvTextMap(topHud);
+  assert.equal(initKV.has('上下文'), false, 'Top strip should no longer repeat 上下文');
+  assert.equal(initKV.get('输入'), '-');
+  assert.equal(initKV.get('输出'), '-');
+  assert.equal(initKV.get('缓存'), '-');
+  assert.equal(initKV.get('TTFT'), '-');
+  assert.equal(initKV.get('耗时'), '-');
+  assert.equal(initKV.get('用量'), '-');
+  const initStats = statTextMap(topHud);
+  assert.equal(initStats.get('输入 Token'), '-');
+  assert.equal(initStats.get('输出 Token'), '-');
+  assert.equal(initStats.get('缓存命中'), '-');
+  const initRows = rowTextMap(topHud);
+  assert.equal(initRows.get('缓存明细')?.hidden, true);
+  assert.equal(initRows.get('思考输出')?.hidden, true);
+  assert.equal(initRows.get('会话总用量')?.val, '-');
+
+  // Reject telemetry belonging to another conversation
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '22222222-2222-4222-8222-222222222222',
+    source_kind: 'gateway',
+    source_label: '网关实时',
+    context: { used_tokens: 99999, limit_tokens: 100000, used_percent: 99.9 },
+    performance: { input_tokens: 99999, output_tokens: 1200, session_total_tokens: 99999, status: 'ok' },
+  });
+  env.flushRAF();
+  assert.equal(statTextMap(topHud).get('输入 Token'), '-');
+
+  // 2. Burst streaming updates coalesce through a single rAF frame
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'gateway',
+    source_label: '生成中',
+    context: { used_tokens: 50000, limit_tokens: 200000, used_percent: 25 },
+    performance: { input_tokens: 10000, cache_read_tokens: 40000, output_tokens: 0, status: 'streaming', source_label: '生成中' },
+  });
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'gateway',
+    source_label: '生成中',
+    context: { used_tokens: 60000, limit_tokens: 200000, used_percent: 30 },
+    performance: {
+      input_tokens: 12000,
+      cache_read_tokens: 48000,
+      output_tokens: 240,
+      first_token_ms: 420,
+      tokens_per_second: 112.4,
+      session_total_tokens: 60240,
+      quota_badge: '5h 98%',
+      status: 'streaming',
+      source_label: '生成中',
+    },
+  });
+  assert.equal(env.pendingRAFCount(), 1, 'multiple burst pushes should coalesce to 1 rAF');
+  env.flushRAF();
+  assert.equal(hud.classList.contains('is-streaming'), true);
+  assert.equal(topHud.classList.contains('is-streaming'), true);
+  assert.equal(topHud.classList.contains('is-empty'), false);
+  const activeMarquee = env.marquee();
+  assert.ok(activeMarquee, 'Studio SVG marquee must mount on composer host');
+  assert.equal(activeMarquee.classList.contains('is-active'), true);
+  assert.equal(activeMarquee.firstChild?.children?.length, 27, 'Studio marquee must render 24 tail slices + 3 head paths');
+  assert.equal(hud.querySelectorAll('.agy-studio-hud-seg').length, 1);
+  assert.equal(hud.querySelector('.agy-studio-hud-pct')?.textContent, '30%');
+  assert.equal(hud.querySelector('.agy-studio-hud-cap')?.textContent, '60K/200K');
+  assert.equal(hud.querySelector('.agy-studio-hud-cap')?.classList.contains('is-hidden'), false);
+  const streamKV = kvTextMap(topHud);
+  assert.equal(streamKV.get('TTFT'), '420ms');
+  assert.equal(streamKV.get('速率'), '112 t/s');
+  assert.equal(streamKV.get('用量'), '60.2K');
+  assert.match(topHud.textContent, /生成中/);
+  assert.equal(topHud.querySelector('.agy-studio-hud-quota-pill')?.textContent, '5h 98%');
+
+  // 3. Completed state: 13976 ms formats cleanly to 13.98s + complete input/output/cache/usage/quota metadata
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'gateway',
+    source_label: '网关实时',
+    context: {
+      used_tokens: 136000,
+      limit_tokens: 200000,
+      remaining_tokens: 64000,
+      used_percent: 68,
+      breakdown_kind: 'gateway_5',
+      system_prompt_tokens: 10000,
+      tools_tokens: 30000,
+      mcp_tokens: 8000,
+      skills_tokens: 2000,
+      messages_tokens: 86000,
+      model_id: 'gemini-4-hydrogen-extra',
+    },
+    performance: {
+      input_tokens: 36000,
+      cache_read_tokens: 90000,
+      cache_write_tokens: 10000,
+      output_tokens: 2500,
+      reasoning_tokens: 900,
+      first_token_ms: 13976,
+      duration_ms: 21500,
+      tokens_per_second: 300,
+      estimated_cost_usd: 0.0185,
+      session_cost_usd: 0.082,
+      session_total_tokens: 328000,
+      quota_badge: '5h 98%',
+      status: 'ok',
+      source_label: '网关实时',
+    },
+  });
+  env.flushRAF();
+
+  assert.equal(hud.classList.contains('is-streaming'), false);
+  assert.equal(topHud.classList.contains('is-streaming'), false);
+  assert.equal(env.marquee()?.classList.contains('is-active'), false);
+  assert.equal(hud.querySelector('.agy-studio-hud-pct')?.textContent, '68%');
+  assert.equal(hud.querySelector('.agy-studio-hud-cap')?.textContent, '136K/200K');
+  assert.doesNotMatch(topHud.textContent, /13976 ms/);
+
+  const doneKV = kvTextMap(topHud);
+  assert.equal(doneKV.get('输入'), '136K');
+  assert.equal(doneKV.get('输出'), '2.5K');
+  assert.equal(doneKV.get('缓存'), '66%·90K');
+  assert.equal(doneKV.get('TTFT'), '13.98s');
+  assert.equal(doneKV.get('耗时'), '21.50s');
+  assert.equal(doneKV.get('速率'), '300 t/s');
+  assert.equal(doneKV.get('用量'), '328K');
+  assert.equal(doneKV.get('费用'), '$0.082');
+
+  const doneCtxStats = statTextMap(hud);
+  assert.equal(doneCtxStats.get('已用上下文'), '136K');
+  assert.equal(doneCtxStats.get('窗口上限'), '200K');
+  assert.equal(doneCtxStats.get('可用余量'), '64K');
+
+  const donePerfStats = statTextMap(topHud);
+  assert.equal(donePerfStats.get('输入 Token'), '136K');
+  assert.equal(donePerfStats.get('输出 Token'), '2.5K');
+  assert.equal(donePerfStats.get('缓存命中'), '66%');
+
+  const doneRows = rowTextMap(topHud);
+  assert.equal(doneRows.get('首字延迟 (TTFT)')?.val, '13.98 s');
+  assert.equal(doneRows.get('总耗时')?.val, '21.50 s');
+  assert.equal(doneRows.get('缓存明细')?.hidden, false);
+  assert.equal(doneRows.get('缓存明细')?.val, '读 90K · 写 10K');
+  assert.equal(doneRows.get('思考输出')?.hidden, false);
+  assert.equal(doneRows.get('思考输出')?.val, '900');
+  assert.equal(doneRows.get('会话总用量')?.val, '328K');
+
+  // Interactive fold via top fold button -> collapsed state + summary popover + persistence
+  topFoldBtn.click();
+  assert.equal(topHud.classList.contains('is-collapsed'), true);
+  assert.equal(hud.classList.contains('is-collapsed'), true);
+  assert.equal(foldBtn.classList.contains('is-expanded'), false);
+  assert.equal(env.storage.get('agy_studio_hud_top_collapsed'), '1');
+  assert.match(foldBtn.textContent, /136K \/ 2\.5K/);
+  assert.match(foldBtn.textContent, /66%·90K/);
+  assert.match(foldBtn.textContent, /328K · \$0\.082/);
+
+  // Re-expand via bottom fold button
+  foldBtn.click();
+  assert.equal(topHud.classList.contains('is-collapsed'), false);
+  assert.equal(hud.classList.contains('is-collapsed'), false);
+  assert.equal(foldBtn.classList.contains('is-expanded'), true);
+  assert.equal(env.storage.get('agy_studio_hud_top_collapsed'), '0');
+
+  // 4. Zero/missing cache + rate limit degradation
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'gateway',
+    source_label: '网关实时',
+    context: { used_tokens: 4000, limit_tokens: 200000, used_percent: 2 },
+    performance: {
+      input_tokens: 4000,
+      output_tokens: 0,
+      cache_read_tokens: 0,
+      cache_write_tokens: 0,
+      reasoning_tokens: 0,
+      first_token_ms: 0,
+      duration_ms: 0,
+      status: 'rate_limited',
+      error_hint: '429 quota exceeded',
+      source_label: '网关实时',
+    },
+  });
+  env.flushRAF();
+  assert.match(topHud.textContent, /限流 \(429\)/);
+  const degKV = kvTextMap(topHud);
+  assert.equal(degKV.get('输出'), '-');
+  assert.equal(degKV.get('缓存'), '-');
+  assert.equal(degKV.get('TTFT'), '-');
+  assert.equal(degKV.get('耗时'), '-');
+  const degStats = statTextMap(topHud);
+  assert.equal(degStats.get('输出 Token'), '-');
+  assert.equal(degStats.get('缓存命中'), '-');
+  const degRows = rowTextMap(topHud);
+  assert.equal(degRows.get('首字延迟 (TTFT)')?.val, '-');
+  assert.equal(degRows.get('总耗时')?.val, '-');
+  assert.equal(degRows.get('缓存明细')?.hidden, true);
+  assert.equal(degRows.get('思考输出')?.hidden, true);
+  const quotaPill = topHud.querySelector('.agy-studio-hud-quota-pill');
+  assert.equal(quotaPill?.classList?.contains('is-hidden'), true);
+
+  // 5. Responsive width breakpoints & clean dual unmount
+  env.setFooterWidth(460);
+  assert.equal(hud.classList.contains('is-narrow'), true);
+  assert.equal(topHud.classList.contains('is-narrow'), true);
+  assert.equal(hud.classList.contains('is-compact'), false);
+  env.setFooterWidth(340);
+  assert.equal(hud.classList.contains('is-compact'), true);
+
+  env.window.__studioHudUnmount();
+  assert.equal(env.hud(), null);
+  assert.equal(env.topHud(), null);
+  assert.equal(env.marquee(), null);
+  assert.equal(env.pendingRAFCount(), 0);
+});
+
+test('composer_hud restores persisted collapsed preference across reloads', () => {
+  const env = createFakeDOMSandbox({
+    cascadeId: '11111111-1111-4111-8111-111111111111',
+    storage: { agy_studio_hud_top_collapsed: '1' },
+  });
+  assert.equal(env.topHud().classList.contains('is-collapsed'), true);
+  assert.equal(env.hud().classList.contains('is-collapsed'), true);
+  assert.equal(env.hud().querySelector('.agy-studio-hud-fold-btn').classList.contains('is-expanded'), false);
+  env.window.__studioHudUnmount();
+});

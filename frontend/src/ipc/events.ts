@@ -4,6 +4,7 @@ import type {
   AccountWakeProgress,
   ActiveSessionNodeState,
   ClaudeScreeningProgress,
+  HostCDPStatus,
   HostStatusEvent,
   ProxyStatusEvent,
   QuotaRefreshState,
@@ -321,6 +322,23 @@ export const StudioEvents = {
       return () => {};
     } catch (e) {
       console.warn('[Events] Failed to bind openRelayConfigDialog:', e);
+      return () => {};
+    }
+  },
+
+  /**
+   * 监听宿主 CDP 调试与 Composer HUD 注入状态变更事件。
+   */
+  onHostCDPStatusChanged: (callback: EventCallback<HostCDPStatus[]>): (() => void) => {
+    try {
+      if (events?.hostCdpStatusChanged?.on) {
+        return events.hostCdpStatusChanged.on((statuses) => {
+          callback(Array.isArray(statuses) ? statuses : []);
+        });
+      }
+      return () => {};
+    } catch (e) {
+      console.warn('[Events] Failed to bind hostCdpStatusChanged:', e);
       return () => {};
     }
   },

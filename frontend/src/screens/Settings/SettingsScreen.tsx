@@ -36,6 +36,7 @@ import { CustomHostPathDialog } from "./dialogs/CustomHostPathDialog";
 import { NetworkDiagnosisCard } from "./components/NetworkDiagnosisCard";
 import { SettingsCard, SettingRow } from "./components/SettingRow";
 import { StudioSegmented } from "../../components/StudioSegmented";
+import { HostComposerCdpPanel } from "../../components/HostComposerCdpPanel";
 import { useTabContentTransition } from "../../components/motion/gsapMotion";
 import {
   SETTINGS_SECTION_ORDER,
@@ -263,14 +264,22 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
       {/* ── Tab 1: 常规偏好 (GeneralSettingsSection) ── */}
       {activeTab === "general" && (
-        <GeneralSettingsSection
-          config={localConfig}
-          onUpdateConfig={handleUpdateConfig}
-          onConfigureHostPath={(key, title) => {
-            const currentPath = (localConfig?.custom_host_paths as any)?.[key] || "";
-            setCustomHostPathDialogState({ key, title, path: currentPath });
-          }}
-        />
+        <div className="flex w-full flex-col gap-4">
+          <GeneralSettingsSection
+            config={localConfig}
+            onUpdateConfig={handleUpdateConfig}
+            onConfigureHostPath={(key, title) => {
+              const currentPath = (localConfig?.custom_host_paths as any)?.[key] || "";
+              setCustomHostPathDialogState({ key, title, path: currentPath });
+            }}
+          />
+          <HostComposerCdpPanel
+            variant="settings"
+            onConfigSaved={(cfg) =>
+              setLocalConfig((prev) => (prev ? { ...prev, composer_hud: cfg } : prev))
+            }
+          />
+        </div>
       )}
 
       {/* ── Tab 2: 网络代理 (Local Proxy Port & OutboundProxySettingsCard) ── */}

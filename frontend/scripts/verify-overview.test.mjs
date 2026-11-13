@@ -7,6 +7,14 @@ import { StudioService } from '../src/mygo.ts';
 import { useThemeStore } from '../src/stores/useThemeStore.ts';
 import { L6_GLOBAL_ZH, L6_GLOBAL_EN } from '../src/i18n/l6_global.ts';
 import { useOverviewStore } from '../src/stores/useOverviewStore.ts';
+import { useHostCdpStore } from '../src/stores/useHostCdpStore.ts';
+import { HostComposerCdpPanelView } from '../src/components/HostComposerCdpPanel.tsx';
+import {
+  normalizeComposerConfig,
+  resolveOrderedHostCdpStatuses,
+  summarizeHostCdpOverview,
+  supportsArgvDebugEnable,
+} from '../src/components/hostCdpLogic.ts';
 import { TopologyTickerBar } from '../src/screens/Overview/TopologyTickerBar.tsx';
 import { HostChannelColumn, getCliInstallCommand, getCliLaunchCommand } from '../src/screens/Overview/components/HostChannelColumn.tsx';
 import { SessionCompactColumn } from '../src/screens/Overview/components/SessionCompactColumn.tsx';
@@ -16,10 +24,12 @@ import { zhCN } from '../src/i18n/zh_CN.ts';
 const originalApi = { ...StudioApi };
 const originalService = { ...StudioService };
 const initialState = useOverviewStore.getState();
+const initialHostCdpState = useHostCdpStore.getState();
 afterEach(() => {
   Object.assign(StudioApi, originalApi);
   Object.assign(StudioService, originalService);
   useOverviewStore.setState(initialState, true);
+  useHostCdpStore.setState(initialHostCdpState, true);
 });
 
 const deferred = () => {
@@ -670,4 +680,172 @@ test('target dispatch cards render three non-overlapping rows with route, quota,
   }));
   assert.match(fallbackDirectHtml, /官方默认直连/);
   assert.match(fallbackDirectHtml, /Antigravity App · gemini-3\.8-flash-high/);
+});
+
+test('host CDP helper orders three hosts, normalizes vscode alias, and guards argv support', () => {
+  const ordered = resolveOrderedHostCdpStatuses([
+    {
+      host_type: 'vscode',
+      name: 'VS Code',
+      is_installed: true,
+      is_running: true,
+      debug_enabled: false,
+      argv_configured: false,
+      needs_restart: false,
+      target_count: 0,
+      injected_count: 0,
+      is_injected: false,
+      state: 'debug_disabled',
+    },
+    {
+      host_type: 'app',
+      name: 'Antigravity App',
+      is_installed: true,
+      is_running: true,
+      debug_enabled: true,
+      debug_port: 9222,
+      argv_configured: false,
+      needs_restart: false,
+      target_count: 2,
+      injected_count: 1,
+      is_injected: true,
+      state: 'injected',
+    },
+  ]);
+
+  assert.deepEqual(
+    ordered.map((h) => h.hostKey),
+    ['app', 'ide', 'extension'],
+  );
+  assert.equal(ordered[0].resolvedState, 'injected');
+  assert.equal(ordered[1].resolvedState, 'not_running');
+  assert.equal(ordered[2].resolvedState, 'debug_disabled');
+
+  assert.equal(supportsArgvDebugEnable('app'), false);
+  assert.equal(supportsArgvDebugEnable('ide'), true);
+  assert.equal(supportsArgvDebugEnable('extension'), true);
+
+  const summary = summarizeHostCdpOverview(ordered);
+  assert.equal(summary.injectedCount, 1);
+  assert.equal(summary.hasInjected, true);
+  assert.equal(summary.hasReady, false);
+
+  const cfg = normalizeComposerConfig({ auto_inject: true, optimize_style: 'unknown', optimize_model: 'gemini-3-flash' });
+  assert.equal(cfg.auto_inject, true);
+  assert.equal(cfg.optimize_style, 'concise');
+  assert.equal(cfg.optimize_model, 'gemini-3-flash');
+});
+
+test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hint, inject/stop and styles', async () => {
+  const sampleStatuses = [
+    {
+      host_type: 'app',
+      name: 'Antigravity App',
+      is_installed: true,
+      is_running: true,
+      debug_enabled: true,
+      debug_port: 9222,
+      argv_configured: false,
+      needs_restart: false,
+      target_count: 1,
+      injected_count: 1,
+      is_injected: true,
+      state: 'injected',
+    },
+    {
+      host_type: 'ide',
+      name: 'Antigravity IDE',
+      is_installed: true,
+      is_running: true,
+      debug_enabled: false,
+      argv_configured: false,
+      needs_restart: false,
+      target_count: 0,
+      injected_count: 0,
+      is_injected: false,
+      state: 'debug_disabled',
+    },
+    {
+      host_type: 'extension',
+      name: 'VS Code',
+      is_installed: true,
+      is_running: true,
+      debug_enabled: false,
+      argv_configured: true,
+      needs_restart: true,
+      target_count: 0,
+      injected_count: 0,
+      is_injected: false,
+      state: 'debug_disabled',
+    },
+  ];
+  const sampleConfig = {
+    auto_inject: true,
+    optimize_style: 'coding',
+    optimize_model: '',
+  };
+  const noop = () => {};
+
+  const html = renderToStaticMarkup(
+    React.createElement(HostComposerCdpPanelView, {
+      variant: 'overview',
+      statuses: sampleStatuses,
+      statusesLoaded: true,
+      config: sampleConfig,
+      onRefresh: noop,
+      onEnableDebug: noop,
+      onInject: noop,
+      onStop: noop,
+      onSaveConfigPatch: noop,
+    }),
+  );
+  assert.ok(html.includes(zhCN.composerHudTitle));
+  assert.ok(html.includes(zhCN.composerHudStateInjected));
+  assert.ok(html.includes(zhCN.composerHudStateDebugDisabled));
+  assert.ok(html.includes(zhCN.composerHudEnableDebugBtn));
+  assert.ok(html.includes(zhCN.composerHudRestartRequiredHint));
+  assert.ok(html.includes(zhCN.composerHudStopAllBtn));
+  assert.ok(html.includes(zhCN.composerHudAutoInjectLabel));
+  assert.ok(html.includes(zhCN.composerHudStyleConcise));
+  assert.ok(html.includes(zhCN.composerHudStyleStructured));
+  assert.ok(html.includes(zhCN.composerHudStyleCoding));
+
+  const settingsHtml = renderToStaticMarkup(
+    React.createElement(HostComposerCdpPanelView, {
+      variant: 'settings',
+      statuses: sampleStatuses,
+      statusesLoaded: true,
+      config: sampleConfig,
+      onRefresh: noop,
+      onEnableDebug: noop,
+      onInject: noop,
+      onStop: noop,
+      onSaveConfigPatch: noop,
+    }),
+  );
+  assert.ok(settingsHtml.includes(zhCN.composerHudOptimizeStyleDesc));
+  assert.ok(settingsHtml.includes(zhCN.composerHudAutoInjectDesc));
+
+  // Verify store enableDebug marks restartNoticeHosts and clears once debug_enabled turns true
+  let enabledHost = '';
+  StudioApi.enableHostCDPDebug = async (host) => {
+    enabledHost = host;
+  };
+  StudioApi.getHostCDPStatus = async () => [sampleStatuses[1]];
+  const enableRes = await useHostCdpStore.getState().enableDebug('ide');
+  assert.equal(enableRes.ok, true);
+  assert.equal(enabledHost, 'ide');
+  assert.equal(useHostCdpStore.getState().restartNoticeHosts.ide, true);
+
+  useHostCdpStore.getState().setStatuses([{ ...sampleStatuses[1], debug_enabled: true, state: 'ready' }]);
+  assert.equal(useHostCdpStore.getState().restartNoticeHosts.ide, undefined);
+
+  // Verify saveConfig rollback on failure
+  useHostCdpStore.setState({ config: { auto_inject: false, optimize_style: 'concise', optimize_model: '' } });
+  StudioApi.saveComposerConfig = async () => {
+    throw new Error('disk readonly');
+  };
+  const failSave = await useHostCdpStore.getState().saveConfig({ optimize_style: 'structured' });
+  assert.equal(failSave.ok, false);
+  assert.equal(useHostCdpStore.getState().config.optimize_style, 'concise');
 });
