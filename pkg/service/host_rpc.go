@@ -471,8 +471,20 @@ func (s *StudioService) GetSummary() model.SystemSummaryDTO {
 	}
 }
 
-// RestartProxy 重启代理服务
+// RestartProxy 重启代理服务并同步广播代理状态变更事件
 func (s *StudioService) RestartProxy(desiredPort int) (int, error) {
 	_ = s.proxyServer.Stop()
-	return s.proxyServer.Start(desiredPort)
+	newPort, err := s.proxyServer.Start(desiredPort)
+	if s.eventBus != nil {
+		errMsg := ""
+		if err != nil {
+			errMsg = err.Error()
+		}
+		s.eventBus.EmitProxyStatusChanged(model.ProxyStatusEvent{
+			IsRunning: err == nil,
+			Port:      newPort,
+			Error:     errMsg,
+		})
+	}
+	return newPort, err
 }
