@@ -2,9 +2,11 @@ package store
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -398,6 +400,39 @@ func TestOfficialIdentityLearnFromActivityHistory(t *testing.T) {
 	if _, err := os.Stat(paths.ModelIdentityCacheFile()); err != nil || strings.Contains(paths.ModelIdentityCacheFile(), "tmp") {
 		if err != nil {
 			t.Fatalf("expected persisted cache after history healing: %v", err)
+		}
+	}
+}
+
+func TestOfficialIdentityConcurrentPersistKeepsAllUpdates(t *testing.T) {
+	paths := NewAppDataPaths(t.TempDir())
+	reg := NewOfficialIdentityRegistry(paths.ModelIdentityCacheFile())
+
+	const workers = 16
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < workers; i++ {
+		i := i
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			ph := fmt.Sprintf("MODEL_PLACEHOLDER_M8%02d", i)
+			canon := fmt.Sprintf("gemini-5-concur-%d", i)
+			reg.LearnFromCatalogModels([]model.OfficialCatalogModel{
+				{CatalogModelID: canon, RuntimeModelID: ph, CanonicalModelID: canon},
+			})
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	reloaded := NewOfficialIdentityRegistry(paths.ModelIdentityCacheFile())
+	for i := 0; i < workers; i++ {
+		ph := fmt.Sprintf("MODEL_PLACEHOLDER_M8%02d", i)
+		want := fmt.Sprintf("gemini-5-concur-%d", i)
+		if got, ok := reloaded.LookupPlaceholder(ph); !ok || got != want {
+			t.Fatalf("persisted snapshot lost concurrent update %s: got (%q, %v), want %q", ph, got, ok, want)
 		}
 	}
 }
