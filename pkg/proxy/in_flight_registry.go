@@ -15,33 +15,33 @@ import (
 )
 
 type activeEntry struct {
-	attribution        model.SessionAttribution
-	requestID          string
-	sessionID          string
-	sourceHost         string
-	clientSourceName   string
-	accountEmail       string
-	accountID          string
-	isOfficial         bool
-	modelName          string
-	quotaBadgeText     string
-	tokensPerSecond    float64
-	timeToFirstTokenMs int64
-	elapsedSeconds     int
-	flowPhase          model.SessionFlowPhase
-	exitAlpha          float64
-	isRetiring         bool
-	isSubagent         bool
-	startTime          time.Time
-	tokens                 int64
-	contextTokens          int64
-	contextLimit           int64
-	contextProfile         ModelContextProfile
-	explicitContextLimit   bool
-	contextWeights         ContextWeights
-	contextBreakdown       *model.ContextBreakdown
-	completedAt            time.Time
-	cancelRetirement       chan struct{}
+	attribution          model.SessionAttribution
+	requestID            string
+	sessionID            string
+	sourceHost           string
+	clientSourceName     string
+	accountEmail         string
+	accountID            string
+	isOfficial           bool
+	modelName            string
+	quotaBadgeText       string
+	tokensPerSecond      float64
+	timeToFirstTokenMs   int64
+	elapsedSeconds       int
+	flowPhase            model.SessionFlowPhase
+	exitAlpha            float64
+	isRetiring           bool
+	isSubagent           bool
+	startTime            time.Time
+	tokens               int64
+	contextTokens        int64
+	contextLimit         int64
+	contextProfile       ModelContextProfile
+	explicitContextLimit bool
+	contextWeights       ContextWeights
+	contextBreakdown     *model.ContextBreakdown
+	completedAt          time.Time
+	cancelRetirement     chan struct{}
 }
 
 // QuotaResolverFunc 动态解析在途会话账号与模型的实时配额徽章文案
