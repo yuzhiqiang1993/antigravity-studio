@@ -348,12 +348,12 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
       </SettingsCard>
 
       {/* ── 卡片 2：状态栏显示 ── */}
-      <SettingsCard title="状态栏显示" icon={<Activity size={18} />}>
+      <SettingsCard title={t('settingsTrayCardTitle')} icon={<Activity size={18} />}>
         {/* 仅显示图标 */}
         <SettingRow
           icon={<LayoutDashboard size={18} />}
-          title="仅显示图标"
-          description="状态栏仅保留应用图标，隐藏所有文本与指标"
+          title={t('settingsTrayOnlyIcon')}
+          description={t('settingsTrayOnlyIconDesc')}
         >
           <StudioSwitch
             checked={!!trayConfig.show_only_icon}
@@ -369,10 +369,10 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
             <div className="py-2 flex items-center justify-between gap-4">
               <div className="flex flex-col gap-0.5">
                 <span className="text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
-                  状态栏效果预览
+                  {t('settingsTrayPreviewTitle')}
                 </span>
                 <span className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
-                  当前配置在 macOS 菜单栏上的呈现效果
+                  {t('settingsTrayPreviewDesc')}
                 </span>
               </div>
               <div
@@ -385,7 +385,7 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
                 <StudioBrandMark className="w-3.5 h-3.5 shrink-0" />
                 <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" />
                 <span className="text-[var(--studio-text-primary)]">
-                  {previewText || '（无额外指标）'}
+                  {previewText || t('settingsTrayPreviewEmpty')}
                 </span>
               </div>
             </div>
@@ -395,16 +395,16 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
             {/* 排布风格 */}
             <SettingRow
               icon={<Sliders size={18} />}
-              title="排布风格"
-              description="极简紧凑兼顾信息与宽度；微标签带有清晰简写字头"
+              title={t('settingsTrayStyle')}
+              description={t('settingsTrayStyleDesc')}
             >
               <StudioSegmented<'compact' | 'labeled'>
                 size="sm"
                 value={trayConfig.style === 'labeled' ? 'labeled' : 'compact'}
                 onChange={(style) => handleUpdateTrayConfig({ style })}
                 options={[
-                  { value: 'compact', label: language === 'zh-CN' ? '极简紧凑' : 'Compact' },
-                  { value: 'labeled', label: language === 'zh-CN' ? '微标签 (会话/耗时)' : 'Labeled (SES/LAT)' },
+                  { value: 'compact', label: t('settingsTrayStyleCompact') },
+                  { value: 'labeled', label: t('settingsTrayStyleLabeled') },
                 ]}
               />
             </SettingRow>
@@ -414,8 +414,8 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
             {/* 活跃会话数 */}
             <SettingRow
               icon={<Radio size={18} />}
-              title="活跃会话"
-              description="有请求正在处理时，显示当前活跃会话数量"
+              title={t('settingsTrayActiveSessions')}
+              description={t('settingsTrayActiveSessionsDesc')}
             >
               <StudioSwitch
                 checked={trayConfig.show_active_sessions !== false}
@@ -428,8 +428,8 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
             {/* 今日平均响应耗时 */}
             <SettingRow
               icon={<Clock size={18} />}
-              title="今日平均耗时"
-              description="显示今日成功完成会话的平均耗时（保留两位小数）"
+              title={t('settingsTrayAvgDuration')}
+              description={t('settingsTrayAvgDurationDesc')}
             >
               <StudioSwitch
                 checked={!!trayConfig.show_avg_duration}
@@ -442,8 +442,8 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
             {/* 输出吞吐速率 TPS */}
             <SettingRow
               icon={<Gauge size={18} />}
-              title="输出速度 (TPS)"
-              description="显示今日模型平均每秒输出 Token 吐字速率"
+              title={t('settingsTrayTps')}
+              description={t('settingsTrayTpsDesc')}
             >
               <StudioSwitch
                 checked={!!trayConfig.show_tps}
@@ -456,8 +456,8 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
             {/* 最新使用模型 */}
             <SettingRow
               icon={<Sparkles size={18} />}
-              title="最新使用模型"
-              description="显示最近一次调用的模型名称"
+              title={t('settingsTrayLatestModel')}
+              description={t('settingsTrayLatestModelDesc')}
             >
               <StudioSwitch
                 checked={!!trayConfig.show_latest_model}

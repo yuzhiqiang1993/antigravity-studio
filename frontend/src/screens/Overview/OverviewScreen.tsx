@@ -56,7 +56,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   const summary = propSummary ?? storeSummary;
   const hosts = propHosts ?? storeHosts;
   const recentLogs = propRecentLogs ?? storeRecentLogs;
-  const { s } = useTranslation();
+  const { t, s } = useTranslation();
   const themeMode = useThemeStore((st) => st.themeMode);
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
   const togglePrivacyMode = usePrivacyStore((state) => state.togglePrivacyMode);
@@ -157,12 +157,12 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
     try {
       await useOverviewStore.getState().toggleHostProxy(hostKey, targetEnabled);
       if (targetEnabled) {
-        notify.success(`已为 ${getHostMetaTitle(hostKey)} 开启本地代理接管`);
+        notify.success(t('overviewProxyTakeoverSuccess', { host: getHostMetaTitle(hostKey) }));
       } else {
-        notify.success(`已恢复 ${getHostMetaTitle(hostKey)} 为官方直连`);
+        notify.success(t('overviewProxyDirectSuccess', { host: getHostMetaTitle(hostKey) }));
       }
     } catch (err: any) {
-      notify.error(`切换代理失败: ${err?.message || "未知错误"}`);
+      notify.error(t('overviewProxyToggleFailed', { error: err?.message || s.commonUnknownError || "未知错误" }));
     } finally {
       hostOperationInFlight.current = false;
       setOperatingHost(null);
@@ -251,10 +251,10 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   const handleMigrateEnvironment = async () => {
     try {
       await StudioApi.migrateSharedHostEnvironment();
-      notify.success("已清除外部残留环境变量并同步至当前 Studio 环境");
+      notify.success(t('overviewEnvMigratedSuccess'));
       onRefresh();
     } catch (err: any) {
-      notify.error(`环境迁移失败: ${err?.message || "未知错误"}`);
+      notify.error(t('overviewEnvMigrateFailed', { error: err?.message || s.commonUnknownError || "未知错误" }));
     }
   };
 
@@ -284,7 +284,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
 
   const handleCopyAddress = () => {
     navigator.clipboard.writeText(`http://127.0.0.1:${port}`);
-    notify.success("已复制本地代理地址");
+    notify.success(t('overviewProxyAddressCopied'));
   };
 
   const getHostMetaTitle = (key: HostKey) => {
@@ -414,7 +414,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
             }
             if (config) {
               await StudioApi.saveConfig({ ...config, custom_host_paths: currentPaths });
-              notify.success("宿主安装路径已更新并重新探测");
+              notify.success(t('overviewHostPathUpdated'));
               onRefresh();
             }
           }}
