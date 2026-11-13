@@ -639,11 +639,11 @@ retryLoop:
 			return nil, true
 		}
 
-		client := s.httpClient
+		var client *http.Client
 		if p.isAiChat {
 			client = s.generationHTTPClient(p.finalAccount)
-		} else if s.clientRegistry != nil {
-			client = s.clientRegistry.GetAPIClient(p.finalAccount)
+		} else {
+			client = s.apiHTTPClient(p.finalAccount)
 		}
 		p.attribution.UpstreamModelID = p.wireUpstreamModelID
 		p.syncAttemptAttribution()
