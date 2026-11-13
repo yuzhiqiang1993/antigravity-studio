@@ -907,34 +907,37 @@ const FeatureCapabilityBadges: React.FC<{
           ? `${feat.displayName}: ${feat.tagDescription || feat.tagTitle || '即将停供'}`
           : `${feat.displayName}: ${feat.tagDescription || feat.tagTitle || '未开通'}`;
 
+        // 跟随当前 MD3 主题色板：可用模型使用 primary 主色系，提醒态使用主题中性容器配警告圆点，未开通使用虚线弱化态
         const bg = isSupported
-          ? (isDark ? 'rgba(5, 150, 105, 0.24)' : 'rgba(16, 185, 129, 0.16)')
+          ? `color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) ${isDark ? 55 : 75}%, transparent)`
           : isNotice
-          ? (isDark ? 'rgba(217, 119, 6, 0.24)' : 'rgba(245, 158, 11, 0.18)')
-          : (isDark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(100, 116, 139, 0.12)');
+          ? `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${isDark ? 65 : 78}%, transparent)`
+          : `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${isDark ? 25 : 35}%, transparent)`;
 
         const text = isSupported
-          ? (isDark ? '#6EE7B7' : '#047857')
+          ? 'var(--md-sys-color-on-primary-container, #0369A1)'
           : isNotice
-          ? (isDark ? '#FDE68A' : '#B45309')
-          : (isDark ? '#CBD5E1' : '#475569');
+          ? 'var(--md-sys-color-on-surface-variant, #334155)'
+          : 'var(--studio-text-muted, #5A6B80)';
 
         const border = isSupported
-          ? (isDark ? 'rgba(52, 211, 153, 0.45)' : 'rgba(5, 150, 105, 0.38)')
+          ? `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${isDark ? 36 : 22}%, transparent)`
           : isNotice
-          ? (isDark ? 'rgba(251, 191, 36, 0.45)' : 'rgba(217, 119, 6, 0.38)')
-          : (isDark ? 'rgba(148, 163, 184, 0.3)' : 'rgba(148, 163, 184, 0.35)');
+          ? `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 65 : 75}%, transparent)`
+          : `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 55 : 65}%, transparent)`;
 
         const dotBg = isSupported
-          ? (isDark ? '#34D399' : '#059669')
+          ? 'var(--md-sys-color-primary, #0284C7)'
           : isNotice
-          ? (isDark ? '#FBBF24' : '#D97706')
-          : (isDark ? '#94A3B8' : '#64748B');
+          ? 'var(--studio-status-warning, #92400E)'
+          : 'var(--md-sys-color-outline, #94A3B8)';
 
         return (
           <StudioTooltip key={feat.key} text={tooltip} position="below">
             <span
-              className="inline-flex h-5 items-center gap-1.5 rounded-md border px-1.5 text-[10.5px] font-semibold leading-none whitespace-nowrap select-none cursor-default transition-all hover:brightness-105"
+              className={`inline-flex h-5 items-center gap-1.5 rounded-md border px-1.5 text-[10.5px] font-semibold leading-none whitespace-nowrap select-none cursor-default transition-all hover:brightness-105 ${
+                !isSupported && !isNotice ? 'border-dashed' : ''
+              }`}
               style={{
                 backgroundColor: bg,
                 color: text,
