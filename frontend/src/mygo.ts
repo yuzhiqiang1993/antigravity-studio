@@ -827,6 +827,9 @@ export interface ModelQuotaInfo {
   resetTimeEpochSeconds?: number;
   isExhausted: boolean;
   disabled?: boolean;
+  tagTitle?: string;
+  tagDescription?: string;
+  agentSortOrder?: number;
 }
 
 export interface ModelRouteVariant {

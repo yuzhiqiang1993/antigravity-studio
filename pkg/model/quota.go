@@ -111,4 +111,7 @@ type ModelQuotaInfo struct {
 	ResetTimeEpochSeconds *int64      `json:"resetTimeEpochSeconds,omitempty"`
 	IsExhausted           bool        `json:"isExhausted"`
 	Disabled              bool        `json:"disabled,omitempty"`
+	TagTitle              string      `json:"tagTitle,omitempty"`
+	TagDescription        string      `json:"tagDescription,omitempty"`
+	AgentSortOrder        *int        `json:"agentSortOrder,omitempty"`
 }
