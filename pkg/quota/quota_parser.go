@@ -10,6 +10,13 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
+type parsedQuotaBucket struct {
+	groupID     string
+	family      string
+	displayName string
+	bucket      model.ModelQuotaInfo
+}
+
 // parseQuotaSummaryGroups 解析 retrieveUserQuotaSummary 响应为配额分组。
 //
 // 1:1 对齐 Kotlin `parseQuotaSummaryGroups(responseText)`：
@@ -34,97 +41,124 @@ func parseQuotaSummaryGroups(body string) []model.QuotaGroup {
 		container = nested
 	}
 
+	items := make([]parsedQuotaBucket, 0, 8)
+	items = append(items, parseNestedSummaryGroupBuckets(container)...)
+	items = append(items, parseKeyedFamilySummaryBuckets(container)...)
+	items = append(items, parseFlatSummaryBuckets(container)...)
+
 	byID := map[string]*model.QuotaGroup{}
 	order := []string{}
 	bucketIDs := make(map[string]bool)
 
-	addBucket := func(groupID, family, displayName string, bucket model.ModelQuotaInfo) {
-		group, exists := byID[groupID]
+	for _, item := range items {
+		group, exists := byID[item.groupID]
 		if !exists {
-			label := familyLabel(family)
-			if groupID == model.QuotaGroupGeminiArgon {
+			label := familyLabel(item.family)
+			displayName := item.displayName
+			if item.groupID == model.QuotaGroupGeminiArgon {
 				label = "Gemini Argon"
-				if displayName == familyLabel(family) {
+				if displayName == familyLabel(item.family) {
 					displayName = label
 				}
 			}
 			group = &model.QuotaGroup{
-				ID:          groupID,
-				Family:      family,
+				ID:          item.groupID,
+				Family:      item.family,
 				Label:       label,
 				DisplayName: displayName,
 				Buckets:     []model.ModelQuotaInfo{},
 			}
-			byID[groupID] = group
-			order = append(order, groupID)
+			byID[item.groupID] = group
+			order = append(order, item.groupID)
 		}
+		bucket := item.bucket
 		if bucket.ID == "" {
-			bucket.ID = fmt.Sprintf("%s-%s-%d", groupID, bucket.Window, len(group.Buckets))
+			bucket.ID = fmt.Sprintf("%s-%s-%d", item.groupID, bucket.Window, len(group.Buckets))
 		}
 		baseID := bucket.ID
-		for suffix := 2; bucketIDs[groupID+":"+bucket.ID]; suffix++ {
+		for suffix := 2; bucketIDs[item.groupID+":"+bucket.ID]; suffix++ {
 			bucket.ID = fmt.Sprintf("%s#%d", baseID, suffix)
 		}
-		bucketIDs[groupID+":"+bucket.ID] = true
+		bucketIDs[item.groupID+":"+bucket.ID] = true
 		group.Buckets = append(group.Buckets, bucket)
 	}
 
-	parseBucket := func(groupID, family, displayName string, obj map[string]any, fallbackWindow model.QuotaWindow) {
-		window := quotaSummaryWindow(obj)
-		if window == model.QuotaWindowUnknown {
-			window = fallbackWindow
-		}
-		fraction := rawFractionOf(obj)
-		addBucket(groupID, family, displayName, model.ModelQuotaInfo{
-			ID:                    firstString(obj, "id", "bucketId", "bucket_id"),
-			DisplayName:           displayName,
-			Family:                strPtr(family),
-			Window:                window,
-			RemainingFraction:     fraction,
-			Percentage:            percentOf(obj),
-			ResetTimeIso:          resetTimeIsoOf(obj),
-			ResetTimeEpochSeconds: resetEpochOf(obj),
-			IsExhausted:           fraction <= 0,
-		})
+	groups := make([]model.QuotaGroup, 0, len(order))
+	for _, groupID := range order {
+		groups = append(groups, *byID[groupID])
 	}
+	return groups
+}
 
-	// 官方形态：groups[] 的族信息可能只出现在展示元数据或 bucket ID 中。
-	if groups, ok := container["groups"].([]any); ok {
-		for _, entry := range groups {
-			obj, ok := entry.(map[string]any)
-			if !ok {
-				continue
-			}
-			buckets, ok := obj["buckets"].([]any)
-			if !ok {
-				continue
-			}
-			groupMetadata := firstString(obj, "displayName", "label", "title") + " " + firstString(obj, "description") + " " + firstString(obj, "id", "name")
-			metadata := groupMetadata
-			for _, entry := range buckets {
-				if bucket, ok := entry.(map[string]any); ok {
-					metadata += " " + firstString(bucket, "bucketId", "bucket_id", "id")
-				}
-			}
-			family := quotaSummaryFamily(metadata)
-			if family == "other" || family == "" {
-				continue
-			}
-			displayName := firstString(obj, "displayName", "label", "title")
-			if displayName == "" {
-				displayName = familyLabel(family)
-			}
-			for _, entry := range buckets {
-				if bucket, ok := entry.(map[string]any); ok {
-					// A sibling Argon bucket must not reclassify ordinary Gemini quota.
-					bucketMetadata := groupMetadata + " " + firstString(bucket, "bucketId", "bucket_id", "id")
-					parseBucket(quotaSummaryGroupID(family, bucketMetadata), family, displayName, bucket, model.QuotaWindowUnknown)
-				}
+func buildSummaryBucketInfo(displayName, family string, obj map[string]any, fallbackWindow model.QuotaWindow) model.ModelQuotaInfo {
+	window := quotaSummaryWindow(obj)
+	if window == model.QuotaWindowUnknown {
+		window = fallbackWindow
+	}
+	fraction := rawFractionOf(obj)
+	return model.ModelQuotaInfo{
+		ID:                    firstString(obj, "id", "bucketId", "bucket_id"),
+		DisplayName:           displayName,
+		Family:                strPtr(family),
+		Window:                window,
+		RemainingFraction:     fraction,
+		Percentage:            percentOf(obj),
+		ResetTimeIso:          resetTimeIsoOf(obj),
+		ResetTimeEpochSeconds: resetEpochOf(obj),
+		IsExhausted:           fraction <= 0,
+	}
+}
+
+// parseNestedSummaryGroupBuckets 解析官方形态：groups[] 的族信息可能只出现在展示元数据或 bucket ID 中。
+func parseNestedSummaryGroupBuckets(container map[string]any) []parsedQuotaBucket {
+	groups, ok := container["groups"].([]any)
+	if !ok {
+		return nil
+	}
+	var out []parsedQuotaBucket
+	for _, entry := range groups {
+		obj, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		buckets, ok := obj["buckets"].([]any)
+		if !ok {
+			continue
+		}
+		groupMetadata := firstString(obj, "displayName", "label", "title") + " " + firstString(obj, "description") + " " + firstString(obj, "id", "name")
+		metadata := groupMetadata
+		for _, entry := range buckets {
+			if bucket, ok := entry.(map[string]any); ok {
+				metadata += " " + firstString(bucket, "bucketId", "bucket_id", "id")
 			}
 		}
+		family := quotaSummaryFamily(metadata)
+		if family == "other" || family == "" {
+			continue
+		}
+		displayName := firstString(obj, "displayName", "label", "title")
+		if displayName == "" {
+			displayName = familyLabel(family)
+		}
+		for _, entry := range buckets {
+			if bucket, ok := entry.(map[string]any); ok {
+				// A sibling Argon bucket must not reclassify ordinary Gemini quota.
+				bucketMetadata := groupMetadata + " " + firstString(bucket, "bucketId", "bucket_id", "id")
+				out = append(out, parsedQuotaBucket{
+					groupID:     quotaSummaryGroupID(family, bucketMetadata),
+					family:      family,
+					displayName: displayName,
+					bucket:      buildSummaryBucketInfo(displayName, family, bucket, model.QuotaWindowUnknown),
+				})
+			}
+		}
 	}
+	return out
+}
 
-	// 形态 A：`{ "claude": { "fiveHour": {...}, "weekly": {...} }, "gemini": {...} }`
+// parseKeyedFamilySummaryBuckets 解析形态 A：`{ "claude": { "fiveHour": {...}, "weekly": {...} }, "gemini": {...} }`
+func parseKeyedFamilySummaryBuckets(container map[string]any) []parsedQuotaBucket {
+	var out []parsedQuotaBucket
 	for key, value := range container {
 		obj, ok := value.(map[string]any)
 		if !ok {
@@ -135,6 +169,7 @@ func parseQuotaSummaryGroups(body string) []model.QuotaGroup {
 			continue
 		}
 		groupID := quotaSummaryGroupID(family, key)
+		label := familyLabel(family)
 		for windowKey, windowValue := range obj {
 			windowObj, ok := windowValue.(map[string]any)
 			if !ok {
@@ -144,48 +179,60 @@ func parseQuotaSummaryGroups(body string) []model.QuotaGroup {
 			if window == "" {
 				continue
 			}
-			addBucket(groupID, family, familyLabel(family), model.ModelQuotaInfo{
-				ID:                    groupID + "-" + window,
-				DisplayName:           familyLabel(family),
-				Family:                strPtr(family),
-				Window:                window,
-				RemainingFraction:     rawFractionOf(windowObj),
-				Percentage:            percentOf(windowObj),
-				ResetTimeIso:          resetTimeIsoOf(windowObj),
-				ResetTimeEpochSeconds: resetEpochOf(windowObj),
-				IsExhausted:           rawFractionOf(windowObj) <= 0,
+			fraction := rawFractionOf(windowObj)
+			out = append(out, parsedQuotaBucket{
+				groupID:     groupID,
+				family:      family,
+				displayName: label,
+				bucket: model.ModelQuotaInfo{
+					ID:                    groupID + "-" + window,
+					DisplayName:           label,
+					Family:                strPtr(family),
+					Window:                window,
+					RemainingFraction:     fraction,
+					Percentage:            percentOf(windowObj),
+					ResetTimeIso:          resetTimeIsoOf(windowObj),
+					ResetTimeEpochSeconds: resetEpochOf(windowObj),
+					IsExhausted:           fraction <= 0,
+				},
 			})
 		}
 	}
+	return out
+}
 
-	// 形态 B：`{ "buckets": [ {family, window, remainingFraction, ...}, ... ] }`
-	if buckets, ok := container["buckets"].([]any); ok {
-		for _, entry := range buckets {
-			obj, ok := entry.(map[string]any)
-			if !ok {
-				continue
-			}
-			rawFamily := firstString(obj, "family", "modelFamily", "group", "id", "name", "bucketId", "bucket_id")
-			family := quotaSummaryFamily(rawFamily)
-			if family == "" {
-				family = "other"
-			}
-
-			displayName := firstString(obj, "displayName", "label", "title")
-			if displayName == "" {
-				displayName = familyLabel(family)
-			}
-			// 保留旧 flat buckets 格式未声明窗口时的 5h 默认值。
-			metadata := rawFamily + " " + displayName + " " + firstString(obj, "bucketId", "bucket_id", "id", "name")
-			parseBucket(quotaSummaryGroupID(family, metadata), family, displayName, obj, model.QuotaWindowFiveHour)
+// parseFlatSummaryBuckets 解析形态 B：`{ "buckets": [ {family, window, remainingFraction, ...}, ... ] }`
+func parseFlatSummaryBuckets(container map[string]any) []parsedQuotaBucket {
+	buckets, ok := container["buckets"].([]any)
+	if !ok {
+		return nil
+	}
+	var out []parsedQuotaBucket
+	for _, entry := range buckets {
+		obj, ok := entry.(map[string]any)
+		if !ok {
+			continue
 		}
-	}
+		rawFamily := firstString(obj, "family", "modelFamily", "group", "id", "name", "bucketId", "bucket_id")
+		family := quotaSummaryFamily(rawFamily)
+		if family == "" {
+			family = "other"
+		}
 
-	groups := make([]model.QuotaGroup, 0, len(order))
-	for _, groupID := range order {
-		groups = append(groups, *byID[groupID])
+		displayName := firstString(obj, "displayName", "label", "title")
+		if displayName == "" {
+			displayName = familyLabel(family)
+		}
+		// 保留旧 flat buckets 格式未声明窗口时的 5h 默认值。
+		metadata := rawFamily + " " + displayName + " " + firstString(obj, "bucketId", "bucket_id", "id", "name")
+		out = append(out, parsedQuotaBucket{
+			groupID:     quotaSummaryGroupID(family, metadata),
+			family:      family,
+			displayName: displayName,
+			bucket:      buildSummaryBucketInfo(displayName, family, obj, model.QuotaWindowFiveHour),
+		})
 	}
-	return groups
+	return out
 }
 
 func quotaSummaryGroupID(family, metadata string) string {
