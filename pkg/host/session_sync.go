@@ -244,6 +244,9 @@ func resolveIDEStateDBPath(stateDbFile string, home string) string {
 }
 
 func openStateDB(path string) (*sql.DB, error) {
+	if err := scopedCheckDBFile(path); err != nil {
+		return nil, err
+	}
 	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(3000)")
 	if err != nil {
 		return nil, err
