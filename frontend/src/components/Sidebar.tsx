@@ -14,7 +14,7 @@ import type { NavTab } from '../types';
 import { useTranslation } from '../i18n';
 import { dragRegionStyle, noDragStyle } from '../utils/windowControls';
 import { StudioTooltip } from './StudioTooltip';
-import { useThemeStore } from '../stores/useThemeStore';
+import { useIsDarkTheme } from '../hooks/useIsDarkTheme';
 
 interface SidebarProps {
   currentTab: NavTab;
@@ -65,12 +65,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   downloadProgress = null,
 }) => {
   const { t } = useTranslation();
-  const themeMode = useThemeStore((s) => s.themeMode);
-  const isDark =
-    themeMode === 'dark' ||
-    (themeMode === 'system' &&
-      typeof window !== 'undefined' &&
-      Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches));
+  const isDark = useIsDarkTheme();
 
   const mainNavItems: { tab: NavTab; label: string; animation: Animation; icon: React.ReactNode }[] = [
     { tab: 'overview', label: t('navOverview'), animation: grid, icon: <LayoutGrid size={22} /> },
