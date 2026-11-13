@@ -442,9 +442,6 @@ func (ct *CooldownTracker) IsCoolingDown(accountID string, family ...string) boo
 // CleanRecovered 在配额快照更新后扫描并解除已恢复健康的冷却与版本锁。
 // 与 CMP cleanRecoveredExpirations 对齐：时间窗已过 + 快照非错误 + 版本已前进 + 配额健康，四者同时满足才解锁。
 func (ct *CooldownTracker) CleanRecovered(quotas map[string]model.AccountQuotaSnapshot, thresholdPercent int) {
-	if len(quotas) == 0 {
-		return
-	}
 	now := time.Now()
 
 	type recoveredEntry struct {
@@ -454,28 +451,36 @@ func (ct *CooldownTracker) CleanRecovered(quotas map[string]model.AccountQuotaSn
 	var recovered []recoveredEntry
 
 	ct.mu.Lock()
+	// 同步清理已到期且不带配额版本锁的孤儿冷却记录（如 MarkCooldown / RecordForbidden），防止 map 无界膨胀。
+	for key, until := range ct.cooldowns {
+		if _, hasVersionLock := ct.exhaustedVersions[key]; !hasVersionLock && !now.Before(until) {
+			delete(ct.cooldowns, key)
+		}
+	}
 	breaker := ct.breaker
-	for key, failedVersion := range ct.exhaustedVersions {
-		if until, ok := ct.cooldowns[key]; ok && now.Before(until) {
-			continue
-		}
+	if len(quotas) > 0 {
+		for key, failedVersion := range ct.exhaustedVersions {
+			if until, ok := ct.cooldowns[key]; ok && now.Before(until) {
+				continue
+			}
 
-		accountID, family := splitCooldownKey(key)
-		snap, ok := quotas[accountID]
-		if !ok || snap.IsError || snap.IsForbidden {
-			continue
-		}
-		if snap.FetchedAt <= failedVersion {
-			continue
-		}
-		if !quotasHealthyForFamily(&snap, family, thresholdPercent) {
-			continue
-		}
+			accountID, family := splitCooldownKey(key)
+			snap, ok := quotas[accountID]
+			if !ok || snap.IsError || snap.IsForbidden {
+				continue
+			}
+			if snap.FetchedAt <= failedVersion {
+				continue
+			}
+			if !quotasHealthyForFamily(&snap, family, thresholdPercent) {
+				continue
+			}
 
-		delete(ct.exhaustedVersions, key)
-		delete(ct.cooldowns, key)
-		if breaker != nil && !strings.HasPrefix(family, "quota/") {
-			recovered = append(recovered, recoveredEntry{accountID: accountID, family: family})
+			delete(ct.exhaustedVersions, key)
+			delete(ct.cooldowns, key)
+			if breaker != nil && !strings.HasPrefix(family, "quota/") {
+				recovered = append(recovered, recoveredEntry{accountID: accountID, family: family})
+			}
 		}
 	}
 	ct.mu.Unlock()
