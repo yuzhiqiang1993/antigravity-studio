@@ -289,7 +289,7 @@ func (r *Registry) scopedTransportLocked(key string, cfg *model.AccountProxyConf
 		MaxConnsPerHost:     ScopedMaxConnsPerHost,
 		IdleConnTimeout:     ScopedPoolKeepAlive,
 		TLSHandshakeTimeout: ConnectTimeout,
-		ForceAttemptHTTP2:   isStreaming,
+		ForceAttemptHTTP2:   true,
 		HTTP2:               defaultHTTP2Config(),
 	}
 	if isStreaming {
