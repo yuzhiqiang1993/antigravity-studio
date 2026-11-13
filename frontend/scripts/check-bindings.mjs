@@ -49,20 +49,65 @@ function parseTsMethods(source) {
   return methods;
 }
 
+function parseGoEvents(source) {
+  const events = new Set();
+  const pattern = /mygo\.NewEvent\[[^\n]+\]\("([^"]+)"\)/g;
+  let match;
+  while ((match = pattern.exec(source)) !== null) {
+    events.add(match[1]);
+  }
+  return events;
+}
+
+function parseTsEvents(source) {
+  const marker = 'export const events = {';
+  const index = source.indexOf(marker);
+  if (index < 0) return null;
+  const end = source.indexOf('} as const;', index);
+  const block = end >= 0 ? source.slice(index, end) : source.slice(index);
+  const events = new Set();
+  const pattern = /event<[^\n]+>\("([^"]+)"\)/g;
+  let match;
+  while ((match = pattern.exec(block)) !== null) {
+    events.add(match[1]);
+  }
+  return events;
+}
+
 function toCamel(name) {
   return name.charAt(0).toLowerCase() + name.slice(1);
 }
 
 function main() {
-  const goMethods = parseGoMethods(goFiles.map((file) => readFileSync(file, 'utf8')).join('\n'));
-  const tsMethods = parseTsMethods(readFileSync(tsFile, 'utf8'));
+  const goSource = goFiles.map((file) => readFileSync(file, 'utf8')).join('\n');
+  const tsSource = readFileSync(tsFile, 'utf8');
+  const goMethods = parseGoMethods(goSource);
+  const tsMethods = parseTsMethods(tsSource);
 
   const missing = [...goMethods.keys()].filter((name) => !tsMethods.has(toCamel(name))).sort();
   const goCamel = new Set([...goMethods.keys()].map(toCamel));
   const extra = [...tsMethods].filter((name) => !goCamel.has(name)).sort();
 
-  if (missing.length === 0 && extra.length === 0) {
-    console.log(`[bindings] ✓ ${goMethods.size} 个 RPC 与前端绑定一致`);
+  const shouldCheckEvents = !process.env.BINDINGS_GO_FILE || goSource.includes('mygo.NewEvent');
+  const goEvents = shouldCheckEvents ? parseGoEvents(goSource) : new Set();
+  const tsEvents = shouldCheckEvents ? parseTsEvents(tsSource) : null;
+  const missingEvents = shouldCheckEvents && tsEvents
+    ? [...goEvents].filter((name) => !tsEvents.has(name)).sort()
+    : [];
+  const extraEvents = shouldCheckEvents && tsEvents
+    ? [...tsEvents].filter((name) => !goEvents.has(name)).sort()
+    : [];
+  const missingEventBlock = shouldCheckEvents && !tsEvents;
+
+  if (
+    missing.length === 0 &&
+    extra.length === 0 &&
+    !missingEventBlock &&
+    missingEvents.length === 0 &&
+    extraEvents.length === 0
+  ) {
+    const eventMsg = tsEvents ? `、${goEvents.size} 个事件` : '';
+    console.log(`[bindings] ✓ ${goMethods.size} 个 RPC${eventMsg}与前端绑定一致`);
     return;
   }
 
@@ -79,6 +124,17 @@ function main() {
   if (extra.length > 0) {
     console.error('\n前端存在 Go 侧已不存在的 RPC（可能是重命名或删除后的残留）：');
     for (const name of extra) console.error(`  - ${name}`);
+  }
+  if (missingEventBlock) {
+    console.error('\nmygo.ts 中未找到 `export const events = {`，事件通道绑定缺失。');
+  }
+  if (missingEvents.length > 0) {
+    console.error('\n前端缺少以下事件通道绑定：');
+    for (const name of missingEvents) console.error(`  - ${name}`);
+  }
+  if (extraEvents.length > 0) {
+    console.error('\n前端存在 Go 侧已不存在的事件通道绑定：');
+    for (const name of extraEvents) console.error(`  - ${name}`);
   }
   console.error('');
   process.exit(1);
