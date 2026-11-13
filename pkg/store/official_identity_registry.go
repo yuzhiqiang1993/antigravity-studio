@@ -71,6 +71,8 @@ type OfficialIdentityCacheFile struct {
 // OfficialIdentityRegistry 维护运行期动态学习到的官方模型占位符、展示名、家族与上下文窗口。
 type OfficialIdentityRegistry struct {
 	mu                    sync.RWMutex
+	diskMu                sync.Mutex // 串行化缓存快照写盘，避免持有读写锁 r.mu 时执行磁盘 I/O
+	savedRevision         uint64     // 仅在 diskMu 内读写，防止乱序落盘旧快照覆盖新版本
 	cacheFile             string
 	revision              atomic.Uint64
 	placeholders          map[string]string
@@ -192,7 +194,7 @@ func (r *OfficialIdentityRegistry) loadFromDisk() {
 			r.aliases[aliasKey] = canon
 		}
 	}
-	r.revision.Add(1)
+	r.savedRevision = r.revision.Add(1)
 }
 
 func (r *OfficialIdentityRegistry) snapshotLocked() OfficialIdentityCacheFile {
@@ -241,14 +243,31 @@ func (r *OfficialIdentityRegistry) commitLocked(changed bool) bool {
 		return false
 	}
 	r.revision.Add(1)
-	if r.cacheFile != "" {
-		payload := r.snapshotLocked()
-		if data, err := json.MarshalIndent(payload, "", "  "); err == nil {
-			_ = os.MkdirAll(filepath.Dir(r.cacheFile), 0700)
-			_ = WriteFileAtomically(r.cacheFile, data, true)
+	return true
+}
+
+func (r *OfficialIdentityRegistry) persistSnapshot() {
+	if r.cacheFile == "" {
+		return
+	}
+	r.diskMu.Lock()
+	defer r.diskMu.Unlock()
+	if r.revision.Load() <= r.savedRevision {
+		return
+	}
+	r.mu.RLock()
+	rev := r.revision.Load()
+	payload := r.snapshotLocked()
+	r.mu.RUnlock()
+	if rev <= r.savedRevision {
+		return
+	}
+	if data, err := json.MarshalIndent(payload, "", "  "); err == nil {
+		_ = os.MkdirAll(filepath.Dir(r.cacheFile), 0700)
+		if err := WriteFileAtomically(r.cacheFile, data, true); err == nil {
+			r.savedRevision = rev
 		}
 	}
-	return true
 }
 
 // LearnFromCatalogSnapshot 从完整官方目录快照中学习模型身份与上下文窗口。
@@ -416,7 +435,6 @@ func (r *OfficialIdentityRegistry) LearnFromCatalogModels(models []model.Officia
 	}
 
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	changed := false
 
 	// 第一遍：非 disabled/deprecated 观测；第二遍：disabled/deprecated 仅做缺口补全
@@ -431,7 +449,13 @@ func (r *OfficialIdentityRegistry) LearnFromCatalogModels(models []model.Officia
 		}
 	}
 
-	return r.commitLocked(changed)
+	committed := r.commitLocked(changed)
+	r.mu.Unlock()
+
+	if committed {
+		r.persistSnapshot()
+	}
+	return committed
 }
 
 func (r *OfficialIdentityRegistry) applyCandidateLocked(
@@ -622,10 +646,12 @@ func (r *OfficialIdentityRegistry) LearnFromQuotaSnapshot(snap model.AccountQuot
 				}
 			}
 		}
-		if r.commitLocked(extraChanged) {
-			changed = true
-		}
+		extraCommitted := r.commitLocked(extraChanged)
 		r.mu.Unlock()
+		if extraCommitted {
+			changed = true
+			r.persistSnapshot()
+		}
 	}
 
 	return changed
@@ -745,7 +771,6 @@ func (r *OfficialIdentityRegistry) LearnFromActivityHistory(db *sql.DB) bool {
 	}
 
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	changed := false
 	emptyTargets := map[string]map[string]struct{}{}
 	for _, c := range candidates {
@@ -753,7 +778,13 @@ func (r *OfficialIdentityRegistry) LearnFromActivityHistory(db *sql.DB) bool {
 			changed = true
 		}
 	}
-	return r.commitLocked(changed)
+	committed := r.commitLocked(changed)
+	r.mu.Unlock()
+
+	if committed {
+		r.persistSnapshot()
+	}
+	return committed
 }
 
 // LookupPlaceholder 查表还原官方占位符（如 MODEL_PLACEHOLDER_M*）对应的规范模型 ID。
