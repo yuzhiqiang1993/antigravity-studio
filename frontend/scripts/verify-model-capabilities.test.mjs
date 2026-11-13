@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { accountCapabilities, matchesCapabilityFilter, runtimeSchedulingGroup } from '../src/screens/Accounts/modelCapabilities.ts';
+import { accountCapabilities, extractFeatureCapabilities, matchesCapabilityFilter, runtimeSchedulingGroup } from '../src/screens/Accounts/modelCapabilities.ts';
 import { argonQuotaDisplay } from '../src/screens/Accounts/argonQuota.ts';
 import { calculateAccountDiagnosis, calculateDisplayAccounts } from '../src/screens/Accounts/displaySorter.ts';
 import { isServingInCurrentTab, modelTabFamilyKey } from '../src/screens/Accounts/types.ts';
@@ -244,4 +244,78 @@ test('runtime serving is group-scoped while model family remains gemini', () => 
   assert.equal(isServingInCurrentTab(state), true);
   assert.equal(isServingInCurrentTab({ ...state, modelTab: 'CLAUDE' }), false);
   assert.equal(isServingInCurrentTab({ ...state, servingModelFamily: 'gemini' }), true);
+});
+
+test('feature capabilities derive pool placement and versions dynamically from API buckets and tags', () => {
+  const std5hReset = 1_794_544_238;
+  const stdWeeklyReset = 1_794_654_300;
+  const advWeeklyReset = 1_794_625_559;
+  const snapshot = {
+    groups: [
+      {
+        id: 'gemini',
+        family: 'gemini',
+        buckets: [
+          { id: 'gemini-5h', window: '5h', remainingFraction: 0.1659, resetTimeEpochSeconds: std5hReset },
+          { id: 'gemini-weekly', window: 'weekly', remainingFraction: 0.4895, resetTimeEpochSeconds: stdWeeklyReset },
+        ],
+      },
+      {
+        id: 'gemini-argon',
+        family: 'gemini',
+        buckets: [
+          { id: 'gemini-argon-weekly', window: 'weekly', remainingFraction: 0.0174, resetTimeEpochSeconds: advWeeklyReset },
+        ],
+      },
+    ],
+    models: [
+      { id: 'gemini-3-flash', displayName: 'Gemini 3 Flash', family: 'gemini', window: '5h', remainingFraction: 0.1659, resetTimeEpochSeconds: std5hReset, percentage: 17, isExhausted: false },
+      { id: 'gemini-3.8-flash-tiered', displayName: 'gemini-3.8-flash-tiered', family: 'gemini', window: '5h', remainingFraction: 0.1659, resetTimeEpochSeconds: std5hReset, percentage: 17, isExhausted: false },
+      { id: 'gemini-3.8-flash-medium', displayName: 'Gemini 3.8 Flash (Medium)', family: 'gemini', window: '5h', remainingFraction: 0.1659, resetTimeEpochSeconds: std5hReset, percentage: 17, isExhausted: false, agentSortOrder: 3 },
+      { id: 'gemini-4-hydrogen-high', displayName: 'Gemini 4 Hydrogen (High)', family: 'gemini', window: '5h', remainingFraction: 0.1659, resetTimeEpochSeconds: std5hReset, percentage: 17, isExhausted: false, tagTitle: 'New', agentSortOrder: 1 },
+      { id: 'orchestrator-argon', displayName: 'Orchestrator (Argon)', family: 'gemini', window: 'weekly', remainingFraction: 0.0174, resetTimeEpochSeconds: advWeeklyReset, percentage: 2, isExhausted: false, tagTitle: 'New', agentSortOrder: 2 },
+      { id: 'gemini-4-argon-high', displayName: 'Gemini 4 Argon (High)', family: 'gemini', window: 'weekly', remainingFraction: 0.0174, resetTimeEpochSeconds: advWeeklyReset, percentage: 2, isExhausted: false, tagTitle: 'New', agentSortOrder: 0 },
+      { id: 'gemini-4-carbon-disabled', displayName: 'Gemini 4 Carbon', family: 'gemini', window: 'unknown', remainingFraction: 0, percentage: 0, isExhausted: false, disabled: true, tagTitle: 'Unavailable', tagDescription: 'Ultra only', agentSortOrder: 5 },
+      { id: 'claude-opus-6-0-high', displayName: 'Claude Opus 6.0 (High)', family: 'claude', window: '5h', remainingFraction: 1, percentage: 100, isExhausted: false, tagTitle: 'New', agentSortOrder: 4 },
+    ],
+  };
+
+  const features = extractFeatureCapabilities(snapshot);
+  assert.deepEqual(features.map((f) => f.displayName), [
+    'Gemini 4 Argon',
+    'Gemini 4 Hydrogen',
+    'Orchestrator (Argon)',
+    'Gemini 3.8 Flash',
+    'Claude Opus 6.0',
+    'Gemini 4 Carbon',
+  ]);
+  const byName = Object.fromEntries(features.map((f) => [f.displayName, f]));
+  assert.equal(byName['Gemini 4 Hydrogen'].quotaPool, 'standard');
+  assert.equal(byName['Gemini 3.8 Flash'].quotaPool, 'standard');
+  assert.equal(byName['Gemini 4 Argon'].quotaPool, 'advanced');
+  assert.equal(byName['Orchestrator (Argon)'].quotaPool, 'advanced');
+  assert.equal(byName['Gemini 4 Carbon'].status, 'disabled');
+  assert.equal(byName['Gemini 4 Carbon'].quotaPool, 'advanced');
+  assert.equal(byName['Claude Opus 6.0'].family, 'claude');
+  assert.equal(byName['Claude Opus 6.0'].status, 'supported');
+  assert.equal(byName['Gemini 3 Flash'], undefined);
+  assert.equal(byName['gemini-3.8-flash-tiered'], undefined);
+
+  const disabledSnapshot = {
+    groups: [],
+    models: [
+      { id: 'gemini-3.8-flash-high', displayName: 'Gemini 3.8 Flash (High)', family: 'gemini', window: '5h', remainingFraction: 1, percentage: 100, isExhausted: false, agentSortOrder: 0 },
+      { id: 'gemini-3.8-flash-tiered', displayName: 'gemini-3.8-flash-tiered', family: 'gemini', window: '5h', remainingFraction: 1, percentage: 100, isExhausted: false },
+      { id: 'gemini-4-carbon-disabled', displayName: 'Gemini 4 Carbon', family: 'gemini', window: 'unknown', remainingFraction: 0, percentage: 0, isExhausted: false, disabled: true, tagTitle: 'Unavailable', tagDescription: 'Gemini 4 Carbon is currently available to Ultra plan subscribers.', agentSortOrder: 1 },
+      { id: 'gemini-4-argon-disabled', displayName: 'Gemini 4 Argon', family: 'gemini', window: 'unknown', remainingFraction: 0, percentage: 0, isExhausted: false, disabled: true, tagTitle: 'Unavailable', tagDescription: 'Gemini 4 Argon is currently available to Ultra and paid Pro plan subscribers.', agentSortOrder: 2 },
+      { id: 'gemini-4-hydrogen-disabled', displayName: 'Gemini 4 Hydrogen', family: 'gemini', window: 'unknown', remainingFraction: 0, percentage: 0, isExhausted: false, disabled: true, tagTitle: 'Unavailable', tagDescription: 'Gemini 4 Hydrogen is currently available to paid Pro and Ultra subscribers.', agentSortOrder: 3 },
+    ],
+  };
+  const disabledByName = Object.fromEntries(extractFeatureCapabilities(disabledSnapshot).map((f) => [f.displayName, f]));
+  assert.equal(disabledByName['gemini-3.8-flash-tiered'], undefined);
+  assert.equal(disabledByName['Gemini 3.8 Flash'].quotaPool, 'standard');
+  assert.equal(disabledByName['Gemini 4 Hydrogen'].quotaPool, 'standard');
+  assert.equal(disabledByName['Gemini 4 Hydrogen'].status, 'disabled');
+  assert.equal(disabledByName['Gemini 4 Argon'].quotaPool, 'advanced');
+  assert.equal(disabledByName['Gemini 4 Carbon'].quotaPool, 'advanced');
 });

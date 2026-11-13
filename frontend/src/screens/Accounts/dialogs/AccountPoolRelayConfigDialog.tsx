@@ -159,17 +159,24 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
     () => accounts.some((account) => isClaudeEligibleAccount(account, quotas[account.id])),
     [accounts, quotas]
   );
+  const hasHydrogenAccounts = useMemo(
+    () => accounts.some((account) => matchesCapabilityFilter(quotas[account.id], 'hydrogen')),
+    [accounts, quotas]
+  );
 
   const capabilityOptions = useMemo(() => {
     const opts = [
       { value: 'all' as CapabilityFilter, label: t('accountsCapabilityAll') },
       { value: 'argon' as CapabilityFilter, label: t('accountsSupportsArgon') },
     ];
+    if (hasHydrogenAccounts) {
+      opts.push({ value: 'hydrogen' as CapabilityFilter, label: t('accountsSupportsHydrogen') });
+    }
     if (hasClaudeAccounts) {
       opts.push({ value: 'opus55' as CapabilityFilter, label: t('accountsSupportsOpus55') });
     }
     return opts;
-  }, [hasClaudeAccounts, t]);
+  }, [hasHydrogenAccounts, hasClaudeAccounts, t]);
 
   const candidateTags = useMemo(
     () => Array.from(new Set(candidates.flatMap((account) => account.tags || []))).sort(),
