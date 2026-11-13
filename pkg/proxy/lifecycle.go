@@ -110,6 +110,9 @@ type terminalActivityParams struct {
 	ErrorSource         string
 	ResponseErrorSource string
 	ResponseErrorMsg    string
+	FailureKind         string
+	ContextLimitTokens  int64
+	RetryAfterMs        int64
 }
 
 func (ar ActivityRecorder) EmitTopologyStart(reqID, modelID, accountID, accountEmail, clientSource string, isRelayed bool) {
@@ -256,6 +259,15 @@ func (ar ActivityRecorder) RecordTerminal(p terminalActivityParams) {
 		if p.DecisionReason != "" {
 			metaMap["decision_reason"] = p.DecisionReason
 		}
+	}
+	if p.FailureKind != "" {
+		metaMap["failure_kind"] = p.FailureKind
+	}
+	if p.ContextLimitTokens > 0 {
+		metaMap["context_limit_tokens"] = p.ContextLimitTokens
+	}
+	if p.RetryAfterMs > 0 {
+		metaMap["retry_after_ms"] = p.RetryAfterMs
 	}
 
 	compressionPatch := s.applySessionCompressionMetadata(

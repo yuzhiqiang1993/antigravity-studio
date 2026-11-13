@@ -74,6 +74,7 @@ type officialPipeline struct {
 	inlineMediaStripped   bool
 	thoughtSigSanitized   bool
 	thoughtScopeKey       string
+	lastInspection        relayResponseInspection
 }
 
 func newOfficialPipeline(s *Server, w http.ResponseWriter, r *http.Request) *officialPipeline {
@@ -682,6 +683,20 @@ retryLoop:
 			}
 		}
 
+		if p.lastInspection.FailureKind == "context_overflow" || p.lastInspection.FailureKind == "client_cancelled" {
+			if p.lastInspection.FailureKind == "context_overflow" {
+				if p.lastInspection.ContextLimit > 0 {
+					log.Printf("[ProxyServer] 上游返回上下文超限 (status=%d, limit=%d tokens)，禁止故障转移并直接返回客户端",
+						resp.StatusCode, p.lastInspection.ContextLimit)
+				} else {
+					log.Printf("[ProxyServer] 上游返回上下文超限 (status=%d)，禁止故障转移并直接返回客户端",
+						resp.StatusCode)
+				}
+			}
+			upstreamResp = resp
+			break
+		}
+
 		if retry, doneResp := p.handleAuthRetry(attempt, resp); retry {
 			continue
 		} else if doneResp != nil {
@@ -820,27 +835,35 @@ func (p *officialPipeline) handlePayloadSanitizeRetry(attempt int, resp *http.Re
 }
 
 func (p *officialPipeline) recordAttemptErrorFeedback(resp *http.Response) {
+	p.lastInspection = relayResponseInspection{}
 	if resp.StatusCode < 400 {
 		return
 	}
 	s := p.server
-	kind := ""
-	errMsg := ""
-	if p.finalAttempt != nil {
-		kind, errMsg = inspectRelayResponse(resp)
+	inspection := inspectRelayResponse(resp)
+	if p.r.Context().Err() != nil || resp.StatusCode == 499 {
+		inspection.FailureKind = "client_cancelled"
 	}
-	p.finalAttempt.Complete(&model.RelayResult{
-		StatusCode:  resp.StatusCode,
-		DurationMs:  time.Since(p.attemptStart).Milliseconds(),
-		FailureKind: kind,
-	})
-	if kind == "account_unavailable" && p.finalAccount != nil && s.accountStore != nil {
+	p.lastInspection = inspection
+	if p.finalAttempt != nil {
+		if inspection.FailureKind == "rate_limited" && inspection.RetryAfterMs > 0 {
+			p.finalAttempt.SetRetryAfter(time.Duration(inspection.RetryAfterMs) * time.Millisecond)
+		}
+		p.finalAttempt.Complete(&model.RelayResult{
+			StatusCode:  resp.StatusCode,
+			DurationMs:  time.Since(p.attemptStart).Milliseconds(),
+			FailureKind: inspection.FailureKind,
+		})
+	}
+	if inspection.FailureKind == "account_unavailable" && p.finalAccount != nil && s.accountStore != nil {
+		errMsg := inspection.Message
 		if strings.TrimSpace(errMsg) == "" {
 			errMsg = "账号服务已被封禁或暂停使用 (ToS Violation / Account Suspended)"
 		}
 		_ = s.accountStore.MarkAccountStatus(p.finalAccount.ID, model.AccountStatusError, &errMsg)
 	}
-	if p.isAiChat && resp.StatusCode == http.StatusTooManyRequests && p.finalAccount != nil {
+	if p.isAiChat && resp.StatusCode == http.StatusTooManyRequests && p.finalAccount != nil &&
+		inspection.FailureKind != "context_overflow" && inspection.FailureKind != "client_cancelled" {
 		s.triggerQuotaRefreshOn429(p.finalAccount.ID, p.modelID, p.attemptStart)
 	}
 }
@@ -911,7 +934,14 @@ func (p *officialPipeline) handleAuthRetry(attempt int, resp *http.Response) (re
 
 func (p *officialPipeline) handleRateLimitOrBackoffRetry(attempt int, resp *http.Response) bool {
 	s := p.server
-	retryAfterMs, hasRetryAfter := ParseRetryAfterMs(resp.Header)
+	retryAfterMs := p.lastInspection.RetryAfterMs
+	hasRetryAfter := retryAfterMs > 0
+	if headerRetryAfterMs, hasHeader := ParseRetryAfterMs(resp.Header); hasHeader {
+		if headerRetryAfterMs > retryAfterMs {
+			retryAfterMs = headerRetryAfterMs
+		}
+		hasRetryAfter = true
+	}
 
 	nextAccount, nextRelayed := p.selectRetryAccount(p.finalAccount)
 	if nextAccount == nil && resp.StatusCode == http.StatusTooManyRequests && p.isAiChat && p.relayEnabled {
@@ -936,8 +966,18 @@ func (p *officialPipeline) handleRateLimitOrBackoffRetry(attempt int, resp *http
 		return true
 	}
 
-	if !p.relayDisabled && (p.strictPoolReq || (p.isAiChat && pool.ResolveQuotaFamily(p.modelID) == model.QuotaGroupGeminiArgon)) && resp.StatusCode == http.StatusTooManyRequests {
-		return false
+	if resp.StatusCode == http.StatusTooManyRequests {
+		if !p.relayDisabled && (p.strictPoolReq || (p.isAiChat && pool.ResolveQuotaFamily(p.modelID) == model.QuotaGroupGeminiArgon)) {
+			return false
+		}
+		if p.lastInspection.FailureKind == "quota_exhausted" {
+			log.Printf("[ProxyServer] 账号 %s 遭遇 429 配额耗尽 (quota_exhausted)，跳过无效原地重试", accountEmailOf(p.finalAccount))
+			return false
+		}
+		if p.lastInspection.FailureKind == "rate_limited" && retryAfterMs > 10*maxInPlaceBackoffMs {
+			log.Printf("[ProxyServer] 上游 429 建议退避 %dms 超过单次请求等待上限，结束原地重试", retryAfterMs)
+			return false
+		}
 	}
 
 	backoffMs := CalculateBackoffMs(attempt, retryAfterMs, hasRetryAfter)
@@ -991,7 +1031,20 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 		p.terminalPhase = model.PhaseCompleted
 	}
 	if p.isAiChat && upstreamResp.StatusCode == http.StatusTooManyRequests && p.finalAccount != nil {
-		log.Printf("[ProxyServer] 账号 %s 遭遇 429 限流，已标记冷却", p.finalAccount.Profile.Email)
+		switch p.lastInspection.FailureKind {
+		case "quota_exhausted":
+			log.Printf("[ProxyServer] 账号 %s 遭遇 429 配额耗尽 (quota_exhausted)", p.finalAccount.Profile.Email)
+		case "rate_limited":
+			if p.lastInspection.RetryAfterMs > 0 {
+				log.Printf("[ProxyServer] 账号 %s 遭遇 429 短时限流 (rate_limited, retry_after=%dms)，已触发冷却", p.finalAccount.Profile.Email, p.lastInspection.RetryAfterMs)
+			} else {
+				log.Printf("[ProxyServer] 账号 %s 遭遇 429 短时限流 (rate_limited)，已触发冷却", p.finalAccount.Profile.Email)
+			}
+		case "context_overflow":
+			// 上下文超限由请求体触发，不记录限流冷却日志
+		default:
+			log.Printf("[ProxyServer] 账号 %s 遭遇 429 限流，已标记冷却", p.finalAccount.Profile.Email)
+		}
 	}
 
 	for k, vv := range upstreamResp.Header {
@@ -1033,6 +1086,17 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 	}
 
 	duration := time.Since(p.start).Milliseconds()
+	terminalFailureKind := p.lastInspection.FailureKind
+	if p.r.Context().Err() != nil || upstreamResp.StatusCode == 499 {
+		terminalFailureKind = "client_cancelled"
+	} else if p.responseErr != nil {
+		if responseBody.errorSource(p.responseErr) == "UPSTREAM_TRANSPORT" {
+			terminalFailureKind = "upstream_transport"
+		} else {
+			terminalFailureKind = "downstream_error"
+		}
+	}
+
 	shouldRecordLog := p.isAiChat || (s.configStore != nil && s.configStore.Get().CollectNonChatLogs)
 	if s.activityStore != nil && shouldRecordLog {
 		errMsg, errSrc := "", ""
@@ -1041,6 +1105,16 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 			if errorCapture != nil && p.r.Context().Err() == nil {
 				if summary := errorCapture.message(); summary != "" {
 					errMsg = summary
+				} else if p.lastInspection.FailureKind == "context_overflow" {
+					if p.lastInspection.ContextLimit > 0 {
+						errMsg = fmt.Sprintf("请求上下文长度超出模型限制 (%d tokens)", p.lastInspection.ContextLimit)
+					} else {
+						errMsg = "请求上下文长度超出模型限制"
+					}
+				} else if p.lastInspection.FailureKind == "quota_exhausted" {
+					errMsg = "当前账号配额已耗尽 (quota_exhausted)"
+				} else if p.lastInspection.FailureKind == "rate_limited" {
+					errMsg = "上游触发短时限流 (rate_limited)"
 				}
 			}
 			errSrc = "UPSTREAM_RESPONSE"
@@ -1091,24 +1165,17 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 			ErrorSource:         errSrc,
 			ResponseErrorSource: responseErrorSource,
 			ResponseErrorMsg:    responseErrorMessage,
+			FailureKind:         terminalFailureKind,
+			ContextLimitTokens:  p.lastInspection.ContextLimit,
+			RetryAfterMs:        p.lastInspection.RetryAfterMs,
 		})
 	}
 
-	failureKind := ""
-	if p.r.Context().Err() != nil {
-		failureKind = "client_cancelled"
-	} else if p.responseErr != nil {
-		if responseBody.errorSource(p.responseErr) == "UPSTREAM_TRANSPORT" {
-			failureKind = "upstream_transport"
-		} else {
-			failureKind = "downstream_error"
-		}
-	}
 	p.finalAttempt.Complete(&model.RelayResult{
 		StatusCode:  upstreamResp.StatusCode,
 		DurationMs:  time.Since(p.attemptStart).Milliseconds(),
 		IsSuccess:   upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 && !p.responseFailed && p.responseErr == nil && p.r.Context().Err() == nil,
-		FailureKind: failureKind,
+		FailureKind: terminalFailureKind,
 	})
 
 	if p.isAiChat {

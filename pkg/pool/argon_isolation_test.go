@@ -684,3 +684,102 @@ func TestResetCooldownKeepsAttemptStartDeadline(t *testing.T) {
 		})
 	}
 }
+
+func TestCircuitBreakerIgnoresContextOverflowAndClientCancel(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		statusCode  int
+		failureKind string
+	}{
+		{name: "context_overflow_400", statusCode: 400, failureKind: "context_overflow"},
+		{name: "context_overflow_500", statusCode: 500, failureKind: "context_overflow"},
+		{name: "client_cancelled_499_empty_kind", statusCode: 499, failureKind: ""},
+		{name: "client_cancelled_499_named", statusCode: 499, failureKind: "client_cancelled"},
+		{name: "client_cancelled_0_named", statusCode: 0, failureKind: "client_cancelled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			acc := relayTestAccount("a", true)
+			snap := relayTestQuota("a", "gemini", .8, .8)
+			p := NewAccountPool(relayTestStore(t, []model.AccountInfo{acc}, map[string]model.AccountQuotaSnapshot{"a": snap}))
+			breaker := p.GetCircuitBreaker()
+
+			// 连续触发超过熔断阈值次数，断路器计数与遥测 EWMA 均不得被污染
+			for range FailuresToTrip + 2 {
+				breaker.RecordAttemptFailure("a", "gemini", tc.statusCode, tc.failureKind)
+				if tc.statusCode == 499 || tc.statusCode == 400 {
+					breaker.RecordFailure("a", "gemini", tc.statusCode)
+				}
+				attempt := p.BeginRelayAttempt("a", "gemini-2.5-pro")
+				attempt.Complete(&model.RelayResult{
+					StatusCode:  tc.statusCode,
+					DurationMs:  25,
+					FailureKind: tc.failureKind,
+				})
+			}
+
+			state, failures, _ := breaker.GetState("a", "gemini")
+			if state != model.CircuitBreakerClosed || failures != 0 {
+				t.Fatalf("unexpected breaker state=%s failures=%d (want CLOSED failures=0)", state, failures)
+			}
+			if p.cooldownTracker.IsCoolingDown("a", "gemini") {
+				t.Fatal("non-account failure put account into cooldown")
+			}
+			_, rate := p.GetTelemetry().GetEWMA("a", "gemini")
+			if rate != 1 {
+				t.Fatalf("non-account failure penalized EWMA rate=%g (want 1)", rate)
+			}
+			savedAcc, err := p.accountStore.GetAccount(context.Background(), "a")
+			if err != nil || savedAcc == nil || savedAcc.Status != model.AccountStatusActive {
+				t.Fatalf("account status altered unexpectedly: %+v err=%v", savedAcc, err)
+			}
+
+			// HALF_OPEN 探针收到同类非账号错误时，应仅释放租约而不打回 OPEN
+			for range FailuresToTrip {
+				breaker.RecordFailure("a", "gemini", 503)
+			}
+			_, _, retryAt := breaker.GetState("a", "gemini")
+			if wait := time.Until(retryAt); wait > 0 {
+				time.Sleep(wait + time.Millisecond)
+			}
+			lease, ok := breaker.AcquireLease("a", "gemini")
+			if !ok {
+				t.Fatal("expected half-open lease")
+			}
+			probeAttempt := p.BeginRelayAttempt("a", "gemini-2.5-pro", lease)
+			probeAttempt.Complete(&model.RelayResult{
+				StatusCode:  tc.statusCode,
+				DurationMs:  15,
+				FailureKind: tc.failureKind,
+			})
+			stateAfter, _, _ := breaker.GetState("a", "gemini")
+			if stateAfter != model.CircuitBreakerHalfOpen {
+				t.Fatalf("probe failure state=%s want HALF_OPEN", stateAfter)
+			}
+			if !breaker.CanAcquireLease("a", "gemini", true) {
+				t.Fatal("probe lease was not released after non-account failure")
+			}
+		})
+	}
+}
+
+func TestRateLimitedAttemptHonorsRetryAfterCooldown(t *testing.T) {
+	acc := relayTestAccount("a", true)
+	snap := relayTestQuota("a", "gemini", .8, .8)
+	p := NewAccountPool(relayTestStore(t, []model.AccountInfo{acc}, map[string]model.AccountQuotaSnapshot{"a": snap}))
+
+	attempt := p.BeginRelayAttempt("a", "gemini-2.5-pro")
+	attempt.SetRetryAfter(90 * time.Second)
+	attempt.Complete(&model.RelayResult{
+		StatusCode:  429,
+		DurationMs:  40,
+		FailureKind: "rate_limited",
+	})
+
+	until, ok := p.cooldownTracker.GetThawTime("a", "gemini")
+	if !ok || until.Before(time.Now().Add(80*time.Second)) {
+		t.Fatalf("expected ~90s cooldown honoring Retry-After, got ok=%v until=%v", ok, until)
+	}
+	if p.cooldownTracker.IsCoolingDown("a", "quota/gemini") {
+		t.Fatal("transient rate_limited must not lock exhausted quota version")
+	}
+}
