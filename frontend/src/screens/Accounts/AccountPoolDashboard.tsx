@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import settings from 'react-useanimations/lib/settings';
+import { GitBranch } from 'lucide-react';
 import { StudioAnimatedIcon } from '../../components/StudioAnimatedIcon';
 import { SettingsIcon, ChevronDownIcon } from '../../components/icons/StudioIcons';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
@@ -14,7 +15,11 @@ import {
 } from '../../utils/accountPoolStrategy';
 export { accountPoolStrategyLabel as relayStrategyLabel } from '../../utils/accountPoolStrategy';
 import { relayDisableReasonTooltipKey, type RelayPoolDisableReason } from './dialogs/accountPoolRelayLogic';
-import { resolveCorePoolStrategy, resolveModelDispatchEnabled } from './dialogs/modelDispatchLogic';
+import {
+  hasModelDispatchRules,
+  resolveCorePoolStrategy,
+  resolveModelDispatchEnabled,
+} from './dialogs/modelDispatchLogic';
 import {
   AccountPoolRelayConfig,
   AccountPoolRelayStrategy,
@@ -62,9 +67,12 @@ const PoolControls: React.FC<{
   const activeStrategy = resolveCorePoolStrategy(relayConfig);
   const strategyName = relayStrategyLabel(activeStrategy, t) || relayStrategyLabel(DEFAULT_ACCOUNT_POOL_STRATEGY, t);
   const modelDispatchEnabled = resolveModelDispatchEnabled(relayConfig);
+  const dispatchRulesReady = hasModelDispatchRules(relayConfig);
   const modelDispatchTooltip = modelDispatchEnabled
     ? `${t('accountsPoolModelDispatchTooltip')}\n${t('accountsPoolModelDispatchOnDesc', { strategy: strategyName })}`
-    : `${t('accountsPoolModelDispatchTooltip')}\n${t('accountsPoolModelDispatchOffDesc')}`;
+    : dispatchRulesReady
+      ? `${t('accountsPoolModelDispatchTooltip')}\n${t('accountsPoolModelDispatchOffDesc')}`
+      : `${t('accountsPoolModelDispatchTooltip')}\n${t('accountsModelDispatchNeedsConfigToast')}`;
   const hasClaudeAccounts = (claudeCount ?? 0) > 0;
   const effectiveDisableReason: RelayPoolDisableReason =
     relayDisableReason !== undefined
@@ -76,10 +84,19 @@ const PoolControls: React.FC<{
           : null;
   const insufficientAccounts = effectiveDisableReason !== null;
   const relayEnabled = !insufficientAccounts && relayConfig.enabled;
+  const modelDispatchActive = relayEnabled && modelDispatchEnabled;
   const triggerLabel = relayEnabled ? strategyName : t('accountsPoolDisabledStatus');
   const switchDisabledTooltip = effectiveDisableReason
     ? t(relayDisableReasonTooltipKey(effectiveDisableReason))
     : '';
+  const triggerTooltip = insufficientAccounts
+    ? switchDisabledTooltip
+    : modelDispatchActive
+      ? `${t('accountsPoolModelDispatchLabel')} · ${t('accountsPoolModelDispatchOnDesc', { strategy: strategyName })}`
+      : '';
+  const triggerAriaLabel = modelDispatchActive
+    ? `${t('accountsGlobalScheduling')}: ${triggerLabel} (${t('accountsPoolModelDispatchLabel')})`
+    : `${t('accountsGlobalScheduling')}: ${triggerLabel}`;
 
   return (
     <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5">
@@ -103,11 +120,11 @@ const PoolControls: React.FC<{
 
       <div className="flex items-center">
         <div className="relative">
-          <StudioTooltip text={switchDisabledTooltip} enabled={!menuOpen && insufficientAccounts}>
+          <StudioTooltip text={triggerTooltip} enabled={!menuOpen && (insufficientAccounts || modelDispatchActive)}>
             <button
               type="button"
               onClick={() => setMenuOpen(true)}
-              aria-label={`${t('accountsGlobalScheduling')}: ${triggerLabel}`}
+              aria-label={triggerAriaLabel}
               className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-[12px] font-semibold transition-colors hover:brightness-[0.98]"
               style={{
                 backgroundColor:
@@ -129,12 +146,20 @@ const PoolControls: React.FC<{
                 }}
               />
               <span className="max-w-[140px] truncate">{triggerLabel}</span>
+              {modelDispatchActive && (
+                <GitBranch
+                  size={11}
+                  aria-hidden="true"
+                  className="shrink-0"
+                  style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+                />
+              )}
               <ChevronDownIcon size={14} style={{ color: 'var(--studio-icon-base, #334155)' }} />
             </button>
           </StudioTooltip>
-          <StudioDropdownMenu open={menuOpen} onClose={() => setMenuOpen(false)} minWidth={200}>
-            <StudioTooltip text={switchDisabledTooltip} enabled={insufficientAccounts}>
-              <div className="mx-1 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface,#0F172A)_6%,transparent)]">
+          <StudioDropdownMenu open={menuOpen} onClose={() => setMenuOpen(false)} minWidth={224}>
+            <StudioTooltip text={switchDisabledTooltip} enabled={insufficientAccounts} className="w-full">
+              <div className="mx-1 min-w-0 flex-1 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface,#0F172A)_6%,transparent)]">
                 <StudioSwitch
                   checked={relayEnabled}
                   disabled={insufficientAccounts}
@@ -149,6 +174,41 @@ const PoolControls: React.FC<{
                 />
               </div>
             </StudioTooltip>
+            {onToggleModelDispatch && (
+              <StudioTooltip text={modelDispatchTooltip} position="right" maxWidth={260} className="w-full">
+                <div
+                  className={`mx-1 min-w-0 flex-1 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface,#0F172A)_6%,transparent)] ${
+                    !relayEnabled ? 'opacity-65' : ''
+                  }`}
+                >
+                  <StudioSwitch
+                    checked={modelDispatchEnabled}
+                    onCheckedChange={(checked) => {
+                      if (checked && !dispatchRulesReady) {
+                        setMenuOpen(false);
+                      }
+                      onToggleModelDispatch(checked);
+                    }}
+                    size="sm"
+                    className="w-full"
+                    label={
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--studio-text-primary,#0F172A)]">
+                        <GitBranch
+                          size={12}
+                          aria-hidden="true"
+                          style={{
+                            color: modelDispatchActive
+                              ? 'var(--md-sys-color-primary, #0284C7)'
+                              : 'var(--studio-text-muted, #64748B)',
+                          }}
+                        />
+                        <span>{t('accountsPoolModelDispatchLabel')}</span>
+                      </span>
+                    }
+                  />
+                </div>
+              </StudioTooltip>
+            )}
             <StudioMenuDivider />
             {ALL_RELAY_STRATEGIES.map((strategy) => (
               <StudioDropdownMenuItem
@@ -166,22 +226,6 @@ const PoolControls: React.FC<{
           </StudioDropdownMenu>
         </div>
       </div>
-
-      {onToggleModelDispatch && (
-        <StudioTooltip text={modelDispatchTooltip}>
-          <div className="flex items-center gap-1.5 whitespace-nowrap">
-            <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-[var(--md-sys-color-outline-variant)]" />
-            <span className="text-[11px] font-medium text-[var(--studio-text-secondary)]">
-              {t('accountsPoolModelDispatchLabel')}
-            </span>
-            <StudioSwitch
-              checked={modelDispatchEnabled}
-              onCheckedChange={onToggleModelDispatch}
-              label={<span className="sr-only">{t('accountsPoolModelDispatchLabel')}</span>}
-            />
-          </div>
-        </StudioTooltip>
-      )}
     </div>
   );
 };

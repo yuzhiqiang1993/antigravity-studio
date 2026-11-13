@@ -1202,14 +1202,25 @@ test('accounts without claude models completely hide claude UI (post-Nov-2 defen
   assert.ok(markupNoClaude.includes(dictionary.accountsPoolDisabledStatus));
   assert.ok(markupNoClaude.includes(dictionary.accountsPoolModelDispatchLabel));
   assert.equal(markupNoClaude.split('data-testid="pool-strategy-menu"')[0].includes('role="switch"'), false);
+  // 模型优先账号开关也已合并进策略下拉菜单，工具栏不再暴露外置开关
+  const menuTailNoClaude = markupNoClaude.split('data-testid="pool-strategy-menu"')[1] || '';
+  assert.equal((markupNoClaude.match(/role="switch"/g) || []).length, 2);
+  assert.equal((menuTailNoClaude.split('<hr/>')[0].match(/role="switch"/g) || []).length, 2);
+  assert.equal(menuTailNoClaude.split('<hr/>')[0].includes(dictionary.accountsPoolModelDispatchLabel), true);
   assert.equal(markupNoClaude.includes('Claude 调度'), false);
   assert.equal(markupNoClaude.includes('Claude 调度池'), false);
   assert.equal(toggledTo, null);
 
-  // 3b. 多账号启用调度时，策略胶囊显示当前 4 选 1 策略名，且下拉菜单内包含账号池调度开关与全部 4 项策略
+  // 3b. 多账号启用调度且同时启用模型优先账号时，下拉菜单保留双开关且外层无独立 switch，触发器标注模型优先账号状态
   const markupMultiActive = renderToStaticMarkup(
     React.createElement(Dashboard, {
-      relayConfig: { enabled: true, model_dispatch_enabled: false, strategy: 'RESET_FIRST', candidate_min_percent: 5 },
+      relayConfig: {
+        enabled: true,
+        model_dispatch_enabled: true,
+        model_preferred_accounts: { 'gemini-4-argon': ['nov2-acc'] },
+        strategy: 'RESET_FIRST',
+        candidate_min_percent: 5,
+      },
       accounts: [paidProAccount, { ...paidProAccount, id: 'nov2-acc-2' }],
       totalAccountCount: 2,
       poolAccountCount: 2,
@@ -1228,8 +1239,10 @@ test('accounts without claude models completely hide claude UI (post-Nov-2 defen
   assert.ok(markupMultiActive.includes(strategies.accountPoolStrategyLabel('RESET_FIRST', t)));
   assert.equal(markupMultiActive.includes(dictionary.accountsPoolDisabledStatus), false);
   assert.equal(markupMultiActive.split('data-testid="pool-strategy-menu"')[0].includes('role="switch"'), false);
+  assert.ok(markupMultiActive.includes(`${strategies.accountPoolStrategyLabel('RESET_FIRST', t)} (${dictionary.accountsPoolModelDispatchLabel})`));
   assert.ok(markupMultiActive.includes('data-testid="pool-strategy-menu"'));
   assert.ok(markupMultiActive.includes(dictionary.accountsGlobalScheduling));
+  assert.equal(((markupMultiActive.split('data-testid="pool-strategy-menu"')[1] || '').match(/role="switch"/g) || []).length, 2);
 
   // 4. Relay 聚合弹窗在所有账号均无 Claude 模型时，不渲染 Claude 预览组选项也不渲染任何 Claude QuotaPill
   const { props, render } = dialogHarness();
