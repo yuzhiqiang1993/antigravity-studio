@@ -113,6 +113,10 @@ type ClaudeScreeningService struct {
 	models []ClaudeModelOption
 
 	cancel context.CancelFunc
+
+	notifyMu       sync.Mutex
+	progressSeq    uint64
+	lastEmittedSeq uint64
 }
 
 // NewClaudeScreeningService 创建筛查服务。
@@ -150,9 +154,8 @@ func (s *ClaudeScreeningService) GetProgress() ClaudeScreeningProgress {
 // 默认选中条件：已有状态沿用其选中态，否则以 refreshToken 非空为准。
 func (s *ClaudeScreeningService) PrepareScreening(accounts []model.AccountInfo, defaultRounds, modelCount int) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	if s.progress.IsRunning {
+		s.mu.Unlock()
 		return
 	}
 
@@ -186,35 +189,38 @@ func (s *ClaudeScreeningService) PrepareScreening(accounts []model.AccountInfo, 
 		TotalCount: selectedCount,
 		States:     states,
 	}
-	s.notifyProgressLocked()
+	prog, seq, ok := s.snapshotProgressLocked()
+	s.mu.Unlock()
+	s.emitProgress(prog, seq, ok)
 }
 
 // ToggleAccountSelection 切换单账号选中态。
 func (s *ClaudeScreeningService) ToggleAccountSelection(accountID string, isSelected bool) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	state, ok := s.progress.States[accountID]
 	if !ok {
+		s.mu.Unlock()
 		return
 	}
 	state.IsSelected = isSelected
 	s.progress.States[accountID] = state
 	s.recountLocked()
-	s.notifyProgressLocked()
+	prog, seq, emitOk := s.snapshotProgressLocked()
+	s.mu.Unlock()
+	s.emitProgress(prog, seq, emitOk)
 }
 
 // SetAllSelected 全选/全不选。
 func (s *ClaudeScreeningService) SetAllSelected(selected bool) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	for id, state := range s.progress.States {
 		state.IsSelected = selected
 		s.progress.States[id] = state
 	}
 	s.recountLocked()
-	s.notifyProgressLocked()
+	prog, seq, ok := s.snapshotProgressLocked()
+	s.mu.Unlock()
+	s.emitProgress(prog, seq, ok)
 }
 
 // recountLocked 重算计数（调用方需持锁）。
@@ -277,11 +283,12 @@ func (s *ClaudeScreeningService) StartScreening(ctx context.Context, accounts []
 	s.progress.FinishedCount = 0
 	s.progress.SuccessCount = 0
 	s.progress.FailedCount = 0
-	s.notifyProgressLocked()
 
 	runCtx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
+	prog, seq, ok := s.snapshotProgressLocked()
 	s.mu.Unlock()
+	s.emitProgress(prog, seq, ok)
 
 	go s.run(runCtx, targets, models, opts.Rounds, opts.Concurrency, totalSteps)
 	return nil
@@ -307,8 +314,9 @@ func (s *ClaudeScreeningService) StopScreening() {
 		}
 	}
 	s.progress.IsRunning = false
-	s.notifyProgressLocked()
+	prog, seq, ok := s.snapshotProgressLocked()
 	s.mu.Unlock()
+	s.emitProgress(prog, seq, ok)
 }
 
 // run 执行并发筛查主循环。
@@ -450,10 +458,9 @@ func (s *ClaudeScreeningService) currentAttemptOf(accountID string) int {
 
 func (s *ClaudeScreeningService) updateState(accountID string, transform func(AccountClaudeScreeningState) AccountClaudeScreeningState) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	state, ok := s.progress.States[accountID]
 	if !ok {
+		s.mu.Unlock()
 		return
 	}
 	s.progress.States[accountID] = transform(state)
@@ -472,7 +479,9 @@ func (s *ClaudeScreeningService) updateState(accountID string, transform func(Ac
 	s.progress.FinishedCount = finished
 	s.progress.SuccessCount = success
 	s.progress.FailedCount = failed
-	s.notifyProgressLocked()
+	prog, seq, emitOk := s.snapshotProgressLocked()
+	s.mu.Unlock()
+	s.emitProgress(prog, seq, emitOk)
 }
 
 func (s *ClaudeScreeningService) cloneProgressLocked() ClaudeScreeningProgress {
@@ -485,12 +494,25 @@ func (s *ClaudeScreeningService) cloneProgressLocked() ClaudeScreeningProgress {
 	return p
 }
 
-func (s *ClaudeScreeningService) notifyProgressLocked() {
+func (s *ClaudeScreeningService) snapshotProgressLocked() (ClaudeScreeningProgress, uint64, bool) {
 	if s.deps.OnProgress == nil {
+		return ClaudeScreeningProgress{}, 0, false
+	}
+	s.progressSeq++
+	return s.cloneProgressLocked(), s.progressSeq, true
+}
+
+func (s *ClaudeScreeningService) emitProgress(prog ClaudeScreeningProgress, seq uint64, ok bool) {
+	if !ok || s.deps.OnProgress == nil {
 		return
 	}
-	prog := s.cloneProgressLocked()
-	go s.deps.OnProgress(prog)
+	s.notifyMu.Lock()
+	defer s.notifyMu.Unlock()
+	if seq <= s.lastEmittedSeq {
+		return
+	}
+	s.lastEmittedSeq = seq
+	s.deps.OnProgress(prog)
 }
 
 // ApplyScreeningResults 批量回写筛查结果（1:1 对齐 Kotlin applyScreeningResults）。
