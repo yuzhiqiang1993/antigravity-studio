@@ -21,9 +21,14 @@ import { StudioCircularGauge, useAnimatedQuotaPercentage } from './StudioCircula
 import { QuotaRefreshCountdown } from './QuotaRefreshCountdown';
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from './StudioMenu';
 import { calculateAccountDiagnosis, type AccountUrgencyDiagnosis } from './displaySorter';
-import { claudeModelVersions } from './claudeModelVersions';
 import { argonQuotaDisplay } from './argonQuota';
-import { accountCapabilities, runtimeSchedulingGroup, type SchedulingGroup } from './modelCapabilities';
+import {
+  accountCapabilities,
+  extractFeatureCapabilities,
+  runtimeSchedulingGroup,
+  type FeatureModelCapability,
+  type SchedulingGroup,
+} from './modelCapabilities';
 import { accountSessionStrategy, isWorkingAccountSession } from './accountActivity';
 import { resolveAccountModelAvailability, type AccountModelAvailability } from './accountModelAvailability';
 import { RefreshIcon, MoreVertIcon } from '../../components/icons/StudioIcons';
@@ -541,12 +546,12 @@ const RingQuotaMatrixBlock: React.FC<{
   modelTab: AccountModelTab;
   isRefreshing: boolean;
   availability: AccountModelAvailability;
-  claudeVersions: string[];
   isForbidden: boolean;
   isError: boolean;
   /** 配额区状态文案覆盖（优先使用异常徽章文案，如「无可用许可」） */
   statusLabel?: string | null;
   headerTrailing?: React.ReactNode;
+  features?: FeatureModelCapability[];
   onScreenClaude?: (() => void) | null;
 }> = ({
   groups,
@@ -554,11 +559,11 @@ const RingQuotaMatrixBlock: React.FC<{
   modelTab,
   isRefreshing,
   availability,
-  claudeVersions,
   isForbidden,
   isError,
   statusLabel,
   headerTrailing,
+  features,
   onScreenClaude,
 }) => {
   const { t } = useTranslation();
@@ -584,22 +589,6 @@ const RingQuotaMatrixBlock: React.FC<{
         >
           {t('accountsModelFamily', { label: familyLabel })}
         </span>
-        {modelTab === 'CLAUDE' && claudeVersions.length > 0 && (
-          <StudioTooltip text={t('accountsClaudeVersionTooltip', { versions: claudeVersions.join(' / ') })}>
-            <span
-              className="inline-flex h-[18px] shrink-0 items-center rounded border px-1.5 text-[10px] font-semibold leading-none tabular-nums"
-              style={{
-                color: isDark
-                  ? 'color-mix(in srgb, var(--studio-brand-claude, #C2410C) 55%, white)'
-                  : 'var(--studio-brand-claude, #C2410C)',
-                backgroundColor: 'color-mix(in srgb, var(--studio-brand-claude, #C2410C) 8%, transparent)',
-                borderColor: 'color-mix(in srgb, var(--studio-brand-claude, #C2410C) 22%, transparent)',
-              }}
-            >
-              {claudeVersions.join(' / ')}
-            </span>
-          </StudioTooltip>
-        )}
         <button
           type="button"
           onClick={(e) => {
@@ -727,6 +716,11 @@ const RingQuotaMatrixBlock: React.FC<{
             <span className="min-w-[64px] text-right font-mono text-[16px] font-bold tabular-nums whitespace-nowrap text-[var(--studio-text-muted)]">--%</span>
             <StudioCircularGauge percentage={0} barColor="transparent" size={26} strokeWidth={4.5} />
           </div>
+        </div>
+      )}
+      {features && features.length > 0 && (
+        <div className="pt-0.5">
+          <FeatureCapabilityBadges features={features} isDark={isDark} />
         </div>
       )}
     </div>
@@ -890,6 +884,75 @@ const CompactQuotaBar: React.FC<{
         </span>
       </div>
     </StudioTooltip>
+  );
+};
+
+// ============================================================================
+// 旗舰与受限特性模型能力微徽标（自适应支持 Argon, Hydrogen, Carbon, Claude 5.5+ 等）
+// ============================================================================
+
+const FeatureCapabilityBadges: React.FC<{
+  features: FeatureModelCapability[];
+  isDark: boolean;
+}> = ({ features, isDark }) => {
+  if (features.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+      {features.map((feat) => {
+        const isSupported = feat.status === 'supported';
+        const isNotice = feat.status === 'notice';
+        const tooltip = isSupported
+          ? `${feat.displayName}: ${feat.tagDescription || '可用'}`
+          : isNotice
+          ? `${feat.displayName}: ${feat.tagDescription || feat.tagTitle || '即将停供'}`
+          : `${feat.displayName}: ${feat.tagDescription || feat.tagTitle || '未开通'}`;
+
+        const bg = isSupported
+          ? (isDark ? 'rgba(5, 150, 105, 0.24)' : 'rgba(16, 185, 129, 0.16)')
+          : isNotice
+          ? (isDark ? 'rgba(217, 119, 6, 0.24)' : 'rgba(245, 158, 11, 0.18)')
+          : (isDark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(100, 116, 139, 0.12)');
+
+        const text = isSupported
+          ? (isDark ? '#6EE7B7' : '#047857')
+          : isNotice
+          ? (isDark ? '#FDE68A' : '#B45309')
+          : (isDark ? '#CBD5E1' : '#475569');
+
+        const border = isSupported
+          ? (isDark ? 'rgba(52, 211, 153, 0.45)' : 'rgba(5, 150, 105, 0.38)')
+          : isNotice
+          ? (isDark ? 'rgba(251, 191, 36, 0.45)' : 'rgba(217, 119, 6, 0.38)')
+          : (isDark ? 'rgba(148, 163, 184, 0.3)' : 'rgba(148, 163, 184, 0.35)');
+
+        const dotBg = isSupported
+          ? (isDark ? '#34D399' : '#059669')
+          : isNotice
+          ? (isDark ? '#FBBF24' : '#D97706')
+          : (isDark ? '#94A3B8' : '#64748B');
+
+        return (
+          <StudioTooltip key={feat.key} text={tooltip} position="below">
+            <span
+              className="inline-flex h-5 items-center gap-1.5 rounded-md border px-1.5 text-[10.5px] font-semibold leading-none whitespace-nowrap select-none cursor-default transition-all hover:brightness-105"
+              style={{
+                backgroundColor: bg,
+                color: text,
+                borderColor: border,
+              }}
+            >
+              <span
+                className="h-1.5 w-1.5 rounded-full shrink-0"
+                style={{
+                  backgroundColor: dotBg,
+                }}
+              />
+              <span>{feat.displayName}</span>
+            </span>
+          </StudioTooltip>
+        );
+      })}
+    </div>
   );
 };
 
@@ -1067,7 +1130,6 @@ interface AccountFullCardBodyProps {
   isRefreshing: boolean;
   geminiAvailability: AccountModelAvailability;
   claudeAvailability: AccountModelAvailability;
-  claudeVersions: ReturnType<typeof claudeModelVersions>;
   isRestricted: boolean;
   isAnomaly: boolean;
   quotaSnapshot?: AccountQuotaSnapshot | null;
@@ -1081,6 +1143,7 @@ interface AccountFullCardBodyProps {
   argonWeekly: ModelQuotaInfo | null | undefined;
   argon: ReturnType<typeof argonQuotaDisplay>;
   effectiveArgonActive: boolean;
+  features: FeatureModelCapability[];
   isDebugMode?: boolean;
   diagnosis: AccountUrgencyDiagnosis | null;
   argonDiagnosis: AccountUrgencyDiagnosis | null;
@@ -1117,7 +1180,6 @@ const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = ({
   isRefreshing,
   geminiAvailability,
   claudeAvailability,
-  claudeVersions,
   isRestricted,
   isAnomaly,
   quotaSnapshot,
@@ -1131,6 +1193,7 @@ const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = ({
   argonWeekly,
   argon,
   effectiveArgonActive,
+  features,
   isDebugMode,
   diagnosis,
   argonDiagnosis,
@@ -1149,6 +1212,19 @@ const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = ({
   s,
   t,
 }) => {
+  const standardGeminiFeatures = useMemo(
+    () => features.filter((f) => f.family === 'gemini' && f.quotaPool === 'standard'),
+    [features]
+  );
+  const advancedGeminiFeatures = useMemo(
+    () => features.filter((f) => f.family === 'gemini' && f.quotaPool === 'advanced'),
+    [features]
+  );
+  const claudeFeatures = useMemo(
+    () => features.filter((f) => f.family === 'claude'),
+    [features]
+  );
+
   return (
     <div className="flex w-full flex-1 flex-col gap-3 px-4 py-5">
       {/* 1. 身份行：邮箱 + 备注（左） + 订阅徽章（右） */}
@@ -1230,10 +1306,10 @@ const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = ({
         modelTab={modelTab}
         isRefreshing={isRefreshing}
         availability={modelTab === 'GEMINI' ? geminiAvailability : claudeAvailability}
-        claudeVersions={claudeVersions}
         isForbidden={isRestricted}
         isError={!!quotaSnapshot?.isError || (isAnomaly && !isRestricted)}
         statusLabel={anomaly?.badgeLabel ?? null}
+        features={modelTab === 'GEMINI' ? standardGeminiFeatures : claudeFeatures}
         onScreenClaude={actions.onScreenClaude}
         headerTrailing={
           hasRuntimeBadges ? (
@@ -1278,6 +1354,11 @@ const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = ({
             descriptionOverride={argon?.state === 'shared' ? t('accountsArgonShared') : undefined}
             isDark={isDark}
           />
+          {advancedGeminiFeatures.length > 0 && (
+            <div className="pt-1.5">
+              <FeatureCapabilityBadges features={advancedGeminiFeatures} isDark={isDark} />
+            </div>
+          )}
         </div>
       )}
 
@@ -1711,7 +1792,6 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
 
   const displayEmail = isPrivacyMode ? maskEmail(account.email) : account.email;
   const groups = useMemo(() => normalizedDisplayGroups(quotaSnapshot), [quotaSnapshot]);
-  const claudeVersions = useMemo(() => claudeModelVersions(quotaSnapshot?.models), [quotaSnapshot?.models]);
   const argon = useMemo(() => argonQuotaDisplay(quotaSnapshot), [quotaSnapshot]);
   const capabilities = accountCapabilities(quotaSnapshot);
   const availability = (group: SchedulingGroup, active: boolean): AccountModelAvailability => {
@@ -1772,8 +1852,11 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
     return tierBadgeStyle(tier, isDark);
   })();
 
+  const features = useMemo(() => extractFeatureCapabilities(quotaSnapshot), [quotaSnapshot]);
+
   const tierTooltip =
-    tier === 'PRO' && capabilities.cohort === 'enabled' ? t('accountsNewModelsHint')
+    tier === 'PRO' && capabilities.cohort === 'enabled'
+      ? t('accountsNewModelsHint')
       : tier === 'PRO' && channelTier === 'PROMO_GEMINI_ONLY'
       ? t('accountsTierProGeminiOnlyTooltip')
       : null;
@@ -1928,7 +2011,6 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
             isRefreshing={isRefreshing}
             geminiAvailability={geminiAvailability}
             claudeAvailability={claudeAvailability}
-            claudeVersions={claudeVersions}
             isRestricted={isRestricted}
             isAnomaly={isAnomaly}
             quotaSnapshot={quotaSnapshot}
@@ -1942,6 +2024,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
             argonWeekly={argonWeekly}
             argon={argon}
             effectiveArgonActive={effectiveArgonActive(state)}
+            features={features}
             isDebugMode={state.isDebugMode}
             diagnosis={diagnosis}
             argonDiagnosis={argonDiagnosis}

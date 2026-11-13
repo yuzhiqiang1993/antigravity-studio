@@ -2,7 +2,7 @@ import type { AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
 
 export type Capability = 'supported' | 'disabled' | 'unknown';
 export type NewModelCohort = 'enabled' | 'unopened' | 'partial' | 'unknown';
-export type CapabilityFilter = 'all' | 'argon' | 'opus55';
+export type CapabilityFilter = 'all' | 'argon' | 'opus55' | 'hydrogen';
 export type SchedulingGroup = 'gemini' | 'gemini-argon' | 'claude';
 
 export interface ModelCapabilityCandidate extends Pick<ModelQuotaInfo, 'id'> {
@@ -10,6 +10,267 @@ export interface ModelCapabilityCandidate extends Pick<ModelQuotaInfo, 'id'> {
   displayName?: string;
   scheduling_group?: string;
   schedulingGroup?: string;
+}
+
+export interface FeatureModelCapability {
+  key: string;              // 基于接口展示名归一化的唯一键
+  displayName: string;      // 接口返回并去除思考档位后缀的原始名称（如 'Gemini 4 Argon', 'Orchestrator (Argon)', 'Gemini 3.8 Flash'）
+  family: 'gemini' | 'claude';
+  quotaPool: 'standard' | 'advanced'; // 'standard' 归属上方主配额块，'advanced' 归属下方高级配额块
+  status: 'supported' | 'disabled' | 'notice';
+  tagTitle?: string;
+  tagDescription?: string;
+  sortOrder?: number;
+}
+
+/** 仅剥离思考档位后缀，保留完整模型名（如 'Orchestrator (Argon)' 保留 '(Argon)'）。 */
+function stripModelEffortSuffix(raw: string): string {
+  return String(raw || '')
+    .replace(/\s*\((?:low|minimal|medium|mid|high|xhigh|tiered|thinking|disabled)\)\s*$/i, '')
+    .trim();
+}
+
+/** 根据接口 displayName（回退到 ID）生成干净的展示名，不硬编码裁切版本号。 */
+function formatAgentDisplayName(m: ModelQuotaInfo): string {
+  const cleaned = stripModelEffortSuffix(m.displayName || '');
+  if (cleaned) return cleaned;
+  return String(m.id || '')
+    .replace(/^models\//i, '')
+    .replace(/-(?:low|minimal|medium|mid|high|xhigh|tiered|thinking|disabled)$/i, '')
+    .trim();
+}
+
+/** 判断是否为需要跳过的基础/内部非模型条目（占位符、汇总桶、tiered 别名、tab/chat 内部键）。 */
+function isInternalOrSyntheticModel(id: string): boolean {
+  const lower = String(id || '').trim().toLowerCase();
+  return !lower || /-weekly$|-5h$|-tiered$/i.test(lower) || /^model_placeholder_m\d+$/i.test(lower) || /^(?:chat|tab)_/i.test(lower);
+}
+
+/** 动态提取 Gemini 4+ 旗舰代号（仅用于无 agentSortOrder 的旧快照回退，不限制新模型展示）。 */
+export function extractGeminiFeatureCode(id: string): string | null {
+  const lower = String(id || '').trim().toLowerCase();
+  if (isInternalOrSyntheticModel(lower)) {
+    return null;
+  }
+  const match = /^(?:models\/)?gemini-(?:[4-9]|\d{2,})-([a-z0-9]+)/i.exec(lower);
+  if (!match) return null;
+  const code = match[1].toLowerCase();
+  if (code === 'flash' || code === 'pro' || code === 'ultra' || code === 'lite') {
+    return null;
+  }
+  return code;
+}
+
+/** 判定是否为高阶 Claude 旗舰模型（5.5 及更高主版本）。 */
+export function isHighTierClaude(model: Pick<ModelQuotaInfo, 'id'>): boolean {
+  const lower = String(model.id || '').trim().toLowerCase();
+  if (isInternalOrSyntheticModel(lower)) {
+    return false;
+  }
+  const match = /^(?:models\/)?claude-(opus|sonnet|haiku)-([5-9]|\d{2,})(?:[.-](\d+))?/i.exec(lower);
+  return !!match;
+}
+
+/** 判断模型 quotaInfo 与汇总配额桶是否匹配（余量与重置窗口均由接口字段比对）。 */
+function bucketMatchesModel(model: ModelQuotaInfo, bucket: ModelQuotaInfo): boolean {
+  const hasModelReset = model.resetTimeEpochSeconds != null;
+  const hasBucketReset = bucket.resetTimeEpochSeconds != null;
+  if (hasModelReset && hasBucketReset) {
+    if (Math.abs((model.resetTimeEpochSeconds ?? 0) - (bucket.resetTimeEpochSeconds ?? 0)) > 120) {
+      return false;
+    }
+  } else if (hasModelReset !== hasBucketReset && model.remainingFraction === 0 && bucket.remainingFraction !== 0) {
+    return false;
+  }
+  return Math.abs((model.remainingFraction ?? 0) - (bucket.remainingFraction ?? 0)) <= 0.005;
+}
+
+/**
+ * 纯基于接口返回的配额分组（groups）与基准模型（models）比对，
+ * 动态判定已开通模型属于常规 Gemini 配额池（'standard'）还是独立高级周配额池（'advanced'）。
+ */
+function resolveGeminiQuotaPool(
+  activeItems: ModelQuotaInfo[],
+  snapshot: AccountQuotaSnapshot,
+  baselineStdModels: ModelQuotaInfo[],
+): 'standard' | 'advanced' {
+  const geminiGroups = (snapshot.groups || []).filter(
+    (g) => (g.family || '').toLowerCase() === 'gemini' || (g.id || '').toLowerCase().startsWith('gemini')
+  );
+  const stdGroup = geminiGroups.find(
+    (g) => (g.id || '').toLowerCase() === 'gemini' || !g.id || !(g.id || '').toLowerCase().includes('-')
+  );
+  const advGroups = geminiGroups.filter(
+    (g) => g.id && g.id.toLowerCase() !== 'gemini' && (stdGroup == null || g.id !== stdGroup.id)
+  );
+
+  const stdBuckets = stdGroup?.buckets || [];
+  const stdFiveHourBuckets = stdBuckets.filter((b) => b.window === '5h');
+  const advBuckets = advGroups.flatMap((g) => g.buckets || []);
+
+  const matchesStd5h = stdFiveHourBuckets.length > 0 && activeItems.some((m) => stdFiveHourBuckets.some((b) => bucketMatchesModel(m, b)));
+  const matchesStd = stdBuckets.length > 0 && activeItems.some((m) => stdBuckets.some((b) => bucketMatchesModel(m, b)));
+  const matchesAdv = advBuckets.length > 0 && activeItems.some((m) => advBuckets.some((b) => bucketMatchesModel(m, b)));
+
+  if (matchesStd5h && !matchesAdv) return 'standard';
+  if (matchesAdv && (!matchesStd || activeItems.some((m) => m.window === 'weekly'))) return 'advanced';
+  if (matchesStd && !matchesAdv) return 'standard';
+
+  // 若 groups 未提供完整桶信息，回退至与常规 Gemini 模型对比 quotaInfo
+  if (baselineStdModels.length > 0) {
+    const matchesBaseline = activeItems.some((m) => baselineStdModels.some((base) => bucketMatchesModel(m, base)));
+    if (matchesBaseline && !matchesAdv) return 'standard';
+  }
+
+  return advBuckets.length > 0 || activeItems.some((m) => m.window === 'weekly') ? 'advanced' : 'standard';
+}
+
+/**
+ * 对未开通模型（无 quotaInfo）按官方订阅/池提示决定展示归属区：
+ * - Argon 专属周池或仅限 Ultra 套餐的模型归入下方高级配额区；
+ * - 属于 paid Pro 常规 5h/周池体系的模型（如 Hydrogen）留在上方 Gemini 模型区。
+ */
+function resolveDisabledGeminiQuotaPool(item: ModelQuotaInfo, displayName: string): 'standard' | 'advanced' {
+  const identity = `${item.id || ''} ${displayName}`;
+  if (/\bargon\b/i.test(identity)) {
+    return 'advanced';
+  }
+  const desc = String(item.tagDescription || '');
+  if (/\bultra\b/i.test(desc) && !/\bpro\b/i.test(desc)) {
+    return 'advanced';
+  }
+  if (/\bcarbon\b/i.test(identity)) {
+    return 'advanced';
+  }
+  return 'standard';
+}
+
+/** 判定模型在卡片中所属页签族（'gemini' | 'claude'），完全由接口 family 与配额桶比对决定。 */
+function resolveTabFamily(m: ModelQuotaInfo, snapshot: AccountQuotaSnapshot): 'gemini' | 'claude' | null {
+  const fam = (m.family || '').toLowerCase();
+  const lowerID = String(m.id || '').toLowerCase();
+  const lowerName = String(m.displayName || '').toLowerCase();
+  if (fam === 'gemini' || lowerID.includes('gemini') || lowerName.includes('gemini') || lowerName.includes('argon')) {
+    return 'gemini';
+  }
+  // 在 Antigravity 配额汇总中，Claude 与 GPT/3P 共享 Claude 池
+  if (fam === 'claude' || fam === 'gpt' || fam === '3p' || lowerID.includes('claude') || lowerName.includes('claude')) {
+    return 'claude';
+  }
+  const geminiBuckets = (snapshot.groups || []).filter((g) => (g.family || '').toLowerCase() === 'gemini').flatMap((g) => g.buckets || []);
+  if (geminiBuckets.some((b) => bucketMatchesModel(m, b))) return 'gemini';
+  const claudeBuckets = (snapshot.groups || []).filter((g) => (g.family || '').toLowerCase() === 'claude').flatMap((g) => g.buckets || []);
+  if (claudeBuckets.some((b) => bucketMatchesModel(m, b))) return 'claude';
+  return null;
+}
+
+/**
+ * 从账号快照完全动态提取卡片展示模型列表（零硬编码）：
+ * - 优先依据接口 `agentModelSorts`（即 `agentSortOrder != null`）原样展示与排序（自动覆盖 Gemini 3.8、Orchestrator 等任意新模型）；
+ * - 若旧缓存快照尚未包含 `agentSortOrder`，平滑回退提取高阶及显式标记模型。
+ */
+export function extractFeatureCapabilities(snapshot?: AccountQuotaSnapshot | null): FeatureModelCapability[] {
+  if (!snapshot || snapshot.isError || snapshot.isForbidden || !snapshot.models || snapshot.models.length === 0) {
+    return [];
+  }
+
+  const candidateModels = snapshot.models.filter((m) => !isInternalOrSyntheticModel(m.id));
+  const hasAgentSorts = candidateModels.some((m) => m.agentSortOrder != null);
+
+  const baselineStdGeminiModels = candidateModels.filter((m) => {
+    const fam = (m.family || '').toLowerCase();
+    const id = String(m.id || '').toLowerCase();
+    return (fam === 'gemini' || id.includes('gemini')) && !m.disabled && !m.tagTitle && extractGeminiFeatureCode(m.id) === null;
+  });
+
+  // 按（页签族 + 去除档位后的模型显示名）归并同一模型的 Low/Med/High/XHigh 变体
+  const grouped = new Map<string, {
+    family: 'gemini' | 'claude';
+    displayName: string;
+    items: ModelQuotaInfo[];
+    minSortOrder: number;
+  }>();
+
+  for (const m of candidateModels) {
+    if (hasAgentSorts && m.agentSortOrder == null) {
+      continue;
+    }
+    const family = resolveTabFamily(m, snapshot);
+    if (!family) continue;
+
+    if (!hasAgentSorts) {
+      // 无 agentSortOrder 的旧缓存或单测快照兼容回退
+      const lowerID = String(m.id || '').toLowerCase();
+      if (family === 'gemini') {
+        const isKeep = Boolean(m.tagTitle) || Boolean(m.disabled) || extractGeminiFeatureCode(m.id) !== null ||
+          /gemini-3\.8\b|argon|orchestrator/i.test(`${lowerID} ${m.displayName || ''}`);
+        if (!isKeep) continue;
+      } else {
+        const isKeep = Boolean(m.tagTitle) || Boolean(m.disabled) || /claude-(?:opus|sonnet|haiku)-\d+/i.test(lowerID);
+        if (!isKeep) continue;
+      }
+    }
+
+    const displayName = formatAgentDisplayName(m);
+    if (!displayName) continue;
+    const groupKey = `${family}:${displayName.toLowerCase()}`;
+    const sortOrder = m.agentSortOrder ?? Number.MAX_SAFE_INTEGER;
+    const existing = grouped.get(groupKey);
+    if (existing) {
+      existing.items.push(m);
+      if (sortOrder < existing.minSortOrder) existing.minSortOrder = sortOrder;
+    } else {
+      grouped.set(groupKey, { family, displayName, items: [m], minSortOrder: sortOrder });
+    }
+  }
+
+  const entries: FeatureModelCapability[] = [];
+  for (const group of grouped.values()) {
+    const activeItems = group.items.filter((m) => !m.disabled && !/-disabled$/i.test(m.id));
+    const disabledItem = group.items.find((m) => m.disabled || /-disabled$/i.test(m.id));
+    const sample = activeItems[0] || disabledItem || group.items[0];
+    const key = group.displayName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || sample.id;
+
+    if (activeItems.length > 0) {
+      const noticeItem = activeItems.find((m) => m.tagTitle === 'Notice');
+      const status: FeatureModelCapability['status'] = noticeItem ? 'notice' : 'supported';
+      const quotaPool: 'standard' | 'advanced' = group.family === 'gemini'
+        ? resolveGeminiQuotaPool(activeItems, snapshot, baselineStdGeminiModels)
+        : 'standard';
+      entries.push({
+        key,
+        displayName: group.displayName,
+        family: group.family,
+        quotaPool,
+        status,
+        tagTitle: (noticeItem || sample).tagTitle || undefined,
+        tagDescription: (noticeItem || sample).tagDescription || undefined,
+        sortOrder: group.minSortOrder,
+      });
+    } else if (disabledItem) {
+      entries.push({
+        key,
+        displayName: group.displayName,
+        family: group.family,
+        quotaPool: group.family === 'gemini'
+          ? resolveDisabledGeminiQuotaPool(disabledItem, group.displayName)
+          : 'standard',
+        status: 'disabled',
+        tagTitle: disabledItem.tagTitle || 'Unavailable',
+        tagDescription: disabledItem.tagDescription || undefined,
+        sortOrder: group.minSortOrder,
+      });
+    }
+  }
+
+  if (hasAgentSorts) {
+    entries.sort((a, b) => (a.sortOrder ?? Number.MAX_SAFE_INTEGER) - (b.sortOrder ?? Number.MAX_SAFE_INTEGER) || a.displayName.localeCompare(b.displayName));
+  } else {
+    const statusRank = (s: FeatureModelCapability['status']) => (s === 'supported' ? 0 : s === 'notice' ? 1 : 2);
+    entries.sort((a, b) => statusRank(a.status) - statusRank(b.status) || a.displayName.localeCompare(b.displayName));
+  }
+
+  return entries;
 }
 
 /** 根据后端调度组、家族标记或规范模型名通用 argon 字根识别 Argon 模型（零版本号/占位符硬编码）。 */
@@ -91,6 +352,11 @@ export function matchesCapabilityFilter(snapshot: AccountQuotaSnapshot | undefin
   switch (filter) {
     case 'argon': return capabilities.argon === 'supported';
     case 'opus55': return capabilities.opus55 === 'supported';
+    case 'hydrogen': {
+      if (!snapshot) return false;
+      const features = extractFeatureCapabilities(snapshot);
+      return features.some((f) => /\bhydrogen\b/i.test(`${f.key} ${f.displayName}`) && f.status === 'supported');
+    }
     default: return true;
   }
 }

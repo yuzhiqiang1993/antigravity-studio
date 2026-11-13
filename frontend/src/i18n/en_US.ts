@@ -4,6 +4,7 @@ export const enUS = {
 
   accountsNewModelsHint: "Gemini 4 Argon and Opus 5.5 enabled",
   accountsSupportsArgon: "Supports Argon",
+  accountsSupportsHydrogen: "Supports Hydrogen",
   accountsSupportsOpus55: "Supports Opus 5.5",
 
   accountsGlobalScheduling: "Account pool scheduling",
@@ -919,7 +920,7 @@ export const enUS = {
   accountsModelServing: "Serving",
   accountsQuotaFiveHour: "5-Hour Quota",
   accountsQuotaWeekly: "Weekly Quota",
-  accountsArgonWeekly: "Gemini 4 Argon Weekly Quota",
+  accountsArgonWeekly: "Gemini Advanced Models Weekly Quota",
   accountsArgonShared: "Shares the Gemini quota shown above",
   accountsQuotaUnavailable: "Currently unavailable",
   accountsFetchingQuota: "Fetching quota data...",

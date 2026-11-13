@@ -4,6 +4,7 @@ export const zhCN = {
 
   accountsNewModelsHint: "已开放 Gemini 4 Argon 和 Opus 5.5",
   accountsSupportsArgon: "支持 Argon",
+  accountsSupportsHydrogen: "支持 Hydrogen",
   accountsSupportsOpus55: "支持 Opus 5.5",
 
   accountsGlobalScheduling: "账号池调度",
@@ -919,7 +920,7 @@ export const zhCN = {
   accountsModelServing: "服务中",
   accountsQuotaFiveHour: "5 小时额度",
   accountsQuotaWeekly: "周额度",
-  accountsArgonWeekly: "Gemini 4 Argon 周配额",
+  accountsArgonWeekly: "Gemini 高级模型周配额",
   accountsArgonShared: "与上方 Gemini 共用配额",
   accountsQuotaUnavailable: "暂不可用",
   accountsFetchingQuota: "正在获取额度数据...",
