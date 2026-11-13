@@ -13,7 +13,8 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import type { AccountInfo } from '../../../types';
-import { StudioApi, events } from '../../../ipc/bindings';
+import { StudioApi } from '../../../ipc/bindings';
+import { StudioEvents } from '../../../ipc/events';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
 import type {
@@ -112,14 +113,14 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
 
   // 监听后端推送的实时进度事件
   useEffect(() => {
-    const unbind = events.claudeScreeningProgress?.on?.((p: ClaudeScreeningProgress) => {
+    const unbind = StudioEvents.onClaudeScreeningProgress((p) => {
       if (p) {
         setProgress(p);
       }
     });
 
     return () => {
-      if (typeof unbind === 'function') unbind();
+      unbind();
     };
   }, []);
 

@@ -291,12 +291,7 @@ export const StudioApi = {
   },
 
   startGoogleOAuth: async (openBrowser: boolean = true): Promise<OAuthURLResponse | null> => {
-    try {
-      return await StudioService.startGoogleOAuth(openBrowser);
-    } catch (err) {
-      console.error('[IPC] startGoogleOAuth failed:', err);
-      return null;
-    }
+    return await StudioService.startGoogleOAuth(openBrowser);
   },
 
   submitOAuthCode: async (code: string): Promise<AccountInfo | null> => {
@@ -610,12 +605,7 @@ export const StudioApi = {
     requireHostStatuses(await StudioService.refreshHosts(), 'StudioService.RefreshHosts'),
 
   checkHostVersions: async (force: boolean = false): Promise<HostDetailedStatus[]> => {
-    try {
-      return (await StudioService.checkHostVersions(force)) || [];
-    } catch (err) {
-      console.warn('[IPC] checkHostVersions fallback:', err);
-      return [];
-    }
+    return (await StudioService.checkHostVersions(force)) || [];
   },
 
   injectHostProxy: async (hostType: string): Promise<void> => {
@@ -717,12 +707,7 @@ export const StudioApi = {
   },
 
   generateSessionTitles: async (sessionId: string, rejectedTitles: string[] = []): Promise<string[]> => {
-    try {
-      return (await StudioService.generateSessionTitles(sessionId, rejectedTitles)) || [];
-    } catch (err) {
-      console.warn('[IPC] generateSessionTitles fallback:', err);
-      return [];
-    }
+    return (await StudioService.generateSessionTitles(sessionId, rejectedTitles)) || [];
   },
 
   updateAiTitleModel: async (modelId: string): Promise<void> => {
@@ -893,12 +878,8 @@ export const StudioApi = {
     }
   },
 
-  syncOfficialModels: async () => {
-    try {
-      await StudioService.syncOfficialModels();
-    } catch (err) {
-      console.warn('[IPC] syncOfficialModels fallback:', err);
-    }
+  syncOfficialModels: async (): Promise<void> => {
+    await StudioService.syncOfficialModels();
   },
 
   getOfficialCatalog: async () => {
@@ -911,21 +892,11 @@ export const StudioApi = {
   },
 
   getOfficialCatalogRaw: async (): Promise<string> => {
-    try {
-      return (await StudioService.getOfficialCatalogRaw()) || '';
-    } catch (err) {
-      console.warn('[IPC] getOfficialCatalogRaw fallback:', err);
-      return '';
-    }
+    return (await StudioService.getOfficialCatalogRaw()) || '';
   },
 
   getOfficialCatalogModified: async (): Promise<string> => {
-    try {
-      return (await StudioService.getOfficialCatalogModified()) || '';
-    } catch (err) {
-      console.warn('[IPC] getOfficialCatalogModified fallback:', err);
-      return '';
-    }
+    return (await StudioService.getOfficialCatalogModified()) || '';
   },
 
   saveProviderWithBindings: async (provider: Provider, bindings: ProviderModelBinding[]): Promise<void> => {
@@ -1155,7 +1126,6 @@ export const StudioApi = {
   },
 };
 
-export { events } from '../mygo';
 export type {
   AccountWakeProgress,
   AccountWakeRequest,

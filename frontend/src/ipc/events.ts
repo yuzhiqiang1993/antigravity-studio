@@ -10,6 +10,7 @@ import type {
   QuotaUpdateEvent,
   UpdateCheckResult,
   UpdateDownloadState,
+  OAuthCompletedEvent,
 } from '../mygo';
 
 export type EventCallback<T = unknown> = (data: T) => void;
@@ -286,6 +287,23 @@ export const StudioEvents = {
       return () => {};
     } catch (e) {
       console.warn('[Events] Failed to bind accountPoolServingChanged:', e);
+      return () => {};
+    }
+  },
+
+  /**
+   * 监听 Google OAuth 授权完成事件
+   */
+  onOAuthCompleted: (callback: EventCallback<OAuthCompletedEvent>): (() => void) => {
+    try {
+      if (events?.oauthCompletedEvent?.on) {
+        return events.oauthCompletedEvent.on((event) => {
+          callback(event);
+        });
+      }
+      return () => {};
+    } catch (e) {
+      console.warn('[Events] Failed to bind oauthCompletedEvent:', e);
       return () => {};
     }
   },

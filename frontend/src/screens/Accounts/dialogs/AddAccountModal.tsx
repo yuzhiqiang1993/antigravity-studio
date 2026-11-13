@@ -11,7 +11,8 @@ import {
   AlertTriangle,
   Loader2,
 } from 'lucide-react';
-import { StudioApi, events } from '../../../ipc/bindings';
+import { StudioApi } from '../../../ipc/bindings';
+import { StudioEvents } from '../../../ipc/events';
 import { useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
@@ -82,10 +83,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
 
-    const eventSub = (events as any).oauthCompletedEvent || (events as any).oauthCompleted;
-    if (!eventSub) return;
-
-    const unlisten = eventSub.on((event: any) => {
+    const unlisten = StudioEvents.onOAuthCompleted((event) => {
       if (event.success) {
         notify.success('账号已添加');
         setIsAuthorizing(false);
