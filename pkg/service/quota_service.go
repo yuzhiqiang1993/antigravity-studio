@@ -88,7 +88,11 @@ func (s *QuotaService) RefreshAll(ctx context.Context) (map[string]model.QuotaRe
 			calls[i], owned[i] = s.quotaCallLocked(account.ID)
 			batch.calls[account.ID] = calls[i]
 		}
-		go s.runQuotaBatch(ctx, batch, accounts, calls, owned)
+		batchCtx, batchCancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+		go func() {
+			defer batchCancel()
+			s.runQuotaBatch(batchCtx, batch, accounts, calls, owned)
+		}()
 	}
 	s.refreshMu.Unlock()
 
@@ -194,7 +198,11 @@ func (s *QuotaService) RefreshAccount(ctx context.Context, accountID string) (*m
 		call, owner := s.quotaCallLocked(account.ID)
 		s.refreshMu.Unlock()
 		if owner {
-			go s.runQuotaCall(ctx, account, call)
+			callCtx, callCancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
+			go func() {
+				defer callCancel()
+				s.runQuotaCall(callCtx, account, call)
+			}()
 		}
 		select {
 		case <-call.done:
