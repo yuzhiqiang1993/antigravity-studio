@@ -225,6 +225,35 @@ export const L6_SETTINGS_ZH = {
   themePaletteSelected: '当前配色',
   themeReduceMotionHint: '关闭持续动画与位移效果，保留状态提示',
   themeFollowSystemHint: '跟随操作系统的浅色/深色外观自动切换',
+
+  // ── 状态栏显示配置 ──
+  settingsTrayCardTitle: '状态栏显示',
+  settingsTrayOnlyIcon: '仅显示图标',
+  settingsTrayOnlyIconDesc: '状态栏仅保留应用图标，隐藏所有文本与指标',
+  settingsTrayPreviewTitle: '状态栏效果预览',
+  settingsTrayPreviewDesc: '当前配置在 macOS 菜单栏上的呈现效果',
+  settingsTrayPreviewEmpty: '（无额外指标）',
+  settingsTrayStyle: '排布风格',
+  settingsTrayStyleDesc: '极简紧凑兼顾信息与宽度；微标签带有清晰简写字头',
+  settingsTrayStyleCompact: '极简紧凑',
+  settingsTrayStyleLabeled: '微标签 (会话/耗时)',
+  settingsTrayActiveSessions: '活跃会话',
+  settingsTrayActiveSessionsDesc: '有请求正在处理时，显示当前活跃会话数量',
+  settingsTrayAvgDuration: '今日平均耗时',
+  settingsTrayAvgDurationDesc: '显示今日成功完成会话的平均耗时（保留两位小数）',
+  settingsTrayTps: '输出速度 (TPS)',
+  settingsTrayTpsDesc: '显示今日模型平均每秒输出 Token 吐字速率',
+  settingsTrayLatestModel: '最新使用模型',
+  settingsTrayLatestModelDesc: '显示最近一次调用的模型名称',
+
+  // ── 概览页通知与反馈 ──
+  overviewProxyTakeoverSuccess: '已为 $host 开启本地代理接管',
+  overviewProxyDirectSuccess: '已恢复 $host 为官方直连',
+  overviewProxyToggleFailed: '切换代理失败: $error',
+  overviewEnvMigratedSuccess: '已清除外部残留环境变量并同步至当前 Studio 环境',
+  overviewEnvMigrateFailed: '环境迁移失败: $error',
+  overviewProxyAddressCopied: '已复制本地代理地址',
+  overviewHostPathUpdated: '宿主安装路径已更新并重新探测',
 } as const;
 
 export const L6_SETTINGS_EN = {
@@ -435,4 +464,33 @@ export const L6_SETTINGS_EN = {
   themePaletteSelected: 'Active palette',
   themeReduceMotionHint: 'Disable continuous animations and motion while keeping status feedback',
   themeFollowSystemHint: 'Follow the operating system light/dark appearance automatically',
+
+  // ── 状态栏显示配置 ──
+  settingsTrayCardTitle: 'Menu Bar Display',
+  settingsTrayOnlyIcon: 'Icon Only',
+  settingsTrayOnlyIconDesc: 'Keep only the app icon in the menu bar, hiding all text and metrics',
+  settingsTrayPreviewTitle: 'Menu Bar Preview',
+  settingsTrayPreviewDesc: 'Live preview of the macOS menu bar appearance',
+  settingsTrayPreviewEmpty: '(No extra metrics)',
+  settingsTrayStyle: 'Layout Style',
+  settingsTrayStyleDesc: 'Compact balances width and detail; labeled adds clear short prefixes',
+  settingsTrayStyleCompact: 'Compact',
+  settingsTrayStyleLabeled: 'Labeled (SES/LAT)',
+  settingsTrayActiveSessions: 'Active Sessions',
+  settingsTrayActiveSessionsDesc: 'Show active in-flight request count when processing',
+  settingsTrayAvgDuration: 'Avg Duration Today',
+  settingsTrayAvgDurationDesc: 'Show average duration of successful sessions today (2 decimals)',
+  settingsTrayTps: 'Throughput (TPS)',
+  settingsTrayTpsDesc: 'Show average generation tokens per second today',
+  settingsTrayLatestModel: 'Latest Model',
+  settingsTrayLatestModelDesc: 'Show the name of the most recently used model',
+
+  // ── 概览页通知与反馈 ──
+  overviewProxyTakeoverSuccess: 'Enabled local proxy takeover for $host',
+  overviewProxyDirectSuccess: 'Restored official direct connection for $host',
+  overviewProxyToggleFailed: 'Failed to toggle proxy: $error',
+  overviewEnvMigratedSuccess: 'Cleared legacy external environment variables and synchronized to Studio',
+  overviewEnvMigrateFailed: 'Environment migration failed: $error',
+  overviewProxyAddressCopied: 'Copied local proxy address',
+  overviewHostPathUpdated: 'Host install path updated and re-probed',
 } as const;

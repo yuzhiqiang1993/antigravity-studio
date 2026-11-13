@@ -39,7 +39,7 @@ interface UsageKpiGridProps {
 }
 
 export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = false }) => {
-  const { s, language } = useTranslation();
+  const { t, s, language } = useTranslation();
   const isEnglish = language === 'en-US';
   const colors = usageTokenColors(isDark);
 
@@ -104,7 +104,7 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
           </div>
           <div>
             <div className="text-xs font-medium text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
-              {(s as any).usageKpiTotalTokensTitle || '总 Token 消耗'}
+              {t('usageKpiTotalTokensTitle')}
             </div>
             <div className="flex items-end gap-2">
               <StudioAnimatedCounter
@@ -134,7 +134,7 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
           {/* 请求数 */}
           <div>
             <div className="text-xs font-medium text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
-              {(s as any).usageKpiCallsTitle || 'API 调用次数'}
+              {t('usageKpiCallsTitle')}
             </div>
             <div className="flex items-center gap-1.5 mt-0.5">
               <TrendingUp size={18} style={{ color: 'var(--md-sys-color-primary, #0284c7)' }} />
@@ -194,7 +194,7 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
             <div className="flex items-center gap-1.5">
               <ArrowDownToLine size={16} style={{ color: colors.input }} className="transition-transform duration-200 group-hover:scale-110" />
               <span className="text-xs font-bold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
-                {(s as any).usageTotalInputTitle || '输入'}
+                {t('usageTotalInputTitle')}
               </span>
             </div>
             <span className="text-xs font-bold font-mono" style={{ color: colors.input }}>
@@ -208,7 +208,7 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
           />
           <div className="flex items-center gap-1.5 text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
             <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.input }} />
-            <span>{(s as any).usageUncachedInputLabel || '普通输入'}: {formatTokens(rawInputTokens, isEnglish)}</span>
+            <span>{t('usageUncachedInputLabel')}: {formatTokens(rawInputTokens, isEnglish)}</span>
           </div>
 
         </div>
@@ -227,7 +227,7 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
             <div className="flex items-center gap-1.5">
               <ArrowUpFromLine size={16} style={{ color: colors.output }} className="transition-transform duration-200 group-hover:scale-110" />
               <span className="text-xs font-bold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
-                {(s as any).usageTotalOutputTitle || '输出'}
+                {t('usageTotalOutputTitle')}
               </span>
             </div>
             <span className="text-xs font-bold font-mono" style={{ color: colors.output }}>
@@ -242,12 +242,12 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
           <div className="flex items-center gap-3 text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
             <div className="flex items-center gap-1">
               <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.output }} />
-              <span>{(s as any).usageGenerationLabel || '内容生成'}: {formatTokens(rawOutputTokens, isEnglish)}</span>
+              <span>{t('usageGenerationLabel')}: {formatTokens(rawOutputTokens, isEnglish)}</span>
             </div>
             {reasoningTokens > 0 && (
               <div className="flex items-center gap-1">
                 <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.reasoning }} />
-                <span>{(s as any).usageTokenThinking || '思考推理'}: {formatTokens(reasoningTokens, isEnglish)}</span>
+                <span>{t('usageTokenThinking')}: {formatTokens(reasoningTokens, isEnglish)}</span>
               </div>
             )}
           </div>
@@ -267,7 +267,7 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
             <div className="flex items-center gap-1.5">
               <Sparkles size={16} style={{ color: colors.cacheRead }} className="transition-transform duration-200 group-hover:scale-110" />
               <span className="text-xs font-bold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
-                {(s as any).usageCacheCardTitle || '缓存'}
+                {t('usageCacheCardTitle')}
               </span>
             </div>
             <span className="text-xs font-bold font-mono" style={{ color: colors.cacheRead }}>
@@ -282,7 +282,7 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
           <div className="flex items-center gap-3 text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
             <div className="flex items-center gap-1">
               <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.cacheRead }} />
-              <span>{(s as any).usageCacheHitLabel || '缓存读取'}: {formatTokens(cacheReadTokens, isEnglish)}</span>
+              <span>{t('usageCacheHitLabel')}: {formatTokens(cacheReadTokens, isEnglish)}</span>
             </div>
             {(stats.estimated_savings_usd ?? 0) > 0 && (
               <div className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">

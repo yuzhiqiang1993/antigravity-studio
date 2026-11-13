@@ -29,7 +29,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
   cnyRate = 7.25,
   isDark = false,
 }) => {
-  const { s, language } = useTranslation();
+  const { t, s, language } = useTranslation();
   const isEnglish = language === 'en-US';
   const colors = usageTokenColors(isDark);
 
@@ -50,16 +50,16 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
     >
       <div className="flex items-center justify-between mb-4">
         <h4 style={{ fontSize: TypographyTokens.cardTitle }} className="font-semibold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
-          {(s as any).usageTopModelsTitle || '热门模型使用排行'}
+          {t('usageTopModelsTitle')}
         </h4>
         <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
-          {((s as any).usageModelCount || '$count 个模型').replace('$count', String(validBuckets.length))}
+          {t('usageModelCount', { count: validBuckets.length })}
         </span>
       </div>
 
       {rows.length === 0 ? (
         <div className="py-10 text-center text-xs text-[var(--studio-text-muted,#64748B)]">
-          {(s as any).usageTopModelsEmpty || '暂无模型使用记录'}
+          {t('usageTopModelsEmpty')}
         </div>
       ) : (
         <div className="space-y-2.5">
