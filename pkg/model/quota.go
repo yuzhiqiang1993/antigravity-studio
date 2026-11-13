@@ -114,4 +114,7 @@ type ModelQuotaInfo struct {
 	TagTitle              string      `json:"tagTitle,omitempty"`
 	TagDescription        string      `json:"tagDescription,omitempty"`
 	AgentSortOrder        *int        `json:"agentSortOrder,omitempty"`
+	IsInternal            bool        `json:"isInternal,omitempty"`
+	IsDeprecated          bool        `json:"isDeprecated,omitempty"`
+	IsRecommended         *bool       `json:"isRecommended,omitempty"`
 }

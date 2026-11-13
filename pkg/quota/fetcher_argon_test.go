@@ -264,4 +264,40 @@ func TestParseModelQuotasAgentSortAndMetadataFamily(t *testing.T) {
 	if tab.Family == nil || *tab.Family != "other" || tab.AgentSortOrder != nil {
 		t.Fatalf("internal tab model must stay non-gemini and unsorted: %+v", tab)
 	}
+	if tab.IsRecommended == nil || *tab.IsRecommended {
+		t.Fatalf("expected tab model recommended=false metadata, got %+v", tab.IsRecommended)
+	}
+}
+
+func TestParseModelQuotasDeprecatedAndInternalMetadata(t *testing.T) {
+	body := `{
+		"models": {
+			"claude-opus-4-6": {"displayName":"Claude Opus 4.6","recommended":true,"quotaInfo":{"remainingFraction":0.9}},
+			"claude-opus-5-5@default": {"displayName":"Claude Opus 5.5","recommended":true,"quotaInfo":{"remainingFraction":1}},
+			"chat_internal": {"displayName":"Internal Chat","isInternal":true,"quotaInfo":{"remainingFraction":1}},
+			"gemini-3-flash": {"displayName":"Gemini 3 Flash","replacement":"gemini-3.8-flash","quotaInfo":{"remainingFraction":0.8}}
+		},
+		"deprecatedModelIds": {
+			"claude-opus-4-6": "claude-opus-5-5"
+		},
+		"agentModelSorts": [{"displayName":"Recommended","groups":[{"modelIds":["claude-opus-5-5@default"]}]}]
+	}`
+	quotas := parseModelQuotas(body)
+	byID := make(map[string]model.ModelQuotaInfo, len(quotas))
+	for _, q := range quotas {
+		byID[q.ID] = q
+	}
+	if !byID["claude-opus-4-6"].IsDeprecated {
+		t.Fatalf("expected claude-opus-4-6 IsDeprecated=true")
+	}
+	if !byID["gemini-3-flash"].IsDeprecated {
+		t.Fatalf("expected gemini-3-flash IsDeprecated=true via replacement")
+	}
+	if !byID["chat_internal"].IsInternal {
+		t.Fatalf("expected chat_internal IsInternal=true")
+	}
+	opus55 := byID["claude-opus-5-5@default"]
+	if opus55.IsDeprecated || opus55.IsInternal || opus55.AgentSortOrder == nil || *opus55.AgentSortOrder != 0 {
+		t.Fatalf("unexpected opus 5.5 metadata: %+v", opus55)
+	}
 }

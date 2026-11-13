@@ -300,6 +300,7 @@ func parseModelQuotas(body string, summaries ...[]model.QuotaGroup) []model.Mode
 	}
 	out := make([]model.ModelQuotaInfo, 0, len(modelsObj))
 	agentOrder := parseAgentModelSortOrder(root)
+	deprecatedIDs := parseDeprecatedModelIDsSet(root)
 	for modelID, value := range modelsObj {
 		obj, ok := value.(map[string]any)
 		if !ok {
@@ -315,7 +316,17 @@ func parseModelQuotas(body string, summaries ...[]model.QuotaGroup) []model.Mode
 		}
 		tagTitle := firstString(obj, "tagTitle", "tag_title")
 		tagDescription := firstString(obj, "tagDescription", "tag_description")
-		recommended, _ := obj["recommended"].(bool)
+		recommended := false
+		var recommendedPtr *bool
+		if recVal, hasRec := obj["recommended"].(bool); hasRec {
+			recommended = recVal
+			v := recVal
+			recommendedPtr = &v
+		}
+		isInternal := boolField(obj, "isInternal", "is_internal")
+		isDeprecated := deprecatedIDs[modelID] ||
+			boolField(obj, "isDeprecated", "is_deprecated", "deprecated") ||
+			hasReplacementTarget(obj)
 		var sortOrderPtr *int
 		if order, hasOrder := agentOrder[modelID]; hasOrder {
 			v := order
@@ -354,7 +365,63 @@ func parseModelQuotas(body string, summaries ...[]model.QuotaGroup) []model.Mode
 			TagTitle:              tagTitle,
 			TagDescription:        tagDescription,
 			AgentSortOrder:        sortOrderPtr,
+			IsInternal:            isInternal,
+			IsDeprecated:          isDeprecated,
+			IsRecommended:         recommendedPtr,
 		})
+	}
+	return out
+}
+
+func boolField(obj map[string]any, keys ...string) bool {
+	for _, key := range keys {
+		if v, ok := obj[key].(bool); ok {
+			return v
+		}
+	}
+	return false
+}
+
+func hasReplacementTarget(obj map[string]any) bool {
+	if firstString(obj, "replacementModelId", "replacement_model_id") != "" {
+		return true
+	}
+	switch v := obj["replacement"].(type) {
+	case string:
+		return strings.TrimSpace(v) != ""
+	case map[string]any:
+		return firstString(v, "replacement_catalog_model_id", "replacementCatalogModelId", "catalog_model_id", "catalogModelId") != ""
+	default:
+		return false
+	}
+}
+
+func parseDeprecatedModelIDsSet(root map[string]any) map[string]bool {
+	out := map[string]bool{}
+	deprecated, ok := root["deprecatedModelIds"].(map[string]any)
+	if !ok {
+		return out
+	}
+	for oldID, value := range deprecated {
+		normOld := model.NormalizeModelID(oldID)
+		if normOld == "" {
+			continue
+		}
+		switch v := value.(type) {
+		case string:
+			if strings.TrimSpace(v) != "" && model.NormalizeModelID(v) != normOld {
+				out[normOld] = true
+			}
+		case map[string]any:
+			repl := firstString(v, "replacement_catalog_model_id", "replacementCatalogModelId", "catalog_model_id", "catalogModelId")
+			if repl != "" && model.NormalizeModelID(repl) != normOld {
+				out[normOld] = true
+			}
+		case bool:
+			if v {
+				out[normOld] = true
+			}
+		}
 	}
 	return out
 }
