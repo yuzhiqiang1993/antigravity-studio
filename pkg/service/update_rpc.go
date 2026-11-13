@@ -117,17 +117,16 @@ func (s *StudioService) StartUpdateDownload(version string) error {
 	go func() {
 		defer s.updateWG.Done()
 		defer cancel()
+		var fromCache bool
 		artifact, err := s.updateDownloader.Download(ctx, *asset, release.CleanVersion(), func(progress model.UpdateDownloadProgress) {
+			if progress.Done {
+				fromCache = progress.FromCache
+				return
+			}
 			state := model.UpdateDownloadState{
 				Status: "downloading", BytesDownloaded: progress.BytesDownloaded,
 				TotalBytes: progress.TotalBytes, ProgressRatio: progress.ProgressRatio,
 				SpeedBytesPerSec: progress.SpeedBytesPerSec,
-			}
-			if progress.Done {
-				state.Status = "completed"
-				state.FilePath = progress.FilePath
-				state.FromCache = progress.FromCache
-				state.ProgressRatio = 1
 			}
 			s.setUpdateDownloadState(state)
 		})
@@ -138,20 +137,22 @@ func (s *StudioService) StartUpdateDownload(version string) error {
 			}
 			s.setUpdateDownloadState(state)
 		} else {
+			size := artifactSize(artifact.FilePath)
+			state := model.UpdateDownloadState{
+				Status: "completed", BytesDownloaded: size,
+				TotalBytes: size, ProgressRatio: 1,
+				FilePath: artifact.FilePath, FromCache: fromCache,
+			}
 			s.mu.Lock()
 			s.updateArtifact = artifact
-			s.updateDownloadState = model.UpdateDownloadState{
-				Status: "completed", BytesDownloaded: artifactSize(artifact.FilePath),
-				TotalBytes: artifactSize(artifact.FilePath), ProgressRatio: 1,
-				FilePath: artifact.FilePath,
-			}
+			s.updateDownloadState = state
 			s.mu.Unlock()
 			// 清理旧版本安装包
 			if asset != nil {
 				s.updateDownloader.CleanOldUpdateFiles(asset.Name)
 			}
 			if s.eventBus != nil {
-				s.eventBus.EmitUpdateDownloadProgress(s.GetUpdateDownloadState())
+				s.eventBus.EmitUpdateDownloadProgress(state)
 			}
 		}
 		s.mu.Lock()
