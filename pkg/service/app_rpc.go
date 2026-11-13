@@ -591,20 +591,7 @@ func (s *StudioService) UpdateProxyPort(desiredPort int) (int, error) {
 		return 0, fmt.Errorf("failed to save config: %w", err)
 	}
 
-	newPort, err := s.RestartProxy(desiredPort)
-	if s.eventBus != nil {
-		s.eventBus.EmitProxyStatusChanged(model.ProxyStatusEvent{
-			IsRunning: err == nil,
-			Port:      newPort,
-			Error: func() string {
-				if err != nil {
-					return err.Error()
-				}
-				return ""
-			}(),
-		})
-	}
-	return newPort, err
+	return s.RestartProxy(desiredPort)
 }
 
 // UpdateLanguage 更新界面语言偏好

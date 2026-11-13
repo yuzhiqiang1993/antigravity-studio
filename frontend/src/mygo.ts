@@ -2004,7 +2004,7 @@ export const StudioService = {
   renameSession(sessionID: string, newTitle: string): Promise<void> {
     return call("StudioService.RenameSession", sessionID, newTitle);
   },
-  /** RestartProxy 重启代理服务 */
+  /** RestartProxy 重启代理服务并同步广播代理状态变更事件 */
   restartProxy(desiredPort: number): Promise<number> {
     return call("StudioService.RestartProxy", desiredPort);
   },
