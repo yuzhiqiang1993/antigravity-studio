@@ -27,7 +27,6 @@ import {
   modelTabFamilyKey,
   toUiModel,
   resolveAccountAnomaly,
-  resolveAccountTier,
   maskEmail,
   SORT_MODE_DEFAULT_DIRECTION,
   DEFAULT_CANDIDATE_MIN_PERCENT,
@@ -57,20 +56,9 @@ import {
 import { configSaveErrorMessage, runConfigSave } from '../../utils/configSave';
 import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 
-// 弹窗群按需动态懒加载（提升账号主界面渲染效率，避免初始解析 600KB 弹窗群）
-const AddAccountModal = React.lazy(() => import('./dialogs/AddAccountModal').then(m => ({ default: m.AddAccountModal })));
 const AccountExportDialog = React.lazy(() => import('./dialogs/AccountExportDialog').then(m => ({ default: m.AccountExportDialog })));
-const AccountSwitchDialog = React.lazy(() => import('./dialogs/AccountSwitchDialog').then(m => ({ default: m.AccountSwitchDialog })));
-
-const AccountWakeDialog = React.lazy(() => import('./dialogs/AccountWakeDialog').then(m => ({ default: m.AccountWakeDialog })));
 const AccountAPIDebugDialog = React.lazy(() => import('./dialogs/AccountAPIDebugDialog').then(m => ({ default: m.AccountAPIDebugDialog })));
-const AccountAnomalyDialog = React.lazy(() => import('./dialogs/AccountAnomalyDialog').then(m => ({ default: m.AccountAnomalyDialog })));
-const AccountTagsDialog = React.lazy(() => import('./dialogs/AccountTagsDialog').then(m => ({ default: m.AccountTagsDialog })));
-const ManageAccountTagsDialog = React.lazy(() => import('./dialogs/ManageAccountTagsDialog').then(m => ({ default: m.ManageAccountTagsDialog })));
-const AccountProxyConfigDialog = React.lazy(() => import('./dialogs/AccountProxyConfigDialog').then(m => ({ default: m.AccountProxyConfigDialog })));
-const AccountPoolRelayConfigDialog = React.lazy(() => import('./dialogs/AccountPoolRelayConfigDialog').then(m => ({ default: m.AccountPoolRelayConfigDialog })));
-const QuotaRefreshConfigDialog = React.lazy(() => import('./dialogs/QuotaRefreshConfigDialog').then(m => ({ default: m.QuotaRefreshConfigDialog })));
-const ClaudeScreeningDialog = React.lazy(() => import('./dialogs/ClaudeScreeningDialog').then(m => ({ default: m.ClaudeScreeningDialog })));
+import { AccountsDialogsHost } from './dialogs/AccountsDialogsHost';
 import type { ClaudeScreeningProgress } from '../../ipc/bindings';
 import { StudioEvents } from '../../ipc/events';
 
@@ -1305,282 +1293,79 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
             onDismiss={() => setExportMode(null)}
           />
         )}
-        {/* 添加账号弹窗 */}
-        {showAddModal && (
-          <AddAccountModal
-            isOpen={showAddModal}
-            onClose={() => setShowAddModal(false)}
-            onSuccess={() => {
-              setShowAddModal(false);
-              onRefresh();
-            }}
+        {isDebugMode && debugAccount && accounts.some((acc) => acc.id === debugAccount.id) && (
+          <AccountAPIDebugDialog
+            key={debugAccount.id}
+            accountId={debugAccount.id}
+            accountEmail={isPrivacyMode ? maskEmail(debugAccount.email) : debugAccount.email}
+            onDismiss={() => setDebugAccount(null)}
           />
         )}
-
-
-      {/* 账号切换前确认需要重启的宿主 */}
-      {showSwitchModal && accountToSwitch && (() => {
-
-        return (
-          <AccountSwitchDialog
-            targetAccount={accountToSwitch}
-            tier={resolveAccountTier(quotas[accountToSwitch.id])}
-            hosts={hosts}
-            onRefreshHosts={refreshSwitchHosts}
-            isPrivacyMode={isPrivacyMode}
-            isSwitching={false}
-            isDark={isDark}
-            onConfirm={async (payload) => {
-              const acc = accountToSwitch;
-              if (!acc || switchingAccountId !== null) return;
-
-              const switchedAccountId = acc.id;
-              const feedbackId = beginSwitchFeedback(switchedAccountId);
-              setSwitchingAccountId(switchedAccountId);
-              setShowSwitchModal(false);
-              setAccountToSwitch(null);
-              notify.info(
-                t('accountsSwitchStarted', { email: isPrivacyMode ? maskEmail(acc.profile?.email || '') : acc.profile?.email || acc.id })
-              );
-              try {
-                const report = await StudioApi.switchAccount({
-                  targetAccountId: acc.id,
-                  applyToIde: payload.applyToIde,
-                  applyToAppCli: payload.applyToAppCli,
-                  restartIde: payload.restartIde,
-                  restartApp: payload.restartApp,
-                  restartVsCode: payload.restartVsCode,
-                });
-
-                const hasFailedTarget = Object.values(report?.targets ?? {}).some((target) => target.status === 'FAILED');
-                const switched = report?.primaryAccountUpdated && report.overallStatus !== 'ERROR';
-                const kind = switched ? (hasFailedTarget ? 'WARNING' : 'SUCCESS') : 'ERROR';
-                const summary = switched
-                  ? t(hasFailedTarget ? 'noticeSwitchPartial' : 'accountsHostSwitchSuccess')
-                  : t(report?.overallStatus === 'WARNING' ? 'accountsSwitchPrimaryNotUpdated' : 'accountsHostSwitchFailed');
-
-                if (kind === 'SUCCESS') notify.success(summary);
-                else if (kind === 'WARNING') notify.warning(summary);
-                else notify.error(summary);
-                finishSwitchFeedback(switchedAccountId, feedbackId, summary, kind);
-
-                await StudioApi.syncHostAccounts().catch(() => []);
-                await Promise.all([
-                  useOverviewStore.getState().fetchHosts(),
-                  refreshHostActiveEmails().catch(() => {}),
-                  refreshServingState(),
-                ]);
-                if (
-                  report &&
-                  (report.ide.status === 'CONFIRMED' ||
-                    report.ide.status === 'PENDING_RESTART' ||
-                    report.appCli.status === 'CONFIRMED' ||
-                    report.appCli.status === 'PENDING_RESTART')
-                ) {
-                  await StudioApi.syncOfficialModels().catch(() => {});
-                }
-                await useModelStore.getState().fetchConfig();
-                onRefresh();
-              } catch {
-                const message = t('accountsHostSwitchFailed');
-                notify.error(message);
-                finishSwitchFeedback(switchedAccountId, feedbackId, message, 'ERROR');
-                await StudioApi.syncHostAccounts().catch(() => []);
-                await Promise.all([
-                  useOverviewStore.getState().fetchHosts(),
-                  refreshHostActiveEmails().catch(() => {}),
-                  refreshServingState(),
-                ]);
-                onRefresh();
-              } finally {
-                setSwitchingAccountId(null);
-              }
-            }}
-            onDismiss={() => {
-              setShowSwitchModal(false);
-              setAccountToSwitch(null);
-            }}
-          />
-        );
-      })()}
-
-      {isDebugMode && debugAccount && accounts.some((acc) => acc.id === debugAccount.id) && (
-        <AccountAPIDebugDialog
-          key={debugAccount.id}
-          accountId={debugAccount.id}
-          accountEmail={isPrivacyMode ? maskEmail(debugAccount.email) : debugAccount.email}
-          onDismiss={() => setDebugAccount(null)}
-        />
-      )}
-
-      {/* 异常诊断弹窗 */}
-      {showAnomalyModal && accountForAnomaly && (
-        <AccountAnomalyDialog
-          anomaly={
-            resolveAccountAnomaly(
-              toUiModel(accountForAnomaly),
-              quotas[accountForAnomaly.id],
-              s
-            ) || {
-              badgeLabel: '异常',
-              title: '账号异常',
-              rawError: accountForAnomaly.last_error_message || '未知异常',
-              suggestion: '请尝试重新授权或刷新配额。',
-            }
-          }
-          accountEmail={accountForAnomaly.profile?.email || accountForAnomaly.id}
-          onDismiss={() => {
-            setShowAnomalyModal(false);
-            setAccountForAnomaly(null);
-          }}
-          onRefresh={() => {
-            if (accountForAnomaly) handleRefreshSingleAccount(accountForAnomaly.id);
-          }}
-        />
-      )}
-
-      {/* 单账号标签编辑弹窗 */}
-      {showTagsModal && accountForTags && (
-        <AccountTagsDialog
-          account={accountForTags}
+        <AccountsDialogsHost
+          showAddModal={showAddModal}
+          setShowAddModal={setShowAddModal}
+          onRefresh={onRefresh}
+          showSwitchModal={showSwitchModal}
+          setShowSwitchModal={setShowSwitchModal}
+          accountToSwitch={accountToSwitch}
+          setAccountToSwitch={setAccountToSwitch}
+          switchingAccountId={switchingAccountId}
+          setSwitchingAccountId={setSwitchingAccountId}
+          beginSwitchFeedback={beginSwitchFeedback}
+          finishSwitchFeedback={finishSwitchFeedback}
+          refreshSwitchHosts={refreshSwitchHosts}
+          refreshHostActiveEmails={refreshHostActiveEmails}
+          refreshServingState={refreshServingState}
+          showAnomalyModal={showAnomalyModal}
+          setShowAnomalyModal={setShowAnomalyModal}
+          accountForAnomaly={accountForAnomaly}
+          setAccountForAnomaly={setAccountForAnomaly}
+          handleRefreshSingleAccount={handleRefreshSingleAccount}
+          showTagsModal={showTagsModal}
+          setShowTagsModal={setShowTagsModal}
+          accountForTags={accountForTags}
+          setAccountForTags={setAccountForTags}
           allAvailableTags={allAvailableTags}
-          onDismiss={() => {
-            setShowTagsModal(false);
-            setAccountForTags(null);
-          }}
-          onSave={async (tags, note) => {
-            for (const tag of tags) {
-              await StudioApi.createCustomTag(tag).catch(() => {});
-            }
-            await StudioApi.updateAccountTags(accountForTags.id, tags, note || '');
-            setShowTagsModal(false);
-            setAccountForTags(null);
-            notify.success(t('accountsTagSaveSuccess' as never) || '标签更新成功');
-            onRefresh();
-          }}
-        />
-      )}
-
-      {/* 全局标签管理弹窗 (1:1 对齐 CMP ManageAccountTagsDialog) */}
-      {showManageTagsModal && (
-        <ManageAccountTagsDialog
-          open={showManageTagsModal}
-          onClose={() => setShowManageTagsModal(false)}
-          tags={allAvailableTags}
           tagCounts={tagCounts}
-          onCreateTag={async (tag) => {
-            await StudioApi.createCustomTag(tag);
-            await useAccountStore.getState().fetchCustomTags();
-            onRefresh();
-          }}
-          onRenameTag={async (oldTag, newTag) => {
-            await StudioApi.renameCustomTag(oldTag, newTag);
-            if (selectedTag === oldTag) {
-              setSelectedTag(newTag.trim());
-            }
-            await useAccountStore.getState().fetchCustomTags();
-            onRefresh();
-          }}
-          onDeleteTag={async (tag) => {
-            await StudioApi.deleteCustomTag(tag);
-            if (selectedTag === tag) {
-              setSelectedTag(null);
-            }
-            await useAccountStore.getState().fetchCustomTags();
-            onRefresh();
-          }}
-          isDark={isDark}
-        />
-      )}
-
-      {/* 单账号代理配置弹窗 */}
-      {showProxyModal && accountForProxy && (
-        <AccountProxyConfigDialog
-          account={accountForProxy}
-          onDismiss={() => {
-            setShowProxyModal(false);
-            setAccountForProxy(null);
-          }}
-          onSave={async (cfg) => {
-            await StudioApi.updateAccountProxyConfig(accountForProxy.id, cfg);
-            setShowProxyModal(false);
-            setAccountForProxy(null);
-            onRefresh();
-          }}
-        />
-      )}
-
-      {/* 三步唤醒向导弹窗 */}
-      {showWakeModal && (
-        <AccountWakeDialog
-          accounts={accounts}
-          quotas={quotas}
-          isPrivacyMode={isPrivacyMode}
-          initialSelectedAccountId={wakeAccountId}
-          onDismiss={() => {
-            setShowWakeModal(false);
-            setWakeAccountId(null);
-            onRefresh();
-          }}
-        />
-      )}
-
-      {/* 自动换号与接力配置弹窗 */}
-      {showRelayConfigModal && (
-        <AccountPoolRelayConfigDialog
-          open={showRelayConfigModal}
-          onClose={() => setShowRelayConfigModal(false)}
-          config={relayConfig}
+          showManageTagsModal={showManageTagsModal}
+          setShowManageTagsModal={setShowManageTagsModal}
+          selectedTag={selectedTag}
+          setSelectedTag={setSelectedTag}
+          showProxyModal={showProxyModal}
+          setShowProxyModal={setShowProxyModal}
+          accountForProxy={accountForProxy}
+          setAccountForProxy={setAccountForProxy}
+          showWakeModal={showWakeModal}
+          setShowWakeModal={setShowWakeModal}
+          wakeAccountId={wakeAccountId}
+          setWakeAccountId={setWakeAccountId}
+          showRelayConfigModal={showRelayConfigModal}
+          setShowRelayConfigModal={setShowRelayConfigModal}
+          relayConfig={relayConfig}
           configRevision={configRevision}
-          onRefreshConfig={refreshRelayConfig}
-          accounts={accounts}
-          quotas={quotas}
+          refreshRelayConfig={refreshRelayConfig}
           topRelayAccounts={topRelayAccounts}
-          previewGroup={relayPreviewGroup}
-          onPreviewGroupChange={setRelayPreviewGroup}
-          activeHostEmails={Object.values(resolvedHostEmails)}
-          isPrivacyMode={isPrivacyMode}
+          relayPreviewGroup={relayPreviewGroup}
+          setRelayPreviewGroup={setRelayPreviewGroup}
+          resolvedHostEmails={resolvedHostEmails}
           onSave={saveRelayConfig}
-          isDark={isDark}
-        />
-      )}
-
-      {/* 配额自动刷新周期弹窗 (真实持久化至 config.v2.json) */}
-      {showQuotaRefreshModal && (
-        <QuotaRefreshConfigDialog
-          open={showQuotaRefreshModal}
-          onClose={() => setShowQuotaRefreshModal(false)}
-          enabled={quotaAutoRefreshEnabled}
-          activeIntervalSeconds={quotaActiveIntervalSeconds}
-          backgroundIntervalSeconds={quotaBackgroundIntervalSeconds}
-          onSave={async (cfg) => {
-            await StudioApi.updateQuotaRefreshConfig(
-              cfg.enabled,
-              cfg.activeIntervalSeconds,
-              cfg.backgroundIntervalSeconds
-            );
-            await useModelStore.getState().fetchConfig();
-            notify.success(t('accountsQuotaRefreshConfigSaved' as never) || '配额刷新设置已更新并生效');
-          }}
-          isDark={isDark}
-        />
-      )}
-
-      {/* Claude 权限批量筛查弹窗 */}
-      {showClaudeScreeningModal && (
-        <ClaudeScreeningDialog
-          accounts={targetScopeAccounts}
+          saveRelayConfig={saveRelayConfig}
+          showQuotaRefreshModal={showQuotaRefreshModal}
+          setShowQuotaRefreshModal={setShowQuotaRefreshModal}
+          quotaAutoRefreshEnabled={quotaAutoRefreshEnabled}
+          quotaActiveIntervalSeconds={quotaActiveIntervalSeconds}
+          quotaBackgroundIntervalSeconds={quotaBackgroundIntervalSeconds}
+          showClaudeScreeningModal={showClaudeScreeningModal}
+          setShowClaudeScreeningModal={setShowClaudeScreeningModal}
+          claudeScreeningAccountId={claudeScreeningAccountId}
+          setClaudeScreeningAccountId={setClaudeScreeningAccountId}
+          targetScopeAccounts={targetScopeAccounts}
+          accounts={accounts}
           isPrivacyMode={isPrivacyMode}
-          initialSelectedAccountId={claudeScreeningAccountId}
-          onDismiss={() => {
-            setShowClaudeScreeningModal(false);
-            setClaudeScreeningAccountId(null);
-          }}
-          onApplied={() => {
-            onRefresh();
-          }}
+          isDark={isDark}
+          quotas={quotas}
+          hosts={hosts}
         />
-      )}
       </React.Suspense>
     </div>
   );
