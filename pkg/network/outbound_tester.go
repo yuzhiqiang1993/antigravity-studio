@@ -128,6 +128,9 @@ type outboundProbeOutcome struct {
 func probeOutboundSession(ctx context.Context, proxyURL *url.URL, target string, probe OutboundProbe) outboundProbeOutcome {
 	start := time.Now()
 	client := outboundProbeClient(proxyURL)
+	if tr, ok := client.Transport.(*http.Transport); ok {
+		defer tr.CloseIdleConnections()
+	}
 
 	token := strings.TrimSpace(probe.AccessToken)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, strings.NewReader(outboundProbeBody))
