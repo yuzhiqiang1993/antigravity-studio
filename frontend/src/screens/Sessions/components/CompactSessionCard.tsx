@@ -70,6 +70,16 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
   const { t, language } = useTranslation();
   const reducedMotion = useReducedMotion();
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const isZh = language !== 'en-US';
 
@@ -204,7 +214,13 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
       navigator.clipboard.writeText(copyText);
     }
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    if (copyTimerRef.current !== null) {
+      clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopied(false);
+    }, 2000);
   };
 
   const sources = getSessionSources(session);

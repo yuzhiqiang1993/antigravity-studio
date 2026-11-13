@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Plus, AlertTriangle } from 'lucide-react';
 import type { AppConfig, Provider, ProviderModelBinding } from './types';
 import { StudioApi } from '../../ipc/bindings';
@@ -108,6 +108,16 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
 
   /** JSON 弹窗复制成功的短暂回显状态 */
   const [jsonCopied, setJsonCopied] = useState(false);
+  const jsonCopyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (jsonCopyTimerRef.current !== null) {
+        window.clearTimeout(jsonCopyTimerRef.current);
+        jsonCopyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const [activeReasoningModelInfo, setActiveReasoningModelInfo] = useState<{
     name: string;
@@ -818,7 +828,13 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
             ).then((ok) => {
               if (!ok) return;
               setJsonCopied(true);
-              window.setTimeout(() => setJsonCopied(false), 2000);
+              if (jsonCopyTimerRef.current !== null) {
+                window.clearTimeout(jsonCopyTimerRef.current);
+              }
+              jsonCopyTimerRef.current = window.setTimeout(() => {
+                jsonCopyTimerRef.current = null;
+                setJsonCopied(false);
+              }, 2000);
             });
           }}
         />

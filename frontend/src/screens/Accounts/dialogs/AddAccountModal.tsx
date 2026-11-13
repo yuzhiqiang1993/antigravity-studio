@@ -37,6 +37,16 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
   const [isAuthorizing, setIsAuthorizing] = useState(false);
   const [authUrl, setAuthUrl] = useState<string | null>(null);
   const [urlCopied, setUrlCopied] = useState(false);
+  const urlCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (urlCopyTimerRef.current !== null) {
+        clearTimeout(urlCopyTimerRef.current);
+        urlCopyTimerRef.current = null;
+      }
+    };
+  }, []);
   const [manualCallback, setManualCallback] = useState('');
   const [isSubmittingCallback, setIsSubmittingCallback] = useState(false);
 
@@ -103,7 +113,13 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
           try {
             await navigator.clipboard.writeText(res.auth_url);
             setUrlCopied(true);
-            setTimeout(() => setUrlCopied(false), 2000);
+            if (urlCopyTimerRef.current !== null) {
+              clearTimeout(urlCopyTimerRef.current);
+            }
+            urlCopyTimerRef.current = setTimeout(() => {
+              urlCopyTimerRef.current = null;
+              setUrlCopied(false);
+            }, 2000);
             notify.success(t('noticeAuthLinkCopiedBrowser') || '授权链接已复制到剪贴板，请在浏览器中打开');
           } catch {
             notify.info(t('noticeAuthLinkCopied') || '授权链接已生成，请点击复制');
@@ -144,7 +160,13 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
       try {
         await navigator.clipboard.writeText(authUrl);
         setUrlCopied(true);
-        setTimeout(() => setUrlCopied(false), 2000);
+        if (urlCopyTimerRef.current !== null) {
+          clearTimeout(urlCopyTimerRef.current);
+        }
+        urlCopyTimerRef.current = setTimeout(() => {
+          urlCopyTimerRef.current = null;
+          setUrlCopied(false);
+        }, 2000);
         notify.success('授权链接已复制到剪贴板');
       } catch {
         notify.error('复制失败，请手动选择复制');

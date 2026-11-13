@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Lightbulb, Copy, Check, Code, RefreshCw, TriangleAlert, CircleAlert } from 'lucide-react';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { useTranslation } from '../../../i18n';
@@ -29,6 +29,14 @@ export const AccountAnomalyDialog: React.FC<AccountAnomalyDialogProps> = ({
   const { t } = useTranslation();
   const [errorCopied, setErrorCopied] = useState(false);
   const [urlCopied, setUrlCopied] = useState(false);
+  const timersRef = useRef<Map<any, number>>(new Map());
+
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach((t) => window.clearTimeout(t));
+      timersRef.current.clear();
+    };
+  }, []);
 
   const isForbidden = anomaly.rawError.includes('403') || anomaly.title.includes('403');
   const headerIcon = isForbidden ? <TriangleAlert size={18} /> : <CircleAlert size={18} />;
@@ -40,7 +48,13 @@ export const AccountAnomalyDialog: React.FC<AccountAnomalyDialogProps> = ({
     try {
       await navigator.clipboard.writeText(text);
       setter(true);
-      window.setTimeout(() => setter(false), 2000);
+      const existing = timersRef.current.get(setter);
+      if (existing) window.clearTimeout(existing);
+      const timer = window.setTimeout(() => {
+        timersRef.current.delete(setter);
+        setter(false);
+      }, 2000);
+      timersRef.current.set(setter, timer);
     } catch {
       // 剪贴板不可用时静默失败，用户仍可手动选中文本
     }
