@@ -34,3 +34,34 @@ test('result messages are brief and explain activation without referring to remo
     }
   }
 });
+
+test('buildSwitchConfirmPayload respects per-host restart selection and running status', () => {
+  const hosts = [
+    { type: 'ide', is_running: true },
+    { type: 'app', is_running: true },
+    { type: 'vscode', is_running: false },
+  ];
+  assert.deepEqual(
+    dialogs.buildSwitchConfirmPayload(hosts, { ide: true, app: false, extension: true }),
+    {
+      applyToIde: true,
+      applyToAppCli: true,
+      restartIde: true,
+      restartApp: false,
+      restartVsCode: false,
+    },
+  );
+  assert.deepEqual(
+    dialogs.buildSwitchConfirmPayload(
+      [{ type: 'extension', is_running: true }],
+      { ide: true, app: true, extension: false },
+    ),
+    {
+      applyToIde: true,
+      applyToAppCli: true,
+      restartIde: false,
+      restartApp: false,
+      restartVsCode: false,
+    },
+  );
+});
