@@ -40,10 +40,63 @@ function mergeRecentLogs(logs: ActivityLog[]): ActivityLog[] {
     .slice(0, RECENT_LOG_LIMIT);
 }
 
+function hostEqual(x: HostDetailedStatus, y: HostDetailedStatus): boolean {
+  if (x === y) return true;
+  return (
+    x.type === y.type &&
+    x.name === y.name &&
+    x.is_installed === y.is_installed &&
+    x.is_running === y.is_running &&
+    x.active_email === y.active_email &&
+    x.integration_state === y.integration_state &&
+    x.configuration_state === y.configuration_state &&
+    x.configured_endpoint === y.configured_endpoint &&
+    x.external_endpoint === y.external_endpoint &&
+    x.target_endpoint === y.target_endpoint &&
+    x.config_path === y.config_path &&
+    x.can_enable === y.can_enable &&
+    x.can_disable === y.can_disable &&
+    x.can_launch === y.can_launch &&
+    x.install_path === y.install_path &&
+    x.custom_path === y.custom_path &&
+    x.version === y.version &&
+    x.latest_version === y.latest_version &&
+    x.has_update === y.has_update &&
+    x.rollout_percent === y.rollout_percent &&
+    x.version_update_url === y.version_update_url &&
+    x.proxy_endpoint === y.proxy_endpoint &&
+    x.last_checked_at === y.last_checked_at &&
+    x.pids?.length === y.pids?.length &&
+    (x.pids === y.pids || (x.pids && y.pids && x.pids.every((pid, idx) => pid === y.pids[idx])))
+  );
+}
+
 function hostsEqual(a: HostDetailedStatus[], b: HostDetailedStatus[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
-  return JSON.stringify(a) === JSON.stringify(b);
+  for (let i = 0; i < a.length; i++) {
+    if (!hostEqual(a[i], b[i])) return false;
+  }
+  return true;
+}
+
+function summaryEqual(a: SystemSummary | null, b: SystemSummary | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.total_requests === b.total_requests &&
+    a.today_requests === b.today_requests &&
+    a.total_tokens === b.total_tokens &&
+    a.proxy_port === b.proxy_port &&
+    a.is_running === b.is_running &&
+    a.window_visible === b.window_visible &&
+    a.account_count === b.account_count &&
+    a.relay_pool_count === b.relay_pool_count &&
+    a.relay_pool_disabled_reason === b.relay_pool_disabled_reason &&
+    a.active_reqs === b.active_reqs &&
+    a.avg_latency === b.avg_latency &&
+    a.strategy === b.strategy
+  );
 }
 
 export interface OverviewState {
@@ -88,7 +141,7 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
     try {
       const summary = await StudioApi.getSummary();
       set((state) =>
-        JSON.stringify(state.summary) === JSON.stringify(summary) ? state : { summary }
+        summaryEqual(state.summary, summary) ? state : { summary }
       );
       await get().fetchOverviewData();
     } catch (e) {
