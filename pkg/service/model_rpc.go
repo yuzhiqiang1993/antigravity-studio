@@ -286,9 +286,19 @@ func (s *StudioService) SaveProviderConfig(provider model.ProviderConfig) error 
 	return err
 }
 
+func (s *StudioService) updateConfigAndWakePoller(mutate func(*model.AppConfig) error) error {
+	if _, err := s.updateConfig(mutate); err != nil {
+		return err
+	}
+	if s.quotaPoller != nil {
+		s.quotaPoller.Wake()
+	}
+	return nil
+}
+
 // DeleteProviderConfig 从 config.v2.json 删除指定的 Provider 配置
 func (s *StudioService) DeleteProviderConfig(providerID string) error {
-	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+	return s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
 		var newProviders []model.ProviderConfig
 		for _, p := range cfg.Providers {
 			if p.ID != providerID {
@@ -325,13 +335,7 @@ func (s *StudioService) DeleteProviderConfig(providerID string) error {
 		}
 		cfg.CompressionPolicyAssignments = newAssignments
 		return nil
-	}); err != nil {
-		return err
-	}
-	if s.quotaPoller != nil {
-		s.quotaPoller.Wake()
-	}
-	return nil
+	})
 }
 
 // retainValidCompressionPolicyAssignments 剔除指向已删除绑定/变体的压缩策略指派
@@ -447,7 +451,7 @@ func defaultCompressionPolicyFor(binding model.ProviderModelBinding) *model.Mode
 // SaveProviderWithBindings 保存服务商配置及其绑定的全部模型
 func (s *StudioService) SaveProviderWithBindings(provider model.ProviderConfig, bindings []model.ProviderModelBinding) error {
 	officialIDs := s.officialRuntimeModelIDs()
-	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+	return s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
 		// 1. 更新或添加 Provider
 		foundProvider := false
 		for i, current := range cfg.Providers {
@@ -534,18 +538,12 @@ func (s *StudioService) SaveProviderWithBindings(provider model.ProviderConfig, 
 		cfg.ModelRouteVariants = syncResult.ModelRouteVariants
 		cfg.CompressionPolicyAssignments = append(retained, newAssignments...)
 		return nil
-	}); err != nil {
-		return err
-	}
-	if s.quotaPoller != nil {
-		s.quotaPoller.Wake()
-	}
-	return nil
+	})
 }
 
 // ToggleOfficialModelGroup 批量切换官方模型分组的禁用状态
 func (s *StudioService) ToggleOfficialModelGroup(modelIDs []string, enable bool) error {
-	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+	return s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
 		disabledMap := make(map[string]bool)
 		for _, id := range cfg.DisabledOfficialCatalogModelIDs {
 			disabledMap[id] = true
@@ -563,18 +561,12 @@ func (s *StudioService) ToggleOfficialModelGroup(modelIDs []string, enable bool)
 		}
 		cfg.DisabledOfficialCatalogModelIDs = newDisabled
 		return nil
-	}); err != nil {
-		return err
-	}
-	if s.quotaPoller != nil {
-		s.quotaPoller.Wake()
-	}
-	return nil
+	})
 }
 
 // ToggleCustomModel 切换单个自定义模型的启用状态
 func (s *StudioService) ToggleCustomModel(bindingID string) error {
-	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+	return s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
 		var targetEnabled bool
 		found := false
 		for i := range cfg.ProviderModelBindings {
@@ -594,18 +586,12 @@ func (s *StudioService) ToggleCustomModel(bindingID string) error {
 			}
 		}
 		return nil
-	}); err != nil {
-		return err
-	}
-	if s.quotaPoller != nil {
-		s.quotaPoller.Wake()
-	}
-	return nil
+	})
 }
 
 // DeleteSingleModel 删除单个自定义模型及其关联路由与压缩策略
 func (s *StudioService) DeleteSingleModel(bindingID string) error {
-	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+	return s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
 		var newBindings []model.ProviderModelBinding
 		for _, binding := range cfg.ProviderModelBindings {
 			if binding.BindingID != bindingID {
@@ -630,18 +616,12 @@ func (s *StudioService) DeleteSingleModel(bindingID string) error {
 		}
 		cfg.CompressionPolicyAssignments = newAssignments
 		return nil
-	}); err != nil {
-		return err
-	}
-	if s.quotaPoller != nil {
-		s.quotaPoller.Wake()
-	}
-	return nil
+	})
 }
 
 // UpdateSingleModel 更新单个自定义模型的属性与配置
 func (s *StudioService) UpdateSingleModel(binding model.ProviderModelBinding) error {
-	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+	return s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
 		for i, current := range cfg.ProviderModelBindings {
 			if current.BindingID == binding.BindingID {
 				cfg.ProviderModelBindings[i] = binding
@@ -650,13 +630,7 @@ func (s *StudioService) UpdateSingleModel(binding model.ProviderModelBinding) er
 		}
 		cfg.ProviderModelBindings = append(cfg.ProviderModelBindings, binding)
 		return nil
-	}); err != nil {
-		return err
-	}
-	if s.quotaPoller != nil {
-		s.quotaPoller.Wake()
-	}
-	return nil
+	})
 }
 
 // SaveCompressionPolicy 保存策略；绑定级 nil 表示恢复默认，其它目标的 nil 表示移除指派。
