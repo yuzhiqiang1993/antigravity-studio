@@ -85,7 +85,7 @@ export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
       await runConfigSave(
         async () => onSave(pathInput.trim()),
         onDismiss,
-        (error) => notify.error(`保存宿主路径失败: ${configSaveErrorMessage(error)}`),
+        (error) => notify.error(s.settingsHostPathSaveError.replace('$error', configSaveErrorMessage(error))),
       );
     } finally {
       setIsSaving(false);
@@ -94,8 +94,8 @@ export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
 
   return (
     <StudioDialogScaffold
-      title={`配置 ${hostTitle} 路径`}
-      subtitle={`配置 ${hostTitle} 的可执行文件或 App Bundle 绝对路径`}
+      title={s.settingsHostPathDialogTitle.replace('$host', hostTitle)}
+      subtitle={s.settingsHostPathDialogSubtitle.replace('$host', hostTitle)}
       icon={<Folder size={18} className="text-[var(--md-sys-color-primary)]" />}
       maxWidth={520}
       onDismiss={onDismiss}
@@ -145,7 +145,7 @@ export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold text-[11px]">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                <span>系统已探测到本机安装位置</span>
+                <span>{s.settingsHostPathDetectedLabel}</span>
               </div>
               <div
                 className="font-mono text-[11px] text-slate-700 dark:text-slate-200 truncate mt-1 select-all cursor-text"
@@ -159,22 +159,22 @@ export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
                 type="button"
                 onClick={() => setPathInput(activeDetectedPath)}
                 className="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 text-emerald-600 dark:text-emerald-400 transition-colors cursor-pointer shadow-2xs"
-                title="将已探测到的默认路径填入上方输入框"
+                title={s.settingsHostPathFillTooltip}
               >
-                填入此路径
+                {s.settingsHostPathFillBtn}
               </button>
             )}
           </div>
         ) : (
           <div className="flex items-center gap-1.5 p-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/60 dark:bg-slate-800/40 text-[11px] text-slate-500 dark:text-slate-400 select-none">
             <span className="w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0" />
-            <span>未在系统默认目录检测到安装位置，可手动指定或保持留空由系统自动查找</span>
+            <span>{s.settingsHostPathNotDetected}</span>
           </div>
         )}
 
         <div className="space-y-1.5">
           <label className="text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
-            自定义可执行文件 / 应用程序覆盖路径
+            {s.settingsHostPathFieldLabel}
           </label>
           <input
             type="text"
@@ -185,8 +185,8 @@ export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
             }}
             placeholder={
               activeDetectedPath
-                ? `留空使用默认探测: ${activeDetectedPath}`
-                : (s.settingsHostPathPlaceholder || '留空则自动探测安装位置')
+                ? s.settingsHostPathDetectedPlaceholder.replace('$path', activeDetectedPath)
+                : s.settingsHostPathPlaceholder
             }
             className="w-full px-3 py-2 rounded-xl border text-xs font-mono font-medium outline-none"
             style={{
@@ -200,22 +200,22 @@ export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
           />
           {!pathInput.trim() && activeDetectedPath && (
             <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-              当前留空：正在直接使用上述系统已探测到的默认路径
+              {s.settingsHostPathUsingDetected}
             </p>
           )}
           {pathStatus === 'valid' && (
             <p className="text-[11px]" style={{ color: 'var(--studio-status-success, #047857)' }}>
-              路径存在，保存后将覆盖系统默认探测路径
+              {s.settingsHostPathValid}
             </p>
           )}
           {pathStatus === 'not-found' && (
             <p className="flex items-center gap-1 text-[11px]" style={{ color: 'var(--md-sys-color-error)' }}>
               <TriangleAlert size={12} />
-              路径不存在，请确认后重试（留空将恢复自动探测）
+              {s.settingsHostPathInvalid}
             </p>
           )}
           <p className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
-            当宿主未安装在系统默认目录（例如便携版或自选安装目录）时，在此指定可使 Studio 正常感知与调度。
+            {s.settingsHostPathHelperDesc}
           </p>
         </div>
       </div>

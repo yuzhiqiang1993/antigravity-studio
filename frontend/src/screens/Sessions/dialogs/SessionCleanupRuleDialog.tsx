@@ -29,7 +29,7 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
   onApplyAndBatchSelect,
   onResetRule,
 }) => {
-  const { t } = useTranslation();
+  const { s } = useTranslation();
 
   const [inactiveEnabled, setInactiveEnabled] = useState(currentRule.inactiveDaysEnabled || !currentRule.isCustomActive);
   const [inactiveDays, setInactiveDays] = useState(currentRule.inactiveDays || 30);
@@ -87,8 +87,8 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
 
   return (
     <StudioDialogScaffold
-      title={t('sessionsCleanupRuleDialogTitle' as never) || '会话清理与快速筛选规则'}
-      subtitle={t('sessionsCleanupRuleDialogSubtitle' as never) || '按未打开天数、对话步数或损坏状态筛选，方便批量清理'}
+      title={s.sessionsCleanupRuleDialogTitle}
+      subtitle={s.sessionsCleanupRuleDialogSubtitle}
       icon={<Filter size={20} />}
       maxWidth={520}
       onDismiss={onDismiss}
@@ -99,7 +99,7 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
             size="sm"
             onClick={handleReset}
           >
-            {t('commonReset' as never) || '重置规则'}
+            {s.commonReset}
           </StudioButton>
           <div className="flex items-center gap-2">
             <StudioButton
@@ -107,7 +107,7 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
               size="sm"
               onClick={onDismiss}
             >
-              {t('commonCancel' as never) || '取消'}
+              {s.commonCancel}
             </StudioButton>
             <StudioButton
               variant="outlined"
@@ -116,10 +116,10 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
               disabled={matchedSessionIds.size === 0}
               onClick={handleApplyAndSelect}
             >
-              全选命中的会话 ({matchedSessionIds.size})
+              {s.sessionsCleanupSelectMatched.replace('$count', String(matchedSessionIds.size))}
             </StudioButton>
             <StudioButton size="sm" onClick={handleApply}>
-              {t('commonApply' as never) || '应用规则'}
+              {s.commonApply}
             </StudioButton>
           </div>
         </div>
@@ -130,10 +130,10 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
         <div className="flex items-center justify-between rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container)] p-3">
           <div className="flex flex-col">
             <span className="text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
-              当前命中筛选条件的会话
+              {s.sessionsCleanupMatchedHeader}
             </span>
             <span className="text-[11px] text-[var(--studio-text-muted)]">
-              条件之间为「满足其一即可」的或关系
+              {s.sessionsCleanupMatchedOrHint}
             </span>
           </div>
           <span className="text-base font-bold tabular-nums text-[var(--studio-text-accent)]">
@@ -150,10 +150,10 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
                 onCheckedChange={setInactiveEnabled}
               />
               <Calendar size={14} />
-              <span>长期未活动会话</span>
+              <span>{s.sessionsCleanupRuleInactiveTitle}</span>
             </label>
             <span className="text-xs font-semibold tabular-nums text-[var(--studio-text-accent)]">
-              {inactiveDays} 天以上
+              {s.sessionsCleanupInactiveDaysUnit.replace('$days', String(inactiveDays))}
             </span>
           </div>
           {inactiveEnabled && (
@@ -165,7 +165,7 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
                 value={inactiveDays}
                 onChange={setInactiveDays}
                 className="flex-1"
-                ariaLabel="长期未活动天数"
+                ariaLabel={s.sessionsCleanupInactiveSliderLabel}
               />
               <div className="flex gap-1.5 text-[10px]">
                 {[14, 30, 60, 90].map((d) => (
@@ -179,7 +179,7 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
                         : 'border-[var(--md-sys-color-outline-variant)] text-[var(--studio-text-muted)] hover:bg-black/5 dark:hover:bg-white/10'
                     }`}
                   >
-                    {d}天
+                    {s.sessionsCleanupDaysShort.replace('$days', String(d))}
                   </button>
                 ))}
               </div>
@@ -196,10 +196,10 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
                 onCheckedChange={setLowInteractionEnabled}
               />
               <MessageSquare size={14} />
-              <span>极少交互的测试会话</span>
+              <span>{s.sessionsCleanupRuleLowInteractionTitle}</span>
             </label>
             <span className="text-xs font-semibold tabular-nums text-[var(--studio-text-accent)]">
-              最多 {maxInteractions} 步
+              {s.sessionsCleanupMaxStepsUnit.replace('$steps', String(maxInteractions))}
             </span>
           </div>
           {lowInteractionEnabled && (
@@ -211,7 +211,7 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
                 value={maxInteractions}
                 onChange={setMaxInteractions}
                 className="flex-1"
-                ariaLabel="最多交互步数"
+                ariaLabel={s.sessionsCleanupMaxStepsSliderLabel}
               />
               <div className="flex gap-1.5 text-[10px]">
                 {[1, 3, 5, 10].map((steps) => (
@@ -225,7 +225,7 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
                         : 'border-[var(--md-sys-color-outline-variant)] text-[var(--studio-text-muted)] hover:bg-black/5 dark:hover:bg-white/10'
                     }`}
                   >
-                    ≤{steps}步
+                    {s.sessionsCleanupStepsShort.replace('$steps', String(steps))}
                   </button>
                 ))}
               </div>
@@ -241,7 +241,7 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
               onCheckedChange={setAbnormalEnabled}
             />
             <AlertTriangle size={14} style={{ color: 'var(--studio-status-warning)' }} />
-            <span>异常、损坏或无法打开的会话</span>
+            <span>{s.sessionsCleanupRuleAbnormalTitle}</span>
           </label>
         </div>
 
@@ -253,10 +253,10 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
               onCheckedChange={setEmptySessionsEnabled}
             />
             <Ban size={14} style={{ color: 'var(--studio-text-muted)' }} />
-            <span>空会话（无任何对话内容）</span>
+            <span>{s.sessionsCleanupEmptyTitle}</span>
           </label>
           <span className="text-[11px] text-[var(--studio-text-muted)]">
-            {allSessions.filter((s) => s.isEmpty).length} 条
+            {s.sessionsCleanupCountUnit.replace('$count', String(allSessions.filter((sess) => sess.isEmpty).length))}
           </span>
         </div>
       </div>
