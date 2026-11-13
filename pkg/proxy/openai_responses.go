@@ -736,9 +736,5 @@ func splitNamespacedTool(name, namespace string) (string, string) {
 }
 
 func (e *ResponsesStreamEncoder) eventFrame(event string, payload map[string]any) string {
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return ""
-	}
-	return "event: " + event + "\ndata: " + string(raw) + "\n\n"
+	return formatSSEFrame(event, payload)
 }

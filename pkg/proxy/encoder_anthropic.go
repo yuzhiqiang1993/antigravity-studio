@@ -266,12 +266,16 @@ func (e *AnthropicStreamEncoder) closeBlock(block *int, frames *[]string) {
 	*block = -1
 }
 
-func (e *AnthropicStreamEncoder) eventFrame(event string, payload map[string]any) string {
+func formatSSEFrame(event string, payload map[string]any) string {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return ""
 	}
 	return "event: " + event + "\ndata: " + string(raw) + "\n\n"
+}
+
+func (e *AnthropicStreamEncoder) eventFrame(event string, payload map[string]any) string {
+	return formatSSEFrame(event, payload)
 }
 
 // anthropicStopReason 把中立终止原因映射为 Anthropic stop_reason。
