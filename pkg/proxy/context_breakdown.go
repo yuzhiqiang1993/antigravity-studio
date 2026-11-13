@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"encoding/json"
 	"math"
 	"strings"
@@ -31,14 +32,17 @@ func AnalyzeRequestContextWeights(bodyBytes []byte) ContextWeights {
 		return weights
 	}
 
-	var root map[string]any
-	if err := json.Unmarshal(bodyBytes, &root); err != nil || root == nil {
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(bodyBytes, &root); err != nil || len(root) == 0 {
 		return weights
 	}
 
 	payload := root
-	if inner, ok := root["request"].(map[string]any); ok && inner != nil {
-		payload = inner
+	if reqRaw := firstRawJSON(root["request"]); len(reqRaw) > 0 {
+		var inner map[string]json.RawMessage
+		if json.Unmarshal(reqRaw, &inner) == nil && len(inner) > 0 {
+			payload = inner
+		}
 	}
 
 	// 1. 解析系统指令（分离 <skills> 与 <mcp_servers> 段）
@@ -56,43 +60,41 @@ func AnalyzeRequestContextWeights(bodyBytes []byte) ContextWeights {
 	}
 
 	// 2. 解析工具定义（区分 MCP 工具与内置/子智能体工具）
-	toolsArr := firstArrayAny(payload["tools"], root["tools"])
-	for _, t := range toolsArr {
-		if m, ok := t.(map[string]any); ok {
-			if decls, ok := m["functionDeclarations"].([]any); ok {
-				for _, d := range decls {
-					b, err := json.Marshal(d)
-					if err != nil {
-						continue
-					}
-					itemLen := int64(len(b))
-					if isMCPToolDefinition(d) {
-						weights.McpLen += itemLen
-					} else {
-						weights.ToolsLen += itemLen
-					}
+	if toolsRaw := firstRawJSON(payload["tools"], root["tools"]); len(toolsRaw) > 0 {
+		var toolsArr []json.RawMessage
+		if json.Unmarshal(toolsRaw, &toolsArr) == nil {
+			for _, tRaw := range toolsArr {
+				var wrapper struct {
+					FunctionDeclarations []json.RawMessage `json:"functionDeclarations"`
 				}
-				continue
+				if json.Unmarshal(tRaw, &wrapper) == nil && len(wrapper.FunctionDeclarations) > 0 {
+					for _, dRaw := range wrapper.FunctionDeclarations {
+						itemLen := int64(len(dRaw))
+						if isMCPToolDefinition(dRaw) {
+							weights.McpLen += itemLen
+						} else {
+							weights.ToolsLen += itemLen
+						}
+					}
+					continue
+				}
+				itemLen := int64(len(tRaw))
+				if isMCPToolDefinition(tRaw) {
+					weights.McpLen += itemLen
+				} else {
+					weights.ToolsLen += itemLen
+				}
 			}
-		}
-		b, err := json.Marshal(t)
-		if err != nil {
-			continue
-		}
-		itemLen := int64(len(b))
-		if isMCPToolDefinition(t) {
-			weights.McpLen += itemLen
-		} else {
-			weights.ToolsLen += itemLen
 		}
 	}
 
-	// 3. 解析对话消息体（contents / messages / input）
-	msgRaw := firstNonNil(payload["contents"], root["contents"], payload["messages"], root["messages"], payload["input"], root["input"])
-	if msgRaw != nil {
-		if b, err := json.Marshal(msgRaw); err == nil {
-			weights.MessagesLen += int64(len(b))
-		}
+	// 3. 解析对话消息体（contents / messages / input），直接读取顶层 RawMessage 字节长度，避免长会话二次全量序列化
+	if msgRaw := firstRawJSON(
+		payload["contents"], root["contents"],
+		payload["messages"], root["messages"],
+		payload["input"], root["input"],
+	); len(msgRaw) > 0 {
+		weights.MessagesLen += int64(len(msgRaw))
 	}
 
 	return weights
@@ -180,20 +182,24 @@ func BuildContextBreakdownWithProfile(weights ContextWeights, contextTokens int6
 	}
 }
 
-func extractSystemInstructionText(payload, root map[string]any) string {
+func extractSystemInstructionText(payload, root map[string]json.RawMessage) string {
 	var sb strings.Builder
 	for _, key := range []string{"systemInstruction", "system_instruction", "system", "instructions"} {
-		val := firstNonNil(payload[key], root[key])
-		if val == nil {
+		raw := firstRawJSON(payload[key], root[key])
+		if len(raw) == 0 {
 			continue
 		}
-		if str, ok := val.(string); ok {
+		var str string
+		if json.Unmarshal(raw, &str) == nil {
 			sb.WriteString(str)
 			continue
 		}
-		enc := json.NewEncoder(&sb)
-		enc.SetEscapeHTML(false)
-		_ = enc.Encode(val)
+		var val any
+		if json.Unmarshal(raw, &val) == nil && val != nil {
+			enc := json.NewEncoder(&sb)
+			enc.SetEscapeHTML(false)
+			_ = enc.Encode(val)
+		}
 	}
 	return sb.String()
 }
@@ -218,20 +224,20 @@ func extractTaggedBlockLength(text, startTag, endTag string) int64 {
 	return total
 }
 
-func isMCPToolDefinition(tool any) bool {
-	m, ok := tool.(map[string]any)
-	if !ok {
+func isMCPToolDefinition(raw json.RawMessage) bool {
+	var header struct {
+		Name     string `json:"name"`
+		Function struct {
+			Name string `json:"name"`
+		} `json:"function"`
+	}
+	if json.Unmarshal(raw, &header) != nil {
 		return false
 	}
-	if fn, ok := m["function"].(map[string]any); ok {
-		if name, ok := fn["name"].(string); ok && isMCPName(name) {
-			return true
-		}
-	}
-	if name, ok := m["name"].(string); ok && isMCPName(name) {
+	if header.Function.Name != "" && isMCPName(header.Function.Name) {
 		return true
 	}
-	return false
+	return header.Name != "" && isMCPName(header.Name)
 }
 
 func isMCPName(name string) bool {
@@ -242,19 +248,11 @@ func isMCPName(name string) bool {
 		lower == "read_resource"
 }
 
-func firstNonNil(values ...any) any {
+func firstRawJSON(values ...json.RawMessage) json.RawMessage {
 	for _, v := range values {
-		if v != nil {
-			return v
-		}
-	}
-	return nil
-}
-
-func firstArrayAny(values ...any) []any {
-	for _, v := range values {
-		if arr, ok := v.([]any); ok {
-			return arr
+		trimmed := bytes.TrimSpace(v)
+		if len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
+			return trimmed
 		}
 	}
 	return nil
