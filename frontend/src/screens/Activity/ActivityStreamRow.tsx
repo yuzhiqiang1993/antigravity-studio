@@ -11,6 +11,7 @@ import {
   Copy,
   Cpu,
   Folder,
+  GitBranch,
   Link2,
   MessageSquare,
   Minimize2,
@@ -79,6 +80,8 @@ function strategyIcon(strategy?: string | null, isRelayed?: boolean | null): Luc
       return Link2;
     case 'FAILOVER_RELAY':
       return Bolt;
+    case 'MODEL_DISPATCH':
+      return GitBranch;
     default:
       return isRelayed ? Bolt : Activity;
   }

@@ -13,8 +13,8 @@ import type { AccountProxyConfig, QuotaRefreshState } from '../../mygo';
 export type { AccountProxyConfig } from '../../mygo';
 import type { SchedulingGroup } from './modelCapabilities.ts';
 import { ACCOUNT_POOL_STRATEGIES } from '../../utils/accountPoolStrategy.ts';
-export type { AccountPoolRelayStrategy } from '../../utils/accountPoolStrategy.ts';
-import type { AccountPoolRelayStrategy } from '../../utils/accountPoolStrategy.ts';
+export type { AccountPoolRelayStrategy, ModelDispatchBaseStrategy } from '../../utils/accountPoolStrategy.ts';
+import type { AccountPoolRelayStrategy, ModelDispatchBaseStrategy } from '../../utils/accountPoolStrategy.ts';
 import { isPaidTier, resolveAccountTier } from './tierResolver.ts';
 import { argonQuotaDisplay, isArgonQuota, standardQuotaGroups } from './argonQuota.ts';
 import { familyQuotaBuckets, lowestQuota } from './quotaBuckets.ts';
@@ -92,12 +92,22 @@ export function oppositeDirection(direction: AccountsSortDirection): AccountsSor
 export const ALL_RELAY_STRATEGIES = ACCOUNT_POOL_STRATEGIES;
 
 /** 账号池调度配置（1:1 对齐 AccountPoolRelayConfig） */
+export type AccountServingStrategy = AccountPoolRelayStrategy | 'MODEL_DISPATCH';
+
 export interface AccountPoolRelayConfig {
   enabled: boolean;
+  /** 模型优先账号独立开关（优先级高于 4 选 1 调度策略） */
+  model_dispatch_enabled: boolean;
   strategy: AccountPoolRelayStrategy;
   excluded_account_ids: string[];
   candidate_min_percent: number;
   rate_limit_cooldown_seconds: number;
+  /** @deprecated 历史兼容字段，配置保存与读取已统一由 model_dispatch_enabled + strategy 承载 */
+  model_dispatch_fallback_strategy?: ModelDispatchBaseStrategy | string;
+  /** 优先账号不可用或限流时，是否借用池内其他账号兜底（默认开启） */
+  model_priority_fallback?: boolean;
+  /** 按逻辑模型系列（如 claude-opus-4-6）配置优先使用的账号 ID 列表 */
+  model_preferred_accounts?: Record<string, string[]>;
 }
 
 export const DEFAULT_CANDIDATE_MIN_PERCENT = 5;
@@ -883,11 +893,11 @@ export interface AccountCardState {
   activeSessions?: Record<string, unknown>[];
   relayByGroup?: Partial<Record<SchedulingGroup, {
     isServing: boolean;
-    servingStrategies?: AccountPoolRelayStrategy[];
+    servingStrategies?: AccountServingStrategy[];
     suspendedBadgeLabel?: string;
     suspendedTooltip?: string;
   }>>;
-  strategy?: AccountPoolRelayStrategy | null;
+  strategy?: AccountServingStrategy | null;
   boundSessionCount?: number;
   boundSessions?: [string, string][];
   isInPool?: boolean;
@@ -899,6 +909,7 @@ export interface AccountCardState {
   isSwitching?: boolean;
   isDebugMode?: boolean;
   isPinned?: boolean;
+  preferredModels?: string[];
   modelTab: AccountModelTab;
 }
 
@@ -910,6 +921,7 @@ export interface AccountCardActions {
   onTogglePin?: (() => void) | null;
   onCopyEmail?: () => void;
   onConfigureProxy?: (() => void) | null;
+  onConfigureModelDispatch?: (() => void) | null;
   onNavigateToSession?: ((sessionId: string) => void) | null;
   onManageTags?: (() => void) | null;
   onWake?: (() => void) | null;

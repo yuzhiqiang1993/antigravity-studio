@@ -35,6 +35,12 @@ export default function App() {
   const [currentTab, setCurrentTab] = useState<NavTab>('overview');
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSectionId | undefined>();
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [openRelayConfigRequest, setOpenRelayConfigRequest] = useState<{
+    nonce: number;
+    modelDispatchEnabled?: boolean;
+    tab?: 'accounts' | 'pool';
+    focusAccountId?: string | null;
+  } | null>(null);
   const reducedMotion = useReducedMotion();
 
   // 放在 html 上，让 Portal 中的弹窗、菜单也使用同一动态偏好。
@@ -133,6 +139,17 @@ export default function App() {
       useUpdateStore.getState().setDownloadState(state);
     });
 
+    const cancelOpenRelayConfigDialog = StudioEvents.onOpenRelayConfigDialog((targetMode) => {
+      setCurrentTab('accounts');
+      const normalizedMode = (targetMode ?? '').trim().toUpperCase();
+      setOpenRelayConfigRequest({
+        nonce: Date.now() + Math.random(),
+        modelDispatchEnabled: normalizedMode === '' || normalizedMode === 'MODEL_DISPATCH',
+        tab: 'accounts',
+        focusAccountId: null,
+      });
+    });
+
     // 监听窗口重新获得焦点与可见性恢复（对齐 CMP onWindowFocusGained）：即时增量感知宿主切号、活跃状态及宿主安装/运行变化
     let lastFocusTrigger = 0;
     const handleWindowActive = () => {
@@ -169,6 +186,7 @@ export default function App() {
       cancelProxyStatus();
       cancelUpdate();
       cancelUpdateDownload();
+      cancelOpenRelayConfigDialog();
       window.removeEventListener('focus', handleWindowActive);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
@@ -256,6 +274,8 @@ export default function App() {
                 {currentTab === 'accounts' && (
                   <AccountsScreen
                     onRefresh={loadData}
+                    openRelayConfigRequest={openRelayConfigRequest}
+                    onConsumeOpenRelayConfigRequest={() => setOpenRelayConfigRequest(null)}
                     onNavigateToSession={(sessionId) => {
                       useSessionStore.getState().setSearchQuery(sessionId);
                       setCurrentTab('sessions');

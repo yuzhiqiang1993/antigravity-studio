@@ -307,4 +307,21 @@ export const StudioEvents = {
       return () => {};
     }
   },
+
+  /**
+   * 监听托盘/外部触发打开「账号调度策略配置」弹窗事件。
+   */
+  onOpenRelayConfigDialog: (callback: EventCallback<string>): (() => void) => {
+    try {
+      if (events?.openRelayConfigDialog?.on) {
+        return events.openRelayConfigDialog.on((targetMode) => {
+          callback(targetMode ?? '');
+        });
+      }
+      return () => {};
+    } catch (e) {
+      console.warn('[Events] Failed to bind openRelayConfigDialog:', e);
+      return () => {};
+    }
+  },
 };

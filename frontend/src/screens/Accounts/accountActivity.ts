@@ -46,11 +46,15 @@ function accountEmail(session: AccountRuntimeSession): string {
   return String(session.account_email || session.host_detail || session.email || '').trim().toLowerCase();
 }
 
-export function accountSessionStrategy(session: AccountRuntimeSession): AccountPoolRelayStrategy | null {
+export function accountSessionStrategy(
+  session: AccountRuntimeSession,
+): AccountPoolRelayStrategy | 'MODEL_DISPATCH' | null {
   const strategy = String(session.routing_strategy || '').trim().toUpperCase();
   if (strategy === 'SWRR') return 'ROUND_ROBIN';
   return strategy === 'FAILOVER_RELAY' || strategy === 'RESET_FIRST' ||
-    strategy === 'STICKY_SESSION' || strategy === 'ROUND_ROBIN' ? strategy : null;
+    strategy === 'STICKY_SESSION' || strategy === 'ROUND_ROBIN' || strategy === 'MODEL_DISPATCH'
+    ? strategy
+    : null;
 }
 
 /** Ignore token/elapsed updates, but never suppress attribution or active-state changes. */
@@ -114,7 +118,7 @@ export function collectActiveAccountRelays(
       .filter((session) => runtimeSchedulingGroup(session) === group &&
         String(session.host_account_email || '').trim().toLowerCase() === hostEmail)
       .map(accountSessionStrategy)
-      .filter((strategy) => strategy === 'FAILOVER_RELAY' || strategy === 'RESET_FIRST'));
+      .filter((strategy) => strategy === 'FAILOVER_RELAY' || strategy === 'RESET_FIRST' || strategy === 'MODEL_DISPATCH'));
     return [...strategies].map((routing_strategy) => ({ ...assignment, routing_strategy }));
   });
 }

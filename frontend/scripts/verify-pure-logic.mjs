@@ -943,6 +943,7 @@ async function main() {
       };
       const relayTypes = await loadModule('src/screens/Accounts/types.ts');
       const relayLogic = await loadModule('src/screens/Accounts/dialogs/accountPoolRelayLogic.ts');
+      const modelDispatchLogic = await loadModule('src/screens/Accounts/dialogs/modelDispatchLogic.ts');
       const capabilities = await loadModule('src/screens/Accounts/modelCapabilities.ts');
       const argonQuota = await loadModule('src/screens/Accounts/argonQuota.ts');
       const tierBadge = await loadModule('src/screens/Accounts/tierBadge.ts');
@@ -977,11 +978,14 @@ async function main() {
       const t = (key, args) => args?.error ? `${key}: ${args.error}` : key;
       const renderScreenHandlers = () => compileDeclarations(screen, [
         'saveRelayConfig', 'handleQuickRelaySave', 'handleSelectStrategy',
-        'handleToggleRelayEnabled', 'handleUpdateCandidateMinPercent',
+        'handleToggleModelDispatch', 'handleToggleRelayEnabled', 'handleUpdateCandidateMinPercent',
       ], {
         StudioApi, runConfigSave, configSaveErrorMessage, relaySavePending, relayConfig: published, configRevision, t,
         accounts: [{ id: 'a' }, { id: 'b' }],
         relayDisableReason: null,
+        hasModelDispatchRules: modelDispatchLogic.hasModelDispatchRules,
+        setRelayDialogDraft: (draft) => effects.push(['draft', draft]),
+        setShowRelayConfigModal: (open) => effects.push(['modal', open]),
         accountPoolStrategyLabel: strategies.accountPoolStrategyLabel,
         language: 'zh-CN',
         useModelStore: {
@@ -999,13 +1003,15 @@ async function main() {
         setRelaySaving: (value) => { saving = value; },
         setRelayConfig: (value) => { published = value; effects.push('publish'); },
         refreshServingState: async () => { effects.push('refresh'); if (rejectRefresh) throw new Error('fake refresh failed'); },
-        notify: Object.fromEntries(['success', 'error'].map((kind) => [kind, (message) => {
+        notify: Object.fromEntries(['success', 'error', 'info'].map((kind) => [kind, (message) => {
           notices.push({ kind, message }); effects.push(kind);
         }])),
         console: { warn: () => effects.push('refresh-warning') },
       });
       for (const [name, value] of [
-        ['handleSelectStrategy', 'ROUND_ROBIN'], ['handleToggleRelayEnabled', false],
+        ['handleSelectStrategy', 'ROUND_ROBIN'],
+        ['handleToggleModelDispatch', false],
+        ['handleToggleRelayEnabled', false],
         ['handleUpdateCandidateMinPercent', 15],
       ]) {
         const before = writes.length;
@@ -1041,8 +1047,10 @@ async function main() {
         .map((name) => [name, name]));
       const { AccountPoolRelayConfigDialog: Dialog } = compileDeclarations(dialog,
         ['normalizeExcludedIDs', 'STRATEGY_DETAILS', 'COOLDOWNS', 'AccountPoolRelayConfigDialog'], {
-          ...relayTypes, ...relayLogic, ...capabilities, ...argonQuota, ...strategies, ...leaves, React, useState, useRef,
-          useMemo: (factory) => factory(), useTranslation: () => ({ t }), runConfigSave, configSaveErrorMessage,
+          ...relayTypes, ...relayLogic, ...modelDispatchLogic, ...capabilities, ...argonQuota, ...tierBadge, ...strategies, ...leaves, React, useState, useRef,
+          useMemo: (factory) => factory(), useEffect: () => {}, useTranslation: () => ({ t }), runConfigSave, configSaveErrorMessage,
+          StudioApi: { getOfficialCatalog: async () => ({ models: [] }) },
+          ModelDispatchConfigSection: 'ModelDispatchConfigSection',
         });
       let closes = 0;
       const props = { open: true, config: { ...initial, rate_limit_cooldown_seconds: undefined }, configRevision,
@@ -2039,6 +2047,185 @@ async function main() {
   check('host grid 640 starts 2 columns', hostGrid.resolveHostGridColumns(640), 2);
   check('host grid 1359 stays 2 columns', hostGrid.resolveHostGridColumns(1359), 2);
   check('host grid 1360 starts 3 columns', hostGrid.resolveHostGridColumns(1360), 3);
+
+  // ---------- 模型分流纯逻辑与策略校验 ----------
+  const dispatchLogic = await loadModule('src/screens/Accounts/dialogs/modelDispatchLogic.ts');
+  const poolStrategies = await loadModule('src/utils/accountPoolStrategy.ts');
+  check(
+    'account pool strategies are strictly 4-choose-1 and exclude MODEL_DISPATCH',
+    poolStrategies.ACCOUNT_POOL_STRATEGIES,
+    ['FAILOVER_RELAY', 'RESET_FIRST', 'STICKY_SESSION', 'ROUND_ROBIN']
+  );
+  check(
+    'model dispatch base strategies match the 4 core pool strategies',
+    poolStrategies.MODEL_DISPATCH_BASE_STRATEGIES,
+    ['FAILOVER_RELAY', 'RESET_FIRST', 'STICKY_SESSION', 'ROUND_ROBIN']
+  );
+  check(
+    'resolveCorePoolStrategy migrates legacy MODEL_DISPATCH and rejects unknown values',
+    [
+      dispatchLogic.resolveCorePoolStrategy({ strategy: 'MODEL_DISPATCH', model_dispatch_fallback_strategy: 'RESET_FIRST' }),
+      dispatchLogic.resolveCorePoolStrategy({ strategy: 'MODEL_DISPATCH' }),
+      dispatchLogic.resolveCorePoolStrategy({ strategy: 'unknown' }),
+      dispatchLogic.resolveCorePoolStrategy({ strategy: 'ROUND_ROBIN' }),
+    ],
+    ['RESET_FIRST', 'FAILOVER_RELAY', 'FAILOVER_RELAY', 'ROUND_ROBIN']
+  );
+  check(
+    'resolveModelDispatchEnabled honors independent flag and legacy MODEL_DISPATCH strategy',
+    [
+      dispatchLogic.resolveModelDispatchEnabled(undefined),
+      dispatchLogic.resolveModelDispatchEnabled({ model_dispatch_enabled: false, strategy: 'RESET_FIRST' }),
+      dispatchLogic.resolveModelDispatchEnabled({ model_dispatch_enabled: true, strategy: 'FAILOVER_RELAY' }),
+      dispatchLogic.resolveModelDispatchEnabled({ model_dispatch_enabled: false, strategy: 'MODEL_DISPATCH' }),
+    ],
+    [false, false, true, true]
+  );
+  check(
+    'modelSeriesKey normalizes prefixes, context tags, tiered & reasoning suffixes',
+    dispatchLogic.modelSeriesKey('models/Claude-4.6-Opus-Thinking-Tiered[200k]'),
+    'claude-4.6-opus'
+  );
+  check(
+    'modelSeriesKey keeps Gemini flash series distinct from pro',
+    [
+      dispatchLogic.modelSeriesKey('gemini-2.5-flash-high'),
+      dispatchLogic.modelSeriesKey('gemini-3.1-pro-low'),
+    ],
+    ['gemini-2.5-flash', 'gemini-3.1-pro']
+  );
+  check(
+    'resolveModelPriorityFallback defaults to true and honors explicit false',
+    [
+      dispatchLogic.resolveModelPriorityFallback(undefined),
+      dispatchLogic.resolveModelPriorityFallback({}),
+      dispatchLogic.resolveModelPriorityFallback({ model_priority_fallback: true }),
+      dispatchLogic.resolveModelPriorityFallback({ model_priority_fallback: false }),
+    ],
+    [true, true, true, false]
+  );
+  check(
+    'hasModelDispatchRules honors explicit model_preferred_accounts only',
+    [
+      dispatchLogic.hasModelDispatchRules(undefined),
+      dispatchLogic.hasModelDispatchRules({}),
+      dispatchLogic.hasModelDispatchRules({ model_preferred_accounts: { 'gemini-4-argon': [] } }),
+      dispatchLogic.hasModelDispatchRules({
+        model_preferred_accounts: { 'gemini-4-argon': ['a1'] },
+      }),
+    ],
+    [false, false, false, true]
+  );
+  check(
+    'resolveEffectiveBaseStrategy rejects MODEL_DISPATCH recursion and unknown values',
+    [
+      dispatchLogic.resolveEffectiveBaseStrategy({ model_dispatch_fallback_strategy: 'MODEL_DISPATCH' }),
+      dispatchLogic.resolveEffectiveBaseStrategy({ model_dispatch_fallback_strategy: 'unknown' }),
+      dispatchLogic.resolveEffectiveBaseStrategy({ model_dispatch_fallback_strategy: 'STICKY_SESSION' }),
+    ],
+    ['FAILOVER_RELAY', 'FAILOVER_RELAY', 'STICKY_SESSION']
+  );
+  check(
+    'normalizeModelPreferredAccountsMap merges series aliases, deduplicates account IDs, and drops empty entries',
+    dispatchLogic.normalizeModelPreferredAccountsMap({
+      'models/gemini-2.5-flash-high': ['a1', ' a1 ', 'a2'],
+      'gemini-2.5-flash': ['a2', 'a3'],
+      'gemini-4-argon': [''],
+      '': ['a4'],
+    }),
+    { 'gemini-2.5-flash': ['a1', 'a2', 'a3'] }
+  );
+  const aggregatedSeries = dispatchLogic.aggregateDispatchModelSeries(
+    [
+      { catalog_model_id: 'gemini-2.5-flash-high', runtime_model_id: 'gemini-2.5-flash-high', display_name: 'Gemini 2.5 Flash High' },
+      { catalog_model_id: 'tab_autocomplete', runtime_model_id: 'tab_autocomplete', display_name: 'Tab Autocomplete' },
+    ],
+    {
+      a1: {
+        models: [
+          { id: 'claude-4.6-opus-thinking-tiered', displayName: 'Claude 4.6 Opus (Thinking)', family: 'claude' },
+        ],
+      },
+    },
+    ['custom-carbon']
+  );
+  check(
+    'aggregateDispatchModelSeries merges catalog, snapshots & configured series while filtering aux models',
+    aggregatedSeries.map((s) => s.seriesKey).sort(),
+    ['claude-4.6-opus', 'custom-carbon', 'gemini-2.5-flash']
+  );
+  check(
+    'modelSeriesKey strips @default tag suffixes cleanly',
+    [
+      dispatchLogic.modelSeriesKey('claude-opus-5-5@default'),
+      dispatchLogic.modelSeriesKey('claude-sonnet-5-5-high@default'),
+    ],
+    ['claude-opus-5-5', 'claude-sonnet-5-5']
+  );
+  const realFilteredSeries = dispatchLogic.aggregateDispatchModelSeries(
+    [
+      { catalog_model_id: 'gemini-4-argon', runtime_model_id: 'gemini-4-argon', display_name: 'Gemini 4 Argon', roles: ['agent'], is_recommended: true, is_deprecated: false, agent_sort_order: 0 },
+      { catalog_model_id: 'gpt-oss-120b', runtime_model_id: 'model_openai_gpt_oss_120b_medium', display_name: 'GPT-OSS 120B (Medium)', roles: ['agent'], is_recommended: true, is_deprecated: false, agent_sort_order: 5 },
+      { catalog_model_id: 'gemini-3.1-flash-image', runtime_model_id: 'gemini-3.1-flash-image', display_name: 'Gemini 3.1 Flash Image', roles: ['image_generation'], is_recommended: true, is_deprecated: false },
+      { catalog_model_id: 'claude-opus-4-6', runtime_model_id: 'claude-opus-4-6', display_name: 'Claude Opus 4.6', roles: ['agent'], is_recommended: true, is_deprecated: true },
+      { catalog_model_id: 'claude-sonnet-4-6', runtime_model_id: 'claude-sonnet-4-6', display_name: 'Claude Sonnet 4.6', roles: ['agent'], is_recommended: false, is_deprecated: false },
+    ],
+    {
+      pro: {
+        models: [
+          { id: 'gemini-4-argon', displayName: 'Gemini 4 Argon', disabled: false, agentSortOrder: 0 },
+          { id: 'gemini-4-carbon', displayName: 'Gemini 4 Carbon', disabled: true, agentSortOrder: 1 },
+          { id: 'claude-opus-5-5', displayName: 'Claude Opus 5.5', disabled: false, agentSortOrder: 3 },
+          { id: 'claude-opus-5-5@default', displayName: 'Claude Opus 5.5', disabled: false, agentSortOrder: 4 },
+          { id: 'gpt-oss-120b', runtimeModelId: 'model_openai_gpt_oss_120b_medium', displayName: 'GPT-OSS 120B (Medium)', disabled: false, agentSortOrder: 5 },
+          { id: 'claude-opus-4-6', displayName: 'Claude Opus 4.6', disabled: false, isDeprecated: true, agentSortOrder: 99 },
+          { id: 'claude-sonnet-4-6', displayName: 'Claude Sonnet 4.6', disabled: false, agentSortOrder: 98 },
+          { id: 'gemini-2.5-flash', displayName: 'Gemini 3.5 Flash Lite', disabled: false },
+          { id: 'model_google_gemini_2_5_flash', displayName: 'Gemini 3.5 Flash Lite', disabled: false },
+          { id: 'gemini-3.1-flash-image', displayName: 'Gemini 3.1 Flash Image', disabled: false },
+          { id: 'future-all-disabled', displayName: 'Future Disabled', disabled: true, agentSortOrder: 6 },
+        ],
+      },
+      ultra: {
+        models: [
+          { id: 'gemini-4-argon', displayName: 'Gemini 4 Argon', disabled: false, agentSortOrder: 0 },
+          { id: 'gemini-4-carbon', displayName: 'Gemini 4 Carbon', disabled: false, agentSortOrder: 1 },
+          { id: 'future-all-disabled', displayName: 'Future Disabled', disabled: true, agentSortOrder: 6 },
+        ],
+      },
+    }
+  );
+  check(
+    'aggregateDispatchModelSeries shows only real Antigravity selectable Agent models without duplicates or internal/deprecated aliases',
+    realFilteredSeries.map((s) => `${s.seriesKey}:${s.displayName}`),
+    [
+      'gemini-4-argon:Gemini 4 Argon',
+      'gemini-4-carbon:Gemini 4 Carbon',
+      'claude-opus-5-5:Claude Opus 5.5',
+      'gpt-oss-120b:GPT-OSS 120B',
+    ]
+  );
+  check(
+    'accountSupportsSeriesSnapshot distinguishes supported, disabled and unknown',
+    [
+      dispatchLogic.accountSupportsSeriesSnapshot({ models: [{ id: 'claude-4.6-opus-high', disabled: false }] }, 'claude-4.6-opus'),
+      dispatchLogic.accountSupportsSeriesSnapshot({ models: [{ id: 'claude-4.6-opus-high', disabled: true }] }, 'claude-4.6-opus'),
+      dispatchLogic.accountSupportsSeriesSnapshot(undefined, 'claude-4.6-opus'),
+    ],
+    ['supported', 'disabled', 'unknown']
+  );
+  const byAccount = dispatchLogic.buildPreferredModelsByAccountMap({
+    'models/gemini-2.5-flash-high': ['a1', 'a2'],
+    'gemini-4-argon': ['a1'],
+  });
+  check(
+    'buildPreferredModelsByAccountMap inverts normalized preferred accounts into per-account model lists',
+    byAccount,
+    {
+      a1: ['gemini-2.5-flash', 'gemini-4-argon'],
+      a2: ['gemini-2.5-flash'],
+    }
+  );
 
   const tierBadge = await loadModule('src/screens/Accounts/tierBadge.ts');
   check(

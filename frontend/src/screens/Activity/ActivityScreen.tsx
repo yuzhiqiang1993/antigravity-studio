@@ -316,6 +316,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     sticky: s.accountsPoolStrategySticky || (s as any).activityStrategySticky,
     roundRobin: s.accountsPoolStrategyRoundRobin || (s as any).activityStrategyRoundRobin,
     resetFirst: s.accountsPoolStrategyResetFirst || (s as any).activityStrategyResetFirst,
+    modelDispatch: s.accountsPoolStrategyModelDispatch || (s as any).activityStrategyModelDispatch,
     subagent: (s as any).activityBadgeSubagent,
     subagentTitle: (s as any).activityBadgeSubagentTitle,
     upstreamModelTooltip: (s as any).topologyTickerUpstreamModelTooltip,

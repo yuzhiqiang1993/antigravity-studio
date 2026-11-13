@@ -413,7 +413,9 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
           ? 'activityDetailStatusRoundRobin'
           : strategy === 'STICKY_SESSION'
             ? 'activityDetailStatusSticky'
-            : 'activityDetailStatusDirect';
+            : strategy === 'MODEL_DISPATCH'
+              ? 'activityDetailStatusModelDispatch'
+              : 'activityDetailStatusDirect';
   // BYOK 没有账号池调度时，不把“主号稳定响应”这种账号池语义套到服务商转发上。
   const showRouteStatus = Boolean(strategy) || log.is_official_passthrough;
   const accountEmail = log.routed_account_email || log.host_account_email;

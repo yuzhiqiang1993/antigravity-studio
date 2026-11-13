@@ -12,6 +12,7 @@ import {
   CircleAlert,
   Pin,
   Braces,
+  GitBranch,
 } from 'lucide-react';
 import type { AccountQuotaSnapshot, QuotaGroup, ModelQuotaInfo } from '../../types';
 import type { QuotaRefreshState, AccountProxyConfig } from '../../mygo';
@@ -245,6 +246,26 @@ const ExpiringServingBadge: React.FC<{ isDark: boolean }> = ({ isDark }) => {
         isDark={isDark}
       >
         {t('accountsBadgeExpiringServing')}
+      </PillBadge>
+    </StudioTooltip>
+  );
+};
+
+/** 模型分流服务中徽章 */
+const ModelDispatchServingBadge: React.FC<{ isDark: boolean }> = ({ isDark }) => {
+  const { t } = useTranslation();
+  return (
+    <StudioTooltip text={t('relayDialogStrategyModelDispatchTooltip')} position="below">
+      <PillBadge
+        style={{
+          bg: `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${isDark ? 18 : 12}%, transparent)`,
+          text: 'var(--md-sys-color-primary, #0284C7)',
+          border: 'transparent',
+        }}
+        dot
+        isDark={isDark}
+      >
+        {t('accountsPoolStrategyModelDispatch')}
       </PillBadge>
     </StudioTooltip>
   );
@@ -1029,6 +1050,16 @@ const AccountCardMenu: React.FC<{
         }}
       />
     )}
+    {actions.onConfigureModelDispatch && (
+      <StudioDropdownMenuItem
+        text={t('accountsConfigureModelDispatch')}
+        leadingIcon={<GitBranch size={16} />}
+        onClick={() => {
+          onClose();
+          actions.onConfigureModelDispatch?.();
+        }}
+      />
+    )}
     {state.isDebugMode && actions.onDebugAPI && (
       <StudioDropdownMenuItem
         text={t('accountsDebugApiMenu')}
@@ -1231,10 +1262,43 @@ const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = ({
           )}
         </div>
 
-        {!isAuthFailed && tier != null && tierStyle && (
-          <div className="flex shrink-0 items-center">
-            {tierTooltip ? (
-              <StudioTooltip text={tierTooltip} position="below">
+        {((state.preferredModels?.length ?? 0) > 0 || (!isAuthFailed && tier != null && tierStyle)) && (
+          <div className="flex shrink-0 items-center gap-1.5">
+            {(state.preferredModels?.length ?? 0) > 0 && (
+              <StudioTooltip
+                text={t('accountsModelRestrictedBadgeTooltip', { models: state.preferredModels!.join(' · ') })}
+                position="below"
+              >
+                <button
+                  type="button"
+                  onClick={() => actions.onConfigureModelDispatch?.()}
+                  className="inline-flex h-5 cursor-pointer items-center gap-1 rounded border px-1.5 text-[10px] font-semibold leading-none whitespace-nowrap transition-opacity hover:opacity-85"
+                  style={{
+                    backgroundColor: 'color-mix(in srgb, var(--md-sys-color-secondary-container, #E0F2FE) 72%, transparent)',
+                    color: 'var(--md-sys-color-on-secondary-container, #0369A1)',
+                    borderColor: 'color-mix(in srgb, var(--md-sys-color-secondary, #0284C7) 30%, transparent)',
+                  }}
+                >
+                  <GitBranch size={10} />
+                  <span>{t('accountsModelRestrictedBadge', { count: state.preferredModels!.length })}</span>
+                </button>
+              </StudioTooltip>
+            )}
+            {!isAuthFailed && tier != null && tierStyle && (
+              tierTooltip ? (
+                <StudioTooltip text={tierTooltip} position="below">
+                  <span
+                    className="inline-flex h-5 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide"
+                    style={{
+                      backgroundColor: tierStyle.bg,
+                      color: tierStyle.text,
+                      borderColor: tierStyle.border,
+                    }}
+                  >
+                    {tierLabelMap[tier]}
+                  </span>
+                </StudioTooltip>
+              ) : (
                 <span
                   className="inline-flex h-5 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide"
                   style={{
@@ -1245,18 +1309,7 @@ const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = ({
                 >
                   {tierLabelMap[tier]}
                 </span>
-              </StudioTooltip>
-            ) : (
-              <span
-                className="inline-flex h-5 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide"
-                style={{
-                  backgroundColor: tierStyle.bg,
-                  color: tierStyle.text,
-                  borderColor: tierStyle.border,
-                }}
-              >
-                {tierLabelMap[tier]}
-              </span>
+              )
             )}
           </div>
         )}
@@ -1572,6 +1625,23 @@ const AccountCompactCardBody: React.FC<AccountCompactCardBodyProps> = ({
             </button>
           </StudioTooltip>
 
+          {(state.preferredModels?.length ?? 0) > 0 && (
+            <button
+              type="button"
+              onClick={() => actions.onConfigureModelDispatch?.()}
+              className="inline-flex h-[18px] shrink-0 cursor-pointer items-center gap-0.5 rounded border px-1 text-[10px] font-semibold leading-none whitespace-nowrap"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-secondary-container, #E0F2FE) 72%, transparent)',
+                color: 'var(--md-sys-color-on-secondary-container, #0369A1)',
+                borderColor: 'color-mix(in srgb, var(--md-sys-color-secondary, #0284C7) 30%, transparent)',
+              }}
+              title={t('accountsModelRestrictedBadgeTooltip', { models: state.preferredModels!.join(' · ') })}
+            >
+              <GitBranch size={9} />
+              <span>{t('accountsModelRestrictedBadge', { count: state.preferredModels!.length })}</span>
+            </button>
+          )}
+
           {!isAuthFailed && tier != null && tierStyle && (
             <span
               className="inline-flex h-[18px] shrink-0 items-center rounded border px-1.5 text-[10px] font-bold leading-none whitespace-nowrap select-none"
@@ -1732,6 +1802,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         )}
         {servingStrategies.includes('FAILOVER_RELAY') && <RelayServingBadge isDark={isDark} />}
         {servingStrategies.includes('RESET_FIRST') && <ExpiringServingBadge isDark={isDark} />}
+        {servingStrategies.includes('MODEL_DISPATCH') && <ModelDispatchServingBadge isDark={isDark} />}
         {roundRobin && <RoundRobinPoolBadge isDark={isDark} />}
         {stickySessions.length > 0 && (
           <SessionBoundBadge boundSessions={stickySessions} boundSessionCount={stickySessions.length}

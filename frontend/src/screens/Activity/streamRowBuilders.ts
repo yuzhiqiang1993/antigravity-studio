@@ -40,6 +40,7 @@ export interface ActivityStreamLabels {
   sticky?: string;
   roundRobin?: string;
   resetFirst?: string;
+  modelDispatch?: string;
   thirdPartyService?: string;
   subagent?: string;
   subagentTitle?: string;
@@ -123,6 +124,7 @@ export function resolveStrategyLabel(
   const sticky = labels?.sticky ?? '粘性会话';
   const roundRobin = labels?.roundRobin ?? '负载均衡';
   const resetFirst = labels?.resetFirst ?? '重置优先';
+  const modelDispatch = labels?.modelDispatch ?? '模型优先账号';
   if (strategy) {
     switch (strategy) {
       case 'FAILOVER_RELAY':
@@ -133,6 +135,8 @@ export function resolveStrategyLabel(
         return roundRobin;
       case 'RESET_FIRST':
         return resetFirst;
+      case 'MODEL_DISPATCH':
+        return modelDispatch;
       default:
         return null;
     }

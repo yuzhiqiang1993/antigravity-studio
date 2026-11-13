@@ -5,12 +5,16 @@ import { SettingsIcon, ChevronDownIcon } from '../../components/icons/StudioIcon
 import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
 import { StudioTooltip } from '../../components/StudioTooltip';
 import { StudioSwitch } from './StudioForm';
-import { StudioDropdownMenu, StudioDropdownMenuItem } from './StudioMenu';
+import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from './StudioMenu';
 import { AccountModelTabBar } from './AccountModelTabBar';
 import { useTranslation } from '../../i18n';
-import { accountPoolStrategyLabel as relayStrategyLabel } from '../../utils/accountPoolStrategy';
+import {
+  DEFAULT_ACCOUNT_POOL_STRATEGY,
+  accountPoolStrategyLabel as relayStrategyLabel,
+} from '../../utils/accountPoolStrategy';
 export { accountPoolStrategyLabel as relayStrategyLabel } from '../../utils/accountPoolStrategy';
 import { relayDisableReasonTooltipKey, type RelayPoolDisableReason } from './dialogs/accountPoolRelayLogic';
+import { resolveCorePoolStrategy, resolveModelDispatchEnabled } from './dialogs/modelDispatchLogic';
 import {
   AccountPoolRelayConfig,
   AccountPoolRelayStrategy,
@@ -32,6 +36,7 @@ const PoolControls: React.FC<{
   totalAccountCount: number;
   relayDisableReason?: RelayPoolDisableReason;
   onToggleEnabled: (enabled: boolean) => void;
+  onToggleModelDispatch?: (enabled: boolean) => void;
   onSelectStrategy: (strategy: AccountPoolRelayStrategy) => void;
   modelTab: AccountModelTab;
   onSelectModelTab?: (tab: AccountModelTab) => void;
@@ -43,6 +48,7 @@ const PoolControls: React.FC<{
   totalAccountCount,
   relayDisableReason,
   onToggleEnabled,
+  onToggleModelDispatch,
   onSelectStrategy,
   modelTab,
   onSelectModelTab,
@@ -53,7 +59,12 @@ const PoolControls: React.FC<{
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const strategyName = relayStrategyLabel(relayConfig.strategy, t);
+  const activeStrategy = resolveCorePoolStrategy(relayConfig);
+  const strategyName = relayStrategyLabel(activeStrategy, t) || relayStrategyLabel(DEFAULT_ACCOUNT_POOL_STRATEGY, t);
+  const modelDispatchEnabled = resolveModelDispatchEnabled(relayConfig);
+  const modelDispatchTooltip = modelDispatchEnabled
+    ? `${t('accountsPoolModelDispatchTooltip')}\n${t('accountsPoolModelDispatchOnDesc', { strategy: strategyName })}`
+    : `${t('accountsPoolModelDispatchTooltip')}\n${t('accountsPoolModelDispatchOffDesc')}`;
   const hasClaudeAccounts = (claudeCount ?? 0) > 0;
   const effectiveDisableReason: RelayPoolDisableReason =
     relayDisableReason !== undefined
@@ -64,6 +75,8 @@ const PoolControls: React.FC<{
           ? 'single_account'
           : null;
   const insufficientAccounts = effectiveDisableReason !== null;
+  const relayEnabled = !insufficientAccounts && relayConfig.enabled;
+  const triggerLabel = relayEnabled ? strategyName : t('accountsPoolDisabledStatus');
   const switchDisabledTooltip = effectiveDisableReason
     ? t(relayDisableReasonTooltipKey(effectiveDisableReason))
     : '';
@@ -80,6 +93,7 @@ const PoolControls: React.FC<{
             claudeCount={claudeCount ?? 0}
             isDark={isDark}
           />
+          <span aria-hidden="true" className="ml-2 mr-0.5 h-3.5 w-px bg-[var(--md-sys-color-outline-variant)]" />
         </div>
       ) : (
         <span className="whitespace-nowrap text-[12px] font-semibold text-[var(--md-sys-color-on-surface)]">
@@ -87,50 +101,62 @@ const PoolControls: React.FC<{
         </span>
       )}
 
-      <div className="flex items-center gap-1.5 whitespace-nowrap">
-        {hasClaudeAccounts && onSelectModelTab && (
-          <>
-            <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-[var(--md-sys-color-outline-variant)]" />
-            <span className="text-[11px] font-medium text-[var(--studio-text-secondary)]">
-              {t('accountsDispatchLabel')}
-            </span>
-          </>
-        )}
-        <StudioTooltip text={switchDisabledTooltip} enabled={insufficientAccounts}>
-          <StudioSwitch
-            checked={!insufficientAccounts && relayConfig.enabled}
-            disabled={insufficientAccounts}
-            onCheckedChange={onToggleEnabled}
-            label={<span className="sr-only">{t('accountsGlobalScheduling')}</span>}
-          />
-        </StudioTooltip>
-      </div>
-
       <div className="flex items-center">
         <div className="relative">
-          <button
-            type="button"
-            onClick={() => setMenuOpen(true)}
-            aria-label={`${t('relayDialogStrategyLabel')}: ${strategyName}`}
-            className="flex h-7 cursor-pointer items-center gap-1 rounded-md border px-2 text-[12px] font-semibold transition-colors hover:brightness-[0.98]"
-            style={{
-              backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 60%, transparent)',
-              borderColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-              color: 'var(--md-sys-color-on-surface, #0F172A)',
-            }}
-          >
-            <span className="max-w-[140px] truncate">{strategyName}</span>
-            <ChevronDownIcon size={14} style={{ color: 'var(--studio-icon-base, #334155)' }} />
-          </button>
-          <StudioDropdownMenu open={menuOpen} onClose={() => setMenuOpen(false)} minWidth={180}>
+          <StudioTooltip text={switchDisabledTooltip} enabled={!menuOpen && insufficientAccounts}>
+            <button
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-label={`${t('accountsGlobalScheduling')}: ${triggerLabel}`}
+              className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-[12px] font-semibold transition-colors hover:brightness-[0.98]"
+              style={{
+                backgroundColor:
+                  'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 60%, transparent)',
+                borderColor:
+                  'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+                color: relayEnabled
+                  ? 'var(--md-sys-color-on-surface, #0F172A)'
+                  : 'var(--studio-text-muted, #64748B)',
+              }}
+            >
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{
+                  backgroundColor: relayEnabled
+                    ? 'var(--studio-status-success, #10B981)'
+                    : 'var(--studio-text-muted, #94A3B8)',
+                }}
+              />
+              <span className="max-w-[140px] truncate">{triggerLabel}</span>
+              <ChevronDownIcon size={14} style={{ color: 'var(--studio-icon-base, #334155)' }} />
+            </button>
+          </StudioTooltip>
+          <StudioDropdownMenu open={menuOpen} onClose={() => setMenuOpen(false)} minWidth={200}>
+            <StudioTooltip text={switchDisabledTooltip} enabled={insufficientAccounts}>
+              <div className="mx-1 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface,#0F172A)_6%,transparent)]">
+                <StudioSwitch
+                  checked={relayEnabled}
+                  disabled={insufficientAccounts}
+                  onCheckedChange={onToggleEnabled}
+                  size="sm"
+                  className="w-full"
+                  label={
+                    <span className="text-xs font-semibold text-[var(--studio-text-primary,#0F172A)]">
+                      {t('accountsGlobalScheduling')}
+                    </span>
+                  }
+                />
+              </div>
+            </StudioTooltip>
+            <StudioMenuDivider />
             {ALL_RELAY_STRATEGIES.map((strategy) => (
               <StudioDropdownMenuItem
                 key={strategy}
                 text={relayStrategyLabel(strategy, t)}
-                isSelected={strategy === relayConfig.strategy}
+                isSelected={strategy === activeStrategy}
                 showCheckSlot
+                className={!relayEnabled ? 'opacity-65' : undefined}
                 onClick={() => {
                   setMenuOpen(false);
                   onSelectStrategy(strategy);
@@ -140,6 +166,22 @@ const PoolControls: React.FC<{
           </StudioDropdownMenu>
         </div>
       </div>
+
+      {onToggleModelDispatch && (
+        <StudioTooltip text={modelDispatchTooltip}>
+          <div className="flex items-center gap-1.5 whitespace-nowrap">
+            <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-[var(--md-sys-color-outline-variant)]" />
+            <span className="text-[11px] font-medium text-[var(--studio-text-secondary)]">
+              {t('accountsPoolModelDispatchLabel')}
+            </span>
+            <StudioSwitch
+              checked={modelDispatchEnabled}
+              onCheckedChange={onToggleModelDispatch}
+              label={<span className="sr-only">{t('accountsPoolModelDispatchLabel')}</span>}
+            />
+          </div>
+        </StudioTooltip>
+      )}
     </div>
   );
 };
@@ -461,6 +503,7 @@ export interface AccountPoolDashboardProps {
   relayConfig: AccountPoolRelayConfig;
   onOpenSettings: () => void;
   onToggleEnabled: (enabled: boolean) => void;
+  onToggleModelDispatch?: (enabled: boolean) => void;
   onSelectStrategy: (strategy: AccountPoolRelayStrategy) => void;
   onUpdateCandidateMinPercent: (percent: number) => void;
   modelTab: AccountModelTab;
@@ -480,6 +523,7 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
   relayConfig,
   onOpenSettings,
   onToggleEnabled,
+  onToggleModelDispatch,
   onSelectStrategy,
   onUpdateCandidateMinPercent,
   modelTab,
@@ -506,6 +550,7 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = ({
       totalAccountCount={totalAccountCount ?? accounts.length}
       relayDisableReason={relayDisableReason}
       onToggleEnabled={onToggleEnabled}
+      onToggleModelDispatch={onToggleModelDispatch}
       onSelectStrategy={onSelectStrategy}
       modelTab={modelTab}
       onSelectModelTab={onSelectModelTab}

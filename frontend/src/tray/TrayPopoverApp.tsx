@@ -39,6 +39,7 @@ import {
 
 const DEFAULT_RELAY_CONFIG: AccountPoolRelayConfig = {
   enabled: true,
+  model_dispatch_enabled: false,
   strategy: DEFAULT_ACCOUNT_POOL_STRATEGY,
   excluded_account_ids: [],
   candidate_min_percent: 5,
