@@ -163,6 +163,10 @@ func (s *StudioService) buildSessionCatalogWithStatus() ([]model.SessionItem, bo
 
 // sessionMutationTarget 复用列表的物理优先级、墓碑过滤和宿主来源判定。
 func (s *StudioService) sessionMutationTarget(sessionID string) (sessionRoot, model.SessionSourceType, error) {
+	return s.sessionMutationTargetWithReferences(sessionID, nil)
+}
+
+func (s *StudioService) sessionMutationTargetWithReferences(sessionID string, structured *sessionReferences) (sessionRoot, model.SessionSourceType, error) {
 	if !session.IsValidSessionID(sessionID) {
 		return sessionRoot{}, "", fmt.Errorf("无效会话 ID: %q", sessionID)
 	}
@@ -193,7 +197,13 @@ func (s *StudioService) sessionMutationTarget(sessionID string) (sessionRoot, mo
 	if root, source, found := findTarget(s.collectSessionCandidates()); found {
 		return root, source, nil
 	}
-	if root, source, found := findTarget(s.collectSessionCandidatesWithReferences(s.collectSessionReferences())); found {
+	var refs sessionReferences
+	if structured != nil {
+		refs = *structured
+	} else {
+		refs = s.collectSessionReferences()
+	}
+	if root, source, found := findTarget(s.collectSessionCandidatesWithReferences(refs)); found {
 		return root, source, nil
 	}
 	return sessionRoot{}, "", fmt.Errorf("未找到会话 %s 所属的数据目录", sessionID)

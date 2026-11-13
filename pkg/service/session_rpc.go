@@ -339,14 +339,14 @@ func (s *StudioService) safeSessionMutationTarget(id string) (sessionRoot, *host
 	if err != nil {
 		return sessionRoot{}, nil, "", err
 	}
-	root, _, err := s.sessionMutationTarget(id)
+	structured := s.collectSessionReferences()
+	root, _, err := s.sessionMutationTargetWithReferences(id, &structured)
 	if err != nil {
 		return root, nil, "", err
 	}
 	if target, ok := physical[id]; ok && filepath.Clean(target.rootDir) != filepath.Clean(root.rootDir) {
 		return sessionRoot{}, nil, "", fmt.Errorf("会话 %s 的候选与物理根不一致", id)
 	}
-	structured := s.collectSessionReferences()
 	sharedIDE := root.sourceType == model.SessionSourceStandaloneApp && !structured.incomplete &&
 		len(structured.byID[id]) == 1 && structured.byID[id][model.SessionSourceIDE] &&
 		len(refs.byID[id]) == 1 && refs.byID[id][model.SessionSourceIDE]
@@ -587,11 +587,21 @@ func (s *StudioService) hasActiveSessionDataInRoot(root sessionRoot, sessionID s
 
 // sessionMutationRoots 定位会话所在的所有有效物理根目录，自动过滤隐藏子代理与已删除墓碑。
 func (s *StudioService) sessionMutationRoots(sessionID string) ([]sessionRoot, error) {
+	return s.sessionMutationRootsWithCandidates(sessionID, nil, nil)
+}
+
+func (s *StudioService) sessionMutationRootsWithCandidates(sessionID string, cachedCandidates []sessionCandidate, cachedSubagents map[string]bool) ([]sessionRoot, error) {
 	if !session.IsValidSessionID(sessionID) {
 		return nil, fmt.Errorf("无效会话 ID: %q", sessionID)
 	}
-	candidates := s.collectSessionCandidates()
-	subagents := s.sessionCandidateSubagents(candidates)
+	candidates := cachedCandidates
+	if candidates == nil {
+		candidates = s.collectSessionCandidates()
+	}
+	subagents := cachedSubagents
+	if subagents == nil {
+		subagents = s.sessionCandidateSubagents(candidates)
+	}
 	if subagents[sessionID] {
 		return nil, fmt.Errorf("会话 %s 无可确定的列表目标", sessionID)
 	}
@@ -836,12 +846,14 @@ func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
 	}
 
 	structured := s.collectSessionReferences()
+	candidates := s.collectSessionCandidates()
+	subagents := s.sessionCandidateSubagents(candidates)
 	byRoot := make(map[sessionRoot][]string)
 	rootsByID := make(map[string][]sessionRoot, len(cleaned))
 	var failures []error
 
 	for _, id := range cleaned {
-		roots, err := s.sessionMutationRoots(id)
+		roots, err := s.sessionMutationRootsWithCandidates(id, candidates, subagents)
 		if err != nil || len(roots) == 0 {
 			failures = append(failures, fmt.Errorf("会话 %s 无可确定的列表目标", id))
 			continue
