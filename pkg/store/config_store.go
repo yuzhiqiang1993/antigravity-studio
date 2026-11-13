@@ -190,9 +190,24 @@ func (s *ConfigStore) GetRelayConfig() model.AccountPoolRelayConfig {
 	if relay == nil {
 		return model.AccountPoolRelayConfig{}
 	}
-	cfg := *relay
-	cfg.ExcludedAccountIDs = slices.Clone(cfg.ExcludedAccountIDs)
-	return cfg
+	return cloneAccountPoolRelayConfig(*relay)
+}
+
+func cloneAccountPoolRelayConfig(src model.AccountPoolRelayConfig) model.AccountPoolRelayConfig {
+	dst := src
+	dst.ExcludedAccountIDs = slices.Clone(src.ExcludedAccountIDs)
+	if src.ModelPriorityFallback != nil {
+		v := *src.ModelPriorityFallback
+		dst.ModelPriorityFallback = &v
+	}
+	if src.ModelPreferredAccounts != nil {
+		preferred := make(map[string][]string, len(src.ModelPreferredAccounts))
+		for k, v := range src.ModelPreferredAccounts {
+			preferred[k] = slices.Clone(v)
+		}
+		dst.ModelPreferredAccounts = preferred
+	}
+	return dst
 }
 
 // SaveConfig Clean Architecture 上下文保存
@@ -256,8 +271,7 @@ func (s *ConfigStore) saveLocked(cfg model.AppConfig) error {
 }
 
 func (s *ConfigStore) publishLocked(cfg model.AppConfig) {
-	relay := cfg.AccountPoolRelayConfig
-	relay.ExcludedAccountIDs = slices.Clone(relay.ExcludedAccountIDs)
+	relay := cloneAccountPoolRelayConfig(cfg.AccountPoolRelayConfig)
 	snap := cloneAppConfigStruct(cfg)
 	s.config = cfg
 	s.snapshot.Store(&snap)
@@ -409,7 +423,7 @@ func cloneAppConfigStruct(cfg model.AppConfig) model.AppConfig {
 	cfg.CompressionPolicyAssignments = slices.Clone(cfg.CompressionPolicyAssignments)
 	cfg.DisabledOfficialCatalogModelIDs = slices.Clone(cfg.DisabledOfficialCatalogModelIDs)
 	cfg.CustomHostPaths = maps.Clone(cfg.CustomHostPaths)
-	cfg.AccountPoolRelayConfig.ExcludedAccountIDs = slices.Clone(cfg.AccountPoolRelayConfig.ExcludedAccountIDs)
+	cfg.AccountPoolRelayConfig = cloneAccountPoolRelayConfig(cfg.AccountPoolRelayConfig)
 	cfg.LastSwitchApplyToIDE = cloneBoolPtr(cfg.LastSwitchApplyToIDE)
 	cfg.LastSwitchApplyToAppCLI = cloneBoolPtr(cfg.LastSwitchApplyToAppCLI)
 	cfg.IgnoredVersion = cloneStringPtr(cfg.IgnoredVersion)

@@ -38,6 +38,8 @@ const (
 	StrategyResetFirst    AccountSelectionStrategy = "RESET_FIRST"
 	StrategyStickySession AccountSelectionStrategy = "STICKY_SESSION"
 	StrategyRoundRobin    AccountSelectionStrategy = "ROUND_ROBIN"
+	// StrategyModelDispatch 保留仅用于旧配置向 ModelDispatchEnabled 自动迁移及历史日志兼容展示，不再作为运行时调度策略。
+	StrategyModelDispatch AccountSelectionStrategy = "MODEL_DISPATCH"
 )
 
 // AccountDecisionContext 调度决策输入上下文
@@ -57,6 +59,9 @@ type AccountDecisionContext struct {
 	// 与「账号存在但没有本次请求模型的权限」：候选集已按具体模型过滤，单独看候选集
 	// 无法区分这两种情况，而接管映射的粒度是模型族而非具体模型。
 	PoolAccountIDs []string `json:"-"`
+	// PreserveStickyOnModelMismatch 为 true 时表示原有粘性绑定账号仍健康，
+	// 仅因模型权限或「模型优先账号」规则不适用于当前请求而临时另选，不得销毁或覆写原绑定。
+	PreserveStickyOnModelMismatch bool `json:"-"`
 }
 
 // RelayServingAssignment 宿主主号与模型族维度的活跃接力承载记录（1:1 对齐 CMP RelayServingAssignment）
@@ -89,6 +94,7 @@ const (
 	PreflightNoAccountReasonAllTrulyExhausted = "ALL_TRULY_EXHAUSTED"
 	PreflightNoAccountReasonAllRateLimited    = "ALL_RATE_LIMITED"
 	PreflightNoAccountReasonAllBelowThreshold = "ALL_BELOW_THRESHOLD"
+	PreflightNoAccountReasonPolicyRestricted  = "POLICY_RESTRICTED"
 	PreflightNoAccountReasonGeneric           = "GENERIC_UNQUALIFIED"
 )
 

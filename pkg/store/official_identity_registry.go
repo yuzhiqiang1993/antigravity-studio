@@ -805,6 +805,15 @@ func (r *OfficialIdentityRegistry) LookupPlaceholder(rawID string) (string, bool
 	return canon, true
 }
 
+// ResolveCanonicalID 查表将内部运行时别名（如 model_openai_*）或带标签标识还原为规范模型 ID。
+func (r *OfficialIdentityRegistry) ResolveCanonicalID(rawID string) (string, bool) {
+	cleaned := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(rawID)))
+	if cleaned == "" {
+		return "", false
+	}
+	return r.resolveAliasOrExact(cleaned)
+}
+
 // ResolveCanonicalDisplayName 返回规范模型 ID 的权威可读展示名；无注册名时退回纯算法派生。
 func (r *OfficialIdentityRegistry) ResolveCanonicalDisplayName(canonicalID string) string {
 	cleaned := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(canonicalID)))

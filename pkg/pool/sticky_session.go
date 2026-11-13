@@ -392,8 +392,10 @@ func (s *StickySessionAccountSelector) SelectAccount(
 					}, nil
 				}
 			}
-			// 绑定账号已不在健康候选集，废除旧绑定
-			s.invalidateSessionLocked(effectiveSessionID, family)
+			// 仅在原绑定账号确实离开健康池时废除绑定；若仍健康且仅因模型权限/分流不匹配则保留原绑定。
+			if !dCtx.PreserveStickyOnModelMismatch {
+				s.invalidateSessionLocked(effectiveSessionID, family)
+			}
 		}
 	}
 	s.mu.Unlock()
@@ -421,7 +423,9 @@ func (s *StickySessionAccountSelector) SelectAccount(
 					}, nil
 				}
 			}
-			s.invalidateSessionLocked(effectiveSessionID, family)
+			if !dCtx.PreserveStickyOnModelMismatch {
+				s.invalidateSessionLocked(effectiveSessionID, family)
+			}
 		}
 	}
 
@@ -440,15 +444,20 @@ func (s *StickySessionAccountSelector) SelectAccount(
 		}
 	}
 
-	if effectiveSessionID != "" {
+	if effectiveSessionID != "" && !dCtx.PreserveStickyOnModelMismatch {
 		s.bindSessionLocked(effectiveSessionID, family, chosen.ID)
+	}
+
+	reason := "Bound new sticky session to account"
+	if dCtx.PreserveStickyOnModelMismatch {
+		reason = "Temporary account for model-scoped permission; sticky binding preserved"
 	}
 
 	return &model.AccountSelectionDecision{
 		SelectedAccount: &chosen,
 		Strategy:        model.StrategyStickySession,
 		IsRelayed:       IsRelayedAccount(&chosen, host),
-		Reason:          "Bound new sticky session to account",
+		Reason:          reason,
 	}, nil
 }
 

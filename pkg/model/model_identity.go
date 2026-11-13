@@ -57,6 +57,36 @@ func ModelFamilyBase(value string) string {
 	return strings.TrimSuffix(StripReasoningLevelSuffix(value), "-tiered")
 }
 
+// ModelSeriesKey 将模型标识归约为大小写无关的逻辑模型系列键，
+// 去除命名空间前缀、上下文窗口后缀、@default 等标签后缀，并循环剥离推理档位后缀与 -tiered/-disabled 标记。
+func ModelSeriesKey(value string) string {
+	cur := strings.ToLower(StripContextWindowSuffix(NormalizeModelID(value)))
+	if cur == "" {
+		return ""
+	}
+	if at := strings.LastIndex(cur, "@"); at > 0 && !strings.Contains(cur[at:], "/") {
+		if trimmed := strings.TrimSpace(cur[:at]); trimmed != "" {
+			cur = trimmed
+		}
+	}
+	for {
+		next := cur
+		if trimmed := strings.TrimSuffix(next, "-disabled"); trimmed != "" && trimmed != next {
+			next = trimmed
+		}
+		if trimmed := strings.TrimSuffix(next, "-tiered"); trimmed != "" && trimmed != next {
+			next = trimmed
+		}
+		if stripped := StripReasoningLevelSuffix(next); stripped != "" && stripped != next {
+			next = stripped
+		}
+		if next == cur {
+			return cur
+		}
+		cur = next
+	}
+}
+
 // CatalogFamilyBase 归约变体到模型族基名（1:1 对齐 `ModelIdentity.catalogFamilyBase`）。
 func CatalogFamilyBase(variant ModelRouteVariant) string {
 	return ModelFamilyBase(CatalogKey(variant))
