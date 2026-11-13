@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
+	"time"
 )
 
 type replayResponseBody struct {
@@ -13,14 +16,46 @@ type replayResponseBody struct {
 	io.Closer
 }
 
+// relayResponseInspection 描述对上游错误响应体的结构化归因结果。
+type relayResponseInspection struct {
+	FailureKind  string
+	Message      string
+	ContextLimit int64
+	RetryAfterMs int64
+}
+
 type officialErrorPayload struct {
 	Error struct {
-		Message string `json:"message"`
+		Code    json.RawMessage `json:"code"`
+		Type    string          `json:"type"`
+		Status  string          `json:"status"`
+		Message string          `json:"message"`
 		Details []struct {
-			Reason string `json:"reason"`
+			Reason     string `json:"reason"`
+			RetryDelay string `json:"retryDelay"`
 		} `json:"details"`
 	} `json:"error"`
 }
+
+var (
+	contextOverflowPatterns = []*regexp.Regexp{
+		regexp.MustCompile(`input\s+token\s+count(?:\s*\(\s*[\d,]+\s*\))?\s+exceed\w*`),
+		regexp.MustCompile(`maximum\s+context\s+length`),
+		regexp.MustCompile(`prompt\s+(?:is\s+)?too\s+long`),
+		regexp.MustCompile(`prompt\s+exceeds\s+(?:the\s+)?(?:maximum\s+)?context\s+(?:length|window|limit)`),
+		regexp.MustCompile(`max[\s_-]*tokens?\s+exceeded`),
+		regexp.MustCompile(`(?:^|[^a-z0-9])context[\s_-]*(?:window|length|tokens?|limit|size|capacity)(?:[^a-z0-9].{0,120}?)?(?:exceed\w*|too\s+long)`),
+	}
+	rateLimitTokenMetricPattern = regexp.MustCompile(`\b(?:rpm|tpm)\b`)
+	contextLimitExtractPatterns = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)maximum\s+(?:number\s+of\s+tokens\s+(?:allowed\s*)?\(?|context\s+(?:length|window|size|limit)\s*(?:is|of|:)?\s*\(?|tokens?\s*(?:allowed)?\s*(?:is|of|:)?\s*\(?)\s*([\d,]+)\b`),
+		regexp.MustCompile(`(?i)context[\s_-]*(?:window|length|limit|size|capacity)\s*(?:is|of|:|=|\()\s*([\d,]+)\b`),
+		regexp.MustCompile(`(?i)>\s*([\d,]+)\s*(?:tokens?\s*)?(?:maximum|max|limit)?\b`),
+		regexp.MustCompile(`(?i)(?:allowed|limit(?:\s+of)?|max(?:imum)?)\s*(?:is|of|:|=|\()?\s*([\d,]+)\s*(?:tokens?)?\b`),
+		regexp.MustCompile(`(?i)\b([\d,]+)\s*tokens?\s*(?:maximum|allowed|limit)\b`),
+	}
+	bodyRetryDelayPattern = regexp.MustCompile(`(?i)(?:please\s+)?(?:retry(?:\s+again)?\s+(?:in|after)|try\s+again\s+in|reset\s+(?:in|after)|wait\s+(?:for\s+)?)\s*(\d+(?:\.\d+)?\s*(?:milliseconds?|ms|hours?|hrs?|hr|h|minutes?|mins?|min|m|seconds?|secs?|sec|s)(?:\s*\d+(?:\.\d+)?\s*(?:milliseconds?|ms|hours?|hrs?|hr|h|minutes?|mins?|min|m|seconds?|secs?|sec|s))*)\b`)
+)
 
 func parseOfficialErrorPayload(data []byte) (officialErrorPayload, bool) {
 	var payload officialErrorPayload
@@ -31,8 +66,13 @@ func parseOfficialErrorPayload(data []byte) (officialErrorPayload, bool) {
 			return list[0], true
 		}
 	}
-	if err := json.Unmarshal(trimmed, &payload); err == nil && (payload.Error.Message != "" || len(payload.Error.Details) > 0) {
-		return payload, true
+	if err := json.Unmarshal(trimmed, &payload); err == nil {
+		codeTrimmed := bytes.TrimSpace(payload.Error.Code)
+		hasCode := len(codeTrimmed) > 0 && !bytes.Equal(codeTrimmed, []byte("null"))
+		if payload.Error.Message != "" || len(payload.Error.Details) > 0 ||
+			strings.TrimSpace(payload.Error.Type) != "" || strings.TrimSpace(payload.Error.Status) != "" || hasCode {
+			return payload, true
+		}
 	}
 	return payload, false
 }
@@ -40,45 +80,139 @@ func parseOfficialErrorPayload(data []byte) (officialErrorPayload, bool) {
 // Only bounded error bodies are inspected. The original bytes and Close semantics
 // are preserved for forwarding; successful SSE streams are never buffered here.
 func relayFailureKind(resp *http.Response) string {
-	kind, _ := inspectRelayResponse(resp)
-	return kind
+	return inspectRelayResponse(resp).FailureKind
 }
 
-// inspectRelayResponse 审查错误响应体，返回失败类别及上游错误消息。
-func inspectRelayResponse(resp *http.Response) (string, string) {
-	if resp.Body == nil || (resp.StatusCode != 429 && resp.StatusCode != 403 && resp.StatusCode != 401 && resp.StatusCode != 400) {
-		return "", ""
+// inspectRelayResponse 审查错误响应体，返回失败类别、上游消息、上下文 token 上限与退避建议时长。
+func inspectRelayResponse(resp *http.Response) relayResponseInspection {
+	if resp == nil {
+		return relayResponseInspection{}
 	}
+	headerRetryAfterMs, _ := ParseRetryAfterMs(resp.Header)
+	if resp.Body == nil || resp.StatusCode < 400 {
+		return relayResponseInspection{RetryAfterMs: headerRetryAfterMs}
+	}
+	if resp.StatusCode == 499 {
+		return relayResponseInspection{
+			FailureKind:  "client_cancelled",
+			RetryAfterMs: headerRetryAfterMs,
+		}
+	}
+
 	body := resp.Body
 	prefix, err := io.ReadAll(io.LimitReader(body, 64*1024+1))
 	resp.Body = &replayResponseBody{Reader: io.MultiReader(bytes.NewReader(prefix), body), Closer: body}
 	if err != nil || len(prefix) > 64*1024 {
-		return "", ""
+		if resp.StatusCode == 429 && headerRetryAfterMs > 0 {
+			return relayResponseInspection{
+				FailureKind:  "rate_limited",
+				RetryAfterMs: headerRetryAfterMs,
+			}
+		}
+		return relayResponseInspection{RetryAfterMs: headerRetryAfterMs}
 	}
+
 	payload, ok := parseOfficialErrorPayload(prefix)
 	if !ok {
-		return "", ""
+		if resp.StatusCode == 429 && headerRetryAfterMs > 0 {
+			return relayResponseInspection{
+				FailureKind:  "rate_limited",
+				RetryAfterMs: headerRetryAfterMs,
+			}
+		}
+		return relayResponseInspection{RetryAfterMs: headerRetryAfterMs}
 	}
+
+	result := relayResponseInspection{
+		Message:      payload.Error.Message,
+		RetryAfterMs: headerRetryAfterMs,
+	}
+	if result.RetryAfterMs <= 0 {
+		result.RetryAfterMs = extractDetailsRetryAfterMs(payload)
+	}
+	if result.RetryAfterMs <= 0 {
+		result.RetryAfterMs = extractBodyRetryAfterMs(payload.Error.Message)
+	}
+
 	for _, detail := range payload.Error.Details {
 		switch strings.ToUpper(detail.Reason) {
 		case "ACCOUNT_DISABLED", "ACCOUNT_BANNED", "CREDENTIALS_REVOKED",
 			"TOS_VIOLATION", "PROJECT_SUSPENDED", "CONSUMER_SUSPENDED",
 			"SERVICE_DISABLED", "BILLING_DISABLED", "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "USER_PROJECT_DENIED":
-			return "account_unavailable", payload.Error.Message
-		case "QUOTA_EXHAUSTED", "WEEKLY_QUOTA_EXHAUSTED":
-			if resp.StatusCode == 429 {
-				return "quota_exhausted", payload.Error.Message
-			}
+			result.FailureKind = "account_unavailable"
+			return result
 		}
 	}
-	message := strings.ToLower(payload.Error.Message)
+
+	lowerMsg := strings.ToLower(payload.Error.Message)
+	errorCode := normalizeJSONErrorCode(payload.Error.Code)
+	errorType := strings.ToLower(strings.TrimSpace(payload.Error.Type))
+	errorStatus := strings.ToUpper(strings.TrimSpace(payload.Error.Status))
+
+	// 上下文超限识别（显式排除网络/流超时，防止误拦截正常故障转移）
+	if isContextOverflowStatus(resp.StatusCode) && !isTimeoutExclusion(lowerMsg, errorCode, errorStatus) {
+		if matchesContextOverflow(lowerMsg, errorCode, errorType) {
+			result.FailureKind = "context_overflow"
+			result.ContextLimit = extractContextLimitTokens(payload.Error.Message)
+			return result
+		}
+	}
+
 	if resp.StatusCode == 429 {
-		for _, explicit := range []string{"weekly quota exhausted", "weekly quota has been exhausted", "weekly quota exceeded", "weekly limit reached", "weekly quota limit exceeded"} {
-			if strings.Contains(message, explicit) {
-				return "quota_exhausted", payload.Error.Message
+		for _, detail := range payload.Error.Details {
+			switch strings.ToUpper(detail.Reason) {
+			case "QUOTA_EXHAUSTED", "WEEKLY_QUOTA_EXHAUSTED":
+				result.FailureKind = "quota_exhausted"
+				return result
 			}
 		}
-	} else if resp.StatusCode == 403 || resp.StatusCode == 400 {
+		if errorCode == "insufficient_quota" || errorType == "insufficient_quota" {
+			result.FailureKind = "quota_exhausted"
+			return result
+		}
+		for _, explicit := range []string{
+			"weekly quota exhausted",
+			"weekly quota has been exhausted",
+			"weekly quota exceeded",
+			"weekly limit reached",
+			"weekly quota limit exceeded",
+			"exceeded your current quota",
+			"insufficient quota",
+			"insufficient_quota",
+			"quota exhausted",
+			"quota has been exhausted",
+		} {
+			if strings.Contains(lowerMsg, explicit) {
+				result.FailureKind = "quota_exhausted"
+				return result
+			}
+		}
+
+		for _, detail := range payload.Error.Details {
+			switch strings.ToUpper(detail.Reason) {
+			case "RATE_LIMIT_EXCEEDED", "TOO_MANY_REQUESTS", "MODEL_CAPACITY_EXCEEDED":
+				result.FailureKind = "rate_limited"
+				return result
+			}
+		}
+		switch errorCode {
+		case "rate_limit_exceeded", "too_many_requests", "rate_limited":
+			result.FailureKind = "rate_limited"
+			return result
+		}
+		switch errorType {
+		case "rate_limit_error", "rate_limit_exceeded", "tokens_limit_exceeded":
+			result.FailureKind = "rate_limited"
+			return result
+		}
+		if result.RetryAfterMs > 0 || matchesRateLimitMessage(lowerMsg) {
+			result.FailureKind = "rate_limited"
+			return result
+		}
+		return result
+	}
+
+	if resp.StatusCode == 403 || resp.StatusCode == 400 {
 		for _, explicit := range []string{
 			"violation of terms of service",
 			"service has been disabled in this account",
@@ -87,10 +221,133 @@ func inspectRelayResponse(resp *http.Response) (string, string) {
 			"project has been deleted",
 			"tos_violation",
 		} {
-			if strings.Contains(message, explicit) {
-				return "account_unavailable", payload.Error.Message
+			if strings.Contains(lowerMsg, explicit) {
+				result.FailureKind = "account_unavailable"
+				return result
 			}
 		}
 	}
-	return "", payload.Error.Message
+
+	return result
 }
+
+func normalizeJSONErrorCode(raw json.RawMessage) string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return ""
+	}
+	var str string
+	if err := json.Unmarshal(trimmed, &str); err == nil {
+		return strings.ToLower(strings.TrimSpace(str))
+	}
+	return ""
+}
+
+func isContextOverflowStatus(statusCode int) bool {
+	switch statusCode {
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity, http.StatusTooManyRequests, http.StatusInternalServerError:
+		return true
+	default:
+		return false
+	}
+}
+
+func isTimeoutExclusion(lowerMsg, errorCode, errorStatus string) bool {
+	if errorStatus == "DEADLINE_EXCEEDED" || errorCode == "context_deadline_exceeded" || errorCode == "deadline_exceeded" {
+		return true
+	}
+	for _, excluded := range []string{
+		"context deadline exceeded",
+		"deadline exceeded",
+		"stream idle timeout",
+	} {
+		if strings.Contains(lowerMsg, excluded) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchesContextOverflow(lowerMsg, errorCode, errorType string) bool {
+	switch errorCode {
+	case "context_length_exceeded", "context_window_exceeded", "max_tokens_exceeded":
+		return true
+	}
+	switch errorType {
+	case "context_length_exceeded", "context_window_exceeded":
+		return true
+	}
+	for _, pat := range contextOverflowPatterns {
+		if pat.MatchString(lowerMsg) {
+			return true
+		}
+	}
+	return false
+}
+
+func extractContextLimitTokens(message string) int64 {
+	for _, pat := range contextLimitExtractPatterns {
+		if m := pat.FindStringSubmatch(message); len(m) >= 2 {
+			cleaned := strings.ReplaceAll(m[1], ",", "")
+			if v, err := strconv.ParseInt(cleaned, 10, 64); err == nil && v > 0 {
+				return v
+			}
+		}
+	}
+	return 0
+}
+
+func extractDetailsRetryAfterMs(payload officialErrorPayload) int64 {
+	for _, detail := range payload.Error.Details {
+		raw := strings.TrimSpace(detail.RetryDelay)
+		if raw == "" {
+			continue
+		}
+		if d, err := time.ParseDuration(raw); err == nil && d > 0 {
+			return d.Milliseconds()
+		}
+	}
+	return 0
+}
+
+func extractBodyRetryAfterMs(message string) int64 {
+	m := bodyRetryDelayPattern.FindStringSubmatch(message)
+	if len(m) < 2 {
+		return 0
+	}
+	normalized := strings.ToLower(strings.ReplaceAll(m[1], " ", ""))
+	replacer := strings.NewReplacer(
+		"milliseconds", "ms", "millisecond", "ms",
+		"hours", "h", "hour", "h", "hrs", "h", "hr", "h",
+		"minutes", "m", "minute", "m", "mins", "m", "min", "m",
+		"seconds", "s", "second", "s", "secs", "s", "sec", "s",
+	)
+	if d, err := time.ParseDuration(replacer.Replace(normalized)); err == nil && d > 0 {
+		return d.Milliseconds()
+	}
+	return 0
+}
+
+func matchesRateLimitMessage(lowerMsg string) bool {
+	if rateLimitTokenMetricPattern.MatchString(lowerMsg) {
+		return true
+	}
+	for _, hint := range []string{
+		"rate limit",
+		"rate_limit",
+		"too many requests",
+		"requests per min",
+		"tokens per min",
+		"per minute",
+		"concurrency limit",
+		"concurrent requests limit",
+		"requests limit exceeded",
+		"slow down",
+	} {
+		if strings.Contains(lowerMsg, hint) {
+			return true
+		}
+	}
+	return false
+}
+

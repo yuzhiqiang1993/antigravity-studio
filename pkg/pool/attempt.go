@@ -171,6 +171,7 @@ type RelayAttempt struct {
 	breakerGeneration                     uint64
 	cooldown                              time.Duration
 	transientCooldown                     time.Duration
+	retryAfter                            time.Duration
 	cooldownDeadline                      time.Time
 	quotaExhausted                        bool
 }
@@ -215,6 +216,13 @@ func (p *AccountPool) BeginRelayAttempt(accountID, modelID string, reservation .
 	return a
 }
 
+// SetRetryAfter 记录上游返回的显式短时限流退避时长，供 rate_limited 场景细粒度控制冷却窗口。
+func (a *RelayAttempt) SetRetryAfter(d time.Duration) {
+	if a != nil && d > 0 {
+		a.retryAfter = d
+	}
+}
+
 // Cancel releases an unused reservation without fabricating an upstream result.
 func (a *RelayAttempt) Cancel() {
 	if a == nil {
@@ -229,7 +237,7 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 	}
 	a.once.Do(func() {
 		p := a.pool
-		if result.FailureKind == "client_cancelled" || result.FailureKind == "downstream_error" {
+		if result.StatusCode == 499 || IsNonAccountFailureKind(result.FailureKind) {
 			p.circuitBreaker.ReleaseLease(a.accountID, a.group, a.breakerGeneration)
 			return
 		}
@@ -255,13 +263,17 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 					p.cooldownTracker.Record429(a.accountID, "quota/"+a.quotaScope, a.cooldown, a.version)
 				}
 			} else {
-				// RESOURCE_EXHAUSTED/429 alone also describes transient rate limits.
-				p.cooldownTracker.MarkCooldown(a.accountID, a.transientCooldown, a.group)
+				// 短时限流（rate_limited 或未明示的 RESOURCE_EXHAUSTED/429）仅标记模型族短冷却，不写入配额版本锁。
+				cooldown := a.transientCooldown
+				if result.FailureKind == "rate_limited" && a.retryAfter > 0 {
+					cooldown = min(a.retryAfter, 5*time.Minute)
+				}
+				p.cooldownTracker.MarkCooldown(a.accountID, cooldown, a.group)
 			}
 		} else if result.StatusCode == 403 {
 			p.cooldownTracker.RecordForbidden(a.accountID, modelCooldownScope(a.modelID), 30*time.Minute)
 		}
-		p.circuitBreaker.RecordFailure(a.accountID, a.group, result.StatusCode, a.breakerGeneration)
+		p.circuitBreaker.RecordAttemptFailure(a.accountID, a.group, result.StatusCode, result.FailureKind, a.breakerGeneration)
 		p.circuitBreaker.ReleaseLease(a.accountID, a.group, a.breakerGeneration)
 	})
 }

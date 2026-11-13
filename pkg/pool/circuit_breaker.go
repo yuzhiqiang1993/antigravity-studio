@@ -144,10 +144,30 @@ func (cb *AccountCircuitBreaker) RecordSuccess(accountID, family string, generat
 	entry.halfOpenProbeLeased = false
 }
 
+// IsNonAccountFailureKind 判断失败归因是否属于非账号原因（上下文超限、客户端取消、下游错误）。
+// 这类失败与账号自身配额或可用性无关，不得触发账号断路器失败计数或账号异常标记。
+func IsNonAccountFailureKind(failureKind string) bool {
+	switch strings.TrimSpace(strings.ToLower(failureKind)) {
+	case "context_overflow", "client_cancelled", "downstream_error":
+		return true
+	default:
+		return false
+	}
+}
+
+// RecordAttemptFailure 结合 HTTP 状态码与失败归因记录断路器失败计数；
+// 对 context_overflow、客户端取消（499 / client_cancelled）与下游写入失败显式豁免，防止误判熔断。
+func (cb *AccountCircuitBreaker) RecordAttemptFailure(accountID, family string, statusCode int, failureKind string, generation ...uint64) {
+	if statusCode == 499 || IsNonAccountFailureKind(failureKind) {
+		return
+	}
+	cb.RecordFailure(accountID, family, statusCode, generation...)
+}
+
 // RecordFailure 记录请求失败 (429 Too Many Requests 或 5xx Server Error)。
-// 403 仅由 CooldownTracker 记录长冷却，不计入断路器（对齐 CMP）。
+// 403 仅由 CooldownTracker 记录长冷却，499（客户端取消）及普通 4xx 不计入断路器（对齐 CMP）。
 func (cb *AccountCircuitBreaker) RecordFailure(accountID, family string, statusCode int, generation ...uint64) {
-	if statusCode != 429 && (statusCode < 500 || statusCode > 599) {
+	if statusCode == 499 || (statusCode != 429 && (statusCode < 500 || statusCode > 599)) {
 		return
 	}
 

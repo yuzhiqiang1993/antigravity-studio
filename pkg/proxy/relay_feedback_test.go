@@ -21,7 +21,8 @@ func TestRelayFailureEvidenceAndBodyReplay(t *testing.T) {
 		name, body, want string
 		status           int
 	}{
-		{"ambiguous", `{"error":{"status":"RESOURCE_EXHAUSTED","message":"rate limit exceeded"}}`, "", 429},
+		{"ambiguous resource exhausted", `{"error":{"status":"RESOURCE_EXHAUSTED","message":"Resource has been exhausted (e.g. check quota)."}}`, "", 429},
+		{"rate limited message", `{"error":{"status":"RESOURCE_EXHAUSTED","message":"rate limit exceeded"}}`, "rate_limited", 429},
 		{"quota", `{"error":{"details":[{"reason":"WEEKLY_QUOTA_EXHAUSTED"}]}}`, "quota_exhausted", 429},
 		{"weekly message", `{"error":{"message":"Weekly quota exhausted"}}`, "quota_exhausted", 429},
 		{"model denied", `{"error":{"message":"model not enabled"}}`, "", 403},
@@ -501,5 +502,326 @@ func TestMissingBYOKRouteDoesNotFeedbackOrBindPool(t *testing.T) {
 	latency, rate := s.accountPool.GetTelemetry().GetEWMA("primary")
 	if latency != 400 || rate != 1 {
 		t.Fatal("local route error was reported as upstream account attempt")
+	}
+}
+
+func TestContextOverflowAndRateLimitInspection(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		status           int
+		headers          http.Header
+		body             string
+		wantKind         string
+		wantContextLimit int64
+		wantRetryAfterMs int64
+	}{
+		{
+			name:             "gemini_input_token_count_exceeds",
+			status:           400,
+			body:             `{"error":{"code":400,"status":"INVALID_ARGUMENT","message":"The input token count (1200000) exceeds the maximum number of tokens allowed (1048576)."}}`,
+			wantKind:         "context_overflow",
+			wantContextLimit: 1048576,
+		},
+		{
+			name:             "openai_maximum_context_length",
+			status:           400,
+			body:             `{"error":{"code":"context_length_exceeded","message":"This model's maximum context length is 128000 tokens. However, your messages resulted in 135000 tokens."}}`,
+			wantKind:         "context_overflow",
+			wantContextLimit: 128000,
+		},
+		{
+			name:             "prompt_exceeds_maximum_context_length",
+			status:           400,
+			body:             `{"error":{"message":"prompt exceeds maximum context length of 65536 tokens"}}`,
+			wantKind:         "context_overflow",
+			wantContextLimit: 65536,
+		},
+		{
+			name:             "max_tokens_exceeded",
+			status:           400,
+			body:             `{"error":{"message":"max_tokens exceeded (limit: 8192)"}}`,
+			wantKind:         "context_overflow",
+			wantContextLimit: 8192,
+		},
+		{
+			name:             "anthropic_prompt_too_long",
+			status:           400,
+			body:             `{"error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}}`,
+			wantKind:         "context_overflow",
+			wantContextLimit: 200000,
+		},
+		{
+			name:             "context_window_exceeded_on_500",
+			status:           500,
+			body:             `{"error":{"message":"context window exceeds limit of 32,768 tokens"}}`,
+			wantKind:         "context_overflow",
+			wantContextLimit: 32768,
+		},
+		{
+			name:     "context_capacity_too_long",
+			status:   413,
+			body:     `{"error":{"message":"context capacity is too long for this model"}}`,
+			wantKind: "context_overflow",
+		},
+		{
+			name:     "exclude_context_deadline_exceeded",
+			status:   500,
+			body:     `{"error":{"status":"DEADLINE_EXCEEDED","message":"context deadline exceeded while calling upstream"}}`,
+			wantKind: "",
+		},
+		{
+			name:     "exclude_deadline_exceeded",
+			status:   500,
+			body:     `{"error":{"message":"Request failed: deadline exceeded"}}`,
+			wantKind: "",
+		},
+		{
+			name:     "exclude_stream_idle_timeout",
+			status:   400,
+			body:     `{"error":{"message":"upstream stream idle timeout after 120s"}}`,
+			wantKind: "",
+		},
+		{
+			name:     "429_quota_exhausted_current_quota",
+			status:   429,
+			body:     `{"error":{"code":"insufficient_quota","message":"You exceeded your current quota, please check your plan."}}`,
+			wantKind: "quota_exhausted",
+		},
+		{
+			name:             "429_rate_limited_header_retry_after",
+			status:           429,
+			headers:          http.Header{"Retry-After": []string{"12"}},
+			body:             `{"error":{"status":"RESOURCE_EXHAUSTED","message":"Resource has been exhausted."}}`,
+			wantKind:         "rate_limited",
+			wantRetryAfterMs: 12000,
+		},
+		{
+			name:             "429_rate_limited_details_retry_delay",
+			status:           429,
+			body:             `{"error":{"status":"RESOURCE_EXHAUSTED","message":"Resource has been exhausted.","details":[{"reason":"RATE_LIMIT_EXHAUSTED","retryDelay":"15s"}]}}`,
+			wantKind:         "rate_limited",
+			wantRetryAfterMs: 15000,
+		},
+		{
+			name:             "429_rate_limited_body_retry_in_seconds",
+			status:           429,
+			body:             `{"error":{"message":"Too many requests. Please retry in 3.5s."}}`,
+			wantKind:         "rate_limited",
+			wantRetryAfterMs: 3500,
+		},
+		{
+			name:             "429_rate_limited_body_compound_retry_duration",
+			status:           429,
+			body:             `{"error":{"message":"Rate limit reached (RPM). Try again in 1m30s."}}`,
+			wantKind:         "rate_limited",
+			wantRetryAfterMs: 90000,
+		},
+		{
+			name:     "429_httpmethod_does_not_false_match_tpm",
+			status:   429,
+			body:     `{"error":{"message":"httpmethod rejected"}}`,
+			wantKind: "",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := &http.Response{
+				StatusCode: tc.status,
+				Header:     tc.headers,
+				Body:       io.NopCloser(strings.NewReader(tc.body)),
+			}
+			if resp.Header == nil {
+				resp.Header = make(http.Header)
+			}
+			got := inspectRelayResponse(resp)
+			if got.FailureKind != tc.wantKind || got.ContextLimit != tc.wantContextLimit || got.RetryAfterMs != tc.wantRetryAfterMs {
+				t.Fatalf("got=%+v want=(kind=%q limit=%d retryMs=%d)", got, tc.wantKind, tc.wantContextLimit, tc.wantRetryAfterMs)
+			}
+			replayed, err := io.ReadAll(resp.Body)
+			if err != nil || string(replayed) != tc.body {
+				t.Fatalf("body replay corrupted: err=%v body=%q", err, string(replayed))
+			}
+			_ = resp.Body.Close()
+		})
+	}
+}
+
+func TestContextOverflowSkipsFailoverAndProtectsCircuitBreaker(t *testing.T) {
+	for _, status := range []int{400, 429, 500} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+			if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+				cfg.AccountPoolRelayConfig.ExcludedAccountIDs = nil
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			overflowBody := `{"error":{"status":"INVALID_ARGUMENT","message":"The input token count (1200000) exceeds the maximum number of tokens allowed (1048576)."}}`
+			attempts := 0
+			s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+				attempts++
+				return &http.Response{
+					StatusCode: status,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(overflowBody)),
+					Request:    r,
+				}, nil
+			})}
+
+			recorder := runOfficialRecoveryRequest(t, s, "/v1internal:generateContent", "primary-token")
+			if attempts != 1 {
+				t.Fatalf("context_overflow triggered %d attempts (must not failover or retry)", attempts)
+			}
+			if recorder.Code != status || strings.TrimSpace(recorder.Body.String()) != overflowBody {
+				t.Fatalf("unexpected client response status=%d body=%q", recorder.Code, recorder.Body.String())
+			}
+			state, failures, _ := s.accountPool.GetCircuitBreaker().GetState("primary", "claude")
+			if state != model.CircuitBreakerClosed || failures != 0 {
+				t.Fatalf("breaker polluted by context_overflow: state=%s failures=%d", state, failures)
+			}
+			_, rate := s.accountPool.GetTelemetry().GetEWMA("primary", "claude")
+			if rate != 1 {
+				t.Fatalf("telemetry penalized by context_overflow: rate=%g", rate)
+			}
+			acc, err := s.accountStore.GetAccount(context.Background(), "primary")
+			if err != nil || acc == nil || acc.Status != model.AccountStatusActive {
+				t.Fatalf("account status altered by context_overflow: %+v err=%v", acc, err)
+			}
+		})
+	}
+}
+
+func TestDeadlineExceededStillAllowsFailover(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.AccountPoolRelayConfig.ExcludedAccountIDs = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var authHeaders []string
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		authHeaders = append(authHeaders, r.Header.Get("Authorization"))
+		if len(authHeaders) == 1 {
+			return &http.Response{
+				StatusCode: 500,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"error":{"status":"DEADLINE_EXCEEDED","message":"context deadline exceeded"}}`)),
+				Request:    r,
+			}, nil
+		}
+		return &http.Response{
+			StatusCode: 200,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"ok":true}`)),
+			Request:    r,
+		}, nil
+	})}
+
+	recorder := runOfficialRecoveryRequest(t, s, "/v1internal:generateContent", "primary-token")
+	if recorder.Code != 200 || len(authHeaders) != 2 {
+		t.Fatalf("deadline exceeded failed to failover: status=%d auths=%v", recorder.Code, authHeaders)
+	}
+	if authHeaders[0] == authHeaders[1] {
+		t.Fatalf("expected failover to different account, got same auth=%v", authHeaders)
+	}
+}
+
+func Test429QuotaExhaustedSkipsInPlaceRetryAndRateLimitedHonorsDelay(t *testing.T) {
+	t.Run("quota_exhausted_skips_useless_inplace_retry", func(t *testing.T) {
+		s := newOfficialRecoverySandbox(t, model.StrategyStickySession)
+		attempts := 0
+		s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+			attempts++
+			return &http.Response{
+				StatusCode: 429,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"error":{"status":"RESOURCE_EXHAUSTED","details":[{"reason":"QUOTA_EXHAUSTED"}]}}`)),
+				Request:    r,
+			}, nil
+		})}
+		recorder := runOfficialRecoveryRequest(t, s, "/v1internal:generateContent", "primary-token")
+		if recorder.Code != 429 || attempts != 1 {
+			t.Fatalf("quota_exhausted retried uselessly: status=%d attempts=%d", recorder.Code, attempts)
+		}
+	})
+
+	t.Run("rate_limited_long_delay_skips_inplace_retry_and_sets_cooldown", func(t *testing.T) {
+		s := newOfficialRecoverySandbox(t, model.StrategyStickySession)
+		attempts := 0
+		s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+			attempts++
+			return &http.Response{
+				StatusCode: 429,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"error":{"message":"Too many requests. Please retry in 45s."}}`)),
+				Request:    r,
+			}, nil
+		})}
+		recorder := runOfficialRecoveryRequest(t, s, "/v1internal:generateContent", "primary-token")
+		if recorder.Code != 429 || attempts != 1 {
+			t.Fatalf("long rate_limited retried prematurely: status=%d attempts=%d", recorder.Code, attempts)
+		}
+		until, ok := s.accountPool.GetCooldownTracker().GetThawTime("primary", "claude")
+		if !ok || until.Before(time.Now().Add(35*time.Second)) {
+			t.Fatalf("expected ~45s cooldown on primary honoring body retry hint, got ok=%v until=%v", ok, until)
+		}
+	})
+
+	t.Run("rate_limited_short_delay_retries_and_recovers", func(t *testing.T) {
+		s := newOfficialRecoverySandbox(t, model.StrategyStickySession)
+		attempts := 0
+		s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+			attempts++
+			if attempts == 1 {
+				return &http.Response{
+					StatusCode: 429,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"error":{"message":"Too many requests. Please retry in 20ms."}}`)),
+					Request:    r,
+				}, nil
+			}
+			return &http.Response{
+				StatusCode: 200,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{}`)),
+				Request:    r,
+			}, nil
+		})}
+		recorder := runOfficialRecoveryRequest(t, s, "/v1internal:generateContent", "primary-token")
+		if recorder.Code != 200 || attempts != 2 {
+			t.Fatalf("short rate_limited failed to recover: status=%d attempts=%d", recorder.Code, attempts)
+		}
+	})
+}
+
+func TestClientCancellation499ProtectsCircuitBreaker(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+	ctx, cancel := context.WithCancel(context.Background())
+	attempts := 0
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		attempts++
+		cancel()
+		return nil, context.Canceled
+	})}
+
+	req := httptest.NewRequest(http.MethodPost, "/v1internal:generateContent",
+		strings.NewReader(`{"model":"claude-sonnet-4","contents":[{"role":"user","parts":[{"text":"hello"}]}]}`)).WithContext(ctx)
+	req.Header.Set("Authorization", "Bearer primary-token")
+	req.Header.Set("X-Antigravity-Client", "Zed")
+	recorder := httptest.NewRecorder()
+	s.handleOfficialRequest(recorder, req)
+
+	if recorder.Code != 499 || attempts != 1 {
+		t.Fatalf("status=%d attempts=%d want status=499 attempts=1", recorder.Code, attempts)
+	}
+	state, failures, _ := s.accountPool.GetCircuitBreaker().GetState("primary", "claude")
+	if state != model.CircuitBreakerClosed || failures != 0 {
+		t.Fatalf("breaker polluted by 499 cancel: state=%s failures=%d", state, failures)
+	}
+	_, rate := s.accountPool.GetTelemetry().GetEWMA("primary", "claude")
+	if rate != 1 {
+		t.Fatalf("telemetry penalized by 499 cancel: rate=%g", rate)
 	}
 }
