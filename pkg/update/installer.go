@@ -200,6 +200,7 @@ func autoInstallDarwin(dmgPath string, pid int) error {
 	// 写接力脚本
 	scriptContent := fmt.Sprintf(`#!/bin/bash
 set -e
+trap 'rm -f "$0"' EXIT
 # 等待当前进程退出（最多 30 秒）
 for i in $(seq 1 60); do
   kill -0 %d 2>/dev/null || break
@@ -254,9 +255,24 @@ rm -f "$0"
 		installDir, appBundleName,
 	)
 
-	scriptPath := filepath.Join(os.TempDir(), "antigravity_update_install.sh")
-	if err := os.WriteFile(scriptPath, []byte(scriptContent), 0o755); err != nil {
+	tmpFile, err := os.CreateTemp("", "antigravity_update_install_*.sh")
+	if err != nil {
 		return fmt.Errorf("创建安装脚本失败: %w", err)
+	}
+	scriptPath := tmpFile.Name()
+	if _, err := tmpFile.WriteString(scriptContent); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(scriptPath)
+		return fmt.Errorf("写入安装脚本失败: %w", err)
+	}
+	if err := tmpFile.Chmod(0o755); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(scriptPath)
+		return fmt.Errorf("设置安装脚本权限失败: %w", err)
+	}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(scriptPath)
+		return fmt.Errorf("关闭安装脚本失败: %w", err)
 	}
 
 	cmd := exec.Command("/bin/bash", scriptPath)
@@ -389,9 +405,19 @@ func autoInstallWindows(exePath string, pid int) error {
 
 	scriptContent := buildWindowsUpdateScript(pid, exePath, appExe)
 
-	scriptPath := filepath.Join(os.TempDir(), "antigravity_update_install.ps1")
-	if err := os.WriteFile(scriptPath, []byte(scriptContent), 0o644); err != nil {
+	tmpFile, err := os.CreateTemp("", "antigravity_update_install_*.ps1")
+	if err != nil {
 		return fmt.Errorf("创建安装脚本失败: %w", err)
+	}
+	scriptPath := tmpFile.Name()
+	if _, err := tmpFile.WriteString(scriptContent); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(scriptPath)
+		return fmt.Errorf("写入安装脚本失败: %w", err)
+	}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(scriptPath)
+		return fmt.Errorf("关闭安装脚本失败: %w", err)
 	}
 
 	cmd := exec.Command("powershell", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", scriptPath)
