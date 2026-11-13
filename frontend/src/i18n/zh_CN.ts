@@ -2012,4 +2012,7 @@ export const zhCN = {
   hostIdeIndependentCred: "IDE 独立凭据",
   hostAppCliSharedCred: "App/CLI 共享凭据",
   hostNewVersionAvailableTitle: "发现官方新版本 v$version，点击前往官网查看或更新 ↗",
+  accountsBadgeSessionBoundMore: "... 等 $count 个会话",
+  accountsPinAccount: "置顶账号",
+  accountsUnpinAccount: "取消置顶",
 } as const;
