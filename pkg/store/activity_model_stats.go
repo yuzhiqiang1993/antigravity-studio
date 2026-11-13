@@ -89,6 +89,16 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 	var totalCompletedAll int
 	var totalDurationAllMs int64
 
+	type identityCacheKey struct {
+		rawJSON         string
+		fallbackModelID string
+	}
+	type identityCacheVal struct {
+		primaryID   string
+		displayName *string
+	}
+	identityCache := make(map[identityCacheKey]identityCacheVal)
+
 	for rows.Next() {
 		var r rawRow
 		if err := rows.Scan(
@@ -106,7 +116,14 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 			return emptyOverview, err
 		}
 
-		primaryID, displayName := resolveModelIdentityDoc(r.modelIdentityJSON, r.modelID)
+		key := identityCacheKey{rawJSON: r.modelIdentityJSON, fallbackModelID: r.modelID}
+		cached, ok := identityCache[key]
+		if !ok {
+			pID, dName := resolveModelIdentityDoc(r.modelIdentityJSON, r.modelID)
+			cached = identityCacheVal{primaryID: pID, displayName: dName}
+			identityCache[key] = cached
+		}
+		primaryID, displayName := cached.primaryID, cached.displayName
 		if primaryID == "" {
 			continue
 		}
