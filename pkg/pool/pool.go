@@ -470,88 +470,17 @@ func (p *AccountPool) SelectAccountWithContext(
 
 	p.selectorMu.Lock()
 	defer p.selectorMu.Unlock()
-	// Read the latest in-memory config only after joining the commit lock.
-	relayCfg := p.getRelayConfigForAccounts(allAccounts)
-	if !relayCfg.Enabled {
-		p.selectors.ClearAll()
-		return disabledHostDecision(resolveDisabledHost(allAccounts, dCtx))
-	}
-	activeStrategy := p.activeStrategyForFallback(relayCfg)
-	p.syncBindingStrategy(activeStrategy)
 
-	// 解析宿主主号（effective host），并回填上下文供各选择器共享。
-	host := ResolveHostAccount(allAccounts, dCtx)
-	if host == nil && dCtx.HostAccountID == "" && strings.TrimSpace(dCtx.HostAccountEmail) == "" {
-		// 无显式宿主信息时按 CMP 规则推断主号，避免 legacy 调用方被当作“无主号”。
-		host = InferHostAccount(allAccounts)
+	pipe := p.prepareSelectionPipeline(allAccounts, quotas, &dCtx, false)
+	if pipe.err != nil || pipe.decision != nil || len(pipe.candidates) == 0 {
+		return pipe.decision, pipe.err
 	}
-	if host != nil {
-		if dCtx.HostAccountID == "" {
-			dCtx.HostAccountID = host.ID
-		}
-		if dCtx.HostAccountEmail == "" {
-			dCtx.HostAccountEmail = host.Profile.Email
-		}
-	}
-	// 供 Failover 区分「账号已从池中移除」与「账号存在但无本模型权限」：
-	// 候选集已按具体模型过滤，selector 看不到被过滤掉的账号。
-	dCtx.PoolAccountIDs = accountIDs(allAccounts)
-
-	// Enabled single-account routing still enforces permissions, quota, cooldown and probe ownership.
-	if len(allAccounts) < 2 {
-		p.selectors.ClearAll()
-		chosen := host
-		if chosen == nil {
-			chosen = &allAccounts[0]
-		}
-		decision := &model.AccountSelectionDecision{
-			SelectedAccount: chosen,
-			Strategy:        activeStrategy,
-			IsRelayed:       false,
-			Reason:          "Single account; scheduling admission enforced",
-		}
-		if accountFailed(chosen.ID, dCtx) || !p.reserveDirectDecision(decision, dCtx.ModelID, quotas) {
-			return nil, ErrRoutingDenied
-		}
-		return decision, nil
-	}
-
-	routingID, valid := routingModelID(excludeFailedAccounts(allAccounts, dCtx), quotas, dCtx.ModelID)
-	if !valid {
-		return nil, ErrRoutingDenied
-	}
-	family := ResolveQuotaFamily(routingID)
-	minPercent := effectiveCandidateMinPercent(relayCfg.CandidateMinPercent)
-
-	// 配额快照更新后自动解除已恢复健康的冷却与版本锁。
-	p.cooldownTracker.CleanRecovered(quotas, minPercent)
-
-	// 1. 四级过滤流水线与降级保底
-	allowRelaxed := activeStrategy == model.StrategyStickySession || activeStrategy == model.StrategyRoundRobin
-	candidates := filterEligibleCandidates(
-		allAccounts,
-		quotas,
-		dCtx,
-		relayCfg,
-		p.cooldownTracker,
-		p.circuitBreaker,
-		allowRelaxed,
-		activeStrategy != model.StrategyResetFirst,
-	)
-	if allowRelaxed {
-		candidates = filterCandidatesWithKnownQuota(candidates, quotas)
-		candidates = prioritizeHostCandidate(candidates, dCtx.HostAccountID)
-	}
-
-	if len(candidates) == 0 {
-		// 仅 STICKY_SESSION / ROUND_ROBIN 使用绝境保底（对齐 CMP）。
-		if allowRelaxed {
-			if fallback := p.selectLastGaspFallback(host, allAccounts, quotas, family, relayCfg, dCtx); fallback != nil {
-				return fallback, nil
-			}
-		}
-		return nil, nil
-	}
+	host := pipe.host
+	routingID := pipe.routingID
+	family := pipe.family
+	minPercent := pipe.minPercent
+	activeStrategy := pipe.activeStrategy
+	candidates := pipe.candidates
 
 	// 仅 STICKY_SESSION 对主会话复用绑定；ROUND_ROBIN 仅子代理跟随父会话，
 	// 主会话必须每次参与 SWRR，绝不能被粘性绑定劫持（对齐 CMP）。
@@ -632,6 +561,126 @@ func (p *AccountPool) SelectAccountWithContext(
 	}
 
 	return finalDecision, nil
+}
+
+type selectionPipelineResult struct {
+	candidates     []model.AccountInfo
+	host           *model.AccountInfo
+	routingID      string
+	family         string
+	minPercent     int
+	activeStrategy model.AccountSelectionStrategy
+	decision       *model.AccountSelectionDecision
+	err            error
+}
+
+// prepareSelectionPipeline 统一收敛初次选号与故障重选的配置提取、策略同步、宿主推断、单账号保护及候选过滤样板。
+// 调用方必须已持有 p.selectorMu。
+func (p *AccountPool) prepareSelectionPipeline(
+	allAccounts []model.AccountInfo,
+	quotas map[string]model.AccountQuotaSnapshot,
+	dCtx *model.AccountDecisionContext,
+	isRetry bool,
+) selectionPipelineResult {
+	relayCfg := p.getRelayConfigForAccounts(allAccounts)
+	if !relayCfg.Enabled {
+		p.selectors.ClearAll()
+		if isRetry {
+			return selectionPipelineResult{}
+		}
+		decision, err := disabledHostDecision(resolveDisabledHost(allAccounts, *dCtx))
+		return selectionPipelineResult{decision: decision, err: err}
+	}
+	activeStrategy := p.activeStrategyForFallback(relayCfg)
+	p.syncBindingStrategy(activeStrategy)
+
+	host := ResolveHostAccount(allAccounts, *dCtx)
+	if host == nil && dCtx.HostAccountID == "" && strings.TrimSpace(dCtx.HostAccountEmail) == "" {
+		host = InferHostAccount(allAccounts)
+	}
+	if host != nil {
+		if dCtx.HostAccountID == "" {
+			dCtx.HostAccountID = host.ID
+		}
+		if dCtx.HostAccountEmail == "" {
+			dCtx.HostAccountEmail = host.Profile.Email
+		}
+	}
+	dCtx.PoolAccountIDs = accountIDs(allAccounts)
+
+	if len(allAccounts) < 2 {
+		if !isRetry {
+			p.selectors.ClearAll()
+			chosen := host
+			if chosen == nil {
+				chosen = &allAccounts[0]
+			}
+			decision := &model.AccountSelectionDecision{
+				SelectedAccount: chosen,
+				Strategy:        activeStrategy,
+				IsRelayed:       false,
+				Reason:          "Single account; scheduling admission enforced",
+			}
+			if accountFailed(chosen.ID, *dCtx) || !p.reserveDirectDecision(decision, dCtx.ModelID, quotas) {
+				return selectionPipelineResult{err: ErrRoutingDenied}
+			}
+			return selectionPipelineResult{decision: decision}
+		}
+		if host != nil && !accountFailed(host.ID, *dCtx) {
+			decision := &model.AccountSelectionDecision{
+				SelectedAccount: host,
+				Strategy:        activeStrategy,
+				IsRelayed:       false,
+				Reason:          "Single account; keep admitted host account",
+			}
+			if !p.reserveDirectDecision(decision, dCtx.ModelID, quotas) {
+				return selectionPipelineResult{err: ErrRoutingDenied}
+			}
+			return selectionPipelineResult{decision: decision}
+		}
+		return selectionPipelineResult{}
+	}
+
+	routingID, valid := routingModelID(excludeFailedAccounts(allAccounts, *dCtx), quotas, dCtx.ModelID)
+	if !valid {
+		return selectionPipelineResult{err: ErrRoutingDenied}
+	}
+	family := ResolveQuotaFamily(routingID)
+	minPercent := effectiveCandidateMinPercent(relayCfg.CandidateMinPercent)
+	p.cooldownTracker.CleanRecovered(quotas, minPercent)
+
+	allowRelaxed := activeStrategy == model.StrategyStickySession || activeStrategy == model.StrategyRoundRobin
+	candidates := filterEligibleCandidates(
+		allAccounts,
+		quotas,
+		*dCtx,
+		relayCfg,
+		p.cooldownTracker,
+		p.circuitBreaker,
+		allowRelaxed,
+		activeStrategy != model.StrategyResetFirst,
+	)
+	if allowRelaxed {
+		candidates = filterCandidatesWithKnownQuota(candidates, quotas)
+		candidates = prioritizeHostCandidate(candidates, dCtx.HostAccountID)
+	}
+	if len(candidates) == 0 {
+		if allowRelaxed {
+			if fallback := p.selectLastGaspFallback(host, allAccounts, quotas, family, relayCfg, *dCtx); fallback != nil {
+				return selectionPipelineResult{decision: fallback}
+			}
+		}
+		return selectionPipelineResult{}
+	}
+
+	return selectionPipelineResult{
+		candidates:     candidates,
+		host:           host,
+		routingID:      routingID,
+		family:         family,
+		minPercent:     minPercent,
+		activeStrategy: activeStrategy,
+	}
 }
 
 // SelectControlPlaneAccount 控制面请求（loadCodeAssist / fetchUserInfo 等）的出口账号选择。
@@ -906,69 +955,16 @@ func (p *AccountPool) SelectNextAfterFailure(
 
 	p.selectorMu.Lock()
 	defer p.selectorMu.Unlock()
-	relayCfg := p.getRelayConfigForAccounts(allAccounts)
-	if !relayCfg.Enabled {
-		p.selectors.ClearAll()
-		return nil, nil
-	}
-	activeStrategy := p.activeStrategyForFallback(relayCfg)
-	p.syncBindingStrategy(activeStrategy)
 
-	host := ResolveHostAccount(allAccounts, dCtx)
-	if host == nil && dCtx.HostAccountID == "" && strings.TrimSpace(dCtx.HostAccountEmail) == "" {
-		host = InferHostAccount(allAccounts)
+	pipe := p.prepareSelectionPipeline(allAccounts, quotas, &dCtx, true)
+	if pipe.err != nil || pipe.decision != nil || len(pipe.candidates) == 0 {
+		return pipe.decision, pipe.err
 	}
-	if host != nil {
-		if dCtx.HostAccountID == "" {
-			dCtx.HostAccountID = host.ID
-		}
-		if dCtx.HostAccountEmail == "" {
-			dCtx.HostAccountEmail = host.Profile.Email
-		}
-	}
-	// 供 Failover 区分「账号已从池中移除」与「账号存在但无本模型权限」：
-	// 候选集已按具体模型过滤，selector 看不到被过滤掉的账号。
-	dCtx.PoolAccountIDs = accountIDs(allAccounts)
-
-	if len(allAccounts) < 2 {
-		if host != nil && !accountFailed(host.ID, dCtx) {
-			decision := &model.AccountSelectionDecision{
-				SelectedAccount: host,
-				Strategy:        activeStrategy,
-				IsRelayed:       false,
-				Reason:          "Single account; keep admitted host account",
-			}
-			if !p.reserveDirectDecision(decision, dCtx.ModelID, quotas) {
-				return nil, ErrRoutingDenied
-			}
-			return decision, nil
-		}
-		return nil, nil
-	}
-
-	routingID, valid := routingModelID(excludeFailedAccounts(allAccounts, dCtx), quotas, dCtx.ModelID)
-	if !valid {
-		return nil, ErrRoutingDenied
-	}
-	family := ResolveQuotaFamily(routingID)
-	minPercent := effectiveCandidateMinPercent(relayCfg.CandidateMinPercent)
-	p.cooldownTracker.CleanRecovered(quotas, minPercent)
-
-	allowRelaxed := activeStrategy == model.StrategyStickySession || activeStrategy == model.StrategyRoundRobin
-	candidates := filterEligibleCandidates(allAccounts, quotas, dCtx, relayCfg, p.cooldownTracker, p.circuitBreaker, allowRelaxed, activeStrategy != model.StrategyResetFirst)
-	if allowRelaxed {
-		candidates = filterCandidatesWithKnownQuota(candidates, quotas)
-		candidates = prioritizeHostCandidate(candidates, dCtx.HostAccountID)
-	}
-	if len(candidates) == 0 {
-		if allowRelaxed {
-			fallback := p.selectLastGaspFallback(host, allAccounts, quotas, family, relayCfg, dCtx)
-			if fallback != nil {
-				return fallback, nil
-			}
-		}
-		return nil, nil
-	}
+	routingID := pipe.routingID
+	family := pipe.family
+	minPercent := pipe.minPercent
+	activeStrategy := pipe.activeStrategy
+	candidates := pipe.candidates
 
 	selector := p.activeSelector(activeStrategy)
 	p.setSelectorThreshold(model.StrategyStickySession, minPercent)
