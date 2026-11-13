@@ -277,7 +277,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
   }, [showIdleExpanded, onMotion, reducedMotion]);
 
   return (
-    <div className={className ?? 'w-[308px] xl:w-[336px] 2xl:w-[360px] shrink-0 transition-all duration-200'}>
+    <div className={className ?? 'w-[336px] xl:w-[356px] 2xl:w-[380px] shrink-0 transition-all duration-200'}>
       {hostsError && (
         <div role="status" className="mb-2 text-xs text-[var(--md-sys-color-error)] break-words">
           {s.hostStatusCheckFailed.replace('$error', () => hostsError)}
@@ -325,125 +325,20 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
             )}
 
             <div className="flex flex-col gap-1.5">
-              {SORTED_HOST_KEYS.map((key) => {
-                const h = hostMap[key];
-                const meta = getHostMeta(key, s);
-                const isInstalled = h?.is_installed ?? false;
-                const isRunning = h?.is_running ?? false;
-                const brand = hostBrandColor(key, isDark);
-                const version = h?.version;
-                const hasUpdate = Boolean(h?.has_update);
-                const latestVersion = h?.latest_version;
-                const updateUrl = h?.version_update_url || meta.officialUrl;
-                const isChecking = !h && missingHostStatus === s.hostStatusChecking;
-
-                return (
-                  <div
-                    key={key}
-                    className="flex w-full min-w-0 items-center justify-between gap-2 p-1.5 rounded-lg border border-slate-200/60 dark:border-slate-800/80 bg-white/80 dark:bg-slate-800/60 hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
-                  >
-                    <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-                      <span
-                        className="w-6 h-6 rounded-md border flex items-center justify-center shrink-0"
-                        style={{
-                          backgroundColor: isDark ? `${brand}22` : `${brand}12`,
-                          borderColor: `${brand}44`,
-                        }}
-                      >
-                        <img
-                          src={HOST_ICON_SRC[key]}
-                          alt=""
-                          className="w-3.5 h-3.5"
-                          style={{ filter: isDark && key !== 'extension' ? 'brightness(0) invert(1)' : undefined }}
-                        />
-                      </span>
-                      <div className="min-w-0 flex-1 overflow-hidden">
-                        <div className="font-semibold text-slate-700 dark:text-slate-200 text-[11px] leading-tight flex items-center gap-1.5 min-w-0 flex-nowrap overflow-hidden">
-                          <span className="min-w-0 truncate">{meta.title}</span>
-                          {version && (
-                            <span className="font-mono text-[9px] text-slate-500 dark:text-slate-400 shrink-0 whitespace-nowrap font-normal">
-                              {version.startsWith('v') ? version : `v${version}`}
-                            </span>
-                          )}
-                          {isRunning && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="正在运行" />
-                          )}
-                        </div>
-                        <div className="text-[9.5px] text-slate-400 flex items-center gap-1.5 mt-0.5 min-w-0 overflow-hidden">
-                          {isChecking ? (
-                            <span className="inline-flex items-center gap-1 text-[9.5px] text-sky-600 dark:text-sky-400 font-medium">
-                              <Loader2 size={9} className="animate-spin shrink-0 text-sky-500" />
-                              <span>{s.hostStatusChecking || '探测中...'}</span>
-                            </span>
-                          ) : (
-                            <span className="truncate">
-                              {!h ? missingHostStatus : !isInstalled ? s.hostStatusNotInstalled : isRunning ? `${s.hostStatusRunning || '运行中'} · 官方直连` : '待命就绪'}
-                            </span>
-                          )}
-                          {hasUpdate && latestVersion && !isChecking && (
-                            <a
-                              href={updateUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded text-[8.5px] font-mono font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
-                              title={`发现官方新版本 v${latestVersion.replace(/^v/, '')}，点击前往官网查看或更新 ↗`}
-                            >
-                              <span>↑ v{latestVersion.replace(/^v/, '')}</span>
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="shrink-0 flex items-center gap-1">
-                      {isInstalled ? (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => onToggleProxy(key, false)}
-                          className={`inline-flex items-center justify-center gap-1 h-6 min-w-[50px] px-2 rounded-md text-[10px] font-semibold transition-colors shadow-xs ${
-                            operatingHost === key
-                              ? 'bg-[var(--md-sys-color-primary)]/80 text-white cursor-wait'
-                              : 'bg-[var(--md-sys-color-primary)] text-white hover:brightness-110 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
-                          }`}
-                          title="接入本地代理"
-                        >
-                          {operatingHost === key ? (
-                            <RotateCw size={10} className="animate-spin shrink-0" />
-                          ) : (
-                            <Link size={10} className="shrink-0" />
-                          )}
-                          <span>接入</span>
-                        </button>
-                      ) : h && !isChecking ? (
-                        <a
-                          href={key === 'cli' ? meta.officialUrl : meta.downloadUrl}
-                          title={key === 'cli' ? s.hostCliInstallManualHint : undefined}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 h-6 px-2 rounded-md text-[10px] font-medium bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 transition-all cursor-pointer"
-                        >
-                          <Download size={10} />
-                          <span>{key === 'cli' ? s.hostCliInstallManual : '下载 ↗'}</span>
-                        </a>
-                      ) : isChecking ? (
-                        <div className="h-6 w-11 rounded-md bg-slate-100 dark:bg-slate-800/60 border border-slate-200/40 dark:border-slate-700/40 animate-pulse flex items-center justify-center">
-                          <span className="w-5 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700" />
-                        </div>
-                      ) : null}
-                      <HostCompactControls
-                        hostKey={key}
-                        isInstalled={isInstalled}
-                        isRunning={isRunning}
-                        isBusy={isBusy}
-                        onControlHost={onControlHost}
-                        onConfigurePath={onConfigurePath}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
+              {SORTED_HOST_KEYS.map((key) => (
+                <HostIdleRow
+                  key={key}
+                  hostKey={key}
+                  host={hostMap[key]}
+                  missingHostStatus={missingHostStatus}
+                  isDark={isDark}
+                  operatingHost={operatingHost}
+                  isBusy={isBusy}
+                  onToggleProxy={onToggleProxy}
+                  onControlHost={onControlHost}
+                  onConfigurePath={onConfigurePath}
+                />
+              ))}
             </div>
           </div>
         ) : (
@@ -543,133 +438,210 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
           >
             <div
               ref={drawerContentRef}
-              className="px-2 pb-2 pt-1 border-t border-slate-200/60 dark:border-slate-800 flex flex-col gap-1.5"
+              className="px-2 pb-2 pt-1.5 border-t border-slate-200/60 dark:border-slate-800 flex flex-col gap-1.5"
             >
-              {idleKeys.map((idleKey) => {
-                const idleHost = hostMap[idleKey];
-                const idleMeta = getHostMeta(idleKey, s);
-                const isInstalled = idleHost?.is_installed ?? false;
-                const isRunning = idleHost?.is_running ?? false;
-                const brand = hostBrandColor(idleKey, isDark);
-                const version = idleHost?.version;
-                const hasUpdate = Boolean(idleHost?.has_update);
-                const latestVersion = idleHost?.latest_version;
-                const updateUrl = idleHost?.version_update_url || idleMeta.officialUrl;
-                const isIdleChecking = !idleHost && missingHostStatus === s.hostStatusChecking;
-
-                return (
-                  <div
-                    key={idleKey}
-                    className="flex w-full min-w-0 items-center justify-between gap-2 p-1.5 rounded-lg border border-slate-200/50 dark:border-slate-700/50 bg-white/70 dark:bg-slate-800/70 hover:bg-white dark:hover:bg-slate-800 transition-colors"
-                  >
-                    <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-                      <span
-                        className="w-5 h-5 rounded-md border flex items-center justify-center shrink-0"
-                        style={{
-                          backgroundColor: isDark ? `${brand}22` : `${brand}12`,
-                          borderColor: `${brand}44`,
-                        }}
-                      >
-                        <img
-                          src={HOST_ICON_SRC[idleKey]}
-                          alt=""
-                          className="w-3 h-3"
-                          style={{
-                            filter: isDark && idleKey !== 'extension' ? 'brightness(0) invert(1)' : undefined,
-                          }}
-                        />
-                      </span>
-                      <div className="min-w-0 flex-1 overflow-hidden">
-                        <div className="font-semibold text-slate-700 dark:text-slate-200 text-[10.5px] leading-tight flex items-center gap-1.5 min-w-0 flex-nowrap overflow-hidden">
-                          <span className="min-w-0 truncate">{idleMeta.title}</span>
-                          {version && (
-                            <span className="font-mono text-[9px] text-slate-500 dark:text-slate-400 shrink-0 whitespace-nowrap font-normal">
-                              {version.startsWith('v') ? version : `v${version}`}
-                            </span>
-                          )}
-                          {isRunning && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title="正在运行" />
-                          )}
-                        </div>
-                        <div className="text-[9px] text-slate-400 flex items-center gap-1.5 mt-0.5 min-w-0 overflow-hidden">
-                          {isIdleChecking ? (
-                            <span className="inline-flex items-center gap-1 text-[9px] text-sky-600 dark:text-sky-400 font-medium">
-                              <Loader2 size={8} className="animate-spin shrink-0 text-sky-500" />
-                              <span>{s.hostStatusChecking || '探测中...'}</span>
-                            </span>
-                          ) : (
-                            <span className="truncate">
-                              {!idleHost ? missingHostStatus : !isInstalled ? s.hostStatusNotInstalled : isRunning ? `${s.hostStatusRunning || '运行中'} · 官方直连` : '待命就绪'}
-                            </span>
-                          )}
-                          {hasUpdate && latestVersion && !isIdleChecking && (
-                            <a
-                              href={updateUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded text-[8.5px] font-mono font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
-                              title={`发现官方新版本 v${latestVersion.replace(/^v/, '')}，点击前往官网查看或更新 ↗`}
-                            >
-                              <span>↑ v{latestVersion.replace(/^v/, '')}</span>
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="shrink-0 flex items-center gap-1">
-                      {isInstalled ? (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => onToggleProxy(idleKey, false)}
-                          className={`inline-flex items-center justify-center gap-1 h-5 min-w-[46px] px-2 rounded text-[9.5px] font-semibold transition-colors shadow-xs ${
-                            operatingHost === idleKey
-                              ? 'bg-[var(--md-sys-color-primary)]/80 text-white cursor-wait'
-                              : 'bg-[var(--md-sys-color-primary)] text-white hover:brightness-110 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
-                          }`}
-                          title="接入本地代理"
-                        >
-                          {operatingHost === idleKey ? (
-                            <RotateCw size={9} className="animate-spin shrink-0" />
-                          ) : (
-                            <Link size={9} className="shrink-0" />
-                          )}
-                          <span>接入</span>
-                        </button>
-                      ) : idleHost && !isIdleChecking ? (
-                        <a
-                          href={idleKey === 'cli' ? idleMeta.officialUrl : idleMeta.downloadUrl}
-                          title={idleKey === 'cli' ? s.hostCliInstallManualHint : undefined}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 h-5 px-2 rounded text-[9.5px] font-medium bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 transition-all cursor-pointer"
-                        >
-                          <Download size={9} />
-                          <span>{idleKey === 'cli' ? s.hostCliInstallManual : '下载 ↗'}</span>
-                        </a>
-                      ) : isIdleChecking ? (
-                        <div className="h-5 w-10 rounded bg-slate-100 dark:bg-slate-800/60 border border-slate-200/40 dark:border-slate-700/40 animate-pulse flex items-center justify-center">
-                          <span className="w-4 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700" />
-                        </div>
-                      ) : null}
-                      <HostCompactControls
-                        hostKey={idleKey}
-                        isInstalled={isInstalled}
-                        isRunning={isRunning}
-                        isBusy={isBusy}
-                        onControlHost={onControlHost}
-                        onConfigurePath={onConfigurePath}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
+              {idleKeys.map((idleKey) => (
+                <HostIdleRow
+                  key={idleKey}
+                  hostKey={idleKey}
+                  host={hostMap[idleKey]}
+                  missingHostStatus={missingHostStatus}
+                  isDark={isDark}
+                  operatingHost={operatingHost}
+                  isBusy={isBusy}
+                  compact={true}
+                  onToggleProxy={onToggleProxy}
+                  onControlHost={onControlHost}
+                  onConfigurePath={onConfigurePath}
+                />
+              ))}
             </div>
           </div>
         </div>
       )}
+    </div>
+  );
+};
+
+interface HostIdleRowProps {
+  hostKey: HostKey;
+  host?: HostDetailedStatus;
+  missingHostStatus: string;
+  isDark: boolean;
+  operatingHost?: string | null;
+  isBusy: boolean;
+  compact?: boolean;
+  onToggleProxy: HostChannelColumnProps['onToggleProxy'];
+  onControlHost: HostChannelColumnProps['onControlHost'];
+  onConfigurePath?: HostChannelColumnProps['onConfigurePath'];
+}
+
+const HostIdleRow: React.FC<HostIdleRowProps> = ({
+  hostKey,
+  host,
+  missingHostStatus,
+  isDark,
+  operatingHost,
+  isBusy,
+  compact = false,
+  onToggleProxy,
+  onControlHost,
+  onConfigurePath,
+}) => {
+  const { s } = useTranslation();
+  const meta = getHostMeta(hostKey, s);
+  const isInstalled = host?.is_installed ?? false;
+  const isRunning = host?.is_running ?? false;
+  const brand = hostBrandColor(hostKey, isDark);
+  const version = host?.version;
+  const hasUpdate = Boolean(host?.has_update);
+  const latestVersion = host?.latest_version;
+  const updateUrl = host?.version_update_url || meta.officialUrl;
+  const isChecking = !host && missingHostStatus === s.hostStatusChecking;
+
+  return (
+    <div
+      className={`flex w-full min-w-0 flex-col gap-1.5 rounded-lg border transition-colors ${
+        compact
+          ? 'px-2 py-1.5 border-slate-200/50 dark:border-slate-700/50 bg-white/70 dark:bg-slate-800/70 hover:bg-white dark:hover:bg-slate-800'
+          : 'px-2.5 py-2 border-slate-200/60 dark:border-slate-800/80 bg-white/80 dark:bg-slate-800/60 hover:border-slate-300 dark:hover:border-slate-700'
+      }`}
+    >
+      {/* 上行：图标 + 完整宿主名称 + 版本 + 可选更新角标，避免与右侧按钮争抢横向空间 */}
+      <div className="flex items-center gap-2 min-w-0">
+        <span
+          className={`${compact ? 'w-5 h-5' : 'w-6 h-6'} rounded-md border flex items-center justify-center shrink-0 ${
+            !isInstalled && host ? 'opacity-70' : ''
+          }`}
+          style={{
+            backgroundColor: isDark ? `${brand}22` : `${brand}12`,
+            borderColor: `${brand}44`,
+          }}
+        >
+          <img
+            src={HOST_ICON_SRC[hostKey]}
+            alt=""
+            className={compact ? 'w-3 h-3' : 'w-3.5 h-3.5'}
+            style={{ filter: isDark && hostKey !== 'extension' ? 'brightness(0) invert(1)' : undefined }}
+          />
+        </span>
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+          <span
+            className={`font-semibold text-slate-700 dark:text-slate-200 leading-tight min-w-0 truncate ${
+              compact ? 'text-[11px]' : 'text-[11.5px]'
+            }`}
+            title={meta.title}
+          >
+            {meta.title}
+          </span>
+          {version && (
+            <span className="font-mono text-[9.5px] text-slate-500 dark:text-slate-400 shrink-0 whitespace-nowrap font-normal">
+              {version.startsWith('v') ? version : `v${version}`}
+            </span>
+          )}
+        </div>
+        {hasUpdate && latestVersion && !isChecking && (
+          <a
+            href={updateUrl}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex items-center gap-0.5 px-1.5 py-px rounded text-[8.5px] font-mono font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
+            title={`发现官方新版本 v${latestVersion.replace(/^v/, '')}，点击前往官网查看或更新 ↗`}
+          >
+            <span>↑ v{latestVersion.replace(/^v/, '')}</span>
+          </a>
+        )}
+      </div>
+
+      {/* 下行：与名称左对齐的状态描述 + 右对齐的操作组（主 CTA 靠最右对齐） */}
+      <div className={`flex items-center justify-between gap-2 min-w-0 ${compact ? 'pl-7' : 'pl-8'}`}>
+        <div className="text-[10px] text-slate-400 dark:text-slate-500 flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+          {isChecking ? (
+            <span className="inline-flex items-center gap-1 text-sky-600 dark:text-sky-400 font-medium whitespace-nowrap">
+              <Loader2 size={9} className="animate-spin shrink-0 text-sky-500" />
+              <span>{s.hostStatusChecking || '探测中...'}</span>
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 min-w-0">
+              {host && (
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    !isInstalled
+                      ? 'border border-slate-300 dark:border-slate-600'
+                      : isRunning
+                        ? 'bg-emerald-500'
+                        : 'bg-slate-300 dark:bg-slate-600'
+                  }`}
+                />
+              )}
+              <span className={`truncate ${isRunning ? 'text-slate-500 dark:text-slate-400' : ''}`}>
+                {!host
+                  ? missingHostStatus
+                  : !isInstalled
+                    ? s.hostStatusNotInstalled
+                    : isRunning
+                      ? `${s.hostStatusRunning || '运行中'} · 官方直连`
+                      : '待命就绪'}
+              </span>
+            </span>
+          )}
+        </div>
+
+        <div className="shrink-0 flex items-center gap-1">
+          <HostCompactControls
+            hostKey={hostKey}
+            isInstalled={isInstalled}
+            isRunning={isRunning}
+            isBusy={isBusy}
+            onControlHost={onControlHost}
+            onConfigurePath={onConfigurePath}
+          />
+          {isInstalled ? (
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => onToggleProxy(hostKey, false)}
+              className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md font-semibold transition-colors shadow-xs ${
+                compact ? 'h-5 min-w-[46px] px-2 text-[9.5px]' : 'h-6 min-w-[52px] px-2 text-[10px]'
+              } ${
+                operatingHost === hostKey
+                  ? 'bg-[var(--md-sys-color-primary)]/80 text-white cursor-wait'
+                  : 'bg-[var(--md-sys-color-primary)] text-white hover:brightness-110 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
+              }`}
+              title="接入本地代理"
+            >
+              {operatingHost === hostKey ? (
+                <RotateCw size={compact ? 9 : 10} className="animate-spin shrink-0" />
+              ) : (
+                <Link size={compact ? 9 : 10} className="shrink-0" />
+              )}
+              <span>接入</span>
+            </button>
+          ) : host && !isChecking ? (
+            <a
+              href={hostKey === 'cli' ? meta.officialUrl : meta.downloadUrl}
+              title={hostKey === 'cli' ? s.hostCliInstallManualHint : undefined}
+              target="_blank"
+              rel="noreferrer"
+              className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md font-medium bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600 transition-all cursor-pointer ${
+                compact ? 'h-5 px-2 text-[9.5px]' : 'h-6 px-2 text-[10px]'
+              }`}
+            >
+              <Download size={compact ? 9 : 10} />
+              <span>{hostKey === 'cli' ? s.hostCliInstallManual : '下载 ↗'}</span>
+            </a>
+          ) : isChecking ? (
+            <div
+              className={`${
+                compact ? 'h-5 w-10' : 'h-6 w-11'
+              } rounded-md bg-slate-100 dark:bg-slate-800/60 border border-slate-200/40 dark:border-slate-700/40 animate-pulse flex items-center justify-center`}
+            >
+              <span className="w-5 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700" />
+            </div>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 };
