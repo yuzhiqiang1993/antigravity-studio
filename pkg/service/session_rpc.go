@@ -590,7 +590,7 @@ func (s *StudioService) sessionMutationRoots(sessionID string) ([]sessionRoot, e
 	if !session.IsValidSessionID(sessionID) {
 		return nil, fmt.Errorf("无效会话 ID: %q", sessionID)
 	}
-	candidates := s.collectSessionCandidatesWithReferences(s.collectSessionReferences())
+	candidates := s.collectSessionCandidates()
 	subagents := s.sessionCandidateSubagents(candidates)
 	if subagents[sessionID] {
 		return nil, fmt.Errorf("会话 %s 无可确定的列表目标", sessionID)
