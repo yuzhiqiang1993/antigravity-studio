@@ -522,6 +522,9 @@ func ConvertStreamWithStart(
 			}
 			writeFrames(encoder.Encode(chunk))
 			if downstreamWriteErr != nil {
+				if closer, ok := body.(io.Closer); ok {
+					_ = closer.Close()
+				}
 				return metrics, &conversionFailure{source: "DOWNSTREAM_TRANSPORT", err: downstreamWriteErr}
 			}
 			if errored, ok := encoder.(interface{ Failure() error }); ok && chunk.Kind != NeutralChunkError && errored.Failure() != nil {
@@ -545,6 +548,9 @@ func ConvertStreamWithStart(
 	if completed {
 		writeFrames(encoder.Finish())
 		if downstreamWriteErr != nil {
+			if closer, ok := body.(io.Closer); ok {
+				_ = closer.Close()
+			}
 			return metrics, &conversionFailure{source: "DOWNSTREAM_TRANSPORT", err: downstreamWriteErr}
 		}
 		if errored, ok := encoder.(interface{ Failure() error }); ok && errored.Failure() != nil {

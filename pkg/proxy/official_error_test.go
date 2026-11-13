@@ -209,3 +209,79 @@ func TestOfficialErrorCaptureReadFailure(t *testing.T) {
 		t.Fatalf("error=%v message=%q", err, capture.message())
 	}
 }
+
+type trackingReadCloser struct {
+	readFn func([]byte) (int, error)
+	closed bool
+}
+
+func (r *trackingReadCloser) Read(p []byte) (int, error) {
+	return r.readFn(p)
+}
+
+func (r *trackingReadCloser) Close() error {
+	r.closed = true
+	return nil
+}
+
+type failingResponseWriter struct {
+	header http.Header
+}
+
+func (w *failingResponseWriter) Header() http.Header {
+	if w.header == nil {
+		w.header = make(http.Header)
+	}
+	return w.header
+}
+
+func (w *failingResponseWriter) WriteHeader(int) {}
+
+func (w *failingResponseWriter) Write([]byte) (int, error) {
+	return 0, errors.New("downstream broken pipe")
+}
+
+func TestStreamSSEThroughCloseDelegationAndEOFTail(t *testing.T) {
+	rc := &trackingReadCloser{
+		readFn: func(p []byte) (int, error) {
+			return copy(p, "data: {\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"text\":\"ok\"}]}}]}\n\n"), io.EOF
+		},
+	}
+	capture := &officialErrorCapture{reader: rc}
+	transport := &responseTransportReader{Reader: capture}
+
+	w := httptest.NewRecorder()
+	metrics, err := StreamSSEThroughWithStart(w, transport, time.Now(), nil)
+	if err != nil || metrics == nil || !strings.Contains(w.Body.String(), `"ok"`) || metrics.OutputText != "ok" {
+		t.Fatalf("unexpected result on single-read EOF tail: err=%v body=%q metrics=%+v", err, w.Body.String(), metrics)
+	}
+
+	rcFail := &trackingReadCloser{
+		readFn: func(p []byte) (int, error) {
+			return copy(p, "data: {\"candidates\":[]}\n\n"), nil
+		},
+	}
+	captureFail := &officialErrorCapture{reader: rcFail}
+	transportFail := &responseTransportReader{Reader: captureFail}
+	_, err = StreamSSEThroughWithStart(&failingResponseWriter{}, transportFail, time.Now(), nil)
+	if err == nil || !rcFail.closed {
+		t.Fatalf("err=%v closed=%v; want downstream error and underlying Close() called", err, rcFail.closed)
+	}
+}
+
+func TestPrependResponseBodyPreservesCloser(t *testing.T) {
+	rc := &trackingReadCloser{
+		readFn: func(p []byte) (int, error) {
+			return copy(p, "tail"), io.EOF
+		},
+	}
+	resp := &http.Response{Body: rc}
+	prependResponseBody(resp, []byte("head-"))
+	all, err := io.ReadAll(resp.Body)
+	if err != nil || string(all) != "head-tail" {
+		t.Fatalf("read=%q err=%v; want head-tail", string(all), err)
+	}
+	if err := resp.Body.Close(); err != nil || !rc.closed {
+		t.Fatalf("close err=%v closed=%v; want underlying Close() called", err, rc.closed)
+	}
+}

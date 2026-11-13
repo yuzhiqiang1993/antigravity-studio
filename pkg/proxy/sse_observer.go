@@ -694,14 +694,23 @@ func StreamSSEThroughWithContext(
 		buf := *bufPtr
 		for {
 			n, err := r.Read(buf)
+			if err != nil {
+				// 归还 bufPtr 前退出：若携带尾片则独立拷贝，避免主循环读写已归还池中的缓冲区产生数据竞争。
+				var tail []byte
+				if n > 0 {
+					tail = append([]byte(nil), buf[:n]...)
+				}
+				select {
+				case readCh <- rawReadResult{chunk: tail, err: err}:
+				case <-stopRead:
+				}
+				return
+			}
 			// 零拷贝交付：读协程在收到 nextRead 前不会复用 buf，消费方（FeedBytes 内部拷贝、
 			// io.Writer 不得保留 p）用完 chunk 后才发 nextRead，退出时也不再访问 chunk。
 			select {
-			case readCh <- rawReadResult{chunk: buf[:n], err: err}:
+			case readCh <- rawReadResult{chunk: buf[:n], err: nil}:
 			case <-stopRead:
-				return
-			}
-			if err != nil {
 				return
 			}
 			select {
@@ -717,6 +726,7 @@ func StreamSSEThroughWithContext(
 	defer keepAliveTimer.Stop()
 
 	var streamErr error
+readLoop:
 	for {
 		var res rawReadResult
 		var ok bool
@@ -738,7 +748,7 @@ func StreamSSEThroughWithContext(
 				if closer, ok := r.(io.Closer); ok {
 					_ = closer.Close()
 				}
-				break
+				break readLoop
 			}
 			if flusher != nil {
 				flusher.Flush()
@@ -757,7 +767,7 @@ func StreamSSEThroughWithContext(
 				if closer, ok := r.(io.Closer); ok {
 					_ = closer.Close()
 				}
-				break
+				break readLoop
 			}
 			if flusher != nil {
 				flusher.Flush()

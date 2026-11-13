@@ -37,6 +37,13 @@ func (c *officialErrorCapture) Read(p []byte) (int, error) {
 	return n, err
 }
 
+func (c *officialErrorCapture) Close() error {
+	if closer, ok := c.reader.(io.Closer); ok {
+		return closer.Close()
+	}
+	return nil
+}
+
 func (c *officialErrorCapture) message() string {
 	if !c.complete || c.overflow || !utf8.Valid(c.body) {
 		return ""
