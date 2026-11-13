@@ -488,6 +488,15 @@ func (m *HostManager) DetectHostContext(ctx context.Context, hostType model.Host
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
+
+	if err := m.detectMu.LockContext(ctx); err != nil {
+		return model.HostDetailedStatus{}, err
+	}
+	defer m.detectMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return model.HostDetailedStatus{}, err
+	}
+
 	scan, scanErr := m.scanHostsContext(ctx)
 	if scanErr != nil {
 		// 与 DetectAll 口径一致：进程表不可用只降级运行态，仍返回安装态结论。

@@ -312,19 +312,24 @@ func (s *StudioService) ControlHostProcess(hostType string, action string) (*mod
 		host.DefaultProcessManager.SetCustomPaths(s.configStore.Get().CustomHostPaths)
 	}
 	res, err := host.DefaultProcessManager.ControlHostProcessContext(s.operationContext(), model.HostType(hostType), action)
-	if err == nil && s.eventBus != nil {
-		port := s.proxyServer.GetActualPort()
-		status := s.hostManager.DetectHost(model.HostType(hostType), port)
-		s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
-			HostType:         status.Type,
-			Name:             status.Name,
-			IsInstalled:      status.IsInstalled,
-			InstallPath:      status.InstallPath,
-			Version:          status.Version,
-			IsRunning:        status.IsRunning,
-			IntegrationState: string(status.IntegrationState),
-			Port:             port,
-		})
+	if err == nil {
+		if s.hostManager != nil {
+			s.hostManager.InvalidateDetectCache()
+		}
+		if s.eventBus != nil && s.hostManager != nil {
+			port := s.proxyServer.GetActualPort()
+			status := s.hostManager.DetectHost(model.HostType(hostType), port)
+			s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
+				HostType:         status.Type,
+				Name:             status.Name,
+				IsInstalled:      status.IsInstalled,
+				InstallPath:      status.InstallPath,
+				Version:          status.Version,
+				IsRunning:        status.IsRunning,
+				IntegrationState: string(status.IntegrationState),
+				Port:             port,
+			})
+		}
 	}
 	return res, err
 }
