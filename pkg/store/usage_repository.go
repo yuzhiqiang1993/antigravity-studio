@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -529,7 +530,7 @@ func (r *UsageRepository) loadActivityEntries(start, end int64, host []ParsedEnt
 	}
 	// Both reads must see the same log snapshot, including when a writer replaces
 	// a record between the range read and the related-response lookup.
-	tx, err := db.Begin()
+	tx, err := db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("begin usage log snapshot: %w", err)
 	}
@@ -601,6 +602,7 @@ func (r *UsageRepository) loadActivityEntries(start, end int64, host []ParsedEnt
 func readUsageActivityRows(rows *sql.Rows, related map[usageRespKey]bool) ([]ParsedEntry, error) {
 	defer rows.Close()
 	var entries []ParsedEntry
+	identityCache := make(map[string]model.ActivityModelIdentity)
 	for rows.Next() {
 		var entry ParsedEntry
 		var identityJSON, metadataJSON string
@@ -635,8 +637,16 @@ func readUsageActivityRows(rows *sql.Rows, related map[usageRespKey]bool) ([]Par
 		}
 		entry.UsageIncomplete = metadata.UsageSemanticsVersion != 1 || !metadata.UsageComplete || !input.Valid || !output.Valid
 		var identity model.ActivityModelIdentity
-		if identityJSON != "" && json.Unmarshal([]byte(identityJSON), &identity) != nil {
-			entry.IdentityUncertain = true
+		if identityJSON != "" {
+			if cached, ok := identityCache[identityJSON]; ok {
+				identity = cached
+			} else {
+				if json.Unmarshal([]byte(identityJSON), &identity) != nil {
+					entry.IdentityUncertain = true
+				} else {
+					identityCache[identityJSON] = identity
+				}
+			}
 		}
 		entry.RawDisplayName = firstUsageString(identity.DisplayName)
 		actual := firstUsageString(identity.ResponseModelID, identity.ProviderModelID, identity.RuntimeModelID, identity.CatalogModelID, &entry.RawModelID)
