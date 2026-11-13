@@ -61,13 +61,26 @@ func (r *selectorRegistry) ClearAll() {
 	}
 }
 
-func (r *selectorRegistry) ClearExcept(active model.AccountSelectionStrategy) {
+func (r *selectorRegistry) ClearExcept(active model.AccountSelectionStrategy, keepExtras ...model.AccountSelectionStrategy) {
 	if r == nil {
 		return
 	}
+	keep := map[model.AccountSelectionStrategy]bool{active: true}
+	if active == model.StrategyRoundRobin {
+		keep[model.StrategyStickySession] = true
+	}
+	for _, extra := range keepExtras {
+		if extra == "" {
+			continue
+		}
+		keep[extra] = true
+		if extra == model.StrategyRoundRobin {
+			keep[model.StrategyStickySession] = true
+		}
+	}
 	for _, selector := range r.ordered {
 		// RR uses sticky bindings for parent/subagent affinity even though its main requests rotate.
-		if selector.Strategy() == active || (active == model.StrategyRoundRobin && selector.Strategy() == model.StrategyStickySession) {
+		if keep[selector.Strategy()] {
 			continue
 		}
 		if state, ok := selector.(selectorStateCleaner); ok {

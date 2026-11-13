@@ -175,6 +175,14 @@ func (s *StudioService) ShowWindow() {
 	ApplyGCProfile(false)
 }
 
+// OpenRelayConfigDialog 呼出主窗口并引导打开调度配置弹窗（可选目标标识，如 "model_dispatch"）。
+func (s *StudioService) OpenRelayConfigDialog(targetMode string) {
+	s.ShowWindow()
+	if s.eventBus != nil {
+		s.eventBus.EmitOpenRelayConfigDialog(targetMode)
+	}
+}
+
 // HideWindow 最小化/隐藏主窗口至系统托盘，并执行内存修剪
 func (s *StudioService) HideWindow() {
 	mainHooksMu.RLock()
@@ -281,8 +289,8 @@ func (s *StudioService) GetRuntimePerformanceSnapshot() model.RuntimePerformance
 func (s *StudioService) GetConfig() model.AppConfig {
 	cfg := s.configStore.Get()
 	if s.accountStore != nil {
-		cfg.AccountPoolRelayConfig.ExcludedAccountIDs = model.NormalizeRelayExcludedAccountIDs(
-			cfg.AccountPoolRelayConfig.ExcludedAccountIDs, s.accountStore.GetAccounts(),
+		cfg.AccountPoolRelayConfig = model.NormalizeRelayConfigWithAccounts(
+			cfg.AccountPoolRelayConfig, s.accountStore.GetAccounts(),
 		)
 	}
 	return cfg
@@ -313,7 +321,7 @@ func (s *StudioService) updateConfigWithAccounts(mutator func(*model.AppConfig, 
 		if err != nil {
 			return err
 		}
-		relay.ExcludedAccountIDs = model.NormalizeRelayExcludedAccountIDs(relay.ExcludedAccountIDs, accounts)
+		relay = model.NormalizeRelayConfigWithAccounts(relay, accounts)
 		cfg.AccountPoolRelayConfig = relay
 		return nil
 	}); err != nil {
@@ -345,6 +353,7 @@ var ErrConfigConflict = errors.New("configuration changed; reload before saving"
 var ErrRelayRequiresMultipleAccounts = errors.New("账号池至少需要 2 个账号才能开启账号调度，请先新增账号")
 var ErrRelayPoolEmpty = errors.New("账号池中暂无可用账号，请至少保留有效账号或新增账号后再开启调度")
 var ErrRelayHostOnlyPool = errors.New("账号池中只有当前宿主自己的账号，请再保留或新增至少 1 个其他账号后再开启调度")
+var ErrModelDispatchRequiresRules = errors.New("开启「模型优先账号」前，请至少为 1 个模型配置优先账号")
 var errRelayGuardNoChange = errors.New("relay guard no change")
 
 func (s *StudioService) resolveCurrentHostAccountIDs(accounts []model.AccountInfo) map[string]bool {
@@ -435,10 +444,21 @@ func (s *StudioService) evaluateRelayPoolStatus(
 }
 
 func (s *StudioService) validateRelayConfigWithAccounts(accounts []model.AccountInfo, relay model.AccountPoolRelayConfig) error {
-	if !relay.Enabled || s.accountStore == nil {
+	normalized, err := model.NormalizeAccountPoolRelayConfig(relay)
+	if err != nil {
+		return err
+	}
+	normalized = model.NormalizeRelayConfigWithAccounts(normalized, accounts)
+	if !normalized.Enabled {
 		return nil
 	}
-	status := s.evaluateRelayPoolStatus(accounts, s.accountStore.GetQuotas(), relay)
+	if normalized.ModelDispatchEnabled && !normalized.HasModelDispatchRules() {
+		return ErrModelDispatchRequiresRules
+	}
+	if s.accountStore == nil {
+		return nil
+	}
+	status := s.evaluateRelayPoolStatus(accounts, s.accountStore.GetQuotas(), normalized)
 	switch status.DisableReason {
 	case relayDisableReasonNoAccounts, relayDisableReasonSingleAccount:
 		return ErrRelayRequiresMultipleAccounts
@@ -677,10 +697,16 @@ func (s *StudioService) enforceRelayAccountCountGuard() {
 			return errRelayGuardNoChange
 		}
 		status := s.evaluateRelayPoolStatus(accounts, s.accountStore.GetQuotas(), cfg.AccountPoolRelayConfig)
-		if status.DisableReason == "" {
+		emptyModelDispatch := cfg.AccountPoolRelayConfig.ModelDispatchEnabled && !cfg.AccountPoolRelayConfig.HasModelDispatchRules()
+		if status.DisableReason == "" && !emptyModelDispatch {
 			return errRelayGuardNoChange
 		}
-		cfg.AccountPoolRelayConfig.Enabled = false
+		if status.DisableReason != "" {
+			cfg.AccountPoolRelayConfig.Enabled = false
+		}
+		if emptyModelDispatch {
+			cfg.AccountPoolRelayConfig.ModelDispatchEnabled = false
+		}
 		disabledByGuard = true
 		return nil
 	}); err != nil && !errors.Is(err, errRelayGuardNoChange) {

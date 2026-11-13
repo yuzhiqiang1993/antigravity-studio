@@ -42,10 +42,11 @@ type officialPipeline struct {
 	account         *model.AccountInfo
 	accountID       string
 	accountEmail    string
-	isRelayed       bool
-	routingStrategy model.AccountSelectionStrategy
-	requestStrategy model.AccountSelectionStrategy
-	decisionReason  string
+	isRelayed            bool
+	routingStrategy      model.AccountSelectionStrategy
+	requestStrategy      model.AccountSelectionStrategy
+	requestModelDispatch bool
+	decisionReason       string
 	strictPoolReq   bool
 	attribution     model.SessionAttribution
 	reservation     *model.RelayReservation
@@ -223,9 +224,13 @@ func (p *officialPipeline) selectInitialAccount() bool {
 		p.relayCfg = p.requestCfg.AccountPoolRelayConfig
 	}
 	p.requestStrategy = p.relayCfg.Strategy
+	if p.requestStrategy == model.StrategyModelDispatch {
+		p.requestStrategy = p.relayCfg.EffectiveModelDispatchFallbackStrategy()
+	}
 	if !p.relayDisabled && p.requestStrategy == "" && s.accountPool != nil {
 		p.requestStrategy = s.accountPool.GetStrategy()
 	}
+	p.requestModelDispatch = p.relayCfg.IsModelDispatchActive() || (p.relayCfg.Enabled && p.relayCfg.Strategy == model.StrategyModelDispatch)
 	p.relayEnabled = s.accountPool != nil && s.accountStore != nil && p.relayCfg.Enabled && len(s.accountStore.GetAccounts()) >= 2
 
 	if p.isAiChat {
@@ -378,6 +383,8 @@ func formatPreflightErrorMessage(reason, familyName, modelID string, threshold i
 		return fmt.Sprintf("账号池中针对 %s 的账号当前均处于 429 限流冷却中，已停止重试。若页面仍显示有余量，可刷新额度确认是否已耗尽。", familyName)
 	case model.PreflightNoAccountReasonAllBelowThreshold:
 		return fmt.Sprintf("账号池中针对 %s 的账号额度均低于设定门槛（当前 %d%%），已停止重试。", familyName, threshold)
+	case model.PreflightNoAccountReasonPolicyRestricted:
+		return fmt.Sprintf("当前启用了「模型优先账号」且关闭了不可用时借用其他账号，模型 %s 的优先账号均不可用，已停止重试。", modelID)
 	default:
 		return fmt.Sprintf("账号池中没有符合 %s 调度条件的账号，已停止重试。若页面仍显示有余量，请刷新额度后再试。", familyName)
 	}
@@ -454,7 +461,8 @@ func (p *officialPipeline) initUpstreamState() {
 	}
 	p.finalAccount = p.account
 	p.finalRelayed = p.isRelayed
-	p.strictPoolReq = p.isAiChat && p.relayEnabled && (p.requestStrategy == model.StrategyFailoverRelay || p.requestStrategy == model.StrategyResetFirst)
+	effectiveStrategy := p.requestStrategy
+	p.strictPoolReq = p.isAiChat && p.relayEnabled && (effectiveStrategy == model.StrategyFailoverRelay || effectiveStrategy == model.StrategyResetFirst)
 	if p.isAiChat {
 		p.thoughtScopeKey = "official:" + p.modelID
 		p.bodyBytes, _ = s.thoughtSignatures.PrepareRequest(p.sess.SessionID, p.thoughtScopeKey, p.bodyBytes)
@@ -479,7 +487,12 @@ func (p *officialPipeline) relayModeActive() bool {
 	}
 	if s.configStore != nil {
 		cfg := s.configStore.Get().AccountPoolRelayConfig
-		if !cfg.Enabled || (cfg.Strategy != "" && cfg.Strategy != p.requestStrategy) {
+		activeStrategy := cfg.Strategy
+		if activeStrategy == model.StrategyModelDispatch {
+			activeStrategy = cfg.EffectiveModelDispatchFallbackStrategy()
+		}
+		activeDispatch := cfg.IsModelDispatchActive() || (cfg.Enabled && cfg.Strategy == model.StrategyModelDispatch)
+		if !cfg.Enabled || (activeStrategy != "" && activeStrategy != p.requestStrategy) || activeDispatch != p.requestModelDispatch {
 			return false
 		}
 	}

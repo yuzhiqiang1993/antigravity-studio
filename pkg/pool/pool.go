@@ -34,6 +34,9 @@ func WithQuotaStore(qs store.QuotaStore) Option {
 
 func WithStrategy(strategy model.AccountSelectionStrategy) Option {
 	return func(p *AccountPool) {
+		if strategy == model.StrategyModelDispatch {
+			strategy = model.StrategyFailoverRelay
+		}
 		p.currentStrategy = strategy
 	}
 }
@@ -78,6 +81,7 @@ type AccountPool struct {
 	activeHostIDsProvider func() []string
 	currentStrategy       model.AccountSelectionStrategy
 	bindingStrategy       model.AccountSelectionStrategy
+	bindingModelDispatch  bool
 }
 
 // NewAccountPool 创建并初始化统一账号池实例
@@ -136,12 +140,19 @@ func (p *AccountPool) SetConfigStore(cs *store.ConfigStore) {
 func (p *AccountPool) SetStrategy(strategy model.AccountSelectionStrategy) {
 	p.selectorMu.Lock()
 	p.mu.Lock()
+	modelDispatch := false
 	if p.configStore != nil {
-		strategy = p.configStore.GetRelayConfig().Strategy
+		relayCfg := p.configStore.GetRelayConfig()
+		modelDispatch = isModelDispatchEnabled(relayCfg)
+		strategy = effectivePoolStrategy(relayCfg, strategy)
+	} else if strategy == model.StrategyModelDispatch {
+		modelDispatch = true
+		strategy = model.StrategyFailoverRelay
 	}
-	changed := p.currentStrategy != strategy || p.bindingStrategy != strategy
+	changed := p.currentStrategy != strategy || p.bindingStrategy != strategy || p.bindingModelDispatch != modelDispatch
 	p.currentStrategy = strategy
 	p.bindingStrategy = strategy
+	p.bindingModelDispatch = modelDispatch
 	p.mu.Unlock()
 
 	if changed {
@@ -157,15 +168,20 @@ func (p *AccountPool) SetStrategy(strategy model.AccountSelectionStrategy) {
 // syncBindingStrategy 在每次选号前同步当前生效策略；
 // 若策略与上次绑定时不同（例如配置文件被外部修改），清空旧策略的绑定。调用方须持有 selectorMu。
 func (p *AccountPool) syncBindingStrategy(strategy model.AccountSelectionStrategy) {
+	p.syncBindingStrategyForDispatch(strategy, false)
+}
+
+func (p *AccountPool) syncBindingStrategyForDispatch(strategy model.AccountSelectionStrategy, modelDispatch bool) {
 	p.mu.Lock()
 	// A request may observe a committed config before its delayed SetStrategy callback.
 	// Publish both runtime views together so that callback cannot clear the new bindings again.
 	p.currentStrategy = strategy
-	if p.bindingStrategy == strategy {
+	if p.bindingStrategy == strategy && p.bindingModelDispatch == modelDispatch {
 		p.mu.Unlock()
 		return
 	}
 	p.bindingStrategy = strategy
+	p.bindingModelDispatch = modelDispatch
 	p.mu.Unlock()
 
 	p.selectors.ClearAll()
@@ -336,8 +352,7 @@ func (p *AccountPool) getRelayConfig() model.AccountPoolRelayConfig {
 
 func (p *AccountPool) getRelayConfigForAccounts(accounts []model.AccountInfo) model.AccountPoolRelayConfig {
 	cfg := p.getRelayConfig()
-	cfg.ExcludedAccountIDs = model.NormalizeRelayExcludedAccountIDs(cfg.ExcludedAccountIDs, accounts)
-	return cfg
+	return model.NormalizeRelayConfigWithAccounts(cfg, accounts)
 }
 
 func (p *AccountPool) getQuotas() map[string]model.AccountQuotaSnapshot {
@@ -479,15 +494,16 @@ func (p *AccountPool) SelectAccountWithContext(
 	routingID := pipe.routingID
 	family := pipe.family
 	minPercent := pipe.minPercent
-	activeStrategy := pipe.activeStrategy
+	selectorStrategy := pipe.selectorStrategy()
 	candidates := pipe.candidates
 
 	// 仅 STICKY_SESSION 对主会话复用绑定；ROUND_ROBIN 仅子代理跟随父会话，
 	// 主会话必须每次参与 SWRR，绝不能被粘性绑定劫持（对齐 CMP）。
-	useStickyAffinity := activeStrategy == model.StrategyStickySession
-	followParentForRoundRobin := activeStrategy == model.StrategyRoundRobin && isSubagent
+	useStickyAffinity := selectorStrategy == model.StrategyStickySession
+	followParentForRoundRobin := selectorStrategy == model.StrategyRoundRobin && isSubagent
 
 	// 2. 粘性会话复用检测（含子代理继承父绑定）
+	preserveSticky := false
 	bindings, _ := p.selectors.Get(model.StrategyStickySession).(selectorSessionBindings)
 	if bindings != nil && effectiveSessionID != "" && (useStickyAffinity || followParentForRoundRobin) {
 		lookupID := effectiveSessionID
@@ -500,17 +516,22 @@ func (p *AccountPool) SelectAccountWithContext(
 		}
 
 		if boundID, ok := bindings.GetBoundAccount(lookupID, family); ok {
+			matchedBound := false
 			for _, c := range candidates {
 				if c.ID == boundID {
+					matchedBound = true
 					reservation, admitted := p.circuitBreaker.AcquireLease(c.ID, family)
 					if admitted {
 						reason := "Reused sticky session binding"
 						if isInherited {
 							reason = "Inherited parent sticky session binding: " + lookupID
 						}
+						if pipe.dispatchActive {
+							reason = formatModelDispatchReason(reason, pipe.dispatchComment, selectorStrategy)
+						}
 						return &model.AccountSelectionDecision{
 							SelectedAccount: &c,
-							Strategy:        activeStrategy,
+							Strategy:        selectorStrategy,
 							IsRelayed:       IsRelayedAccount(&c, host),
 							Reason:          reason,
 							Reservation:     reservation,
@@ -519,29 +540,39 @@ func (p *AccountPool) SelectAccountWithContext(
 					break
 				}
 			}
+			if !matchedBound {
+				preserveSticky = p.isAccountStickyEligibleExceptModel(
+					boundID, allAccounts, quotas, dCtx, pipe.relayCfg, family, minPercent, strategyAllowsRelaxed(selectorStrategy),
+				)
+			}
 		}
 	}
 
 	// 3. 策略决策与 HALF_OPEN 单探针租约原子抢占
-	selector := p.activeSelector(activeStrategy)
+	selector := p.activeSelector(selectorStrategy)
 	p.setSelectorThreshold(model.StrategyStickySession, minPercent)
-	p.setSelectorThreshold(activeStrategy, minPercent)
+	p.setSelectorThreshold(selectorStrategy, minPercent)
 
 	var finalDecision *model.AccountSelectionDecision
 	for len(candidates) > 0 {
 		selectorCtx := dCtx
 		selectorCtx.ModelID = routingID
+		selectorCtx.PreserveStickyOnModelMismatch = preserveSticky
 		decision, err := selector.SelectAccount(ctx, candidates, quotas, selectorCtx)
 		if err != nil || decision == nil || decision.SelectedAccount == nil {
 			// 策略违反契约（返回错误或无决策）时不能静默取第一个候选冒充策略投票：
 			// 那会让策略实现的 bug 表现为「正常出号」，Strategy 字段却仍标注原策略，
 			// 日志与归因都会失真。这里记录后交回上层走 nil / 预检诊断路径。
-			log.Printf("[AccountPool] selector %s returned no decision (err=%v); aborting election", activeStrategy, err)
+			log.Printf("[AccountPool] selector %s returned no decision (err=%v); aborting election", selectorStrategy, err)
 			return nil, nil
 		}
 
 		chosenID := decision.SelectedAccount.ID
 		if p.reserveDecision(decision, family) {
+			decision.Strategy = selectorStrategy
+			if pipe.dispatchActive {
+				decision.Reason = formatModelDispatchReason(decision.Reason, pipe.dispatchComment, selectorStrategy)
+			}
 			finalDecision = decision
 			break
 		}
@@ -564,14 +595,21 @@ func (p *AccountPool) SelectAccountWithContext(
 }
 
 type selectionPipelineResult struct {
-	candidates     []model.AccountInfo
-	host           *model.AccountInfo
-	routingID      string
-	family         string
-	minPercent     int
-	activeStrategy model.AccountSelectionStrategy
-	decision       *model.AccountSelectionDecision
-	err            error
+	candidates      []model.AccountInfo
+	host            *model.AccountInfo
+	routingID       string
+	family          string
+	minPercent      int
+	activeStrategy  model.AccountSelectionStrategy
+	dispatchActive  bool
+	dispatchComment string
+	relayCfg        model.AccountPoolRelayConfig
+	decision        *model.AccountSelectionDecision
+	err             error
+}
+
+func (r selectionPipelineResult) selectorStrategy() model.AccountSelectionStrategy {
+	return r.activeStrategy
 }
 
 // prepareSelectionPipeline 统一收敛初次选号与故障重选的配置提取、策略同步、宿主推断、单账号保护及候选过滤样板。
@@ -592,7 +630,8 @@ func (p *AccountPool) prepareSelectionPipeline(
 		return selectionPipelineResult{decision: decision, err: err}
 	}
 	activeStrategy := p.activeStrategyForFallback(relayCfg)
-	p.syncBindingStrategy(activeStrategy)
+	dispatchActive := isModelDispatchEnabled(relayCfg)
+	p.syncBindingStrategyForDispatch(activeStrategy, dispatchActive)
 
 	host := ResolveHostAccount(allAccounts, *dCtx)
 	if host == nil && dCtx.HostAccountID == "" && strings.TrimSpace(dCtx.HostAccountEmail) == "" {
@@ -615,11 +654,21 @@ func (p *AccountPool) prepareSelectionPipeline(
 			if chosen == nil {
 				chosen = &allAccounts[0]
 			}
+			if dispatchActive && !isAuxiliaryOrInternalModel(*dCtx) {
+				if allowed, _ := singleAccountAllowedByModelPriority(*chosen, allAccounts, quotas, *dCtx, relayCfg); !allowed {
+					return selectionPipelineResult{err: ErrRoutingDenied}
+				}
+			}
+			reason := "Single account; scheduling admission enforced"
+			if dispatchActive {
+				_, comment := singleAccountAllowedByModelPriority(*chosen, allAccounts, quotas, *dCtx, relayCfg)
+				reason = formatModelDispatchReason(reason, comment, activeStrategy)
+			}
 			decision := &model.AccountSelectionDecision{
 				SelectedAccount: chosen,
 				Strategy:        activeStrategy,
 				IsRelayed:       false,
-				Reason:          "Single account; scheduling admission enforced",
+				Reason:          reason,
 			}
 			if accountFailed(chosen.ID, *dCtx) || !p.reserveDirectDecision(decision, dCtx.ModelID, quotas) {
 				return selectionPipelineResult{err: ErrRoutingDenied}
@@ -627,11 +676,21 @@ func (p *AccountPool) prepareSelectionPipeline(
 			return selectionPipelineResult{decision: decision}
 		}
 		if host != nil && !accountFailed(host.ID, *dCtx) {
+			if dispatchActive && !isAuxiliaryOrInternalModel(*dCtx) {
+				if allowed, _ := singleAccountAllowedByModelPriority(*host, allAccounts, quotas, *dCtx, relayCfg); !allowed {
+					return selectionPipelineResult{err: ErrRoutingDenied}
+				}
+			}
+			reason := "Single account; keep admitted host account"
+			if dispatchActive {
+				_, comment := singleAccountAllowedByModelPriority(*host, allAccounts, quotas, *dCtx, relayCfg)
+				reason = formatModelDispatchReason(reason, comment, activeStrategy)
+			}
 			decision := &model.AccountSelectionDecision{
 				SelectedAccount: host,
 				Strategy:        activeStrategy,
 				IsRelayed:       false,
-				Reason:          "Single account; keep admitted host account",
+				Reason:          reason,
 			}
 			if !p.reserveDirectDecision(decision, dCtx.ModelID, quotas) {
 				return selectionPipelineResult{err: ErrRoutingDenied}
@@ -639,6 +698,32 @@ func (p *AccountPool) prepareSelectionPipeline(
 			return selectionPipelineResult{decision: decision}
 		}
 		return selectionPipelineResult{}
+	}
+
+	if dispatchActive {
+		plan := p.prepareModelDispatchPipeline(allAccounts, quotas, *dCtx, relayCfg, activeStrategy, host, false)
+		if plan.usedRule && len(plan.candidates) == 0 && plan.fallback == nil && isAuxiliaryOrInternalModel(*dCtx) {
+			plan = p.prepareModelDispatchPipeline(allAccounts, quotas, *dCtx, relayCfg, activeStrategy, host, true)
+		}
+		if plan.fallback != nil {
+			plan.fallback.Strategy = activeStrategy
+			plan.fallback.Reason = formatModelDispatchReason(plan.fallback.Reason, plan.reasonComment, activeStrategy)
+			return selectionPipelineResult{decision: plan.fallback}
+		}
+		if len(plan.candidates) == 0 {
+			return selectionPipelineResult{}
+		}
+		return selectionPipelineResult{
+			candidates:      plan.candidates,
+			host:            host,
+			routingID:       plan.routingID,
+			family:          plan.family,
+			minPercent:      plan.minPercent,
+			activeStrategy:  activeStrategy,
+			dispatchActive:  true,
+			dispatchComment: plan.reasonComment,
+			relayCfg:        relayCfg,
+		}
 	}
 
 	routingID, valid := routingModelID(excludeFailedAccounts(allAccounts, *dCtx), quotas, dCtx.ModelID)
@@ -680,6 +765,7 @@ func (p *AccountPool) prepareSelectionPipeline(
 		family:         family,
 		minPercent:     minPercent,
 		activeStrategy: activeStrategy,
+		relayCfg:       relayCfg,
 	}
 }
 
@@ -737,14 +823,11 @@ func (p *AccountPool) SelectControlPlaneAccount(dCtx model.AccountDecisionContex
 
 	family := ResolveQuotaFamily(dCtx.ModelID)
 
-	strategy := cfg.Strategy
-	if strategy == "" {
-		strategy = p.GetStrategy()
-	}
-	p.syncBindingStrategy(strategy)
+	effectiveStrategy := effectivePoolStrategy(cfg, p.GetStrategy())
+	p.syncBindingStrategyForDispatch(effectiveStrategy, isModelDispatchEnabled(cfg))
 
 	// 控制面模型可能未指定，按当前策略优先，再按注册顺序尝试其它 serving 能力。
-	servingID := p.selectors.FindServingAccount(strategy, host.ID, family, "gemini", "claude", "default")
+	servingID := p.selectors.FindServingAccount(effectiveStrategy, host.ID, family, "gemini", "claude", "default")
 	if servingID != "" {
 		for i := range allAccounts {
 			if allAccounts[i].ID == servingID {
@@ -767,6 +850,18 @@ func (p *AccountPool) selectLastGaspFallback(
 	family string,
 	cfg model.AccountPoolRelayConfig,
 	dCtx model.AccountDecisionContext,
+) *model.AccountSelectionDecision {
+	return p.selectLastGaspFallbackSubset(host, allAccounts, quotas, family, cfg, dCtx, nil)
+}
+
+func (p *AccountPool) selectLastGaspFallbackSubset(
+	host *model.AccountInfo,
+	allAccounts []model.AccountInfo,
+	quotas map[string]model.AccountQuotaSnapshot,
+	family string,
+	cfg model.AccountPoolRelayConfig,
+	dCtx model.AccountDecisionContext,
+	subsetIDs map[string]bool,
 ) *model.AccountSelectionDecision {
 	// Exclude before any fallback candidate can acquire a half-open reservation.
 	allAccounts = excludeFailedAccounts(allAccounts, dCtx)
@@ -793,6 +888,9 @@ func (p *AccountPool) selectLastGaspFallback(
 		ExcludeActiveHosts: true,
 	}
 	usableSnapshot := func(acc model.AccountInfo, requireRefresh bool) (*model.AccountQuotaSnapshot, bool) {
+		if subsetIDs != nil && !subsetIDs[acc.ID] {
+			return nil, false
+		}
 		if accountFailed(acc.ID, dCtx) {
 			return nil, false
 		}
@@ -806,11 +904,13 @@ func (p *AccountPool) selectLastGaspFallback(
 		return res.Snapshot, HasFiveHourQuotaRemaining(res.Snapshot, quotaFamily, false)
 	}
 
+	activeStrategy := p.activeStrategyForFallback(cfg)
+
 	if host != nil {
 		if _, ok := usableSnapshot(*host, false); ok {
 			decision := &model.AccountSelectionDecision{
 				SelectedAccount: host,
-				Strategy:        p.activeStrategyForFallback(cfg),
+				Strategy:        activeStrategy,
 				IsRelayed:       false,
 				Reason:          "Last-gasp fallback to host account with remaining 5h quota",
 			}
@@ -865,7 +965,7 @@ func (p *AccountPool) selectLastGaspFallback(
 		cand := &fallbackCandidates[i].account
 		decision := &model.AccountSelectionDecision{
 			SelectedAccount: cand,
-			Strategy:        p.activeStrategyForFallback(cfg),
+			Strategy:        activeStrategy,
 			IsRelayed:       true,
 			Reason:          "Last-gasp fallback to backup with largest remaining 5h quota",
 		}
@@ -900,10 +1000,7 @@ func prioritizeHostCandidate(candidates []model.AccountInfo, hostID string) []mo
 }
 
 func (p *AccountPool) activeStrategyForFallback(cfg model.AccountPoolRelayConfig) model.AccountSelectionStrategy {
-	if cfg.Strategy != "" {
-		return cfg.Strategy
-	}
-	return p.GetStrategy()
+	return effectivePoolStrategy(cfg, p.GetStrategy())
 }
 
 // filterCandidatesWithKnownQuota 在已有配额数据时，剔除尚未拿到快照的账号。
@@ -963,22 +1060,49 @@ func (p *AccountPool) SelectNextAfterFailure(
 	routingID := pipe.routingID
 	family := pipe.family
 	minPercent := pipe.minPercent
-	activeStrategy := pipe.activeStrategy
+	selectorStrategy := pipe.selectorStrategy()
 	candidates := pipe.candidates
 
-	selector := p.activeSelector(activeStrategy)
+	preserveSticky := false
+	if bindings, ok := p.selectors.Get(model.StrategyStickySession).(selectorSessionBindings); ok && dCtx.SessionID != "" {
+		effectiveSessionID := dCtx.SessionID
+		if dCtx.IsSubagent && dCtx.ParentSessionID != "" {
+			effectiveSessionID = dCtx.ParentSessionID
+		}
+		if boundID, boundOK := bindings.GetBoundAccount(effectiveSessionID, family); boundOK && boundID != failedAccountID {
+			inCandidates := false
+			for _, c := range candidates {
+				if c.ID == boundID {
+					inCandidates = true
+					break
+				}
+			}
+			if !inCandidates {
+				preserveSticky = p.isAccountStickyEligibleExceptModel(
+					boundID, allAccounts, quotas, dCtx, pipe.relayCfg, family, minPercent, strategyAllowsRelaxed(selectorStrategy),
+				)
+			}
+		}
+	}
+
+	selector := p.activeSelector(selectorStrategy)
 	p.setSelectorThreshold(model.StrategyStickySession, minPercent)
-	p.setSelectorThreshold(activeStrategy, minPercent)
+	p.setSelectorThreshold(selectorStrategy, minPercent)
 
 	for len(candidates) > 0 {
 		selectorCtx := dCtx
 		selectorCtx.ModelID = routingID
+		selectorCtx.PreserveStickyOnModelMismatch = preserveSticky
 		decision, err := selector.SelectNextAfterFailure(ctx, failedAccountID, candidates, quotas, selectorCtx)
 		if err != nil || decision == nil || decision.SelectedAccount == nil {
 			return nil, nil
 		}
 		chosenID := decision.SelectedAccount.ID
 		if !accountFailed(chosenID, dCtx) && p.reserveDecision(decision, family) {
+			decision.Strategy = selectorStrategy
+			if pipe.dispatchActive {
+				decision.Reason = formatModelDispatchReason(decision.Reason, pipe.dispatchComment, selectorStrategy)
+			}
 			return decision, nil
 		}
 		remaining := make([]model.AccountInfo, 0, len(candidates))
@@ -1015,10 +1139,7 @@ func (p *AccountPool) ResetToHostActive() {
 
 // GetHostServingAccounts 返回宿主主号到当前代跑服务账号的映射（对齐 CMP hostServingAccounts）
 func (p *AccountPool) GetHostServingAccounts() map[string]string {
-	strategy := p.GetStrategy()
-	if cfg := p.getRelayConfig(); cfg.Strategy != "" {
-		strategy = cfg.Strategy
-	}
+	strategy := effectivePoolStrategy(p.getRelayConfig(), p.GetStrategy())
 	if state, ok := p.selectors.Get(strategy).(selectorServingReporter); ok {
 		return state.GetHostServingAccounts()
 	}
@@ -1027,10 +1148,7 @@ func (p *AccountPool) GetHostServingAccounts() map[string]string {
 
 // GetAllServingAccountIDs 返回当前承担代跑职责的全部服务账号 ID（对齐 CMP allServingAccountIds）
 func (p *AccountPool) GetAllServingAccountIDs() []string {
-	strategy := p.GetStrategy()
-	if cfg := p.getRelayConfig(); cfg.Strategy != "" {
-		strategy = cfg.Strategy
-	}
+	strategy := effectivePoolStrategy(p.getRelayConfig(), p.GetStrategy())
 	if state, ok := p.selectors.Get(strategy).(selectorServingReporter); ok {
 		return state.GetAllServingAccountIDs()
 	}
@@ -1039,10 +1157,7 @@ func (p *AccountPool) GetAllServingAccountIDs() []string {
 
 // GetActiveRelayAssignments 返回结构化的活跃代跑绑定列表（对齐 CMP activeRelayAssignments）
 func (p *AccountPool) GetActiveRelayAssignments() []model.RelayServingAssignment {
-	strategy := p.GetStrategy()
-	if cfg := p.getRelayConfig(); cfg.Strategy != "" {
-		strategy = cfg.Strategy
-	}
+	strategy := effectivePoolStrategy(p.getRelayConfig(), p.GetStrategy())
 	if state, ok := p.selectors.Get(strategy).(selectorServingReporter); ok {
 		return state.GetActiveRelayAssignments()
 	}
@@ -1056,8 +1171,9 @@ func (p *AccountPool) AnnotateSuspendedReasons(assignments []model.RelayServingA
 	if !cfg.Enabled || len(assignments) == 0 {
 		return assignments
 	}
-	isFailover := cfg.Strategy == model.StrategyFailoverRelay
-	isResetFirst := cfg.Strategy == model.StrategyResetFirst
+	effective := effectivePoolStrategy(cfg, p.GetStrategy())
+	isFailover := effective == model.StrategyFailoverRelay
+	isResetFirst := effective == model.StrategyResetFirst
 	if !isFailover && !isResetFirst {
 		return assignments
 	}
@@ -1112,11 +1228,9 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 		p.selectors.ClearAll()
 		return
 	}
-	strategy := cfg.Strategy
-	if strategy == "" {
-		strategy = p.GetStrategy()
-	}
-	p.syncBindingStrategy(strategy)
+	effectiveStrategy := effectivePoolStrategy(cfg, p.GetStrategy())
+	dispatchActive := isModelDispatchEnabled(cfg)
+	p.syncBindingStrategyForDispatch(effectiveStrategy, dispatchActive)
 	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
 
 	// 1. 检查并清理 429 冷却与版本锁
@@ -1125,10 +1239,10 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 	excludedMap := buildExcludedAccountMap(cfg.ExcludedAccountIDs)
 
 	nowSec := time.Now().Unix()
-	p.selectors.ClearExcept(strategy)
-	servingState, hasServingState := p.selectors.Get(strategy).(selectorServingEditor)
+	p.selectors.ClearExcept(effectiveStrategy)
+	servingState, hasServingState := p.selectors.Get(effectiveStrategy).(selectorServingEditor)
 
-	switch strategy {
+	switch effectiveStrategy {
 	case model.StrategyFailoverRelay:
 		if !hasServingState {
 			return
@@ -1297,8 +1411,15 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 	}
 	quotaFamily := ResolveQuotaFamily(routingID)
 	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
-	activeStrategy := p.activeStrategyForFallback(cfg)
-	allowRelaxed := activeStrategy == model.StrategyStickySession || activeStrategy == model.StrategyRoundRobin
+	effectiveStrategy := p.activeStrategyForFallback(cfg)
+	dispatchActive := isModelDispatchEnabled(cfg)
+	allowRelaxed := strategyAllowsRelaxed(effectiveStrategy)
+
+	var preferredMap map[string]bool
+	var hasPreferredRule bool
+	if dispatchActive && !isAuxiliaryOrInternalModel(model.AccountDecisionContext{ModelID: modelID}) {
+		preferredMap, hasPreferredRule = resolvePreferredAccountsForModel(allAccounts, quotas, modelID, routingID, cfg)
+	}
 
 	// 先通过统一准入评估器筛选出通过 Stage 1 (模型支持/厂商匹配) 的候选集合。
 	opts := AdmissionOptions{
@@ -1321,11 +1442,31 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 		if !passModelSupport(snapshotForAccount(quotas, acc.ID), modelID, quotas) {
 			continue
 		}
+		res := EvaluateAccountAdmission(acc, opts)
 		supported = append(supported, acc)
-		results = append(results, EvaluateAccountAdmission(acc, opts))
+		results = append(results, res)
 	}
 	if len(supported) == 0 {
 		return model.PreflightNoAccountReasonModelUnsupported
+	}
+
+	policyRestrictedOtherAvailable := false
+	if hasPreferredRule && !cfg.AllowModelPriorityFallback() {
+		prefSupported := make([]model.AccountInfo, 0, len(supported))
+		prefResults := make([]AdmissionResult, 0, len(results))
+		for i := range supported {
+			if preferredMap[supported[i].ID] {
+				prefSupported = append(prefSupported, supported[i])
+				prefResults = append(prefResults, results[i])
+			} else {
+				policyRestrictedOtherAvailable = true
+			}
+		}
+		if len(prefSupported) == 0 {
+			return model.PreflightNoAccountReasonPolicyRestricted
+		}
+		supported = prefSupported
+		results = prefResults
 	}
 
 	// 1. 检查是否所有候选账号额度真正耗尽（0%）
@@ -1337,6 +1478,9 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 		}
 	}
 	if len(nonZeroIndices) == 0 {
+		if policyRestrictedOtherAvailable {
+			return model.PreflightNoAccountReasonPolicyRestricted
+		}
 		return model.PreflightNoAccountReasonAllTrulyExhausted
 	}
 
@@ -1361,6 +1505,9 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 	if hasRateLimitedEligible {
 		return model.PreflightNoAccountReasonAllRateLimited
 	}
+	if policyRestrictedOtherAvailable {
+		return model.PreflightNoAccountReasonPolicyRestricted
+	}
 	if allNonZeroBelowThreshold {
 		return model.PreflightNoAccountReasonAllBelowThreshold
 	}
@@ -1381,7 +1528,8 @@ func (p *AccountPool) TransientRateLimitWait(dCtx model.AccountDecisionContext) 
 		return 0
 	}
 
-	allAccounts := excludeFailedAccounts(accStore.GetAccounts(), dCtx)
+	rawAccounts := accStore.GetAccounts()
+	allAccounts := excludeFailedAccounts(rawAccounts, dCtx)
 	if len(allAccounts) == 0 {
 		return 0
 	}
@@ -1401,9 +1549,16 @@ func (p *AccountPool) TransientRateLimitWait(dCtx model.AccountDecisionContext) 
 	minPercent := effectiveCandidateMinPercent(relayCfg.CandidateMinPercent)
 	p.cooldownTracker.CleanRecovered(quotas, minPercent)
 
-	activeStrategy := p.activeStrategyForFallback(relayCfg)
-	allowRelaxed := activeStrategy == model.StrategyStickySession || activeStrategy == model.StrategyRoundRobin
-	excludeActiveHosts := activeStrategy != model.StrategyResetFirst
+	effectiveStrategy := p.activeStrategyForFallback(relayCfg)
+	dispatchActive := isModelDispatchEnabled(relayCfg)
+	allowRelaxed := strategyAllowsRelaxed(effectiveStrategy)
+	excludeActiveHosts := effectiveStrategy != model.StrategyResetFirst
+
+	var preferredMap map[string]bool
+	var hasPreferredRule bool
+	if dispatchActive && !isAuxiliaryOrInternalModel(dCtx) {
+		preferredMap, hasPreferredRule = resolvePreferredAccountsForModel(rawAccounts, quotas, dCtx.ModelID, routingID, relayCfg)
+	}
 
 	// Stage 3 由下方逐项计算剩余冷却/退避时长，故准入评估跳过它。
 	opts := AdmissionOptions{
@@ -1422,6 +1577,9 @@ func (p *AccountPool) TransientRateLimitWait(dCtx model.AccountDecisionContext) 
 
 	var minWait time.Duration
 	for _, acc := range allAccounts {
+		if hasPreferredRule && !relayCfg.AllowModelPriorityFallback() && !preferredMap[acc.ID] {
+			continue
+		}
 		res := EvaluateAccountAdmission(acc, opts)
 		snap := res.Snapshot
 		eligibleQuota := res.Eligible

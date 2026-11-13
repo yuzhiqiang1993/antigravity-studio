@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 )
@@ -127,18 +128,98 @@ type OutboundProxyInspection struct {
 
 type AccountPoolRelayConfig struct {
 	Enabled                  bool                     `json:"enabled"`
+	ModelDispatchEnabled     bool                     `json:"model_dispatch_enabled"`
 	Strategy                 AccountSelectionStrategy `json:"strategy"`
 	ExcludedAccountIDs       []string                 `json:"excluded_account_ids"`
 	CandidateMinPercent      int                      `json:"candidate_min_percent"`
 	RateLimitCooldownSeconds int                      `json:"rate_limit_cooldown_seconds"`
+	// ModelDispatchFallbackStrategy 保留仅用于读取旧版 strategy="MODEL_DISPATCH" 配置时的迁移，归一化后会清空。
+	ModelDispatchFallbackStrategy AccountSelectionStrategy `json:"model_dispatch_fallback_strategy,omitempty"`
+	// ModelPriorityFallback 控制「模型优先账号」生效时，优先账号额度不足或 429 冷却是否借用其他账号兜底（nil 默认开启）。
+	ModelPriorityFallback *bool `json:"model_priority_fallback,omitempty"`
+	// ModelPreferredAccounts 按逻辑模型系列（如 claude-opus-4-6）配置优先使用的账号 ID 列表。
+	ModelPreferredAccounts map[string][]string `json:"model_preferred_accounts,omitempty"`
 }
 
-// NormalizeAccountPoolRelayConfig 将旧配置的缺省值转换为运行时使用的规范值。
+// IsModelDispatchActive 返回当前是否同时开启账号池调度总开关与「模型优先账号」独立开关。
+func (c AccountPoolRelayConfig) IsModelDispatchActive() bool {
+	return c.Enabled && c.ModelDispatchEnabled
+}
+
+// AllowModelPriorityFallback 返回优先账号不可用（额度不足或 429 冷却）时是否借用其他账号兜底（默认开启）。
+func (c AccountPoolRelayConfig) AllowModelPriorityFallback() bool {
+	return c.ModelPriorityFallback == nil || *c.ModelPriorityFallback
+}
+
+// EffectiveModelDispatchFallbackStrategy 返回「模型优先账号」关联的 4 选 1 调度策略（历史字段仅在迁移过渡期兜底）。
+func (c AccountPoolRelayConfig) EffectiveModelDispatchFallbackStrategy() AccountSelectionStrategy {
+	switch AccountSelectionStrategy(strings.ToUpper(strings.TrimSpace(string(c.Strategy)))) {
+	case StrategyFailoverRelay, StrategyResetFirst, StrategyStickySession, StrategyRoundRobin:
+		return AccountSelectionStrategy(strings.ToUpper(strings.TrimSpace(string(c.Strategy))))
+	}
+	switch AccountSelectionStrategy(strings.ToUpper(strings.TrimSpace(string(c.ModelDispatchFallbackStrategy)))) {
+	case StrategyFailoverRelay, StrategyResetFirst, StrategyStickySession, StrategyRoundRobin:
+		return AccountSelectionStrategy(strings.ToUpper(strings.TrimSpace(string(c.ModelDispatchFallbackStrategy))))
+	default:
+		return StrategyFailoverRelay
+	}
+}
+
+// PreferredAccountsForModel 返回指定逻辑模型系列配置的优先账号 ID 列表（兼容未规范化的 key 写法）。
+func (c AccountPoolRelayConfig) PreferredAccountsForModel(seriesKey string) []string {
+	target := ModelSeriesKey(seriesKey)
+	if target == "" || len(c.ModelPreferredAccounts) == 0 {
+		return nil
+	}
+	if direct := c.ModelPreferredAccounts[target]; len(direct) > 0 {
+		return direct
+	}
+	for rawKey, ids := range c.ModelPreferredAccounts {
+		if ModelSeriesKey(rawKey) == target && len(ids) > 0 {
+			return ids
+		}
+	}
+	return nil
+}
+
+// HasModelDispatchRules 判断当前是否至少为一个模型配置了非空的优先账号规则。
+func (c AccountPoolRelayConfig) HasModelDispatchRules() bool {
+	for rawKey, accountIDs := range c.ModelPreferredAccounts {
+		if ModelSeriesKey(rawKey) == "" {
+			continue
+		}
+		for _, id := range accountIDs {
+			if strings.TrimSpace(id) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// NormalizeAccountPoolRelayConfig 将旧配置的缺省值与历史 MODEL_DISPATCH 策略迁移并转换为运行时规范值。
 func NormalizeAccountPoolRelayConfig(cfg AccountPoolRelayConfig) (AccountPoolRelayConfig, error) {
 	cfg.Strategy = AccountSelectionStrategy(strings.ToUpper(strings.TrimSpace(string(cfg.Strategy))))
-	if cfg.Strategy == "" {
+	fallback := AccountSelectionStrategy(strings.ToUpper(strings.TrimSpace(string(cfg.ModelDispatchFallbackStrategy))))
+	if fallback != "" {
+		switch fallback {
+		case StrategyFailoverRelay, StrategyResetFirst, StrategyStickySession, StrategyRoundRobin:
+		default:
+			return cfg, fmt.Errorf("unsupported model dispatch fallback strategy: %q", cfg.ModelDispatchFallbackStrategy)
+		}
+	}
+	if cfg.Strategy == StrategyModelDispatch {
+		cfg.ModelDispatchEnabled = cfg.HasModelDispatchRules()
+		if fallback != "" {
+			cfg.Strategy = fallback
+		} else {
+			cfg.Strategy = StrategyFailoverRelay
+		}
+	} else if cfg.Strategy == "" {
 		cfg.Strategy = StrategyFailoverRelay
 	}
+	cfg.ModelDispatchFallbackStrategy = ""
+
 	switch cfg.Strategy {
 	case StrategyFailoverRelay, StrategyResetFirst, StrategyStickySession, StrategyRoundRobin:
 	default:
@@ -156,38 +237,92 @@ func NormalizeAccountPoolRelayConfig(cfg AccountPoolRelayConfig) (AccountPoolRel
 	if int64(cfg.RateLimitCooldownSeconds) > int64((1<<63-1)/time.Second) {
 		return cfg, fmt.Errorf("rate limit cooldown exceeds the supported duration")
 	}
-	cfg.ExcludedAccountIDs = NormalizeRelayExcludedAccountIDs(cfg.ExcludedAccountIDs, nil)
-	return cfg, nil
+	return NormalizeRelayConfigWithAccounts(cfg, nil), nil
+}
+
+// NormalizeRelayConfigWithAccounts 将账号标识（兼容旧邮箱）及按模型优先账号配置归一化。
+func NormalizeRelayConfigWithAccounts(cfg AccountPoolRelayConfig, accounts []AccountInfo) AccountPoolRelayConfig {
+	cfg.ExcludedAccountIDs = NormalizeRelayAccountIDs(cfg.ExcludedAccountIDs, accounts)
+	cfg.ModelPreferredAccounts = normalizeModelPreferredAccounts(cfg.ModelPreferredAccounts, accounts)
+	if cfg.ModelPriorityFallback != nil {
+		v := *cfg.ModelPriorityFallback
+		cfg.ModelPriorityFallback = &v
+	}
+	return cfg
 }
 
 // NormalizeRelayExcludedAccountIDs 兼容旧邮箱标识，但保留未知项，防止账号暂时缺席时丢失排除设置。
 func NormalizeRelayExcludedAccountIDs(ids []string, accounts []AccountInfo) []string {
-	byEmail := make(map[string]string, len(accounts))
-	knownIDs := make(map[string]bool, len(accounts))
+	return NormalizeRelayAccountIDs(ids, accounts)
+}
+
+// NormalizeRelayAccountIDs 将账号 ID 列表（兼容邮箱）去重并归一化，保留未知项防止账号暂时缺席时丢失配置。
+func NormalizeRelayAccountIDs(ids []string, accounts []AccountInfo) []string {
+	byEmail, knownIDs := buildAccountIdentityLookup(accounts)
+	result := make([]string, 0, len(ids))
+	seen := make(map[string]bool, len(ids))
+	for _, value := range ids {
+		id := resolveRelayAccountID(value, byEmail, knownIDs)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		result = append(result, id)
+	}
+	return result
+}
+
+func buildAccountIdentityLookup(accounts []AccountInfo) (byEmail map[string]string, knownIDs map[string]bool) {
+	byEmail = make(map[string]string, len(accounts))
+	knownIDs = make(map[string]bool, len(accounts))
 	for _, account := range accounts {
 		knownIDs[account.ID] = true
 		if email := strings.ToLower(strings.TrimSpace(account.Profile.Email)); email != "" {
 			byEmail[email] = account.ID
 		}
 	}
-	result := make([]string, 0, len(ids))
-	seen := make(map[string]bool, len(ids))
-	for _, value := range ids {
-		id := strings.TrimSpace(value)
-		if id == "" {
-			continue
-		}
-		if !knownIDs[id] {
-			if accountID, ok := byEmail[strings.ToLower(id)]; ok {
-				id = accountID
-			}
-		}
-		if !seen[id] {
-			seen[id] = true
-			result = append(result, id)
+	return byEmail, knownIDs
+}
+
+func resolveRelayAccountID(raw string, byEmail map[string]string, knownIDs map[string]bool) string {
+	id := strings.TrimSpace(raw)
+	if id == "" {
+		return ""
+	}
+	if !knownIDs[id] {
+		if accountID, ok := byEmail[strings.ToLower(id)]; ok {
+			return accountID
 		}
 	}
-	return result
+	return id
+}
+
+func normalizeModelPreferredAccounts(src map[string][]string, accounts []AccountInfo) map[string][]string {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make(map[string][]string, len(src))
+	keys := make([]string, 0, len(src))
+	for k := range src {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, rawKey := range keys {
+		seriesKey := ModelSeriesKey(rawKey)
+		if seriesKey == "" {
+			continue
+		}
+		merged := append([]string(nil), out[seriesKey]...)
+		merged = append(merged, src[rawKey]...)
+		cleaned := NormalizeRelayAccountIDs(merged, accounts)
+		if len(cleaned) > 0 {
+			out[seriesKey] = cleaned
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 type WindowState struct {

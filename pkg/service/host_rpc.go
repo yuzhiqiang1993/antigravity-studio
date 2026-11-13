@@ -447,6 +447,16 @@ func (s *StudioService) GetSummary() model.SystemSummaryDTO {
 
 	var accountCount int
 	var relayStatus relayPoolStatus
+	modelDispatchEnabled := false
+	hasModelDispatchRules := false
+	if s.configStore != nil {
+		relayCfg := s.configStore.Get().AccountPoolRelayConfig
+		if s.accountStore != nil {
+			relayCfg = model.NormalizeRelayConfigWithAccounts(relayCfg, s.accountStore.GetAccounts())
+		}
+		modelDispatchEnabled = relayCfg.ModelDispatchEnabled
+		hasModelDispatchRules = relayCfg.HasModelDispatchRules()
+	}
 	if s.accountStore != nil {
 		accounts := s.accountStore.GetAccounts()
 		accountCount = len(accounts)
@@ -468,6 +478,8 @@ func (s *StudioService) GetSummary() model.SystemSummaryDTO {
 		ActiveReqs:              activeReqs,
 		AvgLatency:              avgLatencyText,
 		Strategy:                strategyName,
+		ModelDispatchEnabled:    modelDispatchEnabled,
+		HasModelDispatchRules:   hasModelDispatchRules,
 	}
 }
 

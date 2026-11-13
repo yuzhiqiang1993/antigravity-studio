@@ -165,7 +165,7 @@ func (s *SWRRAccountSelector) SelectAccount(
 	chosen := s.step(accounts, weights, family)
 
 	// 记录主会话本次分配到的账号，供后续子代理透明跟随（对齐 CMP RoundRobin）。
-	if sticky := s.stickySelector(); sticky != nil && dCtx.SessionID != "" && !dCtx.IsAuxiliaryTask && !dCtx.IsSubagent && dCtx.ParentSessionID == "" {
+	if sticky := s.stickySelector(); sticky != nil && dCtx.SessionID != "" && !dCtx.IsAuxiliaryTask && !dCtx.IsSubagent && dCtx.ParentSessionID == "" && !dCtx.PreserveStickyOnModelMismatch {
 		sticky.BindSession(dCtx.SessionID, family, chosen.ID)
 	}
 
@@ -240,7 +240,7 @@ func (s *SWRRAccountSelector) SelectNextAfterFailure(
 	chosen := s.step(remaining, weights, family)
 
 	// 失败重选时把新账号绑定到父会话（若有），保证子代理后续跟随。
-	if sticky != nil && dCtx.SessionID != "" && !dCtx.IsAuxiliaryTask {
+	if sticky != nil && dCtx.SessionID != "" && !dCtx.IsAuxiliaryTask && !dCtx.PreserveStickyOnModelMismatch {
 		sessionID := dCtx.SessionID
 		if dCtx.ParentSessionID != "" {
 			sessionID = dCtx.ParentSessionID

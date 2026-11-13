@@ -24,6 +24,7 @@ const (
 	EventClaudeScreeningProgress   = "claude_screening_progress"
 	EventAccountWakeProgress       = "account_wake_progress"
 	EventAccountPoolServingChanged = "account_pool_serving_changed"
+	EventOpenRelayConfigDialog     = "open_relay_config_dialog"
 )
 
 // MyGo 强类型桌面事件通道声明
@@ -45,6 +46,7 @@ var (
 	MyGoEventClaudeScreeningProgress   = mygo.NewEvent[auth.ClaudeScreeningProgress]("claude_screening_progress")
 	MyGoEventAccountWakeProgress       = mygo.NewEvent[model.AccountWakeProgress]("account_wake_progress")
 	MyGoEventAccountPoolServingChanged = mygo.NewEvent[bool]("account_pool_serving_changed")
+	MyGoEventOpenRelayConfigDialog     = mygo.NewEvent[string]("open_relay_config_dialog")
 )
 
 // EventBus 统一事件广播总线，通过 MyGo 的 Broadcast 方法向所有连接的前端页面广播
@@ -211,4 +213,9 @@ func (eb *EventBus) EmitOAuthCompleted(event model.OAuthCompletedEvent) {
 func (eb *EventBus) EmitAccountPoolServingChanged() {
 	_ = MyGoEventAccountPoolServingChanged.Broadcast(true)
 	eb.notifyTrayListeners()
+}
+
+// EmitOpenRelayConfigDialog 通知主窗口打开调度配置弹窗（可选目标标识，如 "model_dispatch"）。
+func (eb *EventBus) EmitOpenRelayConfigDialog(targetMode string) {
+	_ = MyGoEventOpenRelayConfigDialog.Broadcast(targetMode)
 }

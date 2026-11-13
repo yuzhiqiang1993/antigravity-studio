@@ -84,8 +84,43 @@ func (p *AccountPool) rankedBackupCandidates(hostAccountID, modelID string, acti
 			eligible = append(eligible, account)
 		}
 	}
+	var blocked bool
+	eligible, blocked = narrowBackupCandidatesByModelPriority(accounts, quotas, modelID, routingID, cfg, eligible)
+	if blocked {
+		return nil
+	}
 
 	return SortAccountsByResetPriority(eligible, quotas, quotaFamily)
+}
+
+func narrowBackupCandidatesByModelPriority(
+	allAccounts []model.AccountInfo,
+	quotas map[string]model.AccountQuotaSnapshot,
+	modelID string,
+	routingID string,
+	cfg model.AccountPoolRelayConfig,
+	candidates []model.AccountInfo,
+) ([]model.AccountInfo, bool) {
+	if !isModelDispatchEnabled(cfg) || len(candidates) == 0 {
+		return candidates, false
+	}
+	preferredMap, hasRule := resolvePreferredAccountsForModel(allAccounts, quotas, modelID, routingID, cfg)
+	if !hasRule {
+		return candidates, false
+	}
+	preferred := make([]model.AccountInfo, 0, len(candidates))
+	for _, acc := range candidates {
+		if preferredMap[acc.ID] {
+			preferred = append(preferred, acc)
+		}
+	}
+	if len(preferred) > 0 {
+		return preferred, false
+	}
+	if !cfg.AllowModelPriorityFallback() {
+		return nil, true
+	}
+	return candidates, false
 }
 
 // GetTopRelayBackupAccounts 返回指定模型的备用候选预览（1:1 对齐 CMP AccountPoolManager.getTopRelayBackupAccounts）
@@ -123,17 +158,20 @@ func (p *AccountPool) GetTopRelayBackupAccounts(hostAccountID, modelID string) [
 		effectiveHostID = effectiveHost.ID
 	}
 
-	strategy := cfg.Strategy
-	if strategy == "" {
-		strategy = p.GetStrategy()
-	}
+	effectiveStrategy := effectivePoolStrategy(cfg, p.GetStrategy())
 
-	servingID := p.selectors.FindServingAccount(strategy, effectiveHostID, family)
-	switch strategy {
+	servingID := p.selectors.FindServingAccount(effectiveStrategy, effectiveHostID, family)
+	switch effectiveStrategy {
 	case model.StrategyStickySession, model.StrategyRoundRobin:
 		if family == model.QuotaGroupGeminiArgon {
 			quotas := p.getQuotas()
-			candidates := filterEligibleCandidates(accounts, quotas, model.AccountDecisionContext{HostAccountID: effectiveHostID, ModelID: modelID, ActiveHostIDs: activeHostIDs}, cfg, p.cooldownTracker, p.circuitBreaker, true, true)
+			dCtx := model.AccountDecisionContext{HostAccountID: effectiveHostID, ModelID: modelID, ActiveHostIDs: activeHostIDs}
+			candidates := filterEligibleCandidates(accounts, quotas, dCtx, cfg, p.cooldownTracker, p.circuitBreaker, true, true)
+			var blocked bool
+			candidates, blocked = narrowBackupCandidatesByModelPriority(accounts, quotas, modelID, modelID, cfg, candidates)
+			if blocked {
+				return nil
+			}
 			for _, candidate := range SortAccountsByUtility(candidates, quotas, family, effectiveCandidateMinPercent(cfg.CandidateMinPercent)) {
 				if candidate.ID != effectiveHostID && candidate.ID != servingID {
 					return []model.AccountInfo{candidate}
@@ -164,6 +202,11 @@ func (p *AccountPool) GetTopRelayBackupAccounts(hostAccountID, modelID string) [
 			false,
 			false,
 		)
+		var blocked bool
+		candidates, blocked = narrowBackupCandidatesByModelPriority(accounts, quotas, modelID, modelID, cfg, candidates)
+		if blocked {
+			return nil
+		}
 		sorted := SortAccountsByResetPriority(candidates, quotas, ResolveQuotaFamily(modelID))
 		var standby *model.AccountInfo
 		for i := range sorted {
