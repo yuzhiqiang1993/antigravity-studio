@@ -39,12 +39,13 @@ var GoogleOAuthScopes = []string{
 
 // OAuthFlowManager 管理前台触发的 Google OAuth 流程
 type OAuthFlowManager struct {
-	mu             sync.Mutex
-	activeFlow     *activeOAuthFlow
-	clientRegistry *network.Registry
-	openURL        func(context.Context, string) error // nil 使用平台 opener；测试不启动真实浏览器。
-	tokenURL       string                              // 空时使用 GoogleTokenURL
-	userInfoURL    string                              // 空时使用 GoogleUserInfoURL
+	mu               sync.Mutex
+	activeFlow       *activeOAuthFlow
+	lastFinishedFlow *activeOAuthFlow
+	clientRegistry   *network.Registry
+	openURL          func(context.Context, string) error // nil 使用平台 opener；测试不启动真实浏览器。
+	tokenURL         string                              // 空时使用 GoogleTokenURL
+	userInfoURL      string                              // 空时使用 GoogleUserInfoURL
 }
 
 type activeOAuthFlow struct {
@@ -174,7 +175,8 @@ type OAuthURLResponse struct {
 func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, error) {
 	m.mu.Lock()
 
-	// 若已有进行中的 flow，先优雅停止
+	// 若已有进行中的 flow，先优雅停止，并清理上一轮未消费的已完成 flow
+	m.lastFinishedFlow = nil
 	if m.activeFlow != nil {
 		m.stopActiveFlowUnlocked()
 	}
@@ -337,11 +339,32 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 func (m *OAuthFlowManager) WaitForOAuthResult(timeout time.Duration) (*model.AccountInfo, error) {
 	m.mu.Lock()
 	flow := m.activeFlow
+	if flow == nil && m.lastFinishedFlow != nil {
+		finished := m.lastFinishedFlow
+		m.lastFinishedFlow = nil
+		m.mu.Unlock()
+		select {
+		case acc := <-finished.accountChan:
+			return acc, nil
+		case err := <-finished.errChan:
+			return nil, err
+		default:
+			return nil, fmt.Errorf("当前没有进行中的 OAuth 流程")
+		}
+	}
 	m.mu.Unlock()
 
 	if flow == nil {
 		return nil, fmt.Errorf("当前没有进行中的 OAuth 流程")
 	}
+
+	defer func() {
+		m.mu.Lock()
+		if m.lastFinishedFlow == flow {
+			m.lastFinishedFlow = nil
+		}
+		m.mu.Unlock()
+	}()
 
 	select {
 	case acc := <-flow.accountChan:
@@ -370,6 +393,9 @@ func (m *OAuthFlowManager) finishFlow(flow *activeOAuthFlow) {
 	defer m.mu.Unlock()
 	if m.activeFlow == flow {
 		m.stopActiveFlowUnlocked()
+		if len(flow.accountChan) > 0 || len(flow.errChan) > 0 {
+			m.lastFinishedFlow = flow
+		}
 	}
 }
 
@@ -522,6 +548,9 @@ func (m *OAuthFlowManager) ExchangeTokenAndFetchProfile(code string) (*model.Acc
 	userBody, err := readGoogleOAuthResponse(userResp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("读取用户信息响应失败 (HTTP %d): %w", userResp.StatusCode, err)
+	}
+	if userResp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("获取用户信息错误 (HTTP %d): %s", userResp.StatusCode, string(userBody))
 	}
 	var userInfo struct {
 		Email   string `json:"email"`
@@ -694,6 +723,7 @@ func (m *OAuthFlowManager) stopActiveFlowUnlocked() {
 func (m *OAuthFlowManager) CancelAuthorization() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.lastFinishedFlow = nil
 	m.stopActiveFlowUnlocked()
 }
 
@@ -727,6 +757,9 @@ func (m *OAuthFlowManager) ImportEntryViaRefreshToken(entry RefreshTokenEntry) (
 	userBody, err := readGoogleOAuthResponse(userResp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("读取用户信息响应失败 (HTTP %d): %w", userResp.StatusCode, err)
+	}
+	if userResp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("获取用户信息错误 (HTTP %d): %s", userResp.StatusCode, string(userBody))
 	}
 	var userInfo struct {
 		Email   string `json:"email"`

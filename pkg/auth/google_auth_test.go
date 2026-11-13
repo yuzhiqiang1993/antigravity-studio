@@ -539,3 +539,34 @@ func TestWakeAccountStreamEarlyExitOnCloudCodeEnvelope(t *testing.T) {
 		t.Fatalf("expected self gateway URL to bypass local scheduling proxy and use %q, got %q", defaultCloudCodeBaseURL, got)
 	}
 }
+
+func TestGoogleAuthUserInfoRejectsNon200Response(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/token":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"access_token":"acc-tok","expires_in":3600}`))
+		case "/userinfo":
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":"invalid_token"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	mgr := &OAuthFlowManager{
+		tokenURL:    srv.URL + "/token",
+		userInfoURL: srv.URL + "/userinfo",
+	}
+	_, err := mgr.ImportEntryViaRefreshToken(RefreshTokenEntry{
+		Token: "1//fake-refresh",
+		Email: "fallback@example.com",
+	})
+	if err == nil {
+		t.Fatal("expected error when userinfo returns 401 even if entry.Email is present")
+	}
+	if !strings.Contains(err.Error(), "HTTP 401") {
+		t.Fatalf("expected HTTP 401 error message, got %v", err)
+	}
+}
