@@ -123,12 +123,37 @@ type ComposerHUDPerfMetrics struct {
 	QuotaBadge         string   `json:"quota_badge,omitempty"`
 	ModelID            string   `json:"model_id,omitempty"`
 	Status             string   `json:"status,omitempty"`
+	ActionKind         string   `json:"action_kind,omitempty"`
+	ActionLabel        string   `json:"action_label,omitempty"`
+	ActionTarget       string   `json:"action_target,omitempty"`
 	ErrorHint          string   `json:"error_hint,omitempty"`
 	Timestamp          int64    `json:"timestamp,omitempty"`
 	LogID              string   `json:"log_id,omitempty"`
 	Scope              string   `json:"scope,omitempty"`
 	SourceKind         string   `json:"source_kind,omitempty"`
 	SourceLabel        string   `json:"source_label,omitempty"`
+}
+
+// ComposerHUDRoutingMetrics 宿主 HUD 展示的全链路调度与模型路由信息
+type ComposerHUDRoutingMetrics struct {
+	Strategy         string `json:"strategy,omitempty"`
+	StrategyLabel    string `json:"strategy_label,omitempty"`
+	IsOfficial       bool   `json:"is_official"`
+	IsRelayed        bool   `json:"is_relayed,omitempty"`
+	AccountEmail     string `json:"account_email,omitempty"`
+	HostAccountEmail string `json:"host_account_email,omitempty"`
+	ProviderName     string `json:"provider_name,omitempty"`
+	QuotaBadge       string `json:"quota_badge,omitempty"`
+	RequestedModelID string `json:"requested_model_id,omitempty"`
+	RuntimeModelID   string `json:"runtime_model_id,omitempty"`
+	UpstreamModelID  string `json:"upstream_model_id,omitempty"`
+	ResponseModelID  string `json:"response_model_id,omitempty"`
+	DisplayModel     string `json:"display_model,omitempty"`
+	DecisionReason   string `json:"decision_reason,omitempty"`
+	DecisionRaw      string `json:"decision_raw,omitempty"`
+	RetryCount       int    `json:"retry_count,omitempty"`
+	InheritedFromL1  bool   `json:"inherited_from_l1,omitempty"`
+	StatusCode       int    `json:"status_code,omitempty"`
 }
 
 // ComposerHUDMetrics 推送给已注入宿主 Composer HUD 的完整指标快照
@@ -139,6 +164,8 @@ type ComposerHUDMetrics struct {
 	RequestRefresh bool                       `json:"request_refresh,omitempty"`
 	Context        *ComposerHUDContextMetrics `json:"context,omitempty"`
 	Performance    *ComposerHUDPerfMetrics    `json:"performance,omitempty"`
+	Routing        *ComposerHUDRoutingMetrics `json:"routing,omitempty"`
 	OptimizeStyle  PromptOptimizeStyle        `json:"optimize_style"`
+	OptimizeModel  string                     `json:"optimize_model,omitempty"`
 	UpdatedAt      int64                      `json:"updated_at"`
 }

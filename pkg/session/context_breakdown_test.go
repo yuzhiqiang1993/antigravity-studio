@@ -466,3 +466,51 @@ func TestCleanOptimizedPrompt(t *testing.T) {
 		})
 	}
 }
+
+func TestOptimizeModelFastFlashRankingAndBYOKForceProxy(t *testing.T) {
+	ranked := SelectPromptOptimizeModels("", []string{
+		"gemini-3-pro",
+		"gemini-3-flash-high",
+		"gemini-3-flash",
+		"gemini-3-flash-low",
+		"gemini-3-flash-minimal",
+		"gemini-2.5-flash-lite",
+	}, nil, "")
+	wantOrder := []string{
+		"gemini-3-flash-minimal",
+		"gemini-3-flash-low",
+		"gemini-3-flash",
+		"gemini-2.5-flash-lite",
+	}
+	if len(ranked) != len(wantOrder) {
+		t.Fatalf("ranked = %v, want len %d", ranked, len(wantOrder))
+	}
+	for i := range wantOrder {
+		if ranked[i] != wantOrder[i] {
+			t.Fatalf("ranked[%d] = %q, want %q (all=%v)", i, ranked[i], wantOrder[i], ranked)
+		}
+	}
+
+	// 验证即使 BYOK 变体名称包含 "gemini"，ForceLocalProxy=true 时仍走本地代理 /v1/chat/completions
+	proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" {
+			t.Fatalf("unexpected path %s", r.URL.Path)
+		}
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"已通过 BYOK Gemini 节点完成改写。"}}]}`)
+	}))
+	defer proxySrv.Close()
+
+	res, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
+		Text:              "重构错误处理",
+		ModelID:           "openrouter-gemini-flash",
+		LocalProxyBaseURL: proxySrv.URL,
+		ForceLocalProxy:   true,
+		HTTPClient:        proxySrv.Client(),
+	})
+	if err != nil {
+		t.Fatalf("OptimizePrompt(ForceLocalProxy) failed: %v", err)
+	}
+	if res.ModelID != "openrouter-gemini-flash" || res.OptimizedText != "已通过 BYOK Gemini 节点完成改写。" {
+		t.Fatalf("unexpected ForceLocalProxy result: %+v", res)
+	}
+}

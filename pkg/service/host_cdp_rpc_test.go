@@ -414,6 +414,71 @@ func TestOptimizePromptViaService(t *testing.T) {
 	}, mockUpstream.URL); err == nil {
 		t.Fatal("expected optimizePromptWithEndpoint with traversal ID to fail")
 	}
+
+	// 验证自动模型在配置 AITitleModel 为 Pro 时仍优先选择极速 Gemini Flash，且选项 RPC 含 Flash + 已启用 BYOK
+	if err := svc.configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.AITitleModel = "gemini-3-pro"
+		cfg.ComposerHUD.OptimizeModel = ""
+		cfg.ModelRouteVariants = []model.ModelRouteVariant{
+			{
+				VariantID:      "v-byok",
+				CatalogModelID: "byok-deepseek-fast",
+				RuntimeModelID: "deepseek-chat",
+				DisplayName:    "DeepSeek Fast",
+				Enabled:        true,
+			},
+			{
+				VariantID:      "v-disabled",
+				CatalogModelID: "byok-disabled",
+				RuntimeModelID: "disabled-model",
+				DisplayName:    "Disabled",
+				Enabled:        false,
+			},
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("update config for optimize options: %v", err)
+	}
+	if err := svc.accountStore.SaveQuotaSnapshot("acc-opt-1", model.AccountQuotaSnapshot{
+		AccountID: "acc-opt-1",
+		Models: []model.ModelQuotaInfo{
+			{ID: "gemini-3-pro", DisplayName: "Gemini 3 Pro", RemainingFraction: 1.0},
+			{ID: "gemini-3-flash-high", DisplayName: "Gemini 3 Flash (High)", RemainingFraction: 1.0},
+			{ID: "gemini-3-flash-low", DisplayName: "Gemini 3 Flash (Low)", RemainingFraction: 1.0},
+		},
+	}); err != nil {
+		t.Fatalf("SaveQuotaSnapshot: %v", err)
+	}
+
+	opts := svc.GetPromptOptimizeModelOptions()
+	if len(opts) < 3 {
+		t.Fatalf("expected official + enabled BYOK options, got %+v", opts)
+	}
+	if opts[0].ID != "gemini-3-flash-low" {
+		t.Fatalf("expected fastest Gemini Flash option first, got %+v", opts)
+	}
+	foundBYOK := false
+	for _, opt := range opts {
+		if opt.ID == "byok-disabled" {
+			t.Fatalf("disabled BYOK variant should not be listed: %+v", opt)
+		}
+		if opt.ID == "byok-deepseek-fast" && opt.GroupName == "BYOK" {
+			foundBYOK = true
+		}
+	}
+	if !foundBYOK {
+		t.Fatalf("expected enabled BYOK option in GetPromptOptimizeModelOptions, got %+v", opts)
+	}
+
+	autoRes, err := svc.optimizePromptWithEndpoint(context.Background(), model.PromptOptimizeRequest{
+		Text: "排查性能抖动原因",
+	}, mockUpstream.URL)
+	if err != nil {
+		t.Fatalf("auto optimizePromptWithEndpoint failed: %v", err)
+	}
+	if autoRes.ModelID != "gemini-3-flash-low" {
+		t.Fatalf("expected default auto model to pick fastest Gemini Flash (gemini-3-flash-low), got %q", autoRes.ModelID)
+	}
 }
 
 func appendProtoVarintField(dst []byte, num int, val uint64) []byte {
@@ -643,7 +708,7 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	reg.RecordChunk(reqID, 120, true, 240)
 	reg.RecordChunk(reqID, 120, false, 1200)
 
-	// 验证流式在途阶段无需等待 SQLite 终态落盘即可返回实时 5 桶、TTFT、TPS 与“生成中”状态
+	// 验证流式在途阶段无需等待 SQLite 终态落盘即可返回实时 5 桶、TTFT、TPS 与规范动作文案
 	liveJSON, err := svcWithProxy.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convLive+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics live: %v", err)
@@ -652,16 +717,43 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	if err := json.Unmarshal([]byte(liveJSON), &mLive); err != nil {
 		t.Fatalf("unmarshal mLive: %v", err)
 	}
-	if mLive.SourceLabel != "生成中" || mLive.Context == nil || mLive.Context.UsedTokens != 4500 ||
+	if mLive.SourceLabel != "生成回复" || mLive.Context == nil || mLive.Context.UsedTokens != 4500 ||
 		mLive.Context.BreakdownKind != "gateway_5" || mLive.Context.StepsCount != 1 {
-		t.Fatalf("unexpected live streaming context: %+v", mLive.Context)
+		t.Fatalf("unexpected live streaming context: label=%q ctx=%+v", mLive.SourceLabel, mLive.Context)
 	}
-	if mLive.Performance == nil || mLive.Performance.Status != "streaming" || mLive.Performance.SourceLabel != "生成中" ||
+	if mLive.Performance == nil || mLive.Performance.Status != "streaming" || mLive.Performance.SourceLabel != "生成回复" ||
+		mLive.Performance.ActionLabel != "生成回复" ||
 		mLive.Performance.FirstTokenMs == nil || *mLive.Performance.FirstTokenMs != 240 ||
 		mLive.Performance.TokensPerSecond == nil || *mLive.Performance.TokensPerSecond <= 0 ||
 		mLive.Performance.SessionTotalTokens != 1340 || mLive.Performance.QuotaBadge != "5h 98.00%" ||
 		math.Abs(mLive.Performance.SessionCostUsd-0.0042) > 1e-6 {
 		t.Fatalf("unexpected live streaming perf: %+v", mLive.Performance)
+	}
+
+	// 工具调用实时动作映射（查看文件 / 执行命令 / 创建文件 / 未知工具兜底）
+	toolCases := []struct {
+		kind, tool, target, wantLabel, wantTarget string
+	}{
+		{"thinking", "", "", "模型思考", ""},
+		{"tool_call", "view_file", "composer_hud.js (L1-50)", "查看文件", "composer_hud.js (L1-50)"},
+		{"tool_call", "run_command", "", "执行命令", ""},
+		{"tool_call", "write_to_file", "new.go", "创建文件", "new.go"},
+		{"tool_call", "replace_file_content", "edit.go", "编辑文件", "edit.go"},
+		{"tool_call", "mcp_custom_lookup", "", "调用工具", "mcp_custom_lookup"},
+	}
+	for _, tc := range toolCases {
+		reg.SetLiveAction(reqID, tc.kind, tc.tool, tc.target, false)
+		rawJSON, err := svcWithProxy.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convLive+`"}`)
+		if err != nil {
+			t.Fatalf("get_metrics(%s): %v", tc.tool, err)
+		}
+		var mTool model.ComposerHUDMetrics
+		if err := json.Unmarshal([]byte(rawJSON), &mTool); err != nil {
+			t.Fatalf("unmarshal mTool: %v", err)
+		}
+		if mTool.SourceLabel != tc.wantLabel || mTool.Performance == nil || mTool.Performance.ActionLabel != tc.wantLabel || mTool.Performance.ActionTarget != tc.wantTarget {
+			t.Fatalf("tool(%s) = label:%q target:%q, want %q / %q", tc.tool, mTool.SourceLabel, mTool.Performance.ActionTarget, tc.wantLabel, tc.wantTarget)
+		}
 	}
 
 	// 通知限流节流函数覆盖（正常入队，不因空队列/子代理异常）
@@ -680,5 +772,168 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	if mDone.SourceLabel != "网关实时" || mDone.Context == nil || mDone.Context.UsedTokens != 4800 ||
 		mDone.Performance == nil || mDone.Performance.Status != "ok" {
 		t.Fatalf("unexpected completed retiring overlay: %+v", mDone)
+	}
+
+	// 会话压缩任务即使在主会话名下流式返回摘要，也必须显示“会话压缩”并保持主会话已提交上下文，退场后平滑回归“网关实时”
+	reqComp := reg.RegisterSession(nil, convLive, "app", "a@test.com", "gemini-3-flash", false, true, "acc-1", model.SessionAttribution{})
+	reg.SetLiveAction(reqComp, "compression_task", "", "", true)
+	reg.RecordChunk(reqComp, 15, true, 52130)
+	compJSON, err := svcWithProxy.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convLive+`"}`)
+	if err != nil {
+		t.Fatalf("get_metrics compression: %v", err)
+	}
+	var mComp model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(compJSON), &mComp); err != nil {
+		t.Fatalf("unmarshal mComp: %v", err)
+	}
+	if mComp.SourceLabel != "会话压缩" || mComp.Performance == nil || mComp.Performance.ActionLabel != "会话压缩" || mComp.Performance.Status != "streaming" {
+		t.Fatalf("expected 会话压缩 during compaction task, got %+v / %+v", mComp, mComp.Performance)
+	}
+	if mComp.Context == nil || mComp.Context.UsedTokens != 1000 {
+		t.Fatalf("expected prior committed conversation context preserved during compaction, got %+v", mComp.Context)
+	}
+	reg.CompleteSession(reqComp, 15, 509000)
+	compDoneJSON, err := svcWithProxy.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convLive+`"}`)
+	if err != nil {
+		t.Fatalf("get_metrics compression done: %v", err)
+	}
+	var mCompDone model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(compDoneJSON), &mCompDone); err != nil {
+		t.Fatalf("unmarshal mCompDone: %v", err)
+	}
+	if mCompDone.SourceLabel != "网关实时" || mCompDone.Performance == nil || mCompDone.Performance.Status != "ok" {
+		t.Fatalf("expected clean fallback to committed state after compaction retires, got %+v", mCompDone)
+	}
+}
+
+func TestComposerHUDRoutingAndLongTurnL1Preservation(t *testing.T) {
+	svc, paths := newTestStudioServiceForCDP(t)
+	db := svc.activityStore.DB()
+
+	// 1. L1 官方接力重试轮次提取 + 长耗时请求 (.db 延后落盘不误判 L1 过期)
+	const convRelay = "conv-routing-relay-01"
+	startTS := time.Now().Add(-28 * time.Second).UnixMilli()
+	identityJSON := `{"requested_model_id":"gemini-3-pro","runtime_model_id":"gemini-3-pro-high","upstream_model_id":"gemini-3-pro-preview-05","response_model_id":"gemini-3-pro-preview-05"}`
+	extraJSON := `{"cost_usd":0.012,"decision_reason":"Primary unavailable; failover relayed to optimal backup account"}`
+	if _, err := db.Exec(`
+		INSERT INTO activity_logs (
+			id, timestamp, method, path, status_code, duration_ms,
+			first_token_ms, tokens_per_second,
+			input_tokens, output_tokens, cache_read_tokens,
+			model_id, is_official_passthrough, session_id, is_subagent,
+			routed_account_id, routed_account_email, host_account_email,
+			routing_strategy, is_relayed, retry_count,
+			model_identity_json, extra_metadata_json
+		) VALUES (
+			'relay-turn-1', ?, 'POST', '/v1/generateContent', 200, 23000,
+			10680, 140.0,
+			5000, 3100, 270000,
+			'gemini-3-pro-high', 1, ?, 0,
+			'acc-backup', 'backup@example.com', 'primary@example.com',
+			'FAILOVER_RELAY', 1, 1,
+			?, ?
+		)
+	`, startTS, convRelay, identityJSON, extraJSON); err != nil {
+		t.Fatalf("insert relay row: %v", err)
+	}
+
+	// 模拟宿主在长耗时轮次结束后 500ms 才落盘 sessions DB（晚于请求 startTS+2500ms），且本地估算上下文与网关偏差 150 token
+	relayDBPath := filepath.Join(paths.SharedRuntimeDir(), "conversations", convRelay+".db")
+	createTestSessionDB(t, relayDBPath, [][]byte{
+		encodeTestGenMetadataBlob("gemini-3-pro-high", 5150, 0, 270000, 0, 3100),
+	}, 1)
+
+	relayJSON, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "t-relay", `{"action":"get_metrics","conversationId":"`+convRelay+`"}`)
+	if err != nil {
+		t.Fatalf("get_metrics convRelay: %v", err)
+	}
+	var mRelay model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(relayJSON), &mRelay); err != nil {
+		t.Fatalf("unmarshal mRelay: %v", err)
+	}
+	if mRelay.SourceKind != "gateway" || mRelay.SourceLabel != "网关实时" {
+		t.Fatalf("expected long turn to preserve L1 gateway source instead of false stale fallback, got %+v", mRelay)
+	}
+	if mRelay.Routing == nil {
+		t.Fatalf("expected Routing populated on mRelay")
+	}
+	if mRelay.Routing.StrategyLabel != "故障转移" || !mRelay.Routing.IsRelayed ||
+		mRelay.Routing.AccountEmail != "backup@example.com" || mRelay.Routing.HostAccountEmail != "primary@example.com" ||
+		mRelay.Routing.UpstreamModelID != "gemini-3-pro-preview-05" || mRelay.Routing.DisplayModel != "gemini-3-pro-preview-05" ||
+		mRelay.Routing.RetryCount != 1 {
+		t.Fatalf("unexpected relay routing metrics: %+v", mRelay.Routing)
+	}
+	if !strings.Contains(mRelay.Routing.DecisionReason, "备用账号") || !strings.Contains(mRelay.Routing.DecisionReason, "重试 1 次") {
+		t.Fatalf("expected translated Chinese failover reason with retry count, got %q", mRelay.Routing.DecisionReason)
+	}
+
+	// 2. BYOK 路由归因：展示服务商名与上游实际模型
+	const convBYOK = "conv-routing-byok-01"
+	byokIdentity := `{"requested_model_id":"byok-sonnet","provider_model_id":"anthropic/claude-sonnet-4.5","display_name":"Claude Sonnet 4.5"}`
+	if _, err := db.Exec(`
+		INSERT INTO activity_logs (
+			id, timestamp, method, path, status_code, duration_ms,
+			input_tokens, output_tokens, model_id, is_official_passthrough,
+			session_id, is_subagent, provider_name, model_identity_json
+		) VALUES (
+			'byok-turn-1', ?, 'POST', '/v1/messages', 200, 900,
+			1200, 320, 'byok-sonnet', 0,
+			?, 0, 'OpenRouter', ?
+		)
+	`, time.Now().UnixMilli(), convBYOK, byokIdentity); err != nil {
+		t.Fatalf("insert byok row: %v", err)
+	}
+	byokJSON, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "t-byok", `{"action":"get_metrics","conversationId":"`+convBYOK+`"}`)
+	if err != nil {
+		t.Fatalf("get_metrics convBYOK: %v", err)
+	}
+	var mBYOK model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(byokJSON), &mBYOK); err != nil {
+		t.Fatalf("unmarshal mBYOK: %v", err)
+	}
+	if mBYOK.Routing == nil || mBYOK.Routing.StrategyLabel != "BYOK" ||
+		mBYOK.Routing.ProviderName != "OpenRouter" || mBYOK.Routing.DisplayModel != "anthropic/claude-sonnet-4.5" {
+		t.Fatalf("unexpected BYOK routing metrics: %+v", mBYOK.Routing)
+	}
+
+	// 3. 在途路由/上游切换时，notifyInFlightHUD 无需等待节流间隔即刻入队推送
+	svc.notifyInFlightHUD([]model.ActiveSessionNodeState{{
+		SessionID:          convRelay,
+		RequestID:          "req-rt-1",
+		FlowPhase:          model.PhaseStreamingBack,
+		AccountID:          "acc-primary",
+		AccountEmail:       "primary@example.com",
+		IsOfficial:         true,
+		SessionAttribution: model.SessionAttribution{RoutingStrategy: "FAILOVER_RELAY", UpstreamModelID: "gemini-3-pro"},
+	}})
+	select {
+	case got := <-svc.hudPushCh:
+		if got != convRelay {
+			t.Fatalf("first push = %q, want %q", got, convRelay)
+		}
+	default:
+		t.Fatalf("expected immediate first in-flight push")
+	}
+	svc.notifyInFlightHUD([]model.ActiveSessionNodeState{{
+		SessionID:    convRelay,
+		RequestID:    "req-rt-1",
+		FlowPhase:    model.PhaseStreamingBack,
+		AccountID:    "acc-backup",
+		AccountEmail: "backup@example.com",
+		IsOfficial:   true,
+		SessionAttribution: model.SessionAttribution{
+			RoutingStrategy: "FAILOVER_RELAY",
+			IsRelayed:       true,
+			UpstreamModelID: "gemini-3-pro-preview-05",
+			DecisionReason:  "Primary unavailable; failover relayed to optimal backup account",
+		},
+	}})
+	select {
+	case got := <-svc.hudPushCh:
+		if got != convRelay {
+			t.Fatalf("failover push = %q, want %q", got, convRelay)
+		}
+	default:
+		t.Fatalf("expected immediate push when routing carrier or upstream model changes within throttle window")
 	}
 }

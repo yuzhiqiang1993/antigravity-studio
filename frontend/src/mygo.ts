@@ -269,6 +269,9 @@ export interface ActiveSessionNodeState {
   context_tokens?: number;
   context_breakdown?: ContextBreakdown;
   flow_phase: SessionFlowPhase;
+  action_kind?: string;
+  tool_call_name?: string;
+  action_target?: string;
   exit_alpha: number;
   is_retiring: boolean;
   is_subagent: boolean;
@@ -1881,6 +1884,10 @@ export const StudioService = {
   /** GetOverviewData 聚合全景调度驾驶舱综合状态数据 */
   getOverviewData(): Promise<OverviewData | null> {
     return call("StudioService.GetOverviewData");
+  },
+  /** GetPromptOptimizeModelOptions 返回提示词增强可选模型（官方 Gemini 文本模型按 Flash 极速优先排序，附带已启用的 BYOK 模型）。 */
+  getPromptOptimizeModelOptions(): Promise<TitleModelOption[]> {
+    return call("StudioService.GetPromptOptimizeModelOptions");
   },
   /** GetProviderPresets 获取详细的服务商全元数据模板（含协议、基地址与标签） */
   getProviderPresets(): Promise<ProviderPresetTemplate[]> {

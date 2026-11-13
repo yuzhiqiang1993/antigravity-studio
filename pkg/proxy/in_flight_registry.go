@@ -29,6 +29,10 @@ type activeEntry struct {
 	timeToFirstTokenMs   int64
 	elapsedSeconds       int
 	flowPhase            model.SessionFlowPhase
+	actionKind           string
+	toolCallName         string
+	actionTarget         string
+	actionLocked         bool
 	exitAlpha            float64
 	isRetiring           bool
 	isSubagent           bool
@@ -374,6 +378,41 @@ func (r *InFlightRegistry) UpdatePhase(
 	go r.triggerBroadcast()
 }
 
+// SetLiveAction 更新在途请求的当前动作语义（如 compression_task / thinking / tool_call / responding）；
+// 当 lock 为 true 时锁定辅助任务语义，避免流式输出摘要时覆盖为普通对话回复。
+func (r *InFlightRegistry) SetLiveAction(reqID, actionKind, toolName, actionTarget string, lock bool) {
+	if r == nil || reqID == "" {
+		return
+	}
+	actionKind = strings.TrimSpace(actionKind)
+	toolName = strings.TrimSpace(toolName)
+	actionTarget = strings.TrimSpace(actionTarget)
+
+	r.mu.Lock()
+	entry, ok := r.sessions[reqID]
+	if !ok || entry.isRetiring || (entry.actionLocked && !lock) {
+		r.mu.Unlock()
+		return
+	}
+	changed := entry.actionKind != actionKind ||
+		entry.toolCallName != toolName ||
+		entry.actionTarget != actionTarget ||
+		entry.actionLocked != (entry.actionLocked || lock)
+	if !changed {
+		r.mu.Unlock()
+		return
+	}
+	entry.actionKind = actionKind
+	entry.toolCallName = toolName
+	entry.actionTarget = actionTarget
+	if lock {
+		entry.actionLocked = true
+	}
+	r.mu.Unlock()
+
+	go r.triggerBroadcast()
+}
+
 // SetQuotaBadge 设置在途请求的配额徽章文案（如 "5h 85%" 或 "BYOK"）
 func (r *InFlightRegistry) SetQuotaBadge(reqID string, badgeText string) {
 	r.mu.Lock()
@@ -584,6 +623,9 @@ func (r *InFlightRegistry) snapshotLocked(now time.Time) []model.ActiveSessionNo
 			ContextTokens:      e.contextTokens,
 			ContextBreakdown:   e.contextBreakdown,
 			FlowPhase:          e.flowPhase,
+			ActionKind:         e.actionKind,
+			ToolCallName:       e.toolCallName,
+			ActionTarget:       e.actionTarget,
 			ExitAlpha:          alpha,
 			IsRetiring:         e.isRetiring,
 			IsSubagent:         e.isSubagent,

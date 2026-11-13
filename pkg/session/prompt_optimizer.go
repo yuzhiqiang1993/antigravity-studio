@@ -44,8 +44,9 @@ type PromptOptimizeRequest struct {
 	CandidateModels   []string                              `json:"-"`
 	Quotas            map[string]model.AccountQuotaSnapshot `json:"-"`
 	HTTPClient        *http.Client                          `json:"-"`
-	OfficialEndpoint  string                         `json:"-"`
-	LocalProxyBaseURL string                         `json:"-"`
+	OfficialEndpoint  string                                `json:"-"`
+	LocalProxyBaseURL string                                `json:"-"`
+	ForceLocalProxy   bool                                  `json:"-"`
 }
 
 // PromptOptimizeResult 提示词增强优化输出。
@@ -101,8 +102,8 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 	preferred := strings.TrimSpace(req.ModelID)
 	localProxy := strings.TrimRight(strings.TrimSpace(req.LocalProxyBaseURL), "/")
 
-	// 显式指定非 Gemini 模型且提供本地代理地址时，复用 OpenAI 兼容接口走本地路由（兼容 BYOK）
-	if preferred != "" && !isGeminiOptimizeModel(preferred) && localProxy != "" && strings.TrimSpace(req.OfficialEndpoint) == "" {
+	// 显式指定 BYOK 或非 Gemini 模型且提供本地代理地址时，复用 OpenAI 兼容接口走本地路由
+	if preferred != "" && (req.ForceLocalProxy || !isGeminiOptimizeModel(preferred)) && localProxy != "" && strings.TrimSpace(req.OfficialEndpoint) == "" {
 		optimized, err := callChatCompletionsOptimize(ctx, localProxy, preferred, systemPrompt, userPayload, client)
 		if err != nil {
 			return nil, err
@@ -438,6 +439,11 @@ func isExcludedOptimizeModel(id string) bool {
 	return model.HasNonTextTitleModality(lower)
 }
 
+// ScoreOptimizeModelCandidate 对候选优化模型按极速响应优先级打分（Gemini Flash 极速档优先于 High/Pro）。
+func ScoreOptimizeModelCandidate(id string) int {
+	return scoreOptimizeModelCandidate(id)
+}
+
 func scoreOptimizeModelCandidate(id string) int {
 	lower := strings.ToLower(strings.TrimSpace(id))
 	score := extractOptimizeVersionScore(lower)
@@ -447,6 +453,10 @@ func scoreOptimizeModelCandidate(id string) int {
 	hasFlash := false
 	hasLite := false
 	hasPro := false
+	hasMinimal := false
+	hasLow := false
+	hasMedium := false
+	hasHigh := false
 	hasHeavy := false
 	for _, tok := range tokens {
 		switch tok {
@@ -456,6 +466,14 @@ func scoreOptimizeModelCandidate(id string) int {
 			hasLite = true
 		case "pro":
 			hasPro = true
+		case "minimal":
+			hasMinimal = true
+		case "low":
+			hasLow = true
+		case "medium", "med":
+			hasMedium = true
+		case "high":
+			hasHigh = true
 		case "thinking", "max", "ultra":
 			hasHeavy = true
 		}
@@ -468,13 +486,25 @@ func scoreOptimizeModelCandidate(id string) int {
 		score += 400
 	}
 	if hasFlash && hasLite {
-		score += 100
+		score += 45
 	}
 	if strings.Contains(lower, "gemini") {
 		score += 300
 	}
-	if hasHeavy {
-		score -= 100
+	// 提示词改写优先低思考/极速档位，减少高思考推理延迟。
+	switch {
+	case hasHeavy:
+		score -= 120
+	case hasHigh:
+		score -= 80
+	case hasMedium:
+		score -= 20
+	case hasMinimal:
+		score += 60
+	case hasLow:
+		score += 40
+	case !hasLite:
+		score += 20
 	}
 	return score
 }

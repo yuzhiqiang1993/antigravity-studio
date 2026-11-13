@@ -409,6 +409,7 @@ func (p *officialPipeline) registerInFlightAndPending() {
 			s.inFlightRegistry.SetQuotaBadge(p.reqID, badge)
 		}
 		s.inFlightRegistry.UpdatePhase(p.reqID, model.PhaseThinking, 0, 0)
+		s.seedInFlightLiveAction(p.reqID, p.sess)
 	} else {
 		p.reqID = fmt.Sprintf("req_%d_%d", time.Now().UnixNano(), reqCounter.Add(1))
 	}
@@ -1075,8 +1076,12 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 				s.inFlightRegistry.SetContextTokens(p.reqID, ctxTokens)
 			}
 		}
-		p.metrics, p.responseErr = StreamSSEThroughWithContext(p.w, responseBody, p.start,
-			s.newStreamChunkCallback(p.reqID, p.modelID, p.start, p.isAiChat, &recordedTTFT), onContext, p.onResponseModel)
+		p.metrics, p.responseErr = StreamSSEThroughWithHooks(p.w, responseBody, p.start, StreamSSEHooks{
+			OnChunk:    s.newStreamChunkCallback(p.reqID, p.modelID, p.start, p.isAiChat, &recordedTTFT),
+			OnContext:  onContext,
+			OnActivity: s.newStreamActivityCallback(p.reqID, p.isAiChat),
+			OnModel:    []func(string){p.onResponseModel},
+		})
 	} else {
 		p.metrics, p.responseErr = copyResponseWithUsageObservation(p.w, responseBody, p.onResponseModel)
 	}

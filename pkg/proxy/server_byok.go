@@ -158,6 +158,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			s.inFlightRegistry.SetQuotaBadge(reqID, badge)
 		}
 		s.inFlightRegistry.UpdatePhase(reqID, model.PhaseThinking, 0, 0)
+		s.seedInFlightLiveAction(reqID, sess)
 	} else {
 		reqID = fmt.Sprintf("req_%d_%d", time.Now().UnixNano(), reqCounter.Add(1))
 	}
@@ -786,8 +787,12 @@ func (s *Server) forwardBYOK(
 				s.inFlightRegistry.SetContextTokens(reqID, ctxTokens)
 			}
 		}
-		metrics, streamErr := StreamSSEThroughWithContext(w, streamSource, start,
-			s.newStreamChunkCallback(reqID, requestedModelID, start, true, &recordedTTFT), onContext, onResponseModel)
+		metrics, streamErr := StreamSSEThroughWithHooks(w, streamSource, start, StreamSSEHooks{
+			OnChunk:    s.newStreamChunkCallback(reqID, requestedModelID, start, true, &recordedTTFT),
+			OnContext:  onContext,
+			OnActivity: s.newStreamActivityCallback(reqID, true),
+			OnModel:    []func(string){onResponseModel},
+		})
 		if metrics != nil && metrics.FirstTokenMs == 0 && recordedTTFT > 0 {
 			metrics.FirstTokenMs = recordedTTFT
 		}
@@ -909,6 +914,7 @@ func (s *Server) deliverBYOKConvertedResponse(
 			usageObserver.onContext = func(ctxTokens int64) {
 				s.inFlightRegistry.SetContextTokens(reqID, ctxTokens)
 			}
+			usageObserver.SetActivityCallback(s.newStreamActivityCallback(reqID, true))
 		}
 		metrics, convertErr := ConvertStreamWithStart(
 			w,

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -165,9 +166,116 @@ func (s *StudioService) SaveComposerConfig(cfg model.ComposerHUDConfig) error {
 	return nil
 }
 
+// GetPromptOptimizeModelOptions 返回提示词增强可选模型（官方 Gemini 文本模型按 Flash 极速优先排序，附带已启用的 BYOK 模型）。
+func (s *StudioService) GetPromptOptimizeModelOptions() []model.TitleModelOption {
+	if s == nil {
+		return []model.TitleModelOption{}
+	}
+	official := append([]model.TitleModelOption(nil), s.GetAiTitleModelOptions()...)
+	sort.SliceStable(official, func(i, j int) bool {
+		si := session.ScoreOptimizeModelCandidate(official[i].ID)
+		sj := session.ScoreOptimizeModelCandidate(official[j].ID)
+		if si != sj {
+			return si > sj
+		}
+		return official[i].DisplayName < official[j].DisplayName
+	})
+
+	options := make([]model.TitleModelOption, 0, len(official)+8)
+	seen := make(map[string]struct{}, len(official)+8)
+	for _, opt := range official {
+		id := strings.TrimSpace(opt.ID)
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		options = append(options, opt)
+	}
+
+	if s.configStore != nil {
+		cfg := s.configStore.Get()
+		for _, v := range cfg.ModelRouteVariants {
+			if !v.Enabled {
+				continue
+			}
+			id := strings.TrimSpace(model.CatalogKey(v))
+			if id == "" {
+				id = strings.TrimSpace(v.RuntimeModelID)
+			}
+			if id == "" {
+				continue
+			}
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+			display := strings.TrimSpace(v.DisplayName)
+			if display == "" {
+				display = id
+			}
+			options = append(options, model.TitleModelOption{
+				ID:           id,
+				DisplayName:  display,
+				GroupName:    "BYOK",
+				VariantLabel: strings.TrimSpace(v.RuntimeModelID),
+			})
+		}
+		for _, b := range cfg.ProviderModelBindings {
+			if !b.Enabled {
+				continue
+			}
+			id := strings.TrimSpace(b.ProviderModelID)
+			if id == "" {
+				continue
+			}
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+			display := strings.TrimSpace(b.DisplayName)
+			if display == "" {
+				display = id
+			}
+			options = append(options, model.TitleModelOption{
+				ID:          id,
+				DisplayName: display,
+				GroupName:   "BYOK",
+			})
+		}
+	}
+	return options
+}
+
 // OptimizePrompt 调用官方或本地 BYOK 模型对用户输入提示词进行结构化增强优化。
 func (s *StudioService) OptimizePrompt(req model.PromptOptimizeRequest) (*model.PromptOptimizeResult, error) {
 	return s.optimizePromptWithEndpoint(s.operationContext(), req, "")
+}
+
+func (s *StudioService) isBYOKOptimizeModel(appCfg model.AppConfig, modelID string) bool {
+	trimmed := strings.TrimSpace(modelID)
+	if trimmed == "" {
+		return false
+	}
+	for _, v := range appCfg.ModelRouteVariants {
+		if !v.Enabled {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(model.CatalogKey(v)), trimmed) ||
+			strings.EqualFold(strings.TrimSpace(v.CatalogModelID), trimmed) ||
+			strings.EqualFold(strings.TrimSpace(v.RuntimeModelID), trimmed) ||
+			strings.EqualFold(strings.TrimSpace(v.VariantID), trimmed) {
+			return true
+		}
+	}
+	for _, b := range appCfg.ProviderModelBindings {
+		if b.Enabled && strings.EqualFold(strings.TrimSpace(b.ProviderModelID), trimmed) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *StudioService) optimizePromptWithEndpoint(
@@ -203,10 +311,11 @@ func (s *StudioService) optimizePromptWithEndpoint(
 
 	account, accounts, quotas, candidates := s.prepareOptimizeAccountAndCandidates(opCtx, appCfg, preferredModel)
 	localProxy := s.localProxyBaseURL()
+	forceLocalProxy := preferredModel != "" && s.isBYOKOptimizeModel(appCfg, preferredModel)
 
 	var httpClient *http.Client
 	if s.clientRegistry != nil {
-		if preferredModel != "" && !isGeminiOptimizeCandidate(preferredModel) && localProxy != "" && strings.TrimSpace(officialEndpoint) == "" {
+		if preferredModel != "" && (forceLocalProxy || !isGeminiOptimizeCandidate(preferredModel)) && localProxy != "" && strings.TrimSpace(officialEndpoint) == "" {
 			httpClient = s.clientRegistry.GlobalAPIClient()
 		} else if account != nil {
 			httpClient = s.clientRegistry.GetAPIClient(account)
@@ -232,6 +341,7 @@ func (s *StudioService) optimizePromptWithEndpoint(
 		HTTPClient:        httpClient,
 		OfficialEndpoint:  strings.TrimSpace(officialEndpoint),
 		LocalProxyBaseURL: localProxy,
+		ForceLocalProxy:   forceLocalProxy,
 	})
 	if err != nil {
 		return nil, err
@@ -336,13 +446,16 @@ func (s *StudioService) prepareOptimizeAccountAndCandidates(
 	}
 
 	appendCandidate(preferredModel)
-	if preferredModel == "" {
-		if resolved := s.resolvePreferredAdviceModelID(appCfg.AITitleModel); resolved != "" {
-			appendCandidate(resolved)
-		}
+	for _, opt := range s.GetAiTitleModelOptions() {
+		appendCandidate(opt.ID)
 	}
 	for _, id := range s.resolveOfficialTitleModelCandidates(preferredModel) {
 		appendCandidate(id)
+	}
+	if preferredModel == "" && len(candidates) == 0 {
+		if resolved := s.resolvePreferredAdviceModelID(""); resolved != "" {
+			appendCandidate(resolved)
+		}
 	}
 	return primary, accounts, quotas, candidates
 }
@@ -400,6 +513,7 @@ func (s *StudioService) startHUDPushWorkerLocked(ctx context.Context) {
 						refreshPayload, err := json.Marshal(&model.ComposerHUDMetrics{
 							RequestRefresh: true,
 							OptimizeStyle:  s.currentOptimizeStyle(),
+							OptimizeModel:  s.currentOptimizeModel(),
 							UpdatedAt:      time.Now().UnixMilli(),
 						})
 						if err == nil {
@@ -500,13 +614,22 @@ func (s *StudioService) notifyActivityLogged(record *model.ActivityLog) {
 }
 
 type hudInFlightPushState struct {
-	reqID      string
-	phase      model.SessionFlowPhase
-	ttftMs     int64
-	ctxTokens  int64
-	tokenCount int64
-	tpsDeci    int64
-	pushedAt   time.Time
+	reqID           string
+	phase           model.SessionFlowPhase
+	actionKind      string
+	toolCallName    string
+	actionTarget    string
+	routingStrategy string
+	accountID       string
+	accountEmail    string
+	upstreamModelID string
+	decisionReason  string
+	quotaBadge      string
+	ttftMs          int64
+	ctxTokens       int64
+	tokenCount      int64
+	tpsDeci         int64
+	pushedAt        time.Time
 }
 
 func (s *StudioService) notifyInFlightHUD(sessions []model.ActiveSessionNodeState) {
@@ -514,13 +637,7 @@ func (s *StudioService) notifyInFlightHUD(sessions []model.ActiveSessionNodeStat
 		return
 	}
 	now := time.Now()
-	active := make(map[string]struct{}, len(sessions))
-	var toPush []string
-
-	s.inFlightHUDMu.Lock()
-	if s.inFlightHUDCache == nil {
-		s.inFlightHUDCache = make(map[string]hudInFlightPushState)
-	}
+	selected := make(map[string]*model.ActiveSessionNodeState, len(sessions))
 	for i := range sessions {
 		sess := &sessions[i]
 		if sess.IsSubagent {
@@ -533,33 +650,61 @@ func (s *StudioService) notifyInFlightHUD(sessions []model.ActiveSessionNodeStat
 		if !ok || convID == "" {
 			continue
 		}
-		active[convID] = struct{}{}
+		// 若同一会话同时存在活跃在途与正在退场的旧请求，优先保留活跃在途快照。
+		if prevSel, exists := selected[convID]; !exists || (prevSel.IsRetiring && !sess.IsRetiring) {
+			selected[convID] = sess
+		}
+	}
 
+	var toPush []string
+	s.inFlightHUDMu.Lock()
+	if s.inFlightHUDCache == nil {
+		s.inFlightHUDCache = make(map[string]hudInFlightPushState)
+	}
+	for convID, sess := range selected {
 		tpsDeci := int64(math.Round(sess.TokensPerSecond * 10))
 		prev, existed := s.inFlightHUDCache[convID]
 		immediate := !existed ||
 			prev.reqID != sess.RequestID ||
 			prev.phase != sess.FlowPhase ||
+			prev.actionKind != sess.ActionKind ||
+			prev.toolCallName != sess.ToolCallName ||
+			prev.actionTarget != sess.ActionTarget ||
+			prev.routingStrategy != sess.RoutingStrategy ||
+			prev.accountID != sess.AccountID ||
+			prev.accountEmail != sess.AccountEmail ||
+			prev.upstreamModelID != sess.UpstreamModelID ||
+			prev.decisionReason != sess.DecisionReason ||
+			prev.quotaBadge != sess.QuotaBadgeText ||
 			(prev.ttftMs == 0 && sess.TimeToFirstTokenMs > 0) ||
 			prev.ctxTokens != sess.ContextTokens
 		throttledDelta := (prev.tokenCount != sess.TokenCount || prev.tpsDeci != tpsDeci) &&
-			now.Sub(prev.pushedAt) >= 250*time.Millisecond
+			now.Sub(prev.pushedAt) >= 110*time.Millisecond
 		if !immediate && !throttledDelta {
 			continue
 		}
 		s.inFlightHUDCache[convID] = hudInFlightPushState{
-			reqID:      sess.RequestID,
-			phase:      sess.FlowPhase,
-			ttftMs:     sess.TimeToFirstTokenMs,
-			ctxTokens:  sess.ContextTokens,
-			tokenCount: sess.TokenCount,
-			tpsDeci:    tpsDeci,
-			pushedAt:   now,
+			reqID:           sess.RequestID,
+			phase:           sess.FlowPhase,
+			actionKind:      sess.ActionKind,
+			toolCallName:    sess.ToolCallName,
+			actionTarget:    sess.ActionTarget,
+			routingStrategy: sess.RoutingStrategy,
+			accountID:       sess.AccountID,
+			accountEmail:    sess.AccountEmail,
+			upstreamModelID: sess.UpstreamModelID,
+			decisionReason:  sess.DecisionReason,
+			quotaBadge:      sess.QuotaBadgeText,
+			ttftMs:          sess.TimeToFirstTokenMs,
+			ctxTokens:       sess.ContextTokens,
+			tokenCount:      sess.TokenCount,
+			tpsDeci:         tpsDeci,
+			pushedAt:        now,
 		}
 		toPush = append(toPush, convID)
 	}
 	for convID := range s.inFlightHUDCache {
-		if _, ok := active[convID]; !ok {
+		if _, ok := selected[convID]; !ok {
 			delete(s.inFlightHUDCache, convID)
 		}
 	}
@@ -662,6 +807,13 @@ func (s *StudioService) currentOptimizeStyle() model.PromptOptimizeStyle {
 	return style
 }
 
+func (s *StudioService) currentOptimizeModel() string {
+	if s == nil || s.configStore == nil {
+		return ""
+	}
+	return model.NormalizeComposerHUDConfig(s.configStore.Get().ComposerHUD).OptimizeModel
+}
+
 func (s *StudioService) buildComposerHUDMetrics(
 	ctx context.Context,
 	hostType model.HostType,
@@ -672,18 +824,24 @@ func (s *StudioService) buildComposerHUDMetrics(
 		ctx = context.Background()
 	}
 	style := s.currentOptimizeStyle()
+	optModel := s.currentOptimizeModel()
 	nowMs := time.Now().UnixMilli()
 	convID, ok := normalizeHUDConversationID(conversationID)
 	if !ok || convID == "" {
-		return buildEmptyComposerHUDMetrics("", style, nowMs)
+		out := buildEmptyComposerHUDMetrics("", style, nowMs)
+		out.OptimizeModel = optModel
+		return out
 	}
 
 	domLimit := parseDOMContextWindow(domContextWindow)
 	inFlight := s.findActiveInFlightSession(convID)
 	base := s.resolveCommittedComposerHUDMetrics(ctx, hostType, convID, style, domLimit, inFlight != nil && !inFlight.IsRetiring)
 	if inFlight != nil {
-		return s.applyInFlightHUDMetrics(base, inFlight, convID, style, domLimit, nowMs)
+		out := s.applyInFlightHUDMetrics(base, inFlight, convID, style, domLimit, nowMs)
+		out.OptimizeModel = optModel
+		return out
 	}
+	base.OptimizeModel = optModel
 	base.UpdatedAt = nowMs
 	return base
 }
@@ -700,10 +858,21 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 	l1Metrics, l1HasUsage := s.queryHUDGatewaySession(ctx, convID, style, domLimit)
 	dbDetail, dbOK := s.readSessionDBHUDDetail(convID)
 
+	var l1EndMs int64
+	if l1Metrics != nil && l1Metrics.Performance != nil {
+		l1EndMs = l1Metrics.Performance.Timestamp
+		if l1Metrics.Performance.DurationMs != nil && *l1Metrics.Performance.DurationMs > 0 {
+			l1EndMs += *l1Metrics.Performance.DurationMs
+		}
+	}
+
 	l1Stale := false
 	if l1Metrics != nil && l1Metrics.Performance != nil && dbOK {
-		if dbDetail.UpdatedAtMs > l1Metrics.Performance.Timestamp+2500 &&
-			(l1Metrics.Context == nil || dbDetail.LastContextTokens != l1Metrics.Context.UsedTokens) {
+		dbAfterL1End := dbDetail.UpdatedAtMs > l1EndMs+8000
+		ctxChanged := l1Metrics.Context == nil || dbDetail.LastContextTokens != l1Metrics.Context.UsedTokens
+		l1SessTok := l1Metrics.Performance.SessionTotalTokens
+		dbHasNewTurnTokens := dbDetail.TotalTokens > l1SessTok+max(int64(512), l1SessTok/20)
+		if dbAfterL1End && ctxChanged && dbHasNewTurnTokens {
 			l1Stale = true
 		}
 	}
@@ -718,6 +887,16 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 	// 2. 查询 L2a（宿主语言服务 ConnectRPC GetCascadeTrajectoryGeneratorMetadata）。
 	if !skipSlowRPC {
 		if l2aMetrics := s.queryHUDCascadeRPCSnapshot(ctx, hostType, convID, style, domLimit); l2aMetrics != nil {
+			if l1Metrics != nil && l1HasUsage && isHUDL2aSameLatestTurn(l1Metrics, l2aMetrics) {
+				if l1Metrics.Context != nil && l1Metrics.Context.StepsCount == 0 {
+					if l2aMetrics.Context != nil && l2aMetrics.Context.StepsCount > 0 {
+						l1Metrics.Context.StepsCount = l2aMetrics.Context.StepsCount
+					} else if dbOK {
+						l1Metrics.Context.StepsCount = maxInt(dbDetail.StepCount, len(dbDetail.Rows))
+					}
+				}
+				return l1Metrics
+			}
 			if l2aMetrics.Context != nil && l2aMetrics.Context.StepsCount == 0 && dbOK {
 				l2aMetrics.Context.StepsCount = maxInt(dbDetail.StepCount, len(dbDetail.Rows))
 			}
@@ -726,6 +905,9 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 				l2aMetrics.Performance != nil && (l2aMetrics.Performance.Status == "" || l2aMetrics.Performance.Status == "ok") {
 				l2aMetrics.Performance.Status = l1Metrics.Performance.Status
 				l2aMetrics.Performance.ErrorHint = l1Metrics.Performance.ErrorHint
+				if l1Metrics.Routing != nil {
+					l2aMetrics.Routing = l1Metrics.Routing
+				}
 			}
 			return l2aMetrics
 		}
@@ -761,6 +943,7 @@ func (s *StudioService) findActiveInFlightSession(convID string) *model.ActiveSe
 		return nil
 	}
 	sessions := reg.GetActiveSessions()
+	var retiringMatch *model.ActiveSessionNodeState
 	for i := range sessions {
 		sess := &sessions[i]
 		if sess.IsSubagent {
@@ -770,11 +953,136 @@ func (s *StudioService) findActiveInFlightSession(convID string) *model.ActiveSe
 			continue
 		}
 		if id, ok := normalizeHUDConversationID(sess.SessionID); ok && id == convID {
-			copySess := *sess
-			return &copySess
+			if !sess.IsRetiring {
+				copySess := *sess
+				return &copySess
+			}
+			if retiringMatch == nil {
+				copySess := *sess
+				retiringMatch = &copySess
+			}
 		}
 	}
-	return nil
+	return retiringMatch
+}
+
+var hudToolCallActionLabels = map[string]string{
+	"view_file":                  "查看文件",
+	"read_file":                  "查看文件",
+	"read_resource":              "查看文件",
+	"view_file_outline":          "查看文件",
+	"view_code_item":             "查看文件",
+	"read_notebook":              "查看文件",
+	"write_to_file":              "创建文件",
+	"write_file":                 "创建文件",
+	"create_file":                "创建文件",
+	"replace_file_content":       "编辑文件",
+	"multi_replace_file_content": "编辑文件",
+	"edit_file":                  "编辑文件",
+	"modify_file":                "编辑文件",
+	"notebook_edit":              "编辑文件",
+	"delete_file":                "删除文件",
+	"remove_file":                "删除文件",
+	"run_command":                "执行命令",
+	"bash":                       "执行命令",
+	"execute_command":            "执行命令",
+	"command_status":             "查看终端",
+	"send_command_input":         "查看终端",
+	"read_terminal":              "查看终端",
+	"manage_task":                "查看终端",
+	"grep_search":                "检索文件",
+	"find_by_name":               "检索文件",
+	"list_dir":                   "检索文件",
+	"glob":                       "检索文件",
+	"ripgrep":                    "检索文件",
+	"search_code":                "检索文件",
+	"search_web":                 "联网搜索",
+	"web_search":                 "联网搜索",
+	"read_url_content":           "读取网页",
+	"fetch_url":                  "读取网页",
+	"web_fetch":                  "读取网页",
+	"open_browser_url":           "操作浏览器",
+	"read_browser_page":          "操作浏览器",
+	"click_browser_pixel":        "操作浏览器",
+	"capture_browser_screenshot": "操作浏览器",
+	"browser_subagent":           "操作浏览器",
+	"invoke_subagent":            "调度代理",
+	"manage_subagents":           "调度代理",
+	"define_subagent":            "调度代理",
+	"send_message":               "调度代理",
+	"swarm":                      "调度代理",
+	"read_board":                 "调度代理",
+	"post_message":               "调度代理",
+	"swarm_wait":                 "调度代理",
+	"agent":                      "调度代理",
+	"task":                       "调度代理",
+	"task_boundary":              "规划任务",
+	"todo_write":                 "规划任务",
+	"update_task":                "规划任务",
+	"notify_user":                "生成回复",
+}
+
+func resolveToolCallActionLabel(toolName string) string {
+	clean := strings.TrimSpace(strings.ToLower(toolName))
+	if clean == "" {
+		return "调用工具"
+	}
+	if label, ok := hudToolCallActionLabels[clean]; ok {
+		return label
+	}
+	if strings.HasPrefix(clean, "browser_") || strings.Contains(clean, "playwright") || strings.Contains(clean, "chrome-devtools") {
+		return "操作浏览器"
+	}
+	return "调用工具"
+}
+
+func isAuxiliaryHUDActionKind(kind string) bool {
+	switch strings.TrimSpace(kind) {
+	case "compression_task", "agent_monitoring", "web_search", "terminal_classifier", "title_generation":
+		return true
+	default:
+		return false
+	}
+}
+
+func resolveHUDLiveAction(sess *model.ActiveSessionNodeState) (kind, label, target string) {
+	if sess == nil {
+		return "thinking", "模型思考", ""
+	}
+	kind = strings.TrimSpace(sess.ActionKind)
+	toolName := strings.TrimSpace(sess.ToolCallName)
+	target = strings.TrimSpace(sess.ActionTarget)
+
+	switch kind {
+	case "compression_task":
+		return kind, "会话压缩", target
+	case "agent_monitoring":
+		if target == "" && toolName != "" {
+			target = toolName
+		}
+		return kind, "安全审查", target
+	case "web_search":
+		return kind, "联网搜索", target
+	case "terminal_classifier":
+		return kind, "终端检测", target
+	case "title_generation":
+		return kind, "生成标题", target
+	case "tool_call":
+		label = resolveToolCallActionLabel(toolName)
+		if target == "" && label == "调用工具" && toolName != "" {
+			target = toolName
+		}
+		return kind, label, target
+	case "responding":
+		return kind, "生成回复", ""
+	case "thinking":
+		return kind, "模型思考", ""
+	default:
+		if sess.FlowPhase == model.PhaseStreamingBack {
+			return "responding", "生成回复", ""
+		}
+		return "thinking", "模型思考", ""
+	}
 }
 
 func (s *StudioService) applyInFlightHUDMetrics(
@@ -789,7 +1097,13 @@ func (s *StudioService) applyInFlightHUDMetrics(
 		base.UpdatedAt = nowMs
 		return base
 	}
+	actionKind, actionLabel, actionTarget := resolveHUDLiveAction(sess)
 	isCompletedRetiring := sess.IsRetiring && sess.FlowPhase == model.PhaseCompleted
+	isAuxLive := isAuxiliaryHUDActionKind(actionKind)
+	if isAuxLive && isCompletedRetiring && base != nil {
+		base.UpdatedAt = nowMs
+		return base
+	}
 	if isCompletedRetiring && base != nil && base.SourceKind == "gateway" {
 		ctxSynced := sess.ContextTokens <= 0 || (base.Context != nil && base.Context.UsedTokens == sess.ContextTokens)
 		outSynced := sess.TokenCount <= 0 || (base.Performance != nil && base.Performance.OutputTokens != nil && int64(*base.Performance.OutputTokens) == sess.TokenCount)
@@ -800,10 +1114,13 @@ func (s *StudioService) applyInFlightHUDMetrics(
 	}
 
 	status := "streaming"
-	sourceLabel := "生成中"
+	sourceLabel := actionLabel
 	if isCompletedRetiring {
 		status = "ok"
 		sourceLabel = "网关实时"
+		actionKind = ""
+		actionLabel = ""
+		actionTarget = ""
 	}
 
 	modelID := firstNonEmptyString(
@@ -829,7 +1146,12 @@ func (s *StudioService) applyInFlightHUDMetrics(
 	}
 
 	var ctxMetrics *model.ComposerHUDContextMetrics
-	if sess.ContextBreakdown != nil || sess.ContextTokens > 0 {
+	if isAuxLive && !isCompletedRetiring && prevCtx != nil {
+		copyCtx := *prevCtx
+		copyCtx.SourceKind = "gateway"
+		copyCtx.SourceLabel = sourceLabel
+		ctxMetrics = &copyCtx
+	} else if sess.ContextBreakdown != nil || sess.ContextTokens > 0 {
 		stepsCount := 0
 		if prevCtx != nil {
 			stepsCount = prevCtx.StepsCount
@@ -853,6 +1175,9 @@ func (s *StudioService) applyInFlightHUDMetrics(
 	perf.SourceKind = "gateway"
 	perf.SourceLabel = sourceLabel
 	perf.Status = status
+	perf.ActionKind = actionKind
+	perf.ActionLabel = actionLabel
+	perf.ActionTarget = actionTarget
 	perf.ErrorHint = ""
 	perf.Timestamp = nowMs
 	if modelID != "" {
@@ -888,12 +1213,21 @@ func (s *StudioService) applyInFlightHUDMetrics(
 		}
 	}
 
+	var routing *model.ComposerHUDRoutingMetrics
+	if isAuxLive && !isCompletedRetiring && base != nil && base.Routing != nil {
+		copyRouting := *base.Routing
+		routing = &copyRouting
+	} else {
+		routing = buildComposerHUDRoutingFromSession(sess, perf.QuotaBadge, modelID)
+	}
+
 	return &model.ComposerHUDMetrics{
 		ConversationID: convID,
 		SourceKind:     "gateway",
 		SourceLabel:    sourceLabel,
 		Context:        ctxMetrics,
 		Performance:    &perf,
+		Routing:        routing,
 		OptimizeStyle:  style,
 		UpdatedAt:      nowMs,
 	}
@@ -906,6 +1240,221 @@ func firstNonEmptyString(candidates ...string) string {
 		}
 	}
 	return ""
+}
+
+func hudIntPtrVal(p *int) int64 {
+	if p == nil {
+		return 0
+	}
+	return int64(*p)
+}
+
+func hudInt64PtrVal(p *int64) int64 {
+	if p == nil {
+		return 0
+	}
+	return *p
+}
+
+func hudAbsDiff(a, b int64) int64 {
+	if a > b {
+		return a - b
+	}
+	return b - a
+}
+
+// isHUDL2aSameLatestTurn 判断 L2a (宿主 RPC) 返回的最新轮次是否与 L1 (网关实时) 指向同一轮生成，
+// 防止宿主在轮次结束后延迟落盘 conversations/<id>.db 导致误判 L1 过期并丢失路由与配额信息。
+func isHUDL2aSameLatestTurn(l1, l2a *model.ComposerHUDMetrics) bool {
+	if l1 == nil || l2a == nil || l1.Performance == nil || l2a.Performance == nil {
+		return false
+	}
+	p1, p2 := l1.Performance, l2a.Performance
+	out1, out2 := hudIntPtrVal(p1.OutputTokens), hudIntPtrVal(p2.OutputTokens)
+	ttft1, ttft2 := hudInt64PtrVal(p1.FirstTokenMs), hudInt64PtrVal(p2.FirstTokenMs)
+	in1, in2 := hudIntPtrVal(p1.InputTokens), hudIntPtrVal(p2.InputTokens)
+	var ctx1, ctx2 int64
+	if l1.Context != nil {
+		ctx1 = l1.Context.UsedTokens
+	}
+	if l2a.Context != nil {
+		ctx2 = l2a.Context.UsedTokens
+	}
+
+	outMatch := out1 > 0 && out2 > 0 && hudAbsDiff(out1, out2) <= max(int64(8), out1/50)
+	ttftMatch := ttft1 > 0 && ttft2 > 0 && hudAbsDiff(ttft1, ttft2) <= 200
+	ctxClose := ctx1 > 0 && ctx2 > 0 && hudAbsDiff(ctx1, ctx2) <= max(int64(64), ctx1/100)
+	inClose := in1 > 0 && in2 > 0 && hudAbsDiff(in1, in2) <= max(int64(64), in1/100)
+
+	if outMatch && (ttftMatch || ctxClose || inClose) {
+		return true
+	}
+	if p1.SessionTotalTokens > 0 && p2.SessionTotalTokens > 0 &&
+		p2.SessionTotalTokens <= p1.SessionTotalTokens+max(int64(128), p1.SessionTotalTokens/100) &&
+		(outMatch || ttftMatch || ctxClose) {
+		return true
+	}
+	return false
+}
+
+func stripHUDModelPrefix(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if idx := strings.LastIndex(s, "/models/"); idx >= 0 {
+		s = s[idx+len("/models/"):]
+	}
+	for _, prefix := range []string{
+		"official-variant:", "official-binding:", "variant:", "binding:", "catalog:", "runtime:", "models/",
+	} {
+		s = strings.TrimPrefix(s, prefix)
+	}
+	return strings.TrimSpace(s)
+}
+
+func compactHUDModelLabel(requested, runtime, upstream, response, displayName, fallback string) string {
+	return stripHUDModelPrefix(firstNonEmptyString(upstream, response, runtime, requested, displayName, fallback))
+}
+
+func formatHUDRoutingStrategyLabel(strategy string, isOfficial bool, providerName, rawReason string) string {
+	key := strings.ToUpper(strings.TrimSpace(strategy))
+	switch key {
+	case "FAILOVER_RELAY", "FAILOVER":
+		return "故障转移"
+	case "RESET_FIRST":
+		return "重置优先"
+	case "STICKY_SESSION", "STICKY":
+		return "粘性会话"
+	case "ROUND_ROBIN", "SWRR":
+		return "负载均衡"
+	case "MODEL_DISPATCH":
+		return "模型优先"
+	case "DIRECT_BYPASS":
+		return "未经网关"
+	}
+	if !isOfficial && (strings.TrimSpace(providerName) != "" || key == "BYOK") {
+		return "BYOK"
+	}
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(rawReason)), "relay disabled") {
+		return "官方直连"
+	}
+	if isOfficial {
+		return "官方直连"
+	}
+	return "网关转发"
+}
+
+func formatHUDDecisionReason(rawReason, target string, isOfficial bool, providerName string, retryCount int, isRelayed bool) string {
+	raw := strings.TrimSpace(rawReason)
+	t := strings.TrimSpace(target)
+	if t == "" {
+		t = strings.TrimSpace(providerName)
+	}
+	var translated string
+	switch raw {
+	case "Selected by earliest weekly reset priority":
+		translated = "按周额度重置时间优先分配给 " + t
+	case "Reused sticky session binding",
+		"Reused existing sticky session binding",
+		"Auxiliary task reused existing sticky session binding",
+		"Auxiliary task reused session binding from another family":
+		translated = "沿用当前会话绑定账号：" + t
+	case "Bound new sticky session to account":
+		translated = "已为当前会话绑定账号：" + t
+	case "Selected primary host account":
+		translated = "优先使用客户端登录账号：" + t
+	case "Relay disabled or single account":
+		translated = "单账号或未开启轮换，使用 " + t
+	case "Relay disabled; keep host account":
+		translated = "未开启账号轮换，直连宿主账号：" + t
+	case "Primary unavailable; failover relayed to optimal backup account":
+		translated = "主账号暂不可用，切至备用账号：" + t
+	case "Keep current relay serving account", "Keep current relay serving account after failure":
+		translated = "继续使用当前接力备用账号：" + t
+	case "Failover relayed to next optimal backup account":
+		translated = "请求异常自动重试，切换至下一备用账号：" + t
+	case "Restored primary host account after failure":
+		translated = "主账号已恢复可用，切回宿主账号：" + t
+	case "Auxiliary task selected without occupying a new session binding":
+		translated = "辅助轻量请求，免占绑定分配给 " + t
+	case "Fallback to first eligible candidate":
+		translated = "按候选顺序分配给可用账号：" + t
+	case "Last-gasp fallback while all accounts are cooling down or circuit-open",
+		"Last-gasp fallback to host account with remaining 5h quota",
+		"Last-gasp fallback to backup with largest remaining 5h quota":
+		translated = "全部账号冷却中，启用保底账号：" + t
+	default:
+		switch {
+		case strings.HasPrefix(raw, "Inherited parent sticky session binding: "):
+			translated = "继承父会话绑定账号：" + t
+		case strings.HasPrefix(raw, "Selected by SWRR after failure"):
+			translated = "遇到错误重试，按负载均衡分配给 " + t
+		case strings.HasPrefix(raw, "Selected by SWRR"):
+			translated = "按负载均衡分配给 " + t
+		case raw != "":
+			translated = raw
+		case !isOfficial && strings.TrimSpace(providerName) != "":
+			translated = "已由网关转换并路由至服务商 " + strings.TrimSpace(providerName)
+		case isRelayed && t != "":
+			translated = "已触发账号池接力，由 " + t + " 承接本轮请求"
+		case t != "":
+			translated = "由账号 " + t + " 承接本轮请求"
+		}
+	}
+	if retryCount > 0 && translated != "" {
+		translated = fmt.Sprintf("%s（已重试 %d 次）", translated, retryCount)
+	}
+	return translated
+}
+
+func buildComposerHUDRoutingFromSession(sess *model.ActiveSessionNodeState, quotaBadge, fallbackModel string) *model.ComposerHUDRoutingMetrics {
+	if sess == nil {
+		return nil
+	}
+	reqModel := strings.TrimSpace(sess.RequestedModelID)
+	runModel := firstNonEmptyString(sess.RuntimeModelID, sess.ModelName, fallbackModel)
+	upModel := strings.TrimSpace(sess.UpstreamModelID)
+	respModel := strings.TrimSpace(sess.ResponseModelID)
+	if reqModel == "" {
+		reqModel = firstNonEmptyString(sess.ModelName, fallbackModel)
+	}
+	accEmail := strings.TrimSpace(sess.AccountEmail)
+	hostEmail := strings.TrimSpace(sess.HostAccountEmail)
+	provider := strings.TrimSpace(sess.ProviderName)
+	target := firstNonEmptyString(accEmail, provider, hostEmail)
+	rawReason := strings.TrimSpace(sess.DecisionReason)
+	return &model.ComposerHUDRoutingMetrics{
+		Strategy:         strings.TrimSpace(sess.RoutingStrategy),
+		StrategyLabel:    formatHUDRoutingStrategyLabel(sess.RoutingStrategy, sess.IsOfficial, provider, rawReason),
+		IsOfficial:       sess.IsOfficial,
+		IsRelayed:        sess.IsRelayed,
+		AccountEmail:     accEmail,
+		HostAccountEmail: hostEmail,
+		ProviderName:     provider,
+		QuotaBadge:       strings.TrimSpace(quotaBadge),
+		RequestedModelID: reqModel,
+		RuntimeModelID:   runModel,
+		UpstreamModelID:  upModel,
+		ResponseModelID:  respModel,
+		DisplayModel:     compactHUDModelLabel(reqModel, runModel, upModel, respModel, "", fallbackModel),
+		DecisionReason:   formatHUDDecisionReason(rawReason, target, sess.IsOfficial, provider, 0, sess.IsRelayed),
+		DecisionRaw:      rawReason,
+		StatusCode:       sess.StatusCode,
+	}
+}
+
+func buildDirectBypassHUDRouting(modelID string) *model.ComposerHUDRoutingMetrics {
+	m := strings.TrimSpace(modelID)
+	return &model.ComposerHUDRoutingMetrics{
+		Strategy:         "DIRECT_BYPASS",
+		StrategyLabel:    "未经网关",
+		IsOfficial:       true,
+		RequestedModelID: m,
+		RuntimeModelID:   m,
+		DisplayModel:     compactHUDModelLabel(m, m, "", "", "", m),
+		DecisionReason:   "该会话最新轮次未经过 Studio 代理网关，无法观测上游调度与账号配额",
+	}
 }
 
 func (s *StudioService) buildGatewayContextMetrics(
@@ -986,24 +1535,122 @@ func buildEmptyComposerHUDMetrics(convID string, style model.PromptOptimizeStyle
 }
 
 type hudActivityRow struct {
-	id           string
-	ts           int64
-	durationMs   int64
-	firstTokenMs sql.NullInt64
-	tps          sql.NullFloat64
-	inTok        sql.NullInt64
-	outTok       sql.NullInt64
-	cacheRead    sql.NullInt64
-	cacheWrite   sql.NullInt64
-	reasoning    sql.NullInt64
-	modelID      string
-	routedAccID  string
-	routedEmail  string
-	isOfficial   bool
-	extraJSON    string
-	statusCode   int
-	errorSource  string
-	errorMsg     string
+	id                string
+	ts                int64
+	durationMs        int64
+	firstTokenMs      sql.NullInt64
+	tps               sql.NullFloat64
+	inTok             sql.NullInt64
+	outTok            sql.NullInt64
+	cacheRead         sql.NullInt64
+	cacheWrite        sql.NullInt64
+	reasoning         sql.NullInt64
+	modelID           string
+	routedAccID       string
+	routedEmail       string
+	hostAccEmail      string
+	routingStrategy   string
+	isRelayed         bool
+	providerName      string
+	modelIdentityJSON string
+	retryCount        int
+	isOfficial        bool
+	extraJSON         string
+	statusCode        int
+	errorSource       string
+	errorMsg          string
+}
+
+type hudModelIdentityPayload struct {
+	RequestedModelID string `json:"requested_model_id"`
+	CatalogModelID   string `json:"catalog_model_id"`
+	RuntimeModelID   string `json:"runtime_model_id"`
+	ProviderModelID  string `json:"provider_model_id"`
+	UpstreamModelID  string `json:"upstream_model_id"`
+	ResponseModelID  string `json:"response_model_id"`
+	DisplayName      string `json:"display_name"`
+}
+
+type hudExtraMetaPayload struct {
+	ContextBreakdown *model.ContextBreakdown `json:"context_breakdown"`
+	RequestedModelID string                  `json:"requested_model_id"`
+	UpstreamModelID  string                  `json:"upstream_model_id"`
+	ResponseModelID  string                  `json:"response_model_id"`
+	RoutingStrategy  string                  `json:"routing_strategy"`
+	DecisionReason   string                  `json:"decision_reason"`
+}
+
+func parseHUDActivityIdentityAndExtra(r hudActivityRow) (hudModelIdentityPayload, hudExtraMetaPayload) {
+	var idDoc hudModelIdentityPayload
+	if r.modelIdentityJSON != "" {
+		_ = json.Unmarshal([]byte(r.modelIdentityJSON), &idDoc)
+	}
+	var extraDoc hudExtraMetaPayload
+	if r.extraJSON != "" {
+		_ = json.Unmarshal([]byte(r.extraJSON), &extraDoc)
+	}
+	return idDoc, extraDoc
+}
+
+func (s *StudioService) buildComposerHUDRoutingFromActivity(
+	latest hudActivityRow,
+	anchor hudActivityRow,
+	list []hudActivityRow,
+	anchorQuotaBadge string,
+) *model.ComposerHUDRoutingMetrics {
+	routingRow := latest
+	if strings.TrimSpace(routingRow.routedEmail) == "" &&
+		strings.TrimSpace(routingRow.providerName) == "" &&
+		strings.TrimSpace(routingRow.routingStrategy) == "" {
+		if strings.TrimSpace(anchor.routedEmail) != "" || strings.TrimSpace(anchor.providerName) != "" || strings.TrimSpace(anchor.routingStrategy) != "" {
+			routingRow = anchor
+		} else {
+			for i := range list {
+				if strings.TrimSpace(list[i].routedEmail) != "" || strings.TrimSpace(list[i].providerName) != "" || strings.TrimSpace(list[i].routingStrategy) != "" {
+					routingRow = list[i]
+					break
+				}
+			}
+		}
+	}
+
+	idDoc, extraDoc := parseHUDActivityIdentityAndExtra(routingRow)
+	strategy := firstNonEmptyString(routingRow.routingStrategy, extraDoc.RoutingStrategy)
+	accEmail := strings.TrimSpace(routingRow.routedEmail)
+	hostEmail := strings.TrimSpace(routingRow.hostAccEmail)
+	provider := strings.TrimSpace(routingRow.providerName)
+	reqModel := firstNonEmptyString(idDoc.RequestedModelID, extraDoc.RequestedModelID, routingRow.modelID)
+	runModel := firstNonEmptyString(idDoc.RuntimeModelID, idDoc.CatalogModelID, routingRow.modelID)
+	upModel := firstNonEmptyString(idDoc.UpstreamModelID, extraDoc.UpstreamModelID, idDoc.ProviderModelID)
+	respModel := firstNonEmptyString(idDoc.ResponseModelID, extraDoc.ResponseModelID)
+	displayModel := compactHUDModelLabel(reqModel, runModel, upModel, respModel, idDoc.DisplayName, routingRow.modelID)
+	rawReason := strings.TrimSpace(extraDoc.DecisionReason)
+	target := firstNonEmptyString(accEmail, provider, hostEmail)
+
+	quota := anchorQuotaBadge
+	if routingRow.id != anchor.id || quota == "" {
+		quota = s.resolveHUDQuotaBadge(routingRow.routedAccID, routingRow.routedEmail, routingRow.isOfficial, routingRow.modelID)
+	}
+
+	return &model.ComposerHUDRoutingMetrics{
+		Strategy:         strategy,
+		StrategyLabel:    formatHUDRoutingStrategyLabel(strategy, routingRow.isOfficial, provider, rawReason),
+		IsOfficial:       routingRow.isOfficial,
+		IsRelayed:        routingRow.isRelayed,
+		AccountEmail:     accEmail,
+		HostAccountEmail: hostEmail,
+		ProviderName:     provider,
+		QuotaBadge:       strings.TrimSpace(quota),
+		RequestedModelID: reqModel,
+		RuntimeModelID:   runModel,
+		UpstreamModelID:  upModel,
+		ResponseModelID:  respModel,
+		DisplayModel:     displayModel,
+		DecisionReason:   formatHUDDecisionReason(rawReason, target, routingRow.isOfficial, provider, routingRow.retryCount, routingRow.isRelayed),
+		DecisionRaw:      rawReason,
+		RetryCount:       routingRow.retryCount,
+		StatusCode:       routingRow.statusCode,
+	}
 }
 
 func (r hudActivityRow) isSuccess() bool {
@@ -1030,6 +1677,8 @@ func (s *StudioService) queryHUDGatewaySession(
 		SELECT id, timestamp, duration_ms, first_token_ms, tokens_per_second,
 		       input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens,
 		       coalesce(model_id, ''), coalesce(routed_account_id, ''), coalesce(routed_account_email, ''),
+		       coalesce(host_account_email, ''), coalesce(routing_strategy, ''), is_relayed,
+		       coalesce(provider_name, ''), coalesce(model_identity_json, ''), retry_count,
 		       is_official_passthrough, coalesce(extra_metadata_json, ''),
 		       status_code, coalesce(error_source, ''), coalesce(error_message, '')
 		FROM activity_logs
@@ -1057,7 +1706,10 @@ func (s *StudioService) queryHUDGatewaySession(
 		if scanErr := rows.Scan(
 			&r.id, &r.ts, &r.durationMs, &r.firstTokenMs, &r.tps,
 			&r.inTok, &r.outTok, &r.cacheRead, &r.cacheWrite, &r.reasoning,
-			&r.modelID, &r.routedAccID, &r.routedEmail, &r.isOfficial, &r.extraJSON,
+			&r.modelID, &r.routedAccID, &r.routedEmail,
+			&r.hostAccEmail, &r.routingStrategy, &r.isRelayed,
+			&r.providerName, &r.modelIdentityJSON, &r.retryCount,
+			&r.isOfficial, &r.extraJSON,
 			&r.statusCode, &r.errorSource, &r.errorMsg,
 		); scanErr != nil {
 			continue
@@ -1189,12 +1841,15 @@ func (s *StudioService) queryHUDGatewaySession(
 		ctxMetrics = s.buildGatewayContextMetrics(strings.TrimSpace(anchor.modelID), "网关实时", usedTokens, cb, stepsCount, domLimit)
 	}
 
+	routing := s.buildComposerHUDRoutingFromActivity(latest, anchor, list, quotaBadge)
+
 	return &model.ComposerHUDMetrics{
 		ConversationID: convID,
 		SourceKind:     "gateway",
 		SourceLabel:    "网关实时",
 		Context:        ctxMetrics,
 		Performance:    perf,
+		Routing:        routing,
 		OptimizeStyle:  style,
 	}, hasUsage
 }
@@ -1291,6 +1946,7 @@ func (s *StudioService) queryHUDCascadeRPCSnapshot(
 		SourceLabel:    "宿主 RPC",
 		Context:        ctxMetrics,
 		Performance:    perf,
+		Routing:        buildDirectBypassHUDRouting(snap.LatestModelID),
 		OptimizeStyle:  style,
 	}
 }
@@ -1404,6 +2060,7 @@ func (s *StudioService) buildHUDMetricsFromSessionDB(
 		SourceLabel:    "物理库",
 		Context:        ctxMetrics,
 		Performance:    perf,
+		Routing:        buildDirectBypassHUDRouting(modelID),
 		OptimizeStyle:  style,
 	}
 }
@@ -1454,6 +2111,7 @@ func (s *StudioService) buildHUDMetricsFromTranscript(
 		SourceKind:     "transcript",
 		SourceLabel:    "本地估算",
 		Context:        ctxMetrics,
+		Routing:        buildDirectBypassHUDRouting(breakdown.ModelID),
 		OptimizeStyle:  style,
 	}
 }

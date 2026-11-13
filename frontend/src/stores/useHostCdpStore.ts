@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { StudioApi } from '../ipc/bindings';
 import { StudioEvents } from '../ipc/events';
-import type { ComposerHUDConfig, HostCDPStatus } from '../mygo';
+import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../mygo';
 import {
   DEFAULT_COMPOSER_HUD_CONFIG,
   normalizeCdpHostKey,
@@ -18,6 +18,7 @@ interface HostCdpStoreState {
   statusesLoaded: boolean;
   config: ComposerHUDConfig;
   configLoaded: boolean;
+  optimizeModelOptions: TitleModelOption[];
   isProbing: boolean;
   pendingActionHost: string | null;
   isSavingConfig: boolean;
@@ -26,6 +27,7 @@ interface HostCdpStoreState {
 
   fetchStatus: (silent?: boolean) => Promise<void>;
   fetchConfig: () => Promise<void>;
+  fetchOptimizeModelOptions: () => Promise<void>;
   setStatuses: (statuses: HostCDPStatus[]) => void;
   applyComposerConfig: (cfg?: Partial<ComposerHUDConfig> | null) => void;
   enableDebug: (hostType: string) => Promise<HostCdpActionResult>;
@@ -69,6 +71,7 @@ export const useHostCdpStore = create<HostCdpStoreState>()((set, get) => ({
   statusesLoaded: false,
   config: DEFAULT_COMPOSER_HUD_CONFIG,
   configLoaded: false,
+  optimizeModelOptions: [],
   isProbing: false,
   pendingActionHost: null,
   isSavingConfig: false,
@@ -112,6 +115,15 @@ export const useHostCdpStore = create<HostCdpStoreState>()((set, get) => ({
     } catch {
       if (gen !== configGeneration) return;
       set({ configLoaded: true });
+    }
+  },
+
+  fetchOptimizeModelOptions: async () => {
+    try {
+      const next = await StudioApi.getPromptOptimizeModelOptions();
+      set({ optimizeModelOptions: Array.isArray(next) ? next : [] });
+    } catch {
+      // ignore fallback errors
     }
   },
 
@@ -227,6 +239,7 @@ export function acquireHostCdpSubscription(): () => void {
     if (!store.configLoaded) {
       void store.fetchConfig();
     }
+    void store.fetchOptimizeModelOptions();
 
     unbindStatusEvent = StudioEvents.onHostCDPStatusChanged((statuses) => {
       useHostCdpStore.getState().setStatuses(statuses);
