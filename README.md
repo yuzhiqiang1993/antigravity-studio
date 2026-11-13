@@ -119,19 +119,6 @@ Antigravity 各种客户端 (IDE / 桌面端 / CLI / VS Code)
 
 ---
 
-## 桌面端与 IDE 插件怎么选？
-
-| 工具 | 适合做什么 |
-| :--- | :--- |
-| **Antigravity Studio（桌面端）** | **多账号管理、自动调度、第三方模型接入、本地代理中枢**<br>适合管理多个 Google 账号配额、设置出网代理、接入 DeepSeek/Claude 等第三方模型，以及统一管理各个客户端的代理。 |
-| **[Antigravity IDE Cockpit（IDE 插件）](https://open-vsx.org/extension/yuzhiqiang/antigravity-ide-cockpit)** | **编辑器内无感切号与实时上下文查看**<br>装在 Antigravity IDE 里面，适合在写代码时随时切号和查看当前会话的 Token 消耗。 |
-
-> 建议：日常用 **Studio 桌面端** 在后台管账号池和模型代理，编辑器里装一个 **Cockpit 插件** 看用量和微调，两者配合省心顺手。
-
-👉 [在 Open VSX 查看 Cockpit 插件](https://open-vsx.org/extension/yuzhiqiang/antigravity-ide-cockpit) · [官网 agycockpit.com](https://agycockpit.com)
-
----
-
 ## 安装与下载
 
 ### 1. 下载安装包

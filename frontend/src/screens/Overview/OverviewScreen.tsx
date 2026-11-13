@@ -16,7 +16,6 @@ import { resolveGatewayPort } from "../../utils/gatewayPort";
 import { OverviewTopologySection } from "./components/OverviewTopologySection";
 import { HostDiscoveryDialog } from "./components/HostDiscoveryDialog";
 import { ExternalEnvironmentNoticeBanner } from "./components/ExternalEnvironmentNoticeBanner";
-import { EcosystemCockpitBanner } from "./components/EcosystemCockpitBanner";
 import { CustomHostPathDialog } from "../Settings/dialogs/CustomHostPathDialog";
 import { useOverviewStore } from "../../stores/useOverviewStore";
 import { useModelStore } from "../../stores/useModelStore";
@@ -67,7 +66,6 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   const [refreshingHost, setRefreshingHost] = useState<string | null>(null);
   const refreshingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showDiscoveryDialog, setShowDiscoveryDialog] = useState(false);
-  const [isCockpitInstalled, setIsCockpitInstalled] = useState<boolean | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [customPathDialogState, setCustomPathDialogState] = useState<{
     key: HostKey;
@@ -90,8 +88,6 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
     });
     return map;
   }, [hosts]);
-
-  const isIdeInstalled = Boolean(hostMap["ide"]?.is_installed);
 
   // 挂载及切入概览页时即时同步宿主探测状态，并在卸载时清理微延时定时器
   useEffect(() => {
@@ -123,17 +119,6 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
     }, 8000);
     return () => clearInterval(timer);
   }, [hasUninstalledHosts]);
-
-  // 探测 Cockpit 插件安装状态（仅在安装了 IDE 时按需探测）
-  useEffect(() => {
-    if (!isIdeInstalled) {
-      setIsCockpitInstalled(null);
-      return;
-    }
-    StudioApi.isCockpitPluginInstalled()
-      .then((installed) => setIsCockpitInstalled(installed))
-      .catch(() => setIsCockpitInstalled(false));
-  }, [isIdeInstalled]);
 
   // 提取系统残留外部端点
   const externalEndpoints = useMemo(() => {
@@ -369,11 +354,6 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
             isDark={isDark}
           />
         ))}
-
-        {/* 底部生态联动 Cockpit 横幅：安装了 IDE 且未安装 Cockpit 插件时温和浮现 */}
-        {isIdeInstalled && isCockpitInstalled === false && (
-          <EcosystemCockpitBanner isDark={isDark} />
-        )}
       </div>
 
       {/* 宿主生态全景发现对话框 */}
