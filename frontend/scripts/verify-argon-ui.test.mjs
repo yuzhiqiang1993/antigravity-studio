@@ -13,6 +13,7 @@ import * as accountActivity from '../src/screens/Accounts/accountActivity.ts';
 import * as argonQuota from '../src/screens/Accounts/argonQuota.ts';
 import * as sorter from '../src/screens/Accounts/displaySorter.ts';
 import * as quotaBuckets from '../src/screens/Accounts/quotaBuckets.ts';
+import * as tierBadge from '../src/screens/Accounts/tierBadge.ts';
 import * as relayLogic from '../src/screens/Accounts/dialogs/accountPoolRelayLogic.ts';
 import * as strategies from '../src/utils/accountPoolStrategy.ts';
 import * as configSave from '../src/utils/configSave.ts';
@@ -45,7 +46,7 @@ const usedIcons = Object.fromEntries(['Key', 'Zap', 'Network', 'Trash2', 'Tags',
   'TriangleAlert', 'CircleAlert', 'Unlock', 'Pin', 'Braces', 'Route', 'Search', 'Info', 'ChevronDown', 'Filter', 'Timer']
   .map((name) => [name, icons[name]]));
 const base = { React, useState: React.useState, useMemo: React.useMemo, useRef: React.useRef, ...usedIcons,
-  ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...argonQuota, ...sorter, ...quotaBuckets, ...relayLogic, ...strategies, ...configSave,
+  ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...argonQuota, ...sorter, ...quotaBuckets, ...tierBadge, ...relayLogic, ...strategies, ...configSave,
   useTranslation, claudeModelVersions, ...animations, StudioAnimatedIcon,
 };
 const { AccountCardComponent: Card } = compile('AccountCard.tsx', ['AccountCardComponent'], {
