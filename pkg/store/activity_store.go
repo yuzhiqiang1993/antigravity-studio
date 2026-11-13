@@ -343,7 +343,7 @@ func (s *ActivityStore) PatchExtraMetadata(logID string, patch map[string]any) {
 
 func (s *ActivityStore) batchWriter() {
 	defer s.wg.Done()
-	ticker := time.NewTicker(500 * time.Millisecond)
+	ticker := time.NewTicker(150 * time.Millisecond)
 	defer ticker.Stop()
 
 	var batch []logItem

@@ -395,3 +395,34 @@ func (s *Server) newStreamChunkCallback(reqID, modelID string, start time.Time, 
 		}
 	}
 }
+
+// seedInFlightLiveAction 根据请求意图初始化在途动作语义，并锁定辅助任务身份防止被正文流覆盖。
+func (s *Server) seedInFlightLiveAction(reqID string, sess requestSessionContext) {
+	if s == nil || s.inFlightRegistry == nil || reqID == "" {
+		return
+	}
+	switch sess.CompressionState {
+	case CompressionStateCompressionTask:
+		s.inFlightRegistry.SetLiveAction(reqID, "compression_task", "", "", true)
+	case CompressionStateAgentMonitoring:
+		s.inFlightRegistry.SetLiveAction(reqID, "agent_monitoring", sess.Purpose.PendingTool, sess.Purpose.PendingTarget, true)
+	case CompressionStateWebSearch:
+		s.inFlightRegistry.SetLiveAction(reqID, "web_search", "", "", true)
+	case CompressionStateTerminalClassifier:
+		s.inFlightRegistry.SetLiveAction(reqID, "terminal_classifier", "", "", true)
+	case CompressionStateTitleGeneration, CompressionStateChapterTitle:
+		s.inFlightRegistry.SetLiveAction(reqID, "title_generation", "", "", true)
+	default:
+		s.inFlightRegistry.SetLiveAction(reqID, "thinking", "", "", false)
+	}
+}
+
+// newStreamActivityCallback 构造流式实时动作观测回调，将 SSE 帧中的思考/工具调用/正文生成同步至在途注册表。
+func (s *Server) newStreamActivityCallback(reqID string, observe bool) func(kind, toolName, target string) {
+	if !observe || s == nil || s.inFlightRegistry == nil || reqID == "" {
+		return nil
+	}
+	return func(kind, toolName, target string) {
+		s.inFlightRegistry.SetLiveAction(reqID, kind, toolName, target, false)
+	}
+}

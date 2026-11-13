@@ -194,6 +194,7 @@ function createFakeDOMSandbox(options = {}) {
       }
       if (part.includes('[contenteditable="true"]')) return el.getAttribute('contenteditable') === 'true';
       if (part.includes('data-cascade-id')) return Boolean(el.getAttribute('data-cascade-id'));
+      if (part.startsWith('.') && !part.includes(' ')) return el.classList.contains(part.slice(1));
       return false;
     });
   }
@@ -251,6 +252,9 @@ function createFakeDOMSandbox(options = {}) {
       listeners.get(t).add(fn);
     },
     removeEventListener: (t, fn) => listeners.get(t)?.delete(fn),
+    dispatchEvent: (ev) => {
+      for (const fn of listeners.get(ev.type) || []) fn(ev);
+    },
   };
 
   const windowObj = {
@@ -283,7 +287,12 @@ function createFakeDOMSandbox(options = {}) {
     },
   };
 
+  const mutationObservers = [];
   class FakeMutationObserver {
+    constructor(cb) {
+      this.cb = cb;
+      mutationObservers.push(this);
+    }
     observe() {}
     disconnect() {}
   }
@@ -343,11 +352,15 @@ function createFakeDOMSandbox(options = {}) {
     document: documentObj,
     convView,
     card,
+    input,
     footer,
     hud,
     topHud,
     marquee,
     flushRAF,
+    triggerMutations: (mutations = []) => {
+      for (const obs of mutationObservers) obs.cb(mutations);
+    },
     setFooterWidth,
     bridgeCalls,
     storage,
@@ -420,10 +433,40 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(hud.classList.contains('is-collapsed'), false);
   assert.equal(foldBtn.classList.contains('is-expanded'), true);
 
-  // 1. Initial empty/syncing snapshot
+  // 1. Initial empty/syncing snapshot & icon-only optimize button hidden when input empty
+  const optBtn = hud.querySelector('.agy-studio-hud-btn');
+  assert.ok(optBtn, 'Optimize button must exist inside HUD');
+  assert.equal(optBtn.textContent, '✦', 'Optimize button must be icon-only with no text');
+  assert.equal(optBtn.getAttribute('aria-label'), '优化提示词');
+  assert.equal(optBtn.classList.contains('is-hidden'), true, 'Optimize icon must stay hidden while input is empty');
   assert.match(hud.textContent, /--%/);
-  assert.match(hud.textContent, /优化/);
+  assert.doesNotMatch(hud.textContent, /优化/);
   assert.doesNotMatch(hud.textContent, /t\/s/);
+
+  // Typing shows optimize icon immediately; clearing via DOM mutation hides it immediately
+  env.input.textContent = '帮我重构登录流程';
+  env.document.dispatchEvent({ type: 'input', target: env.input });
+  assert.equal(optBtn.classList.contains('is-hidden'), false, 'Optimize icon must show once input has non-empty text');
+  env.input.textContent = '   ';
+  env.triggerMutations([{ target: env.input }]);
+  assert.equal(optBtn.classList.contains('is-hidden'), true, 'Optimize icon must hide immediately when input is cleared');
+
+  // Re-populate input and verify configured optimize_model tooltip
+  env.input.textContent = '优化这条提示词';
+  env.document.dispatchEvent({ type: 'input', target: env.input });
+  assert.equal(optBtn.classList.contains('is-hidden'), false);
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'empty',
+    optimize_model: 'gemini-3-flash',
+    context: null,
+    performance: null,
+  });
+  env.flushRAF();
+  assert.equal(optBtn.title, '优化提示词（gemini-3-flash）');
+  env.input.textContent = '';
+  env.document.dispatchEvent({ type: 'input', target: env.input });
+  assert.equal(optBtn.classList.contains('is-hidden'), true);
   assert.equal(topHud.classList.contains('is-empty'), true);
   assert.match(topHud.textContent, /新会话|同步中/);
   const initKV = kvTextMap(topHud);
@@ -454,7 +497,7 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   env.flushRAF();
   assert.equal(statTextMap(topHud).get('输入 Token'), '-');
 
-  // 2. Burst streaming updates coalesce through a single rAF frame
+  // 2. Burst streaming updates coalesce through a single rAF frame & show precise action labels
   env.window.__studioOnMetricsUpdate({
     conversation_id: '11111111-1111-4111-8111-111111111111',
     source_kind: 'gateway',
@@ -465,7 +508,7 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   env.window.__studioOnMetricsUpdate({
     conversation_id: '11111111-1111-4111-8111-111111111111',
     source_kind: 'gateway',
-    source_label: '生成中',
+    source_label: '会话压缩',
     context: { used_tokens: 60000, limit_tokens: 200000, used_percent: 30 },
     performance: {
       input_tokens: 12000,
@@ -476,7 +519,9 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
       session_total_tokens: 60240,
       quota_badge: '5h 98%',
       status: 'streaming',
-      source_label: '生成中',
+      action_kind: 'compression_task',
+      action_label: '会话压缩',
+      source_label: '会话压缩',
     },
   });
   assert.equal(env.pendingRAFCount(), 1, 'multiple burst pushes should coalesce to 1 rAF');
@@ -496,8 +541,40 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(streamKV.get('TTFT'), '420ms');
   assert.equal(streamKV.get('速率'), '112 t/s');
   assert.equal(streamKV.get('用量'), '60.2K');
-  assert.match(topHud.textContent, /生成中/);
+  assert.match(topHud.textContent, /会话压缩/);
   assert.equal(topHud.querySelector('.agy-studio-hud-quota-pill')?.textContent, '5h 98%');
+
+  // 2b. Tool call action label + target tooltip (e.g. 查看文件 / composer_hud.js) & legacy fallback
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'gateway',
+    source_label: '查看文件',
+    context: { used_tokens: 60000, limit_tokens: 200000, used_percent: 30 },
+    performance: {
+      input_tokens: 12000,
+      cache_read_tokens: 48000,
+      output_tokens: 260,
+      status: 'streaming',
+      action_kind: 'tool_call',
+      action_label: '查看文件',
+      action_target: 'composer_hud.js',
+      source_label: '查看文件',
+    },
+  });
+  env.flushRAF();
+  assert.match(topHud.textContent, /查看文件/);
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.title, '查看文件 · composer_hud.js');
+  assert.equal(hud.querySelector('.agy-studio-hud-pop-src')?.classList.contains('is-live'), true);
+
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'gateway',
+    source_label: '生成中',
+    context: { used_tokens: 60000, limit_tokens: 200000, used_percent: 30 },
+    performance: { input_tokens: 12000, cache_read_tokens: 48000, output_tokens: 270, status: 'streaming', source_label: '生成中' },
+  });
+  env.flushRAF();
+  assert.match(topHud.textContent, /生成回复/);
 
   // 3. Completed state: 13976 ms formats cleanly to 13.98s + complete input/output/cache/usage/quota metadata
   env.window.__studioOnMetricsUpdate({
@@ -649,5 +726,94 @@ test('composer_hud restores persisted collapsed preference across reloads', () =
   assert.equal(env.topHud().classList.contains('is-collapsed'), true);
   assert.equal(env.hud().classList.contains('is-collapsed'), true);
   assert.equal(env.hud().querySelector('.agy-studio-hud-fold-btn').classList.contains('is-expanded'), false);
+  env.window.__studioHudUnmount();
+});
+
+test('composer_hud renders dual-tier routing brow, full routing popover drawer, and guards against stale slow pull replies', async () => {
+  const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
+  const topHud = env.topHud();
+  const hud = env.hud();
+
+  // Trigger a pending slow pull (get_metrics), then arrive a newer CDP push before pull resolves
+  const initGetCall = env.bridgeCalls.find((c) => c.action === 'get_metrics');
+  assert.ok(initGetCall, 'initial mount should request get_metrics');
+
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'gateway',
+    source_label: '网关实时',
+    updated_at: 5000,
+    context: { used_tokens: 120000, limit_tokens: 200000, used_percent: 60 },
+    performance: {
+      input_tokens: 30000,
+      cache_read_tokens: 90000,
+      output_tokens: 1800,
+      first_token_ms: 920,
+      duration_ms: 4200,
+      tokens_per_second: 165.4,
+      session_total_tokens: 250000,
+      session_cost_usd: 0.041,
+      status: 'ok',
+      source_label: '网关实时',
+    },
+    routing: {
+      strategy: 'FAILOVER_RELAY',
+      strategy_label: '故障转移',
+      is_official: true,
+      is_relayed: true,
+      account_email: 'backup@example.com',
+      host_account_email: 'primary@example.com',
+      quota_badge: '5h 82%',
+      requested_model_id: 'gemini-3-pro',
+      runtime_model_id: 'gemini-3-pro-high',
+      upstream_model_id: 'gemini-3-pro-preview-05',
+      response_model_id: 'gemini-3-pro-preview-05',
+      display_model: 'gemini-3-pro-preview-05',
+      decision_reason: '主账号暂不可用，切至备用账号：backup@example.com（已重试 1 次）',
+      retry_count: 1,
+    },
+  });
+  env.flushRAF();
+
+  // Stale slow pull resolves with outdated 宿主 RPC snapshot (smaller updated_at & older reqGen)
+  env.window.__studioOnBridgeReply(
+    initGetCall.reqId,
+    JSON.stringify({
+      conversation_id: '11111111-1111-4111-8111-111111111111',
+      source_kind: 'rpc',
+      source_label: '宿主 RPC',
+      updated_at: 3000,
+      context: { used_tokens: 10000, limit_tokens: 200000, used_percent: 5 },
+      performance: { input_tokens: 10000, output_tokens: 100, status: 'ok', source_label: '宿主 RPC' },
+    })
+  );
+  await Promise.resolve();
+  env.flushRAF();
+
+  // Must keep pushed gateway & routing telemetry instead of regressive stale pull
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '网关实时');
+  const strategyTag = topHud.querySelector('.agy-studio-hud-strategy-tag');
+  assert.equal(strategyTag?.textContent, '故障转移');
+  assert.equal(strategyTag?.classList.contains('is-relay'), true);
+  assert.equal(topHud.querySelector('.agy-studio-hud-relay-mark')?.classList.contains('is-hidden'), false);
+  assert.equal(topHud.querySelector('.agy-studio-hud-account-name')?.textContent, 'backup@example.com');
+  assert.equal(topHud.querySelector('.agy-studio-hud-quota-pill')?.textContent, '5h 82%');
+  assert.equal(topHud.querySelector('.agy-studio-hud-model-chip')?.textContent, 'gemini-3-pro-preview-05');
+
+  // Verify popover hop drawer & model chain
+  const hopBox = topHud.querySelector('.agy-studio-hud-hop-box');
+  assert.equal(hopBox?.classList.contains('is-hidden'), false);
+  assert.match(topHud.querySelector('.agy-studio-hud-hop-reason')?.textContent || '', /主账号暂不可用，切至备用账号/);
+  const modelChain = topHud.querySelector('.agy-studio-hud-model-chain');
+  assert.equal(modelChain?.classList.contains('is-hidden'), false);
+  assert.match(modelChain?.textContent || '', /请求模型.*gemini-3-pro/);
+  assert.match(modelChain?.textContent || '', /运行变体.*gemini-3-pro-high/);
+  assert.match(modelChain?.textContent || '', /上游实际.*gemini-3-pro-preview-05/);
+
+  // Verify collapsed summary includes 调度路由
+  const foldBtn = hud.querySelector('.agy-studio-hud-fold-btn');
+  foldBtn.click();
+  assert.match(foldBtn.textContent, /故障转移 · backup@example\.com · gemini-3-pro-preview-05/);
+
   env.window.__studioHudUnmount();
 });

@@ -784,6 +784,10 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
     optimize_style: 'coding',
     optimize_model: '',
   };
+  const sampleModelOptions = [
+    { id: 'gemini-3-flash', display_name: 'Gemini 3 Flash', group_name: 'Gemini 3' },
+    { id: 'byok-fast', display_name: 'BYOK Fast', group_name: 'BYOK' },
+  ];
   const noop = () => {};
 
   const html = renderToStaticMarkup(
@@ -792,6 +796,7 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
       statuses: sampleStatuses,
       statusesLoaded: true,
       config: sampleConfig,
+      optimizeModelOptions: sampleModelOptions,
       onRefresh: noop,
       onEnableDebug: noop,
       onInject: noop,
@@ -809,13 +814,16 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
   assert.ok(html.includes(zhCN.composerHudStyleConcise));
   assert.ok(html.includes(zhCN.composerHudStyleStructured));
   assert.ok(html.includes(zhCN.composerHudStyleCoding));
+  assert.ok(html.includes(zhCN.composerHudOptimizeModelLabel));
+  assert.ok(html.includes(zhCN.composerHudOptimizeModelAuto));
 
   const settingsHtml = renderToStaticMarkup(
     React.createElement(HostComposerCdpPanelView, {
       variant: 'settings',
       statuses: sampleStatuses,
       statusesLoaded: true,
-      config: sampleConfig,
+      config: { ...sampleConfig, optimize_model: 'gemini-3-flash' },
+      optimizeModelOptions: sampleModelOptions,
       onRefresh: noop,
       onEnableDebug: noop,
       onInject: noop,
@@ -824,6 +832,8 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
     }),
   );
   assert.ok(settingsHtml.includes(zhCN.composerHudOptimizeStyleDesc));
+  assert.ok(settingsHtml.includes(zhCN.composerHudOptimizeModelDesc));
+  assert.ok(settingsHtml.includes('Gemini 3 Flash'));
   assert.ok(settingsHtml.includes(zhCN.composerHudAutoInjectDesc));
 
   // Verify store enableDebug marks restartNoticeHosts and clears once debug_enabled turns true

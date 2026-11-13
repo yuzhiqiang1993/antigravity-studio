@@ -100,10 +100,32 @@ type DefaultStreamObserver struct {
 	responseStatusIncomplete bool
 	cacheWriteTokens         int
 	outputText               strings.Builder
+	lastActivityKey          string
 
-	onChunk   func(tokens int, isFirst bool)
-	onContext func(contextTokens int64)
-	onModel   []func(string)
+	onChunk    func(tokens int, isFirst bool)
+	onContext  func(contextTokens int64)
+	onActivity func(kind, toolName, target string)
+	onModel    []func(string)
+}
+
+// SetActivityCallback 注册流式实时动作状态变更回调（thinking / tool_call / responding）。
+func (o *DefaultStreamObserver) SetActivityCallback(fn func(kind, toolName, target string)) {
+	if o == nil {
+		return
+	}
+	o.onActivity = fn
+}
+
+func (o *DefaultStreamObserver) notifyActivity(kind, toolName, target string) {
+	if o == nil || o.onActivity == nil || kind == "" {
+		return
+	}
+	key := kind + "\x00" + toolName + "\x00" + target
+	if key == o.lastActivityKey {
+		return
+	}
+	o.lastActivityKey = key
+	o.onActivity(kind, toolName, target)
 }
 
 // NewStreamObserver 创建 SSE 字节流观测器实例
@@ -305,6 +327,9 @@ func (o *DefaultStreamObserver) parsePayloadValue(anyVal any, now time.Time) {
 	hasText := false
 	// deliversText 只认正文文本（不含思考、工具参数），用于 first_text_ms。
 	deliversText := false
+	hasThinking := false
+	frameToolName := ""
+	frameToolTarget := ""
 
 	// OpenAI 格式 choices
 	choicesList, okChoices := effectiveRoot["choices"].([]any)
@@ -323,6 +348,7 @@ func (o *DefaultStreamObserver) parsePayloadValue(anyVal any, now time.Time) {
 				if reasoning, ok := delta["reasoning_content"].(string); ok && len(reasoning) > 0 {
 					chunkTokens += max(1, len(reasoning)/3)
 					hasText = true
+					hasThinking = true
 				}
 				if toolCalls, ok := delta["tool_calls"].([]any); ok && len(toolCalls) > 0 {
 					for _, item := range toolCalls {
@@ -340,6 +366,8 @@ func (o *DefaultStreamObserver) parsePayloadValue(anyVal any, now time.Time) {
 									if id, ok := tc["id"].(string); ok {
 										digest.ID = id
 									}
+									frameToolName = name
+									frameToolTarget = digest.Target
 									o.recordToolCall(digest)
 								}
 								if args, ok := fn["arguments"].(string); ok && len(args) > 0 {
@@ -357,16 +385,21 @@ func (o *DefaultStreamObserver) parsePayloadValue(anyVal any, now time.Time) {
 	// Anthropic 格式 content_block_start / content_block_delta
 	if stringValue(effectiveRoot, "type") == "content_block_start" {
 		if block, ok := effectiveRoot["content_block"].(map[string]any); ok {
-			if stringValue(block, "type") == "tool_use" {
+			blockType := stringValue(block, "type")
+			if blockType == "tool_use" {
 				name := stringValue(block, "name")
 				if name != "" {
 					o.toolCallName = name
+					frameToolName = name
+					frameToolTarget = ""
 					digest := model.ActivityToolCall{
 						ID:   stringValue(block, "id"),
 						Name: name,
 					}
 					o.recordToolCall(digest)
 				}
+			} else if blockType == "thinking" {
+				hasThinking = true
 			}
 			if text := stringValue(block, "text"); text != "" {
 				chunkTokens += max(1, len(text)/3)
@@ -387,6 +420,7 @@ func (o *DefaultStreamObserver) parsePayloadValue(anyVal any, now time.Time) {
 			if thinking, ok := delta["thinking"].(string); ok && len(thinking) > 0 {
 				chunkTokens += max(1, len(thinking)/3)
 				hasText = true
+				hasThinking = true
 			}
 			if partialJSON, ok := delta["partial_json"].(string); ok && len(partialJSON) > 0 {
 				chunkTokens += max(1, len(partialJSON)/3)
@@ -410,15 +444,19 @@ func (o *DefaultStreamObserver) parsePayloadValue(anyVal any, now time.Time) {
 							if sig := firstStringValue([]string{"thoughtSignature", "thought_signature"}, partMap); sig != "" {
 								o.recordThoughtSignature(sig)
 							}
+							thoughtBool, _ := partMap["thought"].(bool)
 							if text, ok := partMap["text"].(string); ok && text != "" {
 								chars += len(text)
-								if thought, _ := partMap["thought"].(bool); !thought {
+								if thoughtBool {
+									hasThinking = true
+								} else {
 									deliversText = true
 									o.appendOutputText(text)
 								}
 							}
-							if thoughtStr, ok := partMap["thought"].(string); ok {
+							if thoughtStr, ok := partMap["thought"].(string); ok && thoughtStr != "" {
 								chars += len(thoughtStr)
+								hasThinking = true
 							}
 							if fc, ok := partMap["functionCall"].(map[string]any); ok {
 								if name, ok := fc["name"].(string); ok && name != "" {
@@ -432,6 +470,8 @@ func (o *DefaultStreamObserver) parsePayloadValue(anyVal any, now time.Time) {
 									if id, ok := fc["id"].(string); ok {
 										digest.ID = id
 									}
+									frameToolName = name
+									frameToolTarget = digest.Target
 									o.recordToolCall(digest)
 								}
 								if args, ok := fc["args"]; ok && args != nil {
@@ -464,11 +504,20 @@ func (o *DefaultStreamObserver) parsePayloadValue(anyVal any, now time.Time) {
 		if delta := stringValue(root, "delta"); delta != "" {
 			chunkTokens += max(1, len(delta)/3)
 			hasText = true
+			hasThinking = true
 		}
 	case "response.function_call_arguments.delta":
 		if delta := stringValue(root, "delta"); delta != "" {
 			chunkTokens += max(1, len(delta)/3)
 			hasText = true
+		}
+	case "response.output_item.added":
+		if item, ok := mapValue(root, "item"); ok && stringValue(item, "type") == "function_call" {
+			if name := stringValue(item, "name"); name != "" {
+				o.toolCallName = name
+				frameToolName = name
+				frameToolTarget = ""
+			}
 		}
 	case "response.output_item.done":
 		// 工具调用的可读身份只在 item 收尾事件上完整；增量事件只有参数片段。
@@ -485,9 +534,19 @@ func (o *DefaultStreamObserver) parsePayloadValue(anyVal any, now time.Time) {
 					}
 					digest = parsed
 				}
+				frameToolName = name
+				frameToolTarget = digest.Target
 				o.recordToolCall(digest)
 			}
 		}
+	}
+
+	if frameToolName != "" {
+		o.notifyActivity("tool_call", frameToolName, frameToolTarget)
+	} else if deliversText {
+		o.notifyActivity("responding", "", "")
+	} else if hasThinking {
+		o.notifyActivity("thinking", "", "")
 	}
 
 	if !hasText && chunkTokens == 0 {
@@ -656,6 +715,14 @@ func StreamSSEThroughWithStart(
 	return StreamSSEThroughWithContext(w, r, startTime, onChunk, nil, onModel...)
 }
 
+// StreamSSEHooks 定义流式直通观测期间的可选实时回调。
+type StreamSSEHooks struct {
+	OnChunk    func(tokens int, isFirst bool)
+	OnContext  func(contextTokens int64)
+	OnActivity func(kind, toolName, target string)
+	OnModel    []func(string)
+}
+
 // StreamSSEThroughWithContext 增量直通传输并实时回调上下文 Token 水位（Input + CacheRead + CacheWrite）
 func StreamSSEThroughWithContext(
 	w http.ResponseWriter,
@@ -664,6 +731,20 @@ func StreamSSEThroughWithContext(
 	onChunk func(tokens int, isFirst bool),
 	onContext func(contextTokens int64),
 	onModel ...func(string),
+) (*SSEMetrics, error) {
+	return StreamSSEThroughWithHooks(w, r, startTime, StreamSSEHooks{
+		OnChunk:   onChunk,
+		OnContext: onContext,
+		OnModel:   onModel,
+	})
+}
+
+// StreamSSEThroughWithHooks 增量直通传输并挂载实时分块、上下文与动作观测回调。
+func StreamSSEThroughWithHooks(
+	w http.ResponseWriter,
+	r io.Reader,
+	startTime time.Time,
+	hooks StreamSSEHooks,
 ) (*SSEMetrics, error) {
 	flusher, _ := w.(http.Flusher)
 
@@ -676,8 +757,9 @@ func StreamSSEThroughWithContext(
 	if !startTime.IsZero() {
 		start = startTime
 	}
-	observer := NewStreamObserverWithStartTime(start, onChunk, onModel...)
-	observer.onContext = onContext
+	observer := NewStreamObserverWithStartTime(start, hooks.OnChunk, hooks.OnModel...)
+	observer.onContext = hooks.OnContext
+	observer.onActivity = hooks.OnActivity
 
 	type rawReadResult struct {
 		chunk []byte

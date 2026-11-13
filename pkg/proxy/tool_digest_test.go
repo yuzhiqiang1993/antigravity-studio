@@ -128,3 +128,43 @@ func TestStreamObserverToolCallDetection(t *testing.T) {
 		t.Errorf("expected target 'main.go', got '%s'", obs2.toolCalls[0].Target)
 	}
 }
+
+func TestStreamObserverLiveActivityAndAuxiliaryLock(t *testing.T) {
+	obs := NewStreamObserver(nil)
+	var events []string
+	obs.SetActivityCallback(func(kind, toolName, target string) {
+		events = append(events, kind+":"+toolName+":"+target)
+	})
+
+	// 1. 思考分片 -> 回复正文 -> 文件查看工具
+	frames := "" +
+		"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"reasoning...\",\"thought\":true}]}}]}\n\n" +
+		"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hello\"}]}}]}\n\n" +
+		"data: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"view_file\",\"args\":{\"AbsolutePath\":\"/repo/composer_hud.js\",\"StartLine\":\"1\",\"EndLine\":\"20\"}}}]}}]}\n\n"
+	if err := obs.FeedBytes([]byte(frames)); err != nil {
+		t.Fatalf("FeedBytes failed: %v", err)
+	}
+	want := []string{
+		"thinking::",
+		"responding::",
+		"tool_call:view_file:composer_hud.js (L1-20)",
+	}
+	if len(events) != len(want) {
+		t.Fatalf("events = %v, want %v", events, want)
+	}
+	for i := range want {
+		if events[i] != want[i] {
+			t.Fatalf("events[%d] = %q, want %q", i, events[i], want[i])
+		}
+	}
+
+	// 2. 辅助任务锁定（会话压缩期间即使流式返回摘要也不覆盖为普通生成）
+	reg := NewInFlightRegistry()
+	reqComp := reg.RegisterSession(nil, "conv-lock", "app", "a@test.com", "gemini-3-flash", false, true)
+	reg.SetLiveAction(reqComp, "compression_task", "", "", true)
+	reg.SetLiveAction(reqComp, "responding", "", "", false)
+	active := reg.GetActiveSessions()
+	if len(active) != 1 || active[0].ActionKind != "compression_task" {
+		t.Fatalf("expected locked compression_task action, got %+v", active)
+	}
+}

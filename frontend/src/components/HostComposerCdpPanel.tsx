@@ -1,22 +1,30 @@
-import React, { useCallback, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
   Play,
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
   Square,
   Wrench,
+  Zap,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTranslation } from '../i18n';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { notify } from '../stores/useNotificationStore';
 import { acquireHostCdpSubscription, useHostCdpStore } from '../stores/useHostCdpStore';
-import type { ComposerHUDConfig, HostCDPStatus } from '../mygo';
+import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../mygo';
 import { StudioButton } from './StudioButton';
 import { StudioIconButton } from './StudioIconButton';
+import {
+  StudioDropdownMenu,
+  StudioDropdownMenuItem,
+  StudioMenuDivider,
+  StudioMenuSectionLabel,
+} from './StudioMenu';
 import { StudioSegmented, type StudioSegmentedOption } from './StudioSegmented';
 import { StudioSwitch } from './StudioSwitch';
 import { StudioTooltip } from './StudioTooltip';
@@ -45,6 +53,7 @@ export interface HostComposerCdpPanelViewProps {
   statuses: HostCDPStatus[];
   statusesLoaded?: boolean;
   config: ComposerHUDConfig;
+  optimizeModelOptions?: TitleModelOption[];
   isProbing?: boolean;
   pendingActionHost?: string | null;
   isSavingConfig?: boolean;
@@ -73,6 +82,7 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpPanelViewProps> =
   statuses,
   statusesLoaded = true,
   config,
+  optimizeModelOptions = [],
   isProbing = false,
   pendingActionHost = null,
   isSavingConfig = false,
@@ -91,6 +101,108 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpPanelViewProps> =
   const summary = useMemo(() => summarizeHostCdpOverview(orderedHosts), [orderedHosts]);
   const isBusy = pendingActionHost !== null;
   const activeStyle = normalizeComposerOptimizeStyle(config.optimize_style);
+  const activeModel = (config.optimize_model || '').trim();
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+
+  const normalizedModelOptions = useMemo<TitleModelOption[]>(() => {
+    const autoOpt: TitleModelOption = {
+      id: '',
+      display_name: s.composerHudOptimizeModelAuto,
+      group_name: s.composerHudOptimizeModelAutoGroup,
+    };
+    const seen = new Set<string>(['']);
+    const list: TitleModelOption[] = [autoOpt];
+    for (const opt of optimizeModelOptions) {
+      const id = (opt?.id || '').trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      list.push({
+        id,
+        display_name: opt.display_name?.trim() || id,
+        group_name: opt.group_name?.trim() || 'Gemini',
+        variant_label: opt.variant_label,
+      });
+    }
+    return list;
+  }, [optimizeModelOptions, s.composerHudOptimizeModelAuto, s.composerHudOptimizeModelAutoGroup]);
+
+  const modelGroups = useMemo(() => {
+    const groups = new Map<string, TitleModelOption[]>();
+    for (const option of normalizedModelOptions) {
+      const groupName = option.group_name || 'Gemini';
+      const bucket = groups.get(groupName);
+      if (bucket) bucket.push(option);
+      else groups.set(groupName, [option]);
+    }
+    return Array.from(groups.entries());
+  }, [normalizedModelOptions]);
+
+  const currentModelDisplay = useMemo(() => {
+    const matched = normalizedModelOptions.find((option) => option.id === activeModel);
+    if (matched) return matched.display_name || matched.id;
+    return activeModel || s.composerHudOptimizeModelAuto;
+  }, [activeModel, normalizedModelOptions, s.composerHudOptimizeModelAuto]);
+
+  const renderOptimizeModelSelector = (compact: boolean) => (
+    <div className={clsx('relative', compact ? 'w-[196px]' : 'w-[248px]')}>
+      <button
+        type="button"
+        disabled={isSavingConfig}
+        aria-label={s.composerHudOptimizeModelLabel}
+        onClick={() => setModelMenuOpen((open) => !open)}
+        className={clsx(
+          'flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border transition-colors disabled:opacity-60',
+          compact ? 'h-7 px-2' : 'h-8 px-2.5',
+          modelMenuOpen
+            ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-surface-container-high)]'
+            : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_55%,transparent)] hover:bg-[var(--md-sys-color-surface-container-high)]',
+        )}
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          <Zap size={compact ? 11 : 12} className="shrink-0 text-[var(--md-sys-color-primary)]" />
+          <span className={clsx('truncate text-[var(--md-sys-color-on-surface)]', compact ? 'text-[11px]' : 'text-xs')}>
+            {currentModelDisplay}
+          </span>
+        </span>
+        <ChevronDown
+          size={13}
+          className={clsx(
+            'shrink-0 text-[var(--md-sys-color-on-surface-variant)] transition-transform',
+            modelMenuOpen && 'rotate-180',
+          )}
+        />
+      </button>
+
+      <StudioDropdownMenu
+        open={modelMenuOpen}
+        onClose={() => setModelMenuOpen(false)}
+        align="right"
+        minWidth={compact ? 228 : 248}
+        maxHeight={300}
+      >
+        {modelGroups.map(([groupName, models], groupIndex) => (
+          <div key={groupName}>
+            {groupIndex > 0 && <StudioMenuDivider />}
+            <StudioMenuSectionLabel text={groupName} />
+            {models.map((option) => (
+              <StudioDropdownMenuItem
+                key={option.id || '__auto__'}
+                text={option.display_name || option.id}
+                isSelected={activeModel === option.id}
+                showCheckSlot
+                onClick={() => {
+                  setModelMenuOpen(false);
+                  if (option.id !== activeModel && !isSavingConfig) {
+                    void handleSaveConfigPatch({ optimize_model: option.id });
+                  }
+                }}
+              />
+            ))}
+          </div>
+        ))}
+      </StudioDropdownMenu>
+    </div>
+  );
 
   const styleOptions = useMemo<StudioSegmentedOption<ComposerOptimizeStyle>[]>(
     () => [
@@ -500,6 +612,35 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpPanelViewProps> =
               }}
             />
 
+            {/* 设置行 3：提示词优化模型（默认优先 Gemini Flash 极速） */}
+            <div className="flex w-full flex-wrap items-center justify-between gap-4 py-1">
+              <div className="flex min-w-[220px] flex-1 items-center gap-4">
+                <span
+                  className="shrink-0"
+                  style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+                >
+                  <Zap size={18} />
+                </span>
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-[13px] font-semibold leading-tight text-[var(--md-sys-color-on-surface)]">
+                    {s.composerHudOptimizeModelLabel}
+                  </span>
+                  <span className="text-[11px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">
+                    {s.composerHudOptimizeModelDesc}
+                  </span>
+                </div>
+              </div>
+              {renderOptimizeModelSelector(false)}
+            </div>
+
+            <div
+              className="my-1 h-px w-full"
+              style={{
+                backgroundColor:
+                  'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
+              }}
+            />
+
             {/* 三端宿主实时状态与开启调试入口 */}
             <div className="grid grid-cols-1 gap-3 pt-1 md:grid-cols-3">
               {orderedHosts.map(renderHostCard)}
@@ -575,6 +716,13 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpPanelViewProps> =
             />
           </div>
 
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-medium text-[var(--studio-text-muted,#5A6B80)]">
+              {s.composerHudOptimizeModelLabel}
+            </span>
+            {renderOptimizeModelSelector(true)}
+          </div>
+
           <div className="h-4 w-px bg-[var(--md-sys-color-outline-variant)]/60 hidden sm:block" />
 
           <label className="flex cursor-pointer items-center gap-2 text-[11.5px] font-medium text-[var(--md-sys-color-on-surface-variant)] select-none">
@@ -615,6 +763,7 @@ export const HostComposerCdpPanel: React.FC<HostComposerCdpPanelProps> = ({
   const statuses = useHostCdpStore((state) => state.statuses);
   const statusesLoaded = useHostCdpStore((state) => state.statusesLoaded);
   const config = useHostCdpStore((state) => state.config);
+  const optimizeModelOptions = useHostCdpStore((state) => state.optimizeModelOptions);
   const isProbing = useHostCdpStore((state) => state.isProbing);
   const pendingActionHost = useHostCdpStore((state) => state.pendingActionHost);
   const isSavingConfig = useHostCdpStore((state) => state.isSavingConfig);
@@ -682,6 +831,7 @@ export const HostComposerCdpPanel: React.FC<HostComposerCdpPanelProps> = ({
       statuses={statuses}
       statusesLoaded={statusesLoaded}
       config={config}
+      optimizeModelOptions={optimizeModelOptions}
       isProbing={isProbing}
       pendingActionHost={pendingActionHost}
       isSavingConfig={isSavingConfig}

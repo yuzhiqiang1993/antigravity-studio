@@ -717,6 +717,15 @@ export const StudioApi = {
     }
   },
 
+  getPromptOptimizeModelOptions: async (): Promise<TitleModelOption[]> => {
+    try {
+      return (await StudioService.getPromptOptimizeModelOptions()) ?? [];
+    } catch (err) {
+      console.warn('[IPC] getPromptOptimizeModelOptions fallback:', err);
+      return [];
+    }
+  },
+
   optimizePrompt: async (req: PromptOptimizeRequest): Promise<PromptOptimizeResult> => {
     try {
       const res = await StudioService.optimizePrompt(req);
