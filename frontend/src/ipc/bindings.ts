@@ -1006,6 +1006,15 @@ export const StudioApi = {
     await StudioService.setRelayConfig(config, expectedRevision);
   },
 
+  openRelayConfigDialog: async (targetMode = ''): Promise<void> => {
+    if (!isMyGo()) return;
+    try {
+      await StudioService.openRelayConfigDialog(targetMode);
+    } catch (err) {
+      console.warn('[IPC] openRelayConfigDialog fallback:', err);
+    }
+  },
+
   getAvailableClaudeModels: async () => {
     return await StudioService.getAvailableClaudeModels();
   },

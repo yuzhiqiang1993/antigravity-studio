@@ -24,13 +24,18 @@ import {
   type AccountPoolRelayStrategy,
 } from '../utils/accountPoolStrategy';
 import {
+  hasModelDispatchRules,
+  resolveCorePoolStrategy,
+  resolveModelDispatchEnabled,
+} from '../screens/Accounts/dialogs/modelDispatchLogic';
+import {
   getTrayBentoCardStyle,
   getTrayCopy,
-  normalizePoolStrategy,
 } from './trayTokens';
 
 const DEFAULT_RELAY_CONFIG: AccountPoolRelayConfig = {
   enabled: true,
+  model_dispatch_enabled: false,
   strategy: DEFAULT_ACCOUNT_POOL_STRATEGY,
   excluded_account_ids: [],
   candidate_min_percent: 5,
@@ -81,6 +86,8 @@ export const TrayContextMenuApp: React.FC = () => {
   const [relaySaving, setRelaySaving] = useState<boolean>(false);
   const [accountCount, setAccountCount] = useState<number | null>(null);
   const [relayDisableReason, setRelayDisableReason] = useState<string | null | undefined>(undefined);
+  const [summaryModelDispatchEnabled, setSummaryModelDispatchEnabled] = useState<boolean>(false);
+  const [summaryHasDispatchRules, setSummaryHasDispatchRules] = useState<boolean>(false);
   const [lightweightMode, setLightweightMode] = useState<boolean>(false);
   const [lightweightSaving, setLightweightSaving] = useState<boolean>(false);
 
@@ -189,6 +196,12 @@ export const TrayContextMenuApp: React.FC = () => {
         setRelayDisableReason(reason);
       } else {
         setRelayDisableReason(undefined);
+      }
+      if ('model_dispatch_enabled' in summary) {
+        setSummaryModelDispatchEnabled(Boolean(summary.model_dispatch_enabled));
+      }
+      if ('has_model_dispatch_rules' in summary) {
+        setSummaryHasDispatchRules(Boolean(summary.has_model_dispatch_rules));
       }
     } catch {
       // 忽略轻量摘要查询异常
@@ -383,10 +396,54 @@ export const TrayContextMenuApp: React.FC = () => {
     [commitRelayUpdate, insufficientAccounts]
   );
 
+  const dispatchRulesReady = useMemo(
+    () =>
+      summaryHasDispatchRules ||
+      hasModelDispatchRules({
+        model_preferred_accounts: relayConfig.model_preferred_accounts,
+      }),
+    [summaryHasDispatchRules, relayConfig.model_preferred_accounts]
+  );
+
+  const modelDispatchEnabled = useMemo(
+    () =>
+      appConfigRef.current?.account_pool_relay_config
+        ? resolveModelDispatchEnabled(relayConfig)
+        : summaryModelDispatchEnabled,
+    [relayConfig, summaryModelDispatchEnabled]
+  );
+
+  const handleToggleModelDispatch = useCallback(
+    (enabled: boolean) => {
+      if (enabled && !dispatchRulesReady) {
+        void StudioApi.openRelayConfigDialog('model_dispatch');
+        void StudioApi.closeTrayPopup();
+        return;
+      }
+      if (insufficientAccounts) {
+        void commitRelayUpdate((prev) => ({
+          ...prev,
+          enabled: false,
+          strategy: resolveCorePoolStrategy(prev),
+          model_dispatch_enabled: enabled,
+        }));
+        return;
+      }
+      void commitRelayUpdate((prev) => ({
+        ...prev,
+        enabled: enabled ? true : prev.enabled,
+        strategy: resolveCorePoolStrategy(prev),
+        model_dispatch_enabled: enabled,
+      }));
+    },
+    [commitRelayUpdate, dispatchRulesReady, insufficientAccounts]
+  );
+
   const handleSelectStrategy = useCallback(
     (strategy: AccountPoolRelayStrategy) => {
+      const currentStrategy = resolveCorePoolStrategy(relayConfig);
       if (insufficientAccounts) {
-        if (normalizePoolStrategy(relayConfig.strategy) === strategy && !relayConfig.enabled) {
+        if (currentStrategy === strategy && !relayConfig.enabled) {
           return;
         }
         void commitRelayUpdate((prev) => ({
@@ -396,7 +453,7 @@ export const TrayContextMenuApp: React.FC = () => {
         }));
         return;
       }
-      if (relayConfig.enabled && normalizePoolStrategy(relayConfig.strategy) === strategy) {
+      if (relayConfig.enabled && currentStrategy === strategy) {
         return;
       }
       void commitRelayUpdate((prev) => ({
@@ -405,7 +462,7 @@ export const TrayContextMenuApp: React.FC = () => {
         strategy,
       }));
     },
-    [commitRelayUpdate, insufficientAccounts, relayConfig.enabled, relayConfig.strategy]
+    [commitRelayUpdate, insufficientAccounts, relayConfig]
   );
 
   const handleOpenTrayPanel = useCallback(() => {
@@ -448,7 +505,7 @@ export const TrayContextMenuApp: React.FC = () => {
   }, []);
 
   const isOnline = proxyRunning && proxyPort > 0;
-  const activeStrategy = normalizePoolStrategy(relayConfig.strategy);
+  const activeStrategy = resolveCorePoolStrategy(relayConfig);
   const bentoCardStyle = useMemo(() => getTrayBentoCardStyle(isDark), [isDark]);
   const iconBadgeBg = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.05)';
 
@@ -573,6 +630,48 @@ export const TrayContextMenuApp: React.FC = () => {
                 size="sm"
               />
             </StudioTooltip>
+          </div>
+
+          <div
+            className="mt-1.5 flex items-center justify-between gap-2 rounded-[8px] px-2 py-1"
+            style={{
+              background: isDark
+                ? 'rgba(255,255,255,0.03)'
+                : 'rgba(255,255,255,0.58)',
+              border: modelDispatchEnabled && effectiveRelayEnabled
+                ? '1px solid color-mix(in srgb, var(--md-sys-color-primary) 34%, transparent)'
+                : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
+            }}
+          >
+            <StudioTooltip
+              text={
+                dispatchRulesReady
+                  ? copy.contextMenu.modelDispatchTooltip
+                  : copy.isEn
+                    ? `${copy.contextMenu.modelDispatchTooltip} (${copy.contextMenu.modelDispatchNeedsConfigHint})`
+                    : `${copy.contextMenu.modelDispatchTooltip}（${copy.contextMenu.modelDispatchNeedsConfigHint}）`
+              }
+              position="below"
+              maxWidth={220}
+            >
+              <span
+                className="truncate text-[11px] font-medium"
+                style={{
+                  color:
+                    modelDispatchEnabled && effectiveRelayEnabled
+                      ? 'var(--studio-text-accent)'
+                      : 'var(--studio-text-secondary)',
+                }}
+              >
+                {copy.contextMenu.modelDispatchTitle}
+              </span>
+            </StudioTooltip>
+            <StudioSwitch
+              checked={modelDispatchEnabled}
+              disabled={relaySaving}
+              onChange={handleToggleModelDispatch}
+              size="sm"
+            />
           </div>
 
           <div className="mt-1.5 grid grid-cols-2 gap-1">

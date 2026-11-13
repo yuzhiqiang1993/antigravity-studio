@@ -65,10 +65,17 @@ export interface AccountInfo {
 
 export interface AccountPoolRelayConfig {
   enabled: boolean;
+  model_dispatch_enabled: boolean;
   strategy: string;
   excluded_account_ids: string[];
   candidate_min_percent: number;
   rate_limit_cooldown_seconds: number;
+  /** ModelDispatchFallbackStrategy 保留仅用于读取旧版 strategy="MODEL_DISPATCH" 配置时的迁移，归一化后会清空。 */
+  model_dispatch_fallback_strategy?: string;
+  /** ModelPriorityFallback 控制「模型优先账号」生效时，优先账号额度不足或 429 冷却是否借用其他账号兜底（nil 默认开启）。 */
+  model_priority_fallback?: boolean;
+  /** ModelPreferredAccounts 按逻辑模型系列（如 claude-opus-4-6）配置优先使用的账号 ID 列表。 */
+  model_preferred_accounts?: Record<string, string[]>;
 }
 
 export interface AccountProfile {
@@ -830,6 +837,9 @@ export interface ModelQuotaInfo {
   tagTitle?: string;
   tagDescription?: string;
   agentSortOrder?: number;
+  isInternal?: boolean;
+  isDeprecated?: boolean;
+  isRecommended?: boolean;
 }
 
 export interface ModelRouteVariant {
@@ -1338,6 +1348,8 @@ export interface SystemSummaryDTO {
   active_reqs: number;
   avg_latency: string;
   strategy: string;
+  model_dispatch_enabled: boolean;
+  has_model_dispatch_rules: boolean;
 }
 
 /** TitleModelOption 标题模型下拉项。 */
@@ -1952,6 +1964,10 @@ export const StudioService = {
   openExternalURL(target: string): Promise<void> {
     return call("StudioService.OpenExternalURL", target);
   },
+  /** OpenRelayConfigDialog 呼出主窗口并引导打开调度配置弹窗（可选目标标识，如 "model_dispatch"）。 */
+  openRelayConfigDialog(targetMode: string): Promise<void> {
+    return call("StudioService.OpenRelayConfigDialog", targetMode);
+  },
   /** OpenTrayPanel 收起右键菜单并打开托盘主悬浮面板。 */
   openTrayPanel(): Promise<void> {
     return call("StudioService.OpenTrayPanel");
@@ -2312,4 +2328,5 @@ export const events = {
   claudeScreeningProgress: event<ClaudeScreeningProgress>("claude_screening_progress"),
   accountWakeProgress: event<AccountWakeProgress>("account_wake_progress"),
   accountPoolServingChanged: event<boolean>("account_pool_serving_changed"),
+  openRelayConfigDialog: event<string>("open_relay_config_dialog"),
 } as const;

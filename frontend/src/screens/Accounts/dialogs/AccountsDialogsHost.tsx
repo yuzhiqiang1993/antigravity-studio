@@ -80,6 +80,11 @@ export interface AccountsDialogsHostProps {
   // Relay Config
   showRelayConfigModal: boolean;
   setShowRelayConfigModal: (show: boolean) => void;
+  relayDialogDraft?: {
+    modelDispatchEnabled?: boolean | null;
+    tab?: 'accounts' | 'pool' | null;
+    focusAccountId?: string | null;
+  } | null;
   relayConfig: AccountPoolRelayConfig;
   configRevision: number | null;
   refreshRelayConfig: () => Promise<{ config: AccountPoolRelayConfig; revision: number }>;
@@ -152,6 +157,7 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
   setWakeAccountId,
   showRelayConfigModal,
   setShowRelayConfigModal,
+  relayDialogDraft,
   relayConfig,
   configRevision,
   refreshRelayConfig,
@@ -407,6 +413,9 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
           isPrivacyMode={isPrivacyMode}
           onSave={onSave || saveRelayConfig!}
           isDark={isDark}
+          initialModelDispatchEnabled={relayDialogDraft?.modelDispatchEnabled ?? null}
+          initialDispatchTab={relayDialogDraft?.tab ?? null}
+          focusAccountId={relayDialogDraft?.focusAccountId ?? null}
         />
       )}
 

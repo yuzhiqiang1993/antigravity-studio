@@ -15,6 +15,7 @@ import * as sorter from '../src/screens/Accounts/displaySorter.ts';
 import * as quotaBuckets from '../src/screens/Accounts/quotaBuckets.ts';
 import * as tierBadge from '../src/screens/Accounts/tierBadge.ts';
 import * as relayLogic from '../src/screens/Accounts/dialogs/accountPoolRelayLogic.ts';
+import * as modelDispatchLogic from '../src/screens/Accounts/dialogs/modelDispatchLogic.ts';
 import * as strategies from '../src/utils/accountPoolStrategy.ts';
 import * as configSave from '../src/utils/configSave.ts';
 import { claudeModelVersions } from '../src/screens/Accounts/claudeModelVersions.ts';
@@ -43,10 +44,10 @@ const animations = Object.fromEntries(['repeat', 'refresh', 'moreVertical', 'boo
 const StudioAnimatedIcon = ({ render, fallback, disabled, onActivate }) =>
   render(disabled ? {} : { onClick: onActivate }, fallback);
 const usedIcons = Object.fromEntries(['Key', 'Zap', 'Network', 'Trash2', 'Tags', 'Link2', 'Repeat', 'Check',
-  'TriangleAlert', 'CircleAlert', 'Unlock', 'Pin', 'Braces', 'Route', 'Search', 'Info', 'ChevronDown', 'Filter', 'Timer']
+  'TriangleAlert', 'CircleAlert', 'Unlock', 'Pin', 'Braces', 'Route', 'Search', 'Info', 'ChevronDown', 'Filter', 'Timer', 'GitBranch']
   .map((name) => [name, icons[name]]));
 const base = { React, useState: React.useState, useMemo: React.useMemo, useRef: React.useRef, ...usedIcons,
-  ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...argonQuota, ...sorter, ...quotaBuckets, ...tierBadge, ...relayLogic, ...strategies, ...configSave,
+  ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...argonQuota, ...sorter, ...quotaBuckets, ...tierBadge, ...relayLogic, ...modelDispatchLogic, ...strategies, ...configSave,
   useTranslation, claudeModelVersions, ...animations, StudioAnimatedIcon,
 };
 const { AccountCardComponent: Card } = compile('AccountCard.tsx', ['AccountCardComponent'], {
@@ -741,7 +742,9 @@ function dialogHarness() {
   } };
   const leaves = Object.fromEntries(['StudioDialogScaffold', 'StudioButton', 'StudioSwitch', 'StudioTooltip', 'StudioSelect'].map((key) => [key, key]));
   const { AccountPoolRelayConfigDialog: Dialog } = compile('dialogs/AccountPoolRelayConfigDialog.tsx', ['AccountPoolRelayConfigDialog'], {
-    ...base, ...leaves, React: mockReact, useState, useRef: (value) => useState(() => ({ current: value }))[0], useMemo: (fn) => fn(),
+    ...base, ...leaves, React: mockReact, useState, useRef: (value) => useState(() => ({ current: value }))[0], useMemo: (fn) => fn(), useEffect: () => {},
+    StudioApi: { getOfficialCatalog: async () => ({ models: [] }) },
+    ModelDispatchConfigSection: () => null,
   });
   const account = (id, extra = {}) => ({ id, profile: { email: `${id}@example.test` }, has_usable_credential: true, ...extra });
   const props = { open: true, configRevision: 7, previewGroup: 'gemini', onPreviewGroupChange: () => {},
@@ -760,45 +763,70 @@ function dialogHarness() {
   return { props, render };
 }
 const checks = (tree) => findAll(tree, (node) => node.type === 'input' && node.props.type === 'checkbox');
+const searchInput = (tree) => findAll(tree, (node) => node.type === 'input' && node.props.placeholder)[0];
 const capabilitySelect = (tree) => findAll(tree, (node) => node.type === 'StudioSelect' && node.props.options?.some((option) => option.value === 'argon'))[0];
 const bulk = (tree, label) => findAll(tree, (node) => node.props?.label === label)[0];
 const save = (tree) => findAll(tree.props.actions, (node) => node.type === 'StudioButton' && 'loading' in node.props)[0];
 
-test('config defaults to all, keeps exactly three capability options and preserves hidden members on bulk selection', async () => {
+test('pool dialog omits capability filter, keeps tag/search bulk scope preserving hidden members, and renders tier badges without channel tags', async () => {
   dictionary = enUS;
   const { props, render } = dialogHarness();
+  props.accounts = [
+    { ...props.accounts[0], tags: ['pixel'] },
+    props.accounts[1],
+    props.accounts[2],
+    props.accounts[3],
+  ];
   let saved;
   props.onSave = async (value) => { saved = value; };
   let tree = render();
-  assert.equal(capabilitySelect(tree).props.value, 'all');
-  assert.deepEqual(capabilitySelect(tree).props.options.map((option) => option.value), ['all', 'argon', 'opus55']);
+  assert.equal(capabilitySelect(tree), undefined);
   assert.deepEqual(findAll(tree, (node) => node.type?.name === 'QuotaPill').map((node) => node.props.label),
     props.accounts.flatMap(() => ['Gemini', 'Claude']));
-  capabilitySelect(tree).props.onChange('argon');
+  const listGroup = findAll(tree, (node) => node.props?.role === 'group')[0];
+  assert.equal(findAll(listGroup, (node) => node.props?.children === 'pixel').length, 0);
+  const tierPills = findAll(listGroup, (node) => node.type === 'span' && (node.props?.children === enUS.accountsTierPro || node.props?.children === enUS.accountsTierFree));
+  assert.deepEqual(tierPills.map((node) => node.props.children), ['Pro', 'Free', 'Free', 'Pro']);
+  assert.equal(tierPills[0].props.style.text ?? tierPills[0].props.style.color, '#806123');
+  searchInput(tree).props.onChange({ target: { value: 'argon' } });
   tree = render();
-  assert.equal(checks(tree).length, 2);
-  assert.equal(checks(tree)[1].props.disabled, true);
+  assert.equal(checks(tree).length, 1);
   bulk(tree, enUS.relayDialogDeselectAll).props.onClick();
   tree = render();
   assert.equal(checks(tree)[0].props.checked, false);
-  capabilitySelect(tree).props.onChange('all');
+  searchInput(tree).props.onChange({ target: { value: '' } });
   tree = render();
   assert.deepEqual(checks(tree).map((node) => node.props.checked), [false, true, false, false]);
-  capabilitySelect(tree).props.onChange('argon');
+  searchInput(tree).props.onChange({ target: { value: 'argon' } });
   tree = render();
   bulk(tree, enUS.relayDialogSelectAll).props.onClick();
   await save(render()).props.onClick();
   assert.deepEqual(saved.excluded_account_ids, ['hidden-excluded']);
-  assert.deepEqual(Object.keys(saved).sort(), ['candidate_min_percent', 'enabled', 'excluded_account_ids', 'rate_limit_cooldown_seconds', 'strategy']);
+  assert.deepEqual(Object.keys(saved).sort(), [
+    'candidate_min_percent',
+    'enabled',
+    'excluded_account_ids',
+    'model_dispatch_enabled',
+    'model_preferred_accounts',
+    'model_priority_fallback',
+    'rate_limit_cooldown_seconds',
+    'strategy',
+  ]);
   assert.deepEqual(props.config.excluded_account_ids, ['hidden-excluded']);
 });
 
 test('all strategies include host accounts in the full pool list and count, without standby promotion', () => {
   dictionary = enUS;
+  assert.deepEqual(accountTypes.ALL_RELAY_STRATEGIES, [
+    'FAILOVER_RELAY',
+    'RESET_FIRST',
+    'STICKY_SESSION',
+    'ROUND_ROBIN',
+  ]);
   for (const strategy of accountTypes.ALL_RELAY_STRATEGIES) {
     for (const hostMode of ['ide', 'ide-and-cli', 'active-fallback']) {
       const { props, render } = dialogHarness();
-      props.config = { ...props.config, strategy, excluded_account_ids: [] };
+      props.config = { ...props.config, strategy, model_dispatch_enabled: false, excluded_account_ids: [] };
       props.accounts = Array.from({ length: 16 }, (_, i) => ({ id: `account-${i}`,
         profile: { email: `account-${i}@example.test` }, has_usable_credential: true,
         is_active: hostMode === 'active-fallback' && i === 0 }));
@@ -816,6 +844,29 @@ test('all strategies include host accounts in the full pool list and count, with
       assert.notEqual(badges[0].props.rank, 'PRIMARY');
     }
   }
+
+  // 验证独立模型分流开关开启时暴露按账号限模型与账号池双页签，且保存保留 4 选 1 调度策略
+  const { props: dispatchProps, render: renderDispatch } = dialogHarness();
+  dispatchProps.config = {
+    ...dispatchProps.config,
+    strategy: 'RESET_FIRST',
+    model_dispatch_enabled: true,
+    excluded_account_ids: [],
+  };
+  dispatchProps.accounts = Array.from({ length: 4 }, (_, i) => ({
+    id: `account-${i}`,
+    profile: { email: `account-${i}@example.test` },
+    has_usable_credential: true,
+  }));
+  let dispatchTree = renderDispatch();
+  const poolTab = findAll(
+    dispatchTree,
+    (node) => node.type?.name === 'FilterChip' && String(node.props?.label || '').includes(enUS.relayDialogCandidateSectionTitle),
+  )[0];
+  assert.ok(poolTab, 'model_dispatch_enabled should expose candidate pool tab');
+  poolTab.props.onClick();
+  dispatchTree = renderDispatch();
+  assert.equal(checks(dispatchTree).length, 4);
 });
 
 test('relay dialog recognizes all explicit hosts and an empty host list does not revive the primary', () => {
@@ -854,40 +905,35 @@ test('host membership can be deselected and restored without losing the host fro
   assert.deepEqual(saved.excluded_account_ids, []);
 });
 
-test('Opus capability filtering ignores Claude detection status, composes with search, and cancellation never saves', () => {
+test('search filtering ignores Claude detection status and cancellation never saves', () => {
   dictionary = enUS;
   const { props, render } = dialogHarness();
   let writes = 0, closes = 0;
   props.onSave = async () => { writes++; };
   props.onClose = () => { closes++; };
   let tree = render();
-  assert.equal(capabilitySelect(tree).props.value, 'all');
-  capabilitySelect(tree).props.onChange('opus55');
-  tree = render();
-  assert.deepEqual(checks(tree).map((node) => node.props['aria-label']), ['argon@example.test', 'hidden-selected@example.test', 'invalid@example.test']);
-  const search = findAll(tree, (node) => node.type === 'input' && node.props.placeholder)[0];
-  search.props.onChange({ target: { value: 'hidden-selected' } });
+  searchInput(tree).props.onChange({ target: { value: 'hidden-selected' } });
   tree = render();
   assert.equal(checks(tree).length, 1);
   assert.equal(checks(tree)[0].props['aria-label'], 'hidden-selected@example.test');
-  search.props.onChange({ target: { value: 'no match' } });
+  searchInput(tree).props.onChange({ target: { value: 'no match' } });
   tree = render();
   assert.equal(checks(tree).length, 0);
   tree.props.onDismiss();
   assert.deepEqual([writes, closes], [0, 1]);
 });
 
-test('failed save retains capability filter and membership draft for retry', async () => {
+test('failed save retains search filter and membership draft for retry', async () => {
   dictionary = enUS;
   const { props, render } = dialogHarness();
   let closes = 0;
   props.onClose = () => { closes++; };
   props.onSave = async () => { throw new Error('disk full'); };
-  capabilitySelect(render()).props.onChange('argon');
+  searchInput(render()).props.onChange({ target: { value: 'argon' } });
   bulk(render(), enUS.relayDialogDeselectAll).props.onClick();
   await save(render()).props.onClick();
   const tree = render();
-  assert.equal(capabilitySelect(tree).props.value, 'argon');
+  assert.equal(searchInput(tree).props.value, 'argon');
   assert.equal(checks(tree)[0].props.checked, false);
   assert.equal(closes, 0);
   assert.equal(findAll(tree.props.actions, (node) => node.props.role === 'alert').length, 1);
@@ -905,7 +951,7 @@ test('relay draft keeps its original CAS revision across external updates, confl
       if (revision !== props.configRevision) throw new Error('config revision conflict');
     };
     const originalRevision = props.configRevision;
-    capabilitySelect(render()).props.onChange('argon');
+    searchInput(render()).props.onChange({ target: { value: 'argon' } });
     bulk(render(), dict.relayDialogDeselectAll).props.onClick();
     props.configRevision++;
     props.config = { ...props.config, strategy: 'RESET_FIRST', candidate_min_percent: 10 };
@@ -916,7 +962,7 @@ test('relay draft keeps its original CAS revision across external updates, confl
     assert.ok(writes.at(-1).config.excluded_account_ids.includes('argon'));
     assert.equal(closes, 0);
     assert.equal(checks(render())[0].props.checked, false);
-    assert.equal(capabilitySelect(render()).props.value, 'argon');
+    assert.equal(searchInput(render()).props.value, 'argon');
     const refresh = () => findAll(render().props.actions, (node) => node.props.children === dict.accountsRelayConfigRefreshDraft)[0];
     props.onRefreshConfig = async () => { throw new Error('fake refresh failure'); };
     await refresh().props.onClick();
@@ -1042,7 +1088,7 @@ test('Gemini dashboard excludes independent Argon quota and retains global contr
   dictionary = enUS;
   const { AccountPoolDashboard: Dashboard } = compile('AccountPoolDashboard.tsx', ['AccountPoolDashboard'], {
     ...base, relayStrategyLabel: strategies.accountPoolStrategyLabel, StudioTooltip: pass,
-    StudioSwitch: () => null, StudioDropdownMenu: () => null, StudioDropdownMenuItem: pass,
+    StudioSwitch: () => null, StudioDropdownMenu: () => null, StudioDropdownMenuItem: pass, StudioMenuDivider: () => null,
     StudioCircularGauge: () => null, SettingsIcon: icons.Settings, ChevronDownIcon: icons.ChevronDown,
   });
   const accounts = ['independent', 'shared'].map((id) => ({ id, has_usable_credential: true }));
@@ -1119,14 +1165,17 @@ test('accounts without claude models completely hide claude UI (post-Nov-2 defen
   });
   assert.equal(tabBarElement, null);
 
-  // 3. AccountPoolDashboard 在无 Claude 账号时回退展示单标题与漏斗图标，不渲染模型族切换 Tab
+  // 3. AccountPoolDashboard 在无 Claude 账号时回退展示单标题与漏斗图标，调度开关收敛到策略下拉菜单顶部
+  let toggledTo = null;
   const { AccountPoolDashboard: Dashboard } = compile('AccountPoolDashboard.tsx', ['AccountPoolDashboard'], {
     ...base,
     relayStrategyLabel: strategies.accountPoolStrategyLabel,
     StudioTooltip: pass,
-    StudioSwitch: () => null,
-    StudioDropdownMenu: () => null,
-    StudioDropdownMenuItem: pass,
+    StudioSwitch: ({ checked, label }) =>
+      React.createElement('button', { role: 'switch', 'aria-checked': String(checked) }, label),
+    StudioDropdownMenu: ({ children }) => React.createElement('div', { 'data-testid': 'pool-strategy-menu' }, children),
+    StudioDropdownMenuItem: ({ text }) => React.createElement('div', { role: 'menuitem' }, text),
+    StudioMenuDivider: () => React.createElement('hr'),
     StudioCircularGauge: () => null,
     SettingsIcon: icons.Settings,
     ChevronDownIcon: icons.ChevronDown,
@@ -1134,7 +1183,7 @@ test('accounts without claude models completely hide claude UI (post-Nov-2 defen
   });
   const markupNoClaude = renderToStaticMarkup(
     React.createElement(Dashboard, {
-      relayConfig: { enabled: true, strategy: 'FAILOVER', candidate_min_percent: 20 },
+      relayConfig: { enabled: true, model_dispatch_enabled: true, strategy: 'FAILOVER_RELAY', candidate_min_percent: 20 },
       accounts: [paidProAccount],
       poolAccountCount: 1,
       quotas: { 'nov2-acc': snapshotGeminiOnly },
@@ -1142,21 +1191,54 @@ test('accounts without claude models completely hide claude UI (post-Nov-2 defen
       geminiCount: 1,
       claudeCount: 0,
       onSelectModelTab: () => {},
-      onOpenRelayConfig: () => {},
-      onToggleRelayEnabled: () => {},
+      onOpenSettings: () => {},
+      onToggleEnabled: (val) => { toggledTo = val; },
+      onToggleModelDispatch: () => {},
+      onSelectStrategy: () => {},
+      onUpdateCandidateMinPercent: () => {},
     })
   );
   assert.ok(markupNoClaude.includes(dictionary.accountsGlobalScheduling));
+  assert.ok(markupNoClaude.includes(dictionary.accountsPoolDisabledStatus));
+  assert.ok(markupNoClaude.includes(dictionary.accountsPoolModelDispatchLabel));
+  assert.equal(markupNoClaude.split('data-testid="pool-strategy-menu"')[0].includes('role="switch"'), false);
   assert.equal(markupNoClaude.includes('Claude 调度'), false);
   assert.equal(markupNoClaude.includes('Claude 调度池'), false);
+  assert.equal(toggledTo, null);
 
-  // 4. Relay 聚合弹窗在所有账号均无 Claude 模型时，不包含 opus55 选项且不渲染任何 Claude QuotaPill
+  // 3b. 多账号启用调度时，策略胶囊显示当前 4 选 1 策略名，且下拉菜单内包含账号池调度开关与全部 4 项策略
+  const markupMultiActive = renderToStaticMarkup(
+    React.createElement(Dashboard, {
+      relayConfig: { enabled: true, model_dispatch_enabled: false, strategy: 'RESET_FIRST', candidate_min_percent: 5 },
+      accounts: [paidProAccount, { ...paidProAccount, id: 'nov2-acc-2' }],
+      totalAccountCount: 2,
+      poolAccountCount: 2,
+      quotas: { 'nov2-acc': snapshotGeminiOnly, 'nov2-acc-2': snapshotGeminiOnly },
+      modelTab: 'CLAUDE',
+      geminiCount: 2,
+      claudeCount: 2,
+      onSelectModelTab: () => {},
+      onOpenSettings: () => {},
+      onToggleEnabled: () => {},
+      onToggleModelDispatch: () => {},
+      onSelectStrategy: () => {},
+      onUpdateCandidateMinPercent: () => {},
+    })
+  );
+  assert.ok(markupMultiActive.includes(strategies.accountPoolStrategyLabel('RESET_FIRST', t)));
+  assert.equal(markupMultiActive.includes(dictionary.accountsPoolDisabledStatus), false);
+  assert.equal(markupMultiActive.split('data-testid="pool-strategy-menu"')[0].includes('role="switch"'), false);
+  assert.ok(markupMultiActive.includes('data-testid="pool-strategy-menu"'));
+  assert.ok(markupMultiActive.includes(dictionary.accountsGlobalScheduling));
+
+  // 4. Relay 聚合弹窗在所有账号均无 Claude 模型时，不渲染 Claude 预览组选项也不渲染任何 Claude QuotaPill
   const { props, render } = dialogHarness();
   props.accounts = [paidProAccount];
   props.quotas = { 'nov2-acc': snapshotGeminiOnly };
   const tree = render();
-  const select = capabilitySelect(tree);
-  assert.deepEqual(select.props.options.map((o) => o.value), ['all', 'argon']);
+  assert.equal(capabilitySelect(tree), undefined);
+  const previewSelect = findAll(tree, (node) => node.type === 'StudioSelect' && node.props.options?.some((option) => option.value === 'gemini-argon'))[0];
+  assert.deepEqual(previewSelect.props.options.map((o) => o.value), ['gemini', 'gemini-argon']);
   const pills = findAll(tree, (node) => node.type?.name === 'QuotaPill');
   assert.deepEqual(pills.map((p) => p.props.label), ['Gemini']);
 });

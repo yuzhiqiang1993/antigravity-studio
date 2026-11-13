@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Route, Check, Search, TriangleAlert, Info, ChevronDown } from 'lucide-react';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
@@ -6,7 +6,9 @@ import { StudioSwitch } from '../../../components/StudioSwitch';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { StudioSelect } from '../../../components/StudioMenu';
 import { useTranslation } from '../../../i18n';
+import { StudioApi } from '../../../ipc/bindings';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
+import type { OfficialCatalogModel } from '../../../mygo';
 import {
   ALL_RELAY_STRATEGIES,
   DEFAULT_CANDIDATE_MIN_PERCENT,
@@ -16,10 +18,7 @@ import {
   maskEmail,
   isClaudeEligibleAccount,
 } from '../types';
-import {
-  DEFAULT_ACCOUNT_POOL_STRATEGY,
-  accountPoolStrategyLabel,
-} from '../../../utils/accountPoolStrategy';
+import { accountPoolStrategyLabel } from '../../../utils/accountPoolStrategy';
 import {
   isRelayTokenInvalid,
   relayAccountPercent,
@@ -32,8 +31,18 @@ import {
   type RelayCandidateContext,
 } from './accountPoolRelayLogic';
 import type { AccountPoolRelayConfig, AccountPoolRelayStrategy } from '../types';
-import { matchesCapabilityFilter, type CapabilityFilter, type SchedulingGroup } from '../modelCapabilities';
+import type { SchedulingGroup } from '../modelCapabilities';
+import { resolveAccountTierBadge } from '../tierBadge';
 import { configSaveErrorMessage, runConfigSave } from '../../../utils/configSave';
+import { ModelDispatchConfigSection } from './ModelDispatchConfigSection';
+import {
+  aggregateDispatchModelSeries,
+  hasModelDispatchRules,
+  normalizeModelPreferredAccountsMap,
+  resolveCorePoolStrategy,
+  resolveModelDispatchEnabled,
+  resolveModelPriorityFallback,
+} from './modelDispatchLogic';
 
 function normalizeExcludedIDs(ids: string[] | undefined, accounts: AccountInfo[]): Set<string> {
   const byEmail = new Map(
@@ -65,13 +74,32 @@ export interface AccountPoolRelayConfigDialogProps {
   isPrivacyMode: boolean;
   onSave: (config: AccountPoolRelayConfig, expectedRevision: number) => Promise<void | boolean>;
   isDark: boolean;
+  initialModelDispatchEnabled?: boolean | null;
+  initialDispatchTab?: 'accounts' | 'pool' | null;
+  focusAccountId?: string | null;
 }
 
 const STRATEGY_DETAILS = {
-  FAILOVER_RELAY: { descKey: 'relayDialogStrategyFailoverDesc', summaryKey: 'relayDialogStrategyFailoverTooltip' },
-  RESET_FIRST: { descKey: 'relayDialogStrategyResetFirstDesc', summaryKey: 'relayDialogStrategyResetFirstTooltip' },
-  STICKY_SESSION: { descKey: 'relayDialogStrategyStickyDesc', summaryKey: 'relayDialogStrategyStickyTooltip' },
-  ROUND_ROBIN: { descKey: 'relayDialogStrategyRoundRobinDesc', summaryKey: 'relayDialogStrategyRoundRobinTooltip' },
+  FAILOVER_RELAY: {
+    descKey: 'relayDialogStrategyFailoverDesc',
+    summaryKey: 'relayDialogStrategyFailoverTooltip',
+    briefKey: 'relayDialogStrategyFailoverBrief',
+  },
+  RESET_FIRST: {
+    descKey: 'relayDialogStrategyResetFirstDesc',
+    summaryKey: 'relayDialogStrategyResetFirstTooltip',
+    briefKey: 'relayDialogStrategyResetFirstBrief',
+  },
+  STICKY_SESSION: {
+    descKey: 'relayDialogStrategyStickyDesc',
+    summaryKey: 'relayDialogStrategyStickyTooltip',
+    briefKey: 'relayDialogStrategyStickyBrief',
+  },
+  ROUND_ROBIN: {
+    descKey: 'relayDialogStrategyRoundRobinDesc',
+    summaryKey: 'relayDialogStrategyRoundRobinTooltip',
+    briefKey: 'relayDialogStrategyRoundRobinBrief',
+  },
 } as const;
 
 const COOLDOWNS = [15, 30, 60, 120, 300];
@@ -94,13 +122,29 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
   isPrivacyMode,
   onSave,
   isDark,
+  initialModelDispatchEnabled,
+  initialDispatchTab,
+  focusAccountId,
 }) => {
   const { t } = useTranslation();
   const [baseRevision, setBaseRevision] = useState(configRevision);
   const [enabled, setEnabled] = useState(initialConfig.enabled ?? true);
-  const [strategy, setStrategy] = useState<AccountPoolRelayStrategy>(
-    initialConfig.strategy ?? DEFAULT_ACCOUNT_POOL_STRATEGY
+  const [modelDispatchEnabled, setModelDispatchEnabled] = useState<boolean>(
+    () => initialModelDispatchEnabled ?? resolveModelDispatchEnabled(initialConfig)
   );
+  const [strategy, setStrategy] = useState<AccountPoolRelayStrategy>(
+    () => resolveCorePoolStrategy(initialConfig)
+  );
+  const [priorityFallback, setPriorityFallback] = useState<boolean>(() =>
+    resolveModelPriorityFallback(initialConfig)
+  );
+  const [modelPreferredAccounts, setModelPreferredAccounts] = useState<Record<string, string[]>>(() =>
+    normalizeModelPreferredAccountsMap(initialConfig.model_preferred_accounts)
+  );
+  const [dispatchTab, setDispatchTab] = useState<'accounts' | 'pool'>(
+    initialDispatchTab ?? 'accounts'
+  );
+  const [catalogModels, setCatalogModels] = useState<OfficialCatalogModel[]>([]);
   const [candidateMinPercent, setCandidateMinPercent] = useState(
     initialConfig.candidate_min_percent ?? DEFAULT_CANDIDATE_MIN_PERCENT
   );
@@ -112,14 +156,22 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
-  const [capabilityFilter, setCapabilityFilter] = useState<CapabilityFilter>('all');
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [saveError, setSaveError] = useState('');
 
-  const resetDraft = (config: AccountPoolRelayConfig, revision: number | null) => {
-    setEnabled(config.enabled ?? true);
-    setStrategy(config.strategy ?? DEFAULT_ACCOUNT_POOL_STRATEGY);
+  const resetDraft = (
+    config: AccountPoolRelayConfig,
+    revision: number | null,
+    overrideModelDispatchEnabled?: boolean | null,
+  ) => {
+    const nextModelDispatchEnabled =
+      overrideModelDispatchEnabled ?? resolveModelDispatchEnabled(config);
+    setEnabled(overrideModelDispatchEnabled === true ? true : (config.enabled ?? true));
+    setModelDispatchEnabled(nextModelDispatchEnabled);
+    setStrategy(resolveCorePoolStrategy(config));
+    setPriorityFallback(resolveModelPriorityFallback(config));
+    setModelPreferredAccounts(normalizeModelPreferredAccountsMap(config.model_preferred_accounts));
     setCandidateMinPercent(config.candidate_min_percent ?? DEFAULT_CANDIDATE_MIN_PERCENT);
     setCooldownSeconds(config.rate_limit_cooldown_seconds || DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS);
     setExcludedIDs(normalizeExcludedIDs(config.excluded_account_ids, accounts));
@@ -127,14 +179,30 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
     setSaveError('');
   };
 
-  React.useEffect(() => {
-    resetDraft(initialConfig, configRevision);
+  useEffect(() => {
+    if (!open) return;
+    resetDraft(initialConfig, configRevision, initialModelDispatchEnabled);
+    setDispatchTab(initialDispatchTab ?? 'accounts');
     setSearchQuery('');
     setSelectedTag(null);
-    setCapabilityFilter('all');
     // 每次重新打开时从权威配置重建草稿；账号列表刷新不应覆盖未保存编辑。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, initialModelDispatchEnabled, initialDispatchTab]);
+
+  useEffect(() => {
+    if (!open || !modelDispatchEnabled) return;
+    let cancelled = false;
+    StudioApi.getOfficialCatalog()
+      .then((snap) => {
+        if (!cancelled && snap?.models) {
+          setCatalogModels(snap.models);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open, modelDispatchEnabled]);
 
   const hostAccountIDs = useMemo(() => {
     const emails = new Set(
@@ -159,24 +227,6 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
     () => accounts.some((account) => isClaudeEligibleAccount(account, quotas[account.id])),
     [accounts, quotas]
   );
-  const hasHydrogenAccounts = useMemo(
-    () => accounts.some((account) => matchesCapabilityFilter(quotas[account.id], 'hydrogen')),
-    [accounts, quotas]
-  );
-
-  const capabilityOptions = useMemo(() => {
-    const opts = [
-      { value: 'all' as CapabilityFilter, label: t('accountsCapabilityAll') },
-      { value: 'argon' as CapabilityFilter, label: t('accountsSupportsArgon') },
-    ];
-    if (hasHydrogenAccounts) {
-      opts.push({ value: 'hydrogen' as CapabilityFilter, label: t('accountsSupportsHydrogen') });
-    }
-    if (hasClaudeAccounts) {
-      opts.push({ value: 'opus55' as CapabilityFilter, label: t('accountsSupportsOpus55') });
-    }
-    return opts;
-  }, [hasHydrogenAccounts, hasClaudeAccounts, t]);
 
   const candidateTags = useMemo(
     () => Array.from(new Set(candidates.flatMap((account) => account.tags || []))).sort(),
@@ -186,15 +236,16 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
   const filteredCandidates = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return candidates.filter((account) => {
-      if (!matchesCapabilityFilter(quotas[account.id], capabilityFilter)) return false;
       if (selectedTag && !(account.tags || []).includes(selectedTag)) return false;
       return query === '' || relayCandidateSearchText(account).includes(query);
     });
-  }, [candidates, quotas, capabilityFilter, searchQuery, selectedTag]);
+  }, [candidates, searchQuery, selectedTag]);
 
   const savedExcludedIDs = normalizeExcludedIDs(initialConfig.excluded_account_ids, accounts);
   const previewMatchesDraft = baseRevision !== null && baseRevision === configRevision &&
-    enabled === initialConfig.enabled && strategy === initialConfig.strategy &&
+    enabled === initialConfig.enabled &&
+    modelDispatchEnabled === resolveModelDispatchEnabled(initialConfig) &&
+    strategy === resolveCorePoolStrategy(initialConfig) &&
     candidateMinPercent === initialConfig.candidate_min_percent &&
     cooldownSeconds === initialConfig.rate_limit_cooldown_seconds &&
     excludedIDs.size === savedExcludedIDs.size && [...excludedIDs].every((id) => savedExcludedIDs.has(id));
@@ -211,7 +262,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
 
   const { selectedCount: selectedCandidateCount } = relayCandidateSelectionState(candidates, quotas, excludedIDs);
   const visibleSelection = relayCandidateSelectionState(filteredCandidates, quotas, excludedIDs);
-  const isFiltered = capabilityFilter !== 'all' || selectedTag != null || searchQuery.trim() !== '';
+  const isFiltered = selectedTag != null || searchQuery.trim() !== '';
 
   const setCandidateSelected = (accountID: string, selected: boolean) => {
     setExcludedIDs((previous) => {
@@ -252,8 +303,32 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
   const effectiveEnabled = !insufficientAccounts && enabled;
   const switchDisabledTooltip = relayDisableReason ? t(relayDisableReasonTooltipKey(relayDisableReason)) : '';
 
+  const normalizedPreferredAccounts = useMemo(
+    () => normalizeModelPreferredAccountsMap(modelPreferredAccounts),
+    [modelPreferredAccounts],
+  );
+  const draftHasDispatchRules = hasModelDispatchRules({
+    model_preferred_accounts: normalizedPreferredAccounts,
+  });
+  const modelDispatchMissingRules =
+    effectiveEnabled && modelDispatchEnabled && !draftHasDispatchRules;
+
+  const existingDispatchModelIds = useMemo(
+    () => Object.keys(normalizedPreferredAccounts),
+    [normalizedPreferredAccounts],
+  );
+
+  const dispatchModelOptions = useMemo(
+    () => aggregateDispatchModelSeries(catalogModels, quotas, existingDispatchModelIds),
+    [catalogModels, quotas, existingDispatchModelIds],
+  );
+
   const handleSave = async () => {
     if (savingRef.current) return;
+    if (modelDispatchMissingRules) {
+      setSaveError(t('relayDialogDispatchRulesRequiredWarning'));
+      return;
+    }
     savingRef.current = true;
     setSaving(true);
     setSaveError('');
@@ -263,10 +338,13 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
           if (baseRevision === null) throw new Error(t('accountsRelayConfigUnavailable'));
           return onSave({
             enabled: effectiveEnabled,
+            model_dispatch_enabled: modelDispatchEnabled,
             strategy,
             candidate_min_percent: candidateMinPercent,
             rate_limit_cooldown_seconds: cooldownSeconds,
             excluded_account_ids: Array.from(excludedIDs),
+            model_priority_fallback: priorityFallback,
+            model_preferred_accounts: normalizedPreferredAccounts,
           }, baseRevision);
         },
         onClose,
@@ -296,6 +374,44 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
   if (!open) return null;
 
   const strategyDetails = STRATEGY_DETAILS[strategy];
+  const isPoolView = !modelDispatchEnabled || dispatchTab === 'pool';
+  const configuredPriorityModelCount = Object.keys(normalizedPreferredAccounts).length;
+  const candidateCountPill = (
+    <span className="rounded-md bg-[var(--md-sys-color-surface-variant)] px-2 py-0.5 text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
+      {t('relayDialogCandidateCount', {
+        selected: selectedCandidateCount,
+        total: candidates.length,
+      })}
+      {isFiltered && (
+        <span className="ml-2 text-[var(--studio-text-accent)]">
+          {t('relayDialogVisibleSelectionCount', {
+            selected: visibleSelection.selectedCount,
+            total: filteredCandidates.length,
+          })}
+        </span>
+      )}
+    </span>
+  );
+  const rulesHelpDetails = (
+    <details className="group relative shrink-0 text-[11px] text-[var(--studio-text-secondary)]">
+      <summary className="flex cursor-pointer list-none items-center gap-1 rounded-md px-1.5 py-1 text-[var(--studio-text-accent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-2">
+        <Info size={12} className="shrink-0" />
+        <span>{t('relayDialogStrategyRulesHelp')}</span>
+        <ChevronDown size={12} className="transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+      </summary>
+      <div className="absolute right-0 top-full z-30 mt-2 max-h-[min(360px,40vh)] w-[min(420px,72vw)] overflow-y-auto overscroll-contain rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] p-4 text-xs leading-relaxed text-[var(--studio-text-secondary)] shadow-lg max-sm:max-h-[min(300px,35vh)]">
+        {modelDispatchEnabled && (
+          <div className="mb-3 border-b border-[var(--md-sys-color-outline-variant)] pb-3">
+            <p className="mb-1.5 font-semibold text-[var(--studio-text-primary)]">{t('accountsPoolModelDispatchLabel')}</p>
+            <p>{t('relayDialogStrategyModelDispatchDesc')}</p>
+          </div>
+        )}
+        <p className="mb-2 font-semibold text-[var(--studio-text-primary)]">{accountPoolStrategyLabel(strategy, t)}</p>
+        <p>{t(strategyDetails.descKey)}</p>
+        <p className="mt-3 border-t border-[var(--md-sys-color-outline-variant)] pt-3">{t('accountsRelayThresholdHint')}</p>
+      </div>
+    </details>
+  );
 
   return (
     <StudioDialogScaffold
@@ -307,9 +423,12 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
       disableBackdropClose={saving}
       actions={
         <div className="flex w-full flex-col gap-2">
-          {(saveError || baseRevision !== configRevision) && (
+          {(saveError || modelDispatchMissingRules || baseRevision !== configRevision) && (
             <p role="alert" className="break-words text-xs text-[var(--md-sys-color-error)]">
-              {saveError || t('accountsRelayConfigStale')}
+              {saveError ||
+                (modelDispatchMissingRules
+                  ? t('relayDialogDispatchRulesRequiredWarning')
+                  : t('accountsRelayConfigStale'))}
             </p>
           )}
           <div className="flex items-center justify-end gap-2.5">
@@ -331,7 +450,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
               type="button"
               size="sm"
               loading={saving}
-              disabled={baseRevision === null}
+              disabled={baseRevision === null || modelDispatchMissingRules}
               onClick={handleSave}
             >
               {t('commonSave' as never) || '保存策略'}
@@ -340,23 +459,24 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
         </div>
       }
     >
-      <fieldset disabled={saving} aria-busy={saving} className="m-0 flex h-[min(680px,calc(88vh-164px))] min-h-0 min-w-0 flex-col gap-3 border-0 p-0 max-sm:h-auto max-sm:shrink-0">
-        {/* 沿用 CMP 的紧凑配置区，将剩余高度全部交给账号池。 */}
-        <section
-          className="shrink-0 rounded-xl border px-3 py-2.5"
+      <fieldset
+        disabled={saving}
+        aria-busy={saving}
+        className="m-0 grid h-[min(640px,calc(86vh-156px))] min-h-0 min-w-0 grid-cols-[288px_minmax(0,1fr)] gap-4 border-0 p-0 max-md:h-auto max-md:grid-cols-1 max-md:shrink-0"
+      >
+        {/* 左侧策略控制轨：总开关、安全阈值、调度策略与分流细项统一收敛于一块浅面板 */}
+        <aside
+          className="flex min-h-0 flex-col overflow-y-auto overscroll-contain rounded-2xl border p-3 max-md:overflow-visible"
           aria-label={t('relayDialogStrategyLabel')}
           style={{
             backgroundColor: isDark
-              ? 'color-mix(in srgb, var(--md-sys-color-surface-container, #111827) 70%, transparent)'
+              ? 'color-mix(in srgb, var(--md-sys-color-surface-container, #111827) 68%, transparent)'
               : 'var(--md-sys-color-surface-container-low, #F8FAFC)',
-            borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
           }}
         >
-          <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
-            <StudioTooltip
-              text={switchDisabledTooltip}
-              enabled={insufficientAccounts}
-            >
+          <div className="shrink-0 space-y-2">
+            <StudioTooltip text={switchDisabledTooltip} enabled={insufficientAccounts}>
               <div title={insufficientAccounts ? undefined : t('accountsRelayEnableHint')}>
                 <StudioSwitch
                   checked={effectiveEnabled}
@@ -365,18 +485,27 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
                     if (!insufficientAccounts) setEnabled(val);
                   }}
                   size="sm"
-                  label={<span className="text-xs font-semibold">{t('accountsRelayEnableSwitch')}</span>}
+                  className="w-full"
+                  label={
+                    <span className="text-[13px] font-semibold text-[var(--studio-text-primary)]">
+                      {t('accountsRelayEnableSwitch')}
+                    </span>
+                  }
                 />
               </div>
             </StudioTooltip>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <div className="flex items-center gap-2 text-[11px] text-[var(--studio-text-secondary)]" title={t('accountsRelayThresholdHint')}>
-                <span>{t('accountsRelayThresholdLabel')}</span>
+
+            <div className="space-y-1.5 pt-0.5">
+              <div
+                className="flex items-center justify-between gap-2 text-xs text-[var(--studio-text-secondary)]"
+                title={t('accountsRelayThresholdHint')}
+              >
+                <span className="truncate">{t('accountsRelayThresholdLabel')}</span>
                 <StudioSelect
                   value={candidateMinPercent}
                   onChange={setCandidateMinPercent}
                   size="sm"
-                  minWidth={90}
+                  minWidth={80}
                   triggerClassName="font-semibold text-[var(--studio-text-accent)]"
                   options={Array.from(new Set([...PRESET_CANDIDATE_MIN_PERCENTS, candidateMinPercent]))
                     .sort((a, b) => a - b)
@@ -386,13 +515,13 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
                     }))}
                 />
               </div>
-              <div className="flex items-center gap-2 text-[11px] text-[var(--studio-text-secondary)]">
-                <span>{t('accountsRelayCooldownLabel')}</span>
+              <div className="flex items-center justify-between gap-2 text-xs text-[var(--studio-text-secondary)]">
+                <span className="truncate">{t('accountsRelayCooldownLabel')}</span>
                 <StudioSelect
                   value={cooldownSeconds}
                   onChange={setCooldownSeconds}
                   size="sm"
-                  minWidth={90}
+                  minWidth={80}
                   triggerClassName="font-semibold text-[var(--studio-text-primary)]"
                   options={Array.from(new Set([...COOLDOWNS, cooldownSeconds]))
                     .sort((a, b) => a - b)
@@ -405,257 +534,355 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
             </div>
           </div>
 
-          <fieldset className="mt-2.5 flex min-w-0 items-center gap-3 max-sm:flex-col max-sm:items-stretch">
-            <legend className="sr-only">{t('relayDialogStrategyLabel')}</legend>
-            <span aria-hidden="true" className="shrink-0 text-xs font-semibold text-[var(--studio-text-secondary)]">{t('relayDialogStrategyLabel')}</span>
-            <div className="grid flex-1 grid-cols-4 gap-1.5 max-sm:grid-cols-2">
-              {ALL_RELAY_STRATEGIES.map((key) => (
-                <label
-                  key={key}
-                  title={t(STRATEGY_DETAILS[key].summaryKey)}
-                  className={`relative flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors motion-reduce:transition-none ${
-                    key === strategy
-                      ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
-                      : 'border-[var(--md-sys-color-outline-variant)] text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-container)]'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="account-pool-relay-strategy"
-                    value={key}
-                    checked={key === strategy}
-                    onChange={() => setStrategy(key)}
-                    className="peer sr-only"
-                  />
-                  <span className="absolute inset-0 rounded-lg peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--md-sys-color-primary)]" />
-                  <span className="flex h-3 w-3 shrink-0 items-center justify-center">
-                    {key === strategy && <Check size={12} strokeWidth={3} />}
-                  </span>
-                  {accountPoolStrategyLabel(key, t)}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-
-          <div className="mt-2 flex items-center gap-1.5 text-[11px] text-[var(--studio-text-secondary)]">
-            <Info size={13} className="shrink-0 text-[var(--md-sys-color-primary)]" />
-            <p className="min-w-0 flex-1 truncate" title={effectiveEnabled ? t(strategyDetails.summaryKey) : t('accountsRelayEnableHint')}>
-              {effectiveEnabled ? t(strategyDetails.summaryKey) : t('accountsRelayEnableHint')}
-            </p>
-            <details className="group relative shrink-0">
-              <summary className="flex cursor-pointer list-none items-center gap-1 rounded px-1 text-[var(--studio-text-accent)] focus-visible:outline-2 focus-visible:outline-offset-2">
-                {t('relayDialogStrategyRulesHelp')}
-                <ChevronDown size={12} className="transition-transform group-open:rotate-180 motion-reduce:transition-none" />
-              </summary>
-              <div className="absolute right-0 top-full z-10 mt-2 max-h-[min(360px,40vh)] w-[min(420px,70vw)] overflow-y-auto overscroll-contain rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] p-4 text-xs leading-relaxed text-[var(--studio-text-secondary)] shadow-lg max-sm:max-h-[min(300px,35vh)]">
-                <p className="mb-2 font-semibold text-[var(--studio-text-primary)]">{accountPoolStrategyLabel(strategy, t)}</p>
-                <p>{t(strategyDetails.descKey)}</p>
-                <p className="mt-3 border-t border-[var(--md-sys-color-outline-variant)] pt-3">{t('accountsRelayThresholdHint')}</p>
-              </div>
-            </details>
-          </div>
-        </section>
-
-        {/* 工具栏保持可见，仅账号列表独立滚动。 */}
-        <section className="flex min-h-0 flex-1 flex-col gap-2 max-sm:flex-none" aria-label={t('relayDialogCandidateSectionTitle')}>
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
-                {t('relayDialogCandidateSectionTitle')}
-              </span>
-              <span className="rounded bg-[var(--md-sys-color-surface-variant)] px-1.5 py-0.5 text-[10px] text-[var(--md-sys-color-on-surface-variant)]">
-                {t('relayDialogCandidateCount', {
-                  selected: selectedCandidateCount,
-                  total: candidates.length,
-                })}
-                {isFiltered && (
-                  <span className="ml-2 text-[var(--studio-text-accent)]">
-                    {t('relayDialogVisibleSelectionCount', {
-                      selected: visibleSelection.selectedCount,
-                      total: filteredCandidates.length,
-                    })}
-                  </span>
-                )}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5 max-sm:w-full">
-              <div title={t('accountsUnifiedPoolHint')}>
-                <StudioSelect value={capabilityFilter} onChange={setCapabilityFilter} size="sm" options={capabilityOptions} />
-              </div>
-              <FilterChip
-                label={t('relayDialogSelectAll')}
-                selected={visibleSelection.allSelected}
-                disabled={visibleSelection.selectableCount === 0}
-                title={t('relayDialogSelectionScopeHint')}
-                onClick={() => setVisibleCandidatesSelected(true)}
-              />
-              <FilterChip
-                label={t('relayDialogDeselectAll')}
-                selected={visibleSelection.noneSelected}
-                disabled={visibleSelection.selectableCount === 0}
-                title={t('relayDialogSelectionScopeHint')}
-                onClick={() => setVisibleCandidatesSelected(false)}
-              />
-              <label
-                className="flex h-7 w-[220px] items-center gap-1.5 rounded-md border px-2 transition-colors focus-within:border-[var(--md-sys-color-primary)] max-sm:w-full"
-                style={{
-                  borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-                  backgroundColor:
-                    'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 45%, transparent)',
-                }}
-              >
-                <Search size={13} style={{ color: 'var(--studio-text-muted, #64748B)' }} />
-                <input
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                  placeholder={t('relayDialogSearchPlaceholder')}
-                  aria-label={t('relayDialogSearchPlaceholder')}
-                  className="min-w-0 flex-1 bg-transparent text-[11px] outline-none placeholder:text-[var(--studio-text-muted,#64748B)]"
-                  style={{ color: 'var(--studio-text-primary, #0F172A)' }}
-                />
-              </label>
-            </div>
-          </div>
-
-          <p className="text-[11px] leading-relaxed text-[var(--studio-text-secondary)]">{t('accountsUnifiedPoolHint')}</p>
-          <div className="flex shrink-0 flex-wrap items-center gap-2 text-[11px] text-[var(--studio-text-secondary)]">
-            <span>{t('relayDialogPreviewGroup')}</span>
-            <StudioSelect value={previewGroup} onChange={onPreviewGroupChange} size="sm" options={[
-              { value: 'gemini' as const, label: 'Gemini' },
-              { value: 'gemini-argon' as const, label: 'Argon' },
-              ...(hasClaudeAccounts ? [{ value: 'claude' as const, label: 'Claude' }] : []),
-            ]} />
-            <span>{t(previewMatchesDraft ? 'relayDialogPreviewHint' : 'relayDialogPreviewDraftHint')}</span>
-          </div>
-
-          {candidateTags.length > 0 && (
-            <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto pb-0.5">
-              <span className="shrink-0 text-[11px] text-[var(--studio-text-muted,#64748B)]">
-                {t('accountsTagSection')}:
-              </span>
-              <FilterChip
-                label={`${t('accountsTagAll')} (${candidates.length})`}
-                selected={selectedTag == null}
-                onClick={() => setSelectedTag(null)}
-              />
-              {candidateTags.map((tag) => (
-                <FilterChip
-                  key={tag}
-                  label={`${tag} (${candidates.filter((account) => (account.tags || []).includes(tag)).length})`}
-                  selected={selectedTag === tag}
-                  onClick={() => setSelectedTag((current) => (current === tag ? null : tag))}
-                />
-              ))}
-            </div>
-          )}
-
-          {enabled && selectedCandidateCount === 0 && (
-            <div
-              role="status"
-              className="flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-[11px]"
-              style={{
-                backgroundColor:
-                  'color-mix(in srgb, var(--studio-status-warning-container, #FEF3C7) 55%, transparent)',
-                borderColor:
-                  'color-mix(in srgb, var(--studio-status-warning, #92400E) 40%, transparent)',
-                color: 'var(--studio-status-on-warning-container, #78350F)',
-              }}
-            >
-              <TriangleAlert size={14} />
-              {t('relayDialogEmptyCandidateWarning')}
-            </div>
-          )}
-
+          {/* 独立高优先级层：模型分流开关与核心分流选项（位于 4 选 1 调度策略之上） */}
           <div
-            className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-lg border p-1.5 max-sm:h-[320px] max-sm:flex-none"
-            tabIndex={0}
-            role="group"
-            aria-label={t('relayDialogCandidateSectionTitle')}
+            className="mt-3 shrink-0 rounded-xl border p-2.5 transition-colors"
             style={{
-              borderColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
-              backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 22%, transparent)',
+              backgroundColor: modelDispatchEnabled
+                ? 'color-mix(in srgb, var(--md-sys-color-primary-container, #DBEAFE) 42%, transparent)'
+                : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 35%, transparent)',
+              borderColor: modelDispatchEnabled
+                ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)'
+                : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 55%, transparent)',
             }}
           >
-            {candidates.length === 0 ? (
-              <EmptyCandidate text={t('relayDialogCandidateEmptyList')} />
-            ) : filteredCandidates.length === 0 ? (
-              <EmptyCandidate
-                text={
-                  selectedTag && searchQuery.trim() === ''
-                      ? t('relayDialogEmptyTagCandidate')
-                      : t('relayDialogCandidateEmptySearch')
-                }
-              />
-            ) : (
-              filteredCandidates.map((account) => {
-                const snapshot = quotas[account.id];
-                const invalidToken = isRelayTokenInvalid(account, snapshot);
-                const included = !invalidToken && !excludedIDs.has(account.id);
-                const rank = relayCandidateRank(
-                  account,
-                  relayContext,
-                  primaryStandbyID
-                );
-                const geminiPercent = relayAccountPercent(account, snapshot, 'gemini');
-                const claudePercent = relayAccountPercent(account, snapshot, 'claude');
-                return (
-                  <div
-                    key={account.id}
-                    data-selected={included}
-                    className={`flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 rounded-md px-2 py-1.5 transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] focus-within:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] motion-reduce:transition-none ${included ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_5%,transparent)]' : ''} ${invalidToken ? 'opacity-60' : ''}`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={included}
-                      disabled={invalidToken}
-                      aria-label={isPrivacyMode ? maskEmail(account.profile?.email || '') : account.profile?.email || account.id}
-                      onChange={(event) => setCandidateSelected(account.id, event.target.checked)}
-                      className="h-3.5 w-3.5 accent-[var(--md-sys-color-primary)] disabled:cursor-not-allowed"
-                    />
-                    <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-32px)]">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span
-                          className="truncate font-mono text-[12px] text-[var(--studio-text-primary,#0F172A)]"
-                          title={isPrivacyMode ? maskEmail(account.profile?.email || '') : account.profile?.email || account.id}
-                        >
-                          {isPrivacyMode
-                            ? maskEmail(account.profile?.email || '')
-                            : account.profile?.email || account.id}
-                        </span>
-                        {(account.tags || []).slice(0, 2).map((tag) => (
-                          <button
-                            key={tag}
-                            type="button"
-                            onClick={() => setSelectedTag(tag)}
-                            title={tag}
-                            className="max-w-24 shrink-0 truncate rounded bg-[var(--md-sys-color-primary-container)] px-1 py-px text-[10px] text-[var(--md-sys-color-on-primary-container)]"
-                          >
-                            {tag}
-                          </button>
-                        ))}
-                        {account.custom_note && (
-                          <span
-                            title={account.custom_note}
-                            className="min-w-0 max-w-[35%] truncate text-[11px] text-[var(--studio-text-secondary,#334155)]"
-                          >
-                            {account.custom_note}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <QuotaPill label="Gemini" percent={geminiPercent} />
-                    {hasClaudeAccounts && (
-                      <QuotaPill label="Claude" percent={claudePercent} />
-                    )}
-                    <RankBadge rank={rank} />
-                  </div>
-                );
-              })
+            <StudioSwitch
+              checked={modelDispatchEnabled}
+              onChange={setModelDispatchEnabled}
+              size="sm"
+              className="w-full"
+              label={
+                <span className="text-[13px] font-semibold text-[var(--studio-text-primary)]">
+                  {t('accountsPoolModelDispatchLabel')}
+                </span>
+              }
+              description={
+                <span className="text-[11px] leading-snug text-[var(--studio-text-muted)]">
+                  {t('relayDialogModelDispatchSectionDesc')}
+                </span>
+              }
+            />
+
+            {modelDispatchEnabled && (
+              <div className="mt-2.5 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)] pt-2">
+                <StudioSwitch
+                  checked={priorityFallback}
+                  onChange={setPriorityFallback}
+                  size="sm"
+                  className="w-full"
+                  label={
+                    <span className="text-xs font-semibold text-[var(--studio-text-primary)]">
+                      {t('relayDialogPriorityFallbackLabel')}
+                    </span>
+                  }
+                  description={
+                    <span className="text-[11px] leading-snug text-[var(--studio-text-muted)]">
+                      {priorityFallback
+                        ? t('relayDialogPriorityFallbackOnHint')
+                        : t('relayDialogPriorityFallbackOffHint')}
+                    </span>
+                  }
+                />
+              </div>
             )}
           </div>
-        </section>
+
+          <fieldset className="mt-3 shrink-0 border-0 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)] p-0 pt-2.5">
+            <legend className="sr-only">{t('relayDialogStrategyLabel')}</legend>
+            <div className="mb-1.5 px-1 text-[11px] font-semibold text-[var(--studio-text-muted)]">
+              {t('relayDialogStrategyLabel')}
+            </div>
+            <div className="space-y-1">
+              {ALL_RELAY_STRATEGIES.map((key) => {
+                const selected = key === strategy;
+                return (
+                  <label
+                    key={key}
+                    title={t(STRATEGY_DETAILS[key].summaryKey)}
+                    className={`relative flex cursor-pointer items-center gap-2 rounded-xl px-2 py-1.5 transition-colors motion-reduce:transition-none ${
+                      selected
+                        ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
+                        : 'text-[var(--studio-text-primary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)]'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="account-pool-relay-strategy"
+                      value={key}
+                      checked={selected}
+                      onChange={() => setStrategy(key)}
+                      className="peer sr-only"
+                    />
+                    <span className="pointer-events-none absolute inset-0 rounded-xl peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--md-sys-color-primary)]" />
+                    <span
+                      aria-hidden="true"
+                      className={`h-4 w-1 shrink-0 rounded-full transition-colors ${
+                        selected ? 'bg-[var(--md-sys-color-primary)]' : 'bg-transparent'
+                      }`}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold leading-snug">
+                          {accountPoolStrategyLabel(key, t)}
+                        </span>
+                        {selected && (
+                          <Check size={13} strokeWidth={2.5} className="shrink-0 text-[var(--md-sys-color-primary)]" />
+                        )}
+                      </div>
+                      <p
+                        className={`mt-px truncate text-[11px] leading-snug ${
+                          selected
+                            ? 'text-[color-mix(in_srgb,var(--md-sys-color-on-primary-container)_80%,transparent)]'
+                            : 'text-[var(--studio-text-muted)]'
+                        }`}
+                      >
+                        {t(STRATEGY_DETAILS[key].briefKey)}
+                      </p>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+        </aside>
+
+        {/* 右侧主工作台：按账号限模型或账号池管理 */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 max-md:flex-none">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)] pb-2">
+            {modelDispatchEnabled ? (
+              <div className="flex items-center gap-1.5" role="tablist" aria-label={t('accountsPoolModelDispatchLabel')}>
+                <FilterChip
+                  label={
+                    configuredPriorityModelCount > 0
+                      ? `${t('relayDialogDispatchTabModels')} (${configuredPriorityModelCount})`
+                      : t('relayDialogDispatchTabModels')
+                  }
+                  selected={dispatchTab === 'accounts'}
+                  onClick={() => setDispatchTab('accounts')}
+                />
+                <FilterChip
+                  label={`${t('relayDialogCandidateSectionTitle')} (${selectedCandidateCount}/${candidates.length})`}
+                  selected={dispatchTab === 'pool'}
+                  onClick={() => setDispatchTab('pool')}
+                />
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-[var(--studio-text-primary,#0F172A)]">
+                  {t('relayDialogCandidateSectionTitle')}
+                </span>
+                {candidateCountPill}
+              </div>
+            )}
+
+            <div className="flex items-center gap-2">
+              {modelDispatchEnabled && isPoolView && candidateCountPill}
+              {rulesHelpDetails}
+            </div>
+          </div>
+
+          {!isPoolView ? (
+            <section className="flex min-h-0 flex-1 flex-col gap-2 max-sm:flex-none" aria-label={t('accountsPoolModelDispatchLabel')}>
+              <ModelDispatchConfigSection
+                accounts={candidates}
+                quotas={quotas}
+                excludedIDs={excludedIDs}
+                modelOptions={dispatchModelOptions}
+                preferredAccounts={modelPreferredAccounts}
+                focusAccountId={focusAccountId}
+                isPrivacyMode={isPrivacyMode}
+                isDark={isDark}
+                onChangePreferredAccounts={setModelPreferredAccounts}
+              />
+            </section>
+          ) : (
+            <section className="flex min-h-0 flex-1 flex-col gap-2 max-sm:flex-none" aria-label={t('relayDialogCandidateSectionTitle')}>
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                <label
+                  className="flex h-7 min-w-[180px] flex-1 items-center gap-1.5 rounded-lg border px-2.5 transition-colors focus-within:border-[var(--md-sys-color-primary)]"
+                  style={{
+                    borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+                    backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+                  }}
+                >
+                  <Search size={13} style={{ color: 'var(--studio-text-muted, #64748B)' }} />
+                  <input
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                    placeholder={t('relayDialogSearchPlaceholder')}
+                    aria-label={t('relayDialogSearchPlaceholder')}
+                    className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[var(--studio-text-muted,#64748B)]"
+                    style={{ color: 'var(--studio-text-primary, #0F172A)' }}
+                  />
+                </label>
+                <FilterChip
+                  label={t('relayDialogSelectAll')}
+                  selected={visibleSelection.allSelected}
+                  disabled={visibleSelection.selectableCount === 0}
+                  title={t('relayDialogSelectionScopeHint')}
+                  onClick={() => setVisibleCandidatesSelected(true)}
+                />
+                <FilterChip
+                  label={t('relayDialogDeselectAll')}
+                  selected={visibleSelection.noneSelected}
+                  disabled={visibleSelection.selectableCount === 0}
+                  title={t('relayDialogSelectionScopeHint')}
+                  onClick={() => setVisibleCandidatesSelected(false)}
+                />
+              </div>
+
+              {candidateTags.length > 0 && (
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5 text-[11px] text-[var(--studio-text-secondary)]">
+                  <span className="shrink-0 text-[var(--studio-text-muted,#64748B)]">
+                    {t('accountsTagSection')}:
+                  </span>
+                  <FilterChip
+                    label={`${t('accountsTagAll')} (${candidates.length})`}
+                    selected={selectedTag == null}
+                    onClick={() => setSelectedTag(null)}
+                  />
+                  {candidateTags.map((tag) => (
+                    <FilterChip
+                      key={tag}
+                      label={`${tag} (${candidates.filter((account) => (account.tags || []).includes(tag)).length})`}
+                      selected={selectedTag === tag}
+                      onClick={() => setSelectedTag((current) => (current === tag ? null : tag))}
+                    />
+                  ))}
+                </div>
+              )}
+
+              <div
+                className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[var(--studio-text-secondary)]"
+                title={t('accountsUnifiedPoolHint')}
+              >
+                <span className="shrink-0 text-[var(--studio-text-muted,#64748B)]">
+                  {t('relayDialogPreviewGroup')}
+                </span>
+                <StudioSelect
+                  value={previewGroup}
+                  onChange={onPreviewGroupChange}
+                  size="sm"
+                  options={[
+                    { value: 'gemini' as const, label: 'Gemini' },
+                    { value: 'gemini-argon' as const, label: 'Argon' },
+                    ...(hasClaudeAccounts ? [{ value: 'claude' as const, label: 'Claude' }] : []),
+                  ]}
+                />
+                <span className="text-[var(--studio-text-muted)] max-sm:hidden">
+                  {t(previewMatchesDraft ? 'relayDialogPreviewHint' : 'relayDialogPreviewDraftHint')}
+                </span>
+              </div>
+
+              {enabled && selectedCandidateCount === 0 && (
+                <div
+                  role="status"
+                  className="flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-[11px]"
+                  style={{
+                    backgroundColor:
+                      'color-mix(in srgb, var(--studio-status-warning-container, #FEF3C7) 55%, transparent)',
+                    borderColor:
+                      'color-mix(in srgb, var(--studio-status-warning, #92400E) 40%, transparent)',
+                    color: 'var(--studio-status-on-warning-container, #78350F)',
+                  }}
+                >
+                  <TriangleAlert size={14} />
+                  {t('relayDialogEmptyCandidateWarning')}
+                </div>
+              )}
+
+              <div
+                className="min-h-0 flex-1 divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_28%,transparent)] overflow-y-auto overscroll-contain rounded-xl border p-1 max-md:h-[320px] max-md:flex-none"
+                tabIndex={0}
+                role="group"
+                aria-label={t('relayDialogCandidateSectionTitle')}
+                style={{
+                  borderColor:
+                    'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
+                  backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+                }}
+              >
+                {candidates.length === 0 ? (
+                  <EmptyCandidate text={t('relayDialogCandidateEmptyList')} />
+                ) : filteredCandidates.length === 0 ? (
+                  <EmptyCandidate
+                    text={
+                      selectedTag && searchQuery.trim() === ''
+                        ? t('relayDialogEmptyTagCandidate')
+                        : t('relayDialogCandidateEmptySearch')
+                    }
+                  />
+                ) : (
+                  filteredCandidates.map((account) => {
+                    const snapshot = quotas[account.id];
+                    const invalidToken = isRelayTokenInvalid(account, snapshot);
+                    const included = !invalidToken && !excludedIDs.has(account.id);
+                    const tierBadge = resolveAccountTierBadge(snapshot, account.profile?.tier, isDark);
+                    const rank = relayCandidateRank(
+                      account,
+                      relayContext,
+                      primaryStandbyID
+                    );
+                    const geminiPercent = relayAccountPercent(account, snapshot, 'gemini');
+                    const claudePercent = relayAccountPercent(account, snapshot, 'claude');
+                    return (
+                      <div
+                        key={account.id}
+                        data-selected={included}
+                        className={`flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)] focus-within:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)] motion-reduce:transition-none ${included ? '' : 'opacity-70'} ${invalidToken ? 'opacity-50' : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={included}
+                          disabled={invalidToken}
+                          aria-label={isPrivacyMode ? maskEmail(account.profile?.email || '') : account.profile?.email || account.id}
+                          onChange={(event) => setCandidateSelected(account.id, event.target.checked)}
+                          className="h-3.5 w-3.5 accent-[var(--md-sys-color-primary)] disabled:cursor-not-allowed"
+                        />
+                        <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-32px)]">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span
+                              title={tierBadge.tooltipKey ? t(tierBadge.tooltipKey) : undefined}
+                              className="inline-flex h-[18px] shrink-0 items-center rounded border px-1.5 text-[10px] font-bold leading-none tracking-wide"
+                              style={{
+                                backgroundColor: tierBadge.style.bg,
+                                color: tierBadge.style.text,
+                                borderColor: tierBadge.style.border,
+                              }}
+                            >
+                              {t(tierBadge.labelKey)}
+                            </span>
+                            <span
+                              className="truncate font-mono text-[12px] text-[var(--studio-text-primary,#0F172A)]"
+                              title={isPrivacyMode ? maskEmail(account.profile?.email || '') : account.profile?.email || account.id}
+                            >
+                              {isPrivacyMode
+                                ? maskEmail(account.profile?.email || '')
+                                : account.profile?.email || account.id}
+                            </span>
+                            {account.custom_note && (
+                              <span
+                                title={account.custom_note}
+                                className="min-w-0 max-w-[35%] truncate text-[11px] text-[var(--studio-text-secondary,#334155)]"
+                              >
+                                {account.custom_note}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <QuotaPill label="Gemini" percent={geminiPercent} />
+                        {hasClaudeAccounts && (
+                          <QuotaPill label="Claude" percent={claudePercent} />
+                        )}
+                        <RankBadge rank={rank} />
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </section>
+          )}
+        </div>
       </fieldset>
     </StudioDialogScaffold>
   );
@@ -674,7 +901,7 @@ const FilterChip: React.FC<{
     aria-pressed={selected}
     disabled={disabled}
     title={title}
-    className="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary)] disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
+    className="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-lg border px-2.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary)] disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
     style={{
       backgroundColor: selected
         ? 'var(--md-sys-color-primary, #0284C7)'

@@ -86,6 +86,9 @@ export interface TrayCopy {
     schedulingTitle: string;
     primaryOnly: string;
     needMoreAccountsTooltip: (count: number, reason?: string | null) => string;
+    modelDispatchTitle: string;
+    modelDispatchTooltip: string;
+    modelDispatchNeedsConfigHint: string;
     openTrayPanel: string;
     openMainWindow: string;
     hideMainWindow: string;
@@ -241,6 +244,9 @@ const ZH_COPY: TrayCopy = {
     openTrayPanel: '打开托盘面板',
     openMainWindow: '打开主窗口',
     hideMainWindow: '隐藏主窗口',
+    modelDispatchTitle: '模型优先账号',
+    modelDispatchTooltip: '开关优先级高于调度策略：指定模型优先使用选定账号',
+    modelDispatchNeedsConfigHint: '需先给模型选定优先账号，点击开启后将打开配置窗口',
     quitApp: '退出 Antigravity Studio',
   },
 };
@@ -344,6 +350,9 @@ const EN_COPY: TrayCopy = {
     openTrayPanel: 'Open Tray Panel',
     openMainWindow: 'Open Main Window',
     hideMainWindow: 'Hide Main Window',
+    modelDispatchTitle: 'Model Priority',
+    modelDispatchTooltip: 'Higher priority than strategy: routes configured models to preferred accounts first',
+    modelDispatchNeedsConfigHint: 'Set preferred accounts for at least one model first; toggling on opens setup',
     quitApp: 'Quit Antigravity Studio',
   },
 };

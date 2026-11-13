@@ -18,6 +18,7 @@ import { AccountCard } from './AccountCard';
 import {
   AccountPoolRelayConfig,
   AccountPoolRelayStrategy,
+  AccountServingStrategy,
   type AccountModelTab,
   type AccountCardActions,
   type AccountCardState,
@@ -47,7 +48,14 @@ import {
   type AccountRuntimeSession,
 } from './accountActivity';
 import { copyTextToClipboard } from '../../utils/clipboard';
-import { DEFAULT_ACCOUNT_POOL_STRATEGY, accountPoolStrategyLabel } from '../../utils/accountPoolStrategy';
+import { accountPoolStrategyLabel } from '../../utils/accountPoolStrategy';
+import {
+  hasModelDispatchRules,
+  aggregateDispatchModelSeries,
+  buildPreferredModelsByAccountMap,
+  resolveCorePoolStrategy,
+  resolveModelDispatchEnabled,
+} from './dialogs/modelDispatchLogic';
 import {
   relayCandidateSelectionState,
   relaySuspensionMessageKeys,
@@ -65,6 +73,8 @@ import { StudioEvents } from '../../ipc/events';
 const EMPTY_RELAY_BY_GROUP: NonNullable<AccountCardState['relayByGroup']> = {};
 const EMPTY_RELAY_MAP = new Map<string, NonNullable<AccountCardState['relayByGroup']>>();
 const EMPTY_SESSIONS: AccountRuntimeSession[] = [];
+const EMPTY_PREFERRED_MODELS_MAP: Record<string, string[]> = {};
+const EMPTY_PREFERRED_MODELS: string[] = [];
 
 interface AccountCardHandlers {
   onSetActive: (acc: AccountInfo) => void;
@@ -74,6 +84,7 @@ interface AccountCardHandlers {
   onTogglePin: (accountId: string) => void;
   onCopyEmail: (acc: AccountInfo) => void;
   onConfigureProxy: (acc: AccountInfo) => void;
+  onConfigureModelDispatch: (acc: AccountInfo) => void;
   onWake: (accountId: string) => void;
   onManageTags: (acc: AccountInfo) => void;
   onScreenClaude: (accountId: string) => void;
@@ -103,6 +114,7 @@ interface AccountCardItemProps {
   isGeminiActive: boolean;
   isArgonActive: boolean;
   isClaudeActive: boolean;
+  preferredModels: string[];
   isDebugMode: boolean;
   modelTab: AccountModelTab;
   isDark: boolean;
@@ -133,6 +145,7 @@ const AccountCardItem = React.memo<AccountCardItemProps>(({
   isGeminiActive,
   isArgonActive,
   isClaudeActive,
+  preferredModels,
   isDebugMode,
   modelTab,
   isDark,
@@ -176,6 +189,7 @@ const AccountCardItem = React.memo<AccountCardItemProps>(({
     isArgonActive,
     isClaudeActive,
     isPinned: acc.is_pinned,
+    preferredModels: preferredModels.length > 0 ? preferredModels : undefined,
     isDebugMode,
     modelTab,
   }), [
@@ -198,6 +212,7 @@ const AccountCardItem = React.memo<AccountCardItemProps>(({
     isArgonActive,
     isClaudeActive,
     acc.is_pinned,
+    preferredModels,
     isDebugMode,
     modelTab,
   ]);
@@ -210,6 +225,7 @@ const AccountCardItem = React.memo<AccountCardItemProps>(({
     onTogglePin: () => handlers.onTogglePin(acc.id),
     onCopyEmail: () => handlers.onCopyEmail(acc),
     onConfigureProxy: () => handlers.onConfigureProxy(acc),
+    onConfigureModelDispatch: () => handlers.onConfigureModelDispatch(acc),
     onWake: () => handlers.onWake(acc.id),
     onManageTags: () => handlers.onManageTags(acc),
     onScreenClaude: () => handlers.onScreenClaude(acc.id),
@@ -244,6 +260,13 @@ export interface AccountsScreenProps {
   onRefresh?: () => void;
   isDark?: boolean;
   onNavigateToSession?: (sessionId: string) => void;
+  openRelayConfigRequest?: {
+    nonce: number;
+    modelDispatchEnabled?: boolean;
+    tab?: 'accounts' | 'pool';
+    focusAccountId?: string | null;
+  } | null;
+  onConsumeOpenRelayConfigRequest?: () => void;
 }
 
 export const AccountsScreen: React.FC<AccountsScreenProps> = ({
@@ -252,6 +275,8 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   onRefresh = () => {},
   isDark = false,
   onNavigateToSession,
+  openRelayConfigRequest,
+  onConsumeOpenRelayConfigRequest,
 }) => {
   const storeAccounts = useAccountStore((s) => s.accounts);
   const customTags = useAccountStore((s) => s.customTags);
@@ -301,18 +326,59 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   // 6. 已提交配置读取共享 store；排除列表内容未变时保持引用，避免重复查询候选账号。
   const configRevision = useModelStore((state) => state.config?.config_revision ?? null);
   const relayEnabled = useModelStore((state) => state.config?.account_pool_relay_config?.enabled ?? true);
-  const relayStrategy = useModelStore((state) => state.config?.account_pool_relay_config?.strategy ?? DEFAULT_ACCOUNT_POOL_STRATEGY);
+  const modelDispatchEnabled = useModelStore((state) =>
+    resolveModelDispatchEnabled(state.config?.account_pool_relay_config)
+  );
+  const relayStrategy = useModelStore((state) =>
+    resolveCorePoolStrategy(state.config?.account_pool_relay_config)
+  );
   const candidateMinPercent = useModelStore((state) => state.config?.account_pool_relay_config?.candidate_min_percent ?? DEFAULT_CANDIDATE_MIN_PERCENT);
   const rateLimitCooldownSeconds = useModelStore((state) => state.config?.account_pool_relay_config?.rate_limit_cooldown_seconds || DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS);
   const excludedAccountIds = useModelStore(useShallow((state) => state.config?.account_pool_relay_config?.excluded_account_ids ?? []));
+  const modelPriorityFallback = useModelStore(
+    (state) => state.config?.account_pool_relay_config?.model_priority_fallback
+  );
+  const modelPreferredAccounts = useModelStore(
+    (state) => state.config?.account_pool_relay_config?.model_preferred_accounts ?? EMPTY_PREFERRED_MODELS_MAP
+  );
+  const officialCatalogModels = useModelStore((state) => state.officialCatalog?.models);
   const relayConfig = useMemo<AccountPoolRelayConfig>(() => ({
     enabled: relayEnabled,
+    model_dispatch_enabled: modelDispatchEnabled,
     strategy: relayStrategy as AccountPoolRelayStrategy,
     candidate_min_percent: candidateMinPercent,
     rate_limit_cooldown_seconds: rateLimitCooldownSeconds,
     excluded_account_ids: excludedAccountIds,
-  }), [relayEnabled, relayStrategy, candidateMinPercent, rateLimitCooldownSeconds, excludedAccountIds]);
+    model_priority_fallback: modelPriorityFallback,
+    model_preferred_accounts: modelPreferredAccounts,
+  }), [
+    relayEnabled,
+    modelDispatchEnabled,
+    relayStrategy,
+    candidateMinPercent,
+    rateLimitCooldownSeconds,
+    excludedAccountIds,
+    modelPriorityFallback,
+    modelPreferredAccounts,
+  ]);
   const excludedAccountSet = useMemo(() => new Set(excludedAccountIds), [excludedAccountIds]);
+
+  const preferredModelsByAccountId = useMemo(() => {
+    if (!relayConfig.enabled || !modelDispatchEnabled) {
+      return new Map<string, string[]>();
+    }
+    const rawMap = buildPreferredModelsByAccountMap(modelPreferredAccounts);
+    const entries = Object.entries(rawMap);
+    if (entries.length === 0) return new Map<string, string[]>();
+    const seriesList = aggregateDispatchModelSeries(officialCatalogModels ?? [], quotas);
+    const displayByKey = new Map(seriesList.map((item) => [item.seriesKey, item.displayName]));
+    const result = new Map<string, string[]>();
+    for (const [accountId, models] of entries) {
+      if (!models || models.length === 0) continue;
+      result.set(accountId, models.map((id) => displayByKey.get(id) ?? id));
+    }
+    return result;
+  }, [relayConfig.enabled, modelDispatchEnabled, modelPreferredAccounts, officialCatalogModels, quotas]);
 
   const relaySavePending = useRef(false);
   const [relaySaving, setRelaySaving] = useState(false);
@@ -357,6 +423,22 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const [accountForProxy, setAccountForProxy] = useState<AccountInfo | null>(null);
   const [showQuotaRefreshModal, setShowQuotaRefreshModal] = useState(false);
   const [showRelayConfigModal, setShowRelayConfigModal] = useState(false);
+  const [relayDialogDraft, setRelayDialogDraft] = useState<{
+    modelDispatchEnabled?: boolean | null;
+    tab?: 'accounts' | 'pool' | null;
+    focusAccountId?: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!openRelayConfigRequest) return;
+    setRelayDialogDraft({
+      modelDispatchEnabled: openRelayConfigRequest.modelDispatchEnabled ?? null,
+      tab: openRelayConfigRequest.tab ?? null,
+      focusAccountId: openRelayConfigRequest.focusAccountId ?? null,
+    });
+    setShowRelayConfigModal(true);
+    onConsumeOpenRelayConfigRequest?.();
+  }, [openRelayConfigRequest, onConsumeOpenRelayConfigRequest]);
   const [showClaudeScreeningModal, setShowClaudeScreeningModal] = useState(false);
   const [claudeScreeningAccountId, setClaudeScreeningAccountId] = useState<string | null>(null);
   const [claudeScreeningProgress, setClaudeScreeningProgress] = useState<ClaudeScreeningProgress | null>(null);
@@ -692,7 +774,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           isServing: groupRelays.some((assignment) => (assignment.serving_account_id || assignment.servingAccountId) === acc.id),
           servingStrategies: groupRelays
             .filter((assignment) => (assignment.serving_account_id || assignment.servingAccountId) === acc.id)
-            .map((assignment) => assignment.routing_strategy as AccountPoolRelayStrategy),
+            .map((assignment) => assignment.routing_strategy as AccountServingStrategy),
         };
         if (targetRelay) {
           const servingId = String(targetRelay.serving_account_id || targetRelay.servingAccountId || '');
@@ -968,6 +1050,27 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       `${t('accountsPoolStrategyLabel' as never) || '调度策略已切换'}: ${accountPoolStrategyLabel(strategy, t, language)}`,
     );
 
+  const handleToggleModelDispatch = (enabled: boolean) => {
+    if (enabled && !hasModelDispatchRules(relayConfig)) {
+      notify.info(t('accountsModelDispatchNeedsConfigToast'));
+      setRelayDialogDraft({
+        modelDispatchEnabled: true,
+        tab: 'accounts',
+        focusAccountId: null,
+      });
+      setShowRelayConfigModal(true);
+      return Promise.resolve(false);
+    }
+    const strategyName = accountPoolStrategyLabel(relayConfig.strategy, t, language);
+    const msg = enabled
+      ? `${t('accountsPoolModelDispatchLabel')} · ${t('accountsPoolModelDispatchOnDesc', { strategy: strategyName })}`
+      : `${t('accountsPoolModelDispatchLabel')} · ${t('accountsPoolModelDispatchOffDesc')}`;
+    return handleQuickRelaySave(
+      { ...relayConfig, enabled: relayDisableReason !== null ? false : relayConfig.enabled, model_dispatch_enabled: enabled },
+      msg,
+    );
+  };
+
   const handleToggleRelayEnabled = (enabled: boolean) => {
     if (enabled && relayDisableReason !== null) return Promise.resolve(false);
     return handleQuickRelaySave({ ...relayConfig, enabled });
@@ -1041,6 +1144,14 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       setAccountForProxy(acc);
       setShowProxyModal(true);
     },
+    onConfigureModelDispatch: (acc) => {
+      setRelayDialogDraft({
+        modelDispatchEnabled: true,
+        tab: 'accounts',
+        focusAccountId: acc.id,
+      });
+      setShowRelayConfigModal(true);
+    },
     onWake: (accountId) => {
       setWakeAccountId(accountId);
       setShowWakeModal(true);
@@ -1069,6 +1180,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     onTogglePin: (id) => handlersRef.current.onTogglePin(id),
     onCopyEmail: (acc) => handlersRef.current.onCopyEmail(acc),
     onConfigureProxy: (acc) => handlersRef.current.onConfigureProxy(acc),
+    onConfigureModelDispatch: (acc) => handlersRef.current.onConfigureModelDispatch(acc),
     onWake: (id) => handlersRef.current.onWake(id),
     onManageTags: (acc) => handlersRef.current.onManageTags(acc),
     onScreenClaude: (id) => handlersRef.current.onScreenClaude(id),
@@ -1164,10 +1276,14 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                 relayDisableReason={relayDisableReason}
                 relayConfig={relayConfig}
                 onToggleEnabled={handleToggleRelayEnabled}
+                onToggleModelDispatch={handleToggleModelDispatch}
                 onSelectStrategy={handleSelectStrategy}
                 onUpdateCandidateMinPercent={handleUpdateCandidateMinPercent}
                 onOpenSettings={() => {
-                  if (!relaySavePending.current) setShowRelayConfigModal(true);
+                  if (!relaySavePending.current) {
+                    setRelayDialogDraft(null);
+                    setShowRelayConfigModal(true);
+                  }
                 }}
                 modelTab={modelTab}
                 onSelectModelTab={handleSelectModelTab}
@@ -1268,6 +1384,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                 isGeminiActive={isGeminiActive}
                 isArgonActive={isArgonActive}
                 isClaudeActive={isClaudeActive}
+                preferredModels={preferredModelsByAccountId.get(acc.id) ?? EMPTY_PREFERRED_MODELS}
                 isDebugMode={isDebugMode}
                 modelTab={modelTab}
                 isDark={isDark}
@@ -1340,7 +1457,11 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           wakeAccountId={wakeAccountId}
           setWakeAccountId={setWakeAccountId}
           showRelayConfigModal={showRelayConfigModal}
-          setShowRelayConfigModal={setShowRelayConfigModal}
+          setShowRelayConfigModal={(open) => {
+            setShowRelayConfigModal(open);
+            if (!open) setRelayDialogDraft(null);
+          }}
+          relayDialogDraft={relayDialogDraft}
           relayConfig={relayConfig}
           configRevision={configRevision}
           refreshRelayConfig={refreshRelayConfig}
