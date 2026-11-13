@@ -9,6 +9,7 @@ import {
 } from './usageStatsController.ts';
 import { usageCostLabel, formatUsdAmount, formatUsageAxisLabel } from './usageNumberFormatter.ts';
 import { downsampleBuckets, prepareUsageTrendBuckets } from './chartGeometry.ts';
+import { getHeatmapStartDate, getHeatmapLevel, buildHeatmapGrid } from './heatmapGrid.ts';
 import { zhCN } from '../../../i18n/zh_CN.ts';
 import { enUS } from '../../../i18n/en_US.ts';
 
@@ -451,4 +452,85 @@ test('resolveUsageDisplayState bridges loading without locking switched ranges o
   assert.equal(step4.stats, weekStats);
   assert.equal(step4.chartTimeRange, '7d');
   assert.equal(step4.isLoading, false);
+});
+
+test('heatmap grid aligns 53 weeks on Monday, marks future cells, and avoids overlapping month labels', () => {
+  // 2026-11-13 is Friday -> current Monday is 2026-11-09; 52 weeks earlier Monday is 2025-11-10
+  const anchor = new Date(2026, 10, 13, 12, 0, 0);
+  assert.equal(getHeatmapStartDate(anchor, 52), '2025-11-10');
+
+  const grid = buildHeatmapGrid(
+    [
+      {
+        date: '2026-11-15', // Sunday (future relative to 2026-11-13) should be excluded
+        input_tokens: 999,
+        output_tokens: 1,
+        cache_tokens: 0,
+        cache_write_tokens: 0,
+        reasoning_tokens: 0,
+        total_tokens: 1000,
+        call_count: 5,
+        cost_usd: 1.2,
+      },
+      {
+        date: '2026-11-10',
+        input_tokens: 300,
+        output_tokens: 100,
+        cache_tokens: 0,
+        cache_write_tokens: 0,
+        reasoning_tokens: 0,
+        total_tokens: 400,
+        call_count: 2,
+        cost_usd: 0.4,
+      },
+    ],
+    anchor,
+    52
+  );
+
+  assert.equal(grid.columns.length, 53);
+  assert.equal(grid.startDate, '2025-11-10');
+  assert.equal(grid.endDate, '2026-11-13');
+  const lastCol = grid.columns[52];
+  assert.equal(lastCol.days.length, 7);
+  // Fri (index 4) is today, Sat/Sun (5,6) are future
+  assert.equal(lastCol.days[4].isFuture, false);
+  assert.equal(lastCol.days[5].isFuture, true);
+  assert.equal(lastCol.days[6].isFuture, true);
+  assert.equal(lastCol.days[6].totalTokens, 0);
+  assert.equal(lastCol.days[6].level, 0);
+  assert.equal(grid.totalTokens, 400);
+  assert.equal(grid.activeDays, 1);
+
+  for (let i = 1; i < grid.monthLabels.length; i++) {
+    assert.ok(grid.monthLabels[i].colIndex - grid.monthLabels[i - 1].colIndex >= 3);
+  }
+});
+
+test('heatmap levels follow quartiles and streak counts yesterday continuation when today is idle', () => {
+  assert.equal(getHeatmapLevel(0, 1000), 0);
+  assert.equal(getHeatmapLevel(250, 1000), 1);
+  assert.equal(getHeatmapLevel(500, 1000), 2);
+  assert.equal(getHeatmapLevel(750, 1000), 3);
+  assert.equal(getHeatmapLevel(751, 1000), 4);
+
+  const anchor = new Date(2026, 10, 13, 12, 0, 0);
+  const grid = buildHeatmapGrid(
+    [
+      // Earlier 3-day streak
+      { date: '2026-11-02', input_tokens: 100, output_tokens: 0, cache_tokens: 0, cache_write_tokens: 0, reasoning_tokens: 0, total_tokens: 100, call_count: 1, cost_usd: 0.1 },
+      { date: '2026-11-03', input_tokens: 250, output_tokens: 0, cache_tokens: 0, cache_write_tokens: 0, reasoning_tokens: 0, total_tokens: 250, call_count: 1, cost_usd: 0.2 },
+      { date: '2026-11-04', input_tokens: 500, output_tokens: 0, cache_tokens: 0, cache_write_tokens: 0, reasoning_tokens: 0, total_tokens: 500, call_count: 1, cost_usd: 0.5 },
+      // Recent 2-day streak ending yesterday (11-11, 11-12), today 11-13 idle
+      { date: '2026-11-11', input_tokens: 750, output_tokens: 0, cache_tokens: 0, cache_write_tokens: 0, reasoning_tokens: 0, total_tokens: 750, call_count: 1, cost_usd: 0.7 },
+      { date: '2026-11-12', input_tokens: 1000, output_tokens: 0, cache_tokens: 0, cache_write_tokens: 0, reasoning_tokens: 0, total_tokens: 1000, call_count: 3, cost_usd: 1.0 },
+    ],
+    anchor,
+    52
+  );
+
+  assert.equal(grid.maxDailyTokens, 1000);
+  assert.equal(grid.maxDailyDate, '2026-11-12');
+  assert.equal(grid.longestStreak, 3);
+  assert.equal(grid.currentStreak, 2);
 });
