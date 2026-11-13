@@ -945,6 +945,7 @@ async function main() {
       const relayLogic = await loadModule('src/screens/Accounts/dialogs/accountPoolRelayLogic.ts');
       const capabilities = await loadModule('src/screens/Accounts/modelCapabilities.ts');
       const argonQuota = await loadModule('src/screens/Accounts/argonQuota.ts');
+      const tierBadge = await loadModule('src/screens/Accounts/tierBadge.ts');
       const strategies = await loadModule('src/utils/accountPoolStrategy.ts');
       const relayError = new Error('fake relay disk full');
       const initial = { enabled: true, strategy: 'FAILOVER_RELAY', candidate_min_percent: 5,
@@ -2038,6 +2039,30 @@ async function main() {
   check('host grid 640 starts 2 columns', hostGrid.resolveHostGridColumns(640), 2);
   check('host grid 1359 stays 2 columns', hostGrid.resolveHostGridColumns(1359), 2);
   check('host grid 1360 starts 3 columns', hostGrid.resolveHostGridColumns(1360), 3);
+
+  const tierBadge = await loadModule('src/screens/Accounts/tierBadge.ts');
+  check(
+    'resolveAccountTierBadge distinguishes advanced PRO (black-gold), commercial PRO (indigo), Gemini-only PRO (slate) and ULTRA (amber)',
+    [
+      tierBadge.resolveAccountTierBadge(
+        { paidTierId: 'g1-pro-tier', models: [{ id: 'gemini-4-argon-high' }, { id: 'claude-opus-5-5-high' }] },
+        'PRO',
+        false,
+      ).style.text,
+      tierBadge.resolveAccountTierBadge(
+        { paidTierId: 'g1-pro-tier', models: [{ id: 'gemini-2.5-pro' }, { id: 'claude-sonnet-4-5' }] },
+        'PRO',
+        false,
+      ).style.text,
+      tierBadge.resolveAccountTierBadge(
+        { paidTierId: 'g1-pro-tier', proChannelTier: 'PROMO_GEMINI_ONLY', models: [{ id: 'gemini-2.5-pro' }] },
+        'PRO',
+        false,
+      ).style.text,
+      tierBadge.resolveAccountTierBadge({ paidTierId: 'g1-ultra-tier', models: [] }, 'ULTRA', false).style.text,
+    ],
+    ['#806123', '#4338CA', '#475569', '#92400E']
+  );
 
   // 汇总
   console.log(`\n纯逻辑自校验: PASS=${pass} FAIL=${fail}`);

@@ -72,53 +72,13 @@ import {
   type AccountModelTab,
 } from './types';
 import { familyQuotaBuckets, lowestQuota } from './quotaBuckets.ts';
+import { resolveAccountTierStyle, type TierBadgeStyle } from './tierBadge';
 
 // ============================================================================
 // 徽章配色（1:1 对齐 StudioBadgeColors）
 // ============================================================================
 
-interface BadgeStyle {
-  bg: string;
-  text: string;
-  border: string;
-}
-
-function tierBadgeStyle(tier: string, isDark: boolean): BadgeStyle {
-  switch (tier) {
-    case 'ULTRA':
-      return isDark
-        ? { bg: 'rgba(180,83,9,0.22)', text: '#FDE68A', border: 'rgba(251,191,36,0.40)' }
-        : { bg: '#FEF3C7', text: '#92400E', border: 'rgba(245,158,11,0.40)' };
-    case 'ENTERPRISE':
-      return isDark
-        ? { bg: 'rgba(8,145,178,0.22)', text: '#A5F3FC', border: 'rgba(34,211,238,0.35)' }
-        : { bg: '#ECFEFF', text: '#0E7490', border: 'rgba(6,182,212,0.35)' };
-    case 'PRO':
-      return proPaidBadgeStyle(isDark);
-    default:
-      return isDark
-        ? { bg: 'rgba(255,255,255,0.06)', text: '#94A3B8', border: 'rgba(255,255,255,0.12)' }
-        : { bg: '#F1F5F9', text: '#64748B', border: 'rgba(203,213,225,0.60)' };
-  }
-}
-
-function proPaidBadgeStyle(isDark: boolean): BadgeStyle {
-  return isDark
-    ? { bg: 'rgba(79,70,229,0.22)', text: '#C7D2FE', border: 'rgba(129,140,248,0.35)' }
-    : { bg: '#EEF2FF', text: '#4338CA', border: 'rgba(129,140,248,0.35)' };
-}
-
-function proNewModelsBadgeStyle(isDark: boolean): BadgeStyle {
-  return isDark
-    ? { bg: 'rgba(174,139,71,0.18)', text: '#E6C889', border: 'rgba(211,176,104,0.40)' }
-    : { bg: '#F7F0E0', text: '#806123', border: 'rgba(160,127,61,0.38)' };
-}
-
-function proStandardBadgeStyle(isDark: boolean): BadgeStyle {
-  return isDark
-    ? { bg: 'rgba(255,255,255,0.06)', text: '#94A3B8', border: 'rgba(255,255,255,0.12)' }
-    : { bg: '#F1F5F9', text: '#475569', border: 'rgba(203,213,225,0.60)' };
-}
+type BadgeStyle = TierBadgeStyle;
 
 function hostBadgeStyle(isDualActive: boolean, isIdeActive: boolean, isDark: boolean): BadgeStyle {
   if (isDualActive) {
@@ -1845,15 +1805,12 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
     FREE: t('accountsTierFree'),
   };
 
-  const tierStyle = (() => {
-    if (tier == null) return null;
-    if (tier === 'PRO') {
-      if (capabilities.cohort === 'enabled') return proNewModelsBadgeStyle(isDark);
-      const isGeminiOnly = channelTier === 'PROMO_GEMINI_ONLY';
-      return isGeminiOnly ? proStandardBadgeStyle(isDark) : proPaidBadgeStyle(isDark);
-    }
-    return tierBadgeStyle(tier, isDark);
-  })();
+  const tierStyle = tier == null
+    ? null
+    : resolveAccountTierStyle(tier, isDark, {
+        cohortEnabled: capabilities.cohort === 'enabled',
+        proChannelTier: channelTier,
+      });
 
   const features = useMemo(() => extractFeatureCapabilities(quotaSnapshot), [quotaSnapshot]);
 
