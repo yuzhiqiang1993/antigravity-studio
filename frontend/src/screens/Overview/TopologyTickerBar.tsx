@@ -97,6 +97,16 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
   const [inspectingPayload, setInspectingPayload] = useState<ActivityPayload | null>(null);
   const [loadingPayload, setLoadingPayload] = useState(false);
   const [copiedSessionId, setCopiedSessionId] = useState<string | null>(null);
+  const copiedSessionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedSessionTimerRef.current !== null) {
+        clearTimeout(copiedSessionTimerRef.current);
+        copiedSessionTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const streamLabels = useMemo<ActivityStreamLabels>(() => ({
     pending: en ? 'Pending' : '进行中',
@@ -118,7 +128,13 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
       if (!ok) return;
       setCopiedSessionId(sessionId);
       notify.success(en ? 'Copied session ID & path' : '已复制会话 ID 与路径');
-      setTimeout(() => setCopiedSessionId((cur) => (cur === sessionId ? null : cur)), 1500);
+      if (copiedSessionTimerRef.current !== null) {
+        clearTimeout(copiedSessionTimerRef.current);
+      }
+      copiedSessionTimerRef.current = setTimeout(() => {
+        copiedSessionTimerRef.current = null;
+        setCopiedSessionId((cur) => (cur === sessionId ? null : cur));
+      }, 1500);
     }).catch(() => notify.error(en ? 'Copy failed' : '复制失败'));
   }, [en]);
 
