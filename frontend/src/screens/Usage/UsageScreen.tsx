@@ -18,9 +18,9 @@ import {
   StudioChipTrigger,
 } from '../Accounts/StudioMenu';
 import { StudioTooltip } from '../../components/StudioTooltip';
-import { useTranslation } from '../../i18n';
+import { useTranslation, type I18nDictionary } from '../../i18n';
 import { usePageVisibility, useVisibilityAwarePolling } from '../../hooks/usePageVisibility';
-import { useThemeStore } from '../../stores/useThemeStore';
+import { useIsDarkTheme } from '../../hooks/useIsDarkTheme';
 import { useUsageStore } from '../../stores/useUsageStore';
 import { formatShortDate } from './lib/usageNumberFormatter';
 import {
@@ -75,8 +75,8 @@ export function preloadDefaultUsageStats(): void {
     });
 }
 
-function formatAutoRefreshOption(sec: number, isEnglish: boolean, s: any): string {
-  if (sec === 0) return (s as any).usageAutoRefreshOff || '停用';
+function formatAutoRefreshOption(sec: number, isEnglish: boolean, s: I18nDictionary): string {
+  if (sec === 0) return s.usageAutoRefreshOff || '停用';
   if (sec < 60) return isEnglish ? `${sec}s` : `${sec} 秒`;
   const mins = Math.round(sec / 60);
   return isEnglish ? `${mins}m` : `${mins} 分钟`;
@@ -86,13 +86,8 @@ export const UsageScreen: React.FC = () => {
   const { s, language } = useTranslation();
   const isEnglish = language === 'en-US';
 
-  // 当前暗色模式（对齐 OverviewScreen 的推导方式，替换原 isDark={false} 硬编码）
-  const themeMode = useThemeStore((st) => st.themeMode);
-  const isDark =
-    themeMode === 'dark' ||
-    (themeMode === 'system' &&
-      typeof window !== 'undefined' &&
-      Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches));
+  // 当前暗色模式（实时感知系统 prefers-color-scheme 切换）
+  const isDark = useIsDarkTheme();
 
   // 时间区间与模型/来源多选筛选条件（提升至 useUsageStore，切页期间保留）
   const timeRange = useUsageStore((st) => st.timeRange);
@@ -125,21 +120,21 @@ export const UsageScreen: React.FC = () => {
 
   // 一体化滑动时间切换指示器
   const timePresets = useMemo(() => {
-    let customLabel = (s as any).usageTimeRangeCustom || '日期选择';
+    let customLabel: string = s.usageTimeRangeCustom || '日期选择';
     if (customRange?.start_date) {
       const startFmt = formatShortDate(customRange.start_date, isEnglish);
       const endFmt =
         customRange.follow_now || !customRange.end_date
-          ? (s as any).usagePresetToday || '今天'
+          ? s.usagePresetToday || '今天'
           : formatShortDate(customRange.end_date, isEnglish);
       customLabel = `${startFmt}~${endFmt}`;
     }
     return [
-      { value: 'today', label: (s as any).usagePresetToday || '今天' },
-      { value: '1d', label: (s as any).usagePreset1Day || '1 天' },
-      { value: '7d', label: (s as any).usagePreset7Days || '7 天' },
-      { value: '14d', label: (s as any).usagePreset14Days || '14 天' },
-      { value: '30d', label: (s as any).usagePreset30Days || '30 天' },
+      { value: 'today', label: s.usagePresetToday || '今天' },
+      { value: '1d', label: s.usagePreset1Day || '1 天' },
+      { value: '7d', label: s.usagePreset7Days || '7 天' },
+      { value: '14d', label: s.usagePreset14Days || '14 天' },
+      { value: '30d', label: s.usagePreset30Days || '30 天' },
       {
         value: 'custom',
         label: customLabel,
@@ -253,7 +248,7 @@ export const UsageScreen: React.FC = () => {
     () =>
       SOURCE_OPTIONS.map((opt) => ({
         id: opt.key,
-        label: (s as any)[opt.labelKey] || opt.defaultLabel,
+        label: s[opt.labelKey] || opt.defaultLabel,
       })),
     [s]
   );
@@ -272,7 +267,7 @@ export const UsageScreen: React.FC = () => {
             className="text-2xl font-bold tracking-tight"
             style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
           >
-            {(s as any).navUsage || '用量'}
+            {s.navUsage || '用量'}
           </h1>
         </div>
 
@@ -300,9 +295,9 @@ export const UsageScreen: React.FC = () => {
           <div className="flex items-center gap-2">
             {/* 1. 模型多选筛选下拉 */}
             <UsageMultiFilterMenu
-              allLabel={(s as any).usageModelAll || '全部模型'}
+              allLabel={s.usageModelAll || '全部模型'}
               allTrailingText={allModelsTrailingText}
-              tooltip={(s as any).usageFilterModelTooltip || '按调用的 AI 模型筛选用量'}
+              tooltip={s.usageFilterModelTooltip || '按调用的 AI 模型筛选用量'}
               options={modelFilterOptions}
               selectedIds={selectedModels}
               onToggle={toggleModel}
@@ -321,8 +316,8 @@ export const UsageScreen: React.FC = () => {
 
             {/* 2. 来源多选筛选下拉 */}
             <UsageMultiFilterMenu
-              allLabel={(s as any).usageSourceAll || '全部来源'}
-              tooltip={(s as any).usageFilterSourceTooltip || '按客户端来源筛选用量'}
+              allLabel={s.usageSourceAll || '全部来源'}
+              tooltip={s.usageFilterSourceTooltip || '按客户端来源筛选用量'}
               options={sourceFilterOptions}
               selectedIds={selectedSources}
               onToggle={toggleSource}
@@ -340,7 +335,7 @@ export const UsageScreen: React.FC = () => {
 
             {/* 3. 定时自动刷新下拉 */}
             <div className="relative">
-              <StudioTooltip text={(s as any).usageAutoRefreshTooltip || '设置用量大盘自动刷新频率'}>
+              <StudioTooltip text={s.usageAutoRefreshTooltip || '设置用量大盘自动刷新频率'}>
                 <StudioChipTrigger
                   height={32}
                   active={autoRefreshInterval > 0}

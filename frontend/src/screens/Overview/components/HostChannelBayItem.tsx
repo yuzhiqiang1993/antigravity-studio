@@ -185,7 +185,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
       {/* 1. 头部：图标 + 标题 + 运行状态 */}
       <div
         className="flex items-center justify-between gap-2 min-w-0"
-        title={`${meta.title} (${version ? (version.startsWith('v') ? version : `v${version}`) : '就绪'}) · ${isRunning ? (s.hostStatusRunning || '运行中') : (s.hostStatusStopped || '未启动')} · ${hostKey === 'ide' ? 'IDE 独立凭据' : 'App/CLI 共享凭据'}`}
+        title={`${meta.title} (${version ? (version.startsWith('v') ? version : `v${version}`) : s.hostReadyLabel}) · ${isRunning ? s.hostStatusRunning : s.hostStatusStopped} · ${hostKey === 'ide' ? s.hostIdeIndependentCred : s.hostAppCliSharedCred}`}
       >
         <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
           <div
@@ -223,7 +223,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                   rel="noreferrer"
                   onClick={(e) => e.stopPropagation()}
                   className="inline-flex items-center gap-0.5 px-1.5 py-px rounded text-[8.5px] font-mono font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
-                  title={`发现官方新版本 v${latestVersion.replace(/^v/, '')}，点击前往官网查看或更新 ↗`}
+                  title={s.hostNewVersionAvailableTitle.replace('$version', latestVersion.replace(/^v/, ''))}
                 >
                   <span>↑ v{latestVersion.replace(/^v/, '')}</span>
                 </a>
@@ -243,7 +243,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
               {!host && missingHostStatus === s.hostStatusChecking ? (
                 <>
                   <Loader2 size={8} className="animate-spin text-sky-500" />
-                  <span>{s.hostStatusChecking || '探测中...'}</span>
+                  <span>{s.hostStatusChecking}</span>
                 </>
               ) : (
                 host ? s.hostStatusNotInstalled : missingHostStatus
@@ -252,17 +252,17 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
           ) : hostKey === 'cli' ? (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80">
               <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-              <span>就绪</span>
+              <span>{s.hostReadyLabel}</span>
             </span>
           ) : isRunning ? (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold bg-emerald-500/10 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-500/25 shadow-2xs">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span>{s.hostStatusRunning || '运行中'}</span>
+              <span>{s.hostStatusRunning}</span>
             </span>
           ) : (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700/80">
               <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-              <span>{s.hostStatusStopped || '未启动'}</span>
+              <span>{s.hostStatusStopped}</span>
             </span>
           )}
         </div>
@@ -280,7 +280,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
               {!host && missingHostStatus === s.hostStatusChecking ? (
                 <span className="inline-flex items-center gap-1 text-[10px] text-sky-600 dark:text-sky-400 font-medium">
                   <Loader2 size={8} className="animate-spin shrink-0 text-sky-500" />
-                  <span>{s.hostStatusChecking || '探测中...'}</span>
+                  <span>{s.hostStatusChecking}</span>
                 </span>
               ) : (
                 host ? meta.onboardingDesc : missingHostStatus
@@ -294,15 +294,15 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                 <span className="w-1.5 h-1.5 rounded-full bg-[var(--md-sys-color-primary)] shrink-0" />
               )}
               <span className="text-[var(--studio-text-accent)] font-bold shrink-0">
-                已接入
+                {s.hostConnectedLabel}
               </span>
               {activeCount > 0 ? (
                 <span className="font-mono text-slate-500 dark:text-slate-400 text-[10px] shrink-0">
-                  ({activeCount} 会话)
+                  {s.hostActiveSessionsLabel.replace('$count', String(activeCount))}
                 </span>
               ) : (
                 <span className="text-slate-400 dark:text-slate-500 text-[10px] shrink-0">
-                  {isLoading ? '· 处理中' : '· 待命'}
+                  {isLoading ? s.hostProcessingInline : s.hostStandbyInline}
                 </span>
               )}
             </div>
@@ -314,7 +314,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                 <span className="w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0" />
               )}
               <span className="font-medium text-slate-600 dark:text-slate-300 shrink-0">
-                {isLoading ? '配置中...' : '官方直连'}
+                {isLoading ? s.hostConfiguringLabel : s.hostDirectLabel}
               </span>
             </div>
           )}
@@ -334,7 +334,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                   className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-semibold bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 hover:brightness-110 active:scale-95 transition-all cursor-pointer"
                 >
                   <Download size={11} />
-                  <span>{hostKey === 'cli' ? s.hostCliInstallManual : '下载 ↗'}</span>
+                  <span>{hostKey === 'cli' ? s.hostCliInstallManual : s.hostDownloadLink}</span>
                 </a>
               )}
 
@@ -343,7 +343,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                   type="button"
                   onClick={() => onConfigurePath(hostKey)}
                   className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                  title="指定本地安装路径"
+                  title={s.hostSpecifyPathTitle}
                 >
                   <FolderSearch size={12} />
                 </button>
@@ -364,7 +364,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                   className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[10.5px] font-semibold bg-amber-500 text-white hover:bg-amber-600 transition-all active:scale-95 shadow-2xs cursor-pointer"
                 >
                   <RotateCw size={11} className={isLoading ? 'animate-spin' : ''} />
-                  <span>更新</span>
+                  <span>{s.hostUpdateShortAction}</span>
                 </button>
               ) : (
                 <button
@@ -381,7 +381,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                         ? 'border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-rose-300 hover:text-rose-600 dark:hover:border-rose-800 dark:hover:text-rose-400 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
                         : 'bg-[var(--md-sys-color-primary)] text-white hover:brightness-105 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
                   }`}
-                  title={isLoading ? '正在处理代理配置变更...' : isConnected ? '切断代理接管，恢复为官方直连（不会关闭软件进程）' : '一键接入 Studio 统一代理与调度'}
+                  title={isLoading ? s.hostProxyUpdatingTitle : isConnected ? s.hostDisconnectTitle : s.hostConnectTitle}
                 >
                   {isLoading ? (
                     <RotateCw size={11} className="animate-spin shrink-0" />
@@ -390,7 +390,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                   ) : (
                     <Link size={11} className="shrink-0" />
                   )}
-                  <span>{isConnected ? '断开' : '接入'}</span>
+                  <span>{isConnected ? s.hostDisconnectBtn : s.hostConnectBtn}</span>
                 </button>
               )}
 
@@ -400,10 +400,10 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                   type="button"
                   onClick={handleCopyCliLaunch}
                   className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-medium border border-[color-mix(in_srgb,var(--md-sys-color-primary)_35%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)] text-[var(--md-sys-color-primary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_15%,transparent)] transition-colors cursor-pointer"
-                  title="复制终端启动命令"
+                  title={s.hostCopyLaunchCmdTitle}
                 >
                   {copied ? <Check size={11} /> : <Copy size={11} />}
-                  <span>启动命令</span>
+                  <span>{s.hostLaunchCmdBtn}</span>
                 </button>
               ) : isRunning ? (
                 /* 运行中双联按键组：[ ↻ 重启 | ⏻ 退出高频直出 ] */
@@ -413,7 +413,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                     disabled={actionsDisabled}
                     onClick={() => onControlHost(hostKey, 'restart')}
                     className="inline-flex items-center justify-center h-7 px-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-sky-600 dark:hover:text-sky-400 transition-colors cursor-pointer border-r border-slate-200 dark:border-slate-700"
-                    title="重启此软件进程"
+                    title={s.hostRestartProcessTitle}
                   >
                     <RotateCw size={11} />
                   </button>
@@ -422,7 +422,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                     disabled={actionsDisabled}
                     onClick={() => onControlHost(hostKey, 'terminate')}
                     className="inline-flex items-center justify-center h-7 px-2 text-slate-400 dark:text-slate-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
-                    title="退出/强制关闭此软件进程"
+                    title={s.hostTerminateProcessTitle}
                   >
                     <Power size={11} />
                   </button>
@@ -433,10 +433,10 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                   disabled={actionsDisabled}
                   onClick={() => onControlHost(hostKey, 'launch')}
                   className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[10.5px] font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer"
-                  title="打开客户端"
+                  title={s.hostLaunchClientTitle}
                 >
                   <Play size={11} />
-                  <span>打开</span>
+                  <span>{s.hostLaunchClientBtn}</span>
                 </button>
               )}
 
@@ -446,7 +446,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                   type="button"
                   onClick={() => setShowMenu((prev) => !prev)}
                   className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                  title="更多设置"
+                  title={s.hostMoreSettingsTitle}
                 >
                   <MoreHorizontal size={12} />
                 </button>
@@ -457,7 +457,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                     onClick={() => setShowMenu(false)}
                   >
                     <div className="px-2 py-1 text-[9.5px] text-slate-400 dark:text-slate-500 border-b border-slate-100 dark:border-slate-700/60 font-medium">
-                      {hostKey === 'ide' ? 'IDE 独立认证体系' : 'App/CLI 共享体系'}
+                      {hostKey === 'ide' ? s.hostIdeAuthScope : s.hostAppCliAuthScope}
                     </div>
                     <button
                       type="button"
@@ -466,7 +466,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                       className="flex items-center gap-2 px-2 py-1.5 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 w-full text-left transition-colors cursor-pointer"
                     >
                       <RotateCw size={12} className={isRefreshing ? 'animate-spin' : ''} />
-                      <span>刷新状态</span>
+                      <span>{s.hostRefreshStatusMenu}</span>
                     </button>
 
                     {onConfigurePath && (
@@ -476,7 +476,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                         className="flex items-center gap-2 px-2 py-1.5 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 w-full text-left transition-colors cursor-pointer"
                       >
                         <FolderSearch size={12} />
-                        <span>指定路径</span>
+                        <span>{s.hostSpecifyPathMenu}</span>
                       </button>
                     )}
 
@@ -487,7 +487,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                       className="flex items-center gap-2 px-2 py-1.5 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 w-full text-left transition-colors"
                     >
                       <ExternalLink size={12} />
-                      <span>官方文档 ↗</span>
+                      <span>{s.hostOfficialDocsMenu}</span>
                     </a>
                   </div>
                 )}

@@ -348,7 +348,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
         }}
       >
         <div className="text-xs text-[var(--studio-text-muted)] text-center py-12">
-          {(s as any).usageTrendChartEmpty || '当前时间范围暂无 Token 消耗数据'}
+          {s.usageTrendChartEmpty || '当前时间范围暂无 Token 消耗数据'}
         </div>
       </div>
     );
@@ -377,8 +377,8 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
       <div className="flex items-center justify-between mb-2">
         <h4 className="text-sm font-bold text-slate-800 dark:text-slate-100">
           {isHourlyTrend
-            ? (s as any).usageHourlyTrendChartTitle || '每小时消耗走势'
-            : (s as any).usageTrendChartTitle || '每日消耗走势'}
+            ? s.usageHourlyTrendChartTitle || '每小时消耗走势'
+            : s.usageTrendChartTitle || '每日消耗走势'}
         </h4>
 
         <div
@@ -386,8 +386,8 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
           style={{ color: 'var(--md-sys-color-primary, #0284c7)' }}
         >
           <span>
-            {(s as any).usageTokensCount
-              ? (s as any).usageTokensCount.replace('$tokens', formatTokens(totalTokensInTrend, isEnglish))
+            {s.usageTokensCount
+              ? s.usageTokensCount.replace('$tokens', formatTokens(totalTokensInTrend, isEnglish))
               : `${formatTokens(totalTokensInTrend, isEnglish)} Tokens`}
           </span>
         </div>
@@ -689,7 +689,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
                 )}
                 {/* 总消耗 */}
                 <div className="flex items-center justify-between">
-                  <span className="text-white/80">{(s as any).usageKpiTotalTokensTitle || '总 Token 消耗'}:</span>
+                  <span className="text-white/80">{s.usageKpiTotalTokensTitle || '总 Token 消耗'}:</span>
                   <span className="font-mono font-bold text-[#4ade80]">
                     {formatCount(selectedBucket.total_tokens ?? 0)}
                   </span>
@@ -697,7 +697,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
 
                 {/* 调用次数 */}
                 <div className="flex items-center justify-between">
-                  <span className="text-white/70">{(s as any).usageKpiCallsTitle || 'API 调用次数'}:</span>
+                  <span className="text-white/70">{s.usageKpiCallsTitle || 'API 调用次数'}:</span>
                   <span className="font-mono text-white/95">
                     {formatCount(selectedBucket.call_count)}
                   </span>
@@ -720,14 +720,14 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
                       </div>
                     )}
                     <div className="flex items-center justify-between">
-                      <span className="text-white/70">{(s as any).usageTokenCacheRead || '缓存读取'}:</span>
+                      <span className="text-white/70">{s.usageTokenCacheRead || '缓存读取'}:</span>
                       <span className="font-mono text-white/90">
                         {formatCount(selectedBucket.cache_tokens ?? 0)}
                       </span>
                     </div>
 
                     <div className="flex items-center justify-between">
-                      <span className="text-white/70">{(s as any).usageTokenModelOutput || '模型输出'}:</span>
+                      <span className="text-white/70">{s.usageTokenModelOutput || '模型输出'}:</span>
                       <span className="font-mono text-white/90">
                         {formatCount(selectedBucket.output_tokens ?? 0)}
                       </span>
@@ -735,7 +735,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
 
                     {(selectedBucket.reasoning_tokens ?? 0) > 0 && (
                       <div className="flex items-center justify-between">
-                        <span className="text-white/70">{(s as any).usageTokenThinking || '思考推理'}:</span>
+                        <span className="text-white/70">{s.usageTokenThinking || '思考推理'}:</span>
                         <span className="font-mono text-white/90">
                           {formatCount(selectedBucket.reasoning_tokens ?? 0)}
                         </span>

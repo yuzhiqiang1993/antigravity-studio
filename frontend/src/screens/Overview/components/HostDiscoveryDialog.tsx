@@ -63,8 +63,8 @@ export const HostDiscoveryDialog: React.FC<HostDiscoveryDialogProps> = ({
 
   return (
     <StudioDialogScaffold
-      title={(s as any).hostDiscoveryDialogTitle || '支持的客户端'}
-      subtitle={(s as any).hostDiscoveryDialogSubtitle || '查看并接入已安装的 Antigravity 客户端'}
+      title={s.hostDiscoveryDialogTitle || '支持的客户端'}
+      subtitle={s.hostDiscoveryDialogSubtitle || '查看并接入已安装的 Antigravity 客户端'}
       icon={<Compass size={18} className="text-sky-500" />}
       maxWidth={620}
       onDismiss={onDismiss}
@@ -75,7 +75,7 @@ export const HostDiscoveryDialog: React.FC<HostDiscoveryDialogProps> = ({
             onClick={onDismiss}
             className="px-4 py-1.5 rounded-xl border border-[var(--md-sys-color-outline-variant,#CBD5E1)] hover:bg-black/5 dark:hover:bg-white/10 text-xs font-semibold text-[var(--studio-text-secondary,#334155)] cursor-pointer transition-colors"
           >
-            {(s as any).commonClose || '关闭'}
+            {s.commonClose || '关闭'}
           </button>
         </div>
       }
