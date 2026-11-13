@@ -221,6 +221,47 @@ func TestHostPathsDetectorCachesOnlyAccountFailures(t *testing.T) {
 	}
 }
 
+func TestHostPathsDetectHostContextStaysLiveAfterDetectAll(t *testing.T) {
+	previousAdapters := hostAdapters
+	t.Cleanup(func() { hostAdapters = previousAdapters })
+
+	accountErr := &hostAccountProbeError{errors.New("fixture account unavailable")}
+	cliRunning := false
+	hostAdapters = []hostAdapter{
+		{
+			hostType:  model.HostTypeApp,
+			detectAll: true,
+			detect: func(_ *HostManager, _ int, scan *hostScan) model.HostDetailedStatus {
+				scan.err = errors.Join(scan.err, accountErr)
+				return model.HostDetailedStatus{Type: model.HostTypeApp, IsInstalled: true}
+			},
+		},
+		{
+			hostType:  model.HostTypeCLI,
+			detectAll: true,
+			detect: func(_ *HostManager, _ int, _ *hostScan) model.HostDetailedStatus {
+				return model.HostDetailedStatus{Type: model.HostTypeCLI, IsInstalled: true, IsRunning: cliRunning}
+			},
+		},
+	}
+
+	manager := NewHostManager()
+	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return nil, nil }
+
+	if _, err := manager.DetectAllContext(context.Background(), 8321); !errors.Is(err, accountErr) {
+		t.Fatalf("DetectAllContext err = %v, want %v", err, accountErr)
+	}
+
+	cliRunning = true
+	status, err := manager.DetectHostContext(context.Background(), model.HostTypeCLI, 8321)
+	if err != nil {
+		t.Fatalf("DetectHostContext(CLI) leaked unrelated error: %v", err)
+	}
+	if !status.IsRunning {
+		t.Fatalf("DetectHostContext(CLI) returned stale cached running state: %+v", status)
+	}
+}
+
 func TestHostPathsInvalidationDoesNotWaitForSlowScanOrCacheItsResult(t *testing.T) {
 	previousAdapters := hostAdapters
 	t.Cleanup(func() { hostAdapters = previousAdapters })
