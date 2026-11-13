@@ -25,6 +25,7 @@ import { argonQuotaDisplay } from './argonQuota';
 import {
   accountCapabilities,
   extractFeatureCapabilities,
+  formatFeatureCapabilityTooltip,
   runtimeSchedulingGroup,
   type FeatureModelCapability,
   type SchedulingGroup,
@@ -311,7 +312,7 @@ const SessionBoundBadge: React.FC<{
     }
     const parts = [t('accountsBadgeSessionBoundTooltip', { count }) + ':'];
     boundSessions.slice(0, 5).forEach(([, title]) => parts.push(`• ${title.slice(0, 30)}`));
-    if (boundSessions.length > 5) parts.push(`... 等 ${boundSessions.length} 个会话`);
+    if (boundSessions.length > 5) parts.push(t('accountsBadgeSessionBoundMore', { count: boundSessions.length }));
     if (onNavigateToSession) parts.push(t('accountsClickToViewSession'));
     return parts.join('\n');
   })();
@@ -895,17 +896,16 @@ const FeatureCapabilityBadges: React.FC<{
   features: FeatureModelCapability[];
   isDark: boolean;
 }> = ({ features, isDark }) => {
+  const { language, t } = useTranslation();
   if (features.length === 0) return null;
+  const resolvedLanguage: 'zh-CN' | 'en-US' =
+    language === 'en-US' || (!language && t('navAccounts') === 'Accounts') ? 'en-US' : 'zh-CN';
   return (
     <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
       {features.map((feat) => {
         const isSupported = feat.status === 'supported';
         const isNotice = feat.status === 'notice';
-        const tooltip = isSupported
-          ? `${feat.displayName}: ${feat.tagDescription || '可用'}`
-          : isNotice
-          ? `${feat.displayName}: ${feat.tagDescription || feat.tagTitle || '即将停供'}`
-          : `${feat.displayName}: ${feat.tagDescription || feat.tagTitle || '未开通'}`;
+        const tooltip = formatFeatureCapabilityTooltip(feat, resolvedLanguage);
 
         // 跟随当前 MD3 主题色板：可用模型使用 primary 主色系，提醒态使用主题中性容器配警告圆点，未开通使用虚线弱化态
         const bg = isSupported
@@ -1016,7 +1016,7 @@ const AccountCardMenu: React.FC<{
       )}
       {actions.onTogglePin && (
       <StudioDropdownMenuItem
-        text={state.isPinned ? '取消置顶' : '置顶账号'}
+        text={t(state.isPinned ? 'accountsUnpinAccount' : 'accountsPinAccount')}
         animation={bookmark}
         interaction="hover"
         active={state.isPinned}

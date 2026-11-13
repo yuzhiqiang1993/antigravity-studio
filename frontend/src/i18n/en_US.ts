@@ -2012,4 +2012,7 @@ export const enUS = {
   hostIdeIndependentCred: "IDE independent credential",
   hostAppCliSharedCred: "App/CLI shared credential",
   hostNewVersionAvailableTitle: "New version v$version available, click to open download page ↗",
+  accountsBadgeSessionBoundMore: "... ($count sessions total)",
+  accountsPinAccount: "Pin Account",
+  accountsUnpinAccount: "Unpin Account",
 } as const;

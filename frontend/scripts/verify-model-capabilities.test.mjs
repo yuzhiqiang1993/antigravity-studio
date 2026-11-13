@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { accountCapabilities, extractFeatureCapabilities, matchesCapabilityFilter, runtimeSchedulingGroup } from '../src/screens/Accounts/modelCapabilities.ts';
+import { accountCapabilities, extractFeatureCapabilities, formatFeatureCapabilityTooltip, matchesCapabilityFilter, runtimeSchedulingGroup } from '../src/screens/Accounts/modelCapabilities.ts';
 import { argonQuotaDisplay } from '../src/screens/Accounts/argonQuota.ts';
 import { calculateAccountDiagnosis, calculateDisplayAccounts } from '../src/screens/Accounts/displaySorter.ts';
 import { isServingInCurrentTab, modelTabFamilyKey } from '../src/screens/Accounts/types.ts';
@@ -318,4 +318,56 @@ test('feature capabilities derive pool placement and versions dynamically from A
   assert.equal(disabledByName['Gemini 4 Hydrogen'].status, 'disabled');
   assert.equal(disabledByName['Gemini 4 Argon'].quotaPool, 'advanced');
   assert.equal(disabledByName['Gemini 4 Carbon'].quotaPool, 'advanced');
+});
+
+test('formatFeatureCapabilityTooltip localizes upstream descriptions in zh-CN and preserves English in en-US', () => {
+  const carbon = {
+    key: 'gemini-4-carbon',
+    displayName: 'Gemini 4 Carbon',
+    family: 'gemini',
+    quotaPool: 'advanced',
+    status: 'disabled',
+    tagTitle: 'Unavailable',
+    tagDescription: 'Gemini 4 Carbon is currently available to Ultra plan subscribers.',
+  };
+  assert.equal(formatFeatureCapabilityTooltip(carbon, 'zh-CN'), 'Gemini 4 Carbon：当前仅向 Ultra 订阅用户开放');
+  assert.equal(
+    formatFeatureCapabilityTooltip(carbon, 'en-US'),
+    'Gemini 4 Carbon: Gemini 4 Carbon is currently available to Ultra plan subscribers.',
+  );
+
+  const argonFeature = {
+    key: 'gemini-4-argon',
+    displayName: 'Gemini 4 Argon',
+    family: 'gemini',
+    quotaPool: 'advanced',
+    status: 'disabled',
+    tagTitle: 'Unavailable',
+    tagDescription: 'Gemini 4 Argon is currently available to Ultra and paid Pro plan subscribers.',
+  };
+  assert.equal(formatFeatureCapabilityTooltip(argonFeature, 'zh-CN'), 'Gemini 4 Argon：当前仅向付费 Pro 和 Ultra 订阅用户开放');
+
+  const noticeFeature = {
+    key: 'claude-opus-4-6',
+    displayName: 'Claude Opus 4.6',
+    family: 'claude',
+    quotaPool: 'standard',
+    status: 'notice',
+    tagTitle: 'Notice',
+    tagDescription: 'Deprecated on Nov 18, 2026. Use Claude Opus 5.5.',
+  };
+  assert.equal(
+    formatFeatureCapabilityTooltip(noticeFeature, 'zh-CN'),
+    'Claude Opus 4.6：即将停供（预计 2026 年 11 月 18 日下线，建议改用 Claude Opus 5.5）',
+  );
+
+  const supportedPlain = {
+    key: 'gemini-4-hydrogen',
+    displayName: 'Gemini 4 Hydrogen',
+    family: 'gemini',
+    quotaPool: 'standard',
+    status: 'supported',
+  };
+  assert.equal(formatFeatureCapabilityTooltip(supportedPlain, 'zh-CN'), 'Gemini 4 Hydrogen：当前可用');
+  assert.equal(formatFeatureCapabilityTooltip(supportedPlain, 'en-US'), 'Gemini 4 Hydrogen: Available');
 });
