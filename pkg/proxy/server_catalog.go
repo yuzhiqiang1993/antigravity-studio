@@ -1,8 +1,6 @@
 package proxy
 
 import (
-	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"regexp"
@@ -26,196 +24,17 @@ func IsOfficialCatalogPath(path string) bool {
 		strings.Contains(lower, "listavailablemodels")
 }
 
-// handleOfficialCatalog 转发宿主目录请求并注入本地自定义模型。
+// handleOfficialCatalog 转发宿主目录请求并注入本地自定义模型与压缩策略。
 //
 // 对齐 CMP `OfficialPassthroughCatalogHandler`：
 //   - 上游 2xx：剔除禁用模型 → 应用压缩策略 → 注入 BYOK 变体 → 重写官方地址为本地代理；
-//   - 上游异常：若存在自定义模型则返回本地兜底目录（200），否则透传上游错误。
+//   - 上游异常：若存在缓存官方目录或自定义模型则返回可用目录（200），否则透传上游错误。
 func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, bodyBytes []byte, cleanPath string) {
-	cfg := model.AppConfig{}
-	if s.configStore != nil {
-		cfg = s.configStore.Get()
-	}
-	proxyPort := 0
-	if s.actualPort != 0 {
-		proxyPort = s.actualPort
-	}
-
-	writeCatalog := func(payload string, status int) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(status)
-		_, _ = io.WriteString(w, payload)
-	}
-
-	fallback := func(reason string) {
-		log.Printf("[ProxyServer] 官方目录降级 path=%s: %s", cleanPath, reason)
-		if !catalog.HasCustomModels(&cfg) {
-			http.Error(w, reason, http.StatusBadGateway)
-			return
-		}
-		payload, err := catalog.BuildFallbackCatalog(&cfg, IsCloudCodeEnvelope(cleanPath))
-		if err != nil {
-			http.Error(w, "本地目录拼装失败: "+err.Error(), http.StatusBadGateway)
-			return
-		}
-		writeCatalog(payload, http.StatusOK)
-	}
-
-	fullURL := officialUpstreamURL(r, cleanPath)
-
-	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
-	relayDisabled := s.configStore != nil && !cfg.AccountPoolRelayConfig.Enabled
-	var account *model.AccountInfo
-	var tokens []string
-	if relayDisabled {
-		account = s.findHostAccount(incomingToken, DetectClientSource(r))
-		if token := s.resolveUpstreamBearerToken(r.Context(), account, account, incomingToken, false, false, false); token != "" {
-			tokens = append(tokens, token)
-		}
-	} else {
-		account = s.findHostOrActiveAccount(incomingToken, DetectClientSource(r))
-		tokens = s.controlPlaneAuthTokens(r.Context(), incomingToken, account)
-	}
-	if len(tokens) == 0 {
-		if relayDisabled {
-			http.Error(w, "宿主未提供可用凭据", http.StatusBadGateway)
-		} else {
-			fallback("宿主未提供可用凭据")
-		}
-		return
-	}
-
-	var lastStatus int
-	var lastBody []byte
-	for index := 0; index < len(tokens); index++ {
-		token := tokens[index]
-		req, err := newOfficialUpstreamRequest(r, fullURL, bodyBytes)
-		if err != nil {
-			fallback("构造上游请求失败: " + err.Error())
-			return
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
-
-		client := s.httpClient
-		if s.clientRegistry != nil {
-			client = s.clientRegistry.GetAPIClient(account)
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			lastStatus = 0
-			lastBody = []byte(err.Error())
-			if relayDisabled && index == 0 && r.Context().Err() == nil {
-				tokens = append(tokens, token)
-			}
-			continue
-		}
-		body, readErr := readLimitedBody(resp.Body, maxOfficialCatalogBytes)
-		_ = resp.Body.Close()
-		if readErr != nil {
-			http.Error(w, "读取上游模型目录失败: "+readErr.Error(), http.StatusBadGateway)
-			return
-		}
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			lastStatus = resp.StatusCode
-			lastBody = body
-			if relayDisabled && resp.StatusCode == http.StatusUnauthorized && index == 0 {
-				if refreshed, ok := s.recoverFromUnauthorized(r.Context(), account, false); ok {
-					account = refreshed
-					tokens = append(tokens, refreshed.Tokens.AccessToken)
-					continue
-				}
-			}
-			if relayDisabled && index == 0 && r.Context().Err() == nil && ShouldRetryUpstream(resp.StatusCode) {
-				tokens = append(tokens, token)
-				continue
-			}
-			// 403 时换下一个候选 Token 再试
-			if resp.StatusCode == http.StatusForbidden {
-				continue
-			}
-			break
-		}
-
-		rawStr := string(body)
-		s.learnAndSeedOfficialCatalog(rawStr)
-		officialIDs := s.recordOfficialRuntimeModelIDs(rawStr, &cfg)
-		modified, buildErr := catalog.BuildModifiedCatalog(rawStr, &cfg, proxyPort, officialIDs)
-		if buildErr != nil {
-			fallback("目录注入失败: " + buildErr.Error())
-			return
-		}
-		writeCatalog(modified, http.StatusOK)
-		return
-	}
-
-	if relayDisabled && lastStatus > 0 {
-		writeCatalog(string(lastBody), lastStatus)
-		return
-	}
-	fallback(fmt.Sprintf("上游目录不可用 (HTTP %d): %s", lastStatus, truncateForLog(lastBody, 200)))
-}
-
-func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
-	// 真实目录拼装：在空本地目录上注入 BYOK 路由变体条目、
-	// 角色引用与分层档位引用，并按需覆写子代理模型档位。
-	// 1:1 对齐 Kotlin `ProxyRouteRegistry.respondModelCatalog` ->
-	// `CatalogInjector.injectCustomModels(localCatalog, config, includeTiered = false)`。
 	var cfg model.AppConfig
 	if s.configStore != nil {
 		cfg = s.configStore.Get()
 	}
-
-	body, err := catalog.BuildLocalCatalogResponse(&cfg)
-	if err != nil {
-		log.Printf("[ProxyServer] 本地模型目录拼装失败: %v", err)
-		http.Error(w, "模型目录生成失败: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	_, _ = w.Write([]byte(body))
-}
-
-// findActiveAppAccount 返回 App 侧真实活跃账号（忽略宿主登录态）。
-//
-// 用于官方目录拉取等「以 App 账号数据为准」的控制面请求：
-// IDE 与 App 同时登录时双方账号权限视角可能不同，目录内容须与 App 的
-// syncOfficialModels 口径一致。找不到时返回 nil，由调用方自行回落。
-func (s *Server) findActiveAppAccount() *model.AccountInfo {
-	if s.accountStore == nil {
-		return nil
-	}
-	accounts := s.accountStore.GetAccounts()
-	for i := range accounts {
-		if accounts[i].IsActive && accounts[i].Status != model.AccountStatusError {
-			cp := accounts[i]
-			return &cp
-		}
-	}
-	for i := range accounts {
-		if accounts[i].Status == model.AccountStatusActive || accounts[i].Status == "" {
-			cp := accounts[i]
-			return &cp
-		}
-	}
-	return nil
-}
-
-// handleOfficialCatalogRequest 处理 fetchAvailableModels 请求：透传拉取官方目录并注入 BYOK 自定义模型与压缩策略。
-func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Request, cleanPath string) {
-	start := time.Now()
-	bodyBytes, err := readRequestBody(r)
-	if err != nil {
-		s.writeRequestBodyReadError(w, r, start, true, err)
-		return
-	}
-
-	var cfg model.AppConfig
-	if s.configStore != nil {
-		cfg = s.configStore.Get()
-	}
-
+	proxyPort := s.GetActualPort()
 	fullURL := officialUpstreamURL(r, cleanPath)
 
 	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
@@ -265,13 +84,7 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 			}
 		}
 
-		client := s.httpClient
-		if s.clientRegistry != nil {
-			client = s.clientRegistry.GetAPIClient(catalogAccount)
-		}
-		if client == nil {
-			client = s.buildHttpClient()
-		}
+		client := s.apiHTTPClient(catalogAccount)
 		resp, doErr := client.Do(upstreamReq)
 		if doErr != nil {
 			if relayDisabled && attempt == 0 && r.Context().Err() == nil {
@@ -295,6 +108,13 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 				continue
 			}
 		}
+		if respStatus == http.StatusForbidden && attempt == 0 && !relayDisabled {
+			if (hostAccount != nil && (catalogAccount == nil || hostAccount.ID != catalogAccount.ID)) || (incomingToken != "" && token != incomingToken) {
+				catalogAccount = hostAccount
+				catalogIncomingToken = incomingToken
+				continue
+			}
+		}
 		if relayDisabled && attempt == 0 && r.Context().Err() == nil && ShouldRetryUpstream(respStatus) {
 			continue
 		}
@@ -306,7 +126,7 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 		rawStr := string(respBody)
 		s.learnAndSeedOfficialCatalog(rawStr)
 		officialIDs := s.recordOfficialRuntimeModelIDs(rawStr, &cfg)
-		if modified, modErr := catalog.BuildModifiedCatalog(rawStr, &cfg, s.actualPort, officialIDs); modErr == nil && modified != "" {
+		if modified, modErr := catalog.BuildModifiedCatalog(rawStr, &cfg, proxyPort, officialIDs); modErr == nil && modified != "" {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(modified))
 			return
@@ -331,14 +151,14 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 		cachedRaw = strings.TrimSpace(probe.RawBody())
 	}
 	if cachedRaw != "" {
-		if modified, modErr := catalog.BuildModifiedCatalog(cachedRaw, &cfg, s.actualPort, s.officialRuntimeModelIDs()); modErr == nil && modified != "" {
+		if modified, modErr := catalog.BuildModifiedCatalog(cachedRaw, &cfg, proxyPort, s.officialRuntimeModelIDs()); modErr == nil && modified != "" {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(modified))
 			return
 		}
 	}
 	if catalog.HasCustomModels(&cfg) {
-		if fallback, fbErr := catalog.BuildFallbackCatalog(&cfg, true); fbErr == nil && fallback != "" {
+		if fallback, fbErr := catalog.BuildFallbackCatalog(&cfg, IsCloudCodeEnvelope(cleanPath)); fbErr == nil && fallback != "" {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(fallback))
 			return
@@ -350,6 +170,64 @@ func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Req
 		return
 	}
 	http.Error(w, "官方模型目录不可达", http.StatusBadGateway)
+}
+
+func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	// 真实目录拼装：在空本地目录上注入 BYOK 路由变体条目、
+	// 角色引用与分层档位引用，并按需覆写子代理模型档位。
+	// 1:1 对齐 Kotlin `ProxyRouteRegistry.respondModelCatalog` ->
+	// `CatalogInjector.injectCustomModels(localCatalog, config, includeTiered = false)`。
+	var cfg model.AppConfig
+	if s.configStore != nil {
+		cfg = s.configStore.Get()
+	}
+
+	body, err := catalog.BuildLocalCatalogResponse(&cfg)
+	if err != nil {
+		log.Printf("[ProxyServer] 本地模型目录拼装失败: %v", err)
+		http.Error(w, "模型目录生成失败: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	_, _ = w.Write([]byte(body))
+}
+
+// findActiveAppAccount 返回 App 侧真实活跃账号（忽略宿主登录态）。
+//
+// 用于官方目录拉取等「以 App 账号数据为准」的控制面请求：
+// IDE 与 App 同时登录时双方账号权限视角可能不同，目录内容须与 App 的
+// syncOfficialModels 口径一致。找不到时返回 nil，由调用方自行回落。
+func (s *Server) findActiveAppAccount() *model.AccountInfo {
+	if s.accountStore == nil {
+		return nil
+	}
+	accounts := s.accountStore.GetAccounts()
+	for i := range accounts {
+		if accounts[i].IsActive && accounts[i].Status != model.AccountStatusError {
+			cp := accounts[i]
+			return &cp
+		}
+	}
+	for i := range accounts {
+		if accounts[i].Status == model.AccountStatusActive || accounts[i].Status == "" {
+			cp := accounts[i]
+			return &cp
+		}
+	}
+	return nil
+}
+
+// handleOfficialCatalogRequest 处理 fetchAvailableModels 请求：读取请求体后复用统一官方目录透传与注入管线。
+func (s *Server) handleOfficialCatalogRequest(w http.ResponseWriter, r *http.Request, cleanPath string) {
+	start := time.Now()
+	bodyBytes, err := readRequestBody(r)
+	if err != nil {
+		s.writeRequestBodyReadError(w, r, start, true, err)
+		return
+	}
+	s.handleOfficialCatalog(w, r, bodyBytes, cleanPath)
 }
 
 var (

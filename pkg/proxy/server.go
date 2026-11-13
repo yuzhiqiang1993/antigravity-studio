@@ -152,6 +152,12 @@ func (s *Server) SetClientRegistry(cr *network.Registry) {
 	s.clientRegistry = cr
 }
 
+func (s *Server) getClientRegistry() *network.Registry {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.clientRegistry
+}
+
 // SetHostActiveEmailProvider 注入宿主活跃邮箱提供者，用于控制面请求按来源匹配真实登录账号。
 func (s *Server) SetHostActiveEmailProvider(provider func(clientSource string) string) {
 	s.mu.Lock()
@@ -236,8 +242,12 @@ func (s *Server) recordOfficialRuntimeModelIDs(rawBody string, cfg *model.AppCon
 // 注入的全局客户端，保证用户在设置页保存的出站代理对控制面同样生效；
 // 注册表缺失时（测试或极简装配）回退到仅遵循环境代理的独立连接池。
 func (s *Server) buildHttpClient() *http.Client {
-	if s.clientRegistry != nil {
-		return s.clientRegistry.GlobalAPIClient()
+	return s.buildHttpClientWithRegistry(s.getClientRegistry())
+}
+
+func (s *Server) buildHttpClientWithRegistry(cr *network.Registry) *http.Client {
+	if cr != nil {
+		return cr.GlobalAPIClient()
 	}
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
@@ -257,14 +267,29 @@ func (s *Server) buildHttpClient() *http.Client {
 	}
 }
 
+func (s *Server) apiHTTPClient(account *model.AccountInfo) *http.Client {
+	if cr := s.getClientRegistry(); cr != nil {
+		return cr.GetAPIClient(account)
+	}
+	s.mu.RLock()
+	client := s.httpClient
+	s.mu.RUnlock()
+	if client != nil {
+		return client
+	}
+	return s.buildHttpClientWithRegistry(nil)
+}
+
 // generationHTTPClient 的长请求超时不依赖账号是否匹配；无注册表时也不修改共享短请求客户端。
 func (s *Server) generationHTTPClient(account *model.AccountInfo) *http.Client {
-	if s.clientRegistry != nil {
-		return s.clientRegistry.GetGatewayClient(account)
+	if cr := s.getClientRegistry(); cr != nil {
+		return cr.GetGatewayClient(account)
 	}
+	s.mu.RLock()
 	client := s.httpClient
+	s.mu.RUnlock()
 	if client == nil {
-		client = s.buildHttpClient()
+		client = s.buildHttpClientWithRegistry(nil)
 	}
 	gatewayClient := *client
 	gatewayClient.Timeout = network.GatewayTimeout
@@ -312,7 +337,7 @@ func (s *Server) Start(desiredPort int) (int, error) {
 
 	s.listener = listener
 	s.actualPort = boundPort
-	s.httpClient = s.buildHttpClient()
+	s.httpClient = s.buildHttpClientWithRegistry(s.clientRegistry)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", s.handleHealth)
@@ -374,6 +399,8 @@ func (s *Server) Stop() error {
 }
 
 func (s *Server) GetActualPort() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return s.actualPort
 }
 
@@ -586,6 +613,13 @@ func (r *responseTransportReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+func (r *responseTransportReader) Close() error {
+	if closer, ok := r.Reader.(io.Closer); ok {
+		return closer.Close()
+	}
+	return nil
+}
+
 func (r *responseTransportReader) errorSource(err error) string {
 	if err == nil {
 		return ""
@@ -787,10 +821,11 @@ func (s *Server) ensureAccountAccessToken(ctx context.Context, acc *model.Accoun
 	var newToken string
 	var expiresAt int64
 	var err error
+	cr := s.getClientRegistry()
 	if s.refreshAccessToken != nil {
-		newToken, expiresAt, err = s.refreshAccessToken(ctx, refresh, acc, s.clientRegistry)
+		newToken, expiresAt, err = s.refreshAccessToken(ctx, refresh, acc, cr)
 	} else {
-		newToken, expiresAt, err = auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refresh, acc, s.clientRegistry)
+		newToken, expiresAt, err = auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refresh, acc, cr)
 	}
 	if ctx.Err() != nil {
 		return ""
@@ -811,6 +846,16 @@ func (s *Server) ensureAccountAccessToken(ctx context.Context, acc *model.Accoun
 			return ""
 		}
 		if !committed {
+			// 并发请求或后台轮询以相同授权抢先提交续签时，回读并复用最新有效令牌；若已重新授权或删号则返回空以拒绝旧凭据。
+			if latest, getErr := s.accountStore.GetAccount(ctx, accountID); getErr == nil && latest != nil &&
+				strings.TrimSpace(latest.Tokens.RefreshToken) == refresh &&
+				equalOptionalString(latest.Tokens.IDToken, expected.IDToken) {
+				latestAccess := strings.TrimSpace(latest.Tokens.AccessToken)
+				if latestAccess != "" && !strings.HasPrefix(latestAccess, "host:") && !store.IsOAuthTokenExpired(latest.Tokens) {
+					acc.Tokens = latest.Tokens
+					return latestAccess
+				}
+			}
 			return ""
 		}
 	}
@@ -881,6 +926,13 @@ func containsString(values []string, target string) bool {
 		}
 	}
 	return false
+}
+
+func equalOptionalString(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // recoverFromUnauthorized 刷新 401 凭据；allowAlternate=false 时绝不遍历其它账号。
@@ -969,12 +1021,16 @@ func formatQuotaBadgePercent(q *model.ModelQuotaInfo) (string, bool) {
 	return fmt.Sprintf("%.2f%%", pct), true
 }
 
-func officialUpstreamURL(r *http.Request, cleanPath string) string {
-	base := os.Getenv("ANTIGRAVITY_CLOUD_CODE_URL")
+func officialUpstreamBaseURL() string {
+	base := strings.TrimRight(strings.TrimSpace(os.Getenv("ANTIGRAVITY_CLOUD_CODE_URL")), "/")
 	if base == "" {
-		base = "https://daily-cloudcode-pa.googleapis.com"
+		return "https://daily-cloudcode-pa.googleapis.com"
 	}
-	fullURL := strings.TrimRight(base, "/") + cleanPath
+	return base
+}
+
+func officialUpstreamURL(r *http.Request, cleanPath string) string {
+	fullURL := officialUpstreamBaseURL() + cleanPath
 	if r.URL.RawQuery != "" {
 		fullURL += "?" + r.URL.RawQuery
 	}
@@ -1019,8 +1075,14 @@ func (s *Server) handleFallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	targetURL, _ := url.Parse("https://daily-cloudcode-pa.googleapis.com")
+	targetURL, err := url.Parse(officialUpstreamBaseURL())
+	if err != nil || targetURL.Host == "" {
+		targetURL, _ = url.Parse("https://daily-cloudcode-pa.googleapis.com")
+	}
 	proxy := httputil.NewSingleHostReverseProxy(targetURL)
+	if client := s.apiHTTPClient(nil); client != nil && client.Transport != nil {
+		proxy.Transport = client.Transport
+	}
 	originalDirector := proxy.Director
 	proxy.Director = func(req *http.Request) {
 		originalDirector(req)
@@ -1086,19 +1148,25 @@ func outgoingModelID(body []byte, path string) string {
 			}
 		}
 	}
-	if index := strings.Index(path, "/models/"); index >= 0 {
-		value := path[index+len("/models/"):]
-		if colon := strings.IndexByte(value, ':'); colon >= 0 {
-			value = value[:colon]
-		}
-		if !strings.Contains(value, "/") {
-			add(value)
-		}
+	if seg := extractPathModelSegment(path); seg != "" && !strings.Contains(seg, "/") {
+		add(seg)
 	}
 	if conflict {
 		return ""
 	}
 	return selected
+}
+
+func extractPathModelSegment(path string) string {
+	index := strings.Index(path, "/models/")
+	if index < 0 {
+		return ""
+	}
+	value := path[index+len("/models/"):]
+	if colon := strings.IndexByte(value, ':'); colon >= 0 {
+		value = value[:colon]
+	}
+	return value
 }
 
 func sniffModelFromHeaders(header http.Header) string {
@@ -1133,12 +1201,8 @@ func extractExplicitModelID(bodyBytes []byte, path string) string {
 			return trimmed
 		}
 	}
-	if idx := strings.Index(path, "/models/"); idx != -1 {
-		sub := path[idx+len("/models/"):]
-		if colon := strings.Index(sub, ":"); colon != -1 {
-			sub = sub[:colon]
-		}
-		if trimmed := strings.TrimPrefix(strings.TrimSpace(sub), "models/"); trimmed != "" {
+	if seg := extractPathModelSegment(path); seg != "" {
+		if trimmed := strings.TrimPrefix(strings.TrimSpace(seg), "models/"); trimmed != "" {
 			return trimmed
 		}
 	}

@@ -152,3 +152,51 @@ func TestEnsureAccountAccessTokenWithoutStorePreservesBehavior(t *testing.T) {
 		t.Fatal("missing refresh token without a store changed its original behavior")
 	}
 }
+
+func TestEnsureAccountAccessTokenConcurrentCommitReusesFreshToken(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	accounts, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idToken := "original-id-token"
+	expired := time.Now().Add(-time.Hour).UnixMilli()
+	freshExp := time.Now().Add(time.Hour).UnixMilli()
+	acc := model.AccountInfo{
+		ID:      "acct-concurrent",
+		Profile: model.AccountProfile{Email: "concurrent@example.invalid"},
+		Tokens: model.OAuthTokens{
+			AccessToken: "expired-access", RefreshToken: "same-refresh", ExpiryTimestamp: expired, TokenType: "Bearer", IDToken: &idToken,
+		},
+	}
+	if err := accounts.SaveAccount(acc); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	resume := make(chan struct{})
+	s := &Server{
+		accountStore: accounts,
+		refreshAccessToken: func(ctx context.Context, _ string, _ *model.AccountInfo, _ *network.Registry) (string, int64, error) {
+			close(started)
+			<-resume
+			return "stale-loser-token", freshExp, nil
+		},
+	}
+	gotCh := make(chan string, 1)
+	go func() {
+		cp := acc
+		gotCh <- s.ensureAccountAccessToken(context.Background(), &cp, false)
+	}()
+	<-started
+	winnerTokens := acc.Tokens
+	winnerTokens.AccessToken = "winner-fresh-token"
+	winnerTokens.ExpiryTimestamp = freshExp
+	committed, err := accounts.UpdateTokensIfUnchanged(acc.ID, acc.Tokens, winnerTokens)
+	if err != nil || !committed {
+		t.Fatalf("winner UpdateTokensIfUnchanged failed: committed=%v err=%v", committed, err)
+	}
+	close(resume)
+	if got := <-gotCh; got != "winner-fresh-token" {
+		t.Fatalf("got=%q, want winner-fresh-token", got)
+	}
+}
