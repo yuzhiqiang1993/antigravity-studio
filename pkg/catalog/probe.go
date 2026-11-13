@@ -484,14 +484,19 @@ func (p *Probe) postJSON(ctx context.Context, url, token, body string) (string, 
 	return string(data), resp.StatusCode, nil
 }
 
-// extractProjectID 从 loadCodeAssist 响应中提取 cloudaicompanionProject 字段。
+// extractProjectID 从 loadCodeAssist 响应中提取 cloudaicompanionProject 字段（兼容字符串与 {"id":"..."} 对象形态）。
 func extractProjectID(body string) string {
 	var root map[string]any
 	if err := json.Unmarshal([]byte(body), &root); err != nil {
 		return ""
 	}
-	if v, ok := root["cloudaicompanionProject"].(string); ok {
+	switch v := root["cloudaicompanionProject"].(type) {
+	case string:
 		return strings.TrimSpace(v)
+	case map[string]any:
+		if id, ok := v["id"].(string); ok {
+			return strings.TrimSpace(id)
+		}
 	}
 	return ""
 }
