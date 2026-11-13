@@ -328,24 +328,17 @@ func (r *accountWakeRunner) WakeSingle(
 	})
 
 	if r.account != nil {
-		changed := false
+		var status *model.AccountStatus
+		var fatalErrPtr *string
 		if fatalErr, isFatal := fatalAccountWakeError(state); isFatal {
-			if err := r.account.MarkAccountStatus(accountID, model.AccountStatusError, &fatalErr); err == nil {
-				changed = true
-			}
+			errStatus := model.AccountStatusError
+			status = &errStatus
+			fatalErrPtr = &fatalErr
 		}
-		if state.GeminiAssignedStatus != nil {
-			if err := r.account.UpdateGeminiStatus(accountID, *state.GeminiAssignedStatus); err == nil {
-				changed = true
+		if changed, err := r.account.UpdateWakeStatuses(accountID, status, fatalErrPtr, state.GeminiAssignedStatus, state.ClaudeAssignedStatus); err == nil && changed {
+			if r.onChanged != nil {
+				r.onChanged()
 			}
-		}
-		if state.ClaudeAssignedStatus != nil {
-			if err := r.account.UpdateClaudeStatus(accountID, *state.ClaudeAssignedStatus); err == nil {
-				changed = true
-			}
-		}
-		if changed && r.onChanged != nil {
-			r.onChanged()
 		}
 	}
 
@@ -986,24 +979,17 @@ func (r *accountWakeRunner) applyState(
 	r.mu.Unlock()
 
 	if r.account != nil {
-		changed := false
+		var status *model.AccountStatus
+		var fatalErrPtr *string
 		if fatalErr, isFatal := fatalAccountWakeError(state); isFatal {
-			if err := r.account.MarkAccountStatus(accountID, model.AccountStatusError, &fatalErr); err == nil {
-				changed = true
-			}
+			errStatus := model.AccountStatusError
+			status = &errStatus
+			fatalErrPtr = &fatalErr
 		}
-		if state.GeminiAssignedStatus != nil {
-			if err := r.account.UpdateGeminiStatus(accountID, *state.GeminiAssignedStatus); err == nil {
-				changed = true
+		if changed, err := r.account.UpdateWakeStatuses(accountID, status, fatalErrPtr, state.GeminiAssignedStatus, state.ClaudeAssignedStatus); err == nil && changed {
+			if r.onChanged != nil {
+				r.onChanged()
 			}
-		}
-		if state.ClaudeAssignedStatus != nil {
-			if err := r.account.UpdateClaudeStatus(accountID, *state.ClaudeAssignedStatus); err == nil {
-				changed = true
-			}
-		}
-		if changed && r.onChanged != nil {
-			r.onChanged()
 		}
 	}
 }

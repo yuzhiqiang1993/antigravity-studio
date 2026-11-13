@@ -20,6 +20,9 @@ import (
 
 type AccountStore struct {
 	mu sync.RWMutex
+	// accountWriteMu 串行化账号落盘与写操作：并发保存或导入时保证写盘顺序，
+	// 并在 WriteFileAtomically 期间释放 s.mu，避免阻塞 GetAccounts() 等并发只读调用。
+	accountWriteMu sync.Mutex
 	// quotaWriteMu 串行化配额快照落盘：并发刷新（如 QuotaPoller 多协程）时
 	// 避免多个 goroutine 同时写 quotas.v1.json 造成内容互相覆盖。
 	quotaWriteMu          sync.Mutex
@@ -67,12 +70,15 @@ func NewAccountStore(paths ...*AppDataPaths) (*AccountStore, error) {
 }
 
 func (s *AccountStore) loadAccounts() error {
+	s.accountWriteMu.Lock()
+	defer s.accountWriteMu.Unlock()
+
 	if _, err := os.Lstat(s.accountPath); os.IsNotExist(err) {
 		s.mu.Lock()
-		defer s.mu.Unlock()
 		s.accounts = []model.AccountInfo{}
 		s.activeAccountID = ""
 		s.customTags = []string{}
+		s.mu.Unlock()
 		return nil
 	}
 
@@ -83,26 +89,26 @@ func (s *AccountStore) loadAccounts() error {
 
 	var accData model.AccountStoreFile
 	if err := json.Unmarshal(data, &accData); err != nil {
+		s.mu.Lock()
 		s.requiresInvalidBackup = true
+		s.mu.Unlock()
 		// 立即创建 .invalid.<UUID> 备份留存案发现场
 		backupFile := fmt.Sprintf("%s.invalid.%s", s.accountPath, uuid.New().String())
 		_ = WriteFileAtomically(backupFile, data, true)
 		return fmt.Errorf("accounts.v1.json corrupted, backed up to %s: %w", backupFile, err)
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.accounts = accData.Accounts
-	s.activeAccountID = accData.ActiveAccountID
-	s.customTags = accData.CustomTags
-	if s.customTags == nil {
-		s.customTags = []string{}
+	accounts := accData.Accounts
+	activeAccountID := accData.ActiveAccountID
+	customTags := accData.CustomTags
+	if customTags == nil {
+		customTags = []string{}
 	}
 
 	activeIndex := -1
 	needsNormalize := false
-	for i := range s.accounts {
-		if s.accounts[i].ID == s.activeAccountID || s.accounts[i].IsActive {
+	for i := range accounts {
+		if accounts[i].ID == activeAccountID || accounts[i].IsActive {
 			if activeIndex < 0 {
 				activeIndex = i
 			} else {
@@ -110,27 +116,36 @@ func (s *AccountStore) loadAccounts() error {
 			}
 		}
 	}
-	if activeIndex < 0 && len(s.accounts) > 0 {
+	if activeIndex < 0 && len(accounts) > 0 {
 		activeIndex = 0
 	}
 	if activeIndex >= 0 {
-		if s.activeAccountID != s.accounts[activeIndex].ID {
+		if activeAccountID != accounts[activeIndex].ID {
 			needsNormalize = true
 		}
-		s.activeAccountID = s.accounts[activeIndex].ID
-		for i := range s.accounts {
-			if s.accounts[i].IsActive != (i == activeIndex) {
+		activeAccountID = accounts[activeIndex].ID
+		for i := range accounts {
+			if accounts[i].IsActive != (i == activeIndex) {
 				needsNormalize = true
 			}
-			s.accounts[i].IsActive = i == activeIndex
+			accounts[i].IsActive = i == activeIndex
 		}
 	} else {
-		needsNormalize = len(s.accounts) > 0
-		s.activeAccountID = ""
+		needsNormalize = len(accounts) > 0
+		activeAccountID = ""
 	}
+
+	s.mu.Lock()
+	s.accounts = snapshotAccountList(accounts)
+	s.activeAccountID = activeAccountID
+	s.customTags = customTags
 	if needsNormalize {
 		s.pendingNormalization = true
-		_ = s.saveAccountsLocked(s.accounts)
+	}
+	s.mu.Unlock()
+
+	if needsNormalize {
+		_ = s.persistAccountsLocked(accounts, activeAccountID, customTags)
 	}
 	return nil
 }
@@ -221,35 +236,24 @@ func (s *AccountStore) GetActiveAccountID() string {
 
 // SetActiveAccountID 设置当前激活的主账号 ID 并保存
 func (s *AccountStore) SetActiveAccountID(id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	found := false
-	for _, account := range s.accounts {
-		if account.ID == id || strings.EqualFold(strings.TrimSpace(account.Profile.Email), strings.TrimSpace(id)) {
-			id = account.ID
-			found = true
-			break
+	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		found := false
+		for _, account := range accounts {
+			if account.ID == id || strings.EqualFold(strings.TrimSpace(account.Profile.Email), strings.TrimSpace(id)) {
+				id = account.ID
+				found = true
+				break
+			}
 		}
-	}
-	if !found && id != "" {
-		return fmt.Errorf("account not found: %s", id)
-	}
+		if !found && id != "" {
+			return nil, "", nil, false, fmt.Errorf("account not found: %s", id)
+		}
 
-	oldActive := s.activeAccountID
-	oldAccounts := make([]model.AccountInfo, len(s.accounts))
-	copy(oldAccounts, s.accounts)
-	s.activeAccountID = id
-	accounts := make([]model.AccountInfo, len(s.accounts))
-	copy(accounts, s.accounts)
-	for i := range accounts {
-		accounts[i].IsActive = accounts[i].ID == id
-	}
-	if err := s.saveAccountsLocked(accounts); err != nil {
-		s.activeAccountID = oldActive
-		s.accounts = oldAccounts
-		return err
-	}
-	return nil
+		for i := range accounts {
+			accounts[i].IsActive = accounts[i].ID == id
+		}
+		return accounts, id, customTags, true, nil
+	})
 }
 
 // GetCustomTags 获取用户自定义分类标签
@@ -263,82 +267,65 @@ func (s *AccountStore) GetCustomTags() []string {
 
 // SetCustomTags 更新用户自定义标签
 func (s *AccountStore) SetCustomTags(tags []string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	oldTags := s.customTags
-	newTags := make([]string, 0, len(tags))
-	seen := make(map[string]bool, len(tags))
-	for _, tag := range tags {
-		tag = strings.TrimSpace(tag)
-		if tag == "" || seen[tag] {
-			continue
+	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, _ []string) ([]model.AccountInfo, string, []string, bool, error) {
+		newTags := make([]string, 0, len(tags))
+		seen := make(map[string]bool, len(tags))
+		for _, tag := range tags {
+			tag = strings.TrimSpace(tag)
+			if tag == "" || seen[tag] {
+				continue
+			}
+			seen[tag] = true
+			newTags = append(newTags, tag)
 		}
-		seen[tag] = true
-		newTags = append(newTags, tag)
-	}
-	s.customTags = newTags
-	accounts := make([]model.AccountInfo, len(s.accounts))
-	copy(accounts, s.accounts)
-	if err := s.saveAccountsLocked(accounts); err != nil {
-		s.customTags = oldTags
-		return err
-	}
-	return nil
+		return accounts, activeID, newTags, true, nil
+	})
 }
 
 // UpdateAccountTags 原子更新账号标签/备注，并把新标签并入全局标签库。
 func (s *AccountStore) UpdateAccountTags(id string, tags []string, note string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	accounts := make([]model.AccountInfo, len(s.accounts))
-	copy(accounts, s.accounts)
-	index := -1
-	for i := range accounts {
-		if accounts[i].ID == id || strings.EqualFold(strings.TrimSpace(accounts[i].Profile.Email), strings.TrimSpace(id)) {
-			index = i
-			break
+	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		index := -1
+		for i := range accounts {
+			if accounts[i].ID == id || strings.EqualFold(strings.TrimSpace(accounts[i].Profile.Email), strings.TrimSpace(id)) {
+				index = i
+				break
+			}
 		}
-	}
-	if index < 0 {
-		return fmt.Errorf("account not found: %s", id)
-	}
-
-	cleanedTags := make([]string, 0, len(tags))
-	seen := make(map[string]bool, len(tags))
-	for _, tag := range tags {
-		tag = strings.TrimSpace(tag)
-		if tag == "" || seen[tag] {
-			continue
+		if index < 0 {
+			return nil, "", nil, false, fmt.Errorf("account not found: %s", id)
 		}
-		seen[tag] = true
-		cleanedTags = append(cleanedTags, tag)
-	}
-	accounts[index].Tags = cleanedTags
-	trimmedNote := strings.TrimSpace(note)
-	if trimmedNote == "" {
-		accounts[index].CustomNote = nil
-	} else {
-		accounts[index].CustomNote = &trimmedNote
-	}
 
-	oldTags := s.customTags
-	mergedTags := make([]string, 0, len(oldTags)+len(cleanedTags))
-	globalSeen := make(map[string]bool, len(oldTags)+len(cleanedTags))
-	for _, tag := range append(append([]string{}, oldTags...), cleanedTags...) {
-		tag = strings.TrimSpace(tag)
-		if tag == "" || globalSeen[tag] {
-			continue
+		cleanedTags := make([]string, 0, len(tags))
+		seen := make(map[string]bool, len(tags))
+		for _, tag := range tags {
+			tag = strings.TrimSpace(tag)
+			if tag == "" || seen[tag] {
+				continue
+			}
+			seen[tag] = true
+			cleanedTags = append(cleanedTags, tag)
 		}
-		globalSeen[tag] = true
-		mergedTags = append(mergedTags, tag)
-	}
-	s.customTags = mergedTags
-	if err := s.saveAccountsLocked(accounts); err != nil {
-		s.customTags = oldTags
-		return err
-	}
-	return nil
+		accounts[index].Tags = cleanedTags
+		trimmedNote := strings.TrimSpace(note)
+		if trimmedNote == "" {
+			accounts[index].CustomNote = nil
+		} else {
+			accounts[index].CustomNote = &trimmedNote
+		}
+
+		mergedTags := make([]string, 0, len(customTags)+len(cleanedTags))
+		globalSeen := make(map[string]bool, len(customTags)+len(cleanedTags))
+		for _, tag := range append(append([]string{}, customTags...), cleanedTags...) {
+			tag = strings.TrimSpace(tag)
+			if tag == "" || globalSeen[tag] {
+				continue
+			}
+			globalSeen[tag] = true
+			mergedTags = append(mergedTags, tag)
+		}
+		return accounts, activeID, mergedTags, true, nil
+	})
 }
 
 // GetQuotas 获取配额映射副本
@@ -360,25 +347,29 @@ func (s *AccountStore) GetQuotaSnapshot(accountID string) (model.AccountQuotaSna
 	return snapshot, ok
 }
 
-// saveAccountsLocked 保存账号列表的核心实现（调用方必须已持有 s.mu.Lock()）
-func (s *AccountStore) saveAccountsLocked(accounts []model.AccountInfo) error {
-	// 若此前标记需要备份，先备份旧文件后再覆盖
-	if s.requiresInvalidBackup {
+// writeAccountsFileOnlyLocked 仅完成容灾备份、序列化与原子写盘，不向内存发布状态。
+// 调用方必须持有 s.accountWriteMu；I/O 期间不持有 s.mu，避免阻塞 GetAccounts() 等并发只读调用。
+func (s *AccountStore) writeAccountsFileOnlyLocked(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, error) {
+	s.mu.RLock()
+	needsBackup := s.requiresInvalidBackup
+	s.mu.RUnlock()
+
+	if needsBackup {
 		if raw, err := os.ReadFile(s.accountPath); err == nil {
 			backupFile := fmt.Sprintf("%s.invalid.%s", s.accountPath, uuid.New().String())
 			_ = WriteFileAtomically(backupFile, raw, true)
 		}
+		s.mu.Lock()
 		s.requiresInvalidBackup = false
+		s.mu.Unlock()
 	}
 
-	// 持久化与内存发布使用同一份凭据快照，避免调用方持有的指针绕过仓储锁。
-	accounts = snapshotAccountList(accounts)
-
+	accountsSnap := snapshotAccountList(accounts)
 	accData := model.AccountStoreFile{
 		Version:         1,
-		Accounts:        accounts,
-		ActiveAccountID: s.activeAccountID,
-		CustomTags:      s.customTags,
+		Accounts:        accountsSnap,
+		ActiveAccountID: activeID,
+		CustomTags:      append([]string{}, customTags...),
 	}
 	if accData.CustomTags == nil {
 		accData.CustomTags = []string{}
@@ -386,47 +377,81 @@ func (s *AccountStore) saveAccountsLocked(accounts []model.AccountInfo) error {
 
 	data, err := json.MarshalIndent(accData, "", "    ")
 	if err != nil {
-		return fmt.Errorf("failed to marshal accounts data: %w", err)
+		return nil, fmt.Errorf("failed to marshal accounts data: %w", err)
 	}
 
 	if err := WriteFileAtomically(s.accountPath, data, true); err != nil {
-		return fmt.Errorf("failed to atomically write accounts file: %w", err)
+		return nil, fmt.Errorf("failed to atomically write accounts file: %w", err)
+	}
+	return accountsSnap, nil
+}
+
+// persistAccountsLocked 先原子落盘，再在极短写锁内提交内存状态。
+// 调用方必须已持有 s.accountWriteMu，且不得持有 s.mu。
+func (s *AccountStore) persistAccountsLocked(accounts []model.AccountInfo, activeID string, customTags []string) error {
+	accountsSnap, err := s.writeAccountsFileOnlyLocked(accounts, activeID, customTags)
+	if err != nil {
+		return err
 	}
 
-	s.accounts = accounts
+	s.mu.Lock()
+	s.accounts = accountsSnap
+	s.activeAccountID = activeID
+	if customTags == nil {
+		s.customTags = []string{}
+	} else {
+		s.customTags = append([]string{}, customTags...)
+	}
 	s.pendingNormalization = false
+	s.mu.Unlock()
 	return nil
+}
+
+// mutateAccounts 严格按 accountWriteMu -> s.mu 锁序执行 RMW 账号变更：
+// 在 s.mu.RLock() 下克隆草稿并在纯内存副本上计算新状态，落盘成功前绝不改写内存字段。
+func (s *AccountStore) mutateAccounts(fn func(accounts []model.AccountInfo, activeID string, customTags []string) (nextAccounts []model.AccountInfo, nextActiveID string, nextCustomTags []string, persist bool, err error)) error {
+	s.accountWriteMu.Lock()
+	defer s.accountWriteMu.Unlock()
+
+	s.mu.RLock()
+	draftAccounts := snapshotAccountList(s.accounts)
+	draftActiveID := s.activeAccountID
+	draftCustomTags := append([]string{}, s.customTags...)
+	s.mu.RUnlock()
+
+	nextAccounts, nextActiveID, nextCustomTags, persist, err := fn(draftAccounts, draftActiveID, draftCustomTags)
+	if err != nil {
+		return err
+	}
+	if !persist {
+		return nil
+	}
+	return s.persistAccountsLocked(nextAccounts, nextActiveID, nextCustomTags)
 }
 
 // SaveAccounts 保存账号列表，并完整保留 activeAccountId 与 customTags
 func (s *AccountStore) SaveAccounts(accounts []model.AccountInfo) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	oldActive := s.activeAccountID
-	activeIndex := -1
-	for i := range accounts {
-		if accounts[i].ID == oldActive || accounts[i].IsActive {
-			if activeIndex < 0 {
-				activeIndex = i
+	return s.mutateAccounts(func(_ []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		activeIndex := -1
+		for i := range accounts {
+			if accounts[i].ID == activeID || accounts[i].IsActive {
+				if activeIndex < 0 {
+					activeIndex = i
+				}
 			}
 		}
-	}
-	if activeIndex < 0 && len(accounts) > 0 {
-		activeIndex = 0
-	}
-	if activeIndex >= 0 {
-		s.activeAccountID = accounts[activeIndex].ID
-		for i := range accounts {
-			accounts[i].IsActive = i == activeIndex
+		if activeIndex < 0 && len(accounts) > 0 {
+			activeIndex = 0
 		}
-	} else {
-		s.activeAccountID = ""
-	}
-	if err := s.saveAccountsLocked(accounts); err != nil {
-		s.activeAccountID = oldActive
-		return err
-	}
-	return nil
+		nextActiveID := ""
+		if activeIndex >= 0 {
+			nextActiveID = accounts[activeIndex].ID
+			for i := range accounts {
+				accounts[i].IsActive = i == activeIndex
+			}
+		}
+		return snapshotAccountList(accounts), nextActiveID, customTags, true, nil
+	})
 }
 
 // SaveAccount 新增或更新单个账号（全程持锁执行 RMW 与持久化）。
@@ -450,12 +475,18 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 		return fmt.Errorf("账号数据不完整或邮箱无效，禁止保存: %s", acc.Profile.Email)
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.accountWriteMu.Lock()
+	defer s.accountWriteMu.Unlock()
 
-	accounts := make([]model.AccountInfo, len(s.accounts))
-	copy(accounts, s.accounts)
+	s.mu.RLock()
+	oldAccounts := snapshotAccountList(s.accounts)
+	oldActive := s.activeAccountID
+	customTags := append([]string{}, s.customTags...)
+	requiresBackup := s.requiresInvalidBackup
+	pendingNorm := s.pendingNormalization
+	s.mu.RUnlock()
 
+	accounts := snapshotAccountList(oldAccounts)
 	email := strings.TrimSpace(acc.Profile.Email)
 	existingIndex := -1
 	conflictingID := false
@@ -478,9 +509,6 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 		return fmt.Errorf("账号 ID 与其他邮箱冲突，禁止覆盖: %s", acc.ID)
 	}
 
-	oldActive := s.activeAccountID
-	oldAccounts := make([]model.AccountInfo, len(s.accounts))
-	copy(oldAccounts, s.accounts)
 	if existingIndex >= 0 {
 		existing := accounts[existingIndex]
 		// 保留已有账号 ID，避免破坏既有数据与外部引用
@@ -496,8 +524,9 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 		accounts = append(accounts, acc)
 	}
 
+	nextActiveID := oldActive
 	makeActive := acc.IsActive || (existingIndex >= 0 && accounts[existingIndex].IsActive) ||
-		(s.activeAccountID == "" && (existingIndex < 0 || len(accounts) == 1))
+		(oldActive == "" && (existingIndex < 0 || len(accounts) == 1))
 	if makeActive {
 		activeID := accounts[len(accounts)-1].ID
 		if existingIndex >= 0 {
@@ -506,17 +535,17 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 		for i := range accounts {
 			accounts[i].IsActive = accounts[i].ID == activeID
 		}
-		s.activeAccountID = activeID
+		nextActiveID = activeID
 	} else {
 		for i := range accounts {
-			if accounts[i].ID != s.activeAccountID {
+			if accounts[i].ID != oldActive {
 				accounts[i].IsActive = false
 			}
 		}
 	}
 
 	// 认证导入可能由宿主周期性触发；仅在状态未变且账号文件仍为普通文件时跳过落盘。
-	if authenticationImport && !s.requiresInvalidBackup && !s.pendingNormalization && s.activeAccountID == oldActive && reflect.DeepEqual(s.accounts, accounts) {
+	if authenticationImport && !requiresBackup && !pendingNorm && nextActiveID == oldActive && reflect.DeepEqual(oldAccounts, accounts) {
 		// Windows 的 Mode().Perm() 不能反映 ACL，不用于判断是否需要重写。
 		if info, err := os.Lstat(s.accountPath); err == nil && info.Mode().IsRegular() &&
 			(runtime.GOOS == "windows" || info.Mode().Perm()&0o077 == 0) {
@@ -524,12 +553,7 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 		}
 	}
 
-	if err := s.saveAccountsLocked(accounts); err != nil {
-		s.activeAccountID = oldActive
-		s.accounts = oldAccounts
-		return err
-	}
-	return nil
+	return s.persistAccountsLocked(accounts, nextActiveID, customTags)
 }
 
 // mergeImportedAccount 将新导入的认证结果合并到已有账号（对齐 Kotlin saveAccount(authenticationImport=true)）。
@@ -585,93 +609,235 @@ func mergeImportedAccount(existing, incoming model.AccountInfo) model.AccountInf
 	return merged
 }
 
+// SaveAccountsBatch 批量保存或更新账号列表，并在最后统一执行单次落盘。
+func (s *AccountStore) SaveAccountsBatch(incoming []model.AccountInfo) (int, error) {
+	if len(incoming) == 0 {
+		return 0, nil
+	}
+
+	count := 0
+	err := s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		count = 0
+		changed := false
+
+		for _, acc := range incoming {
+			if !model.IsValidAccount(acc) {
+				continue
+			}
+			email := strings.TrimSpace(acc.Profile.Email)
+			existingIndex := -1
+			for i, a := range accounts {
+				if email != "" && strings.EqualFold(strings.TrimSpace(a.Profile.Email), email) {
+					existingIndex = i
+					break
+				}
+			}
+			if acc.ID == "" {
+				acc.ID = "acc_" + uuid.NewString()
+			}
+			if existingIndex >= 0 {
+				existing := accounts[existingIndex]
+				acc.ID = existing.ID
+				if !reflect.DeepEqual(existing, acc) {
+					accounts[existingIndex] = acc
+					changed = true
+				}
+				count++
+			} else {
+				accounts = append(accounts, acc)
+				changed = true
+				count++
+			}
+		}
+
+		nextActiveID := activeID
+		if nextActiveID == "" && len(accounts) > 0 {
+			accounts[0].IsActive = true
+			nextActiveID = accounts[0].ID
+			changed = true
+		}
+
+		return accounts, nextActiveID, customTags, changed, nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
+// ImportAuthenticatedAccountsBatch 批量导入认证账号，保护本地备注/标签并合并资料，最后统一执行单次原子落盘。
+func (s *AccountStore) ImportAuthenticatedAccountsBatch(incoming []model.AccountInfo) ([]model.AccountInfo, error) {
+	if len(incoming) == 0 {
+		return nil, nil
+	}
+
+	var imported []model.AccountInfo
+	err := s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		imported = nil
+		changed := false
+
+		for _, acc := range incoming {
+			if !model.IsValidAccount(acc) {
+				continue
+			}
+			email := strings.TrimSpace(acc.Profile.Email)
+			existingIndex := -1
+			for i, a := range accounts {
+				if email != "" && strings.EqualFold(strings.TrimSpace(a.Profile.Email), email) {
+					existingIndex = i
+					break
+				}
+			}
+			if acc.ID == "" {
+				acc.ID = "acc_" + uuid.NewString()
+			}
+			if existingIndex >= 0 {
+				existing := accounts[existingIndex]
+				acc.ID = existing.ID
+				merged := mergeImportedAccount(existing, acc)
+				merged.ID = existing.ID
+				if !reflect.DeepEqual(existing, merged) {
+					accounts[existingIndex] = merged
+					changed = true
+				}
+				imported = append(imported, accounts[existingIndex])
+			} else {
+				accounts = append(accounts, acc)
+				imported = append(imported, acc)
+				changed = true
+			}
+		}
+
+		nextActiveID := activeID
+		if nextActiveID == "" && len(accounts) > 0 {
+			accounts[0].IsActive = true
+			nextActiveID = accounts[0].ID
+			changed = true
+		}
+
+		return accounts, nextActiveID, customTags, changed, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return snapshotAccountList(imported), nil
+}
+
+// UpdateWakeStatuses 批量更新账号状态、错误信息及 Gemini/Claude 渠道状态，仅执行单次写盘。
+// 返回 (changed, error)，供 accountWakeRunner 等批量巡检调度使用。
+func (s *AccountStore) UpdateWakeStatuses(accountID string, status *model.AccountStatus, errorMessage *string, gemini *model.ProviderStatus, claude *model.ProviderStatus) (bool, error) {
+	changed := false
+	err := s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		idx := -1
+		for i := range accounts {
+			if accounts[i].ID == accountID || strings.EqualFold(strings.TrimSpace(accounts[i].Profile.Email), strings.TrimSpace(accountID)) {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			return nil, "", nil, false, fmt.Errorf("未找到账号: %s", accountID)
+		}
+
+		changed = false
+		if status != nil {
+			if accounts[idx].Status != *status || !reflect.DeepEqual(accounts[idx].LastErrorMessage, errorMessage) {
+				accounts[idx].Status = *status
+				accounts[idx].LastErrorMessage = nil
+				if errorMessage != nil {
+					msg := *errorMessage
+					accounts[idx].LastErrorMessage = &msg
+				}
+				changed = true
+			}
+		}
+		if gemini != nil {
+			if accounts[idx].GeminiStatus != *gemini {
+				accounts[idx].GeminiStatus = *gemini
+				changed = true
+			}
+		}
+		if claude != nil {
+			if accounts[idx].ClaudeStatus != *claude {
+				accounts[idx].ClaudeStatus = *claude
+				changed = true
+			}
+		}
+
+		return accounts, activeID, customTags, changed, nil
+	})
+	if err != nil {
+		return false, err
+	}
+	return changed, nil
+}
+
 // DeleteAccount 删除指定账号（支持 ID 或邮箱，全程持锁执行 RMW 与持久化）。
 // 删除当前激活账号后自动提升剩余首个账号，保证 active 唯一且不悬空。
 func (s *AccountStore) DeleteAccount(idOrEmail string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	accounts := make([]model.AccountInfo, 0, len(s.accounts))
-	removed := false
-	for _, a := range s.accounts {
-		if a.ID == idOrEmail || strings.EqualFold(strings.TrimSpace(a.Profile.Email), strings.TrimSpace(idOrEmail)) {
-			removed = true
-			continue
+	return s.mutateAccounts(func(oldAccounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		accounts := make([]model.AccountInfo, 0, len(oldAccounts))
+		removed := false
+		for _, a := range oldAccounts {
+			if a.ID == idOrEmail || strings.EqualFold(strings.TrimSpace(a.Profile.Email), strings.TrimSpace(idOrEmail)) {
+				removed = true
+				continue
+			}
+			accounts = append(accounts, a)
 		}
-		accounts = append(accounts, a)
-	}
-	if !removed {
-		return nil
-	}
-
-	oldActive := s.activeAccountID
-	activeIndex := -1
-	for i := range accounts {
-		if accounts[i].IsActive || accounts[i].ID == s.activeAccountID {
-			activeIndex = i
-			break
+		if !removed {
+			return nil, "", nil, false, nil
 		}
-	}
-	if activeIndex < 0 && len(accounts) > 0 {
-		activeIndex = 0
-	}
-	if activeIndex >= 0 {
-		s.activeAccountID = accounts[activeIndex].ID
+
+		activeIndex := -1
 		for i := range accounts {
-			accounts[i].IsActive = i == activeIndex
+			if accounts[i].IsActive || accounts[i].ID == activeID {
+				activeIndex = i
+				break
+			}
 		}
-	} else {
-		s.activeAccountID = ""
-	}
-	if err := s.saveAccountsLocked(accounts); err != nil {
-		s.activeAccountID = oldActive
-		return err
-	}
-	return nil
+		if activeIndex < 0 && len(accounts) > 0 {
+			activeIndex = 0
+		}
+		nextActiveID := ""
+		if activeIndex >= 0 {
+			nextActiveID = accounts[activeIndex].ID
+			for i := range accounts {
+				accounts[i].IsActive = i == activeIndex
+			}
+		}
+		return accounts, nextActiveID, customTags, true, nil
+	})
 }
 
 // SetPrimaryAccount 设为主账号（置顶并置 is_active 为 true）
 func (s *AccountStore) SetPrimaryAccount(id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	accounts := make([]model.AccountInfo, len(s.accounts))
-	copy(accounts, s.accounts)
-	oldAccounts := make([]model.AccountInfo, len(s.accounts))
-	copy(oldAccounts, s.accounts)
-
-	var target *model.AccountInfo
-	var targetIdx int
-	for i := range accounts {
-		if accounts[i].ID == id {
-			accounts[i].IsActive = true
-			accounts[i].IsPinned = true
-			accounts[i].SortOrder = 0
-			target = &accounts[i]
-			targetIdx = i
-		} else {
-			accounts[i].IsActive = false
-			accounts[i].IsPinned = false
+	return s.mutateAccounts(func(accounts []model.AccountInfo, _ string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		var target *model.AccountInfo
+		var targetIdx int
+		for i := range accounts {
+			if accounts[i].ID == id {
+				accounts[i].IsActive = true
+				accounts[i].IsPinned = true
+				accounts[i].SortOrder = 0
+				target = &accounts[i]
+				targetIdx = i
+			} else {
+				accounts[i].IsActive = false
+				accounts[i].IsPinned = false
+			}
 		}
-	}
-	if target == nil {
-		return fmt.Errorf("account not found: %s", id)
-	}
+		if target == nil {
+			return nil, "", nil, false, fmt.Errorf("account not found: %s", id)
+		}
 
-	oldActive := s.activeAccountID
-	s.activeAccountID = id
+		// 保留置顶字段语义；仅将激活账号移至首位，供现有卡片列表稳定展示。
+		savedTarget := *target
+		accounts = append(accounts[:targetIdx], accounts[targetIdx+1:]...)
+		accounts = append([]model.AccountInfo{savedTarget}, accounts...)
 
-	// 保留置顶字段语义；仅将激活账号移至首位，供现有卡片列表稳定展示。
-	savedTarget := *target
-	accounts = append(accounts[:targetIdx], accounts[targetIdx+1:]...)
-	accounts = append([]model.AccountInfo{savedTarget}, accounts...)
-
-	if err := s.saveAccountsLocked(accounts); err != nil {
-		s.activeAccountID = oldActive
-		s.accounts = oldAccounts
-		return err
-	}
-	return nil
+		return accounts, id, customTags, true, nil
+	})
 }
 
 // SaveQuotaSnapshot 原子写回单个账号的配额快照到 `quotas.v1.json`。
@@ -755,18 +921,9 @@ func (s *AccountStore) Save(ctx context.Context, file *model.AccountStoreFile) e
 	if file == nil {
 		return fmt.Errorf("cannot save nil account store file")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	oldActive := s.activeAccountID
-	oldTags := s.customTags
-	s.activeAccountID = file.ActiveAccountID
-	s.customTags = file.CustomTags
-	if err := s.saveAccountsLocked(file.Accounts); err != nil {
-		s.activeAccountID = oldActive
-		s.customTags = oldTags
-		return err
-	}
-	return nil
+	return s.mutateAccounts(func(_ []model.AccountInfo, _ string, _ []string) ([]model.AccountInfo, string, []string, bool, error) {
+		return snapshotAccountList(file.Accounts), file.ActiveAccountID, append([]string{}, file.CustomTags...), true, nil
+	})
 }
 
 // GetAccount 根据 ID 获取单个账号
@@ -784,180 +941,141 @@ func (s *AccountStore) GetAccount(ctx context.Context, id string) (*model.Accoun
 
 // TogglePinAccount 切换账号的置顶状态
 func (s *AccountStore) TogglePinAccount(id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	accounts := make([]model.AccountInfo, len(s.accounts))
-	copy(accounts, s.accounts)
-
-	found := false
-	for i := range accounts {
-		if accounts[i].ID == id {
-			accounts[i].IsPinned = !accounts[i].IsPinned
-			found = true
-			break
+	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		found := false
+		for i := range accounts {
+			if accounts[i].ID == id {
+				accounts[i].IsPinned = !accounts[i].IsPinned
+				found = true
+				break
+			}
 		}
-	}
-	if !found {
-		return fmt.Errorf("account not found: %s", id)
-	}
-
-	return s.saveAccountsLocked(accounts)
+		if !found {
+			return nil, "", nil, false, fmt.Errorf("account not found: %s", id)
+		}
+		return accounts, activeID, customTags, true, nil
+	})
 }
 
 // CreateCustomTag 创建全局自定义标签
 func (s *AccountStore) CreateCustomTag(tag string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	tag = strings.TrimSpace(tag)
 	if tag == "" {
 		return nil
 	}
-
-	for _, t := range s.customTags {
-		if t == tag {
-			return nil
+	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		for _, t := range customTags {
+			if t == tag {
+				return nil, "", nil, false, nil
+			}
 		}
-	}
-
-	oldTags := s.customTags
-	s.customTags = append(s.customTags, tag)
-	accounts := make([]model.AccountInfo, len(s.accounts))
-	copy(accounts, s.accounts)
-	if err := s.saveAccountsLocked(accounts); err != nil {
-		s.customTags = oldTags
-		return err
-	}
-	return nil
+		nextTags := append(append([]string{}, customTags...), tag)
+		return accounts, activeID, nextTags, true, nil
+	})
 }
 
 // RenameCustomTag 重命名全局自定义标签并级联更新所有引用该标签的账号
 func (s *AccountStore) RenameCustomTag(oldTag, newTag string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	oldTag = strings.TrimSpace(oldTag)
 	newTag = strings.TrimSpace(newTag)
 	if oldTag == "" || newTag == "" || oldTag == newTag {
 		return nil
 	}
-
-	// 1. 更新全局标签库
-	updatedTags := make([]string, 0, len(s.customTags))
-	found := false
-	for _, t := range s.customTags {
-		if t == oldTag {
-			updatedTags = append(updatedTags, newTag)
-			found = true
-		} else if t == newTag {
-			// 避免重复
-		} else {
-			updatedTags = append(updatedTags, t)
-		}
-	}
-	if !found {
-		updatedTags = append(updatedTags, newTag)
-	}
-	oldTags := s.customTags
-	s.customTags = updatedTags
-
-	// 2. 级联更新账号中的标签
-	accounts := make([]model.AccountInfo, len(s.accounts))
-	copy(accounts, s.accounts)
-	for i := range accounts {
-		hasOld := false
-		newAccTags := make([]string, 0, len(accounts[i].Tags))
-		for _, t := range accounts[i].Tags {
+	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		// 1. 更新全局标签库
+		updatedTags := make([]string, 0, len(customTags))
+		found := false
+		for _, t := range customTags {
 			if t == oldTag {
-				hasOld = true
-				newAccTags = append(newAccTags, newTag)
+				updatedTags = append(updatedTags, newTag)
+				found = true
+			} else if t == newTag {
+				// 避免重复
 			} else {
-				newAccTags = append(newAccTags, t)
+				updatedTags = append(updatedTags, t)
 			}
 		}
-		if hasOld {
-			accounts[i].Tags = newAccTags
+		if !found {
+			updatedTags = append(updatedTags, newTag)
 		}
-	}
 
-	if err := s.saveAccountsLocked(accounts); err != nil {
-		s.customTags = oldTags
-		return err
-	}
-	return nil
+		// 2. 级联更新账号中的标签
+		for i := range accounts {
+			hasOld := false
+			newAccTags := make([]string, 0, len(accounts[i].Tags))
+			for _, t := range accounts[i].Tags {
+				if t == oldTag {
+					hasOld = true
+					newAccTags = append(newAccTags, newTag)
+				} else {
+					newAccTags = append(newAccTags, t)
+				}
+			}
+			if hasOld {
+				accounts[i].Tags = newAccTags
+			}
+		}
+		return accounts, activeID, updatedTags, true, nil
+	})
 }
 
 // DeleteCustomTag 删除全局自定义标签并级联从所有账号中移除
 func (s *AccountStore) DeleteCustomTag(tag string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	tag = strings.TrimSpace(tag)
 	if tag == "" {
 		return nil
 	}
-
-	// 1. 从全局库移除
-	updatedTags := make([]string, 0, len(s.customTags))
-	for _, t := range s.customTags {
-		if t != tag {
-			updatedTags = append(updatedTags, t)
-		}
-	}
-	oldTags := s.customTags
-	s.customTags = updatedTags
-
-	// 2. 级联从所有账号中移除该标签
-	accounts := make([]model.AccountInfo, len(s.accounts))
-	copy(accounts, s.accounts)
-	for i := range accounts {
-		newAccTags := make([]string, 0, len(accounts[i].Tags))
-		for _, t := range accounts[i].Tags {
+	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		// 1. 从全局库移除
+		updatedTags := make([]string, 0, len(customTags))
+		for _, t := range customTags {
 			if t != tag {
-				newAccTags = append(newAccTags, t)
+				updatedTags = append(updatedTags, t)
 			}
 		}
-		accounts[i].Tags = newAccTags
-	}
 
-	if err := s.saveAccountsLocked(accounts); err != nil {
-		s.customTags = oldTags
-		return err
-	}
-	return nil
+		// 2. 级联从所有账号中移除该标签
+		for i := range accounts {
+			newAccTags := make([]string, 0, len(accounts[i].Tags))
+			for _, t := range accounts[i].Tags {
+				if t != tag {
+					newAccTags = append(newAccTags, t)
+				}
+			}
+			accounts[i].Tags = newAccTags
+		}
+		return accounts, activeID, updatedTags, true, nil
+	})
 }
 
 // CleanInvalidAccounts 清理除当前激活账号外所有状态为 ERROR 或已过期的账号
 func (s *AccountStore) CleanInvalidAccounts() (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	removedCount := 0
+	err := s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		initialCount := len(accounts)
+		retained := make([]model.AccountInfo, 0, initialCount)
 
-	activeID := s.activeAccountID
-	initialCount := len(s.accounts)
-	retained := make([]model.AccountInfo, 0, initialCount)
-
-	for _, acc := range s.accounts {
-		// 激活账号必须保留
-		if acc.ID == activeID || acc.IsActive {
+		for _, acc := range accounts {
+			// 激活账号必须保留
+			if acc.ID == activeID || acc.IsActive {
+				retained = append(retained, acc)
+				continue
+			}
+			// 过滤错误/过期状态或凭据已自然过期的账号
+			if acc.Status == model.AccountStatusError ||
+				acc.Status == model.AccountStatusExpired ||
+				(acc.Tokens.AccessToken == "" && acc.Tokens.RefreshToken == "") ||
+				(acc.Tokens.RefreshToken == "" && IsOAuthTokenExpired(acc.Tokens)) {
+				continue
+			}
 			retained = append(retained, acc)
-			continue
 		}
-		// 过滤错误/过期状态或凭据已自然过期的账号
-		if acc.Status == model.AccountStatusError ||
-			acc.Status == model.AccountStatusExpired ||
-			(acc.Tokens.AccessToken == "" && acc.Tokens.RefreshToken == "") ||
-			(acc.Tokens.RefreshToken == "" && IsOAuthTokenExpired(acc.Tokens)) {
-			continue
-		}
-		retained = append(retained, acc)
-	}
 
-	removedCount := initialCount - len(retained)
-	if removedCount > 0 {
-		if err := s.saveAccountsLocked(retained); err != nil {
-			return 0, err
-		}
+		removedCount = initialCount - len(retained)
+		return retained, activeID, customTags, removedCount > 0, nil
+	})
+	if err != nil {
+		return 0, err
 	}
 	return removedCount, nil
 }
@@ -970,8 +1088,8 @@ func (s *AccountStore) CommitSwitchedAccount(acc model.AccountInfo) error {
 // writeMirror 必须像 WriteFileAtomically 一样：返回错误时不改变原目标文件。
 // 独立参数只用于验证第二次写入和补偿失败，不改变其他账号保存路径。
 func (s *AccountStore) commitSwitchedAccount(acc model.AccountInfo, writeMirror func(model.AccountInfo) error) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.accountWriteMu.Lock()
+	defer s.accountWriteMu.Unlock()
 
 	originalBytes, readErr := os.ReadFile(s.accountPath)
 	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
@@ -979,11 +1097,12 @@ func (s *AccountStore) commitSwitchedAccount(acc model.AccountInfo, writeMirror 
 	}
 	defer clear(originalBytes)
 	originalExisted := readErr == nil
-	originalAccounts, originalActive, originalBackup := s.accounts, s.activeAccountID, s.requiresInvalidBackup
-	originalPending := s.pendingNormalization
 
-	accounts := make([]model.AccountInfo, len(s.accounts))
-	copy(accounts, s.accounts)
+	s.mu.RLock()
+	accounts := snapshotAccountList(s.accounts)
+	customTags := append([]string{}, s.customTags...)
+	originalBackup := s.requiresInvalidBackup
+	s.mu.RUnlock()
 
 	var target model.AccountInfo
 	var targetIdx = -1
@@ -1019,16 +1138,12 @@ func (s *AccountStore) commitSwitchedAccount(acc model.AccountInfo, writeMirror 
 		accounts[0] = target
 	}
 
-	// Getter 同样持有 mu；两次落盘完成前，不向读者发布中间状态。
-	s.activeAccountID = target.ID
-	if err := s.saveAccountsLocked(accounts); err != nil {
-		s.accounts, s.activeAccountID, s.requiresInvalidBackup = originalAccounts, originalActive, originalBackup
-		s.pendingNormalization = originalPending
+	// 两次落盘完成前，绝不向读者发布中间状态。
+	accountsSnap, err := s.writeAccountsFileOnlyLocked(accounts, target.ID, customTags)
+	if err != nil {
 		return err
 	}
 	if err := writeMirror(target); err != nil {
-		s.accounts, s.activeAccountID, s.requiresInvalidBackup = originalAccounts, originalActive, originalBackup
-		s.pendingNormalization = originalPending
 		var restoreErr error
 		if originalExisted {
 			restoreErr = WriteFileAtomically(s.accountPath, originalBytes, true)
@@ -1038,13 +1153,24 @@ func (s *AccountStore) commitSwitchedAccount(acc model.AccountInfo, writeMirror 
 				restoreErr = nil
 			}
 		}
-		err = fmt.Errorf("write active account mirror: %w", err)
+		s.mu.Lock()
+		s.requiresInvalidBackup = originalBackup
 		if restoreErr != nil {
 			s.pendingNormalization = true
+		}
+		s.mu.Unlock()
+		err = fmt.Errorf("write active account mirror: %w", err)
+		if restoreErr != nil {
 			return errors.Join(err, fmt.Errorf("补偿账号文件失败，磁盘状态可能不一致: %w", restoreErr))
 		}
 		return err
 	}
+
+	s.mu.Lock()
+	s.accounts = accountsSnap
+	s.activeAccountID = target.ID
+	s.pendingNormalization = false
+	s.mu.Unlock()
 	return nil
 }
 
@@ -1130,47 +1256,45 @@ func IsOAuthTokenExpired(tokens model.OAuthTokens) bool {
 // UpdateTokens 更新指定账号（按邮箱，忽略大小写）的凭据与资料。
 // 成功后账号回到 ACTIVE 并清除错误信息（对齐 AccountStore.updateTokens）。
 func (s *AccountStore) UpdateTokens(email string, tokens model.OAuthTokens, name string, avatarURL string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	for i := range s.accounts {
-		if strings.EqualFold(s.accounts[i].Profile.Email, email) {
-			return s.updateTokensLocked(i, tokens, name, avatarURL)
+	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		for i := range accounts {
+			if strings.EqualFold(accounts[i].Profile.Email, email) {
+				nextAccounts, nextActiveID := applyTokenUpdate(accounts, activeID, i, tokens, name, avatarURL)
+				return nextAccounts, nextActiveID, customTags, true, nil
+			}
 		}
-	}
-	return fmt.Errorf("账号不存在: %s", email)
+		return nil, "", nil, false, fmt.Errorf("账号不存在: %s", email)
+	})
 }
 
 // UpdateTokensIfUnchanged 仅在账号 ID 和完整凭据仍与快照一致时提交续签结果。
 // 返回 false、nil 表示账号已删除或凭据已变化；落盘失败返回错误且不发布新状态。
 func (s *AccountStore) UpdateTokensIfUnchanged(accountID string, expected, tokens model.OAuthTokens) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	if accountID == "" {
 		return false, nil
 	}
-	for i := range s.accounts {
-		if s.accounts[i].ID != accountID {
-			continue
+	committed := false
+	err := s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		for i := range accounts {
+			if accounts[i].ID != accountID {
+				continue
+			}
+			if !reflect.DeepEqual(accounts[i].Tokens, expected) {
+				return nil, "", nil, false, nil
+			}
+			nextAccounts, nextActiveID := applyTokenUpdate(accounts, activeID, i, tokens, "", "")
+			committed = true
+			return nextAccounts, nextActiveID, customTags, true, nil
 		}
-		if !reflect.DeepEqual(s.accounts[i].Tokens, expected) {
-			return false, nil
-		}
-		if err := s.updateTokensLocked(i, tokens, "", ""); err != nil {
-			return false, err
-		}
-		return true, nil
+		return nil, "", nil, false, nil
+	})
+	if err != nil {
+		return false, err
 	}
-	return false, nil
+	return committed, nil
 }
 
-// updateTokensLocked 的调用方必须持有 s.mu 写锁。
-func (s *AccountStore) updateTokensLocked(idx int, tokens model.OAuthTokens, name string, avatarURL string) error {
-	accounts := make([]model.AccountInfo, len(s.accounts))
-	copy(accounts, s.accounts)
-	oldActiveID := s.activeAccountID
-
+func applyTokenUpdate(accounts []model.AccountInfo, activeID string, idx int, tokens model.OAuthTokens, name string, avatarURL string) ([]model.AccountInfo, string) {
 	acc := accounts[idx]
 	acc.Tokens = MergeOAuthTokens(acc.Tokens, tokens)
 	if strings.TrimSpace(name) != "" {
@@ -1184,17 +1308,14 @@ func (s *AccountStore) updateTokensLocked(idx int, tokens model.OAuthTokens, nam
 	acc.LastErrorMessage = nil
 	accounts[idx] = acc
 
+	nextActiveID := activeID
 	if acc.IsActive {
 		for i := range accounts {
 			accounts[i].IsActive = i == idx
 		}
-		s.activeAccountID = acc.ID
+		nextActiveID = acc.ID
 	}
-	if err := s.saveAccountsLocked(accounts); err != nil {
-		s.activeAccountID = oldActiveID
-		return err
-	}
-	return nil
+	return accounts, nextActiveID
 }
 
 // MarkAccountError 将账号标记为 ERROR 并记录错误原因（对齐 AccountStore.markAccountError）。
@@ -1206,115 +1327,99 @@ func (s *AccountStore) MarkAccountError(email string, errorMessage string) error
 // MarkAccountStatus 按 ID 或邮箱更新账号状态与错误信息，errorMessage 传 nil 表示清除。
 // 状态未变化时跳过落盘，供配额巡检与续签自愈反复调用。
 func (s *AccountStore) MarkAccountStatus(idOrEmail string, status model.AccountStatus, errorMessage *string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	accounts := make([]model.AccountInfo, len(s.accounts))
-	copy(accounts, s.accounts)
-
-	idx := -1
-	for i := range accounts {
-		if accounts[i].ID == idOrEmail ||
-			strings.EqualFold(strings.TrimSpace(accounts[i].Profile.Email), strings.TrimSpace(idOrEmail)) {
-			idx = i
-			break
+	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		idx := -1
+		for i := range accounts {
+			if accounts[i].ID == idOrEmail ||
+				strings.EqualFold(strings.TrimSpace(accounts[i].Profile.Email), strings.TrimSpace(idOrEmail)) {
+				idx = i
+				break
+			}
 		}
-	}
-	if idx < 0 {
-		return nil
-	}
-	if accounts[idx].Status == status && reflect.DeepEqual(accounts[idx].LastErrorMessage, errorMessage) {
-		return nil
-	}
+		if idx < 0 {
+			return nil, "", nil, false, nil
+		}
+		if accounts[idx].Status == status && reflect.DeepEqual(accounts[idx].LastErrorMessage, errorMessage) {
+			return nil, "", nil, false, nil
+		}
 
-	accounts[idx].Status = status
-	accounts[idx].LastErrorMessage = nil
-	if errorMessage != nil {
-		msg := *errorMessage
-		accounts[idx].LastErrorMessage = &msg
-	}
-	return s.saveAccountsLocked(accounts)
+		accounts[idx].Status = status
+		accounts[idx].LastErrorMessage = nil
+		if errorMessage != nil {
+			msg := *errorMessage
+			accounts[idx].LastErrorMessage = &msg
+		}
+		return accounts, activeID, customTags, true, nil
+	})
 }
 
 // UpdateAccountNote 更新指定账号的自定义备注（对齐 AccountStore.updateAccountNote）。
 // note 传空或空串时清除备注。
 func (s *AccountStore) UpdateAccountNote(idOrEmail string, note string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	accounts := make([]model.AccountInfo, len(s.accounts))
-	copy(accounts, s.accounts)
-
-	targetIdx := -1
-	for i := range accounts {
-		if accounts[i].ID == idOrEmail || strings.EqualFold(strings.TrimSpace(accounts[i].Profile.Email), strings.TrimSpace(idOrEmail)) {
-			targetIdx = i
-			break
+	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		targetIdx := -1
+		for i := range accounts {
+			if accounts[i].ID == idOrEmail || strings.EqualFold(strings.TrimSpace(accounts[i].Profile.Email), strings.TrimSpace(idOrEmail)) {
+				targetIdx = i
+				break
+			}
 		}
-	}
-	if targetIdx < 0 {
-		return fmt.Errorf("未找到账号: %s", idOrEmail)
-	}
+		if targetIdx < 0 {
+			return nil, "", nil, false, fmt.Errorf("未找到账号: %s", idOrEmail)
+		}
 
-	trimmed := strings.TrimSpace(note)
-	if trimmed == "" {
-		accounts[targetIdx].CustomNote = nil
-	} else {
-		accounts[targetIdx].CustomNote = &trimmed
-	}
-	return s.saveAccountsLocked(accounts)
+		trimmed := strings.TrimSpace(note)
+		if trimmed == "" {
+			accounts[targetIdx].CustomNote = nil
+		} else {
+			accounts[targetIdx].CustomNote = &trimmed
+		}
+		return accounts, activeID, customTags, true, nil
+	})
 }
 
 // UpdateGeminiStatus 更新单个账号的 Gemini 可用性状态（对齐 AccountStore.updateGeminiStatus）。
 func (s *AccountStore) UpdateGeminiStatus(accountID string, status model.ProviderStatus) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	accounts := make([]model.AccountInfo, len(s.accounts))
-	copy(accounts, s.accounts)
-
-	idx := -1
-	for i := range accounts {
-		if accounts[i].ID == accountID {
-			idx = i
-			break
+	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		idx := -1
+		for i := range accounts {
+			if accounts[i].ID == accountID {
+				idx = i
+				break
+			}
 		}
-	}
-	if idx < 0 {
-		return fmt.Errorf("未找到账号: %s", accountID)
-	}
-	if accounts[idx].GeminiStatus == status {
-		return nil
-	}
+		if idx < 0 {
+			return nil, "", nil, false, fmt.Errorf("未找到账号: %s", accountID)
+		}
+		if accounts[idx].GeminiStatus == status {
+			return nil, "", nil, false, nil
+		}
 
-	accounts[idx].GeminiStatus = status
-	return s.saveAccountsLocked(accounts)
+		accounts[idx].GeminiStatus = status
+		return accounts, activeID, customTags, true, nil
+	})
 }
 
 // UpdateClaudeStatus 更新单个账号的 Claude 可用性状态（对齐 AccountStore.updateClaudeStatus）。
 func (s *AccountStore) UpdateClaudeStatus(accountID string, status model.ProviderStatus) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	accounts := make([]model.AccountInfo, len(s.accounts))
-	copy(accounts, s.accounts)
-
-	idx := -1
-	for i := range accounts {
-		if accounts[i].ID == accountID {
-			idx = i
-			break
+	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		idx := -1
+		for i := range accounts {
+			if accounts[i].ID == accountID {
+				idx = i
+				break
+			}
 		}
-	}
-	if idx < 0 {
-		return fmt.Errorf("未找到账号: %s", accountID)
-	}
-	if accounts[idx].ClaudeStatus == status {
-		return nil
-	}
+		if idx < 0 {
+			return nil, "", nil, false, fmt.Errorf("未找到账号: %s", accountID)
+		}
+		if accounts[idx].ClaudeStatus == status {
+			return nil, "", nil, false, nil
+		}
 
-	accounts[idx].ClaudeStatus = status
-	return s.saveAccountsLocked(accounts)
+		accounts[idx].ClaudeStatus = status
+		return accounts, activeID, customTags, true, nil
+	})
 }
 
 // UpdateClaudeStatuses 批量更新 Claude 状态（对齐 AccountStore.updateClaudeStatuses）。
@@ -1322,68 +1427,54 @@ func (s *AccountStore) UpdateClaudeStatuses(statuses map[string]model.ProviderSt
 	if len(statuses) == 0 {
 		return nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	accounts := make([]model.AccountInfo, len(s.accounts))
-	copy(accounts, s.accounts)
-
-	changed := false
-	for i := range accounts {
-		if status, ok := statuses[accounts[i].ID]; ok {
-			if accounts[i].ClaudeStatus != status {
-				accounts[i].ClaudeStatus = status
-				changed = true
+	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		changed := false
+		for i := range accounts {
+			if status, ok := statuses[accounts[i].ID]; ok {
+				if accounts[i].ClaudeStatus != status {
+					accounts[i].ClaudeStatus = status
+					changed = true
+				}
 			}
 		}
-	}
-	if !changed {
-		return nil
-	}
-	return s.saveAccountsLocked(accounts)
+		return accounts, activeID, customTags, changed, nil
+	})
 }
 
 // UpdateAccountTier 更新账号订阅等级（对齐 AccountStore.updateAccountTier）。
 func (s *AccountStore) UpdateAccountTier(accountID string, tier model.AccountTier) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	accounts := make([]model.AccountInfo, len(s.accounts))
-	copy(accounts, s.accounts)
-
-	idx := -1
-	for i := range accounts {
-		if accounts[i].ID == accountID || strings.EqualFold(accounts[i].Profile.Email, accountID) {
-			idx = i
-			break
+	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		idx := -1
+		for i := range accounts {
+			if accounts[i].ID == accountID || strings.EqualFold(accounts[i].Profile.Email, accountID) {
+				idx = i
+				break
+			}
 		}
-	}
-	if idx < 0 {
-		return fmt.Errorf("未找到账号: %s", accountID)
-	}
-	if accounts[idx].Profile.Tier == tier {
-		return nil
-	}
+		if idx < 0 {
+			return nil, "", nil, false, fmt.Errorf("未找到账号: %s", accountID)
+		}
+		if accounts[idx].Profile.Tier == tier {
+			return nil, "", nil, false, nil
+		}
 
-	accounts[idx].Profile.Tier = tier
-	return s.saveAccountsLocked(accounts)
+		accounts[idx].Profile.Tier = tier
+		return accounts, activeID, customTags, true, nil
+	})
 }
 
 // UpdateAccountProxyConfig 更新账号专属代理配置（nil 表示恢复直连）。
 func (s *AccountStore) UpdateAccountProxyConfig(id string, proxyConfig *model.AccountProxyConfig) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	accounts := make([]model.AccountInfo, len(s.accounts))
-	copy(accounts, s.accounts)
-	for i := range accounts {
-		if accounts[i].ID == id || strings.EqualFold(accounts[i].Profile.Email, id) {
-			if reflect.DeepEqual(accounts[i].ProxyConfig, proxyConfig) {
-				return nil
+	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		for i := range accounts {
+			if accounts[i].ID == id || strings.EqualFold(accounts[i].Profile.Email, id) {
+				if reflect.DeepEqual(accounts[i].ProxyConfig, proxyConfig) {
+					return nil, "", nil, false, nil
+				}
+				accounts[i].ProxyConfig = proxyConfig
+				return accounts, activeID, customTags, true, nil
 			}
-			accounts[i].ProxyConfig = proxyConfig
-			return s.saveAccountsLocked(accounts)
 		}
-	}
-	return fmt.Errorf("未找到账号: %s", id)
+		return nil, "", nil, false, fmt.Errorf("未找到账号: %s", id)
+	})
 }

@@ -332,11 +332,11 @@ func (s *StudioService) ImportBatchInput(rawText string) (*auth.BatchImportResul
 		return nil, err
 	}
 	if res != nil {
-		for _, acc := range res.ImportedAccounts {
-			_ = s.accountStore.ImportAuthenticatedAccount(acc)
-		}
 		if len(res.ImportedAccounts) > 0 {
-			s.emitAccountMutation(true)
+			if imported, err := s.accountStore.ImportAuthenticatedAccountsBatch(res.ImportedAccounts); err == nil && len(imported) > 0 {
+				res.ImportedAccounts = imported
+				s.emitAccountMutation(true)
+			}
 		}
 		projected := *res
 		projected.ImportedAccounts = accountsForIPC(res.ImportedAccounts)
@@ -368,11 +368,11 @@ func (s *StudioService) ImportBatchTokens(tokens []string) ([]model.AccountInfo,
 	if err != nil {
 		return nil, err
 	}
-	for _, acc := range accounts {
-		_ = s.accountStore.ImportAuthenticatedAccount(acc)
-	}
 	if len(accounts) > 0 {
-		s.emitAccountMutation(true)
+		if imported, err := s.accountStore.ImportAuthenticatedAccountsBatch(accounts); err == nil && len(imported) > 0 {
+			accounts = imported
+			s.emitAccountMutation(true)
+		}
 	}
 	return accountsForIPC(accounts), nil
 }
@@ -469,17 +469,16 @@ func (s *StudioService) ImportAccounts(jsonContent string) (int, error) {
 				}
 			}
 		}
-		count := 0
+		var validBatch []model.AccountInfo
 		for _, acc := range fullAccounts {
 			if acc.Profile.Email != "" {
 				if acc.ID == "" {
 					acc.ID = auth.NewAccountID(acc.Profile.Email)
 				}
-				if err := s.accountStore.SaveAccount(acc); err == nil {
-					count++
-				}
+				validBatch = append(validBatch, acc)
 			}
 		}
+		count, _ := s.accountStore.SaveAccountsBatch(validBatch)
 		if count > 0 {
 			s.emitAccountMutation(true)
 		}
