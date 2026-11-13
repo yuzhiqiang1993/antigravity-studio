@@ -1,0 +1,144 @@
+package model
+
+import "strings"
+
+// HostCDPState 宿主 CDP 注入就绪状态枚举
+type HostCDPState = string
+
+const (
+	HostCDPStateNotInstalled  HostCDPState = "not_installed"
+	HostCDPStateNotRunning    HostCDPState = "not_running"
+	HostCDPStateDebugDisabled HostCDPState = "debug_disabled"
+	HostCDPStateReady         HostCDPState = "ready"
+	HostCDPStateInjected      HostCDPState = "injected"
+)
+
+// HostCDPStatus 单端宿主的 CDP 调试端口与 Composer HUD 热注入状态
+type HostCDPStatus struct {
+	HostType       HostType     `json:"host_type"`
+	Name           string       `json:"name"`
+	IsInstalled    bool         `json:"is_installed"`
+	IsRunning      bool         `json:"is_running"`
+	DebugEnabled   bool         `json:"debug_enabled"`
+	DebugPort      int          `json:"debug_port,omitempty"`
+	ArgvConfigured bool         `json:"argv_configured"`
+	ArgvPath       string       `json:"argv_path,omitempty"`
+	NeedsRestart   bool         `json:"needs_restart"`
+	TargetCount    int          `json:"target_count"`
+	InjectedCount  int          `json:"injected_count"`
+	IsInjected     bool         `json:"is_injected"`
+	State          HostCDPState `json:"state"`
+	LastError      string       `json:"last_error,omitempty"`
+}
+
+// PromptOptimizeStyle 提示词增强优化风格
+type PromptOptimizeStyle = string
+
+const (
+	PromptOptimizeStyleConcise    PromptOptimizeStyle = "concise"
+	PromptOptimizeStyleStructured PromptOptimizeStyle = "structured"
+	PromptOptimizeStyleCoding     PromptOptimizeStyle = "coding"
+)
+
+// ComposerHUDConfig 宿主 Composer HUD 热注入与提示词优化偏好配置
+type ComposerHUDConfig struct {
+	AutoInject    bool                `json:"auto_inject"`
+	OptimizeStyle PromptOptimizeStyle `json:"optimize_style"`
+	OptimizeModel string              `json:"optimize_model"`
+}
+
+// NormalizeComposerHUDConfig 规范化 Composer HUD 配置并填充安全默认值
+func NormalizeComposerHUDConfig(cfg ComposerHUDConfig) ComposerHUDConfig {
+	switch strings.ToLower(strings.TrimSpace(cfg.OptimizeStyle)) {
+	case PromptOptimizeStyleStructured:
+		cfg.OptimizeStyle = PromptOptimizeStyleStructured
+	case PromptOptimizeStyleCoding:
+		cfg.OptimizeStyle = PromptOptimizeStyleCoding
+	default:
+		cfg.OptimizeStyle = PromptOptimizeStyleConcise
+	}
+	cfg.OptimizeModel = strings.TrimSpace(cfg.OptimizeModel)
+	return cfg
+}
+
+// PromptOptimizeRequest 提示词增强优化请求
+type PromptOptimizeRequest struct {
+	Text           string              `json:"text"`
+	Style          PromptOptimizeStyle `json:"style,omitempty"`
+	ModelID        string              `json:"model_id,omitempty"`
+	ConversationID string              `json:"conversation_id,omitempty"`
+}
+
+// PromptOptimizeResult 提示词增强优化结果
+type PromptOptimizeResult struct {
+	OptimizedText string `json:"optimized_text"`
+	Style         string `json:"style"`
+	ModelID       string `json:"model_id"`
+	DurationMs    int64  `json:"duration_ms"`
+	Error         string `json:"error,omitempty"`
+}
+
+// ComposerHUDContextMetrics 宿主 HUD 展示的会话上下文结构化指标
+type ComposerHUDContextMetrics struct {
+	UsedTokens           int64   `json:"used_tokens"`
+	LimitTokens          int64   `json:"limit_tokens"`
+	RemainingTokens      int64   `json:"remaining_tokens"`
+	UsedPercent          float64 `json:"used_percent"`
+	PhysicalContextLimit int64   `json:"physical_context_limit,omitempty"`
+	CompressionThreshold int64   `json:"compression_threshold,omitempty"`
+	LimitKind            string  `json:"limit_kind,omitempty"`
+	BreakdownKind        string  `json:"breakdown_kind,omitempty"`
+	SourceKind           string  `json:"source_kind,omitempty"`
+	SourceLabel          string  `json:"source_label,omitempty"`
+	SystemPromptTokens   int64   `json:"system_prompt_tokens"`
+	McpTokens            int64   `json:"mcp_tokens"`
+	SkillsTokens         int64   `json:"skills_tokens"`
+	MessagesTokens       int64   `json:"messages_tokens"`
+	UserTokens           int64   `json:"user_tokens"`
+	AssistantTokens      int64   `json:"assistant_tokens"`
+	ThinkingTokens       int64   `json:"thinking_tokens"`
+	ToolsTokens          int64   `json:"tools_tokens"`
+	SummariesTokens      int64   `json:"summaries_tokens"`
+	AttachmentsTokens    int64   `json:"attachments_tokens"`
+	AttachmentCount      int     `json:"attachment_count"`
+	StepsCount           int     `json:"steps_count"`
+	CharCount            int64   `json:"char_count"`
+	ModelID              string  `json:"model_id,omitempty"`
+}
+
+// ComposerHUDPerfMetrics 宿主 HUD 展示的生成性能与参考费用指标
+type ComposerHUDPerfMetrics struct {
+	FirstTokenMs       *int64   `json:"first_token_ms,omitempty"`
+	TokensPerSecond    *float64 `json:"tokens_per_second,omitempty"`
+	TpsFallbackUsed    bool     `json:"tps_fallback_used,omitempty"`
+	DurationMs         *int64   `json:"duration_ms,omitempty"`
+	InputTokens        *int     `json:"input_tokens,omitempty"`
+	OutputTokens       *int     `json:"output_tokens,omitempty"`
+	CacheReadTokens    *int     `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens   *int     `json:"cache_write_tokens,omitempty"`
+	ReasoningTokens    *int     `json:"reasoning_tokens,omitempty"`
+	EstimatedCostUsd   float64  `json:"estimated_cost_usd"`
+	SessionCostUsd     float64  `json:"session_cost_usd"`
+	SessionTotalTokens int64    `json:"session_total_tokens,omitempty"`
+	QuotaBadge         string   `json:"quota_badge,omitempty"`
+	ModelID            string   `json:"model_id,omitempty"`
+	Status             string   `json:"status,omitempty"`
+	ErrorHint          string   `json:"error_hint,omitempty"`
+	Timestamp          int64    `json:"timestamp,omitempty"`
+	LogID              string   `json:"log_id,omitempty"`
+	Scope              string   `json:"scope,omitempty"`
+	SourceKind         string   `json:"source_kind,omitempty"`
+	SourceLabel        string   `json:"source_label,omitempty"`
+}
+
+// ComposerHUDMetrics 推送给已注入宿主 Composer HUD 的完整指标快照
+type ComposerHUDMetrics struct {
+	ConversationID string                     `json:"conversation_id,omitempty"`
+	SourceKind     string                     `json:"source_kind,omitempty"`
+	SourceLabel    string                     `json:"source_label,omitempty"`
+	RequestRefresh bool                       `json:"request_refresh,omitempty"`
+	Context        *ComposerHUDContextMetrics `json:"context,omitempty"`
+	Performance    *ComposerHUDPerfMetrics    `json:"performance,omitempty"`
+	OptimizeStyle  PromptOptimizeStyle        `json:"optimize_style"`
+	UpdatedAt      int64                      `json:"updated_at"`
+}

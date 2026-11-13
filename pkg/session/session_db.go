@@ -29,6 +29,29 @@ type SessionDBTokenStats struct {
 	LastModelID   string
 }
 
+// SessionDBGenRow 单条 gen_metadata 行的解码结果。
+type SessionDBGenRow struct {
+	ModelID       string
+	InputTokens   int64
+	CacheWrite    int64
+	CacheRead     int64
+	Reasoning     int64
+	OutputText    int64
+	OutputTotal   int64
+	TotalTokens   int64
+	ContextTokens int64
+}
+
+// SessionDBHUDDetail 宿主会话物理库（conversations/<id>.db）的只读完整详情。
+type SessionDBHUDDetail struct {
+	Rows              []SessionDBGenRow
+	TotalTokens       int64
+	LastContextTokens int64
+	LastModelID       string
+	StepCount         int
+	UpdatedAtMs       int64
+}
+
 var (
 	sessionDBTokensMu    sync.Mutex
 	sessionDBTokensCache = make(map[string]sessionDBTokenCacheEntry)
@@ -207,6 +230,75 @@ func ReadSessionDBTokenStats(dbFile string) SessionDBTokenStats {
 	return ReadSessionDBMetadata(dbFile, false, false, true).TokenStats
 }
 
+// ReadSessionDBHUDDetail 在单一只读事务连接内读取会话物理库的生成明细、步数与文件更新时间戳，
+// 供 Composer HUD 在没有 Gateway 活动日志时精准回放本会话真实用量与上下文水位。
+func ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
+	var detail SessionDBHUDDetail
+
+	ConversationFilesMu.RLock()
+	defer ConversationFilesMu.RUnlock()
+
+	updatedAtMs, ok := sessionDBModTimeMillis(dbFile)
+	if !ok {
+		return detail, false
+	}
+	detail.UpdatedAtMs = updatedAtMs
+
+	db, err := openSessionDBReadOnly(dbFile)
+	if err != nil {
+		return detail, false
+	}
+	defer db.Close()
+
+	var stepCount int
+	if err := db.QueryRow("SELECT COUNT(*) FROM steps WHERE step_type = 14").Scan(&stepCount); err == nil {
+		detail.StepCount = stepCount
+	}
+
+	rows, err := db.Query("SELECT data FROM gen_metadata WHERE data IS NOT NULL ORDER BY idx ASC")
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var blob []byte
+			if err := rows.Scan(&blob); err != nil || len(blob) == 0 {
+				continue
+			}
+			row := extractGenMetadataRow(blob)
+			if row.ModelID != "" || row.TotalTokens > 0 || row.ContextTokens > 0 {
+				detail.Rows = append(detail.Rows, row)
+			}
+			if row.TotalTokens > 0 && row.TotalTokens <= math.MaxInt64-detail.TotalTokens {
+				detail.TotalTokens += row.TotalTokens
+			}
+			if row.ContextTokens > 0 {
+				detail.LastContextTokens = row.ContextTokens
+			}
+			if row.ModelID != "" {
+				detail.LastModelID = row.ModelID
+			}
+		}
+	}
+
+	if len(detail.Rows) == 0 && detail.StepCount == 0 {
+		return detail, false
+	}
+	return detail, true
+}
+
+func sessionDBModTimeMillis(dbFile string) (int64, bool) {
+	info, err := os.Stat(dbFile)
+	if err != nil || info.IsDir() || info.Size() <= 0 {
+		return 0, false
+	}
+	modMs := info.ModTime().UnixMilli()
+	if walInfo, walErr := os.Stat(dbFile + "-wal"); walErr == nil && !walInfo.IsDir() {
+		if walMs := walInfo.ModTime().UnixMilli(); walMs > modMs {
+			modMs = walMs
+		}
+	}
+	return modMs, true
+}
+
 func sessionDBFileSignature(dbFile string) (int64, bool) {
 	info, err := os.Stat(dbFile)
 	if err != nil || info.IsDir() || info.Size() <= 0 {
@@ -222,20 +314,26 @@ func sessionDBFileSignature(dbFile string) (int64, bool) {
 }
 
 func extractGenMetadataRowStats(blob []byte) (totalTokens int64, contextTokens int64, modelID string) {
+	row := extractGenMetadataRow(blob)
+	return row.TotalTokens, row.ContextTokens, row.ModelID
+}
+
+func extractGenMetadataRow(blob []byte) SessionDBGenRow {
+	var row SessionDBGenRow
 	topFields := readProtoFields(blob)
 	chatField := findProtoField(topFields, 1, 2)
 	if chatField == nil || len(chatField.bytes) == 0 {
-		return 0, 0, ""
+		return row
 	}
 	chatFields := readProtoFields(chatField.bytes)
 	if rf := findProtoField(chatFields, 19, 2); rf != nil && len(rf.bytes) > 0 {
-		modelID = strings.TrimSpace(string(rf.bytes))
+		row.ModelID = strings.TrimSpace(string(rf.bytes))
 	} else if df := findProtoField(chatFields, 21, 2); df != nil && len(df.bytes) > 0 {
-		modelID = strings.TrimSpace(string(df.bytes))
+		row.ModelID = strings.TrimSpace(string(df.bytes))
 	}
 	usageField := findProtoField(chatFields, 4, 2)
 	if usageField == nil || len(usageField.bytes) == 0 {
-		return 0, 0, modelID
+		return row
 	}
 	uFields := readProtoFields(usageField.bytes)
 	readCount := func(num int) int64 {
@@ -245,33 +343,32 @@ func extractGenMetadataRowStats(blob []byte) (totalTokens int64, contextTokens i
 		}
 		return int64(f.varint)
 	}
-	input := readCount(2)
-	cacheWrite := readCount(4)
-	cacheRead := readCount(5)
-	reasoning := readCount(9)
-	var outText, outTotal int64
+	row.InputTokens = readCount(2)
+	row.CacheWrite = readCount(4)
+	row.CacheRead = readCount(5)
+	row.Reasoning = readCount(9)
 	if findProtoField(uFields, 10, 0) != nil {
-		outText = readCount(10)
-		outTotal = outText + reasoning
+		row.OutputText = readCount(10)
+		row.OutputTotal = row.OutputText + row.Reasoning
 	} else {
-		outTotal = readCount(3)
-		if outTotal >= reasoning {
-			outText = outTotal - reasoning
+		row.OutputTotal = readCount(3)
+		if row.OutputTotal >= row.Reasoning {
+			row.OutputText = row.OutputTotal - row.Reasoning
 		} else {
-			outTotal = reasoning
+			row.OutputTotal = row.Reasoning
 		}
 	}
-	for _, v := range []int64{input, cacheWrite, cacheRead, outTotal} {
-		if v > 0 && v <= math.MaxInt64-totalTokens {
-			totalTokens += v
+	for _, v := range []int64{row.InputTokens, row.CacheWrite, row.CacheRead, row.OutputTotal} {
+		if v > 0 && v <= math.MaxInt64-row.TotalTokens {
+			row.TotalTokens += v
 		}
 	}
-	for _, v := range []int64{input, cacheWrite, cacheRead, outText} {
-		if v > 0 && v <= math.MaxInt64-contextTokens {
-			contextTokens += v
+	for _, v := range []int64{row.InputTokens, row.CacheWrite, row.CacheRead, row.OutputText} {
+		if v > 0 && v <= math.MaxInt64-row.ContextTokens {
+			row.ContextTokens += v
 		}
 	}
-	return totalTokens, contextTokens, modelID
+	return row
 }
 
 func readSessionDBBlob(dbFile string) ([]byte, bool) {

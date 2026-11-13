@@ -6,7 +6,9 @@ import type {
   AccountAPIDebugResult,
   AccountPoolRelayConfig,
   AccountSwitchReport,
+  ComposerHUDConfig,
   CustomDateRange,
+  HostCDPStatus,
   HostControlResult,
   ModelCompressionPolicy,
   ModelTestRequest,
@@ -15,6 +17,8 @@ import type {
   OutboundProxyConfig,
   OutboundProxyTestResult,
   OverviewData,
+  PromptOptimizeRequest,
+  PromptOptimizeResult,
   Provider,
   ProviderModelBinding,
   ProviderModelCatalogResult,
@@ -649,6 +653,83 @@ export const StudioApi = {
     }
   },
 
+  getHostCDPStatus: async (): Promise<HostCDPStatus[]> => {
+    try {
+      return (await StudioService.getHostCDPStatus()) ?? [];
+    } catch (err) {
+      console.warn('[IPC] getHostCDPStatus fallback:', err);
+      return [];
+    }
+  },
+
+  enableHostCDPDebug: async (hostType: string): Promise<void> => {
+    try {
+      await StudioService.enableHostCDPDebug(hostType);
+    } catch (err) {
+      console.error('[IPC] enableHostCDPDebug failed:', err);
+      throw err;
+    }
+  },
+
+  injectHostComposer: async (hostType = 'all'): Promise<void> => {
+    try {
+      await StudioService.injectHostComposer(hostType);
+    } catch (err) {
+      console.error('[IPC] injectHostComposer failed:', err);
+      throw err;
+    }
+  },
+
+  stopHostComposer: async (hostType = 'all'): Promise<void> => {
+    try {
+      await StudioService.stopHostComposer(hostType);
+    } catch (err) {
+      console.error('[IPC] stopHostComposer failed:', err);
+      throw err;
+    }
+  },
+
+  getComposerConfig: async (): Promise<ComposerHUDConfig> => {
+    try {
+      return (
+        (await StudioService.getComposerConfig()) ?? {
+          auto_inject: false,
+          optimize_style: 'concise',
+          optimize_model: '',
+        }
+      );
+    } catch (err) {
+      console.warn('[IPC] getComposerConfig fallback:', err);
+      return {
+        auto_inject: false,
+        optimize_style: 'concise',
+        optimize_model: '',
+      };
+    }
+  },
+
+  saveComposerConfig: async (cfg: ComposerHUDConfig): Promise<void> => {
+    try {
+      await StudioService.saveComposerConfig(cfg);
+    } catch (err) {
+      console.error('[IPC] saveComposerConfig failed:', err);
+      throw err;
+    }
+  },
+
+  optimizePrompt: async (req: PromptOptimizeRequest): Promise<PromptOptimizeResult> => {
+    try {
+      const res = await StudioService.optimizePrompt(req);
+      if (!res) {
+        throw new Error('提示词优化返回空结果');
+      }
+      return res;
+    } catch (err) {
+      console.error('[IPC] optimizePrompt failed:', err);
+      throw err;
+    }
+  },
+
   restartProxy: async (desiredPort: number): Promise<number> => {
     return await StudioService.restartProxy(desiredPort);
   },
@@ -1134,4 +1215,8 @@ export type {
   ClaudeScreeningStatus,
   AccountClaudeScreeningState,
   ClaudeScreeningProgress,
+  ComposerHUDConfig,
+  HostCDPStatus,
+  PromptOptimizeRequest,
+  PromptOptimizeResult,
 } from '../mygo';

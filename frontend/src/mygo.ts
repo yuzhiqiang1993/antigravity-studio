@@ -634,6 +634,24 @@ export interface GoogleCredentialsFileInfo {
   client_email: string;
 }
 
+/** HostCDPStatus 单端宿主的 CDP 调试端口与 Composer HUD 热注入状态 */
+export interface HostCDPStatus {
+  host_type: string;
+  name: string;
+  is_installed: boolean;
+  is_running: boolean;
+  debug_enabled: boolean;
+  debug_port?: number;
+  argv_configured: boolean;
+  argv_path?: string;
+  needs_restart: boolean;
+  target_count: number;
+  injected_count: number;
+  is_injected: boolean;
+  state: string;
+  last_error?: string;
+}
+
 /** HostControlResult 宿主进程与服务控制回执 */
 export interface HostControlResult {
   host_type: string;
@@ -1064,6 +1082,23 @@ export interface OverviewData {
 
 /** PresetCategory 预设分类 */
 export type PresetCategory = "ALL" | "AGGREGATOR" | "RECOMMENDED" | "OFFICIAL" | "LOCAL_CUSTOM";
+
+/** PromptOptimizeRequest 提示词增强优化请求 */
+export interface PromptOptimizeRequest {
+  text: string;
+  style?: string;
+  model_id?: string;
+  conversation_id?: string;
+}
+
+/** PromptOptimizeResult 提示词增强优化结果 */
+export interface PromptOptimizeResult {
+  optimized_text: string;
+  style: string;
+  model_id: string;
+  duration_ms: number;
+  error?: string;
+}
 
 /** Provider 自定义 Provider 配置（兼容 config.v2.json 中的 providers 数组） */
 export interface Provider {
@@ -1655,6 +1690,10 @@ export const StudioService = {
   diagnoseNetwork(): Promise<NetworkDiagnosis> {
     return call("StudioService.DiagnoseNetwork");
   },
+  /** EnableHostCDPDebug 为 IDE / VS Code 宿主安全写入 argv.json 远程调试配置。 */
+  enableHostCDPDebug(hostType: string): Promise<void> {
+    return call("StudioService.EnableHostCDPDebug", hostType);
+  },
   /**
    * ExplainNetworkDiagnosis 让 AI 标题模型把体检结论润色成一句建议。
    *
@@ -1758,6 +1797,10 @@ export const StudioService = {
   getClaudeScreeningProgress(): Promise<ClaudeScreeningProgress> {
     return call("StudioService.GetClaudeScreeningProgress");
   },
+  /** GetComposerConfig 返回标准化后的宿主 Composer HUD 与提示词优化配置。 */
+  getComposerConfig(): Promise<ComposerHUDConfig> {
+    return call("StudioService.GetComposerConfig");
+  },
   /** GetConfig 获取当前系统配置 */
   getConfig(): Promise<AppConfig> {
     return call("StudioService.GetConfig");
@@ -1773,6 +1816,10 @@ export const StudioService = {
   /** GetHostActiveEmails 返回宿主当前（含 60s 宽限期）的活跃登录邮箱。 */
   getHostActiveEmails(): Promise<Record<string, string>> {
     return call("StudioService.GetHostActiveEmails");
+  },
+  /** GetHostCDPStatus 探测并返回 App / IDE / VS Code 三端宿主的 CDP 调试与注入状态。 */
+  getHostCDPStatus(): Promise<HostCDPStatus[]> {
+    return call("StudioService.GetHostCDPStatus");
   },
   /** GetHostServingAccounts 获取当前宿主代跑服务账号映射表 (1:1 对齐 CMP AccountPoolManager.hostServingAccounts) */
   getHostServingAccounts(): Promise<Record<string, string>> {
@@ -1928,6 +1975,10 @@ export const StudioService = {
   importManualToken(token: string): Promise<AccountInfo | null> {
     return call("StudioService.ImportManualToken", token);
   },
+  /** InjectHostComposer 启动对指定宿主（空串或 "all" 表示全部就绪宿主）的 CDP Composer HUD 热注入。 */
+  injectHostComposer(hostType: string): Promise<void> {
+    return call("StudioService.InjectHostComposer", hostType);
+  },
   /** InjectHostProxy 注入宿主代理配置；完整状态由 HostWatcher 广播，RPC 不等待账号探测。 */
   injectHostProxy(hostType: string): Promise<void> {
     return call("StudioService.InjectHostProxy", hostType);
@@ -1975,6 +2026,10 @@ export const StudioService = {
   /** OpenTrayPanel 收起右键菜单并打开托盘主悬浮面板。 */
   openTrayPanel(): Promise<void> {
     return call("StudioService.OpenTrayPanel");
+  },
+  /** OptimizePrompt 调用官方或本地 BYOK 模型对用户输入提示词进行结构化增强优化。 */
+  optimizePrompt(req: PromptOptimizeRequest): Promise<PromptOptimizeResult | null> {
+    return call("StudioService.OptimizePrompt", req);
   },
   /** PrepareAccountWake 初始化账号唤醒选择态与进度快照。 */
   prepareAccountWake(accounts: AccountWakeSelectionAccount[]): Promise<AccountWakeProgress> {
@@ -2042,6 +2097,10 @@ export const StudioService = {
   /** SaveAccount 新增或更新账号 */
   saveAccount(acc: AccountInfo): Promise<void> {
     return call("StudioService.SaveAccount", acc);
+  },
+  /** SaveComposerConfig 校验、持久化并广播宿主 Composer HUD 配置。 */
+  saveComposerConfig(cfg: ComposerHUDConfig): Promise<void> {
+    return call("StudioService.SaveComposerConfig", cfg);
   },
   /** SaveCompressionPolicy 保存策略；绑定级 nil 表示恢复默认，其它目标的 nil 表示移除指派。 */
   saveCompressionPolicy(targetType: string, targetID: string, policy: ModelCompressionPolicy | null): Promise<void> {
@@ -2158,6 +2217,10 @@ export const StudioService = {
   /** StopClaudeScreening 中止正在进行的 Claude 筛查 */
   stopClaudeScreening(): Promise<void> {
     return call("StudioService.StopClaudeScreening");
+  },
+  /** StopHostComposer 停止指定宿主（空串或 "all" 表示全部宿主）的 CDP Composer HUD 注入并清理 DOM。 */
+  stopHostComposer(hostType: string): Promise<void> {
+    return call("StudioService.StopHostComposer", hostType);
   },
   /** StopHostWatcher 停止宿主状态监视与接管对账，并等待二者退出。 */
   stopHostWatcher(): Promise<void> {
@@ -2333,4 +2396,5 @@ export const events = {
   accountWakeProgress: event<AccountWakeProgress>("account_wake_progress"),
   accountPoolServingChanged: event<boolean>("account_pool_serving_changed"),
   openRelayConfigDialog: event<string>("open_relay_config_dialog"),
+  hostCdpStatusChanged: event<HostCDPStatus[]>("host_cdp_status_changed"),
 } as const;

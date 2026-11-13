@@ -1,0 +1,167 @@
+import type { ComposerHUDConfig, HostCDPStatus } from '../mygo';
+
+export type CdpHostKey = 'app' | 'ide' | 'extension';
+export type CdpHostState = 'not_installed' | 'not_running' | 'debug_disabled' | 'ready' | 'injected';
+export type ComposerOptimizeStyle = 'concise' | 'structured' | 'coding';
+
+export const CDP_HOST_ORDER: readonly CdpHostKey[] = ['app', 'ide', 'extension'];
+
+export const CDP_HOST_DEFAULT_NAMES: Record<CdpHostKey, string> = {
+  app: 'Antigravity App',
+  ide: 'Antigravity IDE',
+  extension: 'VS Code',
+};
+
+export const CDP_HOST_ICON_SRC: Record<CdpHostKey, string> = {
+  app: '/ic_host_antigravity_app.svg',
+  ide: '/ic_host_antigravity_ide.svg',
+  extension: '/ic_host_antigravity_extension.svg',
+};
+
+export const COMPOSER_OPTIMIZE_STYLES: readonly ComposerOptimizeStyle[] = [
+  'concise',
+  'structured',
+  'coding',
+];
+
+export const DEFAULT_COMPOSER_HUD_CONFIG: ComposerHUDConfig = {
+  auto_inject: false,
+  optimize_style: 'concise',
+  optimize_model: '',
+};
+
+/** 将宿主类型（含 vscode/antigravity 等别名）归一化为三端标准 CDP 宿主键。 */
+export function normalizeCdpHostKey(raw: string | undefined | null): CdpHostKey | null {
+  const val = String(raw ?? '').trim().toLowerCase();
+  if (!val) return null;
+  if (val === 'app' || val === 'antigravity' || val === 'standalone_app') return 'app';
+  if (val === 'ide') return 'ide';
+  if (val === 'extension' || val === 'vscode' || val === 'vs-code') return 'extension';
+  return null;
+}
+
+/** 归一化提示词优化风格枚举。 */
+export function normalizeComposerOptimizeStyle(raw: string | undefined | null): ComposerOptimizeStyle {
+  const val = String(raw ?? '').trim().toLowerCase();
+  if (val === 'structured' || val === 'coding' || val === 'concise') {
+    return val;
+  }
+  return 'concise';
+}
+
+/** 归一化 ComposerHUDConfig，保证字段完整且不丢弃后端透传字段。 */
+export function normalizeComposerConfig(raw?: Partial<ComposerHUDConfig> | null): ComposerHUDConfig {
+  return {
+    auto_inject: Boolean(raw?.auto_inject),
+    optimize_style: normalizeComposerOptimizeStyle(raw?.optimize_style),
+    optimize_model: typeof raw?.optimize_model === 'string' ? raw.optimize_model.trim() : '',
+  };
+}
+
+/** 根据后端字段规范推导状态枚举。 */
+export function resolveHostCdpState(status: HostCDPStatus): CdpHostState {
+  const raw = String(status.state ?? '').trim().toLowerCase();
+  if (
+    raw === 'not_installed' ||
+    raw === 'not_running' ||
+    raw === 'debug_disabled' ||
+    raw === 'ready' ||
+    raw === 'injected'
+  ) {
+    return raw;
+  }
+  if (status.is_injected) return 'injected';
+  if (!status.is_installed) return 'not_installed';
+  if (!status.is_running) return 'not_running';
+  if (!status.debug_enabled) return 'debug_disabled';
+  return 'ready';
+}
+
+function createPlaceholderHostStatus(hostKey: CdpHostKey): HostCDPStatus {
+  return {
+    host_type: hostKey,
+    name: CDP_HOST_DEFAULT_NAMES[hostKey],
+    is_installed: false,
+    is_running: false,
+    debug_enabled: false,
+    argv_configured: false,
+    needs_restart: false,
+    target_count: 0,
+    injected_count: 0,
+    is_injected: false,
+    state: 'not_running',
+  };
+}
+
+/**
+ * 按固定三端顺序（App -> IDE -> VS Code）规范输出宿主 CDP 状态列表。
+ */
+export function resolveOrderedHostCdpStatuses(
+  rawStatuses: readonly HostCDPStatus[] | null | undefined,
+): Array<HostCDPStatus & { hostKey: CdpHostKey; resolvedState: CdpHostState }> {
+  const byKey = new Map<CdpHostKey, HostCDPStatus>();
+  for (const item of rawStatuses ?? []) {
+    if (!item) continue;
+    const key = normalizeCdpHostKey(item.host_type);
+    if (!key) continue;
+    if (!byKey.has(key)) {
+      byKey.set(key, item);
+    }
+  }
+
+  return CDP_HOST_ORDER.map((hostKey) => {
+    const raw = byKey.get(hostKey) ?? createPlaceholderHostStatus(hostKey);
+    const resolvedState = resolveHostCdpState(raw);
+    return {
+      ...raw,
+      host_type: hostKey,
+      name: raw.name?.trim() || CDP_HOST_DEFAULT_NAMES[hostKey],
+      state: resolvedState,
+      hostKey,
+      resolvedState,
+    };
+  });
+}
+
+export interface HostCdpOverviewSummary {
+  totalHosts: number;
+  installedCount: number;
+  runningCount: number;
+  readyCount: number;
+  injectedCount: number;
+  hasInjected: boolean;
+  hasReady: boolean;
+}
+
+/** 汇总三端注入与就绪数量，供总览角标与全局按钮状态联动。 */
+export function summarizeHostCdpOverview(
+  statuses: readonly HostCDPStatus[] | null | undefined,
+): HostCdpOverviewSummary {
+  const ordered = resolveOrderedHostCdpStatuses(statuses);
+  let installedCount = 0;
+  let runningCount = 0;
+  let readyCount = 0;
+  let injectedCount = 0;
+
+  for (const item of ordered) {
+    if (item.is_installed) installedCount += 1;
+    if (item.is_running) runningCount += 1;
+    if (item.resolvedState === 'ready') readyCount += 1;
+    if (item.resolvedState === 'injected') injectedCount += 1;
+  }
+
+  return {
+    totalHosts: ordered.length,
+    installedCount,
+    runningCount,
+    readyCount,
+    injectedCount,
+    hasInjected: injectedCount > 0,
+    hasReady: readyCount > 0,
+  };
+}
+
+/** 判断某端是否支持通过写入 argv.json 一键开启调试（仅 IDE / VS Code）。 */
+export function supportsArgvDebugEnable(hostKey: CdpHostKey): hostKey is 'ide' | 'extension' {
+  return hostKey === 'ide' || hostKey === 'extension';
+}

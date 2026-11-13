@@ -1,0 +1,2790 @@
+(function () {
+  "use strict";
+
+  var HUD_ATTR = "data-studio-hud";
+  var HUD_TOP_ATTR = "data-studio-hud-top";
+  var MARQUEE_ATTR = "data-studio-hud-marquee";
+  var MARQUEE_REL_ATTR = "data-studio-hud-rel";
+  var MARQUEE_ACTIVE_ATTR = "data-studio-hud-marquee-active";
+  var STYLE_ID = "agy-studio-hud-style";
+  var COLLAPSE_STORAGE_KEY = "agy_studio_hud_top_collapsed";
+  var COMPACT_BREAKPOINT = 380;
+  var NARROW_BREAKPOINT = 520;
+  var REMOUNT_DEBOUNCE_MS = 24;
+  var MARQUEE_BASE_PERIMETER = 960;
+
+  function readCollapsedPref() {
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        var raw = window.localStorage.getItem(COLLAPSE_STORAGE_KEY);
+        return raw === "1" || raw === "true";
+      }
+    } catch (_) {
+      // 忽略受限环境 localStorage 读取异常，默认展开
+    }
+    return false;
+  }
+
+  function writeCollapsedPref(collapsed) {
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        window.localStorage.setItem(COLLAPSE_STORAGE_KEY, collapsed ? "1" : "0");
+      }
+    } catch (_) {
+      // 忽略写入异常
+    }
+  }
+
+  // 若存在旧版实例，先执行幂等卸载清理，保证热重载无残留监听与 DOM
+  if (typeof window.__studioHudUnmount === "function") {
+    try {
+      window.__studioHudUnmount();
+    } catch (_) {
+      // 忽略旧实例卸载异常
+    }
+  }
+
+  var state = {
+    unmounted: false,
+    reqSeq: 0,
+    metricsGen: 0,
+    pending: new Map(),
+    metrics: null,
+    lastConversationId: "",
+    lastHref: window.location.href,
+    lastDomCtxWin: "",
+    lastModelText: "",
+    topCollapsed: readCollapsedPref(),
+    optimizing: false,
+    remountTimer: null,
+    switchTimer: null,
+    livePulseTimer: null,
+    sendTimer: null,
+    pollTimer: null,
+    statusTimer: null,
+    retryBridgeTimer: null,
+    rafId: 0,
+    rafFallback: false,
+    pendingRenderData: null,
+    observer: null,
+    resizeObserver: null,
+    observedFooter: null,
+    observedMarqueeHost: null,
+    hudEl: null,
+    topEl: null,
+    marqueeEl: null,
+    marqueeHost: null,
+    marqueeKey: "",
+    marqueeActive: false,
+    styleSheet: null,
+    els: null,
+    eventsBound: false,
+    historyPatched: false,
+    origPushState: null,
+    origReplaceState: null
+  };
+
+  var CSS_TEXT = [
+    ".agy-studio-hud, .agy-studio-hud-top{",
+    "  --hud-fg: var(--vscode-foreground, #f1f5f9);",
+    "  --hud-muted: var(--vscode-descriptionForeground, rgba(148,163,184,0.88));",
+    "  --hud-bg: rgba(17,24,39,0.72);",
+    "  --hud-bg-hover: rgba(255,255,255,0.075);",
+    "  --hud-border: var(--vscode-widget-border, rgba(148,163,184,0.22));",
+    "  --hud-pop-bg: var(--vscode-editorHoverWidget-background, rgba(15,23,42,0.94));",
+    "  --hud-pop-border: var(--vscode-editorHoverWidget-border, rgba(148,163,184,0.26));",
+    "  --hud-pop-shadow: 0 14px 36px rgba(0,0,0,0.52), inset 0 1px 0 rgba(255,255,255,0.08);",
+    "  --hud-grid-bg: rgba(255,255,255,0.045);",
+    "  --hud-grid-border: rgba(148,163,184,0.16);",
+    "  --hud-accent: #818cf8;",
+    "  --hud-accent-2: #38bdf8;",
+    "  --hud-ok: #34d399;",
+    "  --hud-warn: #f59e0b;",
+    "  --hud-danger: #ef4444;",
+    "  position: relative;",
+    "  background: transparent;",
+    "  border: none;",
+    "  box-shadow: none;",
+    "  color: var(--hud-fg);",
+    "  font-family: var(--vscode-font-family, 'Inter', 'PingFang SC', system-ui, -apple-system, BlinkMacSystemFont, sans-serif);",
+    "  font-size: 11px;",
+    "  line-height: 1.25;",
+    "  font-variant-numeric: tabular-nums;",
+    "  font-feature-settings: 'tnum' 1;",
+    "  user-select: none;",
+    "  contain: style;",
+    "  z-index: 20;",
+    "  box-sizing: border-box;",
+    "}",
+    ".agy-studio-hud[data-theme='light'], .agy-studio-hud-top[data-theme='light']{",
+    "  --hud-fg: var(--vscode-foreground, #0f172a);",
+    "  --hud-muted: var(--vscode-descriptionForeground, #64748b);",
+    "  --hud-bg: rgba(255,255,255,0.88);",
+    "  --hud-bg-hover: rgba(15,23,42,0.055);",
+    "  --hud-border: var(--vscode-widget-border, rgba(100,116,139,0.24));",
+    "  --hud-pop-bg: var(--vscode-editorHoverWidget-background, rgba(255,255,255,0.98));",
+    "  --hud-pop-border: var(--vscode-editorHoverWidget-border, rgba(148,163,184,0.28));",
+    "  --hud-pop-shadow: 0 14px 34px rgba(15,23,42,0.12), inset 0 1px 0 rgba(255,255,255,0.92);",
+    "  --hud-grid-bg: rgba(15,23,42,0.036);",
+    "  --hud-grid-border: rgba(148,163,184,0.2);",
+    "  --hud-accent: #4f46e5;",
+    "  --hud-accent-2: #0369a1;",
+    "  --hud-ok: #10b981;",
+    "}",
+    ".agy-studio-hud *, .agy-studio-hud-top *{ box-sizing: border-box; }",
+    "/* 底部交互控件区：全面去框化，对齐宿主原生底栏按钮视觉语法 */",
+    ".agy-studio-hud{",
+    "  display: inline-flex;",
+    "  align-items: center;",
+    "  gap: 2px;",
+    "  margin-left: 6px;",
+    "  margin-right: auto;",
+    "  padding: 1px 2px;",
+    "  min-height: 24px;",
+    "  max-width: 100%;",
+    "  border-radius: 8px;",
+    "  flex-shrink: 0;",
+    "  min-width: 0;",
+    "  font-size: 11.5px;",
+    "}",
+    ".agy-studio-hud-seg{",
+    "  position: relative;",
+    "  display: inline-flex;",
+    "  align-items: center;",
+    "  gap: 5px;",
+    "  height: 24px;",
+    "  padding: 0 7px;",
+    "  min-width: 0;",
+    "  border-radius: 7px;",
+    "  cursor: default;",
+    "  outline: none;",
+    "  white-space: nowrap;",
+    "  transition: background-color 0.14s ease, color 0.14s ease;",
+    "}",
+    ".agy-studio-hud-seg:hover, .agy-studio-hud-seg:focus-visible{ background: var(--hud-bg-hover); }",
+    ".agy-studio-hud-ring-svg{ display: block; width: 13px; height: 13px; transform: rotate(-90deg); flex-shrink: 0; }",
+    ".agy-studio-hud-ring-track{ fill: none; stroke: rgba(148,163,184,0.28); stroke-width: 2.1; }",
+    ".agy-studio-hud-ring-fill{ fill: none; stroke: var(--hud-ok); stroke-width: 2.1; stroke-linecap: round; transition: stroke-dashoffset 0.25s cubic-bezier(0.16, 1, 0.3, 1), stroke 0.2s ease; }",
+    ".agy-studio-hud-pct{ font-weight: 600; color: var(--hud-fg); }",
+    ".agy-studio-hud-cap-sep{ font-size: 10.5px; color: var(--hud-border); }",
+    ".agy-studio-hud-cap{ font-size: 10.5px; font-weight: 500; color: var(--hud-muted); }",
+    ".agy-studio-hud-cap-sep.is-hidden, .agy-studio-hud-cap.is-hidden{ display: none; }",
+    ".agy-studio-hud-btn{",
+    "  position: relative;",
+    "  display: inline-flex;",
+    "  align-items: center;",
+    "  gap: 4px;",
+    "  height: 24px;",
+    "  padding: 0 7px;",
+    "  margin: 0;",
+    "  border: none;",
+    "  border-radius: 7px;",
+    "  background: transparent;",
+    "  color: var(--hud-fg);",
+    "  font: inherit;",
+    "  font-weight: 500;",
+    "  cursor: pointer;",
+    "  flex-shrink: 0;",
+    "  white-space: nowrap;",
+    "  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.15s ease;",
+    "}",
+    ".agy-studio-hud-btn:hover:not(:disabled){ background: var(--hud-bg-hover); }",
+    ".agy-studio-hud-btn:active:not(:disabled){ transform: scale(0.96); }",
+    ".agy-studio-hud-btn:disabled{ opacity: 0.65; cursor: wait; }",
+    ".agy-studio-hud-btn.is-loading .agy-studio-hud-spark{ animation: agyStudioSpin 1s linear infinite; }",
+    ".agy-studio-hud-btn.is-success{ color: var(--hud-ok); }",
+    ".agy-studio-hud-btn.is-success .agy-studio-hud-spark{ color: var(--hud-ok); }",
+    ".agy-studio-hud-btn.is-error{ color: var(--hud-danger); }",
+    ".agy-studio-hud-spark{ display: inline-flex; align-items: center; justify-content: center; font-size: 11px; line-height: 1; color: var(--hud-accent); }",
+    ".agy-studio-hud-fold-btn{",
+    "  position: relative;",
+    "  display: inline-flex;",
+    "  align-items: center;",
+    "  justify-content: center;",
+    "  gap: 4px;",
+    "  height: 24px;",
+    "  min-width: 24px;",
+    "  padding: 0 6px;",
+    "  margin: 0;",
+    "  border: none;",
+    "  border-radius: 7px;",
+    "  background: transparent;",
+    "  color: var(--hud-muted);",
+    "  font: inherit;",
+    "  cursor: pointer;",
+    "  flex-shrink: 0;",
+    "  outline: none;",
+    "  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s ease;",
+    "}",
+    ".agy-studio-hud-fold-btn:hover, .agy-studio-hud-fold-btn:focus-visible{ background: var(--hud-bg-hover); color: var(--hud-fg); }",
+    ".agy-studio-hud-fold-btn:active{ transform: scale(0.95); }",
+    ".agy-studio-hud-fold-chevron{ display: block; transition: transform 0.2s cubic-bezier(0.34, 1.38, 0.64, 1); }",
+    ".agy-studio-hud-fold-btn.is-expanded .agy-studio-hud-fold-chevron{ transform: rotate(180deg); color: var(--hud-fg); }",
+    ".agy-studio-hud-fold-dot{ display: none; width: 6px; height: 6px; border-radius: 9999px; background: var(--hud-ok); flex-shrink: 0; }",
+    ".agy-studio-hud.is-collapsed .agy-studio-hud-fold-dot, .agy-studio-hud.is-streaming .agy-studio-hud-fold-dot{ display: inline-block; }",
+    ".agy-studio-hud.is-empty .agy-studio-hud-fold-dot{ background: var(--hud-muted); opacity: 0.7; }",
+    ".agy-studio-hud-fold-btn.is-live .agy-studio-hud-fold-dot{ background: var(--hud-accent); box-shadow: 0 0 0 3px rgba(99,102,241,0.2); animation: agyStudioPulse 1.4s ease-in-out infinite; }",
+    ".agy-studio-hud-fold-btn.is-warn .agy-studio-hud-fold-dot{ background: var(--hud-warn); }",
+    ".agy-studio-hud-fold-btn.is-danger .agy-studio-hud-fold-dot{ background: var(--hud-danger); }",
+    "/* 顶部外槽原生顶眉：借用宿主外框底槽作为唯一容器，零额外描边/阴影，支持 grid 轨道无跳变折叠 */",
+    ".agy-studio-hud-top{",
+    "  display: grid;",
+    "  grid-template-rows: 1fr;",
+    "  width: 100%;",
+    "  margin: 0;",
+    "  padding: 2px 6px 5px 8px;",
+    "  opacity: 1;",
+    "  transform: translateY(0);",
+    "  transition: grid-template-rows 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease, padding 0.22s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);",
+    "  z-index: 19;",
+    "}",
+    ".agy-studio-hud-top.is-collapsed{",
+    "  grid-template-rows: 0fr;",
+    "  padding-top: 0;",
+    "  padding-bottom: 0;",
+    "  opacity: 0;",
+    "  transform: translateY(-4px);",
+    "  pointer-events: none;",
+    "}",
+    ".agy-studio-hud-top-inner{",
+    "  min-height: 0;",
+    "  overflow: visible;",
+    "  display: flex;",
+    "  align-items: center;",
+    "  justify-content: space-between;",
+    "  flex-wrap: wrap;",
+    "  gap: 4px 10px;",
+    "}",
+    ".agy-studio-hud-top.is-collapsed .agy-studio-hud-top-inner{ overflow: hidden; }",
+    ".agy-studio-hud-top.is-empty .agy-studio-hud-top-inner{ opacity: 0.82; }",
+    ".agy-studio-hud-top-left{ display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; flex: 1 1 auto; }",
+    ".agy-studio-hud-top-right{ display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-left: auto; min-width: 0; }",
+    ".agy-studio-hud-top-trigger{ position: relative; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; padding: 2px 5px; margin: -2px -5px; border-radius: 6px; cursor: default; outline: none; transition: background-color 0.14s ease; min-width: 0; }",
+    ".agy-studio-hud-top-trigger:hover, .agy-studio-hud-top-trigger:focus-visible{ background: var(--hud-bg-hover); }",
+    ".agy-studio-hud-src-chip{ display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 500; color: var(--hud-muted); white-space: nowrap; flex-shrink: 0; }",
+    ".agy-studio-hud-src-chip.is-live{ color: var(--hud-accent); font-weight: 600; }",
+    ".agy-studio-hud-src-chip.is-warn{ color: var(--hud-warn); font-weight: 600; }",
+    ".agy-studio-hud-src-chip.is-danger{ color: var(--hud-danger); font-weight: 600; }",
+    ".agy-studio-hud-live-dot{ display: inline-block; width: 6px; height: 6px; border-radius: 9999px; background: var(--hud-ok); flex-shrink: 0; transition: background-color 0.2s ease, box-shadow 0.2s ease; }",
+    ".agy-studio-hud-top.is-empty .agy-studio-hud-live-dot{ background: var(--hud-muted); opacity: 0.65; }",
+    ".agy-studio-hud-src-chip.is-live .agy-studio-hud-live-dot{ background: var(--hud-accent); box-shadow: 0 0 0 3px rgba(99,102,241,0.2); animation: agyStudioPulse 1.4s ease-in-out infinite; }",
+    ".agy-studio-hud-src-chip.is-warn .agy-studio-hud-live-dot{ background: var(--hud-warn); }",
+    ".agy-studio-hud-src-chip.is-danger .agy-studio-hud-live-dot{ background: var(--hud-danger); }",
+    ".agy-studio-hud-hair{ width: 1px; height: 10px; background: var(--hud-border); flex-shrink: 0; }",
+    ".agy-studio-hud-hair.is-hidden{ display: none; }",
+    ".agy-studio-hud-kv{ display: inline-flex; align-items: baseline; gap: 3px; white-space: nowrap; min-width: 0; }",
+    ".agy-studio-hud-k{ font-size: 10px; color: var(--hud-muted); font-weight: 400; }",
+    ".agy-studio-hud-v{ font-size: 11px; color: var(--hud-fg); font-weight: 600; }",
+    ".agy-studio-hud-v.is-muted{ color: var(--hud-muted); font-weight: 500; }",
+    ".agy-studio-hud-v.is-live{ color: var(--hud-accent); }",
+    ".agy-studio-hud-quota-pill{ font-size: 10.5px; font-weight: 600; color: var(--hud-accent-2); white-space: nowrap; }",
+    ".agy-studio-hud-quota-pill.is-hidden{ display: none; }",
+    ".agy-studio-hud-top-fold{ display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 18px; padding: 0; border: none; border-radius: 5px; background: transparent; color: var(--hud-muted); cursor: pointer; flex-shrink: 0; transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s ease; }",
+    ".agy-studio-hud-top-fold:hover, .agy-studio-hud-top-fold:focus-visible{ background: var(--hud-bg-hover); color: var(--hud-fg); outline: none; }",
+    ".agy-studio-hud-top-fold:active{ transform: scale(0.92); }",
+    ".agy-studio-hud-popover{",
+    "  position: absolute;",
+    "  bottom: calc(100% + 9px);",
+    "  left: 0;",
+    "  width: 274px;",
+    "  max-width: calc(100vw - 24px);",
+    "  padding: 11px 12px;",
+    "  border-radius: 12px;",
+    "  background: var(--hud-pop-bg);",
+    "  border: 1px solid var(--hud-pop-border);",
+    "  box-shadow: var(--hud-pop-shadow);",
+    "  backdrop-filter: blur(16px) saturate(160%);",
+    "  -webkit-backdrop-filter: blur(16px) saturate(160%);",
+    "  color: var(--hud-fg);",
+    "  opacity: 0;",
+    "  visibility: hidden;",
+    "  transform: translateY(6px) scale(0.985);",
+    "  transform-origin: bottom left;",
+    "  transition: opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1), transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.18s ease;",
+    "  pointer-events: none;",
+    "  z-index: 99999;",
+    "  white-space: normal;",
+    "  text-align: left;",
+    "  contain: layout style;",
+    "}",
+    ".agy-studio-hud-popover.align-right{ left: auto; right: 0; transform-origin: bottom right; }",
+    ".agy-studio-hud-popover::after{ content: ''; position: absolute; left: 0; right: 0; bottom: -11px; height: 11px; }",
+    ".agy-studio-hud-seg:hover .agy-studio-hud-popover, .agy-studio-hud-seg:focus-within .agy-studio-hud-popover,",
+    ".agy-studio-hud-top-trigger:hover .agy-studio-hud-popover, .agy-studio-hud-top-trigger:focus-within .agy-studio-hud-popover,",
+    ".agy-studio-hud.is-collapsed .agy-studio-hud-fold-btn:hover .agy-studio-hud-fold-pop, .agy-studio-hud.is-collapsed .agy-studio-hud-fold-btn:focus-within .agy-studio-hud-fold-pop{",
+    "  opacity: 1; visibility: visible; transform: translateY(0) scale(1); pointer-events: auto;",
+    "}",
+    ".agy-studio-hud-pop-head{ display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px; font-weight: 600; font-size: 11.5px; letter-spacing: -0.01em; }",
+    ".agy-studio-hud-pop-badges{ display: inline-flex; align-items: center; gap: 4px; min-width: 0; }",
+    ".agy-studio-hud-pop-badge{ font-size: 10px; font-weight: 500; color: var(--hud-muted); max-width: 116px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+    ".agy-studio-hud-pop-src{ font-size: 9.5px; font-weight: 600; padding: 1.5px 6px; border-radius: 9999px; background: var(--hud-grid-bg); border: 1px solid var(--hud-grid-border); color: var(--hud-fg); white-space: nowrap; flex-shrink: 0; }",
+    ".agy-studio-hud-pop-src.is-live, .agy-studio-hud-pop-badge.is-live{ color: var(--hud-accent); }",
+    ".agy-studio-hud-pop-src.is-warn, .agy-studio-hud-v.is-warn, .agy-studio-hud-pop-badge.is-warn{ color: var(--hud-warn); }",
+    ".agy-studio-hud-pop-src.is-danger, .agy-studio-hud-v.is-danger, .agy-studio-hud-pop-badge.is-danger{ color: var(--hud-danger); }",
+    ".agy-studio-hud-bar{ position: relative; width: 100%; height: 5px; border-radius: 9999px; background: rgba(148,163,184,0.18); overflow: hidden; margin-bottom: 8px; }",
+    ".agy-studio-hud-bar-fill{ height: 100%; width: 0%; border-radius: 9999px; background: var(--hud-ok); transition: width 0.25s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease; }",
+    ".agy-studio-hud-bar-threshold{ position: absolute; top: 0; bottom: 0; width: 1.5px; background: rgba(251,191,36,0.92); pointer-events: none; display: none; z-index: 2; }",
+    ".agy-studio-hud-grid3{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--hud-border); }",
+    ".agy-studio-hud-stat{ padding: 4px 6px; border-radius: 7px; background: var(--hud-grid-bg); border: 1px solid var(--hud-grid-border); min-width: 0; }",
+    ".agy-studio-hud-stat-label{ font-size: 9.5px; color: var(--hud-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+    ".agy-studio-hud-stat-val{ font-size: 11px; font-weight: 600; color: var(--hud-fg); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+    ".agy-studio-hud-rows{ display: flex; flex-direction: column; gap: 4.5px; }",
+    ".agy-studio-hud-row{ display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; min-width: 0; }",
+    ".agy-studio-hud-row.is-hidden{ display: none; }",
+    ".agy-studio-hud-row-left{ display: inline-flex; align-items: center; gap: 5px; color: var(--hud-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+    ".agy-studio-hud-dot{ width: 6px; height: 6px; border-radius: 9999px; flex-shrink: 0; }",
+    ".agy-studio-hud-row-val{ font-weight: 600; color: var(--hud-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; max-width: 136px; }",
+    ".agy-studio-hud-fold-row{ display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--hud-muted); padding: 2px 0; }",
+    ".agy-studio-hud-fold-row strong{ color: var(--hud-fg); font-weight: 600; }",
+    ".agy-studio-hud-toast{",
+    "  position: absolute;",
+    "  bottom: calc(100% + 9px);",
+    "  right: 0;",
+    "  max-width: 240px;",
+    "  padding: 5px 10px;",
+    "  border-radius: 8px;",
+    "  background: var(--hud-pop-bg);",
+    "  border: 1px solid var(--hud-pop-border);",
+    "  box-shadow: var(--hud-pop-shadow);",
+    "  backdrop-filter: blur(12px);",
+    "  -webkit-backdrop-filter: blur(12px);",
+    "  color: var(--hud-fg);",
+    "  font-size: 11px;",
+    "  white-space: nowrap;",
+    "  overflow: hidden;",
+    "  text-overflow: ellipsis;",
+    "  pointer-events: none;",
+    "  opacity: 0;",
+    "  transform: translateY(4px);",
+    "  transition: opacity 0.15s ease, transform 0.15s ease;",
+    "  z-index: 99999;",
+    "}",
+    ".agy-studio-hud-toast.is-visible{ opacity: 1; transform: translateY(0); }",
+    ".agy-studio-hud-top.is-narrow{ padding: 2px 5px 4px 6px; }",
+    ".agy-studio-hud-top.is-narrow .agy-studio-hud-top-inner{ gap: 3px 8px; }",
+    ".agy-studio-hud.is-narrow .agy-studio-hud-cap, .agy-studio-hud.is-narrow .agy-studio-hud-cap-sep{ display: none; }",
+    ".agy-studio-hud.is-compact{ gap: 1px; padding: 1px 0; }",
+    ".agy-studio-hud.is-compact .agy-studio-hud-pct{ display: none; }",
+    ".agy-studio-hud.is-compact .agy-studio-hud-btn-label{ display: none; }",
+    ".agy-studio-hud.is-compact .agy-studio-hud-btn, .agy-studio-hud.is-compact .agy-studio-hud-seg, .agy-studio-hud.is-compact .agy-studio-hud-fold-btn{ padding: 0 5px; }",
+    "[data-studio-hud-rel='1']{ position: relative !important; }",
+    "[data-studio-hud-marquee-active='1']{",
+    "  box-shadow: 0 0 24px -4px rgba(99,102,241,0.22), 0 0 8px -2px rgba(56,189,248,0.14) !important;",
+    "  transition: box-shadow 0.5s cubic-bezier(0.16, 1, 0.3, 1);",
+    "}",
+    ".agy-studio-hud-marquee{",
+    "  --marquee-primary: #818cf8;",
+    "  --marquee-tail: #38bdf8;",
+    "  position: absolute;",
+    "  inset: 0;",
+    "  z-index: 25;",
+    "  display: block;",
+    "  overflow: visible;",
+    "  pointer-events: none;",
+    "  opacity: 0;",
+    "  transition: opacity 0.5s cubic-bezier(0.16, 1, 0.3, 1);",
+    "  filter: drop-shadow(0 0 2px rgba(129,140,248,0.68)) drop-shadow(0 0 6px rgba(56,189,248,0.28));",
+    "}",
+    ".agy-studio-hud-marquee[data-theme='light']{",
+    "  --marquee-primary: #4f46e5;",
+    "  --marquee-tail: #0ea5e9;",
+    "  filter: drop-shadow(0 0 2px rgba(79,70,229,0.52)) drop-shadow(0 0 5px rgba(14,165,233,0.22));",
+    "}",
+    ".agy-studio-hud-marquee.is-active{ opacity: 1; }",
+    ".agy-studio-hud-marquee:not(.is-active) .agy-studio-marquee-slice,",
+    ".agy-studio-hud-marquee:not(.is-active) .agy-studio-marquee-head-core,",
+    ".agy-studio-hud-marquee:not(.is-active) .agy-studio-marquee-head-glow{ animation: none !important; }",
+    ".agy-studio-marquee-slice{",
+    "  stroke-dashoffset: var(--marquee-start);",
+    "  animation: agyStudioMarqueeOrbit var(--marquee-cycle, 5000ms) linear infinite;",
+    "}",
+    ".agy-studio-marquee-head-core{",
+    "  animation: agyStudioMarqueeOrbit var(--marquee-cycle, 5000ms) linear infinite, agyStudioHeadSpark 2s ease-in-out infinite alternate;",
+    "}",
+    ".agy-studio-marquee-head-glow{",
+    "  animation: agyStudioMarqueeOrbit var(--marquee-cycle, 5000ms) linear infinite, agyStudioHeadCorona 2s ease-in-out infinite alternate;",
+    "}",
+    "@keyframes agyStudioSpin{ from{ transform: rotate(0deg); } to{ transform: rotate(360deg); } }",
+    "@keyframes agyStudioMarqueeOrbit{ to{ stroke-dashoffset: calc(var(--marquee-start) - var(--marquee-perimeter)); } }",
+    "@keyframes agyStudioHeadSpark{ 0%{ opacity: 0.92; } 100%{ opacity: 1; } }",
+    "@keyframes agyStudioHeadCorona{ 0%{ opacity: 0.55; } 100%{ opacity: 0.9; } }",
+    "@keyframes agyStudioPulse{ 0%, 100%{ opacity: 0.45; transform: scale(0.92); } 50%{ opacity: 1; transform: scale(1.1); } }",
+    "@media (prefers-reduced-motion: reduce){",
+    "  .agy-studio-hud, .agy-studio-hud *, .agy-studio-hud::before,",
+    "  .agy-studio-hud-top, .agy-studio-hud-top *, .agy-studio-hud-marquee{ transition: none !important; animation: none !important; }",
+    "  .agy-studio-hud-marquee{ display: none !important; }",
+    "  [data-studio-hud-marquee-active='1']{ outline: 1.5px solid #6366f1; outline-offset: -1.5px; }",
+    "}"
+  ].join("\n");
+
+  function ensureStyles() {
+    if (document.getElementById(STYLE_ID)) {
+      return;
+    }
+    try {
+      var styleEl = document.createElement("style");
+      styleEl.id = STYLE_ID;
+      styleEl.textContent = CSS_TEXT;
+      (document.head || document.documentElement).appendChild(styleEl);
+      return;
+    } catch (_) {
+      // 若页面开启了极端严格 CSP 拦截 style.textContent，回退使用 Constructable Stylesheets
+    }
+    try {
+      if (typeof CSSStyleSheet === "function" && Array.isArray(document.adoptedStyleSheets)) {
+        var sheet = new CSSStyleSheet();
+        sheet.replaceSync(CSS_TEXT);
+        document.adoptedStyleSheets = document.adoptedStyleSheets.concat([sheet]);
+        state.styleSheet = sheet;
+      }
+    } catch (_) {
+      // 忽略样式回退错误
+    }
+  }
+
+  function removeStyles() {
+    var existing = document.getElementById(STYLE_ID);
+    if (existing && existing.parentNode) {
+      existing.parentNode.removeChild(existing);
+    }
+    if (state.styleSheet && Array.isArray(document.adoptedStyleSheets)) {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(function (s) {
+        return s !== state.styleSheet;
+      });
+      state.styleSheet = null;
+    }
+  }
+
+  function detectTheme() {
+    try {
+      var root = document.documentElement;
+      var body = document.body;
+      var cls = ((root && root.className) || "") + " " + ((body && body.className) || "");
+      if (/vscode-light|theme-light|\blight\b/i.test(cls) && !/dark/i.test(cls)) {
+        return "light";
+      }
+      if (/vscode-dark|vscode-high-contrast|theme-dark|\bdark\b/i.test(cls)) {
+        return "dark";
+      }
+      var target = body || root;
+      if (target && typeof window.getComputedStyle === "function") {
+        var bg = window.getComputedStyle(target).backgroundColor || "";
+        var m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+        if (m) {
+          var r = Number(m[1]);
+          var g = Number(m[2]);
+          var b = Number(m[3]);
+          var luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+          if (luminance > 0.6) {
+            return "light";
+          }
+          if (luminance > 0) {
+            return "dark";
+          }
+        }
+      }
+      if (typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: light)").matches) {
+        return "light";
+      }
+    } catch (_) {
+      // 忽略主题探测异常
+    }
+    return "dark";
+  }
+
+  function pick(obj) {
+    if (!obj || typeof obj !== "object") {
+      return undefined;
+    }
+    for (var i = 1; i < arguments.length; i++) {
+      var k = arguments[i];
+      if (Object.prototype.hasOwnProperty.call(obj, k) && obj[k] !== undefined && obj[k] !== null) {
+        return obj[k];
+      }
+    }
+    return undefined;
+  }
+
+  function numVal(v, fallback) {
+    var n = Number(v);
+    return Number.isFinite(n) ? n : fallback;
+  }
+
+  function formatTokens(n) {
+    var v = Math.max(0, numVal(n, 0));
+    if (v >= 1000000) {
+      return (v / 1000000).toFixed(v >= 10000000 ? 1 : 2).replace(/\.0+$/, "") + "M";
+    }
+    if (v >= 1000) {
+      return (v / 1000).toFixed(v >= 100000 ? 0 : 1).replace(/\.0$/, "") + "K";
+    }
+    return String(Math.round(v));
+  }
+
+  function formatCost(usd) {
+    var v = Math.max(0, numVal(usd, 0));
+    if (v === 0) {
+      return "$0.00";
+    }
+    if (v >= 0.01) {
+      return "$" + v.toFixed(3).replace(/0$/, "");
+    }
+    return "$" + v.toFixed(4);
+  }
+
+  function formatDurationMs(ms) {
+    var v = Math.max(0, numVal(ms, 0));
+    if (v <= 0) {
+      return "-";
+    }
+    if (v >= 60000) {
+      var mins = Math.floor(v / 60000);
+      var secs = Math.round((v % 60000) / 1000);
+      return mins + "m " + secs + "s";
+    }
+    if (v >= 1000) {
+      return (v / 1000).toFixed(2) + " s";
+    }
+    return Math.round(v) + " ms";
+  }
+
+  function formatCompactLatency(ms) {
+    var v = Math.max(0, numVal(ms, 0));
+    if (v <= 0) {
+      return "--";
+    }
+    if (v >= 60000) {
+      return (v / 60000).toFixed(1) + "m";
+    }
+    if (v >= 1000) {
+      return (v / 1000).toFixed(2) + "s";
+    }
+    return Math.round(v) + "ms";
+  }
+
+  function setTextIfChanged(node, text) {
+    if (!node) {
+      return;
+    }
+    var next = text === undefined || text === null ? "" : String(text);
+    if (node.textContent !== next) {
+      node.textContent = next;
+    }
+  }
+
+  function setClassFlag(node, className, active) {
+    if (!node || !node.classList) {
+      return;
+    }
+    if (active) {
+      node.classList.add(className);
+    } else {
+      node.classList.remove(className);
+    }
+  }
+
+  function isPlaceholderConvId(raw) {
+    if (!raw || typeof raw !== "string") {
+      return false;
+    }
+    var lower = raw.trim().toLowerCase();
+    return lower === "" ||
+      lower === "conversation" ||
+      lower === "new" ||
+      lower === "new-chat" ||
+      lower === "new_chat" ||
+      lower === "default" ||
+      lower === "placeholder" ||
+      lower === "null" ||
+      lower === "undefined";
+  }
+
+  function sanitizeConvId(raw) {
+    if (typeof raw !== "string") {
+      return "";
+    }
+    var v = raw.trim();
+    if (!v || isPlaceholderConvId(v)) {
+      return "";
+    }
+    if (v.length > 128 || v.indexOf("..") >= 0 || !/^[A-Za-z0-9._:-]+$/.test(v)) {
+      return "";
+    }
+    return v;
+  }
+
+  function extractIdFromPropsObj(props) {
+    if (!props || typeof props !== "object") {
+      return "";
+    }
+    var direct = sanitizeConvId(
+      props.cascadeId ||
+      props.conversationId ||
+      props.sessionId ||
+      props["data-cascade-id"] ||
+      props["data-conversation-id"] ||
+      ""
+    );
+    if (direct) {
+      return direct;
+    }
+    if (props.cascade && typeof props.cascade === "object") {
+      var fromCascade = sanitizeConvId(props.cascade.cascadeId || props.cascade.conversationId || props.cascade.id || "");
+      if (fromCascade) {
+        return fromCascade;
+      }
+    }
+    var containers = [props.cascadeContext, props.data, props.value];
+    for (var i = 0; i < containers.length; i++) {
+      var c = containers[i];
+      if (!c || typeof c !== "object") {
+        continue;
+      }
+      var fromCtx = sanitizeConvId(c.cascadeId || c.conversationId || c.sessionId || "");
+      if (fromCtx) {
+        return fromCtx;
+      }
+      if (c.cascadeContext && typeof c.cascadeContext === "object") {
+        var deepCtx = sanitizeConvId(c.cascadeContext.cascadeId || c.cascadeContext.conversationId || "");
+        if (deepCtx) {
+          return deepCtx;
+        }
+      }
+    }
+    return "";
+  }
+
+  function extractReactFiberConversationId(footer) {
+    try {
+      var card = findComposerCard(footer);
+      var input = findComposerInput(footer);
+      var anchors = [];
+      if (input) anchors.push(input);
+      if (card && card !== input) anchors.push(card);
+      if (footer && footer !== card) anchors.push(footer);
+
+      for (var a = 0; a < anchors.length; a++) {
+        var elNode = anchors[a];
+        for (var depth = 0; elNode && depth < 12; depth++) {
+          var keys = Object.keys(elNode);
+          for (var k = 0; k < keys.length; k++) {
+            var key = keys[k];
+            if (key.indexOf("__reactProps$") === 0) {
+              var foundProps = extractIdFromPropsObj(elNode[key]);
+              if (foundProps) {
+                return foundProps;
+              }
+            } else if (key.indexOf("__reactFiber$") === 0 || key.indexOf("__reactInternalInstance$") === 0) {
+              var fiber = elNode[key];
+              for (var hops = 0; fiber && hops < 24; hops++) {
+                var fromMemo = extractIdFromPropsObj(fiber.memoizedProps);
+                if (fromMemo) {
+                  return fromMemo;
+                }
+                var fromPend = extractIdFromPropsObj(fiber.pendingProps);
+                if (fromPend) {
+                  return fromPend;
+                }
+                fiber = fiber.return;
+              }
+            }
+          }
+          elNode = elNode.parentElement;
+        }
+      }
+    } catch (_) {
+      // 忽略 React 内部属性访问异常
+    }
+    return "";
+  }
+
+  function detectDOMContextWindow(footer) {
+    try {
+      var scope = footer || findComposerFooter() || document;
+      var btn = scope.querySelector('button[data-testid="model-selector-trigger"]');
+      if (!btn && scope !== document) {
+        var card = findComposerCard(scope);
+        if (card) {
+          btn = card.querySelector('button[data-testid="model-selector-trigger"]');
+        }
+      }
+      if (!btn) {
+        return "";
+      }
+      var raw = (btn.getAttribute("data-context-window") || "").trim();
+      if (/^\d+(?:\.\d+)?\s*[kKmM]$/.test(raw)) {
+        return raw;
+      }
+    } catch (_) {
+      // 忽略模型容量属性读取异常
+    }
+    return "";
+  }
+
+  function detectConversationId(footer) {
+    try {
+      var localFooter = footer || findComposerFooter();
+
+      // P1: 从当前 Composer 局部 DOM 节点沿 React Fiber / Props 向上提取真实的 cascadeId
+      var fiberConv = extractReactFiberConversationId(localFooter);
+      if (fiberConv) {
+        return fiberConv;
+      }
+
+      // P2: 严格以当前 Footer 的祖先视图查找会话属性，严禁全局抓取侧边栏或隐藏页签
+      var explicitBlankContainer = false;
+      if (localFooter && typeof localFooter.closest === "function") {
+        var container = localFooter.closest('[data-testid="conversation-view"], [data-testid="subagent-tab-conversation"], [data-testid="side-question-tab-conversation"]');
+        if (container) {
+          var rawContainerId = container.getAttribute("data-cascade-id") || container.getAttribute("data-conversation-id") || container.getAttribute("data-session-id") || "";
+          if (isPlaceholderConvId(rawContainerId)) {
+            explicitBlankContainer = rawContainerId.trim() !== "";
+          } else {
+            var cleanContainerId = sanitizeConvId(rawContainerId);
+            if (cleanContainerId) {
+              return cleanContainerId;
+            }
+          }
+        }
+        var ancestorWithId = localFooter.closest("[data-cascade-id], [data-conversation-id], [data-session-id]");
+        if (ancestorWithId) {
+          var rawAncestorId = ancestorWithId.getAttribute("data-cascade-id") || ancestorWithId.getAttribute("data-conversation-id") || ancestorWithId.getAttribute("data-session-id") || "";
+          var cleanAncestorId = sanitizeConvId(rawAncestorId);
+          if (cleanAncestorId) {
+            return cleanAncestorId;
+          }
+        }
+      }
+
+      // P3: 当前路由 URL 参数与 UUID 路径
+      var search = new URLSearchParams(window.location.search || "");
+      var keys = ["conversationId", "conversation_id", "sessionId", "session_id", "cascadeId", "id"];
+      for (var i = 0; i < keys.length; i++) {
+        var v = sanitizeConvId(search.get(keys[i]) || "");
+        if (v) {
+          return v;
+        }
+      }
+      var hash = window.location.hash || "";
+      var qIdx = hash.indexOf("?");
+      if (qIdx >= 0) {
+        var hSearch = new URLSearchParams(hash.slice(qIdx + 1));
+        for (var j = 0; j < keys.length; j++) {
+          var hv = sanitizeConvId(hSearch.get(keys[j]) || "");
+          if (hv) {
+            return hv;
+          }
+        }
+      }
+      var full = (window.location.pathname || "") + " " + hash;
+      var uuidMatch = full.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+      if (uuidMatch) {
+        var urlUuid = sanitizeConvId(uuidMatch[0]);
+        if (urlUuid) {
+          return urlUuid;
+        }
+      }
+
+      // P4: 若当前并非明确的新建空白占位符，仅当侧边栏存在唯一选中行时再兜底匹配
+      if (!explicitBlankContainer) {
+        var selectedRows = document.querySelectorAll('[data-testid="conversation-row-sidebar"][data-selected="true"][data-cascade-id]');
+        if (selectedRows && selectedRows.length === 1) {
+          var rowId = sanitizeConvId(selectedRows[0].getAttribute("data-cascade-id") || "");
+          if (rowId) {
+            return rowId;
+          }
+        }
+      }
+    } catch (_) {
+      // 忽略会话 ID 探测异常
+    }
+    return "";
+  }
+
+  function callBridge(action, extraPayload, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+      if (state.unmounted) {
+        reject(new Error("HUD 已卸载"));
+        return;
+      }
+      if (typeof window.__studioBridge !== "function") {
+        reject(new Error("Studio Bridge 未就绪"));
+        return;
+      }
+      var reqId = "hud-" + (++state.reqSeq) + "-" + Date.now();
+      var timer = setTimeout(function () {
+        if (state.pending.has(reqId)) {
+          state.pending.delete(reqId);
+          reject(new Error("请求 Studio 后端超时"));
+        }
+      }, timeoutMs || 15000);
+
+      state.pending.set(reqId, {
+        resolve: resolve,
+        reject: reject,
+        timer: timer
+      });
+
+      var body = Object.assign(
+        {
+          reqId: reqId,
+          action: action,
+          conversationId: detectConversationId()
+        },
+        extraPayload || {}
+      );
+      try {
+        window.__studioBridge(JSON.stringify(body));
+      } catch (err) {
+        clearTimeout(timer);
+        state.pending.delete(reqId);
+        reject(err);
+      }
+    });
+  }
+
+  window.__studioOnBridgeReply = function (reqId, resultJson) {
+    var entry = state.pending.get(reqId);
+    if (!entry) {
+      return;
+    }
+    clearTimeout(entry.timer);
+    state.pending.delete(reqId);
+
+    var parsed = resultJson;
+    if (typeof resultJson === "string") {
+      try {
+        parsed = resultJson ? JSON.parse(resultJson) : {};
+      } catch (err) {
+        entry.reject(new Error("解析后端响应失败: " + err.message));
+        return;
+      }
+    }
+    if (parsed && (parsed.ok === false || (typeof parsed.error === "string" && parsed.error !== ""))) {
+      entry.reject(new Error(parsed.error || "Studio 请求处理失败"));
+      return;
+    }
+    entry.resolve(parsed || {});
+  };
+
+  window.__studioOnMetricsUpdate = function (payloadJson) {
+    if (state.unmounted) {
+      return;
+    }
+    var parsed = payloadJson;
+    if (typeof payloadJson === "string") {
+      try {
+        parsed = payloadJson ? JSON.parse(payloadJson) : null;
+      } catch (_) {
+        return;
+      }
+    }
+    if (!parsed || typeof parsed !== "object") {
+      return;
+    }
+    if (parsed.request_refresh === true || parsed.requestRefresh === true) {
+      requestMetrics(true);
+      return;
+    }
+    var targetConv = sanitizeConvId(pick(parsed, "conversation_id", "conversationId") || "");
+    var currentConv = detectConversationId();
+    if (!targetConv || !currentConv || targetConv !== currentConv) {
+      return;
+    }
+    state.metrics = parsed;
+    scheduleRenderMetrics(parsed);
+  };
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) {
+      node.className = className;
+    }
+    if (text !== undefined && text !== null) {
+      node.textContent = String(text);
+    }
+    return node;
+  }
+
+  function svgEl(tag, attrs) {
+    var node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        node.setAttribute(k, String(attrs[k]));
+      });
+    }
+    return node;
+  }
+
+  function createStatBlock(labelText) {
+    var box = el("div", "agy-studio-hud-stat");
+    var label = el("div", "agy-studio-hud-stat-label", labelText);
+    var val = el("div", "agy-studio-hud-stat-val", "-");
+    box.appendChild(label);
+    box.appendChild(val);
+    return { box: box, val: val };
+  }
+
+  function createRow(labelText, dotColor) {
+    var row = el("div", "agy-studio-hud-row");
+    var left = el("span", "agy-studio-hud-row-left");
+    var dot = el("span", "agy-studio-hud-dot");
+    dot.style.backgroundColor = dotColor || "#94a3b8";
+    left.appendChild(dot);
+    var label = el("span", "", labelText);
+    left.appendChild(label);
+    var val = el("span", "agy-studio-hud-row-val", "-");
+    row.appendChild(left);
+    row.appendChild(val);
+    return { row: row, dot: dot, label: label, val: val };
+  }
+
+  function setRowItem(item, visible, labelText, dotColor, valText) {
+    if (!item || !item.row) {
+      return;
+    }
+    setClassFlag(item.row, "is-hidden", !visible);
+    if (!visible) {
+      return;
+    }
+    if (item.label && labelText !== undefined) {
+      setTextIfChanged(item.label, labelText);
+    }
+    if (item.dot && dotColor && item.dot.style.backgroundColor !== dotColor) {
+      item.dot.style.backgroundColor = dotColor;
+    }
+    if (item.val && valText !== undefined) {
+      setTextIfChanged(item.val, valText);
+    }
+  }
+
+  function createKVItem(label, initialVal) {
+    var wrap = el("span", "agy-studio-hud-kv");
+    var k = el("span", "agy-studio-hud-k", label);
+    var v = el("span", "agy-studio-hud-v is-muted", initialVal || "-");
+    wrap.appendChild(k);
+    wrap.appendChild(v);
+    return { wrap: wrap, key: k, val: v };
+  }
+
+  function setKVItem(item, val, titleText, muted) {
+    if (!item || !item.val) {
+      return;
+    }
+    var text = val !== undefined && val !== null && val !== "" ? String(val) : "-";
+    setTextIfChanged(item.val, text);
+    setClassFlag(item.val, "is-muted", muted !== undefined ? Boolean(muted) : text === "-");
+    if (titleText !== undefined) {
+      item.wrap.title = titleText || "";
+    }
+  }
+
+  function createSummaryRow(labelText) {
+    var row = el("div", "agy-studio-hud-fold-row");
+    var label = el("span", "", labelText);
+    var val = el("strong", "", "-");
+    row.appendChild(label);
+    row.appendChild(val);
+    return { row: row, val: val };
+  }
+
+  function applyCollapseState(collapsed) {
+    var next = Boolean(collapsed);
+    state.topCollapsed = next;
+    if (state.topEl) {
+      setClassFlag(state.topEl, "is-collapsed", next);
+      state.topEl.setAttribute("aria-hidden", next ? "true" : "false");
+    }
+    if (state.hudEl) {
+      setClassFlag(state.hudEl, "is-collapsed", next);
+    }
+    if (state.els && state.els.foldBtn) {
+      setClassFlag(state.els.foldBtn, "is-expanded", !next);
+      state.els.foldBtn.setAttribute("aria-expanded", next ? "false" : "true");
+      state.els.foldBtn.title = next ? "展开顶部实时生成与用量信息条" : "收起顶部实时生成与用量信息条";
+    }
+  }
+
+  function toggleTopBarCollapse() {
+    var next = !state.topCollapsed;
+    writeCollapsedPref(next);
+    applyCollapseState(next);
+    syncMarqueeGeometry();
+    if (!state.unmounted) {
+      setTimeout(function () {
+        if (!state.unmounted) {
+          syncMarqueeGeometry();
+        }
+      }, 240);
+    }
+  }
+
+  function buildHUD() {
+    var hud = el("div", "agy-studio-hud");
+    hud.setAttribute(HUD_ATTR, "1");
+    hud.setAttribute("data-theme", detectTheme());
+
+    // 1. 底部原生控件：上下文占用环 + 百分比 · 已用/上限（合并于此）
+    var ctxSeg = el("div", "agy-studio-hud-seg");
+    ctxSeg.setAttribute("tabindex", "0");
+    var r = 6;
+    var circumference = 2 * Math.PI * r;
+    var ringSvg = svgEl("svg", { class: "agy-studio-hud-ring-svg", viewBox: "0 0 16 16", "aria-hidden": "true" });
+    var track = svgEl("circle", { class: "agy-studio-hud-ring-track", cx: 8, cy: 8, r: r });
+    var fill = svgEl("circle", {
+      class: "agy-studio-hud-ring-fill",
+      cx: 8,
+      cy: 8,
+      r: r,
+      "stroke-dasharray": circumference.toFixed(2),
+      "stroke-dashoffset": circumference.toFixed(2)
+    });
+    ringSvg.appendChild(track);
+    ringSvg.appendChild(fill);
+    var pctLabel = el("span", "agy-studio-hud-pct", "--%");
+    var capSep = el("span", "agy-studio-hud-cap-sep is-hidden", "·");
+    var capLabel = el("span", "agy-studio-hud-cap is-hidden", "");
+    ctxSeg.appendChild(ringSvg);
+    ctxSeg.appendChild(pctLabel);
+    ctxSeg.appendChild(capSep);
+    ctxSeg.appendChild(capLabel);
+
+    var ctxPop = el("div", "agy-studio-hud-popover");
+    var ctxHead = el("div", "agy-studio-hud-pop-head");
+    ctxHead.appendChild(el("span", "", "上下文窗口占用"));
+    var ctxBadges = el("div", "agy-studio-hud-pop-badges");
+    var ctxModelBadge = el("span", "agy-studio-hud-pop-badge", "");
+    var ctxSourceBadge = el("span", "agy-studio-hud-pop-src", "新会话");
+    ctxBadges.appendChild(ctxModelBadge);
+    ctxBadges.appendChild(ctxSourceBadge);
+    ctxHead.appendChild(ctxBadges);
+    ctxPop.appendChild(ctxHead);
+
+    var ctxBar = el("div", "agy-studio-hud-bar");
+    var ctxBarFill = el("div", "agy-studio-hud-bar-fill");
+    var ctxBarThreshold = el("div", "agy-studio-hud-bar-threshold");
+    ctxBar.appendChild(ctxBarFill);
+    ctxBar.appendChild(ctxBarThreshold);
+    ctxPop.appendChild(ctxBar);
+
+    var ctxGrid = el("div", "agy-studio-hud-grid3");
+    var usedStat = createStatBlock("已用上下文");
+    var limitStat = createStatBlock("窗口上限");
+    var remStat = createStatBlock("可用余量");
+    ctxGrid.appendChild(usedStat.box);
+    ctxGrid.appendChild(limitStat.box);
+    ctxGrid.appendChild(remStat.box);
+    ctxPop.appendChild(ctxGrid);
+
+    var ctxRows = el("div", "agy-studio-hud-rows");
+    var ctxRowItems = [
+      createRow("User", "#60a5fa"),
+      createRow("Assistant", "#a78bfa"),
+      createRow("Thinking", "#f59e0b"),
+      createRow("Tools", "#2dd4bf"),
+      createRow("Summaries", "#94a3b8"),
+      createRow("Attachments", "#fb7185")
+    ];
+    for (var i = 0; i < ctxRowItems.length; i++) {
+      ctxRowItems[i].row.classList.add("is-hidden");
+      ctxRows.appendChild(ctxRowItems[i].row);
+    }
+    ctxPop.appendChild(ctxRows);
+    ctxSeg.appendChild(ctxPop);
+
+    // 2. ✦ 增强提示词按钮（无框对齐原生语法）
+    var optBtn = el("button", "agy-studio-hud-btn");
+    optBtn.type = "button";
+    optBtn.title = "基于 Studio 后端模型一键结构化优化当前提示词";
+    var sparkIcon = el("span", "agy-studio-hud-spark", "✦");
+    var btnLabel = el("span", "agy-studio-hud-btn-label", "优化");
+    optBtn.appendChild(sparkIcon);
+    optBtn.appendChild(btnLabel);
+
+    // 3. 顶部遥测信息条折叠/展开开关（位于右侧，收放时前序控件水平位置保持静止）
+    var foldBtn = el("button", "agy-studio-hud-fold-btn");
+    foldBtn.type = "button";
+    var foldDot = el("span", "agy-studio-hud-fold-dot");
+    var foldChevron = svgEl("svg", {
+      class: "agy-studio-hud-fold-chevron",
+      width: 12,
+      height: 12,
+      viewBox: "0 0 16 16",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": 1.7,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true"
+    });
+    foldChevron.appendChild(svgEl("path", { d: "M4 6l4 4 4-4" }));
+    foldBtn.appendChild(foldDot);
+    foldBtn.appendChild(foldChevron);
+
+    var foldPop = el("div", "agy-studio-hud-popover agy-studio-hud-fold-pop");
+    var foldPopHead = el("div", "agy-studio-hud-pop-head");
+    foldPopHead.appendChild(el("span", "", "实时生成与用量摘要"));
+    var foldPopSub = el("span", "agy-studio-hud-pop-badge", "已折叠 · 点击展开顶栏");
+    foldPopHead.appendChild(foldPopSub);
+    foldPop.appendChild(foldPopHead);
+    var foldSumIO = createSummaryRow("输入 / 输出");
+    var foldSumCache = createSummaryRow("缓存命中");
+    var foldSumLatency = createSummaryRow("TTFT / 耗时 / 速率");
+    var foldSumUsage = createSummaryRow("会话累计 / 费用");
+    foldPop.appendChild(foldSumIO.row);
+    foldPop.appendChild(foldSumCache.row);
+    foldPop.appendChild(foldSumLatency.row);
+    foldPop.appendChild(foldSumUsage.row);
+    foldBtn.appendChild(foldPop);
+
+    var toast = el("div", "agy-studio-hud-toast");
+
+    hud.appendChild(ctxSeg);
+    hud.appendChild(optBtn);
+    hud.appendChild(foldBtn);
+    hud.appendChild(toast);
+
+    // 悬停或键盘聚焦时自适应左右对齐，防止窄侧边栏浮层溢出屏幕
+    var alignCtx = function () { adjustPopoverAlign(ctxSeg, ctxPop); };
+    var alignFold = function () { adjustPopoverAlign(foldBtn, foldPop); };
+    ctxSeg.addEventListener("mouseenter", alignCtx);
+    ctxSeg.addEventListener("focusin", alignCtx);
+    foldBtn.addEventListener("mouseenter", alignFold);
+    foldBtn.addEventListener("focusin", alignFold);
+    foldBtn.addEventListener("click", function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      toggleTopBarCollapse();
+    });
+    optBtn.addEventListener("click", function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      handleOptimizeClick();
+    });
+
+    state.els = Object.assign(state.els || {}, {
+      hud: hud,
+      circumference: circumference,
+      ringFill: fill,
+      pctLabel: pctLabel,
+      capSep: capSep,
+      capLabel: capLabel,
+      ctxModelBadge: ctxModelBadge,
+      ctxSourceBadge: ctxSourceBadge,
+      ctxBarFill: ctxBarFill,
+      ctxBarThreshold: ctxBarThreshold,
+      usedStat: usedStat.val,
+      limitStat: limitStat.val,
+      remStat: remStat.val,
+      ctxRowItems: ctxRowItems,
+      optBtn: optBtn,
+      sparkIcon: sparkIcon,
+      btnLabel: btnLabel,
+      foldBtn: foldBtn,
+      foldSumIO: foldSumIO.val,
+      foldSumCache: foldSumCache.val,
+      foldSumLatency: foldSumLatency.val,
+      foldSumUsage: foldSumUsage.val,
+      toast: toast
+    });
+    state.hudEl = hud;
+    return hud;
+  }
+
+  function buildTopBar() {
+    var top = el("div", "agy-studio-hud-top is-empty");
+    top.setAttribute(HUD_TOP_ATTR, "1");
+    top.setAttribute("data-theme", detectTheme());
+
+    var topInner = el("div", "agy-studio-hud-top-inner");
+    var topLeft = el("div", "agy-studio-hud-top-left");
+    var topTrigger = el("div", "agy-studio-hud-top-trigger");
+    topTrigger.setAttribute("tabindex", "0");
+
+    var topSourceChip = el("span", "agy-studio-hud-src-chip");
+    var liveDot = el("span", "agy-studio-hud-live-dot");
+    var topSourceText = el("span", "", "新会话");
+    topSourceChip.appendChild(liveDot);
+    topSourceChip.appendChild(topSourceText);
+
+    var inKV = createKVItem("输入", "-");
+    var outKV = createKVItem("输出", "-");
+    var cacheKV = createKVItem("缓存", "-");
+    var ttftKV = createKVItem("TTFT", "-");
+    var durKV = createKVItem("耗时", "-");
+    var tpsKV = createKVItem("速率", "-");
+
+    topTrigger.appendChild(topSourceChip);
+    topTrigger.appendChild(el("span", "agy-studio-hud-hair"));
+    topTrigger.appendChild(inKV.wrap);
+    topTrigger.appendChild(outKV.wrap);
+    topTrigger.appendChild(cacheKV.wrap);
+    topTrigger.appendChild(el("span", "agy-studio-hud-hair"));
+    topTrigger.appendChild(ttftKV.wrap);
+    topTrigger.appendChild(durKV.wrap);
+    topTrigger.appendChild(tpsKV.wrap);
+
+    var perfPop = el("div", "agy-studio-hud-popover");
+    var perfHead = el("div", "agy-studio-hud-pop-head");
+    perfHead.appendChild(el("span", "", "实时生成与用量详情"));
+    var perfScopeBadge = el("span", "agy-studio-hud-pop-badge", "新会话");
+    perfHead.appendChild(perfScopeBadge);
+    perfPop.appendChild(perfHead);
+
+    var perfGrid = el("div", "agy-studio-hud-grid3");
+    var inStat = createStatBlock("输入 Token");
+    var outStat = createStatBlock("输出 Token");
+    var cacheStat = createStatBlock("缓存命中");
+    perfGrid.appendChild(inStat.box);
+    perfGrid.appendChild(outStat.box);
+    perfGrid.appendChild(cacheStat.box);
+    perfPop.appendChild(perfGrid);
+
+    var perfRows = el("div", "agy-studio-hud-rows");
+    var ttftRow = createRow("首字延迟 (TTFT)", "#38bdf8");
+    var durRow = createRow("总耗时", "#818cf8");
+    var tpsRow = createRow("输出速率 (TPS)", "#34d399");
+    var cacheDetailRow = createRow("缓存明细", "#2dd4bf");
+    var reasoningRow = createRow("思考输出", "#f59e0b");
+    var sessionUsageRow = createRow("会话总用量", "#38bdf8");
+    var costRow = createRow("本轮参考费用", "#fbbf24");
+    var sessionCostRow = createRow("累计参考费用", "#f472b6");
+    cacheDetailRow.row.classList.add("is-hidden");
+    reasoningRow.row.classList.add("is-hidden");
+    perfRows.appendChild(ttftRow.row);
+    perfRows.appendChild(durRow.row);
+    perfRows.appendChild(tpsRow.row);
+    perfRows.appendChild(cacheDetailRow.row);
+    perfRows.appendChild(reasoningRow.row);
+    perfRows.appendChild(sessionUsageRow.row);
+    perfRows.appendChild(costRow.row);
+    perfRows.appendChild(sessionCostRow.row);
+    perfPop.appendChild(perfRows);
+    topTrigger.appendChild(perfPop);
+    topLeft.appendChild(topTrigger);
+
+    var topRight = el("div", "agy-studio-hud-top-right");
+    var usageKV = createKVItem("用量", "-");
+    var costKV = createKVItem("费用", "-");
+    var quotaHair = el("span", "agy-studio-hud-hair is-hidden");
+    var quotaPill = el("span", "agy-studio-hud-quota-pill is-hidden", "");
+    var topFoldBtn = el("button", "agy-studio-hud-top-fold");
+    topFoldBtn.type = "button";
+    topFoldBtn.title = "收起顶部实时信息条";
+    var topFoldSvg = svgEl("svg", {
+      width: 12,
+      height: 12,
+      viewBox: "0 0 16 16",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": 1.7,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true"
+    });
+    topFoldSvg.appendChild(svgEl("path", { d: "M4 10l4-4 4 4" }));
+    topFoldBtn.appendChild(topFoldSvg);
+
+    topRight.appendChild(usageKV.wrap);
+    topRight.appendChild(costKV.wrap);
+    topRight.appendChild(quotaHair);
+    topRight.appendChild(quotaPill);
+    topRight.appendChild(topFoldBtn);
+
+    topInner.appendChild(topLeft);
+    topInner.appendChild(topRight);
+    top.appendChild(topInner);
+
+    var alignPerf = function () { adjustPopoverAlign(topTrigger, perfPop); };
+    topTrigger.addEventListener("mouseenter", alignPerf);
+    topTrigger.addEventListener("focusin", alignPerf);
+    topFoldBtn.addEventListener("click", function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      toggleTopBarCollapse();
+    });
+
+    state.els = Object.assign(state.els || {}, {
+      top: top,
+      topSourceChip: topSourceChip,
+      topSourceText: topSourceText,
+      inKV: inKV,
+      outKV: outKV,
+      cacheKV: cacheKV,
+      ttftKV: ttftKV,
+      durKV: durKV,
+      tpsKV: tpsKV,
+      usageKV: usageKV,
+      costKV: costKV,
+      quotaHair: quotaHair,
+      quotaPill: quotaPill,
+      perfScopeBadge: perfScopeBadge,
+      inStat: inStat.val,
+      outStat: outStat.val,
+      cacheStat: cacheStat.val,
+      ttftRow: ttftRow.val,
+      durRow: durRow.val,
+      tpsRow: tpsRow.val,
+      cacheDetailRow: cacheDetailRow,
+      reasoningRow: reasoningRow,
+      sessionUsageRow: sessionUsageRow.val,
+      costRow: costRow.val,
+      sessionCostRow: sessionCostRow.val
+    });
+    state.topEl = top;
+    return top;
+  }
+
+  function adjustPopoverAlign(triggerEl, popEl) {
+    try {
+      var rect = triggerEl.getBoundingClientRect();
+      var vw = window.innerWidth || document.documentElement.clientWidth || 800;
+      if (rect.left + 280 > vw) {
+        popEl.classList.add("align-right");
+      } else {
+        popEl.classList.remove("align-right");
+      }
+    } catch (_) {
+      // 忽略布局测量异常
+    }
+  }
+
+  function showToast(msg, durationMs) {
+    if (!state.els || !state.els.toast) {
+      return;
+    }
+    var t = state.els.toast;
+    t.textContent = msg;
+    t.classList.add("is-visible");
+    if (state.statusTimer) {
+      clearTimeout(state.statusTimer);
+    }
+    state.statusTimer = setTimeout(function () {
+      if (state.els && state.els.toast) {
+        state.els.toast.classList.remove("is-visible");
+      }
+    }, durationMs || 2600);
+  }
+
+  function resetHUDToEmpty(convId) {
+    state.pendingRenderData = null;
+    if (state.rafId) {
+      if (!state.rafFallback && typeof window.cancelAnimationFrame === "function") {
+        window.cancelAnimationFrame(state.rafId);
+      } else {
+        clearTimeout(state.rafId);
+      }
+      state.rafId = 0;
+    }
+    renderMetrics({
+      conversation_id: convId || "",
+      source_kind: "empty",
+      source_label: convId ? "同步中" : "新会话",
+      context: null,
+      performance: null
+    });
+  }
+
+  function scheduleRenderMetrics(data) {
+    if (state.unmounted || !state.els || !data) {
+      return;
+    }
+    state.pendingRenderData = data;
+    if (state.rafId) {
+      return;
+    }
+    var flush = function () {
+      state.rafId = 0;
+      state.rafFallback = false;
+      if (state.unmounted || !state.pendingRenderData) {
+        return;
+      }
+      var next = state.pendingRenderData;
+      state.pendingRenderData = null;
+      renderMetrics(next);
+    };
+    if (typeof window.requestAnimationFrame === "function") {
+      state.rafFallback = false;
+      state.rafId = window.requestAnimationFrame(flush);
+    } else {
+      state.rafFallback = true;
+      state.rafId = setTimeout(flush, 16);
+    }
+  }
+
+  function applyAlertStyle(node, status) {
+    if (!node || !node.classList) {
+      return;
+    }
+    node.classList.remove("is-live", "is-warn", "is-danger");
+    if (status === "streaming") {
+      node.classList.add("is-live");
+    } else if (status === "rate_limited" || status === "error") {
+      node.classList.add("is-danger");
+    } else if (status === "retrying") {
+      node.classList.add("is-warn");
+    }
+  }
+
+  function renderMetrics(data) {
+    if (!state.els || !data) {
+      return;
+    }
+    var e = state.els;
+    var ctxData = pick(data, "context", "breakdown");
+    var perfData = pick(data, "performance", "metrics");
+    var rootSrcKind = pick(data, "source_kind", "sourceKind") || "";
+    var rootSrcLabel = pick(data, "source_label", "sourceLabel") || "";
+
+    // 1. 渲染底部上下文窗口环与比例摘要（已用/上限合并于底部圆环旁）
+    var hasCtx = Boolean(ctxData && typeof ctxData === "object" && rootSrcKind !== "empty");
+    if (!hasCtx) {
+      e.ringFill.style.strokeDashoffset = e.circumference.toFixed(2);
+      e.ringFill.style.stroke = "var(--hud-ok)";
+      setTextIfChanged(e.pctLabel, "--%");
+      setTextIfChanged(e.capLabel, "");
+      setClassFlag(e.capSep, "is-hidden", true);
+      setClassFlag(e.capLabel, "is-hidden", true);
+      e.ctxBarFill.style.width = "0%";
+      e.ctxBarFill.style.backgroundColor = "var(--hud-ok)";
+      e.ctxBarThreshold.style.display = "none";
+      setTextIfChanged(e.ctxModelBadge, "");
+      setTextIfChanged(e.ctxSourceBadge, rootSrcLabel || "新会话");
+      applyAlertStyle(e.ctxSourceBadge, "");
+      setTextIfChanged(e.usedStat, "-");
+      setTextIfChanged(e.limitStat, "-");
+      setTextIfChanged(e.remStat, "-");
+      for (var h = 0; h < e.ctxRowItems.length; h++) {
+        setRowItem(e.ctxRowItems[h], false);
+      }
+    } else {
+      var used = numVal(pick(ctxData, "used_tokens", "usedTokens", "total_tokens", "totalTokens", "estimated_tokens", "estimatedTokens"), 0);
+      var limit = numVal(pick(ctxData, "limit_tokens", "limitTokens", "max_tokens", "maxTokens", "budget_tokens", "budgetTokens"), 0);
+      var compThreshold = numVal(pick(ctxData, "compression_threshold", "compressionThreshold"), 0);
+      var remaining = pick(ctxData, "remaining_tokens", "remainingTokens");
+      if (remaining === undefined && limit > 0) {
+        remaining = Math.max(0, limit - used);
+      }
+      var pct = pick(ctxData, "used_percent", "usedPercent", "percent");
+      if (pct === undefined) {
+        pct = limit > 0 ? (used / limit) * 100 : 0;
+      }
+      pct = Math.max(0, Math.min(100, numVal(pct, 0)));
+
+      var color = "var(--hud-ok)";
+      if (pct >= 95 || (compThreshold > 0 && used >= compThreshold)) {
+        color = pct >= 95 ? "var(--hud-danger)" : "var(--hud-warn)";
+      } else if (pct >= 80) {
+        color = "var(--hud-warn)";
+      }
+
+      var offset = e.circumference * (1 - pct / 100);
+      e.ringFill.style.strokeDashoffset = offset.toFixed(2);
+      e.ringFill.style.stroke = color;
+      setTextIfChanged(e.pctLabel, (pct >= 10 || pct === 0 ? Math.round(pct) : pct.toFixed(1)) + "%");
+
+      var ctxModel = pick(ctxData, "model_id", "modelId", "model") || "";
+      var ctxSrcLabel = pick(ctxData, "source_label", "sourceLabel") || rootSrcLabel || "已绑定";
+      var ctxSummary = limit > 0 ? formatTokens(used) + "/" + formatTokens(limit) : (used > 0 ? formatTokens(used) : "");
+      setTextIfChanged(e.capLabel, ctxSummary);
+      setClassFlag(e.capSep, "is-hidden", !ctxSummary);
+      setClassFlag(e.capLabel, "is-hidden", !ctxSummary);
+
+      e.ctxBarFill.style.width = pct.toFixed(1) + "%";
+      e.ctxBarFill.style.backgroundColor = color;
+
+      if (limit > 0 && compThreshold > 0 && compThreshold < limit) {
+        e.ctxBarThreshold.style.left = Math.min(99, Math.max(1, (compThreshold / limit) * 100)).toFixed(1) + "%";
+        e.ctxBarThreshold.style.display = "block";
+        e.ctxBarThreshold.title = "压缩阈值 " + formatTokens(compThreshold);
+      } else {
+        e.ctxBarThreshold.style.display = "none";
+      }
+
+      setTextIfChanged(e.ctxModelBadge, ctxModel);
+      e.ctxModelBadge.title = ctxModel;
+      setTextIfChanged(e.ctxSourceBadge, ctxSrcLabel);
+      applyAlertStyle(e.ctxSourceBadge, ctxSrcLabel === "生成中" ? "streaming" : "");
+      setTextIfChanged(e.usedStat, used > 0 ? formatTokens(used) : "-");
+      setTextIfChanged(e.limitStat, limit > 0 ? formatTokens(limit) : "-");
+      setTextIfChanged(e.remStat, remaining !== undefined && limit > 0 ? formatTokens(remaining) : "-");
+
+      var breakdownKind = pick(ctxData, "breakdown_kind", "breakdownKind") || "";
+      var items = e.ctxRowItems;
+      if (breakdownKind === "gateway_5") {
+        setRowItem(items[0], true, "System", "#60a5fa", formatTokens(numVal(pick(ctxData, "system_prompt_tokens", "systemPromptTokens"), 0)));
+        setRowItem(items[1], true, "Tools", "#2dd4bf", formatTokens(numVal(pick(ctxData, "tools_tokens", "toolsTokens"), 0)));
+        setRowItem(items[2], true, "MCP", "#a78bfa", formatTokens(numVal(pick(ctxData, "mcp_tokens", "mcpTokens"), 0)));
+        setRowItem(items[3], true, "Skills", "#f59e0b", formatTokens(numVal(pick(ctxData, "skills_tokens", "skillsTokens"), 0)));
+        setRowItem(items[4], true, "Messages", "#34d399", formatTokens(numVal(pick(ctxData, "messages_tokens", "messagesTokens"), 0)));
+        setRowItem(items[5], false);
+      } else if (breakdownKind === "conversation_6") {
+        var uTok = numVal(pick(ctxData, "user_tokens", "userTokens"), 0);
+        var aTok = numVal(pick(ctxData, "assistant_tokens", "assistantTokens"), 0);
+        var thTok = numVal(pick(ctxData, "thinking_tokens", "thinkingTokens"), 0);
+        var tlTok = numVal(pick(ctxData, "tools_tokens", "toolsTokens", "tool_tokens", "toolTokens"), 0);
+        var sTok = numVal(pick(ctxData, "summaries_tokens", "summariesTokens"), 0);
+        var attTok = numVal(pick(ctxData, "attachments_tokens", "attachmentsTokens", "attachment_tokens", "attachmentTokens"), 0);
+        var attCnt = numVal(pick(ctxData, "attachment_count", "attachmentCount", "attachments_count", "attachmentsCount"), 0);
+        setRowItem(items[0], true, "User", "#60a5fa", formatTokens(uTok));
+        setRowItem(items[1], true, "Assistant", "#a78bfa", formatTokens(aTok));
+        setRowItem(items[2], true, "Thinking", "#f59e0b", formatTokens(thTok));
+        setRowItem(items[3], true, "Tools", "#2dd4bf", formatTokens(tlTok));
+        setRowItem(items[4], true, "Summaries", "#94a3b8", formatTokens(sTok));
+        setRowItem(items[5], true, "Attachments", "#fb7185", attCnt > 0 ? attCnt + " 个 (" + formatTokens(attTok) + ")" : formatTokens(attTok));
+      } else {
+        var stepsCount = numVal(pick(ctxData, "steps_count", "stepsCount"), 0);
+        var pCacheRead = perfData ? numVal(pick(perfData, "cache_read_tokens", "cacheReadTokens"), 0) : 0;
+        var pInTotal = perfData ? numVal(pick(perfData, "input_tokens", "inputTokens"), 0) + pCacheRead + numVal(pick(perfData, "cache_write_tokens", "cacheWriteTokens"), 0) : used;
+        var pOutTok = perfData ? numVal(pick(perfData, "output_tokens", "outputTokens"), 0) : 0;
+        var pHitPctText = pInTotal > 0 && pCacheRead > 0 ? formatTokens(pCacheRead) + " (" + Math.round((pCacheRead / pInTotal) * 100) + "%)" : formatTokens(pCacheRead);
+        setRowItem(items[0], used > 0, "输入水位", "#60a5fa", formatTokens(used));
+        setRowItem(items[1], pCacheRead > 0, "缓存命中", "#34d399", pHitPctText);
+        setRowItem(items[2], pOutTok > 0, "本轮输出", "#a78bfa", formatTokens(pOutTok));
+        setRowItem(items[3], stepsCount > 0, "交互轮次", "#2dd4bf", stepsCount + " 步");
+        setRowItem(items[4], compThreshold > 0, "压缩阈值", "#f59e0b", formatTokens(compThreshold));
+        setRowItem(items[5], false);
+      }
+    }
+
+    // 2. 渲染顶部外槽顶眉（来源、Token、缓存、TTFT、耗时、速率、累计用量、费用与额度）与折叠摘要
+    var hasPerf = Boolean(perfData && typeof perfData === "object" && rootSrcKind !== "empty");
+    if (!hasPerf) {
+      setClassFlag(e.hud, "is-streaming", false);
+      setClassFlag(e.hud, "is-empty", !hasCtx);
+      setClassFlag(e.top, "is-streaming", false);
+      setClassFlag(e.top, "is-empty", !hasCtx);
+      setMarqueeActive(false);
+      var emptyLabel = rootSrcLabel || "新会话";
+      setTextIfChanged(e.topSourceText, emptyLabel);
+      applyAlertStyle(e.topSourceChip, "");
+      applyAlertStyle(e.foldBtn, "");
+      e.topSourceChip.title = "";
+      setTextIfChanged(e.perfScopeBadge, emptyLabel);
+      applyAlertStyle(e.perfScopeBadge, "");
+      e.perfScopeBadge.title = "";
+
+      setKVItem(e.inKV, "-", "", true);
+      setKVItem(e.outKV, "-", "", true);
+      setClassFlag(e.outKV.val, "is-live", false);
+      setKVItem(e.cacheKV, "-", "", true);
+      setKVItem(e.ttftKV, "-", "", true);
+      setKVItem(e.durKV, "-", "", true);
+      setKVItem(e.tpsKV, "-", "", true);
+      setClassFlag(e.tpsKV.val, "is-live", false);
+      setKVItem(e.usageKV, "-", "", true);
+      setKVItem(e.costKV, "-", "", true);
+      setTextIfChanged(e.quotaPill, "");
+      e.quotaPill.title = "";
+      setClassFlag(e.quotaPill, "is-hidden", true);
+      setClassFlag(e.quotaHair, "is-hidden", true);
+
+      setTextIfChanged(e.foldSumIO, "-");
+      setTextIfChanged(e.foldSumCache, "-");
+      setTextIfChanged(e.foldSumLatency, "-");
+      setTextIfChanged(e.foldSumUsage, "-");
+
+      setTextIfChanged(e.inStat, "-");
+      setTextIfChanged(e.outStat, "-");
+      setTextIfChanged(e.cacheStat, "-");
+      e.inStat.title = "";
+      e.cacheStat.title = "";
+      setTextIfChanged(e.ttftRow, "-");
+      setTextIfChanged(e.durRow, "-");
+      setTextIfChanged(e.tpsRow, "-");
+      setRowItem(e.cacheDetailRow, false);
+      setRowItem(e.reasoningRow, false);
+      setTextIfChanged(e.sessionUsageRow, "-");
+      setTextIfChanged(e.costRow, "-");
+      setTextIfChanged(e.sessionCostRow, "-");
+      return;
+    }
+
+    var ttft = pick(perfData, "first_token_ms", "firstTokenMs", "ttft_ms", "ttftMs");
+    var tps = pick(perfData, "tokens_per_second", "tokensPerSecond", "tps");
+    var tpsFallback = Boolean(pick(perfData, "tps_fallback_used", "tpsFallbackUsed"));
+    var dur = pick(perfData, "duration_ms", "durationMs", "latency_ms", "latencyMs");
+    var inTok = numVal(pick(perfData, "input_tokens", "inputTokens"), 0);
+    var outTok = numVal(pick(perfData, "output_tokens", "outputTokens"), 0);
+    var cacheRead = numVal(pick(perfData, "cache_read_tokens", "cacheReadTokens"), 0);
+    var cacheWrite = numVal(pick(perfData, "cache_write_tokens", "cacheWriteTokens"), 0);
+    var reasTok = numVal(pick(perfData, "reasoning_tokens", "reasoningTokens"), 0);
+    var estCost = pick(perfData, "estimated_cost_usd", "estimatedCostUsd", "cost_usd", "costUsd");
+    var sessCost = pick(perfData, "session_cost_usd", "sessionCostUsd");
+    var sessTokens = numVal(pick(perfData, "session_total_tokens", "sessionTotalTokens"), 0);
+    var quotaBadge = String(pick(perfData, "quota_badge", "quotaBadge") || "").trim();
+    var perfStatus = pick(perfData, "status") || "ok";
+    var errHint = pick(perfData, "error_hint", "errorHint") || "";
+    var perfSrcLabel = pick(perfData, "source_label", "sourceLabel") || rootSrcLabel || "当前会话";
+
+    var tpsValid = tps !== undefined && numVal(tps, 0) > 0;
+    var ttftValid = ttft !== undefined && numVal(ttft, 0) > 0;
+    var durValid = dur !== undefined && numVal(dur, 0) > 0;
+    var tpsNum = numVal(tps, 0);
+    var ttftNum = numVal(ttft, 0);
+    var durNum = numVal(dur, 0);
+
+    var isStreaming = perfStatus === "streaming";
+    setClassFlag(e.hud, "is-streaming", isStreaming);
+    setClassFlag(e.hud, "is-empty", false);
+    setClassFlag(e.top, "is-streaming", isStreaming);
+    setClassFlag(e.top, "is-empty", false);
+    setMarqueeActive(isStreaming);
+
+    var badgeText = perfSrcLabel;
+    if (perfStatus === "streaming") {
+      badgeText = "生成中";
+    } else if (perfStatus === "rate_limited") {
+      badgeText = "限流 (429)";
+    } else if (perfStatus === "error") {
+      badgeText = "最近异常";
+    } else if (perfStatus === "retrying") {
+      badgeText = "重试中";
+    }
+    setTextIfChanged(e.topSourceText, badgeText);
+    e.topSourceChip.title = errHint || perfSrcLabel || "";
+    applyAlertStyle(e.topSourceChip, perfStatus);
+    applyAlertStyle(e.foldBtn, perfStatus);
+    setTextIfChanged(e.perfScopeBadge, badgeText);
+    e.perfScopeBadge.title = errHint || "";
+    applyAlertStyle(e.perfScopeBadge, perfStatus);
+
+    var promptTotal = inTok + cacheRead + cacheWrite;
+    var inTitle = promptTotal > 0 ? ("直算 " + formatTokens(inTok) + " · 缓读 " + formatTokens(cacheRead) + " · 缓写 " + formatTokens(cacheWrite)) : "";
+    setKVItem(e.inKV, promptTotal > 0 ? formatTokens(promptTotal) : "-", inTitle, promptTotal <= 0);
+    setTextIfChanged(e.inStat, promptTotal > 0 ? formatTokens(promptTotal) : "-");
+    e.inStat.title = inTitle;
+
+    var outTitle = reasTok > 0 ? ("含思考输出 " + formatTokens(reasTok)) : "";
+    setKVItem(e.outKV, outTok > 0 ? formatTokens(outTok) : "-", outTitle, outTok <= 0);
+    setClassFlag(e.outKV.val, "is-live", isStreaming && outTok > 0);
+    setTextIfChanged(e.outStat, outTok > 0 ? formatTokens(outTok) : "-");
+
+    var cacheSumText = "-";
+    if (cacheRead > 0 && promptTotal > 0) {
+      var hitRate = Math.round((cacheRead / promptTotal) * 100);
+      var cacheTip = "命中 " + formatTokens(cacheRead) + (cacheWrite > 0 ? " / 写入 " + formatTokens(cacheWrite) : "");
+      cacheSumText = hitRate + "%·" + formatTokens(cacheRead);
+      setKVItem(e.cacheKV, cacheSumText, cacheTip, false);
+      setTextIfChanged(e.cacheStat, hitRate + "%");
+      e.cacheStat.title = cacheTip;
+    } else if (cacheWrite > 0) {
+      var writeText = "写 " + formatTokens(cacheWrite);
+      var writeTip = "本轮写入缓存 " + formatTokens(cacheWrite);
+      cacheSumText = writeText;
+      setKVItem(e.cacheKV, writeText, writeTip, false);
+      setTextIfChanged(e.cacheStat, writeText);
+      e.cacheStat.title = writeTip;
+    } else {
+      setKVItem(e.cacheKV, "-", "", true);
+      setTextIfChanged(e.cacheStat, "-");
+      e.cacheStat.title = "";
+    }
+
+    var ttftText = ttftValid ? formatCompactLatency(ttftNum) : "-";
+    var durText = durValid ? formatCompactLatency(durNum) : "-";
+    var tpsText = tpsValid ? (tpsFallback ? "~" : "") + (tpsNum >= 100 ? Math.round(tpsNum) : tpsNum.toFixed(1)) + " t/s" : "-";
+    setKVItem(e.ttftKV, ttftText, ttftValid ? ("首字延迟 " + formatDurationMs(ttftNum)) : "", !ttftValid);
+    setKVItem(e.durKV, durText, durValid ? ("总耗时 " + formatDurationMs(durNum)) : "", !durValid);
+    setKVItem(e.tpsKV, tpsText, tpsFallback && tpsValid ? "参考最近已完成轮次的均值速率" : "", !tpsValid);
+    setClassFlag(e.tpsKV.val, "is-live", isStreaming && tpsValid);
+
+    var displayUsage = sessTokens > 0 ? sessTokens : (promptTotal + outTok);
+    var usageTip = sessTokens > 0 ? ("本会话累计消耗 " + formatTokens(sessTokens) + " Tokens") : (displayUsage > 0 ? "本轮实时 Tokens" : "");
+    var usageDisplay = displayUsage > 0 ? formatTokens(displayUsage) : "-";
+    setKVItem(e.usageKV, usageDisplay, usageTip, displayUsage <= 0);
+    setTextIfChanged(e.sessionUsageRow, usageDisplay);
+
+    var estCostNum = estCost !== undefined ? numVal(estCost, 0) : 0;
+    var sessCostNum = sessCost !== undefined ? numVal(sessCost, 0) : 0;
+    var costDisplay = sessCostNum > 0 ? formatCost(sessCostNum) : (estCostNum > 0 ? formatCost(estCostNum) : "-");
+    var costTip = (estCostNum > 0 ? "本轮 " + formatCost(estCostNum) : "") + (estCostNum > 0 && sessCostNum > 0 ? " · " : "") + (sessCostNum > 0 ? "会话累计 " + formatCost(sessCostNum) : "");
+    setKVItem(e.costKV, costDisplay, costTip, costDisplay === "-");
+
+    setTextIfChanged(e.quotaPill, quotaBadge);
+    e.quotaPill.title = quotaBadge ? ("当前账号可用额度状态: " + quotaBadge) : "";
+    setClassFlag(e.quotaPill, "is-hidden", !quotaBadge);
+    setClassFlag(e.quotaHair, "is-hidden", !quotaBadge);
+
+    setTextIfChanged(e.foldSumIO, (promptTotal > 0 ? formatTokens(promptTotal) : "-") + " / " + (outTok > 0 ? formatTokens(outTok) : "-"));
+    setTextIfChanged(e.foldSumCache, cacheSumText);
+    var latParts = [];
+    if (ttftValid) latParts.push(ttftText);
+    if (durValid) latParts.push(durText);
+    if (tpsValid) latParts.push(tpsText);
+    setTextIfChanged(e.foldSumLatency, latParts.length > 0 ? latParts.join(" · ") : "-");
+    var ucParts = [];
+    if (usageDisplay !== "-") ucParts.push(usageDisplay);
+    if (costDisplay !== "-") ucParts.push(costDisplay);
+    setTextIfChanged(e.foldSumUsage, ucParts.length > 0 ? ucParts.join(" · ") : "-");
+
+    setTextIfChanged(e.ttftRow, ttftValid ? formatDurationMs(ttftNum) : "-");
+    setTextIfChanged(e.durRow, durValid ? formatDurationMs(durNum) : "-");
+    setTextIfChanged(e.tpsRow, tpsValid ? tpsNum.toFixed(1) + " tok/s" + (tpsFallback ? " (近轮)" : "") : "-");
+
+    if (cacheRead > 0 || cacheWrite > 0) {
+      var cacheParts = [];
+      if (cacheRead > 0) cacheParts.push("读 " + formatTokens(cacheRead));
+      if (cacheWrite > 0) cacheParts.push("写 " + formatTokens(cacheWrite));
+      setRowItem(e.cacheDetailRow, true, undefined, undefined, cacheParts.join(" · "));
+    } else {
+      setRowItem(e.cacheDetailRow, false);
+    }
+    setRowItem(e.reasoningRow, reasTok > 0, undefined, undefined, formatTokens(reasTok));
+
+    setTextIfChanged(e.costRow, estCostNum > 0 ? formatCost(estCostNum) : "-");
+    setTextIfChanged(e.sessionCostRow, sessCostNum > 0 ? formatCost(sessCostNum) : "-");
+  }
+
+  function findComposerCard(footer) {
+    if (footer && typeof footer.closest === "function") {
+      var card = footer.closest('.surface-composer-card, [data-testid="agent-input-box"]');
+      if (card) {
+        return card;
+      }
+    }
+    return document.querySelector(".surface-composer-card") || document.querySelector('[data-testid="agent-input-box"]');
+  }
+
+  function findComposerInput(footer) {
+    var activeFooter = footer || findComposerFooter();
+    var card = findComposerCard(activeFooter);
+    var scopes = card ? [card, document] : [document];
+    for (var s = 0; s < scopes.length; s++) {
+      var list = scopes[s].querySelectorAll('[contenteditable="true"], textarea');
+      for (var i = 0; i < list.length; i++) {
+        var candidate = list[i];
+        if (!state.hudEl || !state.hudEl.contains(candidate)) {
+          return candidate;
+        }
+      }
+    }
+    return null;
+  }
+
+  function readInputText(inputEl) {
+    if (!inputEl) {
+      return "";
+    }
+    if (inputEl.tagName === "TEXTAREA" || inputEl.tagName === "INPUT") {
+      return String(inputEl.value || "").trim();
+    }
+    var raw = typeof inputEl.innerText === "string" && inputEl.innerText !== "" ? inputEl.innerText : inputEl.textContent || "";
+    return String(raw).replace(/\u200B/g, "").trim();
+  }
+
+  function writeBackInputText(inputEl, text) {
+    if (!inputEl) {
+      return;
+    }
+    inputEl.focus();
+
+    if (inputEl.tagName === "TEXTAREA" || inputEl.tagName === "INPUT") {
+      var proto = inputEl.tagName === "TEXTAREA" ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+      var desc = proto && Object.getOwnPropertyDescriptor(proto, "value");
+      if (desc && typeof desc.set === "function") {
+        desc.set.call(inputEl, text);
+      } else {
+        inputEl.value = text;
+      }
+      inputEl.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText", data: text }));
+      inputEl.dispatchEvent(new Event("change", { bubbles: true }));
+      return;
+    }
+
+    // 针对 React / Lexical / ProseMirror contenteditable 编辑器使用选区 + execCommand + InputEvent
+    var usedExecCommand = false;
+    try {
+      var selection = window.getSelection();
+      if (selection && typeof document.createRange === "function") {
+        var range = document.createRange();
+        range.selectNodeContents(inputEl);
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+      if (typeof document.execCommand === "function") {
+        usedExecCommand = document.execCommand("insertText", false, text);
+      }
+    } catch (_) {
+      usedExecCommand = false;
+    }
+
+    var current = readInputText(inputEl);
+    if (!usedExecCommand || current !== text.trim()) {
+      inputEl.textContent = text;
+      try {
+        var selAfter = window.getSelection();
+        if (selAfter && typeof document.createRange === "function") {
+          var endRange = document.createRange();
+          endRange.selectNodeContents(inputEl);
+          endRange.collapse(false);
+          selAfter.removeAllRanges();
+          selAfter.addRange(endRange);
+        }
+      } catch (_) {
+        // 忽略选区调整失败
+      }
+    }
+
+    try {
+      inputEl.dispatchEvent(
+        usedExecCommand
+          ? new InputEvent("input", { bubbles: true })
+          : new InputEvent("input", {
+              bubbles: true,
+              cancelable: false,
+              inputType: "insertText",
+              data: text
+            })
+      );
+    } catch (_) {
+      inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  }
+
+  function setOptimizeBtnState(mode, labelText) {
+    if (!state.els) {
+      return;
+    }
+    var btn = state.els.optBtn;
+    btn.classList.remove("is-loading", "is-success", "is-error");
+    if (mode === "loading") {
+      btn.disabled = true;
+      btn.classList.add("is-loading");
+      state.els.sparkIcon.textContent = "✦";
+      state.els.btnLabel.textContent = labelText || "优化中";
+    } else if (mode === "success") {
+      btn.disabled = false;
+      btn.classList.add("is-success");
+      state.els.sparkIcon.textContent = "✓";
+      state.els.btnLabel.textContent = labelText || "已优化";
+    } else if (mode === "error") {
+      btn.disabled = false;
+      btn.classList.add("is-error");
+      state.els.sparkIcon.textContent = "✦";
+      state.els.btnLabel.textContent = labelText || "优化";
+    } else {
+      btn.disabled = false;
+      state.els.sparkIcon.textContent = "✦";
+      state.els.btnLabel.textContent = "优化";
+    }
+  }
+
+  function handleOptimizeClick() {
+    if (state.optimizing || state.unmounted) {
+      return;
+    }
+    var inputEl = findComposerInput();
+    var rawText = readInputText(inputEl);
+    if (!rawText) {
+      setOptimizeBtnState("error", "优化");
+      showToast("请先输入需要增强的提示词", 2200);
+      setTimeout(function () {
+        if (!state.optimizing) {
+          setOptimizeBtnState("idle");
+        }
+      }, 1400);
+      return;
+    }
+
+    state.optimizing = true;
+    setOptimizeBtnState("loading", "优化中");
+
+    callBridge("optimize_prompt", { text: rawText }, 45000)
+      .then(function (res) {
+        if (state.unmounted) {
+          return;
+        }
+        var optimized = pick(res, "optimized_text", "optimizedText", "optimized_prompt", "optimizedPrompt", "text", "result");
+        if (typeof optimized !== "string" || !optimized.trim()) {
+          throw new Error("未返回有效的优化结果");
+        }
+        var targetInput = findComposerInput() || inputEl;
+        writeBackInputText(targetInput, optimized.trim());
+        setOptimizeBtnState("success", "已优化");
+        var usedModel = pick(res, "model_id", "modelId", "model") || "";
+        var durMs = pick(res, "duration_ms", "durationMs");
+        var msg = "提示词已增强";
+        if (usedModel) {
+          msg += " · " + usedModel;
+        }
+        if (durMs) {
+          msg += " (" + formatDurationMs(durMs) + ")";
+        }
+        showToast(msg, 2400);
+        setTimeout(function () {
+          if (!state.optimizing && !state.unmounted) {
+            setOptimizeBtnState("idle");
+          }
+        }, 1600);
+      })
+      .catch(function (err) {
+        if (state.unmounted) {
+          return;
+        }
+        setOptimizeBtnState("error", "优化");
+        showToast((err && err.message) || "提示词增强失败", 3200);
+        setTimeout(function () {
+          if (!state.optimizing && !state.unmounted) {
+            setOptimizeBtnState("idle");
+          }
+        }, 2000);
+      })
+      .finally(function () {
+        state.optimizing = false;
+      });
+  }
+
+  function requestMetrics(force) {
+    if (state.unmounted) {
+      return;
+    }
+    if (typeof window.__studioBridge !== "function") {
+      if (!state.retryBridgeTimer) {
+        state.retryBridgeTimer = setTimeout(function () {
+          state.retryBridgeTimer = null;
+          requestMetrics(force);
+        }, 180);
+      }
+      return;
+    }
+    var footer = findComposerFooter();
+    var convId = detectConversationId(footer);
+    if (!force && state.metrics && convId === state.lastConversationId) {
+      return;
+    }
+    state.lastConversationId = convId;
+    var reqGen = ++state.metricsGen;
+    var domCtxWin = detectDOMContextWindow(footer);
+    callBridge("get_metrics", { conversationId: convId, domContextWindow: domCtxWin }, 12000)
+      .then(function (res) {
+        if (state.unmounted || !res || reqGen !== state.metricsGen) {
+          return;
+        }
+        var resConv = sanitizeConvId(pick(res, "conversation_id", "conversationId") || "");
+        var liveConv = detectConversationId();
+        if (resConv !== liveConv) {
+          return;
+        }
+        state.metrics = res;
+        scheduleRenderMetrics(res);
+      })
+      .catch(function () {
+        // 静默忽略后台指标预取失败，避免打扰用户输入
+      });
+  }
+
+  function pickVisibleMatch(nodeList) {
+    if (!nodeList || nodeList.length === 0) {
+      return null;
+    }
+    for (var i = 0; i < nodeList.length; i++) {
+      var node = nodeList[i];
+      try {
+        var rect = node.getBoundingClientRect();
+        if (rect && rect.width > 0 && rect.height > 0) {
+          return node;
+        }
+      } catch (_) {
+        // 忽略测量异常
+      }
+    }
+    return nodeList[0];
+  }
+
+  function findComposerFooter() {
+    var selectors = [
+      ".surface-composer-card .agy-composer-footer",
+      ".agy-composer-footer",
+      '[data-testid="agent-input-box"] [class~="@container/input-footer"]',
+      '[class~="@container/input-footer"]'
+    ];
+    for (var i = 0; i < selectors.length; i++) {
+      try {
+        var matched = pickVisibleMatch(document.querySelectorAll(selectors[i]));
+        if (matched) {
+          return matched;
+        }
+      } catch (_) {
+        // 忽略个别宿主不支持的 CSS 选择器语法
+      }
+    }
+    return null;
+  }
+
+  function directChildOf(parent, descendant) {
+    var cur = descendant;
+    while (cur && cur.parentElement && cur.parentElement !== parent) {
+      cur = cur.parentElement;
+    }
+    return cur && cur.parentElement === parent ? cur : null;
+  }
+
+  function updateCompactMode(footer) {
+    if (!footer) {
+      return;
+    }
+    var w = 0;
+    try {
+      w = footer.getBoundingClientRect().width || footer.clientWidth || 0;
+    } catch (_) {
+      w = footer.clientWidth || 0;
+    }
+    var isNarrow = w > 0 && w < NARROW_BREAKPOINT;
+    if (state.hudEl) {
+      setClassFlag(state.hudEl, "is-narrow", isNarrow);
+      setClassFlag(state.hudEl, "is-compact", w > 0 && w < COMPACT_BREAKPOINT);
+    }
+    if (state.topEl) {
+      setClassFlag(state.topEl, "is-narrow", isNarrow);
+    }
+    syncMarqueeGeometry();
+  }
+
+  function observeFooterResize(footer) {
+    if (state.observedFooter === footer) {
+      if (state.resizeObserver && state.marqueeHost && state.observedMarqueeHost !== state.marqueeHost) {
+        state.observedMarqueeHost = state.marqueeHost;
+        state.resizeObserver.observe(state.marqueeHost);
+      }
+      updateCompactMode(footer);
+      return;
+    }
+    if (state.resizeObserver) {
+      state.resizeObserver.disconnect();
+      state.resizeObserver = null;
+    }
+    state.observedFooter = footer;
+    state.observedMarqueeHost = state.marqueeHost;
+    updateCompactMode(footer);
+    if (typeof ResizeObserver === "function" && footer) {
+      state.resizeObserver = new ResizeObserver(function () {
+        updateCompactMode(footer);
+      });
+      state.resizeObserver.observe(footer);
+      if (state.marqueeHost && state.marqueeHost !== footer) {
+        state.resizeObserver.observe(state.marqueeHost);
+      }
+    }
+  }
+
+  function insertHUDIntoFooter(footer, hud) {
+    var modelBtn = footer.querySelector('button[data-testid="model-selector-trigger"]');
+    var permBtn = footer.querySelector('button[data-testid="permissions-selector-trigger"]');
+    var leftGroup = modelBtn ? directChildOf(footer, modelBtn) : null;
+    var rightGroup = permBtn ? directChildOf(footer, permBtn) : null;
+
+    if (leftGroup && rightGroup && leftGroup !== rightGroup) {
+      footer.insertBefore(hud, rightGroup);
+      return;
+    }
+    if (leftGroup && rightGroup && leftGroup === rightGroup) {
+      var permItem = directChildOf(leftGroup, permBtn);
+      if (permItem) {
+        leftGroup.insertBefore(hud, permItem);
+        return;
+      }
+    }
+    if (leftGroup) {
+      footer.insertBefore(hud, leftGroup.nextSibling);
+      return;
+    }
+    if (rightGroup) {
+      footer.insertBefore(hud, rightGroup);
+      return;
+    }
+    footer.appendChild(hud);
+  }
+
+  function removeAllByAttr(attr) {
+    var staleList = document.querySelectorAll("[" + attr + '="1"]');
+    for (var i = 0; i < staleList.length; i++) {
+      if (staleList[i].parentNode) {
+        staleList[i].parentNode.removeChild(staleList[i]);
+      }
+    }
+  }
+
+  function setCssVar(node, name, val) {
+    if (!node || !node.style) {
+      return;
+    }
+    if (typeof node.style.setProperty === "function") {
+      node.style.setProperty(name, String(val));
+    } else {
+      node.style[name] = String(val);
+    }
+  }
+
+  function buildMarqueeOutline(width, height, cornerRadius, strokeWidth) {
+    if (!(width > 0 && height > 0)) {
+      return { path: "", perimeter: 0 };
+    }
+    var inset = Math.min(Math.max(0, strokeWidth / 2), width / 2, height / 2);
+    var w = width - 2 * inset;
+    var h = height - 2 * inset;
+    if (!(w > 0 && h > 0)) {
+      return { path: "", perimeter: 0 };
+    }
+    var radius = Math.max(0, Math.min(cornerRadius - inset, w / 2, h / 2));
+    var right = width - inset;
+    var bottom = height - inset;
+    var path = [
+      "M " + (inset + radius) + " " + inset,
+      "H " + (right - radius),
+      "A " + radius + " " + radius + " 0 0 1 " + right + " " + (inset + radius),
+      "V " + (bottom - radius),
+      "A " + radius + " " + radius + " 0 0 1 " + (right - radius) + " " + bottom,
+      "H " + (inset + radius),
+      "A " + radius + " " + radius + " 0 0 1 " + inset + " " + (bottom - radius),
+      "V " + (inset + radius),
+      "A " + radius + " " + radius + " 0 0 1 " + (inset + radius) + " " + inset,
+      "Z"
+    ].join(" ");
+    var perimeter = 2 * (w + h - 4 * radius) + 2 * Math.PI * radius;
+    return { path: path, perimeter: perimeter };
+  }
+
+  function readCornerRadius(node, fallback) {
+    try {
+      if (typeof window.getComputedStyle === "function" && node) {
+        var cs = window.getComputedStyle(node);
+        var r = parseFloat(cs && cs.borderTopLeftRadius);
+        if (isFinite(r) && r > 0) {
+          return r;
+        }
+      }
+    } catch (_) {
+      // 忽略样式测量异常
+    }
+    return fallback;
+  }
+
+  function ensureRelativeHost(hostEl) {
+    if (!hostEl) {
+      return;
+    }
+    try {
+      if (typeof window.getComputedStyle === "function") {
+        var cs = window.getComputedStyle(hostEl);
+        if (cs && (!cs.position || cs.position === "static")) {
+          hostEl.setAttribute(MARQUEE_REL_ATTR, "1");
+        }
+      }
+    } catch (_) {
+      // 忽略定位检查异常
+    }
+  }
+
+  function findMarqueeHost(footer) {
+    var card = findComposerCard(footer);
+    if (!card) {
+      return null;
+    }
+    var shell = card.parentElement;
+    if (shell && shell !== document.body && shell !== document.documentElement) {
+      var testId = typeof shell.getAttribute === "function" ? shell.getAttribute("data-testid") : "";
+      if (testId !== "conversation-view") {
+        try {
+          var cRect = card.getBoundingClientRect();
+          var sRect = shell.getBoundingClientRect();
+          if (
+            cRect && sRect &&
+            cRect.width > 0 && cRect.height > 0 &&
+            sRect.width > 0 && sRect.height > 0 &&
+            sRect.height <= cRect.height + 110 &&
+            sRect.width <= cRect.width + 48
+          ) {
+            return shell;
+          }
+        } catch (_) {
+          // 忽略外框探测异常
+        }
+      }
+    }
+    return card;
+  }
+
+  function clearMarqueeHostAttrs() {
+    var nodes = document.querySelectorAll("[" + MARQUEE_REL_ATTR + '="1"], [' + MARQUEE_ACTIVE_ATTR + '="1"]');
+    for (var i = 0; i < nodes.length; i++) {
+      if (typeof nodes[i].removeAttribute === "function") {
+        nodes[i].removeAttribute(MARQUEE_REL_ATTR);
+        nodes[i].removeAttribute(MARQUEE_ACTIVE_ATTR);
+      } else if (nodes[i].attributes) {
+        nodes[i].attributes.delete(MARQUEE_REL_ATTR);
+        nodes[i].attributes.delete(MARQUEE_ACTIVE_ATTR);
+      }
+    }
+  }
+
+  function syncMarqueeGeometry() {
+    var svg = state.marqueeEl;
+    var host = state.marqueeHost;
+    if (!svg || !host || !host.isConnected) {
+      return;
+    }
+    var w = 0;
+    var h = 0;
+    try {
+      w = host.clientWidth || 0;
+      h = host.clientHeight || 0;
+      if (!w || !h) {
+        var r = host.getBoundingClientRect();
+        w = w || Math.round(r && r.width || 0);
+        h = h || Math.round(r && r.height || 0);
+      }
+    } catch (_) {
+      w = 0;
+      h = 0;
+    }
+    if (w < 24 || h < 24) {
+      return;
+    }
+    var strokeWidth = 1.6;
+    var cornerRadius = readCornerRadius(host, 16);
+    var key = w + "|" + h + "|" + cornerRadius.toFixed(1);
+    if (state.marqueeKey === key) {
+      return;
+    }
+    state.marqueeKey = key;
+
+    var outline = buildMarqueeOutline(w, h, cornerRadius, strokeWidth);
+    if (!outline.path || outline.perimeter <= 0) {
+      return;
+    }
+    var perimeter = outline.perimeter;
+    var beamLength = Math.min(Math.max(perimeter * 0.24, 180), 240, perimeter * 0.25);
+    var speed = Math.sqrt(perimeter * MARQUEE_BASE_PERIMETER) / 5.0;
+    var cycleMs = speed > 0 ? (perimeter / speed) * 1000 : 5000;
+    var sliceCount = 24;
+    var sliceLength = beamLength / sliceCount;
+
+    svg.setAttribute("width", String(w));
+    svg.setAttribute("height", String(h));
+    svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+    setCssVar(svg, "--marquee-perimeter", perimeter.toFixed(2) + "px");
+    setCssVar(svg, "--marquee-cycle", Math.round(cycleMs) + "ms");
+
+    while (svg.firstChild) {
+      svg.removeChild(svg.firstChild);
+    }
+
+    var g = svgEl("g", {
+      fill: "none",
+      "stroke-width": strokeWidth,
+      "stroke-linejoin": "round"
+    });
+
+    for (var i = 0; i < sliceCount; i++) {
+      var progress = (i + 1) / sliceCount;
+      var sliceWidth = (Math.max(1.0, strokeWidth * 0.6) + (strokeWidth * 0.8) * Math.pow(progress, 1.4)).toFixed(2);
+      var sliceColor = progress > 0.8
+        ? "color-mix(in srgb, var(--marquee-primary), white " + Math.round((progress - 0.8) * 5 * 30) + "%)"
+        : "color-mix(in srgb, var(--marquee-tail), var(--marquee-primary) " + Math.round(progress * 100) + "%)";
+      var sliceOpacity = (0.12 + 0.88 * Math.pow(progress, 1.3)).toFixed(3);
+      var dashArray = sliceLength.toFixed(2) + " " + Math.max(0, perimeter - sliceLength).toFixed(2);
+      var p = svgEl("path", {
+        d: outline.path,
+        class: "agy-studio-marquee-slice",
+        stroke: sliceColor,
+        "stroke-width": sliceWidth,
+        "stroke-opacity": sliceOpacity,
+        "stroke-linecap": i === 0 || i === sliceCount - 1 ? "round" : "butt",
+        "stroke-dasharray": dashArray
+      });
+      setCssVar(p, "--marquee-start", (beamLength - i * sliceLength).toFixed(2) + "px");
+      g.appendChild(p);
+    }
+
+    var headLen = Math.min(8, perimeter);
+    var headDash = headLen.toFixed(2) + " " + Math.max(0, perimeter - headLen).toFixed(2);
+    var headGlow = svgEl("path", {
+      d: outline.path,
+      class: "agy-studio-marquee-slice agy-studio-marquee-head-glow",
+      stroke: "var(--marquee-primary)",
+      "stroke-width": (strokeWidth + 1.6).toFixed(1),
+      "stroke-opacity": "0.65",
+      "stroke-linecap": "round",
+      "stroke-dasharray": headDash
+    });
+    headGlow.style.filter = "blur(2px)";
+    setCssVar(headGlow, "--marquee-start", headLen.toFixed(2) + "px");
+
+    var headBody = svgEl("path", {
+      d: outline.path,
+      class: "agy-studio-marquee-slice agy-studio-marquee-head",
+      stroke: "var(--marquee-primary)",
+      "stroke-width": (strokeWidth + 0.6).toFixed(1),
+      "stroke-linecap": "round",
+      "stroke-dasharray": headDash
+    });
+    setCssVar(headBody, "--marquee-start", headLen.toFixed(2) + "px");
+
+    var headCore = svgEl("path", {
+      d: outline.path,
+      class: "agy-studio-marquee-slice agy-studio-marquee-head-core",
+      stroke: "#FFFFFF",
+      "stroke-width": Math.max(1.0, strokeWidth * 0.6).toFixed(2),
+      "stroke-linecap": "round",
+      "stroke-dasharray": headDash
+    });
+    setCssVar(headCore, "--marquee-start", headLen.toFixed(2) + "px");
+
+    g.appendChild(headGlow);
+    g.appendChild(headBody);
+    g.appendChild(headCore);
+    svg.appendChild(g);
+  }
+
+  function setMarqueeActive(active) {
+    var next = Boolean(active);
+    state.marqueeActive = next;
+    if (next && state.marqueeEl) {
+      syncMarqueeGeometry();
+    }
+    if (state.marqueeEl) {
+      setClassFlag(state.marqueeEl, "is-active", next);
+    }
+    if (state.marqueeHost) {
+      if (next) {
+        state.marqueeHost.setAttribute(MARQUEE_ACTIVE_ATTR, "1");
+      } else if (typeof state.marqueeHost.removeAttribute === "function") {
+        state.marqueeHost.removeAttribute(MARQUEE_ACTIVE_ATTR);
+      } else if (state.marqueeHost.attributes) {
+        state.marqueeHost.attributes.delete(MARQUEE_ACTIVE_ATTR);
+      }
+    }
+  }
+
+  function ensureMarqueeAttached(footer) {
+    var host = findMarqueeHost(footer);
+    if (!host) {
+      return;
+    }
+    var theme = detectTheme();
+    if (state.marqueeEl && state.marqueeEl.isConnected && state.marqueeHost === host) {
+      state.marqueeEl.setAttribute("data-theme", theme);
+      syncMarqueeGeometry();
+      return;
+    }
+    removeAllByAttr(MARQUEE_ATTR);
+    clearMarqueeHostAttrs();
+    ensureRelativeHost(host);
+
+    var svg = svgEl("svg", {
+      class: "agy-studio-hud-marquee",
+      "aria-hidden": "true"
+    });
+    svg.setAttribute(MARQUEE_ATTR, "1");
+    svg.setAttribute("data-theme", theme);
+    host.appendChild(svg);
+
+    state.marqueeHost = host;
+    state.marqueeEl = svg;
+    state.marqueeKey = "";
+    syncMarqueeGeometry();
+    setMarqueeActive(state.marqueeActive);
+  }
+
+  function detachMarquee() {
+    removeAllByAttr(MARQUEE_ATTR);
+    clearMarqueeHostAttrs();
+    state.marqueeEl = null;
+    state.marqueeHost = null;
+    state.marqueeKey = "";
+    state.marqueeActive = false;
+    state.observedMarqueeHost = null;
+  }
+
+  function findTopAnchor(footer) {
+    var card = findComposerCard(footer);
+    if (card && card.parentNode) {
+      return card;
+    }
+    return footer && footer.parentNode ? footer : null;
+  }
+
+  function insertTopBarAboveComposer(anchor, topBar) {
+    if (!anchor || !anchor.parentNode) {
+      return false;
+    }
+    anchor.parentNode.insertBefore(topBar, anchor);
+    return true;
+  }
+
+  function mountIfNeeded() {
+    if (state.unmounted) {
+      return;
+    }
+    ensureStyles();
+
+    var footer = findComposerFooter();
+    if (!footer) {
+      return;
+    }
+
+    var theme = detectTheme();
+    var existingHud = footer.querySelector("[" + HUD_ATTR + '="1"]');
+    var topAnchor = findTopAnchor(footer);
+    var topParent = topAnchor && topAnchor.parentNode ? topAnchor.parentNode : null;
+
+    var hasValidHud = Boolean(existingHud && state.hudEl === existingHud);
+    var hasValidTop = Boolean(
+      !topParent ||
+      (state.topEl && state.topEl.isConnected && state.topEl.parentNode === topParent)
+    );
+
+    if (hasValidHud && hasValidTop) {
+      state.hudEl.setAttribute("data-theme", theme);
+      if (state.topEl) {
+        state.topEl.setAttribute("data-theme", theme);
+      }
+      ensureMarqueeAttached(footer);
+      applyCollapseState(state.topCollapsed);
+      observeFooterResize(footer);
+      checkConversationSwitch();
+      return;
+    }
+
+    if (!hasValidHud) {
+      removeAllByAttr(HUD_ATTR);
+      var hud = buildHUD();
+      insertHUDIntoFooter(footer, hud);
+    } else {
+      state.hudEl.setAttribute("data-theme", theme);
+    }
+
+    if (!hasValidTop) {
+      removeAllByAttr(HUD_TOP_ATTR);
+      var topBar = buildTopBar();
+      insertTopBarAboveComposer(topAnchor, topBar);
+    } else if (state.topEl) {
+      state.topEl.setAttribute("data-theme", theme);
+    }
+
+    ensureMarqueeAttached(footer);
+    applyCollapseState(state.topCollapsed);
+    observeFooterResize(footer);
+    var activeConv = detectConversationId(footer);
+    state.lastHref = window.location.href;
+    state.lastConversationId = activeConv;
+    state.lastDomCtxWin = detectDOMContextWindow(footer);
+    state.lastModelText = detectModelTriggerLabel(footer);
+    var cachedConv = state.metrics ? sanitizeConvId(pick(state.metrics, "conversation_id", "conversationId") || "") : "";
+    if (state.metrics && activeConv && cachedConv === activeConv) {
+      renderMetrics(state.metrics);
+    } else {
+      resetHUDToEmpty(activeConv);
+    }
+    requestMetrics(true);
+  }
+
+  function detectModelTriggerLabel(footer) {
+    try {
+      var scope = footer || findComposerFooter() || document;
+      var btn = scope.querySelector('button[data-testid="model-selector-trigger"]');
+      if (!btn && scope !== document) {
+        var card = findComposerCard(scope);
+        if (card) {
+          btn = card.querySelector('button[data-testid="model-selector-trigger"]');
+        }
+      }
+      if (btn && typeof btn.textContent === "string") {
+        return btn.textContent.trim().slice(0, 80);
+      }
+    } catch (_) {
+      // 忽略模型标题读取异常
+    }
+    return "";
+  }
+
+  function isActivelyStreamingGateway() {
+    return Boolean(
+      state.metrics &&
+      state.metrics.performance &&
+      state.metrics.performance.status === "streaming"
+    );
+  }
+
+  function scheduleLivePulse(delayMs) {
+    if (state.unmounted || state.livePulseTimer) {
+      return;
+    }
+    state.livePulseTimer = setTimeout(function () {
+      state.livePulseTimer = null;
+      if (!state.unmounted && !document.hidden && detectConversationId() !== "") {
+        requestMetrics(true);
+      }
+    }, delayMs || 900);
+  }
+
+  function hasExternalMutation(mutations, inputEl) {
+    if (!mutations || mutations.length === 0) {
+      return false;
+    }
+    for (var i = 0; i < mutations.length; i++) {
+      var target = mutations[i] && mutations[i].target;
+      if (!target) {
+        continue;
+      }
+      if (state.hudEl && state.hudEl.contains(target)) {
+        continue;
+      }
+      if (state.topEl && state.topEl.contains(target)) {
+        continue;
+      }
+      if (state.marqueeEl && (target === state.marqueeEl || state.marqueeEl.contains(target))) {
+        continue;
+      }
+      if (inputEl && (target === inputEl || inputEl.contains(target))) {
+        continue;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function checkConversationSwitch() {
+    var footer = findComposerFooter();
+    if (footer && state.observedFooter && footer !== state.observedFooter) {
+      scheduleMount();
+      return;
+    }
+    var href = window.location.href;
+    var conv = detectConversationId(footer);
+    var domWin = detectDOMContextWindow(footer);
+    var modelLabel = detectModelTriggerLabel(footer);
+    if (href !== state.lastHref || conv !== state.lastConversationId) {
+      state.lastHref = href;
+      state.lastConversationId = conv;
+      state.lastDomCtxWin = domWin;
+      state.lastModelText = modelLabel;
+      state.metricsGen += 1;
+      resetHUDToEmpty(conv);
+      requestMetrics(true);
+      return;
+    }
+    if (domWin !== state.lastDomCtxWin || modelLabel !== state.lastModelText) {
+      state.lastDomCtxWin = domWin;
+      state.lastModelText = modelLabel;
+      if (conv) {
+        requestMetrics(true);
+      }
+    }
+  }
+
+  function scheduleMount() {
+    if (state.unmounted || state.remountTimer) {
+      return;
+    }
+    state.remountTimer = setTimeout(function () {
+      state.remountTimer = null;
+      mountIfNeeded();
+    }, REMOUNT_DEBOUNCE_MS);
+  }
+
+  function onLocationChanged() {
+    checkConversationSwitch();
+    scheduleMount();
+  }
+
+  function onWindowResize() {
+    if (state.observedFooter) {
+      updateCompactMode(state.observedFooter);
+    }
+  }
+
+  function onHostWakeRefresh() {
+    if (state.unmounted || (typeof document !== "undefined" && document.hidden)) {
+      return;
+    }
+    checkConversationSwitch();
+    if (detectConversationId() !== "") {
+      requestMetrics(true);
+    }
+  }
+
+  function onComposerKeyDown(ev) {
+    if (state.unmounted || !ev || ev.key !== "Enter" || ev.shiftKey || ev.altKey || ev.ctrlKey || ev.metaKey || ev.isComposing) {
+      return;
+    }
+    var inputEl = findComposerInput();
+    if (!inputEl || !ev.target || (ev.target !== inputEl && !inputEl.contains(ev.target))) {
+      return;
+    }
+    if (state.sendTimer) {
+      clearTimeout(state.sendTimer);
+    }
+    state.sendTimer = setTimeout(function () {
+      state.sendTimer = null;
+      if (!state.unmounted && !document.hidden && !isActivelyStreamingGateway() && detectConversationId() !== "") {
+        requestMetrics(true);
+      }
+    }, 700);
+  }
+
+  function startObserver() {
+    if (state.unmounted || state.observer) {
+      return;
+    }
+    var target = document.body || document.documentElement;
+    if (!target || typeof MutationObserver !== "function") {
+      return;
+    }
+    state.observer = new MutationObserver(function (mutations) {
+      if (state.unmounted) {
+        return;
+      }
+      // 热路径防抖检查：保留 O(1) 节点存活判定，同时捕获无 URL 变化的切换与直连输出变化
+      if (state.hudEl && state.hudEl.isConnected && (!state.topEl || state.topEl.isConnected) && (!state.marqueeEl || state.marqueeEl.isConnected) && state.observedFooter && state.observedFooter.isConnected) {
+        if (window.location.href !== state.lastHref) {
+          onLocationChanged();
+        } else if (!state.switchTimer) {
+          state.switchTimer = setTimeout(function () {
+            state.switchTimer = null;
+            if (!state.unmounted) {
+              checkConversationSwitch();
+            }
+          }, 50);
+        }
+        if (state.lastConversationId && !isActivelyStreamingGateway() && hasExternalMutation(mutations, findComposerInput(state.observedFooter))) {
+          scheduleLivePulse(900);
+        }
+        return;
+      }
+      scheduleMount();
+    });
+    state.observer.observe(target, { childList: true, subtree: true });
+
+    if (!state.eventsBound) {
+      state.eventsBound = true;
+      window.addEventListener("popstate", onLocationChanged);
+      window.addEventListener("hashchange", onLocationChanged);
+      window.addEventListener("resize", onWindowResize);
+      window.addEventListener("focus", onHostWakeRefresh);
+      document.addEventListener("visibilitychange", onHostWakeRefresh);
+      document.addEventListener("keydown", onComposerKeyDown, true);
+    }
+
+    if (!state.pollTimer) {
+      state.pollTimer = setInterval(function () {
+        if (state.unmounted || (typeof document !== "undefined" && document.hidden)) {
+          return;
+        }
+        if (detectConversationId() !== "" && !isActivelyStreamingGateway()) {
+          requestMetrics(true);
+        }
+      }, 3500);
+    }
+
+    if (!state.historyPatched && window.history) {
+      state.historyPatched = true;
+      if (typeof window.history.pushState === "function") {
+        state.origPushState = window.history.pushState;
+        window.history.pushState = function () {
+          var ret = state.origPushState.apply(window.history, arguments);
+          onLocationChanged();
+          return ret;
+        };
+      }
+      if (typeof window.history.replaceState === "function") {
+        state.origReplaceState = window.history.replaceState;
+        window.history.replaceState = function () {
+          var ret = state.origReplaceState.apply(window.history, arguments);
+          onLocationChanged();
+          return ret;
+        };
+      }
+    }
+  }
+
+  window.__studioHudUnmount = function () {
+    state.unmounted = true;
+    state.metricsGen += 1;
+    if (state.remountTimer) {
+      clearTimeout(state.remountTimer);
+      state.remountTimer = null;
+    }
+    if (state.switchTimer) {
+      clearTimeout(state.switchTimer);
+      state.switchTimer = null;
+    }
+    if (state.livePulseTimer) {
+      clearTimeout(state.livePulseTimer);
+      state.livePulseTimer = null;
+    }
+    if (state.sendTimer) {
+      clearTimeout(state.sendTimer);
+      state.sendTimer = null;
+    }
+    if (state.pollTimer) {
+      clearInterval(state.pollTimer);
+      state.pollTimer = null;
+    }
+    if (state.statusTimer) {
+      clearTimeout(state.statusTimer);
+      state.statusTimer = null;
+    }
+    if (state.retryBridgeTimer) {
+      clearTimeout(state.retryBridgeTimer);
+      state.retryBridgeTimer = null;
+    }
+    if (state.rafId) {
+      if (!state.rafFallback && typeof window.cancelAnimationFrame === "function") {
+        window.cancelAnimationFrame(state.rafId);
+      } else {
+        clearTimeout(state.rafId);
+      }
+      state.rafId = 0;
+    }
+    state.pendingRenderData = null;
+    if (state.observer) {
+      state.observer.disconnect();
+      state.observer = null;
+    }
+    if (state.resizeObserver) {
+      state.resizeObserver.disconnect();
+      state.resizeObserver = null;
+    }
+    if (state.eventsBound) {
+      state.eventsBound = false;
+      window.removeEventListener("popstate", onLocationChanged);
+      window.removeEventListener("hashchange", onLocationChanged);
+      window.removeEventListener("resize", onWindowResize);
+      window.removeEventListener("focus", onHostWakeRefresh);
+      document.removeEventListener("visibilitychange", onHostWakeRefresh);
+      document.removeEventListener("keydown", onComposerKeyDown, true);
+    }
+    if (state.historyPatched && window.history) {
+      state.historyPatched = false;
+      if (typeof state.origPushState === "function") {
+        window.history.pushState = state.origPushState;
+      }
+      if (typeof state.origReplaceState === "function") {
+        window.history.replaceState = state.origReplaceState;
+      }
+      state.origPushState = null;
+      state.origReplaceState = null;
+    }
+    state.pending.forEach(function (entry) {
+      clearTimeout(entry.timer);
+      entry.reject(new Error("HUD 已卸载"));
+    });
+    state.pending.clear();
+
+    removeAllByAttr(HUD_ATTR);
+    removeAllByAttr(HUD_TOP_ATTR);
+    detachMarquee();
+    removeStyles();
+    state.metrics = null;
+    state.lastConversationId = "";
+    state.hudEl = null;
+    state.topEl = null;
+    state.observedFooter = null;
+    state.els = null;
+  };
+
+  mountIfNeeded();
+  startObserver();
+})();

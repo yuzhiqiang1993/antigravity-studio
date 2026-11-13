@@ -962,6 +962,14 @@ func (s *Server) recoverFromUnauthorized(ctx context.Context, current *model.Acc
 	return nil, false
 }
 
+// ResolveQuotaBadgeText 对外暴露账号模型组实时配额余量徽章查询，供宿主 HUD 只读展示。
+func (s *Server) ResolveQuotaBadgeText(accountID, accountEmail, modelID string) string {
+	if s == nil {
+		return ""
+	}
+	return s.resolveQuotaBadgeText(accountID, accountEmail, modelID)
+}
+
 // resolveQuotaBadgeText 从账号配额快照中提取目标模型（含 Argon 独立/共享池）的剩余百分比徽章。
 // 支持 accountID 与 accountEmail 双向查找，确保账号标识不完整时仍能命中配额。
 func (s *Server) resolveQuotaBadgeText(accountID, accountEmail, modelID string) string {

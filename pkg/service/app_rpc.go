@@ -489,6 +489,9 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 			}
 		}
 		relayChanged = !reflect.DeepEqual(current.AccountPoolRelayConfig, cfg.AccountPoolRelayConfig)
+		if cfg.ComposerHUD != (model.ComposerHUDConfig{}) {
+			cfg.ComposerHUD = model.NormalizeComposerHUDConfig(cfg.ComposerHUD)
+		}
 		*current = cfg
 		return nil
 	}); err != nil {
