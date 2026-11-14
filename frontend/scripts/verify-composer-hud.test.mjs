@@ -1019,5 +1019,52 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
   assert.doesNotMatch(topHud.textContent, /已就绪|未经网关/);
   assert.equal(topHud.querySelector('.agy-studio-hud-pop-badge')?.textContent, '本地估算');
 
+  // 8-way error classification & recoverable context safety tooltip
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'gateway',
+    source_label: '网关实时',
+    updated_at: 8000,
+    context: { used_tokens: 18000, limit_tokens: 200000, used_percent: 9 },
+    performance: {
+      input_tokens: 18000,
+      output_tokens: 120,
+      status: 'network_error',
+      error_hint: 'context deadline exceeded',
+      source_label: '网关实时',
+    },
+  });
+  env.flushRAF();
+  const netChip = topHud.querySelector('.agy-studio-hud-src-chip');
+  assert.equal(netChip?.textContent, '网络中断');
+  assert.equal(netChip?.classList.contains('is-warn'), true);
+  assert.match(netChip?.title || '', /上下文安全/);
+
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'gateway',
+    source_label: '网关实时',
+    updated_at: 9000,
+    context: { used_tokens: 18000, limit_tokens: 200000, used_percent: 9 },
+    performance: {
+      input_tokens: 18000,
+      output_tokens: 0,
+      status: 'context_overflow',
+      error_hint: 'prompt is too long',
+      source_label: '网关实时',
+    },
+  });
+  env.flushRAF();
+  assert.equal(netChip?.textContent, '上下文超限');
+  assert.equal(netChip?.classList.contains('is-danger'), true);
+
+  // Hysteresis breakpoint check: enter <520, stay at 525, exit >=536
+  env.setFooterWidth(515);
+  assert.equal(hud.classList.contains('is-narrow'), true);
+  env.setFooterWidth(525);
+  assert.equal(hud.classList.contains('is-narrow'), true);
+  env.setFooterWidth(536);
+  assert.equal(hud.classList.contains('is-narrow'), false);
+
   env.window.__studioHudUnmount();
 });

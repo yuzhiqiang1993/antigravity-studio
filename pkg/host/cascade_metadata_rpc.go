@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -359,9 +360,9 @@ func buildCascadeGeneratorSnapshot(cascadeID string, entries []rawCascadeGenerat
 			}
 		}
 		var tpsPtr *float64
-		if hasStream && streamDur >= 10*time.Millisecond && outTokens > 0 {
+		if hasStream && streamDur >= 250*time.Millisecond && outTokens > 0 {
 			tps := float64(outTokens) / streamDur.Seconds()
-			if !math.IsNaN(tps) && !math.IsInf(tps, 0) && tps > 0 {
+			if !math.IsNaN(tps) && !math.IsInf(tps, 0) && tps > 0 && tps <= 600 {
 				rounded := math.Round(tps*10) / 10
 				tpsPtr = &rounded
 			}
@@ -510,29 +511,99 @@ func parseProtoDuration(raw json.RawMessage) (time.Duration, bool) {
 
 func classifyCascadeErrorStatus(chatErr json.RawMessage, hadRetry bool, retryErr json.RawMessage, hasFinalOutput bool) (string, string) {
 	if msg := extractCascadeErrorHint(chatErr); msg != "" {
-		return classifyErrorHintKind(msg), msg
+		return ClassifyHUDErrorStatus(0, "", msg), msg
 	}
 	if hadRetry && !hasFinalOutput {
 		hint := extractCascadeErrorHint(retryErr)
-		if hint != "" && classifyErrorHintKind(hint) == "rate_limited" {
-			return "rate_limited", hint
+		if hint != "" {
+			kind := ClassifyHUDErrorStatus(0, "", hint)
+			if kind != "error" {
+				return kind, hint
+			}
 		}
 		return "retrying", hint
 	}
 	return "ok", ""
 }
 
-func classifyErrorHintKind(hint string) string {
-	lower := strings.ToLower(hint)
-	if strings.Contains(lower, "429") ||
-		strings.Contains(lower, "rate_limit") ||
-		strings.Contains(lower, "rate limit") ||
-		strings.Contains(lower, "resource_exhausted") ||
-		strings.Contains(lower, "quota") ||
-		strings.Contains(lower, "too many requests") {
+// ClassifyHUDErrorStatus 对网关活动日志及宿主 RPC 错误做 8 分类语义识别，
+// 显式排除 "context deadline exceeded" 以避免把网络超时误判为上下文超限。
+func ClassifyHUDErrorStatus(statusCode int, errorSource, errorMsg string) string {
+	switch statusCode {
+	case http.StatusTooManyRequests:
+		return "rate_limited"
+	case http.StatusRequestEntityTooLarge:
+		return "context_overflow"
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return "auth_error"
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return "service_unavailable"
+	case 499:
+		return "canceled"
+	}
+
+	lower := strings.ToLower(strings.TrimSpace(errorSource + " " + errorMsg))
+	if lower == "" {
+		return "error"
+	}
+	if containsAnySubstring(lower, "canceled", "cancelled", "user aborted", "request was aborted", "client closed request", " 499", "(499)") {
+		return "canceled"
+	}
+	if containsAnySubstring(lower, "429", "rate_limit", "rate limit", "too many requests", "resource_exhausted", "quota limit") {
 		return "rate_limited"
 	}
+	if !strings.Contains(lower, "context deadline exceeded") && containsAnySubstring(lower,
+		"prompt is too long",
+		"input is too long",
+		"maximum context length",
+		"context length exceeded",
+		"context_length_exceeded",
+		"exceeds the maximum",
+		"too many tokens",
+		"token limit",
+		"context window exceeded",
+		"request payload size exceeds",
+		"payload too large",
+	) {
+		return "context_overflow"
+	}
+	if containsAnySubstring(lower, "insufficient_quota", "insufficient quota", "quota_exhausted", "quota exhausted", "quota has been exhausted", "billing", "credit balance", "out of quota", "quota") {
+		return "quota_exhausted"
+	}
+	if containsAnySubstring(lower, "unauthorized", "unauthenticated", "invalid api key", "invalid_api_key", "invalid_grant", "permission denied", "oauth") {
+		return "auth_error"
+	}
+	if containsAnySubstring(lower, "service unavailable", "overloaded", "bad gateway", "gateway timeout", "502", "503", "504") {
+		return "service_unavailable"
+	}
+	if containsAnySubstring(lower,
+		"context deadline exceeded",
+		"deadline exceeded",
+		"timeout",
+		"timed out",
+		"connection reset",
+		"connection refused",
+		"dial tcp",
+		"unexpected eof",
+		"socket hang up",
+		"broken pipe",
+		"network error",
+		"failed to fetch",
+		"econnreset",
+		"econnrefused",
+	) {
+		return "network_error"
+	}
 	return "error"
+}
+
+func containsAnySubstring(text string, needles ...string) bool {
+	for _, needle := range needles {
+		if strings.Contains(text, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 func extractCascadeErrorHint(raw json.RawMessage) string {

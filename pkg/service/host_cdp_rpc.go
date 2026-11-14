@@ -1835,8 +1835,8 @@ func (s *StudioService) queryHUDGatewaySession(
 	if !latest.isSuccess() {
 		status = classifyHUDGatewayError(latest.statusCode, latest.errorSource, latest.errorMsg)
 		errorHint = truncateHUDErrorText(latest.errorMsg)
-		if errorHint == "" && latest.statusCode == http.StatusTooManyRequests {
-			errorHint = "请求触发限流 (429)"
+		if errorHint == "" {
+			errorHint = defaultHUDErrorHint(status, latest.statusCode)
 		}
 	}
 
@@ -2548,18 +2548,31 @@ func parseDOMContextWindow(raw string) int64 {
 }
 
 func classifyHUDGatewayError(statusCode int, errorSource, errorMsg string) string {
-	if statusCode == http.StatusTooManyRequests {
-		return "rate_limited"
+	return host.ClassifyHUDErrorStatus(statusCode, errorSource, errorMsg)
+}
+
+func defaultHUDErrorHint(status string, statusCode int) string {
+	switch status {
+	case "rate_limited":
+		return "请求触发限流 (429)"
+	case "context_overflow":
+		return "输入超出模型上下文物理上限"
+	case "quota_exhausted":
+		return "当前账号配额已耗尽"
+	case "auth_error":
+		return "上游鉴权失败，请检查账号凭据"
+	case "service_unavailable":
+		return "上游服务暂时过载或不可用"
+	case "network_error":
+		return "上游网络连接或响应超时"
+	case "canceled":
+		return "当前请求已被取消"
+	default:
+		if statusCode >= 400 {
+			return fmt.Sprintf("请求异常 (%d)", statusCode)
+		}
+		return ""
 	}
-	combined := strings.ToLower(errorSource + " " + errorMsg)
-	if strings.Contains(combined, "429") ||
-		strings.Contains(combined, "rate_limit") ||
-		strings.Contains(combined, "rate limit") ||
-		strings.Contains(combined, "resource_exhausted") ||
-		strings.Contains(combined, "quota") {
-		return "rate_limited"
-	}
-	return "error"
 }
 
 func truncateHUDErrorText(s string) string {
