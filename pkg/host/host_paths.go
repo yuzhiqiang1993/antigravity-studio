@@ -143,7 +143,11 @@ func hostInstallationCandidates(goos, home string, hostType model.HostType, gete
 			local = filepath.Join(home, "AppData", "Local")
 		}
 		if hostType == model.HostTypeCLI {
-			paths = append(paths, filepath.Join(home, "bin", "agy.exe"), filepath.Join(local, "agy", "bin", "agy.exe"))
+			paths = append(paths,
+				filepath.Join(home, ".gemini", "bin", "agy.exe"),
+				filepath.Join(home, "bin", "agy.exe"),
+				filepath.Join(local, "agy", "bin", "agy.exe"),
+			)
 		} else {
 			var dirs []string
 			switch hostType {
@@ -185,6 +189,7 @@ func hostInstallationCandidates(goos, home string, hostType model.HostType, gete
 			"/opt/homebrew/bin",
 			"/usr/local/bin",
 			filepath.Join(home, ".local/bin"),
+			filepath.Join(home, ".gemini/bin"),
 			filepath.Join(home, ".gemini/antigravity/bin"),
 			filepath.Join(home, ".antigravity/bin"),
 			filepath.Join(home, ".cargo/bin"),

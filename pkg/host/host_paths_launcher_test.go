@@ -73,6 +73,15 @@ func TestHostPathsInstallationResolution(t *testing.T) {
 	if !reflect.DeepEqual(lookedUp, []string{"antigravity"}) || len(linux) != 1 {
 		t.Fatalf("Linux guessed a layout: %v %v", lookedUp, linux)
 	}
+
+	darwinCLI := hostInstallationCandidates("darwin", dir, model.HostTypeCLI, getenv, func(string) (string, error) { return "", os.ErrNotExist })
+	if !strings.Contains(strings.Join(darwinCLI, "\n"), filepath.Join(dir, ".gemini/bin", "agy")) {
+		t.Fatalf("darwin CLI missing ~/.gemini/bin/agy: %v", darwinCLI)
+	}
+	winCLI := hostInstallationCandidates("windows", dir, model.HostTypeCLI, getenv, func(string) (string, error) { return "", os.ErrNotExist })
+	if !strings.Contains(strings.Join(winCLI, "\n"), filepath.Join(dir, ".gemini", "bin", "agy.exe")) {
+		t.Fatalf("windows CLI missing ~/.gemini/bin/agy.exe: %v", winCLI)
+	}
 }
 
 func TestHostPathsSettingsShareSnapshotBase(t *testing.T) {
