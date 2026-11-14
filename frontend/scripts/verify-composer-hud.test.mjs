@@ -125,6 +125,13 @@ function createFakeDOMSandbox(options = {}) {
     removeEventListener(type, fn) {
       this.evListeners.get(type)?.delete(fn);
     }
+    focus() {}
+    dispatchEvent(ev) {
+      const fns = this.evListeners.get(ev?.type);
+      if (fns) {
+        for (const fn of fns) fn(ev);
+      }
+    }
     click() {
       const fns = this.evListeners.get('click');
       if (fns) {
@@ -411,7 +418,7 @@ function kvTextMap(root) {
   return map;
 }
 
-test('composer_hud renders v2 seamless dock layout, merged context ratio, and persistent expand/collapse states', () => {
+test('composer_hud renders v2 seamless dock layout, merged context ratio, and persistent expand/collapse states', async () => {
   const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
   const hud = env.hud();
   const topHud = env.topHud();
@@ -433,14 +440,22 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(hud.classList.contains('is-collapsed'), false);
   assert.equal(foldBtn.classList.contains('is-expanded'), true);
 
-  // 1. Initial empty/syncing snapshot & icon-only optimize button hidden when input empty
+  // 1. Initial empty/syncing snapshot & upgraded Sparkles SVG icon + custom hover tooltip hidden when input empty
   const optBtn = hud.querySelector('.agy-studio-hud-btn');
   assert.ok(optBtn, 'Optimize button must exist inside HUD');
-  assert.equal(optBtn.textContent, '✦', 'Optimize button must be icon-only with no text');
-  assert.equal(optBtn.getAttribute('aria-label'), '优化提示词');
+  const sparkEl = optBtn.querySelector('.agy-studio-hud-spark');
+  const sparkSvg = optBtn.querySelector('.agy-studio-hud-spark-svg');
+  assert.ok(sparkEl && sparkSvg, 'Optimize button must render upgraded SVG icon');
+  assert.equal(sparkEl.textContent, '', 'Optimize icon slot must not fall back to raw text');
+  assert.equal(sparkSvg.getAttribute('width'), '16');
+  assert.equal(sparkSvg.getAttribute('height'), '16');
+  assert.equal(optBtn.getAttribute('aria-label'), '优化提示词（Gemini Flash 极速）');
+  const optTipTitle = optBtn.querySelector('.agy-studio-hud-opt-tip-title');
+  const optTipModel = optBtn.querySelector('.agy-studio-hud-opt-tip-model');
+  assert.equal(optTipTitle?.textContent, '优化提示词');
+  assert.equal(optTipModel?.textContent, 'Gemini Flash 极速');
   assert.equal(optBtn.classList.contains('is-hidden'), true, 'Optimize icon must stay hidden while input is empty');
   assert.match(hud.textContent, /--%/);
-  assert.doesNotMatch(hud.textContent, /优化/);
   assert.doesNotMatch(hud.textContent, /t\/s/);
 
   // Typing shows optimize icon immediately; clearing via DOM mutation hides it immediately
@@ -451,7 +466,7 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   env.triggerMutations([{ target: env.input }]);
   assert.equal(optBtn.classList.contains('is-hidden'), true, 'Optimize icon must hide immediately when input is cleared');
 
-  // Re-populate input and verify configured optimize_model tooltip
+  // Re-populate input and verify configured optimize_model tooltip updates immediately
   env.input.textContent = '优化这条提示词';
   env.document.dispatchEvent({ type: 'input', target: env.input });
   assert.equal(optBtn.classList.contains('is-hidden'), false);
@@ -463,7 +478,26 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
     performance: null,
   });
   env.flushRAF();
-  assert.equal(optBtn.title, '优化提示词（gemini-3-flash）');
+  assert.equal(optTipTitle?.textContent, '优化提示词');
+  assert.equal(optTipModel?.textContent, 'gemini-3-flash');
+  assert.equal(optBtn.getAttribute('aria-label'), '优化提示词（gemini-3-flash）');
+
+  // Clicking optimize button transitions tooltip & SVG icon across loading -> success
+  optBtn.click();
+  assert.equal(optBtn.classList.contains('is-loading'), true);
+  assert.equal(optTipTitle?.textContent, '正在优化提示词...');
+  assert.equal(optTipModel?.classList.contains('is-hidden'), true);
+  const optCall = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
+  assert.ok(optCall, 'clicking optimize button should invoke optimize_prompt bridge action');
+  env.window.__studioOnBridgeReply(
+    optCall.reqId,
+    JSON.stringify({ optimized_text: '请精确重构提示词并附带单测。', model_id: 'gemini-3-flash', duration_ms: 320 })
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(optBtn.classList.contains('is-success'), true);
+  assert.equal(optTipTitle?.textContent, '提示词已优化');
+  assert.equal(env.input.textContent, '请精确重构提示词并附带单测。');
+
   env.input.textContent = '';
   env.document.dispatchEvent({ type: 'input', target: env.input });
   assert.equal(optBtn.classList.contains('is-hidden'), true);
@@ -529,10 +563,7 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(hud.classList.contains('is-streaming'), true);
   assert.equal(topHud.classList.contains('is-streaming'), true);
   assert.equal(topHud.classList.contains('is-empty'), false);
-  const activeMarquee = env.marquee();
-  assert.ok(activeMarquee, 'Studio SVG marquee must mount on composer host');
-  assert.equal(activeMarquee.classList.contains('is-active'), true);
-  assert.equal(activeMarquee.firstChild?.children?.length, 27, 'Studio marquee must render 24 tail slices + 3 head paths');
+  assert.equal(env.marquee(), null, 'Marquee border animation must remain removed even while streaming');
   assert.equal(hud.querySelectorAll('.agy-studio-hud-seg').length, 1);
   assert.equal(hud.querySelector('.agy-studio-hud-pct')?.textContent, '30%');
   assert.equal(hud.querySelector('.agy-studio-hud-cap')?.textContent, '60K/200K');
@@ -615,7 +646,7 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
 
   assert.equal(hud.classList.contains('is-streaming'), false);
   assert.equal(topHud.classList.contains('is-streaming'), false);
-  assert.equal(env.marquee()?.classList.contains('is-active'), false);
+  assert.equal(env.marquee(), null);
   assert.equal(hud.querySelector('.agy-studio-hud-pct')?.textContent, '68%');
   assert.equal(hud.querySelector('.agy-studio-hud-cap')?.textContent, '136K/200K');
   assert.doesNotMatch(topHud.textContent, /13976 ms/);

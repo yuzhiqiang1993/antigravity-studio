@@ -3,15 +3,11 @@
 
   var HUD_ATTR = "data-studio-hud";
   var HUD_TOP_ATTR = "data-studio-hud-top";
-  var MARQUEE_ATTR = "data-studio-hud-marquee";
-  var MARQUEE_REL_ATTR = "data-studio-hud-rel";
-  var MARQUEE_ACTIVE_ATTR = "data-studio-hud-marquee-active";
   var STYLE_ID = "agy-studio-hud-style";
   var COLLAPSE_STORAGE_KEY = "agy_studio_hud_top_collapsed";
   var COMPACT_BREAKPOINT = 380;
   var NARROW_BREAKPOINT = 520;
   var REMOUNT_DEBOUNCE_MS = 24;
-  var MARQUEE_BASE_PERIMETER = 960;
 
   function readCollapsedPref() {
     try {
@@ -72,13 +68,8 @@
     observer: null,
     resizeObserver: null,
     observedFooter: null,
-    observedMarqueeHost: null,
     hudEl: null,
     topEl: null,
-    marqueeEl: null,
-    marqueeHost: null,
-    marqueeKey: "",
-    marqueeActive: false,
     styleSheet: null,
     els: null,
     eventsBound: false,
@@ -191,7 +182,7 @@
     "  display: inline-flex;",
     "  align-items: center;",
     "  justify-content: center;",
-    "  width: 24px;",
+    "  width: 26px;",
     "  height: 24px;",
     "  padding: 0;",
     "  margin: 0;",
@@ -204,17 +195,53 @@
     "  cursor: pointer;",
     "  flex-shrink: 0;",
     "  white-space: nowrap;",
+    "  outline: none;",
     "  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.15s ease;",
     "}",
     ".agy-studio-hud-btn.is-hidden{ display: none; }",
-    ".agy-studio-hud-btn:hover:not(:disabled){ background: var(--hud-bg-hover); }",
-    ".agy-studio-hud-btn:active:not(:disabled){ transform: scale(0.96); }",
-    ".agy-studio-hud-btn:disabled{ opacity: 0.65; cursor: wait; }",
-    ".agy-studio-hud-btn.is-loading .agy-studio-hud-spark{ animation: agyStudioSpin 1s linear infinite; }",
+    ".agy-studio-hud-btn:hover:not(:disabled), .agy-studio-hud-btn:focus-visible:not(:disabled){ background: var(--hud-bg-hover); }",
+    ".agy-studio-hud-btn:hover:not(:disabled) .agy-studio-hud-spark{ filter: brightness(1.12); transform: scale(1.05); }",
+    ".agy-studio-hud-btn:active:not(:disabled){ transform: scale(0.95); }",
+    ".agy-studio-hud-btn:disabled{ opacity: 0.7; cursor: wait; }",
+    ".agy-studio-hud-btn.is-loading .agy-studio-hud-spark{ animation: agyStudioSpin 0.9s linear infinite; }",
     ".agy-studio-hud-btn.is-success{ color: var(--hud-ok); }",
     ".agy-studio-hud-btn.is-success .agy-studio-hud-spark{ color: var(--hud-ok); }",
     ".agy-studio-hud-btn.is-error{ color: var(--hud-danger); }",
-    ".agy-studio-hud-spark{ display: inline-flex; align-items: center; justify-content: center; font-size: 11px; line-height: 1; color: var(--hud-accent); }",
+    ".agy-studio-hud-btn.is-error .agy-studio-hud-spark{ color: var(--hud-danger); }",
+    ".agy-studio-hud-spark{ display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; line-height: 1; color: var(--hud-accent); transition: transform 0.14s ease, filter 0.14s ease, color 0.14s ease; }",
+    ".agy-studio-hud-spark-svg{ display: block; width: 16px; height: 16px; }",
+    ".agy-studio-hud-opt-tip{",
+    "  position: absolute;",
+    "  bottom: calc(100% + 8px);",
+    "  left: 0;",
+    "  display: inline-flex;",
+    "  align-items: center;",
+    "  gap: 5px;",
+    "  max-width: min(280px, calc(100vw - 24px));",
+    "  padding: 5px 9px;",
+    "  border-radius: 8px;",
+    "  background: var(--hud-pop-bg);",
+    "  border: 1px solid var(--hud-pop-border);",
+    "  box-shadow: var(--hud-pop-shadow);",
+    "  backdrop-filter: blur(14px) saturate(150%);",
+    "  -webkit-backdrop-filter: blur(14px) saturate(150%);",
+    "  font-size: 11px;",
+    "  line-height: 1.3;",
+    "  white-space: nowrap;",
+    "  pointer-events: none;",
+    "  opacity: 0;",
+    "  visibility: hidden;",
+    "  transform: translateY(4px) scale(0.97);",
+    "  transform-origin: bottom left;",
+    "  transition: opacity 0.14s cubic-bezier(0.16, 1, 0.3, 1), transform 0.14s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.14s ease;",
+    "  z-index: 99999;",
+    "}",
+    ".agy-studio-hud-opt-tip.align-right{ left: auto; right: 0; transform-origin: bottom right; }",
+    ".agy-studio-hud-btn:hover .agy-studio-hud-opt-tip, .agy-studio-hud-btn:focus-visible .agy-studio-hud-opt-tip{ opacity: 1; visibility: visible; transform: translateY(0) scale(1); }",
+    ".agy-studio-hud-opt-tip-title{ font-weight: 600; color: var(--hud-fg); flex-shrink: 0; }",
+    ".agy-studio-hud-opt-tip-sep{ color: var(--hud-muted); opacity: 0.65; flex-shrink: 0; }",
+    ".agy-studio-hud-opt-tip-model{ font-family: var(--hud-mono); font-size: 10px; font-weight: 500; color: var(--hud-accent); overflow: hidden; text-overflow: ellipsis; max-width: 156px; }",
+    ".agy-studio-hud-opt-tip-sep.is-hidden, .agy-studio-hud-opt-tip-model.is-hidden{ display: none; }",
     ".agy-studio-hud-fold-btn{",
     "  position: relative;",
     "  display: inline-flex;",
@@ -422,55 +449,13 @@
     ".agy-studio-hud.is-narrow .agy-studio-hud-cap, .agy-studio-hud.is-narrow .agy-studio-hud-cap-sep{ display: none; }",
     ".agy-studio-hud.is-compact{ gap: 1px; padding: 1px 0; }",
     ".agy-studio-hud.is-compact .agy-studio-hud-pct{ display: none; }",
-    ".agy-studio-hud.is-compact .agy-studio-hud-btn{ width: 22px; padding: 0; }",
+    ".agy-studio-hud.is-compact .agy-studio-hud-btn{ width: 26px; padding: 0; }",
     ".agy-studio-hud.is-compact .agy-studio-hud-seg, .agy-studio-hud.is-compact .agy-studio-hud-fold-btn{ padding: 0 5px; }",
-    "[data-studio-hud-rel='1']{ position: relative !important; }",
-    "[data-studio-hud-marquee-active='1']{",
-    "  box-shadow: 0 0 24px -4px rgba(99,102,241,0.22), 0 0 8px -2px rgba(56,189,248,0.14) !important;",
-    "  transition: box-shadow 0.5s cubic-bezier(0.16, 1, 0.3, 1);",
-    "}",
-    ".agy-studio-hud-marquee{",
-    "  --marquee-primary: #818cf8;",
-    "  --marquee-tail: #38bdf8;",
-    "  position: absolute;",
-    "  inset: 0;",
-    "  z-index: 25;",
-    "  display: block;",
-    "  overflow: visible;",
-    "  pointer-events: none;",
-    "  opacity: 0;",
-    "  transition: opacity 0.5s cubic-bezier(0.16, 1, 0.3, 1);",
-    "  filter: drop-shadow(0 0 2px rgba(129,140,248,0.68)) drop-shadow(0 0 6px rgba(56,189,248,0.28));",
-    "}",
-    ".agy-studio-hud-marquee[data-theme='light']{",
-    "  --marquee-primary: #4f46e5;",
-    "  --marquee-tail: #0ea5e9;",
-    "  filter: drop-shadow(0 0 2px rgba(79,70,229,0.52)) drop-shadow(0 0 5px rgba(14,165,233,0.22));",
-    "}",
-    ".agy-studio-hud-marquee.is-active{ opacity: 1; }",
-    ".agy-studio-hud-marquee:not(.is-active) .agy-studio-marquee-slice,",
-    ".agy-studio-hud-marquee:not(.is-active) .agy-studio-marquee-head-core,",
-    ".agy-studio-hud-marquee:not(.is-active) .agy-studio-marquee-head-glow{ animation: none !important; }",
-    ".agy-studio-marquee-slice{",
-    "  stroke-dashoffset: var(--marquee-start);",
-    "  animation: agyStudioMarqueeOrbit var(--marquee-cycle, 5000ms) linear infinite;",
-    "}",
-    ".agy-studio-marquee-head-core{",
-    "  animation: agyStudioMarqueeOrbit var(--marquee-cycle, 5000ms) linear infinite, agyStudioHeadSpark 2s ease-in-out infinite alternate;",
-    "}",
-    ".agy-studio-marquee-head-glow{",
-    "  animation: agyStudioMarqueeOrbit var(--marquee-cycle, 5000ms) linear infinite, agyStudioHeadCorona 2s ease-in-out infinite alternate;",
-    "}",
     "@keyframes agyStudioSpin{ from{ transform: rotate(0deg); } to{ transform: rotate(360deg); } }",
-    "@keyframes agyStudioMarqueeOrbit{ to{ stroke-dashoffset: calc(var(--marquee-start) - var(--marquee-perimeter)); } }",
-    "@keyframes agyStudioHeadSpark{ 0%{ opacity: 0.92; } 100%{ opacity: 1; } }",
-    "@keyframes agyStudioHeadCorona{ 0%{ opacity: 0.55; } 100%{ opacity: 0.9; } }",
     "@keyframes agyStudioPulse{ 0%, 100%{ opacity: 0.45; transform: scale(0.92); } 50%{ opacity: 1; transform: scale(1.1); } }",
     "@media (prefers-reduced-motion: reduce){",
     "  .agy-studio-hud, .agy-studio-hud *, .agy-studio-hud::before,",
-    "  .agy-studio-hud-top, .agy-studio-hud-top *, .agy-studio-hud-marquee{ transition: none !important; animation: none !important; }",
-    "  .agy-studio-hud-marquee{ display: none !important; }",
-    "  [data-studio-hud-marquee-active='1']{ outline: 1.5px solid #6366f1; outline-offset: -1.5px; }",
+    "  .agy-studio-hud-top, .agy-studio-hud-top *{ transition: none !important; animation: none !important; }",
     "}"
   ].join("\n");
 
@@ -1106,14 +1091,37 @@
     var next = !state.topCollapsed;
     writeCollapsedPref(next);
     applyCollapseState(next);
-    syncMarqueeGeometry();
-    if (!state.unmounted) {
-      setTimeout(function () {
-        if (!state.unmounted) {
-          syncMarqueeGeometry();
-        }
-      }, 240);
+  }
+
+  function setOptimizeIconMode(svgNode, mode) {
+    if (!svgNode) {
+      return;
     }
+    var nextMode = mode || "idle";
+    if (svgNode.__hudMode === nextMode) {
+      return;
+    }
+    svgNode.__hudMode = nextMode;
+    while (svgNode.firstChild) {
+      svgNode.removeChild(svgNode.firstChild);
+    }
+    if (nextMode === "loading") {
+      svgNode.appendChild(svgEl("path", { d: "M21 12a9 9 0 1 1-6.219-8.56", "stroke-width": 2.1 }));
+      return;
+    }
+    if (nextMode === "success") {
+      svgNode.appendChild(svgEl("path", { d: "M20 6 9 17l-5-5", "stroke-width": 2.2 }));
+      return;
+    }
+    svgNode.appendChild(svgEl("path", {
+      d: "M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z",
+      fill: "currentColor",
+      "fill-opacity": "0.14"
+    }));
+    svgNode.appendChild(svgEl("path", { d: "M20 3v4" }));
+    svgNode.appendChild(svgEl("path", { d: "M22 5h-4" }));
+    svgNode.appendChild(svgEl("path", { d: "M4 17v2" }));
+    svgNode.appendChild(svgEl("path", { d: "M5 18H3" }));
   }
 
   function buildHUD() {
@@ -1189,13 +1197,36 @@
     ctxPop.appendChild(ctxRows);
     ctxSeg.appendChild(ctxPop);
 
-    // 2. ✦ 增强提示词图标按钮（仅在输入框有值时显示，纯图标无文字）
+    // 2. ✦ 增强提示词图标按钮（仅在输入框有值时显示，纯图标 + 悬停提示浮层）
     var optBtn = el("button", "agy-studio-hud-btn is-hidden");
     optBtn.type = "button";
-    optBtn.setAttribute("aria-label", "优化提示词");
-    optBtn.title = "优化提示词（优先 Gemini Flash 极速）";
-    var sparkIcon = el("span", "agy-studio-hud-spark", "✦");
+    optBtn.setAttribute("aria-label", "优化提示词（Gemini Flash 极速）");
+    var sparkIcon = el("span", "agy-studio-hud-spark");
+    var sparkSvg = svgEl("svg", {
+      class: "agy-studio-hud-spark-svg",
+      width: 16,
+      height: 16,
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": 1.8,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true"
+    });
+    setOptimizeIconMode(sparkSvg, "idle");
+    sparkIcon.appendChild(sparkSvg);
     optBtn.appendChild(sparkIcon);
+
+    var optTip = el("span", "agy-studio-hud-opt-tip");
+    optTip.setAttribute("role", "tooltip");
+    var optTipTitle = el("span", "agy-studio-hud-opt-tip-title", "优化提示词");
+    var optTipSep = el("span", "agy-studio-hud-opt-tip-sep", "·");
+    var optTipModel = el("span", "agy-studio-hud-opt-tip-model", "Gemini Flash 极速");
+    optTip.appendChild(optTipTitle);
+    optTip.appendChild(optTipSep);
+    optTip.appendChild(optTipModel);
+    optBtn.appendChild(optTip);
 
     // 3. 顶部遥测信息条折叠/展开开关（位于右侧，收放时前序控件水平位置保持静止）
     var foldBtn = el("button", "agy-studio-hud-fold-btn");
@@ -1244,9 +1275,12 @@
 
     // 悬停或键盘聚焦时自适应左右对齐，防止窄侧边栏浮层溢出屏幕
     var alignCtx = function () { adjustPopoverAlign(ctxSeg, ctxPop, 308); };
+    var alignOptTip = function () { adjustPopoverAlign(optBtn, optTip, 220); };
     var alignFold = function () { adjustPopoverAlign(foldBtn, foldPop, 308); };
     ctxSeg.addEventListener("mouseenter", alignCtx);
     ctxSeg.addEventListener("focusin", alignCtx);
+    optBtn.addEventListener("mouseenter", alignOptTip);
+    optBtn.addEventListener("focusin", alignOptTip);
     foldBtn.addEventListener("mouseenter", alignFold);
     foldBtn.addEventListener("focusin", alignFold);
     foldBtn.addEventListener("click", function (ev) {
@@ -1277,6 +1311,11 @@
       ctxRowItems: ctxRowItems,
       optBtn: optBtn,
       sparkIcon: sparkIcon,
+      sparkSvg: sparkSvg,
+      optTip: optTip,
+      optTipTitle: optTipTitle,
+      optTipSep: optTipSep,
+      optTipModel: optTipModel,
       foldBtn: foldBtn,
       foldSumRoute: foldSumRoute.val,
       foldSumIO: foldSumIO.val,
@@ -1597,9 +1636,11 @@
     var perfData = pick(data, "performance", "metrics");
     var rootSrcKind = pick(data, "source_kind", "sourceKind") || "";
     var rootSrcLabel = pick(data, "source_label", "sourceLabel") || "";
-    var optModelName = String(pick(data, "optimize_model", "optimizeModel") || "").trim();
+    if (Object.prototype.hasOwnProperty.call(data, "optimize_model") || Object.prototype.hasOwnProperty.call(data, "optimizeModel")) {
+      state.optimizeModelName = String(pick(data, "optimize_model", "optimizeModel") || "").trim();
+    }
     if (!state.optimizing && e.optBtn && !e.optBtn.classList.contains("is-success") && !e.optBtn.classList.contains("is-error")) {
-      e.optBtn.title = optModelName ? ("优化提示词（" + optModelName + "）") : "优化提示词（Gemini Flash 极速）";
+      syncOptimizeTooltip("idle");
     }
 
     // 1. 渲染底部上下文窗口环与比例摘要（已用/上限合并于底部圆环旁）
@@ -1835,7 +1876,6 @@
       setClassFlag(e.hud, "is-empty", !hasCtx);
       setClassFlag(e.top, "is-streaming", false);
       setClassFlag(e.top, "is-empty", !hasCtx);
-      setMarqueeActive(false);
       var emptyLabel = rootSrcLabel || "新会话";
       setTextIfChanged(e.topSourceText, emptyLabel);
       applyAlertStyle(e.topSourceChip, "");
@@ -1909,7 +1949,6 @@
     setClassFlag(e.hud, "is-empty", false);
     setClassFlag(e.top, "is-streaming", isStreaming);
     setClassFlag(e.top, "is-empty", false);
-    setMarqueeActive(isStreaming);
 
     var badgeText = perfSrcLabel;
     if (perfStatus === "streaming") {
@@ -2061,7 +2100,9 @@
     if (!inputEl) {
       return;
     }
-    inputEl.focus();
+    if (typeof inputEl.focus === "function") {
+      inputEl.focus();
+    }
 
     if (inputEl.tagName === "TEXTAREA" || inputEl.tagName === "INPUT") {
       var proto = inputEl.tagName === "TEXTAREA" ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
@@ -2071,8 +2112,10 @@
       } else {
         inputEl.value = text;
       }
-      inputEl.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText", data: text }));
-      inputEl.dispatchEvent(new Event("change", { bubbles: true }));
+      if (typeof inputEl.dispatchEvent === "function") {
+        inputEl.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText", data: text }));
+        inputEl.dispatchEvent(new Event("change", { bubbles: true }));
+      }
       return;
     }
 
@@ -2110,25 +2153,57 @@
       }
     }
 
-    try {
-      inputEl.dispatchEvent(
-        usedExecCommand
-          ? new InputEvent("input", { bubbles: true })
-          : new InputEvent("input", {
-              bubbles: true,
-              cancelable: false,
-              inputType: "insertText",
-              data: text
-            })
-      );
-    } catch (_) {
-      inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+    if (typeof inputEl.dispatchEvent === "function") {
+      try {
+        inputEl.dispatchEvent(
+          usedExecCommand
+            ? new InputEvent("input", { bubbles: true })
+            : new InputEvent("input", {
+                bubbles: true,
+                cancelable: false,
+                inputType: "insertText",
+                data: text
+              })
+        );
+      } catch (_) {
+        if (typeof Event === "function") {
+          inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+        } else {
+          inputEl.dispatchEvent({ type: "input", bubbles: true });
+        }
+      }
     }
   }
 
-  function idleOptimizeBtnTitle() {
-    var m = state.metrics ? String(pick(state.metrics, "optimize_model", "optimizeModel") || "").trim() : "";
-    return m ? ("优化提示词（" + m + "）") : "优化提示词（Gemini Flash 极速）";
+  function currentOptimizeModelLabel() {
+    var m = String(state.optimizeModelName || (state.metrics ? pick(state.metrics, "optimize_model", "optimizeModel") : "") || "").trim();
+    return m || "Gemini Flash 极速";
+  }
+
+  function syncOptimizeTooltip(mode) {
+    if (!state.els || !state.els.optBtn) {
+      return;
+    }
+    var btn = state.els.optBtn;
+    var labels = {
+      loading: { title: "正在优化提示词...", model: "" },
+      success: { title: "提示词已优化", model: "" },
+      error: { title: "优化失败，点击重试", model: "" },
+      idle: { title: "优化提示词", model: currentOptimizeModelLabel() }
+    };
+    var cfg = labels[mode] || labels.idle;
+    btn.setAttribute("aria-label", cfg.model ? (cfg.title + "（" + cfg.model + "）") : cfg.title);
+    if (state.els.optTipTitle) {
+      setTextIfChanged(state.els.optTipTitle, cfg.title);
+    }
+    var hasModel = Boolean(cfg.model);
+    if (state.els.optTipSep) {
+      setClassFlag(state.els.optTipSep, "is-hidden", !hasModel);
+    }
+    if (state.els.optTipModel) {
+      setTextIfChanged(state.els.optTipModel, cfg.model);
+      setClassFlag(state.els.optTipModel, "is-hidden", !hasModel);
+    }
   }
 
   function syncOptimizeButtonVisibility(footer) {
@@ -2163,26 +2238,22 @@
     if (mode === "loading") {
       btn.disabled = true;
       btn.classList.add("is-loading");
-      btn.title = "正在优化提示词...";
-      btn.setAttribute("aria-label", "正在优化提示词");
-      state.els.sparkIcon.textContent = "✦";
+      setOptimizeIconMode(state.els.sparkSvg, "loading");
+      syncOptimizeTooltip("loading");
     } else if (mode === "success") {
       btn.disabled = false;
       btn.classList.add("is-success");
-      btn.title = "提示词已优化";
-      btn.setAttribute("aria-label", "提示词已优化");
-      state.els.sparkIcon.textContent = "✓";
+      setOptimizeIconMode(state.els.sparkSvg, "success");
+      syncOptimizeTooltip("success");
     } else if (mode === "error") {
       btn.disabled = false;
       btn.classList.add("is-error");
-      btn.title = "优化失败，点击重试";
-      btn.setAttribute("aria-label", "优化失败");
-      state.els.sparkIcon.textContent = "✦";
+      setOptimizeIconMode(state.els.sparkSvg, "idle");
+      syncOptimizeTooltip("error");
     } else {
       btn.disabled = false;
-      btn.title = idleOptimizeBtnTitle();
-      btn.setAttribute("aria-label", "优化提示词");
-      state.els.sparkIcon.textContent = "✦";
+      setOptimizeIconMode(state.els.sparkSvg, "idle");
+      syncOptimizeTooltip("idle");
     }
     syncOptimizeButtonVisibility(state.observedFooter);
   }
@@ -2361,15 +2432,10 @@
       setClassFlag(state.topEl, "is-narrow", isNarrow);
       setClassFlag(state.topEl, "is-compact", isCompact);
     }
-    syncMarqueeGeometry();
   }
 
   function observeFooterResize(footer) {
     if (state.observedFooter === footer) {
-      if (state.resizeObserver && state.marqueeHost && state.observedMarqueeHost !== state.marqueeHost) {
-        state.observedMarqueeHost = state.marqueeHost;
-        state.resizeObserver.observe(state.marqueeHost);
-      }
       updateCompactMode(footer);
       return;
     }
@@ -2378,16 +2444,12 @@
       state.resizeObserver = null;
     }
     state.observedFooter = footer;
-    state.observedMarqueeHost = state.marqueeHost;
     updateCompactMode(footer);
     if (typeof ResizeObserver === "function" && footer) {
       state.resizeObserver = new ResizeObserver(function () {
         updateCompactMode(footer);
       });
       state.resizeObserver.observe(footer);
-      if (state.marqueeHost && state.marqueeHost !== footer) {
-        state.resizeObserver.observe(state.marqueeHost);
-      }
     }
   }
 
@@ -2426,298 +2488,6 @@
         staleList[i].parentNode.removeChild(staleList[i]);
       }
     }
-  }
-
-  function setCssVar(node, name, val) {
-    if (!node || !node.style) {
-      return;
-    }
-    if (typeof node.style.setProperty === "function") {
-      node.style.setProperty(name, String(val));
-    } else {
-      node.style[name] = String(val);
-    }
-  }
-
-  function buildMarqueeOutline(width, height, cornerRadius, strokeWidth) {
-    if (!(width > 0 && height > 0)) {
-      return { path: "", perimeter: 0 };
-    }
-    var inset = Math.min(Math.max(0, strokeWidth / 2), width / 2, height / 2);
-    var w = width - 2 * inset;
-    var h = height - 2 * inset;
-    if (!(w > 0 && h > 0)) {
-      return { path: "", perimeter: 0 };
-    }
-    var radius = Math.max(0, Math.min(cornerRadius - inset, w / 2, h / 2));
-    var right = width - inset;
-    var bottom = height - inset;
-    var path = [
-      "M " + (inset + radius) + " " + inset,
-      "H " + (right - radius),
-      "A " + radius + " " + radius + " 0 0 1 " + right + " " + (inset + radius),
-      "V " + (bottom - radius),
-      "A " + radius + " " + radius + " 0 0 1 " + (right - radius) + " " + bottom,
-      "H " + (inset + radius),
-      "A " + radius + " " + radius + " 0 0 1 " + inset + " " + (bottom - radius),
-      "V " + (inset + radius),
-      "A " + radius + " " + radius + " 0 0 1 " + (inset + radius) + " " + inset,
-      "Z"
-    ].join(" ");
-    var perimeter = 2 * (w + h - 4 * radius) + 2 * Math.PI * radius;
-    return { path: path, perimeter: perimeter };
-  }
-
-  function readCornerRadius(node, fallback) {
-    try {
-      if (typeof window.getComputedStyle === "function" && node) {
-        var cs = window.getComputedStyle(node);
-        var r = parseFloat(cs && cs.borderTopLeftRadius);
-        if (isFinite(r) && r > 0) {
-          return r;
-        }
-      }
-    } catch (_) {
-      // 忽略样式测量异常
-    }
-    return fallback;
-  }
-
-  function ensureRelativeHost(hostEl) {
-    if (!hostEl) {
-      return;
-    }
-    try {
-      if (typeof window.getComputedStyle === "function") {
-        var cs = window.getComputedStyle(hostEl);
-        if (cs && (!cs.position || cs.position === "static")) {
-          hostEl.setAttribute(MARQUEE_REL_ATTR, "1");
-        }
-      }
-    } catch (_) {
-      // 忽略定位检查异常
-    }
-  }
-
-  function findMarqueeHost(footer) {
-    var card = findComposerCard(footer);
-    if (!card) {
-      return null;
-    }
-    var shell = card.parentElement;
-    if (shell && shell !== document.body && shell !== document.documentElement) {
-      var testId = typeof shell.getAttribute === "function" ? shell.getAttribute("data-testid") : "";
-      if (testId !== "conversation-view") {
-        try {
-          var cRect = card.getBoundingClientRect();
-          var sRect = shell.getBoundingClientRect();
-          if (
-            cRect && sRect &&
-            cRect.width > 0 && cRect.height > 0 &&
-            sRect.width > 0 && sRect.height > 0 &&
-            sRect.height <= cRect.height + 110 &&
-            sRect.width <= cRect.width + 48
-          ) {
-            return shell;
-          }
-        } catch (_) {
-          // 忽略外框探测异常
-        }
-      }
-    }
-    return card;
-  }
-
-  function clearMarqueeHostAttrs() {
-    var nodes = document.querySelectorAll("[" + MARQUEE_REL_ATTR + '="1"], [' + MARQUEE_ACTIVE_ATTR + '="1"]');
-    for (var i = 0; i < nodes.length; i++) {
-      if (typeof nodes[i].removeAttribute === "function") {
-        nodes[i].removeAttribute(MARQUEE_REL_ATTR);
-        nodes[i].removeAttribute(MARQUEE_ACTIVE_ATTR);
-      } else if (nodes[i].attributes) {
-        nodes[i].attributes.delete(MARQUEE_REL_ATTR);
-        nodes[i].attributes.delete(MARQUEE_ACTIVE_ATTR);
-      }
-    }
-  }
-
-  function syncMarqueeGeometry() {
-    var svg = state.marqueeEl;
-    var host = state.marqueeHost;
-    if (!svg || !host || !host.isConnected) {
-      return;
-    }
-    var w = 0;
-    var h = 0;
-    try {
-      w = host.clientWidth || 0;
-      h = host.clientHeight || 0;
-      if (!w || !h) {
-        var r = host.getBoundingClientRect();
-        w = w || Math.round(r && r.width || 0);
-        h = h || Math.round(r && r.height || 0);
-      }
-    } catch (_) {
-      w = 0;
-      h = 0;
-    }
-    if (w < 24 || h < 24) {
-      return;
-    }
-    var strokeWidth = 1.6;
-    var cornerRadius = readCornerRadius(host, 16);
-    var key = w + "|" + h + "|" + cornerRadius.toFixed(1);
-    if (state.marqueeKey === key) {
-      return;
-    }
-    state.marqueeKey = key;
-
-    var outline = buildMarqueeOutline(w, h, cornerRadius, strokeWidth);
-    if (!outline.path || outline.perimeter <= 0) {
-      return;
-    }
-    var perimeter = outline.perimeter;
-    var beamLength = Math.min(Math.max(perimeter * 0.24, 180), 240, perimeter * 0.25);
-    var speed = Math.sqrt(perimeter * MARQUEE_BASE_PERIMETER) / 5.0;
-    var cycleMs = speed > 0 ? (perimeter / speed) * 1000 : 5000;
-    var sliceCount = 24;
-    var sliceLength = beamLength / sliceCount;
-
-    svg.setAttribute("width", String(w));
-    svg.setAttribute("height", String(h));
-    svg.setAttribute("viewBox", "0 0 " + w + " " + h);
-    setCssVar(svg, "--marquee-perimeter", perimeter.toFixed(2) + "px");
-    setCssVar(svg, "--marquee-cycle", Math.round(cycleMs) + "ms");
-
-    while (svg.firstChild) {
-      svg.removeChild(svg.firstChild);
-    }
-
-    var g = svgEl("g", {
-      fill: "none",
-      "stroke-width": strokeWidth,
-      "stroke-linejoin": "round"
-    });
-
-    for (var i = 0; i < sliceCount; i++) {
-      var progress = (i + 1) / sliceCount;
-      var sliceWidth = (Math.max(1.0, strokeWidth * 0.6) + (strokeWidth * 0.8) * Math.pow(progress, 1.4)).toFixed(2);
-      var sliceColor = progress > 0.8
-        ? "color-mix(in srgb, var(--marquee-primary), white " + Math.round((progress - 0.8) * 5 * 30) + "%)"
-        : "color-mix(in srgb, var(--marquee-tail), var(--marquee-primary) " + Math.round(progress * 100) + "%)";
-      var sliceOpacity = (0.12 + 0.88 * Math.pow(progress, 1.3)).toFixed(3);
-      var dashArray = sliceLength.toFixed(2) + " " + Math.max(0, perimeter - sliceLength).toFixed(2);
-      var p = svgEl("path", {
-        d: outline.path,
-        class: "agy-studio-marquee-slice",
-        stroke: sliceColor,
-        "stroke-width": sliceWidth,
-        "stroke-opacity": sliceOpacity,
-        "stroke-linecap": i === 0 || i === sliceCount - 1 ? "round" : "butt",
-        "stroke-dasharray": dashArray
-      });
-      setCssVar(p, "--marquee-start", (beamLength - i * sliceLength).toFixed(2) + "px");
-      g.appendChild(p);
-    }
-
-    var headLen = Math.min(8, perimeter);
-    var headDash = headLen.toFixed(2) + " " + Math.max(0, perimeter - headLen).toFixed(2);
-    var headGlow = svgEl("path", {
-      d: outline.path,
-      class: "agy-studio-marquee-slice agy-studio-marquee-head-glow",
-      stroke: "var(--marquee-primary)",
-      "stroke-width": (strokeWidth + 1.6).toFixed(1),
-      "stroke-opacity": "0.65",
-      "stroke-linecap": "round",
-      "stroke-dasharray": headDash
-    });
-    headGlow.style.filter = "blur(2px)";
-    setCssVar(headGlow, "--marquee-start", headLen.toFixed(2) + "px");
-
-    var headBody = svgEl("path", {
-      d: outline.path,
-      class: "agy-studio-marquee-slice agy-studio-marquee-head",
-      stroke: "var(--marquee-primary)",
-      "stroke-width": (strokeWidth + 0.6).toFixed(1),
-      "stroke-linecap": "round",
-      "stroke-dasharray": headDash
-    });
-    setCssVar(headBody, "--marquee-start", headLen.toFixed(2) + "px");
-
-    var headCore = svgEl("path", {
-      d: outline.path,
-      class: "agy-studio-marquee-slice agy-studio-marquee-head-core",
-      stroke: "#FFFFFF",
-      "stroke-width": Math.max(1.0, strokeWidth * 0.6).toFixed(2),
-      "stroke-linecap": "round",
-      "stroke-dasharray": headDash
-    });
-    setCssVar(headCore, "--marquee-start", headLen.toFixed(2) + "px");
-
-    g.appendChild(headGlow);
-    g.appendChild(headBody);
-    g.appendChild(headCore);
-    svg.appendChild(g);
-  }
-
-  function setMarqueeActive(active) {
-    var next = Boolean(active);
-    state.marqueeActive = next;
-    if (next && state.marqueeEl) {
-      syncMarqueeGeometry();
-    }
-    if (state.marqueeEl) {
-      setClassFlag(state.marqueeEl, "is-active", next);
-    }
-    if (state.marqueeHost) {
-      if (next) {
-        state.marqueeHost.setAttribute(MARQUEE_ACTIVE_ATTR, "1");
-      } else if (typeof state.marqueeHost.removeAttribute === "function") {
-        state.marqueeHost.removeAttribute(MARQUEE_ACTIVE_ATTR);
-      } else if (state.marqueeHost.attributes) {
-        state.marqueeHost.attributes.delete(MARQUEE_ACTIVE_ATTR);
-      }
-    }
-  }
-
-  function ensureMarqueeAttached(footer) {
-    var host = findMarqueeHost(footer);
-    if (!host) {
-      return;
-    }
-    var theme = detectTheme();
-    if (state.marqueeEl && state.marqueeEl.isConnected && state.marqueeHost === host) {
-      state.marqueeEl.setAttribute("data-theme", theme);
-      syncMarqueeGeometry();
-      return;
-    }
-    removeAllByAttr(MARQUEE_ATTR);
-    clearMarqueeHostAttrs();
-    ensureRelativeHost(host);
-
-    var svg = svgEl("svg", {
-      class: "agy-studio-hud-marquee",
-      "aria-hidden": "true"
-    });
-    svg.setAttribute(MARQUEE_ATTR, "1");
-    svg.setAttribute("data-theme", theme);
-    host.appendChild(svg);
-
-    state.marqueeHost = host;
-    state.marqueeEl = svg;
-    state.marqueeKey = "";
-    syncMarqueeGeometry();
-    setMarqueeActive(state.marqueeActive);
-  }
-
-  function detachMarquee() {
-    removeAllByAttr(MARQUEE_ATTR);
-    clearMarqueeHostAttrs();
-    state.marqueeEl = null;
-    state.marqueeHost = null;
-    state.marqueeKey = "";
-    state.marqueeActive = false;
-    state.observedMarqueeHost = null;
   }
 
   function findTopAnchor(footer) {
@@ -2763,7 +2533,6 @@
       if (state.topEl) {
         state.topEl.setAttribute("data-theme", theme);
       }
-      ensureMarqueeAttached(footer);
       applyCollapseState(state.topCollapsed);
       observeFooterResize(footer);
       syncOptimizeButtonVisibility(footer);
@@ -2787,7 +2556,6 @@
       state.topEl.setAttribute("data-theme", theme);
     }
 
-    ensureMarqueeAttached(footer);
     applyCollapseState(state.topCollapsed);
     observeFooterResize(footer);
     syncOptimizeButtonVisibility(footer);
@@ -2857,9 +2625,6 @@
         continue;
       }
       if (state.topEl && state.topEl.contains(target)) {
-        continue;
-      }
-      if (state.marqueeEl && (target === state.marqueeEl || state.marqueeEl.contains(target))) {
         continue;
       }
       if (inputEl && (target === inputEl || inputEl.contains(target))) {
@@ -2996,7 +2761,7 @@
         return;
       }
       // 热路径防抖检查：保留 O(1) 节点存活判定，同时捕获无 URL 变化的切换与直连输出变化
-      if (state.hudEl && state.hudEl.isConnected && (!state.topEl || state.topEl.isConnected) && (!state.marqueeEl || state.marqueeEl.isConnected) && state.observedFooter && state.observedFooter.isConnected) {
+      if (state.hudEl && state.hudEl.isConnected && (!state.topEl || state.topEl.isConnected) && state.observedFooter && state.observedFooter.isConnected) {
         syncOptimizeButtonVisibility(state.observedFooter);
         if (window.location.href !== state.lastHref) {
           onLocationChanged();
@@ -3153,9 +2918,10 @@
 
     removeAllByAttr(HUD_ATTR);
     removeAllByAttr(HUD_TOP_ATTR);
-    detachMarquee();
+    cleanupLegacyMarquee();
     removeStyles();
     state.metrics = null;
+    state.optimizeModelName = "";
     state.lastConversationId = "";
     state.hudEl = null;
     state.topEl = null;
@@ -3163,6 +2929,18 @@
     state.els = null;
   };
 
+  function cleanupLegacyMarquee() {
+    removeAllByAttr("data-studio-hud-marquee");
+    var stale = document.querySelectorAll('[data-studio-hud-rel="1"], [data-studio-hud-marquee-active="1"]');
+    for (var i = 0; i < stale.length; i++) {
+      if (typeof stale[i].removeAttribute === "function") {
+        stale[i].removeAttribute("data-studio-hud-rel");
+        stale[i].removeAttribute("data-studio-hud-marquee-active");
+      }
+    }
+  }
+
+  cleanupLegacyMarquee();
   mountIfNeeded();
   startObserver();
 })();
