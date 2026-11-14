@@ -318,9 +318,8 @@ func TestComposerHUDStaticSafetyAndAnchors(t *testing.T) {
 		`gateway_5`,
 		`data-studio-hud-top`,
 		`.agy-studio-hud-top`,
-		`data-studio-hud-marquee`,
-		`.agy-studio-hud-marquee`,
-		`agyStudioMarqueeOrbit`,
+		`.agy-studio-hud-spark-svg`,
+		`.agy-studio-hud-opt-tip`,
 		`is-collapsed`,
 		`agy_studio_hud_top_collapsed`,
 		`实时生成与用量摘要`,
@@ -346,6 +345,11 @@ func TestComposerHUDStaticSafetyAndAnchors(t *testing.T) {
 	} {
 		if !strings.Contains(composerHUDJS, required) {
 			t.Fatalf("composer_hud.js missing expected contract/anchor %q", required)
+		}
+	}
+	for _, removed := range []string{`.agy-studio-hud-marquee`, `agyStudioMarqueeOrbit`} {
+		if strings.Contains(composerHUDJS, removed) {
+			t.Fatalf("composer_hud.js should not retain removed marquee token %q", removed)
 		}
 	}
 }
