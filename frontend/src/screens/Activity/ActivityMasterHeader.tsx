@@ -39,18 +39,26 @@ interface ActivityMasterHeaderProps {
   stats: {
     total_count: number;
     failed_count: number;
-    average_first_token_ms: number;
-    first_token_samples: number;
-    average_tps: number;
-    tps_samples: number;
-    average_e2e_tps: number;
-    e2e_tps_samples: number;
-    average_duration: number;
-    duration_samples: number;
+    average_first_token_ms?: number;
+    first_token_samples?: number;
+    average_tps?: number;
+    tps_samples?: number;
+    average_e2e_tps?: number;
+    e2e_tps_samples?: number;
+    average_duration?: number;
+    duration_samples?: number;
+    cache_hit_rate?: number;
+    cache_samples?: number;
+  };
+  setFilter: React.Dispatch<React.SetStateAction<ActivityFilterState>>;
+  s: any;
+}
+
+export interface ActivityLatencyStripProps {
+  stats: {
     cache_hit_rate: number;
     cache_samples: number;
   };
-  setFilter: React.Dispatch<React.SetStateAction<ActivityFilterState>>;
   ttftSplit: { value: string; unit: string } | null;
   tpsValue: number | null;
   e2eTps: number | null;
@@ -61,10 +69,98 @@ interface ActivityMasterHeaderProps {
 }
 
 /**
+ * 标题栏右侧轻量性能摘要条（首字 / 速率 / 会话耗时 + 缓存命中率，支持点击下钻）。
+ */
+export const ActivityLatencyStrip: React.FC<ActivityLatencyStripProps> = ({
+  stats,
+  ttftSplit,
+  tpsValue,
+  e2eTps,
+  durationSplit,
+  cacheAvailable,
+  onOpenLatencyStats,
+  s,
+}) => (
+  <div className="flex flex-wrap items-center justify-end gap-2">
+    {/* 性能指标组合微胶囊 */}
+    <button
+      type="button"
+      onClick={onOpenLatencyStats}
+      title={(s as any).activityMetricLatencyDrillTitle || "点击查看模型延迟统计下钻"}
+      className="group flex h-[30px] items-center gap-2 px-2.5 rounded-lg cursor-pointer bg-[var(--md-sys-color-surface-container-low)] border border-[var(--md-sys-color-outline-variant)]/80 hover:border-[var(--md-sys-color-primary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,var(--md-sys-color-surface))] transition-all text-xs shadow-2xs"
+    >
+      <div className="flex items-center gap-1">
+        <Zap size={12} className="text-[var(--studio-badge-warning-dot)] shrink-0" />
+        <span className="text-[var(--studio-text-secondary)] font-medium text-[11.5px]">
+          {(s as any).activityMetricFirstToken || "首字"}
+        </span>
+        <span className="font-mono font-bold text-xs tabular-nums text-[var(--studio-text-primary)]">
+          {ttftSplit ? `${ttftSplit.value}${ttftSplit.unit}` : "--"}
+        </span>
+      </div>
+
+      <span className="w-px h-3 bg-[var(--md-sys-color-outline-variant)]/70 shrink-0" />
+
+      <div className="flex items-center gap-1">
+        <span className="text-[var(--studio-text-secondary)] font-medium text-[11.5px]">
+          {(s as any).activityMetricTps || "速率"}
+        </span>
+        <span className="font-mono font-bold text-xs tabular-nums text-[var(--studio-text-primary)]">
+          {tpsValue != null ? `${Math.round(tpsValue * 10) / 10}` : "--"}
+        </span>
+        {tpsValue != null && (
+          <span className="font-mono text-[11px] text-[var(--studio-text-muted)]">t/s</span>
+        )}
+        {e2eTps != null && (
+          <span className="text-[10px] font-mono font-bold px-1 py-0.2 rounded bg-[var(--md-sys-color-surface-variant)] text-[var(--studio-text-secondary)]">
+            E2E
+          </span>
+        )}
+      </div>
+
+      <span className="w-px h-3 bg-[var(--md-sys-color-outline-variant)]/70 shrink-0" />
+
+      <div className="flex items-center gap-1">
+        <span className="text-[var(--studio-text-secondary)] font-medium text-[11.5px]">
+          {(s as any).activityMetricDuration || "耗时"}
+        </span>
+        <span className="font-mono font-bold text-xs tabular-nums text-[var(--studio-text-primary)]">
+          {durationSplit ? `${durationSplit.value}${durationSplit.unit}` : "--"}
+        </span>
+      </div>
+
+      <ArrowUpRight
+        size={12}
+        className="text-[var(--studio-text-muted)] group-hover:text-[var(--studio-text-accent)] transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0"
+      />
+    </button>
+
+    {/* 缓存命中率 */}
+    <div
+      className="flex h-[30px] items-center gap-1.5 px-2.5 rounded-lg bg-[var(--md-sys-color-surface-container-low)] border border-[var(--md-sys-color-outline-variant)]/80 text-xs shrink-0"
+      title={(s as any).activityMetricCacheHitTooltip || "缓存读取占总输入的比例（含缓存写入）"}
+    >
+      <Database size={12} className="text-[var(--studio-badge-success-dot)] shrink-0" />
+      <span className="text-[var(--studio-text-secondary)] font-medium text-[11.5px]">
+        {(s as any).activityMetricCacheHit || "缓存"}
+      </span>
+      <span className="font-mono font-bold text-xs tabular-nums text-[var(--studio-text-success)]">
+        {cacheAvailable ? `${stats.cache_hit_rate.toFixed(1)}%` : "--"}
+      </span>
+      {cacheAvailable && (
+        <span className="hidden xl:inline font-mono text-[11px] text-[var(--studio-text-muted)]">
+          ({stats.cache_samples}次)
+        </span>
+      )}
+    </div>
+  </div>
+);
+
+/**
  * 调用日志顶栏控制台（磨砂玻璃卡片）。
- * 优化为双行紧凑布局：
- * 1. 上行：时间维度切片 + 视口运维（自动滚动 + 清空日志 + 保留周期）
- * 2. 下行：极细中隔线 + 状态切换分段器 + 关键词检索 + 多维筛选 + 性能延迟大盘(支持下钻) + 缓存命中率
+ * 轻量双行布局（性能/缓存大盘上移至 PageHeader 动作区，控制台聚焦时间、筛选与检索）：
+ * 1. 上行：时间维度切片 + 视口运维（筛选 / 自动滚动 / 清空 / 隐私模式 / 保留周期）
+ * 2. 下行：状态分段器（全部 / 异常）+ 全宽关键词搜索框
  */
 export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
   timeRange,
@@ -80,12 +176,6 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
   onClearLogs,
   stats,
   setFilter,
-  ttftSplit,
-  tpsValue,
-  e2eTps,
-  durationSplit,
-  cacheAvailable,
-  onOpenLatencyStats,
   s,
 }) => {
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
@@ -278,145 +368,59 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
       {/* 极细中隔水平分割线 */}
       <div className="h-px w-full bg-[var(--md-sys-color-outline-variant)]/40" />
 
-      {/* 2. 第二行：状态维度 + 搜索 + 性能/缓存指标流 */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2">
-        {/* 左侧控制组：状态分段器 + 搜索框（根据剩余空间自适应） */}
-        <div className="flex flex-1 items-center gap-2.5 min-w-[260px]">
-          {/* 状态滑动分段器 */}
-          <div className="flex items-center shrink-0">
-            <StudioSegmented<string>
-              size="sm"
-              value={isFailedSelected ? "failed" : "all"}
-              onChange={(val) => {
-                if (val === "failed") {
-                  setFilter((prev) => ({ ...prev, statuses: ["failed"] }));
-                } else {
-                  setFilter((prev) => ({ ...prev, statuses: [] }));
-                }
-              }}
-              options={[
-                {
-                  value: "all",
-                  label: s.activityStatusAll,
-                  count: stats.total_count,
-                },
-                {
-                  value: "failed",
-                  label: s.activityStatusFailed,
-                  count: stats.failed_count,
-                  activeColor: stats.failed_count > 0 ? "var(--studio-text-error, #7F1D1D)" : undefined,
-                },
-              ]}
-            />
-          </div>
-
-          <span className="h-3.5 w-px bg-[var(--md-sys-color-outline-variant)]/60 shrink-0" />
-
-          {/* 搜索框：自适应填满剩余空间 */}
-          <div
-            className="flex h-[32px] flex-1 min-w-[140px] items-center gap-2 rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-2.5 transition-colors focus-within:border-[var(--md-sys-color-primary)]"
-          >
-            <Search size={14} className="shrink-0 text-[var(--studio-text-secondary)]" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => onSearchTermChange(e.target.value)}
-              placeholder={(s as any).activitySearchPlaceholder || "搜索接口、模型或错误..."}
-              className="flex-1 min-w-0 bg-transparent text-[13px] font-medium outline-none text-[var(--studio-text-primary)] placeholder:text-[var(--studio-text-muted)]"
-            />
-            {searchTerm !== "" && (
-              <button
-                type="button"
-                onClick={() => onSearchTermChange("")}
-                className="rounded p-0.5 text-[var(--studio-text-muted)] hover:text-[var(--studio-text-primary)] transition-colors cursor-pointer"
-              >
-                <X size={13} />
-              </button>
-            )}
-          </div>
+      {/* 2. 第二行：状态维度 + 搜索框 */}
+      <div className="flex flex-wrap items-center gap-2.5 px-4 py-2">
+        {/* 状态滑动分段器 */}
+        <div className="flex items-center shrink-0">
+          <StudioSegmented<string>
+            size="sm"
+            value={isFailedSelected ? "failed" : "all"}
+            onChange={(val) => {
+              if (val === "failed") {
+                setFilter((prev) => ({ ...prev, statuses: ["failed"] }));
+              } else {
+                setFilter((prev) => ({ ...prev, statuses: [] }));
+              }
+            }}
+            options={[
+              {
+                value: "all",
+                label: s.activityStatusAll,
+                count: stats.total_count,
+              },
+              {
+                value: "failed",
+                label: s.activityStatusFailed,
+                count: stats.failed_count,
+                activeColor: stats.failed_count > 0 ? "var(--studio-text-error, #7F1D1D)" : undefined,
+              },
+            ]}
+          />
         </div>
 
-        {/* 右侧：性能延迟指标 (支持下钻微卡片) + 缓存命中率 */}
-        <div className="flex items-center gap-2.5 shrink-0">
-          {/* 性能指标组合微卡片 */}
-          <div
-            onClick={onOpenLatencyStats}
-            title={(s as any).activityMetricLatencyDrillTitle || "点击查看模型延迟统计下钻"}
-            className="group flex items-center gap-2.5 px-3 py-1.5 rounded-lg cursor-pointer bg-[var(--md-sys-color-surface-container-low)] border border-[var(--md-sys-color-outline-variant)] hover:border-[var(--md-sys-color-primary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,var(--md-sys-color-surface))] transition-all text-xs shadow-2xs"
-          >
-            {/* 首字耗时 */}
-            <div className="flex items-center gap-1.5">
-              <Zap size={13} className="text-[var(--studio-badge-warning-dot)] shrink-0" />
-              <span className="text-[var(--studio-text-secondary)] font-medium text-xs">
-                {(s as any).activityMetricFirstToken || "首字"}
-              </span>
-              <span className="font-mono font-bold text-xs text-[var(--studio-text-primary)]">
-                {ttftSplit ? `${ttftSplit.value}${ttftSplit.unit}` : "--"}
-              </span>
-            </div>
+        <span className="h-3.5 w-px bg-[var(--md-sys-color-outline-variant)]/60 shrink-0" />
 
-            <span className="w-px h-3 bg-[var(--md-sys-color-outline-variant)] shrink-0" />
-
-            {/* 输出速率 */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-[var(--studio-text-secondary)] font-medium text-xs">
-                {(s as any).activityMetricTps || "速率"}
-              </span>
-              <div className="flex items-baseline gap-0.5">
-                <span className="font-mono font-bold text-xs text-[var(--studio-text-primary)]">
-                  {tpsValue != null ? `${Math.round(tpsValue * 10) / 10}` : "--"}
-                </span>
-                {tpsValue != null && (
-                  <span className="font-mono text-[11.5px] text-[var(--studio-text-muted)]">t/s</span>
-                )}
-              </div>
-              {e2eTps != null && (
-                <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[var(--md-sys-color-surface-variant)] text-[var(--studio-text-secondary)]">
-                  E2E
-                </span>
-              )}
-            </div>
-
-            <span className="w-px h-3 bg-[var(--md-sys-color-outline-variant)] shrink-0" />
-
-            {/* 会话耗时 */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-[var(--studio-text-secondary)] font-medium text-xs">
-                {(s as any).activityMetricDuration || "耗时"}
-              </span>
-              <span className="font-mono font-bold text-xs text-[var(--studio-text-primary)]">
-                {durationSplit ? `${durationSplit.value}${durationSplit.unit}` : "--"}
-              </span>
-            </div>
-
-            {/* 下钻箭头 */}
-            <ArrowUpRight
-              size={13}
-              className="text-[var(--studio-text-muted)] group-hover:text-[var(--studio-text-accent)] transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0"
-            />
-          </div>
-
-          {/* 细竖分割线 */}
-          <div className="h-3.5 w-px bg-[var(--md-sys-color-outline-variant)]/60 shrink-0" />
-
-          {/* 缓存命中率 */}
-          <div
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--md-sys-color-surface-container-low)] border border-[var(--md-sys-color-outline-variant)] text-xs shrink-0"
-            title={(s as any).activityMetricCacheHitTooltip || "缓存读取占总输入的比例（含缓存写入）"}
-          >
-            <Database size={13} className="text-[var(--studio-badge-success-dot)] shrink-0" />
-            <span className="text-[var(--studio-text-secondary)] font-medium text-xs">
-              {(s as any).activityMetricCacheHit || "缓存"}
-            </span>
-            <span className="font-mono font-bold text-xs text-[var(--studio-text-success)]">
-              {cacheAvailable ? `${stats.cache_hit_rate.toFixed(1)}%` : "--"}
-            </span>
-            {cacheAvailable && (
-              <span className="hidden xl:inline font-mono text-[11.5px] text-[var(--studio-text-muted)]">
-                ({stats.cache_samples}次)
-              </span>
-            )}
-          </div>
+        {/* 搜索框：自适应填满剩余空间 */}
+        <div
+          className="flex h-[32px] flex-1 min-w-[180px] items-center gap-2 rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-2.5 transition-colors focus-within:border-[var(--md-sys-color-primary)]"
+        >
+          <Search size={14} className="shrink-0 text-[var(--studio-text-secondary)]" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => onSearchTermChange(e.target.value)}
+            placeholder={(s as any).activitySearchPlaceholder || "搜索接口、模型或错误..."}
+            className="flex-1 min-w-0 bg-transparent text-[13px] font-medium outline-none text-[var(--studio-text-primary)] placeholder:text-[var(--studio-text-muted)]"
+          />
+          {searchTerm !== "" && (
+            <button
+              type="button"
+              onClick={() => onSearchTermChange("")}
+              className="rounded p-0.5 text-[var(--studio-text-muted)] hover:text-[var(--studio-text-primary)] transition-colors cursor-pointer"
+            >
+              <X size={13} />
+            </button>
+          )}
         </div>
       </div>
     </StudioGlassSurface>
