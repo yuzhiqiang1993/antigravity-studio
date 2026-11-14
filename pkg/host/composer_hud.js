@@ -162,9 +162,9 @@
     "  position: relative;",
     "  display: inline-flex;",
     "  align-items: center;",
-    "  gap: 5px;",
+    "  gap: 3.5px;",
     "  height: 24px;",
-    "  padding: 0 7px;",
+    "  padding: 0 6px;",
     "  min-width: 0;",
     "  border-radius: 7px;",
     "  cursor: default;",
@@ -177,15 +177,16 @@
     ".agy-studio-hud-ring-track{ fill: none; stroke: rgba(148,163,184,0.28); stroke-width: 2.1; }",
     ".agy-studio-hud-ring-fill{ fill: none; stroke: var(--hud-ok); stroke-width: 2.1; stroke-linecap: round; transition: stroke-dashoffset 0.25s cubic-bezier(0.16, 1, 0.3, 1), stroke 0.2s ease; }",
     ".agy-studio-hud-pct{ font-weight: 600; color: var(--hud-fg); }",
-    ".agy-studio-hud-cap-sep{ font-size: 10.5px; color: var(--hud-border); }",
+    ".agy-studio-hud-cap-sep{ margin: 0 -1.5px; font-size: 10.5px; color: var(--hud-muted); opacity: 0.48; }",
     ".agy-studio-hud-cap{ font-size: 10.5px; font-weight: 500; color: var(--hud-muted); }",
     ".agy-studio-hud-cap-sep.is-hidden, .agy-studio-hud-cap.is-hidden{ display: none; }",
+    ".agy-studio-hud-sep{ width: 1px; height: 11px; margin: 0 4px; background: var(--hud-border); flex-shrink: 0; }",
     ".agy-studio-hud-btn{",
     "  position: relative;",
     "  display: inline-flex;",
     "  align-items: center;",
     "  justify-content: center;",
-    "  width: 26px;",
+    "  width: 24px;",
     "  height: 24px;",
     "  padding: 0;",
     "  margin: 0;",
@@ -203,16 +204,16 @@
     "}",
     ".agy-studio-hud-btn.is-hidden{ display: none; }",
     ".agy-studio-hud-btn:hover:not(:disabled), .agy-studio-hud-btn:focus-visible:not(:disabled){ background: var(--hud-bg-hover); }",
-    ".agy-studio-hud-btn:hover:not(:disabled) .agy-studio-hud-spark{ filter: brightness(1.12); transform: scale(1.05); }",
+    ".agy-studio-hud-btn:hover:not(:disabled) .agy-studio-hud-spark, .agy-studio-hud-btn:focus-visible:not(:disabled) .agy-studio-hud-spark{ opacity: 0.96; }",
     ".agy-studio-hud-btn:active:not(:disabled){ transform: scale(0.95); }",
     ".agy-studio-hud-btn:disabled{ opacity: 0.7; cursor: wait; }",
     ".agy-studio-hud-btn.is-loading .agy-studio-hud-spark{ animation: agyStudioSpin 0.9s linear infinite; }",
     ".agy-studio-hud-btn.is-success{ color: var(--hud-ok); }",
-    ".agy-studio-hud-btn.is-success .agy-studio-hud-spark{ color: var(--hud-ok); }",
+    ".agy-studio-hud-btn.is-success .agy-studio-hud-spark{ color: var(--hud-ok); opacity: 1; }",
     ".agy-studio-hud-btn.is-error{ color: var(--hud-danger); }",
-    ".agy-studio-hud-btn.is-error .agy-studio-hud-spark{ color: var(--hud-danger); }",
-    ".agy-studio-hud-spark{ display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; line-height: 1; color: var(--hud-accent); transition: transform 0.14s ease, filter 0.14s ease, color 0.14s ease; }",
-    ".agy-studio-hud-spark-svg{ display: block; width: 16px; height: 16px; }",
+    ".agy-studio-hud-btn.is-error .agy-studio-hud-spark{ color: var(--hud-danger); opacity: 1; }",
+    ".agy-studio-hud-spark{ display: inline-flex; align-items: center; justify-content: center; width: 13px; height: 13px; line-height: 1; color: var(--hud-fg); opacity: 0.72; transition: transform 0.14s ease, opacity 0.14s ease, color 0.14s ease; }",
+    ".agy-studio-hud-spark-svg{ display: block; width: 13px; height: 13px; }",
     ".agy-studio-hud-opt-tip{",
     "  position: absolute;",
     "  bottom: calc(100% + 8px);",
@@ -455,7 +456,8 @@
     ".agy-studio-hud.is-narrow .agy-studio-hud-cap, .agy-studio-hud.is-narrow .agy-studio-hud-cap-sep{ display: none; }",
     ".agy-studio-hud.is-compact{ gap: 1px; padding: 1px 0; }",
     ".agy-studio-hud.is-compact .agy-studio-hud-pct{ display: none; }",
-    ".agy-studio-hud.is-compact .agy-studio-hud-btn{ width: 26px; padding: 0; }",
+    ".agy-studio-hud.is-compact .agy-studio-hud-btn{ width: 22px; padding: 0; }",
+    ".agy-studio-hud.is-compact .agy-studio-hud-sep{ margin: 0 2px; }",
     ".agy-studio-hud.is-compact .agy-studio-hud-seg, .agy-studio-hud.is-compact .agy-studio-hud-fold-btn{ padding: 0 5px; }",
     "@keyframes agyStudioSpin{ from{ transform: rotate(0deg); } to{ transform: rotate(360deg); } }",
     "@keyframes agyStudioPulse{ 0%, 100%{ opacity: 0.45; transform: scale(0.92); } 50%{ opacity: 1; transform: scale(1.1); } }",
@@ -1148,9 +1150,7 @@
       return;
     }
     svgNode.appendChild(svgEl("path", {
-      d: "M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z",
-      fill: "currentColor",
-      "fill-opacity": "0.14"
+      d: "M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"
     }));
     svgNode.appendChild(svgEl("path", { d: "M20 3v4" }));
     svgNode.appendChild(svgEl("path", { d: "M22 5h-4" }));
@@ -1238,12 +1238,12 @@
     var sparkIcon = el("span", "agy-studio-hud-spark");
     var sparkSvg = svgEl("svg", {
       class: "agy-studio-hud-spark-svg",
-      width: 16,
-      height: 16,
+      width: 13,
+      height: 13,
       viewBox: "0 0 24 24",
       fill: "none",
       stroke: "currentColor",
-      "stroke-width": 1.8,
+      "stroke-width": 1.85,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "aria-hidden": "true"
@@ -1302,7 +1302,9 @@
 
     var toast = el("div", "agy-studio-hud-toast");
 
+    var hudSep = el("span", "agy-studio-hud-sep");
     hud.appendChild(ctxSeg);
+    hud.appendChild(hudSep);
     hud.appendChild(optBtn);
     hud.appendChild(foldBtn);
     hud.appendChild(toast);

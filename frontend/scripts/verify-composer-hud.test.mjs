@@ -485,8 +485,8 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   const sparkSvg = optBtn.querySelector('.agy-studio-hud-spark-svg');
   assert.ok(sparkEl && sparkSvg, 'Optimize button must render upgraded SVG icon');
   assert.equal(sparkEl.textContent, '', 'Optimize icon slot must not fall back to raw text');
-  assert.equal(sparkSvg.getAttribute('width'), '16');
-  assert.equal(sparkSvg.getAttribute('height'), '16');
+  assert.equal(sparkSvg.getAttribute('width'), '13');
+  assert.equal(sparkSvg.getAttribute('height'), '13');
   assert.equal(optBtn.getAttribute('aria-label'), '优化提示词（Gemini Flash 极速）');
   const optTipTitle = optBtn.querySelector('.agy-studio-hud-opt-tip-title');
   const optTipModel = optBtn.querySelector('.agy-studio-hud-opt-tip-model');
