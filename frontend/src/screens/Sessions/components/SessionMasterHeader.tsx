@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import refresh from 'react-useanimations/lib/refresh';
 import clock from 'react-useanimations/lib/clock';
 import { StudioAnimatedIcon } from '../../../components/StudioAnimatedIcon';
@@ -14,12 +14,12 @@ import {
   CheckSquare,
   RefreshCw,
   Timer,
-  Check,
   Laptop,
 } from 'lucide-react';
 import { StudioGlassSurface } from '../../../components/StudioGlassSurface';
 import { StudioTooltip } from '../../../components/StudioTooltip';
-import { StudioDropdownMenu } from '../../../components/StudioMenu';
+import { StudioButton } from '../../../components/StudioButton';
+import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/StudioMenu';
 import { useTranslation } from '../../../i18n';
 import {
   getSourceDisplayName,
@@ -71,10 +71,9 @@ interface SessionMasterHeaderProps {
 }
 
 /**
- * 会话管理主列表顶栏控制台（1:1 对齐 CMP SessionMasterHeader.kt 与截图设计）。
- * 双行一体化磨砂玻璃卡片：
- * 1. 上行：全局检索控制台（搜索框 + 规范工程下拉 + 排序下拉 + 平铺/分组双联切换 + 批量管理 + 刷新与自动刷新组合下拉）
- * 2. 下行：极细中隔线 + 来源维度标牌 + 滑动分面 Tab 栏及实时计数
+ * 会话管理主列表顶栏控制台：
+ * 1. 上行：全局检索控制台（搜索框 + 工程下拉 + 排序下拉 + 平铺/分组切换 + 批量管理 + 刷新与自动刷新）
+ * 2. 下行：极细隔线 + 来源分面滑动胶囊 +（目录分组模式下右侧稳态呈现「全部折叠/展开」按钮，消除上行横跳）
  */
 export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
   state,
@@ -93,6 +92,32 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
   const [showWorkspaceMenu, setShowWorkspaceMenu] = useState(false);
   const [showAutoRefreshMenu, setShowAutoRefreshMenu] = useState(false);
   const [workspaceSearch, setWorkspaceSearch] = useState('');
+
+  // 检测来源分面横向溢出，仅在真正需要滚动时加右侧渐变提示遮罩
+  const sourceScrollRef = useRef<HTMLDivElement | null>(null);
+  const [sourceOverflow, setSourceOverflow] = useState<{ left: boolean; right: boolean }>({
+    left: false,
+    right: false,
+  });
+
+  const updateSourceOverflow = useCallback(() => {
+    const el = sourceScrollRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 2;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setSourceOverflow((prev) =>
+      prev.left === left && prev.right === right ? prev : { left, right }
+    );
+  }, []);
+
+  useEffect(() => {
+    const el = sourceScrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    updateSourceOverflow();
+    const ro = new ResizeObserver(updateSourceOverflow);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [updateSourceOverflow, state.sessions.length, state.activeSourceTab]);
 
   const sourceCountOf = useMemo(
     () => (source: SessionSourceType | null): number => {
@@ -130,7 +155,9 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
   // 可见分面集合（计数为 0 的来源不占位），滑动胶囊与按钮共用同一份顺序
   const visibleSourceTabs = useMemo(
     () =>
-      SOURCE_TABS.filter((source) => source === null || source === state.activeSourceTab || sourceCountOf(source) > 0).map((source) => ({
+      SOURCE_TABS.filter(
+        (source) => source === null || source === state.activeSourceTab || sourceCountOf(source) > 0
+      ).map((source) => ({
         source,
         count: sourceCountOf(source),
       })),
@@ -162,33 +189,40 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
     );
   }, [state.availableWorkspaces, workspaceSearch]);
 
+  const sourceMaskImage = sourceOverflow.left && sourceOverflow.right
+    ? 'linear-gradient(to right, transparent, black 18px, black calc(100% - 22px), transparent)'
+    : sourceOverflow.right
+      ? 'linear-gradient(to right, black calc(100% - 22px), transparent)'
+      : sourceOverflow.left
+        ? 'linear-gradient(to right, transparent, black 18px)'
+        : undefined;
+
+  const surfaceControlBg = 'bg-[var(--md-sys-color-surface-container-high)]';
+  const surfaceControlBorder = 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_75%,transparent)]';
+
   return (
-    <StudioGlassSurface variant="card" className="flex flex-col overflow-visible select-none">
-      {/* 1. 第一行：检索、工作区、排序、视图组织、批量、刷新组合控件 */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+    <StudioGlassSurface variant="card" className="@container flex flex-col overflow-visible select-none">
+      {/* 1. 第一行：检索、工作区、排序、视图组织、批量、刷新组合控件（统一 32px，宽度恒定不跳动） */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5">
         {/* 左侧控制组：搜索框 + 规范工程选择器 */}
-        <div className="flex flex-1 items-center gap-2.5 min-w-[320px]">
+        <div className="flex flex-1 items-center gap-2 min-w-[260px]">
           {/* 搜索框 */}
           <div
-            className="flex h-[34px] flex-1 max-w-[280px] items-center gap-2 rounded-lg border px-3 transition-colors focus-within:border-[var(--md-sys-color-primary)]"
-            style={{
-              borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-              backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-            }}
+            className={`flex h-8 flex-1 max-w-[280px] items-center gap-2 rounded-lg border px-2.5 transition-colors focus-within:border-[var(--md-sys-color-primary)] ${surfaceControlBg} ${surfaceControlBorder}`}
           >
-            <Search size={14} className="shrink-0 text-[var(--studio-text-muted,#64748B)]" />
+            <Search size={13.5} className="shrink-0 text-[var(--studio-icon-muted)]" />
             <input
               type="text"
               value={state.currentFilter.query}
               onChange={(e) => onFilterChange({ ...state.currentFilter, query: e.target.value })}
               placeholder={t('sessionsSearchPlaceholder' as never) || '搜索标题、ID 或项目...'}
-              className="flex-1 bg-transparent text-xs outline-none text-[var(--studio-text-primary,#0F172A)] placeholder:text-[var(--studio-text-muted,#94A3B8)]"
+              className="flex-1 bg-transparent text-xs outline-none text-[var(--studio-text-primary)] placeholder:text-[var(--studio-text-muted)]"
             />
             {state.currentFilter.query !== '' && (
               <button
                 type="button"
                 onClick={() => onFilterChange({ ...state.currentFilter, query: '' })}
-                className="rounded p-0.5 opacity-60 transition-opacity hover:opacity-100"
+                className="rounded p-0.5 opacity-60 transition-opacity hover:opacity-100 cursor-pointer"
                 aria-label={t('commonClear' as never) || '清空'}
               >
                 <X size={13} />
@@ -205,22 +239,15 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                 setShowSortMenu(false);
                 setShowAutoRefreshMenu(false);
               }}
-              className="flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5"
-              style={{
-                borderColor: selectedWs
-                  ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 50%, transparent)'
-                  : 'var(--md-sys-color-outline-variant, #CBD5E1)',
-                backgroundColor: selectedWs
-                  ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, var(--md-sys-color-surface,#FFFFFF))'
-                  : 'var(--md-sys-color-surface, #FFFFFF)',
-                color: selectedWs
-                  ? 'var(--studio-text-accent, #075985)'
-                  : 'var(--studio-text-secondary, #334155)',
-              }}
+              className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer ${
+                selectedWs
+                  ? 'border-[color-mix(in_srgb,var(--md-sys-color-primary)_50%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_55%,var(--md-sys-color-surface-container-high))] text-[var(--studio-text-accent)]'
+                  : `${surfaceControlBg} ${surfaceControlBorder} text-[var(--studio-text-secondary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_5%,var(--md-sys-color-surface-container-high))]`
+              }`}
             >
-              <Folder size={14} className="shrink-0" />
+              <Folder size={13.5} className="shrink-0" />
               <span className="max-w-[180px] truncate">{wsLabel}</span>
-              <ChevronDown size={13} className="shrink-0 opacity-70" />
+              <ChevronDown size={12.5} className="shrink-0 opacity-70" />
             </button>
 
             <StudioDropdownMenu
@@ -234,39 +261,40 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
               maxHeight={360}
             >
               {/* 搜索过滤框 */}
-              <div className="border-b px-2.5 pb-2 pt-1 border-[var(--md-sys-color-outline-variant,#CBD5E1)]/40">
-                <div className="flex h-7 items-center gap-1.5 rounded-md border px-2 border-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 bg-[var(--md-sys-color-surface,#FFFFFF)]">
-                  <Search size={12} className="text-[var(--studio-text-muted,#64748B)]" />
+              <div className="border-b px-2.5 pb-2 pt-1 border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)]">
+                <div className="flex h-7 items-center gap-1.5 rounded-md border px-2 border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] bg-[var(--md-sys-color-surface)]">
+                  <Search size={12} className="text-[var(--studio-icon-muted)]" />
                   <input
                     type="text"
                     value={workspaceSearch}
                     onChange={(e) => setWorkspaceSearch(e.target.value)}
                     placeholder={t('sessionsSearchWorkspacePlaceholder' as never) || '搜索工程名称或路径...'}
-                    className="flex-1 bg-transparent text-[11px] outline-none text-[var(--studio-text-primary,#0F172A)] placeholder:text-[var(--studio-text-muted,#94A3B8)]"
+                    className="flex-1 bg-transparent text-[11px] outline-none text-[var(--studio-text-primary)] placeholder:text-[var(--studio-text-muted)]"
                   />
                   {workspaceSearch && (
-                    <button type="button" onClick={() => setWorkspaceSearch('')}>
-                      <X size={11} className="text-[var(--studio-text-muted,#64748B)]" />
+                    <button
+                      type="button"
+                      onClick={() => setWorkspaceSearch('')}
+                      aria-label={t('commonClear' as never) || '清空'}
+                      className="rounded p-0.5 text-[var(--studio-icon-muted)] hover:text-[var(--studio-text-primary)] cursor-pointer"
+                    >
+                      <X size={11} />
                     </button>
                   )}
                 </div>
               </div>
 
               {/* 全部工程选项 */}
-              <button
-                type="button"
+              <StudioDropdownMenuItem
+                text={t('sessionsFilterAllWorkspaces' as never) || '全部工程'}
+                isSelected={!selectedWs}
+                showCheckSlot
+                trailingText={String(state.sessions.length)}
                 onClick={() => {
                   onFilterChange({ ...state.currentFilter, selectedWorkspace: null });
                   setShowWorkspaceMenu(false);
                 }}
-                className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${!selectedWs ? 'font-semibold text-[var(--studio-text-accent)]' : 'text-[var(--studio-text-primary,#0F172A)]'
-                  }`}
-              >
-                <span>{t('sessionsFilterAllWorkspaces' as never) || '全部工程'}</span>
-                <span className="rounded-full px-1.5 py-0.2 text-[10px] tabular-nums bg-[var(--md-sys-color-surface-container-highest,#E2E8F0)] text-[var(--studio-text-secondary,#475569)]">
-                  {state.sessions.length}
-                </span>
-              </button>
+              />
 
               {/* 列表项 */}
               {filteredWorkspaces.map((ws) => {
@@ -275,38 +303,32 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                 const name = workspaceFileName(clean) || clean;
                 const isSelected = selectedWs === ws;
                 return (
-                  <button
+                  <StudioDropdownMenuItem
                     key={ws}
-                    type="button"
+                    isSelected={isSelected}
+                    showCheckSlot
+                    trailingText={count > 0 ? String(count) : undefined}
                     onClick={() => {
                       onFilterChange({ ...state.currentFilter, selectedWorkspace: ws });
                       setShowWorkspaceMenu(false);
                     }}
-                    className={`flex w-full items-center justify-between px-3 py-2 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${isSelected ? 'bg-[var(--md-sys-color-primary-container,#E0F2FE)]/40 font-semibold text-[var(--md-sys-color-on-primary-container)]' : ''
-                      }`}
-                  >
-                    <div className="min-w-0 flex-1 pr-2">
-                      <div className="truncate text-xs font-medium text-[var(--studio-text-primary,#0F172A)]">
-                        {name}
+                    text={
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-medium">{name}</div>
+                        <div className="truncate text-[10px] font-mono text-[var(--studio-text-muted)]">
+                          {ws}
+                        </div>
                       </div>
-                      <div className="truncate text-[10px] text-[var(--studio-text-muted,#64748B)] font-mono">
-                        {ws}
-                      </div>
-                    </div>
-                    {count > 0 && (
-                      <span className="shrink-0 rounded-full px-1.5 py-0.2 text-[10px] tabular-nums bg-[var(--md-sys-color-surface-container-highest,#E2E8F0)] text-[var(--studio-text-secondary,#475569)]">
-                        {count}
-                      </span>
-                    )}
-                  </button>
+                    }
+                  />
                 );
               })}
             </StudioDropdownMenu>
           </div>
         </div>
 
-        {/* 右侧控制组：统一 34px 规格 */}
-        <div className="flex items-center gap-2">
+        {/* 右侧控制组：统一 h-8 (32px) 规格 */}
+        <div className="flex items-center gap-2 shrink-0">
           {/* 1. 排序下拉 */}
           <div className="relative">
             <StudioTooltip text={t('sessionsSortTooltip' as never, { sort: sortLabel }) || `排序：${sortLabel}`}>
@@ -317,14 +339,11 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                   setShowWorkspaceMenu(false);
                   setShowAutoRefreshMenu(false);
                 }}
-                className="flex h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5"
-                style={{
-                  borderColor: state.currentFilter.sortOrder !== 'RECENT'
-                    ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 50%, transparent)'
-                    : 'var(--md-sys-color-outline-variant, #CBD5E1)',
-                  backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-                  color: 'var(--studio-text-secondary, #334155)',
-                }}
+                className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer ${
+                  state.currentFilter.sortOrder !== 'RECENT'
+                    ? 'border-[color-mix(in_srgb,var(--md-sys-color-primary)_50%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_55%,var(--md-sys-color-surface-container-high))] text-[var(--studio-text-accent)]'
+                    : `${surfaceControlBg} ${surfaceControlBorder} text-[var(--studio-text-secondary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_5%,var(--md-sys-color-surface-container-high))]`
+                }`}
               >
                 <ArrowDownUp size={13} />
                 <span>{sortLabel}</span>
@@ -338,96 +357,63 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
               align="right"
               minWidth={160}
             >
-              {SORT_OPTIONS.map((opt) => {
-                const label = t(SORT_LABEL_KEYS[opt] as never) || opt;
-                const isSelected = state.currentFilter.sortOrder === opt;
-                return (
-                  <button
-                    key={opt}
-                    type="button"
-                    onClick={() => {
-                      onFilterChange({ ...state.currentFilter, sortOrder: opt });
-                      setShowSortMenu(false);
-                    }}
-                    className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${isSelected ? 'font-semibold text-[var(--studio-text-accent)]' : 'text-[var(--studio-text-primary,#0F172A)]'
-                      }`}
-                  >
-                    <span>{label}</span>
-                    {isSelected && <Check size={14} className="text-[var(--md-sys-color-primary,#0284C7)]" />}
-                  </button>
-                );
-              })}
+              {SORT_OPTIONS.map((opt) => (
+                <StudioDropdownMenuItem
+                  key={opt}
+                  text={t(SORT_LABEL_KEYS[opt] as never) || opt}
+                  isSelected={state.currentFilter.sortOrder === opt}
+                  showCheckSlot
+                  onClick={() => {
+                    onFilterChange({ ...state.currentFilter, sortOrder: opt });
+                    setShowSortMenu(false);
+                  }}
+                />
+              ))}
             </StudioDropdownMenu>
           </div>
 
-          {/* 2. 视图组织区：平铺列表 vs 目录分组（分段控件，宽度恒定） */}
-          <div className="flex items-center gap-1">
-            <StudioSegmented<'flat' | 'grouped'>
-              size="sm"
-              value={isGrouped ? 'grouped' : 'flat'}
-              onChange={(next) => {
-                onFilterChange({ ...state.currentFilter, groupByPath: next === 'grouped' });
-              }}
-              options={[
-                {
-                  value: 'flat',
-                  label: t('sessionsViewFlat' as never) || '平铺列表',
-                  icon: <List size={13} />,
-                  title: t('sessionsViewFlatTooltip' as never) || '当前平铺展示，点击按工程目录分组',
-                },
-                {
-                  value: 'grouped',
-                  label: t('sessionsViewGrouped' as never) || '目录分组',
-                  icon: <ListTree size={13} />,
-                  title: t('sessionsViewGroupedTooltip' as never) || '当前按工程目录分组，点击切换平铺列表',
-                },
-              ]}
-            />
-
-            {/* 展开/折叠全部：仅在目录分组可用 */}
-            <StudioTooltip
-              text={
-                isGrouped
-                  ? allExpanded
-                    ? t('sessionsCollapseAll' as never) || '全部折叠'
-                    : t('sessionsExpandAll' as never) || '全部展开'
-                  : '切换到目录分组后可展开或折叠全部'
-              }
-            >
-              <button
-                type="button"
-                disabled={!isGrouped}
-                onClick={onToggleAllGroups}
-                aria-label={allExpanded ? '全部折叠' : '全部展开'}
-                className={`flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-lg border transition-[opacity,background-color,color] duration-150 ${isGrouped
-                    ? 'text-[var(--studio-text-accent)] border-[var(--md-sys-color-outline-variant,#CBD5E1)] bg-[var(--md-sys-color-surface,#FFFFFF)] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer'
-                    : 'cursor-default text-[var(--studio-text-muted,#4B5B70)] border-transparent opacity-40'
-                  }`}
-              >
-                {isGrouped && allExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-              </button>
-            </StudioTooltip>
-          </div>
+          {/* 2. 视图组织区：平铺列表 vs 目录分组（宽度恒定，切换不横跳） */}
+          <StudioSegmented<'flat' | 'grouped'>
+            size="sm"
+            value={isGrouped ? 'grouped' : 'flat'}
+            onChange={(next) => {
+              onFilterChange({ ...state.currentFilter, groupByPath: next === 'grouped' });
+            }}
+            options={[
+              {
+                value: 'flat',
+                label: t('sessionsViewFlat' as never) || '平铺列表',
+                icon: <List size={13} />,
+                title: t('sessionsViewFlatTooltip' as never) || '当前平铺展示，点击按工程目录分组',
+              },
+              {
+                value: 'grouped',
+                label: t('sessionsViewGrouped' as never) || '目录分组',
+                icon: <ListTree size={13} />,
+                title: t('sessionsViewGroupedTooltip' as never) || '当前按工程目录分组，点击切换平铺列表',
+              },
+            ]}
+          />
 
           {/* 3. 批量管理主操作按钮 */}
           {state.isSelectionMode ? (
-            <button
-              type="button"
+            <StudioButton
+              variant="tonal"
+              size="sm"
+              icon={<X size={13.5} />}
               onClick={onToggleBatchMode}
-              className="flex h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors bg-[var(--md-sys-color-primary-container,#E0F2FE)] text-[var(--md-sys-color-on-primary-container,#0369A1)] border border-[var(--md-sys-color-primary,#0284C7)]/40 hover:opacity-90"
+              className="border border-[color-mix(in_srgb,var(--md-sys-color-primary)_40%,transparent)] px-2.5"
             >
-              <X size={14} />
-              <span>
-                {t('sessionsBatchModeExit' as never) || '退出批量'}
-                {state.selectedSessionIds.size > 0 && ` (${state.selectedSessionIds.size})`}
-              </span>
-            </button>
+              {t('sessionsBatchModeExit' as never) || '退出批量'}
+              {state.selectedSessionIds.size > 0 && ` (${state.selectedSessionIds.size})`}
+            </StudioButton>
           ) : (
             <StudioTooltip text={t('sessionsBatchMode' as never) || '批量管理'}>
               <button
                 type="button"
+                aria-label={t('sessionsBatchMode' as never) || '批量管理'}
                 onClick={onToggleBatchMode}
-                className="flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 border-[var(--md-sys-color-outline-variant,#CBD5E1)] bg-[var(--md-sys-color-surface,#FFFFFF)] text-[var(--studio-text-secondary,#334155)]"
+                className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer ${surfaceControlBg} ${surfaceControlBorder} text-[var(--studio-text-secondary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_5%,var(--md-sys-color-surface-container-high))]`}
               >
                 <CheckSquare size={13} />
                 <span>{t('sessionsBatchMode' as never) || '批量管理'}</span>
@@ -436,40 +422,35 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
           )}
 
           {/* 4. 一体化刷新组合控件 (即时刷新 + 自动刷新周期下拉) */}
-          <div
-            className="flex h-[34px] items-center rounded-lg border"
-            style={{
-              borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-              backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-            }}
-          >
+          <div className={`flex h-8 items-center rounded-lg border ${surfaceControlBg} ${surfaceControlBorder}`}>
             <StudioAnimatedIcon
               animation={refresh}
               fallback={
                 <RefreshCw
-                  size={14}
-                  className={isRefreshing ? 'animate-spin text-[var(--md-sys-color-primary,#0284C7)]' : undefined}
+                  size={13.5}
+                  className={isRefreshing ? 'animate-spin text-[var(--studio-text-accent)]' : undefined}
                 />
               }
-              size={16}
+              size={15}
               disabled={isRefreshing}
               playing={isRefreshing}
               strokeColor={
                 isRefreshing
-                  ? 'var(--md-sys-color-primary, #0284C7)'
-                  : 'var(--studio-text-secondary, #334155)'
+                  ? 'var(--studio-text-accent)'
+                  : 'var(--studio-text-secondary)'
               }
               render={(events, animatedIcon) => (
                 <StudioTooltip text={t('sessionsRefresh' as never) || '刷新会话'}>
                   <button
                     type="button"
                     disabled={isRefreshing}
+                    aria-label={t('sessionsRefresh' as never) || '刷新会话'}
                     {...events}
                     onClick={(e) => {
                       events.onClick?.(e);
                       if (!isRefreshing) onRefresh();
                     }}
-                    className="flex h-[34px] w-[34px] items-center justify-center rounded-l-lg text-[var(--studio-text-secondary,#334155)] transition-colors hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-50 cursor-pointer"
+                    className="flex h-8 w-8 items-center justify-center rounded-l-lg text-[var(--studio-text-secondary)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_5%,transparent)] disabled:opacity-50 cursor-pointer"
                   >
                     {animatedIcon}
                   </button>
@@ -477,7 +458,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
               )}
             />
 
-            <div className="h-4 w-px bg-[var(--md-sys-color-outline-variant,#CBD5E1)]/60" />
+            <div className="h-4 w-px bg-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]" />
 
             <div className="relative">
               <StudioAnimatedIcon
@@ -486,8 +467,8 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                 size={13}
                 strokeColor={
                   isAutoActive
-                    ? 'var(--md-sys-color-primary, #0284C7)'
-                    : 'var(--studio-text-muted, #64748B)'
+                    ? 'var(--studio-text-accent)'
+                    : 'var(--studio-icon-muted)'
                 }
                 render={(events, animatedIcon) => (
                   <StudioTooltip
@@ -506,11 +487,12 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                         setShowSortMenu(false);
                         setShowWorkspaceMenu(false);
                       }}
-                      className={`flex h-[34px] items-center gap-1 rounded-r-lg px-2 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer ${isAutoActive ? 'text-[var(--studio-text-accent)] font-semibold' : 'text-[var(--studio-text-muted,#64748B)]'
-                        }`}
+                      className={`flex h-8 items-center gap-1 rounded-r-lg px-2 text-xs font-medium transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_5%,transparent)] cursor-pointer ${
+                        isAutoActive ? 'text-[var(--studio-text-accent)] font-semibold' : 'text-[var(--studio-text-muted)]'
+                      }`}
                     >
                       {animatedIcon}
-                      {isAutoActive && <span>{autoInterval}s</span>}
+                      {isAutoActive && <span className="font-mono tabular-nums">{autoInterval}s</span>}
                       <ChevronDown size={11} className="opacity-70" />
                     </button>
                   </StudioTooltip>
@@ -523,27 +505,22 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                 align="right"
                 minWidth={140}
               >
-                {AUTO_REFRESH_INTERVALS.map((sec) => {
-                  const label = sec === 0
-                    ? t('sessionsAutoRefreshOff' as never) || '关闭自动刷新'
-                    : t('sessionsAutoRefreshSeconds' as never, { seconds: sec }) || `${sec}秒`;
-                  const isSelected = autoInterval === sec;
-                  return (
-                    <button
-                      key={sec}
-                      type="button"
-                      onClick={() => {
-                        onAutoRefreshIntervalChange?.(sec);
-                        setShowAutoRefreshMenu(false);
-                      }}
-                      className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${isSelected ? 'font-semibold text-[var(--studio-text-accent)]' : 'text-[var(--studio-text-primary,#0F172A)]'
-                        }`}
-                    >
-                      <span>{label}</span>
-                      {isSelected && <Check size={14} className="text-[var(--md-sys-color-primary,#0284C7)]" />}
-                    </button>
-                  );
-                })}
+                {AUTO_REFRESH_INTERVALS.map((sec) => (
+                  <StudioDropdownMenuItem
+                    key={sec}
+                    text={
+                      sec === 0
+                        ? t('sessionsAutoRefreshOff' as never) || '关闭自动刷新'
+                        : t('sessionsAutoRefreshSeconds' as never, { seconds: sec }) || `${sec}秒`
+                    }
+                    isSelected={autoInterval === sec}
+                    showCheckSlot
+                    onClick={() => {
+                      onAutoRefreshIntervalChange?.(sec);
+                      setShowAutoRefreshMenu(false);
+                    }}
+                  />
+                ))}
               </StudioDropdownMenu>
             </div>
           </div>
@@ -551,31 +528,65 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
       </div>
 
       {/* 极细中隔水平分割线 */}
-      <div className="h-px w-full bg-[var(--md-sys-color-outline-variant,#CBD5E1)]/40" />
+      <div className="h-px w-full bg-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]" />
 
-      {/* 2. 第二行：宿主工作台分面过滤栏 (SessionFacetFilterBar) */}
-      <div className="flex flex-wrap items-center gap-2.5 px-4 py-2">
-        {/* 左侧来源维度标识微标牌 */}
-        <div className="flex h-[30px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold bg-[var(--md-sys-color-primary,#0284C7)]/10 text-[var(--studio-text-accent)] border-[var(--md-sys-color-primary,#0284C7)]/25">
-          <Laptop size={13} />
-          <span>{t('sessionsDimensionSource' as never) || '来源'}</span>
+      {/* 2. 第二行：宿主工作台分面过滤栏 + 分组态展开/折叠全部 */}
+      <div className="flex items-center justify-between gap-2.5 px-4 py-2 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          {/* 左侧来源维度轻量标识：窄窗下收起释放空间避免选项卡截断 */}
+          <span className="hidden @[640px]:inline-flex items-center gap-1.5 px-0.5 text-[11.5px] font-semibold text-[var(--studio-text-muted)] shrink-0">
+            <Laptop size={13} className="text-[var(--studio-icon-muted)]" />
+            <span>{t('sessionsDimensionSource' as never) || '来源'}</span>
+          </span>
+
+          {/* 来源分面：溢出时动态显示边缘渐隐，不生硬硬切 */}
+          <div
+            ref={sourceScrollRef}
+            onScroll={updateSourceOverflow}
+            style={
+              sourceMaskImage
+                ? { maskImage: sourceMaskImage, WebkitMaskImage: sourceMaskImage }
+                : undefined
+            }
+            className="min-w-0 flex-1 overflow-x-auto"
+          >
+            <StudioSegmented<string>
+              size="sm"
+              value={state.activeSourceTab ?? 'ALL'}
+              onChange={(tabKey) => {
+                onSourceTabChange(tabKey === 'ALL' ? null : (tabKey as SessionSourceType));
+              }}
+              options={visibleSourceTabs.map(({ source, count }) => ({
+                value: source ?? 'ALL',
+                label: getSourceDisplayName(source),
+                count,
+              }))}
+            />
+          </div>
         </div>
 
-        {/* 来源分面：底部分段式容器 + 滑动指示卡片 */}
-        <StudioSegmented<string>
-          size="sm"
-          value={state.activeSourceTab ?? 'ALL'}
-          onChange={(tabKey) => {
-            onSourceTabChange(tabKey === 'ALL' ? null : (tabKey as SessionSourceType));
-          }}
-          options={visibleSourceTabs.map(({ source, count }) => ({
-            value: source ?? 'ALL',
-            label: getSourceDisplayName(source),
-            count,
-          }))}
-        />
-
+        {/* 展开/折叠全部：仅在目录分组模式呈现于第二行右侧，避免上行切换时 36px 横向跳动 */}
+        {isGrouped && state.groups.length > 0 && (
+          <button
+            type="button"
+            onClick={onToggleAllGroups}
+            aria-label={
+              allExpanded
+                ? t('sessionsCollapseAll' as never) || '全部折叠'
+                : t('sessionsExpandAll' as never) || '全部展开'
+            }
+            className={`flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11.5px] font-medium transition-colors cursor-pointer ${surfaceControlBg} ${surfaceControlBorder} text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-accent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_5%,var(--md-sys-color-surface-container-high))]`}
+          >
+            {allExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+            <span className="hidden @[600px]:inline">
+              {allExpanded
+                ? t('sessionsCollapseAll' as never) || '全部折叠'
+                : t('sessionsExpandAll' as never) || '全部展开'}
+            </span>
+          </button>
+        )}
       </div>
+
       {(sourceDetectionIncomplete || state.sessions.some((session) => session.sourceDetectionIncomplete)) && (
         <div role="status" className="px-4 pb-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
           {t('sessionsSourceIncompleteNotice' as never)}

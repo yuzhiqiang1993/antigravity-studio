@@ -2,7 +2,6 @@ import React, { useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef 
 import {
   Folder,
   ChevronDown,
-  ChevronRight,
   Inbox,
   CheckSquare,
   Filter,
@@ -12,20 +11,36 @@ import {
 } from 'lucide-react';
 import { CompactSessionCard } from './CompactSessionCard';
 import { SessionMasterHeader } from './SessionMasterHeader';
+import { StudioCheckbox } from '../../../components/StudioCheckbox';
+import { StudioButton } from '../../../components/StudioButton';
 import { useTranslation } from '../../../i18n';
 import { useSessionListReveal } from '../motion/useSessionListReveal';
 import { useEnterOnMount } from '../../../components/motion/useEnterOnMount';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
 import { resolveLiveSessionActionLabel } from '../../../utils/actionLabels.ts';
+import { formatBytes } from '../../../utils/format';
 import gsap from 'gsap';
-import type {
-  SessionFilter,
-  SessionGroup,
-  SessionSourceType,
-  SessionSummary,
-  SessionUiState,
+import {
+  UNCATEGORIZED_WORKSPACE_KEY,
+  type SessionFilter,
+  type SessionGroup,
+  type SessionSourceType,
+  type SessionSummary,
+  type SessionUiState,
 } from '../types';
+
+/** 提取工作区父级目录路径（去除末尾已展示的目录名），避免分组头左右文字重复。 */
+function formatGroupParentPath(fullPath: string, label: string): string {
+  if (!fullPath || fullPath === UNCATEGORIZED_WORKSPACE_KEY) return '';
+  const trimmed = fullPath.replace(/\/+$/, '');
+  const idx = trimmed.lastIndexOf('/');
+  if (idx <= 0) return '';
+  const leaf = trimmed.slice(idx + 1);
+  const parent = trimmed.slice(0, idx);
+  if (leaf !== label) return trimmed;
+  return parent === '/Users' ? '' : parent;
+}
 
 interface SessionMasterListProps {
   state: SessionUiState;
@@ -206,12 +221,12 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
       {isSelectionMode && (
         <div
           ref={batchBarRef}
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2.5 bg-[var(--md-sys-color-primary-container,#E0F2FE)]/60 border-[var(--md-sys-color-primary,#0284C7)]/40 text-[var(--md-sys-color-on-primary-container,#0369A1)] shadow-xs"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2 bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_36%,var(--md-sys-color-surface))] border-[color-mix(in_srgb,var(--md-sys-color-primary)_30%,transparent)] text-[var(--md-sys-color-on-primary-container)] shadow-2xs"
         >
           {/* 左侧：已选计数与快速筛选徽章 */}
           <div className="flex items-center gap-2.5">
-            <CheckSquare size={16} className="text-[var(--md-sys-color-on-primary-container)]" />
-            <span className="text-xs font-bold">
+            <CheckSquare size={15} className="text-[var(--md-sys-color-on-primary-container)]" />
+            <span className="text-xs font-semibold tabular-nums">
               {t('sessionsBatchSelectedCount' as never, { count: state.selectedSessionIds.size }) ||
                 `已选择 ${state.selectedSessionIds.size} 项`}
             </span>
@@ -225,7 +240,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
                   <button
                     type="button"
                     onClick={onResetCleanupRule}
-                    className="ml-0.5 rounded-full p-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+                    className="ml-0.5 rounded-full p-0.5 hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
                     title={t('sessionsClearFilter' as never) || '清除筛选'}
                   >
                     <X size={10} />
@@ -235,50 +250,46 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
             )}
           </div>
 
-          {/* 右侧：快速筛选入口、全选、批量迁移、批量删除 */}
+          {/* 右侧：快速筛选入口、全选、批量迁移、批量删除（复用共享 StudioButton，未选中时不显示 (0)） */}
           <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <StudioButton
+              variant="neutral"
+              size="xs"
+              icon={<Filter size={12} />}
               onClick={onOpenCleanupRuleDialog}
-              className="flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors bg-[var(--md-sys-color-surface,#FFFFFF)] border-[var(--md-sys-color-primary,#0284C7)]/40 text-[var(--studio-text-accent)] hover:bg-black/5 dark:hover:bg-white/5"
             >
-              <Filter size={12} />
-              <span>{t('sessionsQuickFilter' as never) || '快速筛选'}</span>
-            </button>
+              {t('sessionsQuickFilter' as never) || '快速筛选'}
+            </StudioButton>
 
-            <button
-              type="button"
-              onClick={onSelectAllVisible}
-              className="flex h-7 items-center rounded-lg px-2 text-xs font-semibold text-[var(--md-sys-color-on-primary-container)] hover:underline"
-            >
+            <StudioButton variant="text" size="xs" onClick={onSelectAllVisible}>
               {t('sessionsBatchSelectAll' as never) || '全选当前结果'}
-            </button>
+            </StudioButton>
 
-            <button
-              type="button"
+            <StudioButton
+              variant="neutral"
+              size="xs"
+              icon={<FolderInput size={12.5} />}
               disabled={state.selectedSessionIds.size === 0}
               onClick={() => onBatchMove(selectedSessions)}
-              className="flex h-7 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors disabled:opacity-40 border-[var(--md-sys-color-primary,#0284C7)] bg-[var(--md-sys-color-surface,#FFFFFF)] text-[var(--studio-text-accent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)]"
             >
-              <FolderInput size={13} />
-              <span>
-                {t('sessionsBatchMoveCount' as never, { count: state.selectedSessionIds.size }) ||
-                  `迁移 (${state.selectedSessionIds.size})`}
-              </span>
-            </button>
+              {state.selectedSessionIds.size > 0
+                ? t('sessionsBatchMoveCount' as never, { count: state.selectedSessionIds.size }) ||
+                  `迁移 (${state.selectedSessionIds.size})`
+                : t('sessionsBatchMoveShort' as never) || '迁移'}
+            </StudioButton>
 
-            <button
-              type="button"
+            <StudioButton
+              variant="destructive"
+              size="xs"
+              icon={<Trash2 size={12.5} />}
               disabled={state.selectedSessionIds.size === 0}
               onClick={() => onBatchDelete(Array.from(state.selectedSessionIds))}
-              className="flex h-7 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-[var(--studio-status-on-destructive,#FFFFFF)] transition-opacity disabled:opacity-40 bg-[var(--studio-status-destructive,#B91C1C)] hover:opacity-90"
             >
-              <Trash2 size={13} />
-              <span>
-                {t('sessionsBatchDeleteCount' as never, { count: state.selectedSessionIds.size }) ||
-                  `删除 (${state.selectedSessionIds.size})`}
-              </span>
-            </button>
+              {state.selectedSessionIds.size > 0
+                ? t('sessionsBatchDeleteCount' as never, { count: state.selectedSessionIds.size }) ||
+                  `删除 (${state.selectedSessionIds.size})`
+                : t('commonDelete' as never) || '删除'}
+            </StudioButton>
           </div>
         </div>
       )}
@@ -287,10 +298,10 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
       {!isSelectionMode && isCustomRuleActive && state.filteredSessions.length > 0 && (
         <div
           ref={cleanupBannerRef}
-          className="flex items-center justify-between gap-3 rounded-xl border px-4 py-2 bg-[var(--md-sys-color-primary-container,#E0F2FE)]/35 border-[var(--md-sys-color-primary,#0284C7)]/30 text-[var(--md-sys-color-on-surface,#0F172A)]"
+          className="flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2 bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_28%,var(--md-sys-color-surface))] border-[color-mix(in_srgb,var(--md-sys-color-primary)_30%,transparent)] text-[var(--md-sys-color-on-surface)]"
         >
           <div className="flex items-center gap-2">
-            <Filter size={15} className="text-[var(--md-sys-color-primary,#0284C7)]" />
+            <Filter size={14} className="text-[var(--studio-text-accent)]" />
             <span className="text-xs font-medium">
               {t('sessionsCleanupActiveBanner' as never) || '已筛选出符合清理条件的会话'} ({state.filteredSessions.length})
             </span>
@@ -298,24 +309,20 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
 
           <div className="flex items-center gap-2">
             {onResetCleanupRule && (
-              <button
-                type="button"
-                onClick={onResetCleanupRule}
-                className="text-xs text-[var(--studio-text-secondary,#475569)] hover:underline"
-              >
+              <StudioButton variant="text" size="xs" onClick={onResetCleanupRule}>
                 {t('sessionsClearFilter' as never) || '清除筛选'}
-              </button>
+              </StudioButton>
             )}
 
             {onApplyCleanupAndSelectAll && (
-              <button
-                type="button"
+              <StudioButton
+                variant="primary"
+                size="xs"
+                icon={<CheckSquare size={12.5} />}
                 onClick={onApplyCleanupAndSelectAll}
-                className="flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-semibold bg-[var(--md-sys-color-primary,#0284C7)] text-white hover:opacity-90"
               >
-                <CheckSquare size={13} />
-                <span>{t('sessionsCleanupSelectAllPrompt' as never) || '一键全选并批量清理'}</span>
-              </button>
+                {t('sessionsCleanupSelectAllPrompt' as never) || '一键全选并批量清理'}
+              </StudioButton>
             )}
           </div>
         </div>
@@ -330,7 +337,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
           </div>
         )}
 
-        <div className="h-full overflow-y-auto pr-1">
+        <div className="@container h-full overflow-y-auto pr-1">
         {deferredSessions.length === 0 && isRefreshing && state.sessions.length === 0 ? (
           <SessionListSkeleton />
         ) : deferredSessions.length === 0 ? (
@@ -354,22 +361,27 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
             </p>
           </div>
         ) : state.currentFilter.groupByPath ? (
-          /* 目录分组模式 */
+          /* 目录分组模式：每组为一张统一承载面，组头与组内分割行层次清晰、零套娃边框 */
           <div ref={listRef} className="flex flex-col gap-3 pb-6">
             {deferredGroups.map((group: SessionGroup) => {
               const groupIds = group.items.map((it) => it.id);
               const isGroupAllSelected =
                 groupIds.length > 0 && groupIds.every((id) => state.selectedSessionIds.has(id));
+              const parentPath = formatGroupParentPath(group.fullPath, group.label);
 
               return (
-                <div
+                <section
                   key={group.groupKey}
-                  className="flex flex-col overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 bg-[var(--md-sys-color-surface-container-low,#F8FAFC)] dark:bg-[var(--md-sys-color-surface-container-low,#0F172A)]"
+                  className="flex flex-col overflow-hidden rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[var(--md-sys-color-surface)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_52%,var(--md-sys-color-surface))] shadow-2xs"
                 >
                   {/* 分组头部 */}
                   <div
                     onClick={() => onToggleGroupExpanded(group.groupKey)}
-                    className="flex cursor-pointer items-center justify-between px-4 py-2.5 transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                    className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-2 bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_32%,var(--md-sys-color-surface))] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_52%,var(--md-sys-color-surface))] ${
+                      group.isExpanded
+                        ? 'border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)]'
+                        : ''
+                    }`}
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       <button
@@ -378,41 +390,53 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
                           e.stopPropagation();
                           onToggleGroupExpanded(group.groupKey);
                         }}
-                        className="rounded p-0.5 text-[var(--studio-text-muted,#64748B)] hover:text-[var(--md-sys-color-on-surface,#0F172A)]"
+                        aria-label={group.isExpanded ? '折叠分组' : '展开分组'}
+                        className="rounded p-0.5 text-[var(--studio-icon-muted)] hover:text-[var(--studio-text-primary)] cursor-pointer"
                       >
-                        {group.isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                        <ChevronDown
+                          size={14}
+                          className={`transition-transform duration-150 ${group.isExpanded ? '' : '-rotate-90'}`}
+                        />
                       </button>
 
                       {isSelectionMode && (
-                        <input
-                          type="checkbox"
-                          checked={isGroupAllSelected}
-                          onChange={(e) => {
-                            e.stopPropagation();
-                            onToggleSelectGroup(group.groupKey);
-                          }}
-                          className="h-3.5 w-3.5 accent-[var(--md-sys-color-primary,#0284C7)]"
-                          aria-label={`Select group ${group.label}`}
-                        />
+                        <div onClick={(e) => e.stopPropagation()} className="flex items-center">
+                          <StudioCheckbox
+                            checked={isGroupAllSelected}
+                            onChange={() => onToggleSelectGroup(group.groupKey)}
+                            size={16}
+                            aria-label={`Select group ${group.label}`}
+                          />
+                        </div>
                       )}
 
-                      <Folder size={14} className="shrink-0 text-[var(--md-sys-color-primary,#0284C7)]" />
-                      <span className="truncate text-xs font-semibold text-[var(--md-sys-color-on-surface,#0F172A)]">
+                      <Folder size={13.5} className="shrink-0 text-[var(--studio-text-accent)]" />
+                      <span className="truncate text-[13px] font-semibold text-[var(--studio-text-primary)]">
                         {group.label}
                       </span>
-                      <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums bg-[var(--md-sys-color-surface-container-highest,#E2E8F0)] text-[var(--studio-text-secondary,#475569)]">
+                      <span className="rounded-full px-1.5 py-[1px] text-[10.5px] font-mono font-semibold tabular-nums bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_85%,transparent)] text-[var(--studio-text-secondary)]">
                         {group.items.length}
                       </span>
+                      {group.totalSizeBytes > 0 && (
+                        <span className="hidden @[560px]:inline font-mono text-[11px] tabular-nums text-[var(--studio-text-muted)]">
+                          · {formatBytes(group.totalSizeBytes)}
+                        </span>
+                      )}
                     </div>
 
-                    <span className="truncate text-[10px] font-mono text-[var(--studio-text-muted,#64748B)]">
-                      {group.fullPath}
-                    </span>
+                    {parentPath && (
+                      <span
+                        className="min-w-0 max-w-[45%] truncate font-mono text-[11px] text-[var(--studio-text-muted)]"
+                        title={group.fullPath}
+                      >
+                        {parentPath}
+                      </span>
+                    )}
                   </div>
 
-                  {/* 分组内会话卡片 */}
+                  {/* 分组内无嵌套纯分割行列表（相对组头缩进以对齐父子层级） */}
                   {group.isExpanded && (
-                    <div className="flex flex-col gap-2 p-3 pt-0">
+                    <div className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]">
                       {group.items.map((session) => (
                         <CompactSessionCard
                           key={session.id}
@@ -422,6 +446,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
                           isSelectionMode={isSelectionMode}
                           isSelected={state.selectedSessionIds.has(session.id)}
                           isGeneratingTitle={state.generatingTitleSessionIds?.has(session.id)}
+                          isGroupedChild={true}
                           showWorkspaceBadge={false}
                           onToggleSelect={handleToggleSelect}
                           onRename={handleRename}
@@ -433,31 +458,36 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
                       ))}
                     </div>
                   )}
-                </div>
+                </section>
               );
             })}
           </div>
         ) : (
-          /* 平铺卡片列表模式 */
-          <div ref={listRef} className="flex flex-col gap-2.5 pb-6">
-            {deferredSessions.map((session) => (
-              <CompactSessionCard
-                key={session.id}
-                session={session}
-                isActive={activeSessionMap.has(session.id)}
-                activeActionLabel={activeSessionMap.get(session.id)}
-                isSelectionMode={isSelectionMode}
-                isSelected={state.selectedSessionIds.has(session.id)}
-                isGeneratingTitle={state.generatingTitleSessionIds?.has(session.id)}
-                showWorkspaceBadge={true}
-                onToggleSelect={handleToggleSelect}
-                onRename={handleRename}
-                onMove={handleMove}
-                onReveal={handleReveal}
-                onDelete={handleDelete}
-                onTogglePin={handleTogglePin}
-              />
-            ))}
+          /* 平铺列表模式：统一台账承接面 + 极细行分隔线 */
+          <div className="pb-6">
+            <div
+              ref={listRef}
+              className="rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[var(--md-sys-color-surface)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_52%,var(--md-sys-color-surface))] shadow-2xs overflow-hidden divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]"
+            >
+              {deferredSessions.map((session) => (
+                <CompactSessionCard
+                  key={session.id}
+                  session={session}
+                  isActive={activeSessionMap.has(session.id)}
+                  activeActionLabel={activeSessionMap.get(session.id)}
+                  isSelectionMode={isSelectionMode}
+                  isSelected={state.selectedSessionIds.has(session.id)}
+                  isGeneratingTitle={state.generatingTitleSessionIds?.has(session.id)}
+                  showWorkspaceBadge={true}
+                  onToggleSelect={handleToggleSelect}
+                  onRename={handleRename}
+                  onMove={handleMove}
+                  onReveal={handleReveal}
+                  onDelete={handleDelete}
+                  onTogglePin={handleTogglePin}
+                />
+              ))}
+            </div>
           </div>
         )}
         </div>
@@ -466,25 +496,34 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
   );
 };
 
-/** 首屏加载骨架：复用全局 studio-skeleton-shimmer 扫光。 */
+/** 首屏加载骨架：匹配统一台账承接面与右侧三列对齐结构。 */
 const SessionListSkeleton: React.FC = () => (
-  <div className="flex flex-col gap-2.5 pb-6" aria-hidden>
-    {Array.from({ length: 6 }).map((_, index) => (
-      <div
-        key={index}
-        className="flex items-center gap-3.5 rounded-xl border px-4 py-3 border-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 bg-[var(--md-sys-color-surface-container,#FFFFFF)]"
-        style={{ opacity: 1 - index * 0.12 }}
-      >
-        <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-          <div className="studio-skeleton-shimmer h-3.5 w-[42%] rounded-full" />
-          <div className="flex gap-2">
-            <div className="studio-skeleton-shimmer h-3 w-24 rounded-full" />
-            <div className="studio-skeleton-shimmer h-3 w-20 rounded-full" />
-            <div className="studio-skeleton-shimmer h-3 w-28 rounded-full" />
+  <div className="pb-6" aria-hidden>
+    <div className="rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[var(--md-sys-color-surface)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_52%,var(--md-sys-color-surface))] shadow-2xs overflow-hidden divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]">
+      {Array.from({ length: 7 }).map((_, index) => (
+        <div
+          key={index}
+          className="flex flex-col gap-2 px-4 py-2.5"
+          style={{ opacity: 1 - index * 0.1 }}
+        >
+          <div className="flex items-center justify-between gap-4">
+            <div className="studio-skeleton-shimmer h-3.5 w-[38%] rounded-full" />
+            <div className="studio-skeleton-shimmer h-3 w-12 rounded-full" />
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex gap-2.5">
+              <div className="studio-skeleton-shimmer h-3 w-24 rounded-full" />
+              <div className="studio-skeleton-shimmer h-3 w-28 rounded-full" />
+              <div className="studio-skeleton-shimmer h-3 w-16 rounded-full" />
+            </div>
+            <div className="hidden @[720px]:flex items-center gap-4">
+              <div className="studio-skeleton-shimmer h-3 w-20 rounded-full" />
+              <div className="studio-skeleton-shimmer h-3 w-16 rounded-full" />
+              <div className="studio-skeleton-shimmer h-3 w-12 rounded-full" />
+            </div>
           </div>
         </div>
-        <div className="studio-skeleton-shimmer h-3 w-16 rounded-full" />
-      </div>
-    ))}
+      ))}
+    </div>
   </div>
 );
