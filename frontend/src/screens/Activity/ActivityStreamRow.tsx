@@ -121,6 +121,8 @@ export interface ActivityStreamRowProps {
   isLastInCluster?: boolean;
   accountChanged?: boolean;
   modelChanged?: boolean;
+  accentColor?: string;
+  sessionAnchor?: string;
   onClick?: () => void;
   onCopySessionId?: (sessionId: string, e: React.MouseEvent) => void;
 }
@@ -142,11 +144,21 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
   isLastInCluster = false,
   accountChanged = false,
   modelChanged = false,
+  accentColor,
+  sessionAnchor,
   onClick,
 }) => {
   const ClientIcon = clientSourceIcon(item.clientKind);
   const StrategyIcon = strategyIcon(item.strategyLabel ? item.routingStrategy : null, item.isRelayed);
   const highlight = (text: string) => highlightMatch(text, searchTerm);
+  const shortClientLabel =
+    item.clientKind === 'antigravity_app'
+      ? 'App'
+      : item.clientKind === 'antigravity_cli'
+        ? 'CLI'
+        : item.clientKind === 'antigravity_ide'
+          ? 'IDE'
+          : item.clientLabel;
 
   const isPending = item.statusTone === 'pending';
   const isError = item.statusTone === 'error';
@@ -174,14 +186,6 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
           ? 'text-[var(--studio-text-warning)]'
           : 'text-[var(--studio-text-error)]';
 
-  const latencyIconTone = isPending
-    ? 'text-[var(--studio-badge-active-dot)]'
-    : (hasFirstToken && firstTokenMs > 15000) || item.durationMs > 18000
-      ? 'text-[var(--studio-badge-error-dot)]'
-      : (hasFirstToken && firstTokenMs > 8000) || item.durationMs > 6000
-        ? 'text-[var(--studio-badge-warning-dot)]'
-        : 'text-[var(--studio-badge-success-dot)]';
-
   // 解析上下文真实配额与占比
   const contextTokens = item.contextTokens != null && item.contextTokens > 0 ? item.contextTokens : 0;
   const contextUsage = useMemo(
@@ -205,9 +209,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
 
   const hasIn = item.inputTokens != null && item.inputTokens > 0;
   const hasOut = item.outputTokens != null && item.outputTokens > 0;
-  const hasCache = Boolean(item.compressionSummary) || (item.cacheHitPct != null && item.cacheHitPct > 0);
   const hasTps = item.tokensPerSecond != null && item.tokensPerSecond > 0;
-  const hasTokensOrCost = hasIn || hasOut || Boolean(item.costLabel);
 
   const accountLabel = item.isOfficial ? item.routedAccount : item.providerName;
   const activeModel = item.upstreamModel || item.displayModel;
@@ -249,7 +251,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
         : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_42%,var(--md-sys-color-surface))]';
 
   const rowContent = (
-    <div className={`relative px-3.5 py-2.5 transition-colors duration-150 ${rowSurfaceClass}`}>
+    <div className={`relative pl-4 pr-3.5 py-1.5 min-h-[36px] flex flex-col justify-center transition-colors duration-150 ${rowSurfaceClass}`}>
       {/* 聚落内部细竖线时间轨 */}
       {hasTimelineSpine && (
         <span
@@ -262,16 +264,16 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
         />
       )}
 
-      <div className="flex items-center justify-between gap-3 min-w-0">
-        {/* 左侧主叙事区：时间点 + 时间 + 动作徽标 + 状态码 + 目标/上下文增量 */}
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          {/* 时间节点与时间戳 */}
-          <div className="relative z-10 flex items-center gap-2 shrink-0 w-[76px] @[980px]:w-[104px] font-mono text-xs tabular-nums">
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        {/* 左侧主叙事区：时间点 + 时间 + 动作徽标 + 状态码 + 路由差量/独立来源（单行不换行） */}
+        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden whitespace-nowrap">
+          {/* 时间节点与时间戳（留足 108px 完整展示 HH:MM:SS.mmm 不截断） */}
+          <div className="relative z-10 flex items-center gap-1.5 shrink-0 w-[72px] @[860px]:w-[108px] font-mono text-xs tabular-nums">
             <span className={`size-[9px] rounded-full border-2 shrink-0 ml-[1px] ${spineDotClass}`} />
-            <span className="text-[var(--studio-text-secondary)] font-medium truncate">
+            <span className="text-[var(--studio-text-secondary)] font-medium">
               {item.mainTime}
               {item.millisPart && (
-                <span className="hidden @[980px]:inline text-[10.5px] text-[var(--studio-text-muted)] font-normal">
+                <span className="hidden @[860px]:inline text-[10.5px] text-[var(--studio-text-muted)] font-normal">
                   {item.millisPart}
                 </span>
               )}
@@ -304,49 +306,60 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
             {item.statusText}
           </span>
 
-          {/* 操作目标 / 独立行来源与路由 / 路由变更差量 */}
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 flex-1 overflow-hidden">
+          {/* 操作目标省略（具体内容在详情弹窗查看），仅保留进行中提示、独立行来源与路由差量 */}
+          <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden whitespace-nowrap">
+            {isPending && (
+              <span className="text-xs text-[var(--studio-text-muted)] truncate">
+                {en ? 'Awaiting first token…' : '等待首字输出…'}
+              </span>
+            )}
+
+            {variant === 'standalone' && sessionAnchor && (
+              <span
+                className="inline-flex shrink-0 items-center rounded px-1.5 py-[1px] font-mono text-[10.5px] font-bold select-none"
+                style={{
+                  color: accentColor || 'var(--studio-text-accent)',
+                  backgroundColor: `color-mix(in srgb, ${accentColor || 'var(--md-sys-color-primary)'} 12%, transparent)`,
+                }}
+              >
+                {sessionAnchor}
+              </span>
+            )}
+
             {variant === 'standalone' && (
-              <span className="inline-flex items-center gap-1.5 text-xs text-[var(--studio-text-secondary)] font-medium truncate shrink min-w-0">
-                <ClientIcon size={12} className="shrink-0 text-[var(--studio-icon-muted)]" />
-                <span className="shrink-0 font-semibold text-[var(--studio-text-primary)]">{item.clientLabel}</span>
-                {item.workspaceName && (
+              <span
+                className="inline-flex items-center gap-1 text-[11px] px-1.5 py-[1px] rounded bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_50%,transparent)] text-[var(--studio-text-secondary)] font-medium shrink-0"
+                title={[item.clientLabel, item.workspaceName, item.sessionTitle].filter(Boolean).join(' · ')}
+              >
+                <ClientIcon size={11} className="shrink-0 text-[var(--studio-icon-muted)]" />
+                {shortClientLabel !== item.clientLabel ? (
                   <>
-                    <span className="text-[var(--studio-text-muted)]">·</span>
-                    <Folder size={11} className="shrink-0 text-[var(--studio-icon-muted)]" />
-                    <span className="truncate max-w-[140px]">{highlight(item.workspaceName)}</span>
+                    <span className="@[1140px]:hidden font-semibold text-[var(--studio-text-primary)]">{shortClientLabel}</span>
+                    <span className="sr-only @[1140px]:not-sr-only font-semibold text-[var(--studio-text-primary)]">{item.clientLabel}</span>
                   </>
+                ) : (
+                  <span className="truncate max-w-[110px] font-semibold text-[var(--studio-text-primary)]">{item.clientLabel}</span>
+                )}
+                {item.workspaceName && (
+                  <span className="hidden @[1180px]:inline-flex items-center gap-1 truncate max-w-[110px]">
+                    <span className="text-[var(--studio-text-muted)]">·</span>
+                    <Folder size={10.5} className="shrink-0 text-[var(--studio-icon-muted)]" />
+                    <span className="truncate">{highlight(item.workspaceName)}</span>
+                  </span>
                 )}
                 {item.sessionTitle && (
-                  <>
+                  <span className="hidden @[1220px]:inline-flex items-center gap-1 truncate max-w-[120px] font-semibold text-[var(--studio-text-primary)]">
                     <span className="text-[var(--studio-text-muted)]">·</span>
-                    <MessageSquare size={11} className="shrink-0 text-[var(--studio-text-accent)]" />
-                    <span className="truncate font-semibold text-[var(--studio-text-primary)]">
-                      {highlight(item.sessionTitle)}
-                    </span>
-                  </>
+                    <MessageSquare size={10.5} className="shrink-0 text-[var(--studio-text-accent)]" />
+                    <span className="truncate">{highlight(item.sessionTitle)}</span>
+                  </span>
                 )}
                 {item.isSubagent && (
-                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-[1px] text-[10.5px] font-semibold border studio-badge-info">
-                    <Bot size={10} />
+                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-[1px] text-[10px] font-semibold border studio-badge-info">
+                    <Bot size={9.5} />
                     {en ? 'Sub' : '子代理'}
                   </span>
                 )}
-              </span>
-            )}
-
-            {item.actionTarget && (
-              <span
-                className="font-mono text-xs text-[var(--studio-text-secondary)] truncate"
-                title={item.actionTarget}
-              >
-                {highlight(item.actionTarget)}
-              </span>
-            )}
-
-            {!item.actionTarget && isPending && (
-              <span className="text-xs text-[var(--studio-text-muted)] truncate">
-                {en ? 'Awaiting first token…' : '等待首字输出…'}
               </span>
             )}
 
@@ -356,7 +369,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
                 maxWidth={480}
                 text={[item.accountTooltip, item.routingReasonTitle || item.routingReason].filter(Boolean).join('\n') || item.strategyLabel || accountLabel || ''}
               >
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_45%,transparent)] font-mono text-[11px] text-[var(--studio-text-secondary)] truncate max-w-[260px] shrink">
+                <span className="sr-only @[1140px]:not-sr-only @[1140px]:inline-flex items-center gap-1 px-1.5 py-[1px] rounded border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_40%,transparent)] font-mono text-[11px] text-[var(--studio-text-secondary)] truncate max-w-[200px] shrink">
                   {item.strategyLabel && (
                     <>
                       <StrategyIcon size={10.5} className="shrink-0 text-[var(--studio-icon-muted)]" />
@@ -381,8 +394,8 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
                 maxWidth={480}
                 text={item.modelTooltip || item.displayModel}
               >
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_55%,transparent)] font-mono text-[11px] text-[var(--studio-text-secondary)] truncate max-w-[260px] shrink">
-                  <Cpu size={11} className="shrink-0 text-[var(--studio-icon-muted)]" />
+                <span className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_50%,transparent)] font-mono text-[11px] text-[var(--studio-text-secondary)] truncate max-w-[280px] shrink">
+                  <Cpu size={10.5} className="shrink-0 text-[var(--studio-icon-muted)]" />
                   <span className="truncate">{highlight(item.displayModel)}</span>
                   {isUpstreamDifferent && item.upstreamModel && (
                     <>
@@ -401,9 +414,9 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
                 maxWidth={480}
                 text={[item.accountTooltip, item.modelTooltip].filter(Boolean).join('\n') || activeModel}
               >
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_75%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_55%,transparent)] font-mono text-[11px] text-[var(--studio-text-secondary)] truncate max-w-[220px] shrink-0">
+                <span className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded border studio-badge-warning font-mono text-[11px] truncate max-w-[240px] shrink-0">
                   {accountChanged && accountLabel && <span className="truncate font-semibold">{accountLabel}</span>}
-                  {accountChanged && modelChanged && <span className="text-[var(--studio-text-muted)]">·</span>}
+                  {accountChanged && modelChanged && <span>·</span>}
                   {modelChanged && activeModel && <span className="truncate">{highlight(activeModel)}</span>}
                 </span>
               </StudioTooltip>
@@ -411,107 +424,121 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
           </div>
         </div>
 
-        {/* 右侧固定对齐遥测区：Token/费用 + 首字/耗时 + 环形上下文 */}
-        <div className="flex items-center gap-3 @[1020px]:gap-4 shrink-0 font-mono text-xs tabular-nums whitespace-nowrap">
-          {/* 1. Token 消耗 / 费用 / 缓存 / 速率 */}
-          <div
-            className="hidden @[700px]:flex flex-col items-end justify-center min-w-[132px] @[1060px]:min-w-[164px] leading-tight gap-0.5"
-            title={item.tokenTooltip}
-          >
-            {hasTokensOrCost ? (
-              <div className="flex items-baseline gap-2">
-                {(hasIn || hasOut) && (
-                  <span className="text-[var(--studio-text-secondary)]">
-                    {hasIn && (
-                      <>
-                        <span className="text-[10.5px] text-[var(--studio-text-muted)]">In </span>
-                        <strong className="font-semibold text-[var(--studio-text-primary)]">
-                          {activityTokenLabel(item.inputTokens!)}
-                        </strong>
-                      </>
-                    )}
-                    {hasIn && hasOut && <span className="text-[var(--studio-text-muted)] mx-0.5">/</span>}
-                    {hasOut && (
-                      <>
-                        <span className="text-[10.5px] text-[var(--studio-text-muted)]">Out </span>
-                        <strong className="font-semibold text-[var(--studio-text-primary)]">
-                          {activityTokenLabel(item.outputTokens!)}
-                        </strong>
-                      </>
-                    )}
-                  </span>
-                )}
-                {item.costLabel && (
-                  <span
-                    className="font-bold text-[var(--studio-text-accent)] cursor-help"
-                    title={item.costTooltip}
-                  >
-                    {item.costLabel}
-                  </span>
-                )}
-              </div>
-            ) : (
-              <span className="text-[var(--studio-text-muted)]">—</span>
-            )}
-
-            {(hasCache || hasTps) && (
-              <div className="flex items-center gap-2 text-[11px] leading-none">
-                {item.compressionSummary ? (
-                  <span
-                    className="inline-flex items-center gap-0.5 font-semibold text-[var(--studio-text-info)]"
-                    title={item.compressionTooltip || undefined}
-                  >
-                    <Minimize2 size={10} className="shrink-0" />
-                    <span>{item.compressionSummary}</span>
-                  </span>
-                ) : item.cacheHitPct != null && item.cacheHitPct > 0 ? (
-                  <span className="font-semibold text-[var(--studio-text-success)]">
-                    {en ? 'Cache' : '缓存'} {Math.round(item.cacheHitPct)}%
-                  </span>
-                ) : null}
-                {hasTps && (
-                  <span className="font-semibold text-[var(--studio-text-info)]">
-                    {Math.round(item.tokensPerSecond!)} tok/s
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* 2. 首字耗时 + 总耗时（常规列表始终显式展示，严格右对齐） */}
-          <div className="flex flex-col @[920px]:flex-row @[920px]:items-center items-end justify-end gap-0.5 @[920px]:gap-3 min-w-[92px] @[920px]:min-w-[164px] leading-tight">
-            {hasFirstToken ? (
-              <span
-                className="inline-flex items-baseline justify-end gap-1 @[920px]:w-[74px]"
-                title={en ? 'Time to first token (TTFT)' : '首字输出耗时 (TTFT)'}
-              >
-                <span className="text-[10.5px] font-sans text-[var(--studio-text-muted)]">
-                  {en ? 'TTFT' : '首字'}
+        {/* 右侧定宽平铺遥测区（大窗口单行平铺，中小窗口由下方次级行承接次要指标） */}
+        <div className="flex items-center gap-1.5 shrink-0 font-mono text-[11.5px] tabular-nums whitespace-nowrap">
+          {/* 组 1：消耗与成本（仅渲染有效字段，避免空白 — 浪费空间，同时保证缓存数值完整不被截断） */}
+          {(hasIn || hasOut || Boolean(item.compressionSummary) || (item.cacheHitPct != null && item.cacheHitPct > 0) || Boolean(item.costLabel)) && (
+            <div
+              className="hidden @[920px]:flex items-center justify-end gap-2.5 pr-2 border-r border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_55%,transparent)]"
+              title={item.tokenTooltip}
+            >
+              {(hasIn || hasOut) && (
+                <span className="text-[var(--studio-text-secondary)]">
+                  {hasIn && (
+                    <>
+                      <span className="font-sans text-[10.5px] text-[var(--studio-text-muted)] mr-0.5">
+                        {en ? 'In' : '输入'}
+                      </span>
+                      <strong className="font-semibold text-[var(--studio-text-primary)]">
+                        {activityTokenLabel(item.inputTokens!)}
+                      </strong>
+                    </>
+                  )}
+                  {hasIn && hasOut && <span className="text-[var(--studio-text-muted)] mx-0.5">/</span>}
+                  {hasOut && (
+                    <>
+                      <span className="font-sans text-[10.5px] text-[var(--studio-text-muted)] mr-0.5">
+                        {en ? 'Out' : '输出'}
+                      </span>
+                      <strong className="font-semibold text-[var(--studio-text-primary)]">
+                        {activityTokenLabel(item.outputTokens!)}
+                      </strong>
+                    </>
+                  )}
                 </span>
-                <strong className={`font-bold ${firstTone}`}>{compactDuration(firstTokenMs)}</strong>
-              </span>
-            ) : (
-              <span className="hidden @[920px]:inline-block w-[74px] text-right text-[var(--studio-text-muted)]">
-                —
-              </span>
-            )}
+              )}
 
-            <span
-              className="inline-flex items-center justify-end gap-1 @[920px]:w-[78px]"
+              {item.compressionSummary ? (
+                <span
+                  className="inline-flex items-center gap-0.5 font-semibold text-[var(--studio-text-info)]"
+                  title={item.compressionTooltip || undefined}
+                >
+                  <Minimize2 size={10} className="shrink-0" />
+                  <span>{item.compressionSummary}</span>
+                </span>
+              ) : item.cacheHitPct != null && item.cacheHitPct > 0 ? (
+                <span>
+                  <span className="font-sans text-[10.5px] text-[var(--studio-text-muted)] mr-0.5">
+                    {en ? 'Cache' : '缓存'}
+                  </span>
+                  <span className="font-semibold text-[var(--studio-text-success)]">
+                    {Math.round(item.cacheHitPct)}%
+                  </span>
+                  {item.cacheReadTokens != null && item.cacheReadTokens > 0 && (
+                    <span className="text-[var(--studio-text-secondary)] font-medium">
+                      ·{activityTokenLabel(item.cacheReadTokens)}
+                    </span>
+                  )}
+                </span>
+              ) : null}
+
+              {item.costLabel && (
+                <span
+                  className="font-bold text-[var(--studio-text-accent)] cursor-help"
+                  title={item.costTooltip}
+                >
+                  {item.costLabel}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* 组 2：延迟与速率（先首字 → 再速率 → 后耗时） */}
+          <div className="flex items-center justify-end gap-1.5 pr-1.5 @[920px]:pr-2 border-r border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_55%,transparent)]">
+            {/* 首字耗时 */}
+            <div
+              className="hidden @[560px]:block w-[70px] text-right"
+              title={en ? 'Time to first token (TTFT)' : '首字输出耗时 (TTFT)'}
+            >
+              <span className="font-sans text-[10.5px] text-[var(--studio-text-muted)] mr-0.5">
+                {en ? 'TTFT' : '首字'}
+              </span>
+              <strong className={hasFirstToken ? `font-bold ${firstTone}` : 'font-medium text-[var(--studio-text-muted)]'}>
+                {hasFirstToken ? compactDuration(firstTokenMs) : '—'}
+              </strong>
+            </div>
+
+            {/* 生成速率 */}
+            <div className="hidden @[920px]:block w-[68px] text-right truncate">
+              <span className="font-sans text-[10.5px] text-[var(--studio-text-muted)] mr-0.5">
+                {en ? 'TPS' : '速率'}
+              </span>
+              {hasTps ? (
+                <span className="font-semibold text-[var(--studio-text-info)]">
+                  {Math.round(item.tokensPerSecond!)}
+                  <span className="text-[10px] text-[var(--studio-text-muted)] font-normal ml-0.5">t/s</span>
+                </span>
+              ) : (
+                <span className="text-[var(--studio-text-muted)]">—</span>
+              )}
+            </div>
+
+            {/* 请求总耗时 */}
+            <div
+              className="w-[70px] text-right"
               title={en ? 'Total duration' : '请求总耗时'}
             >
-              <Zap size={11} className={`shrink-0 ${latencyIconTone}`} />
-              <span className="text-[10.5px] font-sans text-[var(--studio-text-muted)] @[920px]:hidden">
+              <span className="font-sans text-[10.5px] text-[var(--studio-text-muted)] mr-0.5">
                 {en ? 'Dur' : '耗时'}
               </span>
               <strong className={`font-bold ${durationTone}`}>
                 {compactDuration(item.durationMs)}
               </strong>
-            </span>
+            </div>
           </div>
 
-          {/* 3. 圆环形上下文水位指示器（点击可展开 5 类构成拆解） */}
-          <div className="w-[62px] flex items-center justify-end shrink-0">
+          {/* 组 3：圆环右置固定的上下文水位指示器 */}
+          <div className="w-[56px] flex items-center justify-end shrink-0">
             {contextTokens > 0 ? (
               <ContextUsageIndicator
                 contextTokens={contextTokens}
@@ -519,9 +546,9 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
                 breakdown={item.contextBreakdown}
                 size="sm"
                 hideRing={false}
-                className="!px-1.5 !py-0.5 rounded-lg hover:bg-[var(--md-sys-color-surface-variant)]/80"
+                className="flex-row-reverse !px-1 !py-0.5 rounded-lg hover:bg-[var(--md-sys-color-surface-variant)]/80"
               >
-                <span className={`font-mono text-xs font-bold tabular-nums leading-none ${pctToneColor}`}>
+                <span className={`w-[32px] text-right font-mono text-[11.5px] font-bold tabular-nums leading-none ${pctToneColor}`}>
                   {hasLimit ? pctStr : usedTokensUpper}
                 </span>
               </ContextUsageIndicator>
@@ -535,6 +562,91 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
           </div>
         </div>
       </div>
+
+      {/* 小/中窗口紧凑次级遥测行（< @[920px] 时自动展开为第 2 行，确保信息零丢失且不挤压） */}
+      {(hasIn ||
+        hasOut ||
+        Boolean(item.costLabel) ||
+        Boolean(item.compressionSummary) ||
+        (item.cacheHitPct != null && item.cacheHitPct > 0) ||
+        hasTps ||
+        hasFirstToken ||
+        (variant === 'standalone' && Boolean(item.strategyLabel || accountLabel))) && (
+        <div className="flex @[920px]:hidden flex-wrap items-center gap-x-3 gap-y-1 pl-[20px] mt-1 text-[11px] font-mono tabular-nums text-[var(--studio-text-secondary)]">
+          {variant === 'standalone' && (item.strategyLabel || accountLabel) && (
+            <span className="inline-flex items-center gap-1 text-[var(--studio-text-secondary)]">
+              {item.strategyLabel && <span>{item.strategyLabel}</span>}
+              {item.strategyLabel && accountLabel && <span className="text-[var(--studio-text-muted)]">·</span>}
+              {accountLabel && (
+                <span className="font-medium text-[var(--studio-text-primary)]">
+                  {showRelayedHost ? `${item.hostAccount} → ${accountLabel}` : accountLabel}
+                </span>
+              )}
+            </span>
+          )}
+          {(hasIn || hasOut) && (
+            <span>
+              {hasIn && (
+                <>
+                  <span className="font-sans text-[10px] text-[var(--studio-text-muted)] mr-0.5">
+                    {en ? 'In' : '输入'}
+                  </span>
+                  <strong className="font-semibold text-[var(--studio-text-primary)]">
+                    {activityTokenLabel(item.inputTokens!)}
+                  </strong>
+                </>
+              )}
+              {hasIn && hasOut && <span className="text-[var(--studio-text-muted)] mx-0.5">/</span>}
+              {hasOut && (
+                <>
+                  <span className="font-sans text-[10px] text-[var(--studio-text-muted)] mr-0.5">
+                    {en ? 'Out' : '输出'}
+                  </span>
+                  <strong className="font-semibold text-[var(--studio-text-primary)]">
+                    {activityTokenLabel(item.outputTokens!)}
+                  </strong>
+                </>
+              )}
+            </span>
+          )}
+          {item.compressionSummary ? (
+            <span className="font-semibold text-[var(--studio-text-info)]">{item.compressionSummary}</span>
+          ) : item.cacheHitPct != null && item.cacheHitPct > 0 ? (
+            <span>
+              <span className="font-sans text-[10px] text-[var(--studio-text-muted)] mr-0.5">
+                {en ? 'Cache' : '缓存'}
+              </span>
+              <span className="font-semibold text-[var(--studio-text-success)]">
+                {Math.round(item.cacheHitPct)}%
+              </span>
+              {item.cacheReadTokens != null && item.cacheReadTokens > 0 && (
+                <span>·{activityTokenLabel(item.cacheReadTokens)}</span>
+              )}
+            </span>
+          ) : null}
+          {item.costLabel && (
+            <span className="font-bold text-[var(--studio-text-accent)]">{item.costLabel}</span>
+          )}
+          {hasFirstToken && (
+            <span className="@[560px]:hidden">
+              <span className="font-sans text-[10px] text-[var(--studio-text-muted)] mr-0.5">
+                {en ? 'TTFT' : '首字'}
+              </span>
+              <strong className={`font-bold ${firstTone}`}>{compactDuration(firstTokenMs)}</strong>
+            </span>
+          )}
+          {hasTps && (
+            <span>
+              <span className="font-sans text-[10px] text-[var(--studio-text-muted)] mr-0.5">
+                {en ? 'TPS' : '速率'}
+              </span>
+              <span className="font-semibold text-[var(--studio-text-info)]">
+                {Math.round(item.tokensPerSecond!)} t/s
+              </span>
+            </span>
+          )}
+        </div>
+      )}
 
       {/* 可选错误说明条（保持左对齐与聚落缩进一致） */}
       {item.errorMessage?.trim() && (
@@ -565,19 +677,34 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
       data-log-item="true"
       onClick={clickable ? onClick : undefined}
       aria-label={ariaLabel}
-      className={`dispatch-table-row group relative py-1 select-text ${
+      className={`dispatch-table-row group relative select-text ${
         clickable ? 'cursor-pointer' : ''
       }`}
     >
       <div
-        className={`@container w-full rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_80%,transparent)] bg-[var(--md-sys-color-surface)] shadow-2xs transition-all duration-150 overflow-hidden ${
+        className={`@container relative w-full rounded-xl border bg-[var(--md-sys-color-surface)] shadow-2xs transition-all duration-150 overflow-hidden ${
           isSelected
             ? 'ring-2 ring-[var(--md-sys-color-primary)] border-[var(--md-sys-color-primary)]'
             : isError
               ? 'border-[var(--studio-badge-error-border)]'
-              : 'hover:border-[var(--md-sys-color-primary)]/45'
+              : sessionAnchor
+                ? 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] hover:border-[var(--md-sys-color-primary)]/45'
+                : 'border-dashed border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_75%,transparent)] hover:border-[var(--md-sys-color-primary)]/45'
         }`}
       >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-0 top-0 bottom-0 w-[3px] z-10"
+          style={
+            accentColor
+              ? item.isSubagent
+                ? {
+                    backgroundImage: `repeating-linear-gradient(to bottom, ${accentColor} 0 5px, transparent 5px 8px)`,
+                  }
+                : { backgroundColor: accentColor }
+              : { backgroundColor: 'var(--studio-badge-neutral-dot)', opacity: 0.6 }
+          }
+        />
         {rowContent}
       </div>
     </div>

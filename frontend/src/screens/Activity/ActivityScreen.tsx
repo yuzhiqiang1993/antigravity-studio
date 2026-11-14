@@ -74,6 +74,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [autoScroll, setAutoScroll] = useState(true);
+  const [listMode, setListMode] = useState<'cluster' | 'timeline'>('cluster');
   const [selectedLog, setSelectedLog] = useState<ActivityLog | null>(null);
   const [payloadState, setPayloadState] = useState<{
     logId: string;
@@ -126,6 +127,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     return () => { cancelled = true; };
   }, [selectedLogId, developerMode]);
 
+  const hideSafetyReview = !filter.compressionStates.includes('agent_monitoring');
   const query = useMemo<ActivityLogFilter>(() => ({
     page: currentPage,
     page_size: pageSize,
@@ -137,10 +139,11 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     routes: filter.routes.length ? filter.routes : undefined,
     statuses: filter.statuses.length ? filter.statuses : undefined,
     compression_states: filter.compressionStates.length ? filter.compressionStates : undefined,
+    exclude_compression_states: hideSafetyReview ? ['agent_monitoring'] : undefined,
     models: filter.models?.length ? filter.models : undefined,
     sessions: filter.sessions?.length ? filter.sessions : undefined,
     only_ai_chat: filter.onlyAiChat || undefined,
-  }), [currentPage, pageSize, debouncedSearch, timeRange, customRange, filter]);
+  }), [currentPage, pageSize, debouncedSearch, timeRange, customRange, filter, hideSafetyReview]);
   const followsNow = timeRange !== 'custom' || !customRange?.end_date || customRange.follow_now;
   // 时间筛选也走后端匹配，不能把范围外的新事件直接插入当前列表。
   const canUpsert = timeRange === 'all' && currentPage === 1 && !debouncedSearch && !isFilterActive(filter);
@@ -460,6 +463,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   useEffect(() => {
     const unsubscribe = StudioEvents.onActivityLogAppended((incoming) => {
       if (!incoming || !incoming.id) return;
+      if (hideSafetyReview && incoming.compression_state === 'agent_monitoring') return;
       if (canUpsert) {
         pendingQuery.current?.updates.set(incoming.id, incoming);
         setPageData((prev) => prev ? upsertActivityLogs(prev, [incoming], pageSize) : prev);
@@ -479,7 +483,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         liveRefreshTimer.current = null;
       }
     };
-  }, [canUpsert, pageSize]);
+  }, [canUpsert, pageSize, hideSafetyReview]);
 
   // 1:1 对齐 CMP ActivityScreen autoScroll 状态机：第一页有新日志到达自动平滑滚顶
   useEffect(() => {
@@ -589,6 +593,8 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
           setFilter(next);
           setCurrentPage(1);
         }}
+        listMode={listMode}
+        onListModeChange={setListMode}
         s={s}
       />
 
@@ -693,6 +699,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                 onClick: () => setSelectedLog(log),
               }))}
               en={en}
+              mode={listMode}
               searchTerm={searchTerm}
               copiedSessionId={copiedId}
               labels={streamLabels}

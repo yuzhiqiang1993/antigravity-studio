@@ -435,7 +435,7 @@ test('in-flight activity rows and ticker dispatches keep unified real-time actio
   assert.equal(doneLogRow.phaseLabel, '会话回复');
 });
 
-test('groupActivityStreamRows clusters consecutive session rows, flags route deltas, and isolates standalone entries', () => {
+test('groupActivityStreamRows merges concurrent session rows across interruptions and resolves completed baseline signature', () => {
   const row = (id, patch = {}) => ({
     key: id,
     item: {
@@ -461,32 +461,34 @@ test('groupActivityStreamRows clusters consecutive session rows, flags route del
   });
 
   const groups = groupActivityStreamRows([
+    row('0', { statusCode: 0, statusTone: 'pending', displayModel: 'group/auto', upstreamModel: undefined }),
     row('1'),
     row('2', { upstreamModel: 'gemini-4-argon' }),
-    row('3', { routedAccount: 'b@example.test', displayModel: 'claude-4.5', upstreamModel: undefined }),
     row('4', { sessionId: undefined }),
+    row('3', { routedAccount: 'b@example.test', displayModel: 'claude-4.5', upstreamModel: undefined }),
     row('5', { sessionId: undefined }),
     row('6', { isSubagent: true }),
     row('7'),
   ]);
 
-  assert.equal(groups.length, 5);
+  assert.equal(groups.length, 4);
   assert.equal(groups[0].kind, 'session');
-  assert.equal(groups[0].entries.length, 3);
+  assert.equal(groups[0].headerItem.id, '1');
+  assert.equal(groups[0].entries.length, 5);
   assert.deepEqual(
     groups[0].entries.map((e) => [e.entry.key, e.accountChanged, e.modelChanged]),
     [
+      ['0', false, false],
       ['1', false, false],
       ['2', false, false],
       ['3', true, true],
+      ['7', false, false],
     ],
   );
   assert.equal(groups[1].kind, 'standalone');
   assert.equal(groups[2].kind, 'standalone');
   assert.equal(groups[3].kind, 'session');
   assert.equal(groups[3].entries[0].entry.key, '6');
-  assert.equal(groups[4].kind, 'session');
-  assert.equal(groups[4].entries[0].entry.key, '7');
 });
 
 
