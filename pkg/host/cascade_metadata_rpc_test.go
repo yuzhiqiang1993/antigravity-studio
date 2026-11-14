@@ -171,3 +171,49 @@ func TestQueryCascadeGeneratorMetadataFromEndpoint(t *testing.T) {
 		t.Fatal("expected invalid session id error")
 	}
 }
+
+func TestClassifyHUDErrorStatusAndShortStreamFilter(t *testing.T) {
+	cases := []struct {
+		code int
+		src  string
+		msg  string
+		want string
+	}{
+		{429, "", "rate limit reached", "rate_limited"},
+		{200, "", "429 RESOURCE_EXHAUSTED: quota limit reached", "rate_limited"},
+		{500, "", "context deadline exceeded while awaiting headers", "network_error"},
+		{400, "", "prompt is too long: 215000 tokens > 200000 maximum", "context_overflow"},
+		{403, "", "insufficient_quota on billing account", "auth_error"},
+		{200, "", "insufficient quota for model", "quota_exhausted"},
+		{503, "", "upstream overloaded", "service_unavailable"},
+		{499, "", "request canceled by caller", "canceled"},
+	}
+	for _, tc := range cases {
+		if got := ClassifyHUDErrorStatus(tc.code, tc.src, tc.msg); got != tc.want {
+			t.Fatalf("ClassifyHUDErrorStatus(%d, %q, %q) = %q, want %q", tc.code, tc.src, tc.msg, got, tc.want)
+		}
+	}
+
+	// < 250ms 的极短流不得污染有效均值
+	snap := buildCascadeGeneratorSnapshot("conv-short-burst", []rawCascadeGeneratorEntry{
+		{
+			ChatModel: &rawCascadeChatModel{
+				Model:             "gemini-4-hydrogen",
+				Usage:             &rawCascadeUsage{InputTokens: 1000, OutputTokens: 200},
+				TimeToFirstToken:  json.RawMessage(`"0.500s"`),
+				StreamingDuration: json.RawMessage(`"2.000s"`),
+			},
+		},
+		{
+			ChatModel: &rawCascadeChatModel{
+				Model:             "gemini-4-hydrogen",
+				Usage:             &rawCascadeUsage{InputTokens: 1200, OutputTokens: 50},
+				TimeToFirstToken:  json.RawMessage(`"0.300s"`),
+				StreamingDuration: json.RawMessage(`"0.080s"`),
+			},
+		},
+	})
+	if snap.LatestTPS == nil || math.Abs(*snap.LatestTPS-100.0) > 0.1 || !snap.TpsFallbackUsed {
+		t.Fatalf("expected <250ms burst turn excluded from TPS and fallback to valid turn 100.0, got tps=%v fallback=%v", snap.LatestTPS, snap.TpsFallbackUsed)
+	}
+}

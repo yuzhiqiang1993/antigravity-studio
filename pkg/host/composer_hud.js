@@ -7,6 +7,7 @@
   var COLLAPSE_STORAGE_KEY = "agy_studio_hud_top_collapsed";
   var COMPACT_BREAKPOINT = 380;
   var NARROW_BREAKPOINT = 520;
+  var BREAKPOINT_HYSTERESIS = 16;
   var REMOUNT_DEBOUNCE_MS = 24;
 
   function readCollapsedPref() {
@@ -69,6 +70,7 @@
     rafFallback: false,
     pendingRenderData: null,
     observer: null,
+    themeObserver: null,
     resizeObserver: null,
     observedFooter: null,
     hudEl: null,
@@ -540,6 +542,17 @@
       // 忽略主题探测异常
     }
     return "dark";
+  }
+
+  function syncTheme() {
+    var theme = detectTheme();
+    if (state.hudEl && state.hudEl.getAttribute("data-theme") !== theme) {
+      state.hudEl.setAttribute("data-theme", theme);
+    }
+    if (state.topEl && state.topEl.getAttribute("data-theme") !== theme) {
+      state.topEl.setAttribute("data-theme", theme);
+    }
+    return theme;
   }
 
   function pick(obj) {
@@ -1733,9 +1746,20 @@
     node.classList.remove("is-live", "is-warn", "is-danger");
     if (status === "streaming") {
       node.classList.add("is-live");
-    } else if (status === "rate_limited" || status === "error") {
+    } else if (
+      status === "context_overflow" ||
+      status === "quota_exhausted" ||
+      status === "rate_limited" ||
+      status === "auth_error" ||
+      status === "error"
+    ) {
       node.classList.add("is-danger");
-    } else if (status === "retrying") {
+    } else if (
+      status === "retrying" ||
+      status === "service_unavailable" ||
+      status === "network_error" ||
+      status === "canceled"
+    ) {
       node.classList.add("is-warn");
     }
   }
@@ -1749,9 +1773,23 @@
   };
 
   var TOP_ALERT_LABELS = {
+    context_overflow: "上下文超限",
+    quota_exhausted: "配额耗尽",
     rate_limited: "限流 (429)",
-    error: "最近异常",
-    retrying: "重试中"
+    auth_error: "鉴权失败",
+    service_unavailable: "上游繁忙",
+    network_error: "网络中断",
+    canceled: "已取消",
+    retrying: "重试中",
+    error: "最近异常"
+  };
+
+  var RECOVERABLE_ALERT_STATUSES = {
+    rate_limited: true,
+    service_unavailable: true,
+    network_error: true,
+    canceled: true,
+    retrying: true
   };
 
   function resolveTopStatusDisplay(opts) {
@@ -1784,12 +1822,16 @@
     }
     if (TOP_ALERT_LABELS[status]) {
       var alertLabel = TOP_ALERT_LABELS[status];
+      var baseTitle = opts.errHint || alertLabel;
+      if (RECOVERABLE_ALERT_STATUSES[status] && opts.hasCtx) {
+        baseTitle += "（上下文安全，已保留上轮有效水位）";
+      }
       return {
         showChip: true,
         idle: false,
         topText: alertLabel,
         popBadge: alertLabel,
-        title: opts.errHint || alertLabel,
+        title: baseTitle,
         routeFallback: alertLabel
       };
     }
@@ -1867,10 +1909,11 @@
       }
       pct = Math.max(0, Math.min(100, numVal(pct, 0)));
 
+      var earlyPerfStatus = perfData ? (pick(perfData, "status") || "") : "";
       var color = "var(--hud-ok)";
-      if (pct >= 95 || (compThreshold > 0 && used >= compThreshold)) {
-        color = pct >= 95 ? "var(--hud-danger)" : "var(--hud-warn)";
-      } else if (pct >= 80) {
+      if (earlyPerfStatus === "context_overflow" || pct >= 95) {
+        color = "var(--hud-danger)";
+      } else if ((compThreshold > 0 && used >= compThreshold) || pct >= 80) {
         color = "var(--hud-warn)";
       }
 
@@ -2637,8 +2680,10 @@
     } catch (_) {
       w = footer.clientWidth || 0;
     }
-    var isNarrow = w > 0 && w < NARROW_BREAKPOINT;
-    var isCompact = w > 0 && w < COMPACT_BREAKPOINT;
+    var curNarrow = Boolean(state.hudEl && state.hudEl.classList && state.hudEl.classList.contains("is-narrow"));
+    var curCompact = Boolean(state.hudEl && state.hudEl.classList && state.hudEl.classList.contains("is-compact"));
+    var isNarrow = w > 0 && (curNarrow ? w < NARROW_BREAKPOINT + BREAKPOINT_HYSTERESIS : w < NARROW_BREAKPOINT);
+    var isCompact = w > 0 && (curCompact ? w < COMPACT_BREAKPOINT + BREAKPOINT_HYSTERESIS : w < COMPACT_BREAKPOINT);
     if (state.hudEl) {
       setClassFlag(state.hudEl, "is-narrow", isNarrow);
       setClassFlag(state.hudEl, "is-compact", isCompact);
@@ -2997,6 +3042,25 @@
     });
     state.observer.observe(target, { childList: true, subtree: true });
 
+    if (!state.themeObserver && typeof MutationObserver === "function") {
+      try {
+        state.themeObserver = new MutationObserver(function () {
+          if (!state.unmounted) {
+            syncTheme();
+          }
+        });
+        var themeAttrOpts = { attributes: true, attributeFilter: ["class", "style", "data-theme"] };
+        if (document.documentElement) {
+          state.themeObserver.observe(document.documentElement, themeAttrOpts);
+        }
+        if (document.body && document.body !== document.documentElement) {
+          state.themeObserver.observe(document.body, themeAttrOpts);
+        }
+      } catch (_) {
+        state.themeObserver = null;
+      }
+    }
+
     if (!state.eventsBound) {
       state.eventsBound = true;
       window.addEventListener("popstate", onLocationChanged);
@@ -3097,6 +3161,10 @@
     if (state.observer) {
       state.observer.disconnect();
       state.observer = null;
+    }
+    if (state.themeObserver) {
+      state.themeObserver.disconnect();
+      state.themeObserver = null;
     }
     if (state.resizeObserver) {
       state.resizeObserver.disconnect();
