@@ -10,13 +10,16 @@ import type {
 } from "../../types";
 import { StudioApi } from "../../ipc/bindings";
 import { notify } from "../../stores/useNotificationStore";
-import { dragRegionStyle } from "../../utils/windowControls";
+import { dragRegionStyle, noDragStyle } from "../../utils/windowControls";
 import { resolveGatewayPort } from "../../utils/gatewayPort";
 
 import { OverviewTopologySection } from "./components/OverviewTopologySection";
 import { HostDiscoveryDialog } from "./components/HostDiscoveryDialog";
 import { ExternalEnvironmentNoticeBanner } from "./components/ExternalEnvironmentNoticeBanner";
-import { HostComposerCdpPanel } from "../../components/HostComposerCdpPanel";
+import {
+  HostComposerCdpDialog,
+  HostComposerCdpHeaderControl,
+} from "../../components/HostComposerCdpPanel";
 import { CustomHostPathDialog } from "../Settings/dialogs/CustomHostPathDialog";
 import { useOverviewStore } from "../../stores/useOverviewStore";
 import { useModelStore } from "../../stores/useModelStore";
@@ -67,6 +70,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   const [refreshingHost, setRefreshingHost] = useState<string | null>(null);
   const refreshingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showDiscoveryDialog, setShowDiscoveryDialog] = useState(false);
+  const [showComposerCdpDialog, setShowComposerCdpDialog] = useState(false);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [customPathDialogState, setCustomPathDialogState] = useState<{
     key: HostKey;
@@ -293,9 +297,17 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
       >
         <div className="flex items-center justify-between min-h-[36px]">
           <h1 className="text-2xl font-bold text-[var(--studio-text-accent)] tracking-tight select-none">{s.navOverview}</h1>
-          <div className="flex items-center gap-2 app-region-no-drag" data-app-region="no-drag">
+          <div
+            className="flex items-center gap-2 app-region-no-drag"
+            data-app-region="no-drag"
+            style={noDragStyle}
+          >
+            <HostComposerCdpHeaderControl
+              onOpenDialog={() => setShowComposerCdpDialog(true)}
+            />
             <button
               type="button"
+              style={noDragStyle}
               onClick={togglePrivacyMode}
               className={`text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 ${
                 isPrivacyMode
@@ -355,10 +367,15 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
             isDark={isDark}
           />
         ))}
-
-        {/* 宿主 Composer 增强中枢 (CDP 一键注入与调试状态控制) */}
-        <HostComposerCdpPanel variant="overview" isDark={isDark} />
       </div>
+
+      {/* 宿主界面增强配置与状态弹窗 */}
+      {showComposerCdpDialog && (
+        <HostComposerCdpDialog
+          isDark={isDark}
+          onDismiss={() => setShowComposerCdpDialog(false)}
+        />
+      )}
 
       {/* 宿主生态全景发现对话框 */}
       {showDiscoveryDialog && (

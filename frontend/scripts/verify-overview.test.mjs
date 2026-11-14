@@ -8,9 +8,14 @@ import { useThemeStore } from '../src/stores/useThemeStore.ts';
 import { L6_GLOBAL_ZH, L6_GLOBAL_EN } from '../src/i18n/l6_global.ts';
 import { useOverviewStore } from '../src/stores/useOverviewStore.ts';
 import { useHostCdpStore } from '../src/stores/useHostCdpStore.ts';
-import { HostComposerCdpPanelView } from '../src/components/HostComposerCdpPanel.tsx';
+import {
+  HostComposerCdpDialogContent,
+  HostComposerCdpHeaderControlView,
+  HostComposerCdpPanelView,
+} from '../src/components/HostComposerCdpPanel.tsx';
 import {
   normalizeComposerConfig,
+  resolveHostCdpToggleIntent,
   resolveOrderedHostCdpStatuses,
   summarizeHostCdpOverview,
   supportsArgvDebugEnable,
@@ -728,8 +733,16 @@ test('host CDP helper orders three hosts, normalizes vscode alias, and guards ar
 
   const summary = summarizeHostCdpOverview(ordered);
   assert.equal(summary.injectedCount, 1);
+  assert.equal(summary.debugDisabledCount, 1);
   assert.equal(summary.hasInjected, true);
   assert.equal(summary.hasReady, false);
+  assert.equal(summary.hasDebugDisabled, true);
+
+  assert.equal(resolveHostCdpToggleIntent({ hasInjected: true, hasReady: false }, true), 'stop');
+  assert.equal(resolveHostCdpToggleIntent({ hasInjected: true, hasReady: true }, true), 'stop');
+  assert.equal(resolveHostCdpToggleIntent({ hasInjected: false, hasReady: true }, true), 'inject');
+  assert.equal(resolveHostCdpToggleIntent({ hasInjected: false, hasReady: false }, true), 'open_dialog');
+  assert.equal(resolveHostCdpToggleIntent({ hasInjected: true, hasReady: true }, false), 'open_dialog');
 
   const cfg = normalizeComposerConfig({ auto_inject: true, optimize_style: 'unknown', optimize_model: 'gemini-3-flash' });
   assert.equal(cfg.auto_inject, true);
@@ -859,4 +872,150 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
   const failSave = await useHostCdpStore.getState().saveConfig({ optimize_style: 'structured' });
   assert.equal(failSave.ok, false);
   assert.equal(useHostCdpStore.getState().config.optimize_style, 'concise');
+});
+
+test('HostComposerCdpHeaderControlView and HostComposerCdpDialogContent render compact header states and modal content', () => {
+  const noop = () => {};
+  const injectedStatuses = [
+    {
+      host_type: 'app',
+      name: 'Antigravity App',
+      is_installed: true,
+      is_running: true,
+      debug_enabled: true,
+      debug_port: 63283,
+      argv_configured: false,
+      needs_restart: false,
+      target_count: 2,
+      injected_count: 2,
+      is_injected: true,
+      state: 'injected',
+    },
+    {
+      host_type: 'ide',
+      name: 'Antigravity IDE',
+      is_installed: true,
+      is_running: true,
+      debug_enabled: false,
+      argv_configured: false,
+      needs_restart: false,
+      target_count: 0,
+      injected_count: 0,
+      is_injected: false,
+      state: 'debug_disabled',
+    },
+  ];
+  const readyStatuses = [
+    {
+      host_type: 'app',
+      name: 'Antigravity App',
+      is_installed: true,
+      is_running: true,
+      debug_enabled: true,
+      debug_port: 63283,
+      argv_configured: false,
+      needs_restart: false,
+      target_count: 1,
+      injected_count: 0,
+      is_injected: false,
+      state: 'ready',
+    },
+  ];
+  const attentionStatuses = [
+    {
+      host_type: 'ide',
+      name: 'Antigravity IDE',
+      is_installed: true,
+      is_running: true,
+      debug_enabled: false,
+      argv_configured: false,
+      needs_restart: false,
+      target_count: 0,
+      injected_count: 0,
+      is_injected: false,
+      state: 'debug_disabled',
+    },
+  ];
+
+  const activeHeaderHtml = renderToStaticMarkup(
+    React.createElement(HostComposerCdpHeaderControlView, {
+      statuses: injectedStatuses,
+      statusesLoaded: true,
+      onInjectAll: noop,
+      onStopAll: noop,
+      onOpenDialog: noop,
+    }),
+  );
+  assert.ok(activeHeaderHtml.includes(zhCN.composerHudHeaderLabel));
+  assert.ok(activeHeaderHtml.includes('1/3'));
+  assert.ok(activeHeaderHtml.includes('aria-pressed="true"'));
+  assert.ok(activeHeaderHtml.includes(zhCN.composerHudHeaderConfigureTooltip));
+
+  const readyHeaderHtml = renderToStaticMarkup(
+    React.createElement(HostComposerCdpHeaderControlView, {
+      statuses: readyStatuses,
+      statusesLoaded: true,
+      onInjectAll: noop,
+      onStopAll: noop,
+      onOpenDialog: noop,
+    }),
+  );
+  assert.ok(readyHeaderHtml.includes('1 就绪'));
+  assert.ok(readyHeaderHtml.includes('aria-pressed="false"'));
+
+  const attentionHeaderHtml = renderToStaticMarkup(
+    React.createElement(HostComposerCdpHeaderControlView, {
+      statuses: attentionStatuses,
+      statusesLoaded: true,
+      onInjectAll: noop,
+      onStopAll: noop,
+      onOpenDialog: noop,
+    }),
+  );
+  assert.ok(attentionHeaderHtml.includes(zhCN.composerHudHeaderAttention));
+
+  const idleHeaderHtml = renderToStaticMarkup(
+    React.createElement(HostComposerCdpHeaderControlView, {
+      statuses: [],
+      statusesLoaded: true,
+      onInjectAll: noop,
+      onStopAll: noop,
+      onOpenDialog: noop,
+    }),
+  );
+  assert.ok(idleHeaderHtml.includes(zhCN.composerHudHeaderIdle));
+
+  const busyClosingHtml = renderToStaticMarkup(
+    React.createElement(HostComposerCdpHeaderControlView, {
+      statuses: injectedStatuses,
+      statusesLoaded: true,
+      pendingActionHost: 'all',
+      onInjectAll: noop,
+      onStopAll: noop,
+      onOpenDialog: noop,
+    }),
+  );
+  assert.ok(busyClosingHtml.includes(zhCN.composerHudHeaderBusyClosing));
+  assert.ok(busyClosingHtml.includes('disabled=""'));
+
+  const dialogContentHtml = renderToStaticMarkup(
+    React.createElement(HostComposerCdpDialogContent, {
+      statuses: injectedStatuses,
+      statusesLoaded: true,
+      config: { auto_inject: true, optimize_style: 'structured', optimize_model: 'gemini-3-flash' },
+      optimizeModelOptions: [
+        { id: 'gemini-3-flash', display_name: 'Gemini 3 Flash', group_name: 'Gemini 3' },
+      ],
+      onRefresh: noop,
+      onEnableDebug: noop,
+      onInject: noop,
+      onStop: noop,
+      onSaveConfigPatch: noop,
+    }),
+  );
+  assert.ok(dialogContentHtml.includes(zhCN.composerHudDialogHostsSection));
+  assert.ok(dialogContentHtml.includes(zhCN.composerHudDialogPrefsSection));
+  assert.ok(dialogContentHtml.includes(zhCN.composerHudStopAllBtn));
+  assert.ok(dialogContentHtml.includes(zhCN.composerHudEnableDebugBtn));
+  assert.ok(dialogContentHtml.includes('Gemini 3 Flash'));
 });
