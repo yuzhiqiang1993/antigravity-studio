@@ -135,7 +135,7 @@ export const L5_ACTIVITY_ZH = {
   // 精细化请求用途与动作摘要
   activityEndpointAgentMonitoring: '安全审查',
   activityEndpointAgentReview: '安全复审',
-  activityEndpointChapterTitle: '章节标题生成',
+  activityEndpointChapterTitle: '章节标题',
   activityContextAgentMonitoringDesc: '工具安全审查 (后台护栏)',
   activityContextAgentReviewDesc: '工具安全复审 (二级校验)',
   activityContextChapterTitleDesc: '对话章节标题生成',

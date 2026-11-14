@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Check, Copy, Terminal } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { maskActivityTextEmails } from './displayPrivacy';
-import { classifyAgentAction, type ActivityToolCall } from './endpointClassifier';
+import { type ActivityToolCall } from './endpointClassifier';
+import { resolveToolActionSpec } from '../../utils/actionLabels.ts';
 import {
   MAX_SAFE_RENDER_CHARS,
   tryPrettyJson,
@@ -196,21 +197,9 @@ export const ToolProgressBlock: React.FC<{
       }
     >
       {items.map((tool, idx) => {
-        const action = classifyAgentAction(tool.name);
-        const friendlyAction =
-          action === 'command_exec'
-            ? label('activityEndpointCommandExec', '执行命令')
-            : action === 'code_edit'
-              ? label('activityEndpointCodeEdit', '修改文件')
-              : action === 'file_read'
-                ? label('activityEndpointFileRead', '读取文件')
-                : action === 'code_search'
-                  ? label('activityEndpointCodeSearch', '检索文件')
-                  : action === 'web_search'
-                    ? label('activityEndpointWebSearchTool', '网页搜索')
-                    : action === 'subagent'
-                      ? label('activityEndpointSubagent', '子代理')
-                      : displayToolText(tool.name);
+        const spec = resolveToolActionSpec(tool.name);
+        const action = spec.category;
+        const friendlyAction = en ? spec.en : spec.zh;
 
         const copyKey = `tool-target-${idx}`;
         const displayId = tool.id ? displayToolText(tool.id) : '';

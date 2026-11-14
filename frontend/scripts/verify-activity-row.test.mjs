@@ -13,6 +13,10 @@ import {
   resolveEndpointPhaseLabel,
   buildCompressionFilterLabels,
 } from '../src/screens/Activity/endpointClassifier.ts';
+import {
+  buildStreamRowFromActivityLog,
+  buildStreamRowFromTickerDispatch,
+} from '../src/screens/Activity/streamRowBuilders.ts';
 import { displayActivityEmail } from '../src/screens/Activity/displayPrivacy.ts';
 
 const log = (patch = {}) => ({
@@ -231,17 +235,21 @@ test('endpointClassifier recognizes agent_monitoring, second review, and chapter
   const chapterTitle = {
     compression_state: 'chapter_title',
   };
-  assert.equal(resolveEndpointPhaseLabel(chapterTitle, false), '章节标题生成');
+  assert.equal(resolveEndpointPhaseLabel(chapterTitle, false), '章节标题');
   assert.equal(resolveEndpointPhaseLabel(chapterTitle, true), 'Chapter Title');
 
   const zhFilters = buildCompressionFilterLabels(false);
   assert.equal(zhFilters.agent_monitoring, '安全审查');
-  assert.equal(zhFilters.chapter_title, '章节标题生成');
+  assert.equal(zhFilters.chapter_title, '章节标题');
+  assert.equal(zhFilters.title_generation, '生成标题');
+  assert.equal(zhFilters.terminal_classifier, '终端检测');
   assert.equal(zhFilters.compression_task, '上下文压缩');
 
   const enFilters = buildCompressionFilterLabels(true);
   assert.equal(enFilters.agent_monitoring, 'Safety Review');
   assert.equal(enFilters.chapter_title, 'Chapter Title');
+  assert.equal(enFilters.title_generation, 'Session Title');
+  assert.equal(enFilters.terminal_classifier, 'Terminal Check');
   assert.equal(enFilters.compression_task, 'Context Compression');
 });
 
@@ -331,4 +339,99 @@ test('activityCacheHitPercent computes prompt cache ratio correctly', () => {
   assert.equal(activityCacheHitPercent({ input_tokens: 1000, cache_read_tokens: 0 }), null);
   assert.equal(activityCacheHitPercent({ input_tokens: 0, cache_read_tokens: null }), null);
 });
+
+test('in-flight activity rows and ticker dispatches keep unified real-time action labels', () => {
+  const baseDispatch = {
+    id: 'req-1',
+    timestamp: 1000,
+    isPending: true,
+    statusText: '模型思考',
+    statusTone: 'pending',
+    official: true,
+    source: 'Antigravity IDE',
+    isSubagent: false,
+    isRelayed: false,
+    requestedModel: 'gemini-3-flash',
+    runtimeModel: 'gemini-3-flash',
+    displayModel: 'gemini-3-flash',
+    upstreamModel: '',
+    responseModel: '',
+    account: 'a@test.com',
+    hostAccount: 'a@test.com',
+    provider: '',
+    strategyLabel: '粘性会话',
+    reason: '',
+    reasonDetail: '',
+    durationMs: 500,
+    contextTokens: null,
+    inputTokens: null,
+    outputTokens: null,
+    cacheReadTokens: null,
+    cacheWriteTokens: null,
+    totalTokens: null,
+    tokensPerSecond: null,
+    firstTokenMs: null,
+    cacheHitPercent: null,
+    timeStr: '10:00:00',
+    phase: 'STREAMING_BACK',
+    actionKind: 'thinking',
+  };
+
+  assert.equal(
+    buildStreamRowFromTickerDispatch({
+      dispatch: baseDispatch,
+      en: false,
+      modelConfig: null,
+      officialCatalog: null,
+    }).phaseLabel,
+    '模型思考',
+  );
+  assert.equal(
+    buildStreamRowFromTickerDispatch({
+      dispatch: { ...baseDispatch, actionKind: 'responding' },
+      en: false,
+      modelConfig: null,
+      officialCatalog: null,
+    }).phaseLabel,
+    '生成回复',
+  );
+  assert.equal(
+    buildStreamRowFromTickerDispatch({
+      dispatch: { ...baseDispatch, actionKind: 'local_tool', actionLabel: '等待确认', toolCallName: 'run_command' },
+      en: false,
+      modelConfig: null,
+      officialCatalog: null,
+    }).phaseLabel,
+    '等待确认',
+  );
+  assert.equal(
+    buildStreamRowFromTickerDispatch({
+      dispatch: { ...baseDispatch, isPending: false, phase: 'COMPLETED', actionKind: 'responding' },
+      en: false,
+      modelConfig: null,
+      officialCatalog: null,
+    }).phaseLabel,
+    '会话回复',
+  );
+
+  const pendingLogRow = buildStreamRowFromActivityLog({
+    log: log({ id: 'req-1', path: '/v1internal/x:streamGenerateContent', status_code: 0, timestamp: 1000, duration_ms: 0 }),
+    en: false,
+    isPrivacyMode: false,
+    modelConfig: null,
+    officialCatalog: null,
+    activeSession: { phase: 'THINKING', actionKind: 'thinking' },
+  });
+  assert.equal(pendingLogRow.phaseLabel, '模型思考');
+
+  const doneLogRow = buildStreamRowFromActivityLog({
+    log: log({ id: 'req-1', path: '/v1internal/x:streamGenerateContent', status_code: 200, timestamp: 1000, duration_ms: 1200 }),
+    en: false,
+    isPrivacyMode: false,
+    modelConfig: null,
+    officialCatalog: null,
+  });
+  assert.equal(doneLogRow.phaseLabel, '会话回复');
+});
+
 

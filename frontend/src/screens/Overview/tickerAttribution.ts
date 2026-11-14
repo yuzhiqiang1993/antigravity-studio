@@ -1,6 +1,7 @@
 import type { ActivityLog } from '../../types';
 import type { ContextBreakdown } from '../../mygo';
 import { accountPoolStrategyLabel } from '../../utils/accountPoolStrategy';
+import { resolveLiveSessionActionLabel } from '../../utils/actionLabels.ts';
 import { activityFirstOutputMs, activityGenerationTps } from '../Activity/activityRow';
 import type { TickerQueueItem } from './useTickerQueue';
 import {
@@ -44,7 +45,9 @@ export interface TickerAttribution extends TickerQueueItem {
   firstTokenMs: number | null;
   cacheHitPercent: number | null;
   timeStr: string;
+  phase?: string;
   actionKind?: string;
+  actionLabel?: string;
   toolCallName?: string;
   actionTarget?: string;
 }
@@ -164,13 +167,15 @@ function requestStatus(
 ): Pick<TickerAttribution, 'isPending' | 'statusText' | 'statusTone'> {
   const phase = session?.phase;
   if (!log && phase && isPhaseInFlight(phase)) {
-    const statusText = session?.actionKind === 'local_tool'
-      ? (en ? 'Running local step' : '本地执行中')
-      : phase === 'DISPATCHING'
-        ? (en ? 'Assigning account' : '正在分配')
-        : phase === 'THINKING'
-          ? (en ? 'Waiting for model reply' : '等待模型回复')
-          : (en ? 'Receiving reply' : '正在接收回复');
+    const statusText = resolveLiveSessionActionLabel(
+      {
+        phase,
+        actionKind: session?.actionKind,
+        toolCallName: session?.toolCallName,
+        actionLabel: session?.actionLabel,
+      },
+      en,
+    );
     return { isPending: true, statusText, statusTone: 'pending' };
   }
   const code = log?.status_code ?? session?.statusCode;
@@ -183,7 +188,7 @@ function requestStatus(
   } else if (phase === 'INTERRUPTED'
     || (phase !== 'FAILED' && code != null && code >= 200 && code < 300
       && (errorSource === 'UPSTREAM_TRANSPORT' || errorSource === 'DOWNSTREAM_TRANSPORT'))) {
-    statusText = en ? 'Interrupted' : '已中断';
+    statusText = en ? 'Interrupted' : '连接中断';
     statusTone = 'error';
   } else if (phase === 'FAILED' || (code != null && (code >= 400 || code < 0))
     || errorSource || log?.error_message?.trim()) {
@@ -350,7 +355,9 @@ export function buildTickerAttributions(
         ? Math.max(0, Math.min(100, cacheTokens / cacheDenom * 100))
         : null,
       timeStr: formatClockTime(timestamp),
+      phase: session?.phase,
       actionKind: session?.actionKind,
+      actionLabel: session?.actionLabel,
       toolCallName: log?.tool_call_name ?? session?.toolCallName,
       actionTarget: session?.actionTarget,
     };

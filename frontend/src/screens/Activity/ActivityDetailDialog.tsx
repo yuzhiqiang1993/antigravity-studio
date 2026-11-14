@@ -25,11 +25,11 @@ import { ContextUsageCardBody } from '../../components/ContextUsageIndicator';
 import { parseContextBreakdownFromMetadata, resolveContextUsage } from '../../utils/contextBreakdown';
 import { useTranslation } from '../../i18n';
 import {
-  classifyAgentAction,
   extractToolCalls,
   parseCompressionState,
   resolveEndpointPhaseLabel,
 } from './endpointClassifier';
+import { resolveToolActionLabel } from '../../utils/actionLabels.ts';
 import { extractActionTarget } from './ActivityStreamRow';
 import {
   ERROR_SOURCE_LABELS,
@@ -377,21 +377,8 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
     Boolean(purpose?.subagentTask) ||
     Boolean(purpose?.pendingTarget);
 
-  const actionKeys: Record<string, string> = {
-    code_search: 'activityEndpointCodeSearch',
-    file_read: 'activityEndpointFileRead',
-    code_edit: 'activityEndpointCodeEdit',
-    command_exec: 'activityEndpointCommandExec',
-    web_search: 'activityEndpointWebSearchTool',
-    subagent: 'activityEndpointSubagent',
-    chat_response: 'activityEndpointChatResponse',
-  };
-  const actionType = classifyAgentAction(log.tool_call_name);
   const toolName = (log.tool_call_name || '').trim();
-  const actionText =
-    actionType === 'custom_tool'
-      ? label('activityEndpointCustomTool', '工具: $name').replace('$name', toolName)
-      : `${label(actionKeys[actionType] ?? 'activityEndpointChatResponse', '会话回复')} (${toolName})`;
+  const actionText = toolName ? `${resolveToolActionLabel(toolName, en)} (${toolName})` : '';
 
   const rawStrategy = (log.routing_strategy || '').trim().toUpperCase();
   const strategy =

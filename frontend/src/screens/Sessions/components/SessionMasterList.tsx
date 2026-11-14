@@ -17,7 +17,7 @@ import { useSessionListReveal } from '../motion/useSessionListReveal';
 import { useEnterOnMount } from '../../../components/motion/useEnterOnMount';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
-import { resolveEndpointPhaseLabel } from '../../Activity/endpointClassifier';
+import { resolveLiveSessionActionLabel } from '../../../utils/actionLabels.ts';
 import gsap from 'gsap';
 import type {
   SessionFilter,
@@ -104,10 +104,15 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
       const rawSid = String(raw.session_id || raw.id || '').trim();
       const sid = rawSid.includes('::') ? rawSid.split('::')[0].trim() : rawSid;
       if (!sid) continue;
-      const toolName = String(raw.tool_call_name || '').trim();
-      const label = toolName
-        ? resolveEndpointPhaseLabel({ path: '/v1/generateContent', tool_call_name: toolName }, en)
-        : (en ? 'Running' : '运行中');
+      const label = resolveLiveSessionActionLabel(
+        {
+          phase: raw.flow_phase || raw.phase,
+          actionKind: raw.action_kind || raw.actionKind,
+          toolCallName: raw.tool_call_name || raw.toolCallName,
+          actionLabel: raw.action_label || raw.actionLabel,
+        },
+        en,
+      );
       map.set(sid, label);
     }
     return map;

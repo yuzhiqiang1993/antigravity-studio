@@ -249,6 +249,7 @@ export interface TopologySession {
   providerName?: string;
   statusCode?: number | null;
   actionKind?: string;
+  actionLabel?: string;
   toolCallName?: string;
   actionTarget?: string;
 }
@@ -301,6 +302,7 @@ export interface TargetCardNode {
   isSubagent: boolean;
   isActivelyWorking: boolean;
   actionKind?: string;
+  actionLabel?: string;
   toolCallName?: string;
 }
 
@@ -467,7 +469,11 @@ export function aggregateByAccountAndModel(
     const minTtft = ttftList.length > 0 ? Math.min(...ttftList) : null;
     const distinctSessions = Array.from(new Set(list.map((s) => s.sessionId)));
     const dominant = dominantFlowPhase(list.map((s) => s.phase)) ?? first.phase;
-    const activeToolSession = list.find((s) => s.isActivelyWorking && s.toolCallName) ?? list.find((s) => s.toolCallName) ?? first;
+    const activeToolSession =
+      list.find((s) => s.isActivelyWorking && s.toolCallName) ??
+      list.find((s) => s.isActivelyWorking && (s.actionKind || s.actionLabel)) ??
+      list.find((s) => s.toolCallName) ??
+      first;
 
     // 三方模型：都获取不到或者是三方模型，就不显示
     if (!first.isOfficial) {
@@ -497,6 +503,7 @@ export function aggregateByAccountAndModel(
         isSubagent: list.some((s) => s.isSubagent),
         isActivelyWorking: list.some((s) => s.isActivelyWorking),
         actionKind: activeToolSession?.actionKind,
+        actionLabel: activeToolSession?.actionLabel,
         toolCallName: activeToolSession?.toolCallName,
       });
       return;
@@ -568,6 +575,7 @@ export function aggregateByAccountAndModel(
       isSubagent: list.some((s) => s.isSubagent),
       isActivelyWorking: list.some((s) => s.isActivelyWorking),
       actionKind: activeToolSession?.actionKind,
+      actionLabel: activeToolSession?.actionLabel,
       toolCallName: activeToolSession?.toolCallName,
     });
   });
@@ -703,6 +711,7 @@ export function normalizeTopologySession(raw: any, startedAtMs: number): Topolog
     providerName: firstNonEmpty(raw.provider_name, raw.providerName),
     statusCode: toNullableNumber(raw.status_code ?? raw.statusCode),
     actionKind: firstNonEmpty(raw.action_kind, raw.actionKind) || undefined,
+    actionLabel: firstNonEmpty(raw.action_label, raw.actionLabel) || undefined,
     toolCallName: firstNonEmpty(raw.tool_call_name, raw.toolCallName) || undefined,
     actionTarget: firstNonEmpty(raw.action_target, raw.actionTarget) || undefined,
   };

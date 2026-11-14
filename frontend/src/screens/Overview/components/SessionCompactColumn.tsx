@@ -18,7 +18,7 @@ import {
   type TopologyMotionScheduler,
 } from './TopologyCardMotion';
 import { TopologyPin } from './TopologyPin';
-import { resolveEndpointPhaseLabel } from '../../Activity/endpointClassifier';
+import { resolveLiveSessionActionLabel } from '../../../utils/actionLabels.ts';
 
 interface SessionCompactColumnProps {
   /** 已按稳定顺序排列的目标卡片 */
@@ -355,9 +355,15 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
               <span
                 className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 text-[11px] font-bold leading-none ${phaseBadgeClass}`}
               >
-                {card.toolCallName && (card.phase === 'STREAMING_BACK' || card.phase === 'THINKING')
-                  ? resolveEndpointPhaseLabel({ path: '/v1/generateContent', tool_call_name: card.toolCallName }, language === 'en-US')
-                  : (s[phaseLabelKey(card.phase) as keyof typeof s] as string)}
+                {resolveLiveSessionActionLabel(
+                  {
+                    phase: card.phase,
+                    actionKind: card.actionKind,
+                    toolCallName: card.toolCallName,
+                    actionLabel: card.actionLabel,
+                  },
+                  language === 'en-US',
+                )}
               </span>
             </div>
 
@@ -422,27 +428,3 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
     </div>
   );
 };
-
-/** 阶段 -> i18n 键 */
-function phaseLabelKey(phase: TargetCardNode['phase']): string {
-  switch (phase) {
-    case 'DISPATCHING':
-      return 'phaseForward';
-    case 'THINKING':
-      return 'phaseThinking';
-    case 'STREAMING_BACK':
-      return 'phaseStreamingBack';
-    case 'COMPLETED':
-      return 'phaseCompleted';
-    case 'FINISHED':
-      return 'phaseFinished';
-    case 'FAILED':
-      return 'phaseFailed';
-    case 'CANCELLED':
-      return 'phaseCancelled';
-    case 'INTERRUPTED':
-      return 'phaseInterrupted';
-    default:
-      return 'phaseUnknown';
-  }
-}

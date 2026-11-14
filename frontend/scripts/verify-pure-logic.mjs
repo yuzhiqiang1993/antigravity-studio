@@ -488,9 +488,17 @@ async function main() {
   check('ep cs task', ep.parseCompressionState('compression_task'), 'compression_task');
   check('ep cs unknown', ep.parseCompressionState('bogus'), 'none');
   check('ep phase compression', ep.resolveEndpointPhaseLabel({ path: '/x', compression_state: 'compression_task' }), '上下文压缩');
-  check('ep phase tool edit', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'replace_file_content' }), '修改文件');
-  check('ep phase tool edit_file', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'edit_file' }), '修改文件');
-  check('ep phase tool read_file', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'read_file' }), '读取文件');
+  check('ep phase tool edit', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'replace_file_content' }), '编辑文件');
+  check('ep phase tool edit_file', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'edit_file' }), '编辑文件');
+  check('ep phase tool create_file', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'write_to_file' }), '创建文件');
+  check('ep phase tool delete_file', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'delete_file' }), '删除文件');
+  check('ep phase tool read_file', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'read_file' }), '查看文件');
+  check('ep phase tool view_terminal', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'manage_task' }), '查看终端');
+  check('ep phase tool fetch_page', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'read_url_content' }), '读取网页');
+  check('ep phase tool browser', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'open_browser_url' }), '操作浏览器');
+  check('ep phase tool confirm', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'ask_question' }), '等待确认');
+  check('ep phase tool subagent', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'invoke_subagent' }), '唤起子代理');
+  check('ep phase tool unknown', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'unknown_mcp' }), '调用工具');
   check('ep phase chat', ep.resolveEndpointPhaseLabel({ path: '/v1/chat/completions' }), '会话回复');
   check('ep compression wins',
     ep.resolveEndpointPhaseLabel({ path: '/x', compression_state: 'web_search', tool_call_name: 'replace_file_content' }), '联网搜索');
