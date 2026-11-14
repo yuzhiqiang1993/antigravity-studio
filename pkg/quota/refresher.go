@@ -178,6 +178,9 @@ func (r *Refresher) fetchAndCommit(ctx context.Context, account model.AccountInf
 	if snapshot == nil {
 		return nil, fmt.Errorf("quota fetch returned an empty snapshot")
 	}
+	if !snapshot.IsForbidden && !snapshot.IsError && snapshot.Models == nil {
+		return nil, fmt.Errorf("quota fetch returned unconfirmed model list")
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

@@ -300,14 +300,8 @@ func TestProbeFetchRequestBodyAndApplyIfChangedAndExcludedIDs(t *testing.T) {
 	if err != nil || res == nil || len(res.Models) != 1 || res.Models[0].CatalogModelID != "agent-ultra" {
 		t.Fatalf("Fetch = %+v, err=%v", res, err)
 	}
-	if fetchBody["project"] != "proj-ultra" {
-		t.Fatalf("project = %v, want proj-ultra", fetchBody["project"])
-	}
-	if reqID, _ := fetchBody["requestId"].(string); reqID == "" {
-		t.Fatalf("missing requestId in fetchBody: %+v", fetchBody)
-	}
-	if ent, _ := fetchBody["entitlement"].(map[string]any); ent["userTier"] != "g1-ultra-tier" {
-		t.Fatalf("entitlement = %#v, want g1-ultra-tier", fetchBody["entitlement"])
+	if fetchBody["project"] != "proj-ultra" || len(fetchBody) != 1 {
+		t.Fatalf("fetchBody = %+v, want strictly {project: proj-ultra}", fetchBody)
 	}
 
 	const sameCatalog = `{"models":{"agent-ultra":{"model":"MODEL_PLACEHOLDER_M777","displayName":"Agent Ultra","roles":["agent"]}}}`

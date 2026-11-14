@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"reflect"
@@ -425,11 +426,10 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 // 1:1 对齐 Kotlin `executeFetch(token, excludedModelIds)`。
 func (p *Probe) executeFetch(ctx context.Context, token string, excludedModelIDs []string) (*FetchResult, error) {
 	projectID := defaultProjectID
-	userTier := ""
 	hosts := cloudCodeHosts()
 	var lastErr error
 
-	// 1. 尝试 loadCodeAssist 获取精准 projectId 与订阅层级 userTier
+	// 1. 尝试 loadCodeAssist 获取精准 projectId
 	for _, host := range hosts {
 		url := host + "/v1internal:loadCodeAssist"
 		body, status, err := p.postJSON(ctx, url, token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
@@ -441,21 +441,18 @@ func (p *Probe) executeFetch(ctx context.Context, token string, excludedModelIDs
 			return nil, errUnauthorized
 		}
 		if status >= 200 && status < 300 {
-			pid, tier := extractLoadCodeAssistMeta(body)
+			pid, _ := extractLoadCodeAssistMeta(body)
 			if pid != "" {
 				projectID = pid
-			}
-			if tier != "" {
-				userTier = tier
 			}
 			break
 		}
 	}
 
-	// 2. 请求 fetchAvailableModels 获取官方模型列表（对齐宿主携带 requestId 与可选 entitlement.userTier）
+	// 2. 请求 fetchAvailableModels 获取官方模型列表（与宿主一致仅传 project，避免 CCPA 返回 400 INVALID_ARGUMENT）
 	for _, host := range hosts {
 		url := host + "/v1internal:fetchAvailableModels"
-		reqBody := network.BuildFetchAvailableModelsRequestBody(projectID, userTier)
+		reqBody := network.BuildFetchAvailableModelsRequestBody(projectID)
 		body, status, err := p.postJSON(ctx, url, token, reqBody)
 		if err != nil {
 			lastErr = err
@@ -465,6 +462,8 @@ func (p *Probe) executeFetch(ctx context.Context, token string, excludedModelIDs
 			return nil, errUnauthorized
 		}
 		if status < 200 || status >= 300 {
+			log.Printf("[CatalogProbe] fetchAvailableModels 失败 (%s HTTP %d): %s",
+				host, status, network.SummarizeCloudCodeErrorBody(body, 200))
 			lastErr = fmt.Errorf("官方接口返回 HTTP %d", status)
 			continue
 		}
