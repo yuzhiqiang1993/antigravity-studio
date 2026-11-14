@@ -384,6 +384,8 @@ export interface ActivityLogFilter {
   statuses?: string[];
   /** 压缩状态集合，空表示不限制 */
   compression_states?: string[];
+  /** 需要排除的压缩/用途状态集合（如默认隐藏安全审查 agent_monitoring），空表示不排除 */
+  exclude_compression_states?: string[];
   /** 模型集合，空表示不限制 */
   models?: string[];
   /** 会话集合，空表示不限制 */

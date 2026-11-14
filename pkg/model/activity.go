@@ -102,6 +102,8 @@ type ActivityLogFilter struct {
 	Statuses []string `json:"statuses,omitempty"`
 	// 压缩状态集合，空表示不限制
 	CompressionStates []string `json:"compression_states,omitempty"`
+	// 需要排除的压缩/用途状态集合（如默认隐藏安全审查 agent_monitoring），空表示不排除
+	ExcludeCompressionStates []string `json:"exclude_compression_states,omitempty"`
 	// 模型集合，空表示不限制
 	Models []string `json:"models,omitempty"`
 	// 会话集合，空表示不限制
