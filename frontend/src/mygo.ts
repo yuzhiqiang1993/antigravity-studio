@@ -1339,6 +1339,7 @@ export interface SessionItem {
   workspace_path: string;
   workspace_name: string;
   step_count: number;
+  model_call_count?: number;
   total_tokens: number;
   context_tokens?: number;
   context_breakdown?: ContextBreakdown;

@@ -110,6 +110,7 @@ func (s *ActivityStore) GetSummary() (totalRequests int64, totalTokens int64, er
 // SessionTokenStats 会话级 Token 聚合与最新上下文快照
 type SessionTokenStats struct {
 	TotalTokens      int64
+	ModelCallCount   int
 	ContextTokens    int64
 	ContextBreakdown *model.ContextBreakdown
 	LastModelID      string
@@ -136,7 +137,14 @@ func (s *ActivityStore) SumTokensBySession() (map[string]int64, error) {
 // 避免生成会话标题等百级 Token 的后台请求冲掉真实长对话上下文。
 func (s *ActivityStore) QuerySessionTokenStats() (map[string]SessionTokenStats, error) {
 	rows, err := s.db.Query(`
-		SELECT session_id, coalesce(sum(total_tokens), 0)
+		SELECT session_id,
+		       coalesce(sum(total_tokens), 0),
+		       sum(CASE
+		           WHEN status_code >= 200 AND status_code < 400
+		            AND coalesce(is_subagent, 0) = 0
+		            AND coalesce(lower(compression_state), '') NOT IN ('title_generation', 'chapter_title', 'agent_monitoring', 'web_search', 'terminal_classifier', 'compression_task')
+		           THEN 1 ELSE 0
+		       END)
 		FROM activity_logs
 		WHERE session_id IS NOT NULL AND session_id <> ''
 		GROUP BY session_id`)
@@ -149,10 +157,11 @@ func (s *ActivityStore) QuerySessionTokenStats() (map[string]SessionTokenStats, 
 	for rows.Next() {
 		var sessionID string
 		var tokens int64
-		if err := rows.Scan(&sessionID, &tokens); err != nil {
+		var modelCalls int
+		if err := rows.Scan(&sessionID, &tokens, &modelCalls); err != nil {
 			return nil, err
 		}
-		result[sessionID] = SessionTokenStats{TotalTokens: tokens}
+		result[sessionID] = SessionTokenStats{TotalTokens: tokens, ModelCallCount: modelCalls}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

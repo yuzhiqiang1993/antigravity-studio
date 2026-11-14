@@ -39,7 +39,8 @@ type SessionItem struct {
 	ClientSourceName          string `json:"client_source_name,omitempty"`
 	WorkspacePath             string `json:"workspace_path"`
 	WorkspaceName             string `json:"workspace_name"`
-	StepCount                 int    `json:"step_count"`
+	StepCount                 int               `json:"step_count"`
+	ModelCallCount            int               `json:"model_call_count,omitempty"`
 	TotalTokens               int64             `json:"total_tokens"`
 	ContextTokens             int64             `json:"context_tokens,omitempty"`
 	ContextBreakdown          *ContextBreakdown `json:"context_breakdown,omitempty"`
