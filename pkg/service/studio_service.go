@@ -5,6 +5,7 @@ import (
 	"flag"
 	"log"
 	"maps"
+	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -182,6 +183,7 @@ func NewStudioServiceWithDependencies(
 	hostManager.GetVersionChecker().SetVersionResolvedCallback(func(hostKey string, info model.HostVersionInfo) {
 		updateCloudCodeHostVersion(hostKey, info.LatestVersion)
 	})
+	hostManager.GetVersionChecker().SetHTTPTransport(clientRegistry.GlobalTransport())
 
 	var svc *StudioService
 	var svcPtr atomic.Pointer[StudioService]
@@ -306,7 +308,10 @@ func NewStudioServiceWithDependencies(
 		proxyServer.SetClientRegistry(clientRegistry)
 	}
 
-	catalogProbe := catalog.NewProbe(userAgentProvider)
+	catalogProbe := catalog.NewProbeWithHTTPDoer(&http.Client{
+		Timeout:   30 * time.Second,
+		Transport: clientRegistry.GlobalTransport(),
+	}, userAgentProvider)
 	if proxyServer != nil {
 		proxyServer.SetCatalogProbe(catalogProbe)
 	}
@@ -441,6 +446,9 @@ func NewStudioServiceWithDependencies(
 		proxyServer.SetParentSessionResolver(resolver)
 		proxyServer.SetQuotaRefreshTrigger(func(accountID string, since time.Time) {
 			svc.refreshAccountQuotaAsync(accountID, since)
+		})
+		proxyServer.SetOnOfficialCatalogUpdated(func(rawBody, accountID string) {
+			svc.handleProxyOfficialCatalogUpdated(rawBody, accountID)
 		})
 		if _, err := svc.pricingSnapshot(); err != nil {
 			log.Printf("[Pricing] 初始化计价失败: %v", err)

@@ -2,9 +2,12 @@ package host
 
 import (
 	"context"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -83,5 +86,40 @@ func TestHostVersionUpgradeInvalidatesStaleCaches(t *testing.T) {
 		if got := readCliVersion(cliPath); got != "1.4.12" {
 			t.Fatalf("upgraded CLI version = %q, want 1.4.12", got)
 		}
+	}
+}
+
+type vcRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn vcRoundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return fn(req)
+}
+
+func TestHostVersionCheckerTransportAndNotifyResolvedVersion(t *testing.T) {
+	var resolved []model.HostVersionInfo
+	checker := NewHostVersionChecker()
+	checker.SetVersionResolvedCallback(func(_ string, info model.HostVersionInfo) {
+		resolved = append(resolved, info)
+	})
+
+	checker.NotifyResolvedVersion("app", " 2.98.0 ")
+	if len(resolved) != 1 || resolved[0].HostKey != "app" || resolved[0].LatestVersion != "2.98.0" {
+		t.Fatalf("NotifyResolvedVersion delivered = %+v", resolved)
+	}
+
+	var transportHits int
+	checker.SetHTTPTransport(vcRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		transportHits++
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"text/plain"}},
+			Body:       io.NopCloser(strings.NewReader("Latest Antigravity version: 2.99.0")),
+			Request:    req,
+		}, nil
+	}))
+
+	info := checker.CheckVersion(context.Background(), "app", "2.98.0", true)
+	if transportHits == 0 || info.LatestVersion != "2.99.0" || !info.HasUpdate {
+		t.Fatalf("CheckVersion via injected transport = %+v (hits=%d)", info, transportHits)
 	}
 }

@@ -1,6 +1,8 @@
 package network
 
 import (
+	"encoding/json"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -72,5 +74,42 @@ func TestCloudCodeUserAgent(t *testing.T) {
 				t.Fatalf("unsafe or fabricated UA: %q", got)
 			}
 		})
+	}
+}
+
+func TestBuildFetchAvailableModelsRequestBody(t *testing.T) {
+	uuidRe := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+	rawWithTier := BuildFetchAvailableModelsRequestBody(" proj-1 ", " g1-ultra-tier ")
+	var payloadWithTier map[string]any
+	if err := json.Unmarshal([]byte(rawWithTier), &payloadWithTier); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	if payloadWithTier["project"] != "proj-1" {
+		t.Fatalf("project = %v, want proj-1", payloadWithTier["project"])
+	}
+	reqID, _ := payloadWithTier["requestId"].(string)
+	if !uuidRe.MatchString(reqID) {
+		t.Fatalf("invalid UUIDv4 requestId: %q", reqID)
+	}
+	entitlement, ok := payloadWithTier["entitlement"].(map[string]any)
+	if !ok || entitlement["userTier"] != "g1-ultra-tier" {
+		t.Fatalf("entitlement = %#v, want userTier g1-ultra-tier", payloadWithTier["entitlement"])
+	}
+
+	rawMinimal := BuildFetchAvailableModelsRequestBody("", "")
+	var payloadMinimal map[string]any
+	if err := json.Unmarshal([]byte(rawMinimal), &payloadMinimal); err != nil {
+		t.Fatalf("unmarshal minimal payload: %v", err)
+	}
+	if proj, ok := payloadMinimal["project"].(string); !ok || proj != "" {
+		t.Fatalf("empty project field mismatch: %s", rawMinimal)
+	}
+	if _, hasEntitlement := payloadMinimal["entitlement"]; hasEntitlement {
+		t.Fatalf("empty userTier must omit entitlement: %s", rawMinimal)
+	}
+	reqIDMinimal, _ := payloadMinimal["requestId"].(string)
+	if !uuidRe.MatchString(reqIDMinimal) || reqIDMinimal == reqID {
+		t.Fatalf("minimal requestId = %q (prev %q)", reqIDMinimal, reqID)
 	}
 }

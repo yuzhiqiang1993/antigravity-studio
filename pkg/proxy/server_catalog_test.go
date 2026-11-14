@@ -135,3 +135,46 @@ func TestEmptyModelRequestHandlingD3(t *testing.T) {
 		t.Fatalf("Highest-scored text model got %q, want model-3.8-text", got)
 	}
 }
+
+func TestOfficialCatalogAuthoritativeOverwriteAndCallback(t *testing.T) {
+	reg := store.NewOfficialIdentityRegistry("")
+	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
+
+	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
+	probe := catalog.NewProbe()
+	if err := probe.SetRawCatalog(`{"models":{"stale-model":{"model":"MODEL_PLACEHOLDER_M90","displayName":"Stale Model"}}}`, nil); err != nil {
+		t.Fatal(err)
+	}
+	s.SetCatalogProbe(probe)
+
+	var callbackBody, callbackAccount string
+	s.SetOnOfficialCatalogUpdated(func(rawBody, accountID string) {
+		callbackBody = rawBody
+		callbackAccount = accountID
+	})
+
+	const freshCatalog = `{"response":{"models":{"agent-synth-argon":{"model":"MODEL_PLACEHOLDER_M990","displayName":"Agent Synth (Argon)","roles":["agent"]}}}}`
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(freshCatalog)),
+			Request:    r,
+		}, nil
+	})}
+
+	req := httptest.NewRequest(http.MethodPost, "/v1internal:fetchAvailableModels", strings.NewReader(`{}`))
+	req.Header.Set("Authorization", "Bearer primary-token")
+	rec := httptest.NewRecorder()
+	s.handleOfficialRequest(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	models := probe.Models()
+	if len(models) != 1 || models[0].CatalogModelID != "agent-synth-argon" {
+		t.Fatalf("probe not authoritatively overwritten: %+v", models)
+	}
+	if callbackAccount != "primary" || callbackBody != freshCatalog {
+		t.Fatalf("callback=(%q, %q), want (primary, freshCatalog)", callbackAccount, callbackBody)
+	}
+}

@@ -336,8 +336,9 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 
 	// ===== 阶段 3：fetchAvailableModels 获取细分模型池列表 =====
 	var modelQuotas []model.ModelQuotaInfo
+	userTier := lead.EffectiveUserTier()
 	for _, host := range cloudCodeHosts() {
-		reqBody := fmt.Sprintf(`{"project":%s}`, jsonString(projectID))
+		reqBody := network.BuildFetchAvailableModelsRequestBody(projectID, userTier)
 		body, status, err := f.postJSON(ctx, client, host+"/v1internal:fetchAvailableModels", token, reqBody)
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
@@ -563,11 +564,24 @@ var probeVersionRegex = regexp.MustCompile(`(?i)(\d+)(?:[._-](\d+))?([bkm])?`)
 // 剔除 Disabled、内部专用模型、非纯文本媒体模型，并避开稀缺 Argon 周配额池；无可用模型时返回 ""。
 func selectProbeModel(modelQuotas []model.ModelQuotaInfo) string {
 	reg := store.DefaultOfficialIdentityRegistry()
+	hasAgentSortOrder := false
+	for _, m := range modelQuotas {
+		if m.AgentSortOrder != nil {
+			hasAgentSortOrder = true
+			break
+		}
+	}
 	bestModel := ""
 	bestScore := -1 << 30
 	for _, m := range modelQuotas {
 		rawID := strings.TrimSpace(m.ID)
-		if m.Disabled || rawID == "" {
+		if m.Disabled || m.IsInternal || m.IsDeprecated || rawID == "" {
+			continue
+		}
+		if m.IsRecommended != nil && !*m.IsRecommended {
+			continue
+		}
+		if hasAgentSortOrder && m.AgentSortOrder == nil {
 			continue
 		}
 		lowerRaw := strings.ToLower(rawID)

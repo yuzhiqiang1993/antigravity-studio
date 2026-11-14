@@ -436,3 +436,33 @@ func TestOfficialIdentityConcurrentPersistKeepsAllUpdates(t *testing.T) {
 		}
 	}
 }
+
+func TestOfficialIdentityPreservesProductVariantsAndSkipsSummaryBuckets(t *testing.T) {
+	reg := NewOfficialIdentityRegistry("")
+	reg.LearnFromCatalogModels([]model.OfficialCatalogModel{
+		{CatalogModelID: "orch-synth-argon", CanonicalModelID: "orch-synth-argon", DisplayName: "Orchestrator (Argon)"},
+		{CatalogModelID: "orch-synth-carbon", CanonicalModelID: "orch-synth-carbon", DisplayName: "Orchestrator (Carbon)"},
+	})
+	if got := reg.ResolveCanonicalDisplayName("orch-synth-argon"); got != "Orchestrator (Argon)" {
+		t.Fatalf("Argon display rejected: %q", got)
+	}
+	if got := reg.ResolveCanonicalDisplayName("orch-synth-carbon"); got != "Orchestrator (Carbon)" {
+		t.Fatalf("Carbon display rejected: %q", got)
+	}
+
+	reg.LearnFromQuotaSnapshot(model.AccountQuotaSnapshot{
+		Models: []model.ModelQuotaInfo{
+			{ID: "gemini-weekly", RuntimeModelID: "MODEL_PLACEHOLDER_M950"},
+			{ID: "claude-5h", RuntimeModelID: "MODEL_PLACEHOLDER_M951"},
+			{ID: "gemini-5-real", RuntimeModelID: "MODEL_PLACEHOLDER_M952"},
+		},
+	})
+	for _, ph := range []string{"MODEL_PLACEHOLDER_M950", "MODEL_PLACEHOLDER_M951"} {
+		if got, ok := reg.LookupPlaceholder(ph); ok {
+			t.Fatalf("summary bucket %s should be ignored, got %q", ph, got)
+		}
+	}
+	if got, ok := reg.LookupPlaceholder("MODEL_PLACEHOLDER_M952"); !ok || got != "gemini-5-real" {
+		t.Fatalf("real model lookup M952 = (%q, %v), want gemini-5-real", got, ok)
+	}
+}

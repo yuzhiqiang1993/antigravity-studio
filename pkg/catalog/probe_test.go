@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 type httpDoerFunc func(*http.Request) (*http.Response, error)
@@ -276,5 +279,55 @@ func TestProbeHasDataIdentityModelsAndExclusionGuards(t *testing.T) {
 	probe.Clear()
 	if probe.HasData() || probe.RawBody() != "" || len(probe.Models()) != 0 || len(probe.IdentityModels()) != 0 {
 		t.Fatal("Clear() did not reset all probe state")
+	}
+}
+
+func TestProbeFetchRequestBodyAndApplyIfChangedAndExcludedIDs(t *testing.T) {
+	var fetchBody map[string]any
+	probe := NewProbeWithHTTPDoer(httpDoerFunc(func(req *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(req.URL.Path, "loadCodeAssist") {
+			return probeResponse(http.StatusOK, `{"cloudaicompanionProject":"proj-ultra","paidTier":{"id":"g1-ultra-tier"}}`), nil
+		}
+		rawReq, _ := io.ReadAll(req.Body)
+		_ = json.Unmarshal(rawReq, &fetchBody)
+		return probeResponse(http.StatusOK, `{"models":{"agent-ultra":{"model":"MODEL_PLACEHOLDER_M777","displayName":"Agent Ultra","roles":["agent"]}}}`), nil
+	}))
+
+	res, err := probe.Fetch(context.Background(), FetchOptions{
+		AccessToken:     "tok",
+		ExpiryTimestamp: time.Now().Add(time.Hour).Unix(),
+	})
+	if err != nil || res == nil || len(res.Models) != 1 || res.Models[0].CatalogModelID != "agent-ultra" {
+		t.Fatalf("Fetch = %+v, err=%v", res, err)
+	}
+	if fetchBody["project"] != "proj-ultra" {
+		t.Fatalf("project = %v, want proj-ultra", fetchBody["project"])
+	}
+	if reqID, _ := fetchBody["requestId"].(string); reqID == "" {
+		t.Fatalf("missing requestId in fetchBody: %+v", fetchBody)
+	}
+	if ent, _ := fetchBody["entitlement"].(map[string]any); ent["userTier"] != "g1-ultra-tier" {
+		t.Fatalf("entitlement = %#v, want g1-ultra-tier", fetchBody["entitlement"])
+	}
+
+	const sameCatalog = `{"models":{"agent-ultra":{"model":"MODEL_PLACEHOLDER_M777","displayName":"Agent Ultra","roles":["agent"]}}}`
+	changed, err := probe.ApplyRawCatalogIfChanged(sameCatalog, nil)
+	if err != nil || changed {
+		t.Fatalf("unchanged ApplyRawCatalogIfChanged = (%v, %v), want (false, nil)", changed, err)
+	}
+	const updatedCatalog = `{"models":{"agent-ultra":{"model":"MODEL_PLACEHOLDER_M777","displayName":"Agent Ultra v2","roles":["agent"]}}}`
+	changed, err = probe.ApplyRawCatalogIfChanged(updatedCatalog, nil)
+	if err != nil || !changed {
+		t.Fatalf("changed ApplyRawCatalogIfChanged = (%v, %v), want (true, nil)", changed, err)
+	}
+
+	excluded := ExcludedCustomModelIDs(&model.AppConfig{
+		ModelRouteVariants: []model.ModelRouteVariant{
+			{VariantID: "var-1", CatalogModelID: "models/byok-1"},
+			{CatalogModelID: "byok-2"},
+		},
+	})
+	if !reflect.DeepEqual(excluded, []string{"var-1", "byok-1", "byok-2"}) {
+		t.Fatalf("ExcludedCustomModelIDs = %v, want [var-1 byok-1 byok-2]", excluded)
 	}
 }

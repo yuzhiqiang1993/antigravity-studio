@@ -97,6 +97,35 @@ func (c *HostVersionChecker) SetVersionResolvedCallback(callback func(hostKey st
 	c.onResolved = callback
 }
 
+// SetHTTPTransport 为宿主版本检测器设置自定义 HTTP 传输层（如 Studio 全局出站代理），保留既有超时设置。
+func (c *HostVersionChecker) SetHTTPTransport(transport http.RoundTripper) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.httpClient == nil {
+		c.httpClient = &http.Client{Timeout: 8 * time.Second}
+	}
+	c.httpClient.Transport = transport
+}
+
+// NotifyResolvedVersion 在读取到宿主本地有效版本时立即触发版本解析回调（仅推进非 UI 消费方，如进程级 UA）。
+func (c *HostVersionChecker) NotifyResolvedVersion(hostKey, version string) {
+	if c == nil {
+		return
+	}
+	version = strings.TrimSpace(version)
+	if version == "" {
+		return
+	}
+	c.notifyResolved(hostKey, model.HostVersionInfo{
+		HostKey:        hostKey,
+		CurrentVersion: version,
+		LatestVersion:  version,
+	})
+}
+
 func (c *HostVersionChecker) notifyResolved(hostKey string, info model.HostVersionInfo) {
 	if info.LatestVersion == "" {
 		return
@@ -384,10 +413,14 @@ func (c *HostVersionChecker) getCliManifestURL() string {
 func (c *HostVersionChecker) fetch(ctx context.Context, url, method string, headers map[string]string, body string) (string, error) {
 	c.mu.RLock()
 	customFetcher := c.httpFetcher
+	client := c.httpClient
 	c.mu.RUnlock()
 
 	if customFetcher != nil {
 		return customFetcher(ctx, url, method, headers, body)
+	}
+	if client == nil {
+		client = http.DefaultClient
 	}
 
 	var bodyReader io.Reader
@@ -405,7 +438,7 @@ func (c *HostVersionChecker) fetch(ctx context.Context, url, method string, head
 		req.Header.Set(k, v)
 	}
 
-	resp, err := c.httpClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", err
 	}

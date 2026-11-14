@@ -38,7 +38,7 @@ var (
 
 	dirtyDisplayKeywordSet = map[string]bool{
 		"lite": true, "pro": true, "ultra": true, "nano": true, "mini": true,
-		"image": true, "imagen": true, "argon": true, "carbon": true, "flash": true,
+		"image": true, "imagen": true, "flash": true,
 		"opus": true, "sonnet": true, "haiku": true, "trial": true,
 	}
 
@@ -183,7 +183,7 @@ func (r *OfficialIdentityRegistry) loadFromDisk() {
 	}
 	for _, variant := range disk.ArgonVariants {
 		clean := strings.TrimSpace(model.NormalizeModelID(variant))
-		if clean != "" && !isPlaceholderOrEmpty(clean) {
+		if clean != "" && !isPlaceholderOrEmpty(clean) && !isQuotaSummaryBucketID(clean) {
 			r.argonVariants[clean] = struct{}{}
 		}
 	}
@@ -544,7 +544,7 @@ func (r *OfficialIdentityRegistry) applyCandidateLocked(
 	}
 
 	for _, variant := range c.variants {
-		if variant == "" || isPlaceholderOrEmpty(variant) {
+		if variant == "" || isPlaceholderOrEmpty(variant) || isQuotaSummaryBucketID(variant) {
 			continue
 		}
 		if _, exists := r.argonVariants[variant]; !exists {
@@ -569,6 +569,9 @@ func (r *OfficialIdentityRegistry) LearnFromQuotaSnapshot(snap model.AccountQuot
 	appendQuotaInfo := func(m model.ModelQuotaInfo, groupFamily string, groupIsArgon bool) {
 		id := stripModelWrapperPrefix(m.ID)
 		rt := stripModelWrapperPrefix(m.RuntimeModelID)
+		if isQuotaSummaryBucketID(id) || isQuotaSummaryBucketID(rt) {
+			return
+		}
 		fam := groupFamily
 		if m.Family != nil && strings.TrimSpace(*m.Family) != "" {
 			fam = strings.TrimSpace(*m.Family)
@@ -578,10 +581,10 @@ func (r *OfficialIdentityRegistry) LearnFromQuotaSnapshot(snap model.AccountQuot
 			strings.Contains(strings.ToLower(id+" "+rt+" "+m.DisplayName), "argon")
 		if isArgon {
 			fam = model.QuotaGroupGeminiArgon
-			if id != "" && !isPlaceholderOrEmpty(id) && !m.Disabled {
+			if id != "" && !isPlaceholderOrEmpty(id) && !isQuotaSummaryBucketID(id) && !m.Disabled {
 				directArgonVars = appendUniqueString(directArgonVars, id)
 			}
-			if rt != "" && !isPlaceholderOrEmpty(rt) && !m.Disabled {
+			if rt != "" && !isPlaceholderOrEmpty(rt) && !isQuotaSummaryBucketID(rt) && !m.Disabled {
 				directArgonVars = appendUniqueString(directArgonVars, rt)
 			}
 			if ph, ok := normalizePlaceholderKey(id); ok {
@@ -1350,4 +1353,9 @@ func appendUniqueString(slice []string, item string) []string {
 		return slice
 	}
 	return append(slice, item)
+}
+
+func isQuotaSummaryBucketID(id string) bool {
+	lower := strings.ToLower(strings.TrimSpace(id))
+	return strings.HasSuffix(lower, "-weekly") || strings.HasSuffix(lower, "-5h") || strings.HasSuffix(lower, "-daily")
 }
