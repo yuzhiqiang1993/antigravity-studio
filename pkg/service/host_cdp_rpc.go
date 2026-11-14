@@ -959,7 +959,7 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 	// 3. 查询 L2b（宿主物理库 conversations/<id>.db）。
 	if dbOK {
 		if dbMetrics := s.buildHUDMetricsFromSessionDB(convID, dbDetail, style, domLimit); dbMetrics != nil {
-			applySessionPerfFallback(dbMetrics.Performance, l1Agg, true)
+			applySessionPerfFallback(dbMetrics.Performance, l1Agg, false)
 			return dbMetrics, l1Agg
 		}
 	}
@@ -2139,7 +2139,24 @@ func (s *StudioService) buildHUDMetricsFromSessionDB(
 
 	var perf *model.ComposerHUDPerfMetrics
 	if len(detail.Rows) > 0 {
+		var ttftPtr, durPtr *int64
+		if latestRow.FirstTokenMs > 0 {
+			v := latestRow.FirstTokenMs
+			ttftPtr = &v
+		}
+		if latestRow.DurationMs > 0 && latestRow.OutputTotal > 0 {
+			v := latestRow.DurationMs
+			durPtr = &v
+		}
+		var tpsPtr *float64
+		if latestRow.TokensPerSecond > 0 {
+			v := latestRow.TokensPerSecond
+			tpsPtr = &v
+		}
 		perf = &model.ComposerHUDPerfMetrics{
+			FirstTokenMs:       ttftPtr,
+			TokensPerSecond:    tpsPtr,
+			DurationMs:         durPtr,
 			InputTokens:        positiveInt64Ptr(latestRow.InputTokens),
 			OutputTokens:       positiveInt64Ptr(latestRow.OutputTotal),
 			CacheReadTokens:    positiveInt64Ptr(latestRow.CacheRead),
@@ -2155,6 +2172,11 @@ func (s *StudioService) buildHUDMetricsFromSessionDB(
 			SourceKind:         "session_db",
 			SourceLabel:        "物理库",
 		}
+		applySessionPerfFallback(perf, hudSessionAggregates{
+			AvgFirstTokenMs: detail.AvgFirstTokenMs,
+			AvgDurationMs:   detail.AvgDurationMs,
+			AvgTPS:          detail.AvgTPS,
+		}, true)
 	}
 
 	return &model.ComposerHUDMetrics{
