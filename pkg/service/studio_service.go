@@ -78,6 +78,8 @@ type StudioService struct {
 	titleNowFunc          func() time.Time
 	localStepMu           sync.Mutex
 	localStepCache        localStepCandidateCache
+	observedHostStates    map[model.HostType]model.ClientIntegrationState
+	hostRestoredAtMs      map[model.HostType]int64
 
 	// sessionRootsOverride 仅供测试注入沙箱会话根目录。
 	sessionRootsOverride []sessionRoot

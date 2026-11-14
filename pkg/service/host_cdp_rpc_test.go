@@ -1623,3 +1623,199 @@ func TestSessionAndHUDStepCountUnified(t *testing.T) {
 func fmtID(prefix string, i int) string {
 	return prefix + "-" + string(rune('a'+i))
 }
+
+func makeStepMetadataProto(createdMs int64, toolName string) []byte {
+	var meta []byte
+	if createdMs > 0 {
+		var tsProto []byte
+		tsProto = appendProtoVarintField(tsProto, 1, uint64(createdMs/1000))
+		tsProto = appendProtoVarintField(tsProto, 2, uint64((createdMs%1000)*1_000_000))
+		meta = appendProtoBytesField(meta, 1, tsProto)
+	}
+	if toolName != "" {
+		var toolProto []byte
+		toolProto = appendProtoBytesField(toolProto, 1, []byte("call_"+toolName))
+		toolProto = appendProtoBytesField(toolProto, 2, []byte(toolName))
+		toolProto = appendProtoBytesField(toolProto, 3, []byte(`{"TargetFile":"/repo/ui.tsx"}`))
+		meta = appendProtoBytesField(meta, 4, toolProto)
+	}
+	return meta
+}
+
+func TestStudioOverviewIgnoresUnproxiedSessions(t *testing.T) {
+	baseSvc, paths := newTestStudioServiceForCDP(t)
+	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricingCatalog, nil)
+	t.Cleanup(func() {
+		_ = proxySrv.Stop()
+	})
+	svc := NewStudioServiceWithDependencies(
+		baseSvc.configStore,
+		baseSvc.accountStore,
+		baseSvc.activityStore,
+		baseSvc.accountPool,
+		proxySrv,
+		StudioServiceDependencies{
+			Paths:          paths,
+			EventBus:       baseSvc.eventBus,
+			PricingCatalog: baseSvc.pricingCatalog,
+		},
+	)
+	t.Cleanup(svc.Close)
+
+	convDir := filepath.Join(paths.SharedRuntimeDir(), "conversations")
+	if err := os.MkdirAll(convDir, 0o755); err != nil {
+		t.Fatalf("mkdir conversations dir: %v", err)
+	}
+	createStepsDB := func(convID string, rows []struct {
+		idx      int
+		stepType int
+		status   int
+		meta     []byte
+	}) {
+		t.Helper()
+		dbPath := filepath.Join(convDir, convID+".db")
+		db, err := sql.Open("sqlite", dbPath)
+		if err != nil {
+			t.Fatalf("open db %s: %v", convID, err)
+		}
+		defer db.Close()
+		for _, stmt := range []string{
+			`CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER NOT NULL DEFAULT 0, status INTEGER NOT NULL DEFAULT 0, metadata BLOB)`,
+			`CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB, size INTEGER NOT NULL DEFAULT 0)`,
+		} {
+			if _, err := db.Exec(stmt); err != nil {
+				t.Fatalf("init db schema %s: %v", convID, err)
+			}
+		}
+		for _, r := range rows {
+			if _, err := db.Exec(`INSERT INTO steps (idx, step_type, status, metadata) VALUES (?, ?, ?, ?)`, r.idx, r.stepType, r.status, r.meta); err != nil {
+				t.Fatalf("insert step %s/%d: %v", convID, r.idx, err)
+			}
+		}
+	}
+
+	nowMs := time.Now().UnixMilli()
+	actDB := svc.activityStore.DB()
+
+	// 1. 从未走过网关的直连会话，Studio Overview 不得有任何活跃响应
+	const pureDirectConv = "11111111-1111-4111-8111-111111111111"
+	createStepsDB(pureDirectConv, []struct {
+		idx      int
+		stepType int
+		status   int
+		meta     []byte
+	}{
+		{1, 14, 3, makeStepMetadataProto(nowMs-5000, "")},
+		{2, 15, 3, makeStepMetadataProto(nowMs-4000, "")},
+		{3, 132, 2, makeStepMetadataProto(nowMs-1000, "edit_file")},
+	})
+
+	// 2. 老 200 请求后接了一个新的绕过网关的模型轮次（step_type=15 在老网关请求结束后才发起）
+	const bypassedTurnConv = "22222222-2222-4222-8222-222222222222"
+	if _, err := actDB.Exec(`
+		INSERT INTO activity_logs (
+			id, timestamp, method, path, status_code, duration_ms,
+			model_id, is_official_passthrough, session_id, is_subagent, client_source
+		) VALUES ('gw-old-200', ?, 'POST', '/v1/generateContent', 200, 1500, 'gemini-4-argon-high', 1, ?, 0, 'antigravity_app')
+	`, nowMs-60000, bypassedTurnConv); err != nil {
+		t.Fatalf("insert gw-old-200: %v", err)
+	}
+	createStepsDB(bypassedTurnConv, []struct {
+		idx      int
+		stepType int
+		status   int
+		meta     []byte
+	}{
+		{1, 15, 3, makeStepMetadataProto(nowMs-60000, "")},
+		{2, 15, 3, makeStepMetadataProto(nowMs-2000, "")},
+		{3, 132, 2, makeStepMetadataProto(nowMs-500, "edit_file")},
+	})
+
+	// 3. 老 200 请求之后最新一条网关记录为 429 限流失败，不得跨越失败记录沿用老 200
+	const failedAfterConv = "33333333-3333-4333-8333-333333333333"
+	if _, err := actDB.Exec(`
+		INSERT INTO activity_logs (
+			id, timestamp, method, path, status_code, duration_ms,
+			model_id, is_official_passthrough, session_id, is_subagent, client_source
+		) VALUES
+		('gw-earlier-200', ?, 'POST', '/v1/generateContent', 200, 1000, 'gemini-4-argon-high', 1, ?, 0, 'antigravity_app'),
+		('gw-latest-429', ?, 'POST', '/v1/generateContent', 429, 20, 'gemini-4-argon-high', 1, ?, 0, 'antigravity_app')
+	`, nowMs-60000, failedAfterConv, nowMs-5000, failedAfterConv); err != nil {
+		t.Fatalf("insert failedAfterConv logs: %v", err)
+	}
+	createStepsDB(failedAfterConv, []struct {
+		idx      int
+		stepType int
+		status   int
+		meta     []byte
+	}{
+		{1, 15, 3, nil},
+		{2, 132, 2, makeStepMetadataProto(nowMs-500, "edit_file")},
+	})
+
+	// 4. 当前未进 InFlightRegistry 的 step_type=15（模型思考）表明走直连，不得在 Overview 冒出
+	const unproxiedThinkingConv = "44444444-4444-4444-8444-444444444444"
+	if _, err := actDB.Exec(`
+		INSERT INTO activity_logs (
+			id, timestamp, method, path, status_code, duration_ms,
+			model_id, is_official_passthrough, session_id, is_subagent, client_source
+		) VALUES ('gw-prev-200', ?, 'POST', '/v1/generateContent', 200, 1000, 'gemini-4-argon-high', 1, ?, 0, 'antigravity_app')
+	`, nowMs-10000, unproxiedThinkingConv); err != nil {
+		t.Fatalf("insert gw-prev-200: %v", err)
+	}
+	createStepsDB(unproxiedThinkingConv, []struct {
+		idx      int
+		stepType int
+		status   int
+		meta     []byte
+	}{
+		{1, 15, 2, makeStepMetadataProto(nowMs-1000, "")},
+	})
+
+	svc.invalidateLocalStepCandidates()
+	ov, err := svc.GetOverviewData()
+	if err != nil {
+		t.Fatalf("GetOverviewData: %v", err)
+	}
+	if len(ov.TopologySessions) != 0 || ov.ActiveChannelsCount != 0 {
+		t.Fatalf("expected zero Studio UI active sessions for unproxied activity, got count=%d sessions=%+v", ov.ActiveChannelsCount, ov.TopologySessions)
+	}
+
+	// 5. 合法走代理的续跑工具在 Host 为 MANAGED 时可显示；Host 切回 DIRECT（断开）后立即消失
+	const managedConv = "55555555-5555-4555-8555-555555555555"
+	if _, err := actDB.Exec(`
+		INSERT INTO activity_logs (
+			id, timestamp, method, path, status_code, duration_ms,
+			model_id, is_official_passthrough, session_id, is_subagent, client_source
+		) VALUES ('gw-managed-200', ?, 'POST', '/v1/generateContent', 200, 1200, 'gemini-4-hydrogen', 1, ?, 0, 'antigravity_app')
+	`, nowMs-3000, managedConv); err != nil {
+		t.Fatalf("insert gw-managed-200: %v", err)
+	}
+	createStepsDB(managedConv, []struct {
+		idx      int
+		stepType int
+		status   int
+		meta     []byte
+	}{
+		{1, 15, 3, makeStepMetadataProto(nowMs-3050, "")},
+		{2, 132, 2, makeStepMetadataProto(nowMs-1000, "edit_file")},
+	})
+
+	svc.markHostIntegrationState(model.HostTypeApp, model.IntegrationManaged)
+	ovManaged, err := svc.GetOverviewData()
+	if err != nil {
+		t.Fatalf("GetOverviewData managed: %v", err)
+	}
+	if len(ovManaged.TopologySessions) != 1 || ovManaged.TopologySessions[0].SessionID != managedConv {
+		t.Fatalf("expected managed proxied follow-up tool session %s, got %+v", managedConv, ovManaged.TopologySessions)
+	}
+
+	svc.markHostIntegrationState(model.HostTypeApp, model.IntegrationDirect)
+	ovDirect, err := svc.GetOverviewData()
+	if err != nil {
+		t.Fatalf("GetOverviewData direct: %v", err)
+	}
+	if len(ovDirect.TopologySessions) != 0 || ovDirect.ActiveChannelsCount != 0 {
+		t.Fatalf("expected Overview to clear immediately once host returns to DIRECT, got count=%d sessions=%+v", ovDirect.ActiveChannelsCount, ovDirect.TopologySessions)
+	}
+}
