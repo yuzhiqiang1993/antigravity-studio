@@ -354,7 +354,7 @@
     ".agy-studio-hud-arrow-sep.is-hidden{ display: none; }",
     ".agy-studio-hud-model-chip{ display: inline-flex; align-items: center; font-family: var(--hud-mono); font-size: 10px; font-weight: 500; color: var(--hud-fg); opacity: 0.85; background: var(--hud-chip-bg); padding: 1.5px 6px; border-radius: 4.5px; max-width: 165px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }",
     ".agy-studio-hud-model-chip.is-hidden{ display: none; }",
-    ".agy-studio-hud-subagent-trigger{ position: relative; display: inline-flex; align-items: center; gap: 4.5px; padding: 1.5px 6.5px; border-radius: 5.5px; font-size: 10px; font-weight: 500; line-height: 1.35; background: var(--hud-chip-bg); border: 1px solid var(--hud-hair); color: var(--hud-muted); cursor: pointer; outline: none; max-width: 240px; min-width: 0; flex-shrink: 1; transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease; }",
+    ".agy-studio-hud-subagent-trigger{ position: relative; display: inline-flex; align-items: center; gap: 4.5px; padding: 1.5px 7px; border-radius: 5.5px; font-size: 10px; font-weight: 500; line-height: 1.35; background: var(--hud-chip-bg); border: 1px solid var(--hud-hair); color: var(--hud-muted); cursor: pointer; outline: none; min-width: 0; flex-shrink: 0; white-space: nowrap; transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease; }",
     ".agy-studio-hud-subagent-trigger.is-hidden{ display: none; }",
     ".agy-studio-hud-subagent-trigger.is-live{ background: var(--hud-accent-soft); border-color: var(--hud-accent-border); color: var(--hud-accent); font-weight: 600; }",
     ".agy-studio-hud-subagent-trigger:hover, .agy-studio-hud-subagent-trigger:focus-visible{ background: var(--hud-bg-hover); border-color: var(--hud-accent-border); }",
@@ -371,13 +371,13 @@
     ".agy-studio-hud-sa-item{ border-radius: 8px; background: var(--hud-grid-bg); border: 1px solid var(--hud-hair); padding: 6.5px 8.5px; display: flex; flex-direction: column; gap: 3px; }",
     ".agy-studio-hud-sa-item.is-live{ border-color: var(--hud-accent-border); }",
     ".agy-studio-hud-sa-item.is-error{ border-color: rgba(239,68,68,0.28); }",
-    ".agy-studio-hud-sa-top{ display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }",
+    ".agy-studio-hud-sa-top{ display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }",
     ".agy-studio-hud-sa-name-wrap{ display: inline-flex; align-items: center; gap: 5.5px; min-width: 0; flex: 1; }",
     ".agy-studio-hud-sa-dot{ width: 5.5px; height: 5.5px; border-radius: 9999px; background: var(--hud-muted); flex-shrink: 0; opacity: 0.65; }",
     ".agy-studio-hud-sa-item.is-live .agy-studio-hud-sa-dot{ background: var(--hud-accent); opacity: 1; box-shadow: 0 0 0 2.5px rgba(99,102,241,0.2); animation: agyStudioPulse 1.4s ease-in-out infinite; }",
     ".agy-studio-hud-sa-item.is-done .agy-studio-hud-sa-dot{ background: var(--hud-ok); opacity: 0.9; }",
     ".agy-studio-hud-sa-item.is-error .agy-studio-hud-sa-dot{ background: var(--hud-danger); opacity: 0.95; }",
-    ".agy-studio-hud-sa-name{ font-size: 11px; font-weight: 600; color: var(--hud-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+    ".agy-studio-hud-sa-name{ font-size: 11px; font-weight: 600; color: var(--hud-fg); line-height: 1.35; word-break: break-word; }",
     ".agy-studio-hud-sa-kind{ font-size: 9.5px; font-weight: 500; color: var(--hud-muted); flex-shrink: 0; }",
     ".agy-studio-hud-sa-state{ font-size: 10px; font-weight: 600; color: var(--hud-muted); white-space: nowrap; flex-shrink: 0; }",
     ".agy-studio-hud-sa-item.is-live .agy-studio-hud-sa-state{ color: var(--hud-accent); }",
@@ -429,7 +429,7 @@
     "  contain: style;",
     "}",
     ".agy-studio-hud-perf-pop{ width: min(100%, 404px); max-width: 100%; left: 0; bottom: calc(100% + 7px); padding: 11px 13px 10px; transform-origin: bottom left; transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.2s ease; }",
-    ".agy-studio-hud-subagent-pop{ width: 372px; }",
+    ".agy-studio-hud-subagent-pop{ width: min(100%, 372px); max-width: 100%; left: 0; bottom: calc(100% + 7px); padding: 11px 13px 10px; transform-origin: bottom left; transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.2s ease; }",
     ".agy-studio-hud-pop-head-l{ display: inline-flex; align-items: center; gap: 6px; min-width: 0; }",
     ".agy-studio-hud-pop-head-r{ display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }",
     ".agy-studio-hud-pop-dot{ width: 5.5px; height: 5.5px; border-radius: 9999px; background: var(--hud-accent); flex-shrink: 0; box-shadow: 0 0 0 3px rgba(129,140,248,0.22); animation: agyStudioPulse 1.3s ease-in-out infinite; }",
@@ -482,7 +482,7 @@
     ".agy-studio-hud-popover::after{ content: ''; position: absolute; left: 0; right: 0; bottom: -11px; height: 11px; }",
     ".agy-studio-hud-seg.is-open .agy-studio-hud-popover,",
     ".agy-studio-hud-perf-pop.is-open,",
-    ".agy-studio-hud-subagent-trigger.is-open .agy-studio-hud-popover,",
+    ".agy-studio-hud-subagent-pop.is-open,",
     ".agy-studio-hud.is-collapsed .agy-studio-hud-fold-btn:hover .agy-studio-hud-fold-pop, .agy-studio-hud.is-collapsed .agy-studio-hud-fold-btn:focus-within .agy-studio-hud-fold-pop{",
     "  opacity: 1; visibility: visible; transform: translateY(0) scale(1); pointer-events: auto;",
     "}",
@@ -543,10 +543,8 @@
     ".agy-studio-hud-top.is-narrow .agy-studio-hud-top-left, .agy-studio-hud-top.is-narrow .agy-studio-hud-top-trigger{ flex-wrap: wrap; overflow: visible; }",
     ".agy-studio-hud-top.is-narrow .agy-studio-hud-account-pill{ max-width: 145px; }",
     ".agy-studio-hud-top.is-narrow .agy-studio-hud-model-chip{ max-width: 145px; }",
-    ".agy-studio-hud-top.is-narrow .agy-studio-hud-subagent-trigger{ max-width: 170px; }",
     ".agy-studio-hud-top.is-compact .agy-studio-hud-account-pill{ max-width: 112px; }",
     ".agy-studio-hud-top.is-compact .agy-studio-hud-model-chip{ max-width: 112px; }",
-    ".agy-studio-hud-top.is-compact .agy-studio-hud-subagent-trigger{ max-width: 136px; }",
     ".agy-studio-hud.is-narrow .agy-studio-hud-cap, .agy-studio-hud.is-narrow .agy-studio-hud-cap-sep{ display: none; }",
     ".agy-studio-hud.is-compact{ gap: 1px; padding: 1px 0; }",
     ".agy-studio-hud.is-compact .agy-studio-hud-pct{ display: none; }",
@@ -1283,8 +1281,8 @@
     if (els.ctxSeg && els.ctxSeg !== exceptOwner) {
       els.ctxSeg.classList.remove("is-open");
     }
-    if (els.subagentTrigger && els.subagentTrigger !== exceptOwner) {
-      els.subagentTrigger.classList.remove("is-open");
+    if (els.subagentPop && els.subagentPop !== exceptOwner) {
+      els.subagentPop.classList.remove("is-open");
     }
   }
 
@@ -1725,7 +1723,6 @@
     subagentPop.appendChild(subagentHead);
     subagentPop.appendChild(subagentList);
     subagentPop.appendChild(subagentFoot);
-    subagentTrigger.appendChild(subagentPop);
     topLeft.appendChild(subagentTrigger);
 
     var topRight = el("div", "agy-studio-hud-top-right");
@@ -1777,13 +1774,28 @@
     topInner.appendChild(routeRow);
     topInner.appendChild(metricsRow);
     topInner.appendChild(perfPop);
+    topInner.appendChild(subagentPop);
     top.appendChild(topInner);
 
-    var alignSubagents = function () { adjustPopoverAlign(subagentTrigger, subagentPop, 376); };
+    var alignSubagents = function () {
+      try {
+        var innerRect = topInner.getBoundingClientRect();
+        var trigRect = subagentTrigger.getBoundingClientRect();
+        if (innerRect && trigRect && innerRect.width > 0) {
+          var popWidth = Math.min(innerRect.width, 372);
+          var offsetLeft = trigRect.left - innerRect.left;
+          var clampedLeft = Math.max(0, Math.min(offsetLeft, Math.max(0, innerRect.width - popWidth)));
+          subagentPop.style.left = Math.round(clampedLeft) + "px";
+          subagentPop.style.right = "auto";
+        }
+      } catch (_) {
+        // 忽略布局测量异常
+      }
+    };
     var canOpenPerfPopover = function () { return !state.topCollapsed; };
     bindClickTogglePopover(topTrigger, perfPop, perfPop, null, canOpenPerfPopover);
     bindClickTogglePopover(metricsRow, perfPop, perfPop, null, canOpenPerfPopover);
-    bindClickTogglePopover(subagentTrigger, subagentPop, subagentTrigger, alignSubagents);
+    bindClickTogglePopover(subagentTrigger, subagentPop, subagentPop, alignSubagents);
     topFoldBtn.addEventListener("click", function (ev) {
       ev.preventDefault();
       ev.stopPropagation();
@@ -2344,6 +2356,9 @@
     if (!subData || activeCount <= 0 || (items.length > 0 && activeItems.length === 0)) {
       setClassFlag(e.subagentTrigger, "is-hidden", true);
       setClassFlag(e.subagentTrigger, "is-live", false);
+      if (e.subagentPop) {
+        setClassFlag(e.subagentPop, "is-open", false);
+      }
       if (state.lastSubagentRenderKey !== "") {
         state.lastSubagentRenderKey = "";
         while (e.subagentList.firstChild) {
@@ -2357,44 +2372,15 @@
     setClassFlag(e.subagentTrigger, "is-live", true);
 
     var liveCount = activeItems.length > 0 ? activeItems.length : activeCount;
-    var pillText = "";
-    var countText = "";
-    var metaText = "";
-    var showDot = false;
+    var pillText = liveCount + " 个子代理";
 
-    if (liveCount === 1 && activeItems.length === 1) {
-      var onlyItem = activeItems[0];
-      var onlyRole = String(pick(onlyItem, "role", "type_name", "typeName", "id") || "子代理").trim();
-      var onlyAction = String(pick(onlyItem, "action_label", "actionLabel") || "运行中").trim();
-      pillText = onlyAction ? (onlyRole + " · " + onlyAction) : onlyRole;
-      showDot = true;
-      var onlyDur = numVal(pick(onlyItem, "duration_ms", "durationMs"), 0);
-      var onlyTps = numVal(pick(onlyItem, "tokens_per_second", "tokensPerSecond"), 0);
-      if (onlyDur > 0) {
-        metaText = formatSubagentElapsed(onlyDur);
-      } else if (onlyTps > 0) {
-        metaText = (onlyTps >= 100 ? Math.round(onlyTps) : onlyTps.toFixed(1)) + " t/s";
-      }
-    } else {
-      countText = String(liveCount);
-      var roleNames = [];
-      for (var j = 0; j < activeItems.length && j < 2; j++) {
-        var rName = String(pick(activeItems[j], "role", "type_name", "typeName", "id") || "").trim();
-        if (rName) roleNames.push(rName);
-      }
-      pillText = roleNames.length > 0 ? roleNames.join(", ") : (liveCount + " 个子代理");
-      if (activeItems.length > 2) {
-        pillText += "…";
-      }
-    }
-
-    setClassFlag(e.subagentLiveDot, "is-hidden", !showDot);
-    setTextIfChanged(e.subagentCount, countText);
-    setClassFlag(e.subagentCount, "is-hidden", !countText);
+    setClassFlag(e.subagentLiveDot, "is-hidden", false);
+    setTextIfChanged(e.subagentCount, "");
+    setClassFlag(e.subagentCount, "is-hidden", true);
     setTextIfChanged(e.subagentLabel, pillText);
-    setTextIfChanged(e.subagentMeta, metaText);
-    setClassFlag(e.subagentMeta, "is-hidden", !metaText);
-    e.subagentTrigger.title = liveCount + " 个子代理运行中，悬停查看实时详情";
+    setTextIfChanged(e.subagentMeta, "");
+    setClassFlag(e.subagentMeta, "is-hidden", true);
+    e.subagentTrigger.title = liveCount + " 个子代理运行中，点击查看实时详情";
 
     var popBadgeText = liveCount + " 运行中";
     setTextIfChanged(e.subagentPopBadge, popBadgeText);
@@ -2455,7 +2441,9 @@
       var nameWrap = el("div", "agy-studio-hud-sa-name-wrap");
       nameWrap.appendChild(el("span", "agy-studio-hud-sa-dot"));
       var roleName = String(pick(sub, "role", "id") || "子代理");
-      nameWrap.appendChild(el("span", "agy-studio-hud-sa-name", roleName));
+      var saNameEl = el("span", "agy-studio-hud-sa-name", roleName);
+      saNameEl.title = roleName;
+      nameWrap.appendChild(saNameEl);
       var kindName = String(pick(sub, "type_name", "typeName") || "").trim();
       if (kindName && kindName !== roleName) {
         nameWrap.appendChild(el("span", "agy-studio-hud-sa-kind", "· " + kindName));
@@ -2465,11 +2453,14 @@
       var subTps = numVal(pick(sub, "tokens_per_second", "tokensPerSecond"), 0);
       var subDur = numVal(pick(sub, "duration_ms", "durationMs"), 0);
       if (subStatus === "streaming") {
-        if (subTps > 0) {
-          actionTxt += " · " + (subTps >= 100 ? Math.round(subTps) : subTps.toFixed(1)) + " t/s";
-        } else if (subDur > 0) {
-          actionTxt += " · " + formatSubagentElapsed(subDur);
+        var liveStatParts = [actionTxt];
+        if (subDur > 0) {
+          liveStatParts.push(formatSubagentElapsed(subDur));
         }
+        if (subTps > 0) {
+          liveStatParts.push((subTps >= 100 ? Math.round(subTps) : subTps.toFixed(1)) + " t/s");
+        }
+        actionTxt = liveStatParts.join(" · ");
       }
       topRow.appendChild(nameWrap);
       topRow.appendChild(el("span", "agy-studio-hud-sa-state", actionTxt));
@@ -3778,7 +3769,7 @@
     if (!els || !target) {
       return false;
     }
-    var containers = [els.perfPop, els.topTrigger, els.metricsRow, els.ctxSeg, els.subagentTrigger];
+    var containers = [els.perfPop, els.subagentPop, els.topTrigger, els.metricsRow, els.ctxSeg, els.subagentTrigger];
     for (var i = 0; i < containers.length; i += 1) {
       var node = containers[i];
       if (node && typeof node.contains === "function" && node.contains(target)) {

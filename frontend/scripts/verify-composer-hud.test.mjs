@@ -1116,6 +1116,9 @@ test('composer_hud shows active subagents, hides finished-only history pills, an
   });
   env.flushRAF();
   const subPill = topHud.querySelector('.agy-studio-hud-subagent-trigger');
+  const subPop = topHud.querySelector('.agy-studio-hud-subagent-pop');
+  assert.ok(subPill && subPop);
+  assert.equal(subPop.parentElement?.classList.contains('agy-studio-hud-top-inner'), true);
   assert.equal(subPill?.classList.contains('is-hidden'), true);
   assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '空闲中');
 
@@ -1159,10 +1162,19 @@ test('composer_hud shows active subagents, hides finished-only history pills, an
   env.flushRAF();
   assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '子代理运行中');
   assert.equal(subPill?.classList.contains('is-hidden'), false);
-  assert.match(subPill?.textContent || '', /UI Visual Reviewer · 查看文件/);
-  assert.equal(subPill?.querySelector('.agy-studio-hud-pop-src')?.textContent, '1 运行中');
-  assert.equal(subPill?.querySelector('.agy-studio-hud-sa-list')?.children.length, 1);
+  assert.equal(subPill?.querySelector('.agy-studio-hud-sa-label')?.textContent, '1 个子代理');
+  assert.equal(subPop?.querySelector('.agy-studio-hud-pop-src')?.textContent, '1 运行中');
+  assert.equal(subPop?.querySelector('.agy-studio-hud-sa-list')?.children.length, 1);
+  assert.match(subPop?.querySelector('.agy-studio-hud-sa-name')?.textContent || '', /UI Visual Reviewer/);
+  assert.match(subPop?.querySelector('.agy-studio-hud-sa-state')?.textContent || '', /查看文件 · 14\.2s/);
   assert.equal(hud.querySelector('.agy-studio-hud-fold-btn')?.classList.contains('is-live'), true);
+
+  // 点击子代理胶囊展示详情弹窗，点击弹窗内部保持打开
+  assert.equal(subPop.classList.contains('is-open'), false);
+  subPill.click();
+  assert.equal(subPop.classList.contains('is-open'), true);
+  subPop.dispatchEvent({ type: 'click', target: subPop });
+  assert.equal(subPop.classList.contains('is-open'), true);
 
   env.window.__studioOnMetricsUpdate({
     conversation_id: '11111111-1111-4111-8111-111111111111',
@@ -1176,14 +1188,32 @@ test('composer_hud shows active subagents, hides finished-only history pills, an
       active_count: 2,
       done_count: 8,
       items: [
-        { id: 's-1', role: 'cdp-engine', status: 'streaming', action_label: '编辑文件', tokens_per_second: 192 },
+        { id: 's-1', role: 'cdp-engine', status: 'streaming', action_label: '编辑文件', duration_ms: 9300, tokens_per_second: 192 },
         { id: 's-2', role: 'frontend-ui', status: 'streaming', action_label: '模型思考', duration_ms: 8100 },
       ],
     },
   });
   env.flushRAF();
   assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '2 代理并行');
-  assert.match(subPill?.textContent || '', /cdp-engine, frontend-ui/);
+  assert.equal(subPill?.querySelector('.agy-studio-hud-sa-label')?.textContent, '2 个子代理');
+  assert.equal(subPop?.querySelector('.agy-studio-hud-sa-list')?.children.length, 2);
+  assert.match(subPop?.textContent || '', /cdp-engine/);
+  assert.match(subPop?.textContent || '', /编辑文件 · 9\.3s · 192 t\/s/);
+  assert.match(subPop?.textContent || '', /frontend-ui/);
+
+  // 当活跃子代理全部结束时，胶囊隐藏且已打开的子代理弹窗随之收起
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'gateway',
+    source_label: '网关实时',
+    updated_at: 4000,
+    context: { used_tokens: 40000, limit_tokens: 200000, used_percent: 20 },
+    performance: { input_tokens: 40000, output_tokens: 300, status: 'ok', source_label: '网关实时' },
+    subagents: { total_count: 10, active_count: 0, done_count: 10, items: [] },
+  });
+  env.flushRAF();
+  assert.equal(subPill?.classList.contains('is-hidden'), true);
+  assert.equal(subPop.classList.contains('is-open'), false);
 
   env.window.__studioHudUnmount();
 });
@@ -1195,7 +1225,8 @@ test('composer_hud opens perf popover when hovering metrics row and displays ses
   const metricsRow = topHud.querySelector('.agy-studio-hud-metrics-row');
   const topTrigger = topHud.querySelector('.agy-studio-hud-top-trigger');
   const subPill = topHud.querySelector('.agy-studio-hud-subagent-trigger');
-  assert.ok(perfPop && metricsRow && topTrigger && subPill);
+  const subPop = topHud.querySelector('.agy-studio-hud-subagent-pop');
+  assert.ok(perfPop && metricsRow && topTrigger && subPill && subPop);
 
   env.window.__studioOnMetricsUpdate({
     conversation_id: '11111111-1111-4111-8111-111111111111',
@@ -1259,14 +1290,14 @@ test('composer_hud opens perf popover when hovering metrics row and displays ses
   // 鼠标移入触发区不再触发弹窗，防止无意识悬浮误触
   assert.equal(perfPop.classList.contains('is-open'), false);
   assert.equal(ctxSeg.classList.contains('is-open'), false);
-  assert.equal(subPill.classList.contains('is-open'), false);
+  assert.equal(subPop.classList.contains('is-open'), false);
   metricsRow.dispatchEvent({ type: 'mouseenter' });
   topTrigger.dispatchEvent({ type: 'mouseenter' });
   ctxSeg.dispatchEvent({ type: 'mouseenter' });
   subPill.dispatchEvent({ type: 'mouseenter' });
   assert.equal(perfPop.classList.contains('is-open'), false);
   assert.equal(ctxSeg.classList.contains('is-open'), false);
-  assert.equal(subPill.classList.contains('is-open'), false);
+  assert.equal(subPop.classList.contains('is-open'), false);
 
   // 点击第二行指标区切换打开，点击弹窗本体不关闭，再次点击关闭
   metricsRow.click();
@@ -1281,9 +1312,11 @@ test('composer_hud opens perf popover when hovering metrics row and displays ses
   assert.equal(perfPop.classList.contains('is-open'), true);
   subPill.click();
   assert.equal(perfPop.classList.contains('is-open'), false);
-  assert.equal(subPill.classList.contains('is-open'), true);
+  assert.equal(subPop.classList.contains('is-open'), true);
+  subPop.dispatchEvent({ type: 'click', target: subPop });
+  assert.equal(subPop.classList.contains('is-open'), true);
   ctxSeg.click();
-  assert.equal(subPill.classList.contains('is-open'), false);
+  assert.equal(subPop.classList.contains('is-open'), false);
   assert.equal(ctxSeg.classList.contains('is-open'), true);
   ctxSeg.dispatchEvent({ type: 'click', target: ctxPop });
   assert.equal(ctxSeg.classList.contains('is-open'), true);
