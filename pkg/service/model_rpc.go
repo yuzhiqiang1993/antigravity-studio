@@ -564,6 +564,15 @@ func (s *StudioService) ToggleOfficialModelGroup(modelIDs []string, enable bool)
 	})
 }
 
+// SetOfficialCatalogHost 更新模型配置中使用的官方宿主（auto/app/cli/extension/ide）。
+func (s *StudioService) SetOfficialCatalogHost(host string) error {
+	normalized := model.NormalizeOfficialCatalogHostPreference(host)
+	return s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
+		cfg.OfficialCatalogHost = normalized
+		return nil
+	})
+}
+
 // ToggleCustomModel 切换单个自定义模型的启用状态
 func (s *StudioService) ToggleCustomModel(bindingID string) error {
 	return s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
@@ -998,6 +1007,73 @@ func (s *StudioService) handleProxyOfficialCatalogUpdated(rawBody, accountID str
 			s.refreshAccountQuotaAsync(accountID, time.Now().Add(-30*time.Second))
 		}
 	}
+}
+
+// handleOfficialHostBuildUpdated 当代理观测到更高版本或带有构建 CL 的官方宿主请求时，
+// 为仍缺失最新官方目录模型的可用账号触发一次按需额度/模型刷新。
+func (s *StudioService) handleOfficialHostBuildUpdated(version, buildCL string) {
+	if s == nil || strings.TrimSpace(buildCL) == "" {
+		return
+	}
+	log.Printf("[Quota] 已从宿主代理流量同步构建标识 version=%s cl=%s，准备补齐账号模型权限", version, buildCL)
+	s.refreshAccountsMissingVisibleCatalogModelsAsync(time.Now().Add(-2 * time.Second))
+}
+
+func (s *StudioService) refreshAccountsMissingVisibleCatalogModelsAsync(since time.Time) {
+	if s == nil || s.quotaService == nil || s.accountStore == nil {
+		return
+	}
+	var models []model.OfficialCatalogModel
+	if s.catalogProbe != nil {
+		models = s.catalogProbe.Models()
+	}
+	accounts := s.accountStore.GetAccounts()
+	var targetIDs []string
+	for _, acc := range accounts {
+		if acc.ID == "" || acc.Status == model.AccountStatusError || acc.Status == model.AccountStatusExpired {
+			continue
+		}
+		snap, ok := s.accountStore.GetQuotaSnapshot(acc.ID)
+		if ok && (snap.IsForbidden || snap.IsError) {
+			continue
+		}
+		if !ok || len(models) == 0 || hasMissingVisibleCatalogModel(models, snap) {
+			targetIDs = append(targetIDs, acc.ID)
+		}
+	}
+	if len(targetIDs) == 0 {
+		return
+	}
+
+	s.lifecycleMu.Lock()
+	if s.closed || !s.started || s.lifecycleCtx == nil {
+		s.lifecycleMu.Unlock()
+		return
+	}
+	ctx := s.lifecycleCtx
+	s.backgroundWG.Add(1)
+	s.lifecycleMu.Unlock()
+
+	go func() {
+		defer s.backgroundWG.Done()
+		var wg sync.WaitGroup
+		sem := make(chan struct{}, 3)
+		for _, id := range targetIDs {
+			select {
+			case <-ctx.Done():
+				wg.Wait()
+				return
+			case sem <- struct{}{}:
+			}
+			wg.Add(1)
+			go func(accountID string) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				_, _ = s.quotaService.RefreshAccountSince(ctx, accountID, since)
+			}(id)
+		}
+		wg.Wait()
+	}()
 }
 
 func hasMissingVisibleCatalogModel(catalogModels []model.OfficialCatalogModel, snap model.AccountQuotaSnapshot) bool {

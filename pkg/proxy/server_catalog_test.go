@@ -9,6 +9,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -139,6 +140,14 @@ func TestEmptyModelRequestHandlingD3(t *testing.T) {
 func TestOfficialCatalogAuthoritativeOverwriteAndCallback(t *testing.T) {
 	reg := store.NewOfficialIdentityRegistry("")
 	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
+	origVer, origCL := network.CloudCodeHostBuild()
+	t.Cleanup(func() {
+		network.SetCloudCodeHostVersion(origVer)
+		if origCL != "" {
+			network.AdvanceCloudCodeHostBuild(origVer, origCL)
+		}
+	})
+	network.SetCloudCodeHostVersion("2.28.0")
 
 	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
 	probe := catalog.NewProbe()
@@ -151,6 +160,11 @@ func TestOfficialCatalogAuthoritativeOverwriteAndCallback(t *testing.T) {
 	s.SetOnOfficialCatalogUpdated(func(rawBody, accountID string) {
 		callbackBody = rawBody
 		callbackAccount = accountID
+	})
+	var observedVer, observedCL string
+	s.SetOnOfficialHostBuildUpdated(func(version, buildCL string) {
+		observedVer = version
+		observedCL = buildCL
 	})
 
 	const freshCatalog = `{"response":{"models":{"agent-synth-argon":{"model":"MODEL_PLACEHOLDER_M990","displayName":"Agent Synth (Argon)","roles":["agent"]}}}}`
@@ -165,10 +179,17 @@ func TestOfficialCatalogAuthoritativeOverwriteAndCallback(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/v1internal:fetchAvailableModels", strings.NewReader(`{}`))
 	req.Header.Set("Authorization", "Bearer primary-token")
+	req.Header.Set("User-Agent", "antigravity/hub/2.32.1 (aidev_client; os_type=darwin; arch=arm64; cl=900123456)")
 	rec := httptest.NewRecorder()
 	s.handleOfficialRequest(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if observedVer != "2.32.1" || observedCL != "900123456" {
+		t.Fatalf("observed host build = (%q, %q), want (2.32.1, 900123456)", observedVer, observedCL)
+	}
+	if regVer, regCL := reg.CloudCodeHostBuild(); regVer != "2.32.1" || regCL != "900123456" {
+		t.Fatalf("registry host build = (%q, %q), want (2.32.1, 900123456)", regVer, regCL)
 	}
 	models := probe.Models()
 	if len(models) != 1 || models[0].CatalogModelID != "agent-synth-argon" {
@@ -176,5 +197,56 @@ func TestOfficialCatalogAuthoritativeOverwriteAndCallback(t *testing.T) {
 	}
 	if callbackAccount != "primary" || callbackBody != freshCatalog {
 		t.Fatalf("callback=(%q, %q), want (primary, freshCatalog)", callbackAccount, callbackBody)
+	}
+
+	// 非 App 客户端（如旧版 Antigravity IDE）不得覆写权威 App 目录快照或触发回调。
+	callbackBody, callbackAccount = "", ""
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"models":{"legacy-subset":{"displayName":"Legacy Subset"}}}`)),
+			Request:    r,
+		}, nil
+	})}
+	ideReq := httptest.NewRequest(http.MethodPost, "/v1internal:fetchAvailableModels", strings.NewReader(`{}`))
+	ideReq.Header.Set("Authorization", "Bearer primary-token")
+	ideReq.Header.Set("User-Agent", "antigravity/2.7.0 google-api-nodejs-client/9.0.0")
+	ideRec := httptest.NewRecorder()
+	s.handleOfficialRequest(ideRec, ideReq)
+	if ideRec.Code != http.StatusOK {
+		t.Fatalf("ide status=%d body=%s", ideRec.Code, ideRec.Body.String())
+	}
+	modelsAfterIDE := probe.Models()
+	if len(modelsAfterIDE) != 1 || modelsAfterIDE[0].CatalogModelID != "agent-synth-argon" {
+		t.Fatalf("IDE subset unexpectedly overwrote authoritative catalog: %+v", modelsAfterIDE)
+	}
+	if callbackAccount != "" || callbackBody != "" {
+		t.Fatalf("IDE request should not trigger authoritative catalog callback: (%q, %q)", callbackAccount, callbackBody)
+	}
+
+	// 当允许 CLI 作为当前生效宿主时，Antigravity CLI（antigravity/cli/...）应可学习 cl= 并权威刷新目录。
+	s.SetOfficialCatalogHostProvider(func() model.HostType { return model.HostTypeCLI })
+	cliReq := httptest.NewRequest(http.MethodPost, "/v1internal:fetchAvailableModels", strings.NewReader(`{}`))
+	cliReq.Header.Set("Authorization", "Bearer primary-token")
+	cliReq.Header.Set("User-Agent", "antigravity/cli/1.5.9 (aidev_client; cl=900333444)")
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"models":{"cli-synth":{"displayName":"CLI Synth"}}}`)),
+			Request:    r,
+		}, nil
+	})}
+	cliRec := httptest.NewRecorder()
+	s.handleOfficialRequest(cliRec, cliReq)
+	if cliRec.Code != http.StatusOK {
+		t.Fatalf("cli status=%d body=%s", cliRec.Code, cliRec.Body.String())
+	}
+	if modelsAfterCLI := probe.Models(); len(modelsAfterCLI) != 1 || modelsAfterCLI[0].CatalogModelID != "cli-synth" {
+		t.Fatalf("CLI authoritative refresh failed: %+v", modelsAfterCLI)
+	}
+	if builds := reg.CloudCodeHostBuilds(); builds["cli"].BuildCL != "900333444" {
+		t.Fatalf("CLI build CL not recorded: %+v", builds)
 	}
 }

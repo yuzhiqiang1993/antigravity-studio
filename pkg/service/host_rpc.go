@@ -58,6 +58,9 @@ func (s *StudioService) getHostsContext(ctx context.Context, fresh bool) []model
 	if err != nil && ctx.Err() == nil {
 		log.Printf("[Host] detect: %v", err)
 	}
+	if len(hosts) > 0 {
+		s.updateObservedHosts(hosts)
+	}
 	return hosts
 }
 
@@ -137,6 +140,7 @@ func (s *StudioService) startHostWatcherLocked(parent context.Context) {
 		3*time.Second,
 		func(ctx context.Context, changed []model.HostDetailedStatus) {
 			s.recordObservedHostStatuses(changed)
+			s.mergeObservedHosts(changed)
 			if s.eventBus == nil {
 				return
 			}

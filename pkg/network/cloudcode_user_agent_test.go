@@ -2,7 +2,6 @@ package network
 
 import (
 	"encoding/json"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -78,38 +77,100 @@ func TestCloudCodeUserAgent(t *testing.T) {
 }
 
 func TestBuildFetchAvailableModelsRequestBody(t *testing.T) {
-	uuidRe := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
-
-	rawWithTier := BuildFetchAvailableModelsRequestBody(" proj-1 ", " g1-ultra-tier ")
-	var payloadWithTier map[string]any
-	if err := json.Unmarshal([]byte(rawWithTier), &payloadWithTier); err != nil {
+	raw := BuildFetchAvailableModelsRequestBody(" proj-1 ")
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
 		t.Fatalf("unmarshal payload: %v", err)
 	}
-	if payloadWithTier["project"] != "proj-1" {
-		t.Fatalf("project = %v, want proj-1", payloadWithTier["project"])
-	}
-	reqID, _ := payloadWithTier["requestId"].(string)
-	if !uuidRe.MatchString(reqID) {
-		t.Fatalf("invalid UUIDv4 requestId: %q", reqID)
-	}
-	entitlement, ok := payloadWithTier["entitlement"].(map[string]any)
-	if !ok || entitlement["userTier"] != "g1-ultra-tier" {
-		t.Fatalf("entitlement = %#v, want userTier g1-ultra-tier", payloadWithTier["entitlement"])
+	if payload["project"] != "proj-1" || len(payload) != 1 {
+		t.Fatalf("payload = %s, want strictly {\"project\":\"proj-1\"}", raw)
 	}
 
-	rawMinimal := BuildFetchAvailableModelsRequestBody("", "")
-	var payloadMinimal map[string]any
-	if err := json.Unmarshal([]byte(rawMinimal), &payloadMinimal); err != nil {
-		t.Fatalf("unmarshal minimal payload: %v", err)
+	rawEmpty := BuildFetchAvailableModelsRequestBody("")
+	var emptyPayload map[string]any
+	if err := json.Unmarshal([]byte(rawEmpty), &emptyPayload); err != nil {
+		t.Fatalf("unmarshal empty payload: %v", err)
 	}
-	if proj, ok := payloadMinimal["project"].(string); !ok || proj != "" {
-		t.Fatalf("empty project field mismatch: %s", rawMinimal)
+	if proj, ok := emptyPayload["project"].(string); !ok || proj != "" || len(emptyPayload) != 1 {
+		t.Fatalf("empty project payload mismatch: %s", rawEmpty)
 	}
-	if _, hasEntitlement := payloadMinimal["entitlement"]; hasEntitlement {
-		t.Fatalf("empty userTier must omit entitlement: %s", rawMinimal)
+}
+
+func TestObserveCloudCodeUserAgentAndBuildCL(t *testing.T) {
+	origProfiles := HostBuildProfileSnapshot()
+	t.Cleanup(func() {
+		ResetCloudCodeHostProfilesForTest()
+		for hostKey, p := range origProfiles {
+			AdvanceHostBuildProfile(hostKey, p.Subclient, p.Version, p.BuildCL)
+		}
+	})
+	ResetCloudCodeHostProfilesForTest()
+
+	if !SetCloudCodeHostVersion("2.28.0") {
+		t.Fatal("reset version failed")
 	}
-	reqIDMinimal, _ := payloadMinimal["requestId"].(string)
-	if !uuidRe.MatchString(reqIDMinimal) || reqIDMinimal == reqID {
-		t.Fatalf("minimal requestId = %q (prev %q)", reqIDMinimal, reqID)
+
+	// 旧版非 hub/cli UA（如 google-api-nodejs-client）不得污染构建 CL
+	if _, _, changed := ObserveCloudCodeUserAgent("antigravity/2.7.0 darwin/arm64 google-api-nodejs-client/10.3.0"); changed {
+		t.Fatal("legacy non-hub UA unexpectedly changed host build state")
+	}
+
+	// 观测到正式 hub UA 携带 version + cl，应同步推进默认 UA
+	ver, cl, changed := ObserveCloudCodeUserAgent("antigravity/hub/2.32.1 (aidev_client; os_type=darwin; arch=arm64; cl=900123456)")
+	if !changed || ver != "2.32.1" || cl != "900123456" {
+		t.Fatalf("ObserveCloudCodeUserAgent = (%q, %q, %v), want (2.32.1, 900123456, true)", ver, cl, changed)
+	}
+	if ua := DefaultCloudCodeHostUserAgent(); !strings.Contains(ua, "antigravity/hub/2.32.1 ") || !strings.Contains(ua, "; cl=900123456)") {
+		t.Fatalf("DefaultCloudCodeHostUserAgent = %q", ua)
+	}
+
+	// 同版本更高 CL 应单调前移，低 CL 应忽略
+	if _, _, changed := ObserveCloudCodeUserAgent("antigravity/hub/2.32.1 (aidev_client; cl=900100000)"); changed {
+		t.Fatal("older CL should not overwrite newer CL")
+	}
+	if ver, cl, changed := ObserveCloudCodeUserAgent("antigravity/hub/2.32.1 (aidev_client; cl=900200000)"); !changed || ver != "2.32.1" || cl != "900200000" {
+		t.Fatalf("newer CL update = (%q, %q, %v)", ver, cl, changed)
+	}
+
+	// CLI（antigravity/cli/...）应独立抽取 version + cl，不得与 App 版本冲突，且不得被无 CL 本地探测覆盖
+	cliVer, cliCL, cliChanged := ObserveCloudCodeUserAgent("antigravity/cli/1.5.9 (aidev_client; os_type=darwin; arch=arm64; cl=900333444)")
+	if !cliChanged || cliVer != "1.5.9" || cliCL != "900333444" {
+		t.Fatalf("ObserveCloudCodeUserAgent(CLI) = (%q, %q, %v), want (1.5.9, 900333444, true)", cliVer, cliCL, cliChanged)
+	}
+	if _, seeded := AdvanceHostBuildProfile("cli", "", "1.6.0", ""); seeded {
+		t.Fatal("local version without CL must not overwrite wire-observed CLI profile")
+	}
+	if gotCLI := CloudCodeUserAgentForHost("cli", "1.5.9"); !strings.Contains(gotCLI, "antigravity/cli/1.5.9 ") || !strings.Contains(gotCLI, "; cl=900333444)") {
+		t.Fatalf("CloudCodeUserAgentForHost(cli) = %q", gotCLI)
+	}
+	if gotApp := CloudCodeUserAgentForHost("app", ""); !strings.Contains(gotApp, "antigravity/hub/2.32.1 ") || !strings.Contains(gotApp, "; cl=900200000)") {
+		t.Fatalf("CloudCodeUserAgentForHost(app) corrupted by CLI = %q", gotApp)
+	}
+
+	// VS Code 扩展 / IDE 宿主观测 hub 流量后使用自身构建档案
+	if key, _, extChanged := ObserveCloudCodeUserAgentForHost("vscode", "antigravity/hub/2.32.0 (aidev_client; cl=900444555)"); !extChanged || key != "extension" {
+		t.Fatalf("ObserveCloudCodeUserAgentForHost(vscode) = (%q, %v)", key, extChanged)
+	}
+	if gotExt := CloudCodeUserAgentForHost("extension", "1.12.0"); !strings.Contains(gotExt, "antigravity/hub/2.32.0 ") || !strings.Contains(gotExt, "; cl=900444555)") {
+		t.Fatalf("CloudCodeUserAgentForHost(extension) = %q", gotExt)
+	}
+
+	// 同主次版本微调（2.32.1 -> 2.32.2）保留已知 CL，跨主次版本（2.33.0）无 CL 时清空旧 CL
+	if !AdvanceCloudCodeHostVersion("2.32.2") {
+		t.Fatal("AdvanceCloudCodeHostVersion(2.32.2) failed")
+	}
+	if _, curCL := CloudCodeHostBuild(); curCL != "900200000" {
+		t.Fatalf("patch bump dropped CL: %q", curCL)
+	}
+	if !AdvanceCloudCodeHostVersion("2.33.0") {
+		t.Fatal("AdvanceCloudCodeHostVersion(2.33.0) failed")
+	}
+	if _, curCL := CloudCodeHostBuild(); curCL != "" {
+		t.Fatalf("minor bump without CL kept stale CL: %q", curCL)
+	}
+	// 当版本已升到 2.33.1 但尚无 CL 时，同主次系列 2.33.0 的 CL 可临时补位
+	AdvanceCloudCodeHostVersion("2.33.1")
+	if ver, cl, changed := ObserveCloudCodeUserAgent("antigravity/hub/2.33.0 (aidev_client; cl=910000001)"); !changed || ver != "2.33.1" || cl != "910000001" {
+		t.Fatalf("same-minor CL adoption = (%q, %q, %v)", ver, cl, changed)
 	}
 }

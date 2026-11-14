@@ -44,9 +44,11 @@ type Server struct {
 	hostActiveEmailProvider  func(clientSource string) string
 	activeHostEmailsProvider func() []string
 	parentSessionResolver    func(sessionID string) string
-	quotaRefreshTrigger      func(accountID string, since time.Time)
-	onOfficialCatalogUpdated func(rawBody string, accountID string)
-	listener                 net.Listener
+	quotaRefreshTrigger        func(accountID string, since time.Time)
+	onOfficialCatalogUpdated   func(rawBody string, accountID string)
+	onOfficialHostBuildUpdated func(version string, buildCL string)
+	officialCatalogHostProvider func() model.HostType
+	listener                   net.Listener
 	httpServer               *http.Server
 	httpClient               *http.Client
 	refreshAccessToken       func(context.Context, string, *model.AccountInfo, *network.Registry) (string, int64, error)
@@ -213,6 +215,58 @@ func (s *Server) SetOnOfficialCatalogUpdated(callback func(rawBody string, accou
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.onOfficialCatalogUpdated = callback
+}
+
+// SetOnOfficialHostBuildUpdated 注入观测到更高官方宿主版本或构建 CL 时的回调。
+func (s *Server) SetOnOfficialHostBuildUpdated(callback func(version string, buildCL string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onOfficialHostBuildUpdated = callback
+}
+
+// SetOfficialCatalogHostProvider 注入当前生效的官方宿主解析函数，用于决定允许哪个宿主的目录透传权威更新本地缓存。
+func (s *Server) SetOfficialCatalogHostProvider(provider func() model.HostType) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.officialCatalogHostProvider = provider
+}
+
+func (s *Server) effectiveOfficialCatalogHost() model.HostType {
+	if s == nil {
+		return model.HostTypeApp
+	}
+	s.mu.RLock()
+	provider := s.officialCatalogHostProvider
+	s.mu.RUnlock()
+	if provider != nil {
+		if resolved := model.NormalizeOfficialCatalogHostType(provider()); resolved != "" {
+			return resolved
+		}
+	}
+	return model.HostTypeApp
+}
+
+func (s *Server) observeIncomingCloudCodeUserAgent(r *http.Request) {
+	if r == nil {
+		return
+	}
+	detectedHost := model.NormalizeOfficialCatalogHostType(DetectClientSource(r))
+	hostKey, profile, changed := network.ObserveCloudCodeUserAgentForHost(detectedHost, r.UserAgent())
+	if !changed {
+		return
+	}
+	if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
+		reg.RecordCloudCodeHostBuildForHost(hostKey, profile.Subclient, profile.Version, profile.BuildCL)
+	}
+	if s == nil {
+		return
+	}
+	s.mu.RLock()
+	cb := s.onOfficialHostBuildUpdated
+	s.mu.RUnlock()
+	if cb != nil {
+		cb(profile.Version, profile.BuildCL)
+	}
 }
 
 func (s *Server) officialRuntimeModelIDs() map[string]bool {
