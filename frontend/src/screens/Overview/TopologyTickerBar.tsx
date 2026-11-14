@@ -20,10 +20,8 @@ import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { displayActivityEmail, maskActivityTextEmails } from '../Activity/displayPrivacy';
 import { ContextUsageIndicator } from '../../components/ContextUsageIndicator';
 import { resolveModelContextProfile } from '../../utils/modelContextWindow';
-import { copyTextToClipboard } from '../../utils/clipboard';
-import { formatSessionCopyText } from '../../utils/sessionCopy';
+import { copySessionIdToClipboard } from '../../utils/sessionCopy';
 import { workspaceFileName } from '../Sessions/filterAndSorter';
-import { notify } from '../../stores/useNotificationStore';
 import {
   buildStreamRowFromTickerDispatch,
   type ActivityStreamLabels,
@@ -124,11 +122,9 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
 
   const handleCopySessionId = useCallback((sessionId: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const copyText = formatSessionCopyText(sessionId);
-    void copyTextToClipboard(copyText).then((ok) => {
+    void copySessionIdToClipboard(sessionId, { en }).then((ok) => {
       if (!ok) return;
       setCopiedSessionId(sessionId);
-      notify.success(en ? 'Copied session ID & path' : '已复制会话 ID 与路径');
       if (copiedSessionTimerRef.current !== null) {
         clearTimeout(copiedSessionTimerRef.current);
       }
@@ -136,7 +132,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
         copiedSessionTimerRef.current = null;
         setCopiedSessionId((cur) => (cur === sessionId ? null : cur));
       }, 1500);
-    }).catch(() => notify.error(en ? 'Copy failed' : '复制失败'));
+    });
   }, [en]);
 
   const tableContentRef = useRef<HTMLDivElement | null>(null);
@@ -603,10 +599,10 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
       {/* 2. 底部：最近调度记录区域（由右上角 tableCollapseButton 独立控制表格折叠与展开） */}
       <div
         data-dispatch-table="true"
-        className="border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface)_96%,transparent)] py-3 select-text"
+        className="border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface)_96%,transparent)] pt-3 select-text"
       >
-        <div className="w-full px-6">
-          <div className={`flex items-center justify-between pb-2.5 ${isTableExpanded ? 'mb-1.5 border-b border-[var(--md-sys-color-outline-variant)]' : ''} text-xs`}>
+        <div className="w-full">
+          <div className={`flex items-center justify-between px-4 pb-2.5 ${isTableExpanded ? 'border-b border-[var(--md-sys-color-outline-variant)]/70' : ''} text-xs`}>
             <div className="flex items-center gap-3">
               <span className="font-bold text-[var(--studio-text-primary)] text-[13px] tracking-tight">
                 {s.dispatchTableTitle || '最近调度记录'}
@@ -711,10 +707,13 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
             </div>
           </div>
 
-          {/* 表格内容区域（采用会话聚落时间流呈现，连续同会话合并主头部并沿时间脊柱展开） */}
+          {/* 表格内容区域（嵌入式贴边布局，时间流水直接融入大卡片，按会话聚落保留轻量外留白） */}
           <div ref={tableContentRef} className="@container">
             {displayDispatches.length > 0 ? (
-              <div ref={tableBodyRef} className="p-2.5 sm:p-3">
+              <div
+                ref={tableBodyRef}
+                className={listMode === 'timeline' ? 'p-0' : 'px-4 py-2.5'}
+              >
                 <ActivityClusterList
                   entries={displayDispatches.map((dispatch) => {
                     const hasLogDetail = logMap.has(dispatch.id);
@@ -739,6 +738,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                   })}
                   en={en}
                   mode={listMode}
+                  embedded
                   copiedSessionId={copiedSessionId}
                   labels={streamLabels}
                   onCopySessionId={handleCopySessionId}
