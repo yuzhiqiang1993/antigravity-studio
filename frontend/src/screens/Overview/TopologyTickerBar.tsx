@@ -93,6 +93,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
   const [isHovered, setIsHovered] = useState(false);
   const [isTableExpanded, setIsTableExpanded] = useState(true);
   const [filterMode, setFilterMode] = useState<string>('all');
+  const [listMode, setListMode] = useState<'cluster' | 'timeline'>('cluster');
   const [inspectingLog, setInspectingLog] = useState<ActivityLog | null>(null);
   const [inspectingPayload, setInspectingPayload] = useState<ActivityPayload | null>(null);
   const [loadingPayload, setLoadingPayload] = useState(false);
@@ -213,10 +214,14 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
     [activeSessions, recentLogs, language, isPrivacy]);
   const { currentItem, queuedCount } = useTickerQueue(candidates, liveIds, false);
 
-  const allDispatches = useMemo(
-    () => [...candidates].reverse().slice(0, 20),
-    [candidates]
-  );
+  const allDispatches = useMemo(() => {
+    const filtered = [...candidates].reverse().filter((d) => {
+      if (logMap.get(d.id)?.compression_state === 'agent_monitoring') return false;
+      if (d.actionKind === 'agent_monitoring' || d.actionKind === 'agent_review') return false;
+      return true;
+    });
+    return filtered.slice(0, 20);
+  }, [candidates, logMap]);
 
   const strategyFacets = useMemo(() => {
     const counts = new Map<string, number>();
@@ -669,6 +674,30 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
+              <div className="inline-flex items-center p-0.5 rounded-lg bg-[var(--md-sys-color-surface-variant)]/60 border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_50%,transparent)] text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setListMode('cluster')}
+                  className={`px-2 py-0.5 rounded-md font-semibold transition-colors cursor-pointer ${
+                    listMode === 'cluster'
+                      ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-accent)] shadow-2xs'
+                      : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]'
+                  }`}
+                >
+                  {en ? 'Sessions' : '按会话'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setListMode('timeline')}
+                  className={`px-2 py-0.5 rounded-md font-semibold transition-colors cursor-pointer ${
+                    listMode === 'timeline'
+                      ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-accent)] shadow-2xs'
+                      : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]'
+                  }`}
+                >
+                  {en ? 'Timeline' : '时间流水'}
+                </button>
+              </div>
               {onViewAllLogs && (
                 <button
                   type="button"
@@ -685,7 +714,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
           {/* 表格内容区域（采用会话聚落时间流呈现，连续同会话合并主头部并沿时间脊柱展开） */}
           <div ref={tableContentRef} className="@container">
             {displayDispatches.length > 0 ? (
-              <div ref={tableBodyRef}>
+              <div ref={tableBodyRef} className="p-2.5 sm:p-3">
                 <ActivityClusterList
                   entries={displayDispatches.map((dispatch) => {
                     const hasLogDetail = logMap.has(dispatch.id);
@@ -709,6 +738,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                     };
                   })}
                   en={en}
+                  mode={listMode}
                   copiedSessionId={copiedSessionId}
                   labels={streamLabels}
                   onCopySessionId={handleCopySessionId}

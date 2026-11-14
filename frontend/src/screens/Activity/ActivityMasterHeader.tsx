@@ -8,6 +8,7 @@ import { StudioGlassSurface } from '../../components/StudioGlassSurface';
 import { StudioSegmented } from '../../components/StudioSegmented';
 import type { CustomDateRange } from '../../mygo';
 import { isFilterActive, type ActivityFilterState } from './ActivityFilterDialog';
+import type { ActivityListMode } from './activityCluster';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 
 /** 统计当前生效的筛选项数量（用于按钮徽标）。 */
@@ -51,6 +52,8 @@ interface ActivityMasterHeaderProps {
     cache_samples?: number;
   };
   setFilter: React.Dispatch<React.SetStateAction<ActivityFilterState>>;
+  listMode: ActivityListMode;
+  onListModeChange: (mode: ActivityListMode) => void;
   s: any;
 }
 
@@ -176,6 +179,8 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
   onClearLogs,
   stats,
   setFilter,
+  listMode,
+  onListModeChange,
   s,
 }) => {
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
@@ -421,6 +426,25 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
               <X size={13} />
             </button>
           )}
+        </div>
+
+        {/* 视图模式切换：按会话聚合 / 时间流水 */}
+        <div className="flex items-center shrink-0">
+          <StudioSegmented<ActivityListMode>
+            size="sm"
+            value={listMode}
+            onChange={onListModeChange}
+            options={[
+              {
+                value: 'cluster',
+                label: (s as any).activityModeCluster || '按会话聚合',
+              },
+              {
+                value: 'timeline',
+                label: (s as any).activityModeTimeline || '时间流水',
+              },
+            ]}
+          />
         </div>
       </div>
     </StudioGlassSurface>
