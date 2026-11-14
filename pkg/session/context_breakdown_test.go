@@ -328,6 +328,14 @@ func TestOptimizePromptStyleTemplatesAndFallback(t *testing.T) {
 			var calledModels []string
 			var gotSystem string
 			client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if strings.HasSuffix(req.URL.Path, "loadCodeAssist") {
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     make(http.Header),
+						Body:       io.NopCloser(strings.NewReader(`{"cloudaicompanionProject":"proj-style-test"}`)),
+						Request:    req,
+					}, nil
+				}
 				var env struct {
 					Model   string `json:"model"`
 					Request struct {
@@ -482,16 +490,34 @@ func TestOptimizeModelFastFlashRankingAndBYOKForceProxy(t *testing.T) {
 		"gemini-3-flash",
 		"gemini-2.5-flash-lite",
 	}
-	if len(ranked) != len(wantOrder) {
-		t.Fatalf("ranked = %v, want len %d", ranked, len(wantOrder))
+	if len(ranked) != 6 {
+		t.Fatalf("ranked = %v, want len 6 (max candidates 8)", ranked)
 	}
 	for i := range wantOrder {
 		if ranked[i] != wantOrder[i] {
 			t.Fatalf("ranked[%d] = %q, want %q (all=%v)", i, ranked[i], wantOrder[i], ranked)
 		}
 	}
+	if ranked[4] != "gemini-3-flash-high" || ranked[5] != "gemini-3-pro" {
+		t.Fatalf("expected high/pro variants ranked after flash-lite/low, got tail %v", ranked[4:])
+	}
 
-	// 验证即使 BYOK 变体名称包含 "gemini"，ForceLocalProxy=true 时仍走本地代理 /v1/chat/completions
+	if !IsExcludedOptimizeModel("gemini-3.8-flash-tiered") {
+		t.Fatalf("expected -tiered model variant to be excluded from optimize candidates")
+	}
+	if !IsExcludedOptimizeModel("gemini-4-carbon-disabled") {
+		t.Fatalf("expected -disabled model variant to be excluded from optimize candidates")
+	}
+
+	// 验证即使 BYOK 变体名称包含 "gemini"，ForceLocalProxy=true 时仍走本地代理 /v1/chat/completions，且空代理地址必须直接报错
+	if _, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
+		Text:            "重构错误处理",
+		ModelID:         "byok-gemini-flash",
+		ForceLocalProxy: true,
+	}); err == nil {
+		t.Fatalf("expected ForceLocalProxy without LocalProxyBaseURL to fail")
+	}
+
 	proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/chat/completions" {
 			t.Fatalf("unexpected path %s", r.URL.Path)
@@ -512,5 +538,86 @@ func TestOptimizeModelFastFlashRankingAndBYOKForceProxy(t *testing.T) {
 	}
 	if res.ModelID != "openrouter-gemini-flash" || res.OptimizedText != "已通过 BYOK Gemini 节点完成改写。" {
 		t.Fatalf("unexpected ForceLocalProxy result: %+v", res)
+	}
+}
+
+func TestOptimizePromptMultiAccountPreferredFailoverAndSSE(t *testing.T) {
+	var calls []string
+	var loadProjects []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth := r.Header.Get("Authorization")
+		switch r.URL.Path {
+		case "/v1internal:loadCodeAssist":
+			loadProjects = append(loadProjects, auth)
+			_, _ = io.WriteString(w, `{"cloudaicompanionProject":"proj-sse-failover"}`)
+		case "/v1internal:streamGenerateContent":
+			if r.URL.Query().Get("alt") != "sse" {
+				t.Fatalf("expected ?alt=sse query on streamGenerateContent, got %q", r.URL.RawQuery)
+			}
+			var body struct {
+				Project string `json:"project"`
+				Model   string `json:"model"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			if body.Project != "proj-sse-failover" {
+				t.Fatalf("expected resolved project proj-sse-failover, got %q", body.Project)
+			}
+			calls = append(calls, auth+"|"+body.Model)
+			if auth == "Bearer tok-429" {
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = io.WriteString(w, `{"error":"RESOURCE_EXHAUSTED"}`)
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, "data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"thought\":true,\"text\":\"思考过程\"},{\"text\":\"请按模块职责拆分接口，\"}]}}]}}\n\n")
+			_, _ = io.WriteString(w, "data: {\"response\":{\"candidates\":[{\"finishReason\":\"MAX_TOKENS\",\"content\":{\"parts\":[{\"text\":\"并补充边界单测。\"}]}}]}}\n\n")
+			_, _ = io.WriteString(w, "data: [DONE]\n\n")
+		default:
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	quotas := map[string]model.AccountQuotaSnapshot{
+		"acc-forbidden": {AccountID: "acc-forbidden", IsForbidden: true},
+		"acc-primary": {
+			AccountID: "acc-primary",
+			Models:    []model.ModelQuotaInfo{{ID: "gemini-3.8-flash-medium", RemainingFraction: 0.9}},
+		},
+		"acc-backup": {
+			AccountID: "acc-backup",
+			Models:    []model.ModelQuotaInfo{{ID: "gemini-3.8-flash-medium", RemainingFraction: 0.8}},
+		},
+	}
+
+	res, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
+		Text:    "拆分接口并写测试",
+		ModelID: "gemini-3.8-flash-medium",
+		Accounts: []model.AccountInfo{
+			{ID: "acc-forbidden", IsActive: true, Profile: model.AccountProfile{Email: "bad@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-bad", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
+			{ID: "acc-primary", Profile: model.AccountProfile{Email: "p@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-429", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
+			{ID: "acc-backup", Profile: model.AccountProfile{Email: "b@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-ok", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
+		},
+		CandidateModels:  []string{"gemini-3.8-flash-low", "gemini-3.8-flash-medium"},
+		Quotas:           quotas,
+		HTTPClient:       server.Client(),
+		OfficialEndpoint: server.URL + "/v1internal:streamGenerateContent?alt=sse",
+	})
+	if err != nil {
+		t.Fatalf("OptimizePrompt failover failed: %v", err)
+	}
+	if res.ModelID != "gemini-3.8-flash-medium" {
+		t.Fatalf("ModelID = %q, want preserved preferred gemini-3.8-flash-medium", res.ModelID)
+	}
+	if res.OptimizedText != "请按模块职责拆分接口，并补充边界单测。" {
+		t.Fatalf("OptimizedText = %q", res.OptimizedText)
+	}
+	if len(calls) != 2 || calls[0] != "Bearer tok-429|gemini-3.8-flash-medium" || calls[1] != "Bearer tok-ok|gemini-3.8-flash-medium" {
+		t.Fatalf("unexpected failover call sequence (forbidden account must be skipped, preferred preserved across healthy accounts): %v", calls)
+	}
+	if len(loadProjects) != 2 {
+		t.Fatalf("expected loadCodeAssist per healthy account, got %v", loadProjects)
 	}
 }
