@@ -49,11 +49,16 @@ type CascadeGeneratorSnapshot struct {
 	LatestCacheRead     int64
 	LatestCacheWrite    int64
 	LatestReasoning     int64
-	LatestFirstTokenMs  *int64
-	LatestDurationMs    *int64
-	LatestTPS           *float64
-	TpsFallbackUsed     bool
-	TotalTokens         int64
+	LatestFirstTokenMs     *int64
+	LatestDurationMs       *int64
+	LatestTPS              *float64
+	AvgFirstTokenMs        *int64
+	AvgDurationMs          *int64
+	AvgTPS                 *float64
+	FirstTokenFallbackUsed bool
+	DurationFallbackUsed   bool
+	TpsFallbackUsed        bool
+	TotalTokens            int64
 	Status              string
 	ErrorHint           string
 }
@@ -266,7 +271,12 @@ func buildCascadeGeneratorSnapshot(cascadeID string, entries []rawCascadeGenerat
 	}
 
 	var (
-		lastTPS       *float64
+		ttftSum       int64
+		ttftCount     int
+		durSum        int64
+		durCount      int
+		tpsSum        float64
+		tpsCount      int
 		latestChatErr json.RawMessage
 		hadRetry      bool
 		latestRetry   json.RawMessage
@@ -354,7 +364,21 @@ func buildCascadeGeneratorSnapshot(cascadeID string, entries []rawCascadeGenerat
 			if !math.IsNaN(tps) && !math.IsInf(tps, 0) && tps > 0 {
 				rounded := math.Round(tps*10) / 10
 				tpsPtr = &rounded
-				lastTPS = tpsPtr
+			}
+		}
+
+		if extractCascadeErrorHint(cm.Error) == "" {
+			if ttftMsPtr != nil && *ttftMsPtr > 0 {
+				ttftSum += *ttftMsPtr
+				ttftCount++
+			}
+			if durMsPtr != nil && *durMsPtr > 0 && outTokens > 0 {
+				durSum += *durMsPtr
+				durCount++
+			}
+			if tpsPtr != nil && *tpsPtr > 0 {
+				tpsSum += *tpsPtr
+				tpsCount++
 			}
 		}
 
@@ -387,14 +411,39 @@ func buildCascadeGeneratorSnapshot(cascadeID string, entries []rawCascadeGenerat
 		snap.LatestFirstTokenMs = ttftMsPtr
 		snap.LatestDurationMs = durMsPtr
 		snap.LatestTPS = tpsPtr
+		snap.FirstTokenFallbackUsed = false
+		snap.DurationFallbackUsed = false
 		snap.TpsFallbackUsed = false
 	}
 
 	if snap.LatestContextTokens == 0 && snap.EstimatedTokensUsed > 0 {
 		snap.LatestContextTokens = snap.EstimatedTokensUsed
 	}
-	if snap.LatestTPS == nil && lastTPS != nil {
-		snap.LatestTPS = lastTPS
+	if ttftCount > 0 {
+		avg := int64(math.Round(float64(ttftSum) / float64(ttftCount)))
+		snap.AvgFirstTokenMs = &avg
+	}
+	if durCount > 0 {
+		avg := int64(math.Round(float64(durSum) / float64(durCount)))
+		snap.AvgDurationMs = &avg
+	}
+	if tpsCount > 0 {
+		avg := math.Round((tpsSum/float64(tpsCount))*10) / 10
+		snap.AvgTPS = &avg
+	}
+	if (snap.LatestFirstTokenMs == nil || *snap.LatestFirstTokenMs <= 0) && snap.AvgFirstTokenMs != nil {
+		v := *snap.AvgFirstTokenMs
+		snap.LatestFirstTokenMs = &v
+		snap.FirstTokenFallbackUsed = true
+	}
+	if (snap.LatestDurationMs == nil || *snap.LatestDurationMs <= 0) && snap.AvgDurationMs != nil {
+		v := *snap.AvgDurationMs
+		snap.LatestDurationMs = &v
+		snap.DurationFallbackUsed = true
+	}
+	if (snap.LatestTPS == nil || *snap.LatestTPS <= 0) && snap.AvgTPS != nil {
+		v := *snap.AvgTPS
+		snap.LatestTPS = &v
 		snap.TpsFallbackUsed = true
 	}
 

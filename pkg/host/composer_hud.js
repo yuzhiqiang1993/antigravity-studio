@@ -1979,9 +1979,11 @@
     }
 
     var ttft = pick(perfData, "first_token_ms", "firstTokenMs", "ttft_ms", "ttftMs");
+    var ttftFallback = Boolean(pick(perfData, "first_token_fallback_used", "firstTokenFallbackUsed"));
     var tps = pick(perfData, "tokens_per_second", "tokensPerSecond", "tps");
     var tpsFallback = Boolean(pick(perfData, "tps_fallback_used", "tpsFallbackUsed"));
     var dur = pick(perfData, "duration_ms", "durationMs", "latency_ms", "latencyMs");
+    var durFallback = Boolean(pick(perfData, "duration_fallback_used", "durationFallbackUsed"));
     var inTok = numVal(pick(perfData, "input_tokens", "inputTokens"), 0);
     var outTok = numVal(pick(perfData, "output_tokens", "outputTokens"), 0);
     var cacheRead = numVal(pick(perfData, "cache_read_tokens", "cacheReadTokens"), 0);
@@ -2060,13 +2062,13 @@
       e.cacheStat.title = "";
     }
 
-    var ttftText = ttftValid ? formatCompactLatency(ttftNum) : "-";
-    var durText = durValid ? formatCompactLatency(durNum) : "-";
+    var ttftText = ttftValid ? (ttftFallback ? "~" : "") + formatCompactLatency(ttftNum) : "-";
+    var durText = durValid ? (durFallback ? "~" : "") + formatCompactLatency(durNum) : "-";
     var tpsText = tpsValid ? (tpsFallback ? "~" : "") + (tpsNum >= 100 ? Math.round(tpsNum) : tpsNum.toFixed(1)) + " t/s" : "-";
-    setKVItem(e.ttftKV, ttftText, ttftValid ? ("首字延迟 " + formatDurationMs(ttftNum)) : "", !ttftValid);
-    setKVItem(e.durKV, durText, durValid ? ("总耗时 " + formatDurationMs(durNum)) : "", !durValid);
-    setKVItem(e.tpsKV, tpsText, tpsFallback && tpsValid ? "参考最近已完成轮次的均值速率" : "", !tpsValid);
-    setClassFlag(e.tpsKV.val, "is-live", isStreaming && tpsValid);
+    setKVItem(e.ttftKV, ttftText, ttftValid ? ((ttftFallback ? "当前步暂无数据，显示会话平均首字延迟 " : "首字延迟 ") + formatDurationMs(ttftNum)) : "", !ttftValid);
+    setKVItem(e.durKV, durText, durValid ? ((durFallback ? "当前步暂无数据，显示会话平均耗时 " : "总耗时 ") + formatDurationMs(durNum)) : "", !durValid);
+    setKVItem(e.tpsKV, tpsText, tpsValid ? ((tpsFallback ? "当前步暂无数据，显示会话平均速率 " : "输出速率 ") + tpsNum.toFixed(1) + " tok/s") : "", !tpsValid);
+    setClassFlag(e.tpsKV.val, "is-live", isStreaming && tpsValid && !tpsFallback);
 
     var displayUsage = sessTokens > 0 ? sessTokens : (promptTotal + outTok);
     var usageTip = sessTokens > 0 ? ("本会话累计消耗 " + formatTokens(sessTokens) + " Tokens") : (displayUsage > 0 ? "本轮实时 Tokens" : "");
@@ -2094,9 +2096,9 @@
     if (costDisplay !== "-") ucParts.push(costDisplay);
     setTextIfChanged(e.foldSumUsage, ucParts.length > 0 ? ucParts.join(" · ") : "-");
 
-    setTextIfChanged(e.ttftRow, ttftValid ? formatDurationMs(ttftNum) : "-");
-    setTextIfChanged(e.durRow, durValid ? formatDurationMs(durNum) : "-");
-    setTextIfChanged(e.tpsRow, tpsValid ? tpsNum.toFixed(1) + " tok/s" + (tpsFallback ? " (近轮)" : "") : "-");
+    setTextIfChanged(e.ttftRow, ttftValid ? formatDurationMs(ttftNum) + (ttftFallback ? " (会话均值)" : "") : "-");
+    setTextIfChanged(e.durRow, durValid ? formatDurationMs(durNum) + (durFallback ? " (会话均值)" : "") : "-");
+    setTextIfChanged(e.tpsRow, tpsValid ? tpsNum.toFixed(1) + " tok/s" + (tpsFallback ? " (会话均值)" : "") : "-");
 
     if (cacheRead > 0 || cacheWrite > 0) {
       var cacheParts = [];
