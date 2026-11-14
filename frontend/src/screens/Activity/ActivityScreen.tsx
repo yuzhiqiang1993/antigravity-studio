@@ -32,7 +32,7 @@ import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useModelStore } from '../../stores/useModelStore';
 import { useSessionStore } from '../../stores/useSessionStore';
 import { useInFlightSessionStore } from '../../stores/useInFlightSessionStore';
-import { formatSessionCopyText } from '../../utils/sessionCopy';
+import { copySessionIdToClipboard } from '../../utils/sessionCopy';
 import { workspaceFileName } from '../Sessions/filterAndSorter';
 
 interface ActivityScreenProps {
@@ -235,18 +235,17 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
 
   const handleCopy = (sessionId: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const copyText = formatSessionCopyText(sessionId);
-    void navigator.clipboard.writeText(copyText).then(() => {
+    void copySessionIdToClipboard(sessionId, { en: language === 'en-US' }).then((ok) => {
+      if (!ok) return;
       setCopiedId(sessionId);
-      notify.success(language === 'en-US' ? 'Copied' : '已复制会话 ID 与路径');
       if (copiedTimerRef.current !== null) {
         clearTimeout(copiedTimerRef.current);
       }
       copiedTimerRef.current = setTimeout(() => {
         copiedTimerRef.current = null;
-        setCopiedId(null);
+        setCopiedId((cur) => (cur === sessionId ? null : cur));
       }, 1500);
-    }).catch(() => notify.error(language === 'en-US' ? 'Copy failed' : '复制失败'));
+    });
   };
 
   const handleClearLogs = () => {
@@ -551,7 +550,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   const hasActiveQuery = isFilterActive(filter) || searchTerm.trim().length > 0;
 
   return (
-    <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden p-6 select-none">
+    <div className="flex h-full w-full flex-col gap-3 overflow-hidden px-4 sm:px-5 pt-4 pb-2 select-none">
       {/* 1. 顶部大标题与 Badge 计数 (统一使用 PageHeader，与 Sessions / Usage 完全对齐) */}
       <PageHeader
         title={(s as any).activityPageTitle || "调用日志"}
@@ -690,22 +689,20 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
               )}
             </div>
           )}
-          <div className="p-2.5 sm:p-3">
-            <ActivityClusterList
-              entries={streamItems.map(({ log, item }) => ({
-                key: String(log.id),
-                item,
-                isSelected: selectedLog?.id === log.id,
-                onClick: () => setSelectedLog(log),
-              }))}
-              en={en}
-              mode={listMode}
-              searchTerm={searchTerm}
-              copiedSessionId={copiedId}
-              labels={streamLabels}
-              onCopySessionId={handleCopy}
-            />
-          </div>
+          <ActivityClusterList
+            entries={streamItems.map(({ log, item }) => ({
+              key: String(log.id),
+              item,
+              isSelected: selectedLog?.id === log.id,
+              onClick: () => setSelectedLog(log),
+            }))}
+            en={en}
+            mode={listMode}
+            searchTerm={searchTerm}
+            copiedSessionId={copiedId}
+            labels={streamLabels}
+            onCopySessionId={handleCopy}
+          />
         </div>
       </div>
 
