@@ -1,30 +1,37 @@
 import React from 'react';
-import { UserSearch, Search, X as ClearIcon } from 'lucide-react';
+import { UserSearch } from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { StudioCheckbox } from '../StudioForm';
+import { TierFilterChips, type TierFilterOption, type TierFilterValue } from '../TierFilterChips';
+import { AccountTagSearchField } from '../AccountTagSearchField';
 import { useTranslation } from '../../../i18n';
-import { maskEmail, isClaudeEligibleAccount, resolveAccountTier } from '../types';
+import { maskEmail } from '../types';
 import {
   AccountWakeProgress,
-  QuotaStatusPill,
-  TagFilterPill,
-  familyFiveHourCountdown,
-  resolveArgonWeeklyInfo,
+  AccountWakeQuotaPills,
+  AccountWakeTierBadge,
 } from './AccountWakeComponents';
 
 /**
  * 唤醒向导 Step 1：选择账号
- * 视觉优化：对齐 App M3 现代设计语言，融入 Argon 周额度药丸，提升卡片层次与交互触感。
+ * 对齐账号模块视觉与筛选口径：顶部 TierFilterChips 订阅分组分段筛选，搜索框内联标签下拉，
+ * 列表行采用账号卡片同款 Pro/Ultra/Enterprise/Free 档位徽章与备注展示，不外露自定义标签胶囊。
  */
 export interface AccountWakeStepSelectViewProps {
   filteredAccounts: AccountInfo[];
+  totalAccountCount: number;
   progress: AccountWakeProgress;
   quotas: Record<string, AccountQuotaSnapshot>;
   isPrivacyMode: boolean;
+  isDark?: boolean;
+  tierFilterOptions: TierFilterOption[];
+  tierFilter: TierFilterValue;
   allAvailableTags: string[];
+  tagCounts: Record<string, number>;
   selectedTagFilter: string | null;
   searchQuery: string;
   isAllFilteredSelected: boolean;
+  onTierFilterChanged: (tier: TierFilterValue) => void;
   onTagFilterChanged: (tag: string | null) => void;
   onSearchQueryChanged: (query: string) => void;
   onSelectAll: () => void;
@@ -35,13 +42,19 @@ export interface AccountWakeStepSelectViewProps {
 
 export const AccountWakeStepSelectView: React.FC<AccountWakeStepSelectViewProps> = ({
   filteredAccounts,
+  totalAccountCount,
   progress,
   quotas,
   isPrivacyMode,
+  isDark = false,
+  tierFilterOptions,
+  tierFilter,
   allAvailableTags,
+  tagCounts,
   selectedTagFilter,
   searchQuery,
   isAllFilteredSelected,
+  onTierFilterChanged,
   onTagFilterChanged,
   onSearchQueryChanged,
   onSelectAll,
@@ -52,31 +65,25 @@ export const AccountWakeStepSelectView: React.FC<AccountWakeStepSelectViewProps>
   const { t } = useTranslation();
   const isRunning = progress.isRunning;
   const now = Math.floor(Date.now() / 1000);
+  const hasActiveFilter =
+    tierFilter !== 'ALL' || selectedTagFilter != null || searchQuery !== '';
 
   return (
     <div className="flex h-full w-full flex-col gap-3">
-      {/* 1. 标签筛选药丸栏 */}
-      {allAvailableTags.length > 0 && (
-        <div className="flex w-full items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
-          <TagFilterPill
-            label={t('accountsTagAll')}
-            selected={selectedTagFilter == null}
-            enabled={!isRunning}
-            onClick={() => onTagFilterChanged(null)}
+      {/* 1. 订阅层级分段筛选条（对齐账号页顶部 TierFilterChips） */}
+      {tierFilterOptions.length > 0 && (
+        <div className="flex w-full items-center overflow-x-auto pb-0.5 no-scrollbar">
+          <TierFilterChips
+            options={tierFilterOptions}
+            value={tierFilter}
+            onChange={(next) => {
+              if (!isRunning) onTierFilterChanged(next);
+            }}
           />
-          {allAvailableTags.map((tag) => (
-            <TagFilterPill
-              key={tag}
-              label={tag}
-              selected={selectedTagFilter === tag}
-              enabled={!isRunning}
-              onClick={() => onTagFilterChanged(selectedTagFilter === tag ? null : tag)}
-            />
-          ))}
         </div>
       )}
 
-      {/* 2. 快捷选择 + 搜索行 */}
+      {/* 2. 快捷选择 + 搜索/标签行 */}
       <div className="flex w-full items-center justify-between gap-3">
         <div className="flex items-center gap-1.5">
           <div className="flex items-center pr-1">
@@ -105,35 +112,22 @@ export const AccountWakeStepSelectView: React.FC<AccountWakeStepSelectViewProps>
           />
         </div>
 
-        {/* 现代微质感搜索框 */}
-        <div
-          className="relative flex h-8 w-[210px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 transition-all focus-within:ring-2"
-          style={{
-            backgroundColor:
-              'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 80%, transparent)',
-            borderColor:
-              'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)',
-          }}
-        >
-          <Search size={14} style={{ color: 'var(--studio-text-muted, #64748B)' }} className="shrink-0" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => onSearchQueryChanged(e.target.value)}
-            placeholder={t('accountsWakeSearchPlaceholder')}
-            className="w-full min-w-0 bg-transparent text-[12px] outline-none placeholder:text-[var(--studio-text-muted,#64748B)]"
-            style={{ color: 'var(--studio-text-primary, #0F172A)' }}
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => onSearchQueryChanged('')}
-              className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-            >
-              <ClearIcon size={12} />
-            </button>
-          )}
-        </div>
+        <AccountTagSearchField
+          searchQuery={searchQuery}
+          onSearchQueryChange={onSearchQueryChanged}
+          selectedTag={selectedTagFilter}
+          onSelectTag={onTagFilterChanged}
+          allAvailableTags={allAvailableTags}
+          tagCounts={tagCounts}
+          totalCount={totalAccountCount}
+          width={265}
+          height={32}
+          showTagFilter={allAvailableTags.length > 0}
+          showClearButton
+          disabled={isRunning}
+          placeholder={t('accountsSearchPlaceholder')}
+          className="shrink-0"
+        />
       </div>
 
       {/* 3. 账号列表 / 空状态 */}
@@ -161,10 +155,11 @@ export const AccountWakeStepSelectView: React.FC<AccountWakeStepSelectViewProps>
           <span className="text-[13px] font-medium" style={{ color: 'var(--studio-text-secondary, #334155)' }}>
             {t('accountsWakeFilterEmpty')}
           </span>
-          {(selectedTagFilter != null || searchQuery !== '') && (
+          {hasActiveFilter && (
             <button
               type="button"
               onClick={() => {
+                onTierFilterChanged('ALL');
                 onTagFilterChanged(null);
                 onSearchQueryChanged('');
               }}
@@ -195,14 +190,8 @@ export const AccountWakeStepSelectView: React.FC<AccountWakeStepSelectViewProps>
             const displayEmail = isPrivacyMode
               ? maskEmail(account.profile?.email || '')
               : account.profile?.email || '';
+            const customNote = account.custom_note?.trim() || '';
             const snapshot = quotas[account.id];
-            const tier = resolveAccountTier(snapshot);
-
-            // 解析 Argon 周配额
-            const argonInfo = resolveArgonWeeklyInfo(snapshot, now, {
-              shared: t('accountsWakePillShared'),
-              exhausted: t('accountsWakePillExhausted'),
-            });
 
             return (
               <div
@@ -226,7 +215,7 @@ export const AccountWakeStepSelectView: React.FC<AccountWakeStepSelectViewProps>
                     : 'none',
                 }}
               >
-                {/* 邮箱与标签行 */}
+                {/* 邮箱、备注与统一订阅档位徽章行 */}
                 <div className="flex items-center gap-2.5">
                   <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
                     <StudioCheckbox
@@ -238,90 +227,34 @@ export const AccountWakeStepSelectView: React.FC<AccountWakeStepSelectViewProps>
                     />
                   </div>
 
-                  <span
-                    className="min-w-0 flex-1 truncate text-[13.5px] leading-tight transition-colors"
-                    style={{
-                      color: isSelected
-                        ? 'var(--studio-text-accent, #0369A1)'
-                        : 'var(--studio-text-primary, #0F172A)',
-                      fontWeight: isSelected ? 600 : 500,
-                    }}
-                  >
-                    {displayEmail}
-                  </span>
-
-                  {/* 账号等级 Badge */}
-                  {tier && tier !== 'FREE' && (
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
                     <span
-                      className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wider"
+                      className="truncate text-[13.5px] leading-tight transition-colors"
                       style={{
-                        backgroundColor:
-                          tier === 'ULTRA'
-                            ? 'color-mix(in srgb, #9333EA 14%, transparent)'
-                            : 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 14%, transparent)',
-                        color:
-                          tier === 'ULTRA'
-                            ? '#9333EA'
-                            : 'var(--md-sys-color-primary, #0284C7)',
-                        border: `1px solid color-mix(in srgb, ${tier === 'ULTRA' ? '#9333EA' : 'var(--md-sys-color-primary, #0284C7)'} 30%, transparent)`,
+                        color: isSelected
+                          ? 'var(--studio-text-accent, #0369A1)'
+                          : 'var(--studio-text-primary, #0F172A)',
+                        fontWeight: isSelected ? 600 : 500,
                       }}
                     >
-                      {tier}
+                      {displayEmail}
                     </span>
-                  )}
+                    {customNote && (
+                      <span
+                        className="truncate text-[12px] font-medium"
+                        style={{ color: 'var(--studio-text-secondary, #334155)' }}
+                      >
+                        ({customNote})
+                      </span>
+                    )}
+                  </div>
 
-                  {/* 用户自定义标签 */}
-                  {(account.tags || []).map((tag) => (
-                    <span
-                      key={tag}
-                      className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium"
-                      style={{
-                        backgroundColor:
-                          selectedTagFilter === tag
-                            ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 16%, transparent)'
-                            : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 70%, transparent)',
-                        color:
-                          selectedTagFilter === tag
-                            ? 'var(--md-sys-color-primary, #0284C7)'
-                            : 'var(--studio-text-secondary, #334155)',
-                        border: '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
-                      }}
-                    >
-                      {tag}
-                    </span>
-                  ))}
+                  <AccountWakeTierBadge account={account} snapshot={snapshot} isDark={isDark} />
                 </div>
 
                 {/* 配额状态药丸行：Gemini 5H + Claude 5H + Argon 周额度 */}
                 <div className="flex flex-wrap items-center gap-2 pl-[26px]">
-                  {/* Gemini 5H */}
-                  <QuotaStatusPill
-                    label="Gemini"
-                    countdown={familyFiveHourCountdown(snapshot, 'gemini', now)}
-                    activeColor="var(--studio-model-gemini, #0284C7)"
-                    inactiveText={t('accountsWakeWindowInactive')}
-                  />
-
-                  {/* Claude 5H (有权限账号展示) */}
-                  {isClaudeEligibleAccount(account, snapshot) && (
-                    <QuotaStatusPill
-                      label="Claude"
-                      countdown={familyFiveHourCountdown(snapshot, 'claude', now)}
-                      activeColor="var(--studio-model-claude, #6366F1)"
-                      inactiveText={t('accountsWakeWindowInactive')}
-                    />
-                  )}
-
-                  {/* Argon 周额度 (支持 Argon 账号展示) */}
-                  {argonInfo && (
-                    <QuotaStatusPill
-                      label="Argon"
-                      windowLabel={t('accountsWakePillArgonWeekly')}
-                      valueText={`${t('accountsWakePillArgonWeekly')}: ${argonInfo.displayText}`}
-                      activeColor="var(--studio-model-argon, #8B5CF6)"
-                      isActive={!argonInfo.isExhausted}
-                    />
-                  )}
+                  <AccountWakeQuotaPills account={account} snapshot={snapshot} now={now} />
                 </div>
               </div>
             );

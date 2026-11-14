@@ -18,6 +18,8 @@ import { notify } from '../../../stores/useNotificationStore';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioSegmentedControl } from '../StudioForm';
+import type { TierFilterOption, TierFilterValue } from '../TierFilterChips';
+import { resolveTierGroup, type TierGroup } from '../tierResolver';
 import { AccountWakeStepSelectView } from './AccountWakeStepSelectView';
 import { AccountWakeStepConfigureView } from './AccountWakeStepConfigureView';
 import { AccountWakeStepResultsView } from './AccountWakeStepResultsView';
@@ -25,7 +27,9 @@ import {
   AccountWakeProgress,
   AccountWakeStep,
   AccountWakeTarget,
+  AccountWakeTierBadge,
   EMPTY_WAKE_PROGRESS,
+  familyFiveHourCountdown,
 } from './AccountWakeComponents';
 import { mapBackendWakeProgress } from './accountWakeDefaults';
 import { isClaudeEligibleAccount, maskEmail } from '../types';
@@ -42,6 +46,7 @@ export interface AccountWakeDialogProps {
   accounts: AccountInfo[];
   quotas: Record<string, AccountQuotaSnapshot>;
   isPrivacyMode: boolean;
+  isDark?: boolean;
   initialSelectedAccountId?: string | null;
   onDismiss: () => void;
 }
@@ -82,6 +87,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
   accounts,
   quotas,
   isPrivacyMode,
+  isDark = false,
   initialSelectedAccountId,
   onDismiss,
 }) => {
@@ -108,6 +114,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
     initialSelectedAccountId ? new Set([initialSelectedAccountId]) : new Set()
   );
+  const [tierFilter, setTierFilter] = useState<TierFilterValue>('ALL');
   const [selectedTagFilter, setSelectedTagFilter] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -309,23 +316,83 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSingleMode, t]);
 
-  const allAvailableTags = useMemo(
-    () => Array.from(new Set(accounts.flatMap((a) => a.tags || []))).sort(),
-    [accounts]
-  );
+  const tierCounts = useMemo(() => {
+    const counts: Record<TierGroup, number> = {
+      ULTRA: 0,
+      PRO: 0,
+      FREE: 0,
+      UNAVAILABLE: 0,
+      UNKNOWN: 0,
+    };
+    for (const account of accounts) {
+      counts[resolveTierGroup(quotas[account.id], account.status)] += 1;
+    }
+    return counts;
+  }, [accounts, quotas]);
 
-  const filteredAccounts = useMemo(
-    () =>
-      accounts.filter((acc) => {
-        const matchTag =
-          selectedTagFilter == null || (acc.tags || []).includes(selectedTagFilter);
-        const email = (acc.profile?.email || '').toLowerCase();
-        const matchSearch =
-          searchQuery.trim() === '' || email.includes(searchQuery.trim().toLowerCase());
-        return matchTag && matchSearch;
-      }),
-    [accounts, selectedTagFilter, searchQuery]
-  );
+  const tierFilterOptions = useMemo<TierFilterOption[]>(() => {
+    const options: TierFilterOption[] = [
+      { value: 'ALL', label: t('accountsTierFilterAll'), count: accounts.length },
+    ];
+    const groups: Array<[TierGroup, string]> = [
+      ['ULTRA', t('accountsTierGroupUltra')],
+      ['PRO', t('accountsTierGroupPro')],
+      ['FREE', t('accountsTierGroupFree')],
+      ['UNAVAILABLE', t('accountsTierGroupUnavailable')],
+      ['UNKNOWN', t('accountsTierGroupUnknown')],
+    ];
+    for (const [group, label] of groups) {
+      if (tierCounts[group] > 0) {
+        options.push({ value: group, label, count: tierCounts[group] });
+      }
+    }
+    return options;
+  }, [t, accounts.length, tierCounts]);
+
+  useEffect(() => {
+    if (tierFilter !== 'ALL' && tierCounts[tierFilter] === 0) {
+      setTierFilter('ALL');
+    }
+  }, [tierFilter, tierCounts]);
+
+  const { allAvailableTags, tagCounts } = useMemo(() => {
+    const counts: Record<string, number> = {};
+    const set = new Set<string>();
+    accounts.forEach((acc) => {
+      (acc.tags || []).forEach((tag) => {
+        const trimmed = tag.trim();
+        if (trimmed) {
+          set.add(trimmed);
+          counts[trimmed] = (counts[trimmed] || 0) + 1;
+        }
+      });
+    });
+    return { allAvailableTags: Array.from(set).sort(), tagCounts: counts };
+  }, [accounts]);
+
+  useEffect(() => {
+    if (selectedTagFilter != null && !allAvailableTags.includes(selectedTagFilter)) {
+      setSelectedTagFilter(null);
+    }
+  }, [selectedTagFilter, allAvailableTags]);
+
+  const filteredAccounts = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return accounts.filter((acc) => {
+      const matchTier =
+        tierFilter === 'ALL' || resolveTierGroup(quotas[acc.id], acc.status) === tierFilter;
+      const matchTag =
+        selectedTagFilter == null || (acc.tags || []).includes(selectedTagFilter);
+      if (query === '') return matchTier && matchTag;
+      const email = (acc.profile?.email || '').toLowerCase();
+      const name = (acc.profile?.name || '').toLowerCase();
+      const note = (acc.custom_note || '').toLowerCase();
+      const tags = (acc.tags || []).join(' ').toLowerCase();
+      const matchSearch =
+        email.includes(query) || name.includes(query) || note.includes(query) || tags.includes(query);
+      return matchTier && matchTag && matchSearch;
+    });
+  }, [accounts, quotas, tierFilter, selectedTagFilter, searchQuery]);
 
   const selectedCount = isSingleMode ? 1 : accounts.filter((a) => selectedIds.has(a.id)).length;
   const filteredSelectedCount = filteredAccounts.filter((a) => selectedIds.has(a.id)).length;
@@ -373,16 +440,8 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
         inactiveIds.push(acc.id);
         return;
       }
-      const models = snapshot.models || [];
-      const isActive = (family: string) =>
-        models.some(
-          (m) =>
-            (m.family || '').toLowerCase() === family &&
-            m.window === '5h' &&
-            (m.resetTimeEpochSeconds ?? 0) > now
-        );
-      const geminiActive = isActive('gemini');
-      const claudeActive = isActive('claude');
+      const geminiActive = familyFiveHourCountdown(snapshot, 'gemini', now) != null;
+      const claudeActive = familyFiveHourCountdown(snapshot, 'claude', now) != null;
       const argonDisp = argonQuotaDisplay(snapshot);
       const argonActive = argonDisp?.weekly?.resetTimeEpochSeconds
         ? (argonDisp.weekly.resetTimeEpochSeconds ?? 0) > now
@@ -710,20 +769,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
                 )}
               </div>
 
-              {targetAccount.profile?.tier && (
-                <span
-                  className="shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider select-none"
-                  style={{
-                    backgroundColor:
-                      'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 65%, transparent)',
-                    borderColor:
-                      'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-                    color: 'var(--studio-text-secondary, #334155)',
-                  }}
-                >
-                  {targetAccount.profile.tier}
-                </span>
-              )}
+              <AccountWakeTierBadge account={targetAccount} snapshot={targetSnapshot} isDark={isDark} />
             </div>
           </div>
         ) : (
@@ -760,13 +806,19 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
           {currentStep === 'SELECT_ACCOUNTS' && (
             <AccountWakeStepSelectView
               filteredAccounts={filteredAccounts}
+              totalAccountCount={accounts.length}
               progress={progress}
               quotas={quotas}
               isPrivacyMode={isPrivacyMode}
+              isDark={isDark}
+              tierFilterOptions={tierFilterOptions}
+              tierFilter={tierFilter}
               allAvailableTags={allAvailableTags}
+              tagCounts={tagCounts}
               selectedTagFilter={selectedTagFilter}
               searchQuery={searchQuery}
               isAllFilteredSelected={isAllFilteredSelected}
+              onTierFilterChanged={setTierFilter}
               onTagFilterChanged={setSelectedTagFilter}
               onSearchQueryChanged={setSearchQuery}
               onSelectAll={handleSelectAll}
@@ -804,6 +856,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
               progress={progress}
               quotas={quotas}
               isPrivacyMode={isPrivacyMode}
+              isDark={isDark}
               expandedAccountIds={expandedAccountIds}
               wakePrompt={wakePrompt}
               wakeGemini={wakeGemini}
@@ -843,13 +896,13 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
                   color: 'var(--studio-text-secondary, #334155)',
                 }}
               >
-                <span className="flex items-center gap-1.5 text-[var(--studio-text-primary,#0F172A)]">
+                <span className="flex items-center gap-1.5 font-semibold text-[var(--studio-text-primary,#0F172A)]">
                   <Check size={14} className="text-[var(--md-sys-color-primary,#0284C7)]" />
-                  <strong>{selectedCount}</strong> 个账号已选
+                  {t('accountsWakeSelectedStats', { count: selectedCount })}
                 </span>
                 <span className="text-slate-300 dark:text-slate-600">·</span>
                 <span className="text-[var(--studio-text-muted,#64748B)]">
-                  并发 {effectiveConcurrency}
+                  {t('accountsWakeConcurrencyStats', { count: effectiveConcurrency })}
                 </span>
               </div>
             )}
