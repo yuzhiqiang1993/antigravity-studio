@@ -603,28 +603,37 @@ func TestComposerHUDFourTierTPSFallbackAndSessionDB(t *testing.T) {
 	}`
 	svc.pricingCatalog = store.NewPricingCatalogFromJSON([]byte(pricingJSON))
 
-	// 1. L1 TPS=0 同会话回溯：第 2 轮输出极短导致 tps=0.0 时，复用同会话上一轮正速率并标记 TpsFallbackUsed=true
+	// 1. L1 多轮整体均值兜底：第 3 轮缺失 TTFT/耗时/TPS 且存在限流失败记录时，只取有效成功轮次的会话均值（不被 429 短延迟拉低）
 	const convTPS = "conv-tps-backtrack-01"
 	db := svc.activityStore.DB()
 	for _, row := range []struct {
 		id     string
 		ts     int64
+		status int
+		dur    int64
+		ttft   int64
 		tps    float64
 		inTok  int
 		crTok  int
 		outTok int
 	}{
-		{"turn-a", 1000, 64.5, 1000, 200, 120},
-		{"turn-b", 2000, 0.0, 2200, 800, 5},
+		{"turn-a", 1000, 200, 1000, 200, 60.0, 1000, 200, 120},
+		{"turn-a2", 1500, 200, 3000, 400, 100.0, 1800, 400, 180},
+		{"turn-b", 2000, 200, 0, 0, 0.0, 2200, 800, 5},
+		{"turn-err", 2500, 429, 20, 0, 0.0, 2200, 800, 0},
 	} {
+		var ttftVal any = row.ttft
+		if row.ttft == 0 {
+			ttftVal = nil
+		}
 		if _, err := db.Exec(`
 			INSERT INTO activity_logs (
 				id, timestamp, method, path, status_code, duration_ms,
 				first_token_ms, tokens_per_second,
 				input_tokens, output_tokens, cache_read_tokens,
 				model_id, is_official_passthrough, session_id, is_subagent
-			) VALUES (?, ?, 'POST', '/v1/generateContent', 200, 400, 180, ?, ?, ?, ?, 'gemini-3-flash', 1, ?, 0)
-		`, row.id, row.ts, row.tps, row.inTok, row.outTok, row.crTok, convTPS); err != nil {
+			) VALUES (?, ?, 'POST', '/v1/generateContent', ?, ?, ?, ?, ?, ?, ?, 'gemini-3-flash', 1, ?, 0)
+		`, row.id, row.ts, row.status, row.dur, ttftVal, row.tps, row.inTok, row.outTok, row.crTok, convTPS); err != nil {
 			t.Fatalf("insert %s: %v", row.id, err)
 		}
 	}
@@ -636,9 +645,11 @@ func TestComposerHUDFourTierTPSFallbackAndSessionDB(t *testing.T) {
 	if err := json.Unmarshal([]byte(resJSON), &mTPS); err != nil {
 		t.Fatalf("unmarshal mTPS: %v", err)
 	}
-	if mTPS.Performance == nil || mTPS.Performance.LogID != "turn-b" || !mTPS.Performance.TpsFallbackUsed ||
-		mTPS.Performance.TokensPerSecond == nil || math.Abs(*mTPS.Performance.TokensPerSecond-64.5) > 0.01 {
-		t.Fatalf("expected TPS backtrack=64.5 from turn-a with TpsFallbackUsed=true, got %+v", mTPS.Performance)
+	if mTPS.Performance == nil || mTPS.Performance.LogID != "turn-b" ||
+		!mTPS.Performance.FirstTokenFallbackUsed || mTPS.Performance.FirstTokenMs == nil || *mTPS.Performance.FirstTokenMs != 300 ||
+		!mTPS.Performance.DurationFallbackUsed || mTPS.Performance.DurationMs == nil || *mTPS.Performance.DurationMs != 2000 ||
+		!mTPS.Performance.TpsFallbackUsed || mTPS.Performance.TokensPerSecond == nil || math.Abs(*mTPS.Performance.TokensPerSecond-80.0) > 0.01 {
+		t.Fatalf("expected session averages (ttft=300 dur=2000 tps=80.0) with all fallback flags=true, got %+v", mTPS.Performance)
 	}
 	if mTPS.Context == nil || mTPS.Context.UsedTokens != 3000 {
 		t.Fatalf("expected UsedTokens=3000 from turn-b, got %+v", mTPS.Context)
@@ -758,6 +769,22 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 		MessagesLen:     500,
 	})
 	reg.SetContextTokens(reqID, 4500)
+	// 首包到达前的思考阶段：当前步暂无 TTFT/耗时/速率，应回退展示当前会话整体均值并标记 fallback=true
+	preJSON, err := svcWithProxy.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convLive+`"}`)
+	if err != nil {
+		t.Fatalf("get_metrics pre-chunk: %v", err)
+	}
+	var mPre model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(preJSON), &mPre); err != nil {
+		t.Fatalf("unmarshal mPre: %v", err)
+	}
+	if mPre.Performance == nil ||
+		!mPre.Performance.FirstTokenFallbackUsed || mPre.Performance.FirstTokenMs == nil || *mPre.Performance.FirstTokenMs != 180 ||
+		!mPre.Performance.DurationFallbackUsed || mPre.Performance.DurationMs == nil || *mPre.Performance.DurationMs != 500 ||
+		!mPre.Performance.TpsFallbackUsed || mPre.Performance.TokensPerSecond == nil || math.Abs(*mPre.Performance.TokensPerSecond-50.0) > 0.01 {
+		t.Fatalf("expected session average fallback before first token chunk, got %+v", mPre.Performance)
+	}
+
 	reg.RecordChunk(reqID, 120, true, 240)
 	reg.RecordChunk(reqID, 120, false, 1200)
 
@@ -776,8 +803,9 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	}
 	if mLive.Performance == nil || mLive.Performance.Status != "streaming" || mLive.Performance.SourceLabel != "生成回复" ||
 		mLive.Performance.ActionLabel != "生成回复" ||
-		mLive.Performance.FirstTokenMs == nil || *mLive.Performance.FirstTokenMs != 240 ||
-		mLive.Performance.TokensPerSecond == nil || *mLive.Performance.TokensPerSecond <= 0 ||
+		mLive.Performance.FirstTokenFallbackUsed || mLive.Performance.FirstTokenMs == nil || *mLive.Performance.FirstTokenMs != 240 ||
+		mLive.Performance.TpsFallbackUsed || mLive.Performance.TokensPerSecond == nil || *mLive.Performance.TokensPerSecond <= 0 ||
+		!mLive.Performance.DurationFallbackUsed || mLive.Performance.DurationMs == nil || *mLive.Performance.DurationMs != 500 ||
 		mLive.Performance.SessionTotalTokens != 1340 || mLive.Performance.QuotaBadge != "5h 98.00%" ||
 		math.Abs(mLive.Performance.SessionCostUsd-0.0042) > 1e-6 {
 		t.Fatalf("unexpected live streaming perf: %+v", mLive.Performance)

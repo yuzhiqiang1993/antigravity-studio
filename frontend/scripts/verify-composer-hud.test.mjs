@@ -575,7 +575,39 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.match(topHud.textContent, /会话压缩/);
   assert.equal(topHud.querySelector('.agy-studio-hud-quota-pill')?.textContent, '5h 98%');
 
-  // 2b. Tool call action label + target tooltip (e.g. 查看文件 / composer_hud.js) & legacy fallback
+  // 2b. Streaming pre-first-token thinking step shows session averages with ~ prefix; tool calls show action labels
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'gateway',
+    source_label: '模型思考',
+    context: { used_tokens: 60000, limit_tokens: 200000, used_percent: 30 },
+    performance: {
+      input_tokens: 12000,
+      cache_read_tokens: 48000,
+      output_tokens: 800,
+      first_token_ms: 5200,
+      first_token_fallback_used: true,
+      duration_ms: 11500,
+      duration_fallback_used: true,
+      tokens_per_second: 185.4,
+      tps_fallback_used: true,
+      status: 'streaming',
+      action_kind: 'thinking',
+      action_label: '模型思考',
+      source_label: '模型思考',
+    },
+  });
+  env.flushRAF();
+  const avgKV = kvTextMap(topHud);
+  assert.equal(avgKV.get('TTFT'), '~5.20s');
+  assert.equal(avgKV.get('耗时'), '~11.50s');
+  assert.equal(avgKV.get('速率'), '~185 t/s');
+  const avgRows = rowTextMap(topHud);
+  assert.equal(avgRows.get('首字延迟 (TTFT)')?.val, '5.20 s (会话均值)');
+  assert.equal(avgRows.get('总耗时')?.val, '11.50 s (会话均值)');
+  assert.equal(avgRows.get('输出速率 (TPS)')?.val, '185.4 tok/s (会话均值)');
+
+  // Tool call action label + target tooltip (e.g. 查看文件 / composer_hud.js) & legacy fallback
   env.window.__studioOnMetricsUpdate({
     conversation_id: '11111111-1111-4111-8111-111111111111',
     source_kind: 'gateway',

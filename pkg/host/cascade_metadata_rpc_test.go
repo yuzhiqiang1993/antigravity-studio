@@ -119,16 +119,52 @@ func TestQueryCascadeGeneratorMetadataFromEndpoint(t *testing.T) {
 	if snap.LatestContextTokens != 5000 || snap.MaxContextTokens != 200000 {
 		t.Fatalf("unexpected context tokens=%d max=%d", snap.LatestContextTokens, snap.MaxContextTokens)
 	}
-	if snap.LatestFirstTokenMs == nil || *snap.LatestFirstTokenMs != 500 {
-		if snap.Turns[0].FirstTokenMs == nil || *snap.Turns[0].FirstTokenMs != 500 {
-			t.Fatalf("expected first turn TTFT 500ms, got %v", snap.Turns[0].FirstTokenMs)
-		}
+	if snap.LatestFirstTokenMs == nil || *snap.LatestFirstTokenMs != 500 || !snap.FirstTokenFallbackUsed {
+		t.Fatalf("expected TTFT session avg fallback=500ms with FirstTokenFallbackUsed=true, got ttft=%v fallback=%v", snap.LatestFirstTokenMs, snap.FirstTokenFallbackUsed)
+	}
+	if snap.LatestDurationMs == nil || *snap.LatestDurationMs != 2500 || !snap.DurationFallbackUsed {
+		t.Fatalf("expected Duration session avg fallback=2500ms with DurationFallbackUsed=true, got dur=%v fallback=%v", snap.LatestDurationMs, snap.DurationFallbackUsed)
 	}
 	if snap.LatestTPS == nil || math.Abs(*snap.LatestTPS-80.0) > 0.1 || !snap.TpsFallbackUsed {
 		t.Fatalf("expected TPS backtrack=80.0 with TpsFallbackUsed=true, got tps=%v fallback=%v", snap.LatestTPS, snap.TpsFallbackUsed)
 	}
 	if snap.Status != "rate_limited" || !strings.Contains(snap.ErrorHint, "429") {
 		t.Fatalf("expected rate_limited status with 429 hint, got status=%q hint=%q", snap.Status, snap.ErrorHint)
+	}
+
+	// 验证多轮均值兜底：两条有效步长求平均，最新步缺失时按整个会话均值回填
+	multi := buildCascadeGeneratorSnapshot("conv-rpc-avg", []rawCascadeGeneratorEntry{
+		{
+			ChatModel: &rawCascadeChatModel{
+				Model:             "gemini-4-hydrogen",
+				Usage:             &rawCascadeUsage{InputTokens: 1000, OutputTokens: 200},
+				TimeToFirstToken:  json.RawMessage(`"0.400s"`),
+				StreamingDuration: json.RawMessage(`"2.000s"`),
+			},
+		},
+		{
+			ChatModel: &rawCascadeChatModel{
+				Model:             "gemini-4-hydrogen",
+				Usage:             &rawCascadeUsage{InputTokens: 1200, OutputTokens: 300},
+				TimeToFirstToken:  json.RawMessage(`"0.800s"`),
+				StreamingDuration: json.RawMessage(`"2.000s"`),
+			},
+		},
+		{
+			ChatModel: &rawCascadeChatModel{
+				Model: "gemini-4-hydrogen",
+				Usage: &rawCascadeUsage{InputTokens: 1500, OutputTokens: 10},
+			},
+		},
+	})
+	if multi.LatestFirstTokenMs == nil || *multi.LatestFirstTokenMs != 600 || !multi.FirstTokenFallbackUsed {
+		t.Fatalf("expected multi-turn avg TTFT=600ms, got %v (fallback=%v)", multi.LatestFirstTokenMs, multi.FirstTokenFallbackUsed)
+	}
+	if multi.LatestDurationMs == nil || *multi.LatestDurationMs != 2600 || !multi.DurationFallbackUsed {
+		t.Fatalf("expected multi-turn avg Duration=2600ms, got %v (fallback=%v)", multi.LatestDurationMs, multi.DurationFallbackUsed)
+	}
+	if multi.LatestTPS == nil || math.Abs(*multi.LatestTPS-125.0) > 0.1 || !multi.TpsFallbackUsed {
+		t.Fatalf("expected multi-turn avg TPS=125.0, got %v (fallback=%v)", multi.LatestTPS, multi.TpsFallbackUsed)
 	}
 
 	if _, err := handler.QueryCascadeGeneratorMetadata(context.Background(), "", "../bad-id"); err == nil {

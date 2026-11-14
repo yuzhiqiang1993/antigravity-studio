@@ -108,11 +108,13 @@ type ComposerHUDContextMetrics struct {
 
 // ComposerHUDPerfMetrics 宿主 HUD 展示的生成性能与参考费用指标
 type ComposerHUDPerfMetrics struct {
-	FirstTokenMs       *int64   `json:"first_token_ms,omitempty"`
-	TokensPerSecond    *float64 `json:"tokens_per_second,omitempty"`
-	TpsFallbackUsed    bool     `json:"tps_fallback_used,omitempty"`
-	DurationMs         *int64   `json:"duration_ms,omitempty"`
-	InputTokens        *int     `json:"input_tokens,omitempty"`
+	FirstTokenMs           *int64   `json:"first_token_ms,omitempty"`
+	FirstTokenFallbackUsed bool     `json:"first_token_fallback_used,omitempty"`
+	TokensPerSecond        *float64 `json:"tokens_per_second,omitempty"`
+	TpsFallbackUsed        bool     `json:"tps_fallback_used,omitempty"`
+	DurationMs             *int64   `json:"duration_ms,omitempty"`
+	DurationFallbackUsed   bool     `json:"duration_fallback_used,omitempty"`
+	InputTokens            *int     `json:"input_tokens,omitempty"`
 	OutputTokens       *int     `json:"output_tokens,omitempty"`
 	CacheReadTokens    *int     `json:"cache_read_tokens,omitempty"`
 	CacheWriteTokens   *int     `json:"cache_write_tokens,omitempty"`
