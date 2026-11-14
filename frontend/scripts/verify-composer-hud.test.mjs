@@ -430,6 +430,26 @@ function rowTextMap(hud) {
   return map;
 }
 
+function matrixTextMap(hud) {
+  const map = new Map();
+  const walk = (node) => {
+    if (node.classList?.contains('agy-studio-hud-tm-row')) {
+      const label = node.children[0]?.textContent || '';
+      const turnNode = node.children[1];
+      const sessNode = node.children[2];
+      map.set(label, {
+        turnVal: turnNode?.children?.[0]?.textContent || '',
+        turnNote: turnNode?.children?.[1]?.classList?.contains('is-hidden') ? '' : (turnNode?.children?.[1]?.textContent || ''),
+        sessVal: sessNode?.children?.[0]?.textContent || '',
+        sessNote: sessNode?.children?.[1]?.classList?.contains('is-hidden') ? '' : (sessNode?.children?.[1]?.textContent || ''),
+      });
+    }
+    for (const ch of node.children || []) walk(ch);
+  };
+  walk(hud);
+  return map;
+}
+
 function statTextMap(hud) {
   const map = new Map();
   const walk = (node) => {
@@ -551,14 +571,13 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(initKV.get('TTFT'), '-');
   assert.equal(initKV.get('耗时'), '-');
   assert.equal(initKV.get('用量'), '-');
-  const initStats = statTextMap(topHud);
-  assert.equal(initStats.get('输入 Token'), '-');
-  assert.equal(initStats.get('输出 Token'), '-');
-  assert.equal(initStats.get('缓存命中'), '-');
-  const initRows = rowTextMap(topHud);
-  assert.equal(initRows.get('缓存明细')?.hidden, true);
-  assert.equal(initRows.get('思考输出')?.hidden, true);
-  assert.equal(initRows.get('会话总用量')?.val, '-');
+  const initMx = matrixTextMap(topHud);
+  assert.equal(initMx.get('输入')?.turnVal, '-');
+  assert.equal(initMx.get('输出')?.turnVal, '-');
+  assert.equal(initMx.get('缓存')?.turnVal, '-');
+  assert.equal(initMx.get('首字')?.turnVal, '-');
+  assert.equal(initMx.get('耗时')?.turnVal, '-');
+  assert.equal(topHud.querySelector('.agy-studio-hud-pop-foot')?.textContent, '总用量-');
 
   // Reject telemetry belonging to another conversation
   env.window.__studioOnMetricsUpdate({
@@ -569,7 +588,7 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
     performance: { input_tokens: 99999, output_tokens: 1200, session_total_tokens: 99999, status: 'ok' },
   });
   env.flushRAF();
-  assert.equal(statTextMap(topHud).get('输入 Token'), '-');
+  assert.equal(matrixTextMap(topHud).get('输入')?.turnVal, '-');
 
   // 2. Burst streaming updates coalesce through a single rAF frame & show precise action labels
   env.window.__studioOnMetricsUpdate({
@@ -642,15 +661,17 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(avgKV.get('TTFT'), '-');
   assert.equal(avgKV.get('耗时'), '0.00s');
   assert.equal(avgKV.get('速率'), '~185 t/s');
-  const avgRows = rowTextMap(topHud);
-  assert.equal(avgRows.get('首字延迟 (TTFT)')?.val, '-');
-  assert.equal(avgRows.get('总耗时')?.val, '0.00 s');
-  assert.equal(avgRows.get('输出速率 (TPS)')?.val, '185.4 tok/s (会话均值)');
+  const avgMx = matrixTextMap(topHud);
+  assert.equal(avgMx.get('首字')?.turnVal, '-');
+  assert.equal(avgMx.get('耗时')?.turnVal, '0.00 s');
+  assert.equal(avgMx.get('速率')?.turnVal, '-');
+  assert.equal(avgMx.get('速率')?.turnNote, '');
+  assert.equal(avgMx.get('速率')?.sessVal, '185.4 t/s');
 
   // Live duration stopwatch ticks upward from 0.00s smoothly and displays real TTFT once first token arrives
   env.advanceTime(1250);
   assert.equal(kvTextMap(topHud).get('耗时'), '1.25s');
-  assert.equal(rowTextMap(topHud).get('总耗时')?.val, '1.25 s');
+  assert.equal(matrixTextMap(topHud).get('耗时')?.turnVal, '1.25 s');
   env.window.__studioOnMetricsUpdate({
     conversation_id: '11111111-1111-4111-8111-111111111111',
     source_kind: 'gateway',
@@ -720,8 +741,13 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   env.flushRAF();
   assert.equal(kvTextMap(topHud).get('TTFT'), '~5.20s');
   assert.equal(kvTextMap(topHud).get('耗时'), '~11.50s');
-  assert.equal(rowTextMap(topHud).get('首字延迟 (TTFT)')?.val, '5.20 s (会话均值)');
-  assert.equal(rowTextMap(topHud).get('总耗时')?.val, '11.50 s (会话均值)');
+  const fbMx = matrixTextMap(topHud);
+  assert.equal(fbMx.get('首字')?.turnVal, '-');
+  assert.equal(fbMx.get('首字')?.turnNote, '');
+  assert.equal(fbMx.get('首字')?.sessVal, '5.20 s');
+  assert.equal(fbMx.get('耗时')?.turnVal, '-');
+  assert.equal(fbMx.get('耗时')?.turnNote, '');
+  assert.equal(fbMx.get('耗时')?.sessVal, '11.50 s');
 
   env.window.__studioOnMetricsUpdate({
     conversation_id: '11111111-1111-4111-8111-111111111111',
@@ -797,19 +823,16 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(doneCtxStats.get('窗口上限'), '200K');
   assert.equal(doneCtxStats.get('可用余量'), '64K');
 
-  const donePerfStats = statTextMap(topHud);
-  assert.equal(donePerfStats.get('输入 Token'), '136K');
-  assert.equal(donePerfStats.get('输出 Token'), '2.5K');
-  assert.equal(donePerfStats.get('缓存命中'), '66%');
-
-  const doneRows = rowTextMap(topHud);
-  assert.equal(doneRows.get('首字延迟 (TTFT)')?.val, '13.98 s');
-  assert.equal(doneRows.get('总耗时')?.val, '21.50 s');
-  assert.equal(doneRows.get('缓存明细')?.hidden, false);
-  assert.equal(doneRows.get('缓存明细')?.val, '读 90K · 写 10K');
-  assert.equal(doneRows.get('思考输出')?.hidden, false);
-  assert.equal(doneRows.get('思考输出')?.val, '900');
-  assert.equal(doneRows.get('会话总用量')?.val, '328K');
+  const doneMx = matrixTextMap(topHud);
+  assert.equal(doneMx.get('输入')?.turnVal, '136K');
+  assert.equal(doneMx.get('输入')?.turnNote, '未缓存 36K');
+  assert.equal(doneMx.get('输出')?.turnVal, '2.5K');
+  assert.equal(doneMx.get('输出')?.turnNote, '思考 900');
+  assert.equal(doneMx.get('缓存')?.turnVal, '66% · 读 90K');
+  assert.equal(doneMx.get('缓存')?.turnNote, '写入 10K');
+  assert.equal(doneMx.get('首字')?.turnVal, '13.98 s');
+  assert.equal(doneMx.get('耗时')?.turnVal, '21.50 s');
+  assert.equal(topHud.querySelector('.agy-studio-hud-pop-foot-val')?.textContent, '328K');
 
   // Interactive fold via top fold button -> collapsed state + summary popover + persistence
   topFoldBtn.click();
@@ -854,14 +877,12 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(degKV.get('缓存'), '-');
   assert.equal(degKV.get('TTFT'), '-');
   assert.equal(degKV.get('耗时'), '-');
-  const degStats = statTextMap(topHud);
-  assert.equal(degStats.get('输出 Token'), '-');
-  assert.equal(degStats.get('缓存命中'), '-');
-  const degRows = rowTextMap(topHud);
-  assert.equal(degRows.get('首字延迟 (TTFT)')?.val, '-');
-  assert.equal(degRows.get('总耗时')?.val, '-');
-  assert.equal(degRows.get('缓存明细')?.hidden, true);
-  assert.equal(degRows.get('思考输出')?.hidden, true);
+  const degMx = matrixTextMap(topHud);
+  assert.equal(degMx.get('输入')?.turnVal, '4K');
+  assert.equal(degMx.get('输出')?.turnVal, '-');
+  assert.equal(degMx.get('缓存')?.turnVal, '-');
+  assert.equal(degMx.get('首字')?.turnVal, '-');
+  assert.equal(degMx.get('耗时')?.turnVal, '-');
   const quotaPill = topHud.querySelector('.agy-studio-hud-quota-pill');
   assert.equal(quotaPill?.classList?.contains('is-hidden'), true);
 
@@ -944,10 +965,10 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
     JSON.stringify({
       conversation_id: '11111111-1111-4111-8111-111111111111',
       source_kind: 'rpc',
-      source_label: '宿主 RPC',
+      source_label: '实时同步',
       updated_at: 3000,
       context: { used_tokens: 10000, limit_tokens: 200000, used_percent: 5 },
-      performance: { input_tokens: 10000, output_tokens: 100, status: 'ok', source_label: '宿主 RPC' },
+      performance: { input_tokens: 10000, output_tokens: 100, status: 'ok', source_label: '实时同步' },
     })
   );
   await Promise.resolve();
@@ -985,10 +1006,10 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
   env.window.__studioOnMetricsUpdate({
     conversation_id: '11111111-1111-4111-8111-111111111111',
     source_kind: 'rpc',
-    source_label: '宿主 RPC',
+    source_label: '实时同步',
     updated_at: 6000,
     context: { used_tokens: 20000, limit_tokens: 200000, used_percent: 10 },
-    performance: { input_tokens: 20000, output_tokens: 300, status: 'ok', source_label: '宿主 RPC' },
+    performance: { input_tokens: 20000, output_tokens: 300, status: 'ok', source_label: '实时同步' },
     routing: {
       strategy: 'DIRECT_BYPASS',
       strategy_label: '未经网关',
@@ -1004,7 +1025,7 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
   assert.equal(topHud.querySelector('.agy-studio-hud-model-chip')?.classList.contains('is-hidden'), false);
   assert.equal(topHud.querySelector('.agy-studio-hud-model-chip')?.textContent, 'gemini-4-hydrogen');
   assert.doesNotMatch(topHud.textContent, /已就绪|未经网关|未经过 Studio 代理网关/);
-  assert.equal(topHud.querySelector('.agy-studio-hud-pop-badge')?.textContent, '宿主 RPC');
+  assert.equal(topHud.querySelector('.agy-studio-hud-pop-badge')?.textContent, '实时同步');
 
   env.window.__studioOnMetricsUpdate({
     conversation_id: '11111111-1111-4111-8111-111111111111',
@@ -1163,6 +1184,89 @@ test('composer_hud shows active subagents, hides finished-only history pills, an
   env.flushRAF();
   assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '2 代理并行');
   assert.match(subPill?.textContent || '', /cdp-engine, frontend-ui/);
+
+  env.window.__studioHudUnmount();
+});
+
+test('composer_hud opens perf popover when hovering metrics row and displays session steps and average latencies', async () => {
+  const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
+  const topHud = env.topHud();
+  const perfPop = topHud.querySelector('.agy-studio-hud-perf-pop');
+  const metricsRow = topHud.querySelector('.agy-studio-hud-metrics-row');
+  const topTrigger = topHud.querySelector('.agy-studio-hud-top-trigger');
+  const subPill = topHud.querySelector('.agy-studio-hud-subagent-trigger');
+  assert.ok(perfPop && metricsRow && topTrigger && subPill);
+
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'gateway',
+    source_label: '生成回复',
+    context: { used_tokens: 80000, limit_tokens: 200000, used_percent: 40, steps_count: 14 },
+    performance: {
+      input_tokens: 80000,
+      cache_read_tokens: 60000,
+      output_tokens: 520,
+      first_token_ms: 1450,
+      duration_ms: 3200,
+      started_at_ms: 1700000005000,
+      tokens_per_second: 195.2,
+      session_steps_count: 14,
+      session_request_count: 29,
+      session_avg_first_token_ms: 6820,
+      session_avg_duration_ms: 12450,
+      session_avg_tokens_per_second: 245.6,
+      session_input_tokens: 250000,
+      session_cache_read_tokens: 200000,
+      session_cache_write_tokens: 10000,
+      session_output_tokens: 52000,
+      session_reasoning_tokens: 12000,
+      session_total_tokens: 512000,
+      estimated_cost_usd: 0.012,
+      session_cost_usd: 0.34,
+      status: 'streaming',
+      action_kind: 'responding',
+      action_label: '生成回复',
+      source_label: '生成回复',
+    },
+    subagents: {
+      total_count: 1,
+      active_count: 1,
+      done_count: 0,
+      items: [{ id: 's-1', role: 'verifier', status: 'streaming', action_label: '执行命令' }],
+    },
+  });
+  env.flushRAF();
+
+  const mx = matrixTextMap(topHud);
+  assert.equal(mx.get('输入')?.turnVal, '140K');
+  assert.equal(mx.get('输入')?.sessVal, '460K');
+  assert.equal(mx.get('输入')?.sessNote, '未缓存 250K');
+  assert.equal(mx.get('缓存')?.sessVal, '43% · 读 200K');
+  assert.equal(mx.get('缓存')?.sessNote, '写入 10K');
+  assert.equal(mx.get('输出')?.sessVal, '52K');
+  assert.equal(mx.get('输出')?.sessNote, '思考 12K');
+  assert.equal(mx.get('首字')?.sessVal, '6.82 s');
+  assert.equal(mx.get('耗时')?.sessVal, '12.45 s');
+  assert.equal(mx.get('速率')?.sessVal, '245.6 t/s');
+  assert.equal(mx.get('费用')?.sessVal, '$0.34');
+  assert.equal(topHud.querySelector('.agy-studio-hud-metrics-tail')?.textContent, '14 轮对话 · 29 次模型调用');
+  assert.match(topHud.querySelector('.agy-studio-hud-pop-foot')?.textContent || '', /总用量.*512K/);
+
+  // 鼠标移入第二行红框指标区可触发弹出详情浮窗，移入弹窗本体时不关闭
+  assert.equal(perfPop.classList.contains('is-open'), false);
+  metricsRow.dispatchEvent({ type: 'mouseenter' });
+  assert.equal(perfPop.classList.contains('is-open'), true);
+  metricsRow.dispatchEvent({ type: 'mouseleave', relatedTarget: perfPop });
+  assert.equal(perfPop.classList.contains('is-open'), true);
+  perfPop.dispatchEvent({ type: 'mouseleave', relatedTarget: null });
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  assert.equal(perfPop.classList.contains('is-open'), false);
+
+  // 鼠标移入顶部主触发条也可打开；切入子代理触发条时立即关闭以防弹窗重叠
+  topTrigger.dispatchEvent({ type: 'mouseenter' });
+  assert.equal(perfPop.classList.contains('is-open'), true);
+  subPill.dispatchEvent({ type: 'mouseenter' });
+  assert.equal(perfPop.classList.contains('is-open'), false);
 
   env.window.__studioHudUnmount();
 });
