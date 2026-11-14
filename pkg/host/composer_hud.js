@@ -1627,6 +1627,61 @@
     }
   }
 
+  var SOURCE_ORIGIN_LABELS = {
+    "网关实时": true,
+    "宿主 RPC": true,
+    "物理库": true,
+    "本地估算": true,
+    "生成中": true
+  };
+
+  var TOP_ALERT_LABELS = {
+    rate_limited: "限流 (429)",
+    error: "最近异常",
+    retrying: "重试中"
+  };
+
+  function resolveTopStatusDisplay(opts) {
+    var status = opts.status || "";
+    var srcLabel = opts.srcLabel || "";
+    if (!opts.hasPerf) {
+      if (!opts.hasCtx || opts.rootSrcKind === "empty") {
+        var emptyLabel = srcLabel || "新会话";
+        return { topText: emptyLabel, popBadge: emptyLabel, title: "", routeFallback: emptyLabel };
+      }
+      return {
+        topText: "已就绪",
+        popBadge: srcLabel || "已就绪",
+        title: srcLabel ? ("已就绪 · 来源 " + srcLabel) : "已就绪",
+        routeFallback: srcLabel || "已就绪"
+      };
+    }
+    if (status === "streaming") {
+      var liveLabel = opts.actionLabel || (srcLabel && !SOURCE_ORIGIN_LABELS[srcLabel] ? srcLabel : "生成回复");
+      return {
+        topText: liveLabel,
+        popBadge: liveLabel,
+        title: opts.errHint || (opts.actionTarget ? liveLabel + " · " + opts.actionTarget : liveLabel + "（进行中）"),
+        routeFallback: liveLabel
+      };
+    }
+    if (TOP_ALERT_LABELS[status]) {
+      var alertLabel = TOP_ALERT_LABELS[status];
+      return {
+        topText: alertLabel,
+        popBadge: alertLabel,
+        title: opts.errHint || alertLabel,
+        routeFallback: alertLabel
+      };
+    }
+    return {
+      topText: "已就绪",
+      popBadge: srcLabel || "已就绪",
+      title: opts.errHint || (srcLabel ? ("已就绪 · 来源 " + srcLabel) : "已就绪"),
+      routeFallback: srcLabel || "已就绪"
+    };
+  }
+
   function renderMetrics(data) {
     if (!state.els || !data) {
       return;
@@ -1876,15 +1931,20 @@
       setClassFlag(e.hud, "is-empty", !hasCtx);
       setClassFlag(e.top, "is-streaming", false);
       setClassFlag(e.top, "is-empty", !hasCtx);
-      var emptyLabel = rootSrcLabel || "新会话";
-      setTextIfChanged(e.topSourceText, emptyLabel);
+      var emptyStatus = resolveTopStatusDisplay({
+        hasPerf: false,
+        hasCtx: hasCtx,
+        rootSrcKind: rootSrcKind,
+        srcLabel: rootSrcLabel
+      });
+      setTextIfChanged(e.topSourceText, emptyStatus.topText);
       applyAlertStyle(e.topSourceChip, "");
       applyAlertStyle(e.foldBtn, "");
-      e.topSourceChip.title = "";
-      setTextIfChanged(e.perfScopeBadge, emptyLabel);
+      e.topSourceChip.title = emptyStatus.title;
+      setTextIfChanged(e.perfScopeBadge, emptyStatus.popBadge);
       applyAlertStyle(e.perfScopeBadge, "");
       e.perfScopeBadge.title = "";
-      renderRoutingTelemetry(e, data, null, ctxData, rootSrcKind, emptyLabel, "");
+      renderRoutingTelemetry(e, data, null, ctxData, rootSrcKind, emptyStatus.routeFallback, "");
 
       setKVItem(e.inKV, "-", "", true);
       setKVItem(e.outKV, "-", "", true);
@@ -1950,29 +2010,22 @@
     setClassFlag(e.top, "is-streaming", isStreaming);
     setClassFlag(e.top, "is-empty", false);
 
-    var badgeText = perfSrcLabel;
-    if (perfStatus === "streaming") {
-      if (perfActionLabel) {
-        badgeText = perfActionLabel;
-      } else if (perfSrcLabel && perfSrcLabel !== "网关实时" && perfSrcLabel !== "宿主 RPC" && perfSrcLabel !== "生成中") {
-        badgeText = perfSrcLabel;
-      } else {
-        badgeText = "生成回复";
-      }
-    } else if (perfStatus === "rate_limited") {
-      badgeText = "限流 (429)";
-    } else if (perfStatus === "error") {
-      badgeText = "最近异常";
-    } else if (perfStatus === "retrying") {
-      badgeText = "重试中";
-    }
-    var badgeTitle = errHint || (isStreaming ? (perfActionTarget ? badgeText + " · " + perfActionTarget : badgeText + "（网关实时）") : perfSrcLabel) || "";
-    setTextIfChanged(e.topSourceText, badgeText);
-    e.topSourceChip.title = badgeTitle;
+    var liveStatus = resolveTopStatusDisplay({
+      hasPerf: true,
+      hasCtx: hasCtx,
+      rootSrcKind: rootSrcKind,
+      status: perfStatus,
+      srcLabel: perfSrcLabel,
+      actionLabel: perfActionLabel,
+      actionTarget: perfActionTarget,
+      errHint: errHint
+    });
+    setTextIfChanged(e.topSourceText, liveStatus.topText);
+    e.topSourceChip.title = liveStatus.title;
     applyAlertStyle(e.topSourceChip, perfStatus);
     applyAlertStyle(e.foldBtn, perfStatus);
-    setTextIfChanged(e.perfScopeBadge, badgeText);
-    e.perfScopeBadge.title = errHint || (isStreaming && perfActionTarget ? badgeText + " · " + perfActionTarget : "");
+    setTextIfChanged(e.perfScopeBadge, liveStatus.popBadge);
+    e.perfScopeBadge.title = errHint || (isStreaming && perfActionTarget ? liveStatus.topText + " · " + perfActionTarget : "");
     applyAlertStyle(e.perfScopeBadge, perfStatus);
 
     var promptTotal = inTok + cacheRead + cacheWrite;

@@ -647,6 +647,8 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(hud.classList.contains('is-streaming'), false);
   assert.equal(topHud.classList.contains('is-streaming'), false);
   assert.equal(env.marquee(), null);
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '已就绪');
+  assert.equal(topHud.querySelector('.agy-studio-hud-pop-badge')?.textContent, '网关实时');
   assert.equal(hud.querySelector('.agy-studio-hud-pct')?.textContent, '68%');
   assert.equal(hud.querySelector('.agy-studio-hud-cap')?.textContent, '136K/200K');
   assert.doesNotMatch(topHud.textContent, /13976 ms/);
@@ -822,7 +824,8 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
   env.flushRAF();
 
   // Must keep pushed gateway & routing telemetry instead of regressive stale pull
-  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '网关实时');
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '已就绪');
+  assert.equal(topHud.querySelector('.agy-studio-hud-pop-badge')?.textContent, '网关实时');
   const strategyTag = topHud.querySelector('.agy-studio-hud-strategy-tag');
   assert.equal(strategyTag?.textContent, '故障转移');
   assert.equal(strategyTag?.classList.contains('is-relay'), true);
@@ -845,6 +848,32 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
   const foldBtn = hud.querySelector('.agy-studio-hud-fold-btn');
   foldBtn.click();
   assert.match(foldBtn.textContent, /故障转移 · backup@example\.com · gemini-3-pro-preview-05/);
+
+  // Inactive RPC & local transcript snapshots show "已就绪" externally while preserving data source in popover badge
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'rpc',
+    source_label: '宿主 RPC',
+    updated_at: 6000,
+    context: { used_tokens: 20000, limit_tokens: 200000, used_percent: 10 },
+    performance: { input_tokens: 20000, output_tokens: 300, status: 'ok', source_label: '宿主 RPC' },
+    routing: { strategy: 'DIRECT_BYPASS', strategy_label: '未经网关', display_model: 'gemini-4-hydrogen' },
+  });
+  env.flushRAF();
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '已就绪');
+  assert.equal(topHud.querySelector('.agy-studio-hud-pop-badge')?.textContent, '宿主 RPC');
+
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'transcript',
+    source_label: '本地估算',
+    updated_at: 7000,
+    context: { used_tokens: 15000, limit_tokens: 200000, used_percent: 7.5 },
+    performance: null,
+  });
+  env.flushRAF();
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '已就绪');
+  assert.equal(topHud.querySelector('.agy-studio-hud-pop-badge')?.textContent, '本地估算');
 
   env.window.__studioHudUnmount();
 });
