@@ -171,7 +171,26 @@ func (s *StudioService) GetPromptOptimizeModelOptions() []model.TitleModelOption
 	if s == nil {
 		return []model.TitleModelOption{}
 	}
-	official := append([]model.TitleModelOption(nil), s.GetAiTitleModelOptions()...)
+	disabledInQuotas := map[string]bool{}
+	if s.accountStore != nil {
+		for _, snap := range s.accountStore.GetQuotas() {
+			for _, q := range snap.Models {
+				if q.Disabled && strings.TrimSpace(q.ID) != "" {
+					disabledInQuotas[strings.ToLower(strings.TrimSpace(q.ID))] = true
+				}
+			}
+		}
+	}
+
+	rawOfficial := s.GetAiTitleModelOptions()
+	official := make([]model.TitleModelOption, 0, len(rawOfficial))
+	for _, opt := range rawOfficial {
+		id := strings.TrimSpace(opt.ID)
+		if id == "" || session.IsExcludedOptimizeModel(id) || disabledInQuotas[strings.ToLower(id)] {
+			continue
+		}
+		official = append(official, opt)
+	}
 	sort.SliceStable(official, func(i, j int) bool {
 		si := session.ScoreOptimizeModelCandidate(official[i].ID)
 		sj := session.ScoreOptimizeModelCandidate(official[j].ID)
@@ -329,6 +348,16 @@ func (s *StudioService) optimizePromptWithEndpoint(
 		return nil, errors.New("会话 ID 格式非法")
 	}
 
+	var clientFactory func(*model.AccountInfo) *http.Client
+	if s.clientRegistry != nil {
+		clientFactory = func(acc *model.AccountInfo) *http.Client {
+			if acc != nil {
+				return s.clientRegistry.GetAPIClient(acc)
+			}
+			return s.clientRegistry.GlobalAPIClient()
+		}
+	}
+
 	out, err := session.OptimizePrompt(opCtx, session.PromptOptimizeRequest{
 		Text:              rawText,
 		Style:             style,
@@ -339,11 +368,13 @@ func (s *StudioService) optimizePromptWithEndpoint(
 		CandidateModels:   candidates,
 		Quotas:            quotas,
 		HTTPClient:        httpClient,
+		ClientForAccount:  clientFactory,
 		OfficialEndpoint:  strings.TrimSpace(officialEndpoint),
 		LocalProxyBaseURL: localProxy,
 		ForceLocalProxy:   forceLocalProxy,
 	})
 	if err != nil {
+		log.Printf("[ComposerHUD] 提示词优化失败 (preferred=%q): %v", preferredModel, err)
 		return nil, err
 	}
 	return out.ToModel(), nil
@@ -386,9 +417,14 @@ func (s *StudioService) prepareOptimizeAccountAndCandidates(
 			addIdx(i)
 		}
 
+		// 最多为前 4 个可用非异常账号预热续签 Token，确保在主号额度耗尽/429 时具备无缝故障转移能力。
+		refreshedCount := 0
 		for _, idx := range orderedIdx {
 			acc := accounts[idx]
 			if acc.Status == model.AccountStatusError || acc.Tokens.ExpiryTimestamp < 0 {
+				continue
+			}
+			if snap, ok := quotas[acc.ID]; ok && (snap.IsForbidden || snap.IsError) {
 				continue
 			}
 			access := strings.TrimSpace(acc.Tokens.AccessToken)
@@ -401,11 +437,15 @@ func (s *StudioService) prepareOptimizeAccountAndCandidates(
 				continue
 			}
 			if (!hasAccess || store.IsOAuthTokenExpired(acc.Tokens)) && hasRefresh {
+				if refreshedCount >= 4 {
+					continue
+				}
 				expected := acc.Tokens
 				newToken, expiresAt, err := auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, expected.RefreshToken, &acc, s.clientRegistry)
 				if err != nil || strings.TrimSpace(newToken) == "" {
 					continue
 				}
+				refreshedCount++
 				refreshed := model.OAuthTokens{
 					AccessToken:     newToken,
 					ExpiryTimestamp: expiresAt,
@@ -423,19 +463,21 @@ func (s *StudioService) prepareOptimizeAccountAndCandidates(
 				}
 				accounts[idx] = acc
 			}
-			if strings.TrimSpace(acc.Tokens.AccessToken) != "" && !store.IsOAuthTokenExpired(acc.Tokens) {
+			if strings.TrimSpace(acc.Tokens.AccessToken) != "" && !store.IsOAuthTokenExpired(acc.Tokens) && primary == nil {
 				copyAcc := acc
 				primary = &copyAcc
-				break
 			}
 		}
 	}
 
-	candidates := make([]string, 0, 8)
-	seenModel := make(map[string]struct{}, 8)
-	appendCandidate := func(id string) {
+	candidates := make([]string, 0, 10)
+	seenModel := make(map[string]struct{}, 10)
+	appendCandidate := func(id string, allowUserPreferred bool) {
 		id = strings.TrimSpace(id)
 		if id == "" {
+			return
+		}
+		if !allowUserPreferred && session.IsExcludedOptimizeModel(id) {
 			return
 		}
 		if _, dup := seenModel[id]; dup {
@@ -445,16 +487,16 @@ func (s *StudioService) prepareOptimizeAccountAndCandidates(
 		candidates = append(candidates, id)
 	}
 
-	appendCandidate(preferredModel)
-	for _, opt := range s.GetAiTitleModelOptions() {
-		appendCandidate(opt.ID)
+	appendCandidate(preferredModel, true)
+	for _, opt := range s.GetPromptOptimizeModelOptions() {
+		appendCandidate(opt.ID, false)
 	}
 	for _, id := range s.resolveOfficialTitleModelCandidates(preferredModel) {
-		appendCandidate(id)
+		appendCandidate(id, id == preferredModel)
 	}
 	if preferredModel == "" && len(candidates) == 0 {
 		if resolved := s.resolvePreferredAdviceModelID(""); resolved != "" {
-			appendCandidate(resolved)
+			appendCandidate(resolved, false)
 		}
 	}
 	return primary, accounts, quotas, candidates

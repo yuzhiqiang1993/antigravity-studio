@@ -12,9 +12,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 const (
@@ -25,25 +27,31 @@ const (
 	// PromptOptimizeStyleCoding 代码工程导向风格。
 	PromptOptimizeStyleCoding = model.PromptOptimizeStyleCoding
 
-	cloudCodeDefaultBaseURL        = "https://daily-cloudcode-pa.googleapis.com"
-	cloudCodeGenerateContentSuffix = "/v1internal:generateContent"
-	promptOptimizeMaxOutputTokens  = 4096
-	promptOptimizeMaxCandidates    = 4
-	promptOptimizeDefaultTimeout   = 20 * time.Second
+	cloudCodeDefaultBaseURL       = "https://daily-cloudcode-pa.googleapis.com"
+	cloudCodeStreamGenerateSuffix = "/v1internal:streamGenerateContent?alt=sse"
+	cloudCodeDefaultProjectID     = "cloudaicompanion-enterprise"
+	promptOptimizeMaxOutputTokens = 4096
+	promptOptimizeMaxCandidates   = 8
+	promptOptimizeDefaultTimeout  = 20 * time.Second
+)
+
+var (
+	optimizeProjectIDCache sync.Map
 )
 
 // PromptOptimizeRequest 提示词增强优化入参。
 type PromptOptimizeRequest struct {
-	Text              string                         `json:"text"`
-	Style             string                         `json:"style,omitempty"`
-	ModelID           string                         `json:"model_id,omitempty"`
-	ConversationID    string                         `json:"conversation_id,omitempty"`
-	Language          string                         `json:"language,omitempty"`
-	Account           *model.AccountInfo             `json:"-"`
-	Accounts          []model.AccountInfo            `json:"-"`
+	Text              string                                `json:"text"`
+	Style             string                                `json:"style,omitempty"`
+	ModelID           string                                `json:"model_id,omitempty"`
+	ConversationID    string                                `json:"conversation_id,omitempty"`
+	Language          string                                `json:"language,omitempty"`
+	Account           *model.AccountInfo                    `json:"-"`
+	Accounts          []model.AccountInfo                   `json:"-"`
 	CandidateModels   []string                              `json:"-"`
 	Quotas            map[string]model.AccountQuotaSnapshot `json:"-"`
 	HTTPClient        *http.Client                          `json:"-"`
+	ClientForAccount  func(*model.AccountInfo) *http.Client `json:"-"`
 	OfficialEndpoint  string                                `json:"-"`
 	LocalProxyBaseURL string                                `json:"-"`
 	ForceLocalProxy   bool                                  `json:"-"`
@@ -102,22 +110,28 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 	preferred := strings.TrimSpace(req.ModelID)
 	localProxy := strings.TrimRight(strings.TrimSpace(req.LocalProxyBaseURL), "/")
 
-	// 显式指定 BYOK 或非 Gemini 模型且提供本地代理地址时，复用 OpenAI 兼容接口走本地路由
-	if preferred != "" && (req.ForceLocalProxy || !isGeminiOptimizeModel(preferred)) && localProxy != "" && strings.TrimSpace(req.OfficialEndpoint) == "" {
-		optimized, err := callChatCompletionsOptimize(ctx, localProxy, preferred, systemPrompt, userPayload, client)
-		if err != nil {
-			return nil, err
+	// 显式指定 BYOK 或非 Gemini 模型时走本地代理 OpenAI 兼容接口
+	if preferred != "" && (req.ForceLocalProxy || !isGeminiOptimizeModel(preferred)) && strings.TrimSpace(req.OfficialEndpoint) == "" {
+		if localProxy == "" {
+			if req.ForceLocalProxy {
+				return nil, fmt.Errorf("本地代理网关未运行，无法调用 BYOK 模型 %s", preferred)
+			}
+		} else {
+			optimized, err := callChatCompletionsOptimize(ctx, localProxy, preferred, systemPrompt, userPayload, client)
+			if err != nil {
+				return nil, err
+			}
+			return &PromptOptimizeResult{
+				OptimizedText: optimized,
+				Style:         style,
+				ModelID:       preferred,
+				DurationMs:    time.Since(start).Milliseconds(),
+			}, nil
 		}
-		return &PromptOptimizeResult{
-			OptimizedText: optimized,
-			Style:         style,
-			ModelID:       preferred,
-			DurationMs:    time.Since(start).Milliseconds(),
-		}, nil
 	}
 
-	account := selectUsableOptimizeAccount(req.Account, req.Accounts)
-	if account == nil {
+	usableAccounts := selectUsableOptimizeAccounts(req.Account, req.Accounts, req.Quotas)
+	if len(usableAccounts) == 0 {
 		// 若无官方账号但存在本地代理与指定模型，允许通过本地代理兜底
 		if localProxy != "" && preferred != "" {
 			optimized, err := callChatCompletionsOptimize(ctx, localProxy, preferred, systemPrompt, userPayload, client)
@@ -136,57 +150,151 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 
 	endpoint := strings.TrimSpace(req.OfficialEndpoint)
 	if endpoint == "" {
-		endpoint = cloudCodeDefaultBaseURL + cloudCodeGenerateContentSuffix
+		endpoint = cloudCodeDefaultBaseURL + cloudCodeStreamGenerateSuffix
 	}
 	baseURL := resolveCloudCodeBaseURL(endpoint)
 
-	candidates := SelectPromptOptimizeModels(preferred, req.CandidateModels, req.Quotas, account.ID)
-	projectID := ""
-	if len(candidates) == 0 {
-		discoveredProject, discoveredModels, err := discoverAccountOptimizeModels(ctx, account, baseURL, client)
-		if err == nil {
-			projectID = discoveredProject
-			candidates = discoveredModels
-		} else if preferred == "" {
-			return nil, fmt.Errorf("自动挑选可用模型失败: %w", err)
+	resolveAccountClient := func(acc *model.AccountInfo) *http.Client {
+		if req.ClientForAccount != nil && acc != nil {
+			if c := req.ClientForAccount(acc); c != nil {
+				return c
+			}
 		}
-	}
-	if len(candidates) == 0 && preferred != "" {
-		candidates = []string{preferred}
-	}
-	if len(candidates) == 0 {
-		return nil, fmt.Errorf("未找到可用于优化提示词的可用模型，请先同步模型目录或检查账号配额")
+		return client
 	}
 
 	var lastErr error
-	for _, modelID := range candidates {
+	const maxAccountsToTry = 4
+
+	// 当用户显式配置了特定官方模型时，优先在多个健康账号上轮流尝试该指定模型，避免因当前激活号 429 直接切走模型。
+	if preferred != "" {
+		if !isGeminiOptimizeModel(preferred) && localProxy != "" && strings.TrimSpace(req.OfficialEndpoint) == "" {
+			optimized, err := callChatCompletionsOptimize(ctx, localProxy, preferred, systemPrompt, userPayload, client)
+			if err == nil && optimized != "" {
+				return &PromptOptimizeResult{
+					OptimizedText: optimized,
+					Style:         style,
+					ModelID:       preferred,
+					DurationMs:    time.Since(start).Milliseconds(),
+				}, nil
+			}
+			if err != nil {
+				lastErr = err
+			}
+		} else {
+			tried := 0
+			for i := range usableAccounts {
+				if tried >= maxAccountsToTry {
+					break
+				}
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+				acc := &usableAccounts[i]
+				if accountExplicitlyExhaustedForModel(req.Quotas, acc.ID, preferred) {
+					continue
+				}
+				tried++
+				accClient := resolveAccountClient(acc)
+				projectID := resolveOptimizeProjectID(ctx, acc, baseURL, accClient)
+				optimized, err := callCloudCodeOptimize(ctx, endpoint, acc, projectID, preferred, systemPrompt, userPayload, accClient)
+				if err == nil && optimized != "" {
+					return &PromptOptimizeResult{
+						OptimizedText: optimized,
+						Style:         style,
+						ModelID:       preferred,
+						DurationMs:    time.Since(start).Milliseconds(),
+					}, nil
+				}
+				if err != nil {
+					lastErr = err
+				}
+			}
+		}
+	}
+
+	// 自动优选或指定模型全账号不可用时，按账号健康度 + 极速 Flash 候选依次尝试。
+	triedAccounts := 0
+	for i := range usableAccounts {
+		if triedAccounts >= maxAccountsToTry {
+			break
+		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		var (
-			optimized string
-			err       error
-		)
-		if !isGeminiOptimizeModel(modelID) && localProxy != "" && strings.TrimSpace(req.OfficialEndpoint) == "" {
-			optimized, err = callChatCompletionsOptimize(ctx, localProxy, modelID, systemPrompt, userPayload, client)
-		} else {
-			optimized, err = callCloudCodeOptimize(ctx, endpoint, account, projectID, modelID, systemPrompt, userPayload, client)
+		acc := &usableAccounts[i]
+		triedAccounts++
+		accClient := resolveAccountClient(acc)
+
+		candidates := SelectPromptOptimizeModels(preferred, req.CandidateModels, req.Quotas, acc.ID)
+		projectID := ""
+		if len(candidates) == 0 {
+			discoveredProject, discoveredModels, err := discoverAccountOptimizeModels(ctx, acc, baseURL, accClient)
+			if err == nil {
+				projectID = discoveredProject
+				candidates = discoveredModels
+			} else if preferred == "" {
+				lastErr = fmt.Errorf("自动挑选可用模型失败: %w", err)
+			}
 		}
-		if err == nil && optimized != "" {
-			return &PromptOptimizeResult{
-				OptimizedText: optimized,
-				Style:         style,
-				ModelID:       modelID,
-				DurationMs:    time.Since(start).Milliseconds(),
-			}, nil
+		if len(candidates) == 0 && preferred != "" {
+			candidates = []string{preferred}
 		}
-		if err != nil {
-			lastErr = err
+		if len(candidates) == 0 {
+			continue
+		}
+		if projectID == "" {
+			projectID = resolveOptimizeProjectID(ctx, acc, baseURL, accClient)
+		}
+
+		accountFailedAllCandidates := false
+		for _, modelID := range candidates {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			// 若前面已在所有健康账号上尝试过 preferred 且失败，则跳过重复尝试 preferred
+			if preferred != "" && modelID == preferred {
+				continue
+			}
+			var (
+				optimized string
+				err       error
+			)
+			if !isGeminiOptimizeModel(modelID) && localProxy != "" && strings.TrimSpace(req.OfficialEndpoint) == "" {
+				optimized, err = callChatCompletionsOptimize(ctx, localProxy, modelID, systemPrompt, userPayload, client)
+			} else {
+				optimized, err = callCloudCodeOptimize(ctx, endpoint, acc, projectID, modelID, systemPrompt, userPayload, accClient)
+			}
+			if err == nil && optimized != "" {
+				return &PromptOptimizeResult{
+					OptimizedText: optimized,
+					Style:         style,
+					ModelID:       modelID,
+					DurationMs:    time.Since(start).Milliseconds(),
+				}, nil
+			}
+			if err != nil {
+				lastErr = err
+				if isOptimizeAccountLevelError(err) && i+1 < len(usableAccounts) {
+					accountFailedAllCandidates = true
+					break
+				}
+			}
+		}
+		if accountFailedAllCandidates {
+			continue
+		}
+		// 若同账号已经尝试过非账号级失败的所有模型候选仍全部失败且没有下一个账号，停止继续
+		if len(candidates) > 0 && lastErr != nil && i+1 >= len(usableAccounts) {
+			break
 		}
 	}
 
 	if lastErr != nil {
 		return nil, lastErr
+	}
+	if preferred == "" {
+		return nil, fmt.Errorf("未找到可用于优化提示词的可用模型，请先同步模型目录或检查账号配额")
 	}
 	return nil, fmt.Errorf("未能从模型响应中解析出有效优化提示词")
 }
@@ -366,26 +474,176 @@ func buildOptimizeUserPayload(rawText string) string {
 	return "<RAW_PROMPT>\n" + rawText + "\n</RAW_PROMPT>"
 }
 
-func selectUsableOptimizeAccount(primary *model.AccountInfo, list []model.AccountInfo) *model.AccountInfo {
-	if isUsableAccountToken(primary) {
-		copyAcc := *primary
-		return &copyAcc
+func isOptimizeAccountLevelError(err error) bool {
+	if err == nil {
+		return false
 	}
-	for i := range list {
-		acc := &list[i]
-		if (acc.Status == model.AccountStatusActive || acc.IsActive) && isUsableAccountToken(acc) {
-			copyAcc := *acc
-			return &copyAcc
+	msg := strings.ToLower(err.Error())
+	for _, needle := range []string{
+		"http 401", "http 403", "http 429", "http 500", "http 502", "http 503",
+		"resource_exhausted", "quota", "unauthorized", "permission_denied",
+	} {
+		if strings.Contains(msg, needle) {
+			return true
 		}
 	}
-	for i := range list {
-		acc := &list[i]
-		if isUsableAccountToken(acc) {
-			copyAcc := *acc
-			return &copyAcc
+	return false
+}
+
+func quotaSnapshotGeminiStats(snap model.AccountQuotaSnapshot) (healthy bool, known bool, bestFiveHour float64) {
+	if snap.IsForbidden || snap.IsError {
+		return false, true, -1
+	}
+	for _, g := range snap.Groups {
+		if strings.EqualFold(strings.TrimSpace(g.Family), "gemini") || strings.EqualFold(strings.TrimSpace(g.ID), "gemini") {
+			for _, b := range g.Buckets {
+				if b.Disabled {
+					continue
+				}
+				known = true
+				if b.IsExhausted || b.RemainingFraction <= 0 {
+					return false, true, 0
+				}
+				if b.Window == model.QuotaWindowFiveHour && b.RemainingFraction > bestFiveHour {
+					bestFiveHour = b.RemainingFraction
+				}
+			}
 		}
 	}
-	return nil
+	for _, m := range snap.Models {
+		if m.Disabled || m.IsDeprecated || m.IsInternal || !isGeminiOptimizeModel(m.ID) {
+			continue
+		}
+		if m.Family != nil && strings.EqualFold(strings.TrimSpace(*m.Family), model.QuotaGroupGeminiArgon) {
+			continue
+		}
+		known = true
+		if !m.IsExhausted {
+			return true, true, max(bestFiveHour, m.RemainingFraction)
+		}
+	}
+	if known {
+		return bestFiveHour > 0, true, bestFiveHour
+	}
+	return true, false, 0
+}
+
+func accountExplicitlyExhaustedForModel(quotas map[string]model.AccountQuotaSnapshot, accountID, modelID string) bool {
+	if len(quotas) == 0 || accountID == "" {
+		return false
+	}
+	snap, ok := quotas[accountID]
+	if !ok {
+		return false
+	}
+	if snap.IsForbidden || snap.IsError {
+		return true
+	}
+	lower := strings.ToLower(strings.TrimSpace(modelID))
+	for _, m := range snap.Models {
+		if strings.EqualFold(strings.TrimSpace(m.ID), lower) {
+			if m.Disabled || m.IsExhausted {
+				return true
+			}
+			break
+		}
+	}
+	if isGeminiOptimizeModel(lower) && !strings.Contains(lower, "argon") {
+		healthy, known, _ := quotaSnapshotGeminiStats(snap)
+		if known && !healthy {
+			return true
+		}
+	}
+	return false
+}
+
+func selectUsableOptimizeAccounts(
+	primary *model.AccountInfo,
+	list []model.AccountInfo,
+	quotas map[string]model.AccountQuotaSnapshot,
+) []model.AccountInfo {
+	type rankedAcc struct {
+		acc          model.AccountInfo
+		tier         int
+		activeScore  int
+		quotaFrac    float64
+		originalRank int
+	}
+	seen := make(map[string]struct{}, len(list)+1)
+	ranked := make([]rankedAcc, 0, len(list)+1)
+	rank := 0
+	add := func(acc *model.AccountInfo, isPrimary bool) {
+		if !isUsableAccountToken(acc) || acc.Status == model.AccountStatusError {
+			return
+		}
+		key := strings.TrimSpace(acc.ID)
+		if key == "" {
+			key = strings.TrimSpace(acc.Profile.Email) + "|" + strings.TrimSpace(acc.Tokens.AccessToken)
+		}
+		if _, dup := seen[key]; dup {
+			return
+		}
+		seen[key] = struct{}{}
+		rank++
+
+		tier := 1
+		frac := 0.5
+		if snap, ok := quotas[acc.ID]; ok {
+			if snap.IsForbidden || snap.IsError {
+				return
+			}
+			healthy, known, bestFrac := quotaSnapshotGeminiStats(snap)
+			if known && healthy {
+				tier = 0
+				if bestFrac > 0 {
+					frac = bestFrac
+				}
+			} else if known && !healthy {
+				tier = 2
+				frac = 0
+			}
+		}
+		activeScore := 0
+		if isPrimary {
+			activeScore += 2
+		}
+		if acc.Status == model.AccountStatusActive || acc.IsActive {
+			activeScore += 1
+		}
+		ranked = append(ranked, rankedAcc{
+			acc:          *acc,
+			tier:         tier,
+			activeScore:  activeScore,
+			quotaFrac:    frac,
+			originalRank: rank,
+		})
+	}
+
+	if primary != nil {
+		add(primary, true)
+	}
+	for i := range list {
+		add(&list[i], false)
+	}
+
+	sort.SliceStable(ranked, func(i, j int) bool {
+		if ranked[i].tier != ranked[j].tier {
+			return ranked[i].tier < ranked[j].tier
+		}
+		if ranked[i].activeScore != ranked[j].activeScore {
+			return ranked[i].activeScore > ranked[j].activeScore
+		}
+		if ranked[i].quotaFrac != ranked[j].quotaFrac {
+			return ranked[i].quotaFrac > ranked[j].quotaFrac
+		}
+		return ranked[i].originalRank < ranked[j].originalRank
+	})
+
+	out := make([]model.AccountInfo, 0, len(ranked))
+	for i := range ranked {
+		out = append(out, ranked[i].acc)
+	}
+	return out
 }
 
 func isUsableAccountToken(account *model.AccountInfo) bool {
@@ -428,13 +686,15 @@ func isExcludedOptimizeModel(id string) bool {
 			return true
 		}
 	}
-	for _, kw := range []string{"checkpointer", "summarizer", "live"} {
-		if strings.Contains(lower, kw) {
+	for _, suffix := range []string{"-trial", "-disabled", "-tiered"} {
+		if strings.HasSuffix(lower, suffix) {
 			return true
 		}
 	}
-	if strings.HasSuffix(lower, "-trial") {
-		return true
+	for _, kw := range []string{"checkpointer", "summarizer", "live", "-tiered-", "-disabled-"} {
+		if strings.Contains(lower, kw) {
+			return true
+		}
 	}
 	return model.HasNonTextTitleModality(lower)
 }
@@ -442,6 +702,11 @@ func isExcludedOptimizeModel(id string) bool {
 // ScoreOptimizeModelCandidate 对候选优化模型按极速响应优先级打分（Gemini Flash 极速档优先于 High/Pro）。
 func ScoreOptimizeModelCandidate(id string) int {
 	return scoreOptimizeModelCandidate(id)
+}
+
+// IsExcludedOptimizeModel 判断模型 ID 是否应从提示词优化默认列表中排除（如内部/禁用/层级别名）。
+func IsExcludedOptimizeModel(id string) bool {
+	return isExcludedOptimizeModel(id)
 }
 
 func scoreOptimizeModelCandidate(id string) int {
@@ -543,6 +808,56 @@ func resolveCloudCodeBaseURL(endpoint string) string {
 	return u.Scheme + "://" + u.Host
 }
 
+func resolveOptimizeProjectID(
+	ctx context.Context,
+	account *model.AccountInfo,
+	baseURL string,
+	client *http.Client,
+) string {
+	if account == nil || strings.TrimSpace(account.Tokens.AccessToken) == "" {
+		return ""
+	}
+	accKey := strings.TrimSpace(account.Profile.Email)
+	if accKey == "" {
+		accKey = strings.TrimSpace(account.ID)
+	}
+	cacheKey := strings.TrimRight(baseURL, "/") + "|" + accKey
+	if accKey != "" {
+		if cached, ok := optimizeProjectIDCache.Load(cacheKey); ok {
+			if proj, ok := cached.(string); ok && proj != "" {
+				return proj
+			}
+		}
+	}
+	loadCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	loadRaw, err := postCloudCodeJSON(loadCtx, client, strings.TrimRight(baseURL, "/")+"/v1internal:loadCodeAssist", account.Tokens.AccessToken, []byte(`{"metadata":{"ideType":"ANTIGRAVITY"}}`), false)
+	if err == nil {
+		var loadResp struct {
+			Project json.RawMessage `json:"cloudaicompanionProject"`
+		}
+		if json.Unmarshal(loadRaw, &loadResp) == nil && len(loadResp.Project) > 0 {
+			var projectID string
+			if json.Unmarshal(loadResp.Project, &projectID) != nil {
+				var projObj struct {
+					ID string `json:"id"`
+				}
+				if json.Unmarshal(loadResp.Project, &projObj) == nil {
+					projectID = projObj.ID
+				}
+			}
+			projectID = strings.TrimSpace(projectID)
+			if projectID != "" {
+				if accKey != "" {
+					optimizeProjectIDCache.Store(cacheKey, projectID)
+				}
+				return projectID
+			}
+		}
+	}
+	return cloudCodeDefaultProjectID
+}
+
 func discoverAccountOptimizeModels(
 	ctx context.Context,
 	account *model.AccountInfo,
@@ -557,29 +872,10 @@ func discoverAccountOptimizeModels(
 		baseURL = cloudCodeDefaultBaseURL
 	}
 
-	loadRaw, err := postCloudCodeJSON(ctx, client, baseURL+"/v1internal:loadCodeAssist", account.Tokens.AccessToken, []byte(`{"metadata":{"ideType":"ANTIGRAVITY"}}`))
-	if err != nil {
-		return "", nil, err
-	}
-	var loadResp struct {
-		Project json.RawMessage `json:"cloudaicompanionProject"`
-	}
-	if json.Unmarshal(loadRaw, &loadResp) != nil {
-		return "", nil, fmt.Errorf("无法解析 loadCodeAssist 响应")
-	}
-	var projectID string
-	if json.Unmarshal(loadResp.Project, &projectID) != nil {
-		var projObj struct {
-			ID string `json:"id"`
-		}
-		if json.Unmarshal(loadResp.Project, &projObj) == nil {
-			projectID = projObj.ID
-		}
-	}
-	projectID = strings.TrimSpace(projectID)
+	projectID := resolveOptimizeProjectID(ctx, account, baseURL, client)
 
 	fetchReq, _ := json.Marshal(map[string]string{"project": projectID})
-	modelsRaw, err := postCloudCodeJSON(ctx, client, baseURL+"/v1internal:fetchAvailableModels", account.Tokens.AccessToken, fetchReq)
+	modelsRaw, err := postCloudCodeJSON(ctx, client, baseURL+"/v1internal:fetchAvailableModels", account.Tokens.AccessToken, fetchReq, false)
 	if err != nil {
 		return projectID, nil, err
 	}
@@ -649,26 +945,13 @@ func callCloudCodeOptimize(
 	if err != nil {
 		return "", err
 	}
-	respBytes, err := postCloudCodeJSON(ctx, client, endpoint, account.Tokens.AccessToken, bodyBytes)
+	wantSSE := strings.Contains(strings.ToLower(endpoint), "streamgeneratecontent")
+	respBytes, err := postCloudCodeJSON(ctx, client, endpoint, account.Tokens.AccessToken, bodyBytes, wantSSE)
 	if err != nil {
 		return "", err
 	}
 
-	trimmed := strings.TrimSpace(string(respBytes))
-	var extracted string
-	if strings.HasPrefix(trimmed, "{") {
-		extracted = collectChunkText(trimmed)
-	}
-	if extracted == "" {
-		extracted = extractChatCompletionContent(respBytes)
-	}
-	if extracted == "" {
-		candidate := extractResponseText(trimmed)
-		// extractResponseText 在 JSON 解析失败时会原样返回报文，这里避免把原始 JSON 当作优化文本
-		if candidate != trimmed || (!strings.HasPrefix(trimmed, "{") && !strings.HasPrefix(trimmed, "[")) {
-			extracted = candidate
-		}
-	}
+	extracted := extractOptimizeResponseText(respBytes)
 	cleaned := CleanOptimizedPrompt(extracted)
 	if cleaned == "" {
 		return "", fmt.Errorf("未能从模型响应中解析出有效优化提示词")
@@ -676,15 +959,124 @@ func callCloudCodeOptimize(
 	return cleaned, nil
 }
 
-func postCloudCodeJSON(ctx context.Context, client *http.Client, endpoint, token string, bodyBytes []byte) ([]byte, error) {
+func extractOptimizeResponseText(respBytes []byte) string {
+	trimmed := strings.TrimSpace(string(respBytes))
+	if trimmed == "" {
+		return ""
+	}
+	if strings.Contains(trimmed, "data:") {
+		var sb strings.Builder
+		for _, line := range strings.Split(trimmed, "\n") {
+			line = strings.TrimSpace(line)
+			if !strings.HasPrefix(line, "data:") {
+				continue
+			}
+			chunk := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+			if chunk == "" || chunk == "[DONE]" {
+				continue
+			}
+			sb.WriteString(collectOptimizeChunkText(chunk))
+		}
+		if sb.Len() > 0 {
+			return sb.String()
+		}
+	}
+	if strings.HasPrefix(trimmed, "[") {
+		var chunks []json.RawMessage
+		if json.Unmarshal([]byte(trimmed), &chunks) == nil {
+			var sb strings.Builder
+			for _, chunk := range chunks {
+				sb.WriteString(collectOptimizeChunkText(string(chunk)))
+			}
+			if sb.Len() > 0 {
+				return sb.String()
+			}
+		}
+	}
+	if strings.HasPrefix(trimmed, "{") {
+		if text := collectOptimizeChunkText(trimmed); text != "" {
+			return text
+		}
+		if content := extractChatCompletionContent(respBytes); content != "" {
+			return content
+		}
+	}
+	candidate := extractResponseText(trimmed)
+	if candidate != trimmed || (!strings.HasPrefix(trimmed, "{") && !strings.HasPrefix(trimmed, "[")) {
+		return candidate
+	}
+	return ""
+}
+
+func collectOptimizeChunkText(chunk string) string {
+	var root map[string]any
+	if json.Unmarshal([]byte(chunk), &root) != nil {
+		return ""
+	}
+	node := root
+	if wrapped, ok := root["response"].(map[string]any); ok {
+		node = wrapped
+	}
+	candidates, ok := node["candidates"].([]any)
+	if !ok || len(candidates) == 0 {
+		return ""
+	}
+	candidate, ok := candidates[0].(map[string]any)
+	if !ok {
+		return ""
+	}
+	if reason, _ := candidate["finishReason"].(string); reason != "" {
+		switch reason {
+		case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII":
+			return ""
+		}
+	}
+	content, ok := candidate["content"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	parts, ok := content["parts"].([]any)
+	if !ok {
+		return ""
+	}
+	var sb strings.Builder
+	for _, part := range parts {
+		partObj, ok := part.(map[string]any)
+		if !ok {
+			continue
+		}
+		if thought, _ := partObj["thought"].(bool); thought {
+			continue
+		}
+		text, ok := partObj["text"].(string)
+		if !ok {
+			continue
+		}
+		if sb.Len() > 0 && strings.HasPrefix(text, sb.String()) {
+			sb.Reset()
+		}
+		sb.WriteString(text)
+	}
+	return sb.String()
+}
+
+func postCloudCodeJSON(ctx context.Context, client *http.Client, endpoint, token string, bodyBytes []byte, sse bool) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "antigravity/2.24.0")
+	if sse {
+		req.Header.Set("Accept", "text/event-stream, application/json")
+	} else {
+		req.Header.Set("Accept", "application/json")
+	}
+	ua := strings.TrimSpace(network.DefaultCloudCodeHostUserAgent())
+	if ua == "" {
+		ua = "antigravity/2.30.0"
+	}
+	req.Header.Set("User-Agent", ua)
 	req.Header.Set("X-Goog-Api-Client", "antigravity-cockpit")
 
 	resp, err := client.Do(req)

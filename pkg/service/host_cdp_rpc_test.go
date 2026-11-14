@@ -445,6 +445,8 @@ func TestOptimizePromptViaService(t *testing.T) {
 			{ID: "gemini-3-pro", DisplayName: "Gemini 3 Pro", RemainingFraction: 1.0},
 			{ID: "gemini-3-flash-high", DisplayName: "Gemini 3 Flash (High)", RemainingFraction: 1.0},
 			{ID: "gemini-3-flash-low", DisplayName: "Gemini 3 Flash (Low)", RemainingFraction: 1.0},
+			{ID: "gemini-3.8-flash-tiered", DisplayName: "Gemini 3.8 Flash Tiered", RemainingFraction: 1.0},
+			{ID: "gemini-4-carbon-disabled", DisplayName: "Gemini 4 Carbon", Disabled: true, RemainingFraction: 1.0},
 		},
 	}); err != nil {
 		t.Fatalf("SaveQuotaSnapshot: %v", err)
@@ -459,8 +461,8 @@ func TestOptimizePromptViaService(t *testing.T) {
 	}
 	foundBYOK := false
 	for _, opt := range opts {
-		if opt.ID == "byok-disabled" {
-			t.Fatalf("disabled BYOK variant should not be listed: %+v", opt)
+		if opt.ID == "byok-disabled" || opt.ID == "gemini-3.8-flash-tiered" || opt.ID == "gemini-4-carbon-disabled" {
+			t.Fatalf("excluded/disabled model should not be listed: %+v", opt)
 		}
 		if opt.ID == "byok-deepseek-fast" && opt.GroupName == "BYOK" {
 			foundBYOK = true
@@ -478,6 +480,57 @@ func TestOptimizePromptViaService(t *testing.T) {
 	}
 	if autoRes.ModelID != "gemini-3-flash-low" {
 		t.Fatalf("expected default auto model to pick fastest Gemini Flash (gemini-3-flash-low), got %q", autoRes.ModelID)
+	}
+
+	// 验证当主账号对显式首选模型返回 429 时，优先在健康备用账号上重试同一 preferredModel 而非切走模型
+	if err := svc.accountStore.SaveAccount(model.AccountInfo{
+		ID:     "acc-opt-2",
+		Status: model.AccountStatusActive,
+		Profile: model.AccountProfile{
+			Email: "opt-backup@example.com",
+		},
+		Tokens: model.OAuthTokens{
+			AccessToken:     "backup-access-token",
+			ExpiryTimestamp: time.Now().Add(time.Hour).UnixMilli(),
+		},
+	}); err != nil {
+		t.Fatalf("SaveAccount(acc-opt-2): %v", err)
+	}
+	var failoverCalls []string
+	failoverUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth := r.Header.Get("Authorization")
+		if strings.HasSuffix(r.URL.Path, "loadCodeAssist") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"cloudaicompanionProject":"proj-service-failover"}`))
+			return
+		}
+		var body struct {
+			Model string `json:"model"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		failoverCalls = append(failoverCalls, auth+"|"+body.Model)
+		if auth == "Bearer test-access-token" {
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":"RESOURCE_EXHAUSTED"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"response\":{\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"text\":\"已完成多账号故障转移优化。\"}]}}]}}\n\n"))
+	}))
+	defer failoverUpstream.Close()
+
+	failoverRes, err := svc.optimizePromptWithEndpoint(context.Background(), model.PromptOptimizeRequest{
+		Text:    "检查多账号切换稳定性",
+		ModelID: "gemini-3-flash",
+	}, failoverUpstream.URL)
+	if err != nil {
+		t.Fatalf("failover optimizePromptWithEndpoint failed: %v", err)
+	}
+	if failoverRes.ModelID != "gemini-3-flash" || failoverRes.OptimizedText != "已完成多账号故障转移优化。" {
+		t.Fatalf("unexpected failover result: %+v (calls=%v)", failoverRes, failoverCalls)
+	}
+	if len(failoverCalls) < 2 || failoverCalls[0] != "Bearer test-access-token|gemini-3-flash" || failoverCalls[1] != "Bearer backup-access-token|gemini-3-flash" {
+		t.Fatalf("expected preferred model retry on backup account before fallback, got calls=%v", failoverCalls)
 	}
 }
 
