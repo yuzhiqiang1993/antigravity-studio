@@ -12,7 +12,9 @@ import { StudioApi } from '../../ipc/bindings';
 import { StudioEvents } from '../../ipc/events';
 import { buildCompressionFilterLabels } from './endpointClassifier';
 import { classifyClientSource } from './clientClassifier';
-import { ActivityStreamRow, buildStreamRowFromActivityLog } from './ActivityStreamRow';
+import { buildStreamRowFromActivityLog } from './ActivityStreamRow';
+import { ActivityClusterList } from './ActivityClusterList';
+import { ActivityLatencyStrip } from './ActivityMasterHeader';
 import { PageHeader } from '../../components/PageHeader';
 import { StudioDateRangePicker } from '../../components/StudioDateRangePicker';
 import type { ActivityLogFilter, CustomDateRange } from '../../mygo';
@@ -554,6 +556,18 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
             {pageData ? stats.total_count : isLoading || loadError ? '—' : 0}
           </span>
         }
+        actions={
+          <ActivityLatencyStrip
+            stats={stats}
+            ttftSplit={ttftSplit}
+            tpsValue={tpsValue}
+            e2eTps={e2eTps}
+            durationSplit={durationSplit}
+            cacheAvailable={cacheAvailable}
+            onOpenLatencyStats={() => setShowLatencyStats(true)}
+            s={s}
+          />
+        }
         className="pb-0"
       />
 
@@ -575,12 +589,6 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
           setFilter(next);
           setCurrentPage(1);
         }}
-        ttftSplit={ttftSplit}
-        tpsValue={tpsValue}
-        e2eTps={e2eTps}
-        durationSplit={durationSplit}
-        cacheAvailable={cacheAvailable}
-        onOpenLatencyStats={() => setShowLatencyStats(true)}
         s={s}
       />
 
@@ -676,20 +684,20 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
               )}
             </div>
           )}
-          <div className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_40%,transparent)]">
-            {streamItems.map(({ log, item }) => (
-              <ActivityStreamRow
-                key={log.id}
-                item={item}
-                en={en}
-                isSelected={selectedLog?.id === log.id}
-                searchTerm={searchTerm}
-                copiedSessionId={copiedId}
-                labels={streamLabels}
-                onClick={() => setSelectedLog(log)}
-                onCopySessionId={handleCopy}
-              />
-            ))}
+          <div className="p-2.5 sm:p-3">
+            <ActivityClusterList
+              entries={streamItems.map(({ log, item }) => ({
+                key: String(log.id),
+                item,
+                isSelected: selectedLog?.id === log.id,
+                onClick: () => setSelectedLog(log),
+              }))}
+              en={en}
+              searchTerm={searchTerm}
+              copiedSessionId={copiedId}
+              labels={streamLabels}
+              onCopySessionId={handleCopy}
+            />
           </div>
         </div>
       </div>

@@ -25,10 +25,10 @@ import { formatSessionCopyText } from '../../utils/sessionCopy';
 import { workspaceFileName } from '../Sessions/filterAndSorter';
 import { notify } from '../../stores/useNotificationStore';
 import {
-  ActivityStreamRow,
   buildStreamRowFromTickerDispatch,
   type ActivityStreamLabels,
 } from '../Activity/ActivityStreamRow';
+import { ActivityClusterList } from '../Activity/ActivityClusterList';
 
 // CMP 对齐：66dp 双行（首行来源与状态，次行策略与遥测）。
 export const TOPOLOGY_TICKER_HEIGHT = 66;
@@ -682,17 +682,17 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
             </div>
           </div>
 
-          {/* 表格内容区域（采用三区容器查询响应式流转行：宽屏展示完整链路与理由，窄屏自动让位关键标识） */}
+          {/* 表格内容区域（采用会话聚落时间流呈现，连续同会话合并主头部并沿时间脊柱展开） */}
           <div ref={tableContentRef} className="@container">
             {displayDispatches.length > 0 ? (
-              <div ref={tableBodyRef} className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_40%,transparent)]">
-                {displayDispatches.map((dispatch) => {
-                  const hasLogDetail = logMap.has(dispatch.id);
-                  const rawLog = logMap.get(dispatch.id);
-                  return (
-                    <ActivityStreamRow
-                      key={dispatch.id}
-                      item={buildStreamRowFromTickerDispatch({
+              <div ref={tableBodyRef}>
+                <ActivityClusterList
+                  entries={displayDispatches.map((dispatch) => {
+                    const hasLogDetail = logMap.has(dispatch.id);
+                    const rawLog = logMap.get(dispatch.id);
+                    return {
+                      key: dispatch.id,
+                      item: buildStreamRowFromTickerDispatch({
                         dispatch,
                         rawLog,
                         en,
@@ -702,17 +702,17 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                         sessionTitleMap,
                         sessionWorkspaceMap,
                         labels: streamLabels,
-                      })}
-                      en={en}
-                      clickable={hasLogDetail}
-                      copiedSessionId={copiedSessionId}
-                      ariaLabel={hasLogDetail ? (s.dispatchTableClickDetailHint || '点击查看本次调度完整决策与报文') : undefined}
-                      labels={streamLabels}
-                      onClick={() => hasLogDetail && handleInspectLog(dispatch.id)}
-                      onCopySessionId={handleCopySessionId}
-                    />
-                  );
-                })}
+                      }),
+                      clickable: hasLogDetail,
+                      ariaLabel: hasLogDetail ? (s.dispatchTableClickDetailHint || '点击查看本次调度完整决策与报文') : undefined,
+                      onClick: () => hasLogDetail && handleInspectLog(dispatch.id),
+                    };
+                  })}
+                  en={en}
+                  copiedSessionId={copiedSessionId}
+                  labels={streamLabels}
+                  onCopySessionId={handleCopySessionId}
+                />
               </div>
             ) : (
               <div className="py-6 text-center text-xs text-[var(--studio-text-muted)]">

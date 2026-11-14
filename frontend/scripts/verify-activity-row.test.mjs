@@ -17,6 +17,7 @@ import {
   buildStreamRowFromActivityLog,
   buildStreamRowFromTickerDispatch,
 } from '../src/screens/Activity/streamRowBuilders.ts';
+import { groupActivityStreamRows } from '../src/screens/Activity/activityCluster.ts';
 import { displayActivityEmail } from '../src/screens/Activity/displayPrivacy.ts';
 
 const log = (patch = {}) => ({
@@ -432,6 +433,60 @@ test('in-flight activity rows and ticker dispatches keep unified real-time actio
     officialCatalog: null,
   });
   assert.equal(doneLogRow.phaseLabel, '会话回复');
+});
+
+test('groupActivityStreamRows clusters consecutive session rows, flags route deltas, and isolates standalone entries', () => {
+  const row = (id, patch = {}) => ({
+    key: id,
+    item: {
+      id,
+      statusCode: 200,
+      statusTone: 'success',
+      statusText: '200',
+      mainTime: '12:00:00',
+      phaseLabel: '会话回复',
+      visualCategory: 'chat',
+      retryCount: 0,
+      displayModel: 'gemini-4-argon',
+      upstreamModel: 'models/gemini-4-argon',
+      clientKind: 'antigravity_app',
+      clientLabel: 'Antigravity App',
+      isOfficial: true,
+      routedAccount: 'a@example.test',
+      durationMs: 1200,
+      sessionId: 'sess-1',
+      isSubagent: false,
+      ...patch,
+    },
+  });
+
+  const groups = groupActivityStreamRows([
+    row('1'),
+    row('2', { upstreamModel: 'gemini-4-argon' }),
+    row('3', { routedAccount: 'b@example.test', displayModel: 'claude-4.5', upstreamModel: undefined }),
+    row('4', { sessionId: undefined }),
+    row('5', { sessionId: undefined }),
+    row('6', { isSubagent: true }),
+    row('7'),
+  ]);
+
+  assert.equal(groups.length, 5);
+  assert.equal(groups[0].kind, 'session');
+  assert.equal(groups[0].entries.length, 3);
+  assert.deepEqual(
+    groups[0].entries.map((e) => [e.entry.key, e.accountChanged, e.modelChanged]),
+    [
+      ['1', false, false],
+      ['2', false, false],
+      ['3', true, true],
+    ],
+  );
+  assert.equal(groups[1].kind, 'standalone');
+  assert.equal(groups[2].kind, 'standalone');
+  assert.equal(groups[3].kind, 'session');
+  assert.equal(groups[3].entries[0].entry.key, '6');
+  assert.equal(groups[4].kind, 'session');
+  assert.equal(groups[4].entries[0].entry.key, '7');
 });
 
 
