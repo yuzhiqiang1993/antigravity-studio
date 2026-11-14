@@ -178,7 +178,7 @@
     "  padding: 0 6px;",
     "  min-width: 0;",
     "  border-radius: 7px;",
-    "  cursor: default;",
+    "  cursor: pointer;",
     "  outline: none;",
     "  white-space: nowrap;",
     "  transition: background-color 0.14s ease, color 0.14s ease;",
@@ -325,7 +325,7 @@
     ".agy-studio-hud-route-row{ display: flex; align-items: center; justify-content: space-between; gap: 6px 10px; min-height: 20px; min-width: 0; max-width: 100%; }",
     ".agy-studio-hud-top-left{ display: flex; align-items: center; flex-wrap: nowrap; gap: 4px 6px; min-width: 0; flex: 1 1 0; overflow: hidden; }",
     ".agy-studio-hud-top-right{ display: inline-flex; align-items: center; flex-wrap: nowrap; gap: 4px 8px; margin-left: auto; flex-shrink: 0; }",
-    ".agy-studio-hud-top-trigger{ position: relative; display: inline-flex; align-items: center; flex-wrap: nowrap; gap: 4px 6px; padding: 2px 5px; margin: -2px -5px; border-radius: 7px; cursor: default; outline: none; transition: background-color 0.14s ease; min-width: 0; flex: 0 1 auto; max-width: 100%; overflow: hidden; }",
+    ".agy-studio-hud-top-trigger{ position: relative; display: inline-flex; align-items: center; flex-wrap: nowrap; gap: 4px 6px; padding: 2px 5px; margin: -2px -5px; border-radius: 7px; cursor: pointer; outline: none; transition: background-color 0.14s ease; min-width: 0; flex: 0 1 auto; max-width: 100%; overflow: hidden; }",
     ".agy-studio-hud-top-trigger:hover, .agy-studio-hud-top-trigger:focus-visible{ background: var(--hud-bg-hover); }",
     ".agy-studio-hud-src-chip{ display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; color: var(--hud-muted); white-space: nowrap; flex-shrink: 0; }",
     ".agy-studio-hud-src-chip.is-hidden{ display: none; }",
@@ -354,7 +354,7 @@
     ".agy-studio-hud-arrow-sep.is-hidden{ display: none; }",
     ".agy-studio-hud-model-chip{ display: inline-flex; align-items: center; font-family: var(--hud-mono); font-size: 10px; font-weight: 500; color: var(--hud-fg); opacity: 0.85; background: var(--hud-chip-bg); padding: 1.5px 6px; border-radius: 4.5px; max-width: 165px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }",
     ".agy-studio-hud-model-chip.is-hidden{ display: none; }",
-    ".agy-studio-hud-subagent-trigger{ position: relative; display: inline-flex; align-items: center; gap: 4.5px; padding: 1.5px 6.5px; border-radius: 5.5px; font-size: 10px; font-weight: 500; line-height: 1.35; background: var(--hud-chip-bg); border: 1px solid var(--hud-hair); color: var(--hud-muted); cursor: default; outline: none; max-width: 240px; min-width: 0; flex-shrink: 1; transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease; }",
+    ".agy-studio-hud-subagent-trigger{ position: relative; display: inline-flex; align-items: center; gap: 4.5px; padding: 1.5px 6.5px; border-radius: 5.5px; font-size: 10px; font-weight: 500; line-height: 1.35; background: var(--hud-chip-bg); border: 1px solid var(--hud-hair); color: var(--hud-muted); cursor: pointer; outline: none; max-width: 240px; min-width: 0; flex-shrink: 1; transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease; }",
     ".agy-studio-hud-subagent-trigger.is-hidden{ display: none; }",
     ".agy-studio-hud-subagent-trigger.is-live{ background: var(--hud-accent-soft); border-color: var(--hud-accent-border); color: var(--hud-accent); font-weight: 600; }",
     ".agy-studio-hud-subagent-trigger:hover, .agy-studio-hud-subagent-trigger:focus-visible{ background: var(--hud-bg-hover); border-color: var(--hud-accent-border); }",
@@ -389,7 +389,7 @@
     ".agy-studio-hud-sa-foot{ margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--hud-hair); display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 10px; color: var(--hud-muted); }",
     ".agy-studio-hud-sa-foot.is-hidden{ display: none; }",
     ".agy-studio-hud-sa-foot strong{ color: var(--hud-fg); font-weight: 600; font-family: var(--hud-mono); }",
-    ".agy-studio-hud-metrics-row{ display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 3.5px 6px 1.5px; margin: 0 -6px; border-radius: 0 0 7px 7px; border-top: 1px solid var(--hud-hair); min-width: 0; cursor: default; outline: none; transition: background-color 0.14s ease; }",
+    ".agy-studio-hud-metrics-row{ display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 3.5px 6px 1.5px; margin: 0 -6px; border-radius: 0 0 7px 7px; border-top: 1px solid var(--hud-hair); min-width: 0; cursor: pointer; outline: none; transition: background-color 0.14s ease; }",
     ".agy-studio-hud-metrics-row:hover, .agy-studio-hud-metrics-row:focus-visible{ background: var(--hud-bg-hover); }",
     ".agy-studio-hud-metrics-tail{ margin-left: auto; font-size: 10px; font-weight: 500; color: var(--hud-muted); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }",
     ".agy-studio-hud-metrics-tail.is-hidden{ display: none; }",
@@ -480,9 +480,9 @@
     ".agy-studio-hud-pop-foot-val{ font-family: var(--hud-mono); font-weight: 700; color: var(--hud-fg); white-space: nowrap; }",
     ".agy-studio-hud-popover.align-right{ left: auto; right: 0; transform-origin: bottom right; }",
     ".agy-studio-hud-popover::after{ content: ''; position: absolute; left: 0; right: 0; bottom: -11px; height: 11px; }",
-    ".agy-studio-hud-seg:hover .agy-studio-hud-popover, .agy-studio-hud-seg:focus-within .agy-studio-hud-popover,",
+    ".agy-studio-hud-seg.is-open .agy-studio-hud-popover,",
     ".agy-studio-hud-perf-pop.is-open,",
-    ".agy-studio-hud-subagent-trigger:hover .agy-studio-hud-popover, .agy-studio-hud-subagent-trigger:focus-within .agy-studio-hud-popover,",
+    ".agy-studio-hud-subagent-trigger.is-open .agy-studio-hud-popover,",
     ".agy-studio-hud.is-collapsed .agy-studio-hud-fold-btn:hover .agy-studio-hud-fold-pop, .agy-studio-hud.is-collapsed .agy-studio-hud-fold-btn:focus-within .agy-studio-hud-fold-pop{",
     "  opacity: 1; visibility: visible; transform: translateY(0) scale(1); pointer-events: auto;",
     "}",
@@ -1272,15 +1272,64 @@
     return s.replace(/^(official-variant:|official-binding:|variant:|binding:|catalog:|runtime:|models\/)/, "").trim();
   }
 
+  function closeAllHudPopovers(exceptOwner) {
+    var els = state.els;
+    if (!els) {
+      return;
+    }
+    if (els.perfPop && els.perfPop !== exceptOwner) {
+      els.perfPop.classList.remove("is-open");
+    }
+    if (els.ctxSeg && els.ctxSeg !== exceptOwner) {
+      els.ctxSeg.classList.remove("is-open");
+    }
+    if (els.subagentTrigger && els.subagentTrigger !== exceptOwner) {
+      els.subagentTrigger.classList.remove("is-open");
+    }
+  }
+
+  function bindClickTogglePopover(triggerEl, popEl, ownerEl, alignFn, canOpenFn) {
+    if (!triggerEl || !ownerEl) {
+      return;
+    }
+    var toggle = function (ev) {
+      if (popEl && ev && ev.target && typeof popEl.contains === "function" && popEl.contains(ev.target)) {
+        return;
+      }
+      if (ev) {
+        if (typeof ev.preventDefault === "function") ev.preventDefault();
+        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+      }
+      if (ownerEl.classList.contains("is-open")) {
+        ownerEl.classList.remove("is-open");
+        return;
+      }
+      if (canOpenFn && !canOpenFn()) {
+        return;
+      }
+      closeAllHudPopovers(ownerEl);
+      if (typeof alignFn === "function") {
+        alignFn();
+      }
+      ownerEl.classList.add("is-open");
+    };
+    triggerEl.addEventListener("click", toggle);
+    triggerEl.addEventListener("keydown", function (ev) {
+      if (!ev || (ev.key !== "Enter" && ev.key !== " ")) {
+        return;
+      }
+      if (ev.target && ev.target !== triggerEl) {
+        return;
+      }
+      toggle(ev);
+    });
+  }
+
   function applyCollapseState(collapsed) {
     var next = Boolean(collapsed);
     state.topCollapsed = next;
-    if (next && state.els && state.els.perfPop) {
-      if (state.perfPopTimer) {
-        clearTimeout(state.perfPopTimer);
-        state.perfPopTimer = null;
-      }
-      state.els.perfPop.classList.remove("is-open");
+    if (next) {
+      closeAllHudPopovers();
     }
     if (state.topEl) {
       setClassFlag(state.topEl, "is-collapsed", next);
@@ -1482,12 +1531,11 @@
     hud.appendChild(foldBtn);
     hud.appendChild(toast);
 
-    // 悬停或键盘聚焦时自适应左右对齐，防止窄侧边栏浮层溢出屏幕
+    // 点击切换上下文详情弹窗（移除 hover 触发，避免无意识悬浮误触）
     var alignCtx = function () { adjustPopoverAlign(ctxSeg, ctxPop, 308); };
     var alignOptTip = function () { adjustPopoverAlign(optBtn, optTip, 220); };
     var alignFold = function () { adjustPopoverAlign(foldBtn, foldPop, 308); };
-    ctxSeg.addEventListener("mouseenter", alignCtx);
-    ctxSeg.addEventListener("focusin", alignCtx);
+    bindClickTogglePopover(ctxSeg, ctxPop, ctxSeg, alignCtx);
     optBtn.addEventListener("mouseenter", alignOptTip);
     optBtn.addEventListener("focusin", alignOptTip);
     foldBtn.addEventListener("mouseenter", alignFold);
@@ -1495,16 +1543,20 @@
     foldBtn.addEventListener("click", function (ev) {
       ev.preventDefault();
       ev.stopPropagation();
+      closeAllHudPopovers();
       toggleTopBarCollapse();
     });
     optBtn.addEventListener("click", function (ev) {
       ev.preventDefault();
       ev.stopPropagation();
+      closeAllHudPopovers();
       handleOptimizeClick();
     });
 
     state.els = Object.assign(state.els || {}, {
       hud: hud,
+      ctxSeg: ctxSeg,
+      ctxPop: ctxPop,
       circumference: circumference,
       ringFill: fill,
       pctLabel: pctLabel,
@@ -1728,62 +1780,23 @@
     top.appendChild(topInner);
 
     var alignSubagents = function () { adjustPopoverAlign(subagentTrigger, subagentPop, 376); };
-    var openPerfPopover = function () {
-      if (state.topCollapsed) {
-        return;
-      }
-      if (state.perfPopTimer) {
-        clearTimeout(state.perfPopTimer);
-        state.perfPopTimer = null;
-      }
-      perfPop.classList.add("is-open");
-    };
-    var closePerfPopover = function (immediate, ev) {
-      var rel = ev && ev.relatedTarget ? ev.relatedTarget : null;
-      if (!immediate && rel && (topTrigger.contains(rel) || metricsRow.contains(rel) || perfPop.contains(rel))) {
-        return;
-      }
-      if (state.perfPopTimer) {
-        clearTimeout(state.perfPopTimer);
-        state.perfPopTimer = null;
-      }
-      if (immediate) {
-        perfPop.classList.remove("is-open");
-        return;
-      }
-      state.perfPopTimer = setTimeout(function () {
-        state.perfPopTimer = null;
-        perfPop.classList.remove("is-open");
-      }, 90);
-    };
-    var bindPerfTrigger = function (elTarget) {
-      elTarget.addEventListener("mouseenter", openPerfPopover);
-      elTarget.addEventListener("mouseleave", function (ev) { closePerfPopover(false, ev); });
-      elTarget.addEventListener("focusin", openPerfPopover);
-      elTarget.addEventListener("focusout", function (ev) { closePerfPopover(false, ev); });
-    };
-    bindPerfTrigger(topTrigger);
-    bindPerfTrigger(metricsRow);
-    bindPerfTrigger(perfPop);
-    subagentTrigger.addEventListener("mouseenter", function () {
-      closePerfPopover(true);
-      alignSubagents();
-    });
-    subagentTrigger.addEventListener("focusin", function () {
-      closePerfPopover(true);
-      alignSubagents();
-    });
+    var canOpenPerfPopover = function () { return !state.topCollapsed; };
+    bindClickTogglePopover(topTrigger, perfPop, perfPop, null, canOpenPerfPopover);
+    bindClickTogglePopover(metricsRow, perfPop, perfPop, null, canOpenPerfPopover);
+    bindClickTogglePopover(subagentTrigger, subagentPop, subagentTrigger, alignSubagents);
     topFoldBtn.addEventListener("click", function (ev) {
       ev.preventDefault();
       ev.stopPropagation();
-      closePerfPopover(true);
+      closeAllHudPopovers();
       toggleTopBarCollapse();
     });
 
     state.els = Object.assign(state.els || {}, {
       top: top,
       topInner: topInner,
+      topTrigger: topTrigger,
       perfPop: perfPop,
+      subagentPop: subagentPop,
       metricsRow: metricsRow,
       topSourceChip: topSourceChip,
       topSourceText: topSourceText,
@@ -3760,8 +3773,30 @@
     }, 180);
   }
 
+  function isTargetInsideHudPopover(target) {
+    var els = state.els;
+    if (!els || !target) {
+      return false;
+    }
+    var containers = [els.perfPop, els.topTrigger, els.metricsRow, els.ctxSeg, els.subagentTrigger];
+    for (var i = 0; i < containers.length; i += 1) {
+      var node = containers[i];
+      if (node && typeof node.contains === "function" && node.contains(target)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function onComposerKeyDown(ev) {
-    if (state.unmounted || !ev || ev.key !== "Enter" || ev.shiftKey || ev.altKey || ev.ctrlKey || ev.metaKey || ev.isComposing) {
+    if (state.unmounted || !ev) {
+      return;
+    }
+    if (ev.key === "Escape") {
+      closeAllHudPopovers();
+      return;
+    }
+    if (ev.key !== "Enter" || ev.shiftKey || ev.altKey || ev.ctrlKey || ev.metaKey || ev.isComposing) {
       return;
     }
     var inputEl = findComposerInput();
@@ -3774,6 +3809,9 @@
   function onComposerPointerClick(ev) {
     if (state.unmounted || !ev || !ev.target) {
       return;
+    }
+    if (!isTargetInsideHudPopover(ev.target)) {
+      closeAllHudPopovers();
     }
     if ((state.hudEl && state.hudEl.contains(ev.target)) || (state.topEl && state.topEl.contains(ev.target))) {
       return;
