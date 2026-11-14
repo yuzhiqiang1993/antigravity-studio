@@ -288,17 +288,17 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
         {connectedKeys.length === 0 ? (
           /* 冷启动空态：就地展示 4 路可用客户端卡片，一目了然且绝无弹窗截断 */
           <div
-            className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/50 p-2.5 select-none shadow-2xs relative overflow-hidden"
+            className="rounded-xl border border-dashed border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-lowest)_84%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_78%,transparent)] p-2.5 select-none shadow-2xs relative overflow-hidden"
           >
-            <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex items-center justify-between pb-2 mb-2 border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]">
               <div className="flex items-center gap-1.5">
                 <Link size={13} className="text-[var(--studio-text-accent)]" />
-                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                <span className="text-xs font-semibold text-[var(--studio-text-primary)]">
                   接入本地开发工具
                 </span>
                 {isDetecting && (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-medium bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 border border-sky-200/80 dark:border-sky-800/80 animate-pulse">
-                    <Loader2 size={8} className="animate-spin text-sky-500" />
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-semibold studio-badge-info border">
+                    <Loader2 size={8} className="animate-spin text-[var(--studio-badge-info-fg)]" />
                     <span>检测中</span>
                   </span>
                 )}
@@ -307,7 +307,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                 type="button"
                 disabled={isDetecting}
                 onClick={() => onRefreshHost('cli')}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-slate-500 hover:text-[var(--studio-text-accent)] dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-[var(--studio-text-tertiary)] hover:text-[var(--studio-text-accent)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 title="重新检测本地开发工具安装状态"
               >
                 <RotateCw
@@ -319,8 +319,8 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
             </div>
 
             {isDetecting && (
-              <div className="relative -mt-2 mb-2 h-0.5 w-full overflow-hidden bg-sky-100/60 dark:bg-sky-950/40 rounded-full">
-                <div className="h-full bg-gradient-to-r from-transparent via-[var(--studio-text-accent,#0284c7)] to-transparent w-full animate-pulse" />
+              <div className="relative -mt-2 mb-2 h-0.5 w-full overflow-hidden bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_55%,transparent)] rounded-full">
+                <div className="h-full w-2/5 rounded-full bg-[var(--md-sys-color-primary)] studio-progress-indeterminate" />
               </div>
             )}
 
@@ -374,27 +374,27 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
 
       {/* 已接入时：底部轻量把手与就地抽屉 (就地折叠展开，杜绝 absolute 浮窗截断) */}
       {connectedKeys.length > 0 && idleKeys.length > 0 && (
-        <div className="mt-2 w-full min-w-0 rounded-xl border border-dashed border-slate-300 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-900/30 overflow-hidden shadow-2xs">
-          <div className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 transition-colors">
+        <div className="mt-2 w-full min-w-0 rounded-xl border border-dashed border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-low)_74%,transparent)] overflow-hidden shadow-2xs">
+          <div className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] transition-colors">
             <button
               type="button"
               onClick={() => setShowIdleExpanded((prev) => !prev)}
-              className="flex-1 flex items-center gap-1.5 min-w-0 overflow-hidden text-left text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 text-[11px] font-medium cursor-pointer group"
+              className="flex-1 flex items-center gap-1.5 min-w-0 overflow-hidden text-left text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] text-[11px] font-medium cursor-pointer group"
               title="接入其他未接入的开发工具"
             >
-              <Plus size={12} className="text-slate-400 group-hover:text-[var(--studio-text-accent)] transition-colors shrink-0" />
+              <Plus size={12} className="text-[var(--studio-text-tertiary)] group-hover:text-[var(--studio-text-accent)] transition-colors shrink-0" />
               <span className="shrink-0 whitespace-nowrap">接入其他工具</span>
               {idleKeys.some((k) => hostMap[k]?.has_update) ? (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 shrink-0 whitespace-nowrap">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-semibold studio-badge-warning border shrink-0 whitespace-nowrap">
                   <span>↑ 有新版本</span>
                 </span>
               ) : idleKeys.some((k) => hostMap[k]?.is_running) ? (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 shrink-0 whitespace-nowrap animate-pulse">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-semibold studio-badge-active border shrink-0 whitespace-nowrap">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-active-dot)]" />
                   <span>有运行中工具</span>
                 </span>
               ) : (
-                <span className="min-w-0 truncate text-[10px] text-slate-400 dark:text-slate-500 font-mono">
+                <span className="min-w-0 truncate text-[10px] text-[var(--studio-text-muted)] font-mono">
                   ({idleKeys.map((k) => getHostMeta(k, s).title.replace('Antigravity ', '')).join(', ')})
                 </span>
               )}
@@ -407,7 +407,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                   e.stopPropagation();
                   onRefreshHost(idleKeys[0] ?? 'cli');
                 }}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-slate-500 hover:text-[var(--studio-text-accent)] dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700/60 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-[var(--studio-text-tertiary)] hover:text-[var(--studio-text-accent)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 title="重新检测宿主安装与版本更新状态"
               >
                 <RotateCw
@@ -419,7 +419,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
               <button
                 type="button"
                 onClick={() => setShowIdleExpanded((prev) => !prev)}
-                className="p-0.5 text-slate-400 hover:text-[var(--studio-text-accent)] transition-colors cursor-pointer"
+                className="p-0.5 text-[var(--studio-text-tertiary)] hover:text-[var(--studio-text-accent)] transition-colors cursor-pointer"
                 aria-label="展开或收起其他工具"
               >
                 <ChevronDown
@@ -438,7 +438,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
           >
             <div
               ref={drawerContentRef}
-              className="px-2 pb-2 pt-1.5 border-t border-slate-200/60 dark:border-slate-800 flex flex-col gap-1.5"
+              className="px-2 pb-2 pt-1.5 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] flex flex-col gap-1.5"
             >
               {idleKeys.map((idleKey) => (
                 <HostIdleRow
@@ -503,8 +503,8 @@ const HostIdleRow: React.FC<HostIdleRowProps> = ({
     <div
       className={`flex w-full min-w-0 flex-col gap-1.5 rounded-lg border transition-colors ${
         compact
-          ? 'px-2 py-1.5 border-slate-200/50 dark:border-slate-700/50 bg-white/70 dark:bg-slate-800/70 hover:bg-white dark:hover:bg-slate-800'
-          : 'px-2.5 py-2 border-slate-200/60 dark:border-slate-800/80 bg-white/80 dark:bg-slate-800/60 hover:border-slate-300 dark:hover:border-slate-700'
+          ? 'px-2 py-1.5 border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-lowest)_82%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_72%,transparent)] hover:bg-[var(--md-sys-color-surface-container-lowest)] dark:hover:bg-[var(--md-sys-color-surface-container-high)]'
+          : 'px-2.5 py-2 border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_72%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-lowest)_88%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_66%,transparent)] hover:border-[var(--md-sys-color-outline)]'
       }`}
     >
       {/* 上行：图标 + 完整宿主名称 + 版本 + 可选更新角标，避免与右侧按钮争抢横向空间 */}
@@ -527,7 +527,7 @@ const HostIdleRow: React.FC<HostIdleRowProps> = ({
         </span>
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
           <span
-            className={`font-semibold text-slate-700 dark:text-slate-200 leading-tight min-w-0 truncate ${
+            className={`font-semibold text-[var(--studio-text-primary)] leading-tight min-w-0 truncate ${
               compact ? 'text-[11px]' : 'text-[11.5px]'
             }`}
             title={meta.title}
@@ -535,7 +535,7 @@ const HostIdleRow: React.FC<HostIdleRowProps> = ({
             {meta.title}
           </span>
           {version && (
-            <span className="font-mono text-[9.5px] text-slate-500 dark:text-slate-400 shrink-0 whitespace-nowrap font-normal">
+            <span className="font-mono text-[9.5px] text-[var(--studio-text-tertiary)] shrink-0 whitespace-nowrap font-normal">
               {version.startsWith('v') ? version : `v${version}`}
             </span>
           )}
@@ -546,7 +546,7 @@ const HostIdleRow: React.FC<HostIdleRowProps> = ({
             target="_blank"
             rel="noreferrer"
             onClick={(e) => e.stopPropagation()}
-            className="inline-flex items-center gap-0.5 px-1.5 py-px rounded text-[8.5px] font-mono font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
+            className="inline-flex items-center gap-0.5 px-1.5 py-px rounded text-[8.5px] font-mono font-bold studio-badge-warning border hover:bg-[var(--studio-badge-warning-hover-bg)] transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
             title={`发现官方新版本 v${latestVersion.replace(/^v/, '')}，点击前往官网查看或更新 ↗`}
           >
             <span>↑ v{latestVersion.replace(/^v/, '')}</span>
@@ -556,10 +556,10 @@ const HostIdleRow: React.FC<HostIdleRowProps> = ({
 
       {/* 下行：与名称左对齐的状态描述 + 右对齐的操作组（主 CTA 靠最右对齐） */}
       <div className={`flex items-center justify-between gap-2 min-w-0 ${compact ? 'pl-7' : 'pl-8'}`}>
-        <div className="text-[10px] text-slate-400 dark:text-slate-500 flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+        <div className="text-[10px] text-[var(--studio-text-muted)] flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
           {isChecking ? (
-            <span className="inline-flex items-center gap-1 text-sky-600 dark:text-sky-400 font-medium whitespace-nowrap">
-              <Loader2 size={9} className="animate-spin shrink-0 text-sky-500" />
+            <span className="inline-flex items-center gap-1 text-[var(--studio-text-info)] font-medium whitespace-nowrap">
+              <Loader2 size={9} className="animate-spin shrink-0 text-[var(--studio-text-info)]" />
               <span>{s.hostStatusChecking || '探测中...'}</span>
             </span>
           ) : (
@@ -568,14 +568,14 @@ const HostIdleRow: React.FC<HostIdleRowProps> = ({
                 <span
                   className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                     !isInstalled
-                      ? 'border border-slate-300 dark:border-slate-600'
+                      ? 'border border-[var(--md-sys-color-outline)]'
                       : isRunning
-                        ? 'bg-emerald-500'
-                        : 'bg-slate-300 dark:bg-slate-600'
+                        ? 'bg-[var(--studio-badge-active-dot)]'
+                        : 'bg-[var(--studio-badge-neutral-dot)]'
                   }`}
                 />
               )}
-              <span className={`truncate ${isRunning ? 'text-slate-500 dark:text-slate-400' : ''}`}>
+              <span className={`truncate ${isRunning ? 'text-[var(--studio-text-secondary)] font-medium' : ''}`}>
                 {!host
                   ? missingHostStatus
                   : !isInstalled
@@ -606,8 +606,8 @@ const HostIdleRow: React.FC<HostIdleRowProps> = ({
                 compact ? 'h-5 min-w-[46px] px-2 text-[9.5px]' : 'h-6 min-w-[52px] px-2 text-[10px]'
               } ${
                 operatingHost === hostKey
-                  ? 'bg-[var(--md-sys-color-primary)]/80 text-white cursor-wait'
-                  : 'bg-[var(--md-sys-color-primary)] text-white hover:brightness-110 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
+                  ? 'bg-[var(--md-sys-color-primary)]/80 text-[var(--md-sys-color-on-primary)] cursor-wait'
+                  : 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] hover:brightness-110 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
               }`}
               title="接入本地代理"
             >
@@ -624,7 +624,7 @@ const HostIdleRow: React.FC<HostIdleRowProps> = ({
               title={hostKey === 'cli' ? s.hostCliInstallManualHint : undefined}
               target="_blank"
               rel="noreferrer"
-              className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md font-medium bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600 transition-all cursor-pointer ${
+              className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md font-medium bg-[var(--md-sys-color-surface-variant)] text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-container-highest)] transition-all cursor-pointer ${
                 compact ? 'h-5 px-2 text-[9.5px]' : 'h-6 px-2 text-[10px]'
               }`}
             >
@@ -635,9 +635,9 @@ const HostIdleRow: React.FC<HostIdleRowProps> = ({
             <div
               className={`${
                 compact ? 'h-5 w-10' : 'h-6 w-11'
-              } rounded-md bg-slate-100 dark:bg-slate-800/60 border border-slate-200/40 dark:border-slate-700/40 animate-pulse flex items-center justify-center`}
+              } rounded-md studio-skeleton-shimmer border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)] flex items-center justify-center`}
             >
-              <span className="w-5 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700" />
+              <span className="w-5 h-1.5 rounded-full bg-[var(--md-sys-color-outline-variant)]" />
             </div>
           ) : null}
         </div>
@@ -664,7 +664,7 @@ const HostCompactControls: React.FC<HostCompactControlsProps> = ({
   onConfigurePath,
 }) => {
   const { s } = useTranslation();
-  const buttonClass = 'inline-flex items-center justify-center w-5 h-5 rounded text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
+  const buttonClass = 'inline-flex items-center justify-center w-5 h-5 rounded text-[var(--studio-text-tertiary)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
 
   return (
     <>

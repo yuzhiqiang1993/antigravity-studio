@@ -226,7 +226,8 @@ test('dispatch table uses captured identity, handles missing fields and masks ac
   assert.match(upstreamMapped, /gemini-4-argon-medium/);
   assert.match(upstreamMapped, /gemini-4-argon-trial/);
   const failed = render([log('failed', { error_source: 'UPSTREAM_TRANSPORT' })]);
-  assert.match(failed, /bg-rose-500/);
+  assert.match(failed, /studio-badge-error/);
+  assert.match(failed, /--studio-badge-error-dot/);
   const byok = render([log('byok', { is_official_passthrough: false, provider_name: 'Local provider' })]);
   assert.match(byok, /Local provider/);
   assert.doesNotMatch(byok, /review@example\.test|粘性会话/);

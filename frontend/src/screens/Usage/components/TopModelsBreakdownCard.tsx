@@ -78,7 +78,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
             return (
               <div
                 key={b.id || idx}
-                className="group rounded-xl border p-3.5 space-y-3 transition-all duration-200 hover:border-sky-400/40 hover:shadow-xs hover:bg-slate-100/60 dark:hover:bg-slate-800/60 cursor-pointer"
+                className="group rounded-xl border p-3.5 space-y-3 transition-all duration-200 hover:border-[var(--md-sys-color-primary)]/40 hover:shadow-xs hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] cursor-pointer"
                 style={{
                   background: isDark ? 'rgba(15, 23, 42, 0.4)' : 'rgba(248, 250, 252, 0.9)',
                   borderColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(15, 23, 42, 0.06)',
@@ -95,21 +95,17 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                         fontSize: TypographyTokens.rankNumber,
                         background:
                           idx < 3
-                            ? 'var(--md-sys-color-primary-container)'
-                            : isDark
-                            ? 'rgba(255,255,255,0.06)'
-                            : 'rgba(15,23,42,0.06)',
+                            ? 'var(--studio-badge-active-bg)'
+                            : 'var(--md-sys-color-surface-variant)',
                         color:
                           idx < 3
-                            ? 'var(--md-sys-color-primary)'
-                            : isDark
-                            ? 'rgba(255,255,255,0.6)'
-                            : 'rgba(15,23,42,0.6)',
+                            ? 'var(--studio-badge-active-fg)'
+                            : 'var(--studio-text-secondary)',
                       }}
                     >
                       {idx + 1}
                     </span>
-                    <span className="text-sm font-bold text-slate-800 dark:text-slate-100 truncate transition-colors group-hover:text-[var(--studio-text-accent)]" title={b.id}>
+                    <span className="text-sm font-bold text-[var(--studio-text-primary)] truncate transition-colors group-hover:text-[var(--studio-text-accent)]" title={b.id}>
                       {b.display_name || b.id}
                     </span>
                   </div>
@@ -125,8 +121,8 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                         style={{
                           color:
                             b.pricing_status !== 'unpriced' && b.pricing_matched && (b.cost_usd ?? 0) > 0
-                              ? 'var(--md-sys-color-primary, #0284c7)'
-                              : undefined,
+                              ? 'var(--studio-text-accent, #075985)'
+                              : 'var(--studio-text-secondary)',
                         }}
                         title={costText}
                       >
@@ -211,7 +207,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                       <span className="text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
                         {s.usageTokenPromptInput}:
                       </span>
-                      <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">
+                      <span className="font-semibold text-[var(--studio-text-primary)] font-mono">
                         {formatTokens(inputTokens, isEnglish)}
                       </span>
                     </span>
@@ -222,7 +218,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                       <span className="text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
                         {s.usageTokenCacheRead}:
                       </span>
-                      <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">
+                      <span className="font-semibold text-[var(--studio-text-primary)] font-mono">
                         {formatTokens(cacheReadTokens, isEnglish)}
                       </span>
                     </span>
@@ -233,7 +229,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                       <span className="text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
                         {s.usageTokenModelOutput}:
                       </span>
-                      <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">
+                      <span className="font-semibold text-[var(--studio-text-primary)] font-mono">
                         {formatTokens(outputTokens, isEnglish)}
                       </span>
                     </span>
@@ -244,7 +240,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                       <span className="text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
                         {s.usageTokenThinking}:
                       </span>
-                      <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">
+                      <span className="font-semibold text-[var(--studio-text-primary)] font-mono">
                         {formatTokens(reasoningTokens, isEnglish)}
                       </span>
                     </span>
@@ -255,7 +251,7 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                       <span className="text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
                         {s.usageTokenUnattributed}:
                       </span>
-                      <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">
+                      <span className="font-semibold text-[var(--studio-text-primary)] font-mono">
                         {formatTokens(unattributedTokens, isEnglish)}
                       </span>
                     </span>

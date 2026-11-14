@@ -88,10 +88,10 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = ({
           : s.modelsOfficialWaitingSync);
 
   const statusColor = (() => {
-    if (isTesting || isFetching || !hasAccounts) return 'var(--studio-status-warning, #92400E)';
-    if (hasError) return 'var(--md-sys-color-error, #B91C1C)';
-    if (groupedModels.length > 0) return 'var(--studio-status-success, #047857)';
-    return 'var(--md-sys-color-on-surface-variant, #475569)';
+    if (isTesting || isFetching || !hasAccounts) return 'var(--studio-badge-warning-dot, #92400E)';
+    if (hasError) return 'var(--studio-badge-error-dot, #B91C1C)';
+    if (groupedModels.length > 0) return 'var(--studio-badge-success-dot, #065F46)';
+    return 'var(--studio-badge-neutral-dot, #475569)';
   })();
 
   const cards = useMemo(
@@ -134,12 +134,12 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3 px-1 py-0.5">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <span
-            className={`h-2 w-2 shrink-0 rounded-full ${isTesting || isFetching ? 'animate-pulse' : ''}`}
+            className={`h-2 w-2 shrink-0 rounded-full ${isTesting || isFetching ? 'studio-dot-gentle' : ''}`}
             style={{ backgroundColor: statusColor }}
           />
           <span
             className="truncate text-[14px]"
-            style={{ color: hasError ? 'var(--md-sys-color-error, #B91C1C)' : 'var(--md-sys-color-on-surface, #0F172A)' }}
+            style={{ color: hasError ? 'var(--studio-text-error, #7F1D1D)' : 'var(--studio-text-primary, #0F172A)' }}
             title={statusText}
           >
             {statusText}

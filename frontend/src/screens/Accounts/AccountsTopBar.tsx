@@ -450,11 +450,11 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
                   finished: claudeScreeningFinishedCount,
                   total: claudeScreeningTotalCount,
                 })}
-                className="border border-orange-500/30 bg-orange-500/10 text-orange-600 dark:text-orange-400"
+                className="border studio-badge-active"
                 animation={refresh}
                 playing={true}
-                strokeColor="#EA580C"
-                icon={<RefreshIcon size={16} className="animate-spin" />}
+                strokeColor="var(--studio-badge-active-fg, #075985)"
+                icon={<RefreshIcon size={16} className="animate-spin" style={{ color: 'var(--studio-badge-active-fg, #075985)' }} />}
               />
             )}
 

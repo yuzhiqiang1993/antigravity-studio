@@ -224,7 +224,7 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
                   onClick={() => setQuery('')}
                   title={s.commonClear}
                   aria-label={s.commonClear}
-                  className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-black/5 hover:text-slate-600 dark:hover:bg-white/10 dark:hover:text-slate-200"
+                  className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--studio-icon-muted)] transition-colors hover:bg-black/5 hover:text-[var(--studio-text-primary)] dark:hover:bg-white/10"
                 >
                   <X size={12} />
                 </button>
@@ -239,7 +239,7 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
                 value: tab.filter,
                 label: tab.label,
                 activeColor: tab.isWarning
-                  ? 'var(--studio-status-warning, #92400E)'
+                  ? 'var(--studio-text-warning, #78350F)'
                   : undefined,
               }))}
             />
@@ -304,13 +304,13 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
         <div
           className="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--studio-status-warning-container, #FEF3C7) 50%, transparent)',
-            borderColor: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 45%, transparent)',
+            backgroundColor: 'var(--studio-badge-warning-bg, #FBF0D9)',
+            borderColor: 'var(--studio-badge-warning-border)',
           }}
         >
           <div className="flex min-w-0 flex-1 items-center gap-2">
-            <Info size={16} className="shrink-0" style={{ color: 'var(--studio-status-warning, #92400E)' }} />
-            <span className="text-[12px]" style={{ color: 'var(--studio-status-on-warning-container, #78350F)' }}>
+            <Info size={16} className="shrink-0" style={{ color: 'var(--studio-badge-warning-dot, #92400E)' }} />
+            <span className="text-[12px]" style={{ color: 'var(--studio-badge-warning-fg, #78350F)' }}>
               {fillTemplate(s.providerIncompleteWarningMessage, { count: incompleteModels.length })}
             </span>
           </div>
@@ -318,7 +318,7 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
             type="button"
             onClick={() => setFilterTab('INCOMPLETE')}
             className="h-[26px] shrink-0 cursor-pointer rounded px-2 text-[12px] font-bold transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-            style={{ color: 'var(--studio-status-warning, #92400E)' }}
+            style={{ color: 'var(--studio-badge-warning-fg, #78350F)' }}
           >
             {fillTemplate(s.providerFilterIncomplete, { count: incompleteModels.length })}
           </button>
@@ -346,7 +346,7 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
               className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-[12px] font-medium transition-colors hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-60 dark:hover:bg-white/10"
               style={{
                 borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 80%, transparent)',
-                color: 'var(--md-sys-color-primary, #0284C7)',
+                color: 'var(--studio-text-accent, #075985)',
               }}
             >
               <span>
@@ -363,7 +363,7 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
                 className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-[12px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
                 style={{
                   borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 80%, transparent)',
-                  color: 'var(--md-sys-color-primary, #0284C7)',
+                  color: 'var(--studio-text-accent, #075985)',
                 }}
               >
                 <span>{s.providerBatchSetContext}</span>
@@ -404,7 +404,7 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
                 className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-[12px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
                 style={{
                   borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 80%, transparent)',
-                  color: 'var(--md-sys-color-primary, #0284C7)',
+                  color: 'var(--studio-text-accent, #075985)',
                 }}
               >
                 <span>{s.providerBatchSetOutput}</span>
@@ -444,7 +444,7 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
       {/* 模型列表 */}
       {filteredModels.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2.5">
-          <SearchX size={36} style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 40%, transparent)' }} />
+          <SearchX size={36} style={{ color: 'var(--studio-icon-muted, #4B5B70)' }} />
           <span className="text-[14px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
             {query.trim() !== ''
               ? fillTemplate(s.providerNoModelsFound, { query })
@@ -462,7 +462,7 @@ export const ProviderModelSelectionStep: React.FC<ProviderModelSelectionStepProp
               className="mt-1 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-[12px] font-semibold transition-colors hover:bg-black/5 dark:hover:bg-white/10"
               style={{
                 borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-                color: 'var(--md-sys-color-primary, #0284C7)',
+                color: 'var(--studio-text-accent, #075985)',
               }}
             >
               <Plus size={15} />

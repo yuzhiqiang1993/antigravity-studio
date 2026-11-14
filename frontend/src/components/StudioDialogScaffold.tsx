@@ -140,7 +140,7 @@ export const StudioDialogScaffold: React.FC<StudioDialogScaffoldProps> = ({
                           'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)',
                         borderColor:
                           'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 20%, transparent)',
-                        color: 'var(--md-sys-color-primary, #0284C7)',
+                        color: 'var(--studio-text-accent, #075985)',
                       }}
                     >
                       {icon}

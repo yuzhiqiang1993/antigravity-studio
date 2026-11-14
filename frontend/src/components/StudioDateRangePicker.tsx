@@ -242,7 +242,7 @@ export const StudioDateRangePicker: React.FC<StudioDateRangePickerProps> = ({
         </div>
 
         {/* 分割线 */}
-        <div className="h-px bg-slate-200/70 dark:bg-slate-800 mb-4" />
+        <div className="h-px bg-[var(--md-sys-color-outline-variant)]/70 mb-4" />
 
         {/* 2. 主体左右分栏布局 */}
         <div className="flex gap-5">
@@ -262,15 +262,15 @@ export const StudioDateRangePicker: React.FC<StudioDateRangePickerProps> = ({
                 }}
                 className={`rounded-xl border p-2.5 cursor-pointer transition-all ${
                   activeField === 'start'
-                    ? 'border-sky-500 dark:border-sky-400 bg-sky-50/50 dark:bg-sky-950/30 ring-1 ring-sky-400/40 shadow-xs'
-                    : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700'
+                    ? 'border-[var(--md-sys-color-primary)] bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_42%,transparent)] ring-1 ring-[color-mix(in_srgb,var(--md-sys-color-primary)_35%,transparent)] shadow-xs'
+                    : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] hover:border-[var(--md-sys-color-outline)]'
                 }`}
               >
                 <div className="text-[10px] text-[var(--studio-text-muted)] mb-1">
                   {(s as any).usageStartTimeLabel || '开始时间'}
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                  <span className="text-xs font-bold text-[var(--studio-text-primary)]">
                     {formatDateWithSlash(startDate)}
                   </span>
                   <input
@@ -281,7 +281,7 @@ export const StudioDateRangePicker: React.FC<StudioDateRangePickerProps> = ({
                       setSelectedPreset(null);
                     }}
                     onClick={(e) => e.stopPropagation()}
-                    className="ml-auto px-1.5 py-0.5 text-[11px] border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:outline-none focus:border-sky-500"
+                    className="ml-auto px-1.5 py-0.5 text-[11px] border border-[var(--md-sys-color-outline-variant)] rounded-md bg-[var(--md-sys-color-surface-container-lowest)] text-[var(--studio-text-primary)] focus:outline-none focus:border-[var(--md-sys-color-primary)]"
                   />
                 </div>
               </div>
@@ -297,17 +297,17 @@ export const StudioDateRangePicker: React.FC<StudioDateRangePickerProps> = ({
                 }}
                 className={`rounded-xl border p-2.5 transition-all ${
                   followNow
-                    ? 'opacity-60 cursor-not-allowed border-slate-200 dark:border-slate-800 bg-slate-50/30 dark:bg-slate-900/40'
+                    ? 'opacity-60 cursor-not-allowed border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)]'
                     : activeField === 'end'
-                      ? 'border-sky-500 dark:border-sky-400 bg-sky-50/50 dark:bg-sky-950/30 ring-1 ring-sky-400/40 shadow-xs cursor-pointer'
-                      : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700 cursor-pointer'
+                      ? 'border-[var(--md-sys-color-primary)] bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_42%,transparent)] ring-1 ring-[color-mix(in_srgb,var(--md-sys-color-primary)_35%,transparent)] shadow-xs cursor-pointer'
+                      : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] hover:border-[var(--md-sys-color-outline)] cursor-pointer'
                 }`}
               >
                 <div className="text-[10px] text-[var(--studio-text-muted)] mb-1">
                   {(s as any).usageEndTimeLabel || '结束时间'}
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                  <span className="text-xs font-bold text-[var(--studio-text-primary)]">
                     {formatDateWithSlash(followNow ? now : endDate)}
                   </span>
                   <input
@@ -319,7 +319,7 @@ export const StudioDateRangePicker: React.FC<StudioDateRangePickerProps> = ({
                       setSelectedPreset(null);
                     }}
                     onClick={(e) => e.stopPropagation()}
-                    className={`ml-auto px-1.5 py-0.5 text-[11px] border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:outline-none focus:border-sky-500 ${
+                    className={`ml-auto px-1.5 py-0.5 text-[11px] border border-[var(--md-sys-color-outline-variant)] rounded-md bg-[var(--md-sys-color-surface-container-lowest)] text-[var(--studio-text-primary)] focus:outline-none focus:border-[var(--md-sys-color-primary)] ${
                       followNow ? 'cursor-not-allowed opacity-75' : ''
                     }`}
                   />
@@ -327,7 +327,7 @@ export const StudioDateRangePicker: React.FC<StudioDateRangePickerProps> = ({
               </div>
 
               {/* 结束时间跟随当前时刻 Checkbox */}
-              <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer pt-1">
+              <label className="flex items-center gap-2 text-xs text-[var(--studio-text-secondary)] cursor-pointer pt-1">
                 <input
                   type="checkbox"
                   checked={followNow}
@@ -339,24 +339,24 @@ export const StudioDateRangePicker: React.FC<StudioDateRangePickerProps> = ({
                     }
                     setSelectedPreset(null);
                   }}
-                  className="w-3.5 h-3.5 rounded border-slate-300 text-sky-500 cursor-pointer"
+                  className="w-3.5 h-3.5 rounded border-[var(--md-sys-color-outline-variant)] accent-[var(--md-sys-color-primary)] cursor-pointer"
                 />
                 <span>{(s as any).usageFollowNowLabel || '结束时间跟随当前时刻'}</span>
               </label>
 
               {rangeError && (
-                <div role="alert" className="text-[11px] text-rose-500 pt-1">
+                <div role="alert" className="text-[11px] text-[var(--studio-text-error)] font-medium pt-1">
                   {rangeError}
                 </div>
               )}
             </div>
 
             {/* 底部操作按钮 [取消] [确定] */}
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--md-sys-color-outline-variant)]/60">
               <button
                 type="button"
                 onClick={onDismiss}
-                className="px-3.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 rounded-lg cursor-pointer transition-colors"
+                className="px-3.5 py-1.5 text-xs font-medium text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)]/70 rounded-lg cursor-pointer transition-colors"
               >
                 {(s as any).commonCancel || '取消'}
               </button>
@@ -372,17 +372,17 @@ export const StudioDateRangePicker: React.FC<StudioDateRangePickerProps> = ({
           </div>
 
           {/* 右侧：月度交互式日历网格 */}
-          <div className="flex-1 rounded-xl border border-slate-100 dark:border-slate-800/80 p-3 bg-slate-50/40 dark:bg-slate-800/20">
+          <div className="flex-1 rounded-xl border border-[var(--md-sys-color-outline-variant)]/80 p-3 bg-[var(--md-sys-color-surface-container-low)]">
             {/* 年月头部导航 */}
             <div className="flex items-center justify-between mb-3">
               <button
                 type="button"
                 onClick={() => shiftMonth(-1)}
-                className="p-1 rounded-lg text-[var(--studio-icon-muted)] hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer transition-colors"
+                className="p-1 rounded-lg text-[var(--studio-icon-muted)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)]/70 cursor-pointer transition-colors"
               >
                 <ChevronLeft size={14} />
               </button>
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+              <span className="text-xs font-bold text-[var(--studio-text-primary)]">
                 {isEnglish
                   ? `${new Date(viewYear, viewMonth).toLocaleString('en-US', { month: 'long', year: 'numeric' })}`
                   : `${viewYear} 年 ${viewMonth + 1} 月`}
@@ -390,7 +390,7 @@ export const StudioDateRangePicker: React.FC<StudioDateRangePickerProps> = ({
               <button
                 type="button"
                 onClick={() => shiftMonth(1)}
-                className="p-1 rounded-lg text-[var(--studio-icon-muted)] hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer transition-colors"
+                className="p-1 rounded-lg text-[var(--studio-icon-muted)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)]/70 cursor-pointer transition-colors"
               >
                 <ChevronRight size={14} />
               </button>
@@ -425,10 +425,10 @@ export const StudioDateRangePicker: React.FC<StudioDateRangePickerProps> = ({
                       isStart || isEnd
                         ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] font-bold shadow-xs'
                         : inRange
-                          ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_60%,transparent)] text-[var(--studio-text-accent)] font-medium'
+                          ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_60%,transparent)] text-[var(--md-sys-color-on-primary-container)] font-medium'
                           : isFuture
-                            ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed'
-                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-700/60 cursor-pointer'
+                            ? 'text-[var(--studio-text-muted)] opacity-45 cursor-not-allowed'
+                            : 'text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] cursor-pointer'
                     }`}
                   >
                     {d.getDate()}

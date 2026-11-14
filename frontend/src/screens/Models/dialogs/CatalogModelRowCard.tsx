@@ -157,7 +157,7 @@ export const CatalogModelRowCard: React.FC<{
                   style={{
                     backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 12%, transparent)',
                     borderColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)',
-                    color: 'var(--md-sys-color-primary, #0284C7)',
+                    color: 'var(--studio-text-accent, #075985)',
                   }}
                   title={s.commonSave || '保存'}
                 >
@@ -180,17 +180,17 @@ export const CatalogModelRowCard: React.FC<{
                     setNameDraft(config.name);
                     setIsEditingName(true);
                   }}
-                  className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-[var(--studio-icon-muted)] opacity-0 transition-opacity group-hover/name:opacity-100 hover:text-[var(--md-sys-color-primary,#0284C7)]"
+                  className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-[var(--studio-icon-muted)] opacity-0 transition-opacity group-hover/name:opacity-100 hover:text-[var(--studio-text-accent,#075985)]"
                   title={s.providerModelNameEditTooltip || '修改模型显示名称'}
                 >
                   <Pencil size={12} />
                 </button>
                 {config.isUnavailable && (
                   <span
-                    className="shrink-0 rounded px-1.5 py-px text-[10px]"
+                    className="shrink-0 rounded px-1.5 py-px text-[10px] font-medium"
                     style={{
-                      backgroundColor: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 12%, transparent)',
-                      color: 'var(--studio-status-warning, #92400E)',
+                      backgroundColor: 'var(--studio-badge-warning-bg, #FBF0D9)',
+                      color: 'var(--studio-badge-warning-fg, #78350F)',
                     }}
                   >
                     {s.providerUnprobedCatalog}
@@ -200,7 +200,7 @@ export const CatalogModelRowCard: React.FC<{
             )}
             <span
               className="truncate font-mono text-[12px]"
-              style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 70%, transparent)' }}
+              style={{ color: 'var(--studio-text-muted, #4B5B70)' }}
               title={config.id}
             >
               {config.id}
@@ -214,7 +214,7 @@ export const CatalogModelRowCard: React.FC<{
             <button
               type="button"
               onClick={onRemoveModel}
-              className="flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--studio-icon-muted)] transition-colors hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+              className="flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--studio-icon-muted)] transition-colors hover:bg-[var(--studio-badge-error-bg)] hover:text-[var(--studio-text-error)]"
               title={s.commonDelete}
             >
               <Trash2 size={13} />
@@ -241,19 +241,19 @@ export const CatalogModelRowCard: React.FC<{
               className="inline-flex h-[26px] items-center gap-1 rounded-md px-2 text-[10px] font-semibold transition-all enabled:cursor-pointer enabled:hover:brightness-[1.04] disabled:cursor-default"
               style={{
                 backgroundColor: config.isTestSuccess
-                  ? 'var(--studio-status-success-container, #DCFCE7)'
-                  : 'var(--md-sys-color-error-container, #FEE2E2)',
+                  ? 'var(--studio-badge-success-bg, #E6F2EC)'
+                  : 'var(--studio-badge-error-bg, #FDECEC)',
                 color: config.isTestSuccess
-                  ? 'var(--studio-status-on-success-container, #064E3B)'
-                  : 'var(--md-sys-color-on-error-container, #7F1D1D)',
+                  ? 'var(--studio-badge-success-fg, #064E3B)'
+                  : 'var(--studio-badge-error-fg, #7F1D1D)',
               }}
             >
               <span
                 className="h-1.5 w-1.5 rounded-full"
                 style={{
                   backgroundColor: config.isTestSuccess
-                    ? 'var(--studio-status-success, #047857)'
-                    : 'var(--md-sys-color-error, #B91C1C)',
+                    ? 'var(--studio-badge-success-dot, #065F46)'
+                    : 'var(--studio-badge-error-dot, #B91C1C)',
                 }}
               />
               {config.testStatusText}
@@ -266,7 +266,7 @@ export const CatalogModelRowCard: React.FC<{
               className="h-[26px] rounded-md border px-2.5 text-[12px] transition-colors enabled:cursor-pointer enabled:hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-40 dark:enabled:hover:bg-white/10"
               style={{
                 borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 80%, transparent)',
-                color: 'var(--md-sys-color-primary, #0284C7)',
+                color: 'var(--studio-text-accent, #075985)',
               }}
             >
               {s.providerTestBtn}
@@ -286,12 +286,12 @@ export const CatalogModelRowCard: React.FC<{
               className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border px-2 text-[10px] transition-colors hover:brightness-[1.03]"
               style={{
                 backgroundColor: isInputMissing
-                  ? 'color-mix(in srgb, var(--studio-status-warning, #92400E) 12%, transparent)'
+                  ? 'var(--studio-badge-warning-bg, #FBF0D9)'
                   : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 50%, transparent)',
                 borderColor: isInputMissing
-                  ? 'color-mix(in srgb, var(--studio-status-warning, #92400E) 85%, transparent)'
+                  ? 'var(--studio-badge-warning-border)'
                   : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
-                color: isInputMissing ? 'var(--studio-status-warning, #92400E)' : 'var(--md-sys-color-on-surface, #0F172A)',
+                color: isInputMissing ? 'var(--studio-badge-warning-fg, #78350F)' : 'var(--md-sys-color-on-surface, #0F172A)',
                 fontWeight: isInputMissing ? 600 : 400,
               }}
             >
@@ -353,12 +353,12 @@ export const CatalogModelRowCard: React.FC<{
               className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border px-2 text-[10px] transition-colors hover:brightness-[1.03]"
               style={{
                 backgroundColor: isOutputMissing
-                  ? 'color-mix(in srgb, var(--studio-status-warning, #92400E) 12%, transparent)'
+                  ? 'var(--studio-badge-warning-bg, #FBF0D9)'
                   : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 50%, transparent)',
                 borderColor: isOutputMissing
-                  ? 'color-mix(in srgb, var(--studio-status-warning, #92400E) 85%, transparent)'
+                  ? 'var(--studio-badge-warning-border)'
                   : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
-                color: isOutputMissing ? 'var(--studio-status-warning, #92400E)' : 'var(--md-sys-color-on-surface, #0F172A)',
+                color: isOutputMissing ? 'var(--studio-badge-warning-fg, #78350F)' : 'var(--md-sys-color-on-surface, #0F172A)',
                 fontWeight: isOutputMissing ? 600 : 400,
               }}
             >
@@ -427,8 +427,8 @@ export const CatalogModelRowCard: React.FC<{
                 ? 'var(--studio-feature-border, #CBD5E1)'
                 : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
               color: config.isVision
-                ? 'var(--studio-feature-vision-fg, #0369A1)'
-                : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 65%, transparent)',
+                ? 'var(--studio-feature-vision-fg, #075985)'
+                : 'var(--studio-text-muted, #4B5B70)',
               fontWeight: config.isVision ? 600 : 400,
             }}
           >
@@ -447,8 +447,8 @@ export const CatalogModelRowCard: React.FC<{
                 ? 'var(--studio-feature-border, #CBD5E1)'
                 : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
               color: config.isTools
-                ? 'var(--studio-feature-tools-fg, #0F766E)'
-                : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 65%, transparent)',
+                ? 'var(--studio-feature-tools-fg, #115E59)'
+                : 'var(--studio-text-muted, #4B5B70)',
               fontWeight: config.isTools ? 600 : 400,
             }}
           >
@@ -468,7 +468,7 @@ export const CatalogModelRowCard: React.FC<{
                 : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
               color: config.isReasoning
                 ? 'var(--studio-feature-reasoning-fg, #6B21A8)'
-                : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 65%, transparent)',
+                : 'var(--studio-text-muted, #4B5B70)',
               fontWeight: config.isReasoning ? 600 : 400,
             }}
             title={protocol}

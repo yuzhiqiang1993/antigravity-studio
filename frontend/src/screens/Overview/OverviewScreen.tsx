@@ -299,12 +299,12 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
               onClick={togglePrivacyMode}
               className={`text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 ${
                 isPrivacyMode
-                  ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_15%,transparent)] text-[var(--md-sys-color-primary)] border-[color-mix(in_srgb,var(--md-sys-color-primary)_35%,transparent)] shadow-2xs'
+                  ? 'bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] border-[var(--studio-badge-active-border)] shadow-2xs'
                   : 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] border-[var(--md-sys-color-outline-variant)]'
               }`}
               title={isPrivacyMode ? (s.privacyModeTooltipOn || '退出隐私模式（显示完整项目、会话与账号）') : (s.privacyModeTooltipOff || '开启隐私脱敏模式（脱敏项目、会话与账号，方便截图分享）')}
             >
-              {isPrivacyMode ? <EyeOff size={14} className="text-[var(--md-sys-color-primary)]" /> : <Eye size={14} />}
+              {isPrivacyMode ? <EyeOff size={14} className="text-[var(--studio-badge-active-fg)]" /> : <Eye size={14} />}
               <span>{isPrivacyMode ? (s.privacyModeOn || '隐私模式已开') : (s.privacyModeOff || '隐私模式')}</span>
             </button>
           </div>

@@ -45,18 +45,18 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     if (this.state.hasError) {
       const title = this.props.fallbackTitle || '界面渲染异常';
       return (
-        <div className="flex flex-col items-center justify-center p-8 m-4 rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/50 dark:bg-rose-950/20 text-slate-800 dark:text-slate-100 select-none shadow-sm">
-          <div className="flex items-center gap-2.5 text-rose-600 dark:text-rose-400 font-bold text-base mb-2">
+        <div className="flex flex-col items-center justify-center p-8 m-4 rounded-2xl border border-[var(--studio-badge-error-border)] bg-[var(--studio-badge-error-bg)] text-[var(--studio-text-primary)] select-none shadow-sm">
+          <div className="flex items-center gap-2.5 text-[var(--studio-text-error)] font-bold text-base mb-2">
             <AlertTriangle size={20} />
             <span>{title}</span>
           </div>
 
-          <p className="text-xs text-slate-600 dark:text-slate-400 mb-4 text-center max-w-md">
+          <p className="text-xs text-[var(--studio-text-secondary)] mb-4 text-center max-w-md">
             {this.state.error?.message || '组件渲染过程中发生未捕获的错误。'}
           </p>
 
           {this.state.error?.stack && (
-            <pre className="w-full max-w-xl p-3 mb-4 rounded-lg bg-black/5 dark:bg-black/40 text-[10px] font-mono text-slate-700 dark:text-slate-300 overflow-x-auto max-h-36 border border-slate-200/60 dark:border-slate-800">
+            <pre className="w-full max-w-xl p-3 mb-4 rounded-lg bg-black/5 dark:bg-black/40 text-[10px] font-mono text-[var(--studio-text-secondary)] overflow-x-auto max-h-36 border border-[var(--md-sys-color-outline-variant)]/60">
               {this.state.error.stack}
             </pre>
           )}

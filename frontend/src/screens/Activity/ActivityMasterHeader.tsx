@@ -143,7 +143,7 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
             size={14}
             strokeColor={
               isFilterActive(filter)
-                ? "var(--md-sys-color-primary, #0284C7)"
+                ? "var(--studio-text-accent, #075985)"
                 : "var(--studio-text-secondary, #334155)"
             }
             render={(events, animatedIcon) => (
@@ -163,7 +163,7 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
                     ? "color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, var(--md-sys-color-surface,#FFFFFF))"
                     : "var(--md-sys-color-surface, #FFFFFF)",
                   color: isFilterActive(filter)
-                    ? "var(--md-sys-color-primary, #0284C7)"
+                    ? "var(--studio-text-accent, #075985)"
                     : "var(--studio-text-secondary, #334155)",
                 }}
               >
@@ -185,7 +185,7 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
             active={!autoScroll}
             strokeColor={
               autoScroll
-                ? "var(--md-sys-color-primary, #0284C7)"
+                ? "var(--studio-text-accent, #075985)"
                 : "var(--studio-text-secondary, #334155)"
             }
             render={(events, animatedIcon) => (
@@ -206,11 +206,11 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
                     ? "color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, var(--md-sys-color-surface,#FFFFFF))"
                     : "var(--md-sys-color-surface, #FFFFFF)",
                   color: autoScroll
-                    ? "var(--md-sys-color-primary, #0284C7)"
+                    ? "var(--studio-text-accent, #075985)"
                     : "var(--studio-text-secondary, #334155)",
                 }}
               >
-                {autoScroll && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />}
+                {autoScroll && <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-active-dot)] shrink-0" />}
                 {animatedIcon}
                 <span>{(s as any).activityAutoScrollButton || "自动滚动"}</span>
               </button>
@@ -254,7 +254,7 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
                 ? "color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, var(--md-sys-color-surface,#FFFFFF))"
                 : "var(--md-sys-color-surface, #FFFFFF)",
               color: isPrivacyMode
-                ? "var(--md-sys-color-primary, #0284C7)"
+                ? "var(--studio-text-accent, #075985)"
                 : "var(--studio-text-secondary, #334155)",
             }}
           >
@@ -304,7 +304,7 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
                   value: "failed",
                   label: s.activityStatusFailed,
                   count: stats.failed_count,
-                  activeColor: stats.failed_count > 0 ? "#E11D48" : undefined,
+                  activeColor: stats.failed_count > 0 ? "var(--studio-text-error, #7F1D1D)" : undefined,
                 },
               ]}
             />
@@ -346,7 +346,7 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
           >
             {/* 首字耗时 */}
             <div className="flex items-center gap-1.5">
-              <Zap size={13} className="text-amber-500 shrink-0" />
+              <Zap size={13} className="text-[var(--studio-badge-warning-dot)] shrink-0" />
               <span className="text-[var(--studio-text-secondary)] font-medium text-xs">
                 {(s as any).activityMetricFirstToken || "首字"}
               </span>
@@ -404,11 +404,11 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--md-sys-color-surface-container-low)] border border-[var(--md-sys-color-outline-variant)] text-xs shrink-0"
             title={(s as any).activityMetricCacheHitTooltip || "缓存读取占总输入的比例（含缓存写入）"}
           >
-            <Database size={13} className="text-emerald-500 shrink-0" />
+            <Database size={13} className="text-[var(--studio-badge-success-dot)] shrink-0" />
             <span className="text-[var(--studio-text-secondary)] font-medium text-xs">
               {(s as any).activityMetricCacheHit || "缓存"}
             </span>
-            <span className="font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400">
+            <span className="font-mono font-bold text-xs text-[var(--studio-text-success)]">
               {cacheAvailable ? `${stats.cache_hit_rate.toFixed(1)}%` : "--"}
             </span>
             {cacheAvailable && (

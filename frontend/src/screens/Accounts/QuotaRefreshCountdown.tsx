@@ -48,8 +48,8 @@ export function QuotaRefreshCountdown({ state, isRefreshing }: {
     <StudioTooltip text={tooltip} className="shrink-0">
       <span
         className="inline-flex items-center gap-1 whitespace-nowrap font-mono text-[10px] tabular-nums"
-        style={{ color: state?.lastError ? 'var(--studio-status-warning)'
-          : isRefreshing || state?.isActive ? 'var(--md-sys-color-primary)'
+        style={{ color: state?.lastError ? 'var(--studio-text-warning)'
+          : isRefreshing || state?.isActive ? 'var(--studio-text-accent)'
           : 'var(--md-sys-color-on-surface-variant)' }}
         aria-label={tooltip}
       >

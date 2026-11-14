@@ -567,12 +567,13 @@ export const TrayPopoverApp: React.FC = () => {
           >
             <span
               className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                isOnline
-                  ? inFlightCount > 0
-                    ? 'bg-[#10B981] animate-pulse'
-                    : 'bg-[#10B981]'
-                  : 'bg-[#EF4444]'
+                isOnline && inFlightCount > 0 ? 'studio-dot-gentle' : ''
               }`}
+              style={{
+                backgroundColor: isOnline
+                  ? 'var(--studio-badge-success-dot, #065F46)'
+                  : 'var(--studio-badge-error-dot, #B91C1C)',
+              }}
             />
             {isOnline ? (
               <>
@@ -583,9 +584,8 @@ export const TrayPopoverApp: React.FC = () => {
                   <span
                     className="px-1.5 py-[0.5px] rounded-full text-[9.5px] font-bold tabular-nums"
                     style={{
-                      background:
-                        'color-mix(in srgb, var(--md-sys-color-primary) 15%, transparent)',
-                      color: 'var(--studio-text-accent)',
+                      background: 'var(--studio-badge-active-bg)',
+                      color: 'var(--studio-badge-active-fg)',
                     }}
                   >
                     {inFlightCount}
@@ -593,7 +593,7 @@ export const TrayPopoverApp: React.FC = () => {
                 )}
               </>
             ) : (
-              <span className="pr-0.5" style={{ color: 'var(--md-sys-color-error)' }}>
+              <span className="pr-0.5" style={{ color: 'var(--studio-text-error)' }}>
                 {copy.header.offline}
               </span>
             )}

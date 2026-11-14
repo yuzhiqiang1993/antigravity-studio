@@ -96,7 +96,7 @@ function highlightMatch(text: string, keyword: string): React.ReactNode {
   return (
     <>
       {text.slice(0, idx)}
-      <mark className="bg-amber-100 text-amber-800 rounded px-0.5">{text.slice(idx, idx + kw.length)}</mark>
+      <mark className="rounded px-0.5 bg-[var(--studio-badge-warning-bg)] text-[var(--studio-badge-warning-fg)]">{text.slice(idx, idx + kw.length)}</mark>
       {text.slice(idx + kw.length)}
     </>
   );
@@ -147,27 +147,27 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
   const firstTone = firstTokenMs === null || firstTokenMs === 0
     ? 'text-[var(--studio-text-muted)]'
     : firstTokenMs <= 3000
-      ? 'text-emerald-600 dark:text-emerald-400'
+      ? 'text-[var(--studio-text-success)]'
       : firstTokenMs <= 8000
         ? 'text-[var(--studio-text-primary)]'
         : firstTokenMs <= 15000
-          ? 'text-amber-600 dark:text-amber-400'
-          : 'text-rose-600 dark:text-rose-400';
+          ? 'text-[var(--studio-text-warning)]'
+          : 'text-[var(--studio-text-error)]';
 
   const durationTone = item.durationMs <= 0
     ? 'text-[var(--studio-text-muted)]'
     : item.durationMs <= 6000
       ? 'text-[var(--studio-text-primary)]'
       : item.durationMs <= 18000
-        ? 'text-amber-600 dark:text-amber-400'
-        : 'text-rose-600 dark:text-rose-400';
+        ? 'text-[var(--studio-text-warning)]'
+        : 'text-[var(--studio-text-error)]';
 
   const latencyIconTone =
     (firstTokenMs !== null && firstTokenMs > 15000) || item.durationMs > 18000
-      ? 'text-rose-500'
+      ? 'text-[var(--studio-badge-error-dot)]'
       : (firstTokenMs !== null && firstTokenMs > 8000) || item.durationMs > 6000
-        ? 'text-amber-500'
-        : 'text-emerald-500';
+        ? 'text-[var(--studio-badge-warning-dot)]'
+        : 'text-[var(--studio-badge-success-dot)]';
 
   const isUpstreamDifferent = Boolean(
     item.upstreamModel &&
@@ -193,27 +193,27 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
   const isMediumContext = totalPct >= 75 && totalPct < 90;
 
   const pctToneColor = isHighContext
-    ? 'text-rose-600 dark:text-rose-400'
+    ? 'text-[var(--studio-text-error)]'
     : isMediumContext
-      ? 'text-amber-600 dark:text-amber-400'
-      : 'text-[var(--md-sys-color-primary)] dark:text-sky-400';
+      ? 'text-[var(--studio-text-warning)]'
+      : 'text-[var(--studio-text-accent)]';
 
   const barFillColor = isHighContext
-    ? 'bg-rose-500 dark:bg-rose-400'
+    ? 'bg-[var(--studio-status-error)]'
     : isMediumContext
-      ? 'bg-amber-500 dark:bg-amber-400'
+      ? 'bg-[var(--studio-status-warning)]'
       : 'bg-[var(--md-sys-color-primary)]';
 
   const barTrackColor = isHighContext
-    ? 'bg-rose-100 dark:bg-rose-950/60'
+    ? 'bg-[color-mix(in_srgb,var(--studio-status-error)_18%,transparent)]'
     : isMediumContext
-      ? 'bg-amber-100 dark:bg-amber-950/50'
-      : 'bg-slate-200/80 dark:bg-slate-700/60';
+      ? 'bg-[color-mix(in_srgb,var(--studio-status-warning)_18%,transparent)]'
+      : 'bg-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)]';
 
   const indicatorBoxTone = isHighContext
-    ? 'border-rose-200 dark:border-rose-900/60 bg-rose-50/40 dark:bg-rose-950/25 hover:bg-rose-50/70 dark:hover:bg-rose-900/35'
+    ? 'border-[var(--studio-badge-error-border)] bg-[var(--studio-badge-error-bg)] hover:bg-[var(--studio-badge-error-hover-bg)]'
     : isMediumContext
-      ? 'border-amber-200 dark:border-amber-900/50 bg-amber-50/25 dark:bg-amber-950/15 hover:bg-amber-50/60 dark:hover:bg-amber-900/30'
+      ? 'border-[var(--studio-badge-warning-border)] bg-[var(--studio-badge-warning-bg)] hover:bg-[var(--studio-badge-warning-hover-bg)]'
       : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_80%,transparent)] hover:bg-[var(--md-sys-color-surface)]';
 
   const hasIn = item.inputTokens != null && item.inputTokens > 0;
@@ -231,17 +231,17 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
 
   const sessionBody = item.sessionTitle ? (
     <>
-      <MessageSquare size={13} className="shrink-0 text-[var(--studio-text-accent)] opacity-85" />
+      <MessageSquare size={13} className="shrink-0 text-[var(--studio-text-accent)]" />
       <span className="truncate font-bold text-[13.5px] text-[var(--studio-text-primary)]">
         {highlight(item.sessionTitle)}
       </span>
     </>
   ) : item.sessionId ? (
-    <span className="font-mono text-xs text-[var(--studio-text-secondary)] font-medium truncate opacity-85">
+    <span className="font-mono text-xs text-[var(--studio-text-secondary)] font-medium truncate">
       ID: {isPrivacy ? maskActivitySessionId(item.sessionId, true) : item.sessionId.slice(0, 8)}
     </span>
   ) : (
-    <span className="font-sans text-xs text-[var(--studio-text-secondary)] font-medium opacity-70 select-none">
+    <span className="font-sans text-xs text-[var(--studio-text-muted)] font-medium select-none">
       {en ? 'System Task' : '系统任务'}
     </span>
   );
@@ -259,20 +259,20 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
       : (en ? 'System Task' : '系统任务');
 
   const statusDotClass = isPending
-    ? 'bg-sky-500 ring-2 ring-sky-500/30 animate-pulse'
+    ? 'bg-[var(--studio-badge-active-dot)] studio-dot-gentle'
     : isError
-      ? 'bg-rose-500'
+      ? 'bg-[var(--studio-badge-error-dot)]'
       : isCancelled || item.statusTone === 'neutral'
-        ? 'bg-slate-400'
-        : 'bg-emerald-500';
+        ? 'bg-[var(--studio-badge-neutral-dot)]'
+        : 'bg-[var(--studio-badge-success-dot)]';
 
   const statusToneClass = isPending
-    ? 'text-sky-700 dark:text-sky-400'
+    ? 'text-[var(--studio-badge-active-fg)]'
     : isError
-      ? 'text-rose-700 dark:text-rose-400'
+      ? 'text-[var(--studio-text-error)]'
       : isCancelled || item.statusTone === 'neutral'
         ? 'text-[var(--studio-text-secondary)]'
-        : 'text-emerald-700 dark:text-emerald-400';
+        : 'text-[var(--studio-text-success)]';
 
   return (
     <div
@@ -289,7 +289,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
           isSelected
             ? 'ring-2 ring-[var(--md-sys-color-primary)] border-[var(--md-sys-color-primary)] bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_25%,var(--md-sys-color-surface))] shadow-xs'
             : isError
-              ? 'border-rose-300 dark:border-rose-900/70 bg-[color-mix(in_srgb,var(--md-sys-color-error-container)_12%,var(--md-sys-color-surface))] hover:border-rose-400'
+              ? 'border-[var(--studio-badge-error-border)] bg-[color-mix(in_srgb,var(--studio-status-error-container)_45%,var(--md-sys-color-surface))] hover:border-[var(--studio-status-error)]'
               : 'hover:border-[var(--md-sys-color-primary)]/50 hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_35%,var(--md-sys-color-surface))] hover:shadow-xs'
         } ${isPending ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_6%,transparent)]' : ''}`}
       >
@@ -308,19 +308,19 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
               {/* 所属工作区 / 工程目录 */}
               {item.workspaceName && (
                 <>
-                  <span className="text-[var(--studio-text-tertiary)] opacity-60 font-bold select-none">·</span>
+                  <span className="text-[var(--studio-text-muted)] font-bold select-none">·</span>
                   <span
                     className="inline-flex items-center gap-1 font-mono text-xs text-[var(--studio-text-secondary)] font-medium shrink-0 max-w-[150px] @[900px]:max-w-[240px] @[1180px]:max-w-[340px] @[1360px]:max-w-[460px] @[1540px]:max-w-none truncate select-text cursor-default"
                     title={item.workspacePath ? `${item.workspaceName}\n${item.workspacePath}` : item.workspaceName}
                   >
-                    <Folder size={12} className="shrink-0 text-[var(--studio-text-secondary)] opacity-75" />
+                    <Folder size={12} className="shrink-0 text-[var(--studio-icon-muted)]" />
                     <span className="truncate">{highlight(item.workspaceName)}</span>
                   </span>
                 </>
               )}
 
               {/* 2. 会话标题或系统任务槽位（宽屏时自适应展开完整显示） */}
-              <span className="text-[var(--studio-text-tertiary)] opacity-60 font-bold select-none">·</span>
+              <span className="text-[var(--studio-text-muted)] font-bold select-none">·</span>
               <div className="min-w-0 shrink max-w-[280px] @[820px]:max-w-[440px] @[1120px]:max-w-[640px] @[1360px]:max-w-[880px] @[1540px]:max-w-none overflow-hidden">
                 {item.sessionId && onCopySessionId ? (
                   <StudioTooltip
@@ -339,7 +339,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
                     >
                       {sessionBody}
                       {copiedSessionId === item.sessionId ? (
-                        <Check size={12} className="shrink-0 text-emerald-600" />
+                        <Check size={12} className="shrink-0 text-[var(--studio-text-success)]" />
                       ) : (
                         <Copy size={11} className="shrink-0 opacity-0 group-hover/title:opacity-85 transition-opacity text-[var(--studio-text-secondary)]" />
                       )}
@@ -355,7 +355,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
               {/* 子代理会话身份微标（标在会话旁，明确调用者身份） */}
               {item.isSubagent && (
                 <span
-                  className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-[1px] text-[11px] font-semibold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/40 select-none"
+                  className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-[1px] text-[11px] font-semibold border studio-badge-info select-none"
                   title={labels?.subagentTitle || (en ? 'Subagent session' : '该请求来自子代理（Subagent）会话')}
                 >
                   <Bot size={11} className="shrink-0" />
@@ -371,7 +371,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
                 {item.millisPart && <span className="text-[10.5px] text-[var(--studio-text-tertiary)] font-normal">{item.millisPart}</span>}
               </span>
 
-              <span className="text-[var(--studio-text-tertiary)] opacity-60 font-bold select-none">·</span>
+              <span className="text-[var(--studio-text-muted)] font-bold select-none">·</span>
 
               <span className={`inline-flex items-center gap-1.5 font-bold tabular-nums ${statusToneClass}`}>
                 <span className={`size-2 rounded-full ${statusDotClass} shrink-0`} />
@@ -396,7 +396,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
 
                 {item.isCompressionTask && item.checkpointIndex != null && (
                   <span
-                    className="shrink-0 font-mono text-xs font-bold text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/40 px-1.5 py-[1px] rounded border border-teal-200 dark:border-teal-800/40 select-none"
+                    className="shrink-0 font-mono text-xs font-bold px-1.5 py-[1px] rounded border studio-badge-info select-none"
                     title={`${en ? 'Checkpoint' : '检查点序号'}: #${item.checkpointIndex}`}
                   >
                     #{item.checkpointIndex}
@@ -415,7 +415,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
                   )}
 
                   {item.strategyLabel && accountLabel && (
-                    <span className="text-[var(--studio-text-tertiary)] opacity-40 font-bold select-none">·</span>
+                    <span className="text-[var(--studio-text-muted)] font-bold select-none">·</span>
                   )}
 
                   {accountLabel && (
@@ -428,12 +428,12 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
                       {showRelayedHost ? (
                         <div className="flex items-center gap-1 min-w-0 cursor-help font-mono text-xs">
                           <span
-                            className="hidden @[960px]:inline text-[var(--studio-text-secondary)] opacity-80 max-w-[140px] @[1000px]:max-w-[200px] @[1180px]:max-w-[280px] @[1360px]:max-w-[380px] @[1540px]:max-w-none truncate"
+                            className="hidden @[960px]:inline text-[var(--studio-text-secondary)] max-w-[140px] @[1000px]:max-w-[200px] @[1180px]:max-w-[280px] @[1360px]:max-w-[380px] @[1540px]:max-w-none truncate"
                             title={item.hostAccount || undefined}
                           >
                             {item.hostAccount}
                           </span>
-                          <span className="hidden @[960px]:inline text-emerald-600 dark:text-emerald-400 font-bold text-[11px] shrink-0 mx-0.5">
+                          <span className="hidden @[960px]:inline text-[var(--studio-text-accent)] font-bold text-[11px] shrink-0 mx-0.5">
                             ➔
                           </span>
                           <span
@@ -506,7 +506,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
                     <strong className="font-bold text-[var(--studio-text-primary)]">{activityTokenLabel(item.inputTokens!)}</strong>
                   </span>
                 )}
-                {hasIn && hasOut && <span className="text-[var(--studio-text-tertiary)] opacity-50 select-none">/</span>}
+                {hasIn && hasOut && <span className="text-[var(--studio-text-muted)] select-none">/</span>}
                 {hasOut && (
                   <span>
                     <span className="text-[11px] text-[var(--studio-text-secondary)] font-medium">Out </span>
@@ -528,14 +528,14 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
 
             {item.compressionSummary ? (
               <span
-                className="inline-flex items-center gap-1 font-bold text-teal-700 dark:text-teal-300"
+                className="inline-flex items-center gap-1 font-bold text-[var(--studio-text-info)]"
                 title={item.compressionTooltip || undefined}
               >
                 <Minimize2 size={11} className="shrink-0" />
                 <span>{item.compressionSummary}</span>
               </span>
             ) : item.cacheHitPct != null && item.cacheHitPct > 0 ? (
-              <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-400">
+              <span className="inline-flex items-center gap-1 font-bold text-[var(--studio-text-success)]">
                 <span>{en ? 'Cache' : '缓存命中'} <strong className="font-extrabold">{Math.round(item.cacheHitPct)}%</strong></span>
                 {item.cacheReadTokens != null && item.cacheReadTokens > 0 && (
                   <span className="hidden @[1040px]:inline font-medium text-[var(--studio-text-secondary)]">
@@ -561,7 +561,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
             </span>
 
             {item.tokensPerSecond != null && item.tokensPerSecond > 0 && (
-              <span className="hidden @[860px]:inline text-sky-700 dark:text-sky-300 font-bold">
+              <span className="hidden @[860px]:inline text-[var(--studio-text-info)] font-bold">
                 {Math.round(item.tokensPerSecond)} tok/s
               </span>
             )}
@@ -624,7 +624,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
 
         {/* 可选错误说明条 */}
         {item.errorMessage?.trim() && (
-          <div className="line-clamp-2 break-all font-mono text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 px-4 py-2 border-t border-rose-200 dark:border-rose-900/60 font-medium">
+          <div className="line-clamp-2 break-all font-mono text-xs text-[var(--studio-badge-error-fg)] bg-[var(--studio-badge-error-bg)] px-4 py-2 border-t border-[var(--studio-badge-error-border)] font-medium">
             {highlight(item.errorMessage)}
           </div>
         )}

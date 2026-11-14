@@ -181,8 +181,8 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
                 style={{
                   color:
                     (stats.estimated_cost_usd ?? 0) > 0
-                      ? 'var(--md-sys-color-primary, #0284c7)'
-                      : undefined,
+                      ? 'var(--studio-text-accent, #075985)'
+                      : 'var(--studio-text-primary, #0F172A)',
                 }}
                 title={costValue}
               >
@@ -297,7 +297,7 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
           <StudioAnimatedCounter
             value={cacheReadTokens}
             format={(v: number) => formatTokens(v, isEnglish)}
-            className="text-[22px] font-bold text-slate-900 dark:text-slate-50 block"
+            className="text-[22px] font-bold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)] block"
           />
           <div className="flex items-center gap-3 text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
             <div className="flex items-center gap-1">
@@ -305,7 +305,7 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
               <span>{t('usageCacheHitLabel')}: {formatTokens(cacheReadTokens, isEnglish)}</span>
             </div>
             {(stats.estimated_savings_usd ?? 0) > 0 && (
-              <div className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
+              <div className="flex items-center gap-1 text-[var(--studio-text-success,#064E3B)] font-semibold">
                 <span>{s.usageSavedAmountLabel} ${formatUsdAmount(stats.estimated_savings_usd ?? 0)}</span>
               </div>
             )}

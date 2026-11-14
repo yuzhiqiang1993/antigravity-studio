@@ -241,7 +241,7 @@ export const UsageHeatmapCard: React.FC<UsageHeatmapCardProps> = ({
           )}
           <span
             className="text-xs font-semibold font-mono"
-            style={{ color: 'var(--md-sys-color-primary, #0284c7)' }}
+            style={{ color: 'var(--studio-text-accent, #075985)' }}
           >
             {t('usageTokensCount', { tokens: formatTokens(grid.totalTokens, isEnglish) })}
           </span>
@@ -424,7 +424,7 @@ export const UsageHeatmapCard: React.FC<UsageHeatmapCardProps> = ({
           >
             <div className="flex items-center justify-between border-b border-white/10 pb-1 mb-1.5 text-[11.5px] font-bold text-white">
               <span className="font-mono">{hovered.day.date}</span>
-              <span className="text-[10.5px] font-medium text-white/65">
+              <span className="text-[10.5px] font-medium text-slate-300">
                 {weekdayLabels[hovered.day.weekdayIndex] ?? ''}
               </span>
             </div>
@@ -432,28 +432,28 @@ export const UsageHeatmapCard: React.FC<UsageHeatmapCardProps> = ({
             {hovered.day.totalTokens > 0 || hovered.day.callCount > 0 ? (
               <div className="space-y-1 text-[11px]">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-white/75">{s.usageKpiTotalTokensTitle}:</span>
-                  <span className="font-mono font-bold text-[#4ade80]">
+                  <span className="text-slate-300">{s.usageKpiTotalTokensTitle}:</span>
+                  <span className="font-mono font-bold" style={{ color: TooltipTokens.tokenHighlightColor }}>
                     {formatTokens(hovered.day.totalTokens, isEnglish)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-white/75">{s.usageHeatmapCalls}:</span>
-                  <span className="font-mono text-white/95">
+                  <span className="text-slate-300">{s.usageHeatmapCalls}:</span>
+                  <span className="font-mono text-white">
                     {formatCount(hovered.day.callCount)}
                   </span>
                 </div>
                 {hovered.day.costUsd > 0 && (
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-white/75">{s.usageHeatmapCost}:</span>
-                    <span className="font-mono font-semibold text-purple-300">
+                    <span className="text-slate-300">{s.usageHeatmapCost}:</span>
+                    <span className="font-mono font-semibold" style={{ color: TooltipTokens.costHighlightColor }}>
                       ${formatUsdAmount(hovered.day.costUsd)}
                     </span>
                   </div>
                 )}
               </div>
             ) : (
-              <div className="text-[11px] text-white/65">{s.usageHeatmapNoActivity}</div>
+              <div className="text-[11px] text-slate-300">{s.usageHeatmapNoActivity}</div>
             )}
           </div>,
           document.getElementById('studio-dialog-root') || document.body,

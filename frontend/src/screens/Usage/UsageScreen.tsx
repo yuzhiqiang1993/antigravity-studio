@@ -332,7 +332,7 @@ export const UsageScreen: React.FC = () => {
         >
           <h1
             className="text-2xl font-bold tracking-tight"
-            style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+            style={{ color: 'var(--studio-text-accent, #075985)' }}
           >
             {s.navUsage || '用量'}
           </h1>

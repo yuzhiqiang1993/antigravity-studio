@@ -248,7 +248,7 @@ export const UsageMultiFilterMenu: React.FC<UsageMultiFilterMenuProps> = ({
                   type="button"
                   onClick={() => onToggleBatch(filteredOptions.map((o) => o.id))}
                   className="cursor-pointer font-semibold hover:underline"
-                  style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+                  style={{ color: 'var(--studio-text-accent, #075985)' }}
                 >
                   {allMatchedSelected ? s.usageFilterDeselectMatched : s.usageFilterSelectMatched}
                 </button>
@@ -267,7 +267,7 @@ export const UsageMultiFilterMenu: React.FC<UsageMultiFilterMenuProps> = ({
               }`}
               style={{
                 color: !isFiltered
-                  ? 'var(--md-sys-color-primary, #0284C7)'
+                  ? 'var(--studio-text-accent, #075985)'
                   : 'var(--studio-text-primary, #0F172A)',
                 fontWeight: !isFiltered ? 600 : 500,
               }}
@@ -279,7 +279,7 @@ export const UsageMultiFilterMenu: React.FC<UsageMultiFilterMenuProps> = ({
               {isFiltered ? (
                 <span
                   className="shrink-0 text-[11px] font-medium"
-                  style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+                  style={{ color: 'var(--studio-text-accent, #075985)' }}
                 >
                   {t('usageFilterSelectedReset', { count: activeIds.length })}
                 </span>
@@ -325,7 +325,7 @@ export const UsageMultiFilterMenu: React.FC<UsageMultiFilterMenuProps> = ({
                     }`}
                     style={{
                       color: isChecked
-                        ? 'var(--md-sys-color-primary, #0284C7)'
+                        ? 'var(--studio-text-accent, #075985)'
                         : 'var(--studio-text-primary, #0F172A)',
                       fontWeight: isChecked ? 600 : 500,
                     }}

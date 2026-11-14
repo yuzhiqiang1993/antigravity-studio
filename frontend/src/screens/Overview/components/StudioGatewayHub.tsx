@@ -99,10 +99,8 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
   }, [onCenterIconPositioned]);
 
   const cardBorderColor = isGatewayRunning
-    ? `color-mix(in srgb, ${primary} ${isDark ? 30 : 25}%, ${isDark ? '#334155' : '#CBD5E1'})`
-    : isDark
-      ? 'rgba(51, 65, 85, 0.5)'
-      : '#E2E8F0';
+    ? `color-mix(in srgb, ${primary} ${isDark ? 30 : 25}%, var(--md-sys-color-outline-variant))`
+    : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 75%, transparent)';
 
   return (
     <div
@@ -113,7 +111,9 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
         width: 176,
         height: 268,
         borderRadius: 20,
-        backgroundColor: isDark ? 'rgba(13, 21, 39, 0.94)' : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 96%, transparent)',
+        backgroundColor: isDark
+          ? 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #0D131F) 96%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 96%, transparent)',
         border: `1.2px solid ${cardBorderColor}`,
         boxShadow: isDark
           ? '0 12px 28px -10px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.05)'
@@ -179,9 +179,11 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
             className="flex items-center gap-1.5 rounded-md border px-2.5 py-1 transition-colors disabled:cursor-default"
             style={{
               backgroundColor: isAddressHovered && onCopyAddress
-                ? isDark ? '#1E293B' : '#E2E8F0'
-                : isDark ? '#080D1A' : '#F1F5F9',
-              borderColor: isDark ? '#1E293B' : '#E2E8F0',
+                ? 'var(--md-sys-color-surface-container-highest)'
+                : isDark
+                  ? 'var(--md-sys-color-surface-container-lowest)'
+                  : 'var(--md-sys-color-surface-variant)',
+              borderColor: 'var(--md-sys-color-outline-variant)',
               borderWidth: 0.8,
               cursor: onCopyAddress ? 'pointer' : 'default',
             }}
@@ -191,8 +193,8 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
               className="h-1.5 w-1.5 shrink-0 rounded-full"
               style={{
                 backgroundColor: isGatewayRunning
-                  ? isDark ? '#4ADE80' : '#16A34A'
-                  : isDark ? '#64748B' : '#94A3B8',
+                  ? 'var(--studio-badge-success-dot)'
+                  : 'var(--studio-badge-neutral-dot)',
               }}
             />
             <span
@@ -214,7 +216,7 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
           <div
             className="h-px w-full"
             style={{
-              background: `linear-gradient(to right, transparent, ${isDark ? '#1E293B' : '#E2E8F0'}, transparent)`,
+              background: 'linear-gradient(to right, transparent, var(--md-sys-color-outline-variant), transparent)',
             }}
           />
 
@@ -236,7 +238,7 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
                 </div>
                 <div
                   className="mt-0.5 text-[14px] font-semibold leading-5 tabular-nums"
-                  style={{ color: activeSessionCount > 0 ? primary : 'var(--studio-text-primary)' }}
+                  style={{ color: activeSessionCount > 0 ? 'var(--studio-text-accent)' : 'var(--studio-text-primary)' }}
                 >
                   {activeSessionCount}
                   {s.topologyGatewayActiveUnit.trim() !== '' && (
@@ -294,7 +296,7 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
                       {s.topologyGatewayAvgLatency}
                     </div>
                     <div className="mt-0.5 text-[14px] font-semibold leading-5 tabular-nums">
-                      <span className="font-mono" style={{ color: isDark ? '#4ADE80' : '#15803D' }}>
+                      <span className="font-mono" style={{ color: 'var(--studio-text-success)' }}>
                         {latency.value}
                       </span>
                       <span

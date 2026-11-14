@@ -214,7 +214,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                   ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, var(--md-sys-color-surface,#FFFFFF))'
                   : 'var(--md-sys-color-surface, #FFFFFF)',
                 color: selectedWs
-                  ? 'var(--md-sys-color-primary, #0284C7)'
+                  ? 'var(--studio-text-accent, #075985)'
                   : 'var(--studio-text-secondary, #334155)',
               }}
             >
@@ -282,7 +282,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                       onFilterChange({ ...state.currentFilter, selectedWorkspace: ws });
                       setShowWorkspaceMenu(false);
                     }}
-                    className={`flex w-full items-center justify-between px-3 py-2 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${isSelected ? 'bg-[var(--md-sys-color-primary-container,#E0F2FE)]/40 font-semibold text-[var(--studio-text-accent)]' : ''
+                    className={`flex w-full items-center justify-between px-3 py-2 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${isSelected ? 'bg-[var(--md-sys-color-primary-container,#E0F2FE)]/40 font-semibold text-[var(--md-sys-color-on-primary-container)]' : ''
                       }`}
                   >
                     <div className="min-w-0 flex-1 pr-2">
@@ -401,7 +401,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                 aria-label={allExpanded ? '全部折叠' : '全部展开'}
                 className={`flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-lg border transition-[opacity,background-color,color] duration-150 ${isGrouped
                     ? 'text-[var(--studio-text-accent)] border-[var(--md-sys-color-outline-variant,#CBD5E1)] bg-[var(--md-sys-color-surface,#FFFFFF)] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer'
-                    : 'cursor-default text-[var(--studio-text-muted,#94A3B8)] border-transparent opacity-40'
+                    : 'cursor-default text-[var(--studio-text-muted,#4B5B70)] border-transparent opacity-40'
                   }`}
               >
                 {isGrouped && allExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}

@@ -84,11 +84,11 @@ type BadgeStyle = TierBadgeStyle;
 function hostBadgeStyle(isDualActive: boolean, isIdeActive: boolean, isDark: boolean): BadgeStyle {
   if (isDualActive) {
     return {
-      bg: `color-mix(in srgb, var(--studio-status-success-container, #DCFCE7) ${
-        isDark ? 55 : 70
+      bg: `color-mix(in srgb, var(--studio-status-success-container, #E6F2EC) ${
+        isDark ? 65 : 85
       }%, transparent)`,
       text: 'var(--studio-status-on-success-container, #064E3B)',
-      border: `color-mix(in srgb, var(--studio-status-success, #047857) ${
+      border: `color-mix(in srgb, var(--studio-status-success, #065F46) ${
         isDark ? 45 : 30
       }%, transparent)`,
     };
@@ -108,7 +108,7 @@ function hostBadgeStyle(isDualActive: boolean, isIdeActive: boolean, isDark: boo
     bg: `color-mix(in srgb, var(--md-sys-color-tertiary-container, #CCFBF1) ${
       isDark ? 65 : 85
     }%, transparent)`,
-    text: 'var(--md-sys-color-on-tertiary-container, #134E4A)',
+    text: 'var(--md-sys-color-on-tertiary-container, #115E59)',
     border: `color-mix(in srgb, var(--md-sys-color-tertiary, #0D9488) ${
       isDark ? 40 : 25
     }%, transparent)`,
@@ -117,24 +117,24 @@ function hostBadgeStyle(isDualActive: boolean, isIdeActive: boolean, isDark: boo
 
 function suspendedBadgeStyle(isDark: boolean): BadgeStyle {
   return {
-    bg: `color-mix(in srgb, var(--studio-status-warning-container, #FEF3C7) ${
-      isDark ? 45 : 65
+    bg: `color-mix(in srgb, var(--studio-status-warning-container, #FBF0D9) ${
+      isDark ? 55 : 85
     }%, transparent)`,
     text: 'var(--studio-status-on-warning-container, #78350F)',
     border: `color-mix(in srgb, var(--studio-status-warning, #92400E) ${
-      isDark ? 45 : 35
+      isDark ? 45 : 32
     }%, transparent)`,
   };
 }
 
 function errorBadgeStyle(isDark: boolean): BadgeStyle {
   return {
-    bg: `color-mix(in srgb, var(--studio-status-error-container, #FEE2E2) ${
-      isDark ? 45 : 65
+    bg: `color-mix(in srgb, var(--studio-status-error-container, #FDECEC) ${
+      isDark ? 55 : 85
     }%, transparent)`,
     text: 'var(--studio-status-on-error-container, #7F1D1D)',
     border: `color-mix(in srgb, var(--studio-status-error, #B91C1C) ${
-      isDark ? 45 : 35
+      isDark ? 45 : 32
     }%, transparent)`,
   };
 }
@@ -198,9 +198,9 @@ const RoundRobinPoolBadge: React.FC<{ isDark: boolean }> = ({ isDark }) => {
     <StudioTooltip text={t('accountsBadgeRoundRobinPoolTooltip')} position="below">
       <PillBadge
         style={{
-          bg: `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${isDark ? 16 : 11}%, transparent)`,
-          text: 'var(--md-sys-color-primary, #0284C7)',
-          border: 'transparent',
+          bg: 'var(--studio-badge-active-bg)',
+          text: 'var(--studio-badge-active-fg, #075985)',
+          border: 'var(--studio-badge-active-border)',
         }}
         icon={<Repeat size={10} />}
         isDark={isDark}
@@ -218,9 +218,9 @@ const RelayServingBadge: React.FC<{ isDark: boolean }> = ({ isDark }) => {
     <StudioTooltip text={t('accountsBadgeRelayServingTooltip')} position="below">
       <PillBadge
         style={{
-          bg: `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${isDark ? 18 : 12}%, transparent)`,
-          text: 'var(--md-sys-color-primary, #0284C7)',
-          border: 'transparent',
+          bg: 'var(--studio-badge-active-bg)',
+          text: 'var(--studio-badge-active-fg, #075985)',
+          border: 'var(--studio-badge-active-border)',
         }}
         dot
         isDark={isDark}
@@ -238,9 +238,9 @@ const ExpiringServingBadge: React.FC<{ isDark: boolean }> = ({ isDark }) => {
     <StudioTooltip text={t('accountsBadgeExpiringServingTooltip')} position="below">
       <PillBadge
         style={{
-          bg: `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${isDark ? 18 : 12}%, transparent)`,
-          text: 'var(--md-sys-color-primary, #0284C7)',
-          border: 'transparent',
+          bg: 'var(--studio-badge-active-bg)',
+          text: 'var(--studio-badge-active-fg, #075985)',
+          border: 'var(--studio-badge-active-border)',
         }}
         dot
         isDark={isDark}
@@ -258,9 +258,9 @@ const ModelDispatchServingBadge: React.FC<{ isDark: boolean }> = ({ isDark }) =>
     <StudioTooltip text={t('relayDialogStrategyModelDispatchTooltip')} position="below">
       <PillBadge
         style={{
-          bg: `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${isDark ? 18 : 12}%, transparent)`,
-          text: 'var(--md-sys-color-primary, #0284C7)',
-          border: 'transparent',
+          bg: 'var(--studio-badge-active-bg)',
+          text: 'var(--studio-badge-active-fg, #075985)',
+          border: 'var(--studio-badge-active-border)',
         }}
         dot
         isDark={isDark}
@@ -380,8 +380,8 @@ const ModelStatusDot: React.FC<{
   const isActive = availability.state === 'active';
   const color = availability.state === 'error' ? 'var(--studio-status-error, #B91C1C)'
     : isActive ? `var(--studio-model-${modelFamily.toLowerCase()}, var(--md-sys-color-primary))`
-    : availability.state === 'available' ? 'var(--studio-status-success, #047857)'
-    : 'var(--studio-text-muted, #64748B)';
+    : availability.state === 'available' ? 'var(--studio-status-success, #065F46)'
+    : 'var(--studio-text-muted, #4B5B70)';
   const statusLabel = t(isActive ? 'accountsModelUsing' : labels[availability.reason]);
   const tooltip = `${modelFamily} · ${statusLabel}`;
   return (
@@ -435,7 +435,7 @@ const RingQuotaRow: React.FC<{
   const { t, s } = useTranslation();
   const pct = unavailable || isExhausted ? 0 : Math.min(Math.max(percentage ?? 0, 0), 100);
   const barColor = unavailable || isBlockedByWeekly
-    ? 'var(--studio-text-muted, #64748B)'
+    ? 'var(--studio-text-muted, #4B5B70)'
     : quotaColorVar(pct);
 
   const [description, formattedDate] = unavailable
@@ -483,7 +483,7 @@ const RingQuotaRow: React.FC<{
                 }%, transparent)`,
                 borderColor:
                   'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-                color: 'var(--studio-text-muted, #64748B)',
+                color: 'var(--studio-text-muted, #4B5B70)',
               }}
             >
               {s.accountsQuotaWeeklyExhaustedBadge}
@@ -494,13 +494,13 @@ const RingQuotaRow: React.FC<{
           className="truncate text-[11px] leading-tight"
           style={{
             color: unavailable || isBlockedByWeekly
-              ? 'var(--studio-text-muted, #64748B)'
+              ? 'var(--studio-text-muted, #4B5B70)'
               : 'var(--md-sys-color-on-surface-variant, #475569)',
           }}
         >
           {descText}
           {formattedDate && (
-            <span className="font-mono" style={{ color: 'var(--studio-text-muted, #64748B)' }}>
+            <span className="font-mono" style={{ color: 'var(--studio-text-muted, #4B5B70)' }}>
               {' '}
               ({formattedDate})
             </span>
@@ -566,7 +566,7 @@ const RingQuotaMatrixBlock: React.FC<{
           style={{
             color: group
               ? 'var(--md-sys-color-on-surface, #0F172A)'
-              : 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 60%, transparent)',
+              : 'var(--studio-text-muted, #4B5B70)',
           }}
         >
           {t('accountsModelFamily', { label: familyLabel })}
@@ -609,7 +609,7 @@ const RingQuotaMatrixBlock: React.FC<{
               <span
                 className="text-[12px] font-semibold"
                 style={{
-                  color: 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 60%, transparent)',
+                  color: 'var(--studio-text-muted, #4B5B70)',
                 }}
               >
                 {label}
@@ -619,7 +619,7 @@ const RingQuotaMatrixBlock: React.FC<{
                 style={{
                   color:
                     isForbidden || isError
-                      ? 'var(--md-sys-color-error, #B91C1C)'
+                      ? 'var(--studio-text-error, #7F1D1D)'
                       : 'var(--md-sys-color-on-surface-variant, #475569)',
                 }}
               >
@@ -629,7 +629,7 @@ const RingQuotaMatrixBlock: React.FC<{
             <div className="flex shrink-0 items-center gap-1.5">
               <span
                 className="min-w-[64px] text-right font-mono text-[16px] font-bold tabular-nums whitespace-nowrap"
-                style={{ color: 'var(--studio-text-muted, #5A6B80)' }}
+                style={{ color: 'var(--studio-text-muted, #4B5B70)' }}
               >
                 --%
               </span>
@@ -819,7 +819,7 @@ const CompactQuotaBar: React.FC<{
   const { t, s } = useTranslation();
   const pct = unavailable || isExhausted ? 0 : Math.min(Math.max(percentage ?? 0, 0), 100);
   const barColor = unavailable || isBlockedByWeekly
-    ? 'var(--studio-text-muted, #64748B)'
+    ? 'var(--studio-text-muted, #4B5B70)'
     : quotaColorVar(pct);
 
   const [description, formattedDate] = unavailable
@@ -846,10 +846,10 @@ const CompactQuotaBar: React.FC<{
   return (
     <StudioTooltip text={tooltipText} position="below">
       <div className="flex h-4 w-full cursor-pointer items-center gap-2">
-        <span className="w-9 shrink-0 text-[11px] font-medium text-[var(--studio-text-secondary,#475569)]">
+        <span className="w-9 shrink-0 text-[11px] font-medium text-[var(--studio-text-secondary,#334155)]">
           {label}
         </span>
-        <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-700/60">
+        <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--md-sys-color-surface-container-highest)]">
           <div
             className="h-full rounded-full transition-all duration-300"
             style={{
@@ -896,10 +896,10 @@ const FeatureCapabilityBadges: React.FC<{
           : `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${isDark ? 25 : 35}%, transparent)`;
 
         const text = isSupported
-          ? 'var(--md-sys-color-on-primary-container, #0369A1)'
+          ? 'var(--md-sys-color-on-primary-container, #075985)'
           : isNotice
           ? 'var(--md-sys-color-on-surface-variant, #334155)'
-          : 'var(--studio-text-muted, #5A6B80)';
+          : 'var(--studio-text-muted, #4B5B70)';
 
         const border = isSupported
           ? `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${isDark ? 36 : 22}%, transparent)`
@@ -908,10 +908,10 @@ const FeatureCapabilityBadges: React.FC<{
           : `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 55 : 65}%, transparent)`;
 
         const dotBg = isSupported
-          ? 'var(--md-sys-color-primary, #0284C7)'
+          ? 'var(--md-sys-color-on-primary-container, #075985)'
           : isNotice
           ? 'var(--studio-status-warning, #92400E)'
-          : 'var(--md-sys-color-outline, #94A3B8)';
+          : 'var(--studio-text-muted, #4B5B70)';
 
         return (
           <StudioTooltip key={feat.key} text={tooltip} position="below">
@@ -1251,9 +1251,9 @@ const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = ({
               <span
                 className="ml-1.5 inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide whitespace-nowrap select-none"
                 style={{
-                  backgroundColor: 'color-mix(in srgb, var(--studio-status-success-container, #DCFCE7) 70%, transparent)',
+                  backgroundColor: 'color-mix(in srgb, var(--studio-status-success-container, #E6F2EC) 85%, transparent)',
                   color: 'var(--studio-status-on-success-container, #064E3B)',
-                  borderColor: 'color-mix(in srgb, var(--studio-status-success, #047857) 30%, transparent)',
+                  borderColor: 'color-mix(in srgb, var(--studio-status-success, #065F46) 30%, transparent)',
                 }}
               >
                 {t('accountsHostBadgeCurrent')}
@@ -1574,32 +1574,25 @@ const AccountCompactCardBody: React.FC<AccountCompactCardBodyProps> = ({
       {/* 1. Header: 状态指示点(含当前登录Tooltip) + 邮箱/备注 + Tier + 右侧更多菜单 */}
       <div className="flex h-6 w-full items-center justify-between gap-1.5">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          {/* 状态呼吸指示点（带 Tooltip 提示当前登录状态） */}
+          {/* 状态指示点（带 Tooltip 提示当前登录状态） */}
           <StudioTooltip text={dotTooltip} position="below">
             <span
               className="relative flex h-2.5 w-2.5 shrink-0 cursor-pointer items-center justify-center rounded-full transition-transform hover:scale-125"
               style={{
                 backgroundColor: isAnyActive
-                  ? 'var(--studio-status-success, #10B981)'
+                  ? 'var(--studio-badge-success-dot, #065F46)'
                   : isServingNow
                   ? primaryColor
                   : isAnomaly
-                  ? 'var(--studio-status-warning, #D97706)'
-                  : 'var(--studio-icon-base, #94A3B8)',
+                  ? 'var(--studio-badge-warning-dot, #92400E)'
+                  : 'var(--studio-icon-muted, #4B5B70)',
                 boxShadow: isAnyActive
-                  ? '0 0 0 2px color-mix(in srgb, var(--studio-status-success, #10B981) 35%, transparent), 0 0 6px var(--studio-status-success, #10B981)'
+                  ? '0 0 0 2px color-mix(in srgb, var(--studio-badge-success-dot, #065F46) 24%, transparent)'
                   : isServingNow
-                  ? `0 0 0 2px color-mix(in srgb, ${primaryColor} 35%, transparent), 0 0 6px ${primaryColor}`
+                  ? `0 0 0 2px color-mix(in srgb, ${primaryColor} 24%, transparent)`
                   : undefined,
               }}
-            >
-              {isAnyActive && (
-                <span
-                  className="absolute -inset-0.5 animate-ping rounded-full opacity-40"
-                  style={{ backgroundColor: 'var(--studio-status-success, #10B981)' }}
-                />
-              )}
-            </span>
+            />
           </StudioTooltip>
 
           <StudioTooltip text={t('accountsEmailTooltip', { email: displayEmail })} position="below">
@@ -1713,7 +1706,7 @@ const AccountCompactCardBody: React.FC<AccountCompactCardBodyProps> = ({
             <button
               type="button"
               onClick={onOpenAnomaly}
-              className="flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400 truncate cursor-pointer hover:underline"
+              className="flex items-center gap-1 font-medium text-[var(--studio-text-warning)] truncate cursor-pointer hover:underline"
             >
               <TriangleAlert size={11} className="shrink-0" />
               <span className="truncate">{anomaly.badgeLabel || anomaly.title}</span>
@@ -1737,7 +1730,7 @@ const AccountCompactCardBody: React.FC<AccountCompactCardBodyProps> = ({
         </div>
         {isDebugMode && <QuotaRefreshCountdown state={quotaRefreshState} isRefreshing={isRefreshingNow} />}
         <span
-          className="shrink-0 font-mono text-[10px] text-[var(--studio-text-muted,#94A3B8)]"
+          className="shrink-0 font-mono text-[10px] text-[var(--studio-text-muted,#4B5B70)]"
           title={t('accountsLastSyncTime', { time: timeStr })}
         >
           {timeStr.split(' ')[1] || timeStr}
@@ -1904,11 +1897,11 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   const feedbackColor = (() => {
     switch (operationFeedback?.kind) {
       case 'SUCCESS':
-        return 'var(--studio-status-success, #047857)';
+        return 'var(--studio-text-success, #064E3B)';
       case 'WARNING':
-        return 'var(--studio-status-warning, #92400E)';
+        return 'var(--studio-text-warning, #78350F)';
       case 'ERROR':
-        return 'var(--studio-status-error, #B91C1C)';
+        return 'var(--studio-text-error, #7F1D1D)';
       default:
         return 'var(--md-sys-color-on-surface-variant, #475569)';
     }
@@ -1954,7 +1947,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
       } ${
         isServingNow || isSelected
           ? 'hover:-translate-y-0.5'
-          : 'border-slate-200/90 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.06),0_4px_10px_-2px_rgba(15,23,42,0.08)] hover:-translate-y-0.5'
+          : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_85%,transparent)] hover:border-[var(--md-sys-color-outline)] shadow-[0_1px_2px_rgba(15,23,42,0.06),0_4px_10px_-2px_rgba(15,23,42,0.08)] hover:-translate-y-0.5'
       }`}
       style={{
         backgroundColor: 'var(--md-sys-color-surface-container, #FFFFFF)',

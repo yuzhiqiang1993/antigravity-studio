@@ -23,7 +23,7 @@ export const StudioInputClearButton: React.FC<StudioInputClearButtonProps> = ({
     }}
     className={twMerge(
       clsx(
-        'rounded-full p-0.5 text-[var(--studio-text-muted,#64748B)] hover:text-[var(--md-sys-color-on-surface,#0F172A)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer',
+        'rounded-full p-0.5 text-[var(--studio-text-muted,#4B5B70)] hover:text-[var(--md-sys-color-on-surface,#0F172A)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer',
         className
       )
     )}
@@ -91,7 +91,7 @@ export const StudioTextField: React.FC<StudioTextFieldProps> = ({
       : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)';
 
   const sharedClass =
-    'w-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-[var(--studio-text-muted,#64748B)] disabled:cursor-not-allowed';
+    'w-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-[var(--studio-text-muted,#4B5B70)] disabled:cursor-not-allowed';
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     onChange?.(e);

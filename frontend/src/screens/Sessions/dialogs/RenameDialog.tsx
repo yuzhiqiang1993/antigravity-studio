@@ -241,13 +241,13 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
           {/* 候选标题药丸列表 */}
           {isAiGenerating && (
             <div className="flex flex-col gap-2 py-1">
-              <div className="h-7 w-3/4 animate-pulse rounded-lg bg-[var(--md-sys-color-surface-container-highest)]" />
-              <div className="h-7 w-1/2 animate-pulse rounded-lg bg-[var(--md-sys-color-surface-container-highest)]" />
+              <div className="studio-skeleton-shimmer h-7 w-3/4 rounded-lg" />
+              <div className="studio-skeleton-shimmer h-7 w-1/2 rounded-lg" />
             </div>
           )}
 
           {!isAiGenerating && aiError && (
-            <div className="flex items-center gap-1.5 rounded-lg border border-[var(--studio-status-warning)] bg-[color-mix(in_srgb,var(--studio-status-warning)_10%,transparent)] p-2 text-xs text-[var(--studio-status-warning)]">
+            <div className="flex items-center gap-1.5 rounded-lg border p-2 text-xs studio-badge-warning">
               <AlertTriangle size={14} className="shrink-0" />
               <span>{aiError}</span>
             </div>

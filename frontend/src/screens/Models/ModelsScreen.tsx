@@ -635,15 +635,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
       <PageHeader
         title={s.modelsTitle || '模型管理'}
         badge={
-          <span
-            className="rounded-full px-2 py-0.5 text-xs font-bold border font-mono transition-colors"
-            style={{
-              backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 55%, transparent)',
-              borderColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 20%, transparent)',
-              color: 'var(--md-sys-color-primary, #0284C7)',
-            }}
-          >
+          <span className="rounded-full px-2 py-0.5 text-xs font-bold border font-mono transition-colors studio-badge-active">
             {totalModelsCount}
           </span>
         }

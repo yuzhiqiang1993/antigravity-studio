@@ -43,8 +43,8 @@ export function proNewModelsBadgeStyle(isDark: boolean): TierBadgeStyle {
 
 export function proStandardBadgeStyle(isDark: boolean): TierBadgeStyle {
   return isDark
-    ? { bg: 'rgba(255,255,255,0.06)', text: '#94A3B8', border: 'rgba(255,255,255,0.12)' }
-    : { bg: '#F1F5F9', text: '#475569', border: 'rgba(203,213,225,0.60)' };
+    ? { bg: 'rgba(255,255,255,0.08)', text: '#CBD5E1', border: 'rgba(255,255,255,0.16)' }
+    : { bg: '#F1F5F9', text: '#475569', border: 'rgba(148,163,184,0.48)' };
 }
 
 export function tierBadgeStyle(tier: string, isDark: boolean): TierBadgeStyle {
@@ -52,17 +52,17 @@ export function tierBadgeStyle(tier: string, isDark: boolean): TierBadgeStyle {
     case 'ULTRA':
       return isDark
         ? { bg: 'rgba(180,83,9,0.22)', text: '#FDE68A', border: 'rgba(251,191,36,0.40)' }
-        : { bg: '#FEF3C7', text: '#92400E', border: 'rgba(245,158,11,0.40)' };
+        : { bg: '#FBF0D9', text: '#92400E', border: 'rgba(146,64,14,0.32)' };
     case 'ENTERPRISE':
       return isDark
-        ? { bg: 'rgba(8,145,178,0.22)', text: '#A5F3FC', border: 'rgba(34,211,238,0.35)' }
-        : { bg: '#ECFEFF', text: '#0E7490', border: 'rgba(6,182,212,0.35)' };
+        ? { bg: 'rgba(12,74,110,0.42)', text: '#BAE6FD', border: 'rgba(56,189,248,0.36)' }
+        : { bg: '#E8F3FA', text: '#0C4A6E', border: 'rgba(7,89,133,0.28)' };
     case 'PRO':
       return proPaidBadgeStyle(isDark);
     default:
       return isDark
-        ? { bg: 'rgba(255,255,255,0.06)', text: '#94A3B8', border: 'rgba(255,255,255,0.12)' }
-        : { bg: '#F1F5F9', text: '#64748B', border: 'rgba(203,213,225,0.60)' };
+        ? { bg: 'rgba(255,255,255,0.08)', text: '#CBD5E1', border: 'rgba(255,255,255,0.16)' }
+        : { bg: '#F1F5F9', text: '#475569', border: 'rgba(148,163,184,0.48)' };
   }
 }
 

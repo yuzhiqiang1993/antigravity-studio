@@ -294,7 +294,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
                     onClick={() => onTogglePin(session)}
                     className={`flex h-6 w-6 items-center justify-center rounded-md transition-[scale,background-color,color] duration-150 hover:scale-110 active:scale-95 ${
                       session.isPinned
-                        ? 'text-[var(--studio-text-accent)] bg-[var(--md-sys-color-primary-container,#E0F2FE)]'
+                        ? 'text-[var(--md-sys-color-on-primary-container)] bg-[var(--md-sys-color-primary-container,#E0F2FE)]'
                         : 'text-[var(--studio-text-muted,#64748B)] hover:text-[var(--studio-text-primary,#0F172A)] hover:bg-black/5 dark:hover:bg-white/5'
                     }`}
                   >
@@ -337,7 +337,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
                 <button
                   type="button"
                   onClick={() => onDelete(session)}
-                  className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--studio-text-muted,#64748B)] transition-[scale,background-color,color] duration-150 hover:scale-110 hover:text-[var(--studio-status-error,#EF4444)] hover:bg-rose-50 active:scale-95 dark:hover:bg-rose-950/20"
+                  className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--studio-icon-muted,#4B5B70)] transition-[scale,background-color,color] duration-150 hover:scale-110 hover:text-[var(--studio-text-error,#7F1D1D)] hover:bg-[var(--studio-badge-error-bg)] active:scale-95"
                 >
                   <Trash2 size={13} />
                 </button>
@@ -409,12 +409,12 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
               onClick={handleCopyId}
               className={`flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-mono transition-[scale,border-color,background-color,color] duration-150 active:scale-95 ${
                 copied
-                  ? 'border-emerald-500/40 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
-                  : 'border-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 bg-[var(--md-sys-color-surface-container-high,#F8FAFC)] dark:bg-[var(--md-sys-color-surface-container-high,#1E293B)] text-[var(--studio-text-secondary,#475569)] hover:border-[var(--md-sys-color-primary,#0284C7)] hover:text-[var(--md-sys-color-primary,#0284C7)]'
+                  ? 'studio-badge-success'
+                  : 'border-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 bg-[var(--md-sys-color-surface-container-high,#F8FAFC)] dark:bg-[var(--md-sys-color-surface-container-high,#1E293B)] text-[var(--studio-text-secondary,#334155)] hover:border-[var(--md-sys-color-primary,#0284C7)] hover:text-[var(--studio-text-accent,#075985)]'
               }`}
             >
               <span>ID: {session.id.slice(0, 8)}</span>
-              {copied ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} className="opacity-70" />}
+              {copied ? <Check size={11} className="text-[var(--studio-text-success)]" /> : <Copy size={11} className="text-[var(--studio-icon-muted)]" />}
             </button>
           </StudioTooltip>
 
@@ -431,8 +431,8 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
                 <span
                   className={`text-xs font-mono tabular-nums ${
                     isHighContext
-                      ? 'font-semibold text-amber-600 dark:text-amber-400'
-                      : 'text-[var(--studio-text-muted,#64748B)]'
+                      ? 'font-semibold text-[var(--studio-text-warning)]'
+                      : 'text-[var(--studio-text-muted,#4B5B70)]'
                   }`}
                 >
                   {tokenText}
@@ -442,8 +442,8 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
               <span
                 className={`text-xs font-mono tabular-nums ${
                   isHighContext
-                    ? 'font-semibold text-amber-600 dark:text-amber-400'
-                    : 'text-[var(--studio-text-muted,#64748B)]'
+                    ? 'font-semibold text-[var(--studio-text-warning)]'
+                    : 'text-[var(--studio-text-muted,#4B5B70)]'
                 }`}
                 title={tokenTooltip}
               >
@@ -452,14 +452,14 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
             )
           )}
           {tokenText && session.sizeBytes > 0 && (
-            <span className="text-xs text-[var(--studio-text-muted,#64748B)] opacity-50">·</span>
+            <span className="text-xs text-[var(--studio-text-muted,#4B5B70)]">·</span>
           )}
           {session.sizeBytes > 0 && (
             <span
               className={`text-xs font-mono tabular-nums ${
                 isLargeFile
-                  ? 'font-semibold text-amber-600 dark:text-amber-400'
-                  : 'text-[var(--studio-text-muted,#64748B)]'
+                  ? 'font-semibold text-[var(--studio-text-warning)]'
+                  : 'text-[var(--studio-text-muted,#4B5B70)]'
               }`}
             >
               {sizeText}

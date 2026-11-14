@@ -380,11 +380,7 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-base font-bold leading-tight">{s.modelsCompressionPolicy}</span>
           <span
-            className="truncate rounded px-2 py-0.5 text-[10px] font-bold"
-            style={{
-              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 65%, transparent)',
-              color: 'var(--md-sys-color-primary, #0284C7)',
-            }}
+            className="truncate rounded px-2 py-0.5 text-[10px] font-bold border studio-badge-active"
             title={cleanDisplayName}
           >
             {cleanDisplayName}
@@ -683,10 +679,10 @@ const CapacityBarCard: React.FC<{ threshold: number; limit: number; capacity: nu
         </span>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <LegendDot color="var(--studio-status-success, #047857)" label={s.policyLegendNormal} />
-          <LegendDot color="var(--studio-status-warning, #92400E)" label={s.policyLegendArchive} />
+          <LegendDot color="var(--studio-badge-success-dot, #065F46)" label={s.policyLegendNormal} />
+          <LegendDot color="var(--studio-badge-warning-dot, #92400E)" label={s.policyLegendArchive} />
           <LegendDot
-            color="color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 50%, transparent)"
+            color="var(--studio-text-muted, #4B5B70)"
             label={s.policyLegendUnused}
           />
         </div>
@@ -696,9 +692,9 @@ const CapacityBarCard: React.FC<{ threshold: number; limit: number; capacity: nu
         className="flex h-2.5 w-full overflow-hidden rounded-full"
         style={{ backgroundColor: 'var(--md-sys-color-surface-container-high, #E2E8F0)' }}
       >
-        <div style={{ width: `${thresholdPct * 100}%`, backgroundColor: 'var(--studio-status-success, #047857)' }} />
+        <div style={{ width: `${thresholdPct * 100}%`, backgroundColor: 'var(--studio-badge-success-dot, #065F46)' }} />
         {compressPct > 0.001 && (
-          <div style={{ width: `${compressPct * 100}%`, backgroundColor: 'var(--studio-status-warning, #92400E)' }} />
+          <div style={{ width: `${compressPct * 100}%`, backgroundColor: 'var(--studio-badge-warning-dot, #92400E)' }} />
         )}
         {reservePct > 0.001 && (
           <div
@@ -711,16 +707,16 @@ const CapacityBarCard: React.FC<{ threshold: number; limit: number; capacity: nu
       </div>
 
       <div className="flex w-full items-center justify-between">
-        <span className="text-[10px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+        <span className="text-[10px]" style={{ color: 'var(--studio-text-tertiary, #475569)' }}>
           0
         </span>
-        <span className="text-[10px] font-bold" style={{ color: 'var(--studio-status-warning, #92400E)' }}>
+        <span className="text-[10px] font-bold" style={{ color: 'var(--studio-text-warning, #78350F)' }}>
           {formatTokenDisplay(threshold, s.commonNotSet)}
         </span>
-        <span className="text-[10px] font-bold" style={{ color: 'var(--studio-status-info, #0369A1)' }}>
+        <span className="text-[10px] font-bold" style={{ color: 'var(--studio-text-info, #075985)' }}>
           {formatTokenDisplay(limit, s.commonNotSet)}
         </span>
-        <span className="text-[10px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+        <span className="text-[10px]" style={{ color: 'var(--studio-text-tertiary, #475569)' }}>
           {formatTokenDisplay(capacity, s.commonNotSet)}
         </span>
       </div>

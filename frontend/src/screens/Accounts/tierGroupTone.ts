@@ -8,16 +8,16 @@ import type { TierFilterValue } from './tierResolver';
 export function tierGroupTone(value: TierFilterValue): string {
   switch (value) {
     case 'ULTRA':
-      return 'var(--studio-status-warning, #92400E)';
+      return 'var(--studio-text-warning, #78350F)';
     case 'PRO':
-      return 'var(--md-sys-color-primary, #0284C7)';
+      return 'var(--studio-text-accent, #075985)';
     case 'FREE':
       return 'var(--studio-text-secondary, #334155)';
     case 'UNAVAILABLE':
-      return 'var(--studio-status-error, #B91C1C)';
+      return 'var(--studio-text-error, #7F1D1D)';
     case 'UNKNOWN':
-      return 'var(--studio-text-muted, #64748B)';
+      return 'var(--studio-text-muted, #4B5B70)';
     default:
-      return 'var(--md-sys-color-primary, #0284C7)';
+      return 'var(--studio-text-accent, #075985)';
   }
 }

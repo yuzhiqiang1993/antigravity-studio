@@ -18,7 +18,7 @@
   --md-sys-color-primary: #0284C7;
   --md-sys-color-on-primary: #FFFFFF;
   --md-sys-color-primary-container: #E0F2FE;
-  --md-sys-color-on-primary-container: #0369A1;
+  --md-sys-color-on-primary-container: #075985;
   --md-sys-color-inverse-primary: #7DD3FC;
 
   --md-sys-color-secondary: #334155;
@@ -62,15 +62,20 @@
   --studio-text-primary: #0F172A;
   --studio-text-secondary: #334155;
   --studio-text-tertiary: #475569;
-  --studio-text-muted: #5A6B80;
-  /* 强调文字：浅色取调色板 onPrimaryContainer（比 primary 深一档），
-     深色取 primary。primary 保留给填充、图标、进度条等非文字场景。 */
-  --studio-text-accent: #0369A1;
+  --studio-text-muted: #4B5B70;
+  /* 强调文字：浅色取加深后的 onPrimaryContainer（≥6.7:1），
+     深色下白曜取 #38BDF8，其余色板取 primary。 */
+  --studio-text-accent: #075985;
+  /* 语义状态纯文字高对比色（浅色深墨、深色柔亮高对比） */
+  --studio-text-success: #064E3B;
+  --studio-text-warning: #78350F;
+  --studio-text-error: #7F1D1D;
+  --studio-text-info: #075985;
 
   /* Icon Design Tokens (1:1 对齐 CMP ThemePalettes 高对比度石板深灰，彻底消除发浅发虚) */
   --studio-icon-base: #334155;
-  --studio-icon-hover: #0284C7;
-  --studio-icon-muted: #64748B;
+  --studio-icon-hover: #075985;
+  --studio-icon-muted: #4B5B70;
 
   /* Legacy Bridge Variables */
   --bg-main: var(--md-sys-color-background);
@@ -227,41 +232,78 @@ html[data-palette="white"]:not(.dark) .studio-ambient-glows {
 }
 
 /* ==========================================================================
-   Status Semantic Tokens (1:1 对齐 CMP AppTokens.lightStatusColors / darkStatusColors)
+   Status Semantic Tokens & Pill Badges (Theme-Harmonized + WCAG High Contrast)
    ========================================================================== */
 :root {
-  --studio-status-success: #047857;
+  --studio-status-success: #065F46;
   --studio-status-on-success: #FFFFFF;
-  --studio-status-success-container: #DCFCE7;
+  --studio-status-success-container: #E6F2EC;
   --studio-status-on-success-container: #064E3B;
 
   --studio-status-warning: #92400E;
   --studio-status-on-warning: #FFFFFF;
-  --studio-status-warning-container: #FEF3C7;
+  --studio-status-warning-container: #FBF0D9;
   --studio-status-on-warning-container: #78350F;
 
-  --studio-status-info: #0369A1;
+  --studio-status-info: #075985;
   --studio-status-on-info: #FFFFFF;
-  --studio-status-info-container: #E0F2FE;
-  --studio-status-on-info-container: #075985;
+  --studio-status-info-container: #E8F3FA;
+  --studio-status-on-info-container: #0C4A6E;
 
   --studio-status-error: #B91C1C;
   --studio-status-on-error: #FFFFFF;
-  --studio-status-error-container: #FEE2E2;
+  --studio-status-error-container: #FDECEC;
   --studio-status-on-error-container: #7F1D1D;
 
   --studio-status-destructive: #B91C1C;
   --studio-status-on-destructive: #FFFFFF;
   --studio-status-destructive-border: rgba(185, 28, 28, 0.40);
 
+  /* Unified Pill / Badge Tokens (Light: 沉稳低饱和底色 + 高对比深墨字/点) */
+  --studio-badge-active-bg: color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 76%, var(--md-sys-color-surface-container-lowest, #FFFFFF));
+  --studio-badge-active-hover-bg: color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 94%, var(--md-sys-color-surface-container-lowest, #FFFFFF));
+  --studio-badge-active-fg: var(--md-sys-color-on-primary-container, #075985);
+  --studio-badge-active-border: color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 30%, transparent);
+  --studio-badge-active-dot: var(--md-sys-color-on-primary-container, #075985);
+
+  --studio-badge-success-bg: color-mix(in srgb, var(--studio-status-success-container, #E6F2EC) 86%, var(--md-sys-color-surface-container-lowest, #FFFFFF));
+  --studio-badge-success-hover-bg: var(--studio-status-success-container, #E6F2EC);
+  --studio-badge-success-fg: var(--studio-status-on-success-container, #064E3B);
+  --studio-badge-success-border: color-mix(in srgb, var(--studio-status-success, #065F46) 28%, transparent);
+  --studio-badge-success-dot: var(--studio-status-success, #065F46);
+
+  --studio-badge-info-bg: color-mix(in srgb, var(--studio-status-info-container, #E8F3FA) 86%, var(--md-sys-color-surface-container-lowest, #FFFFFF));
+  --studio-badge-info-hover-bg: var(--studio-status-info-container, #E8F3FA);
+  --studio-badge-info-fg: var(--studio-status-on-info-container, #0C4A6E);
+  --studio-badge-info-border: color-mix(in srgb, var(--studio-status-info, #075985) 28%, transparent);
+  --studio-badge-info-dot: var(--studio-status-info, #075985);
+
+  --studio-badge-warning-bg: color-mix(in srgb, var(--studio-status-warning-container, #FBF0D9) 88%, var(--md-sys-color-surface-container-lowest, #FFFFFF));
+  --studio-badge-warning-hover-bg: var(--studio-status-warning-container, #FBF0D9);
+  --studio-badge-warning-fg: var(--studio-status-on-warning-container, #78350F);
+  --studio-badge-warning-border: color-mix(in srgb, var(--studio-status-warning, #92400E) 30%, transparent);
+  --studio-badge-warning-dot: var(--studio-status-warning, #92400E);
+
+  --studio-badge-error-bg: color-mix(in srgb, var(--studio-status-error-container, #FDECEC) 88%, var(--md-sys-color-surface-container-lowest, #FFFFFF));
+  --studio-badge-error-hover-bg: var(--studio-status-error-container, #FDECEC);
+  --studio-badge-error-fg: var(--studio-status-on-error-container, #7F1D1D);
+  --studio-badge-error-border: color-mix(in srgb, var(--studio-status-error, #B91C1C) 30%, transparent);
+  --studio-badge-error-dot: var(--studio-status-error, #B91C1C);
+
+  --studio-badge-neutral-bg: color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 78%, var(--md-sys-color-surface-container-lowest, #FFFFFF));
+  --studio-badge-neutral-hover-bg: var(--md-sys-color-surface-variant, #F1F5F9);
+  --studio-badge-neutral-fg: var(--studio-text-secondary, #334155);
+  --studio-badge-neutral-border: color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 82%, transparent);
+  --studio-badge-neutral-dot: var(--studio-text-tertiary, #475569);
+
   /* Model Feature Badge Tokens (Light) */
-  --studio-feature-vision-fg: #0369A1;
+  --studio-feature-vision-fg: #075985;
   --studio-feature-vision-bg: #F0F6FA;
-  --studio-feature-tools-fg: #0F766E;
+  --studio-feature-tools-fg: #115E59;
   --studio-feature-tools-bg: #F0F7F6;
   --studio-feature-reasoning-fg: #6B21A8;
   --studio-feature-reasoning-bg: #F7F3FA;
-  --studio-feature-info-fg: #475569;
+  --studio-feature-info-fg: #334155;
   --studio-feature-info-bg: #F1F5F9;
   --studio-feature-border: #CBD5E1;
 
@@ -282,48 +324,141 @@ html[data-palette="white"]:not(.dark) .studio-ambient-glows {
 }
 
 html.dark {
+  --studio-text-primary: #F8FAFC;
+  --studio-text-secondary: #CBD5E1;
+  --studio-text-tertiary: #94A3B8;
+  --studio-text-muted: #98A8BD;
+  --studio-text-accent: #38BDF8;
+  --studio-text-success: #A7F3D0;
+  --studio-text-warning: #FDE68A;
+  --studio-text-error: #FECACA;
+  --studio-text-info: #BAE6FD;
+
   --studio-status-success: #10B981;
   --studio-status-on-success: #022C22;
-  --studio-status-success-container: #064E3B;
-  --studio-status-on-success-container: #6EE7B7;
+  --studio-status-success-container: #072E24;
+  --studio-status-on-success-container: #A7F3D0;
 
   --studio-status-warning: #F59E0B;
   --studio-status-on-warning: #451A03;
-  --studio-status-warning-container: #78350F;
-  --studio-status-on-warning-container: #FCD34D;
+  --studio-status-warning-container: #331C08;
+  --studio-status-on-warning-container: #FDE68A;
 
-  --studio-status-info: #0EA5E9;
+  --studio-status-info: #38BDF8;
   --studio-status-on-info: #082F49;
-  --studio-status-info-container: #0C4A6E;
-  --studio-status-on-info-container: #7DD3FC;
+  --studio-status-info-container: #0C2E45;
+  --studio-status-on-info-container: #BAE6FD;
 
   --studio-status-error: #F87171;
-  --studio-status-on-error: #FFFFFF;
-  --studio-status-error-container: #7F1D1D;
-  --studio-status-on-error-container: #FCA5A5;
+  --studio-status-on-error: #450A0A;
+  --studio-status-error-container: #3B1215;
+  --studio-status-on-error-container: #FECACA;
 
   --studio-status-destructive: #991B1B;
   --studio-status-on-destructive: #FFFFFF;
   --studio-status-destructive-border: rgba(239, 68, 68, 0.35);
 
-  --studio-feature-vision-fg: #38BDF8;
+  /* Unified Pill / Badge Tokens (Dark: 沉稳暗色容器 + 高对比柔和字) */
+  --studio-badge-active-bg: color-mix(in srgb, var(--md-sys-color-primary-container, #075985) 55%, var(--md-sys-color-surface-container, #111827));
+  --studio-badge-active-hover-bg: color-mix(in srgb, var(--md-sys-color-primary-container, #075985) 78%, var(--md-sys-color-surface-container, #111827));
+  --studio-badge-active-fg: var(--md-sys-color-on-primary-container, #E0F2FE);
+  --studio-badge-active-border: color-mix(in srgb, var(--studio-text-accent, #38BDF8) 38%, transparent);
+  --studio-badge-active-dot: var(--studio-text-accent, #38BDF8);
+
+  --studio-badge-success-bg: color-mix(in srgb, var(--studio-status-success-container, #072E24) 78%, var(--md-sys-color-surface-container, #111827));
+  --studio-badge-success-hover-bg: var(--studio-status-success-container, #072E24);
+  --studio-badge-success-fg: var(--studio-status-on-success-container, #A7F3D0);
+  --studio-badge-success-border: color-mix(in srgb, var(--studio-status-success, #10B981) 38%, transparent);
+  --studio-badge-success-dot: #34D399;
+
+  --studio-badge-info-bg: color-mix(in srgb, var(--studio-status-info-container, #0C2E45) 78%, var(--md-sys-color-surface-container, #111827));
+  --studio-badge-info-hover-bg: var(--studio-status-info-container, #0C2E45);
+  --studio-badge-info-fg: var(--studio-status-on-info-container, #BAE6FD);
+  --studio-badge-info-border: color-mix(in srgb, var(--studio-status-info, #38BDF8) 38%, transparent);
+  --studio-badge-info-dot: var(--studio-status-info, #38BDF8);
+
+  --studio-badge-warning-bg: color-mix(in srgb, var(--studio-status-warning-container, #331C08) 80%, var(--md-sys-color-surface-container, #111827));
+  --studio-badge-warning-hover-bg: var(--studio-status-warning-container, #331C08);
+  --studio-badge-warning-fg: var(--studio-status-on-warning-container, #FDE68A);
+  --studio-badge-warning-border: color-mix(in srgb, var(--studio-status-warning, #F59E0B) 40%, transparent);
+  --studio-badge-warning-dot: #FBBF24;
+
+  --studio-badge-error-bg: color-mix(in srgb, var(--studio-status-error-container, #3B1215) 82%, var(--md-sys-color-surface-container, #111827));
+  --studio-badge-error-hover-bg: var(--studio-status-error-container, #3B1215);
+  --studio-badge-error-fg: var(--studio-status-on-error-container, #FECACA);
+  --studio-badge-error-border: color-mix(in srgb, var(--studio-status-error, #F87171) 42%, transparent);
+  --studio-badge-error-dot: #F87171;
+
+  --studio-badge-neutral-bg: color-mix(in srgb, var(--md-sys-color-surface-variant, #1E293B) 75%, transparent);
+  --studio-badge-neutral-hover-bg: var(--md-sys-color-surface-variant, #1E293B);
+  --studio-badge-neutral-fg: var(--studio-text-secondary, #CBD5E1);
+  --studio-badge-neutral-border: color-mix(in srgb, var(--md-sys-color-outline-variant, #475569) 70%, transparent);
+  --studio-badge-neutral-dot: var(--studio-text-tertiary, #94A3B8);
+
+  --studio-feature-vision-fg: #7DD3FC;
   --studio-feature-vision-bg: #0F1E36;
-  --studio-feature-tools-fg: #2DD4BF;
+  --studio-feature-tools-fg: #5EEAD4;
   --studio-feature-tools-bg: #042F2E;
-  --studio-feature-reasoning-fg: #C084FC;
+  --studio-feature-reasoning-fg: #D8B4FE;
   --studio-feature-reasoning-bg: #220D3D;
-  --studio-feature-info-fg: #94A3B8;
+  --studio-feature-info-fg: #CBD5E1;
   --studio-feature-info-bg: #1E293B;
   --studio-feature-border: #334155;
 
   /* Dark Mode Icon Design Tokens */
-  --studio-icon-base: #94A3B8;
+  --studio-icon-base: #CBD5E1;
   --studio-icon-hover: #38BDF8;
-  --studio-icon-muted: #64748B;
+  --studio-icon-muted: #98A8BD;
 
   /* Dark Mode Modal Scrim & Frosted Glass Tokens */
   --studio-modal-scrim: rgba(8, 12, 22, 0.72);
   --studio-modal-scrim-glow: radial-gradient(circle at 50% 35%, rgba(2, 132, 199, 0.12) 0%, transparent 72%);
+}
+
+/* 共享语义徽章工具类（按需直接套用，减少重复内联 color-mix 与硬编码） */
+.studio-badge-active {
+  background-color: var(--studio-badge-active-bg);
+  color: var(--studio-badge-active-fg);
+  border-color: var(--studio-badge-active-border);
+}
+.studio-badge-success {
+  background-color: var(--studio-badge-success-bg);
+  color: var(--studio-badge-success-fg);
+  border-color: var(--studio-badge-success-border);
+}
+.studio-badge-info {
+  background-color: var(--studio-badge-info-bg);
+  color: var(--studio-badge-info-fg);
+  border-color: var(--studio-badge-info-border);
+}
+.studio-badge-warning {
+  background-color: var(--studio-badge-warning-bg);
+  color: var(--studio-badge-warning-fg);
+  border-color: var(--studio-badge-warning-border);
+}
+.studio-badge-error {
+  background-color: var(--studio-badge-error-bg);
+  color: var(--studio-badge-error-fg);
+  border-color: var(--studio-badge-error-border);
+}
+.studio-badge-neutral {
+  background-color: var(--studio-badge-neutral-bg);
+  color: var(--studio-badge-neutral-fg);
+  border-color: var(--studio-badge-neutral-border);
+}
+
+/* 极克制的微点呼吸动画：仅用于真实在途状态圆点，严禁作用于整个徽章容器或文字 */
+@keyframes studio-dot-gentle {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+.studio-dot-gentle {
+  animation: studio-dot-gentle 2200ms ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-dot-gentle {
+    animation: none;
+  }
 }
 
 /* One SVG contour, measured from the card; only the dash offset moves. */
@@ -757,13 +892,13 @@ html.dark .studio-segmented-track {
 html.dark .studio-segmented-pill {
   background-color: color-mix(
     in srgb,
-    var(--segmented-active-color, var(--md-sys-color-primary, #38BDF8)) 18%,
-    var(--md-sys-color-surface-container-highest, #334155)
+    var(--segmented-active-color, var(--md-sys-color-primary, #0369A1)) 18%,
+    var(--md-sys-color-surface-container-high, #1E293B)
   );
   border: 1px solid
     color-mix(
       in srgb,
-      var(--segmented-active-color, var(--md-sys-color-primary, #38BDF8)) 38%,
+      var(--segmented-active-color, var(--md-sys-color-primary, #0369A1)) 48%,
       var(--md-sys-color-outline-variant, #475569)
     );
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -779,6 +914,10 @@ html.dark .studio-segmented-pill {
   background-color: var(--md-sys-color-primary, #0284C7);
   -webkit-mask: url('/ic_logo_transparent.svg') center / contain no-repeat;
   mask: url('/ic_logo_transparent.svg') center / contain no-repeat;
+}
+
+html.dark .studio-brand-mark {
+  background-color: var(--studio-text-accent, #38BDF8);
 }
 
 /* 流光位于遮罩内部，只会扫过电路纹路本身，不改变图标轮廓与配色 */

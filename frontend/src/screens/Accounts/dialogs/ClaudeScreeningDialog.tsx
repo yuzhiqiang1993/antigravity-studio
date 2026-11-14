@@ -277,7 +277,7 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
   const renderStatusBadge = (state?: (typeof progress.states)[string], account?: AccountInfo) => {
     if (state && state.status === 'TESTING') {
       return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--studio-status-warning)_12%,transparent)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--studio-status-warning)]">
+        <span className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold studio-badge-warning">
           <Loader2 className="h-3 w-3 animate-spin" />
           <span>{`轮次 ${state.current_attempt}/${state.total_attempts}`}</span>
         </span>
@@ -288,28 +288,28 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
     switch (assigned) {
       case 'AVAILABLE':
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--studio-status-success)_12%,transparent)] px-2 py-0.5 text-[11px] font-semibold text-[var(--studio-status-success)]">
+          <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold studio-badge-success">
             <CheckCircle2 className="h-3 w-3" />
             <span>{t('claudeScreeningStatusAvailable')}</span>
           </span>
         );
       case 'RATE_LIMITED':
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--studio-status-warning)_12%,transparent)] px-2 py-0.5 text-[11px] font-semibold text-[var(--studio-status-warning)]">
+          <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold studio-badge-warning">
             <Clock className="h-3 w-3" />
             <span>{t('claudeScreeningStatusRateLimited')}</span>
           </span>
         );
       case 'RESTRICTED':
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--studio-status-error)_12%,transparent)] px-2 py-0.5 text-[11px] font-semibold text-[var(--studio-status-error)]">
+          <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold studio-badge-error">
             <Ban className="h-3 w-3" />
             <span>{t('claudeScreeningStatusRestricted')}</span>
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--studio-text-muted)_15%,transparent)] px-2 py-0.5 text-[11px] font-semibold text-[var(--studio-text-muted)]">
+          <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold studio-badge-neutral">
             <HelpCircle className="h-3 w-3" />
             <span>{t('claudeScreeningStatusUntested')}</span>
           </span>
@@ -332,14 +332,14 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
         {/* 1. 顶栏 Header */}
         <div className="flex shrink-0 items-center justify-between border-b px-6 py-4" style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}>
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--studio-brand-claude,#C2410C)_12%,transparent)] text-[var(--studio-brand-claude,#C2410C)]">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]">
               <Sparkles className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)] leading-6">
+              <h2 className="text-lg font-semibold text-[var(--studio-text-primary)] leading-6">
                 {t('claudeScreeningTitle')}
               </h2>
-              <p className="text-xs text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] leading-4 mt-0.5">
+              <p className="text-xs text-[var(--studio-text-secondary)] leading-4 mt-0.5">
                 {t('claudeScreeningSubtitle')}
               </p>
             </div>
@@ -348,7 +348,7 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
             type="button"
             disabled={isApplying}
             onClick={handleClose}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--studio-text-muted)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_8%,transparent)] hover:text-[var(--studio-text-primary)] cursor-pointer"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--studio-icon-base)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_8%,transparent)] hover:text-[var(--studio-text-primary)] cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
@@ -359,8 +359,14 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
           {/* 配置卡片组 */}
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {/* 模型多选面板 */}
-            <div className="flex flex-col gap-2 rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5 dark:border-slate-800 dark:bg-slate-900/40">
-              <span className="text-[12px] font-semibold text-slate-700 dark:text-slate-300">
+            <div
+              className="flex flex-col gap-2 rounded-xl border p-3.5"
+              style={{
+                borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
+                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 85%, transparent)',
+              }}
+            >
+              <span className="text-[12px] font-semibold text-[var(--studio-text-secondary)]">
                 {t('claudeScreeningModelsTitle')}
               </span>
               <div className="flex flex-wrap gap-2">
@@ -372,17 +378,17 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
                       type="button"
                       disabled={progress.is_running}
                       onClick={() => handleToggleModel(m.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-all ${
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-all cursor-pointer ${
                         isChecked
-                          ? 'border-orange-500/60 bg-orange-500/10 text-orange-700 dark:border-orange-400/50 dark:text-orange-300'
-                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                          ? 'studio-badge-active'
+                          : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)] hover:border-[var(--md-sys-color-outline)] hover:text-[var(--studio-text-primary)]'
                       }`}
                     >
                       <span
                         className={`flex h-3.5 w-3.5 items-center justify-center rounded border ${
                           isChecked
-                            ? 'border-orange-500 bg-orange-500 text-white dark:border-orange-400 dark:bg-orange-400 dark:text-slate-900'
-                            : 'border-slate-300 dark:border-slate-600'
+                            ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
+                            : 'border-[var(--md-sys-color-outline)]'
                         }`}
                       >
                         {isChecked && <Check className="h-2.5 w-2.5 stroke-[3]" />}
@@ -395,10 +401,16 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
             </div>
 
             {/* 参数微调面板：轮数 & 并发数 */}
-            <div className="flex flex-col justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5 dark:border-slate-800 dark:bg-slate-900/40">
+            <div
+              className="flex flex-col justify-between gap-2 rounded-xl border p-3.5"
+              style={{
+                borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
+                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 85%, transparent)',
+              }}
+            >
               {/* 轮数调节 */}
               <div className="flex items-center justify-between">
-                <span className="text-[12px] font-semibold text-slate-700 dark:text-slate-300">
+                <span className="text-[12px] font-semibold text-[var(--studio-text-secondary)]">
                   {t('claudeScreeningRounds')}
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -408,10 +420,10 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
                       type="button"
                       disabled={progress.is_running}
                       onClick={() => setRounds(r)}
-                      className={`h-6 min-w-[28px] rounded px-1.5 text-[11px] font-bold transition-all ${
+                      className={`h-6 min-w-[28px] rounded px-1.5 text-[11px] font-bold transition-all cursor-pointer ${
                         rounds === r
-                          ? 'bg-orange-500 text-white shadow-sm dark:bg-orange-500'
-                          : 'bg-slate-200/70 text-slate-600 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-400'
+                          ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-sm'
+                          : 'bg-[var(--md-sys-color-surface-variant)] text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-container-highest)] hover:text-[var(--studio-text-primary)]'
                       }`}
                     >
                       {`${r} 轮`}
@@ -422,7 +434,7 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
 
               {/* 并发数调节 */}
               <div className="flex items-center justify-between">
-                <span className="text-[12px] font-semibold text-slate-700 dark:text-slate-300">
+                <span className="text-[12px] font-semibold text-[var(--studio-text-secondary)]">
                   {t('claudeScreeningConcurrency')}
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -432,10 +444,10 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
                       type="button"
                       disabled={progress.is_running}
                       onClick={() => setConcurrency(c)}
-                      className={`h-6 min-w-[28px] rounded px-1.5 text-[11px] font-bold transition-all ${
+                      className={`h-6 min-w-[28px] rounded px-1.5 text-[11px] font-bold transition-all cursor-pointer ${
                         concurrency === c
-                          ? 'bg-orange-500 text-white shadow-sm dark:bg-orange-500'
-                          : 'bg-slate-200/70 text-slate-600 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-400'
+                          ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-sm'
+                          : 'bg-[var(--md-sys-color-surface-variant)] text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-container-highest)] hover:text-[var(--studio-text-primary)]'
                       }`}
                     >
                       {c}
@@ -448,9 +460,15 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
 
           {/* 全局进度指示条（运行中或已结束时展示） */}
           {(progress.is_running || progress.finished_count > 0) && (
-            <div className="flex flex-col gap-1.5 rounded-xl border border-orange-500/20 bg-orange-500/5 p-3.5 dark:border-orange-500/20 dark:bg-orange-500/10">
+            <div
+              className="flex flex-col gap-1.5 rounded-xl border p-3.5"
+              style={{
+                borderColor: 'var(--studio-badge-active-border)',
+                backgroundColor: 'var(--studio-badge-active-bg)',
+              }}
+            >
               <div className="flex items-center justify-between text-[12px]">
-                <span className="font-semibold text-orange-950 dark:text-orange-200">
+                <span className="font-semibold text-[var(--studio-badge-active-fg)]">
                   {t('claudeScreeningProgressOverview', {
                     finished: progress.finished_count,
                     total: progress.total_count,
@@ -458,15 +476,15 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
                     failed: progress.failed_count,
                   })}
                 </span>
-                <span className="font-mono font-bold text-orange-600 dark:text-orange-400">
+                <span className="font-mono font-bold text-[var(--studio-badge-active-fg)]">
                   {progress.total_count > 0
                     ? `${Math.round((progress.finished_count / progress.total_count) * 100)}%`
                     : '0%'}
                 </span>
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-orange-200/50 dark:bg-orange-900/40">
+              <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--md-sys-color-surface-container-highest)]">
                 <div
-                  className="h-full bg-gradient-to-r from-orange-500 to-amber-500 transition-all duration-300 ease-out"
+                  className="h-full rounded-full bg-[var(--md-sys-color-primary)] transition-all duration-300 ease-out"
                   style={{
                     width: `${
                       progress.total_count > 0
@@ -480,53 +498,68 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
           )}
 
           {/* 账号列表与快捷勾选区 */}
-          <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/60">
+          <div
+            className="flex min-h-0 flex-1 flex-col rounded-xl border"
+            style={{
+              borderColor: 'var(--md-sys-color-outline-variant)',
+              backgroundColor: 'var(--md-sys-color-surface)',
+            }}
+          >
             {/* 列表头部检索与快捷操作 */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 px-3.5 py-2.5 dark:border-slate-800">
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 border-b px-3.5 py-2.5"
+              style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)' }}
+            >
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   disabled={progress.is_running}
                   onClick={() => handleSelectAll(true)}
-                  className="rounded px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                  className="rounded px-2 py-1 text-[11px] font-medium text-[var(--studio-text-secondary)] transition-colors hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-primary)] cursor-pointer"
                 >
                   {t('claudeScreeningSelectAll')}
                 </button>
-                <span className="text-slate-300 dark:text-slate-700">|</span>
+                <span className="text-[var(--md-sys-color-outline-variant)]">|</span>
                 <button
                   type="button"
                   disabled={progress.is_running}
                   onClick={handleSelectUntestedOnly}
-                  className="rounded px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                  className="rounded px-2 py-1 text-[11px] font-medium text-[var(--studio-text-secondary)] transition-colors hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-primary)] cursor-pointer"
                 >
                   {t('claudeScreeningSelectUntested')}
                 </button>
-                <span className="text-slate-300 dark:text-slate-700">|</span>
+                <span className="text-[var(--md-sys-color-outline-variant)]">|</span>
                 <button
                   type="button"
                   disabled={progress.is_running}
                   onClick={() => handleSelectAll(false)}
-                  className="rounded px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                  className="rounded px-2 py-1 text-[11px] font-medium text-[var(--studio-text-secondary)] transition-colors hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-primary)] cursor-pointer"
                 >
                   {t('claudeScreeningDeselectAll')}
                 </button>
               </div>
 
               {/* 搜索过滤框 */}
-              <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 dark:border-slate-700 dark:bg-slate-800">
-                <Search className="h-3.5 w-3.5 text-slate-400" />
+              <div
+                className="flex items-center gap-1.5 rounded-lg border px-2 py-1"
+                style={{
+                  borderColor: 'var(--md-sys-color-outline-variant)',
+                  backgroundColor: 'var(--md-sys-color-surface-container-low)',
+                }}
+              >
+                <Search className="h-3.5 w-3.5 text-[var(--studio-icon-muted)]" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="搜索邮箱或备注..."
-                  className="w-36 bg-transparent text-[11px] outline-none placeholder:text-slate-400 dark:text-slate-200"
+                  className="w-36 bg-transparent text-[11px] text-[var(--studio-text-primary)] outline-none placeholder:text-[var(--studio-text-muted)]"
                 />
               </div>
             </div>
 
             {/* 账号项目列表 */}
-            <div className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800/80">
+            <div className="min-h-0 flex-1 divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)] overflow-y-auto">
               {filteredAccounts.map((acc) => {
                 const st = progress.states[acc.id];
                 const isChecked = st ? st.is_selected : true;
@@ -544,32 +577,32 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
                     className={`flex items-center justify-between px-3.5 py-2.5 transition-colors ${
                       progress.is_running
                         ? 'cursor-default'
-                        : 'cursor-pointer hover:bg-slate-50/80 dark:hover:bg-slate-800/40'
+                        : 'cursor-pointer hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_50%,transparent)]'
                     }`}
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-3">
                       <span
                         className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
                           isChecked
-                            ? 'border-orange-500 bg-orange-500 text-white dark:border-orange-400 dark:bg-orange-400 dark:text-slate-900'
-                            : 'border-slate-300 dark:border-slate-600'
+                            ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
+                            : 'border-[var(--md-sys-color-outline)]'
                         }`}
                       >
                         {isChecked && <Check className="h-3 w-3 stroke-[3]" />}
                       </span>
                       <div className="flex min-w-0 flex-1 flex-col">
                         <div className="flex items-center gap-2">
-                          <span className="truncate text-[13px] font-medium text-slate-900 dark:text-slate-100">
+                          <span className="truncate text-[13px] font-medium text-[var(--studio-text-primary)]">
                             {displayEmail}
                           </span>
                           {acc.custom_note && (
-                            <span className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                            <span className="truncate text-[11px] text-[var(--studio-text-secondary)]">
                               ({acc.custom_note})
                             </span>
                           )}
                         </div>
                         {st?.message && (
-                          <span className="truncate font-mono text-[10px] text-slate-400 dark:text-slate-500">
+                          <span className="truncate font-mono text-[10px] text-[var(--studio-text-muted)]">
                             {st.message}
                           </span>
                         )}
@@ -584,7 +617,7 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
               })}
 
               {filteredAccounts.length === 0 && (
-                <div className="flex h-32 items-center justify-center text-[12px] text-slate-400">
+                <div className="flex h-32 items-center justify-center text-[12px] text-[var(--studio-text-muted)]">
                   没有匹配的账号
                 </div>
               )}
@@ -593,10 +626,16 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
         </div>
 
         {/* 3. 底栏操作栏 */}
-        <div className="flex shrink-0 items-center justify-between border-t px-6 py-3.5 select-none" style={{ borderColor: 'var(--md-sys-color-outline-variant)', backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container, #111827) 50%, transparent)' }}>
+        <div
+          className="flex shrink-0 items-center justify-between border-t px-6 py-3.5 select-none"
+          style={{
+            borderColor: 'var(--md-sys-color-outline-variant)',
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 75%, transparent)',
+          }}
+        >
           <div className="text-xs text-[var(--studio-text-secondary)]">
             <span>已选 </span>
-            <span className="font-semibold text-[var(--studio-brand-claude,#C2410C)]">
+            <span className="font-semibold text-[var(--studio-text-accent)]">
               {selectedAccountsCount}
             </span>
             <span> / {accounts.length} 账号</span>
@@ -629,10 +668,6 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
                   loading={isApplying}
                   icon={<Check className="h-4 w-4 stroke-[3]" />}
                   onClick={handleApply}
-                  style={{
-                    backgroundColor: 'var(--studio-brand-claude, #C2410C)',
-                    color: '#FFFFFF',
-                  }}
                 >
                   <span>{t('claudeScreeningApplyAndClose')}</span>
                 </StudioButton>
@@ -653,10 +688,6 @@ export const ClaudeScreeningDialog: React.FC<ClaudeScreeningDialogProps> = ({
                   disabled={selectedAccountsCount === 0 || selectedModelIds.size === 0}
                   onClick={handleStart}
                   icon={<Play className="h-3.5 w-3.5 fill-current" />}
-                  style={{
-                    backgroundColor: 'var(--studio-brand-claude, #C2410C)',
-                    color: '#FFFFFF',
-                  }}
                 >
                   <span>{t('claudeScreeningStart')}</span>
                 </StudioButton>

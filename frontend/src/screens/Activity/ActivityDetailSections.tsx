@@ -78,7 +78,7 @@ export const MetricTile: React.FC<{
     </div>
     <div
       className="mt-0.5 font-mono text-sm font-bold"
-      style={{ color: tone ?? (emphasis ? 'var(--md-sys-color-primary, #0284C7)' : TEXT_PRIMARY) }}
+      style={{ color: tone ?? (emphasis ? 'var(--md-sys-color-on-primary-container, #075985)' : TEXT_PRIMARY) }}
     >
       {value}
     </div>
@@ -149,7 +149,7 @@ export const PayloadBodyBlock: React.FC<{
         <button
           onClick={() => setShowFull(true)}
           className="mt-1 cursor-pointer text-[10px]"
-          style={{ color: 'var(--md-sys-color-primary)' }}
+          style={{ color: 'var(--studio-text-accent, #075985)' }}
         >
           显示全文（{rendered.length} 字符）
         </button>
@@ -223,14 +223,7 @@ export const ToolProgressBlock: React.FC<{
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
-                <span
-                  className="rounded border px-2 py-0.5 text-[11px] font-bold"
-                  style={{
-                    backgroundColor: 'color-mix(in srgb, var(--md-sys-color-tertiary-container, #FEF3C7) 65%, transparent)',
-                    borderColor: 'color-mix(in srgb, var(--md-sys-color-tertiary, #B45309) 35%, transparent)',
-                    color: 'var(--md-sys-color-on-tertiary-container, #78350F)',
-                  }}
-                >
+                <span className="rounded border px-2 py-0.5 text-[11px] font-bold studio-badge-info">
                   {friendlyAction}
                 </span>
                 <span className="truncate font-mono text-xs font-medium" style={{ color: TEXT_PRIMARY }}>

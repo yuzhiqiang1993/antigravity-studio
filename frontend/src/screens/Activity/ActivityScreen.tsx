@@ -644,7 +644,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                     : timeRange !== 'all' ? s.activityTimeRangeEmpty : s.activityEmpty}
               </div>
               {!isLoading && (
-                <div className="text-xs opacity-70">
+                <div className="text-xs text-[var(--studio-text-muted)]">
                   {hasActiveQuery || timeRange !== 'all' ? s.activityTimeRangeEmptyDesc : s.activityEmptyDesc}
                 </div>
               )}
@@ -693,7 +693,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
                   setCurrentPage(1);
                 }}
                 className={`px-2.5 py-0.5 rounded-md text-xs font-mono transition-colors cursor-pointer ${pageSize === sz
-                    ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_70%,transparent)] text-[var(--studio-text-accent)] font-bold border border-[color-mix(in_srgb,var(--md-sys-color-primary)_50%,transparent)]'
+                    ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_70%,transparent)] text-[var(--md-sys-color-on-primary-container)] font-bold border border-[color-mix(in_srgb,var(--md-sys-color-primary)_50%,transparent)]'
                     : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)]'
                   }`}
               >

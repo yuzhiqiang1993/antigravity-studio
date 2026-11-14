@@ -47,38 +47,38 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
 
   const remainingToneClass =
     remainingTokens < 0 || usage.totalPct >= 90
-      ? 'text-rose-600 dark:text-rose-400 font-medium'
+      ? 'text-[var(--studio-text-error)] font-semibold'
       : usage.totalPct >= 75
-        ? 'text-amber-600 dark:text-amber-400 font-medium'
-        : 'text-emerald-700 dark:text-emerald-400 font-medium';
+        ? 'text-[var(--studio-text-warning)] font-semibold'
+        : 'text-[var(--studio-text-success)] font-medium';
 
   return (
     <div
       className={
         embedded
           ? 'w-full text-left select-none'
-          : 'w-[336px] max-w-[calc(100vw-24px)] rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200/90 dark:border-neutral-700/80 shadow-[0_16px_40px_-6px_rgba(0,0,0,0.14),0_4px_12px_-4px_rgba(0,0,0,0.06)] dark:shadow-[0_16px_40px_-6px_rgba(0,0,0,0.6)] p-4.5 text-left select-none'
+          : 'w-[336px] max-w-[calc(100vw-24px)] rounded-2xl bg-[var(--md-sys-color-surface-container-high)] border border-[var(--md-sys-color-outline-variant)] shadow-[0_16px_40px_-6px_rgba(0,0,0,0.14),0_4px_12px_-4px_rgba(0,0,0,0.06)] dark:shadow-[0_16px_40px_-6px_rgba(0,0,0,0.6)] p-4.5 text-left select-none'
       }
       onClick={(e) => e.stopPropagation()}
     >
       {/* 头部：标题 + 通俗口径来源标签 + 关闭按钮 */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center justify-center w-5 h-5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 shrink-0">
+          <div className="flex items-center justify-center w-5 h-5 rounded-md bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] shrink-0">
             <Sparkles className="w-3.5 h-3.5" />
           </div>
-          <span className="text-[13px] font-semibold text-neutral-800 dark:text-neutral-200 truncate">
+          <span className="text-[13px] font-semibold text-[var(--studio-text-primary)] truncate">
             {en ? 'Context Usage' : '上下文用量'}
           </span>
           {hasLimit && (
             <span
               title={kindTooltip}
-              className={`text-[10.5px] font-medium px-1.5 py-0.5 rounded-md whitespace-nowrap ${
+              className={`text-[10.5px] font-medium px-1.5 py-0.5 rounded-md whitespace-nowrap border ${
                 badgeVariant === 'sky'
-                  ? 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200/60 dark:border-sky-800/60'
+                  ? 'studio-badge-info'
                   : badgeVariant === 'indigo'
-                    ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60'
-                    : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border border-neutral-200/60 dark:border-neutral-700/60'
+                    ? 'studio-badge-active'
+                    : 'studio-badge-neutral'
               }`}
             >
               {kindBadge}
@@ -93,7 +93,7 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
               onClose();
             }}
             aria-label={en ? 'Close' : '关闭'}
-            className="p-1 -mr-1 rounded-md text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100 dark:hover:text-neutral-200 dark:hover:bg-neutral-800 transition-colors cursor-pointer shrink-0"
+            className="p-1 -mr-1 rounded-md text-[var(--studio-icon-muted)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer shrink-0"
           >
             <X className="w-3.5 h-3.5" strokeWidth={2} />
           </button>
@@ -104,19 +104,19 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
       <div className="mt-3 flex items-baseline gap-2 flex-wrap">
         {hasLimit ? (
           <>
-            <span className="text-[28px] font-bold tracking-tight text-neutral-900 dark:text-neutral-100 leading-none font-mono tabular-nums">
+            <span className="text-[28px] font-bold tracking-tight text-[var(--studio-text-primary)] leading-none font-mono tabular-nums">
               {totalPctStr}%
             </span>
-            <span className="text-[12.5px] text-neutral-500 dark:text-neutral-400 font-normal font-mono tabular-nums whitespace-nowrap">
+            <span className="text-[12.5px] text-[var(--studio-text-secondary)] font-normal font-mono tabular-nums whitespace-nowrap">
               {en ? `${usedStr} / ${limitStr} used` : `已用 ${usedStr} / ${limitStr}`}
             </span>
           </>
         ) : (
           <>
-            <span className="text-[28px] font-bold tracking-tight text-neutral-900 dark:text-neutral-100 leading-none font-mono tabular-nums">
+            <span className="text-[28px] font-bold tracking-tight text-[var(--studio-text-primary)] leading-none font-mono tabular-nums">
               {usedStr}
             </span>
-            <span className="text-[12px] text-neutral-500 dark:text-neutral-400 font-normal">
+            <span className="text-[12px] text-[var(--studio-text-secondary)] font-normal">
               {en ? 'tokens used (limit unconfigured)' : '已用（上下文窗口未配置）'}
             </span>
           </>
@@ -137,7 +137,7 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
           </span>
           {physicalStr && (
             <span
-              className="text-neutral-400 dark:text-neutral-500 whitespace-nowrap"
+              className="text-[var(--studio-text-muted)] whitespace-nowrap"
               title={
                 en
                   ? `Underlying model hardware window: ${physicalStr} (${physicalRatioPct}% used)`
@@ -154,7 +154,7 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
       {/* 彩色比例进度条 */}
       <div className="mt-3">
         {hasCategories ? (
-          <div className="h-2.5 w-full rounded-full bg-neutral-100 dark:bg-neutral-800/90 overflow-hidden flex items-stretch gap-[1.5px] p-[1px] border border-neutral-200/50 dark:border-neutral-700/50">
+          <div className="h-2.5 w-full rounded-full bg-[var(--md-sys-color-surface-variant)] overflow-hidden flex items-stretch gap-[1.5px] p-[1px] border border-[var(--md-sys-color-outline-variant)]/70">
             {usage.categories.map((cat) => {
               const widthPct =
                 hasLimit && usage.totalPct <= 100
@@ -178,9 +178,9 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
             })}
           </div>
         ) : hasLimit ? (
-          <div className="h-2.5 w-full rounded-full bg-neutral-100 dark:bg-neutral-800/90 overflow-hidden flex items-stretch p-[1px] border border-neutral-200/50 dark:border-neutral-700/50">
+          <div className="h-2.5 w-full rounded-full bg-[var(--md-sys-color-surface-variant)] overflow-hidden flex items-stretch p-[1px] border border-[var(--md-sys-color-outline-variant)]/70">
             <div
-              className="h-full bg-slate-400 dark:bg-slate-500 rounded-full transition-[width] duration-300"
+              className="h-full bg-[var(--md-sys-color-primary)] rounded-full transition-[width] duration-300"
               style={{ width: `${Math.min(100, Math.max(1, usage.totalPct))}%` }}
             />
           </div>
@@ -189,8 +189,8 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
 
       {/* 5 大核心分类明细：分类圆点 + 名称 + 真实 Tokens + 占比双列平铺 */}
       {hasCategories ? (
-        <div className="mt-3.5 pt-3 border-t border-neutral-100 dark:border-neutral-800 flex flex-col gap-1.5">
-          <div className="flex items-center justify-between text-[10.5px] font-medium text-neutral-400 dark:text-neutral-500 uppercase tracking-wider mb-0.5">
+        <div className="mt-3.5 pt-3 border-t border-[var(--md-sys-color-outline-variant)]/60 flex flex-col gap-1.5">
+          <div className="flex items-center justify-between text-[10.5px] font-medium text-[var(--studio-text-muted)] uppercase tracking-wider mb-0.5">
             <span>{en ? 'Component' : '分类构成'}</span>
             <div className="flex items-center gap-3 font-mono">
               <span>Tokens</span>
@@ -200,7 +200,7 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
           {usage.categories.map((cat) => (
             <div
               key={cat.key}
-              className="flex items-center justify-between gap-3 text-[12.5px] leading-snug px-1.5 py-1 -mx-1.5 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800/50 transition-colors group"
+              className="flex items-center justify-between gap-3 text-[12.5px] leading-snug px-1.5 py-1 -mx-1.5 rounded-lg hover:bg-[var(--md-sys-color-surface-variant)]/60 transition-colors group"
               title={`${cat.tokens.toLocaleString()} tokens`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
@@ -208,15 +208,15 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
                   className="w-2.5 h-2.5 rounded-full shrink-0 shadow-[0_0_0_1px_rgba(0,0,0,0.06)]"
                   style={{ backgroundColor: cat.color }}
                 />
-                <span className="text-neutral-700 dark:text-neutral-200 truncate font-normal">
+                <span className="text-[var(--studio-text-secondary)] truncate font-normal">
                   {en ? cat.labelEn : cat.labelZh}
                 </span>
               </div>
               <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
-                <span className="text-[11.5px] text-neutral-400 dark:text-neutral-500 font-normal">
+                <span className="text-[11.5px] text-[var(--studio-text-muted)] font-normal">
                   {formatContextTokensUpper(cat.tokens)}
                 </span>
-                <span className="text-[12.5px] text-neutral-800 dark:text-neutral-200 font-semibold w-11 text-right">
+                <span className="text-[12.5px] text-[var(--studio-text-primary)] font-semibold w-11 text-right">
                   {hasLimit ? `${cat.pct.toFixed(1)}%` : '—'}
                 </span>
               </div>
@@ -224,7 +224,7 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
           ))}
         </div>
       ) : (
-        <div className="mt-3 text-[12px] text-neutral-400 dark:text-neutral-500 leading-relaxed">
+        <div className="mt-3 text-[12px] text-[var(--studio-text-muted)] leading-relaxed">
           {en
             ? 'Detailed category breakdown unavailable (no request body weights captured).'
             : '当前记录未采集到请求体结构权重，暂无五大分类拆解。'}
@@ -349,14 +349,14 @@ export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
   const circumference = 2 * Math.PI * radius;
   const dashOffset = hasLimit ? circumference * (1 - ratio) : circumference;
 
-  // 颜色依据水位渐进：常态柔和蓝灰（对齐 Antigravity 原生指示环）、高水位琥珀橙、极限危险红
+  // 颜色依据水位渐进：常态跟随主题次要墨色、高水位克制深琥珀、极限危险深绛红
   const ringStroke = !hasLimit
     ? 'currentColor'
     : usage.totalPct >= 90
-      ? '#EF4444'
+      ? 'var(--studio-status-error, #B91C1C)'
       : usage.totalPct >= 75
-        ? '#F59E0B'
-        : '#8B9BB4';
+        ? 'var(--studio-status-warning, #92400E)'
+        : 'var(--studio-text-tertiary, #475569)';
 
   return (
     <>
@@ -372,9 +372,9 @@ export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
           aria-label={tooltipText}
           className={`inline-flex items-center gap-1 rounded-full transition-colors cursor-pointer focus:outline-none ${
             children
-              ? 'px-1.5 py-0.5 hover:bg-neutral-100/90 dark:hover:bg-neutral-800/80'
-              : 'p-1 hover:bg-neutral-100 dark:hover:bg-neutral-800/80'
-          } ${open ? 'bg-neutral-100 dark:bg-neutral-800/90' : ''} ${className}`}
+              ? 'px-1.5 py-0.5 hover:bg-[var(--md-sys-color-surface-variant)]/70'
+              : 'p-1 hover:bg-[var(--md-sys-color-surface-variant)]/70'
+          } ${open ? 'bg-[var(--md-sys-color-surface-variant)]' : ''} ${className}`}
         >
           {!hideRing && (
             <svg
@@ -391,7 +391,7 @@ export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
                 fill="none"
                 stroke="currentColor"
                 strokeWidth={strokeWidth}
-                className="text-neutral-200 dark:text-neutral-700"
+                className="text-[var(--md-sys-color-outline-variant)]"
               />
               <circle
                 cx="12"

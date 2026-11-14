@@ -94,7 +94,7 @@ export const ProviderPresetStep: React.FC<ProviderPresetStepProps> = ({
           }))}
         />
 
-        <div className="flex h-9 w-[240px] items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/80 px-2.5 focus-within:border-sky-500 focus-within:ring-2 focus-within:ring-sky-500/15 transition-all">
+        <div className="flex h-9 w-[240px] items-center gap-2 rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-2.5 focus-within:border-[var(--md-sys-color-primary)] focus-within:ring-2 focus-within:ring-[color-mix(in_srgb,var(--md-sys-color-primary)_15%,transparent)] transition-all">
           <Search size={14} className="shrink-0 text-[var(--studio-icon-muted)]" />
           <input
             autoFocus
@@ -102,14 +102,14 @@ export const ProviderPresetStep: React.FC<ProviderPresetStepProps> = ({
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={handleSearchKeyDown}
             placeholder={s.providerSearchPlaceholder}
-            className="min-w-0 flex-1 bg-transparent text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 outline-none"
+            className="min-w-0 flex-1 bg-transparent text-xs text-[var(--studio-text-primary)] placeholder:text-[var(--studio-text-muted)] outline-none"
           />
           {query !== '' && (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label="Clear search"
-              className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded text-[var(--studio-icon-muted)] hover:text-slate-600 dark:hover:text-slate-200"
+              className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded text-[var(--studio-icon-muted)] hover:text-[var(--studio-text-primary)]"
             >
               <X size={12} />
             </button>
@@ -142,19 +142,19 @@ export const ProviderPresetStep: React.FC<ProviderPresetStepProps> = ({
                 onClick={() => (isCustomCard ? onSelectCustom() : onSelectPreset(preset))}
                 className={`flex h-[62px] w-full cursor-pointer items-center gap-3 rounded-xl px-3.5 text-left transition-all duration-150 group ${
                   isCustomCard
-                    ? 'border border-dashed border-sky-400/75 dark:border-sky-500/60 bg-sky-50/35 dark:bg-sky-950/25 hover:bg-sky-50/70 dark:hover:bg-sky-950/40'
+                    ? 'border border-dashed border-[color-mix(in_srgb,var(--md-sys-color-primary)_55%,transparent)] bg-[color-mix(in_srgb,var(--studio-badge-active-bg)_55%,transparent)] hover:bg-[var(--studio-badge-active-hover-bg)]'
                     : isSelected
-                      ? 'border-2 border-sky-500 bg-sky-50/60 dark:bg-sky-950/40 shadow-2xs'
-                      : 'border border-slate-200/85 dark:border-slate-700/65 bg-white dark:bg-slate-800/50 hover:bg-slate-50/90 dark:hover:bg-slate-800/85 hover:border-slate-300 dark:hover:border-slate-600'
+                      ? 'border-2 border-[var(--md-sys-color-primary)] bg-[var(--studio-badge-active-bg)] shadow-2xs'
+                      : 'border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_85%,transparent)] bg-[var(--md-sys-color-surface)] hover:bg-[var(--md-sys-color-surface-container-low)] hover:border-[var(--md-sys-color-outline)]'
                 }`}
               >
                 <span
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[13px] font-bold"
                   style={{
                     backgroundColor: isCustomCard
-                      ? 'rgba(14, 165, 233, 0.14)'
+                      ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 14%, transparent)'
                       : `color-mix(in srgb, ${preset.icon_color || '#0284C7'} 15%, transparent)`,
-                    color: isCustomCard ? '#0284C7' : preset.icon_color || '#0284C7',
+                    color: isCustomCard ? 'var(--studio-badge-active-fg, #075985)' : preset.icon_color || 'var(--studio-text-accent, #075985)',
                   }}
                 >
                   {isCustomCard ? <Plus size={16} /> : iconChar}
@@ -164,19 +164,19 @@ export const ProviderPresetStep: React.FC<ProviderPresetStepProps> = ({
                     <span
                       className={`min-w-0 truncate text-[13.5px] font-semibold ${
                         isCustomCard || isSelected
-                          ? 'text-[var(--studio-text-accent)]'
-                          : 'text-slate-800 dark:text-slate-100 group-hover:text-slate-900 dark:group-hover:text-white'
+                          ? 'text-[var(--studio-badge-active-fg)]'
+                          : 'text-[var(--studio-text-primary)]'
                       }`}
                     >
                       {displayName}
                     </span>
                     {!isCustomCard && badge && (
-                      <span className="shrink-0 rounded bg-slate-100 dark:bg-slate-700/70 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-300">
+                      <span className="shrink-0 rounded bg-[var(--md-sys-color-surface-variant)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-text-secondary)]">
                         {badge}
                       </span>
                     )}
                   </div>
-                  <span className="truncate text-[11.5px] text-slate-500 dark:text-slate-400">
+                  <span className="truncate text-[11.5px] text-[var(--studio-text-muted)]">
                     {description}
                   </span>
                 </div>
@@ -194,7 +194,7 @@ export const ProviderPresetStep: React.FC<ProviderPresetStepProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectCustom(query.trim())}
-                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-sky-300 dark:border-sky-700 bg-sky-50/70 dark:bg-sky-950/40 px-3 text-xs font-semibold text-[var(--studio-text-accent)] hover:bg-sky-100/70 dark:hover:bg-sky-900/50 transition-colors"
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold studio-badge-active hover:bg-[var(--studio-badge-active-hover-bg)] transition-colors"
               >
                 <span>{s.providerPresetSearchEmptyAction.replace('$query', query.trim())}</span>
                 <ArrowRight size={13} />

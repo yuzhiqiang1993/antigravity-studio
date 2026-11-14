@@ -141,14 +141,26 @@ export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
       <div className="space-y-3 pt-1">
         {/* 系统探测到的真实安装路径卡片 */}
         {activeDetectedPath ? (
-          <div className="flex items-center justify-between gap-3 p-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/5 dark:bg-emerald-950/20 text-xs select-none">
+          <div
+            className="flex items-center justify-between gap-3 p-2.5 rounded-xl border text-xs select-none"
+            style={{
+              backgroundColor: 'var(--studio-badge-success-bg)',
+              borderColor: 'var(--studio-badge-success-border)',
+            }}
+          >
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold text-[11px]">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+              <div
+                className="flex items-center gap-1.5 font-semibold text-[11px]"
+                style={{ color: 'var(--studio-badge-success-fg)' }}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: 'var(--studio-badge-success-dot)' }}
+                />
                 <span>{s.settingsHostPathDetectedLabel}</span>
               </div>
               <div
-                className="font-mono text-[11px] text-slate-700 dark:text-slate-200 truncate mt-1 select-all cursor-text"
+                className="font-mono text-[11px] text-[var(--studio-text-primary)] truncate mt-1 select-all cursor-text"
                 title={activeDetectedPath}
               >
                 {activeDetectedPath}
@@ -158,7 +170,12 @@ export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
               <button
                 type="button"
                 onClick={() => setPathInput(activeDetectedPath)}
-                className="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 text-emerald-600 dark:text-emerald-400 transition-colors cursor-pointer shadow-2xs"
+                className="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer shadow-2xs hover:brightness-95"
+                style={{
+                  backgroundColor: 'var(--md-sys-color-surface)',
+                  borderColor: 'var(--studio-badge-success-border)',
+                  color: 'var(--studio-badge-success-fg)',
+                }}
                 title={s.settingsHostPathFillTooltip}
               >
                 {s.settingsHostPathFillBtn}
@@ -166,8 +183,18 @@ export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
             )}
           </div>
         ) : (
-          <div className="flex items-center gap-1.5 p-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/60 dark:bg-slate-800/40 text-[11px] text-slate-500 dark:text-slate-400 select-none">
-            <span className="w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0" />
+          <div
+            className="flex items-center gap-1.5 p-2 rounded-xl border text-[11px] select-none"
+            style={{
+              backgroundColor: 'var(--studio-badge-neutral-bg)',
+              borderColor: 'var(--studio-badge-neutral-border)',
+              color: 'var(--studio-text-secondary)',
+            }}
+          >
+            <span
+              className="w-1.5 h-1.5 rounded-full shrink-0"
+              style={{ backgroundColor: 'var(--studio-badge-neutral-dot)' }}
+            />
             <span>{s.settingsHostPathNotDetected}</span>
           </div>
         )}
@@ -199,12 +226,12 @@ export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
             }}
           />
           {!pathInput.trim() && activeDetectedPath && (
-            <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+            <p className="text-[11px] font-medium" style={{ color: 'var(--studio-text-success, #064E3B)' }}>
               {s.settingsHostPathUsingDetected}
             </p>
           )}
           {pathStatus === 'valid' && (
-            <p className="text-[11px]" style={{ color: 'var(--studio-status-success, #047857)' }}>
+            <p className="text-[11px] font-medium" style={{ color: 'var(--studio-text-success, #064E3B)' }}>
               {s.settingsHostPathValid}
             </p>
           )}

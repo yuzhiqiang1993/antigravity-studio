@@ -375,7 +375,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
     >
       {/* 1. 标题栏：智能标题 + 动态总消耗 (对齐 CMP) */}
       <div className="flex items-center justify-between mb-2">
-        <h4 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+        <h4 className="text-sm font-bold text-[var(--studio-text-primary)]">
           {isHourlyTrend
             ? s.usageHourlyTrendChartTitle || '每小时消耗走势'
             : s.usageTrendChartTitle || '每日消耗走势'}
@@ -383,7 +383,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
 
         <div
           className="flex items-center gap-2 text-xs font-semibold"
-          style={{ color: 'var(--md-sys-color-primary, #0284c7)' }}
+          style={{ color: 'var(--studio-text-accent, #075985)' }}
         >
           <span>
             {s.usageTokensCount
@@ -431,7 +431,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
           <text
             x={PLOT_LEFT + 4}
             y={yLine23 - 3}
-            fill={isDark ? 'rgba(255,255,255,0.35)' : 'rgba(15,23,42,0.40)'}
+            fill="var(--studio-text-muted, #4B5B70)"
             fontSize="10"
             fontFamily="monospace"
           >
@@ -450,7 +450,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
           <text
             x={PLOT_LEFT + 4}
             y={yLine13 - 3}
-            fill={isDark ? 'rgba(255,255,255,0.35)' : 'rgba(15,23,42,0.40)'}
+            fill="var(--studio-text-muted, #4B5B70)"
             fontSize="10"
             fontFamily="monospace"
           >
@@ -597,7 +597,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
                 x={b.left + b.width / 2}
                 y={b.top + b.height / 2 + 3.5}
                 textAnchor="middle"
-                fill="var(--md-sys-color-primary, #0284c7)"
+                fill="var(--studio-text-accent, #075985)"
                 fontSize="11"
                 fontFamily="system-ui, sans-serif"
                 fontWeight={b.isPeak ? '700' : '600'}
@@ -631,7 +631,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
                   className={`text-[11px] font-mono leading-tight transition-colors ${
                     isHighlighted ? 'font-bold' : 'font-medium text-[var(--studio-text-muted)]'
                   }`}
-                  style={isHighlighted ? { color: 'var(--md-sys-color-primary, #0284c7)' } : undefined}
+                  style={isHighlighted ? { color: 'var(--studio-text-accent, #075985)' } : undefined}
                   title={b.date}
                 >
                   {label}
@@ -643,10 +643,10 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
                     isHighlighted
                       ? 'font-extrabold'
                       : tokenVal > 0
-                      ? 'font-semibold text-slate-700 dark:text-slate-200'
+                      ? 'font-semibold text-[var(--studio-text-primary)]'
                       : 'text-[var(--studio-text-muted)]'
                   }`}
-                  style={isHighlighted ? { color: 'var(--md-sys-color-primary, #0284c7)' } : undefined}
+                  style={isHighlighted ? { color: 'var(--studio-text-accent, #075985)' } : undefined}
                 >
                   {formatTokens(tokenVal, isEnglish)}
                 </span>
@@ -683,22 +683,22 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
                 {/* 预估费用明细 */}
                 {selectedBucket.cost_usd != null && selectedBucket.cost_usd > 0 && (
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-white/80">{s.usageKnownCostTitle}:</span>
-                    <span className="font-mono text-purple-300 font-semibold">${formatUsdAmount(selectedBucket.cost_usd)}</span>
+                    <span className="text-slate-300">{s.usageKnownCostTitle}:</span>
+                    <span className="font-mono font-semibold" style={{ color: TooltipTokens.costHighlightColor }}>${formatUsdAmount(selectedBucket.cost_usd)}</span>
                   </div>
                 )}
                 {/* 总消耗 */}
                 <div className="flex items-center justify-between">
-                  <span className="text-white/80">{s.usageKpiTotalTokensTitle || '总 Token 消耗'}:</span>
-                  <span className="font-mono font-bold text-[#4ade80]">
+                  <span className="text-slate-300">{s.usageKpiTotalTokensTitle || '总 Token 消耗'}:</span>
+                  <span className="font-mono font-bold" style={{ color: TooltipTokens.tokenHighlightColor }}>
                     {formatCount(selectedBucket.total_tokens ?? 0)}
                   </span>
                 </div>
 
                 {/* 调用次数 */}
                 <div className="flex items-center justify-between">
-                  <span className="text-white/70">{s.usageKpiCallsTitle || 'API 调用次数'}:</span>
-                  <span className="font-mono text-white/95">
+                  <span className="text-slate-300">{s.usageKpiCallsTitle || 'API 调用次数'}:</span>
+                  <span className="font-mono text-white">
                     {formatCount(selectedBucket.call_count)}
                   </span>
                 </div>
@@ -707,44 +707,44 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
                 {(selectedBucket.total_tokens ?? 0) > 0 && (
                   <div className="pt-1 mt-1 border-t border-white/10 space-y-0.5 text-[11px]">
                     <div className="flex items-center justify-between">
-                      <span className="text-white/70">{s.usageUncachedInputLabel}:</span>
-                      <span className="font-mono text-white/90">
+                      <span className="text-slate-300">{s.usageUncachedInputLabel}:</span>
+                      <span className="font-mono text-white/95">
                         {formatCount(selectedBucket.input_tokens ?? 0)}
                       </span>
                     </div>
 
                     {(selectedBucket.cache_write_tokens ?? 0) > 0 && (
                       <div className="flex items-center justify-between">
-                        <span className="text-white/70">{s.usageTokenCacheWrite}:</span>
-                        <span className="font-mono text-white/90">{formatCount(selectedBucket.cache_write_tokens)}</span>
+                        <span className="text-slate-300">{s.usageTokenCacheWrite}:</span>
+                        <span className="font-mono text-white/95">{formatCount(selectedBucket.cache_write_tokens)}</span>
                       </div>
                     )}
                     <div className="flex items-center justify-between">
-                      <span className="text-white/70">{s.usageTokenCacheRead || '缓存读取'}:</span>
-                      <span className="font-mono text-white/90">
+                      <span className="text-slate-300">{s.usageTokenCacheRead || '缓存读取'}:</span>
+                      <span className="font-mono text-white/95">
                         {formatCount(selectedBucket.cache_tokens ?? 0)}
                       </span>
                     </div>
 
                     <div className="flex items-center justify-between">
-                      <span className="text-white/70">{s.usageTokenModelOutput || '模型输出'}:</span>
-                      <span className="font-mono text-white/90">
+                      <span className="text-slate-300">{s.usageTokenModelOutput || '模型输出'}:</span>
+                      <span className="font-mono text-white/95">
                         {formatCount(selectedBucket.output_tokens ?? 0)}
                       </span>
                     </div>
 
                     {(selectedBucket.reasoning_tokens ?? 0) > 0 && (
                       <div className="flex items-center justify-between">
-                        <span className="text-white/70">{s.usageTokenThinking || '思考推理'}:</span>
-                        <span className="font-mono text-white/90">
+                        <span className="text-slate-300">{s.usageTokenThinking || '思考推理'}:</span>
+                        <span className="font-mono text-white/95">
                           {formatCount(selectedBucket.reasoning_tokens ?? 0)}
                         </span>
                       </div>
                     )}
                     {(selectedBucket.unattributed_tokens ?? 0) > 0 && (
                       <div className="flex items-center justify-between">
-                        <span className="text-white/70">{s.usageTokenUnattributed}:</span>
-                        <span className="font-mono text-white/90">{formatCount(selectedBucket.unattributed_tokens)}</span>
+                        <span className="text-slate-300">{s.usageTokenUnattributed}:</span>
+                        <span className="font-mono text-white/95">{formatCount(selectedBucket.unattributed_tokens)}</span>
                       </div>
                     )}
                   </div>

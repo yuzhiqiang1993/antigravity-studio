@@ -15,8 +15,8 @@ const KIND_STYLE: Record<NoticeKind, { icon: React.ReactNode; bg: string; fg: st
   },
   ERROR: {
     icon: <XCircle size={20} />,
-    bg: 'var(--studio-status-error, #B91C1C)',
-    fg: 'var(--studio-status-on-error, #FFFFFF)',
+    bg: 'var(--studio-status-destructive, #B91C1C)',
+    fg: 'var(--studio-status-on-destructive, #FFFFFF)',
   },
   WARNING: {
     icon: <AlertTriangle size={20} />,

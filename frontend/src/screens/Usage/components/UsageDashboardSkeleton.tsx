@@ -145,8 +145,7 @@ export const UsageHeatmapSkeleton: React.FC = () => (
           {Array.from({ length: 53 * 7 }).map((_, i) => (
             <div
               key={i}
-              className="aspect-square rounded-[3px] animate-pulse"
-              style={{ background: 'rgba(148, 163, 184, 0.16)' }}
+              className="aspect-square rounded-[3px] studio-skeleton-shimmer"
             />
           ))}
         </div>

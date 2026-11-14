@@ -35,9 +35,9 @@ function accountDisplayLabel(account: AccountInfo, isPrivacyMode: boolean): stri
 }
 
 function familyDotColor(family: DispatchModelSeriesOption['family']): string {
-  if (family === 'claude') return '#E06C4C';
-  if (family === 'gemini') return '#3B82F6';
-  return '#64748B';
+  if (family === 'claude') return 'var(--studio-brand-claude, #C2410C)';
+  if (family === 'gemini') return 'var(--studio-brand-gemini, #4338CA)';
+  return 'var(--studio-text-muted, #4B5B70)';
 }
 
 export const ModelDispatchConfigSection: React.FC<ModelDispatchConfigSectionProps> = ({
@@ -172,8 +172,8 @@ export const ModelDispatchConfigSection: React.FC<ModelDispatchConfigSectionProp
           <span
             className="rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap"
             style={{
-              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)',
-              color: 'var(--md-sys-color-primary)',
+              backgroundColor: 'var(--studio-badge-active-bg)',
+              color: 'var(--studio-badge-active-fg)',
             }}
           >
             {t('relayDialogPriorityConfiguredSummary', { count: configuredModelCount })}
@@ -258,10 +258,10 @@ export const ModelDispatchConfigSection: React.FC<ModelDispatchConfigSectionProp
                       className="rounded-md px-2 py-0.5 text-[11px] font-medium"
                       style={{
                         backgroundColor: hasRule
-                          ? 'color-mix(in srgb, var(--md-sys-color-primary) 13%, transparent)'
+                          ? 'var(--studio-badge-active-bg)'
                           : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 60%, transparent)',
                         color: hasRule
-                          ? 'var(--md-sys-color-primary)'
+                          ? 'var(--studio-badge-active-fg)'
                           : 'var(--studio-text-muted)',
                       }}
                     >
@@ -316,9 +316,9 @@ export const ModelDispatchConfigSection: React.FC<ModelDispatchConfigSectionProp
                             isExcluded ? 'opacity-60' : ''
                           }`}
                           style={{
-                            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent)',
-                            borderColor: 'color-mix(in srgb, var(--md-sys-color-primary) 26%, transparent)',
-                            color: 'var(--md-sys-color-primary)',
+                            backgroundColor: 'var(--studio-badge-active-bg)',
+                            borderColor: 'var(--studio-badge-active-border)',
+                            color: 'var(--studio-badge-active-fg)',
                           }}
                         >
                           {tier && (

@@ -55,8 +55,7 @@ export const ModelBestHighlights: React.FC<ModelBestHighlightsProps> = ({
   const { s } = useTranslation();
   const medianLabel = s.activityModelLatencyMedian;
   const mutedColor = 'var(--md-sys-color-on-surface-variant, #475569)';
-  const subtleColor =
-    'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 85%, transparent)';
+  const subtleColor = 'var(--studio-text-muted, #4B5B70)';
 
   const leadFootnote = (
     delta: number | null,

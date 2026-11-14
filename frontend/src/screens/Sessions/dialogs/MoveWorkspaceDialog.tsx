@@ -96,7 +96,7 @@ export const MoveWorkspaceDialog: React.FC<MoveWorkspaceDialogProps> = ({
             <label className="text-[11px] font-semibold tracking-wide text-[var(--studio-text-secondary,#475569)]">
               {t('sessionsSelectTargetWorkspace' as never) || '选择或输入目标工作区工程目录'}
             </label>
-            <span className="shrink-0 text-[11px] text-[var(--studio-text-muted,#94A3B8)]">
+            <span className="shrink-0 text-[11px] text-[var(--studio-text-muted,#4B5B70)]">
               支持粘贴绝对路径
             </span>
           </div>
@@ -146,7 +146,7 @@ export const MoveWorkspaceDialog: React.FC<MoveWorkspaceDialogProps> = ({
             <span className="text-[11px] font-semibold tracking-wide text-[var(--studio-text-secondary,#475569)]">
               现有工程
             </span>
-            <span className="text-[11px] tabular-nums text-[var(--studio-text-muted,#94A3B8)]">
+            <span className="text-[11px] tabular-nums text-[var(--studio-text-muted,#4B5B70)]">
               {filteredWorkspaces.length}
             </span>
           </div>
@@ -154,7 +154,7 @@ export const MoveWorkspaceDialog: React.FC<MoveWorkspaceDialogProps> = ({
           <div className="max-h-[260px] overflow-y-auto rounded-xl border border-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 bg-[var(--md-sys-color-surface-container-low,#F8FAFC)]/60 p-1">
             {filteredWorkspaces.length === 0 && (
               <div className="flex flex-col items-center justify-center gap-1 py-8 text-center">
-                <span className="text-xs text-[var(--studio-text-muted,#94A3B8)]">
+                <span className="text-xs text-[var(--studio-text-muted,#4B5B70)]">
                   {t('commonNoMatches' as never) || '没有匹配的现有工程'}
                 </span>
                 {sanitizeWorkspacePath(customPath) && (
@@ -188,7 +188,7 @@ export const MoveWorkspaceDialog: React.FC<MoveWorkspaceDialogProps> = ({
                   <span
                     className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${
                       isSelected
-                        ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_14%,transparent)] text-[var(--studio-text-accent)]'
+                        ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_14%,transparent)] text-[var(--md-sys-color-on-primary-container)]'
                         : 'bg-[var(--md-sys-color-surface-container-highest,#E2E8F0)] text-[var(--studio-text-secondary,#475569)]'
                     }`}
                   >
@@ -205,7 +205,7 @@ export const MoveWorkspaceDialog: React.FC<MoveWorkspaceDialogProps> = ({
                     >
                       {workspaceFileName(ws) || ws}
                     </span>
-                    <span className="truncate text-[10px] text-[var(--studio-text-muted,#94A3B8)]">{ws}</span>
+                    <span className="truncate text-[10px] text-[var(--studio-text-muted,#4B5B70)]">{ws}</span>
                   </span>
 
                   <span className="flex shrink-0 items-center gap-2">
@@ -218,7 +218,7 @@ export const MoveWorkspaceDialog: React.FC<MoveWorkspaceDialogProps> = ({
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-medium tabular-nums ${
                           isSelected
-                            ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_16%,transparent)] text-[var(--studio-text-accent)]'
+                            ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_16%,transparent)] text-[var(--md-sys-color-on-primary-container)]'
                             : 'bg-[var(--md-sys-color-surface-container-highest,#E2E8F0)] text-[var(--studio-text-secondary,#475569)]'
                         }`}
                       >

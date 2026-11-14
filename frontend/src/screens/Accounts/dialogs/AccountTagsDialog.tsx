@@ -98,14 +98,7 @@ export const AccountTagsDialog: React.FC<AccountTagsDialogProps> = ({
               {currentTags.map((tag) => (
                 <span
                   key={tag}
-                  className="inline-flex items-center gap-1 rounded border py-0.5 pl-2 pr-1 text-[12px] font-medium"
-                  style={{
-                    backgroundColor:
-                      'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 45%, transparent)',
-                    borderColor:
-                      'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 50%, transparent)',
-                    color: 'var(--md-sys-color-primary, #0284C7)',
-                  }}
+                  className="studio-badge-active inline-flex items-center gap-1 rounded border py-0.5 pl-2 pr-1 text-[12px] font-medium"
                 >
                   {tag}
                   <button

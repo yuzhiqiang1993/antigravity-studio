@@ -150,7 +150,7 @@ export const AccountWakeStepSelectView: React.FC<AccountWakeStepSelectViewProps>
                 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)',
             }}
           >
-            <UserSearch size={24} style={{ color: 'var(--md-sys-color-outline, #94A3B8)' }} />
+            <UserSearch size={24} style={{ color: 'var(--studio-icon-muted, #4B5B70)' }} />
           </div>
           <span className="text-[13px] font-medium" style={{ color: 'var(--studio-text-secondary, #334155)' }}>
             {t('accountsWakeFilterEmpty')}
@@ -167,7 +167,7 @@ export const AccountWakeStepSelectView: React.FC<AccountWakeStepSelectViewProps>
               style={{
                 backgroundColor: 'var(--md-sys-color-surface-container-high, #FFFFFF)',
                 borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-                color: 'var(--md-sys-color-primary, #0284C7)',
+                color: 'var(--studio-text-accent, #075985)',
               }}
             >
               {t('accountsWakeResetFilter')}
@@ -292,7 +292,7 @@ const FilterActionButton: React.FC<{
         ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 40%, transparent)'
         : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
       color: active || highlight
-        ? 'var(--md-sys-color-primary, #0284C7)'
+        ? 'var(--studio-text-accent, #075985)'
         : 'var(--studio-text-secondary, #334155)',
     }}
   >

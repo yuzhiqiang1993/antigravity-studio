@@ -73,20 +73,20 @@ function statusTone(code: number): StatusTone {
 
 const toneStyle: Record<StatusTone, React.CSSProperties> = {
   success: {
-    backgroundColor: 'color-mix(in srgb, var(--studio-status-success-container, #DCFCE7) 70%, transparent)',
-    color: 'var(--studio-status-on-success-container, #064E3B)',
+    backgroundColor: 'var(--studio-badge-success-bg, #E6F2EC)',
+    color: 'var(--studio-badge-success-fg, #064E3B)',
   },
   warning: {
-    backgroundColor: 'color-mix(in srgb, var(--studio-status-warning-container, #FEF3C7) 70%, transparent)',
-    color: 'var(--studio-status-on-warning-container, #78350F)',
+    backgroundColor: 'var(--studio-badge-warning-bg, #FBF0D9)',
+    color: 'var(--studio-badge-warning-fg, #78350F)',
   },
   error: {
-    backgroundColor: 'color-mix(in srgb, var(--studio-status-error-container, #FEE2E2) 70%, transparent)',
-    color: 'var(--studio-status-on-error-container, #7F1D1D)',
+    backgroundColor: 'var(--studio-badge-error-bg, #FDECEC)',
+    color: 'var(--studio-badge-error-fg, #7F1D1D)',
   },
   neutral: {
-    backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 75%, transparent)',
-    color: 'var(--studio-text-secondary, #334155)',
+    backgroundColor: 'var(--studio-badge-neutral-bg, #F1F5F9)',
+    color: 'var(--studio-badge-neutral-fg, #334155)',
   },
 };
 
@@ -537,8 +537,8 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = ({
                   <span
                     className="shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold"
                     style={{
-                      backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 12%, transparent)',
-                      color: 'var(--md-sys-color-primary, #0284C7)',
+                      backgroundColor: 'var(--studio-badge-active-bg)',
+                      color: 'var(--studio-badge-active-fg)',
                     }}
                   >
                     {attempt.method}
@@ -598,7 +598,7 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = ({
                         disabled={!detailBody}
                         onClick={() => void copyResult('body')}
                         className="flex h-7 cursor-pointer items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-colors hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-white/10"
-                        style={{ color: copied === 'body' ? 'var(--studio-status-success, #047857)' : 'var(--studio-text-tertiary, #475569)' }}
+                        style={{ color: copied === 'body' ? 'var(--studio-text-success, #064E3B)' : 'var(--studio-text-tertiary, #475569)' }}
                       >
                         {copied === 'body' ? <Check size={13} /> : <Copy size={13} />}
                         {t(copied === 'body' ? 'accountsDebugApiCopied' : 'accountsDebugApiCopy')}
@@ -613,12 +613,12 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = ({
                     className="flex shrink-0 flex-col gap-1.5 border-b p-3 text-[11px] leading-5"
                     style={{
                       ...dividerStyle,
-                      backgroundColor: 'color-mix(in srgb, var(--studio-status-error-container, #FEE2E2) 80%, transparent)',
+                      backgroundColor: 'color-mix(in srgb, var(--studio-status-error-container, #FDECEC) 85%, transparent)',
                       color: 'var(--studio-status-on-error-container, #7F1D1D)',
                     }}
                   >
                     <div className="flex items-center gap-2 font-semibold">
-                      <ShieldAlert size={15} className="shrink-0 text-red-600 dark:text-red-400" />
+                      <ShieldAlert size={15} className="shrink-0" style={{ color: 'var(--studio-status-on-error-container, #7F1D1D)' }} />
                       <span>{t('accountsDebugApiBannedTitle')}</span>
                     </div>
                     <p className="text-[11px] opacity-90">{t('accountsDebugApiBannedDesc')}</p>

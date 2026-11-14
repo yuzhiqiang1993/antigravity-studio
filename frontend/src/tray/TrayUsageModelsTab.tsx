@@ -80,8 +80,8 @@ export const TrayUsageModelsTab: React.FC<TrayUsageModelsTabProps> = ({
         const dotColor = isUnpriced
           ? 'var(--studio-text-muted)'
           : idx === 0
-            ? '#10B981'
-            : 'var(--md-sys-color-primary)';
+            ? 'var(--studio-badge-success-dot, #065F46)'
+            : 'var(--studio-badge-active-dot, var(--studio-text-accent))';
 
         const modelIdClean = (b.id || b.display_name || '--').replace(/^models\//i, '');
 
@@ -172,7 +172,7 @@ export const TrayUsageModelsTab: React.FC<TrayUsageModelsTabProps> = ({
                 {cachePct !== null && cachePct > 0 && (
                   <span
                     className="font-sans font-semibold"
-                    style={{ color: 'var(--md-sys-color-tertiary, #0D9488)' }}
+                    style={{ color: 'var(--studio-text-success, #064E3B)' }}
                   >
                     · {copy.dispatch.cacheBadge(cachePct)}
                   </span>

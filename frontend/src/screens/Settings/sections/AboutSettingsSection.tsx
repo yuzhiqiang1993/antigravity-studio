@@ -208,12 +208,7 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
               </h3>
               {appVersion && (
                 <span
-                  className="rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold leading-none"
-                  style={{
-                    backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent)',
-                    color: 'var(--md-sys-color-primary)',
-                    borderColor: 'color-mix(in srgb, var(--md-sys-color-primary) 35%, transparent)',
-                  }}
+                  className="studio-badge-active rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold leading-none"
                 >
                   v{appVersion}
                 </span>
