@@ -316,6 +316,45 @@ export function isArgonModelName(modelName?: string): boolean {
   return /argon/i.test(modelName || '');
 }
 
+function normalizeOverviewModelKey(raw?: string | null): string {
+  return String(raw || '').trim().toLowerCase().replace(/^models\//, '');
+}
+
+function isQuotaModelArgon(m: ModelQuotaInfo): boolean {
+  const family = (m.family || '').toLowerCase();
+  if (family === 'gemini-argon') return true;
+  const candidate = m as ModelQuotaInfo & { schedulingGroup?: string; scheduling_group?: string };
+  const group = String(candidate.schedulingGroup || candidate.scheduling_group || '').toLowerCase();
+  if (group === 'gemini-argon') return true;
+  return isArgonModelName(m.id) || isArgonModelName(m.runtimeModelId) || isArgonModelName(m.displayName);
+}
+
+function findAccountQuotaSnapshot(
+  accounts?: AccountInfo[],
+  quotas?: Record<string, AccountQuotaSnapshot>,
+  email?: string,
+): AccountQuotaSnapshot | undefined {
+  if (!email || !accounts || !quotas) return undefined;
+  const targetEmail = email.toLowerCase().trim();
+  const account = accounts.find((a) => a.profile?.email?.toLowerCase().trim() === targetEmail);
+  return account ? quotas[account.id] : undefined;
+}
+
+function isAccountModelArgon(
+  snapshot: AccountQuotaSnapshot | undefined,
+  modelName?: string,
+  schedulingGroup?: string | null,
+): boolean {
+  if (String(schedulingGroup || '').toLowerCase() === 'gemini-argon') return true;
+  if (isArgonModelName(modelName)) return true;
+  const target = normalizeOverviewModelKey(modelName);
+  if (!target || !snapshot?.models?.length) return false;
+  return snapshot.models.some((m) => {
+    const keys = [m.id, m.runtimeModelId, m.displayName].map(normalizeOverviewModelKey).filter(Boolean);
+    return keys.includes(target) && isQuotaModelArgon(m);
+  });
+}
+
 /**
  * 从全局账号与配额池中解析指定账号目标模型的额度（优先 5 小时，次选周配额）。
  * 规则：
@@ -327,17 +366,13 @@ export function resolveAccountModelQuota(
   accounts?: AccountInfo[],
   quotas?: Record<string, AccountQuotaSnapshot>,
   email?: string,
-  modelName?: string
+  modelName?: string,
+  schedulingGroup?: string | null
 ): ResolvedModelQuota | null {
-  if (!email || !accounts || !quotas) return null;
-  const targetEmail = email.toLowerCase().trim();
-  const account = accounts.find((a) => a.profile?.email?.toLowerCase().trim() === targetEmail);
-  if (!account) return null;
-
-  const snapshot = quotas[account.id];
+  const snapshot = findAccountQuotaSnapshot(accounts, quotas, email);
   if (!snapshot || snapshot.isError || snapshot.isForbidden) return null;
 
-  const isArgon = isArgonModelName(modelName);
+  const isArgon = isAccountModelArgon(snapshot, modelName, schedulingGroup);
   const isClaude = !isArgon && (modelName || '').toLowerCase().includes('claude');
 
   const toWindowQuota = (
@@ -357,26 +392,26 @@ export function resolveAccountModelQuota(
     const argonBuckets = groups.flatMap((g) =>
       g.id?.toLowerCase() === 'gemini-argon'
         ? g.buckets || []
-        : (g.buckets || []).filter((b) => isArgonModelName(b.id))
+        : (g.buckets || []).filter((b) => isQuotaModelArgon(b))
     );
     const fromArgonGroup = toWindowQuota(argonBuckets, '5h') ?? toWindowQuota(argonBuckets, 'weekly');
     if (fromArgonGroup) return fromArgonGroup;
 
     // 若 groups 未命中，仅在无 summary groups 时检查 models（兼容未带 groups 的轻量快照）
     if (groups.length === 0) {
-      const argonModels = (snapshot.models || []).filter((m) => isArgonModelName(m.id) && !m.disabled);
+      const argonModels = (snapshot.models || []).filter((m) => isQuotaModelArgon(m) && !m.disabled);
       const fromArgonModels = toWindowQuota(argonModels, '5h') ?? toWindowQuota(argonModels, 'weekly');
       if (fromArgonModels) return fromArgonModels;
     }
 
     // 3. 若为 Argon 共享池（无独立 Argon 配额，但有启用的 Argon 5h 模型与 Gemini 共享额度），按共享池取 5h 或周配额
-    const hasEnabledArgon = (snapshot.models || []).some((m) => isArgonModelName(m.id) && !m.disabled);
+    const hasEnabledArgon = (snapshot.models || []).some((m) => isQuotaModelArgon(m) && !m.disabled);
     if (hasEnabledArgon) {
       const geminiGroups = groups.filter(
         (g) => g.family?.toLowerCase() === 'gemini' && g.id?.toLowerCase() !== 'gemini-argon'
       );
       const geminiBuckets = geminiGroups.flatMap((g) =>
-        (g.buckets || []).filter((b) => !isArgonModelName(b.id))
+        (g.buckets || []).filter((b) => !isQuotaModelArgon(b))
       );
       const fromShared = toWindowQuota(geminiBuckets, '5h') ?? toWindowQuota(geminiBuckets, 'weekly');
       if (fromShared) return fromShared;
@@ -391,14 +426,14 @@ export function resolveAccountModelQuota(
   const familyGroups = groups.filter(
     (g) => (g.family?.toLowerCase() === family || g.id?.toLowerCase() === family) && g.id?.toLowerCase() !== 'gemini-argon'
   );
-  const familyBuckets = familyGroups.flatMap((g) => (g.buckets || []).filter((b) => !isArgonModelName(b.id)));
+  const familyBuckets = familyGroups.flatMap((g) => (g.buckets || []).filter((b) => !isQuotaModelArgon(b)));
 
   const fromFamilyGroups = toWindowQuota(familyBuckets, '5h') ?? toWindowQuota(familyBuckets, 'weekly');
   if (fromFamilyGroups) return fromFamilyGroups;
 
   // 若 groups 无匹配，查 models
   const familyModels = (snapshot.models || []).filter((m) => {
-    if (isArgonModelName(m.id)) return false;
+    if (isQuotaModelArgon(m)) return false;
     if (m.disabled) return false;
     if (m.family) return m.family.toLowerCase() === family;
     return m.id.toLowerCase().includes(family) || m.displayName.toLowerCase().includes(family);
@@ -420,7 +455,10 @@ export function aggregateByAccountAndModel(
   const sortedSessions = [...sessions].sort((a, b) => b.startedAtMs - a.startedAtMs);
   for (const s of sortedSessions) {
     if (!s.isOfficial) continue;
-    const isArgon = isArgonModelName(s.modelName);
+    const isArgon = isAccountModelArgon(
+      findAccountQuotaSnapshot(accounts, quotas, s.accountEmailOrProvider),
+      s.modelName
+    );
     const isClaude = !isArgon && (s.modelName || '').toLowerCase().includes('claude');
     const groupKey = isArgon ? 'argon' : isClaude ? 'claude' : 'gemini';
     const quotaKey = `${(s.accountEmailOrProvider || '').toLowerCase().trim()}@@${groupKey}`;
@@ -513,7 +551,10 @@ export function aggregateByAccountAndModel(
     const globalQuota = resolveAccountModelQuota(accounts, quotas, first.accountEmailOrProvider, first.modelName);
 
     // 备选 2: 同屏同账号最新发起的会话携带的配额
-    const isArgon = isArgonModelName(first.modelName);
+    const isArgon = isAccountModelArgon(
+      findAccountQuotaSnapshot(accounts, quotas, first.accountEmailOrProvider),
+      first.modelName
+    );
     const isClaude = !isArgon && (first.modelName || '').toLowerCase().includes('claude');
     const groupKey = isArgon ? 'argon' : isClaude ? 'claude' : 'gemini';
     const quotaKey = `${(first.accountEmailOrProvider || '').toLowerCase().trim()}@@${groupKey}`;

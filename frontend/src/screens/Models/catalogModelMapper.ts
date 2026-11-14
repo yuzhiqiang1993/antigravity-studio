@@ -9,6 +9,7 @@ export function toFrontendOfficialModel(m: any): OfficialCatalogModel {
     canonicalModelId: m.canonical_model_id || m.canonicalModelId || null,
     displayName: m.display_name || m.displayName || m.catalog_model_id || '',
     providerVendor: m.provider_vendor || m.providerVendor || null,
+    catalogApiProvider: m.catalog_api_provider || m.catalogApiProvider || null,
     contextWindow: m.context_window ?? m.contextWindow ?? null,
     maxTokens: m.max_tokens ?? m.maxTokens ?? null,
     inputTokenLimit: m.input_token_limit ?? m.inputTokenLimit ?? null,

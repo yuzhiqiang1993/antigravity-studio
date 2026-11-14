@@ -23,6 +23,7 @@ import {
 import { TopologyTickerBar } from '../src/screens/Overview/TopologyTickerBar.tsx';
 import { buildTickerAttributions } from '../src/screens/Overview/tickerAttribution.ts';
 import { HostChannelColumn, getCliInstallCommand, getCliLaunchCommand } from '../src/screens/Overview/components/HostChannelColumn.tsx';
+import { resolveModelBrand } from '../src/screens/Models/components/ModelBrand.tsx';
 import { SessionCompactColumn } from '../src/screens/Overview/components/SessionCompactColumn.tsx';
 import { HOST_OFFICIAL_URL } from '../src/screens/Overview/types.ts';
 import { zhCN } from '../src/i18n/zh_CN.ts';
@@ -1133,5 +1134,31 @@ test('overview target cards and ticker attributions keep unified action labels a
 
   assert.equal(attributions[0].statusText, '分发请求');
   assert.equal(attributions[1].statusText, '等待确认');
+});
+
+test('resolveModelBrand falls back to protocol vendor and apiProvider for abstract product names', () => {
+  assert.equal(
+    resolveModelBrand('Agent Mode (Argon)', {
+      vendor: 'MODEL_PROVIDER_GOOGLE',
+      apiProvider: 'API_PROVIDER_GOOGLE_GEMINI',
+      modelId: 'MODEL_PLACEHOLDER_M668',
+    }),
+    'GEMINI',
+  );
+  assert.equal(
+    resolveModelBrand('DeepSeek-V4.1-Flash', {
+      vendor: 'MODEL_PROVIDER_OPENAI',
+      apiProvider: 'API_PROVIDER_OPENAI',
+      modelId: 'deepseek-v4.1-flash',
+    }),
+    'DEEPSEEK',
+  );
+  assert.equal(
+    resolveModelBrand('GLM-5.3-Flash', {
+      vendor: 'openai-compatible',
+      modelId: 'glm-5.3-flash',
+    }),
+    'CUSTOM',
+  );
 });
 

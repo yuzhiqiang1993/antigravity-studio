@@ -42,6 +42,7 @@ export interface OfficialCatalogModel {
   canonicalModelId?: string | null;
   displayName: string;
   providerVendor?: string | null;
+  catalogApiProvider?: string | null;
   contextWindow?: number | null;
   maxTokens?: number | null;
   inputTokenLimit?: number | null;

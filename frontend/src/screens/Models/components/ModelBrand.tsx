@@ -16,13 +16,14 @@ export const MODEL_BRANDS: Record<ModelBrandId, ModelBrandDescriptor & { Icon: R
   CUSTOM: { id: 'CUSTOM', brandName: 'Custom Model', colorVar: 'var(--studio-brand-custom)', Icon: Server },
 };
 
-/**
- * 依据模型名称推断品牌（1:1 对齐 CMP `ModelBrand.fromModelName`）。
- *
- * Claude 家族额外覆盖 sonnet / opus / haiku，OpenAI 家族额外覆盖 o1 / o3 / chatgpt。
- */
-export function resolveModelBrand(name: string): ModelBrandId {
-  const lower = (name || '').toLowerCase();
+export interface ModelBrandHints {
+  vendor?: string | null;
+  apiProvider?: string | null;
+  modelId?: string | null;
+}
+
+function matchBrandFromModelText(text: string): ModelBrandId | null {
+  const lower = text.toLowerCase();
   if (lower.includes('gemini')) return 'GEMINI';
   if (
     lower.includes('claude') ||
@@ -32,12 +33,37 @@ export function resolveModelBrand(name: string): ModelBrandId {
   ) {
     return 'CLAUDE';
   }
-  if (lower.includes('gpt') || lower.includes('o1') || lower.includes('o3') || lower.includes('chatgpt')) {
+  if (lower.includes('gpt') || /\bo1\b|\bo3\b|chatgpt/.test(lower)) {
     return 'OPENAI';
   }
   if (lower.includes('deepseek')) return 'DEEPSEEK';
   if (lower.includes('qwen')) return 'QWEN';
-  return 'CUSTOM';
+  return null;
+}
+
+function matchBrandFromProtocolHints(vendor?: string | null, apiProvider?: string | null): ModelBrandId | null {
+  const signal = `${vendor ?? ''} ${apiProvider ?? ''}`.toLowerCase();
+  if (!signal.trim()) return null;
+  if (signal.includes('google') || signal.includes('gemini') || signal.includes('vertex')) return 'GEMINI';
+  if (signal.includes('anthropic') || signal.includes('claude')) return 'CLAUDE';
+  if (signal.includes('openai') && !signal.includes('compatible')) return 'OPENAI';
+  if (signal.includes('deepseek')) return 'DEEPSEEK';
+  if (signal.includes('qwen') || signal.includes('alibaba')) return 'QWEN';
+  return null;
+}
+
+/**
+ * 依据模型名称与协议归属元数据推断品牌（1:1 对齐 CMP `ModelBrand.fromModelName` + 协议回退）。
+ *
+ * 优先识别模型自身名称/ID 家族标记；若名称未含家族词（如 `Orchestrator (Argon)`），
+ * 再依据 `provider_vendor` / `catalog_api_provider` 判定品牌。
+ */
+export function resolveModelBrand(name: string, hints?: ModelBrandHints): ModelBrandId {
+  return (
+    matchBrandFromModelText(`${name || ''} ${hints?.modelId ?? ''}`) ??
+    matchBrandFromProtocolHints(hints?.vendor, hints?.apiProvider) ??
+    'CUSTOM'
+  );
 }
 
 export interface ModelBrandChipProps {

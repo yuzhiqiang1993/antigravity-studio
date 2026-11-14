@@ -23,22 +23,57 @@ export function filterMainAgentModels(models: OfficialCatalogModel[]): OfficialC
   });
 }
 
-/** 档位排序权重（1:1 对齐 CMP `levelOrder`）。 */
+/** 受控推理档位括注白名单（仅将真正的思考/档位后缀拆成卡片变体，保留 `(Argon)` / `(Carbon)` / `(Preview)` 等模型身份括注）。 */
+const REASONING_EFFORT_LABEL_ORDER: Array<[RegExp, number]> = [
+  [/^x-?high$|^extra(?:\s+high)?$/i, 0],
+  [/^high$/i, 1],
+  [/^medium$|^mid$/i, 2],
+  [/^low$/i, 3],
+  [/^extra\s+low$|^minimal$/i, 4],
+  [/^thinking$/i, 5],
+  [/^max$/i, 6],
+  [/^tiered$|^standard$|^direct$|^adaptive$|^auto$|^default$/i, 7],
+  [/^off$|^disabled$/i, 8],
+];
+
+/** 档位排序权重（1:1 对齐 CMP `levelOrder`，补充高阶/自适应用档位）。 */
 const LEVEL_ORDER: Record<string, number> = {
+  'X-High': 0,
+  XHigh: 0,
+  Extra: 0,
   High: 1,
   Medium: 2,
   Low: 3,
-  Thinking: 4,
-  Max: 5,
-  Default: 6,
+  Minimal: 4,
+  Thinking: 5,
+  Max: 6,
+  Adaptive: 7,
+  Auto: 7,
+  Default: 7,
+  Off: 8,
 };
 
-/** 从 `Name (Variant)` 中拆出基础名与档位标签（1:1 对齐 CMP 正则分组）。 */
+function isControlledReasoningEffortLabel(candidate: string): boolean {
+  const trimmed = candidate.trim();
+  return trimmed !== '' && REASONING_EFFORT_LABEL_ORDER.some(([pattern]) => pattern.test(trimmed));
+}
+
+function variantSortOrder(label: string): number {
+  const trimmed = label.trim();
+  if (trimmed in LEVEL_ORDER) return LEVEL_ORDER[trimmed];
+  const matched = REASONING_EFFORT_LABEL_ORDER.find(([pattern]) => pattern.test(trimmed));
+  return matched ? matched[1] : 99;
+}
+
+/** 仅当末尾括号属于受控推理档位标签时才拆分变体，其余身份/版本括号保留在 `baseName` 中。 */
 export function splitModelName(rawName: string): { baseName: string; variantLabel: string | null } {
-  const match = /^(.*?)(?:\s*\((.*?)\))?$/.exec(rawName);
-  const baseName = (match?.[1] ?? rawName).trim() || rawName;
-  const variantLabel = (match?.[2] ?? '').trim();
-  return { baseName, variantLabel: variantLabel === '' ? null : variantLabel };
+  const match = /^(.*?)\s*\(([^()]+)\)\s*$/.exec(rawName);
+  if (match && isControlledReasoningEffortLabel(match[2])) {
+    const baseName = match[1].trim() || rawName.trim();
+    const variantLabel = match[2].trim();
+    return { baseName, variantLabel };
+  }
+  return { baseName: rawName.trim() || rawName, variantLabel: null };
 }
 
 /**
@@ -77,7 +112,7 @@ export function groupOfficialModels(models: OfficialCatalogModel[]): GroupedOffi
   return groupOrder.map((groupKey) => {
     const variants = groupMap.get(groupKey) ?? [];
     const sortedVariants = [...variants].sort(
-      (a, b) => (LEVEL_ORDER[a.label] ?? 99) - (LEVEL_ORDER[b.label] ?? 99),
+      (a, b) => variantSortOrder(a.label) - variantSortOrder(b.label),
     );
     return {
       baseName: baseNameMap.get(groupKey) ?? groupKey,
