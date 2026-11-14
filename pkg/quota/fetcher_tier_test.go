@@ -1,6 +1,7 @@
 package quota
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -313,6 +314,19 @@ func TestSelectProbeModelDynamicScoringAndExclusions(t *testing.T) {
 	if emptyGot != "" {
 		t.Fatalf("selectProbeModel(no eligible text model) = %q, want empty", emptyGot)
 	}
+
+	// IsInternal / recommended=false / agentModelSorts 存在时未排序模型均应被探针排除
+	sortZero := 0
+	recFalse := false
+	gotFiltered := selectProbeModel([]model.ModelQuotaInfo{
+		{ID: "gemini-5-internal", IsInternal: true},
+		{ID: "gemini-5-unrec", IsRecommended: &recFalse},
+		{ID: "gemini-5-unsorted"},
+		{ID: "gemini-3-flash", AgentSortOrder: &sortZero},
+	})
+	if gotFiltered != "gemini-3-flash" {
+		t.Fatalf("selectProbeModel filtered = %q, want gemini-3-flash", gotFiltered)
+	}
 }
 
 func TestFetchAccountQuotaLearnsIdentitySnapshot(t *testing.T) {
@@ -320,6 +334,7 @@ func TestFetchAccountQuotaLearnsIdentitySnapshot(t *testing.T) {
 	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
 
 	var streamCalls atomic.Int32
+	var fetchModelsReq map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1internal:loadCodeAssist":
@@ -327,6 +342,7 @@ func TestFetchAccountQuotaLearnsIdentitySnapshot(t *testing.T) {
 		case "/v1internal:retrieveUserQuotaSummary":
 			_, _ = w.Write([]byte(`{"groups":[{"id":"gemini_argon","family":"gemini","buckets":[{"bucketId":"gemini-argon-weekly","window":"weekly","remainingFraction":0.5}]}]}`))
 		case "/v1internal:fetchAvailableModels":
+			_ = json.NewDecoder(r.Body).Decode(&fetchModelsReq)
 			_, _ = w.Write([]byte(`{"models":{"gemini-5-argon-pro":{"model":"models/MODEL_PLACEHOLDER_M801","quotaInfo":{"remainingFraction":0.5}}}}`))
 		case "/v1internal:streamGenerateContent":
 			streamCalls.Add(1)
@@ -344,6 +360,15 @@ func TestFetchAccountQuotaLearnsIdentitySnapshot(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("FetchAccountQuota failed: %v", err)
+	}
+	if fetchModelsReq["project"] != "p" {
+		t.Fatalf("fetchAvailableModels project = %v, want p", fetchModelsReq["project"])
+	}
+	if reqID, _ := fetchModelsReq["requestId"].(string); reqID == "" {
+		t.Fatalf("fetchAvailableModels missing requestId: %+v", fetchModelsReq)
+	}
+	if ent, _ := fetchModelsReq["entitlement"].(map[string]any); ent["userTier"] != "free-tier" {
+		t.Fatalf("fetchAvailableModels entitlement = %#v, want free-tier", fetchModelsReq["entitlement"])
 	}
 	if len(snapshot.Models) != 1 {
 		t.Fatalf("expected 1 model quota, got %d", len(snapshot.Models))

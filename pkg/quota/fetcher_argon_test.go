@@ -301,3 +301,31 @@ func TestParseModelQuotasDeprecatedAndInternalMetadata(t *testing.T) {
 		t.Fatalf("unexpected opus 5.5 metadata: %+v", opus55)
 	}
 }
+
+func TestParseModelQuotasInternalProviderDisabledVisibleModel(t *testing.T) {
+	body := `{
+		"models": {
+			"agent-synth-argon": {"displayName":"Agent Synth (Argon)","apiProvider":"API_PROVIDER_GOOGLE_INTERNAL","recommended":false,"quotaInfo":{"remainingFraction":0.65}},
+			"agent-synth-ultra": {"displayName":"Agent Synth (Ultra)","apiProvider":"API_PROVIDER_GOOGLE_INTERNAL","disabled":true,"recommended":false,"tagTitle":"Unavailable","tagDescription":"Available to Ultra subscribers."},
+			"tab_flash_lite_preview": {"apiProvider":"API_PROVIDER_GOOGLE_GEMINI","recommended":false,"quotaInfo":{"remainingFraction":1}}
+		},
+		"agentModelSorts": [{"displayName":"Recommended","groups":[{"modelIds":["agent-synth-argon","agent-synth-ultra"]}]}]
+	}`
+	quotas := parseModelQuotas(body)
+	byID := make(map[string]model.ModelQuotaInfo, len(quotas))
+	for _, q := range quotas {
+		byID[q.ID] = q
+	}
+	for _, id := range []string{"agent-synth-argon", "agent-synth-ultra"} {
+		got, ok := byID[id]
+		if !ok || got.Family == nil || *got.Family != "gemini" {
+			t.Fatalf("%s expected visible gemini family, got ok=%v item=%+v", id, ok, got)
+		}
+	}
+	if !byID["agent-synth-ultra"].Disabled {
+		t.Fatalf("expected agent-synth-ultra without quotaInfo to stay disabled")
+	}
+	if tab := byID["tab_flash_lite_preview"]; tab.Family == nil || *tab.Family != "other" {
+		t.Fatalf("tab_flash_lite_preview must remain other family: %+v", tab)
+	}
+}

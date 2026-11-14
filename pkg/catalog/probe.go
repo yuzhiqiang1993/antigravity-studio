@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -210,11 +211,33 @@ func (p *Probe) RecordOfficialRuntimeIDsFromRaw(body string, excludedModelIDs ..
 //
 // 报文不含任何模型（上游异常响应）时直接忽略，不用空目录覆盖已有目录。
 func (p *Probe) SetRawCatalog(body string, excludedModelIDs []string) error {
-	_, err := p.applyRawCatalog(body, excludedModelIDs)
+	_, err := p.applyRawCatalog(body, excludedModelIDs, false)
 	return err
 }
 
-func (p *Probe) applyRawCatalog(body string, excludedModelIDs []string) (bool, error) {
+// ApplyRawCatalogIfChanged 仅在探针尚无有效目录或新报文解析结果相对当前快照发生真实变化时更新状态。
+func (p *Probe) ApplyRawCatalogIfChanged(body string, excludedModelIDs []string) (bool, error) {
+	return p.applyRawCatalog(body, excludedModelIDs, true)
+}
+
+// ExcludedCustomModelIDs 汇总配置中属于 BYOK 自定义路由变体的模型目录键，防止被误当作官方模型纳入探针。
+func ExcludedCustomModelIDs(cfg *model.AppConfig) []string {
+	if cfg == nil || len(cfg.ModelRouteVariants) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(cfg.ModelRouteVariants)*2)
+	for _, variant := range cfg.ModelRouteVariants {
+		if variant.VariantID != "" {
+			out = append(out, variant.VariantID)
+		}
+		if k := model.CatalogKey(variant); k != "" {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+func (p *Probe) applyRawCatalog(body string, excludedModelIDs []string, onlyIfChanged bool) (bool, error) {
 	if strings.TrimSpace(body) == "" {
 		return false, nil
 	}
@@ -243,8 +266,17 @@ func (p *Probe) applyRawCatalog(body string, excludedModelIDs []string) (bool, e
 
 	observedRuntimeIDs := CollectOfficialRuntimeModelIDsFromRaw(body, excludedModelIDs...)
 
+	snapshot.Models = incoming
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
+	if onlyIfChanged && len(p.models) > 0 &&
+		reflect.DeepEqual(p.models, incoming) &&
+		reflect.DeepEqual(p.identityModels, identityModels) &&
+		reflect.DeepEqual(p.snapshot, snapshot) {
+		return false, nil
+	}
 
 	p.rawBody = body
 	if len(observedRuntimeIDs) > 0 {
@@ -269,7 +301,6 @@ func (p *Probe) applyRawCatalog(body string, excludedModelIDs []string) (bool, e
 	p.models = incoming
 	p.identityModels = identityModels
 	p.snapshot = snapshot
-	p.snapshot.Models = incoming
 	return true, nil
 }
 
@@ -394,10 +425,11 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 // 1:1 对齐 Kotlin `executeFetch(token, excludedModelIds)`。
 func (p *Probe) executeFetch(ctx context.Context, token string, excludedModelIDs []string) (*FetchResult, error) {
 	projectID := defaultProjectID
+	userTier := ""
 	hosts := cloudCodeHosts()
 	var lastErr error
 
-	// 1. 尝试 loadCodeAssist 获取精准 projectId
+	// 1. 尝试 loadCodeAssist 获取精准 projectId 与订阅层级 userTier
 	for _, host := range hosts {
 		url := host + "/v1internal:loadCodeAssist"
 		body, status, err := p.postJSON(ctx, url, token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
@@ -409,17 +441,21 @@ func (p *Probe) executeFetch(ctx context.Context, token string, excludedModelIDs
 			return nil, errUnauthorized
 		}
 		if status >= 200 && status < 300 {
-			if pid := extractProjectID(body); pid != "" {
+			pid, tier := extractLoadCodeAssistMeta(body)
+			if pid != "" {
 				projectID = pid
+			}
+			if tier != "" {
+				userTier = tier
 			}
 			break
 		}
 	}
 
-	// 2. 请求 fetchAvailableModels 获取官方模型列表
+	// 2. 请求 fetchAvailableModels 获取官方模型列表（对齐宿主携带 requestId 与可选 entitlement.userTier）
 	for _, host := range hosts {
 		url := host + "/v1internal:fetchAvailableModels"
-		reqBody := fmt.Sprintf(`{"project":%s}`, jsonString(projectID))
+		reqBody := network.BuildFetchAvailableModelsRequestBody(projectID, userTier)
 		body, status, err := p.postJSON(ctx, url, token, reqBody)
 		if err != nil {
 			lastErr = err
@@ -433,7 +469,7 @@ func (p *Probe) executeFetch(ctx context.Context, token string, excludedModelIDs
 			continue
 		}
 
-		applied, applyErr := p.applyRawCatalog(body, excludedModelIDs)
+		applied, applyErr := p.applyRawCatalog(body, excludedModelIDs, false)
 		if applyErr != nil {
 			lastErr = applyErr
 			continue
@@ -484,21 +520,39 @@ func (p *Probe) postJSON(ctx context.Context, url, token, body string) (string, 
 	return string(data), resp.StatusCode, nil
 }
 
-// extractProjectID 从 loadCodeAssist 响应中提取 cloudaicompanionProject 字段（兼容字符串与 {"id":"..."} 对象形态）。
-func extractProjectID(body string) string {
+// extractLoadCodeAssistMeta 从 loadCodeAssist 响应中提取 projectID 与有效订阅层级 userTier（paidTier 优先）。
+func extractLoadCodeAssistMeta(body string) (projectID, userTier string) {
 	var root map[string]any
 	if err := json.Unmarshal([]byte(body), &root); err != nil {
-		return ""
+		return "", ""
+	}
+	if nested, ok := root["response"].(map[string]any); ok {
+		root = nested
 	}
 	switch v := root["cloudaicompanionProject"].(type) {
 	case string:
-		return strings.TrimSpace(v)
+		projectID = strings.TrimSpace(v)
 	case map[string]any:
 		if id, ok := v["id"].(string); ok {
-			return strings.TrimSpace(id)
+			projectID = strings.TrimSpace(id)
 		}
 	}
-	return ""
+	extractTierID := func(key string) string {
+		obj, ok := root[key].(map[string]any)
+		if !ok {
+			return ""
+		}
+		for _, field := range []string{"id", "tierId"} {
+			if id, ok := obj[field].(string); ok && strings.TrimSpace(id) != "" {
+				return strings.TrimSpace(id)
+			}
+		}
+		return ""
+	}
+	if userTier = extractTierID("paidTier"); userTier == "" {
+		userTier = extractTierID("currentTier")
+	}
+	return projectID, userTier
 }
 
 // envVar 读取环境变量（独立包装便于测试替换）。

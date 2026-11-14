@@ -52,9 +52,11 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 	// 找不到 App 活跃账号时才回落宿主匹配账号。
 	catalogAccount := hostAccount
 	catalogIncomingToken := incomingToken
+	var activeAppAccount *model.AccountInfo
 	if !relayDisabled {
 		catalogIncomingToken = ""
 		if active := s.findActiveAppAccount(); active != nil {
+			activeAppAccount = active
 			catalogAccount = active
 		}
 	}
@@ -124,7 +126,12 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 	w.Header().Set("Content-Type", "application/json")
 	if respStatus >= 200 && respStatus < 300 && len(respBody) > 0 {
 		rawStr := string(respBody)
-		s.learnAndSeedOfficialCatalog(rawStr)
+		canRefreshAuthoritative := !relayDisabled && activeAppAccount != nil && catalogAccount != nil && catalogAccount.ID == activeAppAccount.ID
+		catalogAccountID := ""
+		if catalogAccount != nil {
+			catalogAccountID = catalogAccount.ID
+		}
+		s.learnAndSeedOfficialCatalog(rawStr, catalog.ExcludedCustomModelIDs(&cfg), canRefreshAuthoritative, catalogAccountID)
 		officialIDs := s.recordOfficialRuntimeModelIDs(rawStr, &cfg)
 		if modified, modErr := catalog.BuildModifiedCatalog(rawStr, &cfg, proxyPort, officialIDs); modErr == nil && modified != "" {
 			w.WriteHeader(http.StatusOK)
@@ -235,9 +242,9 @@ var (
 	officialDefaultPlaceholderRegex = regexp.MustCompile(`(?i)\bm\d+\b`)
 )
 
-// learnAndSeedOfficialCatalog 从上游 2xx 官方目录响应学习完整身份映射（含内部占位符），
-// 并在探针尚未播种时初始化主目录快照，已有数据时保持覆盖保护。
-func (s *Server) learnAndSeedOfficialCatalog(rawBody string) {
+// learnAndSeedOfficialCatalog 从上游 2xx 官方目录响应学习完整身份映射（含内部占位符）；
+// 当 probe 未初始化时播种，当 allowOverwrite=true（池开启且活跃 App 主号响应）且目录内容发生变化时权威刷新并触发回调。
+func (s *Server) learnAndSeedOfficialCatalog(rawBody string, excludedModelIDs []string, allowOverwrite bool, accountID string) {
 	if strings.TrimSpace(rawBody) == "" {
 		return
 	}
@@ -248,9 +255,23 @@ func (s *Server) learnAndSeedOfficialCatalog(rawBody string) {
 	}
 	s.mu.RLock()
 	probe := s.catalogProbe
+	onUpdated := s.onOfficialCatalogUpdated
 	s.mu.RUnlock()
-	if probe != nil && !probe.HasData() {
-		_ = probe.SetRawCatalog(rawBody, nil)
+	if probe == nil {
+		return
+	}
+	updated := false
+	if allowOverwrite {
+		if changed, err := probe.ApplyRawCatalogIfChanged(rawBody, excludedModelIDs); err == nil {
+			updated = changed
+		}
+	} else if !probe.HasData() {
+		if err := probe.SetRawCatalog(rawBody, excludedModelIDs); err == nil && probe.HasData() {
+			updated = true
+		}
+	}
+	if updated && onUpdated != nil {
+		onUpdated(rawBody, accountID)
 	}
 }
 

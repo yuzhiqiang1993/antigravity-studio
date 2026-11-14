@@ -904,9 +904,17 @@ func (s *StudioService) syncOfficialModels(ctx context.Context) error {
 	accounts := s.accountStore.GetAccounts()
 	var active *model.AccountInfo
 	for i := range accounts {
-		if accounts[i].Status == model.AccountStatusActive {
+		if accounts[i].IsActive && accounts[i].Status != model.AccountStatusError {
 			active = &accounts[i]
 			break
+		}
+	}
+	if active == nil {
+		for i := range accounts {
+			if accounts[i].Status == model.AccountStatusActive || accounts[i].Status == "" {
+				active = &accounts[i]
+				break
+			}
 		}
 	}
 	if active == nil && len(accounts) > 0 {
@@ -922,15 +930,7 @@ func (s *StudioService) syncOfficialModels(ctx context.Context) error {
 	// 仅排除自定义模型（BYOK 注入的 catalog key），**不排除**用户手动禁用的官方模型。
 	// 禁用状态只在下发 IDE 的报文里由 `removeDisabledOfficialModels` 生效，
 	// 这样模型卡片仍会展示已禁用模型（仅样式不同），用户可随时重新启用。
-	excludedModelIDs := make([]string, 0, len(cfg.ModelRouteVariants)*2)
-	for _, variant := range cfg.ModelRouteVariants {
-		if variant.VariantID != "" {
-			excludedModelIDs = append(excludedModelIDs, variant.VariantID)
-		}
-		if k := model.CatalogKey(variant); k != "" {
-			excludedModelIDs = append(excludedModelIDs, k)
-		}
-	}
+	excludedModelIDs := catalog.ExcludedCustomModelIDs(&cfg)
 
 	result, err := s.catalogProbe.Fetch(ctx, catalog.FetchOptions{
 		AccessToken:      active.Tokens.AccessToken,
@@ -948,10 +948,8 @@ func (s *StudioService) syncOfficialModels(ctx context.Context) error {
 	s.reconcileCustomRuntimeModelIDs()
 
 	// 持久化到本地磁盘缓存，保障下次启动时直接呈现真实快照
-	if s.paths != nil && s.catalogProbe.RawBody() != "" {
-		cachePath := s.paths.OfficialCatalogCacheFile()
-		_ = os.MkdirAll(filepath.Dir(cachePath), 0755)
-		_ = os.WriteFile(cachePath, []byte(s.catalogProbe.RawBody()), 0644)
+	if s.catalogProbe.RawBody() != "" {
+		s.persistOfficialCatalogCache(s.catalogProbe.RawBody())
 	}
 
 	if s.eventBus != nil {
@@ -962,4 +960,73 @@ func (s *StudioService) syncOfficialModels(ctx context.Context) error {
 		})
 	}
 	return nil
+}
+
+func (s *StudioService) persistOfficialCatalogCache(rawBody string) {
+	if s == nil || s.paths == nil || strings.TrimSpace(rawBody) == "" {
+		return
+	}
+	cachePath := s.paths.OfficialCatalogCacheFile()
+	if err := os.MkdirAll(filepath.Dir(cachePath), 0755); err != nil {
+		return
+	}
+	_ = store.WriteFileAtomically(cachePath, []byte(rawBody), true)
+}
+
+// handleProxyOfficialCatalogUpdated 处理代理透传权威刷新全局官方目录后的落盘、事件广播与活跃主号配额补齐。
+func (s *StudioService) handleProxyOfficialCatalogUpdated(rawBody, accountID string) {
+	if s == nil {
+		return
+	}
+	s.persistOfficialCatalogCache(rawBody)
+	s.reconcileCustomRuntimeModelIDs()
+
+	models := []model.OfficialCatalogModel(nil)
+	if s.catalogProbe != nil {
+		models = s.catalogProbe.Models()
+	}
+	if s.eventBus != nil {
+		s.eventBus.Emit(EventModelCatalogUpdate, map[string]any{
+			"count":  len(models),
+			"source": "proxy_passthrough",
+		})
+	}
+
+	if strings.TrimSpace(accountID) != "" && s.accountStore != nil && len(models) > 0 {
+		snap, ok := s.accountStore.GetQuotaSnapshot(accountID)
+		if !ok || hasMissingVisibleCatalogModel(models, snap) {
+			s.refreshAccountQuotaAsync(accountID, time.Now().Add(-30*time.Second))
+		}
+	}
+}
+
+func hasMissingVisibleCatalogModel(catalogModels []model.OfficialCatalogModel, snap model.AccountQuotaSnapshot) bool {
+	supported := make(map[string]bool, len(snap.Models)*2)
+	for _, q := range snap.Models {
+		if q.Disabled {
+			continue
+		}
+		if norm := strings.ToLower(model.NormalizeModelID(q.ID)); norm != "" {
+			supported[norm] = true
+		}
+		if norm := strings.ToLower(model.NormalizeModelID(q.RuntimeModelID)); norm != "" {
+			supported[norm] = true
+		}
+	}
+	for _, m := range catalogModels {
+		if m.IsDeprecated {
+			continue
+		}
+		matched := false
+		for _, cand := range []string{m.CatalogModelID, m.CanonicalModelID, m.RuntimeModelID} {
+			if norm := strings.ToLower(model.NormalizeModelID(cand)); norm != "" && supported[norm] {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return true
+		}
+	}
+	return false
 }

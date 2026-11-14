@@ -310,7 +310,8 @@ func parseModelQuotas(body string, summaries ...[]model.QuotaGroup) []model.Mode
 		quotaObj, hasQuota := obj["quotaInfo"].(map[string]any)
 
 		modelID = model.NormalizeModelID(modelID)
-		displayName := firstString(obj, "displayName", "label")
+		rawDisplayName := firstString(obj, "displayName", "label")
+		displayName := rawDisplayName
 		if displayName == "" {
 			displayName = modelID
 		}
@@ -334,7 +335,8 @@ func parseModelQuotas(body string, summaries ...[]model.QuotaGroup) []model.Mode
 		}
 
 		family := classifyFamily(modelID)
-		if (family == "other" || family == "") && (sortOrderPtr != nil || recommended || tagTitle != "") {
+		if (family == "other" || family == "") && !isInternal && !isInternalModelIDPrefix(modelID) &&
+			(sortOrderPtr != nil || recommended || tagTitle != "" || rawDisplayName != "" || disabled) {
 			apiProvider := firstString(obj, "apiProvider", "api_provider")
 			modelProvider := firstString(obj, "modelProvider", "model_provider")
 			if metaFamily := classifyFamilyFromMetadata(displayName, apiProvider, modelProvider); metaFamily != "" {
@@ -485,11 +487,16 @@ func classifyFamilyFromMetadata(displayName, apiProvider, modelProvider string) 
 		return "gpt"
 	case strings.Contains(lowerName, "gemini"), strings.Contains(lowerName, "argon"),
 		strings.Contains(lowerAPI, "gemini"),
-		(strings.Contains(lowerProvider, "google") && !strings.Contains(lowerAPI, "internal")):
+		strings.Contains(lowerProvider, "google"), strings.Contains(lowerAPI, "google"):
 		return "gemini"
 	default:
 		return ""
 	}
+}
+
+func isInternalModelIDPrefix(modelID string) bool {
+	lower := strings.ToLower(strings.TrimSpace(modelID))
+	return strings.HasPrefix(lower, "tab_") || strings.HasPrefix(lower, "chat_") || strings.HasPrefix(lower, "internal_")
 }
 
 // classifyFamily 按模型 ID 归类到模型族。

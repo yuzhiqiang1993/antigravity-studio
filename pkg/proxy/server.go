@@ -45,6 +45,7 @@ type Server struct {
 	activeHostEmailsProvider func() []string
 	parentSessionResolver    func(sessionID string) string
 	quotaRefreshTrigger      func(accountID string, since time.Time)
+	onOfficialCatalogUpdated func(rawBody string, accountID string)
 	listener                 net.Listener
 	httpServer               *http.Server
 	httpClient               *http.Client
@@ -207,6 +208,13 @@ func (s *Server) SetQuotaRefreshTrigger(trigger func(accountID string, since tim
 	s.quotaRefreshTrigger = trigger
 }
 
+// SetOnOfficialCatalogUpdated 注入代理透传更新全局官方模型目录探针后的回调，供持久化和前端通知消费。
+func (s *Server) SetOnOfficialCatalogUpdated(callback func(rawBody string, accountID string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onOfficialCatalogUpdated = callback
+}
+
 func (s *Server) officialRuntimeModelIDs() map[string]bool {
 	s.mu.RLock()
 	probe := s.catalogProbe
@@ -224,15 +232,7 @@ func (s *Server) recordOfficialRuntimeModelIDs(rawBody string, cfg *model.AppCon
 	if probe == nil {
 		return nil
 	}
-	var excluded []string
-	if cfg != nil {
-		for _, v := range cfg.ModelRouteVariants {
-			if k := model.CatalogKey(v); k != "" {
-				excluded = append(excluded, k)
-			}
-		}
-	}
-	probe.RecordOfficialRuntimeIDsFromRaw(rawBody, excluded...)
+	probe.RecordOfficialRuntimeIDsFromRaw(rawBody, catalog.ExcludedCustomModelIDs(cfg)...)
 	return probe.OfficialRuntimeModelIDs()
 }
 

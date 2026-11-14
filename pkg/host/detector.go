@@ -439,8 +439,9 @@ func (m *HostManager) detectAllOnceContext(ctx context.Context, actualPort int, 
 		}
 	}
 
-	// 异步并发检测最新版本（非单元测试环境，若有缓存则立即在 detectHostWithPIDs 中取用，无缓存或过期时后台拉取并写入缓存）
-	if scan.err == nil && m.versionChecker != nil && flag.Lookup("test.v") == nil {
+	// 异步并发检测最新版本（非单元测试环境，若有缓存则立即在 detectHostWithPIDs 中取用，无缓存或过期时后台拉取并写入缓存）。
+	// 单个宿主运行态账号邮箱读取失败（hostAccountProbeError）不应阻断版本检测与进程级 UA 同步。
+	if onlyHostAccountProbeErrors(scan.err) && m.versionChecker != nil && flag.Lookup("test.v") == nil {
 		versions := make(map[string]string, len(results))
 		for _, r := range results {
 			key := string(r.Type)
@@ -678,6 +679,9 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 		status.PIDs = pids
 		status.IsRunning = len(status.PIDs) > 0
 		status.Version = readInstalledAppVersion(status.InstallPath)
+		if status.Version != "" && m.versionChecker != nil {
+			m.versionChecker.NotifyResolvedVersion("app", status.Version)
+		}
 		// 检查 Antigravity App 是否安装了 Shim 或环境变量收据包含 AppOwner
 		shimInstalled := false
 		if installation.Root != "" {
