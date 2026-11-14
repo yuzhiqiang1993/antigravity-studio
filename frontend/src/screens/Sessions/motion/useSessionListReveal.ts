@@ -30,22 +30,27 @@ export function useSessionListReveal(
     const container = containerRef.current;
     if (!container) return;
     if (lastSignature.current === signature) return;
+    if (reducedMotion) {
+      lastSignature.current = signature;
+      return;
+    }
 
-    // 只在首次呈现时播放入场；切换分面/排序时直接换内容，
+    const items = Array.from(container.children).filter(
+      (child): child is HTMLElement => child instanceof HTMLElement
+    );
+    // 列表尚在异步加载为空时先不消耗首次入场标记，等真实条目落地后再播一次入场。
+    if (items.length === 0) return;
+
+    // 只在首次呈现真实条目时播放入场；切换分面/排序时直接换内容，
     // 否则已经画出来的卡片会先瞬灭再淡入，看起来就是一闪。
     const isFirstReveal = lastSignature.current === '';
     lastSignature.current = signature;
     if (!isFirstReveal) return;
 
-    if (reducedMotion) return;
-
-    const items = Array.from(container.children).filter(
-      (child): child is HTMLElement => child instanceof HTMLElement
-    );
-    if (items.length === 0) return;
-
-    // 一次性读取几何（读在前、写在后的批处理），只挑视口内的条目。
-    const scrollerRect = container.parentElement?.getBoundingClientRect();
+    // 一次性读取几何（读在前、写在后的批处理），找到真正的滚动容器并只挑视口内的条目。
+    const scrollHost =
+      (container.closest('.overflow-y-auto') as HTMLElement | null) ?? container.parentElement;
+    const scrollerRect = scrollHost?.getBoundingClientRect();
     const targets = items
       .filter((element) => {
         if (!scrollerRect) return true;
