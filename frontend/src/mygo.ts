@@ -450,6 +450,7 @@ export interface AppConfig {
   model_route_variants: ModelRouteVariant[];
   compression_policy_assignments: ModelCompressionPolicyAssignment[];
   disabled_official_catalog_model_ids: string[];
+  official_catalog_host: string;
   custom_host_paths: Record<string, string>;
   account_pool_relay_config: AccountPoolRelayConfig;
   default_switch_target: string;
@@ -2169,6 +2170,10 @@ export const StudioService = {
   /** SetMainWindow 设置关联的主窗口引用 */
   setMainWindow(win: Window | null): Promise<void> {
     return call("StudioService.SetMainWindow", win);
+  },
+  /** SetOfficialCatalogHost 更新模型配置中使用的官方宿主（auto/app/cli/extension/ide）。 */
+  setOfficialCatalogHost(host: string): Promise<void> {
+    return call("StudioService.SetOfficialCatalogHost", host);
   },
   /** SetPrimaryAccount 设为主账号 */
   setPrimaryAccount(id: string): Promise<void> {

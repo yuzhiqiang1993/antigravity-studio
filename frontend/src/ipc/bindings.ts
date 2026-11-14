@@ -998,6 +998,15 @@ export const StudioApi = {
     }
   },
 
+  setOfficialCatalogHost: async (host: string): Promise<void> => {
+    try {
+      await StudioService.setOfficialCatalogHost(host);
+    } catch (err) {
+      console.error('[IPC] setOfficialCatalogHost failed:', err);
+      throw err;
+    }
+  },
+
   toggleCustomModel: async (bindingId: string): Promise<void> => {
     try {
       await StudioService.toggleCustomModel(bindingId);
