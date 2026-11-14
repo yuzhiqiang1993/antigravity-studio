@@ -57,12 +57,16 @@ type ContextLimitResolverFunc func(modelCandidates ...string) int64
 // ContextProfileResolverFunc 动态解析在途会话模型的方案 A 上下文画像
 type ContextProfileResolverFunc func(modelCandidates ...string) ModelContextProfile
 
+// ExternalSessionsProviderFunc 补充网关 HTTP 流之外的宿主本地执行态会话（如正在执行 run_command 等本地工具步骤）。
+type ExternalSessionsProviderFunc func(now time.Time, inFlight []model.ActiveSessionNodeState) []model.ActiveSessionNodeState
+
 // InFlightRegistry 线程安全的本地飞行中在途请求注册表（对齐 Kotlin RouteTopologyCoordinator.kt）
 type InFlightRegistry struct {
 	mu                     sync.RWMutex
 	sessions               map[string]*activeEntry // key: requestID
 	bySessionID            map[string]string       // sessionID -> requestID
 	onBroadcast            func([]model.ActiveSessionNodeState)
+	externalProvider       ExternalSessionsProviderFunc
 	lastBroadcast          []model.ActiveSessionNodeState
 	broadcasting           bool
 	broadcastPending       bool
@@ -113,6 +117,15 @@ func (r *InFlightRegistry) SetQuotaResolver(resolver QuotaResolverFunc) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.quotaResolver = resolver
+}
+
+// SetExternalSessionsProvider 注入宿主本地执行步骤会话提供器，使本地命令执行期间中枢拓扑与 HUD 保持连续活跃。
+func (r *InFlightRegistry) SetExternalSessionsProvider(provider ExternalSessionsProviderFunc) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.externalProvider = provider
+	r.lastBroadcast = nil
+	r.broadcastPending = r.broadcasting
 }
 
 // SetContextLimitResolver 注入动态模型上下文上限解析器。
@@ -561,11 +574,45 @@ func (r *InFlightRegistry) FailSession(reqID string, phase model.SessionFlowPhas
 	r.CompleteSession(reqID, 0)
 }
 
-// GetActiveSessions 获取所有活跃在途会话快照
+// GetActiveSessions 获取所有活跃在途会话快照（含宿主本地执行步骤会话）
 func (r *InFlightRegistry) GetActiveSessions() []model.ActiveSessionNodeState {
+	now := time.Now()
 	r.mu.RLock()
-	defer r.mu.RUnlock()
-	return r.snapshotLocked(time.Now())
+	base := r.snapshotLocked(now)
+	extFn := r.externalProvider
+	r.mu.RUnlock()
+	if extFn == nil {
+		return base
+	}
+	return mergeExternalActiveSessions(base, extFn(now, base))
+}
+
+func mergeExternalActiveSessions(base, extra []model.ActiveSessionNodeState) []model.ActiveSessionNodeState {
+	if len(extra) == 0 {
+		return base
+	}
+	extraBySession := make(map[string]bool, len(extra))
+	for i := range extra {
+		if sid := strings.TrimSpace(extra[i].SessionID); sid != "" {
+			extraBySession[sid] = true
+		}
+	}
+	merged := make([]model.ActiveSessionNodeState, 0, len(base)+len(extra))
+	for i := range base {
+		// 若同一会话已由本地活跃步骤无缝接力，跳过刚退场的旧 HTTP 节点以防重影闪烁
+		if base[i].IsRetiring && extraBySession[strings.TrimSpace(base[i].SessionID)] {
+			continue
+		}
+		merged = append(merged, base[i])
+	}
+	merged = append(merged, extra...)
+	sort.Slice(merged, func(i, j int) bool {
+		if merged[i].RequestID == merged[j].RequestID {
+			return merged[i].SessionID < merged[j].SessionID
+		}
+		return merged[i].RequestID < merged[j].RequestID
+	})
+	return merged
 }
 
 // GetSessionTimingMillis 返回指定在途请求的起始与完成毫秒时间戳，用于实时耗时计时。
@@ -768,10 +815,21 @@ func (r *InFlightRegistry) triggerBroadcast() {
 	r.broadcasting = true
 	for {
 		bc := r.onBroadcast
+		extFn := r.externalProvider
 		if r.closed || bc == nil {
 			break
 		}
-		snapshot := r.snapshotLocked(time.Now())
+		now := time.Now()
+		snapshot := r.snapshotLocked(now)
+		if extFn != nil {
+			r.mu.Unlock()
+			extra := extFn(now, snapshot)
+			r.mu.Lock()
+			if r.closed || r.onBroadcast == nil {
+				break
+			}
+			snapshot = mergeExternalActiveSessions(snapshot, extra)
+		}
 		// 空闲初态不推送；非空到空仍会发布一次，以清除前端残留节点。
 		if slices.Equal(snapshot, r.lastBroadcast) {
 			break
