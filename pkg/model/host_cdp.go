@@ -159,16 +159,46 @@ type ComposerHUDRoutingMetrics struct {
 	StatusCode       int    `json:"status_code,omitempty"`
 }
 
+// ComposerHUDSubagentItem 宿主 HUD 展示的单个所属子代理实时与累计状态
+type ComposerHUDSubagentItem struct {
+	ID               string   `json:"id"`
+	Role             string   `json:"role,omitempty"`
+	TypeName         string   `json:"type_name,omitempty"`
+	ModelID          string   `json:"model_id,omitempty"`
+	DisplayModel     string   `json:"display_model,omitempty"`
+	Status           string   `json:"status"`
+	ActionKind       string   `json:"action_kind,omitempty"`
+	ActionLabel      string   `json:"action_label,omitempty"`
+	ActionTarget     string   `json:"action_target,omitempty"`
+	TokensPerSecond  *float64 `json:"tokens_per_second,omitempty"`
+	DurationMs       *int64   `json:"duration_ms,omitempty"`
+	StartedAtMs      int64    `json:"started_at_ms,omitempty"`
+	TotalTokens      int64    `json:"total_tokens,omitempty"`
+	EstimatedCostUsd float64  `json:"estimated_cost_usd,omitempty"`
+	SourceKind       string   `json:"source_kind,omitempty"`
+}
+
+// ComposerHUDSubagentSummary 宿主 HUD 展示的主会话所属子代理聚合快照
+type ComposerHUDSubagentSummary struct {
+	TotalCount       int                       `json:"total_count"`
+	ActiveCount      int                       `json:"active_count"`
+	DoneCount        int                       `json:"done_count"`
+	TotalTokens      int64                     `json:"total_tokens,omitempty"`
+	EstimatedCostUsd float64                   `json:"estimated_cost_usd,omitempty"`
+	Items            []ComposerHUDSubagentItem `json:"items,omitempty"`
+}
+
 // ComposerHUDMetrics 推送给已注入宿主 Composer HUD 的完整指标快照
 type ComposerHUDMetrics struct {
-	ConversationID string                     `json:"conversation_id,omitempty"`
-	SourceKind     string                     `json:"source_kind,omitempty"`
-	SourceLabel    string                     `json:"source_label,omitempty"`
-	RequestRefresh bool                       `json:"request_refresh,omitempty"`
-	Context        *ComposerHUDContextMetrics `json:"context,omitempty"`
-	Performance    *ComposerHUDPerfMetrics    `json:"performance,omitempty"`
-	Routing        *ComposerHUDRoutingMetrics `json:"routing,omitempty"`
-	OptimizeStyle  PromptOptimizeStyle        `json:"optimize_style"`
-	OptimizeModel  string                     `json:"optimize_model,omitempty"`
-	UpdatedAt      int64                      `json:"updated_at"`
+	ConversationID string                      `json:"conversation_id,omitempty"`
+	SourceKind     string                      `json:"source_kind,omitempty"`
+	SourceLabel    string                      `json:"source_label,omitempty"`
+	RequestRefresh bool                        `json:"request_refresh,omitempty"`
+	Context        *ComposerHUDContextMetrics  `json:"context,omitempty"`
+	Performance    *ComposerHUDPerfMetrics     `json:"performance,omitempty"`
+	Routing        *ComposerHUDRoutingMetrics  `json:"routing,omitempty"`
+	Subagents      *ComposerHUDSubagentSummary `json:"subagents,omitempty"`
+	OptimizeStyle  PromptOptimizeStyle         `json:"optimize_style"`
+	OptimizeModel  string                      `json:"optimize_model,omitempty"`
+	UpdatedAt      int64                       `json:"updated_at"`
 }

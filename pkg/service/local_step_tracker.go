@@ -1,0 +1,532 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
+)
+
+const (
+	// hudMaxLiveStepAgeMs 本地工具步骤最长有效活跃窗口（15 分钟），防止宿主异常强退遗留的未闭环步骤长期挂起。
+	hudMaxLiveStepAgeMs = 15 * 60 * 1000
+	// localCandidateCacheTTL 候选活跃会话元数据缓存有效期。
+	localCandidateCacheTTL = 800 * time.Millisecond
+)
+
+type localSessionCandidate struct {
+	convID           string
+	sourceType       model.SessionSourceType
+	clientSource     string
+	modelID          string
+	requestedModelID string
+	runtimeModelID   string
+	upstreamModelID  string
+	responseModelID  string
+	accountID        string
+	accountEmail     string
+	hostAccountEmail string
+	routingStrategy  string
+	decisionReason   string
+	isRelayed        bool
+	providerName     string
+	isOfficial       bool
+	isSubagent       bool
+	lastTimestamp    int64
+	lastDurationMs   int64
+	lastToolCallName string
+	contextTokens    int64
+	tokenCount       int64
+}
+
+type localStepCandidateCache struct {
+	updatedAt  time.Time
+	candidates []localSessionCandidate
+}
+
+func (s *StudioService) readSessionDBLiveStep(convID string) (*session.SessionDBLiveStep, model.SessionSourceType, string, bool) {
+	if s == nil || convID == "" {
+		return nil, "", "", false
+	}
+	var (
+		bestStep *session.SessionDBLiveStep
+		bestSrc  model.SessionSourceType
+		bestPath string
+	)
+	for _, root := range s.sessionRoots() {
+		if root.rootDir == "" {
+			continue
+		}
+		dbPath := filepath.Join(root.rootDir, "conversations", convID+".db")
+		step, ok := session.ReadSessionDBLiveStep(dbPath)
+		if !ok || step == nil {
+			continue
+		}
+		if bestStep == nil || step.StartedAtMs > bestStep.StartedAtMs || (step.StartedAtMs == bestStep.StartedAtMs && step.StepIndex > bestStep.StepIndex) {
+			bestStep = step
+			bestSrc = root.sourceType
+			bestPath = dbPath
+		}
+	}
+	if bestStep == nil {
+		return nil, "", "", false
+	}
+	return bestStep, bestSrc, bestPath, true
+}
+
+func (s *StudioService) findValidLocalLiveStep(
+	convID string,
+	lastTurnTs int64,
+	lastTurnEndMs int64,
+	lastTurnHadToolCall bool,
+	nowMs int64,
+) (*session.SessionDBLiveStep, model.SessionSourceType, string, bool) {
+	step, srcType, dbPath, ok := s.readSessionDBLiveStep(convID)
+	if !ok || step == nil {
+		return nil, "", "", false
+	}
+	if step.StartedAtMs <= 0 || nowMs-step.StartedAtMs > hudMaxLiveStepAgeMs || step.StartedAtMs > nowMs+10000 {
+		return nil, "", "", false
+	}
+	if lastTurnTs > 0 {
+		if lastTurnEndMs <= 0 {
+			lastTurnEndMs = lastTurnTs
+		}
+		// 若在该步骤启动 3 秒之后已有更新一轮的主对话请求完成落库，说明该工具步骤早已执行完毕
+		if lastTurnEndMs > step.StartedAtMs+3000 {
+			return nil, "", "", false
+		}
+		// 若该步骤启动时间早于最新一轮模型请求开始前 10 秒以上，说明是旧轮次遗留步骤
+		if step.StartedAtMs < lastTurnTs-10000 {
+			return nil, "", "", false
+		}
+	}
+	return step, srcType, dbPath, true
+}
+
+func resolveLocalStepAction(step *session.SessionDBLiveStep) (actionKind, toolName, actionLabel, actionTarget string) {
+	if step == nil {
+		return "", "", "", ""
+	}
+	if step.Status == 4 {
+		tn := strings.TrimSpace(step.ToolName)
+		if tn == "" {
+			tn = "ask_question"
+		}
+		return "local_tool", tn, "等待确认", step.Target
+	}
+	if step.StepType == 23 {
+		return "compression_task", "", "上下文压缩", ""
+	}
+	if step.StepType == 15 {
+		return "thinking", "", "模型思考", ""
+	}
+	if tn := strings.TrimSpace(step.ToolName); tn != "" {
+		return "local_tool", tn, resolveToolCallActionLabel(tn), step.Target
+	}
+	return "local_tool", "run_command", "执行命令", step.Target
+}
+
+func (s *StudioService) applyLocalStepHUDMetrics(
+	base *model.ComposerHUDMetrics,
+	sess *model.ActiveSessionNodeState,
+	convID string,
+	nowMs int64,
+) *model.ComposerHUDMetrics {
+	if base == nil || sess == nil {
+		return base
+	}
+	_, actionLabel, actionTarget := resolveHUDLiveAction(sess)
+	if actionLabel == "" {
+		actionLabel = "执行命令"
+	}
+	if actionTarget == "" {
+		actionTarget = sess.ActionTarget
+	}
+
+	startedAtMs := nowMs - int64(sess.ElapsedSeconds)*1000
+	if step, _, _, ok := s.readSessionDBLiveStep(convID); ok && step != nil && step.StartedAtMs > 0 {
+		startedAtMs = step.StartedAtMs
+	}
+	if startedAtMs <= 0 || startedAtMs > nowMs {
+		startedAtMs = nowMs
+	}
+	elapsedMs := maxInt64(0, nowMs-startedAtMs)
+
+	out := *base
+	out.SourceLabel = actionLabel
+	out.UpdatedAt = nowMs
+
+	if out.Context != nil {
+		ctxCopy := *out.Context
+		ctxCopy.SourceLabel = actionLabel
+		out.Context = &ctxCopy
+	}
+
+	var perf model.ComposerHUDPerfMetrics
+	if out.Performance != nil {
+		perf = *out.Performance
+	} else {
+		perf.Scope = "conversation"
+		perf.SourceKind = "gateway"
+	}
+	perf.SourceLabel = actionLabel
+	perf.Status = "streaming"
+	perf.ActionKind = "tool_call"
+	perf.ActionLabel = actionLabel
+	perf.ActionTarget = actionTarget
+	perf.ErrorHint = ""
+	perf.StartedAtMs = startedAtMs
+	perf.DurationMs = &elapsedMs
+	perf.DurationFallbackUsed = false
+	perf.Timestamp = nowMs
+	if perf.ModelID == "" && sess.ModelName != "" {
+		perf.ModelID = sess.ModelName
+	}
+	out.Performance = &perf
+	return &out
+}
+
+func (s *StudioService) collectLocalRunningTopologySessions(
+	now time.Time,
+	inFlight []model.ActiveSessionNodeState,
+) []model.ActiveSessionNodeState {
+	if s == nil {
+		return nil
+	}
+	nowMs := now.UnixMilli()
+
+	activeInFlightBySession := make(map[string]bool, len(inFlight))
+	for i := range inFlight {
+		sess := &inFlight[i]
+		if sess.IsRetiring || sess.ActionKind == "terminal_classifier" {
+			continue
+		}
+		if norm, ok := normalizeHUDConversationID(sess.SessionID); ok && norm != "" {
+			activeInFlightBySession[norm] = true
+		}
+		if strings.Contains(sess.SessionID, "::") {
+			if _, child, found := strings.Cut(sess.SessionID, "::"); found {
+				if norm, ok := normalizeHUDConversationID(child); ok && norm != "" {
+					activeInFlightBySession[norm] = true
+				}
+			}
+		}
+	}
+
+	candidates := s.getLocalSessionCandidates(now)
+	if len(candidates) == 0 {
+		return nil
+	}
+
+	var result []model.ActiveSessionNodeState
+	for i := range candidates {
+		cand := &candidates[i]
+		if cand.convID == "" || activeInFlightBySession[cand.convID] {
+			continue
+		}
+		step, srcType, dbPath, ok := s.findValidLocalLiveStep(
+			cand.convID,
+			cand.lastTimestamp,
+			cand.lastTimestamp+cand.lastDurationMs,
+			cand.lastToolCallName != "",
+			nowMs,
+		)
+		if !ok || step == nil {
+			continue
+		}
+
+		actionKind, toolName, _, actionTarget := resolveLocalStepAction(step)
+		modelID := firstNonEmptyString(cand.runtimeModelID, cand.upstreamModelID, cand.responseModelID, cand.requestedModelID, cand.modelID)
+		ctxTokens := cand.contextTokens
+		if (modelID == "" || ctxTokens <= 0) && dbPath != "" {
+			dbStats := session.ReadSessionDBTokenStats(dbPath)
+			if modelID == "" && dbStats.LastModelID != "" {
+				modelID = dbStats.LastModelID
+			}
+			if ctxTokens <= 0 && dbStats.ContextTokens > 0 {
+				ctxTokens = dbStats.ContextTokens
+			}
+		}
+		if modelID == "" {
+			modelID = "gemini-4-hydrogen"
+		}
+
+		sourceHost, clientName := resolveLocalCandidateHost(cand.clientSource, srcType)
+		isSub := cand.isSubagent
+		if !isSub {
+			if parentID, _ := s.resolveHUDParentSessionID(cand.convID, ""); parentID != "" && parentID != cand.convID {
+				isSub = true
+			}
+		}
+
+		elapsedSec := int(maxInt64(0, nowMs-step.StartedAtMs) / 1000)
+		quotaBadge := s.resolveHUDQuotaBadge(cand.accountID, cand.accountEmail, cand.isOfficial, modelID)
+
+		result = append(result, model.ActiveSessionNodeState{
+			SessionAttribution: model.SessionAttribution{
+				RequestedModelID: firstNonEmptyString(cand.requestedModelID, modelID),
+				RuntimeModelID:   firstNonEmptyString(cand.runtimeModelID, modelID),
+				UpstreamModelID:  firstNonEmptyString(cand.upstreamModelID, modelID),
+				ResponseModelID:  cand.responseModelID,
+				RoutingStrategy:  cand.routingStrategy,
+				DecisionReason:   cand.decisionReason,
+				HostAccountEmail: cand.hostAccountEmail,
+				ProviderName:     cand.providerName,
+				IsRelayed:        cand.isRelayed,
+				StatusCode:       200,
+			},
+			SessionID:        cand.convID,
+			SourceHost:       sourceHost,
+			ClientSourceName: clientName,
+			AccountEmail:     cand.accountEmail,
+			AccountID:        cand.accountID,
+			IsOfficial:       cand.isOfficial,
+			ModelName:        modelID,
+			QuotaBadgeText:   quotaBadge,
+			ElapsedSeconds:   elapsedSec,
+			TokenCount:       0,
+			ContextTokens:    ctxTokens,
+			FlowPhase:        model.PhaseStreamingBack,
+			ActionKind:       actionKind,
+			ToolCallName:     toolName,
+			ActionTarget:     actionTarget,
+			ExitAlpha:        1.0,
+			IsRetiring:       false,
+			IsSubagent:       isSub,
+			RequestID:        fmt.Sprintf("local_step_%s_%d", cand.convID, step.StepIndex),
+		})
+	}
+	return result
+}
+
+func (s *StudioService) getLocalSessionCandidates(now time.Time) []localSessionCandidate {
+	s.localStepMu.Lock()
+	if !s.localStepCache.updatedAt.IsZero() && now.Sub(s.localStepCache.updatedAt) < localCandidateCacheTTL {
+		out := make([]localSessionCandidate, len(s.localStepCache.candidates))
+		copy(out, s.localStepCache.candidates)
+		s.localStepMu.Unlock()
+		return out
+	}
+	s.localStepMu.Unlock()
+
+	nowMs := now.UnixMilli()
+	cutoffMs := nowMs - hudMaxLiveStepAgeMs
+	byConv := make(map[string]localSessionCandidate, 16)
+	var order []string
+
+	if s.activityStore != nil && s.activityStore.DB() != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		rows, err := s.activityStore.DB().QueryContext(ctx, `
+			SELECT coalesce(session_id, ''), timestamp, duration_ms,
+			       coalesce(model_id, ''), coalesce(routed_account_id, ''), coalesce(routed_account_email, ''),
+			       coalesce(host_account_email, ''), coalesce(routing_strategy, ''), is_relayed,
+			       coalesce(provider_name, ''), is_official_passthrough, coalesce(client_source, ''),
+			       is_subagent, coalesce(tool_call_name, ''),
+			       coalesce(input_tokens, 0) + coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0),
+			       coalesce(output_tokens, 0), coalesce(model_identity_json, ''), coalesce(extra_metadata_json, '')
+			FROM activity_logs
+			WHERE timestamp >= ?
+			  AND coalesce(session_id, '') != ''
+			  AND status_code >= 200 AND status_code < 400
+			  AND lower(coalesce(compression_state, '')) NOT IN (
+			      'terminal_classifier',
+			      'title_generation',
+			      'chapter_title',
+			      'agent_monitoring',
+			      'web_search',
+			      'compression_task'
+			  )
+			ORDER BY timestamp DESC, rowid DESC
+			LIMIT 48
+		`, cutoffMs)
+		if err == nil {
+			for rows.Next() {
+				var (
+					rawSID, modelID, accID, accEmail, hostEmail string
+					strategy, provider, clientSrc, toolName     string
+					identJSON, extraJSON                        string
+					ts, durMs, ctxTok, outTok                   int64
+					isRelayed, isOfficial, isSub                bool
+				)
+				if scanErr := rows.Scan(
+					&rawSID, &ts, &durMs,
+					&modelID, &accID, &accEmail,
+					&hostEmail, &strategy, &isRelayed,
+					&provider, &isOfficial, &clientSrc,
+					&isSub, &toolName,
+					&ctxTok, &outTok, &identJSON, &extraJSON,
+				); scanErr != nil {
+					continue
+				}
+				cid := strings.TrimSpace(rawSID)
+				if strings.Contains(cid, "::") {
+					if _, child, found := strings.Cut(cid, "::"); found {
+						cid = strings.TrimSpace(child)
+						isSub = true
+					}
+				}
+				norm, ok := normalizeHUDConversationID(cid)
+				if !ok || norm == "" {
+					continue
+				}
+				if _, exists := byConv[norm]; exists {
+					continue
+				}
+				reqModel, runModel, upModel, respModel, reason := parseHUDCandidateIdentity(identJSON, extraJSON)
+				byConv[norm] = localSessionCandidate{
+					convID:           norm,
+					clientSource:     clientSrc,
+					modelID:          modelID,
+					requestedModelID: reqModel,
+					runtimeModelID:   runModel,
+					upstreamModelID:  upModel,
+					responseModelID:  respModel,
+					accountID:        accID,
+					accountEmail:     accEmail,
+					hostAccountEmail: hostEmail,
+					routingStrategy:  strategy,
+					decisionReason:   reason,
+					isRelayed:        isRelayed,
+					providerName:     provider,
+					isOfficial:       isOfficial,
+					isSubagent:       isSub,
+					lastTimestamp:    ts,
+					lastDurationMs:   durMs,
+					lastToolCallName: strings.TrimSpace(toolName),
+					contextTokens:    ctxTok,
+					tokenCount:       outTok,
+				}
+				order = append(order, norm)
+			}
+			rows.Close()
+		}
+		cancel()
+	}
+
+	// 补充近期物理库文件有变动的会话（支持未经过网关的直连会话与新建测试会话）
+	for _, root := range s.sessionRoots() {
+		if root.rootDir == "" {
+			continue
+		}
+		convDir := filepath.Join(root.rootDir, "conversations")
+		entries, err := os.ReadDir(convDir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			name := entry.Name()
+			var rawID string
+			switch {
+			case strings.HasSuffix(name, ".db"):
+				rawID = strings.TrimSuffix(name, ".db")
+			case strings.HasSuffix(name, ".db-wal"):
+				rawID = strings.TrimSuffix(name, ".db-wal")
+			default:
+				continue
+			}
+			norm, ok := normalizeHUDConversationID(rawID)
+			if !ok || norm == "" {
+				continue
+			}
+			if existing, exists := byConv[norm]; exists {
+				if existing.sourceType == "" {
+					existing.sourceType = root.sourceType
+					byConv[norm] = existing
+				}
+				continue
+			}
+			info, statErr := entry.Info()
+			if statErr != nil || info.ModTime().UnixMilli() < cutoffMs {
+				continue
+			}
+			byConv[norm] = localSessionCandidate{
+				convID:     norm,
+				sourceType: root.sourceType,
+				isOfficial: true,
+			}
+			order = append(order, norm)
+		}
+	}
+
+	candidates := make([]localSessionCandidate, 0, len(order))
+	for _, id := range order {
+		candidates = append(candidates, byConv[id])
+	}
+
+	s.localStepMu.Lock()
+	s.localStepCache = localStepCandidateCache{
+		updatedAt:  now,
+		candidates: candidates,
+	}
+	s.localStepMu.Unlock()
+	return candidates
+}
+
+func (s *StudioService) invalidateLocalStepCandidates() {
+	if s == nil {
+		return
+	}
+	s.localStepMu.Lock()
+	s.localStepCache.updatedAt = time.Time{}
+	s.localStepMu.Unlock()
+}
+
+func parseHUDCandidateIdentity(identJSON, extraJSON string) (reqModel, runModel, upModel, respModel, reason string) {
+	if identJSON != "" {
+		var idDoc struct {
+			RequestedModelID string `json:"requested_model_id"`
+			RuntimeModelID   string `json:"runtime_model_id"`
+			UpstreamModelID  string `json:"upstream_model_id"`
+			ResponseModelID  string `json:"response_model_id"`
+		}
+		if err := json.Unmarshal([]byte(identJSON), &idDoc); err == nil {
+			reqModel = strings.TrimSpace(idDoc.RequestedModelID)
+			runModel = strings.TrimSpace(idDoc.RuntimeModelID)
+			upModel = strings.TrimSpace(idDoc.UpstreamModelID)
+			respModel = strings.TrimSpace(idDoc.ResponseModelID)
+		}
+	}
+	if extraJSON != "" {
+		var exDoc struct {
+			DecisionReason string `json:"decision_reason"`
+		}
+		if err := json.Unmarshal([]byte(extraJSON), &exDoc); err == nil {
+			reason = strings.TrimSpace(exDoc.DecisionReason)
+		}
+	}
+	return reqModel, runModel, upModel, respModel, reason
+}
+
+func resolveLocalCandidateHost(clientSource string, srcType model.SessionSourceType) (sourceHost, clientName string) {
+	lower := strings.ToLower(strings.TrimSpace(clientSource))
+	switch {
+	case strings.Contains(lower, "ide"):
+		return "ide", "Antigravity IDE"
+	case strings.Contains(lower, "vscode") || strings.Contains(lower, "vs code") || strings.Contains(lower, "extension") || strings.Contains(lower, "cockpit"):
+		return "vscode", "Antigravity for VS Code"
+	case strings.Contains(lower, "cli") || strings.Contains(lower, "agy"):
+		return "cli", "Antigravity CLI"
+	case strings.Contains(lower, "app"):
+		return "app", "Antigravity App"
+	}
+	switch srcType {
+	case model.SessionSourceIDE:
+		return "ide", "Antigravity IDE"
+	case model.SessionSourceVSCode:
+		return "vscode", "Antigravity for VS Code"
+	case model.SessionSourceCLI:
+		return "cli", "Antigravity CLI"
+	default:
+		return "app", "Antigravity App"
+	}
+}

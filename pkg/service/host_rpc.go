@@ -399,8 +399,15 @@ func (s *StudioService) GetOverviewData() (*model.OverviewData, error) {
 		topologySessions = s.proxyServer.GetInFlightRegistry().GetActiveSessions()
 		s.enrichActiveSessionsTitles(topologySessions)
 		activeSessions = make([]model.SessionItem, 0, len(topologySessions))
+		nonRetiring := 0
 		for _, session := range topologySessions {
 			activeSessions = append(activeSessions, session.ToSessionItem())
+			if !session.IsRetiring {
+				nonRetiring++
+			}
+		}
+		if nonRetiring > activeReqs {
+			activeReqs = nonRetiring
 		}
 	}
 

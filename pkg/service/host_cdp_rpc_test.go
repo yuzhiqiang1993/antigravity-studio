@@ -863,7 +863,7 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 		t.Fatalf("unexpected completed retiring overlay: %+v", mDone)
 	}
 
-	// 会话压缩任务即使在主会话名下流式返回摘要，也必须显示“会话压缩”并保持主会话已提交上下文，退场后平滑回归“网关实时”
+	// 上下文压缩任务即使在主会话名下流式返回摘要，也必须显示“上下文压缩”并保持主会话已提交上下文，退场后平滑回归“网关实时”
 	reqComp := reg.RegisterSession(nil, convLive, "app", "a@test.com", "gemini-3-flash", false, true, "acc-1", model.SessionAttribution{})
 	reg.SetLiveAction(reqComp, "compression_task", "", "", true)
 	reg.RecordChunk(reqComp, 15, true, 52130)
@@ -875,9 +875,9 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	if err := json.Unmarshal([]byte(compJSON), &mComp); err != nil {
 		t.Fatalf("unmarshal mComp: %v", err)
 	}
-	if mComp.SourceLabel != "会话压缩" || mComp.Performance == nil || mComp.Performance.ActionLabel != "会话压缩" || mComp.Performance.Status != "streaming" ||
+	if mComp.SourceLabel != "上下文压缩" || mComp.Performance == nil || mComp.Performance.ActionLabel != "上下文压缩" || mComp.Performance.Status != "streaming" ||
 		mComp.Performance.DurationFallbackUsed || mComp.Performance.DurationMs == nil || mComp.Performance.StartedAtMs <= 0 {
-		t.Fatalf("expected 会话压缩 during compaction task with live 0-start timer, got %+v / %+v", mComp, mComp.Performance)
+		t.Fatalf("expected 上下文压缩 during compaction task with live 0-start timer, got %+v / %+v", mComp, mComp.Performance)
 	}
 	if mComp.Context == nil || mComp.Context.UsedTokens != 1000 {
 		t.Fatalf("expected prior committed conversation context preserved during compaction, got %+v", mComp.Context)
@@ -1157,5 +1157,345 @@ func TestComposerHUDSessionDBTimingIncrementalAndUndo(t *testing.T) {
 	}
 	if m3.Context == nil || m3.Context.UsedTokens != 1700 {
 		t.Fatalf("expected reset context 1700 after undo, got %+v", m3.Context)
+	}
+}
+
+func drainHUDPushChan(ch <-chan string) []string {
+	var out []string
+	for {
+		select {
+		case v := <-ch:
+			out = append(out, v)
+		default:
+			return out
+		}
+	}
+}
+
+func waitForHUDPush(ch <-chan string, want string, timeout time.Duration) bool {
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	for {
+		select {
+		case v := <-ch:
+			if v == want {
+				return true
+			}
+		case <-deadline.C:
+			return false
+		}
+	}
+}
+
+func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
+	baseSvc, paths := newTestStudioServiceForCDP(t)
+	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricingCatalog, nil)
+	t.Cleanup(func() {
+		_ = proxySrv.Stop()
+	})
+
+	parentByChild := map[string]string{
+		"sub-research-alive-1": "conv-sub-parent-01",
+		"sub-worker-swarm-2":   "conv-sub-parent-01",
+		"sub-live-gateway-3":   "conv-sub-parent-01",
+	}
+	svc := NewStudioServiceWithDependencies(
+		baseSvc.configStore,
+		baseSvc.accountStore,
+		baseSvc.activityStore,
+		baseSvc.accountPool,
+		proxySrv,
+		StudioServiceDependencies{
+			Paths:          paths,
+			EventBus:       baseSvc.eventBus,
+			PricingCatalog: baseSvc.pricingCatalog,
+			ParentSessionResolver: func(id string) string {
+				return parentByChild[id]
+			},
+		},
+	)
+	t.Cleanup(svc.Close)
+
+	const parentConv = "conv-sub-parent-01"
+	db := svc.activityStore.DB()
+	nowMs := time.Now().UnixMilli()
+
+	// 1. 父会话自身已结束并有历史轮次；另插入已结束子代理、遗留未闭环的 status_code=0 孤立记录及辅助任务
+	if _, err := db.Exec(`
+		INSERT INTO activity_logs (
+			id, timestamp, method, path, status_code, duration_ms,
+			input_tokens, output_tokens, cache_read_tokens,
+			model_id, is_official_passthrough, session_id, is_subagent,
+			compression_state, extra_metadata_json
+		) VALUES
+		('p-turn-1', ?, 'POST', '/v1/generateContent', 200, 1200, 2000, 300, 1000, 'gemini-4-hydrogen', 1, ?, 0, '', '{"cost_usd":0.012}'),
+		('sub-done-1', ?, 'POST', '/v1/generateContent', 200, 900, 800, 150, 0, 'gemini-3-flash', 1, 'sub-research-alive-1', 1, '', '{"parent_session_id":"conv-sub-parent-01","cost_usd":0.002}'),
+		('sub-orphan-pending', ?, 'POST', '/v1/generateContent', 0, 0, 0, 0, 0, 'gemini-3-flash', 1, 'sub-research-alive-1', 1, '', '{"parent_session_id":"conv-sub-parent-01"}'),
+		('aux-title-1', ?, 'POST', '/v1/generateContent', 200, 180, 120, 20, 0, 'gemini-3-flash-lite', 1, 'aux-title-session', 0, 'title_generation', '{"parent_session_id":"conv-sub-parent-01","cost_usd":0.0001}')
+	`, nowMs-4000, parentConv, nowMs-2000, nowMs-1500, nowMs-1000); err != nil {
+		t.Fatalf("insert baseline rows: %v", err)
+	}
+
+	// 2. 磁盘写入静态 SUBAGENT_STATE_ALIVE（真实宿主完成子代理后仍保持 ALIVE）以及 Swarm members.json
+	subagentsDir := filepath.Join(paths.SharedRuntimeDir(), "brain", parentConv, ".system_generated", "subagents")
+	if err := os.MkdirAll(subagentsDir, 0o755); err != nil {
+		t.Fatalf("mkdir subagentsDir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(subagentsDir, "sub-research-alive-1.json"), []byte(
+		`{"conversationId":"sub-research-alive-1","subagentDescriptor":{"typeName":"research","role":"UI Visual Reviewer"},"state":"SUBAGENT_STATE_ALIVE","spawnStepIndex":12}`,
+	), 0o600); err != nil {
+		t.Fatalf("write finished subagent json: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(subagentsDir, "sub-worker-swarm-2.json"), []byte(
+		`{"conversationId":"sub-worker-swarm-2","subagentDescriptor":{"typeName":"worker","role":"Swarm Worker (cdp-engine)"},"state":"SUBAGENT_STATE_ALIVE","spawnStepIndex":14}`,
+	), 0o600); err != nil {
+		t.Fatalf("write swarm worker json: %v", err)
+	}
+
+	swarmDir := filepath.Join(paths.SharedRuntimeDir(), "brain", parentConv, ".system_generated", "swarm")
+	if err := os.MkdirAll(swarmDir, 0o755); err != nil {
+		t.Fatalf("mkdir swarmDir: %v", err)
+	}
+	// 初始仅 Swarm worker 为 mentions（待命），静态 SUBAGENT_STATE_ALIVE 绝不能被误判为运行中
+	swarmIdleJSON := `{
+		"title":"Swarm Test",
+		"members":{
+			"coordinator":{"conversation_id":"conv-sub-parent-01","role":"coordinator","phase":"RUNNING","wake_mode":"working","killed":false,"model":"gemini-4-hydrogen"},
+			"cdp-engine":{"conversation_id":"sub-worker-swarm-2","role":"worker","phase":"RUNNING","wake_mode":"mentions","killed":false,"model":"gemini-4-hydrogen-xhigh"}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(swarmDir, "members.json"), []byte(swarmIdleJSON), 0o600); err != nil {
+		t.Fatalf("write swarm idle json: %v", err)
+	}
+
+	rawIdle, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+parentConv+`"}`)
+	if err != nil {
+		t.Fatalf("get_metrics idle subagents: %v", err)
+	}
+	var mIdle model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(rawIdle), &mIdle); err != nil {
+		t.Fatalf("unmarshal mIdle: %v", err)
+	}
+	if mIdle.Subagents != nil {
+		t.Fatalf("expected nil Subagents when zero active despite SUBAGENT_STATE_ALIVE/mentions/orphan pending row, got %+v", mIdle.Subagents)
+	}
+	if mIdle.Performance == nil || mIdle.Performance.LogID != "p-turn-1" || mIdle.Performance.Status != "ok" {
+		t.Fatalf("expected parent performance row intact, got %+v", mIdle.Performance)
+	}
+
+	// 3. 将 Swarm cdp-engine 切换为 working + 在 InFlightRegistry 注册一个活跃子代理工具调用
+	swarmWorkingJSON := strings.Replace(swarmIdleJSON, `"wake_mode":"mentions"`, `"wake_mode":"working"`, 1)
+	if err := os.WriteFile(filepath.Join(swarmDir, "members.json"), []byte(swarmWorkingJSON), 0o600); err != nil {
+		t.Fatalf("write swarm working json: %v", err)
+	}
+
+	drainHUDPushChan(svc.hudPushCh)
+	reg := proxySrv.GetInFlightRegistry()
+	subReqID := reg.RegisterSession(nil, "sub-live-gateway-3", "app", "a@test.com", "gemini-3-flash", true, true, "acc-1", model.SessionAttribution{
+		RuntimeModelID: "gemini-3-flash",
+	})
+	reg.SetLiveAction(subReqID, "tool_call", "replace_file_content", "/repo/pkg/service/host_cdp_rpc.go", false)
+	reg.RecordChunk(subReqID, 240, true, 180)
+	reg.RecordChunk(subReqID, 160, false, 1000)
+
+	// notifyInFlightHUD 对子代理变化必须唤醒父会话推送
+	svc.notifyInFlightHUD(reg.GetActiveSessions())
+	if !waitForHUDPush(svc.hudPushCh, parentConv, 500*time.Millisecond) {
+		t.Fatalf("expected in-flight subagent activity to enqueue parent HUD push %q", parentConv)
+	}
+
+	rawLive, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+parentConv+`"}`)
+	if err != nil {
+		t.Fatalf("get_metrics live subagents: %v", err)
+	}
+	var mLive model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(rawLive), &mLive); err != nil {
+		t.Fatalf("unmarshal mLive: %v", err)
+	}
+	if mLive.Subagents == nil || mLive.Subagents.TotalCount != 2 || mLive.Subagents.ActiveCount != 2 || mLive.Subagents.DoneCount != 0 || len(mLive.Subagents.Items) != 2 {
+		t.Fatalf("expected strictly 2 active subagents (1 gateway + 1 swarm working) with finished ones excluded, got %+v", mLive.Subagents)
+	}
+	if mLive.Subagents.TotalTokens != 400 {
+		t.Fatalf("expected active-only Subagents.TotalTokens=400, got %d", mLive.Subagents.TotalTokens)
+	}
+	if mLive.Performance == nil || mLive.Performance.SessionTotalTokens != 4390+400 {
+		t.Fatalf("expected parent SessionTotalTokens (4390) + live subagent tokens (400) = 4790, got %+v", mLive.Performance)
+	}
+	byID := make(map[string]model.ComposerHUDSubagentItem, len(mLive.Subagents.Items))
+	for _, item := range mLive.Subagents.Items {
+		byID[item.ID] = item
+		if item.ID == "conv-sub-parent-01" || item.ID == "aux-title-session" {
+			t.Fatalf("unexpected coordinator or aux task in subagent items: %+v", item)
+		}
+	}
+	if got := byID["sub-live-gateway-3"]; got.Status != "streaming" || got.ActionLabel != "编辑文件" || got.ActionTarget != "/repo/pkg/service/host_cdp_rpc.go" || got.TokensPerSecond == nil || *got.TokensPerSecond <= 0 {
+		t.Fatalf("unexpected live gateway subagent item: %+v", got)
+	}
+	if got := byID["sub-worker-swarm-2"]; got.Status != "streaming" || got.Role != "cdp-engine" || got.SourceKind != "swarm" {
+		t.Fatalf("unexpected swarm working item: %+v", got)
+	}
+	if _, hasDone := byID["sub-research-alive-1"]; hasDone {
+		t.Fatalf("expected finished subagent sub-research-alive-1 to be excluded, got %+v", byID["sub-research-alive-1"])
+	}
+
+	// 4. 完成子代理 + 通知活动日志落库，均应唤醒父会话并恢复空闲计数
+	drainHUDPushChan(svc.hudPushCh)
+	reg.CompleteSession(subReqID, 400, 2200)
+	svc.notifyInFlightHUD(reg.GetActiveSessions())
+	if !waitForHUDPush(svc.hudPushCh, parentConv, 500*time.Millisecond) {
+		t.Fatalf("expected completing subagent to enqueue parent HUD push %q", parentConv)
+	}
+
+	subSessionID := "sub-live-gateway-3"
+	extraSub := `{"parent_session_id":"conv-sub-parent-01"}`
+	svc.notifyActivityLogged(&model.ActivityLog{
+		ID:                "sub-log-done",
+		SessionID:         &subSessionID,
+		IsSubagent:        true,
+		StatusCode:        200,
+		ExtraMetadataJSON: &extraSub,
+	})
+	pushesAfterLog := drainHUDPushChan(svc.hudPushCh)
+	if len(pushesAfterLog) == 0 || pushesAfterLog[0] != parentConv {
+		t.Fatalf("expected notifyActivityLogged for subagent to enqueue %q, got %v", parentConv, pushesAfterLog)
+	}
+
+	// 5. 主会话自身历史轮次/在途请求误标 is_subagent=1（无 parent_session_id）时，绝不丢弃其网关流水与实时运行态
+	const compactedRootConv = "conv-compacted-root-99"
+	if _, err := db.Exec(`
+		INSERT INTO activity_logs (
+			id, timestamp, method, path, status_code, duration_ms,
+			input_tokens, output_tokens, cache_read_tokens,
+			model_id, is_official_passthrough, session_id, is_subagent,
+			routed_account_email, routing_strategy, compression_state, extra_metadata_json
+		) VALUES (
+			'compacted-turn-1', ?, 'POST', '/v1/generateContent', 200, 1400,
+			4200, 210, 20000, 'gemini-4-hydrogen-xhigh', 1, ?, 1,
+			'acc@example.com', 'STICKY_SESSION', 'compressed', '{"cost_usd":0.015}'
+		)
+	`, time.Now().UnixMilli(), compactedRootConv); err != nil {
+		t.Fatalf("insert misclassified root row: %v", err)
+	}
+	rawCompRoot, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+compactedRootConv+`"}`)
+	if err != nil {
+		t.Fatalf("get_metrics compacted root: %v", err)
+	}
+	var mCompRoot model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(rawCompRoot), &mCompRoot); err != nil {
+		t.Fatalf("unmarshal mCompRoot: %v", err)
+	}
+	if mCompRoot.SourceKind != "gateway" || mCompRoot.Performance == nil || mCompRoot.Performance.LogID != "compacted-turn-1" || mCompRoot.Routing == nil || mCompRoot.Routing.AccountEmail != "acc@example.com" {
+		t.Fatalf("expected misclassified unparented root session to preserve gateway telemetry, got %+v", mCompRoot)
+	}
+
+	drainHUDPushChan(svc.hudPushCh)
+	rootInFlightID := reg.RegisterSession(nil, compactedRootConv, "app", "acc@example.com", "gemini-4-hydrogen", true, true, "acc-1", model.SessionAttribution{})
+	reg.SetLiveAction(rootInFlightID, "tool_call", "run_command", "go test", false)
+	svc.notifyInFlightHUD(reg.GetActiveSessions())
+	if !waitForHUDPush(svc.hudPushCh, compactedRootConv, 500*time.Millisecond) {
+		t.Fatalf("expected unparented in-flight session marked is_subagent=true to still push to %q", compactedRootConv)
+	}
+	rawRootLive, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+compactedRootConv+`"}`)
+	if err != nil {
+		t.Fatalf("get_metrics compacted root live: %v", err)
+	}
+	var mRootLive model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(rawRootLive), &mRootLive); err != nil {
+		t.Fatalf("unmarshal mRootLive: %v", err)
+	}
+	if mRootLive.Performance == nil || mRootLive.Performance.Status != "streaming" || mRootLive.Performance.ActionLabel != "执行命令" {
+		t.Fatalf("expected unparented in-flight session to show streaming/执行命令 instead of 空闲中, got %+v", mRootLive.Performance)
+	}
+	reg.CompleteSession(rootInFlightID, 0)
+
+	// 6. 本地命令执行期间（无 HTTP 流在途，但 conversations/<id>.db steps 尾部 status=2 运行中）：
+	//    HUD 与 Studio Overview 均须识别为“执行命令”活跃态，且不触发额外配额轮询；步骤完成后立即恢复空闲。
+	parentDBPath := filepath.Join(paths.SharedRuntimeDir(), "conversations", parentConv+".db")
+	if err := os.MkdirAll(filepath.Dir(parentDBPath), 0o755); err != nil {
+		t.Fatalf("mkdir conversations dir: %v", err)
+	}
+	parentSQLDB, err := sql.Open("sqlite", parentDBPath)
+	if err != nil {
+		t.Fatalf("open parent session db: %v", err)
+	}
+	defer parentSQLDB.Close()
+	for _, stmt := range []string{
+		`CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER NOT NULL DEFAULT 0, status INTEGER NOT NULL DEFAULT 0, metadata BLOB)`,
+		`CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB, size INTEGER NOT NULL DEFAULT 0)`,
+	} {
+		if _, err := parentSQLDB.Exec(stmt); err != nil {
+			t.Fatalf("init parent session db schema: %v", err)
+		}
+	}
+
+	stepStartMs := time.Now().UnixMilli() - 1200
+	var tsProto []byte
+	tsProto = appendProtoVarintField(tsProto, 1, uint64(stepStartMs/1000))
+	tsProto = appendProtoVarintField(tsProto, 2, uint64((stepStartMs%1000)*1_000_000))
+	var toolProto []byte
+	toolProto = appendProtoBytesField(toolProto, 1, []byte("call_local_cmd_1"))
+	toolProto = appendProtoBytesField(toolProto, 2, []byte("run_command"))
+	toolProto = appendProtoBytesField(toolProto, 3, []byte(`{"CommandLine":"go test ./..."}`))
+	var stepMeta []byte
+	stepMeta = appendProtoBytesField(stepMeta, 1, tsProto)
+	stepMeta = appendProtoBytesField(stepMeta, 4, toolProto)
+	stepMeta = appendProtoBytesField(stepMeta, 32, tsProto)
+
+	if _, err := parentSQLDB.Exec(`INSERT INTO steps (idx, step_type, status, metadata) VALUES (1, 14, 3, NULL), (2, 15, 3, NULL), (3, 132, 2, ?)`, stepMeta); err != nil {
+		t.Fatalf("insert running command step: %v", err)
+	}
+	svc.invalidateLocalStepCandidates()
+
+	ovLive, err := svc.GetOverviewData()
+	if err != nil {
+		t.Fatalf("GetOverviewData during local command: %v", err)
+	}
+	foundLocalTopo := false
+	for _, ts := range ovLive.TopologySessions {
+		if ts.SessionID == parentConv && ts.ActionKind == "local_tool" && ts.ToolCallName == "run_command" {
+			foundLocalTopo = true
+			break
+		}
+	}
+	if !foundLocalTopo || ovLive.ActiveChannelsCount < 1 {
+		t.Fatalf("expected Overview TopologySessions to include local running command for %s, got %+v (activeReqs=%d)", parentConv, ovLive.TopologySessions, ovLive.ActiveChannelsCount)
+	}
+	if quotaAccs := activeQuotaAccounts(svc.accountStore, ovLive.TopologySessions); len(quotaAccs) != 0 {
+		t.Fatalf("expected local_tool sessions not to trigger quota polling accounts, got %+v", quotaAccs)
+	}
+
+	rawLocalHUD, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+parentConv+`"}`)
+	if err != nil {
+		t.Fatalf("get_metrics during local command: %v", err)
+	}
+	var mLocalHUD model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(rawLocalHUD), &mLocalHUD); err != nil {
+		t.Fatalf("unmarshal mLocalHUD: %v", err)
+	}
+	if mLocalHUD.Performance == nil || mLocalHUD.Performance.Status != "streaming" || mLocalHUD.Performance.ActionLabel != "执行命令" || mLocalHUD.SourceLabel != "执行命令" {
+		t.Fatalf("expected HUD to display streaming/执行命令 during local command step, got %+v / %+v", mLocalHUD, mLocalHUD.Performance)
+	}
+	if mLocalHUD.Performance.InputTokens == nil || *mLocalHUD.Performance.InputTokens != 2000 || mLocalHUD.Performance.OutputTokens == nil || *mLocalHUD.Performance.OutputTokens != 300 {
+		t.Fatalf("expected HUD to preserve committed turn tokens during local command step, got %+v", mLocalHUD.Performance)
+	}
+
+	// 命令步骤变为 status=3 (DONE) 后，Overview 与 HUD 均立即回归空闲态
+	if _, err := parentSQLDB.Exec(`UPDATE steps SET status = 3 WHERE idx = 3`); err != nil {
+		t.Fatalf("complete running command step: %v", err)
+	}
+	// 更新文件 mtime 触发签名刷新
+	nowTouch := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(parentDBPath, nowTouch, nowTouch)
+
+	rawAfterCmd, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+parentConv+`"}`)
+	if err != nil {
+		t.Fatalf("get_metrics after local command done: %v", err)
+	}
+	var mAfterCmd model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(rawAfterCmd), &mAfterCmd); err != nil {
+		t.Fatalf("unmarshal mAfterCmd: %v", err)
+	}
+	if mAfterCmd.Performance == nil || mAfterCmd.Performance.Status != "ok" || mAfterCmd.SourceLabel != "网关实时" {
+		t.Fatalf("expected HUD to return to idle ok/网关实时 after local command completes, got %+v / %+v", mAfterCmd, mAfterCmd.Performance)
 	}
 }
