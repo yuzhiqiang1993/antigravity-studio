@@ -31,15 +31,19 @@ type SessionDBTokenStats struct {
 
 // SessionDBGenRow 单条 gen_metadata 行的解码结果。
 type SessionDBGenRow struct {
-	ModelID       string
-	InputTokens   int64
-	CacheWrite    int64
-	CacheRead     int64
-	Reasoning     int64
-	OutputText    int64
-	OutputTotal   int64
-	TotalTokens   int64
-	ContextTokens int64
+	ModelID             string
+	InputTokens         int64
+	CacheWrite          int64
+	CacheRead           int64
+	Reasoning           int64
+	OutputText          int64
+	OutputTotal         int64
+	TotalTokens         int64
+	ContextTokens       int64
+	FirstTokenMs        int64
+	StreamingDurationMs int64
+	DurationMs          int64
+	TokensPerSecond     float64
 }
 
 // SessionDBHUDDetail 宿主会话物理库（conversations/<id>.db）的只读完整详情。
@@ -48,16 +52,39 @@ type SessionDBHUDDetail struct {
 	TotalTokens       int64
 	LastContextTokens int64
 	LastModelID       string
+	AvgFirstTokenMs   *int64
+	AvgDurationMs     *int64
+	AvgTPS            *float64
 	StepCount         int
 	UpdatedAtMs       int64
+}
+
+type sessionDBHUDCacheEntry struct {
+	sig         int64
+	lastGenIdx  int64
+	genRowCount int
+	detail      SessionDBHUDDetail
+	ttftSum     int64
+	ttftCount   int
+	durSum      int64
+	durCount    int
+	tpsSum      float64
+	tpsCount    int
 }
 
 var (
 	sessionDBTokensMu    sync.Mutex
 	sessionDBTokensCache = make(map[string]sessionDBTokenCacheEntry)
+	sessionDBHUDMu       sync.Mutex
+	sessionDBHUDCache    = make(map[string]sessionDBHUDCacheEntry)
 )
 
-const maxSessionDBTokensCacheSize = 256
+const (
+	maxSessionDBTokensCacheSize = 256
+	maxSessionDBHUDCacheSize    = 128
+	minSessionDBStreamTPSMs     = 250
+	maxSessionDBPlausibleTPS    = 600.0
+)
 
 // 会话级 sqlite 读取（1:1 对齐 CMP `IdeSessionStorageHelper`）。
 //
@@ -231,58 +258,199 @@ func ReadSessionDBTokenStats(dbFile string) SessionDBTokenStats {
 }
 
 // ReadSessionDBHUDDetail 在单一只读事务连接内读取会话物理库的生成明细、步数与文件更新时间戳，
-// 供 Composer HUD 在没有 Gateway 活动日志时精准回放本会话真实用量与上下文水位。
+// 结合 .db/.db-wal 签名与 gen_metadata.idx 增量游标缓存实现近 O(1) 读取，
+// 供 Composer HUD 在没有 Gateway 活动日志时精准回放本会话真实用量与生成耗时。
 func ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
-	var detail SessionDBHUDDetail
-
 	ConversationFilesMu.RLock()
 	defer ConversationFilesMu.RUnlock()
 
 	updatedAtMs, ok := sessionDBModTimeMillis(dbFile)
 	if !ok {
-		return detail, false
+		return SessionDBHUDDetail{}, false
 	}
-	detail.UpdatedAtMs = updatedAtMs
+	sig, hasSig := sessionDBFileSignature(dbFile)
+
+	sessionDBHUDMu.Lock()
+	cached, hasCached := sessionDBHUDCache[dbFile]
+	sessionDBHUDMu.Unlock()
+
+	if hasSig && hasCached && cached.sig == sig {
+		cached.detail.UpdatedAtMs = updatedAtMs
+		if len(cached.detail.Rows) == 0 && cached.detail.StepCount == 0 {
+			return SessionDBHUDDetail{}, false
+		}
+		return cloneSessionDBHUDDetail(cached.detail), true
+	}
 
 	db, err := openSessionDBReadOnly(dbFile)
 	if err != nil {
-		return detail, false
+		if hasCached {
+			return cloneSessionDBHUDDetail(cached.detail), len(cached.detail.Rows) > 0 || cached.detail.StepCount > 0
+		}
+		return SessionDBHUDDetail{}, false
 	}
 	defer db.Close()
 
-	var stepCount int
-	if err := db.QueryRow("SELECT COUNT(*) FROM steps WHERE step_type = 14").Scan(&stepCount); err == nil {
-		detail.StepCount = stepCount
+	var (
+		maxGenIdx   int64 = -1
+		genRowCount int
+	)
+	metaErr := db.QueryRow("SELECT COALESCE(MAX(idx), -1), COUNT(*) FROM gen_metadata").Scan(&maxGenIdx, &genRowCount)
+	if metaErr != nil && hasCached {
+		return cloneSessionDBHUDDetail(cached.detail), len(cached.detail.Rows) > 0 || cached.detail.StepCount > 0
 	}
 
-	rows, err := db.Query("SELECT data FROM gen_metadata WHERE data IS NOT NULL ORDER BY idx ASC")
-	if err == nil {
-		defer rows.Close()
-		for rows.Next() {
-			var blob []byte
-			if err := rows.Scan(&blob); err != nil || len(blob) == 0 {
-				continue
-			}
-			row := extractGenMetadataRow(blob)
-			if row.ModelID != "" || row.TotalTokens > 0 || row.ContextTokens > 0 {
-				detail.Rows = append(detail.Rows, row)
-			}
-			if row.TotalTokens > 0 && row.TotalTokens <= math.MaxInt64-detail.TotalTokens {
-				detail.TotalTokens += row.TotalTokens
-			}
-			if row.ContextTokens > 0 {
-				detail.LastContextTokens = row.ContextTokens
-			}
-			if row.ModelID != "" {
-				detail.LastModelID = row.ModelID
-			}
+	incremental := hasCached && metaErr == nil && maxGenIdx >= cached.lastGenIdx && genRowCount >= cached.genRowCount
+	var work sessionDBHUDCacheEntry
+	if incremental {
+		work = cached
+		work.detail = cloneSessionDBHUDDetail(cached.detail)
+		work.detail.UpdatedAtMs = updatedAtMs
+	} else {
+		work = sessionDBHUDCacheEntry{
+			lastGenIdx: -1,
+			detail: SessionDBHUDDetail{
+				UpdatedAtMs: updatedAtMs,
+			},
 		}
 	}
 
-	if len(detail.Rows) == 0 && detail.StepCount == 0 {
-		return detail, false
+	var stepCount int
+	if err := db.QueryRow("SELECT COUNT(*) FROM steps WHERE step_type = 14").Scan(&stepCount); err == nil {
+		work.detail.StepCount = stepCount
 	}
-	return detail, true
+
+	var (
+		rows    *sql.Rows
+		queryErr error
+	)
+	if incremental && maxGenIdx == work.lastGenIdx {
+		// 元数据行未新增（仅 steps 或其他表变动）
+		queryErr = nil
+	} else {
+		if incremental {
+			rows, queryErr = db.Query("SELECT idx, data FROM gen_metadata WHERE idx > ? AND data IS NOT NULL ORDER BY idx ASC", work.lastGenIdx)
+		} else {
+			rows, queryErr = db.Query("SELECT idx, data FROM gen_metadata WHERE data IS NOT NULL ORDER BY idx ASC")
+		}
+		if queryErr != nil {
+			if hasCached {
+				return cloneSessionDBHUDDetail(cached.detail), len(cached.detail.Rows) > 0 || cached.detail.StepCount > 0
+			}
+			return SessionDBHUDDetail{}, false
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var (
+				rowIdx int64
+				blob   []byte
+			)
+			if err := rows.Scan(&rowIdx, &blob); err != nil {
+				continue
+			}
+			if rowIdx > work.lastGenIdx {
+				work.lastGenIdx = rowIdx
+			}
+			if len(blob) == 0 {
+				continue
+			}
+			row := extractGenMetadataRow(blob)
+			if row.ModelID != "" || row.TotalTokens > 0 || row.ContextTokens > 0 || row.FirstTokenMs > 0 || row.DurationMs > 0 {
+				work.detail.Rows = append(work.detail.Rows, row)
+			}
+			if row.TotalTokens > 0 && row.TotalTokens <= math.MaxInt64-work.detail.TotalTokens {
+				work.detail.TotalTokens += row.TotalTokens
+			}
+			if row.ContextTokens > 0 {
+				work.detail.LastContextTokens = row.ContextTokens
+			}
+			if row.ModelID != "" {
+				work.detail.LastModelID = row.ModelID
+			}
+			if row.FirstTokenMs > 0 {
+				work.ttftSum += row.FirstTokenMs
+				work.ttftCount++
+			}
+			if row.DurationMs > 0 && row.OutputTotal > 0 {
+				work.durSum += row.DurationMs
+				work.durCount++
+			}
+			if row.TokensPerSecond > 0 {
+				work.tpsSum += row.TokensPerSecond
+				work.tpsCount++
+			}
+		}
+		if rows.Err() != nil && hasCached {
+			return cloneSessionDBHUDDetail(cached.detail), len(cached.detail.Rows) > 0 || cached.detail.StepCount > 0
+		}
+	}
+
+	if metaErr == nil {
+		work.genRowCount = genRowCount
+		if maxGenIdx > work.lastGenIdx {
+			work.lastGenIdx = maxGenIdx
+		}
+	}
+	if work.ttftCount > 0 {
+		avg := int64(math.Round(float64(work.ttftSum) / float64(work.ttftCount)))
+		work.detail.AvgFirstTokenMs = &avg
+	} else {
+		work.detail.AvgFirstTokenMs = nil
+	}
+	if work.durCount > 0 {
+		avg := int64(math.Round(float64(work.durSum) / float64(work.durCount)))
+		work.detail.AvgDurationMs = &avg
+	} else {
+		work.detail.AvgDurationMs = nil
+	}
+	if work.tpsCount > 0 {
+		avg := math.Round((work.tpsSum/float64(work.tpsCount))*10) / 10
+		work.detail.AvgTPS = &avg
+	} else {
+		work.detail.AvgTPS = nil
+	}
+
+	if hasSig {
+		work.sig = sig
+		storeSessionDBHUDCache(dbFile, work)
+	}
+
+	if len(work.detail.Rows) == 0 && work.detail.StepCount == 0 {
+		return SessionDBHUDDetail{}, false
+	}
+	return cloneSessionDBHUDDetail(work.detail), true
+}
+
+func cloneSessionDBHUDDetail(src SessionDBHUDDetail) SessionDBHUDDetail {
+	out := src
+	if len(src.Rows) > 0 {
+		out.Rows = append([]SessionDBGenRow(nil), src.Rows...)
+	}
+	if src.AvgFirstTokenMs != nil {
+		v := *src.AvgFirstTokenMs
+		out.AvgFirstTokenMs = &v
+	}
+	if src.AvgDurationMs != nil {
+		v := *src.AvgDurationMs
+		out.AvgDurationMs = &v
+	}
+	if src.AvgTPS != nil {
+		v := *src.AvgTPS
+		out.AvgTPS = &v
+	}
+	return out
+}
+
+func storeSessionDBHUDCache(dbFile string, entry sessionDBHUDCacheEntry) {
+	sessionDBHUDMu.Lock()
+	defer sessionDBHUDMu.Unlock()
+	if _, exists := sessionDBHUDCache[dbFile]; !exists && len(sessionDBHUDCache) >= maxSessionDBHUDCacheSize {
+		for k := range sessionDBHUDCache {
+			delete(sessionDBHUDCache, k)
+			break
+		}
+	}
+	sessionDBHUDCache[dbFile] = entry
 }
 
 func sessionDBModTimeMillis(dbFile string) (int64, bool) {
@@ -331,6 +499,15 @@ func extractGenMetadataRow(blob []byte) SessionDBGenRow {
 	} else if df := findProtoField(chatFields, 21, 2); df != nil && len(df.bytes) > 0 {
 		row.ModelID = strings.TrimSpace(string(df.bytes))
 	}
+	if ttftField := findProtoField(chatFields, 11, 2); ttftField != nil && len(ttftField.bytes) > 0 {
+		row.FirstTokenMs = parseProtoDurationMillis(ttftField.bytes)
+	}
+	if streamField := findProtoField(chatFields, 12, 2); streamField != nil && len(streamField.bytes) > 0 {
+		row.StreamingDurationMs = parseProtoDurationMillis(streamField.bytes)
+	}
+	if row.FirstTokenMs > 0 || row.StreamingDurationMs > 0 {
+		row.DurationMs = row.FirstTokenMs + row.StreamingDurationMs
+	}
 	usageField := findProtoField(chatFields, 4, 2)
 	if usageField == nil || len(usageField.bytes) == 0 {
 		return row
@@ -368,7 +545,32 @@ func extractGenMetadataRow(blob []byte) SessionDBGenRow {
 			row.ContextTokens += v
 		}
 	}
+	if row.StreamingDurationMs >= minSessionDBStreamTPSMs && row.OutputTotal > 0 {
+		tps := float64(row.OutputTotal) / (float64(row.StreamingDurationMs) / 1000.0)
+		if !math.IsNaN(tps) && !math.IsInf(tps, 0) && tps > 0 && tps <= maxSessionDBPlausibleTPS {
+			row.TokensPerSecond = math.Round(tps*10) / 10
+		}
+	}
 	return row
+}
+
+func parseProtoDurationMillis(blob []byte) int64 {
+	fields := readProtoFields(blob)
+	var secs, nanos int64
+	if sf := findProtoField(fields, 1, 0); sf != nil && sf.varint <= math.MaxInt64 {
+		secs = int64(sf.varint)
+	}
+	if nf := findProtoField(fields, 2, 0); nf != nil && nf.varint <= math.MaxInt64 {
+		nanos = int64(nf.varint)
+	}
+	if secs < 0 || nanos < 0 || secs > math.MaxInt64/1000 {
+		return 0
+	}
+	ms := secs*1000 + nanos/1_000_000
+	if ms < 0 {
+		return 0
+	}
+	return ms
 }
 
 func readSessionDBBlob(dbFile string) ([]byte, bool) {

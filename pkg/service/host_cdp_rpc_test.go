@@ -1027,3 +1027,135 @@ func TestComposerHUDRoutingAndLongTurnL1Preservation(t *testing.T) {
 		t.Fatalf("expected immediate push when routing carrier or upstream model changes within throttle window")
 	}
 }
+
+func encodeTestProtoDuration(secs, nanos uint64) []byte {
+	var out []byte
+	if secs > 0 {
+		out = appendProtoVarintField(out, 1, secs)
+	}
+	if nanos > 0 {
+		out = appendProtoVarintField(out, 2, nanos)
+	}
+	return out
+}
+
+func encodeTestGenMetadataBlobWithTiming(modelID string, in, cw, cr, reas, outText int64, ttftMs, streamMs int64) []byte {
+	var usage []byte
+	usage = appendProtoVarintField(usage, 2, uint64(in))
+	usage = appendProtoVarintField(usage, 4, uint64(cw))
+	usage = appendProtoVarintField(usage, 5, uint64(cr))
+	usage = appendProtoVarintField(usage, 9, uint64(reas))
+	usage = appendProtoVarintField(usage, 10, uint64(outText))
+
+	var chat []byte
+	chat = appendProtoBytesField(chat, 19, []byte(modelID))
+	chat = appendProtoBytesField(chat, 4, usage)
+	if ttftMs > 0 {
+		chat = appendProtoBytesField(chat, 11, encodeTestProtoDuration(uint64(ttftMs/1000), uint64((ttftMs%1000)*1_000_000)))
+	}
+	if streamMs > 0 {
+		chat = appendProtoBytesField(chat, 12, encodeTestProtoDuration(uint64(streamMs/1000), uint64((streamMs%1000)*1_000_000)))
+	}
+	return appendProtoBytesField(nil, 1, chat)
+}
+
+func TestComposerHUDSessionDBTimingIncrementalAndUndo(t *testing.T) {
+	svc, paths := newTestStudioServiceForCDP(t)
+	const convID = "conv-db-inc-001"
+	dbPath := filepath.Join(paths.SharedRuntimeDir(), "conversations", convID+".db")
+
+	// 第 1 轮 500ms TTFT + 2000ms 流输出 200 tokens (100 tok/s)；第 2 轮极短流 100ms 应回落会话均值 100 tok/s
+	createTestSessionDB(t, dbPath, [][]byte{
+		encodeTestGenMetadataBlobWithTiming("custom-db-model", 1000, 0, 500, 0, 200, 500, 2000),
+		encodeTestGenMetadataBlobWithTiming("custom-db-model", 2000, 0, 500, 0, 20, 300, 100),
+	}, 2)
+
+	res1, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "t-db1", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
+	if err != nil {
+		t.Fatalf("get_metrics db1: %v", err)
+	}
+	var m1 model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(res1), &m1); err != nil {
+		t.Fatalf("unmarshal m1: %v", err)
+	}
+	if m1.Performance == nil || m1.Performance.FirstTokenMs == nil || *m1.Performance.FirstTokenMs != 400 {
+		t.Fatalf("expected L2b avg TTFT=400ms, got %+v", m1.Performance)
+	}
+	if m1.Performance.TokensPerSecond == nil || math.Abs(*m1.Performance.TokensPerSecond-100.0) > 0.1 || !m1.Performance.TpsFallbackUsed {
+		t.Fatalf("expected <250ms burst filtered and fallback TPS=100.0, got %+v", m1.Performance)
+	}
+
+	// 追加第 3 轮验证增量游标合并
+	rawDB, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open raw db append: %v", err)
+	}
+	blob3 := encodeTestGenMetadataBlobWithTiming("custom-db-model", 3000, 0, 1000, 0, 400, 600, 2000)
+	if _, err := rawDB.Exec(`INSERT INTO gen_metadata (idx, data) VALUES (2, ?)`, blob3); err != nil {
+		t.Fatalf("insert row 2: %v", err)
+	}
+	_ = rawDB.Close()
+
+	res2, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "t-db2", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
+	if err != nil {
+		t.Fatalf("get_metrics db2: %v", err)
+	}
+	var m2 model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(res2), &m2); err != nil {
+		t.Fatalf("unmarshal m2: %v", err)
+	}
+	if m2.Context == nil || m2.Context.UsedTokens != 4400 {
+		t.Fatalf("expected incremental context 4400, got %+v", m2.Context)
+	}
+	if m2.Performance == nil || m2.Performance.TokensPerSecond == nil || math.Abs(*m2.Performance.TokensPerSecond-200.0) > 0.1 || m2.Performance.TpsFallbackUsed {
+		t.Fatalf("expected latest turn TPS=200.0 with TpsFallbackUsed=false, got %+v", m2.Performance)
+	}
+	if m2.Performance.FirstTokenMs == nil || *m2.Performance.FirstTokenMs != 467 || !m2.Performance.FirstTokenFallbackUsed {
+		t.Fatalf("expected incremental 3-turn avg TTFT=467ms with FirstTokenFallbackUsed=true, got %+v", m2.Performance)
+	}
+
+	// 追加第 3 条有效之后再追加极短流，验证增量累计后 AvgTPS = (100+200)/2 = 150.0 回退
+	rawDBBurst, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open raw db burst: %v", err)
+	}
+	blobBurst := encodeTestGenMetadataBlobWithTiming("custom-db-model", 3200, 0, 1000, 0, 15, 200, 80)
+	if _, err := rawDBBurst.Exec(`INSERT INTO gen_metadata (idx, data) VALUES (3, ?)`, blobBurst); err != nil {
+		t.Fatalf("insert row 3: %v", err)
+	}
+	_ = rawDBBurst.Close()
+
+	resBurst, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "t-db-burst", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
+	if err != nil {
+		t.Fatalf("get_metrics dbBurst: %v", err)
+	}
+	var mBurst model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(resBurst), &mBurst); err != nil {
+		t.Fatalf("unmarshal mBurst: %v", err)
+	}
+	if mBurst.Performance == nil || mBurst.Performance.TokensPerSecond == nil || math.Abs(*mBurst.Performance.TokensPerSecond-150.0) > 0.1 || !mBurst.Performance.TpsFallbackUsed {
+		t.Fatalf("expected incremental avg fallback TPS=150.0, got %+v", mBurst.Performance)
+	}
+
+	// 模拟 Undo 回滚删掉最后两行：游标检测到 MAX(idx) 缩小后自动重置全扫
+	rawDB2, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open raw db undo: %v", err)
+	}
+	if _, err := rawDB2.Exec(`DELETE FROM gen_metadata WHERE idx >= 1`); err != nil {
+		t.Fatalf("delete rows for undo: %v", err)
+	}
+	_ = rawDB2.Close()
+
+	res3, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "t-db3", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
+	if err != nil {
+		t.Fatalf("get_metrics db3: %v", err)
+	}
+	var m3 model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(res3), &m3); err != nil {
+		t.Fatalf("unmarshal m3: %v", err)
+	}
+	if m3.Context == nil || m3.Context.UsedTokens != 1700 {
+		t.Fatalf("expected reset context 1700 after undo, got %+v", m3.Context)
+	}
+}
