@@ -568,6 +568,24 @@ func (r *InFlightRegistry) GetActiveSessions() []model.ActiveSessionNodeState {
 	return r.snapshotLocked(time.Now())
 }
 
+// GetSessionTimingMillis 返回指定在途请求的起始与完成毫秒时间戳，用于实时耗时计时。
+func (r *InFlightRegistry) GetSessionTimingMillis(requestID string) (startedAtMs, completedAtMs int64, ok bool) {
+	if r == nil || requestID == "" {
+		return 0, 0, false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	entry, exists := r.sessions[requestID]
+	if !exists || entry.startTime.IsZero() {
+		return 0, 0, false
+	}
+	startedAtMs = entry.startTime.UnixMilli()
+	if entry.isRetiring && !entry.completedAt.IsZero() {
+		completedAtMs = entry.completedAt.UnixMilli()
+	}
+	return startedAtMs, completedAtMs, true
+}
+
 // ActiveCount 返回当前非退场中的活跃请求数
 func (r *InFlightRegistry) ActiveCount() int {
 	r.mu.RLock()

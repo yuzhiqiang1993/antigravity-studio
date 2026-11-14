@@ -114,6 +114,7 @@ type ComposerHUDPerfMetrics struct {
 	TpsFallbackUsed        bool     `json:"tps_fallback_used,omitempty"`
 	DurationMs             *int64   `json:"duration_ms,omitempty"`
 	DurationFallbackUsed   bool     `json:"duration_fallback_used,omitempty"`
+	StartedAtMs            int64    `json:"started_at_ms,omitempty"`
 	InputTokens            *int     `json:"input_tokens,omitempty"`
 	OutputTokens       *int     `json:"output_tokens,omitempty"`
 	CacheReadTokens    *int     `json:"cache_read_tokens,omitempty"`

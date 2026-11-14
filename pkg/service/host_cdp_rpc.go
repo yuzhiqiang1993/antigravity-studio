@@ -942,7 +942,7 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 			if l2aMetrics.Context != nil && l2aMetrics.Context.StepsCount == 0 && dbOK {
 				l2aMetrics.Context.StepsCount = maxInt(dbDetail.StepCount, len(dbDetail.Rows))
 			}
-			applySessionPerfFallback(l2aMetrics.Performance, l1Agg)
+			applySessionPerfFallback(l2aMetrics.Performance, l1Agg, false)
 			if l1Metrics != nil && l1Metrics.Performance != nil && l1Metrics.Performance.Status != "" &&
 				l1Metrics.Performance.Status != "ok" && l1Metrics.Performance.Timestamp > dbDetail.UpdatedAtMs &&
 				l2aMetrics.Performance != nil && (l2aMetrics.Performance.Status == "" || l2aMetrics.Performance.Status == "ok") {
@@ -959,7 +959,7 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 	// 3. 查询 L2b（宿主物理库 conversations/<id>.db）。
 	if dbOK {
 		if dbMetrics := s.buildHUDMetricsFromSessionDB(convID, dbDetail, style, domLimit); dbMetrics != nil {
-			applySessionPerfFallback(dbMetrics.Performance, l1Agg)
+			applySessionPerfFallback(dbMetrics.Performance, l1Agg, true)
 			return dbMetrics, l1Agg
 		}
 	}
@@ -1252,9 +1252,41 @@ func (s *StudioService) applyInFlightHUDMetrics(
 		perf.FirstTokenMs = nil
 		perf.FirstTokenFallbackUsed = false
 	}
+	var startedAtMs, completedAtMs int64
+	var timingOK bool
+	if s != nil && s.proxyServer != nil && sess.RequestID != "" {
+		if reg := s.proxyServer.GetInFlightRegistry(); reg != nil {
+			startedAtMs, completedAtMs, timingOK = reg.GetSessionTimingMillis(sess.RequestID)
+		}
+	}
 	if !isCompletedRetiring {
-		perf.DurationMs = nil
+		if !timingOK || startedAtMs <= 0 {
+			if nowMs > 0 {
+				if sess.ElapsedSeconds > 0 {
+					startedAtMs = nowMs - int64(sess.ElapsedSeconds)*1000
+				} else {
+					startedAtMs = nowMs
+				}
+			}
+		}
+		elapsedMs := int64(0)
+		if startedAtMs > 0 && nowMs > startedAtMs {
+			elapsedMs = nowMs - startedAtMs
+		}
+		perf.StartedAtMs = startedAtMs
+		perf.DurationMs = &elapsedMs
 		perf.DurationFallbackUsed = false
+	} else {
+		perf.StartedAtMs = 0
+		if timingOK && startedAtMs > 0 && completedAtMs >= startedAtMs {
+			if completedDurMs := completedAtMs - startedAtMs; completedDurMs > 0 {
+				perf.DurationMs = &completedDurMs
+				perf.DurationFallbackUsed = false
+			} else {
+				perf.DurationMs = nil
+				perf.DurationFallbackUsed = false
+			}
+		}
 	}
 	if sess.TokensPerSecond > 0 {
 		tps := math.Round(sess.TokensPerSecond*10) / 10
@@ -1264,7 +1296,14 @@ func (s *StudioService) applyInFlightHUDMetrics(
 		perf.TokensPerSecond = nil
 		perf.TpsFallbackUsed = false
 	}
-	applySessionPerfFallback(&perf, effectiveAgg)
+	if !isCompletedRetiring {
+		applySessionPerfFallback(&perf, effectiveAgg, false)
+	} else {
+		applySessionPerfFallback(&perf, sessionAgg, true)
+		if perf.FirstTokenMs == nil || perf.DurationMs == nil || perf.TokensPerSecond == nil {
+			applySessionPerfFallback(&perf, effectiveAgg, false)
+		}
+	}
 	if sess.TokenCount > 0 {
 		perf.OutputTokens = positiveInt64Ptr(sess.TokenCount)
 	}
@@ -1400,7 +1439,7 @@ func formatHUDRoutingStrategyLabel(strategy string, isOfficial bool, providerNam
 	case "MODEL_DISPATCH":
 		return "模型优先"
 	case "DIRECT_BYPASS":
-		return "未经网关"
+		return ""
 	}
 	if !isOfficial && (strings.TrimSpace(providerName) != "" || key == "BYOK") {
 		return "BYOK"
@@ -1513,16 +1552,16 @@ func buildComposerHUDRoutingFromSession(sess *model.ActiveSessionNodeState, quot
 	}
 }
 
-func buildDirectBypassHUDRouting(modelID string) *model.ComposerHUDRoutingMetrics {
+func buildPassiveModelHUDRouting(modelID string) *model.ComposerHUDRoutingMetrics {
 	m := strings.TrimSpace(modelID)
+	if m == "" {
+		return nil
+	}
 	return &model.ComposerHUDRoutingMetrics{
-		Strategy:         "DIRECT_BYPASS",
-		StrategyLabel:    "未经网关",
 		IsOfficial:       true,
 		RequestedModelID: m,
 		RuntimeModelID:   m,
 		DisplayModel:     compactHUDModelLabel(m, m, "", "", "", m),
-		DecisionReason:   "该会话最新轮次未经过 Studio 代理网关，无法观测上游调度与账号配额",
 	}
 }
 
@@ -1872,7 +1911,7 @@ func (s *StudioService) queryHUDGatewaySession(
 		SourceKind:         "gateway",
 		SourceLabel:        "网关实时",
 	}
-	applySessionPerfFallback(perf, agg)
+	applySessionPerfFallback(perf, agg, true)
 
 	var cb *model.ContextBreakdown
 	if anchor.extraJSON != "" {
@@ -1997,6 +2036,11 @@ func (s *StudioService) queryHUDCascadeRPCSnapshot(
 			SourceKind:         "rpc",
 			SourceLabel:        "宿主 RPC",
 		}
+		applySessionPerfFallback(perf, hudSessionAggregates{
+			AvgFirstTokenMs: snap.AvgFirstTokenMs,
+			AvgDurationMs:   snap.AvgDurationMs,
+			AvgTPS:          snap.AvgTPS,
+		}, true)
 	}
 
 	return &model.ComposerHUDMetrics{
@@ -2005,7 +2049,7 @@ func (s *StudioService) queryHUDCascadeRPCSnapshot(
 		SourceLabel:    "宿主 RPC",
 		Context:        ctxMetrics,
 		Performance:    perf,
-		Routing:        buildDirectBypassHUDRouting(snap.LatestModelID),
+		Routing:        buildPassiveModelHUDRouting(snap.LatestModelID),
 		OptimizeStyle:  style,
 	}
 }
@@ -2119,7 +2163,7 @@ func (s *StudioService) buildHUDMetricsFromSessionDB(
 		SourceLabel:    "物理库",
 		Context:        ctxMetrics,
 		Performance:    perf,
-		Routing:        buildDirectBypassHUDRouting(modelID),
+		Routing:        buildPassiveModelHUDRouting(modelID),
 		OptimizeStyle:  style,
 	}
 }
@@ -2170,7 +2214,7 @@ func (s *StudioService) buildHUDMetricsFromTranscript(
 		SourceKind:     "transcript",
 		SourceLabel:    "本地估算",
 		Context:        ctxMetrics,
-		Routing:        buildDirectBypassHUDRouting(breakdown.ModelID),
+		Routing:        buildPassiveModelHUDRouting(breakdown.ModelID),
 		OptimizeStyle:  style,
 	}
 }
@@ -2257,16 +2301,24 @@ type hudSessionAggregates struct {
 	AvgTPS          *float64
 }
 
-func applySessionPerfFallback(perf *model.ComposerHUDPerfMetrics, agg hudSessionAggregates) {
+func applySessionPerfFallback(perf *model.ComposerHUDPerfMetrics, agg hudSessionAggregates, preferSessionAvg bool) {
 	if perf == nil {
 		return
 	}
-	if (perf.FirstTokenMs == nil || *perf.FirstTokenMs <= 0) && agg.AvgFirstTokenMs != nil && *agg.AvgFirstTokenMs > 0 {
+	if perf.Status == "streaming" {
+		if (perf.TokensPerSecond == nil || *perf.TokensPerSecond <= 0) && agg.AvgTPS != nil && *agg.AvgTPS > 0 {
+			v := *agg.AvgTPS
+			perf.TokensPerSecond = &v
+			perf.TpsFallbackUsed = true
+		}
+		return
+	}
+	if (preferSessionAvg || perf.FirstTokenMs == nil || *perf.FirstTokenMs <= 0) && agg.AvgFirstTokenMs != nil && *agg.AvgFirstTokenMs > 0 {
 		v := *agg.AvgFirstTokenMs
 		perf.FirstTokenMs = &v
 		perf.FirstTokenFallbackUsed = true
 	}
-	if (perf.DurationMs == nil || *perf.DurationMs <= 0) && agg.AvgDurationMs != nil && *agg.AvgDurationMs > 0 {
+	if (preferSessionAvg || perf.DurationMs == nil || *perf.DurationMs <= 0) && agg.AvgDurationMs != nil && *agg.AvgDurationMs > 0 {
 		v := *agg.AvgDurationMs
 		perf.DurationMs = &v
 		perf.DurationFallbackUsed = true

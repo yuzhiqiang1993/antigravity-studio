@@ -62,6 +62,9 @@
     pollTimer: null,
     statusTimer: null,
     retryBridgeTimer: null,
+    liveDurationTimer: null,
+    liveTimerAnchor: null,
+    liveLatencyBase: null,
     rafId: 0,
     rafFallback: false,
     pendingRenderData: null,
@@ -307,6 +310,7 @@
     ".agy-studio-hud-top-trigger{ position: relative; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 7px; padding: 2px 6px; margin: -2px -6px; border-radius: 7px; cursor: default; outline: none; transition: background-color 0.14s ease; min-width: 0; max-width: 100%; }",
     ".agy-studio-hud-top-trigger:hover, .agy-studio-hud-top-trigger:focus-visible{ background: var(--hud-bg-hover); }",
     ".agy-studio-hud-src-chip{ display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; color: var(--hud-muted); white-space: nowrap; flex-shrink: 0; }",
+    ".agy-studio-hud-src-chip.is-hidden{ display: none; }",
     ".agy-studio-hud-src-chip.is-live{ color: var(--hud-accent); }",
     ".agy-studio-hud-src-chip.is-warn{ color: var(--hud-warn); }",
     ".agy-studio-hud-src-chip.is-danger{ color: var(--hud-danger); }",
@@ -315,13 +319,13 @@
     ".agy-studio-hud-src-chip.is-live .agy-studio-hud-live-dot{ background: var(--hud-accent); box-shadow: 0 0 0 3px rgba(99,102,241,0.2); animation: agyStudioPulse 1.4s ease-in-out infinite; }",
     ".agy-studio-hud-src-chip.is-warn .agy-studio-hud-live-dot{ background: var(--hud-warn); }",
     ".agy-studio-hud-src-chip.is-danger .agy-studio-hud-live-dot{ background: var(--hud-danger); }",
-    ".agy-studio-hud-strategy-tag{ display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 5px; font-size: 10px; font-weight: 600; line-height: 1.35; background: var(--hud-accent-soft); border: 1px solid var(--hud-accent-border); color: var(--hud-accent); white-space: nowrap; flex-shrink: 0; }",
-    ".agy-studio-hud-strategy-tag.is-relay{ background: var(--hud-warn-soft); border-color: var(--hud-warn-border); color: var(--hud-warn); }",
+    ".agy-studio-hud-strategy-tag{ display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 5px; font-size: 10px; font-weight: 500; line-height: 1.35; background: var(--hud-chip-bg); border: 1px solid var(--hud-hair); color: var(--hud-muted); white-space: nowrap; flex-shrink: 0; }",
+    ".agy-studio-hud-strategy-tag.is-relay{ background: var(--hud-chip-bg); border-color: var(--hud-border); color: var(--hud-fg); opacity: 0.72; }",
     ".agy-studio-hud-strategy-tag.is-muted{ background: var(--hud-chip-bg); border-color: transparent; color: var(--hud-muted); }",
     ".agy-studio-hud-strategy-tag.is-hidden{ display: none; }",
     ".agy-studio-hud-account-pill{ display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 500; color: var(--hud-fg); min-width: 0; max-width: 240px; }",
     ".agy-studio-hud-account-pill.is-hidden{ display: none; }",
-    ".agy-studio-hud-relay-mark{ font-size: 10px; font-weight: 600; color: var(--hud-warn); opacity: 0.88; flex-shrink: 0; line-height: 1; }",
+    ".agy-studio-hud-relay-mark{ font-size: 10px; font-weight: 500; color: var(--hud-muted); opacity: 0.78; flex-shrink: 0; line-height: 1; }",
     ".agy-studio-hud-relay-mark.is-hidden{ display: none; }",
     ".agy-studio-hud-account-name{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }",
     ".agy-studio-hud-account-name.is-hidden{ display: none; }",
@@ -372,8 +376,8 @@
     ".agy-studio-hud-hop-box.is-hidden{ display: none; }",
     ".agy-studio-hud-hop-chain{ display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; font-size: 11px; font-weight: 600; min-width: 0; }",
     ".agy-studio-hud-hop-node{ color: var(--hud-fg); font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
-    ".agy-studio-hud-hop-node:first-child{ padding: 1px 6px; border-radius: 5px; font-size: 10px; background: var(--hud-accent-soft); border: 1px solid var(--hud-accent-border); color: var(--hud-accent); flex-shrink: 0; }",
-    ".agy-studio-hud-hop-node.is-relay{ background: var(--hud-warn-soft); border-color: var(--hud-warn-border); color: var(--hud-warn); }",
+    ".agy-studio-hud-hop-node:first-child{ padding: 1px 6px; border-radius: 5px; font-size: 10px; font-weight: 500; background: var(--hud-chip-bg); border: 1px solid var(--hud-hair); color: var(--hud-muted); flex-shrink: 0; }",
+    ".agy-studio-hud-hop-node.is-relay{ background: var(--hud-chip-bg); border-color: var(--hud-border); color: var(--hud-fg); opacity: 0.72; }",
     ".agy-studio-hud-hop-node.is-mono{ font-family: var(--hud-mono); font-size: 10px; color: var(--hud-muted); font-weight: 500; }",
     ".agy-studio-hud-hop-node.is-hidden{ display: none; }",
     ".agy-studio-hud-hop-reason{ font-size: 10.5px; color: var(--hud-muted); line-height: 1.42; word-break: break-word; }",
@@ -395,6 +399,7 @@
     ".agy-studio-hud-pop-head > span:first-child{ white-space: nowrap; flex-shrink: 0; }",
     ".agy-studio-hud-pop-badges{ display: inline-flex; align-items: center; gap: 5px; min-width: 0; }",
     ".agy-studio-hud-pop-badge{ font-size: 10px; font-weight: 500; color: var(--hud-muted); max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+    ".agy-studio-hud-pop-badge.is-hidden{ display: none; }",
     ".agy-studio-hud-pop-src{ font-size: 9.5px; font-weight: 600; padding: 1.5px 7px; border-radius: 9999px; background: var(--hud-grid-bg); border: 1px solid var(--hud-hair); color: var(--hud-fg); white-space: nowrap; flex-shrink: 0; }",
     ".agy-studio-hud-pop-src.is-live, .agy-studio-hud-pop-badge.is-live{ color: var(--hud-accent); }",
     ".agy-studio-hud-pop-src.is-warn, .agy-studio-hud-v.is-warn, .agy-studio-hud-pop-badge.is-warn{ color: var(--hud-warn); }",
@@ -602,6 +607,34 @@
       return (v / 1000).toFixed(2) + "s";
     }
     return Math.round(v) + "ms";
+  }
+
+  function formatLiveDurationCompact(ms) {
+    var v = Math.max(0, numVal(ms, 0));
+    if (v >= 60000) {
+      var mins = Math.floor(v / 60000);
+      var secs = Math.floor((v % 60000) / 1000);
+      return mins + "m" + (secs < 10 ? "0" : "") + secs + "s";
+    }
+    return (v / 1000).toFixed(2) + "s";
+  }
+
+  function formatLiveDurationPopover(ms) {
+    var v = Math.max(0, numVal(ms, 0));
+    if (v >= 60000) {
+      var mins = Math.floor(v / 60000);
+      var secs = Math.floor((v % 60000) / 1000);
+      return mins + "m " + secs + "s";
+    }
+    return (v / 1000).toFixed(2) + " s";
+  }
+
+  function formatFoldLatencySummary(ttftValid, ttftText, durValid, durText, tpsValid, tpsText) {
+    var parts = [];
+    if (ttftValid) parts.push(ttftText);
+    if (durValid) parts.push(durText);
+    if (tpsValid) parts.push(tpsText);
+    return parts.length > 0 ? parts.join(" · ") : "-";
   }
 
   function setTextIfChanged(node, text) {
@@ -1565,7 +1598,84 @@
     }, durationMs || 2600);
   }
 
+  function stopLiveDurationTimer() {
+    if (state.liveDurationTimer) {
+      clearInterval(state.liveDurationTimer);
+      state.liveDurationTimer = null;
+    }
+  }
+
+  function syncLiveDurationAnchor(perfData, reportedDurMs) {
+    var convKey = state.lastConversationId || (state.metrics && pick(state.metrics, "conversation_id", "conversationId")) || "_active";
+    var serverStarted = perfData ? numVal(pick(perfData, "started_at_ms", "startedAtMs"), 0) : 0;
+    var sessionKey = String(convKey) + "|" + (serverStarted > 0 ? String(Math.round(serverStarted)) : "streaming");
+    var now = Date.now();
+    var reported = Math.max(0, numVal(reportedDurMs, 0));
+    var cur = state.liveTimerAnchor;
+    if (cur && cur.key === sessionKey) {
+      var curElapsed = Math.max(0, now - cur.startedAtClientMs);
+      if (reported > curElapsed + 300) {
+        cur.startedAtClientMs = now - reported;
+      }
+      if (reported > cur.maxElapsedMs) {
+        cur.maxElapsedMs = reported;
+      }
+      return;
+    }
+    state.liveTimerAnchor = {
+      key: sessionKey,
+      startedAtClientMs: now - reported,
+      maxElapsedMs: reported
+    };
+  }
+
+  function readCurrentLiveDurationMs() {
+    var cur = state.liveTimerAnchor;
+    if (!cur) {
+      return 0;
+    }
+    var elapsed = Math.max(cur.maxElapsedMs || 0, Math.max(0, Date.now() - cur.startedAtClientMs));
+    cur.maxElapsedMs = elapsed;
+    return elapsed;
+  }
+
+  function renderLiveDurationTick() {
+    if (state.unmounted || !state.els || !state.metrics) {
+      stopLiveDurationTimer();
+      return;
+    }
+    var perfData = pick(state.metrics, "performance", "metrics");
+    if (!perfData || pick(perfData, "status") !== "streaming") {
+      stopLiveDurationTimer();
+      return;
+    }
+    if (typeof document !== "undefined" && document.hidden) {
+      return;
+    }
+    var e = state.els;
+    var liveMs = readCurrentLiveDurationMs();
+    var durText = formatLiveDurationCompact(liveMs);
+    var popDurText = formatLiveDurationPopover(liveMs);
+    setKVItem(e.durKV, durText, "已耗时 " + popDurText, false);
+    setClassFlag(e.durKV.val, "is-live", true);
+    setTextIfChanged(e.durRow, popDurText);
+    var base = state.liveLatencyBase;
+    if (base) {
+      setTextIfChanged(e.foldSumLatency, formatFoldLatencySummary(base.hasTtft, base.ttftText, true, durText, base.hasTps, base.tpsText));
+    }
+  }
+
+  function ensureLiveDurationTimer() {
+    if (state.liveDurationTimer || state.unmounted) {
+      return;
+    }
+    state.liveDurationTimer = setInterval(renderLiveDurationTick, 50);
+  }
+
   function resetHUDToEmpty(convId) {
+    stopLiveDurationTimer();
+    state.liveTimerAnchor = null;
+    state.liveLatencyBase = null;
     state.lastAppliedAt = 0;
     state.pendingRenderData = null;
     if (state.rafId) {
@@ -1647,18 +1757,20 @@
     if (!opts.hasPerf) {
       if (!opts.hasCtx || opts.rootSrcKind === "empty") {
         var emptyLabel = srcLabel || "新会话";
-        return { topText: emptyLabel, popBadge: emptyLabel, title: "", routeFallback: emptyLabel };
+        return { showChip: true, topText: emptyLabel, popBadge: emptyLabel, title: "", routeFallback: emptyLabel };
       }
       return {
-        topText: "已就绪",
-        popBadge: srcLabel || "已就绪",
-        title: srcLabel ? ("已就绪 · 来源 " + srcLabel) : "已就绪",
-        routeFallback: srcLabel || "已就绪"
+        showChip: false,
+        topText: "",
+        popBadge: srcLabel,
+        title: "",
+        routeFallback: srcLabel
       };
     }
     if (status === "streaming") {
       var liveLabel = opts.actionLabel || (srcLabel && !SOURCE_ORIGIN_LABELS[srcLabel] ? srcLabel : "生成回复");
       return {
+        showChip: true,
         topText: liveLabel,
         popBadge: liveLabel,
         title: opts.errHint || (opts.actionTarget ? liveLabel + " · " + opts.actionTarget : liveLabel + "（进行中）"),
@@ -1668,6 +1780,7 @@
     if (TOP_ALERT_LABELS[status]) {
       var alertLabel = TOP_ALERT_LABELS[status];
       return {
+        showChip: true,
         topText: alertLabel,
         popBadge: alertLabel,
         title: opts.errHint || alertLabel,
@@ -1675,11 +1788,24 @@
       };
     }
     return {
-      topText: "已就绪",
-      popBadge: srcLabel || "已就绪",
-      title: opts.errHint || (srcLabel ? ("已就绪 · 来源 " + srcLabel) : "已就绪"),
-      routeFallback: srcLabel || "已就绪"
+      showChip: false,
+      topText: "",
+      popBadge: srcLabel,
+      title: opts.errHint || "",
+      routeFallback: srcLabel
     };
+  }
+
+  function applyTopStatusDisplay(e, disp, alertStatus, popTitle) {
+    setClassFlag(e.topSourceChip, "is-hidden", !disp.showChip);
+    setTextIfChanged(e.topSourceText, disp.topText);
+    e.topSourceChip.title = disp.title;
+    applyAlertStyle(e.topSourceChip, disp.showChip ? alertStatus : "");
+    applyAlertStyle(e.foldBtn, alertStatus);
+    setTextIfChanged(e.perfScopeBadge, disp.popBadge);
+    setClassFlag(e.perfScopeBadge, "is-hidden", !disp.popBadge);
+    e.perfScopeBadge.title = popTitle || "";
+    applyAlertStyle(e.perfScopeBadge, alertStatus);
   }
 
   function renderMetrics(data) {
@@ -1811,9 +1937,10 @@
 
   function renderRoutingTelemetry(e, data, perfData, ctxData, rootSrcKind, rootSrcLabel, quotaBadge) {
     var routing = data ? pick(data, "routing") : null;
+    var ctxModelFallback = ctxData ? String(pick(ctxData, "model_id", "modelId", "model") || "").trim() : "";
     var hasRouteData = Boolean(
       rootSrcKind !== "empty" &&
-      (routing && typeof routing === "object" || (perfData && typeof perfData === "object"))
+      ((routing && typeof routing === "object") || (perfData && typeof perfData === "object") || ctxModelFallback !== "")
     );
     if (!hasRouteData) {
       setTextIfChanged(e.strategyTag, "");
@@ -1837,8 +1964,9 @@
       return;
     }
 
-    var stratLabel = routing ? String(pick(routing, "strategy_label", "strategyLabel") || "").trim() : "";
+    var rawStratLabel = routing ? String(pick(routing, "strategy_label", "strategyLabel") || "").trim() : "";
     var stratKey = routing ? String(pick(routing, "strategy") || "").trim().toUpperCase() : "";
+    var stratLabel = (stratKey === "DIRECT_BYPASS" || rawStratLabel === "未经网关") ? "" : rawStratLabel;
     var isRelayed = Boolean(routing && pick(routing, "is_relayed", "isRelayed"));
     var retryCount = routing ? numVal(pick(routing, "retry_count", "retryCount"), 0) : 0;
     var accEmail = routing ? String(pick(routing, "account_email", "accountEmail") || "").trim() : "";
@@ -1852,11 +1980,12 @@
     if (!displayModel) {
       displayModel = stripModelPrefixFE(
         (perfData && pick(perfData, "model_id", "modelId")) ||
-        (ctxData && pick(ctxData, "model_id", "modelId")) ||
+        ctxModelFallback ||
         ""
       );
     }
-    var decisionReason = routing ? String(pick(routing, "decision_reason", "decisionReason") || "").trim() : "";
+    var rawDecisionReason = routing ? String(pick(routing, "decision_reason", "decisionReason") || "").trim() : "";
+    var decisionReason = rawDecisionReason.indexOf("未经过 Studio 代理网关") >= 0 ? "" : rawDecisionReason;
     var routingQuota = routing ? String(pick(routing, "quota_badge", "quotaBadge") || "").trim() : "";
     var quotaText = routingQuota || quotaBadge || "";
     var carrierText = accEmail || provider || hostEmail || "";
@@ -1866,7 +1995,7 @@
     e.strategyTag.classList.remove("is-relay", "is-muted");
     if (isRelayed || retryCount > 0) {
       e.strategyTag.classList.add("is-relay");
-    } else if (stratKey === "DIRECT_BYPASS" || stratLabel === "官方直连" || stratLabel === "未经网关") {
+    } else if (stratLabel === "官方直连") {
       e.strategyTag.classList.add("is-muted");
     }
     e.strategyTag.title = decisionReason || stratLabel;
@@ -1927,6 +2056,9 @@
     // 2. 渲染顶部外槽顶眉（全链路调度身份链 + 纯数字遥测轨）与折叠摘要
     var hasPerf = Boolean(perfData && typeof perfData === "object" && rootSrcKind !== "empty");
     if (!hasPerf) {
+      stopLiveDurationTimer();
+      state.liveTimerAnchor = null;
+      state.liveLatencyBase = null;
       setClassFlag(e.hud, "is-streaming", false);
       setClassFlag(e.hud, "is-empty", !hasCtx);
       setClassFlag(e.top, "is-streaming", false);
@@ -1937,13 +2069,7 @@
         rootSrcKind: rootSrcKind,
         srcLabel: rootSrcLabel
       });
-      setTextIfChanged(e.topSourceText, emptyStatus.topText);
-      applyAlertStyle(e.topSourceChip, "");
-      applyAlertStyle(e.foldBtn, "");
-      e.topSourceChip.title = emptyStatus.title;
-      setTextIfChanged(e.perfScopeBadge, emptyStatus.popBadge);
-      applyAlertStyle(e.perfScopeBadge, "");
-      e.perfScopeBadge.title = "";
+      applyTopStatusDisplay(e, emptyStatus, "", "");
       renderRoutingTelemetry(e, data, null, ctxData, rootSrcKind, emptyStatus.routeFallback, "");
 
       setKVItem(e.inKV, "-", "", true);
@@ -1952,6 +2078,7 @@
       setKVItem(e.cacheKV, "-", "", true);
       setKVItem(e.ttftKV, "-", "", true);
       setKVItem(e.durKV, "-", "", true);
+      setClassFlag(e.durKV.val, "is-live", false);
       setKVItem(e.tpsKV, "-", "", true);
       setClassFlag(e.tpsKV.val, "is-live", false);
       setKVItem(e.usageKV, "-", "", true);
@@ -2007,6 +2134,10 @@
     var durNum = numVal(dur, 0);
 
     var isStreaming = perfStatus === "streaming";
+    if (isStreaming && ttftFallback) {
+      ttftValid = false;
+      ttftFallback = false;
+    }
     setClassFlag(e.hud, "is-streaming", isStreaming);
     setClassFlag(e.hud, "is-empty", false);
     setClassFlag(e.top, "is-streaming", isStreaming);
@@ -2022,13 +2153,12 @@
       actionTarget: perfActionTarget,
       errHint: errHint
     });
-    setTextIfChanged(e.topSourceText, liveStatus.topText);
-    e.topSourceChip.title = liveStatus.title;
-    applyAlertStyle(e.topSourceChip, perfStatus);
-    applyAlertStyle(e.foldBtn, perfStatus);
-    setTextIfChanged(e.perfScopeBadge, liveStatus.popBadge);
-    e.perfScopeBadge.title = errHint || (isStreaming && perfActionTarget ? liveStatus.topText + " · " + perfActionTarget : "");
-    applyAlertStyle(e.perfScopeBadge, perfStatus);
+    applyTopStatusDisplay(
+      e,
+      liveStatus,
+      perfStatus,
+      errHint || (isStreaming && perfActionTarget ? liveStatus.topText + " · " + perfActionTarget : "")
+    );
 
     var promptTotal = inTok + cacheRead + cacheWrite;
     var inTitle = promptTotal > 0 ? ("直算 " + formatTokens(inTok) + " · 缓读 " + formatTokens(cacheRead) + " · 缓写 " + formatTokens(cacheWrite)) : "";
@@ -2063,12 +2193,38 @@
     }
 
     var ttftText = ttftValid ? (ttftFallback ? "~" : "") + formatCompactLatency(ttftNum) : "-";
-    var durText = durValid ? (durFallback ? "~" : "") + formatCompactLatency(durNum) : "-";
     var tpsText = tpsValid ? (tpsFallback ? "~" : "") + (tpsNum >= 100 ? Math.round(tpsNum) : tpsNum.toFixed(1)) + " t/s" : "-";
-    setKVItem(e.ttftKV, ttftText, ttftValid ? ((ttftFallback ? "当前步暂无数据，显示会话平均首字延迟 " : "首字延迟 ") + formatDurationMs(ttftNum)) : "", !ttftValid);
-    setKVItem(e.durKV, durText, durValid ? ((durFallback ? "当前步暂无数据，显示会话平均耗时 " : "总耗时 ") + formatDurationMs(durNum)) : "", !durValid);
+    setKVItem(e.ttftKV, ttftText, ttftValid ? ((ttftFallback ? "当前会话平均首字延迟 " : "首字延迟 ") + formatDurationMs(ttftNum)) : "", !ttftValid);
     setKVItem(e.tpsKV, tpsText, tpsValid ? ((tpsFallback ? "当前步暂无数据，显示会话平均速率 " : "输出速率 ") + tpsNum.toFixed(1) + " tok/s") : "", !tpsValid);
     setClassFlag(e.tpsKV.val, "is-live", isStreaming && tpsValid && !tpsFallback);
+
+    var durText = "-";
+    var durRowText = "-";
+    if (isStreaming) {
+      syncLiveDurationAnchor(perfData, Math.max(0, durNum));
+      var liveDurMs = readCurrentLiveDurationMs();
+      durValid = true;
+      durFallback = false;
+      durText = formatLiveDurationCompact(liveDurMs);
+      durRowText = formatLiveDurationPopover(liveDurMs);
+      setKVItem(e.durKV, durText, "已耗时 " + durRowText, false);
+      setClassFlag(e.durKV.val, "is-live", true);
+      state.liveLatencyBase = {
+        hasTtft: ttftValid,
+        ttftText: ttftText,
+        hasTps: tpsValid,
+        tpsText: tpsText
+      };
+      ensureLiveDurationTimer();
+    } else {
+      stopLiveDurationTimer();
+      state.liveTimerAnchor = null;
+      state.liveLatencyBase = null;
+      durText = durValid ? (durFallback ? "~" : "") + formatCompactLatency(durNum) : "-";
+      durRowText = durValid ? formatDurationMs(durNum) + (durFallback ? " (会话均值)" : "") : "-";
+      setKVItem(e.durKV, durText, durValid ? ((durFallback ? "当前会话平均耗时 " : "总耗时 ") + formatDurationMs(durNum)) : "", !durValid);
+      setClassFlag(e.durKV.val, "is-live", false);
+    }
 
     var displayUsage = sessTokens > 0 ? sessTokens : (promptTotal + outTok);
     var usageTip = sessTokens > 0 ? ("本会话累计消耗 " + formatTokens(sessTokens) + " Tokens") : (displayUsage > 0 ? "本轮实时 Tokens" : "");
@@ -2086,18 +2242,14 @@
 
     setTextIfChanged(e.foldSumIO, (promptTotal > 0 ? formatTokens(promptTotal) : "-") + " / " + (outTok > 0 ? formatTokens(outTok) : "-"));
     setTextIfChanged(e.foldSumCache, cacheSumText);
-    var latParts = [];
-    if (ttftValid) latParts.push(ttftText);
-    if (durValid) latParts.push(durText);
-    if (tpsValid) latParts.push(tpsText);
-    setTextIfChanged(e.foldSumLatency, latParts.length > 0 ? latParts.join(" · ") : "-");
+    setTextIfChanged(e.foldSumLatency, formatFoldLatencySummary(ttftValid, ttftText, durValid, durText, tpsValid, tpsText));
     var ucParts = [];
     if (usageDisplay !== "-") ucParts.push(usageDisplay);
     if (costDisplay !== "-") ucParts.push(costDisplay);
     setTextIfChanged(e.foldSumUsage, ucParts.length > 0 ? ucParts.join(" · ") : "-");
 
     setTextIfChanged(e.ttftRow, ttftValid ? formatDurationMs(ttftNum) + (ttftFallback ? " (会话均值)" : "") : "-");
-    setTextIfChanged(e.durRow, durValid ? formatDurationMs(durNum) + (durFallback ? " (会话均值)" : "") : "-");
+    setTextIfChanged(e.durRow, durRowText);
     setTextIfChanged(e.tpsRow, tpsValid ? tpsNum.toFixed(1) + " tok/s" + (tpsFallback ? " (会话均值)" : "") : "-");
 
     if (cacheRead > 0 || cacheWrite > 0) {
@@ -2922,6 +3074,9 @@
       clearTimeout(state.retryBridgeTimer);
       state.retryBridgeTimer = null;
     }
+    stopLiveDurationTimer();
+    state.liveTimerAnchor = null;
+    state.liveLatencyBase = null;
     if (state.rafId) {
       if (!state.rafFallback && typeof window.cancelAnimationFrame === "function") {
         window.cancelAnimationFrame(state.rafId);
