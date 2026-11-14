@@ -771,8 +771,9 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(hud.classList.contains('is-streaming'), false);
   assert.equal(topHud.classList.contains('is-streaming'), false);
   assert.equal(env.marquee(), null);
-  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.classList.contains('is-hidden'), true);
-  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '');
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.classList.contains('is-hidden'), false);
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.classList.contains('is-idle'), true);
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '空闲中');
   assert.doesNotMatch(topHud.textContent, /已就绪|未经网关/);
   assert.equal(topHud.querySelector('.agy-studio-hud-pop-badge')?.textContent, '网关实时');
   assert.equal(hud.querySelector('.agy-studio-hud-pct')?.textContent, '68%');
@@ -950,9 +951,10 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
   await Promise.resolve();
   env.flushRAF();
 
-  // Must keep pushed gateway & routing telemetry without showing idle "已就绪" chip
-  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.classList.contains('is-hidden'), true);
-  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '');
+  // Must keep pushed gateway & routing telemetry with idle "空闲中" chip
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.classList.contains('is-hidden'), false);
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.classList.contains('is-idle'), true);
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '空闲中');
   assert.equal(topHud.querySelector('.agy-studio-hud-pop-badge')?.textContent, '网关实时');
   const strategyTag = topHud.querySelector('.agy-studio-hud-strategy-tag');
   assert.equal(strategyTag?.textContent, '故障转移');
@@ -977,7 +979,7 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
   foldBtn.click();
   assert.match(foldBtn.textContent, /故障转移 · backup@example\.com · gemini-3-pro-preview-05/);
 
-  // Inactive RPC & local transcript snapshots hide "已就绪" & "未经网关", leaving single clean base display (model pill)
+  // Inactive RPC & local transcript snapshots show "空闲中" chip while preserving data source in popover badge and hiding "未经网关"
   env.window.__studioOnMetricsUpdate({
     conversation_id: '11111111-1111-4111-8111-111111111111',
     source_kind: 'rpc',
@@ -993,7 +995,9 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
     },
   });
   env.flushRAF();
-  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.classList.contains('is-hidden'), true);
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.classList.contains('is-hidden'), false);
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.classList.contains('is-idle'), true);
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '空闲中');
   assert.equal(topHud.querySelector('.agy-studio-hud-strategy-tag')?.classList.contains('is-hidden'), true);
   assert.equal(topHud.querySelector('.agy-studio-hud-model-chip')?.classList.contains('is-hidden'), false);
   assert.equal(topHud.querySelector('.agy-studio-hud-model-chip')?.textContent, 'gemini-4-hydrogen');
@@ -1009,7 +1013,8 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
     performance: null,
   });
   env.flushRAF();
-  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.classList.contains('is-hidden'), true);
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.classList.contains('is-hidden'), false);
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '空闲中');
   assert.equal(topHud.querySelector('.agy-studio-hud-model-chip')?.textContent, 'gemini-4-hydrogen');
   assert.doesNotMatch(topHud.textContent, /已就绪|未经网关/);
   assert.equal(topHud.querySelector('.agy-studio-hud-pop-badge')?.textContent, '本地估算');

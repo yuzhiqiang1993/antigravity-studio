@@ -311,11 +311,12 @@
     ".agy-studio-hud-top-trigger:hover, .agy-studio-hud-top-trigger:focus-visible{ background: var(--hud-bg-hover); }",
     ".agy-studio-hud-src-chip{ display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; color: var(--hud-muted); white-space: nowrap; flex-shrink: 0; }",
     ".agy-studio-hud-src-chip.is-hidden{ display: none; }",
+    ".agy-studio-hud-src-chip.is-idle{ font-weight: 500; }",
     ".agy-studio-hud-src-chip.is-live{ color: var(--hud-accent); }",
     ".agy-studio-hud-src-chip.is-warn{ color: var(--hud-warn); }",
     ".agy-studio-hud-src-chip.is-danger{ color: var(--hud-danger); }",
     ".agy-studio-hud-live-dot{ display: inline-block; width: 5.5px; height: 5.5px; border-radius: 9999px; background: var(--hud-ok); flex-shrink: 0; transition: background-color 0.2s ease, box-shadow 0.2s ease; }",
-    ".agy-studio-hud-top.is-empty .agy-studio-hud-live-dot{ background: var(--hud-muted); opacity: 0.65; }",
+    ".agy-studio-hud-top.is-empty .agy-studio-hud-live-dot, .agy-studio-hud-src-chip.is-idle .agy-studio-hud-live-dot{ background: var(--hud-muted); opacity: 0.65; }",
     ".agy-studio-hud-src-chip.is-live .agy-studio-hud-live-dot{ background: var(--hud-accent); box-shadow: 0 0 0 3px rgba(99,102,241,0.2); animation: agyStudioPulse 1.4s ease-in-out infinite; }",
     ".agy-studio-hud-src-chip.is-warn .agy-studio-hud-live-dot{ background: var(--hud-warn); }",
     ".agy-studio-hud-src-chip.is-danger .agy-studio-hud-live-dot{ background: var(--hud-danger); }",
@@ -1757,20 +1758,22 @@
     if (!opts.hasPerf) {
       if (!opts.hasCtx || opts.rootSrcKind === "empty") {
         var emptyLabel = srcLabel || "新会话";
-        return { showChip: true, topText: emptyLabel, popBadge: emptyLabel, title: "", routeFallback: emptyLabel };
+        return { showChip: true, idle: false, topText: emptyLabel, popBadge: emptyLabel, title: "", routeFallback: emptyLabel };
       }
       return {
-        showChip: false,
-        topText: "",
-        popBadge: srcLabel,
-        title: "",
-        routeFallback: srcLabel
+        showChip: true,
+        idle: true,
+        topText: "空闲中",
+        popBadge: srcLabel || "空闲中",
+        title: srcLabel ? ("空闲中 · 来源 " + srcLabel) : "空闲中",
+        routeFallback: srcLabel || "空闲中"
       };
     }
     if (status === "streaming") {
       var liveLabel = opts.actionLabel || (srcLabel && !SOURCE_ORIGIN_LABELS[srcLabel] ? srcLabel : "生成回复");
       return {
         showChip: true,
+        idle: false,
         topText: liveLabel,
         popBadge: liveLabel,
         title: opts.errHint || (opts.actionTarget ? liveLabel + " · " + opts.actionTarget : liveLabel + "（进行中）"),
@@ -1781,6 +1784,7 @@
       var alertLabel = TOP_ALERT_LABELS[status];
       return {
         showChip: true,
+        idle: false,
         topText: alertLabel,
         popBadge: alertLabel,
         title: opts.errHint || alertLabel,
@@ -1788,16 +1792,18 @@
       };
     }
     return {
-      showChip: false,
-      topText: "",
-      popBadge: srcLabel,
-      title: opts.errHint || "",
-      routeFallback: srcLabel
+      showChip: true,
+      idle: true,
+      topText: "空闲中",
+      popBadge: srcLabel || "空闲中",
+      title: opts.errHint || (srcLabel ? ("空闲中 · 来源 " + srcLabel) : "空闲中"),
+      routeFallback: srcLabel || "空闲中"
     };
   }
 
   function applyTopStatusDisplay(e, disp, alertStatus, popTitle) {
     setClassFlag(e.topSourceChip, "is-hidden", !disp.showChip);
+    setClassFlag(e.topSourceChip, "is-idle", Boolean(disp.idle));
     setTextIfChanged(e.topSourceText, disp.topText);
     e.topSourceChip.title = disp.title;
     applyAlertStyle(e.topSourceChip, disp.showChip ? alertStatus : "");
