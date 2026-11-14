@@ -976,6 +976,7 @@ func (s *StudioService) buildComposerHUDMetrics(
 	out.Subagents = subagents
 	if out.Performance != nil && inFlightSubTokens > 0 {
 		out.Performance.SessionTotalTokens += inFlightSubTokens
+		out.Performance.SessionOutputTokens += inFlightSubTokens
 	}
 	out.OptimizeModel = optModel
 	out.UpdatedAt = nowMs
@@ -1013,9 +1014,24 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 		}
 	}
 
+	dbSteps := 0
+	if dbOK {
+		if dbDetail.StepCount > 0 {
+			dbSteps = dbDetail.StepCount
+		} else {
+			dbSteps = len(dbDetail.Rows)
+		}
+		if len(dbDetail.Rows) > l1Agg.RequestCount {
+			l1Agg.RequestCount = len(dbDetail.Rows)
+		}
+	}
+
 	if l1Metrics != nil && l1HasUsage && !l1Stale {
-		if l1Metrics.Context != nil && l1Metrics.Context.StepsCount == 0 && dbOK {
-			l1Metrics.Context.StepsCount = maxInt(dbDetail.StepCount, len(dbDetail.Rows))
+		if l1Metrics.Context != nil && dbOK && (dbDetail.StepCount > 0 || l1Metrics.Context.StepsCount == 0) {
+			l1Metrics.Context.StepsCount = dbSteps
+		}
+		if dbOK {
+			applySessionAggregatesToPerf(l1Metrics.Performance, l1Agg, dbSteps)
 		}
 		return l1Metrics, l1Agg
 	}
@@ -1024,19 +1040,34 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 	if !skipSlowRPC {
 		if l2aMetrics := s.queryHUDCascadeRPCSnapshot(ctx, hostType, convID, style, domLimit); l2aMetrics != nil {
 			if l1Metrics != nil && l1HasUsage && isHUDL2aSameLatestTurn(l1Metrics, l2aMetrics) {
-				if l1Metrics.Context != nil && l1Metrics.Context.StepsCount == 0 {
+				var mergedSteps int
+				if dbOK && dbDetail.StepCount > 0 {
+					mergedSteps = dbDetail.StepCount
+				} else {
 					if l2aMetrics.Context != nil && l2aMetrics.Context.StepsCount > 0 {
-						l1Metrics.Context.StepsCount = l2aMetrics.Context.StepsCount
-					} else if dbOK {
-						l1Metrics.Context.StepsCount = maxInt(dbDetail.StepCount, len(dbDetail.Rows))
+						mergedSteps = l2aMetrics.Context.StepsCount
+					}
+					if dbOK && dbSteps > mergedSteps {
+						mergedSteps = dbSteps
 					}
 				}
+				if l1Metrics.Context != nil && mergedSteps > 0 && (l1Metrics.Context.StepsCount == 0 || (dbOK && dbDetail.StepCount > 0)) {
+					l1Metrics.Context.StepsCount = mergedSteps
+				}
+				applySessionAggregatesToPerf(l1Metrics.Performance, l1Agg, mergedSteps)
 				return l1Metrics, l1Agg
 			}
-			if l2aMetrics.Context != nil && l2aMetrics.Context.StepsCount == 0 && dbOK {
-				l2aMetrics.Context.StepsCount = maxInt(dbDetail.StepCount, len(dbDetail.Rows))
+			var l2aSteps int
+			if dbOK {
+				l2aSteps = dbSteps
+			} else if l2aMetrics.Context != nil && l2aMetrics.Context.StepsCount > 0 {
+				l2aSteps = l2aMetrics.Context.StepsCount
+			}
+			if l2aMetrics.Context != nil && l2aSteps > 0 && (l2aMetrics.Context.StepsCount == 0 || (dbOK && dbDetail.StepCount > 0)) {
+				l2aMetrics.Context.StepsCount = l2aSteps
 			}
 			applySessionPerfFallback(l2aMetrics.Performance, l1Agg, false)
+			applySessionAggregatesToPerf(l2aMetrics.Performance, l1Agg, l2aSteps)
 			if l1Metrics != nil && l1Metrics.Performance != nil && l1Metrics.Performance.Status != "" &&
 				l1Metrics.Performance.Status != "ok" && l1Metrics.Performance.Timestamp > dbDetail.UpdatedAtMs &&
 				l2aMetrics.Performance != nil && (l2aMetrics.Performance.Status == "" || l2aMetrics.Performance.Status == "ok") {
@@ -1054,12 +1085,16 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 	if dbOK {
 		if dbMetrics := s.buildHUDMetricsFromSessionDB(convID, dbDetail, style, domLimit); dbMetrics != nil {
 			applySessionPerfFallback(dbMetrics.Performance, l1Agg, false)
+			applySessionAggregatesToPerf(dbMetrics.Performance, l1Agg, dbDetail.StepCount)
 			return dbMetrics, l1Agg
 		}
 	}
 
 	// 若 L1 至少记录了状态（如纯错误/限流轮次），保留该记录。
 	if l1Metrics != nil {
+		if dbOK {
+			applySessionAggregatesToPerf(l1Metrics.Performance, l1Agg, dbDetail.StepCount)
+		}
 		return l1Metrics, l1Agg
 	}
 
@@ -1216,19 +1251,42 @@ func (s *StudioService) applyInFlightHUDMetrics(
 		perf.ModelID = modelID
 	}
 	effectiveAgg := sessionAgg
+	var prevStepsCount int
 	if prevPerf != nil {
-		if effectiveAgg.AvgFirstTokenMs == nil && prevPerf.FirstTokenMs != nil && *prevPerf.FirstTokenMs > 0 {
-			v := *prevPerf.FirstTokenMs
-			effectiveAgg.AvgFirstTokenMs = &v
+		prevStepsCount = prevPerf.SessionStepsCount
+		if effectiveAgg.RequestCount == 0 && prevPerf.SessionRequestCount > 0 {
+			effectiveAgg.RequestCount = prevPerf.SessionRequestCount
 		}
-		if effectiveAgg.AvgDurationMs == nil && prevPerf.DurationMs != nil && *prevPerf.DurationMs > 0 {
-			v := *prevPerf.DurationMs
-			effectiveAgg.AvgDurationMs = &v
+		if effectiveAgg.AvgFirstTokenMs == nil {
+			if prevPerf.SessionAvgFirstTokenMs != nil && *prevPerf.SessionAvgFirstTokenMs > 0 {
+				v := *prevPerf.SessionAvgFirstTokenMs
+				effectiveAgg.AvgFirstTokenMs = &v
+			} else if prevPerf.FirstTokenMs != nil && *prevPerf.FirstTokenMs > 0 {
+				v := *prevPerf.FirstTokenMs
+				effectiveAgg.AvgFirstTokenMs = &v
+			}
 		}
-		if effectiveAgg.AvgTPS == nil && prevPerf.TokensPerSecond != nil && *prevPerf.TokensPerSecond > 0 {
-			v := *prevPerf.TokensPerSecond
-			effectiveAgg.AvgTPS = &v
+		if effectiveAgg.AvgDurationMs == nil {
+			if prevPerf.SessionAvgDurationMs != nil && *prevPerf.SessionAvgDurationMs > 0 {
+				v := *prevPerf.SessionAvgDurationMs
+				effectiveAgg.AvgDurationMs = &v
+			} else if prevPerf.DurationMs != nil && *prevPerf.DurationMs > 0 {
+				v := *prevPerf.DurationMs
+				effectiveAgg.AvgDurationMs = &v
+			}
 		}
+		if effectiveAgg.AvgTPS == nil {
+			if prevPerf.SessionAvgTokensPerSecond != nil && *prevPerf.SessionAvgTokensPerSecond > 0 {
+				v := *prevPerf.SessionAvgTokensPerSecond
+				effectiveAgg.AvgTPS = &v
+			} else if prevPerf.TokensPerSecond != nil && *prevPerf.TokensPerSecond > 0 {
+				v := *prevPerf.TokensPerSecond
+				effectiveAgg.AvgTPS = &v
+			}
+		}
+	}
+	if prevStepsCount == 0 && prevCtx != nil && prevCtx.StepsCount > 0 {
+		prevStepsCount = prevCtx.StepsCount
 	}
 
 	if sess.TimeToFirstTokenMs > 0 {
@@ -1291,6 +1349,7 @@ func (s *StudioService) applyInFlightHUDMetrics(
 			applySessionPerfFallback(&perf, effectiveAgg, false)
 		}
 	}
+	applySessionAggregatesToPerf(&perf, effectiveAgg, prevStepsCount)
 	if sess.TokenCount > 0 {
 		perf.OutputTokens = positiveInt64Ptr(sess.TokenCount)
 	}
@@ -1299,6 +1358,7 @@ func (s *StudioService) applyInFlightHUDMetrics(
 	}
 	if sess.TokenCount > 0 {
 		perf.SessionTotalTokens += sess.TokenCount
+		perf.SessionOutputTokens += sess.TokenCount
 	}
 	if quotaBadge := strings.TrimSpace(sess.QuotaBadgeText); quotaBadge != "" {
 		perf.QuotaBadge = quotaBadge
@@ -1876,6 +1936,21 @@ func (s *StudioService) queryHUDGatewaySession(
 	}
 	if sessionTotalTokens == 0 {
 		sessionTotalTokens = int64(inVal) + int64(outVal) + int64(crVal) + int64(cwVal)
+		if agg.InputTokens == 0 && inVal > 0 {
+			agg.InputTokens = int64(inVal)
+		}
+		if agg.OutputTokens == 0 && outVal > 0 {
+			agg.OutputTokens = int64(outVal)
+		}
+		if agg.CacheReadTokens == 0 && crVal > 0 {
+			agg.CacheReadTokens = int64(crVal)
+		}
+		if agg.CacheWriteTokens == 0 && cwVal > 0 {
+			agg.CacheWriteTokens = int64(cwVal)
+		}
+		if agg.ReasoningTokens == 0 && reasVal > 0 {
+			agg.ReasoningTokens = int64(reasVal)
+		}
 	}
 	quotaBadge := s.resolveHUDQuotaBadge(anchor.routedAccID, anchor.routedEmail, anchor.isOfficial, anchor.modelID)
 
@@ -1902,6 +1977,7 @@ func (s *StudioService) queryHUDGatewaySession(
 		SourceLabel:        "网关实时",
 	}
 	applySessionPerfFallback(perf, agg, true)
+	applySessionAggregatesToPerf(perf, agg, 0)
 
 	var cb *model.ContextBreakdown
 	if anchor.extraJSON != "" {
@@ -1964,8 +2040,24 @@ func (s *StudioService) queryHUDCascadeRPCSnapshot(
 	}
 
 	var latestCost, sessionCost float64
+	var rpcInTok, rpcOutTok, rpcCacheRead, rpcCacheWrite, rpcReasoning int64
 	for i := range snap.Turns {
 		t := &snap.Turns[i]
+		if t.InputTokens > 0 {
+			rpcInTok += t.InputTokens
+		}
+		if t.OutputTokens > 0 {
+			rpcOutTok += t.OutputTokens
+		}
+		if t.CacheReadTokens > 0 {
+			rpcCacheRead += t.CacheReadTokens
+		}
+		if t.CacheWriteTokens > 0 {
+			rpcCacheWrite += t.CacheWriteTokens
+		}
+		if t.ReasoningTokens > 0 {
+			rpcReasoning += t.ReasoningTokens
+		}
 		c := s.estimateHUDActivityCost(
 			t.ModelID,
 			true,
@@ -1996,7 +2088,7 @@ func (s *StudioService) queryHUDCascadeRPCSnapshot(
 		LimitKind:            limitKind,
 		BreakdownKind:        "total_only",
 		SourceKind:           "rpc",
-		SourceLabel:          "宿主 RPC",
+		SourceLabel:          "实时同步",
 		StepsCount:           snap.StepCount,
 		ModelID:              snap.LatestModelID,
 	}
@@ -2024,19 +2116,27 @@ func (s *StudioService) queryHUDCascadeRPCSnapshot(
 			Timestamp:          time.Now().UnixMilli(),
 			Scope:              "conversation",
 			SourceKind:         "rpc",
-			SourceLabel:        "宿主 RPC",
+			SourceLabel:        "实时同步",
 		}
-		applySessionPerfFallback(perf, hudSessionAggregates{
-			AvgFirstTokenMs: snap.AvgFirstTokenMs,
-			AvgDurationMs:   snap.AvgDurationMs,
-			AvgTPS:          snap.AvgTPS,
-		}, true)
+		rpcAgg := hudSessionAggregates{
+			InputTokens:      rpcInTok,
+			OutputTokens:     rpcOutTok,
+			CacheReadTokens:  rpcCacheRead,
+			CacheWriteTokens: rpcCacheWrite,
+			ReasoningTokens:  rpcReasoning,
+			RequestCount:     len(snap.Turns),
+			AvgFirstTokenMs:  snap.AvgFirstTokenMs,
+			AvgDurationMs:    snap.AvgDurationMs,
+			AvgTPS:           snap.AvgTPS,
+		}
+		applySessionPerfFallback(perf, rpcAgg, true)
+		applySessionAggregatesToPerf(perf, rpcAgg, snap.StepCount)
 	}
 
 	return &model.ComposerHUDMetrics{
 		ConversationID: convID,
 		SourceKind:     "rpc",
-		SourceLabel:    "宿主 RPC",
+		SourceLabel:    "实时同步",
 		Context:        ctxMetrics,
 		Performance:    perf,
 		Routing:        buildPassiveModelHUDRouting(snap.LatestModelID),
@@ -2079,10 +2179,26 @@ func (s *StudioService) buildHUDMetricsFromSessionDB(
 
 	var latestRow session.SessionDBGenRow
 	var latestCost, sessionCost float64
+	var dbInTok, dbOutTok, dbCacheRead, dbCacheWrite, dbReasoning int64
 	for i := range detail.Rows {
 		r := detail.Rows[i]
 		if r.TotalTokens > 0 || r.ModelID != "" {
 			latestRow = r
+		}
+		if r.InputTokens > 0 {
+			dbInTok += r.InputTokens
+		}
+		if r.OutputTotal > 0 {
+			dbOutTok += r.OutputTotal
+		}
+		if r.CacheRead > 0 {
+			dbCacheRead += r.CacheRead
+		}
+		if r.CacheWrite > 0 {
+			dbCacheWrite += r.CacheWrite
+		}
+		if r.Reasoning > 0 {
+			dbReasoning += r.Reasoning
 		}
 		c := s.estimateHUDActivityCost(
 			r.ModelID,
@@ -2122,7 +2238,7 @@ func (s *StudioService) buildHUDMetricsFromSessionDB(
 		LimitKind:            limitKind,
 		BreakdownKind:        "total_only",
 		SourceKind:           "session_db",
-		SourceLabel:          "物理库",
+		SourceLabel:          "本地记录",
 		StepsCount:           stepsCount,
 		ModelID:              modelID,
 	}
@@ -2160,19 +2276,27 @@ func (s *StudioService) buildHUDMetricsFromSessionDB(
 			Timestamp:          detail.UpdatedAtMs,
 			Scope:              "conversation",
 			SourceKind:         "session_db",
-			SourceLabel:        "物理库",
+			SourceLabel:        "本地记录",
 		}
-		applySessionPerfFallback(perf, hudSessionAggregates{
-			AvgFirstTokenMs: detail.AvgFirstTokenMs,
-			AvgDurationMs:   detail.AvgDurationMs,
-			AvgTPS:          detail.AvgTPS,
-		}, true)
+		dbAgg := hudSessionAggregates{
+			InputTokens:      dbInTok,
+			OutputTokens:     dbOutTok,
+			CacheReadTokens:  dbCacheRead,
+			CacheWriteTokens: dbCacheWrite,
+			ReasoningTokens:  dbReasoning,
+			RequestCount:     len(detail.Rows),
+			AvgFirstTokenMs:  detail.AvgFirstTokenMs,
+			AvgDurationMs:    detail.AvgDurationMs,
+			AvgTPS:           detail.AvgTPS,
+		}
+		applySessionPerfFallback(perf, dbAgg, true)
+		applySessionAggregatesToPerf(perf, dbAgg, detail.StepCount)
 	}
 
 	return &model.ComposerHUDMetrics{
 		ConversationID: convID,
 		SourceKind:     "session_db",
-		SourceLabel:    "物理库",
+		SourceLabel:    "本地记录",
 		Context:        ctxMetrics,
 		Performance:    perf,
 		Routing:        buildPassiveModelHUDRouting(modelID),
@@ -2306,11 +2430,56 @@ func computeHUDContextPercent(usedTokens, limitTokens int64) (remaining int64, u
 }
 
 type hudSessionAggregates struct {
-	TotalCostUSD    float64
-	TotalTokens     int64
-	AvgFirstTokenMs *int64
-	AvgDurationMs   *int64
-	AvgTPS          *float64
+	TotalCostUSD     float64
+	TotalTokens      int64
+	InputTokens      int64
+	OutputTokens     int64
+	CacheReadTokens  int64
+	CacheWriteTokens int64
+	ReasoningTokens  int64
+	RequestCount     int
+	AvgFirstTokenMs  *int64
+	AvgDurationMs    *int64
+	AvgTPS           *float64
+}
+
+func applySessionAggregatesToPerf(perf *model.ComposerHUDPerfMetrics, agg hudSessionAggregates, dbStepCount int) {
+	if perf == nil {
+		return
+	}
+	if perf.SessionInputTokens == 0 && agg.InputTokens > 0 {
+		perf.SessionInputTokens = agg.InputTokens
+	}
+	if perf.SessionOutputTokens == 0 && agg.OutputTokens > 0 {
+		perf.SessionOutputTokens = agg.OutputTokens
+	}
+	if perf.SessionCacheReadTokens == 0 && agg.CacheReadTokens > 0 {
+		perf.SessionCacheReadTokens = agg.CacheReadTokens
+	}
+	if perf.SessionCacheWriteTokens == 0 && agg.CacheWriteTokens > 0 {
+		perf.SessionCacheWriteTokens = agg.CacheWriteTokens
+	}
+	if perf.SessionReasoningTokens == 0 && agg.ReasoningTokens > 0 {
+		perf.SessionReasoningTokens = agg.ReasoningTokens
+	}
+	if dbStepCount > perf.SessionStepsCount {
+		perf.SessionStepsCount = dbStepCount
+	}
+	if agg.RequestCount > perf.SessionRequestCount {
+		perf.SessionRequestCount = agg.RequestCount
+	}
+	if (perf.SessionAvgFirstTokenMs == nil || *perf.SessionAvgFirstTokenMs <= 0) && agg.AvgFirstTokenMs != nil && *agg.AvgFirstTokenMs > 0 {
+		v := *agg.AvgFirstTokenMs
+		perf.SessionAvgFirstTokenMs = &v
+	}
+	if (perf.SessionAvgDurationMs == nil || *perf.SessionAvgDurationMs <= 0) && agg.AvgDurationMs != nil && *agg.AvgDurationMs > 0 {
+		v := *agg.AvgDurationMs
+		perf.SessionAvgDurationMs = &v
+	}
+	if (perf.SessionAvgTokensPerSecond == nil || *perf.SessionAvgTokensPerSecond <= 0) && agg.AvgTPS != nil && *agg.AvgTPS > 0 {
+		v := *agg.AvgTPS
+		perf.SessionAvgTokensPerSecond = &v
+	}
 }
 
 func applySessionPerfFallback(perf *model.ComposerHUDPerfMetrics, agg hudSessionAggregates, preferSessionAvg bool) {
@@ -2386,9 +2555,25 @@ func (s *StudioService) queryConversationSessionAggregates(ctx context.Context, 
 			continue
 		}
 		out.TotalCostUSD += s.estimateHUDActivityCost(modelID, isOfficial, extraJSON, inTok, outTok, cacheRead, cacheWrite, reas)
+		if inTok > 0 {
+			out.InputTokens += int64(inTok)
+		}
+		if outTok > 0 {
+			out.OutputTokens += int64(outTok)
+		}
+		if cacheRead > 0 {
+			out.CacheReadTokens += int64(cacheRead)
+		}
+		if cacheWrite > 0 {
+			out.CacheWriteTokens += int64(cacheWrite)
+		}
+		if reas > 0 {
+			out.ReasoningTokens += int64(reas)
+		}
 		out.TotalTokens += int64(inTok) + int64(outTok) + int64(cacheRead) + int64(cacheWrite)
 
 		if rowSessionID == conversationID && isSubagentInt == 0 && !isAuxiliaryHUDCompressionState(compState) {
+			out.RequestCount++
 			if ttftMs.Valid && ttftMs.Int64 > 0 {
 				ttftSum += ttftMs.Int64
 				ttftCount++

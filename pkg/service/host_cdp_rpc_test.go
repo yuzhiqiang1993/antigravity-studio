@@ -282,8 +282,11 @@ func TestBridgeGetMetricsAndRealTimePush(t *testing.T) {
 	if math.Abs(metrics.Performance.SessionCostUsd-0.0115) > 1e-6 {
 		t.Fatalf("SessionCostUsd=%v want 0.0115 (all completed requests of conversation, excluding 429 error)", metrics.Performance.SessionCostUsd)
 	}
-	if metrics.Performance.SessionTotalTokens != 3390 {
-		t.Fatalf("SessionTotalTokens=%d want 3390", metrics.Performance.SessionTotalTokens)
+	if metrics.Performance.SessionTotalTokens != 3390 ||
+		metrics.Performance.SessionInputTokens != 2250 ||
+		metrics.Performance.SessionCacheReadTokens != 600 ||
+		metrics.Performance.SessionOutputTokens != 540 {
+		t.Fatalf("unexpected session token breakdown: %+v", metrics.Performance)
 	}
 
 	// L3 纯 transcript 会话验证（无 activity_logs 与 .db 时精准标明“本地估算”）
@@ -674,14 +677,18 @@ func TestComposerHUDFourTierTPSFallbackAndSessionDB(t *testing.T) {
 	if err := json.Unmarshal([]byte(dbResJSON), &mDB); err != nil {
 		t.Fatalf("unmarshal mDB: %v", err)
 	}
-	if mDB.SourceKind != "session_db" || mDB.SourceLabel != "物理库" || mDB.Context == nil {
+	if mDB.SourceKind != "session_db" || mDB.SourceLabel != "本地记录" || mDB.Context == nil {
 		t.Fatalf("expected session_db source, got %+v", mDB)
 	}
 	if mDB.Context.UsedTokens != 6650 || mDB.Context.LimitTokens != 900000 || mDB.Context.LimitKind != "dom" || mDB.Context.StepsCount != 2 {
 		t.Fatalf("unexpected L2b context metrics: %+v", mDB.Context)
 	}
-	if mDB.Performance == nil || mDB.Performance.SessionCostUsd <= 0 || mDB.Performance.EstimatedCostUsd <= 0 || mDB.Performance.SessionTotalTokens <= 0 {
-		t.Fatalf("expected positive pricing cost and session total tokens for L2b session_db, got %+v", mDB.Performance)
+	if mDB.Performance == nil || mDB.Performance.SessionCostUsd <= 0 || mDB.Performance.EstimatedCostUsd <= 0 ||
+		mDB.Performance.SessionTotalTokens <= 0 || mDB.Performance.SessionStepsCount != 2 ||
+		mDB.Performance.SessionInputTokens != 3000 || mDB.Performance.SessionCacheWriteTokens != 500 ||
+		mDB.Performance.SessionCacheReadTokens != 4500 || mDB.Performance.SessionReasoningTokens != 50 ||
+		mDB.Performance.SessionOutputTokens != 300 {
+		t.Fatalf("expected positive pricing cost, session token breakdown and steps_count=2 for L2b session_db, got %+v", mDB.Performance)
 	}
 	if mDB.Routing != nil && (mDB.Routing.Strategy != "" || mDB.Routing.StrategyLabel != "" || strings.Contains(mDB.Routing.DecisionReason, "未经")) {
 		t.Fatalf("expected no bypass/未经网关 routing hint on L2b session_db, got %+v", mDB.Routing)
@@ -813,6 +820,12 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 		mLive.Performance.TpsFallbackUsed || mLive.Performance.TokensPerSecond == nil || *mLive.Performance.TokensPerSecond <= 0 ||
 		mLive.Performance.DurationFallbackUsed || mLive.Performance.DurationMs == nil || *mLive.Performance.DurationMs < 0 || mLive.Performance.StartedAtMs != mPre.Performance.StartedAtMs ||
 		mLive.Performance.SessionTotalTokens != 1340 || mLive.Performance.QuotaBadge != "5h 98.00%" ||
+		mLive.Performance.SessionInputTokens != 900 || mLive.Performance.SessionCacheReadTokens != 100 ||
+		mLive.Performance.SessionOutputTokens != 340 ||
+		mLive.Performance.SessionRequestCount != 1 ||
+		mLive.Performance.SessionAvgFirstTokenMs == nil || *mLive.Performance.SessionAvgFirstTokenMs != 180 ||
+		mLive.Performance.SessionAvgDurationMs == nil || *mLive.Performance.SessionAvgDurationMs != 500 ||
+		mLive.Performance.SessionAvgTokensPerSecond == nil || math.Abs(*mLive.Performance.SessionAvgTokensPerSecond-50.0) > 0.01 ||
 		math.Abs(mLive.Performance.SessionCostUsd-0.0042) > 1e-6 {
 		t.Fatalf("unexpected live streaming perf: %+v", mLive.Performance)
 	}
@@ -1340,8 +1353,10 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 	if mLive.Subagents.TotalTokens != 400 {
 		t.Fatalf("expected active-only Subagents.TotalTokens=400, got %d", mLive.Subagents.TotalTokens)
 	}
-	if mLive.Performance == nil || mLive.Performance.SessionTotalTokens != 4390+400 {
-		t.Fatalf("expected parent SessionTotalTokens (4390) + live subagent tokens (400) = 4790, got %+v", mLive.Performance)
+	if mLive.Performance == nil || mLive.Performance.SessionTotalTokens != 4390+400 ||
+		mLive.Performance.SessionInputTokens != 2920 || mLive.Performance.SessionCacheReadTokens != 1000 ||
+		mLive.Performance.SessionOutputTokens != 470+400 {
+		t.Fatalf("expected parent SessionTotalTokens (4390+400) & breakdown (in=2920, cr=1000, out=870), got %+v", mLive.Performance)
 	}
 	byID := make(map[string]model.ComposerHUDSubagentItem, len(mLive.Subagents.Items))
 	for _, item := range mLive.Subagents.Items {
@@ -1520,4 +1535,91 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 	if mAfterCmd.Performance == nil || mAfterCmd.Performance.Status != "ok" || mAfterCmd.SourceLabel != "网关实时" {
 		t.Fatalf("expected HUD to return to idle ok/网关实时 after local command completes, got %+v / %+v", mAfterCmd, mAfterCmd.Performance)
 	}
+}
+
+func TestSessionAndHUDStepCountUnified(t *testing.T) {
+	svc, paths := newTestStudioServiceForCDP(t)
+	runtimeDir := paths.SharedRuntimeDir()
+	svc.sessionRootsOverride = []sessionRoot{{
+		sourceType: model.SessionSourceStandaloneApp,
+		rootDir:    runtimeDir,
+	}}
+
+	const convID = "12345678-1234-4234-8234-123456789012"
+	sessionDBPath := filepath.Join(runtimeDir, "conversations", convID+".db")
+	blobs := make([][]byte, 6)
+	for i := range blobs {
+		blobs[i] = encodeTestGenMetadataBlob("gemini-4-hydrogen", 1200, 0, 180, 0, 100)
+	}
+	createTestSessionDB(t, sessionDBPath, blobs, 3)
+
+	// 追加非用户输入内部步骤（step_type=15 模型生成、132 工具执行），验证不会污染步数口径
+	sessDB, err := sql.Open("sqlite", sessionDBPath)
+	if err != nil {
+		t.Fatalf("open session db for internal steps: %v", err)
+	}
+	for i := 3; i < 23; i++ {
+		stType := 15
+		if i%2 == 0 {
+			stType = 132
+		}
+		if _, err := sessDB.Exec(`INSERT INTO steps (idx, step_type) VALUES (?, ?)`, i, stType); err != nil {
+			sessDB.Close()
+			t.Fatalf("insert internal step %d: %v", i, err)
+		}
+	}
+	sessDB.Close()
+
+	// 写入膨胀的宿主摘要步数（420 步），网关只补抓其中 2 条主请求（验证会话列表与 HUD 均能补齐 .db 的 6 次模型调用）
+	sumDB, err := sql.Open("sqlite", filepath.Join(runtimeDir, "conversation_summaries.db"))
+	if err != nil {
+		t.Fatalf("open conversation_summaries.db: %v", err)
+	}
+	if _, err := sumDB.Exec(`CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, preview TEXT, step_count INTEGER, last_modified_time TEXT, workspace_uris TEXT, source TEXT);
+		INSERT INTO conversation_summaries VALUES (?, 'Unified Steps Test', '', 420, '2026-11-14T08:00:00Z', '["file:///tmp/ws"]', 'antigravity')`, convID); err != nil {
+		sumDB.Close()
+		t.Fatalf("insert summary row: %v", err)
+	}
+	sumDB.Close()
+
+	actDB := svc.activityStore.DB()
+	nowMs := time.Now().UnixMilli()
+	for i := 0; i < 2; i++ {
+		if _, err := actDB.Exec(`
+			INSERT INTO activity_logs (
+				id, timestamp, method, path, status_code, duration_ms,
+				input_tokens, output_tokens, cache_read_tokens,
+				model_id, is_official_passthrough, session_id, is_subagent
+			) VALUES (?, ?, 'POST', '/v1/generateContent', 200, 1200, 1200, 180, 0, 'gemini-4-hydrogen', 1, ?, 0)
+		`, fmtID("req", i), nowMs+int64(i), convID); err != nil {
+			t.Fatalf("insert activity_logs row %d: %v", i, err)
+		}
+	}
+
+	items, err := svc.GetSessions(model.SessionFilter{SortOrder: model.SessionSortOrderRecent})
+	if err != nil || len(items) != 1 {
+		t.Fatalf("GetSessions = %+v, %v", items, err)
+	}
+	if items[0].StepCount != 3 || items[0].ModelCallCount != 6 {
+		t.Fatalf("expected Sessions list StepCount=3 & ModelCallCount=6, got step=%d calls=%d", items[0].StepCount, items[0].ModelCallCount)
+	}
+
+	rawHUD, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
+	if err != nil {
+		t.Fatalf("get_metrics unified steps: %v", err)
+	}
+	var mHUD model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(rawHUD), &mHUD); err != nil {
+		t.Fatalf("unmarshal mHUD: %v", err)
+	}
+	if mHUD.Context == nil || mHUD.Context.StepsCount != 3 {
+		t.Fatalf("expected HUD Context.StepsCount=3, got %+v", mHUD.Context)
+	}
+	if mHUD.Performance == nil || mHUD.Performance.SessionStepsCount != 3 || mHUD.Performance.SessionRequestCount != 6 {
+		t.Fatalf("expected HUD SessionStepsCount=3 & SessionRequestCount=6, got %+v", mHUD.Performance)
+	}
+}
+
+func fmtID(prefix string, i int) string {
+	return prefix + "-" + string(rune('a'+i))
 }

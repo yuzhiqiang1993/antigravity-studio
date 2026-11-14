@@ -120,10 +120,20 @@ type ComposerHUDPerfMetrics struct {
 	CacheReadTokens    *int     `json:"cache_read_tokens,omitempty"`
 	CacheWriteTokens   *int     `json:"cache_write_tokens,omitempty"`
 	ReasoningTokens    *int     `json:"reasoning_tokens,omitempty"`
-	EstimatedCostUsd   float64  `json:"estimated_cost_usd"`
-	SessionCostUsd     float64  `json:"session_cost_usd"`
-	SessionTotalTokens int64    `json:"session_total_tokens,omitempty"`
-	QuotaBadge         string   `json:"quota_badge,omitempty"`
+	EstimatedCostUsd          float64  `json:"estimated_cost_usd"`
+	SessionCostUsd            float64  `json:"session_cost_usd"`
+	SessionTotalTokens        int64    `json:"session_total_tokens,omitempty"`
+	SessionInputTokens        int64    `json:"session_input_tokens,omitempty"`
+	SessionOutputTokens       int64    `json:"session_output_tokens,omitempty"`
+	SessionCacheReadTokens    int64    `json:"session_cache_read_tokens,omitempty"`
+	SessionCacheWriteTokens   int64    `json:"session_cache_write_tokens,omitempty"`
+	SessionReasoningTokens    int64    `json:"session_reasoning_tokens,omitempty"`
+	SessionStepsCount         int      `json:"session_steps_count,omitempty"`
+	SessionRequestCount       int      `json:"session_request_count,omitempty"`
+	SessionAvgFirstTokenMs    *int64   `json:"session_avg_first_token_ms,omitempty"`
+	SessionAvgDurationMs      *int64   `json:"session_avg_duration_ms,omitempty"`
+	SessionAvgTokensPerSecond *float64 `json:"session_avg_tokens_per_second,omitempty"`
+	QuotaBadge                string   `json:"quota_badge,omitempty"`
 	ModelID            string   `json:"model_id,omitempty"`
 	Status             string   `json:"status,omitempty"`
 	ActionKind         string   `json:"action_kind,omitempty"`
