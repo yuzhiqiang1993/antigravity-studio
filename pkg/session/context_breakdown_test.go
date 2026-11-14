@@ -1,9 +1,13 @@
 package session
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -619,5 +623,59 @@ func TestOptimizePromptMultiAccountPreferredFailoverAndSSE(t *testing.T) {
 	}
 	if len(loadProjects) != 2 {
 		t.Fatalf("expected loadCodeAssist per healthy account, got %v", loadProjects)
+	}
+}
+
+func makeTestPNGDataURI(t *testing.T, w, h int) string {
+	t.Helper()
+	var buf bytes.Buffer
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("encode test png: %v", err)
+	}
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+}
+
+func TestAnalyzeTranscriptImageDimensionsAndTileCalculation(t *testing.T) {
+	smallURI := makeTestPNGDataURI(t, 300, 200)
+	largeURI := makeTestPNGDataURI(t, 1600, 900) // ceil(1600/768)*ceil(900/768) = 3*2 = 6 tiles -> 6*258 = 1548
+
+	localImgPath := filepath.Join(t.TempDir(), "shot.png")
+	rawLarge, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(largeURI, "data:image/png;base64,"))
+	if err != nil {
+		t.Fatalf("decode large png: %v", err)
+	}
+	if err := os.WriteFile(localImgPath, rawLarge, 0o600); err != nil {
+		t.Fatalf("write local img: %v", err)
+	}
+
+	transcriptPath := filepath.Join(t.TempDir(), "transcript.jsonl")
+	lines := []string{
+		fmt.Sprintf(`{"type":"USER_INPUT","content":[{"type":"image_url","image_url":{"url":%q}},{"type":"image_url","image_url":{"url":%q}}],"media":[{"mime_type":"image/png","uri":%q}]}`, smallURI, largeURI, localImgPath),
+	}
+	if err := os.WriteFile(transcriptPath, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatalf("write transcript: %v", err)
+	}
+
+	res, err := AnalyzeTranscriptFile(context.Background(), "conv-img-tiles", transcriptPath)
+	if err != nil {
+		t.Fatalf("AnalyzeTranscriptFile: %v", err)
+	}
+	wantTokens := int64(258 + 1548 + 1548)
+	if res.AttachmentCount != 3 || res.AttachmentsTokens != wantTokens {
+		t.Fatalf("AttachmentCount=%d Tokens=%d, want (3, %d)", res.AttachmentCount, res.AttachmentsTokens, wantTokens)
+	}
+
+	// 验证 WebP VP8X 头部位运算优先级（奇数低字节 + 多字节位移）
+	webp := make([]byte, 30)
+	copy(webp[0:4], "RIFF")
+	copy(webp[8:12], "WEBP")
+	copy(webp[12:16], "VP8X")
+	// 1201 x 901 -> width-1 = 1200 (0x04b0), height-1 = 900 (0x0384)
+	webp[24], webp[25], webp[26] = 0xb0, 0x04, 0x00
+	webp[27], webp[28], webp[29] = 0x84, 0x03, 0x00
+	w, h, ok := parseWebPDimensions(webp)
+	if !ok || w != 1201 || h != 901 {
+		t.Fatalf("parseWebPDimensions = (%d, %d, %v), want (1201, 901, true)", w, h, ok)
 	}
 }
