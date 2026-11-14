@@ -16,11 +16,15 @@ import (
 // ConversationFilesMu 协调 Studio 内的会话数据库访问与物理删除，不约束宿主进程。
 var ConversationFilesMu sync.RWMutex
 
-type sessionDBTokenCacheEntry struct {
-	sig           int64
-	tokens        int64
-	contextTokens int64
-	lastModelID   string
+type sessionDBMetaCacheEntry struct {
+	sig            int64
+	stepCount      int
+	modelCallCount int
+	hasStepCount   bool
+	workspace      string
+	hasWorkspace   bool
+	tokenStats     SessionDBTokenStats
+	hasTokenStats  bool
 }
 
 // SessionDBTokenStats 会话级 sqlite gen_metadata 汇总结果
@@ -90,18 +94,18 @@ type sessionDBHUDCacheEntry struct {
 }
 
 var (
-	sessionDBTokensMu      sync.Mutex
-	sessionDBTokensCache   = make(map[string]sessionDBTokenCacheEntry)
+	sessionDBMetaMu        sync.Mutex
+	sessionDBMetaCache     = make(map[string]sessionDBMetaCacheEntry)
 	sessionDBHUDMu         sync.Mutex
 	sessionDBHUDCache      = make(map[string]sessionDBHUDCacheEntry)
 	sessionDBLiveStepCache = make(map[string]sessionDBLiveStepCacheEntry)
 )
 
 const (
-	maxSessionDBTokensCacheSize = 256
-	maxSessionDBHUDCacheSize    = 128
-	minSessionDBStreamTPSMs     = 250
-	maxSessionDBPlausibleTPS    = 600.0
+	maxSessionDBMetaCacheSize = 256
+	maxSessionDBHUDCacheSize  = 128
+	minSessionDBStreamTPSMs   = 250
+	maxSessionDBPlausibleTPS  = 600.0
 )
 
 // 会话级 sqlite 读取（1:1 对齐 CMP `IdeSessionStorageHelper`）。
@@ -112,9 +116,10 @@ const (
 
 // SessionDBMetadata 单次连接聚合读取的会话数据库元数据。
 type SessionDBMetadata struct {
-	StepCount  int
-	Workspace  string
-	TokenStats SessionDBTokenStats
+	StepCount      int
+	ModelCallCount int
+	Workspace      string
+	TokenStats     SessionDBTokenStats
 }
 
 // ReadSessionDBMetadata 使用单个只读数据库连接按需聚合读取步数、工作区与 Token 统计，
@@ -132,24 +137,30 @@ func ReadSessionDBMetadata(dbFile string, needStepCount, needWorkspace, needToke
 		return result
 	}
 
-	var sig int64
-	var hasSig bool
-	if needTokens {
-		sig, hasSig = sessionDBFileSignature(dbFile)
-		if hasSig {
-			sessionDBTokensMu.Lock()
-			if cached, hit := sessionDBTokensCache[dbFile]; hit && cached.sig == sig {
-				result.TokenStats = SessionDBTokenStats{
-					TotalTokens:   cached.tokens,
-					ContextTokens: cached.contextTokens,
-					LastModelID:   cached.lastModelID,
-				}
+	sig, hasSig := sessionDBFileSignature(dbFile)
+	var cached sessionDBMetaCacheEntry
+	var hasCached bool
+	if hasSig {
+		sessionDBMetaMu.Lock()
+		entry, hit := sessionDBMetaCache[dbFile]
+		if hit && entry.sig == sig {
+			cached = entry
+			hasCached = true
+			if needStepCount && entry.hasStepCount {
+				result.StepCount = entry.stepCount
+				result.ModelCallCount = entry.modelCallCount
+				needStepCount = false
+			}
+			if needWorkspace && entry.hasWorkspace {
+				result.Workspace = entry.workspace
+				needWorkspace = false
+			}
+			if needTokens && entry.hasTokenStats {
+				result.TokenStats = entry.tokenStats
 				needTokens = false
 			}
-			sessionDBTokensMu.Unlock()
-		} else {
-			needTokens = false
 		}
+		sessionDBMetaMu.Unlock()
 	}
 
 	if !needStepCount && !needWorkspace && !needTokens {
@@ -162,23 +173,42 @@ func ReadSessionDBMetadata(dbFile string, needStepCount, needWorkspace, needToke
 	}
 	defer db.Close()
 
+	updated := sessionDBMetaCacheEntry{sig: sig}
+	if hasCached {
+		updated = cached
+	}
+
 	if needStepCount {
 		var count int
 		if err := db.QueryRow("SELECT COUNT(*) FROM steps WHERE step_type = 14").Scan(&count); err == nil {
 			result.StepCount = count
+			updated.stepCount = count
+			updated.hasStepCount = true
+		}
+		var calls int
+		if err := db.QueryRow("SELECT COUNT(*) FROM gen_metadata WHERE data IS NOT NULL").Scan(&calls); err == nil {
+			result.ModelCallCount = calls
+			updated.modelCallCount = calls
+			updated.hasStepCount = true
 		}
 	}
 	if needWorkspace {
 		var blob []byte
 		if err := db.QueryRow("SELECT data FROM trajectory_metadata_blob WHERE id = 'main' LIMIT 1").Scan(&blob); err == nil && len(blob) > 0 {
 			result.Workspace = parseWorkspaceFromBlob(blob)
+			updated.workspace = result.Workspace
+			updated.hasWorkspace = true
 		}
 	}
-	if needTokens {
+	if needTokens && hasSig {
 		if stats, ok := querySessionDBTokenStats(db); ok {
 			result.TokenStats = stats
-			storeSessionDBTokenCache(dbFile, sig, stats)
+			updated.tokenStats = stats
+			updated.hasTokenStats = true
 		}
+	}
+	if hasSig && (updated.hasStepCount || updated.hasWorkspace || updated.hasTokenStats) {
+		storeSessionDBMetaCache(dbFile, updated)
 	}
 	return result
 }
@@ -234,21 +264,16 @@ func querySessionDBTokenStats(db *sql.DB) (SessionDBTokenStats, bool) {
 	}, true
 }
 
-func storeSessionDBTokenCache(dbFile string, sig int64, stats SessionDBTokenStats) {
-	sessionDBTokensMu.Lock()
-	defer sessionDBTokensMu.Unlock()
-	if len(sessionDBTokensCache) >= maxSessionDBTokensCacheSize {
-		for k := range sessionDBTokensCache {
-			delete(sessionDBTokensCache, k)
+func storeSessionDBMetaCache(dbFile string, entry sessionDBMetaCacheEntry) {
+	sessionDBMetaMu.Lock()
+	defer sessionDBMetaMu.Unlock()
+	if len(sessionDBMetaCache) >= maxSessionDBMetaCacheSize {
+		for k := range sessionDBMetaCache {
+			delete(sessionDBMetaCache, k)
 			break
 		}
 	}
-	sessionDBTokensCache[dbFile] = sessionDBTokenCacheEntry{
-		sig:           sig,
-		tokens:        stats.TotalTokens,
-		contextTokens: stats.ContextTokens,
-		lastModelID:   stats.LastModelID,
-	}
+	sessionDBMetaCache[dbFile] = entry
 }
 
 // ReadSessionDBWorkspace 从会话级 sqlite 的 trajectory_metadata_blob 提取工作区路径。
@@ -474,7 +499,7 @@ func ReadSessionDBLiveStep(dbFile string) (*SessionDBLiveStep, bool) {
 	liveStep := querySessionDBLiveStep(db, updatedAtMs)
 	if hasSig {
 		sessionDBHUDMu.Lock()
-		if _, exists := sessionDBLiveStepCache[dbFile]; !exists && len(sessionDBLiveStepCache) >= maxSessionDBTokensCacheSize {
+		if _, exists := sessionDBLiveStepCache[dbFile]; !exists && len(sessionDBLiveStepCache) >= maxSessionDBMetaCacheSize {
 			for k := range sessionDBLiveStepCache {
 				delete(sessionDBLiveStepCache, k)
 				break

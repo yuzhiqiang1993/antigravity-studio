@@ -362,11 +362,43 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
                 size="sm"
               />
             ) : (
-              <StatusBadge
-                variant={session.stepCount > 0 ? 'info' : 'neutral'}
-                label={`${session.stepCount} 步`}
-                size="sm"
-              />
+              <StudioTooltip
+                text={(() => {
+                  const calls = session.modelCallCount || 0;
+                  if (session.stepCount > 0 && calls > 0 && calls !== session.stepCount) {
+                    return isZh
+                      ? `你发起了 ${session.stepCount} 轮对话，后台共调用模型 ${calls} 次（统计自本地会话库与网关记录）`
+                      : `${session.stepCount} user turns and ${calls} model calls total (from session DB & gateway logs)`;
+                  }
+                  if (session.stepCount > 0) {
+                    return isZh
+                      ? `你发起了 ${session.stepCount} 轮对话（按用户输入轮次统计）`
+                      : `${session.stepCount} user turns`;
+                  }
+                  if (calls > 0) {
+                    return isZh ? `后台共调用模型 ${calls} 次` : `${calls} model calls total`;
+                  }
+                  return isZh ? '暂无已记录的用户对话轮次' : 'No recorded user turns yet';
+                })()}
+                className="inline-flex shrink-0 cursor-default"
+              >
+                <StatusBadge
+                  variant={session.stepCount > 0 || (session.modelCallCount || 0) > 0 ? 'info' : 'neutral'}
+                  label={(() => {
+                    const calls = session.modelCallCount || 0;
+                    if (session.stepCount > 0 && calls > 0 && calls !== session.stepCount) {
+                      return isZh
+                        ? `${session.stepCount} 轮 · ${calls} 次模型调用`
+                        : `${session.stepCount} turns · ${calls} calls`;
+                    }
+                    if (calls > 0 && session.stepCount === 0) {
+                      return isZh ? `${calls} 次模型调用` : `${calls} calls`;
+                    }
+                    return isZh ? `${session.stepCount} 轮对话` : `${session.stepCount} turns`;
+                  })()}
+                  size="sm"
+                />
+              </StudioTooltip>
             )}
           </div>
         </div>

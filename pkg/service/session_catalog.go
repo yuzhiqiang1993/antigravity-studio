@@ -389,26 +389,7 @@ func (s *StudioService) resolveSessionCandidate(
 		return model.SessionItem{}, sessionCustomMeta{}, false, false
 	}
 
-	var meta *session.TranscriptMeta
-	if hasTranscript && (candidate.index == nil || candidate.index.StepCount <= 0 || candidate.index.Title == "") {
-		meta = session.ReadTranscriptMeta(transcriptPath)
-	}
-
-	stepCount := 0
-	if candidate.index != nil {
-		stepCount = candidate.index.StepCount
-	}
-	if stepCount <= 0 && meta != nil && meta.StepCount > 0 {
-		stepCount = meta.StepCount
-	}
-	if stepCount <= 0 && candidate.row != nil {
-		stepCount = candidate.row.stepCount
-	}
 	hasSQLiteDB := fileExists(dbFile)
-	needDBStep := stepCount <= 0 && hasSQLiteDB
-
-	// 若尚未确认 CLI 是否为空会话且需要物理 DB 步数，需先读取 stepCount；
-	// 否则一次性聚合读取本次构建所需的全部 DB 字段，避免多次 open/close。
 	hasWorkspaceFromMemory := custom.Workspace != "" ||
 		(candidate.index != nil && candidate.index.WorkspacePath != "") ||
 		(candidate.cli != nil && candidate.cli.WorkspacePath != "") ||
@@ -422,12 +403,30 @@ func (s *StudioService) resolveSessionCandidate(
 		needDBTokens = (st.TotalTokens <= 0 || st.ContextTokens <= 0) && hasSQLiteDB
 	}
 
+	// 统一步数口径为真实用户交互轮次（物理 .db 的 step_type = 14），与 Composer HUD 保持一致；
+	// ReadSessionDBMetadata 内置 .db/.db-wal 签名缓存，重复刷新零额外磁盘开销。
+	needDBStep := hasSQLiteDB
 	var dbMeta session.SessionDBMetadata
 	if needDBStep || needDBWorkspace || needDBTokens {
 		dbMeta = session.ReadSessionDBMetadata(dbFile, needDBStep, needDBWorkspace, needDBTokens)
-		if needDBStep {
-			stepCount = dbMeta.StepCount
-		}
+	}
+
+	stepCount := dbMeta.StepCount
+	var meta *session.TranscriptMeta
+	if hasTranscript && (stepCount <= 0 || candidate.index == nil || candidate.index.Title == "") {
+		meta = session.ReadTranscriptMeta(transcriptPath)
+	}
+	if stepCount <= 0 && meta != nil && meta.StepCount > 0 {
+		stepCount = meta.StepCount
+	}
+	if stepCount <= 0 && candidate.cli != nil && candidate.cli.StepCount > 0 {
+		stepCount = candidate.cli.StepCount
+	}
+	if stepCount <= 0 && candidate.index != nil && candidate.index.StepCount > 0 {
+		stepCount = candidate.index.StepCount
+	}
+	if stepCount <= 0 && candidate.row != nil && candidate.row.stepCount > 0 {
+		stepCount = candidate.row.stepCount
 	}
 
 	// CMP 会丢弃 CLI 端的空会话（0 步）。
@@ -525,11 +524,15 @@ func (s *StudioService) resolveSessionCandidate(
 	var totalTokens, contextTokens int64
 	var contextBreakdown *model.ContextBreakdown
 	var lastModelID string
+	modelCallCount := dbMeta.ModelCallCount
 	if tokensBySession != nil {
 		totalTokens = st.TotalTokens
 		contextTokens = st.ContextTokens
 		contextBreakdown = st.ContextBreakdown
 		lastModelID = st.LastModelID
+		if st.ModelCallCount > modelCallCount {
+			modelCallCount = st.ModelCallCount
+		}
 		if needDBTokens {
 			dbStats := dbMeta.TokenStats
 			if totalTokens <= 0 {
@@ -559,6 +562,7 @@ func (s *StudioService) resolveSessionCandidate(
 		WorkspacePath:        workspacePath,
 		WorkspaceName:        workspaceName,
 		StepCount:            stepCount,
+		ModelCallCount:       modelCallCount,
 		TotalTokens:          totalTokens,
 		ContextTokens:        contextTokens,
 		ContextBreakdown:     contextBreakdown,

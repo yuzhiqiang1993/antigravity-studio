@@ -28,6 +28,8 @@ export interface SessionSummary {
   title: string;
   preview: string;
   stepCount: number;
+  /** 模型交互调用次数（物理会话库 gen_metadata 与主会话成功请求去重融合） */
+  modelCallCount?: number;
   /** 会话累计 Token 消耗 */
   totalTokens?: number;
   /** 会话当前上下文大小（最新一轮主对话 Input + CacheRead + CacheWrite + Output Tokens） */

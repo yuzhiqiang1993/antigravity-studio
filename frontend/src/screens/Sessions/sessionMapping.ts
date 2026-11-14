@@ -3,6 +3,7 @@ import { normalizeSessionSource, type SessionSourceType, type SessionSummary } f
 
 // 局部扩展载荷类型，避免依赖尚未生成的 RPC 绑定。
 type SessionItemWithSources = SessionItem & {
+  model_call_count?: number;
   source_hosts?: string[];
   source_inferred_hosts?: string[];
   source_inferred?: boolean;
@@ -34,6 +35,7 @@ export function mapSessionItemToSummary(item: SessionItemWithSources): SessionSu
     title: item.title || `会话 (${item.id.slice(0, 8)})`,
     preview: '',
     stepCount: item.step_count || 0,
+    modelCallCount: item.model_call_count || 0,
     totalTokens: item.total_tokens || 0,
     contextTokens: item.context_tokens || 0,
     contextBreakdown: item.context_breakdown ?? null,
@@ -74,6 +76,7 @@ export function mapSessionItems(items: SessionItemWithSources[]): SessionSummary
     ]);
     byId.set(next.id, {
       ...previous,
+      modelCallCount: Math.max(previous.modelCallCount || 0, next.modelCallCount || 0),
       totalTokens: Math.max(previous.totalTokens || 0, next.totalTokens || 0),
       contextTokens: Math.max(previous.contextTokens || 0, next.contextTokens || 0),
       contextBreakdown: next.contextBreakdown || previous.contextBreakdown || null,

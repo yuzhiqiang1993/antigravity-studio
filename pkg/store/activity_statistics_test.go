@@ -318,6 +318,10 @@ func TestQuerySessionTokenStats(t *testing.T) {
 	if got.TotalTokens != 81220 {
 		t.Fatalf("TotalTokens = %d, want 81220", got.TotalTokens)
 	}
+	// ModelCallCount 仅统计主对话成功请求: turn-1 + turn-2-main = 2
+	if got.ModelCallCount != 2 {
+		t.Fatalf("ModelCallCount = %d, want 2", got.ModelCallCount)
+	}
 	// ContextTokens 取最新主对话 turn-2-main 的 input(2000)+cache_read(70000)+cache_write(500)+output(700) = 73200（排除思考 1200、子代理与标题生成）
 	if got.ContextTokens != 73200 {
 		t.Fatalf("ContextTokens = %d, want 73200", got.ContextTokens)

@@ -444,6 +444,7 @@ export function isSameSessionSummary(previous: SessionSummary, next: SessionSumm
     previous.id === next.id &&
     previous.title === next.title &&
     previous.stepCount === next.stepCount &&
+    (previous.modelCallCount ?? 0) === (next.modelCallCount ?? 0) &&
     (previous.totalTokens ?? 0) === (next.totalTokens ?? 0) &&
     (previous.contextTokens ?? 0) === (next.contextTokens ?? 0) &&
     (previous.contextBreakdown?.total_tokens ?? 0) === (next.contextBreakdown?.total_tokens ?? 0) &&
