@@ -960,10 +960,11 @@ func (s *StudioService) buildComposerHUDMetrics(
 			}
 		}
 		if step, _, _, ok := s.findValidLocalLiveStep(convID, lastTs, lastEndMs, true, nowMs); ok && step != nil {
-			actionKind, toolName, _, actionTarget := resolveLocalStepAction(step)
+			actionKind, toolName, actionLabel, actionTarget := resolveLocalStepAction(step)
 			localSess := model.ActiveSessionNodeState{
 				SessionID:      convID,
 				ActionKind:     actionKind,
+				ActionLabel:    actionLabel,
 				ToolCallName:   toolName,
 				ActionTarget:   actionTarget,
 				ElapsedSeconds: int(maxInt64(0, nowMs-step.StartedAtMs) / 1000),
@@ -1103,124 +1104,16 @@ func (s *StudioService) findActiveInFlightSession(convID string) *model.ActiveSe
 	return retiringMatch
 }
 
-var hudToolCallActionLabels = map[string]string{
-	"view_file":                  "查看文件",
-	"read_file":                  "查看文件",
-	"read_resource":              "查看文件",
-	"view_file_outline":          "查看文件",
-	"view_code_item":             "查看文件",
-	"read_notebook":              "查看文件",
-	"write_to_file":              "创建文件",
-	"write_file":                 "创建文件",
-	"create_file":                "创建文件",
-	"replace_file_content":       "编辑文件",
-	"multi_replace_file_content": "编辑文件",
-	"edit_file":                  "编辑文件",
-	"modify_file":                "编辑文件",
-	"notebook_edit":              "编辑文件",
-	"delete_file":                "删除文件",
-	"remove_file":                "删除文件",
-	"run_command":                "执行命令",
-	"bash":                       "执行命令",
-	"execute_command":            "执行命令",
-	"command_status":             "查看终端",
-	"send_command_input":         "查看终端",
-	"read_terminal":              "查看终端",
-	"manage_task":                "查看终端",
-	"grep_search":                "检索文件",
-	"find_by_name":               "检索文件",
-	"list_dir":                   "检索文件",
-	"glob":                       "检索文件",
-	"ripgrep":                    "检索文件",
-	"search_code":                "检索文件",
-	"search_web":                 "联网搜索",
-	"web_search":                 "联网搜索",
-	"read_url_content":           "读取网页",
-	"fetch_url":                  "读取网页",
-	"web_fetch":                  "读取网页",
-	"open_browser_url":           "操作浏览器",
-	"read_browser_page":          "操作浏览器",
-	"click_browser_pixel":        "操作浏览器",
-	"capture_browser_screenshot": "操作浏览器",
-	"browser_subagent":           "操作浏览器",
-	"invoke_subagent":            "调度代理",
-	"manage_subagents":           "调度代理",
-	"define_subagent":            "调度代理",
-	"send_message":               "调度代理",
-	"swarm":                      "调度代理",
-	"read_board":                 "调度代理",
-	"post_message":               "调度代理",
-	"swarm_wait":                 "调度代理",
-	"agent":                      "调度代理",
-	"task":                       "调度代理",
-	"task_boundary":              "规划任务",
-	"todo_write":                 "规划任务",
-	"update_task":                "规划任务",
-	"ask_question":               "等待确认",
-	"notify_user":                "生成回复",
-}
-
 func resolveToolCallActionLabel(toolName string) string {
-	clean := strings.TrimSpace(strings.ToLower(toolName))
-	if clean == "" {
-		return "调用工具"
-	}
-	if label, ok := hudToolCallActionLabels[clean]; ok {
-		return label
-	}
-	if strings.HasPrefix(clean, "browser_") || strings.Contains(clean, "playwright") || strings.Contains(clean, "chrome-devtools") {
-		return "操作浏览器"
-	}
-	return "调用工具"
+	return model.ResolveToolActionLabel(toolName)
 }
 
 func isAuxiliaryHUDActionKind(kind string) bool {
-	switch strings.TrimSpace(kind) {
-	case "compression_task", "agent_monitoring", "web_search", "terminal_classifier", "title_generation":
-		return true
-	default:
-		return false
-	}
+	return model.IsAuxiliaryActionKind(kind)
 }
 
 func resolveHUDLiveAction(sess *model.ActiveSessionNodeState) (kind, label, target string) {
-	if sess == nil {
-		return "thinking", "模型思考", ""
-	}
-	kind = strings.TrimSpace(sess.ActionKind)
-	toolName := strings.TrimSpace(sess.ToolCallName)
-	target = strings.TrimSpace(sess.ActionTarget)
-
-	switch kind {
-	case "compression_task":
-		return kind, "上下文压缩", target
-	case "agent_monitoring":
-		if target == "" && toolName != "" {
-			target = toolName
-		}
-		return kind, "安全审查", target
-	case "web_search":
-		return kind, "联网搜索", target
-	case "terminal_classifier":
-		return kind, "终端检测", target
-	case "title_generation":
-		return kind, "生成标题", target
-	case "tool_call", "local_tool":
-		label = resolveToolCallActionLabel(toolName)
-		if target == "" && label == "调用工具" && toolName != "" {
-			target = toolName
-		}
-		return "tool_call", label, target
-	case "responding":
-		return kind, "生成回复", ""
-	case "thinking":
-		return kind, "模型思考", ""
-	default:
-		if sess.FlowPhase == model.PhaseStreamingBack {
-			return "responding", "生成回复", ""
-		}
-		return "thinking", "模型思考", ""
-	}
+	return model.ResolveSessionActionLabel(sess)
 }
 
 func (s *StudioService) applyInFlightHUDMetrics(

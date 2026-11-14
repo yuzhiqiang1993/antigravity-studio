@@ -671,6 +671,7 @@ func (r *InFlightRegistry) snapshotLocked(now time.Time) []model.ActiveSessionNo
 				}
 			}
 		}
+		_, actionLabel, _ := model.ResolveActionLabel(e.flowPhase, e.actionKind, e.toolCallName, e.actionTarget)
 		result = append(result, model.ActiveSessionNodeState{
 			SessionAttribution: e.attribution,
 			SessionID:          e.sessionID,
@@ -689,6 +690,7 @@ func (r *InFlightRegistry) snapshotLocked(now time.Time) []model.ActiveSessionNo
 			ContextBreakdown:   e.contextBreakdown,
 			FlowPhase:          e.flowPhase,
 			ActionKind:         e.actionKind,
+			ActionLabel:        actionLabel,
 			ToolCallName:       e.toolCallName,
 			ActionTarget:       e.actionTarget,
 			ExitAlpha:          alpha,

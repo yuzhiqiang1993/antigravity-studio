@@ -247,9 +247,9 @@ var compressionSearchGroups = []searchGroup{
 	{terms: []string{"安全审查", "安全复审", "安全护栏", "护栏", "safety", "monitoring", "agent_monitoring"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"agent_monitoring"}},
 	{terms: []string{"上下文压缩", "压缩任务", "checkpoint"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"compression_task"}},
 	{terms: []string{"压缩上下文", "已压缩", "checkpoint"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"compressed"}},
-	{terms: []string{"会话标题", "标题生成", "title"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"title_generation"}},
-	{terms: []string{"章节标题", "章节", "chapter", "chapter_title"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"chapter_title"}},
-	{terms: []string{"终端交互", "终端输入", "终端", "terminal", "stdin", "interaction"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"terminal_classifier"}},
+	{terms: []string{"生成标题", "会话标题", "会话标题生成", "标题生成", "title"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"title_generation"}},
+	{terms: []string{"章节标题", "章节标题生成", "章节", "chapter", "chapter_title"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"chapter_title"}},
+	{terms: []string{"终端检测", "终端交互检测", "终端交互", "终端输入", "终端", "terminal", "stdin", "interaction"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"terminal_classifier"}},
 	{terms: []string{"联网搜索", "搜索", "search"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"web_search"}},
 }
 
@@ -281,12 +281,20 @@ var routeSearchGroups = []searchGroup{
 }
 
 var actionSearchGroups = []searchGroup{
-	{terms: []string{"代码检索", "代码搜索", "search", "grep"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('grep_search', 'find_by_name', 'list_dir')"}},
-	{terms: []string{"文件阅读", "查看文件", "读取文件", "view", "read"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('view_file', 'read_resource', 'read_file')"}},
-	{terms: []string{"代码编辑", "修改代码", "创建文件", "edit", "write"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('replace_file_content', 'write_to_file', 'edit_file', 'write_file')"}},
-	{terms: []string{"命令执行", "终端命令", "command", "run"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('run_command', 'manage_task')"}},
-	{terms: []string{"联网检索", "web"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('search_web', 'read_url_content')"}},
-	{terms: []string{"委派代理", "子代理", "多代理", "蜂群", "subagent", "swarm"}, clauses: []string{"is_subagent = 1 OR lower(coalesce(tool_call_name, '')) IN ('invoke_subagent', 'manage_subagents', 'send_message', 'define_subagent', 'swarm', 'read_board', 'post_message', 'swarm_wait')"}},
+	{terms: []string{"检索文件", "代码检索", "代码搜索", "search", "grep", "glob", "ripgrep"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('grep_search', 'find_by_name', 'list_dir', 'glob', 'ripgrep', 'search_code')"}},
+	{terms: []string{"查看文件", "文件阅读", "读取文件", "view", "read"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('view_file', 'read_resource', 'read_file', 'view_file_outline', 'view_code_item', 'read_notebook')"}},
+	{terms: []string{"创建文件", "write", "create"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('write_to_file', 'write_file', 'create_file')"}},
+	{terms: []string{"编辑文件", "修改文件", "代码编辑", "修改代码", "edit"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('replace_file_content', 'multi_replace_file_content', 'edit_file', 'modify_file', 'notebook_edit')"}},
+	{terms: []string{"删除文件", "delete", "remove"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('delete_file', 'remove_file')"}},
+	{terms: []string{"执行命令", "命令执行", "终端命令", "command", "run", "bash"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('run_command', 'bash', 'execute_command', 'run_shell_command')"}},
+	{terms: []string{"查看终端", "终端交互", "terminal", "manage_task"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('command_status', 'send_command_input', 'read_terminal', 'manage_task')"}},
+	{terms: []string{"联网搜索", "网页搜索", "联网检索", "web_search"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('search_web', 'web_search')"}},
+	{terms: []string{"读取网页", "网页搜索", "fetch", "url"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('read_url_content', 'fetch_url', 'web_fetch')"}},
+	{terms: []string{"操作浏览器", "浏览器", "browser", "playwright", "chrome-devtools", "puppeteer"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('open_browser_url', 'read_browser_page', 'click_browser_pixel', 'capture_browser_screenshot', 'browser_subagent') OR lower(coalesce(tool_call_name, '')) LIKE 'browser\\_%' ESCAPE '\\' OR lower(coalesce(tool_call_name, '')) LIKE '%playwright%' OR lower(coalesce(tool_call_name, '')) LIKE '%chrome-devtools%' OR lower(coalesce(tool_call_name, '')) LIKE '%puppeteer%'"}},
+	{terms: []string{"规划任务", "task_boundary", "todo", "schedule"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('task_boundary', 'todo_write', 'update_task', 'schedule')"}},
+	{terms: []string{"等待确认", "ask_question"}, clauses: []string{"lower(coalesce(tool_call_name, '')) = 'ask_question'"}},
+	{terms: []string{"生成回复", "notify_user"}, clauses: []string{"lower(coalesce(tool_call_name, '')) = 'notify_user'"}},
+	{terms: []string{"唤起子代理", "管理子代理", "定义子代理", "发送消息", "蜂群调度", "读取看板", "等待协作", "委派代理", "子代理", "多代理", "蜂群", "subagent", "swarm"}, clauses: []string{"is_subagent = 1 OR lower(coalesce(tool_call_name, '')) IN ('invoke_subagent', 'agent', 'task', 'manage_subagents', 'send_message', 'define_subagent', 'swarm', 'read_board', 'post_message', 'swarm_wait')"}},
 }
 
 // semanticSearchClauses 匹配方向与 CMP 一致：展示名/别名包含查询词即命中。

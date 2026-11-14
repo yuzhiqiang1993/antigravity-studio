@@ -405,12 +405,18 @@ func (s *Server) seedInFlightLiveAction(reqID string, sess requestSessionContext
 	case CompressionStateCompressionTask:
 		s.inFlightRegistry.SetLiveAction(reqID, "compression_task", "", "", true)
 	case CompressionStateAgentMonitoring:
-		s.inFlightRegistry.SetLiveAction(reqID, "agent_monitoring", sess.Purpose.PendingTool, sess.Purpose.PendingTarget, true)
+		actionKind := "agent_monitoring"
+		if sess.Purpose.IsSecondReview {
+			actionKind = "agent_review"
+		}
+		s.inFlightRegistry.SetLiveAction(reqID, actionKind, sess.Purpose.PendingTool, sess.Purpose.PendingTarget, true)
 	case CompressionStateWebSearch:
 		s.inFlightRegistry.SetLiveAction(reqID, "web_search", "", "", true)
 	case CompressionStateTerminalClassifier:
 		s.inFlightRegistry.SetLiveAction(reqID, "terminal_classifier", "", "", true)
-	case CompressionStateTitleGeneration, CompressionStateChapterTitle:
+	case CompressionStateChapterTitle:
+		s.inFlightRegistry.SetLiveAction(reqID, "chapter_title", "", "", true)
+	case CompressionStateTitleGeneration:
 		s.inFlightRegistry.SetLiveAction(reqID, "title_generation", "", "", true)
 	default:
 		s.inFlightRegistry.SetLiveAction(reqID, "thinking", "", "", false)
