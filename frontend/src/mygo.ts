@@ -270,6 +270,7 @@ export interface ActiveSessionNodeState {
   context_breakdown?: ContextBreakdown;
   flow_phase: SessionFlowPhase;
   action_kind?: string;
+  action_label?: string;
   tool_call_name?: string;
   action_target?: string;
   exit_alpha: number;

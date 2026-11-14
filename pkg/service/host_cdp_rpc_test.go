@@ -817,15 +817,25 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 		t.Fatalf("unexpected live streaming perf: %+v", mLive.Performance)
 	}
 
-	// 工具调用实时动作映射（查看文件 / 执行命令 / 创建文件 / 未知工具兜底）
+	// 工具调用实时动作映射（查看文件 / 执行命令 / 创建文件 / 浏览 / 子代理 / 辅助审查 / 未知工具兜底）
 	toolCases := []struct {
 		kind, tool, target, wantLabel, wantTarget string
 	}{
 		{"thinking", "", "", "模型思考", ""},
+		{"responding", "", "", "生成回复", ""},
+		{"agent_monitoring", "run_command", "git status", "安全审查", "git status"},
+		{"agent_review", "run_command", "rm -rf /tmp/x", "安全复审", "rm -rf /tmp/x"},
+		{"chapter_title", "", "", "章节标题", ""},
 		{"tool_call", "view_file", "composer_hud.js (L1-50)", "查看文件", "composer_hud.js (L1-50)"},
 		{"tool_call", "run_command", "", "执行命令", ""},
+		{"tool_call", "command_status", "", "查看终端", ""},
 		{"tool_call", "write_to_file", "new.go", "创建文件", "new.go"},
 		{"tool_call", "replace_file_content", "edit.go", "编辑文件", "edit.go"},
+		{"tool_call", "delete_file", "old.go", "删除文件", "old.go"},
+		{"tool_call", "open_browser_url", "https://example.com", "操作浏览器", "https://example.com"},
+		{"tool_call", "ask_question", "", "等待确认", ""},
+		{"tool_call", "invoke_subagent", "", "唤起子代理", ""},
+		{"tool_call", "swarm", "", "蜂群调度", ""},
 		{"tool_call", "mcp_custom_lookup", "", "调用工具", "mcp_custom_lookup"},
 	}
 	for _, tc := range toolCases {
@@ -840,6 +850,18 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 		}
 		if mTool.SourceLabel != tc.wantLabel || mTool.Performance == nil || mTool.Performance.ActionLabel != tc.wantLabel || mTool.Performance.ActionTarget != tc.wantTarget {
 			t.Fatalf("tool(%s) = label:%q target:%q, want %q / %q", tc.tool, mTool.SourceLabel, mTool.Performance.ActionTarget, tc.wantLabel, tc.wantTarget)
+		}
+		// 同步核对 ActiveSessionNodeState 下发给 Studio 前端的 ActionLabel 一致性
+		var matchedSess *model.ActiveSessionNodeState
+		for _, item := range reg.GetActiveSessions() {
+			if item.RequestID == reqID {
+				copyItem := item
+				matchedSess = &copyItem
+				break
+			}
+		}
+		if matchedSess == nil || matchedSess.ActionLabel != tc.wantLabel {
+			t.Fatalf("ActiveSessionNodeState(%s/%s).ActionLabel = %v, want %q", tc.kind, tc.tool, matchedSess, tc.wantLabel)
 		}
 	}
 

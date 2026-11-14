@@ -142,7 +142,7 @@ func (s *StudioService) applyLocalStepHUDMetrics(
 	if base == nil || sess == nil {
 		return base
 	}
-	_, actionLabel, actionTarget := resolveHUDLiveAction(sess)
+	actionKind, actionLabel, actionTarget := resolveHUDLiveAction(sess)
 	if actionLabel == "" {
 		actionLabel = "执行命令"
 	}
@@ -178,7 +178,10 @@ func (s *StudioService) applyLocalStepHUDMetrics(
 	}
 	perf.SourceLabel = actionLabel
 	perf.Status = "streaming"
-	perf.ActionKind = "tool_call"
+	if actionKind == "" {
+		actionKind = "tool_call"
+	}
+	perf.ActionKind = actionKind
 	perf.ActionLabel = actionLabel
 	perf.ActionTarget = actionTarget
 	perf.ErrorHint = ""
@@ -242,7 +245,7 @@ func (s *StudioService) collectLocalRunningTopologySessions(
 			continue
 		}
 
-		actionKind, toolName, _, actionTarget := resolveLocalStepAction(step)
+		actionKind, toolName, actionLabel, actionTarget := resolveLocalStepAction(step)
 		modelID := firstNonEmptyString(cand.runtimeModelID, cand.upstreamModelID, cand.responseModelID, cand.requestedModelID, cand.modelID)
 		ctxTokens := cand.contextTokens
 		if (modelID == "" || ctxTokens <= 0) && dbPath != "" {
@@ -295,6 +298,7 @@ func (s *StudioService) collectLocalRunningTopologySessions(
 			ContextTokens:    ctxTokens,
 			FlowPhase:        model.PhaseStreamingBack,
 			ActionKind:       actionKind,
+			ActionLabel:      actionLabel,
 			ToolCallName:     toolName,
 			ActionTarget:     actionTarget,
 			ExitAlpha:        1.0,
