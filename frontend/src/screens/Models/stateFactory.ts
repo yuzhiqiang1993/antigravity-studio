@@ -63,7 +63,11 @@ export function createOfficialCardState(
 
   return {
     title: group.baseName,
-    brand: resolveModelBrand(group.baseName),
+    brand: resolveModelBrand(group.baseName, {
+      vendor: item.providerVendor,
+      apiProvider: item.catalogApiProvider,
+      modelId: item.canonicalModelId || item.providerModelId || item.runtimeModelId || item.catalogModelId,
+    }),
     isEnabled: !isGroupDisabled(group, disabledCatalogModelIds),
     onToggleEnabled: params.onToggle,
     contextLimitText: contextText,
@@ -137,7 +141,10 @@ export function createCustomCardState(
   return {
     title: modelTitle,
     subtitle: customSubtitle,
-    brand: resolveModelBrand(modelTitle),
+    brand: resolveModelBrand(modelTitle, {
+      vendor: model.provider_vendor,
+      modelId: model.canonical_model_id || model.provider_model_id,
+    }),
     isEnabled: model.enabled,
     onToggleEnabled: params.onToggleEnabled,
     testStatus: params.testStatus ?? null,

@@ -185,8 +185,8 @@ export function cleanSeriesDisplayName(displayName: string, fallbackKey: string)
   return text || fallbackKey;
 }
 
-export function inferModelFamily(seriesKey: string): 'claude' | 'gemini' | 'other' {
-  const lower = seriesKey.toLowerCase();
+export function inferModelFamily(seriesKey: string, providerHint?: string | null): 'claude' | 'gemini' | 'other' {
+  const lower = `${seriesKey} ${providerHint ?? ''}`.toLowerCase();
   if (
     lower.includes('claude') ||
     lower.includes('anthropic') ||
@@ -196,7 +196,13 @@ export function inferModelFamily(seriesKey: string): 'claude' | 'gemini' | 'othe
   ) {
     return 'claude';
   }
-  if (lower.includes('gemini') || lower.includes('gemma') || lower.includes('gecko')) {
+  if (
+    lower.includes('gemini') ||
+    lower.includes('gemma') ||
+    lower.includes('gecko') ||
+    lower.includes('google') ||
+    lower.includes('vertex')
+  ) {
     return 'gemini';
   }
   return 'other';
@@ -373,6 +379,7 @@ export function aggregateDispatchModelSeries(
     rawDisplayName: string,
     sortOrder?: number | null,
     extraAliases: Array<string | undefined | null> = [],
+    providerHint?: string | null,
   ): AggregatorEntry | null => {
     if (!rawId || isPlaceholderModelId(rawId) || isInternalOrAuxModelId(rawId)) {
       return null;
@@ -387,6 +394,12 @@ export function aggregateDispatchModelSeries(
     const cleanedName = cleanSeriesDisplayName(rawDisplayName, key);
     const existing = byKey.get(key);
     if (existing) {
+      if (existing.family === 'other') {
+        const inferred = inferModelFamily(key, providerHint);
+        if (inferred !== 'other') {
+          existing.family = inferred;
+        }
+      }
       if (
         rawDisplayName &&
         (existing.displayName === existing.seriesKey || isRawProviderAliasId(existing.displayName)) &&
@@ -403,7 +416,7 @@ export function aggregateDispatchModelSeries(
     const created: AggregatorEntry = {
       seriesKey: key,
       displayName: cleanedName,
-      family: inferModelFamily(key),
+      family: inferModelFamily(key, providerHint),
       hasActive: false,
       hasDisabled: false,
       minSortOrder:
@@ -486,10 +499,13 @@ export function aggregateDispatchModelSeries(
         continue;
       }
 
-      const entry = ensureEntry(primaryId, m.displayName, m.agentSortOrder, [
-        m.id,
-        m.runtimeModelId,
-      ]);
+      const entry = ensureEntry(
+        primaryId,
+        m.displayName,
+        m.agentSortOrder,
+        [m.id, m.runtimeModelId],
+        m.family,
+      );
       if (!entry) continue;
       if (m.disabled) {
         entry.hasDisabled = true;
@@ -521,6 +537,9 @@ export function aggregateDispatchModelSeries(
       item.base_model_id,
       item.runtime_model_id,
     ];
+    const catalogProviderHint = [item.provider_vendor, item.catalog_api_provider]
+      .filter(Boolean)
+      .join(' ');
     if (hasAnyAccountAgentSort) {
       const matchedSeriesKey =
         allIds
@@ -532,11 +551,18 @@ export function aggregateDispatchModelSeries(
           item.display_name,
           item.agent_sort_order,
           allIds,
+          catalogProviderHint,
         );
       }
       continue;
     }
-    const entry = ensureEntry(rawId, item.display_name, item.agent_sort_order, allIds);
+    const entry = ensureEntry(
+      rawId,
+      item.display_name,
+      item.agent_sort_order,
+      allIds,
+      catalogProviderHint,
+    );
     if (entry) {
       entry.hasActive = true;
     }

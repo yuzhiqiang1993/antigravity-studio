@@ -687,6 +687,19 @@ async function main() {
   check('argon model weekly percentage', argonQuota?.percent, 85);
   check('argon model badge text', argonQuota?.badgeText, '周 85.00%');
 
+  // 非 literal argon ID 的模型通过快照 displayName / family 动态识别为 Argon 池
+  const opaqueQuotas = {
+    'acc-1': {
+      ...sampleQuotas['acc-1'],
+      models: [
+        { id: 'orch-tier-custom', runtimeModelId: 'orch-tier-custom', displayName: 'Agent Mode (Argon)', family: 'gemini-argon', window: 'weekly', percentage: 85, disabled: false },
+      ],
+    },
+  };
+  const opaqueArgonQuota = topo.resolveAccountModelQuota(sampleAccounts, opaqueQuotas, 'a@example.com', 'orch-tier-custom');
+  check('opaque argon model uses weekly quota via snapshot metadata', opaqueArgonQuota?.window, 'weekly');
+  check('opaque argon model weekly percentage', opaqueArgonQuota?.percent, 85);
+
   // 聚合到卡片：Argon 节点显示周配额
   const argonCard = topo.aggregateByAccountAndModel(
     [mkSession({ modelName: 'gemini-4-argon-medium' })],
@@ -1755,6 +1768,35 @@ async function main() {
   check('grouping isolates same baseName across vendors', isolatedGroups.length, 2);
   check('grouping preserves baseName', isolatedGroups[0].baseName, 'Alpha');
   check('grouping preserves baseName 2', isolatedGroups[1].baseName, 'Alpha');
+
+  // 受控推理档位括号拆分：身份括号保留在 baseName 中，仅思考档位拆分为变体
+  check('splitModelName keeps Argon identity bracket', grouping.splitModelName('Agent Mode (Argon)'), { baseName: 'Agent Mode (Argon)', variantLabel: null });
+  check('splitModelName keeps Carbon identity bracket', grouping.splitModelName('Agent Mode (Carbon)'), { baseName: 'Agent Mode (Carbon)', variantLabel: null });
+  check('splitModelName keeps Preview identity bracket', grouping.splitModelName('Model V3 (Preview)'), { baseName: 'Model V3 (Preview)', variantLabel: null });
+  check('splitModelName splits trailing effort bracket after identity', grouping.splitModelName('Agent Mode (Argon) (High)'), { baseName: 'Agent Mode (Argon)', variantLabel: 'High' });
+  check('splitModelName splits X-High effort bracket', grouping.splitModelName('Gemini Synth (X-High)'), { baseName: 'Gemini Synth', variantLabel: 'X-High' });
+
+  const distinctProductGroups = grouping.groupOfficialModels([
+    {
+      catalogModelId: 'agent-mode-argon',
+      displayName: 'Agent Mode (Argon)',
+      providerVendor: 'MODEL_PROVIDER_GOOGLE',
+      supportsReasoning: true,
+      isRecommended: true,
+      roles: ['agent'],
+      agentSortOrder: 0,
+    },
+    {
+      catalogModelId: 'agent-mode-carbon',
+      displayName: 'Agent Mode (Carbon)',
+      providerVendor: 'MODEL_PROVIDER_GOOGLE',
+      supportsReasoning: true,
+      isRecommended: true,
+      roles: ['agent'],
+      agentSortOrder: 1,
+    },
+  ]);
+  check('distinct product parentheses stay separate cards', distinctProductGroups.map((g) => g.baseName), ['Agent Mode (Argon)', 'Agent Mode (Carbon)']);
 
   // ---------- subagentModelUtils（策略候选与官方档位解析） ----------
   const subagent = await loadModule('src/screens/Settings/subagentModelUtils.ts');

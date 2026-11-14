@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { accountCapabilities, extractFeatureCapabilities, formatFeatureCapabilityTooltip, matchesCapabilityFilter, runtimeSchedulingGroup } from '../src/screens/Accounts/modelCapabilities.ts';
+import { accountCapabilities, extractFeatureCapabilities, formatFeatureCapabilityTooltip, isArgonModel, matchesCapabilityFilter, runtimeSchedulingGroup } from '../src/screens/Accounts/modelCapabilities.ts';
+import { aggregateDispatchModelSeries, inferModelFamily } from '../src/screens/Accounts/dialogs/modelDispatchLogic.ts';
 import { argonQuotaDisplay } from '../src/screens/Accounts/argonQuota.ts';
 import { calculateAccountDiagnosis, calculateDisplayAccounts } from '../src/screens/Accounts/displaySorter.ts';
 import { isServingInCurrentTab, modelTabFamilyKey } from '../src/screens/Accounts/types.ts';
@@ -370,4 +371,31 @@ test('formatFeatureCapabilityTooltip localizes upstream descriptions in zh-CN an
   };
   assert.equal(formatFeatureCapabilityTooltip(supportedPlain, 'zh-CN'), 'Gemini 4 Hydrogen：当前可用');
   assert.equal(formatFeatureCapabilityTooltip(supportedPlain, 'en-US'), 'Gemini 4 Hydrogen: Available');
+});
+
+test('non-gemini prefixed Argon models and Google protocol metadata classify dynamically', () => {
+  assert.equal(isArgonModel({ id: 'agent-synth-argon', displayName: 'Agent Synth (Argon)', family: 'gemini' }), true);
+  assert.equal(isArgonModel({ id: 'not-agent-argon', displayName: 'Not Agent Argon' }), false);
+  assert.equal(runtimeSchedulingGroup({ canonical_model_id: 'MODEL_PLACEHOLDER_M901', display_name: 'Agent Synth (Argon)', family: 'gemini' }), 'gemini-argon');
+  assert.equal(runtimeSchedulingGroup({ canonical_model_id: 'agent-synth-argon', family: 'gemini' }), 'gemini-argon');
+  assert.equal(runtimeSchedulingGroup({ canonical_model_id: 'agent-synth-carbon', display_name: 'Agent Synth (Carbon)', family: 'gemini' }), 'gemini');
+
+  assert.equal(inferModelFamily('agent-synth-argon', 'MODEL_PROVIDER_GOOGLE API_PROVIDER_GOOGLE_GEMINI'), 'gemini');
+  assert.equal(inferModelFamily('custom-vendor-model', 'MODEL_PROVIDER_ANTHROPIC'), 'claude');
+
+  const series = aggregateDispatchModelSeries([
+    {
+      catalog_model_id: 'agent-synth-argon',
+      canonical_model_id: 'agent-synth-argon',
+      display_name: 'Agent Synth (Argon)',
+      provider_vendor: 'MODEL_PROVIDER_GOOGLE',
+      catalog_api_provider: 'API_PROVIDER_GOOGLE_GEMINI',
+      is_recommended: true,
+      roles: ['agent'],
+      agent_sort_order: 2,
+    },
+  ], {});
+  assert.equal(series.length, 1);
+  assert.equal(series[0].family, 'gemini');
+  assert.equal(series[0].displayName, 'Agent Synth (Argon)');
 });

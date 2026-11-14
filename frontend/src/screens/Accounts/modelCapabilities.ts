@@ -8,6 +8,9 @@ export type SchedulingGroup = 'gemini' | 'gemini-argon' | 'claude';
 export interface ModelCapabilityCandidate extends Pick<ModelQuotaInfo, 'id'> {
   family?: string;
   displayName?: string;
+  display_name?: string;
+  modelName?: string;
+  model_name?: string;
   scheduling_group?: string;
   schedulingGroup?: string;
 }
@@ -273,10 +276,15 @@ export function extractFeatureCapabilities(snapshot?: AccountQuotaSnapshot | nul
   return entries;
 }
 
-/** 根据后端调度组、家族标记或规范模型名通用 argon 字根识别 Argon 模型（零版本号/占位符硬编码）。 */
+/** 根据后端调度组、家族标记或规范模型名/展示名通用 argon 标识识别 Argon 模型（零版本号/占位符硬编码）。 */
 export function isArgonModel(model: ModelCapabilityCandidate): boolean {
   const lowerID = String(model.id || '').trim().toLowerCase();
-  if (!lowerID || /-weekly$|-5h$/i.test(lowerID) || /^model_placeholder_m\d+$/i.test(lowerID)) {
+  if (
+    !lowerID ||
+    /-weekly$|-5h$|-daily$/i.test(lowerID) ||
+    /^model_placeholder_m\d+$/i.test(lowerID) ||
+    /^not[-_\s]/i.test(lowerID)
+  ) {
     return false;
   }
   const group = String(model.scheduling_group || model.schedulingGroup || '').toLowerCase();
@@ -284,7 +292,11 @@ export function isArgonModel(model: ModelCapabilityCandidate): boolean {
   if (group === 'gemini-argon' || family === 'gemini-argon') {
     return true;
   }
-  return /^(?:models\/)?gemini-[\w.-]*\bargon\b(?:-(?:low|minimal|medium|mid|high|tiered|thinking|disabled))?$/i.test(lowerID);
+  if (/^(?:models\/)?(?:gemini|[\w.-]+)-[\w.-]*\bargon\b(?:-(?:low|minimal|medium|mid|high|tiered|thinking|disabled))?$/i.test(lowerID)) {
+    return true;
+  }
+  const display = String(model.displayName || model.display_name || model.modelName || model.model_name || '').trim().toLowerCase();
+  return display !== '' && !/^not[-_\s]/i.test(display) && /\bargon\b/i.test(display);
 }
 
 /**
@@ -381,6 +393,10 @@ export function runtimeSchedulingGroup(record: Record<string, unknown>): Schedul
   if (/argon/.test(id)) return 'gemini-argon';
   if (id.includes('claude')) return 'claude';
   if (id.includes('gemini')) return 'gemini';
+  const display = String(record.display_name || record.displayName || '').toLowerCase();
+  if (/\bargon\b/.test(display)) return 'gemini-argon';
+  if (display.includes('claude')) return 'claude';
+  if (display.includes('gemini')) return 'gemini';
   return explicit === 'claude' || explicit === 'gemini' ? explicit : null;
 }
 
