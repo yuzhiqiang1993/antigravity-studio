@@ -1252,20 +1252,47 @@ test('composer_hud opens perf popover when hovering metrics row and displays ses
   assert.equal(topHud.querySelector('.agy-studio-hud-metrics-tail')?.textContent, '14 轮对话 · 29 次模型调用');
   assert.match(topHud.querySelector('.agy-studio-hud-pop-foot')?.textContent || '', /总用量.*512K/);
 
-  // 鼠标移入第二行红框指标区可触发弹出详情浮窗，移入弹窗本体时不关闭
+  const ctxSeg = env.document.querySelector('.agy-studio-hud-seg');
+  const ctxPop = ctxSeg?.querySelector('.agy-studio-hud-popover');
+  assert.ok(ctxSeg && ctxPop);
+
+  // 鼠标移入触发区不再触发弹窗，防止无意识悬浮误触
   assert.equal(perfPop.classList.contains('is-open'), false);
+  assert.equal(ctxSeg.classList.contains('is-open'), false);
+  assert.equal(subPill.classList.contains('is-open'), false);
   metricsRow.dispatchEvent({ type: 'mouseenter' });
+  topTrigger.dispatchEvent({ type: 'mouseenter' });
+  ctxSeg.dispatchEvent({ type: 'mouseenter' });
+  subPill.dispatchEvent({ type: 'mouseenter' });
+  assert.equal(perfPop.classList.contains('is-open'), false);
+  assert.equal(ctxSeg.classList.contains('is-open'), false);
+  assert.equal(subPill.classList.contains('is-open'), false);
+
+  // 点击第二行指标区切换打开，点击弹窗本体不关闭，再次点击关闭
+  metricsRow.click();
   assert.equal(perfPop.classList.contains('is-open'), true);
-  metricsRow.dispatchEvent({ type: 'mouseleave', relatedTarget: perfPop });
+  perfPop.dispatchEvent({ type: 'click', target: perfPop });
   assert.equal(perfPop.classList.contains('is-open'), true);
-  perfPop.dispatchEvent({ type: 'mouseleave', relatedTarget: null });
-  await new Promise((resolve) => setTimeout(resolve, 120));
+  metricsRow.click();
   assert.equal(perfPop.classList.contains('is-open'), false);
 
-  // 鼠标移入顶部主触发条也可打开；切入子代理触发条时立即关闭以防弹窗重叠
-  topTrigger.dispatchEvent({ type: 'mouseenter' });
+  // 点击顶部主触发条打开 perfPop；点击子代理胶囊与上下文区时互斥切换；点击外部与 Escape 均关闭
+  topTrigger.click();
   assert.equal(perfPop.classList.contains('is-open'), true);
-  subPill.dispatchEvent({ type: 'mouseenter' });
+  subPill.click();
+  assert.equal(perfPop.classList.contains('is-open'), false);
+  assert.equal(subPill.classList.contains('is-open'), true);
+  ctxSeg.click();
+  assert.equal(subPill.classList.contains('is-open'), false);
+  assert.equal(ctxSeg.classList.contains('is-open'), true);
+  ctxSeg.dispatchEvent({ type: 'click', target: ctxPop });
+  assert.equal(ctxSeg.classList.contains('is-open'), true);
+  env.document.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assert.equal(ctxSeg.classList.contains('is-open'), false);
+
+  topTrigger.click();
+  assert.equal(perfPop.classList.contains('is-open'), true);
+  env.document.dispatchEvent({ type: 'click', target: env.document.body });
   assert.equal(perfPop.classList.contains('is-open'), false);
 
   env.window.__studioHudUnmount();
