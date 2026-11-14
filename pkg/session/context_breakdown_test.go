@@ -624,6 +624,58 @@ func TestOptimizePromptMultiAccountPreferredFailoverAndSSE(t *testing.T) {
 	if len(loadProjects) != 2 {
 		t.Fatalf("expected loadCodeAssist per healthy account, got %v", loadProjects)
 	}
+
+	// 验证指定模型在可用账号均失败时直接报错并提示更换配置，绝不回退到其他兜底模型（且非 Gemini 配额模型不入候选池）。
+	if rankedNonGemini := SelectPromptOptimizeModels("", []string{"gemini-3-flash"}, map[string]model.AccountQuotaSnapshot{
+		"acc-1": {AccountID: "acc-1", Models: []model.ModelQuotaInfo{{ID: "gpt-oss-120b-medium", RemainingFraction: 1}, {ID: "gemini-3.8-flash-medium", RemainingFraction: 0.9}}},
+	}, "acc-1"); slicesContains(rankedNonGemini, "gpt-oss-120b-medium") {
+		t.Fatalf("expected non-Gemini quota model gpt-oss-120b-medium to be excluded from optimize candidates, got %v", rankedNonGemini)
+	}
+
+	var fallbackCalls []string
+	allFailSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "loadCodeAssist") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"cloudaicompanionProject":"proj-fail"}`)
+			return
+		}
+		var body struct {
+			Model string `json:"model"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		fallbackCalls = append(fallbackCalls, body.Model)
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = io.WriteString(w, `{"error":"RESOURCE_EXHAUSTED"}`)
+	}))
+	defer allFailSrv.Close()
+
+	_, failErr := OptimizePrompt(context.Background(), PromptOptimizeRequest{
+		Text:    "测试指定模型失败不兜底",
+		ModelID: "gemini-3.8-flash-medium",
+		Accounts: []model.AccountInfo{
+			{ID: "acc-primary", Profile: model.AccountProfile{Email: "p@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-1", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
+			{ID: "acc-backup", Profile: model.AccountProfile{Email: "b@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-2", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
+		},
+		CandidateModels:  []string{"gemini-3-flash", "gpt-oss-120b-medium"},
+		Quotas:           quotas,
+		HTTPClient:       allFailSrv.Client(),
+		OfficialEndpoint: allFailSrv.URL + "/v1internal:streamGenerateContent?alt=sse",
+	})
+	if failErr == nil || !strings.Contains(failErr.Error(), "gemini-3.8-flash-medium") || !strings.Contains(failErr.Error(), "更换提示词优化模型配置") {
+		t.Fatalf("expected explicit model error prompting model config change, got %v", failErr)
+	}
+	if len(fallbackCalls) != 2 || fallbackCalls[0] != "gemini-3.8-flash-medium" || fallbackCalls[1] != "gemini-3.8-flash-medium" {
+		t.Fatalf("expected no fallback to other models when preferred fails, got calls=%v", fallbackCalls)
+	}
+}
+
+func slicesContains(list []string, target string) bool {
+	for _, item := range list {
+		if item == target {
+			return true
+		}
+	}
+	return false
 }
 
 func makeTestPNGDataURI(t *testing.T, w, h int) string {

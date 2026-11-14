@@ -334,7 +334,7 @@ func (s *StudioService) optimizePromptWithEndpoint(
 
 	var httpClient *http.Client
 	if s.clientRegistry != nil {
-		if preferredModel != "" && (forceLocalProxy || !isGeminiOptimizeCandidate(preferredModel)) && localProxy != "" && strings.TrimSpace(officialEndpoint) == "" {
+		if forceLocalProxy && localProxy != "" && strings.TrimSpace(officialEndpoint) == "" {
 			httpClient = s.clientRegistry.GlobalAPIClient()
 		} else if account != nil {
 			httpClient = s.clientRegistry.GetAPIClient(account)
@@ -2774,10 +2774,6 @@ func isAuxiliaryHUDCompressionState(state string) bool {
 	default:
 		return false
 	}
-}
-
-func isGeminiOptimizeCandidate(modelID string) bool {
-	return strings.Contains(strings.ToLower(strings.TrimSpace(modelID)), "gemini")
 }
 
 func nullInt64Ptr(v sql.NullInt64) (*int, int) {
