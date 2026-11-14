@@ -534,3 +534,44 @@ test('heatmap levels follow quartiles and streak counts yesterday continuation w
   assert.equal(grid.longestStreak, 3);
   assert.equal(grid.currentStreak, 2);
 });
+
+test('heatmap applies P95 color scale when a single outlier spike far exceeds normal active days', () => {
+  const anchor = new Date(2026, 10, 13, 12, 0, 0);
+  const buckets = [];
+  for (let i = 1; i <= 11; i++) {
+    buckets.push({
+      date: `2026-11-${String(i).padStart(2, '0')}`,
+      input_tokens: i * 100_000,
+      output_tokens: 0,
+      cache_tokens: 0,
+      cache_write_tokens: 0,
+      reasoning_tokens: 0,
+      total_tokens: i * 100_000, // 100K .. 1.1M
+      call_count: 1,
+      cost_usd: 0.1,
+    });
+  }
+  buckets.push({
+    date: '2026-11-12',
+    input_tokens: 50_000_000, // 50M outlier (> 2.5x P95)
+    output_tokens: 0,
+    cache_tokens: 0,
+    cache_write_tokens: 0,
+    reasoning_tokens: 0,
+    total_tokens: 50_000_000,
+    call_count: 1,
+    cost_usd: 5.0,
+  });
+
+  const grid = buildHeatmapGrid(buckets, anchor, 52);
+  assert.equal(grid.maxDailyTokens, 50_000_000);
+  assert.equal(grid.maxDailyDate, '2026-11-12');
+  assert.ok(grid.scaleReferenceTokens < grid.maxDailyTokens);
+  assert.ok(grid.scaleReferenceTokens >= 1_000_000);
+
+  const cells = grid.columns.flatMap((c) => c.days);
+  const nov10 = cells.find((c) => c.date === '2026-11-10'); // 1.0M should not be crushed to Lv1
+  const nov12 = cells.find((c) => c.date === '2026-11-12');
+  assert.ok(nov10 && nov10.level >= 3, `expected normal high day level >= 3, got ${nov10?.level}`);
+  assert.equal(nov12?.level, 4);
+});

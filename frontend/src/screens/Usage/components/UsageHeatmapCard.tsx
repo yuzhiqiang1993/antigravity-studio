@@ -379,7 +379,16 @@ export const UsageHeatmapCard: React.FC<UsageHeatmapCardProps> = ({
         </div>
 
         {/* 右下角：少 [Lv0..Lv4] 多 图例 */}
-        <div className="flex items-center gap-1.5">
+        <div
+          className="flex items-center gap-1.5"
+          title={
+            grid.scaleReferenceTokens > 0 && grid.scaleReferenceTokens < grid.maxDailyTokens
+              ? isEnglish
+                ? `Using P95 (${formatTokens(grid.scaleReferenceTokens, true)}) color scale to avoid outlier skew`
+                : `已按 P95 (${formatTokens(grid.scaleReferenceTokens, false)}) 基准分色，避免单日极端峰值压平常规梯度`
+              : undefined
+          }
+        >
           <span>{s.usageHeatmapLess}</span>
           <div className="flex items-center gap-1">
             {([0, 1, 2, 3, 4] as HeatmapLevel[]).map((lv) => (

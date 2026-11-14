@@ -58,6 +58,26 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
   const pricingRevision = stats.pricing_revision
     ? s.usagePricingRevision.replace('$revision', stats.pricing_revision)
     : undefined;
+  const pricingCoverageHint = (() => {
+    const totalCalls = stats.total_calls ?? 0;
+    if (totalCalls <= 0 || (!incomplete && unpricedCalls <= 0 && uncertainCalls <= 0)) {
+      return undefined;
+    }
+    const pricedCalls = Math.max(0, totalCalls - unpricedCalls);
+    const pct = ((pricedCalls / totalCalls) * 100).toFixed(1).replace(/\.0$/, '');
+    const unpricedModels = (stats.model_buckets ?? [])
+      .filter((b) => !b.pricing_matched || b.pricing_status === 'unpriced')
+      .map((b) => b.display_name || b.id)
+      .filter(Boolean);
+    const preview = unpricedModels.slice(0, 3).join(', ');
+    const more = unpricedModels.length > 3 ? ` +${unpricedModels.length - 3}` : '';
+    const base = isEnglish
+      ? `Coverage ${pct}% (${pricedCalls}/${totalCalls} calls)`
+      : `计价覆盖率 ${pct}%（${pricedCalls}/${totalCalls} 次）`;
+    if (!preview) return base;
+    return isEnglish ? `${base} · Unpriced: ${preview}${more}` : `${base} · 缺价: ${preview}${more}`;
+  })();
+  const costTooltip = [pricingRevision, pricingCoverageHint].filter(Boolean).join(' · ') || undefined;
 
   // 缓存命中率：无数据显示 "—"，不完整时加 ≈ 前缀（1:1 对齐 Kotlin）
   const ratio = stats.prompt_cache_hit_ratio;
@@ -151,8 +171,8 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
           {/* 预估总成本 (对齐 CMP: 无额外美元图标，主色高亮) */}
           <div>
             <div className="text-xs font-medium text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
-              <StudioTooltip text={pricingRevision}>
-                <span tabIndex={pricingRevision ? 0 : undefined}>{s.usageKpiCostTitle}</span>
+              <StudioTooltip text={costTooltip}>
+                <span tabIndex={costTooltip ? 0 : undefined}>{s.usageKpiCostTitle}</span>
               </StudioTooltip>
             </div>
             <div className="flex items-baseline gap-1.5 mt-0.5">

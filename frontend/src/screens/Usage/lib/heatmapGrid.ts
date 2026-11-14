@@ -41,6 +41,7 @@ export interface HeatmapGridData {
   activeDays: number;
   maxDailyTokens: number;
   maxDailyDate: string | null;
+  scaleReferenceTokens: number;
   longestStreak: number;
   currentStreak: number;
 }
@@ -100,6 +101,26 @@ export function getHeatmapLevel(tokens: number, maxTokens: number): HeatmapLevel
 }
 
 /**
+ * 当活跃日 >= 10 天且历史单日最高值超过 P95 活跃日消耗的 2.5 倍时，
+ * 使用 P95 作为热力染色参考分母，防止单日异常突发峰值把全年其余日子全压平为 Lv1。
+ */
+export function resolveEffectiveHeatmapScaleMax(activeDailyTokens: readonly number[], rawMaxTokens: number): number {
+  if (!Number.isFinite(rawMaxTokens) || rawMaxTokens <= 0) {
+    return 0;
+  }
+  if (activeDailyTokens.length < 10) {
+    return rawMaxTokens;
+  }
+  const sorted = [...activeDailyTokens].sort((a, b) => a - b);
+  const p95Idx = Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * 0.95));
+  const p95 = sorted[p95Idx] ?? 0;
+  if (p95 > 0 && rawMaxTokens > p95 * 2.5) {
+    return p95;
+  }
+  return rawMaxTokens;
+}
+
+/**
  * 将后端返回的日级聚合桶构造成 53 列 × 7 行的 GitHub 风格日历矩阵。
  */
 export function buildHeatmapGrid(
@@ -132,6 +153,7 @@ export function buildHeatmapGrid(
 
   const totalCols = weeks + 1;
   const rawColumns: Omit<HeatmapDayCell, 'level'>[][] = [];
+  const activeDailyTokens: number[] = [];
   let maxDailyTokens = 0;
   let maxDailyDate: string | null = null;
   let totalTokens = 0;
@@ -169,6 +191,9 @@ export function buildHeatmapGrid(
           if (runningStreak > longestStreak) longestStreak = runningStreak;
         } else {
           runningStreak = 0;
+        }
+        if (tokens > 0) {
+          activeDailyTokens.push(tokens);
         }
         if (tokens > maxDailyTokens) {
           maxDailyTokens = tokens;
@@ -208,12 +233,14 @@ export function buildHeatmapGrid(
     }
   }
 
+  const scaleReferenceTokens = resolveEffectiveHeatmapScaleMax(activeDailyTokens, maxDailyTokens);
+
   // 分配颜色等级 Lv0..Lv4
   const columns: HeatmapWeekColumn[] = rawColumns.map((days, colIndex) => ({
     colIndex,
     days: days.map((cell) => ({
       ...cell,
-      level: cell.isFuture ? 0 : getHeatmapLevel(cell.totalTokens, maxDailyTokens),
+      level: cell.isFuture ? 0 : getHeatmapLevel(cell.totalTokens, scaleReferenceTokens),
     })),
   }));
 
@@ -263,6 +290,7 @@ export function buildHeatmapGrid(
     activeDays,
     maxDailyTokens,
     maxDailyDate,
+    scaleReferenceTokens,
     longestStreak,
     currentStreak,
   };
