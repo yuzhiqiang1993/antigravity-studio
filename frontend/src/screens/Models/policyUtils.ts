@@ -103,6 +103,21 @@ export function isSamePolicy(
   );
 }
 
+/** 判定本次保存的上下文窗口配置是否相对已保存状态发生实质变更。 */
+export function hasCompressionPolicyChanged(params: {
+  nextPolicy: ModelCompressionPolicy | null;
+  initialPolicy?: ModelCompressionPolicy | null;
+  defaultPolicy?: ModelCompressionPolicy | null;
+  isCustomModel: boolean;
+  hasDefaultPolicy?: boolean;
+}): boolean {
+  const hasDefault = params.hasDefaultPolicy ?? (params.isCustomModel || params.defaultPolicy != null);
+  const effectiveDefault = hasDefault ? (params.defaultPolicy ?? null) : null;
+  const effectiveInitial = params.initialPolicy ?? effectiveDefault;
+  const effectiveNext = params.nextPolicy ?? effectiveDefault;
+  return !isSamePolicy(effectiveInitial, effectiveNext);
+}
+
 /** Token 上限来源归一化。 */
 export function normalizeLimitSource(raw?: string | null): TokenLimitSourceId {
   switch ((raw ?? '').toLowerCase()) {

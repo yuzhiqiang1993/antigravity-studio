@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveOfficialContextLimit } from '../src/screens/Models/policyUtils.ts';
+import {
+  defaultForCustomModel,
+  hasCompressionPolicyChanged,
+  resolveOfficialContextLimit,
+} from '../src/screens/Models/policyUtils.ts';
 import { mergeDiscoveredTokenLimit } from '../src/screens/Models/configMapper.ts';
 import { resolveModelContextProfile, resolveModelContextWindow } from '../src/utils/modelContextWindow.ts';
 import { formatContextSummaryText, resolveContextLimitMeta, resolveContextUsage } from '../src/utils/contextBreakdown.ts';
@@ -460,4 +464,65 @@ test('formatContextSummaryText and resolveContextLimitMeta focus on window size 
   assert.equal(overSummary.overStr, '24.0K');
   assert.equal(overSummary.physicalStr, null);
   assert.equal(overSummary.tooltipText, '109.4% · 已用 280.0K / 256.0K · 超出 24.0K');
+});
+
+test('hasCompressionPolicyChanged distinguishes unchanged defaults from real overrides and resets', () => {
+  const defaultPolicy = defaultForCustomModel(1_048_576, 16_384);
+  const custom512k = { ...defaultPolicy, max_token_limit: 512_000, token_threshold: 280_000 };
+
+  assert.equal(hasCompressionPolicyChanged({
+    nextPolicy: null,
+    initialPolicy: defaultPolicy,
+    defaultPolicy,
+    isCustomModel: false,
+    hasDefaultPolicy: true,
+  }), false);
+
+  assert.equal(hasCompressionPolicyChanged({
+    nextPolicy: custom512k,
+    initialPolicy: defaultPolicy,
+    defaultPolicy,
+    isCustomModel: false,
+    hasDefaultPolicy: true,
+  }), true);
+
+  assert.equal(hasCompressionPolicyChanged({
+    nextPolicy: null,
+    initialPolicy: custom512k,
+    defaultPolicy,
+    isCustomModel: false,
+    hasDefaultPolicy: true,
+  }), true);
+
+  assert.equal(hasCompressionPolicyChanged({
+    nextPolicy: custom512k,
+    initialPolicy: custom512k,
+    defaultPolicy,
+    isCustomModel: false,
+    hasDefaultPolicy: true,
+  }), false);
+
+  assert.equal(hasCompressionPolicyChanged({
+    nextPolicy: defaultPolicy,
+    initialPolicy: null,
+    defaultPolicy,
+    isCustomModel: false,
+    hasDefaultPolicy: false,
+  }), true);
+
+  assert.equal(hasCompressionPolicyChanged({
+    nextPolicy: null,
+    initialPolicy: defaultPolicy,
+    defaultPolicy,
+    isCustomModel: false,
+    hasDefaultPolicy: false,
+  }), true);
+
+  assert.equal(hasCompressionPolicyChanged({
+    nextPolicy: null,
+    initialPolicy: null,
+    defaultPolicy,
+    isCustomModel: true,
+    hasDefaultPolicy: true,
+  }), false);
 });

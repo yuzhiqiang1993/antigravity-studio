@@ -1,9 +1,9 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { AlertCircle, Gauge, Circle } from 'lucide-react';
+import { AlertCircle, Gauge, Circle, RotateCw } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import type { I18nDictionary } from '../../../i18n';
 import { fillTemplate, formatCommaNumber, formatTokenDisplay } from '../providerUtils';
-import { defaultForCustomModel } from '../policyUtils';
+import { defaultForCustomModel, hasCompressionPolicyChanged } from '../policyUtils';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
 import { StudioSegmented } from '../../../components/StudioSegmented';
@@ -103,6 +103,7 @@ export interface PolicyEditorDialogProps {
   modelDisplayName?: string | null;
   initialPolicy?: ModelCompressionPolicy | null;
   defaultPolicy?: ModelCompressionPolicy | null;
+  hasDefaultPolicy?: boolean;
   contextWindow?: number | null;
   outputTokenLimit?: number | null;
   isCustomModel: boolean;
@@ -115,13 +116,14 @@ export interface PolicyEditorDialogProps {
  *
  * 结构：Header（标题 + 模型徽标 + 上下文说明）→ 预设分段选择器
  * → 参数卡片（预设模式只读指标 / 自定义模式智能输入）
- * → 容量分布条 → Footer（校验错误 + 取消 / 保存）。
+ * → 容量分布条 → Footer（校验错误 / 重启提示 + 取消 / 保存）。
  */
 export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
   modelId,
   modelDisplayName,
   initialPolicy,
   defaultPolicy,
+  hasDefaultPolicy,
   contextWindow,
   outputTokenLimit,
   isCustomModel,
@@ -334,7 +336,7 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
     setThresholdText(trimmed);
   }, []);
 
-  const buildPolicyToSave = useCallback((): ModelCompressionPolicy | null => {
+  const policyToSave = useMemo((): ModelCompressionPolicy | null => {
     if (isDefaultMode) return null;
     return {
       ...resolvedDefault,
@@ -346,17 +348,29 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
     };
   }, [isDefaultMode, resolvedDefault, displayThreshold, displayLimit, safeOutputReserve]);
 
+  const hasChanges = useMemo(
+    () =>
+      isValid &&
+      hasCompressionPolicyChanged({
+        nextPolicy: policyToSave,
+        initialPolicy,
+        defaultPolicy: resolvedDefault,
+        isCustomModel,
+        hasDefaultPolicy,
+      }),
+    [isValid, policyToSave, initialPolicy, resolvedDefault, isCustomModel, hasDefaultPolicy],
+  );
+
   const handleSave = useCallback(async () => {
     if (saving) return;
     setSaving(true);
     try {
-      const policy = buildPolicyToSave();
-      const shouldClose = await onSave(policy);
+      const shouldClose = await onSave(policyToSave);
       if (shouldClose) onDismiss();
     } finally {
       setSaving(false);
     }
-  }, [saving, buildPolicyToSave, onSave, onDismiss]);
+  }, [saving, policyToSave, onSave, onDismiss]);
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -404,8 +418,8 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
       contentClassName="flex flex-col gap-3.5"
       actions={
         <>
-          <div className="min-w-0 flex-1">
-            {validationError && (
+          <div className="min-w-0 flex-1 pr-3">
+            {validationError ? (
               <div className="flex items-center gap-1.5">
                 <AlertCircle size={16} className="shrink-0" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }} />
                 <span
@@ -414,6 +428,29 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
                   title={validationError}
                 >
                   {validationError}
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <RotateCw
+                  size={14}
+                  className="shrink-0"
+                  style={{
+                    color: hasChanges
+                      ? 'var(--studio-text-warning, #78350F)'
+                      : 'var(--md-sys-color-on-surface-variant, #475569)',
+                  }}
+                />
+                <span
+                  className={`truncate text-[12px] ${hasChanges ? 'font-medium' : ''}`}
+                  style={{
+                    color: hasChanges
+                      ? 'var(--studio-text-warning, #78350F)'
+                      : 'var(--md-sys-color-on-surface-variant, #475569)',
+                  }}
+                  title={hasChanges ? s.policyRestartHostModifiedHint : s.policyRestartHostHint}
+                >
+                  {hasChanges ? s.policyRestartHostModifiedHint : s.policyRestartHostHint}
                 </span>
               </div>
             )}
