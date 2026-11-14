@@ -1312,3 +1312,106 @@ test('relay dialog auto-disables and locks switch when pool becomes empty or hos
   await save(tree).props.onClick();
   assert.equal(saved.enabled, false);
 });
+
+test('wake views omit channel tags like pixel, render unified Pro badge variants, and align 5h group buckets', (context) => {
+  context.mock.method(Date, 'now', () => 2_099_913_600_000);
+  dictionary = zhCN;
+  const wakeIcons = Object.fromEntries(
+    ['UserSearch', 'CheckCircle2', 'TriangleAlert', 'CircleAlert', 'Clock', 'ChevronUp', 'ChevronDown', 'Loader2', 'MinusCircle']
+      .map((name) => [name, icons[name]])
+  );
+  const StudioTooltip = ({ text, children }) => React.createElement('span', { title: text }, children);
+  const wakeComponents = compile('dialogs/AccountWakeComponents.tsx', [
+    'AccountWakeTierBadge',
+    'AccountWakeQuotaPills',
+    'QuotaStatusPill',
+    'familyFiveHourCountdown',
+    'resolveArgonWeeklyInfo',
+    'resolveWakeAccountTierBadge',
+  ], { ...base, StudioTooltip });
+
+  const { AccountWakeStepSelectView } = compile('dialogs/AccountWakeStepSelectView.tsx', ['AccountWakeStepSelectView'], {
+    ...base,
+    ...wakeIcons,
+    ...wakeComponents,
+    StudioCheckbox: ({ checked }) => React.createElement('input', { type: 'checkbox', checked, readOnly: true }),
+    TierFilterChips: ({ options, value }) => React.createElement('div', { 'data-testid': 'tier-filter-chips', 'data-value': value },
+      options.map((opt) => React.createElement('span', { key: opt.value }, `${opt.label}:${opt.count}`))),
+    AccountTagSearchField: ({ placeholder, showTagFilter }) => React.createElement('div', { 'data-testid': 'wake-search', 'data-has-tag-menu': showTagFilter, 'data-placeholder': placeholder }),
+  });
+
+  const { AccountWakeStepResultsView } = compile('dialogs/AccountWakeStepResultsView.tsx', ['AccountWakeStepResultsView'], {
+    ...base,
+    ...wakeIcons,
+    ...wakeComponents,
+  });
+
+  const cohortPro = { id: 'p-adv', profile: { email: 'adv@example.test', tier: 'PRO' }, tags: ['pixel'], custom_note: '主力' };
+  const paidPro = { id: 'p-paid', profile: { email: 'paid@example.test', tier: 'PRO' }, tags: ['pixel'] };
+  const geminiOnlyPro = { id: 'p-gem', profile: { email: 'gem@example.test', tier: 'PRO' }, tags: ['pixel'] };
+  const expiredPro = { id: 'p-exp', profile: { email: 'exp@example.test', tier: 'PRO' }, status: 'EXPIRED', tags: ['pixel'] };
+
+  const wakeQuotas = {
+    'p-adv': independent,
+    'p-paid': { paidTierId: 'g1-pro-tier', models: [bucket('gemini-2.5-pro', '5h', 90), bucket('claude-sonnet-4-5', '5h', 80)] },
+    'p-gem': { paidTierId: 'g1-pro-tier', proChannelTier: 'PROMO_GEMINI_ONLY', models: [bucket('gemini-2.5-pro', '5h', 95)] },
+    'p-exp': independent,
+  };
+
+  // familyFiveHourCountdown uses normalizedDisplayGroups (groups + excludes Argon/disabled)
+  assert.ok(wakeComponents.familyFiveHourCountdown(independent, 'gemini', 2_099_913_600) != null);
+  assert.equal(wakeComponents.familyFiveHourCountdown({ models: [{ id: 'gemini-4-argon', family: 'gemini', window: '5h', resetTimeEpochSeconds: 2_100_000_000 }] }, 'gemini', 2_099_913_600), null);
+
+  const selectHtml = renderToStaticMarkup(React.createElement(AccountWakeStepSelectView, {
+    filteredAccounts: [cohortPro, paidPro, geminiOnlyPro, expiredPro],
+    totalAccountCount: 4,
+    progress: { isRunning: false, totalCount: 4, finishedCount: 0, successCount: 0, failedCount: 0, states: { 'p-adv': { isSelected: true, status: 'PENDING' } } },
+    quotas: wakeQuotas,
+    isPrivacyMode: false,
+    isDark: false,
+    tierFilterOptions: [{ value: 'ALL', label: zhCN.accountsTierFilterAll, count: 4 }, { value: 'PRO', label: zhCN.accountsTierGroupPro, count: 3 }],
+    tierFilter: 'ALL',
+    allAvailableTags: ['pixel'],
+    tagCounts: { pixel: 4 },
+    selectedTagFilter: null,
+    searchQuery: '',
+    isAllFilteredSelected: false,
+    onTierFilterChanged: () => {},
+    onTagFilterChanged: () => {},
+    onSearchQueryChanged: () => {},
+    onSelectAll: () => {},
+    onDeselectAll: () => {},
+    onSelectOnlyInactive: () => {},
+    onToggleAccountSelect: () => {},
+  }));
+
+  assert.equal(selectHtml.includes('pixel'), false);
+  assert.doesNotMatch(selectHtml, />PRO</);
+  assert.equal((selectHtml.match(/>Pro<\/span>/g) || []).length, 3);
+  assert.ok(selectHtml.includes('color:#806123'));
+  assert.ok(selectHtml.includes('color:#4338CA'));
+  assert.ok(selectHtml.includes('color:#475569'));
+  assert.ok(selectHtml.includes(zhCN.accountsNewModelsHint));
+  assert.ok(selectHtml.includes(zhCN.accountsTierProGeminiOnlyTooltip));
+  assert.ok(selectHtml.includes('(主力)'));
+
+  const resultsHtml = renderToStaticMarkup(React.createElement(AccountWakeStepResultsView, {
+    selectedAccounts: [cohortPro],
+    progress: { isRunning: false, totalCount: 1, finishedCount: 1, successCount: 1, failedCount: 0, states: { 'p-adv': { isSelected: true, status: 'SUCCESS' } } },
+    quotas: wakeQuotas,
+    isPrivacyMode: false,
+    isDark: false,
+    expandedAccountIds: [],
+    wakePrompt: 'hi',
+    wakeGemini: true,
+    wakeArgon: true,
+    wakeClaude: true,
+    onToggleExpanded: () => {},
+  }));
+
+  assert.equal(resultsHtml.includes('pixel'), false);
+  assert.ok(resultsHtml.includes('>Pro</span>'));
+  assert.ok(resultsHtml.includes('color:#806123'));
+  assert.equal(resultsHtml.includes('独立池'), false);
+  assert.equal(resultsHtml.includes('共用池'), false);
+});

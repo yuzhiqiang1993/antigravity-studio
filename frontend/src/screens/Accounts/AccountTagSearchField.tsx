@@ -14,7 +14,7 @@ export interface AccountTagFilterMenuProps {
   allAvailableTags: string[];
   tagCounts: Record<string, number>;
   totalCount: number;
-  onManageTags: () => void;
+  onManageTags?: () => void;
 }
 
 export const AccountTagFilterMenuContent: React.FC<AccountTagFilterMenuProps> = ({
@@ -45,8 +45,12 @@ export const AccountTagFilterMenuContent: React.FC<AccountTagFilterMenuProps> = 
           onClick={() => onSelectTag(selectedTag === tag ? null : tag)}
         />
       ))}
-      <StudioMenuDivider />
-      <StudioDropdownMenuItem text={t('accountsTagManage')} onClick={onManageTags} />
+      {onManageTags && (
+        <>
+          <StudioMenuDivider />
+          <StudioDropdownMenuItem text={t('accountsTagManage')} onClick={onManageTags} />
+        </>
+      )}
     </>
   );
 };
@@ -68,9 +72,14 @@ export interface AccountTagSearchFieldProps {
   allAvailableTags: string[];
   tagCounts: Record<string, number>;
   totalCount: number;
-  onManageTags: () => void;
-  width?: number;
+  onManageTags?: () => void;
+  width?: number | string;
   height?: number;
+  showTagFilter?: boolean;
+  showClearButton?: boolean;
+  disabled?: boolean;
+  placeholder?: string;
+  className?: string;
 }
 
 export const AccountTagSearchField: React.FC<AccountTagSearchFieldProps> = ({
@@ -84,13 +93,20 @@ export const AccountTagSearchField: React.FC<AccountTagSearchFieldProps> = ({
   onManageTags,
   width = 340,
   height = 40,
+  showTagFilter = true,
+  showClearButton = false,
+  disabled = false,
+  placeholder,
+  className = '',
 }) => {
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
     <div
-      className="relative flex items-center gap-2 rounded-md border pl-3 pr-1 transition-colors"
+      className={`relative flex items-center gap-2 rounded-md border pl-3 pr-1 transition-colors ${
+        disabled ? 'opacity-60' : ''
+      } ${className}`}
       style={{
         width,
         height,
@@ -113,9 +129,10 @@ export const AccountTagSearchField: React.FC<AccountTagSearchFieldProps> = ({
           <span className="max-w-[80px] truncate">{selectedTag}</span>
           <button
             type="button"
+            disabled={disabled}
             aria-label={t('commonClear')}
             onClick={() => onSelectTag(null)}
-            className="flex cursor-pointer items-center"
+            className="flex cursor-pointer items-center disabled:cursor-not-allowed"
           >
             <X size={12} />
           </button>
@@ -125,52 +142,73 @@ export const AccountTagSearchField: React.FC<AccountTagSearchFieldProps> = ({
       <input
         type="text"
         value={searchQuery}
+        disabled={disabled}
         onChange={(e) => onSearchQueryChange(e.target.value)}
-        placeholder={t('accountsSearchPlaceholder')}
-        className="min-w-0 flex-1 bg-transparent text-[12px] outline-none placeholder:text-[var(--studio-text-muted,#64748B)]"
+        placeholder={placeholder ?? t('accountsSearchPlaceholder')}
+        className="min-w-0 flex-1 bg-transparent text-[12px] outline-none placeholder:text-[var(--studio-text-muted,#64748B)] disabled:cursor-not-allowed"
         style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
       />
 
-      <div
-        className="h-5 w-px shrink-0"
-        style={{
-          backgroundColor:
-            'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 70%, transparent)',
-        }}
-      />
+      {showClearButton && searchQuery && !disabled && (
+        <button
+          type="button"
+          aria-label={t('commonClear')}
+          onClick={() => onSearchQueryChange('')}
+          className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+        >
+          <X size={12} />
+        </button>
+      )}
 
-      <button
-        type="button"
-        onClick={() => setMenuOpen(true)}
-        className="flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 text-[12px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-        style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
-      >
-        <LocalOfferIcon size={15} style={{ color: 'var(--studio-icon-base, #334155)' }} />
-        <span>{t('accountsTagFilter')}</span>
-        <ChevronDownIcon size={14} style={{ color: 'var(--studio-icon-base, #334155)' }} />
-      </button>
+      {showTagFilter && (
+        <>
+          <div
+            className="h-5 w-px shrink-0"
+            style={{
+              backgroundColor:
+                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 70%, transparent)',
+            }}
+          />
 
-      <StudioDropdownMenu
-        open={menuOpen}
-        onClose={() => setMenuOpen(false)}
-        align="right"
-        minWidth={220}
-      >
-        <AccountTagFilterMenuContent
-          selectedTag={selectedTag}
-          onSelectTag={(tag) => {
-            onSelectTag(tag);
-            setMenuOpen(false);
-          }}
-          allAvailableTags={allAvailableTags}
-          tagCounts={tagCounts}
-          totalCount={totalCount}
-          onManageTags={() => {
-            setMenuOpen(false);
-            onManageTags();
-          }}
-        />
-      </StudioDropdownMenu>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => setMenuOpen(true)}
+            className="flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 text-[12px] font-medium transition-colors hover:bg-black/5 disabled:cursor-not-allowed dark:hover:bg-white/10"
+            style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+          >
+            <LocalOfferIcon size={15} style={{ color: 'var(--studio-icon-base, #334155)' }} />
+            <span>{t('accountsTagFilter')}</span>
+            <ChevronDownIcon size={14} style={{ color: 'var(--studio-icon-base, #334155)' }} />
+          </button>
+
+          <StudioDropdownMenu
+            open={menuOpen && !disabled}
+            onClose={() => setMenuOpen(false)}
+            align="right"
+            minWidth={220}
+          >
+            <AccountTagFilterMenuContent
+              selectedTag={selectedTag}
+              onSelectTag={(tag) => {
+                onSelectTag(tag);
+                setMenuOpen(false);
+              }}
+              allAvailableTags={allAvailableTags}
+              tagCounts={tagCounts}
+              totalCount={totalCount}
+              onManageTags={
+                onManageTags
+                  ? () => {
+                      setMenuOpen(false);
+                      onManageTags();
+                    }
+                  : undefined
+              }
+            />
+          </StudioDropdownMenu>
+        </>
+      )}
     </div>
   );
 };

@@ -1,8 +1,22 @@
 import React from 'react';
-import type { AccountQuotaSnapshot } from '../../../types';
+import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
+import { StudioTooltip } from '../../../components/StudioTooltip';
+import { useTranslation } from '../../../i18n';
 import { argonQuotaDisplay, standardQuotaGroups } from '../argonQuota';
 import { familyQuotaBuckets, lowestQuota } from '../quotaBuckets';
-import { formatQuotaPercent, isQuotaTrulyExhausted, resolveQuotaPercent } from '../types';
+import {
+  proStandardBadgeStyle,
+  resolveAccountTierBadge,
+  type AccountTierBadgeMeta,
+} from '../tierBadge';
+import {
+  formatQuotaPercent,
+  isClaudeEligibleAccount,
+  isQuotaTrulyExhausted,
+  isSnapshotCredentialExpired,
+  normalizedDisplayGroups,
+  resolveQuotaPercent,
+} from '../types';
 export {
   type WakeModelOption,
 } from './accountWakeDefaults';
@@ -72,36 +86,60 @@ export const EMPTY_WAKE_PROGRESS: AccountWakeProgress = {
 /** 向导步骤（1:1 对齐 CMP `AccountWakeStep`） */
 export type AccountWakeStep = 'SELECT_ACCOUNTS' | 'CONFIGURE_MODELS' | 'EXECUTION_RESULTS';
 
-/** 标签筛选药丸（1:1 对齐 CMP `TagFilterPill`） */
-export const TagFilterPill: React.FC<{
-  label: string;
-  selected: boolean;
-  enabled?: boolean;
-  onClick: () => void;
-}> = ({ label, selected, enabled = true, onClick }) => (
-  <button
-    type="button"
-    disabled={!enabled}
-    onClick={onClick}
-    className={`flex h-7 shrink-0 items-center rounded-md border px-2.5 text-[14px] transition-colors ${
-      enabled ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'
-    }`}
-    style={{
-      backgroundColor: selected
-        ? 'var(--md-sys-color-primary-container, #E0F2FE)'
-        : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 50%, transparent)',
-      borderColor: selected
-        ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 60%, transparent)'
-        : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-      color: selected
-        ? 'var(--md-sys-color-on-primary-container, #075985)'
-        : 'var(--md-sys-color-on-surface-variant, #475569)',
-      fontWeight: selected ? 700 : 500,
-    }}
-  >
-    {label}
-  </button>
-);
+/** 解析与账号卡片一致的 Tier 徽章元数据；认证失效或既无快照又无资料档位时不展示 */
+export function resolveWakeAccountTierBadge(
+  account: AccountInfo,
+  snapshot: AccountQuotaSnapshot | null | undefined,
+  isDark: boolean,
+): AccountTierBadgeMeta | null {
+  const isAuthFailed =
+    account.status === 'EXPIRED' ||
+    (snapshot != null && isSnapshotCredentialExpired(snapshot));
+  if (isAuthFailed) return null;
+  if (!snapshot && !account.profile?.tier) return null;
+
+  const badge = resolveAccountTierBadge(snapshot, account.profile?.tier, isDark);
+  if (!snapshot && badge.tier === 'PRO' && account.claude_status === 'RESTRICTED') {
+    return {
+      ...badge,
+      style: proStandardBadgeStyle(isDark),
+      tooltipKey: 'accountsTierProGeminiOnlyTooltip',
+    };
+  }
+  return badge;
+}
+
+/** 账号订阅层级徽章（1:1 复用账号卡片 Pro/Ultra/Enterprise/Free 样式与悬浮提示） */
+export const AccountWakeTierBadge: React.FC<{
+  account: AccountInfo;
+  snapshot: AccountQuotaSnapshot | null | undefined;
+  isDark: boolean;
+}> = ({ account, snapshot, isDark }) => {
+  const { t } = useTranslation();
+  const badge = resolveWakeAccountTierBadge(account, snapshot, isDark);
+  if (!badge) return null;
+
+  const pill = (
+    <span
+      className="inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide select-none"
+      style={{
+        backgroundColor: badge.style.bg,
+        color: badge.style.text,
+        borderColor: badge.style.border,
+      }}
+    >
+      {t(badge.labelKey)}
+    </span>
+  );
+
+  return badge.tooltipKey ? (
+    <StudioTooltip text={t(badge.tooltipKey)} position="below">
+      {pill}
+    </StudioTooltip>
+  ) : (
+    pill
+  );
+};
 
 /** 配额状态药丸（遵循 App M3 低饱和语义令牌：已激活采用主题色，未激活采用中性表面色，拒绝多色杂乱堆叠） */
 export const QuotaStatusPill: React.FC<{
@@ -109,7 +147,6 @@ export const QuotaStatusPill: React.FC<{
   windowLabel?: string;
   valueText?: string | null;
   countdown?: string | null;
-  activeColor?: string;
   inactiveText?: string;
   isActive?: boolean;
 }> = ({
@@ -158,10 +195,49 @@ export const QuotaStatusPill: React.FC<{
   );
 };
 
-/**
- * 格式化周额度倒计时（如 '3d 5h', '12h 30m', '< 1m'）
- */
-export function formatWeeklyCountdown(
+/** 账号配额状态药丸组（Gemini 5H / Claude 5H / Argon 周配额，Step 1 与 Step 3 共用） */
+export const AccountWakeQuotaPills: React.FC<{
+  account: AccountInfo;
+  snapshot: AccountQuotaSnapshot | null | undefined;
+  now: number;
+  showClaude?: boolean;
+}> = ({ account, snapshot, now, showClaude = true }) => {
+  const { t } = useTranslation();
+  const argonInfo = resolveArgonWeeklyInfo(snapshot, now, {
+    shared: t('accountsWakePillShared'),
+    exhausted: t('accountsWakePillExhausted'),
+  });
+
+  return (
+    <>
+      <QuotaStatusPill
+        label="Gemini"
+        countdown={familyFiveHourCountdown(snapshot, 'gemini', now)}
+        inactiveText={t('accountsWakeWindowInactive')}
+      />
+
+      {showClaude && isClaudeEligibleAccount(account, snapshot) && (
+        <QuotaStatusPill
+          label="Claude"
+          countdown={familyFiveHourCountdown(snapshot, 'claude', now)}
+          inactiveText={t('accountsWakeWindowInactive')}
+        />
+      )}
+
+      {argonInfo && (
+        <QuotaStatusPill
+          label="Argon"
+          windowLabel={t('accountsWakePillArgonWeekly')}
+          valueText={`${t('accountsWakePillArgonWeekly')}: ${argonInfo.displayText}`}
+          isActive={!argonInfo.isExhausted}
+        />
+      )}
+    </>
+  );
+};
+
+/** 紧凑倒计时格式化（如 '3d 5h', '12h 30m', '< 1m'）；未设置或已过期返回 null */
+function formatCompactCountdown(
   resetTimeEpochSeconds: number | null | undefined,
   nowEpochSeconds: number
 ): string | null {
@@ -177,6 +253,8 @@ export function formatWeeklyCountdown(
   if (minutes > 0) return `${minutes}m`;
   return '< 1m';
 }
+
+export const formatWeeklyCountdown = formatCompactCountdown;
 
 export interface ArgonWeeklyInfo {
   isSupported: boolean;
@@ -260,31 +338,19 @@ export function resolveArgonWeeklyInfo(
 }
 
 /**
- * 计算指定模型族的 5 小时窗口倒计时文本。
+ * 计算指定普通模型族的 5 小时窗口倒计时文本（复用账号卡片的 groups/models 归并口径）。
  * 有未来重置时间时返回紧凑倒计时；否则返回 null（视为未激活）。
  */
 export function familyFiveHourCountdown(
-  snapshot: { models?: { family?: string | null; id: string; window: string; resetTimeEpochSeconds?: number | null }[] | null } | undefined,
+  snapshot: AccountQuotaSnapshot | null | undefined,
   family: string,
   nowEpochSeconds: number
 ): string | null {
   if (!snapshot) return null;
-  const models = snapshot.models || [];
-  const match = models.find(
-    (m) =>
-      (m.family || '').toLowerCase() === family &&
-      m.window === '5h' &&
-      (m.resetTimeEpochSeconds ?? 0) > nowEpochSeconds
+  const groups = normalizedDisplayGroups(snapshot);
+  const activeBuckets = familyQuotaBuckets(groups, family, '5h').filter(
+    (b) => (b.resetTimeEpochSeconds ?? 0) > nowEpochSeconds
   );
-  if (!match || !match.resetTimeEpochSeconds) return null;
-  const seconds = match.resetTimeEpochSeconds - nowEpochSeconds;
-  const totalMinutes = Math.floor(seconds / 60);
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  const days = Math.floor(hours / 24);
-  const remHours = hours % 24;
-  if (days > 0) return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
-  if (hours > 0) return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
-  if (minutes > 0) return `${minutes}m`;
-  return '< 1m';
+  const match = lowestQuota(activeBuckets);
+  return match ? formatCompactCountdown(match.resetTimeEpochSeconds, nowEpochSeconds) : null;
 }

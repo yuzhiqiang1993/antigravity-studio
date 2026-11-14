@@ -387,6 +387,7 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
           accounts={accounts}
           quotas={quotas}
           isPrivacyMode={isPrivacyMode}
+          isDark={isDark}
           initialSelectedAccountId={wakeAccountId}
           onDismiss={() => {
             setShowWakeModal(false);

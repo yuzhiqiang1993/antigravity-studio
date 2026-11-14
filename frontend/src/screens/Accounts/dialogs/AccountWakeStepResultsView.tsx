@@ -11,15 +11,14 @@ import {
 } from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { useTranslation } from '../../../i18n';
-import { maskEmail, isClaudeEligibleAccount } from '../types';
+import { maskEmail } from '../types';
 import {
   AccountWakeItemState,
   AccountWakeProgress,
+  AccountWakeQuotaPills,
   AccountWakeStatus,
-  QuotaStatusPill,
-  familyFiveHourCountdown,
+  AccountWakeTierBadge,
 } from './AccountWakeComponents';
-import { argonQuotaDisplay } from '../argonQuota';
 
 /** 状态徽章 */
 const StatusBadge: React.FC<{
@@ -286,6 +285,7 @@ export interface AccountWakeStepResultsViewProps {
   progress: AccountWakeProgress;
   quotas: Record<string, AccountQuotaSnapshot>;
   isPrivacyMode: boolean;
+  isDark?: boolean;
   expandedAccountIds: string[];
   wakePrompt: string;
   wakeGemini: boolean;
@@ -301,6 +301,7 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
   progress,
   quotas,
   isPrivacyMode,
+  isDark = false,
   expandedAccountIds,
   wakePrompt,
   wakeGemini,
@@ -486,7 +487,7 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
             ? maskEmail(account.profile?.email || '')
             : account.profile?.email || '';
           const snapshot = quotas[account.id];
-          const argonDisp = argonQuotaDisplay(snapshot);
+          const customNote = account.custom_note?.trim() || '';
 
           const cardStyle = (() => {
             switch (status) {
@@ -650,7 +651,7 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
               className="flex w-full flex-col gap-1.5 rounded-[10px] border px-3.5 py-2 transition-all"
               style={{ backgroundColor: cardStyle.bg, borderColor: cardStyle.border }}
             >
-              {/* 行 1：邮箱 + 标签 + 状态徽章 + 展开箭头 */}
+              {/* 行 1：邮箱 + 备注 + 订阅档位徽章 + 状态徽章 + 展开箭头 */}
               <div
                 role="button"
                 onClick={() => onToggleExpanded(account.id)}
@@ -663,22 +664,18 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
                   >
                     {displayEmail}
                   </span>
-                  {(account.tags || []).map((tag) => (
+                  {customNote && (
                     <span
-                      key={tag}
-                      className="shrink-0 rounded px-1.5 py-px text-[10px]"
-                      style={{
-                        backgroundColor:
-                          'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 60%, transparent)',
-                        color: 'var(--md-sys-color-on-surface-variant, #475569)',
-                      }}
+                      className="truncate text-[12px] font-medium"
+                      style={{ color: 'var(--studio-text-secondary, #334155)' }}
                     >
-                      {tag}
+                      ({customNote})
                     </span>
-                  ))}
+                  )}
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
+                  <AccountWakeTierBadge account={account} snapshot={snapshot} isDark={isDark} />
                   <StatusBadge
                     status={status}
                     itemState={itemState}
@@ -705,31 +702,18 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
                 </div>
               </div>
 
-              {/* 行 2：配额状态药丸（统一 M3 低饱和胶囊） */}
+              {/* 行 2：配额状态药丸（与 Step 1 共用统一展示组件） */}
               <div
                 role="button"
                 onClick={() => onToggleExpanded(account.id)}
                 className="flex cursor-pointer items-center gap-2 flex-wrap"
               >
-                <QuotaStatusPill
-                  label="Gemini"
-                  countdown={familyFiveHourCountdown(snapshot, 'gemini', now)}
-                  inactiveText={t('accountsWakeWindowInactive')}
+                <AccountWakeQuotaPills
+                  account={account}
+                  snapshot={snapshot}
+                  now={now}
+                  showClaude={wakeClaude}
                 />
-                {argonDisp && argonDisp.state !== 'disabled' && (
-                  <QuotaStatusPill
-                    label="Argon"
-                    valueText={argonDisp.state === 'independent' ? '独立池' : '共用池'}
-                    isActive={argonDisp.state === 'independent'}
-                  />
-                )}
-                {wakeClaude && isClaudeEligibleAccount(account, snapshot) && (
-                  <QuotaStatusPill
-                    label="Claude"
-                    countdown={familyFiveHourCountdown(snapshot, 'claude', now)}
-                    inactiveText={t('accountsWakeWindowInactive')}
-                  />
-                )}
               </div>
 
               {/* 折叠审计面板 */}
