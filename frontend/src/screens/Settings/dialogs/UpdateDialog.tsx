@@ -309,7 +309,13 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
       {asset.name && <p className="mt-3 break-all text-xs text-[var(--md-sys-color-on-surface-variant)]">{asset.name}</p>}
 
       {(downloading || failed || completed) && (
-        <div className="mt-3 rounded-xl border p-3">
+        <div
+          className="mt-3 rounded-xl border p-3"
+          style={{
+            borderColor: 'var(--md-sys-color-outline-variant)',
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 35%, transparent)',
+          }}
+        >
           {downloading && (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
@@ -334,7 +340,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
             </div>
           )}
           {completed && (
-            <div className="flex items-center gap-2 text-xs text-emerald-700">
+            <div className="flex items-center gap-2 text-xs font-medium text-[var(--studio-text-success)]">
               <CheckCircle2 size={15} />
               {canAutoInstall
                 ? '更新包已下载并校验，点击「安装并重启」即可自动完成升级'
@@ -342,7 +348,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
             </div>
           )}
           {failed && (
-            <div className="flex items-center justify-between gap-3 text-xs text-[var(--md-sys-color-error)]">
+            <div className="flex items-center justify-between gap-3 text-xs font-medium text-[var(--studio-text-error)]">
               <div className="flex min-w-0 items-center gap-2">
                 <CircleAlert size={15} className="shrink-0" />
                 <span className="truncate">{s.updateDialogDownloadFailed.replace('$error', downloadState.error || '')}</span>

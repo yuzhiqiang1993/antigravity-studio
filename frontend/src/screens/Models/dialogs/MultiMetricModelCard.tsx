@@ -66,7 +66,7 @@ const MetricColumnCard: React.FC<{
 
     <span
       className="truncate text-[10px]"
-      style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 85%, transparent)' }}
+      style={{ color: 'var(--studio-text-muted, #4B5B70)' }}
       title={footnoteText}
     >
       {footnoteText}
@@ -125,7 +125,7 @@ export const MultiMetricModelCard: React.FC<MultiMetricModelCardProps> = ({
           {displayName !== cleanedId && (
             <span
               className="truncate font-mono text-[10px]"
-              style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 75%, transparent)' }}
+              style={{ color: 'var(--studio-text-muted, #4B5B70)' }}
               title={cleanedId}
             >
               {cleanedId}

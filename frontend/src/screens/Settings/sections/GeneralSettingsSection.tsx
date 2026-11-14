@@ -383,7 +383,10 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
                 }}
               >
                 <StudioBrandMark className="w-3.5 h-3.5 shrink-0" />
-                <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" />
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: 'var(--studio-badge-success-dot, #065F46)' }}
+                />
                 <span className="text-[var(--studio-text-primary)]">
                   {previewText || t('settingsTrayPreviewEmpty')}
                 </span>

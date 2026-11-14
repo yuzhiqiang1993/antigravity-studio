@@ -184,7 +184,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
         >
           {/* 左侧：已选计数与快速筛选徽章 */}
           <div className="flex items-center gap-2.5">
-            <CheckSquare size={16} className="text-[var(--md-sys-color-primary,#0284C7)]" />
+            <CheckSquare size={16} className="text-[var(--md-sys-color-on-primary-container)]" />
             <span className="text-xs font-bold">
               {t('sessionsBatchSelectedCount' as never, { count: state.selectedSessionIds.size }) ||
                 `已选择 ${state.selectedSessionIds.size} 项`}
@@ -192,7 +192,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
 
             {/* 快速筛选生效微胶囊 */}
             {isCustomRuleActive && (
-              <div className="flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold bg-[var(--md-sys-color-primary,#0284C7)]/10 text-[var(--studio-text-accent)] border-[var(--md-sys-color-primary,#0284C7)]/30">
+              <div className="flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold studio-badge-active">
                 <Filter size={11} />
                 <span>{t('sessionsQuickFilterActiveBadge' as never) || '已启用快速筛选'}</span>
                 {onResetCleanupRule && (
@@ -223,7 +223,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
             <button
               type="button"
               onClick={onSelectAllVisible}
-              className="flex h-7 items-center rounded-lg px-2 text-xs font-semibold text-[var(--studio-text-accent)] hover:underline"
+              className="flex h-7 items-center rounded-lg px-2 text-xs font-semibold text-[var(--md-sys-color-on-primary-container)] hover:underline"
             >
               {t('sessionsBatchSelectAll' as never) || '全选当前结果'}
             </button>
@@ -245,7 +245,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
               type="button"
               disabled={state.selectedSessionIds.size === 0}
               onClick={() => onBatchDelete(Array.from(state.selectedSessionIds))}
-              className="flex h-7 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-white transition-opacity disabled:opacity-40 bg-[var(--studio-status-error,#EF4444)] hover:opacity-90"
+              className="flex h-7 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-[var(--studio-status-on-destructive,#FFFFFF)] transition-opacity disabled:opacity-40 bg-[var(--studio-status-destructive,#B91C1C)] hover:opacity-90"
             >
               <Trash2 size={13} />
               <span>
@@ -319,7 +319,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
                 ? t('sessionsNoMatchingSessions' as never) || '未找到匹配的会话记录'
                 : t('sessionsNoSessions' as never) || '暂无会话历史'}
             </div>
-            <p className="max-w-md text-xs text-[var(--studio-text-muted,#94A3B8)]">
+            <p className="max-w-md text-xs text-[var(--studio-text-muted,#4B5B70)]">
               {sessionsError && state.sessions.length === 0
                 ? sessionsError
                 : sourceDetectionIncomplete && state.sessions.length === 0

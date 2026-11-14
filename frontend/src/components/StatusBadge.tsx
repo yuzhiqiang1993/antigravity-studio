@@ -2,7 +2,7 @@ import React from 'react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
-export type StatusBadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
+export type StatusBadgeVariant = 'active' | 'success' | 'warning' | 'error' | 'info' | 'neutral';
 
 export interface StatusBadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
   variant?: StatusBadgeVariant;
@@ -22,25 +22,35 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
   ...props
 }) => {
   const variantStyles = {
+    active: {
+      badge:
+        'bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] border-[var(--studio-badge-active-border)]',
+      dot: 'bg-[var(--studio-badge-active-dot)]',
+    },
     success: {
-      badge: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border-emerald-200/60 dark:border-emerald-800/40',
-      dot: 'bg-emerald-500',
+      badge:
+        'bg-[var(--studio-badge-success-bg)] text-[var(--studio-badge-success-fg)] border-[var(--studio-badge-success-border)]',
+      dot: 'bg-[var(--studio-badge-success-dot)]',
     },
     warning: {
-      badge: 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border-amber-200/60 dark:border-amber-800/40',
-      dot: 'bg-amber-500',
+      badge:
+        'bg-[var(--studio-badge-warning-bg)] text-[var(--studio-badge-warning-fg)] border-[var(--studio-badge-warning-border)]',
+      dot: 'bg-[var(--studio-badge-warning-dot)]',
     },
     error: {
-      badge: 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border-rose-200/60 dark:border-rose-800/40',
-      dot: 'bg-rose-500',
+      badge:
+        'bg-[var(--studio-badge-error-bg)] text-[var(--studio-badge-error-fg)] border-[var(--studio-badge-error-border)]',
+      dot: 'bg-[var(--studio-badge-error-dot)]',
     },
     info: {
-      badge: 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] border-[color-mix(in_srgb,var(--md-sys-color-primary)_25%,transparent)]',
-      dot: 'bg-[var(--md-sys-color-primary)]',
+      badge:
+        'bg-[var(--studio-badge-info-bg)] text-[var(--studio-badge-info-fg)] border-[var(--studio-badge-info-border)]',
+      dot: 'bg-[var(--studio-badge-info-dot)]',
     },
     neutral: {
-      badge: 'bg-slate-100 text-slate-700 dark:bg-slate-800/60 dark:text-slate-300 border-slate-200/60 dark:border-slate-700/40',
-      dot: 'bg-slate-400',
+      badge:
+        'bg-[var(--studio-badge-neutral-bg)] text-[var(--studio-badge-neutral-fg)] border-[var(--studio-badge-neutral-border)]',
+      dot: 'bg-[var(--studio-badge-neutral-dot)]',
     },
   }[variant];
 
@@ -53,7 +63,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
     <span
       className={twMerge(
         clsx(
-          'inline-flex items-center font-medium rounded-full border shadow-2xs select-none transition-colors duration-150',
+          'inline-flex items-center font-semibold rounded-full border shadow-2xs select-none transition-colors duration-150',
           variantStyles.badge,
           sizeStyles,
           className
@@ -62,22 +72,13 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
       {...props}
     >
       {showDot && (
-        <span className="relative flex h-2 w-2">
-          {ping && (
-            <span
-              className={clsx(
-                'animate-ping absolute inline-flex h-full w-full rounded-full opacity-75',
-                variantStyles.dot
-              )}
-            />
+        <span
+          className={clsx(
+            'inline-flex h-2 w-2 shrink-0 rounded-full',
+            variantStyles.dot,
+            ping && 'studio-dot-gentle'
           )}
-          <span
-            className={clsx(
-              'relative inline-flex rounded-full h-2 w-2',
-              variantStyles.dot
-            )}
-          />
-        </span>
+        />
       )}
       <span>{label}</span>
     </span>

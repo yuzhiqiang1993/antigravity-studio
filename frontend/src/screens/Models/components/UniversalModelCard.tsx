@@ -83,9 +83,9 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
         return {
           icon: <CheckCircle2 size={13} />,
           label: latency,
-          color: 'var(--studio-status-success, #047857)',
-          bg: 'color-mix(in srgb, var(--studio-status-success, #047857) 10%, transparent)',
-          border: 'color-mix(in srgb, var(--studio-status-success, #047857) 30%, transparent)',
+          color: 'var(--studio-badge-success-fg, #064E3B)',
+          bg: 'var(--studio-badge-success-bg, #E6F2EC)',
+          border: 'var(--studio-badge-success-border)',
           tooltip: fillTemplate(s.modelsTestSuccess, { latency }),
         };
       }
@@ -93,18 +93,18 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
         return {
           icon: <RefreshCw size={13} className="animate-spin" />,
           label: s.modelsTesting,
-          color: 'var(--studio-status-warning, #92400E)',
-          bg: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 10%, transparent)',
-          border: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 30%, transparent)',
+          color: 'var(--studio-badge-warning-fg, #78350F)',
+          bg: 'var(--studio-badge-warning-bg, #FBF0D9)',
+          border: 'var(--studio-badge-warning-border)',
           tooltip: s.modelsTesting,
         };
       case 'ERROR':
         return {
           icon: <AlertCircle size={13} />,
           label: s.modelsTestFailed,
-          color: 'var(--md-sys-color-error, #B91C1C)',
-          bg: 'color-mix(in srgb, var(--md-sys-color-error, #B91C1C) 10%, transparent)',
-          border: 'color-mix(in srgb, var(--md-sys-color-error, #B91C1C) 30%, transparent)',
+          color: 'var(--studio-badge-error-fg, #7F1D1D)',
+          bg: 'var(--studio-badge-error-bg, #FDECEC)',
+          border: 'var(--studio-badge-error-border)',
           tooltip: effectiveTestStatus.error ?? s.modelsTestFailed,
         };
       default:
@@ -171,8 +171,8 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
             contentDescription={state.isEnabled ? s.modelsEnabledDesc : s.modelsDisabledDesc}
             tint={
               state.isEnabled
-                ? 'var(--md-sys-color-primary, #0284C7)'
-                : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 40%, transparent)'
+                ? 'var(--studio-text-accent, #075985)'
+                : 'var(--studio-icon-muted, #4B5B70)'
             }
             containerColor={
               state.isEnabled
@@ -342,7 +342,7 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
         <span
           className="text-[12px] font-medium"
           style={{
-            color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 85%, transparent)',
+            color: 'var(--studio-text-tertiary, #475569)',
           }}
         >
           {s.modelSpecsContextWindow}
@@ -356,13 +356,13 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
             className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px] transition-all duration-150 hover:brightness-[1.05] active:scale-[0.98]"
             style={{
               backgroundColor: state.isCompressionCustom
-                ? 'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 70%, transparent)'
+                ? 'var(--studio-badge-active-bg)'
                 : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 60%, transparent)',
               borderColor: state.isCompressionCustom
-                ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)'
+                ? 'var(--studio-badge-active-border)'
                 : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
               color: state.isCompressionCustom
-                ? 'var(--md-sys-color-primary, #0284C7)'
+                ? 'var(--studio-badge-active-fg)'
                 : 'var(--md-sys-color-on-surface-variant, #475569)',
               fontWeight: state.isCompressionCustom ? 600 : 500,
             }}

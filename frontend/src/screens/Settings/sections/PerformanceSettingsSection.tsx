@@ -159,8 +159,8 @@ const ResourcePanel: React.FC<{
       </div>
       {badge && (
         <span
-          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-            badgeTone === 'success' ? 'bg-emerald-50 text-emerald-700' : 'bg-sky-50 text-sky-700'
+          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+            badgeTone === 'success' ? 'studio-badge-success' : 'studio-badge-active'
           }`}
         >
           {badge}

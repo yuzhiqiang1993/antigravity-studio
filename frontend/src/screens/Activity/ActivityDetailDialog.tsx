@@ -119,7 +119,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   const isPending = statusCode === 0 && !hasError;
   const isBodyError = statusCode < 400 && hasError;
   const statusVariant: StatusBadgeVariant = isPending
-    ? 'info'
+    ? 'active'
     : isCancelled
       ? 'neutral'
       : isBodyError || statusCode >= 500
@@ -501,11 +501,11 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   };
 
   const errorTone = isCancelled
-    ? 'var(--md-sys-color-on-surface-variant, #475569)'
-    : 'var(--md-sys-color-error, #B91C1C)';
+    ? 'var(--studio-text-secondary, #334155)'
+    : 'var(--studio-text-error, #7F1D1D)';
   const errorSurface = isCancelled
-    ? 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 55%, transparent)'
-    : 'color-mix(in srgb, var(--md-sys-color-error-container, #FEE2E2) 45%, transparent)';
+    ? 'var(--studio-badge-neutral-bg)'
+    : 'var(--studio-badge-error-bg)';
 
   return (
     <StudioDialogScaffold
@@ -613,7 +613,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
                     <span>
                       {compressionMetrics.beforeTokens.toLocaleString()} tokens ({activityTokenLabel(compressionMetrics.beforeTokens)})
                       {compressionMetrics.isEstimatedBefore && (
-                        <span className="ml-1.5 text-[10.5px] opacity-70">({en ? 'Estimated' : '参考上轮估算'})</span>
+                        <span className="ml-1.5 text-[10.5px] text-[var(--studio-text-muted)]">({en ? 'Estimated' : '参考上轮估算'})</span>
                       )}
                     </span>
                   }
@@ -626,7 +626,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
                   compressionMetrics.afterTokens != null ? (
                     `${compressionMetrics.afterTokens.toLocaleString()} tokens (${activityTokenLabel(compressionMetrics.afterTokens)})`
                   ) : (
-                    <span className="text-amber-600 dark:text-amber-400">
+                    <span className="text-[var(--studio-text-warning)]">
                       {label('activityDetailCompressionAwaiting', '等待下轮续接请求确认...')}
                     </span>
                   )
@@ -637,7 +637,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
                 <DetailRow
                   name={label('activityDetailCompressionReleased', '释放 / 压缩率')}
                   value={`${compressionMetrics.savedTokens.toLocaleString()} tokens (${activityTokenLabel(compressionMetrics.savedTokens)})${compressionMetrics.reductionPercent != null ? ` · -${compressionMetrics.reductionPercent}%` : ''}`}
-                  tone="var(--md-sys-color-primary, #059669)"
+                  tone="var(--studio-text-success, #064E3B)"
                   mono
                 />
               )}
@@ -763,17 +763,17 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
           <MetricTile
             label={label('activityDetailDuration', '端到端总延迟')}
             value={isPending ? label('activityProcessing', '处理中...') : formatDuration(log.duration_ms)}
-            tone="var(--md-sys-color-tertiary, #0284C7)"
+            tone="var(--studio-text-info, #075985)"
           />
           <MetricTile
             label={label('activityDetailFirstToken', '首字生成延迟 (TTFT)')}
             value={firstTokenMs != null ? formatDuration(firstTokenMs) : '—'}
-            tone="var(--md-sys-color-primary, #4F46E5)"
+            tone="var(--studio-text-accent, #075985)"
           />
           <MetricTile
             label={label('activityDetailGenerationDuration', '生成吐字耗时')}
             value={generationMs != null ? formatDuration(generationMs) : '—'}
-            tone="var(--md-sys-color-secondary, #64748B)"
+            tone="var(--studio-text-secondary, #334155)"
           />
           <MetricTile
             label={label('activityDetailTps', '生成速率 (TPS)')}
@@ -786,7 +786,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
                     ? `-- (${speedReasonText})`
                     : '--'
             }
-            tone="var(--md-sys-color-primary, #059669)"
+            tone="var(--studio-text-accent, #075985)"
           />
           <MetricTile
             label={label('activityDetailThroughput', '端到端吞吐')}
@@ -846,9 +846,9 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
           <div
             className="flex items-start gap-2 rounded-lg border p-2.5 text-xs"
             style={{
-              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-tertiary-container, #FEF3C7) 55%, transparent)',
-              borderColor: 'color-mix(in srgb, var(--md-sys-color-tertiary, #B45309) 35%, transparent)',
-              color: 'var(--md-sys-color-on-tertiary-container, #78350F)',
+              backgroundColor: 'var(--studio-badge-warning-bg, #FBF0D9)',
+              borderColor: 'var(--studio-badge-warning-border)',
+              color: 'var(--studio-badge-warning-fg, #78350F)',
             }}
           >
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -859,7 +859,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
                   String(log.stall_count),
                 )}
               </div>
-              <div className="text-[11px] opacity-80">
+              <div className="text-[11px]">
                 {label('activityDetailStallDetail', '卡顿累计时长 $duration · 最大单分片等待间隔 $gap')
                   .replace('$duration', formatDuration(log.stall_duration_ms ?? 0))
                   .replace('$gap', `${log.max_chunk_gap_ms ?? 0}ms`)}
@@ -915,7 +915,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
           <DetailRow
             name={label('activityDetailRouteStatus', '路由状态')}
             value={label(routeStatusKey, routeStatusKey)}
-            tone="var(--md-sys-color-primary, #0284C7)"
+            tone="var(--studio-text-accent, #075985)"
           />
         )}
         {isDifferentAccount && log.host_account_email && (
@@ -979,7 +979,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
               <MetricTile label={label('activityDetailTotalTokens', '总计 (Total)')} value={formatTokens(displayTotalTokens)} emphasis={displayContextTokens == null} />
           </div>
           {resolvedContextUsage && (
-            <div className="mt-2 pt-3 border-t border-slate-200/70 dark:border-slate-800/70">
+            <div className="mt-2 pt-3 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]">
               <ContextUsageCardBody usage={resolvedContextUsage} embedded />
             </div>
           )}
@@ -1010,7 +1010,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
                 <MetricTile
                   label={label('activityDetailCacheHitRate', '缓存命中率')}
                   value={`${cacheHitRate.toFixed(1)}%`}
-                  tone="var(--md-sys-color-primary, #0284C7)"
+                  tone="var(--studio-text-accent, #075985)"
                 />
               )}
             </div>
@@ -1025,13 +1025,13 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
             <MetricTile
               label={label('activityCostLabel', '估算费用')}
               value={cost.label}
-              tone="var(--md-sys-color-tertiary, #B45309)"
+              tone="var(--studio-text-warning, #78350F)"
             />
             {savingsUsd != null && savingsUsd > 0 && (
               <MetricTile
                 label={label('activityDetailSavings', '缓存节省')}
                 value={savingsUsd < 0.001 ? '<$0.001' : `≈$${savingsUsd.toFixed(3)}`}
-                tone="var(--md-sys-color-primary, #059669)"
+                tone="var(--studio-text-success, #064E3B)"
               />
             )}
             {cacheHitRate != null && (
@@ -1066,7 +1066,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
               value={
                 <span>
                   {label(ERROR_SOURCE_KEYS[log.error_source] ?? '', ERROR_SOURCE_LABELS[log.error_source] ?? log.error_source)}
-                  <span className="ml-1.5 font-mono text-[10px] opacity-60">{log.error_source}</span>
+                  <span className="ml-1.5 font-mono text-[10px] text-[var(--studio-text-muted)]">{log.error_source}</span>
                 </span>
               }
               tone={errorTone}

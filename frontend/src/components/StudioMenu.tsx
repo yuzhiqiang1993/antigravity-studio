@@ -164,7 +164,7 @@ export const StudioDropdownMenu: React.FC<StudioDropdownMenuProps> = ({
 export const StudioMenuSectionLabel: React.FC<{ text: string }> = ({ text }) => (
   <div
     className="px-3 py-1.5 text-[11px] font-semibold leading-none tracking-wide"
-    style={{ color: 'var(--studio-text-muted, #64748B)' }}
+    style={{ color: 'var(--studio-text-muted, #4B5B70)' }}
   >
     {text}
   </div>
@@ -231,7 +231,7 @@ export const StudioDropdownMenuItem: React.FC<StudioDropdownMenuItemProps> = ({
     : isDestructive
       ? 'var(--studio-status-error, #B91C1C)'
       : isSelected
-        ? 'var(--md-sys-color-primary, #0284C7)'
+        ? 'var(--studio-text-accent, #075985)'
         : 'var(--studio-text-primary, #0F172A)';
 
   const renderContent = (events: any = {}, animatedIconNode?: React.ReactNode) => (
@@ -269,7 +269,7 @@ export const StudioDropdownMenuItem: React.FC<StudioDropdownMenuItemProps> = ({
       {trailingText != null && trailingText !== '' && (
         <span
           className="shrink-0 font-mono text-[11px]"
-          style={{ color: 'var(--studio-text-muted, #64748B)' }}
+          style={{ color: 'var(--studio-text-muted, #4B5B70)' }}
         >
           {trailingText}
         </span>

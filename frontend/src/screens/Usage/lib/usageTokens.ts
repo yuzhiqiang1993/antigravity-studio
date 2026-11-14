@@ -20,8 +20,8 @@ export const TooltipTokens = {
   rowSpacing: 4,
   backgroundColor: 'rgba(15, 23, 42, 0.96)',
   borderColor: 'rgba(255, 255, 255, 0.18)',
-  tokenHighlightColor: '#4ade80',
-  costHighlightColor: '#c4b5fd',
+  tokenHighlightColor: '#6EE7B7',
+  costHighlightColor: '#DDD6FE',
   sliceHighlightColor: 'rgba(139, 92, 246, 0.10)',
 } as const;
 
@@ -64,19 +64,19 @@ export interface UsageTokenColors {
 }
 
 export const LIGHT_TOKEN_COLORS: UsageTokenColors = {
-  input: 'var(--md-sys-color-primary, #0284C7)',
-  cacheRead: '#EA580C',
-  output: '#059669',
-  reasoning: '#7C3AED',
-  unattributed: '#94A3B8',
+  input: 'var(--studio-text-accent, #075985)',
+  cacheRead: '#9A3412',
+  output: '#065F46',
+  reasoning: '#6B21A8',
+  unattributed: 'var(--studio-text-muted, #4B5B70)',
 };
 
 export const DARK_TOKEN_COLORS: UsageTokenColors = {
-  input: 'var(--md-sys-color-inverse-primary, #38BDF8)',
-  cacheRead: '#FB923C',
-  output: '#34D399',
-  reasoning: '#A78BFA',
-  unattributed: '#64748B',
+  input: 'var(--studio-text-accent, #38BDF8)',
+  cacheRead: '#FDBA74',
+  output: '#6EE7B7',
+  reasoning: '#C4B5FD',
+  unattributed: 'var(--studio-text-muted, #98A8BD)',
 };
 
 export function usageTokenColors(isDark: boolean): UsageTokenColors {

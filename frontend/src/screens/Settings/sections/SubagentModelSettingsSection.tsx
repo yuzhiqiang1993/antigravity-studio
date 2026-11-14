@@ -191,36 +191,42 @@ const PolicyModeBanner: React.FC<{ mode: SubagentModelMode; isModelAvailable: bo
         icon: <TriangleAlert size={18} />,
         title: s.commonError,
         desc: s.settingsSubagentModelNotFound,
-        color: 'var(--md-sys-color-error)',
+        bg: 'var(--studio-badge-error-bg)',
+        border: 'var(--studio-badge-error-border)',
+        fg: 'var(--studio-badge-error-fg)',
       }
     : mode === 'custom'
       ? {
           icon: <Info size={18} />,
           title: s.settingsSubagentModeCustom,
           desc: s.settingsSubagentModeCustomDesc,
-          color: 'var(--md-sys-color-primary)',
+          bg: 'var(--studio-badge-info-bg)',
+          border: 'var(--studio-badge-info-border)',
+          fg: 'var(--studio-badge-info-fg)',
         }
       : {
           icon: <RefreshCw size={18} />,
           title: s.settingsSubagentModeInherit,
           desc: s.settingsSubagentModeInheritDesc,
-          color: 'var(--md-sys-color-tertiary, #0D9488)',
+          bg: 'var(--studio-badge-active-bg)',
+          border: 'var(--studio-badge-active-border)',
+          fg: 'var(--studio-badge-active-fg)',
         };
 
   return (
     <div
       className="mt-3 flex items-center gap-2.5 rounded-lg border px-3 py-2"
       style={{
-        backgroundColor: `color-mix(in srgb, ${meta.color} 8%, transparent)`,
-        borderColor: `color-mix(in srgb, ${meta.color} 20%, transparent)`,
+        backgroundColor: meta.bg,
+        borderColor: meta.border,
       }}
     >
-      <span className="shrink-0" style={{ color: meta.color }}>
+      <span className="shrink-0" style={{ color: meta.fg }}>
         {meta.icon}
       </span>
       <div className="min-w-0">
-        <div className="text-xs font-semibold text-[var(--md-sys-color-on-surface)]">{meta.title}</div>
-        <div className="mt-0.5 text-[11px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">
+        <div className="text-xs font-semibold" style={{ color: meta.fg }}>{meta.title}</div>
+        <div className="mt-0.5 text-[11px] leading-snug text-[var(--studio-text-secondary)]">
           {meta.desc}
         </div>
       </div>

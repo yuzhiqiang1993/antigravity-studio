@@ -303,7 +303,7 @@ export const ReasoningConfigDialog: React.FC<ReasoningConfigDialogProps> = ({
                   placeholder={customPlaceholder}
                 />
 
-                <span className="text-[12px]" style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 75%, transparent)' }}>
+                <span className="text-[12px]" style={{ color: 'var(--studio-text-muted, #4B5B70)' }}>
                   {s.reasoningCustomValueDesc}
                 </span>
               </div>

@@ -257,7 +257,7 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = ({
               <>
                 <span
                   className="w-1.5 h-1.5 rounded-full shrink-0"
-                  style={{ backgroundColor: 'var(--md-sys-color-primary)' }}
+                  style={{ backgroundColor: 'var(--studio-badge-active-dot, var(--studio-text-accent))' }}
                 />
                 <span className="font-mono font-medium text-[var(--studio-text-secondary)]">
                   {formatHoverBucketLabel(activeHoverBucket.date, isHourly, isEn)}
@@ -271,7 +271,7 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = ({
               <>
                 <span
                   className="w-1.5 h-1.5 rounded-full shrink-0"
-                  style={{ backgroundColor: '#10B981' }}
+                  style={{ backgroundColor: 'var(--studio-badge-success-dot, #065F46)' }}
                 />
                 <span className="text-[var(--studio-text-muted)]">
                   {isEn ? 'Peak' : '峰值'}
@@ -403,7 +403,7 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = ({
                   : isHovered
                     ? 'var(--md-sys-color-primary)'
                     : isPeak
-                      ? '#10B981'
+                      ? 'var(--studio-status-success, #065F46)'
                       : 'color-mix(in srgb, var(--md-sys-color-primary) 72%, transparent)';
 
                 return (
@@ -513,7 +513,7 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = ({
                 ? Math.min(100, Math.max(6, Math.round((metricValue / rawMax) * 100)))
                 : 0;
 
-            const dotColor = isPeak ? '#10B981' : 'var(--md-sys-color-primary)';
+            const dotColor = isPeak ? 'var(--studio-badge-success-dot, #065F46)' : 'var(--studio-badge-active-dot, var(--studio-text-accent))';
 
             return (
               <div
@@ -545,11 +545,7 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = ({
 
                     {isPeak && activePeriodItems.length > 1 && (
                       <span
-                        className="px-1.5 py-[0.5px] rounded text-[9.5px] font-semibold shrink-0 whitespace-nowrap"
-                        style={{
-                          background: 'rgba(16, 185, 129, 0.14)',
-                          color: isDark ? '#34D399' : '#059669',
-                        }}
+                        className="px-1.5 py-[0.5px] rounded border text-[9.5px] font-semibold shrink-0 whitespace-nowrap studio-badge-success"
                       >
                         {isEn ? 'Peak' : '峰值'}
                       </span>
@@ -569,8 +565,8 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = ({
                         style={{
                           width: `${barRatio}%`,
                           backgroundColor: isPeak
-                            ? '#10B981'
-                            : 'var(--md-sys-color-primary)',
+                            ? 'var(--studio-badge-success-dot, #065F46)'
+                            : 'var(--studio-text-accent)',
                         }}
                       />
                     </div>
@@ -615,7 +611,7 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = ({
                     {cachePct !== null && cachePct > 0 && (
                       <span
                         className="font-sans font-semibold"
-                        style={{ color: 'var(--md-sys-color-tertiary, #0D9488)' }}
+                        style={{ color: 'var(--studio-text-success, #064E3B)' }}
                       >
                         · {copy.dispatch.cacheBadge(cachePct)}
                       </span>

@@ -65,7 +65,7 @@ export const HostDiscoveryDialog: React.FC<HostDiscoveryDialogProps> = ({
     <StudioDialogScaffold
       title={s.hostDiscoveryDialogTitle || '支持的客户端'}
       subtitle={s.hostDiscoveryDialogSubtitle || '查看并接入已安装的 Antigravity 客户端'}
-      icon={<Compass size={18} className="text-sky-500" />}
+      icon={<Compass size={18} className="text-[var(--studio-text-accent)]" />}
       maxWidth={620}
       onDismiss={onDismiss}
       actions={
@@ -82,7 +82,7 @@ export const HostDiscoveryDialog: React.FC<HostDiscoveryDialogProps> = ({
     >
       <div className="space-y-4 pt-1">
         {/* 官方下载指引提示横幅 */}
-        <div className="flex items-center justify-between p-3.5 rounded-xl bg-sky-50/70 dark:bg-sky-950/40 border border-sky-100 dark:border-sky-900/60 text-xs">
+        <div className="flex items-center justify-between p-3.5 rounded-xl bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_55%,var(--md-sys-color-surface))] border border-[color-mix(in_srgb,var(--md-sys-color-primary)_22%,var(--md-sys-color-outline-variant))] text-xs">
           <span className="text-[var(--studio-text-secondary,#334155)] font-medium">
             已安装的客户端会自动识别，点一下即可开启本地代理。
           </span>
@@ -106,27 +106,25 @@ export const HostDiscoveryDialog: React.FC<HostDiscoveryDialogProps> = ({
             return (
               <div
                 key={item.key}
-                className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3 hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
+                className="p-4 rounded-xl bg-[var(--md-sys-color-surface-container-low)] border border-[var(--md-sys-color-outline-variant)] flex items-center justify-between gap-3 hover:border-[var(--md-sys-color-outline)] transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-xl bg-[var(--md-sys-color-surface-container-lowest)] dark:bg-[var(--md-sys-color-surface-container-high)] border border-[var(--md-sys-color-outline-variant)] flex items-center justify-center shrink-0">
                     <img src={iconSrc} alt={item.title} className="w-5 h-5 object-contain" />
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <h4 className="text-xs font-bold text-[var(--studio-text-primary,#0F172A)] truncate">{item.title}</h4>
                       <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                          installed
-                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800'
-                            : 'bg-slate-200/60 dark:bg-slate-800 text-[var(--studio-text-muted)]'
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                          installed ? 'studio-badge-success' : 'studio-badge-neutral'
                         }`}
                       >
                         {installed ? <CheckCircle2 size={10} /> : <Circle size={10} />}
                         <span>{installed ? '已安装' : '未检测到'}</span>
                       </span>
                     </div>
-                    <p className="text-[11px] text-[var(--studio-text-muted,#64748B)] mt-0.5 truncate">{item.subtitle}</p>
+                    <p className="text-[11px] text-[var(--studio-text-muted,#4B5B70)] mt-0.5 truncate">{item.subtitle}</p>
                   </div>
                 </div>
 
@@ -137,7 +135,7 @@ export const HostDiscoveryDialog: React.FC<HostDiscoveryDialogProps> = ({
                       onDismiss();
                       onConfigurePath(item.key, item.title);
                     }}
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--md-sys-color-outline-variant,#CBD5E1)] bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs text-[var(--studio-text-secondary,#334155)] font-medium transition-colors cursor-pointer"
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--md-sys-color-outline-variant,#CBD5E1)] bg-[var(--md-sys-color-surface-container-lowest)] dark:bg-[var(--md-sys-color-surface-container-high)] hover:bg-[var(--md-sys-color-surface-variant)] text-xs text-[var(--studio-text-secondary,#334155)] font-medium transition-colors cursor-pointer"
                   >
                     <Folder size={12} />
                     <span>配置路径</span>
@@ -147,7 +145,7 @@ export const HostDiscoveryDialog: React.FC<HostDiscoveryDialogProps> = ({
                     href={item.downloadUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-[var(--md-sys-color-outline-variant,#CBD5E1)] hover:border-sky-400 hover:text-sky-600 dark:hover:text-sky-400 text-xs text-[var(--studio-text-secondary,#334155)] font-medium transition-colors cursor-pointer"
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--md-sys-color-surface-container-lowest)] dark:bg-[var(--md-sys-color-surface-container-high)] border border-[var(--md-sys-color-outline-variant,#CBD5E1)] hover:border-[var(--md-sys-color-primary)] hover:text-[var(--studio-text-accent)] text-xs text-[var(--studio-text-secondary,#334155)] font-medium transition-colors cursor-pointer"
                   >
                     <Download size={12} />
                     <span>下载</span>

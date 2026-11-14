@@ -17,7 +17,7 @@ export interface ExternalEnvironmentNoticeBannerProps {
 export const ExternalEnvironmentNoticeBanner: React.FC<ExternalEnvironmentNoticeBannerProps> = ({
   endpoint,
   onMigrate,
-  isDark = false,
+  isDark: _isDark = false,
   className,
 }) => {
   const { s } = useTranslation();
@@ -31,16 +31,12 @@ export const ExternalEnvironmentNoticeBanner: React.FC<ExternalEnvironmentNotice
 
   return (
     <div
-      className={`w-full rounded-xl border px-4 py-3 flex items-center justify-between gap-4 transition-all duration-200 ${
-        isDark
-          ? 'bg-amber-500/12 border-amber-500/35 text-amber-200'
-          : 'bg-amber-50/90 border-amber-200 text-amber-900'
-      } ${className ?? ''}`}
+      className={`w-full rounded-xl border px-4 py-3 flex items-center justify-between gap-4 transition-all duration-200 studio-badge-warning ${className ?? ''}`}
     >
       <div className="flex items-center gap-3 min-w-0">
         <AlertTriangle
           size={18}
-          className="shrink-0 text-amber-500 dark:text-amber-400"
+          className="shrink-0 text-[var(--studio-badge-warning-fg)]"
         />
         <p className="text-xs leading-relaxed font-medium">
           {noticeText}
@@ -50,7 +46,7 @@ export const ExternalEnvironmentNoticeBanner: React.FC<ExternalEnvironmentNotice
       <button
         type="button"
         onClick={onMigrate}
-        className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-500/50 hover:border-amber-500 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-semibold text-amber-600 dark:text-amber-400 transition-colors cursor-pointer"
+        className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--studio-badge-warning-border)] bg-[color-mix(in_srgb,var(--studio-badge-warning-hover-bg)_85%,var(--md-sys-color-surface-container-lowest))] hover:bg-[var(--studio-badge-warning-hover-bg)] text-xs font-semibold text-[var(--studio-badge-warning-fg)] transition-colors cursor-pointer shadow-2xs"
       >
         <ArrowRightLeft size={13} />
         <span>{btnText}</span>

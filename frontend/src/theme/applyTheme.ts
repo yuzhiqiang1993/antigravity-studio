@@ -1,7 +1,14 @@
-import { StudioTextColors, normalizePaletteId } from './tokens';
+import { StudioTextColors, normalizePaletteId, type ThemePaletteId } from './tokens';
 import { Palettes } from './palettes';
 import { StudioApi } from '../ipc/bindings';
 import { isMyGo } from 'mygo-runtime';
+
+const DARK_TEXT_ACCENT: Record<ThemePaletteId, string> = {
+  white: '#38BDF8',
+  blue: '#38BDF8',
+  green: '#34D399',
+  red: '#FB7185',
+};
 
 /**
  * Apply Material 3 Theme CSS Custom Properties & Dark Mode Class
@@ -88,9 +95,12 @@ export function applyTheme(mode: 'system' | 'light' | 'dark', paletteId: string)
   root.style.setProperty('--studio-text-secondary', textColors.secondary);
   root.style.setProperty('--studio-text-tertiary', textColors.tertiary);
   root.style.setProperty('--studio-text-muted', textColors.muted);
-  // 强调文字：浅色取 onPrimaryContainer（比 primary 深一档，可过 4.5:1），
-  // 深色取 primary（保留色相，且各色板在深色底上均 ≥4.7:1）。
-  root.style.setProperty('--studio-text-accent', isDark ? scheme.primary : scheme.onPrimaryContainer);
+  // 强调文字：浅色取加深后的 onPrimaryContainer（≥6.7:1），
+  // 深色取高对比主题亮色（≥6.4:1），避免深底上使用沉稳按钮主色导致文字发暗。
+  root.style.setProperty(
+    '--studio-text-accent',
+    isDark ? DARK_TEXT_ACCENT[normalizedId] : scheme.onPrimaryContainer,
+  );
 
   const isTrayPopover =
     typeof window !== 'undefined' &&

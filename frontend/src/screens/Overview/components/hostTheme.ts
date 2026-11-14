@@ -44,7 +44,7 @@ export function hostBrandColor(hostType: HostKey | null, isDark: boolean): strin
     case 'extension':
       return isDark ? '#A855F7' : '#7C3AED';
     case 'cli':
-      return isDark ? '#34D399' : '#059669';
+      return isDark ? '#34D399' : '#047857';
     case 'ide':
       return isDark ? '#FB923C' : '#EA580C';
     default:
@@ -164,12 +164,12 @@ export function hostTopologyColors(hostType: HostKey | null, isDark: boolean): H
 export function modelBrandColor(modelName: string, isDark: boolean): string {
   const lower = String(modelName ?? '').toLowerCase();
   if (lower.includes('gemini')) return isDark ? '#60A5FA' : '#1D4ED8';
-  if (lower.includes('claude')) return isDark ? '#FBBF24' : '#B45309';
-  if (lower.includes('gpt')) return isDark ? '#34D399' : '#047857';
-  if (lower.includes('deepseek')) return isDark ? '#818CF8' : '#4338CA';
-  if (lower.includes('qwen') || lower.includes('通义')) return isDark ? '#C084FC' : '#6D28D9';
-  if (lower.includes('llama') || lower.includes('meta')) return isDark ? '#38BDF8' : '#0369A1';
-  return isDark ? '#94A3B8' : '#475569';
+  if (lower.includes('claude')) return isDark ? '#FCD34D' : '#92400E';
+  if (lower.includes('gpt')) return isDark ? '#34D399' : '#065F46';
+  if (lower.includes('deepseek')) return isDark ? '#A5B4FC' : '#3730A3';
+  if (lower.includes('qwen') || lower.includes('通义')) return isDark ? '#D8B4FE' : '#6B21A8';
+  if (lower.includes('llama') || lower.includes('meta')) return isDark ? '#7DD3FC' : '#075985';
+  return isDark ? '#CBD5E1' : '#334155';
 }
 
 /**

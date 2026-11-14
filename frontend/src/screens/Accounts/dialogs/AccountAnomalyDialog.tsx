@@ -150,7 +150,7 @@ export const AccountAnomalyDialog: React.FC<AccountAnomalyDialogProps> = ({
             >
               <span
                 className="min-w-0 flex-1 truncate font-mono text-[10px] leading-4"
-                style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+                style={{ color: 'var(--studio-text-accent, #075985)' }}
                 title={anomaly.verificationUrl}
               >
                 {anomaly.verificationUrl}
@@ -161,10 +161,10 @@ export const AccountAnomalyDialog: React.FC<AccountAnomalyDialogProps> = ({
                 className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2.5 py-1.5 text-[10px] font-semibold transition-all active:scale-[0.97]"
                 style={{
                   backgroundColor: urlCopied
-                    ? 'color-mix(in srgb, var(--studio-status-success-container, #DCFCE7) 50%, transparent)'
+                    ? 'var(--studio-badge-success-bg, rgba(16, 185, 129, 0.14))'
                     : 'var(--md-sys-color-primary, #0284C7)',
                   color: urlCopied
-                    ? 'var(--studio-status-success, #047857)'
+                    ? 'var(--studio-badge-success-fg, #065F46)'
                     : 'var(--md-sys-color-on-primary, #FFFFFF)',
                 }}
               >

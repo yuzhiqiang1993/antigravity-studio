@@ -267,7 +267,7 @@ export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = ({
   }, [fetchError]);
 
   const isVertex = Boolean(gcp) && isVertexProvider(baseUrl, protocol);
-  const hintColor = 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 80%, transparent)';
+  const hintColor = 'var(--studio-text-muted, #4B5B70)';
   const selectedProtocolLabel =
     PROTOCOL_OPTIONS.find((option) => option.protocol === protocol)?.label ?? '';
 
@@ -434,7 +434,7 @@ export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = ({
               onDragLeave={() => setIsDraggingJson(false)}
               onDrop={handleDropCredentials}
               className={`flex w-full flex-col gap-3 rounded-xl border px-4 py-3.5 transition-colors ${
-                isDraggingJson ? 'border-sky-500 bg-sky-50/50 dark:bg-sky-950/30' : ''
+                isDraggingJson ? 'border-[var(--md-sys-color-primary)] bg-[var(--studio-badge-active-bg)]' : ''
               }`}
               style={
                 isDraggingJson
@@ -503,12 +503,12 @@ export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = ({
                     </div>
 
                     {gcp.credentialsError ? (
-                      <div className="flex items-center gap-1.5 text-[11.5px]" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>
+                      <div className="flex items-center gap-1.5 text-[11.5px] text-[var(--studio-text-error)]">
                         <AlertCircle size={13} className="shrink-0" />
                         <span>{gcp.credentialsError}</span>
                       </div>
                     ) : gcp.serviceAccountEmail || gcp.inlineServiceAccountEmail ? (
-                      <div className="flex items-center justify-between gap-2 text-[11.5px] text-emerald-700 dark:text-emerald-400">
+                      <div className="flex items-center justify-between gap-2 text-[11.5px] text-[var(--studio-text-success)]">
                         <div className="flex min-w-0 items-center gap-1.5">
                           <CheckCircle2 size={13} className="shrink-0" />
                           <span className="truncate">
@@ -521,14 +521,14 @@ export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = ({
                           <button
                             type="button"
                             onClick={gcp.onClearCredentials}
-                            className="shrink-0 cursor-pointer text-[11px] font-medium underline opacity-80 hover:opacity-100"
+                            className="shrink-0 cursor-pointer text-[11px] font-medium underline opacity-90 hover:opacity-100"
                           >
                             {s.commonClear}
                           </button>
                         )}
                       </div>
                     ) : isDraggingJson ? (
-                      <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--studio-text-accent)]">
+                      <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--studio-badge-active-fg)]">
                         <Upload size={13} />
                         <span>{s.providerCredentialsFilePlaceholder}</span>
                       </div>
@@ -568,13 +568,13 @@ export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = ({
                               onClick={() => gcp.onLocationChange(preset.value)}
                               className={`inline-flex h-[22px] cursor-pointer items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors ${
                                 active
-                                  ? 'border-sky-500 bg-sky-50 dark:bg-sky-950/60 text-[var(--studio-text-accent)]'
-                                  : 'border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600'
+                                  ? 'studio-badge-active'
+                                  : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)] hover:border-[var(--md-sys-color-outline)]'
                               }`}
                             >
                               <span>{preset.value}</span>
                               {preset.recommended && (
-                                <span className="text-[10px] opacity-80">· {s.providerGcpLocationRecommended}</span>
+                                <span className="text-[10px]">· {s.providerGcpLocationRecommended}</span>
                               )}
                             </button>
                           );
@@ -647,7 +647,7 @@ export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = ({
               {s.providerAdvancedSettings}
             </span>
           </span>
-          <span className="text-[11.5px]" style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 65%, transparent)' }}>
+          <span className="text-[11.5px]" style={{ color: hintColor }}>
             {showAdvanced ? s.providerAdvancedCollapse : s.providerAdvancedAutoGenerated}
           </span>
         </button>
@@ -701,7 +701,7 @@ export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = ({
                   disabled={isFetching}
                   digitsOnly
                 />
-                <span className="text-[10.5px]" style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 75%, transparent)' }}>
+                <span className="text-[10.5px]" style={{ color: hintColor }}>
                   {s.providerConnectTimeoutDesc}
                 </span>
               </div>
@@ -716,7 +716,7 @@ export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = ({
                   disabled={isFetching}
                   digitsOnly
                 />
-                <span className="text-[10.5px]" style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 75%, transparent)' }}>
+                <span className="text-[10.5px]" style={{ color: hintColor }}>
                   {s.providerStreamIdleTimeoutDesc}
                 </span>
               </div>
@@ -734,7 +734,7 @@ export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = ({
                   disabled={isFetching}
                   digitsOnly
                 />
-                <span className="text-[10.5px]" style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 75%, transparent)' }}>
+                <span className="text-[10.5px]" style={{ color: hintColor }}>
                   {s.providerRequestTimeoutDesc}
                 </span>
               </div>
@@ -750,7 +750,7 @@ export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = ({
                   digitsOnly
                   maxDigitsValue={10}
                 />
-                <span className="text-[10.5px]" style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 75%, transparent)' }}>
+                <span className="text-[10.5px]" style={{ color: hintColor }}>
                   {s.providerMaxRetriesDesc}
                 </span>
               </div>
@@ -765,13 +765,13 @@ export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = ({
           ref={errorRef}
           className="flex w-full flex-col gap-2 rounded-lg border px-3.5 py-2.5"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-error-container, #FEE2E2) 45%, transparent)',
-            borderColor: 'color-mix(in srgb, var(--md-sys-color-error, #B91C1C) 35%, transparent)',
+            backgroundColor: 'var(--studio-badge-error-bg)',
+            borderColor: 'var(--studio-badge-error-border)',
           }}
         >
           <div className="flex items-center gap-2">
-            <AlertCircle size={16} className="shrink-0" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }} />
-            <span className="flex-1 text-[12px] font-medium" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>
+            <AlertCircle size={16} className="shrink-0" style={{ color: 'var(--studio-badge-error-dot)' }} />
+            <span className="flex-1 text-[12px] font-medium" style={{ color: 'var(--studio-badge-error-fg)' }}>
               {fetchError}
             </span>
           </div>
@@ -782,7 +782,7 @@ export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = ({
                 type="button"
                 onClick={onSkipFetch}
                 className="h-7 cursor-pointer rounded px-2.5 text-[12px] font-semibold transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-                style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}
+                style={{ color: 'var(--studio-badge-error-fg)' }}
               >
                 {s.providerSkipFetchManualAdd}
               </button>

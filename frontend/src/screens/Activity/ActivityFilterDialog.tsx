@@ -79,10 +79,10 @@ interface Facets {
 type FilterCategory = 'clients' | 'models' | 'routes' | 'sessions' | 'statuses';
 
 const STATUS_CONFIG: Record<string, { label: string; desc: string; dotClass: string }> = {
-  success: { label: '成功', desc: '正常完成', dotClass: 'bg-emerald-500 shadow-emerald-500/40' },
-  failed: { label: '失败', desc: '报错或中断', dotClass: 'bg-rose-500 shadow-rose-500/40' },
-  pending: { label: '请求中', desc: '正在处理中', dotClass: 'bg-sky-500 animate-pulse shadow-sky-500/40' },
-  retried: { label: '有重试', desc: '触发过换号重试', dotClass: 'bg-amber-500 shadow-amber-500/40' },
+  success: { label: '成功', desc: '正常完成', dotClass: 'bg-[var(--studio-badge-success-dot)]' },
+  failed: { label: '失败', desc: '报错或中断', dotClass: 'bg-[var(--studio-badge-error-dot)]' },
+  pending: { label: '请求中', desc: '正在处理中', dotClass: 'bg-[var(--studio-badge-active-dot)] studio-dot-gentle' },
+  retried: { label: '有重试', desc: '触发过换号重试', dotClass: 'bg-[var(--studio-badge-warning-dot)]' },
 };
 
 const SOURCE_LABELS: Record<string, { label: string; desc: string }> = {
@@ -97,24 +97,24 @@ const SOURCE_LABELS: Record<string, { label: string; desc: string }> = {
 function getModelFamily(modelId: string): { name: string; badgeClass: string } {
   const lower = modelId.toLowerCase();
   if (lower.includes('gemini') || lower.includes('argon')) {
-    return { name: 'Gemini', badgeClass: 'bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/20' };
+    return { name: 'Gemini', badgeClass: 'studio-badge-info' };
   }
   if (lower.includes('claude')) {
-    return { name: 'Claude', badgeClass: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20' };
+    return { name: 'Claude', badgeClass: 'studio-badge-warning' };
   }
   if (lower.includes('gpt') || lower.includes('o1') || lower.includes('o3') || lower.includes('o4') || lower.includes('openai')) {
-    return { name: 'OpenAI', badgeClass: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20' };
+    return { name: 'OpenAI', badgeClass: 'studio-badge-success' };
   }
   if (lower.includes('deepseek')) {
-    return { name: 'DeepSeek', badgeClass: 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/20' };
+    return { name: 'DeepSeek', badgeClass: 'studio-badge-active' };
   }
   if (lower.includes('glm')) {
-    return { name: 'GLM', badgeClass: 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border-cyan-500/20' };
+    return { name: 'GLM', badgeClass: 'studio-badge-info' };
   }
   if (lower.includes('qwen')) {
-    return { name: 'Qwen', badgeClass: 'bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/20' };
+    return { name: 'Qwen', badgeClass: 'studio-badge-neutral' };
   }
-  return { name: 'Model', badgeClass: 'bg-slate-500/10 text-slate-700 dark:text-slate-300 border-slate-500/20' };
+  return { name: 'Model', badgeClass: 'studio-badge-neutral' };
 }
 
 /** 深度美化并解析模型选项，彻底消除内部 raw id（如 byok-gemini-4-argon-85033c7b-high）。 */
@@ -542,7 +542,7 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
                       onToggle={() => toggle('routes', it.key)}
                       icon={
                         isOfficial ? (
-                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 shrink-0">
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded border studio-badge-active shrink-0">
                             {en ? 'Official' : '官方'}
                           </span>
                         ) : (
@@ -652,7 +652,7 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
                       checked={checked}
                       onToggle={() => toggle('statuses', it.key)}
                       icon={
-                        <span className={clsx('size-2 rounded-full shadow-xs shrink-0', cfg?.dotClass || 'bg-slate-400')} />
+                        <span className={clsx('size-2 rounded-full shadow-xs shrink-0', cfg?.dotClass || 'bg-[var(--studio-badge-neutral-dot)]')} />
                       }
                       title={cfg?.label || it.key}
                       subtitle={cfg?.desc}
@@ -794,14 +794,14 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
                   key={`${pill.dim}-${pill.key}`}
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] bg-[var(--md-sys-color-primary-container)]/50 border border-[var(--md-sys-color-primary)]/30 text-[var(--studio-text-primary)] shrink-0 font-medium select-none"
                 >
-                  <span className="opacity-60 text-[10px]">{pill.dimLabel}:</span>
+                  <span className="text-[var(--studio-text-muted)] text-[10px]">{pill.dimLabel}:</span>
                   <span className="max-w-[130px] truncate" title={pill.label}>
                     {pill.label}
                   </span>
                   <button
                     type="button"
                     onClick={() => toggle(pill.dim, pill.key)}
-                    className="hover:text-rose-500 cursor-pointer transition-colors"
+                    className="hover:text-[var(--studio-text-error)] cursor-pointer transition-colors"
                   >
                     <X size={11} />
                   </button>
@@ -837,7 +837,7 @@ const SidebarTabItem: React.FC<SidebarTabItemProps> = ({ active, onClick, icon, 
     )}
   >
     <div className="flex items-center gap-2 min-w-0">
-      <span className={clsx(active ? 'text-[var(--md-sys-color-primary)]' : 'text-[var(--studio-text-muted)]')}>
+      <span className={clsx(active ? 'text-[var(--md-sys-color-on-primary-container)]' : 'text-[var(--studio-text-muted)]')}>
         {icon}
       </span>
       <span className="truncate">{label}</span>
@@ -847,7 +847,7 @@ const SidebarTabItem: React.FC<SidebarTabItemProps> = ({ active, onClick, icon, 
         className={clsx(
           'size-4.5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 tabular-nums',
           active
-            ? 'bg-[var(--md-sys-color-primary)] text-white'
+            ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
             : 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
         )}
       >
@@ -892,7 +892,7 @@ const CategoryHeader: React.FC<CategoryHeaderProps> = ({
             <button
               type="button"
               onClick={onSelectAll}
-              className="text-[11px] text-[var(--md-sys-color-primary)] hover:underline cursor-pointer font-medium"
+              className="text-[11px] text-[var(--studio-text-accent)] hover:underline cursor-pointer font-medium"
             >
               全选
             </button>

@@ -7,6 +7,7 @@ import { StudioCheckbox } from '../../../components/StudioCheckbox';
 import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { maskEmail, type AccountTier } from '../types';
+import { tierBadgeStyle } from '../tierBadge';
 
 export type RestartHostKey = 'ide' | 'app' | 'extension';
 
@@ -34,27 +35,6 @@ function tierLabel(tier: AccountTier): string {
     case 'PRO': return 'Pro';
     case 'ENTERPRISE': return 'Enterprise';
     default: return 'Free';
-  }
-}
-
-function tierBadgeStyle(tier: AccountTier, isDark: boolean) {
-  switch (tier) {
-    case 'ULTRA':
-      return isDark
-        ? { bg: 'rgba(180,83,9,0.22)', text: '#FDE68A', border: 'rgba(251,191,36,0.40)' }
-        : { bg: '#FEF3C7', text: '#92400E', border: 'rgba(245,158,11,0.40)' };
-    case 'ENTERPRISE':
-      return isDark
-        ? { bg: 'rgba(8,145,178,0.22)', text: '#A5F3FC', border: 'rgba(34,211,238,0.35)' }
-        : { bg: '#ECFEFF', text: '#0E7490', border: 'rgba(6,182,212,0.35)' };
-    case 'PRO':
-      return isDark
-        ? { bg: 'rgba(79,70,229,0.22)', text: '#C7D2FE', border: 'rgba(129,140,248,0.35)' }
-        : { bg: '#EEF2FF', text: '#4338CA', border: 'rgba(129,140,248,0.35)' };
-    default:
-      return isDark
-        ? { bg: 'rgba(255,255,255,0.06)', text: '#94A3B8', border: 'rgba(255,255,255,0.12)' }
-        : { bg: '#F1F5F9', text: '#64748B', border: 'rgba(203,213,225,0.60)' };
   }
 }
 
@@ -180,7 +160,7 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
       >
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <span className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-full" style={{ backgroundColor: 'var(--md-sys-color-primary-container)' }}>
-            <UserCircle2 size={18} style={{ color: 'var(--md-sys-color-primary)' }} />
+            <UserCircle2 size={18} style={{ color: 'var(--md-sys-color-on-primary-container)' }} />
           </span>
           <StudioTooltip text={t('accountsEmailTooltip', { email: displayEmail })}>
             <button
@@ -219,7 +199,7 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
               setHostCheckAttempt((attempt) => attempt + 1);
             }}
             className="rounded px-2 py-1 text-[12px] hover:bg-black/5 disabled:opacity-50 dark:hover:bg-white/10"
-            style={{ color: 'var(--md-sys-color-primary)' }}
+            style={{ color: 'var(--studio-text-accent)' }}
           >
             {t('accountsSwitchRefreshHosts')}
           </button>
@@ -258,15 +238,13 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
                             aria-hidden="true"
                             className="shrink-0 transition-colors"
                             style={{
-                              color: checked ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-on-surface-variant)',
-                              opacity: checked ? 1 : 0.45,
+                              color: checked ? 'var(--studio-text-accent)' : 'var(--studio-icon-muted)',
                             }}
                           />
                           <span
-                            className="truncate text-[14px] font-medium transition-opacity"
+                            className="truncate text-[14px] font-medium"
                             style={{
-                              color: 'var(--md-sys-color-on-surface)',
-                              opacity: checked ? 1 : 0.65,
+                              color: checked ? 'var(--md-sys-color-on-surface)' : 'var(--studio-text-secondary)',
                             }}
                           >
                             {host.title}
@@ -274,10 +252,9 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
                           <span
-                            className="text-[11px]"
+                            className="text-[11px] font-medium"
                             style={{
-                              color: checked ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-on-surface-variant)',
-                              opacity: checked ? 0.9 : 0.7,
+                              color: checked ? 'var(--studio-text-accent)' : 'var(--studio-text-muted)',
                             }}
                           >
                             {checked ? t('accountsSwitchWillRestart') : t('accountsSwitchSkipRestart')}

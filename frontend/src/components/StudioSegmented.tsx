@@ -274,7 +274,7 @@ export function StudioSegmented<T extends string | number | boolean = string>({
 
       {options.map((opt) => {
         const isSelected = value !== null && value !== undefined && opt.value === value;
-        const effectiveActiveColor = opt.activeColor || 'var(--md-sys-color-primary, #0284C7)';
+        const effectiveActiveColor = opt.activeColor || 'var(--studio-text-accent, #075985)';
 
         return (
           <button
@@ -319,7 +319,7 @@ export function StudioSegmented<T extends string | number | boolean = string>({
                   backgroundColor: isSelected
                     ? `color-mix(in srgb, ${effectiveActiveColor} 14%, transparent)`
                     : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 75%, transparent)',
-                  color: isSelected ? effectiveActiveColor : 'var(--studio-text-muted, #64748B)',
+                  color: isSelected ? effectiveActiveColor : 'var(--studio-text-muted, #4B5B70)',
                 }}
               >
                 {opt.count}

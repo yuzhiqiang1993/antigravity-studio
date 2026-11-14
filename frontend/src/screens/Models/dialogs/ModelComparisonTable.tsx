@@ -335,8 +335,7 @@ export const ModelComparisonTable: React.FC<ModelComparisonTableProps> = ({
                         <span
                           className="mt-1 block truncate text-[10px] tabular-nums"
                           style={{
-                            color:
-                              'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 85%, transparent)',
+                            color: 'var(--studio-text-muted, #4B5B70)',
                           }}
                           title={cell.footnote}
                         >

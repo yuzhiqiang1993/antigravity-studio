@@ -754,9 +754,9 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
         cardClassName="select-none"
       >
         {/* 顶部标题栏 + 步骤指示器（1:1 对齐 CMP ProviderEditorHeader） */}
-        <div className="flex min-h-[58px] shrink-0 items-center justify-between border-b border-slate-200/60 dark:border-slate-800/60 px-[22px] py-3">
+        <div className="flex min-h-[58px] shrink-0 items-center justify-between border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] px-[22px] py-3">
           <div className="flex items-center gap-3 min-w-0 flex-1">
-            <h2 className="text-base font-bold text-slate-800 dark:text-slate-100 truncate">
+            <h2 className="text-base font-bold text-[var(--studio-text-primary)] truncate">
               {initialProvider ? `编辑模型服务商 · ${initialProvider.name}` : '添加模型服务商'}
             </h2>
           </div>
@@ -789,7 +789,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                         }}
                         disabled={!clickable}
                         className={`flex items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors ${
-                          clickable ? 'cursor-pointer hover:bg-slate-100/80 dark:hover:bg-slate-800/60' : 'cursor-default'
+                          clickable ? 'cursor-pointer hover:bg-[var(--md-sys-color-surface-variant)]' : 'cursor-default'
                         }`}
                       >
                         <span
@@ -797,8 +797,8 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                             isActive
                               ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
                               : isPast
-                                ? 'bg-emerald-500/15 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400'
-                                : 'bg-slate-200 dark:bg-slate-700 text-[var(--studio-text-muted)]'
+                                ? 'border studio-badge-active'
+                                : 'bg-[var(--md-sys-color-surface-variant)] text-[var(--studio-text-secondary)]'
                           }`}
                         >
                           {isPast ? <Check size={11} strokeWidth={2.75} /> : index + 1}
@@ -808,7 +808,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                             isActive
                               ? 'font-semibold text-[var(--studio-text-accent)]'
                               : isPast
-                                ? 'font-medium text-slate-600 dark:text-slate-300'
+                                ? 'font-medium text-[var(--studio-text-secondary)]'
                                 : 'font-medium text-[var(--studio-text-muted)]'
                           }`}
                         >
@@ -818,7 +818,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                       {index < stepItems.length - 1 && (
                         <span
                           className={`h-px w-4 transition-colors ${
-                            isPast ? 'bg-emerald-500/40' : 'bg-slate-200 dark:bg-slate-700'
+                            isPast ? 'bg-[var(--studio-badge-active-dot)]/60' : 'bg-[var(--md-sys-color-outline-variant)]'
                           }`}
                         />
                       )}
@@ -834,7 +834,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
               type="button"
               onClick={requestDismiss}
               disabled={isFetching || isSaving}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--studio-icon-muted)] hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-200 disabled:opacity-40 cursor-pointer transition-colors"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--studio-icon-muted)] hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-primary)] disabled:opacity-40 cursor-pointer transition-colors"
             >
               <X size={18} />
             </button>
@@ -999,11 +999,11 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
         </div>
 
         {/* 底部保存与导航控制条（1:1 对齐 CMP ProviderEditorFooter：透明背景、仅顶部分隔线） */}
-        <div className="flex h-[58px] shrink-0 items-center justify-between border-t border-slate-200/60 dark:border-slate-800/60 px-[22px]">
+        <div className="flex h-[58px] shrink-0 items-center justify-between border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] px-[22px]">
           {/* 左侧：错误提示 / 上一步 / Debug 原始响应 */}
           <div className="flex items-center gap-2">
             {saveError ? (
-              <span className="text-xs text-rose-600 dark:text-rose-400 font-medium">
+              <span className="text-xs text-[var(--studio-text-error)] font-medium">
                 {saveError}
               </span>
             ) : (
@@ -1013,7 +1013,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                     type="button"
                     onClick={() => setCurrentStep('SELECT_PRESET')}
                     disabled={isFetching || isSaving}
-                    className="h-[38px] px-3 rounded-lg text-sm font-semibold text-[var(--studio-text-accent)] hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer transition-colors"
+                    className="h-[38px] px-3 rounded-lg text-sm font-semibold text-[var(--studio-text-accent)] hover:bg-[var(--md-sys-color-surface-variant)] disabled:opacity-40 cursor-pointer transition-colors"
                   >
                     {s.providerPrevStep}
                   </button>
@@ -1023,7 +1023,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                     type="button"
                     onClick={() => setCurrentStep('CONFIG_CONNECTION')}
                     disabled={isFetching || isSaving}
-                    className="h-[38px] px-3 rounded-lg text-sm font-semibold text-[var(--studio-text-accent)] hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer transition-colors"
+                    className="h-[38px] px-3 rounded-lg text-sm font-semibold text-[var(--studio-text-accent)] hover:bg-[var(--md-sys-color-surface-variant)] disabled:opacity-40 cursor-pointer transition-colors"
                   >
                     {s.providerPrevStep}
                   </button>
@@ -1033,7 +1033,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                     type="button"
                     onClick={handleDebugCatalog}
                     disabled={isFetching || isDebugFetching || isSaving || !name.trim() || !baseUrl.trim()}
-                    className="flex h-[34px] items-center gap-1.5 px-2.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-750 disabled:opacity-40 cursor-pointer transition-colors"
+                    className="flex h-[34px] items-center gap-1.5 px-2.5 rounded-lg text-xs font-medium text-[var(--studio-text-secondary)] bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)] hover:bg-[var(--md-sys-color-surface-variant)] disabled:opacity-40 cursor-pointer transition-colors"
                   >
                     {isDebugFetching ? <Loader2 size={13} className="animate-spin" /> : null}
                     {s.providerViewModelsResponse}
@@ -1058,7 +1058,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
                 type="button"
                 onClick={handleSkipFetch}
                 disabled={isFetching || isSaving || !name.trim() || !baseUrl.trim()}
-                className="h-[38px] px-4 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-750 disabled:opacity-40 cursor-pointer transition-colors"
+                className="h-[38px] px-4 rounded-lg text-sm font-medium text-[var(--studio-text-primary)] bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)] hover:bg-[var(--md-sys-color-surface-variant)] disabled:opacity-40 cursor-pointer transition-colors"
               >
                 {initialModels.length > 0 ? s.providerStepManageExistingModels : s.providerSkipFetchManualAdd}
               </button>
@@ -1068,7 +1068,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
               type="button"
               onClick={requestDismiss}
               disabled={isFetching || isSaving}
-              className="h-[38px] px-4 rounded-lg text-sm font-semibold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-750 disabled:opacity-40 cursor-pointer transition-colors"
+              className="h-[38px] px-4 rounded-lg text-sm font-semibold text-[var(--studio-text-secondary)] bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)] hover:bg-[var(--md-sys-color-surface-variant)] disabled:opacity-40 cursor-pointer transition-colors"
             >
               {s.commonCancel}
             </button>
@@ -1086,7 +1086,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
             )}
 
             {currentStep === 'SELECT_MODELS' && hasIncompleteSelected && (
-              <span className="text-xs text-amber-600 dark:text-amber-400">
+              <span className="text-xs text-[var(--studio-text-warning)] font-medium">
                 {s.providerTokenLimitRequiredPrompt}
               </span>
             )}

@@ -252,35 +252,35 @@ export const OutboundProxyStatusBar: React.FC<{
   const dotColor = isTesting
     ? 'var(--md-sys-color-primary)'
     : isSuccess
-      ? 'var(--studio-status-success, #047857)'
+      ? 'var(--studio-badge-success-dot, #065F46)'
       : isFallback || isWarning
-        ? 'var(--studio-status-warning, #92400E)'
+        ? 'var(--studio-badge-warning-dot, #92400E)'
         : isFailed
-          ? 'var(--studio-status-error, #B91C1C)'
-          : 'color-mix(in srgb, var(--md-sys-color-outline) 60%, transparent)';
+          ? 'var(--studio-badge-error-dot, #B91C1C)'
+          : 'var(--studio-badge-neutral-dot, #475569)';
 
   const containerBg = isSuccess
-    ? 'color-mix(in srgb, var(--studio-status-success-container, #DCFCE7) 22%, transparent)'
+    ? 'var(--studio-badge-success-bg, #E6F2EC)'
     : isFallback || isWarning
-      ? 'color-mix(in srgb, var(--studio-status-warning-container, #FEF3C7) 22%, transparent)'
+      ? 'var(--studio-badge-warning-bg, #FBF0D9)'
       : isFailed
-        ? 'color-mix(in srgb, var(--studio-status-error-container, #FEE2E2) 22%, transparent)'
+        ? 'var(--studio-badge-error-bg, #FDECEC)'
         : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 32%, transparent)';
 
   const borderColor = isSuccess
-    ? 'color-mix(in srgb, var(--studio-status-success, #047857) 35%, transparent)'
+    ? 'var(--studio-badge-success-border)'
     : isFallback || isWarning
-      ? 'color-mix(in srgb, var(--studio-status-warning, #92400E) 35%, transparent)'
+      ? 'var(--studio-badge-warning-border)'
       : isFailed
-        ? 'color-mix(in srgb, var(--studio-status-error, #B91C1C) 35%, transparent)'
+        ? 'var(--studio-badge-error-border)'
         : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)';
 
   const textColor = isSuccess
-    ? 'var(--studio-status-on-success-container, #064E3B)'
+    ? 'var(--studio-badge-success-fg, #064E3B)'
     : isFallback || isWarning
-      ? 'var(--studio-status-on-warning-container, #78350F)'
+      ? 'var(--studio-badge-warning-fg, #78350F)'
       : isFailed
-        ? 'var(--studio-status-on-error-container, #7F1D1D)'
+        ? 'var(--studio-badge-error-fg, #7F1D1D)'
         : 'var(--md-sys-color-on-surface-variant)';
 
   /** 未测试时的默认说明（1:1 对齐 CMP 的 `defaultModeDescription` 分支）。 */
@@ -504,7 +504,7 @@ export const OutboundProxySettingsCard: React.FC<{
                   'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200',
                   draft.fallbackToDirect
                     ? 'bg-[var(--md-sys-color-primary)]'
-                    : 'bg-slate-300 dark:bg-slate-700'
+                    : 'bg-[var(--md-sys-color-surface-container-highest)]'
                 )}
               >
                 <span

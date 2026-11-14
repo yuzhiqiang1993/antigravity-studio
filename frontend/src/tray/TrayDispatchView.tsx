@@ -74,16 +74,12 @@ function formatSlotPercent(slot: ModelQuotaInfo): number {
   return 0;
 }
 
-function renderTierBadge(tier: ResolvedTier | null, isDark: boolean) {
+function renderTierBadge(tier: ResolvedTier | null) {
   if (!tier) return null;
   if (tier === 'ULTRA') {
     return (
       <span
-        className="px-1.5 py-[1px] rounded-full text-[10px] font-semibold leading-tight shrink-0 whitespace-nowrap"
-        style={{
-          background: 'color-mix(in srgb, #F59E0B 16%, transparent)',
-          color: isDark ? '#FBBF24' : '#B45309',
-        }}
+        className="px-1.5 py-[1px] rounded-full border text-[10px] font-semibold leading-tight shrink-0 whitespace-nowrap studio-badge-warning"
       >
         Ultra
       </span>
@@ -92,11 +88,7 @@ function renderTierBadge(tier: ResolvedTier | null, isDark: boolean) {
   if (tier === 'PRO' || tier === 'ENTERPRISE') {
     return (
       <span
-        className="px-1.5 py-[1px] rounded-full text-[10px] font-semibold leading-tight shrink-0 whitespace-nowrap"
-        style={{
-          background: 'color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent)',
-          color: 'var(--studio-text-accent)',
-        }}
+        className="px-1.5 py-[1px] rounded-full border text-[10px] font-semibold leading-tight shrink-0 whitespace-nowrap studio-badge-active"
       >
         Pro
       </span>
@@ -104,11 +96,7 @@ function renderTierBadge(tier: ResolvedTier | null, isDark: boolean) {
   }
   return (
     <span
-      className="px-1.5 py-[1px] rounded-full text-[10px] font-medium leading-tight shrink-0 whitespace-nowrap"
-      style={{
-        background: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
-        color: 'var(--studio-text-muted)',
-      }}
+      className="px-1.5 py-[1px] rounded-full border text-[10px] font-medium leading-tight shrink-0 whitespace-nowrap studio-badge-neutral"
     >
       Free
     </span>
@@ -235,7 +223,7 @@ const PoolWindowValue: React.FC<{
           color:
             quota != null
               ? quotaColorVar(pct)
-              : 'color-mix(in srgb, var(--studio-text-muted) 55%, transparent)',
+              : 'var(--studio-text-muted)',
         }}
       >
         {quota != null ? formatCompactPoolPercent(pct) : '--'}
@@ -362,9 +350,9 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
 
   const hostQuotaColorStyle: React.CSSProperties =
     hostQuotaDisplay?.tone === 'error'
-      ? { color: 'var(--md-sys-color-error)' }
+      ? { color: 'var(--studio-text-error)' }
       : hostQuotaDisplay?.tone === 'warn'
-        ? { color: isDark ? '#FBBF24' : '#B45309' }
+        ? { color: 'var(--studio-text-warning)' }
         : hostQuotaDisplay?.tone === 'muted'
           ? { color: 'var(--studio-text-muted)' }
           : { color: 'var(--studio-text-secondary)' };
@@ -389,8 +377,8 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
             <Layers
               size={12.5}
               strokeWidth={2}
-              style={{ color: 'var(--md-sys-color-primary)' }}
-              className="shrink-0 opacity-85"
+              style={{ color: 'var(--studio-text-accent)' }}
+              className="shrink-0"
             />
             <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
               {copy.dispatch.schedulingTitle}
@@ -515,7 +503,7 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
                 className="w-1.5 h-1.5 rounded-full shrink-0"
                 style={{
                   backgroundColor: hostAccount
-                    ? 'var(--md-sys-color-primary)'
+                    ? 'var(--studio-badge-active-dot, var(--studio-text-accent))'
                     : 'var(--studio-text-muted)',
                 }}
               />
@@ -524,7 +512,7 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
                   ? maskEmailIfNeeded(hostAccount.profile?.email || hostAccount.id)
                   : copy.dispatch.noHostAccount}
               </span>
-              {renderTierBadge(hostTier, isDark)}
+              {renderTierBadge(hostTier)}
             </div>
 
             {hostQuotaDisplay && (
@@ -554,7 +542,7 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
           <Activity
             size={13}
             strokeWidth={2.1}
-            style={{ color: 'var(--md-sys-color-primary)' }}
+            style={{ color: 'var(--studio-text-accent)' }}
             className="shrink-0"
           />
           <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
@@ -651,11 +639,11 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
             );
 
             const dotColor = dispatch.isPending
-              ? 'var(--md-sys-color-primary)'
+              ? 'var(--studio-badge-active-dot, #075985)'
               : dispatch.statusTone === 'error'
-                ? 'var(--md-sys-color-error)'
+                ? 'var(--studio-badge-error-dot, #B91C1C)'
                 : dispatch.statusTone === 'success'
-                  ? '#10B981'
+                  ? 'var(--studio-badge-success-dot, #065F46)'
                   : 'var(--studio-text-muted)';
 
             const baseReason = compactDispatchReason(dispatch.reason, accountDisplay);
@@ -697,7 +685,7 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span
                       className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                        dispatch.isPending ? 'animate-pulse' : ''
+                        dispatch.isPending ? 'studio-dot-gentle' : ''
                       }`}
                       style={{ backgroundColor: dotColor }}
                     />
@@ -798,7 +786,7 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
                       {dispatch.cacheHitPercent != null && dispatch.cacheHitPercent > 0 && (
                         <span
                           className="font-semibold"
-                          style={{ color: 'var(--md-sys-color-tertiary, #0D9488)' }}
+                          style={{ color: 'var(--studio-text-success, #064E3B)' }}
                         >
                           · {copy.dispatch.cacheBadge(Math.round(dispatch.cacheHitPercent))}
                         </span>

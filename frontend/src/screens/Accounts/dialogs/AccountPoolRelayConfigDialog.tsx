@@ -626,7 +626,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
                           {accountPoolStrategyLabel(key, t)}
                         </span>
                         {selected && (
-                          <Check size={13} strokeWidth={2.5} className="shrink-0 text-[var(--md-sys-color-primary)]" />
+                          <Check size={13} strokeWidth={2.5} className="shrink-0 text-[var(--md-sys-color-on-primary-container)]" />
                         )}
                       </div>
                       <p
@@ -928,22 +928,17 @@ const EmptyCandidate: React.FC<{ text: string }> = ({ text }) => (
 );
 
 const QuotaPill: React.FC<{ label: string; percent: number | null }> = ({ label, percent }) => {
-  const color =
+  const badgeClass =
     percent == null
-      ? 'var(--studio-text-muted, #64748B)'
+      ? 'studio-badge-neutral'
       : percent > 20
-        ? 'var(--studio-status-success, #047857)'
+        ? 'studio-badge-success'
         : percent > 0
-          ? 'var(--studio-status-warning, #92400E)'
-          : 'var(--md-sys-color-error, #B91C1C)';
+          ? 'studio-badge-warning'
+          : 'studio-badge-error';
   return (
     <span
-      className="shrink-0 rounded border px-1.5 py-px font-mono text-[10px] tabular-nums"
-      style={{
-        color,
-        borderColor: 'color-mix(in srgb, currentColor 30%, transparent)',
-        backgroundColor: 'color-mix(in srgb, currentColor 8%, transparent)',
-      }}
+      className={`shrink-0 rounded border px-1.5 py-px font-mono text-[10px] tabular-nums ${badgeClass}`}
     >
       {label}: {percent == null ? '--' : `${formatQuotaPercent(percent)}%`}
     </span>
@@ -961,21 +956,17 @@ const RankBadge: React.FC<{ rank: ReturnType<typeof relayCandidateRank> }> = ({ 
     EXCLUDED: t('relayDialogStandbyExcluded'),
     SERVING: t('relayDialogHostAccount'),
   };
-  const color =
+  const badgeClass =
     rank === 'PRIMARY'
-      ? 'var(--studio-status-success, #047857)'
+      ? 'studio-badge-success'
       : rank === 'LOW_QUOTA'
-        ? 'var(--studio-status-warning, #92400E)'
+        ? 'studio-badge-warning'
         : rank === 'INVALID_TOKEN'
-          ? 'var(--md-sys-color-error, #B91C1C)'
-          : 'var(--studio-text-secondary, #334155)';
+          ? 'studio-badge-error'
+          : 'studio-badge-neutral';
   return (
     <span
-      className="shrink-0 rounded px-1.5 py-px text-[10px] font-semibold"
-      style={{
-        color,
-        backgroundColor: 'color-mix(in srgb, currentColor 10%, transparent)',
-      }}
+      className={`shrink-0 rounded border px-1.5 py-px text-[10px] font-semibold ${badgeClass}`}
     >
       {labels[rank] || labels.STANDBY}
     </span>

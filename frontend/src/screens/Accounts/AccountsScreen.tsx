@@ -954,7 +954,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           {parts[0]}
           <span
             className="font-medium select-all"
-            style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+            style={{ color: 'var(--studio-text-accent, #075985)' }}
           >
             {email}
           </span>
@@ -1203,7 +1203,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           <div className="flex min-w-0 items-center gap-3">
             <h1
               className="shrink-0 text-2xl font-bold tracking-tight"
-              style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+              style={{ color: 'var(--studio-text-accent, #075985)' }}
             >
               {s.navAccounts || '账号'}
             </h1>
@@ -1315,7 +1315,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           </div>
         )}
         {visibleAccounts.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 text-slate-400">
+          <div className="flex flex-col items-center justify-center py-20 text-[var(--studio-text-muted)]">
             <p className="text-sm">
               {tierFilter === 'ALL' ? '没有匹配的账号' : t('accountsTierFilteredEmpty')}
             </p>

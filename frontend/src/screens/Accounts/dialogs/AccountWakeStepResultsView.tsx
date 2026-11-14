@@ -35,7 +35,7 @@ const StatusBadge: React.FC<{
     return (
       <span
         className="flex h-6 w-6 items-center justify-center"
-        style={{ color: 'var(--md-sys-color-outline-variant, #CBD5E1)' }}
+        style={{ color: 'var(--studio-text-muted, #4B5B70)' }}
       >
         <Clock size={16} />
       </span>
@@ -45,11 +45,7 @@ const StatusBadge: React.FC<{
   if (status === 'RUNNING') {
     return (
       <span
-        className="flex items-center gap-1.5 rounded-xl px-2 py-1 text-[10px] font-semibold"
-        style={{
-          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 15%, transparent)',
-          color: 'var(--md-sys-color-primary, #0284C7)',
-        }}
+        className="flex items-center gap-1.5 rounded-xl border px-2 py-1 text-[10px] font-semibold studio-badge-active"
       >
         <Loader2 size={12} className="animate-spin" />
         {t('accountsWakeStatusRunning', {
@@ -72,12 +68,7 @@ const StatusBadge: React.FC<{
         : t('accountsWakeStatusSuccess');
     return (
       <span
-        className="flex items-center gap-1.5 rounded-xl px-2 py-1 text-[10px] font-bold"
-        style={{
-          backgroundColor:
-            'color-mix(in srgb, var(--studio-status-success, #047857) 15%, transparent)',
-          color: 'var(--studio-status-success, #047857)',
-        }}
+        className="flex items-center gap-1.5 rounded-xl border px-2 py-1 text-[10px] font-bold studio-badge-success"
       >
         <CheckCircle2 size={14} />
         {text}
@@ -88,12 +79,7 @@ const StatusBadge: React.FC<{
   if (status === 'PARTIAL_SUCCESS') {
     return (
       <span
-        className="flex items-center gap-1.5 rounded-xl px-2 py-1 text-[10px] font-bold"
-        style={{
-          backgroundColor:
-            'color-mix(in srgb, var(--studio-status-warning, #92400E) 15%, transparent)',
-          color: 'var(--studio-status-warning, #92400E)',
-        }}
+        className="flex items-center gap-1.5 rounded-xl border px-2 py-1 text-[10px] font-bold studio-badge-warning"
       >
         <CheckCircle2 size={14} />
         {t('accountsWakeStatusPartial')}
@@ -104,12 +90,7 @@ const StatusBadge: React.FC<{
   if (status === 'RATE_LIMITED') {
     return (
       <span
-        className="flex items-center gap-1.5 rounded-xl px-2 py-1 text-[10px] font-bold"
-        style={{
-          backgroundColor:
-            'color-mix(in srgb, var(--studio-status-warning, #92400E) 18%, transparent)',
-          color: 'var(--studio-status-warning, #92400E)',
-        }}
+        className="flex items-center gap-1.5 rounded-xl border px-2 py-1 text-[10px] font-bold studio-badge-warning"
       >
         <TriangleAlert size={14} />
         {t('accountsWakeStatusRateLimited')}
@@ -119,11 +100,7 @@ const StatusBadge: React.FC<{
 
   return (
     <span
-      className="flex items-center gap-1.5 rounded-xl px-2 py-1 text-[10px] font-bold"
-      style={{
-        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-error, #B91C1C) 15%, transparent)',
-        color: 'var(--md-sys-color-error, #B91C1C)',
-      }}
+      className="flex items-center gap-1.5 rounded-xl border px-2 py-1 text-[10px] font-bold studio-badge-error"
     >
       <CircleAlert size={14} />
       {t('accountsWakeStatusFailed')}
@@ -137,20 +114,17 @@ const AssignedStatusBadge: React.FC<{ family: string; status: string }> = ({
   status,
 }) => {
   const { t } = useTranslation();
-  const map: Record<string, { bg: string; color: string; key: string }> = {
+  const map: Record<string, { badgeClass: string; key: string }> = {
     AVAILABLE: {
-      bg: 'color-mix(in srgb, var(--studio-status-success, #047857) 15%, transparent)',
-      color: 'var(--studio-status-success, #047857)',
+      badgeClass: 'studio-badge-success',
       key: 'accountsWakeSyncAvailable',
     },
     RESTRICTED: {
-      bg: 'color-mix(in srgb, var(--md-sys-color-error, #B91C1C) 15%, transparent)',
-      color: 'var(--md-sys-color-error, #B91C1C)',
+      badgeClass: 'studio-badge-error',
       key: 'accountsWakeSyncRestricted',
     },
     RATE_LIMITED: {
-      bg: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 15%, transparent)',
-      color: 'var(--studio-status-warning, #92400E)',
+      badgeClass: 'studio-badge-warning',
       key: 'accountsWakeSyncRateLimited',
     },
   };
@@ -159,8 +133,7 @@ const AssignedStatusBadge: React.FC<{ family: string; status: string }> = ({
 
   return (
     <span
-      className="mt-0.5 inline-flex w-fit rounded px-1.5 py-0.5 text-[10px] font-bold"
-      style={{ backgroundColor: entry.bg, color: entry.color }}
+      className={`mt-0.5 inline-flex w-fit rounded border px-1.5 py-0.5 text-[10px] font-bold ${entry.badgeClass}`}
     >
       {t('accountsWakeSyncStatus', { family, status: t(entry.key as never) })}
     </span>
@@ -207,7 +180,7 @@ const FamilyTargetRow: React.FC<{
                 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 60%, transparent)',
               borderColor:
                 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
-              color: 'var(--studio-text-muted, #64748B)',
+              color: 'var(--studio-text-muted, #4B5B70)',
             }}
           >
             <MinusCircle size={11} />
@@ -378,7 +351,7 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
                 />
                 <span
                   className="truncate text-[12px] font-semibold"
-                  style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+                  style={{ color: 'var(--studio-text-accent, #075985)' }}
                 >
                   {t('accountsWakeStep3RunningHint')}
                 </span>
@@ -436,7 +409,7 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
                 borderColor:
                   'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)',
                 color: isRunning
-                  ? 'var(--md-sys-color-primary, #0284C7)'
+                  ? 'var(--studio-text-accent, #075985)'
                   : 'var(--md-sys-color-on-surface, #0F172A)',
               }}
             >
@@ -688,15 +661,13 @@ export const AccountWakeStepResultsView: React.FC<AccountWakeStepResultsViewProp
                     <ChevronUp
                       size={16}
                       style={{
-                        color: isExpanded
-                          ? 'var(--md-sys-color-primary, #0284C7)'
-                          : 'var(--md-sys-color-outline, #94A3B8)',
+                        color: 'var(--studio-text-accent, #075985)',
                       }}
                     />
                   ) : (
                     <ChevronDown
                       size={16}
-                      style={{ color: 'var(--md-sys-color-outline, #94A3B8)' }}
+                      style={{ color: 'var(--studio-icon-base, #334155)' }}
                     />
                   )}
                 </div>

@@ -825,11 +825,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
           <button
             type="button"
             onClick={() => onTickerCollapseChange?.(false)}
-            className={`absolute bottom-full right-6 z-30 px-3 py-1 rounded-t-md text-xs font-medium flex items-center gap-1 shadow-sm transition-colors cursor-pointer ${
-              isDark
-                ? 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
+            className="absolute bottom-full right-6 z-30 px-3 py-1 rounded-t-md text-xs font-medium flex items-center gap-1 shadow-sm transition-colors cursor-pointer bg-[var(--md-sys-color-surface-container-high)] text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-container-highest)] border border-b-0 border-[var(--md-sys-color-outline-variant)]"
             title="展开调度情报栏"
           >
             <span>{s.topologyTickerExpand || '展开调度信息'}</span>

@@ -180,7 +180,7 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
                       onClick={() => setActiveSeconds(p.seconds)}
                       className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl border text-xs transition-all cursor-pointer ${
                         isSel
-                          ? 'bg-[var(--md-sys-color-primary-container)] border-[var(--md-sys-color-primary)] text-[var(--studio-text-accent)] font-semibold shadow-xs'
+                          ? 'bg-[var(--md-sys-color-primary-container)] border-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary-container)] font-semibold shadow-xs'
                           : 'border-[var(--md-sys-color-outline-variant,rgba(148,163,184,0.3))] hover:bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
                       }`}
                     >
@@ -188,8 +188,8 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
                       <span
                         className={`text-[10px] mt-0.5 ${
                           isSel
-                            ? 'text-[var(--studio-text-accent)] opacity-90'
-                            : 'text-[var(--studio-text-muted,#64748B)]'
+                            ? 'text-[var(--md-sys-color-on-primary-container)] opacity-90'
+                            : 'text-[var(--studio-text-muted,#4B5B70)]'
                         }`}
                       >
                         {p.desc}
@@ -223,7 +223,7 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
                       onClick={() => setBgSeconds(p.seconds)}
                       className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl border text-xs transition-all cursor-pointer ${
                         isSel
-                          ? 'bg-[var(--md-sys-color-primary-container)] border-[var(--md-sys-color-primary)] text-[var(--studio-text-accent)] font-semibold shadow-xs'
+                          ? 'bg-[var(--md-sys-color-primary-container)] border-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary-container)] font-semibold shadow-xs'
                           : 'border-[var(--md-sys-color-outline-variant,rgba(148,163,184,0.3))] hover:bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
                       }`}
                     >
@@ -231,8 +231,8 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
                       <span
                         className={`text-[10px] mt-0.5 ${
                           isSel
-                            ? 'text-[var(--studio-text-accent)] opacity-90'
-                            : 'text-[var(--studio-text-muted,#64748B)]'
+                            ? 'text-[var(--md-sys-color-on-primary-container)] opacity-90'
+                            : 'text-[var(--studio-text-muted,#4B5B70)]'
                         }`}
                       >
                         {p.desc}

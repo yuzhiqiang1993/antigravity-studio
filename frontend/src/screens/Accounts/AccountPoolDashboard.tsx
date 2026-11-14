@@ -133,7 +133,7 @@ const PoolControls: React.FC<{
                   'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
                 color: relayEnabled
                   ? 'var(--md-sys-color-on-surface, #0F172A)'
-                  : 'var(--studio-text-muted, #64748B)',
+                  : 'var(--studio-text-muted, #4B5B70)',
               }}
             >
               <span
@@ -141,8 +141,8 @@ const PoolControls: React.FC<{
                 className="h-1.5 w-1.5 shrink-0 rounded-full"
                 style={{
                   backgroundColor: relayEnabled
-                    ? 'var(--studio-status-success, #10B981)'
-                    : 'var(--studio-text-muted, #94A3B8)',
+                    ? 'var(--studio-badge-success-dot, #065F46)'
+                    : 'var(--studio-text-muted, #4B5B70)',
                 }}
               />
               <span className="max-w-[140px] truncate">{triggerLabel}</span>
@@ -151,7 +151,7 @@ const PoolControls: React.FC<{
                   size={11}
                   aria-hidden="true"
                   className="shrink-0"
-                  style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+                  style={{ color: 'var(--studio-text-accent, #075985)' }}
                 />
               )}
               <ChevronDownIcon size={14} style={{ color: 'var(--studio-icon-base, #334155)' }} />
@@ -198,8 +198,8 @@ const PoolControls: React.FC<{
                           aria-hidden="true"
                           style={{
                             color: modelDispatchActive
-                              ? 'var(--md-sys-color-primary, #0284C7)'
-                              : 'var(--studio-text-muted, #64748B)',
+                              ? 'var(--studio-text-accent, #075985)'
+                              : 'var(--studio-text-muted, #4B5B70)',
                           }}
                         />
                         <span>{t('accountsPoolModelDispatchLabel')}</span>
@@ -362,7 +362,7 @@ const PoolWindowCompactIndicator: React.FC<{
           color:
             quota != null
               ? color
-              : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 40%, transparent)',
+              : 'var(--studio-text-muted, #4B5B70)',
         }}
       >
         {quota != null ? `${formatQuotaPercent(percent)}%` : '--'}
@@ -455,7 +455,7 @@ const PoolQuotaRunway: React.FC<{
         <span className="text-[13px] font-bold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
           {t('accountsPoolQuotaOverview')}
         </span>
-        <span className="text-[12px]" style={{ color: 'var(--studio-text-muted, #64748B)' }}>
+        <span className="text-[12px]" style={{ color: 'var(--studio-text-muted, #4B5B70)' }}>
           {t('accountsPoolNoQuotaSnapshot')}
         </span>
       </div>
@@ -488,7 +488,7 @@ const PoolQuotaRunway: React.FC<{
             <span
               className="font-mono text-[13px] font-bold tabular-nums"
               style={{
-                color: quota ? quotaColorVar(quota.overallPercentage) : 'var(--studio-text-muted, #64748B)',
+                color: quota ? quotaColorVar(quota.overallPercentage) : 'var(--studio-text-muted, #4B5B70)',
               }}
             >
               {quota ? `${formatQuotaPercent(quota.overallPercentage)}%` : '--'}
@@ -507,13 +507,13 @@ const PoolQuotaRunway: React.FC<{
             />
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-[11px]" style={{ color: 'var(--studio-text-muted, #64748B)' }}>
+            <span className="text-[11px]" style={{ color: 'var(--studio-text-muted, #4B5B70)' }}>
               {t(independent ? 'accountsPoolArgonIndependentCount' : 'accountsPoolQuotaSampleCount', {
                 count: quota?.validAccounts ?? 0,
               })}
             </span>
             {(quota?.exhaustedAccounts ?? 0) > 0 && (
-              <span className="text-[11px]" style={{ color: 'var(--studio-status-error, #B91C1C)' }}>
+              <span className="text-[11px]" style={{ color: 'var(--studio-text-error, #7F1D1D)' }}>
                 {t('accountsPoolQuotaWeeklyExhaustedCount', { count: quota?.exhaustedAccounts ?? 0 })}
               </span>
             )}

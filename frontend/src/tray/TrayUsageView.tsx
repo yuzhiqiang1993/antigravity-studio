@@ -103,8 +103,8 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
             <Coins
               size={12.5}
               strokeWidth={2}
-              style={{ color: 'var(--md-sys-color-primary)' }}
-              className="shrink-0 opacity-85"
+              style={{ color: 'var(--studio-text-accent)' }}
+              className="shrink-0"
             />
             <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
               {isEn ? 'Usage Summary' : '用量总览'}
@@ -187,7 +187,7 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
                 </span>
                 <span
                   className="font-semibold"
-                  style={{ color: 'var(--md-sys-color-tertiary, #0D9488)' }}
+                  style={{ color: 'var(--studio-text-success, #064E3B)' }}
                 >
                   {cacheHitText}
                 </span>
@@ -247,14 +247,14 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
             <BarChart3
               size={13}
               strokeWidth={2.1}
-              style={{ color: 'var(--md-sys-color-primary)' }}
+              style={{ color: 'var(--studio-text-accent)' }}
               className="shrink-0"
             />
           ) : (
             <TrendingUp
               size={13}
               strokeWidth={2.1}
-              style={{ color: 'var(--md-sys-color-primary)' }}
+              style={{ color: 'var(--studio-text-accent)' }}
               className="shrink-0"
             />
           )}

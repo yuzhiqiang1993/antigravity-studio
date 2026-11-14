@@ -696,7 +696,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
                   'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)',
               }}
             >
-              <Zap size={22} className="stroke-[2.2]" style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
+              <Zap size={22} className="stroke-[2.2]" style={{ color: 'var(--md-sys-color-on-primary-container, #075985)' }} />
             </span>
             <div className="flex flex-col gap-0.5">
               <div className="flex items-center gap-2">
@@ -704,14 +704,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
                   {isSingleMode ? t('accountsWakeSingleTitle') : t('accountsWakeTitle')}
                 </h2>
                 <span
-                  className="rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wide border select-none"
-                  style={{
-                    backgroundColor:
-                      'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)',
-                    borderColor:
-                      'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 25%, transparent)',
-                    color: 'var(--md-sys-color-primary, #0284C7)',
-                  }}
+                  className="rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wide border select-none studio-badge-active"
                 >
                   {t('accountsWakeBadgeWindow')}
                 </span>
@@ -754,7 +747,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
                 >
                   <UserCircle2
                     size={16}
-                    style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+                    style={{ color: 'var(--md-sys-color-on-primary-container, #075985)' }}
                   />
                 </span>
                 <span className="truncate text-[13.5px] font-semibold leading-snug text-[var(--studio-text-primary,#0F172A)]">
@@ -897,11 +890,11 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
                 }}
               >
                 <span className="flex items-center gap-1.5 font-semibold text-[var(--studio-text-primary,#0F172A)]">
-                  <Check size={14} className="text-[var(--md-sys-color-primary,#0284C7)]" />
+                  <Check size={14} className="text-[var(--studio-text-accent,#075985)]" />
                   {t('accountsWakeSelectedStats', { count: selectedCount })}
                 </span>
-                <span className="text-slate-300 dark:text-slate-600">·</span>
-                <span className="text-[var(--studio-text-muted,#64748B)]">
+                <span className="text-[var(--studio-text-muted)]">·</span>
+                <span className="text-[var(--studio-text-muted,#4B5B70)]">
                   {t('accountsWakeConcurrencyStats', { count: effectiveConcurrency })}
                 </span>
               </div>
@@ -918,14 +911,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
 
             {!isSingleMode && currentStep === 'EXECUTION_RESULTS' && isRunning && (
               <div
-                className="flex items-center gap-2 rounded-lg border px-3 py-1 text-[12px] font-semibold"
-                style={{
-                  backgroundColor:
-                    'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)',
-                  borderColor:
-                    'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 30%, transparent)',
-                  color: 'var(--md-sys-color-primary, #0284C7)',
-                }}
+                className="flex items-center gap-2 rounded-lg border px-3 py-1 text-[12px] font-semibold studio-badge-active"
               >
                 <Loader2 size={14} className="animate-spin" />
                 <span>

@@ -361,8 +361,8 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
               <div
                 className="flex items-center justify-between rounded-xl px-3.5 py-2.5 border transition-all animate-fadeIn"
                 style={{
-                  backgroundColor: 'rgba(2, 132, 199, 0.08)',
-                  borderColor: 'rgba(2, 132, 199, 0.3)',
+                  backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)',
+                  borderColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 28%, transparent)',
                 }}
               >
                 <div className="flex items-center gap-2.5">
@@ -375,7 +375,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
                 <button
                   type="button"
                   onClick={handleCancelAuth}
-                  className="px-2.5 py-1 text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-sky-100/50 dark:hover:bg-sky-900/50 rounded-lg transition-colors cursor-pointer"
+                  className="px-2.5 py-1 text-xs text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] rounded-lg transition-colors cursor-pointer"
                 >
                   {t('accountsAddCancelAuth') || '取消授权'}
                 </button>
@@ -386,11 +386,11 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
             <div
               className="rounded-xl border p-3.5 space-y-2.5"
               style={{
-                backgroundColor: 'rgba(0, 0, 0, 0.02)',
-                borderColor: 'var(--md-sys-color-outline-variant, #E2E8F0)',
+                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 38%, transparent)',
+                borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
               }}
             >
-              <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400 block">
+              <label className="text-[11px] font-medium text-[var(--studio-text-secondary)] block">
                 {t('accountsAddFallbackManualHint') ||
                   '若浏览器无法自动跳转，可将浏览器地址栏中的完整 URL 或 code 粘贴到下方：'}
               </label>
@@ -422,7 +422,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
         {/* Tab 2: Token 批量导入 (1:1 对齐 CMP ManualTokenContent) */}
         {mode === 'MANUAL_TOKEN' && (
           <div className="space-y-3 pt-1">
-            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+            <p className="text-xs text-[var(--studio-text-secondary)] leading-relaxed">
               {t('accountsAddTokenBatchDesc') ||
                 '支持粘贴纯 Refresh Token、多行 Token、email:token 格式、JSON 数组或完整 accounts.json 备份数据。'}
             </p>
@@ -499,7 +499,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
                     </span>
                   </div>
                 ) : (
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--studio-status-error)]">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--studio-text-error)]">
                     <AlertTriangle size={15} />
                     <span>{tokenInputError || t('accountsAddUnrecognizedTokens') || '未能识别出有效的 Refresh Token'}</span>
                   </div>

@@ -38,7 +38,7 @@ const UpdateIndicator: React.FC<{ downloading: boolean; progress: number }> = ({
   return (
     <svg className="absolute -top-1.5 -right-1.5" width="12" height="12" viewBox="0 0 12 12">
       <circle cx="6" cy="6" r={r} fill="none" stroke="var(--md-sys-color-outline-variant)" strokeWidth="1.5" opacity="0.5" />
-      <circle cx="6" cy="6" r={r} fill="none" stroke="var(--md-sys-color-primary)" strokeWidth="1.5"
+      <circle cx="6" cy="6" r={r} fill="none" stroke="var(--studio-text-accent)" strokeWidth="1.5"
         strokeDasharray={c} strokeDashoffset={offset} strokeLinecap="round"
         style={{ transform: 'rotate(-90deg)', transformOrigin: 'center', transition: 'stroke-dashoffset 300ms ease-out' }}
       />
@@ -144,7 +144,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 transition:
                   'transform 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0), color 150ms ease-out',
               }}
-              className="text-[var(--md-sys-color-on-surface-variant)] group-hover:text-[var(--md-sys-color-primary)]"
+              className="text-[var(--md-sys-color-on-surface-variant)] group-hover:text-[var(--md-sys-color-on-primary-container)]"
             />
           </button>
         </StudioTooltip>
@@ -197,7 +197,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               className="text-[15px] font-bold tracking-tight text-center leading-none whitespace-nowrap"
               style={{
                 backgroundImage:
-                  'linear-gradient(to right, var(--md-sys-color-primary, #0284C7), var(--md-sys-color-tertiary, #0D9488), var(--md-sys-color-secondary, #334155))',
+                  'linear-gradient(to right, var(--studio-text-accent, #075985), var(--md-sys-color-on-tertiary-container, #134E4A), var(--studio-text-primary, #0F172A))',
                 WebkitBackgroundClip: 'text',
                 WebkitTextFillColor: 'transparent',
               }}
@@ -250,7 +250,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       isCollapsed ? 'justify-center px-0' : 'px-3 space-x-3'
                     } ${
                       isActive
-                        ? 'text-[var(--studio-text-accent)] font-semibold'
+                        ? 'text-[var(--md-sys-color-on-primary-container)] font-semibold'
                         : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] font-medium hover:bg-[var(--md-sys-color-surface-container)]/50'
                     }`}
                     aria-label={item.label}
@@ -259,7 +259,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <span
                       className={`flex items-center justify-center shrink-0 transition-colors ${
                         isActive
-                          ? 'text-[var(--studio-text-accent)]'
+                          ? 'text-[var(--md-sys-color-on-primary-container)]'
                           : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
                       }`}
                     >
@@ -303,7 +303,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   style={noDragStyle}
                   className={`flex items-center justify-center w-full rounded-[10px] transition-colors duration-150 cursor-pointer h-[46px] select-none ${
                     isSettingsActive
-                      ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--studio-text-accent)] font-semibold shadow-xs'
+                      ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] font-semibold shadow-xs'
                       : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] hover:bg-[var(--md-sys-color-surface-container)] font-medium'
                   }`}
                   aria-label={t('navSettings')}
@@ -312,7 +312,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <span
                       className={`flex items-center justify-center shrink-0 transition-colors ${
                         isSettingsActive
-                          ? 'text-[var(--studio-text-accent)]'
+                          ? 'text-[var(--md-sys-color-on-primary-container)]'
                           : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
                       }`}
                     >
@@ -339,7 +339,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 style={noDragStyle}
                 className={`flex items-center w-full rounded-[10px] transition-colors duration-150 cursor-pointer h-[46px] px-3 space-x-3 select-none ${
                   isSettingsActive
-                    ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--studio-text-accent)] font-semibold shadow-xs'
+                    ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] font-semibold shadow-xs'
                     : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] hover:bg-[var(--md-sys-color-surface-container)] font-medium'
                 }`}
               >
@@ -347,7 +347,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span
                     className={`flex items-center justify-center shrink-0 transition-colors ${
                       isSettingsActive
-                        ? 'text-[var(--studio-text-accent)]'
+                        ? 'text-[var(--md-sys-color-on-primary-container)]'
                         : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
                     }`}
                   >

@@ -82,7 +82,7 @@ export const CustomTokenInputDialog: React.FC<{
             {s.providerCustomTokenHint}
           </span>
           {parsed !== null && parsed > 0 && (
-            <span className="text-[12px] font-medium" style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}>
+            <span className="text-[12px] font-medium" style={{ color: 'var(--studio-text-accent, #075985)' }}>
               {fillTemplate(s.providerCustomTokenParsed, { tokens: parsed })}
             </span>
           )}

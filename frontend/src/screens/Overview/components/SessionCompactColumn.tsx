@@ -6,7 +6,7 @@ import type { TargetCardNode } from '../types';
 import {
   composeModelLabel,
   maskOverviewEmail,
-  quotaBadgeColor,
+  quotaBadgeClass,
 } from '../types';
 import { formatQuotaPercent } from '../../../utils/quotaFormat';
 import { deeperServingStreamerColor, hostTopologyColors, modelBrandColor } from './hostTheme';
@@ -156,23 +156,23 @@ const IdleSessionCard: React.FC<{
       <span ref={anchorRef} className="absolute left-0 top-1/2 h-px w-px" aria-hidden="true" />
 
       {/* 右上角在线待命节点标识 */}
-      <div className="absolute top-2.5 right-3 flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-medium bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] text-[var(--studio-text-accent)] border border-[color-mix(in_srgb,var(--md-sys-color-primary)_20%,transparent)] shadow-2xs">
-        <span className="w-1.5 h-1.5 rounded-full bg-[var(--md-sys-color-primary)] animate-pulse" />
+      <div className="absolute top-2.5 right-3 flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-semibold studio-badge-active border shadow-2xs">
+        <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-active-dot)]" />
         <span>待命监听</span>
       </div>
 
       <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-4 py-3">
-        <div className="flex items-center justify-center w-8 h-8 rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary)_12%,transparent)] border border-[color-mix(in_srgb,var(--md-sys-color-primary)_25%,transparent)] shadow-[0_0_12px_rgba(2,132,199,0.18)] shrink-0">
+        <div className="flex items-center justify-center w-8 h-8 rounded-full bg-[var(--studio-badge-active-bg)] border border-[var(--studio-badge-active-border)] shadow-2xs shrink-0">
           <Route
             size={18}
-            style={{ color: 'var(--md-sys-color-primary)' }}
+            style={{ color: 'var(--studio-badge-active-fg)' }}
           />
         </div>
-        <span className="text-[13px] font-bold text-slate-800 dark:text-slate-100">
+        <span className="text-[13px] font-bold text-[var(--studio-text-primary)]">
           {s.routingIdleTitle}
         </span>
         <span
-          className="text-center text-[11px] leading-4 text-slate-500 dark:text-slate-400"
+          className="text-center text-[11px] leading-4 text-[var(--studio-text-tertiary)]"
         >
           {s.routingIdleDesc}
         </span>
@@ -254,21 +254,23 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
     }
   })();
 
-  // 状态徽标配色（对齐 CMP `phaseColor`）：完成/回传为绿色，分发/思考为主色（浅色模式采用高对比深蓝 Sky-700）
-  const statusColor = (() => {
+  // 阶段徽标语义类：流式回传随当前 MD3 主题（studio-badge-active），完成用沉稳深墨绿（studio-badge-success），
+  // 思考/分发用 info，失败/中断/取消用 error，其余用 neutral。
+  const phaseBadgeClass = (() => {
     switch (card.phase) {
-      case 'COMPLETED':
       case 'STREAMING_BACK':
-        return isDark ? '#34D399' : '#059669';
+        return 'studio-badge-active';
+      case 'COMPLETED':
+        return 'studio-badge-success';
       case 'THINKING':
       case 'DISPATCHING':
-        return isDark ? '#38BDF8' : '#0369A1';
+        return 'studio-badge-info';
       case 'FAILED':
       case 'INTERRUPTED':
       case 'CANCELLED':
-        return 'var(--md-sys-color-error)';
+        return 'studio-badge-error';
       default:
-        return 'var(--md-sys-color-on-surface-variant)';
+        return 'studio-badge-neutral';
     }
   })();
 
@@ -314,7 +316,9 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
             height: 94,
             minHeight: 94,
             boxSizing: 'border-box',
-            backgroundColor: isDark ? 'rgba(15, 23, 42, 0.9)' : 'color-mix(in srgb, var(--md-sys-color-surface-container-high, #FFFFFF) 95%, transparent)',
+            backgroundColor: isDark
+              ? 'color-mix(in srgb, var(--md-sys-color-surface-container) 92%, transparent)'
+              : 'color-mix(in srgb, var(--md-sys-color-surface-container-lowest, #FFFFFF) 96%, transparent)',
             borderColor,
             borderWidth: 1.2,
             transition: 'border-color 300ms linear',
@@ -337,9 +341,9 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
                   <span
                     className="shrink-0 whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 text-[10.5px] font-bold leading-none"
                     style={{
-                      backgroundColor: `color-mix(in srgb, var(--md-sys-color-tertiary) ${isDark ? 20 : 12}%, transparent)`,
-                      borderColor: `color-mix(in srgb, var(--md-sys-color-tertiary) ${isDark ? 50 : 35}%, transparent)`,
-                      color: 'var(--md-sys-color-tertiary)',
+                      backgroundColor: `color-mix(in srgb, var(--md-sys-color-tertiary-container) ${isDark ? 72 : 86}%, transparent)`,
+                      borderColor: `color-mix(in srgb, var(--md-sys-color-on-tertiary-container) ${isDark ? 32 : 24}%, transparent)`,
+                      color: 'var(--md-sys-color-on-tertiary-container)',
                     }}
                   >
                     {s.topologySubagentBadge}
@@ -348,12 +352,7 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
               </div>
 
               <span
-                className="inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 text-[11px] font-bold leading-none"
-                style={{
-                  backgroundColor: `color-mix(in srgb, ${statusColor} ${isDark ? 15 : 10}%, transparent)`,
-                  borderColor: `color-mix(in srgb, ${statusColor} ${isDark ? 45 : 35}%, transparent)`,
-                  color: statusColor,
-                }}
+                className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 text-[11px] font-bold leading-none ${phaseBadgeClass}`}
               >
                 {s[phaseLabelKey(card.phase) as keyof typeof s] as string}
               </span>
@@ -375,26 +374,21 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
           <div
             className="flex h-[28px] w-full shrink-0 items-center justify-between gap-2 border-t px-3.5 font-mono text-[11px] tabular-nums"
             style={{
-              borderColor: isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(148, 163, 184, 0.22)',
+              borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
               backgroundColor: isDark
-                ? 'rgba(30, 41, 59, 0.42)'
-                : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 36%, transparent)',
+                ? 'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 36%, transparent)'
+                : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 48%, transparent)',
             }}
           >
-            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-medium text-slate-700 dark:text-slate-200">
-              <Clock size={11} className="shrink-0 text-slate-400 dark:text-slate-500" />
+            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-medium text-[var(--studio-text-secondary)]">
+              <Clock size={11} className="shrink-0 text-[var(--studio-text-muted)]" />
               <span>{elapsedLabel}</span>
             </span>
 
             {/* 配额徽标：目标模型有 5h 显示 5h，无 5h 尝试显示周额度（如 Argon）；三方模型或都获取不到时不显示 */}
             {hasQuotaBadge && quotaValue !== null && (
               <span
-                className="inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none tabular-nums"
-                style={{
-                  backgroundColor: `color-mix(in srgb, ${quotaBadgeColor(quotaValue, isDark)} ${isDark ? 15 : 10}%, transparent)`,
-                  borderColor: `color-mix(in srgb, ${quotaBadgeColor(quotaValue, isDark)} ${isDark ? 35 : 25}%, transparent)`,
-                  color: quotaBadgeColor(quotaValue, isDark),
-                }}
+                className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none tabular-nums ${quotaBadgeClass(quotaValue)}`}
               >
                 {card.quotaWindow === 'weekly'
                   ? `${s.accountsPoolQuotaWeeklyLabel} ${formatQuotaPercent(quotaValue)}%`

@@ -271,12 +271,12 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
       ? (en ? 'Proxy service is stopped' : '代理服务未启动')
       : (en ? 'Loading proxy status…' : '正在读取代理状态…');
   const statusClass = currentItem?.statusTone === 'pending'
-    ? 'border-[color-mix(in_srgb,var(--md-sys-color-primary)_35%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] text-[var(--studio-text-accent)]'
+    ? 'studio-badge-active'
     : currentItem?.statusTone === 'success'
-      ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
+      ? 'studio-badge-success'
       : currentItem?.statusTone === 'error'
-        ? 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300'
-        : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300';
+        ? 'studio-badge-error'
+        : 'studio-badge-neutral';
   const handleToggleTable = () => {
     setIsTableExpanded((prev) => {
       const next = !prev;
@@ -427,7 +427,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
       type="button"
       onClick={onCollapseClick}
       aria-expanded={!isCollapsed}
-      className="shrink-0 rounded p-1 text-slate-400 hover:bg-slate-200/60 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer transition-colors active:scale-95"
+      className="shrink-0 rounded p-1 text-[var(--studio-text-tertiary)] hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-primary)] cursor-pointer transition-colors active:scale-95"
       title={isCollapsed
         ? (s.topologyTickerExpand || (en ? 'Expand dispatch details' : '展开调度信息'))
         : (s.topologyTickerCollapse || (en ? 'Collapse dispatch details' : '折叠调度信息'))}
@@ -441,7 +441,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
       type="button"
       onClick={handleToggleTable}
       aria-expanded={isTableExpanded}
-      className="shrink-0 rounded p-1 text-slate-400 hover:bg-slate-200/60 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer transition-colors active:scale-95"
+      className="shrink-0 rounded p-1 text-[var(--studio-text-tertiary)] hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-primary)] cursor-pointer transition-colors active:scale-95"
       title={isTableExpanded
         ? (s.dispatchTableCollapse || (en ? 'Collapse dispatch details' : '收起调度记录'))
         : (s.dispatchTableExpand || (en ? 'Expand dispatch details' : '展开调度记录'))}
@@ -483,7 +483,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
             {!currentItem ? (
               <div className="w-full flex h-full min-h-0 items-center justify-between gap-3 px-6 text-xs">
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <GitBranch size={14} className="shrink-0 text-[var(--md-sys-color-primary)]" />
+                  <GitBranch size={14} className="shrink-0 text-[var(--studio-text-accent)]" />
                   <span className="shrink-0 font-bold text-[var(--studio-text-primary)]">{s.topologyTickerLatestDispatch}</span>
                   <span className="truncate text-[var(--studio-text-muted)]">{idleText}</span>
                 </div>
@@ -495,7 +495,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
               <div className="w-full flex h-full min-h-0 flex-col justify-center gap-1.5 px-6 py-2 text-xs">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-2">
-                    <GitBranch size={14} className="shrink-0 text-[var(--md-sys-color-primary)]" />
+                    <GitBranch size={14} className="shrink-0 text-[var(--studio-text-accent)]" />
                     <span className="shrink-0 font-bold text-[var(--studio-text-primary)] text-xs">
                       {currentItem.official ? s.topologyTickerLatestDispatch : s.topologyTickerLatestCall}
                     </span>
@@ -516,7 +516,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                       </span>
                     )}
                     <span className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-bold font-mono ${statusClass}`}>
-                      <span className={`h-1.5 w-1.5 rounded-full bg-current ${currentItem.isPending ? 'animate-pulse' : ''}`} />{currentItem.statusText}
+                      <span className={`h-1.5 w-1.5 rounded-full bg-current ${currentItem.isPending ? 'studio-dot-gentle' : ''}`} />{currentItem.statusText}
                     </span>
                     {currentItem.timeStr !== '--:--:--' && (
                       <span className="flex items-center gap-1 font-mono text-xs tabular-nums font-semibold text-[var(--studio-text-secondary)]">
@@ -546,7 +546,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                         <span className={`inline-flex whitespace-nowrap rounded-md border px-2 py-0.5 font-mono text-xs font-bold shadow-2xs ${
                           isReported
                             ? 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)]'
-                            : 'border-[color-mix(in_srgb,var(--md-sys-color-primary)_40%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_12%,transparent)] text-[var(--studio-text-accent)]'
+                            : 'studio-badge-active'
                         }`}>
                           {en ? 'Upstream' : '上游'} {upstreamModel}
                         </span>
@@ -562,7 +562,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                       <span>TTFT <span className="font-bold text-[var(--studio-text-primary)]">{formatDuration(currentItem.firstTokenMs)}</span></span>
                     )}
                     {currentItem.tokensPerSecond != null && currentItem.tokensPerSecond > 0 && (
-                      <span className="font-bold text-sky-700 dark:text-sky-300">{Math.round(currentItem.tokensPerSecond)} tok/s</span>
+                      <span className="font-bold text-[var(--studio-text-info)]">{Math.round(currentItem.tokensPerSecond)} tok/s</span>
                     )}
                     {currentItem.contextTokens != null && currentItem.contextTokens > 0 && (
                       <ContextUsageIndicator
@@ -575,17 +575,17 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                         breakdown={currentItem.contextBreakdown}
                         size="xs"
                       >
-                        <span className="font-bold text-indigo-700 dark:text-indigo-300">Ctx {formatTokens(currentItem.contextTokens)}</span>
+                        <span className="font-bold text-indigo-800 dark:text-indigo-300">Ctx {formatTokens(currentItem.contextTokens)}</span>
                       </ContextUsageIndicator>
                     )}
                     {currentItem.inputTokens != null && currentItem.inputTokens > 0 && (
                       <span className="font-bold text-[var(--studio-text-secondary)]">{en ? 'In' : '输入'} {formatTokens(currentItem.inputTokens)}</span>
                     )}
                     {currentItem.outputTokens != null && currentItem.outputTokens > 0 && (
-                      <span className="font-bold text-purple-700 dark:text-purple-300">{en ? 'Out' : '输出'} {formatTokens(currentItem.outputTokens)}</span>
+                      <span className="font-bold text-purple-800 dark:text-purple-300">{en ? 'Out' : '输出'} {formatTokens(currentItem.outputTokens)}</span>
                     )}
                     {currentItem.cacheHitPercent != null && (
-                      <span className="font-bold text-emerald-700 dark:text-emerald-400">{en ? 'Cache' : '缓存'} {Number(currentItem.cacheHitPercent.toFixed(1))}%</span>
+                      <span className="font-bold text-[var(--studio-text-success)]">{en ? 'Cache' : '缓存'} {Number(currentItem.cacheHitPercent.toFixed(1))}%</span>
                     )}
                   </div>
                 </div>
@@ -637,7 +637,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                       <span
                         className={`inline-block px-1.5 py-0.5 text-[10.5px] rounded-full font-bold font-mono leading-none ${
                           isSelected
-                            ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_18%,transparent)] text-[var(--studio-text-accent)]'
+                            ? 'bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)]'
                             : 'bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] text-[var(--studio-text-secondary)]'
                         }`}
                       >
@@ -651,7 +651,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                   onClick={() => handleFilterSelect(filterMode === 'error' ? 'all' : 'error')}
                   className={`px-2.5 py-1 text-xs rounded-md transition-all active:scale-95 cursor-pointer flex items-center gap-1.5 ${
                     filterMode === 'error'
-                      ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 shadow-2xs font-bold border border-rose-500/30'
+                      ? 'studio-badge-error shadow-2xs font-bold border'
                       : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] font-semibold'
                   }`}
                 >
@@ -659,7 +659,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                   {errorCount > 0 && (
                     <span
                       ref={errorBadgeRef}
-                      className="inline-block px-1.5 py-0.5 text-[10.5px] rounded-full bg-rose-500/20 text-rose-700 dark:text-rose-300 font-bold font-mono leading-none"
+                      className="inline-block px-1.5 py-0.5 text-[10.5px] rounded-full studio-badge-error border font-bold font-mono leading-none"
                     >
                       {errorCount}
                     </span>
@@ -673,7 +673,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                 <button
                   type="button"
                   onClick={onViewAllLogs}
-                  className="text-xs font-semibold text-[var(--md-sys-color-primary)] hover:underline cursor-pointer flex items-center gap-1 active:scale-95 transition-transform"
+                  className="text-xs font-semibold text-[var(--studio-text-accent)] hover:underline cursor-pointer flex items-center gap-1 active:scale-95 transition-transform"
                 >
                   <span>{s.dispatchTableOpenAll || '查看更多日志 ↗'}</span>
                 </button>

@@ -254,7 +254,7 @@ test('无额度显示待确认而非 0%，不残留重置时间；有无额度�
     if (unavailable) {
       assert.doesNotMatch(html, /0%/);
       assert.match(html, /额度待确认/);
-      assert.match(html, /data-color="var\(--studio-text-muted, #64748B\)"/);
+      assert.match(html, /data-color="var\(--studio-text-muted, #4B5B70\)"/);
       assert.doesNotMatch(html, /重置倒计时|10\/30/);
     } else {
       assert.match(html, /77\.00%/);

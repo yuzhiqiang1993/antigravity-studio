@@ -144,12 +144,12 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
       onClick={onSelect}
       className={`group relative w-full min-w-0 rounded-xl border px-2.5 py-2 select-none shadow-[0_2px_8px_-2px_rgba(15,23,42,0.06)] hover:shadow-md transition-all duration-200 ${
         !isInstalled
-          ? 'border-dashed border-slate-300/80 bg-slate-50/50 dark:border-slate-700/80 dark:bg-slate-900/40'
+          ? 'border-dashed border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-low)_72%,transparent)]'
           : isSelected
-            ? 'border-[var(--md-sys-color-primary)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_4%,var(--md-sys-color-surface))] shadow-xs'
+            ? 'border-[var(--md-sys-color-primary)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_6%,var(--md-sys-color-surface-container-lowest))] shadow-xs'
             : isConnected
-              ? 'border-[color-mix(in_srgb,var(--md-sys-color-primary)_35%,var(--md-sys-color-outline-variant))] bg-white dark:bg-slate-800/80 hover:border-[var(--md-sys-color-primary)]'
-              : 'border-slate-200 bg-white/90 dark:border-slate-800 dark:bg-slate-900/60 hover:border-slate-300'
+              ? 'border-[color-mix(in_srgb,var(--md-sys-color-primary)_35%,var(--md-sys-color-outline-variant))] bg-[var(--md-sys-color-surface-container-lowest)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_84%,transparent)] hover:border-[var(--md-sys-color-primary)]'
+              : 'border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-lowest)_92%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_80%,transparent)] hover:border-[var(--md-sys-color-outline)]'
       }`}
     >
       {/* 物理接驳端口端子 (Jack Pin - 严格跟随连线，无连线时不展示无头半圆) */}
@@ -202,11 +202,11 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
 
           <div className="min-w-0 flex-1 overflow-hidden">
             <div className="flex items-center gap-1.5 min-w-0 flex-nowrap overflow-hidden">
-              <span className="min-w-0 truncate text-[12px] xl:text-[12.5px] font-bold text-slate-800 dark:text-slate-100">
+              <span className="min-w-0 truncate text-[12px] xl:text-[12.5px] font-bold text-[var(--studio-text-primary)]">
                 {meta.title}
               </span>
               {version && (
-                <span className="font-mono text-[9.5px] text-slate-600 dark:text-slate-300 shrink-0 whitespace-nowrap">
+                <span className="font-mono text-[9.5px] text-[var(--studio-text-secondary)] shrink-0 whitespace-nowrap">
                   {version.startsWith('v') ? version : `v${version}`}
                 </span>
               )}
@@ -214,7 +214,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
             {/* 宽屏展示描述，有新版本时在副标题行展示更新徽标，避免挤压/覆盖右侧运行状态 */}
             {hasUpdate && latestVersion ? (
               <div className="mt-0.5 flex items-center gap-1.5 min-w-0 overflow-hidden">
-                <span className="hidden xl:block min-w-0 truncate text-[9.5px] text-slate-400 dark:text-slate-500">
+                <span className="hidden xl:block min-w-0 truncate text-[9.5px] text-[var(--studio-text-muted)]">
                   {meta.desc}
                 </span>
                 <a
@@ -222,14 +222,14 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                   target="_blank"
                   rel="noreferrer"
                   onClick={(e) => e.stopPropagation()}
-                  className="inline-flex items-center gap-0.5 px-1.5 py-px rounded text-[8.5px] font-mono font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
+                  className="inline-flex items-center gap-0.5 px-1.5 py-px rounded text-[8.5px] font-mono font-bold studio-badge-warning border hover:bg-[var(--studio-badge-warning-hover-bg)] transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
                   title={s.hostNewVersionAvailableTitle.replace('$version', latestVersion.replace(/^v/, ''))}
                 >
                   <span>↑ v{latestVersion.replace(/^v/, '')}</span>
                 </a>
               </div>
             ) : (
-              <div className="hidden xl:block text-[9.5px] text-slate-400 dark:text-slate-500 truncate mt-0.5">
+              <div className="hidden xl:block text-[9.5px] text-[var(--studio-text-muted)] truncate mt-0.5">
                 {meta.desc}
               </div>
             )}
@@ -239,10 +239,10 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
         {/* 右上角运行状态微标 (胶囊化规范) */}
         <div className="shrink-0 flex items-center whitespace-nowrap">
           {!isInstalled ? (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700/80">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-medium studio-badge-neutral border">
               {!host && missingHostStatus === s.hostStatusChecking ? (
                 <>
-                  <Loader2 size={8} className="animate-spin text-sky-500" />
+                  <Loader2 size={8} className="animate-spin text-[var(--studio-text-info)]" />
                   <span>{s.hostStatusChecking}</span>
                 </>
               ) : (
@@ -250,18 +250,18 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
               )}
             </span>
           ) : hostKey === 'cli' ? (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80">
-              <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-medium studio-badge-neutral border">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-neutral-dot)]" />
               <span>{s.hostReadyLabel}</span>
             </span>
           ) : isRunning ? (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold bg-emerald-500/10 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-500/25 shadow-2xs">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold studio-badge-active border shadow-2xs">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-active-dot)]" />
               <span>{s.hostStatusRunning}</span>
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700/80">
-              <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-medium studio-badge-neutral border">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-neutral-dot)]" />
               <span>{s.hostStatusStopped}</span>
             </span>
           )}
@@ -270,16 +270,16 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
 
       {/* 2. 下部操作区：连接状态 + 核心操作 (接入/断开 + 重启/打开 + 退出电源 + 更多) */}
       <div
-        className="mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-1.5"
+        className="mt-2 pt-1.5 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_55%,transparent)] flex items-center justify-between gap-1.5"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 左侧连接状态标签 (精简文案释放横向空间，杜绝换行与挤压) */}
         <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
           {!isInstalled ? (
-            <span className="text-slate-500 dark:text-slate-400 truncate text-[10px]">
+            <span className="text-[var(--studio-text-muted)] truncate text-[10px]">
               {!host && missingHostStatus === s.hostStatusChecking ? (
-                <span className="inline-flex items-center gap-1 text-[10px] text-sky-600 dark:text-sky-400 font-medium">
-                  <Loader2 size={8} className="animate-spin shrink-0 text-sky-500" />
+                <span className="inline-flex items-center gap-1 text-[10px] text-[var(--studio-text-info)] font-medium">
+                  <Loader2 size={8} className="animate-spin shrink-0 text-[var(--studio-text-info)]" />
                   <span>{s.hostStatusChecking}</span>
                 </span>
               ) : (
@@ -291,29 +291,29 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
               {isLoading ? (
                 <RotateCw size={10} className="animate-spin text-[var(--studio-text-accent)] shrink-0" />
               ) : (
-                <span className="w-1.5 h-1.5 rounded-full bg-[var(--md-sys-color-primary)] shrink-0" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-text-accent)] shrink-0" />
               )}
               <span className="text-[var(--studio-text-accent)] font-bold shrink-0">
                 {s.hostConnectedLabel}
               </span>
               {activeCount > 0 ? (
-                <span className="font-mono text-slate-500 dark:text-slate-400 text-[10px] shrink-0">
+                <span className="font-mono text-[var(--studio-text-secondary)] text-[10px] shrink-0">
                   {s.hostActiveSessionsLabel.replace('$count', String(activeCount))}
                 </span>
               ) : (
-                <span className="text-slate-400 dark:text-slate-500 text-[10px] shrink-0">
+                <span className="text-[var(--studio-text-muted)] text-[10px] shrink-0">
                   {isLoading ? s.hostProcessingInline : s.hostStandbyInline}
                 </span>
               )}
             </div>
           ) : (
-            <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 text-[11px] whitespace-nowrap overflow-hidden text-ellipsis">
+            <div className="flex items-center gap-1.5 text-[var(--studio-text-tertiary)] text-[11px] whitespace-nowrap overflow-hidden text-ellipsis">
               {isLoading ? (
-                <RotateCw size={10} className="animate-spin text-slate-500 shrink-0" />
+                <RotateCw size={10} className="animate-spin text-[var(--studio-text-tertiary)] shrink-0" />
               ) : (
-                <span className="w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-neutral-dot)] shrink-0" />
               )}
-              <span className="font-medium text-slate-600 dark:text-slate-300 shrink-0">
+              <span className="font-medium text-[var(--studio-text-secondary)] shrink-0">
                 {isLoading ? s.hostConfiguringLabel : s.hostDirectLabel}
               </span>
             </div>
@@ -331,7 +331,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                   title={hostKey === 'cli' ? s.hostCliInstallManualHint : undefined}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-semibold bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+                  className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-semibold bg-[var(--md-sys-color-inverse-surface)] text-[var(--md-sys-color-inverse-on-surface)] hover:brightness-110 active:scale-95 transition-all cursor-pointer"
                 >
                   <Download size={11} />
                   <span>{hostKey === 'cli' ? s.hostCliInstallManual : s.hostDownloadLink}</span>
@@ -342,7 +342,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                 <button
                   type="button"
                   onClick={() => onConfigurePath(hostKey)}
-                  className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[var(--md-sys-color-outline-variant)] text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer"
                   title={s.hostSpecifyPathTitle}
                 >
                   <FolderSearch size={12} />
@@ -361,7 +361,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                     if (actionsDisabled) return;
                     onToggleProxy(hostKey, false);
                   }}
-                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[10.5px] font-semibold bg-amber-500 text-white hover:bg-amber-600 transition-all active:scale-95 shadow-2xs cursor-pointer"
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[10.5px] font-semibold studio-badge-warning border hover:bg-[var(--studio-badge-warning-hover-bg)] transition-all active:scale-95 shadow-2xs cursor-pointer"
                 >
                   <RotateCw size={11} className={isLoading ? 'animate-spin' : ''} />
                   <span>{s.hostUpdateShortAction}</span>
@@ -376,10 +376,10 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                   }}
                   className={`inline-flex items-center justify-center gap-1 h-7 min-w-[56px] px-2.5 rounded-md text-[10.5px] font-semibold transition-colors shadow-2xs ${
                     isLoading
-                      ? 'border border-[var(--md-sys-color-primary)]/40 bg-[var(--md-sys-color-primary)]/10 text-[var(--md-sys-color-primary)] cursor-wait opacity-80'
+                      ? 'border border-[var(--studio-badge-active-border)] bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] cursor-wait opacity-85'
                       : isConnected
-                        ? 'border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-rose-300 hover:text-rose-600 dark:hover:border-rose-800 dark:hover:text-rose-400 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
-                        : 'bg-[var(--md-sys-color-primary)] text-white hover:brightness-105 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
+                        ? 'border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] text-[var(--studio-text-secondary)] hover:border-[var(--studio-badge-error-border)] hover:bg-[var(--studio-badge-error-bg)] hover:text-[var(--studio-badge-error-fg)] active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
+                        : 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] hover:brightness-105 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
                   }`}
                   title={isLoading ? s.hostProxyUpdatingTitle : isConnected ? s.hostDisconnectTitle : s.hostConnectTitle}
                 >
@@ -399,7 +399,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                 <button
                   type="button"
                   onClick={handleCopyCliLaunch}
-                  className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-medium border border-[color-mix(in_srgb,var(--md-sys-color-primary)_35%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)] text-[var(--md-sys-color-primary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_15%,transparent)] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-[10.5px] font-semibold border border-[var(--studio-badge-active-border)] bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] hover:bg-[var(--studio-badge-active-hover-bg)] transition-colors cursor-pointer"
                   title={s.hostCopyLaunchCmdTitle}
                 >
                   {copied ? <Check size={11} /> : <Copy size={11} />}
@@ -407,12 +407,12 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                 </button>
               ) : isRunning ? (
                 /* 运行中双联按键组：[ ↻ 重启 | ⏻ 退出高频直出 ] */
-                <div className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden shadow-2xs shrink-0">
+                <div className="inline-flex items-center rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] dark:bg-[var(--md-sys-color-surface-container-high)] overflow-hidden shadow-2xs shrink-0">
                   <button
                     type="button"
                     disabled={actionsDisabled}
                     onClick={() => onControlHost(hostKey, 'restart')}
-                    className="inline-flex items-center justify-center h-7 px-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-sky-600 dark:hover:text-sky-400 transition-colors cursor-pointer border-r border-slate-200 dark:border-slate-700"
+                    className="inline-flex items-center justify-center h-7 px-2 text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-accent)] transition-colors cursor-pointer border-r border-[var(--md-sys-color-outline-variant)]"
                     title={s.hostRestartProcessTitle}
                   >
                     <RotateCw size={11} />
@@ -421,7 +421,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                     type="button"
                     disabled={actionsDisabled}
                     onClick={() => onControlHost(hostKey, 'terminate')}
-                    className="inline-flex items-center justify-center h-7 px-2 text-slate-400 dark:text-slate-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
+                    className="inline-flex items-center justify-center h-7 px-2 text-[var(--studio-text-tertiary)] hover:bg-[var(--studio-badge-error-bg)] hover:text-[var(--studio-badge-error-fg)] transition-colors cursor-pointer"
                     title={s.hostTerminateProcessTitle}
                   >
                     <Power size={11} />
@@ -432,7 +432,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                   type="button"
                   disabled={actionsDisabled}
                   onClick={() => onControlHost(hostKey, 'launch')}
-                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[10.5px] font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[10.5px] font-medium border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] dark:bg-[var(--md-sys-color-surface-container-high)] text-[var(--studio-text-primary)] hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer"
                   title={s.hostLaunchClientTitle}
                 >
                   <Play size={11} />
@@ -445,7 +445,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowMenu((prev) => !prev)}
-                  className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[var(--md-sys-color-outline-variant)] text-[var(--studio-text-tertiary)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer"
                   title={s.hostMoreSettingsTitle}
                 >
                   <MoreHorizontal size={12} />
@@ -453,17 +453,17 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
 
                 {showMenu && (
                   <div
-                    className="absolute right-0 bottom-full mb-1.5 w-38 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-lg p-1 z-50 text-[11px] flex flex-col gap-0.5"
+                    className="absolute right-0 bottom-full mb-1.5 w-38 rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] dark:bg-[var(--md-sys-color-surface-container-high)] shadow-lg p-1 z-50 text-[11px] flex flex-col gap-0.5"
                     onClick={() => setShowMenu(false)}
                   >
-                    <div className="px-2 py-1 text-[9.5px] text-slate-400 dark:text-slate-500 border-b border-slate-100 dark:border-slate-700/60 font-medium">
+                    <div className="px-2 py-1 text-[9.5px] text-[var(--studio-text-muted)] border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] font-medium">
                       {hostKey === 'ide' ? s.hostIdeAuthScope : s.hostAppCliAuthScope}
                     </div>
                     <button
                       type="button"
                       disabled={isRefreshing || actionsDisabled}
                       onClick={() => onRefreshHost(hostKey)}
-                      className="flex items-center gap-2 px-2 py-1.5 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 w-full text-left transition-colors cursor-pointer"
+                      className="flex items-center gap-2 px-2 py-1.5 rounded text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] w-full text-left transition-colors cursor-pointer"
                     >
                       <RotateCw size={12} className={isRefreshing ? 'animate-spin' : ''} />
                       <span>{s.hostRefreshStatusMenu}</span>
@@ -473,7 +473,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                       <button
                         type="button"
                         onClick={() => onConfigurePath(hostKey)}
-                        className="flex items-center gap-2 px-2 py-1.5 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 w-full text-left transition-colors cursor-pointer"
+                        className="flex items-center gap-2 px-2 py-1.5 rounded text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] w-full text-left transition-colors cursor-pointer"
                       >
                         <FolderSearch size={12} />
                         <span>{s.hostSpecifyPathMenu}</span>
@@ -484,7 +484,7 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = ({
                       href={meta.officialUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="flex items-center gap-2 px-2 py-1.5 rounded text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 w-full text-left transition-colors"
+                      className="flex items-center gap-2 px-2 py-1.5 rounded text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] w-full text-left transition-colors"
                     >
                       <ExternalLink size={12} />
                       <span>{s.hostOfficialDocsMenu}</span>

@@ -37,23 +37,23 @@ export function progressRatio(value: number, max: number): number {
 export function ttftValueColor(stat: ModelLatencyStat): string {
   return stat.sampleCount > 0
     ? latencyTierColor(getFirstTokenLatencyTier(stat.averageFirstTokenMs)) ??
-        'var(--md-sys-color-primary, #0284C7)'
-    : 'var(--md-sys-color-on-surface-variant, #475569)';
+        'var(--studio-text-accent, #075985)'
+    : 'var(--studio-text-secondary, #334155)';
 }
 
 /** 生成速率数值颜色。 */
 export function tpsValueColor(stat: ModelLatencyStat): string {
   return stat.averageTps !== null && stat.averageTps !== undefined && stat.averageTps > 0
-    ? 'var(--md-sys-color-secondary, #7C3AED)'
-    : 'var(--md-sys-color-on-surface-variant, #475569)';
+    ? 'var(--studio-text-info, #075985)'
+    : 'var(--studio-text-secondary, #334155)';
 }
 
 /** 会话总耗时数值颜色（按耗时等级）。 */
 export function durationValueColor(stat: ModelLatencyStat): string {
   return stat.averageDurationMs > 0
     ? latencyTierColor(getDurationLatencyTier(stat.averageDurationMs)) ??
-        'var(--md-sys-color-primary, #0284C7)'
-    : 'var(--md-sys-color-on-surface-variant, #475569)';
+        'var(--studio-text-accent, #075985)'
+    : 'var(--studio-text-secondary, #334155)';
 }
 
 /** 耗时类指标脚注：优先展示区间，单值时回落到中位数。 */
@@ -135,11 +135,7 @@ export const BestBadge: React.FC = () => {
   const { s } = useTranslation();
   return (
     <span
-      className="shrink-0 rounded-full px-1.5 py-[1px] text-[9px] font-bold leading-none"
-      style={{
-        backgroundColor: 'color-mix(in srgb, var(--studio-status-success, #047857) 13%, transparent)',
-        color: 'var(--studio-status-success, #047857)',
-      }}
+      className="shrink-0 rounded-full border px-1.5 py-[1px] text-[9px] font-bold leading-none studio-badge-success"
     >
       {s.activityModelLatencyBest}
     </span>

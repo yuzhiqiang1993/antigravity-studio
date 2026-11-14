@@ -104,14 +104,14 @@ export const StudioTextColors = {
     primary: '#0F172A',   // Slate-900 (17.9:1 on white)
     secondary: '#334155', // Slate-700 (10.4:1 on white)
     tertiary: '#475569',  // Slate-600 (7.6:1 on white)
-    muted: '#5A6B80',     // 5.46 / 5.21 / 5.01 / 4.69 across light surfaces
+    muted: '#4B5B70',     // ≥5.9:1 across all light palette surfaces, 4.67:1 on highest
     onColor: '#FFFFFF',
   },
   dark: {
     primary: '#F8FAFC',   // 18.6:1 on #090D16
     secondary: '#CBD5E1', // 13.1:1 on #090D16
     tertiary: '#94A3B8',  // 7.6:1 on #090D16
-    muted: '#8FA0B5',     // 7.28 / 6.64 / 5.48 across dark surfaces
+    muted: '#98A8BD',     // ≥5.69:1 across all dark palette surfaces
     onColor: '#FFFFFF',
   },
 } as const;

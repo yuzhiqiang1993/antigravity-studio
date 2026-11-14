@@ -513,7 +513,7 @@ const SummaryCard: React.FC<{
       {icon && (
         <span
           className="flex shrink-0 items-center"
-          style={{ color: 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 55%, transparent)' }}
+          style={{ color: 'var(--studio-icon-muted, #4B5B70)' }}
         >
           {icon}
         </span>

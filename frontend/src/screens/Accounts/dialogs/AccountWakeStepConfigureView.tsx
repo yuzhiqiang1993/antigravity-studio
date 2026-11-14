@@ -267,7 +267,7 @@ export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureView
             placeholder={t('accountsWakePromptPlaceholder')}
             className={`${
               hideConcurrency ? 'min-h-[68px]' : 'min-h-[84px]'
-            } w-full flex-1 resize-none bg-transparent px-3.5 py-2.5 text-[13.5px] leading-relaxed outline-none placeholder:text-[var(--studio-text-muted,#94A3B8)]`}
+            } w-full flex-1 resize-none bg-transparent px-3.5 py-2.5 text-[13.5px] leading-relaxed outline-none placeholder:text-[var(--studio-text-muted,#4B5B70)]`}
             style={{ color: 'var(--studio-text-primary, #0F172A)' }}
           />
         </div>

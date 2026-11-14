@@ -145,7 +145,7 @@ export const AccountTagSearchField: React.FC<AccountTagSearchFieldProps> = ({
         disabled={disabled}
         onChange={(e) => onSearchQueryChange(e.target.value)}
         placeholder={placeholder ?? t('accountsSearchPlaceholder')}
-        className="min-w-0 flex-1 bg-transparent text-[12px] outline-none placeholder:text-[var(--studio-text-muted,#64748B)] disabled:cursor-not-allowed"
+        className="min-w-0 flex-1 bg-transparent text-[12px] outline-none placeholder:text-[var(--studio-text-muted,#4B5B70)] disabled:cursor-not-allowed"
         style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
       />
 
@@ -154,7 +154,7 @@ export const AccountTagSearchField: React.FC<AccountTagSearchFieldProps> = ({
           type="button"
           aria-label={t('commonClear')}
           onClick={() => onSearchQueryChange('')}
-          className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+          className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--studio-text-muted)] hover:text-[var(--studio-text-primary)]"
         >
           <X size={12} />
         </button>
