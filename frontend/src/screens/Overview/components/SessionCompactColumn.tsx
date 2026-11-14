@@ -18,6 +18,7 @@ import {
   type TopologyMotionScheduler,
 } from './TopologyCardMotion';
 import { TopologyPin } from './TopologyPin';
+import { resolveEndpointPhaseLabel } from '../../Activity/endpointClassifier';
 
 interface SessionCompactColumnProps {
   /** 已按稳定顺序排列的目标卡片 */
@@ -206,7 +207,7 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
   onAnchorPositioned,
   onMotion,
 }) => {
-  const { s } = useTranslation();
+  const { s, language } = useTranslation();
   const cardRef = useRef<HTMLDivElement | null>(null);
   useTopologyCardMotion(cardRef, { present, dataAlpha: card.exitAlpha, onMotion });
   const pinSnapshot = useRef({ anchorOffsets, sessionColors });
@@ -354,7 +355,9 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
               <span
                 className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 text-[11px] font-bold leading-none ${phaseBadgeClass}`}
               >
-                {s[phaseLabelKey(card.phase) as keyof typeof s] as string}
+                {card.toolCallName && (card.phase === 'STREAMING_BACK' || card.phase === 'THINKING')
+                  ? resolveEndpointPhaseLabel({ path: '/v1/generateContent', tool_call_name: card.toolCallName }, language === 'en-US')
+                  : (s[phaseLabelKey(card.phase) as keyof typeof s] as string)}
               </span>
             </div>
 

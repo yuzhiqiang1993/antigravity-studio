@@ -16,6 +16,8 @@ import { useTranslation } from '../../../i18n';
 import { useSessionListReveal } from '../motion/useSessionListReveal';
 import { useEnterOnMount } from '../../../components/motion/useEnterOnMount';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
+import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
+import { resolveEndpointPhaseLabel } from '../../Activity/endpointClassifier';
 import gsap from 'gsap';
 import type {
   SessionFilter,
@@ -89,8 +91,27 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
   onResetCleanupRule,
   onApplyCleanupAndSelectAll,
 }) => {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const reducedMotion = useReducedMotion();
+  const activeSessions = useInFlightSessionStore((st) => st.activeSessions);
+
+  const activeSessionMap = useMemo(() => {
+    const map = new Map<string, string>();
+    const en = language === 'en-US';
+    for (const s of activeSessions) {
+      const raw: any = s;
+      if (raw.is_retiring || raw.phase === 'completed') continue;
+      const rawSid = String(raw.session_id || raw.id || '').trim();
+      const sid = rawSid.includes('::') ? rawSid.split('::')[0].trim() : rawSid;
+      if (!sid) continue;
+      const toolName = String(raw.tool_call_name || '').trim();
+      const label = toolName
+        ? resolveEndpointPhaseLabel({ path: '/v1/generateContent', tool_call_name: toolName }, en)
+        : (en ? 'Running' : '运行中');
+      map.set(sid, label);
+    }
+    return map;
+  }, [activeSessions, language]);
 
   const isSelectionMode = state.isSelectionMode;
   const isCustomRuleActive = state.currentFilter.cleanupRule.isCustomActive;
@@ -391,6 +412,8 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
                         <CompactSessionCard
                           key={session.id}
                           session={session}
+                          isActive={activeSessionMap.has(session.id)}
+                          activeActionLabel={activeSessionMap.get(session.id)}
                           isSelectionMode={isSelectionMode}
                           isSelected={state.selectedSessionIds.has(session.id)}
                           isGeneratingTitle={state.generatingTitleSessionIds?.has(session.id)}
@@ -416,6 +439,8 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = ({
               <CompactSessionCard
                 key={session.id}
                 session={session}
+                isActive={activeSessionMap.has(session.id)}
+                activeActionLabel={activeSessionMap.get(session.id)}
                 isSelectionMode={isSelectionMode}
                 isSelected={state.selectedSessionIds.has(session.id)}
                 isGeneratingTitle={state.generatingTitleSessionIds?.has(session.id)}

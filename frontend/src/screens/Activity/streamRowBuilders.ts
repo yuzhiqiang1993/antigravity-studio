@@ -370,14 +370,23 @@ export function buildStreamRowFromTickerDispatch(params: {
   const mainTime = timeParts ? timeParts.time : dispatch.timeStr;
   const millisPart = timeParts?.millis || '';
 
+  const syntheticToolLog = !rawLog && dispatch.toolCallName
+    ? { path: '/v1/generateContent', tool_call_name: dispatch.toolCallName }
+    : null;
   const phaseLabel = rawLog
     ? (statusCode === 0 && !rawLog.path?.trim()
       ? (en ? 'Request in progress' : '请求处理中')
       : resolveEndpointPhaseLabel(rawLog, en))
-    : (dispatch.isPending
-      ? (en ? 'Generating' : '对话生成')
-      : (en ? 'Chat reply' : '会话回复'));
-  const visualCategory = rawLog ? resolveEndpointVisualCategory(rawLog) : 'ai_chat';
+    : syntheticToolLog
+      ? resolveEndpointPhaseLabel(syntheticToolLog, en)
+      : (dispatch.isPending
+        ? (en ? 'Generating' : '对话生成')
+        : (en ? 'Chat reply' : '会话回复'));
+  const visualCategory = rawLog
+    ? resolveEndpointVisualCategory(rawLog)
+    : syntheticToolLog
+      ? resolveEndpointVisualCategory(syntheticToolLog)
+      : 'ai_chat';
 
   const modelDisplay = readableModelName(
     dispatch.requestedModel || dispatch.runtimeModel,
@@ -457,7 +466,7 @@ export function buildStreamRowFromTickerDispatch(params: {
 
     phaseLabel,
     visualCategory,
-    actionTarget: extractActionTarget(rawLog),
+    actionTarget: extractActionTarget(rawLog) || dispatch.actionTarget || null,
     retryCount: rawLog?.retry_count || 0,
     sessionStep: purposeDetail?.stepNumber ?? null,
     checkpointIndex: rawLog?.checkpoint_index,

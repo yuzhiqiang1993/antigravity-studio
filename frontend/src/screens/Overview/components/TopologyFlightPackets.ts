@@ -190,8 +190,9 @@ export class TopologyFlightPackets {
         });
       };
 
-      const isInFlight = session.phase === 'DISPATCHING' || session.phase === 'THINKING' || session.phase === 'STREAMING_BACK';
-      const delivered = session.phase === 'STREAMING_BACK' || session.phase === 'COMPLETED';
+      const isLocalTool = session.actionKind === 'local_tool';
+      const isInFlight = !isLocalTool && (session.phase === 'DISPATCHING' || session.phase === 'THINKING' || session.phase === 'STREAMING_BACK');
+      const delivered = !isLocalTool && (session.phase === 'STREAMING_BACK' || session.phase === 'COMPLETED');
 
       if (!launch.forwardLaunched) {
         launch.forwardLaunched = true;
