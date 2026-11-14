@@ -53,12 +53,13 @@ type SessionDBGenRow struct {
 
 // SessionDBLiveStep 宿主会话库 steps 表尾部正在执行的活跃步骤快照。
 type SessionDBLiveStep struct {
-	StepIndex   int64
-	StepType    int
-	Status      int
-	ToolName    string
-	Target      string
-	StartedAtMs int64
+	StepIndex       int64
+	StepType        int
+	Status          int
+	ToolName        string
+	Target          string
+	StartedAtMs     int64
+	TurnStartedAtMs int64
 }
 
 // SessionDBHUDDetail 宿主会话物理库（conversations/<id>.db）的只读完整详情。
@@ -544,7 +545,7 @@ func cloneSessionDBHUDDetail(src SessionDBHUDDetail) SessionDBHUDDetail {
 }
 
 func querySessionDBLiveStep(db *sql.DB, fallbackUpdatedMs int64) *SessionDBLiveStep {
-	rows, err := db.Query("SELECT idx, step_type, status, metadata FROM steps ORDER BY idx DESC LIMIT 8")
+	rows, err := db.Query("SELECT idx, step_type, status, metadata FROM steps ORDER BY idx DESC LIMIT 32")
 	if err != nil {
 		return nil
 	}
@@ -570,19 +571,31 @@ func querySessionDBLiveStep(db *sql.DB, fallbackUpdatedMs int64) *SessionDBLiveS
 					if startedMs <= 0 {
 						startedMs = fallbackUpdatedMs
 					}
+					turnStartedMs := extractStepMetadataCreatedMs(meta)
+					if turnStartedMs <= 0 {
+						turnStartedMs = startedMs
+					}
 					return &SessionDBLiveStep{
-						StepIndex:   idx,
-						StepType:    stepType,
-						Status:      status,
-						ToolName:    toolName,
-						Target:      target,
-						StartedAtMs: startedMs,
+						StepIndex:       idx,
+						StepType:        stepType,
+						Status:          status,
+						ToolName:        toolName,
+						Target:          target,
+						StartedAtMs:     startedMs,
+						TurnStartedAtMs: turnStartedMs,
 					}
 				}
+			}
+			if candidate != nil && candidate.TurnStartedAtMs <= 0 {
+				candidate.TurnStartedAtMs = extractStepMetadataCreatedMs(meta)
 			}
 			break
 		}
 		sawLatestTurnBoundary = true
+		// 已经选中最高优先级 running/waiting(2/4) 步骤后，仅继续回溯寻找所属轮次边界的时间戳。
+		if candidate != nil && (candidate.Status == 2 || candidate.Status == 4) {
+			continue
+		}
 		if status != 1 && status != 2 && status != 4 {
 			continue
 		}
@@ -601,14 +614,22 @@ func querySessionDBLiveStep(db *sql.DB, fallbackUpdatedMs int64) *SessionDBLiveS
 			Target:      target,
 			StartedAtMs: startedMs,
 		}
-		if status == 2 || status == 4 {
-			return step
-		}
-		if candidate == nil {
+		if status == 2 || status == 4 || candidate == nil {
 			candidate = step
 		}
 	}
 	return candidate
+}
+
+func extractStepMetadataCreatedMs(meta []byte) int64 {
+	if len(meta) == 0 {
+		return 0
+	}
+	fields := readProtoFields(meta)
+	if f1 := findProtoField(fields, 1, 2); f1 != nil && len(f1.bytes) > 0 {
+		return parseProtoDurationMillis(f1.bytes)
+	}
+	return 0
 }
 
 func extractStepMetadataLiveInfo(meta []byte) (toolName, target string, startedMs, completedMs int64) {

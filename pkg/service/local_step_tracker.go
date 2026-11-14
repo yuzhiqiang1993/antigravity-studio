@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -234,14 +233,32 @@ func (s *StudioService) collectLocalRunningTopologySessions(
 		if cand.convID == "" || activeInFlightBySession[cand.convID] {
 			continue
 		}
+		lastTurnEndMs := cand.lastTimestamp + cand.lastDurationMs
+		if lastTurnEndMs <= 0 {
+			lastTurnEndMs = cand.lastTimestamp
+		}
 		step, srcType, dbPath, ok := s.findValidLocalLiveStep(
 			cand.convID,
 			cand.lastTimestamp,
-			cand.lastTimestamp+cand.lastDurationMs,
+			lastTurnEndMs,
 			cand.lastToolCallName != "",
 			nowMs,
 		)
 		if !ok || step == nil {
+			continue
+		}
+		// Studio 本体 UI 仅展示经过网关代理的会话：
+		// - step_type 14/15/23（用户输入/模型思考/上下文压缩）必然对应新发起的模型请求，未进入 InFlightRegistry 即表明未走代理；
+		// - 若本地步骤所属轮次边界在上一条网关记录完成之后才发起，说明期间产生了绕过网关的新模型轮次；
+		// - 若对应宿主在运行期已明确处于断开/直连状态，不延续旧网关流水在 Studio UI 上呈现活跃态。
+		if step.StepType == 14 || step.StepType == 15 || step.StepType == 23 {
+			continue
+		}
+		if step.TurnStartedAtMs > 0 && ((lastTurnEndMs > 0 && step.TurnStartedAtMs > lastTurnEndMs+1500) || (cand.lastTimestamp > 0 && step.TurnStartedAtMs > cand.lastTimestamp+3000)) {
+			continue
+		}
+		sourceHost, clientName := resolveLocalCandidateHost(cand.clientSource, srcType)
+		if s.isObservedHostDisconnectedOrDirect(sourceHost, cand.lastTimestamp) {
 			continue
 		}
 
@@ -261,7 +278,6 @@ func (s *StudioService) collectLocalRunningTopologySessions(
 			modelID = "gemini-4-hydrogen"
 		}
 
-		sourceHost, clientName := resolveLocalCandidateHost(cand.clientSource, srcType)
 		isSub := cand.isSubagent
 		if !isSub {
 			if parentID, _ := s.resolveHUDParentSessionID(cand.convID, ""); parentID != "" && parentID != cand.convID {
@@ -323,12 +339,13 @@ func (s *StudioService) getLocalSessionCandidates(now time.Time) []localSessionC
 	nowMs := now.UnixMilli()
 	cutoffMs := nowMs - hudMaxLiveStepAgeMs
 	byConv := make(map[string]localSessionCandidate, 16)
+	seen := make(map[string]bool, 16)
 	var order []string
 
 	if s.activityStore != nil && s.activityStore.DB() != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 		rows, err := s.activityStore.DB().QueryContext(ctx, `
-			SELECT coalesce(session_id, ''), timestamp, duration_ms,
+			SELECT coalesce(session_id, ''), status_code, timestamp, duration_ms,
 			       coalesce(model_id, ''), coalesce(routed_account_id, ''), coalesce(routed_account_email, ''),
 			       coalesce(host_account_email, ''), coalesce(routing_strategy, ''), is_relayed,
 			       coalesce(provider_name, ''), is_official_passthrough, coalesce(client_source, ''),
@@ -338,7 +355,6 @@ func (s *StudioService) getLocalSessionCandidates(now time.Time) []localSessionC
 			FROM activity_logs
 			WHERE timestamp >= ?
 			  AND coalesce(session_id, '') != ''
-			  AND status_code >= 200 AND status_code < 400
 			  AND lower(coalesce(compression_state, '')) NOT IN (
 			      'terminal_classifier',
 			      'title_generation',
@@ -348,7 +364,7 @@ func (s *StudioService) getLocalSessionCandidates(now time.Time) []localSessionC
 			      'compression_task'
 			  )
 			ORDER BY timestamp DESC, rowid DESC
-			LIMIT 48
+			LIMIT 64
 		`, cutoffMs)
 		if err == nil {
 			for rows.Next() {
@@ -356,11 +372,12 @@ func (s *StudioService) getLocalSessionCandidates(now time.Time) []localSessionC
 					rawSID, modelID, accID, accEmail, hostEmail string
 					strategy, provider, clientSrc, toolName     string
 					identJSON, extraJSON                        string
+					statusCode                                  int
 					ts, durMs, ctxTok, outTok                   int64
 					isRelayed, isOfficial, isSub                bool
 				)
 				if scanErr := rows.Scan(
-					&rawSID, &ts, &durMs,
+					&rawSID, &statusCode, &ts, &durMs,
 					&modelID, &accID, &accEmail,
 					&hostEmail, &strategy, &isRelayed,
 					&provider, &isOfficial, &clientSrc,
@@ -380,7 +397,13 @@ func (s *StudioService) getLocalSessionCandidates(now time.Time) []localSessionC
 				if !ok || norm == "" {
 					continue
 				}
-				if _, exists := byConv[norm]; exists {
+				// 只看该会话时间最新的一条非辅助网关记录；若最新尝试本身是失败/限流（如 429）或异常中断，
+				// 绝不能跨越失败记录去认领更早的成功记录。
+				if seen[norm] {
+					continue
+				}
+				seen[norm] = true
+				if statusCode < 200 || statusCode >= 400 {
 					continue
 				}
 				reqModel, runModel, upModel, respModel, reason := parseHUDCandidateIdentity(identJSON, extraJSON)
@@ -414,54 +437,6 @@ func (s *StudioService) getLocalSessionCandidates(now time.Time) []localSessionC
 		cancel()
 	}
 
-	// 补充近期物理库文件有变动的会话（支持未经过网关的直连会话与新建测试会话）
-	for _, root := range s.sessionRoots() {
-		if root.rootDir == "" {
-			continue
-		}
-		convDir := filepath.Join(root.rootDir, "conversations")
-		entries, err := os.ReadDir(convDir)
-		if err != nil {
-			continue
-		}
-		for _, entry := range entries {
-			if entry.IsDir() {
-				continue
-			}
-			name := entry.Name()
-			var rawID string
-			switch {
-			case strings.HasSuffix(name, ".db"):
-				rawID = strings.TrimSuffix(name, ".db")
-			case strings.HasSuffix(name, ".db-wal"):
-				rawID = strings.TrimSuffix(name, ".db-wal")
-			default:
-				continue
-			}
-			norm, ok := normalizeHUDConversationID(rawID)
-			if !ok || norm == "" {
-				continue
-			}
-			if existing, exists := byConv[norm]; exists {
-				if existing.sourceType == "" {
-					existing.sourceType = root.sourceType
-					byConv[norm] = existing
-				}
-				continue
-			}
-			info, statErr := entry.Info()
-			if statErr != nil || info.ModTime().UnixMilli() < cutoffMs {
-				continue
-			}
-			byConv[norm] = localSessionCandidate{
-				convID:     norm,
-				sourceType: root.sourceType,
-				isOfficial: true,
-			}
-			order = append(order, norm)
-		}
-	}
-
 	candidates := make([]localSessionCandidate, 0, len(order))
 	for _, id := range order {
 		candidates = append(candidates, byConv[id])
@@ -474,6 +449,110 @@ func (s *StudioService) getLocalSessionCandidates(now time.Time) []localSessionC
 	}
 	s.localStepMu.Unlock()
 	return candidates
+}
+
+func normalizeObservedHostType(hostType model.HostType) model.HostType {
+	switch strings.ToLower(strings.TrimSpace(string(hostType))) {
+	case string(model.HostTypeApp):
+		return model.HostTypeApp
+	case string(model.HostTypeIDE):
+		return model.HostTypeIDE
+	case string(model.HostTypeCLI):
+		return model.HostTypeCLI
+	case string(model.HostTypeExtension), string(model.HostTypeVSCode):
+		return model.HostTypeExtension
+	default:
+		return ""
+	}
+}
+
+func (s *StudioService) recordObservedHostStatuses(hosts []model.HostDetailedStatus) {
+	if s == nil || len(hosts) == 0 {
+		return
+	}
+	nowMs := time.Now().UnixMilli()
+	becameDirect := false
+
+	s.localStepMu.Lock()
+	if s.observedHostStates == nil {
+		s.observedHostStates = make(map[model.HostType]model.ClientIntegrationState, 4)
+	}
+	if s.hostRestoredAtMs == nil {
+		s.hostRestoredAtMs = make(map[model.HostType]int64, 4)
+	}
+	for _, item := range hosts {
+		norm := normalizeObservedHostType(item.Type)
+		if norm == "" {
+			continue
+		}
+		prev, hadPrev := s.observedHostStates[norm]
+		s.observedHostStates[norm] = item.IntegrationState
+		if hadPrev && prev == model.IntegrationManaged && item.IntegrationState != model.IntegrationManaged {
+			s.hostRestoredAtMs[norm] = nowMs
+			becameDirect = true
+		} else if hadPrev && prev != model.IntegrationManaged && item.IntegrationState == model.IntegrationManaged {
+			delete(s.hostRestoredAtMs, norm)
+		}
+	}
+	if becameDirect {
+		s.localStepCache.updatedAt = time.Time{}
+	}
+	s.localStepMu.Unlock()
+
+	if becameDirect && s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil {
+		s.proxyServer.GetInFlightRegistry().BroadcastActiveSessions()
+	}
+}
+
+func (s *StudioService) markHostIntegrationState(hostType model.HostType, state model.ClientIntegrationState) {
+	if s == nil {
+		return
+	}
+	norm := normalizeObservedHostType(hostType)
+	if norm == "" {
+		return
+	}
+	nowMs := time.Now().UnixMilli()
+
+	s.localStepMu.Lock()
+	if s.observedHostStates == nil {
+		s.observedHostStates = make(map[model.HostType]model.ClientIntegrationState, 4)
+	}
+	if s.hostRestoredAtMs == nil {
+		s.hostRestoredAtMs = make(map[model.HostType]int64, 4)
+	}
+	s.observedHostStates[norm] = state
+	if state != model.IntegrationManaged {
+		s.hostRestoredAtMs[norm] = nowMs
+	} else {
+		delete(s.hostRestoredAtMs, norm)
+	}
+	s.localStepCache.updatedAt = time.Time{}
+	s.localStepMu.Unlock()
+
+	if state != model.IntegrationManaged && s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil {
+		s.proxyServer.GetInFlightRegistry().BroadcastActiveSessions()
+	}
+}
+
+func (s *StudioService) isObservedHostDisconnectedOrDirect(sourceHost string, turnTimestamp int64) bool {
+	if s == nil {
+		return false
+	}
+	norm := normalizeObservedHostType(model.HostType(sourceHost))
+	if norm == "" {
+		return false
+	}
+
+	s.localStepMu.Lock()
+	defer s.localStepMu.Unlock()
+	if restoredAt := s.hostRestoredAtMs[norm]; restoredAt > 0 && turnTimestamp <= restoredAt {
+		return true
+	}
+	if state, known := s.observedHostStates[norm]; known && state != model.IntegrationManaged {
+		return true
+	}
+	return false
 }
 
 func (s *StudioService) invalidateLocalStepCandidates() {

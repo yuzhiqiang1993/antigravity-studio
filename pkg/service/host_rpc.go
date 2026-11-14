@@ -129,9 +129,14 @@ func (s *StudioService) startHostWatcherLocked(parent context.Context) {
 	ctx, cancel := context.WithCancel(parent)
 	s.hostWatcherCancel = cancel
 	s.hostWatcher = host.NewHostWatcherWithContext(
-		func(ctx context.Context) []model.HostDetailedStatus { return s.getHostsContext(ctx, false) },
+		func(ctx context.Context) []model.HostDetailedStatus {
+			hosts := s.getHostsContext(ctx, false)
+			s.recordObservedHostStatuses(hosts)
+			return hosts
+		},
 		3*time.Second,
 		func(ctx context.Context, changed []model.HostDetailedStatus) {
+			s.recordObservedHostStatuses(changed)
 			if s.eventBus == nil {
 				return
 			}
@@ -291,6 +296,9 @@ func (s *StudioService) InjectHostProxy(hostType string) error {
 	log.Printf("[Host] inject started host=%s port=%d", hostType, port)
 	s.syncHostCustomPaths()
 	err := s.hostManager.InjectProxyContext(s.operationContext(), model.HostType(hostType), port)
+	if err == nil {
+		s.markHostIntegrationState(model.HostType(hostType), model.IntegrationManaged)
+	}
 	log.Printf("[Host] inject host=%s port=%d elapsed=%s err=%v", hostType, port, time.Since(start).Round(time.Millisecond), err)
 	return err
 }
@@ -302,6 +310,9 @@ func (s *StudioService) RestoreHostProxy(hostType string) error {
 	log.Printf("[Host] restore started host=%s port=%d", hostType, port)
 	s.syncHostCustomPaths()
 	err := s.hostManager.RestoreProxyContext(s.operationContext(), model.HostType(hostType), port)
+	if err == nil {
+		s.markHostIntegrationState(model.HostType(hostType), model.IntegrationDirect)
+	}
 	log.Printf("[Host] restore host=%s port=%d elapsed=%s err=%v", hostType, port, time.Since(start).Round(time.Millisecond), err)
 	return err
 }
@@ -315,20 +326,21 @@ func (s *StudioService) ControlHostProcess(hostType string, action string) (*mod
 	if err == nil {
 		if s.hostManager != nil {
 			s.hostManager.InvalidateDetectCache()
-		}
-		if s.eventBus != nil && s.hostManager != nil {
 			port := s.proxyServer.GetActualPort()
 			status := s.hostManager.DetectHost(model.HostType(hostType), port)
-			s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
-				HostType:         status.Type,
-				Name:             status.Name,
-				IsInstalled:      status.IsInstalled,
-				InstallPath:      status.InstallPath,
-				Version:          status.Version,
-				IsRunning:        status.IsRunning,
-				IntegrationState: string(status.IntegrationState),
-				Port:             port,
-			})
+			s.recordObservedHostStatuses([]model.HostDetailedStatus{status})
+			if s.eventBus != nil {
+				s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{
+					HostType:         status.Type,
+					Name:             status.Name,
+					IsInstalled:      status.IsInstalled,
+					InstallPath:      status.InstallPath,
+					Version:          status.Version,
+					IsRunning:        status.IsRunning,
+					IntegrationState: string(status.IntegrationState),
+					Port:             port,
+				})
+			}
 		}
 	}
 	return res, err
