@@ -110,16 +110,16 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 	preferred := strings.TrimSpace(req.ModelID)
 	localProxy := strings.TrimRight(strings.TrimSpace(req.LocalProxyBaseURL), "/")
 
-	// 显式指定 BYOK 或非 Gemini 模型时走本地代理 OpenAI 兼容接口
+	// 显式指定 BYOK 或非 Gemini 模型时走本地代理 OpenAI 兼容接口；失败直接报错，不做兜底模型切换。
 	if preferred != "" && (req.ForceLocalProxy || !isGeminiOptimizeModel(preferred)) && strings.TrimSpace(req.OfficialEndpoint) == "" {
 		if localProxy == "" {
 			if req.ForceLocalProxy {
-				return nil, fmt.Errorf("本地代理网关未运行，无法调用 BYOK 模型 %s", preferred)
+				return nil, fmt.Errorf("本地代理网关未运行，无法调用模型 %s，请开启网关或更换提示词优化模型配置后重试", preferred)
 			}
 		} else {
 			optimized, err := callChatCompletionsOptimize(ctx, localProxy, preferred, systemPrompt, userPayload, client)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("模型 %s 调用失败: %w，请更换提示词优化模型配置后重试", preferred, err)
 			}
 			return &PromptOptimizeResult{
 				OptimizedText: optimized,
@@ -132,19 +132,6 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 
 	usableAccounts := selectUsableOptimizeAccounts(req.Account, req.Accounts, req.Quotas)
 	if len(usableAccounts) == 0 {
-		// 若无官方账号但存在本地代理与指定模型，允许通过本地代理兜底
-		if localProxy != "" && preferred != "" {
-			optimized, err := callChatCompletionsOptimize(ctx, localProxy, preferred, systemPrompt, userPayload, client)
-			if err != nil {
-				return nil, err
-			}
-			return &PromptOptimizeResult{
-				OptimizedText: optimized,
-				Style:         style,
-				ModelID:       preferred,
-				DurationMs:    time.Since(start).Milliseconds(),
-			}, nil
-		}
 		return nil, fmt.Errorf("没有可用的登录账号")
 	}
 
@@ -166,10 +153,25 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 	var lastErr error
 	const maxAccountsToTry = 4
 
-	// 当用户显式配置了特定官方模型时，优先在多个健康账号上轮流尝试该指定模型，避免因当前激活号 429 直接切走模型。
+	// 当用户显式配置了特定模型时，仅在可用健康账号上尝试该指定模型；
+	// 全部失败后直接报错提示更换模型配置，不再静默回退到其他兜底模型。
 	if preferred != "" {
-		if !isGeminiOptimizeModel(preferred) && localProxy != "" && strings.TrimSpace(req.OfficialEndpoint) == "" {
-			optimized, err := callChatCompletionsOptimize(ctx, localProxy, preferred, systemPrompt, userPayload, client)
+		tried := 0
+		for i := range usableAccounts {
+			if tried >= maxAccountsToTry {
+				break
+			}
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			acc := &usableAccounts[i]
+			if accountExplicitlyExhaustedForModel(req.Quotas, acc.ID, preferred) {
+				continue
+			}
+			tried++
+			accClient := resolveAccountClient(acc)
+			projectID := resolveOptimizeProjectID(ctx, acc, baseURL, accClient)
+			optimized, err := callCloudCodeOptimize(ctx, endpoint, acc, projectID, preferred, systemPrompt, userPayload, accClient)
 			if err == nil && optimized != "" {
 				return &PromptOptimizeResult{
 					OptimizedText: optimized,
@@ -181,39 +183,14 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 			if err != nil {
 				lastErr = err
 			}
-		} else {
-			tried := 0
-			for i := range usableAccounts {
-				if tried >= maxAccountsToTry {
-					break
-				}
-				if err := ctx.Err(); err != nil {
-					return nil, err
-				}
-				acc := &usableAccounts[i]
-				if accountExplicitlyExhaustedForModel(req.Quotas, acc.ID, preferred) {
-					continue
-				}
-				tried++
-				accClient := resolveAccountClient(acc)
-				projectID := resolveOptimizeProjectID(ctx, acc, baseURL, accClient)
-				optimized, err := callCloudCodeOptimize(ctx, endpoint, acc, projectID, preferred, systemPrompt, userPayload, accClient)
-				if err == nil && optimized != "" {
-					return &PromptOptimizeResult{
-						OptimizedText: optimized,
-						Style:         style,
-						ModelID:       preferred,
-						DurationMs:    time.Since(start).Milliseconds(),
-					}, nil
-				}
-				if err != nil {
-					lastErr = err
-				}
-			}
 		}
+		if lastErr != nil {
+			return nil, fmt.Errorf("模型 %s 调用失败: %w，请更换提示词优化模型配置后重试", preferred, lastErr)
+		}
+		return nil, fmt.Errorf("当前没有可用于模型 %s 的健康账号或可用配额，请更换提示词优化模型配置后重试", preferred)
 	}
 
-	// 自动优选或指定模型全账号不可用时，按账号健康度 + 极速 Flash 候选依次尝试。
+	// 仅在“自动”模式（preferred == ""）下，按账号健康度 + 极速 Flash 候选依次尝试。
 	triedAccounts := 0
 	for i := range usableAccounts {
 		if triedAccounts >= maxAccountsToTry {
@@ -387,7 +364,7 @@ func SelectPromptOptimizeModels(
 				if id == "" || isPlaceholderOptimizeID(id) {
 					id = strings.TrimSpace(q.RuntimeModelID)
 				}
-				if id == "" || isPlaceholderOptimizeID(id) {
+				if id == "" || isPlaceholderOptimizeID(id) || !isGeminiOptimizeModel(id) {
 					continue
 				}
 				bonus := 0
@@ -917,6 +894,17 @@ func callCloudCodeOptimize(
 	userInput string,
 	client *http.Client,
 ) (string, error) {
+	genConfig := map[string]any{
+		"candidateCount":  1,
+		"maxOutputTokens": promptOptimizeMaxOutputTokens,
+		"temperature":     0.3,
+	}
+	if lowerModel := strings.ToLower(strings.TrimSpace(modelID)); (strings.Contains(lowerModel, "gemini-3") || strings.Contains(lowerModel, "gemini-4")) && !strings.Contains(lowerModel, "lite") {
+		genConfig["thinkingConfig"] = map[string]any{
+			"thinkingLevel": "LOW",
+		}
+	}
+
 	payload := map[string]any{
 		"model": modelID,
 		"request": map[string]any{
@@ -930,11 +918,7 @@ func callCloudCodeOptimize(
 					"parts": []map[string]string{{"text": userInput}},
 				},
 			},
-			"generationConfig": map[string]any{
-				"candidateCount":  1,
-				"maxOutputTokens": promptOptimizeMaxOutputTokens,
-				"temperature":     0.3,
-			},
+			"generationConfig": genConfig,
 		},
 	}
 	if strings.TrimSpace(projectID) != "" {
