@@ -267,8 +267,11 @@ func TestBridgeGetMetricsAndRealTimePush(t *testing.T) {
 	if metrics.Performance.Status != "rate_limited" || !strings.Contains(metrics.Performance.ErrorHint, "rate limited") {
 		t.Fatalf("expected rate_limited status preserved alongside valid turn telemetry, got %+v", metrics.Performance)
 	}
-	if metrics.Performance.FirstTokenMs == nil || *metrics.Performance.FirstTokenMs != 320 {
-		t.Fatalf("FirstTokenMs=%v want 320", metrics.Performance.FirstTokenMs)
+	if metrics.Performance.FirstTokenMs == nil || *metrics.Performance.FirstTokenMs != 415 || !metrics.Performance.FirstTokenFallbackUsed {
+		t.Fatalf("FirstTokenMs=%v fallback=%v want session avg 415 (fallback=true)", metrics.Performance.FirstTokenMs, metrics.Performance.FirstTokenFallbackUsed)
+	}
+	if metrics.Performance.DurationMs == nil || *metrics.Performance.DurationMs != 1325 || !metrics.Performance.DurationFallbackUsed {
+		t.Fatalf("DurationMs=%v fallback=%v want session avg 1325 (fallback=true)", metrics.Performance.DurationMs, metrics.Performance.DurationFallbackUsed)
 	}
 	if metrics.Performance.TokensPerSecond == nil || math.Abs(*metrics.Performance.TokensPerSecond-82.5) > 0.001 {
 		t.Fatalf("TokensPerSecond=%v want 82.5", metrics.Performance.TokensPerSecond)
@@ -680,6 +683,9 @@ func TestComposerHUDFourTierTPSFallbackAndSessionDB(t *testing.T) {
 	if mDB.Performance == nil || mDB.Performance.SessionCostUsd <= 0 || mDB.Performance.EstimatedCostUsd <= 0 || mDB.Performance.SessionTotalTokens <= 0 {
 		t.Fatalf("expected positive pricing cost and session total tokens for L2b session_db, got %+v", mDB.Performance)
 	}
+	if mDB.Routing != nil && (mDB.Routing.Strategy != "" || mDB.Routing.StrategyLabel != "" || strings.Contains(mDB.Routing.DecisionReason, "未经")) {
+		t.Fatalf("expected no bypass/未经网关 routing hint on L2b session_db, got %+v", mDB.Routing)
+	}
 
 	// 3. L1 过期探测：当会话后续脱离网关直连，.db 更新时间明显晚于旧网关日志且水位变化时，切换为实时物理库数据
 	const convStale = "conv-stale-gateway-01"
@@ -769,7 +775,7 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 		MessagesLen:     500,
 	})
 	reg.SetContextTokens(reqID, 4500)
-	// 首包到达前的思考阶段：当前步暂无 TTFT/耗时/速率，应回退展示当前会话整体均值并标记 fallback=true
+	// 首包到达前的思考阶段：TTFT 未产生前保持 nil（前端显示 -），耗时从 0 开始实时计时，速率保留会话均值参考
 	preJSON, err := svcWithProxy.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convLive+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics pre-chunk: %v", err)
@@ -779,10 +785,10 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 		t.Fatalf("unmarshal mPre: %v", err)
 	}
 	if mPre.Performance == nil ||
-		!mPre.Performance.FirstTokenFallbackUsed || mPre.Performance.FirstTokenMs == nil || *mPre.Performance.FirstTokenMs != 180 ||
-		!mPre.Performance.DurationFallbackUsed || mPre.Performance.DurationMs == nil || *mPre.Performance.DurationMs != 500 ||
+		mPre.Performance.FirstTokenFallbackUsed || mPre.Performance.FirstTokenMs != nil ||
+		mPre.Performance.DurationFallbackUsed || mPre.Performance.DurationMs == nil || *mPre.Performance.DurationMs < 0 || *mPre.Performance.DurationMs >= 200 || mPre.Performance.StartedAtMs <= 0 ||
 		!mPre.Performance.TpsFallbackUsed || mPre.Performance.TokensPerSecond == nil || math.Abs(*mPre.Performance.TokensPerSecond-50.0) > 0.01 {
-		t.Fatalf("expected session average fallback before first token chunk, got %+v", mPre.Performance)
+		t.Fatalf("expected nil TTFT, live zero-start duration & session avg fallback for TPS before first token chunk, got %+v", mPre.Performance)
 	}
 
 	reg.RecordChunk(reqID, 120, true, 240)
@@ -805,7 +811,7 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 		mLive.Performance.ActionLabel != "生成回复" ||
 		mLive.Performance.FirstTokenFallbackUsed || mLive.Performance.FirstTokenMs == nil || *mLive.Performance.FirstTokenMs != 240 ||
 		mLive.Performance.TpsFallbackUsed || mLive.Performance.TokensPerSecond == nil || *mLive.Performance.TokensPerSecond <= 0 ||
-		!mLive.Performance.DurationFallbackUsed || mLive.Performance.DurationMs == nil || *mLive.Performance.DurationMs != 500 ||
+		mLive.Performance.DurationFallbackUsed || mLive.Performance.DurationMs == nil || *mLive.Performance.DurationMs < 0 || mLive.Performance.StartedAtMs != mPre.Performance.StartedAtMs ||
 		mLive.Performance.SessionTotalTokens != 1340 || mLive.Performance.QuotaBadge != "5h 98.00%" ||
 		math.Abs(mLive.Performance.SessionCostUsd-0.0042) > 1e-6 {
 		t.Fatalf("unexpected live streaming perf: %+v", mLive.Performance)
@@ -851,7 +857,9 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 		t.Fatalf("unmarshal mDone: %v", err)
 	}
 	if mDone.SourceLabel != "网关实时" || mDone.Context == nil || mDone.Context.UsedTokens != 4800 ||
-		mDone.Performance == nil || mDone.Performance.Status != "ok" {
+		mDone.Performance == nil || mDone.Performance.Status != "ok" ||
+		!mDone.Performance.FirstTokenFallbackUsed || mDone.Performance.FirstTokenMs == nil || *mDone.Performance.FirstTokenMs != 180 ||
+		!mDone.Performance.DurationFallbackUsed || mDone.Performance.DurationMs == nil || *mDone.Performance.DurationMs != 500 {
 		t.Fatalf("unexpected completed retiring overlay: %+v", mDone)
 	}
 
@@ -867,8 +875,9 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	if err := json.Unmarshal([]byte(compJSON), &mComp); err != nil {
 		t.Fatalf("unmarshal mComp: %v", err)
 	}
-	if mComp.SourceLabel != "会话压缩" || mComp.Performance == nil || mComp.Performance.ActionLabel != "会话压缩" || mComp.Performance.Status != "streaming" {
-		t.Fatalf("expected 会话压缩 during compaction task, got %+v / %+v", mComp, mComp.Performance)
+	if mComp.SourceLabel != "会话压缩" || mComp.Performance == nil || mComp.Performance.ActionLabel != "会话压缩" || mComp.Performance.Status != "streaming" ||
+		mComp.Performance.DurationFallbackUsed || mComp.Performance.DurationMs == nil || mComp.Performance.StartedAtMs <= 0 {
+		t.Fatalf("expected 会话压缩 during compaction task with live 0-start timer, got %+v / %+v", mComp, mComp.Performance)
 	}
 	if mComp.Context == nil || mComp.Context.UsedTokens != 1000 {
 		t.Fatalf("expected prior committed conversation context preserved during compaction, got %+v", mComp.Context)
@@ -882,7 +891,7 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	if err := json.Unmarshal([]byte(compDoneJSON), &mCompDone); err != nil {
 		t.Fatalf("unmarshal mCompDone: %v", err)
 	}
-	if mCompDone.SourceLabel != "网关实时" || mCompDone.Performance == nil || mCompDone.Performance.Status != "ok" {
+	if mCompDone.SourceLabel != "网关实时" || mCompDone.Performance == nil || mCompDone.Performance.Status != "ok" || mCompDone.Performance.StartedAtMs != 0 {
 		t.Fatalf("expected clean fallback to committed state after compaction retires, got %+v", mCompDone)
 	}
 }

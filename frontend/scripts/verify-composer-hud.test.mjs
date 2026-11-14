@@ -17,6 +17,42 @@ function createFakeDOMSandbox(options = {}) {
   const resizeCallbacks = [];
   const bridgeCalls = [];
   const storage = new Map(Object.entries(options.storage || {}));
+  let nowMs = options.initialNowMs ?? 1700000000000;
+  let intervalSeq = 0;
+  const intervals = new Map();
+
+  class FakeDate extends Date {
+    constructor(...args) {
+      super(...(args.length === 0 ? [nowMs] : args));
+    }
+    static now() {
+      return nowMs;
+    }
+  }
+  const fakeSetInterval = (fn, ms) => {
+    const id = ++intervalSeq;
+    intervals.set(id, { fn, ms: Math.max(1, Number(ms) || 50), acc: 0 });
+    return id;
+  };
+  const fakeClearInterval = (id) => {
+    intervals.delete(id);
+  };
+  const advanceTime = (deltaMs) => {
+    const step = 25;
+    let rem = Math.max(0, Number(deltaMs) || 0);
+    while (rem > 0) {
+      const dt = Math.min(step, rem);
+      nowMs += dt;
+      rem -= dt;
+      for (const entry of Array.from(intervals.values())) {
+        entry.acc += dt;
+        if (entry.acc >= entry.ms) {
+          entry.acc %= entry.ms;
+          entry.fn();
+        }
+      }
+    }
+  };
 
   class FakeClassList {
     constructor(el) {
@@ -320,8 +356,8 @@ function createFakeDOMSandbox(options = {}) {
     MutationObserver: FakeMutationObserver,
     setTimeout,
     clearTimeout,
-    setInterval,
-    clearInterval,
+    setInterval: fakeSetInterval,
+    clearInterval: fakeClearInterval,
     Object,
     Array,
     Math,
@@ -333,7 +369,7 @@ function createFakeDOMSandbox(options = {}) {
     Set,
     Error,
     Promise,
-    Date,
+    Date: FakeDate,
     RegExp,
   };
   vm.createContext(sandbox);
@@ -365,6 +401,8 @@ function createFakeDOMSandbox(options = {}) {
     topHud,
     marquee,
     flushRAF,
+    advanceTime,
+    activeIntervalCount: () => intervals.size,
     triggerMutations: (mutations = []) => {
       for (const obs of mutationObservers) obs.cb(mutations);
     },
@@ -575,7 +613,7 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.match(topHud.textContent, /会话压缩/);
   assert.equal(topHud.querySelector('.agy-studio-hud-quota-pill')?.textContent, '5h 98%');
 
-  // 2b. Streaming pre-first-token thinking step shows session averages with ~ prefix; tool calls show action labels
+  // 2b. Streaming pre-first-token thinking step shows "-" for TTFT (even if fallback carried), live 0.00s for duration, and ~session avg for TPS
   env.window.__studioOnMetricsUpdate({
     conversation_id: '11111111-1111-4111-8111-111111111111',
     source_kind: 'gateway',
@@ -587,8 +625,8 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
       output_tokens: 800,
       first_token_ms: 5200,
       first_token_fallback_used: true,
-      duration_ms: 11500,
-      duration_fallback_used: true,
+      duration_ms: 0,
+      started_at_ms: 1700000005000,
       tokens_per_second: 185.4,
       tps_fallback_used: true,
       status: 'streaming',
@@ -599,15 +637,42 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   });
   env.flushRAF();
   const avgKV = kvTextMap(topHud);
-  assert.equal(avgKV.get('TTFT'), '~5.20s');
-  assert.equal(avgKV.get('耗时'), '~11.50s');
+  assert.equal(avgKV.get('TTFT'), '-');
+  assert.equal(avgKV.get('耗时'), '0.00s');
   assert.equal(avgKV.get('速率'), '~185 t/s');
   const avgRows = rowTextMap(topHud);
-  assert.equal(avgRows.get('首字延迟 (TTFT)')?.val, '5.20 s (会话均值)');
-  assert.equal(avgRows.get('总耗时')?.val, '11.50 s (会话均值)');
+  assert.equal(avgRows.get('首字延迟 (TTFT)')?.val, '-');
+  assert.equal(avgRows.get('总耗时')?.val, '0.00 s');
   assert.equal(avgRows.get('输出速率 (TPS)')?.val, '185.4 tok/s (会话均值)');
 
-  // Tool call action label + target tooltip (e.g. 查看文件 / composer_hud.js) & legacy fallback
+  // Live duration stopwatch ticks upward from 0.00s smoothly and displays real TTFT once first token arrives
+  env.advanceTime(1250);
+  assert.equal(kvTextMap(topHud).get('耗时'), '1.25s');
+  assert.equal(rowTextMap(topHud).get('总耗时')?.val, '1.25 s');
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'gateway',
+    source_label: '生成回复',
+    context: { used_tokens: 60000, limit_tokens: 200000, used_percent: 30 },
+    performance: {
+      input_tokens: 12000,
+      cache_read_tokens: 48000,
+      output_tokens: 920,
+      first_token_ms: 1250,
+      duration_ms: 1250,
+      started_at_ms: 1700000005000,
+      tokens_per_second: 188.0,
+      status: 'streaming',
+      action_kind: 'responding',
+      action_label: '生成回复',
+      source_label: '生成回复',
+    },
+  });
+  env.flushRAF();
+  assert.equal(kvTextMap(topHud).get('TTFT'), '1.25s');
+  assert.equal(kvTextMap(topHud).get('耗时'), '1.25s');
+
+  // Tool call action label + target tooltip (new started_at_ms resets stopwatch to 0.00s)
   env.window.__studioOnMetricsUpdate({
     conversation_id: '11111111-1111-4111-8111-111111111111',
     source_kind: 'gateway',
@@ -617,6 +682,8 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
       input_tokens: 12000,
       cache_read_tokens: 48000,
       output_tokens: 260,
+      duration_ms: 0,
+      started_at_ms: 1700000009000,
       status: 'streaming',
       action_kind: 'tool_call',
       action_label: '查看文件',
@@ -625,9 +692,34 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
     },
   });
   env.flushRAF();
+  assert.equal(kvTextMap(topHud).get('耗时'), '0.00s');
   assert.match(topHud.textContent, /查看文件/);
   assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.title, '查看文件 · composer_hud.js');
   assert.equal(hud.querySelector('.agy-studio-hud-pop-src')?.classList.contains('is-live'), true);
+
+  // Completed / inactive session shows session averages (~5.20s / ~11.50s / 会话均值)
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'gateway',
+    source_label: '网关实时',
+    context: { used_tokens: 60000, limit_tokens: 200000, used_percent: 30 },
+    performance: {
+      input_tokens: 12000,
+      cache_read_tokens: 48000,
+      output_tokens: 270,
+      first_token_ms: 5200,
+      first_token_fallback_used: true,
+      duration_ms: 11500,
+      duration_fallback_used: true,
+      status: 'ok',
+      source_label: '网关实时',
+    },
+  });
+  env.flushRAF();
+  assert.equal(kvTextMap(topHud).get('TTFT'), '~5.20s');
+  assert.equal(kvTextMap(topHud).get('耗时'), '~11.50s');
+  assert.equal(rowTextMap(topHud).get('首字延迟 (TTFT)')?.val, '5.20 s (会话均值)');
+  assert.equal(rowTextMap(topHud).get('总耗时')?.val, '11.50 s (会话均值)');
 
   env.window.__studioOnMetricsUpdate({
     conversation_id: '11111111-1111-4111-8111-111111111111',
@@ -679,7 +771,9 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(hud.classList.contains('is-streaming'), false);
   assert.equal(topHud.classList.contains('is-streaming'), false);
   assert.equal(env.marquee(), null);
-  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '已就绪');
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.classList.contains('is-hidden'), true);
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '');
+  assert.doesNotMatch(topHud.textContent, /已就绪|未经网关/);
   assert.equal(topHud.querySelector('.agy-studio-hud-pop-badge')?.textContent, '网关实时');
   assert.equal(hud.querySelector('.agy-studio-hud-pct')?.textContent, '68%');
   assert.equal(hud.querySelector('.agy-studio-hud-cap')?.textContent, '136K/200K');
@@ -781,6 +875,7 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(env.topHud(), null);
   assert.equal(env.marquee(), null);
   assert.equal(env.pendingRAFCount(), 0);
+  assert.equal(env.activeIntervalCount(), 0);
 });
 
 test('composer_hud restores persisted collapsed preference across reloads', () => {
@@ -855,8 +950,9 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
   await Promise.resolve();
   env.flushRAF();
 
-  // Must keep pushed gateway & routing telemetry instead of regressive stale pull
-  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '已就绪');
+  // Must keep pushed gateway & routing telemetry without showing idle "已就绪" chip
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.classList.contains('is-hidden'), true);
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '');
   assert.equal(topHud.querySelector('.agy-studio-hud-pop-badge')?.textContent, '网关实时');
   const strategyTag = topHud.querySelector('.agy-studio-hud-strategy-tag');
   assert.equal(strategyTag?.textContent, '故障转移');
@@ -881,7 +977,7 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
   foldBtn.click();
   assert.match(foldBtn.textContent, /故障转移 · backup@example\.com · gemini-3-pro-preview-05/);
 
-  // Inactive RPC & local transcript snapshots show "已就绪" externally while preserving data source in popover badge
+  // Inactive RPC & local transcript snapshots hide "已就绪" & "未经网关", leaving single clean base display (model pill)
   env.window.__studioOnMetricsUpdate({
     conversation_id: '11111111-1111-4111-8111-111111111111',
     source_kind: 'rpc',
@@ -889,10 +985,19 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
     updated_at: 6000,
     context: { used_tokens: 20000, limit_tokens: 200000, used_percent: 10 },
     performance: { input_tokens: 20000, output_tokens: 300, status: 'ok', source_label: '宿主 RPC' },
-    routing: { strategy: 'DIRECT_BYPASS', strategy_label: '未经网关', display_model: 'gemini-4-hydrogen' },
+    routing: {
+      strategy: 'DIRECT_BYPASS',
+      strategy_label: '未经网关',
+      display_model: 'gemini-4-hydrogen',
+      decision_reason: '该会话最新轮次未经过 Studio 代理网关，无法观测上游调度与账号配额',
+    },
   });
   env.flushRAF();
-  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '已就绪');
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.classList.contains('is-hidden'), true);
+  assert.equal(topHud.querySelector('.agy-studio-hud-strategy-tag')?.classList.contains('is-hidden'), true);
+  assert.equal(topHud.querySelector('.agy-studio-hud-model-chip')?.classList.contains('is-hidden'), false);
+  assert.equal(topHud.querySelector('.agy-studio-hud-model-chip')?.textContent, 'gemini-4-hydrogen');
+  assert.doesNotMatch(topHud.textContent, /已就绪|未经网关|未经过 Studio 代理网关/);
   assert.equal(topHud.querySelector('.agy-studio-hud-pop-badge')?.textContent, '宿主 RPC');
 
   env.window.__studioOnMetricsUpdate({
@@ -900,11 +1005,13 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
     source_kind: 'transcript',
     source_label: '本地估算',
     updated_at: 7000,
-    context: { used_tokens: 15000, limit_tokens: 200000, used_percent: 7.5 },
+    context: { used_tokens: 15000, limit_tokens: 200000, used_percent: 7.5, model_id: 'gemini-4-hydrogen' },
     performance: null,
   });
   env.flushRAF();
-  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '已就绪');
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.classList.contains('is-hidden'), true);
+  assert.equal(topHud.querySelector('.agy-studio-hud-model-chip')?.textContent, 'gemini-4-hydrogen');
+  assert.doesNotMatch(topHud.textContent, /已就绪|未经网关/);
   assert.equal(topHud.querySelector('.agy-studio-hud-pop-badge')?.textContent, '本地估算');
 
   env.window.__studioHudUnmount();
