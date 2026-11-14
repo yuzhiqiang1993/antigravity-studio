@@ -57,15 +57,25 @@ var (
 )
 
 // OfficialIdentityCacheFile 描述 .model_identity_cache.json 的持久化结构（Schema v1）。
+// CloudCodeHostBuildCache 描述单个宿主持久化到本地缓存的构建档案。
+type CloudCodeHostBuildCache struct {
+	Subclient string `json:"subclient,omitempty"`
+	Version   string `json:"version,omitempty"`
+	BuildCL   string `json:"build_cl,omitempty"`
+}
+
 type OfficialIdentityCacheFile struct {
-	SchemaVersion         int               `json:"schema_version"`
-	UpdatedAt             string            `json:"updated_at"`
-	Placeholders          map[string]string `json:"placeholders"`
-	CanonicalDisplayNames map[string]string `json:"canonical_display_names"`
-	ModelFamilies         map[string]string `json:"model_families"`
-	ModelContextWindows   map[string]int64  `json:"model_context_windows"`
-	ArgonVariants         []string          `json:"argon_variants"`
-	Aliases               map[string]string `json:"aliases"`
+	SchemaVersion         int                                `json:"schema_version"`
+	UpdatedAt             string                             `json:"updated_at"`
+	CloudCodeHostVersion  string                             `json:"cloud_code_host_version,omitempty"`
+	CloudCodeHostCL       string                             `json:"cloud_code_host_cl,omitempty"`
+	CloudCodeHostBuilds   map[string]CloudCodeHostBuildCache `json:"cloud_code_host_builds,omitempty"`
+	Placeholders          map[string]string                  `json:"placeholders"`
+	CanonicalDisplayNames map[string]string                  `json:"canonical_display_names"`
+	ModelFamilies         map[string]string                  `json:"model_families"`
+	ModelContextWindows   map[string]int64                   `json:"model_context_windows"`
+	ArgonVariants         []string                           `json:"argon_variants"`
+	Aliases               map[string]string                  `json:"aliases"`
 }
 
 // OfficialIdentityRegistry 维护运行期动态学习到的官方模型占位符、展示名、家族与上下文窗口。
@@ -75,6 +85,9 @@ type OfficialIdentityRegistry struct {
 	savedRevision         uint64     // 仅在 diskMu 内读写，防止乱序落盘旧快照覆盖新版本
 	cacheFile             string
 	revision              atomic.Uint64
+	cloudCodeHostVersion  string
+	cloudCodeHostCL       string
+	cloudCodeHostBuilds   map[string]CloudCodeHostBuildCache
 	placeholders          map[string]string
 	canonicalDisplayNames map[string]string
 	modelFamilies         map[string]string
@@ -88,6 +101,7 @@ type OfficialIdentityRegistry struct {
 func NewOfficialIdentityRegistry(cacheFile string) *OfficialIdentityRegistry {
 	reg := &OfficialIdentityRegistry{
 		cacheFile:             strings.TrimSpace(cacheFile),
+		cloudCodeHostBuilds:   make(map[string]CloudCodeHostBuildCache),
 		placeholders:          make(map[string]string),
 		canonicalDisplayNames: make(map[string]string),
 		modelFamilies:         make(map[string]string),
@@ -152,6 +166,22 @@ func (r *OfficialIdentityRegistry) loadFromDisk() {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.cloudCodeHostVersion = strings.TrimSpace(disk.CloudCodeHostVersion)
+	r.cloudCodeHostCL = strings.TrimSpace(disk.CloudCodeHostCL)
+	for rawKey, entry := range disk.CloudCodeHostBuilds {
+		hostKey := model.NormalizeOfficialCatalogHostType(rawKey)
+		if hostKey == "" {
+			continue
+		}
+		clean := CloudCodeHostBuildCache{
+			Subclient: strings.TrimSpace(entry.Subclient),
+			Version:   strings.TrimSpace(entry.Version),
+			BuildCL:   strings.TrimSpace(entry.BuildCL),
+		}
+		if clean.Version != "" || clean.BuildCL != "" {
+			r.cloudCodeHostBuilds[hostKey] = clean
+		}
+	}
 	for k, v := range disk.Placeholders {
 		if ph, ok := normalizePlaceholderKey(k); ok {
 			if canon := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(v))); canon != "" && !isPlaceholderOrInternal(canon) {
@@ -204,9 +234,20 @@ func (r *OfficialIdentityRegistry) snapshotLocked() OfficialIdentityCacheFile {
 	}
 	sort.Strings(argon)
 
+	var buildsCopy map[string]CloudCodeHostBuildCache
+	if len(r.cloudCodeHostBuilds) > 0 {
+		buildsCopy = make(map[string]CloudCodeHostBuildCache, len(r.cloudCodeHostBuilds))
+		for k, v := range r.cloudCodeHostBuilds {
+			buildsCopy[k] = v
+		}
+	}
+
 	return OfficialIdentityCacheFile{
 		SchemaVersion:         officialIdentityCacheSchemaVersion,
 		UpdatedAt:             time.Now().UTC().Format(time.RFC3339),
+		CloudCodeHostVersion:  r.cloudCodeHostVersion,
+		CloudCodeHostCL:       r.cloudCodeHostCL,
+		CloudCodeHostBuilds:   buildsCopy,
 		Placeholders:          cloneStringMap(r.placeholders),
 		CanonicalDisplayNames: cloneStringMap(r.canonicalDisplayNames),
 		ModelFamilies:         cloneStringMap(r.modelFamilies),
@@ -214,6 +255,93 @@ func (r *OfficialIdentityRegistry) snapshotLocked() OfficialIdentityCacheFile {
 		ArgonVariants:         argon,
 		Aliases:               cloneStringMap(r.aliases),
 	}
+}
+
+// RecordCloudCodeHostBuild 记录从官方宿主代理流量中学习到的宿主版本与构建 CL，并持久化到本地缓存。
+func (r *OfficialIdentityRegistry) RecordCloudCodeHostBuild(version, buildCL string) bool {
+	return r.RecordCloudCodeHostBuildForHost(model.HostTypeApp, "hub", version, buildCL)
+}
+
+// RecordCloudCodeHostBuildForHost 按宿主维度持久化从代理流量学习到的客户端构建标识。
+func (r *OfficialIdentityRegistry) RecordCloudCodeHostBuildForHost(hostType, subclient, version, buildCL string) bool {
+	if r == nil {
+		return false
+	}
+	hostKey := model.NormalizeOfficialCatalogHostType(hostType)
+	subclient = strings.TrimSpace(subclient)
+	version = strings.TrimSpace(version)
+	buildCL = strings.TrimSpace(buildCL)
+	if version == "" && buildCL == "" {
+		return false
+	}
+	r.mu.Lock()
+	changed := false
+	if hostKey == "" || hostKey == model.HostTypeApp {
+		if (version != "" && r.cloudCodeHostVersion != version) || (buildCL != "" && r.cloudCodeHostCL != buildCL) {
+			if version != "" {
+				r.cloudCodeHostVersion = version
+			}
+			if buildCL != "" {
+				r.cloudCodeHostCL = buildCL
+			}
+			changed = true
+		}
+	}
+	if hostKey != "" {
+		if r.cloudCodeHostBuilds == nil {
+			r.cloudCodeHostBuilds = make(map[string]CloudCodeHostBuildCache)
+		}
+		cur := r.cloudCodeHostBuilds[hostKey]
+		next := cur
+		if subclient != "" {
+			next.Subclient = subclient
+		}
+		if version != "" {
+			next.Version = version
+		}
+		if buildCL != "" {
+			next.BuildCL = buildCL
+		}
+		if next != cur {
+			r.cloudCodeHostBuilds[hostKey] = next
+			changed = true
+		}
+	}
+	if changed {
+		r.commitLocked(true)
+	}
+	r.mu.Unlock()
+	if changed {
+		r.persistSnapshot()
+	}
+	return changed
+}
+
+// CloudCodeHostBuild 返回本地缓存的官方宿主版本与构建 CL。
+func (r *OfficialIdentityRegistry) CloudCodeHostBuild() (version, buildCL string) {
+	if r == nil {
+		return "", ""
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.cloudCodeHostVersion, r.cloudCodeHostCL
+}
+
+// CloudCodeHostBuilds 返回缓存的各宿主构建档案副本。
+func (r *OfficialIdentityRegistry) CloudCodeHostBuilds() map[string]CloudCodeHostBuildCache {
+	if r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if len(r.cloudCodeHostBuilds) == 0 {
+		return nil
+	}
+	out := make(map[string]CloudCodeHostBuildCache, len(r.cloudCodeHostBuilds))
+	for k, v := range r.cloudCodeHostBuilds {
+		out[k] = v
+	}
+	return out
 }
 
 func cloneStringMap(src map[string]string) map[string]string {

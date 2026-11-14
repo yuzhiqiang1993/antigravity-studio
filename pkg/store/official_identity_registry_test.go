@@ -466,3 +466,29 @@ func TestOfficialIdentityPreservesProductVariantsAndSkipsSummaryBuckets(t *testi
 		t.Fatalf("real model lookup M952 = (%q, %v), want gemini-5-real", got, ok)
 	}
 }
+
+func TestOfficialIdentityRegistryPersistsCloudCodeHostBuild(t *testing.T) {
+	paths := NewAppDataPaths(t.TempDir())
+	cacheFile := paths.ModelIdentityCacheFile()
+
+	reg := NewOfficialIdentityRegistry(cacheFile)
+	if !reg.RecordCloudCodeHostBuild("2.32.1", "900123456") {
+		t.Fatal("expected initial RecordCloudCodeHostBuild to report changed=true")
+	}
+	if reg.RecordCloudCodeHostBuild("2.32.1", "900123456") {
+		t.Fatal("duplicate RecordCloudCodeHostBuild should return changed=false")
+	}
+	if !reg.RecordCloudCodeHostBuildForHost("cli", "cli", "1.5.9", "900333444") {
+		t.Fatal("expected CLI RecordCloudCodeHostBuildForHost to report changed=true")
+	}
+
+	reloaded := NewOfficialIdentityRegistry(cacheFile)
+	gotVer, gotCL := reloaded.CloudCodeHostBuild()
+	if gotVer != "2.32.1" || gotCL != "900123456" {
+		t.Fatalf("reloaded CloudCodeHostBuild = (%q, %q), want (2.32.1, 900123456)", gotVer, gotCL)
+	}
+	builds := reloaded.CloudCodeHostBuilds()
+	if got := builds["cli"]; got.Subclient != "cli" || got.Version != "1.5.9" || got.BuildCL != "900333444" {
+		t.Fatalf("reloaded CLI build = %+v, want cli/1.5.9/900333444", got)
+	}
+}

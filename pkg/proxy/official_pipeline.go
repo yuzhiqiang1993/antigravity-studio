@@ -127,6 +127,7 @@ func (p *officialPipeline) prepareRequest() bool {
 	}
 	p.bodyBytes = bodyBytes
 	p.cleanPath = NormalizeProxyPath(p.r.URL.Path)
+	s.observeIncomingCloudCodeUserAgent(p.r)
 
 	// 模型目录请求：注入本地自定义模型后返回（1:1 对齐 CMP 目录处理链路）
 	if IsOfficialCatalogPath(p.cleanPath) {

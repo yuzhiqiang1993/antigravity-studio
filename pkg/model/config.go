@@ -34,6 +34,7 @@ type AppConfig struct {
 	ModelRouteVariants              []ModelRouteVariant                `json:"model_route_variants"`
 	CompressionPolicyAssignments    []ModelCompressionPolicyAssignment `json:"compression_policy_assignments"`
 	DisabledOfficialCatalogModelIDs []string                           `json:"disabled_official_catalog_model_ids"`
+	OfficialCatalogHost             string                             `json:"official_catalog_host"`
 	CustomHostPaths                 map[string]string                  `json:"custom_host_paths"`
 	AccountPoolRelayConfig          AccountPoolRelayConfig             `json:"account_pool_relay_config"`
 	DefaultSwitchTarget             string                             `json:"default_switch_target"`

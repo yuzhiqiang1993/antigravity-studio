@@ -30,6 +30,7 @@ func IsOfficialCatalogPath(path string) bool {
 //   - 上游 2xx：剔除禁用模型 → 应用压缩策略 → 注入 BYOK 变体 → 重写官方地址为本地代理；
 //   - 上游异常：若存在缓存官方目录或自定义模型则返回可用目录（200），否则透传上游错误。
 func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, bodyBytes []byte, cleanPath string) {
+	s.observeIncomingCloudCodeUserAgent(r)
 	var cfg model.AppConfig
 	if s.configStore != nil {
 		cfg = s.configStore.Get()
@@ -126,11 +127,21 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 	w.Header().Set("Content-Type", "application/json")
 	if respStatus >= 200 && respStatus < 300 && len(respBody) > 0 {
 		rawStr := string(respBody)
-		canRefreshAuthoritative := !relayDisabled && activeAppAccount != nil && catalogAccount != nil && catalogAccount.ID == activeAppAccount.ID
+		clientSource := DetectClientSource(r)
+		incomingHost := model.NormalizeOfficialCatalogHostType(clientSource)
+		activeCatalogHost := s.effectiveOfficialCatalogHost()
+		isLegacyNodeSubset := strings.Contains(strings.ToLower(r.UserAgent()), "google-api-nodejs-client")
+		allowAuthoritativeClient := (!isLegacyNodeSubset && incomingHost != "" && incomingHost == activeCatalogHost) ||
+			(strings.TrimSpace(r.UserAgent()) == "" && clientSource == "Other Client")
+		canRefreshAuthoritative := !relayDisabled && allowAuthoritativeClient &&
+			activeAppAccount != nil && catalogAccount != nil && catalogAccount.ID == activeAppAccount.ID
 		catalogAccountID := ""
 		if catalogAccount != nil {
 			catalogAccountID = catalogAccount.ID
 		}
+		log.Printf("[ProxyCatalog] path=%s client=%q allowOverwrite=%t ua=%q respModels=%d account=%s",
+			cleanPath, clientSource, canRefreshAuthoritative, r.UserAgent(),
+			len(catalog.ParseCatalogIdentityModels(rawStr)), catalogAccountID)
 		s.learnAndSeedOfficialCatalog(rawStr, catalog.ExcludedCustomModelIDs(&cfg), canRefreshAuthoritative, catalogAccountID)
 		officialIDs := s.recordOfficialRuntimeModelIDs(rawStr, &cfg)
 		if modified, modErr := catalog.BuildModifiedCatalog(rawStr, &cfg, proxyPort, officialIDs); modErr == nil && modified != "" {

@@ -76,6 +76,7 @@ func DefaultAppConfig() model.AppConfig {
 		ModelRouteVariants:              []model.ModelRouteVariant{},
 		CompressionPolicyAssignments:    []model.ModelCompressionPolicyAssignment{},
 		DisabledOfficialCatalogModelIDs: []string{},
+		OfficialCatalogHost:             model.OfficialCatalogHostAuto,
 		CustomHostPaths:                 make(map[string]string),
 		AccountPoolRelayConfig: model.AccountPoolRelayConfig{
 			Enabled:                  true,
@@ -156,6 +157,7 @@ func (s *ConfigStore) load() error {
 	if model.MigrateCustomRuntimeModelIDs(&cfg) {
 		migrated = true
 	}
+	cfg.OfficialCatalogHost = model.NormalizeOfficialCatalogHostPreference(cfg.OfficialCatalogHost)
 	if migrated {
 		return s.saveLocked(cfg)
 	}

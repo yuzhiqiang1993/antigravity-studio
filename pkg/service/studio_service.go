@@ -80,6 +80,8 @@ type StudioService struct {
 	localStepCache        localStepCandidateCache
 	observedHostStates    map[model.HostType]model.ClientIntegrationState
 	hostRestoredAtMs      map[model.HostType]int64
+	observedHostsMu       sync.RWMutex
+	observedHosts         []model.HostDetailedStatus
 
 	// sessionRootsOverride 仅供测试注入沙箱会话根目录。
 	sessionRootsOverride []sessionRoot
@@ -242,7 +244,12 @@ func NewStudioServiceWithDependencies(
 		}
 	}
 
-	userAgentProvider := cloudCodeUserAgentProvider()
+	userAgentProvider := func() string {
+		if cur := svcPtr.Load(); cur != nil {
+			return cur.resolveOfficialCloudCodeUserAgent()
+		}
+		return network.DefaultCloudCodeHostUserAgent()
+	}
 	quotaFetcher := quota.NewFetcher(func(ctx context.Context, refreshToken string) (string, error) {
 		if svc != nil {
 			return svc.refreshAccountTokenContext(ctx, refreshToken)
@@ -444,6 +451,14 @@ func NewStudioServiceWithDependencies(
 	}
 
 	// 组合根可能先启动 proxy，再启动 service 的后台任务。
+	if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
+		if ver, cl := reg.CloudCodeHostBuild(); ver != "" || cl != "" {
+			network.AdvanceCloudCodeHostBuild(ver, cl)
+		}
+		for hostKey, entry := range reg.CloudCodeHostBuilds() {
+			network.AdvanceHostBuildProfile(hostKey, entry.Subclient, entry.Version, entry.BuildCL)
+		}
+	}
 	if proxyServer != nil {
 		proxyServer.SetParentSessionResolver(resolver)
 		proxyServer.SetQuotaRefreshTrigger(func(accountID string, since time.Time) {
@@ -452,6 +467,10 @@ func NewStudioServiceWithDependencies(
 		proxyServer.SetOnOfficialCatalogUpdated(func(rawBody, accountID string) {
 			svc.handleProxyOfficialCatalogUpdated(rawBody, accountID)
 		})
+		proxyServer.SetOnOfficialHostBuildUpdated(func(version, buildCL string) {
+			svc.handleOfficialHostBuildUpdated(version, buildCL)
+		})
+		proxyServer.SetOfficialCatalogHostProvider(svc.effectiveOfficialCatalogHost)
 		if _, err := svc.pricingSnapshot(); err != nil {
 			log.Printf("[Pricing] 初始化计价失败: %v", err)
 		}

@@ -1,5 +1,7 @@
 package model
 
+import "strings"
+
 type HostType = string
 
 const (
@@ -74,4 +76,83 @@ type HostVersionInfo struct {
 	ReleaseURL     string `json:"release_url,omitempty"`
 	LastCheckedAt  int64  `json:"last_checked_at"`
 	RolloutPercent *int   `json:"rollout_percent,omitempty"`
+}
+
+const OfficialCatalogHostAuto = "auto"
+
+// OfficialCatalogHostPriority 定义官方目录与宿主请求参数的默认优先级：App > CLI > VS Code 扩展 > IDE。
+var OfficialCatalogHostPriority = []HostType{
+	HostTypeApp,
+	HostTypeCLI,
+	HostTypeExtension,
+	HostTypeIDE,
+}
+
+// NormalizeOfficialCatalogHostType 将宿主类型字符串归一化为四核心宿主之一（vscode 归并到 extension）。
+func NormalizeOfficialCatalogHostType(raw string) HostType {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case HostTypeApp, "antigravity app", "antigravity 2.0":
+		return HostTypeApp
+	case HostTypeCLI, "antigravity cli":
+		return HostTypeCLI
+	case HostTypeExtension, HostTypeVSCode, "vs code", "antigravity for vs code":
+		return HostTypeExtension
+	case HostTypeIDE, "antigravity ide":
+		return HostTypeIDE
+	default:
+		return ""
+	}
+}
+
+// NormalizeOfficialCatalogHostPreference 归一化模型配置中的宿主选择值，非法或空值回退 "auto"。
+func NormalizeOfficialCatalogHostPreference(raw string) string {
+	if host := NormalizeOfficialCatalogHostType(raw); host != "" {
+		return host
+	}
+	return OfficialCatalogHostAuto
+}
+
+// ResolveEffectiveOfficialCatalogHost 根据已安装与运行中宿主解析当前应生效的官方宿主：
+//  1. 仅安装一个宿主时直接返回该宿主；
+//  2. 安装多个宿主且用户手动指定了仍已安装的宿主时使用手动选择；
+//  3. 自动模式下优先选择正在运行的宿主，多开或全未运行时按 App > CLI > VS Code 扩展 > IDE 取首项。
+func ResolveEffectiveOfficialCatalogHost(preference string, hosts []HostDetailedStatus) HostType {
+	installedSet := make(map[HostType]bool, len(OfficialCatalogHostPriority))
+	runningSet := make(map[HostType]bool, len(OfficialCatalogHostPriority))
+	for _, h := range hosts {
+		key := NormalizeOfficialCatalogHostType(h.Type)
+		if key == "" {
+			continue
+		}
+		if h.IsInstalled {
+			installedSet[key] = true
+		}
+		if h.IsRunning {
+			runningSet[key] = true
+		}
+	}
+
+	var installed []HostType
+	for _, key := range OfficialCatalogHostPriority {
+		if installedSet[key] {
+			installed = append(installed, key)
+		}
+	}
+	if len(installed) == 0 {
+		return HostTypeApp
+	}
+	if len(installed) == 1 {
+		return installed[0]
+	}
+
+	pref := NormalizeOfficialCatalogHostPreference(preference)
+	if pref != OfficialCatalogHostAuto && installedSet[pref] {
+		return pref
+	}
+	for _, key := range installed {
+		if runningSet[key] {
+			return key
+		}
+	}
+	return installed[0]
 }
