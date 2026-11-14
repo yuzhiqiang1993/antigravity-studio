@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -1723,6 +1724,94 @@ func TestStreamObserverTTFTDetection(t *testing.T) {
 		if metrics.FirstTokenMs <= 0 {
 			t.Fatalf("expected FirstTokenMs >= 1ms, got %dms", metrics.FirstTokenMs)
 		}
+	})
+}
+
+func TestStreamObserverGenerationTPSWithReasoningAndCalibration(t *testing.T) {
+	t.Run("2-chunk thinking plus tool call preserves reasoning tokens and avoids false single_chunk or buffered_burst", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			reqStart := time.Now()
+			obs := NewStreamObserverWithStartTime(reqStart, nil)
+			time.Sleep(1000 * time.Millisecond)
+
+			thoughtChunk1 := strings.Repeat("initial step ", 18) // ~78 est tokens > candidatesTokenCount(64), triggering bug without fix
+			chunk1 := fmt.Sprintf(`data: {"response":{"candidates":[{"content":{"parts":[{"text":%q,"thought":true}]}}]}}`+"\n\n", thoughtChunk1)
+			if err := obs.FeedBytes([]byte(chunk1)); err != nil {
+				t.Fatal(err)
+			}
+
+			time.Sleep(2500 * time.Millisecond)
+			thoughtChunk2 := strings.Repeat("detailed reasoning body ", 55) // ~440 est tokens in second chunk
+			chunk2 := fmt.Sprintf(`data: {"response":{"candidates":[{"content":{"parts":[{"text":%q,"thought":true},{"functionCall":{"name":"read_file","args":{"Path":"a.go"}}}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":500,"candidatesTokenCount":64,"thoughtsTokenCount":500,"totalTokenCount":1064}}}`+"\n\n", thoughtChunk2)
+			if err := obs.FeedBytes([]byte(chunk2)); err != nil {
+				t.Fatal(err)
+			}
+
+			metrics := obs.Finalize(3600, http.StatusOK)
+			if metrics.SpeedMetricsVersion != SpeedMetricsVersionGeneration {
+				t.Fatalf("SpeedMetricsVersion = %d, want %d", metrics.SpeedMetricsVersion, SpeedMetricsVersionGeneration)
+			}
+			if metrics.SpeedUnmeasurableReason != nil {
+				t.Fatalf("SpeedUnmeasurableReason = %q, want nil", *metrics.SpeedUnmeasurableReason)
+			}
+			if metrics.PerformanceOutputTokens != 564 {
+				t.Fatalf("PerformanceOutputTokens = %d, want 564", metrics.PerformanceOutputTokens)
+			}
+			if metrics.TokensPerSecond == nil || *metrics.TokensPerSecond <= 150 {
+				var got float64
+				if metrics.TokensPerSecond != nil {
+					got = *metrics.TokensPerSecond
+				}
+				t.Fatalf("TokensPerSecond = %.2f, expected > 150 including reasoning tokens", got)
+			}
+		})
+	})
+
+	t.Run("UTF-8 first chunk overestimation calibrates cleanly when multiple chunks span >= 150ms", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			reqStart := time.Now()
+			obs := NewStreamObserverWithStartTime(reqStart, nil)
+			time.Sleep(200 * time.Millisecond)
+
+			// 60 个汉字占 180 字节 -> 本地 bytes/3 粗估 60 tokens，高于上游真实总数 50 tokens
+			cjkChunk := fmt.Sprintf(`data: {"response":{"candidates":[{"content":{"parts":[{"text":%q}]}}]}}`+"\n\n", strings.Repeat("测", 60))
+			if err := obs.FeedBytes([]byte(cjkChunk)); err != nil {
+				t.Fatal(err)
+			}
+
+			time.Sleep(500 * time.Millisecond)
+			tailChunk := `data: {"response":{"candidates":[{"content":{"parts":[{"text":"tail answer words here"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":50,"totalTokenCount":150}}}` + "\n\n"
+			if err := obs.FeedBytes([]byte(tailChunk)); err != nil {
+				t.Fatal(err)
+			}
+
+			metrics := obs.Finalize(800, http.StatusOK)
+			if metrics.SpeedUnmeasurableReason != nil {
+				t.Fatalf("SpeedUnmeasurableReason = %q, want nil", *metrics.SpeedUnmeasurableReason)
+			}
+			if metrics.TokensPerSecond == nil || *metrics.TokensPerSecond <= 0 {
+				t.Fatalf("TokensPerSecond = %v, expected > 0", metrics.TokensPerSecond)
+			}
+		})
+	})
+
+	t.Run("Single chunk remains single_chunk", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			reqStart := time.Now()
+			obs := NewStreamObserverWithStartTime(reqStart, nil)
+			time.Sleep(300 * time.Millisecond)
+			onlyChunk := `data: {"response":{"candidates":[{"content":{"parts":[{"functionCall":{"name":"run_command","args":{"CommandLine":"ls"}}}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":40,"thoughtsTokenCount":120,"totalTokenCount":260}}}` + "\n\n"
+			if err := obs.FeedBytes([]byte(onlyChunk)); err != nil {
+				t.Fatal(err)
+			}
+			metrics := obs.Finalize(400, http.StatusOK)
+			if metrics.SpeedUnmeasurableReason == nil || *metrics.SpeedUnmeasurableReason != ReasonSingleChunk {
+				t.Fatalf("SpeedUnmeasurableReason = %v, want %q", metrics.SpeedUnmeasurableReason, ReasonSingleChunk)
+			}
+			if metrics.TokensPerSecond != nil {
+				t.Fatalf("TokensPerSecond = %v, want nil", metrics.TokensPerSecond)
+			}
+		})
 	})
 }
 
