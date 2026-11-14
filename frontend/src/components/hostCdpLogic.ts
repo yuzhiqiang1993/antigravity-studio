@@ -128,10 +128,14 @@ export interface HostCdpOverviewSummary {
   installedCount: number;
   runningCount: number;
   readyCount: number;
+  debugDisabledCount: number;
   injectedCount: number;
   hasInjected: boolean;
   hasReady: boolean;
+  hasDebugDisabled: boolean;
 }
+
+export type HostCdpToggleIntent = 'stop' | 'inject' | 'open_dialog';
 
 /** 汇总三端注入与就绪数量，供总览角标与全局按钮状态联动。 */
 export function summarizeHostCdpOverview(
@@ -141,12 +145,14 @@ export function summarizeHostCdpOverview(
   let installedCount = 0;
   let runningCount = 0;
   let readyCount = 0;
+  let debugDisabledCount = 0;
   let injectedCount = 0;
 
   for (const item of ordered) {
     if (item.is_installed) installedCount += 1;
     if (item.is_running) runningCount += 1;
     if (item.resolvedState === 'ready') readyCount += 1;
+    if (item.resolvedState === 'debug_disabled') debugDisabledCount += 1;
     if (item.resolvedState === 'injected') injectedCount += 1;
   }
 
@@ -155,10 +161,23 @@ export function summarizeHostCdpOverview(
     installedCount,
     runningCount,
     readyCount,
+    debugDisabledCount,
     injectedCount,
     hasInjected: injectedCount > 0,
     hasReady: readyCount > 0,
+    hasDebugDisabled: debugDisabledCount > 0,
   };
+}
+
+/** 判定右上角主开关点击意图：已注入→一键关闭，已就绪→一键开启，否则弹出配置窗口。 */
+export function resolveHostCdpToggleIntent(
+  summary: Pick<HostCdpOverviewSummary, 'hasInjected' | 'hasReady'>,
+  statusesLoaded = true,
+): HostCdpToggleIntent {
+  if (!statusesLoaded) return 'open_dialog';
+  if (summary.hasInjected) return 'stop';
+  if (summary.hasReady) return 'inject';
+  return 'open_dialog';
 }
 
 /** 判断某端是否支持通过写入 argv.json 一键开启调试（仅 IDE / VS Code）。 */
