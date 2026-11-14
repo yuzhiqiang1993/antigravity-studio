@@ -30,6 +30,7 @@ import { ContextUsageIndicator } from '../../../components/ContextUsageIndicator
 export interface CompactSessionCardProps {
   session: SessionSummary;
   isActive?: boolean;
+  activeActionLabel?: string;
   isSelectionMode?: boolean;
   isSelected?: boolean;
   isGeneratingTitle?: boolean;
@@ -54,6 +55,7 @@ export interface CompactSessionCardProps {
 const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
   session,
   isActive = false,
+  activeActionLabel,
   isSelectionMode = false,
   isSelected = false,
   isGeneratingTitle = false,
@@ -344,7 +346,15 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
               </StudioTooltip>
             </div>
 
-            {/* 步数徽章 */}
+            {/* 运行态与步数徽章 */}
+            {isActive && (
+              <StatusBadge
+                variant="active"
+                label={activeActionLabel || (isZh ? '运行中' : 'Running')}
+                ping={true}
+                size="sm"
+              />
+            )}
             {session.isAbnormal ? (
               <StatusBadge
                 variant="warning"

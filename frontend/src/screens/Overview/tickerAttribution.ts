@@ -44,6 +44,9 @@ export interface TickerAttribution extends TickerQueueItem {
   firstTokenMs: number | null;
   cacheHitPercent: number | null;
   timeStr: string;
+  actionKind?: string;
+  toolCallName?: string;
+  actionTarget?: string;
 }
 
 function parseMetadata(raw: string | null | undefined): Record<string, unknown> {
@@ -161,11 +164,13 @@ function requestStatus(
 ): Pick<TickerAttribution, 'isPending' | 'statusText' | 'statusTone'> {
   const phase = session?.phase;
   if (!log && phase && isPhaseInFlight(phase)) {
-    const statusText = phase === 'DISPATCHING'
-      ? (en ? 'Assigning account' : '正在分配')
-      : phase === 'THINKING'
-        ? (en ? 'Waiting for model reply' : '等待模型回复')
-        : (en ? 'Receiving reply' : '正在接收回复');
+    const statusText = session?.actionKind === 'local_tool'
+      ? (en ? 'Running local step' : '本地执行中')
+      : phase === 'DISPATCHING'
+        ? (en ? 'Assigning account' : '正在分配')
+        : phase === 'THINKING'
+          ? (en ? 'Waiting for model reply' : '等待模型回复')
+          : (en ? 'Receiving reply' : '正在接收回复');
     return { isPending: true, statusText, statusTone: 'pending' };
   }
   const code = log?.status_code ?? session?.statusCode;
@@ -345,6 +350,9 @@ export function buildTickerAttributions(
         ? Math.max(0, Math.min(100, cacheTokens / cacheDenom * 100))
         : null,
       timeStr: formatClockTime(timestamp),
+      actionKind: session?.actionKind,
+      toolCallName: log?.tool_call_name ?? session?.toolCallName,
+      actionTarget: session?.actionTarget,
     };
   }).sort((a, b) => a.timestamp - b.timestamp);
 }

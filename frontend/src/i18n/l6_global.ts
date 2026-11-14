@@ -153,8 +153,8 @@ export const L6_GLOBAL_ZH = {
   requestCategoryGenericDesc: '通用系统请求',
 
   // ── 工具与阶段标签（ActivityLogFilter 子类目）──
-  toolCategoryCompaction: '压缩任务',
-  toolCategoryCompactionDesc: '压缩上下文',
+  toolCategoryCompaction: '上下文压缩',
+  toolCategoryCompactionDesc: '上下文压缩',
   toolCategoryCompacted: '已压缩',
   toolCategoryTerminal: '终端交互',
   toolCategoryTerminalDesc: '终端输入',
