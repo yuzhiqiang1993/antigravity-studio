@@ -340,6 +340,7 @@ export const StudioChipTrigger: React.FC<{
 export interface StudioSelectOption<T> {
   value: T;
   label: React.ReactNode;
+  triggerLabel?: React.ReactNode;
   icon?: React.ReactNode;
   description?: string;
   disabled?: boolean;
@@ -395,7 +396,7 @@ export function StudioSelect<T>({
           <span className="flex shrink-0 items-center mr-0.5">{selectedOption.icon}</span>
         )}
         <span className="truncate">
-          {selectedOption ? selectedOption.label : (placeholder ?? '')}
+          {selectedOption ? (selectedOption.triggerLabel ?? selectedOption.label) : (placeholder ?? '')}
         </span>
       </StudioChipTrigger>
       <StudioDropdownMenu

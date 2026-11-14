@@ -7,7 +7,12 @@ import { notify } from '../../stores/useNotificationStore';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { useModelStore } from '../../stores/useModelStore';
 import { useAccountStore } from '../../stores/useAccountStore';
+import { useOverviewStore } from '../../stores/useOverviewStore';
 import { useTranslation } from '../../i18n';
+import {
+  resolveOfficialCatalogHostState,
+  type OfficialCatalogHostPreference,
+} from './officialHost';
 import { toFrontendOfficialModel } from './catalogModelMapper';
 import { PageHeader } from '../../components/PageHeader';
 import { StudioGlassSurface } from '../../components/StudioGlassSurface';
@@ -66,12 +71,15 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
 
   // 2. 账号与官方模型数据：直接复用全局 Store
   const accounts = useAccountStore((state) => state.accounts);
+  const hosts = useOverviewStore((state) => state.hosts);
+  const hostsLoaded = useOverviewStore((state) => state.hostsLoaded);
   const storeCatalog = useModelStore((state) => state.officialCatalog);
   const officialCatalogModels = useMemo<OfficialCatalogModel[]>(() => {
     if (!storeCatalog?.models || storeCatalog.models.length === 0) return [];
     return (storeCatalog.models as any[]).map(toFrontendOfficialModel);
   }, [storeCatalog]);
   const [isFetchingOfficial, setIsFetchingOfficial] = useState(false);
+  const [isUpdatingOfficialHost, setIsUpdatingOfficialHost] = useState(false);
   const [officialModelsError, setOfficialModelsError] = useState<string | null>(null);
 
   // 3. Tab 选中状态（'official' 或 provider.id）
@@ -143,7 +151,10 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
     if (accounts.length === 0) {
       void useAccountStore.getState().fetchAccounts();
     }
-  }, [storeConfig, storeCatalog, accounts.length]);
+    if (!hostsLoaded) {
+      void useOverviewStore.getState().fetchHosts();
+    }
+  }, [storeConfig, storeCatalog, accounts.length, hostsLoaded]);
 
   useEffect(() => {
     // 若有已录入账号但官方目录仍为空，触发一次官方模型拉取
@@ -167,6 +178,11 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
   }, []);
 
   // ── 模型分组与 Tab 计算 ──
+
+  const officialHostResolution = useMemo(
+    () => resolveOfficialCatalogHostState(activeConfig?.official_catalog_host, hosts),
+    [activeConfig?.official_catalog_host, hosts]
+  );
 
   const groupedOfficial = useMemo(
     () => groupOfficialModels(officialCatalogModels),
@@ -260,6 +276,57 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
       setIsFetchingOfficial(false);
     }
   }, []);
+
+  const handleSelectOfficialHost = useCallback(
+    async (nextHost: OfficialCatalogHostPreference) => {
+      setIsUpdatingOfficialHost(true);
+      patchConfig({ official_catalog_host: nextHost });
+      try {
+        await StudioApi.setOfficialCatalogHost(nextHost);
+        const hostName = (() => {
+          switch (nextHost) {
+            case 'auto':
+              return s.modelsOfficialHostAuto;
+            case 'app':
+              return s.modelsOfficialHostApp;
+            case 'cli':
+              return s.modelsOfficialHostCli;
+            case 'extension':
+              return s.modelsOfficialHostExtension;
+            case 'ide':
+              return s.modelsOfficialHostIde;
+          }
+        })();
+        notify.success(fillTemplate(s.modelsOfficialHostUpdated, { host: hostName }));
+        if (accounts.length > 0) {
+          await handleRefreshOfficial();
+        }
+      } catch (err: any) {
+        try {
+          const cfg = await StudioApi.getConfig();
+          if (cfg) applyConfig(cfg);
+        } catch {
+          // 忽略回滚拉取异常，保留后续 config_updated 事件同步
+        }
+        notify.error(fillTemplate(s.modelsOfficialHostUpdateFailed, { error: err?.message || '未知错误' }));
+      } finally {
+        setIsUpdatingOfficialHost(false);
+      }
+    },
+    [
+      accounts.length,
+      applyConfig,
+      handleRefreshOfficial,
+      patchConfig,
+      s.modelsOfficialHostApp,
+      s.modelsOfficialHostAuto,
+      s.modelsOfficialHostCli,
+      s.modelsOfficialHostExtension,
+      s.modelsOfficialHostIde,
+      s.modelsOfficialHostUpdated,
+      s.modelsOfficialHostUpdateFailed,
+    ]
+  );
 
   const handleViewRawJson = useCallback(async () => {
     try {
@@ -691,6 +758,9 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
             hasAccounts={accounts.length > 0}
             isDebugMode={Boolean(activeConfig?.developer_mode)}
             modelTestStatuses={modelTestStatuses}
+            hostResolution={officialHostResolution}
+            isUpdatingHost={isUpdatingOfficialHost}
+            onSelectHost={handleSelectOfficialHost}
             onTestConnection={handleTestOfficialConnection}
             onRefresh={handleRefreshOfficial}
             onViewRawJson={handleViewRawJson}

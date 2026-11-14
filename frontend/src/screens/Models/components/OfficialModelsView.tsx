@@ -5,9 +5,15 @@ import activity from 'react-useanimations/lib/activity';
 import { ModernToolButton } from './ModernToolButton';
 import { UniversalModelCard } from './UniversalModelCard';
 import { SkeletonCard } from '../../../components/StudioDialogScaffold';
+import { StudioSelect, type StudioSelectOption } from '../../../components/StudioMenu';
 import { useTranslation } from '../../../i18n';
 import { fillTemplate } from '../providerUtils';
 import { createOfficialCardState, buildOfficialMetaInfo } from '../stateFactory';
+import type {
+  CanonicalOfficialHost,
+  OfficialCatalogHostPreference,
+  OfficialCatalogHostResolution,
+} from '../officialHost';
 import type {
   CompressionPolicyAssignment,
   GroupedOfficialModel,
@@ -28,6 +34,9 @@ export interface OfficialModelsViewProps {
   hasAccounts: boolean;
   isDebugMode: boolean;
   modelTestStatuses: Record<string, ModelTestStatus>;
+  hostResolution: OfficialCatalogHostResolution;
+  isUpdatingHost?: boolean;
+  onSelectHost: (host: OfficialCatalogHostPreference) => void;
   onTestConnection: () => void;
   onRefresh: () => void;
   onViewRawJson: () => void;
@@ -62,6 +71,9 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = ({
   hasAccounts,
   isDebugMode,
   modelTestStatuses,
+  hostResolution,
+  isUpdatingHost = false,
+  onSelectHost,
   onTestConnection,
   onRefresh,
   onViewRawJson,
@@ -128,6 +140,83 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = ({
     ],
   );
 
+  const hostFullLabel = (hostType: CanonicalOfficialHost): string => {
+    switch (hostType) {
+      case 'app':
+        return s.modelsOfficialHostApp;
+      case 'cli':
+        return s.modelsOfficialHostCli;
+      case 'extension':
+        return s.modelsOfficialHostExtension;
+      case 'ide':
+        return s.modelsOfficialHostIde;
+    }
+  };
+
+  const hostShortLabel = (hostType: CanonicalOfficialHost): string => {
+    switch (hostType) {
+      case 'app':
+        return s.modelsOfficialHostAppShort;
+      case 'cli':
+        return s.modelsOfficialHostCliShort;
+      case 'extension':
+        return s.modelsOfficialHostExtensionShort;
+      case 'ide':
+        return s.modelsOfficialHostIdeShort;
+    }
+  };
+
+  const renderHostDot = (isRunning: boolean) => (
+    <span
+      className="h-2 w-2 shrink-0 rounded-full"
+      style={{
+        backgroundColor: isRunning
+          ? 'var(--studio-badge-success-dot, #10B981)'
+          : 'var(--studio-text-muted, #64748B)',
+        opacity: isRunning ? 1 : 0.5,
+      }}
+    />
+  );
+
+  const selectedHostValue: OfficialCatalogHostPreference = hostResolution.isManual
+    ? hostResolution.effectiveHost
+    : 'auto';
+
+  const effectiveHostItem = hostResolution.installedHosts.find(
+    (item) => item.type === hostResolution.effectiveHost,
+  );
+  const effectiveRunning = Boolean(effectiveHostItem?.isRunning);
+  const effectiveShort = hostShortLabel(hostResolution.effectiveHost);
+
+  const hostSelectOptions = useMemo<StudioSelectOption<OfficialCatalogHostPreference>[]>(() => {
+    const opts: StudioSelectOption<OfficialCatalogHostPreference>[] = [
+      {
+        value: 'auto',
+        icon: renderHostDot(effectiveRunning),
+        triggerLabel: `${s.modelsOfficialHostLabel}: ${s.modelsOfficialHostAutoShort} · ${effectiveShort}`,
+        label: s.modelsOfficialHostAuto,
+        description: `${effectiveShort} · ${effectiveRunning ? s.modelsOfficialHostRunning : s.modelsOfficialHostStopped}`,
+      },
+    ];
+    for (const item of hostResolution.installedHosts) {
+      const fullName = hostFullLabel(item.type);
+      const stateLabel = item.isRunning ? s.modelsOfficialHostRunning : s.modelsOfficialHostStopped;
+      opts.push({
+        value: item.type,
+        icon: renderHostDot(item.isRunning),
+        triggerLabel: `${s.modelsOfficialHostLabel}: ${fullName}`,
+        label: fullName,
+        description: item.version ? `${item.version} · ${stateLabel}` : stateLabel,
+      });
+    }
+    return opts;
+  }, [
+    effectiveRunning,
+    effectiveShort,
+    hostResolution.installedHosts,
+    s,
+  ]);
+
   return (
     <div className={`flex w-full flex-col gap-4 ${className ?? ''}`}>
       {/* 状态条 + 工具栏 */}
@@ -147,6 +236,35 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = ({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {hostResolution.canSwitch ? (
+            <StudioSelect<OfficialCatalogHostPreference>
+              value={selectedHostValue}
+              options={hostSelectOptions}
+              onChange={onSelectHost}
+              disabled={isUpdatingHost || isFetching || isTesting}
+              size="sm"
+              triggerHeight={32}
+              align="right"
+              minWidth={240}
+            />
+          ) : (
+            <span
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium select-none"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 80%, transparent)',
+                borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+                color: 'var(--studio-text-primary, #0F172A)',
+              }}
+              title={
+                effectiveHostItem?.version
+                  ? `${hostFullLabel(hostResolution.effectiveHost)} (${effectiveHostItem.version})`
+                  : hostFullLabel(hostResolution.effectiveHost)
+              }
+            >
+              {renderHostDot(effectiveRunning)}
+              <span>{`${s.modelsOfficialHostLabel}: ${hostFullLabel(hostResolution.effectiveHost)}`}</span>
+            </span>
+          )}
           <ModernToolButton
             icon={<Activity size={14} />}
             animation={activity}
