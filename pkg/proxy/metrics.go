@@ -5,7 +5,7 @@ const (
 	SpeedMetricsVersionGeneration = 5
 	MinPlausibleStreamDurationMs  = 150    // 毫秒：短于 150ms 视为缓冲倾泻 (buffered burst)
 	MaxPlausibleStreamTPS         = 1200.0 // TPS 上限：高于 1200 视为物理不可信异常
-	MinPlausibleChunkCount        = 3      // 最少有效 Chunk 数
+	MinPlausibleChunkCount        = 2      // 最少有效 Chunk 数（至少首/尾两帧可形成时间跨度）
 	StreamStallThresholdMs        = 2000   // 毫秒：两块间隔超 2s 判定为卡顿
 )
 

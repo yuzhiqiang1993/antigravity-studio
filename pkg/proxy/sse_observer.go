@@ -635,14 +635,35 @@ func (o *DefaultStreamObserver) Finalize(durationMs int64, statusCode int) *mode
 		o.processEvent(time.Now())
 	}
 
+	// 真实流式生成量包含同一时间窗内吐出的 reasoningTokens（thinking 与可见内容共用 firstTokenMs..lastTokenMs）；
+	// 仅在上游终态 usage 可用时采用，避免 Anthropic message_start 的占位 1 token 覆盖实测分片累计。
+	realTotalGenerated := 0
+	if o.hasUpstreamUsage && !o.usageInvalid && !o.usageInconsistent &&
+		(o.finalUsageObserved || (o.usageProtocol != "anthropic" && o.usageProtocol != "responses")) {
+		realTotalGenerated = o.outputTokens + o.reasoningTokens
+	}
 	outTokens := o.performanceTokens
-	if o.hasUpstreamUsage && o.outputTokens > 0 {
-		outTokens = o.outputTokens
+	if realTotalGenerated > 0 {
+		outTokens = realTotalGenerated
+	}
+	firstChunkTokens := o.firstChunkTokens
+	// 上游真实 Token 数与本地按字节粗估存在量纲差异（如中文/思考工具混合）；
+	// 对确认为多分片（>=2）的流按比例将首块份额折算到同一上游口径，避免首块估算反超总输出触发 single_chunk 误杀。
+	if realTotalGenerated > 0 && o.meaningfulChunkCount >= 2 &&
+		firstChunkTokens > 0 && o.performanceTokens > firstChunkTokens {
+		calibrated := int(math.Round(float64(outTokens) * float64(firstChunkTokens) / float64(o.performanceTokens)))
+		if calibrated < 1 {
+			calibrated = 1
+		}
+		if outTokens > 1 && calibrated >= outTokens {
+			calibrated = outTokens - 1
+		}
+		firstChunkTokens = calibrated
 	}
 
 	metrics := CalculateSpeedMetrics(
 		outTokens,
-		o.firstChunkTokens,
+		firstChunkTokens,
 		o.firstTokenMs,
 		o.lastTokenMs,
 		durationMs,
@@ -680,7 +701,7 @@ func (o *DefaultStreamObserver) Finalize(durationMs int64, statusCode int) *mode
 		TokensPerSecond:             metrics.TokensPerSecond,
 		TimePerOutputTokenMs:        metrics.TimePerOutputTokenMs,
 		PerformanceOutputTokens:     outTokens,
-		FirstChunkPerformanceTokens: o.firstChunkTokens,
+		FirstChunkPerformanceTokens: firstChunkTokens,
 		SpeedMetricsVersion:         metrics.SpeedMetricsVersion,
 		SpeedUnmeasurableReason:     metrics.UnmeasurableReason,
 		MaxChunkGapMs:               o.maxChunkGapMs,
