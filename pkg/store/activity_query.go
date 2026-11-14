@@ -543,6 +543,11 @@ func buildActivityWhereInternal(
 			whereClauses = append(whereClauses, clause)
 			args = append(args, clauseArgs...)
 		}
+		if len(filter.ExcludeCompressionStates) > 0 {
+			clause, clauseArgs := inClause("coalesce(compression_state, '')", filter.ExcludeCompressionStates)
+			whereClauses = append(whereClauses, "NOT ("+clause+")")
+			args = append(args, clauseArgs...)
+		}
 		if len(filter.Models) > 0 {
 			clause, clauseArgs := inClause("coalesce(model_id, '')", filter.Models)
 			whereClauses = append(whereClauses, clause)
