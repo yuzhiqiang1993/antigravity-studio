@@ -1,6 +1,7 @@
 package quota
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -361,14 +362,8 @@ func TestFetchAccountQuotaLearnsIdentitySnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FetchAccountQuota failed: %v", err)
 	}
-	if fetchModelsReq["project"] != "p" {
-		t.Fatalf("fetchAvailableModels project = %v, want p", fetchModelsReq["project"])
-	}
-	if reqID, _ := fetchModelsReq["requestId"].(string); reqID == "" {
-		t.Fatalf("fetchAvailableModels missing requestId: %+v", fetchModelsReq)
-	}
-	if ent, _ := fetchModelsReq["entitlement"].(map[string]any); ent["userTier"] != "free-tier" {
-		t.Fatalf("fetchAvailableModels entitlement = %#v, want free-tier", fetchModelsReq["entitlement"])
+	if fetchModelsReq["project"] != "p" || len(fetchModelsReq) != 1 {
+		t.Fatalf("fetchAvailableModels payload = %+v, want strictly {project: p}", fetchModelsReq)
 	}
 	if len(snapshot.Models) != 1 {
 		t.Fatalf("expected 1 model quota, got %d", len(snapshot.Models))
@@ -382,4 +377,65 @@ func TestFetchAccountQuotaLearnsIdentitySnapshot(t *testing.T) {
 	if !reg.IsArgonIdentifier("MODEL_PLACEHOLDER_M801") {
 		t.Fatal("expected Channel 3 quota learning to classify M801 as Argon")
 	}
+}
+
+func TestExecuteQuotaFetchPreservesModelsOnStage3Failure(t *testing.T) {
+	t.Run("persistent stage 3 failure does not overwrite confirmed models", func(t *testing.T) {
+		for _, mode := range []string{"http400", "invalid_json"} {
+			t.Run(mode, func(t *testing.T) {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					switch r.URL.Path {
+					case "/v1internal:loadCodeAssist":
+						_, _ = w.Write([]byte(`{"currentTier":{"id":"free-tier"},"cloudaicompanionProject":"p-fail"}`))
+					case "/v1internal:retrieveUserQuotaSummary":
+						_, _ = w.Write([]byte(`{"groups":[{"id":"gemini","family":"gemini","buckets":[{"bucketId":"gemini-weekly","window":"weekly","remainingFraction":0.9}]}]}`))
+					case "/v1internal:fetchAvailableModels":
+						if mode == "http400" {
+							w.WriteHeader(http.StatusBadRequest)
+							_, _ = w.Write([]byte(`{"error":{"code":400,"message":"rejected"}}`))
+							return
+						}
+						_, _ = w.Write([]byte(`{"unexpected":"envelope"}`))
+					default:
+						w.WriteHeader(http.StatusNotFound)
+					}
+				}))
+				defer server.Close()
+				t.Setenv(envCloudCodeURL, server.URL)
+
+				accountStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+				if err != nil {
+					t.Fatalf("NewAccountStore: %v", err)
+				}
+				acc := model.AccountInfo{
+					ID:      "acc-keep",
+					Profile: model.AccountProfile{Email: "keep@example.com"},
+					Tokens:  model.OAuthTokens{AccessToken: "token"},
+				}
+				if err := accountStore.SaveAccount(acc); err != nil {
+					t.Fatalf("SaveAccount: %v", err)
+				}
+				existing := model.AccountQuotaSnapshot{
+					AccountID: acc.ID,
+					FetchedAt: 1000,
+					Tier:      model.TierPro,
+					IsPro:     true,
+					Models:    []model.ModelQuotaInfo{{ID: "gemini-4-hydrogen-xhigh", RemainingFraction: 0.75}},
+					Groups:    []model.QuotaGroup{{ID: "gemini", Family: "gemini"}},
+				}
+				if err := accountStore.SaveQuotaSnapshot(acc.ID, existing); err != nil {
+					t.Fatalf("SaveQuotaSnapshot: %v", err)
+				}
+
+				refresher := NewRefresher(NewFetcher(nil, nil), accountStore, nil)
+				if _, err := refresher.RefreshAccount(context.Background(), acc); err == nil {
+					t.Fatal("expected Stage 3 failure to return error rather than committing nil models")
+				}
+				got, ok := accountStore.GetQuotaSnapshot(acc.ID)
+				if !ok || len(got.Models) != 1 || got.Models[0].ID != "gemini-4-hydrogen-xhigh" {
+					t.Fatalf("confirmed models overwritten on Stage 3 failure: ok=%v snap=%+v", ok, got)
+				}
+			})
+		}
+	})
 }

@@ -336,15 +336,19 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 
 	// ===== 阶段 3：fetchAvailableModels 获取细分模型池列表 =====
 	var modelQuotas []model.ModelQuotaInfo
-	userTier := lead.EffectiveUserTier()
+	var stage3Err error
+	stage3OK := false
+	reqBody := network.BuildFetchAvailableModelsRequestBody(projectID)
 	for _, host := range cloudCodeHosts() {
-		reqBody := network.BuildFetchAvailableModelsRequestBody(projectID, userTier)
 		body, status, err := f.postJSON(ctx, client, host+"/v1internal:fetchAvailableModels", token, reqBody)
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return nil, ctxErr
 			}
+			stage3Err = err
 			lastErr = err
+			log.Printf("[Quota] %s (%s) fetchAvailableModels 请求异常 (%s): %v",
+				account.Profile.Email, account.ID, host, err)
 			continue
 		}
 		if status == http.StatusUnauthorized {
@@ -355,16 +359,41 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 			if len(quotaGroups) == 0 && isGoogleValidationChallenge(body) {
 				return buildForbiddenQuotaSnapshot(account, body, tierName, detectedTier, isPro, aiCredits, lead), nil
 			}
-			lastErr = fmt.Errorf("fetchAvailableModels HTTP 403 Forbidden: 非官方风控或局部模型限制")
+			stage3Err = fmt.Errorf("fetchAvailableModels HTTP 403 Forbidden: 非官方风控或局部模型限制")
+			lastErr = stage3Err
+			log.Printf("[Quota] %s (%s) fetchAvailableModels HTTP 403 (%s): %s",
+				account.Profile.Email, account.ID, host, network.SummarizeCloudCodeErrorBody(body, 200))
 			continue
 		}
 		if status < 200 || status >= 300 {
-			lastErr = fmt.Errorf("fetchAvailableModels HTTP %d", status)
+			stage3Err = fmt.Errorf("fetchAvailableModels HTTP %d", status)
+			lastErr = stage3Err
+			log.Printf("[Quota] %s (%s) fetchAvailableModels HTTP %d (%s): %s",
+				account.Profile.Email, account.ID, status, host, network.SummarizeCloudCodeErrorBody(body, 200))
 			continue
 		}
 
-		modelQuotas = parseModelQuotas(body, quotaGroups)
+		parsedModels := parseModelQuotas(body, quotaGroups)
+		if parsedModels == nil {
+			stage3Err = fmt.Errorf("fetchAvailableModels 响应格式异常，缺少有效的 models 字段")
+			lastErr = stage3Err
+			log.Printf("[Quota] %s (%s) fetchAvailableModels 响应缺少 models (%s): %s",
+				account.Profile.Email, account.ID, host, network.SummarizeCloudCodeErrorBody(body, 200))
+			continue
+		}
+		modelQuotas = parsedModels
+		stage3OK = true
 		break
+	}
+
+	if !stage3OK {
+		if stage3Err == nil {
+			stage3Err = lastErr
+		}
+		if stage3Err == nil {
+			stage3Err = fmt.Errorf("fetchAvailableModels 未返回有效模型列表")
+		}
+		return nil, fmt.Errorf("拉取账号可用模型列表失败: %w", stage3Err)
 	}
 
 	if len(quotaGroups) == 0 && len(modelQuotas) == 0 && lastErr != nil {

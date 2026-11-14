@@ -1,31 +1,18 @@
 package network
 
 import (
-	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"strings"
 )
 
-type fetchAvailableModelsEntitlement struct {
-	UserTier string `json:"userTier"`
-}
-
-type fetchAvailableModelsRequest struct {
-	Project     string                           `json:"project"`
-	RequestID   string                           `json:"requestId,omitempty"`
-	Entitlement *fetchAvailableModelsEntitlement `json:"entitlement,omitempty"`
-}
-
-// BuildFetchAvailableModelsRequestBody 构造与官方宿主一致的 fetchAvailableModels 请求体。
-// 当 userTier 非空时附带 entitlement.userTier；缺失时省略以保持极简/匿名接口兼容性。
-func BuildFetchAvailableModelsRequestBody(projectID, userTier string) string {
-	payload := fetchAvailableModelsRequest{
-		Project:   strings.TrimSpace(projectID),
-		RequestID: newRequestUUIDv4(),
-	}
-	if tier := strings.TrimSpace(userTier); tier != "" {
-		payload.Entitlement = &fetchAvailableModelsEntitlement{UserTier: tier}
+// BuildFetchAvailableModelsRequestBody 构造与官方宿主完全一致的 fetchAvailableModels 请求体。
+// 官方 Antigravity App / IDE 在 CCPA 端点仅发送 {"project": ...}；附加未公开的 entitlement/requestId 会触发 HTTP 400 INVALID_ARGUMENT。
+func BuildFetchAvailableModelsRequestBody(projectID string) string {
+	payload := struct {
+		Project string `json:"project"`
+	}{
+		Project: strings.TrimSpace(projectID),
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {
@@ -34,12 +21,15 @@ func BuildFetchAvailableModelsRequestBody(projectID, userTier string) string {
 	return string(data)
 }
 
-func newRequestUUIDv4() string {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return ""
+// SummarizeCloudCodeErrorBody 将上游错误响应压缩为单行截断摘要，便于日志排障而不刷屏。
+func SummarizeCloudCodeErrorBody(body string, maxRunes int) string {
+	collapsed := strings.Join(strings.Fields(body), " ")
+	if maxRunes <= 0 {
+		return collapsed
 	}
-	b[6] = (b[6] & 0x0f) | 0x40
-	b[8] = (b[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+	runes := []rune(collapsed)
+	if len(runes) <= maxRunes {
+		return collapsed
+	}
+	return string(runes[:maxRunes]) + "..."
 }
