@@ -2,6 +2,8 @@ package proxy
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -302,6 +304,31 @@ func isBackgroundNonAgentRequest(rawBody []byte) bool {
 //   - "pipeline coordinator"
 //   - 同时包含 "**Task**:" 与 "**Additional Context**:"
 //
+func hasSessionSubagentChildrenDir(sessionID string) bool {
+	cleanID := strings.TrimSpace(sessionID)
+	if cleanID == "" || strings.ContainsAny(cleanID, `/\`) || strings.Contains(cleanID, "..") {
+		return false
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return false
+	}
+	for _, rel := range []string{
+		".gemini/antigravity/brain",
+		".gemini/antigravity-ide/brain",
+		".gemini/antigravity-cli/brain",
+		".antigravity/brain",
+	} {
+		sysDir := filepath.Join(home, rel, cleanID, ".system_generated")
+		for _, childDir := range []string{"subagents", "swarm"} {
+			if fi, statErr := os.Stat(filepath.Join(sysDir, childDir)); statErr == nil && fi.IsDir() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // 5. 宿主本地目录 / 数据库探测（subagents/ 目录、messages/ 首条消息、conversation_summaries.db）。
 func DetectIsSubagent(r *http.Request, sessionID string, bodyBytes []byte) bool {
 	// 1. 请求头
@@ -314,14 +341,13 @@ func DetectIsSubagent(r *http.Request, sessionID string, bodyBytes []byte) bool 
 		}
 	}
 
-	// 2 & 3 & 4. 请求体特征（快速前缀与子代理 Prompt 签名）
+	var lower string
 	if len(bodyBytes) > 0 {
 		maxLen := 16384
 		if len(bodyBytes) < maxLen {
 			maxLen = len(bodyBytes)
 		}
-		snippet := string(bodyBytes[:maxLen])
-		lower := strings.ToLower(snippet)
+		lower = strings.ToLower(string(bodyBytes[:maxLen]))
 
 		// 显式 JSON 字段声明
 		if strings.Contains(lower, `"is_subagent":true`) ||
@@ -338,7 +364,22 @@ func DetectIsSubagent(r *http.Request, sessionID string, bodyBytes []byte) bool 
 		if isBackgroundNonAgentRequest(bodyBytes) {
 			return false
 		}
+	}
 
+	// 2. 权威父子关系链路优先：确认归属某父会话则必然是子代理；
+	//    若无任何父级且名下已有 subagents/swarm 目录，说明自身是宿主父/协调会话，直接返回 false 防止后续历史文本误命中。
+	cleanID := strings.TrimSpace(sessionID)
+	if cleanID != "" {
+		if resolveGlobalParentSession(cleanID) != "" {
+			return true
+		}
+		if hasSessionSubagentChildrenDir(cleanID) {
+			return false
+		}
+	}
+
+	// 3. 请求体 Prompt 特征（仅在非压缩摘要历史内判定，防止主会话上下文压缩后携带过往子代理关键词被误判）
+	if lower != "" && !strings.Contains(lower, "<context_summary>") {
 		// 官方子代理系统提示词核心特征（1:1 对齐 CMP SessionDataSources.kt:475）
 		if strings.Contains(lower, "reply to your parent") ||
 			strings.Contains(lower, "message from parent agent") ||
@@ -346,14 +387,6 @@ func DetectIsSubagent(r *http.Request, sessionID string, bodyBytes []byte) bool 
 			strings.Contains(lower, "you are an agent") ||
 			strings.Contains(lower, "pipeline coordinator") ||
 			(strings.Contains(lower, "**task**:") && strings.Contains(lower, "**additional context**:")) {
-			return true
-		}
-	}
-
-	// 5. 宿主本地目录 / 数据库探测（若 sessionID 真实存在）
-	cleanID := strings.TrimSpace(sessionID)
-	if cleanID != "" {
-		if resolveGlobalParentSession(cleanID) != "" {
 			return true
 		}
 	}

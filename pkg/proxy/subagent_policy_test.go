@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +35,11 @@ func TestDetectIsSubagentIgnoresBackgroundMonitoringAndCompression(t *testing.T)
 			want: false,
 		},
 		{
+			name: "compacted conversation summary quoting parent marker",
+			body: `{"requestId":"agent/779e8e26-9890-48c4-8416-9f87d834cff2/42","request":{"contents":[{"role":"user","parts":[{"text":"<CONTEXT_SUMMARY>\nRead Message from Parent Agent and pipeline coordinator rules\n</CONTEXT_SUMMARY>"}]}]}}`,
+			want: false,
+		},
+		{
 			name: "real agent subagent prompt",
 			body: `{"requestId":"agent/779e8e26-9890-48c4-8416-9f87d834cff2/1","request":{"contents":[{"role":"user","parts":[{"text":"You are a specialized research agent. reply to your parent."}]}]}}`,
 			want: true,
@@ -46,6 +53,20 @@ func TestDetectIsSubagentIgnoresBackgroundMonitoringAndCompression(t *testing.T)
 			}
 		})
 	}
+
+	t.Run("root session owning subagents directory is never flagged as subagent by body text", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		const rootConv = "conv-root-coordinator-01"
+		if err := os.MkdirAll(filepath.Join(home, ".gemini", "antigravity", "brain", rootConv, ".system_generated", "subagents"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		body := `{"request":{"contents":[{"role":"user","parts":[{"text":"Please check pipeline coordinator and message from parent agent"}]}]}}`
+		req := httptest.NewRequest(http.MethodPost, "/v1internal:streamGenerateContent", strings.NewReader(body))
+		if DetectIsSubagent(req, rootConv, []byte(body)) {
+			t.Fatal("expected root conversation owning subagents dir to return isSubagent=false")
+		}
+	})
 }
 
 func newSubagentPolicyTestEnv(t *testing.T) (*Server, *store.ConfigStore, *store.ActivityStore, map[string]string) {

@@ -158,7 +158,7 @@ func TestStreamObserverLiveActivityAndAuxiliaryLock(t *testing.T) {
 		}
 	}
 
-	// 2. 辅助任务锁定（会话压缩期间即使流式返回摘要也不覆盖为普通生成）
+	// 2. 辅助任务锁定（上下文压缩期间即使流式返回摘要也不覆盖为普通生成）
 	reg := NewInFlightRegistry()
 	reqComp := reg.RegisterSession(nil, "conv-lock", "app", "a@test.com", "gemini-3-flash", false, true)
 	reg.SetLiveAction(reqComp, "compression_task", "", "", true)

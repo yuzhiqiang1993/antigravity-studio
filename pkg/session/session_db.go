@@ -2,6 +2,7 @@ package session
 
 import (
 	"database/sql"
+	"encoding/json"
 	"math"
 	"net/url"
 	"os"
@@ -46,6 +47,16 @@ type SessionDBGenRow struct {
 	TokensPerSecond     float64
 }
 
+// SessionDBLiveStep 宿主会话库 steps 表尾部正在执行的活跃步骤快照。
+type SessionDBLiveStep struct {
+	StepIndex   int64
+	StepType    int
+	Status      int
+	ToolName    string
+	Target      string
+	StartedAtMs int64
+}
+
 // SessionDBHUDDetail 宿主会话物理库（conversations/<id>.db）的只读完整详情。
 type SessionDBHUDDetail struct {
 	Rows              []SessionDBGenRow
@@ -57,6 +68,12 @@ type SessionDBHUDDetail struct {
 	AvgTPS            *float64
 	StepCount         int
 	UpdatedAtMs       int64
+	LiveStep          *SessionDBLiveStep
+}
+
+type sessionDBLiveStepCacheEntry struct {
+	sig      int64
+	liveStep *SessionDBLiveStep
 }
 
 type sessionDBHUDCacheEntry struct {
@@ -73,10 +90,11 @@ type sessionDBHUDCacheEntry struct {
 }
 
 var (
-	sessionDBTokensMu    sync.Mutex
-	sessionDBTokensCache = make(map[string]sessionDBTokenCacheEntry)
-	sessionDBHUDMu       sync.Mutex
-	sessionDBHUDCache    = make(map[string]sessionDBHUDCacheEntry)
+	sessionDBTokensMu      sync.Mutex
+	sessionDBTokensCache   = make(map[string]sessionDBTokenCacheEntry)
+	sessionDBHUDMu         sync.Mutex
+	sessionDBHUDCache      = make(map[string]sessionDBHUDCacheEntry)
+	sessionDBLiveStepCache = make(map[string]sessionDBLiveStepCacheEntry)
 )
 
 const (
@@ -276,7 +294,7 @@ func ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
 
 	if hasSig && hasCached && cached.sig == sig {
 		cached.detail.UpdatedAtMs = updatedAtMs
-		if len(cached.detail.Rows) == 0 && cached.detail.StepCount == 0 {
+		if len(cached.detail.Rows) == 0 && cached.detail.StepCount == 0 && cached.detail.LiveStep == nil {
 			return SessionDBHUDDetail{}, false
 		}
 		return cloneSessionDBHUDDetail(cached.detail), true
@@ -319,6 +337,7 @@ func ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
 	if err := db.QueryRow("SELECT COUNT(*) FROM steps WHERE step_type = 14").Scan(&stepCount); err == nil {
 		work.detail.StepCount = stepCount
 	}
+	work.detail.LiveStep = querySessionDBLiveStep(db, updatedAtMs)
 
 	var (
 		rows    *sql.Rows
@@ -415,10 +434,67 @@ func ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
 		storeSessionDBHUDCache(dbFile, work)
 	}
 
-	if len(work.detail.Rows) == 0 && work.detail.StepCount == 0 {
+	if len(work.detail.Rows) == 0 && work.detail.StepCount == 0 && work.detail.LiveStep == nil {
 		return SessionDBHUDDetail{}, false
 	}
 	return cloneSessionDBHUDDetail(work.detail), true
+}
+
+// ReadSessionDBLiveStep 轻量读取会话物理库 steps 表尾部的实时活跃步骤（带 .db/.db-wal 签名缓存）。
+func ReadSessionDBLiveStep(dbFile string) (*SessionDBLiveStep, bool) {
+	ConversationFilesMu.RLock()
+	defer ConversationFilesMu.RUnlock()
+
+	updatedAtMs, ok := sessionDBModTimeMillis(dbFile)
+	if !ok {
+		return nil, false
+	}
+	sig, hasSig := sessionDBFileSignature(dbFile)
+	if hasSig {
+		sessionDBHUDMu.Lock()
+		if hudCached, hit := sessionDBHUDCache[dbFile]; hit && hudCached.sig == sig {
+			step := cloneSessionDBLiveStep(hudCached.detail.LiveStep)
+			sessionDBHUDMu.Unlock()
+			return step, step != nil
+		}
+		if stepCached, hit := sessionDBLiveStepCache[dbFile]; hit && stepCached.sig == sig {
+			step := cloneSessionDBLiveStep(stepCached.liveStep)
+			sessionDBHUDMu.Unlock()
+			return step, step != nil
+		}
+		sessionDBHUDMu.Unlock()
+	}
+
+	db, err := openSessionDBReadOnly(dbFile)
+	if err != nil {
+		return nil, false
+	}
+	defer db.Close()
+
+	liveStep := querySessionDBLiveStep(db, updatedAtMs)
+	if hasSig {
+		sessionDBHUDMu.Lock()
+		if _, exists := sessionDBLiveStepCache[dbFile]; !exists && len(sessionDBLiveStepCache) >= maxSessionDBTokensCacheSize {
+			for k := range sessionDBLiveStepCache {
+				delete(sessionDBLiveStepCache, k)
+				break
+			}
+		}
+		sessionDBLiveStepCache[dbFile] = sessionDBLiveStepCacheEntry{
+			sig:      sig,
+			liveStep: cloneSessionDBLiveStep(liveStep),
+		}
+		sessionDBHUDMu.Unlock()
+	}
+	return liveStep, liveStep != nil
+}
+
+func cloneSessionDBLiveStep(src *SessionDBLiveStep) *SessionDBLiveStep {
+	if src == nil {
+		return nil
+	}
+	cp := *src
+	return &cp
 }
 
 func cloneSessionDBHUDDetail(src SessionDBHUDDetail) SessionDBHUDDetail {
@@ -438,7 +514,145 @@ func cloneSessionDBHUDDetail(src SessionDBHUDDetail) SessionDBHUDDetail {
 		v := *src.AvgTPS
 		out.AvgTPS = &v
 	}
+	out.LiveStep = cloneSessionDBLiveStep(src.LiveStep)
 	return out
+}
+
+func querySessionDBLiveStep(db *sql.DB, fallbackUpdatedMs int64) *SessionDBLiveStep {
+	rows, err := db.Query("SELECT idx, step_type, status, metadata FROM steps ORDER BY idx DESC LIMIT 8")
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+
+	var candidate *SessionDBLiveStep
+	sawLatestTurnBoundary := false
+	for rows.Next() {
+		var (
+			idx      int64
+			stepType int
+			status   int
+			meta     []byte
+		)
+		if err := rows.Scan(&idx, &stepType, &status, &meta); err != nil {
+			continue
+		}
+		// 遇到用户输入(14)、模型生成(15)或上下文压缩(23)本轮边界
+		if stepType == 14 || stepType == 15 || stepType == 23 {
+			if !sawLatestTurnBoundary && (status == 1 || status == 2) && candidate == nil {
+				toolName, target, startedMs, completedMs := extractStepMetadataLiveInfo(meta)
+				if completedMs == 0 {
+					if startedMs <= 0 {
+						startedMs = fallbackUpdatedMs
+					}
+					return &SessionDBLiveStep{
+						StepIndex:   idx,
+						StepType:    stepType,
+						Status:      status,
+						ToolName:    toolName,
+						Target:      target,
+						StartedAtMs: startedMs,
+					}
+				}
+			}
+			break
+		}
+		sawLatestTurnBoundary = true
+		if status != 1 && status != 2 && status != 4 {
+			continue
+		}
+		toolName, target, startedMs, completedMs := extractStepMetadataLiveInfo(meta)
+		if completedMs > 0 {
+			continue
+		}
+		if startedMs <= 0 {
+			startedMs = fallbackUpdatedMs
+		}
+		step := &SessionDBLiveStep{
+			StepIndex:   idx,
+			StepType:    stepType,
+			Status:      status,
+			ToolName:    toolName,
+			Target:      target,
+			StartedAtMs: startedMs,
+		}
+		if status == 2 || status == 4 {
+			return step
+		}
+		if candidate == nil {
+			candidate = step
+		}
+	}
+	return candidate
+}
+
+func extractStepMetadataLiveInfo(meta []byte) (toolName, target string, startedMs, completedMs int64) {
+	if len(meta) == 0 {
+		return "", "", 0, 0
+	}
+	fields := readProtoFields(meta)
+	var createdMs, queuedMs, execStartedMs int64
+	if f1 := findProtoField(fields, 1, 2); f1 != nil && len(f1.bytes) > 0 {
+		createdMs = parseProtoDurationMillis(f1.bytes)
+	}
+	if f6 := findProtoField(fields, 6, 2); f6 != nil && len(f6.bytes) > 0 {
+		queuedMs = parseProtoDurationMillis(f6.bytes)
+	}
+	if f8 := findProtoField(fields, 8, 2); f8 != nil && len(f8.bytes) > 0 {
+		completedMs = parseProtoDurationMillis(f8.bytes)
+	}
+	if f32 := findProtoField(fields, 32, 2); f32 != nil && len(f32.bytes) > 0 {
+		execStartedMs = parseProtoDurationMillis(f32.bytes)
+	}
+	if f4 := findProtoField(fields, 4, 2); f4 != nil && len(f4.bytes) > 0 {
+		subFields := readProtoFields(f4.bytes)
+		if tf := findProtoField(subFields, 2, 2); tf != nil && len(tf.bytes) > 0 {
+			toolName = strings.TrimSpace(string(tf.bytes))
+		}
+		if af := findProtoField(subFields, 3, 2); af != nil && len(af.bytes) > 0 && toolName != "" {
+			target = extractLiveStepTarget(toolName, string(af.bytes))
+		}
+	}
+	switch {
+	case execStartedMs > 0:
+		startedMs = execStartedMs
+	case queuedMs > 0:
+		startedMs = queuedMs
+	default:
+		startedMs = createdMs
+	}
+	return toolName, target, startedMs, completedMs
+}
+
+func extractLiveStepTarget(toolName, argsJSON string) string {
+	cleanName := strings.ToLower(strings.TrimSpace(toolName))
+	switch cleanName {
+	case "replace_file_content", "write_to_file", "edit_file", "write_file", "view_file", "read_resource", "read_file":
+	default:
+		return ""
+	}
+	var args map[string]any
+	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil || len(args) == 0 {
+		return ""
+	}
+	for _, key := range []string{"TargetFile", "target_file", "AbsolutePath", "absolute_path", "file_path", "path", "Path", "Uri", "uri", "file"} {
+		raw, ok := args[key]
+		if !ok || raw == nil {
+			continue
+		}
+		s, ok := raw.(string)
+		if !ok {
+			continue
+		}
+		trimmed := strings.TrimSpace(strings.ReplaceAll(s, "\\", "/"))
+		if trimmed == "" || strings.Contains(trimmed, "://") || strings.ContainsAny(trimmed, "?#") {
+			continue
+		}
+		if base := filepath.Base(trimmed); base != "" && base != "." && base != "/" {
+			return base
+		}
+	}
+	return ""
 }
 
 func storeSessionDBHUDCache(dbFile string, entry sessionDBHUDCacheEntry) {
