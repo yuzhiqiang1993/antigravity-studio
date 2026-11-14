@@ -1,10 +1,18 @@
 /**
- * 活动日志端点分类与展示名解析。
- *
- * 1:1 对齐 Kotlin `ui/.../screens/ActivityLogFilter.kt` 的 `ActivityEndpointRegistry`
- * 与 `AgentActionClassifier`，以及 `ActivityLogRowUiModel.valPhase` 的端点展示名链路。
- * 该模块取代原先写死的 'Gemini 3.8 Flash (High)' / 'Antigravity App' 兜底。
+ * 活动日志端点分类与展示名解析（工具与辅助任务动作文案与后端/HUD 保持 1:1 一致）。
  */
+
+import {
+  AUXILIARY_ACTION_LABELS,
+  FLOW_PHASE_LABELS,
+  resolveAuxiliaryActionLabel,
+  resolveToolActionLabel,
+  resolveToolActionSpec,
+  type AgentActionType,
+  type ContextCompressionState,
+} from '../../utils/actionLabels.ts';
+
+export type { AgentActionType, ContextCompressionState };
 
 /** 端点业务分类（1:1 对齐 ActivityEndpointCategory）。 */
 export type ActivityEndpointCategory = 'ai_chat' | 'code_assist' | 'system';
@@ -15,28 +23,6 @@ export interface ActivityEndpointInfo {
   category: ActivityEndpointCategory;
   description: string;
 }
-
-/** 代理动作类型（1:1 对齐 AgentActionType）。 */
-export type AgentActionType =
-  | 'chat_response'
-  | 'code_search'
-  | 'file_read'
-  | 'code_edit'
-  | 'command_exec'
-  | 'web_search'
-  | 'subagent'
-  | 'custom_tool';
-
-/** 上下文压缩状态（1:1 对齐 ContextCompressionState 的 SerialName）。 */
-export type ContextCompressionState =
-  | 'none'
-  | 'compressed'
-  | 'compression_task'
-  | 'title_generation'
-  | 'chapter_title'
-  | 'agent_monitoring'
-  | 'terminal_classifier'
-  | 'web_search';
 
 /**
  * 清理端点展示路径（1:1 对齐 `cleanEndpointDisplayPath`）：
@@ -56,40 +42,12 @@ export function cleanEndpointDisplayPath(path: string): string {
   return trimmed !== '' ? trimmed : '/';
 }
 
-/** 工具名到代理动作的映射表（1:1 对齐 AgentActionClassifier.classify）。 */
-const TOOL_ACTION_MAP: Record<string, AgentActionType> = {
-  grep_search: 'code_search',
-  find_by_name: 'code_search',
-  list_dir: 'code_search',
-  view_file: 'file_read',
-  read_file: 'file_read',
-  read_resource: 'file_read',
-  replace_file_content: 'code_edit',
-  edit_file: 'code_edit',
-  write_to_file: 'code_edit',
-  write_file: 'code_edit',
-  run_command: 'command_exec',
-  manage_task: 'command_exec',
-  search_web: 'web_search',
-  read_url_content: 'web_search',
-  invoke_subagent: 'subagent',
-  manage_subagents: 'subagent',
-  send_message: 'subagent',
-  define_subagent: 'subagent',
-  swarm: 'subagent',
-  read_board: 'subagent',
-  post_message: 'subagent',
-  swarm_wait: 'subagent',
-};
-
 /**
- * 按工具名分类代理动作（1:1 对齐 `AgentActionClassifier.classify`）。
+ * 按工具名分类代理动作（1:1 对齐全端工具动作字典）。
  * 空工具名一律归类为 chat_response。
  */
 export function classifyAgentAction(toolCallName?: string | null): AgentActionType {
-  if (!toolCallName || toolCallName.trim() === '') return 'chat_response';
-  const clean = toolCallName.trim().toLowerCase();
-  return TOOL_ACTION_MAP[clean] ?? 'custom_tool';
+  return resolveToolActionSpec(toolCallName).category;
 }
 
 /** 解析压缩状态字符串（1:1 对齐 ContextCompressionState.fromString）。 */
@@ -110,27 +68,18 @@ export function parseCompressionState(value?: string | null): ContextCompression
 
 /** 获取筛选器与活跃筛选条共用的任务/上下文状态展示名。 */
 export function buildCompressionFilterLabels(isEnglish = false): Record<string, string> {
-  return isEnglish
-    ? {
-        agent_monitoring: 'Safety Review',
-        compression_task: 'Context Compression',
-        title_generation: 'Session Title',
-        chapter_title: 'Chapter Title',
-        terminal_classifier: 'Terminal Interaction Check',
-        web_search: 'Web Search',
-        compressed: 'Compressed',
-        none: 'Normal Context',
-      }
-    : {
-        agent_monitoring: '安全审查',
-        compression_task: '上下文压缩',
-        title_generation: '会话标题生成',
-        chapter_title: '章节标题生成',
-        terminal_classifier: '终端交互检测',
-        web_search: '联网搜索',
-        compressed: '已压缩',
-        none: '无压缩',
-      };
+  const pick = (key: keyof typeof AUXILIARY_ACTION_LABELS) =>
+    isEnglish ? AUXILIARY_ACTION_LABELS[key].en : AUXILIARY_ACTION_LABELS[key].zh;
+  return {
+    agent_monitoring: pick('agent_monitoring'),
+    compression_task: pick('compression_task'),
+    title_generation: pick('title_generation'),
+    chapter_title: pick('chapter_title'),
+    terminal_classifier: pick('terminal_classifier'),
+    web_search: pick('web_search'),
+    compressed: isEnglish ? 'Compressed' : '已压缩',
+    none: isEnglish ? 'Normal Context' : '无压缩',
+  };
 }
 
 interface EndpointText {
@@ -334,6 +283,9 @@ export function resolveEndpointVisualCategory(log: {
 export function resolveEndpointPhaseLabel(
   log: {
     path?: string;
+    status_code?: number;
+    error_source?: string | null;
+    error_message?: string | null;
     compression_state?: string | null;
     tool_call_name?: string | null;
     extra_metadata_json?: string | null;
@@ -341,75 +293,30 @@ export function resolveEndpointPhaseLabel(
   isEnglish = false
 ): string {
   const state = parseCompressionState(log.compression_state);
-  if (state === 'agent_monitoring') {
-    let isSecondReview = false;
-    if (log.extra_metadata_json) {
-      try {
-        isSecondReview = JSON.parse(log.extra_metadata_json)?.is_second_review === true;
-      } catch {
-        // ignore invalid metadata
-      }
-    }
-    if (isSecondReview) return isEnglish ? 'Safety Re-review' : '安全复审';
-    return isEnglish ? 'Safety Review' : '安全审查';
-  }
-  const stateLabel: Record<ContextCompressionState, { zh: string; en: string } | null> = {
-    none: null,
-    compressed: null,
-    agent_monitoring: { zh: '安全审查', en: 'Safety Review' },
-    compression_task: { zh: '上下文压缩', en: 'Context Compression' },
-    title_generation: { zh: '会话标题生成', en: 'Session Title' },
-    chapter_title: { zh: '章节标题生成', en: 'Chapter Title' },
-    terminal_classifier: { zh: '终端交互检测', en: 'Terminal Interaction' },
-    web_search: { zh: '联网搜索', en: 'Web Search' },
-  };
-  const stateText = stateLabel[state];
-  if (stateText) return isEnglish ? stateText.en : stateText.zh;
-
-  if (log.tool_call_name) {
-    const clean = log.tool_call_name.trim().toLowerCase();
-    switch (clean) {
-      case 'swarm_wait':
-        return isEnglish ? 'Wait Board' : '等待协作';
-      case 'read_board':
-        return isEnglish ? 'Read Board' : '读取看板';
-      case 'post_message':
-        return isEnglish ? 'Post Message' : '发送消息';
-      case 'swarm':
-        return isEnglish ? 'Swarm Dispatch' : '蜂群调度';
-      case 'invoke_subagent':
-        return isEnglish ? 'Invoke Subagent' : '唤起子代理';
-      case 'manage_subagents':
-        return isEnglish ? 'Manage Subagents' : '管理子代理';
-      case 'send_message':
-        return isEnglish ? 'Send Message' : '发送消息';
-      case 'define_subagent':
-        return isEnglish ? 'Define Subagent' : '定义子代理';
+  let isSecondReview = false;
+  if (state === 'agent_monitoring' && log.extra_metadata_json) {
+    try {
+      isSecondReview = JSON.parse(log.extra_metadata_json)?.is_second_review === true;
+    } catch {
+      // ignore invalid metadata
     }
   }
+  const auxLabel = resolveAuxiliaryActionLabel(state, isEnglish, isSecondReview);
+  if (auxLabel) return auxLabel;
 
-  const actionType = classifyAgentAction(log.tool_call_name);
-  const actionLabel: Record<AgentActionType, { zh: string; en: string }> = {
-    chat_response: { zh: '会话回复', en: 'Chat Response' },
-    code_search: { zh: '检索文件', en: 'File Search' },
-    file_read: { zh: '读取文件', en: 'Read File' },
-    code_edit: { zh: '修改文件', en: 'Edit File' },
-    command_exec: { zh: '执行命令', en: 'Command Exec' },
-    web_search: { zh: '网页搜索', en: 'Web Search' },
-    subagent: { zh: '子代理', en: 'Subagent' },
-    custom_tool: { zh: '工具', en: 'Tool' },
-  };
-  if (actionType !== 'chat_response') {
-    if (actionType === 'custom_tool' && log.tool_call_name) {
-      return isEnglish ? `Tool: ${log.tool_call_name}` : `工具: ${log.tool_call_name}`;
-    }
-    const label = actionLabel[actionType];
-    return isEnglish ? label.en : label.zh;
+  if (log.tool_call_name && log.tool_call_name.trim() !== '') {
+    return resolveToolActionLabel(log.tool_call_name, isEnglish);
   }
 
-  const endpoint = resolveActivityEndpoint(log.path ?? '/', isEnglish);
+  const rawPath = (log.path ?? '').trim();
+  const endpoint = resolveActivityEndpoint(rawPath || '/', isEnglish);
   if (endpoint.category === 'ai_chat') {
-    return isEnglish ? 'Chat Response' : '会话回复';
+    const isPending = log.status_code === 0 && !log.error_source && !log.error_message;
+    if (isPending) {
+      const pendingPhase = rawPath === '' ? FLOW_PHASE_LABELS.DISPATCHING : FLOW_PHASE_LABELS.THINKING;
+      return isEnglish ? pendingPhase.en : pendingPhase.zh;
+    }
+    return isEnglish ? FLOW_PHASE_LABELS.COMPLETED.en : FLOW_PHASE_LABELS.COMPLETED.zh;
   }
   return endpoint.displayName;
 }

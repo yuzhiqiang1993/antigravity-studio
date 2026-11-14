@@ -29,6 +29,7 @@ import { notify } from '../../stores/useNotificationStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useModelStore } from '../../stores/useModelStore';
 import { useSessionStore } from '../../stores/useSessionStore';
+import { useInFlightSessionStore } from '../../stores/useInFlightSessionStore';
 import { formatSessionCopyText } from '../../utils/sessionCopy';
 import { workspaceFileName } from '../Sessions/filterAndSorter';
 
@@ -323,6 +324,29 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     officialAccount: (s as any).activityDefaultAccount,
   }), [s]);
 
+  const hasPendingLog = useMemo(
+    () => logs.some((log) => (log.status_code || 0) === 0 && !log.error_source && !log.error_message),
+    [logs],
+  );
+  const liveActiveSessions = useInFlightSessionStore((st) => (hasPendingLog ? st.activeSessions : null));
+  const activeSessionByReqId = useMemo(() => {
+    if (!hasPendingLog || !liveActiveSessions || liveActiveSessions.length === 0) return null;
+    const map = new Map<string, { phase?: string; actionKind?: string; toolCallName?: string; actionLabel?: string }>();
+    for (const s of liveActiveSessions) {
+      const raw: any = s;
+      if (raw.is_retiring) continue;
+      const reqId = String(raw.request_id || raw.id || '').trim();
+      if (!reqId) continue;
+      map.set(reqId, {
+        phase: raw.flow_phase || raw.phase,
+        actionKind: raw.action_kind || raw.actionKind,
+        toolCallName: raw.tool_call_name || raw.toolCallName,
+        actionLabel: raw.action_label || raw.actionLabel,
+      });
+    }
+    return map;
+  }, [hasPendingLog, liveActiveSessions]);
+
   const streamItems = useMemo(() => {
     const includeDate = timeRange !== 'today';
     return logs.map((log) => ({
@@ -337,6 +361,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         sessionTitleMap,
         sessionWorkspaceMap,
         labels: streamLabels,
+        activeSession: activeSessionByReqId?.get(log.id) ?? null,
       }),
     }));
   }, [
@@ -349,6 +374,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     sessionTitleMap,
     sessionWorkspaceMap,
     streamLabels,
+    activeSessionByReqId,
   ]);
   const total = pageData?.total || 0;
   const totalPages = pageData?.total_pages || 1;

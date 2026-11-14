@@ -11,10 +11,16 @@ import {
   maskActivityTitle,
 } from './displayPrivacy';
 import {
+  classifyAgentAction,
+  parseCompressionState,
   resolveEndpointPhaseLabel,
   resolveEndpointVisualCategory,
   type ActivityEndpointVisualCategory,
 } from './endpointClassifier';
+import {
+  FLOW_PHASE_LABELS,
+  resolveLiveSessionActionLabel,
+} from '../../utils/actionLabels.ts';
 import {
   activityAccountTooltip,
   activityCacheHitPercent,
@@ -189,7 +195,17 @@ export function extractActionTarget(log?: { extra_metadata_json?: string | null;
   } catch {
     // ignore
   }
+  if (classifyAgentAction(log.tool_call_name) === 'custom_tool' && log.tool_call_name?.trim()) {
+    return log.tool_call_name.trim();
+  }
   return null;
+}
+
+export interface StreamRowLiveSession {
+  phase?: string | null;
+  actionKind?: string | null;
+  toolCallName?: string | null;
+  actionLabel?: string | null;
 }
 
 export function buildStreamRowFromActivityLog(params: {
@@ -202,13 +218,34 @@ export function buildStreamRowFromActivityLog(params: {
   sessionTitleMap?: Map<string, string>;
   sessionWorkspaceMap?: Map<string, { name: string; path?: string }>;
   labels?: ActivityStreamLabels;
+  activeSession?: StreamRowLiveSession | null;
 }): ActivityStreamRowItem {
-  const { log, en, includeDate = false, isPrivacyMode, modelConfig, officialCatalog, sessionTitleMap, sessionWorkspaceMap, labels } = params;
+  const {
+    log,
+    en,
+    includeDate = false,
+    isPrivacyMode,
+    modelConfig,
+    officialCatalog,
+    sessionTitleMap,
+    sessionWorkspaceMap,
+    labels,
+    activeSession,
+  } = params;
   const { time: mainTime, millis: millisPart } = activityTimeParts(log.timestamp, includeDate);
-  const phaseLabel = log.status_code === 0 && !log.path?.trim()
-    ? (labels?.pending || (en ? 'Request in progress' : '请求处理中'))
-    : resolveEndpointPhaseLabel(log, en);
-  const visualCategory = resolveEndpointVisualCategory(log);
+  const code = log.status_code || 0;
+  const hasError = Boolean(log.error_source || log.error_message);
+  const isZero = code === 0 && !hasError;
+  const phaseLabel = isZero && activeSession
+    ? resolveLiveSessionActionLabel(activeSession, en)
+    : isZero && !log.path?.trim()
+      ? (en ? FLOW_PHASE_LABELS.DISPATCHING.en : FLOW_PHASE_LABELS.DISPATCHING.zh)
+      : resolveEndpointPhaseLabel(log, en);
+  const visualCategory = resolveEndpointVisualCategory(
+    isZero && activeSession && !log.tool_call_name && activeSession.toolCallName
+      ? { ...log, tool_call_name: activeSession.toolCallName }
+      : log
+  );
   const modelDisplay = activityModelSubtitle(log, modelConfig, en);
   const upstream = activityResponseModel(log);
   const tokenTotal = activityTotalTokens(log);
@@ -216,10 +253,7 @@ export function buildStreamRowFromActivityLog(params: {
   const genTps = activityGenerationTps(log);
   const cost = activityCost(log, en);
 
-  const code = log.status_code || 0;
-  const hasError = Boolean(log.error_source || log.error_message);
   const isCancelled = log.error_source === 'REQUEST_CANCELLED';
-  const isZero = code === 0 && !hasError;
   const isBodyError = code < 400 && hasError;
   const isError = code >= 500 || code >= 400 || isBodyError;
   const statusTone: ActivityStreamRowItem['statusTone'] = isZero
@@ -373,15 +407,34 @@ export function buildStreamRowFromTickerDispatch(params: {
   const syntheticToolLog = !rawLog && dispatch.toolCallName
     ? { path: '/v1/generateContent', tool_call_name: dispatch.toolCallName }
     : null;
-  const phaseLabel = rawLog
-    ? (statusCode === 0 && !rawLog.path?.trim()
-      ? (en ? 'Request in progress' : '请求处理中')
-      : resolveEndpointPhaseLabel(rawLog, en))
-    : syntheticToolLog
-      ? resolveEndpointPhaseLabel(syntheticToolLog, en)
-      : (dispatch.isPending
-        ? (en ? 'Generating' : '对话生成')
-        : (en ? 'Chat reply' : '会话回复'));
+  const rawAuxState = rawLog ? parseCompressionState(rawLog.compression_state) : 'none';
+  const rawAuxKind = rawAuxState !== 'none' && rawAuxState !== 'compressed' ? rawAuxState : undefined;
+  let isSecondReview = false;
+  if (rawAuxKind === 'agent_monitoring' && rawLog?.extra_metadata_json) {
+    try {
+      isSecondReview = JSON.parse(rawLog.extra_metadata_json)?.is_second_review === true;
+    } catch {
+      // ignore invalid metadata
+    }
+  }
+  const phaseLabel = dispatch.isPending
+    ? resolveLiveSessionActionLabel({
+        phase: dispatch.phase,
+        actionKind: rawAuxKind ?? dispatch.actionKind,
+        toolCallName: dispatch.toolCallName || rawLog?.tool_call_name,
+        actionLabel: dispatch.actionLabel,
+        isSecondReview,
+      }, en)
+    : rawLog
+      ? resolveEndpointPhaseLabel(rawLog, en)
+      : syntheticToolLog || dispatch.actionKind
+        ? resolveLiveSessionActionLabel({
+            phase: 'COMPLETED',
+            actionKind: dispatch.actionKind,
+            toolCallName: dispatch.toolCallName,
+            actionLabel: dispatch.actionLabel,
+          }, en)
+        : (en ? FLOW_PHASE_LABELS.COMPLETED.en : FLOW_PHASE_LABELS.COMPLETED.zh);
   const visualCategory = rawLog
     ? resolveEndpointVisualCategory(rawLog)
     : syntheticToolLog

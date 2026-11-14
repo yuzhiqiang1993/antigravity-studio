@@ -63,6 +63,7 @@ export function activeSessionTracksEqual(a: ActiveSessionTrack[], b: ActiveSessi
       x.phase !== y.phase ||
       x.flow_phase !== y.flow_phase ||
       x.action_kind !== y.action_kind ||
+      x.action_label !== y.action_label ||
       x.tool_call_name !== y.tool_call_name ||
       x.action_target !== y.action_target ||
       x.elapsed_seconds !== y.elapsed_seconds ||

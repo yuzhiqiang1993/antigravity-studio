@@ -21,6 +21,7 @@ import {
   supportsArgvDebugEnable,
 } from '../src/components/hostCdpLogic.ts';
 import { TopologyTickerBar } from '../src/screens/Overview/TopologyTickerBar.tsx';
+import { buildTickerAttributions } from '../src/screens/Overview/tickerAttribution.ts';
 import { HostChannelColumn, getCliInstallCommand, getCliLaunchCommand } from '../src/screens/Overview/components/HostChannelColumn.tsx';
 import { SessionCompactColumn } from '../src/screens/Overview/components/SessionCompactColumn.tsx';
 import { HOST_OFFICIAL_URL } from '../src/screens/Overview/types.ts';
@@ -638,7 +639,7 @@ test('target dispatch cards render three non-overlapping rows with route, quota,
   // 第 1 行：脱敏账号 + 子代理徽标 + 阶段状态；第 2 行：客户端 · 模型；第 3 行：已用时间 + 官方额度（不展示瞬态流式上下文/速率/token）
   assert.match(html, /res\*\*\*@example\.com/);
   assert.match(html, /子代理/);
-  assert.match(html, /正在回传回复/);
+  assert.match(html, /生成回复/);
   assert.match(html, /VS Code · gemini-3\.8-flash-high/);
   assert.match(html, /5h 88\.42%/);
   assert.match(html, /23\.00s/);
@@ -647,7 +648,7 @@ test('target dispatch cards render three non-overlapping rows with route, quota,
   // BYOK 卡片不显示额度徽标，保留耗时与等待态
   assert.match(html, /OpenRouter/);
   assert.match(html, /Antigravity App · anthropic\/claude-sonnet-4/);
-  assert.match(html, /等待模型回复/);
+  assert.match(html, /模型思考/);
   assert.match(html, /9\.00s/);
   assert.doesNotMatch(html, /BYOK/);
 
@@ -1019,3 +1020,118 @@ test('HostComposerCdpHeaderControlView and HostComposerCdpDialogContent render c
   assert.ok(dialogContentHtml.includes(zhCN.composerHudEnableDebugBtn));
   assert.ok(dialogContentHtml.includes('Gemini 3 Flash'));
 });
+
+test('overview target cards and ticker attributions keep unified action labels across thinking, auxiliary, and local confirm', () => {
+  const baseCard = {
+    key: 'ide@@a@example.com@@gemini-3-flash@@false',
+    accountEmailOrProvider: 'a@example.com',
+    modelName: 'gemini-3-flash',
+    inferenceTier: '',
+    isOfficial: true,
+    quotaBadgeText: '5h 90%',
+    fiveHourQuotaPercent: 90,
+    quotaPercent: 90,
+    quotaWindow: '5h',
+    activeSessionCount: 1,
+    elapsedSeconds: 5,
+    tokenCount: 100,
+    contextTokens: 2000,
+    contextBreakdown: null,
+    tokensPerSecond: 40,
+    timeToFirstTokenMs: 200,
+    exitAlpha: 1,
+    sessionIds: ['s1'],
+    requestIds: ['r1'],
+    phase: 'STREAMING_BACK',
+    actionKind: 'thinking',
+    clientSourceNames: ['Antigravity IDE'],
+    sourceHost: 'ide',
+    isSubagent: false,
+    isActivelyWorking: true,
+  };
+
+  const thinkingHtml = renderToStaticMarkup(React.createElement(SessionCompactColumn, {
+    isDark: false,
+    isPrivacy: false,
+    onAnchorPositioned() {},
+    onIdleAnchorPositioned() {},
+    cards: [baseCard],
+  }));
+  assert.match(thinkingHtml, /模型思考/);
+
+  const compressionHtml = renderToStaticMarkup(React.createElement(SessionCompactColumn, {
+    isDark: false,
+    isPrivacy: false,
+    onAnchorPositioned() {},
+    onIdleAnchorPositioned() {},
+    cards: [{ ...baseCard, actionKind: 'compression_task' }],
+  }));
+  assert.match(compressionHtml, /上下文压缩/);
+
+  const confirmHtml = renderToStaticMarkup(React.createElement(SessionCompactColumn, {
+    isDark: false,
+    isPrivacy: false,
+    onAnchorPositioned() {},
+    onIdleAnchorPositioned() {},
+    cards: [{ ...baseCard, actionKind: 'local_tool', actionLabel: '等待确认', toolCallName: 'run_command' }],
+  }));
+  assert.match(confirmHtml, /等待确认/);
+
+  const attributions = buildTickerAttributions([
+    {
+      sessionId: 's1',
+      sourceHost: 'ide',
+      isOfficial: true,
+      accountEmailOrProvider: 'a@example.com',
+      quotaBadgeText: '5h 90%',
+      fiveHourQuotaPercent: 90,
+      quotaPercent: 90,
+      quotaWindow: '5h',
+      modelName: 'gemini-3-flash',
+      inferenceTier: '',
+      elapsedSeconds: 1,
+      tokenCount: 10,
+      contextTokens: 100,
+      tokensPerSecond: 10,
+      timeToFirstTokenMs: 100,
+      exitAlpha: 1,
+      startedAtMs: 1000,
+      phase: 'DISPATCHING',
+      clientSourceName: 'Antigravity IDE',
+      requestId: 'req-dispatch',
+      isSubagent: false,
+      isActivelyWorking: true,
+    },
+    {
+      sessionId: 's2',
+      sourceHost: 'ide',
+      isOfficial: true,
+      accountEmailOrProvider: 'a@example.com',
+      quotaBadgeText: '5h 90%',
+      fiveHourQuotaPercent: 90,
+      quotaPercent: 90,
+      quotaWindow: '5h',
+      modelName: 'gemini-3-flash',
+      inferenceTier: '',
+      elapsedSeconds: 2,
+      tokenCount: 0,
+      contextTokens: 100,
+      tokensPerSecond: 0,
+      timeToFirstTokenMs: 0,
+      exitAlpha: 1,
+      startedAtMs: 2000,
+      phase: 'STREAMING_BACK',
+      actionKind: 'local_tool',
+      actionLabel: '等待确认',
+      toolCallName: 'run_command',
+      clientSourceName: 'Antigravity IDE',
+      requestId: 'req-confirm',
+      isSubagent: false,
+      isActivelyWorking: true,
+    },
+  ], [], 'zh-CN', false);
+
+  assert.equal(attributions[0].statusText, '分发请求');
+  assert.equal(attributions[1].statusText, '等待确认');
+});
+

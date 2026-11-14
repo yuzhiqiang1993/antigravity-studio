@@ -718,7 +718,7 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
                         className="font-semibold"
                         style={{ color: 'var(--studio-text-accent)' }}
                       >
-                        {copy.dispatch.inFlightStatus}
+                        {dispatch.statusText || copy.dispatch.inFlightStatus}
                       </span>
                     ) : dispatch.statusTone === 'error' ? (
                       <span
