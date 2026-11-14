@@ -21,7 +21,11 @@ import { SegmentedTab } from './components/SegmentedTab';
 import { OfficialModelsView } from './components/OfficialModelsView';
 import { CustomProviderView } from './components/CustomProviderView';
 import { findOfficialCompressionAssignment, groupOfficialModels } from './grouping';
-import { defaultForCustomModel, resolveOfficialContextLimit } from './policyUtils';
+import {
+  defaultForCustomModel,
+  hasCompressionPolicyChanged,
+  resolveOfficialContextLimit,
+} from './policyUtils';
 import { resolveProviderBindingsForSave } from './configMapper';
 import { fillTemplate } from './providerUtils';
 
@@ -61,7 +65,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
   onSaveConfig,
   onNavigateToAccounts,
 }) => {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
 
   // 1. 系统配置：以 App 传入的 config 为准，缺省时回落到全局 store（避免局部副本被外部值覆盖而失效）
   const storeConfig = useModelStore((state) => state.config);
@@ -597,45 +601,6 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
 
   // ── 压缩策略编辑处理 ──
 
-  const handleSavePolicy = useCallback(
-    async (policy: ModelCompressionPolicy | null) => {
-      if (!policyEditingTarget) return true;
-      try {
-        await StudioApi.saveCompressionPolicy(
-          policyEditingTarget.targetType,
-          policyEditingTarget.targetId,
-          policy
-        );
-        const cfg = await StudioApi.getConfig();
-        if (cfg) {
-          applyConfig(cfg);
-          if (onSaveConfig) onSaveConfig(cfg);
-        }
-        notify.success('上下文压缩策略已保存');
-        setPolicyEditingTarget(null);
-        return true;
-      } catch (err: any) {
-        notify.error(`保存压缩策略失败: ${err?.message || '未知错误'}`);
-        return false;
-      }
-    },
-    [policyEditingTarget, onSaveConfig, applyConfig]
-  );
-
-  // 找到当前选中的自定义 Provider
-  const currentProvider = useMemo(() => {
-    if (selectedTabId === 'official') return null;
-    return providers.find((p) => p.id === selectedTabId) || null;
-  }, [selectedTabId, providers]);
-
-  const currentProviderModels = useMemo(() => {
-    if (!currentProvider) return [];
-    return providerModelBindings.filter(
-      (b) => b.provider_config_id === currentProvider.id
-    );
-  }, [currentProvider, providerModelBindings]);
-
-  // 计算编辑策略的目标模型元数据
   const policyTargetMeta = useMemo(() => {
     if (!policyEditingTarget) return null;
     const { targetType, targetId } = policyEditingTarget;
@@ -675,6 +640,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
         isCustomModel: false,
         initialPolicy: currentPolicy || officialCatalogPolicy || null,
         defaultPolicy: officialCatalogPolicy ?? defaultForCustomModel(contextWindow, outputLimit),
+        hasDefaultPolicy: officialCatalogPolicy !== null,
       };
     } else {
       const customModel = providerModelBindings.find((b) => b.binding_id === targetId);
@@ -692,9 +658,70 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
         isCustomModel: true,
         initialPolicy: currentPolicy || customModel?.compression_policy || null,
         defaultPolicy: defaultForCustomModel(contextWindow, outputLimit),
+        hasDefaultPolicy: true,
       };
     }
   }, [policyEditingTarget, groupedOfficial, providerModelBindings, compressionPolicyAssignments]);
+
+  const handleSavePolicy = useCallback(
+    async (policy: ModelCompressionPolicy | null) => {
+      if (!policyEditingTarget) return true;
+      const changed = policyTargetMeta
+        ? hasCompressionPolicyChanged({
+            nextPolicy: policy,
+            initialPolicy: policyTargetMeta.initialPolicy,
+            defaultPolicy: policyTargetMeta.defaultPolicy,
+            isCustomModel: policyTargetMeta.isCustomModel,
+            hasDefaultPolicy: policyTargetMeta.hasDefaultPolicy,
+          })
+        : true;
+      try {
+        await StudioApi.saveCompressionPolicy(
+          policyEditingTarget.targetType,
+          policyEditingTarget.targetId,
+          policy
+        );
+        const cfg = await StudioApi.getConfig();
+        if (cfg) {
+          applyConfig(cfg);
+          if (onSaveConfig) onSaveConfig(cfg);
+        }
+        if (changed) {
+          notify.warning(s.policySavedRestartRequired, 6000);
+        } else {
+          notify.success(s.policySavedSuccess);
+        }
+        setPolicyEditingTarget(null);
+        return true;
+      } catch (err: any) {
+        notify.error(t('policySaveFailed', { error: err?.message || s.commonUnknownError }));
+        return false;
+      }
+    },
+    [
+      policyEditingTarget,
+      policyTargetMeta,
+      onSaveConfig,
+      applyConfig,
+      s.policySavedRestartRequired,
+      s.policySavedSuccess,
+      s.commonUnknownError,
+      t,
+    ]
+  );
+
+  // 找到当前选中的自定义 Provider
+  const currentProvider = useMemo(() => {
+    if (selectedTabId === 'official') return null;
+    return providers.find((p) => p.id === selectedTabId) || null;
+  }, [selectedTabId, providers]);
+
+  const currentProviderModels = useMemo(() => {
+    if (!currentProvider) return [];
+    return providerModelBindings.filter(
+      (b) => b.provider_config_id === currentProvider.id
+    );
+  }, [currentProvider, providerModelBindings]);
 
   return (
     <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden p-6 select-none bg-transparent">
@@ -865,6 +892,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
           modelDisplayName={policyTargetMeta.displayName}
           initialPolicy={policyTargetMeta.initialPolicy}
           defaultPolicy={policyTargetMeta.defaultPolicy}
+          hasDefaultPolicy={policyTargetMeta.hasDefaultPolicy}
           contextWindow={policyTargetMeta.contextWindow}
           outputTokenLimit={policyTargetMeta.outputLimit}
           isCustomModel={policyTargetMeta.isCustomModel}

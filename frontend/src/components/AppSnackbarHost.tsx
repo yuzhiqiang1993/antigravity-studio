@@ -69,7 +69,7 @@ export const AppSnackbarHost: React.FC = () => {
         dismissTimerRef.current = null;
         dismissNotice();
       }, 220);
-    }, AUTO_DISMISS_MS);
+    }, notice.durationMs ?? AUTO_DISMISS_MS);
 
     return () => {
       cancelAnimationFrame(showTimer);

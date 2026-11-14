@@ -10,6 +10,7 @@ export interface NoticeState {
   message: string;
   kind: NoticeKind;
   id: number;
+  durationMs?: number;
 }
 
 /**
@@ -29,7 +30,7 @@ interface NotificationStore {
   notice: NoticeState | null;
   confirmDialog: ConfirmDialogState | null;
 
-  showNotice: (message: string, kind?: NoticeKind) => void;
+  showNotice: (message: string, kind?: NoticeKind, durationMs?: number) => void;
   dismissNotice: () => void;
   showConfirm: (state: ConfirmDialogState) => void;
   dismissConfirm: () => void;
@@ -51,14 +52,14 @@ export const useNotificationStore = create<NotificationStore>()((set) => ({
   notice: null,
   confirmDialog: null,
 
-  showNotice: (message, kind = 'SUCCESS') => {
+  showNotice: (message, kind = 'SUCCESS', durationMs) => {
     const now = Date.now();
     if (message === lastNoticeMessage && now - lastNoticeTime < DEBOUNCE_WINDOW_MS) {
       return;
     }
     lastNoticeMessage = message;
     lastNoticeTime = now;
-    set({ notice: { message, kind, id: now } });
+    set({ notice: { message, kind, id: now, ...(durationMs ? { durationMs } : {}) } });
   },
 
   dismissNotice: () => {
@@ -84,9 +85,13 @@ export const useNotificationStore = create<NotificationStore>()((set) => ({
  * 命令式快捷入口（供非 React 上下文 / store action 直接调用，1:1 对齐 CMP `UiEventBus`）
  */
 export const notify = {
-  success: (message: string) => useNotificationStore.getState().showNotice(message, 'SUCCESS'),
-  error: (message: string) => useNotificationStore.getState().showNotice(message, 'ERROR'),
-  warning: (message: string) => useNotificationStore.getState().showNotice(message, 'WARNING'),
-  info: (message: string) => useNotificationStore.getState().showNotice(message, 'INFO'),
+  success: (message: string, durationMs?: number) =>
+    useNotificationStore.getState().showNotice(message, 'SUCCESS', durationMs),
+  error: (message: string, durationMs?: number) =>
+    useNotificationStore.getState().showNotice(message, 'ERROR', durationMs),
+  warning: (message: string, durationMs?: number) =>
+    useNotificationStore.getState().showNotice(message, 'WARNING', durationMs),
+  info: (message: string, durationMs?: number) =>
+    useNotificationStore.getState().showNotice(message, 'INFO', durationMs),
   confirm: (state: ConfirmDialogState) => useNotificationStore.getState().showConfirm(state),
 };
