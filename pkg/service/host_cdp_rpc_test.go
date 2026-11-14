@@ -722,6 +722,70 @@ func TestComposerHUDFourTierTPSFallbackAndSessionDB(t *testing.T) {
 	if mStale.SourceKind != "session_db" || mStale.Context == nil || mStale.Context.UsedTokens != 8600 {
 		t.Fatalf("expected stale L1 to yield to newer L2b session_db (8600 tok), got %+v", mStale)
 	}
+
+	// 4. Magpie 的物理库只含响应模型名，网关记录携带真实 BYOK 上限与压缩阈值；
+	// 会话完成后回退至 L2b 时仍须使用该上限，而非按响应名称推断为 128K。
+	const convMagpie = "conv-magpie-response-01"
+	const requestedModel = "byok-group-auto-deepseek-test-max"
+	const responseModel = "raccoon/sn-deepseek-v4-1-flash"
+	bindingID := "magpie-binding"
+	physicalLimit := int64(1_000_000)
+	if err := svc.configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.ModelRouteVariants = []model.ModelRouteVariant{{
+			VariantID: "magpie-variant", BindingID: &bindingID, CatalogModelID: requestedModel,
+			RuntimeModelID: "MODEL_PLACEHOLDER_M870", Enabled: true,
+		}}
+		cfg.ProviderModelBindings = []model.ProviderModelBinding{{
+			BindingID: bindingID, ProviderModelID: "group/auto-deepseek", Source: "byok",
+			TokenLimits: model.ModelTokenLimits{ContextWindow: &physicalLimit}, Enabled: true,
+		}}
+		cfg.CompressionPolicyAssignments = []model.ModelCompressionPolicyAssignment{{
+			TargetType: model.CompressionTargetProviderBinding, TargetID: bindingID,
+			Policy: model.ModelCompressionPolicy{Enabled: true, MaxTokenLimit: 500_000, TokenThreshold: 270_000, MaxOutputTokens: 16_384},
+		}}
+		return nil
+	}); err != nil {
+		t.Fatalf("configure Magpie BYOK fixture: %v", err)
+	}
+
+	magpieOldTs := time.Now().Add(-2 * time.Minute).UnixMilli()
+	identityJSON := `{"requested_model_id":"` + requestedModel + `","response_model_id":"` + responseModel + `"}`
+	if _, err := db.Exec(`
+		INSERT INTO activity_logs (
+			id, timestamp, method, path, status_code, duration_ms,
+			input_tokens, output_tokens, cache_read_tokens,
+			model_id, model_identity_json, provider_name, is_official_passthrough, session_id, is_subagent
+		) VALUES ('magpie-gateway-turn', ?, 'POST', '/v1internal:streamGenerateContent', 200, 300,
+			3000, 50, 297000, ?, ?, 'Magpie', 0, ?, 0)
+	`, magpieOldTs, requestedModel, identityJSON, convMagpie); err != nil {
+		t.Fatalf("insert Magpie gateway row: %v", err)
+	}
+	magpieDBPath := filepath.Join(paths.SharedRuntimeDir(), "conversations", convMagpie+".db")
+	createTestSessionDB(t, magpieDBPath, [][]byte{
+		encodeTestGenMetadataBlob(responseModel, 50000, 0, 300000, 0, 200),
+	}, 1)
+	magpieJSON, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "t4", `{"action":"get_metrics","conversationId":"`+convMagpie+`"}`)
+	if err != nil {
+		t.Fatalf("get_metrics Magpie: %v", err)
+	}
+	var mMagpie model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(magpieJSON), &mMagpie); err != nil {
+		t.Fatalf("unmarshal Magpie HUD: %v", err)
+	}
+	if mMagpie.SourceKind != "session_db" || mMagpie.Context == nil || mMagpie.Context.UsedTokens != 350200 ||
+		mMagpie.Context.LimitTokens != 500000 || mMagpie.Context.PhysicalContextLimit != 1000000 ||
+		mMagpie.Context.CompressionThreshold != 270000 || mMagpie.Context.LimitKind != "custom_compression" ||
+		mMagpie.Context.UsedPercent != 70 {
+		t.Fatalf("expected Magpie L2b 350.2K/500K with 270K threshold instead of generic 128K, got ctx=%+v source=%q", mMagpie.Context, mMagpie.SourceKind)
+	}
+	// 路由归因与展示模型同样必须沿用网关记录，不能退化为上游响应名。
+	if mMagpie.Routing == nil || mMagpie.Routing.IsOfficial ||
+		mMagpie.Routing.RequestedModelID != requestedModel || mMagpie.Routing.ProviderName != "Magpie" {
+		t.Fatalf("expected Magpie gateway routing to be inherited on L2b fallback, got %+v", mMagpie.Routing)
+	}
+	if mMagpie.Context.ModelID != requestedModel || mMagpie.Performance == nil || mMagpie.Performance.ModelID != requestedModel {
+		t.Fatalf("expected Studio model identity to replace upstream response name, got ctx=%q perf=%+v", mMagpie.Context.ModelID, mMagpie.Performance)
+	}
 }
 
 func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {

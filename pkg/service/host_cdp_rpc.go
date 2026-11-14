@@ -1084,6 +1084,35 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 	// 3. 查询 L2b（宿主物理库 conversations/<id>.db）。
 	if dbOK {
 		if dbMetrics := s.buildHUDMetricsFromSessionDB(convID, dbDetail, style, domLimit); dbMetrics != nil {
+			// 宿主库只保存上游回写的响应模型名（如 Magpie 的 raccoon/sn-deepseek-v4-1-flash），
+			// 无法反解 Studio 的 BYOK 变体与压缩策略；会话结束后回退到 L2b 时，
+			// 沿用同会话网关记录已解析的路由归因与上下文上限，避免误显示为通用 128K。
+			if l1Metrics != nil && l1Metrics.Routing != nil && !l1Metrics.Routing.IsOfficial {
+				respModel := strings.TrimSpace(l1Metrics.Routing.ResponseModelID)
+				upModel := strings.TrimSpace(l1Metrics.Routing.UpstreamModelID)
+				matched := dbMetrics.Context != nil && ((respModel != "" && strings.EqualFold(dbMetrics.Context.ModelID, respModel)) ||
+					(upModel != "" && strings.EqualFold(dbMetrics.Context.ModelID, upModel)))
+				if matched {
+					dbMetrics.Routing = l1Metrics.Routing
+					studioModel := firstNonEmptyString(l1Metrics.Routing.RequestedModelID, l1Metrics.Routing.RuntimeModelID)
+					if dbMetrics.Context != nil {
+						if studioModel != "" {
+							dbMetrics.Context.ModelID = studioModel
+						}
+						if l1Metrics.Context != nil && l1Metrics.Context.LimitTokens > 0 {
+							ctxMetrics := dbMetrics.Context
+							ctxMetrics.LimitTokens = l1Metrics.Context.LimitTokens
+							ctxMetrics.PhysicalContextLimit = l1Metrics.Context.PhysicalContextLimit
+							ctxMetrics.CompressionThreshold = l1Metrics.Context.CompressionThreshold
+							ctxMetrics.LimitKind = l1Metrics.Context.LimitKind
+							ctxMetrics.RemainingTokens, ctxMetrics.UsedPercent = computeHUDContextPercent(ctxMetrics.UsedTokens, ctxMetrics.LimitTokens)
+						}
+					}
+					if dbMetrics.Performance != nil && studioModel != "" {
+						dbMetrics.Performance.ModelID = studioModel
+					}
+				}
+			}
 			applySessionPerfFallback(dbMetrics.Performance, l1Agg, false)
 			applySessionAggregatesToPerf(dbMetrics.Performance, l1Agg, dbDetail.StepCount)
 			return dbMetrics, l1Agg
