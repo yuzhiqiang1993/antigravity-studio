@@ -75,6 +75,8 @@ type StudioService struct {
 	titleCacheMu          sync.Mutex
 	titleCache            map[string]cachedSessionTitle
 	titleNowFunc          func() time.Time
+	localStepMu           sync.Mutex
+	localStepCache        localStepCandidateCache
 
 	// sessionRootsOverride 仅供测试注入沙箱会话根目录。
 	sessionRootsOverride []sessionRoot
@@ -94,7 +96,7 @@ func activeQuotaAccounts(accountStore *store.AccountStore, sessions []model.Acti
 	ids := make(map[string]bool)
 	emails := make(map[string]bool)
 	for _, session := range sessions {
-		if !session.IsOfficial || session.IsRetiring {
+		if !session.IsOfficial || session.IsRetiring || session.ActionKind == "local_tool" {
 			continue
 		}
 		if session.AccountID != "" {
@@ -264,6 +266,12 @@ func NewStudioServiceWithDependencies(
 
 	if proxyServer != nil && proxyServer.GetInFlightRegistry() != nil {
 		var previousActiveIDs map[string]bool
+		proxyServer.GetInFlightRegistry().SetExternalSessionsProvider(func(now time.Time, inFlight []model.ActiveSessionNodeState) []model.ActiveSessionNodeState {
+			if cur := svcPtr.Load(); cur != nil {
+				return cur.collectLocalRunningTopologySessions(now, inFlight)
+			}
+			return nil
+		})
 		proxyServer.GetInFlightRegistry().SetBroadcaster(func(sessions []model.ActiveSessionNodeState) {
 			if quotaPoller != nil {
 				activeIDs := make(map[string]bool)

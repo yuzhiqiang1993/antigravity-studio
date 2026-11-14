@@ -235,6 +235,8 @@ function createFakeDOMSandbox(options = {}) {
       if (part === 'button[data-testid="permissions-selector-trigger"]') {
         return el.tagName === 'BUTTON' && el.getAttribute('data-testid') === 'permissions-selector-trigger';
       }
+      if (part === 'button') return el.tagName === 'BUTTON';
+      if (part === '[role="button"]') return el.getAttribute('role') === 'button';
       if (part.includes('[contenteditable="true"]')) return el.getAttribute('contenteditable') === 'true';
       if (part.includes('data-cascade-id')) return Boolean(el.getAttribute('data-cascade-id'));
       if (part.startsWith('.') && !part.includes(' ')) return el.classList.contains(part.slice(1));
@@ -580,7 +582,7 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   env.window.__studioOnMetricsUpdate({
     conversation_id: '11111111-1111-4111-8111-111111111111',
     source_kind: 'gateway',
-    source_label: '会话压缩',
+    source_label: '上下文压缩',
     context: { used_tokens: 60000, limit_tokens: 200000, used_percent: 30 },
     performance: {
       input_tokens: 12000,
@@ -592,8 +594,8 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
       quota_badge: '5h 98%',
       status: 'streaming',
       action_kind: 'compression_task',
-      action_label: '会话压缩',
-      source_label: '会话压缩',
+      action_label: '上下文压缩',
+      source_label: '上下文压缩',
     },
   });
   assert.equal(env.pendingRAFCount(), 1, 'multiple burst pushes should coalesce to 1 rAF');
@@ -610,7 +612,7 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(streamKV.get('TTFT'), '420ms');
   assert.equal(streamKV.get('速率'), '112 t/s');
   assert.equal(streamKV.get('用量'), '60.2K');
-  assert.match(topHud.textContent, /会话压缩/);
+  assert.match(topHud.textContent, /上下文压缩/);
   assert.equal(topHud.querySelector('.agy-studio-hud-quota-pill')?.textContent, '5h 98%');
 
   // 2b. Streaming pre-first-token thinking step shows "-" for TTFT (even if fallback carried), live 0.00s for duration, and ~session avg for TPS
@@ -1065,6 +1067,102 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
   assert.equal(hud.classList.contains('is-narrow'), true);
   env.setFooterWidth(536);
   assert.equal(hud.classList.contains('is-narrow'), false);
+
+  env.window.__studioHudUnmount();
+});
+
+test('composer_hud shows active subagents, hides finished-only history pills, and tracks host stop button state', async () => {
+  const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
+  const topHud = env.topHud();
+  const hud = env.hud();
+
+  // 1. Finished historical subagents (active_count === 0) must NOT clutter top bar with "N 子代理"
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'gateway',
+    source_label: '网关实时',
+    updated_at: 1000,
+    context: { used_tokens: 40000, limit_tokens: 200000, used_percent: 20, model_id: 'gemini-4-hydrogen' },
+    performance: { input_tokens: 40000, output_tokens: 300, status: 'ok', source_label: '网关实时' },
+    subagents: {
+      total_count: 8,
+      active_count: 0,
+      done_count: 8,
+      total_tokens: 90000,
+      estimated_cost_usd: 0.12,
+      items: [{ id: 's-old', role: 'cdp-engine', status: 'done', action_label: '待命 / 已完成' }],
+    },
+  });
+  env.flushRAF();
+  const subPill = topHud.querySelector('.agy-studio-hud-subagent-trigger');
+  assert.equal(subPill?.classList.contains('is-hidden'), true);
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '空闲中');
+
+  // 2. Host Stop/Cancel button active between LLM turns -> shows "运行中" instead of false "空闲中"
+  const stopBtn = env.document.createElement('button');
+  stopBtn.setAttribute('data-testid', 'cancel-button');
+  env.footer.appendChild(stopBtn);
+  env.triggerMutations([{ target: env.footer }]);
+  await new Promise((resolve) => setTimeout(resolve, 75));
+  env.flushRAF();
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '运行中');
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.classList.contains('is-live'), true);
+  assert.equal(topHud.classList.contains('is-streaming'), true);
+
+  // Removing stop button returns cleanly to "空闲中"
+  env.footer.removeChild(stopBtn);
+  env.triggerMutations([{ target: env.footer }]);
+  await new Promise((resolve) => setTimeout(resolve, 75));
+  env.flushRAF();
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '空闲中');
+  assert.equal(topHud.classList.contains('is-streaming'), false);
+
+  // 3. Single and parallel active subagents take priority when parent waits, and never leak finished items
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'gateway',
+    source_label: '网关实时',
+    updated_at: 2000,
+    context: { used_tokens: 40000, limit_tokens: 200000, used_percent: 20 },
+    performance: { input_tokens: 40000, output_tokens: 300, status: 'ok', source_label: '网关实时' },
+    subagents: {
+      total_count: 9,
+      active_count: 1,
+      done_count: 8,
+      items: [
+        { id: 's-1', role: 'UI Visual Reviewer', status: 'streaming', action_label: '查看文件', duration_ms: 14200 },
+        { id: 's-old', role: 'cdp-engine', status: 'done', action_label: '待命 / 已完成' },
+      ],
+    },
+  });
+  env.flushRAF();
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '子代理运行中');
+  assert.equal(subPill?.classList.contains('is-hidden'), false);
+  assert.match(subPill?.textContent || '', /UI Visual Reviewer · 查看文件/);
+  assert.equal(subPill?.querySelector('.agy-studio-hud-pop-src')?.textContent, '1 运行中');
+  assert.equal(subPill?.querySelector('.agy-studio-hud-sa-list')?.children.length, 1);
+  assert.equal(hud.querySelector('.agy-studio-hud-fold-btn')?.classList.contains('is-live'), true);
+
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    source_kind: 'gateway',
+    source_label: '网关实时',
+    updated_at: 3000,
+    context: { used_tokens: 40000, limit_tokens: 200000, used_percent: 20 },
+    performance: { input_tokens: 40000, output_tokens: 300, status: 'ok', source_label: '网关实时' },
+    subagents: {
+      total_count: 10,
+      active_count: 2,
+      done_count: 8,
+      items: [
+        { id: 's-1', role: 'cdp-engine', status: 'streaming', action_label: '编辑文件', tokens_per_second: 192 },
+        { id: 's-2', role: 'frontend-ui', status: 'streaming', action_label: '模型思考', duration_ms: 8100 },
+      ],
+    },
+  });
+  env.flushRAF();
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '2 代理并行');
+  assert.match(subPill?.textContent || '', /cdp-engine, frontend-ui/);
 
   env.window.__studioHudUnmount();
 });

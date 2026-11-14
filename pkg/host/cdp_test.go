@@ -342,6 +342,10 @@ func TestComposerHUDStaticSafetyAndAnchors(t *testing.T) {
 		`380`,
 		`execCommand`,
 		`InputEvent`,
+		`.agy-studio-hud-subagent-trigger`,
+		`.agy-studio-hud-subagent-pop`,
+		`所属子代理`,
+		`子代理运行中`,
 	} {
 		if !strings.Contains(composerHUDJS, required) {
 			t.Fatalf("composer_hud.js missing expected contract/anchor %q", required)
