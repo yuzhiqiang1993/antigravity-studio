@@ -13,7 +13,6 @@ import {
   Pin,
   Braces,
   GitBranch,
-  Gift,
 } from 'lucide-react';
 import type { AccountQuotaSnapshot, QuotaGroup, ModelQuotaInfo } from '../../types';
 import type { QuotaRefreshState, AccountProxyConfig } from '../../mygo';
@@ -45,11 +44,9 @@ import zap from 'react-useanimations/lib/zap';
 import globe from 'react-useanimations/lib/globe';
 import trash2 from 'react-useanimations/lib/trash2';
 import code from 'react-useanimations/lib/code';
-import gift from 'react-useanimations/lib/gift';
 import type { Animation, Interaction } from 'react-useanimations';
 import { StudioAnimatedIcon } from '../../components/StudioAnimatedIcon';
 import { useTranslation } from '../../i18n';
-import { copyTextToClipboard } from '../../utils/clipboard';
 import {
   AccountCardActions,
   AccountCardState,
@@ -918,8 +915,6 @@ const FeatureCapabilityBadges: React.FC<{
 // 卡片下拉菜单（常规与精简模式共享）
 // ============================================================================
 
-const GOOGLE_PRO_BENEFITS_URL = 'https://me.developers.google.com/benefits';
-
 const AccountCardMenu: React.FC<{
   open: boolean;
   onClose: () => void;
@@ -1026,28 +1021,6 @@ const AccountCardMenu: React.FC<{
         }}
       />
     )}
-    {actions.onConfigureModelDispatch && (
-      <StudioDropdownMenuItem
-        text={t('accountsConfigureModelDispatch')}
-        leadingIcon={<GitBranch size={16} />}
-        onClick={() => {
-          onClose();
-          actions.onConfigureModelDispatch?.();
-        }}
-      />
-    )}
-    <StudioDropdownMenuItem
-      text={t('accountsClaimProBenefitsMenu')}
-      animation={gift}
-      leadingIcon={<Gift size={16} />}
-      onClick={() => {
-        onClose();
-        void copyTextToClipboard(
-          GOOGLE_PRO_BENEFITS_URL,
-          t('accountsClaimProBenefitsCopied'),
-        );
-      }}
-    />
     {state.isDebugMode && actions.onDebugAPI && (
       <StudioDropdownMenuItem
         text={t('accountsDebugApiMenu')}

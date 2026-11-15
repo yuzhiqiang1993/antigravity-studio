@@ -808,15 +808,19 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       `${t('accountsPoolStrategyLabel' as never) || '调度策略已切换'}: ${accountPoolStrategyLabel(strategy, t, language)}`,
     );
 
+  const openModelDispatchDialog = (focusAccountId: string | null = null) => {
+    setRelayDialogDraft({
+      modelDispatchEnabled: true,
+      tab: 'accounts',
+      focusAccountId,
+    });
+    setShowRelayConfigModal(true);
+  };
+
   const handleToggleModelDispatch = (enabled: boolean) => {
     if (enabled && !hasModelDispatchRules(relayConfig)) {
       notify.info(t('accountsModelDispatchNeedsConfigToast'));
-      setRelayDialogDraft({
-        modelDispatchEnabled: true,
-        tab: 'accounts',
-        focusAccountId: null,
-      });
-      setShowRelayConfigModal(true);
+      openModelDispatchDialog(null);
       return Promise.resolve(false);
     }
     const strategyName = accountPoolStrategyLabel(relayConfig.strategy, t, language);
@@ -902,14 +906,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       setAccountForProxy(acc);
       setShowProxyModal(true);
     },
-    onConfigureModelDispatch: (acc) => {
-      setRelayDialogDraft({
-        modelDispatchEnabled: true,
-        tab: 'accounts',
-        focusAccountId: acc.id,
-      });
-      setShowRelayConfigModal(true);
-    },
+    onConfigureModelDispatch: (acc) => openModelDispatchDialog(acc.id),
     onWake: (accountId) => {
       setWakeAccountId(accountId);
       setShowWakeModal(true);
@@ -1007,6 +1004,9 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           selectedTag={selectedTag}
           onSelectTag={setSelectedTag}
           onManageTags={() => setShowManageTagsModal(true)}
+          onOpenModelDispatch={() => {
+            if (!relaySavePending.current) openModelDispatchDialog(null);
+          }}
           onOpenWakeDialog={() => {
             setWakeAccountId(null);
             setShowWakeModal(true);

@@ -16,6 +16,8 @@ import {
   LayoutGrid,
   Rows3,
   UserPlus,
+  GitBranch,
+  Gift,
 } from 'lucide-react';
 import {
   RefreshIcon,
@@ -36,6 +38,7 @@ import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuSectionLabel, Stu
 import { AccountTagSearchField } from './AccountTagSearchField';
 import { AccountsSortMenuContent } from './AccountsSortMenu';
 import { useTranslation } from '../../i18n';
+import { copyTextToClipboard } from '../../utils/clipboard';
 import {
   AccountsSortDirection,
   AccountsSortMode,
@@ -104,6 +107,7 @@ export interface AccountsTopBarProps {
   selectedTag: string | null;
   onSelectTag: (tag: string | null) => void;
   onManageTags: () => void;
+  onOpenModelDispatch?: () => void;
   onOpenWakeDialog: () => void;
   isWakeRunning: boolean;
   wakeFinishedCount: number;
@@ -119,6 +123,8 @@ export interface AccountsTopBarProps {
   poolRelayContent?: React.ReactNode;
   isDark: boolean;
 }
+
+const GOOGLE_PRO_BENEFITS_URL = 'https://me.developers.google.com/benefits';
 
 /**
  * 账号页顶栏（1:1 对齐 CMP `screens/AccountsTopBar.kt`）
@@ -151,6 +157,7 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
   selectedTag,
   onSelectTag,
   onManageTags,
+  onOpenModelDispatch,
   onOpenWakeDialog,
   isWakeRunning,
   wakeFinishedCount,
@@ -540,6 +547,17 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
 
                 <StudioMenuDivider />
 
+                {onOpenModelDispatch && (
+                  <StudioDropdownMenuItem
+                    text={t('accountsConfigureModelDispatch')}
+                    leadingIcon={<GitBranch size={16} />}
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      onOpenModelDispatch();
+                    }}
+                  />
+                )}
+
                 <StudioDropdownMenuItem
                   text={t('accountsTagManage') || '管理标签库'}
                   leadingIcon={<Tags size={16} />}
@@ -549,16 +567,31 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
                   }}
                 />
 
+                <StudioDropdownMenuItem
+                  text={t('accountsClaimProBenefitsMenu')}
+                  leadingIcon={<Gift size={16} />}
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    void copyTextToClipboard(
+                      GOOGLE_PRO_BENEFITS_URL,
+                      t('accountsClaimProBenefitsCopied'),
+                    );
+                  }}
+                />
+
                 {onCleanInvalidAccounts && (
-                  <StudioDropdownMenuItem
-                    text="清理失效与过期账号"
-                    isDestructive
-                    leadingIcon={<Trash2 size={16} />}
-                    onClick={() => {
-                      setMoreMenuOpen(false);
-                      onCleanInvalidAccounts();
-                    }}
-                  />
+                  <>
+                    <StudioMenuDivider />
+                    <StudioDropdownMenuItem
+                      text="清理失效与过期账号"
+                      isDestructive
+                      leadingIcon={<Trash2 size={16} />}
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        onCleanInvalidAccounts();
+                      }}
+                    />
+                  </>
                 )}
               </StudioDropdownMenu>
             </div>
