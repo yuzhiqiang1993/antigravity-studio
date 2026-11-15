@@ -58,6 +58,8 @@
     lastModelText: "",
     topCollapsed: readCollapsedPref(),
     optimizing: false,
+    optimizeGen: 0,
+    activeOptimizeReqId: "",
     optResetTimer: null,
     remountTimer: null,
     switchTimer: null,
@@ -215,10 +217,11 @@
     "  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.15s ease;",
     "}",
     ".agy-studio-hud-btn.is-hidden{ display: none; }",
-    ".agy-studio-hud-btn:hover:not(:disabled):not(.is-loading), .agy-studio-hud-btn:focus-visible:not(:disabled):not(.is-loading){ background: var(--hud-bg-hover); }",
-    ".agy-studio-hud-btn:hover:not(:disabled):not(.is-loading) .agy-studio-hud-spark, .agy-studio-hud-btn:focus-visible:not(:disabled):not(.is-loading) .agy-studio-hud-spark{ opacity: 0.96; }",
-    ".agy-studio-hud-btn:active:not(:disabled):not(.is-loading){ transform: scale(0.95); }",
-    ".agy-studio-hud-btn:disabled, .agy-studio-hud-btn.is-loading{ opacity: 0.72; cursor: wait; }",
+    ".agy-studio-hud-btn:hover:not(:disabled), .agy-studio-hud-btn:focus-visible:not(:disabled){ background: var(--hud-bg-hover); }",
+    ".agy-studio-hud-btn:hover:not(:disabled) .agy-studio-hud-spark, .agy-studio-hud-btn:focus-visible:not(:disabled) .agy-studio-hud-spark{ opacity: 0.96; }",
+    ".agy-studio-hud-btn:active:not(:disabled){ transform: scale(0.95); }",
+    ".agy-studio-hud-btn:disabled{ opacity: 0.72; cursor: wait; }",
+    ".agy-studio-hud-btn.is-loading{ opacity: 0.86; cursor: pointer; }",
     ".agy-studio-hud-btn.is-loading .agy-studio-hud-spark{ animation: agyStudioSpin 0.9s linear infinite; }",
     ".agy-studio-hud-btn.is-success{ color: var(--hud-ok); }",
     ".agy-studio-hud-btn.is-success .agy-studio-hud-spark{ color: var(--hud-ok); opacity: 1; }",
@@ -1014,7 +1017,11 @@
     return "";
   }
 
-  function callBridge(action, extraPayload, timeoutMs) {
+  function nextBridgeReqId() {
+    return "hud-" + (++state.reqSeq) + "-" + Date.now();
+  }
+
+  function callBridge(action, extraPayload, timeoutMs, customReqId) {
     return new Promise(function (resolve, reject) {
       if (state.unmounted) {
         reject(new Error("HUD 已卸载"));
@@ -1024,7 +1031,7 @@
         reject(new Error("Studio Bridge 未就绪"));
         return;
       }
-      var reqId = "hud-" + (++state.reqSeq) + "-" + Date.now();
+      var reqId = customReqId || nextBridgeReqId();
       var timer = setTimeout(function () {
         if (state.pending.has(reqId)) {
           state.pending.delete(reqId);
@@ -3313,13 +3320,508 @@
   function normalizeComparableInput(text) {
     return String(text || "")
       .replace(/[\u200B\uFEFF]/g, "")
+      .replace(/\u00A0/g, " ")
       .replace(/\r\n?/g, "\n")
+      .replace(/[ \t]+/g, " ")
       .replace(/\n{2,}/g, "\n")
       .trim();
   }
 
+  function stripListMarkersForCompare(text) {
+    return normalizeComparableInput(text)
+      .split("\n")
+      .map(function (line) {
+        return line.replace(/^\s*(?:\d+[.)]|[-*•])\s+/, "").trim();
+      })
+      .filter(Boolean)
+      .join("\n");
+  }
+
   function isInputTextMatched(inputEl, targetText) {
-    return normalizeComparableInput(readInputText(inputEl)) === normalizeComparableInput(targetText);
+    var actual = readInputText(inputEl);
+    if (normalizeComparableInput(actual) === normalizeComparableInput(targetText)) {
+      return true;
+    }
+    var actualStripped = stripListMarkersForCompare(actual);
+    var targetStripped = stripListMarkersForCompare(targetText);
+    return Boolean(targetStripped && actualStripped === targetStripped);
+  }
+
+  function isChipElement(node) {
+    if (!node || typeof node.getAttribute !== "function") {
+      return false;
+    }
+    if (node.getAttribute("data-lexical-decorator") === "true" ||
+        node.getAttribute("contenteditable") === "false" ||
+        node.getAttribute("data-skill") !== null ||
+        node.getAttribute("data-mention") !== null ||
+        node.getAttribute("data-lexical-mention") !== null) {
+      if (typeof node.querySelector === "function" && node.querySelector('[contenteditable="true"]')) {
+        return false;
+      }
+      var clean = String(node.textContent || "").replace(/[\u200B\uFEFF]/g, "").trim();
+      return clean !== "";
+    }
+    return false;
+  }
+
+  function findInlineChipNodes(inputEl) {
+    var chips = [];
+    if (!inputEl || !inputEl.children) {
+      return chips;
+    }
+    function walk(parent) {
+      var list = parent.childNodes && parent.childNodes.length ? parent.childNodes : parent.children;
+      if (!list) {
+        return;
+      }
+      for (var i = 0; i < list.length; i++) {
+        var child = list[i];
+        if (!child || (child.nodeType !== undefined && child.nodeType !== 1)) {
+          continue;
+        }
+        if (isChipElement(child)) {
+          chips.push(child);
+          continue;
+        }
+        walk(child);
+      }
+    }
+    walk(inputEl);
+    return chips;
+  }
+
+  var LEXICAL_STANDARD_TYPES = {
+    root: true,
+    paragraph: true,
+    heading: true,
+    quote: true,
+    list: true,
+    listitem: true,
+    code: true,
+    link: true,
+    autolink: true,
+    text: true,
+    linebreak: true,
+    tab: true
+  };
+
+  function cloneJSONValue(val) {
+    try {
+      return JSON.parse(JSON.stringify(val));
+    } catch (_) {
+      return val;
+    }
+  }
+
+  function isValidLexicalEditor(ed) {
+    if (!ed || typeof ed.getEditorState !== "function") {
+      return false;
+    }
+    var hasUpdatePipeline = typeof ed.update === "function" && ed._nodes && typeof ed._nodes.get === "function";
+    var hasSnapshotPipeline = typeof ed.parseEditorState === "function" && typeof ed.setEditorState === "function";
+    return Boolean(hasUpdatePipeline || hasSnapshotPipeline);
+  }
+
+  function findLexicalEditor(inputEl) {
+    if (!inputEl) {
+      return null;
+    }
+    if (isValidLexicalEditor(inputEl.__lexicalEditor)) {
+      return inputEl.__lexicalEditor;
+    }
+    try {
+      var keys = Object.keys(inputEl);
+      for (var i = 0; i < keys.length; i++) {
+        if (keys[i].indexOf("__reactFiber$") === 0 || keys[i].indexOf("__reactInternalInstance$") === 0) {
+          var fiber = inputEl[keys[i]];
+          var depth = 0;
+          while (fiber && depth < 24) {
+            var sources = [fiber.memoizedProps, fiber.pendingProps, fiber.stateNode];
+            for (var j = 0; j < sources.length; j++) {
+              var src = sources[j];
+              var ed = src && (src.editor || src.__lexicalEditor || (typeof src.getEditorState === "function" ? src : null));
+              if (isValidLexicalEditor(ed)) {
+                return ed;
+              }
+            }
+            fiber = fiber.return;
+            depth += 1;
+          }
+        }
+      }
+    } catch (_) {
+      // 忽略 React Fiber 访问异常
+    }
+    return null;
+  }
+
+  function getLexicalChildrenList(elem) {
+    var out = [];
+    if (!elem || typeof elem.getFirstChild !== "function") {
+      return out;
+    }
+    var cur = elem.getFirstChild();
+    while (cur) {
+      out.push(cur);
+      cur = typeof cur.getNextSibling === "function" ? cur.getNextSibling() : null;
+    }
+    return out;
+  }
+
+  function extractLexicalChipLabel(nodeJSON, fallbackLabel, liveTextContent) {
+    var nodeType = nodeJSON && nodeJSON.type ? String(nodeJSON.type) : "";
+    if (fallbackLabel) {
+      return fallbackLabel;
+    }
+    var keys = ["skillName", "skill", "name", "label", "displayName", "title", "value", "slug", "id", "text"];
+    var containers = [
+      nodeJSON,
+      nodeJSON && nodeJSON.data,
+      nodeJSON && nodeJSON.payload,
+      nodeJSON && Array.isArray(nodeJSON.children) ? nodeJSON.children[0] : null
+    ];
+    for (var c = 0; c < containers.length; c++) {
+      var obj = containers[c];
+      if (!obj || typeof obj !== "object") {
+        continue;
+      }
+      for (var i = 0; i < keys.length; i++) {
+        var v = obj[keys[i]];
+        if (typeof v === "string" && v.trim() !== "" && v.trim() !== nodeType) {
+          return v.replace(/[\u200B\uFEFF\]\r\n]/g, " ").replace(/\s+/g, " ").trim();
+        }
+      }
+    }
+    if (typeof liveTextContent === "string") {
+      var cleanLive = liveTextContent.replace(/[\u200B\uFEFF\]\r\n]/g, " ").replace(/\s+/g, " ").trim();
+      if (cleanLive && cleanLive !== nodeType && cleanLive !== "@contextScopeItemMention") {
+        return cleanLive;
+      }
+    }
+    return nodeType || "skill";
+  }
+
+  function appendLexicalChipToken(lineParts, chips, key, nodeJSON, domChips, liveTextContent) {
+    var idx = chips.length;
+    var fallback = domChips && domChips[idx]
+      ? String(domChips[idx].textContent || "").replace(/[\u200B\uFEFF\]\r\n]/g, " ").replace(/\s+/g, " ").trim()
+      : "";
+    var label = extractLexicalChipLabel(nodeJSON, fallback, liveTextContent);
+    var token = label ? ("[[CHIP_" + idx + ":" + label + "]]") : ("[[CHIP_" + idx + "]]");
+    var prev = lineParts.length > 0 ? lineParts[lineParts.length - 1] : "";
+    if (prev && !/[\s\n]$/.test(prev)) {
+      lineParts.push(" ");
+    }
+    lineParts.push(token);
+    chips.push({ index: idx, key: key || "", label: label, token: token, nodeJSON: cloneJSONValue(nodeJSON) });
+  }
+
+  function serializeLexicalWithChips(editor, domChips) {
+    try {
+      var editorState = editor.getEditorState();
+      if (!editorState) {
+        return null;
+      }
+      var stateJSON = typeof editorState.toJSON === "function" ? editorState.toJSON() : null;
+      var chips = [];
+      var textTemplate = null;
+      var paraTemplate = null;
+      var blockLines = [];
+
+      var liveRoot = editorState._nodeMap && typeof editorState._nodeMap.get === "function"
+        ? editorState._nodeMap.get("root")
+        : null;
+
+      if (liveRoot && typeof liveRoot.getFirstChild === "function" && typeof editorState.read === "function") {
+        editorState.read(function () {
+          function walkLiveInline(node, lineParts) {
+            if (!node || typeof node.getType !== "function") {
+              return;
+            }
+            var t = String(node.getType() || "");
+            if (t === "text") {
+              if (!textTemplate && typeof node.exportJSON === "function") {
+                textTemplate = cloneJSONValue(node.exportJSON());
+                textTemplate.text = "";
+              }
+              var cleanText = String(typeof node.getTextContent === "function" ? node.getTextContent() : "").replace(/[\u200B\uFEFF]/g, "");
+              if (cleanText && lineParts.length > 0 && /\[\[CHIP_\d+(?::[^\]\r\n]*)?\]\]$/.test(lineParts[lineParts.length - 1]) && !/^[\s\n,.!?;:，。！？；：、)]/.test(cleanText)) {
+                lineParts.push(" ");
+              }
+              lineParts.push(cleanText);
+              return;
+            }
+            if (t === "linebreak") {
+              lineParts.push("\n");
+              return;
+            }
+            if (t === "tab") {
+              lineParts.push("\t");
+              return;
+            }
+            if (!LEXICAL_STANDARD_TYPES[t]) {
+              var nJSON = typeof node.exportJSON === "function" ? node.exportJSON() : { type: t, version: 1 };
+              var nText = "";
+              try {
+                nText = typeof node.getTextContent === "function" ? node.getTextContent() : "";
+              } catch (_) {
+                nText = "";
+              }
+              var nKey = typeof node.getKey === "function" ? node.getKey() : "";
+              appendLexicalChipToken(lineParts, chips, nKey, nJSON, domChips, nText);
+              return;
+            }
+            var kids = getLexicalChildrenList(node);
+            for (var c = 0; c < kids.length; c++) {
+              walkLiveInline(kids[c], lineParts);
+            }
+          }
+
+          function walkLiveBlock(node) {
+            if (!node || typeof node.getType !== "function") {
+              return;
+            }
+            var t = String(node.getType() || "");
+            if (t === "paragraph" && !paraTemplate && typeof node.exportJSON === "function") {
+              paraTemplate = cloneJSONValue(node.exportJSON());
+              paraTemplate.children = [];
+            }
+            if (t === "list") {
+              var listKids = getLexicalChildrenList(node);
+              for (var l = 0; l < listKids.length; l++) {
+                walkLiveBlock(listKids[l]);
+              }
+              return;
+            }
+            if (t === "paragraph" || t === "heading" || t === "quote" || t === "listitem" || t === "code") {
+              var lp = [];
+              var kids = getLexicalChildrenList(node);
+              for (var k = 0; k < kids.length; k++) {
+                walkLiveInline(kids[k], lp);
+              }
+              blockLines.push(lp.join(""));
+              return;
+            }
+            var fallbackParts = [];
+            walkLiveInline(node, fallbackParts);
+            if (fallbackParts.length > 0) {
+              blockLines.push(fallbackParts.join(""));
+            }
+          }
+
+          var topNodes = getLexicalChildrenList(liveRoot);
+          for (var r = 0; r < topNodes.length; r++) {
+            walkLiveBlock(topNodes[r]);
+          }
+        });
+      } else if (stateJSON && stateJSON.root && Array.isArray(stateJSON.root.children)) {
+        function walkInline(node, lineParts) {
+          if (!node || typeof node !== "object") {
+            return;
+          }
+          var t = String(node.type || "");
+          if (t === "text") {
+            if (!textTemplate) {
+              textTemplate = cloneJSONValue(node);
+              textTemplate.text = "";
+            }
+            var cleanText = String(node.text || "").replace(/[\u200B\uFEFF]/g, "");
+            if (cleanText && lineParts.length > 0 && /\[\[CHIP_\d+(?::[^\]\r\n]*)?\]\]$/.test(lineParts[lineParts.length - 1]) && !/^[\s\n,.!?;:，。！？；：、)]/.test(cleanText)) {
+              lineParts.push(" ");
+            }
+            lineParts.push(cleanText);
+            return;
+          }
+          if (t === "linebreak") {
+            lineParts.push("\n");
+            return;
+          }
+          if (t === "tab") {
+            lineParts.push("\t");
+            return;
+          }
+          if (!LEXICAL_STANDARD_TYPES[t]) {
+            appendLexicalChipToken(lineParts, chips, "", node, domChips, "");
+            return;
+          }
+          if (Array.isArray(node.children)) {
+            for (var c = 0; c < node.children.length; c++) {
+              walkInline(node.children[c], lineParts);
+            }
+          }
+        }
+
+        function walkBlock(node) {
+          if (!node || typeof node !== "object") {
+            return;
+          }
+          var t = String(node.type || "");
+          if (t === "paragraph" && !paraTemplate) {
+            paraTemplate = cloneJSONValue(node);
+            paraTemplate.children = [];
+          }
+          if (t === "list" && Array.isArray(node.children)) {
+            for (var l = 0; l < node.children.length; l++) {
+              walkBlock(node.children[l]);
+            }
+            return;
+          }
+          if (LEXICAL_STANDARD_TYPES[t] && Array.isArray(node.children) && (t === "paragraph" || t === "heading" || t === "quote" || t === "listitem" || t === "code")) {
+            var lp = [];
+            for (var k = 0; k < node.children.length; k++) {
+              walkInline(node.children[k], lp);
+            }
+            blockLines.push(lp.join(""));
+            return;
+          }
+          var fallbackParts = [];
+          walkInline(node, fallbackParts);
+          if (fallbackParts.length > 0) {
+            blockLines.push(fallbackParts.join(""));
+          }
+        }
+
+        for (var r = 0; r < stateJSON.root.children.length; r++) {
+          walkBlock(stateJSON.root.children[r]);
+        }
+      } else {
+        return null;
+      }
+
+      var fullText = blockLines.join("\n")
+        .replace(/[ \t]+\n/g, "\n")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+
+      return {
+        text: fullText,
+        chips: chips,
+        lexicalSnapshot: {
+          stateJSON: stateJSON,
+          textTemplate: textTemplate || { detail: 0, format: 0, mode: "normal", style: "", type: "text", version: 1, text: "" },
+          paraTemplate: paraTemplate || { children: [], direction: "ltr", format: "", indent: 0, type: "paragraph", version: 1, textFormat: 0, textStyle: "" }
+        }
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function serializeInputWithChips(inputEl) {
+    var domChips = findInlineChipNodes(inputEl);
+    var lexicalEditor = findLexicalEditor(inputEl);
+    if (lexicalEditor) {
+      var lexResult = serializeLexicalWithChips(lexicalEditor, domChips);
+      if (lexResult) {
+        return lexResult;
+      }
+    }
+    if (!inputEl || domChips.length === 0) {
+      return { text: readInputText(inputEl), chips: [] };
+    }
+    var chipIndexMap = new Map();
+    var records = [];
+    for (var i = 0; i < domChips.length; i++) {
+      var label = String(domChips[i].textContent || "")
+        .replace(/[\u200B\uFEFF\]\r\n]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      var token = label ? ("[[CHIP_" + i + ":" + label + "]]") : ("[[CHIP_" + i + "]]");
+      chipIndexMap.set(domChips[i], { index: i, label: label, token: token });
+      records.push({ index: i, label: label, token: token });
+    }
+
+    var parts = [];
+    var BLOCK_TAGS = { P: true, DIV: true, LI: true, BLOCKQUOTE: true, H1: true, H2: true, H3: true, H4: true, H5: true, H6: true };
+    function walkSerialize(node) {
+      if (!node) {
+        return;
+      }
+      if (node.nodeType === 3) {
+        parts.push(String(node.nodeValue || "").replace(/[\u200B\uFEFF]/g, ""));
+        return;
+      }
+      if (chipIndexMap.has(node)) {
+        var rec = chipIndexMap.get(node);
+        var prev = parts.length > 0 ? parts[parts.length - 1] : "";
+        if (prev && !/[\s\n]$/.test(prev)) {
+          parts.push(" ");
+        }
+        parts.push(rec.token);
+        parts.push(" ");
+        return;
+      }
+      var tag = String(node.tagName || "").toUpperCase();
+      if (tag === "BR") {
+        parts.push("\n");
+        return;
+      }
+      var isBlock = node !== inputEl && Boolean(BLOCK_TAGS[tag]);
+      if (isBlock && parts.length > 0 && !/\n$/.test(parts[parts.length - 1])) {
+        parts.push("\n");
+      }
+      var list = node.childNodes && node.childNodes.length ? node.childNodes : node.children;
+      if (list && list.length > 0) {
+        for (var j = 0; j < list.length; j++) {
+          walkSerialize(list[j]);
+        }
+      } else if (typeof node.textContent === "string" && (!node.children || node.children.length === 0)) {
+        parts.push(node.textContent.replace(/[\u200B\uFEFF]/g, ""));
+      }
+      if (isBlock && parts.length > 0 && !/\n$/.test(parts[parts.length - 1])) {
+        parts.push("\n");
+      }
+    }
+    walkSerialize(inputEl);
+    var serializedText = parts.join("")
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    return { text: serializedText, chips: records };
+  }
+
+  function normalizeReturnedChipTokens(optimizedText, chips) {
+    var out = String(optimizedText || "")
+      .replace(/`(\[\[CHIP_\d+(?::[^\]`\r\n]*)?\]\])`/g, "$1")
+      .trim();
+    if (!chips || chips.length === 0) {
+      return out;
+    }
+    for (var i = 0; i < chips.length; i++) {
+      var re = new RegExp("\\[\\[CHIP_" + i + "(?::[^\\]\\r\\n]*)?\\]\\]");
+      if (!re.test(out)) {
+        // 若模型意外删掉了原占位符（单 chip 场景下尤为常见），清理末尾可能出现的纯文本残留并补回占位符
+        if (chips[i].label) {
+          var escaped = chips[i].label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          out = out.replace(new RegExp("(?:\\s*(?:skill\\s*[:：]\\s*)?`?" + escaped + "`?\\s*)$", "i"), "").trim();
+        }
+        out = out ? (out + "\n" + chips[i].token) : chips[i].token;
+      }
+    }
+    return out;
+  }
+
+  function extractSegmentsByChips(optimizedText, chips) {
+    var text = normalizeReturnedChipTokens(optimizedText, chips);
+    var cursor = 0;
+    var segments = [];
+    for (var i = 0; i < chips.length; i++) {
+      var re = new RegExp("\\[\\[CHIP_" + i + "(?::[^\\]\\r\\n]*)?\\]\\]");
+      var slice = text.slice(cursor);
+      var m = re.exec(slice);
+      if (!m) {
+        return null;
+      }
+      segments.push(slice.slice(0, m.index));
+      cursor += m.index + m[0].length;
+    }
+    segments.push(text.slice(cursor));
+    if (segments.length > 0) {
+      segments[0] = segments[0].replace(/^\s+/, "");
+      segments[segments.length - 1] = segments[segments.length - 1].replace(/\s+$/, "");
+    }
+    return segments;
   }
 
   function focusInputSafely(inputEl) {
@@ -3333,6 +3835,35 @@
     }
   }
 
+  function collectEditableTextNodes(inputEl) {
+    var nodes = [];
+    if (!inputEl || typeof document.createTreeWalker !== "function" || typeof NodeFilter === "undefined") {
+      return nodes;
+    }
+    try {
+      var walker = document.createTreeWalker(inputEl, NodeFilter.SHOW_TEXT, null);
+      var cur = walker.nextNode();
+      while (cur) {
+        var insideChip = false;
+        var p = cur.parentNode;
+        while (p && p !== inputEl) {
+          if (isChipElement(p)) {
+            insideChip = true;
+            break;
+          }
+          p = p.parentNode;
+        }
+        if (!insideChip) {
+          nodes.push(cur);
+        }
+        cur = walker.nextNode();
+      }
+    } catch (_) {
+      // 忽略 TreeWalker 异常
+    }
+    return nodes;
+  }
+
   function placeCaretAtEnd(inputEl) {
     try {
       var selAfter = typeof window.getSelection === "function" ? window.getSelection() : null;
@@ -3340,16 +3871,14 @@
         return;
       }
       var endRange = document.createRange();
-      var lastText = null;
-      if (typeof document.createTreeWalker === "function" && typeof NodeFilter !== "undefined") {
-        var walker = document.createTreeWalker(inputEl, NodeFilter.SHOW_TEXT, null);
-        var cur = walker.nextNode();
-        while (cur) {
-          lastText = cur;
-          cur = walker.nextNode();
-        }
-      }
-      if (lastText) {
+      var textNodes = collectEditableTextNodes(inputEl);
+      var lastText = textNodes.length > 0 ? textNodes[textNodes.length - 1] : null;
+      var chips = findInlineChipNodes(inputEl);
+      var lastChip = chips.length > 0 ? chips[chips.length - 1] : null;
+      if (lastChip && (!lastText || (typeof lastChip.compareDocumentPosition === "function" && (lastChip.compareDocumentPosition(lastText) & 2)))) {
+        endRange.setStartAfter(lastChip);
+        endRange.collapse(true);
+      } else if (lastText) {
         endRange.setStart(lastText, lastText.nodeValue ? lastText.nodeValue.length : 0);
         endRange.collapse(true);
       } else {
@@ -3387,6 +3916,16 @@
     }
   }
 
+  function dispatchSelectionChangeSync() {
+    try {
+      if (typeof Event === "function" && typeof document.dispatchEvent === "function") {
+        document.dispatchEvent(new Event("selectionchange"));
+      }
+    } catch (_) {
+      // 忽略 selectionchange 派发异常
+    }
+  }
+
   function selectAllInEditable(inputEl) {
     if (!inputEl) {
       return false;
@@ -3396,24 +3935,13 @@
     if (selection && typeof document.createRange === "function") {
       var range = document.createRange();
       range.selectNodeContents(inputEl);
-      // 将选区端点收敛到真实文本节点起止位置，确保 Lexical / ProseMirror 正确映射全选范围
-      if (typeof document.createTreeWalker === "function" && typeof NodeFilter !== "undefined") {
-        try {
-          var walker = document.createTreeWalker(inputEl, NodeFilter.SHOW_TEXT, null);
-          var firstText = walker.nextNode();
-          var lastText = firstText;
-          var curNode = firstText;
-          while (curNode) {
-            lastText = curNode;
-            curNode = walker.nextNode();
-          }
-          if (firstText && lastText) {
-            range.setStart(firstText, 0);
-            range.setEnd(lastText, lastText.nodeValue ? lastText.nodeValue.length : 0);
-          }
-        } catch (_) {
-          // 回退保留 selectNodeContents
-        }
+      var textNodes = collectEditableTextNodes(inputEl);
+      var chips = findInlineChipNodes(inputEl);
+      if (chips.length === 0 && textNodes.length > 0) {
+        var firstText = textNodes[0];
+        var lastText = textNodes[textNodes.length - 1];
+        range.setStart(firstText, 0);
+        range.setEnd(lastText, lastText.nodeValue ? lastText.nodeValue.length : 0);
       }
       selection.removeAllRanges();
       selection.addRange(range);
@@ -3424,7 +3952,6 @@
     if (focusedInside && typeof document.execCommand === "function") {
       try {
         document.execCommand("selectAll", false, null);
-        // 防止宿主异常焦点状态下 selectAll 越界选中整页内容
         if (selection && selection.rangeCount > 0 && typeof inputEl.contains === "function") {
           var anchor = selection.anchorNode;
           var focus = selection.focusNode;
@@ -3440,13 +3967,7 @@
       }
     }
 
-    try {
-      if (typeof Event === "function" && typeof document.dispatchEvent === "function") {
-        document.dispatchEvent(new Event("selectionchange"));
-      }
-    } catch (_) {
-      // 忽略 selectionchange 派发异常
-    }
+    dispatchSelectionChangeSync();
     return true;
   }
 
@@ -3471,47 +3992,239 @@
     }
   }
 
-  function tryReplaceEditableSelection(inputEl, text) {
-    if (typeof document.execCommand === "function") {
-      try {
-        if (document.execCommand("insertText", false, text) && isInputTextMatched(inputEl, text)) {
-          return true;
-        }
-      } catch (_) {
-        // 忽略首次 insertText 异常
+  function insertLinesViaExecCommand(text) {
+    if (typeof document.execCommand !== "function") {
+      return false;
+    }
+    var normalized = String(text || "").replace(/\r\n?/g, "\n");
+    if (normalized === "") {
+      return Boolean(document.execCommand("delete", false, null));
+    }
+    var lines = normalized.split("\n");
+    var ok = true;
+    if (lines[0] !== "") {
+      ok = Boolean(document.execCommand("insertText", false, lines[0]));
+    } else if (lines.length > 1) {
+      document.execCommand("delete", false, null);
+    }
+    for (var i = 1; i < lines.length; i++) {
+      var broke = document.execCommand("insertLineBreak", false, null);
+      if (!broke) {
+        document.execCommand("insertParagraph", false, null);
       }
-
-      // 部分富文本在跨段选区下需先显式 delete 再 insertText
-      try {
-        selectAllInEditable(inputEl);
-        document.execCommand("delete", false, null);
-        if (document.execCommand("insertText", false, text) && isInputTextMatched(inputEl, text)) {
-          return true;
+      if (lines[i] !== "") {
+        if (!document.execCommand("insertText", false, lines[i])) {
+          ok = false;
         }
-      } catch (_) {
-        // 忽略 delete + insertText 异常
+      }
+    }
+    return ok;
+  }
+
+  function tryPasteFallbackOnce(inputEl, text) {
+    if (typeof ClipboardEvent !== "function" || typeof DataTransfer !== "function") {
+      return false;
+    }
+    try {
+      var dt = new DataTransfer();
+      dt.setData("text/plain", text);
+      // 先仅向目标编辑器派发非冒泡 paste，避免同时命中外层 React/宿主的第二个 paste 监听器造成重复粘贴
+      var localEvt = new ClipboardEvent("paste", {
+        bubbles: false,
+        cancelable: true,
+        clipboardData: dt
+      });
+      inputEl.dispatchEvent(localEvt);
+      if (localEvt.defaultPrevented) {
+        return true;
+      }
+      var dtBubble = new DataTransfer();
+      dtBubble.setData("text/plain", text);
+      var bubbleEvt = new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: dtBubble
+      });
+      inputEl.dispatchEvent(bubbleEvt);
+      return Boolean(bubbleEvt.defaultPrevented);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function buildRangeBetweenChips(inputEl, prevChip, nextChip) {
+    if (typeof document.createRange !== "function") {
+      return null;
+    }
+    var range = document.createRange();
+    var textNodes = collectEditableTextNodes(inputEl);
+    if (prevChip) {
+      var firstAfter = null;
+      for (var k = 0; k < textNodes.length; k++) {
+        var afterPrev = typeof prevChip.compareDocumentPosition === "function" && (prevChip.compareDocumentPosition(textNodes[k]) & 4);
+        var beforeNext = !nextChip || (typeof textNodes[k].compareDocumentPosition === "function" && (textNodes[k].compareDocumentPosition(nextChip) & 4));
+        if (afterPrev && beforeNext) {
+          firstAfter = textNodes[k];
+          break;
+        }
+      }
+      if (firstAfter) {
+        range.setStart(firstAfter, 0);
+      } else {
+        range.setStartAfter(prevChip);
+      }
+    } else {
+      var firstBefore = null;
+      for (var i = 0; i < textNodes.length; i++) {
+        if (!nextChip || (typeof textNodes[i].compareDocumentPosition === "function" && (textNodes[i].compareDocumentPosition(nextChip) & 4))) {
+          firstBefore = textNodes[i];
+          break;
+        }
+      }
+      if (firstBefore) {
+        range.setStart(firstBefore, 0);
+      } else if (inputEl.firstChild && inputEl.firstChild !== nextChip && !isChipElement(inputEl.firstChild)) {
+        range.setStart(inputEl.firstChild, 0);
+      } else {
+        range.setStart(inputEl, 0);
       }
     }
 
-    // 兜底触发纯文本 paste 事件，兼容监听 PASTE_COMMAND 的编辑器
-    if (typeof ClipboardEvent === "function" && typeof DataTransfer === "function") {
-      try {
-        selectAllInEditable(inputEl);
-        var dt = new DataTransfer();
-        dt.setData("text/plain", text);
-        inputEl.dispatchEvent(new ClipboardEvent("paste", {
-          bubbles: true,
-          cancelable: true,
-          clipboardData: dt
-        }));
-        if (isInputTextMatched(inputEl, text)) {
-          return true;
+    if (nextChip) {
+      var lastBefore = null;
+      for (var m = textNodes.length - 1; m >= 0; m--) {
+        var afterP = !prevChip || (typeof prevChip.compareDocumentPosition === "function" && (prevChip.compareDocumentPosition(textNodes[m]) & 4));
+        var beforeN = typeof textNodes[m].compareDocumentPosition === "function" && (textNodes[m].compareDocumentPosition(nextChip) & 4);
+        if (afterP && beforeN) {
+          lastBefore = textNodes[m];
+          break;
         }
-      } catch (_) {
-        // 忽略合成 paste 异常
+      }
+      if (lastBefore) {
+        range.setEnd(lastBefore, lastBefore.nodeValue ? lastBefore.nodeValue.length : 0);
+      } else {
+        range.setEndBefore(nextChip);
+      }
+    } else {
+      var lastAfter = null;
+      for (var j = textNodes.length - 1; j >= 0; j--) {
+        if (!prevChip || (typeof prevChip.compareDocumentPosition === "function" && (prevChip.compareDocumentPosition(textNodes[j]) & 4))) {
+          lastAfter = textNodes[j];
+          break;
+        }
+      }
+      if (lastAfter) {
+        range.setEnd(lastAfter, lastAfter.nodeValue ? lastAfter.nodeValue.length : 0);
+      } else if (prevChip) {
+        range.setEndAfter(prevChip);
+      } else {
+        range.setEnd(inputEl, inputEl.childNodes ? inputEl.childNodes.length : 0);
       }
     }
-    return false;
+    return range;
+  }
+
+  function replaceCurrentSelectionAtomically(inputEl, text) {
+    if (String(text || "").indexOf("\n") !== -1 && tryPasteFallbackOnce(inputEl, text)) {
+      return "paste";
+    }
+    if (insertLinesViaExecCommand(text)) {
+      return "exec";
+    }
+    if (tryPasteFallbackOnce(inputEl, text)) {
+      return "paste";
+    }
+    return "none";
+  }
+
+  function writeBackAroundChips(inputEl, optimizedText, expectedChips) {
+    var normalizedTarget = normalizeReturnedChipTokens(optimizedText, expectedChips);
+    var segments = extractSegmentsByChips(normalizedTarget, expectedChips);
+    if (!segments) {
+      return Promise.resolve(false);
+    }
+    var idx = 0;
+    function step() {
+      if (state.unmounted || !inputEl.isConnected) {
+        return Promise.resolve(false);
+      }
+      if (idx >= segments.length) {
+        placeCaretAtEnd(inputEl);
+        var finalChips = findInlineChipNodes(inputEl);
+        if (finalChips.length !== expectedChips.length) {
+          return Promise.resolve(false);
+        }
+        var finalSerialized = serializeInputWithChips(inputEl);
+        return Promise.resolve(
+          normalizeComparableInput(finalSerialized.text) === normalizeComparableInput(normalizedTarget) ||
+          stripListMarkersForCompare(finalSerialized.text) === stripListMarkersForCompare(normalizedTarget)
+        );
+      }
+      var liveChips = findInlineChipNodes(inputEl);
+      if (liveChips.length !== expectedChips.length) {
+        return Promise.resolve(false);
+      }
+      var prevChip = idx > 0 ? liveChips[idx - 1] : null;
+      var nextChip = idx < liveChips.length ? liveChips[idx] : null;
+      var range = buildRangeBetweenChips(inputEl, prevChip, nextChip);
+      var segText = segments[idx];
+      idx += 1;
+
+      if (!range) {
+        return Promise.resolve(false);
+      }
+      var curSeg = String(range.toString() || "");
+      if (range.collapsed && segText === "") {
+        return step();
+      }
+      if (curSeg === segText) {
+        return step();
+      }
+
+      focusInputSafely(inputEl);
+      var selection = typeof window.getSelection === "function" ? window.getSelection() : null;
+      if (!selection) {
+        return Promise.resolve(false);
+      }
+      selection.removeAllRanges();
+      selection.addRange(range);
+      dispatchSelectionChangeSync();
+
+      return new Promise(function (resolve) {
+        setTimeout(function () {
+          if (state.unmounted || !inputEl.isConnected) {
+            resolve(false);
+            return;
+          }
+          // 确认选区文本与目标片段一致，防止选区意外落到或跨过 skill 胶囊导致吞掉芯片
+          var liveSelText = "";
+          try {
+            var liveSel = window.getSelection();
+            liveSelText = liveSel ? String(liveSel.toString() || "") : "";
+          } catch (_) {
+            liveSelText = "";
+          }
+          if (!range.collapsed && curSeg && normalizeComparableInput(liveSelText) !== normalizeComparableInput(curSeg)) {
+            resolve(false);
+            return;
+          }
+          if (segText === "") {
+            document.execCommand("delete", false, null);
+          } else {
+            replaceCurrentSelectionAtomically(inputEl, segText);
+          }
+          setTimeout(function () {
+            resolve(true);
+          }, 20);
+        }, 16);
+      }).then(function (ok) {
+        if (!ok) {
+          return false;
+        }
+        return step();
+      });
+    }
+    return step();
   }
 
   function copyTextToClipboard(text) {
@@ -3525,7 +4238,299 @@
     return Promise.resolve(false);
   }
 
-  function writeBackInputText(inputEl, text) {
+  function buildLexicalParagraphNodes(optimizedText, chips, lexicalSnapshot) {
+    var normalizedTarget = normalizeReturnedChipTokens(optimizedText, chips);
+    var lines = normalizedTarget.replace(/\r\n?/g, "\n").split("\n");
+    var paraTemplate = (lexicalSnapshot && lexicalSnapshot.paraTemplate) || {
+      children: [],
+      direction: "ltr",
+      format: "",
+      indent: 0,
+      type: "paragraph",
+      version: 1,
+      textFormat: 0,
+      textStyle: ""
+    };
+    var textTemplate = (lexicalSnapshot && lexicalSnapshot.textTemplate) || {
+      detail: 0,
+      format: 0,
+      mode: "normal",
+      style: "",
+      type: "text",
+      version: 1,
+      text: ""
+    };
+
+    var paragraphs = [];
+    var specs = [];
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      var children = [];
+      var lineSpecs = [];
+      var re = /\[\[CHIP_(\d+)(?::[^\]\r\n]*)?\]\]/g;
+      var lastIndex = 0;
+      var match;
+      while ((match = re.exec(line)) !== null) {
+        if (match.index > lastIndex) {
+          var segNode = cloneJSONValue(textTemplate);
+          segNode.text = line.slice(lastIndex, match.index);
+          children.push(segNode);
+          lineSpecs.push({ kind: "text", nodeJSON: segNode });
+        }
+        var chipIdx = parseInt(match[1], 10);
+        if (chips && chips[chipIdx] && chips[chipIdx].nodeJSON) {
+          var clonedChip = cloneJSONValue(chips[chipIdx].nodeJSON);
+          children.push(clonedChip);
+          lineSpecs.push({ kind: "chip", chipIdx: chipIdx, nodeJSON: clonedChip });
+        }
+        lastIndex = match.index + match[0].length;
+      }
+      if (lastIndex < line.length) {
+        var tailNode = cloneJSONValue(textTemplate);
+        tailNode.text = line.slice(lastIndex);
+        children.push(tailNode);
+        lineSpecs.push({ kind: "text", nodeJSON: tailNode });
+      }
+      var pNode = cloneJSONValue(paraTemplate);
+      pNode.children = children;
+      paragraphs.push(pNode);
+      specs.push({ paraJSON: pNode, children: lineSpecs });
+    }
+    return { normalizedTarget: normalizedTarget, paragraphs: paragraphs, specs: specs, paraTemplate: paraTemplate };
+  }
+
+  function verifyLexicalEditorContent(lexicalEditor, inputEl, normalizedTarget, expectedChips) {
+    var check = serializeLexicalWithChips(lexicalEditor, findInlineChipNodes(inputEl));
+    if (!check) {
+      return false;
+    }
+    var expectedChipCount = expectedChips ? expectedChips.length : 0;
+    if (check.chips.length !== expectedChipCount) {
+      return false;
+    }
+    return normalizeComparableInput(check.text) === normalizeComparableInput(normalizedTarget) ||
+      stripListMarkersForCompare(check.text) === stripListMarkersForCompare(normalizedTarget);
+  }
+
+  function tryPasteLexicalNodesOnce(inputEl, lexicalEditor, paragraphNodes, plainText) {
+    var ns = lexicalEditor && lexicalEditor._config && lexicalEditor._config.namespace;
+    if (!ns || typeof ClipboardEvent !== "function" || typeof DataTransfer !== "function") {
+      return false;
+    }
+    try {
+      var payload = JSON.stringify({ namespace: ns, nodes: paragraphNodes });
+      var dt = new DataTransfer();
+      dt.setData("application/x-lexical-editor", payload);
+      dt.setData("text/plain", plainText);
+      var localEvt = new ClipboardEvent("paste", {
+        bubbles: false,
+        cancelable: true,
+        clipboardData: dt
+      });
+      inputEl.dispatchEvent(localEvt);
+      if (localEvt.defaultPrevented) {
+        return true;
+      }
+      var dtBubble = new DataTransfer();
+      dtBubble.setData("application/x-lexical-editor", payload);
+      dtBubble.setData("text/plain", plainText);
+      var bubbleEvt = new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: dtBubble
+      });
+      inputEl.dispatchEvent(bubbleEvt);
+      return Boolean(bubbleEvt.defaultPrevented);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function applyLexicalUpdateTree(inputEl, lexicalEditor, built, chips) {
+    if (typeof lexicalEditor.update !== "function" || !lexicalEditor._nodes || typeof lexicalEditor._nodes.get !== "function") {
+      return false;
+    }
+    var paraEntry = lexicalEditor._nodes.get("paragraph");
+    var textEntry = lexicalEditor._nodes.get("text");
+    var ParagraphKlass = paraEntry && paraEntry.klass;
+    var TextKlass = textEntry && textEntry.klass;
+    if (!ParagraphKlass || typeof ParagraphKlass.importJSON !== "function" ||
+        !TextKlass || typeof TextKlass.importJSON !== "function") {
+      return false;
+    }
+
+    var applied = false;
+    try {
+      lexicalEditor.update(function () {
+        var activeState = lexicalEditor._pendingEditorState || lexicalEditor.getEditorState();
+        var root = activeState && activeState._nodeMap && typeof activeState._nodeMap.get === "function"
+          ? activeState._nodeMap.get("root")
+          : null;
+        if (!root || typeof root.append !== "function") {
+          return;
+        }
+
+        var oldTopNodes = getLexicalChildrenList(root);
+        var fallbackChipList = [];
+        function collectOldChips(node) {
+          if (!node || typeof node.getType !== "function") {
+            return;
+          }
+          var t = String(node.getType() || "");
+          if (!LEXICAL_STANDARD_TYPES[t]) {
+            fallbackChipList.push(node);
+            return;
+          }
+          var kids = getLexicalChildrenList(node);
+          for (var k = 0; k < kids.length; k++) {
+            collectOldChips(kids[k]);
+          }
+        }
+        for (var o = 0; o < oldTopNodes.length; o++) {
+          collectOldChips(oldTopNodes[o]);
+        }
+
+        var liveChipsByIdx = {};
+        if (chips) {
+          for (var c = 0; c < chips.length; c++) {
+            var foundNode = null;
+            if (chips[c].key && activeState._nodeMap.has(chips[c].key)) {
+              foundNode = activeState._nodeMap.get(chips[c].key);
+            } else if (fallbackChipList[c]) {
+              foundNode = fallbackChipList[c];
+            }
+            if (foundNode) {
+              liveChipsByIdx[c] = foundNode;
+            }
+          }
+        }
+
+        var builtParaInstances = [];
+        for (var i = 0; i < built.specs.length; i++) {
+          var spec = built.specs[i];
+          var pShell = cloneJSONValue(spec.paraJSON);
+          pShell.children = [];
+          var pNode = ParagraphKlass.importJSON(pShell);
+          var childNodes = [];
+          for (var j = 0; j < spec.children.length; j++) {
+            var ch = spec.children[j];
+            if (ch.kind === "text") {
+              childNodes.push(TextKlass.importJSON(cloneJSONValue(ch.nodeJSON)));
+            } else if (ch.kind === "chip") {
+              if (liveChipsByIdx[ch.chipIdx]) {
+                // 直接将原活体 Skill / Mention 节点迁移至新段落，完整保留内部 schema 与 React 装饰组件
+                childNodes.push(liveChipsByIdx[ch.chipIdx]);
+              } else {
+                var chipEntry = lexicalEditor._nodes.get(ch.nodeJSON.type);
+                if (chipEntry && chipEntry.klass && typeof chipEntry.klass.importJSON === "function") {
+                  childNodes.push(chipEntry.klass.importJSON(cloneJSONValue(ch.nodeJSON)));
+                }
+              }
+            }
+          }
+          if (childNodes.length > 0 && typeof pNode.append === "function") {
+            pNode.append.apply(pNode, childNodes);
+          }
+          builtParaInstances.push(pNode);
+        }
+
+        for (var oldIdx = 0; oldIdx < oldTopNodes.length; oldIdx++) {
+          if (typeof oldTopNodes[oldIdx].remove === "function") {
+            oldTopNodes[oldIdx].remove();
+          }
+        }
+        if (builtParaInstances.length > 0) {
+          root.append.apply(root, builtParaInstances);
+        }
+        if (typeof root.selectEnd === "function") {
+          root.selectEnd();
+        }
+        applied = true;
+      }, { discrete: true });
+    } catch (_) {
+      applied = false;
+    }
+    if (!applied) {
+      return false;
+    }
+    if (typeof lexicalEditor.focus === "function") {
+      try {
+        lexicalEditor.focus();
+      } catch (_) {
+        focusInputSafely(inputEl);
+      }
+    }
+    return verifyLexicalEditorContent(lexicalEditor, inputEl, built.normalizedTarget, chips);
+  }
+
+  function writeBackWithLexical(inputEl, lexicalEditor, text, chips, lexicalSnapshot) {
+    var built = buildLexicalParagraphNodes(text, chips, lexicalSnapshot);
+
+    // 优先使用原生 Lexical update() 原子重建段落并迁移活体 Skill/Mention 节点（兼容无 parseEditorState 的宿主精简包并保留 Undo）
+    if (applyLexicalUpdateTree(inputEl, lexicalEditor, built, chips)) {
+      return true;
+    }
+
+    var applySetEditorState = function () {
+      if (typeof lexicalEditor.parseEditorState !== "function" || typeof lexicalEditor.setEditorState !== "function") {
+        return false;
+      }
+      try {
+        var nextStateJSON = cloneJSONValue(lexicalSnapshot.stateJSON);
+        nextStateJSON.root.children = built.paragraphs;
+        var parsedState = lexicalEditor.parseEditorState(nextStateJSON);
+        lexicalEditor.setEditorState(parsedState);
+        if (typeof lexicalEditor.focus === "function") {
+          try {
+            lexicalEditor.focus();
+          } catch (_) {
+            focusInputSafely(inputEl);
+          }
+        } else {
+          focusInputSafely(inputEl);
+        }
+        placeCaretAtEnd(inputEl);
+        return verifyLexicalEditorContent(lexicalEditor, inputEl, built.normalizedTarget, chips);
+      } catch (_) {
+        return false;
+      }
+    };
+
+    if (typeof window.getSelection === "function" && typeof document.createRange === "function" &&
+        typeof ClipboardEvent === "function" && typeof DataTransfer === "function" &&
+        lexicalEditor._config && lexicalEditor._config.namespace) {
+      selectAllInEditable(inputEl);
+      return new Promise(function (resolve) {
+        setTimeout(function () {
+          if (state.unmounted || !inputEl.isConnected) {
+            resolve(false);
+            return;
+          }
+          var plain = formatChipsForClipboard(built.normalizedTarget, chips);
+          if (tryPasteLexicalNodesOnce(inputEl, lexicalEditor, built.paragraphs, plain)) {
+            setTimeout(function () {
+              if (state.unmounted || !inputEl.isConnected) {
+                resolve(false);
+                return;
+              }
+              if (verifyLexicalEditorContent(lexicalEditor, inputEl, built.normalizedTarget, chips)) {
+                placeCaretAtEnd(inputEl);
+                resolve(true);
+                return;
+              }
+              resolve(applySetEditorState());
+            }, 24);
+            return;
+          }
+          resolve(applySetEditorState());
+        }, 16);
+      });
+    }
+
+    return applySetEditorState();
+  }
+
+  function writeBackInputText(inputEl, text, chips, lexicalSnapshot) {
     if (!inputEl) {
       return false;
     }
@@ -3553,30 +4558,83 @@
       return isInputTextMatched(inputEl, text);
     }
 
-    // 真实浏览器下先全选并让渡一帧给 Lexical / ProseMirror 同步 selectionchange，再通过编辑器通道全量替换
-    if (typeof document.execCommand === "function" && typeof window.getSelection === "function") {
+    var lexicalEditor = findLexicalEditor(inputEl);
+    if (lexicalEditor && lexicalSnapshot && lexicalSnapshot.stateJSON) {
+      return writeBackWithLexical(inputEl, lexicalEditor, text, chips, lexicalSnapshot);
+    }
+
+    var hasNativeEditing = typeof document.execCommand === "function" && typeof window.getSelection === "function";
+    if (hasNativeEditing && chips && chips.length > 0 && typeof document.createRange === "function") {
+      return writeBackAroundChips(inputEl, text, chips);
+    }
+
+    // 真实浏览器下：先全选并等待选区同步，多行内容优先原子 paste（单次事务无换行丢失/列表错乱），严格校验全文完整性
+    if (hasNativeEditing) {
+      var beforeComparable = normalizeComparableInput(readInputText(inputEl));
       selectAllInEditable(inputEl);
-      return new Promise(function (resolve) {
-        setTimeout(function () {
-          if (state.unmounted || !inputEl.isConnected) {
-            resolve(false);
-            return;
-          }
-          if (!isFullEditableSelection(inputEl)) {
-            selectAllInEditable(inputEl);
-          }
-          if (tryReplaceEditableSelection(inputEl, text)) {
-            placeCaretAtEnd(inputEl);
-            resolve(true);
-            return;
-          }
-          // 仅在全部编辑器指令未生效时回退原生 DOM 写入，避免破坏受控状态与撤销栈
-          inputEl.textContent = text;
-          placeCaretAtEnd(inputEl);
-          dispatchSyntheticInput(inputEl, text, false);
-          resolve(isInputTextMatched(inputEl, text));
-        }, 16);
-      });
+      var settleAndReplace = function (retriedSelection) {
+        return new Promise(function (resolve) {
+          setTimeout(function () {
+            if (state.unmounted || !inputEl.isConnected) {
+              resolve(false);
+              return;
+            }
+            if (!isFullEditableSelection(inputEl) && !retriedSelection) {
+              selectAllInEditable(inputEl);
+              settleAndReplace(true).then(resolve);
+              return;
+            }
+            var mode = "none";
+            try {
+              mode = replaceCurrentSelectionAtomically(inputEl, text);
+            } catch (_) {
+              mode = "none";
+            }
+            setTimeout(function () {
+              if (state.unmounted || !inputEl.isConnected) {
+                resolve(false);
+                return;
+              }
+              if (isInputTextMatched(inputEl, text)) {
+                placeCaretAtEnd(inputEl);
+                resolve(true);
+                return;
+              }
+              var afterFirst = normalizeComparableInput(readInputText(inputEl));
+              // 仅在尚未触发过任何变更时才尝试备用通道，绝不叠加造成文本重复
+              if (afterFirst === beforeComparable) {
+                var backupWorked = mode === "paste" ? insertLinesViaExecCommand(text) : tryPasteFallbackOnce(inputEl, text);
+                if (backupWorked) {
+                  setTimeout(function () {
+                    if (state.unmounted || !inputEl.isConnected) {
+                      resolve(false);
+                      return;
+                    }
+                    if (isInputTextMatched(inputEl, text)) {
+                      placeCaretAtEnd(inputEl);
+                      resolve(true);
+                      return;
+                    }
+                    resolve(false);
+                  }, 24);
+                  return;
+                }
+              }
+              // 仅在纯文本简单节点下允许回退直接赋 textContent
+              if (afterFirst === beforeComparable && (!inputEl.children || inputEl.children.length === 0)) {
+                inputEl.textContent = text;
+                placeCaretAtEnd(inputEl);
+                dispatchSyntheticInput(inputEl, text, false);
+                resolve(isInputTextMatched(inputEl, text));
+                return;
+              }
+              // 若写入不完整或校验不通过，返回 false 让上层复制到剪贴板并提示，绝不把截断内容误报为成功
+              resolve(false);
+            }, 24);
+          }, 16);
+        });
+      };
+      return settleAndReplace(false);
     }
 
     inputEl.textContent = text;
@@ -3596,7 +4654,7 @@
     }
     var btn = state.els.optBtn;
     var labels = {
-      loading: { title: "正在优化提示词...", model: "" },
+      loading: { title: "正在优化 · 点击停止", model: "" },
       success: { title: "提示词已优化", model: "" },
       error: { title: "优化失败，点击重试", model: "" },
       idle: { title: "优化提示词", model: currentOptimizeModelLabel() }
@@ -3649,26 +4707,23 @@
     }
     var btn = state.els.optBtn;
     btn.classList.remove("is-loading", "is-success", "is-error");
+    btn.removeAttribute("aria-disabled");
     if (mode === "loading") {
-      btn.setAttribute("aria-disabled", "true");
       btn.setAttribute("aria-busy", "true");
       btn.classList.add("is-loading");
       setOptimizeIconMode(state.els.sparkSvg, "loading");
       syncOptimizeTooltip("loading");
     } else if (mode === "success") {
-      btn.removeAttribute("aria-disabled");
       btn.removeAttribute("aria-busy");
       btn.classList.add("is-success");
       setOptimizeIconMode(state.els.sparkSvg, "success");
       syncOptimizeTooltip("success");
     } else if (mode === "error") {
-      btn.removeAttribute("aria-disabled");
       btn.removeAttribute("aria-busy");
       btn.classList.add("is-error");
       setOptimizeIconMode(state.els.sparkSvg, "idle");
       syncOptimizeTooltip("error");
     } else {
-      btn.removeAttribute("aria-disabled");
       btn.removeAttribute("aria-busy");
       setOptimizeIconMode(state.els.sparkSvg, "idle");
       syncOptimizeTooltip("idle");
@@ -3688,12 +4743,62 @@
     }, delayMs);
   }
 
+  function formatChipsForClipboard(text, chips) {
+    var out = String(text || "");
+    if (!chips || chips.length === 0) {
+      return out;
+    }
+    for (var i = 0; i < chips.length; i++) {
+      var re = new RegExp("\\[\\[CHIP_" + i + "(?::[^\\]\\r\\n]*)?\\]\\]", "g");
+      out = out.replace(re, chips[i].label || "");
+    }
+    return out;
+  }
+
+  function cancelOptimizeRequest() {
+    if (!state.optimizing) {
+      return;
+    }
+    state.optimizeGen += 1;
+    var reqId = state.activeOptimizeReqId;
+    state.activeOptimizeReqId = "";
+    state.optimizing = false;
+
+    if (reqId && state.pending.has(reqId)) {
+      var entry = state.pending.get(reqId);
+      state.pending.delete(reqId);
+      if (entry && entry.timer) {
+        clearTimeout(entry.timer);
+      }
+    }
+    if (reqId && typeof window.__studioBridge === "function") {
+      try {
+        window.__studioBridge(JSON.stringify({
+          reqId: nextBridgeReqId(),
+          action: "cancel_optimize",
+          conversationId: detectConversationId(),
+          targetReqId: reqId
+        }));
+      } catch (_) {
+        // 忽略停止信号发送异常
+      }
+    }
+    setOptimizeBtnState("idle");
+    showToast("已停止提示词增强", 1800);
+  }
+
   function handleOptimizeClick() {
-    if (state.optimizing || state.unmounted) {
+    if (state.unmounted) {
+      return;
+    }
+    if (state.optimizing) {
+      cancelOptimizeRequest();
       return;
     }
     var inputEl = findComposerInput();
-    var rawText = readInputText(inputEl);
+    var serialized = serializeInputWithChips(inputEl);
+    var rawText = serialized.text;
+    var originChips = serialized.chips;
     if (!rawText) {
       syncOptimizeButtonVisibility(state.observedFooter);
       showToast("请先输入需要增强的提示词", 2200);
@@ -3702,12 +4807,15 @@
 
     var originConvId = detectConversationId();
     var originNormalized = normalizeComparableInput(rawText);
+    var myGen = ++state.optimizeGen;
+    var reqId = nextBridgeReqId();
+    state.activeOptimizeReqId = reqId;
     state.optimizing = true;
     setOptimizeBtnState("loading");
 
-    callBridge("optimize_prompt", { text: rawText }, 45000)
+    callBridge("optimize_prompt", { text: rawText }, 30000, reqId)
       .then(function (res) {
-        if (state.unmounted) {
+        if (state.unmounted || myGen !== state.optimizeGen) {
           return;
         }
         var optimized = pick(res, "optimized_text", "optimizedText", "optimized_prompt", "optimizedPrompt", "text", "result");
@@ -3722,7 +4830,8 @@
         }
 
         var targetInput = (inputEl && inputEl.isConnected ? inputEl : null) || findComposerInput();
-        var liveText = readInputText(targetInput);
+        var liveSerialized = serializeInputWithChips(targetInput);
+        var liveText = liveSerialized.text;
         if (!liveText) {
           setOptimizeBtnState("idle");
           showToast("输入框已清空，已跳过回填", 2000);
@@ -3735,12 +4844,12 @@
         }
 
         var finishSuccess = function (written) {
-          if (state.unmounted) {
+          if (state.unmounted || myGen !== state.optimizeGen) {
             return;
           }
           if (!written) {
-            return copyTextToClipboard(optimizedText).then(function (copied) {
-              if (state.unmounted) {
+            return copyTextToClipboard(formatChipsForClipboard(optimizedText, originChips)).then(function (copied) {
+              if (state.unmounted || myGen !== state.optimizeGen) {
                 return;
               }
               setOptimizeBtnState("error");
@@ -3768,22 +4877,29 @@
           return finishSuccess(true);
         }
 
-        var writeResult = writeBackInputText(targetInput, optimizedText);
+        var writeResult = writeBackInputText(targetInput, optimizedText, originChips, liveSerialized.lexicalSnapshot);
         if (writeResult && typeof writeResult.then === "function") {
           return writeResult.then(finishSuccess);
         }
         return finishSuccess(Boolean(writeResult));
       })
       .catch(function (err) {
-        if (state.unmounted) {
+        if (state.unmounted || myGen !== state.optimizeGen) {
           return;
         }
         setOptimizeBtnState("error");
-        showToast((err && err.message) || "提示词增强失败", 3200);
+        var errMsg = (err && err.message) || "提示词增强失败";
+        if (errMsg === "请求 Studio 后端超时") {
+          errMsg = "提示词优化超时（30s），请检查 Studio 连接或稍后重试";
+        }
+        showToast(errMsg, 3200);
         scheduleOptimizeBtnReset(2000);
       })
       .finally(function () {
-        state.optimizing = false;
+        if (myGen === state.optimizeGen) {
+          state.optimizing = false;
+          state.activeOptimizeReqId = "";
+        }
         syncOptimizeButtonVisibility(state.observedFooter);
       });
   }
@@ -4365,6 +5481,9 @@
   window.__studioHudUnmount = function () {
     state.unmounted = true;
     state.metricsGen += 1;
+    state.optimizeGen += 1;
+    state.optimizing = false;
+    state.activeOptimizeReqId = "";
     if (state.remountTimer) {
       clearTimeout(state.remountTimer);
       state.remountTimer = null;
