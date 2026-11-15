@@ -170,6 +170,18 @@ func (p requestPayload) readExtraBody() map[string]any {
 	return nil
 }
 
+// thinkingConfig 保留字段与容器的查找优先级，以及类型化 nil 对象的回退。
+func (p requestPayload) thinkingConfig() map[string]any {
+	thinking := p.firstObjectValue("thinkingConfig", "thinking_config")
+	if thinking == nil {
+		thinking, _ = p.generationConfig["thinkingConfig"].(map[string]any)
+	}
+	if thinking == nil {
+		thinking, _ = p.generationConfig["thinking_config"].(map[string]any)
+	}
+	return thinking
+}
+
 // readReasoningBudget 读取推理预算（1:1 对齐 Kotlin readReasoningBudget）。
 //
 // 先在 payload / root / generationConfig 中直接取预算字段，
@@ -183,14 +195,7 @@ func (p requestPayload) readReasoningBudget() *int {
 		return direct
 	}
 
-	// CMP: thinkingConfig 从 payload/root 直接取，否则取 generationConfig 内的
-	thinking := p.firstObjectValue("thinkingConfig", "thinking_config")
-	if thinking == nil {
-		thinking, _ = p.generationConfig["thinkingConfig"].(map[string]any)
-	}
-	if thinking == nil {
-		thinking, _ = p.generationConfig["thinking_config"].(map[string]any)
-	}
+	thinking := p.thinkingConfig()
 	if thinking == nil {
 		return nil
 	}
@@ -213,13 +218,7 @@ func (p requestPayload) readReasoningLevel() *model.ReasoningLevel {
 		"reasoning_effort", "defaultReasoningLevel", "default_reasoning_level",
 	)
 
-	thinking := p.firstObjectValue("thinkingConfig", "thinking_config")
-	if thinking == nil {
-		thinking, _ = p.generationConfig["thinkingConfig"].(map[string]any)
-	}
-	if thinking == nil {
-		thinking, _ = p.generationConfig["thinking_config"].(map[string]any)
-	}
+	thinking := p.thinkingConfig()
 
 	if hit {
 		if level := parseReasoningLevelValue(value); level != nil {
@@ -262,13 +261,7 @@ func (p requestPayload) readIncludeThoughts() *bool {
 		return &v
 	}
 
-	thinking := p.firstObjectValue("thinkingConfig", "thinking_config")
-	if thinking == nil {
-		thinking, _ = p.generationConfig["thinkingConfig"].(map[string]any)
-	}
-	if thinking == nil {
-		thinking, _ = p.generationConfig["thinking_config"].(map[string]any)
-	}
+	thinking := p.thinkingConfig()
 	if thinking != nil {
 		for _, key := range []string{"includeThoughts", "include_thoughts"} {
 			if v, ok := boolOf(thinking[key]); ok {
