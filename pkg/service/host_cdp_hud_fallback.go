@@ -1,0 +1,358 @@
+package service
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
+)
+
+func (s *StudioService) queryHUDCascadeRPCSnapshot(
+	ctx context.Context,
+	hostType model.HostType,
+	convID string,
+	style model.PromptOptimizeStyle,
+	domLimit int64,
+) *model.ComposerHUDMetrics {
+	if s == nil || s.hostManager == nil {
+		return nil
+	}
+	rpcHandler := s.hostManager.GetConnectRPCHandler()
+	if rpcHandler == nil {
+		return nil
+	}
+
+	rpcCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+	defer cancel()
+
+	snap, err := rpcHandler.QueryCascadeGeneratorMetadata(rpcCtx, hostType, convID)
+	if err != nil || snap == nil || (len(snap.Turns) == 0 && snap.LatestContextTokens == 0 && snap.Status == "") {
+		return nil
+	}
+
+	var latestCost, sessionCost float64
+	var rpcInTok, rpcOutTok, rpcCacheRead, rpcCacheWrite, rpcReasoning int64
+	for i := range snap.Turns {
+		t := &snap.Turns[i]
+		if t.InputTokens > 0 {
+			rpcInTok += t.InputTokens
+		}
+		if t.OutputTokens > 0 {
+			rpcOutTok += t.OutputTokens
+		}
+		if t.CacheReadTokens > 0 {
+			rpcCacheRead += t.CacheReadTokens
+		}
+		if t.CacheWriteTokens > 0 {
+			rpcCacheWrite += t.CacheWriteTokens
+		}
+		if t.ReasoningTokens > 0 {
+			rpcReasoning += t.ReasoningTokens
+		}
+		c := s.estimateHUDActivityCost(
+			t.ModelID,
+			true,
+			"",
+			int(t.InputTokens),
+			int(t.OutputTokens),
+			int(t.CacheReadTokens),
+			int(t.CacheWriteTokens),
+			int(t.ReasoningTokens),
+		)
+		if c > 0 {
+			sessionCost += c
+			if i == len(snap.Turns)-1 {
+				latestCost = c
+			}
+		}
+	}
+
+	limitTokens, physicalLimit, compThreshold, limitKind := s.resolveHUDContextProfile(snap.LatestModelID, snap.MaxContextTokens, domLimit)
+	remaining, usedPct := computeHUDContextPercent(snap.LatestContextTokens, limitTokens)
+	ctxMetrics := &model.ComposerHUDContextMetrics{
+		UsedTokens:           snap.LatestContextTokens,
+		LimitTokens:          limitTokens,
+		RemainingTokens:      remaining,
+		UsedPercent:          usedPct,
+		PhysicalContextLimit: physicalLimit,
+		CompressionThreshold: compThreshold,
+		LimitKind:            limitKind,
+		BreakdownKind:        "total_only",
+		SourceKind:           "rpc",
+		SourceLabel:          "实时同步",
+		StepsCount:           snap.StepCount,
+		ModelID:              snap.LatestModelID,
+	}
+
+	var perf *model.ComposerHUDPerfMetrics
+	if len(snap.Turns) > 0 || snap.Status != "" {
+		perf = &model.ComposerHUDPerfMetrics{
+			FirstTokenMs:           snap.LatestFirstTokenMs,
+			FirstTokenFallbackUsed: snap.FirstTokenFallbackUsed,
+			TokensPerSecond:        snap.LatestTPS,
+			TpsFallbackUsed:        snap.TpsFallbackUsed,
+			DurationMs:             snap.LatestDurationMs,
+			DurationFallbackUsed:   snap.DurationFallbackUsed,
+			InputTokens:            positiveInt64Ptr(snap.LatestInputTokens),
+			OutputTokens:           positiveInt64Ptr(snap.LatestOutputTokens),
+			CacheReadTokens:        positiveInt64Ptr(snap.LatestCacheRead),
+			CacheWriteTokens:       positiveInt64Ptr(snap.LatestCacheWrite),
+			ReasoningTokens:        positiveInt64Ptr(snap.LatestReasoning),
+			EstimatedCostUsd:       latestCost,
+			SessionCostUsd:         sessionCost,
+			SessionTotalTokens:     snap.TotalTokens,
+			ModelID:                snap.LatestModelID,
+			Status:                 snap.Status,
+			ErrorHint:              snap.ErrorHint,
+			Timestamp:              time.Now().UnixMilli(),
+			Scope:                  "conversation",
+			SourceKind:             "rpc",
+			SourceLabel:            "实时同步",
+		}
+		rpcAgg := hudSessionAggregates{
+			InputTokens:      rpcInTok,
+			OutputTokens:     rpcOutTok,
+			CacheReadTokens:  rpcCacheRead,
+			CacheWriteTokens: rpcCacheWrite,
+			ReasoningTokens:  rpcReasoning,
+			RequestCount:     len(snap.Turns),
+			AvgFirstTokenMs:  snap.AvgFirstTokenMs,
+			AvgDurationMs:    snap.AvgDurationMs,
+			AvgTPS:           snap.AvgTPS,
+		}
+		applySessionPerfFallback(perf, rpcAgg, true)
+		applySessionAggregatesToPerf(perf, rpcAgg, snap.StepCount)
+	}
+
+	return &model.ComposerHUDMetrics{
+		ConversationID: convID,
+		SourceKind:     "rpc",
+		SourceLabel:    "实时同步",
+		Context:        ctxMetrics,
+		Performance:    perf,
+		Routing:        buildPassiveModelHUDRouting(snap.LatestModelID),
+		OptimizeStyle:  style,
+	}
+}
+
+func (s *StudioService) readSessionDBHUDDetail(convID string) (session.SessionDBHUDDetail, bool) {
+	if s == nil || convID == "" {
+		return session.SessionDBHUDDetail{}, false
+	}
+	var best session.SessionDBHUDDetail
+	found := false
+	for _, root := range s.sessionRoots() {
+		if root.rootDir == "" {
+			continue
+		}
+		dbPath := filepath.Join(root.rootDir, "conversations", convID+".db")
+		detail, ok := session.ReadSessionDBHUDDetail(dbPath)
+		if !ok {
+			continue
+		}
+		if !found || detail.UpdatedAtMs > best.UpdatedAtMs || (detail.UpdatedAtMs == best.UpdatedAtMs && len(detail.Rows) > len(best.Rows)) {
+			best = detail
+			found = true
+		}
+	}
+	return best, found
+}
+
+func (s *StudioService) buildHUDMetricsFromSessionDB(
+	convID string,
+	detail session.SessionDBHUDDetail,
+	style model.PromptOptimizeStyle,
+	domLimit int64,
+) *model.ComposerHUDMetrics {
+	if len(detail.Rows) == 0 && detail.StepCount == 0 {
+		return nil
+	}
+
+	var latestRow session.SessionDBGenRow
+	var latestCost, sessionCost float64
+	var dbInTok, dbOutTok, dbCacheRead, dbCacheWrite, dbReasoning int64
+	for i := range detail.Rows {
+		r := detail.Rows[i]
+		if r.TotalTokens > 0 || r.ModelID != "" {
+			latestRow = r
+		}
+		if r.InputTokens > 0 {
+			dbInTok += r.InputTokens
+		}
+		if r.OutputTotal > 0 {
+			dbOutTok += r.OutputTotal
+		}
+		if r.CacheRead > 0 {
+			dbCacheRead += r.CacheRead
+		}
+		if r.CacheWrite > 0 {
+			dbCacheWrite += r.CacheWrite
+		}
+		if r.Reasoning > 0 {
+			dbReasoning += r.Reasoning
+		}
+		c := s.estimateHUDActivityCost(
+			r.ModelID,
+			true,
+			"",
+			int(r.InputTokens),
+			int(r.OutputTotal),
+			int(r.CacheRead),
+			int(r.CacheWrite),
+			int(r.Reasoning),
+		)
+		if c > 0 {
+			sessionCost += c
+			latestCost = c
+		}
+	}
+
+	modelID := strings.TrimSpace(detail.LastModelID)
+	if modelID == "" {
+		modelID = strings.TrimSpace(latestRow.ModelID)
+	}
+	usedTokens := detail.LastContextTokens
+	limitTokens, physicalLimit, compThreshold, limitKind := s.resolveHUDContextProfile(modelID, 0, domLimit)
+	remaining, usedPct := computeHUDContextPercent(usedTokens, limitTokens)
+	stepsCount := detail.StepCount
+	if stepsCount == 0 {
+		stepsCount = len(detail.Rows)
+	}
+
+	ctxMetrics := &model.ComposerHUDContextMetrics{
+		UsedTokens:           usedTokens,
+		LimitTokens:          limitTokens,
+		RemainingTokens:      remaining,
+		UsedPercent:          usedPct,
+		PhysicalContextLimit: physicalLimit,
+		CompressionThreshold: compThreshold,
+		LimitKind:            limitKind,
+		BreakdownKind:        "total_only",
+		SourceKind:           "session_db",
+		SourceLabel:          "本地记录",
+		StepsCount:           stepsCount,
+		ModelID:              modelID,
+	}
+
+	var perf *model.ComposerHUDPerfMetrics
+	if len(detail.Rows) > 0 {
+		var ttftPtr, durPtr *int64
+		if latestRow.FirstTokenMs > 0 {
+			v := latestRow.FirstTokenMs
+			ttftPtr = &v
+		}
+		if latestRow.DurationMs > 0 && latestRow.OutputTotal > 0 {
+			v := latestRow.DurationMs
+			durPtr = &v
+		}
+		var tpsPtr *float64
+		if latestRow.TokensPerSecond > 0 {
+			v := latestRow.TokensPerSecond
+			tpsPtr = &v
+		}
+		perf = &model.ComposerHUDPerfMetrics{
+			FirstTokenMs:       ttftPtr,
+			TokensPerSecond:    tpsPtr,
+			DurationMs:         durPtr,
+			InputTokens:        positiveInt64Ptr(latestRow.InputTokens),
+			OutputTokens:       positiveInt64Ptr(latestRow.OutputTotal),
+			CacheReadTokens:    positiveInt64Ptr(latestRow.CacheRead),
+			CacheWriteTokens:   positiveInt64Ptr(latestRow.CacheWrite),
+			ReasoningTokens:    positiveInt64Ptr(latestRow.Reasoning),
+			EstimatedCostUsd:   latestCost,
+			SessionCostUsd:     sessionCost,
+			SessionTotalTokens: detail.TotalTokens,
+			ModelID:            modelID,
+			Status:             "ok",
+			Timestamp:          detail.UpdatedAtMs,
+			Scope:              "conversation",
+			SourceKind:         "session_db",
+			SourceLabel:        "本地记录",
+		}
+		dbAgg := hudSessionAggregates{
+			InputTokens:      dbInTok,
+			OutputTokens:     dbOutTok,
+			CacheReadTokens:  dbCacheRead,
+			CacheWriteTokens: dbCacheWrite,
+			ReasoningTokens:  dbReasoning,
+			RequestCount:     len(detail.Rows),
+			AvgFirstTokenMs:  detail.AvgFirstTokenMs,
+			AvgDurationMs:    detail.AvgDurationMs,
+			AvgTPS:           detail.AvgTPS,
+		}
+		applySessionPerfFallback(perf, dbAgg, true)
+		applySessionAggregatesToPerf(perf, dbAgg, detail.StepCount)
+	}
+
+	return &model.ComposerHUDMetrics{
+		ConversationID: convID,
+		SourceKind:     "session_db",
+		SourceLabel:    "本地记录",
+		Context:        ctxMetrics,
+		Performance:    perf,
+		Routing:        buildPassiveModelHUDRouting(modelID),
+		OptimizeStyle:  style,
+	}
+}
+
+func (s *StudioService) buildHUDMetricsFromTranscript(
+	ctx context.Context,
+	convID string,
+	style model.PromptOptimizeStyle,
+	domLimit int64,
+) *model.ComposerHUDMetrics {
+	var breakdown *session.ContextBreakdownResult
+	appDataDir := ""
+	if s.paths != nil {
+		appDataDir = s.paths.SharedRuntimeDir()
+	}
+	if bd, err := session.AnalyzeSessionContext(ctx, convID, appDataDir); err == nil && hasTranscriptBreakdownData(bd) {
+		breakdown = bd
+	} else {
+		for _, root := range s.sessionRoots() {
+			if root.rootDir == "" {
+				continue
+			}
+			transcriptPath := filepath.Join(root.rootDir, "brain", convID, ".system_generated", "logs", "transcript.jsonl")
+			if bd, err := session.AnalyzeTranscriptFile(ctx, convID, transcriptPath); err == nil && hasTranscriptBreakdownData(bd) {
+				breakdown = bd
+				break
+			}
+		}
+	}
+	if breakdown == nil {
+		return nil
+	}
+
+	limitTokens, physicalLimit, compThreshold, limitKind := s.resolveHUDContextProfile(breakdown.ModelID, breakdown.BudgetLimit, domLimit)
+	if limitTokens > 0 {
+		breakdown.ApplyBudgetLimit(limitTokens)
+	}
+	ctxMetrics := breakdown.ToHUDContextMetrics()
+	ctxMetrics.SourceKind = "transcript"
+	ctxMetrics.SourceLabel = "本地估算"
+	ctxMetrics.BreakdownKind = "conversation_6"
+	ctxMetrics.PhysicalContextLimit = physicalLimit
+	ctxMetrics.CompressionThreshold = compThreshold
+	ctxMetrics.LimitKind = limitKind
+
+	return &model.ComposerHUDMetrics{
+		ConversationID: convID,
+		SourceKind:     "transcript",
+		SourceLabel:    "本地估算",
+		Context:        ctxMetrics,
+		Routing:        buildPassiveModelHUDRouting(breakdown.ModelID),
+		OptimizeStyle:  style,
+	}
+}
+
+func hasTranscriptBreakdownData(bd *session.ContextBreakdownResult) bool {
+	if bd == nil {
+		return false
+	}
+	return bd.StepsCount > 0 || bd.TotalChars > 0 || bd.TotalTokens > 0 ||
+		bd.ReportedContextTokens > 0 || bd.AttachmentCount > 0
+}
