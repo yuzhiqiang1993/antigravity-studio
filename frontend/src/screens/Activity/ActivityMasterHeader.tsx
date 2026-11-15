@@ -1,8 +1,6 @@
 import React, { useMemo } from 'react';
 import filterAnim from 'react-useanimations/lib/filter';
-import playPause from 'react-useanimations/lib/playPause';
-import trash2 from 'react-useanimations/lib/trash2';
-import { ArrowUpRight, Calendar, ChevronDown, Database, Eye, EyeOff, Filter, Pause, Play, Search, Trash2, X, Zap } from 'lucide-react';
+import { ArrowUpRight, Calendar, ChevronDown, Database, Filter, Search, X, Zap } from 'lucide-react';
 import { StudioAnimatedIcon } from '../../components/StudioAnimatedIcon';
 import { StudioGlassSurface } from '../../components/StudioGlassSurface';
 import { StudioSegmented } from '../../components/StudioSegmented';
@@ -10,7 +8,7 @@ import { StudioTooltip } from '../../components/StudioTooltip';
 import type { CustomDateRange } from '../../mygo';
 import type { ActivityFilterState } from './ActivityFilterDialog';
 import type { ActivityListDensity, ActivityListMode } from './activityCluster';
-import { usePrivacyStore } from '../../stores/usePrivacyStore';
+import { ActivityViewMenuButton } from './ActivityViewMenuButton';
 
 /** 统计当前生效的筛选项数量（用于按钮徽标）。 */
 function totalActiveFilterCount(f: ActivityFilterState): number {
@@ -26,7 +24,7 @@ function totalActiveFilterCount(f: ActivityFilterState): number {
   );
 }
 
-interface ActivityMasterHeaderProps {
+export interface ActivityMasterHeaderProps {
   timeRange: string;
   customRange: CustomDateRange | null;
   onTimeRangeChange: (value: string) => void;
@@ -36,8 +34,8 @@ interface ActivityMasterHeaderProps {
   onOpenFilterDialog: () => void;
   autoScroll: boolean;
   canAutoScroll?: boolean;
+  isFirstPage?: boolean;
   onToggleAutoScroll: () => void;
-  onClearLogs: () => void;
   latencyStrip?: React.ReactNode;
   stats: {
     total_count: number;
@@ -189,8 +187,8 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
   onOpenFilterDialog,
   autoScroll,
   canAutoScroll = true,
+  isFirstPage = true,
   onToggleAutoScroll,
-  onClearLogs,
   latencyStrip,
   stats,
   setFilter,
@@ -200,8 +198,6 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
   onListModeChange,
   s,
 }) => {
-  const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
-  const togglePrivacyMode = usePrivacyStore((state) => state.togglePrivacyMode);
   const isFailedSelected = filter.statuses.length === 1 && filter.statuses.includes("failed");
   const filterCount = totalActiveFilterCount(filter);
   const hasModalFilter = filterCount > 0;
@@ -276,7 +272,7 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0 ml-auto">
-          {/* 日志筛选 */}
+          {/* 查询侧：多维筛选 */}
           <StudioAnimatedIcon
             animation={filterAnim}
             fallback={<Filter size={13.5} />}
@@ -301,9 +297,9 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
                 }`}
               >
                 {animatedIcon}
-                <span>{(s as any).activityFilterButton || "日志筛选"}</span>
+                <span>{(s as any).activityFilterButton || "筛选"}</span>
                 {hasModalFilter && (
-                  <span className="rounded-full px-1.5 py-0.5 text-[10.5px] font-mono font-bold leading-none bg-[color-mix(in_srgb,var(--md-sys-color-primary)_16%,transparent)] text-[var(--studio-text-accent)]">
+                  <span className="rounded-full px-1.5 py-0.5 text-[11px] font-mono font-bold leading-none bg-[color-mix(in_srgb,var(--md-sys-color-primary)_16%,transparent)] text-[var(--studio-text-accent)]">
                     {filterCount}
                   </span>
                 )}
@@ -311,97 +307,57 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
             )}
           />
 
-          {/* 自动滚动开关（在固定历史区间自动弱化提示） */}
-          <StudioTooltip position="below" text={s.activityAutoScrollTimeHint}>
-            <StudioAnimatedIcon
-              animation={playPause}
-              fallback={autoScroll ? <Play size={13} /> : <Pause size={13} />}
-              size={14}
-              interaction="click-toggle"
-              active={!autoScroll}
-              strokeColor={
-                autoScroll && canAutoScroll
-                  ? "var(--studio-text-accent, #075985)"
-                  : "var(--studio-text-secondary, #334155)"
-              }
-              render={(events, animatedIcon) => (
-                <button
-                  type="button"
-                  {...events}
-                  disabled={!canAutoScroll}
-                  onClick={(e) => {
-                    events.onClick?.(e);
-                    onToggleAutoScroll();
-                  }}
-                  className={`flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors shrink-0 ${
-                    !canAutoScroll
-                      ? 'opacity-45 cursor-not-allowed border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-tertiary)]'
-                      : autoScroll
-                        ? 'cursor-pointer border-[color-mix(in_srgb,var(--md-sys-color-primary)_48%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,var(--md-sys-color-surface))] text-[var(--studio-text-accent)]'
-                        : 'cursor-pointer border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)]/55'
-                  }`}
-                >
-                  {autoScroll && canAutoScroll && (
-                    <span className="size-1.5 rounded-full bg-[var(--studio-badge-active-dot)] studio-dot-gentle shrink-0" />
-                  )}
-                  {animatedIcon}
-                  <span>{(s as any).activityAutoScrollButton || "自动滚动"}</span>
-                </button>
-              )}
-            />
-          </StudioTooltip>
-
           <span className="h-4 w-px bg-[var(--md-sys-color-outline-variant)]/65 mx-0.5 shrink-0" />
 
-          {/* 隐私脱敏切换 */}
+          {/* 流控侧：单义自动滚动状态开关（开启态仅示呼吸圆点，非首页提示一键回首页恢复跟随） */}
           <StudioTooltip
             position="below"
             text={
-              isPrivacyMode
-                ? (s.privacyModeTooltipOn || '退出隐私模式（显示完整项目、会话与账号）')
-                : (s.privacyModeTooltipOff || '开启隐私脱敏模式（脱敏项目、会话与账号，方便截图分享）')
+              !canAutoScroll
+                ? s.activityAutoScrollTimeHint
+                : !isFirstPage
+                  ? (s.activityAutoScrollFirstPageHint || '当前正在查看历史页码，点击回到第 1 页并恢复自动跟随最新日志')
+                  : autoScroll
+                    ? (s.activityAutoScrollOnHint || '有新日志时自动置顶跟随（点击暂停）')
+                    : (s.activityAutoScrollOffHint || '已暂停自动滚动（点击恢复实时跟随）')
             }
           >
             <button
               type="button"
-              onClick={togglePrivacyMode}
-              aria-label={isPrivacyMode ? (s.privacyModeOn || '隐私模式已开') : (s.privacyModeOff || '隐私模式')}
-              className={`flex size-9 items-center justify-center rounded-xl border transition-colors cursor-pointer active:scale-95 ${
-                isPrivacyMode
-                  ? 'border-[color-mix(in_srgb,var(--md-sys-color-primary)_50%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,var(--md-sys-color-surface))] text-[var(--studio-text-accent)]'
-                  : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)]/55'
+              disabled={!canAutoScroll}
+              aria-pressed={canAutoScroll && isFirstPage && autoScroll}
+              onClick={onToggleAutoScroll}
+              className={`flex h-9 items-center gap-2 rounded-xl border px-3 text-xs font-semibold transition-colors shrink-0 ${
+                !canAutoScroll
+                  ? 'opacity-45 cursor-not-allowed border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-tertiary)]'
+                  : !isFirstPage
+                    ? 'cursor-pointer border-[var(--studio-badge-warning-border)] bg-[var(--studio-badge-warning-bg)] text-[var(--studio-badge-warning-fg)] hover:brightness-95'
+                    : autoScroll
+                      ? 'cursor-pointer border-[color-mix(in_srgb,var(--md-sys-color-primary)_48%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,var(--md-sys-color-surface))] text-[var(--studio-text-accent)]'
+                      : 'cursor-pointer border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)]/55'
               }`}
             >
-              {isPrivacyMode ? <EyeOff size={14.5} /> : <Eye size={14.5} />}
+              <span
+                className={`size-2 rounded-full shrink-0 ${
+                  !canAutoScroll
+                    ? 'bg-[var(--studio-text-muted)]/50'
+                    : !isFirstPage
+                      ? 'bg-[var(--studio-badge-warning-dot)]'
+                      : autoScroll
+                        ? 'bg-[var(--studio-badge-active-dot)] ring-4 ring-[color-mix(in_srgb,var(--md-sys-color-primary)_16%,transparent)] studio-dot-gentle'
+                        : 'bg-[var(--studio-text-muted)]/60'
+                }`}
+              />
+              <span>
+                {!canAutoScroll
+                  ? ((s as any).activityAutoScrollButton || '自动滚动')
+                  : !isFirstPage
+                    ? (s.activityAutoScrollResumeFirstPage || '回第 1 页跟随')
+                    : autoScroll
+                      ? ((s as any).activityAutoScrollButton || '自动滚动')
+                      : (s.activityAutoScrollPaused || '已暂停滚动')}
+              </span>
             </button>
-          </StudioTooltip>
-
-          {/* 清空全部日志 */}
-          <StudioTooltip
-            position="below"
-            text={(s as any).activityClearLogsButton || '清空全部日志'}
-          >
-            <StudioAnimatedIcon
-              animation={trash2}
-              fallback={<Trash2 size={14.5} />}
-              size={15}
-              interaction="hover"
-              strokeColor="currentColor"
-              render={(events, animatedIcon) => (
-                <button
-                  type="button"
-                  {...events}
-                  aria-label={(s as any).activityClearLogsButton || '清空全部日志'}
-                  onClick={(e) => {
-                    events.onClick?.(e);
-                    onClearLogs();
-                  }}
-                  className="flex size-9 items-center justify-center rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)] hover:border-[var(--studio-badge-error-border)] hover:bg-[var(--studio-badge-error-bg)] hover:text-[var(--studio-text-error)] transition-colors cursor-pointer active:scale-95"
-                >
-                  {animatedIcon}
-                </button>
-              )}
-            />
           </StudioTooltip>
         </div>
       </div>
@@ -409,9 +365,9 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
       {/* 极细中隔水平分割线 */}
       <div className="h-px w-full bg-[var(--md-sys-color-outline-variant)]/45" />
 
-      {/* 2. 下行：状态快切 + 密度/组织方式正交切换（左） + 耗时与缓存统计摘要条（右） */}
+      {/* 2. 下行：状态快切 | 视图下拉菜单（左） + 耗时与缓存统计摘要条（右） */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2 bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_18%,transparent)]">
-        {/* 左侧全部筛选与视图控制区：状态快切 + 密度（精简 / 完整） + 组织方式（按会话 / 时间流水） */}
+        {/* 左侧：数据状态筛选 | 统一「视图 ▾」菜单 */}
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <StudioSegmented<string>
             size="sm"
@@ -433,43 +389,30 @@ export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = ({
                 value: "failed",
                 label: s.activityStatusFailed,
                 count: stats.failed_count,
+                disabled: stats.failed_count === 0 && !isFailedSelected,
+                title:
+                  stats.failed_count === 0 && !isFailedSelected
+                    ? (s.activityNoErrorsHint || '当前筛选范围暂无异常记录')
+                    : undefined,
                 activeColor: stats.failed_count > 0 ? "var(--studio-text-error, #7F1D1D)" : undefined,
+                badge:
+                  stats.failed_count > 0 ? (
+                    <span className="inline-block size-1.5 rounded-full bg-[var(--studio-badge-error-dot)]" />
+                  ) : undefined,
               },
             ]}
           />
 
-          <StudioSegmented<ActivityListDensity>
-            size="sm"
-            value={density}
-            onChange={onDensityChange}
-            options={[
-              {
-                value: 'compact',
-                label: s.activityDensityCompact || '精简',
-                title: s.activityDensityCompactTitle,
-              },
-              {
-                value: 'detailed',
-                label: s.activityDensityDetailed || '完整',
-                title: s.activityDensityDetailedTitle,
-              },
-            ]}
-          />
+          <span className="h-4 w-px bg-[var(--md-sys-color-outline-variant)]/65 mx-0.5 shrink-0" />
 
-          <StudioSegmented<ActivityListMode>
-            size="sm"
-            value={listMode}
-            onChange={onListModeChange}
-            options={[
-              {
-                value: 'cluster',
-                label: s.activityModeCluster || '按会话',
-              },
-              {
-                value: 'timeline',
-                label: s.activityModeTimeline || '时间流水',
-              },
-            ]}
+          {/* 方案 3：将低频展示密度与组织方式收口进单一「视图」弹出菜单 */}
+          <ActivityViewMenuButton
+            density={density}
+            onDensityChange={onDensityChange}
+            listMode={listMode}
+            onListModeChange={onListModeChange}
+            align="left"
+            s={s}
           />
         </div>
 

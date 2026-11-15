@@ -4,6 +4,8 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { useActivityViewStore } from '../src/stores/useActivityViewStore.ts';
 import { ActivityClusterList } from '../src/screens/Activity/ActivityClusterList.tsx';
+import { ActivityMasterHeader } from '../src/screens/Activity/ActivityMasterHeader.tsx';
+import { L5_ACTIVITY_ZH } from '../src/i18n/l5_activity.ts';
 import {
   activityCost, activityDuration, activityModelSubtitle, activityResponseModel, activityRoutingReason,
   activityTimeParts, activityTokenLabel, activityTokenTooltip, activityTotalTokens,
@@ -601,6 +603,58 @@ test('useActivityViewStore defaults to compact mode and switches density indepen
   assert.equal(useActivityViewStore.getState().density, 'detailed');
   assert.equal(useActivityViewStore.getState().activityListMode, 'timeline');
   assert.equal(useActivityViewStore.getState().overviewListMode, 'cluster');
+});
+
+test('ActivityMasterHeader consolidates view controls into a single menu, disables zero errors, and surfaces non-first-page auto-scroll state', () => {
+  const emptyFilter = {
+    clients: [],
+    endpoints: [],
+    routes: [],
+    statuses: [],
+    compressionStates: [],
+    models: [],
+    sessions: [],
+    onlyAiChat: false,
+  };
+  const renderHeader = (patch = {}) =>
+    renderToStaticMarkup(
+      React.createElement(ActivityMasterHeader, {
+        timeRange: 'today',
+        customRange: null,
+        onTimeRangeChange: () => {},
+        searchTerm: '',
+        onSearchTermChange: () => {},
+        filter: emptyFilter,
+        onOpenFilterDialog: () => {},
+        autoScroll: true,
+        canAutoScroll: true,
+        isFirstPage: true,
+        onToggleAutoScroll: () => {},
+        stats: { total_count: 109, failed_count: 0 },
+        setFilter: () => {},
+        density: 'compact',
+        onDensityChange: () => {},
+        listMode: 'cluster',
+        onListModeChange: () => {},
+        s: { ...L5_ACTIVITY_ZH, usagePresetToday: '今天', usagePreset1Day: '1 天', usagePreset7Days: '7 天', usagePreset14Days: '14 天', usagePreset30Days: '30 天', usageTimeRangeCustom: '日期选择', usageSupportDateAndTime: '自定义' },
+        ...patch,
+      }),
+    );
+
+  const defaultHtml = renderHeader();
+  assert.match(defaultHtml, /aria-haspopup="menu"/);
+  assert.match(defaultHtml, /视图：.*精简 · 按会话/);
+  assert.match(defaultHtml, /disabled=""[^>]*title="当前筛选范围暂无异常记录"|title="当前筛选范围暂无异常记录"[^>]*disabled=""/);
+  assert.match(defaultHtml, />筛选</);
+  assert.match(defaultHtml, /aria-pressed="true"/);
+  assert.doesNotMatch(defaultHtml, /开启隐私模式|清空日志/);
+
+  const page2Html = renderHeader({ isFirstPage: false });
+  assert.match(page2Html, /回第 1 页跟随/);
+  assert.match(page2Html, /aria-pressed="false"/);
+
+  const pausedHtml = renderHeader({ autoScroll: false });
+  assert.match(pausedHtml, /已暂停滚动/);
 });
 
 

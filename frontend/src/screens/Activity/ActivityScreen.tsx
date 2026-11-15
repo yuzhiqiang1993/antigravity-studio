@@ -4,6 +4,9 @@ import {
   ChevronRight,
   Zap,
   Clock,
+  Eye,
+  EyeOff,
+  Trash2,
   X,
   SearchX,
   Loader2,
@@ -14,7 +17,7 @@ import { buildCompressionFilterLabels } from './endpointClassifier';
 import { classifyClientSource } from './clientClassifier';
 import { buildStreamRowFromActivityLog } from './ActivityStreamRow';
 import { ActivityClusterList } from './ActivityClusterList';
-import { ActivityLatencyStrip } from './ActivityMasterHeader';
+import { ActivityLatencyStrip, ActivityMasterHeader } from './ActivityMasterHeader';
 import { PageHeader } from '../../components/PageHeader';
 import { StudioTooltip } from '../../components/StudioTooltip';
 import { StudioDateRangePicker } from '../../components/StudioDateRangePicker';
@@ -22,7 +25,6 @@ import type { ActivityLogFilter, CustomDateRange } from '../../mygo';
 import { usePageVisibility, useVisibilityAwarePolling } from '../../hooks/usePageVisibility';
 import { ActivityFilterDialog, EMPTY_FILTER, isFilterActive, type ActivityFilterState } from './ActivityFilterDialog';
 import { ActivityDetailDialog } from './ActivityDetailDialog';
-import { ActivityMasterHeader } from './ActivityMasterHeader';
 import { ModelLatencyStatsDialog } from '../Models/dialogs/ModelLatencyStatsDialog';
 import type { ActivityLog, ActivityLogPage, ActivityPayload } from '../../types';
 import gsap from 'gsap';
@@ -104,6 +106,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   const [collectNonChatLogs, setCollectNonChatLogs] = useState(false);
 
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
+  const togglePrivacyMode = usePrivacyStore((state) => state.togglePrivacyMode);
   const modelConfig = useModelStore((state) => state.config);
   const officialCatalog = useModelStore((state) => state.officialCatalog);
   const storeSessions = useSessionStore((state) => state.sessions);
@@ -563,10 +566,11 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   );
   const hasActiveQuery = isFilterActive(filter) || searchTerm.trim().length > 0;
   const retentionLabel = retentionDays == null ? s.activityRetainedLogsOnly : t('activityRetentionDays', { days: retentionDays });
+  const isAllLogsConfirmedEmpty = timeRange === 'all' && !hasActiveQuery && Boolean(pageData) && stats.total_count === 0;
 
   return (
     <div className="flex h-full w-full flex-col gap-3 overflow-hidden px-4 sm:px-5 pt-4 pb-2 select-none">
-      {/* 1. 顶部大标题与保留期元信息 */}
+      {/* 1. 顶部大标题、保留期元信息与全局操作 */}
       <PageHeader
         title={(s as any).activityPageTitle || "调用日志"}
         badge={
@@ -582,6 +586,58 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
             </StudioTooltip>
           </div>
         }
+        actions={
+          <>
+            <StudioTooltip
+              position="below"
+              text={
+                isAllLogsConfirmedEmpty
+                  ? ((s as any).activityClearLogsEmptyHint || '当前暂无可清空的日志')
+                  : ((s as any).activityClearLogsButton || '清空日志')
+              }
+            >
+              <button
+                type="button"
+                disabled={isAllLogsConfirmedEmpty}
+                onClick={handleClearLogs}
+                className={`flex h-8 items-center gap-1.5 rounded-xl border border-transparent px-2.5 text-xs font-medium transition-colors ${
+                  isAllLogsConfirmedEmpty
+                    ? 'opacity-40 cursor-not-allowed text-[var(--studio-text-muted)]'
+                    : 'cursor-pointer text-[var(--studio-text-tertiary)] hover:border-[var(--studio-badge-error-border)] hover:bg-[var(--studio-badge-error-bg)] hover:text-[var(--studio-text-error)] active:scale-95'
+                }`}
+              >
+                <Trash2 size={13.5} className="shrink-0" />
+                <span>{(s as any).activityClearLogsButton || '清空日志'}</span>
+              </button>
+            </StudioTooltip>
+
+            <StudioTooltip
+              position="below"
+              text={
+                isPrivacyMode
+                  ? (s.privacyModeTooltipOn || '退出隐私模式（显示完整项目、会话与账号）')
+                  : (s.privacyModeTooltipOff || '开启隐私脱敏模式（脱敏项目、会话与账号，方便截图分享）')
+              }
+            >
+              <button
+                type="button"
+                onClick={togglePrivacyMode}
+                className={`flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-all cursor-pointer active:scale-95 ${
+                  isPrivacyMode
+                    ? 'bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] border-[var(--studio-badge-active-border)] shadow-2xs'
+                    : 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] border-[var(--md-sys-color-outline-variant)]'
+                }`}
+              >
+                {isPrivacyMode ? (
+                  <EyeOff size={14} className="text-[var(--studio-badge-active-fg)] shrink-0" />
+                ) : (
+                  <Eye size={14} className="shrink-0" />
+                )}
+                <span>{isPrivacyMode ? (s.privacyModeOn || '隐私模式已开') : (s.privacyModeOff || '开启隐私模式')}</span>
+              </button>
+            </StudioTooltip>
+          </>
+        }
         className="pb-0"
       />
 
@@ -596,8 +652,15 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
         onOpenFilterDialog={() => setShowFilterDialog(true)}
         autoScroll={autoScroll}
         canAutoScroll={followsNow}
-        onToggleAutoScroll={() => handleToggleAutoScroll(!autoScroll)}
-        onClearLogs={handleClearLogs}
+        isFirstPage={currentPage === 1}
+        onToggleAutoScroll={() => {
+          if (followsNow && currentPage > 1) {
+            setCurrentPage(1);
+            if (!autoScroll) handleToggleAutoScroll(true);
+            return;
+          }
+          handleToggleAutoScroll(!autoScroll);
+        }}
         latencyStrip={
           <ActivityLatencyStrip
             stats={stats}

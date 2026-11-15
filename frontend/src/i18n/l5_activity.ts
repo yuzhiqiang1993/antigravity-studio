@@ -9,10 +9,13 @@
 export const L5_ACTIVITY_ZH = {
   // 页面标题与操作区
   activityPageTitle: '调用日志',
-  activityFilterButton: '日志筛选',
+  activityFilterButton: '筛选',
   activityLatencyStatsButton: '延迟统计',
   activityAutoScrollButton: '自动滚动',
-  activityClearLogsButton: '清空全部日志',
+  activityAutoScrollPaused: '已暂停滚动',
+  activityAutoScrollResumeFirstPage: '回第 1 页跟随',
+  activityClearLogsButton: '清空日志',
+  activityClearLogsEmptyHint: '当前暂无可清空的日志',
   activityClearAllConfirmMessage: '将删除全部调用日志和 Payload 报文，包括当前时间范围及筛选条件之外的记录。此操作不可恢复。',
 
   // 时间范围与查询状态
@@ -25,8 +28,12 @@ export const L5_ACTIVITY_ZH = {
   activityRetentionDays: '日志保留 $days 天',
   activityRetentionHint: '仅可查询仍保留的日志，超出保留期的数据无法恢复',
   activityAutoScrollTimeHint: '仅在结束时间跟随当前时自动滚动，固定历史区间不会自动滚动',
+  activityAutoScrollOnHint: '有新日志时自动置顶跟随（点击暂停）',
+  activityAutoScrollOffHint: '已暂停自动滚动（点击恢复实时跟随）',
+  activityAutoScrollFirstPageHint: '当前正在查看历史页码，点击回到第 1 页并恢复自动跟随最新日志',
   activityStatusAll: '全部',
   activityStatusFailed: '异常',
+  activityNoErrorsHint: '当前筛选范围暂无异常记录',
   activityLoadingLogs: '正在加载日志…',
   activityLoadFailed: '日志加载失败，请重试。',
   activityRetryQuery: '重试',
@@ -161,6 +168,9 @@ export const L5_ACTIVITY_ZH = {
   activityDetailCompressionAwaiting: '等待下轮续接请求确认...',
 
   // 列表视图与精简表格模式
+  activityViewLabel: '视图',
+  activityViewDensityLabel: '展示密度',
+  activityViewModeLabel: '列表组织',
   activityModeCluster: '按会话',
   activityModeTimeline: '时间流水',
   activityDensityDetailed: '完整',
@@ -185,7 +195,10 @@ export const L5_ACTIVITY_EN = {
   activityFilterButton: 'Filters',
   activityLatencyStatsButton: 'Latency',
   activityAutoScrollButton: 'Auto Scroll',
-  activityClearLogsButton: 'Clear All Logs',
+  activityAutoScrollPaused: 'Scroll Paused',
+  activityAutoScrollResumeFirstPage: 'Page 1 & Follow',
+  activityClearLogsButton: 'Clear Logs',
+  activityClearLogsEmptyHint: 'No logs to clear',
   activityClearAllConfirmMessage: 'This will delete all activity logs and payloads, including records outside the selected time range and filters. This cannot be undone.',
 
   // Time range and query status
@@ -198,8 +211,12 @@ export const L5_ACTIVITY_EN = {
   activityRetentionDays: 'Logs kept for $days days',
   activityRetentionHint: 'Only retained logs can be queried. Logs deleted by retention cannot be recovered.',
   activityAutoScrollTimeHint: 'Auto-scroll applies only to ranges that follow the current time, not fixed historical ranges',
+  activityAutoScrollOnHint: 'Auto-scrolls to newest logs at top (click to pause)',
+  activityAutoScrollOffHint: 'Auto-scroll paused (click to follow new logs)',
+  activityAutoScrollFirstPageHint: 'Viewing an older page. Click to return to page 1 and follow new logs',
   activityStatusAll: 'All',
   activityStatusFailed: 'Errors',
+  activityNoErrorsHint: 'No errors in the current scope',
   activityLoadingLogs: 'Loading logs…',
   activityLoadFailed: 'Failed to load logs. Please retry.',
   activityRetryQuery: 'Retry',
@@ -334,6 +351,9 @@ export const L5_ACTIVITY_EN = {
   activityDetailCompressionAwaiting: 'Awaiting next turn confirmation...',
 
   // List view & Compact Mode
+  activityViewLabel: 'View',
+  activityViewDensityLabel: 'Density',
+  activityViewModeLabel: 'Layout',
   activityModeCluster: 'Sessions',
   activityModeTimeline: 'Timeline',
   activityDensityDetailed: 'Detailed',

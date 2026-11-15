@@ -29,7 +29,7 @@ import {
   type ActivityStreamLabels,
 } from '../Activity/ActivityStreamRow';
 import { ActivityClusterList } from '../Activity/ActivityClusterList';
-import type { ActivityListDensity, ActivityListMode } from '../Activity/activityCluster';
+import { ActivityViewMenuButton } from '../Activity/ActivityViewMenuButton';
 
 // CMP 对齐：66dp 双行（首行来源与状态，次行策略与遥测）。
 export const TOPOLOGY_TICKER_HEIGHT = 66;
@@ -688,57 +688,38 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
               />
 
               {!showStrategyFacetsInFilter && strategyFacets.length === 1 && (
-                <span className="inline-flex items-center rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_55%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_42%,transparent)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--studio-text-secondary)] select-none">
-                  {strategyFacets[0].label}
+                <span
+                  title={en ? `Current routing strategy: ${strategyFacets[0].label}` : `当前调度策略：${strategyFacets[0].label}`}
+                  className="inline-flex items-center gap-1 rounded-md bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_48%,transparent)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--studio-text-tertiary)] select-none"
+                >
+                  <GitBranch size={11} className="shrink-0 opacity-75" />
+                  <span>{strategyFacets[0].label}</span>
                 </span>
               )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <StudioSegmented<ActivityListDensity>
-                size="sm"
-                value={density}
-                onChange={setDensity}
-                options={[
-                  {
-                    value: 'compact',
-                    label: s.activityDensityCompact || (en ? 'Compact' : '精简'),
-                    title: s.activityDensityCompactTitle,
-                  },
-                  {
-                    value: 'detailed',
-                    label: s.activityDensityDetailed || (en ? 'Detailed' : '完整'),
-                    title: s.activityDensityDetailedTitle,
-                  },
-                ]}
+              <ActivityViewMenuButton
+                density={density}
+                onDensityChange={setDensity}
+                listMode={listMode}
+                onListModeChange={setListMode}
+                en={en}
+                align="right"
+                s={s}
               />
-
-              <StudioSegmented<ActivityListMode>
-                size="sm"
-                value={listMode}
-                onChange={setListMode}
-                options={[
-                  {
-                    value: 'cluster',
-                    label: en ? 'Sessions' : '按会话',
-                  },
-                  {
-                    value: 'timeline',
-                    label: en ? 'Timeline' : '时间流水',
-                  },
-                ]}
-              />
-
-              <span className="h-4 w-px bg-[var(--md-sys-color-outline-variant)]/65 mx-0.5 shrink-0" />
 
               {onViewAllLogs && (
-                <button
-                  type="button"
-                  onClick={onViewAllLogs}
-                  className="flex h-8 items-center gap-1 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_80%,transparent)] bg-[var(--md-sys-color-surface)] px-2.5 text-xs font-semibold text-[var(--studio-text-accent)] hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_48%,transparent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_6%,var(--md-sys-color-surface))] transition-colors cursor-pointer active:scale-95"
-                >
-                  <span>{s.dispatchTableOpenAll || '查看更多日志 ↗'}</span>
-                </button>
+                <>
+                  <span className="h-4 w-px bg-[var(--md-sys-color-outline-variant)]/65 mx-0.5 shrink-0" />
+                  <button
+                    type="button"
+                    onClick={onViewAllLogs}
+                    className="flex h-8 items-center gap-1 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_80%,transparent)] bg-[var(--md-sys-color-surface)] px-2.5 text-xs font-semibold text-[var(--studio-text-accent)] hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_48%,transparent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_6%,var(--md-sys-color-surface))] transition-colors cursor-pointer active:scale-95"
+                  >
+                    <span>{s.dispatchTableOpenAll || '查看更多日志 ↗'}</span>
+                  </button>
+                </>
               )}
               {tableCollapseButton}
             </div>
