@@ -9,7 +9,6 @@ import (
 	"maps"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -176,7 +175,7 @@ func collectHiddenCatalogModelIDs(modelsObject map[string]any) map[string]bool {
 		if !ok {
 			continue
 		}
-		if boolOr(itemBool(item, "disabled"), false) || boolOr(itemBool(item, "isInternal", "is_internal"), false) {
+		if valOr(itemBool(item, "disabled"), false) || valOr(itemBool(item, "isInternal", "is_internal"), false) {
 			if norm := model.NormalizeModelID(rawID); norm != "" {
 				hiddenIDs[norm] = true
 			}
@@ -276,10 +275,10 @@ func parseOfficialCatalogModel(catalogModelID string, item map[string]any, ctx c
 		MaxTokens:            maxTokens,
 		InputTokenLimit:      inputTokenLimit,
 		OutputTokenLimit:     outputTokenLimit,
-		SupportsVision:       boolOr(itemBool(item, "supportsImages", "supportsVision", "supportsImageInput"), true),
-		SupportsTools:        boolOr(itemBool(item, "supportsTools"), true),
-		SupportsReasoning:    boolOr(supportsReasoning, false),
-		IsRecommended:        boolOr(itemBool(item, "recommended"), true),
+		SupportsVision:       valOr(itemBool(item, "supportsImages", "supportsVision", "supportsImageInput"), true),
+		SupportsTools:        valOr(itemBool(item, "supportsTools"), true),
+		SupportsReasoning:    valOr(supportsReasoning, false),
+		IsRecommended:        valOr(itemBool(item, "recommended"), true),
 		IsDeprecated:         replacementCatalogModelID != "",
 		ReplacementCatalogID: replacementCatalogModelID,
 		AgentSortOrder:       ctx.agentOrder[catalogModelID],
@@ -471,14 +470,11 @@ func parseOfficialModelRoles(response map[string]any, agentOrder map[string]*int
 	}
 
 	// 5. 兼容历史 roleModelIds 与 roles 字典
-	if roleObj, ok := response["roleModelIds"].(map[string]any); ok {
-		for role, idsValue := range roleObj {
-			add(strings.ToLower(role), parseStringValues(idsValue))
-		}
-	}
-	if roleObj, ok := response["roles"].(map[string]any); ok {
-		for role, idsValue := range roleObj {
-			add(strings.ToLower(role), parseStringValues(idsValue))
+	for _, field := range []string{"roleModelIds", "roles"} {
+		if roleObj, ok := response[field].(map[string]any); ok {
+			for role, idsValue := range roleObj {
+				add(strings.ToLower(role), parseStringValues(idsValue))
+			}
 		}
 	}
 
@@ -560,12 +556,11 @@ func parseCheckpointExperimentPolicy(item map[string]any) *model.ModelCompressio
 	}
 
 	var cp map[string]any
+	var rawJSON string
 	switch entry := exps["CASCADE_USE_EXPERIMENT_CHECKPOINTER"].(type) {
 	case map[string]any:
 		if rawStr, ok := entry["stringValue"].(string); ok && strings.TrimSpace(rawStr) != "" {
-			if err := json.Unmarshal([]byte(rawStr), &cp); err != nil {
-				return nil
-			}
+			rawJSON = rawStr
 		} else {
 			cp = entry
 		}
@@ -573,43 +568,46 @@ func parseCheckpointExperimentPolicy(item map[string]any) *model.ModelCompressio
 		if strings.TrimSpace(entry) == "" {
 			return nil
 		}
-		if err := json.Unmarshal([]byte(entry), &cp); err != nil {
-			return nil
-		}
+		rawJSON = entry
 	default:
 		return nil
+	}
+	if rawJSON != "" {
+		if err := json.Unmarshal([]byte(rawJSON), &cp); err != nil {
+			return nil
+		}
 	}
 	if len(cp) == 0 {
 		return nil
 	}
 
 	policy := model.ModelCompressionPolicy{
-		Enabled:                      boolOr(itemBool(cp, "enabled"), false),
+		Enabled:                      valOr(itemBool(cp, "enabled"), false),
 		CheckpointModel:              itemString(cp, "checkpoint_model"),
 		Strategy:                     itemString(cp, "strategy"),
 		MaxOverheadRatio:             parseFlexibleString(cp, "max_overhead_ratio"),
 		MovingWindowSize:             parseFlexibleString(cp, "moving_window_size"),
-		UseLastPlannerModel:          boolOr(itemBool(cp, "use_last_planner_model"), false),
-		IsSync:                       boolOr(itemBool(cp, "is_sync"), false),
-		MaxUserRequests:              intOr(parseFlexibleInt(cp, "max_user_requests"), 0),
-		IncludeLastUserMessage:       boolOr(itemBool(cp, "include_last_user_message"), false),
-		IncludeConversationLog:       boolOr(itemBool(cp, "include_conversation_log"), false),
-		IncludeRunningTaskSnapshots:  boolOr(itemBool(cp, "include_running_task_snapshots"), false),
-		IncludeSubagentSnapshots:     boolOr(itemBool(cp, "include_subagent_snapshots"), false),
-		IncludeArtifactSnapshots:     boolOr(itemBool(cp, "include_artifact_snapshots"), false),
-		UseModelReportedTokenCount:   boolOr(itemBool(cp, "use_model_reported_token_count"), false),
+		UseLastPlannerModel:          valOr(itemBool(cp, "use_last_planner_model"), false),
+		IsSync:                       valOr(itemBool(cp, "is_sync"), false),
+		MaxUserRequests:              valOr(parseFlexibleInt(cp, "max_user_requests"), 0),
+		IncludeLastUserMessage:       valOr(itemBool(cp, "include_last_user_message"), false),
+		IncludeConversationLog:       valOr(itemBool(cp, "include_conversation_log"), false),
+		IncludeRunningTaskSnapshots:  valOr(itemBool(cp, "include_running_task_snapshots"), false),
+		IncludeSubagentSnapshots:     valOr(itemBool(cp, "include_subagent_snapshots"), false),
+		IncludeArtifactSnapshots:     valOr(itemBool(cp, "include_artifact_snapshots"), false),
+		UseModelReportedTokenCount:   valOr(itemBool(cp, "use_model_reported_token_count"), false),
 		SessionSummaryPromptOverride: rawStringField(cp, "session_summary_prompt_override"),
-		TokenThreshold:               int64Or(parseFlexibleInt64(cp, "token_threshold"), 0),
-		MaxTokenLimit:                int64Or(parseFlexibleInt64(cp, "max_token_limit"), 0),
-		MaxOutputTokens:              int64Or(parseFlexibleInt64(cp, "max_output_tokens"), 0),
+		TokenThreshold:               valOr(parseFlexibleInt64(cp, "token_threshold"), 0),
+		MaxTokenLimit:                valOr(parseFlexibleInt64(cp, "max_token_limit"), 0),
+		MaxOutputTokens:              valOr(parseFlexibleInt64(cp, "max_output_tokens"), 0),
 	}
 
 	if retryObj, ok := cp["retry_config"].(map[string]any); ok {
 		policy.RetryConfig = model.CustomModelCheckpointRetryConfig{
-			MaxRetries:             intOr(parseFlexibleInt(retryObj, "max_retries"), 0),
-			InitialSleepDurationMs: int64Or(parseFlexibleInt64(retryObj, "initial_sleep_duration_ms"), 0),
-			ExponentialMultiplier:  intOr(parseFlexibleInt(retryObj, "exponential_multiplier"), 0),
-			IncludeErrorFeedback:   boolOr(itemBool(retryObj, "include_error_feedback"), false),
+			MaxRetries:             valOr(parseFlexibleInt(retryObj, "max_retries"), 0),
+			InitialSleepDurationMs: valOr(parseFlexibleInt64(retryObj, "initial_sleep_duration_ms"), 0),
+			ExponentialMultiplier:  valOr(parseFlexibleInt(retryObj, "exponential_multiplier"), 0),
+			IncludeErrorFeedback:   valOr(itemBool(retryObj, "include_error_feedback"), false),
 		}
 	}
 
@@ -617,297 +615,4 @@ func parseCheckpointExperimentPolicy(item map[string]any) *model.ModelCompressio
 		return nil
 	}
 	return &policy
-}
-
-func parseFlexibleInt(obj map[string]any, keys ...string) *int {
-	if v := parseFlexibleInt64(obj, keys...); v != nil {
-		iv := int(*v)
-		return &iv
-	}
-	return nil
-}
-
-func parseFlexibleInt64(obj map[string]any, keys ...string) *int64 {
-	if v := itemInt64(obj, keys...); v != nil {
-		return v
-	}
-	for _, k := range keys {
-		if s, ok := obj[k].(string); ok {
-			trimmed := strings.TrimSpace(s)
-			if trimmed == "" {
-				continue
-			}
-			if parsed, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
-				return &parsed
-			}
-		}
-	}
-	return nil
-}
-
-func parseFlexibleString(obj map[string]any, keys ...string) string {
-	for _, k := range keys {
-		switch v := obj[k].(type) {
-		case string:
-			if s := strings.TrimSpace(v); s != "" {
-				return s
-			}
-		case float64:
-			return strconv.FormatFloat(v, 'f', -1, 64)
-		case int64:
-			return strconv.FormatInt(v, 10)
-		case int:
-			return strconv.Itoa(v)
-		case json.Number:
-			if s := strings.TrimSpace(v.String()); s != "" {
-				return s
-			}
-		}
-	}
-	return ""
-}
-
-func rawStringField(obj map[string]any, key string) string {
-	if s, ok := obj[key].(string); ok {
-		return s
-	}
-	return ""
-}
-
-func intOr(v *int, fallback int) int {
-	if v == nil {
-		return fallback
-	}
-	return *v
-}
-
-func int64Or(v *int64, fallback int64) int64 {
-	if v == nil {
-		return fallback
-	}
-	return *v
-}
-
-// itemReasoningLevel 从对象中解析推理等级（同时兼容字符串与官方目录 0/1/2/3 数字枚举）。
-func itemReasoningLevel(obj map[string]any, keys ...string) *string {
-	for _, k := range keys {
-		raw, exists := obj[k]
-		if !exists || raw == nil {
-			continue
-		}
-		switch v := raw.(type) {
-		case string:
-			if parsed := parseReasoningLevel(v); parsed != nil {
-				return parsed
-			}
-		case float64:
-			if parsed := parseNumericReasoningLevel(int(v)); parsed != nil {
-				return parsed
-			}
-		case int:
-			if parsed := parseNumericReasoningLevel(v); parsed != nil {
-				return parsed
-			}
-		case json.Number:
-			if i, err := v.Int64(); err == nil {
-				if parsed := parseNumericReasoningLevel(int(i)); parsed != nil {
-					return parsed
-				}
-			}
-		}
-	}
-	return nil
-}
-
-func parseNumericReasoningLevel(code int) *string {
-	switch code {
-	case 0:
-		v := "Off"
-		return &v
-	case 1:
-		v := "Low"
-		return &v
-	case 2:
-		v := "Medium"
-		return &v
-	case 3:
-		v := "High"
-		return &v
-	default:
-		return nil
-	}
-}
-
-// parseReasoningLevel 解析思考推理等级字符串。
-func parseReasoningLevel(raw string) *string {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "off", "none", "disabled", "0":
-		v := "Off"
-		return &v
-	case "low", "1":
-		v := "Low"
-		return &v
-	case "medium", "mid", "2":
-		v := "Medium"
-		return &v
-	case "high", "3":
-		v := "High"
-		return &v
-	case "thinking", "dynamic", "adaptive":
-		v := "Adaptive"
-		return &v
-	default:
-		return nil
-	}
-}
-
-// =========================================================================
-// 通用 JSON 取值辅助函数（容错优先，类型不符时返回零值）
-// =========================================================================
-
-func itemString(obj map[string]any, keys ...string) string {
-	for _, k := range keys {
-		if v, ok := obj[k].(string); ok {
-			if s := strings.TrimSpace(v); s != "" {
-				return s
-			}
-		}
-	}
-	return ""
-}
-
-func itemInt(obj map[string]any, keys ...string) *int {
-	for _, k := range keys {
-		switch v := obj[k].(type) {
-		case float64:
-			i := int(v)
-			return &i
-		case int:
-			i := v
-			return &i
-		case json.Number:
-			if i, err := v.Int64(); err == nil {
-				iv := int(i)
-				return &iv
-			}
-		}
-	}
-	return nil
-}
-
-func itemInt64(obj map[string]any, keys ...string) *int64 {
-	for _, k := range keys {
-		switch v := obj[k].(type) {
-		case float64:
-			i := int64(v)
-			return &i
-		case int64:
-			return &v
-		case int:
-			i := int64(v)
-			return &i
-		case json.Number:
-			if i, err := v.Int64(); err == nil {
-				return &i
-			}
-		}
-	}
-	return nil
-}
-
-func itemFloat(obj map[string]any, keys ...string) *float64 {
-	for _, k := range keys {
-		switch v := obj[k].(type) {
-		case float64:
-			return &v
-		case json.Number:
-			if f, err := v.Float64(); err == nil {
-				return &f
-			}
-		}
-	}
-	return nil
-}
-
-func itemBool(obj map[string]any, keys ...string) *bool {
-	for _, k := range keys {
-		if v, ok := obj[k].(bool); ok {
-			return &v
-		}
-	}
-	return nil
-}
-
-// parseStringValues 把任意 JSON 值解析为字符串列表（支持数组与单值）。
-func parseStringValues(value any) []string {
-	switch v := value.(type) {
-	case []any:
-		out := make([]string, 0, len(v))
-		for _, e := range v {
-			if s, ok := e.(string); ok && strings.TrimSpace(s) != "" {
-				out = append(out, strings.TrimSpace(s))
-			}
-		}
-		return out
-	case []string:
-		return v
-	case string:
-		if strings.TrimSpace(v) != "" {
-			return []string{strings.TrimSpace(v)}
-		}
-	}
-	return nil
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
-}
-
-func normalizeOptional(s string) string {
-	if strings.TrimSpace(s) == "" {
-		return ""
-	}
-	return model.NormalizeModelID(s)
-}
-
-func boolOr(v *bool, fallback bool) bool {
-	if v == nil {
-		return fallback
-	}
-	return *v
-}
-
-func maxOf(values ...*int64) *int64 {
-	var best *int64
-	for _, v := range values {
-		if v == nil {
-			continue
-		}
-		if best == nil || *v > *best {
-			best = v
-		}
-	}
-	return best
-}
-
-func distinctStrings(in []string) []string {
-	seen := make(map[string]struct{}, len(in))
-	out := make([]string, 0, len(in))
-	for _, s := range in {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			continue
-		}
-		if _, dup := seen[s]; dup {
-			continue
-		}
-		seen[s] = struct{}{}
-		out = append(out, s)
-	}
-	return out
 }
