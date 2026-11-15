@@ -114,14 +114,8 @@ export function calculatePercentile(values: number[], percentile: number): numbe
 }
 
 /** 浮点百分位（1:1 对齐 CMP `calculateDoublePercentile`）。 */
-export function calculateDoublePercentile(values: number[], percentile: number): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.min(
-    Math.max(Math.ceil((percentile / 100) * sorted.length) - 1, 0),
-    sorted.length - 1,
-  );
-  return sorted[index];
+function calculateDoublePercentile(values: number[], percentile: number): number | null {
+  return values.length === 0 ? null : calculatePercentile(values, percentile);
 }
 
 /**

@@ -37,7 +37,7 @@ export interface OutboundProxyTestResult {
   error?: string;
 }
 
-export const DEFAULT_OUTBOUND_PROXY: OutboundProxyDraft = {
+const DEFAULT_OUTBOUND_PROXY: OutboundProxyDraft = {
   mode: 'auto',
   protocol: 'http',
   host: '',
@@ -80,7 +80,7 @@ export function writeOutboundProxy(config: AppConfig, draft: OutboundProxyDraft)
 }
 
 /** 端点格式化（1:1 对齐 CMP `NetworkProxyEndpointExt.kt::format()`）。 */
-export const formatEndpoint = (protocol: OutboundProxyProtocol, address: string): string =>
+const formatEndpoint = (protocol: OutboundProxyProtocol, address: string): string =>
   `${protocol === 'http' ? 'HTTP' : 'SOCKS5'} ${address}`;
 
 /**
@@ -88,7 +88,7 @@ export const formatEndpoint = (protocol: OutboundProxyProtocol, address: string)
  *
  * AUTO 带「推荐」角标，与 CMP `StudioPillOption(..., s.settingsOutboundRecommended)` 一致。
  */
-export const OutboundProxyModePillGroup: React.FC<{
+const OutboundProxyModePillGroup: React.FC<{
   selectedMode: OutboundProxyMode;
   onSelectMode: (mode: OutboundProxyMode) => void;
 }> = ({ selectedMode, onSelectMode }) => {
@@ -114,7 +114,7 @@ export const OutboundProxyModePillGroup: React.FC<{
  * `surfaceVariant` 28% 底 + `outlineVariant` 60% 边框 + 圆角 12px 的容器内；
  * 保存按钮在无改动或校验失败时禁用（CMP `enabled = !hostError && !portError && hasChanges`）。
  */
-export const CompactManualProxyForm: React.FC<{
+const CompactManualProxyForm: React.FC<{
   draft: OutboundProxyDraft;
   hasChanges: boolean;
   onProtocolChange: (protocol: OutboundProxyProtocol) => void;
@@ -234,7 +234,7 @@ export const CompactManualProxyForm: React.FC<{
  * 左侧：状态点 + 一行状态文案（按测试结果 / 当前模式动态生成）；
  * 右侧：胶囊按钮触发连通性测试，测试中显示 spinner。
  */
-export const OutboundProxyStatusBar: React.FC<{
+const OutboundProxyStatusBar: React.FC<{
   draft: OutboundProxyDraft;
   inspection: OutboundProxyInspection | null;
   environmentProxyLabel?: string;

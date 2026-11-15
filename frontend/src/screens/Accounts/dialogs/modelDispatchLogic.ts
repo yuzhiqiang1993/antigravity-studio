@@ -14,7 +14,7 @@ import {
   REASONING_LEVEL_SUFFIXES,
 } from '../../Models/grouping.ts';
 
-const DISPLAY_LEVEL_TOKENS = [
+export const DISPLAY_LEVEL_TOKENS = [
   'thinking',
   'adaptive',
   'x-high',

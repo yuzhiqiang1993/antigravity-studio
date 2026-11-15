@@ -128,7 +128,7 @@ export interface ActivityStreamRowItem {
 }
 
 /** 调度策略微标解析 */
-export function resolveStrategyLabel(
+function resolveStrategyLabel(
   routingStrategy?: string | null,
   isRelayed?: boolean | null,
   labels?: ActivityStreamLabels,
@@ -160,7 +160,7 @@ export function resolveStrategyLabel(
 }
 
 /** 精简调度理由摘要（去除重复的账号尾缀） */
-export function extractConciseDispatchReason(
+function extractConciseDispatchReason(
   reason: string,
   isPending: boolean,
   statusTone: 'pending' | 'success' | 'error' | 'neutral',
@@ -210,7 +210,7 @@ export function extractActionTarget(log?: { extra_metadata_json?: string | null;
   return null;
 }
 
-export interface StreamRowLiveSession {
+interface StreamRowLiveSession {
   phase?: string | null;
   actionKind?: string | null;
   toolCallName?: string | null;
