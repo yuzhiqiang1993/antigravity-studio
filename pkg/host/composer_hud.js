@@ -57,10 +57,7 @@
     lastDomCtxWin: "",
     lastModelText: "",
     topCollapsed: readCollapsedPref(),
-    optimizing: false,
-    optimizeGen: 0,
-    activeOptimizeReqId: "",
-    optResetTimer: null,
+    optimizeByConv: new Map(),
     remountTimer: null,
     switchTimer: null,
     livePulseTimer: null,
@@ -2118,6 +2115,7 @@
 
   function resetHUDToEmpty(convId) {
     stopLiveDurationTimer();
+    syncOptimizeBtnForCurrentConv(state.observedFooter);
     state.liveTimerAnchor = null;
     state.liveLatencyBase = null;
     state.lastAppliedAt = 0;
@@ -2661,7 +2659,10 @@
     if (Object.prototype.hasOwnProperty.call(data, "optimize_model") || Object.prototype.hasOwnProperty.call(data, "optimizeModel")) {
       state.optimizeModelName = String(pick(data, "optimize_model", "optimizeModel") || "").trim();
     }
-    if (!state.optimizing && e.optBtn && !e.optBtn.classList.contains("is-success") && !e.optBtn.classList.contains("is-error")) {
+    var curOptEntry = state.optimizeByConv.size > 0
+      ? state.optimizeByConv.get(getOptimizeScopeKey(state.observedFooter))
+      : null;
+    if (!(curOptEntry && curOptEntry.optimizing) && e.optBtn && !e.optBtn.classList.contains("is-success") && !e.optBtn.classList.contains("is-error")) {
       syncOptimizeTooltip("idle");
     }
 
@@ -4674,12 +4675,52 @@
     }
   }
 
+  function getOptimizeScopeKey(convIdOrFooter) {
+    var rawConv = typeof convIdOrFooter === "string"
+      ? convIdOrFooter
+      : detectConversationId(convIdOrFooter);
+    var clean = sanitizeConvId(rawConv || "");
+    if (clean) {
+      return "conv:" + clean;
+    }
+    var href = (typeof window !== "undefined" && window.location && window.location.href) ? window.location.href : "";
+    return "draft:" + String(href);
+  }
+
+  function getOptimizeSession(scopeKey, createIfMissing) {
+    if (!scopeKey) {
+      return null;
+    }
+    var entry = state.optimizeByConv.get(scopeKey) || null;
+    if (!entry && createIfMissing) {
+      entry = {
+        key: scopeKey,
+        optimizing: false,
+        gen: 0,
+        activeReqId: "",
+        mode: "idle",
+        resetTimer: null
+      };
+      state.optimizeByConv.set(scopeKey, entry);
+    }
+    return entry;
+  }
+
+  function isOptimizeSessionActive(scopeKey) {
+    var entry = scopeKey ? state.optimizeByConv.get(scopeKey) : null;
+    return Boolean(entry && entry.optimizing);
+  }
+
   function syncOptimizeButtonVisibility(footer) {
     if (state.unmounted || !state.els || !state.els.optBtn) {
       return;
     }
-    var inputEl = findComposerInput(footer || state.observedFooter);
-    var hasValue = Boolean(state.optimizing || readInputText(inputEl).length > 0);
+    var targetFooter = footer || state.observedFooter;
+    var inputEl = findComposerInput(targetFooter);
+    var isCurrentOptimizing = state.optimizeByConv.size > 0
+      ? isOptimizeSessionActive(getOptimizeScopeKey(targetFooter))
+      : false;
+    var hasValue = Boolean(isCurrentOptimizing || readInputText(inputEl).length > 0);
     setClassFlag(state.els.optBtn, "is-hidden", !hasValue);
   }
 
@@ -4697,13 +4738,9 @@
     syncOptimizeButtonVisibility(state.observedFooter);
   }
 
-  function setOptimizeBtnState(mode) {
+  function applyOptimizeBtnDOMState(mode, footer) {
     if (!state.els || !state.els.optBtn) {
       return;
-    }
-    if (state.optResetTimer) {
-      clearTimeout(state.optResetTimer);
-      state.optResetTimer = null;
     }
     var btn = state.els.optBtn;
     btn.classList.remove("is-loading", "is-success", "is-error");
@@ -4728,17 +4765,47 @@
       setOptimizeIconMode(state.els.sparkSvg, "idle");
       syncOptimizeTooltip("idle");
     }
-    syncOptimizeButtonVisibility(state.observedFooter);
+    syncOptimizeButtonVisibility(footer || state.observedFooter);
   }
 
-  function scheduleOptimizeBtnReset(delayMs) {
-    if (state.optResetTimer) {
-      clearTimeout(state.optResetTimer);
+  function syncOptimizeBtnForCurrentConv(footer) {
+    if (state.unmounted || !state.els || !state.els.optBtn) {
+      return;
     }
-    state.optResetTimer = setTimeout(function () {
-      state.optResetTimer = null;
-      if (!state.optimizing && !state.unmounted) {
-        setOptimizeBtnState("idle");
+    var targetFooter = footer || state.observedFooter;
+    var entry = state.optimizeByConv.size > 0
+      ? state.optimizeByConv.get(getOptimizeScopeKey(targetFooter))
+      : null;
+    var mode = entry ? (entry.optimizing ? "loading" : (entry.mode || "idle")) : "idle";
+    applyOptimizeBtnDOMState(mode, targetFooter);
+  }
+
+  function setOptimizeSessionState(scopeKey, mode) {
+    var entry = getOptimizeSession(scopeKey, mode !== "idle");
+    if (entry) {
+      if (entry.resetTimer) {
+        clearTimeout(entry.resetTimer);
+        entry.resetTimer = null;
+      }
+      entry.mode = mode;
+    }
+    if (getOptimizeScopeKey(state.observedFooter) === scopeKey) {
+      applyOptimizeBtnDOMState(mode, state.observedFooter);
+    }
+  }
+
+  function scheduleOptimizeBtnReset(scopeKey, expectedGen, delayMs) {
+    var entry = getOptimizeSession(scopeKey, false);
+    if (!entry) {
+      return;
+    }
+    if (entry.resetTimer) {
+      clearTimeout(entry.resetTimer);
+    }
+    entry.resetTimer = setTimeout(function () {
+      entry.resetTimer = null;
+      if (!state.unmounted && !entry.optimizing && entry.gen === expectedGen) {
+        setOptimizeSessionState(scopeKey, "idle");
       }
     }, delayMs);
   }
@@ -4755,20 +4822,21 @@
     return out;
   }
 
-  function cancelOptimizeRequest() {
-    if (!state.optimizing) {
+  function cancelOptimizeRequest(scopeKey, convId) {
+    var entry = getOptimizeSession(scopeKey, false);
+    if (!entry || !entry.optimizing) {
       return;
     }
-    state.optimizeGen += 1;
-    var reqId = state.activeOptimizeReqId;
-    state.activeOptimizeReqId = "";
-    state.optimizing = false;
+    entry.gen += 1;
+    var reqId = entry.activeReqId;
+    entry.activeReqId = "";
+    entry.optimizing = false;
 
     if (reqId && state.pending.has(reqId)) {
-      var entry = state.pending.get(reqId);
+      var pendingEntry = state.pending.get(reqId);
       state.pending.delete(reqId);
-      if (entry && entry.timer) {
-        clearTimeout(entry.timer);
+      if (pendingEntry && pendingEntry.timer) {
+        clearTimeout(pendingEntry.timer);
       }
     }
     if (reqId && typeof window.__studioBridge === "function") {
@@ -4776,23 +4844,28 @@
         window.__studioBridge(JSON.stringify({
           reqId: nextBridgeReqId(),
           action: "cancel_optimize",
-          conversationId: detectConversationId(),
+          conversationId: convId || detectConversationId(),
           targetReqId: reqId
         }));
       } catch (_) {
         // 忽略停止信号发送异常
       }
     }
-    setOptimizeBtnState("idle");
-    showToast("已停止提示词增强", 1800);
+    setOptimizeSessionState(scopeKey, "idle");
+    if (getOptimizeScopeKey(state.observedFooter) === scopeKey) {
+      showToast("已停止提示词增强", 1800);
+    }
   }
 
   function handleOptimizeClick() {
     if (state.unmounted) {
       return;
     }
-    if (state.optimizing) {
-      cancelOptimizeRequest();
+    var originConvId = detectConversationId();
+    var originKey = getOptimizeScopeKey(originConvId);
+    var currentEntry = getOptimizeSession(originKey, false);
+    if (currentEntry && currentEntry.optimizing) {
+      cancelOptimizeRequest(originKey, originConvId);
       return;
     }
     var inputEl = findComposerInput();
@@ -4805,17 +4878,21 @@
       return;
     }
 
-    var originConvId = detectConversationId();
     var originNormalized = normalizeComparableInput(rawText);
-    var myGen = ++state.optimizeGen;
+    var entry = getOptimizeSession(originKey, true);
+    if (entry.resetTimer) {
+      clearTimeout(entry.resetTimer);
+      entry.resetTimer = null;
+    }
+    var myGen = ++entry.gen;
     var reqId = nextBridgeReqId();
-    state.activeOptimizeReqId = reqId;
-    state.optimizing = true;
-    setOptimizeBtnState("loading");
+    entry.activeReqId = reqId;
+    entry.optimizing = true;
+    setOptimizeSessionState(originKey, "loading");
 
     callBridge("optimize_prompt", { text: rawText }, 30000, reqId)
       .then(function (res) {
-        if (state.unmounted || myGen !== state.optimizeGen) {
+        if (state.unmounted || myGen !== entry.gen) {
           return;
         }
         var optimized = pick(res, "optimized_text", "optimizedText", "optimized_prompt", "optimizedPrompt", "text", "result");
@@ -4824,8 +4901,10 @@
         }
         var optimizedText = optimized.trim();
 
-        if (detectConversationId() !== originConvId) {
-          setOptimizeBtnState("idle");
+        if (getOptimizeScopeKey(state.observedFooter) !== originKey) {
+          entry.optimizing = false;
+          entry.activeReqId = "";
+          entry.mode = "idle";
           return;
         }
 
@@ -4833,32 +4912,44 @@
         var liveSerialized = serializeInputWithChips(targetInput);
         var liveText = liveSerialized.text;
         if (!liveText) {
-          setOptimizeBtnState("idle");
+          setOptimizeSessionState(originKey, "idle");
           showToast("输入框已清空，已跳过回填", 2000);
           return;
         }
         if (normalizeComparableInput(liveText) !== originNormalized) {
-          setOptimizeBtnState("idle");
+          setOptimizeSessionState(originKey, "idle");
           showToast("输入内容已变更，已保留当前输入", 2200);
           return;
         }
 
         var finishSuccess = function (written) {
-          if (state.unmounted || myGen !== state.optimizeGen) {
+          if (state.unmounted || myGen !== entry.gen) {
+            return;
+          }
+          if (getOptimizeScopeKey(state.observedFooter) !== originKey) {
+            entry.optimizing = false;
+            entry.activeReqId = "";
+            entry.mode = "idle";
             return;
           }
           if (!written) {
             return copyTextToClipboard(formatChipsForClipboard(optimizedText, originChips)).then(function (copied) {
-              if (state.unmounted || myGen !== state.optimizeGen) {
+              if (state.unmounted || myGen !== entry.gen) {
                 return;
               }
-              setOptimizeBtnState("error");
+              if (getOptimizeScopeKey(state.observedFooter) !== originKey) {
+                entry.optimizing = false;
+                entry.activeReqId = "";
+                entry.mode = "idle";
+                return;
+              }
+              setOptimizeSessionState(originKey, "error");
               showToast(copied ? "未能自动写入输入框，已复制优化结果" : "未能自动写入输入框，请重试", 3200);
-              scheduleOptimizeBtnReset(2000);
+              scheduleOptimizeBtnReset(originKey, myGen, 2000);
             });
           }
           syncOptimizeButtonVisibility(state.observedFooter);
-          setOptimizeBtnState("success");
+          setOptimizeSessionState(originKey, "success");
           var usedModel = pick(res, "model_id", "modelId", "model") || "";
           var durMs = pick(res, "duration_ms", "durationMs");
           var msg = normalizeComparableInput(optimizedText) === originNormalized ? "提示词已足够清晰" : "提示词已增强";
@@ -4869,7 +4960,7 @@
             msg += " (" + formatDurationMs(durMs) + ")";
           }
           showToast(msg, 2400);
-          scheduleOptimizeBtnReset(1600);
+          scheduleOptimizeBtnReset(originKey, myGen, 1600);
         };
 
         if (normalizeComparableInput(optimizedText) === originNormalized) {
@@ -4884,21 +4975,30 @@
         return finishSuccess(Boolean(writeResult));
       })
       .catch(function (err) {
-        if (state.unmounted || myGen !== state.optimizeGen) {
+        if (state.unmounted || myGen !== entry.gen) {
           return;
         }
-        setOptimizeBtnState("error");
+        if (getOptimizeScopeKey(state.observedFooter) !== originKey) {
+          entry.optimizing = false;
+          entry.activeReqId = "";
+          entry.mode = "idle";
+          return;
+        }
+        setOptimizeSessionState(originKey, "error");
         var errMsg = (err && err.message) || "提示词增强失败";
         if (errMsg === "请求 Studio 后端超时") {
           errMsg = "提示词优化超时（30s），请检查 Studio 连接或稍后重试";
         }
         showToast(errMsg, 3200);
-        scheduleOptimizeBtnReset(2000);
+        scheduleOptimizeBtnReset(originKey, myGen, 2000);
       })
       .finally(function () {
-        if (myGen === state.optimizeGen) {
-          state.optimizing = false;
-          state.activeOptimizeReqId = "";
+        if (myGen === entry.gen) {
+          entry.optimizing = false;
+          entry.activeReqId = "";
+          if (entry.mode === "loading") {
+            entry.mode = "idle";
+          }
         }
         syncOptimizeButtonVisibility(state.observedFooter);
       });
@@ -5144,12 +5244,12 @@
 
     applyCollapseState(state.topCollapsed);
     observeFooterResize(footer);
-    syncOptimizeButtonVisibility(footer);
     var activeConv = detectConversationId(footer);
     state.lastHref = window.location.href;
     state.lastConversationId = activeConv;
     state.lastDomCtxWin = detectDOMContextWindow(footer);
     state.lastModelText = detectModelTriggerLabel(footer);
+    syncOptimizeBtnForCurrentConv(footer);
     var cachedConv = state.metrics ? sanitizeConvId(pick(state.metrics, "conversation_id", "conversationId") || "") : "";
     if (state.metrics && activeConv && cachedConv === activeConv) {
       renderMetrics(state.metrics);
@@ -5383,6 +5483,10 @@
       }
       // 热路径防抖检查：保留 O(1) 节点存活判定，同时捕获无 URL 变化的切换与直连输出变化
       if (state.hudEl && state.hudEl.isConnected && (!state.topEl || state.topEl.isConnected) && state.observedFooter && state.observedFooter.isConnected) {
+        if (state.optimizeByConv.size > 0 && (window.location.href !== state.lastHref || detectConversationId(state.observedFooter) !== state.lastConversationId)) {
+          checkConversationSwitch();
+          return;
+        }
         syncOptimizeButtonVisibility(state.observedFooter);
         if (window.location.href !== state.lastHref) {
           onLocationChanged();
@@ -5481,9 +5585,21 @@
   window.__studioHudUnmount = function () {
     state.unmounted = true;
     state.metricsGen += 1;
-    state.optimizeGen += 1;
-    state.optimizing = false;
-    state.activeOptimizeReqId = "";
+    if (state.optimizeByConv && typeof state.optimizeByConv.forEach === "function") {
+      state.optimizeByConv.forEach(function (entry) {
+        if (entry) {
+          entry.gen += 1;
+          entry.optimizing = false;
+          entry.activeReqId = "";
+          entry.mode = "idle";
+          if (entry.resetTimer) {
+            clearTimeout(entry.resetTimer);
+            entry.resetTimer = null;
+          }
+        }
+      });
+      state.optimizeByConv.clear();
+    }
     if (state.remountTimer) {
       clearTimeout(state.remountTimer);
       state.remountTimer = null;
@@ -5515,10 +5631,6 @@
     if (state.perfPopTimer) {
       clearTimeout(state.perfPopTimer);
       state.perfPopTimer = null;
-    }
-    if (state.optResetTimer) {
-      clearTimeout(state.optResetTimer);
-      state.optResetTimer = null;
     }
     stopLiveDurationTimer();
     state.liveTimerAnchor = null;

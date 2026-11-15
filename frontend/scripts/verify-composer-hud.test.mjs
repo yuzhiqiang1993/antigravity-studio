@@ -1876,3 +1876,73 @@ test('composer_hud allows user to stop in-flight optimization immediately and ig
 
   env.window.__studioHudUnmount();
 });
+
+test('composer_hud isolates prompt optimization progress across conversation switches', async () => {
+  const convA = '11111111-1111-4111-8111-111111111111';
+  const convB = '22222222-2222-4222-8222-222222222222';
+  const env = createFakeDOMSandbox({ cascadeId: convA });
+  const hud = env.hud();
+  const optBtn = hud.querySelector('.agy-studio-hud-btn');
+  const toast = hud.querySelector('.agy-studio-hud-toast');
+  const tipTitle = hud.querySelector('.agy-studio-hud-opt-tip-title');
+  assert.ok(optBtn && toast && tipTitle);
+
+  // 1. 在会话 A 中发起提示词增强
+  env.input.textContent = '会话 A 待优化内容';
+  env.document.dispatchEvent({ type: 'input', target: env.input });
+  optBtn.click();
+  assert.equal(optBtn.classList.contains('is-loading'), true);
+  assert.equal(tipTitle.textContent, '正在优化 · 点击停止');
+  const optCallA = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
+  assert.ok(optCallA);
+
+  // 2. 切换到空白会话 B：按钮应立即解除 loading 并随空输入隐藏，不继承会话 A 进度
+  env.convView.setAttribute('data-cascade-id', convB);
+  env.input.textContent = '';
+  env.triggerMutations();
+  assert.equal(optBtn.classList.contains('is-loading'), false, 'switching to conv B must not inherit conv A loading state');
+  assert.equal(optBtn.classList.contains('is-hidden'), true, 'empty conv B must hide optimize button even while conv A is optimizing');
+  assert.equal(tipTitle.textContent, '优化提示词');
+
+  // 3. 在会话 B 中输入并独立发起优化，再点击停止应仅取消会话 B
+  env.input.textContent = '会话 B 自己的提示词';
+  env.document.dispatchEvent({ type: 'input', target: env.input });
+  assert.equal(optBtn.classList.contains('is-hidden'), false);
+  assert.equal(optBtn.classList.contains('is-loading'), false);
+
+  optBtn.click();
+  assert.equal(optBtn.classList.contains('is-loading'), true);
+  const optCallB = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
+  assert.ok(optCallB && optCallB.reqId !== optCallA.reqId, 'conv B should launch its own optimize request');
+
+  optBtn.click();
+  assert.equal(optBtn.classList.contains('is-loading'), false);
+  const cancelCallB = env.bridgeCalls.findLast((c) => c.action === 'cancel_optimize');
+  assert.ok(cancelCallB && cancelCallB.targetReqId === optCallB.reqId, 'stopping in conv B must only cancel conv B');
+
+  // 4. 切回仍在优化中的会话 A，应恢复会话 A 自身的 loading 状态
+  env.convView.setAttribute('data-cascade-id', convA);
+  env.input.textContent = '会话 A 待优化内容';
+  env.triggerMutations();
+  assert.equal(optBtn.classList.contains('is-loading'), true, 'returning to conv A while still in flight must restore conv A loading state');
+  assert.equal(tipTitle.textContent, '正在优化 · 点击停止');
+
+  // 5. 切到会话 B 后会话 A 在后台报错/超时，不得把会话 B 染红或弹会话 A 的提示
+  env.convView.setAttribute('data-cascade-id', convB);
+  env.input.textContent = '会话 B 自己的提示词';
+  env.triggerMutations();
+  toast.textContent = '';
+  toast.classList.remove('is-show');
+  env.window.__studioOnBridgeReply(optCallA.reqId, '', '请求 Studio 后端超时');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(optBtn.classList.contains('is-error'), false, 'conv A background error must not affect conv B button');
+  assert.equal(optBtn.classList.contains('is-loading'), false);
+  assert.equal(toast.textContent, '', 'conv A background error must not pop toast on conv B');
+
+  // 6. 再次切回会话 A，因后台已结束不应卡在 loading
+  env.convView.setAttribute('data-cascade-id', convA);
+  env.triggerMutations();
+  assert.equal(optBtn.classList.contains('is-loading'), false, 'conv A should not stay stuck in loading after finishing off-screen');
+
+  env.window.__studioHudUnmount();
+});
