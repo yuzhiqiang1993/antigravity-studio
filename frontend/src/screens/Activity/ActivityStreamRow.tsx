@@ -9,6 +9,7 @@ import {
   extractActionTarget,
   buildStreamRowFromActivityLog,
   buildStreamRowFromTickerDispatch,
+  resolveParentSessionId,
 } from './streamRowBuilders';
 import {
   ActivityActionBadgeGroup,
@@ -27,16 +28,21 @@ import {
   formatCompactTimeLabel,
   highlightMatch,
   resolveActivityRowVisualMeta,
+  resolveCompactActionTier,
   resolveCompactGridLayout,
   resolveShortClientLabel,
+  type CompactActionWidthTier,
 } from './activityStreamRowHelpers';
 
 export {
   type ActivityStreamLabels,
   type ActivityStreamRowItem,
+  type CompactActionWidthTier,
   extractActionTarget,
   buildStreamRowFromActivityLog,
   buildStreamRowFromTickerDispatch,
+  resolveParentSessionId,
+  resolveCompactActionTier,
   resolveCompactGridLayout,
   clientSourceIcon,
   highlightMatch,
@@ -57,6 +63,7 @@ export interface ActivityStreamRowProps {
    */
   variant?: 'clustered' | 'standalone' | 'timeline';
   density?: ActivityListDensity;
+  compactActionTier?: CompactActionWidthTier;
   hasDatePrefix?: boolean;
   embedded?: boolean;
   hasTimelineSpine?: boolean;
@@ -83,11 +90,13 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
   ariaLabel,
   variant = 'standalone',
   density = 'compact',
+  compactActionTier = 'status',
   hasDatePrefix,
   embedded = false,
   hasTimelineSpine = false,
   isFirstInCluster = false,
   isLastInCluster = false,
+  labels,
   onClick,
   onCopySessionId,
 }) => {
@@ -99,6 +108,18 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
   const showSourceAndRoute = variant === 'standalone' || isFlatTimeline;
   const showSpineOrDot = isClustered || (!isCompact && variant === 'standalone');
   const showModelOnFirstRow = isClustered;
+  const showClusteredSubagentBadge = isClustered && Boolean(item.isSubagent);
+  const subagentBadgeLabel = isCompact
+    ? (en ? 'Sub' : '子代理')
+    : (labels?.subagent || (en ? 'Subagent' : '子代理'));
+  const subagentBadgeTooltip = showClusteredSubagentBadge
+    ? [
+        labels?.subagentTitle || (en ? 'Subagent session' : '该请求来自子代理（Subagent）会话'),
+        item.subagentTask && `${en ? 'Task' : '任务'}: ${item.subagentTask}`,
+      ]
+        .filter(Boolean)
+        .join('\n')
+    : undefined;
 
   const meta = resolveActivityRowVisualMeta(item, isSelected);
   const displayTime = formatCompactTimeLabel(item.mainTime);
@@ -170,10 +191,11 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
     const effectiveHasDate = hasDatePrefix ?? item.mainTime.includes(' ');
     const {
       gridClass,
+      gridStyle,
       rowColClass,
       sublineHideClass,
       sessionOrderClass,
-    } = resolveCompactGridLayout(isClustered, effectiveHasDate);
+    } = resolveCompactGridLayout(isClustered, effectiveHasDate, compactActionTier);
 
     const compactModelNode = meta.activeModel ? (
       <StudioTooltip position="above" maxWidth={480} className="min-w-0 shrink overflow-hidden" text={modelTooltipText}>
@@ -205,7 +227,10 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
           />
         )}
 
-        <div className={`${isFlatTimeline && embedded ? 'px-4' : 'px-3.5'} py-[10px] min-h-[46px] flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 ${gridClass}`}>
+        <div
+          style={gridStyle}
+          className={`${isFlatTimeline && embedded ? 'px-4' : 'px-3.5'} py-[10px] min-h-[46px] flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 ${gridClass}`}
+        >
           <ActivityTimelineTimeCell
             showDot={isClustered}
             displayTime={displayTime}
@@ -218,6 +243,9 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
             en={en}
             showStatusBadge={meta.showStatusBadge}
             statusBadgeClass={meta.statusBadgeClass}
+            showSubagentBadge={showClusteredSubagentBadge}
+            subagentLabel={subagentBadgeLabel}
+            subagentTooltip={subagentBadgeTooltip}
           />
 
           {!isClustered && (
@@ -350,7 +378,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
     const showSecondRow =
       showModelInSecondRow || Boolean(item.strategyLabel || meta.accountLabel) || meta.hasAnyUsage || meta.hasFirstToken || meta.hasTps;
 
-    const modelTargetClass = `${showModelOnFirstRow ? 'min-w-0 shrink' : 'shrink-0'} max-w-[260px] @[1200px]:max-w-[340px] overflow-hidden`;
+    const modelTargetClass = `${showModelOnFirstRow ? 'min-w-0 shrink' : 'shrink-0'} max-w-[260px] @[1200px]:max-w-[360px] @[1480px]:max-w-[480px] overflow-hidden`;
     const modelRouteNode = hasModelRoute ? (
       meta.isUpstreamDifferent && item.upstreamModel ? (
         <>
@@ -423,6 +451,9 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
               en={en}
               showStatusBadge={meta.showStatusBadge}
               statusBadgeClass={meta.statusBadgeClass}
+              showSubagentBadge={showClusteredSubagentBadge}
+              subagentLabel={subagentBadgeLabel}
+              subagentTooltip={subagentBadgeTooltip}
             />
 
             {meta.isPending && (
@@ -452,7 +483,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
             )}
 
             {showSourceAndRoute && item.workspaceName && (
-              <span className="hidden @[780px]:inline-flex items-center gap-1.5 shrink min-w-0 text-[12.5px] text-[var(--studio-text-secondary)] font-medium max-w-[180px] truncate">
+              <span className="hidden @[780px]:inline-flex items-center gap-1.5 shrink min-w-0 text-[12.5px] text-[var(--studio-text-secondary)] font-medium max-w-[180px] @[1200px]:max-w-[260px] @[1480px]:max-w-[360px] truncate">
                 <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
                 <span className="truncate">{highlight(item.workspaceName)}</span>
               </span>
@@ -565,7 +596,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
                         <StudioTooltip
                           position="above"
                           maxWidth={520}
-                          className="shrink-0 max-w-[260px] @[1200px]:max-w-[340px] overflow-hidden"
+                          className="shrink-0 max-w-[260px] @[1200px]:max-w-[360px] @[1480px]:max-w-[460px] overflow-hidden"
                           text={buildDetailedAccountTooltip(item, meta.accountLabel)}
                         >
                           <span className="truncate font-semibold text-[var(--studio-status-success)]">

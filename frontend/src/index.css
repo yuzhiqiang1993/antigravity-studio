@@ -455,9 +455,27 @@ html.dark {
 .studio-dot-gentle {
   animation: studio-dot-gentle 2200ms ease-in-out infinite;
 }
+/* 表格/列表在途状态圆点的柔光脉冲环（限定微型圆点，reduced-motion 下静态保留弱光圈） */
+@keyframes studio-dot-ripple {
+  0% {
+    transform: scale(0.78);
+    opacity: 0.7;
+  }
+  75%, 100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+.studio-dot-ripple {
+  animation: studio-dot-ripple 1800ms cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
 @media (prefers-reduced-motion: reduce) {
   .studio-dot-gentle {
     animation: none;
+  }
+  .studio-dot-ripple {
+    animation: none;
+    opacity: 0.25;
   }
 }
 

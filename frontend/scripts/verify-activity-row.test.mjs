@@ -7,6 +7,7 @@ import { ActivityClusterList } from '../src/screens/Activity/ActivityClusterList
 import { ActivityMasterHeader } from '../src/screens/Activity/ActivityMasterHeader.tsx';
 import {
   buildSessionCopyTooltip,
+  resolveCompactActionTier,
   resolveCompactGridLayout,
 } from '../src/screens/Activity/ActivityStreamRow.tsx';
 import { L5_ACTIVITY_ZH } from '../src/i18n/l5_activity.ts';
@@ -661,10 +662,37 @@ test('ActivityMasterHeader consolidates view controls into a single menu, disabl
   assert.match(pausedHtml, /已暂停滚动/);
 });
 
-test('compact layout widens action column to prevent pending badge overlap and includes full title in session hover tooltip', () => {
-  const layout = resolveCompactGridLayout(false, false);
-  assert.match(layout.gridClass, /148px_/);
-  assert.match(layout.gridClass, /156px_/);
+test('compact layout adapts action width by content tier, scales for wide viewports, and includes full title in hover tooltip', () => {
+  const compactTierLayout = resolveCompactGridLayout(false, false, 'compact');
+  assert.equal(compactTierLayout.gridStyle['--act-sm'], '102px');
+  assert.equal(compactTierLayout.gridStyle['--act-md'], '108px');
+  assert.match(compactTierLayout.gridClass, /var\(--act-sm\)/);
+  assert.match(compactTierLayout.gridClass, /@\[1340px\]:grid-cols-/);
+  assert.match(compactTierLayout.gridClass, /@\[1560px\]:grid-cols-/);
+
+  const statusTierLayout = resolveCompactGridLayout(false, false, 'status');
+  assert.equal(statusTierLayout.gridStyle['--act-sm'], '120px');
+  assert.equal(statusTierLayout.gridStyle['--act-md'], '128px');
+
+  assert.equal(
+    resolveCompactActionTier([
+      { statusCode: 200, statusTone: 'success', retryCount: 0, isSubagent: false },
+      { statusCode: 0, statusTone: 'pending', retryCount: 0, isSubagent: false },
+    ], true),
+    'compact',
+  );
+  assert.equal(
+    resolveCompactActionTier([
+      { statusCode: 499, statusTone: 'error', retryCount: 0, isSubagent: false },
+    ], false),
+    'status',
+  );
+  assert.equal(
+    resolveCompactActionTier([
+      { statusCode: 200, statusTone: 'success', retryCount: 0, isSubagent: true },
+    ], true),
+    'subagent',
+  );
 
   const tooltip = buildSessionCopyTooltip(
     'sess-abcdef123456',
@@ -682,6 +710,125 @@ test('compact layout widens action column to prevent pending badge overlap and i
   );
 });
 
+test('Option B: subagents with distinct child IDs merge into parent card and display row-level subagent badges', () => {
+  const sessionTitleMap = new Map([['parent-sess-1', '项目可维护性重构与优化']]);
+  const sessionWorkspaceMap = new Map([
+    ['parent-sess-1', { name: 'antigravity-studio-core', path: '/repo/antigravity-studio-core' }],
+  ]);
 
+  const parentRow = buildStreamRowFromActivityLog({
+    log: log({
+      id: 'parent-1',
+      status_code: 200,
+      duration_ms: 4200,
+      session_id: 'parent-sess-1',
+      session_title: '项目可维护性重构与优化',
+      is_subagent: false,
+      client_source: 'Antigravity App',
+      model_id: 'gemini-4-flash',
+      routed_account_email: 'worker@example.test',
+    }),
+    en: false,
+    isPrivacyMode: false,
+    modelConfig: null,
+    officialCatalog: null,
+    sessionTitleMap,
+    sessionWorkspaceMap,
+  });
 
+  const sub1Row = buildStreamRowFromActivityLog({
+    log: log({
+      id: 'sub-1',
+      status_code: 0,
+      duration_ms: 0,
+      session_id: 'child-conv-aaa',
+      is_subagent: true,
+      client_source: 'Antigravity App',
+      model_id: 'gemini-4-flash',
+      routed_account_email: 'worker@example.test',
+      extra_metadata_json: JSON.stringify({
+        parent_session_id: 'parent-sess-1',
+        subagent_task: '审查聚类逻辑与边界条件',
+      }),
+    }),
+    en: false,
+    isPrivacyMode: false,
+    modelConfig: null,
+    officialCatalog: null,
+    sessionTitleMap,
+    sessionWorkspaceMap,
+  });
+
+  const sub2Row = buildStreamRowFromActivityLog({
+    log: log({
+      id: 'sub-2',
+      status_code: 200,
+      duration_ms: 1900,
+      session_id: 'parent-sess-1::child-compound',
+      is_subagent: true,
+      client_source: 'Antigravity App',
+      model_id: 'gemini-4-flash',
+      routed_account_email: 'worker@example.test',
+    }),
+    en: false,
+    isPrivacyMode: false,
+    modelConfig: null,
+    officialCatalog: null,
+    sessionTitleMap,
+    sessionWorkspaceMap,
+  });
+
+  // sub1Row 即使没有直接传 session_title/workspace，也能通过 parentSessionId 继承父会话元数据
+  assert.equal(sub1Row.parentSessionId, 'parent-sess-1');
+  assert.equal(sub1Row.sessionTitle, '项目可维护性重构与优化');
+  assert.equal(sub1Row.workspaceName, 'antigravity-studio-core');
+  assert.equal(sub2Row.parentSessionId, 'parent-sess-1');
+
+  // 即使 sub-2 在前、parent 在后，三者仍并入同一组，且 group.headerItem 保持为主会话
+  const entries = [
+    { key: sub1Row.id, item: sub1Row },
+    { key: sub2Row.id, item: sub2Row },
+    { key: parentRow.id, item: parentRow },
+  ];
+  const groups = groupActivityStreamRows(entries, 'cluster');
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].entries.length, 3);
+  assert.equal(groups[0].headerItem.id, 'parent-1');
+  assert.equal(groups[0].headerItem.isSubagent, false);
+
+  const detailedHtml = renderToStaticMarkup(
+    React.createElement(ActivityClusterList, {
+      entries,
+      en: false,
+      mode: 'cluster',
+      density: 'detailed',
+    }),
+  );
+  // 卡片 Header 不应误贴子代理，只在两条子代理行展示 [子代理]
+  const [headerPart, bodyPart] = detailedHtml.split('</header>');
+  assert.doesNotMatch(headerPart, /子代理/);
+  assert.match(headerPart, /antigravity-studio-core/);
+  assert.match(headerPart, /3 条/);
+  assert.equal(bodyPart.match(/>子代理</g)?.length, 2);
+
+  // 精简模式下含子代理聚落卡片自动启用 156px / 166px 动作列档位且附带 1280px+ / 1520px+ 大窗自适应，仍完整保留行级 [子代理] 徽章
+  const compactLayout = resolveCompactGridLayout(true, false, 'subagent');
+  assert.equal(compactLayout.gridStyle['--act-sm'], '156px');
+  assert.equal(compactLayout.gridStyle['--act-md'], '166px');
+  assert.match(compactLayout.gridClass, /@\[1280px\]:grid-cols-/);
+  assert.match(compactLayout.gridClass, /@\[1520px\]:grid-cols-/);
+  const compactHtml = renderToStaticMarkup(
+    React.createElement(ActivityClusterList, {
+      entries,
+      en: false,
+      mode: 'cluster',
+      density: 'compact',
+    }),
+  );
+  const [, compactBody] = compactHtml.split('</header>');
+  assert.equal(compactBody.match(/>子代理</g)?.length, 2);
+  assert.match(compactBody, /studio-dot-ripple/);
+  assert.match(compactBody, /aria-label="请求中"/);
+  assert.doesNotMatch(compactBody, />请求中</);
+});
 
