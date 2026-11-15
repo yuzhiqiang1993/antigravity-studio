@@ -2085,6 +2085,8 @@ export const zhCN = {
   accountsBadgeSessionBoundMore: "... 等 $count 个会话",
   accountsPinAccount: "置顶账号",
   accountsUnpinAccount: "取消置顶",
+  accountsClaimProBenefitsMenu: "领取Pro福利",
+  accountsClaimProBenefitsCopied: "Pro 福利链接已复制到剪贴板，请在浏览器中打开",
   composerHudTitle: "客户端界面增强",
   composerHudSubtitle: "在客户端输入框上方显示用量状态，支持一键润色提示词",
   composerHudBadgeActive: "已启用 $injected/$total",
