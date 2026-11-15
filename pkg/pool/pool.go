@@ -58,7 +58,7 @@ func WithParentSessionResolver(resolve func(string) string) Option {
 			if parentID := strings.TrimSpace(resolve(sessionID)); parentID != "" {
 				return parentID
 			}
-			return defaultParentSessionResolver(sessionID)
+			return model.ParseParentSessionID(sessionID)
 		}
 	}
 }
@@ -98,7 +98,7 @@ func NewAccountPool(accountStore *store.AccountStore, opts ...Option) *AccountPo
 		circuitBreaker:        NewAccountCircuitBreaker(),
 		telemetryTracker:      telemetry,
 		selectors:             newSelectorRegistry(model.StrategyFailoverRelay, failover, resetFirst, sticky, swrr),
-		parentSessionResolver: defaultParentSessionResolver,
+		parentSessionResolver: model.ParseParentSessionID,
 		currentStrategy:       model.StrategyFailoverRelay,
 	}
 
@@ -163,12 +163,6 @@ func (p *AccountPool) SetStrategy(strategy model.AccountSelectionStrategy) {
 		// This reads stores and reacquires selectorMu; never call it while holding the commit lock.
 		p.CheckAndRestoreHostRelay()
 	}
-}
-
-// syncBindingStrategy 在每次选号前同步当前生效策略；
-// 若策略与上次绑定时不同（例如配置文件被外部修改），清空旧策略的绑定。调用方须持有 selectorMu。
-func (p *AccountPool) syncBindingStrategy(strategy model.AccountSelectionStrategy) {
-	p.syncBindingStrategyForDispatch(strategy, false)
 }
 
 func (p *AccountPool) syncBindingStrategyForDispatch(strategy model.AccountSelectionStrategy, modelDispatch bool) {
@@ -409,7 +403,7 @@ func (p *AccountPool) setSelectorThreshold(strategy model.AccountSelectionStrate
 
 func (p *AccountPool) resolveParentSessionID(sessionID string) string {
 	if p.parentSessionResolver == nil {
-		return defaultParentSessionResolver(sessionID)
+		return model.ParseParentSessionID(sessionID)
 	}
 	return strings.TrimSpace(p.parentSessionResolver(sessionID))
 }

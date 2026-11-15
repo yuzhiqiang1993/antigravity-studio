@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -393,9 +394,7 @@ func ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
 			if err := rows.Scan(&rowIdx, &blob); err != nil {
 				continue
 			}
-			if rowIdx > work.lastGenIdx {
-				work.lastGenIdx = rowIdx
-			}
+			work.lastGenIdx = max(work.lastGenIdx, rowIdx)
 			if len(blob) == 0 {
 				continue
 			}
@@ -432,9 +431,7 @@ func ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
 
 	if metaErr == nil {
 		work.genRowCount = genRowCount
-		if maxGenIdx > work.lastGenIdx {
-			work.lastGenIdx = maxGenIdx
-		}
+		work.lastGenIdx = max(work.lastGenIdx, maxGenIdx)
 	}
 	if work.ttftCount > 0 {
 		avg := int64(math.Round(float64(work.ttftSum) / float64(work.ttftCount)))
@@ -525,9 +522,7 @@ func cloneSessionDBLiveStep(src *SessionDBLiveStep) *SessionDBLiveStep {
 
 func cloneSessionDBHUDDetail(src SessionDBHUDDetail) SessionDBHUDDetail {
 	out := src
-	if len(src.Rows) > 0 {
-		out.Rows = append([]SessionDBGenRow(nil), src.Rows...)
-	}
+	out.Rows = slices.Clone(src.Rows)
 	if src.AvgFirstTokenMs != nil {
 		v := *src.AvgFirstTokenMs
 		out.AvgFirstTokenMs = &v

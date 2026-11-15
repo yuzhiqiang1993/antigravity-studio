@@ -185,12 +185,8 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 			maxTtft = b.firstTokenList[0]
 			for _, v := range b.firstTokenList {
 				sum += v
-				if v < minTtft {
-					minTtft = v
-				}
-				if v > maxTtft {
-					maxTtft = v
-				}
+				minTtft = min(minTtft, v)
+				maxTtft = max(maxTtft, v)
 			}
 			avgTtft = sum / int64(len(b.firstTokenList))
 		}
@@ -204,12 +200,8 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 			maxDuration = b.durationList[0]
 			for _, v := range b.durationList {
 				sum += v
-				if v < minDuration {
-					minDuration = v
-				}
-				if v > maxDuration {
-					maxDuration = v
-				}
+				minDuration = min(minDuration, v)
+				maxDuration = max(maxDuration, v)
 			}
 			avgDuration = sum / int64(len(b.durationList))
 		}
@@ -223,12 +215,8 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 			maxVal := b.tpsList[0]
 			for _, v := range b.tpsList {
 				sum += v
-				if v < minVal {
-					minVal = v
-				}
-				if v > maxVal {
-					maxVal = v
-				}
+				minVal = min(minVal, v)
+				maxVal = max(maxVal, v)
 			}
 			avgVal := sum / float64(len(b.tpsList))
 			avgTpsPtr = &avgVal
@@ -315,15 +303,11 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 	var maxAvgTps float64 = 100.0
 	var maxAvgDuration int64 = 1
 	for _, s := range validStats {
-		if s.AverageFirstTokenMs > maxAvgTtft {
-			maxAvgTtft = s.AverageFirstTokenMs
+		maxAvgTtft = max(maxAvgTtft, s.AverageFirstTokenMs)
+		if s.AverageTps != nil {
+			maxAvgTps = max(maxAvgTps, *s.AverageTps)
 		}
-		if s.AverageTps != nil && *s.AverageTps > maxAvgTps {
-			maxAvgTps = *s.AverageTps
-		}
-		if s.AverageDurationMs > maxAvgDuration {
-			maxAvgDuration = s.AverageDurationMs
-		}
+		maxAvgDuration = max(maxAvgDuration, s.AverageDurationMs)
 	}
 
 	return model.ModelLatencyOverview{

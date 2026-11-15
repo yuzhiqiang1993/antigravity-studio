@@ -59,7 +59,7 @@ func ValidateInputTokenBudget(
 		tokens += 8 + estimateText(k) + estimateJSONValue(v)
 	}
 
-	protectedTokens := tokens + maxOfInt64(inputBudgetProtectedHeadroomTokens, tokens*5/100)
+	protectedTokens := tokens + max(inputBudgetProtectedHeadroomTokens, tokens*5/100)
 	if protectedTokens <= *limit {
 		return nil
 	}
@@ -246,12 +246,4 @@ func hasAnyKey(obj map[string]any, keys ...string) bool {
 		}
 	}
 	return false
-}
-
-// maxOfInt64 取两个 int64 的较大值（Go 1.21+ 已有内建 max，这里为可读性保留薄封装）。
-func maxOfInt64(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-	return b
 }

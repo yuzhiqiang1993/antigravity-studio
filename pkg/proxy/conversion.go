@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -1007,7 +1008,7 @@ func sortedToolIndexes(tools map[int]*geminiPendingTool) []int {
 	for index := range tools {
 		indexes = append(indexes, index)
 	}
-	sortInts(indexes)
+	slices.Sort(indexes)
 	return indexes
 }
 
@@ -1020,14 +1021,6 @@ type sseProtocolError struct {
 }
 
 func (e *sseProtocolError) Error() string { return e.message }
-
-// readSSEData 读取一个有界 SSE 事件的数据负载。
-//
-// done=true 表示收到 `[DONE]` 终止标记。
-func readSSEData(reader *bufio.Reader) (payload string, done bool, err error) {
-	payload, _, done, err = readSSEEvent(reader)
-	return
-}
 
 // readSSEEvent 同时保留事件名；事件名与 data 共用单行及单事件大小限制。
 func readSSEEvent(reader *bufio.Reader) (payload, event string, done bool, err error) {

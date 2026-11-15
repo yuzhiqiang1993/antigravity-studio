@@ -249,7 +249,7 @@ func wireUsageSnapshots(t *testing.T, body string, stream bool) []map[string]any
 		payloads = nil
 		reader := bufio.NewReader(strings.NewReader(body))
 		for {
-			payload, done, err := readSSEData(reader)
+			payload, _, done, err := readSSEEvent(reader)
 			if errors.Is(err, io.EOF) || done {
 				break
 			}
@@ -800,7 +800,7 @@ func TestOfficialDisabledHostCredentials(t *testing.T) {
 				t.Cleanup(s.clientRegistry.CloseAll)
 				s.clientRegistry.GlobalAPIClient().Transport = transport
 				s.clientRegistry.GetGatewayClient(nil).Transport = transport
-				s.httpClient = s.buildHttpClient()
+				s.httpClient = s.buildHttpClientWithRegistry(s.clientRegistry)
 				body := `{"metadata":{"ideType":"ANTIGRAVITY"}}`
 				if strings.Contains(entry.path, "generateContent") {
 					body = `{"model":"claude-sonnet-4"}`

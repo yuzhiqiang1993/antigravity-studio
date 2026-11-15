@@ -104,10 +104,7 @@ func ReadCliHistory(historyFile string) map[string]CliConversation {
 		if ws == "" && workspace != "" {
 			ws = workspace
 		}
-		updated := existing.TimestampMillis
-		if ts > updated {
-			updated = ts
-		}
+		updated := max(existing.TimestampMillis, ts)
 		result[cid] = CliConversation{
 			ID:              cid,
 			Title:           title,

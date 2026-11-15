@@ -13,21 +13,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-const hudEligibleActivityWhere = `
-	status_code >= 200 AND status_code < 400
-	AND coalesce(error_source, '') = ''
-	AND coalesce(error_message, '') = ''
-	AND is_subagent = 0
-	AND lower(coalesce(compression_state, '')) NOT IN (
-		'terminal_classifier',
-		'title_generation',
-		'chapter_title',
-		'agent_monitoring',
-		'web_search',
-		'compression_task'
-	)
-`
-
 const hudCompletedSuccessWhere = `
 	status_code >= 200 AND status_code < 400
 	AND coalesce(error_source, '') = ''

@@ -56,7 +56,7 @@ var (
 	sessionSourceCache sync.Map // sessionID (lowercase) -> clientSource
 
 	parentSessionResolverMu     sync.RWMutex
-	globalParentSessionResolver func(string) string = defaultParentSessionResolver
+	globalParentSessionResolver func(string) string = model.ParseParentSessionID
 )
 
 // SetDefaultParentSessionResolver 注入全局默认父会话解析器（供 DetectClientSource / DetectIsSubagent 使用）
@@ -64,7 +64,7 @@ func SetDefaultParentSessionResolver(resolver func(string) string) {
 	parentSessionResolverMu.Lock()
 	defer parentSessionResolverMu.Unlock()
 	if resolver == nil {
-		globalParentSessionResolver = defaultParentSessionResolver
+		globalParentSessionResolver = model.ParseParentSessionID
 		return
 	}
 	globalParentSessionResolver = resolver
@@ -79,15 +79,7 @@ func resolveGlobalParentSession(sessionID string) string {
 			return res
 		}
 	}
-	return defaultParentSessionResolver(sessionID)
-}
-
-func defaultParentSessionResolver(sessionID string) string {
-	parent, _, found := strings.Cut(strings.TrimSpace(sessionID), "::")
-	if !found {
-		return ""
-	}
-	return strings.TrimSpace(parent)
+	return model.ParseParentSessionID(sessionID)
 }
 
 // DetectClientSource 精准探测请求发起方宿主身份（1:1 对齐 CMP ClientSourceDetector.kt）
@@ -343,10 +335,7 @@ func DetectIsSubagent(r *http.Request, sessionID string, bodyBytes []byte) bool 
 
 	var lower string
 	if len(bodyBytes) > 0 {
-		maxLen := 16384
-		if len(bodyBytes) < maxLen {
-			maxLen = len(bodyBytes)
-		}
+		maxLen := min(len(bodyBytes), 16384)
 		lower = strings.ToLower(string(bodyBytes[:maxLen]))
 
 		// 显式 JSON 字段声明

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -21,7 +20,6 @@ const (
 
 type localSessionCandidate struct {
 	convID           string
-	sourceType       model.SessionSourceType
 	clientSource     string
 	modelID          string
 	requestedModelID string
@@ -62,7 +60,7 @@ func (s *StudioService) readSessionDBLiveStep(convID string) (*session.SessionDB
 		if root.rootDir == "" {
 			continue
 		}
-		dbPath := filepath.Join(root.rootDir, "conversations", convID+".db")
+		dbPath := conversationDBPath(root.rootDir, convID)
 		step, ok := session.ReadSessionDBLiveStep(dbPath)
 		if !ok || step == nil {
 			continue

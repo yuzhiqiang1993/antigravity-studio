@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -220,13 +221,10 @@ func ExtractTitleContext(opts TitleContextOptions) string {
 		} else {
 			builder.WriteString("\n\n[Supporting Context]:\n")
 		}
-		start := len(assistantSummaries) - 2
-		if start < 0 {
-			start = 0
-		}
+		start := max(len(assistantSummaries)-2, 0)
 		var excerpts []string
 		for _, summary := range assistantSummaries[start:] {
-			excerpts = append(excerpts, truncateRunes(summary, 120))
+			excerpts = append(excerpts, TruncateRunes(summary, 120))
 		}
 		if len(excerpts) > 0 {
 			if opts.IsZh {
@@ -236,10 +234,10 @@ func ExtractTitleContext(opts TitleContextOptions) string {
 			}
 			references.WriteString(strings.Join(excerpts, "\n"))
 		}
-		builder.WriteString(truncateRunes(references.String(), titleContextRefsBudget))
+		builder.WriteString(TruncateRunes(references.String(), titleContextRefsBudget))
 	}
 
-	return truncateRunes(builder.String(), titleContextTotalBudget)
+	return TruncateRunes(builder.String(), titleContextTotalBudget)
 }
 
 // readTranscriptForTitle 流式读取 transcript 并回调各类素材。
@@ -274,14 +272,7 @@ func readTranscriptForTitle(
 			if json.Unmarshal([]byte(line), &entry) != nil {
 				continue
 			}
-			truncated := false
-			for _, field := range entry.TruncatedFields {
-				if field == "content" {
-					truncated = true
-					break
-				}
-			}
-			if truncated {
+			if slices.Contains(entry.TruncatedFields, "content") {
 				if idx := titleStepIndexRe.FindStringSubmatch(line); len(idx) == 2 {
 					*truncatedSteps = append(*truncatedSteps, truncatedStep{Index: idx[1], Content: entry.Content})
 				}
@@ -462,7 +453,7 @@ func sanitizeAssistantText(content string) string {
 		return ""
 	}
 	if length > 800 {
-		return truncateRunes(joined, 500)
+		return TruncateRunes(joined, 500)
 	}
 	return joined
 }
@@ -526,7 +517,7 @@ func summarizeRequest(input string, budget int) string {
 		}
 	}
 	if len(chosen) == 0 {
-		return truncateRunes(input, budget)
+		return TruncateRunes(input, budget)
 	}
 	indices := make([]int, 0, len(chosen))
 	for index := range chosen {
@@ -554,7 +545,7 @@ func firstMarkdownTitle(path string) string {
 		if strings.HasPrefix(line, "#") {
 			title := strings.TrimSpace(strings.TrimLeft(line, "#"))
 			if title != "" {
-				return truncateRunes(title, 80)
+				return TruncateRunes(title, 80)
 			}
 		}
 	}
@@ -579,15 +570,4 @@ func fileNameOf(path string) string {
 		return base
 	}
 	return cleaned
-}
-
-func truncateRunes(value string, max int) string {
-	if max <= 0 {
-		return ""
-	}
-	runes := []rune(value)
-	if len(runes) <= max {
-		return value
-	}
-	return string(runes[:max])
 }

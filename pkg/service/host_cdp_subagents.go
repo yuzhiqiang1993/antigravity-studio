@@ -153,7 +153,7 @@ func (s *StudioService) resolveHUDParentFromSessionRoots(childID string) string 
 				continue
 			}
 			subFile := filepath.Join(brainDir, entry.Name(), ".system_generated", "subagents", childID+".json")
-			if fi, err := os.Stat(subFile); err == nil && !fi.IsDir() {
+			if fileExists(subFile) {
 				return entry.Name()
 			}
 		}
@@ -306,9 +306,7 @@ func (s *StudioService) collectHUDSubagentsSummary(
 						int(r.Reasoning),
 					)
 				}
-				if detail.UpdatedAtMs > st.lastActivityTs {
-					st.lastActivityTs = detail.UpdatedAtMs
-				}
+				st.lastActivityTs = max(st.lastActivityTs, detail.UpdatedAtMs)
 			}
 		}
 		summaryTokens += st.item.TotalTokens
@@ -330,10 +328,7 @@ func (s *StudioService) collectHUDSubagentsSummary(
 		return activeList[i].item.ID < activeList[j].item.ID
 	})
 
-	limit := len(activeList)
-	if limit > hudSubagentMaxItems {
-		limit = hudSubagentMaxItems
-	}
+	limit := min(len(activeList), hudSubagentMaxItems)
 	items := make([]model.ComposerHUDSubagentItem, 0, limit)
 	for i := 0; i < limit; i++ {
 		items = append(items, activeList[i].item)
@@ -502,13 +497,9 @@ func (s *StudioService) scanHUDSubagentDiskMetadata(convID string, ensureState f
 				continue
 			}
 			if info, statErr := entry.Info(); statErr == nil {
-				if modMs := info.ModTime().UnixMilli(); modMs > st.diskModMs {
-					st.diskModMs = modMs
-				}
+				st.diskModMs = max(st.diskModMs, info.ModTime().UnixMilli())
 			}
-			if subDoc.SpawnStepIndex > st.spawnStepIndex {
-				st.spawnStepIndex = subDoc.SpawnStepIndex
-			}
+			st.spawnStepIndex = max(st.spawnStepIndex, subDoc.SpawnStepIndex)
 			if t := strings.TrimSpace(subDoc.SubagentDescriptor.TypeName); t != "" && st.item.TypeName == "" {
 				st.item.TypeName = t
 			}
@@ -591,9 +582,7 @@ func (s *StudioService) mergeHUDSubagentActivityLogs(
 			continue
 		}
 		st.activityCount++
-		if ts > st.lastActivityTs {
-			st.lastActivityTs = ts
-		}
+		st.lastActivityTs = max(st.lastActivityTs, ts)
 		if m := strings.TrimSpace(modelID); m != "" {
 			st.item.ModelID = m
 		}

@@ -239,17 +239,14 @@ func (s *StudioService) collectSessionCandidatesWithSummaries(references session
 		var index map[string]session.AgyHubSummaryItem
 		var indexModMs int64
 		if root.sourceType == model.SessionSourceStandaloneApp {
-			pbPath := filepath.Join(root.rootDir, "agyhub_summaries_proto.pb")
+			pbPath := jetboxSummariesProtoPath(root)
 			indexModMs = latestFileModTimeMillis(pbPath)
 			index, err = session.DecodeAgyHubSummariesWithStatus(pbPath)
 			if err != nil {
 				incomplete = true
 			}
 		} else if root.sourceType == model.SessionSourceCLI {
-			pbPath := filepath.Join(root.rootDir, "jetbox_summaries_proto.pb")
-			if !fileExists(pbPath) {
-				pbPath = filepath.Join(root.rootDir, "agyhub_summaries_proto.pb")
-			}
+			pbPath := jetboxSummariesProtoPath(root)
 			indexModMs = latestFileModTimeMillis(pbPath)
 			index, _ = session.DecodeAgyHubSummariesWithStatus(pbPath)
 		}
@@ -327,8 +324,7 @@ func (s *StudioService) collectSessionCandidatesWithSummaries(references session
 			if dup[rootKey] || deleted[id] {
 				continue
 			}
-			if !fileExists(filepath.Join(root.rootDir, "conversations", id+".db")) &&
-				!fileExists(filepath.Join(root.rootDir, "conversations", id+".pb")) {
+			if !hasConversationStoreFile(root.rootDir, id) {
 				transcript, err := resolveTranscriptPathWithStatus(filepath.Join(root.rootDir, "brain", id))
 				if err != nil {
 					incomplete = true
@@ -355,10 +351,9 @@ func (s *StudioService) resolveSessionCandidate(
 	id := candidate.id
 	root := candidate.root
 
-	conversationsDir := filepath.Join(root.rootDir, "conversations")
+	dbFile := conversationDBPath(root.rootDir, id)
+	pbFile := conversationStoreFilePath(root.rootDir, id, ".pb")
 	brainDir := filepath.Join(root.rootDir, "brain", id)
-	dbFile := filepath.Join(conversationsDir, id+".db")
-	pbFile := filepath.Join(conversationsDir, id+".pb")
 	hasPhysicalDB := fileExists(dbFile) || fileExists(pbFile)
 	hasBrainDir := dirExists(brainDir)
 
@@ -982,6 +977,37 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func conversationStoreFilePath(rootDir, sessionID, suffix string) string {
+	return filepath.Join(rootDir, "conversations", sessionID+suffix)
+}
+
+func conversationDBPath(rootDir, sessionID string) string {
+	return conversationStoreFilePath(rootDir, sessionID, ".db")
+}
+
+func hasConversationStoreFile(rootDir, sessionID string) bool {
+	return fileExists(conversationDBPath(rootDir, sessionID)) ||
+		fileExists(conversationStoreFilePath(rootDir, sessionID, ".pb"))
+}
+
+func hasConversationStoreFileLstat(rootDir, sessionID string) bool {
+	for _, suffix := range []string{".db", ".pb"} {
+		if entry, err := os.Lstat(conversationStoreFilePath(rootDir, sessionID, suffix)); err == nil && !entry.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
+func jetboxSummariesProtoPath(root sessionRoot) string {
+	if root.sourceType == model.SessionSourceCLI {
+		if jetbox := filepath.Join(root.rootDir, "jetbox_summaries_proto.pb"); fileExists(jetbox) {
+			return jetbox
+		}
+	}
+	return filepath.Join(root.rootDir, "agyhub_summaries_proto.pb")
 }
 
 func fileExists(path string) bool {

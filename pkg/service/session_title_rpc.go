@@ -193,12 +193,7 @@ func (s *StudioService) sessionCurrentTitle(sessionID string, root sessionRoot) 
 
 	var indexTitle string
 	var indexModMs int64
-	pbPath := filepath.Join(root.rootDir, "agyhub_summaries_proto.pb")
-	if root.sourceType == model.SessionSourceCLI {
-		if jetbox := filepath.Join(root.rootDir, "jetbox_summaries_proto.pb"); fileExists(jetbox) {
-			pbPath = jetbox
-		}
-	}
+	pbPath := jetboxSummariesProtoPath(root)
 	if fileExists(pbPath) {
 		indexModMs = latestFileModTimeMillis(pbPath)
 		indexTitle = strings.TrimSpace(session.DecodeAgyHubSummaries(pbPath)[sessionID].Title)
@@ -218,7 +213,7 @@ func (s *StudioService) sessionWorkspaceName(sessionID string, root sessionRoot)
 	if custom, _ := s.readSessionCustomMeta(sessionID, root); strings.TrimSpace(custom.Workspace) != "" {
 		return filepath.Base(custom.Workspace)
 	}
-	if workspace := session.ReadSessionDBWorkspace(filepath.Join(root.rootDir, "conversations", sessionID+".db")); workspace != "" {
+	if workspace := session.ReadSessionDBWorkspace(conversationDBPath(root.rootDir, sessionID)); workspace != "" {
 		return filepath.Base(workspace)
 	}
 	return ""

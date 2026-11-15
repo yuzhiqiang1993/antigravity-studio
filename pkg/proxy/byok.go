@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -161,17 +162,8 @@ func resolveTierMember(
 				if model.CatalogFamilyBase(*v) != familyBase {
 					continue
 				}
-			} else {
-				matchedID := false
-				for _, id := range ids {
-					if v.VariantID == id {
-						matchedID = true
-						break
-					}
-				}
-				if !matchedID {
-					continue
-				}
+			} else if !slices.Contains(ids, v.VariantID) {
+				continue
 			}
 			if !isConcreteVariantRoutable(*v, bindingByID, providersByID) {
 				continue
@@ -378,8 +370,8 @@ func findActiveCustomImageVariant(
 		if !ok {
 			continue
 		}
-		if hasRole(binding.Capabilities.Roles, model.ModelRoleImageGeneration) ||
-			hasModality(binding.Capabilities.OutputModalities, model.ModelModalityImage) {
+		if slices.Contains(binding.Capabilities.Roles, model.ModelRoleImageGeneration) ||
+			slices.Contains(binding.Capabilities.OutputModalities, model.ModelModalityImage) {
 			return v
 		}
 	}
@@ -398,24 +390,6 @@ func resolveImageGenerationVariant(
 		return nil
 	}
 	return findActiveCustomImageVariant(cfg, bindingByID, providersByID)
-}
-
-func hasRole(roles []model.ModelRole, target model.ModelRole) bool {
-	for _, r := range roles {
-		if r == target {
-			return true
-		}
-	}
-	return false
-}
-
-func hasModality(modalities []model.ModelModality, target model.ModelModality) bool {
-	for _, m := range modalities {
-		if m == target {
-			return true
-		}
-	}
-	return false
 }
 
 // preferredVariant 按推理档位优先级优选候选

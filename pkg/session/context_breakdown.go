@@ -404,12 +404,7 @@ func calcImageTileTokens(w, h int) int64 {
 	}
 	tilesX := (w + imageTileEdgePx - 1) / imageTileEdgePx
 	tilesY := (h + imageTileEdgePx - 1) / imageTileEdgePx
-	tiles := tilesX * tilesY
-	if tiles < 1 {
-		tiles = 1
-	} else if tiles > maxImageTilesPerFile {
-		tiles = maxImageTilesPerFile
-	}
+	tiles := min(max(tilesX*tilesY, 1), maxImageTilesPerFile)
 	return int64(tiles) * attachmentTokensImage
 }
 

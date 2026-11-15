@@ -184,13 +184,7 @@ func (r *accountWakeRunner) Start(parentCtx context.Context, req model.AccountWa
 	if len(targetAccounts) == 0 {
 		return fmt.Errorf("没有可唤醒的账号")
 	}
-	concurrency := req.Concurrency
-	if concurrency <= 0 {
-		concurrency = 1
-	}
-	if concurrency > len(targetAccounts) {
-		concurrency = len(targetAccounts)
-	}
+	concurrency := min(max(req.Concurrency, 1), len(targetAccounts))
 	states := make(map[string]model.AccountWakeItemState, len(r.progress.States))
 	for id, state := range r.progress.States {
 		states[id] = state

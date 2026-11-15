@@ -148,7 +148,7 @@ func (s *StudioService) readSessionDBHUDDetail(convID string) (session.SessionDB
 		if root.rootDir == "" {
 			continue
 		}
-		dbPath := filepath.Join(root.rootDir, "conversations", convID+".db")
+		dbPath := conversationDBPath(root.rootDir, convID)
 		detail, ok := session.ReadSessionDBHUDDetail(dbPath)
 		if !ok {
 			continue

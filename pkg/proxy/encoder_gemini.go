@@ -3,6 +3,7 @@ package proxy
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 )
 
 // Gemini / Cloud Code 下游 SSE 编码器。
@@ -196,7 +197,7 @@ func (e *GeminiStreamEncoder) flushTools(choiceIndex, toolIndex int) []string {
 	for index := range e.pendingTools {
 		indexes = append(indexes, index)
 	}
-	sortInts(indexes)
+	slices.Sort(indexes)
 
 	frames := make([]string, 0, len(indexes))
 	for _, index := range indexes {
@@ -249,7 +250,7 @@ func (e *GeminiStreamEncoder) candidateIndexes() []int {
 	for index := range set {
 		indexes = append(indexes, index)
 	}
-	sortInts(indexes)
+	slices.Sort(indexes)
 	return indexes
 }
 
@@ -354,12 +355,4 @@ func geminiUsageMetadata(usage *NeutralUsage) map[string]any {
 		metadata["cachedContentTokenCount"] = cacheRead
 	}
 	return metadata
-}
-
-func sortInts(values []int) {
-	for i := 1; i < len(values); i++ {
-		for j := i; j > 0 && values[j] < values[j-1]; j-- {
-			values[j], values[j-1] = values[j-1], values[j]
-		}
-	}
 }

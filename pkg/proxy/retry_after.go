@@ -15,8 +15,6 @@ const (
 	retryBaseDelayMs = 500
 	// maxInPlaceBackoffMs 原地退避上限，避免长时间占住客户端连接
 	maxInPlaceBackoffMs = 3000
-	// relayCooldownSeconds 触发接力后失败账号的冷却时长兜底值
-	relayCooldownSeconds = 30
 )
 
 // ParseRetryAfterMs 解析上游 Retry-After 系列响应头，返回建议等待毫秒数。

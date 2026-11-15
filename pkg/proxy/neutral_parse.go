@@ -387,7 +387,7 @@ func parseAnthropicNeutral(root, payload map[string]any, streamHint bool, diag *
 				}
 				texts = append(texts, stringValue(part, "text"))
 			}
-			req.SystemPrompt = joinText(texts)
+			req.SystemPrompt = strings.Join(texts, "\n")
 		default:
 			return nil, fmt.Errorf("Anthropic system 格式无法转换")
 		}
@@ -489,7 +489,7 @@ func readAnthropicToolResult(value any) (string, error) {
 			}
 			texts = append(texts, stringValue(part, "text"))
 		}
-		return joinText(texts), nil
+		return strings.Join(texts, "\n"), nil
 	default:
 		return "", fmt.Errorf("Anthropic tool_result 格式无法转换")
 	}

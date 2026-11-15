@@ -422,9 +422,7 @@ func (s *StudioService) GetOverviewData() (*model.OverviewData, error) {
 				nonRetiring++
 			}
 		}
-		if nonRetiring > activeReqs {
-			activeReqs = nonRetiring
-		}
+		activeReqs = max(activeReqs, nonRetiring)
 	}
 
 	return &model.OverviewData{
