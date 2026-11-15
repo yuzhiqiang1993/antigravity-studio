@@ -7,6 +7,7 @@
 
 import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
 import type { ContextBreakdown } from '../../mygo';
+import { DISPLAY_LEVEL_TOKENS } from '../Accounts/dialogs/modelDispatchLogic.ts';
 import { lowestQuota } from '../Accounts/quotaBuckets.ts';
 import {
   formatQuotaPercent,
@@ -153,7 +154,7 @@ const PHASE_WEIGHTS: Record<SessionFlowPhase, number> = {
 };
 
 /** 宿主、会话与模型卡片使用相同优先级，活跃传输优先于终态。 */
-export function dominantFlowPhase(phases: SessionFlowPhase[]): SessionFlowPhase | null {
+function dominantFlowPhase(phases: SessionFlowPhase[]): SessionFlowPhase | null {
   let best: SessionFlowPhase | null = null;
   let bestWeight = Number.POSITIVE_INFINITY;
   for (const phase of phases) {
@@ -166,7 +167,7 @@ export function dominantFlowPhase(phases: SessionFlowPhase[]): SessionFlowPhase 
   return best;
 }
 
-export function normalizePhase(raw: unknown): SessionFlowPhase {
+function normalizePhase(raw: unknown): SessionFlowPhase {
   const value = String(raw ?? '')
     .trim()
     .toUpperCase()
@@ -648,7 +649,7 @@ function toNullableNumber(value: unknown): number | null {
 }
 
 /** 将后端任意形状的在途会话载荷归一化为 TopologySession */
-export function normalizeTopologySession(raw: any, startedAtMs: number): TopologySession | null {
+function normalizeTopologySession(raw: any, startedAtMs: number): TopologySession | null {
   if (!raw || typeof raw !== 'object') return null;
 
   const sessionId = firstNonEmpty(raw.session_id, raw.sessionId, raw.id, raw.request_id, raw.requestId);
@@ -849,11 +850,10 @@ const REASONING_LEVEL_LABELS: Record<string, string> = {
 /** 去掉展示名末尾的档位后缀（对齐 CMP `stripDisplayLevelSuffix`）。 */
 export function stripDisplayLevelSuffix(displayName: string): string {
   let value = String(displayName ?? '').trim();
-  const tokens = ['thinking', 'adaptive', 'x-high', 'x_high', 'xhigh', 'medium', 'auto', 'custom', 'default', 'high', 'max', 'low', 'off'];
   for (;;) {
     const lower = value.toLowerCase();
     let matched = false;
-    for (const token of tokens) {
+    for (const token of DISPLAY_LEVEL_TOKENS) {
       if (lower.endsWith(` (${token})`)) {
         value = value.slice(0, value.length - token.length - 3).trim();
         matched = true;

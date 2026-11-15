@@ -118,7 +118,7 @@ function getModelFamily(modelId: string): { name: string; badgeClass: string } {
 }
 
 /** 深度美化并解析模型选项，彻底消除内部 raw id（如 byok-gemini-4-argon-85033c7b-high）。 */
-export function resolveModelPresentation(
+function resolveModelPresentation(
   rawModelId: string,
   config: AppConfig | null,
   en = false
@@ -201,7 +201,7 @@ export function resolveModelPresentation(
 }
 
 /** 深度美化并解析会话选项，优先使用真实标题并折叠子代理 */
-export function resolveSessionPresentation(
+function resolveSessionPresentation(
   item: ActivityFilterFacet,
   sessions: SessionItem[],
   en = false

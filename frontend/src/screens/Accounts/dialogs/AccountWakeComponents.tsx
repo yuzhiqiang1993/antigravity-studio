@@ -254,8 +254,6 @@ function formatCompactCountdown(
   return '< 1m';
 }
 
-export const formatWeeklyCountdown = formatCompactCountdown;
-
 export interface ArgonWeeklyInfo {
   isSupported: boolean;
   isShared: boolean;
@@ -285,7 +283,7 @@ export function resolveArgonWeeklyInfo(
   if (argon.state === 'independent') {
     const weekly = argon.weekly;
     if (!weekly) return null;
-    const cd = formatWeeklyCountdown(weekly.resetTimeEpochSeconds, nowEpochSeconds);
+    const cd = formatCompactCountdown(weekly.resetTimeEpochSeconds, nowEpochSeconds);
     const exhausted = isQuotaTrulyExhausted(weekly);
     const pct = resolveQuotaPercent(weekly);
     const pctText = `${formatQuotaPercent(pct)}%`;
@@ -314,7 +312,7 @@ export function resolveArgonWeeklyInfo(
           (m) => !m.disabled && (m.family || '').toLowerCase() === 'gemini' && m.window === 'weekly'
         )
       );
-    const cd = weekly ? formatWeeklyCountdown(weekly.resetTimeEpochSeconds, nowEpochSeconds) : null;
+    const cd = weekly ? formatCompactCountdown(weekly.resetTimeEpochSeconds, nowEpochSeconds) : null;
     const exhausted = isQuotaTrulyExhausted(weekly);
     const pct = weekly ? resolveQuotaPercent(weekly) : undefined;
     const pctText = pct != null ? `${formatQuotaPercent(pct)}%` : '';

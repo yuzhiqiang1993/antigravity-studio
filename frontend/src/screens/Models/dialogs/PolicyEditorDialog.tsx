@@ -71,7 +71,7 @@ function parseTokenOrSuffix(text: string): number | null {
 }
 
 /** 清洗模型展示名（1:1 对齐 CMP `cleanModelDisplayName`，剥离内部前缀）。 */
-export function cleanModelDisplayName(displayName: string | null | undefined, modelId: string): string {
+function cleanModelDisplayName(displayName: string | null | undefined, modelId: string): string {
   const raw = displayName?.trim() ? displayName : modelId;
   const cleaned = raw
     .replace(/^p_[0-9a-zA-Z]+-/, '')
