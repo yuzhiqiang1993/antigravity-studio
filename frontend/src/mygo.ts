@@ -476,6 +476,7 @@ export interface AppConfig {
   quota_active_interval_seconds: number;
   quota_background_interval_seconds: number;
   custom_pricing_path: string | null;
+  pricing_overrides?: Record<string, ModelPricingOverride>;
   ai_title_model: string;
   has_completed_onboarding: boolean;
   session_auto_refresh_seconds: number;
@@ -853,6 +854,23 @@ export interface ModelPreset {
   enabled: boolean;
 }
 
+/**
+ * ModelPricingOverride 单模型用户自定义计价覆盖规则。
+ * Mode 支持：
+ *   - "alias": 复用费率目录中已有的参考键（AliasKey）
+ *   - "custom": 使用自定义美元 / 百万 Token 单价
+ *   - "free": 显式标记为免费（全维度 $0 且计为完整计价）
+ */
+export interface ModelPricingOverride {
+  mode: string;
+  alias_key?: string;
+  input?: number;
+  output?: number;
+  cache_read?: number;
+  cache_write?: number;
+  reasoning?: number;
+}
+
 /** ModelQuotaInfo 单个模型或模型族的配额槽位 */
 export interface ModelQuotaInfo {
   id: string;
@@ -1091,6 +1109,25 @@ export interface OverviewData {
 
 /** PresetCategory 预设分类 */
 export type PresetCategory = "ALL" | "AGGREGATOR" | "RECOMMENDED" | "OFFICIAL" | "LOCAL_CUSTOM";
+
+/** PricingCatalogCandidate 费率目录候选条目，供前端搜索与关联参考定价。 */
+export interface PricingCatalogCandidate {
+  key: string;
+  provider: string;
+  model_id: string;
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
+  reasoning: number;
+  has_input: boolean;
+  has_output: boolean;
+  has_cache_read: boolean;
+  has_cache_write: boolean;
+  has_reasoning: boolean;
+  reasoning_from_output: boolean;
+  has_tiers: boolean;
+}
 
 /** PromptOptimizeRequest 提示词增强优化请求 */
 export interface PromptOptimizeRequest {
@@ -1515,6 +1552,14 @@ export interface UsageModelBucket {
   pricing_matched: boolean;
   /** CostLowerBound 为真表示该模型成本只是下界 */
   cost_lower_bound: boolean;
+  /** PricingTargetKey 为配置该模型计费覆盖规则的主键（BYOK 为 provider/providerModel，官方为规范 ID）。 */
+  pricing_target_key?: string;
+  /** PricingResponseKey 在 BYOK 路由返回的实际模型名与绑定模型名不同时记录具体返回键。 */
+  pricing_response_key?: string;
+  /** PricingMatchedKey 记录实际命中的目录或覆盖费率键，供界面透视计费来源。 */
+  pricing_matched_key?: string;
+  /** PricingOverrideKey 在命中用户自定义计费覆盖规则时记录对应规则键。 */
+  pricing_override_key?: string;
 }
 
 /**
@@ -2132,6 +2177,10 @@ export const StudioService = {
   saveProviderWithBindings(provider: Provider, bindings: ProviderModelBinding[]): Promise<void> {
     return call("StudioService.SaveProviderWithBindings", provider, bindings);
   },
+  /** SearchPricingCatalog 在当前生效的费率目录中搜索参考模型单价，供计费覆盖配置弹窗筛选。 */
+  searchPricingCatalog(query: string, limit: number): Promise<PricingCatalogCandidate[]> {
+    return call("StudioService.SearchPricingCatalog", query, limit);
+  },
   /**
    * SeedOfficialCatalogForTest 注入一份真实结构的官方目录报文。
    *
@@ -2174,6 +2223,13 @@ export const StudioService = {
   /** SetMainWindow 设置关联的主窗口引用 */
   setMainWindow(win: Window | null): Promise<void> {
     return call("StudioService.SetMainWindow", win);
+  },
+  /**
+   * SetModelPricingOverride 为指定计价键保存或清除（override == nil）自定义计费覆盖规则，
+   * 并立即发布新费率快照以重算历史与实时用量成本。
+   */
+  setModelPricingOverride(targetKey: string, override: ModelPricingOverride | null): Promise<void> {
+    return call("StudioService.SetModelPricingOverride", targetKey, override);
   },
   /** SetOfficialCatalogHost 更新模型配置中使用的官方宿主（auto/app/cli/extension/ide）。 */
   setOfficialCatalogHost(host: string): Promise<void> {

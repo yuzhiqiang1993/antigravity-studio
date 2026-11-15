@@ -1,12 +1,19 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Database, Folder, FolderCog, Trash2, FileText, BarChart2, DollarSign, RefreshCw } from 'lucide-react';
-import type { AppConfig } from '../../../types';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Database, Folder, FolderCog, Trash2, FileText, BarChart2, DollarSign, Pencil, RefreshCw, Tag } from 'lucide-react';
+import type { AppConfig, ModelPricingOverride } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { SettingRow, SettingsCard, SettingsDivider } from '../components/SettingRow';
 import { StudioSwitch } from '../../../components/StudioSwitch';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
 import { formatBytes } from '../../../utils/format';
+import { ModelPricingOverrideDialog } from '../../../components/ModelPricingOverrideDialog';
+import { useModelStore } from '../../../stores/useModelStore';
+import {
+  stripProviderScopePrefix,
+  summarizePricingOverride,
+  type ModelPricingTarget,
+} from '../../Usage/lib/pricingOverrideUtils';
 
 export interface DataSettingsSectionProps {
   config: AppConfig | null;
@@ -23,7 +30,13 @@ export const DataSettingsSection: React.FC<DataSettingsSectionProps> = ({
   const collectNonChat = Boolean(config?.collect_non_chat_logs);
   const retentionDays = config?.activity_retention_days || 7;
   const customPricingPath = ((config as Record<string, unknown> | null)?.custom_pricing_path as string | null) || '';
+  const pricingOverrides = (config?.pricing_overrides ?? {}) as Record<string, ModelPricingOverride>;
+  const overrideEntries = useMemo(
+    () => Object.entries(pricingOverrides).sort(([a], [b]) => a.localeCompare(b)),
+    [pricingOverrides],
+  );
   const [pricingDraft, setPricingDraft] = useState(customPricingPath);
+  const [editingPricingTarget, setEditingPricingTarget] = useState<ModelPricingTarget | null>(null);
   const [dbSizeBytes, setDbSizeBytes] = useState<number>(0);
 
   useEffect(() => {
@@ -192,6 +205,93 @@ export const DataSettingsSection: React.FC<DataSettingsSectionProps> = ({
             </div>
           </SettingRow>
         </div>
+
+        <SettingsDivider />
+
+        {/* 模型计费覆盖规则：查看、修改或清理已保存的关联/自定义/免费计费规则 */}
+        <div className="py-1 space-y-2.5">
+          <SettingRow
+            icon={<Tag size={18} />}
+            title={s.usagePricingOverridesTitle}
+            description={s.usagePricingOverridesDesc}
+          >
+            <span
+              className="px-2.5 py-1 rounded-full text-xs font-semibold"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 70%, transparent)',
+                color: 'var(--md-sys-color-on-surface-variant)',
+              }}
+            >
+              {overrideEntries.length > 0
+                ? t('usagePricingOverridesCount', { count: overrideEntries.length })
+                : s.usagePricingOverridesEmpty}
+            </span>
+          </SettingRow>
+
+          {overrideEntries.length > 0 && (
+            <div
+              className="rounded-xl border divide-y overflow-hidden"
+              style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
+            >
+              {overrideEntries.map(([ruleKey, ov]) => {
+                const displayModel = stripProviderScopePrefix(ruleKey);
+                const summary = summarizePricingOverride(ov, {
+                  aliasSummary: s.usagePricingRuleAliasSummary,
+                  freeSummary: s.usagePricingRuleFreeSummary,
+                  customSummary: s.usagePricingBadgeCustom,
+                });
+                return (
+                  <div
+                    key={ruleKey}
+                    className="flex items-center justify-between gap-3 px-3.5 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-mono font-semibold text-[var(--md-sys-color-on-surface)] truncate" title={ruleKey}>
+                        {displayModel}
+                      </div>
+                      <div className="font-mono text-[11px] text-[var(--md-sys-color-on-surface-variant)] truncate">
+                        {summary}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingPricingTarget({
+                            title: displayModel,
+                            modelId: displayModel,
+                            targetKey: ruleKey,
+                            overrideKey: ruleKey,
+                          })
+                        }
+                        className="p-1.5 rounded-lg text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-primary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] transition-colors cursor-pointer"
+                        title={s.usagePricingEditTooltip}
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await StudioApi.setModelPricingOverride(ruleKey, null);
+                            await useModelStore.getState().fetchConfig();
+                            notify.success(s.usagePricingResetSuccess);
+                          } catch (err: any) {
+                            notify.error(t('usagePricingSaveFailed', { error: err?.message || s.commonUnknownError }));
+                          }
+                        }}
+                        className="p-1.5 rounded-lg text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-error)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-error)_10%,transparent)] transition-colors cursor-pointer"
+                        title={s.usagePricingResetDefault}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </SettingsCard>
 
       {/* ── 卡片 2：审计与日志治理 ── */}
@@ -290,6 +390,16 @@ export const DataSettingsSection: React.FC<DataSettingsSectionProps> = ({
           </>
         )}
       </SettingsCard>
+
+      <ModelPricingOverrideDialog
+        open={editingPricingTarget !== null}
+        target={editingPricingTarget}
+        pricingOverrides={pricingOverrides}
+        onDismiss={() => setEditingPricingTarget(null)}
+        onSaved={async () => {
+          await useModelStore.getState().fetchConfig();
+        }}
+      />
     </div>
   );
 };

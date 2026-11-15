@@ -9,7 +9,10 @@ import { UsageDashboardSkeleton } from './components/UsageDashboardSkeleton';
 import { StudioDateRangePicker } from '../../components/StudioDateRangePicker';
 import { TopModelsBreakdownCard } from './components/TopModelsBreakdownCard';
 import { UsageMultiFilterMenu } from './components/UsageMultiFilterMenu';
-import type { UsageStats, DailyUsageBucket } from '../../types';
+import { ModelPricingOverrideDialog } from '../../components/ModelPricingOverrideDialog';
+import type { ModelPricingTarget } from './lib/pricingOverrideUtils';
+import type { UsageStats, DailyUsageBucket, UsageModelBucket } from '../../types';
+import { useModelStore } from '../../stores/useModelStore';
 import { StudioGlassSurface } from '../../components/StudioGlassSurface';
 import { StudioSegmented } from '../../components/StudioSegmented';
 import {
@@ -107,6 +110,8 @@ export const UsageScreen: React.FC = () => {
   const [showDatePicker, setShowDatePicker] = useState<boolean>(false);
   const [showModelDropdown, setShowModelDropdown] = useState<boolean>(false);
   const [showSourceDropdown, setShowSourceDropdown] = useState<boolean>(false);
+  const [pricingTarget, setPricingTarget] = useState<ModelPricingTarget | null>(null);
+  const pricingOverrides = useModelStore((st) => st.config?.pricing_overrides);
 
   const statsController = sharedUsageStatsController;
   const [usageView, setUsageView] = useState(() => statsController.getView());
@@ -254,6 +259,17 @@ export const UsageScreen: React.FC = () => {
       })),
     [s]
   );
+
+  const handleOpenPricingModal = useCallback((bucket: UsageModelBucket) => {
+    setPricingTarget({
+      title: bucket.display_name || bucket.id,
+      modelId: bucket.id,
+      targetKey: bucket.pricing_target_key || bucket.id,
+      responseKey: bucket.pricing_response_key || undefined,
+      matchedKey: bucket.pricing_matched_key || undefined,
+      overrideKey: bucket.pricing_override_key || undefined,
+    });
+  }, []);
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-transparent select-none">
@@ -453,6 +469,8 @@ export const UsageScreen: React.FC = () => {
               buckets={stats?.model_buckets ?? []}
               cnyRate={(stats as UsageStatsExt | null)?.cny_rate ?? 7.25}
               isDark={isDark}
+              pricingOverrides={pricingOverrides}
+              onConfigurePricing={handleOpenPricingModal}
             />
           </>
         ) : null}
@@ -473,6 +491,18 @@ export const UsageScreen: React.FC = () => {
           setShowDatePicker(false);
         }}
         onDismiss={() => setShowDatePicker(false)}
+      />
+
+      {/* 4. 模型计费覆盖规则配置弹窗 */}
+      <ModelPricingOverrideDialog
+        open={pricingTarget !== null}
+        target={pricingTarget}
+        pricingOverrides={pricingOverrides}
+        onDismiss={() => setPricingTarget(null)}
+        onSaved={async () => {
+          await useModelStore.getState().fetchConfig();
+          await fetchStats(true);
+        }}
       />
     </div>
   );
