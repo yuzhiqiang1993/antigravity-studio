@@ -1013,6 +1013,92 @@ test('expanded or collapsed cluster card preserves its exact state when new logs
   }
 });
 
+test('redundant cancelled/verbose status tag is omitted when error banner already explains the failure, keeping numeric codes like 502', () => {
+  const cancelledRow = buildStreamRowFromActivityLog({
+    log: log({
+      id: 'cancel-with-msg',
+      path: '/v1internal/x:streamGenerateContent',
+      status_code: 499,
+      duration_ms: 1230,
+      error_source: 'REQUEST_CANCELLED',
+      error_message: '客户端取消了请求',
+      session_id: 'sess-cancel',
+      session_title: 'Token 上报',
+      client_source: 'Antigravity App',
+      model_id: 'gemini-3.8-flash-high',
+      routed_account_email: 'worker@example.test',
+    }),
+    en: false,
+    isPrivacyMode: false,
+    modelConfig: null,
+    officialCatalog: null,
+  });
+
+  const error502Row = buildStreamRowFromActivityLog({
+    log: log({
+      id: 'err-502',
+      path: '/v1internal/x:streamGenerateContent',
+      status_code: 502,
+      duration_ms: 1660,
+      error_source: 'UPSTREAM_HTTP',
+      error_message: '上游返回状态码: 502',
+      session_id: 'sess-502',
+      session_title: 'Review Session Context',
+      client_source: 'VS Code',
+      model_id: 'deepseek-4.1-flash',
+    }),
+    en: false,
+    isPrivacyMode: false,
+    modelConfig: null,
+    officialCatalog: null,
+  });
+
+  assert.equal(resolveCompactActionTier([cancelledRow], true), 'compact');
+  assert.equal(resolveCompactActionTier([error502Row], true), 'status');
+
+  const html = renderToStaticMarkup(
+    React.createElement(ActivityClusterList, {
+      entries: [
+        { key: cancelledRow.id, item: cancelledRow },
+        { key: error502Row.id, item: error502Row },
+      ],
+      en: false,
+      mode: 'cluster',
+      density: 'compact',
+    }),
+  );
+  assert.doesNotMatch(html, />请求已取消</);
+  assert.match(html, /客户端取消了请求/);
+  assert.match(html, />会话回复</);
+  assert.match(html, />502</);
+  assert.match(html, /上游返回状态码: 502/);
+
+  // 若历史旧数据缺失 error_message，仍兜底展示请求已取消标签不丢失提示
+  const cancelledNoMsgRow = buildStreamRowFromActivityLog({
+    log: log({
+      id: 'cancel-no-msg',
+      path: '/v1internal/x:streamGenerateContent',
+      status_code: 499,
+      error_source: 'REQUEST_CANCELLED',
+      error_message: null,
+      session_id: 'sess-cancel-fallback',
+    }),
+    en: false,
+    isPrivacyMode: false,
+    modelConfig: null,
+    officialCatalog: null,
+  });
+  const fallbackHtml = renderToStaticMarkup(
+    React.createElement(ActivityClusterList, {
+      entries: [{ key: cancelledNoMsgRow.id, item: cancelledNoMsgRow }],
+      en: false,
+      mode: 'cluster',
+      density: 'compact',
+    }),
+  );
+  assert.match(fallbackHtml, />请求已取消</);
+});
+
 
 
 
