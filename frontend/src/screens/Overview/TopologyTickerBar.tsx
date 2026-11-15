@@ -8,6 +8,7 @@ import { ActivityDetailDialog } from '../Activity/ActivityDetailDialog';
 import { StudioApi } from '../../ipc/bindings';
 import { popElement } from '../../components/motion/gsapMotion';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
+import { useSmoothListMotion } from '../../hooks/useSmoothListMotion';
 
 import { isPhaseInFlight, maskOverviewEmail, type TopologySession } from './types';
 import { useTickerQueue } from './useTickerQueue';
@@ -431,38 +432,15 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
     return () => { gsap.killTweensOf(el); };
   }, [isTableExpanded, reducedMotion]);
 
-  // 3. 抽屉展开或过滤切换时，调度数据行交错（stagger）丝滑入场
-  const previousRowsKey = useRef('');
-  useLayoutEffect(() => {
-    const key = `${isTableExpanded}:${effectiveFilterMode}:${displayDispatches.length}`;
-    const changed = previousRowsKey.current !== key;
-    previousRowsKey.current = key;
-    if (!isTableExpanded || !tableBodyRef.current) return;
-    const rows = tableBodyRef.current.querySelectorAll('.dispatch-table-row');
-    if (rows.length === 0) return;
-    if (reducedMotion || !changed) {
-      gsap.set(rows, { autoAlpha: 1, y: 0 });
-      return;
-    }
-
-    const tween = gsap.fromTo(
-      rows,
-      { autoAlpha: 0, y: 6 },
-      {
-        autoAlpha: 1,
-        y: 0,
-        duration: 0.22,
-        stagger: 0.025,
-        ease: 'power2.out',
-        overwrite: 'auto',
-        clearProps: 'transform',
-      }
-    );
-    return () => {
-      tween.kill();
-      gsap.set(rows, { autoAlpha: 1, y: 0 });
-    };
-  }, [effectiveFilterMode, displayDispatches.length, isTableExpanded, reducedMotion]);
+  // 3. 列表加载与实时刷新统一动效：仅新出现顶部条目轻滑入场，已有条目和定时刷新零闪动
+  const dispatchItemKeys = useMemo(() => displayDispatches.map((d) => d.id), [displayDispatches]);
+  useSmoothListMotion({
+    containerRef: tableBodyRef,
+    itemKeys: dispatchItemKeys,
+    viewKey: `${effectiveFilterMode}:${listMode}:${density}`,
+    enabled: isTableExpanded,
+    reducedMotion,
+  });
 
   // 4. 异常数量增加时的微弹跳动画
   const prevErrorCount = useRef(errorCount);

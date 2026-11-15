@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import {
   Bot,
   Check,
@@ -8,6 +8,7 @@ import {
   MessageSquare,
 } from 'lucide-react';
 import { StudioTooltip } from '../../components/StudioTooltip';
+import { useActivityViewStore } from '../../stores/useActivityViewStore';
 import {
   ActivityStreamRow,
   buildSessionCopyTooltip,
@@ -67,27 +68,16 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
 }) => {
   const groups = useMemo(() => groupActivityStreamRows(entries, mode), [entries, mode]);
   const hasDatePrefix = useMemo(() => entries.some((e) => e.item.mainTime.includes(' ')), [entries]);
-  const [collapsedKeys, setCollapsedKeys] = useState<Record<string, boolean>>({});
-  const [expandedMoreKeys, setExpandedMoreKeys] = useState<Record<string, boolean>>({});
+  const clusterScope = embedded ? 'overview' : 'activity';
+  const collapsedKeys = useActivityViewStore((st) => st.collapsedClusterKeys);
+  const expandedMoreKeys = useActivityViewStore((st) => st.expandedClusterKeys);
+  const toggleCollapse = useActivityViewStore((st) => st.toggleClusterCollapsed);
+  const toggleExpandMore = useActivityViewStore((st) => st.toggleClusterExpanded);
   const timelineActionTier = useMemo(
     () => (mode === 'timeline' ? resolveCompactActionTier(entries.map((e) => e.item), false) : 'status'),
     [entries, mode],
   );
   const isCompact = density === 'compact';
-
-  const toggleCollapse = (clusterIdentity: string) => {
-    setCollapsedKeys((prev) => ({
-      ...prev,
-      [clusterIdentity]: !prev[clusterIdentity],
-    }));
-  };
-
-  const toggleExpandMore = (clusterIdentity: string) => {
-    setExpandedMoreKeys((prev) => ({
-      ...prev,
-      [clusterIdentity]: !prev[clusterIdentity],
-    }));
-  };
 
   const renderCompactHeader = (isClusterHead: boolean, actionTier: CompactActionWidthTier) => {
     if (!isCompact) return null;
@@ -129,6 +119,7 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
             return (
               <ActivityStreamRow
                 key={entry.key}
+                motionKey={entry.key}
                 item={entry.item}
                 en={en}
                 variant="timeline"
@@ -160,6 +151,7 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
           return (
             <ActivityStreamRow
               key={entry.key}
+              motionKey={entry.key}
               item={entry.item}
               en={en}
               variant="standalone"
@@ -181,9 +173,9 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
         const headerSessionId = resolveParentSessionId(header.sessionId, header.parentSessionId) || header.sessionId;
         const ClientIcon = clientSourceIcon(header.clientKind);
         const isPrivacy = Boolean(header.isPrivacyMode);
-        const clusterIdentity = group.key;
-        const isCollapsed = Boolean(collapsedKeys[clusterIdentity]);
+        const clusterIdentity = `${clusterScope}:${group.key}`;
         const hasMultiple = group.entries.length > 1;
+        const isCollapsed = hasMultiple && Boolean(collapsedKeys[clusterIdentity]);
         const hasSelectedChild = group.entries.some((e) => e.entry.isSelected);
         const hasPendingChild = group.entries.some((e) => e.entry.item.statusTone === 'pending');
 
@@ -345,6 +337,7 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
                   {visibleEntries.map(({ entry, accountChanged, modelChanged }, idx) => (
                     <ActivityStreamRow
                       key={entry.key}
+                      motionKey={entry.key}
                       item={entry.item}
                       en={en}
                       variant="clustered"

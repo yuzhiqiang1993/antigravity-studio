@@ -29,6 +29,10 @@ import {
   buildStreamRowFromTickerDispatch,
 } from '../src/screens/Activity/streamRowBuilders.ts';
 import { groupActivityStreamRows } from '../src/screens/Activity/activityCluster.ts';
+import {
+  createListMotionTracker,
+  resolveListMotionStep,
+} from '../src/hooks/useSmoothListMotion.ts';
 import { displayActivityEmail } from '../src/screens/Activity/displayPrivacy.ts';
 
 const log = (patch = {}) => ({
@@ -831,4 +835,184 @@ test('Option B: subagents with distinct child IDs merge into parent card and dis
   assert.match(compactBody, /aria-label="请求中"/);
   assert.doesNotMatch(compactBody, />请求中</);
 });
+
+test('flicker-free refresh: stable cluster group key + useSmoothListMotion prevents whole-table replay', () => {
+  const mk = (id, ts) => ({
+    key: id,
+    item: {
+      id,
+      statusCode: 200,
+      statusTone: 'success',
+      statusText: '200',
+      mainTime: '17:47:00',
+      phaseLabel: '查看文件',
+      visualCategory: 'file_read',
+      retryCount: 0,
+      displayModel: 'gemini-4-hydrogen',
+      clientKind: 'antigravity_app',
+      clientLabel: 'Antigravity App',
+      isOfficial: true,
+      routedAccount: 'worker@example.test',
+      durationMs: 900,
+      sessionId: 'sess-stable',
+      timestamp: ts,
+    },
+  });
+
+  // 顶部插入新条后，同一会话聚落 group.key 必须保持恒定，避免卡片卸载重建与状态丢失
+  const before = groupActivityStreamRows([mk('a', 100)], 'cluster');
+  const after = groupActivityStreamRows([mk('b', 200), mk('a', 100)], 'cluster');
+  assert.equal(before[0].key, after[0].key);
+
+  const html = renderToStaticMarkup(
+    React.createElement(ActivityClusterList, {
+      entries: [mk('b', 200), mk('a', 100)],
+      en: false,
+      mode: 'timeline',
+      density: 'compact',
+    }),
+  );
+  assert.match(html, /data-motion-key="b"/);
+  assert.match(html, /data-motion-key="a"/);
+
+  // 1) 首次挂载已有缓存数据直接稳态呈现，不闪烁
+  const cachedTracker = createListMotionTracker('all:compact');
+  assert.deepEqual(
+    resolveListMotionStep(cachedTracker, { itemKeys: ['2', '1'], viewKey: 'all:compact', isLoading: false }),
+    { kind: 'none' },
+  );
+  // 2) 同视图实时顶部新增 1 条：仅入场新行 '3'，已有行不重播
+  assert.deepEqual(
+    resolveListMotionStep(cachedTracker, { itemKeys: ['3', '2', '1'], viewKey: 'all:compact', isLoading: false }),
+    { kind: 'enter-new', keys: ['3'] },
+  );
+  // 3) 已有条目就地更新 / 轮询无新增：完全静止不闪
+  assert.deepEqual(
+    resolveListMotionStep(cachedTracker, { itemKeys: ['3', '2', '1'], viewKey: 'all:compact', isLoading: false }),
+    { kind: 'none' },
+  );
+  // 4) 异步视图切换：查询中保持静止，结果到达后只淡入一次
+  assert.deepEqual(
+    resolveListMotionStep(cachedTracker, { itemKeys: ['3', '2', '1'], viewKey: '7d:compact', isLoading: true }),
+    { kind: 'none' },
+  );
+  assert.deepEqual(
+    resolveListMotionStep(cachedTracker, { itemKeys: ['9', '8'], viewKey: '7d:compact', isLoading: false }),
+    { kind: 'container-fade', fromOpacity: 0.78, duration: 0.16 },
+  );
+  // 5) 初次加载由空骨架屏转数据时柔和过渡
+  const loadingTracker = createListMotionTracker('today:cluster');
+  assert.deepEqual(
+    resolveListMotionStep(loadingTracker, { itemKeys: [], viewKey: 'today:cluster', isLoading: true }),
+    { kind: 'none' },
+  );
+  assert.deepEqual(
+    resolveListMotionStep(loadingTracker, { itemKeys: ['10', '9'], viewKey: 'today:cluster', isLoading: false }),
+    { kind: 'container-fade', fromOpacity: 0.68, duration: 0.18 },
+  );
+});
+
+test('expanded or collapsed cluster card preserves its exact state when new logs arrive or across remounts', () => {
+  const mkEntry = (idx) => ({
+    key: `req-${idx}`,
+    item: {
+      id: `req-${idx}`,
+      statusCode: idx === 12 ? 0 : 200,
+      statusTone: idx === 12 ? 'pending' : 'success',
+      statusText: idx === 12 ? '请求中' : '200',
+      mainTime: `17:51:${String(idx).padStart(2, '0')}`,
+      phaseLabel: '执行命令',
+      visualCategory: 'command_exec',
+      retryCount: 0,
+      displayModel: 'gemini-4-hydrogen',
+      clientKind: 'antigravity_app',
+      clientLabel: 'Antigravity App',
+      isOfficial: true,
+      routedAccount: 'worker@example.test',
+      durationMs: 1200,
+      sessionId: 'sess-keep-state',
+      sessionTitle: '重构日志列表',
+    },
+  });
+
+  const initial11 = Array.from({ length: 11 }, (_, i) => mkEntry(11 - i));
+  const [group] = groupActivityStreamRows(initial11, 'cluster');
+  const overviewKey = `overview:${group.key}`;
+
+  // 默认超过 5 条处于收起状态（展示前 5 条与「展开其余 6 条」）
+  const defaultHtml = renderToStaticMarkup(
+    React.createElement(ActivityClusterList, {
+      entries: initial11,
+      en: false,
+      mode: 'cluster',
+      density: 'compact',
+      embedded: true,
+    }),
+  );
+  assert.equal(defaultHtml.match(/data-motion-key=/g)?.length, 5);
+  assert.match(defaultHtml, /展开其余 6 条/);
+
+  // 模拟用户展开该卡片（client 侧更新 store getState，SSR 测试同步投影到 getInitialState），之后顶部新来第 12 条在途日志
+  useActivityViewStore.getState().toggleClusterExpanded(overviewKey);
+  assert.equal(useActivityViewStore.getState().expandedClusterKeys[overviewKey], true);
+
+  const serverSnapshot = useActivityViewStore.getInitialState();
+  const prevExpanded = serverSnapshot.expandedClusterKeys;
+  const prevCollapsed = serverSnapshot.collapsedClusterKeys;
+  try {
+    serverSnapshot.expandedClusterKeys = useActivityViewStore.getState().expandedClusterKeys;
+    const with12th = [mkEntry(12), ...initial11];
+    const [nextGroup] = groupActivityStreamRows(with12th, 'cluster');
+    assert.equal(nextGroup.key, group.key);
+
+    const expandedAfterIncomingHtml = renderToStaticMarkup(
+      React.createElement(ActivityClusterList, {
+        entries: with12th,
+        en: false,
+        mode: 'cluster',
+        density: 'compact',
+        embedded: true,
+      }),
+    );
+    // 来新日志后仍保持全量展开（12 条全部保留，不自动切回 5 条折叠态）
+    assert.equal(expandedAfterIncomingHtml.match(/data-motion-key=/g)?.length, 12);
+    assert.match(expandedAfterIncomingHtml, /收起（仅显示最近 5 条）/);
+    assert.doesNotMatch(expandedAfterIncomingHtml, /展开其余/);
+
+    // 独立于「调用日志页」作用域；且整卡被手动折叠后，新来日志也不会意外弹开
+    useActivityViewStore.getState().toggleClusterCollapsed(overviewKey);
+    assert.equal(useActivityViewStore.getState().collapsedClusterKeys[overviewKey], true);
+    serverSnapshot.collapsedClusterKeys = useActivityViewStore.getState().collapsedClusterKeys;
+
+    const collapsedAfterIncomingHtml = renderToStaticMarkup(
+      React.createElement(ActivityClusterList, {
+        entries: [mkEntry(13), ...with12th],
+        en: false,
+        mode: 'cluster',
+        density: 'compact',
+        embedded: true,
+      }),
+    );
+    assert.equal(collapsedAfterIncomingHtml.match(/data-motion-key=/g) ?? null, null);
+    assert.match(collapsedAfterIncomingHtml, /13 条/);
+
+    // activity 作用域彼此隔离，依然默认按自己的展开态展示
+    const activityHtml = renderToStaticMarkup(
+      React.createElement(ActivityClusterList, {
+        entries: with12th,
+        en: false,
+        mode: 'cluster',
+        density: 'compact',
+        embedded: false,
+      }),
+    );
+    assert.equal(activityHtml.match(/data-motion-key=/g)?.length, 5);
+  } finally {
+    serverSnapshot.expandedClusterKeys = prevExpanded;
+    serverSnapshot.collapsedClusterKeys = prevCollapsed;
+  }
+});
+
+
+
 

@@ -51,6 +51,7 @@ export {
 
 export interface ActivityStreamRowProps {
   item: ActivityStreamRowItem;
+  motionKey?: string;
   en: boolean;
   isSelected?: boolean;
   clickable?: boolean;
@@ -82,6 +83,7 @@ export interface ActivityStreamRowProps {
  */
 const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
   item,
+  motionKey,
   en,
   isSelected = false,
   clickable = true,
@@ -668,6 +670,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
     return (
       <div
         data-log-item="true"
+        data-motion-key={motionKey ?? item.id}
         onClick={clickable ? onClick : undefined}
         aria-label={ariaLabel}
         className={`dispatch-table-row group relative select-text border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)] first:border-t-0 ${
@@ -682,6 +685,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
   return (
     <div
       data-log-item="true"
+      data-motion-key={motionKey ?? item.id}
       onClick={clickable ? onClick : undefined}
       aria-label={ariaLabel}
       className={`dispatch-table-row group relative select-text ${
@@ -689,7 +693,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
       }`}
     >
       <div
-        className={`@container w-full rounded-xl border bg-[var(--md-sys-color-surface)] shadow-2xs transition-all duration-150 overflow-hidden ${
+        className={`@container w-full rounded-xl border bg-[var(--md-sys-color-surface)] shadow-2xs transition-colors duration-150 overflow-hidden ${
           isSelected
             ? 'ring-2 ring-[var(--md-sys-color-primary)] border-[var(--md-sys-color-primary)]'
             : meta.isError
