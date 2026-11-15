@@ -863,9 +863,9 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
   assert.ok(html.includes(zhCN.composerHudRestartRequiredHint));
   assert.ok(html.includes(zhCN.composerHudStopAllBtn));
   assert.ok(html.includes(zhCN.composerHudAutoInjectLabel));
-  assert.ok(html.includes(zhCN.composerHudStyleConcise));
-  assert.ok(html.includes(zhCN.composerHudStyleStructured));
-  assert.ok(html.includes(zhCN.composerHudStyleCoding));
+  assert.ok(html.includes(zhCN.composerHudConcisePolicyBadge));
+  assert.ok(!html.includes('结构化'));
+  assert.ok(!html.includes('工程向'));
   assert.ok(html.includes(zhCN.composerHudOptimizeModelLabel));
   assert.ok(html.includes(zhCN.composerHudOptimizeModelAuto));
 
@@ -883,7 +883,7 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
       onSaveConfigPatch: noop,
     }),
   );
-  assert.ok(settingsHtml.includes(zhCN.composerHudOptimizeStyleDesc));
+  assert.ok(settingsHtml.includes(zhCN.composerHudConcisePolicyBadge));
   assert.ok(settingsHtml.includes(zhCN.composerHudOptimizeModelDesc));
   assert.ok(settingsHtml.includes('Gemini 3 Flash'));
   assert.ok(settingsHtml.includes(zhCN.composerHudAutoInjectDesc));
@@ -1053,6 +1053,7 @@ test('HostComposerCdpHeaderControlView and HostComposerCdpDialogContent render c
   );
   assert.ok(dialogContentHtml.includes(zhCN.composerHudDialogHostsSection));
   assert.ok(dialogContentHtml.includes(zhCN.composerHudDialogPrefsSection));
+  assert.ok(dialogContentHtml.includes(zhCN.composerHudConcisePolicyBadge));
   assert.ok(dialogContentHtml.includes(zhCN.composerHudStopAllBtn));
   assert.ok(dialogContentHtml.includes(zhCN.composerHudEnableDebugBtn));
   assert.ok(dialogContentHtml.includes('Gemini 3 Flash'));

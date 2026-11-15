@@ -2,7 +2,7 @@ import type { ComposerHUDConfig, HostCDPStatus } from '../mygo';
 
 export type CdpHostKey = 'app' | 'ide' | 'extension';
 export type CdpHostState = 'not_installed' | 'not_running' | 'debug_disabled' | 'ready' | 'injected';
-export type ComposerOptimizeStyle = 'concise' | 'structured' | 'coding';
+export type ComposerOptimizeStyle = 'concise';
 
 export const CDP_HOST_ORDER: readonly CdpHostKey[] = ['app', 'ide', 'extension'];
 
@@ -18,11 +18,7 @@ export const CDP_HOST_ICON_SRC: Record<CdpHostKey, string> = {
   extension: '/ic_host_antigravity_extension.svg',
 };
 
-export const COMPOSER_OPTIMIZE_STYLES: readonly ComposerOptimizeStyle[] = [
-  'concise',
-  'structured',
-  'coding',
-];
+export const COMPOSER_OPTIMIZE_STYLES: readonly ComposerOptimizeStyle[] = ['concise'];
 
 export const DEFAULT_COMPOSER_HUD_CONFIG: ComposerHUDConfig = {
   auto_inject: false,
@@ -40,12 +36,8 @@ export function normalizeCdpHostKey(raw: string | undefined | null): CdpHostKey 
   return null;
 }
 
-/** 归一化提示词优化风格枚举。 */
-export function normalizeComposerOptimizeStyle(raw: string | undefined | null): ComposerOptimizeStyle {
-  const val = String(raw ?? '').trim().toLowerCase();
-  if (val === 'structured' || val === 'coding' || val === 'concise') {
-    return val;
-  }
+/** 归一化提示词优化风格（当前统一收敛为 concise 简洁明了）。 */
+export function normalizeComposerOptimizeStyle(_raw?: string | null): ComposerOptimizeStyle {
   return 'concise';
 }
 
