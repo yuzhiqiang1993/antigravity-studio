@@ -199,6 +199,7 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
               en,
               copiedSessionId === header.sessionId,
               isPrivacy,
+              header.sessionTitle,
             )
           : '';
 
@@ -272,6 +273,15 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
                               />
                             )}
                           </button>
+                        </StudioTooltip>
+                      ) : header.sessionTitle ? (
+                        <StudioTooltip
+                          position="above"
+                          maxWidth={460}
+                          className="min-w-0 flex items-center overflow-hidden"
+                          text={header.sessionTitle}
+                        >
+                          <div className="inline-flex items-center gap-1.5 max-w-full">{sessionTitleNode}</div>
                         </StudioTooltip>
                       ) : (
                         <div className="inline-flex items-center gap-1.5 max-w-full">{sessionTitleNode}</div>

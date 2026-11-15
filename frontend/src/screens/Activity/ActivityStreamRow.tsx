@@ -53,7 +53,7 @@ export function resolveCompactGridLayout(isCluster: boolean, hasDatePrefix: bool
     return hasDatePrefix
       ? {
           gridClass:
-            '@[880px]:grid @[880px]:items-center @[880px]:gap-x-2 @[1080px]:gap-x-3 @[880px]:grid-cols-[124px_124px_minmax(96px,1fr)_minmax(135px,1.2fr)_56px_62px_66px_60px] @[1080px]:grid-cols-[132px_138px_minmax(135px,1.05fr)_minmax(160px,1.25fr)_64px_70px_74px_66px]',
+            '@[880px]:grid @[880px]:items-center @[880px]:gap-x-2 @[1080px]:gap-x-3 @[880px]:grid-cols-[124px_148px_minmax(96px,1fr)_minmax(130px,1.2fr)_56px_62px_66px_60px] @[1080px]:grid-cols-[132px_156px_minmax(135px,1.05fr)_minmax(155px,1.25fr)_64px_70px_74px_66px]',
           headerColClass: '',
           rowColClass: 'hidden @[880px]:flex @[880px]:items-center',
           sublineHideClass: '@[880px]:hidden',
@@ -61,7 +61,7 @@ export function resolveCompactGridLayout(isCluster: boolean, hasDatePrefix: bool
         }
       : {
           gridClass:
-            '@[820px]:grid @[820px]:items-center @[820px]:gap-x-2 @[1020px]:gap-x-3 @[820px]:grid-cols-[78px_124px_minmax(96px,1fr)_minmax(135px,1.2fr)_56px_62px_66px_60px] @[1020px]:grid-cols-[84px_138px_minmax(135px,1.05fr)_minmax(160px,1.25fr)_64px_70px_74px_66px]',
+            '@[820px]:grid @[820px]:items-center @[820px]:gap-x-2 @[1020px]:gap-x-3 @[820px]:grid-cols-[78px_148px_minmax(96px,1fr)_minmax(130px,1.2fr)_56px_62px_66px_60px] @[1020px]:grid-cols-[84px_156px_minmax(135px,1.05fr)_minmax(155px,1.25fr)_64px_70px_74px_66px]',
           headerColClass: '',
           rowColClass: 'hidden @[820px]:flex @[820px]:items-center',
           sublineHideClass: '@[820px]:hidden',
@@ -72,7 +72,7 @@ export function resolveCompactGridLayout(isCluster: boolean, hasDatePrefix: bool
   return hasDatePrefix
     ? {
         gridClass:
-          '@[720px]:grid @[720px]:items-center @[720px]:gap-x-2 @[1180px]:gap-x-3 @[720px]:grid-cols-[108px_124px_minmax(110px,1fr)_56px_60px_64px_60px] @[960px]:grid-cols-[108px_124px_minmax(108px,1fr)_minmax(115px,0.9fr)_minmax(135px,1.1fr)_54px_58px_62px_58px] @[1180px]:grid-cols-[116px_136px_minmax(135px,1.1fr)_minmax(135px,0.95fr)_minmax(160px,1.15fr)_64px_70px_74px_66px]',
+          '@[720px]:grid @[720px]:items-center @[720px]:gap-x-2 @[1180px]:gap-x-3 @[720px]:grid-cols-[108px_148px_minmax(100px,1fr)_56px_60px_64px_60px] @[960px]:grid-cols-[108px_148px_minmax(100px,1fr)_minmax(112px,0.88fr)_minmax(130px,1.06fr)_54px_58px_62px_58px] @[1180px]:grid-cols-[116px_156px_minmax(130px,1.1fr)_minmax(130px,0.92fr)_minmax(155px,1.12fr)_64px_70px_74px_66px]',
         headerColClass: 'hidden @[960px]:block',
         rowColClass: 'hidden @[960px]:flex @[960px]:items-center',
         sublineHideClass: '@[960px]:hidden',
@@ -80,7 +80,7 @@ export function resolveCompactGridLayout(isCluster: boolean, hasDatePrefix: bool
       }
     : {
         gridClass:
-          '@[660px]:grid @[660px]:items-center @[660px]:gap-x-2 @[1120px]:gap-x-3 @[660px]:grid-cols-[64px_124px_minmax(110px,1fr)_56px_60px_64px_60px] @[900px]:grid-cols-[64px_124px_minmax(108px,1fr)_minmax(115px,0.9fr)_minmax(135px,1.1fr)_54px_58px_62px_58px] @[1120px]:grid-cols-[70px_136px_minmax(135px,1.1fr)_minmax(135px,0.95fr)_minmax(160px,1.15fr)_64px_70px_74px_66px]',
+          '@[660px]:grid @[660px]:items-center @[660px]:gap-x-2 @[1120px]:gap-x-3 @[660px]:grid-cols-[64px_148px_minmax(100px,1fr)_56px_60px_64px_60px] @[900px]:grid-cols-[64px_148px_minmax(100px,1fr)_minmax(112px,0.88fr)_minmax(130px,1.06fr)_54px_58px_62px_58px] @[1120px]:grid-cols-[70px_156px_minmax(130px,1.1fr)_minmax(130px,0.92fr)_minmax(155px,1.12fr)_64px_70px_74px_66px]',
         headerColClass: 'hidden @[900px]:block',
         rowColClass: 'hidden @[900px]:flex @[900px]:items-center',
         sublineHideClass: '@[900px]:hidden',
@@ -155,18 +155,41 @@ function compactDuration(ms: number): string {
   return activityDuration(ms).replace(' s', 's').replace(' ms', 'ms');
 }
 
-/** 构造点击会话标题复制会话 ID 的统一悬停提示 */
+/** 构造鼠标移入会话标题时的统一悬停提示（显示完整标题、项目与可复制会话 ID） */
 export function buildSessionCopyTooltip(
   sessionId: string,
   en: boolean,
   copied: boolean,
   isPrivacy?: boolean,
+  sessionTitle?: string,
+  workspaceName?: string,
 ): string {
   if (copied) {
     return en ? 'Copied to clipboard' : '已复制';
   }
   const maskedId = isPrivacy ? maskActivitySessionId(sessionId, true) : sessionId;
-  return `${en ? 'Click to copy session ID' : '点击复制会话 ID'}\nID: ${maskedId}`;
+  const lines: string[] = [];
+  if (sessionTitle?.trim()) {
+    lines.push(sessionTitle.trim());
+  }
+  if (workspaceName?.trim()) {
+    lines.push(`${en ? 'Project' : '项目'}: ${workspaceName.trim()}`);
+  }
+  lines.push(`${en ? 'Click to copy session ID' : '点击复制会话 ID'}\nID: ${maskedId}`);
+  return lines.join('\n');
+}
+
+function buildSessionTitleHoverText(
+  sessionTitle?: string,
+  workspaceName?: string,
+  en?: boolean,
+): string {
+  return [
+    sessionTitle?.trim(),
+    workspaceName?.trim() ? `${en ? 'Project' : '项目'}: ${workspaceName.trim()}` : null,
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 export interface ActivityStreamRowProps {
@@ -358,7 +381,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
     );
 
   const actionGroupNode = (
-    <div className="flex items-center gap-1.5 shrink-0">
+    <div className="flex items-center gap-1 min-w-0 max-w-full overflow-hidden">
       <EndpointBadge
         label={item.phaseLabel}
         category={item.visualCategory}
@@ -368,7 +391,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
       />
       {item.isCompressionTask && item.checkpointIndex != null && (
         <span
-          className="shrink-0 font-mono text-[11.5px] font-bold px-1.5 py-[1px] rounded border studio-badge-info select-none"
+          className="shrink-0 font-mono text-[11px] font-bold px-1.5 py-[1px] rounded border studio-badge-info select-none"
           title={`${en ? 'Checkpoint' : '检查点序号'}: #${item.checkpointIndex}`}
         >
           #{item.checkpointIndex}
@@ -376,7 +399,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
       )}
       {showStatusBadge && (
         <span
-          className={`inline-flex items-center px-1.5 py-[1px] rounded border font-mono text-[11.5px] font-bold tabular-nums shrink-0 ${statusBadgeClass}`}
+          className={`inline-flex items-center px-1.5 py-[1px] rounded border font-mono text-[11px] font-bold tabular-nums shrink-0 ${statusBadgeClass}`}
         >
           {item.statusText}
         </span>
@@ -394,6 +417,9 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
     );
     if (!titleContent && !showClientPrefix) return null;
 
+    const hoverWorkspace = showClientPrefix ? item.workspaceName : undefined;
+    const plainTitleTooltip = buildSessionTitleHoverText(item.sessionTitle, hoverWorkspace, en);
+
     const titleTrigger =
       item.sessionId && onCopySessionId && titleContent ? (
         <StudioTooltip
@@ -405,6 +431,8 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
             en,
             copiedSessionId === item.sessionId,
             item.isPrivacyMode,
+            item.sessionTitle,
+            hoverWorkspace,
           )}
         >
           <button
@@ -427,7 +455,18 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
           </button>
         </StudioTooltip>
       ) : titleContent ? (
-        <span className="truncate text-[var(--studio-text-secondary)] font-medium">{titleContent}</span>
+        plainTitleTooltip ? (
+          <StudioTooltip
+            position="above"
+            maxWidth={460}
+            className="min-w-0 flex items-center overflow-hidden"
+            text={plainTitleTooltip}
+          >
+            <span className="truncate text-[var(--studio-text-secondary)] font-medium">{titleContent}</span>
+          </StudioTooltip>
+        ) : (
+          <span className="truncate text-[var(--studio-text-secondary)] font-medium">{titleContent}</span>
+        )
       ) : null;
 
     return (
@@ -883,6 +922,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
                     en,
                     copiedSessionId === item.sessionId,
                     item.isPrivacyMode,
+                    item.sessionTitle,
                   )}
                 >
                   <button
@@ -905,7 +945,14 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
                   </button>
                 </StudioTooltip>
               ) : (
-                <span className="truncate">{highlight(item.sessionTitle)}</span>
+                <StudioTooltip
+                  position="above"
+                  maxWidth={460}
+                  className="min-w-0 flex items-center overflow-hidden"
+                  text={item.sessionTitle}
+                >
+                  <span className="truncate">{highlight(item.sessionTitle)}</span>
+                </StudioTooltip>
               )}
             </span>
           )}

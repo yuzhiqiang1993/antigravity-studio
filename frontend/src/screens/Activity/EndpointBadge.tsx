@@ -106,16 +106,16 @@ export function EndpointBadge({
   const Icon = style.icon;
   const badgeTitle = target ? `${label}: ${target}` : label;
   return (
-    <div className="flex items-center gap-1.5 shrink-0 min-w-0 max-w-full">
+    <div className="flex items-center gap-1 shrink min-w-0 max-w-full">
       <span
         title={badgeTitle}
-        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs ${style.bold ? 'font-semibold' : 'font-medium'} ${style.className} shrink-0`}
+        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs ${style.bold ? 'font-semibold' : 'font-medium'} ${style.className} min-w-0 max-w-full`}
       >
         <Icon size={12} className="shrink-0" />
-        <span>{label}</span>
+        <span className="truncate">{label}</span>
       </span>
       {(retryCount ?? 0) > 0 && (
-        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11.5px] font-bold studio-badge-warning shrink-0">
+        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11px] font-bold studio-badge-warning shrink-0">
           <RefreshCw size={11} className="shrink-0" />
           <span>{retryLabel ?? `重试 ${retryCount}`}</span>
         </span>

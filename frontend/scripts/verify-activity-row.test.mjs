@@ -5,6 +5,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { useActivityViewStore } from '../src/stores/useActivityViewStore.ts';
 import { ActivityClusterList } from '../src/screens/Activity/ActivityClusterList.tsx';
 import { ActivityMasterHeader } from '../src/screens/Activity/ActivityMasterHeader.tsx';
+import {
+  buildSessionCopyTooltip,
+  resolveCompactGridLayout,
+} from '../src/screens/Activity/ActivityStreamRow.tsx';
 import { L5_ACTIVITY_ZH } from '../src/i18n/l5_activity.ts';
 import {
   activityCost, activityDuration, activityModelSubtitle, activityResponseModel, activityRoutingReason,
@@ -656,6 +660,28 @@ test('ActivityMasterHeader consolidates view controls into a single menu, disabl
   const pausedHtml = renderHeader({ autoScroll: false });
   assert.match(pausedHtml, /已暂停滚动/);
 });
+
+test('compact layout widens action column to prevent pending badge overlap and includes full title in session hover tooltip', () => {
+  const layout = resolveCompactGridLayout(false, false);
+  assert.match(layout.gridClass, /148px_/);
+  assert.match(layout.gridClass, /156px_/);
+
+  const tooltip = buildSessionCopyTooltip(
+    'sess-abcdef123456',
+    false,
+    false,
+    false,
+    '为宿主注入上下文，实时显示当前模型和调度明细',
+    'antigravity-studio-core',
+  );
+  assert.match(tooltip, /^为宿主注入上下文，实时显示当前模型和调度明细\n项目: antigravity-studio-core\n点击复制会话 ID\nID: sess-abcdef123456$/);
+
+  assert.equal(
+    buildSessionCopyTooltip('sess-abcdef123456', false, true, false, '为宿主注入上下文'),
+    '已复制',
+  );
+});
+
 
 
 
