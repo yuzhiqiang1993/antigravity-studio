@@ -39,16 +39,16 @@ const useTranslation = () => ({ t, s: dictionary });
 const pass = ({ children }) => React.createElement(React.Fragment, null, children);
 const require = createRequire(import.meta.url);
 const animations = Object.fromEntries(['repeat', 'refresh', 'moreVertical', 'bookmark', 'tag', 'key',
-  'zap', 'globe', 'trash2', 'code', 'settings'].map((name) => [name, require(`react-useanimations/lib/${name}`).default]));
+  'zap', 'globe', 'trash2', 'code', 'settings', 'gift'].map((name) => [name, require(`react-useanimations/lib/${name}`).default]));
 // Static animation leaf: retain the render-prop button and its activation handler.
 const StudioAnimatedIcon = ({ render, fallback, disabled, onActivate }) =>
   render(disabled ? {} : { onClick: onActivate }, fallback);
 const usedIcons = Object.fromEntries(['Key', 'Zap', 'Network', 'Trash2', 'Tags', 'Link2', 'Repeat', 'Check',
-  'TriangleAlert', 'CircleAlert', 'Unlock', 'Pin', 'Braces', 'Route', 'Search', 'Info', 'ChevronDown', 'Filter', 'Timer', 'GitBranch']
+  'TriangleAlert', 'CircleAlert', 'Unlock', 'Pin', 'Braces', 'Route', 'Search', 'Info', 'ChevronDown', 'Filter', 'Timer', 'GitBranch', 'Gift']
   .map((name) => [name, icons[name]]));
 const base = { React, useState: React.useState, useMemo: React.useMemo, useRef: React.useRef, ...usedIcons,
   ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...accountRelayBadges, ...argonQuota, ...sorter, ...quotaBuckets, ...tierBadge, ...relayLogic, ...modelDispatchLogic, ...strategies, ...configSave,
-  useTranslation, ...animations, StudioAnimatedIcon,
+  useTranslation, ...animations, StudioAnimatedIcon, copyTextToClipboard: () => Promise.resolve(true),
 };
 const { AccountCardComponent: Card } = compile('AccountCard.tsx', ['AccountCardComponent'], {
   ...base, StudioTooltip: ({ text, children }) => React.createElement('span', { title: text }, children),
@@ -1412,4 +1412,62 @@ test('wake views omit channel tags like pixel, render unified Pro badge variants
   assert.ok(resultsHtml.includes('color:#806123'));
   assert.equal(resultsHtml.includes('独立池'), false);
   assert.equal(resultsHtml.includes('共用池'), false);
+});
+
+test('AccountCardMenu exposes Claim Pro Benefits item and copies the benefits link on click', () => {
+  const menuItems = [];
+  const copiedCalls = [];
+  let closedCount = 0;
+
+  const { AccountCardMenu } = compile('AccountCard.tsx', ['AccountCardMenu'], {
+    ...base,
+    copyTextToClipboard: async (text, notice) => {
+      copiedCalls.push({ text, notice });
+      return true;
+    },
+    StudioTooltip: ({ children }) => React.createElement(React.Fragment, null, children),
+    StudioMarqueeBorder: ({ children }) => React.createElement('div', null, children),
+    StudioCircularGauge: () => null,
+    useAnimatedQuotaPercentage: (v) => v,
+    QuotaRefreshCountdown: () => null,
+    StudioDropdownMenu: ({ open, children }) => (open ? React.createElement('div', { role: 'menu' }, children) : null),
+    StudioDropdownMenuItem: (props) => {
+      menuItems.push(props);
+      return React.createElement('button', { type: 'button', role: 'menuitem' }, props.text);
+    },
+    StudioMenuDivider: () => null,
+    RefreshIcon: icons.RefreshCw,
+    MoreVertIcon: icons.Ellipsis,
+  });
+
+  for (const dict of [zhCN, enUS]) {
+    dictionary = dict;
+    menuItems.length = 0;
+    copiedCalls.length = 0;
+    closedCount = 0;
+
+    const html = renderToStaticMarkup(React.createElement(AccountCardMenu, {
+      open: true,
+      onClose: () => { closedCount += 1; },
+      actions: {
+        onSetActive: () => {},
+        onRefresh: () => {},
+        onCopyToken: () => {},
+        onDelete: () => {},
+      },
+      state: { modelTab: 'GEMINI' },
+      s: dict,
+      t,
+    }));
+
+    assert.ok(html.includes(dict.accountsClaimProBenefitsMenu));
+    const item = menuItems.find((entry) => entry.text === dict.accountsClaimProBenefitsMenu);
+    assert.ok(item, 'Pro benefits menu item exists');
+    item.onClick();
+    assert.equal(closedCount, 1);
+    assert.deepEqual(copiedCalls, [{
+      text: 'https://me.developers.google.com/benefits',
+      notice: dict.accountsClaimProBenefitsCopied,
+    }]);
+  }
 });
