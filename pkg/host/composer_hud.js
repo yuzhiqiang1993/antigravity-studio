@@ -2864,6 +2864,18 @@
     return String(raw).replace(/[\u200B\uFEFF]/g, "").trim();
   }
 
+  function hasComposerInputText(inputEl) {
+    if (!inputEl) {
+      return false;
+    }
+    if (inputEl.tagName === "TEXTAREA" || inputEl.tagName === "INPUT") {
+      return String(inputEl.value || "").trim().length > 0;
+    }
+    // 使用 textContent 快速判定，避免 MutationObserver 在含大量图片重绘的会话中触发 innerText 同步回流
+    var raw = String(inputEl.textContent || "").replace(/[\u200B\uFEFF]/g, "").trim();
+    return raw.length > 0;
+  }
+
   function normalizeComparableInput(text) {
     return String(text || "")
       .replace(/[\u200B\uFEFF]/g, "")
@@ -2894,15 +2906,82 @@
     return Boolean(targetStripped && actualStripped === targetStripped);
   }
 
+  function hasSkillOrMentionAttr(node) {
+    if (!node || typeof node.getAttribute !== "function") {
+      return false;
+    }
+    return node.getAttribute("data-skill") !== null ||
+      node.getAttribute("data-mention") !== null ||
+      node.getAttribute("data-lexical-mention") !== null;
+  }
+
+  function hasMediaDescendant(rootNode) {
+    if (!rootNode) {
+      return false;
+    }
+    var list = rootNode.children && rootNode.children.length ? rootNode.children : rootNode.childNodes;
+    if (!list) {
+      return false;
+    }
+    for (var i = 0; i < list.length; i++) {
+      var child = list[i];
+      if (!child || (child.nodeType !== undefined && child.nodeType !== 1)) {
+        continue;
+      }
+      var cTag = String(child.tagName || "").toUpperCase();
+      if (cTag === "IMG" || cTag === "PICTURE" || cTag === "VIDEO" || cTag === "AUDIO" || cTag === "CANVAS") {
+        return true;
+      }
+      if (typeof child.getAttribute === "function") {
+        var cSrc = String(child.getAttribute("src") || "");
+        if (/^(?:data:(?:image|video|audio)\/|blob:)/i.test(cSrc)) {
+          return true;
+        }
+      }
+      if (hasMediaDescendant(child)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function isImageOrMediaElement(node) {
+    if (!node || (node.nodeType !== undefined && node.nodeType !== 1)) {
+      return false;
+    }
+    if (typeof node.getAttribute === "function" && node.getAttribute("contenteditable") === "true") {
+      return false;
+    }
+    var tag = String(node.tagName || "").toUpperCase();
+    if (tag === "IMG" || tag === "PICTURE" || tag === "VIDEO" || tag === "AUDIO" || tag === "CANVAS") {
+      return true;
+    }
+    if (typeof node.getAttribute === "function") {
+      var srcAttr = String(node.getAttribute("src") || "");
+      if (/^(?:data:(?:image|video|audio)\/|blob:)/i.test(srcAttr)) {
+        return true;
+      }
+      var mediaType = String(node.getAttribute("data-attachment-type") || node.getAttribute("data-media-type") || "").toLowerCase();
+      if (mediaType === "image" || mediaType === "video" || mediaType === "audio") {
+        return true;
+      }
+      if (!hasSkillOrMentionAttr(node) && hasMediaDescendant(node)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function isChipElement(node) {
     if (!node || typeof node.getAttribute !== "function") {
       return false;
     }
+    if (isImageOrMediaElement(node)) {
+      return false;
+    }
     if (node.getAttribute("data-lexical-decorator") === "true" ||
         node.getAttribute("contenteditable") === "false" ||
-        node.getAttribute("data-skill") !== null ||
-        node.getAttribute("data-mention") !== null ||
-        node.getAttribute("data-lexical-mention") !== null) {
+        hasSkillOrMentionAttr(node)) {
       if (typeof node.querySelector === "function" && node.querySelector('[contenteditable="true"]')) {
         return false;
       }
@@ -2952,6 +3031,45 @@
     linebreak: true,
     tab: true
   };
+
+  var LEXICAL_IGNORED_AUX_TYPES = {
+    "ghost-text": true,
+    artificial: true
+  };
+
+  function isLexicalMediaNode(nodeType, nodeJSON, domNode) {
+    if (domNode && isImageOrMediaElement(domNode)) {
+      return true;
+    }
+    var lower = String(nodeType || "").trim().toLowerCase();
+    if (lower && !/(?:skill|mention|scope)/.test(lower)) {
+      if (/^(?:inline[-_]?)?(?:image|img|media|photo|picture|screenshot|video|audio|canvas)(?:node)?$/.test(lower) ||
+          /(?:image|screenshot|picture)/.test(lower)) {
+        return true;
+      }
+    }
+    if (nodeJSON && typeof nodeJSON === "object") {
+      var containers = [nodeJSON, nodeJSON.data, nodeJSON.payload];
+      var mediaKeys = ["src", "imageUrl", "imageSrc", "dataUrl", "base64", "imageData", "inlineData"];
+      for (var c = 0; c < containers.length; c++) {
+        var obj = containers[c];
+        if (!obj || typeof obj !== "object") {
+          continue;
+        }
+        var mime = typeof obj.mimeType === "string" ? obj.mimeType.trim().toLowerCase() : "";
+        if (mime.indexOf("image/") === 0 || mime.indexOf("video/") === 0 || mime.indexOf("audio/") === 0) {
+          return true;
+        }
+        for (var i = 0; i < mediaKeys.length; i++) {
+          var v = obj[mediaKeys[i]];
+          if (typeof v === "string" && v.trim() !== "") {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
 
   function cloneJSONValue(val) {
     try {
@@ -3070,8 +3188,8 @@
       if (!editorState) {
         return null;
       }
-      var stateJSON = typeof editorState.toJSON === "function" ? editorState.toJSON() : null;
       var chips = [];
+      var preservedMediaKeys = [];
       var textTemplate = null;
       var paraTemplate = null;
       var blockLines = [];
@@ -3079,6 +3197,10 @@
       var liveRoot = editorState._nodeMap && typeof editorState._nodeMap.get === "function"
         ? editorState._nodeMap.get("root")
         : null;
+      var stateJSON = null;
+      if (!liveRoot && typeof editorState.toJSON === "function") {
+        stateJSON = editorState.toJSON();
+      }
 
       if (liveRoot && typeof liveRoot.getFirstChild === "function" && typeof editorState.read === "function") {
         editorState.read(function () {
@@ -3087,6 +3209,9 @@
               return;
             }
             var t = String(node.getType() || "");
+            if (LEXICAL_IGNORED_AUX_TYPES[t]) {
+              return;
+            }
             if (t === "text") {
               if (!textTemplate && typeof node.exportJSON === "function") {
                 textTemplate = cloneJSONValue(node.exportJSON());
@@ -3108,14 +3233,27 @@
               return;
             }
             if (!LEXICAL_STANDARD_TYPES[t]) {
+              var nKey = typeof node.getKey === "function" ? node.getKey() : "";
+              var liveDom = nKey && typeof editor.getElementByKey === "function" ? editor.getElementByKey(nKey) : null;
+              if (isLexicalMediaNode(t, null, liveDom)) {
+                if (nKey) {
+                  preservedMediaKeys.push(nKey);
+                }
+                return;
+              }
               var nJSON = typeof node.exportJSON === "function" ? node.exportJSON() : { type: t, version: 1 };
+              if (isLexicalMediaNode(t, nJSON, liveDom)) {
+                if (nKey) {
+                  preservedMediaKeys.push(nKey);
+                }
+                return;
+              }
               var nText = "";
               try {
                 nText = typeof node.getTextContent === "function" ? node.getTextContent() : "";
               } catch (_) {
                 nText = "";
               }
-              var nKey = typeof node.getKey === "function" ? node.getKey() : "";
               appendLexicalChipToken(lineParts, chips, nKey, nJSON, domChips, nText);
               return;
             }
@@ -3188,7 +3326,13 @@
             lineParts.push("\t");
             return;
           }
+          if (LEXICAL_IGNORED_AUX_TYPES[t]) {
+            return;
+          }
           if (!LEXICAL_STANDARD_TYPES[t]) {
+            if (isLexicalMediaNode(t, node, null)) {
+              return;
+            }
             appendLexicalChipToken(lineParts, chips, "", node, domChips, "");
             return;
           }
@@ -3246,6 +3390,7 @@
         chips: chips,
         lexicalSnapshot: {
           stateJSON: stateJSON,
+          preservedMediaKeys: preservedMediaKeys,
           textTemplate: textTemplate || { detail: 0, format: 0, mode: "normal", style: "", type: "text", version: 1, text: "" },
           paraTemplate: paraTemplate || { children: [], direction: "ltr", format: "", indent: 0, type: "paragraph", version: 1, textFormat: 0, textStyle: "" }
         }
@@ -3264,7 +3409,8 @@
         return lexResult;
       }
     }
-    if (!inputEl || domChips.length === 0) {
+    var hasMediaInInput = hasMediaDescendant(inputEl);
+    if (!inputEl || (domChips.length === 0 && !hasMediaInInput)) {
       return { text: readInputText(inputEl), chips: [] };
     }
     var chipIndexMap = new Map();
@@ -3287,6 +3433,9 @@
       }
       if (node.nodeType === 3) {
         parts.push(String(node.nodeValue || "").replace(/[\u200B\uFEFF]/g, ""));
+        return;
+      }
+      if (node !== inputEl && isImageOrMediaElement(node)) {
         return;
       }
       if (chipIndexMap.has(node)) {
@@ -3893,7 +4042,7 @@
     }
   }
 
-  function applyLexicalUpdateTree(inputEl, lexicalEditor, built, chips) {
+  function applyLexicalUpdateTree(inputEl, lexicalEditor, built, chips, lexicalSnapshot) {
     if (typeof lexicalEditor.update !== "function" || !lexicalEditor._nodes || typeof lexicalEditor._nodes.get !== "function") {
       return false;
     }
@@ -3904,6 +4053,14 @@
     if (!ParagraphKlass || typeof ParagraphKlass.importJSON !== "function" ||
         !TextKlass || typeof TextKlass.importJSON !== "function") {
       return false;
+    }
+
+    var mediaKeySet = {};
+    var preservedKeys = (lexicalSnapshot && lexicalSnapshot.preservedMediaKeys) || [];
+    for (var m = 0; m < preservedKeys.length; m++) {
+      if (preservedKeys[m]) {
+        mediaKeySet[preservedKeys[m]] = true;
+      }
     }
 
     var applied = false;
@@ -3919,11 +4076,32 @@
 
         var oldTopNodes = getLexicalChildrenList(root);
         var fallbackChipList = [];
+        var preservedMediaNodes = [];
+        function isDirectRootChild(target) {
+          for (var rt = 0; rt < oldTopNodes.length; rt++) {
+            if (oldTopNodes[rt] === target) {
+              return true;
+            }
+          }
+          return false;
+        }
         function collectOldChips(node) {
           if (!node || typeof node.getType !== "function") {
             return;
           }
           var t = String(node.getType() || "");
+          if (LEXICAL_IGNORED_AUX_TYPES[t]) {
+            return;
+          }
+          var nKey = typeof node.getKey === "function" ? node.getKey() : "";
+          var liveDom = nKey && typeof lexicalEditor.getElementByKey === "function" ? lexicalEditor.getElementByKey(nKey) : null;
+          if ((nKey && mediaKeySet[nKey]) || (!LEXICAL_STANDARD_TYPES[t] && isLexicalMediaNode(t, null, liveDom))) {
+            preservedMediaNodes.push({
+              node: node,
+              topLevel: isDirectRootChild(node)
+            });
+            return;
+          }
           if (!LEXICAL_STANDARD_TYPES[t]) {
             fallbackChipList.push(node);
             return;
@@ -3981,6 +4159,22 @@
           builtParaInstances.push(pNode);
         }
 
+        var inlineMediaNodes = [];
+        var topMediaNodes = [];
+        for (var pm = 0; pm < preservedMediaNodes.length; pm++) {
+          if (preservedMediaNodes[pm].topLevel) {
+            topMediaNodes.push(preservedMediaNodes[pm].node);
+          } else {
+            inlineMediaNodes.push(preservedMediaNodes[pm].node);
+          }
+        }
+        if (inlineMediaNodes.length > 0 && builtParaInstances.length > 0) {
+          var tailPara = builtParaInstances[builtParaInstances.length - 1];
+          if (typeof tailPara.append === "function") {
+            tailPara.append.apply(tailPara, inlineMediaNodes);
+          }
+        }
+
         for (var oldIdx = 0; oldIdx < oldTopNodes.length; oldIdx++) {
           if (typeof oldTopNodes[oldIdx].remove === "function") {
             oldTopNodes[oldIdx].remove();
@@ -3988,6 +4182,9 @@
         }
         if (builtParaInstances.length > 0) {
           root.append.apply(root, builtParaInstances);
+        }
+        if (topMediaNodes.length > 0) {
+          root.append.apply(root, topMediaNodes);
         }
         if (typeof root.selectEnd === "function") {
           root.selectEnd();
@@ -4014,7 +4211,7 @@
     var built = buildLexicalParagraphNodes(text, chips, lexicalSnapshot);
 
     // 优先使用原生 Lexical update() 原子重建段落并迁移活体 Skill/Mention 节点（兼容无 parseEditorState 的宿主精简包并保留 Undo）
-    if (applyLexicalUpdateTree(inputEl, lexicalEditor, built, chips)) {
+    if (applyLexicalUpdateTree(inputEl, lexicalEditor, built, chips, lexicalSnapshot)) {
       return true;
     }
 
@@ -4023,7 +4220,16 @@
         return false;
       }
       try {
-        var nextStateJSON = cloneJSONValue(lexicalSnapshot.stateJSON);
+        var rawBaseState = (lexicalSnapshot && lexicalSnapshot.stateJSON) ||
+          (typeof lexicalEditor.getEditorState === "function" &&
+            lexicalEditor.getEditorState() &&
+            typeof lexicalEditor.getEditorState().toJSON === "function"
+            ? lexicalEditor.getEditorState().toJSON()
+            : null);
+        if (!rawBaseState || !rawBaseState.root) {
+          return false;
+        }
+        var nextStateJSON = cloneJSONValue(rawBaseState);
         nextStateJSON.root.children = built.paragraphs;
         var parsedState = lexicalEditor.parseEditorState(nextStateJSON);
         lexicalEditor.setEditorState(parsedState);
@@ -4106,7 +4312,7 @@
     }
 
     var lexicalEditor = findLexicalEditor(inputEl);
-    if (lexicalEditor && lexicalSnapshot && lexicalSnapshot.stateJSON) {
+    if (lexicalEditor && lexicalSnapshot) {
       return writeBackWithLexical(inputEl, lexicalEditor, text, chips, lexicalSnapshot);
     }
 
@@ -4266,7 +4472,7 @@
     var isCurrentOptimizing = state.optimizeByConv.size > 0
       ? isOptimizeSessionActive(getOptimizeScopeKey(targetFooter))
       : false;
-    var hasValue = Boolean(isCurrentOptimizing || readInputText(inputEl).length > 0);
+    var hasValue = Boolean(isCurrentOptimizing || hasComposerInputText(inputEl));
     setClassFlag(state.els.optBtn, "is-hidden", !hasValue);
   }
 
