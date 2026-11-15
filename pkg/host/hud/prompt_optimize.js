@@ -74,7 +74,7 @@
     var isCurrentOptimizing = state.optimizeByConv.size > 0
       ? isOptimizeSessionActive(getOptimizeScopeKey(targetFooter))
       : false;
-    var hasValue = Boolean(isCurrentOptimizing || readInputText(inputEl).length > 0);
+    var hasValue = Boolean(isCurrentOptimizing || hasComposerInputText(inputEl));
     setClassFlag(state.els.optBtn, "is-hidden", !hasValue);
   }
 
