@@ -3,6 +3,7 @@ package proxy
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
@@ -88,7 +89,7 @@ func BuildOpenAIChatRequestBody(req *NeutralRequest, exec *ResolvedExecution, di
 		}
 	}
 
-	mergeOpenAIExtraBody(body, req.ExtraBody)
+	mergeExtraBodyWithProtection(body, req.ExtraBody, openAIChatProtectedKeys)
 
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -157,10 +158,10 @@ func encodeOpenAIChatMessage(message NeutralMessage) (map[string]any, error) {
 	if len(toolCalls) > 0 {
 		payload := map[string]any{"role": "assistant", "tool_calls": toolCalls}
 		if len(reasoning) > 0 {
-			payload["reasoning_content"] = joinText(reasoning)
+			payload["reasoning_content"] = strings.Join(reasoning, "\n")
 		}
 		if len(texts) > 0 {
-			payload["content"] = joinText(texts)
+			payload["content"] = strings.Join(texts, "\n")
 		} else {
 			payload["content"] = nil
 		}
@@ -185,7 +186,7 @@ func encodeOpenAIChatMessage(message NeutralMessage) (map[string]any, error) {
 		}
 		payload := map[string]any{"role": role, "content": parts}
 		if len(reasoning) > 0 {
-			payload["reasoning_content"] = joinText(reasoning)
+			payload["reasoning_content"] = strings.Join(reasoning, "\n")
 		}
 		return payload, nil
 	}
@@ -193,9 +194,9 @@ func encodeOpenAIChatMessage(message NeutralMessage) (map[string]any, error) {
 	if len(texts) == 0 && len(reasoning) == 0 {
 		return nil, nil
 	}
-	payload := map[string]any{"role": role, "content": joinText(texts)}
+	payload := map[string]any{"role": role, "content": strings.Join(texts, "\n")}
 	if len(reasoning) > 0 {
-		payload["reasoning_content"] = joinText(reasoning)
+		payload["reasoning_content"] = strings.Join(reasoning, "\n")
 	}
 	return payload, nil
 }
@@ -257,28 +258,4 @@ func reasoningEffortOf(exec *ResolvedExecution) string {
 		}
 	}
 	return ""
-}
-
-// mergeExtraBody 把客户端透传字段合并进请求体，协议骨架字段不可覆盖。
-func mergeOpenAIExtraBody(body map[string]any, extra map[string]any) {
-	for key, value := range extra {
-		if _, protected := openAIChatProtectedKeys[key]; protected {
-			continue
-		}
-		body[key] = value
-	}
-}
-
-func joinText(texts []string) string {
-	if len(texts) == 1 {
-		return texts[0]
-	}
-	out := ""
-	for i, text := range texts {
-		if i > 0 {
-			out += "\n"
-		}
-		out += text
-	}
-	return out
 }

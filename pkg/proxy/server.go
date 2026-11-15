@@ -291,15 +291,11 @@ func (s *Server) recordOfficialRuntimeModelIDs(rawBody string, cfg *model.AppCon
 	return probe.OfficialRuntimeModelIDs()
 }
 
-// buildHttpClient 构造无账号上下文时的上游客户端（官方目录拉取等控制面链路）。
+// buildHttpClientWithRegistry 构造无账号上下文时的上游客户端（官方目录拉取等控制面链路）。
 //
 // 出站代理选路统一由 network.Registry 的动态 Proxy 函数负责：优先复用注册表
 // 注入的全局客户端，保证用户在设置页保存的出站代理对控制面同样生效；
 // 注册表缺失时（测试或极简装配）回退到仅遵循环境代理的独立连接池。
-func (s *Server) buildHttpClient() *http.Client {
-	return s.buildHttpClientWithRegistry(s.getClientRegistry())
-}
-
 func (s *Server) buildHttpClientWithRegistry(cr *network.Registry) *http.Client {
 	if cr != nil {
 		return cr.GlobalAPIClient()

@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -236,10 +237,7 @@ func (r *OfficialIdentityRegistry) snapshotLocked() OfficialIdentityCacheFile {
 
 	var buildsCopy map[string]CloudCodeHostBuildCache
 	if len(r.cloudCodeHostBuilds) > 0 {
-		buildsCopy = make(map[string]CloudCodeHostBuildCache, len(r.cloudCodeHostBuilds))
-		for k, v := range r.cloudCodeHostBuilds {
-			buildsCopy[k] = v
-		}
+		buildsCopy = maps.Clone(r.cloudCodeHostBuilds)
 	}
 
 	return OfficialIdentityCacheFile{
@@ -337,11 +335,7 @@ func (r *OfficialIdentityRegistry) CloudCodeHostBuilds() map[string]CloudCodeHos
 	if len(r.cloudCodeHostBuilds) == 0 {
 		return nil
 	}
-	out := make(map[string]CloudCodeHostBuildCache, len(r.cloudCodeHostBuilds))
-	for k, v := range r.cloudCodeHostBuilds {
-		out[k] = v
-	}
-	return out
+	return maps.Clone(r.cloudCodeHostBuilds)
 }
 
 func cloneStringMap(src map[string]string) map[string]string {

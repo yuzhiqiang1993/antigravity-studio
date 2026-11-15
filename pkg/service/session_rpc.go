@@ -294,14 +294,7 @@ func (s *StudioService) allSessionRootsFor(sessionID string) []sessionRoot {
 		if seenPaths[cleanRoot] {
 			continue
 		}
-		found := false
-		for _, suffix := range []string{".db", ".pb"} {
-			path := filepath.Join(root.rootDir, "conversations", sessionID+suffix)
-			if entry, err := os.Lstat(path); err == nil && !entry.IsDir() {
-				found = true
-				break
-			}
-		}
+		found := hasConversationStoreFileLstat(root.rootDir, sessionID)
 		if !found {
 			brain := filepath.Join(root.rootDir, "brain", sessionID)
 			if entry, err := os.Lstat(brain); err == nil && entry.IsDir() {
@@ -326,11 +319,8 @@ func (s *StudioService) allSessionRootsFor(sessionID string) []sessionRoot {
 }
 
 func (s *StudioService) hasActiveSessionDataInRoot(root sessionRoot, sessionID string) bool {
-	for _, suffix := range []string{".db", ".pb"} {
-		path := filepath.Join(root.rootDir, "conversations", sessionID+suffix)
-		if entry, err := os.Lstat(path); err == nil && !entry.IsDir() {
-			return true
-		}
+	if hasConversationStoreFileLstat(root.rootDir, sessionID) {
+		return true
 	}
 	return resolveTranscriptPath(filepath.Join(root.rootDir, "brain", sessionID)) != ""
 }
@@ -741,7 +731,7 @@ func deleteSessionFiles(rootDir, sessionID string) (bool, error) {
 	}
 	found := false
 	for _, suffix := range []string{".db", ".db-wal", ".db-shm", ".pb"} {
-		path := filepath.Join(rootDir, "conversations", sessionID+suffix)
+		path := conversationStoreFilePath(rootDir, sessionID, suffix)
 		err := os.Remove(path)
 		// ERROR_SHARING_VIOLATION 可能在短暂读取结束后解除。
 		const windowsSharingViolation syscall.Errno = 32
@@ -1121,12 +1111,11 @@ func sessionPhysicalSize(runtimeDir, sessionID string) int64 {
 	if strings.TrimSpace(sessionID) == "" || filepath.Base(sessionID) != sessionID {
 		return 0
 	}
-	conversationsDir := filepath.Join(runtimeDir, "conversations")
 	var total int64
 	paths := []string{
-		filepath.Join(conversationsDir, sessionID+".db"),
-		filepath.Join(conversationsDir, sessionID+".db-wal"),
-		filepath.Join(conversationsDir, sessionID+".pb"),
+		conversationDBPath(runtimeDir, sessionID),
+		conversationStoreFilePath(runtimeDir, sessionID, ".db-wal"),
+		conversationStoreFilePath(runtimeDir, sessionID, ".pb"),
 		filepath.Join(runtimeDir, "brain", sessionID, ".system_generated", "logs", "transcript.jsonl"),
 	}
 	// CMP 优先读 transcript.jsonl，仅在其缺失或为空时回退 transcript_full.jsonl。

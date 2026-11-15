@@ -384,35 +384,16 @@ func defaultCompressionPolicyFor(binding model.ProviderModelBinding) *model.Mode
 	if hasWindow {
 		limit = (*binding.TokenLimits.ContextWindow * 50) / 100
 	}
-	if limit < 4 {
-		limit = 4
-	}
+	limit = max(limit, 4)
 
 	output := int64(16384)
 	if binding.TokenLimits.OutputTokenLimit != nil {
-		output = *binding.TokenLimits.OutputTokenLimit
+		output = min(*binding.TokenLimits.OutputTokenLimit, int64(16384))
 	}
-	if output > 16384 {
-		output = 16384
-	}
-	halfLimit := limit / 2
-	if halfLimit < 1 {
-		halfLimit = 1
-	}
-	if output > halfLimit {
-		output = halfLimit
-	}
-	if output < 1 {
-		output = 1
-	}
+	halfLimit := max(limit/2, 1)
+	output = max(min(output, halfLimit), 1)
 
-	threshold := (limit * 54) / 100
-	if threshold > limit-output {
-		threshold = limit - output
-	}
-	if threshold < 1 {
-		threshold = 1
-	}
+	threshold := max(min((limit*54)/100, limit-output), 1)
 
 	policy := &model.ModelCompressionPolicy{
 		Enabled:                     true,

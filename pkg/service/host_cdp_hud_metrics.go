@@ -742,12 +742,8 @@ func applySessionAggregatesToPerf(perf *model.ComposerHUDPerfMetrics, agg hudSes
 	if perf.SessionReasoningTokens == 0 && agg.ReasoningTokens > 0 {
 		perf.SessionReasoningTokens = agg.ReasoningTokens
 	}
-	if dbStepCount > perf.SessionStepsCount {
-		perf.SessionStepsCount = dbStepCount
-	}
-	if agg.RequestCount > perf.SessionRequestCount {
-		perf.SessionRequestCount = agg.RequestCount
-	}
+	perf.SessionStepsCount = max(perf.SessionStepsCount, dbStepCount)
+	perf.SessionRequestCount = max(perf.SessionRequestCount, agg.RequestCount)
 	if (perf.SessionAvgFirstTokenMs == nil || *perf.SessionAvgFirstTokenMs <= 0) && agg.AvgFirstTokenMs != nil && *agg.AvgFirstTokenMs > 0 {
 		v := *agg.AvgFirstTokenMs
 		perf.SessionAvgFirstTokenMs = &v

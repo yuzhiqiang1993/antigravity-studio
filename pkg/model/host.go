@@ -156,3 +156,12 @@ func ResolveEffectiveOfficialCatalogHost(preference string, hosts []HostDetailed
 	}
 	return installed[0]
 }
+
+// ParseParentSessionID 从约定格式（parent::child）的会话 ID 中提取父会话 ID。
+func ParseParentSessionID(sessionID string) string {
+	parent, _, found := strings.Cut(strings.TrimSpace(sessionID), "::")
+	if !found {
+		return ""
+	}
+	return strings.TrimSpace(parent)
+}

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"net/url"
 	"os"
@@ -384,17 +385,6 @@ func firstUsageString(values ...*string) string {
 	return ""
 }
 
-func cloneUsageMtimes(src map[string]int64) map[string]int64 {
-	if len(src) == 0 {
-		return nil
-	}
-	dst := make(map[string]int64, len(src))
-	for k, v := range src {
-		dst[k] = v
-	}
-	return dst
-}
-
 func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 	path := r.paths.DeepStatsCacheFile()
 	fi, err := os.Stat(path)
@@ -514,7 +504,7 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 	r.cachedIdentityVersion = idVer
 	r.diskCacheVersion = cache.Version
 	if cache.Version == usageDiskCacheVersion && len(cache.ScannedMtimes) > 0 {
-		r.diskCacheMtimes = cloneUsageMtimes(cache.ScannedMtimes)
+		r.diskCacheMtimes = maps.Clone(cache.ScannedMtimes)
 	} else {
 		r.diskCacheMtimes = nil
 	}

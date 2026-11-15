@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -213,7 +214,7 @@ func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64
 		// A removed cache cannot back the old checkpoints after idle eviction.
 		r.scannedMtimes = nil
 	} else if !rebuildCache && r.scannedMtimes == nil && diskVersion == usageDiskCacheVersion && len(diskMtimes) > 0 {
-		r.scannedMtimes = cloneUsageMtimes(diskMtimes)
+		r.scannedMtimes = maps.Clone(diskMtimes)
 	}
 	allUnchanged := !rebuildCache && previousEntries != nil && r.scannedMtimes != nil
 	var uncheckpointedTargets []targetItem
@@ -412,7 +413,11 @@ func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64
 	r.cachedConvoCount = len(rawConvos)
 	r.diskCacheUpdatedAt = diskCache.UpdatedAt
 	r.diskCacheVersion = usageDiskCacheVersion
-	r.diskCacheMtimes = cloneUsageMtimes(nextMtimes)
+	if len(nextMtimes) > 0 {
+		r.diskCacheMtimes = maps.Clone(nextMtimes)
+	} else {
+		r.diskCacheMtimes = nil
+	}
 	r.diskCacheFileModTime = fi.ModTime()
 	r.diskCacheFileSize = fi.Size()
 	r.diskCacheFileInfo = fi

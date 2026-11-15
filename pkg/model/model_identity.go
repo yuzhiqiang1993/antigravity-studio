@@ -2,6 +2,7 @@ package model
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -155,23 +156,18 @@ func ResolveEffectiveCompressionPolicy(policy *ModelCompressionPolicy, capacity 
 		return nil
 	}
 
-	maxAllowedLimit := effectiveCapacity - effectiveOutput
-	if maxAllowedLimit < 1 {
-		maxAllowedLimit = 1
-	}
-	resolvedLimit := minI64(policy.MaxTokenLimit, maxAllowedLimit)
-	resolvedLimit = minI64(resolvedLimit, effectiveCapacity)
+	maxAllowedLimit := max(effectiveCapacity-effectiveOutput, 1)
+	resolvedLimit := min(policy.MaxTokenLimit, maxAllowedLimit, effectiveCapacity)
 	if resolvedLimit < 2 {
 		return nil
 	}
 
-	resolvedOutput := minI64(policy.MaxOutputTokens, effectiveOutput)
-	resolvedOutput = minI64(resolvedOutput, resolvedLimit-1)
+	resolvedOutput := min(policy.MaxOutputTokens, effectiveOutput, resolvedLimit-1)
 	if resolvedOutput <= 0 {
 		return nil
 	}
 
-	resolvedThreshold := minI64(policy.TokenThreshold, resolvedLimit-resolvedOutput)
+	resolvedThreshold := min(policy.TokenThreshold, resolvedLimit-resolvedOutput)
 	if resolvedThreshold <= 0 {
 		return nil
 	}
@@ -181,13 +177,6 @@ func ResolveEffectiveCompressionPolicy(policy *ModelCompressionPolicy, capacity 
 	resolved.MaxTokenLimit = resolvedLimit
 	resolved.MaxOutputTokens = resolvedOutput
 	return &resolved
-}
-
-func minI64(a, b int64) int64 {
-	if a < b {
-		return a
-	}
-	return b
 }
 
 // EffectiveDisplayName 返回绑定的有效展示名（1:1 对齐 Kotlin `ProviderModelBinding.effectiveName`）。
@@ -218,11 +207,11 @@ func AcceptedIDs(variant ModelRouteVariant) []string {
 	var out []string
 	appendUnique := func(id string) {
 		normalized := NormalizeModelID(id)
-		if normalized != "" && !containsStr(out, normalized) {
+		if normalized != "" && !slices.Contains(out, normalized) {
 			out = append(out, normalized)
 		}
 		stripped := StripContextWindowSuffix(normalized)
-		if stripped != "" && !containsStr(out, stripped) {
+		if stripped != "" && !slices.Contains(out, stripped) {
 			out = append(out, stripped)
 		}
 	}
@@ -230,13 +219,4 @@ func AcceptedIDs(variant ModelRouteVariant) []string {
 	appendUnique(EffectiveRuntimeModelID(variant))
 	appendUnique(CatalogKey(variant))
 	return out
-}
-
-func containsStr(list []string, target string) bool {
-	for _, item := range list {
-		if item == target {
-			return true
-		}
-	}
-	return false
 }

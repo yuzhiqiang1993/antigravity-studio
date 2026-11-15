@@ -126,7 +126,7 @@ func ResolveExecution(
 	effectiveMaxTokens := overrides.MaxTokens
 	if effectiveMaxTokens == nil &&
 		provider.Protocol == model.ProtocolAnthropicMessages &&
-		mapping != nil && equalFold(mapping.Kind, "budget_tokens") {
+		mapping != nil && strings.EqualFold(mapping.Kind, "budget_tokens") {
 		budget := 0
 		if effectiveBudget != nil {
 			budget = *effectiveBudget
@@ -262,7 +262,7 @@ func applyRequestedBudget(
 	if mapping == nil {
 		return nil, nil
 	}
-	if !equalFold(mapping.Kind, "budget_tokens") || requestedBudget == nil {
+	if !strings.EqualFold(mapping.Kind, "budget_tokens") || requestedBudget == nil {
 		return mapping, nil
 	}
 	if *requestedBudget == -1 && provider.Protocol == model.ProtocolAnthropicMessages {
@@ -348,25 +348,6 @@ func minBudgetOf(profile *model.ReasoningProfile) *int {
 		return nil
 	}
 	return profile.MinBudgetTokens
-}
-
-func equalFold(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := 0; i < len(a); i++ {
-		ca, cb := a[i], b[i]
-		if 'A' <= ca && ca <= 'Z' {
-			ca += 'a' - 'A'
-		}
-		if 'A' <= cb && cb <= 'Z' {
-			cb += 'a' - 'A'
-		}
-		if ca != cb {
-			return false
-		}
-	}
-	return true
 }
 
 // applyParamOverrides 把生效执行参数写回上游请求体

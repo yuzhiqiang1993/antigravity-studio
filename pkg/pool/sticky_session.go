@@ -43,7 +43,7 @@ func NewStickySessionAccountSelector() *StickySessionAccountSelector {
 		bindingCounts:         make(map[string]map[string]int),
 		capacity:              StickySessionMaxCapacity,
 		thresholdPercent:      5,
-		parentSessionResolver: defaultParentSessionResolver,
+		parentSessionResolver: model.ParseParentSessionID,
 	}
 }
 
@@ -271,18 +271,9 @@ func (s *StickySessionAccountSelector) countBindingsLocked(group string) map[str
 	return s.bindingCounts[s.normalizeFamily(group)]
 }
 
-// defaultParentSessionResolver 仅解析 pool 自身约定的 parent::child 格式。
-func defaultParentSessionResolver(sessionID string) string {
-	parent, _, found := strings.Cut(strings.TrimSpace(sessionID), "::")
-	if !found {
-		return ""
-	}
-	return strings.TrimSpace(parent)
-}
-
 func (s *StickySessionAccountSelector) resolveParentSessionID(sessionID string) string {
 	if s.parentSessionResolver == nil {
-		return defaultParentSessionResolver(sessionID)
+		return model.ParseParentSessionID(sessionID)
 	}
 	return strings.TrimSpace(s.parentSessionResolver(sessionID))
 }

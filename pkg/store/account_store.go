@@ -964,10 +964,8 @@ func (s *AccountStore) CreateCustomTag(tag string) error {
 		return nil
 	}
 	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
-		for _, t := range customTags {
-			if t == tag {
-				return nil, "", nil, false, nil
-			}
+		if slices.Contains(customTags, tag) {
+			return nil, "", nil, false, nil
 		}
 		nextTags := append(append([]string{}, customTags...), tag)
 		return accounts, activeID, nextTags, true, nil

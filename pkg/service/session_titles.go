@@ -312,10 +312,7 @@ func (s *StudioService) lookupSessionTitlesUncached(ids []string) map[string]str
 
 		for _, id := range validIDs {
 			brainDir := filepath.Join(root.rootDir, "brain", id)
-			conversationsDir := filepath.Join(root.rootDir, "conversations")
-			hasPhysical := fileExists(filepath.Join(conversationsDir, id+".db")) ||
-				fileExists(filepath.Join(conversationsDir, id+".pb")) ||
-				dirExists(brainDir)
+			hasPhysical := hasConversationStoreFile(root.rootDir, id) || dirExists(brainDir)
 
 			// 如果已有物理根命中标题，低优先级镜像根不再覆盖它。
 			if bestPhysical[id] && !hasPhysical {
@@ -331,12 +328,7 @@ func (s *StudioService) lookupSessionTitlesUncached(ids []string) map[string]str
 			var indexTitle string
 			if needIndex {
 				if !pbLoaded {
-					pbPath := filepath.Join(root.rootDir, "agyhub_summaries_proto.pb")
-					if root.sourceType == model.SessionSourceCLI {
-						if jetbox := filepath.Join(root.rootDir, "jetbox_summaries_proto.pb"); fileExists(jetbox) {
-							pbPath = jetbox
-						}
-					}
+					pbPath := jetboxSummariesProtoPath(root)
 					if fileExists(pbPath) {
 						pbModMs = latestFileModTimeMillis(pbPath)
 						pbIndex = session.DecodeAgyHubSummaries(pbPath)
