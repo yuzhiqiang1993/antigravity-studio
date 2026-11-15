@@ -71,10 +71,18 @@ fi
 mkdir -p "$shim_dir"
 cp "$root/scripts/garble-go" "$shim_dir/go"
 chmod +x "$shim_dir/go"
+hud_obf="$root/.mygo/tools/composer_hud.obf.js"
+merged_overlay="$root/.mygo/tools/studio-overlay.json"
+probe="$root/.mygo/tools/rpcprobe"
+cleanup_release_temps() {
+	rm -f "$hud_obf" "$merged_overlay" "$probe"
+}
+trap cleanup_release_temps EXIT
 
 cd "$root"
 env GOROOT="$go_root" GOTOOLCHAIN=local \
-	"$go_root/bin/go" test ./scripts -run '^TestAppVersionMatchesPackagingConfig$' -count=1 -timeout=30s
+	"$go_root/bin/go" test ./scripts -run '^Test(AppVersionMatchesPackagingConfig|GarbleShim.*)$' -count=1 -timeout=30s
+node "$root/frontend/scripts/obfuscate-hud.mjs" "$root/pkg/host/composer_hud.js" "$hud_obf"
 # Validate MyGo's original outputs first; normalize public names only after all checks.
 version=$(bun -e 'import c from "./mygo.config.ts"; if (c.name !== "Antigravity Studio" || !/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(c.version)) throw new Error("update asset naming contract changed"); console.log(c.version)')
 env \
@@ -83,6 +91,9 @@ env \
 	STUDIO_GARBLE=1 \
 	STUDIO_REAL_GO="$go_root/bin/go" \
 	STUDIO_GARBLE_BIN="$garble_bin" \
+	STUDIO_REPO_ROOT="$root" \
+	STUDIO_HUD_OVERLAY="$hud_obf" \
+	STUDIO_MERGED_OVERLAY="$merged_overlay" \
 	GOROOT="$go_root" \
 	GOTOOLCHAIN=local \
 	GOGARBLE="$module" \
@@ -120,19 +131,17 @@ linux/*)
 	;;
 esac
 require_file "$bin"
-"$root/scripts/check-release-binary.sh" "$bin"
+PATH="$go_root/bin:$PATH" "$root/scripts/check-release-binary.sh" "$bin"
 
-# 混淆后仍要通过反射按原名找到 RPC 服务，否则前端调用会全部失败。
-probe="$root/.mygo/tools/rpcprobe"
+# 混淆后仍要通过反射按原名找到 RPC 服务并维持 JSON 契约，否则前端调用会全部失败。
 env GOROOT="$go_root" GOTOOLCHAIN=local PATH="$go_root/bin:$PATH" \
 	GOGARBLE="$module" CGO_ENABLED=0 \
-	"$garble_bin" build -o "$probe" ./test/e2e/rpcprobe
-want=$(printf 'StudioService\nCheckForUpdate true\nInstallUpdate true')
-if [ "$("$probe")" != "$want" ]; then
-	echo "[release-check] FAILED: RPC names do not survive obfuscation" >&2
+	"$garble_bin" -tiny -literals -seed=random build -trimpath -ldflags "-s -w" -tags mygo_noinspector -o "$probe" ./test/e2e/rpcprobe
+if [ "$("$probe")" != "StudioService RPC+JSON OK" ]; then
+	echo "[release-check] FAILED: RPC names or JSON contract do not survive obfuscation" >&2
 	exit 1
 fi
-echo "[release-check] OK: RPC names survive obfuscation"
+echo "[release-check] OK: RPC names and JSON contract survive obfuscation"
 
 # Public update contract: rename the checked installer before generating any sidecars.
 # Other MyGo targets retain their original names.
