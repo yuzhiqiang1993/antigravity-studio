@@ -58,6 +58,7 @@
     lastModelText: "",
     topCollapsed: readCollapsedPref(),
     optimizing: false,
+    optResetTimer: null,
     remountTimer: null,
     switchTimer: null,
     livePulseTimer: null,
@@ -214,10 +215,10 @@
     "  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.15s ease;",
     "}",
     ".agy-studio-hud-btn.is-hidden{ display: none; }",
-    ".agy-studio-hud-btn:hover:not(:disabled), .agy-studio-hud-btn:focus-visible:not(:disabled){ background: var(--hud-bg-hover); }",
-    ".agy-studio-hud-btn:hover:not(:disabled) .agy-studio-hud-spark, .agy-studio-hud-btn:focus-visible:not(:disabled) .agy-studio-hud-spark{ opacity: 0.96; }",
-    ".agy-studio-hud-btn:active:not(:disabled){ transform: scale(0.95); }",
-    ".agy-studio-hud-btn:disabled{ opacity: 0.7; cursor: wait; }",
+    ".agy-studio-hud-btn:hover:not(:disabled):not(.is-loading), .agy-studio-hud-btn:focus-visible:not(:disabled):not(.is-loading){ background: var(--hud-bg-hover); }",
+    ".agy-studio-hud-btn:hover:not(:disabled):not(.is-loading) .agy-studio-hud-spark, .agy-studio-hud-btn:focus-visible:not(:disabled):not(.is-loading) .agy-studio-hud-spark{ opacity: 0.96; }",
+    ".agy-studio-hud-btn:active:not(:disabled):not(.is-loading){ transform: scale(0.95); }",
+    ".agy-studio-hud-btn:disabled, .agy-studio-hud-btn.is-loading{ opacity: 0.72; cursor: wait; }",
     ".agy-studio-hud-btn.is-loading .agy-studio-hud-spark{ animation: agyStudioSpin 0.9s linear infinite; }",
     ".agy-studio-hud-btn.is-success{ color: var(--hud-ok); }",
     ".agy-studio-hud-btn.is-success .agy-studio-hud-spark{ color: var(--hud-ok); opacity: 1; }",
@@ -1621,6 +1622,10 @@
       ev.stopPropagation();
       closeAllHudPopovers();
       toggleTopBarCollapse();
+    });
+    optBtn.addEventListener("mousedown", function (ev) {
+      // 阻止按钮按下抢夺输入框焦点，保持编辑器活动选区与撤销栈连续
+      ev.preventDefault();
     });
     optBtn.addEventListener("click", function (ev) {
       ev.preventDefault();
@@ -3276,11 +3281,19 @@
     var scopes = card ? [card, document] : [document];
     for (var s = 0; s < scopes.length; s++) {
       var list = scopes[s].querySelectorAll('[contenteditable="true"], textarea');
+      var candidates = [];
       for (var i = 0; i < list.length; i++) {
         var candidate = list[i];
         if (!state.hudEl || !state.hudEl.contains(candidate)) {
-          return candidate;
+          candidates.push(candidate);
         }
+      }
+      if (candidates.length > 0) {
+        var active = document.activeElement;
+        if (active && candidates.indexOf(active) !== -1) {
+          return active;
+        }
+        return pickVisibleMatch(candidates);
       }
     }
     return null;
@@ -3297,13 +3310,226 @@
     return String(raw).replace(/[\u200B\uFEFF]/g, "").trim();
   }
 
-  function writeBackInputText(inputEl, text) {
-    if (!inputEl) {
+  function normalizeComparableInput(text) {
+    return String(text || "")
+      .replace(/[\u200B\uFEFF]/g, "")
+      .replace(/\r\n?/g, "\n")
+      .replace(/\n{2,}/g, "\n")
+      .trim();
+  }
+
+  function isInputTextMatched(inputEl, targetText) {
+    return normalizeComparableInput(readInputText(inputEl)) === normalizeComparableInput(targetText);
+  }
+
+  function focusInputSafely(inputEl) {
+    if (!inputEl || typeof inputEl.focus !== "function") {
       return;
     }
-    if (typeof inputEl.focus === "function") {
+    try {
+      inputEl.focus({ preventScroll: true });
+    } catch (_) {
       inputEl.focus();
     }
+  }
+
+  function placeCaretAtEnd(inputEl) {
+    try {
+      var selAfter = typeof window.getSelection === "function" ? window.getSelection() : null;
+      if (!selAfter || typeof document.createRange !== "function") {
+        return;
+      }
+      var endRange = document.createRange();
+      var lastText = null;
+      if (typeof document.createTreeWalker === "function" && typeof NodeFilter !== "undefined") {
+        var walker = document.createTreeWalker(inputEl, NodeFilter.SHOW_TEXT, null);
+        var cur = walker.nextNode();
+        while (cur) {
+          lastText = cur;
+          cur = walker.nextNode();
+        }
+      }
+      if (lastText) {
+        endRange.setStart(lastText, lastText.nodeValue ? lastText.nodeValue.length : 0);
+        endRange.collapse(true);
+      } else {
+        endRange.selectNodeContents(inputEl);
+        endRange.collapse(false);
+      }
+      selAfter.removeAllRanges();
+      selAfter.addRange(endRange);
+    } catch (_) {
+      // 忽略选区调整失败
+    }
+  }
+
+  function dispatchSyntheticInput(inputEl, text, usedEditorCommand) {
+    if (!inputEl || typeof inputEl.dispatchEvent !== "function") {
+      return;
+    }
+    try {
+      inputEl.dispatchEvent(
+        usedEditorCommand
+          ? new InputEvent("input", { bubbles: true })
+          : new InputEvent("input", {
+              bubbles: true,
+              cancelable: false,
+              inputType: "insertText",
+              data: text
+            })
+      );
+    } catch (_) {
+      if (typeof Event === "function") {
+        inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+      } else {
+        inputEl.dispatchEvent({ type: "input", bubbles: true });
+      }
+    }
+  }
+
+  function selectAllInEditable(inputEl) {
+    if (!inputEl) {
+      return false;
+    }
+    focusInputSafely(inputEl);
+    var selection = typeof window.getSelection === "function" ? window.getSelection() : null;
+    if (selection && typeof document.createRange === "function") {
+      var range = document.createRange();
+      range.selectNodeContents(inputEl);
+      // 将选区端点收敛到真实文本节点起止位置，确保 Lexical / ProseMirror 正确映射全选范围
+      if (typeof document.createTreeWalker === "function" && typeof NodeFilter !== "undefined") {
+        try {
+          var walker = document.createTreeWalker(inputEl, NodeFilter.SHOW_TEXT, null);
+          var firstText = walker.nextNode();
+          var lastText = firstText;
+          var curNode = firstText;
+          while (curNode) {
+            lastText = curNode;
+            curNode = walker.nextNode();
+          }
+          if (firstText && lastText) {
+            range.setStart(firstText, 0);
+            range.setEnd(lastText, lastText.nodeValue ? lastText.nodeValue.length : 0);
+          }
+        } catch (_) {
+          // 回退保留 selectNodeContents
+        }
+      }
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+
+    var active = document.activeElement;
+    var focusedInside = Boolean(active && (active === inputEl || (typeof inputEl.contains === "function" && inputEl.contains(active))));
+    if (focusedInside && typeof document.execCommand === "function") {
+      try {
+        document.execCommand("selectAll", false, null);
+        // 防止宿主异常焦点状态下 selectAll 越界选中整页内容
+        if (selection && selection.rangeCount > 0 && typeof inputEl.contains === "function") {
+          var anchor = selection.anchorNode;
+          var focus = selection.focusNode;
+          if (!anchor || !focus || !inputEl.contains(anchor) || !inputEl.contains(focus)) {
+            var safeRange = document.createRange();
+            safeRange.selectNodeContents(inputEl);
+            selection.removeAllRanges();
+            selection.addRange(safeRange);
+          }
+        }
+      } catch (_) {
+        // 忽略 selectAll 执行异常
+      }
+    }
+
+    try {
+      if (typeof Event === "function" && typeof document.dispatchEvent === "function") {
+        document.dispatchEvent(new Event("selectionchange"));
+      }
+    } catch (_) {
+      // 忽略 selectionchange 派发异常
+    }
+    return true;
+  }
+
+  function isFullEditableSelection(inputEl) {
+    try {
+      var selection = typeof window.getSelection === "function" ? window.getSelection() : null;
+      if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+        return false;
+      }
+      if (typeof inputEl.contains === "function") {
+        if (!selection.anchorNode || !selection.focusNode || !inputEl.contains(selection.anchorNode) || !inputEl.contains(selection.focusNode)) {
+          return false;
+        }
+      }
+      var expected = normalizeComparableInput(readInputText(inputEl));
+      if (!expected) {
+        return true;
+      }
+      return normalizeComparableInput(selection.toString()) === expected;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function tryReplaceEditableSelection(inputEl, text) {
+    if (typeof document.execCommand === "function") {
+      try {
+        if (document.execCommand("insertText", false, text) && isInputTextMatched(inputEl, text)) {
+          return true;
+        }
+      } catch (_) {
+        // 忽略首次 insertText 异常
+      }
+
+      // 部分富文本在跨段选区下需先显式 delete 再 insertText
+      try {
+        selectAllInEditable(inputEl);
+        document.execCommand("delete", false, null);
+        if (document.execCommand("insertText", false, text) && isInputTextMatched(inputEl, text)) {
+          return true;
+        }
+      } catch (_) {
+        // 忽略 delete + insertText 异常
+      }
+    }
+
+    // 兜底触发纯文本 paste 事件，兼容监听 PASTE_COMMAND 的编辑器
+    if (typeof ClipboardEvent === "function" && typeof DataTransfer === "function") {
+      try {
+        selectAllInEditable(inputEl);
+        var dt = new DataTransfer();
+        dt.setData("text/plain", text);
+        inputEl.dispatchEvent(new ClipboardEvent("paste", {
+          bubbles: true,
+          cancelable: true,
+          clipboardData: dt
+        }));
+        if (isInputTextMatched(inputEl, text)) {
+          return true;
+        }
+      } catch (_) {
+        // 忽略合成 paste 异常
+      }
+    }
+    return false;
+  }
+
+  function copyTextToClipboard(text) {
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        return navigator.clipboard.writeText(text).then(function () { return true; }).catch(function () { return false; });
+      }
+    } catch (_) {
+      // 忽略剪贴板权限异常
+    }
+    return Promise.resolve(false);
+  }
+
+  function writeBackInputText(inputEl, text) {
+    if (!inputEl) {
+      return false;
+    }
+    focusInputSafely(inputEl);
 
     if (inputEl.tagName === "TEXTAREA" || inputEl.tagName === "INPUT") {
       var proto = inputEl.tagName === "TEXTAREA" ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
@@ -3313,67 +3539,50 @@
       } else {
         inputEl.value = text;
       }
+      if (typeof inputEl.setSelectionRange === "function") {
+        try {
+          inputEl.setSelectionRange(text.length, text.length);
+        } catch (_) {
+          // 忽略非文本输入类型的光标设置异常
+        }
+      }
       if (typeof inputEl.dispatchEvent === "function") {
         inputEl.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText", data: text }));
         inputEl.dispatchEvent(new Event("change", { bubbles: true }));
       }
-      return;
+      return isInputTextMatched(inputEl, text);
     }
 
-    // 针对 React / Lexical / ProseMirror contenteditable 编辑器使用选区 + execCommand + InputEvent
-    var usedExecCommand = false;
-    try {
-      var selection = window.getSelection();
-      if (selection && typeof document.createRange === "function") {
-        var range = document.createRange();
-        range.selectNodeContents(inputEl);
-        selection.removeAllRanges();
-        selection.addRange(range);
-      }
-      if (typeof document.execCommand === "function") {
-        usedExecCommand = document.execCommand("insertText", false, text);
-      }
-    } catch (_) {
-      usedExecCommand = false;
+    // 真实浏览器下先全选并让渡一帧给 Lexical / ProseMirror 同步 selectionchange，再通过编辑器通道全量替换
+    if (typeof document.execCommand === "function" && typeof window.getSelection === "function") {
+      selectAllInEditable(inputEl);
+      return new Promise(function (resolve) {
+        setTimeout(function () {
+          if (state.unmounted || !inputEl.isConnected) {
+            resolve(false);
+            return;
+          }
+          if (!isFullEditableSelection(inputEl)) {
+            selectAllInEditable(inputEl);
+          }
+          if (tryReplaceEditableSelection(inputEl, text)) {
+            placeCaretAtEnd(inputEl);
+            resolve(true);
+            return;
+          }
+          // 仅在全部编辑器指令未生效时回退原生 DOM 写入，避免破坏受控状态与撤销栈
+          inputEl.textContent = text;
+          placeCaretAtEnd(inputEl);
+          dispatchSyntheticInput(inputEl, text, false);
+          resolve(isInputTextMatched(inputEl, text));
+        }, 16);
+      });
     }
 
-    var current = readInputText(inputEl);
-    if (!usedExecCommand || current !== text.trim()) {
-      inputEl.textContent = text;
-      try {
-        var selAfter = window.getSelection();
-        if (selAfter && typeof document.createRange === "function") {
-          var endRange = document.createRange();
-          endRange.selectNodeContents(inputEl);
-          endRange.collapse(false);
-          selAfter.removeAllRanges();
-          selAfter.addRange(endRange);
-        }
-      } catch (_) {
-        // 忽略选区调整失败
-      }
-    }
-
-    if (typeof inputEl.dispatchEvent === "function") {
-      try {
-        inputEl.dispatchEvent(
-          usedExecCommand
-            ? new InputEvent("input", { bubbles: true })
-            : new InputEvent("input", {
-                bubbles: true,
-                cancelable: false,
-                inputType: "insertText",
-                data: text
-              })
-        );
-      } catch (_) {
-        if (typeof Event === "function") {
-          inputEl.dispatchEvent(new Event("input", { bubbles: true }));
-        } else {
-          inputEl.dispatchEvent({ type: "input", bubbles: true });
-        }
-      }
-    }
+    inputEl.textContent = text;
+    placeCaretAtEnd(inputEl);
+    dispatchSyntheticInput(inputEl, text, false);
+    return isInputTextMatched(inputEl, text);
   }
 
   function currentOptimizeModelLabel() {
@@ -3434,29 +3643,49 @@
     if (!state.els || !state.els.optBtn) {
       return;
     }
+    if (state.optResetTimer) {
+      clearTimeout(state.optResetTimer);
+      state.optResetTimer = null;
+    }
     var btn = state.els.optBtn;
     btn.classList.remove("is-loading", "is-success", "is-error");
     if (mode === "loading") {
-      btn.disabled = true;
+      btn.setAttribute("aria-disabled", "true");
+      btn.setAttribute("aria-busy", "true");
       btn.classList.add("is-loading");
       setOptimizeIconMode(state.els.sparkSvg, "loading");
       syncOptimizeTooltip("loading");
     } else if (mode === "success") {
-      btn.disabled = false;
+      btn.removeAttribute("aria-disabled");
+      btn.removeAttribute("aria-busy");
       btn.classList.add("is-success");
       setOptimizeIconMode(state.els.sparkSvg, "success");
       syncOptimizeTooltip("success");
     } else if (mode === "error") {
-      btn.disabled = false;
+      btn.removeAttribute("aria-disabled");
+      btn.removeAttribute("aria-busy");
       btn.classList.add("is-error");
       setOptimizeIconMode(state.els.sparkSvg, "idle");
       syncOptimizeTooltip("error");
     } else {
-      btn.disabled = false;
+      btn.removeAttribute("aria-disabled");
+      btn.removeAttribute("aria-busy");
       setOptimizeIconMode(state.els.sparkSvg, "idle");
       syncOptimizeTooltip("idle");
     }
     syncOptimizeButtonVisibility(state.observedFooter);
+  }
+
+  function scheduleOptimizeBtnReset(delayMs) {
+    if (state.optResetTimer) {
+      clearTimeout(state.optResetTimer);
+    }
+    state.optResetTimer = setTimeout(function () {
+      state.optResetTimer = null;
+      if (!state.optimizing && !state.unmounted) {
+        setOptimizeBtnState("idle");
+      }
+    }, delayMs);
   }
 
   function handleOptimizeClick() {
@@ -3471,6 +3700,8 @@
       return;
     }
 
+    var originConvId = detectConversationId();
+    var originNormalized = normalizeComparableInput(rawText);
     state.optimizing = true;
     setOptimizeBtnState("loading");
 
@@ -3483,25 +3714,65 @@
         if (typeof optimized !== "string" || !optimized.trim()) {
           throw new Error("未返回有效的优化结果");
         }
-        var targetInput = findComposerInput() || inputEl;
-        writeBackInputText(targetInput, optimized.trim());
-        syncOptimizeButtonVisibility(state.observedFooter);
-        setOptimizeBtnState("success");
-        var usedModel = pick(res, "model_id", "modelId", "model") || "";
-        var durMs = pick(res, "duration_ms", "durationMs");
-        var msg = "提示词已增强";
-        if (usedModel) {
-          msg += " · " + usedModel;
+        var optimizedText = optimized.trim();
+
+        if (detectConversationId() !== originConvId) {
+          setOptimizeBtnState("idle");
+          return;
         }
-        if (durMs) {
-          msg += " (" + formatDurationMs(durMs) + ")";
+
+        var targetInput = (inputEl && inputEl.isConnected ? inputEl : null) || findComposerInput();
+        var liveText = readInputText(targetInput);
+        if (!liveText) {
+          setOptimizeBtnState("idle");
+          showToast("输入框已清空，已跳过回填", 2000);
+          return;
         }
-        showToast(msg, 2400);
-        setTimeout(function () {
-          if (!state.optimizing && !state.unmounted) {
-            setOptimizeBtnState("idle");
+        if (normalizeComparableInput(liveText) !== originNormalized) {
+          setOptimizeBtnState("idle");
+          showToast("输入内容已变更，已保留当前输入", 2200);
+          return;
+        }
+
+        var finishSuccess = function (written) {
+          if (state.unmounted) {
+            return;
           }
-        }, 1600);
+          if (!written) {
+            return copyTextToClipboard(optimizedText).then(function (copied) {
+              if (state.unmounted) {
+                return;
+              }
+              setOptimizeBtnState("error");
+              showToast(copied ? "未能自动写入输入框，已复制优化结果" : "未能自动写入输入框，请重试", 3200);
+              scheduleOptimizeBtnReset(2000);
+            });
+          }
+          syncOptimizeButtonVisibility(state.observedFooter);
+          setOptimizeBtnState("success");
+          var usedModel = pick(res, "model_id", "modelId", "model") || "";
+          var durMs = pick(res, "duration_ms", "durationMs");
+          var msg = normalizeComparableInput(optimizedText) === originNormalized ? "提示词已足够清晰" : "提示词已增强";
+          if (usedModel) {
+            msg += " · " + usedModel;
+          }
+          if (durMs) {
+            msg += " (" + formatDurationMs(durMs) + ")";
+          }
+          showToast(msg, 2400);
+          scheduleOptimizeBtnReset(1600);
+        };
+
+        if (normalizeComparableInput(optimizedText) === originNormalized) {
+          placeCaretAtEnd(targetInput);
+          return finishSuccess(true);
+        }
+
+        var writeResult = writeBackInputText(targetInput, optimizedText);
+        if (writeResult && typeof writeResult.then === "function") {
+          return writeResult.then(finishSuccess);
+        }
+        return finishSuccess(Boolean(writeResult));
       })
       .catch(function (err) {
         if (state.unmounted) {
@@ -3509,11 +3780,7 @@
         }
         setOptimizeBtnState("error");
         showToast((err && err.message) || "提示词增强失败", 3200);
-        setTimeout(function () {
-          if (!state.optimizing && !state.unmounted) {
-            setOptimizeBtnState("idle");
-          }
-        }, 2000);
+        scheduleOptimizeBtnReset(2000);
       })
       .finally(function () {
         state.optimizing = false;
@@ -4129,6 +4396,10 @@
     if (state.perfPopTimer) {
       clearTimeout(state.perfPopTimer);
       state.perfPopTimer = null;
+    }
+    if (state.optResetTimer) {
+      clearTimeout(state.optResetTimer);
+      state.optResetTimer = null;
     }
     stopLiveDurationTimer();
     state.liveTimerAnchor = null;

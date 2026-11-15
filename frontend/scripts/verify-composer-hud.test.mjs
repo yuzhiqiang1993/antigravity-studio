@@ -1344,3 +1344,113 @@ test('composer_hud opens perf popover when hovering metrics row and displays ses
 
   env.window.__studioHudUnmount();
 });
+
+test('composer_hud optimizes prompt without requiring manual select-all and guards stale writebacks', async () => {
+  const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
+  const hud = env.hud();
+  const optBtn = hud.querySelector('.agy-studio-hud-btn');
+  assert.ok(optBtn);
+
+  // 1. mousedown 阻止按钮抢夺输入框焦点
+  let mousedownDefaultPrevented = false;
+  optBtn.dispatchEvent({
+    type: 'mousedown',
+    preventDefault() { mousedownDefaultPrevented = true; },
+  });
+  assert.equal(mousedownDefaultPrevented, true, 'mousedown on optimize button must prevent focus steal');
+
+  // 2. 模拟 Lexical/ProseMirror 富文本行为：未先全选直接 insertText 会失败，只有经 selectAll 后 insertText 才替换全文
+  let editorSelectedAll = false;
+  let editorInternalText = '未选中的原始提示词';
+  let directTextAssignCount = 0;
+  const origDesc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(env.input), 'textContent');
+  Object.defineProperty(env.input, 'textContent', {
+    configurable: true,
+    get() { return origDesc.get.call(this); },
+    set(val) {
+      directTextAssignCount += 1;
+      origDesc.set.call(this, val);
+    },
+  });
+  env.input.textContent = editorInternalText;
+  directTextAssignCount = 0;
+  env.input.focus = () => { env.document.activeElement = env.input; };
+
+  const fakeRange = {
+    selectNodeContents() {},
+    setStart() {},
+    setEnd() {},
+    collapse() { editorSelectedAll = false; },
+  };
+  const fakeSel = {
+    rangeCount: 0,
+    isCollapsed: true,
+    anchorNode: null,
+    focusNode: null,
+    removeAllRanges() {
+      this.rangeCount = 0;
+      this.isCollapsed = true;
+      editorSelectedAll = false;
+    },
+    addRange() {
+      this.rangeCount = 1;
+      this.isCollapsed = false;
+      this.anchorNode = env.input;
+      this.focusNode = env.input;
+      editorSelectedAll = true;
+    },
+    toString() {
+      return editorSelectedAll ? editorInternalText : '';
+    },
+  };
+  env.window.getSelection = () => fakeSel;
+  env.document.createRange = () => fakeRange;
+  const execCalls = [];
+  env.document.execCommand = (cmd, _ui, val) => {
+    execCalls.push(cmd);
+    if (cmd === 'selectAll') {
+      fakeSel.addRange(fakeRange);
+      return true;
+    }
+    if (cmd === 'insertText') {
+      if (!editorSelectedAll) {
+        return false;
+      }
+      editorInternalText = String(val);
+      origDesc.set.call(env.input, editorInternalText);
+      return true;
+    }
+    return false;
+  };
+
+  env.document.dispatchEvent({ type: 'input', target: env.input });
+  optBtn.click();
+  const optCall1 = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
+  assert.ok(optCall1);
+  env.window.__studioOnBridgeReply(
+    optCall1.reqId,
+    JSON.stringify({ optimized_text: '全量替换后的高质量提示词', model_id: 'gemini-3-flash', duration_ms: 180 })
+  );
+  await new Promise((resolve) => setTimeout(resolve, 40));
+
+  assert.ok(execCalls.includes('selectAll'), 'should issue selectAll before replacing');
+  assert.ok(execCalls.includes('insertText'), 'should use execCommand insertText');
+  assert.equal(directTextAssignCount, 0, 'should not nuke rich editor DOM with direct textContent write when insertText succeeds');
+  assert.equal(env.input.textContent, '全量替换后的高质量提示词');
+  assert.equal(optBtn.classList.contains('is-success'), true);
+
+  // 3. 请求在途期间若输入框被清空（如用户已发送），返回后不得把内容塞回空输入框
+  optBtn.click();
+  const optCall2 = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
+  assert.ok(optCall2 && optCall2.reqId !== optCall1.reqId);
+  origDesc.set.call(env.input, '');
+  editorInternalText = '';
+  env.window.__studioOnBridgeReply(
+    optCall2.reqId,
+    JSON.stringify({ optimized_text: '不应回填的内容', model_id: 'gemini-3-flash', duration_ms: 90 })
+  );
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(env.input.textContent, '', 'must not write optimized prompt back into cleared/sent input');
+
+  env.window.__studioHudUnmount();
+});
