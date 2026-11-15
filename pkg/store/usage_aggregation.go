@@ -220,9 +220,11 @@ type usageTimeBucketKey struct {
 }
 
 type cachedPricingLookup struct {
-	rate ModelPricingRate
-	key  string
-	ok   bool
+	rate         ModelPricingRate
+	key          string
+	overrideKey  string
+	fromOverride bool
+	ok           bool
 }
 
 // zeroTokenPlaceholder 判定未解析占位符或未知模型且无 Token 消耗的脏记录。
@@ -234,28 +236,34 @@ func zeroTokenPlaceholder(modelID string, totalTokens int64) bool {
 	return strings.HasPrefix(clean, "MODEL_PLACEHOLDER_") || clean == "" || clean == "UNKNOWN"
 }
 
-// estimateUsageCost 按条目自带的定价键或模型标识查找单价；查不到时保持零值，不猜价格。
-func estimateUsageCost(entry ParsedEntry, lookupPrice func(string) cachedPricingLookup) PricingEstimate {
-	cost := func(res cachedPricingLookup) PricingEstimate {
-		return estimateCostWithRate(res.rate, res.key, true, entry.Input, entry.Output, entry.CacheRead, entry.CacheWrite, entry.Reasoning)
+func resolvedEntryPricingKeys(entry ParsedEntry) []string {
+	if len(entry.PricingKeys) > 0 {
+		return entry.PricingKeys
 	}
-	if keys := entry.PricingKeys; len(keys) > 0 {
-		for _, key := range keys {
-			if res := lookupPrice(key); res.ok {
-				return cost(res)
-			}
+	officialKeys := officialUsagePriceKeysReadOnly(entry.ModelID)
+	if entry.RawModelID == "" {
+		return officialKeys
+	}
+	keys := make([]string, 0, 1+len(officialKeys))
+	keys = append(keys, entry.RawModelID)
+	for _, k := range officialKeys {
+		if k != entry.RawModelID {
+			keys = append(keys, k)
 		}
+	}
+	return keys
+}
+
+// estimateUsageCost 按条目自带的定价键或模型标识查找单价；查不到时保持零值，不猜价格。
+func estimateUsageCost(entry ParsedEntry, lookupKeys func([]string) cachedPricingLookup) PricingEstimate {
+	res := lookupKeys(resolvedEntryPricingKeys(entry))
+	if !res.ok {
 		return PricingEstimate{}
 	}
-	if res := lookupPrice(entry.RawModelID); res.ok {
-		return cost(res)
-	}
-	for _, key := range officialUsagePriceKeysReadOnly(entry.ModelID) {
-		if res := lookupPrice(key); res.ok {
-			return cost(res)
-		}
-	}
-	return PricingEstimate{}
+	est := estimateCostWithRate(res.rate, res.key, true, entry.Input, entry.Output, entry.CacheRead, entry.CacheWrite, entry.Reasoning)
+	est.FromOverride = res.fromOverride
+	est.OverrideKey = res.overrideKey
+	return est
 }
 
 func compareUsageTokensDescID(aTokens int64, aID string, bTokens int64, bID string) int {
@@ -272,16 +280,24 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 	candidates := map[string]*model.UsageModelFilterOption{}
 	days := map[usageTimeBucketKey]*model.DailyUsageBucket{}
 	conversations := map[usageConvKey]bool{}
-	priceLookups := map[string]cachedPricingLookup{}
-	lookupPrice := func(key string) cachedPricingLookup {
-		if res, exists := priceLookups[key]; exists {
+	priceKeyLookups := map[string]cachedPricingLookup{}
+	lookupPriceKeys := func(keys []string) cachedPricingLookup {
+		if len(keys) == 0 {
+			return cachedPricingLookup{}
+		}
+		sig := strings.Join(keys, "\x00")
+		if res, exists := priceKeyLookups[sig]; exists {
 			return res
 		}
-		pricing.mu.RLock()
-		rate, matchedKey, ok := pricing.lookupPricingKeyLocked(key)
-		pricing.mu.RUnlock()
-		res := cachedPricingLookup{rate: rate, key: matchedKey, ok: ok}
-		priceLookups[key] = res
+		rate, matchedKey, overrideKey, fromOverride, ok := pricing.LookupRateWithKeys(keys)
+		res := cachedPricingLookup{
+			rate:         rate,
+			key:          matchedKey,
+			overrideKey:  overrideKey,
+			fromOverride: fromOverride,
+			ok:           ok,
+		}
+		priceKeyLookups[sig] = res
 		return res
 	}
 	// Rolling 24h includes a date in the label, so equal hours on two days never merge.
@@ -342,7 +358,7 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		}
 		var estimate PricingEstimate
 		if !entry.IdentityUncertain {
-			estimate = estimateUsageCost(entry, lookupPrice)
+			estimate = estimateUsageCost(entry, lookupPriceKeys)
 		}
 		uncertain := entry.IdentityUncertain || entry.UsageIncomplete || entry.TimeEstimated
 		unpriced := !estimate.Complete || entry.Unattributed > 0
@@ -371,6 +387,22 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		if mb == nil {
 			mb = &model.UsageModelBucket{ID: entry.ModelID, DisplayName: entry.DisplayName}
 			models[entry.ModelID] = mb
+		}
+		targetKey := entry.PricingTargetKey
+		if targetKey == "" {
+			targetKey = entry.ModelID
+		}
+		if mb.PricingTargetKey == "" && targetKey != "" {
+			mb.PricingTargetKey = targetKey
+		}
+		if mb.PricingResponseKey == "" && entry.PricingResponseKey != "" {
+			mb.PricingResponseKey = entry.PricingResponseKey
+		}
+		if mb.PricingMatchedKey == "" && estimate.Key != "" {
+			mb.PricingMatchedKey = estimate.Key
+		}
+		if mb.PricingOverrideKey == "" && estimate.OverrideKey != "" {
+			mb.PricingOverrideKey = estimate.OverrideKey
 		}
 		mb.Calls++
 		mb.TotalTokens += entry.TotalTokens

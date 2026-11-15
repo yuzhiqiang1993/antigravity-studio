@@ -261,7 +261,7 @@ func (s *StudioService) queryConversationSessionAggregates(ctx context.Context, 
 	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT coalesce(session_id, ''), coalesce(is_subagent, 0), coalesce(compression_state, ''),
-		       coalesce(model_id, ''), is_official_passthrough, coalesce(extra_metadata_json, ''),
+		       coalesce(model_id, ''), is_official_passthrough, coalesce(model_identity_json, ''), coalesce(extra_metadata_json, ''),
 		       coalesce(input_tokens, 0), coalesce(output_tokens, 0),
 		       coalesce(cache_read_tokens, 0), coalesce(cache_write_tokens, 0), coalesce(reasoning_tokens, 0),
 		       duration_ms, first_token_ms, tokens_per_second
@@ -282,22 +282,22 @@ func (s *StudioService) queryConversationSessionAggregates(ctx context.Context, 
 	)
 	for rows.Next() {
 		var (
-			rowSessionID, compState, modelID, extraJSON string
-			isSubagentInt                               int
-			isOfficial                                  bool
-			inTok, outTok, cacheRead, cacheWrite, reas  int
-			durMs, ttftMs                               sql.NullInt64
-			tps                                         sql.NullFloat64
+			rowSessionID, compState, modelID, identityJSON, extraJSON string
+			isSubagentInt                                             int
+			isOfficial                                                bool
+			inTok, outTok, cacheRead, cacheWrite, reas                int
+			durMs, ttftMs                                             sql.NullInt64
+			tps                                                       sql.NullFloat64
 		)
 		if err := rows.Scan(
 			&rowSessionID, &isSubagentInt, &compState,
-			&modelID, &isOfficial, &extraJSON,
+			&modelID, &isOfficial, &identityJSON, &extraJSON,
 			&inTok, &outTok, &cacheRead, &cacheWrite, &reas,
 			&durMs, &ttftMs, &tps,
 		); err != nil {
 			continue
 		}
-		out.TotalCostUSD += s.estimateHUDActivityCost(modelID, isOfficial, extraJSON, inTok, outTok, cacheRead, cacheWrite, reas)
+		out.TotalCostUSD += s.estimateHUDActivityCostWithIdentity(modelID, isOfficial, identityJSON, extraJSON, inTok, outTok, cacheRead, cacheWrite, reas)
 		if inTok > 0 {
 			out.InputTokens += int64(inTok)
 		}
@@ -352,6 +352,16 @@ func (s *StudioService) estimateHUDActivityCost(
 	extraJSON string,
 	inTok, outTok, cacheReadTok, cacheWriteTok, reasoningTok int,
 ) float64 {
+	return s.estimateHUDActivityCostWithIdentity(modelID, isOfficial, "", extraJSON, inTok, outTok, cacheReadTok, cacheWriteTok, reasoningTok)
+}
+
+func (s *StudioService) estimateHUDActivityCostWithIdentity(
+	modelID string,
+	isOfficial bool,
+	identityJSON string,
+	extraJSON string,
+	inTok, outTok, cacheReadTok, cacheWriteTok, reasoningTok int,
+) float64 {
 	if extraJSON != "" {
 		var meta map[string]any
 		if json.Unmarshal([]byte(extraJSON), &meta) == nil {
@@ -370,17 +380,17 @@ func (s *StudioService) estimateHUDActivityCost(
 	if snap == nil {
 		return 0
 	}
-	keys := []string{trimmedModel}
-	if isOfficial {
-		if officialKeys := store.OfficialUsagePriceKeys(trimmedModel); len(officialKeys) > 0 {
-			keys = officialKeys
+	var identity *model.ActivityModelIdentity
+	if strings.TrimSpace(identityJSON) != "" {
+		var parsed model.ActivityModelIdentity
+		if json.Unmarshal([]byte(identityJSON), &parsed) == nil {
+			identity = &parsed
 		}
 	}
-	for _, key := range keys {
-		est := snap.EstimateCost(key, int64(inTok), int64(outTok), int64(cacheReadTok), int64(cacheWriteTok), int64(reasoningTok))
-		if est.Matched && est.CostUSD > 0 {
-			return est.CostUSD
-		}
+	keys := store.UsagePriceKeys(trimmedModel, isOfficial, identity)
+	est := snap.EstimateCostWithKeys(keys, int64(inTok), int64(outTok), int64(cacheReadTok), int64(cacheWriteTok), int64(reasoningTok))
+	if est.Matched && est.CostUSD > 0 {
+		return est.CostUSD
 	}
 	return 0
 }

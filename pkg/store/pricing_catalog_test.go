@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 func pricingTestCatalog(t *testing.T, raw string) *PricingCatalog {
@@ -458,4 +460,89 @@ func TestPricingConcurrentConfigureAndSnapshot(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestPricingOverridesProviderNamespacesAndSearchRates(t *testing.T) {
+	pc := pricingTestCatalog(t, `{
+		"google":{"models":{"gemini-4-hydrogen":{"cost":{"input":1.5,"output":7.5,"cache_read":0.075}}}},
+		"google-vertex":{"models":{"gemini-4-carbon":{"cost":{"input":2,"output":10,"cache_read":0.1}}}},
+		"deepseek":{"models":{"deepseek-v4-flash":{"cost":{"input":0.15,"output":0.6,"reasoning":0.6,"cache_read":0.003}}}},
+		"openrouter":{"models":{"deepseek/deepseek-v4.1-flash":{"cost":{"input":0.3,"output":1.2,"cache_read":0.006}}}}
+	}`)
+
+	providers := []model.Provider{
+		{ID: "p_vertex", BaseURL: "https://aiplatform.googleapis.com/v1/publishers/google"},
+		{ID: "p_magpie", BaseURL: "http://127.0.0.1:3425/v1"},
+	}
+	ns := BuildProviderPricingNamespaces(providers)
+	if len(ns["p_vertex"]) == 0 || len(ns["p_magpie"]) != 0 {
+		t.Fatalf("unexpected provider namespaces: %+v", ns)
+	}
+
+	inPrice, outPrice, crPrice := 0.25, 1.0, 0.01
+	overrides := map[string]model.ModelPricingOverride{
+		"p_magpie/group/auto-deepseek":              {Mode: "alias", AliasKey: "deepseek/deepseek-v4-flash"},
+		"p_magpie/raccoon/sn-deepseek-v4-1-flash":   {Mode: "free"},
+		"google/gemini-4-hydrogen":                  {Mode: "custom", Input: &inPrice, Output: &outPrice, CacheRead: &crPrice},
+	}
+	if err := pc.ConfigureWithOverrides("", nil, overrides, ns); err != nil {
+		t.Fatal(err)
+	}
+	rev1 := pc.Revision()
+
+	// 公网确认服务商自动命中 google-vertex 命名空间
+	estVertex := pc.EstimateCostWithKeys([]string{"p_vertex/gemini-4-carbon"}, 1e6, 1e6, 0, 0, 0)
+	if !estVertex.Matched || !estVertex.Complete || estVertex.Key != "google-vertex/gemini-4-carbon" {
+		t.Fatalf("vertex namespace lookup failed: %+v", estVertex)
+	}
+	assertPricingAmount(t, estVertex.CostUSD, 12)
+
+	// 本地网关绑定级 alias 覆盖生效，且响应级 free 覆盖优先级更高
+	estWorkbuddy := pc.EstimateCostWithKeys([]string{"p_magpie/workbuddy/deepseek-v4.1-flash", "p_magpie/group/auto-deepseek"}, 1e6, 0, 0, 0, 1e6)
+	if !estWorkbuddy.Matched || !estWorkbuddy.Complete || !estWorkbuddy.FromOverride || estWorkbuddy.OverrideKey != "p_magpie/group/auto-deepseek" {
+		t.Fatalf("binding alias override failed: %+v", estWorkbuddy)
+	}
+	assertPricingAmount(t, estWorkbuddy.CostUSD, 0.75)
+
+	estRaccoon := pc.EstimateCostWithKeys([]string{"p_magpie/raccoon/sn-deepseek-v4-1-flash", "p_magpie/group/auto-deepseek"}, 1e6, 1e6, 1e6, 1e6, 1e6)
+	if !estRaccoon.Matched || !estRaccoon.Complete || !estRaccoon.FromOverride || estRaccoon.OverrideKey != "p_magpie/raccoon/sn-deepseek-v4-1-flash" {
+		t.Fatalf("response free override failed: %+v", estRaccoon)
+	}
+	assertPricingAmount(t, estRaccoon.CostUSD, 0)
+
+	// 自定义单价覆盖原本已有目录价，且未填 reasoning 时默认沿用 output 单价
+	estCustom := pc.EstimateCostWithKeys([]string{"gemini-4-hydrogen", "google/gemini-4-hydrogen"}, 1e6, 1e6, 1e6, 0, 1e6)
+	if !estCustom.Matched || !estCustom.Complete || !estCustom.FromOverride {
+		t.Fatalf("custom override failed: %+v", estCustom)
+	}
+	assertPricingAmount(t, estCustom.CostUSD, 2.26)
+
+	// 检索支持 "-" 与 "." 版本分隔兼容，且主流官方提供商排在前列
+	hits := pc.SearchRates("deepseek-v4-1-flash", 10)
+	if len(hits) == 0 || hits[0].Key != "openrouter/deepseek/deepseek-v4.1-flash" {
+		t.Fatalf("unexpected search hits: %+v", hits)
+	}
+
+	// 修改覆盖规则必须改变 Revision，保证查询缓存失效
+	if err := pc.ConfigureWithOverrides("", nil, map[string]model.ModelPricingOverride{
+		"p_magpie/group/auto-deepseek": {Mode: "free"},
+	}, ns); err != nil {
+		t.Fatal(err)
+	}
+	if pc.Revision() == rev1 {
+		t.Fatal("override change did not invalidate pricing revision")
+	}
+
+	// 非法覆盖规则必须被拒绝
+	neg := -0.1
+	for _, bad := range []model.ModelPricingOverride{
+		{Mode: "unknown"},
+		{Mode: "alias", AliasKey: ""},
+		{Mode: "custom"},
+		{Mode: "custom", Input: &neg},
+	} {
+		if _, _, err := NormalizePricingOverride(bad); err == nil {
+			t.Errorf("expected error for invalid override %+v", bad)
+		}
+	}
 }

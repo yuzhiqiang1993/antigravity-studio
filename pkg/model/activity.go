@@ -307,6 +307,33 @@ type UsageModelBucket struct {
 	PricingMatched bool `json:"pricing_matched"`
 	// CostLowerBound 为真表示该模型成本只是下界
 	CostLowerBound bool `json:"cost_lower_bound"`
+	// PricingTargetKey 为配置该模型计费覆盖规则的主键（BYOK 为 provider/providerModel，官方为规范 ID）。
+	PricingTargetKey string `json:"pricing_target_key,omitempty"`
+	// PricingResponseKey 在 BYOK 路由返回的实际模型名与绑定模型名不同时记录具体返回键。
+	PricingResponseKey string `json:"pricing_response_key,omitempty"`
+	// PricingMatchedKey 记录实际命中的目录或覆盖费率键，供界面透视计费来源。
+	PricingMatchedKey string `json:"pricing_matched_key,omitempty"`
+	// PricingOverrideKey 在命中用户自定义计费覆盖规则时记录对应规则键。
+	PricingOverrideKey string `json:"pricing_override_key,omitempty"`
+}
+
+// PricingCatalogCandidate 费率目录候选条目，供前端搜索与关联参考定价。
+type PricingCatalogCandidate struct {
+	Key                 string  `json:"key"`
+	Provider            string  `json:"provider"`
+	ModelID             string  `json:"model_id"`
+	Input               float64 `json:"input"`
+	Output              float64 `json:"output"`
+	CacheRead           float64 `json:"cache_read"`
+	CacheWrite          float64 `json:"cache_write"`
+	Reasoning           float64 `json:"reasoning"`
+	HasInput            bool    `json:"has_input"`
+	HasOutput           bool    `json:"has_output"`
+	HasCacheRead        bool    `json:"has_cache_read"`
+	HasCacheWrite       bool    `json:"has_cache_write"`
+	HasReasoning        bool    `json:"has_reasoning"`
+	ReasoningFromOutput bool    `json:"reasoning_from_output"`
+	HasTiers            bool    `json:"has_tiers"`
 }
 
 // UsageSourceBucket 单来源客户端聚合桶（1:1 对齐 Kotlin `usage/SourceUsageBucket`）。
