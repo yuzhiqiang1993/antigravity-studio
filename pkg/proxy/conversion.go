@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -400,9 +399,7 @@ func ConvertStreamWithStart(
 		case <-keepAliveTimer.C:
 			writeFrames([]string{": keepalive\n\n"})
 			if downstreamWriteErr != nil {
-				if closer, ok := body.(io.Closer); ok {
-					_ = closer.Close()
-				}
+				closeReaderIfCloser(body)
 				return metrics, &conversionFailure{source: "DOWNSTREAM_TRANSPORT", err: downstreamWriteErr}
 			}
 			keepAliveTimer.Reset(keepAliveInterval)
@@ -462,13 +459,9 @@ func ConvertStreamWithStart(
 		}
 		for _, chunk := range chunks {
 			replayObserver.Observe(chunk)
-			if chunk.Kind == NeutralChunkReasoning && downstream == DownstreamAnthropic && providerProtocol != model.ProtocolAnthropicMessages {
-				// Anthropic thinking 必须有原生签名；省略不可回放的思考，
-				// 不因此中断后续正文或工具调用，也不伪造签名。
+			chunk, keep := normalizeChunkForDownstream(chunk, providerProtocol, downstream)
+			if !keep {
 				continue
-			}
-			if chunk.Kind == NeutralChunkReasoning && downstream == DownstreamGemini && providerProtocol != model.ProtocolGeminiGenerateContent {
-				chunk.Signature = nil
 			}
 			if chunk.Kind == NeutralChunkError {
 				metrics.ResponseError = true
@@ -523,9 +516,7 @@ func ConvertStreamWithStart(
 			}
 			writeFrames(encoder.Encode(chunk))
 			if downstreamWriteErr != nil {
-				if closer, ok := body.(io.Closer); ok {
-					_ = closer.Close()
-				}
+				closeReaderIfCloser(body)
 				return metrics, &conversionFailure{source: "DOWNSTREAM_TRANSPORT", err: downstreamWriteErr}
 			}
 			if errored, ok := encoder.(interface{ Failure() error }); ok && chunk.Kind != NeutralChunkError && errored.Failure() != nil {
@@ -549,9 +540,7 @@ func ConvertStreamWithStart(
 	if completed {
 		writeFrames(encoder.Finish())
 		if downstreamWriteErr != nil {
-			if closer, ok := body.(io.Closer); ok {
-				_ = closer.Close()
-			}
+			closeReaderIfCloser(body)
 			return metrics, &conversionFailure{source: "DOWNSTREAM_TRANSPORT", err: downstreamWriteErr}
 		}
 		if errored, ok := encoder.(interface{ Failure() error }); ok && errored.Failure() != nil {
@@ -570,446 +559,25 @@ func ConvertStreamWithStart(
 	return metrics, nil
 }
 
-// ConvertNonStream 把上游非流式响应转换为下游协议响应体。
-func ConvertNonStream(
-	body []byte,
-	providerProtocol string,
-	downstream DownstreamProtocol,
-	cloudCode bool,
-	modelID string,
-	onModel ...func(string),
-) ([]byte, *SSEMetrics, error) {
-	adapter, ok := protocolAdapters[providerProtocol]
-	if !ok {
-		return nil, nil, &conversionFailure{source: "UPSTREAM_PROTOCOL", err: fmt.Errorf("暂不支持的 Provider 协议: %s", providerProtocol)}
-	}
-	chunks, err := adapter.decodeResponse(body)
-	if err != nil {
-		return nil, nil, &conversionFailure{source: "UPSTREAM_PROTOCOL", err: err}
-	}
-	replayObserver := newHistoryReplayObserver()
-	portable := make([]NeutralChunk, 0, len(chunks))
-	for _, chunk := range chunks {
-		replayObserver.Observe(chunk)
-		if chunk.Kind == NeutralChunkError {
-			return nil, nil, &conversionFailure{source: "UPSTREAM_PROTOCOL", err: fmt.Errorf("上游响应异常: %s", chunk.ErrMessage)}
+// normalizeChunkForDownstream 按下游协议裁剪不可移植的思考块或签名。
+func normalizeChunkForDownstream(chunk NeutralChunk, providerProtocol string, downstream DownstreamProtocol) (NeutralChunk, bool) {
+	if chunk.Kind == NeutralChunkReasoning {
+		if downstream == DownstreamAnthropic && providerProtocol != model.ProtocolAnthropicMessages {
+			// Anthropic thinking 必须有原生签名；省略不可回放的思考，
+			// 不因此中断后续正文或工具调用，也不伪造签名。
+			return chunk, false
 		}
-		if chunk.Kind == NeutralChunkReasoning && downstream == DownstreamAnthropic && providerProtocol != model.ProtocolAnthropicMessages {
-			continue
-		}
-		if chunk.Kind == NeutralChunkReasoning && downstream == DownstreamGemini && providerProtocol != model.ProtocolGeminiGenerateContent {
+		if downstream == DownstreamGemini && providerProtocol != model.ProtocolGeminiGenerateContent {
 			chunk.Signature = nil
 		}
-		portable = append(portable, chunk)
 	}
-	chunks = portable
-	// 只发布解码得到的上游元数据，不能使用编码阶段的 requested-model 回退值。
-	for _, chunk := range chunks {
-		if chunk.Kind == NeutralChunkMetadata && chunk.ModelID != "" {
-			notifyResponseModel(chunk.ModelID, onModel)
-			break
-		}
-	}
-	payload, metrics, err := EncodeNeutralNonStream(chunks, downstream, cloudCode, modelID)
-	if err != nil {
-		return nil, nil, &conversionFailure{source: "STUDIO_ADAPTER", err: err}
-	}
-	metrics.historyReplay = replayObserver.Receipt()
-	return payload, metrics, nil
+	return chunk, true
 }
 
-// EncodeNeutralNonStream 把中立分片聚合后编码为下游非流式响应体。
-func EncodeNeutralNonStream(
-	chunks []NeutralChunk,
-	downstream DownstreamProtocol,
-	cloudCode bool,
-	modelID string,
-) ([]byte, *SSEMetrics, error) {
-	for _, chunk := range chunks {
-		if chunk.Kind == NeutralChunkError {
-			return nil, nil, fmt.Errorf("上游响应异常: %s", chunk.ErrMessage)
-		}
+func closeReaderIfCloser(r io.Reader) {
+	if closer, ok := r.(io.Closer); ok {
+		_ = closer.Close()
 	}
-	agg := aggregateNeutralChunks(chunks)
-	if agg.modelID == "" {
-		agg.modelID = modelID
-	}
-
-	var payload []byte
-	var err error
-	switch downstream {
-	case DownstreamOpenAIChat:
-		payload, err = encodeOpenAINonStream(agg)
-	case DownstreamAnthropic:
-		payload, err = encodeAnthropicNonStream(agg)
-	case DownstreamOpenAIResponses:
-		payload, err = encodeResponsesNonStream(agg)
-	default:
-		payload, err = encodeGeminiNonStream(agg, cloudCode)
-	}
-	if err != nil {
-		return nil, nil, err
-	}
-
-	metrics := &SSEMetrics{SpeedMetricsVersion: 5}
-	for _, chunk := range chunks {
-		if chunk.Kind == NeutralChunkError {
-			metrics.ResponseError = true
-		}
-	}
-	outputChars := utf8.RuneCountInString(agg.text.String())
-	fillUsageMetrics(metrics, agg.usage, outputChars, 0)
-	return payload, metrics, nil
-}
-
-// ---------------------------------------------------------------------------
-// 非流式聚合
-// ---------------------------------------------------------------------------
-
-type neutralImage struct {
-	mimeType string
-	data     string
-}
-
-type aggregatedNeutral struct {
-	modelID string
-	text    strings.Builder
-	// reasoning 供 OpenAI / Anthropic / Responses 非流式聚合
-	reasoning strings.Builder
-	// geminiParts 保留逐 delta 的 parts 顺序（对齐 CMP gemini 非流式快照）
-	geminiParts  []any
-	images       []neutralImage
-	toolCalls    map[int]*geminiPendingTool
-	finishReason *string
-	usage        *NeutralUsage
-}
-
-func aggregateNeutralChunks(chunks []NeutralChunk) *aggregatedNeutral {
-	agg := &aggregatedNeutral{toolCalls: make(map[int]*geminiPendingTool)}
-	for _, chunk := range chunks {
-		switch chunk.Kind {
-		case NeutralChunkMetadata:
-			agg.modelID = chunk.ModelID
-		case NeutralChunkText:
-			agg.text.WriteString(chunk.Text)
-			agg.geminiParts = append(agg.geminiParts, map[string]any{"text": chunk.Text})
-		case NeutralChunkReasoning:
-			agg.reasoning.WriteString(chunk.Text)
-			part := map[string]any{"text": chunk.Text, "thought": true}
-			if chunk.Signature != nil && *chunk.Signature != "" {
-				part["thoughtSignature"] = *chunk.Signature
-			}
-			agg.geminiParts = append(agg.geminiParts, part)
-		case NeutralChunkInlineData:
-			if chunk.Data != "" {
-				agg.images = append(agg.images, neutralImage{mimeType: chunk.MimeType, data: chunk.Data})
-			}
-		case NeutralChunkToolCall:
-			tool, ok := agg.toolCalls[chunk.ToolIndex]
-			if !ok {
-				tool = &geminiPendingTool{}
-				agg.toolCalls[chunk.ToolIndex] = tool
-			}
-			if chunk.ToolID != "" {
-				tool.id = chunk.ToolID
-			}
-			if chunk.ToolName != "" {
-				tool.name = chunk.ToolName
-			}
-			tool.arguments += chunk.ArgsText
-		case NeutralChunkCompleted:
-			agg.usage = agg.usage.Merge(chunk.Usage)
-			if chunk.FinishReason != nil {
-				agg.finishReason = chunk.FinishReason
-			}
-		}
-	}
-	return agg
-}
-
-func encodeGeminiNonStream(agg *aggregatedNeutral, cloudCode bool) ([]byte, error) {
-	// Gemini 非流式保留逐 delta 的 parts 顺序（对齐 CMP golden）
-	parts := make([]any, 0, len(agg.geminiParts)+len(agg.images)+len(agg.toolCalls))
-	parts = append(parts, agg.geminiParts...)
-	for _, image := range agg.images {
-		parts = append(parts, map[string]any{
-			"inlineData": map[string]any{"mimeType": image.mimeType, "data": image.data},
-		})
-	}
-	for _, index := range sortedToolIndexes(agg.toolCalls) {
-		tool := agg.toolCalls[index]
-		if tool.name == "" {
-			continue
-		}
-		args := map[string]any{}
-		if tool.arguments != "" {
-			if err := json.Unmarshal([]byte(tool.arguments), &args); err != nil {
-				args = map[string]any{"_raw": tool.arguments}
-			}
-		}
-		functionCall := map[string]any{"name": tool.name, "args": args}
-		if tool.id != "" {
-			functionCall["id"] = tool.id
-		}
-		parts = append(parts, map[string]any{"functionCall": functionCall})
-	}
-
-	payload := map[string]any{
-		"candidates": []any{
-			map[string]any{
-				"index":        0,
-				"content":      map[string]any{"role": "model", "parts": parts},
-				"finishReason": geminiFinishReasonFor(agg),
-			},
-		},
-	}
-	if agg.modelID != "" {
-		payload["modelVersion"] = agg.modelID
-	}
-	if agg.usage != nil {
-		payload["usageMetadata"] = geminiUsageMetadata(agg.usage)
-	}
-
-	var target any = payload
-	if cloudCode {
-		target = map[string]any{"response": payload, "traceId": "", "metadata": map[string]any{}}
-	}
-	return json.Marshal(target)
-}
-
-func encodeOpenAINonStream(agg *aggregatedNeutral) ([]byte, error) {
-	message := map[string]any{"role": "assistant", "content": agg.text.String()}
-	if agg.reasoning.Len() > 0 {
-		message["reasoning_content"] = agg.reasoning.String()
-	}
-	if len(agg.toolCalls) > 0 {
-		calls := make([]any, 0, len(agg.toolCalls))
-		for _, index := range sortedToolIndexes(agg.toolCalls) {
-			tool := agg.toolCalls[index]
-			if tool.name == "" {
-				continue
-			}
-			calls = append(calls, map[string]any{
-				"id":   tool.id,
-				"type": "function",
-				"function": map[string]any{
-					"name":      tool.name,
-					"arguments": tool.arguments,
-				},
-			})
-		}
-		if len(calls) > 0 {
-			message["tool_calls"] = calls
-			if agg.text.Len() == 0 {
-				message["content"] = nil
-			}
-		}
-	}
-
-	payload := map[string]any{
-		"id":      fmt.Sprintf("chatcmpl-%d", time.Now().UnixNano()),
-		"object":  "chat.completion",
-		"created": time.Now().Unix(),
-		"model":   agg.modelID,
-		"choices": []any{
-			map[string]any{
-				"index":         0,
-				"message":       message,
-				"finish_reason": openAIFinishReason(agg.finishReason),
-			},
-		},
-	}
-	if agg.usage != nil {
-		payload["usage"] = openAIUsagePayload(agg.usage)
-	}
-	return json.Marshal(payload)
-}
-
-// encodeAnthropicNonStream 生成 Anthropic Messages 非流式响应体。
-func encodeAnthropicNonStream(agg *aggregatedNeutral) ([]byte, error) {
-	content := make([]any, 0, 4)
-	if agg.reasoning.Len() > 0 {
-		return nil, fmt.Errorf("无法合成可回放的 Anthropic thinking（缺少有效签名）")
-	}
-	if agg.text.Len() > 0 {
-		content = append(content, map[string]any{
-			"type": "text",
-			"text": agg.text.String(),
-		})
-	}
-	for _, index := range sortedToolIndexes(agg.toolCalls) {
-		tool := agg.toolCalls[index]
-		if tool.name == "" {
-			continue
-		}
-		input := map[string]any{}
-		if tool.arguments != "" {
-			if err := json.Unmarshal([]byte(tool.arguments), &input); err != nil {
-				input = map[string]any{"_raw": tool.arguments}
-			}
-		}
-		content = append(content, map[string]any{
-			"type":  "tool_use",
-			"id":    tool.id,
-			"name":  tool.name,
-			"input": input,
-		})
-	}
-
-	usage := map[string]any{"input_tokens": 0, "output_tokens": 0}
-	if agg.usage != nil {
-		if agg.usage.InputTokens != nil {
-			input := *agg.usage.InputTokens
-			if !agg.usage.InputExcludesCache {
-				if agg.usage.CacheReadTokens != nil {
-					input -= *agg.usage.CacheReadTokens
-				}
-				if agg.usage.CacheWriteTokens != nil {
-					input -= *agg.usage.CacheWriteTokens
-				}
-			}
-			usage["input_tokens"] = max(input, 0)
-		}
-		if agg.usage.OutputTokens != nil {
-			usage["output_tokens"] = inclusiveOutputTokens(agg.usage)
-		}
-		if agg.usage.CacheReadTokens != nil {
-			usage["cache_read_input_tokens"] = *agg.usage.CacheReadTokens
-		}
-		if agg.usage.CacheWriteTokens != nil {
-			usage["cache_creation_input_tokens"] = *agg.usage.CacheWriteTokens
-		}
-	}
-
-	payload := map[string]any{
-		"id":            fmt.Sprintf("msg_%d", time.Now().UnixNano()),
-		"type":          "message",
-		"role":          "assistant",
-		"model":         agg.modelID,
-		"content":       content,
-		"stop_reason":   anthropicNonStreamStopReason(agg.finishReason, len(agg.toolCalls) > 0),
-		"stop_sequence": nil,
-		"usage":         usage,
-	}
-	return json.Marshal(payload)
-}
-
-// encodeResponsesNonStream 生成 Responses 非流式响应体。
-func encodeResponsesNonStream(agg *aggregatedNeutral) ([]byte, error) {
-	output := make([]any, 0, 2)
-	if agg.reasoning.Len() > 0 {
-		output = append(output, map[string]any{
-			"id": fmt.Sprintf("rs_%d", time.Now().UnixNano()), "type": "reasoning",
-			"summary": []any{map[string]any{"type": "summary_text", "text": agg.reasoning.String()}},
-		})
-	}
-	if agg.text.Len() > 0 {
-		output = append(output, map[string]any{
-			"id":   fmt.Sprintf("msg_%d", time.Now().UnixNano()),
-			"type": "message",
-			"role": "assistant",
-			"content": []any{
-				map[string]any{"type": "output_text", "text": agg.text.String()},
-			},
-		})
-	}
-	for _, index := range sortedToolIndexes(agg.toolCalls) {
-		tool := agg.toolCalls[index]
-		if tool.name == "" {
-			continue
-		}
-		name, namespace := splitNamespacedTool(tool.name, "")
-		callID := tool.id
-		if callID == "" {
-			callID = fmt.Sprintf("call_%d", index)
-		}
-		item := map[string]any{
-			"id":        fmt.Sprintf("fc_%d_%d", time.Now().UnixNano(), index),
-			"call_id":   callID,
-			"type":      "function_call",
-			"name":      name,
-			"arguments": tool.arguments,
-			"status":    "completed",
-		}
-		if namespace != "" {
-			item["namespace"] = namespace
-		}
-		output = append(output, item)
-	}
-
-	usage := map[string]any{}
-	if agg.usage != nil {
-		if agg.usage.InputTokens != nil {
-			usage["input_tokens"] = inclusiveInputTokens(agg.usage)
-		}
-		if agg.usage.OutputTokens != nil {
-			usage["output_tokens"] = inclusiveOutputTokens(agg.usage)
-		}
-		if agg.usage.TotalTokens != nil {
-			usage["total_tokens"] = *agg.usage.TotalTokens
-		}
-		if agg.usage.CacheReadTokens != nil {
-			usage["input_tokens_details"] = map[string]any{"cached_tokens": *agg.usage.CacheReadTokens}
-		}
-		if agg.usage.ReasoningTokens != nil {
-			usage["output_tokens_details"] = map[string]any{"reasoning_tokens": *agg.usage.ReasoningTokens}
-		}
-	}
-
-	payload := map[string]any{
-		"id":     fmt.Sprintf("resp_%d", time.Now().UnixNano()),
-		"model":  agg.modelID,
-		"status": "completed",
-		"output": output,
-	}
-	if len(usage) > 0 {
-		payload["usage"] = usage
-	}
-	if agg.finishReason != nil && !IsNormalNeutralFinishReason(agg.finishReason) {
-		payload["status"] = "incomplete"
-		reason := "unknown"
-		switch NeutralFinishReason(agg.finishReason) {
-		case "MAX_TOKENS":
-			reason = "max_output_tokens"
-		case "SAFETY":
-			reason = "content_filter"
-		}
-		payload["incomplete_details"] = map[string]any{"reason": reason}
-	}
-	return json.Marshal(payload)
-}
-
-// anthropicNonStreamStopReason 非流式响应的 stop_reason（对齐 CMP：STOP → "stop"）。
-func anthropicNonStreamStopReason(reason *string, hasToolCall bool) string {
-	switch NeutralFinishReason(reason) {
-	case "MAX_TOKENS":
-		return "max_tokens"
-	case "TOOL_CALL":
-		return "tool_use"
-	case "SAFETY":
-		return "refusal"
-	default:
-		if hasToolCall {
-			return "tool_use"
-		}
-		return "stop"
-	}
-}
-
-func geminiFinishReasonFor(agg *aggregatedNeutral) string {
-	if len(agg.toolCalls) > 0 {
-		return "TOOL_CALL"
-	}
-	return NeutralFinishReason(agg.finishReason)
-}
-
-func sortedToolIndexes(tools map[int]*geminiPendingTool) []int {
-	indexes := make([]int, 0, len(tools))
-	for index := range tools {
-		indexes = append(indexes, index)
-	}
-	slices.Sort(indexes)
-	return indexes
 }
 
 // ---------------------------------------------------------------------------
