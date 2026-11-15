@@ -14,7 +14,7 @@ import { useTranslation } from '../../i18n';
 import { AccountsTopBar } from './AccountsTopBar';
 import { AccountPoolDashboard } from './AccountPoolDashboard';
 import { AccountCardItem, EMPTY_SESSIONS, type AccountCardHandlers } from './AccountCardItem';
-import { buildAccountRelayBadges } from './accountRelayBadges';
+import { buildAccountRelayBadges, resolveAccountHostActivity } from './accountRelayBadges';
 import {
   AccountPoolRelayConfig,
   AccountPoolRelayStrategy,
@@ -1102,12 +1102,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           {renderedAccounts.map((acc) => {
             const snap = quotas[acc.id] || null;
             const isSingleRefreshing = quotaRefreshStates[acc.id]?.isRefreshing ?? refreshingAccountIds.has(acc.id);
-            const accEmail = (acc.profile?.email || '').trim().toLowerCase();
-            const matchesHostEmail = (email: string) => Boolean(accEmail && accEmail === email);
-            const isIdeActive = matchesHostEmail(resolvedHostEmails.ide);
-            const isAppActive = matchesHostEmail(resolvedHostEmails.app);
-            const isAppCliActive = [resolvedHostEmails.app, resolvedHostEmails.cli, resolvedHostEmails.vscode, resolvedHostEmails.app_cli]
-              .some(matchesHostEmail);
+            const hostActivity = resolveAccountHostActivity(acc, resolvedHostEmails);
 
             const activity = accountActivity.get(acc.id);
             const isGeminiActive = activity?.gemini ?? false;
@@ -1129,9 +1124,9 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                 quotaRefreshFailed={quotaRefreshFailed}
                 availabilityNowSeconds={availabilityNowSeconds}
                 isPrivacyMode={isPrivacyMode}
-                isIdeActive={isIdeActive}
-                isAppCliActive={isAppCliActive}
-                isAppActive={isAppActive}
+                isIdeActive={hostActivity.isIdeActive}
+                isAppCliActive={hostActivity.isAppCliActive}
+                isAppActive={hostActivity.isAppActive}
                 isSwitching={switchingAccountId === acc.id}
                 switchFeedback={switchFeedbackByAccountId[acc.id] ?? null}
                 relayByGroup={relayByGroupByAccountId.get(acc.id) ?? EMPTY_RELAY_BY_GROUP}

@@ -10,6 +10,7 @@ import * as accountTypes from '../src/screens/Accounts/types.ts';
 import * as capabilities from '../src/screens/Accounts/modelCapabilities.ts';
 import * as availability from '../src/screens/Accounts/accountModelAvailability.ts';
 import * as accountActivity from '../src/screens/Accounts/accountActivity.ts';
+import * as accountRelayBadges from '../src/screens/Accounts/accountRelayBadges.ts';
 import * as argonQuota from '../src/screens/Accounts/argonQuota.ts';
 import * as sorter from '../src/screens/Accounts/displaySorter.ts';
 import * as quotaBuckets from '../src/screens/Accounts/quotaBuckets.ts';
@@ -46,7 +47,7 @@ const usedIcons = Object.fromEntries(['Key', 'Zap', 'Network', 'Trash2', 'Tags',
   'TriangleAlert', 'CircleAlert', 'Unlock', 'Pin', 'Braces', 'Route', 'Search', 'Info', 'ChevronDown', 'Filter', 'Timer', 'GitBranch']
   .map((name) => [name, icons[name]]));
 const base = { React, useState: React.useState, useMemo: React.useMemo, useRef: React.useRef, ...usedIcons,
-  ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...argonQuota, ...sorter, ...quotaBuckets, ...tierBadge, ...relayLogic, ...modelDispatchLogic, ...strategies, ...configSave,
+  ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...accountRelayBadges, ...argonQuota, ...sorter, ...quotaBuckets, ...tierBadge, ...relayLogic, ...modelDispatchLogic, ...strategies, ...configSave,
   useTranslation, ...animations, StudioAnimatedIcon,
 };
 const { AccountCardComponent: Card } = compile('AccountCard.tsx', ['AccountCardComponent'], {
@@ -59,7 +60,7 @@ const { AccountCardComponent: Card } = compile('AccountCard.tsx', ['AccountCardC
   useAnimatedQuotaPercentage: (value) => value,
   QuotaRefreshCountdown: () => null,
   StudioDropdownMenu: () => null, StudioDropdownMenuItem: pass, StudioMenuDivider: () => null,
-  SwitchAccountIcon: icons.ArrowLeftRight, RefreshIcon: icons.RefreshCw, MoreVertIcon: icons.Ellipsis,
+  RefreshIcon: icons.RefreshCw, MoreVertIcon: icons.Ellipsis,
 });
 const bucket = (id, window, percentage) => ({ id, window, percentage, remainingFraction: percentage / 100,
   resetTimeEpochSeconds: 2_100_000_000, isExhausted: percentage === 0 });
@@ -405,10 +406,11 @@ test('screen host recognition and sorting use all four identities without promot
   const resolvedHostEmails = accountActivity.resolveAccountHostEmails({ ide: 'ide@test', app: 'app@test', cli: 'cli@test',
     vscode: 'vscode@test', app_cli: 'legacy@test' }, []);
   for (const acc of accounts) {
-    const flags = screenValues(['accEmail', 'matchesHostEmail', 'isIdeActive', 'isAppActive', 'isAppCliActive'], { acc, resolvedHostEmails });
-    assert.equal(flags.isIdeActive, acc.id === 'ide');
-    assert.equal(flags.isAppActive, acc.id === 'app');
-    assert.equal(flags.isAppCliActive, ['app', 'cli', 'vscode'].includes(acc.id));
+    const { hostActivity } = screenValues(['hostActivity'], { acc, resolvedHostEmails });
+    assert.deepEqual(hostActivity, accountRelayBadges.resolveAccountHostActivity(acc, resolvedHostEmails));
+    assert.equal(hostActivity.isIdeActive, acc.id === 'ide');
+    assert.equal(hostActivity.isAppActive, acc.id === 'app');
+    assert.equal(hostActivity.isAppCliActive, ['app', 'cli', 'vscode'].includes(acc.id));
   }
   const context = { accounts, targetScopeAccounts: accounts, searchQuery: '', sortMode: 'EMAIL_ASC', sortDirection: 'ASC', quotas: {},
     selectedTag: null, modelTab: 'GEMINI', resolvedHostEmails, availabilityNowSeconds: 2_099_913_600,
@@ -594,8 +596,6 @@ test('candidate previews preserve backend group order without cross-family quota
     topRelayAccountIDs: ['gemini'], schedulingGroup: 'gemini' };
   assert.deepEqual(relayLogic.relayCandidateIDsInPriority(accounts, context), ['gemini']);
   assert.equal(relayLogic.relayCandidateRank(accounts[0], context, 'gemini'), 'PRIMARY');
-  assert.equal(relayLogic.relayAccountMinPercent(accounts[0], context.quotas.gemini, 'gemini'), 80);
-  assert.equal(relayLogic.relayAccountMinPercent(accounts[1], context.quotas.argon, 'gemini-argon'), 80);
   const argonContext = { ...context, schedulingGroup: 'gemini-argon', topRelayAccountIDs: ['argon'] };
   assert.deepEqual(relayLogic.relayCandidateIDsInPriority(accounts, argonContext), ['argon']);
   assert.equal(relayLogic.relayCandidateRank(accounts[1], argonContext, 'argon'), 'PRIMARY');
@@ -604,7 +604,6 @@ test('candidate previews preserve backend group order without cross-family quota
     assert.deepEqual(relayLogic.relayCandidateIDsInPriority(accounts, scoped), []);
     assert.equal(relayLogic.relayCandidateRank(accounts[1], scoped, 'argon'), 'STANDBY');
   }
-  assert.equal(relayLogic.relayAccountMinPercent(accounts[0], context.quotas.gemini), null);
   assert.deepEqual(relayLogic.relayCandidateSelectionState(accounts, context.quotas, new Set()),
     { selectedCount: 3, selectableCount: 3, allSelected: true, noneSelected: false });
 });

@@ -7,6 +7,29 @@ import { maskEmail, type AccountCardState, type AccountServingStrategy } from '.
 
 const EMPTY_RELAY_MAP = new Map<string, NonNullable<AccountCardState['relayByGroup']>>();
 
+export interface AccountHostActivity {
+  isIdeActive: boolean;
+  isAppActive: boolean;
+  isAppCliActive: boolean;
+}
+
+export function resolveAccountHostActivity(
+  account: Pick<AccountInfo, 'profile'>,
+  resolvedHostEmails: Record<string, string>,
+): AccountHostActivity {
+  const accEmail = (account.profile?.email || '').trim().toLowerCase();
+  const matchesHostEmail = (email: string | undefined) => Boolean(accEmail && accEmail === email);
+  const isIdeActive = matchesHostEmail(resolvedHostEmails.ide);
+  const isAppActive = matchesHostEmail(resolvedHostEmails.app);
+  const isAppCliActive = [
+    resolvedHostEmails.app,
+    resolvedHostEmails.cli,
+    resolvedHostEmails.vscode,
+    resolvedHostEmails.app_cli,
+  ].some(matchesHostEmail);
+  return { isIdeActive, isAppActive, isAppCliActive };
+}
+
 export function buildAccountRelayBadges(
   accounts: AccountInfo[],
   activeTabRelays: AccountRuntimeSession[],
@@ -36,15 +59,7 @@ export function buildAccountRelayBadges(
   const map = new Map<string, NonNullable<AccountCardState['relayByGroup']>>();
   for (const acc of accounts) {
     if (!involvedIds.has(acc.id)) continue;
-    const accEmail = (acc.profile?.email || '').trim().toLowerCase();
-    const matchesHostEmail = (email: string) => Boolean(accEmail && accEmail === email);
-    const isIdeActive = matchesHostEmail(resolvedHostEmails.ide);
-    const isAppCliActive = [
-      resolvedHostEmails.app,
-      resolvedHostEmails.cli,
-      resolvedHostEmails.vscode,
-      resolvedHostEmails.app_cli,
-    ].some(matchesHostEmail);
+    const { isIdeActive, isAppCliActive } = resolveAccountHostActivity(acc, resolvedHostEmails);
     const isHostAccount = isIdeActive || isAppCliActive;
 
     const relayByGroup: NonNullable<AccountCardState['relayByGroup']> = {};

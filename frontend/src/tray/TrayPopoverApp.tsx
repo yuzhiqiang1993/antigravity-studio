@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ExternalLink,
   Feather,
@@ -17,9 +17,9 @@ import {
   normalizeTopologySessions,
   type TopologySession,
 } from '../screens/Overview/types';
+import { RECENT_LOG_LIMIT, mergeRecentLogs } from '../stores/useOverviewStore';
 import { usePrivacyStore } from '../stores/usePrivacyStore';
 import { useThemeStore } from '../stores/useThemeStore';
-import { applyTheme } from '../theme/applyTheme';
 import type {
   AccountInfo,
   AccountQuotaSnapshot,
@@ -27,24 +27,19 @@ import type {
   AppConfig,
   UsageStats,
 } from '../types';
-import { DEFAULT_ACCOUNT_POOL_STRATEGY } from '../utils/accountPoolStrategy';
 import { TrayDispatchView } from './TrayDispatchView';
 import { TrayUsageView } from './TrayUsageView';
 import {
+  DEFAULT_RELAY_CONFIG,
   TRAY_ACTIVE_TAB_STORAGE_KEY,
   getTrayCopy,
   type TrayMainTab,
   type TrayTimeRange,
 } from './trayTokens';
-
-const DEFAULT_RELAY_CONFIG: AccountPoolRelayConfig = {
-  enabled: true,
-  model_dispatch_enabled: false,
-  strategy: DEFAULT_ACCOUNT_POOL_STRATEGY,
-  excluded_account_ids: [],
-  candidate_min_percent: 5,
-  rate_limit_cooldown_seconds: 60,
-};
+import {
+  enforceTransparentViewport,
+  useTrayWindowLifecycle,
+} from './useTrayWindowLifecycle';
 
 const ALL_TIME_CUSTOM_RANGE: CustomDateRange = {
   start_date: '2020-01-01',
@@ -53,8 +48,6 @@ const ALL_TIME_CUSTOM_RANGE: CustomDateRange = {
   end_time: '',
   follow_now: true,
 };
-
-const TRAY_RECENT_LOG_LIMIT = 20;
 
 function readInitialTab(): TrayMainTab {
   try {
@@ -68,41 +61,8 @@ function readInitialTab(): TrayMainTab {
   return 'dispatch';
 }
 
-function mergeRecentLogs(logs: ActivityLog[]): ActivityLog[] {
-  return [
-    ...new Map(
-      logs
-        .filter((log) => log && log.id && log.status_code !== 0)
-        .map((log) => [log.id, log])
-    ).values(),
-  ]
-    .sort((a, b) => b.timestamp - a.timestamp)
-    .slice(0, TRAY_RECENT_LOG_LIMIT);
-}
-
-function enforceTransparentViewport(): void {
-  if (typeof document === 'undefined') return;
-  document.documentElement.style.setProperty('background', 'transparent', 'important');
-  document.documentElement.style.setProperty('background-color', 'transparent', 'important');
-  document.body.style.setProperty('background', 'transparent', 'important');
-  document.body.style.setProperty('background-color', 'transparent', 'important');
-  document.body.style.overflow = 'hidden';
-}
-
 export const TrayPopoverApp: React.FC = () => {
-  const themeMode = useThemeStore((s) => s.themeMode);
-  const palette = useThemeStore((s) => s.palette);
-  const language = useThemeStore((s) => s.language);
   const isPrivacyMode = usePrivacyStore((s) => s.isPrivacyMode);
-  const copy = useMemo(() => getTrayCopy(language), [language]);
-
-  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return false;
-    return window.matchMedia('(prefers-color-scheme: dark)').matches;
-  });
-
-  const isDark =
-    themeMode === 'dark' || (themeMode === 'system' && systemPrefersDark);
 
   const [activeTab, setActiveTab] = useState<TrayMainTab>(readInitialTab);
   const activeTabRef = useRef<TrayMainTab>(activeTab);
@@ -119,7 +79,6 @@ export const TrayPopoverApp: React.FC = () => {
   const appConfigRef = useRef<AppConfig | null>(null);
   const configSyncSeqRef = useRef<number>(0);
   const appliedConfigSeqRef = useRef<number>(0);
-  const mountedRef = useRef<boolean>(false);
   const [lightweightMode, setLightweightMode] = useState<boolean>(false);
   const [lightweightSaving, setLightweightSaving] = useState<boolean>(false);
   const [relayConfig, setRelayConfig] = useState<AccountPoolRelayConfig>(DEFAULT_RELAY_CONFIG);
@@ -137,9 +96,8 @@ export const TrayPopoverApp: React.FC = () => {
   const timeRangeRef = useRef<TrayTimeRange>(timeRange);
   timeRangeRef.current = timeRange;
 
-  // 防抖与同步时钟引用
+  // 防抖引用
   const logUsageDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastVisibilitySyncAtRef = useRef<number>(0);
 
   const toNormalizedSessions = useCallback((rawList: unknown): TopologySession[] => {
     if (!Array.isArray(rawList)) return [];
@@ -159,62 +117,6 @@ export const TrayPopoverApp: React.FC = () => {
       if (!activeIds.has(k)) map.delete(k);
     }
     return sessions;
-  }, []);
-
-  // 1. 保持 macOS 悬浮面板四角完全透明无白边漏底
-  useLayoutEffect(() => {
-    mountedRef.current = true;
-    const html = document.documentElement;
-    const body = document.body;
-    const prevHtmlBg = html.style.getPropertyValue('background');
-    const prevHtmlBgPriority = html.style.getPropertyPriority('background');
-    const prevHtmlBgColor = html.style.getPropertyValue('background-color');
-    const prevHtmlBgColorPriority = html.style.getPropertyPriority('background-color');
-    const prevBodyBg = body.style.getPropertyValue('background');
-    const prevBodyBgPriority = body.style.getPropertyPriority('background');
-    const prevBodyBgColor = body.style.getPropertyValue('background-color');
-    const prevBodyBgColorPriority = body.style.getPropertyPriority('background-color');
-    const prevOverflow = body.style.overflow;
-
-    enforceTransparentViewport();
-
-    return () => {
-      mountedRef.current = false;
-      if (prevHtmlBg) html.style.setProperty('background', prevHtmlBg, prevHtmlBgPriority);
-      else html.style.removeProperty('background');
-      if (prevHtmlBgColor) {
-        html.style.setProperty('background-color', prevHtmlBgColor, prevHtmlBgColorPriority);
-      } else {
-        html.style.removeProperty('background-color');
-      }
-      if (prevBodyBg) body.style.setProperty('background', prevBodyBg, prevBodyBgPriority);
-      else body.style.removeProperty('background');
-      if (prevBodyBgColor) {
-        body.style.setProperty('background-color', prevBodyBgColor, prevBodyBgColorPriority);
-      } else {
-        body.style.removeProperty('background-color');
-      }
-      body.style.overflow = prevOverflow;
-    };
-  }, []);
-
-  // 2. 先应用本地主题；配置读取成功后由 applyAppConfig 同步主题
-  useEffect(() => {
-    applyTheme(themeMode, palette);
-    enforceTransparentViewport();
-  }, [themeMode, palette, systemPrefersDark]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mql = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = (e: MediaQueryListEvent) => {
-      setSystemPrefersDark(e.matches);
-      const st = useThemeStore.getState();
-      applyTheme(st.themeMode, st.palette);
-      enforceTransparentViewport();
-    };
-    mql.addEventListener('change', onChange);
-    return () => mql.removeEventListener('change', onChange);
   }, []);
 
   const applyAppConfig = useCallback((cfg: AppConfig | null | undefined, seq: number) => {
@@ -282,7 +184,7 @@ export const TrayPopoverApp: React.FC = () => {
 
   const fetchRecentDispatchLogs = useCallback(async () => {
     try {
-      const snapshot = await StudioApi.getRecentLogs(TRAY_RECENT_LOG_LIMIT);
+      const snapshot = await StudioApi.getRecentLogs(RECENT_LOG_LIMIT);
       if (Array.isArray(snapshot)) {
         setRecentLogs((prev) => mergeRecentLogs([...snapshot, ...prev]));
       }
@@ -350,6 +252,16 @@ export const TrayPopoverApp: React.FC = () => {
     ]
   );
 
+  const handleWindowSync = useCallback(() => {
+    void syncAllCoreState(true, false);
+  }, [syncAllCoreState]);
+
+  const { language, isDark, mountedRef } = useTrayWindowLifecycle({
+    onSync: handleWindowSync,
+    throttleMs: 500,
+  });
+  const copy = useMemo(() => getTrayCopy(language), [language]);
+
   // 初次挂载拉取核心数据（不含用量，用量由下方 timeRange effect 统一触发，避免首屏双拉）
   useEffect(() => {
     void syncAllCoreState(false, false);
@@ -360,39 +272,6 @@ export const TrayPopoverApp: React.FC = () => {
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     void fetchUsageForRange(timeRange, false);
   }, [timeRange, fetchUsageForRange]);
-
-  // 3. 可见性与焦点节能同步（500ms 节流）
-  useEffect(() => {
-    const triggerVisibleSync = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-        return;
-      }
-      const now = Date.now();
-      if (now - lastVisibilitySyncAtRef.current < 500) {
-        return;
-      }
-      lastVisibilitySyncAtRef.current = now;
-      void syncAllCoreState(true, false);
-    };
-
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        triggerVisibleSync();
-      } else {
-        lastVisibilitySyncAtRef.current = 0;
-      }
-    };
-
-    const onBlur = () => { lastVisibilitySyncAtRef.current = 0; };
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    window.addEventListener('focus', triggerVisibleSync);
-    window.addEventListener('blur', onBlur);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      window.removeEventListener('focus', triggerVisibleSync);
-      window.removeEventListener('blur', onBlur);
-    };
-  }, [syncAllCoreState]);
 
   // 4. 实时事件总线订阅（可见时防抖，仅用量页查询统计）
   useEffect(() => {
