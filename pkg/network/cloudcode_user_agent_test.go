@@ -174,3 +174,35 @@ func TestObserveCloudCodeUserAgentAndBuildCL(t *testing.T) {
 		t.Fatalf("same-minor CL adoption = (%q, %q, %v)", ver, cl, changed)
 	}
 }
+
+func TestCloudCodeEnvBaseURLAndParseProjectID(t *testing.T) {
+	t.Setenv(EnvCloudCodeURL, "  https://proxy.example.com/  ")
+	if got := CloudCodeEnvBaseURL(); got != "https://proxy.example.com" {
+		t.Fatalf("CloudCodeEnvBaseURL() = %q, want https://proxy.example.com", got)
+	}
+	t.Setenv(EnvCloudCodeURL, "   ")
+	if got := CloudCodeEnvBaseURL(); got != "" {
+		t.Fatalf("CloudCodeEnvBaseURL() empty = %q", got)
+	}
+
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"top string", `{"cloudaicompanionProject":" proj-top "}`, "proj-top"},
+		{"top object", `{"cloudaicompanionProject":{"id":" proj-obj "}}`, "proj-obj"},
+		{"wrapped string", `{"response":{"cloudaicompanionProject":"proj-wrap"}}`, "proj-wrap"},
+		{"wrapped object", `{"response":{"cloudaicompanionProject":{"id":"proj-wrap-obj"}}}`, "proj-wrap-obj"},
+		{"unexpected response type", `{"response":"ignored","cloudaicompanionProject":"proj-fallback"}`, "proj-fallback"},
+		{"empty", `{"cloudaicompanionProject":"   "}`, ""},
+		{"invalid json", `{invalid`, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ParseCloudCodeProjectID([]byte(tc.body)); got != tc.want {
+				t.Fatalf("ParseCloudCodeProjectID(%s) = %q, want %q", tc.body, got, tc.want)
+			}
+		})
+	}
+}

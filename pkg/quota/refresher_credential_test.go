@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -25,7 +26,7 @@ func TestQuotaRefreshCredentialFailureMarksAccount(t *testing.T) {
 				w.WriteHeader(tc.status)
 			}))
 			defer server.Close()
-			t.Setenv(envCloudCodeURL, server.URL)
+			t.Setenv(network.EnvCloudCodeURL, server.URL)
 
 			accountStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
 			if err != nil {

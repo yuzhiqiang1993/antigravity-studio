@@ -40,8 +40,6 @@ const (
 	outboundProbeMaxBody = 64 << 10
 	// outboundProbeSnippetLimit 失败响应摘要的最大字符数。
 	outboundProbeSnippetLimit = 200
-	// defaultOutboundProbeBaseURL 官方默认地址。
-	defaultOutboundProbeBaseURL = "https://daily-cloudcode-pa.googleapis.com"
 )
 
 // TestOutboundProxy 用一次真实的 Cloud Code 会话验证出站代理链路。
@@ -56,7 +54,7 @@ const (
 func TestOutboundProxy(ctx context.Context, cfg model.OutboundProxyConfig, probe OutboundProbe, gatewayPort int) *model.OutboundProxyTestResult {
 	target := strings.TrimRight(strings.TrimSpace(probe.BaseURL), "/")
 	if target == "" {
-		target = defaultOutboundProbeBaseURL
+		target = DefaultCloudCodeBaseURL
 	}
 	target += outboundProbePath
 

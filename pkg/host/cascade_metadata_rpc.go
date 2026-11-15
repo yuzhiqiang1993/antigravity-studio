@@ -245,9 +245,7 @@ func (c *ConnectRPCHandler) queryCascadeGeneratorMetadataFromEndpoint(ctx contex
 		if remaining <= 0 {
 			break
 		}
-		if n > remaining {
-			n = remaining
-		}
+		n = min(n, remaining)
 		allEntries = append(allEntries, resp.GeneratorMetadata[:n]...)
 		offset += n
 		if len(allEntries) >= maxCascadeMetadataRows {

@@ -194,10 +194,7 @@ func (d *Downloader) Download(
 				}
 				ratio := -1.0
 				if expectedTotal > 0 {
-					ratio = float64(downloaded) / float64(expectedTotal)
-					if ratio > 1 {
-						ratio = 1
-					}
+					ratio = min(float64(downloaded)/float64(expectedTotal), 1.0)
 				}
 				if progress != nil {
 					progress(model.UpdateDownloadProgress{

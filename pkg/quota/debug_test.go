@@ -30,7 +30,7 @@ func debugTestServer(t *testing.T, handler http.HandlerFunc) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	t.Setenv(envCloudCodeURL, server.URL)
+	t.Setenv(network.EnvCloudCodeURL, server.URL)
 	return server
 }
 
@@ -446,7 +446,7 @@ func TestAccountDebugUsesAccountProxy(t *testing.T) {
 	port, _ := strconv.Atoi(u.Port())
 	account := debugTestAccount()
 	account.ProxyConfig = &model.AccountProxyConfig{Enabled: true, Protocol: model.OutboundProxyProtocolHTTP, Host: u.Hostname(), Port: port}
-	t.Setenv(envCloudCodeURL, "http://debug.invalid")
+	t.Setenv(network.EnvCloudCodeURL, "http://debug.invalid")
 	registry := network.NewRegistry()
 	got := NewFetcher(nil, registry).DebugAccountAPI(context.Background(), account, "loadCodeAssist")
 	if got.Error != "" || calls.Load() != 1 {

@@ -35,8 +35,3 @@ func forceKillProcessTree(ctx context.Context, pid int) error {
 	}
 	return waitHostProcessesExited(ctx, []int{pid})
 }
-
-func checkPidAlive(pid int) bool {
-	// Unknown (including access denied) must never be interpreted as confirmed exit.
-	return pid > 0 && accountSwitchProcessStatus(int64(pid)) != accountSwitchProcessExited
-}

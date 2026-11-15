@@ -45,10 +45,6 @@ func forceKillProcessTree(ctx context.Context, pid int) error {
 	return waitHostProcessesExited(ctx, []int{pid})
 }
 
-func checkPidAlive(pid int) bool {
-	return pid > 0 && accountSwitchProcessStatus(int64(pid)) != accountSwitchProcessExited
-}
-
 func collectDescendantPids(ctx context.Context, parentPid int) []int {
 	pids, err := collectDescendantPidsChecked(ctx, parentPid)
 	logProbeError("collect descendant processes", err)

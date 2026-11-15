@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -17,11 +16,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
-const (
-	defaultCloudCodeBaseURL = "https://daily-cloudcode-pa.googleapis.com"
-	defaultEnterpriseProjID = "cloudaicompanion-enterprise"
-	wakeClientHeader        = "antigravity-cockpit"
-)
+const wakeClientHeader = "antigravity-cockpit"
 
 var (
 	cachedProjectIDs   sync.Map
@@ -55,13 +50,13 @@ type AccountWakeResult struct {
 // wakeCloudCodeBaseURL 解析唤醒请求的目标 CloudCode 上游基地址。
 // 额度唤醒必须使用当前指定账号凭据直连官方上游，严禁将请求发往本地网关触发 AccountPool 调度策略换号。
 func wakeCloudCodeBaseURL(clientRegistry ...*network.Registry) string {
-	if custom := strings.TrimRight(strings.TrimSpace(os.Getenv("ANTIGRAVITY_CLOUD_CODE_URL")), "/"); custom != "" {
+	if custom := network.CloudCodeEnvBaseURL(); custom != "" {
 		if len(clientRegistry) > 0 && clientRegistry[0] != nil && clientRegistry[0].IsSelfGatewayURL(custom) {
-			return defaultCloudCodeBaseURL
+			return network.DefaultCloudCodeBaseURL
 		}
 		return custom
 	}
-	return defaultCloudCodeBaseURL
+	return network.DefaultCloudCodeBaseURL
 }
 
 // ResolveCloudCodeProjectID 解析该账号关联的 CloudCode 项目标识
@@ -76,7 +71,7 @@ func ResolveCloudCodeProjectIDWithClient(ctx context.Context, email, token strin
 
 func resolveCloudCodeProjectIDAtBaseURL(ctx context.Context, baseURL, email, token string, client *http.Client) string {
 	if baseURL == "" {
-		baseURL = defaultCloudCodeBaseURL
+		baseURL = network.DefaultCloudCodeBaseURL
 	}
 	cacheKey := baseURL + "|" + email
 	if val, ok := cachedProjectIDs.Load(cacheKey); ok {
@@ -102,9 +97,9 @@ func resolveCloudCodeProjectIDAtBaseURL(ctx context.Context, baseURL, email, tok
 					return s
 				}
 			}
-			return defaultEnterpriseProjID
+			return network.DefaultCloudCodeProjectID
 		case <-ctx.Done():
-			return defaultEnterpriseProjID
+			return network.DefaultCloudCodeProjectID
 		}
 	}
 	waitCh := make(chan struct{})
@@ -124,7 +119,7 @@ func resolveCloudCodeProjectIDAtBaseURL(ctx context.Context, baseURL, email, tok
 	reqBody := []byte(`{"metadata":{"ideType":"ANTIGRAVITY"}}`)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/v1internal:loadCodeAssist", bytes.NewReader(reqBody))
 	if err != nil {
-		return defaultEnterpriseProjID
+		return network.DefaultCloudCodeProjectID
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("User-Agent", network.DefaultCloudCodeHostUserAgent())
@@ -132,33 +127,20 @@ func resolveCloudCodeProjectIDAtBaseURL(ctx context.Context, baseURL, email, tok
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return defaultEnterpriseProjID
+		return network.DefaultCloudCodeProjectID
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusOK {
-		var root struct {
-			Project json.RawMessage `json:"cloudaicompanionProject"`
-		}
-		if err := json.NewDecoder(resp.Body).Decode(&root); err == nil && len(root.Project) > 0 {
-			var project string
-			if json.Unmarshal(root.Project, &project) != nil {
-				var obj struct {
-					ID string `json:"id"`
-				}
-				if json.Unmarshal(root.Project, &obj) == nil {
-					project = obj.ID
-				}
-			}
-			project = strings.TrimSpace(project)
-			if project != "" {
+		if body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20)); err == nil {
+			if project := network.ParseCloudCodeProjectID(body); project != "" {
 				cachedProjectIDs.Store(cacheKey, project)
 				return project
 			}
 		}
 	}
 
-	return defaultEnterpriseProjID
+	return network.DefaultCloudCodeProjectID
 }
 
 // WakeAccount 执行真实的 Google 上游 /v1internal:streamGenerateContent 探测与会话唤醒（单模型入参兼容包装）
@@ -426,10 +408,11 @@ func extractStreamResponseText(body string) string {
 	lines := strings.Split(body, "\n")
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, "data:") {
+		rawData, ok := strings.CutPrefix(trimmed, "data:")
+		if !ok {
 			continue
 		}
-		data := strings.TrimSpace(strings.TrimPrefix(trimmed, "data:"))
+		data := strings.TrimSpace(rawData)
 		if data == "" || data == "[DONE]" {
 			continue
 		}

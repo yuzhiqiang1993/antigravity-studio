@@ -42,10 +42,6 @@ func Parse(input string) []RefreshTokenEntry {
 	return entries
 }
 
-func parseRefreshTokenInput(input string) ([]RefreshTokenEntry, error) {
-	return ParseWithError(input)
-}
-
 // ParseWithError 解析导入凭据；结构或平台不受支持时整批拒绝，错误不包含输入内容。
 func ParseWithError(input string) ([]RefreshTokenEntry, error) {
 	trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(input), "\ufeff"))

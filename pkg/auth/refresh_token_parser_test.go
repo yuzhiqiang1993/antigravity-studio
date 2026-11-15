@@ -90,7 +90,7 @@ func TestParseRejectsAmbiguousContinuation(t *testing.T) {
 	for _, tail := range []string{"note", "ProductionAccountBackup", strings.Repeat("SyntheticTail_", 8)} {
 		for _, separator := range []string{"\n", "\r\n", "\n   "} {
 			input := head + separator + tail
-			entries, err := parseRefreshTokenInput(input)
+			entries, err := ParseWithError(input)
 			if err == nil || len(entries) != 0 {
 				t.Fatalf("歧义输入不应静默拼接或丢弃续行: entries=%v err=%v", entries, err)
 			}
@@ -142,7 +142,7 @@ func TestParseKeepsEntriesSeparate(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			entries, err := parseRefreshTokenInput(tc.input)
+			entries, err := ParseWithError(tc.input)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -171,7 +171,7 @@ func TestParseEmailTokenPair(t *testing.T) {
 func TestParseJSONPreservesToken(t *testing.T) {
 	const token = "1//synthetic-JSON-token"
 	input := fmt.Sprintf("{\n  \"refresh_token\": %q,\n  \"note\": \"ProductionAccountBackup\"\n}", token)
-	entries, err := parseRefreshTokenInput(input)
+	entries, err := ParseWithError(input)
 	if err != nil || len(entries) != 1 || entries[0].Token != token || entries[0].CustomNote != "ProductionAccountBackup" {
 		t.Fatalf("JSON 中的字段不应作为续行处理: entries=%v err=%v", entries, err)
 	}

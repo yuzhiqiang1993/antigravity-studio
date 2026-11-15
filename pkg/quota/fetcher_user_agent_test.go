@@ -42,7 +42,7 @@ func TestFetcherDynamicUserAgentAcrossRequests(t *testing.T) {
 				}
 			}))
 			t.Cleanup(server.Close)
-			t.Setenv(envCloudCodeURL, server.URL)
+			t.Setenv(network.EnvCloudCodeURL, server.URL)
 			f := NewFetcher(func(context.Context, string) (string, error) { return "synthetic-refreshed-token", nil }, nil, provider)
 			if mode == "quota" {
 				snapshot, err := f.FetchAccountQuotaContext(context.Background(), debugTestAccount())

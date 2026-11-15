@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
@@ -97,9 +96,7 @@ func TestProviderModelWithClient(ctx context.Context, provider model.Provider, m
 	if timeoutMs < 3000 {
 		timeoutMs = 10000
 	}
-	if timeoutMs > 30000 {
-		timeoutMs = 30000
-	}
+	timeoutMs = min(timeoutMs, 30000)
 	timeout := time.Duration(timeoutMs) * time.Millisecond
 
 	var client *http.Client
@@ -308,9 +305,9 @@ func TestOfficialModel(ctx context.Context, account *model.AccountInfo, modelID 
 		}
 	}
 
-	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("ANTIGRAVITY_CLOUD_CODE_URL")), "/")
+	baseURL := CloudCodeEnvBaseURL()
 	if baseURL == "" {
-		baseURL = defaultOutboundProbeBaseURL
+		baseURL = DefaultCloudCodeBaseURL
 	}
 	userAgent := DefaultCloudCodeHostUserAgent()
 
@@ -375,9 +372,9 @@ func TestOfficialModel(ctx context.Context, account *model.AccountInfo, modelID 
 		}
 	}
 
-	projectID := parseCloudCodeProjectID(loadBody)
+	projectID := ParseCloudCodeProjectID(loadBody)
 	if projectID == "" {
-		projectID = "cloudaicompanion-enterprise"
+		projectID = DefaultCloudCodeProjectID
 	}
 
 	probePayload, _ := json.Marshal(map[string]any{
@@ -448,26 +445,6 @@ func TestOfficialModel(ctx context.Context, account *model.AccountInfo, modelID 
 		StatusCode: probeResp.StatusCode,
 		Error:      fmt.Sprintf("官方模型 %s 返回 HTTP %d: %s", targetModel, probeResp.StatusCode, strings.TrimSpace(string(rawErr))),
 	}
-}
-
-func parseCloudCodeProjectID(body []byte) string {
-	var root struct {
-		Project json.RawMessage `json:"cloudaicompanionProject"`
-	}
-	if err := json.Unmarshal(body, &root); err != nil || len(root.Project) == 0 {
-		return ""
-	}
-	var project string
-	if json.Unmarshal(root.Project, &project) == nil && strings.TrimSpace(project) != "" {
-		return strings.TrimSpace(project)
-	}
-	var obj struct {
-		ID string `json:"id"`
-	}
-	if json.Unmarshal(root.Project, &obj) == nil {
-		return strings.TrimSpace(obj.ID)
-	}
-	return ""
 }
 
 func newAutoProxyClient(timeout time.Duration) (*http.Client, func()) {
