@@ -4,10 +4,15 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { test } from 'bun:test';
+import { assembleHudSource } from './build-hud.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const hudSourcePath = path.resolve(__dirname, '../../pkg/host/composer_hud.js');
 const hudSource = fs.readFileSync(hudSourcePath, 'utf8');
+
+test('composer_hud.js stays synchronized with modular pkg/host/hud/* parts', () => {
+  assert.equal(hudSource, assembleHudSource(), 'pkg/host/composer_hud.js is out of sync with pkg/host/hud/*; run build:hud');
+});
 
 function createFakeDOMSandbox(options = {}) {
   const listeners = new Map();
