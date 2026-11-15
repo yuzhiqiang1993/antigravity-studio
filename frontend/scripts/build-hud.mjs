@@ -1,0 +1,180 @@
+#!/usr/bin/env node
+/**
+ * 将 pkg/host/hud/ 下的分片模块拼装为单一自包含的 pkg/host/composer_hud.js。
+ *
+ * Go 侧通过 //go:embed composer_hud.js 嵌入，并在正式发布时通过 garble -overlay
+ * 替换为 obfuscate-hud.mjs 生成的混淆版本，因此产出的仍需是单个无全局泄漏的 IIFE。
+ */
+
+import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+export const REPO_ROOT = resolve(__dirname, '../..');
+export const HUD_DIR = resolve(REPO_ROOT, 'pkg/host/hud');
+export const HUD_OUTPUT_PATH = resolve(REPO_ROOT, 'pkg/host/composer_hud.js');
+
+export const HUD_PART_FILES = [
+  '00-core.js',
+  '10-styles.css',
+  '20-ui.js',
+  '30-telemetry.js',
+  '40-lexical-editor.js',
+  '45-prompt-optimize.js',
+  '50-lifecycle.js',
+];
+
+const FORBIDDEN_SINKS = ['innerHTML', 'outerHTML', 'document.write', 'new Function', 'eval('];
+
+/**
+ * 轻量无依赖 CSS 压缩：移除注释与多余空白，保持引号内文本及组合选择器空格完整。
+ */
+export function minifyHudCss(rawCss) {
+  const src = String(rawCss || '').replace(/\r\n/g, '\n');
+  let out = '';
+  let quote = '';
+  let pendingSpace = false;
+
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i];
+    const next = src[i + 1];
+
+    if (quote) {
+      out += ch;
+      if (ch === '\\' && i + 1 < src.length) {
+        out += src[i + 1];
+        i += 1;
+        continue;
+      }
+      if (ch === quote) {
+        quote = '';
+      }
+      continue;
+    }
+
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < src.length && !(src[i] === '*' && src[i + 1] === '/')) {
+        i += 1;
+      }
+      i += 1;
+      pendingSpace = out.length > 0 && !out.endsWith(' ');
+      continue;
+    }
+
+    if (ch === '"' || ch === "'") {
+      if (pendingSpace) {
+        out += ' ';
+        pendingSpace = false;
+      }
+      quote = ch;
+      out += ch;
+      continue;
+    }
+
+    if (/\s/.test(ch)) {
+      if (out.length > 0) {
+        pendingSpace = true;
+      }
+      continue;
+    }
+
+    if (ch === '{' || ch === '}' || ch === ';' || ch === ',') {
+      if (ch === '}' && out.endsWith(';')) {
+        out = out.slice(0, -1);
+      }
+      pendingSpace = false;
+      out += ch;
+      continue;
+    }
+
+    if (pendingSpace) {
+      const prev = out[out.length - 1];
+      // 保留选择器/属性值间必要空格；省略 `{` `}` `;` `,` `:` 紧随其后的空格
+      if (prev !== '{' && prev !== '}' && prev !== ';' && prev !== ',' && prev !== ':') {
+        out += ' ';
+      }
+      pendingSpace = false;
+    }
+    out += ch;
+  }
+
+  return out.trim();
+}
+
+function assertSafeJsChunk(code, label) {
+  for (const forbidden of FORBIDDEN_SINKS) {
+    if (code.includes(forbidden)) {
+      throw new Error(`${label} contains forbidden sink token: ${forbidden}`);
+    }
+  }
+  new vm.Script(code, { filename: label });
+}
+
+export function assembleHudSource() {
+  const bodyChunks = [];
+
+  for (const filename of HUD_PART_FILES) {
+    const fullPath = resolve(HUD_DIR, filename);
+    const content = readFileSync(fullPath, 'utf8').replace(/\r\n/g, '\n');
+
+    if (filename.endsWith('.css')) {
+      const compactCss = minifyHudCss(content);
+      const cssDecl = `  var CSS_TEXT = ${JSON.stringify(compactCss)};`;
+      assertSafeJsChunk(cssDecl, filename);
+      bodyChunks.push(cssDecl);
+      continue;
+    }
+
+    assertSafeJsChunk(content, filename);
+    bodyChunks.push(content.replace(/\s+$/, ''));
+  }
+
+  const assembled = [
+    '// Generated from pkg/host/hud/* by frontend/scripts/build-hud.mjs. Edit pkg/host/hud/* instead.',
+    '(function () {',
+    '  "use strict";',
+    '',
+    ...bodyChunks.flatMap((chunk) => [chunk, '']),
+    '})();',
+    '',
+  ].join('\n');
+
+  assertSafeJsChunk(assembled, 'composer_hud.js');
+  return assembled;
+}
+
+const isCliEntry = process.argv[1] && resolve(process.argv[1]) === __filename;
+if (isCliEntry) {
+  const checkOnly = process.argv.includes('--check');
+  const nextSource = assembleHudSource();
+  let currentSource = '';
+  try {
+    currentSource = readFileSync(HUD_OUTPUT_PATH, 'utf8');
+  } catch (_) {
+    currentSource = '';
+  }
+
+  if (checkOnly) {
+    if (currentSource !== nextSource) {
+      console.error(
+        `[build-hud] pkg/host/composer_hud.js is out of sync with pkg/host/hud/*. Run: node frontend/scripts/build-hud.mjs`
+      );
+      process.exit(1);
+    }
+    console.log(`[build-hud] OK (${HUD_PART_FILES.length} parts in sync, ${nextSource.length}B)`);
+  } else {
+    if (currentSource !== nextSource) {
+      writeFileSync(HUD_OUTPUT_PATH, nextSource, 'utf8');
+      console.log(
+        `[build-hud] Built pkg/host/composer_hud.js from ${HUD_PART_FILES.length} parts (${currentSource.length}B -> ${nextSource.length}B)`
+      );
+    } else {
+      console.log(`[build-hud] Up to date (${nextSource.length}B)`);
+    }
+  }
+}

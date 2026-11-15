@@ -82,6 +82,7 @@ trap cleanup_release_temps EXIT
 cd "$root"
 env GOROOT="$go_root" GOTOOLCHAIN=local \
 	"$go_root/bin/go" test ./scripts -run '^Test(AppVersionMatchesPackagingConfig|GarbleShim.*)$' -count=1 -timeout=30s
+node "$root/frontend/scripts/build-hud.mjs" --check
 node "$root/frontend/scripts/obfuscate-hud.mjs" "$root/pkg/host/composer_hud.js" "$hud_obf"
 # Validate MyGo's original outputs first; normalize public names only after all checks.
 version=$(bun -e 'import c from "./mygo.config.ts"; if (c.name !== "Antigravity Studio" || !/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(c.version)) throw new Error("update asset naming contract changed"); console.log(c.version)')
