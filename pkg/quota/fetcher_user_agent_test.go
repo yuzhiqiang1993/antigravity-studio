@@ -73,7 +73,7 @@ func TestFetcherDynamicUserAgentAcrossRequests(t *testing.T) {
 
 func TestQuotaPostUserAgentFallbackAndDirectDebug(t *testing.T) {
 	for _, provider := range []func() string{nil, func() string { return "  " }, func() string { return "synthetic-native-ua" }} {
-		wantUA := network.FallbackCloudCodeUserAgent()
+		wantUA := network.DefaultCloudCodeHostUserAgent()
 		if provider != nil && provider() == "synthetic-native-ua" {
 			wantUA = "synthetic-native-ua"
 		}

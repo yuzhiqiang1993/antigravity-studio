@@ -644,7 +644,7 @@ func TestHostLauncherRestartAndChildEnvironment(t *testing.T) {
 	}
 	// 宿主是 Electron 应用：Node / Electron 控制变量必须拦掉，否则
 	// ELECTRON_RUN_AS_NODE=1 会让宿主以 Node 模式启动、立刻退出且不出窗口。
-	// App / IDE / VSCode 都经过 hostLaunchCommand，一处拦截全部生效。
+	// App / IDE / VSCode 都经过 hostLaunchCommandWithArgs，一处拦截全部生效。
 	// 同时确认与宿主无关的变量（含大小写不同的普通变量、代理设置）照常转发。
 	inherited := []string{
 		"A=1",
@@ -660,7 +660,7 @@ func TestHostLauncherRestartAndChildEnvironment(t *testing.T) {
 		"npm_config_registry=https://registry.npmjs.org",
 	}
 	for _, endpoint := range []string{"", "http://127.0.0.1:8321"} {
-		cmd := hostLaunchCommand(filepath.Join(t.TempDir(), "真实 ! % ' &.exe"), endpoint, inherited)
+		cmd := hostLaunchCommandWithArgs(filepath.Join(t.TempDir(), "真实 ! % ' &.exe"), endpoint, inherited)
 		expected := []string{"A=1", "PATH=C:\\Windows", "HTTPS_PROXY=http://127.0.0.1:7890"}
 		if endpoint != "" {
 			expected = append(expected, "CLOUD_CODE_URL="+endpoint)

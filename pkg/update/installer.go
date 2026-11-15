@@ -30,7 +30,7 @@ func verifyDownloadedArtifact(artifact model.DownloadedUpdateArtifact, publicKey
 	if err != nil {
 		return err
 	}
-	if artifact.DownloadSHA != "" && !equalFold(digest, artifact.DownloadSHA) {
+	if artifact.DownloadSHA != "" && !strings.EqualFold(digest, artifact.DownloadSHA) {
 		return errors.New("更新包内容已发生变化")
 	}
 	if artifact.Manifest != nil {
@@ -429,23 +429,4 @@ func autoInstallWindows(exePath string, pid int) error {
 	}
 	// 脚本以 detached 进程运行，不等待
 	return cmd.Process.Release()
-}
-
-func equalFold(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := 0; i < len(a); i++ {
-		ca, cb := a[i], b[i]
-		if 'A' <= ca && ca <= 'F' {
-			ca += 'a' - 'A'
-		}
-		if 'A' <= cb && cb <= 'F' {
-			cb += 'a' - 'A'
-		}
-		if ca != cb {
-			return false
-		}
-	}
-	return true
 }

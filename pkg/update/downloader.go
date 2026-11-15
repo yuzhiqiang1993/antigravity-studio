@@ -41,8 +41,6 @@ const releaseSigningPublicKeyPEM = `-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAps0aaDA34bQeYuQ1uEnTOu6GfL40rYyGZPW8vKwwbX0=
 -----END PUBLIC KEY-----`
 
-var releaseSigningPublicKeyOverride string
-
 // SignaturePolicy controls whether releases without a manifest may be downloaded.
 type SignaturePolicy uint8
 

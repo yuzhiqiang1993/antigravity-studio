@@ -676,10 +676,6 @@ func launchEnvBlocked(key string) bool {
 	return false
 }
 
-func hostLaunchCommand(executable, endpoint string, inherited []string) *exec.Cmd {
-	return hostLaunchCommandWithArgs(executable, endpoint, inherited)
-}
-
 func hostLaunchCommandWithArgs(executable, endpoint string, inherited []string, extraArgs ...string) *exec.Cmd {
 	cmd := exec.Command(executable, extraArgs...)
 	cmd.Dir = filepath.Dir(executable)

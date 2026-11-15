@@ -207,10 +207,6 @@ func appendUniquePort(ports []int, port int) []int {
 	return append(ports, port)
 }
 
-func matchesHostProcess(hostType, command string) bool {
-	return matchesCandidateHost(model.HostType(hostType), command)
-}
-
 // 先试本地自签 https，再试 http；两次尝试共享调用方的取消与期限。
 func requestLanguageServerUserStatusContext(parent context.Context, c lsCandidate, port int) (string, error) {
 	ctx, cancel := context.WithTimeout(parent, lsProbeTimeout)

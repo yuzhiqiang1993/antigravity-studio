@@ -796,17 +796,6 @@ func (c *AccountSwitchCoordinator) switchHosts() *HostManager {
 	return NewHostManager()
 }
 
-func (c *AccountSwitchCoordinator) isHostRunningContext(ctx context.Context, hostType model.HostType) (bool, error) {
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
-	pids, err := c.switchHosts().FindHostPIDsContext(ctx, hostType)
-	if err != nil {
-		return false, fmt.Errorf("确认 %s 进程状态失败: %w", hostType, err)
-	}
-	return len(pids) > 0, ctx.Err()
-}
-
 func fileExists(p string) bool {
 	info, err := os.Stat(p)
 	return err == nil && !info.IsDir()

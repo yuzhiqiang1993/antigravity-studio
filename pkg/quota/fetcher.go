@@ -76,7 +76,7 @@ func cloudCodeUserAgent(provider ...func() string) string {
 			return ua
 		}
 	}
-	return network.FallbackCloudCodeUserAgent()
+	return network.DefaultCloudCodeHostUserAgent()
 }
 
 // clientFor 返回该账号生效的 HTTP 客户端。

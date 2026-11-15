@@ -474,11 +474,6 @@ func parseOfficialHostUserAgent(ua string) (subclient, version, buildCL string, 
 	return subclient, verToken, buildCL, true
 }
 
-// FallbackCloudCodeUserAgent 保留旧名以兼容既有调用方，语义与默认 UA 相同。
-func FallbackCloudCodeUserAgent() string {
-	return DefaultCloudCodeHostUserAgent()
-}
-
 // Only accept a single product token, never header lines or comment delimiters.
 func cloudCodeUserAgentToken(value string) string {
 	fields := strings.Fields(value)

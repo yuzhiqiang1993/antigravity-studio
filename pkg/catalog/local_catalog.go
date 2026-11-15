@@ -269,9 +269,9 @@ func buildCatalogEntry(
 		"apiProvider":                "API_PROVIDER_GOOGLE_GEMINI",
 		"modelProvider":              providerModelProvider(provider.Protocol),
 		"recommended":                false,
-		"supportsImages":             hasModality(capabilities.InputModalities, model.ModelModalityImage),
-		"supportsAudio":              hasModality(capabilities.InputModalities, model.ModelModalityAudio),
-		"supportsVideo":              hasModality(capabilities.InputModalities, model.ModelModalityVideo),
+		"supportsImages":             slices.Contains(capabilities.InputModalities, model.ModelModalityImage),
+		"supportsAudio":              slices.Contains(capabilities.InputModalities, model.ModelModalityAudio),
+		"supportsVideo":              slices.Contains(capabilities.InputModalities, model.ModelModalityVideo),
 		"supportsTools":              capabilities.Tools,
 		"supportsThinking":           capabilities.Reasoning.Supported != nil && *capabilities.Reasoning.Supported,
 		"roles":                      rolesToLower(capabilities.Roles),
@@ -618,15 +618,6 @@ func numericFromAny(v any) (int, bool) {
 		return int(n), true
 	}
 	return 0, false
-}
-
-func hasModality(modalities []model.ModelModality, target model.ModelModality) bool {
-	for _, m := range modalities {
-		if m == target {
-			return true
-		}
-	}
-	return false
 }
 
 func rolesToLower(roles []model.ModelRole) []string {
