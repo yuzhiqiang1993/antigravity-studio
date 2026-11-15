@@ -8,6 +8,7 @@ import { useThemeStore } from '../src/stores/useThemeStore.ts';
 import { L6_GLOBAL_ZH, L6_GLOBAL_EN } from '../src/i18n/l6_global.ts';
 import { useOverviewStore } from '../src/stores/useOverviewStore.ts';
 import { useHostCdpStore } from '../src/stores/useHostCdpStore.ts';
+import { useActivityViewStore } from '../src/stores/useActivityViewStore.ts';
 import {
   HostComposerCdpDialogContent,
   HostComposerCdpHeaderControlView,
@@ -32,11 +33,13 @@ const originalApi = { ...StudioApi };
 const originalService = { ...StudioService };
 const initialState = useOverviewStore.getState();
 const initialHostCdpState = useHostCdpStore.getState();
+const initialActivityViewState = useActivityViewStore.getState();
 afterEach(() => {
   Object.assign(StudioApi, originalApi);
   Object.assign(StudioService, originalService);
   useOverviewStore.setState(initialState, true);
   useHostCdpStore.setState(initialHostCdpState, true);
+  useActivityViewStore.setState(initialActivityViewState, true);
 });
 
 const deferred = () => {
@@ -209,52 +212,83 @@ test('missing host records show checking or unknown, never uninstalled or downlo
 });
 
 test('dispatch table uses captured identity, handles missing fields and masks accounts', () => {
-  const render = (logs, isPrivacy = false) => renderToStaticMarkup(React.createElement(TopologyTickerBar, {
-    recentLogs: logs, latestEvent: null, isPrivacy,
+  const activityViewSnapshot = useActivityViewStore.getInitialState();
+  const prevDensity = activityViewSnapshot.density;
+  activityViewSnapshot.density = 'detailed';
+  try {
+    const render = (logs, isPrivacy = false) => renderToStaticMarkup(React.createElement(TopologyTickerBar, {
+      recentLogs: logs, latestEvent: null, isPrivacy,
+    }));
+    const html = render([log('official')]);
+    assert.match(html, /Antigravity CLI/);
+    assert.match(html, /review@example\.test/);
+    assert.match(html, /粘性会话/);
+    assert.match(html, /未知模型/);
+    assert.doesNotMatch(html, /VS Code|重置优先|gemini-3\.8-flash-high/);
+    assert.doesNotMatch(render([log('private')], true), /review@example\.test/);
+
+    const missing = render([log('missing', { client_source: null, routed_account_email: null, routing_strategy: null })]);
+    assert.match(missing, /来源未知/);
+    assert.match(missing, /策略未记录/);
+    assert.doesNotMatch(missing, /VS Code|重置优先/);
+    const model = render([log('model', { model_id: 'response-model', model_identity_json: '{"requested_model_id":"selected-model"}' })]);
+    assert.match(model, /selected-model/);
+    assert.doesNotMatch(model, /response-model/);
+    const upstreamMapped = render([log('upstream', {
+      model_identity_json: '{"requested_model_id":"gemini-4-argon-medium","response_model_id":"gemini-4-argon-trial"}',
+    })]);
+    assert.match(upstreamMapped, /gemini-4-argon-medium/);
+    assert.match(upstreamMapped, /gemini-4-argon-trial/);
+    const failed = render([log('failed', { error_source: 'UPSTREAM_TRANSPORT' })]);
+    assert.match(failed, /studio-badge-error/);
+    assert.match(failed, /--studio-badge-error-dot/);
+    const byok = render([log('byok', { is_official_passthrough: false, provider_name: 'Local provider' })]);
+    assert.match(byok, /Local provider/);
+    assert.doesNotMatch(byok, /review@example\.test|粘性会话/);
+
+    const strategyHtml = render([
+      log('s1', { routing_strategy: 'RESET_FIRST' }),
+      log('s2', { routing_strategy: 'FAILOVER_RELAY' }),
+    ]);
+    assert.match(strategyHtml, /重置优先/);
+    assert.match(strategyHtml, /故障转移/);
+
+    const directPassthrough = render([log('direct', {
+      routed_account_email: null,
+      host_account_email: 'host@example.test',
+      routing_strategy: null,
+      extra_metadata_json: '{"decision_reason":"Relay disabled; keep host account"}',
+    })]);
+    assert.match(directPassthrough, /host@example\.test/);
+    assert.match(directPassthrough, /官方直连/);
+    assert.doesNotMatch(directPassthrough, /策略未记录|账号待确认|尚未记录账号/);
+  } finally {
+    activityViewSnapshot.density = prevDensity;
+  }
+});
+
+test('dispatch table defaults to compact mode, adds TTFT header, and reveals strategy filter tabs only with multiple strategies', () => {
+  const singleStrategyHtml = renderToStaticMarkup(React.createElement(TopologyTickerBar, {
+    recentLogs: [
+      log('single-1', { session_id: 'sess-a', first_token_ms: 1200 }),
+      log('single-2', { session_id: 'sess-a', first_token_ms: 2100 }),
+    ],
+    latestEvent: null,
   }));
-  const html = render([log('official')]);
-  assert.match(html, /Antigravity CLI/);
-  assert.match(html, /review@example\.test/);
-  assert.match(html, /粘性会话/);
-  assert.match(html, /未知模型/);
-  assert.doesNotMatch(html, /VS Code|重置优先|gemini-3\.8-flash-high/);
-  assert.doesNotMatch(render([log('private')], true), /review@example\.test/);
+  assert.match(singleStrategyHtml, /首字/);
+  assert.match(singleStrategyHtml, /1\.20s/);
+  // 单策略时不将其作为可切换 Tab 放进 filter segmented 中，仅以信息微标提示
+  assert.doesNotMatch(singleStrategyHtml, /role="tab"[^>]*>(?:<[^>]+>)*粘性会话/);
 
-  const missing = render([log('missing', { client_source: null, routed_account_email: null, routing_strategy: null })]);
-  assert.match(missing, /来源未知/);
-  assert.match(missing, /策略未记录/);
-  assert.doesNotMatch(missing, /VS Code|重置优先/);
-  const model = render([log('model', { model_id: 'response-model', model_identity_json: '{"requested_model_id":"selected-model"}' })]);
-  assert.match(model, /selected-model/);
-  assert.doesNotMatch(model, /response-model/);
-  const upstreamMapped = render([log('upstream', {
-    model_identity_json: '{"requested_model_id":"gemini-4-argon-medium","response_model_id":"gemini-4-argon-trial"}',
-  })]);
-  assert.match(upstreamMapped, /gemini-4-argon-medium/);
-  assert.match(upstreamMapped, /gemini-4-argon-trial/);
-  const failed = render([log('failed', { error_source: 'UPSTREAM_TRANSPORT' })]);
-  assert.match(failed, /studio-badge-error/);
-  assert.match(failed, /--studio-badge-error-dot/);
-  const byok = render([log('byok', { is_official_passthrough: false, provider_name: 'Local provider' })]);
-  assert.match(byok, /Local provider/);
-  assert.doesNotMatch(byok, /review@example\.test|粘性会话/);
-
-  const strategyHtml = render([
-    log('s1', { routing_strategy: 'RESET_FIRST' }),
-    log('s2', { routing_strategy: 'FAILOVER_RELAY' }),
-  ]);
-  assert.match(strategyHtml, /重置优先/);
-  assert.match(strategyHtml, /故障转移/);
-
-  const directPassthrough = render([log('direct', {
-    routed_account_email: null,
-    host_account_email: 'host@example.test',
-    routing_strategy: null,
-    extra_metadata_json: '{"decision_reason":"Relay disabled; keep host account"}',
-  })]);
-  assert.match(directPassthrough, /host@example\.test/);
-  assert.match(directPassthrough, /官方直连/);
-  assert.doesNotMatch(directPassthrough, /策略未记录|账号待确认|尚未记录账号/);
+  const multiStrategyHtml = renderToStaticMarkup(React.createElement(TopologyTickerBar, {
+    recentLogs: [
+      log('multi-1', { routing_strategy: 'STICKY_SESSION' }),
+      log('multi-2', { routing_strategy: 'FAILOVER_RELAY' }),
+    ],
+    latestEvent: null,
+  }));
+  assert.match(multiStrategyHtml, /粘性会话/);
+  assert.match(multiStrategyHtml, /故障转移/);
 });
 
 test('recent logs keep live completions across stale fetches and remain bounded', async () => {
@@ -553,7 +587,7 @@ test('dispatch table defaults to at most 20 items and keeps dedicated collapse c
   assert.match(html, /收起调度记录/);
 
   // 2. 验证默认最多展示 20 条记录（不会出现 21 等越界数字）
-  assert.match(html, /全部 \(20\)/);
+  assert.match(html, /全部<\/span><span[^>]*>20<\/span>/);
   const rowMatches = html.match(/dispatch-table-row/g) || [];
   assert.equal(rowMatches.length, 20);
   assert.match(html, /Tool-24/);
