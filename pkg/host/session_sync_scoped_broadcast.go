@@ -1,0 +1,396 @@
+package host
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
+)
+
+func scopedCLIFile(path, id, op, value string) (bool, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() {
+		return false, fmt.Errorf("invalid CLI history file: %s", path)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil {
+		return false, err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		return false, fmt.Errorf("CLI history changed while opening: %s", path)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".history.*.tmp")
+	if err != nil {
+		return false, err
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	writer := bufio.NewWriter(tmp)
+	scanner := bufio.NewScanner(file)
+	// Bound each JSON entry, not the total size of a potentially long history.
+	scanner.Buffer(make([]byte, 64*1024), scopedSessionMaxFile)
+	scanner.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+		if i := bytes.IndexByte(data, '\n'); i >= 0 {
+			return i + 1, data[:i+1], nil
+		}
+		if atEOF && len(data) > 0 {
+			return len(data), data, nil
+		}
+		return 0, nil, nil
+	})
+	changed := false
+	for scanner.Scan() {
+		line := scanner.Text()
+		output := line
+		if text := strings.TrimSpace(line); text != "" {
+			var entry json.RawMessage
+			if !session.DecodeCLIHistoryLine(text, &entry) {
+				return false, fmt.Errorf("invalid CLI history entry")
+			}
+			var object map[string]json.RawMessage
+			if err := json.Unmarshal(entry, &object); err == nil && object != nil {
+				var lineID, fallbackID string
+				if idValue, exists := object["conversationId"]; exists {
+					if err := json.Unmarshal(idValue, &lineID); err != nil {
+						return false, fmt.Errorf("invalid CLI history conversationId: %w", err)
+					}
+				}
+				if idValue, exists := object["sessionId"]; exists {
+					if err := json.Unmarshal(idValue, &fallbackID); err != nil {
+						return false, fmt.Errorf("invalid CLI history sessionId: %w", err)
+					}
+				}
+				if lineID == "" {
+					lineID = fallbackID
+				}
+				if lineID == id {
+					if op == "delete" {
+						output = ""
+					} else {
+						object["workspace"], _ = json.Marshal(sanitizeSessionWorkspacePath(value))
+						updated, err := json.Marshal(object)
+						if err != nil {
+							return false, err
+						}
+						output = string(updated)
+						if strings.HasPrefix(line, "\ufeff") {
+							output = "\ufeff" + output
+						}
+						if strings.HasSuffix(line, "\r\n") {
+							output += "\r\n"
+						} else if strings.HasSuffix(line, "\n") {
+							output += "\n"
+						}
+					}
+					changed = changed || output != line
+				}
+			}
+		}
+		if _, err := writer.WriteString(output); err != nil {
+			return false, err
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return false, fmt.Errorf("read CLI history entry: %w", err)
+	}
+	if !changed {
+		return false, nil
+	}
+	if err := writer.Flush(); err != nil {
+		return false, err
+	}
+	if err := tmp.Sync(); err != nil {
+		return false, err
+	}
+	if err := tmp.Close(); err != nil {
+		return false, err
+	}
+	opened, err = file.Stat()
+	if err != nil {
+		return false, err
+	}
+	if err := file.Close(); err != nil {
+		return false, err
+	}
+	current, err := os.Lstat(path)
+	if err != nil {
+		return false, err
+	}
+	if !current.Mode().IsRegular() || !os.SameFile(info, current) || info.Size() != opened.Size() || !info.ModTime().Equal(opened.ModTime()) || info.Size() != current.Size() || !info.ModTime().Equal(current.ModTime()) {
+		return false, fmt.Errorf("CLI history changed during update: %s", path)
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func validateScopedBroadcastHost(id string, target model.HostType, action string) (model.HostType, error) {
+	if !session.IsValidSessionID(id) {
+		return "", fmt.Errorf("invalid session ID")
+	}
+	if target == model.HostTypeVSCode {
+		target = model.HostTypeExtension
+	}
+	switch target {
+	case model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension, model.HostTypeCLI:
+		return target, nil
+	default:
+		return "", fmt.Errorf("unsupported %s notification host %q", action, target)
+	}
+}
+
+// BroadcastConversationAnnotationsForHost sends a title refresh only to the confirmed host.
+func (c *ConnectRPCHandler) BroadcastConversationAnnotationsForHost(ctx context.Context, id, title string, target model.HostType) (int, error) {
+	var err error
+	target, err = validateScopedBroadcastHost(id, target, "title")
+	if err != nil {
+		return 0, err
+	}
+	candidates, err := c.discoverLanguageServers(ctx, target)
+	if err != nil {
+		return 0, err
+	}
+	selected := candidates[:0]
+	for _, candidate := range candidates {
+		if candidate.HostType == target {
+			selected = append(selected, candidate)
+		}
+	}
+	return c.broadcastSessionRPC(ctx, selected, "UpdateConversationAnnotations", map[string]any{
+		"cascade_id": id, "annotations": map[string]string{"title": title}, "merge_annotations": true,
+	})
+}
+
+// BroadcastDeleteCascadeForHost sends the existing delete RPC only to confirmed
+// language servers of the selected host. Individual failures are reported even
+// when another endpoint or the annotation fallback succeeds.
+func (c *ConnectRPCHandler) BroadcastDeleteCascadeForHost(ctx context.Context, id string, target model.HostType) (int, error) {
+	var err error
+	target, err = validateScopedBroadcastHost(id, target, "delete")
+	if err != nil {
+		return 0, err
+	}
+	candidates, err := c.discoverLanguageServers(ctx, target)
+	if err != nil {
+		return 0, err
+	}
+	now := time.Now()
+	c.pruneEndpointCache(now)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var delivered int
+	var failures []error
+	for _, candidate := range candidates {
+		if candidate.HostType != target {
+			continue
+		}
+		wg.Add(1)
+		go func(cand LSCandidate) {
+			defer wg.Done()
+			endpoint, err := c.verifiedCachedEndpoint(ctx, cand, now)
+			if err == nil && endpoint == nil {
+				endpoint, err = c.ResolveActiveEndpoint(ctx, cand)
+				if err == nil {
+					c.mu.Lock()
+					c.endpointCache[cand.PID] = *endpoint
+					c.mu.Unlock()
+				}
+			}
+			if err == nil {
+				err = c.sendConnectRPC(ctx, endpoint.Protocol, endpoint.Port, endpoint.CSRFToken, "DeleteCascadeTrajectory", map[string]any{"cascade_id": id})
+				if err != nil {
+					fallbackErr := c.sendConnectRPC(ctx, endpoint.Protocol, endpoint.Port, endpoint.CSRFToken, "UpdateConversationAnnotations", map[string]any{
+						"cascade_id": id, "annotations": map[string]string{"title": ""}, "merge_annotations": false,
+					})
+					if fallbackErr == nil {
+						err = fmt.Errorf("DeleteCascadeTrajectory failed; annotation fallback sent: %w", err)
+					} else {
+						err = errors.Join(err, fmt.Errorf("annotation fallback failed: %w", fallbackErr))
+					}
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				failures = append(failures, fmt.Errorf("PID %d: %w", cand.PID, err))
+			} else {
+				delivered++
+			}
+		}(candidate)
+	}
+	wg.Wait()
+	return delivered, errors.Join(append(failures, ctx.Err())...)
+}
+
+// UpdateSessionDatabaseWorkspace 更新指定根目录下 conversations/<id>.db 中已有的 trajectory_metadata_blob。
+// 显式传入 projectID 时替换 project_id（空串表示清除）并清除 environment_id；省略时沿用原有行为。
+func UpdateSessionDatabaseWorkspace(rootDir, sessionID, workspacePath string, projectID ...string) (bool, error) {
+	scopedSessionIndexMu.Lock()
+	defer scopedSessionIndexMu.Unlock()
+	session.ConversationFilesMu.RLock()
+	defer session.ConversationFilesMu.RUnlock()
+
+	if !session.IsValidSessionID(sessionID) || !filepath.IsAbs(rootDir) || filepath.Clean(rootDir) != rootDir {
+		return false, fmt.Errorf("invalid session ID or root")
+	}
+	for _, dir := range []string{rootDir, filepath.Join(rootDir, "conversations")} {
+		if err := scopedCheckDir(dir); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return false, nil
+			}
+			return false, err
+		}
+	}
+	dbPath := filepath.Join(rootDir, "conversations", sessionID+".db")
+	if err := scopedCheckDBFile(dbPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+
+	sanitizedDir := existingDirectory(sanitizeSessionWorkspacePath(workspacePath))
+	uri := toWorkspaceFileURI(workspacePath)
+
+	db, err := openScopedRWDatabase(dbPath)
+	if err != nil {
+		return false, err
+	}
+	defer db.Close()
+
+	tx, err := db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	var tableExists bool
+	if err := tx.QueryRow("SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'trajectory_metadata_blob'").Scan(&tableExists); err != nil {
+		return false, err
+	}
+	if !tableExists {
+		return false, nil
+	}
+
+	var existingBlob []byte
+	var size sql.NullInt64
+	row := tx.QueryRow("SELECT length(data), CASE WHEN length(data) <= ? THEN data END FROM trajectory_metadata_blob WHERE id = 'main' LIMIT 1", scopedSessionMaxFile)
+	if err := row.Scan(&size, &existingBlob); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, fmt.Errorf("query trajectory_metadata_blob: %w", err)
+	}
+	if !size.Valid || size.Int64 == 0 || size.Int64 > scopedSessionMaxFile {
+		return false, fmt.Errorf("invalid trajectory_metadata_blob size")
+	}
+	fields, err := readSessionProtoFields(existingBlob)
+	if err != nil {
+		return false, fmt.Errorf("parse trajectory_metadata_blob: %w", err)
+	}
+	updated, err := scopedWorkspaceFields(fields, uri, sanitizedDir, true, projectID...)
+	if err != nil {
+		return false, fmt.Errorf("rewrite trajectory_metadata_blob: %w", err)
+	}
+	changed := !bytes.Equal(existingBlob, updated)
+	if _, err := tx.Exec("UPDATE trajectory_metadata_blob SET data = ? WHERE id = 'main'", updated); err != nil {
+		return false, fmt.Errorf("update trajectory_metadata_blob: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	_ = db.Close()
+	now := time.Now()
+	_ = os.Chtimes(dbPath, now, now)
+	return changed, nil
+}
+
+// ReadScopedAppSessionSummary 从 agyhub_summaries_proto.pb 中读取指定会话的 CascadeTrajectorySummary 二进制记录。
+func ReadScopedAppSessionSummary(rootDir, sessionID string) []byte {
+	scopedSessionIndexMu.Lock()
+	defer scopedSessionIndexMu.Unlock()
+
+	if !session.IsValidSessionID(sessionID) || !filepath.IsAbs(rootDir) {
+		return nil
+	}
+	raw, err := scopedReadFile(filepath.Join(rootDir, "agyhub_summaries_proto.pb"))
+	if err != nil || len(raw) == 0 {
+		return nil
+	}
+	top, err := readSessionProtoFields(raw)
+	if err != nil {
+		return nil
+	}
+	for _, field := range top {
+		if field.number != 1 || field.wireType != 2 {
+			continue
+		}
+		entry, err := readSessionProtoFields(field.bytes)
+		if err != nil {
+			continue
+		}
+		key := findSessionField(entry, 1, 2)
+		val := findSessionField(entry, 2, 2)
+		if key != nil && val != nil && string(key.bytes) == sessionID && len(val.bytes) > 0 {
+			return append([]byte(nil), val.bytes...)
+		}
+	}
+	return nil
+}
+
+// SyncHostStateDBTitle 只更新已存在的宿主会话索引，不创建其他宿主的标题副本。
+func SyncHostStateDBTitle(path, id, title string) (bool, error) {
+	scopedSessionIndexMu.Lock()
+	defer scopedSessionIndexMu.Unlock()
+	if !session.IsValidSessionID(id) || !filepath.IsAbs(path) {
+		return false, fmt.Errorf("invalid session ID or state database path")
+	}
+	return scopedStateDB(path, id, "title", title)
+}
+
+// SyncHostStateDBWorkspace 更新指定 state.vscdb 路径下的会话工作区记录。
+// 显式传入 projectID 时替换 project_id（空串表示清除）并清除 environment_id。
+func SyncHostStateDBWorkspace(path, id, workspace string, projectID ...string) (bool, error) {
+	scopedSessionIndexMu.Lock()
+	defer scopedSessionIndexMu.Unlock()
+	return scopedStateDB(path, id, "workspace", workspace, projectID...)
+}
+
+// RewriteSessionRawSummary 改写 conversation_summaries.db 中 raw_summary 二进制 protobuf blob 的工作区字段。
+// 显式传入 projectID 时同样更新嵌套 metadata 的 project_id 并清除 environment_id。
+func RewriteSessionRawSummary(rawSummary []byte, workspacePath string, projectID ...string) ([]byte, error) {
+	if len(rawSummary) == 0 {
+		return nil, nil
+	}
+	fields, err := readSessionProtoFields(rawSummary)
+	if err != nil {
+		return nil, err
+	}
+	sanitizedDir := existingDirectory(sanitizeSessionWorkspacePath(workspacePath))
+	uri := toWorkspaceFileURI(workspacePath)
+	return scopedWorkspaceFields(fields, uri, sanitizedDir, false, projectID...)
+}
