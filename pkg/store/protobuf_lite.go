@@ -1,6 +1,9 @@
 package store
 
-import "fmt"
+import (
+	"encoding/binary"
+	"fmt"
+)
 
 // ProtobufWireType 定义 Protobuf 线路类型。
 const (
@@ -24,21 +27,14 @@ func (f ProtoField) AsString() string {
 
 // DecodeVarint 从 data[pos:end] 中解码一个无符号 varint。
 func DecodeVarint(data []byte, pos, end int) (uint64, int, bool) {
-	var res uint64
-	var shift uint
-	for pos < end {
-		b := data[pos]
-		pos++
-		res |= uint64(b&0x7f) << shift
-		if (b & 0x80) == 0 {
-			return res, pos, true
-		}
-		shift += 7
-		if shift >= 64 {
-			return 0, pos, false
-		}
+	if pos < 0 || pos >= end || end > len(data) {
+		return 0, pos, false
 	}
-	return 0, pos, false
+	v, n := binary.Uvarint(data[pos:end])
+	if n <= 0 {
+		return 0, pos, false
+	}
+	return v, pos + n, true
 }
 
 // ReadProtoFields 严格解析一段二进制 Protobuf 数据，提取所有顶层字段。

@@ -41,10 +41,7 @@ func (s *accountQuotaStore) Load(ctx context.Context) (*model.QuotaSnapshotStore
 	defer s.accountStore.mu.RUnlock()
 	result := &model.QuotaSnapshotStoreFile{
 		Version:   s.accountStore.quotaVersion,
-		Snapshots: make(map[string]model.AccountQuotaSnapshot, len(s.accountStore.quotas)),
-	}
-	for k, v := range s.accountStore.quotas {
-		result.Snapshots[k] = v
+		Snapshots: cloneNonNilMap(s.accountStore.quotas),
 	}
 	return result, nil
 }
@@ -228,11 +225,7 @@ func (s *quotaStoreImpl) GetAllSnapshots(ctx context.Context) (map[string]model.
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	result := make(map[string]model.AccountQuotaSnapshot, len(s.data.Snapshots))
-	for k, v := range s.data.Snapshots {
-		result[k] = v
-	}
-	return result, nil
+	return cloneNonNilMap(s.data.Snapshots), nil
 }
 
 func (s *quotaStoreImpl) UpsertSnapshot(ctx context.Context, snapshot model.AccountQuotaSnapshot) error {

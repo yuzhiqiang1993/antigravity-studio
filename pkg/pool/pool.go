@@ -111,7 +111,7 @@ func NewAccountPool(accountStore *store.AccountStore, opts ...Option) *AccountPo
 	}
 
 	// Host parent lookup is performed by the pool before selectorMu, not inside a selector commit.
-	registeredSticky := p.stickySelector()
+	registeredSticky := p.GetStickySelector()
 	if registeredSWRR, ok := p.selectors.Get(model.StrategyRoundRobin).(*SWRRAccountSelector); ok {
 		registeredSWRR.SetStickySelector(registeredSticky)
 	}
@@ -213,14 +213,10 @@ func accountIDs(accounts []model.AccountInfo) []string {
 	return ids
 }
 
-func (p *AccountPool) stickySelector() *StickySessionAccountSelector {
-	selector, _ := p.selectors.Get(model.StrategyStickySession).(*StickySessionAccountSelector)
-	return selector
-}
-
 // GetStickySelector 获取粘性会话选择器组件
 func (p *AccountPool) GetStickySelector() *StickySessionAccountSelector {
-	return p.stickySelector()
+	selector, _ := p.selectors.Get(model.StrategyStickySession).(*StickySessionAccountSelector)
+	return selector
 }
 
 // MarkCooldown 遇到 429 限流或网络异常时，将账号置入冷却队列（支持模型族隔离）
@@ -623,7 +619,7 @@ func (p *AccountPool) prepareSelectionPipeline(
 		decision, err := disabledHostDecision(resolveDisabledHost(allAccounts, *dCtx))
 		return selectionPipelineResult{decision: decision, err: err}
 	}
-	activeStrategy := p.activeStrategyForFallback(relayCfg)
+	activeStrategy := effectivePoolStrategy(relayCfg, p.GetStrategy())
 	dispatchActive := isModelDispatchEnabled(relayCfg)
 	p.syncBindingStrategyForDispatch(activeStrategy, dispatchActive)
 
@@ -898,7 +894,7 @@ func (p *AccountPool) selectLastGaspFallbackSubset(
 		return res.Snapshot, HasFiveHourQuotaRemaining(res.Snapshot, quotaFamily, false)
 	}
 
-	activeStrategy := p.activeStrategyForFallback(cfg)
+	activeStrategy := effectivePoolStrategy(cfg, p.GetStrategy())
 
 	if host != nil {
 		if _, ok := usableSnapshot(*host, false); ok {
@@ -991,10 +987,6 @@ func prioritizeHostCandidate(candidates []model.AccountInfo, hostID string) []mo
 		return out
 	}
 	return candidates
-}
-
-func (p *AccountPool) activeStrategyForFallback(cfg model.AccountPoolRelayConfig) model.AccountSelectionStrategy {
-	return effectivePoolStrategy(cfg, p.GetStrategy())
 }
 
 // filterCandidatesWithKnownQuota 在已有配额数据时，剔除尚未拿到快照的账号。
@@ -1405,7 +1397,7 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 	}
 	quotaFamily := ResolveQuotaFamily(routingID)
 	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
-	effectiveStrategy := p.activeStrategyForFallback(cfg)
+	effectiveStrategy := effectivePoolStrategy(cfg, p.GetStrategy())
 	dispatchActive := isModelDispatchEnabled(cfg)
 	allowRelaxed := strategyAllowsRelaxed(effectiveStrategy)
 
@@ -1543,7 +1535,7 @@ func (p *AccountPool) TransientRateLimitWait(dCtx model.AccountDecisionContext) 
 	minPercent := effectiveCandidateMinPercent(relayCfg.CandidateMinPercent)
 	p.cooldownTracker.CleanRecovered(quotas, minPercent)
 
-	effectiveStrategy := p.activeStrategyForFallback(relayCfg)
+	effectiveStrategy := effectivePoolStrategy(relayCfg, p.GetStrategy())
 	dispatchActive := isModelDispatchEnabled(relayCfg)
 	allowRelaxed := strategyAllowsRelaxed(effectiveStrategy)
 	excludeActiveHosts := effectiveStrategy != model.StrategyResetFirst

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -327,8 +328,7 @@ func (s *StudioService) collectLocalRunningTopologySessions(
 func (s *StudioService) getLocalSessionCandidates(now time.Time) []localSessionCandidate {
 	s.localStepMu.Lock()
 	if !s.localStepCache.updatedAt.IsZero() && now.Sub(s.localStepCache.updatedAt) < localCandidateCacheTTL {
-		out := make([]localSessionCandidate, len(s.localStepCache.candidates))
-		copy(out, s.localStepCache.candidates)
+		out := slices.Clone(s.localStepCache.candidates)
 		s.localStepMu.Unlock()
 		return out
 	}

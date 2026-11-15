@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -424,9 +425,8 @@ func calculateIntPercentile(values []int64, percentile float64) int64 {
 	if len(values) == 0 {
 		return 0
 	}
-	sorted := make([]int64, len(values))
-	copy(sorted, values)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+	sorted := slices.Clone(values)
+	slices.Sort(sorted)
 	idx := min(max(int(math.Ceil(percentile/100.0*float64(len(sorted))))-1, 0), len(sorted)-1)
 	return sorted[idx]
 }
@@ -435,9 +435,8 @@ func calculateFloatPercentile(values []float64, percentile float64) *float64 {
 	if len(values) == 0 {
 		return nil
 	}
-	sorted := make([]float64, len(values))
-	copy(sorted, values)
-	sort.Float64s(sorted)
+	sorted := slices.Clone(values)
+	slices.Sort(sorted)
 	idx := min(max(int(math.Ceil(percentile/100.0*float64(len(sorted))))-1, 0), len(sorted)-1)
 	res := sorted[idx]
 	return &res

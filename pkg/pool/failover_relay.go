@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 
@@ -153,12 +154,7 @@ func (s *servingMapStore) GetActiveRelayAssignments() []model.RelayServingAssign
 // 退化为「无法证明存在」，返回 false，从而维持旧的清除映射行为——宁可抖动，
 // 也不保留指向已删除账号的僵尸映射。
 func poolMember(accountID string, dCtx model.AccountDecisionContext) bool {
-	for _, id := range dCtx.PoolAccountIDs {
-		if id == accountID {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(dCtx.PoolAccountIDs, accountID)
 }
 
 // selectTemporaryBackupLocked 在 serving 映射保持不变的前提下，为本次请求挑选一个

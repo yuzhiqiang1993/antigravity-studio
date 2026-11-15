@@ -246,12 +246,12 @@ func (r *OfficialIdentityRegistry) snapshotLocked() OfficialIdentityCacheFile {
 		CloudCodeHostVersion:  r.cloudCodeHostVersion,
 		CloudCodeHostCL:       r.cloudCodeHostCL,
 		CloudCodeHostBuilds:   buildsCopy,
-		Placeholders:          cloneStringMap(r.placeholders),
-		CanonicalDisplayNames: cloneStringMap(r.canonicalDisplayNames),
-		ModelFamilies:         cloneStringMap(r.modelFamilies),
-		ModelContextWindows:   cloneInt64Map(r.modelContextWindows),
+		Placeholders:          cloneNonNilMap(r.placeholders),
+		CanonicalDisplayNames: cloneNonNilMap(r.canonicalDisplayNames),
+		ModelFamilies:         cloneNonNilMap(r.modelFamilies),
+		ModelContextWindows:   cloneNonNilMap(r.modelContextWindows),
 		ArgonVariants:         argon,
-		Aliases:               cloneStringMap(r.aliases),
+		Aliases:               cloneNonNilMap(r.aliases),
 	}
 }
 
@@ -338,26 +338,11 @@ func (r *OfficialIdentityRegistry) CloudCodeHostBuilds() map[string]CloudCodeHos
 	return maps.Clone(r.cloudCodeHostBuilds)
 }
 
-func cloneStringMap(src map[string]string) map[string]string {
+func cloneNonNilMap[K comparable, V any](src map[K]V) map[K]V {
 	if len(src) == 0 {
-		return map[string]string{}
+		return map[K]V{}
 	}
-	dst := make(map[string]string, len(src))
-	for k, v := range src {
-		dst[k] = v
-	}
-	return dst
-}
-
-func cloneInt64Map(src map[string]int64) map[string]int64 {
-	if len(src) == 0 {
-		return map[string]int64{}
-	}
-	dst := make(map[string]int64, len(src))
-	for k, v := range src {
-		dst[k] = v
-	}
-	return dst
+	return maps.Clone(src)
 }
 
 func (r *OfficialIdentityRegistry) commitLocked(changed bool) bool {

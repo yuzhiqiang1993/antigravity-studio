@@ -672,8 +672,8 @@ func stripRequestFiller(text string) string {
 		{"排查一下", "排查"},
 	}
 	for _, np := range normalizePrefixes {
-		if strings.HasPrefix(trimmed, np.prefix) {
-			return np.keep + strings.TrimSpace(strings.TrimPrefix(trimmed, np.prefix))
+		if rest, ok := strings.CutPrefix(trimmed, np.prefix); ok {
+			return np.keep + strings.TrimSpace(rest)
 		}
 	}
 
@@ -684,8 +684,8 @@ func stripRequestFiller(text string) string {
 		"希望能够", "希望能", "希望", "能够", "看看",
 	}
 	for _, prefix := range purePrefixes {
-		if strings.HasPrefix(trimmed, prefix) {
-			trimmed = strings.TrimSpace(strings.TrimPrefix(trimmed, prefix))
+		if rest, ok := strings.CutPrefix(trimmed, prefix); ok {
+			trimmed = strings.TrimSpace(rest)
 			break
 		}
 	}
@@ -701,8 +701,8 @@ var commonActionPrefixes = []string{
 func extractCoreTopic(text string) string {
 	cleaned := strings.TrimSpace(text)
 	for _, p := range commonActionPrefixes {
-		if strings.HasPrefix(cleaned, p) {
-			topic := strings.TrimSpace(strings.TrimPrefix(cleaned, p))
+		if rest, ok := strings.CutPrefix(cleaned, p); ok {
+			topic := strings.TrimSpace(rest)
 			if utf8.RuneCountInString(topic) >= 2 {
 				return topic
 			}

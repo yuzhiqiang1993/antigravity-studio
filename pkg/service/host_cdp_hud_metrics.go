@@ -499,18 +499,11 @@ func (s *StudioService) applyInFlightHUDMetrics(
 	}
 }
 
-func hudIntPtrVal(p *int) int64 {
+func hudIntPtrVal[T ~int | ~int64](p *T) int64 {
 	if p == nil {
 		return 0
 	}
 	return int64(*p)
-}
-
-func hudInt64PtrVal(p *int64) int64 {
-	if p == nil {
-		return 0
-	}
-	return *p
 }
 
 func hudAbsDiff(a, b int64) int64 {
@@ -528,7 +521,7 @@ func isHUDL2aSameLatestTurn(l1, l2a *model.ComposerHUDMetrics) bool {
 	}
 	p1, p2 := l1.Performance, l2a.Performance
 	out1, out2 := hudIntPtrVal(p1.OutputTokens), hudIntPtrVal(p2.OutputTokens)
-	ttft1, ttft2 := hudInt64PtrVal(p1.FirstTokenMs), hudInt64PtrVal(p2.FirstTokenMs)
+	ttft1, ttft2 := hudIntPtrVal(p1.FirstTokenMs), hudIntPtrVal(p2.FirstTokenMs)
 	in1, in2 := hudIntPtrVal(p1.InputTokens), hudIntPtrVal(p2.InputTokens)
 	var ctx1, ctx2 int64
 	if l1.Context != nil {

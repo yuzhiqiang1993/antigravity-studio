@@ -243,8 +243,8 @@ func (o *DefaultStreamObserver) processEvent(now time.Time) {
 			raw = nil
 		}
 		line = bytes.TrimSpace(line)
-		if bytes.HasPrefix(line, []byte("data:")) {
-			data := bytes.TrimSpace(bytes.TrimPrefix(line, []byte("data:")))
+		if data, ok := bytes.CutPrefix(line, []byte("data:")); ok {
+			data = bytes.TrimSpace(data)
 			if len(data) > 0 {
 				if payload == nil {
 					payload = data

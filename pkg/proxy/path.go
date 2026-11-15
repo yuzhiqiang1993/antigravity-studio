@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -431,12 +432,7 @@ func hasClientWord(value, word string) bool {
 	fields := strings.FieldsFunc(value, func(r rune) bool {
 		return !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9')
 	})
-	for _, field := range fields {
-		if field == word {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(fields, word)
 }
 
 // IsGenerationPath 判定是否为模型生成请求路径（大小写不敏感，对齐 Kotlin isGenerationPath）。

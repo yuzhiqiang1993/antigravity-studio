@@ -260,25 +260,36 @@ func (s *AccountStore) SetActiveAccountID(id string) error {
 func (s *AccountStore) GetCustomTags() []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	tags := make([]string, len(s.customTags))
-	copy(tags, s.customTags)
-	return tags
+	if len(s.customTags) == 0 {
+		return []string{}
+	}
+	return slices.Clone(s.customTags)
 }
 
-// SetCustomTags 更新用户自定义标签
-func (s *AccountStore) SetCustomTags(tags []string) error {
-	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, _ []string) ([]model.AccountInfo, string, []string, bool, error) {
-		newTags := make([]string, 0, len(tags))
-		seen := make(map[string]bool, len(tags))
-		for _, tag := range tags {
+func dedupTrimmedTags(groups ...[]string) []string {
+	total := 0
+	for _, group := range groups {
+		total += len(group)
+	}
+	result := make([]string, 0, total)
+	seen := make(map[string]bool, total)
+	for _, group := range groups {
+		for _, tag := range group {
 			tag = strings.TrimSpace(tag)
 			if tag == "" || seen[tag] {
 				continue
 			}
 			seen[tag] = true
-			newTags = append(newTags, tag)
+			result = append(result, tag)
 		}
-		return accounts, activeID, newTags, true, nil
+	}
+	return result
+}
+
+// SetCustomTags 更新用户自定义标签
+func (s *AccountStore) SetCustomTags(tags []string) error {
+	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, _ []string) ([]model.AccountInfo, string, []string, bool, error) {
+		return accounts, activeID, dedupTrimmedTags(tags), true, nil
 	})
 }
 
@@ -296,16 +307,7 @@ func (s *AccountStore) UpdateAccountTags(id string, tags []string, note string) 
 			return nil, "", nil, false, fmt.Errorf("account not found: %s", id)
 		}
 
-		cleanedTags := make([]string, 0, len(tags))
-		seen := make(map[string]bool, len(tags))
-		for _, tag := range tags {
-			tag = strings.TrimSpace(tag)
-			if tag == "" || seen[tag] {
-				continue
-			}
-			seen[tag] = true
-			cleanedTags = append(cleanedTags, tag)
-		}
+		cleanedTags := dedupTrimmedTags(tags)
 		accounts[index].Tags = cleanedTags
 		trimmedNote := strings.TrimSpace(note)
 		if trimmedNote == "" {
@@ -314,17 +316,7 @@ func (s *AccountStore) UpdateAccountTags(id string, tags []string, note string) 
 			accounts[index].CustomNote = &trimmedNote
 		}
 
-		mergedTags := make([]string, 0, len(customTags)+len(cleanedTags))
-		globalSeen := make(map[string]bool, len(customTags)+len(cleanedTags))
-		for _, tag := range append(append([]string{}, customTags...), cleanedTags...) {
-			tag = strings.TrimSpace(tag)
-			if tag == "" || globalSeen[tag] {
-				continue
-			}
-			globalSeen[tag] = true
-			mergedTags = append(mergedTags, tag)
-		}
-		return accounts, activeID, mergedTags, true, nil
+		return accounts, activeID, dedupTrimmedTags(customTags, cleanedTags), true, nil
 	})
 }
 
@@ -332,11 +324,7 @@ func (s *AccountStore) UpdateAccountTags(id string, tags []string, note string) 
 func (s *AccountStore) GetQuotas() map[string]model.AccountQuotaSnapshot {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	result := make(map[string]model.AccountQuotaSnapshot, len(s.quotas))
-	for k, v := range s.quotas {
-		result[k] = v
-	}
-	return result
+	return cloneNonNilMap(s.quotas)
 }
 
 // GetQuotaSnapshot 获取单个配额快照的浅值副本；嵌套切片与指针与 GetQuotas 一致，仅供只读。

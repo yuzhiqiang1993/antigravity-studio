@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -144,8 +145,7 @@ func stripTurnsProgressive(turns []json.RawMessage, kind string, isCompressionTa
 	}
 
 	for _, limit := range cutoffs {
-		out := make([]json.RawMessage, n)
-		copy(out, turns)
+		out := slices.Clone(turns)
 		totalStripped := 0
 		for i := 0; i < limit; i++ {
 			if len(out[i]) < minInlineMediaStripBytes || !mayContainInlineMedia(out[i]) {
@@ -167,8 +167,7 @@ func stripTurnsProgressive(turns []json.RawMessage, kind string, isCompressionTa
 	if len(turns[lastIdx]) >= minInlineMediaStripBytes && mayContainInlineMedia(turns[lastIdx]) {
 		keepLastOne := !isCompressionTask
 		if rewritten, count := stripSingleTurn(turns[lastIdx], kind, keepLastOne); count > 0 {
-			out := make([]json.RawMessage, n)
-			copy(out, turns)
+			out := slices.Clone(turns)
 			out[lastIdx] = rewritten
 			return out, count
 		}
@@ -192,47 +191,38 @@ func stripSingleTurn(turnRaw json.RawMessage, kind string, keepLastMediaInTurn b
 	}
 
 	if kind == "contents" {
-		partsRaw, ok := turn["parts"]
-		if !ok || len(partsRaw) < minInlineMediaStripBytes {
-			return nil, 0
-		}
-		var parts []json.RawMessage
-		if err := json.Unmarshal(partsRaw, &parts); err != nil || len(parts) == 0 {
-			return nil, 0
-		}
-		updatedParts, stripped := stripGeminiParts(parts, keepLastMediaInTurn)
-		if stripped == 0 {
-			return nil, 0
-		}
-		encodedParts, err := json.Marshal(updatedParts)
-		if err != nil {
-			return nil, 0
-		}
-		turn["parts"] = encodedParts
-		encodedTurn, err := json.Marshal(turn)
-		if err != nil {
-			return nil, 0
-		}
-		return encodedTurn, stripped
+		return stripTurnArrayField(turn, "parts", func(parts []json.RawMessage) ([]json.RawMessage, int) {
+			return stripGeminiParts(parts, keepLastMediaInTurn)
+		})
 	}
 
-	contentRaw, ok := turn["content"]
-	if !ok || len(contentRaw) < minInlineMediaStripBytes {
+	return stripTurnArrayField(turn, "content", func(blocks []json.RawMessage) ([]json.RawMessage, int) {
+		return stripMessageContentBlocks(blocks, kind == "input", keepLastMediaInTurn)
+	})
+}
+
+func stripTurnArrayField(
+	turn map[string]json.RawMessage,
+	field string,
+	stripFn func([]json.RawMessage) ([]json.RawMessage, int),
+) (json.RawMessage, int) {
+	raw, ok := turn[field]
+	if !ok || len(raw) < minInlineMediaStripBytes {
 		return nil, 0
 	}
-	var blocks []json.RawMessage
-	if err := json.Unmarshal(contentRaw, &blocks); err != nil || len(blocks) == 0 {
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil || len(items) == 0 {
 		return nil, 0
 	}
-	updatedBlocks, stripped := stripMessageContentBlocks(blocks, kind == "input", keepLastMediaInTurn)
+	updated, stripped := stripFn(items)
 	if stripped == 0 {
 		return nil, 0
 	}
-	encodedBlocks, err := json.Marshal(updatedBlocks)
+	encodedField, err := json.Marshal(updated)
 	if err != nil {
 		return nil, 0
 	}
-	turn["content"] = encodedBlocks
+	turn[field] = encodedField
 	encodedTurn, err := json.Marshal(turn)
 	if err != nil {
 		return nil, 0
@@ -264,8 +254,7 @@ func stripGeminiParts(parts []json.RawMessage, keepLast bool) ([]json.RawMessage
 		}
 		candidates = candidates[:len(candidates)-1]
 	}
-	out := make([]json.RawMessage, len(parts))
-	copy(out, parts)
+	out := slices.Clone(parts)
 	total := 0
 	for _, c := range candidates {
 		out[c.index] = c.rewritten
@@ -435,8 +424,7 @@ func stripMessageContentBlocks(blocks []json.RawMessage, isResponsesInput bool, 
 		}
 		candidates = candidates[:len(candidates)-1]
 	}
-	out := make([]json.RawMessage, len(blocks))
-	copy(out, blocks)
+	out := slices.Clone(blocks)
 	for _, c := range candidates {
 		out[c.index] = c.rewritten
 	}

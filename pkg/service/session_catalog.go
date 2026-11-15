@@ -209,12 +209,8 @@ func (s *StudioService) collectSessionCandidates() []sessionCandidate {
 }
 
 func (s *StudioService) collectSessionCandidatesWithReferences(references sessionReferences) []sessionCandidate {
-	candidates, _ := s.collectSessionCandidatesWithStatus(references)
+	candidates, _ := s.collectSessionCandidatesWithSummaries(references, nil)
 	return candidates
-}
-
-func (s *StudioService) collectSessionCandidatesWithStatus(references sessionReferences) ([]sessionCandidate, bool) {
-	return s.collectSessionCandidatesWithSummaries(references, nil)
 }
 
 func (s *StudioService) collectSessionCandidatesWithSummaries(references sessionReferences, summaries map[string]map[string]appSessionRow) ([]sessionCandidate, bool) {
