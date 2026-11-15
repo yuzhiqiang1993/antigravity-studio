@@ -364,6 +364,15 @@ export const StudioApi = {
     }
   },
 
+  getAccountPoolCooldownScopes: async (): Promise<Record<string, string[]>> => {
+    try {
+      return (await StudioService.getAccountPoolCooldownScopes()) || {};
+    } catch (err) {
+      console.warn('[IPC] getAccountPoolCooldownScopes fallback:', err);
+      return {};
+    }
+  },
+
   getActiveRelayAssignments: async (): Promise<RelayServingAssignment[]> => {
     try {
       return (await StudioService.getActiveRelayAssignments()) || [];

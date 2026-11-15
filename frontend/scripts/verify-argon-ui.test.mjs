@@ -28,8 +28,8 @@ import { resolveTierGroup } from '../src/screens/Accounts/tierResolver.ts';
 function compile(file, names, context) {
   const source = ts.createSourceFile(file, readFileSync(new URL(`../src/screens/Accounts/${file}`, import.meta.url), 'utf8'),
     ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const code = source.statements.filter((node) => !ts.isImportDeclaration(node) && !ts.isExportDeclaration(node))
-    .map((node) => node.getText(source)).join('\n').replace(/^export /gm, '');
+  const code = source.statements.filter((node) => !ts.isImportDeclaration(node) && !ts.isExportDeclaration(node) && !ts.isExportAssignment(node))
+    .map((node) => node.getText(source)).join('\n').replace(/^export\s+(?:default\s+)?/gm, '');
   const js = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React } }).outputText;
   return new Function(...Object.keys(context), `${js}\nreturn {${names.join(',')}};`)(...Object.values(context));
 }
@@ -741,7 +741,8 @@ function dialogHarness() {
   const leaves = Object.fromEntries(['StudioDialogScaffold', 'StudioButton', 'StudioSwitch', 'StudioTooltip', 'StudioSelect'].map((key) => [key, key]));
   const { AccountPoolRelayConfigDialog: Dialog } = compile('dialogs/AccountPoolRelayConfigDialog.tsx', ['AccountPoolRelayConfigDialog'], {
     ...base, ...leaves, React: mockReact, useState, useRef: (value) => useState(() => ({ current: value }))[0], useMemo: (fn) => fn(), useEffect: () => {},
-    StudioApi: { getOfficialCatalog: async () => ({ models: [] }) },
+    StudioApi: { getOfficialCatalog: async () => ({ models: [] }), getAccountPoolCooldownScopes: async () => ({}) },
+    StudioEvents: { onAccountPoolServingChanged: () => () => {}, onActivityLogAppended: () => () => {} },
     ModelDispatchConfigSection: () => null,
   });
   const account = (id, extra = {}) => ({ id, profile: { email: `${id}@example.test` }, has_usable_credential: true, ...extra });
@@ -1556,4 +1557,161 @@ test('shared Model Dispatch and Pro Benefits entries live in AccountsTopBar menu
       notice: dict.accountsClaimProBenefitsCopied,
     }]);
   }
+});
+
+test('ModelDispatchConfigSection filters unavailable and 429 accounts, limits bulk select to available, keeps removable unavailable chips, and shows empty state', () => {
+  dictionary = zhCN;
+  const compileSection = (reactHooks) => compile('dialogs/ModelDispatchConfigSection.tsx', ['ModelDispatchConfigSection'], {
+    ...base,
+    ChevronDown: icons.ChevronDown,
+    ChevronUp: icons.ChevronUp,
+    RotateCcw: icons.RotateCcw,
+    X: icons.X,
+    ...reactHooks,
+  }).ModelDispatchConfigSection;
+
+  const SectionMarkup = compileSection({
+    React,
+    useState: React.useState,
+    useMemo: React.useMemo,
+    useEffect: React.useEffect,
+  });
+
+  const modelOptions = [
+    { seriesKey: 'gemini-4-argon', displayName: 'Gemini 4 Argon', runtimeModelId: 'gemini-4-argon-high', family: 'gemini', aliases: ['gemini-4-argon-high'] },
+  ];
+  const makeAccount = (id, extra = {}) => ({
+    id,
+    profile: { email: `${id}@example.test` },
+    status: 'VALID',
+    has_usable_credential: true,
+    tags: [],
+    ...extra,
+  });
+  const okQuota = {
+    paidTierId: 'g1-pro-tier',
+    models: [{ id: 'gemini-4-argon-high', displayName: 'Gemini 4 Argon', family: 'gemini', remainingFraction: 0.85, percentage: 85, isExhausted: false }],
+    groups: [
+      { id: 'gemini-argon', family: 'gemini', buckets: [bucket('gemini-4-argon-high', 'weekly', 85)] },
+      { family: 'gemini', buckets: [bucket('gemini-5h', '5h', 90), bucket('gemini-weekly', 'weekly', 80)] },
+    ],
+  };
+  const unavailableAccounts = [
+    makeAccount('excluded'),
+    makeAccount('expired', { status: 'EXPIRED', has_usable_credential: false }),
+    makeAccount('forbidden'),
+    makeAccount('error', { status: 'ERROR' }),
+    makeAccount('ratelimited'),
+    makeAccount('unsupported'),
+    makeAccount('exhausted'),
+  ];
+  const accounts = [makeAccount('ok-account'), ...unavailableAccounts];
+  const quotas = {
+    'ok-account': okQuota,
+    excluded: okQuota,
+    expired: okQuota,
+    forbidden: { ...okQuota, isForbidden: true },
+    error: { ...okQuota, isError: true },
+    ratelimited: okQuota,
+    unsupported: {
+      paidTierId: 'free-tier',
+      models: [{ id: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash', family: 'gemini', remainingFraction: 0.9, percentage: 90, agentSortOrder: 0 }],
+      groups: [{ family: 'gemini', buckets: [bucket('gemini-5h', '5h', 90), bucket('gemini-weekly', 'weekly', 80)] }],
+    },
+    exhausted: {
+      paidTierId: 'g1-pro-tier',
+      models: [{ id: 'gemini-4-argon-high', displayName: 'Gemini 4 Argon', family: 'gemini', remainingFraction: 0, percentage: 0, isExhausted: true }],
+      groups: [{ id: 'gemini-argon', family: 'gemini', buckets: [bucket('gemini-4-argon-high', 'weekly', 0)] }],
+    },
+  };
+  const excludedIDs = new Set(['excluded']);
+  const cooldownScopesByAccount = { ratelimited: ['gemini-argon'] };
+
+  const cleanHtml = renderToStaticMarkup(React.createElement(SectionMarkup, {
+    accounts,
+    quotas,
+    excludedIDs,
+    cooldownScopesByAccount,
+    modelOptions,
+    preferredAccounts: {},
+    isPrivacyMode: false,
+    isDark: false,
+    onChangePreferredAccounts: () => {},
+  }));
+  assert.ok(cleanHtml.includes('ok-account@example.test'), 'available account renders in candidate grid');
+  for (const id of ['excluded', 'expired', 'forbidden', 'error', 'ratelimited', 'unsupported', 'exhausted']) {
+    assert.ok(!cleanHtml.includes(`${id}@example.test`), `${id} unavailable account is omitted from candidate grid`);
+  }
+
+  const withStaleSelectedHtml = renderToStaticMarkup(React.createElement(SectionMarkup, {
+    accounts,
+    quotas,
+    excludedIDs,
+    cooldownScopesByAccount,
+    modelOptions,
+    preferredAccounts: { 'gemini-4-argon': ['ok-account', 'ratelimited'] },
+    isPrivacyMode: false,
+    isDark: false,
+    onChangePreferredAccounts: () => {},
+  }));
+  assert.ok(withStaleSelectedHtml.includes(zhCN.relayDialogPriorityUnavailableSelectedHint));
+  assert.ok(withStaleSelectedHtml.includes(zhCN.relayDialogPriorityReasonRateLimited));
+  assert.ok(withStaleSelectedHtml.includes('ratelimited@example.test'));
+  for (const id of ['excluded', 'expired', 'forbidden', 'error', 'unsupported', 'exhausted']) {
+    assert.ok(!withStaleSelectedHtml.includes(`${id}@example.test`), `${id} stays hidden even when another unavailable account is pre-selected`);
+  }
+
+  const emptyHtml = renderToStaticMarkup(React.createElement(SectionMarkup, {
+    accounts: unavailableAccounts,
+    quotas,
+    excludedIDs,
+    cooldownScopesByAccount,
+    modelOptions,
+    preferredAccounts: {},
+    isPrivacyMode: false,
+    isDark: false,
+    onChangePreferredAccounts: () => {},
+  }));
+  assert.ok(emptyHtml.includes(zhCN.relayDialogPriorityNoAvailableAccounts));
+
+  // Interactive check: "全选支持账号" only picks available accounts; clicking remove on stale unavailable chip removes it.
+  const slots = [];
+  let cursor = 0;
+  const useState = (initial) => {
+    const index = cursor++;
+    if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial;
+    return [slots[index], (next) => { slots[index] = typeof next === 'function' ? next(slots[index]) : next; }];
+  };
+  const SectionTree = compileSection({
+    React: { ...React, useState, useMemo: (fn) => fn(), useEffect: () => {} },
+    useState,
+    useMemo: (fn) => fn(),
+    useEffect: () => {},
+  });
+  let latestPreferred = {};
+  const renderTree = (preferredAccounts) => {
+    cursor = 0;
+    return SectionTree({
+      accounts,
+      quotas,
+      excludedIDs,
+      cooldownScopesByAccount,
+      modelOptions,
+      preferredAccounts,
+      isPrivacyMode: false,
+      isDark: false,
+      onChangePreferredAccounts: (next) => { latestPreferred = next; },
+    });
+  };
+  const tree1 = renderTree({});
+  const selectAllBtn = findAll(tree1, (node) => node.type === 'button' && React.Children.toArray(node.props?.children).includes(zhCN.relayDialogPrioritySelectAllSupported))[0];
+  assert.ok(selectAllBtn, 'Select all supported button rendered');
+  selectAllBtn.props.onClick();
+  assert.deepEqual(latestPreferred, { 'gemini-4-argon': ['ok-account'] });
+
+  const tree2 = renderTree({ 'gemini-4-argon': ['ok-account', 'ratelimited'] });
+  const removeBtn = findAll(tree2, (node) => node.type === 'button' && node.props?.['aria-label'] === 'Remove ratelimited@example.test')[0];
+  assert.ok(removeBtn, 'Remove button for unavailable pre-selected chip exists');
+  removeBtn.props.onClick();
+  assert.deepEqual(latestPreferred, { 'gemini-4-argon': ['ok-account'] });
 });

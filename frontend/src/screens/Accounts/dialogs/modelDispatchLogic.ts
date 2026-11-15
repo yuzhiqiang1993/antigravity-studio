@@ -1,13 +1,21 @@
 import type {
+  AccountInfo,
   AccountQuotaSnapshot,
+  ModelQuotaInfo,
 } from '../../../types';
 import type { OfficialCatalogModel } from '../../../mygo';
 import {
   MODEL_DISPATCH_BASE_STRATEGIES,
   type ModelDispatchBaseStrategy,
 } from '../../../utils/accountPoolStrategy.ts';
-import type {
-  AccountPoolRelayConfig,
+import { isQuotaTrulyExhausted } from '../../../utils/quotaFormat.ts';
+import { argonQuotaDisplay, isArgonQuota } from '../argonQuota.ts';
+import { familyQuotaBuckets, lowestQuota } from '../quotaBuckets.ts';
+import {
+  isClaudeEligibleAccount,
+  isSnapshotCredentialExpired,
+  normalizedDisplayGroups,
+  type AccountPoolRelayConfig,
 } from '../types.ts';
 import {
   CONTEXT_WINDOW_SUFFIX_RE,
@@ -578,6 +586,37 @@ export function aggregateDispatchModelSeries(
     });
 }
 
+function collectSeriesMatchSets(seriesKey: string, aliases: string[] = []): {
+  targetKeys: Set<string>;
+  targetNorms: Set<string>;
+} {
+  const target = modelSeriesKey(seriesKey);
+  const targetKeys = new Set<string>(target ? [target] : []);
+  const normSeries = normalizeModelId(seriesKey).toLowerCase();
+  const targetNorms = new Set<string>(normSeries ? [normSeries] : []);
+  for (const alias of aliases) {
+    const k = modelSeriesKey(alias);
+    if (k) targetKeys.add(k);
+    const n = normalizeModelId(alias).toLowerCase();
+    if (n) targetNorms.add(n);
+  }
+  return { targetKeys, targetNorms };
+}
+
+function matchesSeriesModel(
+  m: Pick<ModelQuotaInfo, 'id' | 'runtimeModelId'>,
+  targetKeys: Set<string>,
+  targetNorms: Set<string>,
+): boolean {
+  const idNorm = normalizeModelId(m.id).toLowerCase();
+  const rtNorm = m.runtimeModelId ? normalizeModelId(m.runtimeModelId).toLowerCase() : '';
+  const idMatch = targetKeys.has(modelSeriesKey(m.id)) || targetNorms.has(idNorm);
+  const rtMatch = m.runtimeModelId
+    ? targetKeys.has(modelSeriesKey(m.runtimeModelId)) || (rtNorm !== '' && targetNorms.has(rtNorm))
+    : false;
+  return idMatch || rtMatch;
+}
+
 export function accountSupportsSeriesSnapshot(
   snapshot: AccountQuotaSnapshot | undefined,
   seriesKey: string,
@@ -586,15 +625,7 @@ export function accountSupportsSeriesSnapshot(
   const target = modelSeriesKey(seriesKey);
   if (!target || !snapshot?.models?.length) return 'unknown';
 
-  const targetKeys = new Set<string>([target]);
-  const targetNorms = new Set<string>([normalizeModelId(seriesKey).toLowerCase()]);
-  for (const alias of aliases) {
-    const k = modelSeriesKey(alias);
-    if (k) targetKeys.add(k);
-    const n = normalizeModelId(alias).toLowerCase();
-    if (n) targetNorms.add(n);
-  }
-
+  const { targetKeys, targetNorms } = collectSeriesMatchSets(seriesKey, aliases);
   const snapHasAgentSorts = snapshot.models.some((m) => m.agentSortOrder != null);
   let sawEnabled = false;
   let sawDisabled = false;
@@ -605,13 +636,7 @@ export function accountSupportsSeriesSnapshot(
     if (snapHasAgentSorts && m.agentSortOrder == null) {
       continue;
     }
-    const idNorm = normalizeModelId(m.id).toLowerCase();
-    const rtNorm = m.runtimeModelId ? normalizeModelId(m.runtimeModelId).toLowerCase() : '';
-    const idMatch = targetKeys.has(modelSeriesKey(m.id)) || targetNorms.has(idNorm);
-    const rtMatch = m.runtimeModelId
-      ? targetKeys.has(modelSeriesKey(m.runtimeModelId)) || (rtNorm !== '' && targetNorms.has(rtNorm))
-      : false;
-    if (!idMatch && !rtMatch) continue;
+    if (!matchesSeriesModel(m, targetKeys, targetNorms)) continue;
     if (m.disabled) {
       sawDisabled = true;
     } else {
@@ -621,4 +646,217 @@ export function accountSupportsSeriesSnapshot(
   if (sawDisabled && !sawEnabled) return 'disabled';
   if (sawEnabled) return 'supported';
   return 'unknown';
+}
+
+export type DispatchAccountUnavailableReason =
+  | 'excluded'
+  | 'invalid_credential'
+  | 'forbidden'
+  | 'error'
+  | 'rate_limited'
+  | 'model_unsupported'
+  | 'quota_exhausted';
+
+export interface ResolveDispatchAccountAvailabilityOptions {
+  excludedIDs?: Set<string>;
+  cooldownScopesByAccount?: Record<string, string[]>;
+}
+
+function isArgonSeriesOption(
+  modelOpt: Pick<DispatchModelSeriesOption, 'seriesKey' | 'aliases'>,
+): boolean {
+  if (/\bargon\b/i.test(modelOpt.seriesKey)) return true;
+  return modelOpt.aliases.some((alias) => /\bargon\b/i.test(alias));
+}
+
+function resolveDispatchSchedulingGroup(
+  modelOpt: Pick<DispatchModelSeriesOption, 'seriesKey' | 'family' | 'aliases'>,
+): 'gemini' | 'claude' | 'gemini-argon' {
+  if (isArgonSeriesOption(modelOpt)) return 'gemini-argon';
+  const hay = `${modelOpt.seriesKey} ${modelOpt.aliases.join(' ')}`.toLowerCase();
+  if (
+    modelOpt.family === 'claude' ||
+    hay.includes('claude') ||
+    hay.includes('anthropic') ||
+    hay.includes('gpt') ||
+    hay.includes('openai') ||
+    hay.includes('3p') ||
+    hay.includes('sonnet') ||
+    hay.includes('opus') ||
+    hay.includes('haiku')
+  ) {
+    return 'claude';
+  }
+  return 'gemini';
+}
+
+function isCooldownScopeBlocked(
+  scopes: string[],
+  group: 'gemini' | 'claude' | 'gemini-argon',
+  targetKeys: Set<string>,
+  targetNorms: Set<string>,
+  snapshot: AccountQuotaSnapshot | undefined,
+): boolean {
+  const scopeSet = new Set(scopes.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean));
+  if (scopeSet.has('*')) return true;
+
+  if (group === 'claude') {
+    if (scopeSet.has('claude') || scopeSet.has('quota/claude')) return true;
+  } else if (group === 'gemini-argon') {
+    if (scopeSet.has('gemini-argon') || scopeSet.has('quota/gemini-argon')) return true;
+    if (argonQuotaDisplay(snapshot)?.state !== 'independent' && scopeSet.has('quota/gemini')) {
+      return true;
+    }
+  } else if (scopeSet.has('gemini') || scopeSet.has('quota/gemini')) {
+    return true;
+  }
+
+  for (const scope of scopeSet) {
+    if (!scope.startsWith('model/')) continue;
+    const rawModelId = scope.slice('model/'.length);
+    const norm = normalizeModelId(rawModelId).toLowerCase();
+    const key = modelSeriesKey(rawModelId);
+    if ((norm && targetNorms.has(norm)) || (key && targetKeys.has(key))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasExhaustedFamilySummary(
+  snapshot: AccountQuotaSnapshot,
+  family: 'gemini' | 'claude',
+): boolean {
+  const groups = normalizedDisplayGroups(snapshot);
+  const weekly = lowestQuota(familyQuotaBuckets(groups, family, 'weekly'));
+  if (weekly && isQuotaTrulyExhausted(weekly)) return true;
+
+  const fiveHours = familyQuotaBuckets(groups, family, '5h');
+  if (fiveHours.length === 0) return false;
+  if ((snapshot.groups || []).length > 0) {
+    return fiveHours.some((bucket) => isQuotaTrulyExhausted(bucket));
+  }
+  return fiveHours.every((bucket) => isQuotaTrulyExhausted(bucket));
+}
+
+function hasExhaustedSeriesQuota(
+  snapshot: AccountQuotaSnapshot | undefined,
+  group: 'gemini' | 'claude' | 'gemini-argon',
+  targetKeys: Set<string>,
+  targetNorms: Set<string>,
+): boolean {
+  if (!snapshot) return false;
+
+  const snapHasAgentSorts = (snapshot.models || []).some((m) => m.agentSortOrder != null);
+  const matchingActiveModels = (snapshot.models || []).filter((m) => {
+    if (m.disabled || m.isInternal || m.isDeprecated || m.isRecommended === false) return false;
+    if (snapHasAgentSorts && m.agentSortOrder == null) return false;
+    return matchesSeriesModel(m, targetKeys, targetNorms);
+  });
+  const matchingWindowed = matchingActiveModels.filter(
+    (m) => m.window === '5h' || m.window === 'weekly' || m.window === 'daily',
+  );
+  if (matchingWindowed.length > 0 && matchingWindowed.every((m) => isQuotaTrulyExhausted(m))) {
+    return true;
+  }
+
+  if (group === 'gemini-argon') {
+    const argon = argonQuotaDisplay(snapshot);
+    if (argon?.state === 'independent') {
+      if (argon.weekly && isQuotaTrulyExhausted(argon.weekly)) return true;
+      const argonFiveHour = (snapshot.groups || [])
+        .flatMap((g) => (g.id?.toLowerCase() === 'gemini-argon' ? g.buckets || [] : (g.buckets || []).filter(isArgonQuota)))
+        .filter((b) => !b.disabled && b.window === '5h');
+      return argonFiveHour.some((b) => isQuotaTrulyExhausted(b));
+    }
+    if (argon?.state === 'shared' || (!snapshot.models?.length && (snapshot.groups?.length ?? 0) > 0)) {
+      return hasExhaustedFamilySummary(snapshot, 'gemini');
+    }
+    return false;
+  }
+
+  return hasExhaustedFamilySummary(snapshot, group);
+}
+
+/**
+ * 判定账号在「模型优先账号」配置中针对指定逻辑模型是否当前不可用，并返回结构化不可用原因；
+ * 返回 null 表示当前可用（可展示并勾选）。
+ */
+export function resolveDispatchAccountUnavailableReason(
+  account: AccountInfo,
+  snapshot: AccountQuotaSnapshot | undefined,
+  modelOpt: Pick<DispatchModelSeriesOption, 'seriesKey' | 'family' | 'aliases'>,
+  options?: ResolveDispatchAccountAvailabilityOptions,
+): DispatchAccountUnavailableReason | null {
+  if (options?.excludedIDs?.has(account.id)) {
+    return 'excluded';
+  }
+
+  const status = String(account.status || '').trim().toUpperCase();
+  if (status === 'EXPIRED' || account.has_usable_credential !== true || isSnapshotCredentialExpired(snapshot)) {
+    return 'invalid_credential';
+  }
+  if (snapshot?.isForbidden) {
+    return 'forbidden';
+  }
+  if (status === 'ERROR' || snapshot?.isError) {
+    return 'error';
+  }
+
+  const group = resolveDispatchSchedulingGroup(modelOpt);
+  const geminiStatus = String(account.gemini_status || '').trim().toUpperCase();
+  const claudeStatus = String(account.claude_status || '').trim().toUpperCase();
+
+  if (group === 'claude') {
+    if (claudeStatus === 'RATE_LIMITED') return 'rate_limited';
+    if (claudeStatus === 'ERROR') return 'error';
+    if (claudeStatus === 'RESTRICTED' || !isClaudeEligibleAccount(account, snapshot)) {
+      return 'model_unsupported';
+    }
+  } else {
+    const argonState = group === 'gemini-argon' ? argonQuotaDisplay(snapshot)?.state : null;
+    const isSharedArgon = group === 'gemini-argon' && argonState === 'shared';
+    if ((group !== 'gemini-argon' || isSharedArgon) && geminiStatus === 'RATE_LIMITED') {
+      return 'rate_limited';
+    }
+    if (geminiStatus === 'ERROR') {
+      return 'error';
+    }
+    if (group !== 'gemini-argon' && geminiStatus === 'RESTRICTED') {
+      return 'model_unsupported';
+    }
+  }
+
+  const support = accountSupportsSeriesSnapshot(snapshot, modelOpt.seriesKey, modelOpt.aliases);
+  if (support === 'disabled') {
+    return 'model_unsupported';
+  }
+  if (group === 'gemini-argon' && argonQuotaDisplay(snapshot)?.state === 'disabled') {
+    return 'model_unsupported';
+  }
+  const snapHasAgentSorts = Boolean(snapshot?.models?.some((m) => m.agentSortOrder != null));
+  if (snapHasAgentSorts && support !== 'supported') {
+    return 'model_unsupported';
+  }
+
+  const { targetKeys, targetNorms } = collectSeriesMatchSets(modelOpt.seriesKey, modelOpt.aliases);
+  const scopes = options?.cooldownScopesByAccount?.[account.id];
+  if (scopes && scopes.length > 0 && isCooldownScopeBlocked(scopes, group, targetKeys, targetNorms, snapshot)) {
+    return 'rate_limited';
+  }
+
+  if (hasExhaustedSeriesQuota(snapshot, group, targetKeys, targetNorms)) {
+    return 'quota_exhausted';
+  }
+
+  return null;
+}
+
+export function isDispatchAccountAvailable(
+  account: AccountInfo,
+  snapshot: AccountQuotaSnapshot | undefined,
+  modelOpt: Pick<DispatchModelSeriesOption, 'seriesKey' | 'family' | 'aliases'>,
+  options?: ResolveDispatchAccountAvailabilityOptions,
+): boolean {
+  return resolveDispatchAccountUnavailableReason(account, snapshot, modelOpt, options) === null;
 }

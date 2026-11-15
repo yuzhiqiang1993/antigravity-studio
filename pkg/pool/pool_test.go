@@ -480,3 +480,74 @@ func (s *testRegisteredSelector) GetAllServingAccountIDs() []string {
 func (s *testRegisteredSelector) GetActiveRelayAssignments() []model.RelayServingAssignment {
 	return []model.RelayServingAssignment{{HostAccountID: "host", ServingAccountID: "serving", Family: "gemini"}}
 }
+
+func TestAccountPool_GetCooldownScopesByAccount(t *testing.T) {
+	accA := testAccount("acc-a", true)
+	accB := testAccount("acc-b", false)
+	accC := testAccount("acc-c", false)
+
+	as, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := as.SaveAccounts([]model.AccountInfo{accA, accB, accC}); err != nil {
+		t.Fatal(err)
+	}
+	claudeFamily := "claude"
+	claudeWeeklyReset := time.Now().Add(24 * time.Hour).Unix()
+	baseSnap := func(id string) model.AccountQuotaSnapshot {
+		snap := testQuota(id, 24*time.Hour, 0.8, 0.8)
+		snap.Groups = append(snap.Groups, model.QuotaGroup{
+			Family: claudeFamily,
+			Buckets: []model.ModelQuotaInfo{{
+				ID:                    id + "-claude-weekly",
+				Family:                &claudeFamily,
+				Window:                model.QuotaWindowWeekly,
+				RemainingFraction:     0.8,
+				ResetTimeEpochSeconds: &claudeWeeklyReset,
+			}},
+		})
+		snap.FetchedAt = 100
+		return snap
+	}
+	for _, acc := range []model.AccountInfo{accA, accB, accC} {
+		if err := as.SaveQuotaSnapshot(acc.ID, baseSnap(acc.ID)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	p := pool.NewAccountPool(as)
+	// 1. 瞬时 429 冷却与 429 配额版本锁分别进入对应作用域
+	p.MarkCooldown(accA.ID, time.Minute, "gemini")
+	p.GetCooldownTracker().Record429(accB.ID, "quota/claude", 0, 100)
+	// 2. 连续 3 次 429 触发 accC 断路器熔断（即使 MarkCooldown 为 0）
+	for i := 0; i < pool.FailuresToTrip; i++ {
+		p.GetCircuitBreaker().RecordFailure(accC.ID, "gemini-argon", 429)
+	}
+
+	got := p.GetCooldownScopesByAccount()
+	if len(got[accA.ID]) != 1 || got[accA.ID][0] != "gemini" {
+		t.Fatalf("accA scopes = %v, want [gemini]", got[accA.ID])
+	}
+	if len(got[accB.ID]) != 1 || got[accB.ID][0] != "quota/claude" {
+		t.Fatalf("accB scopes = %v, want [quota/claude]", got[accB.ID])
+	}
+	if len(got[accC.ID]) != 1 || got[accC.ID][0] != "gemini-argon" {
+		t.Fatalf("accC scopes = %v, want [gemini-argon]", got[accC.ID])
+	}
+
+	// 3. 当 accB 拿到更新的健康快照后，GetCooldownScopesByAccount 自动释放已恢复的配额锁
+	recovered := baseSnap(accB.ID)
+	recovered.FetchedAt = 200
+	if err := as.SaveQuotaSnapshot(accB.ID, recovered); err != nil {
+		t.Fatal(err)
+	}
+	p.ClearCooldown(accA.ID)
+	after := p.GetCooldownScopesByAccount()
+	if len(after[accA.ID]) != 0 || len(after[accB.ID]) != 0 {
+		t.Fatalf("expected recovered accA/accB cleared, got %v", after)
+	}
+	if len(after[accC.ID]) != 1 || after[accC.ID][0] != "gemini-argon" {
+		t.Fatalf("expected accC circuit breaker remain active, got %v", after[accC.ID])
+	}
+}

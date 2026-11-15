@@ -1,6 +1,7 @@
 package pool
 
 import (
+	"sort"
 	"strings"
 	"time"
 
@@ -50,6 +51,45 @@ func (p *AccountPool) GetActiveRelayAssignments() []model.RelayServingAssignment
 		return state.GetActiveRelayAssignments()
 	}
 	return nil
+}
+
+// GetCooldownScopesByAccount 返回各账号当前有效的 429 冷却、配额版本锁或断路器熔断作用域集合。
+func (p *AccountPool) GetCooldownScopesByAccount() map[string][]string {
+	out := make(map[string][]string)
+	if p == nil {
+		return out
+	}
+	p.mu.RLock()
+	accStore := p.accountStore
+	cooldown := p.cooldownTracker
+	breaker := p.circuitBreaker
+	p.mu.RUnlock()
+
+	var accounts []model.AccountInfo
+	if accStore != nil {
+		accounts = accStore.GetAccounts()
+	}
+	quotas := p.getQuotas()
+	cfg := p.getRelayConfigForAccounts(accounts)
+	if cooldown != nil {
+		cooldown.CleanRecovered(quotas, effectiveCandidateMinPercent(cfg.CandidateMinPercent))
+	}
+
+	now := time.Now()
+	for _, src := range []map[string][]string{
+		cooldown.ActiveScopesByAccount(now),
+		breaker.BlockedFamiliesByAccount(now),
+	} {
+		for accountID, scopes := range src {
+			for _, scope := range scopes {
+				appendUniqueScope(out, accountID, scope)
+			}
+		}
+	}
+	for accountID := range out {
+		sort.Strings(out[accountID])
+	}
+	return out
 }
 
 // AnnotateSuspendedReasons 为代跑绑定补齐宿主让位原因（1:1 对齐 CMP 卡片挂起标签的分层口径）。

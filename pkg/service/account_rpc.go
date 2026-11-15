@@ -82,6 +82,14 @@ func (s *StudioService) GetAllServingAccountIDs() []string {
 	return s.accountPool.GetAllServingAccountIDs()
 }
 
+// GetAccountPoolCooldownScopes 返回各账号当前因 429 限流冷却、配额版本锁或断路器熔断而不可用的作用域映射。
+func (s *StudioService) GetAccountPoolCooldownScopes() map[string][]string {
+	if s.accountPool == nil {
+		return map[string][]string{}
+	}
+	return s.accountPool.GetCooldownScopesByAccount()
+}
+
 func (s *StudioService) emitAccountMutation(emitServing bool) {
 	s.enforceRelayAccountCountGuard()
 	if s.eventBus != nil && s.accountStore != nil {
