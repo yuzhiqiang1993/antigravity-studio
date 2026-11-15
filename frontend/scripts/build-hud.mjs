@@ -19,13 +19,13 @@ export const HUD_DIR = resolve(REPO_ROOT, 'pkg/host/hud');
 export const HUD_OUTPUT_PATH = resolve(REPO_ROOT, 'pkg/host/composer_hud.js');
 
 export const HUD_PART_FILES = [
-  '00-core.js',
-  '10-styles.css',
-  '20-ui.js',
-  '30-telemetry.js',
-  '40-lexical-editor.js',
-  '45-prompt-optimize.js',
-  '50-lifecycle.js',
+  'core.js',
+  'styles.css',
+  'ui.js',
+  'telemetry.js',
+  'lexical_editor.js',
+  'prompt_optimize.js',
+  'lifecycle.js',
 ];
 
 const FORBIDDEN_SINKS = ['innerHTML', 'outerHTML', 'document.write', 'new Function', 'eval('];
