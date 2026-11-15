@@ -39,7 +39,7 @@ const useTranslation = () => ({ t, s: dictionary });
 const pass = ({ children }) => React.createElement(React.Fragment, null, children);
 const require = createRequire(import.meta.url);
 const animations = Object.fromEntries(['repeat', 'refresh', 'moreVertical', 'bookmark', 'tag', 'key',
-  'zap', 'globe', 'trash2', 'code', 'settings', 'gift'].map((name) => [name, require(`react-useanimations/lib/${name}`).default]));
+  'zap', 'globe', 'trash2', 'code', 'settings'].map((name) => [name, require(`react-useanimations/lib/${name}`).default]));
 // Static animation leaf: retain the render-prop button and its activation handler.
 const StudioAnimatedIcon = ({ render, fallback, disabled, onActivate }) =>
   render(disabled ? {} : { onClick: onActivate }, fallback);
@@ -48,7 +48,7 @@ const usedIcons = Object.fromEntries(['Key', 'Zap', 'Network', 'Trash2', 'Tags',
   .map((name) => [name, icons[name]]));
 const base = { React, useState: React.useState, useMemo: React.useMemo, useRef: React.useRef, ...usedIcons,
   ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...accountRelayBadges, ...argonQuota, ...sorter, ...quotaBuckets, ...tierBadge, ...relayLogic, ...modelDispatchLogic, ...strategies, ...configSave,
-  useTranslation, ...animations, StudioAnimatedIcon, copyTextToClipboard: () => Promise.resolve(true),
+  useTranslation, ...animations, StudioAnimatedIcon,
 };
 const { AccountCardComponent: Card } = compile('AccountCard.tsx', ['AccountCardComponent'], {
   ...base, StudioTooltip: ({ text, children }) => React.createElement('span', { title: text }, children),
@@ -1414,57 +1414,143 @@ test('wake views omit channel tags like pixel, render unified Pro badge variants
   assert.equal(resultsHtml.includes('共用池'), false);
 });
 
-test('AccountCardMenu exposes Claim Pro Benefits item and copies the benefits link on click', () => {
-  const menuItems = [];
-  const copiedCalls = [];
-  let closedCount = 0;
-
+test('shared Model Dispatch and Pro Benefits entries live in AccountsTopBar menu instead of AccountCardMenu', () => {
   const { AccountCardMenu } = compile('AccountCard.tsx', ['AccountCardMenu'], {
     ...base,
-    copyTextToClipboard: async (text, notice) => {
-      copiedCalls.push({ text, notice });
-      return true;
-    },
     StudioTooltip: ({ children }) => React.createElement(React.Fragment, null, children),
     StudioMarqueeBorder: ({ children }) => React.createElement('div', null, children),
     StudioCircularGauge: () => null,
     useAnimatedQuotaPercentage: (v) => v,
     QuotaRefreshCountdown: () => null,
     StudioDropdownMenu: ({ open, children }) => (open ? React.createElement('div', { role: 'menu' }, children) : null),
-    StudioDropdownMenuItem: (props) => {
-      menuItems.push(props);
-      return React.createElement('button', { type: 'button', role: 'menuitem' }, props.text);
-    },
+    StudioDropdownMenuItem: (props) => React.createElement('button', { type: 'button', role: 'menuitem' }, props.text),
     StudioMenuDivider: () => null,
     RefreshIcon: icons.RefreshCw,
     MoreVertIcon: icons.Ellipsis,
   });
 
+  const topBarAnimations = Object.fromEntries(['clock', 'visibility', 'grid', 'list', 'userPlus']
+    .map((name) => [name, require(`react-useanimations/lib/${name}`).default]));
+  const topBarIcons = Object.fromEntries(['Copy', 'FolderOpen', 'Mail', 'LayoutGrid', 'Rows3', 'UserPlus']
+    .map((name) => [name, icons[name]]));
+
+  const menuItems = [];
+  const copiedCalls = [];
+  let dispatchOpened = 0;
+  let stateIndex = 0;
+  const setMoreMenuCalls = [];
+
+  const { AccountsTopBar } = compile('AccountsTopBar.tsx', ['AccountsTopBar'], {
+    ...base,
+    ...topBarAnimations,
+    ...topBarIcons,
+    useState: (initial) => {
+      const idx = stateIndex++;
+      // AccountsTopBar calls useState twice: [sortMenuOpen, moreMenuOpen]
+      if (idx % 2 === 1) return [true, (val) => setMoreMenuCalls.push(val)];
+      return [initial, () => {}];
+    },
+    copyTextToClipboard: async (text, notice) => {
+      copiedCalls.push({ text, notice });
+      return true;
+    },
+    RefreshIcon: icons.RefreshCw,
+    TimerIcon: icons.Timer,
+    EyeIcon: icons.Eye,
+    EyeOffIcon: icons.EyeOff,
+    MoreVertIcon: icons.Ellipsis,
+    SortIcon: icons.ArrowUpDown,
+    ChevronDownIcon: icons.ChevronDown,
+    ArrowDownwardIcon: icons.ArrowDown,
+    ArrowUpwardIcon: icons.ArrowUp,
+    StudioTooltip: ({ children }) => React.createElement(React.Fragment, null, children),
+    StudioIconButton: ({ onClick, tooltip }) => React.createElement('button', { type: 'button', onClick, 'aria-label': tooltip }),
+    StudioGlassSurface: ({ children, className, style }) => React.createElement('div', { className, style }, children),
+    StudioDropdownMenu: ({ open, children }) => (open ? React.createElement('div', { role: 'menu' }, children) : null),
+    StudioDropdownMenuItem: (props) => {
+      menuItems.push(props);
+      return React.createElement('button', { type: 'button', role: 'menuitem' }, props.text);
+    },
+    StudioMenuSectionLabel: ({ text }) => React.createElement('div', null, text),
+    StudioMenuDivider: () => null,
+    AccountTagSearchField: () => React.createElement('div'),
+    AccountsSortMenuContent: () => React.createElement('div'),
+  });
+
   for (const dict of [zhCN, enUS]) {
     dictionary = dict;
-    menuItems.length = 0;
-    copiedCalls.length = 0;
-    closedCount = 0;
 
-    const html = renderToStaticMarkup(React.createElement(AccountCardMenu, {
+    const cardMenuHtml = renderToStaticMarkup(React.createElement(AccountCardMenu, {
       open: true,
-      onClose: () => { closedCount += 1; },
+      onClose: () => {},
       actions: {
         onSetActive: () => {},
         onRefresh: () => {},
         onCopyToken: () => {},
         onDelete: () => {},
+        onConfigureModelDispatch: () => {},
       },
       state: { modelTab: 'GEMINI' },
       s: dict,
       t,
     }));
+    assert.equal(cardMenuHtml.includes(dict.accountsConfigureModelDispatch), false);
+    assert.equal(cardMenuHtml.includes(dict.accountsClaimProBenefitsMenu), false);
 
-    assert.ok(html.includes(dict.accountsClaimProBenefitsMenu));
-    const item = menuItems.find((entry) => entry.text === dict.accountsClaimProBenefitsMenu);
-    assert.ok(item, 'Pro benefits menu item exists');
-    item.onClick();
-    assert.equal(closedCount, 1);
+    menuItems.length = 0;
+    copiedCalls.length = 0;
+    setMoreMenuCalls.length = 0;
+    dispatchOpened = 0;
+    stateIndex = 0;
+
+    const topBarHtml = renderToStaticMarkup(React.createElement(AccountsTopBar, {
+      searchQuery: '',
+      onSearchQueryChange: () => {},
+      sortMode: 'DEFAULT',
+      onSortModeChange: () => {},
+      direction: 'DESC',
+      onDirectionChange: () => {},
+      modelTab: 'GEMINI',
+      onAddAccountClick: () => {},
+      isRefreshingQuotas: false,
+      onRefreshAllQuotas: () => {},
+      quotaAutoRefreshEnabled: false,
+      quotaActiveIntervalSeconds: 300,
+      quotaBackgroundIntervalSeconds: 900,
+      onOpenQuotaRefreshConfigDialog: () => {},
+      isPrivacyMode: false,
+      onTogglePrivacyMode: () => {},
+      isCompactMode: false,
+      onToggleCompactMode: () => {},
+      accounts: [],
+      allAvailableTags: [],
+      tagCounts: {},
+      selectedTag: null,
+      onSelectTag: () => {},
+      onManageTags: () => {},
+      onOpenModelDispatch: () => { dispatchOpened += 1; },
+      onOpenWakeDialog: () => {},
+      isWakeRunning: false,
+      wakeFinishedCount: 0,
+      wakeTotalCount: 0,
+      exportAccountCount: 0,
+      onCopyAllAccounts: () => {},
+      onExportAccountsToFile: () => {},
+      isDark: false,
+    }));
+
+    assert.ok(topBarHtml.includes(dict.accountsConfigureModelDispatch));
+    assert.ok(topBarHtml.includes(dict.accountsClaimProBenefitsMenu));
+
+    const dispatchItem = menuItems.find((entry) => entry.text === dict.accountsConfigureModelDispatch);
+    assert.ok(dispatchItem, 'Model Dispatch menu item exists in top bar');
+    dispatchItem.onClick();
+    assert.equal(dispatchOpened, 1);
+
+    const benefitsItem = menuItems.find((entry) => entry.text === dict.accountsClaimProBenefitsMenu);
+    assert.ok(benefitsItem, 'Pro benefits menu item exists in top bar');
+    benefitsItem.onClick();
+    assert.deepEqual(setMoreMenuCalls, [false, false]);
     assert.deepEqual(copiedCalls, [{
       text: 'https://me.developers.google.com/benefits',
       notice: dict.accountsClaimProBenefitsCopied,
