@@ -155,7 +155,6 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bun install --cwd frontend --frozen-lockfile
-          bun run --cwd frontend build
           GOBIN="$PWD/.mygo/tools/bin" go install mvdan.cc/garble@v0.18.0
       - name: Build Windows amd64
         run: bash scripts/release-build.sh windows/amd64

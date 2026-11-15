@@ -21,5 +21,58 @@ if [ "$production" != "1" ]; then
 fi
 
 shift
-# -literals 让字符串常量也以运行时还原的形式存在，提高直接读常量的成本。
-STUDIO_GARBLE_INNER=1 exec "${STUDIO_GARBLE_BIN:?STUDIO_GARBLE_BIN must point at garble}" -literals build "$@"
+# -tiny 剥离源码行号/路径并缩小体积；-literals 让字符串常量以运行时还原的形式存在；
+# -seed=random 保证每次发布的符号映射与字符串加密盐值随机化。
+if [ -n "${STUDIO_HUD_OVERLAY:-}" ] && [ -f "${STUDIO_HUD_OVERLAY}" ]; then
+	repo_root=${STUDIO_REPO_ROOT:-$PWD}
+	existing_overlay=""
+	count=$#
+	i=0
+	skip_next=0
+	while [ "$i" -lt "$count" ]; do
+		arg=$1
+		shift
+		i=$((i + 1))
+		if [ "$skip_next" = "1" ]; then
+			existing_overlay=$arg
+			skip_next=0
+			continue
+		fi
+		case "$arg" in
+		-overlay)
+			skip_next=1
+			continue
+			;;
+		-overlay=*)
+			existing_overlay=${arg#-overlay=}
+			continue
+			;;
+		esac
+		set -- "$@" "$arg"
+	done
+
+	if command -v bun >/dev/null 2>&1; then
+		js_bin="bun"
+	elif command -v node >/dev/null 2>&1; then
+		js_bin="node"
+	else
+		echo "garble-go requires bun or node to merge -overlay" >&2
+		exit 1
+	fi
+
+	# 路径中避免出现 -tiny/-literals 等子串，防止触发 garble CLI 参数预解析误判。
+	merged_overlay=${STUDIO_MERGED_OVERLAY:-$(dirname -- "$STUDIO_HUD_OVERLAY")/studio-overlay.json}
+	_OV_SRC="$existing_overlay" \
+	_OV_KEY="$repo_root/pkg/host/composer_hud.js" \
+	_OV_VAL="$STUDIO_HUD_OVERLAY" \
+	_OV_OUT="$merged_overlay" \
+	"$js_bin" -e '
+		const fs = require("node:fs");
+		const data = process.env._OV_SRC ? JSON.parse(fs.readFileSync(process.env._OV_SRC, "utf8")) : {};
+		data.Replace = { ...(data.Replace || {}), [process.env._OV_KEY]: process.env._OV_VAL };
+		fs.writeFileSync(process.env._OV_OUT, JSON.stringify(data));
+	'
+	set -- -overlay "$merged_overlay" "$@"
+fi
+
+STUDIO_GARBLE_INNER=1 exec "${STUDIO_GARBLE_BIN:?STUDIO_GARBLE_BIN must point at garble}" -tiny -literals -seed=random build "$@"
