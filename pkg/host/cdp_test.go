@@ -618,6 +618,34 @@ func TestCDPManagerBridgeErrorAndDisconnectCleanup(t *testing.T) {
 		return false
 	}, "expected error JSON reply via __studioOnBridgeReply")
 
+	// 验证 cancel_optimize 能立即取消正在执行中的 optimize_prompt 上下文
+	startedCh := make(chan struct{}, 1)
+	canceledCh := make(chan struct{}, 1)
+	mgr.SetBridgeHandler(func(callCtx context.Context, _ model.HostType, _ string, _ string) (string, error) {
+		select {
+		case startedCh <- struct{}{}:
+		default:
+		}
+		<-callCtx.Done()
+		select {
+		case canceledCh <- struct{}{}:
+		default:
+		}
+		return "", callCtx.Err()
+	})
+	mock.SendBindingCalled("app-main", "__studioBridge", `{"reqId":"opt-cancel-1","action":"optimize_prompt"}`)
+	select {
+	case <-startedCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected optimize_prompt handler to start")
+	}
+	mock.SendBindingCalled("app-main", "__studioBridge", `{"reqId":"cancel-1","action":"cancel_optimize","targetReqId":"opt-cancel-1"}`)
+	select {
+	case <-canceledCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected cancel_optimize to cancel in-flight optimize_prompt context")
+	}
+
 	// 模拟宿主进程强制退出断开连接，验证 session 自动退出且状态回归
 	mock.CloseConnections()
 	waitUntil(t, 2*time.Second, func() bool {

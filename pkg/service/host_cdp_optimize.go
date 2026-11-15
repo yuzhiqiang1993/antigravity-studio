@@ -174,7 +174,7 @@ func (s *StudioService) optimizePromptWithEndpoint(
 		preferredModel = strings.TrimSpace(composerCfg.OptimizeModel)
 	}
 
-	opCtx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	opCtx, cancel := context.WithTimeout(ctx, 29500*time.Millisecond)
 	defer cancel()
 
 	account, accounts, quotas, candidates := s.prepareOptimizeAccountAndCandidates(opCtx, appCfg, preferredModel)
@@ -266,9 +266,29 @@ func (s *StudioService) prepareOptimizeAccountAndCandidates(
 			addIdx(i)
 		}
 
-		// 最多为前 4 个可用非异常账号预热续签 Token，确保在主号额度耗尽/429 时具备无缝故障转移能力。
+		hasReadyAccessToken := false
+		for _, idx := range orderedIdx {
+			acc := accounts[idx]
+			if acc.Status == model.AccountStatusError || acc.Tokens.ExpiryTimestamp < 0 {
+				continue
+			}
+			if snap, ok := quotas[acc.ID]; ok && (snap.IsForbidden || snap.IsError) {
+				continue
+			}
+			access := strings.TrimSpace(acc.Tokens.AccessToken)
+			if access != "" && !strings.HasPrefix(access, "host:") && !store.IsOAuthTokenExpired(acc.Tokens) {
+				hasReadyAccessToken = true
+				break
+			}
+		}
+
+		// 若已有立即可用的有效账号，直接跳过过期备选账号的同步续期，避免拖慢 10 秒超时上限；
+		// 仅在全部候选均过期时，在 2.5s 短超时内最多尝试续期 2 个账号。
 		refreshedCount := 0
 		for _, idx := range orderedIdx {
+			if ctx.Err() != nil {
+				break
+			}
 			acc := accounts[idx]
 			if acc.Status == model.AccountStatusError || acc.Tokens.ExpiryTimestamp < 0 {
 				continue
@@ -286,15 +306,17 @@ func (s *StudioService) prepareOptimizeAccountAndCandidates(
 				continue
 			}
 			if (!hasAccess || store.IsOAuthTokenExpired(acc.Tokens)) && hasRefresh {
-				if refreshedCount >= 4 {
-					continue
-				}
-				expected := acc.Tokens
-				newToken, expiresAt, err := auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, expected.RefreshToken, &acc, s.clientRegistry)
-				if err != nil || strings.TrimSpace(newToken) == "" {
+				if hasReadyAccessToken || primary != nil || refreshedCount >= 2 {
 					continue
 				}
 				refreshedCount++
+				refreshCtx, cancelRefresh := context.WithTimeout(ctx, 2500*time.Millisecond)
+				expected := acc.Tokens
+				newToken, expiresAt, err := auth.GetDefaultOAuthManager().RefreshAccessTokenContext(refreshCtx, expected.RefreshToken, &acc, s.clientRegistry)
+				cancelRefresh()
+				if err != nil || strings.TrimSpace(newToken) == "" {
+					continue
+				}
 				refreshed := model.OAuthTokens{
 					AccessToken:     newToken,
 					ExpiryTimestamp: expiresAt,

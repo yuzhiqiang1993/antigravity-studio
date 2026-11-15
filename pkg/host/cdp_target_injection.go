@@ -365,9 +365,16 @@ func (s *cdpHostSession) handleBridgeCall(sessionID, payloadJSON string) {
 	}
 
 	var envelope struct {
-		ReqID string `json:"reqId"`
+		ReqID       string `json:"reqId"`
+		Action      string `json:"action"`
+		TargetReqID string `json:"targetReqId"`
 	}
 	_ = json.Unmarshal([]byte(payloadJSON), &envelope)
+
+	if strings.TrimSpace(envelope.Action) == "cancel_optimize" {
+		_ = s.cancelBridgeCall(strings.TrimSpace(envelope.TargetReqID))
+		return
+	}
 
 	s.spawnWorker(func() {
 		if target.ctx.Err() != nil {
@@ -381,9 +388,20 @@ func (s *cdpHostSession) handleBridgeCall(sessionID, payloadJSON string) {
 		if handler == nil {
 			resJSON = encodeBridgeErrorJSON(errors.New("Studio Bridge 处理器未就绪"))
 		} else {
-			callCtx, cancel := context.WithTimeout(target.ctx, 60*time.Second)
+			callTimeout := 60 * time.Second
+			if strings.TrimSpace(envelope.Action) == "optimize_prompt" {
+				callTimeout = 30 * time.Second
+			}
+			callCtx, cancel := context.WithTimeout(target.ctx, callTimeout)
+			s.registerBridgeCancel(envelope.ReqID, cancel)
 			res, err := handler(callCtx, s.hostType, target.targetID, payloadJSON)
+			// 必须在调用本地 cancel() 清理资源之前判定是否被用户主动取消，否则 cancel() 自身会把 callCtx.Err() 置为 Canceled
+			userCancelled := errors.Is(callCtx.Err(), context.Canceled) && target.ctx.Err() == nil
+			s.unregisterBridgeCancel(envelope.ReqID)
 			cancel()
+			if userCancelled {
+				return
+			}
 			if err != nil {
 				resJSON = encodeBridgeErrorJSON(err)
 			} else if strings.TrimSpace(res) == "" {
