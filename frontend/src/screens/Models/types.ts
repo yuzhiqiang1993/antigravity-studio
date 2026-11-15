@@ -100,6 +100,7 @@ export interface UniversalModelCardUiState {
   onToggleEnabled: () => void;
   testStatus?: ModelTestStatus | null;
   onTest?: (() => void) | null;
+  onOpenTestFailure?: (() => void) | null;
   onEdit?: (() => void) | null;
   onDelete?: (() => void) | null;
   contextLimitText: string;

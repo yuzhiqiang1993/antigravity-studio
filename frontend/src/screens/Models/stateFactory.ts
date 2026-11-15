@@ -105,6 +105,7 @@ export interface CustomCardStateParams {
   onEditModel: () => void;
   onDeleteModel: () => void;
   onTestModel: () => void;
+  onOpenTestFailure?: () => void;
   onToggleEnabled: () => void;
   onEditPolicy: () => void;
   onOpenVisionDetail: () => void;
@@ -149,6 +150,7 @@ export function createCustomCardState(
     onToggleEnabled: params.onToggleEnabled,
     testStatus: params.testStatus ?? null,
     onTest: params.onTestModel,
+    onOpenTestFailure: params.onOpenTestFailure,
     onEdit: params.onEditModel,
     onDelete: params.onDeleteModel,
     contextLimitText: formatTokenDisplay(contextLimit, s.commonNotSet),

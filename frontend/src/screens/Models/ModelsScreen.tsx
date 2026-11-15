@@ -92,6 +92,9 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
   // 4. 测速与连通性测试状态
   const [modelTestStatuses, setModelTestStatuses] = useState<Record<string, ModelTestStatus>>({});
   const [providerTestingIds, setProviderTestingIds] = useState<Set<string>>(new Set());
+  const [providerRetryProgress, setProviderRetryProgress] = useState<
+    Record<string, { done: number; total: number }>
+  >({});
   const [isTestingOfficial, setIsTestingOfficial] = useState(false);
   const [officialTestSummaryText, setOfficialTestSummaryText] = useState<string | null>(null);
   const [isOfficialTestSuccess, setIsOfficialTestSuccess] = useState(true);
@@ -443,9 +446,21 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
   );
 
   const handleTestProvider = useCallback(
-    async (providerId: string) => {
+    async (providerId: string, pendingBindingIds: string[] = []) => {
       setProviderTestingIds((prev) => new Set(prev).add(providerId));
+      const previousStatuses: Record<string, ModelTestStatus> = {};
+      if (pendingBindingIds.length > 0) {
+        setModelTestStatuses((prev) => {
+          const next = { ...prev };
+          pendingBindingIds.forEach((id) => {
+            if (prev[id]) previousStatuses[id] = prev[id];
+            next[id] = { bindingId: id, status: 'PENDING' };
+          });
+          return next;
+        });
+      }
       notify.info('正在并发测试该服务商下的所有模型连通性...');
+      const returnedIds = new Set<string>();
       try {
         const results = await StudioApi.testProviderModels(providerId);
         if (!results?.length) {
@@ -455,12 +470,14 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
         const newStatuses: Record<string, ModelTestStatus> = {};
         let successCount = 0;
         results.forEach((r) => {
+          returnedIds.add(r.binding_id);
           const isSuccess = r.status === 'success';
           if (isSuccess) successCount++;
           newStatuses[r.binding_id] = {
             bindingId: r.binding_id,
             status: isSuccess ? 'SUCCESS' : 'ERROR',
             latencyMs: r.latency_ms,
+            statusCode: r.status_code,
             error: r.error,
           };
         });
@@ -475,6 +492,23 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
       } catch (err: any) {
         notify.error(`批量测试失败: ${err?.message || '未知错误'}`);
       } finally {
+        if (pendingBindingIds.length > 0) {
+          setModelTestStatuses((prev) => {
+            let changed = false;
+            const next = { ...prev };
+            pendingBindingIds.forEach((id) => {
+              if (!returnedIds.has(id) && next[id]?.status === 'PENDING') {
+                if (previousStatuses[id]) {
+                  next[id] = previousStatuses[id];
+                } else {
+                  delete next[id];
+                }
+                changed = true;
+              }
+            });
+            return changed ? next : prev;
+          });
+        }
         setProviderTestingIds((prev) => {
           const next = new Set(prev);
           next.delete(providerId);
@@ -487,6 +521,8 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
 
   const handleTestSingleModel = useCallback(
     async (model: ProviderModelBinding) => {
+      const modelLabel = model.display_name || model.provider_model_id;
+      setFailureDetail(null);
       setModelTestStatuses((prev) => ({
         ...prev,
         [model.binding_id]: {
@@ -503,6 +539,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
         });
         const elapsed = Math.round(performance.now() - startTime);
         const isSuccess = res?.status === 'success';
+        const latencyMs = res?.latency_ms || elapsed;
         const error = isSuccess ? undefined : res?.error || '测试未返回明确成功结果';
 
         setModelTestStatuses((prev) => ({
@@ -510,22 +547,24 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
           [model.binding_id]: {
             bindingId: model.binding_id,
             status: isSuccess ? 'SUCCESS' : 'ERROR',
-            latencyMs: res?.latency_ms || elapsed,
+            latencyMs,
+            statusCode: res?.status_code,
             error,
           },
         }));
 
         if (isSuccess) {
-          notify.success(`模型「${model.display_name}」连通成功 (${res?.latency_ms || elapsed}ms)`);
+          const latencyLabel = latencyMs < 1000 ? `${latencyMs}ms` : `${(latencyMs / 1000).toFixed(2)}s`;
+          notify.success(`模型「${modelLabel}」连通成功 (${latencyLabel})`);
         } else {
           setFailureDetail({
-            modelName: model.display_name,
+            modelName: modelLabel,
             errorMessage: error ?? '测试未返回明确成功结果',
             statusCode: res?.status_code,
-            latencyMs: res?.latency_ms || elapsed,
+            latencyMs,
             onRetry: () => handleTestSingleModel(model),
           });
-          notify.error(`模型「${model.display_name}」测试失败: ${error}`);
+          notify.error(`模型「${modelLabel}」测试失败: ${error}`);
         }
       } catch (err: any) {
         setModelTestStatuses((prev) => ({
@@ -538,7 +577,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
           },
         }));
         setFailureDetail({
-          modelName: model.display_name,
+          modelName: modelLabel,
           errorMessage: err?.message || '网络连接中断',
           onRetry: () => handleTestSingleModel(model),
         });
@@ -546,6 +585,108 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
       }
     },
     []
+  );
+
+  const handleRetryFailedModels = useCallback(
+    async (providerId: string, failedModels: ProviderModelBinding[]) => {
+      if (failedModels.length === 0) return;
+      const total = failedModels.length;
+      setProviderTestingIds((prev) => new Set(prev).add(providerId));
+      setProviderRetryProgress((prev) => ({
+        ...prev,
+        [providerId]: { done: 0, total },
+      }));
+      setModelTestStatuses((prev) => {
+        const next = { ...prev };
+        failedModels.forEach((model) => {
+          next[model.binding_id] = {
+            bindingId: model.binding_id,
+            status: 'PENDING',
+          };
+        });
+        return next;
+      });
+
+      let recoveredCount = 0;
+      try {
+        await Promise.allSettled(
+          failedModels.map(async (model) => {
+            const startTime = performance.now();
+            try {
+              const res = await StudioApi.testModelConnection({
+                binding_id: model.binding_id,
+                model_id: model.provider_model_id,
+              });
+              const elapsed = Math.round(performance.now() - startTime);
+              const isSuccess = res?.status === 'success';
+              const latencyMs = res?.latency_ms || elapsed;
+              if (isSuccess) recoveredCount += 1;
+              setModelTestStatuses((prev) => ({
+                ...prev,
+                [model.binding_id]: {
+                  bindingId: model.binding_id,
+                  status: isSuccess ? 'SUCCESS' : 'ERROR',
+                  latencyMs,
+                  statusCode: res?.status_code,
+                  error: isSuccess ? undefined : res?.error || '测试未返回明确成功结果',
+                },
+              }));
+            } catch (err: any) {
+              setModelTestStatuses((prev) => ({
+                ...prev,
+                [model.binding_id]: {
+                  bindingId: model.binding_id,
+                  status: 'ERROR',
+                  latencyMs: Math.round(performance.now() - startTime),
+                  error: err?.message || '网络连接中断',
+                },
+              }));
+            } finally {
+              setProviderRetryProgress((prev) => {
+                const cur = prev[providerId];
+                if (!cur) return prev;
+                return {
+                  ...prev,
+                  [providerId]: { done: Math.min(cur.done + 1, cur.total), total: cur.total },
+                };
+              });
+            }
+          })
+        );
+
+        if (recoveredCount === total) {
+          notify.success(`全部 ${total} 款异常模型已恢复连通！`);
+        } else {
+          notify.warning(`重试完成：${recoveredCount} 款恢复，${total - recoveredCount} 款仍异常`);
+        }
+      } finally {
+        setProviderRetryProgress((prev) => {
+          const next = { ...prev };
+          delete next[providerId];
+          return next;
+        });
+        setProviderTestingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(providerId);
+          return next;
+        });
+      }
+    },
+    []
+  );
+
+  const handleOpenTestFailure = useCallback(
+    (model: ProviderModelBinding, status: ModelTestStatus) => {
+      const modelLabel = model.display_name || model.provider_model_id;
+      setFailureDetail({
+        modelName: modelLabel,
+        errorMessage: status.error ?? '测试未返回明确成功结果',
+        statusCode: status.statusCode ?? undefined,
+        latencyMs: status.latencyMs ?? undefined,
+        onRetry: () => handleTestSingleModel(model),
+      });
+    },
+    [handleTestSingleModel]
   );
 
   const handleToggleCustomModel = useCallback(
@@ -816,6 +957,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
             models={currentProviderModels}
             modelTestStatuses={modelTestStatuses}
             isProviderTesting={providerTestingIds.has(currentProvider.id)}
+            retryProgress={providerRetryProgress[currentProvider.id] ?? null}
             compressionPolicyAssignments={compressionPolicyAssignments as any}
             onEditProvider={() => {
               setEditingProvider(currentProvider);
@@ -823,7 +965,15 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
               setShowProviderEditor(true);
             }}
             onDeleteProvider={() => handleDeleteProvider(currentProvider)}
-            onTestProvider={() => handleTestProvider(currentProvider.id)}
+            onTestProvider={() =>
+              handleTestProvider(
+                currentProvider.id,
+                currentProviderModels.map((model) => model.binding_id)
+              )
+            }
+            onRetryFailedModels={(failedModels) =>
+              handleRetryFailedModels(currentProvider.id, failedModels)
+            }
             onEditSingleModel={(model) => {
               setEditingProvider(currentProvider);
               setEditingSingleModel(model);
@@ -831,6 +981,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
             }}
             onDeleteSingleModel={handleDeleteSingleModel}
             onTestSingleModel={handleTestSingleModel}
+            onOpenTestFailure={handleOpenTestFailure}
             onToggleModelEnabled={handleToggleCustomModel}
             onEditPolicy={(bindingId) => {
               setPolicyEditingTarget({

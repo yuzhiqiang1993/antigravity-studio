@@ -1,12 +1,26 @@
-import React, { useMemo } from 'react';
-import { Server, Activity, Settings, Trash2, Layers, Copy } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Server,
+  Activity,
+  Settings,
+  Trash2,
+  Layers,
+  Copy,
+  Check,
+  CheckCircle2,
+  AlertCircle,
+  RotateCw,
+} from 'lucide-react';
 import activity from 'react-useanimations/lib/activity';
 import settings from 'react-useanimations/lib/settings';
 import trash2 from 'react-useanimations/lib/trash2';
 import { ModernToolButton } from './ModernToolButton';
 import { UniversalModelCard } from './UniversalModelCard';
 import { StatusBadge } from '../../../components/StatusBadge';
+import { StudioIconButton } from '../../../components/StudioIconButton';
+import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useTranslation } from '../../../i18n';
+import { formatDuration } from '../../../utils/format';
 import { createCustomCardState, buildCustomMetaInfo, resolveCustomReasoningLevels } from '../stateFactory';
 import { fillTemplate, protocolShortLabel } from '../providerUtils';
 import { defaultForCustomModel, isSamePolicy } from '../policyUtils';
@@ -23,13 +37,16 @@ export interface CustomProviderViewProps {
   models: ProviderModelBinding[];
   modelTestStatuses: Record<string, ModelTestStatus>;
   isProviderTesting: boolean;
+  retryProgress?: { done: number; total: number } | null;
   compressionPolicyAssignments: CompressionPolicyAssignment[];
   onEditProvider: () => void;
   onDeleteProvider: () => void;
   onTestProvider: () => void;
+  onRetryFailedModels?: (models: ProviderModelBinding[]) => void;
   onEditSingleModel: (model: ProviderModelBinding) => void;
   onDeleteSingleModel: (model: ProviderModelBinding) => void;
   onTestSingleModel: (model: ProviderModelBinding) => void;
+  onOpenTestFailure?: (model: ProviderModelBinding, status: ModelTestStatus) => void;
   onToggleModelEnabled: (model: ProviderModelBinding) => void;
   onEditPolicy: (bindingId: string) => void;
   onOpenVisionDetail: (name: string, supportsVision: boolean) => void;
@@ -51,13 +68,16 @@ export const CustomProviderView: React.FC<CustomProviderViewProps> = ({
   models,
   modelTestStatuses,
   isProviderTesting,
+  retryProgress = null,
   compressionPolicyAssignments,
   onEditProvider,
   onDeleteProvider,
   onTestProvider,
+  onRetryFailedModels,
   onEditSingleModel,
   onDeleteSingleModel,
   onTestSingleModel,
+  onOpenTestFailure,
   onToggleModelEnabled,
   onEditPolicy,
   onOpenVisionDetail,
@@ -67,16 +87,56 @@ export const CustomProviderView: React.FC<CustomProviderViewProps> = ({
   className,
 }) => {
   const { s } = useTranslation();
+  const [urlCopied, setUrlCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
 
-  const passedCount = models.filter(
+  useEffect(() => {
+    setUrlCopied(false);
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, [provider.id]);
+
+  const passedModels = models.filter(
     (model) => modelTestStatuses[model.binding_id]?.status === 'SUCCESS',
-  ).length;
-  const failedCount = models.filter(
+  );
+  const failedModels = models.filter(
     (model) => modelTestStatuses[model.binding_id]?.status === 'ERROR',
+  );
+  const pendingCount = models.filter(
+    (model) => modelTestStatuses[model.binding_id]?.status === 'PENDING',
   ).length;
-  const hasTested = passedCount > 0 || failedCount > 0;
+  const passedCount = passedModels.length;
+  const failedCount = failedModels.length;
+  const testedCount = passedCount + failedCount;
+  const hasTested = testedCount > 0;
+  const isAnyTesting = isProviderTesting || pendingCount > 0;
 
   const baseUrl = provider.base_url?.trim() ?? '';
+
+  const latencyTooltip = useMemo(() => {
+    if (passedModels.length === 0) return '';
+    const latencies = passedModels
+      .map((model) => modelTestStatuses[model.binding_id]?.latencyMs)
+      .filter((value): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0);
+    if (latencies.length === 0) return '';
+    if (latencies.length === 1) {
+      return fillTemplate(s.modelsTestLatencySingleTooltip, {
+        latency: formatDuration(latencies[0]),
+      });
+    }
+    const min = Math.min(...latencies);
+    const max = Math.max(...latencies);
+    const avg = Math.round(latencies.reduce((acc, cur) => acc + cur, 0) / latencies.length);
+    return fillTemplate(s.modelsTestLatencyAvgRangeTooltip, {
+      avg: formatDuration(avg),
+      min: formatDuration(min),
+      max: formatDuration(max),
+    });
+  }, [passedModels, modelTestStatuses, s.modelsTestLatencyAvgRangeTooltip, s.modelsTestLatencySingleTooltip]);
 
   const cards = useMemo(
     () =>
@@ -87,18 +147,23 @@ export const CustomProviderView: React.FC<CustomProviderViewProps> = ({
         const contextWindow = model.token_limits?.context_window ?? model.token_limits?.input_token_limit ?? null;
         const effectivePolicy = assignment?.policy ?? model.compression_policy ?? null;
         const defaultPolicy = defaultForCustomModel(contextWindow, model.token_limits?.output_token_limit ?? null);
+        const testStatus = modelTestStatuses[model.binding_id] ?? null;
         return {
           key: model.binding_id,
-          testStatus: modelTestStatuses[model.binding_id] ?? null,
+          testStatus,
           state: createCustomCardState(
             {
               model,
-              testStatus: modelTestStatuses[model.binding_id] ?? null,
+              testStatus,
               hasPolicy: effectivePolicy !== null && !isSamePolicy(effectivePolicy, defaultPolicy),
               policy: effectivePolicy,
               onEditModel: () => onEditSingleModel(model),
               onDeleteModel: () => onDeleteSingleModel(model),
               onTestModel: () => onTestSingleModel(model),
+              onOpenTestFailure:
+                onOpenTestFailure && testStatus?.status === 'ERROR'
+                  ? () => onOpenTestFailure(model, testStatus)
+                  : undefined,
               onToggleEnabled: () => onToggleModelEnabled(model),
               onEditPolicy: () => onEditPolicy(model.binding_id),
               onOpenVisionDetail: () =>
@@ -124,6 +189,7 @@ export const CustomProviderView: React.FC<CustomProviderViewProps> = ({
       onEditSingleModel,
       onDeleteSingleModel,
       onTestSingleModel,
+      onOpenTestFailure,
       onToggleModelEnabled,
       onEditPolicy,
       onOpenVisionDetail,
@@ -135,9 +201,207 @@ export const CustomProviderView: React.FC<CustomProviderViewProps> = ({
 
   const handleCopyUrl = () => {
     if (!baseUrl) return;
-    navigator.clipboard.writeText(baseUrl).then(
-      () => onCopyNotice(s.modelsCopiedProviderUrl),
-      () => onCopyNotice(s.modelsCopiedProviderUrl),
+    const markCopied = () => {
+      setUrlCopied(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setUrlCopied(false);
+      }, 1600);
+      onCopyNotice(s.modelsCopiedProviderUrl);
+    };
+    navigator.clipboard.writeText(baseUrl).then(markCopied, markCopied);
+  };
+
+  const renderBatchTestControl = () => {
+    if (models.length === 0) {
+      return (
+        <ModernToolButton
+          icon={<Activity size={14} />}
+          animation={activity}
+          text={s.modelsBatchTest}
+          onClick={onTestProvider}
+          enabled={false}
+        />
+      );
+    }
+
+    if (isAnyTesting) {
+      const testingLabel =
+        retryProgress && retryProgress.total > 0
+          ? fillTemplate(s.modelsRetryTestingProgress, {
+              done: retryProgress.done,
+              total: retryProgress.total,
+            })
+          : s.modelsTesting;
+      return (
+        <ModernToolButton
+          icon={<Activity size={14} />}
+          animation={activity}
+          text={testingLabel}
+          onClick={onTestProvider}
+          enabled={false}
+          isLoading
+        />
+      );
+    }
+
+    if (failedCount > 0) {
+      const failedNames = failedModels
+        .map((model) => model.display_name || model.provider_model_id)
+        .join('、');
+      const failedTooltip = fillTemplate(s.modelsFailedSummaryTooltip, { models: failedNames });
+      const summaryLabel = fillTemplate(s.modelsSummaryWithFailed, {
+        passed: passedCount,
+        total: models.length,
+        failed: failedCount,
+      });
+      const firstFailed = failedModels[0];
+      const firstFailedStatus = firstFailed ? modelTestStatuses[firstFailed.binding_id] : null;
+      const canInspectFailure = Boolean(onOpenTestFailure && firstFailed && firstFailedStatus);
+
+      return (
+        <div className="flex items-center gap-1.5">
+          <div
+            className="inline-flex h-8 items-center overflow-hidden rounded-lg border"
+            style={{
+              backgroundColor: 'var(--studio-badge-error-bg, #FDECEC)',
+              borderColor: 'var(--studio-badge-error-border)',
+              color: 'var(--studio-badge-error-fg, #7F1D1D)',
+            }}
+          >
+            <StudioTooltip text={failedTooltip} position="above">
+              <button
+                type="button"
+                disabled={!canInspectFailure}
+                onClick={
+                  canInspectFailure
+                    ? () => onOpenTestFailure!(firstFailed, firstFailedStatus!)
+                    : undefined
+                }
+                className={`inline-flex h-full items-center gap-1.5 px-2.5 text-xs font-semibold transition-colors ${
+                  canInspectFailure
+                    ? 'cursor-pointer hover:bg-[var(--studio-badge-error-hover-bg)]'
+                    : 'cursor-default'
+                }`}
+              >
+                <AlertCircle size={14} className="shrink-0" />
+                <span className="whitespace-nowrap tabular-nums">{summaryLabel}</span>
+              </button>
+            </StudioTooltip>
+
+            <span
+              aria-hidden="true"
+              className="h-4 w-px shrink-0"
+              style={{ backgroundColor: 'var(--studio-badge-error-border)' }}
+            />
+
+            <StudioTooltip
+              text={fillTemplate(s.modelsRetryFailedTooltip, { count: failedCount })}
+              position="above"
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  onRetryFailedModels ? onRetryFailedModels(failedModels) : onTestProvider()
+                }
+                className="inline-flex h-full cursor-pointer items-center gap-1.5 px-2.5 text-xs font-semibold transition-colors hover:bg-[var(--studio-badge-error-hover-bg)] active:brightness-95"
+              >
+                <RotateCw size={13} className="shrink-0" />
+                <span className="whitespace-nowrap">{s.modelsRetryFailedShort}</span>
+              </button>
+            </StudioTooltip>
+          </div>
+
+          <StudioIconButton
+            variant="outlined"
+            size={32}
+            icon={<Activity size={14} />}
+            tooltip={s.modelsRetestAll}
+            tooltipPosition="above"
+            onClick={onTestProvider}
+          />
+        </div>
+      );
+    }
+
+    if (hasTested) {
+      const allPassed = passedCount === models.length;
+      const untestedCount = models.length - passedCount;
+      const statusLabel = allPassed
+        ? fillTemplate(s.modelsPassedShort, { passed: passedCount, total: models.length })
+        : fillTemplate(s.modelsPartialTestedShort, { passed: passedCount, total: models.length });
+      const statusTooltip = allPassed
+        ? latencyTooltip
+        : [
+            fillTemplate(s.modelsPartialTestedTooltip, {
+              passed: passedCount,
+              untested: untestedCount,
+            }),
+            latencyTooltip,
+          ]
+            .filter(Boolean)
+            .join('\n');
+      const actionLabel = allPassed ? s.modelsRetest : s.modelsBatchTest;
+      const actionTooltip = allPassed
+        ? s.modelsRetestAll
+        : fillTemplate(s.modelsBatchTestTooltip, { count: models.length });
+
+      return (
+        <div
+          className="inline-flex h-8 items-center overflow-hidden rounded-lg border"
+          style={{
+            backgroundColor: 'var(--studio-badge-success-bg, #E6F2EC)',
+            borderColor: 'var(--studio-badge-success-border)',
+            color: 'var(--studio-badge-success-fg, #064E3B)',
+          }}
+        >
+          <StudioTooltip text={statusTooltip} position="above">
+            <span className="inline-flex h-full items-center gap-1.5 px-2.5 text-xs font-semibold select-none">
+              <CheckCircle2 size={14} className="shrink-0" />
+              <span className="whitespace-nowrap tabular-nums">{statusLabel}</span>
+            </span>
+          </StudioTooltip>
+
+          <span
+            aria-hidden="true"
+            className="h-4 w-px shrink-0"
+            style={{ backgroundColor: 'var(--studio-badge-success-border)' }}
+          />
+
+          <StudioTooltip text={actionTooltip} position="above">
+            <button
+              type="button"
+              onClick={onTestProvider}
+              className="inline-flex h-full cursor-pointer items-center gap-1.5 px-2.5 text-xs font-semibold transition-colors hover:bg-[var(--studio-badge-success-hover-bg)] active:brightness-95"
+            >
+              {allPassed ? (
+                <RotateCw size={13} className="shrink-0" />
+              ) : (
+                <Activity size={13} className="shrink-0" />
+              )}
+              <span className="whitespace-nowrap">{actionLabel}</span>
+            </button>
+          </StudioTooltip>
+        </div>
+      );
+    }
+
+    return (
+      <StudioTooltip
+        text={fillTemplate(s.modelsBatchTestTooltip, { count: models.length })}
+        position="above"
+      >
+        <ModernToolButton
+          icon={<Activity size={14} />}
+          animation={activity}
+          text={s.modelsBatchTest}
+          onClick={onTestProvider}
+          enabled={models.length > 0}
+        />
+      </StudioTooltip>
     );
   };
 
@@ -187,58 +451,30 @@ export const CustomProviderView: React.FC<CustomProviderViewProps> = ({
                 >
                   {baseUrl}
                 </span>
-                <Copy size={12} style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }} />
+                {urlCopied ? (
+                  <Check size={12} className="shrink-0" style={{ color: 'var(--studio-badge-success-dot, #065F46)' }} />
+                ) : (
+                  <Copy size={12} className="shrink-0" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }} />
+                )}
               </button>
             )}
           </div>
         </div>
 
         <div className="flex flex-wrap shrink-0 items-center gap-2">
-          {hasTested && (
-            <span
-              className="rounded-md border px-2 py-1 text-[12px] font-semibold"
-              style={
-                failedCount === 0
-                  ? {
-                    backgroundColor: 'var(--studio-status-success-container, #DCFCE7)',
-                    borderColor: 'color-mix(in srgb, var(--studio-status-success, #047857) 25%, transparent)',
-                    color: 'var(--studio-status-on-success-container, #064E3B)',
-                  }
-                  : {
-                    backgroundColor: 'var(--md-sys-color-error-container, #FEE2E2)',
-                    borderColor: 'color-mix(in srgb, var(--md-sys-color-error, #B91C1C) 25%, transparent)',
-                    color: 'var(--md-sys-color-on-error-container, #7F1D1D)',
-                  }
-              }
-            >
-              {failedCount === 0
-                ? fillTemplate(s.modelsPassedCount, { passed: passedCount, total: models.length })
-                : fillTemplate(s.modelsPassedWithFailed, {
-                  passed: passedCount,
-                  total: models.length,
-                  failed: failedCount,
-                })}
-            </span>
-          )}
+          {renderBatchTestControl()}
 
-          <ModernToolButton
-            icon={<Activity size={14} />}
-            animation={activity}
-            text={
-              isProviderTesting
-                ? s.providerTesting
-                : failedCount > 0
-                  ? fillTemplate(s.modelsRetryFailed, { count: failedCount })
-                  : s.modelsBatchTest
-            }
-            onClick={onTestProvider}
-            enabled={!isProviderTesting && models.length > 0}
-            isLoading={isProviderTesting}
+          <span
+            aria-hidden="true"
+            className="mx-0.5 hidden h-4 w-px sm:inline-block"
+            style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 75%, transparent)' }}
           />
+
           <ModernToolButton
             icon={<Settings size={14} />}
             animation={settings}
             text={s.modelsEditConfig}
+            isTonal={false}
             onClick={onEditProvider}
           />
           <ModernToolButton

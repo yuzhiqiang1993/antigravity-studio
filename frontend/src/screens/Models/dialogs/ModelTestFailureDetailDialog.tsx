@@ -64,7 +64,10 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
           {onRetryTest && (
             <button
               type="button"
-              onClick={onRetryTest}
+              onClick={() => {
+                onDismiss();
+                onRetryTest();
+              }}
               className="px-4 py-1.5 rounded-xl bg-[var(--md-sys-color-primary)] hover:brightness-95 text-[var(--md-sys-color-on-primary)] text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
             >
               <RefreshCw size={12} />
@@ -84,17 +87,21 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
           )}
           {latencyMs !== undefined && latencyMs > 0 && (
             <span className="px-2 py-0.5 rounded-md border studio-badge-neutral font-mono text-[11px]">
-              耗时 {latencyMs}ms
+              耗时 {latencyMs < 1000 ? `${latencyMs}ms` : `${(latencyMs / 1000).toFixed(2)}s`}
             </span>
           )}
           <span className="text-[11px] text-[var(--studio-text-muted,#4B5B70)]">
             {statusCode === 401
-              ? '鉴权失败：请检查 API Key 是否有效'
-              : statusCode === 429
-                ? '上游限流：配额已耗尽或请求过于频繁'
-                : statusCode === 404
-                  ? '端点未找到：请检查模型名称或 Base URL'
-                  : '网络通信或服务商内部错误'}
+              ? '鉴权失败：请检查 API Key 或服务账号凭据是否有效'
+              : statusCode === 403
+                ? '权限不足：当前凭据未获授权访问该模型或项目'
+                : statusCode === 429
+                  ? '上游限流：配额已耗尽或请求过于频繁'
+                  : statusCode === 404
+                    ? '端点未找到：请检查模型名称或 Base URL'
+                    : statusCode === 0
+                      ? '网络连接失败或请求超时'
+                      : '网络通信或服务商内部错误'}
           </span>
         </div>
 
