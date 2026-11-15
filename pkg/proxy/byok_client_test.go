@@ -13,6 +13,67 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
+func TestBYOKThinkingOverridePrecedence(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		body        string
+		root        map[string]any
+		wantLevel   model.ReasoningLevel
+		wantBudget  int
+		wantInclude bool
+	}{
+		{
+			name:      "generation config before payload and root",
+			body:      `{"thinkingConfig":{"thinkingLevel":"low","thinkingBudget":10,"includeThoughts":true},"request":{"thinkingConfig":{"thinkingLevel":"medium","thinkingBudget":20,"includeThoughts":true},"generationConfig":{"thinkingConfig":{"thinkingLevel":"high","thinkingBudget":30,"includeThoughts":false}}}}`,
+			wantLevel: model.ReasoningLevelHigh, wantBudget: 30, wantInclude: false,
+		},
+		{
+			name:      "camel key before snake key across containers",
+			body:      `{"thinkingConfig":{"thinkingLevel":"low","thinkingBudget":10,"includeThoughts":true},"request":{"generationConfig":{"thinking_config":{"thinking_level":"high","thinking_budget":30,"include_thoughts":false}}}}`,
+			wantLevel: model.ReasoningLevelLow, wantBudget: 10, wantInclude: true,
+		},
+		{
+			name:      "snake case nested config",
+			body:      `{"request":{"generation_config":{"thinking_config":{"thinking_level":"medium","thinking_budget":"42","include_thoughts":"on"}}}}`,
+			wantLevel: model.ReasoningLevelMedium, wantBudget: 42, wantInclude: true,
+		},
+		{
+			name:      "direct fields before nested config",
+			body:      `{"reasoningLevel":"low","reasoningBudgetTokens":5,"includeThoughts":false,"request":{"generationConfig":{"thinkingConfig":{"thinkingLevel":"high","thinkingBudget":30,"includeThoughts":true}}}}`,
+			wantLevel: model.ReasoningLevelLow, wantBudget: 5, wantInclude: false,
+		},
+		{
+			name: "typed nil config falls back to generation snake key",
+			root: map[string]any{"generationConfig": map[string]any{
+				"thinkingConfig":  map[string]any(nil),
+				"thinking_config": map[string]any{"thinkingLevel": "high", "thinkingBudget": "32", "includeThoughts": true},
+			}},
+			wantLevel: model.ReasoningLevelHigh, wantBudget: 32, wantInclude: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got RequestParameterOverrides
+			if tc.root != nil {
+				got = extractParameterOverridesFromRoot(tc.root, false)
+			} else {
+				got = extractParameterOverrides([]byte(tc.body))
+			}
+			if got.ReasoningLevel == nil || got.ReasoningBudget == nil || got.IncludeThoughts == nil {
+				t.Fatalf("missing thinking overrides: %+v", got)
+			}
+			if *got.ReasoningLevel != tc.wantLevel || *got.ReasoningBudget != tc.wantBudget || *got.IncludeThoughts != tc.wantInclude {
+				t.Fatalf("thinking overrides = %s, %d, %t; want %s, %d, %t", *got.ReasoningLevel, *got.ReasoningBudget, *got.IncludeThoughts, tc.wantLevel, tc.wantBudget, tc.wantInclude)
+			}
+		})
+	}
+
+	got := extractParameterOverrides([]byte(`{"reasoning":{"effort":"high","includeThoughts":true}}`))
+	if got.ReasoningLevel == nil || *got.ReasoningLevel != model.ReasoningLevelHigh || got.ReasoningBudget != nil ||
+		got.IncludeThoughts == nil || !*got.IncludeThoughts {
+		t.Fatalf("reasoning fallback = %+v", got)
+	}
+}
+
 func TestGenerationUsesGatewayTimeout(t *testing.T) {
 	for _, tc := range []struct {
 		name                 string
