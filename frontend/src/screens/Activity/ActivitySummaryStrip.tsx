@@ -5,7 +5,6 @@ import {
   Clock,
   Eye,
   EyeOff,
-  Loader2,
   SearchX,
   Trash2,
   X,
@@ -583,36 +582,63 @@ export const ActivityLoadErrorBanner: React.FC<{
   </div>
 );
 
-/** 空列表与加载中占位状态 */
+/** 空列表与加载中骨架占位状态 */
 export const ActivityEmptyState: React.FC<{
   isLoading: boolean;
   hasActiveQuery: boolean;
   timeRange: string;
   s: any;
-}> = ({ isLoading, hasActiveQuery, timeRange, s }) => (
-  <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] py-16 text-[var(--md-sys-color-on-surface-variant)]">
-    {isLoading ? (
-      <Loader2 size={32} className="animate-spin motion-reduce:animate-none opacity-60" />
-    ) : hasActiveQuery ? (
-      <SearchX size={36} className="stroke-[1.5] opacity-60" />
-    ) : (
-      <Clock size={36} className="stroke-[1.5] opacity-60" />
-    )}
-    <div className="text-sm font-medium" role="status">
-      {isLoading
-        ? s.activityLoadingLogs
-        : hasActiveQuery
+}> = ({ isLoading, hasActiveQuery, timeRange, s }) => {
+  if (isLoading) {
+    return (
+      <div
+        role="status"
+        aria-label={s.activityLoadingLogs}
+        className="rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[var(--md-sys-color-surface)] shadow-2xs overflow-hidden"
+      >
+        <div className="flex items-center px-4 py-2 bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_34%,var(--md-sys-color-surface))] border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)] text-xs font-medium text-[var(--studio-text-tertiary)]">
+          <span>{s.activityLoadingLogs}</span>
+        </div>
+        <div className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]">
+          {Array.from({ length: 6 }, (_, idx) => (
+            <div key={idx} className="flex items-center justify-between gap-4 px-4 h-[46px]">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="studio-skeleton-shimmer h-3.5 w-14 rounded-full shrink-0" />
+                <div className="studio-skeleton-shimmer h-5 w-20 rounded-md shrink-0" />
+                <div className="studio-skeleton-shimmer h-3.5 w-44 max-w-[35%] rounded-full" />
+                <div className="studio-skeleton-shimmer hidden sm:block h-3.5 w-32 rounded-full" />
+              </div>
+              <div className="flex items-center gap-4 shrink-0">
+                <div className="studio-skeleton-shimmer h-3.5 w-12 rounded-full" />
+                <div className="studio-skeleton-shimmer h-3.5 w-14 rounded-full" />
+                <div className="studio-skeleton-shimmer h-4 w-12 rounded-full" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] py-16 text-[var(--md-sys-color-on-surface-variant)]">
+      {hasActiveQuery ? (
+        <SearchX size={36} className="stroke-[1.5] opacity-60" />
+      ) : (
+        <Clock size={36} className="stroke-[1.5] opacity-60" />
+      )}
+      <div className="text-sm font-medium" role="status">
+        {hasActiveQuery
           ? s.activityNoMatchingLogs
           : timeRange !== 'all'
             ? s.activityTimeRangeEmpty
             : s.activityEmpty}
-    </div>
-    {!isLoading && (
+      </div>
       <div className="text-xs text-[var(--studio-text-muted)]">
         {hasActiveQuery || timeRange !== 'all'
           ? s.activityTimeRangeEmptyDesc
           : s.activityEmptyDesc}
       </div>
-    )}
-  </div>
-);
+    </div>
+  );
+};

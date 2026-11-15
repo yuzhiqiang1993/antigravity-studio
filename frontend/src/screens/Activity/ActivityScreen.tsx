@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import gsap from 'gsap';
 import { StudioApi } from '../../ipc/bindings';
 import { StudioEvents } from '../../ipc/events';
 import { buildStreamRowFromActivityLog } from './ActivityStreamRow';
@@ -27,6 +26,7 @@ import { ActivityDetailDialog } from './ActivityDetailDialog';
 import { ModelLatencyStatsDialog } from '../Models/dialogs/ModelLatencyStatsDialog';
 import type { ActivityLog, ActivityLogPage, ActivityPayload } from '../../types';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
+import { useSmoothListMotion } from '../../hooks/useSmoothListMotion';
 import { useTranslation } from '../../i18n';
 import { notify } from '../../stores/useNotificationStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
@@ -331,41 +331,35 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   ]);
   const total = pageData?.total || 0;
   const totalPages = pageData?.total_pages || 1;
+  const scrollContainerRef = React.useRef<HTMLDivElement>(null);
   const listTopRef = React.useRef<HTMLDivElement>(null);
   const listContainerRef = React.useRef<HTMLDivElement>(null);
-  const isFirstMountRef = React.useRef(true);
   const reducedMotion = useReducedMotion();
 
-  // 列表内容过渡：采用常规平滑纯淡入（零位移、无逐项交错，彻底杜绝任何布局与视觉抖动）
-  React.useLayoutEffect(() => {
-    const container = listContainerRef.current;
-    if (!container) return;
+  const logItemKeys = useMemo(() => logs.map((item) => String(item.id)), [logs]);
+  const listViewKey = useMemo(
+    () =>
+      `${currentPage}:${pageSize}:${timeRange}:${customRange?.start_date ?? ''}:${customRange?.end_date ?? ''}:${debouncedSearch}:${JSON.stringify(filter)}:${listMode}:${density}`,
+    [currentPage, pageSize, timeRange, customRange, debouncedSearch, filter, listMode, density],
+  );
+  useSmoothListMotion({
+    containerRef: listContainerRef,
+    itemKeys: logItemKeys,
+    viewKey: listViewKey,
+    isLoading,
+    reducedMotion,
+  });
 
-    if (isFirstMountRef.current) {
-      isFirstMountRef.current = false;
+  // 查询耗时超过 150ms 时才显示顶部细加载条，避免高频增量刷新与快速查询引发视觉频闪。
+  const [showSlowLoadingBar, setShowSlowLoadingBar] = useState(false);
+  useEffect(() => {
+    if (!isLoading || logs.length === 0) {
+      setShowSlowLoadingBar(false);
       return;
     }
-
-    if (reducedMotion) return;
-
-    gsap.killTweensOf(container);
-    const tween = gsap.fromTo(
-      container,
-      { opacity: 0.35 },
-      {
-        opacity: 1,
-        duration: 0.2,
-        ease: 'power1.out',
-        overwrite: 'auto',
-        clearProps: 'opacity',
-      }
-    );
-
-    return () => {
-      tween.kill();
-      gsap.set(container, { clearProps: 'opacity' });
-    };
-  }, [pageData, timeRange, reducedMotion]);
+    const timer = window.setTimeout(() => setShowSlowLoadingBar(true), 150);
+    return () => window.clearTimeout(timer);
+  }, [isLoading, logs.length]);
 
   // 翻页或改页大小后回到列表顶部，避免停在上一页的滚动位置。
   useEffect(() => {
@@ -433,12 +427,19 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     };
   }, [canUpsert, pageSize, hideSafetyReview]);
 
-  // 1:1 对齐 CMP ActivityScreen autoScroll 状态机：第一页有新日志到达自动平滑滚顶
+  // 1:1 对齐 CMP ActivityScreen autoScroll 状态机：第一页有新日志到达自动平滑滚顶（已在顶部时不触发多余滚动）
   useEffect(() => {
-    if (autoScroll && followsNow && currentPage === 1 && logs.length > 0) {
-      listTopRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (
+      autoScroll &&
+      followsNow &&
+      currentPage === 1 &&
+      logs.length > 0 &&
+      scrollContainerRef.current &&
+      scrollContainerRef.current.scrollTop > 4
+    ) {
+      listTopRef.current?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
     }
-  }, [logs[0]?.id, autoScroll, followsNow, currentPage]);
+  }, [logs[0]?.id, autoScroll, followsNow, currentPage, reducedMotion]);
 
   const stats: ActivityStatsSnapshot = (pageData as any)?.statistics || createDefaultActivityStats(total);
   const hasActiveQuery = isFilterActive(filter) || searchTerm.trim().length > 0;
@@ -514,33 +515,43 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
 
       {loadError && <ActivityLoadErrorBanner s={s} onRetry={() => void fetchLogs()} />}
 
-      <div className="flex-1 min-h-0 overflow-y-auto pr-1" aria-busy={isLoading}>
-        {/* 日志条目列表 */}
-        <div ref={listTopRef} />
-        <div ref={listContainerRef} className="@container flex flex-col pb-4">
-          {logs.length === 0 && !loadError && (
-            <ActivityEmptyState
-              isLoading={isLoading}
-              hasActiveQuery={hasActiveQuery}
-              timeRange={timeRange}
-              s={s}
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        {showSlowLoadingBar && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[2px] overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary)_14%,transparent)]"
+          >
+            <div className="h-full w-1/3 rounded-full bg-[var(--md-sys-color-primary)]/80 studio-progress-indeterminate" />
+          </div>
+        )}
+        <div ref={scrollContainerRef} className="flex-1 min-h-0 overflow-y-auto pr-1" aria-busy={isLoading}>
+          {/* 日志条目列表 */}
+          <div ref={listTopRef} />
+          <div ref={listContainerRef} className="@container flex flex-col pb-4">
+            {logs.length === 0 && !loadError && (
+              <ActivityEmptyState
+                isLoading={isLoading}
+                hasActiveQuery={hasActiveQuery}
+                timeRange={timeRange}
+                s={s}
+              />
+            )}
+            <ActivityClusterList
+              entries={streamItems.map(({ log, item }) => ({
+                key: String(log.id),
+                item,
+                isSelected: selectedLog?.id === log.id,
+                onClick: () => setSelectedLog(log),
+              }))}
+              en={en}
+              mode={listMode}
+              density={density}
+              searchTerm={searchTerm}
+              copiedSessionId={copiedId}
+              labels={streamLabels}
+              onCopySessionId={handleCopy}
             />
-          )}
-          <ActivityClusterList
-            entries={streamItems.map(({ log, item }) => ({
-              key: String(log.id),
-              item,
-              isSelected: selectedLog?.id === log.id,
-              onClick: () => setSelectedLog(log),
-            }))}
-            en={en}
-            mode={listMode}
-            density={density}
-            searchTerm={searchTerm}
-            copiedSessionId={copiedId}
-            labels={streamLabels}
-            onCopySessionId={handleCopy}
-          />
+          </div>
         </div>
       </div>
 

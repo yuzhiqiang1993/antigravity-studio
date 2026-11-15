@@ -6,9 +6,14 @@ interface ActivityViewState {
   density: ActivityListDensity;
   activityListMode: ActivityListMode;
   overviewListMode: ActivityListMode;
+  /** 运行期保留聚落卡片的手动折叠/展开状态（不写入 LocalStorage，防止新增日志或切页时状态丢失）。 */
+  collapsedClusterKeys: Record<string, boolean>;
+  expandedClusterKeys: Record<string, boolean>;
   setDensity: (density: ActivityListDensity) => void;
   setActivityListMode: (mode: ActivityListMode) => void;
   setOverviewListMode: (mode: ActivityListMode) => void;
+  toggleClusterCollapsed: (clusterKey: string) => void;
+  toggleClusterExpanded: (clusterKey: string) => void;
 }
 
 /**
@@ -21,12 +26,33 @@ export const useActivityViewStore = create<ActivityViewState>()(
       density: 'compact',
       activityListMode: 'cluster',
       overviewListMode: 'cluster',
+      collapsedClusterKeys: {},
+      expandedClusterKeys: {},
       setDensity: (density) => set({ density }),
       setActivityListMode: (activityListMode) => set({ activityListMode }),
       setOverviewListMode: (overviewListMode) => set({ overviewListMode }),
+      toggleClusterCollapsed: (clusterKey) =>
+        set((state) => ({
+          collapsedClusterKeys: {
+            ...state.collapsedClusterKeys,
+            [clusterKey]: !state.collapsedClusterKeys[clusterKey],
+          },
+        })),
+      toggleClusterExpanded: (clusterKey) =>
+        set((state) => ({
+          expandedClusterKeys: {
+            ...state.expandedClusterKeys,
+            [clusterKey]: !state.expandedClusterKeys[clusterKey],
+          },
+        })),
     }),
     {
       name: 'antigravity-activity-view',
+      partialize: (state) => ({
+        density: state.density,
+        activityListMode: state.activityListMode,
+        overviewListMode: state.overviewListMode,
+      }),
     }
   )
 );
