@@ -2,7 +2,6 @@ import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react'
 import { RefreshCw } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
-import type { QuotaRefreshState } from '../../mygo';
 import { StudioApi } from '../../ipc/bindings';
 import type { AccountExportFormat, AccountWakeProgress as BackendWakeProgress } from '../../ipc/bindings';
 import { notify } from '../../stores/useNotificationStore';
@@ -11,23 +10,20 @@ import { useModelStore } from '../../stores/useModelStore';
 import { useOverviewStore } from '../../stores/useOverviewStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useAccountViewStore } from '../../stores/useAccountViewStore';
-import { useTranslation, type I18nDictionary } from '../../i18n';
+import { useTranslation } from '../../i18n';
 import { AccountsTopBar } from './AccountsTopBar';
 import { AccountPoolDashboard } from './AccountPoolDashboard';
-import { AccountCard } from './AccountCard';
+import { AccountCardItem, EMPTY_SESSIONS, type AccountCardHandlers } from './AccountCardItem';
+import { buildAccountRelayBadges } from './accountRelayBadges';
 import {
   AccountPoolRelayConfig,
   AccountPoolRelayStrategy,
-  AccountServingStrategy,
   type AccountModelTab,
-  type AccountCardActions,
   type AccountCardState,
   type AccountOperationFeedback,
   isClaudeEligibleAccount,
   isAccountPoolMember,
   modelTabFamilyKey,
-  toUiModel,
-  resolveAccountAnomaly,
   maskEmail,
   SORT_MODE_DEFAULT_DIRECTION,
   DEFAULT_CANDIDATE_MIN_PERCENT,
@@ -45,7 +41,6 @@ import {
   collectAccountModelActivity,
   collectActiveAccountRelays,
   resolveAccountHostEmails,
-  type AccountRuntimeSession,
 } from './accountActivity';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { accountPoolStrategyLabel } from '../../utils/accountPoolStrategy';
@@ -58,7 +53,6 @@ import {
 } from './dialogs/modelDispatchLogic';
 import {
   relayCandidateSelectionState,
-  relaySuspensionMessageKeys,
   resolveRelayPoolDisableReason,
 } from './dialogs/accountPoolRelayLogic';
 import { configSaveErrorMessage, runConfigSave } from '../../utils/configSave';
@@ -71,188 +65,10 @@ import type { ClaudeScreeningProgress } from '../../ipc/bindings';
 import { StudioEvents } from '../../ipc/events';
 
 const EMPTY_RELAY_BY_GROUP: NonNullable<AccountCardState['relayByGroup']> = {};
-const EMPTY_RELAY_MAP = new Map<string, NonNullable<AccountCardState['relayByGroup']>>();
-const EMPTY_SESSIONS: AccountRuntimeSession[] = [];
+
+
 const EMPTY_PREFERRED_MODELS_MAP: Record<string, string[]> = {};
 const EMPTY_PREFERRED_MODELS: string[] = [];
-
-interface AccountCardHandlers {
-  onSetActive: (acc: AccountInfo) => void;
-  onRefresh: (accountId: string) => void;
-  onCopyToken: (acc: AccountInfo) => void;
-  onDelete: (acc: AccountInfo) => void;
-  onTogglePin: (accountId: string) => void;
-  onCopyEmail: (acc: AccountInfo) => void;
-  onConfigureProxy: (acc: AccountInfo) => void;
-  onConfigureModelDispatch: (acc: AccountInfo) => void;
-  onWake: (accountId: string) => void;
-  onManageTags: (acc: AccountInfo) => void;
-  onScreenClaude: (accountId: string) => void;
-  onNavigateToSession: (sessionId: string) => void;
-  onDebugAPI: (acc: AccountInfo) => void;
-  onOpenAnomaly: (acc: AccountInfo) => void;
-}
-
-interface AccountCardItemProps {
-  acc: AccountInfo;
-  snap: AccountQuotaSnapshot | null;
-  isSingleRefreshing: boolean;
-  quotaRefreshState: QuotaRefreshState | undefined;
-  quotaRefreshFailed: boolean;
-  availabilityNowSeconds: number;
-  isPrivacyMode: boolean;
-  isIdeActive: boolean;
-  isAppCliActive: boolean;
-  isAppActive: boolean;
-  isSwitching: boolean;
-  switchFeedback: AccountOperationFeedback | null;
-  relayByGroup: NonNullable<AccountCardState['relayByGroup']>;
-  rawAccountSessions: AccountRuntimeSession[];
-  isInPool: boolean;
-  isActivelyServing: boolean;
-  servingModelFamily: string;
-  isGeminiActive: boolean;
-  isArgonActive: boolean;
-  isClaudeActive: boolean;
-  preferredModels: string[];
-  isDebugMode: boolean;
-  modelTab: AccountModelTab;
-  isDark: boolean;
-  isCompactMode: boolean;
-  hasNavigateToSession: boolean;
-  handlers: AccountCardHandlers;
-  s: I18nDictionary;
-}
-
-const AccountCardItem = React.memo<AccountCardItemProps>(({
-  acc,
-  snap,
-  isSingleRefreshing,
-  quotaRefreshState,
-  quotaRefreshFailed,
-  availabilityNowSeconds,
-  isPrivacyMode,
-  isIdeActive,
-  isAppCliActive,
-  isAppActive,
-  isSwitching,
-  switchFeedback,
-  relayByGroup,
-  rawAccountSessions,
-  isInPool,
-  isActivelyServing,
-  servingModelFamily,
-  isGeminiActive,
-  isArgonActive,
-  isClaudeActive,
-  preferredModels,
-  isDebugMode,
-  modelTab,
-  isDark,
-  isCompactMode,
-  hasNavigateToSession,
-  handlers,
-  s,
-}) => {
-  const cardUiModel = useMemo(() => toUiModel(acc), [acc]);
-  const anomaly = useMemo(
-    () => resolveAccountAnomaly(cardUiModel, snap, s),
-    [cardUiModel, snap, s]
-  );
-  const accSessions = useMemo(() => {
-    if (rawAccountSessions.length === 0) return EMPTY_SESSIONS;
-    const filtered = rawAccountSessions.filter((session) =>
-      modelTab === 'CLAUDE'
-        ? runtimeSchedulingGroup(session) === 'claude'
-        : runtimeSchedulingGroup(session) !== 'claude'
-    );
-    return filtered.length === 0 ? EMPTY_SESSIONS : filtered;
-  }, [rawAccountSessions, modelTab]);
-
-  const cardState = useMemo<AccountCardState>(() => ({
-    isRefreshing: isSingleRefreshing,
-    quotaRefreshState,
-    quotaRefreshFailed,
-    availabilityNowSeconds,
-    isPrivacyMode,
-    isIdeActive,
-    isAppCliActive,
-    isAppActive,
-    isSwitching,
-    switchFeedback,
-    relayByGroup,
-    activeSessions: accSessions,
-    isInPool,
-    isActivelyServing,
-    servingModelFamily,
-    isGeminiActive,
-    isArgonActive,
-    isClaudeActive,
-    isPinned: acc.is_pinned,
-    preferredModels: preferredModels.length > 0 ? preferredModels : undefined,
-    isDebugMode,
-    modelTab,
-  }), [
-    isSingleRefreshing,
-    quotaRefreshState,
-    quotaRefreshFailed,
-    availabilityNowSeconds,
-    isPrivacyMode,
-    isIdeActive,
-    isAppCliActive,
-    isAppActive,
-    isSwitching,
-    switchFeedback,
-    relayByGroup,
-    accSessions,
-    isInPool,
-    isActivelyServing,
-    servingModelFamily,
-    isGeminiActive,
-    isArgonActive,
-    isClaudeActive,
-    acc.is_pinned,
-    preferredModels,
-    isDebugMode,
-    modelTab,
-  ]);
-
-  const cardActions = useMemo<AccountCardActions>(() => ({
-    onSetActive: () => handlers.onSetActive(acc),
-    onRefresh: () => handlers.onRefresh(acc.id),
-    onCopyToken: () => handlers.onCopyToken(acc),
-    onDelete: () => handlers.onDelete(acc),
-    onTogglePin: () => handlers.onTogglePin(acc.id),
-    onCopyEmail: () => handlers.onCopyEmail(acc),
-    onConfigureProxy: () => handlers.onConfigureProxy(acc),
-    onConfigureModelDispatch: () => handlers.onConfigureModelDispatch(acc),
-    onWake: () => handlers.onWake(acc.id),
-    onManageTags: () => handlers.onManageTags(acc),
-    onScreenClaude: () => handlers.onScreenClaude(acc.id),
-    onNavigateToSession: hasNavigateToSession ? handlers.onNavigateToSession : null,
-    onDebugAPI: isDebugMode ? () => handlers.onDebugAPI(acc) : null,
-  }), [acc, handlers, isDebugMode, hasNavigateToSession]);
-
-  const onOpenAnomaly = useMemo(
-    () => () => handlers.onOpenAnomaly(acc),
-    [acc, handlers]
-  );
-
-  return (
-    <div data-flip-id={acc.id} className="flex w-full flex-col">
-      <AccountCard
-        account={cardUiModel}
-        quotaSnapshot={snap}
-        state={cardState}
-        actions={cardActions}
-        anomaly={anomaly}
-        onOpenAnomaly={onOpenAnomaly}
-        isDark={isDark}
-        isCompact={isCompactMode}
-      />
-    </div>
-  );
-});
 
 export interface AccountsScreenProps {
   accounts?: AccountInfo[];
@@ -731,70 +547,12 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     [accounts, activeRelayAssignments, accountActivity, modelTab]
   );
 
-  const relayByGroupByAccountId = useMemo(() => {
-    if (activeTabRelays.length === 0) return EMPTY_RELAY_MAP;
-    const emailById = new Map<string, string>();
-    for (const account of accounts) {
-      emailById.set(account.id, account.profile?.email || String(account.id));
-    }
-    const groups = ['gemini', 'gemini-argon', 'claude'] as const;
-    const relaysByGroup = {
-      gemini: activeTabRelays.filter((assignment) => runtimeSchedulingGroup(assignment) === 'gemini'),
-      'gemini-argon': activeTabRelays.filter((assignment) => runtimeSchedulingGroup(assignment) === 'gemini-argon'),
-      claude: activeTabRelays.filter((assignment) => runtimeSchedulingGroup(assignment) === 'claude'),
-    };
-    const involvedIds = new Set<string>();
-    for (const assignment of activeTabRelays) {
-      const sid = String(assignment.serving_account_id || assignment.servingAccountId || '');
-      const hid = String(assignment.host_account_id || assignment.hostAccountId || '');
-      if (sid) involvedIds.add(sid);
-      if (hid) involvedIds.add(hid);
-    }
-    const map = new Map<string, NonNullable<AccountCardState['relayByGroup']>>();
-    for (const acc of accounts) {
-      if (!involvedIds.has(acc.id)) continue;
-      const accEmail = (acc.profile?.email || '').trim().toLowerCase();
-      const matchesHostEmail = (email: string) => Boolean(accEmail && accEmail === email);
-      const isIdeActive = matchesHostEmail(resolvedHostEmails.ide);
-      const isAppCliActive = [
-        resolvedHostEmails.app,
-        resolvedHostEmails.cli,
-        resolvedHostEmails.vscode,
-        resolvedHostEmails.app_cli,
-      ].some(matchesHostEmail);
-      const isHostAccount = isIdeActive || isAppCliActive;
-
-      const relayByGroup: NonNullable<AccountCardState['relayByGroup']> = {};
-      for (const group of groups) {
-        const groupRelays = relaysByGroup[group];
-        const targetRelay = isHostAccount
-          ? groupRelays.find((assignment) => (assignment.host_account_id || assignment.hostAccountId) === acc.id)
-          : undefined;
-        const status: NonNullable<AccountCardState['relayByGroup']>[typeof group] = {
-          isServing: groupRelays.some((assignment) => (assignment.serving_account_id || assignment.servingAccountId) === acc.id),
-          servingStrategies: groupRelays
-            .filter((assignment) => (assignment.serving_account_id || assignment.servingAccountId) === acc.id)
-            .map((assignment) => assignment.routing_strategy as AccountServingStrategy),
-        };
-        if (targetRelay) {
-          const servingId = String(targetRelay.serving_account_id || targetRelay.servingAccountId || '');
-          const servingEmail = emailById.get(servingId) || servingId;
-          const keys = relaySuspensionMessageKeys(
-            String(targetRelay.suspended_reason || targetRelay.suspendedReason || ''),
-            String(targetRelay.routing_strategy || '')
-          );
-          status.suspendedBadgeLabel = t(keys.label);
-          status.suspendedTooltip = t(keys.tooltip, {
-            threshold: relayConfig.candidate_min_percent,
-            servingEmail: isPrivacyMode ? maskEmail(servingEmail) : servingEmail,
-          });
-        }
-        relayByGroup[group] = status;
-      }
-      map.set(acc.id, relayByGroup);
-    }
-    return map;
-  }, [activeTabRelays, accounts, resolvedHostEmails, relayConfig.candidate_min_percent, isPrivacyMode, t]);
+  const relayByGroupByAccountId = useMemo(
+    () => buildAccountRelayBadges(
+      accounts, activeTabRelays, resolvedHostEmails, relayConfig.candidate_min_percent, isPrivacyMode, t
+    ),
+    [activeTabRelays, accounts, resolvedHostEmails, relayConfig.candidate_min_percent, isPrivacyMode, t]
+  );
 
   // 过滤与排序后的展示列表；边界时钟只负责使 memo 失效，评分使用重算时的当前时间。
   const displayAccounts = useMemo(() => {
