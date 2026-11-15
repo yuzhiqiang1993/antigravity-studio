@@ -9,6 +9,6 @@ import (
 
 func TestHideCommandWindowOtherNoOp(t *testing.T) {
 	cmd := exec.Command("echo", "1")
-	hideCommandWindow(cmd)
-	hideCommandWindow(nil)
+	HideCommandWindow(cmd)
+	HideCommandWindow(nil)
 }

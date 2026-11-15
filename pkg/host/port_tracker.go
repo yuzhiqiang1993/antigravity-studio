@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 // PortHostTracker 本地 TCP 端口与发起端真实进程反查追踪器。
@@ -68,7 +69,7 @@ func (t *PortHostTracker) scanPortOwner(remotePort, proxyPort int) (string, stri
 		defer cancel()
 
 		cmd := exec.CommandContext(ctx, "netstat", "-ano", "-p", "tcp")
-		hideWindow(cmd)
+		network.HideCommandWindow(cmd)
 		out, err := cmd.Output()
 		if err != nil {
 			return "", ""

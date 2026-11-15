@@ -33,7 +33,7 @@ func runProxyCommand(name string, args ...string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
-	hideCommandWindow(cmd)
+	HideCommandWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		return ""

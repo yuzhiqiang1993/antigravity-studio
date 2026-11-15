@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 const hostProbeCommandTimeout = 3 * time.Second
@@ -20,7 +22,7 @@ func runProbeCommand(ctx context.Context, name string, args ...string) ([]byte, 
 	ctx, cancel := context.WithTimeout(ctx, hostProbeCommandTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
-	hideWindow(cmd)
+	network.HideCommandWindow(cmd)
 	cmd.WaitDelay = 100 * time.Millisecond
 	out, err := cmd.Output()
 	if ctx.Err() != nil {

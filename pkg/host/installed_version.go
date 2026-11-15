@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/update"
 )
 
@@ -104,7 +105,7 @@ func probeCliVersionContext(parent context.Context, cliPath string) string {
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, cliPath, "--version")
-	hideWindow(cmd)
+	network.HideCommandWindow(cmd)
 	cmd.WaitDelay = 100 * time.Millisecond
 	out, err := cmd.CombinedOutput()
 	if err != nil {

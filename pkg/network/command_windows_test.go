@@ -9,7 +9,7 @@ import (
 
 func TestHideCommandWindowSetsCreationFlags(t *testing.T) {
 	cmd := exec.Command("cmd.exe", "/c", "echo 1")
-	hideCommandWindow(cmd)
+	HideCommandWindow(cmd)
 	if cmd.SysProcAttr == nil {
 		t.Fatal("expected SysProcAttr to be set")
 	}

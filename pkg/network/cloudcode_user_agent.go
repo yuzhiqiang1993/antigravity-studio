@@ -18,6 +18,14 @@ const DefaultCloudCodeHostVersion = "2.28.0"
 // DefaultCloudCodeHostSubclient 是 App 宿主的 subclient 标识；CLI 宿主不使用。
 const DefaultCloudCodeHostSubclient = "hub"
 
+// DefaultCloudCodeHosts 返回官方 CloudCode 默认主机列表。
+func DefaultCloudCodeHosts() []string {
+	return []string{
+		"https://daily-cloudcode-pa.googleapis.com",
+		"https://cloudcode-pa.googleapis.com",
+	}
+}
+
 type cloudCodeHostBuildState struct {
 	version string
 	buildCL string
