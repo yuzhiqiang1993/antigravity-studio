@@ -770,6 +770,3 @@ const LegendDot: React.FC<{ color: string; label: string }> = ({ color, label })
     </span>
   </span>
 );
-
-/** 策略保存动作类型（供外部复用）。 */
-export type PolicySaveAction = (policy: ModelCompressionPolicy | null) => Promise<boolean> | boolean;

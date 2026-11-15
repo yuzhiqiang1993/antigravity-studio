@@ -6,24 +6,11 @@ import { SettingRow, SettingsCard, SettingsDivider } from '../components/Setting
 import { StudioSwitch } from '../../../components/StudioSwitch';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
+import { formatBytes } from '../../../utils/format';
 
 export interface DataSettingsSectionProps {
   config: AppConfig | null;
   onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => void;
-}
-
-/** 把字节数格式化为界面展示用的体积文案。 */
-export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let value = bytes;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex += 1;
-  }
-  const digits = unitIndex === 0 ? 0 : value >= 100 ? 0 : 1;
-  return `${value.toFixed(digits)} ${units[unitIndex]}`;
 }
 
 export const DataSettingsSection: React.FC<DataSettingsSectionProps> = ({

@@ -170,14 +170,16 @@ export function isGroupDisabled(
   return collectGroupCatalogIds(group).some((id) => disabledSet.has(id));
 }
 
-const REASONING_LEVEL_SUFFIXES = [
+export const REASONING_LEVEL_SUFFIXES = [
   '-extra-low', '-adaptive', '-x-high', '-x_high', '-xhigh', '-medium',
   '-standard', '-minimal', '-thinking', '-direct', '-default', '-auto',
   '-high', '-max', '-low', '-off',
-];
+] as const;
+
+export const CONTEXT_WINDOW_SUFFIX_RE = /\[\s*\d+(?:\.\d+)?[kmgt]?\s*\]/gi;
 
 export function stripContextWindowSuffix(value: string): string {
-  return value.replace(/\[\s*\d+(?:\.\d+)?[kmgt]?\s*\]/gi, '').trim();
+  return value.replace(CONTEXT_WINDOW_SUFFIX_RE, '').trim();
 }
 
 export function stripReasoningLevelSuffix(value: string): string {

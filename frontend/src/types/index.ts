@@ -63,30 +63,3 @@ export interface ActiveSessionTrack {
   isSubagent?: boolean;
   is_subagent?: boolean;
 }
-
-export interface UsageMetricsSummary {
-  totalTokens: number;
-  inputTokens: number;
-  outputTokens: number;
-  cachedTokens: number;
-  estimatedCostUsd: number;
-  totalCalls: number;
-}
-
-export interface UsageDailyPoint {
-  date: string;
-  totalTokens: number;
-  inputTokens: number;
-  outputTokens: number;
-  cachedTokens: number;
-  costUsd: number;
-}
-
-export interface UsageTopModelItem {
-  modelId: string;
-  tokens: number;
-  percentage: number;
-  calls: number;
-}
-
-

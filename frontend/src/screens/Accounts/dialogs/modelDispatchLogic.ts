@@ -9,27 +9,10 @@ import {
 import type {
   AccountPoolRelayConfig,
 } from '../types.ts';
-
-const REASONING_LEVEL_SUFFIXES = [
-  '-extra-low',
-  '-adaptive',
-  '-x-high',
-  '-x_high',
-  '-xhigh',
-  '-medium',
-  '-standard',
-  '-minimal',
-  '-thinking',
-  '-direct',
-  '-default',
-  '-auto',
-  '-high',
-  '-max',
-  '-low',
-  '-off',
-] as const;
-
-const CONTEXT_WINDOW_SUFFIX_RE = /\[\s*\d+(?:\.\d+)?[kmgt]?\s*\]/gi;
+import {
+  CONTEXT_WINDOW_SUFFIX_RE,
+  REASONING_LEVEL_SUFFIXES,
+} from '../../Models/grouping.ts';
 
 const DISPLAY_LEVEL_TOKENS = [
   'thinking',
