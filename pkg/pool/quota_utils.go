@@ -2,6 +2,7 @@ package pool
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -699,8 +700,7 @@ func SortAccountsByUtility(
 		return accounts
 	}
 	nowSec := time.Now().Unix()
-	sorted := make([]model.AccountInfo, len(accounts))
-	copy(sorted, accounts)
+	sorted := slices.Clone(accounts)
 
 	metrics := make(map[string]accountUtilityMetrics, len(sorted))
 	for i := range sorted {

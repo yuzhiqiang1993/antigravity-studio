@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -326,10 +327,7 @@ func (s *ActivityStore) PatchExtraMetadata(logID string, patch map[string]any) {
 	if s == nil || logID == "" || len(patch) == 0 {
 		return
 	}
-	cloned := make(map[string]any, len(patch))
-	for k, v := range patch {
-		cloned[k] = v
-	}
+	cloned := maps.Clone(patch)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.closed {

@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -152,9 +153,7 @@ func (c *DiagnosticCollector) GetAll() []ConversionDiagnostic {
 	if len(c.items) == 0 {
 		return nil
 	}
-	out := make([]ConversionDiagnostic, len(c.items))
-	copy(out, c.items)
-	return out
+	return slices.Clone(c.items)
 }
 
 // CheckLossPolicy 按策略校验诊断，命中时返回 ConversionLossException
@@ -163,10 +162,7 @@ func (c *DiagnosticCollector) CheckLossPolicy(policy ToolLossPolicy) error {
 	if c == nil {
 		return nil
 	}
-	c.mu.Lock()
-	snapshot := make([]ConversionDiagnostic, len(c.items))
-	copy(snapshot, c.items)
-	c.mu.Unlock()
+	snapshot := c.GetAll()
 
 	switch policy {
 	case ToolLossPolicyAllow:

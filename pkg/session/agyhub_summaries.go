@@ -2,6 +2,7 @@ package session
 
 import (
 	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -451,25 +452,14 @@ func readProtoFieldsWithStatus(buffer []byte) ([]protoField, bool) {
 }
 
 func readProtoVarint(buffer []byte, offset int) (uint64, int, bool) {
-	var result uint64
-	var shift uint
-	pos := offset
-	for pos < len(buffer) {
-		b := buffer[pos]
-		pos++
-		if shift == 63 && b > 1 {
-			return 0, pos, false
-		}
-		result |= uint64(b&0x7F) << shift
-		if b&0x80 == 0 {
-			return result, pos, true
-		}
-		shift += 7
-		if shift >= 64 {
-			return 0, pos, false
-		}
+	if offset < 0 || offset >= len(buffer) {
+		return 0, offset, false
 	}
-	return 0, pos, false
+	v, n := binary.Uvarint(buffer[offset:])
+	if n <= 0 {
+		return 0, offset, false
+	}
+	return v, offset + n, true
 }
 
 func findProtoField(fields []protoField, number, wire int) *protoField {
