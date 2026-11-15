@@ -183,10 +183,6 @@ func (r *InFlightRegistry) resolveEntryContextProfileLocked(e *activeEntry) Mode
 	return ModelContextProfile{}
 }
 
-func (r *InFlightRegistry) resolveEntryContextLimitLocked(e *activeEntry) int64 {
-	return r.resolveEntryContextProfileLocked(e).WorkingLimit
-}
-
 // RefreshAccountQuotas 显式刷新指定账号（或全部账号）的在途请求配额徽章并触发广播。
 func (r *InFlightRegistry) RefreshAccountQuotas(accountID string) {
 	r.mu.Lock()

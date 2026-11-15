@@ -661,13 +661,6 @@ func (s *StudioService) refreshAccountQuotaAsync(accountID string, since time.Ti
 	}()
 }
 
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
 // TrimStudioServiceMemory 供桌面宿主或测试调用的内存修剪包级函数，避免注册为 MyGo 前端 RPC。
 func TrimStudioServiceMemory(s *StudioService, lightweight bool) {
 	if s == nil {

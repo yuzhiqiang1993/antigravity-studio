@@ -35,7 +35,7 @@ func TestRelayFailureEvidenceAndBodyReplay(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			resp := &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}
-			if got := relayFailureKind(resp); got != tc.want {
+			if got := inspectRelayResponse(resp).FailureKind; got != tc.want {
 				t.Fatalf("kind=%s want=%s", got, tc.want)
 			}
 			body, err := io.ReadAll(resp.Body)

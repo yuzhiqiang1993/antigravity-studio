@@ -458,10 +458,6 @@ func isUninitializedUsageConversation(databasePath string) (bool, error) {
 	return true, nil
 }
 
-func conversationChangeSignature(databasePath string) int64 {
-	return conversationChangeSignatureWithInfo(databasePath, nil)
-}
-
 func conversationChangeSignatureWithInfo(databasePath string, dbInfo os.FileInfo) int64 {
 	id := strings.TrimSuffix(filepath.Base(databasePath), filepath.Ext(databasePath))
 	brainDir := filepath.Join(filepath.Dir(filepath.Dir(databasePath)), "brain", id, ".system_generated", "logs")

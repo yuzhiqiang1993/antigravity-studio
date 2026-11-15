@@ -1225,7 +1225,7 @@ func TestUsageScannerPartialFailureCommitsAndRetries(t *testing.T) {
 	if count != 2 || tokens != 36 || len(repo.cachedEntries) != 3 || !repo.query.lastScan.IsZero() || len(repo.query.entries) != 0 {
 		t.Fatalf("partial commit was not published or was marked fresh: count=%d tokens=%d", count, tokens)
 	}
-	if repo.scannedMtimes[failedPath] != oldCheckpoint || repo.scannedMtimes[goodPath] != conversationChangeSignature(goodPath) {
+	if repo.scannedMtimes[failedPath] != oldCheckpoint || repo.scannedMtimes[goodPath] != conversationChangeSignatureWithInfo(goodPath, nil) {
 		t.Fatal("failed target advanced checkpoint or successful target lost checkpoint")
 	}
 	data, err := os.ReadFile(repo.paths.DeepStatsCacheFile())

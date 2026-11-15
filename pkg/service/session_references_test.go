@@ -731,13 +731,7 @@ func TestCollectSessionReferencesExternalContext(t *testing.T) {
 		t.Fatalf("expected incomplete=true when cancelled context passed")
 	}
 
-	// 3. collectSessionReferencesContext 辅助方法一致性
-	refsCtx := svc.collectSessionReferencesContext(ctx)
-	if !refsCtx.incomplete {
-		t.Fatalf("expected incomplete=true when cancelled context passed to collectSessionReferencesContext")
-	}
-
-	// 4. 验证传入 StudioService 取消的 operationContext 时被正确取消
+	// 3. 验证传入 StudioService 取消的 operationContext 时被正确取消
 	svcLifecycle := &StudioService{paths: store.NewAppDataPaths(home)}
 	lCtx, lCancel := context.WithCancel(context.Background())
 	svcLifecycle.lifecycleCtx = lCtx
@@ -747,7 +741,7 @@ func TestCollectSessionReferencesExternalContext(t *testing.T) {
 		t.Fatalf("expected incomplete=true when StudioService lifecycle context is cancelled")
 	}
 
-	// 5. 验证 readCLIHistory 接收已取消 context 时立即返回 context 取消错误
+	// 4. 验证 readCLIHistory 接收已取消 context 时立即返回 context 取消错误
 	cliFile := filepath.Join(home, "history.jsonl")
 	writeSessionFixture(t, cliFile, "{\"conversationId\":\"c1\",\"display\":\"h1\"}\n")
 	var r sessionReferences
