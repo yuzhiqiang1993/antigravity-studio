@@ -429,6 +429,8 @@
     "  contain: style;",
     "}",
     ".agy-studio-hud-perf-pop{ width: min(100%, 388px); max-width: 100%; left: 0; bottom: calc(100% + 7px); padding: 11px 13px 12px; transform-origin: bottom left; transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.2s ease; }",
+    ".agy-studio-hud-ctx-pop{ width: 336px; padding: 11px 13px 12px; }",
+    ".agy-studio-hud-fold-pop{ width: 376px; padding: 11px 13px 12px; }",
     ".agy-studio-hud-subagent-pop{ width: min(100%, 372px); max-width: 100%; left: 0; bottom: calc(100% + 7px); padding: 11px 13px 10px; transform-origin: bottom left; transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.2s ease; }",
     ".agy-studio-hud-pop-head-l{ display: inline-flex; align-items: center; gap: 6px; min-width: 0; }",
     ".agy-studio-hud-pop-head-r{ display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }",
@@ -508,22 +510,38 @@
     ".agy-studio-hud-pop-src.is-live, .agy-studio-hud-pop-badge.is-live{ color: var(--hud-accent); }",
     ".agy-studio-hud-pop-src.is-warn, .agy-studio-hud-v.is-warn, .agy-studio-hud-pop-badge.is-warn{ color: var(--hud-warn); }",
     ".agy-studio-hud-pop-src.is-danger, .agy-studio-hud-v.is-danger, .agy-studio-hud-pop-badge.is-danger{ color: var(--hud-danger); }",
-    ".agy-studio-hud-bar{ position: relative; width: 100%; height: 5px; border-radius: 9999px; background: rgba(148,163,184,0.18); overflow: hidden; margin-bottom: 9px; }",
+    ".agy-studio-hud-ctx-meter{ padding: 7.5px 10px 8.5px; border-radius: 9px; background: var(--hud-grid-bg); border: 1px solid var(--hud-hair); margin-bottom: 8px; display: flex; flex-direction: column; gap: 6px; }",
+    ".agy-studio-hud-ctx-meter-top{ display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }",
+    ".agy-studio-hud-ctx-model{ font-family: var(--hud-mono); font-size: 10.5px; font-weight: 500; color: var(--hud-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }",
+    ".agy-studio-hud-ctx-model.is-hidden{ display: none; }",
+    ".agy-studio-hud-ctx-pct{ font-family: var(--hud-mono); font-size: 11.5px; font-weight: 700; color: var(--hud-fg); font-variant-numeric: tabular-nums; flex-shrink: 0; margin-left: auto; }",
+    ".agy-studio-hud-bar{ position: relative; width: 100%; height: 5.5px; border-radius: 9999px; background: rgba(148,163,184,0.18); overflow: hidden; }",
     ".agy-studio-hud-bar-fill{ height: 100%; width: 0%; border-radius: 9999px; background: var(--hud-ok); transition: width 0.25s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease; }",
-    ".agy-studio-hud-bar-threshold{ position: absolute; top: 0; bottom: 0; width: 1.5px; background: rgba(251,191,36,0.92); pointer-events: none; display: none; z-index: 2; }",
-    ".agy-studio-hud-grid3{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 9px; padding-bottom: 9px; border-bottom: 1px solid var(--hud-hair); }",
-    ".agy-studio-hud-stat{ padding: 5.5px 7px; border-radius: 8px; background: var(--hud-grid-bg); border: 1px solid var(--hud-hair); min-width: 0; }",
-    ".agy-studio-hud-stat-label{ font-size: 9.5px; color: var(--hud-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
-    ".agy-studio-hud-stat-val{ font-size: 11.5px; font-weight: 600; color: var(--hud-fg); margin-top: 2.5px; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
-    ".agy-studio-hud-rows{ display: flex; flex-direction: column; gap: 5px; }",
+    ".agy-studio-hud-bar-threshold{ position: absolute; top: 0; bottom: 0; width: 1.5px; background: rgba(245,158,11,0.92); pointer-events: none; display: none; z-index: 2; }",
+    ".agy-studio-hud-grid3{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 9px; }",
+    ".agy-studio-hud-stat{ padding: 6.5px 8.5px; border-radius: 8px; background: var(--hud-grid-bg); border: 1px solid var(--hud-hair); min-width: 0; display: flex; flex-direction: column; gap: 2px; }",
+    ".agy-studio-hud-stat-label{ font-size: 10px; font-weight: 500; color: var(--hud-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+    ".agy-studio-hud-stat-val{ font-family: var(--hud-mono); font-size: 13.5px; font-weight: 700; color: var(--hud-fg); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+    ".agy-studio-hud-ctx-sec-head{ display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 2px 5px; border-bottom: 1px solid var(--hud-border); font-size: 10px; font-weight: 600; color: var(--hud-muted); }",
+    ".agy-studio-hud-ctx-sec-head > span:last-child{ color: var(--hud-fg); opacity: 0.88; }",
+    ".agy-studio-hud-rows{ display: flex; flex-direction: column; }",
     ".agy-studio-hud-rows-sep{ height: 1px; background: var(--hud-hair); margin: 2px 0; }",
-    ".agy-studio-hud-row{ display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; min-width: 0; }",
+    ".agy-studio-hud-row{ display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; padding: 4.5px 2px; border-radius: 5px; transition: background-color 0.14s ease; min-width: 0; }",
+    ".agy-studio-hud-row + .agy-studio-hud-row{ border-top: 1px solid var(--hud-hair); }",
     ".agy-studio-hud-row.is-hidden{ display: none; }",
-    ".agy-studio-hud-row-left{ display: inline-flex; align-items: center; gap: 5.5px; color: var(--hud-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
-    ".agy-studio-hud-dot{ width: 5.5px; height: 5.5px; border-radius: 9999px; flex-shrink: 0; }",
-    ".agy-studio-hud-row-val{ font-weight: 600; color: var(--hud-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; max-width: 196px; }",
-    ".agy-studio-hud-fold-row{ display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--hud-muted); padding: 2px 0; }",
-    ".agy-studio-hud-fold-row strong{ color: var(--hud-fg); font-weight: 600; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+    ".agy-studio-hud-row-left{ display: inline-flex; align-items: center; gap: 6px; color: var(--hud-muted); font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+    ".agy-studio-hud-dot{ width: 5px; height: 5px; border-radius: 9999px; flex-shrink: 0; opacity: 0.88; }",
+    ".agy-studio-hud-row-val{ font-family: var(--hud-mono); font-size: 11px; font-weight: 600; color: var(--hud-fg); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; max-width: 196px; }",
+    ".agy-studio-hud-fold-tip{ font-size: 10px; font-weight: 500; color: var(--hud-muted); white-space: nowrap; flex-shrink: 0; }",
+    ".agy-studio-hud-fold-route{ padding: 7.5px 10px; border-radius: 9px; background: var(--hud-grid-bg); border: 1px solid var(--hud-hair); margin-bottom: 7px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }",
+    ".agy-studio-hud-fold-route-model{ font-family: var(--hud-mono); font-size: 10.5px; font-weight: 500; color: var(--hud-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+    ".agy-studio-hud-fold-route-model.is-hidden{ display: none; }",
+    ".agy-studio-hud-fold-route-empty{ font-size: 10.5px; color: var(--hud-muted); }",
+    ".agy-studio-hud-fold-route-empty.is-hidden{ display: none; }",
+    ".agy-studio-hud-fold-grid2{ display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.82fr); gap: 6px; }",
+    ".agy-studio-hud-fold-card{ padding: 7px 9.5px; border-radius: 9px; background: var(--hud-grid-bg); border: 1px solid var(--hud-hair); display: flex; flex-direction: column; gap: 2.5px; min-width: 0; }",
+    ".agy-studio-hud-fold-card-k{ font-size: 10px; font-weight: 500; color: var(--hud-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+    ".agy-studio-hud-fold-card-v{ font-family: var(--hud-mono); font-size: 11px; font-weight: 600; color: var(--hud-fg); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.28; }",
     ".agy-studio-hud-toast{",
     "  position: absolute;",
     "  bottom: calc(100% + 9px);",
@@ -1181,13 +1199,13 @@
     }
   }
 
-  function createSummaryRow(labelText) {
-    var row = el("div", "agy-studio-hud-fold-row");
-    var label = el("span", "", labelText);
-    var val = el("strong", "", "-");
-    row.appendChild(label);
-    row.appendChild(val);
-    return { row: row, val: val };
+  function createFoldSummaryCard(labelText) {
+    var card = el("div", "agy-studio-hud-fold-card");
+    var label = el("span", "agy-studio-hud-fold-card-k", labelText);
+    var val = el("strong", "agy-studio-hud-fold-card-v", "-");
+    card.appendChild(label);
+    card.appendChild(val);
+    return { row: card, val: val };
   }
 
   function createModelChainRow(labelText) {
@@ -1439,23 +1457,29 @@
     ctxSeg.appendChild(capSep);
     ctxSeg.appendChild(capLabel);
 
-    var ctxPop = el("div", "agy-studio-hud-popover");
+    var ctxPop = el("div", "agy-studio-hud-popover agy-studio-hud-ctx-pop");
     var ctxHead = el("div", "agy-studio-hud-pop-head");
     ctxHead.appendChild(el("span", "", "上下文窗口占用"));
     var ctxBadges = el("div", "agy-studio-hud-pop-badges");
-    var ctxModelBadge = el("span", "agy-studio-hud-pop-badge", "");
     var ctxSourceBadge = el("span", "agy-studio-hud-pop-src", "新会话");
-    ctxBadges.appendChild(ctxModelBadge);
     ctxBadges.appendChild(ctxSourceBadge);
     ctxHead.appendChild(ctxBadges);
     ctxPop.appendChild(ctxHead);
 
+    var ctxMeter = el("div", "agy-studio-hud-ctx-meter");
+    var ctxMeterTop = el("div", "agy-studio-hud-ctx-meter-top");
+    var ctxModelBadge = el("span", "agy-studio-hud-ctx-model is-hidden", "");
+    var ctxPopPct = el("span", "agy-studio-hud-ctx-pct", "--%");
+    ctxMeterTop.appendChild(ctxModelBadge);
+    ctxMeterTop.appendChild(ctxPopPct);
     var ctxBar = el("div", "agy-studio-hud-bar");
     var ctxBarFill = el("div", "agy-studio-hud-bar-fill");
     var ctxBarThreshold = el("div", "agy-studio-hud-bar-threshold");
     ctxBar.appendChild(ctxBarFill);
     ctxBar.appendChild(ctxBarThreshold);
-    ctxPop.appendChild(ctxBar);
+    ctxMeter.appendChild(ctxMeterTop);
+    ctxMeter.appendChild(ctxBar);
+    ctxPop.appendChild(ctxMeter);
 
     var ctxGrid = el("div", "agy-studio-hud-grid3");
     var usedStat = createStatBlock("已用上下文");
@@ -1466,14 +1490,19 @@
     ctxGrid.appendChild(remStat.box);
     ctxPop.appendChild(ctxGrid);
 
+    var ctxSecHead = el("div", "agy-studio-hud-ctx-sec-head");
+    ctxSecHead.appendChild(el("span", "", "构成明细"));
+    ctxSecHead.appendChild(el("span", "", "占用"));
+    ctxPop.appendChild(ctxSecHead);
+
     var ctxRows = el("div", "agy-studio-hud-rows");
     var ctxRowItems = [
-      createRow("User", "#60a5fa"),
-      createRow("Assistant", "#a78bfa"),
-      createRow("Thinking", "#f59e0b"),
-      createRow("Tools", "#2dd4bf"),
-      createRow("Summaries", "#94a3b8"),
-      createRow("Attachments", "#fb7185")
+      createRow("User", "#5b82b8"),
+      createRow("Assistant", "#7f76b3"),
+      createRow("Thinking", "#b38246"),
+      createRow("Tools", "#3a8e7a"),
+      createRow("Summaries", "#7e8b9c"),
+      createRow("Attachments", "#b36f7b")
     ];
     for (var i = 0; i < ctxRowItems.length; i++) {
       ctxRowItems[i].row.classList.add("is-hidden");
@@ -1536,19 +1565,37 @@
     var foldPop = el("div", "agy-studio-hud-popover agy-studio-hud-fold-pop align-right");
     var foldPopHead = el("div", "agy-studio-hud-pop-head");
     foldPopHead.appendChild(el("span", "", "实时生成与用量摘要"));
-    var foldPopSub = el("span", "agy-studio-hud-pop-badge", "已折叠 · 点击展开顶栏");
+    var foldPopSub = el("span", "agy-studio-hud-fold-tip", "点击展开");
     foldPopHead.appendChild(foldPopSub);
     foldPop.appendChild(foldPopHead);
-    var foldSumRoute = createSummaryRow("调度路由");
-    var foldSumIO = createSummaryRow("输入 / 输出");
-    var foldSumCache = createSummaryRow("缓存命中");
-    var foldSumLatency = createSummaryRow("TTFT / 耗时 / 速率");
-    var foldSumUsage = createSummaryRow("会话累计 / 费用");
-    foldPop.appendChild(foldSumRoute.row);
-    foldPop.appendChild(foldSumIO.row);
-    foldPop.appendChild(foldSumCache.row);
-    foldPop.appendChild(foldSumLatency.row);
-    foldPop.appendChild(foldSumUsage.row);
+
+    var foldRouteCard = el("div", "agy-studio-hud-fold-route");
+    var foldRouteTop = el("div", "agy-studio-hud-pipe-row is-hidden");
+    var foldRouteTopLeft = el("div", "agy-studio-hud-pipe-left");
+    var foldRouteStrat = el("span", "agy-studio-hud-hop-node is-strat is-hidden", "");
+    var foldRouteAcc = el("span", "agy-studio-hud-hop-node is-acc is-hidden", "");
+    foldRouteTopLeft.appendChild(foldRouteStrat);
+    foldRouteTopLeft.appendChild(foldRouteAcc);
+    var foldRouteQuota = el("span", "agy-studio-hud-pipe-quota is-hidden", "");
+    foldRouteTop.appendChild(foldRouteTopLeft);
+    foldRouteTop.appendChild(foldRouteQuota);
+    var foldRouteModel = el("span", "agy-studio-hud-fold-route-model is-hidden", "");
+    var foldRouteEmpty = el("span", "agy-studio-hud-fold-route-empty", "-");
+    foldRouteCard.appendChild(foldRouteTop);
+    foldRouteCard.appendChild(foldRouteModel);
+    foldRouteCard.appendChild(foldRouteEmpty);
+    foldPop.appendChild(foldRouteCard);
+
+    var foldGrid2 = el("div", "agy-studio-hud-fold-grid2");
+    var foldSumIO = createFoldSummaryCard("输入 / 输出");
+    var foldSumCache = createFoldSummaryCard("缓存命中");
+    var foldSumLatency = createFoldSummaryCard("首字 / 耗时 / 速率");
+    var foldSumUsage = createFoldSummaryCard("会话累计 / 费用");
+    foldGrid2.appendChild(foldSumIO.row);
+    foldGrid2.appendChild(foldSumCache.row);
+    foldGrid2.appendChild(foldSumLatency.row);
+    foldGrid2.appendChild(foldSumUsage.row);
+    foldPop.appendChild(foldGrid2);
     foldBtn.appendChild(foldPop);
 
     var toast = el("div", "agy-studio-hud-toast");
@@ -1561,9 +1608,9 @@
     hud.appendChild(toast);
 
     // 点击切换上下文详情弹窗（移除 hover 触发，避免无意识悬浮误触）
-    var alignCtx = function () { adjustPopoverAlign(ctxSeg, ctxPop, 308); };
+    var alignCtx = function () { adjustPopoverAlign(ctxSeg, ctxPop, 340); };
     var alignOptTip = function () { adjustPopoverAlign(optBtn, optTip, 220); };
-    var alignFold = function () { adjustPopoverAlign(foldBtn, foldPop, 308); };
+    var alignFold = function () { adjustPopoverAlign(foldBtn, foldPop, 380); };
     bindClickTogglePopover(ctxSeg, ctxPop, ctxSeg, alignCtx);
     optBtn.addEventListener("mouseenter", alignOptTip);
     optBtn.addEventListener("focusin", alignOptTip);
@@ -1592,6 +1639,7 @@
       capSep: capSep,
       capLabel: capLabel,
       ctxModelBadge: ctxModelBadge,
+      ctxPopPct: ctxPopPct,
       ctxSourceBadge: ctxSourceBadge,
       ctxBarFill: ctxBarFill,
       ctxBarThreshold: ctxBarThreshold,
@@ -1607,7 +1655,12 @@
       optTipSep: optTipSep,
       optTipModel: optTipModel,
       foldBtn: foldBtn,
-      foldSumRoute: foldSumRoute.val,
+      foldRouteTop: foldRouteTop,
+      foldRouteStrat: foldRouteStrat,
+      foldRouteAcc: foldRouteAcc,
+      foldRouteQuota: foldRouteQuota,
+      foldRouteModel: foldRouteModel,
+      foldRouteEmpty: foldRouteEmpty,
       foldSumIO: foldSumIO.val,
       foldSumCache: foldSumCache.val,
       foldSumLatency: foldSumLatency.val,
@@ -1919,11 +1972,37 @@
     try {
       var rect = triggerEl.getBoundingClientRect();
       var vw = window.innerWidth || document.documentElement.clientWidth || 800;
-      var needed = minWidthPx || 280;
-      if (rect.left + needed > vw) {
+      var cardEl = (state.observedFooter && findComposerCard(state.observedFooter)) ||
+        (typeof triggerEl.closest === "function" ? triggerEl.closest(".surface-composer-card, [data-testid='agent-input-box']") : null);
+      var cardRect = cardEl && typeof cardEl.getBoundingClientRect === "function" ? cardEl.getBoundingClientRect() : null;
+      var boundLeft = (cardRect && cardRect.width > 0) ? Math.max(0, cardRect.left + 6) : 8;
+      var boundRight = (cardRect && cardRect.width > 0) ? Math.min(vw - 8, cardRect.right - 6) : (vw - 8);
+      var maxAllowedWidth = Math.max(220, Math.floor(boundRight - boundLeft));
+      var needed = Math.min(minWidthPx || 280, maxAllowedWidth);
+      popEl.style.maxWidth = maxAllowedWidth + "px";
+
+      var spaceRight = boundRight - rect.left;
+      var spaceLeft = rect.right - boundLeft;
+      if (spaceRight < needed && spaceLeft >= spaceRight) {
         popEl.classList.add("align-right");
+        var overflowLeft = (rect.right - needed) - boundLeft;
+        if (overflowLeft < 0) {
+          popEl.style.right = Math.round(overflowLeft) + "px";
+          popEl.style.left = "auto";
+        } else {
+          popEl.style.right = "";
+          popEl.style.left = "";
+        }
       } else {
         popEl.classList.remove("align-right");
+        var overflowRight = (rect.left + needed) - boundRight;
+        if (overflowRight > 0) {
+          popEl.style.left = Math.round(-overflowRight) + "px";
+          popEl.style.right = "auto";
+        } else {
+          popEl.style.left = "";
+          popEl.style.right = "";
+        }
       }
     } catch (_) {
       // 忽略布局测量异常
@@ -2586,7 +2665,10 @@
       e.ctxBarFill.style.width = "0%";
       e.ctxBarFill.style.backgroundColor = "var(--hud-ok)";
       e.ctxBarThreshold.style.display = "none";
+      setTextIfChanged(e.ctxPopPct, "--%");
+      e.ctxPopPct.style.color = "";
       setTextIfChanged(e.ctxModelBadge, "");
+      setClassFlag(e.ctxModelBadge, "is-hidden", true);
       setTextIfChanged(e.ctxSourceBadge, rootSrcLabel || "新会话");
       applyAlertStyle(e.ctxSourceBadge, "");
       setTextIfChanged(e.usedStat, "-");
@@ -2620,7 +2702,8 @@
       var offset = e.circumference * (1 - pct / 100);
       e.ringFill.style.strokeDashoffset = offset.toFixed(2);
       e.ringFill.style.stroke = color;
-      setTextIfChanged(e.pctLabel, (pct >= 10 || pct === 0 ? Math.round(pct) : pct.toFixed(1)) + "%");
+      var pctDisplay = (pct >= 10 || pct === 0 ? Math.round(pct) : pct.toFixed(1)) + "%";
+      setTextIfChanged(e.pctLabel, pctDisplay);
 
       var ctxModel = pick(ctxData, "model_id", "modelId", "model") || "";
       var ctxSrcLabel = pick(ctxData, "source_label", "sourceLabel") || rootSrcLabel || "已绑定";
@@ -2631,6 +2714,8 @@
 
       e.ctxBarFill.style.width = pct.toFixed(1) + "%";
       e.ctxBarFill.style.backgroundColor = color;
+      setTextIfChanged(e.ctxPopPct, pctDisplay);
+      e.ctxPopPct.style.color = color === "var(--hud-ok)" ? "" : color;
 
       if (limit > 0 && compThreshold > 0 && compThreshold < limit) {
         e.ctxBarThreshold.style.left = Math.min(99, Math.max(1, (compThreshold / limit) * 100)).toFixed(1) + "%";
@@ -2641,6 +2726,7 @@
       }
 
       setTextIfChanged(e.ctxModelBadge, ctxModel);
+      setClassFlag(e.ctxModelBadge, "is-hidden", !ctxModel);
       e.ctxModelBadge.title = ctxModel;
       setTextIfChanged(e.ctxSourceBadge, ctxSrcLabel);
       applyAlertStyle(e.ctxSourceBadge, perfData && pick(perfData, "status") === "streaming" ? "streaming" : "");
@@ -2651,11 +2737,11 @@
       var breakdownKind = pick(ctxData, "breakdown_kind", "breakdownKind") || "";
       var items = e.ctxRowItems;
       if (breakdownKind === "gateway_5") {
-        setRowItem(items[0], true, "System", "#60a5fa", formatTokens(numVal(pick(ctxData, "system_prompt_tokens", "systemPromptTokens"), 0)));
-        setRowItem(items[1], true, "Tools", "#2dd4bf", formatTokens(numVal(pick(ctxData, "tools_tokens", "toolsTokens"), 0)));
-        setRowItem(items[2], true, "MCP", "#a78bfa", formatTokens(numVal(pick(ctxData, "mcp_tokens", "mcpTokens"), 0)));
-        setRowItem(items[3], true, "Skills", "#f59e0b", formatTokens(numVal(pick(ctxData, "skills_tokens", "skillsTokens"), 0)));
-        setRowItem(items[4], true, "Messages", "#34d399", formatTokens(numVal(pick(ctxData, "messages_tokens", "messagesTokens"), 0)));
+        setRowItem(items[0], true, "System", "#5b82b8", formatTokens(numVal(pick(ctxData, "system_prompt_tokens", "systemPromptTokens"), 0)));
+        setRowItem(items[1], true, "Tools", "#3a8e7a", formatTokens(numVal(pick(ctxData, "tools_tokens", "toolsTokens"), 0)));
+        setRowItem(items[2], true, "MCP", "#7f76b3", formatTokens(numVal(pick(ctxData, "mcp_tokens", "mcpTokens"), 0)));
+        setRowItem(items[3], true, "Skills", "#b38246", formatTokens(numVal(pick(ctxData, "skills_tokens", "skillsTokens"), 0)));
+        setRowItem(items[4], true, "Messages", "#4f9478", formatTokens(numVal(pick(ctxData, "messages_tokens", "messagesTokens"), 0)));
         setRowItem(items[5], false);
       } else if (breakdownKind === "conversation_6") {
         var uTok = numVal(pick(ctxData, "user_tokens", "userTokens"), 0);
@@ -2665,23 +2751,23 @@
         var sTok = numVal(pick(ctxData, "summaries_tokens", "summariesTokens"), 0);
         var attTok = numVal(pick(ctxData, "attachments_tokens", "attachmentsTokens", "attachment_tokens", "attachmentTokens"), 0);
         var attCnt = numVal(pick(ctxData, "attachment_count", "attachmentCount", "attachments_count", "attachmentsCount"), 0);
-        setRowItem(items[0], true, "User", "#60a5fa", formatTokens(uTok));
-        setRowItem(items[1], true, "Assistant", "#a78bfa", formatTokens(aTok));
-        setRowItem(items[2], true, "Thinking", "#f59e0b", formatTokens(thTok));
-        setRowItem(items[3], true, "Tools", "#2dd4bf", formatTokens(tlTok));
-        setRowItem(items[4], true, "Summaries", "#94a3b8", formatTokens(sTok));
-        setRowItem(items[5], true, "Attachments", "#fb7185", attCnt > 0 ? attCnt + " 个 (" + formatTokens(attTok) + ")" : formatTokens(attTok));
+        setRowItem(items[0], true, "User", "#5b82b8", formatTokens(uTok));
+        setRowItem(items[1], true, "Assistant", "#7f76b3", formatTokens(aTok));
+        setRowItem(items[2], true, "Thinking", "#b38246", formatTokens(thTok));
+        setRowItem(items[3], true, "Tools", "#3a8e7a", formatTokens(tlTok));
+        setRowItem(items[4], true, "Summaries", "#7e8b9c", formatTokens(sTok));
+        setRowItem(items[5], true, "Attachments", "#b36f7b", attCnt > 0 ? attCnt + " 个 (" + formatTokens(attTok) + ")" : formatTokens(attTok));
       } else {
         var stepsCount = numVal(pick(ctxData, "steps_count", "stepsCount"), 0);
         var pCacheRead = perfData ? numVal(pick(perfData, "cache_read_tokens", "cacheReadTokens"), 0) : 0;
         var pInTotal = perfData ? numVal(pick(perfData, "input_tokens", "inputTokens"), 0) + pCacheRead + numVal(pick(perfData, "cache_write_tokens", "cacheWriteTokens"), 0) : used;
         var pOutTok = perfData ? numVal(pick(perfData, "output_tokens", "outputTokens"), 0) : 0;
         var pHitPctText = pInTotal > 0 && pCacheRead > 0 ? formatTokens(pCacheRead) + " (" + Math.round((pCacheRead / pInTotal) * 100) + "%)" : formatTokens(pCacheRead);
-        setRowItem(items[0], used > 0, "输入水位", "#60a5fa", formatTokens(used));
-        setRowItem(items[1], pCacheRead > 0, "缓存命中", "#34d399", pHitPctText);
-        setRowItem(items[2], pOutTok > 0, "本轮输出", "#a78bfa", formatTokens(pOutTok));
-        setRowItem(items[3], stepsCount > 0, "交互轮次", "#2dd4bf", stepsCount + " 轮");
-        setRowItem(items[4], compThreshold > 0, "压缩阈值", "#f59e0b", formatTokens(compThreshold));
+        setRowItem(items[0], used > 0, "输入水位", "#5b82b8", formatTokens(used));
+        setRowItem(items[1], pCacheRead > 0, "缓存命中", "#4f9478", pHitPctText);
+        setRowItem(items[2], pOutTok > 0, "本轮输出", "#7f76b3", formatTokens(pOutTok));
+        setRowItem(items[3], stepsCount > 0, "交互轮次", "#3a8e7a", stepsCount + " 轮");
+        setRowItem(items[4], compThreshold > 0, "压缩阈值", "#b38246", formatTokens(compThreshold));
         setRowItem(items[5], false);
       }
     }
@@ -2715,7 +2801,14 @@
       setClassFlag(e.pipeShortReason, "is-hidden", true);
       setClassFlag(e.hopReason, "is-hidden", true);
       setClassFlag(e.modelChainBox, "is-hidden", true);
-      setTextIfChanged(e.foldSumRoute, "-");
+      setClassFlag(e.foldRouteTop, "is-hidden", true);
+      setTextIfChanged(e.foldRouteStrat, "");
+      setTextIfChanged(e.foldRouteAcc, "");
+      setTextIfChanged(e.foldRouteQuota, "");
+      setTextIfChanged(e.foldRouteModel, "");
+      setClassFlag(e.foldRouteModel, "is-hidden", true);
+      setTextIfChanged(e.foldRouteEmpty, "-");
+      setClassFlag(e.foldRouteEmpty, "is-hidden", false);
       return;
     }
 
@@ -2825,11 +2918,22 @@
     setModelChainRow(e.mcRespRow, hasModelRemap && showResp, respModel);
     setClassFlag(e.modelChainBox, "is-hidden", !hasModelRemap);
 
-    var routeParts = [];
-    if (stratLabel) routeParts.push(stratLabel);
-    if (carrierText) routeParts.push(carrierText);
-    if (displayModel) routeParts.push(displayModel);
-    setTextIfChanged(e.foldSumRoute, routeParts.length > 0 ? routeParts.join(" · ") : "-");
+    setTextIfChanged(e.foldRouteStrat, stratLabel);
+    setClassFlag(e.foldRouteStrat, "is-hidden", !stratLabel);
+    setClassFlag(e.foldRouteStrat, "is-relay", Boolean(isRelayed && retryCount <= 0));
+    setClassFlag(e.foldRouteStrat, "is-warn", retryCount > 0);
+    setTextIfChanged(e.foldRouteAcc, carrierText);
+    setClassFlag(e.foldRouteAcc, "is-hidden", !carrierText);
+    setTextIfChanged(e.foldRouteQuota, quotaText);
+    setClassFlag(e.foldRouteQuota, "is-hidden", !quotaText);
+    var hasFoldTop = Boolean(stratLabel || carrierText || quotaText);
+    setClassFlag(e.foldRouteTop, "is-hidden", !hasFoldTop);
+    setTextIfChanged(e.foldRouteModel, displayModel);
+    e.foldRouteModel.title = modelFullTitle || displayModel || "";
+    setClassFlag(e.foldRouteModel, "is-hidden", !displayModel);
+    var hasFoldAny = Boolean(hasFoldTop || displayModel);
+    setTextIfChanged(e.foldRouteEmpty, hasFoldAny ? "" : "-");
+    setClassFlag(e.foldRouteEmpty, "is-hidden", hasFoldAny);
   }
 
     // 2. 渲染顶部外槽顶眉（全链路调度身份链 + 所属子代理 + 纯数字遥测轨）与折叠摘要

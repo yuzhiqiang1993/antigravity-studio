@@ -1010,7 +1010,9 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
   // Verify collapsed summary includes 调度路由
   const foldBtn = hud.querySelector('.agy-studio-hud-fold-btn');
   foldBtn.click();
-  assert.match(foldBtn.textContent, /故障转移 · backup@example\.com · gemini-3-pro-preview-05/);
+  assert.match(foldBtn.textContent, /故障转移/);
+  assert.match(foldBtn.textContent, /backup@example\.com/);
+  assert.match(foldBtn.textContent, /gemini-3-pro-preview-05/);
 
   // Inactive RPC & local transcript snapshots show "空闲中" chip while preserving data source in popover badge and hiding "未经网关"
   env.window.__studioOnMetricsUpdate({
