@@ -18,7 +18,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-func TestSessionMutationRejectsAmbiguityBeforeBatch(t *testing.T) {
+func TestSessionMutationUpdatesMultipleRootsAndReportsPartialFailure(t *testing.T) {
 	home := t.TempDir()
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
@@ -72,56 +72,7 @@ func TestSessionMutationRejectsAmbiguityBeforeBatch(t *testing.T) {
 	}
 }
 
-func TestConfirmedSessionRenameHost(t *testing.T) {
-	id := "session-1234"
-	for _, tc := range []struct {
-		name             string
-		refs, structured sessionReferences
-		want             model.HostType
-	}{
-		{"unknown", sessionReferences{}, sessionReferences{}, ""},
-		{"explicit App", sessionReferences{byID: map[string]map[string]bool{id: {model.SessionSourceStandaloneApp: true}}}, sessionReferences{}, model.HostTypeApp},
-		{"shared IDE", sessionReferences{byID: map[string]map[string]bool{id: {model.SessionSourceIDE: true}}}, sessionReferences{byID: map[string]map[string]bool{id: {model.SessionSourceIDE: true}}}, model.HostTypeIDE},
-		{"VS Code", sessionReferences{byID: map[string]map[string]bool{id: {model.SessionSourceVSCode: true}}}, sessionReferences{}, model.HostTypeExtension},
-		{"CLI", sessionReferences{byID: map[string]map[string]bool{id: {model.SessionSourceCLI: true}}}, sessionReferences{}, model.HostTypeCLI},
-		{"conflict", sessionReferences{byID: map[string]map[string]bool{id: {model.SessionSourceIDE: true, model.SessionSourceVSCode: true}}}, sessionReferences{}, ""},
-		{"changed references", sessionReferences{byID: map[string]map[string]bool{id: {model.SessionSourceIDE: true}}}, sessionReferences{byID: map[string]map[string]bool{id: {model.SessionSourceVSCode: true}}}, ""},
-		{"incomplete", sessionReferences{byID: map[string]map[string]bool{id: {model.SessionSourceIDE: true}}, incomplete: true}, sessionReferences{}, ""},
-		{"second scan incomplete", sessionReferences{byID: map[string]map[string]bool{id: {model.SessionSourceIDE: true}}}, sessionReferences{incomplete: true}, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := confirmedSessionRenameHost(id, tc.refs, tc.structured); got != tc.want {
-				t.Fatalf("notification host = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestMultiRootNotificationHostRequiresUniqueReference(t *testing.T) {
-	const id = "session-1234"
-	for _, tc := range []struct {
-		name       string
-		structured sessionReferences
-		source     model.SessionSourceType
-		want       model.HostType
-	}{
-		{"no reference", sessionReferences{}, model.SessionSourceStandaloneApp, ""},
-		{"incomplete scan", sessionReferences{incomplete: true}, model.SessionSourceStandaloneApp, ""},
-		{"multiple references", sessionReferences{byID: map[string]map[string]bool{id: {model.SessionSourceIDE: true, model.SessionSourceVSCode: true}}}, model.SessionSourceIDE, ""},
-		{"unknown client", sessionReferences{byID: map[string]map[string]bool{id: {unknownSessionHostClient: true}}}, model.SessionSourceStandaloneApp, ""},
-		{"incompatible physical root", sessionReferences{byID: map[string]map[string]bool{id: {model.SessionSourceIDE: true}}}, model.SessionSourceCLI, ""},
-		{"confirmed IDE", sessionReferences{byID: map[string]map[string]bool{id: {model.SessionSourceIDE: true}}}, model.SessionSourceIDE, model.HostTypeIDE},
-		{"confirmed App", sessionReferences{byID: map[string]map[string]bool{id: {model.SessionSourceStandaloneApp: true}}}, model.SessionSourceStandaloneApp, model.HostTypeApp},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := multiRootNotificationHost(id, tc.structured, tc.source); got != tc.want {
-				t.Fatalf("notification host = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestSessionMutationRejectsMultipleHostReferences(t *testing.T) {
+func TestSessionMutationAllowsMultipleHostReferences(t *testing.T) {
 	home := t.TempDir()
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
@@ -148,7 +99,7 @@ func TestSessionMutationRejectsMultipleHostReferences(t *testing.T) {
 	}
 }
 
-func TestSessionMutationChecksAllMetadataRoots(t *testing.T) {
+func TestSessionMutationDoesNotRejectOtherRootMetadata(t *testing.T) {
 	for _, later := range []string{`{"hostClient":"vscode"}`, `{broken`} {
 		t.Run(later, func(t *testing.T) {
 			home := t.TempDir()
@@ -206,10 +157,6 @@ func TestSharedIDEMutationsOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, app}, {model.SessionSourceIDE, ide}}}
-	_, scope, target, err := svc.safeSessionMutationTarget(id)
-	if err != nil || scope == nil || target != model.HostTypeIDE {
-		t.Fatalf("shared IDE target = %v, %q, %v", scope, target, err)
-	}
 	if err := svc.RenameSession(id, "new-title"); err != nil {
 		t.Fatal(err)
 	}
@@ -545,14 +492,6 @@ func TestAppSummaryNotificationEvidence(t *testing.T) {
 	indexPath := filepath.Join(root, "agyhub_summaries_proto.pb")
 	writeSessionFixture(t, indexPath, string(append(entry(id), entry(vscode)...)))
 	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, root}}}
-	_, _, target, err := svc.safeSessionMutationTarget(id)
-	if err != nil || target != model.HostTypeApp {
-		t.Fatalf("App summary target = %q, %v", target, err)
-	}
-	_, _, target, err = svc.safeSessionMutationTarget(vscode)
-	if err != nil || target != model.HostTypeExtension {
-		t.Fatalf("structured VS Code target = %q, %v", target, err)
-	}
 	items, err := svc.GetSessions(model.SessionFilter{})
 	if err != nil {
 		t.Fatal(err)
