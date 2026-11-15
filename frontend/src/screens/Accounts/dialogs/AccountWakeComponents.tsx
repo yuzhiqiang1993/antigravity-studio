@@ -352,3 +352,77 @@ export function familyFiveHourCountdown(
   const match = lowestQuota(activeBuckets);
   return match ? formatCompactCountdown(match.resetTimeEpochSeconds, nowEpochSeconds) : null;
 }
+
+/** 唤醒向导底部按钮（对齐 App M3 现代设计语言） */
+export const FooterButton: React.FC<{
+  label: string;
+  icon?: React.ReactNode;
+  variant: 'primary' | 'tonal' | 'outlined';
+  disabled?: boolean;
+  isDestructive?: boolean;
+  onClick: () => void;
+}> = ({ label, icon, variant, disabled = false, isDestructive = false, onClick }) => {
+  const styles = (() => {
+    if (disabled) {
+      return {
+        backgroundColor:
+          variant === 'outlined'
+            ? 'transparent'
+            : 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 8%, transparent)',
+        color: 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 35%, transparent)',
+        borderColor:
+          variant === 'outlined'
+            ? 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)'
+            : 'transparent',
+      };
+    }
+    if (isDestructive) {
+      return {
+        backgroundColor: 'var(--studio-status-destructive, #B91C1C)',
+        color: 'var(--studio-status-on-destructive, #FFFFFF)',
+        borderColor: 'var(--studio-status-destructive-border, rgba(185,28,28,0.40))',
+      };
+    }
+    switch (variant) {
+      case 'primary':
+        return {
+          backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
+          color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+          borderColor: 'transparent',
+          boxShadow: '0 1px 3px rgba(2, 132, 199, 0.25)',
+        };
+      case 'tonal':
+        return {
+          backgroundColor:
+            'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 85%, transparent)',
+          color: 'var(--studio-text-primary, #0F172A)',
+          borderColor:
+            'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)',
+        };
+      default:
+        return {
+          backgroundColor: 'transparent',
+          color: 'var(--studio-text-secondary, #334155)',
+          borderColor:
+            'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+        };
+    }
+  })();
+
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className={`flex h-[36px] items-center gap-1.5 rounded-xl border px-3.5 text-[12.5px] font-semibold transition-all select-none ${
+        disabled
+          ? 'cursor-not-allowed opacity-60'
+          : 'cursor-pointer hover:brightness-105 active:scale-[0.98]'
+      }`}
+      style={styles}
+    >
+      {icon}
+      <span>{label}</span>
+    </button>
+  );
+};

@@ -6,6 +6,7 @@ import { type ActivityToolCall } from './endpointClassifier';
 import { resolveToolActionSpec } from '../../utils/actionLabels.ts';
 import {
   MAX_SAFE_RENDER_CHARS,
+  parseHeaderEntries,
   tryPrettyJson,
   SURFACE_CARD,
   SURFACE_SUNKEN,
@@ -154,6 +155,61 @@ export const PayloadBodyBlock: React.FC<{
         >
           显示全文（{rendered.length} 字符）
         </button>
+      )}
+    </div>
+  );
+};
+
+/** 请求/响应 Headers 展示块：键值对列表 + 原始文本回退 + 复制。 */
+export const PayloadHeaderBlock: React.FC<{
+  title: string;
+  raw?: string | null;
+  onCopy: (text: string, field: string) => void;
+  copiedField: string | null;
+}> = ({ title, raw, onCopy, copiedField }) => {
+  if (!raw || raw.trim() === '') return null;
+  const entries = parseHeaderEntries(raw);
+  const copyField = `hdr-${title}`;
+
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <div className="text-[11px] font-medium" style={{ color: TEXT_SECONDARY }}>
+          {title}
+        </div>
+        <button
+          onClick={() => onCopy(tryPrettyJson(raw), copyField)}
+          className="flex cursor-pointer items-center gap-1 text-[10px]"
+          style={{ color: TEXT_TERTIARY }}
+          title="复制该段内容"
+        >
+          {copiedField === copyField ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+          <span>{copiedField === copyField ? '已复制' : '复制'}</span>
+        </button>
+      </div>
+      {entries.length > 0 ? (
+        <div
+          className="max-h-44 select-text divide-y overflow-y-auto rounded-xl border"
+          style={{ backgroundColor: SURFACE_SUNKEN, borderColor: OUTLINE }}
+        >
+          {entries.map(([k, v]) => (
+            <div key={k} className="flex gap-2 px-3 py-1.5 font-mono text-[11px]">
+              <span className="shrink-0" style={{ color: 'var(--md-sys-color-primary)' }}>
+                {k}:
+              </span>
+              <span className="break-all" style={{ color: TEXT_SECONDARY }}>
+                {v}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <pre
+          className="max-h-44 select-text overflow-y-auto whitespace-pre-wrap break-all rounded-xl border p-3 font-mono text-[11px]"
+          style={{ backgroundColor: SURFACE_SUNKEN, borderColor: OUTLINE, color: TEXT_SECONDARY }}
+        >
+          {raw}
+        </pre>
       )}
     </div>
   );
