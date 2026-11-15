@@ -1,0 +1,302 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+// NotifyActivityLogged 在网关完成并落盘一条活动日志后由应用组合根调用，异步触发 CDP HUD 指标推送（不暴露为 MyGo RPC）。
+func NotifyActivityLogged(s *StudioService, record *model.ActivityLog) {
+	if s == nil {
+		return
+	}
+	s.notifyActivityLogged(record)
+}
+
+func (s *StudioService) startHUDPushWorkerLocked(ctx context.Context) {
+	if s.hudPushCh == nil {
+		s.hudPushCh = make(chan string, 16)
+	}
+	ch := s.hudPushCh
+	s.backgroundWG.Add(1)
+	go func() {
+		defer s.backgroundWG.Done()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case firstID := <-ch:
+				// 合并连续推送：精确会话 ID 各自独立推送；仅当队列全为空 ID 时发送配置刷新信标（不附带任何会话遥测）
+				queuedIDs := make([]string, 0, 4)
+				seenIDs := make(map[string]struct{}, 4)
+				hasRefreshSignal := false
+				recordQueued := func(raw string) {
+					clean, ok := normalizeHUDConversationID(raw)
+					if !ok || clean == "" {
+						hasRefreshSignal = true
+						return
+					}
+					if _, dup := seenIDs[clean]; !dup {
+						seenIDs[clean] = struct{}{}
+						queuedIDs = append(queuedIDs, clean)
+					}
+				}
+				recordQueued(firstID)
+			drainLoop:
+				for {
+					select {
+					case nextID := <-ch:
+						recordQueued(nextID)
+					default:
+						break drainLoop
+					}
+				}
+				if ctx.Err() != nil || s.cdpManager == nil {
+					continue
+				}
+				if len(queuedIDs) == 0 {
+					if hasRefreshSignal {
+						refreshPayload, err := json.Marshal(&model.ComposerHUDMetrics{
+							RequestRefresh: true,
+							OptimizeStyle:  s.currentOptimizeStyle(),
+							OptimizeModel:  s.currentOptimizeModel(),
+							UpdatedAt:      time.Now().UnixMilli(),
+						})
+						if err == nil {
+							s.cdpManager.BroadcastMetrics(string(refreshPayload))
+						}
+					}
+					continue
+				}
+				for _, convID := range queuedIDs {
+					if ctx.Err() != nil {
+						return
+					}
+					pushCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+					metrics := s.buildComposerHUDMetrics(pushCtx, "", convID, "")
+					cancel()
+					if metrics == nil {
+						continue
+					}
+					payload, err := json.Marshal(metrics)
+					if err != nil {
+						continue
+					}
+					s.cdpManager.BroadcastMetrics(string(payload))
+				}
+			}
+		}
+	}()
+}
+
+func (s *StudioService) notifyActivityLogged(record *model.ActivityLog) {
+	if s == nil || record == nil {
+		return
+	}
+	s.invalidateLocalStepCandidates()
+	if s.cdpManager == nil {
+		return
+	}
+	if record.CompressionState != nil && isAuxiliaryHUDCompressionState(*record.CompressionState) {
+		return
+	}
+	rawID := ""
+	if record.SessionID != nil {
+		rawID = *record.SessionID
+	}
+	if record.IsSubagent {
+		extra := ""
+		if record.ExtraMetadataJSON != nil {
+			extra = *record.ExtraMetadataJSON
+		}
+		parentID, _ := s.resolveHUDParentSessionID(rawID, extra)
+		if parentID != "" {
+			s.enqueueHUDPush(parentID)
+			return
+		}
+		if strings.Contains(rawID, "::") {
+			return
+		}
+	}
+	convID, ok := normalizeHUDConversationID(rawID)
+	if !ok || convID == "" {
+		return
+	}
+	s.enqueueHUDPush(convID)
+}
+
+type hudInFlightPushState struct {
+	reqID           string
+	phase           model.SessionFlowPhase
+	actionKind      string
+	toolCallName    string
+	actionTarget    string
+	routingStrategy string
+	accountID       string
+	accountEmail    string
+	upstreamModelID string
+	decisionReason  string
+	quotaBadge      string
+	ttftMs          int64
+	ctxTokens       int64
+	tokenCount      int64
+	tpsDeci         int64
+	subagentSig     string
+	subagentTokens  int64
+	subagentTpsDeci int64
+	pushedAt        time.Time
+}
+
+type hudGroupedInFlightSession struct {
+	parent   *model.ActiveSessionNodeState
+	children []*model.ActiveSessionNodeState
+}
+
+func (s *StudioService) notifyInFlightHUD(sessions []model.ActiveSessionNodeState) {
+	if s == nil || s.cdpManager == nil || s.hudPushCh == nil {
+		return
+	}
+	now := time.Now()
+	grouped := make(map[string]*hudGroupedInFlightSession, len(sessions))
+	ensureGroup := func(convID string) *hudGroupedInFlightSession {
+		g, ok := grouped[convID]
+		if !ok {
+			g = &hudGroupedInFlightSession{}
+			grouped[convID] = g
+		}
+		return g
+	}
+
+	for i := range sessions {
+		sess := &sessions[i]
+		if sess.IsRetiring && sess.FlowPhase != model.PhaseCompleted {
+			continue
+		}
+		if sess.IsSubagent || strings.Contains(sess.SessionID, "::") {
+			if isAuxiliaryHUDActionKind(sess.ActionKind) {
+				continue
+			}
+			parentID, _ := s.resolveHUDParentSessionID(sess.SessionID, "")
+			if parentID != "" {
+				g := ensureGroup(parentID)
+				g.children = append(g.children, sess)
+				continue
+			}
+			if strings.Contains(sess.SessionID, "::") {
+				continue
+			}
+		}
+		convID, ok := normalizeHUDConversationID(sess.SessionID)
+		if !ok || convID == "" {
+			continue
+		}
+		g := ensureGroup(convID)
+		// 若同一会话同时存在活跃在途与正在退场的旧请求，优先保留活跃在途快照。
+		if g.parent == nil || (g.parent.IsRetiring && !sess.IsRetiring) {
+			g.parent = sess
+		}
+	}
+
+	var toPush []string
+	s.inFlightHUDMu.Lock()
+	if s.inFlightHUDCache == nil {
+		s.inFlightHUDCache = make(map[string]hudInFlightPushState)
+	}
+	for convID, g := range grouped {
+		subSig, subTok, subTpsDeci := buildHUDInFlightSubagentDigest(g.children)
+		prev, existed := s.inFlightHUDCache[convID]
+
+		nextState := hudInFlightPushState{
+			subagentSig:     subSig,
+			subagentTokens:  subTok,
+			subagentTpsDeci: subTpsDeci,
+			pushedAt:        now,
+		}
+		immediate := !existed || prev.subagentSig != subSig
+		throttledDelta := (prev.subagentTokens != subTok || prev.subagentTpsDeci != subTpsDeci) &&
+			now.Sub(prev.pushedAt) >= 110*time.Millisecond
+
+		if sess := g.parent; sess != nil {
+			tpsDeci := int64(math.Round(sess.TokensPerSecond * 10))
+			if prev.reqID != sess.RequestID ||
+				prev.phase != sess.FlowPhase ||
+				prev.actionKind != sess.ActionKind ||
+				prev.toolCallName != sess.ToolCallName ||
+				prev.actionTarget != sess.ActionTarget ||
+				prev.routingStrategy != sess.RoutingStrategy ||
+				prev.accountID != sess.AccountID ||
+				prev.accountEmail != sess.AccountEmail ||
+				prev.upstreamModelID != sess.UpstreamModelID ||
+				prev.decisionReason != sess.DecisionReason ||
+				prev.quotaBadge != sess.QuotaBadgeText ||
+				(prev.ttftMs == 0 && sess.TimeToFirstTokenMs > 0) ||
+				prev.ctxTokens != sess.ContextTokens {
+				immediate = true
+			}
+			if (prev.tokenCount != sess.TokenCount || prev.tpsDeci != tpsDeci) &&
+				now.Sub(prev.pushedAt) >= 110*time.Millisecond {
+				throttledDelta = true
+			}
+			nextState.reqID = sess.RequestID
+			nextState.phase = sess.FlowPhase
+			nextState.actionKind = sess.ActionKind
+			nextState.toolCallName = sess.ToolCallName
+			nextState.actionTarget = sess.ActionTarget
+			nextState.routingStrategy = sess.RoutingStrategy
+			nextState.accountID = sess.AccountID
+			nextState.accountEmail = sess.AccountEmail
+			nextState.upstreamModelID = sess.UpstreamModelID
+			nextState.decisionReason = sess.DecisionReason
+			nextState.quotaBadge = sess.QuotaBadgeText
+			nextState.ttftMs = sess.TimeToFirstTokenMs
+			nextState.ctxTokens = sess.ContextTokens
+			nextState.tokenCount = sess.TokenCount
+			nextState.tpsDeci = tpsDeci
+		} else if prev.reqID != "" {
+			immediate = true
+		}
+
+		if !immediate && !throttledDelta {
+			continue
+		}
+		s.inFlightHUDCache[convID] = nextState
+		toPush = append(toPush, convID)
+	}
+	for convID, prev := range s.inFlightHUDCache {
+		if _, ok := grouped[convID]; !ok {
+			if prev.reqID != "" || prev.subagentSig != "" {
+				toPush = append(toPush, convID)
+			}
+			delete(s.inFlightHUDCache, convID)
+		}
+	}
+	s.inFlightHUDMu.Unlock()
+
+	for _, convID := range toPush {
+		s.enqueueHUDPush(convID)
+	}
+}
+
+func (s *StudioService) enqueueHUDPush(convID string) {
+	if s == nil || s.cdpManager == nil || s.hudPushCh == nil {
+		return
+	}
+	convID = strings.TrimSpace(convID)
+	select {
+	case s.hudPushCh <- convID:
+	default:
+		select {
+		case <-s.hudPushCh:
+		default:
+		}
+		select {
+		case s.hudPushCh <- convID:
+		default:
+		}
+	}
+}
