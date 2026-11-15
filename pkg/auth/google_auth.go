@@ -532,74 +532,34 @@ func (m *OAuthFlowManager) ExchangeTokenAndFetchProfile(code string) (*model.Acc
 	}
 
 	// 2. 获取用户 Profile
-	userResp, err := doOAuthRequestWithRetry(
-		ctx,
-		client,
-		http.MethodGet,
-		m.resolveUserInfoURL(),
-		"",
-		map[string]string{"Authorization": fmt.Sprintf("Bearer %s", tokenResp.AccessToken)},
-	)
+	userInfo, err := m.fetchGoogleUserInfo(ctx, client, tokenResp.AccessToken)
 	if err != nil {
-		return nil, fmt.Errorf("获取用户信息失败: %w", err)
+		return nil, err
 	}
-	defer userResp.Body.Close()
-
-	userBody, err := readGoogleOAuthResponse(userResp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("读取用户信息响应失败 (HTTP %d): %w", userResp.StatusCode, err)
-	}
-	if userResp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("获取用户信息错误 (HTTP %d): %s", userResp.StatusCode, string(userBody))
-	}
-	var userInfo struct {
-		Email   string `json:"email"`
-		Name    string `json:"name"`
-		Picture string `json:"picture"`
-	}
-	_ = json.Unmarshal(userBody, &userInfo)
 
 	if userInfo.Email == "" {
 		return nil, fmt.Errorf("未能从 Google 获取到有效用户邮箱")
 	}
-	if userInfo.Name == "" {
-		userInfo.Name = strings.Split(userInfo.Email, "@")[0]
-	}
 
-	accountID := NewAccountID(userInfo.Email)
-	now := time.Now().UnixMilli()
-
-	planName := "Google AI Pro"
 	var idTokenPtr *string
 	if tokenResp.IDToken != "" {
 		idTokenPtr = &tokenResp.IDToken
 	}
 
-	account := &model.AccountInfo{
-		ID: accountID,
-		Profile: model.AccountProfile{
-			Email:     userInfo.Email,
-			Name:      userInfo.Name,
-			AvatarURL: userInfo.Picture,
-			Tier:      model.TierPro,
-			PlanName:  &planName,
-		},
-		Tokens: model.OAuthTokens{
+	account := newAuthenticatedAccountInfo(
+		userInfo.Email,
+		userInfo.Name,
+		userInfo.Picture,
+		model.OAuthTokens{
 			AccessToken:     tokenResp.AccessToken,
 			RefreshToken:    tokenResp.RefreshToken,
-			ExpiryTimestamp: now + tokenResp.ExpiresIn*1000,
+			ExpiryTimestamp: time.Now().UnixMilli() + tokenResp.ExpiresIn*1000,
 			TokenType:       tokenResp.TokenType,
 			IDToken:         idTokenPtr,
 		},
-		IsActive:        true,
-		IsPinned:        false,
-		SortOrder:       0,
-		Status:          model.AccountStatusActive,
-		AddedAt:         now,
-		LastRefreshedAt: now,
-		GeminiStatus:    "AVAILABLE",
-		ClaudeStatus:    "AVAILABLE",
-	}
+		true,
+		"",
+	)
 
 	if flow != nil {
 		flow.lastCode = code
@@ -740,33 +700,10 @@ func (m *OAuthFlowManager) ImportEntryViaRefreshToken(entry RefreshTokenEntry) (
 	}
 
 	// 拉取用户 Profile
-	client := m.resolveHTTPClient(nil, nil)
-	userResp, err := doOAuthRequestWithRetry(
-		context.Background(),
-		client,
-		http.MethodGet,
-		m.resolveUserInfoURL(),
-		"",
-		map[string]string{"Authorization": fmt.Sprintf("Bearer %s", accessToken)},
-	)
+	userInfo, err := m.fetchGoogleUserInfo(context.Background(), m.resolveHTTPClient(nil, nil), accessToken)
 	if err != nil {
-		return nil, fmt.Errorf("获取用户信息失败: %w", err)
+		return nil, err
 	}
-	defer userResp.Body.Close()
-
-	userBody, err := readGoogleOAuthResponse(userResp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("读取用户信息响应失败 (HTTP %d): %w", userResp.StatusCode, err)
-	}
-	if userResp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("获取用户信息错误 (HTTP %d): %s", userResp.StatusCode, string(userBody))
-	}
-	var userInfo struct {
-		Email   string `json:"email"`
-		Name    string `json:"name"`
-		Picture string `json:"picture"`
-	}
-	_ = json.Unmarshal(userBody, &userInfo)
 
 	email := userInfo.Email
 	if email == "" {
@@ -780,30 +717,79 @@ func (m *OAuthFlowManager) ImportEntryViaRefreshToken(entry RefreshTokenEntry) (
 	if name == "" {
 		name = entry.Name
 	}
-	if name == "" {
-		name = strings.Split(email, "@")[0]
-	}
 
-	accountID := NewAccountID(email)
-	now := time.Now().UnixMilli()
-
-	planName := "Google AI Pro"
-	account := &model.AccountInfo{
-		ID: accountID,
-		Profile: model.AccountProfile{
-			Email:     email,
-			Name:      name,
-			AvatarURL: userInfo.Picture,
-			Tier:      model.TierPro,
-			PlanName:  &planName,
-		},
-		Tokens: model.OAuthTokens{
+	return newAuthenticatedAccountInfo(
+		email,
+		name,
+		userInfo.Picture,
+		model.OAuthTokens{
 			AccessToken:     accessToken,
 			RefreshToken:    trimmed,
 			ExpiryTimestamp: expiry,
 			TokenType:       "Bearer",
 		},
-		IsActive:        false,
+		false,
+		entry.CustomNote,
+	), nil
+}
+
+type googleUserInfo struct {
+	Email   string `json:"email"`
+	Name    string `json:"name"`
+	Picture string `json:"picture"`
+}
+
+// fetchGoogleUserInfo 使用 access_token 拉取并解析 Google 用户资料。
+func (m *OAuthFlowManager) fetchGoogleUserInfo(ctx context.Context, client *http.Client, accessToken string) (googleUserInfo, error) {
+	userResp, err := doOAuthRequestWithRetry(
+		ctx,
+		client,
+		http.MethodGet,
+		m.resolveUserInfoURL(),
+		"",
+		map[string]string{"Authorization": fmt.Sprintf("Bearer %s", accessToken)},
+	)
+	if err != nil {
+		return googleUserInfo{}, fmt.Errorf("获取用户信息失败: %w", err)
+	}
+	defer userResp.Body.Close()
+
+	userBody, err := readGoogleOAuthResponse(userResp.Body)
+	if err != nil {
+		return googleUserInfo{}, fmt.Errorf("读取用户信息响应失败 (HTTP %d): %w", userResp.StatusCode, err)
+	}
+	if userResp.StatusCode != http.StatusOK {
+		return googleUserInfo{}, fmt.Errorf("获取用户信息错误 (HTTP %d): %s", userResp.StatusCode, string(userBody))
+	}
+	var userInfo googleUserInfo
+	_ = json.Unmarshal(userBody, &userInfo)
+	return userInfo, nil
+}
+
+// newAuthenticatedAccountInfo 按统一默认配置构造已完成 OAuth 鉴权的账号信息。
+func newAuthenticatedAccountInfo(
+	email, name, avatarURL string,
+	tokens model.OAuthTokens,
+	isActive bool,
+	customNote string,
+) *model.AccountInfo {
+	if name == "" {
+		name = strings.Split(email, "@")[0]
+	}
+
+	now := time.Now().UnixMilli()
+	planName := "Google AI Pro"
+	account := &model.AccountInfo{
+		ID: NewAccountID(email),
+		Profile: model.AccountProfile{
+			Email:     email,
+			Name:      name,
+			AvatarURL: avatarURL,
+			Tier:      model.TierPro,
+			PlanName:  &planName,
+		},
+		Tokens:          tokens,
+		IsActive:        isActive,
 		IsPinned:        false,
 		SortOrder:       0,
 		Status:          model.AccountStatusActive,
@@ -813,11 +799,12 @@ func (m *OAuthFlowManager) ImportEntryViaRefreshToken(entry RefreshTokenEntry) (
 		ClaudeStatus:    "AVAILABLE",
 	}
 
-	if entry.CustomNote != "" {
-		account.CustomNote = &entry.CustomNote
+	if customNote != "" {
+		note := customNote
+		account.CustomNote = &note
 	}
 
-	return account, nil
+	return account
 }
 
 // ImportRefreshToken 兼容单个 refresh_token 导入
