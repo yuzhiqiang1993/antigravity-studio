@@ -304,7 +304,7 @@ func TestOptimizePromptAutoModelDiscoveryAndFlashPriority(t *testing.T) {
 	if len(seenModels) != 1 || seenModels[0] != "gemini-3-flash" {
 		t.Fatalf("expected Flash model prioritized, got %v", seenModels)
 	}
-	if !strings.Contains(seenPrompt, "极简清晰") {
+	if !strings.Contains(seenPrompt, "简洁明了") {
 		t.Fatalf("expected default concise style prompt, got: %s", seenPrompt)
 	}
 	if res.ModelID != "gemini-3-flash" || res.Style != PromptOptimizeStyleConcise {
@@ -321,10 +321,10 @@ func TestOptimizePromptStyleTemplatesAndFallback(t *testing.T) {
 		want     string
 		wantHint string
 	}{
-		{PromptOptimizeStyleConcise, PromptOptimizeStyleConcise, "极简清晰"},
-		{PromptOptimizeStyleStructured, PromptOptimizeStyleStructured, "结构化严谨"},
-		{PromptOptimizeStyleCoding, PromptOptimizeStyleCoding, "代码工程导向"},
-		{"unknown", PromptOptimizeStyleConcise, "极简清晰"},
+		{PromptOptimizeStyleConcise, PromptOptimizeStyleConcise, "简洁明了"},
+		{"structured", PromptOptimizeStyleConcise, "简洁明了"},
+		{"coding", PromptOptimizeStyleConcise, "简洁明了"},
+		{"unknown", PromptOptimizeStyleConcise, "简洁明了"},
 	}
 
 	for _, tc := range styles {
@@ -417,7 +417,7 @@ func TestOptimizePromptLocalProxyBYOKAndErrors(t *testing.T) {
 
 	res, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
 		Text:              "add retry guard with tests",
-		Style:             PromptOptimizeStyleCoding,
+		Style:             "coding",
 		ModelID:           "deepseek-chat",
 		LocalProxyBaseURL: proxySrv.URL,
 		HTTPClient:        proxySrv.Client(),

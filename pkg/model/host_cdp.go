@@ -31,13 +31,11 @@ type HostCDPStatus struct {
 	LastError      string       `json:"last_error,omitempty"`
 }
 
-// PromptOptimizeStyle 提示词增强优化风格
+// PromptOptimizeStyle 提示词增强优化风格（当前固定为简洁明了）
 type PromptOptimizeStyle = string
 
 const (
-	PromptOptimizeStyleConcise    PromptOptimizeStyle = "concise"
-	PromptOptimizeStyleStructured PromptOptimizeStyle = "structured"
-	PromptOptimizeStyleCoding     PromptOptimizeStyle = "coding"
+	PromptOptimizeStyleConcise PromptOptimizeStyle = "concise"
 )
 
 // ComposerHUDConfig 宿主 Composer HUD 热注入与提示词优化偏好配置
@@ -49,14 +47,8 @@ type ComposerHUDConfig struct {
 
 // NormalizeComposerHUDConfig 规范化 Composer HUD 配置并填充安全默认值
 func NormalizeComposerHUDConfig(cfg ComposerHUDConfig) ComposerHUDConfig {
-	switch strings.ToLower(strings.TrimSpace(cfg.OptimizeStyle)) {
-	case PromptOptimizeStyleStructured:
-		cfg.OptimizeStyle = PromptOptimizeStyleStructured
-	case PromptOptimizeStyleCoding:
-		cfg.OptimizeStyle = PromptOptimizeStyleCoding
-	default:
-		cfg.OptimizeStyle = PromptOptimizeStyleConcise
-	}
+	// 提示词优化风格已收敛为统一简洁明了，旧配置中的其他枚举值统一归并为 concise
+	cfg.OptimizeStyle = PromptOptimizeStyleConcise
 	cfg.OptimizeModel = strings.TrimSpace(cfg.OptimizeModel)
 	return cfg
 }

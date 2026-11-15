@@ -82,7 +82,7 @@ func TestComposerConfigLifecycleAndNormalization(t *testing.T) {
 	revBefore := svc.GetConfig().ConfigRevision
 	err = svc.SaveComposerConfig(model.ComposerHUDConfig{
 		AutoInject:    true,
-		OptimizeStyle: model.PromptOptimizeStyleStructured,
+		OptimizeStyle: "structured",
 		OptimizeModel: "  gemini-3-flash  ",
 	})
 	if err != nil {
@@ -93,7 +93,7 @@ func TestComposerConfigLifecycleAndNormalization(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetComposerConfig saved: %v", err)
 	}
-	if !saved.AutoInject || saved.OptimizeStyle != model.PromptOptimizeStyleStructured || saved.OptimizeModel != "gemini-3-flash" {
+	if !saved.AutoInject || saved.OptimizeStyle != model.PromptOptimizeStyleConcise || saved.OptimizeModel != "gemini-3-flash" {
 		t.Fatalf("unexpected saved composer config: %+v", saved)
 	}
 
@@ -154,7 +154,7 @@ func TestBridgeGetMetricsAndRealTimePush(t *testing.T) {
 	svc, paths := newTestStudioServiceForCDP(t)
 
 	if err := svc.SaveComposerConfig(model.ComposerHUDConfig{
-		OptimizeStyle: model.PromptOptimizeStyleCoding,
+		OptimizeStyle: "coding",
 	}); err != nil {
 		t.Fatalf("SaveComposerConfig: %v", err)
 	}
@@ -245,8 +245,8 @@ func TestBridgeGetMetricsAndRealTimePush(t *testing.T) {
 	if metrics.ConversationID != convID {
 		t.Fatalf("ConversationID=%q want %q", metrics.ConversationID, convID)
 	}
-	if metrics.OptimizeStyle != model.PromptOptimizeStyleCoding {
-		t.Fatalf("OptimizeStyle=%q want coding", metrics.OptimizeStyle)
+	if metrics.OptimizeStyle != model.PromptOptimizeStyleConcise {
+		t.Fatalf("OptimizeStyle=%q want concise", metrics.OptimizeStyle)
 	}
 	if metrics.SourceKind != "gateway" || metrics.SourceLabel != "网关实时" {
 		t.Fatalf("expected gateway source, got kind=%q label=%q", metrics.SourceKind, metrics.SourceLabel)
@@ -357,7 +357,7 @@ func TestOptimizePromptViaService(t *testing.T) {
 
 	// 保存默认提示词优化配置
 	if err := svc.SaveComposerConfig(model.ComposerHUDConfig{
-		OptimizeStyle: model.PromptOptimizeStyleCoding,
+		OptimizeStyle: "coding",
 		OptimizeModel: "gemini-3-flash",
 	}); err != nil {
 		t.Fatalf("SaveComposerConfig: %v", err)
@@ -403,8 +403,8 @@ func TestOptimizePromptViaService(t *testing.T) {
 	if !strings.Contains(capturedBody, "帮我查一下竞态问题并修掉") {
 		t.Fatalf("expected original prompt in upstream body, got: %s", capturedBody)
 	}
-	if res.Style != model.PromptOptimizeStyleCoding {
-		t.Fatalf("Style=%q want coding (from ComposerHUDConfig default)", res.Style)
+	if res.Style != model.PromptOptimizeStyleConcise {
+		t.Fatalf("Style=%q want concise", res.Style)
 	}
 	if res.ModelID != "gemini-3-flash" {
 		t.Fatalf("ModelID=%q want gemini-3-flash", res.ModelID)
