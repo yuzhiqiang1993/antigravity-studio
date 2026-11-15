@@ -13,9 +13,12 @@ import {
   buildSessionCopyTooltip,
   clientSourceIcon,
   highlightMatch,
+  resolveCompactActionTier,
   resolveCompactGridLayout,
+  resolveParentSessionId,
   type ActivityStreamLabels,
   type ActivityStreamRowItem,
+  type CompactActionWidthTier,
 } from './ActivityStreamRow';
 import {
   groupActivityStreamRows,
@@ -66,6 +69,10 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
   const hasDatePrefix = useMemo(() => entries.some((e) => e.item.mainTime.includes(' ')), [entries]);
   const [collapsedKeys, setCollapsedKeys] = useState<Record<string, boolean>>({});
   const [expandedMoreKeys, setExpandedMoreKeys] = useState<Record<string, boolean>>({});
+  const timelineActionTier = useMemo(
+    () => (mode === 'timeline' ? resolveCompactActionTier(entries.map((e) => e.item), false) : 'status'),
+    [entries, mode],
+  );
   const isCompact = density === 'compact';
 
   const toggleCollapse = (clusterIdentity: string) => {
@@ -82,12 +89,13 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
     }));
   };
 
-  const renderCompactHeader = (isClusterHead: boolean) => {
+  const renderCompactHeader = (isClusterHead: boolean, actionTier: CompactActionWidthTier) => {
     if (!isCompact) return null;
-    const { gridClass, headerColClass } = resolveCompactGridLayout(isClusterHead, hasDatePrefix);
+    const { gridClass, gridStyle, headerColClass } = resolveCompactGridLayout(isClusterHead, hasDatePrefix, actionTier);
     return (
       <div
         aria-hidden="true"
+        style={gridStyle}
         className={`hidden ${gridClass} ${
           !isClusterHead && embedded ? 'px-4' : 'px-3.5'
         } py-1.5 bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_34%,var(--md-sys-color-surface))] border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)] text-xs font-semibold text-[var(--studio-text-tertiary)] select-none`}
@@ -114,7 +122,7 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
             : '@container rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[var(--md-sys-color-surface)] shadow-2xs overflow-hidden'
         }
       >
-        {renderCompactHeader(false)}
+        {renderCompactHeader(false, timelineActionTier)}
         <div className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]">
           {groups.map((group) => {
             const { entry } = group.entries[0];
@@ -125,6 +133,7 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
                 en={en}
                 variant="timeline"
                 density={density}
+                compactActionTier={timelineActionTier}
                 hasDatePrefix={hasDatePrefix}
                 embedded={embedded}
                 isSelected={entry.isSelected}
@@ -169,9 +178,10 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
         }
 
         const header = group.headerItem;
+        const headerSessionId = resolveParentSessionId(header.sessionId, header.parentSessionId) || header.sessionId;
         const ClientIcon = clientSourceIcon(header.clientKind);
         const isPrivacy = Boolean(header.isPrivacyMode);
-        const clusterIdentity = `${header.sessionId || group.key}:${group.entries[0]?.entry.key}`;
+        const clusterIdentity = group.key;
         const isCollapsed = Boolean(collapsedKeys[clusterIdentity]);
         const hasMultiple = group.entries.length > 1;
         const hasSelectedChild = group.entries.some((e) => e.entry.isSelected);
@@ -184,7 +194,7 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
               {highlightMatch(header.sessionTitle, searchTerm)}
             </span>
           </>
-        ) : header.sessionId ? (
+        ) : headerSessionId ? (
           <>
             <MessageSquare size={13.5} className="shrink-0 text-[var(--studio-icon-muted)]" />
             <span className="truncate font-medium text-[12.5px] text-[var(--studio-text-secondary)]">
@@ -193,11 +203,11 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
           </>
         ) : null;
 
-        const sessionCopyTooltip = header.sessionId
+        const sessionCopyTooltip = headerSessionId
           ? buildSessionCopyTooltip(
-              header.sessionId,
+              headerSessionId,
               en,
-              copiedSessionId === header.sessionId,
+              copiedSessionId === headerSessionId,
               isPrivacy,
               header.sessionTitle,
             )
@@ -231,7 +241,7 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
                   <>
                     <span className="text-[var(--studio-text-muted)] font-bold select-none shrink-0">·</span>
                     <span
-                      className="inline-flex items-center gap-1 text-[var(--studio-text-secondary)] font-medium shrink min-w-0 max-w-[160px] @[900px]:max-w-[240px] @[1200px]:max-w-[320px] truncate"
+                      className="inline-flex items-center gap-1 text-[var(--studio-text-secondary)] font-medium shrink min-w-0 max-w-[160px] @[900px]:max-w-[240px] @[1200px]:max-w-[320px] @[1480px]:max-w-[440px] truncate"
                       title={
                         header.workspacePath
                           ? `${header.workspaceName}\n${header.workspacePath}`
@@ -248,7 +258,7 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
                   <>
                     <span className="text-[var(--studio-text-muted)] font-bold select-none shrink-0">·</span>
                     <div className="min-w-0 flex-1 overflow-hidden">
-                      {header.sessionId && onCopySessionId ? (
+                      {headerSessionId && onCopySessionId ? (
                         <StudioTooltip
                           position="above"
                           maxWidth={460}
@@ -259,12 +269,12 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              onCopySessionId(header.sessionId!, e);
+                              onCopySessionId(headerSessionId, e);
                             }}
                             className="inline-flex items-center gap-1.5 text-left hover:text-[var(--studio-text-accent)] transition-colors cursor-pointer group/title max-w-full"
                           >
                             {sessionTitleNode}
-                            {copiedSessionId === header.sessionId ? (
+                            {copiedSessionId === headerSessionId ? (
                               <Check size={12.5} className="shrink-0 text-[var(--studio-text-success)]" />
                             ) : (
                               <Copy
@@ -324,10 +334,14 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
                   ? group.entries.slice(0, DEFAULT_VISIBLE_CLUSTER_ITEMS)
                   : group.entries;
               const hiddenCount = group.entries.length - visibleEntries.length;
+              const groupActionTier = resolveCompactActionTier(
+                visibleEntries.map((v) => v.entry.item),
+                true,
+              );
 
               return (
                 <div className="flex flex-col">
-                  {renderCompactHeader(true)}
+                  {renderCompactHeader(true, groupActionTier)}
                   {visibleEntries.map(({ entry, accountChanged, modelChanged }, idx) => (
                     <ActivityStreamRow
                       key={entry.key}
@@ -335,6 +349,7 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
                       en={en}
                       variant="clustered"
                       density={density}
+                      compactActionTier={groupActionTier}
                       hasDatePrefix={hasDatePrefix}
                       hasTimelineSpine={visibleEntries.length > 1}
                       isFirstInCluster={idx === 0}

@@ -22,16 +22,69 @@ import { activityDuration, activityTokenLabel } from './activityRow';
 import { maskActivitySessionId } from './displayPrivacy';
 import type { ActivityStreamRowItem } from './streamRowBuilders';
 
+export type CompactActionWidthTier = 'compact' | 'status' | 'subagent';
+
+const COMPACT_ACTION_STYLE_MAP: Record<CompactActionWidthTier, React.CSSProperties> = {
+  compact: {
+    '--act-sm': '102px',
+    '--act-md': '108px',
+    '--act-lg': '114px',
+    '--act-xl': '120px',
+  } as React.CSSProperties,
+  status: {
+    '--act-sm': '120px',
+    '--act-md': '128px',
+    '--act-lg': '136px',
+    '--act-xl': '142px',
+  } as React.CSSProperties,
+  subagent: {
+    '--act-sm': '156px',
+    '--act-md': '166px',
+    '--act-lg': '174px',
+    '--act-xl': '182px',
+  } as React.CSSProperties,
+};
+
 /**
- * 精简模式网格列定义与断点解析：由表头与数据行共同消费，保证首字、耗时、速率与上下文严格齐平，
- * 并在跨天筛选带日期前缀（如 `11-14 23:37:26`）时自动加宽时间列防止折行。
+ * 根据组内/表内实际条目动态决定紧凑模式「动作」列档位，避免无子代理或无异常码时常驻大段留白。
  */
-export function resolveCompactGridLayout(isCluster: boolean, hasDatePrefix: boolean) {
+export function resolveCompactActionTier(
+  items: readonly ActivityStreamRowItem[],
+  isCluster: boolean,
+): CompactActionWidthTier {
+  let hasStatus = false;
+  for (const item of items) {
+    if (isCluster && item.isSubagent) {
+      return 'subagent';
+    }
+    const hasVisibleStatusBadge =
+      item.statusTone !== 'pending' && !(item.statusTone === 'success' && item.statusCode === 200);
+    const hasCheckpoint = Boolean(item.isCompressionTask && item.checkpointIndex != null);
+    if ((item.retryCount ?? 0) > 0 || hasVisibleStatusBadge || hasCheckpoint) {
+      hasStatus = true;
+    }
+  }
+  return hasStatus ? 'status' : 'compact';
+}
+
+/**
+ * 精简模式网格列定义与断点解析：静态 Tailwind 类名保证 v4 编译识别，动态动作列宽通过 CSS 变量按档位注入；
+ * 平衡模型与账号占比，并为 1280px+ / 1520px+ 大窗口提供舒展的自适应列分布。
+ */
+export function resolveCompactGridLayout(
+  isCluster: boolean,
+  hasDatePrefix: boolean,
+  actionTier: CompactActionWidthTier = 'status',
+) {
+  const effectiveTier = !isCluster && actionTier === 'subagent' ? 'status' : actionTier;
+  const gridStyle = COMPACT_ACTION_STYLE_MAP[effectiveTier];
+
   if (isCluster) {
     return hasDatePrefix
       ? {
           gridClass:
-            '@[880px]:grid @[880px]:items-center @[880px]:gap-x-2 @[1080px]:gap-x-3 @[880px]:grid-cols-[124px_148px_minmax(96px,1fr)_minmax(130px,1.2fr)_56px_62px_66px_60px] @[1080px]:grid-cols-[132px_156px_minmax(135px,1.05fr)_minmax(155px,1.25fr)_64px_70px_74px_66px]',
+            '@[880px]:grid @[880px]:items-center @[880px]:gap-x-2 @[1080px]:gap-x-2.5 @[1340px]:gap-x-3 @[1580px]:gap-x-4 @[1340px]:justify-between @[880px]:grid-cols-[120px_var(--act-sm)_minmax(112px,1.05fr)_minmax(120px,1fr)_48px_54px_58px_56px] @[1080px]:grid-cols-[124px_var(--act-md)_minmax(135px,1.05fr)_minmax(140px,1fr)_54px_60px_66px_62px] @[1340px]:grid-cols-[128px_var(--act-lg)_minmax(190px,280px)_minmax(190px,290px)_62px_68px_74px_68px] @[1580px]:grid-cols-[132px_var(--act-xl)_minmax(220px,340px)_minmax(220px,350px)_68px_74px_82px_72px]',
+          gridStyle,
           headerColClass: '',
           rowColClass: 'hidden @[880px]:flex @[880px]:items-center',
           sublineHideClass: '@[880px]:hidden',
@@ -39,7 +92,8 @@ export function resolveCompactGridLayout(isCluster: boolean, hasDatePrefix: bool
         }
       : {
           gridClass:
-            '@[820px]:grid @[820px]:items-center @[820px]:gap-x-2 @[1020px]:gap-x-3 @[820px]:grid-cols-[78px_148px_minmax(96px,1fr)_minmax(130px,1.2fr)_56px_62px_66px_60px] @[1020px]:grid-cols-[84px_156px_minmax(135px,1.05fr)_minmax(155px,1.25fr)_64px_70px_74px_66px]',
+            '@[820px]:grid @[820px]:items-center @[820px]:gap-x-2 @[1020px]:gap-x-2.5 @[1280px]:gap-x-3 @[1520px]:gap-x-4 @[1280px]:justify-between @[820px]:grid-cols-[76px_var(--act-sm)_minmax(112px,1.05fr)_minmax(120px,1fr)_48px_54px_58px_56px] @[1020px]:grid-cols-[80px_var(--act-md)_minmax(135px,1.05fr)_minmax(140px,1fr)_54px_60px_66px_62px] @[1280px]:grid-cols-[84px_var(--act-lg)_minmax(190px,280px)_minmax(190px,290px)_62px_68px_74px_68px] @[1520px]:grid-cols-[88px_var(--act-xl)_minmax(220px,340px)_minmax(220px,350px)_68px_74px_82px_72px]',
+          gridStyle,
           headerColClass: '',
           rowColClass: 'hidden @[820px]:flex @[820px]:items-center',
           sublineHideClass: '@[820px]:hidden',
@@ -50,7 +104,8 @@ export function resolveCompactGridLayout(isCluster: boolean, hasDatePrefix: bool
   return hasDatePrefix
     ? {
         gridClass:
-          '@[720px]:grid @[720px]:items-center @[720px]:gap-x-2 @[1180px]:gap-x-3 @[720px]:grid-cols-[108px_148px_minmax(100px,1fr)_56px_60px_64px_60px] @[960px]:grid-cols-[108px_148px_minmax(100px,1fr)_minmax(112px,0.88fr)_minmax(130px,1.06fr)_54px_58px_62px_58px] @[1180px]:grid-cols-[116px_156px_minmax(130px,1.1fr)_minmax(130px,0.92fr)_minmax(155px,1.12fr)_64px_70px_74px_66px]',
+          '@[720px]:grid @[720px]:items-center @[720px]:gap-x-2 @[1180px]:gap-x-2.5 @[1400px]:gap-x-3.5 @[1620px]:gap-x-4 @[720px]:grid-cols-[106px_var(--act-sm)_minmax(120px,1fr)_48px_54px_58px_56px] @[960px]:grid-cols-[106px_var(--act-sm)_minmax(110px,1.25fr)_minmax(110px,0.95fr)_minmax(118px,0.9fr)_48px_54px_58px_56px] @[1180px]:grid-cols-[110px_var(--act-md)_minmax(145px,1.3fr)_minmax(135px,0.95fr)_minmax(140px,0.9fr)_54px_60px_66px_62px] @[1400px]:grid-cols-[114px_var(--act-lg)_minmax(200px,1.5fr)_minmax(160px,240px)_minmax(165px,245px)_60px_66px_74px_66px] @[1620px]:grid-cols-[118px_var(--act-xl)_minmax(260px,1.6fr)_minmax(180px,280px)_minmax(185px,285px)_66px_72px_80px_70px]',
+        gridStyle,
         headerColClass: 'hidden @[960px]:block',
         rowColClass: 'hidden @[960px]:flex @[960px]:items-center',
         sublineHideClass: '@[960px]:hidden',
@@ -58,7 +113,8 @@ export function resolveCompactGridLayout(isCluster: boolean, hasDatePrefix: bool
       }
     : {
         gridClass:
-          '@[660px]:grid @[660px]:items-center @[660px]:gap-x-2 @[1120px]:gap-x-3 @[660px]:grid-cols-[64px_148px_minmax(100px,1fr)_56px_60px_64px_60px] @[900px]:grid-cols-[64px_148px_minmax(100px,1fr)_minmax(112px,0.88fr)_minmax(130px,1.06fr)_54px_58px_62px_58px] @[1120px]:grid-cols-[70px_156px_minmax(130px,1.1fr)_minmax(130px,0.92fr)_minmax(155px,1.12fr)_64px_70px_74px_66px]',
+          '@[660px]:grid @[660px]:items-center @[660px]:gap-x-2 @[1120px]:gap-x-2.5 @[1340px]:gap-x-3.5 @[1560px]:gap-x-4 @[660px]:grid-cols-[62px_var(--act-sm)_minmax(120px,1fr)_48px_54px_58px_56px] @[900px]:grid-cols-[62px_var(--act-sm)_minmax(110px,1.25fr)_minmax(110px,0.95fr)_minmax(118px,0.9fr)_48px_54px_58px_56px] @[1120px]:grid-cols-[66px_var(--act-md)_minmax(145px,1.3fr)_minmax(135px,0.95fr)_minmax(140px,0.9fr)_54px_60px_66px_62px] @[1340px]:grid-cols-[70px_var(--act-lg)_minmax(200px,1.5fr)_minmax(160px,240px)_minmax(165px,245px)_60px_66px_74px_66px] @[1560px]:grid-cols-[74px_var(--act-xl)_minmax(260px,1.6fr)_minmax(180px,280px)_minmax(185px,285px)_66px_72px_80px_70px]',
+        gridStyle,
         headerColClass: 'hidden @[900px]:block',
         rowColClass: 'hidden @[900px]:flex @[900px]:items-center',
         sublineHideClass: '@[900px]:hidden',
@@ -446,38 +502,94 @@ export const ActivityContextCell: React.FC<{ item: ActivityStreamRowItem }> = ({
   return <span className="text-[var(--studio-text-muted)]">—</span>;
 };
 
-/** 端点动作、检查点与状态徽章组合。 */
+/** 端点动作、检查点、状态与子代理徽章组合。 */
 export const ActivityActionBadgeGroup: React.FC<{
   item: ActivityStreamRowItem;
   en: boolean;
   showStatusBadge: boolean;
   statusBadgeClass: string;
-}> = ({ item, en, showStatusBadge, statusBadgeClass }) => (
-  <div className="flex items-center gap-1 min-w-0 max-w-full overflow-hidden">
-    <EndpointBadge
-      label={item.phaseLabel}
-      category={item.visualCategory}
-      target={item.actionTarget}
-      retryCount={item.retryCount}
-      retryLabel={`${en ? 'Retry' : '重试'} ${item.retryCount}`}
-    />
-    {item.isCompressionTask && item.checkpointIndex != null && (
-      <span
-        className="shrink-0 font-mono text-[11px] font-bold px-1.5 py-[1px] rounded border studio-badge-info select-none"
-        title={`${en ? 'Checkpoint' : '检查点序号'}: #${item.checkpointIndex}`}
-      >
-        #{item.checkpointIndex}
-      </span>
-    )}
-    {showStatusBadge && (
-      <span
-        className={`inline-flex items-center px-1.5 py-[1px] rounded border font-mono text-[11px] font-bold tabular-nums shrink-0 ${statusBadgeClass}`}
-      >
-        {item.statusText}
-      </span>
-    )}
-  </div>
-);
+  showSubagentBadge?: boolean;
+  subagentLabel?: string;
+  subagentTooltip?: string;
+}> = ({
+  item,
+  en,
+  showStatusBadge,
+  statusBadgeClass,
+  showSubagentBadge = false,
+  subagentLabel,
+  subagentTooltip,
+}) => {
+  const subagentPill = showSubagentBadge ? (
+    <span className="inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-[1px] text-[11px] font-semibold border studio-badge-info select-none">
+      <Bot size={10.5} className="shrink-0" />
+      <span>{subagentLabel || (en ? 'Sub' : '子代理')}</span>
+    </span>
+  ) : null;
+
+  return (
+    <div className="flex items-center gap-1 min-w-0 max-w-full overflow-hidden">
+      <EndpointBadge
+        label={item.phaseLabel}
+        category={item.visualCategory}
+        target={item.actionTarget}
+        retryCount={item.retryCount}
+        retryLabel={`${en ? 'Retry' : '重试'} ${item.retryCount}`}
+      />
+      {item.isCompressionTask && item.checkpointIndex != null && (
+        <span
+          className="shrink-0 font-mono text-[11px] font-bold px-1.5 py-[1px] rounded border studio-badge-info select-none"
+          title={`${en ? 'Checkpoint' : '检查点序号'}: #${item.checkpointIndex}`}
+        >
+          #{item.checkpointIndex}
+        </span>
+      )}
+      {showStatusBadge &&
+        (item.statusTone === 'pending' ? (
+          <StudioTooltip
+            position="above"
+            maxWidth={240}
+            className="inline-flex shrink-0 items-center"
+            text={item.statusText}
+          >
+            <span
+              role="status"
+              aria-label={item.statusText}
+              className="relative inline-flex size-4 shrink-0 items-center justify-center cursor-default"
+            >
+              <span
+                aria-hidden="true"
+                className="studio-dot-ripple absolute inline-flex size-[9px] rounded-full bg-[var(--studio-badge-active-dot)]"
+              />
+              <span
+                aria-hidden="true"
+                className="relative inline-flex size-[7px] rounded-full bg-[var(--studio-badge-active-dot)]"
+              />
+            </span>
+          </StudioTooltip>
+        ) : (
+          <span
+            className={`inline-flex items-center px-1.5 py-[1px] rounded border font-mono text-[11px] font-bold tabular-nums shrink-0 ${statusBadgeClass}`}
+          >
+            {item.statusText}
+          </span>
+        ))}
+      {subagentPill &&
+        (subagentTooltip ? (
+          <StudioTooltip
+            position="above"
+            maxWidth={420}
+            className="inline-flex shrink-0"
+            text={subagentTooltip}
+          >
+            {subagentPill}
+          </StudioTooltip>
+        ) : (
+          subagentPill
+        ))}
+    </div>
+  );
+};
 
 /** 客户端图标 + 缩写标签 + 子代理徽章。 */
 export const ActivityClientBadge: React.FC<{
