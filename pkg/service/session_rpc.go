@@ -25,8 +25,6 @@ import (
 // 5. 会话管理大盘 (Sessions Roaming)
 // =========================================================================
 
-var errSessionMultipleRoots = errors.New("在多个物理根目录存在，归属有歧义")
-
 // sessionCustomMeta 会话 brain 目录下 custom-meta.json 的增强元数据。
 type sessionCustomMeta struct {
 	Title          string
@@ -169,239 +167,6 @@ func checkSessionWritePath(rootDir, path string) error {
 	return nil
 }
 
-// Unknown declarations must not be mistaken for an absent hostClient.
-const unknownSessionHostClient = "unknown-host-client"
-
-// 删除需要完整的引用检查；其他写操作仍按物理根定位。
-func (s *StudioService) checkSessionAmbiguity(ids []string, requireComplete bool) (map[string]sessionRoot, sessionReferences, error) {
-	refs := s.collectSessionReferences()
-	if requireComplete && refs.incomplete {
-		return nil, refs, fmt.Errorf("会话宿主引用检查不完整，已拒绝删除")
-	}
-	for _, id := range ids {
-		for _, root := range s.sessionRoots() {
-			path := filepath.Join(root.rootDir, "brain", id, "custom-meta.json")
-			if err := checkSessionWritePath(root.rootDir, path); err != nil {
-				return nil, refs, fmt.Errorf("检查会话元数据 %s: %w", path, err)
-			}
-			info, err := os.Lstat(path)
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			if err != nil || !info.Mode().IsRegular() {
-				return nil, refs, fmt.Errorf("检查会话元数据 %s: 不是可读取的普通文件: %v", path, err)
-			}
-			raw, err := os.ReadFile(path)
-			var meta map[string]json.RawMessage
-			if err != nil || json.Unmarshal(raw, &meta) != nil || meta == nil {
-				return nil, refs, fmt.Errorf("读取或解析会话元数据失败: %s: %v", path, err)
-			}
-			if value, ok := meta["hostClient"]; ok {
-				var client string
-				if err := json.Unmarshal(value, &client); err != nil {
-					return nil, refs, fmt.Errorf("解析会话宿主声明 %s: %w", path, err)
-				}
-				if source := declaredSessionSource(client); source != "" {
-					refs.add(id, source)
-				} else if strings.TrimSpace(client) != "" || strings.TrimSpace(string(value)) == "null" {
-					refs.add(id, unknownSessionHostClient)
-				}
-			}
-		}
-		if len(refs.byID[id]) > 1 {
-			return nil, refs, fmt.Errorf("会话 %s 存在多个宿主引用或声明，归属有歧义", id)
-		}
-	}
-	physical := make(map[string]os.FileInfo, len(ids))
-	roots := make(map[string]sessionRoot, len(ids))
-	for _, root := range s.sessionRoots() {
-		info, err := os.Stat(root.rootDir)
-		if errors.Is(err, os.ErrNotExist) {
-			if requireComplete {
-				if _, linkErr := os.Lstat(root.rootDir); linkErr == nil || !errors.Is(linkErr, os.ErrNotExist) {
-					return nil, refs, fmt.Errorf("检查会话物理根 %s: %w", root.rootDir, errors.Join(err, linkErr))
-				}
-			}
-			continue
-		}
-		if err != nil {
-			return nil, refs, fmt.Errorf("检查会话物理根 %s: %w", root.rootDir, err)
-		}
-		var deleted map[string]bool
-		if requireComplete {
-			for _, dir := range []string{"conversations", "brain"} {
-				if err := checkSessionWritePath(root.rootDir, filepath.Join(root.rootDir, dir)); err != nil {
-					return nil, refs, fmt.Errorf("检查会话物理目录: %w", err)
-				}
-			}
-			marker := filepath.Join(root.rootDir, ".trash", "deleted_sessions.txt")
-			if err := checkSessionWritePath(root.rootDir, marker); err != nil {
-				return nil, refs, fmt.Errorf("检查会话墓碑: %w", err)
-			}
-			info, err := os.Lstat(marker)
-			if err != nil && !os.IsNotExist(err) {
-				return nil, refs, fmt.Errorf("检查会话墓碑: %w", err)
-			}
-			if err == nil {
-				if !info.Mode().IsRegular() {
-					return nil, refs, fmt.Errorf("会话墓碑不是普通文件: %s", marker)
-				}
-				raw, err := os.ReadFile(marker)
-				if err != nil {
-					return nil, refs, fmt.Errorf("读取会话墓碑: %w", err)
-				}
-				deleted = make(map[string]bool)
-				for _, line := range strings.Split(string(raw), "\n") {
-					if id := strings.TrimSpace(line); id != "" {
-						deleted[id] = true
-					}
-				}
-			}
-		}
-		for _, id := range ids {
-			if deleted[id] {
-				continue
-			}
-			found := false
-			for _, suffix := range []string{".db", ".pb"} {
-				path := filepath.Join(root.rootDir, "conversations", id+suffix)
-				entry, err := os.Lstat(path)
-				if errors.Is(err, os.ErrNotExist) {
-					continue
-				}
-				if err != nil {
-					return nil, refs, fmt.Errorf("检查会话物理文件 %s: %w", path, err)
-				}
-				if entry.Mode()&os.ModeSymlink != 0 {
-					return nil, refs, fmt.Errorf("会话物理文件不能为符号链接: %s", path)
-				}
-				if !entry.IsDir() {
-					if err := checkExactSessionEntry(path); err != nil {
-						return nil, refs, err
-					}
-					found = true
-				}
-			}
-			brain := filepath.Join(root.rootDir, "brain", id)
-			entry, err := os.Lstat(brain)
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return nil, refs, fmt.Errorf("检查会话 brain %s: %w", brain, err)
-			}
-			if err == nil {
-				if entry.Mode()&os.ModeSymlink != 0 {
-					return nil, refs, fmt.Errorf("会话 brain 不能为符号链接: %s", brain)
-				}
-				if entry.IsDir() {
-					if err := checkExactSessionEntry(brain); err != nil {
-						return nil, refs, err
-					}
-					transcript, err := resolveTranscriptPathWithStatus(brain)
-					if err != nil {
-						return nil, refs, fmt.Errorf("检查会话转录 %s: %w", brain, err)
-					}
-					found = found || transcript != ""
-				}
-			}
-			if !found {
-				continue
-			}
-			if previous := physical[id]; previous != nil {
-				if !os.SameFile(previous, info) {
-					return nil, refs, fmt.Errorf("会话 %s %w", id, errSessionMultipleRoots)
-				}
-				continue
-			}
-			physical[id] = info
-			roots[id] = root
-		}
-	}
-	return roots, refs, nil
-}
-
-func checkExactSessionEntry(path string) error {
-	entries, err := os.ReadDir(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if entry.Name() == filepath.Base(path) {
-			return nil
-		}
-	}
-	return fmt.Errorf("会话路径的实际名称与请求大小写不一致: %s", path)
-}
-
-func (s *StudioService) safeSessionMutationTarget(id string) (sessionRoot, *host.ScopedSessionIndex, model.HostType, error) {
-	if !session.IsValidSessionID(id) {
-		return sessionRoot{}, nil, "", fmt.Errorf("无效会话 ID: %q", id)
-	}
-	physical, refs, err := s.checkSessionAmbiguity([]string{id}, false)
-	if err != nil {
-		return sessionRoot{}, nil, "", err
-	}
-	structured := s.collectSessionReferences()
-	root, _, err := s.sessionMutationTargetWithReferences(id, &structured)
-	if err != nil {
-		return root, nil, "", err
-	}
-	if target, ok := physical[id]; ok && filepath.Clean(target.rootDir) != filepath.Clean(root.rootDir) {
-		return sessionRoot{}, nil, "", fmt.Errorf("会话 %s 的候选与物理根不一致", id)
-	}
-	sharedIDE := root.sourceType == model.SessionSourceStandaloneApp && !structured.incomplete &&
-		len(structured.byID[id]) == 1 && structured.byID[id][model.SessionSourceIDE] &&
-		len(refs.byID[id]) == 1 && refs.byID[id][model.SessionSourceIDE]
-	for source := range refs.byID[id] {
-		if source != unknownSessionHostClient && !sessionSourceCompatible(source, root.sourceType) && !(sharedIDE && source == model.SessionSourceIDE) {
-			return sessionRoot{}, nil, "", fmt.Errorf("会话 %s 的宿主证据 %s 与物理根 %s 不兼容", id, source, root.sourceType)
-		}
-	}
-	target := confirmedSessionRenameHost(id, refs, structured)
-	if target == "" {
-		if matched, _ := confirmedAppSummaryReference(root, id, physical, refs, structured); matched {
-			target = model.HostTypeApp
-		}
-	}
-	if sharedIDE {
-		scope, err := s.sharedIDESessionScope(id)
-		if err != nil {
-			return sessionRoot{}, nil, "", err
-		}
-		return root, scope, target, nil
-	}
-	return root, nil, target, nil
-}
-
-// The shared App index is only a notification reference when both scans have
-// no competing host evidence and a matching physical target exists.
-func confirmedAppSummaryReference(root sessionRoot, id string, physical map[string]sessionRoot, refs, structured sessionReferences) (bool, error) {
-	actual, ok := physical[id]
-	if root.sourceType != model.SessionSourceStandaloneApp || !ok || actual.sourceType != model.SessionSourceStandaloneApp || filepath.Clean(actual.rootDir) != filepath.Clean(root.rootDir) ||
-		refs.incomplete || structured.incomplete || len(refs.byID[id]) != 0 || len(structured.byID[id]) != 0 {
-		return false, nil
-	}
-	scope, err := sessionIndexScope(root)
-	if err != nil {
-		return false, err
-	}
-	return host.HasScopedAppSessionSummary(scope, id)
-}
-
-// An incomplete or changed reference scan cannot establish a unique notification target.
-func confirmedSessionRenameHost(id string, refs, structured sessionReferences) model.HostType {
-	if refs.incomplete || structured.incomplete || len(refs.byID[id]) != 1 {
-		return ""
-	}
-	for source := range structured.byID[id] {
-		if !refs.byID[id][source] {
-			return ""
-		}
-	}
-	for source := range refs.byID[id] {
-		return renameHostForSource(source)
-	}
-	return ""
-}
-
 func renameHostForSource(source string) model.HostType {
 	switch source {
 	case model.SessionSourceStandaloneApp:
@@ -415,21 +180,6 @@ func renameHostForSource(source string) model.HostType {
 	default:
 		return ""
 	}
-}
-
-// multiRootNotificationHost 在物理证据跨根冲突时，只用结构化引用确认重命名通知目标；
-// 无法确认时返回空串，只改索引不发实时通知。
-func multiRootNotificationHost(id string, structured sessionReferences, source model.SessionSourceType) model.HostType {
-	if structured.incomplete || len(structured.byID[id]) != 1 {
-		return ""
-	}
-	for ref := range structured.byID[id] {
-		if ref == unknownSessionHostClient || !sessionSourceCompatible(ref, source) {
-			return ""
-		}
-		return renameHostForSource(ref)
-	}
-	return ""
 }
 
 // TogglePinSession 切换会话置顶状态
@@ -692,7 +442,7 @@ func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
 		updatedCount++
 
 		ideSc := s.findIDEScopeForRoot(r)
-		if err := s.syncHostSessionRename(r, ideSc, "", sessionID, newTitle); err != nil {
+		if err := s.syncHostSessionRename(r, ideSc, sessionID, newTitle); err != nil {
 			updateErrors = append(updateErrors, fmt.Errorf("目录 %s 宿主索引更新失败: %w", r.rootDir, err))
 		}
 	}
@@ -1235,7 +985,7 @@ func sessionIndexScope(root sessionRoot) (host.ScopedSessionIndex, error) {
 	return scope, err
 }
 
-func (s *StudioService) syncHostSessionRename(root sessionRoot, ideScope *host.ScopedSessionIndex, _ model.HostType, sessionID string, newTitle string) error {
+func (s *StudioService) syncHostSessionRename(root sessionRoot, ideScope *host.ScopedSessionIndex, sessionID string, newTitle string) error {
 	scope, err := sessionIndexScope(root)
 	if err != nil {
 		return err
@@ -1300,27 +1050,6 @@ func (s *StudioService) syncHostSessionDelete(root sessionRoot, sessionID string
 		return errors.Join(indexErr, fmt.Errorf("实时删除通知尽力发送未完成，%d 个端点确认成功: %w", delivered, err))
 	}
 	return indexErr
-}
-
-func (s *StudioService) sharedIDESessionScope(id string) (*host.ScopedSessionIndex, error) {
-	var result *host.ScopedSessionIndex
-	for _, root := range s.sessionRoots() {
-		if root.sourceType != model.SessionSourceIDE {
-			continue
-		}
-		if result != nil {
-			return nil, fmt.Errorf("会话 %s 存在多个 IDE 索引目录，归属有歧义", id)
-		}
-		scope, err := sessionIndexScope(root)
-		if err != nil {
-			return nil, fmt.Errorf("解析 IDE 会话索引: %w", err)
-		}
-		result = &scope
-	}
-	if result == nil {
-		return nil, fmt.Errorf("会话 %s 缺少 IDE 索引目录", id)
-	}
-	return result, nil
 }
 
 // A reference or explicit metadata is evidence; the shared App root alone is not.
