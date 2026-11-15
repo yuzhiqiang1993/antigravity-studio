@@ -279,6 +279,8 @@ test('dispatch table defaults to compact mode, adds TTFT header, and reveals str
   assert.match(singleStrategyHtml, /1\.20s/);
   // 单策略时不将其作为可切换 Tab 放进 filter segmented 中，仅以信息微标提示
   assert.doesNotMatch(singleStrategyHtml, /role="tab"[^>]*>(?:<[^>]+>)*粘性会话/);
+  assert.match(singleStrategyHtml, /aria-haspopup="menu"/);
+  assert.match(singleStrategyHtml, /视图：.*精简 · 按会话/);
 
   const multiStrategyHtml = renderToStaticMarkup(React.createElement(TopologyTickerBar, {
     recentLogs: [
