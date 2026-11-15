@@ -204,6 +204,8 @@ export interface TopologySession {
   clientSourceName: string;
   requestId: string;
   isSubagent: boolean;
+  parentSessionId?: string;
+  subagentTask?: string;
   isActivelyWorking: boolean;
   isRelayed?: boolean;
   requestModelId?: string;
@@ -390,6 +392,8 @@ function normalizeTopologySession(raw: any, startedAtMs: number): TopologySessio
     ),
     requestId,
     isSubagent: Boolean(raw.is_subagent ?? raw.isSubagent),
+    parentSessionId: firstNonEmpty(raw.parent_session_id, raw.parentSessionId) || undefined,
+    subagentTask: firstNonEmpty(raw.subagent_task, raw.subagentTask) || undefined,
     isActivelyWorking: isPhaseInFlight(phase),
     isRelayed: Boolean(raw.is_relayed ?? raw.isRelayed),
     requestModelId: firstNonEmpty(raw.requested_model_id, raw.requestModelId),

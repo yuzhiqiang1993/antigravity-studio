@@ -159,6 +159,8 @@ export type ActiveSessionLiveInfo = {
   actionKind?: string;
   toolCallName?: string;
   actionLabel?: string;
+  parentSessionId?: string;
+  subagentTask?: string;
 };
 
 export function buildActiveSessionMap(
@@ -177,6 +179,8 @@ export function buildActiveSessionMap(
       actionKind: raw.action_kind || raw.actionKind,
       toolCallName: raw.tool_call_name || raw.toolCallName,
       actionLabel: raw.action_label || raw.actionLabel,
+      parentSessionId: raw.parent_session_id || raw.parentSessionId || undefined,
+      subagentTask: raw.subagent_task || raw.subagentTask || undefined,
     });
   }
   return map;

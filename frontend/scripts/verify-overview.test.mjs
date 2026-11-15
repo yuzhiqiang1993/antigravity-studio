@@ -26,7 +26,7 @@ import { buildTickerAttributions } from '../src/screens/Overview/tickerAttributi
 import { HostChannelColumn, getCliInstallCommand, getCliLaunchCommand } from '../src/screens/Overview/components/HostChannelColumn.tsx';
 import { resolveModelBrand } from '../src/screens/Models/components/ModelBrand.tsx';
 import { SessionCompactColumn } from '../src/screens/Overview/components/SessionCompactColumn.tsx';
-import { HOST_OFFICIAL_URL } from '../src/screens/Overview/types.ts';
+import { HOST_OFFICIAL_URL, normalizeTopologySessions } from '../src/screens/Overview/types.ts';
 import { zhCN } from '../src/i18n/zh_CN.ts';
 
 const originalApi = { ...StudioApi };
@@ -1197,5 +1197,60 @@ test('resolveModelBrand falls back to protocol vendor and apiProvider for abstra
     }),
     'CUSTOM',
   );
+});
+
+test('TopologyTickerBar merges in-flight subagent and parent session logs into a single parent card', () => {
+  const activeSessions = normalizeTopologySessions(
+    [
+      {
+        request_id: 'req-sub-live',
+        session_id: 'child-conv-99',
+        parent_session_id: 'parent-conv-1',
+        subagent_task: '分析拓扑渲染细节',
+        source_host: 'app',
+        client_source_name: 'Antigravity App',
+        account_email: 'worker@example.com',
+        is_official: true,
+        model_name: 'gemini-4-flash',
+        flow_phase: 'THINKING',
+        is_subagent: true,
+      },
+    ],
+    () => 5000,
+  );
+  assert.equal(activeSessions[0].parentSessionId, 'parent-conv-1');
+  assert.equal(activeSessions[0].subagentTask, '分析拓扑渲染细节');
+
+  const html = renderToStaticMarkup(
+    React.createElement(TopologyTickerBar, {
+      activeSessions,
+      recentLogs: [
+        log('req-parent-done', {
+          timestamp: 4000,
+          session_id: 'parent-conv-1',
+          session_title: '项目可维护性重构与优化',
+          client_source: 'Antigravity App',
+          routed_account_email: 'worker@example.com',
+          is_subagent: false,
+          model_id: 'gemini-4-flash',
+        }),
+        log('req-sub-done', {
+          timestamp: 4500,
+          session_id: 'child-conv-88',
+          session_title: '项目可维护性重构与优化',
+          client_source: 'Antigravity App',
+          routed_account_email: 'worker@example.com',
+          is_subagent: true,
+          model_id: 'gemini-4-flash',
+          extra_metadata_json: '{"parent_session_id":"parent-conv-1","subagent_task":"检查图标对齐"}',
+        }),
+      ],
+      latestEvent: null,
+    }),
+  );
+
+  // 同一父会话（1 条主会话 + 1 条已完成子代理 + 1 条在途子代理）只渲染为一张卡片（3 条）
+  assert.equal(html.match(/项目可维护性重构与优化/g)?.length, 1);
+  assert.match(html, /3 条/);
 });
 

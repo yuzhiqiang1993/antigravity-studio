@@ -401,6 +401,9 @@ func (s *Server) seedInFlightLiveAction(reqID string, sess requestSessionContext
 	if s == nil || s.inFlightRegistry == nil || reqID == "" {
 		return
 	}
+	if sess.ParentSessionID != "" || sess.Purpose.SubagentTask != "" {
+		s.inFlightRegistry.SetSessionHierarchy(reqID, sess.ParentSessionID, sess.Purpose.SubagentTask)
+	}
 	switch sess.CompressionState {
 	case CompressionStateCompressionTask:
 		s.inFlightRegistry.SetLiveAction(reqID, "compression_task", "", "", true)

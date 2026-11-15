@@ -276,6 +276,8 @@ export interface ActiveSessionNodeState {
   exit_alpha: number;
   is_retiring: boolean;
   is_subagent: boolean;
+  parent_session_id?: string;
+  subagent_task?: string;
   request_id: string;
 }
 
