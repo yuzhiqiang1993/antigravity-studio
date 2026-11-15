@@ -36,6 +36,9 @@ type cdpHostSession struct {
 	targetsMu       sync.Mutex
 	targetsBySess   map[string]*cdpAttachedTarget
 	attachedTargets map[string]bool // targetID -> 是否已发出 attach
+
+	bridgeMu      sync.Mutex
+	bridgeCancels map[string]context.CancelFunc
 }
 
 type cdpAttachedTarget struct {
@@ -104,9 +107,43 @@ func newCDPHostSession(manager *CDPManager, parentCtx context.Context, hostType 
 		pending:         make(map[int64]chan cdpRPCResult),
 		targetsBySess:   make(map[string]*cdpAttachedTarget),
 		attachedTargets: make(map[string]bool),
+		bridgeCancels:   make(map[string]context.CancelFunc),
 	}
 	s.alive.Store(true)
 	return s
+}
+
+func (s *cdpHostSession) registerBridgeCancel(reqID string, cancel context.CancelFunc) {
+	if reqID == "" || cancel == nil {
+		return
+	}
+	s.bridgeMu.Lock()
+	s.bridgeCancels[reqID] = cancel
+	s.bridgeMu.Unlock()
+}
+
+func (s *cdpHostSession) unregisterBridgeCancel(reqID string) {
+	if reqID == "" {
+		return
+	}
+	s.bridgeMu.Lock()
+	delete(s.bridgeCancels, reqID)
+	s.bridgeMu.Unlock()
+}
+
+func (s *cdpHostSession) cancelBridgeCall(reqID string) bool {
+	if reqID == "" {
+		return false
+	}
+	s.bridgeMu.Lock()
+	cancel := s.bridgeCancels[reqID]
+	delete(s.bridgeCancels, reqID)
+	s.bridgeMu.Unlock()
+	if cancel != nil {
+		cancel()
+		return true
+	}
+	return false
 }
 
 func (s *cdpHostSession) isAlive() bool {

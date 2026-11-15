@@ -87,7 +87,7 @@ func resolveOptimizeProjectID(
 			}
 		}
 	}
-	loadCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	loadCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	loadRaw, err := postCloudCodeJSON(
 		loadCtx,
@@ -138,7 +138,9 @@ func discoverAccountOptimizeModels(
 
 	projectID := resolveOptimizeProjectID(ctx, account, baseURL, client)
 	fetchReq, _ := json.Marshal(map[string]string{"project": projectID})
-	modelsRaw, err := postCloudCodeJSON(ctx, client, baseURL+"/v1internal:fetchAvailableModels", account.Tokens.AccessToken, fetchReq, false)
+	fetchCtx, cancelFetch := context.WithTimeout(ctx, 2500*time.Millisecond)
+	modelsRaw, err := postCloudCodeJSON(fetchCtx, client, baseURL+"/v1internal:fetchAvailableModels", account.Tokens.AccessToken, fetchReq, false)
+	cancelFetch()
 	if err != nil {
 		return projectID, nil, err
 	}
@@ -185,9 +187,14 @@ func callCloudCodeOptimize(
 		"maxOutputTokens": promptOptimizeMaxOutputTokens,
 		"temperature":     0.3,
 	}
-	if lowerModel := strings.ToLower(strings.TrimSpace(modelID)); (strings.Contains(lowerModel, "gemini-3") || strings.Contains(lowerModel, "gemini-4")) && !strings.Contains(lowerModel, "lite") {
+	lowerModel := strings.ToLower(strings.TrimSpace(modelID))
+	if (strings.Contains(lowerModel, "gemini-3") || strings.Contains(lowerModel, "gemini-4")) && !strings.Contains(lowerModel, "lite") {
 		genConfig["thinkingConfig"] = map[string]any{
 			"thinkingLevel": "LOW",
+		}
+	} else if strings.Contains(lowerModel, "gemini-2.5") && strings.Contains(lowerModel, "flash") {
+		genConfig["thinkingConfig"] = map[string]any{
+			"thinkingBudget": 0,
 		}
 	}
 

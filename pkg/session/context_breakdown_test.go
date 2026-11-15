@@ -731,3 +731,24 @@ func TestAnalyzeTranscriptImageDimensionsAndTileCalculation(t *testing.T) {
 		t.Fatalf("parseWebPDimensions = (%d, %d, %v), want (1201, 901, true)", w, h, ok)
 	}
 }
+
+func TestOptimizePromptSystemInstructionsAndChipBacktickCleaning(t *testing.T) {
+	zhSys := BuildPromptOptimizeSystemPrompt("", true)
+	for _, want := range []string{"[[CHIP_N:...]]", "原样保留", "单独占行"} {
+		if !strings.Contains(zhSys, want) {
+			t.Fatalf("expected zh system prompt to contain %q, got:\n%s", want, zhSys)
+		}
+	}
+	enSys := BuildPromptOptimizeSystemPrompt("", false)
+	for _, want := range []string{"[[CHIP_N:...]]", "verbatim", "one item per line"} {
+		if !strings.Contains(enSys, want) {
+			t.Fatalf("expected en system prompt to contain %q, got:\n%s", want, enSys)
+		}
+	}
+
+	cleaned := CleanOptimizedPrompt("优化当前提示词：\n1. 排版清晰合理\n2. 保留 `[[CHIP_0:humanizer-zh]]`")
+	wantCleaned := "优化当前提示词：\n1. 排版清晰合理\n2. 保留 [[CHIP_0:humanizer-zh]]"
+	if cleaned != wantCleaned {
+		t.Fatalf("CleanOptimizedPrompt = %q, want %q", cleaned, wantCleaned)
+	}
+}
