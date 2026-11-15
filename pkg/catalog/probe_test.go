@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 type httpDoerFunc func(*http.Request) (*http.Response, error)
@@ -69,7 +70,7 @@ func TestProbeReplacesOnlyWithValidOfficialCatalog(t *testing.T) {
 }
 
 func TestProbeFetchBindsContextAndRefreshes401Once(t *testing.T) {
-	t.Setenv(envCloudCodeURL, "")
+	t.Setenv(network.EnvCloudCodeURL, "")
 	type contextKey struct{}
 	ctx := context.WithValue(context.Background(), contextKey{}, "bound")
 	refreshCalls := 0
@@ -167,7 +168,7 @@ func TestProbeRefreshCancellation(t *testing.T) {
 }
 
 func TestProbeFetchPreservesCacheOnFailureOrEmptyCatalog(t *testing.T) {
-	t.Setenv(envCloudCodeURL, "")
+	t.Setenv(network.EnvCloudCodeURL, "")
 	const initial = `{"response":{"models":{"cached":{"displayName":"Cached"}}}}`
 
 	cases := map[string]httpDoerFunc{
@@ -209,7 +210,7 @@ func TestProbeFetchPreservesCacheOnFailureOrEmptyCatalog(t *testing.T) {
 }
 
 func TestProbeHasDataIdentityModelsAndExclusionGuards(t *testing.T) {
-	t.Setenv(envCloudCodeURL, "")
+	t.Setenv(network.EnvCloudCodeURL, "")
 	const validPayload = `{"models":{
 		"gemini-3-flash":{"model":"MODEL_PLACEHOLDER_M18","displayName":"Gemini 3 Flash"},
 		"chat_20706":{"model":"MODEL_PLACEHOLDER_M1","displayName":"Internal Chat","isInternal":true},

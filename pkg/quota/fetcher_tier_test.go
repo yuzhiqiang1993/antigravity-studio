@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -147,7 +148,7 @@ func TestExecuteQuotaFetchRetriesIncompleteLoadCodeAssistAndRecoversPro(t *testi
 		}
 	}))
 	defer server.Close()
-	t.Setenv(envCloudCodeURL, server.URL)
+	t.Setenv(network.EnvCloudCodeURL, server.URL)
 
 	fetcher := NewFetcher(nil, nil)
 	snapshot, err := fetcher.FetchAccountQuota(model.AccountInfo{
@@ -182,7 +183,7 @@ func TestExecuteQuotaFetchFailsWhenLoadCodeAssistFailsInsteadOfFabricatingFree(t
 		}
 	}))
 	defer server.Close()
-	t.Setenv(envCloudCodeURL, server.URL)
+	t.Setenv(network.EnvCloudCodeURL, server.URL)
 
 	fetcher := NewFetcher(nil, nil)
 	snapshot, err := fetcher.FetchAccountQuota(model.AccountInfo{
@@ -258,7 +259,7 @@ func TestExecuteQuotaFetchIdentifiesToSViolationProbe(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	t.Setenv(envCloudCodeURL, server.URL)
+	t.Setenv(network.EnvCloudCodeURL, server.URL)
 
 	fetcher := NewFetcher(nil, nil)
 	snapshot, err := fetcher.FetchAccountQuota(model.AccountInfo{
@@ -353,7 +354,7 @@ func TestFetchAccountQuotaLearnsIdentitySnapshot(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	t.Setenv(envCloudCodeURL, server.URL)
+	t.Setenv(network.EnvCloudCodeURL, server.URL)
 
 	snapshot, err := NewFetcher(nil, nil).FetchAccountQuota(model.AccountInfo{
 		ID:     "acc-learn",
@@ -401,7 +402,7 @@ func TestExecuteQuotaFetchPreservesModelsOnStage3Failure(t *testing.T) {
 					}
 				}))
 				defer server.Close()
-				t.Setenv(envCloudCodeURL, server.URL)
+				t.Setenv(network.EnvCloudCodeURL, server.URL)
 
 				accountStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
 				if err != nil {

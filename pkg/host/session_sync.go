@@ -820,8 +820,8 @@ func resolveSessionGitMetadata(dir string) *sessionGitMetadata {
 	branch := ""
 	if data, err := os.ReadFile(filepath.Join(actualGitDir, "HEAD")); err == nil {
 		head := strings.TrimSpace(string(data))
-		if strings.HasPrefix(head, "ref: refs/heads/") {
-			branch = strings.TrimPrefix(head, "ref: refs/heads/")
+		if ref, ok := strings.CutPrefix(head, "ref: refs/heads/"); ok {
+			branch = ref
 		} else if len(head) > 8 {
 			branch = head[:8]
 		} else {

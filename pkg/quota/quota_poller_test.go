@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -62,7 +63,7 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 	}))
 	defer server.Close()
 	defer releaseOnce.Do(func() { close(release) })
-	t.Setenv(envCloudCodeURL, server.URL)
+	t.Setenv(network.EnvCloudCodeURL, server.URL)
 
 	paths := store.NewAppDataPaths(t.TempDir())
 	accountStore, err := store.NewAccountStore(paths)

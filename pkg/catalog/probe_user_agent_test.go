@@ -13,7 +13,7 @@ import (
 )
 
 func TestProbeUserAgentProviderResolvedForEveryRequest(t *testing.T) {
-	t.Setenv(envCloudCodeURL, "")
+	t.Setenv(network.EnvCloudCodeURL, "")
 	var headers []string
 	calls := 0
 	provider := func() string {

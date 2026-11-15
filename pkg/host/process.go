@@ -39,12 +39,12 @@ func (p *ProcessController) GracefulTerminate(ctx context.Context, pid int) erro
 			return ctx.Err()
 		case <-timeout:
 			// 超时仍存活，返回未完全退出错误
-			if p.isPidAlive(pid) {
+			if checkPidAlive(pid) {
 				return fmt.Errorf("pid %d did not terminate gracefully within 3 seconds", pid)
 			}
 			return nil
 		case <-ticker.C:
-			if !p.isPidAlive(pid) {
+			if !checkPidAlive(pid) {
 				return nil
 			}
 		}
@@ -59,6 +59,7 @@ func (p *ProcessController) ForceKillTree(ctx context.Context, pid int) error {
 	return forceKillProcessTree(ctx, pid)
 }
 
-func (p *ProcessController) isPidAlive(pid int) bool {
-	return checkPidAlive(pid)
+func checkPidAlive(pid int) bool {
+	// Unknown (including access denied) must never be interpreted as confirmed exit.
+	return pid > 0 && accountSwitchProcessStatus(int64(pid)) != accountSwitchProcessExited
 }

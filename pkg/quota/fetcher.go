@@ -15,7 +15,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -27,12 +26,6 @@ import (
 )
 
 const (
-	// defaultProjectID 官方默认项目标识
-	defaultProjectID = "cloudaicompanion-enterprise"
-
-	// envCloudCodeURL 覆盖官方地址的环境变量名
-	envCloudCodeURL = "ANTIGRAVITY_CLOUD_CODE_URL"
-
 	// fetchTimeout 单次上游请求超时
 	fetchTimeout = 30 * time.Second
 
@@ -91,8 +84,7 @@ func (f *Fetcher) clientFor(account *model.AccountInfo) *http.Client {
 
 // cloudCodeHosts 返回待尝试的官方地址列表（环境变量优先，其后是默认地址）。
 func cloudCodeHosts() []string {
-	envURL := strings.TrimRight(strings.TrimSpace(os.Getenv(envCloudCodeURL)), "/")
-	if envURL != "" {
+	if envURL := network.CloudCodeEnvBaseURL(); envURL != "" {
 		return []string{envURL}
 	}
 	return network.DefaultCloudCodeHosts()
@@ -219,7 +211,7 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 		return nil, fmt.Errorf("缺少有效的 Access Token")
 	}
 
-	projectID := defaultProjectID
+	projectID := network.DefaultCloudCodeProjectID
 	var tierName *string
 	detectedTier := model.TierFree
 	isPro := false

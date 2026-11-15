@@ -427,8 +427,8 @@ func EnableArgvRemoteDebugFile(filePath string) (bool, string, error) {
 
 func splitUTF8BOM(s string) (bom string, body string) {
 	const utf8BOM = "\xef\xbb\xbf"
-	if strings.HasPrefix(s, utf8BOM) {
-		return utf8BOM, strings.TrimPrefix(s, utf8BOM)
+	if rest, ok := strings.CutPrefix(s, utf8BOM); ok {
+		return utf8BOM, rest
 	}
 	return "", s
 }

@@ -334,9 +334,8 @@ func readVsCodeExtensionVersion(customPath string) string {
 			}
 			// 回退：从目录名提取 (e.g. google.google-antigravity-1.8.0)
 			if ver == "" {
-				base := filepath.Base(extDir)
-				if strings.HasPrefix(base, "google.google-antigravity-") {
-					ver = strings.TrimSpace(strings.TrimPrefix(base, "google.google-antigravity-"))
+				if rest, ok := strings.CutPrefix(filepath.Base(extDir), "google.google-antigravity-"); ok {
+					ver = strings.TrimSpace(rest)
 				}
 			}
 			if ver != "" && (bestVersion == "" || update.IsNewer(ver, bestVersion)) {

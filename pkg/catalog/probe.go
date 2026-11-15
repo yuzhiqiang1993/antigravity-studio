@@ -26,12 +26,6 @@ import (
 )
 
 const (
-	// defaultProjectID 官方默认项目标识（1:1 对齐 Kotlin `DEFAULT_PROJECT_ID`）
-	defaultProjectID = "cloudaicompanion-enterprise"
-
-	// envCloudCodeURL 覆盖官方地址的环境变量名（1:1 对齐 Kotlin `ANTIGRAVITY_CLOUD_CODE_URL`）
-	envCloudCodeURL = "ANTIGRAVITY_CLOUD_CODE_URL"
-
 	// fetchTimeout 单次上游请求超时
 	fetchTimeout = 30 * time.Second
 
@@ -103,7 +97,7 @@ func (p *Probe) userAgent() string {
 // 1:1 对齐 Kotlin `cloudCodeHosts()`。
 func cloudCodeHosts() []string {
 	defaultHosts := network.DefaultCloudCodeHosts()
-	envURL := strings.TrimSpace(envVar(envCloudCodeURL))
+	envURL := strings.TrimSpace(envVar(network.EnvCloudCodeURL))
 	envURL = strings.TrimRight(envURL, "/")
 	if envURL == "" {
 		return defaultHosts
@@ -427,7 +421,7 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 //
 // 1:1 对齐 Kotlin `executeFetch(token, excludedModelIds)`。
 func (p *Probe) executeFetch(ctx context.Context, token string, excludedModelIDs []string) (*FetchResult, error) {
-	projectID := defaultProjectID
+	projectID := network.DefaultCloudCodeProjectID
 	hosts := cloudCodeHosts()
 	var lastErr error
 
@@ -530,14 +524,7 @@ func extractLoadCodeAssistMeta(body string) (projectID, userTier string) {
 	if nested, ok := root["response"].(map[string]any); ok {
 		root = nested
 	}
-	switch v := root["cloudaicompanionProject"].(type) {
-	case string:
-		projectID = strings.TrimSpace(v)
-	case map[string]any:
-		if id, ok := v["id"].(string); ok {
-			projectID = strings.TrimSpace(id)
-		}
-	}
+	projectID = network.ParseCloudCodeProjectID([]byte(body))
 	extractTierID := func(key string) string {
 		obj, ok := root[key].(map[string]any)
 		if !ok {

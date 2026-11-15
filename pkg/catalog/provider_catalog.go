@@ -679,16 +679,14 @@ func containsAnyFold(values []string, targets ...string) bool {
 }
 
 // normalizeModelID 归一模型 ID：去掉 Gemini 的 "models/" 与 Vertex 的 "publishers/{publisher}/models/" 前缀。
-func normalizeModelID(id string, protocol model.ProviderProtocol) string {
+func normalizeModelID(id string, _ model.ProviderProtocol) string {
 	trimmed := strings.TrimSpace(id)
 	if strings.HasPrefix(trimmed, "publishers/") {
 		if index := strings.Index(trimmed, "/models/"); index >= 0 {
 			return trimmed[index+len("/models/"):]
 		}
 	}
-	if protocol == model.ProtocolGeminiGenerateContent || strings.HasPrefix(trimmed, "models/") {
-		trimmed = strings.TrimPrefix(trimmed, "models/")
-	}
+	trimmed, _ = strings.CutPrefix(trimmed, "models/")
 	return trimmed
 }
 

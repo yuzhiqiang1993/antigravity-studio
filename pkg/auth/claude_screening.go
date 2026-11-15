@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -159,10 +158,7 @@ func (s *ClaudeScreeningService) PrepareScreening(accounts []model.AccountInfo, 
 		return
 	}
 
-	totalSteps := defaultRounds * modelCount
-	if totalSteps < 1 {
-		totalSteps = 1
-	}
+	totalSteps := max(defaultRounds*modelCount, 1)
 
 	states := make(map[string]AccountClaudeScreeningState, len(accounts))
 	selectedCount := 0
@@ -270,12 +266,8 @@ func (s *ClaudeScreeningService) StartScreening(ctx context.Context, accounts []
 		s.mu.Unlock()
 		return fmt.Errorf("没有选中任何待筛查账号")
 	}
-	if opts.Concurrency < 1 {
-		opts.Concurrency = 1
-	}
-	if opts.Rounds < 1 {
-		opts.Rounds = 1
-	}
+	opts.Concurrency = max(opts.Concurrency, 1)
+	opts.Rounds = max(opts.Rounds, 1)
 
 	totalSteps := len(models) * opts.Rounds
 	s.progress.IsRunning = true
@@ -672,7 +664,7 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 			}
 		}
 		// 若显式配置了自定义环境变量端点且已产生错误，不再回退公网端点以避免向真实 Google 泄露测试/代理流量
-		if strings.TrimSpace(os.Getenv("ANTIGRAVITY_CLOUD_CODE_URL")) != "" && lastErr != nil {
+		if network.CloudCodeEnvBaseURL() != "" && lastErr != nil {
 			break
 		}
 	}
@@ -781,14 +773,10 @@ func (s *ClaudeScreeningService) loadCodeAssistProject(ctx context.Context, clie
 		return "", err
 	}
 
-	var root map[string]any
-	if err := json.Unmarshal(data, &root); err != nil {
-		return "", err
+	if !json.Valid(data) {
+		return "", fmt.Errorf("invalid loadCodeAssist JSON")
 	}
-	if p, ok := root["cloudaicompanionProject"].(string); ok && strings.TrimSpace(p) != "" {
-		return p, nil
-	}
-	return "", nil
+	return network.ParseCloudCodeProjectID(data), nil
 }
 
 // clientFor 返回账号生效的 HTTP 客户端。
@@ -806,9 +794,8 @@ var defaultHTTPClient *http.Client
 
 // claudeEndpoints 返回待尝试的上游端点（1:1 对齐 Kotlin getEndpoints）。
 func claudeEndpoints() []string {
-	const defaultEndpoint = "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent"
-	if envURL := strings.TrimSpace(os.Getenv("ANTIGRAVITY_CLOUD_CODE_URL")); envURL != "" {
-		envURL = strings.TrimRight(envURL, "/")
+	const defaultEndpoint = network.DefaultCloudCodeBaseURL + "/v1internal:streamGenerateContent"
+	if envURL := network.CloudCodeEnvBaseURL(); envURL != "" {
 		primary := envURL + "/v1internal:streamGenerateContent"
 		if primary != defaultEndpoint {
 			return []string{primary, defaultEndpoint}

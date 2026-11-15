@@ -1,7 +1,9 @@
 package network
 
 import (
+	"encoding/json"
 	"maps"
+	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -10,6 +12,15 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
+
+// EnvCloudCodeURL 是覆盖官方 CloudCode 上游基地址的环境变量名。
+const EnvCloudCodeURL = "ANTIGRAVITY_CLOUD_CODE_URL"
+
+// DefaultCloudCodeProjectID 是官方 CloudCode 默认项目标识。
+const DefaultCloudCodeProjectID = "cloudaicompanion-enterprise"
+
+// DefaultCloudCodeBaseURL 是官方 CloudCode 默认基地址。
+const DefaultCloudCodeBaseURL = "https://daily-cloudcode-pa.googleapis.com"
 
 // DefaultCloudCodeHostVersion 是官方 CloudCode 请求声明版本的内置下限。
 // 冷启动或远端版本检查失败时使用该值；后台取得更高的 App 正式版本后只升不降。
@@ -21,9 +32,54 @@ const DefaultCloudCodeHostSubclient = "hub"
 // DefaultCloudCodeHosts 返回官方 CloudCode 默认主机列表。
 func DefaultCloudCodeHosts() []string {
 	return []string{
-		"https://daily-cloudcode-pa.googleapis.com",
+		DefaultCloudCodeBaseURL,
 		"https://cloudcode-pa.googleapis.com",
 	}
+}
+
+// CloudCodeEnvBaseURL 返回环境变量配置的自定义 CloudCode 基地址（已去除首尾空白与末尾斜杠）。
+func CloudCodeEnvBaseURL() string {
+	return strings.TrimRight(strings.TrimSpace(os.Getenv(EnvCloudCodeURL)), "/")
+}
+
+// ParseCloudCodeProjectID 从 loadCodeAssist 响应中提取 cloudaicompanionProject。
+// 兼容顶层与 {"response": ...} 包装，支持字符串与 {"id": "..."} 对象格式。
+func ParseCloudCodeProjectID(body []byte) string {
+	var root struct {
+		Project  json.RawMessage `json:"cloudaicompanionProject"`
+		Response json.RawMessage `json:"response"`
+	}
+	if err := json.Unmarshal(body, &root); err != nil {
+		return ""
+	}
+	if len(root.Response) > 0 {
+		var nested struct {
+			Project json.RawMessage `json:"cloudaicompanionProject"`
+		}
+		if json.Unmarshal(root.Response, &nested) == nil {
+			if id := parseCloudCodeProjectField(nested.Project); id != "" {
+				return id
+			}
+		}
+	}
+	return parseCloudCodeProjectField(root.Project)
+}
+
+func parseCloudCodeProjectField(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var project string
+	if json.Unmarshal(raw, &project) == nil {
+		return strings.TrimSpace(project)
+	}
+	var obj struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(raw, &obj) == nil {
+		return strings.TrimSpace(obj.ID)
+	}
+	return ""
 }
 
 type cloudCodeHostBuildState struct {

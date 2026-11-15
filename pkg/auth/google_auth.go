@@ -887,7 +887,7 @@ func (m *OAuthFlowManager) ImportBatchEntries(entries []RefreshTokenEntry, concu
 
 // ImportBatchRawText 解析并并发批量导入原始文本
 func (m *OAuthFlowManager) ImportBatchRawText(rawText string) (*BatchImportResult, error) {
-	entries, err := parseRefreshTokenInput(rawText)
+	entries, err := ParseWithError(rawText)
 	if err != nil {
 		return nil, err
 	}
