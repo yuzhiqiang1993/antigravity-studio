@@ -424,6 +424,16 @@ func DefaultCloudCodeHostUserAgent() string {
 	return CloudCodeUserAgentWithBuild(state.version, DefaultCloudCodeHostSubclient, state.buildCL)
 }
 
+// ResolveCloudCodeUserAgent 解析动态提供的 CloudCode User-Agent；未提供或规范化后为空时回退默认宿主 UA。
+func ResolveCloudCodeUserAgent(provider ...func() string) string {
+	if len(provider) > 0 && provider[0] != nil {
+		if ua := strings.Join(strings.Fields(provider[0]()), " "); ua != "" {
+			return ua
+		}
+	}
+	return DefaultCloudCodeHostUserAgent()
+}
+
 func sameCloudCodeMajorMinor(left, right [3]uint64) bool {
 	return left[0] == right[0] && left[1] == right[1]
 }

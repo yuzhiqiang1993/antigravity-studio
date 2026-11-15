@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -139,13 +141,7 @@ func (s *ClaudeScreeningService) SetAvailableModels(models []ClaudeModelOption) 
 func (s *ClaudeScreeningService) GetProgress() ClaudeScreeningProgress {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	states := make(map[string]AccountClaudeScreeningState, len(s.progress.States))
-	for k, v := range s.progress.States {
-		states[k] = v
-	}
-	out := s.progress
-	out.States = states
-	return out
+	return s.cloneProgressLocked()
 }
 
 // PrepareScreening 初始化筛查状态（1:1 对齐 Kotlin prepareScreening）。
@@ -477,12 +473,11 @@ func (s *ClaudeScreeningService) updateState(accountID string, transform func(Ac
 }
 
 func (s *ClaudeScreeningService) cloneProgressLocked() ClaudeScreeningProgress {
-	states := make(map[string]AccountClaudeScreeningState, len(s.progress.States))
-	for k, v := range s.progress.States {
-		states[k] = v
-	}
 	p := s.progress
-	p.States = states
+	p.States = maps.Clone(s.progress.States)
+	if p.States == nil {
+		p.States = map[string]AccountClaudeScreeningState{}
+	}
 	return p
 }
 
@@ -959,13 +954,8 @@ func ExtractClaudeModels(models []model.OfficialCatalogModel) []ClaudeModelOptio
 		var candidates []string
 		addUnique := func(v string) {
 			v = strings.TrimSpace(v)
-			if v == "" {
+			if v == "" || slices.Contains(candidates, v) {
 				return
-			}
-			for _, existing := range candidates {
-				if existing == v {
-					return
-				}
 			}
 			candidates = append(candidates, v)
 		}

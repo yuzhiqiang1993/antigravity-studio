@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -84,12 +85,7 @@ func NewProbeWithHTTPDoer(doer HTTPDoer, provider ...func() string) *Probe {
 
 // userAgent is resolved per request, including retries and debug HTTP doers.
 func (p *Probe) userAgent() string {
-	if p.userAgentProvider != nil {
-		if ua := strings.Join(strings.Fields(p.userAgentProvider()), " "); ua != "" {
-			return ua
-		}
-	}
-	return network.DefaultCloudCodeHostUserAgent()
+	return network.ResolveCloudCodeUserAgent(p.userAgentProvider)
 }
 
 // cloudCodeHosts 返回待尝试的官方地址列表（环境变量优先，其后是默认地址）。
@@ -122,18 +118,20 @@ func (p *Probe) RawBody() string {
 func (p *Probe) Models() []model.OfficialCatalogModel {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	out := make([]model.OfficialCatalogModel, len(p.models))
-	copy(out, p.models)
-	return out
+	if len(p.models) == 0 {
+		return []model.OfficialCatalogModel{}
+	}
+	return slices.Clone(p.models)
 }
 
 // IdentityModels 返回最近一次解析的完整身份模型列表（含 isInternal 与 disabled 条目，返回副本）。
 func (p *Probe) IdentityModels() []model.OfficialCatalogModel {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	out := make([]model.OfficialCatalogModel, len(p.identityModels))
-	copy(out, p.identityModels)
-	return out
+	if len(p.identityModels) == 0 {
+		return []model.OfficialCatalogModel{}
+	}
+	return slices.Clone(p.identityModels)
 }
 
 // Snapshot 返回最近一次解析后的完整快照。

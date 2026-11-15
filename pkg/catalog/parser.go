@@ -6,6 +6,7 @@ package catalog
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -81,10 +82,7 @@ func parseCatalogSnapshot(body string, includeHidden bool) model.OfficialCatalog
 		defaultAgentModelID = ""
 	}
 
-	replacements := make(map[string]string, len(deprecated))
-	for k, v := range deprecated {
-		replacements[k] = v
-	}
+	replacements := maps.Clone(deprecated)
 
 	ctx := catalogParseContext{
 		deprecated:        deprecated,

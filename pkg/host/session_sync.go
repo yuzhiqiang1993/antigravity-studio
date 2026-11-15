@@ -57,14 +57,16 @@ func SyncHostSessionRename(
 	switch sourceType {
 	case model.SessionSourceStandaloneApp, model.SessionSourceVSCode:
 		pbOK := syncAppPBTitle(sessionID, newTitle, home)
-		pbtxtOK := syncAppPBTxtTitle(sessionID, newTitle, home)
+		annotationsDir := appAnnotationsDir(home)
+		pbtxtOK := updatePbtxtTitle(annotationsDir, filepath.Join(annotationsDir, sessionID+".pbtxt"), newTitle)
 		return pbOK || pbtxtOK
 	case model.SessionSourceIDE:
 		dbOK := syncIdeStateDBTitle(sessionID, newTitle, stateDbFile, home)
-		pbtxtOK := syncIdePBTxtTitle(sessionID, newTitle, home)
+		annotationsDir := ideAnnotationsDir(home)
+		pbtxtOK := updatePbtxtTitle(annotationsDir, filepath.Join(annotationsDir, sessionID+".pbtxt"), newTitle)
 		return dbOK || pbtxtOK
 	case model.SessionSourceCLI:
-		return syncCLIHistoryTitle(sessionID, newTitle, home)
+		return updateCLIHistoryLine(home, sessionID, "display", newTitle)
 	default:
 		// IntelliJ / Xcode / Zed 等宿主没有可写的本地会话索引。
 		return true
@@ -139,10 +141,6 @@ func syncAppPBTitle(sessionID string, newTitle string, home string) bool {
 	return store.WriteFileAtomically(path, rewritten, true) == nil
 }
 
-func syncAppPBTxtTitle(sessionID string, newTitle string, home string) bool {
-	return updatePbtxtTitle(appAnnotationsDir(home), filepath.Join(appAnnotationsDir(home), sessionID+".pbtxt"), newTitle)
-}
-
 func deleteAppPBSummary(sessionID string, home string) bool {
 	path := appPBPath(home)
 	raw, ok := readSessionFile(path)
@@ -190,10 +188,6 @@ func syncIdeStateDBTitle(sessionID string, newTitle string, stateDbFile string, 
 		}
 	}
 	return anyUpdated
-}
-
-func syncIdePBTxtTitle(sessionID string, newTitle string, home string) bool {
-	return updatePbtxtTitle(ideAnnotationsDir(home), filepath.Join(ideAnnotationsDir(home), sessionID+".pbtxt"), newTitle)
 }
 
 func deleteIdeStateDBSummary(sessionID string, stateDbFile string, home string) bool {
@@ -298,10 +292,6 @@ func collectTrajectorySummaryKeys(db *sql.DB) []string {
 // ──────────────────────────────────────────────────────────────────────────────
 // CLI 物理存储：~/.gemini/antigravity-cli/history.jsonl
 // ──────────────────────────────────────────────────────────────────────────────
-
-func syncCLIHistoryTitle(sessionID string, newTitle string, home string) bool {
-	return updateCLIHistoryLine(home, sessionID, "display", newTitle)
-}
 
 func updateCLIHistoryLine(home string, sessionID string, field string, value string) bool {
 	path := cliHistoryPath(home)

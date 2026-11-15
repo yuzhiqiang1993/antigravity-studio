@@ -189,7 +189,7 @@ func TestSwitchSnapshotFailureIsLocal(t *testing.T) {
 				backend = &NoOpCredentialStore{}
 			}
 			home := credentialSandbox(t, backend)
-			primary := primaryAppCliCredentialFile(home)
+			primary := resolveJetskiStandaloneTokenFile(home)
 			original := []byte(`{"email":"old@example.com","access_token":"old-token"}`)
 			writeCredentialFixture(t, primary, original)
 			if cause == "file" {
@@ -218,7 +218,7 @@ func TestSwitchSnapshotFailureIsLocal(t *testing.T) {
 func TestSwitchPartialWriteRollbackReportsErrors(t *testing.T) {
 	api := &fakeSwitchCredentials{injectErr: errors.New("partial injection failed"), restoreErr: errors.New("restore denied")}
 	home := credentialSandbox(t, api)
-	primary := primaryAppCliCredentialFile(home)
+	primary := resolveJetskiStandaloneTokenFile(home)
 	original := []byte(`{"email":"old@example.com","access_token":"old-token"}`)
 	writeCredentialFixture(t, primary, original)
 	active := filepath.Join(store.NewAppDataPaths().SharedRuntimeDir(), "active-account.json")
@@ -259,7 +259,7 @@ func TestSwitchPartialWriteRollbackReportsErrors(t *testing.T) {
 func TestSwitchAllWritesFailDoesNotCommit(t *testing.T) {
 	home := credentialSandbox(t, &fakeSwitchCredentials{captureErr: errors.New("capture denied")})
 	c, account := switchSafetyCoordinator(t, home)
-	writeCredentialFixture(t, primaryAppCliCredentialFile(home), []byte("broken JSON"))
+	writeCredentialFixture(t, resolveJetskiStandaloneTokenFile(home), []byte("broken JSON"))
 	beforeID := c.accountStore.GetActiveAccountID()
 	accountFile := store.NewAppDataPaths(filepath.Join(home, "accounts")).AccountsFile()
 	before, err := os.ReadFile(accountFile)
@@ -310,7 +310,7 @@ func TestSwitchProtectedSharedFileDoesNotBlockNativeDB(t *testing.T) {
 			api := &fakeSwitchCredentials{captureErr: errors.New("system capture denied")}
 			home := credentialSandbox(t, api)
 			c, account := switchSafetyCoordinator(t, home)
-			path := primaryAppCliCredentialFile(home)
+			path := resolveJetskiStandaloneTokenFile(home)
 			original := []byte(`{"email":"old@example.com","access_token":"old"}`)
 			writeCredentialFixture(t, path, original)
 			switch kind {
@@ -386,7 +386,7 @@ func TestCredentialCustomDirectoryAndFileOnlyOperations(t *testing.T) {
 			if data, err := os.ReadFile(unrelated); err != nil || string(data) != "unrelated-cli-credential" {
 				t.Fatal("Antigravity switch touched generic CLI credentials")
 			}
-			if primaryAppCliCredentialFile(home) != primary {
+			if resolveJetskiStandaloneTokenFile(home) != primary {
 				t.Fatal("incorrect primary path")
 			}
 			email, err := readCredentialFileEmail(primary)
@@ -413,7 +413,7 @@ func TestCredentialCustomDirectoryAndFileOnlyOperations(t *testing.T) {
 
 func TestCredentialUnreadableFileFailsClosed(t *testing.T) {
 	home := credentialSandbox(t, &fakeSwitchCredentials{})
-	primary := primaryAppCliCredentialFile(home)
+	primary := resolveJetskiStandaloneTokenFile(home)
 	writeCredentialFixture(t, primary, []byte("original-secret"))
 	if err := os.Chmod(primary, 0000); err != nil {
 		t.Fatal(err)
@@ -434,7 +434,7 @@ func TestCredentialUnreadableFileFailsClosed(t *testing.T) {
 
 func TestCredentialMissingTokenDoesNotReusePreviousAccount(t *testing.T) {
 	home := credentialSandbox(t, &NoOpCredentialStore{})
-	primary := primaryAppCliCredentialFile(home)
+	primary := resolveJetskiStandaloneTokenFile(home)
 	original := []byte(`{"email":"previous@example.com","access_token":"previous-token"}`)
 	writeCredentialFixture(t, primary, original)
 	account := model.AccountInfo{Profile: model.AccountProfile{Email: "target@example.com"}}
@@ -449,7 +449,7 @@ func TestCredentialMissingTokenDoesNotReusePreviousAccount(t *testing.T) {
 
 func TestCredentialFileSnapshotFailureAndAttemptedRollback(t *testing.T) {
 	home := credentialSandbox(t, &NoOpCredentialStore{})
-	primary := primaryAppCliCredentialFile(home)
+	primary := resolveJetskiStandaloneTokenFile(home)
 	original := []byte(`{"access_token":"old"}`)
 	writeCredentialFixture(t, primary, original)
 	badFile := filepath.Join(home, ".gemini", "oauth_credentials.json")

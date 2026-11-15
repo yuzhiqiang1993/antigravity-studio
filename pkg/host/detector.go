@@ -124,11 +124,7 @@ func (m *HostManager) SetCustomPaths(paths map[string]string) {
 			m.customPaths = make(map[string]string)
 		} else {
 			// 拷贝一份，避免调用方后续修改原 map 时与探测协程并发读写
-			copied := make(map[string]string, len(paths))
-			for key, value := range paths {
-				copied[key] = value
-			}
-			m.customPaths = copied
+			m.customPaths = maps.Clone(paths)
 		}
 	}
 	m.customPathsMu.Unlock()
@@ -246,10 +242,7 @@ func (m *HostManager) scanHostsContext(parent context.Context) (*hostScan, error
 	defer cancel()
 
 	m.customPathsMu.RLock()
-	paths := make(map[string]string, len(m.customPaths))
-	for key, value := range m.customPaths {
-		paths[key] = value
-	}
+	paths := maps.Clone(m.customPaths)
 	m.customPathsMu.RUnlock()
 	configured := make(map[model.HostType]string)
 	var candidates []string
