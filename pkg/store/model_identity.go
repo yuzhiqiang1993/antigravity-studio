@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 var (
@@ -38,18 +40,41 @@ func resolveModelIdentityCached(rawModelID string) resolvedModelIdentity {
 	}
 	canonicalID, displayName, isOfficial := computeModelIdentity(rawModelID)
 	uncertain := canonicalID == "unknown" || isPlaceholderOrEmpty(canonicalID)
-	keys := []string{rawModelID}
-	if canonicalID != rawModelID {
-		keys = append(keys, canonicalID)
+	var keys []string
+	addKey := func(k string) {
+		k = strings.TrimSpace(k)
+		if k == "" {
+			return
+		}
+		for _, existing := range keys {
+			if existing == k {
+				return
+			}
+		}
+		keys = append(keys, k)
 	}
+	addOfficialWithVendor := func(id string) {
+		addKey(id)
+		if vendor := officialVendorPrefix(id); vendor != "" {
+			addKey(vendor + "/" + id)
+		}
+	}
+	addKey(rawModelID)
 	if isOfficial {
-		switch {
-		case strings.HasPrefix(canonicalID, "gemini-"):
-			keys = append(keys, "google/"+canonicalID)
-		case strings.HasPrefix(canonicalID, "claude-"):
-			keys = append(keys, "anthropic/"+canonicalID)
-		case strings.HasPrefix(canonicalID, "gpt-"):
-			keys = append(keys, "openai/"+canonicalID)
+		addOfficialWithVendor(canonicalID)
+		for _, fb := range DefaultOfficialIdentityRegistry().PricingFallbackKeys(canonicalID) {
+			addOfficialWithVendor(fb)
+		}
+		// 冷启动无目录缓存时，已知官方编排别名沿用其底层模型计价键。
+		switch strings.ToLower(canonicalID) {
+		case "gemini-flash-worker-agy":
+			addOfficialWithVendor("gemini-4-hydrogen")
+		case "gemini-pro-orchestrator-g1-pro":
+			addOfficialWithVendor("gemini-4-argon")
+		}
+		lowerCanon := strings.ToLower(canonicalID)
+		if !strings.HasSuffix(lowerCanon, "-preview") && !strings.HasPrefix(lowerCanon, "tab_") && !strings.HasPrefix(lowerCanon, "chat_") {
+			addOfficialWithVendor(canonicalID + "-preview")
 		}
 	}
 	info := resolvedModelIdentity{
@@ -100,6 +125,102 @@ func computeModelIdentity(rawModelID string) (canonicalID, displayName string, i
 		return base, reg.ResolveCanonicalDisplayName(base), true
 	}
 	return id, id, false
+}
+
+func officialVendorPrefix(canonicalID string) string {
+	lower := strings.ToLower(strings.TrimSpace(canonicalID))
+	switch {
+	case strings.HasPrefix(lower, "gemini-"):
+		return "google"
+	case strings.HasPrefix(lower, "claude-"):
+		return "anthropic"
+	case strings.HasPrefix(lower, "gpt-"):
+		return "openai"
+	default:
+		return ""
+	}
+}
+
+// BYOKUsagePriceKeys 生成 BYOK 调用的计价键列表，严格限定在服务商命名空间内。
+func BYOKUsagePriceKeys(providerConfigID, providerModelID, responseModelID string) []string {
+	provider := strings.TrimSpace(providerConfigID)
+	providerModel := strings.TrimSpace(providerModelID)
+	responseModel := strings.TrimSpace(responseModelID)
+	if provider == "" {
+		if providerModel != "" {
+			return []string{providerModel}
+		}
+		return nil
+	}
+	var keys []string
+	add := func(k string) {
+		k = strings.TrimSpace(k)
+		if k == "" {
+			return
+		}
+		for _, existing := range keys {
+			if existing == k {
+				return
+			}
+		}
+		keys = append(keys, k)
+	}
+	if responseModel != "" && responseModel != providerModel {
+		add(provider + "/" + responseModel)
+	}
+	if providerModel != "" {
+		add(provider + "/" + providerModel)
+		if strings.Contains(providerModel, "/") {
+			add(providerModel)
+		}
+	}
+	return keys
+}
+
+// UsagePriceKeys 为代理流水与 HUD 等单条记录统一解析计价候选键。
+func UsagePriceKeys(rawModelID string, isOfficial bool, identity *model.ActivityModelIdentity) []string {
+	rawModelID = strings.TrimSpace(rawModelID)
+	if !isOfficial && identity != nil {
+		if provider := firstUsageString(identity.ProviderConfigID); provider != "" {
+			providerModel := firstUsageString(identity.ProviderModelID, identity.RuntimeModelID, &rawModelID)
+			responseModel := firstUsageString(identity.ResponseModelID)
+			return BYOKUsagePriceKeys(provider, providerModel, responseModel)
+		}
+	}
+	if isOfficial {
+		var keys []string
+		add := func(k string) {
+			k = strings.TrimSpace(k)
+			if k == "" {
+				return
+			}
+			for _, existing := range keys {
+				if existing == k {
+					return
+				}
+			}
+			keys = append(keys, k)
+		}
+		target := rawModelID
+		if identity != nil {
+			target = firstUsageString(identity.CanonicalModelID, identity.ResponseModelID, identity.ProviderModelID, identity.RuntimeModelID, identity.CatalogModelID, &rawModelID)
+		}
+		if target != "" {
+			add(target)
+		}
+		if rawModelID != "" {
+			add(rawModelID)
+		}
+		canon, _ := ResolveModelIdentity(target, "")
+		for _, k := range officialUsagePriceKeysReadOnly(canon) {
+			add(k)
+		}
+		return keys
+	}
+	if rawModelID == "" {
+		return nil
+	}
+	return []string{rawModelID}
 }
 
 func usageIdentityUncertain(rawID string) bool {

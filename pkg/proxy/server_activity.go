@@ -196,6 +196,10 @@ func (s *Server) enqueueActivity(log *model.ActivityLog, payload *model.Activity
 
 // activityUsageMetadata prices one observed attempt, never an aggregate across retries.
 func (s *Server) activityUsageMetadata(modelID string, metrics *SSEMetrics, complete, official bool) map[string]any {
+	return s.activityUsageMetadataWithIdentity(modelID, nil, metrics, complete, official)
+}
+
+func (s *Server) activityUsageMetadataWithIdentity(modelID string, identity *model.ActivityModelIdentity, metrics *SSEMetrics, complete, official bool) map[string]any {
 	usageComplete := metrics != nil && metrics.UsageComplete && complete
 	metadata := map[string]any{
 		"usage_semantics_version": 1,
@@ -216,18 +220,21 @@ func (s *Server) activityUsageMetadata(modelID string, metrics *SSEMetrics, comp
 		// All candidate lookups and the recorded revision must use one immutable snapshot.
 		snapshot := catalog.Snapshot()
 		metadata["pricing_revision"] = snapshot.Revision()
-		keys := []string{modelID}
-		if official {
-			keys = store.OfficialUsagePriceKeys(modelID)
-		}
-		var estimate store.PricingEstimate
-		for _, key := range keys {
-			estimate = snapshot.EstimateCost(key, int64(metrics.InputTokens), int64(metrics.OutputTokens),
-				int64(metrics.CacheReadTokens), int64(metrics.CacheWriteTokens), int64(metrics.ReasoningTokens))
-			if estimate.Matched {
-				break
+		keys := store.UsagePriceKeys(modelID, official, identity)
+		if !official && strings.TrimSpace(modelID) != "" {
+			hasModelID := false
+			for _, k := range keys {
+				if k == modelID {
+					hasModelID = true
+					break
+				}
+			}
+			if !hasModelID {
+				keys = append(keys, modelID)
 			}
 		}
+		estimate := snapshot.EstimateCostWithKeys(keys, int64(metrics.InputTokens), int64(metrics.OutputTokens),
+			int64(metrics.CacheReadTokens), int64(metrics.CacheWriteTokens), int64(metrics.ReasoningTokens))
 		metadata["pricing_matched"] = estimate.Matched
 		metadata["cost_lower_bound"] = !usageComplete || !estimate.Complete
 		if estimate.Matched {

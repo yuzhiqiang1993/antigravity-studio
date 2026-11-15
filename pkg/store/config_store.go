@@ -397,6 +397,18 @@ func cloneAppConfigStruct(cfg model.AppConfig) model.AppConfig {
 	cfg.LastSwitchApplyToAppCLI = clonePtr(cfg.LastSwitchApplyToAppCLI)
 	cfg.IgnoredVersion = clonePtr(cfg.IgnoredVersion)
 	cfg.CustomPricingPath = clonePtr(cfg.CustomPricingPath)
+	if cfg.PricingOverrides != nil {
+		overrides := make(map[string]model.ModelPricingOverride, len(cfg.PricingOverrides))
+		for k, ov := range cfg.PricingOverrides {
+			ov.Input = clonePtr(ov.Input)
+			ov.Output = clonePtr(ov.Output)
+			ov.CacheRead = clonePtr(ov.CacheRead)
+			ov.CacheWrite = clonePtr(ov.CacheWrite)
+			ov.Reasoning = clonePtr(ov.Reasoning)
+			overrides[k] = ov
+		}
+		cfg.PricingOverrides = overrides
+	}
 	cfg.WindowState.X = clonePtr(cfg.WindowState.X)
 	cfg.WindowState.Y = clonePtr(cfg.WindowState.Y)
 	cfg.SubagentModelPolicy.ModelID = clonePtr(cfg.SubagentModelPolicy.ModelID)

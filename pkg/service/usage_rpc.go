@@ -129,25 +129,85 @@ func (s *StudioService) pricingSnapshotLocked() (*store.PricingCatalog, error) {
 			aliases[canonical.CanonicalModelID] = canonical.PricingAliases
 		}
 	}
+	providerNamespaces := store.BuildProviderPricingNamespaces(cfg.Providers)
 	if s.pricingCatalog == nil {
 		s.pricingCatalog = store.NewPricingCatalog(s.paths)
 	}
 	catalog := s.pricingCatalog
-	if err := catalog.Configure(path, aliases); err != nil {
+	if err := catalog.ConfigureWithOverrides(path, aliases, cfg.PricingOverrides, providerNamespaces); err != nil {
 		if path != "" || !errors.Is(err, os.ErrNotExist) {
 			if s.proxyServer != nil {
 				s.proxyServer.SetPricingCatalog(nil)
 			}
 			return nil, fmt.Errorf("configure usage pricing: %w", err)
 		}
-		// 默认文件缺失不复用上次的价格，也不替换目录，以便下次查询重试原路径。
+		// 默认文件缺失不复用上次的价格，也不替换目录，以便下次查询重试原路径；
+		// 仍保留显式别名与用户自定义/免费覆盖规则。
 		catalog = store.NewPricingCatalogFromJSON(nil)
+		if cfgErr := catalog.ConfigureWithOverrides("", aliases, cfg.PricingOverrides, providerNamespaces); cfgErr != nil {
+			if s.proxyServer != nil {
+				s.proxyServer.SetPricingCatalog(nil)
+			}
+			return nil, fmt.Errorf("configure usage pricing: %w", cfgErr)
+		}
 	}
 	snapshot := catalog.Snapshot()
 	if s.proxyServer != nil {
 		s.proxyServer.SetPricingCatalog(snapshot)
 	}
 	return snapshot, nil
+}
+
+// SearchPricingCatalog 在当前生效的费率目录中搜索参考模型单价，供计费覆盖配置弹窗筛选。
+func (s *StudioService) SearchPricingCatalog(query string, limit int) ([]model.PricingCatalogCandidate, error) {
+	snapshot, err := s.pricingSnapshot()
+	if err != nil {
+		return nil, err
+	}
+	if snapshot == nil {
+		return []model.PricingCatalogCandidate{}, nil
+	}
+	results := snapshot.SearchRates(query, limit)
+	if results == nil {
+		return []model.PricingCatalogCandidate{}, nil
+	}
+	return results, nil
+}
+
+// SetModelPricingOverride 为指定计价键保存或清除（override == nil）自定义计费覆盖规则，
+// 并立即发布新费率快照以重算历史与实时用量成本。
+func (s *StudioService) SetModelPricingOverride(targetKey string, override *model.ModelPricingOverride) error {
+	cleanKey := strings.ToLower(strings.TrimSpace(targetKey))
+	if cleanKey == "" {
+		return fmt.Errorf("计价键不能为空")
+	}
+	var normalized model.ModelPricingOverride
+	if override != nil {
+		var err error
+		normalized, _, err = store.NormalizePricingOverride(*override)
+		if err != nil {
+			return fmt.Errorf("计费配置无效: %w", err)
+		}
+	}
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		if override == nil {
+			if len(cfg.PricingOverrides) > 0 {
+				delete(cfg.PricingOverrides, cleanKey)
+			}
+			return nil
+		}
+		if cfg.PricingOverrides == nil {
+			cfg.PricingOverrides = make(map[string]model.ModelPricingOverride)
+		}
+		cfg.PricingOverrides[cleanKey] = normalized
+		return nil
+	}); err != nil {
+		return err
+	}
+	if _, err := s.pricingSnapshot(); err != nil {
+		return err
+	}
+	return nil
 }
 
 // GetUsageMetrics 兼容旧版本用量报表查询

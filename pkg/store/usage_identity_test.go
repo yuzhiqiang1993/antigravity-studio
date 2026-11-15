@@ -1928,3 +1928,96 @@ func TestGenMetadataIncrementalAndLatencyFields(t *testing.T) {
 		t.Fatalf("undo fallback read failed: err=%v entries=%+v", err, entries3)
 	}
 }
+
+func TestUsageOrchestratorOfficialFallbackAndBYOKRouterOverrides(t *testing.T) {
+	reg := NewOfficialIdentityRegistry("")
+	reg.LearnFromCatalogModels([]model.OfficialCatalogModel{
+		{CatalogModelID: "gemini-4-hydrogen-xhigh", CanonicalModelID: "gemini-4-hydrogen", DisplayName: "Gemini 4 Hydrogen"},
+		{CatalogModelID: "gemini-flash-worker-agy", CanonicalModelID: "gemini-flash-worker-agy", DisplayName: "Gemini 4 Hydrogen (Orchestrator)"},
+		{CatalogModelID: "gemini-4-argon-high", CanonicalModelID: "gemini-4-argon", DisplayName: "Gemini 4 Argon"},
+		{CatalogModelID: "gemini-pro-orchestrator-g1-pro", CanonicalModelID: "gemini-pro-orchestrator-g1-pro", DisplayName: "Orchestrator (Argon)"},
+		{CatalogModelID: "gemini-3-flash", CanonicalModelID: "gemini-3-flash", DisplayName: "Gemini 3 Flash"},
+	})
+	restore := SetDefaultOfficialIdentityRegistry(reg)
+	defer restore()
+
+	repo, db, _, custom, at := usageQueryTestRepository(t)
+	pricing := pricingTestCatalog(t, `{
+		"google":{"models":{
+			"gemini-4-hydrogen":{"cost":{"input":1.5,"output":7.5,"cache_read":0.075}},
+			"gemini-4-argon":{"cost":{"input":2,"output":10,"cache_read":0.1}},
+			"gemini-3-flash-preview":{"cost":{"input":0.5,"output":3,"cache_read":0.05}}
+		}},
+		"deepseek":{"models":{
+			"deepseek-v4-flash":{"cost":{"input":0.15,"output":0.6,"reasoning":0.6,"cache_read":0.003}}
+		}}
+	}`)
+	if _, err := db.Exec(`DELETE FROM activity_logs`); err != nil {
+		t.Fatal(err)
+	}
+	insert := func(id, modelID, identityJSON string, official int) {
+		t.Helper()
+		_, err := db.Exec(`INSERT INTO activity_logs (
+			id, timestamp, method, path, status_code, duration_ms, session_id, client_source,
+			input_tokens, output_tokens, total_tokens,
+			model_id, model_identity_json, is_official_passthrough, extra_metadata_json
+		) VALUES (?, ?, 'POST', '/v1/chat/completions', 200, 1, 'log-session', 'ide', 1000000, 0, 1000000, ?, ?, ?, '{"usage_semantics_version":1,"usage_complete":true}')`,
+			id, at, modelID, identityJSON, official)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert("w1", "gemini-flash-worker-agy", `{"requested_model_id":"gemini-flash-worker-agy","response_model_id":"gemini-flash-worker-agy"}`, 1)
+	insert("o1", "gemini-pro-orchestrator-g1-pro", `{"requested_model_id":"gemini-pro-orchestrator-g1-pro","response_model_id":"gemini-pro-orchestrator-g1-pro"}`, 1)
+	insert("g3", "gemini-3-flash", `{"requested_model_id":"gemini-3-flash","response_model_id":"gemini-3-flash"}`, 1)
+	insert("b1", "byok-group-auto-deepseek", `{"provider_config_id":"p_mvm7111v","provider_model_id":"group/auto-deepseek","response_model_id":"raccoon/sn-deepseek-v4-1-flash"}`, 0)
+	insert("b2", "byok-group-auto-deepseek", `{"provider_config_id":"p_mvm7111v","provider_model_id":"group/auto-deepseek","response_model_id":"workbuddy/deepseek-v4.1-flash"}`, 0)
+
+	stats, err := repo.QueryUsageStatsWithPricing("custom", custom, nil, pricing.Snapshot(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 官方 3 条自动计价：1.5 + 2 + 0.5 = 4.0；BYOK 2 条未配置暂未计价
+	assertPricingAmount(t, stats.EstimatedCostUsd, 4.0)
+	if stats.UnpricedCalls != 2 {
+		t.Fatalf("expected 2 unpriced BYOK calls, got %+v", stats)
+	}
+	for _, b := range stats.ModelBuckets {
+		if b.ID == "raccoon/sn-deepseek-v4-1-flash" {
+			if b.PricingTargetKey != "p_mvm7111v/group/auto-deepseek" || b.PricingResponseKey != "p_mvm7111v/raccoon/sn-deepseek-v4-1-flash" {
+				t.Fatalf("unexpected BYOK target/response keys: %+v", b)
+			}
+		}
+	}
+
+	// 配置绑定级别名覆盖 -> 两个 BYOK 分流模型同时计价（0.15 + 0.15 = 0.30）
+	if err := pricing.ConfigureWithOverrides("", nil, map[string]model.ModelPricingOverride{
+		"p_mvm7111v/group/auto-deepseek": {Mode: "alias", AliasKey: "deepseek/deepseek-v4-flash"},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	stats, err = repo.QueryUsageStatsWithPricing("custom", custom, nil, pricing.Snapshot(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertPricingAmount(t, stats.EstimatedCostUsd, 4.3)
+	if stats.UnpricedCalls != 0 || stats.CostLowerBound {
+		t.Fatalf("expected all calls priced after binding override: %+v", stats)
+	}
+
+	// 追加响应级免费覆盖 -> 仅 raccoon/sn-deepseek-v4-1-flash 变 $0，workbuddy 仍沿用绑定费率
+	if err := pricing.ConfigureWithOverrides("", nil, map[string]model.ModelPricingOverride{
+		"p_mvm7111v/group/auto-deepseek":            {Mode: "alias", AliasKey: "deepseek/deepseek-v4-flash"},
+		"p_mvm7111v/raccoon/sn-deepseek-v4-1-flash": {Mode: "free"},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	stats, err = repo.QueryUsageStatsWithPricing("custom", custom, nil, pricing.Snapshot(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertPricingAmount(t, stats.EstimatedCostUsd, 4.15)
+	if stats.UnpricedCalls != 0 || stats.CostLowerBound {
+		t.Fatalf("expected complete pricing with free override: %+v", stats)
+	}
+}

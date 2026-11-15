@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 // Only these version spellings are known equivalents. In particular, dates,
@@ -58,11 +61,20 @@ type ModelPricingRate struct {
 // PricingEstimate 为单次请求的已知成本。Matched 表示找到价格键，Complete 表示
 // 所有实际使用的维度均有费率；缺价时仍返回已知部分，不能将其当作完整账单。
 type PricingEstimate struct {
-	CostUSD    float64
-	SavingsUSD float64
-	Matched    bool
-	Complete   bool
-	Key        string
+	CostUSD      float64
+	SavingsUSD   float64
+	Matched      bool
+	Complete     bool
+	Key          string
+	FromOverride bool
+	OverrideKey  string
+}
+
+type normalizedPricingOverride struct {
+	raw      model.ModelPricingOverride
+	mode     string
+	aliasKey string
+	rate     ModelPricingRate
 }
 
 // pricingData 发布后不可变，快照和后续 Configure 可以安全共享。
@@ -73,14 +85,17 @@ type pricingData struct {
 
 // PricingCatalog 本地计价目录。不读取应用配置，不发起网络请求。
 type PricingCatalog struct {
-	mu          sync.RWMutex
-	data        *pricingData
-	aliases     map[string][]string
-	revision    string
-	filePath    string
-	defaultPath string
-	defaultData *pricingData // FromJSON 的内存默认目录
-	frozen      bool
+	mu                 sync.RWMutex
+	data               *pricingData
+	aliases            map[string][]string
+	overrides          map[string]normalizedPricingOverride
+	rawOverrides       map[string]model.ModelPricingOverride
+	providerNamespaces map[string][]string
+	revision           string
+	filePath           string
+	defaultPath        string
+	defaultData        *pricingData // FromJSON 的内存默认目录
+	frozen             bool
 }
 
 // NewPricingCatalog 创建计价目录引擎，优先读取 Studio 自身目录，
@@ -127,7 +142,7 @@ func NewPricingCatalogFromJSON(data []byte) *PricingCatalog {
 	}
 	return &PricingCatalog{
 		data: parsed, defaultData: parsed,
-		revision: pricingRevision(parsed, nil),
+		revision: pricingRevision(parsed, nil, nil, nil),
 	}
 }
 
@@ -136,6 +151,16 @@ func NewPricingCatalogFromJSON(data []byte) *PricingCatalog {
 // 每次读取文件并核对内容 hash（即使 mtime/size 没变），内容不变时不重复解析。
 // 失败不改变旧状态，但调用方必须停止本次查询，不能把旧价当作指定文件的价。
 func (pc *PricingCatalog) Configure(filePath string, aliases map[string][]string) error {
+	return pc.ConfigureWithOverrides(filePath, aliases, nil, nil)
+}
+
+// ConfigureWithOverrides 在保留原有语义的基础上同步配置用户计费覆盖规则与已确认的服务商命名空间。
+func (pc *PricingCatalog) ConfigureWithOverrides(
+	filePath string,
+	aliases map[string][]string,
+	overrides map[string]model.ModelPricingOverride,
+	providerNamespaces map[string][]string,
+) error {
 	pc.mu.Lock()
 	defer pc.mu.Unlock()
 	if pc.frozen {
@@ -145,13 +170,24 @@ func (pc *PricingCatalog) Configure(filePath string, aliases map[string][]string
 	if err != nil {
 		return err
 	}
+	normOverrides, rawOverrides, err := normalizePricingOverrides(overrides)
+	if err != nil {
+		return err
+	}
+	normNamespaces := normalizeProviderNamespaces(providerNamespaces)
 	if filePath == "" {
 		filePath = pc.defaultPath
 	}
-	return pc.configureLocked(filePath, normalized)
+	return pc.configureLocked(filePath, normalized, normOverrides, rawOverrides, normNamespaces)
 }
 
-func (pc *PricingCatalog) configureLocked(filePath string, aliases map[string][]string) error {
+func (pc *PricingCatalog) configureLocked(
+	filePath string,
+	aliases map[string][]string,
+	overrides map[string]normalizedPricingOverride,
+	rawOverrides map[string]model.ModelPricingOverride,
+	providerNamespaces map[string][]string,
+) error {
 	data := pc.defaultData
 	if filePath != "" || data == nil {
 		raw, err := os.ReadFile(filePath)
@@ -171,39 +207,65 @@ func (pc *PricingCatalog) configureLocked(filePath string, aliases map[string][]
 	pc.data = data
 	pc.filePath = filePath
 	pc.aliases = aliases
-	pc.revision = pricingRevision(data, aliases)
+	pc.overrides = overrides
+	pc.rawOverrides = rawOverrides
+	pc.providerNamespaces = providerNamespaces
+	pc.revision = pricingRevision(data, aliases, rawOverrides, providerNamespaces)
 	return nil
 }
 
-// Reload 刷新当前成功配置的来源，保留显式别名；加载失败保留有效表并返回错误。
+// Reload 刷新当前成功配置的来源，保留显式别名与覆盖规则；加载失败保留有效表并返回错误。
 func (pc *PricingCatalog) Reload() error {
 	pc.mu.Lock()
 	defer pc.mu.Unlock()
 	if pc.frozen {
 		return fmt.Errorf("pricing snapshot is read-only")
 	}
-	return pc.configureLocked(pc.filePath, pc.aliases)
+	return pc.configureLocked(pc.filePath, pc.aliases, pc.overrides, pc.rawOverrides, pc.providerNamespaces)
 }
 
-// Snapshot 返回固定价格及别名的只读视图；一次统计的全部请求应使用同一快照。
+// Snapshot 返回固定价格、别名与覆盖规则的只读视图；一次统计的全部请求应使用同一快照。
 func (pc *PricingCatalog) Snapshot() *PricingCatalog {
 	pc.mu.RLock()
 	defer pc.mu.RUnlock()
-	return &PricingCatalog{data: pc.data, aliases: pc.aliases, revision: pc.revision, frozen: true}
+	return &PricingCatalog{
+		data:               pc.data,
+		aliases:            pc.aliases,
+		overrides:          pc.overrides,
+		rawOverrides:       pc.rawOverrides,
+		providerNamespaces: pc.providerNamespaces,
+		revision:           pc.revision,
+		frozen:             true,
+	}
 }
 
-// Revision 是价格文件内容与规范化、有序别名的 SHA-256，不依赖路径或 mtime。
+// Revision 是价格文件内容、别名、覆盖规则与服务商命名空间的 SHA-256，不依赖路径或 mtime。
 func (pc *PricingCatalog) Revision() string {
 	pc.mu.RLock()
 	defer pc.mu.RUnlock()
 	return pc.revision
 }
 
-func pricingRevision(data *pricingData, aliases map[string][]string) string {
+func pricingRevision(
+	data *pricingData,
+	aliases map[string][]string,
+	overrides map[string]model.ModelPricingOverride,
+	providerNamespaces map[string][]string,
+) string {
 	encoded, _ := json.Marshal(aliases)
 	h := sha256.New()
 	_, _ = h.Write(data.hash[:])
 	_, _ = h.Write(encoded)
+	if len(overrides) > 0 {
+		ovEncoded, _ := json.Marshal(overrides)
+		_, _ = h.Write([]byte("|overrides|"))
+		_, _ = h.Write(ovEncoded)
+	}
+	if len(providerNamespaces) > 0 {
+		nsEncoded, _ := json.Marshal(providerNamespaces)
+		_, _ = h.Write([]byte("|namespaces|"))
+		_, _ = h.Write(nsEncoded)
+	}
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
@@ -244,6 +306,243 @@ func normalizePricingAliases(aliases map[string][]string) (map[string][]string, 
 		}
 	}
 	return normalized, nil
+}
+
+// NormalizePricingOverride 校验并规范化单个模型计费覆盖规则，供配置保存与目录加载共用。
+func NormalizePricingOverride(raw model.ModelPricingOverride) (model.ModelPricingOverride, ModelPricingRate, error) {
+	mode := strings.ToLower(strings.TrimSpace(raw.Mode))
+	switch mode {
+	case "free":
+		rate := ModelPricingRate{
+			present: pricingInput | pricingOutput | pricingCacheRead | pricingCacheWrite | pricingReasoning,
+		}
+		return model.ModelPricingOverride{Mode: "free"}, rate, nil
+	case "alias":
+		aliasKey := pricingKey(raw.AliasKey)
+		if aliasKey == "" {
+			return model.ModelPricingOverride{}, ModelPricingRate{}, fmt.Errorf("alias_key is required for alias pricing override")
+		}
+		return model.ModelPricingOverride{Mode: "alias", AliasKey: aliasKey}, ModelPricingRate{}, nil
+	case "custom":
+		var rate ModelPricingRate
+		var out model.ModelPricingOverride
+		out.Mode = "custom"
+		checkPtr := func(ptr *float64, name string, bit uint8, dstRate *float64, dstOut **float64) error {
+			if ptr == nil {
+				return nil
+			}
+			v := *ptr
+			if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+				return fmt.Errorf("%s must be a finite nonnegative rate", name)
+			}
+			val := v
+			*dstRate = val
+			*dstOut = &val
+			rate.present |= bit
+			return nil
+		}
+		if err := checkPtr(raw.Input, "input", pricingInput, &rate.Input, &out.Input); err != nil {
+			return model.ModelPricingOverride{}, ModelPricingRate{}, err
+		}
+		if err := checkPtr(raw.Output, "output", pricingOutput, &rate.Output, &out.Output); err != nil {
+			return model.ModelPricingOverride{}, ModelPricingRate{}, err
+		}
+		if err := checkPtr(raw.CacheRead, "cache_read", pricingCacheRead, &rate.CacheRead, &out.CacheRead); err != nil {
+			return model.ModelPricingOverride{}, ModelPricingRate{}, err
+		}
+		if err := checkPtr(raw.CacheWrite, "cache_write", pricingCacheWrite, &rate.CacheWrite, &out.CacheWrite); err != nil {
+			return model.ModelPricingOverride{}, ModelPricingRate{}, err
+		}
+		if err := checkPtr(raw.Reasoning, "reasoning", pricingReasoning, &rate.Reasoning, &out.Reasoning); err != nil {
+			return model.ModelPricingOverride{}, ModelPricingRate{}, err
+		}
+		if rate.present == 0 {
+			return model.ModelPricingOverride{}, ModelPricingRate{}, fmt.Errorf("custom pricing override requires at least one rate")
+		}
+		if out.Reasoning == nil && out.Output != nil {
+			rate.Reasoning = rate.Output
+			rate.present |= pricingReasoning
+			rate.reasoningFromOutput = true
+		}
+		return out, rate, nil
+	default:
+		return model.ModelPricingOverride{}, ModelPricingRate{}, fmt.Errorf("unsupported pricing override mode %q", raw.Mode)
+	}
+}
+
+func normalizePricingOverrides(overrides map[string]model.ModelPricingOverride) (map[string]normalizedPricingOverride, map[string]model.ModelPricingOverride, error) {
+	if len(overrides) == 0 {
+		return nil, nil, nil
+	}
+	norm := make(map[string]normalizedPricingOverride, len(overrides))
+	rawClean := make(map[string]model.ModelPricingOverride, len(overrides))
+	for _, k := range sortedPricingKeysAny(overrides) {
+		cleanKey := pricingKey(k)
+		if cleanKey == "" {
+			return nil, nil, fmt.Errorf("empty pricing override key")
+		}
+		if _, dup := norm[cleanKey]; dup {
+			return nil, nil, fmt.Errorf("duplicate pricing override key %q", cleanKey)
+		}
+		ov, rate, err := NormalizePricingOverride(overrides[k])
+		if err != nil {
+			return nil, nil, fmt.Errorf("pricing override %q: %w", cleanKey, err)
+		}
+		norm[cleanKey] = normalizedPricingOverride{
+			raw:      ov,
+			mode:     ov.Mode,
+			aliasKey: ov.AliasKey,
+			rate:     rate,
+		}
+		rawClean[cleanKey] = ov
+	}
+	return norm, rawClean, nil
+}
+
+func sortedPricingKeysAny[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func normalizeProviderNamespaces(src map[string][]string) map[string][]string {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make(map[string][]string, len(src))
+	for rawProvider, namespaces := range src {
+		pKey := pricingKey(rawProvider)
+		if pKey == "" || len(namespaces) == 0 {
+			continue
+		}
+		var clean []string
+		for _, ns := range namespaces {
+			nsKey := pricingKey(ns)
+			if nsKey == "" {
+				continue
+			}
+			dup := false
+			for _, existing := range clean {
+				if existing == nsKey {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				clean = append(clean, nsKey)
+			}
+		}
+		if len(clean) > 0 {
+			out[pKey] = clean
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// BuildProviderPricingNamespaces 从已配置的公网官方/主流聚合供应商端点提取可信计费目录命名空间。
+// 自建/本地网关（如 127.0.0.1、自定义中转域名）不参与自动推断，保持严格隔离。
+func BuildProviderPricingNamespaces(providers []model.Provider) map[string][]string {
+	if len(providers) == 0 {
+		return nil
+	}
+	var out map[string][]string
+	for _, p := range providers {
+		id := pricingKey(p.ID)
+		if id == "" {
+			continue
+		}
+		ns := inferCatalogNamespacesFromBaseURL(p.BaseURL)
+		if len(ns) == 0 {
+			continue
+		}
+		if out == nil {
+			out = make(map[string][]string)
+		}
+		out[id] = ns
+	}
+	return out
+}
+
+func inferCatalogNamespacesFromBaseURL(rawURL string) []string {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" {
+		return nil
+	}
+	if !strings.Contains(trimmed, "://") {
+		trimmed = "https://" + trimmed
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil {
+		return nil
+	}
+	host := strings.ToLower(strings.TrimSpace(parsed.Hostname()))
+	if host == "" {
+		return nil
+	}
+	switch {
+	case host == "api.openai.com":
+		return []string{"openai"}
+	case host == "api.anthropic.com":
+		return []string{"anthropic"}
+	case host == "generativelanguage.googleapis.com":
+		return []string{"google"}
+	case host == "aiplatform.googleapis.com" || strings.HasSuffix(host, "-aiplatform.googleapis.com"):
+		return []string{"google-vertex", "google-vertex-anthropic", "google"}
+	case host == "api.x.ai":
+		return []string{"xai"}
+	case host == "api.deepseek.com":
+		return []string{"deepseek"}
+	case host == "openrouter.ai":
+		return []string{"openrouter"}
+	case host == "api.groq.com":
+		return []string{"groq"}
+	case host == "api.together.xyz":
+		return []string{"togetherai"}
+	case host == "api.fireworks.ai":
+		return []string{"fireworks-ai"}
+	case host == "api.cerebras.ai":
+		return []string{"cerebras"}
+	case host == "api.sambanova.ai":
+		return []string{"sambanova"}
+	case host == "api.mistral.ai":
+		return []string{"mistral"}
+	case host == "api.cohere.ai" || host == "api.cohere.com":
+		return []string{"cohere"}
+	case host == "api.moonshot.cn":
+		return []string{"moonshotai-cn", "moonshotai"}
+	case host == "api.moonshot.ai":
+		return []string{"moonshotai"}
+	case host == "open.bigmodel.cn":
+		return []string{"zhipuai"}
+	case host == "api.deepinfra.com":
+		return []string{"deepinfra"}
+	case host == "api.siliconflow.cn":
+		return []string{"siliconflow-cn", "siliconflow"}
+	case host == "api.siliconflow.com":
+		return []string{"siliconflow"}
+	case host == "api.perplexity.ai":
+		return []string{"perplexity"}
+	case host == "integrate.api.nvidia.com":
+		return []string{"nvidia"}
+	case host == "router.huggingface.co":
+		return []string{"huggingface"}
+	case host == "dashscope.aliyuncs.com":
+		return []string{"alibaba-cn", "alibaba"}
+	case host == "dashscope-intl.aliyuncs.com":
+		return []string{"alibaba"}
+	case host == "api.minimax.chat" || host == "api.minimaxi.com":
+		return []string{"minimax-cn", "minimax"}
+	case strings.HasSuffix(host, ".volces.com"):
+		return []string{"volcengine"}
+	default:
+		return nil
+	}
 }
 
 func parsePricingJSON(raw []byte) (*pricingData, error) {
@@ -577,42 +876,75 @@ func toInt64(val any) (int64, bool) {
 	return int64(value), true
 }
 
-// lookupPricingKeyLocked never strips a provider or adds a guessed provider.
-func (pc *PricingCatalog) lookupPricingKeyLocked(model string) (ModelPricingRate, string, bool) {
+// lookupOverrideLocked 查找显式计费覆盖规则（free / custom / alias）。
+func (pc *PricingCatalog) lookupOverrideLocked(model string) (ModelPricingRate, string, string, bool) {
+	if len(pc.overrides) == 0 {
+		return ModelPricingRate{}, "", "", false
+	}
+	checkKey := func(candidate string) (ModelPricingRate, string, string, bool) {
+		ov, ok := pc.overrides[candidate]
+		if !ok {
+			return ModelPricingRate{}, "", "", false
+		}
+		switch ov.mode {
+		case "free", "custom":
+			return ov.rate, candidate, candidate, true
+		case "alias":
+			if rate, resolvedKey, ok := pc.lookupCatalogLocked(ov.aliasKey); ok {
+				return rate, resolvedKey, candidate, true
+			}
+			return ModelPricingRate{}, "", "", false
+		default:
+			return ModelPricingRate{}, "", "", false
+		}
+	}
+	key := pricingKey(model)
+	if rate, resolved, ovKey, ok := checkKey(key); ok {
+		return rate, resolved, ovKey, true
+	}
+	if trimmedKey, ok := strings.CutPrefix(key, "models/"); ok && !strings.Contains(trimmedKey, "/") {
+		if rate, resolved, ovKey, ok := checkKey(trimmedKey); ok {
+			return rate, resolved, ovKey, true
+		}
+	}
+	return ModelPricingRate{}, "", "", false
+}
+
+// lookupCatalogDirectLocked 在目录与显式别名内查找，支持 models/ 与版本号分隔符归一。
+func (pc *PricingCatalog) lookupCatalogDirectLocked(key string) (ModelPricingRate, string, bool) {
 	if pc.data == nil {
 		return ModelPricingRate{}, "", false
 	}
-	key := pricingKey(model)
-	lookup := func(key string) (ModelPricingRate, string, bool) {
-		rate, ok := pc.data.rates[key]
+	lookup := func(candidate string) (ModelPricingRate, string, bool) {
+		rate, ok := pc.data.rates[candidate]
 		if ok {
-			return rate, key, true
+			return rate, candidate, true
 		}
 		return ModelPricingRate{}, "", false
 	}
-	if rate, key, ok := lookup(key); ok {
-		return rate, key, true
+	if rate, matched, ok := lookup(key); ok {
+		return rate, matched, true
 	}
 	for _, alias := range pc.aliases[key] {
-		if rate, key, ok := lookup(alias); ok {
-			return rate, key, true
+		if rate, matched, ok := lookup(alias); ok {
+			return rate, matched, true
 		}
 	}
 	// models/ is a resource prefix, only for a bare model ID, not a license
 	// to discard arbitrary segments of provider/deployment paths.
 	if trimmedKey, ok := strings.CutPrefix(key, "models/"); ok && !strings.Contains(trimmedKey, "/") {
 		key = trimmedKey
-		if rate, key, ok := lookup(key); ok {
-			return rate, key, true
+		if rate, matched, ok := lookup(key); ok {
+			return rate, matched, true
 		}
 		for _, alias := range pc.aliases[key] {
-			if rate, key, ok := lookup(alias); ok {
-				return rate, key, true
+			if rate, matched, ok := lookup(alias); ok {
+				return rate, matched, true
 			}
 		}
 	} else if !strings.Contains(key, "/") {
-		if rate, key, ok := lookup("models/" + key); ok {
-			return rate, key, true
+		if rate, matched, ok := lookup("models/" + key); ok {
+			return rate, matched, true
 		}
 	}
 	namespace, leaf := "", key
@@ -625,14 +957,40 @@ func (pc *PricingCatalog) lookupPricingKeyLocked(model string) (ModelPricingRate
 			separator = "-"
 		}
 		alternate := namespace + parts[1] + parts[2] + separator + parts[4] + parts[5]
-		if rate, key, ok := lookup(alternate); ok {
-			return rate, key, true
+		if rate, matched, ok := lookup(alternate); ok {
+			return rate, matched, true
 		}
 		if namespace == "" {
 			return lookup("models/" + alternate)
 		}
 	}
 	return ModelPricingRate{}, "", false
+}
+
+// lookupCatalogLocked 查找目录及公网确认的服务商命名空间。
+func (pc *PricingCatalog) lookupCatalogLocked(model string) (ModelPricingRate, string, bool) {
+	key := pricingKey(model)
+	if rate, matched, ok := pc.lookupCatalogDirectLocked(key); ok {
+		return rate, matched, true
+	}
+	if len(pc.providerNamespaces) > 0 {
+		if provider, rest, hasSlash := strings.Cut(key, "/"); hasSlash && rest != "" {
+			for _, ns := range pc.providerNamespaces[provider] {
+				if rate, matched, ok := pc.lookupCatalogDirectLocked(ns + "/" + rest); ok {
+					return rate, matched, true
+				}
+			}
+		}
+	}
+	return ModelPricingRate{}, "", false
+}
+
+// lookupPricingKeyLocked never strips a provider or adds a guessed provider.
+func (pc *PricingCatalog) lookupPricingKeyLocked(model string) (ModelPricingRate, string, bool) {
+	if rate, matched, _, ok := pc.lookupOverrideLocked(model); ok {
+		return rate, matched, true
+	}
+	return pc.lookupCatalogLocked(model)
 }
 
 // LookupRate 保留现有签名，返回副本，调用方修改 AboveTier 不会污染目录或快照。
@@ -653,9 +1011,190 @@ func (pc *PricingCatalog) LookupRate(model string) (ModelPricingRate, bool) {
 // 包含单列的 reasoning。负 Token 拒绝整个估算（Matched/Key 仍反映匹配结果）。
 func (pc *PricingCatalog) EstimateCost(model string, input, output, cacheRead, cacheWrite, reasoning int64) PricingEstimate {
 	pc.mu.RLock()
-	rate, key, ok := pc.lookupPricingKeyLocked(model)
+	rate, key, ovKey, ok := pc.lookupOverrideLocked(model)
+	fromOverride := ok
+	if !ok {
+		rate, key, ok = pc.lookupCatalogLocked(model)
+	}
 	pc.mu.RUnlock()
-	return estimateCostWithRate(rate, key, ok, input, output, cacheRead, cacheWrite, reasoning)
+	est := estimateCostWithRate(rate, key, ok, input, output, cacheRead, cacheWrite, reasoning)
+	est.FromOverride = fromOverride
+	est.OverrideKey = ovKey
+	return est
+}
+
+// LookupRateWithKeys 按候选键优先级解析费率，任意命中的用户覆盖规则优先于目录默认匹配。
+func (pc *PricingCatalog) LookupRateWithKeys(keys []string) (rate ModelPricingRate, matchedKey string, overrideKey string, fromOverride bool, ok bool) {
+	if len(keys) == 0 || pc == nil {
+		return ModelPricingRate{}, "", "", false, false
+	}
+	pc.mu.RLock()
+	defer pc.mu.RUnlock()
+	for _, candidate := range keys {
+		if r, mk, okOvKey, hit := pc.lookupOverrideLocked(candidate); hit {
+			return r, mk, okOvKey, true, true
+		}
+	}
+	for _, candidate := range keys {
+		if r, mk, hit := pc.lookupCatalogLocked(candidate); hit {
+			return r, mk, "", false, true
+		}
+	}
+	return ModelPricingRate{}, "", "", false, false
+}
+
+// EstimateCostWithKeys 按候选键优先级估算费用，其中任意命中的用户覆盖规则优先于目录默认匹配。
+func (pc *PricingCatalog) EstimateCostWithKeys(keys []string, input, output, cacheRead, cacheWrite, reasoning int64) PricingEstimate {
+	rate, matchedKey, overrideKey, fromOverride, ok := pc.LookupRateWithKeys(keys)
+	est := estimateCostWithRate(rate, matchedKey, ok, input, output, cacheRead, cacheWrite, reasoning)
+	est.FromOverride = fromOverride
+	est.OverrideKey = overrideKey
+	return est
+}
+
+var majorPricingProviders = map[string]int{
+	"google":                  100,
+	"anthropic":               98,
+	"openai":                  96,
+	"deepseek":                94,
+	"xai":                     92,
+	"google-vertex":           90,
+	"google-vertex-anthropic": 88,
+	"openrouter":              85,
+	"groq":                    80,
+	"mistral":                 78,
+	"cohere":                  76,
+	"moonshotai":              74,
+	"moonshotai-cn":           72,
+	"zhipuai":                 70,
+	"alibaba":                 68,
+	"alibaba-cn":              66,
+	"siliconflow":             64,
+	"siliconflow-cn":          62,
+	"deepinfra":               60,
+	"togetherai":              58,
+	"fireworks-ai":            56,
+	"volcengine":              54,
+	"minimax":                 52,
+	"minimax-cn":              50,
+}
+
+func normalizePricingSearchText(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if ch == '.' || ch == '_' || ch == '-' || ch == '/' {
+			b.WriteByte(' ')
+		} else {
+			b.WriteByte(ch)
+		}
+	}
+	return b.String()
+}
+
+// SearchRates 在已加载的费率目录中检索参考模型单价，优先排序主流直连与官方服务商。
+func (pc *PricingCatalog) SearchRates(query string, limit int) []model.PricingCatalogCandidate {
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	rawQuery := strings.ToLower(strings.TrimSpace(query))
+	normQuery := normalizePricingSearchText(rawQuery)
+	tokens := strings.Fields(normQuery)
+
+	pc.mu.RLock()
+	defer pc.mu.RUnlock()
+	if pc.data == nil || len(pc.data.rates) == 0 {
+		return nil
+	}
+
+	type scoredCandidate struct {
+		candidate model.PricingCatalogCandidate
+		score     int
+	}
+	var matches []scoredCandidate
+	for key, rate := range pc.data.rates {
+		if strings.HasPrefix(key, "models/") {
+			continue
+		}
+		provider, modelID, hasSlash := strings.Cut(key, "/")
+		if !hasSlash {
+			provider, modelID = "", key
+		}
+		normKey := normalizePricingSearchText(key)
+		matched := len(tokens) == 0
+		if !matched {
+			matched = true
+			for _, tok := range tokens {
+				if !strings.Contains(key, tok) && !strings.Contains(normKey, tok) {
+					matched = false
+					break
+				}
+			}
+		}
+		if !matched {
+			continue
+		}
+
+		score := majorPricingProviders[provider]
+		if rawQuery != "" {
+			if key == rawQuery || modelID == rawQuery {
+				score += 500
+			} else if strings.HasSuffix(key, "/"+rawQuery) || normalizePricingSearchText(modelID) == normQuery {
+				score += 320
+			} else if strings.HasPrefix(modelID, rawQuery) {
+				score += 180
+			} else if strings.Contains(modelID, rawQuery) {
+				score += 100
+			}
+		}
+		if strings.Contains(key, ":") || strings.Contains(key, "@") {
+			score -= 25
+		}
+		if rate.present&(pricingInput|pricingOutput) == pricingInput|pricingOutput {
+			score += 15
+		}
+
+		matches = append(matches, scoredCandidate{
+			score: score,
+			candidate: model.PricingCatalogCandidate{
+				Key:                 key,
+				Provider:            provider,
+				ModelID:             modelID,
+				Input:               rate.Input,
+				Output:              rate.Output,
+				CacheRead:           rate.CacheRead,
+				CacheWrite:          rate.CacheWrite,
+				Reasoning:           rate.Reasoning,
+				HasInput:            rate.present&pricingInput != 0,
+				HasOutput:           rate.present&pricingOutput != 0,
+				HasCacheRead:        rate.present&pricingCacheRead != 0,
+				HasCacheWrite:       rate.present&pricingCacheWrite != 0,
+				HasReasoning:        rate.present&pricingReasoning != 0,
+				ReasoningFromOutput: rate.reasoningFromOutput,
+				HasTiers:            len(rate.tiers) > 0,
+			},
+		})
+	}
+
+	sort.Slice(matches, func(i, j int) bool {
+		if matches[i].score != matches[j].score {
+			return matches[i].score > matches[j].score
+		}
+		if len(matches[i].candidate.Key) != len(matches[j].candidate.Key) {
+			return len(matches[i].candidate.Key) < len(matches[j].candidate.Key)
+		}
+		return matches[i].candidate.Key < matches[j].candidate.Key
+	})
+	if len(matches) > limit {
+		matches = matches[:limit]
+	}
+	out := make([]model.PricingCatalogCandidate, len(matches))
+	for i := range matches {
+		out[i] = matches[i].candidate
+	}
+	return out
 }
 
 func estimateCostWithRate(rate ModelPricingRate, key string, ok bool, input, output, cacheRead, cacheWrite, reasoning int64) PricingEstimate {

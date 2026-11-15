@@ -43,6 +43,7 @@ var (
 	}
 
 	displayTrailingBracketRegex = regexp.MustCompile(`(?i)\s*\((?:high|medium|low|minimal|thinking|tiered|adaptive|x-?high|max|auto|default|off|disabled)\)$`)
+	displayRoleSuffixRegex      = regexp.MustCompile(`(?i)\s*\((?:orchestrator|worker)\)$`)
 )
 
 // LookupPlaceholder 查表还原官方占位符（如 MODEL_PLACEHOLDER_M*）对应的规范模型 ID。
@@ -87,6 +88,58 @@ func (r *OfficialIdentityRegistry) ResolveCanonicalDisplayName(canonicalID strin
 		}
 	}
 	return FormatOfficialDisplayName(cleaned)
+}
+
+// PricingFallbackKeys 为官方内部编排/Worker 别名推导基础计价规范 ID（不改变统计归类身份）。
+func (r *OfficialIdentityRegistry) PricingFallbackKeys(canonicalID string) []string {
+	cleaned := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(canonicalID)))
+	if cleaned == "" || r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	disp := strings.TrimSpace(r.canonicalDisplayNames[cleaned])
+	var out []string
+	if disp != "" {
+		baseDisp := strings.TrimSpace(displayRoleSuffixRegex.ReplaceAllString(disp, ""))
+		if baseDisp != "" && !strings.EqualFold(baseDisp, disp) {
+			var matched string
+			unique := true
+			for otherID, otherDisp := range r.canonicalDisplayNames {
+				if otherID != cleaned && strings.EqualFold(strings.TrimSpace(otherDisp), baseDisp) {
+					if matched != "" && matched != otherID {
+						unique = false
+						break
+					}
+					matched = otherID
+				}
+			}
+			if unique && matched != "" {
+				out = appendUniqueString(out, matched)
+			}
+		}
+	}
+	if len(out) == 0 && strings.Contains(strings.ToLower(cleaned+" "+disp), "orchestrator") {
+		isArgon := strings.Contains(cleaned, "argon") || strings.Contains(strings.ToLower(disp), "argon") || r.modelFamilies[cleaned] == model.QuotaGroupGeminiArgon
+		if isArgon {
+			var argonBases []string
+			for otherID, fam := range r.modelFamilies {
+				if fam == model.QuotaGroupGeminiArgon && otherID != cleaned && !strings.Contains(otherID, "orchestrator") && !isQuotaSummaryBucketID(otherID) {
+					argonBases = append(argonBases, otherID)
+				}
+			}
+			for otherID, otherDisp := range r.canonicalDisplayNames {
+				if otherID != cleaned && !strings.Contains(otherID, "orchestrator") && !isQuotaSummaryBucketID(otherID) && strings.Contains(strings.ToLower(otherDisp), "argon") {
+					argonBases = appendUniqueString(argonBases, otherID)
+				}
+			}
+			sort.Strings(argonBases)
+			for _, candidate := range argonBases {
+				out = appendUniqueString(out, candidate)
+			}
+		}
+	}
+	r.mu.RUnlock()
+	return out
 }
 
 // ResolveModelContextWindow 查询真实上下文窗口；未收录且无容量后缀时返回 0。

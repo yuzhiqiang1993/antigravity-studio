@@ -77,6 +77,7 @@ type ParsedEntry struct {
 	ResponseID, RecordID, ConversationID, AppSource                            string
 	ModelID, DisplayName, RawModelID, RawDisplayName                           string
 	PricingKeys                                                                []string
+	PricingTargetKey, PricingResponseKey                                       string
 	IdentityUncertain, UsageIncomplete, TimeEstimated                          bool
 	EpochMillis                                                                int64
 	Timestamp                                                                  string
@@ -592,13 +593,18 @@ func readUsageActivityRows(rows *sql.Rows, related map[usageRespKey]bool) ([]Par
 		// model identity. Resolve today's aliases from the executed identity instead.
 		provider := firstUsageString(identity.ProviderConfigID)
 		providerModel := firstUsageString(identity.ProviderModelID, identity.RuntimeModelID, &entry.RawModelID)
+		responseModel := firstUsageString(identity.ResponseModelID)
 		if !official && provider != "" {
 			// A BYOK binding does not acquire another provider's price just because its model name matches.
-			entry.PricingKeys = append(entry.PricingKeys, provider+"/"+providerModel)
-			if strings.Contains(providerModel, "/") {
-				entry.PricingKeys = append(entry.PricingKeys, providerModel)
+			entry.PricingKeys = BYOKUsagePriceKeys(provider, providerModel, responseModel)
+			if providerModel != "" {
+				entry.PricingTargetKey = provider + "/" + providerModel
+			}
+			if responseModel != "" && responseModel != providerModel {
+				entry.PricingResponseKey = provider + "/" + responseModel
 			}
 		} else {
+			entry.PricingTargetKey = entry.ModelID
 			entry.PricingKeys = append(entry.PricingKeys, actual, entry.RawModelID)
 			entry.PricingKeys = append(entry.PricingKeys, officialUsagePriceKeysReadOnly(entry.ModelID)...)
 		}

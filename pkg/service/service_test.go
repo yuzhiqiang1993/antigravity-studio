@@ -878,3 +878,50 @@ func TestStudioServiceConcurrentPricingSnapshots(t *testing.T) {
 		t.Fatal("an older query overwrote the final saved pricing configuration")
 	}
 }
+
+func TestStudioServiceSearchAndSetModelPricingOverride(t *testing.T) {
+	svc := newUsagePricingService(t, store.NewPricingCatalogFromJSON(nil))
+	pricingPath := filepath.Join(svc.paths.RootDir(), "catalog.json")
+	if err := os.WriteFile(pricingPath, []byte(`{
+		"deepseek":{"models":{"deepseek-v4-flash":{"cost":{"input":0.15,"output":0.6,"cache_read":0.003}}}}
+	}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := svc.GetConfig()
+	cfg.CustomPricingPath = &pricingPath
+	if err := svc.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	hits, err := svc.SearchPricingCatalog("deepseek", 10)
+	if err != nil || len(hits) != 1 || hits[0].Key != "deepseek/deepseek-v4-flash" {
+		t.Fatalf("SearchPricingCatalog = %+v, %v", hits, err)
+	}
+
+	// 测试数据里有一条 model_id = "test-model"，1M input tokens
+	if err := svc.SetModelPricingOverride("test-model", &model.ModelPricingOverride{
+		Mode:     "alias",
+		AliasKey: "deepseek/deepseek-v4-flash",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stats, err := svc.GetUsageStats("24h", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.EstimatedCostUsd != 0.15 || stats.CostLowerBound {
+		t.Fatalf("expected override cost 0.15, got %+v", stats)
+	}
+
+	// 清除覆盖后应立刻恢复未定价
+	if err := svc.SetModelPricingOverride("test-model", nil); err != nil {
+		t.Fatal(err)
+	}
+	stats, err = svc.GetUsageStats("24h", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.EstimatedCostUsd != 0 || !stats.CostLowerBound {
+		t.Fatalf("expected unpriced after clearing override, got %+v", stats)
+	}
+}

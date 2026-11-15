@@ -240,7 +240,7 @@ func (ar ActivityRecorder) RecordTerminal(p terminalActivityParams) {
 	if pricingModelID == "" {
 		pricingModelID = p.ModelID
 	}
-	metaMap := s.activityUsageMetadata(pricingModelID, p.Metrics, p.UsageComplete, p.IsOfficial)
+	metaMap := s.activityUsageMetadataWithIdentity(pricingModelID, p.Identity, p.Metrics, p.UsageComplete, p.IsOfficial)
 	ApplyPurposeToMetadata(metaMap, p.Session.Purpose)
 	if p.Metrics != nil {
 		if p.Metrics.OutputText != "" {

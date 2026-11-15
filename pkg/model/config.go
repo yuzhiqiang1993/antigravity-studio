@@ -56,6 +56,7 @@ type AppConfig struct {
 	QuotaActiveIntervalSeconds      int                                `json:"quota_active_interval_seconds"`
 	QuotaBackgroundIntervalSeconds  int                                `json:"quota_background_interval_seconds"`
 	CustomPricingPath               *string                            `json:"custom_pricing_path"`
+	PricingOverrides                map[string]ModelPricingOverride    `json:"pricing_overrides,omitempty"`
 	AITitleModel                    string                             `json:"ai_title_model"`
 	HasCompletedOnboarding          bool                               `json:"has_completed_onboarding"`
 	SessionAutoRefreshSeconds       int                                `json:"session_auto_refresh_seconds"`
@@ -66,6 +67,21 @@ type AppConfig struct {
 	SubagentModelPolicy             SubagentModelPolicy                `json:"subagent_model_policy"`
 	ComposerHUD                     ComposerHUDConfig                  `json:"composer_hud"`
 	ModelPresets                    []ModelPreset                      `json:"model_presets,omitempty"`
+}
+
+// ModelPricingOverride 单模型用户自定义计价覆盖规则。
+// Mode 支持：
+//   - "alias": 复用费率目录中已有的参考键（AliasKey）
+//   - "custom": 使用自定义美元 / 百万 Token 单价
+//   - "free": 显式标记为免费（全维度 $0 且计为完整计价）
+type ModelPricingOverride struct {
+	Mode       string   `json:"mode"`
+	AliasKey   string   `json:"alias_key,omitempty"`
+	Input      *float64 `json:"input,omitempty"`
+	Output     *float64 `json:"output,omitempty"`
+	CacheRead  *float64 `json:"cache_read,omitempty"`
+	CacheWrite *float64 `json:"cache_write,omitempty"`
+	Reasoning  *float64 `json:"reasoning,omitempty"`
 }
 
 type OutboundProxyMode = string
