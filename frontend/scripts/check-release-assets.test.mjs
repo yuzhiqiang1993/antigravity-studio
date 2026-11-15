@@ -25,19 +25,26 @@ async function put(dist, name, content) {
   await writeFile(path, content);
 }
 
-function run(dist) {
+function defaultEnv() {
+  const env = { ...process.env };
+  delete env.STUDIO_OBFUSCATE;
+  return env;
+}
+
+function run(dist, env = defaultEnv()) {
   const result = spawnSync(process.execPath, [checker, dist], {
     encoding: 'utf8',
     timeout: 10_000,
     cwd: tmpdir(),
+    env,
   });
   assert.ifError(result.error);
   assert.equal(result.signal, null);
   return result;
 }
 
-function rejects(dist, message) {
-  const result = run(dist);
+function rejects(dist, message, env = process.env) {
+  const result = run(dist, env);
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stderr, /\[release-assets\] FAILED:/);
   assert.match(result.stderr, message);
@@ -137,3 +144,39 @@ for (const kind of ['file', 'directory', 'dangling', 'cycle', 'root']) {
     rejects(kind === 'root' ? link : dist, /symlink/);
   });
 }
+
+test('STUDIO_OBFUSCATE=1 enforces anonymized asset names and obfuscated chunks', async (t) => {
+  const obfEnv = { ...process.env, STUDIO_OBFUSCATE: '1' };
+
+  const { dist: okDist } = await fixture(t, {
+    'index.html': '<!doctype html><script type="module" src="/assets/BUnJYbT_.js"></script>',
+    'assets/BUnJYbT_.js': 'const _0x1a2b3c = () => 1; console.log(_0x1a2b3c());',
+    'assets/DSNiWBz1.css': 'body{margin:0}',
+  });
+  const okResult = run(okDist, obfEnv);
+  assert.equal(okResult.status, 0, okResult.stderr);
+
+  const { dist: namedDist } = await fixture(t, {
+    'index.html': '<!doctype html>',
+    'assets/AccountSwitchDialog-1234abcd.js': 'const _0x1a2b3c = 1;',
+  });
+  rejects(namedDist, /exposes module\/component name/, obfEnv);
+
+  const { dist: leakDist } = await fixture(t, {
+    'index.html': '<!doctype html>',
+    'assets/BUnJYbT_.js': 'const _0x1a2b3c = 1; call("StudioService.GetSummary");',
+  });
+  rejects(leakDist, /unobfuscated application literal leaked/, obfEnv);
+
+  const { dist: i18nLeakDist } = await fixture(t, {
+    'index.html': '<!doctype html>',
+    'assets/BUnJYbT_.js': 'const _0x1a2b3c = 1; const title = "应用偏好与配置";',
+  });
+  rejects(i18nLeakDist, /unobfuscated application literal leaked/, obfEnv);
+
+  const { dist: plainDist } = await fixture(t, {
+    'index.html': '<!doctype html>',
+    'assets/BUnJYbT_.js': 'export const plain = 1;',
+  });
+  rejects(plainDist, /no obfuscated JavaScript chunks detected/, obfEnv);
+});
