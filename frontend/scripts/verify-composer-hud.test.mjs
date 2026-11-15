@@ -555,7 +555,7 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   // Clicking optimize button transitions tooltip & SVG icon across loading -> success
   optBtn.click();
   assert.equal(optBtn.classList.contains('is-loading'), true);
-  assert.equal(optTipTitle?.textContent, '正在优化提示词...');
+  assert.equal(optTipTitle?.textContent, '正在优化 · 点击停止');
   assert.equal(optTipModel?.classList.contains('is-hidden'), true);
   const optCall = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
   assert.ok(optCall, 'clicking optimize button should invoke optimize_prompt bridge action');
@@ -1431,7 +1431,7 @@ test('composer_hud optimizes prompt without requiring manual select-all and guar
     optCall1.reqId,
     JSON.stringify({ optimized_text: '全量替换后的高质量提示词', model_id: 'gemini-3-flash', duration_ms: 180 })
   );
-  await new Promise((resolve) => setTimeout(resolve, 40));
+  await new Promise((resolve) => setTimeout(resolve, 80));
 
   assert.ok(execCalls.includes('selectAll'), 'should issue selectAll before replacing');
   assert.ok(execCalls.includes('insertText'), 'should use execCommand insertText');
@@ -1439,18 +1439,440 @@ test('composer_hud optimizes prompt without requiring manual select-all and guar
   assert.equal(env.input.textContent, '全量替换后的高质量提示词');
   assert.equal(optBtn.classList.contains('is-success'), true);
 
-  // 3. 请求在途期间若输入框被清空（如用户已发送），返回后不得把内容塞回空输入框
+  // 3. 多行排版写入应通过 insertLineBreak 保持换行，且不会重复插入多份结果
+  const multiCalls = [];
+  env.document.execCommand = (cmd, _ui, val) => {
+    multiCalls.push({ cmd, val });
+    if (cmd === 'selectAll') {
+      fakeSel.addRange(fakeRange);
+      return true;
+    }
+    if (cmd === 'insertText') {
+      if (editorSelectedAll) {
+        editorInternalText = String(val);
+        editorSelectedAll = false;
+      } else {
+        editorInternalText += String(val);
+      }
+      origDesc.set.call(env.input, editorInternalText);
+      return true;
+    }
+    if (cmd === 'insertLineBreak') {
+      editorInternalText += '\n';
+      origDesc.set.call(env.input, editorInternalText);
+      return true;
+    }
+    return false;
+  };
+  let pasteCount = 0;
+  env.input.addEventListener('paste', () => { pasteCount += 1; });
+  optBtn.click();
+  const optCallMulti = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
+  assert.ok(optCallMulti && optCallMulti.reqId !== optCall1.reqId);
+  env.window.__studioOnBridgeReply(
+    optCallMulti.reqId,
+    JSON.stringify({ optimized_text: '优化要求：\n1. 排版清晰\n2. 避免冗余', model_id: 'gemini-3-flash', duration_ms: 120 })
+  );
+  await new Promise((resolve) => setTimeout(resolve, 90));
+  assert.equal(env.input.textContent, '优化要求：\n1. 排版清晰\n2. 避免冗余');
+  assert.equal(pasteCount, 0, 'should not fire duplicate paste fallback once insertLinesViaExecCommand succeeds');
+  assert.equal(multiCalls.filter((c) => c.cmd === 'insertLineBreak').length, 2);
+
+  // 4. 请求在途期间若输入框被清空（如用户已发送），返回后不得把内容塞回空输入框
   optBtn.click();
   const optCall2 = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
-  assert.ok(optCall2 && optCall2.reqId !== optCall1.reqId);
+  assert.ok(optCall2 && optCall2.reqId !== optCallMulti.reqId);
   origDesc.set.call(env.input, '');
   editorInternalText = '';
   env.window.__studioOnBridgeReply(
     optCall2.reqId,
     JSON.stringify({ optimized_text: '不应回填的内容', model_id: 'gemini-3-flash', duration_ms: 90 })
   );
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  await new Promise((resolve) => setTimeout(resolve, 40));
   assert.equal(env.input.textContent, '', 'must not write optimized prompt back into cleared/sent input');
+
+  env.window.__studioHudUnmount();
+});
+
+test('composer_hud preserves inline skill chip DOM nodes around rewritten prompt text', async () => {
+  const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
+  const hud = env.hud();
+  const optBtn = hud.querySelector('.agy-studio-hud-btn');
+  assert.ok(optBtn);
+
+  // 构造带 <span contenteditable="false"> Skill 药丸的富文本编辑器结构
+  const FakeEl = env.input.constructor;
+  const p = new FakeEl('p');
+  const textSpan = new FakeEl('span');
+  textSpan.textContent = '帮我优化提示词排版并保留 skill  ';
+  const skillChip = new FakeEl('span');
+  skillChip.setAttribute('data-lexical-decorator', 'true');
+  skillChip.setAttribute('contenteditable', 'false');
+  skillChip.textContent = 'humanizer-zh';
+  p.appendChild(textSpan);
+  p.appendChild(skillChip);
+  env.input.appendChild(p);
+  env.input.focus = () => { env.document.activeElement = env.input; };
+
+  let currentRange = null;
+  const fakeSel = {
+    rangeCount: 0,
+    isCollapsed: true,
+    anchorNode: null,
+    focusNode: null,
+    removeAllRanges() {
+      this.rangeCount = 0;
+      this.isCollapsed = true;
+      currentRange = null;
+    },
+    addRange(r) {
+      this.rangeCount = 1;
+      this.isCollapsed = Boolean(r.collapsed);
+      this.anchorNode = env.input;
+      this.focusNode = env.input;
+      currentRange = r;
+    },
+    toString() {
+      return currentRange ? currentRange.toString() : '';
+    },
+  };
+  env.window.getSelection = () => fakeSel;
+  env.document.createRange = () => ({
+    startBeforeChip: false,
+    endBeforeChip: false,
+    collapsed: false,
+    selectNodeContents() {},
+    setStart() { this.startBeforeChip = true; },
+    setStartAfter() { this.startBeforeChip = false; this.collapsed = true; },
+    setEnd() { this.collapsed = false; },
+    setEndBefore(node) {
+      this.endBeforeChip = node === skillChip;
+      this.collapsed = !textSpan.textContent;
+    },
+    setEndAfter() { this.collapsed = true; },
+    collapse() { this.collapsed = true; },
+    toString() {
+      return this.endBeforeChip ? textSpan.textContent : '';
+    },
+  });
+  env.document.execCommand = (cmd, _ui, val) => {
+    if (cmd === 'insertText' && currentRange?.endBeforeChip) {
+      if (!currentRange.collapsed) {
+        textSpan.textContent = String(val);
+        currentRange.collapsed = true;
+      } else {
+        textSpan.textContent += String(val);
+      }
+      return true;
+    }
+    if (cmd === 'insertLineBreak' && currentRange?.endBeforeChip) {
+      textSpan.textContent += '\n';
+      return true;
+    }
+    return false;
+  };
+
+  env.document.dispatchEvent({ type: 'input', target: env.input });
+  optBtn.click();
+  const optCall = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
+  assert.ok(optCall);
+  assert.equal(
+    optCall.text,
+    '帮我优化提示词排版并保留 skill  [[CHIP_0:humanizer-zh]]',
+    'inline skill chip must be serialized as [[CHIP_0:...]] token before sending to optimizer'
+  );
+
+  env.window.__studioOnBridgeReply(
+    optCall.reqId,
+    JSON.stringify({
+      optimized_text: '请按以下要求优化提示词：\n1. 排版清晰合理\n2. 原样保留以下 skill：\n\n[[CHIP_0:humanizer-zh]]',
+      model_id: 'gemini-3-flash',
+      duration_ms: 150,
+    })
+  );
+  await new Promise((resolve) => setTimeout(resolve, 90));
+
+  assert.equal(p.children.includes(skillChip), true, 'live skill chip node must stay mounted in editor');
+  assert.equal(skillChip.textContent, 'humanizer-zh', 'skill chip content must remain unmodified');
+  assert.equal(
+    textSpan.textContent,
+    '请按以下要求优化提示词：\n1. 排版清晰合理\n2. 原样保留以下 skill：\n\n',
+    'only surrounding text should be updated with clean multi-line formatting'
+  );
+  assert.equal(optBtn.classList.contains('is-success'), true);
+
+  env.window.__studioHudUnmount();
+});
+
+test('composer_hud preserves mid-sentence Lexical skill nodes atomically via __lexicalEditor state', async () => {
+  const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
+  const hud = env.hud();
+  const optBtn = hud.querySelector('.agy-studio-hud-btn');
+  assert.ok(optBtn);
+
+  const skillNodeJSON = {
+    type: 'skill',
+    version: 1,
+    skillName: 'git-commit-helper',
+    metadata: { source: 'global', path: '/skills/git-commit-helper/SKILL.md' },
+  };
+  let currentLexicalJSON = {
+    root: {
+      type: 'root',
+      version: 1,
+      direction: 'ltr',
+      format: '',
+      indent: 0,
+      children: [
+        {
+          type: 'paragraph',
+          version: 1,
+          direction: 'ltr',
+          format: '',
+          indent: 0,
+          textFormat: 0,
+          children: [
+            { type: 'text', version: 1, detail: 0, format: 0, mode: 'normal', style: '', text: '很好,我来测试一下,你使用 ' },
+            skillNodeJSON,
+            { type: 'text', version: 1, detail: 0, format: 0, mode: 'normal', style: '', text: ' 提交一版代码' },
+          ],
+        },
+      ],
+    },
+  };
+  const syncDomFromLexical = (stateJSON) => {
+    env.input.textContent = stateJSON.root.children
+      .map((p) => (p.children || []).map((c) => (c.type === 'text' ? c.text : (c.skillName || ''))).join(''))
+      .join('\n');
+  };
+  syncDomFromLexical(currentLexicalJSON);
+  let setEditorStateCount = 0;
+  env.input.__lexicalEditor = {
+    _config: { namespace: 'antigravity-composer' },
+    getEditorState() {
+      return {
+        toJSON() {
+          return JSON.parse(JSON.stringify(currentLexicalJSON));
+        },
+      };
+    },
+    parseEditorState(json) {
+      return { __parsed: json };
+    },
+    setEditorState(parsed) {
+      setEditorStateCount += 1;
+      currentLexicalJSON = parsed.__parsed;
+      syncDomFromLexical(currentLexicalJSON);
+    },
+    focus() {},
+  };
+
+  env.document.dispatchEvent({ type: 'input', target: env.input });
+  optBtn.click();
+  const optCall = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
+  assert.ok(optCall);
+  assert.equal(optCall.text, '很好,我来测试一下,你使用 [[CHIP_0:git-commit-helper]] 提交一版代码');
+
+  env.window.__studioOnBridgeReply(
+    optCall.reqId,
+    JSON.stringify({
+      optimized_text: '使用 [[CHIP_0:git-commit-helper]] 检查变更并提交代码：\n1. 拆分独立原子提交\n2. 保持默认不推送',
+      model_id: 'gemini-3-flash',
+      duration_ms: 140,
+    })
+  );
+  await new Promise((resolve) => setTimeout(resolve, 40));
+
+  assert.equal(setEditorStateCount, 1, 'should apply reconstructed Lexical state atomically in one transaction');
+  assert.equal(currentLexicalJSON.root.children.length, 3);
+  assert.deepEqual(currentLexicalJSON.root.children[0].children, [
+    { type: 'text', version: 1, detail: 0, format: 0, mode: 'normal', style: '', text: '使用 ' },
+    skillNodeJSON,
+    { type: 'text', version: 1, detail: 0, format: 0, mode: 'normal', style: '', text: ' 检查变更并提交代码：' },
+  ]);
+  assert.equal(currentLexicalJSON.root.children[1].children[0].text, '1. 拆分独立原子提交');
+  assert.equal(currentLexicalJSON.root.children[2].children[0].text, '2. 保持默认不推送');
+  assert.equal(optBtn.classList.contains('is-success'), true);
+
+  env.window.__studioHudUnmount();
+});
+
+test('composer_hud preserves contextScopeItemMention chip via update() in tree-shaken Lexical bundle without parseEditorState', async () => {
+  const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
+  const hud = env.hud();
+  const optBtn = hud.querySelector('.agy-studio-hud-btn');
+  assert.ok(optBtn);
+
+  // 模拟 Antigravity IDE 真实 Lexical 精简包：无 parseEditorState、无 getChildren，仅提供 _nodes / update / getFirstChild / getNextSibling
+  const FakeEl = env.input.constructor;
+  const domChip = new FakeEl('span');
+  domChip.setAttribute('data-lexical-decorator', 'true');
+  domChip.setAttribute('contenteditable', 'false');
+  domChip.textContent = 'git-commit-helper';
+  env.input.appendChild(domChip);
+
+  let nextKeySeq = 10;
+  class MockNode {
+    constructor(type, key) {
+      this.__type = type;
+      this.__key = key || String(++nextKeySeq);
+      this.__parent = null;
+      this.__children = [];
+    }
+    getType() { return this.__type; }
+    getKey() { return this.__key; }
+    getFirstChild() { return this.__children[0] || null; }
+    getNextSibling() {
+      if (!this.__parent) return null;
+      const idx = this.__parent.__children.indexOf(this);
+      return idx >= 0 ? (this.__parent.__children[idx + 1] || null) : null;
+    }
+    remove() {
+      if (!this.__parent) return;
+      const idx = this.__parent.__children.indexOf(this);
+      if (idx >= 0) this.__parent.__children.splice(idx, 1);
+      this.__parent = null;
+    }
+    append(...nodes) {
+      for (const n of nodes) {
+        n.remove();
+        n.__parent = this;
+        this.__children.push(n);
+      }
+    }
+    getTextContent() {
+      return this.__children.map((c) => c.getTextContent()).join('');
+    }
+    exportJSON() {
+      return { type: this.__type, version: 1, children: this.__children.map((c) => c.exportJSON()) };
+    }
+  }
+  class MockRoot extends MockNode {
+    constructor() { super('root', 'root'); }
+    selectEnd() { this.selectedEnd = true; }
+  }
+  class MockParagraph extends MockNode {
+    constructor() { super('paragraph'); }
+    static importJSON() { return new MockParagraph(); }
+    exportJSON() {
+      return { type: 'paragraph', version: 1, direction: 'ltr', format: '', indent: 0, textFormat: 0, textStyle: '', children: this.__children.map((c) => c.exportJSON()) };
+    }
+  }
+  class MockText extends MockNode {
+    constructor(text) { super('text'); this.__text = String(text || ''); }
+    static importJSON(j) { return new MockText(j.text); }
+    getTextContent() { return this.__text; }
+    exportJSON() { return { type: 'text', version: 1, detail: 0, format: 0, mode: 'normal', style: '', text: this.__text }; }
+  }
+  class MockContextChip extends MockNode {
+    constructor(data) {
+      super('contextScopeItemMention', 'chip-live-1');
+      this.__trigger = '@';
+      this.__value = 'contextScopeItemMention';
+      this.__data = data;
+      this._component = { name: 'LiveSkillDecoratorComponent' };
+    }
+    static importJSON(j) { return new MockContextChip(j.data); }
+    getTextContent() { return '@contextScopeItemMention'; }
+    exportJSON() {
+      return { trigger: this.__trigger, value: this.__value, data: this.__data, type: 'contextScopeItemMention', version: 1 };
+    }
+  }
+
+  const root = new MockRoot();
+  const initialPara = new MockParagraph();
+  const liveChip = new MockContextChip({ raw: 'opaque-protobuf-skill-payload' });
+  initialPara.append(new MockText('很好,我来测试一下,你使用 '), liveChip, new MockText(' 提交一版代码'));
+  root.append(initialPara);
+
+  const nodeMap = new Map([['root', root], [liveChip.getKey(), liveChip]]);
+  const stateObj = {
+    _nodeMap: nodeMap,
+    read(fn) { return fn(); },
+    toJSON() { return { root: root.exportJSON() }; },
+  };
+  let discreteUpdates = 0;
+  env.input.__lexicalEditor = {
+    _config: { namespace: 'Input' },
+    _pendingEditorState: stateObj,
+    _nodes: new Map([
+      ['root', { klass: MockRoot }],
+      ['paragraph', { klass: MockParagraph }],
+      ['text', { klass: MockText }],
+      ['contextScopeItemMention', { klass: MockContextChip }],
+    ]),
+    getEditorState() { return stateObj; },
+    update(fn, opts) {
+      if (opts && opts.discrete) discreteUpdates += 1;
+      fn();
+    },
+    focus() {},
+  };
+
+  env.document.dispatchEvent({ type: 'input', target: env.input });
+  optBtn.click();
+  const optCall = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
+  assert.ok(optCall);
+  assert.equal(optCall.text, '很好,我来测试一下,你使用 [[CHIP_0:git-commit-helper]] 提交一版代码');
+
+  env.window.__studioOnBridgeReply(
+    optCall.reqId,
+    JSON.stringify({
+      optimized_text: '使用 [[CHIP_0:git-commit-helper]] 检查变更并提交一版代码。',
+      model_id: 'gemini-3-flash',
+      duration_ms: 110,
+    })
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  assert.equal(discreteUpdates, 1, 'must update via discrete lexicalEditor.update()');
+  const finalParas = [];
+  for (let p = root.getFirstChild(); p; p = p.getNextSibling()) finalParas.push(p);
+  assert.equal(finalParas.length, 1);
+  const children = [];
+  for (let ch = finalParas[0].getFirstChild(); ch; ch = ch.getNextSibling()) children.push(ch);
+  assert.equal(children.length, 3);
+  assert.equal(children[0].getTextContent(), '使用 ');
+  assert.equal(children[1], liveChip, 'must re-parent the exact live skill node instance with _component & schema intact');
+  assert.equal(children[2].getTextContent(), ' 检查变更并提交一版代码。');
+  assert.equal(root.selectedEnd, true);
+  assert.equal(optBtn.classList.contains('is-success'), true);
+
+  env.window.__studioHudUnmount();
+});
+
+test('composer_hud allows user to stop in-flight optimization immediately and ignores late replies', async () => {
+  const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
+  const hud = env.hud();
+  const optBtn = hud.querySelector('.agy-studio-hud-btn');
+  const toast = hud.querySelector('.agy-studio-hud-toast');
+  assert.ok(optBtn && toast);
+
+  env.input.textContent = '原始待优化内容';
+  env.document.dispatchEvent({ type: 'input', target: env.input });
+
+  // 点击开始优化
+  optBtn.click();
+  assert.equal(optBtn.classList.contains('is-loading'), true);
+  const optCall = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
+  assert.ok(optCall);
+
+  // 优化进行中再次点击按钮主动停止
+  optBtn.click();
+  assert.equal(optBtn.classList.contains('is-loading'), false, 'clicking optimize button during loading should stop immediately');
+  assert.match(toast.textContent, /已停止提示词增强/);
+  const cancelCall = env.bridgeCalls.findLast((c) => c.action === 'cancel_optimize');
+  assert.ok(cancelCall, 'stopping optimize should notify backend with cancel_optimize');
+  assert.equal(cancelCall.targetReqId, optCall.reqId);
+
+  // 旧请求即使延迟返回也不得覆盖输入框或切回成功态
+  env.window.__studioOnBridgeReply(
+    optCall.reqId,
+    JSON.stringify({ optimized_text: '被取消后延迟到达的内容', model_id: 'gemini-3-flash', duration_ms: 500 })
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(env.input.textContent, '原始待优化内容');
+  assert.equal(optBtn.classList.contains('is-success'), false);
 
   env.window.__studioHudUnmount();
 });
