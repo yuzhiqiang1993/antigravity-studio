@@ -481,10 +481,11 @@ test('groupActivityStreamRows merges concurrent session rows across interruption
     row('7'),
   ]);
 
-  assert.equal(groups.length, 4);
+  assert.equal(groups.length, 3);
   assert.equal(groups[0].kind, 'session');
   assert.equal(groups[0].headerItem.id, '1');
-  assert.equal(groups[0].entries.length, 5);
+  assert.equal(groups[0].headerItem.isSubagent, false);
+  assert.equal(groups[0].entries.length, 6);
   assert.deepEqual(
     groups[0].entries.map((e) => [e.entry.key, e.accountChanged, e.modelChanged]),
     [
@@ -492,13 +493,12 @@ test('groupActivityStreamRows merges concurrent session rows across interruption
       ['1', false, false],
       ['2', false, false],
       ['3', true, true],
+      ['6', false, false],
       ['7', false, false],
     ],
   );
   assert.equal(groups[1].kind, 'standalone');
   assert.equal(groups[2].kind, 'standalone');
-  assert.equal(groups[3].kind, 'session');
-  assert.equal(groups[3].entries[0].entry.key, '6');
 });
 
 const initialActivityViewState = useActivityViewStore.getState();

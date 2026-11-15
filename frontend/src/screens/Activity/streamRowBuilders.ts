@@ -80,6 +80,8 @@ export interface ActivityStreamRowItem {
   checkpointIndex?: number | null;
   isCompressionTask?: boolean;
   isSubagent?: boolean;
+  parentSessionId?: string;
+  subagentTask?: string;
 
   sessionId?: string;
   sessionTitle?: string;
@@ -125,6 +127,33 @@ export interface ActivityStreamRowItem {
   costTooltip?: string;
 
   errorMessage?: string | null;
+}
+
+/** 解析子代理对应的根父会话 ID：优先显式 `parentSessionId`，次之拆解 `"parent::child"` 复合格式。 */
+export function resolveParentSessionId(
+  sessionId?: string | null,
+  explicitParentId?: string | null,
+): string | undefined {
+  const parent = explicitParentId?.trim();
+  if (parent) {
+    const sep = parent.indexOf('::');
+    return (sep > 0 ? parent.slice(0, sep).trim() : parent) || undefined;
+  }
+  const raw = sessionId?.trim();
+  if (!raw) return undefined;
+  const sep = raw.indexOf('::');
+  if (sep > 0) {
+    const root = raw.slice(0, sep).trim();
+    if (root && root !== raw) return root;
+  }
+  return undefined;
+}
+
+/** 按会话聚合时使用的统一根会话 ID（将同父会话的主代理与各子代理收敛至同一卡片）。 */
+export function resolveClusterSessionId(
+  item: Pick<ActivityStreamRowItem, 'sessionId' | 'parentSessionId'>,
+): string {
+  return resolveParentSessionId(item.sessionId, item.parentSessionId) || item.sessionId?.trim() || '';
 }
 
 /** 调度策略微标解析 */
@@ -215,6 +244,8 @@ interface StreamRowLiveSession {
   actionKind?: string | null;
   toolCallName?: string | null;
   actionLabel?: string | null;
+  parentSessionId?: string | null;
+  subagentTask?: string | null;
 }
 
 export function buildStreamRowFromActivityLog(params: {
@@ -295,17 +326,22 @@ export function buildStreamRowFromActivityLog(params: {
   const compressionMetrics = activityCompressionMetrics(log, en);
   const isCompressionTask = (log.compression_state || '').trim().toLowerCase() === 'compression_task';
   const purposeDetail = parseActivityPurposeDetail(log);
-  const sessionId = log.session_id?.trim() || purposeDetail?.parentSessionId?.trim() || '';
+  const rawParentId = purposeDetail?.parentSessionId?.trim() || activeSession?.parentSessionId?.trim();
+  const sessionId = log.session_id?.trim() || rawParentId || '';
+  const parentSessionId = resolveParentSessionId(sessionId, rawParentId);
+  const rawSubagentTask = purposeDetail?.subagentTask?.trim() || activeSession?.subagentTask?.trim() || '';
   const sessionTitle =
     log.session_title?.trim() ||
-    (log.session_id ? sessionTitleMap?.get(log.session_id.trim()) : undefined) ||
-    (purposeDetail?.parentSessionId ? sessionTitleMap?.get(purposeDetail.parentSessionId.trim()) : undefined) ||
+    (sessionId ? sessionTitleMap?.get(sessionId) : undefined) ||
+    (parentSessionId ? sessionTitleMap?.get(parentSessionId) : undefined) ||
     '';
 
   const hostEmail = log.host_account_email?.trim() ? displayEmail(log.host_account_email) : null;
   const routedEmail = log.routed_account_email?.trim() ? displayEmail(log.routed_account_email) : null;
   const isRelayed = Boolean(log.is_relayed || (log.host_account_email && log.routed_account_email && log.host_account_email !== log.routed_account_email));
-  const wsInfo = sessionId ? sessionWorkspaceMap?.get(sessionId) : undefined;
+  const wsInfo =
+    (parentSessionId ? sessionWorkspaceMap?.get(parentSessionId) : undefined) ??
+    (sessionId ? sessionWorkspaceMap?.get(sessionId) : undefined);
 
   return {
     id: log.id,
@@ -323,6 +359,10 @@ export function buildStreamRowFromActivityLog(params: {
     checkpointIndex: log.checkpoint_index,
     isCompressionTask,
     isSubagent: log.is_subagent,
+    parentSessionId,
+    subagentTask: rawSubagentTask
+      ? (isPrivacyMode ? maskActivityTitle(rawSubagentTask, true) : rawSubagentTask)
+      : undefined,
 
     sessionId: sessionId || undefined,
     sessionTitle: isPrivacyMode ? maskActivityTitle(sessionTitle, true) : (sessionTitle || undefined),
@@ -464,14 +504,19 @@ export function buildStreamRowFromTickerDispatch(params: {
   ].filter(Boolean).join('\n');
 
   const purposeDetail = rawLog ? parseActivityPurposeDetail(rawLog) : null;
-  const sessionId = rawLog?.session_id?.trim() || purposeDetail?.parentSessionId?.trim() || dispatch.sessionId?.trim() || '';
-  const wsInfo = sessionId ? sessionWorkspaceMap?.get(sessionId) : undefined;
+  const rawParentId = purposeDetail?.parentSessionId?.trim() || dispatch.parentSessionId?.trim();
+  const sessionId = rawLog?.session_id?.trim() || dispatch.sessionId?.trim() || rawParentId || '';
+  const parentSessionId = resolveParentSessionId(sessionId, rawParentId);
+  const rawSubagentTask = purposeDetail?.subagentTask?.trim() || dispatch.subagentTask?.trim() || '';
+  const wsInfo =
+    (parentSessionId ? sessionWorkspaceMap?.get(parentSessionId) : undefined) ??
+    (sessionId ? sessionWorkspaceMap?.get(sessionId) : undefined);
   const sessionTitle =
     rawLog?.session_title?.trim() ||
     dispatch.sessionTitle?.trim() ||
     (rawLog?.session_id ? sessionTitleMap?.get(rawLog.session_id.trim()) : undefined) ||
-    (purposeDetail?.parentSessionId ? sessionTitleMap?.get(purposeDetail.parentSessionId.trim()) : undefined) ||
-    (dispatch.sessionId ? sessionTitleMap?.get(dispatch.sessionId.trim()) : undefined) ||
+    (sessionId ? sessionTitleMap?.get(sessionId) : undefined) ||
+    (parentSessionId ? sessionTitleMap?.get(parentSessionId) : undefined) ||
     '';
 
   const clientInfo = classifyClientSource(rawLog?.client_source ?? dispatch.source);
@@ -534,6 +579,10 @@ export function buildStreamRowFromTickerDispatch(params: {
     checkpointIndex: rawLog?.checkpoint_index,
     isCompressionTask: (rawLog?.compression_state || '').trim().toLowerCase() === 'compression_task',
     isSubagent: dispatch.isSubagent,
+    parentSessionId,
+    subagentTask: rawSubagentTask
+      ? (isPrivacyMode ? maskActivityTitle(rawSubagentTask, true) : rawSubagentTask)
+      : undefined,
 
     sessionId: sessionId || undefined,
     sessionTitle: isPrivacyMode ? maskActivityTitle(sessionTitle, true) : (sessionTitle || undefined),

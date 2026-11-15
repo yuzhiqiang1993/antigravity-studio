@@ -31,6 +31,8 @@ type activeEntry struct {
 	exitAlpha            float64
 	isRetiring           bool
 	isSubagent           bool
+	parentSessionID      string
+	subagentTask         string
 	startTime            time.Time
 	tokens               int64
 	contextTokens        int64
@@ -394,6 +396,38 @@ func (r *InFlightRegistry) SetLiveAction(reqID, actionKind, toolName, actionTarg
 	entry.actionTarget = actionTarget
 	if lock {
 		entry.actionLocked = true
+	}
+	r.mu.Unlock()
+
+	go r.triggerBroadcast()
+}
+
+// SetSessionHierarchy 记录在途请求的父会话归属及子代理任务摘要，用于在途态即可并入父会话卡片。
+func (r *InFlightRegistry) SetSessionHierarchy(reqID, parentSessionID, subagentTask string) {
+	if r == nil || reqID == "" {
+		return
+	}
+	parentSessionID = strings.TrimSpace(parentSessionID)
+	subagentTask = strings.TrimSpace(subagentTask)
+	if parentSessionID == "" && subagentTask == "" {
+		return
+	}
+
+	r.mu.Lock()
+	entry, ok := r.sessions[reqID]
+	if !ok || entry.isRetiring {
+		r.mu.Unlock()
+		return
+	}
+	if entry.parentSessionID == parentSessionID && entry.subagentTask == subagentTask {
+		r.mu.Unlock()
+		return
+	}
+	if parentSessionID != "" {
+		entry.parentSessionID = parentSessionID
+	}
+	if subagentTask != "" {
+		entry.subagentTask = subagentTask
 	}
 	r.mu.Unlock()
 

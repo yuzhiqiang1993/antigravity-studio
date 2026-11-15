@@ -1,4 +1,4 @@
-import type { ActivityStreamRowItem } from './streamRowBuilders';
+import { resolveClusterSessionId, type ActivityStreamRowItem } from './streamRowBuilders';
 
 export type ActivityListMode = 'cluster' | 'timeline';
 export type ActivityListDensity = 'detailed' | 'compact';
@@ -39,11 +39,12 @@ export function extractRouteSignature(item: ActivityStreamRowItem): RouteSignatu
 }
 
 function sessionBucketKey(item: ActivityStreamRowItem): string {
-  return `${item.sessionId}::${item.clientLabel}::${item.isSubagent ? '1' : '0'}`;
+  const clientKey = item.clientKind && item.clientKind !== 'other' ? item.clientKind : item.clientLabel;
+  return `${resolveClusterSessionId(item)}::${clientKey}`;
 }
 
 /**
- * 将同会话并发/交错请求在当前列表窗口内聚合成一个时间线聚落（不被后台辅助任务或其它会话打断）；
+ * 将同会话（含同父会话下的子代理）并发/交错请求在当前列表窗口内聚合成一个时间线聚落（不被后台辅助任务或其它会话打断）；
  * 无 sessionId 的系统/后台请求保持单行独立展示；mode === 'timeline' 时保持严格时间顺序平铺。
  */
 export function groupActivityStreamRows<T extends { item: ActivityStreamRowItem }>(
@@ -55,7 +56,8 @@ export function groupActivityStreamRows<T extends { item: ActivityStreamRowItem 
 
   for (const entry of items) {
     const { item } = entry;
-    if (mode === 'cluster' && item.sessionId) {
+    const clusterSessionId = resolveClusterSessionId(item);
+    if (mode === 'cluster' && clusterSessionId) {
       const bucketKey = sessionBucketKey(item);
       const existing = sessionGroupMap.get(bucketKey);
       if (existing) {
@@ -65,7 +67,7 @@ export function groupActivityStreamRows<T extends { item: ActivityStreamRowItem 
 
       const group: ActivityClusterGroup<T> = {
         kind: 'session',
-        key: `session:${bucketKey}:${item.id}`,
+        key: `session:${bucketKey}`,
         headerItem: item,
         headerSignature: extractRouteSignature(item),
         entries: [{ entry, accountChanged: false, modelChanged: false }],
@@ -84,20 +86,43 @@ export function groupActivityStreamRows<T extends { item: ActivityStreamRowItem 
     });
   }
 
-  // 修正差量基线：优先选取组内第一条已完成且解析出真实路由/模型的条目作为聚落头签名，
-  // 防止最新一条处于 pending 时因仅有路由组名导致下面历史行全部误报 modelChanged。
+  // 修正差量基线与聚落头元数据：
+  // 1) 差量签名优先选取组内第一条已完成且解析出真实路由/模型的条目（优先主会话），
+  //    防止最新一条处于 pending 时因仅有路由组名导致下面历史行全部误报 modelChanged；
+  // 2) 聚落头只要组内存在主会话请求，就优先以主会话条目为代表，避免子代理状态误标整张父卡片。
   for (const group of groups) {
     if (group.kind !== 'session') continue;
-    const resolved = group.entries.find(
-      ({ entry }) =>
-        entry.item.statusTone !== 'pending' &&
-        Boolean(entry.item.upstreamModel || entry.item.routedAccount || entry.item.providerName),
-    );
-    const baseItem = resolved ? resolved.entry.item : group.entries[0].entry.item;
+    const isResolvedRoute = ({ entry }: ActivityClusterEntry<T>) =>
+      entry.item.statusTone !== 'pending' &&
+      Boolean(entry.item.upstreamModel || entry.item.routedAccount || entry.item.providerName);
+
+    const resolvedPrimary = group.entries.find((item) => !item.entry.item.isSubagent && isResolvedRoute(item));
+    const resolvedAny = resolvedPrimary ?? group.entries.find(isResolvedRoute);
+    const firstPrimary = resolvedPrimary ?? group.entries.find(({ entry }) => !entry.item.isSubagent);
+    const baseItem = resolvedAny ? resolvedAny.entry.item : (firstPrimary ?? group.entries[0]).entry.item;
+    const headerSource = (firstPrimary ?? resolvedAny ?? group.entries[0]).entry.item;
+    const fallbackTitle = headerSource.sessionTitle || group.entries.find(({ entry }) => entry.item.sessionTitle)?.entry.item.sessionTitle;
+    const fallbackWs = headerSource.workspaceName
+      ? { name: headerSource.workspaceName, path: headerSource.workspacePath }
+      : (() => {
+          const found = group.entries.find(({ entry }) => entry.item.workspaceName)?.entry.item;
+          return found ? { name: found.workspaceName, path: found.workspacePath } : null;
+        })();
+
+    const headerItem =
+      headerSource.sessionTitle === fallbackTitle && headerSource.workspaceName === fallbackWs?.name
+        ? headerSource
+        : {
+            ...headerSource,
+            sessionTitle: fallbackTitle,
+            workspaceName: fallbackWs?.name,
+            workspacePath: fallbackWs?.path,
+          };
+
     const baseSig = extractRouteSignature(baseItem);
     const baseModel = normalizeModel(baseSig.upstreamModel || baseSig.displayModel);
 
-    group.headerItem = baseItem;
+    group.headerItem = headerItem;
     group.headerSignature = baseSig;
 
     for (const itemEntry of group.entries) {
