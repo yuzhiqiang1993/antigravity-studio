@@ -3,6 +3,7 @@ import { ChevronDown, GitBranch, Clock } from 'lucide-react';
 import gsap from 'gsap';
 import type { ActivityLog, ActivityPayload, TopologyEvent } from '../../types';
 import { StudioTooltip } from '../../components/StudioTooltip';
+import { StudioSegmented, type StudioSegmentedOption } from '../../components/StudioSegmented';
 import { ActivityDetailDialog } from '../Activity/ActivityDetailDialog';
 import { StudioApi } from '../../ipc/bindings';
 import { popElement } from '../../components/motion/gsapMotion';
@@ -17,6 +18,7 @@ import { readableModelName } from '../../utils/modelDisplayName';
 import { useModelStore } from '../../stores/useModelStore';
 import { useSessionStore } from '../../stores/useSessionStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
+import { useActivityViewStore } from '../../stores/useActivityViewStore';
 import { displayActivityEmail, maskActivityTextEmails } from '../Activity/displayPrivacy';
 import { ContextUsageIndicator } from '../../components/ContextUsageIndicator';
 import { resolveModelContextProfile } from '../../utils/modelContextWindow';
@@ -27,6 +29,7 @@ import {
   type ActivityStreamLabels,
 } from '../Activity/ActivityStreamRow';
 import { ActivityClusterList } from '../Activity/ActivityClusterList';
+import type { ActivityListDensity, ActivityListMode } from '../Activity/activityCluster';
 
 // CMP 对齐：66dp 双行（首行来源与状态，次行策略与遥测）。
 export const TOPOLOGY_TICKER_HEIGHT = 66;
@@ -91,7 +94,10 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
   const [isHovered, setIsHovered] = useState(false);
   const [isTableExpanded, setIsTableExpanded] = useState(true);
   const [filterMode, setFilterMode] = useState<string>('all');
-  const [listMode, setListMode] = useState<'cluster' | 'timeline'>('cluster');
+  const density = useActivityViewStore((st) => st.density);
+  const setDensity = useActivityViewStore((st) => st.setDensity);
+  const listMode = useActivityViewStore((st) => st.overviewListMode);
+  const setListMode = useActivityViewStore((st) => st.setOverviewListMode);
   const [inspectingLog, setInspectingLog] = useState<ActivityLog | null>(null);
   const [inspectingPayload, setInspectingPayload] = useState<ActivityPayload | null>(null);
   const [loadingPayload, setLoadingPayload] = useState(false);
@@ -112,6 +118,15 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
     thirdPartyService: s.topologyTickerThirdPartyService,
     subagent: s.dispatchTableSubagentBadge,
     subagentTitle: en ? 'Subagent session' : '子代理会话',
+    colTime: s.activityColTime,
+    colAction: s.activityColAction,
+    colSession: s.activityColSession,
+    colModel: s.activityColModel,
+    colAccount: s.activityColAccount,
+    colTtft: s.activityColTtft,
+    colDuration: s.activityColDuration,
+    colRate: s.activityColRate,
+    colContext: s.activityColContext,
   }), [en, s]);
 
   useEffect(() => {
@@ -230,19 +245,61 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
     return Array.from(counts.entries()).map(([label, count]) => ({ label, count }));
   }, [allDispatches]);
 
+  const effectiveFilterMode = useMemo(() => {
+    if (filterMode === 'all' || filterMode === 'error') return filterMode;
+    return strategyFacets.some((facet) => facet.label === filterMode) ? filterMode : 'all';
+  }, [filterMode, strategyFacets]);
+
   const errorCount = useMemo(() =>
     allDispatches.filter((d) => d.statusTone === 'error').length,
     [allDispatches]);
 
   const displayDispatches = useMemo(() => {
     let list = allDispatches;
-    if (filterMode === 'error') {
+    if (effectiveFilterMode === 'error') {
       list = list.filter((d) => d.statusTone === 'error');
-    } else if (filterMode !== 'all') {
-      list = list.filter((d) => (d.official ? d.strategyLabel : (d.provider || '第三方服务')) === filterMode);
+    } else if (effectiveFilterMode !== 'all') {
+      list = list.filter((d) => (d.official ? d.strategyLabel : (d.provider || '第三方服务')) === effectiveFilterMode);
     }
     return list.slice(0, 20);
-  }, [allDispatches, filterMode]);
+  }, [allDispatches, effectiveFilterMode]);
+
+  const showStrategyFacetsInFilter =
+    strategyFacets.length > 1 || (effectiveFilterMode !== 'all' && effectiveFilterMode !== 'error');
+
+  const filterSegmentOptions = useMemo<StudioSegmentedOption<string>[]>(() => {
+    const opts: StudioSegmentedOption<string>[] = [
+      {
+        value: 'all',
+        label: s.dispatchTableFilterAll || (en ? 'All' : '全部'),
+        count: allDispatches.length,
+      },
+    ];
+    if (showStrategyFacetsInFilter) {
+      for (const facet of strategyFacets) {
+        opts.push({
+          value: facet.label,
+          label: facet.label,
+          count: facet.count,
+        });
+      }
+    }
+    opts.push({
+      value: 'error',
+      label: s.dispatchTableFilterErrors || (en ? 'Errors' : '异常与限流'),
+      count: errorCount,
+      disabled: errorCount === 0 && effectiveFilterMode !== 'error',
+      title:
+        errorCount === 0 && effectiveFilterMode !== 'error'
+          ? (s.dispatchTableNoErrors || (en ? 'No errors in recent dispatches' : '近 20 条暂无异常记录'))
+          : undefined,
+      activeColor: errorCount > 0 ? 'var(--studio-text-error, #7F1D1D)' : undefined,
+      badge: errorCount > 0 ? (
+        <span ref={errorBadgeRef} className="inline-block size-1.5 rounded-full bg-[var(--studio-badge-error-dot)]" />
+      ) : undefined,
+    });
+    return opts;
+  }, [allDispatches.length, effectiveFilterMode, en, errorCount, s, showStrategyFacetsInFilter, strategyFacets]);
   // A retiring queue item may no longer be in the current input; apply privacy at render too.
   const display = (text: string) => isPrivacy
     ? text.replace(/[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*/gi, maskOverviewEmail)
@@ -377,7 +434,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
   // 3. 抽屉展开或过滤切换时，调度数据行交错（stagger）丝滑入场
   const previousRowsKey = useRef('');
   useLayoutEffect(() => {
-    const key = `${isTableExpanded}:${filterMode}:${displayDispatches.length}`;
+    const key = `${isTableExpanded}:${effectiveFilterMode}:${displayDispatches.length}`;
     const changed = previousRowsKey.current !== key;
     previousRowsKey.current = key;
     if (!isTableExpanded || !tableBodyRef.current) return;
@@ -405,7 +462,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
       tween.kill();
       gsap.set(rows, { autoAlpha: 1, y: 0 });
     };
-  }, [filterMode, displayDispatches.length, isTableExpanded, reducedMotion]);
+  }, [effectiveFilterMode, displayDispatches.length, isTableExpanded, reducedMotion]);
 
   // 4. 异常数量增加时的微弹跳动画
   const prevErrorCount = useRef(errorCount);
@@ -428,7 +485,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
       type="button"
       onClick={onCollapseClick}
       aria-expanded={!isCollapsed}
-      className="shrink-0 rounded p-1 text-[var(--studio-text-tertiary)] hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-primary)] cursor-pointer transition-colors active:scale-95"
+      className="shrink-0 flex size-7 items-center justify-center rounded-lg text-[var(--studio-text-tertiary)] hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-primary)] cursor-pointer transition-colors active:scale-95"
       title={isCollapsed
         ? (s.topologyTickerExpand || (en ? 'Expand dispatch details' : '展开调度信息'))
         : (s.topologyTickerCollapse || (en ? 'Collapse dispatch details' : '折叠调度信息'))}
@@ -442,7 +499,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
       type="button"
       onClick={handleToggleTable}
       aria-expanded={isTableExpanded}
-      className="shrink-0 rounded p-1 text-[var(--studio-text-tertiary)] hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-primary)] cursor-pointer transition-colors active:scale-95"
+      className="shrink-0 flex size-8 items-center justify-center rounded-xl border border-transparent text-[var(--studio-text-tertiary)] hover:border-[var(--md-sys-color-outline-variant)]/80 hover:bg-[var(--md-sys-color-surface-variant)]/55 hover:text-[var(--studio-text-primary)] cursor-pointer transition-colors active:scale-95"
       title={isTableExpanded
         ? (s.dispatchTableCollapse || (en ? 'Collapse dispatch details' : '收起调度记录'))
         : (s.dispatchTableExpand || (en ? 'Expand dispatch details' : '展开调度记录'))}
@@ -482,11 +539,24 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
         <div style={{ height: TOPOLOGY_TICKER_HEIGHT }}>
           <TickerContentTransition key={`${language}-${isPrivacy}`} itemKey={currentItem?.id ?? 'idle'}>
             {!currentItem ? (
-              <div className="w-full flex h-full min-h-0 items-center justify-between gap-3 px-6 text-xs">
+              <div className="w-full flex h-full min-h-0 items-center justify-between gap-3 px-6 text-[12.5px]">
                 <div className="flex min-w-0 items-center gap-2.5">
                   <GitBranch size={14} className="shrink-0 text-[var(--studio-text-accent)]" />
                   <span className="shrink-0 font-bold text-[var(--studio-text-primary)]">{s.topologyTickerLatestDispatch}</span>
-                  <span className="truncate text-[var(--studio-text-muted)]">{idleText}</span>
+                  <span
+                    className={`inline-flex items-center gap-1.5 truncate font-medium ${
+                      isGatewayRunning ? 'text-[var(--studio-text-secondary)]' : 'text-[var(--studio-text-muted)]'
+                    }`}
+                  >
+                    <span
+                      className={`size-2 rounded-full shrink-0 ${
+                        isGatewayRunning === true
+                          ? 'bg-[var(--studio-badge-success-dot)]'
+                          : 'bg-[var(--studio-badge-neutral-dot)]'
+                      }`}
+                    />
+                    <span className="truncate">{idleText}</span>
+                  </span>
                 </div>
                 <div className="flex shrink-0 items-center">
                   {collapseButton}
@@ -599,106 +669,73 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
       {/* 2. 底部：最近调度记录区域（由右上角 tableCollapseButton 独立控制表格折叠与展开） */}
       <div
         data-dispatch-table="true"
-        className="border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface)_96%,transparent)] pt-3 select-text"
+        className="border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface)_96%,transparent)] select-text"
       >
         <div className="w-full">
-          <div className={`flex items-center justify-between px-4 pb-2.5 ${isTableExpanded ? 'border-b border-[var(--md-sys-color-outline-variant)]/70' : ''} text-xs`}>
-            <div className="flex items-center gap-3">
-              <span className="font-bold text-[var(--studio-text-primary)] text-[13px] tracking-tight">
+          <div className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2.5 ${isTableExpanded ? 'border-b border-[var(--md-sys-color-outline-variant)]/70' : ''} text-xs`}>
+            <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+              <span className="font-bold text-[var(--studio-text-primary)] text-[13px] tracking-tight shrink-0">
                 {s.dispatchTableTitle || '最近调度记录'}
               </span>
 
-              {/* 快捷过滤药丸组 */}
-              <div className="flex items-center gap-1 bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_35%,transparent)] p-0.5 rounded-lg border border-[var(--md-sys-color-outline-variant)]">
-                <button
-                  type="button"
-                  onClick={() => handleFilterSelect('all')}
-                  className={`px-2.5 py-1 text-xs rounded-md transition-all active:scale-95 cursor-pointer ${
-                    filterMode === 'all'
-                      ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] shadow-2xs font-bold'
-                      : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] font-semibold'
-                  }`}
-                >
-                  {s.dispatchTableFilterAll || '全部'} ({allDispatches.length})
-                </button>
-                {strategyFacets.map((facet) => {
-                  const isSelected = filterMode === facet.label;
-                  return (
-                    <button
-                      key={facet.label}
-                      type="button"
-                      onClick={() => handleFilterSelect(isSelected ? 'all' : facet.label)}
-                      className={`px-2.5 py-1 text-xs rounded-md transition-all active:scale-95 cursor-pointer flex items-center gap-1.5 ${
-                        isSelected
-                          ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-accent)] shadow-2xs font-bold'
-                          : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] font-semibold'
-                      }`}
-                    >
-                      <span>{facet.label}</span>
-                      <span
-                        className={`inline-block px-1.5 py-0.5 text-[10.5px] rounded-full font-bold font-mono leading-none ${
-                          isSelected
-                            ? 'bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)]'
-                            : 'bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] text-[var(--studio-text-secondary)]'
-                        }`}
-                      >
-                        {facet.count}
-                      </span>
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  onClick={() => handleFilterSelect(filterMode === 'error' ? 'all' : 'error')}
-                  className={`px-2.5 py-1 text-xs rounded-md transition-all active:scale-95 cursor-pointer flex items-center gap-1.5 ${
-                    filterMode === 'error'
-                      ? 'studio-badge-error shadow-2xs font-bold border'
-                      : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] font-semibold'
-                  }`}
-                >
-                  <span>{s.dispatchTableFilterErrors || '异常与限流'}</span>
-                  {errorCount > 0 && (
-                    <span
-                      ref={errorBadgeRef}
-                      className="inline-block px-1.5 py-0.5 text-[10.5px] rounded-full studio-badge-error border font-bold font-mono leading-none"
-                    >
-                      {errorCount}
-                    </span>
-                  )}
-                </button>
-              </div>
+              {/* 统一滑动分段筛选器：仅出现单一策略时不重复造假开关，改为轻量策略微标提示 */}
+              <StudioSegmented<string>
+                size="sm"
+                value={effectiveFilterMode}
+                onChange={handleFilterSelect}
+                aria-label={s.dispatchTableTitle || '最近调度记录筛选'}
+                options={filterSegmentOptions}
+              />
+
+              {!showStrategyFacetsInFilter && strategyFacets.length === 1 && (
+                <span className="inline-flex items-center rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_55%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_42%,transparent)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--studio-text-secondary)] select-none">
+                  {strategyFacets[0].label}
+                </span>
+              )}
             </div>
 
-            <div className="flex items-center gap-2">
-              <div className="inline-flex items-center p-0.5 rounded-lg bg-[var(--md-sys-color-surface-variant)]/60 border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_50%,transparent)] text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setListMode('cluster')}
-                  className={`px-2 py-0.5 rounded-md font-semibold transition-colors cursor-pointer ${
-                    listMode === 'cluster'
-                      ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-accent)] shadow-2xs'
-                      : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]'
-                  }`}
-                >
-                  {en ? 'Sessions' : '按会话'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setListMode('timeline')}
-                  className={`px-2 py-0.5 rounded-md font-semibold transition-colors cursor-pointer ${
-                    listMode === 'timeline'
-                      ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-accent)] shadow-2xs'
-                      : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]'
-                  }`}
-                >
-                  {en ? 'Timeline' : '时间流水'}
-                </button>
-              </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <StudioSegmented<ActivityListDensity>
+                size="sm"
+                value={density}
+                onChange={setDensity}
+                options={[
+                  {
+                    value: 'compact',
+                    label: s.activityDensityCompact || (en ? 'Compact' : '精简'),
+                    title: s.activityDensityCompactTitle,
+                  },
+                  {
+                    value: 'detailed',
+                    label: s.activityDensityDetailed || (en ? 'Detailed' : '完整'),
+                    title: s.activityDensityDetailedTitle,
+                  },
+                ]}
+              />
+
+              <StudioSegmented<ActivityListMode>
+                size="sm"
+                value={listMode}
+                onChange={setListMode}
+                options={[
+                  {
+                    value: 'cluster',
+                    label: en ? 'Sessions' : '按会话',
+                  },
+                  {
+                    value: 'timeline',
+                    label: en ? 'Timeline' : '时间流水',
+                  },
+                ]}
+              />
+
+              <span className="h-4 w-px bg-[var(--md-sys-color-outline-variant)]/65 mx-0.5 shrink-0" />
+
               {onViewAllLogs && (
                 <button
                   type="button"
                   onClick={onViewAllLogs}
-                  className="text-xs font-semibold text-[var(--studio-text-accent)] hover:underline cursor-pointer flex items-center gap-1 active:scale-95 transition-transform"
+                  className="flex h-8 items-center gap-1 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_80%,transparent)] bg-[var(--md-sys-color-surface)] px-2.5 text-xs font-semibold text-[var(--studio-text-accent)] hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_48%,transparent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_6%,var(--md-sys-color-surface))] transition-colors cursor-pointer active:scale-95"
                 >
                   <span>{s.dispatchTableOpenAll || '查看更多日志 ↗'}</span>
                 </button>
@@ -738,6 +775,7 @@ export const TopologyTickerBar: React.FC<TopologyTickerBarProps> = ({
                   })}
                   en={en}
                   mode={listMode}
+                  density={density}
                   embedded
                   copiedSessionId={copiedSessionId}
                   labels={streamLabels}
