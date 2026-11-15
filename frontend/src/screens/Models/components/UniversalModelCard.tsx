@@ -14,6 +14,8 @@ import {
   CheckCircle2,
   RefreshCw,
   AlertCircle,
+  Activity,
+  RotateCw,
 } from 'lucide-react';
 import { ActionSquareIcon } from './ActionSquareIcon';
 import { ModelBrandChip, MODEL_BRANDS } from './ModelBrand';
@@ -24,6 +26,7 @@ import {
   StudioMenuDivider,
 } from '../../../components/StudioMenu';
 import { useTranslation } from '../../../i18n';
+import { formatDuration } from '../../../utils/format';
 import { fillTemplate } from '../providerUtils';
 import type { ModelTestStatus, UniversalModelCardUiState } from '../types';
 
@@ -73,44 +76,144 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
 
   const effectiveTestStatus = testStatus ?? state.testStatus ?? null;
   const isTesting = effectiveTestStatus?.status === 'PENDING';
+  const hasConnectivitySlot = Boolean(state.onTest || effectiveTestStatus);
   const brand = MODEL_BRANDS[state.brand] ?? MODEL_BRANDS.CUSTOM;
   const hasMoreActions = Boolean(state.onOpenInfoDetail || state.onEdit || state.onDelete || state.onTest);
 
-  const testMeta = (() => {
+  const renderConnectivityControl = () => {
+    if (!hasConnectivitySlot) return null;
+
     switch (effectiveTestStatus?.status) {
-      case 'SUCCESS': {
-        const latency = `${effectiveTestStatus.latencyMs ?? 0}ms`;
-        return {
-          icon: <CheckCircle2 size={13} />,
-          label: latency,
-          color: 'var(--studio-badge-success-fg, #064E3B)',
-          bg: 'var(--studio-badge-success-bg, #E6F2EC)',
-          border: 'var(--studio-badge-success-border)',
-          tooltip: fillTemplate(s.modelsTestSuccess, { latency }),
-        };
-      }
       case 'PENDING':
-        return {
-          icon: <RefreshCw size={13} className="animate-spin" />,
-          label: s.modelsTesting,
-          color: 'var(--studio-badge-warning-fg, #78350F)',
-          bg: 'var(--studio-badge-warning-bg, #FBF0D9)',
-          border: 'var(--studio-badge-warning-border)',
-          tooltip: s.modelsTesting,
-        };
-      case 'ERROR':
-        return {
-          icon: <AlertCircle size={13} />,
-          label: s.modelsTestFailed,
-          color: 'var(--studio-badge-error-fg, #7F1D1D)',
-          bg: 'var(--studio-badge-error-bg, #FDECEC)',
-          border: 'var(--studio-badge-error-border)',
-          tooltip: effectiveTestStatus.error ?? s.modelsTestFailed,
-        };
+        return (
+          <StudioTooltip text={s.modelsTesting} position="above">
+            <span
+              className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium select-none"
+              style={{
+                backgroundColor: 'var(--studio-badge-warning-bg, #FBF0D9)',
+                borderColor: 'var(--studio-badge-warning-border)',
+                color: 'var(--studio-badge-warning-fg, #78350F)',
+              }}
+            >
+              <RefreshCw size={12} className="animate-spin shrink-0" />
+              <span className="whitespace-nowrap">{s.modelsTesting}</span>
+            </span>
+          </StudioTooltip>
+        );
+      case 'SUCCESS': {
+        const latencyMs = effectiveTestStatus.latencyMs ?? 0;
+        const rawLatency = `${latencyMs}ms`;
+        const formattedLatency = formatDuration(latencyMs);
+        const tooltip = state.onTest
+          ? fillTemplate(s.modelsTestClickToRetest, { latency: rawLatency })
+          : fillTemplate(s.modelsTestSuccess, { latency: rawLatency });
+        return (
+          <StudioTooltip text={tooltip} position="above">
+            <button
+              type="button"
+              disabled={!state.onTest}
+              onClick={state.onTest ?? undefined}
+              aria-label={tooltip}
+              className={`group/test inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition-all duration-150 ${
+                state.onTest
+                  ? 'cursor-pointer hover:bg-[var(--studio-badge-success-hover-bg)] active:scale-[0.98]'
+                  : 'cursor-default'
+              }`}
+              style={{
+                backgroundColor: 'var(--studio-badge-success-bg, #E6F2EC)',
+                borderColor: 'var(--studio-badge-success-border)',
+                color: 'var(--studio-badge-success-fg, #064E3B)',
+              }}
+            >
+              {state.onTest ? (
+                <>
+                  <CheckCircle2 size={12.5} className="shrink-0 group-hover/test:hidden group-focus-visible/test:hidden" />
+                  <RotateCw size={12.5} className="hidden shrink-0 group-hover/test:block group-focus-visible/test:block" />
+                </>
+              ) : (
+                <CheckCircle2 size={12.5} className="shrink-0" />
+              )}
+              <span className="whitespace-nowrap font-mono tabular-nums">{formattedLatency}</span>
+            </button>
+          </StudioTooltip>
+        );
+      }
+      case 'ERROR': {
+        const statusCode = effectiveTestStatus.statusCode;
+        const errorLabel =
+          statusCode && statusCode > 0 ? `${statusCode} ${s.providerTestFailed}` : s.modelsTestFailed;
+        const primaryAction = state.onOpenTestFailure ?? state.onTest ?? null;
+        const primaryTooltip = state.onOpenTestFailure
+          ? fillTemplate(s.modelsTestClickForDetails, {
+              error: effectiveTestStatus.error ?? s.modelsTestFailed,
+            })
+          : effectiveTestStatus.error ?? s.modelsTestFailed;
+        const showSplitRetry = Boolean(state.onOpenTestFailure && state.onTest);
+
+        return (
+          <div
+            className="inline-flex h-[26px] shrink-0 items-center overflow-hidden rounded-lg border"
+            style={{
+              backgroundColor: 'var(--studio-badge-error-bg, #FDECEC)',
+              borderColor: 'var(--studio-badge-error-border)',
+              color: 'var(--studio-badge-error-fg, #7F1D1D)',
+            }}
+          >
+            <StudioTooltip text={primaryTooltip} position="above">
+              <button
+                type="button"
+                disabled={!primaryAction}
+                onClick={primaryAction ?? undefined}
+                aria-label={primaryTooltip}
+                className={`inline-flex h-full items-center gap-1.5 px-2 text-xs font-medium transition-colors ${
+                  primaryAction
+                    ? 'cursor-pointer hover:bg-[var(--studio-badge-error-hover-bg)] active:brightness-95'
+                    : 'cursor-default'
+                }`}
+              >
+                <AlertCircle size={12.5} className="shrink-0" />
+                <span className="whitespace-nowrap">{errorLabel}</span>
+              </button>
+            </StudioTooltip>
+
+            {showSplitRetry && (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="h-3.5 w-px shrink-0"
+                  style={{ backgroundColor: 'var(--studio-badge-error-border)' }}
+                />
+                <StudioTooltip text={s.modelsRetrySingleTooltip} position="above">
+                  <button
+                    type="button"
+                    onClick={state.onTest!}
+                    aria-label={s.modelsRetrySingleTooltip}
+                    className="inline-flex h-full w-6 cursor-pointer items-center justify-center transition-colors hover:bg-[var(--studio-badge-error-hover-bg)] active:brightness-95"
+                  >
+                    <RotateCw size={12} />
+                  </button>
+                </StudioTooltip>
+              </>
+            )}
+          </div>
+        );
+      }
       default:
-        return null;
+        return state.onTest ? (
+          <StudioTooltip text={s.modelsTestConnection} position="above">
+            <button
+              type="button"
+              onClick={state.onTest}
+              aria-label={s.modelsTestConnection}
+              className="inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant,#CBD5E1)_70%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant,#E2E8F0)_35%,transparent)] px-2 text-xs font-medium text-[var(--studio-text-secondary,#334155)] transition-all duration-150 hover:border-[var(--studio-badge-active-border)] hover:bg-[var(--studio-badge-active-bg)] hover:text-[var(--studio-badge-active-fg)] active:scale-[0.98]"
+            >
+              <Activity size={12.5} className="shrink-0" />
+              <span className="whitespace-nowrap">{s.providerTestBtn}</span>
+            </button>
+          </StudioTooltip>
+        ) : null;
     }
-  })();
+  };
 
   const contextLabel = state.outputLimitText
     ? `${state.contextLimitText} · ${state.outputLimitText}`
@@ -191,7 +294,7 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
             <div className="relative">
               <ActionSquareIcon
                 icon={<MoreVertical size={16} />}
-                contentDescription={s.modelsSpecsDesc}
+                contentDescription={s.accountsMoreActionsTooltip}
                 tint="var(--md-sys-color-on-surface-variant, #475569)"
                 onClick={() => setMenuOpen((open) => !open)}
               />
@@ -261,26 +364,6 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
 
       {/* 2. 能力胶囊行 */}
       <div className="flex flex-wrap items-center gap-2">
-        {testMeta && (
-          <StudioTooltip text={testMeta.tooltip} position="above">
-            <button
-              type="button"
-              disabled={isTesting || !state.onTest}
-              onClick={state.onTest ?? undefined}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-medium transition-all duration-150 ${
-                state.onTest && !isTesting ? 'cursor-pointer hover:brightness-[1.04] active:scale-[0.98]' : 'cursor-default'
-              }`}
-              style={{
-                backgroundColor: testMeta.bg,
-                borderColor: testMeta.border,
-                color: testMeta.color,
-              }}
-            >
-              <span className="flex shrink-0 items-center justify-center">{testMeta.icon}</span>
-              <span className="whitespace-nowrap font-mono">{testMeta.label}</span>
-            </button>
-          </StudioTooltip>
-        )}
         {state.supportsVision && (
           <CapabilityPill
             icon={<Sparkles size={14} />}
@@ -334,44 +417,63 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
         </button>
       )}
 
-      {/* 4. Footer：压缩策略入口 */}
-      <div
-        className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-3"
-        style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)' }}
-      >
-        <span
-          className="text-[12px] font-medium"
-          style={{
-            color: 'var(--studio-text-tertiary, #475569)',
-          }}
-        >
-          {s.modelSpecsContextWindow}
-        </span>
-
-        <StudioTooltip text={s.modelsCompressionPolicyLabel} position="above">
-          <button
-            type="button"
-            onClick={state.onEditCompressionPolicy}
-            aria-label={`${s.modelsCompressionPolicyLabel}: ${state.compressionLabel}`}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px] transition-all duration-150 hover:brightness-[1.05] active:scale-[0.98]"
-            style={{
-              backgroundColor: state.isCompressionCustom
-                ? 'var(--studio-badge-active-bg)'
-                : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 60%, transparent)',
-              borderColor: state.isCompressionCustom
-                ? 'var(--studio-badge-active-border)'
-                : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-              color: state.isCompressionCustom
-                ? 'var(--studio-badge-active-fg)'
-                : 'var(--md-sys-color-on-surface-variant, #475569)',
-              fontWeight: state.isCompressionCustom ? 600 : 500,
-            }}
+      {/* 4. Footer：上下文配置与连通性操作 */}
+      {(() => {
+        const contextLabelNode = (
+          <span
+            className="truncate text-[12px] font-medium"
+            style={{ color: 'var(--studio-text-tertiary, #475569)' }}
           >
-            <span>{state.compressionLabel}</span>
-            <Pencil size={12} />
-          </button>
-        </StudioTooltip>
-      </div>
+            {s.modelSpecsContextWindow}
+          </span>
+        );
+        const policyButton = (
+          <StudioTooltip text={s.modelsCompressionPolicyLabel} position="above">
+            <button
+              type="button"
+              onClick={state.onEditCompressionPolicy}
+              aria-label={`${s.modelsCompressionPolicyLabel}: ${state.compressionLabel}`}
+              className="inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 text-[12px] transition-all duration-150 hover:brightness-[1.05] active:scale-[0.98]"
+              style={{
+                backgroundColor: state.isCompressionCustom
+                  ? 'var(--studio-badge-active-bg)'
+                  : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 60%, transparent)',
+                borderColor: state.isCompressionCustom
+                  ? 'var(--studio-badge-active-border)'
+                  : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+                color: state.isCompressionCustom
+                  ? 'var(--studio-badge-active-fg)'
+                  : 'var(--md-sys-color-on-surface-variant, #475569)',
+                fontWeight: state.isCompressionCustom ? 600 : 500,
+              }}
+            >
+              <span>{state.compressionLabel}</span>
+              <Pencil size={12} />
+            </button>
+          </StudioTooltip>
+        );
+        return (
+          <div
+            className="mt-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-2 border-t pt-3"
+            style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)' }}
+          >
+            {hasConnectivitySlot ? (
+              <>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  {contextLabelNode}
+                  {policyButton}
+                </div>
+                {renderConnectivityControl()}
+              </>
+            ) : (
+              <>
+                {contextLabelNode}
+                {policyButton}
+              </>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 };
