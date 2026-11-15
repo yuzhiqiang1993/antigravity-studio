@@ -1,14 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { X, Loader2, Check } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
-import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { ReasoningConfigDialog } from './ReasoningConfigDialog';
 import { ProviderPresetStep } from './ProviderPresetStep';
 import { ProviderConnectionStep, type VertexAuthMode } from './ProviderConnectionStep';
 import { ProviderModelSelectionStep } from './ProviderModelSelectionStep';
+import { ProviderEditorChrome, type ProviderEditStep } from './ProviderEditorChrome';
 import {
   suggestedEndpoints,
   isSuggestedEndpoint,
@@ -43,8 +41,6 @@ export interface ProviderEditorDialogProps {
   onSave: (provider: Provider, models: ProviderModelBinding[]) => Promise<string | null>;
   onViewModelCatalog?: (rawBody: string) => void;
 }
-
-type ProviderEditStep = 'SELECT_PRESET' | 'CONFIG_CONNECTION' | 'SELECT_MODELS';
 
 /**
  * 完整服务商向导编辑弹窗（1:1 对齐 CMP `ProviderEditorDialog.kt`）。
@@ -159,6 +155,11 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     setIsDirty(true);
     setSaveError(null);
   }, []);
+
+  const bindField = <T,>(setter: React.Dispatch<React.SetStateAction<T>>) => (val: T) => {
+    setter(val);
+    markDirty();
+  };
 
   // 已选但未完整配置 Token 上限的模型数量（对齐 CMP hasIncomplete 拦截：存在时禁止保存）
   const hasIncompleteSelected = fetchedModelConfigs.some(
@@ -607,406 +608,176 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     }
   }, [isSaving, isFormDirty, onDismiss]);
 
+  const reasoningModelConfig =
+    reasoningModelId !== null
+      ? fetchedModelConfigs.find((config) => config.id === reasoningModelId) || null
+      : null;
+
   return (
     <>
-      <StudioDialogScaffold
-        bare
-        maxWidth={880}
-        height={650}
-        maxHeight="92vh"
-        onDismiss={requestDismiss}
-        disableBackdropClose={isFetching || isSaving || showDiscardConfirm}
-        disableEscapeKey={isFetching || isSaving || showDiscardConfirm}
-        cardClassName="select-none"
+      <ProviderEditorChrome
+        initialProvider={initialProvider}
+        isSingleModelMode={isSingleModelMode}
+        currentStep={currentStep}
+        hasInitialProvider={Boolean(initialProvider)}
+        initialModelsCount={initialModels.length}
+        selectedModelsCount={selectedModelIds.length}
+        hasIncompleteSelected={hasIncompleteSelected}
+        canProceedConnection={Boolean(name.trim() && baseUrl.trim())}
+        isFetching={isFetching}
+        isDebugFetching={isDebugFetching}
+        isSaving={isSaving}
+        isDebugMode={isDebugMode}
+        saveError={saveError}
+        showDiscardConfirm={showDiscardConfirm}
+        onSelectStep={setCurrentStep}
+        onDebugCatalog={handleDebugCatalog}
+        onSkipFetch={handleSkipFetch}
+        onRequestDismiss={requestDismiss}
+        onConfirmDiscard={() => {
+          setShowDiscardConfirm(false);
+          onDismiss();
+        }}
+        onCancelDiscard={() => setShowDiscardConfirm(false)}
+        onFetchModels={handleFetchModels}
+        onFinalSave={handleFinalSave}
       >
-        {/* 顶部标题栏 + 步骤指示器（1:1 对齐 CMP ProviderEditorHeader） */}
-        <div className="flex min-h-[58px] shrink-0 items-center justify-between border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] px-[22px] py-3">
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-            <h2 className="text-base font-bold text-[var(--studio-text-primary)] truncate">
-              {initialProvider ? `编辑模型服务商 · ${initialProvider.name}` : '添加模型服务商'}
-            </h2>
-          </div>
+        {currentStep === 'SELECT_PRESET' && (
+          <ProviderPresetStep
+            presets={presets}
+            selectedPresetId={selectedPresetId}
+            onSelectPreset={handleSelectPreset}
+            onSelectCustom={handleSelectCustom}
+          />
+        )}
 
-          {/* 步骤指示器：编辑现有服务商仅展示「连接 — 模型」两步，已完成步骤显示对勾 */}
-          {!isSingleModelMode && (() => {
-            const stepItems: { key: ProviderEditStep; label: string }[] = initialProvider
-              ? [
-                  { key: 'CONFIG_CONNECTION', label: '连接' },
-                  { key: 'SELECT_MODELS', label: '模型' },
-                ]
-              : [
-                  { key: 'SELECT_PRESET', label: '预设' },
-                  { key: 'CONFIG_CONNECTION', label: '连接' },
-                  { key: 'SELECT_MODELS', label: '模型' },
-                ];
-            const activeIndex = stepItems.findIndex((item) => item.key === currentStep);
-            return (
-              <div className="flex items-center gap-1.5">
-                {stepItems.map((item, index) => {
-                  const isActive = item.key === currentStep;
-                  const isPast = activeIndex > index;
-                  const clickable = !isFetching && (isPast || isActive);
-                  return (
-                    <React.Fragment key={item.key}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (clickable) setCurrentStep(item.key);
-                        }}
-                        disabled={!clickable}
-                        className={`flex items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors ${
-                          clickable ? 'cursor-pointer hover:bg-[var(--md-sys-color-surface-variant)]' : 'cursor-default'
-                        }`}
-                      >
-                        <span
-                          className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold transition-colors ${
-                            isActive
-                              ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
-                              : isPast
-                                ? 'border studio-badge-active'
-                                : 'bg-[var(--md-sys-color-surface-variant)] text-[var(--studio-text-secondary)]'
-                          }`}
-                        >
-                          {isPast ? <Check size={11} strokeWidth={2.75} /> : index + 1}
-                        </span>
-                        <span
-                          className={`text-xs ${
-                            isActive
-                              ? 'font-semibold text-[var(--studio-text-accent)]'
-                              : isPast
-                                ? 'font-medium text-[var(--studio-text-secondary)]'
-                                : 'font-medium text-[var(--studio-text-muted)]'
-                          }`}
-                        >
-                          {item.label}
-                        </span>
-                      </button>
-                      {index < stepItems.length - 1 && (
-                        <span
-                          className={`h-px w-4 transition-colors ${
-                            isPast ? 'bg-[var(--studio-badge-active-dot)]/60' : 'bg-[var(--md-sys-color-outline-variant)]'
-                          }`}
-                        />
-                      )}
-                    </React.Fragment>
-                  );
-                })}
-              </div>
-            );
-          })()}
-
-          <div className="flex min-w-0 flex-1 justify-end">
-            <button
-              type="button"
-              onClick={requestDismiss}
-              disabled={isFetching || isSaving}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--studio-icon-muted)] hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-primary)] disabled:opacity-40 cursor-pointer transition-colors"
-            >
-              <X size={18} />
-            </button>
-          </div>
-        </div>
-
-        {/* 中间步骤视图区 */}
-        <div className="flex-1 overflow-y-auto">
-          {currentStep === 'SELECT_PRESET' && (
-            <ProviderPresetStep
-              presets={presets}
-              selectedPresetId={selectedPresetId}
-              onSelectPreset={handleSelectPreset}
-              onSelectCustom={handleSelectCustom}
-            />
-          )}
-
-          {currentStep === 'CONFIG_CONNECTION' && (
-            <ProviderConnectionStep
-              name={name}
-              onNameChange={(val) => {
-                setName(val);
+        {currentStep === 'CONFIG_CONNECTION' && (
+          <ProviderConnectionStep
+            name={name}
+            onNameChange={bindField(setName)}
+            protocol={protocol}
+            onProtocolChange={handleProtocolChange}
+            baseUrl={baseUrl}
+            onBaseUrlChange={bindField(setBaseUrl)}
+            apiKey={apiKey}
+            onApiKeyChange={bindField(setApiKey)}
+            modelsEndpoint={modelsEndpoint}
+            onModelsEndpointChange={bindField(setModelsEndpoint)}
+            generateEndpoint={generateEndpoint}
+            onGenerateEndpointChange={bindField(setGenerateEndpoint)}
+            connectTimeoutSeconds={connectTimeoutSeconds}
+            onConnectTimeoutSecondsChange={bindField(setConnectTimeoutSeconds)}
+            streamIdleTimeoutSeconds={streamIdleTimeoutSeconds}
+            onStreamIdleTimeoutSecondsChange={bindField(setStreamIdleTimeoutSeconds)}
+            requestTimeoutSeconds={requestTimeoutSeconds}
+            onRequestTimeoutSecondsChange={bindField(setRequestTimeoutSeconds)}
+            maxRetriesText={maxRetriesText}
+            onMaxRetriesTextChange={bindField(setMaxRetriesText)}
+            fetchError={fetchError}
+            isFetching={isFetching}
+            onBaseUrlBlur={handleBaseUrlBlur}
+            onSkipFetch={handleSkipFetch}
+            onSubmit={() => {
+              if (!isFetching && !isSaving && name.trim() && baseUrl.trim()) {
+                handleFetchModels();
+              }
+            }}
+            gcp={{
+              authMode: vertexAuthMode,
+              onAuthModeChange: (mode) => {
+                setVertexAuthMode(mode);
+                setFetchError(null);
                 markDirty();
-              }}
-              protocol={protocol}
-              onProtocolChange={handleProtocolChange}
-              baseUrl={baseUrl}
-              onBaseUrlChange={(val) => {
-                setBaseUrl(val);
-                markDirty();
-              }}
-              apiKey={apiKey}
-              onApiKeyChange={(val) => {
-                setApiKey(val);
-                markDirty();
-              }}
-              modelsEndpoint={modelsEndpoint}
-              onModelsEndpointChange={(val) => {
-                setModelsEndpoint(val);
-                markDirty();
-              }}
-              generateEndpoint={generateEndpoint}
-              onGenerateEndpointChange={(val) => {
-                setGenerateEndpoint(val);
-                markDirty();
-              }}
-              connectTimeoutSeconds={connectTimeoutSeconds}
-              onConnectTimeoutSecondsChange={(val) => {
-                setConnectTimeoutSeconds(val);
-                markDirty();
-              }}
-              streamIdleTimeoutSeconds={streamIdleTimeoutSeconds}
-              onStreamIdleTimeoutSecondsChange={(val) => {
-                setStreamIdleTimeoutSeconds(val);
-                markDirty();
-              }}
-              requestTimeoutSeconds={requestTimeoutSeconds}
-              onRequestTimeoutSecondsChange={(val) => {
-                setRequestTimeoutSeconds(val);
-                markDirty();
-              }}
-              maxRetriesText={maxRetriesText}
-              onMaxRetriesTextChange={(val) => {
-                setMaxRetriesText(val);
-                markDirty();
-              }}
-              fetchError={fetchError}
-              isFetching={isFetching}
-              onBaseUrlBlur={handleBaseUrlBlur}
-              onSkipFetch={handleSkipFetch}
-              onSubmit={() => {
-                if (!isFetching && !isSaving && name.trim() && baseUrl.trim()) {
-                  handleFetchModels();
+              },
+              credentialsFile,
+              onCredentialsFileChange: (val) => {
+                setCredentialsFile(val);
+                if (val.trim()) {
+                  setDroppedCredentialsJson('');
+                  setInlineServiceAccountEmail(null);
+                } else {
+                  setServiceAccountEmail(null);
+                  setCredentialsError(null);
                 }
-              }}
-              gcp={{
-                authMode: vertexAuthMode,
-                onAuthModeChange: (mode) => {
-                  setVertexAuthMode(mode);
-                  setFetchError(null);
-                  markDirty();
-                },
-                credentialsFile,
-                onCredentialsFileChange: (val) => {
-                  setCredentialsFile(val);
-                  if (val.trim()) {
-                    setDroppedCredentialsJson('');
-                    setInlineServiceAccountEmail(null);
-                  } else {
-                    setServiceAccountEmail(null);
-                    setCredentialsError(null);
-                  }
-                  markDirty();
-                },
-                onCredentialsFileBlur: (val) => {
-                  inspectCredentialsPath(val, true);
-                },
-                onPickCredentialsFile: handlePickCredentialsFile,
-                onDropCredentialsJson: handleDropCredentialsJson,
-                onClearCredentials: handleClearCredentials,
-                serviceAccountEmail,
-                inlineServiceAccountEmail,
-                credentialsError,
-                projectId: gcpProjectId,
-                onProjectIdChange: (val) => {
-                  setGcpProjectId(val);
-                  markDirty();
-                },
-                location: gcpLocation,
-                onLocationChange: (val) => {
-                  setGcpLocation(val);
-                  markDirty();
-                },
-              }}
-            />
-          )}
-
-          {currentStep === 'SELECT_MODELS' && (
-            <ProviderModelSelectionStep
-              fetchedModelConfigs={fetchedModelConfigs}
-              selectedModelIds={selectedModelIds}
-              onSelectedModelIdsChange={(ids) => {
-                setSelectedModelIds(ids);
                 markDirty();
-              }}
-              isSingleModelMode={isSingleModelMode}
-              protocol={protocol}
-              onConfigureReasoning={setReasoningModelId}
-              onUpdateModelConfig={(cfg) => {
-                setFetchedModelConfigs((prev) =>
-                  prev.map((item) => (item.id === cfg.id ? cfg : item))
-                );
-                markDirty();
-              }}
-              onUpdateModelTest={(modelId, state) => {
-                setFetchedModelConfigs((prev) =>
-                  prev.map((item) => (item.id === modelId ? { ...item, ...state } : item))
-                );
-                markDirty();
-              }}
-              onBatchUpdateModelConfigs={(cfgs) => {
-                const map = new Map(cfgs.map((c) => [c.id, c]));
-                setFetchedModelConfigs((prev) =>
-                  prev.map((item) => map.get(item.id) || item)
-                );
-                markDirty();
-              }}
-              onAddNewModel={(newCfg) => {
-                setFetchedModelConfigs((prev) => [...prev, newCfg]);
-                setSelectedModelIds((prev) => [...prev, newCfg.id]);
-                markDirty();
-              }}
-              onRemoveModel={(modelId) => {
-                setFetchedModelConfigs((prev) => prev.filter((item) => item.id !== modelId));
-                setSelectedModelIds((prev) => prev.filter((id) => id !== modelId));
-                markDirty();
-              }}
-              defaultVendor={vendorLabelOf(protocol)}
-              onTestModel={handleTestModel}
-            />
-          )}
-        </div>
+              },
+              onCredentialsFileBlur: (val) => {
+                inspectCredentialsPath(val, true);
+              },
+              onPickCredentialsFile: handlePickCredentialsFile,
+              onDropCredentialsJson: handleDropCredentialsJson,
+              onClearCredentials: handleClearCredentials,
+              serviceAccountEmail,
+              inlineServiceAccountEmail,
+              credentialsError,
+              projectId: gcpProjectId,
+              onProjectIdChange: bindField(setGcpProjectId),
+              location: gcpLocation,
+              onLocationChange: bindField(setGcpLocation),
+            }}
+          />
+        )}
 
-        {/* 底部保存与导航控制条（1:1 对齐 CMP ProviderEditorFooter：透明背景、仅顶部分隔线） */}
-        <div className="flex h-[58px] shrink-0 items-center justify-between border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] px-[22px]">
-          {/* 左侧：错误提示 / 上一步 / Debug 原始响应 */}
-          <div className="flex items-center gap-2">
-            {saveError ? (
-              <span className="text-xs text-[var(--studio-text-error)] font-medium">
-                {saveError}
-              </span>
-            ) : (
-              <>
-                {!isSingleModelMode && currentStep === 'CONFIG_CONNECTION' && initialProvider == null && (
-                  <button
-                    type="button"
-                    onClick={() => setCurrentStep('SELECT_PRESET')}
-                    disabled={isFetching || isSaving}
-                    className="h-[38px] px-3 rounded-lg text-sm font-semibold text-[var(--studio-text-accent)] hover:bg-[var(--md-sys-color-surface-variant)] disabled:opacity-40 cursor-pointer transition-colors"
-                  >
-                    {s.providerPrevStep}
-                  </button>
-                )}
-                {!isSingleModelMode && currentStep === 'SELECT_MODELS' && (
-                  <button
-                    type="button"
-                    onClick={() => setCurrentStep('CONFIG_CONNECTION')}
-                    disabled={isFetching || isSaving}
-                    className="h-[38px] px-3 rounded-lg text-sm font-semibold text-[var(--studio-text-accent)] hover:bg-[var(--md-sys-color-surface-variant)] disabled:opacity-40 cursor-pointer transition-colors"
-                  >
-                    {s.providerPrevStep}
-                  </button>
-                )}
-                {isDebugMode && currentStep !== 'SELECT_PRESET' && (
-                  <button
-                    type="button"
-                    onClick={handleDebugCatalog}
-                    disabled={isFetching || isDebugFetching || isSaving || !name.trim() || !baseUrl.trim()}
-                    className="flex h-[34px] items-center gap-1.5 px-2.5 rounded-lg text-xs font-medium text-[var(--studio-text-secondary)] bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)] hover:bg-[var(--md-sys-color-surface-variant)] disabled:opacity-40 cursor-pointer transition-colors"
-                  >
-                    {isDebugFetching ? <Loader2 size={13} className="animate-spin" /> : null}
-                    {s.providerViewModelsResponse}
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-
-          {/* 右侧：已选数量 / 跳过或管理已有 / 取消 / 主按钮 */}
-          <div className="flex items-center gap-2.5">
-            {currentStep === 'SELECT_MODELS' && !isSingleModelMode && (
-              <span className="text-xs text-[var(--studio-text-muted)]">
-                {selectedModelIds.length > 0
-                  ? s.providerFilterSelected.replace('$count', String(selectedModelIds.length))
-                  : s.providerNoModelsEmpty}
-              </span>
-            )}
-
-            {currentStep === 'CONFIG_CONNECTION' && (
-              <button
-                type="button"
-                onClick={handleSkipFetch}
-                disabled={isFetching || isSaving || !name.trim() || !baseUrl.trim()}
-                className="h-[38px] px-4 rounded-lg text-sm font-medium text-[var(--studio-text-primary)] bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)] hover:bg-[var(--md-sys-color-surface-variant)] disabled:opacity-40 cursor-pointer transition-colors"
-              >
-                {initialModels.length > 0 ? s.providerStepManageExistingModels : s.providerSkipFetchManualAdd}
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={requestDismiss}
-              disabled={isFetching || isSaving}
-              className="h-[38px] px-4 rounded-lg text-sm font-semibold text-[var(--studio-text-secondary)] bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)] hover:bg-[var(--md-sys-color-surface-variant)] disabled:opacity-40 cursor-pointer transition-colors"
-            >
-              {s.commonCancel}
-            </button>
-
-            {currentStep === 'CONFIG_CONNECTION' && (
-              <button
-                type="button"
-                onClick={handleFetchModels}
-                disabled={isFetching || isSaving || !name.trim() || !baseUrl.trim()}
-                className="flex h-[38px] items-center gap-1.5 px-5 rounded-lg text-sm font-semibold text-[var(--md-sys-color-on-primary)] bg-[var(--md-sys-color-primary)] hover:brightness-95 disabled:opacity-40 cursor-pointer transition-colors"
-              >
-                {isFetching ? <Loader2 size={14} className="animate-spin" /> : null}
-                <span>{isFetching ? s.modelsFetchingModels : s.modelsFetchModels}</span>
-              </button>
-            )}
-
-            {currentStep === 'SELECT_MODELS' && hasIncompleteSelected && (
-              <span className="text-xs text-[var(--studio-text-warning)] font-medium">
-                {s.providerTokenLimitRequiredPrompt}
-              </span>
-            )}
-
-            {currentStep === 'SELECT_MODELS' && (
-              <button
-                type="button"
-                onClick={handleFinalSave}
-                disabled={isSaving || selectedModelIds.length === 0 || hasIncompleteSelected}
-                className="flex h-[38px] items-center gap-1.5 px-5 rounded-lg text-sm font-semibold text-[var(--md-sys-color-on-primary)] bg-[var(--md-sys-color-primary)] hover:brightness-95 disabled:opacity-40 cursor-pointer transition-colors"
-              >
-                {isSaving ? <Loader2 size={14} className="animate-spin" /> : null}
-                <span>{s.commonSave}</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </StudioDialogScaffold>
-      {reasoningModelId !== null &&
-        (() => {
-          const modelConfig = fetchedModelConfigs.find((config) => config.id === reasoningModelId);
-          if (!modelConfig) return null;
-          return (
-            <ReasoningConfigDialog
-              modelName={modelConfig.name}
-              protocol={protocol}
-              outputTokenLimit={modelConfig.outputTokenLimit}
-              initialDraft={modelConfig.reasoningDraft}
-              onDismiss={() => setReasoningModelId(null)}
-              onConfirm={(draft) => {
-                setFetchedModelConfigs((prev) =>
-                  prev.map((config) =>
-                    config.id === reasoningModelId
-                      ? { ...config, isReasoning: draft.enabled, reasoningDraft: draft }
-                      : config,
-                  ),
-                );
-                setReasoningModelId(null);
-                markDirty();
-              }}
-            />
-          );
-        })()}
-      {showDiscardConfirm && (
-        <ConfirmDialog
-          title={s.providerDiscardConfirmTitle}
-          message={s.providerDiscardConfirmMessage}
-          isDestructive
-          onConfirm={() => {
-            setShowDiscardConfirm(false);
-            onDismiss();
+        {currentStep === 'SELECT_MODELS' && (
+          <ProviderModelSelectionStep
+            fetchedModelConfigs={fetchedModelConfigs}
+            selectedModelIds={selectedModelIds}
+            onSelectedModelIdsChange={bindField(setSelectedModelIds)}
+            isSingleModelMode={isSingleModelMode}
+            protocol={protocol}
+            onConfigureReasoning={setReasoningModelId}
+            onUpdateModelConfig={(cfg) => {
+              setFetchedModelConfigs((prev) =>
+                prev.map((item) => (item.id === cfg.id ? cfg : item))
+              );
+              markDirty();
+            }}
+            onUpdateModelTest={(modelId, state) => {
+              setFetchedModelConfigs((prev) =>
+                prev.map((item) => (item.id === modelId ? { ...item, ...state } : item))
+              );
+              markDirty();
+            }}
+            onBatchUpdateModelConfigs={(cfgs) => {
+              const map = new Map(cfgs.map((c) => [c.id, c]));
+              setFetchedModelConfigs((prev) =>
+                prev.map((item) => map.get(item.id) || item)
+              );
+              markDirty();
+            }}
+            onAddNewModel={(newCfg) => {
+              setFetchedModelConfigs((prev) => [...prev, newCfg]);
+              setSelectedModelIds((prev) => [...prev, newCfg.id]);
+              markDirty();
+            }}
+            onRemoveModel={(modelId) => {
+              setFetchedModelConfigs((prev) => prev.filter((item) => item.id !== modelId));
+              setSelectedModelIds((prev) => prev.filter((id) => id !== modelId));
+              markDirty();
+            }}
+            defaultVendor={vendorLabelOf(protocol)}
+            onTestModel={handleTestModel}
+          />
+        )}
+      </ProviderEditorChrome>
+      {reasoningModelConfig && (
+        <ReasoningConfigDialog
+          modelName={reasoningModelConfig.name}
+          protocol={protocol}
+          outputTokenLimit={reasoningModelConfig.outputTokenLimit}
+          initialDraft={reasoningModelConfig.reasoningDraft}
+          onDismiss={() => setReasoningModelId(null)}
+          onConfirm={(draft) => {
+            setFetchedModelConfigs((prev) =>
+              prev.map((config) =>
+                config.id === reasoningModelId
+                  ? { ...config, isReasoning: draft.enabled, reasoningDraft: draft }
+                  : config,
+              ),
+            );
+            setReasoningModelId(null);
+            markDirty();
           }}
-          onDismiss={() => setShowDiscardConfirm(false)}
-          zIndex={9999}
         />
       )}
     </>
