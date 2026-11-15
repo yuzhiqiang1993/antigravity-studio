@@ -29,11 +29,16 @@ import {
   AccountWakeTarget,
   AccountWakeTierBadge,
   EMPTY_WAKE_PROGRESS,
-  familyFiveHourCountdown,
+  FooterButton,
 } from './AccountWakeComponents';
-import { mapBackendWakeProgress } from './accountWakeDefaults';
-import { isClaudeEligibleAccount, maskEmail } from '../types';
-import { argonQuotaDisplay } from '../argonQuota';
+import {
+  collectInactiveWakeAccountIds,
+  mapBackendWakeItemState,
+  mapBackendWakeProgress,
+  singleWakeSessions,
+  updateSingleWakeProgress,
+} from './accountWakeDefaults';
+import { maskEmail } from '../types';
 
 /**
  * 一键唤醒向导
@@ -49,38 +54,6 @@ export interface AccountWakeDialogProps {
   isDark?: boolean;
   initialSelectedAccountId?: string | null;
   onDismiss: () => void;
-}
-
-interface SingleWakeSession {
-  progress: AccountWakeProgress;
-  wakeGemini: boolean;
-  wakeArgon: boolean;
-  wakeClaude: boolean;
-  wakePrompt: string;
-  startedAtMs: number;
-  elapsedMs: number;
-  listeners: Set<(next: AccountWakeProgress, elapsedMs: number) => void>;
-}
-
-const singleWakeSessions = new Map<string, SingleWakeSession>();
-
-function updateSingleWakeProgress(
-  accountId: string,
-  progress: AccountWakeProgress,
-  elapsedMs?: number
-) {
-  const session = singleWakeSessions.get(accountId);
-  if (!session) return;
-  session.progress = progress;
-  if (elapsedMs != null) {
-    session.elapsedMs = elapsedMs;
-  } else if (session.startedAtMs > 0) {
-    session.elapsedMs = Math.max(0, Date.now() - session.startedAtMs);
-  }
-  session.listeners.forEach((listener) => listener(progress, session.elapsedMs));
-  if (!progress.isRunning && session.listeners.size === 0) {
-    singleWakeSessions.delete(accountId);
-  }
 }
 
 export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
@@ -205,33 +178,17 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
       const currentSession = singleWakeSessions.get(initialSelectedAccountId);
       const item = next?.states?.[initialSelectedAccountId];
       if (!currentSession || !currentSession.progress.isRunning || !item) return;
+      const prevItem = currentSession.progress.states[initialSelectedAccountId];
       updateSingleWakeProgress(initialSelectedAccountId, {
         ...currentSession.progress,
         states: {
           ...currentSession.progress.states,
-          [initialSelectedAccountId]: {
-            ...currentSession.progress.states[initialSelectedAccountId],
+          [initialSelectedAccountId]: mapBackendWakeItemState(item, {
+            isSelected: prevItem?.isSelected ?? true,
             status: 'RUNNING',
             prompt: item.prompt ?? currentSession.wakePrompt,
-            geminiModel: item.gemini_model,
-            geminiMessage: item.gemini_message,
-            geminiResponse: item.gemini_response,
-            geminiSuccess: item.gemini_success,
-            geminiAssignedStatus: item.gemini_assigned_status,
-            geminiSkipped: item.gemini_skipped,
-            argonModel: item.argon_model,
-            argonMessage: item.argon_message,
-            argonResponse: item.argon_response,
-            argonSuccess: item.argon_success,
-            argonAssignedStatus: item.argon_assigned_status,
-            argonSkipped: item.argon_skipped,
-            claudeModel: item.claude_model,
-            claudeMessage: item.claude_message,
-            claudeResponse: item.claude_response,
-            claudeSuccess: item.claude_success,
-            claudeAssignedStatus: item.claude_assigned_status,
-            claudeSkipped: item.claude_skipped,
-          },
+            errorMessage: prevItem?.errorMessage ?? item.error_message ?? null,
+          }),
         },
       });
     });
@@ -432,26 +389,10 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
   const handleDeselectAll = () => setSelection(filteredAccounts.map((a) => a.id), false);
 
   const handleSelectOnlyInactive = () => {
-    const now = Math.floor(Date.now() / 1000);
-    const inactiveIds: string[] = [];
-    filteredAccounts.forEach((acc) => {
-      const snapshot = quotas[acc.id];
-      if (!snapshot) {
-        inactiveIds.push(acc.id);
-        return;
-      }
-      const geminiActive = familyFiveHourCountdown(snapshot, 'gemini', now) != null;
-      const claudeActive = familyFiveHourCountdown(snapshot, 'claude', now) != null;
-      const argonDisp = argonQuotaDisplay(snapshot);
-      const argonActive = argonDisp?.weekly?.resetTimeEpochSeconds
-        ? (argonDisp.weekly.resetTimeEpochSeconds ?? 0) > now
-        : geminiActive;
-
-      const inactive =
-        (wakeGemini && !geminiActive) ||
-        (wakeArgon && argonDisp?.state === 'independent' && !argonActive) ||
-        (wakeClaude && isClaudeEligibleAccount(acc, snapshot) && !claudeActive);
-      if (inactive) inactiveIds.push(acc.id);
+    const inactiveIds = collectInactiveWakeAccountIds(filteredAccounts, quotas, {
+      wakeGemini,
+      wakeArgon,
+      wakeClaude,
     });
 
     const scope = new Set(filteredAccounts.map((a) => a.id));
@@ -531,30 +472,9 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
             successCount: isSuccess ? 1 : 0,
             failedCount: isSuccess ? 0 : 1,
             states: {
-              [accountId]: {
+              [accountId]: mapBackendWakeItemState(res, {
                 isSelected: true,
-                status: res.status,
-                prompt: res.prompt,
-                geminiModel: res.gemini_model,
-                geminiMessage: res.gemini_message,
-                geminiResponse: res.gemini_response,
-                geminiSuccess: res.gemini_success,
-                geminiAssignedStatus: res.gemini_assigned_status,
-                geminiSkipped: res.gemini_skipped,
-                argonModel: res.argon_model,
-                argonMessage: res.argon_message,
-                argonResponse: res.argon_response,
-                argonSuccess: res.argon_success,
-                argonAssignedStatus: res.argon_assigned_status,
-                argonSkipped: res.argon_skipped,
-                claudeModel: res.claude_model,
-                claudeMessage: res.claude_message,
-                claudeResponse: res.claude_response,
-                claudeSuccess: res.claude_success,
-                claudeAssignedStatus: res.claude_assigned_status,
-                claudeSkipped: res.claude_skipped,
-                errorMessage: res.error_message,
-              },
+              }),
             },
           });
 
@@ -992,79 +912,5 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
         </div>
       </div>
     </StudioDialogScaffold>
-  );
-};
-
-/** 底部按钮（对齐 App M3 现代设计语言） */
-const FooterButton: React.FC<{
-  label: string;
-  icon?: React.ReactNode;
-  variant: 'primary' | 'tonal' | 'outlined';
-  disabled?: boolean;
-  isDestructive?: boolean;
-  onClick: () => void;
-}> = ({ label, icon, variant, disabled = false, isDestructive = false, onClick }) => {
-  const styles = (() => {
-    if (disabled) {
-      return {
-        backgroundColor:
-          variant === 'outlined'
-            ? 'transparent'
-            : 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 8%, transparent)',
-        color: 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 35%, transparent)',
-        borderColor:
-          variant === 'outlined'
-            ? 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)'
-            : 'transparent',
-      };
-    }
-    if (isDestructive) {
-      return {
-        backgroundColor: 'var(--studio-status-destructive, #B91C1C)',
-        color: 'var(--studio-status-on-destructive, #FFFFFF)',
-        borderColor: 'var(--studio-status-destructive-border, rgba(185,28,28,0.40))',
-      };
-    }
-    switch (variant) {
-      case 'primary':
-        return {
-          backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-          color: 'var(--md-sys-color-on-primary, #FFFFFF)',
-          borderColor: 'transparent',
-          boxShadow: '0 1px 3px rgba(2, 132, 199, 0.25)',
-        };
-      case 'tonal':
-        return {
-          backgroundColor:
-            'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 85%, transparent)',
-          color: 'var(--studio-text-primary, #0F172A)',
-          borderColor:
-            'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)',
-        };
-      default:
-        return {
-          backgroundColor: 'transparent',
-          color: 'var(--studio-text-secondary, #334155)',
-          borderColor:
-            'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-        };
-    }
-  })();
-
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      className={`flex h-[36px] items-center gap-1.5 rounded-xl border px-3.5 text-[12.5px] font-semibold transition-all select-none ${
-        disabled
-          ? 'cursor-not-allowed opacity-60'
-          : 'cursor-pointer hover:brightness-105 active:scale-[0.98]'
-      }`}
-      style={styles}
-    >
-      {icon}
-      <span>{label}</span>
-    </button>
   );
 };

@@ -14,27 +14,29 @@ import { accountPoolStrategyLabel } from '../../utils/accountPoolStrategy';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { StudioDialogScaffold } from '../../components/StudioDialogScaffold';
 import { StudioButton } from '../../components/StudioButton';
-import { StatusBadge, type StatusBadgeVariant } from '../../components/StatusBadge';
+import { StatusBadge } from '../../components/StatusBadge';
 import { useModelStore } from '../../stores/useModelStore';
 import { useSessionStore } from '../../stores/useSessionStore';
-import { identityDisplayName, parseModelIdentity } from '../Overview/types';
 import { displayActivityEmail, maskActivityTextEmails } from './displayPrivacy';
-import { activityContextTokens, activityCost, activityGenerationTps, activityThroughputTps, activityTotalTokens, activityTokenLabel, activityCompressionMetrics, parseActivityPurposeDetail } from './activityRow';
-import { formatCompactTokens, resolveModelContextProfile } from '../../utils/modelContextWindow';
+import { activityGenerationTps, activityThroughputTps, activityTokenLabel } from './activityRow';
+import { formatCompactTokens } from '../../utils/modelContextWindow';
 import { ContextUsageCardBody } from '../../components/ContextUsageIndicator';
-import { parseContextBreakdownFromMetadata, resolveContextUsage } from '../../utils/contextBreakdown';
 import { useTranslation } from '../../i18n';
-import {
-  extractToolCalls,
-  parseCompressionState,
-  resolveEndpointPhaseLabel,
-} from './endpointClassifier';
-import { resolveToolActionLabel } from '../../utils/actionLabels.ts';
+import { extractToolCalls, resolveEndpointPhaseLabel } from './endpointClassifier';
 import { extractActionTarget } from './ActivityStreamRow';
 import {
   ERROR_SOURCE_LABELS,
   ERROR_SOURCE_KEYS,
+  buildActivityExportDoc,
+  buildActivityTimingSegments,
   buildCurlCommand,
+  exportActivityDetailJson,
+  parseActivityExtraMetadata,
+  resolveActivityPurposeMeta,
+  resolveActivityRouteMeta,
+  resolveActivityStatusMeta,
+  resolveActivityTokenMetrics,
+  resolveSpeedReasonText,
   tryPrettyJson,
   SURFACE_CARD,
   SURFACE_SUNKEN,
@@ -49,6 +51,7 @@ import {
   DetailRow,
   MetricTile,
   PayloadBodyBlock,
+  PayloadHeaderBlock,
   ToolProgressBlock,
 } from './ActivityDetailSections';
 
@@ -113,95 +116,33 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
 
   if (!log) return null;
 
-  const statusCode = log.status_code ?? 0;
-  const hasError = Boolean(log.error_message || log.error_source) || statusCode >= 400;
-  const isCancelled = log.error_source === 'REQUEST_CANCELLED';
-  const isPending = statusCode === 0 && !hasError;
-  const isBodyError = statusCode < 400 && hasError;
-  const statusVariant: StatusBadgeVariant = isPending
-    ? 'active'
-    : isCancelled
-      ? 'neutral'
-      : isBodyError || statusCode >= 500
-        ? 'error'
-        : statusCode < 300
-          ? 'success'
-          : 'warning';
-  const statusText = isPending
-    ? label('activityPending', '请求中')
-    : isCancelled
-      ? label('activityRequestCancelled', '请求已取消')
-      : isBodyError
-        ? `${s.activityStatusFailed}${statusCode > 0 ? ` (${statusCode})` : ''}`
-        : String(statusCode);
-
-  // ===== 错误区块数据（1:1 对齐 CMP ActivityDetailDialog 错误卡）=====
-  const errorMessage =
-    log.error_message ||
-    (statusCode >= 400 ? `${label('activityDetailStatusPrefix', '上游返回状态码')} ${statusCode}` : '');
+  const {
+    hasError,
+    isCancelled,
+    isPending,
+    statusVariant,
+    statusText,
+    errorMessage,
+    errorTone,
+    errorSurface,
+  } = resolveActivityStatusMeta(log, label, s.activityStatusFailed);
   const displayEmail = (email?: string | null) =>
     displayActivityEmail(email, isPrivacyMode, label('activityDetailOfficialAccount', '官方直连'));
 
   // ===== 成本 / Token =====
-  const cost = activityCost(log, en);
-  const displayTotalTokens = activityTotalTokens(log);
-  const displayContextTokens = activityContextTokens(log);
-  const identity = parseModelIdentity(log.model_identity_json);
-  const contextProfile = resolveModelContextProfile(
-    [
-      identity?.variant_id,
-      identity?.provider_model_id,
-      identity?.runtime_model_id,
-      identity?.catalog_model_id,
-      identity?.upstream_model_id,
-      identity?.response_model_id,
-      identity?.requested_model_id,
-      identity?.display_name,
-      log.model_id,
-    ],
-    appConfig,
-    officialCatalog,
-  );
-  const savedBreakdown = parseContextBreakdownFromMetadata(log.extra_metadata_json);
-  const resolvedContextUsage =
-    displayContextTokens != null && displayContextTokens > 0
-      ? resolveContextUsage(displayContextTokens, contextProfile, savedBreakdown)
-      : null;
-  const modelContextWindow =
-    resolvedContextUsage?.contextLimit && resolvedContextUsage.contextLimit > 0
-      ? resolvedContextUsage.contextLimit
-      : contextProfile.workingLimit;
-  const contextUsagePercent =
-    displayContextTokens != null && modelContextWindow != null && modelContextWindow > 0
-      ? (displayContextTokens / modelContextWindow) * 100
-      : null;
-  const hasTokenInfo =
-    displayTotalTokens != null ||
-    log.input_tokens != null ||
-    log.output_tokens != null ||
-    log.cache_read_tokens != null ||
-    log.cache_write_tokens != null ||
-    log.reasoning_tokens != null ||
-    log.unattributed_tokens != null;
-  let savingsUsd: number | null = null;
-  if (log.extra_metadata_json) {
-    try {
-      const extra = JSON.parse(log.extra_metadata_json);
-      if (typeof extra?.savings_usd === 'number') savingsUsd = extra.savings_usd;
-    } catch {
-      /* 元数据非 JSON 时忽略 */
-    }
-  }
-
-  // 缓存命中率：分母含缓存写入（1:1 对齐 CMP calculateCacheHitRate）
-  const inputTokens = log.input_tokens;
-  const cacheRead = log.cache_read_tokens;
-  const cacheWrite = log.cache_write_tokens;
-  const cacheDenom =
-    inputTokens != null && inputTokens >= 0 && cacheRead != null && cacheRead >= 0 && (cacheWrite ?? 0) >= 0
-      ? inputTokens + cacheRead + (cacheWrite ?? 0)
-      : 0;
-  const cacheHitRate = cacheDenom > 0 ? ((cacheRead ?? 0) / cacheDenom) * 100 : null;
+  const extraMetadata = parseActivityExtraMetadata(log.extra_metadata_json);
+  const {
+    cost,
+    displayTotalTokens,
+    displayContextTokens,
+    identity,
+    resolvedContextUsage,
+    modelContextWindow,
+    contextUsagePercent,
+    hasTokenInfo,
+    savingsUsd,
+    cacheHitRate,
+  } = resolveActivityTokenMetrics(log, appConfig, officialCatalog, en, extraMetadata);
 
   // ===== 时延分解：不单独断言 Prefill，CMP 明确无法区分排队/预填充/思考 =====
   const durationMs = log.duration_ms ?? 0;
@@ -210,289 +151,35 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   const generationMs = log.generation_duration_ms != null ? Number(log.generation_duration_ms) : null;
   const generationTps = activityGenerationTps(log);
   const throughputTps = activityThroughputTps(log);
-
-  const speedReasonKeys: Record<string, string> = {
-    single_chunk: 'activitySpeedReasonSingleChunk',
-    buffered_burst: 'activitySpeedReasonBufferedBurst',
-    non_streaming: 'activitySpeedReasonNonStreaming',
-    zero_time_span: 'activitySpeedReasonZeroTimeSpan',
-    zero_duration: 'activitySpeedReasonZeroDuration',
-    missing_observation: 'activitySpeedReasonMissingObservation',
-    insufficient_tokens: 'activitySpeedReasonInsufficientTokens',
-    unsupported_content: 'activitySpeedReasonUnsupportedContent',
-  };
-  const speedReasonText = log.speed_unmeasurable_reason
-    ? label(
-        speedReasonKeys[log.speed_unmeasurable_reason] ?? 'activitySpeedReasonUnknown',
-        log.speed_unmeasurable_reason,
-      )
-    : '';
-
-  const segments: { label: string; ms: number; color: string }[] = [];
-  if (durationMs > 0) {
-    if (
-      firstTokenMs != null &&
-      firstTokenMs > 0 &&
-      generationMs != null &&
-      generationMs > 0 &&
-      firstTokenMs + generationMs <= durationMs
-    ) {
-      const rest = durationMs - firstTokenMs - generationMs;
-      segments.push({
-        label: label('activityTimingWait', '首批内容前'),
-        ms: firstTokenMs,
-        color: 'var(--md-sys-color-tertiary, #0284C7)',
-      });
-      segments.push({
-        label: label('activityTimingDelivery', '内容交付'),
-        ms: generationMs,
-        color: 'var(--md-sys-color-primary, #4F46E5)',
-      });
-      if (rest > 0) {
-        segments.push({
-          label: label('activityTimingFinish', '收尾'),
-          ms: rest,
-          color: 'var(--md-sys-color-secondary, #64748B)',
-        });
-      }
-    } else if (firstTokenMs != null && firstTokenMs > 0 && firstTokenMs < durationMs) {
-      segments.push({
-        label: label('activityTimingWait', '首批内容前'),
-        ms: firstTokenMs,
-        color: 'var(--md-sys-color-tertiary, #0284C7)',
-      });
-      segments.push({
-        label: label('activityTimingDelivery', '内容交付'),
-        ms: durationMs - firstTokenMs,
-        color: 'var(--md-sys-color-primary, #4F46E5)',
-      });
-    } else {
-      segments.push({
-        label: en ? 'End to end' : '端到端',
-        ms: durationMs,
-        color: 'var(--md-sys-color-tertiary, #0284C7)',
-      });
-    }
-  }
+  const speedReasonText = resolveSpeedReasonText(log.speed_unmeasurable_reason, label);
+  const segments = buildActivityTimingSegments(durationMs, firstTokenMs, generationMs, en, label);
 
   // ===== 路由与上下文归因（1:1 对齐 CMP ActivityDetailDialog 路由区块）=====
-  const targetModel = identityDisplayName(identity).trim() || (log.model_id || '').trim();
-  const requestedModel =
-    typeof identity?.requested_model_id === 'string' ? identity.requested_model_id.trim() : '';
-  const responseModel =
-    typeof identity?.response_model_id === 'string' ? identity.response_model_id.trim() : '';
-
-  const purpose = parseActivityPurposeDetail(log);
-  const sessionLookupId = (log.session_id || purpose?.parentSessionId || '').trim();
-  const sessionTitle =
-    log.session_title?.trim() ||
-    (sessionLookupId ? storeSessions.find((item) => item.id === sessionLookupId)?.title?.trim() : '') ||
-    '';
-  const compressionMetrics = activityCompressionMetrics(log, en);
   const phaseLabel = resolveEndpointPhaseLabel(log, en);
-  const compression = parseCompressionState(log.compression_state);
-  const compressionKeys: Record<string, string> = {
-    agent_monitoring: purpose?.isSecondReview
-      ? 'activityContextAgentReviewDesc'
-      : 'activityContextAgentMonitoringDesc',
-    compression_task: 'activityContextCompressionTaskDesc',
-    compressed: 'activityContextCompressedDesc',
-    title_generation: 'activityContextTitleGenDesc',
-    chapter_title: 'activityContextChapterTitleDesc',
-    terminal_classifier: 'activityContextTerminalClassifierDesc',
-    web_search: 'activityContextWebSearchDesc',
-    none: 'activityContextNormal',
-  };
-  const fallbackCompressionText =
-    compression === 'agent_monitoring'
-      ? (purpose?.isSecondReview ? '工具安全复审 (二级校验)' : '工具安全审查 (后台护栏)')
-      : compression === 'chapter_title'
-        ? '对话章节标题生成'
-        : '完整上下文';
-  const compressionText =
-    label(compressionKeys[compression] ?? 'activityContextNormal', fallbackCompressionText) +
-    ((compression === 'compressed' || compression === 'compression_task') && log.checkpoint_index != null
-      ? ` [#${log.checkpoint_index}]`
-      : '');
-
-  const purposeTriggerReason = (() => {
-    if (compression === 'agent_monitoring') {
-      const base = purpose?.pendingTool
-        ? (en
-            ? `Triggered before calling ${purpose.pendingTool}`
-            : `主代理准备调用 ${purpose.pendingTool} 前自动触发护栏评估`)
-        : (en ? 'Background tool safety evaluation' : '后台安全护栏自动触发');
-      return purpose?.stepNumber != null
-        ? `${base} · ${en ? `Step #${purpose.stepNumber}` : `步 #${purpose.stepNumber}`}`
-        : base;
-    }
-    if (compression === 'title_generation') {
-      return en ? 'Automatic naming after first conversation turn' : '新会话首轮完成后自动生成标题';
-    }
-    if (compression === 'chapter_title') {
-      return en ? 'Automatic chapter naming for trajectory segment' : '对话阶段片段自动提取章节标题';
-    }
-    if (compression === 'compression_task') {
-      return en ? 'Checkpointer context summarization task' : '对话达到阈值时触发 Checkpointer 上下文压缩';
-    }
-    if (compression === 'web_search') {
-      return en ? 'Background search engine query for assistant' : '辅助主代理执行的后台搜索引擎检索';
-    }
-    if (compression === 'terminal_classifier') {
-      return en ? 'Detect whether terminal command awaits stdin' : '检测终端命令是否在等待交互输入';
-    }
-    return '';
-  })();
-
-  const inspectTargetText = purpose?.pendingTool
-    ? purpose.pendingTarget
-      ? `${purpose.pendingTool} (${purpose.pendingTarget})`
-      : purpose.pendingTool
-    : purpose?.pendingTarget || purpose?.stepTitle || '';
-
-  const verdictText = (() => {
-    if (compression === 'agent_monitoring' && purpose?.severity != null) {
-      const outcome = purpose.severity <= 3 ? (en ? 'Passed' : '通过') : (en ? 'Needs review' : '需确认');
-      const parts = [
-        outcome,
-        `${en ? 'Risk' : '风险'} ${purpose.severity}/10`,
-        purpose.confidence != null ? `${en ? 'Confidence' : '置信度'} ${purpose.confidence}/10` : '',
-      ].filter(Boolean);
-      return parts.join(' · ');
-    }
-    if (compression === 'terminal_classifier' && purpose?.verdict) {
-      return purpose.verdict;
-    }
-    return '';
-  })();
-
-  const showPurposeSection =
-    compression === 'agent_monitoring' ||
-    compression === 'chapter_title' ||
-    compression === 'title_generation' ||
-    compression === 'web_search' ||
-    compression === 'terminal_classifier' ||
-    compression === 'compression_task' ||
-    Boolean(compressionMetrics) ||
-    Boolean(purpose?.subagentTask) ||
-    Boolean(purpose?.pendingTarget);
-
-  const toolName = (log.tool_call_name || '').trim();
-  const actionText = toolName ? `${resolveToolActionLabel(toolName, en)} (${toolName})` : '';
-
-  const rawStrategy = (log.routing_strategy || '').trim().toUpperCase();
-  const strategy =
-    rawStrategy === 'SWRR' ? 'ROUND_ROBIN' : rawStrategy || (log.is_relayed ? 'FAILOVER_RELAY' : '');
-  const isDifferentAccount =
-    !!log.routed_account_email &&
-    !!log.host_account_email &&
-    log.routed_account_email !== log.host_account_email;
-  const routeStatusKey =
-    strategy === 'RESET_FIRST'
-      ? isDifferentAccount
-        ? 'activityDetailStatusExpiring'
-        : 'activityDetailStatusDirect'
-      : strategy === 'FAILOVER_RELAY'
-        ? isDifferentAccount
-          ? 'activityDetailStatusRelayed'
-          : 'activityDetailStatusDirect'
-        : strategy === 'ROUND_ROBIN'
-          ? 'activityDetailStatusRoundRobin'
-          : strategy === 'STICKY_SESSION'
-            ? 'activityDetailStatusSticky'
-            : strategy === 'MODEL_DISPATCH'
-              ? 'activityDetailStatusModelDispatch'
-              : 'activityDetailStatusDirect';
-  // BYOK 没有账号池调度时，不把“主号稳定响应”这种账号池语义套到服务商转发上。
-  const showRouteStatus = Boolean(strategy) || log.is_official_passthrough;
-  const accountEmail = log.routed_account_email || log.host_account_email;
-
-  const decisionReasonText = (() => {
-    if (!log.extra_metadata_json) return '';
-    try {
-      const reason = JSON.parse(log.extra_metadata_json)?.decision_reason;
-      return typeof reason === 'string' ? reason.trim() : '';
-    } catch {
-      return '';
-    }
-  })();
-
-  const renderHeaderBlock = (title: string, raw?: string | null) => {
-    if (!raw || raw.trim() === '') return null;
-    const entries: [string, string][] = (() => {
-      try {
-        return Object.entries(JSON.parse(raw) as Record<string, unknown>).map(([k, v]) => [
-          k,
-          typeof v === 'string' ? v : JSON.stringify(v),
-        ]);
-      } catch {
-        return [];
-      }
-    })();
-
-    return (
-      <div>
-        <div className="mb-1 flex items-center justify-between gap-2">
-          <div className="text-[11px] font-medium" style={{ color: TEXT_SECONDARY }}>
-            {title}
-          </div>
-          <button
-            onClick={() => handleCopy(tryPrettyJson(raw), `hdr-${title}`)}
-            className="flex cursor-pointer items-center gap-1 text-[10px]"
-            style={{ color: TEXT_TERTIARY }}
-            title="复制该段内容"
-          >
-            {copiedField === `hdr-${title}` ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-            <span>{copiedField === `hdr-${title}` ? '已复制' : '复制'}</span>
-          </button>
-        </div>
-        {entries.length > 0 ? (
-          <div
-            className="max-h-44 select-text divide-y overflow-y-auto rounded-xl border"
-            style={{ backgroundColor: SURFACE_SUNKEN, borderColor: OUTLINE }}
-          >
-            {entries.map(([k, v]) => (
-              <div key={k} className="flex gap-2 px-3 py-1.5 font-mono text-[11px]">
-                <span className="shrink-0" style={{ color: 'var(--md-sys-color-primary)' }}>
-                  {k}:
-                </span>
-                <span className="break-all" style={{ color: TEXT_SECONDARY }}>
-                  {v}
-                </span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <pre
-            className="max-h-44 select-text overflow-y-auto whitespace-pre-wrap break-all rounded-xl border p-3 font-mono text-[11px]"
-            style={{ backgroundColor: SURFACE_SUNKEN, borderColor: OUTLINE, color: TEXT_SECONDARY }}
-          >
-            {raw}
-          </pre>
-        )}
-      </div>
-    );
-  };
-
-  const buildExportDoc = () =>
-    JSON.stringify({ log, payload, exported_at: new Date().toISOString() }, null, 2);
-
-  const handleExportJson = () => {
-    const blob = new Blob([buildExportDoc()], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `activity-${log.id}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const errorTone = isCancelled
-    ? 'var(--studio-text-secondary, #334155)'
-    : 'var(--studio-text-error, #7F1D1D)';
-  const errorSurface = isCancelled
-    ? 'var(--studio-badge-neutral-bg)'
-    : 'var(--studio-badge-error-bg)';
+  const {
+    purpose,
+    compressionMetrics,
+    sessionTitle,
+    compression,
+    compressionText,
+    purposeTriggerReason,
+    inspectTargetText,
+    verdictText,
+    showPurposeSection,
+    toolName,
+    actionText,
+  } = resolveActivityPurposeMeta(log, storeSessions, en, label);
+  const {
+    targetModel,
+    requestedModel,
+    responseModel,
+    strategy,
+    isDifferentAccount,
+    routeStatusKey,
+    showRouteStatus,
+    accountEmail,
+    decisionReasonText,
+  } = resolveActivityRouteMeta(log, identity, extraMetadata);
 
   return (
     <StudioDialogScaffold
@@ -535,13 +222,18 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
                   size="sm"
                   variant="outlined"
                   icon={copiedField === 'json-doc' ? <Check size={14} /> : <Copy size={14} />}
-                  onClick={() => handleCopy(buildExportDoc(), 'json-doc')}
+                  onClick={() => handleCopy(buildActivityExportDoc(log, payload), 'json-doc')}
                 >
                   {copiedField === 'json-doc'
                     ? label('commonCopied', '已复制')
                     : label('activityDetailCopyJson', '复制完整 JSON')}
                 </StudioButton>
-                <StudioButton size="sm" variant="outlined" icon={<Braces size={14} />} onClick={handleExportJson}>
+                <StudioButton
+                  size="sm"
+                  variant="outlined"
+                  icon={<Braces size={14} />}
+                  onClick={() => exportActivityDetailJson(log, payload)}
+                >
                   JSON
                 </StudioButton>
               </>
@@ -1097,10 +789,22 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
             </div>
           ) : (
             <>
-              {payload?.request_headers_json &&
-                renderHeaderBlock(label('activityDetailRequestHeaders', '请求 Headers'), payload.request_headers_json)}
-              {payload?.response_headers_json &&
-                renderHeaderBlock(label('activityDetailResponseHeaders', '响应 Headers'), payload.response_headers_json)}
+              {payload?.request_headers_json && (
+                <PayloadHeaderBlock
+                  title={label('activityDetailRequestHeaders', '请求 Headers')}
+                  raw={payload.request_headers_json}
+                  onCopy={handleCopy}
+                  copiedField={copiedField}
+                />
+              )}
+              {payload?.response_headers_json && (
+                <PayloadHeaderBlock
+                  title={label('activityDetailResponseHeaders', '响应 Headers')}
+                  raw={payload.response_headers_json}
+                  onCopy={handleCopy}
+                  copiedField={copiedField}
+                />
+              )}
               {payload?.request_body && (
                 <PayloadBodyBlock
                   label={label('activityDetailRequestBody', '请求内容 (Request Body)')}
@@ -1138,5 +842,3 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
     </StudioDialogScaffold>
   );
 };
-
-/** 空值用 `—`，其余用千分位（与 CMP `formatTokens` 的缺失语义一致）。 */

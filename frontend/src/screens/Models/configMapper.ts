@@ -603,3 +603,166 @@ export function createManualCatalogModel(
     isUnavailable: false,
   };
 }
+
+export interface ParsedServiceAccountJson {
+  clientEmail: string;
+  projectId: string;
+}
+
+/** 仅在客户端解析拖入的服务账号 JSON 摘要，不在表单中明文回显私钥。 */
+export function parseServiceAccountJson(raw: string): ParsedServiceAccountJson | null {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('{')) return null;
+  try {
+    const parsed = JSON.parse(trimmed) as {
+      type?: unknown;
+      client_email?: unknown;
+      private_key?: unknown;
+      project_id?: unknown;
+    };
+    if (
+      parsed.type !== 'service_account' ||
+      typeof parsed.client_email !== 'string' ||
+      !parsed.client_email.trim() ||
+      typeof parsed.private_key !== 'string' ||
+      !parsed.private_key.trim()
+    ) {
+      return null;
+    }
+    return {
+      clientEmail: parsed.client_email.trim(),
+      projectId: typeof parsed.project_id === 'string' ? parsed.project_id.trim() : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 按协议给出供应商展示名（用于模型卡片副标题）。 */
+export function vendorLabelOf(protocol: ProviderProtocol): string {
+  switch (protocol) {
+    case 'anthropic_messages':
+      return 'Anthropic';
+    case 'gemini_generate_content':
+      return 'Google';
+    case 'openai_responses':
+    case 'openai_chat_completions':
+    default:
+      return 'OpenAI';
+  }
+}
+
+/** 合并上游探测到的模型与编辑器现有模型草稿，保留手工配额与本地模型。 */
+export function mergeDiscoveredCatalogModels(
+  discovered: DiscoveredModelInfo[],
+  existingConfigs: CatalogModelConfig[],
+  protocol: ProviderProtocol,
+): { models: CatalogModelConfig[]; preservedCount: number } {
+  const vendor = vendorLabelOf(protocol);
+  const existingById = new Map(existingConfigs.map((config) => [config.id, config]));
+  const discoveredModels = discovered.map((item) => {
+    const discoveredReasoning = buildDiscoveredReasoningDraft(item, false);
+    const prior = existingById.get(item.id);
+    const discoveredInput = item.input_token_limit ?? item.inputTokenLimit ?? item.context_window ?? null;
+    const discoveredOutput = item.output_token_limit ?? item.outputTokenLimit ?? item.max_tokens ?? null;
+    if (prior) {
+      existingById.delete(item.id);
+      const input = mergeDiscoveredTokenLimit(
+        prior.inputTokenLimit,
+        prior.inputTokenLimitSource,
+        discoveredInput,
+      );
+      const output = mergeDiscoveredTokenLimit(
+        prior.outputTokenLimit,
+        prior.outputTokenLimitSource,
+        discoveredOutput,
+      );
+      const updatedPrior = {
+        ...prior,
+        inputTokenLimit: input.value,
+        inputTokenLimitSource: input.source,
+        outputTokenLimit: output.value,
+        outputTokenLimitSource: output.source,
+      };
+      // 若存量绑定未显式配置过推理（或仅开启推理但缺失具体档位），则用上游探测到的推理配置补齐
+      if (
+        (!prior.reasoningDraft.enabled &&
+          prior.reasoningDraft.configuredSupported === null &&
+          discoveredReasoning.reasoningDraft.enabled) ||
+        (prior.reasoningDraft.enabled &&
+          prior.reasoningDraft.levels.length === 0 &&
+          discoveredReasoning.reasoningDraft.levels.length > 0)
+      ) {
+        return {
+          ...updatedPrior,
+          isReasoning: true,
+          reasoningMappings: {
+            ...discoveredReasoning.reasoningMappings,
+            ...prior.reasoningMappings,
+          },
+          reasoningDraft: {
+            ...prior.reasoningDraft,
+            enabled: true,
+            levels:
+              prior.reasoningDraft.levels.length > 0
+                ? prior.reasoningDraft.levels
+                : discoveredReasoning.reasoningDraft.levels,
+            thinkingBudget:
+              prior.reasoningDraft.thinkingBudget ?? discoveredReasoning.reasoningDraft.thinkingBudget,
+            minThinkingBudget:
+              prior.reasoningDraft.minThinkingBudget ?? discoveredReasoning.reasoningDraft.minThinkingBudget,
+            mappings: {
+              ...discoveredReasoning.reasoningMappings,
+              ...prior.reasoningDraft.mappings,
+            },
+          },
+        };
+      }
+      return updatedPrior;
+    }
+    const displayName = (item.display_name ?? item.displayName)?.trim() || item.id;
+    const base = createManualCatalogModel(item.id, displayName, item.vendor || vendor);
+    const input = mergeDiscoveredTokenLimit(null, null, discoveredInput);
+    const output = mergeDiscoveredTokenLimit(null, null, discoveredOutput);
+    const isVision = item.supports_vision ?? item.supportsVision ?? base.isVision;
+    const rawInputModalities =
+      item.input_modalities && item.input_modalities.length > 0
+        ? item.input_modalities
+        : item.inputModalities && item.inputModalities.length > 0
+          ? item.inputModalities
+          : base.inputModalities;
+    const inputModalities = Array.from(
+      new Set([
+        ...rawInputModalities.filter((modality) => (modality === 'image' ? isVision : true)),
+        ...(isVision ? ['image'] : []),
+        'text',
+      ]),
+    );
+    const rawOutputModalities =
+      item.output_modalities && item.output_modalities.length > 0
+        ? item.output_modalities
+        : item.outputModalities && item.outputModalities.length > 0
+          ? item.outputModalities
+          : base.outputModalities;
+    return {
+      ...base,
+      inputTokenLimit: input.value,
+      inputTokenLimitSource: input.source,
+      outputTokenLimit: output.value,
+      outputTokenLimitSource: output.source,
+      isVision,
+      isTools: item.supports_tools ?? item.supportsTools ?? base.isTools,
+      isReasoning: discoveredReasoning.reasoningDraft.enabled,
+      reasoningMappings: discoveredReasoning.reasoningMappings,
+      reasoningDraft: discoveredReasoning.reasoningDraft,
+      inputModalities,
+      outputModalities: rawOutputModalities,
+    } as CatalogModelConfig;
+  });
+
+  const preservedModels = Array.from(existingById.values());
+  return {
+    models: [...discoveredModels, ...preservedModels],
+    preservedCount: preservedModels.length,
+  };
+}
