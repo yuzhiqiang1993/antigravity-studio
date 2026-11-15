@@ -95,24 +95,24 @@ type ExchangeRateCache struct {
 type UsageRepository struct {
 	// Lock order: queryMu -> scanGlobalMutex -> mu. Queries, scans, idle cleanup
 	// and Close share queryMu so only one full aggregation can run per repository.
-	queryMu              sync.Mutex
-	query                usageQueryState
-	activityStore        *ActivityStore
-	mu                   sync.RWMutex
-	paths                *AppDataPaths
-	pricingCatalog       *PricingCatalog
-	sharedDB, roDB       *sql.DB
-	diskCacheFileModTime time.Time
-	diskCacheFileSize    int64
-	diskCacheFileInfo    os.FileInfo
-	diskCacheUpdatedAt   int64
-	diskCacheVersion     int
-	diskCacheMtimes      map[string]int64
+	queryMu               sync.Mutex
+	query                 usageQueryState
+	activityStore         *ActivityStore
+	mu                    sync.RWMutex
+	paths                 *AppDataPaths
+	pricingCatalog        *PricingCatalog
+	sharedDB, roDB        *sql.DB
+	diskCacheFileModTime  time.Time
+	diskCacheFileSize     int64
+	diskCacheFileInfo     os.FileInfo
+	diskCacheUpdatedAt    int64
+	diskCacheVersion      int
+	diskCacheMtimes       map[string]int64
 	cachedEntries         []ParsedEntry
 	cachedConvoCount      int
 	cachedIdentityVersion uint64
 	cacheLoadErr          error
-	conversationRoots    []conversationScanRoot
+	conversationRoots     []conversationScanRoot
 	// Protected by scanGlobalMutex; coupled to this instance's source cache.
 	scannedMtimes map[string]int64
 	rateMu        sync.RWMutex
@@ -795,11 +795,7 @@ func reconcileUsageEntries(host, activity []ParsedEntry) ([]ParsedEntry, []Parse
 	covered := make(map[usageConvKey]bool, 64) // value indicates host observations without a strong ID
 	responses := make(map[usageRespKey]int, totalCap)
 	records := make(map[string]int, totalCap)
-	type responseEvidence struct {
-		knownModelID                    string
-		usageConflict, identityConflict bool
-	}
-	evidence := make([]responseEvidence, 0, totalCap)
+	evidence := make([]usageMergeEvidence, 0, totalCap)
 	add := func(entry ParsedEntry, respKey usageRespKey, hasResp bool) {
 		index, exists := 0, false
 		if hasResp {
@@ -808,30 +804,12 @@ func reconcileUsageEntries(host, activity []ParsedEntry) ([]ParsedEntry, []Parse
 		if !exists && entry.RecordID != "" {
 			index, exists = records[entry.RecordID]
 		}
-		if exists {
-			old := entries[index]
-			evidence[index].usageConflict = evidence[index].usageConflict || !usageTokenCountsEqual(old, entry)
-			if usageEntryQuality(entry) > usageEntryQuality(old) {
-				entries[index] = entry
-			}
-		} else {
+		if !exists {
 			index = len(entries)
 			entries = append(entries, entry)
-			evidence = append(evidence, responseEvidence{})
+			evidence = append(evidence, usageMergeEvidence{})
 		}
-		observed := &evidence[index]
-		observed.usageConflict = observed.usageConflict || entry.UsageConflict
-		observed.identityConflict = observed.identityConflict || entry.IdentityConflict
-		known := entry.ObservedModelID
-		if known == "" && !entry.IdentityUncertain && entry.ModelID != "unknown" {
-			known = entry.ModelID
-		}
-		if known != "" {
-			observed.identityConflict = observed.identityConflict || observed.knownModelID != "" && observed.knownModelID != known
-			if observed.knownModelID == "" {
-				observed.knownModelID = known
-			}
-		}
+		evidence[index].observe(&entries[index], entry, exists)
 		if hasResp {
 			responses[respKey] = index
 		}
@@ -872,14 +850,8 @@ func reconcileUsageEntries(host, activity []ParsedEntry) ([]ParsedEntry, []Parse
 		entry.UsageIncomplete = entry.UsageIncomplete || !hasConv
 		add(entry, respKey, hasResp)
 	}
-	// Do not lower candidate quality with intermediate conflict flags, or discard
-	// proven conflicts when a more complete observation replaces the winner.
 	for i, observed := range evidence {
-		entries[i].UsageConflict = observed.usageConflict
-		entries[i].IdentityConflict = observed.identityConflict
-		entries[i].ObservedModelID = observed.knownModelID
-		entries[i].UsageIncomplete = entries[i].UsageIncomplete || observed.usageConflict
-		entries[i].IdentityUncertain = entries[i].IdentityUncertain || observed.identityConflict
+		observed.apply(&entries[i])
 	}
 	return entries, excluded
 }

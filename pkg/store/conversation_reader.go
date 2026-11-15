@@ -426,12 +426,48 @@ func usageTokenCountsEqual(a, b ParsedEntry) bool {
 		a.TotalTokens == b.TotalTokens
 }
 
+type usageMergeEvidence struct {
+	knownModelID                    string
+	usageConflict, identityConflict bool
+}
+
+func (e *usageMergeEvidence) observe(winner *ParsedEntry, entry ParsedEntry, duplicate bool) {
+	if duplicate {
+		e.usageConflict = e.usageConflict || !usageTokenCountsEqual(*winner, entry)
+		if usageEntryQuality(entry) > usageEntryQuality(*winner) {
+			*winner = entry
+		}
+	}
+	e.usageConflict = e.usageConflict || entry.UsageConflict
+	e.identityConflict = e.identityConflict || entry.IdentityConflict
+	// A losing observation can still prove a model conflict.
+	known := entry.ObservedModelID
+	if known == "" && !entry.IdentityUncertain && entry.ModelID != "unknown" {
+		known = entry.ModelID
+	}
+	if known != "" {
+		e.identityConflict = e.identityConflict || e.knownModelID != "" && e.knownModelID != known
+		if e.knownModelID == "" {
+			e.knownModelID = known
+		}
+	}
+}
+
+// Apply evidence after selection, so conflicts neither change candidate quality
+// nor get overwritten by a later winner.
+func (e usageMergeEvidence) apply(entry *ParsedEntry) {
+	entry.UsageConflict = e.usageConflict
+	entry.IdentityConflict = e.identityConflict
+	entry.ObservedModelID = e.knownModelID
+	entry.UsageIncomplete = entry.UsageIncomplete || e.usageConflict
+	entry.IdentityUncertain = entry.IdentityUncertain || e.identityConflict
+}
+
 func mergeConversationUsage(genEntries, stepEntries []ParsedEntry) []ParsedEntry {
 	combined := make([]ParsedEntry, 0, len(genEntries)+len(stepEntries))
 	type responseEvidence struct {
-		index                           int
-		knownModelID                    string
-		usageConflict, identityConflict bool
+		usageMergeEvidence
+		index int
 	}
 	seen := make(map[string]responseEvidence)
 	appendEntry := func(entry ParsedEntry) {
@@ -441,29 +477,11 @@ func mergeConversationUsage(genEntries, stepEntries []ParsedEntry) []ParsedEntry
 			return
 		}
 		evidence, exists := seen[id]
-		if exists {
-			old := combined[evidence.index]
-			evidence.usageConflict = evidence.usageConflict || !usageTokenCountsEqual(old, entry)
-			if usageEntryQuality(entry) > usageEntryQuality(old) {
-				combined[evidence.index] = entry
-			}
-		} else {
+		if !exists {
 			evidence.index = len(combined)
 			combined = append(combined, entry)
 		}
-		evidence.usageConflict = evidence.usageConflict || entry.UsageConflict
-		evidence.identityConflict = evidence.identityConflict || entry.IdentityConflict
-		known := entry.ObservedModelID
-		if known == "" && !entry.IdentityUncertain && entry.ModelID != "unknown" {
-			known = entry.ModelID
-		}
-		if known != "" {
-			// 确定身份的落选记录也是证据，不改变整条选出的快照身份。
-			evidence.identityConflict = evidence.identityConflict || evidence.knownModelID != "" && evidence.knownModelID != known
-			if evidence.knownModelID == "" {
-				evidence.knownModelID = known
-			}
-		}
+		evidence.observe(&combined[evidence.index], entry, exists)
 		seen[id] = evidence
 	}
 	genHasWeakID := false
@@ -486,14 +504,8 @@ func mergeConversationUsage(genEntries, stepEntries []ParsedEntry) []ParsedEntry
 		}
 		appendEntry(entry)
 	}
-	// 选优完成后才附加累计证据，避免冲突降低 quality 或被后续优选快照覆盖。
 	for _, evidence := range seen {
-		entry := &combined[evidence.index]
-		entry.UsageConflict = evidence.usageConflict
-		entry.IdentityConflict = evidence.identityConflict
-		entry.ObservedModelID = evidence.knownModelID
-		entry.UsageIncomplete = entry.UsageIncomplete || evidence.usageConflict
-		entry.IdentityUncertain = entry.IdentityUncertain || evidence.identityConflict
+		evidence.apply(&combined[evidence.index])
 	}
 	if ambiguousSteps {
 		for i := range combined {
