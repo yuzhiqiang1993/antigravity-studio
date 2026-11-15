@@ -1508,6 +1508,7 @@ export const zhCN = {
   sessionsSortTooltip: "排序：$sort",
   sessionsAutoRefreshActive: "自动刷新：每${seconds}秒（点击修改）",
   sessionsBatchMoveCount: "迁移 ($count)",
+  sessionsBatchMoveShort: "迁移",
   sessionsBatchDeleteCount: "删除 ($count)",
   sessionsGroupCount: "$count 个会话",
   sessionsSearchNoResults: "未找到与 \\\"$query\\\" 相关的会话",

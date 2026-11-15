@@ -18,8 +18,6 @@ export const CDP_HOST_ICON_SRC: Record<CdpHostKey, string> = {
   extension: '/ic_host_antigravity_extension.svg',
 };
 
-export const COMPOSER_OPTIMIZE_STYLES: readonly ComposerOptimizeStyle[] = ['concise'];
-
 export const DEFAULT_COMPOSER_HUD_CONFIG: ComposerHUDConfig = {
   auto_inject: false,
   optimize_style: 'concise',

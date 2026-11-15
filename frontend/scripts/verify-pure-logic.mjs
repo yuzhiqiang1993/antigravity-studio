@@ -1835,57 +1835,9 @@ async function main() {
   check('subagent same provider variants included', gotCandidates.some((c) => c.id === 'missing-provider'), true);
   check('subagent tier names', subagent.resolveOfficialTierModelNames(officialModels), ['Tier Model']);
 
-  // ---------- Accounts 唤醒官方模型提取与进度映射 ----------
-  const wakeCatalog = await loadModule('src/screens/Accounts/dialogs/accountWakeModelCatalog.ts');
-  const wakeModel = (id, overrides = {}) => ({
-    catalog_model_id: id,
-    display_name: id,
-    roles: ['agent'],
-    is_deprecated: false,
-    is_recommended: true,
-    supports_vision: false,
-    supports_tools: false,
-    supports_reasoning: false,
-    tier_group_ids: [],
-    identity_resolution: { status: 'resolved', source: 'official_provider_model', confidence: 'exact' },
-    ...overrides,
-  });
-
-  const wakeModels = [
-    wakeModel('claude-sonnet-4-6', { agent_sort_order: 3 }),
-    wakeModel('gemini-old-deprecated', { agent_sort_order: 0, is_deprecated: true }),
-    wakeModel('gemini-tab-only', { agent_sort_order: 0, roles: ['tab'] }),
-    wakeModel('gemini-z', { agent_sort_order: 20 }),
-    wakeModel('gemini-a', { agent_sort_order: 10 }),
-    wakeModel('gemini-disabled', { agent_sort_order: 1 }),
-  ];
-  const geminiOptions = wakeCatalog.extractWakeModelOptions(
-    wakeModels,
-    'gemini',
-    new Set(['gemini-disabled'])
-  );
-  check('wake gemini excludes claude', geminiOptions.some((o) => o.id.includes('claude')), false);
-  check('wake gemini excludes deprecated', geminiOptions.some((o) => o.id === 'gemini-old-deprecated'), false);
-  check('wake gemini prefers agent role', geminiOptions.some((o) => o.id === 'gemini-tab-only'), false);
-  check('wake gemini disabled falls back', geminiOptions.some((o) => o.id === 'gemini-disabled'), false);
-  check('wake gemini official sort', geminiOptions.map((o) => o.id), ['gemini-a', 'gemini-z']);
-
-  const allGeminiDisabled = wakeCatalog.extractWakeModelOptions(
-    [wakeModel('gemini-only', { agent_sort_order: 1 })],
-    'gemini',
-    new Set(['gemini-only'])
-  );
-  check('wake gemini all disabled keeps usable fallback', allGeminiDisabled.map((o) => o.id), ['gemini-only']);
-
-  const claudeOptions = wakeCatalog.extractWakeModelOptions(wakeModels, 'claude', new Set());
-  check('wake claude identifies family', claudeOptions.map((o) => o.id), ['claude-sonnet-4-6']);
-  check(
-    'wake empty catalog returns empty without hardcoded model',
-    wakeCatalog.extractWakeModelOptions([], 'claude', new Set()),
-    []
-  );
-
-  const mappedProgress = wakeCatalog.mapBackendWakeProgress({
+  // ---------- Accounts 唤醒后端进度映射 ----------
+  const wakeDefaults = await loadModule('src/screens/Accounts/dialogs/accountWakeDefaults.ts');
+  const mappedProgress = wakeDefaults.mapBackendWakeProgress({
     is_running: true,
     total_count: 2,
     finished_count: 1,
@@ -2090,13 +2042,6 @@ async function main() {
     activityPrivacy.displayActivityEmail('', true, '默认账号'),
     '默认账号'
   );
-
-  // ---------- 概览宿主网格断点 ----------
-  const hostGrid = await loadModule('src/screens/Overview/hostGrid.ts');
-  check('host grid narrow 1 column', hostGrid.resolveHostGridColumns(639), 1);
-  check('host grid 640 starts 2 columns', hostGrid.resolveHostGridColumns(640), 2);
-  check('host grid 1359 stays 2 columns', hostGrid.resolveHostGridColumns(1359), 2);
-  check('host grid 1360 starts 3 columns', hostGrid.resolveHostGridColumns(1360), 3);
 
   // ---------- 模型分流纯逻辑与策略校验 ----------
   const dispatchLogic = await loadModule('src/screens/Accounts/dialogs/modelDispatchLogic.ts');

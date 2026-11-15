@@ -1,19 +1,13 @@
 import React, { useMemo } from 'react';
 import {
-  Activity,
   AppWindow,
-  Bolt,
   Bot,
   Braces,
   Check,
-  Clock,
   Code2,
   Copy,
-  GitBranch,
-  Link2,
   Minimize2,
   Monitor,
-  RefreshCw,
   Terminal,
   Zap,
 } from 'lucide-react';
@@ -111,26 +105,6 @@ export function clientSourceIcon(kind: string): LucideIcon {
       return Terminal;
     default:
       return Code2;
-  }
-}
-
-/** 路由策略徽章图标 */
-export function strategyIcon(strategy?: string | null, isRelayed?: boolean | null): LucideIcon {
-  const raw = (strategy || '').trim().toUpperCase();
-  const normalized = raw === 'SWRR' ? 'ROUND_ROBIN' : raw;
-  switch (normalized) {
-    case 'RESET_FIRST':
-      return Clock;
-    case 'ROUND_ROBIN':
-      return RefreshCw;
-    case 'STICKY_SESSION':
-      return Link2;
-    case 'FAILOVER_RELAY':
-      return Bolt;
-    case 'MODEL_DISPATCH':
-      return GitBranch;
-    default:
-      return isRelayed ? Bolt : Activity;
   }
 }
 

@@ -23,31 +23,6 @@ export interface ActivityClusterGroup<T extends { item: ActivityStreamRowItem }>
   entries: ActivityClusterEntry<T>[];
 }
 
-const SESSION_ACCENT_PALETTE = [
-  '#4F46E5', // Indigo
-  '#0D9488', // Teal
-  '#D97706', // Amber
-  '#0284C7', // Sky
-  '#E11D48', // Rose
-  '#7C3AED', // Violet
-] as const;
-
-export function sessionAccentColor(sessionId?: string | null): string {
-  if (!sessionId) return '#64748B';
-  let hash = 0;
-  for (let i = 0; i < sessionId.length; i += 1) {
-    hash = ((hash << 5) - hash + sessionId.charCodeAt(i)) | 0;
-  }
-  return SESSION_ACCENT_PALETTE[Math.abs(hash) % SESSION_ACCENT_PALETTE.length];
-}
-
-export function shortSessionAnchor(sessionId?: string | null): string {
-  if (!sessionId) return '';
-  const cleaned = sessionId.replace(/[^a-zA-Z0-9]/g, '');
-  if (!cleaned) return `#${sessionId.slice(0, 4)}`;
-  return `#${cleaned.slice(-4).toLowerCase()}`;
-}
-
 function normalizeModel(value?: string | null): string {
   return (value || '').replace(/^models\//i, '').trim().toLowerCase();
 }

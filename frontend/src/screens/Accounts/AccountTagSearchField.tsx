@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import { SearchIcon, LocalOfferIcon, ChevronDownIcon } from '../../components/icons/StudioIcons';
 import { useTranslation } from '../../i18n';
 
-import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from './StudioMenu';
+import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from '../../components/StudioMenu';
 
 /**
  * 标签筛选菜单内容（1:1 对齐 CMP `AccountTagFilterMenuContent`）

@@ -904,13 +904,6 @@ export function resolveLogModelLabel(log: { model_identity_json?: string | null;
   return identityDisplayName(parseModelIdentity(log.model_identity_json)) || String(log.model_id ?? '');
 }
 
-/** 5 小时额度徽章配色（高对比深墨语义色：浅色深墨字、深色柔亮高对比） */
-export function quotaBadgeColor(percent: number, isDark: boolean): string {
-  if (percent <= 20) return isDark ? '#FECACA' : '#7F1D1D';
-  if (percent <= 50) return isDark ? '#FDE68A' : '#78350F';
-  return isDark ? '#A7F3D0' : '#064E3B';
-}
-
 /** 5 小时额度徽章共享语义类（使用 index.css 统一 `--studio-badge-*` 令牌） */
 export function quotaBadgeClass(percent: number): string {
   if (percent <= 20) return 'studio-badge-error';

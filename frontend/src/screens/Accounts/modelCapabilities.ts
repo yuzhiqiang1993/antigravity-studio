@@ -64,16 +64,6 @@ export function extractGeminiFeatureCode(id: string): string | null {
   return code;
 }
 
-/** 判定是否为高阶 Claude 旗舰模型（5.5 及更高主版本）。 */
-export function isHighTierClaude(model: Pick<ModelQuotaInfo, 'id'>): boolean {
-  const lower = String(model.id || '').trim().toLowerCase();
-  if (isInternalOrSyntheticModel(lower)) {
-    return false;
-  }
-  const match = /^(?:models\/)?claude-(opus|sonnet|haiku)-([5-9]|\d{2,})(?:[.-](\d+))?/i.exec(lower);
-  return !!match;
-}
-
 /** 判断模型 quotaInfo 与汇总配额桶是否匹配（余量与重置窗口均由接口字段比对）。 */
 function bucketMatchesModel(model: ModelQuotaInfo, bucket: ModelQuotaInfo): boolean {
   const hasModelReset = model.resetTimeEpochSeconds != null;
@@ -317,15 +307,6 @@ export function scoreClaudeModel(model: Pick<ModelQuotaInfo, 'id'>): { tier: str
   const tierScore = tier === 'opus' ? 1000 : tier === 'sonnet' ? 300 : 100;
   return { tier, major, minor, score: tierScore + major * 100 + minor * 10 };
 }
-
-/** 识别高阶 Claude 旗舰模型（通用 Opus 家族算分 >= 1000，不硬编码具体版本号）。 */
-export function isHighTierClaudeModel(model: Pick<ModelQuotaInfo, 'id'>): boolean {
-  const parsed = scoreClaudeModel(model);
-  return parsed !== null && parsed.tier === 'opus' && parsed.score >= 1000;
-}
-
-/** 兼容既有导出名；等价于通用高阶 Claude 模型判定。 */
-export const isOpus55Model = isHighTierClaudeModel;
 
 function resolveModelsCapability(models: ModelQuotaInfo[]): Capability {
   if (models.some((model) => model.disabled && /-disabled$/i.test(model.id))) return 'disabled';

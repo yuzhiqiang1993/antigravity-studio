@@ -18,7 +18,6 @@ import * as relayLogic from '../src/screens/Accounts/dialogs/accountPoolRelayLog
 import * as modelDispatchLogic from '../src/screens/Accounts/dialogs/modelDispatchLogic.ts';
 import * as strategies from '../src/utils/accountPoolStrategy.ts';
 import * as configSave from '../src/utils/configSave.ts';
-import { claudeModelVersions } from '../src/screens/Accounts/claudeModelVersions.ts';
 import { zhCN } from '../src/i18n/zh_CN.ts';
 import { enUS } from '../src/i18n/en_US.ts';
 import { resolveTierGroup } from '../src/screens/Accounts/tierResolver.ts';
@@ -48,7 +47,7 @@ const usedIcons = Object.fromEntries(['Key', 'Zap', 'Network', 'Trash2', 'Tags',
   .map((name) => [name, icons[name]]));
 const base = { React, useState: React.useState, useMemo: React.useMemo, useRef: React.useRef, ...usedIcons,
   ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...argonQuota, ...sorter, ...quotaBuckets, ...tierBadge, ...relayLogic, ...modelDispatchLogic, ...strategies, ...configSave,
-  useTranslation, claudeModelVersions, ...animations, StudioAnimatedIcon,
+  useTranslation, ...animations, StudioAnimatedIcon,
 };
 const { AccountCardComponent: Card } = compile('AccountCard.tsx', ['AccountCardComponent'], {
   ...base, StudioTooltip: ({ text, children }) => React.createElement('span', { title: text }, children),
