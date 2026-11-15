@@ -175,7 +175,7 @@ func buildHUDInFlightSubagentDigest(children []*model.ActiveSessionNodeState) (s
 		tokenSum += sess.TokenCount
 		tpsDeciSum += int64(math.Round(sess.TokensPerSecond * 10))
 		kind, label, target := resolveHUDLiveAction(sess)
-		modelID := firstNonEmptyString(
+		modelID := firstNonEmpty(
 			sess.RuntimeModelID,
 			sess.UpstreamModelID,
 			sess.ResponseModelID,
@@ -316,8 +316,8 @@ func (s *StudioService) collectHUDSubagentsSummary(
 	}
 
 	sort.SliceStable(activeList, func(i, j int) bool {
-		ti := maxInt64(activeList[i].inFlightStartedMs, maxInt64(activeList[i].lastActivityTs, activeList[i].diskModMs))
-		tj := maxInt64(activeList[j].inFlightStartedMs, maxInt64(activeList[j].lastActivityTs, activeList[j].diskModMs))
+		ti := max(activeList[i].inFlightStartedMs, activeList[i].lastActivityTs, activeList[i].diskModMs)
+		tj := max(activeList[j].inFlightStartedMs, activeList[j].lastActivityTs, activeList[j].diskModMs)
 		if ti != tj {
 			return ti > tj
 		}
@@ -444,7 +444,7 @@ func (s *StudioService) scanHUDSubagentDiskMetadata(convID string, ensureState f
 					if t := strings.TrimSpace(m.Role); t != "" && st.item.TypeName == "" {
 						st.item.TypeName = t
 					}
-					if modelID := firstNonEmptyString(m.AppliedModel, m.Model); modelID != "" && st.item.ModelID == "" {
+					if modelID := firstNonEmpty(m.AppliedModel, m.Model); modelID != "" && st.item.ModelID == "" {
 						st.item.ModelID = modelID
 					}
 					if st.item.SourceKind == "" {
@@ -496,7 +496,7 @@ func (s *StudioService) scanHUDSubagentDiskMetadata(convID string, ensureState f
 			if json.Unmarshal(raw, &subDoc) != nil {
 				continue
 			}
-			cid := firstNonEmptyString(subDoc.ConversationID, strings.TrimSuffix(entry.Name(), ".json"))
+			cid := firstNonEmpty(subDoc.ConversationID, strings.TrimSuffix(entry.Name(), ".json"))
 			st := ensureState(cid)
 			if st == nil {
 				continue
@@ -675,7 +675,7 @@ func (s *StudioService) mergeHUDSubagentInFlight(
 			continue
 		}
 
-		modelID := firstNonEmptyString(
+		modelID := firstNonEmpty(
 			sess.RuntimeModelID,
 			sess.UpstreamModelID,
 			sess.ResponseModelID,
@@ -758,11 +758,4 @@ func formatHUDSubagentErrorShort(classified string, statusCode int) string {
 		}
 		return "运行异常"
 	}
-}
-
-func maxInt64(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-	return b
 }

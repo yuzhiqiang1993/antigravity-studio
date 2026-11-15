@@ -25,7 +25,7 @@ func stripHUDModelPrefix(raw string) string {
 }
 
 func compactHUDModelLabel(requested, runtime, upstream, response, displayName, fallback string) string {
-	return stripHUDModelPrefix(firstNonEmptyString(upstream, response, runtime, requested, displayName, fallback))
+	return stripHUDModelPrefix(firstNonEmpty(upstream, response, runtime, requested, displayName, fallback))
 }
 
 func formatHUDRoutingStrategyLabel(strategy string, isOfficial bool, providerName, rawReason string) string {
@@ -124,16 +124,16 @@ func buildComposerHUDRoutingFromSession(sess *model.ActiveSessionNodeState, quot
 		return nil
 	}
 	reqModel := strings.TrimSpace(sess.RequestedModelID)
-	runModel := firstNonEmptyString(sess.RuntimeModelID, sess.ModelName, fallbackModel)
+	runModel := firstNonEmpty(sess.RuntimeModelID, sess.ModelName, fallbackModel)
 	upModel := strings.TrimSpace(sess.UpstreamModelID)
 	respModel := strings.TrimSpace(sess.ResponseModelID)
 	if reqModel == "" {
-		reqModel = firstNonEmptyString(sess.ModelName, fallbackModel)
+		reqModel = firstNonEmpty(sess.ModelName, fallbackModel)
 	}
 	accEmail := strings.TrimSpace(sess.AccountEmail)
 	hostEmail := strings.TrimSpace(sess.HostAccountEmail)
 	provider := strings.TrimSpace(sess.ProviderName)
-	target := firstNonEmptyString(accEmail, provider, hostEmail)
+	target := firstNonEmpty(accEmail, provider, hostEmail)
 	rawReason := strings.TrimSpace(sess.DecisionReason)
 	return &model.ComposerHUDRoutingMetrics{
 		Strategy:         strings.TrimSpace(sess.RoutingStrategy),
@@ -222,17 +222,17 @@ func (s *StudioService) buildComposerHUDRoutingFromActivity(
 	}
 
 	idDoc, extraDoc := parseHUDActivityIdentityAndExtra(routingRow)
-	strategy := firstNonEmptyString(routingRow.routingStrategy, extraDoc.RoutingStrategy)
+	strategy := firstNonEmpty(routingRow.routingStrategy, extraDoc.RoutingStrategy)
 	accEmail := strings.TrimSpace(routingRow.routedEmail)
 	hostEmail := strings.TrimSpace(routingRow.hostAccEmail)
 	provider := strings.TrimSpace(routingRow.providerName)
-	reqModel := firstNonEmptyString(idDoc.RequestedModelID, extraDoc.RequestedModelID, routingRow.modelID)
-	runModel := firstNonEmptyString(idDoc.RuntimeModelID, idDoc.CatalogModelID, routingRow.modelID)
-	upModel := firstNonEmptyString(idDoc.UpstreamModelID, extraDoc.UpstreamModelID, idDoc.ProviderModelID)
-	respModel := firstNonEmptyString(idDoc.ResponseModelID, extraDoc.ResponseModelID)
+	reqModel := firstNonEmpty(idDoc.RequestedModelID, extraDoc.RequestedModelID, routingRow.modelID)
+	runModel := firstNonEmpty(idDoc.RuntimeModelID, idDoc.CatalogModelID, routingRow.modelID)
+	upModel := firstNonEmpty(idDoc.UpstreamModelID, extraDoc.UpstreamModelID, idDoc.ProviderModelID)
+	respModel := firstNonEmpty(idDoc.ResponseModelID, extraDoc.ResponseModelID)
 	displayModel := compactHUDModelLabel(reqModel, runModel, upModel, respModel, idDoc.DisplayName, routingRow.modelID)
 	rawReason := strings.TrimSpace(extraDoc.DecisionReason)
-	target := firstNonEmptyString(accEmail, provider, hostEmail)
+	target := firstNonEmpty(accEmail, provider, hostEmail)
 
 	quota := anchorQuotaBadge
 	if routingRow.id != anchor.id || quota == "" {

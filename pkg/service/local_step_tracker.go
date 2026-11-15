@@ -156,7 +156,7 @@ func (s *StudioService) applyLocalStepHUDMetrics(
 	if startedAtMs <= 0 || startedAtMs > nowMs {
 		startedAtMs = nowMs
 	}
-	elapsedMs := maxInt64(0, nowMs-startedAtMs)
+	elapsedMs := max(0, nowMs-startedAtMs)
 
 	out := *base
 	out.SourceLabel = actionLabel
@@ -263,7 +263,7 @@ func (s *StudioService) collectLocalRunningTopologySessions(
 		}
 
 		actionKind, toolName, actionLabel, actionTarget := resolveLocalStepAction(step)
-		modelID := firstNonEmptyString(cand.runtimeModelID, cand.upstreamModelID, cand.responseModelID, cand.requestedModelID, cand.modelID)
+		modelID := firstNonEmpty(cand.runtimeModelID, cand.upstreamModelID, cand.responseModelID, cand.requestedModelID, cand.modelID)
 		ctxTokens := cand.contextTokens
 		if (modelID == "" || ctxTokens <= 0) && dbPath != "" {
 			dbStats := session.ReadSessionDBTokenStats(dbPath)
@@ -285,14 +285,14 @@ func (s *StudioService) collectLocalRunningTopologySessions(
 			}
 		}
 
-		elapsedSec := int(maxInt64(0, nowMs-step.StartedAtMs) / 1000)
+		elapsedSec := int(max(0, nowMs-step.StartedAtMs) / 1000)
 		quotaBadge := s.resolveHUDQuotaBadge(cand.accountID, cand.accountEmail, cand.isOfficial, modelID)
 
 		result = append(result, model.ActiveSessionNodeState{
 			SessionAttribution: model.SessionAttribution{
-				RequestedModelID: firstNonEmptyString(cand.requestedModelID, modelID),
-				RuntimeModelID:   firstNonEmptyString(cand.runtimeModelID, modelID),
-				UpstreamModelID:  firstNonEmptyString(cand.upstreamModelID, modelID),
+				RequestedModelID: firstNonEmpty(cand.requestedModelID, modelID),
+				RuntimeModelID:   firstNonEmpty(cand.runtimeModelID, modelID),
+				UpstreamModelID:  firstNonEmpty(cand.upstreamModelID, modelID),
 				ResponseModelID:  cand.responseModelID,
 				RoutingStrategy:  cand.routingStrategy,
 				DecisionReason:   cand.decisionReason,

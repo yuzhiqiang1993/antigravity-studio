@@ -149,10 +149,6 @@ func (s *StudioService) collectSessionReferencesWithSummaries(summaries map[stri
 	return r
 }
 
-func (s *StudioService) collectSessionReferencesContext(ctx context.Context) sessionReferences {
-	return s.collectSessionReferences(ctx)
-}
-
 // SQLite must see the live WAL; immutable=1 would silently ignore uncheckpointed writes.
 func (r *sessionReferences) readStateDB(ctx context.Context, path, source string, workspace bool) error {
 	info, err := os.Stat(path)

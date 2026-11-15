@@ -165,12 +165,12 @@ func estimateInputTokens(root map[string]any) int64 {
 				continue
 			}
 			tokens += 8
-			tokens += estimateText(stringField(tool, "name"))
-			tokens += estimateText(stringField(tool, "description"))
+			tokens += estimateText(firstNonEmptyString(tool, "name"))
+			tokens += estimateText(firstNonEmptyString(tool, "description"))
 			// tools 的 schema 可能嵌在 function / parameters / input_schema 中
 			if fn, ok := tool["function"].(map[string]any); ok {
-				tokens += estimateText(stringField(fn, "name"))
-				tokens += estimateText(stringField(fn, "description"))
+				tokens += estimateText(firstNonEmptyString(fn, "name"))
+				tokens += estimateText(firstNonEmptyString(fn, "description"))
 				if params, ok := fn["parameters"]; ok {
 					tokens += estimateJSONValue(params)
 				}
@@ -197,9 +197,9 @@ func estimateMessageContent(msg map[string]any) int64 {
 			case hasAnyKey(block, "image_url", "input_image", "imageUrl"):
 				// 图片内容无法按字符估算，贡献 0
 			case block["type"] == "thinking" || block["type"] == "reasoning":
-				tokens += 8 + estimateText(stringField(block, "thinking"))
+				tokens += 8 + estimateText(firstNonEmptyString(block, "thinking"))
 			default:
-				tokens += estimateText(stringField(block, "text"))
+				tokens += estimateText(firstNonEmptyString(block, "text"))
 			}
 		}
 	}
@@ -236,14 +236,6 @@ func estimateJSONValue(v any) int64 {
 		return total
 	}
 	return 0
-}
-
-// stringField 读取对象的字符串字段，缺失时返回空串。
-func stringField(obj map[string]any, key string) string {
-	if s, ok := stringOf(obj[key]); ok {
-		return s
-	}
-	return ""
 }
 
 // hasAnyKey 判定对象是否包含任一给定键。

@@ -61,7 +61,7 @@ func (s *StudioService) buildComposerHUDMetrics(
 				ActionLabel:    actionLabel,
 				ToolCallName:   toolName,
 				ActionTarget:   actionTarget,
-				ElapsedSeconds: int(maxInt64(0, nowMs-step.StartedAtMs) / 1000),
+				ElapsedSeconds: int(max(0, nowMs-step.StartedAtMs) / 1000),
 			}
 			out = s.applyLocalStepHUDMetrics(base, &localSess, convID, nowMs)
 		}
@@ -188,7 +188,7 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 					(upModel != "" && strings.EqualFold(dbMetrics.Context.ModelID, upModel)))
 				if matched {
 					dbMetrics.Routing = l1Metrics.Routing
-					studioModel := firstNonEmptyString(l1Metrics.Routing.RequestedModelID, l1Metrics.Routing.RuntimeModelID)
+					studioModel := firstNonEmpty(l1Metrics.Routing.RequestedModelID, l1Metrics.Routing.RuntimeModelID)
 					if dbMetrics.Context != nil {
 						if studioModel != "" {
 							dbMetrics.Context.ModelID = studioModel
@@ -313,7 +313,7 @@ func (s *StudioService) applyInFlightHUDMetrics(
 		actionTarget = ""
 	}
 
-	modelID := firstNonEmptyString(
+	modelID := firstNonEmpty(
 		sess.RuntimeModelID,
 		sess.UpstreamModelID,
 		sess.ResponseModelID,
@@ -509,15 +509,6 @@ func (s *StudioService) applyInFlightHUDMetrics(
 		OptimizeStyle:  style,
 		UpdatedAt:      nowMs,
 	}
-}
-
-func firstNonEmptyString(candidates ...string) string {
-	for _, s := range candidates {
-		if trimmed := strings.TrimSpace(s); trimmed != "" {
-			return trimmed
-		}
-	}
-	return ""
 }
 
 func hudIntPtrVal(p *int) int64 {
@@ -831,11 +822,4 @@ func positiveInt64Ptr(v int64) *int {
 	}
 	iv := int(v)
 	return &iv
-}
-
-func maxInt(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }

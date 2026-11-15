@@ -192,7 +192,7 @@ func ExtractTitleContext(opts TitleContextOptions) string {
 		}
 	}
 	if len(touchedFiles) > 0 {
-		list := strings.Join(touchedFiles[:minInt(len(touchedFiles), 5)], ", ")
+		list := strings.Join(touchedFiles[:min(len(touchedFiles), 5)], ", ")
 		if opts.IsZh {
 			references.WriteString("【涉及核心文件】：" + list + "\n\n")
 		} else {
@@ -590,11 +590,4 @@ func truncateRunes(value string, max int) string {
 		return value
 	}
 	return string(runes[:max])
-}
-
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }

@@ -475,7 +475,7 @@ func quotaUrgencyScore(quota *model.ModelQuotaInfo, family string, nowSec int64,
 	if sec == nil || *sec <= 0 {
 		return 0
 	}
-	return quota.RemainingFraction * 100 * baselineSeconds / float64(maxInt64(*sec, 60))
+	return quota.RemainingFraction * 100 * baselineSeconds / float64(max(*sec, 60))
 }
 
 // CombinedUrgencyScore 双窗口综合紧迫度：5h 紧迫分 + 周紧迫分 * 1.5。
@@ -535,13 +535,6 @@ func fiveHourFractionOf(fiveHours []model.ModelQuotaInfo) float64 {
 
 func isFiniteFraction(v float64) bool {
 	return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 && v <= 1
-}
-
-func maxInt64(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-	return b
 }
 
 type accountUtilityMetrics struct {

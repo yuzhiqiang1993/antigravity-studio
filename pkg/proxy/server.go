@@ -15,6 +15,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -965,21 +966,11 @@ func (s *Server) controlPlaneAuthTokens(ctx context.Context, incomingToken strin
 		tokens = append(tokens, t)
 	}
 	if account != nil {
-		if t := s.ensureAccountAccessToken(ctx, account, false); t != "" && !containsString(tokens, t) {
+		if t := s.ensureAccountAccessToken(ctx, account, false); t != "" && !slices.Contains(tokens, t) {
 			tokens = append(tokens, t)
 		}
 	}
 	return tokens
-}
-
-// containsString 判断字符串切片是否已包含目标值。
-func containsString(values []string, target string) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
 }
 
 func equalOptionalString(a, b *string) bool {

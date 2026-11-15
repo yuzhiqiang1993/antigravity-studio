@@ -77,13 +77,9 @@ func parseOfficialErrorPayload(data []byte) (officialErrorPayload, bool) {
 	return payload, false
 }
 
+// inspectRelayResponse 审查错误响应体，返回失败类别、上游消息、上下文 token 上限与退避建议时长。
 // Only bounded error bodies are inspected. The original bytes and Close semantics
 // are preserved for forwarding; successful SSE streams are never buffered here.
-func relayFailureKind(resp *http.Response) string {
-	return inspectRelayResponse(resp).FailureKind
-}
-
-// inspectRelayResponse 审查错误响应体，返回失败类别、上游消息、上下文 token 上限与退避建议时长。
 func inspectRelayResponse(resp *http.Response) relayResponseInspection {
 	if resp == nil {
 		return relayResponseInspection{}
