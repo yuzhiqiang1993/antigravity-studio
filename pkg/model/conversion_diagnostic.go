@@ -234,23 +234,16 @@ func diagnosticEqual(a, b ConversionDiagnostic) bool {
 	if a.Code != b.Code || a.Message != b.Message || a.Severity != b.Severity {
 		return false
 	}
-	if !stringPtrEqual(a.Path, b.Path) {
+	if !ptrEqual(a.Path, b.Path) {
 		return false
 	}
-	if !protocolPtrEqual(a.SourceProtocol, b.SourceProtocol) {
+	if !ptrEqual(a.SourceProtocol, b.SourceProtocol) {
 		return false
 	}
-	return protocolPtrEqual(a.TargetProtocol, b.TargetProtocol)
+	return ptrEqual(a.TargetProtocol, b.TargetProtocol)
 }
 
-func stringPtrEqual(a, b *string) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return *a == *b
-}
-
-func protocolPtrEqual(a, b *ProviderProtocol) bool {
+func ptrEqual[T comparable](a, b *T) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
 	}

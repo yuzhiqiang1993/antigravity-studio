@@ -364,10 +364,7 @@ func (s *Server) Start(desiredPort int) (int, error) {
 	var err error
 	var boundPort int
 
-	maxPort := desiredPort + 20
-	if maxPort > 65535 {
-		maxPort = 65535
-	}
+	maxPort := min(desiredPort+20, 65535)
 
 	for port := desiredPort; port <= maxPort; port++ {
 		addr := fmt.Sprintf("127.0.0.1:%d", port)
@@ -1061,12 +1058,7 @@ func formatQuotaBadgePercent(q *model.ModelQuotaInfo) (string, bool) {
 	if frac >= 1 {
 		return "100%", true
 	}
-	pct := math.Round(frac*10000) / 100
-	if pct < 0.01 {
-		pct = 0.01
-	} else if pct > 99.99 {
-		pct = 99.99
-	}
+	pct := min(max(math.Round(frac*10000)/100, 0.01), 99.99)
 	return fmt.Sprintf("%.2f%%", pct), true
 }
 

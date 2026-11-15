@@ -192,7 +192,7 @@ func (s *StudioService) optimizePromptWithEndpoint(
 		}
 	}
 
-	convID, convValid := normalizeOptimizeConversationID(req.ConversationID)
+	convID, convValid := normalizeHUDConversationID(req.ConversationID)
 	if !convValid {
 		return nil, errors.New("会话 ID 格式非法")
 	}
@@ -364,8 +364,4 @@ func (s *StudioService) currentOptimizeModel() string {
 		return ""
 	}
 	return model.NormalizeComposerHUDConfig(s.configStore.Get().ComposerHUD).OptimizeModel
-}
-
-func normalizeOptimizeConversationID(raw string) (string, bool) {
-	return normalizeHUDConversationID(raw)
 }

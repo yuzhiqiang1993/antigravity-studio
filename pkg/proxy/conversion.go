@@ -1049,17 +1049,18 @@ func readSSEEvent(reader *bufio.Reader) (payload, event string, done bool, err e
 			return "", "", false, &sseProtocolError{message: fmt.Sprintf("SSE 单事件超过 %d 字节上限", maxSSEEventBytes)}
 		}
 		eventBytes += len(line) + 1
-		if strings.HasPrefix(line, "event:") {
-			event = strings.TrimPrefix(strings.TrimPrefix(line, "event:"), " ")
+		if after, ok := strings.CutPrefix(line, "event:"); ok {
+			event = strings.TrimPrefix(after, " ")
 			continue
 		}
-		if !strings.HasPrefix(line, "data:") {
+		rawData, ok := strings.CutPrefix(line, "data:")
+		if !ok {
 			continue
 		}
 		if hasData {
 			data.WriteByte('\n')
 		}
-		data.WriteString(strings.TrimSpace(strings.TrimPrefix(line, "data:")))
+		data.WriteString(strings.TrimSpace(rawData))
 		hasData = true
 	}
 }
@@ -1094,11 +1095,7 @@ func estimateTokens(text string) int {
 	if count <= 0 {
 		return 0
 	}
-	tokens := count / 3
-	if tokens < 1 {
-		tokens = 1
-	}
-	return tokens
+	return max(count/3, 1)
 }
 
 // fillUsageMetrics 用上游真实 usage 填充指标；缺失时按字符数估算。
@@ -1121,10 +1118,7 @@ func fillUsageMetrics(metrics *SSEMetrics, usage *NeutralUsage, outputChars int,
 		}
 	}
 	if metrics.OutputTokens == 0 && outputChars > 0 {
-		metrics.OutputTokens = outputChars / 3
-		if metrics.OutputTokens < 1 {
-			metrics.OutputTokens = 1
-		}
+		metrics.OutputTokens = max(outputChars/3, 1)
 	}
 	if metrics.TotalTokens == 0 {
 		metrics.TotalTokens = metrics.InputTokens + metrics.OutputTokens

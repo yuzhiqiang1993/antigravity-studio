@@ -104,10 +104,7 @@ func (s *SWRRAccountSelector) computeEffectiveWeights(
 			healthScore = clamp(s.telemetry.GetHealthScore(acc.ID, family), 0.01, 1.0)
 		}
 
-		w := int(math.Round(urgencyBoost * healthScore * 10.0))
-		if w < 1 {
-			w = 1
-		}
+		w := max(int(math.Round(urgencyBoost*healthScore*10.0)), 1)
 		weights[acc.ID] = w
 	}
 	return weights
@@ -230,10 +227,7 @@ func (s *SWRRAccountSelector) SelectNextAfterFailure(
 		if s.telemetry != nil {
 			health = clamp(s.telemetry.GetHealthScore(acc.ID, family), 0.01, 1.0)
 		}
-		w := int(math.Round(baseMultiplier * health * 10.0))
-		if w < 1 {
-			w = 1
-		}
+		w := max(int(math.Round(baseMultiplier*health*10.0)), 1)
 		weights[acc.ID] = w
 	}
 

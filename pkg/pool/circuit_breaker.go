@@ -189,7 +189,7 @@ func (cb *AccountCircuitBreaker) RecordFailure(accountID, family string, statusC
 		entry.tripCount++
 		entry.halfOpenProbeLeased = false
 
-		backoffMs := cb.calculateBackoffMs(entry.tripCount)
+		backoffMs := cb.CalculateBackoffMs(entry.tripCount)
 		entry.nextRetryTime = now.Add(time.Duration(backoffMs) * time.Millisecond)
 	}
 }
@@ -218,33 +218,18 @@ func (cb *AccountCircuitBreaker) ReleaseLease(accountID, group string, generatio
 
 // CalculateBackoffMs 导出计算退避时长的辅助方法
 func (cb *AccountCircuitBreaker) CalculateBackoffMs(tripCount int) int64 {
-	return cb.calculateBackoffMs(tripCount)
-}
-
-func (cb *AccountCircuitBreaker) calculateBackoffMs(tripCount int) int64 {
-	if tripCount < 1 {
-		tripCount = 1
-	}
+	tripCount = max(tripCount, 1)
 
 	// 5000 * 2^(tripCount - 1), capped at 300000
-	shift := tripCount - 1
-	if shift > 10 {
-		shift = 10
-	}
-	raw := float64(BaseBackoffMs) * math.Pow(2, float64(shift))
-	if raw > float64(MaxBackoffMs) {
-		raw = float64(MaxBackoffMs)
-	}
+	shift := min(tripCount-1, 10)
+	raw := min(float64(BaseBackoffMs)*math.Pow(2, float64(shift)), float64(MaxBackoffMs))
 
 	// Jitter: ±20%
 	cb.rngMu.Lock()
 	factor := (cb.rng.Float64()*0.4 - 0.2) // [-0.2, 0.2]
 	cb.rngMu.Unlock()
 
-	jittered := raw * (1.0 + factor)
-	if jittered < 1 {
-		jittered = 1
-	}
+	jittered := max(raw*(1.0+factor), 1)
 	return int64(jittered)
 }
 
@@ -521,8 +506,7 @@ func quotasHealthyForFamily(snap *model.AccountQuotaSnapshot, family string, thr
 	if snap == nil {
 		return false
 	}
-	if strings.HasPrefix(family, "quota/") {
-		scope := strings.TrimPrefix(family, "quota/")
+	if scope, ok := strings.CutPrefix(family, "quota/"); ok {
 		// An independent pool disappearing must not recover from shared Gemini evidence.
 		if scope == model.QuotaGroupGeminiArgon {
 			return hasIndependentArgonQuota(snap) && eligibleArgonQuota(snap, 0, time.Now().Unix())

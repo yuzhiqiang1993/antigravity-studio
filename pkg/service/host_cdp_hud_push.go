@@ -178,7 +178,7 @@ func (s *StudioService) notifyInFlightHUD(sessions []model.ActiveSessionNodeStat
 			continue
 		}
 		if sess.IsSubagent || strings.Contains(sess.SessionID, "::") {
-			if isAuxiliaryHUDActionKind(sess.ActionKind) {
+			if model.IsAuxiliaryActionKind(sess.ActionKind) {
 				continue
 			}
 			parentID, _ := s.resolveHUDParentSessionID(sess.SessionID, "")

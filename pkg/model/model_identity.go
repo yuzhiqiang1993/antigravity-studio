@@ -43,11 +43,8 @@ func CatalogKey(variant ModelRouteVariant) string {
 func StripReasoningLevelSuffix(value string) string {
 	normalized := NormalizeModelID(value)
 	for _, suffix := range reasoningLevelSuffixes {
-		if strings.HasSuffix(normalized, suffix) {
-			trimmed := strings.TrimSuffix(normalized, suffix)
-			if trimmed != normalized {
-				return trimmed
-			}
+		if trimmed, ok := strings.CutSuffix(normalized, suffix); ok && trimmed != normalized {
+			return trimmed
 		}
 	}
 	return normalized

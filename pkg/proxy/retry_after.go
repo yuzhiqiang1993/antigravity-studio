@@ -71,19 +71,9 @@ func ShouldRetryUpstream(statusCode int) bool {
 
 // CalculateBackoffMs 依据已重试次数计算指数退避时长，并遵守 Retry-After 建议值。
 func CalculateBackoffMs(attempt int, retryAfterMs int64, hasRetryAfter bool) int64 {
-	backoff := int64(retryBaseDelayMs) << uint(attempt)
-	if backoff > maxInPlaceBackoffMs {
-		backoff = maxInPlaceBackoffMs
-	}
+	backoff := min(int64(retryBaseDelayMs)<<uint(attempt), maxInPlaceBackoffMs)
 	if hasRetryAfter && retryAfterMs > backoff {
-		suggested := retryAfterMs
-		if suggested > maxInPlaceBackoffMs {
-			suggested = maxInPlaceBackoffMs
-		}
-		backoff = suggested
+		backoff = min(retryAfterMs, maxInPlaceBackoffMs)
 	}
-	if backoff < 0 {
-		backoff = 0
-	}
-	return backoff
+	return max(backoff, 0)
 }

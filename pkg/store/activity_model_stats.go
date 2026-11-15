@@ -427,13 +427,7 @@ func calculateIntPercentile(values []int64, percentile float64) int64 {
 	sorted := make([]int64, len(values))
 	copy(sorted, values)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
-	idx := int(math.Ceil(percentile/100.0*float64(len(sorted)))) - 1
-	if idx < 0 {
-		idx = 0
-	}
-	if idx >= len(sorted) {
-		idx = len(sorted) - 1
-	}
+	idx := min(max(int(math.Ceil(percentile/100.0*float64(len(sorted))))-1, 0), len(sorted)-1)
 	return sorted[idx]
 }
 
@@ -444,13 +438,7 @@ func calculateFloatPercentile(values []float64, percentile float64) *float64 {
 	sorted := make([]float64, len(values))
 	copy(sorted, values)
 	sort.Float64s(sorted)
-	idx := int(math.Ceil(percentile/100.0*float64(len(sorted)))) - 1
-	if idx < 0 {
-		idx = 0
-	}
-	if idx >= len(sorted) {
-		idx = len(sorted) - 1
-	}
+	idx := min(max(int(math.Ceil(percentile/100.0*float64(len(sorted))))-1, 0), len(sorted)-1)
 	res := sorted[idx]
 	return &res
 }

@@ -107,7 +107,7 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 	localProxy := strings.TrimRight(strings.TrimSpace(req.LocalProxyBaseURL), "/")
 
 	// 显式指定 BYOK 或非 Gemini 模型时走本地代理 OpenAI 兼容接口；失败直接报错，不做兜底模型切换。
-	if preferred != "" && (req.ForceLocalProxy || !isGeminiOptimizeModel(preferred)) && strings.TrimSpace(req.OfficialEndpoint) == "" {
+	if preferred != "" && (req.ForceLocalProxy || !IsGeminiModel(preferred)) && strings.TrimSpace(req.OfficialEndpoint) == "" {
 		if localProxy == "" {
 			if req.ForceLocalProxy {
 				return nil, fmt.Errorf("本地代理网关未运行，无法调用模型 %s，请开启网关或更换提示词优化模型配置后重试", preferred)
@@ -233,7 +233,7 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 				optimized string
 				err       error
 			)
-			if !isGeminiOptimizeModel(modelID) && localProxy != "" && strings.TrimSpace(req.OfficialEndpoint) == "" {
+			if !IsGeminiModel(modelID) && localProxy != "" && strings.TrimSpace(req.OfficialEndpoint) == "" {
 				optimized, err = callChatCompletionsOptimize(ctx, localProxy, modelID, systemPrompt, userPayload, client)
 			} else {
 				optimized, err = callCloudCodeOptimize(ctx, endpoint, acc, projectID, modelID, systemPrompt, userPayload, accClient)
@@ -312,13 +312,13 @@ func SelectPromptOptimizeModels(
 		if _, dup := poolSeen[id]; dup {
 			return
 		}
-		if isExcludedOptimizeModel(id) {
+		if IsExcludedOptimizeModel(id) {
 			return
 		}
 		poolSeen[id] = struct{}{}
 		pool = append(pool, scoredCandidate{
 			id:    id,
-			score: scoreOptimizeModelCandidate(id) + extraBonus,
+			score: ScoreOptimizeModelCandidate(id) + extraBonus,
 		})
 	}
 
@@ -345,7 +345,7 @@ func SelectPromptOptimizeModels(
 				if id == "" || isPlaceholderOptimizeID(id) {
 					id = strings.TrimSpace(q.RuntimeModelID)
 				}
-				if id == "" || isPlaceholderOptimizeID(id) || !isGeminiOptimizeModel(id) {
+				if id == "" || isPlaceholderOptimizeID(id) || !IsGeminiModel(id) {
 					continue
 				}
 				bonus := 0
@@ -469,7 +469,7 @@ func quotaSnapshotGeminiStats(snap model.AccountQuotaSnapshot) (healthy bool, kn
 		}
 	}
 	for _, m := range snap.Models {
-		if m.Disabled || m.IsDeprecated || m.IsInternal || !isGeminiOptimizeModel(m.ID) {
+		if m.Disabled || m.IsDeprecated || m.IsInternal || !IsGeminiModel(m.ID) {
 			continue
 		}
 		if m.Family != nil && strings.EqualFold(strings.TrimSpace(*m.Family), model.QuotaGroupGeminiArgon) {
@@ -506,7 +506,7 @@ func accountExplicitlyExhaustedForModel(quotas map[string]model.AccountQuotaSnap
 			break
 		}
 	}
-	if isGeminiOptimizeModel(lower) && !strings.Contains(lower, "argon") {
+	if IsGeminiModel(lower) && !strings.Contains(lower, "argon") {
 		healthy, known, _ := quotaSnapshotGeminiStats(snap)
 		if known && !healthy {
 			return true
@@ -622,7 +622,8 @@ func isUsableAccountToken(account *model.AccountInfo) bool {
 	return true
 }
 
-func isGeminiOptimizeModel(modelID string) bool {
+// IsGeminiModel 判断模型是否属于 Gemini 系列。
+func IsGeminiModel(modelID string) bool {
 	return strings.Contains(strings.ToLower(strings.TrimSpace(modelID)), "gemini")
 }
 
@@ -631,7 +632,8 @@ func isPlaceholderOptimizeID(id string) bool {
 	return lower == "" || strings.HasPrefix(lower, "model_placeholder_") || model.IsShortPlaceholderModelID(lower)
 }
 
-func isExcludedOptimizeModel(id string) bool {
+// IsExcludedOptimizeModel 判断模型 ID 是否应从提示词优化默认列表中排除（如内部/禁用/层级别名）。
+func IsExcludedOptimizeModel(id string) bool {
 	lower := strings.ToLower(strings.TrimSpace(model.NormalizeModelID(id)))
 	if lower == "" || isPlaceholderOptimizeID(lower) {
 		return true
@@ -659,17 +661,8 @@ func isExcludedOptimizeModel(id string) bool {
 
 // ScoreOptimizeModelCandidate 对候选优化模型按极速响应优先级打分（Gemini Flash 极速档优先于 High/Pro）。
 func ScoreOptimizeModelCandidate(id string) int {
-	return scoreOptimizeModelCandidate(id)
-}
-
-// IsExcludedOptimizeModel 判断模型 ID 是否应从提示词优化默认列表中排除（如内部/禁用/层级别名）。
-func IsExcludedOptimizeModel(id string) bool {
-	return isExcludedOptimizeModel(id)
-}
-
-func scoreOptimizeModelCandidate(id string) int {
 	lower := strings.ToLower(strings.TrimSpace(id))
-	score := extractOptimizeVersionScore(lower)
+	score := ExtractModelVersionScore(lower)
 	tokens := strings.FieldsFunc(lower, func(r rune) bool {
 		return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.')
 	})
@@ -734,7 +727,8 @@ func scoreOptimizeModelCandidate(id string) int {
 
 var optimizeCandidateVersionRegex = regexp.MustCompile(`(\d+)(?:[._-](\d+))?`)
 
-func extractOptimizeVersionScore(lowerID string) int {
+// ExtractModelVersionScore 从小写模型 ID 中提取主次版本号得分。
+func ExtractModelVersionScore(lowerID string) int {
 	matches := optimizeCandidateVersionRegex.FindAllStringSubmatch(lowerID, -1)
 	best := 0
 	for _, m := range matches {
@@ -924,105 +918,32 @@ func callCloudCodeOptimize(
 	return cleaned, nil
 }
 
+func allowOptimizeFinishReason(reason string) bool {
+	switch reason {
+	case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII":
+		return false
+	default:
+		return true
+	}
+}
+
 func extractOptimizeResponseText(respBytes []byte) string {
 	trimmed := strings.TrimSpace(string(respBytes))
 	if trimmed == "" {
 		return ""
 	}
-	if strings.Contains(trimmed, "data:") {
-		var sb strings.Builder
-		for _, line := range strings.Split(trimmed, "\n") {
-			line = strings.TrimSpace(line)
-			if !strings.HasPrefix(line, "data:") {
-				continue
-			}
-			chunk := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-			if chunk == "" || chunk == "[DONE]" {
-				continue
-			}
-			sb.WriteString(collectOptimizeChunkText(chunk))
-		}
-		if sb.Len() > 0 {
-			return sb.String()
-		}
-	}
-	if strings.HasPrefix(trimmed, "[") {
-		var chunks []json.RawMessage
-		if json.Unmarshal([]byte(trimmed), &chunks) == nil {
-			var sb strings.Builder
-			for _, chunk := range chunks {
-				sb.WriteString(collectOptimizeChunkText(string(chunk)))
-			}
-			if sb.Len() > 0 {
-				return sb.String()
-			}
-		}
+	if text, ok := extractGeminiResponseText(trimmed, allowOptimizeFinishReason); ok {
+		return text
 	}
 	if strings.HasPrefix(trimmed, "{") {
-		if text := collectOptimizeChunkText(trimmed); text != "" {
-			return text
-		}
 		if content := extractChatCompletionContent(respBytes); content != "" {
 			return content
 		}
 	}
-	candidate := extractResponseText(trimmed)
-	if candidate != trimmed || (!strings.HasPrefix(trimmed, "{") && !strings.HasPrefix(trimmed, "[")) {
-		return candidate
+	if !strings.HasPrefix(trimmed, "{") && !strings.HasPrefix(trimmed, "[") {
+		return trimmed
 	}
 	return ""
-}
-
-func collectOptimizeChunkText(chunk string) string {
-	var root map[string]any
-	if json.Unmarshal([]byte(chunk), &root) != nil {
-		return ""
-	}
-	node := root
-	if wrapped, ok := root["response"].(map[string]any); ok {
-		node = wrapped
-	}
-	candidates, ok := node["candidates"].([]any)
-	if !ok || len(candidates) == 0 {
-		return ""
-	}
-	candidate, ok := candidates[0].(map[string]any)
-	if !ok {
-		return ""
-	}
-	if reason, _ := candidate["finishReason"].(string); reason != "" {
-		switch reason {
-		case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII":
-			return ""
-		}
-	}
-	content, ok := candidate["content"].(map[string]any)
-	if !ok {
-		return ""
-	}
-	parts, ok := content["parts"].([]any)
-	if !ok {
-		return ""
-	}
-	var sb strings.Builder
-	for _, part := range parts {
-		partObj, ok := part.(map[string]any)
-		if !ok {
-			continue
-		}
-		if thought, _ := partObj["thought"].(bool); thought {
-			continue
-		}
-		text, ok := partObj["text"].(string)
-		if !ok {
-			continue
-		}
-		if sb.Len() > 0 && strings.HasPrefix(text, sb.String()) {
-			sb.Reset()
-		}
-		sb.WriteString(text)
-	}
-	return sb.String()
 }
 
 func postCloudCodeJSON(ctx context.Context, client *http.Client, endpoint, token string, bodyBytes []byte, sse bool) ([]byte, error) {

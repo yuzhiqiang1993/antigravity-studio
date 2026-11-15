@@ -397,23 +397,15 @@ func NewStudioServiceWithDependencies(
 	if proxyServer != nil && hostAccountSync != nil {
 		proxyServer.SetHostActiveEmailProvider(func(clientSource string) string {
 			emails := hostAccountSync.ActiveHostEmails()
-			firstNonEmpty := func(keys ...string) string {
-				for _, key := range keys {
-					if email := strings.TrimSpace(emails[key]); email != "" {
-						return email
-					}
-				}
-				return ""
-			}
 			switch clientSource {
 			case "Antigravity IDE":
 				return strings.TrimSpace(emails[model.HostTypeIDE])
 			case "Antigravity App", "Antigravity 2.0":
-				return firstNonEmpty(model.HostTypeApp, "app_cli")
+				return firstNonEmpty(emails[model.HostTypeApp], emails["app_cli"])
 			case "Antigravity CLI":
-				return firstNonEmpty(model.HostTypeCLI, "app_cli")
+				return firstNonEmpty(emails[model.HostTypeCLI], emails["app_cli"])
 			case "VS Code":
-				return firstNonEmpty(model.HostTypeVSCode, "app_cli", model.HostTypeApp)
+				return firstNonEmpty(emails[model.HostTypeVSCode], emails["app_cli"], emails[model.HostTypeApp])
 			default:
 				return ""
 			}

@@ -118,10 +118,13 @@ func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64
 		} else {
 			completeDirs[root.dir] = true
 			for _, entry := range entries {
-				if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".db") {
+				if entry.IsDir() {
 					continue
 				}
-				id := strings.TrimSuffix(entry.Name(), ".db")
+				id, ok := strings.CutSuffix(entry.Name(), ".db")
+				if !ok {
+					continue
+				}
 				seenDBIDs[id] = true
 				path := filepath.Join(root.dir, entry.Name())
 				currentKeys[usageScanKey(source, id)] = true

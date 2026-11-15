@@ -236,6 +236,37 @@ func TestLocalSemanticRefine(t *testing.T) {
 	}
 }
 
+func TestExtractGeminiResponseFinishReasonPolicy(t *testing.T) {
+	makePayload := func(reason, text string) string {
+		return fmt.Sprintf(`{"response":{"candidates":[{"finishReason":%q,"content":{"parts":[{"text":%q}]}}]}}`, reason, text)
+	}
+
+	// 标题生成仅接受 "", "STOP", "FINISH_REASON_UNSPECIFIED"；其余原因不提取候选正文（返回原文）。
+	for _, reason := range []string{"", "STOP", "FINISH_REASON_UNSPECIFIED"} {
+		payload := makePayload(reason, `{"titles":["标题A"]}`)
+		if got := extractResponseText(payload); got != `{"titles":["标题A"]}` {
+			t.Fatalf("extractResponseText(%q) = %q, want extracted JSON", reason, got)
+		}
+	}
+	for _, reason := range []string{"MAX_TOKENS", "SAFETY"} {
+		payload := makePayload(reason, `{"titles":["标题A"]}`)
+		if got := extractResponseText(payload); got != payload {
+			t.Fatalf("extractResponseText(%q) should reject candidate and return raw payload, got %q", reason, got)
+		}
+	}
+
+	// 提示词优化接受 "MAX_TOKENS" 等，仅拦截 5 类安全/合规终止原因。
+	if got := extractOptimizeResponseText([]byte(makePayload("MAX_TOKENS", "优化结果"))); got != "优化结果" {
+		t.Fatalf("extractOptimizeResponseText(MAX_TOKENS) = %q, want 优化结果", got)
+	}
+	for _, blocked := range []string{"SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"} {
+		payload := makePayload(blocked, "不应输出")
+		if got := extractOptimizeResponseText([]byte(payload)); got != "" {
+			t.Fatalf("extractOptimizeResponseText(%q) = %q, want empty", blocked, got)
+		}
+	}
+}
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }

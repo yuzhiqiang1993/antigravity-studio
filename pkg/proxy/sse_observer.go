@@ -651,12 +651,9 @@ func (o *DefaultStreamObserver) Finalize(durationMs int64, statusCode int) *mode
 	// 对确认为多分片（>=2）的流按比例将首块份额折算到同一上游口径，避免首块估算反超总输出触发 single_chunk 误杀。
 	if realTotalGenerated > 0 && o.meaningfulChunkCount >= 2 &&
 		firstChunkTokens > 0 && o.performanceTokens > firstChunkTokens {
-		calibrated := int(math.Round(float64(outTokens) * float64(firstChunkTokens) / float64(o.performanceTokens)))
-		if calibrated < 1 {
-			calibrated = 1
-		}
-		if outTokens > 1 && calibrated >= outTokens {
-			calibrated = outTokens - 1
+		calibrated := max(int(math.Round(float64(outTokens)*float64(firstChunkTokens)/float64(o.performanceTokens))), 1)
+		if outTokens > 1 {
+			calibrated = min(calibrated, outTokens-1)
 		}
 		firstChunkTokens = calibrated
 	}

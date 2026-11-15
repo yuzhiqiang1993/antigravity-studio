@@ -64,7 +64,7 @@ func (e *AnthropicStreamEncoder) Encode(chunk NeutralChunk) []string {
 		if e.textBlock < 0 {
 			e.textBlock = e.nextBlockIndex
 			e.nextBlockIndex++
-			frames = append(frames, e.eventFrame("content_block_start", map[string]any{
+			frames = append(frames, formatSSEFrame("content_block_start", map[string]any{
 				"type":  "content_block_start",
 				"index": e.textBlock,
 				"content_block": map[string]any{
@@ -73,7 +73,7 @@ func (e *AnthropicStreamEncoder) Encode(chunk NeutralChunk) []string {
 				},
 			}))
 		}
-		frames = append(frames, e.eventFrame("content_block_delta", map[string]any{
+		frames = append(frames, formatSSEFrame("content_block_delta", map[string]any{
 			"type":  "content_block_delta",
 			"index": e.textBlock,
 			"delta": map[string]any{"type": "text_delta", "text": chunk.Text},
@@ -89,7 +89,7 @@ func (e *AnthropicStreamEncoder) Encode(chunk NeutralChunk) []string {
 		if e.thinkingBlock < 0 {
 			e.thinkingBlock = e.nextBlockIndex
 			e.nextBlockIndex++
-			frames = append(frames, e.eventFrame("content_block_start", map[string]any{
+			frames = append(frames, formatSSEFrame("content_block_start", map[string]any{
 				"type":  "content_block_start",
 				"index": e.thinkingBlock,
 				"content_block": map[string]any{
@@ -99,14 +99,14 @@ func (e *AnthropicStreamEncoder) Encode(chunk NeutralChunk) []string {
 			}))
 		}
 		if chunk.Text != "" {
-			frames = append(frames, e.eventFrame("content_block_delta", map[string]any{
+			frames = append(frames, formatSSEFrame("content_block_delta", map[string]any{
 				"type":  "content_block_delta",
 				"index": e.thinkingBlock,
 				"delta": map[string]any{"type": "thinking_delta", "thinking": chunk.Text},
 			}))
 		}
 		if chunk.Signature != nil && *chunk.Signature != "" {
-			frames = append(frames, e.eventFrame("content_block_delta", map[string]any{
+			frames = append(frames, formatSSEFrame("content_block_delta", map[string]any{
 				"type":  "content_block_delta",
 				"index": e.thinkingBlock,
 				"delta": map[string]any{"type": "signature_delta", "signature": *chunk.Signature},
@@ -125,7 +125,7 @@ func (e *AnthropicStreamEncoder) Encode(chunk NeutralChunk) []string {
 			e.nextBlockIndex++
 			e.toolBlocks[chunk.ToolIndex] = blockIndex
 			e.hasToolCall = true
-			frames = append(frames, e.eventFrame("content_block_start", map[string]any{
+			frames = append(frames, formatSSEFrame("content_block_start", map[string]any{
 				"type":  "content_block_start",
 				"index": blockIndex,
 				"content_block": map[string]any{
@@ -137,14 +137,14 @@ func (e *AnthropicStreamEncoder) Encode(chunk NeutralChunk) []string {
 			}))
 		}
 		if chunk.ArgsText != "" {
-			frames = append(frames, e.eventFrame("content_block_delta", map[string]any{
+			frames = append(frames, formatSSEFrame("content_block_delta", map[string]any{
 				"type":  "content_block_delta",
 				"index": blockIndex,
 				"delta": map[string]any{"type": "input_json_delta", "partial_json": chunk.ArgsText},
 			}))
 		}
 		if chunk.IsComplete && !e.closedBlocks[blockIndex] {
-			frames = append(frames, e.eventFrame("content_block_stop", map[string]any{
+			frames = append(frames, formatSSEFrame("content_block_stop", map[string]any{
 				"type":  "content_block_stop",
 				"index": blockIndex,
 			}))
@@ -165,7 +165,7 @@ func (e *AnthropicStreamEncoder) Encode(chunk NeutralChunk) []string {
 			message = "上游响应异常"
 		}
 		e.finished = true
-		return []string{e.eventFrame("error", map[string]any{
+		return []string{formatSSEFrame("error", map[string]any{
 			"type": "error",
 			"error": map[string]any{
 				"type":    "upstream_error",
@@ -187,7 +187,7 @@ func (e *AnthropicStreamEncoder) Finish() []string {
 	e.closeBlock(&e.thinkingBlock, &frames)
 	for toolIndex, blockIndex := range e.toolBlocks {
 		if !e.closedBlocks[blockIndex] {
-			frames = append(frames, e.eventFrame("content_block_stop", map[string]any{
+			frames = append(frames, formatSSEFrame("content_block_stop", map[string]any{
 				"type":  "content_block_stop",
 				"index": blockIndex,
 			}))
@@ -200,7 +200,7 @@ func (e *AnthropicStreamEncoder) Finish() []string {
 	if e.usage != nil && e.usage.OutputTokens != nil {
 		usage["output_tokens"] = inclusiveOutputTokens(e.usage)
 	}
-	frames = append(frames, e.eventFrame("message_delta", map[string]any{
+	frames = append(frames, formatSSEFrame("message_delta", map[string]any{
 		"type": "message_delta",
 		"delta": map[string]any{
 			"stop_reason":   anthropicStopReason(e.stopReason, e.hasToolCall),
@@ -208,7 +208,7 @@ func (e *AnthropicStreamEncoder) Finish() []string {
 		},
 		"usage": usage,
 	}))
-	frames = append(frames, e.eventFrame("message_stop", map[string]any{"type": "message_stop"}))
+	frames = append(frames, formatSSEFrame("message_stop", map[string]any{"type": "message_stop"}))
 	e.finished = true
 	return frames
 }
@@ -238,7 +238,7 @@ func (e *AnthropicStreamEncoder) ensureStart() []string {
 		}
 		inputTokens = max(inputTokens, 0)
 	}
-	return []string{e.eventFrame("message_start", map[string]any{
+	return []string{formatSSEFrame("message_start", map[string]any{
 		"type": "message_start",
 		"message": map[string]any{
 			"id":            e.id,
@@ -258,7 +258,7 @@ func (e *AnthropicStreamEncoder) closeBlock(block *int, frames *[]string) {
 		*block = -1
 		return
 	}
-	*frames = append(*frames, e.eventFrame("content_block_stop", map[string]any{
+	*frames = append(*frames, formatSSEFrame("content_block_stop", map[string]any{
 		"type":  "content_block_stop",
 		"index": *block,
 	}))
@@ -272,10 +272,6 @@ func formatSSEFrame(event string, payload map[string]any) string {
 		return ""
 	}
 	return "event: " + event + "\ndata: " + string(raw) + "\n\n"
-}
-
-func (e *AnthropicStreamEncoder) eventFrame(event string, payload map[string]any) string {
-	return formatSSEFrame(event, payload)
 }
 
 // anthropicStopReason 把中立终止原因映射为 Anthropic stop_reason。

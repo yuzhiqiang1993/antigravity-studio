@@ -600,8 +600,8 @@ func (pc *PricingCatalog) lookupPricingKeyLocked(model string) (ModelPricingRate
 	}
 	// models/ is a resource prefix, only for a bare model ID, not a license
 	// to discard arbitrary segments of provider/deployment paths.
-	if strings.HasPrefix(key, "models/") && strings.Count(key, "/") == 1 {
-		key = strings.TrimPrefix(key, "models/")
+	if trimmedKey, ok := strings.CutPrefix(key, "models/"); ok && !strings.Contains(trimmedKey, "/") {
+		key = trimmedKey
 		if rate, key, ok := lookup(key); ok {
 			return rate, key, true
 		}

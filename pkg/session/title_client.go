@@ -79,7 +79,7 @@ func GenerateTitlesWithGemini(
 		"request": map[string]any{
 			"model": modelID,
 			"systemInstruction": map[string]any{
-				"parts": []map[string]string{{"text": buildTitlePrompt(isZh, request.RequestedCount)}},
+				"parts": []map[string]string{{"text": BuildTitlePrompt(isZh, request.RequestedCount)}},
 			},
 			"contents": []map[string]any{
 				{
@@ -193,11 +193,6 @@ const titlePromptTemplate = `请用{{TITLE_LANGUAGE}}为这段会话写 {{REQUES
 
 // BuildTitlePrompt 用 CMP 原文模板生成提示词（替换语言与长度占位符）。
 func BuildTitlePrompt(isZh bool, requestedCount int) string {
-	return buildTitlePrompt(isZh, requestedCount)
-}
-
-// buildTitlePrompt 用 CMP 原文模板生成提示词（替换语言与长度占位符）。
-func buildTitlePrompt(isZh bool, requestedCount int) string {
 	language := "English"
 	maxLength := fmt.Sprintf("%d 个单词", maxTitleWordsEn)
 	if isZh {
@@ -269,6 +264,10 @@ func ParseLlmTitleResponse(text string) []string {
 	return nil
 }
 
+func allowTitleFinishReason(reason string) bool {
+	return reason == "" || reason == "STOP" || reason == "FINISH_REASON_UNSPECIFIED"
+}
+
 // extractResponseText 把响应体还原成模型输出的纯文本。
 //
 // 三种形态都要认：SSE 的 data: 行、不加 alt=sse 时的 JSON 数组、
@@ -278,22 +277,30 @@ func extractResponseText(body string) string {
 	if trimmed == "" {
 		return ""
 	}
+	if text, ok := extractGeminiResponseText(trimmed, allowTitleFinishReason); ok {
+		return text
+	}
+	return body
+}
 
+// extractGeminiResponseText 按 SSE data: 行、JSON 数组或单个 JSON 响应体聚合候选文本。
+func extractGeminiResponseText(trimmed string, allowReason func(string) bool) (string, bool) {
 	if strings.Contains(trimmed, "data:") {
 		var sb strings.Builder
 		for _, line := range strings.Split(trimmed, "\n") {
 			line = strings.TrimSpace(line)
-			if !strings.HasPrefix(line, "data:") {
+			chunk, ok := strings.CutPrefix(line, "data:")
+			if !ok {
 				continue
 			}
-			chunk := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+			chunk = strings.TrimSpace(chunk)
 			if chunk == "" || chunk == "[DONE]" {
 				continue
 			}
-			sb.WriteString(collectChunkText(chunk))
+			sb.WriteString(collectGeminiChunkText(chunk, allowReason))
 		}
 		if sb.Len() > 0 {
-			return sb.String()
+			return sb.String(), true
 		}
 	}
 
@@ -302,23 +309,23 @@ func extractResponseText(body string) string {
 		if json.Unmarshal([]byte(trimmed), &chunks) == nil {
 			var sb strings.Builder
 			for _, chunk := range chunks {
-				sb.WriteString(collectChunkText(string(chunk)))
+				sb.WriteString(collectGeminiChunkText(string(chunk), allowReason))
 			}
 			if sb.Len() > 0 {
-				return sb.String()
+				return sb.String(), true
 			}
 		}
 	}
 
-	if collected := collectChunkText(trimmed); collected != "" {
-		return collected
+	if collected := collectGeminiChunkText(trimmed, allowReason); collected != "" {
+		return collected, true
 	}
-	return body
+	return "", false
 }
 
-// collectChunkText 取出单个响应分片里的正文（对齐 CMP）：
+// collectGeminiChunkText 取出单个响应分片里的正文（对齐 CMP）：
 // 只用第一个候选、跳过思考分片，并兼容服务端发送“累积文本”而非增量片段的情况。
-func collectChunkText(chunk string) string {
+func collectGeminiChunkText(chunk string, allowReason func(string) bool) string {
 	var root map[string]any
 	if json.Unmarshal([]byte(chunk), &root) != nil {
 		return ""
@@ -335,7 +342,7 @@ func collectChunkText(chunk string) string {
 	if !ok {
 		return ""
 	}
-	if reason, _ := candidate["finishReason"].(string); reason != "" && reason != "STOP" && reason != "FINISH_REASON_UNSPECIFIED" {
+	if reason, _ := candidate["finishReason"].(string); allowReason != nil && !allowReason(reason) {
 		return ""
 	}
 	content, ok := candidate["content"].(map[string]any)
@@ -515,11 +522,6 @@ func normalizeTitleForComparison(text string) string {
 	return titleCompareStripRe.ReplaceAllString(strings.ToLower(strings.TrimSpace(text)), "")
 }
 
-var (
-	tagStripRegex    = regexp.MustCompile(`<[^>]+>`)
-	extraSpacesRegex = regexp.MustCompile(`\s+`)
-)
-
 // LocalSemanticRefine 本地启发式兜底（云端不可用时）。
 //
 // 始终返回 4 个语义自然、完整、高质量的候选标题：
@@ -611,10 +613,10 @@ func extractRequestLines(contextText string) []string {
 			cleaned = cleaned[:idx]
 		}
 	}
-	cleaned = tagStripRegex.ReplaceAllString(cleaned, " ")
+	cleaned = titleHTMLTagRegex.ReplaceAllString(cleaned, " ")
 	var lines []string
 	for _, raw := range strings.Split(cleaned, "\n") {
-		line := strings.TrimSpace(extraSpacesRegex.ReplaceAllString(raw, " "))
+		line := strings.TrimSpace(titleSpaceRe.ReplaceAllString(raw, " "))
 		if line == "" || line == "---" {
 			continue
 		}
