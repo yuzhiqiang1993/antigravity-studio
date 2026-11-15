@@ -1,10 +1,20 @@
 import type React from 'react';
+import type { AccountPoolRelayConfig } from '../mygo';
 import { formatCount } from '../screens/Usage/lib/usageNumberFormatter';
 import {
   DEFAULT_ACCOUNT_POOL_STRATEGY,
   accountPoolStrategyLabel,
   type AccountPoolRelayStrategy,
 } from '../utils/accountPoolStrategy';
+
+export const DEFAULT_RELAY_CONFIG: AccountPoolRelayConfig = {
+  enabled: true,
+  model_dispatch_enabled: false,
+  strategy: DEFAULT_ACCOUNT_POOL_STRATEGY,
+  excluded_account_ids: [],
+  candidate_min_percent: 5,
+  rate_limit_cooldown_seconds: 60,
+};
 
 export type TrayMainTab = 'dispatch' | 'usage';
 export type TrayTimeRange = 'today' | '7d' | '30d' | 'all';

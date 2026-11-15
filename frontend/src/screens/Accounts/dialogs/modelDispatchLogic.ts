@@ -216,12 +216,6 @@ function normalizeBaseStrategy(raw: unknown): ModelDispatchBaseStrategy | null {
   return null;
 }
 
-export function resolveEffectiveBaseStrategy(
-  cfg: Pick<AccountPoolRelayConfig, 'model_dispatch_fallback_strategy'> | null | undefined,
-): ModelDispatchBaseStrategy {
-  return normalizeBaseStrategy(cfg?.model_dispatch_fallback_strategy) ?? 'FAILOVER_RELAY';
-}
-
 export function resolveCorePoolStrategy(
   cfg:
     | {

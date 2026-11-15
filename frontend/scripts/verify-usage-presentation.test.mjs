@@ -6,12 +6,12 @@ import {
   resolveUsageDisplayState,
   toggleMultiFilterItem,
   toggleMultiFilterBatch,
-} from './usageStatsController.ts';
-import { usageCostLabel, formatUsdAmount, formatUsageAxisLabel } from './usageNumberFormatter.ts';
-import { downsampleBuckets, prepareUsageTrendBuckets } from './chartGeometry.ts';
-import { getHeatmapStartDate, getHeatmapLevel, buildHeatmapGrid } from './heatmapGrid.ts';
-import { zhCN } from '../../../i18n/zh_CN.ts';
-import { enUS } from '../../../i18n/en_US.ts';
+} from '../src/screens/Usage/lib/usageStatsController.ts';
+import { usageCostLabel, formatUsdAmount, formatUsageAxisLabel } from '../src/screens/Usage/lib/usageNumberFormatter.ts';
+import { downsampleBuckets, prepareUsageTrendBuckets } from '../src/screens/Usage/lib/chartGeometry.ts';
+import { getHeatmapStartDate, getHeatmapLevel, buildHeatmapGrid } from '../src/screens/Usage/lib/heatmapGrid.ts';
+import { zhCN } from '../src/i18n/zh_CN.ts';
+import { enUS } from '../src/i18n/en_US.ts';
 
 for (const [locale, dict, known] of [
   ['zh-CN', zhCN, '已知费用'],

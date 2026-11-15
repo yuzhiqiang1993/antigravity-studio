@@ -778,7 +778,7 @@ async function main() {
     const { execFileSync } = await import('node:child_process');
     execFileSync(process.execPath, [
       '--experimental-strip-types', '--test',
-      join(FRONTEND, 'src/screens/Usage/lib/usagePresentation.test.mjs'),
+      join(FRONTEND, 'scripts/verify-usage-presentation.test.mjs'),
     ], { stdio: 'inherit', timeout: 60_000 });
     execFileSync('bun', ['test', join(FRONTEND, 'scripts/verify-store-snapshots.test.mjs')],
       { stdio: 'inherit', timeout: 60_000, cwd: FRONTEND });
@@ -2110,15 +2110,6 @@ async function main() {
       }),
     ],
     [false, false, false, true]
-  );
-  check(
-    'resolveEffectiveBaseStrategy rejects MODEL_DISPATCH recursion and unknown values',
-    [
-      dispatchLogic.resolveEffectiveBaseStrategy({ model_dispatch_fallback_strategy: 'MODEL_DISPATCH' }),
-      dispatchLogic.resolveEffectiveBaseStrategy({ model_dispatch_fallback_strategy: 'unknown' }),
-      dispatchLogic.resolveEffectiveBaseStrategy({ model_dispatch_fallback_strategy: 'STICKY_SESSION' }),
-    ],
-    ['FAILOVER_RELAY', 'FAILOVER_RELAY', 'STICKY_SESSION']
   );
   check(
     'normalizeModelPreferredAccountsMap merges series aliases, deduplicates account IDs, and drops empty entries',

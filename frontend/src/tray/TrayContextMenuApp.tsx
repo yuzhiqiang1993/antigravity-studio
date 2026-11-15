@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronRight,
@@ -16,10 +16,8 @@ import { StudioApi } from '../ipc/bindings';
 import { StudioEvents } from '../ipc/events';
 import type { AccountPoolRelayConfig } from '../mygo';
 import { useThemeStore } from '../stores/useThemeStore';
-import { applyTheme } from '../theme/applyTheme';
 import type { AppConfig } from '../types';
 import {
-  DEFAULT_ACCOUNT_POOL_STRATEGY,
   accountPoolStrategyLabel,
   type AccountPoolRelayStrategy,
 } from '../utils/accountPoolStrategy';
@@ -29,18 +27,14 @@ import {
   resolveModelDispatchEnabled,
 } from '../screens/Accounts/dialogs/modelDispatchLogic';
 import {
+  DEFAULT_RELAY_CONFIG,
   getTrayBentoCardStyle,
   getTrayCopy,
 } from './trayTokens';
-
-const DEFAULT_RELAY_CONFIG: AccountPoolRelayConfig = {
-  enabled: true,
-  model_dispatch_enabled: false,
-  strategy: DEFAULT_ACCOUNT_POOL_STRATEGY,
-  excluded_account_ids: [],
-  candidate_min_percent: 5,
-  rate_limit_cooldown_seconds: 60,
-};
+import {
+  enforceTransparentViewport,
+  useTrayWindowLifecycle,
+} from './useTrayWindowLifecycle';
 
 const MENU_STRATEGIES: AccountPoolRelayStrategy[] = [
   'RESET_FIRST',
@@ -49,29 +43,7 @@ const MENU_STRATEGIES: AccountPoolRelayStrategy[] = [
   'ROUND_ROBIN',
 ];
 
-function enforceTransparentViewport(): void {
-  if (typeof document === 'undefined') return;
-  document.documentElement.style.setProperty('background', 'transparent', 'important');
-  document.documentElement.style.setProperty('background-color', 'transparent', 'important');
-  document.body.style.setProperty('background', 'transparent', 'important');
-  document.body.style.setProperty('background-color', 'transparent', 'important');
-  document.body.style.overflow = 'hidden';
-}
-
 export const TrayContextMenuApp: React.FC = () => {
-  const themeMode = useThemeStore((s) => s.themeMode);
-  const palette = useThemeStore((s) => s.palette);
-  const language = useThemeStore((s) => s.language);
-  const copy = useMemo(() => getTrayCopy(language), [language]);
-
-  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return false;
-    return window.matchMedia('(prefers-color-scheme: dark)').matches;
-  });
-
-  const isDark =
-    themeMode === 'dark' || (themeMode === 'system' && systemPrefersDark);
-
   const [proxyRunning, setProxyRunning] = useState<boolean>(false);
   const proxyRunningRef = useRef<boolean>(false);
   const [proxyPort, setProxyPort] = useState<number>(8321);
@@ -81,7 +53,6 @@ export const TrayContextMenuApp: React.FC = () => {
   const appConfigRef = useRef<AppConfig | null>(null);
   const configSyncSeqRef = useRef<number>(0);
   const appliedConfigSeqRef = useRef<number>(0);
-  const mountedRef = useRef<boolean>(false);
   const [relayConfig, setRelayConfig] = useState<AccountPoolRelayConfig>(DEFAULT_RELAY_CONFIG);
   const [relaySaving, setRelaySaving] = useState<boolean>(false);
   const [accountCount, setAccountCount] = useState<number | null>(null);
@@ -91,64 +62,7 @@ export const TrayContextMenuApp: React.FC = () => {
   const [lightweightMode, setLightweightMode] = useState<boolean>(false);
   const [lightweightSaving, setLightweightSaving] = useState<boolean>(false);
 
-  const lastVisibilitySyncAtRef = useRef<number>(0);
   const delayedSummaryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // 1. 强制根视口透明，避免圆角外部漏底白边
-  useLayoutEffect(() => {
-    mountedRef.current = true;
-    const html = document.documentElement;
-    const body = document.body;
-    const prevHtmlBg = html.style.getPropertyValue('background');
-    const prevHtmlBgPriority = html.style.getPropertyPriority('background');
-    const prevHtmlBgColor = html.style.getPropertyValue('background-color');
-    const prevHtmlBgColorPriority = html.style.getPropertyPriority('background-color');
-    const prevBodyBg = body.style.getPropertyValue('background');
-    const prevBodyBgPriority = body.style.getPropertyPriority('background');
-    const prevBodyBgColor = body.style.getPropertyValue('background-color');
-    const prevBodyBgColorPriority = body.style.getPropertyPriority('background-color');
-    const prevOverflow = body.style.overflow;
-
-    enforceTransparentViewport();
-
-    return () => {
-      mountedRef.current = false;
-      if (prevHtmlBg) html.style.setProperty('background', prevHtmlBg, prevHtmlBgPriority);
-      else html.style.removeProperty('background');
-      if (prevHtmlBgColor) {
-        html.style.setProperty('background-color', prevHtmlBgColor, prevHtmlBgColorPriority);
-      } else {
-        html.style.removeProperty('background-color');
-      }
-      if (prevBodyBg) body.style.setProperty('background', prevBodyBg, prevBodyBgPriority);
-      else body.style.removeProperty('background');
-      if (prevBodyBgColor) {
-        body.style.setProperty('background-color', prevBodyBgColor, prevBodyBgColorPriority);
-      } else {
-        body.style.removeProperty('background-color');
-      }
-      body.style.overflow = prevOverflow;
-    };
-  }, []);
-
-  // 2. 先应用本地主题；配置读取成功后由 applyAppConfig 同步主题
-  useEffect(() => {
-    applyTheme(themeMode, palette);
-    enforceTransparentViewport();
-  }, [themeMode, palette, systemPrefersDark]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mql = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = (e: MediaQueryListEvent) => {
-      setSystemPrefersDark(e.matches);
-      const st = useThemeStore.getState();
-      applyTheme(st.themeMode, st.palette);
-      enforceTransparentViewport();
-    };
-    mql.addEventListener('change', onChange);
-    return () => mql.removeEventListener('change', onChange);
-  }, []);
 
   const applyAppConfig = useCallback((cfg: AppConfig | null | undefined, seq: number) => {
     if (!cfg || !mountedRef.current) return;
@@ -222,42 +136,19 @@ export const TrayContextMenuApp: React.FC = () => {
     await Promise.all([fetchSummary(), fetchLatestConfig()]);
   }, [fetchLatestConfig, fetchSummary]);
 
-  // 初始加载
-  useEffect(() => {
+  const handleWindowSync = useCallback(() => {
     void syncMenuState();
   }, [syncMenuState]);
 
-  // 每次弹出聚焦或恢复可见时刷新（150ms 短合并窗口）
+  const { language, isDark, mountedRef } = useTrayWindowLifecycle({
+    onSync: handleWindowSync,
+    throttleMs: 150,
+  });
+  const copy = useMemo(() => getTrayCopy(language), [language]);
+
+  // 初始加载
   useEffect(() => {
-    const triggerSync = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-        return;
-      }
-      const now = Date.now();
-      if (now - lastVisibilitySyncAtRef.current < 150) {
-        return;
-      }
-      lastVisibilitySyncAtRef.current = now;
-      void syncMenuState();
-    };
-
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        triggerSync();
-      } else {
-        lastVisibilitySyncAtRef.current = 0;
-      }
-    };
-
-    const onBlur = () => { lastVisibilitySyncAtRef.current = 0; };
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    window.addEventListener('focus', triggerSync);
-    window.addEventListener('blur', onBlur);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      window.removeEventListener('focus', triggerSync);
-      window.removeEventListener('blur', onBlur);
-    };
+    void syncMenuState();
   }, [syncMenuState]);
 
   // 订阅事件总线，确保与左键面板及主窗口状态实时一致

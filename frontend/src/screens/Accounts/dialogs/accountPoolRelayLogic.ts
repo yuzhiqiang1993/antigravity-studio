@@ -73,14 +73,6 @@ export function relayAccountPercent(
   return percentOf(familyBuckets(snapshot, family));
 }
 
-export function relayAccountMinPercent(
-  account: AccountInfo,
-  snapshot: AccountQuotaSnapshot | undefined,
-  group?: SchedulingGroup,
-): number | null {
-  return group ? relayAccountPercent(account, snapshot, group) : null;
-}
-
 export function isRelayTokenInvalid(
   account: AccountInfo,
   snapshot: AccountQuotaSnapshot | undefined

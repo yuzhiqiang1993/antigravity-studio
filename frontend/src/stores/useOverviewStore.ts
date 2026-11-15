@@ -13,7 +13,7 @@ import {
   useInFlightSessionStore,
 } from './useInFlightSessionStore';
 
-const RECENT_LOG_LIMIT = 20;
+export const RECENT_LOG_LIMIT = 20;
 let recentLogsRequest = 0;
 // Both snapshot endpoints write hosts; only the latest-started request may commit them.
 let hostsRequest = 0;
@@ -33,11 +33,16 @@ function mergeHostSnapshot(hosts: HostDetailedStatus[], current: HostDetailedSta
   });
 }
 
-function mergeRecentLogs(logs: ActivityLog[]): ActivityLog[] {
-  return [...new Map(logs.filter((log) => log.id && log.status_code !== 0)
-    .map((log) => [log.id, log])).values()]
+export function mergeRecentLogs(logs: ActivityLog[], limit: number = RECENT_LOG_LIMIT): ActivityLog[] {
+  return [
+    ...new Map(
+      logs
+        .filter((log) => log && log.id && log.status_code !== 0)
+        .map((log) => [log.id, log])
+    ).values(),
+  ]
     .sort((a, b) => b.timestamp - a.timestamp)
-    .slice(0, RECENT_LOG_LIMIT);
+    .slice(0, limit);
 }
 
 function hostEqual(x: HostDetailedStatus, y: HostDetailedStatus): boolean {
