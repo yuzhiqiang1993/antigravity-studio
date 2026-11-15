@@ -13,11 +13,13 @@ import {
   buildSessionCopyTooltip,
   clientSourceIcon,
   highlightMatch,
+  resolveCompactGridLayout,
   type ActivityStreamLabels,
   type ActivityStreamRowItem,
 } from './ActivityStreamRow';
 import {
   groupActivityStreamRows,
+  type ActivityListDensity,
   type ActivityListMode,
 } from './activityCluster';
 
@@ -34,6 +36,7 @@ export interface ActivityClusterListProps {
   entries: ActivityClusterEntryInput[];
   en: boolean;
   mode?: ActivityListMode;
+  density?: ActivityListDensity;
   embedded?: boolean;
   searchTerm?: string;
   copiedSessionId?: string | null;
@@ -52,6 +55,7 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
   entries,
   en,
   mode = 'cluster',
+  density = 'compact',
   embedded = false,
   searchTerm = '',
   copiedSessionId,
@@ -59,8 +63,10 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
   onCopySessionId,
 }) => {
   const groups = useMemo(() => groupActivityStreamRows(entries, mode), [entries, mode]);
+  const hasDatePrefix = useMemo(() => entries.some((e) => e.item.mainTime.includes(' ')), [entries]);
   const [collapsedKeys, setCollapsedKeys] = useState<Record<string, boolean>>({});
   const [expandedMoreKeys, setExpandedMoreKeys] = useState<Record<string, boolean>>({});
+  const isCompact = density === 'compact';
 
   const toggleCollapse = (clusterIdentity: string) => {
     setCollapsedKeys((prev) => ({
@@ -76,35 +82,63 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
     }));
   };
 
+  const renderCompactHeader = (isClusterHead: boolean) => {
+    if (!isCompact) return null;
+    const { gridClass, headerColClass } = resolveCompactGridLayout(isClusterHead, hasDatePrefix);
+    return (
+      <div
+        aria-hidden="true"
+        className={`hidden ${gridClass} ${
+          !isClusterHead && embedded ? 'px-4' : 'px-3.5'
+        } py-1.5 bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_34%,var(--md-sys-color-surface))] border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)] text-xs font-semibold text-[var(--studio-text-tertiary)] select-none`}
+      >
+        <div>{labels?.colTime ?? (en ? 'Time' : '时间')}</div>
+        <div>{labels?.colAction ?? (en ? 'Action' : '动作')}</div>
+        {!isClusterHead && <div>{labels?.colSession ?? (en ? 'Session' : '所属会话')}</div>}
+        <div className={headerColClass}>{labels?.colModel ?? (en ? 'Model' : '实际模型')}</div>
+        <div className={headerColClass}>{labels?.colAccount ?? (en ? 'Account' : '实际账号')}</div>
+        <div className="text-right">{labels?.colTtft ?? (en ? 'TTFT' : '首字')}</div>
+        <div className="text-right">{labels?.colDuration ?? (en ? 'Duration' : '耗时')}</div>
+        <div className="text-right">{labels?.colRate ?? (en ? 'TPS' : '速率')}</div>
+        <div className="text-right">{labels?.colContext ?? (en ? 'Context' : '上下文')}</div>
+      </div>
+    );
+  };
+
   if (mode === 'timeline') {
     return (
       <div
         className={
           embedded
-            ? '@container divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]'
-            : '@container rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[var(--md-sys-color-surface)] shadow-2xs overflow-hidden divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]'
+            ? '@container'
+            : '@container rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[var(--md-sys-color-surface)] shadow-2xs overflow-hidden'
         }
       >
-        {groups.map((group) => {
-          const { entry } = group.entries[0];
-          return (
-            <ActivityStreamRow
-              key={entry.key}
-              item={entry.item}
-              en={en}
-              variant="timeline"
-              embedded={embedded}
-              isSelected={entry.isSelected}
-              clickable={entry.clickable}
-              searchTerm={searchTerm}
-              copiedSessionId={copiedSessionId}
-              ariaLabel={entry.ariaLabel}
-              labels={labels}
-              onClick={entry.onClick}
-              onCopySessionId={onCopySessionId}
-            />
-          );
-        })}
+        {renderCompactHeader(false)}
+        <div className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]">
+          {groups.map((group) => {
+            const { entry } = group.entries[0];
+            return (
+              <ActivityStreamRow
+                key={entry.key}
+                item={entry.item}
+                en={en}
+                variant="timeline"
+                density={density}
+                hasDatePrefix={hasDatePrefix}
+                embedded={embedded}
+                isSelected={entry.isSelected}
+                clickable={entry.clickable}
+                searchTerm={searchTerm}
+                copiedSessionId={copiedSessionId}
+                ariaLabel={entry.ariaLabel}
+                labels={labels}
+                onClick={entry.onClick}
+                onCopySessionId={onCopySessionId}
+              />
+            );
+          })}
+        </div>
       </div>
     );
   }
@@ -120,6 +154,8 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
               item={entry.item}
               en={en}
               variant="standalone"
+              density={density}
+              hasDatePrefix={hasDatePrefix}
               isSelected={entry.isSelected}
               clickable={entry.clickable}
               searchTerm={searchTerm}
@@ -143,15 +179,15 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
 
         const sessionTitleNode = header.sessionTitle ? (
           <>
-            <MessageSquare size={12.5} className="shrink-0 text-[var(--studio-text-accent)]" />
-            <span className="truncate font-semibold text-[13px] text-[var(--studio-text-primary)]">
+            <MessageSquare size={13.5} className="shrink-0 text-[var(--studio-text-accent)]" />
+            <span className="truncate font-semibold text-[13.5px] text-[var(--studio-text-primary)]">
               {highlightMatch(header.sessionTitle, searchTerm)}
             </span>
           </>
         ) : header.sessionId ? (
           <>
-            <MessageSquare size={12.5} className="shrink-0 text-[var(--studio-icon-muted)]" />
-            <span className="truncate font-medium text-xs text-[var(--studio-text-secondary)]">
+            <MessageSquare size={13.5} className="shrink-0 text-[var(--studio-icon-muted)]" />
+            <span className="truncate font-medium text-[12.5px] text-[var(--studio-text-secondary)]">
               {en ? 'Untitled session' : '未命名会话'}
             </span>
           </>
@@ -180,13 +216,13 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
             {/* 聚落组头：只保留会话静态上下文（客户端 · 工作区 · 可点击复制 ID 的会话标题 · 条数） */}
             <header
               onClick={hasMultiple ? () => toggleCollapse(clusterIdentity) : undefined}
-              className={`flex items-center justify-between gap-3 px-3 py-1.5 bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_32%,var(--md-sys-color-surface))] border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)] text-xs min-w-0 ${
+              className={`flex items-center justify-between gap-3 px-3.5 py-2 bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_34%,var(--md-sys-color-surface))] border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)] text-[12.5px] min-w-0 ${
                 hasMultiple ? 'cursor-pointer hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_52%,var(--md-sys-color-surface))]' : ''
               } ${isCollapsed ? 'border-b-0' : ''}`}
             >
               <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden whitespace-nowrap">
-                <span className="inline-flex items-center gap-1 font-semibold text-[var(--studio-text-secondary)] shrink-0">
-                  <ClientIcon size={12.5} className="shrink-0 text-[var(--studio-icon-muted)]" />
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--studio-text-secondary)] shrink-0">
+                  <ClientIcon size={13} className="shrink-0 text-[var(--studio-icon-muted)]" />
                   <span>{header.clientLabel}</span>
                 </span>
 
@@ -194,14 +230,14 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
                   <>
                     <span className="text-[var(--studio-text-muted)] font-bold select-none shrink-0">·</span>
                     <span
-                      className="inline-flex items-center gap-1 text-[var(--studio-text-secondary)] font-medium shrink-0 max-w-[160px] @[900px]:max-w-[240px] @[1200px]:max-w-[320px] truncate"
+                      className="inline-flex items-center gap-1 text-[var(--studio-text-secondary)] font-medium shrink min-w-0 max-w-[160px] @[900px]:max-w-[240px] @[1200px]:max-w-[320px] truncate"
                       title={
                         header.workspacePath
                           ? `${header.workspaceName}\n${header.workspacePath}`
                           : header.workspaceName
                       }
                     >
-                      <Folder size={11.5} className="shrink-0 text-[var(--studio-icon-muted)]" />
+                      <Folder size={12} className="shrink-0 text-[var(--studio-icon-muted)]" />
                       <span className="truncate">{highlightMatch(header.workspaceName, searchTerm)}</span>
                     </span>
                   </>
@@ -210,7 +246,7 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
                 {sessionTitleNode && (
                   <>
                     <span className="text-[var(--studio-text-muted)] font-bold select-none shrink-0">·</span>
-                    <div className="min-w-0 shrink overflow-hidden">
+                    <div className="min-w-0 flex-1 overflow-hidden">
                       {header.sessionId && onCopySessionId ? (
                         <StudioTooltip
                           position="above"
@@ -228,10 +264,10 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
                           >
                             {sessionTitleNode}
                             {copiedSessionId === header.sessionId ? (
-                              <Check size={12} className="shrink-0 text-[var(--studio-text-success)]" />
+                              <Check size={12.5} className="shrink-0 text-[var(--studio-text-success)]" />
                             ) : (
                               <Copy
-                                size={11}
+                                size={11.5}
                                 className="shrink-0 opacity-0 group-hover/title:opacity-85 transition-opacity text-[var(--studio-text-secondary)]"
                               />
                             )}
@@ -246,20 +282,20 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
 
                 {header.isSubagent && (
                   <span
-                    className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-[1px] text-[11px] font-semibold border studio-badge-info select-none"
+                    className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-[1px] text-[11.5px] font-semibold border studio-badge-info select-none"
                     title={labels?.subagentTitle || (en ? 'Subagent session' : '该请求来自子代理（Subagent）会话')}
                   >
-                    <Bot size={11} className="shrink-0" />
+                    <Bot size={11.5} className="shrink-0" />
                     <span>{labels?.subagent || (en ? 'Subagent' : '子代理')}</span>
                   </span>
                 )}
               </div>
 
               {hasMultiple && (
-                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full px-2 py-[1px] text-[10.5px] font-mono font-semibold bg-[color-mix(in_srgb,var(--md-sys-color-surface)_85%,transparent)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] text-[var(--studio-text-secondary)] select-none">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-mono font-semibold bg-[color-mix(in_srgb,var(--md-sys-color-surface)_85%,transparent)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] text-[var(--studio-text-secondary)] select-none">
                   <span>{group.entries.length} {en ? (group.entries.length === 1 ? 'item' : 'items') : '条'}</span>
                   <ChevronDown
-                    size={11}
+                    size={12}
                     className={`transition-transform duration-150 ${isCollapsed ? '-rotate-90' : ''}`}
                   />
                 </span>
@@ -281,12 +317,15 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
 
               return (
                 <div className="flex flex-col">
+                  {renderCompactHeader(true)}
                   {visibleEntries.map(({ entry, accountChanged, modelChanged }, idx) => (
                     <ActivityStreamRow
                       key={entry.key}
                       item={entry.item}
                       en={en}
                       variant="clustered"
+                      density={density}
+                      hasDatePrefix={hasDatePrefix}
                       hasTimelineSpine={visibleEntries.length > 1}
                       isFirstInCluster={idx === 0}
                       isLastInCluster={idx === visibleEntries.length - 1}
@@ -306,7 +345,7 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
                     <button
                       type="button"
                       onClick={() => toggleExpandMore(clusterIdentity)}
-                      className="flex items-center justify-center gap-1.5 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_20%,var(--md-sys-color-surface))] py-1.5 text-[11.5px] font-medium text-[var(--studio-text-secondary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_45%,var(--md-sys-color-surface))] hover:text-[var(--studio-text-accent)] transition-colors cursor-pointer"
+                      className="flex items-center justify-center gap-1.5 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_20%,var(--md-sys-color-surface))] py-2 text-[12.5px] font-semibold text-[var(--studio-text-secondary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_45%,var(--md-sys-color-surface))] hover:text-[var(--studio-text-accent)] transition-colors cursor-pointer"
                     >
                       <ChevronDown
                         size={12}

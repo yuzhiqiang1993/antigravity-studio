@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import { test } from 'bun:test';
+import { afterEach, test } from 'bun:test';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { useActivityViewStore } from '../src/stores/useActivityViewStore.ts';
+import { ActivityClusterList } from '../src/screens/Activity/ActivityClusterList.tsx';
 import {
   activityCost, activityDuration, activityModelSubtitle, activityResponseModel, activityRoutingReason,
   activityTimeParts, activityTokenLabel, activityTokenTooltip, activityTotalTokens,
@@ -490,5 +494,114 @@ test('groupActivityStreamRows merges concurrent session rows across interruption
   assert.equal(groups[3].kind, 'session');
   assert.equal(groups[3].entries[0].entry.key, '6');
 });
+
+const initialActivityViewState = useActivityViewStore.getState();
+afterEach(() => {
+  useActivityViewStore.setState(initialActivityViewState, true);
+});
+
+test('ActivityClusterList compact mode hides intermediate routing while preserving table headers and core outputs', () => {
+  const sampleItem = {
+    id: 'row-compact-1',
+    statusCode: 200,
+    statusTone: 'success',
+    statusText: '200',
+    mainTime: '22:31:17',
+    phaseLabel: '执行命令',
+    visualCategory: 'command_exec',
+    retryCount: 0,
+    sessionId: 'sess-ui-1',
+    sessionTitle: '重构日志列表',
+    workspaceName: 'antigravity-studio-core',
+    displayModel: 'gemini-4-hydrogen-high',
+    upstreamModel: 'gemini-4-hydrogen',
+    clientKind: 'antigravity_app',
+    clientLabel: 'Antigravity App',
+    isOfficial: true,
+    routingStrategy: 'STICKY_SESSION',
+    strategyLabel: '粘性会话',
+    isRelayed: true,
+    hostAccount: 'host.origin@example.test',
+    routedAccount: 'actual.worker@example.test',
+    durationMs: 6530,
+    firstTokenMs: 5850,
+    inputTokens: 2300,
+    outputTokens: 10400,
+    cacheHitPct: 97,
+    cacheReadTokens: 77600,
+    contextTokens: 79900,
+    tokensPerSecond: 152,
+    costLabel: '≈$0.011',
+  };
+  const entries = [{ key: sampleItem.id, item: sampleItem, clickable: true }];
+
+  const detailedHtml = renderToStaticMarkup(
+    React.createElement(ActivityClusterList, {
+      entries,
+      en: false,
+      mode: 'cluster',
+      density: 'detailed',
+    }),
+  );
+  assert.match(detailedHtml, /gemini-4-hydrogen-high/);
+  assert.match(detailedHtml, /粘性会话/);
+  assert.match(detailedHtml, /host\.origin@example\.test/);
+  assert.match(detailedHtml, /actual\.worker@example\.test/);
+  assert.match(detailedHtml, /5\.85s/);
+  assert.match(detailedHtml, /≈\$0\.011/);
+
+  const compactClusterHtml = renderToStaticMarkup(
+    React.createElement(ActivityClusterList, {
+      entries,
+      en: false,
+      mode: 'cluster',
+      density: 'compact',
+    }),
+  );
+  assert.match(compactClusterHtml, /dispatch-table-row/);
+  assert.match(compactClusterHtml, /实际模型/);
+  assert.match(compactClusterHtml, /实际账号/);
+  assert.match(compactClusterHtml, /首字/);
+  assert.match(compactClusterHtml, /5\.85s/);
+  assert.match(compactClusterHtml, /gemini-4-hydrogen/);
+  assert.match(compactClusterHtml, /actual\.worker@example\.test/);
+  assert.doesNotMatch(compactClusterHtml, /gemini-4-hydrogen-high/);
+  assert.doesNotMatch(compactClusterHtml, /粘性会话/);
+  assert.doesNotMatch(compactClusterHtml, /host\.origin@example\.test/);
+  assert.doesNotMatch(compactClusterHtml, /≈\$0\.011/);
+
+  const datedTimelineHtml = renderToStaticMarkup(
+    React.createElement(ActivityClusterList, {
+      entries: [
+        {
+          key: 'dated-1',
+          item: {
+            ...sampleItem,
+            id: 'dated-1',
+            mainTime: '2026-11-14 23:37:26',
+          },
+        },
+      ],
+      en: false,
+      mode: 'timeline',
+      density: 'compact',
+    }),
+  );
+  assert.match(datedTimelineHtml, /11-14 23:37:26/);
+  assert.match(datedTimelineHtml, /所属会话/);
+  assert.match(datedTimelineHtml, /重构日志列表/);
+  assert.doesNotMatch(datedTimelineHtml, /粘性会话/);
+});
+
+test('useActivityViewStore defaults to compact mode and switches density independently of list modes', () => {
+  const store = useActivityViewStore.getState();
+  assert.equal(store.density, 'compact');
+  store.setDensity('detailed');
+  store.setActivityListMode('timeline');
+  assert.equal(useActivityViewStore.getState().density, 'detailed');
+  assert.equal(useActivityViewStore.getState().activityListMode, 'timeline');
+  assert.equal(useActivityViewStore.getState().overviewListMode, 'cluster');
+});
+
 
 

@@ -1,6 +1,7 @@
 import type { ActivityStreamRowItem } from './streamRowBuilders';
 
 export type ActivityListMode = 'cluster' | 'timeline';
+export type ActivityListDensity = 'detailed' | 'compact';
 
 export interface RouteSignature {
   account: string | null;

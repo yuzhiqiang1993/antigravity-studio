@@ -52,6 +52,15 @@ export interface ActivityStreamLabels {
   subagentTitle?: string;
   upstreamModelTooltip?: string;
   officialAccount?: string;
+  colTime?: string;
+  colAction?: string;
+  colSession?: string;
+  colModel?: string;
+  colAccount?: string;
+  colTtft?: string;
+  colDuration?: string;
+  colRate?: string;
+  colContext?: string;
 }
 
 export interface ActivityStreamRowItem {

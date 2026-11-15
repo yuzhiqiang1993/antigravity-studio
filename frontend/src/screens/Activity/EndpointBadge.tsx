@@ -115,7 +115,7 @@ export function EndpointBadge({
         <span>{label}</span>
       </span>
       {(retryCount ?? 0) > 0 && (
-        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11px] font-bold studio-badge-warning shrink-0">
+        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11.5px] font-bold studio-badge-warning shrink-0">
           <RefreshCw size={11} className="shrink-0" />
           <span>{retryLabel ?? `重试 ${retryCount}`}</span>
         </span>
