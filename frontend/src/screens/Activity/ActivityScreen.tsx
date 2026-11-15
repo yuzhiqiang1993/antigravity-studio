@@ -16,6 +16,7 @@ import { buildStreamRowFromActivityLog } from './ActivityStreamRow';
 import { ActivityClusterList } from './ActivityClusterList';
 import { ActivityLatencyStrip } from './ActivityMasterHeader';
 import { PageHeader } from '../../components/PageHeader';
+import { StudioTooltip } from '../../components/StudioTooltip';
 import { StudioDateRangePicker } from '../../components/StudioDateRangePicker';
 import type { ActivityLogFilter, CustomDateRange } from '../../mygo';
 import { usePageVisibility, useVisibilityAwarePolling } from '../../hooks/usePageVisibility';
@@ -32,6 +33,7 @@ import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useModelStore } from '../../stores/useModelStore';
 import { useSessionStore } from '../../stores/useSessionStore';
 import { useInFlightSessionStore } from '../../stores/useInFlightSessionStore';
+import { useActivityViewStore } from '../../stores/useActivityViewStore';
 import { copySessionIdToClipboard } from '../../utils/sessionCopy';
 import { workspaceFileName } from '../Sessions/filterAndSorter';
 
@@ -74,7 +76,10 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [autoScroll, setAutoScroll] = useState(true);
-  const [listMode, setListMode] = useState<'cluster' | 'timeline'>('cluster');
+  const density = useActivityViewStore((st) => st.density);
+  const setDensity = useActivityViewStore((st) => st.setDensity);
+  const listMode = useActivityViewStore((st) => st.activityListMode);
+  const setListMode = useActivityViewStore((st) => st.setActivityListMode);
   const [selectedLog, setSelectedLog] = useState<ActivityLog | null>(null);
   const [payloadState, setPayloadState] = useState<{
     logId: string;
@@ -326,6 +331,15 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     subagentTitle: (s as any).activityBadgeSubagentTitle,
     upstreamModelTooltip: (s as any).topologyTickerUpstreamModelTooltip,
     officialAccount: (s as any).activityDefaultAccount,
+    colTime: s.activityColTime,
+    colAction: s.activityColAction,
+    colSession: s.activityColSession,
+    colModel: s.activityColModel,
+    colAccount: s.activityColAccount,
+    colTtft: s.activityColTtft,
+    colDuration: s.activityColDuration,
+    colRate: s.activityColRate,
+    colContext: s.activityColContext,
   }), [s]);
 
   const hasPendingLog = useMemo(
@@ -541,25 +555,50 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     <button
       key={label}
       onClick={onClear}
-      className="inline-flex items-center gap-1 rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)] cursor-pointer transition-all duration-150 active:scale-[0.98] hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)]"
+      className="inline-flex items-center gap-1 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-primary)_32%,var(--md-sys-color-outline-variant))] bg-[var(--md-sys-color-surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--studio-text-secondary)] cursor-pointer transition-all duration-150 active:scale-[0.98] hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_55%,transparent)] hover:text-[var(--studio-text-primary)]"
     >
-      {label}
-      <X size={10} />
+      <span>{label}</span>
+      <X size={11} className="text-[var(--studio-text-tertiary)]" />
     </button>
   );
   const hasActiveQuery = isFilterActive(filter) || searchTerm.trim().length > 0;
+  const retentionLabel = retentionDays == null ? s.activityRetainedLogsOnly : t('activityRetentionDays', { days: retentionDays });
 
   return (
     <div className="flex h-full w-full flex-col gap-3 overflow-hidden px-4 sm:px-5 pt-4 pb-2 select-none">
-      {/* 1. 顶部大标题与 Badge 计数 (统一使用 PageHeader，与 Sessions / Usage 完全对齐) */}
+      {/* 1. 顶部大标题与保留期元信息 */}
       <PageHeader
         title={(s as any).activityPageTitle || "调用日志"}
         badge={
-          <span className="rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)] px-2.5 py-0.5 text-sm font-semibold tabular-nums text-[var(--studio-text-accent)] font-mono">
-            {pageData ? stats.total_count : isLoading || loadError ? '—' : 0}
-          </span>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span className="rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)] px-2.5 py-0.5 text-sm font-semibold tabular-nums text-[var(--studio-text-accent)] font-mono">
+              {pageData ? stats.total_count : isLoading || loadError ? '—' : 0}
+            </span>
+            <StudioTooltip position="below" text={s.activityRetentionHint}>
+              <span className="hidden md:inline-flex items-center gap-1 text-xs font-medium text-[var(--studio-text-tertiary)] whitespace-nowrap cursor-help">
+                <Clock size={12.5} className="text-[var(--studio-text-muted)] shrink-0" />
+                <span>{retentionLabel}</span>
+              </span>
+            </StudioTooltip>
+          </div>
         }
-        actions={
+        className="pb-0"
+      />
+
+      {/* 2. 顶栏控制台（磨砂玻璃卡片） */}
+      <ActivityMasterHeader
+        timeRange={timeRange}
+        customRange={customRange}
+        onTimeRangeChange={(next) => next === 'custom' ? setShowDatePicker(true) : changeTimeRange(next)}
+        searchTerm={searchTerm}
+        onSearchTermChange={setSearchTerm}
+        filter={filter}
+        onOpenFilterDialog={() => setShowFilterDialog(true)}
+        autoScroll={autoScroll}
+        canAutoScroll={followsNow}
+        onToggleAutoScroll={() => handleToggleAutoScroll(!autoScroll)}
+        onClearLogs={handleClearLogs}
+        latencyStrip={
           <ActivityLatencyStrip
             stats={stats}
             ttftSplit={ttftSplit}
@@ -571,27 +610,13 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
             s={s}
           />
         }
-        className="pb-0"
-      />
-
-      {/* 2. 顶栏控制台（磨砂玻璃卡片，1:1 对齐会话管理 SessionMasterHeader） */}
-      <ActivityMasterHeader
-        timeRange={timeRange}
-        customRange={customRange}
-        onTimeRangeChange={(next) => next === 'custom' ? setShowDatePicker(true) : changeTimeRange(next)}
-        retentionHint={retentionDays == null ? s.activityRetainedLogsOnly : t('activityRetentionDays', { days: retentionDays })}
-        searchTerm={searchTerm}
-        onSearchTermChange={setSearchTerm}
-        filter={filter}
-        onOpenFilterDialog={() => setShowFilterDialog(true)}
-        autoScroll={autoScroll}
-        onToggleAutoScroll={() => handleToggleAutoScroll(!autoScroll)}
-        onClearLogs={handleClearLogs}
         stats={stats}
         setFilter={(next) => {
           setFilter(next);
           setCurrentPage(1);
         }}
+        density={density}
+        onDensityChange={setDensity}
         listMode={listMode}
         onListModeChange={setListMode}
         s={s}
@@ -599,7 +624,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
 
       {/* 3. 活跃筛选标签栏（若有筛选条件时展示） */}
       {hasActiveQuery && (
-        <div className="flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--md-sys-color-outline-variant)]/65 bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_26%,var(--md-sys-color-surface))] px-3.5 py-1.5 shrink-0">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {searchTerm.trim() &&
               renderFilterChip(`搜索: ${searchTerm.trim()}`, () => setSearchTerm(""))}
@@ -698,6 +723,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
             }))}
             en={en}
             mode={listMode}
+            density={density}
             searchTerm={searchTerm}
             copiedSessionId={copiedId}
             labels={streamLabels}
