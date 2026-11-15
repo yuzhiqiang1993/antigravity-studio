@@ -22,21 +22,6 @@ import (
 
 const providerCatalogTimeout = 15 * time.Second
 
-// ResolveModelsEndpoint 计算模型列表端点。
-func ResolveModelsEndpoint(provider model.Provider) string {
-	return network.ResolveModelsEndpoint(provider)
-}
-
-// HasAPIVersionSegment 判断地址路径中是否已有 API 版本段（v1 / v1beta / v1beta1 / v4 等）。
-func HasAPIVersionSegment(rawURL string) bool {
-	return network.HasAPIVersionSegment(rawURL)
-}
-
-// IsAPIVersionSegment 判断单个路径段是否为 API 版本号（如 v1 / v1beta / v4）。
-func IsAPIVersionSegment(segment string) bool {
-	return network.IsAPIVersionSegment(segment)
-}
-
 // FetchProviderModels 拉取上游模型列表。
 //
 // 纯探测：不写入任何配置，失败时通过 ErrorMessage 返回原因（不抛错），
@@ -47,7 +32,7 @@ func FetchProviderModels(ctx context.Context, provider model.Provider) model.Pro
 
 // FetchProviderModelsWithClient 使用指定 HTTP 客户端（如全局出站代理客户端）拉取上游模型列表。
 func FetchProviderModelsWithClient(ctx context.Context, provider model.Provider, baseClient *http.Client) model.ProviderModelCatalogResult {
-	endpoint := ResolveModelsEndpoint(provider)
+	endpoint := network.ResolveModelsEndpoint(provider)
 	if endpoint == "" {
 		return model.ProviderModelCatalogResult{ErrorMessage: "未配置 Base URL 或模型列表地址"}
 	}

@@ -89,8 +89,8 @@ func tryParseLoadCodeAssist(body string) (loadCodeAssistResult, bool) {
 			}
 			out.IneligibleTiers = append(out.IneligibleTiers, ineligibleTier{
 				TierID:        firstString(tierObj, "tierId", "id"),
-				ReasonCode:    jsonStringField(tierObj, "reasonCode"),
-				ReasonMessage: jsonStringField(tierObj, "reasonMessage"),
+				ReasonCode:    firstString(tierObj, "reasonCode"),
+				ReasonMessage: firstString(tierObj, "reasonMessage"),
 			})
 		}
 	}
@@ -125,21 +125,12 @@ func hasPaidTierAICredits(tierObj map[string]any) bool {
 		if !ok {
 			continue
 		}
-		creditType := strings.ToUpper(jsonStringField(creditObj, "creditType"))
+		creditType := strings.ToUpper(firstString(creditObj, "creditType"))
 		if creditType == "GOOGLE_ONE_AI" || strings.Contains(creditType, "GOOGLE_ONE") {
 			return true
 		}
 	}
 	return false
-}
-
-// jsonStringField 读取字符串字段（去空白）。
-func jsonStringField(obj map[string]any, key string) string {
-	value, ok := obj[key].(string)
-	if !ok {
-		return ""
-	}
-	return strings.TrimSpace(value)
 }
 
 // projectIDOf 兼容 project 的字符串与 {id} 两种形态。
@@ -148,7 +139,7 @@ func projectIDOf(raw any) string {
 	case string:
 		return strings.TrimSpace(value)
 	case map[string]any:
-		return jsonStringField(value, "id")
+		return firstString(value, "id")
 	default:
 		return ""
 	}

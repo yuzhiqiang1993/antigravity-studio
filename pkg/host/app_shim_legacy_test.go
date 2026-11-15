@@ -71,7 +71,7 @@ func TestHostShimLegacySafety(t *testing.T) {
 				cancel()
 			}
 			called := false
-			err := restoreLegacyWindowsShim(ctx, root, func(context.Context) error {
+			err := restoreLegacyShim(ctx, root, "windows", func(context.Context) error {
 				called = true
 				if scenario == "cancelled by exit check" {
 					cancel()

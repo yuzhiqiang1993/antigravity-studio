@@ -913,12 +913,3 @@ func distinctStrings(in []string) []string {
 	}
 	return out
 }
-
-// jsonString 把字符串编码为 JSON 字符串字面量（用于拼接请求体）。
-func jsonString(s string) string {
-	b, err := json.Marshal(s)
-	if err != nil {
-		return `""`
-	}
-	return string(b)
-}

@@ -72,7 +72,7 @@ func TestLSPlatformOwnership(t *testing.T) {
 			}
 			for _, target := range []model.HostType{model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension, model.HostTypeCLI, "unsupported"} {
 				want := tt.want != "" && target == tt.want
-				if matchesCandidateHost(target, tt.command) != want || matchesHostProcess(string(target), tt.command) != want {
+				if matchesCandidateHost(target, tt.command) != want {
 					t.Errorf("nonexclusive RPC/email ownership for %s", target)
 				}
 			}

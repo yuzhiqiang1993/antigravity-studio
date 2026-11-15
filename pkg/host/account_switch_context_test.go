@@ -78,8 +78,8 @@ func TestSwitchCoordinatorUsesCustomHostPaths(t *testing.T) {
 	if got := coordinator.hostManager.customPath(model.HostTypeApp); got != executable {
 		t.Fatalf("custom path not propagated: %q", got)
 	}
-	if running, err := coordinator.isHostRunningContext(context.Background(), model.HostTypeApp); err != nil || !running {
-		t.Fatalf("custom process not detected: %v %v", running, err)
+	if pids, err := coordinator.switchHosts().FindHostPIDsContext(context.Background(), model.HostTypeApp); err != nil || len(pids) == 0 {
+		t.Fatalf("custom process not detected: %v %v", pids, err)
 	}
 }
 

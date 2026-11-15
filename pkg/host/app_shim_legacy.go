@@ -206,10 +206,6 @@ func ensureLegacyAppStopped(ctx context.Context, installation hostInstallation, 
 	return nil
 }
 
-func restoreLegacyWindowsShim(ctx context.Context, root string, ensureStopped func(context.Context) error) error {
-	return restoreLegacyShim(ctx, root, "windows", ensureStopped)
-}
-
 func restoreLegacyShim(ctx context.Context, root, goos string, ensureStopped func(context.Context) error) error {
 	if err := ctx.Err(); err != nil {
 		return err

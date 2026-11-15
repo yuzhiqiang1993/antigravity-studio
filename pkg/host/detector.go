@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -117,7 +118,7 @@ func (m *HostManager) GetVersionChecker() *HostVersionChecker {
 func (m *HostManager) SetCustomPaths(paths map[string]string) {
 	m.customPathsMu.Lock()
 	// GetHosts 每次都会调用本方法，路径未变化时不能失效探测缓存，否则缓存永不命中。
-	changed := !customPathsEqual(m.customPaths, paths)
+	changed := !maps.Equal(m.customPaths, paths)
 	if changed {
 		if paths == nil {
 			m.customPaths = make(map[string]string)
@@ -154,19 +155,6 @@ func (m *HostManager) configuredEditorExecutables() map[model.HostType]string {
 		}
 	}
 	return configured
-}
-
-// customPathsEqual 判断两份自定义路径是否等价（nil 与空 map 视为相同）。
-func customPathsEqual(a, b map[string]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for key, value := range a {
-		if b[key] != value {
-			return false
-		}
-	}
-	return true
 }
 
 // customPath 线程安全地读取指定宿主的自定义安装路径。
