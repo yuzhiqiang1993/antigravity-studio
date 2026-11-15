@@ -4,14 +4,12 @@ import { StudioIconButton } from '../../components/StudioIconButton';
 import { Calendar, ChevronDown, RefreshCw } from 'lucide-react';
 import { StudioApi } from '../../ipc/bindings';
 import { UsageTrendChart } from './components/UsageTrendChart';
-import { UsageHeatmapCard } from './components/UsageHeatmapCard';
 import { UsageKpiGrid } from './components/UsageKpiGrid';
 import { UsageDashboardSkeleton } from './components/UsageDashboardSkeleton';
 import { StudioDateRangePicker } from '../../components/StudioDateRangePicker';
 import { TopModelsBreakdownCard } from './components/TopModelsBreakdownCard';
 import { UsageMultiFilterMenu } from './components/UsageMultiFilterMenu';
 import type { UsageStats, DailyUsageBucket } from '../../types';
-import { formatLocalDateISO, getHeatmapStartDate } from './lib/heatmapGrid';
 import { StudioGlassSurface } from '../../components/StudioGlassSurface';
 import { StudioSegmented } from '../../components/StudioSegmented';
 import {
@@ -56,11 +54,6 @@ const sharedUsageStatsController = new UsageStatsController((query, force) =>
   force
     ? StudioApi.refreshUsageStats(query.timeRange, query.custom, query.filter)
     : StudioApi.getUsageStats(query.timeRange, query.custom, query.filter)
-);
-
-// 52 周热力图独立控制器：仅调用 getUsageStats（不重复触发全盘 refresh），随筛选条件自动拉取日级桶
-const sharedHeatmapStatsController = new UsageStatsController((query) =>
-  StudioApi.getUsageStats(query.timeRange, query.custom, query.filter)
 );
 
 export function preloadDefaultUsageStats(): void {
@@ -117,9 +110,6 @@ export const UsageScreen: React.FC = () => {
 
   const statsController = sharedUsageStatsController;
   const [usageView, setUsageView] = useState(() => statsController.getView());
-  const heatmapController = sharedHeatmapStatsController;
-  const [heatmapView, setHeatmapView] = useState(() => heatmapController.getView());
-  const [localDayKey, setLocalDayKey] = useState(() => formatLocalDateISO(new Date()));
   const isPageVisible = usePageVisibility();
 
   // 定时自动刷新状态机（默认 60 秒，状态提升至 useUsageStore 避免切页后被重置）
@@ -187,91 +177,36 @@ export const UsageScreen: React.FC = () => {
     }
   }, [stats?.available_models, rememberModels]);
 
-  const heatmapAnchorDate = useMemo(() => new Date(`${localDayKey}T12:00:00`), [localDayKey]);
-  const heatmapStartDate = useMemo(
-    () => getHeatmapStartDate(heatmapAnchorDate, 52),
-    [heatmapAnchorDate]
-  );
-  const heatmapQuery = useMemo(
-    () => ({
-      timeRange: 'custom',
-      custom: {
-        start_date: heatmapStartDate,
-        end_date: '',
-        start_time: '00:00',
-        end_time: '',
-        follow_now: true,
-      },
-      filter: usageFilter,
-    }),
-    [heatmapStartDate, usageFilter]
-  );
-  const heatmapQueryKey = usageQueryKey(heatmapQuery);
-  const lastHeatmapDisplayRef = useRef<UsageDisplaySnapshot | null>(null);
-  const {
-    stats: heatmapStats,
-    loadError: heatmapLoadError,
-    isLoading: isHeatmapLoading,
-    nextDisplay: nextHeatmapDisplay,
-  } = resolveUsageDisplayState(
-    heatmapQueryKey,
-    'custom',
-    heatmapView,
-    heatmapController.peek(heatmapQueryKey),
-    isPageVisible,
-    lastHeatmapDisplayRef.current
-  );
-  lastHeatmapDisplayRef.current = nextHeatmapDisplay;
-
   const fetchStats = useCallback(
     async (force = false) => {
       try {
-        const today = formatLocalDateISO(new Date());
-        setLocalDayKey((prev) => (prev === today ? prev : today));
         await statsController.request(query, force);
-        if (force && isPageVisible) {
-          await heatmapController.request(heatmapQuery, true);
-        }
       } finally {
         setLastFinishedAt(Date.now());
       }
     },
-    [statsController, heatmapController, query, heatmapQuery, isPageVisible, setLastFinishedAt]
+    [statsController, query, setLastFinishedAt]
   );
-
-  const retryHeatmap = useCallback(() => {
-    void heatmapController.request(heatmapQuery, true);
-  }, [heatmapController, heatmapQuery]);
 
   useEffect(() => {
     statsController.connect(setUsageView);
-    heatmapController.connect(setHeatmapView);
     return () => {
       statsController.disconnect(setUsageView);
-      heatmapController.disconnect(setHeatmapView);
     };
-  }, [statsController, heatmapController]);
+  }, [statsController]);
 
   useEffect(() => {
     statsController.setVisible(isPageVisible);
-    heatmapController.setVisible(isPageVisible);
-    if (isPageVisible) {
-      const today = formatLocalDateISO(new Date());
-      setLocalDayKey((prev) => (prev === today ? prev : today));
-    } else {
+    if (!isPageVisible) {
       setShowModelDropdown(false);
       setShowSourceDropdown(false);
       setShowAutoRefreshDropdown(false);
     }
-  }, [statsController, heatmapController, isPageVisible]);
+  }, [statsController, isPageVisible]);
 
   useEffect(() => {
     if (isPageVisible) void fetchStats();
   }, [fetchStats, queryKey, isPageVisible]);
-
-  useEffect(() => {
-    if (isPageVisible) void heatmapController.request(heatmapQuery);
-  }, [heatmapController, heatmapQuery, heatmapQueryKey, isPageVisible]);
 
   // Cached summaries still validate prices on every entry/switch; hidden pages stop polling.
   // 定时自动刷新时传入 force=true，调用 refreshUsageStats 绕过 60s 内存缓存与扫描间隔以获取真实增量。
@@ -511,17 +446,6 @@ export const UsageScreen: React.FC = () => {
               isDark={isDark}
               timeRange={chartTimeRange}
               costsIncomplete={!stats || stats.cost_lower_bound || stats.unpriced_calls > 0 || stats.unpriced_tokens > 0 || stats.uncertain_calls > 0}
-            />
-
-            {/* B2. 过去 52 周 GitHub 风格日历热力图 */}
-            <UsageHeatmapCard
-              buckets={((heatmapStats?.daily_buckets ?? []) as DailyUsageBucket[])}
-              isDark={isDark}
-              isLoading={isHeatmapLoading && !heatmapStats}
-              error={heatmapLoadError}
-              isFiltered={Boolean(usageFilter?.models?.length || usageFilter?.sources?.length)}
-              onRetry={retryHeatmap}
-              now={heatmapAnchorDate}
             />
 
             {/* C. 热门模型消耗排行榜 */}

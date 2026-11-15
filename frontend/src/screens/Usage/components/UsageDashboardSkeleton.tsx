@@ -113,56 +113,7 @@ export const UsageTrendChartSkeleton: React.FC = () => (
   </div>
 );
 
-/** C. 52 周热力图骨架（镜像 UsageHeatmapCard 的真实结构）。 */
-export const UsageHeatmapSkeleton: React.FC = () => (
-  <div className="w-full rounded-2xl border border-slate-200/70 dark:border-white/5 bg-[var(--md-sys-color-surface)] p-5 space-y-3.5">
-    <div className="flex items-center justify-between gap-3 flex-wrap">
-      <div className="flex items-center gap-2.5">
-        <Bone width={28} height={28} radius={8} />
-        <Bone width={148} height={14} />
-        <Bone width={120} height={11} />
-      </div>
-      <div className="flex items-center gap-2">
-        <Bone width={68} height={20} radius={10} />
-        <Bone width={84} height={20} radius={10} />
-      </div>
-    </div>
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between pl-8">
-        {Array.from({ length: 12 }).map((_, i) => (
-          <Bone key={i} width={22} height={9} />
-        ))}
-      </div>
-      <div className="flex gap-2 items-center">
-        <div className="flex flex-col justify-between py-1" style={{ height: 96 }}>
-          <Bone width={22} height={9} />
-          <Bone width={22} height={9} />
-          <Bone width={22} height={9} />
-        </div>
-        <div className="flex-1 grid gap-1" style={{ gridTemplateColumns: 'repeat(53, minmax(0, 1fr))' }}>
-          {Array.from({ length: 53 * 7 }).map((_, i) => (
-            <div
-              key={i}
-              className="aspect-square rounded-[3px] studio-skeleton-shimmer"
-            />
-          ))}
-        </div>
-      </div>
-    </div>
-    <div className="flex items-center justify-between pt-0.5">
-      <Bone width={160} height={10} />
-      <div className="flex items-center gap-1.5">
-        <Bone width={18} height={10} />
-        {Array.from({ length: 5 }).map((_, i) => (
-          <Bone key={i} width={11} height={11} radius={3} />
-        ))}
-        <Bone width={18} height={10} />
-      </div>
-    </div>
-  </div>
-);
-
-/** D. 热门模型排行与来源分布骨架。 */
+/** C. 热门模型排行与来源分布骨架。 */
 export const TopModelsAndSourcesSkeleton: React.FC = () => (
   <div className="w-full rounded-2xl border border-slate-200/70 dark:border-white/5 bg-[var(--md-sys-color-surface)] p-5 space-y-3">
     <Bone width={140} height={14} />
@@ -187,7 +138,6 @@ export const UsageDashboardSkeleton: React.FC = () => (
     <div className="w-full flex flex-col gap-3.5">
       <UsageKpiGridSkeleton />
       <UsageTrendChartSkeleton />
-      <UsageHeatmapSkeleton />
       <TopModelsAndSourcesSkeleton />
     </div>
   </ShimmerProvider>
