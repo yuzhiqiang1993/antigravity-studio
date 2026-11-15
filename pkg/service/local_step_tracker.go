@@ -125,7 +125,7 @@ func resolveLocalStepAction(step *session.SessionDBLiveStep) (actionKind, toolNa
 		return "thinking", "", "模型思考", ""
 	}
 	if tn := strings.TrimSpace(step.ToolName); tn != "" {
-		return "local_tool", tn, resolveToolCallActionLabel(tn), step.Target
+		return "local_tool", tn, model.ResolveToolActionLabel(tn), step.Target
 	}
 	return "local_tool", "run_command", "执行命令", step.Target
 }
@@ -139,7 +139,7 @@ func (s *StudioService) applyLocalStepHUDMetrics(
 	if base == nil || sess == nil {
 		return base
 	}
-	actionKind, actionLabel, actionTarget := resolveHUDLiveAction(sess)
+	actionKind, actionLabel, actionTarget := model.ResolveSessionActionLabel(sess)
 	if actionLabel == "" {
 		actionLabel = "执行命令"
 	}

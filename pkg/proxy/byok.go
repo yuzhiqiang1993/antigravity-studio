@@ -188,10 +188,10 @@ func resolveSyntheticTieredVariant(
 	bindingByID map[string]model.ProviderModelBinding,
 	providersByID map[string]model.Provider,
 ) *model.ModelRouteVariant {
-	if !strings.HasSuffix(normalizedRequestedID, "-tiered") {
+	familyBase, ok := strings.CutSuffix(normalizedRequestedID, "-tiered")
+	if !ok {
 		return nil
 	}
-	familyBase := strings.TrimSuffix(normalizedRequestedID, "-tiered")
 
 	var candidates []*model.ModelRouteVariant
 	for i := range cfg.ModelRouteVariants {
@@ -467,8 +467,10 @@ func BuildUpstreamURL(provider model.Provider, providerModelID string, stream bo
 			if strings.Contains(raw, "{model}") {
 				target := strings.ReplaceAll(raw, "{model}", url.PathEscape(providerModelID))
 				// 前端推荐的 Gemini 端点固定为 :generateContent，流式请求需切换到 SSE 方法
-				if stream && provider.Protocol == model.ProtocolGeminiGenerateContent && strings.HasSuffix(target, ":generateContent") {
-					target = strings.TrimSuffix(target, ":generateContent") + ":streamGenerateContent?alt=sse"
+				if stream && provider.Protocol == model.ProtocolGeminiGenerateContent {
+					if baseTarget, ok := strings.CutSuffix(target, ":generateContent"); ok {
+						target = baseTarget + ":streamGenerateContent?alt=sse"
+					}
 				}
 				return target, nil
 			}

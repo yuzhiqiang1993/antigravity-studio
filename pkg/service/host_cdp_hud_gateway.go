@@ -121,7 +121,7 @@ func (s *StudioService) queryHUDGatewaySession(
 	status := "ok"
 	errorHint := ""
 	if !latest.isSuccess() {
-		status = classifyHUDGatewayError(latest.statusCode, latest.errorSource, latest.errorMsg)
+		status = host.ClassifyHUDErrorStatus(latest.statusCode, latest.errorSource, latest.errorMsg)
 		errorHint = truncateHUDErrorText(latest.errorMsg)
 		if errorHint == "" {
 			errorHint = defaultHUDErrorHint(status, latest.statusCode)
@@ -383,10 +383,6 @@ func (s *StudioService) estimateHUDActivityCost(
 		}
 	}
 	return 0
-}
-
-func classifyHUDGatewayError(statusCode int, errorSource, errorMsg string) string {
-	return host.ClassifyHUDErrorStatus(statusCode, errorSource, errorMsg)
 }
 
 func defaultHUDErrorHint(status string, statusCode int) string {

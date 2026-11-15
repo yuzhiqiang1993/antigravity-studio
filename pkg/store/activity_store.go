@@ -556,9 +556,8 @@ func (s *ActivityStore) PruneLogs(ctx context.Context, retentionDays int) (int64
 
 	if retentionDays < 1 {
 		retentionDays = 7
-	} else if retentionDays > 30 {
-		retentionDays = 30
 	}
+	retentionDays = min(retentionDays, 30)
 
 	cutoffTimestamp := time.Now().UnixMilli() - int64(retentionDays)*24*60*60*1000
 

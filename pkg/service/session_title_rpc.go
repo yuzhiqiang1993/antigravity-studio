@@ -10,9 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -85,7 +83,7 @@ func (s *StudioService) GenerateSessionTitles(sessionID string, rejectedTitles [
 		opCtx := s.operationContext()
 		// 未指定模型或选中 Gemini 时走官方 CloudCode 原生端点（按动态目录候选依次尝试）；
 		// 明确指定非 Gemini（如 BYOK）模型时，经由本地代理按配置路由。
-		if strings.TrimSpace(cfg.AITitleModel) == "" || isGeminiModel(cfg.AITitleModel) {
+		if strings.TrimSpace(cfg.AITitleModel) == "" || session.IsGeminiModel(cfg.AITitleModel) {
 			// 续签可能与重新授权或删除并发；旧结果只能在条件提交成功后使用。
 			if store.IsOAuthTokenExpired(active.Tokens) && strings.TrimSpace(active.Tokens.RefreshToken) != "" {
 				expected := active.Tokens
@@ -265,13 +263,6 @@ func usableTitleAccessToken(tokens model.OAuthTokens) bool {
 	return access != "" && !strings.HasPrefix(access, "host:") && tokens.ExpiryTimestamp >= 0 && !store.IsOAuthTokenExpired(tokens)
 }
 
-// isGeminiModel 判断模型是否可走官方 CloudCode 的 Gemini 原生端点。
-func isGeminiModel(modelID string) bool {
-	return strings.Contains(strings.ToLower(strings.TrimSpace(modelID)), "gemini")
-}
-
-var titleCandidateVersionRegex = regexp.MustCompile(`(\d+)(?:[._-](\d+))?`)
-
 const maxTitleFallbackCandidates = 4
 
 type scoredTitleCandidate struct {
@@ -354,7 +345,7 @@ func (s *StudioService) quotaDerivedOfficialTitleModels() []model.OfficialCatalo
 			if q.Family != nil {
 				family = strings.ToLower(strings.TrimSpace(*q.Family))
 			}
-			if family != "gemini" && !isGeminiModel(canonical) && !isGeminiModel(q.DisplayName) {
+			if family != "gemini" && !session.IsGeminiModel(canonical) && !session.IsGeminiModel(q.DisplayName) {
 				continue
 			}
 			if model.HasNonTextTitleModality(canonical, q.DisplayName) {
@@ -441,7 +432,7 @@ func (s *StudioService) resolveOfficialTitleModelCandidates(preferred string) []
 				sortOrder = *m.AgentSortOrder
 			}
 		}
-		if !isGeminiModel(id) && !isGeminiModel(display) && !isGeminiModel(apiProvider) {
+		if !session.IsGeminiModel(id) && !session.IsGeminiModel(display) && !session.IsGeminiModel(apiProvider) {
 			return
 		}
 		if model.HasNonTextTitleModality(id, display) {
@@ -596,7 +587,7 @@ func isArgonTitleCandidate(id string, reg *store.OfficialIdentityRegistry) bool 
 
 func scoreOfficialTitleCandidate(id string, m *model.OfficialCatalogModel, defaultAgentID string) int {
 	lower := strings.ToLower(strings.TrimSpace(id))
-	score := extractVersionScore(lower)
+	score := session.ExtractModelVersionScore(lower)
 	tokens := strings.FieldsFunc(lower, func(r rune) bool {
 		return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.')
 	})
@@ -632,31 +623,6 @@ func scoreOfficialTitleCandidate(id string, m *model.OfficialCatalogModel, defau
 		score += 5
 	}
 	return score
-}
-
-func extractVersionScore(lowerID string) int {
-	matches := titleCandidateVersionRegex.FindAllStringSubmatch(lowerID, -1)
-	best := 0
-	for _, m := range matches {
-		if len(m) < 2 {
-			continue
-		}
-		major, err := strconv.Atoi(m[1])
-		if err != nil {
-			continue
-		}
-		minor := 0
-		if len(m) >= 3 && m[2] != "" {
-			if parsedMinor, err := strconv.Atoi(m[2]); err == nil {
-				minor = parsedMinor
-			}
-		}
-		val := major*100 + minor*10
-		if val > best {
-			best = val
-		}
-	}
-	return best
 }
 
 // firstUsableAccount 沿用 access token 优先顺序，无可选账号时再尝试仅有 refresh token 的账号。

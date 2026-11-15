@@ -1001,10 +1001,10 @@ func neutralRoleOf(role string) NeutralRole {
 }
 
 func parseDataURL(raw string) (mimeType, data string, ok bool) {
-	if !strings.HasPrefix(raw, "data:") {
+	rest, hasPrefix := strings.CutPrefix(raw, "data:")
+	if !hasPrefix {
 		return "", "", false
 	}
-	rest := strings.TrimPrefix(raw, "data:")
 	comma := strings.Index(rest, ",")
 	if comma < 0 {
 		return "", "", false

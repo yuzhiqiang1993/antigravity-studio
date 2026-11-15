@@ -144,10 +144,12 @@ func normalizeMoveWorkspace(raw string) (string, error) {
 
 func workspaceFileURI(dir string) string {
 	slash := filepath.ToSlash(dir)
-	if runtime.GOOS == "windows" && strings.HasPrefix(slash, "//") {
-		parts := strings.SplitN(strings.TrimPrefix(slash, "//"), "/", 2)
-		if len(parts) == 2 {
-			return (&url.URL{Scheme: "file", Host: parts[0], Path: "/" + parts[1]}).String()
+	if runtime.GOOS == "windows" {
+		if rest, ok := strings.CutPrefix(slash, "//"); ok {
+			parts := strings.SplitN(rest, "/", 2)
+			if len(parts) == 2 {
+				return (&url.URL{Scheme: "file", Host: parts[0], Path: "/" + parts[1]}).String()
+			}
 		}
 	}
 	if !strings.HasPrefix(slash, "/") {

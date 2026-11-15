@@ -50,10 +50,7 @@ func AnalyzeRequestContextWeights(bodyBytes []byte) ContextWeights {
 	if sysText != "" {
 		skillsLen := extractTaggedBlockLength(sysText, "<skills>", "</skills>")
 		mcpPromptLen := extractTaggedBlockLength(sysText, "<mcp_servers>", "</mcp_servers>")
-		remaining := int64(len(sysText)) - skillsLen - mcpPromptLen
-		if remaining < 0 {
-			remaining = 0
-		}
+		remaining := max(int64(len(sysText))-skillsLen-mcpPromptLen, 0)
 		weights.SystemPromptLen += remaining
 		weights.SkillsLen += skillsLen
 		weights.McpLen += mcpPromptLen
@@ -132,28 +129,16 @@ func BuildContextBreakdownWithProfile(weights ContextWeights, contextTokens int6
 	if contextTokens <= 0 || weights.TotalLen() <= 0 {
 		return nil
 	}
-	contextLimit := profile.WorkingLimit
-	if contextLimit < 0 {
-		contextLimit = 0
-	}
-	physicalLimit := profile.PhysicalLimit
-	if physicalLimit < 0 {
-		physicalLimit = 0
-	}
-	threshold := profile.CompressionThreshold
-	if threshold < 0 {
-		threshold = 0
-	}
+	contextLimit := max(profile.WorkingLimit, 0)
+	physicalLimit := max(profile.PhysicalLimit, 0)
+	threshold := max(profile.CompressionThreshold, 0)
 
 	totalLen := weights.TotalLen()
 	sysTok := int64(math.Round(float64(contextTokens) * float64(weights.SystemPromptLen) / float64(totalLen)))
 	toolsTok := int64(math.Round(float64(contextTokens) * float64(weights.ToolsLen) / float64(totalLen)))
 	mcpTok := int64(math.Round(float64(contextTokens) * float64(weights.McpLen) / float64(totalLen)))
 	skillsTok := int64(math.Round(float64(contextTokens) * float64(weights.SkillsLen) / float64(totalLen)))
-	msgTok := contextTokens - sysTok - toolsTok - mcpTok - skillsTok
-	if msgTok < 0 {
-		msgTok = 0
-	}
+	msgTok := max(contextTokens-sysTok-toolsTok-mcpTok-skillsTok, 0)
 
 	pct := func(tokens int64) float64 {
 		if contextLimit <= 0 {
@@ -541,13 +526,7 @@ func resolvePolicyBounds(policy *model.ModelCompressionPolicy, physicalLimit int
 		}
 	}
 	if policy.MaxTokenLimit > 0 {
-		threshold := policy.TokenThreshold
-		if threshold < 0 {
-			threshold = 0
-		}
-		if threshold > policy.MaxTokenLimit {
-			threshold = policy.MaxTokenLimit
-		}
+		threshold := min(max(policy.TokenThreshold, 0), policy.MaxTokenLimit)
 		return ModelContextProfile{
 			WorkingLimit:         policy.MaxTokenLimit,
 			CompressionThreshold: threshold,

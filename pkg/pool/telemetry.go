@@ -72,10 +72,7 @@ func (t *AccountTelemetryTracker) recordObservation(accountID string, durationMs
 	}
 
 	// 计算时间衰减因子 alpha
-	deltaSeconds := now.Sub(s.lastObservationTime).Seconds()
-	if deltaSeconds < 0.001 {
-		deltaSeconds = 0.001
-	}
+	deltaSeconds := max(now.Sub(s.lastObservationTime).Seconds(), 0.001)
 
 	alpha := clamp(1.0-math.Exp(-deltaSeconds/60.0), 0.05, 0.5)
 

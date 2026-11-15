@@ -576,9 +576,7 @@ func (s *ActivityStore) QueryLogsMulti(
 	statusCode int,
 	filter *model.ActivityLogFilter,
 ) (model.ActivityLogPage, error) {
-	if page < 1 {
-		page = 1
-	}
+	page = max(page, 1)
 	if pageSize < 1 || pageSize > 100 {
 		pageSize = 20
 	}
@@ -685,10 +683,7 @@ func (s *ActivityStore) QueryLogsMulti(
 		}
 	}
 
-	totalPages := (filteredTotal + pageSize - 1) / pageSize
-	if totalPages < 1 {
-		totalPages = 1
-	}
+	totalPages := max((filteredTotal+pageSize-1)/pageSize, 1)
 
 	return model.ActivityLogPage{
 		Items:      items,

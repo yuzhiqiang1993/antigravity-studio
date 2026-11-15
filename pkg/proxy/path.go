@@ -30,18 +30,14 @@ func NormalizeProxyPath(path string) string {
 	}
 
 	// 2. 剥离内部动态哈希 ^/v1internal/[hash]/(.*) -> /$1
-	if strings.HasPrefix(normalized, "/v1internal/") {
+	if rest, ok := strings.CutPrefix(normalized, "/v1internal/"); ok {
 		matches := v1InternalRegex.FindStringSubmatch(normalized)
 		if len(matches) == 2 {
 			normalized = "/" + matches[1]
+		} else if slashIdx := strings.Index(rest, "/"); slashIdx >= 0 {
+			normalized = rest[slashIdx:]
 		} else {
-			rest := strings.TrimPrefix(normalized, "/v1internal/")
-			slashIdx := strings.Index(rest, "/")
-			if slashIdx >= 0 {
-				normalized = rest[slashIdx:]
-			} else {
-				normalized = "/"
-			}
+			normalized = "/"
 		}
 	}
 

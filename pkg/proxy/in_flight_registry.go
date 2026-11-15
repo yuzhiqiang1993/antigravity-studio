@@ -661,10 +661,7 @@ func (r *InFlightRegistry) snapshotLocked(now time.Time) []model.ActiveSessionNo
 				alpha = 0
 			} else {
 				stepsPassed := int(elapsed / (60 * time.Millisecond))
-				alpha = 1.0 - float64(stepsPassed)*0.2
-				if alpha < 0.2 {
-					alpha = 0.2
-				}
+				alpha = max(1.0-float64(stepsPassed)*0.2, 0.2)
 			}
 		}
 		_, actionLabel, _ := model.ResolveActionLabel(e.flowPhase, e.actionKind, e.toolCallName, e.actionTarget)
@@ -767,10 +764,7 @@ func (r *InFlightRegistry) runTicker(stop <-chan struct{}) {
 						toDelete = append(toDelete, reqID)
 					} else {
 						stepsPassed := int(elapsed / (60 * time.Millisecond))
-						alpha := 1.0 - float64(stepsPassed)*0.2
-						if alpha < 0.2 {
-							alpha = 0.2
-						}
+						alpha := max(1.0-float64(stepsPassed)*0.2, 0.2)
 						if e.exitAlpha != alpha {
 							e.exitAlpha = alpha
 							dirty = true

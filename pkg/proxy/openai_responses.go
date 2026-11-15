@@ -419,7 +419,7 @@ func (e *ResponsesStreamEncoder) Encode(chunk NeutralChunk) []string {
 			e.textStarted = true
 			e.textIndex = e.nextIndex
 			e.nextIndex++
-			frames = append(frames, e.eventFrame("response.output_item.added", map[string]any{
+			frames = append(frames, formatSSEFrame("response.output_item.added", map[string]any{
 				"type":         "response.output_item.added",
 				"output_index": e.textIndex,
 				"item": map[string]any{
@@ -427,7 +427,7 @@ func (e *ResponsesStreamEncoder) Encode(chunk NeutralChunk) []string {
 					"role": "assistant", "content": []any{},
 				},
 			}))
-			frames = append(frames, e.eventFrame("response.content_part.added", map[string]any{
+			frames = append(frames, formatSSEFrame("response.content_part.added", map[string]any{
 				"type": "response.content_part.added", "item_id": e.textItemID,
 				"output_index": e.textIndex, "content_index": 0,
 				"part": map[string]any{"type": "output_text", "text": ""},
@@ -435,7 +435,7 @@ func (e *ResponsesStreamEncoder) Encode(chunk NeutralChunk) []string {
 		}
 		e.bufferedBytes += len(chunk.Text)
 		e.textBuffer.WriteString(chunk.Text)
-		frames = append(frames, e.eventFrame("response.output_text.delta", map[string]any{
+		frames = append(frames, formatSSEFrame("response.output_text.delta", map[string]any{
 			"type":          "response.output_text.delta",
 			"output_index":  e.textIndex,
 			"content_index": 0,
@@ -454,11 +454,11 @@ func (e *ResponsesStreamEncoder) Encode(chunk NeutralChunk) []string {
 		if e.reasoningText.Len() == 0 {
 			e.reasoningIndex = e.nextIndex
 			e.nextIndex++
-			frames = append(frames, e.eventFrame("response.output_item.added", map[string]any{
+			frames = append(frames, formatSSEFrame("response.output_item.added", map[string]any{
 				"type": "response.output_item.added", "output_index": e.reasoningIndex,
 				"item": map[string]any{"id": e.reasoningID, "type": "reasoning", "summary": []any{}},
 			}))
-			frames = append(frames, e.eventFrame("response.reasoning_summary_part.added", map[string]any{
+			frames = append(frames, formatSSEFrame("response.reasoning_summary_part.added", map[string]any{
 				"type": "response.reasoning_summary_part.added", "item_id": e.reasoningID,
 				"output_index": e.reasoningIndex, "summary_index": 0,
 				"part": map[string]any{"type": "summary_text", "text": ""},
@@ -466,7 +466,7 @@ func (e *ResponsesStreamEncoder) Encode(chunk NeutralChunk) []string {
 		}
 		e.bufferedBytes += len(chunk.Text)
 		e.reasoningText.WriteString(chunk.Text)
-		frames = append(frames, e.eventFrame("response.reasoning_summary_text.delta", map[string]any{
+		frames = append(frames, formatSSEFrame("response.reasoning_summary_text.delta", map[string]any{
 			"type": "response.reasoning_summary_text.delta", "output_index": e.reasoningIndex,
 			"item_id": e.reasoningID, "summary_index": 0, "delta": chunk.Text,
 		}))
@@ -502,7 +502,7 @@ func (e *ResponsesStreamEncoder) Encode(chunk NeutralChunk) []string {
 			if item.namespace != "" {
 				itemPayload["namespace"] = item.namespace
 			}
-			frames = append(frames, e.eventFrame("response.output_item.added", map[string]any{
+			frames = append(frames, formatSSEFrame("response.output_item.added", map[string]any{
 				"type":         "response.output_item.added",
 				"output_index": item.outputIndex,
 				"item":         itemPayload,
@@ -517,7 +517,7 @@ func (e *ResponsesStreamEncoder) Encode(chunk NeutralChunk) []string {
 		if chunk.ArgsText != "" {
 			e.bufferedBytes += len(chunk.ArgsText)
 			item.arguments.WriteString(chunk.ArgsText)
-			frames = append(frames, e.eventFrame("response.function_call_arguments.delta", map[string]any{
+			frames = append(frames, formatSSEFrame("response.function_call_arguments.delta", map[string]any{
 				"type":         "response.function_call_arguments.delta",
 				"output_index": item.outputIndex,
 				"item_id":      item.id,
@@ -533,7 +533,7 @@ func (e *ResponsesStreamEncoder) Encode(chunk NeutralChunk) []string {
 				return append(frames, e.Encode(NeutralChunk{Kind: NeutralChunkError, ErrMessage: "Responses 工具调用参数不是完整 JSON 对象", ErrStatus: 502})...)
 			}
 			item.done = true
-			frames = append(frames, e.eventFrame("response.function_call_arguments.done", map[string]any{
+			frames = append(frames, formatSSEFrame("response.function_call_arguments.done", map[string]any{
 				"type":         "response.function_call_arguments.done",
 				"output_index": item.outputIndex,
 				"item_id":      item.id,
@@ -551,7 +551,7 @@ func (e *ResponsesStreamEncoder) Encode(chunk NeutralChunk) []string {
 			if item.namespace != "" {
 				itemPayload["namespace"] = item.namespace
 			}
-			frames = append(frames, e.eventFrame("response.output_item.done", map[string]any{
+			frames = append(frames, formatSSEFrame("response.output_item.done", map[string]any{
 				"type":         "response.output_item.done",
 				"output_index": item.outputIndex,
 				"item":         itemPayload,
@@ -573,7 +573,7 @@ func (e *ResponsesStreamEncoder) Encode(chunk NeutralChunk) []string {
 			message = "上游响应异常"
 		}
 		e.failure = fmt.Errorf("%s", message)
-		return []string{e.eventFrame("error", map[string]any{
+		return []string{formatSSEFrame("error", map[string]any{
 			"type": "error",
 			"error": map[string]any{
 				"message": message,
@@ -589,7 +589,7 @@ func (e *ResponsesStreamEncoder) ensureStart() []string {
 		return nil
 	}
 	e.started = true
-	return []string{e.eventFrame("response.created", map[string]any{
+	return []string{formatSSEFrame("response.created", map[string]any{
 		"type": "response.created",
 		"response": map[string]any{
 			"id": e.id, "object": "response", "created_at": e.created,
@@ -626,16 +626,16 @@ func (e *ResponsesStreamEncoder) Finish() []string {
 			"content": []any{map[string]any{"type": "output_text", "text": full}},
 		}
 		output[e.textIndex] = item
-		frames = append(frames, e.eventFrame("response.output_text.done", map[string]any{
+		frames = append(frames, formatSSEFrame("response.output_text.done", map[string]any{
 			"type": "response.output_text.done", "output_index": e.textIndex,
 			"content_index": 0, "text": full,
 		}))
-		frames = append(frames, e.eventFrame("response.content_part.done", map[string]any{
+		frames = append(frames, formatSSEFrame("response.content_part.done", map[string]any{
 			"type": "response.content_part.done", "item_id": e.textItemID,
 			"output_index": e.textIndex, "content_index": 0,
 			"part": map[string]any{"type": "output_text", "text": full},
 		}))
-		frames = append(frames, e.eventFrame("response.output_item.done", map[string]any{
+		frames = append(frames, formatSSEFrame("response.output_item.done", map[string]any{
 			"type": "response.output_item.done", "output_index": e.textIndex, "item": item,
 		}))
 	}
@@ -646,16 +646,16 @@ func (e *ResponsesStreamEncoder) Finish() []string {
 			"summary": []any{map[string]any{"type": "summary_text", "text": full}},
 		}
 		output[e.reasoningIndex] = item
-		frames = append(frames, e.eventFrame("response.reasoning_summary_text.done", map[string]any{
+		frames = append(frames, formatSSEFrame("response.reasoning_summary_text.done", map[string]any{
 			"type": "response.reasoning_summary_text.done", "output_index": e.reasoningIndex,
 			"item_id": e.reasoningID, "summary_index": 0, "text": full,
 		}))
-		frames = append(frames, e.eventFrame("response.reasoning_summary_part.done", map[string]any{
+		frames = append(frames, formatSSEFrame("response.reasoning_summary_part.done", map[string]any{
 			"type": "response.reasoning_summary_part.done", "item_id": e.reasoningID,
 			"output_index": e.reasoningIndex, "summary_index": 0,
 			"part": map[string]any{"type": "summary_text", "text": full},
 		}))
-		frames = append(frames, e.eventFrame("response.output_item.done", map[string]any{
+		frames = append(frames, formatSSEFrame("response.output_item.done", map[string]any{
 			"type": "response.output_item.done", "output_index": e.reasoningIndex, "item": item,
 		}))
 	}
@@ -708,7 +708,7 @@ func (e *ResponsesStreamEncoder) Finish() []string {
 			response["usage"] = usage
 		}
 	}
-	frames = append(frames, e.eventFrame(eventType, map[string]any{
+	frames = append(frames, formatSSEFrame(eventType, map[string]any{
 		"type": eventType, "response": response,
 	}))
 	e.finished = true
@@ -733,8 +733,4 @@ func splitNamespacedTool(name, namespace string) (string, string) {
 		return name[idx+2:], name[:idx]
 	}
 	return name, ""
-}
-
-func (e *ResponsesStreamEncoder) eventFrame(event string, payload map[string]any) string {
-	return formatSSEFrame(event, payload)
 }

@@ -22,9 +22,7 @@ func currentRuntimePerformanceSnapshot() model.RuntimePerformanceSnapshot {
 func sampleRuntimePerformance(goos string, processors int, output func(string, ...string) ([]byte, error), readFile func(string) ([]byte, error)) model.RuntimePerformanceSnapshot {
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
-	if processors < 1 {
-		processors = 1
-	}
+	processors = max(processors, 1)
 	processCPU := readProcessCPUPercent(goos, output)
 	var normalizedCPU *float64
 	if processCPU != nil {

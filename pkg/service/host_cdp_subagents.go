@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -174,7 +175,7 @@ func buildHUDInFlightSubagentDigest(children []*model.ActiveSessionNodeState) (s
 		}
 		tokenSum += sess.TokenCount
 		tpsDeciSum += int64(math.Round(sess.TokensPerSecond * 10))
-		kind, label, target := resolveHUDLiveAction(sess)
+		kind, label, target := model.ResolveSessionActionLabel(sess)
 		modelID := firstNonEmpty(
 			sess.RuntimeModelID,
 			sess.UpstreamModelID,
@@ -605,7 +606,7 @@ func (s *StudioService) mergeHUDSubagentActivityLogs(
 		st.hasPendingTurn = false
 		isOK := statusCode >= 200 && statusCode < 400 && strings.TrimSpace(errSrc) == "" && strings.TrimSpace(errMsg) == ""
 		if !isOK {
-			classified := classifyHUDGatewayError(statusCode, errSrc, errMsg)
+			classified := host.ClassifyHUDErrorStatus(statusCode, errSrc, errMsg)
 			st.lastErrStatus = formatHUDSubagentErrorShort(classified, statusCode)
 			continue
 		}
@@ -649,7 +650,7 @@ func (s *StudioService) mergeHUDSubagentInFlight(
 		if !sess.IsSubagent && !strings.Contains(sess.SessionID, "::") {
 			continue
 		}
-		if isAuxiliaryHUDActionKind(sess.ActionKind) {
+		if model.IsAuxiliaryActionKind(sess.ActionKind) {
 			continue
 		}
 		if sess.IsRetiring && sess.FlowPhase != model.PhaseCompleted {
@@ -679,7 +680,7 @@ func (s *StudioService) mergeHUDSubagentInFlight(
 
 		if !sess.IsRetiring {
 			st.hasInFlightActive = true
-			kind, label, target := resolveHUDLiveAction(sess)
+			kind, label, target := model.ResolveSessionActionLabel(sess)
 			st.item.ActionKind = kind
 			st.item.ActionLabel = label
 			st.item.ActionTarget = target

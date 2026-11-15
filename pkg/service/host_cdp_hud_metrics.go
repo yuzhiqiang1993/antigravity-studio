@@ -262,18 +262,6 @@ func (s *StudioService) findActiveInFlightSession(convID string) *model.ActiveSe
 	return retiringMatch
 }
 
-func resolveToolCallActionLabel(toolName string) string {
-	return model.ResolveToolActionLabel(toolName)
-}
-
-func isAuxiliaryHUDActionKind(kind string) bool {
-	return model.IsAuxiliaryActionKind(kind)
-}
-
-func resolveHUDLiveAction(sess *model.ActiveSessionNodeState) (kind, label, target string) {
-	return model.ResolveSessionActionLabel(sess)
-}
-
 func (s *StudioService) applyInFlightHUDMetrics(
 	base *model.ComposerHUDMetrics,
 	sessionAgg hudSessionAggregates,
@@ -287,9 +275,9 @@ func (s *StudioService) applyInFlightHUDMetrics(
 		base.UpdatedAt = nowMs
 		return base
 	}
-	actionKind, actionLabel, actionTarget := resolveHUDLiveAction(sess)
+	actionKind, actionLabel, actionTarget := model.ResolveSessionActionLabel(sess)
 	isCompletedRetiring := sess.IsRetiring && sess.FlowPhase == model.PhaseCompleted
-	isAuxLive := isAuxiliaryHUDActionKind(actionKind)
+	isAuxLive := model.IsAuxiliaryActionKind(actionKind)
 	if isAuxLive && isCompletedRetiring && base != nil {
 		base.UpdatedAt = nowMs
 		return base
@@ -698,14 +686,8 @@ func computeHUDContextPercent(usedTokens, limitTokens int64) (remaining int64, u
 	if limitTokens <= 0 {
 		return 0, 0
 	}
-	remaining = limitTokens - usedTokens
-	if remaining < 0 {
-		remaining = 0
-	}
-	usedPct = math.Round((float64(usedTokens)/float64(limitTokens))*1000) / 10
-	if usedPct > 100 {
-		usedPct = 100
-	}
+	remaining = max(limitTokens-usedTokens, 0)
+	usedPct = min(math.Round((float64(usedTokens)/float64(limitTokens))*1000)/10, 100)
 	return remaining, usedPct
 }
 

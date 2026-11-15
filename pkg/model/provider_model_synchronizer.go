@@ -670,11 +670,8 @@ func normalizeIDSet(sets ...map[string]bool) map[string]bool {
 
 func parsePlaceholderSlot(id string) (int, bool) {
 	norm := NormalizeModelID(id)
-	if !strings.HasPrefix(norm, customRuntimeIDPrefix) {
-		return 0, false
-	}
-	rawNum := strings.TrimPrefix(norm, customRuntimeIDPrefix)
-	if rawNum == "" {
+	rawNum, ok := strings.CutPrefix(norm, customRuntimeIDPrefix)
+	if !ok || rawNum == "" {
 		return 0, false
 	}
 	slot, err := strconv.Atoi(rawNum)

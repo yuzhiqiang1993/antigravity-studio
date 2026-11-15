@@ -447,7 +447,7 @@ func (s *StudioService) resolveSessionCandidate(
 	var workspacePath string
 	var workspacePaths []string
 	if custom.Workspace != "" {
-		workspacePath = sanitizeSessionWorkspace(custom.Workspace)
+		workspacePath = session.SanitizeWorkspacePath(custom.Workspace)
 		workspacePaths = []string{workspacePath}
 	} else {
 		if candidate.index != nil {
@@ -457,12 +457,12 @@ func (s *StudioService) resolveSessionCandidate(
 			}
 		}
 		if candidate.cli != nil && workspacePath == "" {
-			workspacePath = sanitizeSessionWorkspace(candidate.cli.WorkspacePath)
+			workspacePath = session.SanitizeWorkspacePath(candidate.cli.WorkspacePath)
 		}
 		if candidate.row != nil {
 			workspacePaths = append(workspacePaths, candidate.row.workspaces...)
 			if workspacePath == "" && len(candidate.row.workspaces) > 0 {
-				workspacePath = sanitizeSessionWorkspace(candidate.row.workspaces[0])
+				workspacePath = session.SanitizeWorkspacePath(candidate.row.workspaces[0])
 			}
 		}
 		if workspacePath == "" && hasSQLiteDB {
@@ -710,7 +710,7 @@ func (s *StudioService) loadAppSessionRows(dbPath string) (map[string]appSession
 		var uris []string
 		if json.Unmarshal([]byte(urisJSON.String), &uris) == nil {
 			for _, uri := range uris {
-				if cleaned := sanitizeSessionWorkspace(uri); cleaned != "" {
+				if cleaned := session.SanitizeWorkspacePath(uri); cleaned != "" {
 					row.workspaces = append(row.workspaces, cleaned)
 				}
 			}
@@ -762,10 +762,12 @@ func (s *StudioService) sessionCandidateSubagentsWithStatus(candidates []session
 				continue
 			}
 			for _, file := range files {
-				if file.IsDir() || !strings.HasSuffix(file.Name(), ".json") {
+				if file.IsDir() {
 					continue
 				}
-				children[strings.TrimSuffix(file.Name(), ".json")] = true
+				if id, ok := strings.CutSuffix(file.Name(), ".json"); ok {
+					children[id] = true
+				}
 			}
 		}
 	}
@@ -784,10 +786,11 @@ func listConversationSessionIDs(conversationsDir string) ([]string, error) {
 			continue
 		}
 		name := entry.Name()
-		if !strings.HasSuffix(name, ".db") && !strings.HasSuffix(name, ".pb") {
-			continue
+		if id, ok := strings.CutSuffix(name, ".db"); ok {
+			ids = append(ids, id)
+		} else if id, ok := strings.CutSuffix(name, ".pb"); ok {
+			ids = append(ids, id)
 		}
-		ids = append(ids, strings.TrimSuffix(name, filepath.Ext(name)))
 	}
 	return ids, nil
 }
@@ -928,10 +931,6 @@ func cleanSessionDisplayTitle(raw string) string {
 	}
 	title = strings.TrimSpace(strings.SplitN(title, "\n", 2)[0])
 	return title
-}
-
-func sanitizeSessionWorkspace(raw string) string {
-	return session.SanitizeWorkspacePath(raw)
 }
 
 func dedupeSessionPaths(paths []string) []string {
