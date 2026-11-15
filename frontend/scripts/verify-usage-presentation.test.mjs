@@ -9,6 +9,12 @@ import {
 } from '../src/screens/Usage/lib/usageStatsController.ts';
 import { usageCostLabel, formatUsdAmount, formatUsageAxisLabel } from '../src/screens/Usage/lib/usageNumberFormatter.ts';
 import { downsampleBuckets, prepareUsageTrendBuckets } from '../src/screens/Usage/lib/chartGeometry.ts';
+import {
+  derivePricingSearchHint,
+  candidateToCustomDraft,
+  summarizePricingOverride,
+  stripProviderScopePrefix,
+} from '../src/screens/Usage/lib/pricingOverrideUtils.ts';
 import { zhCN } from '../src/i18n/zh_CN.ts';
 import { enUS } from '../src/i18n/en_US.ts';
 
@@ -451,4 +457,47 @@ test('resolveUsageDisplayState bridges loading without locking switched ranges o
   assert.equal(step4.stats, weekStats);
   assert.equal(step4.chartTimeRange, '7d');
   assert.equal(step4.isLoading, false);
+});
+
+test('pricing override helpers derive clean search hints, custom drafts, and concise rule summaries', () => {
+  assert.equal(derivePricingSearchHint('raccoon/sn-deepseek-v4-1-flash'), 'deepseek-v4-1-flash');
+  assert.equal(derivePricingSearchHint('byok-gemini-4-carbon-8f073563-high'), 'gemini-4-carbon');
+  assert.equal(stripProviderScopePrefix('p_mvm7111v/group/auto-deepseek'), 'group/auto-deepseek');
+  assert.equal(stripProviderScopePrefix('gemini-flash-worker-agy'), 'gemini-flash-worker-agy');
+
+  const draft = candidateToCustomDraft({
+    key: 'deepseek/deepseek-v4-flash',
+    provider: 'deepseek',
+    model_id: 'deepseek-v4-flash',
+    input: 0.15,
+    output: 0.6,
+    cache_read: 0.003,
+    cache_write: 0,
+    reasoning: 0.6,
+    has_input: true,
+    has_output: true,
+    has_cache_read: true,
+    has_cache_write: false,
+    has_reasoning: true,
+    reasoning_from_output: false,
+    has_tiers: false,
+  });
+  assert.deepEqual(draft, {
+    input: '0.15',
+    output: '0.6',
+    cacheRead: '0.003',
+    cacheWrite: '',
+    reasoning: '0.6',
+  });
+
+  const labels = { aliasSummary: '关联 → $key', freeSummary: '免费 ($0)', customSummary: '自定义单价' };
+  assert.equal(summarizePricingOverride({ mode: 'free' }, labels), '免费 ($0)');
+  assert.equal(
+    summarizePricingOverride({ mode: 'alias', alias_key: 'google/gemini-4-hydrogen' }, labels),
+    '关联 → google/gemini-4-hydrogen'
+  );
+  assert.equal(
+    summarizePricingOverride({ mode: 'custom', input: 0.3, output: 1.2 }, labels),
+    'In $0.3 · Out $1.2'
+  );
 });

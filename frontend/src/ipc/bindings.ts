@@ -37,6 +37,8 @@ import type {
   AccountWakeTarget,
   AccountWakeItemState,
   ActivityLogFilter,
+  ModelPricingOverride,
+  PricingCatalogCandidate,
   UsageFilter,
   UsageStats,
 } from '../mygo';
@@ -884,6 +886,18 @@ export const StudioApi = {
     filters?: UsageFilter | null
   ): Promise<UsageStats | null> => {
     return await StudioService.refreshUsageStats(timeRange, customRange ?? null, filters ?? null);
+  },
+  searchPricingCatalog: async (
+    query: string,
+    limit: number = 30
+  ): Promise<PricingCatalogCandidate[]> => {
+    return (await StudioService.searchPricingCatalog(query, limit)) || [];
+  },
+  setModelPricingOverride: async (
+    targetKey: string,
+    override: ModelPricingOverride | null
+  ): Promise<void> => {
+    await StudioService.setModelPricingOverride(targetKey, override);
   },
 
   // 日志页自动滚动开关持久化

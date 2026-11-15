@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { ChevronDown, ChevronUp, SlidersHorizontal } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { formatTokens, formatCount, formatCnyAmount, usageCostLabel } from '../lib/usageNumberFormatter';
-import type { UsageModelBucket } from '../../../mygo';
+import type { ModelPricingOverride, UsageModelBucket } from '../../../mygo';
 import { usageTokenColors, ModelListTokens, TypographyTokens, CardPadding } from '../lib/usageTokens';
+import { StudioTooltip } from '../../../components/StudioTooltip';
 
 /**
  * 热门模型消耗排行榜。
@@ -20,6 +22,8 @@ interface TopModelsBreakdownCardProps {
   buckets: TopModelBucket[];
   cnyRate?: number;
   isDark?: boolean;
+  pricingOverrides?: Record<string, ModelPricingOverride>;
+  onConfigurePricing?: (bucket: TopModelBucket) => void;
 }
 
 const MAX_ROWS = 8;
@@ -28,13 +32,17 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
   buckets,
   cnyRate = 7.25,
   isDark = false,
+  pricingOverrides,
+  onConfigurePricing,
 }) => {
   const { t, s, language } = useTranslation();
   const isEnglish = language === 'en-US';
   const colors = usageTokenColors(isDark);
+  const [showAll, setShowAll] = useState(false);
 
   const validBuckets = (buckets || []).filter((b) => (b.total_tokens ?? 0) > 0);
-  const rows = validBuckets.slice(0, MAX_ROWS);
+  const hasMore = validBuckets.length > MAX_ROWS;
+  const rows = showAll ? validBuckets : validBuckets.slice(0, MAX_ROWS);
 
   return (
     <div
@@ -64,9 +72,21 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
       ) : (
         <div className="space-y-2.5">
           {rows.map((b, idx) => {
-            const costText = b.pricing_status === 'unpriced'
+            const isUnpriced = b.pricing_status === 'unpriced';
+            const costText = isUnpriced
               ? s.usageCostUnavailable
               : usageCostLabel(b.cost_usd ?? 0, b.pricing_matched === true, false, s);
+            const activeOverride =
+              (b.pricing_override_key && pricingOverrides?.[b.pricing_override_key]) ||
+              (b.pricing_target_key && pricingOverrides?.[b.pricing_target_key]) ||
+              undefined;
+            const overrideBadgeLabel = activeOverride
+              ? activeOverride.mode === 'free'
+                ? s.usagePricingBadgeFree
+                : activeOverride.mode === 'custom'
+                  ? s.usagePricingBadgeCustom
+                  : s.usagePricingBadgeAlias
+              : null;
 
             const inputTokens = (b.input ?? 0) + (b.cache_write ?? 0);
             const cacheReadTokens = b.cache_read ?? 0;
@@ -78,7 +98,10 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
             return (
               <div
                 key={b.id || idx}
-                className="group rounded-xl border p-3.5 space-y-3 transition-all duration-200 hover:border-[var(--md-sys-color-primary)]/40 hover:shadow-xs hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] cursor-pointer"
+                onClick={onConfigurePricing ? () => onConfigurePricing(b) : undefined}
+                className={`group rounded-xl border p-3.5 space-y-3 transition-all duration-200 hover:border-[var(--md-sys-color-primary)]/40 hover:shadow-xs hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] ${
+                  onConfigurePricing ? 'cursor-pointer' : ''
+                }`}
                 style={{
                   background: isDark ? 'rgba(15, 23, 42, 0.4)' : 'rgba(248, 250, 252, 0.9)',
                   borderColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(15, 23, 42, 0.06)',
@@ -108,32 +131,82 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
                     <span className="text-sm font-bold text-[var(--studio-text-primary)] truncate transition-colors group-hover:text-[var(--studio-text-accent)]" title={b.id}>
                       {b.display_name || b.id}
                     </span>
+                    {overrideBadgeLabel && (
+                      <span
+                        className="shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-semibold"
+                        style={{
+                          background: 'color-mix(in srgb, var(--md-sys-color-primary, #0284c7) 10%, transparent)',
+                          color: 'var(--studio-text-accent, #0369a1)',
+                        }}
+                      >
+                        {overrideBadgeLabel}
+                      </span>
+                    )}
                   </div>
 
-                  {/* 右侧：Tokens 总量 + 预估费用 + 人民币折算 */}
-                  <div className="flex items-center gap-3 flex-wrap">
+                  {/* 右侧：Tokens 总量 + 预估费用 + 人民币折算 + 计费配置入口 */}
+                  <div className="flex items-center gap-2.5 flex-wrap">
                     <span className="text-sm font-medium text-[var(--studio-text-muted)]">
                       {formatTokens(b.total_tokens ?? 0, isEnglish)} Tokens
                     </span>
-                    <div className="flex items-baseline gap-1">
-                      <span
-                        className="text-sm font-bold font-mono"
-                        style={{
-                          color:
-                            b.pricing_status !== 'unpriced' && b.pricing_matched && (b.cost_usd ?? 0) > 0
-                              ? 'var(--studio-text-accent, #075985)'
-                              : 'var(--studio-text-secondary)',
-                        }}
-                        title={costText}
-                      >
-                        {costText}
-                      </span>
-                      {!isEnglish && b.pricing_status !== 'unpriced' && b.pricing_matched && (b.cost_usd ?? 0) > 0 && (
-                        <span className="text-[11px] font-semibold text-[var(--studio-text-muted)] font-mono">
-                          ≈ ¥{formatCnyAmount((b.cost_usd ?? 0) * cnyRate)}
-                        </span>
-                      )}
-                    </div>
+                    {isUnpriced && onConfigurePricing ? (
+                      <StudioTooltip text={s.usagePricingEditTooltip}>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onConfigurePricing(b);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs font-semibold transition-all hover:brightness-95 cursor-pointer"
+                          style={{
+                            borderColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284c7) 35%, transparent)',
+                            background: 'color-mix(in srgb, var(--md-sys-color-primary, #0284c7) 10%, transparent)',
+                            color: 'var(--studio-text-accent, #0369a1)',
+                          }}
+                        >
+                          <span>{s.usageCostUnavailable}</span>
+                          <span className="opacity-60">·</span>
+                          <span>{s.usagePricingConfigureBtn}</span>
+                        </button>
+                      </StudioTooltip>
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        <div className="flex items-baseline gap-1">
+                          <span
+                            className="text-sm font-bold font-mono"
+                            style={{
+                              color:
+                                !isUnpriced && b.pricing_matched && (b.cost_usd ?? 0) > 0
+                                  ? 'var(--studio-text-accent, #075985)'
+                                  : 'var(--studio-text-secondary)',
+                            }}
+                            title={b.pricing_matched_key || costText}
+                          >
+                            {costText}
+                          </span>
+                          {!isEnglish && !isUnpriced && b.pricing_matched && (b.cost_usd ?? 0) > 0 && (
+                            <span className="text-[11px] font-semibold text-[var(--studio-text-muted)] font-mono">
+                              ≈ ¥{formatCnyAmount((b.cost_usd ?? 0) * cnyRate)}
+                            </span>
+                          )}
+                        </div>
+                        {onConfigurePricing && (
+                          <StudioTooltip text={s.usagePricingEditTooltip}>
+                            <button
+                              type="button"
+                              aria-label={s.usagePricingEditTooltip}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onConfigurePricing(b);
+                              }}
+                              className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-md text-[var(--studio-text-muted)] hover:text-[var(--studio-text-accent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] transition-all cursor-pointer"
+                            >
+                              <SlidersHorizontal size={12} />
+                            </button>
+                          </StudioTooltip>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -260,6 +333,27 @@ export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
               </div>
             );
           })}
+          {hasMore && (
+            <div className="pt-1 flex justify-center">
+              <button
+                type="button"
+                onClick={() => setShowAll((prev) => !prev)}
+                className="inline-flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-semibold text-[var(--studio-text-accent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)] transition-colors cursor-pointer"
+              >
+                {showAll ? (
+                  <>
+                    <ChevronUp size={13} />
+                    <span>{s.usagePricingCollapseModels}</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown size={13} />
+                    <span>{t('usagePricingShowAllModels', { count: validBuckets.length })}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>
