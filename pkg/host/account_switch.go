@@ -403,7 +403,7 @@ func (c *AccountSwitchCoordinator) updateSwitchSharedFile(ctx context.Context, a
 	if err != nil {
 		return switchTargetResult(model.SwitchTargetFailed, err.Error()), false
 	}
-	path := primaryAppCliCredentialFile(home)
+	path := resolveJetskiStandaloneTokenFile(home)
 	file, err := captureFile(path)
 	if err != nil {
 		return switchTargetResult(model.SwitchTargetFailed, "共享认证未覆盖: "+err.Error()), false
@@ -566,7 +566,7 @@ func (c *AccountSwitchCoordinator) verifySharedCredentialToken(acc model.Account
 	if err != nil {
 		return false
 	}
-	primary := primaryAppCliCredentialFile(home)
+	primary := resolveJetskiStandaloneTokenFile(home)
 	raw, err := os.ReadFile(primary)
 	if err != nil {
 		return false
@@ -738,10 +738,6 @@ func customOAuthDataDir() string {
 	return strings.TrimSpace(os.Getenv("GEMINI_DATA_DIR"))
 }
 
-func primaryAppCliCredentialFile(home string) string {
-	return resolveJetskiStandaloneTokenFile(home)
-}
-
 // resolveJetskiStandaloneTokenFile 返回 AGY 共享认证的文件回退路径。
 func resolveJetskiStandaloneTokenFile(home string) string {
 	dataDir := customOAuthDataDir()
@@ -753,7 +749,7 @@ func resolveJetskiStandaloneTokenFile(home string) string {
 
 // 只更新 Antigravity 已识别的文件凭据，不投影到通用 Gemini CLI OAuth 文件。
 func appCliCredentialFiles(home string) []string {
-	return []string{primaryAppCliCredentialFile(home)}
+	return []string{resolveJetskiStandaloneTokenFile(home)}
 }
 
 // readCredentialFileEmail 读取凭据文件中的账号邮箱，用于写入后校验。

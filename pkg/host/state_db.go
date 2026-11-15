@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -48,37 +49,22 @@ func expiryToMillis(ts int64) int64 {
 
 // EncodeVarint 将无符号整数编码为 Varint 字节
 func (p *ProtobufCodec) EncodeVarint(value uint64) []byte {
-	var buf []byte
-	if value == 0 {
-		return []byte{0}
-	}
-	v := value
-	for v > 0x7F {
-		buf = append(buf, byte((v&0x7F)|0x80))
-		v >>= 7
-	}
-	buf = append(buf, byte(v&0x7F))
-	return buf
+	return binary.AppendUvarint(nil, value)
 }
 
 // DecodeVarint 解码 Varint
 func (p *ProtobufCodec) DecodeVarint(buffer []byte, offset int) (uint64, int, error) {
-	var result uint64
-	var shift uint
-	pos := offset
-	for pos < len(buffer) {
-		b := buffer[pos]
-		pos++
-		result |= uint64(b&0x7F) << shift
-		if (b & 0x80) == 0 {
-			return result, pos, nil
-		}
-		shift += 7
-		if shift >= 64 {
-			return 0, pos, errors.New("varint overflow")
-		}
+	if offset < 0 || offset >= len(buffer) {
+		return 0, offset, errors.New("unexpected EOF decoding varint")
 	}
-	return 0, pos, errors.New("unexpected EOF decoding varint")
+	v, n := binary.Uvarint(buffer[offset:])
+	if n == 0 {
+		return 0, len(buffer), errors.New("unexpected EOF decoding varint")
+	}
+	if n < 0 {
+		return 0, offset - n, errors.New("varint overflow")
+	}
+	return v, offset + n, nil
 }
 
 // EncodeTag 编码字段 Tag (fieldNumber << 3 | wireType)

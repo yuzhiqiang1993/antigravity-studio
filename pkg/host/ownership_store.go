@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -621,8 +622,7 @@ type ownershipSetting struct {
 // sanitizeJSONCForOffsets 将 JSONC 中的注释（//、/* */）与尾随逗号替换成等长空格，
 // 保持每个字段与原文本字节偏移 1:1 对应，从而在不破坏用户注释的前提下安全编辑。
 func sanitizeJSONCForOffsets(raw []byte) []byte {
-	out := make([]byte, len(raw))
-	copy(out, raw)
+	out := slices.Clone(raw)
 	inString := false
 	for i := 0; i < len(out); i++ {
 		if inString {

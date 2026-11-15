@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -190,19 +191,12 @@ func containsPort(ports []int, port int) bool {
 	if port <= 0 || port > 65535 {
 		return false
 	}
-	for _, existing := range ports {
-		if existing == port {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(ports, port)
 }
 
 func appendUniquePort(ports []int, port int) []int {
-	for _, existing := range ports {
-		if existing == port {
-			return ports
-		}
+	if slices.Contains(ports, port) {
+		return ports
 	}
 	return append(ports, port)
 }

@@ -3,6 +3,7 @@ package catalog
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -342,18 +343,12 @@ func appendCatalogEntries(container map[string]any, entries []map[string]any) ma
 			}
 			additions = append(additions, e)
 		}
-		out := make(map[string]any, len(container))
-		for k, v := range container {
-			out[k] = v
-		}
+		out := cloneMap(container)
 		out["models"] = append(append([]any{}, models...), additions...)
 		return out
 
 	case map[string]any:
-		updated := make(map[string]any, len(models)+len(entries))
-		for k, v := range models {
-			updated[k] = v
-		}
+		updated := cloneMap(models)
 		for _, e := range entries {
 			key := entryKeyOf(e)
 			if key == "" {
@@ -368,18 +363,12 @@ func appendCatalogEntries(container map[string]any, entries []map[string]any) ma
 			}
 			updated[key] = trimmed
 		}
-		out := make(map[string]any, len(container))
-		for k, v := range container {
-			out[k] = v
-		}
+		out := cloneMap(container)
 		out["models"] = updated
 		return out
 
 	default:
-		out := make(map[string]any, len(container))
-		for k, v := range container {
-			out[k] = v
-		}
+		out := cloneMap(container)
 		var items []any
 		for _, e := range entries {
 			items = append(items, e)
@@ -737,9 +726,8 @@ func removeAllStrings(list []string, removals []string) []string {
 }
 
 func cloneMap(src map[string]any) map[string]any {
-	out := make(map[string]any, len(src))
-	for k, v := range src {
-		out[k] = v
+	if src == nil {
+		return map[string]any{}
 	}
-	return out
+	return maps.Clone(src)
 }

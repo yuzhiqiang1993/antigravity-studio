@@ -63,15 +63,6 @@ func NewFetcher(tokenRefresh TokenRefreshFunc, clientRegistry *network.Registry,
 	return f
 }
 
-func cloudCodeUserAgent(provider ...func() string) string {
-	if len(provider) > 0 && provider[0] != nil {
-		if ua := strings.TrimSpace(provider[0]()); ua != "" {
-			return ua
-		}
-	}
-	return network.DefaultCloudCodeHostUserAgent()
-}
-
 // clientFor 返回该账号生效的 HTTP 客户端。
 //
 // 1:1 对齐 Kotlin：配额拉取属于短请求链路，走 apiClient。
@@ -457,7 +448,7 @@ func (f *Fetcher) postJSON(ctx context.Context, client *http.Client, url, token,
 		return "", 0, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", cloudCodeUserAgent(f.userAgentProvider))
+	req.Header.Set("User-Agent", network.ResolveCloudCodeUserAgent(f.userAgentProvider))
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := client.Do(req)
@@ -529,7 +520,7 @@ func (f *Fetcher) probeAccountInference(ctx context.Context, client *http.Client
 		return "", 0, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", cloudCodeUserAgent(f.userAgentProvider))
+	req.Header.Set("User-Agent", network.ResolveCloudCodeUserAgent(f.userAgentProvider))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 

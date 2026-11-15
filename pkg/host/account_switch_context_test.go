@@ -367,7 +367,7 @@ func TestSwitchContextRechecksRestartSafety(t *testing.T) {
 			credentials := &fakeSwitchCredentials{}
 			home := credentialSandbox(t, credentials)
 			c, account := switchSafetyCoordinator(t, home)
-			primary := primaryAppCliCredentialFile(home)
+			primary := resolveJetskiStandaloneTokenFile(home)
 			original := []byte(`{"email":"previous@example.com","access_token":"previous-token"}`)
 			writeCredentialFixture(t, primary, original)
 			var processes []ProcessSnapshot
@@ -453,7 +453,7 @@ func TestSwitchContextRestartFailurePreservesUpdatedCredentials(t *testing.T) {
 			credentials := &fakeSwitchCredentials{}
 			home := credentialSandbox(t, credentials)
 			c, account := switchSafetyCoordinator(t, home)
-			primary := primaryAppCliCredentialFile(home)
+			primary := resolveJetskiStandaloneTokenFile(home)
 			original := []byte(`{"email":"previous@example.com","access_token":"previous-token"}`)
 			writeCredentialFixture(t, primary, original)
 			var processes []ProcessSnapshot
@@ -492,7 +492,7 @@ func TestSwitchContextCancellationKeepsCompletedItems(t *testing.T) {
 	api := &fakeSwitchCredentials{}
 	home := credentialSandbox(t, api)
 	c, account := switchSafetyCoordinator(t, home)
-	primary := primaryAppCliCredentialFile(home)
+	primary := resolveJetskiStandaloneTokenFile(home)
 	original := []byte(`{"email":"old@example.com","access_token":"old-token"}`)
 	writeCredentialFixture(t, primary, original)
 	ctx, cancel := context.WithCancel(context.Background())

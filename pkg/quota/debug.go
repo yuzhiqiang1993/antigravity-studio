@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 const (
@@ -188,7 +189,7 @@ func debugPostJSON(ctx context.Context, client *http.Client, target, endpoint, t
 		return
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", cloudCodeUserAgent(provider...))
+	req.Header.Set("User-Agent", network.ResolveCloudCodeUserAgent(provider...))
 	req.Header.Set("Content-Type", "application/json")
 	if endpoint == "streamGenerateContent" {
 		req.Header.Set("Accept", "text/event-stream")

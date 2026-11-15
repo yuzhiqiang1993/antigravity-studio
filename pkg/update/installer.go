@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -114,23 +115,13 @@ func canLaunchInstaller(goos, goarch, name string) bool {
 		match = publishedInstallerNamePattern.FindStringSubmatch(name)
 	}
 	if match != nil {
-		for _, candidate := range platformAssetNames(match[1], goos, goarch) {
-			if candidate == name {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(platformAssetNames(match[1], goos, goarch), name)
 	}
 	version, ok := mygoInstallerVersion(name)
 	if !ok {
 		return false
 	}
-	for _, candidate := range platformAssetNames(version, goos, goarch) {
-		if candidate == name {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(platformAssetNames(version, goos, goarch), name)
 }
 
 // CanAutoInstall 判断当前平台是否支持静默覆盖安装。

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -92,9 +93,9 @@ func (m *CDPManager) SetHostManager(hm *HostManager) {
 func (m *CDPManager) SetCustomPaths(paths map[string]string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	copied := make(map[string]string, len(paths))
-	for k, v := range paths {
-		copied[k] = v
+	copied := maps.Clone(paths)
+	if copied == nil {
+		copied = make(map[string]string)
 	}
 	m.customPaths = copied
 }
