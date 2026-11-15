@@ -1,0 +1,333 @@
+package proxy
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+)
+
+// rewriteModelField 将请求体中的 model 字段改写为 Provider 侧真实模型 ID。
+func rewriteModelField(body []byte, providerModelID string) []byte {
+	if providerModelID == "" {
+		return body
+	}
+	var root map[string]any
+	if err := json.Unmarshal(body, &root); err != nil {
+		return body
+	}
+	if _, ok := root["model"]; !ok {
+		return body
+	}
+	root["model"] = providerModelID
+	rewritten, err := json.Marshal(root)
+	if err != nil {
+		return body
+	}
+	return rewritten
+}
+
+// geminiStandardRequestFields 是标准 Gemini / Vertex GenerateContentRequest 支持的顶层字段，
+// 当外层请求将这些字段放在 request 包装层同级时，解包时在内部未定义的情况下予以保留。
+var geminiStandardRequestFields = []string{
+	"contents",
+	"systemInstruction", "system_instruction",
+	"tools",
+	"toolConfig", "tool_config",
+	"safetySettings", "safety_settings",
+	"cachedContent", "cached_content",
+	"generationConfig", "generation_config",
+	"labels",
+}
+
+// geminiEnvelopeAndRoutingFields 是 Cloud Code (/v1internal) 外壳及网关路由扩展字段，
+// 标准 Gemini API 与 Vertex AI generateContent 会对未知顶层字段直接返回 400 INVALID_ARGUMENT。
+var geminiEnvelopeAndRoutingFields = []string{
+	"model", "requestedModel", "requested_model", "planModel", "plan_model", "modelId", "model_id",
+	"project", "request", "requestId", "request_id", "requestType", "request_type",
+	"userAgent", "user_agent", "enabledCreditTypes", "enabled_credit_types",
+	"session_id", "sessionId", "stream", "streaming",
+}
+
+// unwrapGeminiRequestBody 解包 Cloud Code (/v1internal) 的 request 外壳并剥离非标准顶层字段，
+// 使用 json.RawMessage 保持 contents（含 thoughtSignature、inlineData 等）字节级无损。
+func unwrapGeminiRequestBody(body []byte) []byte {
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(body, &root); err != nil || root == nil {
+		return body
+	}
+	if rawReq, ok := root["request"]; ok && len(bytes.TrimSpace(rawReq)) > 0 {
+		var inner map[string]json.RawMessage
+		if err := json.Unmarshal(rawReq, &inner); err == nil && inner != nil {
+			for _, key := range geminiStandardRequestFields {
+				if val, exists := root[key]; exists {
+					if _, innerExists := inner[key]; !innerExists {
+						inner[key] = val
+					}
+				}
+			}
+			root = inner
+		}
+	}
+	for _, key := range geminiEnvelopeAndRoutingFields {
+		delete(root, key)
+	}
+	rewritten, err := json.Marshal(root)
+	if err != nil {
+		return body
+	}
+	return rewritten
+}
+
+// wrapCloudCodeJSONBody 将标准 Gemini / Vertex GenerateContentResponse 包装为
+// Cloud Code (/v1internal) 期望的 {"response": ..., "traceId": "", "metadata": {}} 结构。
+func wrapCloudCodeJSONBody(raw []byte) []byte {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return raw
+	}
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &probe); err != nil {
+		return raw
+	}
+	if _, hasResp := probe["response"]; hasResp {
+		return raw
+	}
+	if _, hasErr := probe["error"]; hasErr {
+		return raw
+	}
+	wrapped, err := json.Marshal(struct {
+		Response json.RawMessage `json:"response"`
+		TraceID  string          `json:"traceId"`
+		Metadata map[string]any  `json:"metadata"`
+	}{
+		Response: json.RawMessage(trimmed),
+		TraceID:  "",
+		Metadata: map[string]any{},
+	})
+	if err != nil {
+		return raw
+	}
+	return wrapped
+}
+
+func prependResponseBody(resp *http.Response, prefix []byte) {
+	if resp == nil || resp.Body == nil {
+		return
+	}
+	body := resp.Body
+	resp.Body = &replayResponseBody{
+		Reader: io.MultiReader(bytes.NewReader(prefix), body),
+		Closer: body,
+	}
+}
+
+type cloudCodeSSEWrapReader struct {
+	source io.Reader
+	reader *bufio.Reader
+	buf    bytes.Buffer
+	eof    bool
+}
+
+func newCloudCodeSSEWrapReader(r io.Reader) io.Reader {
+	return &cloudCodeSSEWrapReader{
+		source: r,
+		reader: bufio.NewReaderSize(r, 64*1024),
+	}
+}
+
+func (c *cloudCodeSSEWrapReader) Close() error {
+	if closer, ok := c.source.(io.Closer); ok {
+		return closer.Close()
+	}
+	return nil
+}
+
+func (c *cloudCodeSSEWrapReader) Read(p []byte) (int, error) {
+	for c.buf.Len() == 0 {
+		if c.eof {
+			return 0, io.EOF
+		}
+		payload, event, done, err := readSSEEvent(c.reader)
+		if err != nil {
+			if err == io.EOF {
+				c.eof = true
+				if done || strings.TrimSpace(payload) == "" {
+					return 0, io.EOF
+				}
+			} else {
+				return 0, err
+			}
+		}
+		if done {
+			continue
+		}
+		trimmed := strings.TrimSpace(payload)
+		if trimmed == "" {
+			continue
+		}
+		wrapped := wrapCloudCodeJSONBody([]byte(trimmed))
+		if event != "" {
+			c.buf.WriteString("event: ")
+			c.buf.WriteString(event)
+			c.buf.WriteByte('\n')
+		}
+		c.buf.WriteString("data: ")
+		c.buf.Write(wrapped)
+		c.buf.WriteString("\n\n")
+	}
+	return c.buf.Read(p)
+}
+
+type cloudCodeJSONWrapReader struct {
+	source io.Reader
+	buf    *bytes.Reader
+}
+
+func newCloudCodeJSONWrapReader(r io.Reader) io.Reader {
+	return &cloudCodeJSONWrapReader{source: r}
+}
+
+func (c *cloudCodeJSONWrapReader) Close() error {
+	if closer, ok := c.source.(io.Closer); ok {
+		return closer.Close()
+	}
+	return nil
+}
+
+func (c *cloudCodeJSONWrapReader) Read(p []byte) (int, error) {
+	if c.buf == nil {
+		raw, err := readLimitedBody(c.source, maxUpstreamBodyBytes)
+		if err != nil {
+			return 0, err
+		}
+		c.buf = bytes.NewReader(wrapCloudCodeJSONBody(raw))
+	}
+	return c.buf.Read(p)
+}
+
+type gzipReadCloser struct {
+	io.Reader
+	underlying io.Closer
+}
+
+func (g *gzipReadCloser) Close() error {
+	if c, ok := g.Reader.(io.Closer); ok {
+		_ = c.Close()
+	}
+	if g.underlying != nil {
+		return g.underlying.Close()
+	}
+	return nil
+}
+
+var optionalBYOKStripCandidates = []string{
+	"reasoning_effort",
+	"temperature",
+	"top_p",
+	"top_k",
+	"stream_options",
+	"web_search_options",
+}
+
+var unsupportedParamErrorHints = []string{
+	"unsupported",
+	"unknown",
+	"unrecognized",
+	"not support",
+	"not permitted",
+	"not allowed",
+	"extra_forbidden",
+	"extra inputs are not permitted",
+	"invalid_request_error",
+}
+
+func byokUnsupportedCacheKey(providerID, modelID string) string {
+	return providerID + "\x00" + modelID
+}
+
+func (s *Server) stripCachedUnsupportedBYOKParams(providerID, modelID string, body []byte) []byte {
+	if s == nil || providerID == "" || modelID == "" || len(body) == 0 {
+		return body
+	}
+	val, ok := s.unsupportedBYOKParams.Load(byokUnsupportedCacheKey(providerID, modelID))
+	if !ok {
+		return body
+	}
+	paramSet, ok := val.(*sync.Map)
+	if !ok {
+		return body
+	}
+	var root map[string]any
+	if err := json.Unmarshal(body, &root); err != nil {
+		return body
+	}
+	changed := false
+	paramSet.Range(func(k, _ any) bool {
+		if key, ok := k.(string); ok {
+			if _, exists := root[key]; exists {
+				delete(root, key)
+				changed = true
+			}
+		}
+		return true
+	})
+	if !changed {
+		return body
+	}
+	rewritten, err := json.Marshal(root)
+	if err != nil {
+		return body
+	}
+	return rewritten
+}
+
+func (s *Server) tryStripUnsupportedBYOKParams(providerID, modelID string, body, errorSnippet []byte) ([]byte, []string) {
+	if len(body) == 0 || len(errorSnippet) == 0 {
+		return nil, nil
+	}
+	errLower := strings.ToLower(string(errorSnippet))
+	hasRejectionHint := false
+	for _, hint := range unsupportedParamErrorHints {
+		if strings.Contains(errLower, hint) {
+			hasRejectionHint = true
+			break
+		}
+	}
+	if !hasRejectionHint {
+		return nil, nil
+	}
+	var root map[string]any
+	if err := json.Unmarshal(body, &root); err != nil {
+		return nil, nil
+	}
+	var stripped []string
+	for _, candidate := range optionalBYOKStripCandidates {
+		if _, exists := root[candidate]; !exists {
+			continue
+		}
+		if strings.Contains(errLower, strings.ToLower(candidate)) {
+			delete(root, candidate)
+			stripped = append(stripped, candidate)
+		}
+	}
+	if len(stripped) == 0 {
+		return nil, nil
+	}
+	rewritten, err := json.Marshal(root)
+	if err != nil {
+		return nil, nil
+	}
+	if s != nil && providerID != "" && modelID != "" {
+		actual, _ := s.unsupportedBYOKParams.LoadOrStore(byokUnsupportedCacheKey(providerID, modelID), &sync.Map{})
+		if paramSet, ok := actual.(*sync.Map); ok {
+			for _, key := range stripped {
+				paramSet.Store(key, true)
+			}
+		}
+	}
+	return rewritten, stripped
+}
