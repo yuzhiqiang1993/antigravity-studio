@@ -81,35 +81,13 @@ import { resolveAccountTierStyle, type TierBadgeStyle } from './tierBadge';
 
 type BadgeStyle = TierBadgeStyle;
 
-function hostBadgeStyle(isDualActive: boolean, isIdeActive: boolean, isDark: boolean): BadgeStyle {
-  if (isDualActive) {
-    return {
-      bg: `color-mix(in srgb, var(--studio-status-success-container, #E6F2EC) ${
-        isDark ? 65 : 85
-      }%, transparent)`,
-      text: 'var(--studio-status-on-success-container, #064E3B)',
-      border: `color-mix(in srgb, var(--studio-status-success, #065F46) ${
-        isDark ? 45 : 30
-      }%, transparent)`,
-    };
-  }
-  if (isIdeActive) {
-    return {
-      bg: `color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) ${
-        isDark ? 65 : 85
-      }%, transparent)`,
-      text: 'var(--md-sys-color-on-primary-container, #075985)',
-      border: `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${
-        isDark ? 40 : 25
-      }%, transparent)`,
-    };
-  }
+function proxyBadgeStyle(isDark: boolean): BadgeStyle {
   return {
-    bg: `color-mix(in srgb, var(--md-sys-color-tertiary-container, #CCFBF1) ${
+    bg: `color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) ${
       isDark ? 65 : 85
     }%, transparent)`,
-    text: 'var(--md-sys-color-on-tertiary-container, #115E59)',
-    border: `color-mix(in srgb, var(--md-sys-color-tertiary, #0D9488) ${
+    text: 'var(--md-sys-color-on-primary-container, #075985)',
+    border: `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${
       isDark ? 40 : 25
     }%, transparent)`,
   };
@@ -333,7 +311,7 @@ const ProxyConfigBadge: React.FC<{
   onConfigureProxy?: (() => void) | null;
 }> = ({ protocol, host, port, isDark, onConfigureProxy }) => {
   const { t } = useTranslation();
-  const style = hostBadgeStyle(false, true, isDark);
+  const style = proxyBadgeStyle(isDark);
   return (
     <StudioTooltip text={`${t('accountsProxyConfigTitle')}: ${protocol}://${host}:${port}`}>
       <PillBadge
@@ -521,6 +499,25 @@ const RingQuotaRow: React.FC<{
   );
 };
 
+const MissingQuotaRow: React.FC<{ label: string; description: string }> = ({ label, description }) => {
+  return (
+    <div className="flex h-11 w-full items-center justify-between">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-2">
+        <span className="text-[12px] font-semibold text-[var(--studio-text-tertiary)]">
+          {label}
+        </span>
+        <span className="text-[11px] text-[var(--studio-text-muted)]">
+          {description}
+        </span>
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <span className="min-w-[64px] text-right font-mono text-[16px] font-bold tabular-nums whitespace-nowrap text-[var(--studio-text-muted)]">--%</span>
+        <StudioCircularGauge percentage={0} barColor="transparent" size={26} strokeWidth={4.5} />
+      </div>
+    </div>
+  );
+};
+
 /** 环形配额矩阵区块（1:1 对齐 RingQuotaMatrixBlock） */
 const RingQuotaMatrixBlock: React.FC<{
   groups: QuotaGroup[];
@@ -660,20 +657,7 @@ const RingQuotaMatrixBlock: React.FC<{
           isDark={isDark}
         />
       ) : (
-        <div className="flex h-11 w-full items-center justify-between">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-2">
-            <span className="text-[12px] font-semibold text-[var(--studio-text-tertiary)]">
-              {t('accountsQuotaFiveHour')}
-            </span>
-            <span className="text-[11px] text-[var(--studio-text-muted)]">
-              {t('accountsNoQuotaData')}
-            </span>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <span className="min-w-[64px] text-right font-mono text-[16px] font-bold tabular-nums whitespace-nowrap text-[var(--studio-text-muted)]">--%</span>
-            <StudioCircularGauge percentage={0} barColor="transparent" size={26} strokeWidth={4.5} />
-          </div>
-        </div>
+        <MissingQuotaRow label={t('accountsQuotaFiveHour')} description={t('accountsNoQuotaData')} />
       )}
       {weekly ? (
         <RingQuotaRow
@@ -685,20 +669,7 @@ const RingQuotaMatrixBlock: React.FC<{
           isDark={isDark}
         />
       ) : (
-        <div className="flex h-11 w-full items-center justify-between">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-2">
-            <span className="text-[12px] font-semibold text-[var(--studio-text-tertiary)]">
-              {t('accountsQuotaWeekly')}
-            </span>
-            <span className="text-[11px] text-[var(--studio-text-muted)]">
-              {t('accountsNoQuotaData')}
-            </span>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <span className="min-w-[64px] text-right font-mono text-[16px] font-bold tabular-nums whitespace-nowrap text-[var(--studio-text-muted)]">--%</span>
-            <StudioCircularGauge percentage={0} barColor="transparent" size={26} strokeWidth={4.5} />
-          </div>
-        </div>
+        <MissingQuotaRow label={t('accountsQuotaWeekly')} description={t('accountsNoQuotaData')} />
       )}
       {features && features.length > 0 && (
         <div className="pt-0.5">
@@ -1520,7 +1491,6 @@ interface AccountCompactCardBodyProps {
   weekly: ModelQuotaInfo | null | undefined;
   argonWeekly: ModelQuotaInfo | null | undefined;
   argon: ReturnType<typeof argonQuotaDisplay>;
-  modelTab: AccountModelTab;
   anomaly: AccountAnomaly | null;
   onOpenAnomaly?: () => void;
   proxy: AccountProxyConfig | null | undefined;
@@ -1554,7 +1524,6 @@ const AccountCompactCardBody: React.FC<AccountCompactCardBodyProps> = ({
   weekly,
   argonWeekly,
   argon,
-  modelTab,
   anomaly,
   onOpenAnomaly,
   proxy,
@@ -1812,7 +1781,6 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
 
   const isRestricted = quotaSnapshot?.isForbidden === true;
   const isAnomaly = anomaly != null;
-  const isSelected = isServingNow;
 
   const proxy = account.proxyConfig;
   const hasRuntimeBadges = currentRuntimeBadges || isProxyValid(proxy) || anomaly != null;
@@ -1945,16 +1913,16 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
       } border transition-all duration-200 select-none ${
         menuOpen ? 'z-30' : 'z-0'
       } ${
-        isServingNow || isSelected
+        isServingNow
           ? 'hover:-translate-y-0.5'
           : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_85%,transparent)] hover:border-[var(--md-sys-color-outline)] shadow-[0_1px_2px_rgba(15,23,42,0.06),0_4px_10px_-2px_rgba(15,23,42,0.08)] hover:-translate-y-0.5'
       }`}
       style={{
         backgroundColor: 'var(--md-sys-color-surface-container, #FFFFFF)',
-        borderColor: isServingNow || isSelected
+        borderColor: isServingNow
           ? `color-mix(in srgb, ${primaryColor} 45%, transparent)`
           : undefined,
-        boxShadow: isServingNow || isSelected
+        boxShadow: isServingNow
           ? `0 4px 16px color-mix(in srgb, ${primaryColor} 18%, transparent)`
           : undefined,
       }}
@@ -1966,16 +1934,6 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
             background: `linear-gradient(to bottom, color-mix(in srgb, ${primaryColor} ${
               isDark ? 8 : 5
             }%, transparent), transparent 60%)`,
-          }}
-        />
-      )}
-      {isSelected && !isServingNow && (
-        <div
-          className="pointer-events-none absolute inset-0 rounded-2xl transition-opacity"
-          style={{
-            background: `linear-gradient(to bottom, color-mix(in srgb, ${primaryColor} ${
-              isDark ? 6 : 4
-            }%, transparent), transparent 65%)`,
           }}
         />
       )}
@@ -2002,7 +1960,6 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
             weekly={weekly}
             argonWeekly={argonWeekly}
             argon={argon}
-            modelTab={state.modelTab}
             anomaly={anomaly}
             onOpenAnomaly={onOpenAnomaly}
             proxy={proxy}
