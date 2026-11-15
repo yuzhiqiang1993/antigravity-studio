@@ -2097,6 +2097,8 @@ export const enUS = {
   accountsUnpinAccount: "Unpin Account",
   accountsClaimProBenefitsMenu: "Claim Pro Benefits",
   accountsClaimProBenefitsCopied: "Pro benefits link copied to clipboard, please open it in your browser",
+  accountsChangeCountryAssociationMenu: "Change Account Country",
+  accountsChangeCountryAssociationCopied: "Country association link copied to clipboard, please open it in your browser",
   composerHudTitle: "Client Composer HUD",
   composerHudSubtitle: "Show usage status and one-click prompt polish in client inputs",
   composerHudBadgeActive: "$injected/$total Active",

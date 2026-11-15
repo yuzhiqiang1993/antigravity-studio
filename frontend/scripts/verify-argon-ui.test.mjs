@@ -1432,7 +1432,7 @@ test('shared Model Dispatch and Pro Benefits entries live in AccountsTopBar menu
 
   const topBarAnimations = Object.fromEntries(['clock', 'visibility', 'grid', 'list', 'userPlus']
     .map((name) => [name, require(`react-useanimations/lib/${name}`).default]));
-  const topBarIcons = Object.fromEntries(['Copy', 'FolderOpen', 'Mail', 'LayoutGrid', 'Rows3', 'UserPlus']
+  const topBarIcons = Object.fromEntries(['Copy', 'FolderOpen', 'Mail', 'LayoutGrid', 'Rows3', 'UserPlus', 'Globe']
     .map((name) => [name, icons[name]]));
 
   const menuItems = [];
@@ -1542,6 +1542,7 @@ test('shared Model Dispatch and Pro Benefits entries live in AccountsTopBar menu
 
     assert.ok(topBarHtml.includes(dict.accountsConfigureModelDispatch));
     assert.ok(topBarHtml.includes(dict.accountsClaimProBenefitsMenu));
+    assert.ok(topBarHtml.includes(dict.accountsChangeCountryAssociationMenu));
 
     const dispatchItem = menuItems.find((entry) => entry.text === dict.accountsConfigureModelDispatch);
     assert.ok(dispatchItem, 'Model Dispatch menu item exists in top bar');
@@ -1551,11 +1552,22 @@ test('shared Model Dispatch and Pro Benefits entries live in AccountsTopBar menu
     const benefitsItem = menuItems.find((entry) => entry.text === dict.accountsClaimProBenefitsMenu);
     assert.ok(benefitsItem, 'Pro benefits menu item exists in top bar');
     benefitsItem.onClick();
-    assert.deepEqual(setMoreMenuCalls, [false, false]);
-    assert.deepEqual(copiedCalls, [{
-      text: 'https://me.developers.google.com/benefits',
-      notice: dict.accountsClaimProBenefitsCopied,
-    }]);
+
+    const countryItem = menuItems.find((entry) => entry.text === dict.accountsChangeCountryAssociationMenu);
+    assert.ok(countryItem, 'Country association menu item exists in top bar');
+    countryItem.onClick();
+
+    assert.deepEqual(setMoreMenuCalls, [false, false, false]);
+    assert.deepEqual(copiedCalls, [
+      {
+        text: 'https://me.developers.google.com/benefits',
+        notice: dict.accountsClaimProBenefitsCopied,
+      },
+      {
+        text: 'https://policies.google.com/country-association-form',
+        notice: dict.accountsChangeCountryAssociationCopied,
+      },
+    ]);
   }
 });
 

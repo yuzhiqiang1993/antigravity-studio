@@ -18,6 +18,7 @@ import {
   UserPlus,
   GitBranch,
   Gift,
+  Globe,
 } from 'lucide-react';
 import {
   RefreshIcon,
@@ -124,7 +125,20 @@ export interface AccountsTopBarProps {
   isDark: boolean;
 }
 
-const GOOGLE_PRO_BENEFITS_URL = 'https://me.developers.google.com/benefits';
+const ACCOUNT_PUBLIC_LINKS = [
+  {
+    url: 'https://me.developers.google.com/benefits',
+    labelKey: 'accountsClaimProBenefitsMenu',
+    copiedKey: 'accountsClaimProBenefitsCopied',
+    Icon: Gift,
+  },
+  {
+    url: 'https://policies.google.com/country-association-form',
+    labelKey: 'accountsChangeCountryAssociationMenu',
+    copiedKey: 'accountsChangeCountryAssociationCopied',
+    Icon: Globe,
+  },
+] as const;
 
 /**
  * 账号页顶栏（1:1 对齐 CMP `screens/AccountsTopBar.kt`）
@@ -567,17 +581,17 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
                   }}
                 />
 
-                <StudioDropdownMenuItem
-                  text={t('accountsClaimProBenefitsMenu')}
-                  leadingIcon={<Gift size={16} />}
-                  onClick={() => {
-                    setMoreMenuOpen(false);
-                    void copyTextToClipboard(
-                      GOOGLE_PRO_BENEFITS_URL,
-                      t('accountsClaimProBenefitsCopied'),
-                    );
-                  }}
-                />
+                {ACCOUNT_PUBLIC_LINKS.map(({ url, labelKey, copiedKey, Icon }) => (
+                  <StudioDropdownMenuItem
+                    key={url}
+                    text={t(labelKey)}
+                    leadingIcon={<Icon size={16} />}
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      void copyTextToClipboard(url, t(copiedKey));
+                    }}
+                  />
+                ))}
 
                 {onCleanInvalidAccounts && (
                   <>
