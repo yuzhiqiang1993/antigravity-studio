@@ -106,11 +106,11 @@
     "  --hud-accent-2: #38bdf8;",
     "  --hud-trace-accent: #60a5fa;",
     "  --hud-trace-accent-soft: rgba(96,165,250,0.12);",
-    "  --hud-ok: #34d399;",
-    "  --hud-ok-soft: rgba(52,211,153,0.14);",
-    "  --hud-warn: #fbbf24;",
-    "  --hud-warn-soft: rgba(245,158,11,0.13);",
-    "  --hud-warn-border: rgba(245,158,11,0.26);",
+    "  --hud-ok: #5ec4a4;",
+    "  --hud-ok-soft: rgba(94,196,164,0.12);",
+    "  --hud-warn: #f59e0b;",
+    "  --hud-warn-soft: rgba(245,158,11,0.11);",
+    "  --hud-warn-border: rgba(245,158,11,0.22);",
     "  --hud-danger: #ef4444;",
     "  --hud-mono: ui-monospace, 'SF Mono', Menlo, Monaco, Consolas, monospace;",
     "  position: relative;",
@@ -146,11 +146,11 @@
     "  --hud-accent-2: #0284c7;",
     "  --hud-trace-accent: #2563eb;",
     "  --hud-trace-accent-soft: rgba(37,99,235,0.08);",
-    "  --hud-ok: #059669;",
-    "  --hud-ok-soft: rgba(5,150,105,0.10);",
-    "  --hud-warn: #b45309;",
-    "  --hud-warn-soft: rgba(217,119,6,0.085);",
-    "  --hud-warn-border: rgba(217,119,6,0.22);",
+    "  --hud-ok: #1b7a5e;",
+    "  --hud-ok-soft: rgba(27,122,94,0.075);",
+    "  --hud-warn: #9a5b13;",
+    "  --hud-warn-soft: rgba(180,83,9,0.07);",
+    "  --hud-warn-border: rgba(180,83,9,0.18);",
     "}",
     ".agy-studio-hud *, .agy-studio-hud-top *{ box-sizing: border-box; }",
     "/* 底部交互控件区：全面去框化，对齐宿主原生底栏按钮视觉语法 */",
@@ -428,29 +428,30 @@
     "  text-align: left;",
     "  contain: style;",
     "}",
-    ".agy-studio-hud-perf-pop{ width: min(100%, 404px); max-width: 100%; left: 0; bottom: calc(100% + 7px); padding: 11px 13px 10px; transform-origin: bottom left; transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.2s ease; }",
+    ".agy-studio-hud-perf-pop{ width: min(100%, 388px); max-width: 100%; left: 0; bottom: calc(100% + 7px); padding: 11px 13px 12px; transform-origin: bottom left; transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.2s ease; }",
     ".agy-studio-hud-subagent-pop{ width: min(100%, 372px); max-width: 100%; left: 0; bottom: calc(100% + 7px); padding: 11px 13px 10px; transform-origin: bottom left; transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.2s ease; }",
     ".agy-studio-hud-pop-head-l{ display: inline-flex; align-items: center; gap: 6px; min-width: 0; }",
     ".agy-studio-hud-pop-head-r{ display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }",
     ".agy-studio-hud-pop-dot{ width: 5.5px; height: 5.5px; border-radius: 9999px; background: var(--hud-accent); flex-shrink: 0; box-shadow: 0 0 0 3px rgba(129,140,248,0.22); animation: agyStudioPulse 1.3s ease-in-out infinite; }",
-    ".agy-studio-hud-hop-box{ border-radius: 9px; background: var(--hud-grid-bg); padding: 8px 11px; margin-bottom: 9px; display: flex; flex-direction: column; gap: 4.5px; }",
+    ".agy-studio-hud-hop-box{ border-radius: 9px; background: var(--hud-grid-bg); border: 1px solid var(--hud-hair); padding: 7px 10px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 4px; }",
     ".agy-studio-hud-hop-box.is-hidden{ display: none; }",
     ".agy-studio-hud-pipe-row{ display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }",
     ".agy-studio-hud-pipe-row.is-hidden{ display: none; }",
     ".agy-studio-hud-pipe-left{ display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }",
     ".agy-studio-hud-hop-node{ color: var(--hud-fg); font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }",
     ".agy-studio-hud-hop-node.is-strat{ padding: 1.5px 6px; border-radius: 5px; font-size: 10px; font-weight: 600; background: var(--hud-chip-bg); border: 1px solid var(--hud-hair); color: var(--hud-fg); flex-shrink: 0; }",
-    ".agy-studio-hud-hop-node.is-relay{ background: var(--hud-warn-soft); border-color: var(--hud-warn-border); color: var(--hud-warn); }",
+    ".agy-studio-hud-hop-node.is-relay{ background: var(--hud-chip-bg); border-color: var(--hud-border); color: var(--hud-fg); opacity: 0.84; }",
+    ".agy-studio-hud-hop-node.is-warn{ background: var(--hud-warn-soft); border-color: var(--hud-warn-border); color: var(--hud-warn); opacity: 1; }",
     ".agy-studio-hud-hop-node.is-acc{ font-family: var(--hud-mono); font-size: 11px; font-weight: 600; }",
-    ".agy-studio-hud-hop-node.is-mono{ flex: 1; min-width: 0; font-family: var(--hud-mono); font-size: 10px; color: var(--hud-fg); opacity: 0.88; font-weight: 500; }",
+    ".agy-studio-hud-hop-node.is-mono{ flex: 1; min-width: 0; font-family: var(--hud-mono); font-size: 10px; color: var(--hud-muted); font-weight: 500; }",
     ".agy-studio-hud-hop-node.is-hidden{ display: none; }",
-    ".agy-studio-hud-pipe-quota{ font-family: var(--hud-mono); font-size: 10px; font-weight: 700; padding: 1.5px 6px; border-radius: 4px; color: var(--hud-ok); background: var(--hud-ok-soft); white-space: nowrap; flex-shrink: 0; }",
+    ".agy-studio-hud-pipe-quota{ font-family: var(--hud-mono); font-size: 10px; font-weight: 600; padding: 1.5px 6px; border-radius: 4px; color: var(--hud-ok); background: var(--hud-ok-soft); white-space: nowrap; flex-shrink: 0; }",
     ".agy-studio-hud-pipe-quota.is-hidden{ display: none; }",
-    ".agy-studio-hud-pipe-sub{ display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 10px; color: var(--hud-muted); min-width: 0; }",
+    ".agy-studio-hud-pipe-sub{ display: flex; align-items: center; justify-content: flex-start; gap: 5px; font-size: 10px; color: var(--hud-muted); min-width: 0; }",
     ".agy-studio-hud-pipe-sub.is-hidden{ display: none; }",
-    ".agy-studio-hud-pipe-short-reason{ white-space: nowrap; flex-shrink: 0; color: var(--hud-muted); }",
+    ".agy-studio-hud-pipe-short-reason{ white-space: nowrap; flex-shrink: 0; color: var(--hud-muted); font-weight: 500; }",
     ".agy-studio-hud-pipe-short-reason.is-hidden{ display: none; }",
-    ".agy-studio-hud-hop-reason{ font-size: 10.5px; color: var(--hud-muted); line-height: 1.38; word-break: break-word; }",
+    ".agy-studio-hud-hop-reason{ font-size: 10px; color: var(--hud-muted); line-height: 1.38; word-break: break-word; }",
     ".agy-studio-hud-hop-reason.is-hidden{ display: none; }",
     ".agy-studio-hud-model-chain{ display: flex; flex-direction: column; gap: 3px; padding-top: 5px; margin-top: 2px; border-top: 1px solid var(--hud-hair); font-size: 10px; }",
     ".agy-studio-hud-model-chain.is-hidden{ display: none; }",
@@ -458,26 +459,37 @@
     ".agy-studio-hud-mc-row.is-hidden{ display: none; }",
     ".agy-studio-hud-mc-k{ color: var(--hud-muted); white-space: nowrap; flex-shrink: 0; }",
     ".agy-studio-hud-mc-v{ font-family: var(--hud-mono); font-size: 10px; font-weight: 600; color: var(--hud-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 248px; }",
+    ".agy-studio-hud-hero-grid{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }",
+    ".agy-studio-hud-hero-card{ padding: 7px 9.5px; border-radius: 9px; background: var(--hud-grid-bg); border: 1px solid var(--hud-hair); display: flex; flex-direction: column; gap: 2px; min-width: 0; }",
+    ".agy-studio-hud-hero-k{ font-size: 10px; font-weight: 500; color: var(--hud-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+    ".agy-studio-hud-hero-v{ font-family: var(--hud-mono); font-size: 15px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.25; color: var(--hud-fg); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+    ".agy-studio-hud-hero-v.is-muted{ color: var(--hud-muted); font-weight: 500; opacity: 0.72; }",
+    ".agy-studio-hud-hero-sub{ font-family: var(--hud-mono); font-size: 10px; color: var(--hud-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }",
     ".agy-studio-hud-trace-matrix{ display: flex; flex-direction: column; }",
-    ".agy-studio-hud-tm-head{ display: grid; grid-template-columns: minmax(44px, 0.52fr) minmax(0, 1fr) minmax(0, 1.08fr); align-items: center; gap: 8px; padding: 2px 0 6px; border-bottom: 1px solid var(--hud-border); font-size: 10.5px; font-weight: 600; color: var(--hud-muted); }",
+    ".agy-studio-hud-tm-head{ display: grid; grid-template-columns: minmax(44px, 0.52fr) minmax(0, 1fr) minmax(0, 1.08fr); align-items: center; gap: 8px; padding: 2px 2px 5px; border-bottom: 1px solid var(--hud-border); font-size: 10px; font-weight: 600; color: var(--hud-muted); }",
     ".agy-studio-hud-tm-head-turn, .agy-studio-hud-tm-head-sess{ text-align: right; }",
-    ".agy-studio-hud-tm-head-sess{ color: var(--hud-fg); opacity: 0.9; }",
-    ".agy-studio-hud-tm-row{ position: relative; display: grid; grid-template-columns: minmax(44px, 0.52fr) minmax(0, 1fr) minmax(0, 1.08fr); align-items: start; gap: 8px; padding: 4.5px 6px; margin: 0 -6px; border-radius: 6px; transition: background-color 0.14s ease; cursor: default; }",
-    ".agy-studio-hud-tm-row:last-child{ border-top: 1px solid var(--hud-hair); margin-top: 2px; padding-top: 6px; }",
-    ".agy-studio-hud-tm-row::before{ content: ''; position: absolute; left: -8px; top: 6px; bottom: 6px; width: 2.5px; border-radius: 2px; background: var(--hud-accent); opacity: 0; transition: opacity 0.14s ease; }",
+    ".agy-studio-hud-tm-head-sess{ color: var(--hud-fg); opacity: 0.88; }",
+    ".agy-studio-hud-tm-row{ display: grid; grid-template-columns: minmax(44px, 0.52fr) minmax(0, 1fr) minmax(0, 1.08fr); align-items: start; gap: 8px; padding: 5px 2px; border-radius: 5px; transition: background-color 0.14s ease; cursor: default; }",
+    ".agy-studio-hud-tm-row + .agy-studio-hud-tm-row{ border-top: 1px solid var(--hud-hair); }",
     ".agy-studio-hud-tm-row:hover{ background: var(--hud-bg-hover); }",
-    ".agy-studio-hud-tm-row:hover::before{ opacity: 1; }",
     ".agy-studio-hud-tm-label{ font-size: 11px; font-weight: 500; color: var(--hud-muted); white-space: nowrap; line-height: 17px; }",
     ".agy-studio-hud-tm-cell{ display: flex; flex-direction: column; align-items: flex-end; gap: 1px; min-width: 0; text-align: right; }",
-    ".agy-studio-hud-tm-val{ font-family: var(--hud-mono); font-size: 11.5px; font-weight: 650; color: var(--hud-fg); white-space: nowrap; line-height: 17px; transition: color 0.14s ease; }",
+    ".agy-studio-hud-tm-val{ font-family: var(--hud-mono); font-size: 11.5px; font-weight: 650; color: var(--hud-fg); white-space: nowrap; line-height: 17px; font-variant-numeric: tabular-nums; transition: color 0.14s ease; }",
     ".agy-studio-hud-tm-val.is-muted{ color: var(--hud-muted); font-weight: 500; opacity: 0.72; }",
-    ".agy-studio-hud-tm-val.is-cache{ color: var(--hud-ok); }",
+    ".agy-studio-hud-tm-val.is-cache{ color: var(--hud-fg); font-weight: 600; }",
     ".agy-studio-hud-tm-val.is-cost{ color: var(--hud-fg); font-weight: 700; }",
     ".agy-studio-hud-tm-val.is-live{ color: var(--hud-accent); }",
     ".agy-studio-hud-tm-note{ font-size: 9.5px; color: var(--hud-muted); white-space: nowrap; line-height: 1.2; }",
     ".agy-studio-hud-tm-note.is-hidden{ display: none; }",
-    ".agy-studio-hud-pop-foot{ display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--hud-border); font-size: 10.5px; color: var(--hud-muted); }",
-    ".agy-studio-hud-pop-foot-val{ font-family: var(--hud-mono); font-weight: 700; color: var(--hud-fg); white-space: nowrap; }",
+    ".agy-studio-hud-perf-strip{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }",
+    ".agy-studio-hud-ps-cell{ padding: 6.5px 8px; border-radius: 8px; background: var(--hud-grid-bg); border: 1px solid var(--hud-hair); display: flex; flex-direction: column; gap: 2px; min-width: 0; }",
+    ".agy-studio-hud-ps-label{ font-size: 10px; font-weight: 500; color: var(--hud-muted); white-space: nowrap; }",
+    ".agy-studio-hud-ps-val{ font-family: var(--hud-mono); font-size: 12px; font-weight: 700; color: var(--hud-fg); font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1.25; transition: color 0.14s ease; }",
+    ".agy-studio-hud-ps-val.is-muted{ color: var(--hud-muted); font-weight: 500; opacity: 0.72; }",
+    ".agy-studio-hud-ps-val.is-live{ color: var(--hud-accent); }",
+    ".agy-studio-hud-ps-avg{ display: flex; align-items: center; gap: 3px; font-family: var(--hud-mono); font-size: 9.5px; color: var(--hud-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }",
+    ".agy-studio-hud-ps-avg-val{ color: var(--hud-fg); opacity: 0.82; font-weight: 600; }",
+    ".agy-studio-hud-ps-avg-val.is-muted{ color: var(--hud-muted); font-weight: 500; opacity: 0.72; }",
     ".agy-studio-hud-popover.align-right{ left: auto; right: 0; transform-origin: bottom right; }",
     ".agy-studio-hud-popover::after{ content: ''; position: absolute; left: 0; right: 0; bottom: -11px; height: 11px; }",
     ".agy-studio-hud-seg.is-open .agy-studio-hud-popover,",
@@ -1224,6 +1236,25 @@
     };
   }
 
+  function createPerfStatTile(labelText) {
+    var tile = el("div", "agy-studio-hud-ps-cell");
+    var label = el("span", "agy-studio-hud-ps-label", labelText);
+    var turnVal = el("span", "agy-studio-hud-ps-val is-muted", "-");
+    var avgRow = el("div", "agy-studio-hud-ps-avg");
+    avgRow.appendChild(el("span", "", "均值"));
+    var sessVal = el("span", "agy-studio-hud-ps-avg-val is-muted", "-");
+    avgRow.appendChild(sessVal);
+    tile.appendChild(label);
+    tile.appendChild(turnVal);
+    tile.appendChild(avgRow);
+    return {
+      row: tile,
+      label: label,
+      turn: { cell: tile, val: turnVal, note: null },
+      sess: { cell: avgRow, val: sessVal, note: null }
+    };
+  }
+
   function setTraceCell(cell, valText, noteText, tone, titleText) {
     if (!cell || !cell.val) {
       return;
@@ -1626,10 +1657,10 @@
     var perfHead = el("div", "agy-studio-hud-pop-head");
     var perfHeadLeft = el("div", "agy-studio-hud-pop-head-l");
     perfHeadLeft.appendChild(el("span", "", "调度与用量"));
-    var perfOriginBadge = el("span", "agy-studio-hud-pop-badge agy-studio-hud-pop-src", "新会话");
-    perfHeadLeft.appendChild(perfOriginBadge);
     var perfHeadRight = el("div", "agy-studio-hud-pop-head-r");
+    var perfOriginBadge = el("span", "agy-studio-hud-pop-badge agy-studio-hud-pop-src", "新会话");
     var perfScopeBadge = el("span", "agy-studio-hud-pop-badge agy-studio-hud-pop-src is-hidden", "");
+    perfHeadRight.appendChild(perfOriginBadge);
     perfHeadRight.appendChild(perfScopeBadge);
     perfHead.appendChild(perfHeadLeft);
     perfHead.appendChild(perfHeadRight);
@@ -1647,10 +1678,10 @@
     pipeRow.appendChild(hopQuotaNode);
 
     var pipeSub = el("div", "agy-studio-hud-pipe-sub is-hidden");
-    var hopModelNode = el("span", "agy-studio-hud-hop-node is-mono is-hidden", "");
     var pipeShortReason = el("span", "agy-studio-hud-pipe-short-reason is-hidden", "");
-    pipeSub.appendChild(hopModelNode);
+    var hopModelNode = el("span", "agy-studio-hud-hop-node is-mono is-hidden", "");
     pipeSub.appendChild(pipeShortReason);
+    pipeSub.appendChild(hopModelNode);
 
     var hopReason = el("div", "agy-studio-hud-hop-reason is-hidden", "");
     var modelChainBox = el("div", "agy-studio-hud-model-chain is-hidden");
@@ -1669,34 +1700,48 @@
     hopBox.appendChild(modelChainBox);
     perfPop.appendChild(hopBox);
 
+    var heroGrid = el("div", "agy-studio-hud-hero-grid");
+    var heroUsageCard = el("div", "agy-studio-hud-hero-card");
+    heroUsageCard.appendChild(el("span", "agy-studio-hud-hero-k", "总用量"));
+    var popTotalUsage = el("span", "agy-studio-hud-hero-v is-muted", "-");
+    var heroUsageSub = el("span", "agy-studio-hud-hero-sub", "-");
+    heroUsageCard.appendChild(popTotalUsage);
+    heroUsageCard.appendChild(heroUsageSub);
+
+    var heroCostCard = el("div", "agy-studio-hud-hero-card");
+    heroCostCard.appendChild(el("span", "agy-studio-hud-hero-k", "累计费用"));
+    var heroSessCost = el("span", "agy-studio-hud-hero-v is-muted", "-");
+    var heroTurnCostSub = el("span", "agy-studio-hud-hero-sub", "本轮 -");
+    heroCostCard.appendChild(heroSessCost);
+    heroCostCard.appendChild(heroTurnCostSub);
+
+    heroGrid.appendChild(heroUsageCard);
+    heroGrid.appendChild(heroCostCard);
+    perfPop.appendChild(heroGrid);
+
     var traceMatrix = el("div", "agy-studio-hud-trace-matrix");
     var tmHead = el("div", "agy-studio-hud-tm-head");
-    tmHead.appendChild(el("span", "", "指标"));
+    tmHead.appendChild(el("span", "", "Token 明细"));
     tmHead.appendChild(el("span", "agy-studio-hud-tm-head-turn", "本轮"));
-    tmHead.appendChild(el("span", "agy-studio-hud-tm-head-sess", "会话累计 / 均值"));
+    tmHead.appendChild(el("span", "agy-studio-hud-tm-head-sess", "会话累计"));
     traceMatrix.appendChild(tmHead);
 
     var mxInput = createTraceMatrixRow("输入");
     var mxCache = createTraceMatrixRow("缓存");
     var mxOutput = createTraceMatrixRow("输出");
-    var mxTtft = createTraceMatrixRow("首字");
-    var mxDur = createTraceMatrixRow("耗时");
-    var mxTps = createTraceMatrixRow("速率");
-    var mxCost = createTraceMatrixRow("费用");
     traceMatrix.appendChild(mxInput.row);
     traceMatrix.appendChild(mxCache.row);
     traceMatrix.appendChild(mxOutput.row);
-    traceMatrix.appendChild(mxTtft.row);
-    traceMatrix.appendChild(mxDur.row);
-    traceMatrix.appendChild(mxTps.row);
-    traceMatrix.appendChild(mxCost.row);
     perfPop.appendChild(traceMatrix);
 
-    var popFoot = el("div", "agy-studio-hud-pop-foot");
-    popFoot.appendChild(el("span", "", "总用量"));
-    var popTotalUsage = el("span", "agy-studio-hud-pop-foot-val", "-");
-    popFoot.appendChild(popTotalUsage);
-    perfPop.appendChild(popFoot);
+    var perfStrip = el("div", "agy-studio-hud-perf-strip");
+    var mxTtft = createPerfStatTile("首字");
+    var mxDur = createPerfStatTile("耗时");
+    var mxTps = createPerfStatTile("速率");
+    perfStrip.appendChild(mxTtft.row);
+    perfStrip.appendChild(mxDur.row);
+    perfStrip.appendChild(mxTps.row);
+    perfPop.appendChild(perfStrip);
     topLeft.appendChild(topTrigger);
 
     var subagentTrigger = el("div", "agy-studio-hud-subagent-trigger is-hidden");
@@ -1859,10 +1904,12 @@
       mxTtft: mxTtft,
       mxDur: mxDur,
       mxTps: mxTps,
-      mxCost: mxCost,
       durRow: mxDur.turn.val,
       stepsTail: stepsTail,
-      popTotalUsage: popTotalUsage
+      popTotalUsage: popTotalUsage,
+      heroUsageSub: heroUsageSub,
+      heroSessCost: heroSessCost,
+      heroTurnCostSub: heroTurnCostSub
     });
     state.topEl = top;
     return top;
@@ -2502,6 +2549,9 @@
       e.perfOriginBadge.title = popTitle || originLabel;
     }
     var showRightBadge = Boolean(alertStatus && disp.popBadge && disp.popBadge !== originLabel);
+    if (e.perfOriginBadge) {
+      applyAlertStyle(e.perfOriginBadge, !showRightBadge ? alertStatus : "");
+    }
     setTextIfChanged(e.perfScopeBadge, showRightBadge ? disp.popBadge : "");
     setClassFlag(e.perfScopeBadge, "is-hidden", !showRightBadge);
     e.perfScopeBadge.title = popTitle || "";
@@ -2733,9 +2783,9 @@
     if (!hasModelRemap) {
       var baseModelName = upModel || reqModel || displayModel;
       if (baseModelName && showResp) {
-        compactModelText = "上游 " + baseModelName + " → 响应 " + respModel;
+        compactModelText = baseModelName + " → " + respModel;
       } else if (baseModelName) {
-        compactModelText = "模型 " + baseModelName;
+        compactModelText = baseModelName;
       }
     }
     var modelTitleParts = [];
@@ -2747,7 +2797,8 @@
 
     setTextIfChanged(e.hopStratNode, hopStrat);
     setClassFlag(e.hopStratNode, "is-hidden", !hopStrat);
-    setClassFlag(e.hopStratNode, "is-relay", isRelayed || retryCount > 0);
+    setClassFlag(e.hopStratNode, "is-relay", Boolean(isRelayed && retryCount <= 0));
+    setClassFlag(e.hopStratNode, "is-warn", retryCount > 0);
     setTextIfChanged(e.hopAccNode, carrierText);
     e.hopAccNode.title = carrierText || "";
     setClassFlag(e.hopAccNode, "is-hidden", !carrierText);
@@ -2755,15 +2806,17 @@
     setClassFlag(e.hopQuotaNode, "is-hidden", !quotaText);
     setClassFlag(e.pipeRow, "is-hidden", !(hopStrat || carrierText || quotaText));
 
+    var inlineShortReason = Boolean(conciseReason && conciseReason.length <= 14 && compactModelText && !hasModelRemap);
+    setTextIfChanged(e.pipeShortReason, inlineShortReason ? (conciseReason + " ·") : "");
+    setClassFlag(e.pipeShortReason, "is-hidden", !inlineShortReason);
     setTextIfChanged(e.hopModelNode, compactModelText);
     e.hopModelNode.title = modelFullTitle;
     setClassFlag(e.hopModelNode, "is-hidden", !compactModelText);
-    setTextIfChanged(e.pipeShortReason, "");
-    setClassFlag(e.pipeShortReason, "is-hidden", true);
-    setClassFlag(e.pipeSub, "is-hidden", !compactModelText);
+    setClassFlag(e.pipeSub, "is-hidden", !(compactModelText || inlineShortReason));
 
-    setTextIfChanged(e.hopReason, conciseReason);
-    setClassFlag(e.hopReason, "is-hidden", !conciseReason);
+    var standaloneReason = inlineShortReason ? "" : conciseReason;
+    setTextIfChanged(e.hopReason, standaloneReason);
+    setClassFlag(e.hopReason, "is-hidden", !standaloneReason);
     setClassFlag(e.hopBox, "is-hidden", !(hopStrat || carrierText || quotaText || compactModelText || conciseReason || hasModelRemap));
 
     setModelChainRow(e.mcReqRow, hasModelRemap && showReq, reqModel);
@@ -2841,14 +2894,19 @@
       setTraceCell(e.mxDur.sess, "-", "", "", "");
       setTraceCell(e.mxTps.turn, "-", "", "", "");
       setTraceCell(e.mxTps.sess, "-", "", "", "");
-      setTraceCell(e.mxCost.turn, "-", "", "", "");
-      setTraceCell(e.mxCost.sess, "-", "", "", "");
       var noPerfSteps = ctxData ? numVal(pick(ctxData, "steps_count", "stepsCount"), 0) : 0;
       var noPerfText = noPerfSteps > 0 ? (noPerfSteps + " 轮对话") : "";
       setTextIfChanged(e.stepsTail, noPerfText);
       setClassFlag(e.stepsTail, "is-hidden", !noPerfText);
       e.stepsTail.title = noPerfSteps > 0 ? ("当前会话共发起 " + noPerfSteps + " 轮对话") : "";
-      setTextIfChanged(e.popTotalUsage, "-");
+      var subHeroUsage = subOnlyTokens > 0 ? formatTokens(subOnlyTokens) : "-";
+      setTextIfChanged(e.popTotalUsage, subHeroUsage);
+      setClassFlag(e.popTotalUsage, "is-muted", subHeroUsage === "-");
+      setTextIfChanged(e.heroUsageSub, noPerfText || "-");
+      var subHeroCost = subOnlyCost > 0 ? formatCost(subOnlyCost) : "-";
+      setTextIfChanged(e.heroSessCost, subHeroCost);
+      setClassFlag(e.heroSessCost, "is-muted", subHeroCost === "-");
+      setTextIfChanged(e.heroTurnCostSub, "本轮 -");
       return;
     }
 
@@ -3063,31 +3121,39 @@
     setTraceCell(e.mxTps.turn, (tpsValid && !tpsFallback) ? tpsNum.toFixed(1) + " t/s" : "-", "", isStreaming && tpsValid && !tpsFallback ? "live" : "", (tpsValid && !tpsFallback) ? tpsNum.toFixed(1) + " tok/s" : "");
     setTraceCell(e.mxTps.sess, avgTpsNum > 0 ? avgTpsNum.toFixed(1) + " t/s" : "-", "", "", avgTpsNum > 0 ? ("会话平均速率 " + avgTpsNum.toFixed(1) + " tok/s") : "");
 
-    setTraceCell(e.mxCost.turn, estCostNum > 0 ? formatCost(estCostNum) : "-", "", "", "");
-    setTraceCell(e.mxCost.sess, sessCostNum > 0 ? formatCost(sessCostNum) : "-", "", "cost", "");
-
     var sessSteps = numVal(pick(perfData, "session_steps_count", "sessionStepsCount"), 0);
     var sessReqs = numVal(pick(perfData, "session_request_count", "sessionRequestCount"), 0);
     var ctxSteps = ctxData ? numVal(pick(ctxData, "steps_count", "stepsCount"), 0) : 0;
     var stepsText = "";
     var stepsTitle = "";
+    var heroStepsSub = "";
     if (sessSteps > 0 && sessReqs > 0 && sessReqs !== sessSteps) {
       stepsText = sessSteps + " 轮对话 · " + sessReqs + " 次模型调用";
       stepsTitle = "你发起了 " + sessSteps + " 轮对话，后台共调用模型 " + sessReqs + " 次";
+      heroStepsSub = sessSteps + " 轮 · " + sessReqs + " 次调用";
     } else if (sessSteps > 0) {
       stepsText = sessSteps + " 轮对话";
       stepsTitle = "当前会话共发起 " + sessSteps + " 轮对话";
+      heroStepsSub = stepsText;
     } else if (sessReqs > 0) {
       stepsText = sessReqs + " 次模型调用";
       stepsTitle = "当前会话共调用模型 " + sessReqs + " 次";
+      heroStepsSub = sessReqs + " 次调用";
     } else if (ctxSteps > 0) {
       stepsText = ctxSteps + " 轮对话";
       stepsTitle = "当前会话共发起 " + ctxSteps + " 轮对话";
+      heroStepsSub = stepsText;
     }
     setTextIfChanged(e.stepsTail, stepsText);
     setClassFlag(e.stepsTail, "is-hidden", !stepsText);
     e.stepsTail.title = stepsTitle;
     setTextIfChanged(e.popTotalUsage, usageDisplay);
+    setClassFlag(e.popTotalUsage, "is-muted", usageDisplay === "-");
+    setTextIfChanged(e.heroUsageSub, heroStepsSub || (promptTotal > 0 ? "本轮 " + formatTokens(promptTotal + outTok) : "-"));
+    var heroSessCostVal = sessCostNum > 0 ? formatCost(sessCostNum) : (estCostNum > 0 ? formatCost(estCostNum) : "-");
+    setTextIfChanged(e.heroSessCost, heroSessCostVal);
+    setClassFlag(e.heroSessCost, "is-muted", heroSessCostVal === "-");
+    setTextIfChanged(e.heroTurnCostSub, estCostNum > 0 ? ("本轮 " + formatCost(estCostNum)) : "本轮 -");
   }
 
   function findComposerCard(footer) {

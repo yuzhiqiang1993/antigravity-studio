@@ -443,6 +443,16 @@ function matrixTextMap(hud) {
         sessVal: sessNode?.children?.[0]?.textContent || '',
         sessNote: sessNode?.children?.[1]?.classList?.contains('is-hidden') ? '' : (sessNode?.children?.[1]?.textContent || ''),
       });
+    } else if (node.classList?.contains('agy-studio-hud-ps-cell')) {
+      const label = node.children[0]?.textContent || '';
+      const turnVal = node.children[1]?.textContent || '';
+      const avgVal = node.children[2]?.children?.[1]?.textContent || '';
+      map.set(label, {
+        turnVal,
+        turnNote: '',
+        sessVal: avgVal,
+        sessNote: '',
+      });
     }
     for (const ch of node.children || []) walk(ch);
   };
@@ -577,7 +587,7 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(initMx.get('缓存')?.turnVal, '-');
   assert.equal(initMx.get('首字')?.turnVal, '-');
   assert.equal(initMx.get('耗时')?.turnVal, '-');
-  assert.equal(topHud.querySelector('.agy-studio-hud-pop-foot')?.textContent, '总用量-');
+  assert.equal(topHud.querySelector('.agy-studio-hud-hero-grid')?.textContent?.includes('总用量-'), true);
 
   // Reject telemetry belonging to another conversation
   env.window.__studioOnMetricsUpdate({
@@ -832,7 +842,7 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(doneMx.get('缓存')?.turnNote, '写入 10K');
   assert.equal(doneMx.get('首字')?.turnVal, '13.98 s');
   assert.equal(doneMx.get('耗时')?.turnVal, '21.50 s');
-  assert.equal(topHud.querySelector('.agy-studio-hud-pop-foot-val')?.textContent, '328K');
+  assert.equal(topHud.querySelector('.agy-studio-hud-hero-v')?.textContent, '328K');
 
   // Interactive fold via top fold button -> collapsed state + summary popover + persistence
   topFoldBtn.click();
@@ -1279,9 +1289,11 @@ test('composer_hud opens perf popover when hovering metrics row and displays ses
   assert.equal(mx.get('首字')?.sessVal, '6.82 s');
   assert.equal(mx.get('耗时')?.sessVal, '12.45 s');
   assert.equal(mx.get('速率')?.sessVal, '245.6 t/s');
-  assert.equal(mx.get('费用')?.sessVal, '$0.34');
   assert.equal(topHud.querySelector('.agy-studio-hud-metrics-tail')?.textContent, '14 轮对话 · 29 次模型调用');
-  assert.match(topHud.querySelector('.agy-studio-hud-pop-foot')?.textContent || '', /总用量.*512K/);
+  const heroText = topHud.querySelector('.agy-studio-hud-hero-grid')?.textContent || '';
+  assert.match(heroText, /总用量.*512K/);
+  assert.match(heroText, /累计费用.*\$0\.34/);
+  assert.match(heroText, /本轮 \$0\.012/);
 
   const ctxSeg = env.document.querySelector('.agy-studio-hud-seg');
   const ctxPop = ctxSeg?.querySelector('.agy-studio-hud-popover');
