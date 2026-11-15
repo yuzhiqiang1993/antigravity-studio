@@ -1,15 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  X,
-  Zap,
-  ArrowRight,
-  ArrowLeft,
-  Check,
-  Settings2,
-  ExternalLink,
-  Loader2,
-  UserCircle2,
-} from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { StudioApi } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
@@ -17,19 +6,12 @@ import { useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { StudioSegmentedControl } from '../StudioForm';
-import type { TierFilterOption, TierFilterValue } from '../TierFilterChips';
-import { resolveTierGroup, type TierGroup } from '../tierResolver';
-import { AccountWakeStepSelectView } from './AccountWakeStepSelectView';
-import { AccountWakeStepConfigureView } from './AccountWakeStepConfigureView';
-import { AccountWakeStepResultsView } from './AccountWakeStepResultsView';
+import type { TierFilterValue } from '../TierFilterChips';
 import {
-  AccountWakeProgress,
-  AccountWakeStep,
-  AccountWakeTarget,
-  AccountWakeTierBadge,
   EMPTY_WAKE_PROGRESS,
-  FooterButton,
+  type AccountWakeProgress,
+  type AccountWakeStep,
+  type AccountWakeTarget,
 } from './AccountWakeComponents';
 import {
   collectInactiveWakeAccountIds,
@@ -38,7 +20,16 @@ import {
   singleWakeSessions,
   updateSingleWakeProgress,
 } from './accountWakeDefaults';
-import { maskEmail } from '../types';
+import {
+  AccountWakeDialogFooter,
+  AccountWakeDialogHeader,
+  AccountWakeNavigationBar,
+  AccountWakeStepContent,
+  buildWakeTierFilterOptions,
+  collectWakeTagStats,
+  computeWakeTierCounts,
+  filterWakeAccounts,
+} from './AccountWakeStepViews';
 
 /**
  * 一键唤醒向导
@@ -273,38 +264,12 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSingleMode, t]);
 
-  const tierCounts = useMemo(() => {
-    const counts: Record<TierGroup, number> = {
-      ULTRA: 0,
-      PRO: 0,
-      FREE: 0,
-      UNAVAILABLE: 0,
-      UNKNOWN: 0,
-    };
-    for (const account of accounts) {
-      counts[resolveTierGroup(quotas[account.id], account.status)] += 1;
-    }
-    return counts;
-  }, [accounts, quotas]);
+  const tierCounts = useMemo(() => computeWakeTierCounts(accounts, quotas), [accounts, quotas]);
 
-  const tierFilterOptions = useMemo<TierFilterOption[]>(() => {
-    const options: TierFilterOption[] = [
-      { value: 'ALL', label: t('accountsTierFilterAll'), count: accounts.length },
-    ];
-    const groups: Array<[TierGroup, string]> = [
-      ['ULTRA', t('accountsTierGroupUltra')],
-      ['PRO', t('accountsTierGroupPro')],
-      ['FREE', t('accountsTierGroupFree')],
-      ['UNAVAILABLE', t('accountsTierGroupUnavailable')],
-      ['UNKNOWN', t('accountsTierGroupUnknown')],
-    ];
-    for (const [group, label] of groups) {
-      if (tierCounts[group] > 0) {
-        options.push({ value: group, label, count: tierCounts[group] });
-      }
-    }
-    return options;
-  }, [t, accounts.length, tierCounts]);
+  const tierFilterOptions = useMemo(
+    () => buildWakeTierFilterOptions(t, accounts.length, tierCounts),
+    [t, accounts.length, tierCounts]
+  );
 
   useEffect(() => {
     if (tierFilter !== 'ALL' && tierCounts[tierFilter] === 0) {
@@ -312,20 +277,7 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
     }
   }, [tierFilter, tierCounts]);
 
-  const { allAvailableTags, tagCounts } = useMemo(() => {
-    const counts: Record<string, number> = {};
-    const set = new Set<string>();
-    accounts.forEach((acc) => {
-      (acc.tags || []).forEach((tag) => {
-        const trimmed = tag.trim();
-        if (trimmed) {
-          set.add(trimmed);
-          counts[trimmed] = (counts[trimmed] || 0) + 1;
-        }
-      });
-    });
-    return { allAvailableTags: Array.from(set).sort(), tagCounts: counts };
-  }, [accounts]);
+  const { allAvailableTags, tagCounts } = useMemo(() => collectWakeTagStats(accounts), [accounts]);
 
   useEffect(() => {
     if (selectedTagFilter != null && !allAvailableTags.includes(selectedTagFilter)) {
@@ -333,31 +285,19 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
     }
   }, [selectedTagFilter, allAvailableTags]);
 
-  const filteredAccounts = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    return accounts.filter((acc) => {
-      const matchTier =
-        tierFilter === 'ALL' || resolveTierGroup(quotas[acc.id], acc.status) === tierFilter;
-      const matchTag =
-        selectedTagFilter == null || (acc.tags || []).includes(selectedTagFilter);
-      if (query === '') return matchTier && matchTag;
-      const email = (acc.profile?.email || '').toLowerCase();
-      const name = (acc.profile?.name || '').toLowerCase();
-      const note = (acc.custom_note || '').toLowerCase();
-      const tags = (acc.tags || []).join(' ').toLowerCase();
-      const matchSearch =
-        email.includes(query) || name.includes(query) || note.includes(query) || tags.includes(query);
-      return matchTier && matchTag && matchSearch;
-    });
-  }, [accounts, quotas, tierFilter, selectedTagFilter, searchQuery]);
+  const filteredAccounts = useMemo(
+    () => filterWakeAccounts(accounts, quotas, tierFilter, selectedTagFilter, searchQuery),
+    [accounts, quotas, tierFilter, selectedTagFilter, searchQuery]
+  );
 
   const selectedCount = isSingleMode ? 1 : accounts.filter((a) => selectedIds.has(a.id)).length;
   const filteredSelectedCount = filteredAccounts.filter((a) => selectedIds.has(a.id)).length;
   const isAllFilteredSelected =
     filteredAccounts.length > 0 && filteredSelectedCount === filteredAccounts.length;
-  const selectedAccounts = isSingleMode && targetAccount
-    ? [targetAccount]
-    : accounts.filter((a) => selectedIds.has(a.id));
+  const selectedAccounts =
+    isSingleMode && targetAccount
+      ? [targetAccount]
+      : accounts.filter((a) => selectedIds.has(a.id));
 
   const recommendedConcurrency = Math.max(1, Math.ceil(selectedCount / 2));
   const effectiveConcurrency = Math.min(
@@ -572,17 +512,6 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
     setCurrentStep(step);
   };
 
-  const stepBadge = (step: AccountWakeStep): string | null => {
-    if (step === 'SELECT_ACCOUNTS') return selectedCount > 0 ? String(selectedCount) : null;
-    if (step === 'EXECUTION_RESULTS')
-      return progress.isRunning
-        ? null
-        : progress.finishedCount > 0 || progress.totalCount > 0
-          ? `${progress.finishedCount}/${progress.totalCount}`
-          : null;
-    return null;
-  };
-
   const targetSnapshot = targetAccount ? quotas[targetAccount.id] : null;
 
   return (
@@ -598,318 +527,84 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = ({
       disableEscapeKey={isRunning}
     >
       <div className={`flex w-full flex-col p-6 ${isSingleMode ? '' : 'h-full'}`}>
-        {/* 1. Header 顶栏 */}
-        <div
-          className="flex w-full items-center justify-between pb-3.5 border-b shrink-0"
-          style={{
-            borderColor:
-              'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)',
-          }}
-        >
-          <div className="flex items-center gap-3.5">
-            <span
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border shadow-xs transition-transform"
-              style={{
-                background:
-                  'linear-gradient(135deg, color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 85%, transparent) 0%, color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 12%, transparent) 100%)',
-                borderColor:
-                  'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)',
-              }}
-            >
-              <Zap size={22} className="stroke-[2.2]" style={{ color: 'var(--md-sys-color-on-primary-container, #075985)' }} />
-            </span>
-            <div className="flex flex-col gap-0.5">
-              <div className="flex items-center gap-2">
-                <h2 className="text-[18px] font-bold tracking-tight text-[var(--studio-text-primary,#0F172A)]">
-                  {isSingleMode ? t('accountsWakeSingleTitle') : t('accountsWakeTitle')}
-                </h2>
-                <span
-                  className="rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wide border select-none studio-badge-active"
-                >
-                  {t('accountsWakeBadgeWindow')}
-                </span>
-              </div>
-              <p className="text-[12px] text-[var(--studio-text-tertiary,#475569)]">
-                {t('accountsWakeDesc')}
-              </p>
-            </div>
-          </div>
+        <AccountWakeDialogHeader isSingleMode={isSingleMode} onDismiss={onDismiss} />
 
-          <button
-            type="button"
-            onClick={onDismiss}
-            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[var(--studio-text-muted)] transition-colors hover:bg-black/5 hover:text-[var(--studio-text-primary)] dark:hover:bg-white/10"
-            aria-label={t('commonClose')}
-          >
-            <X size={18} />
-          </button>
-        </div>
+        <AccountWakeNavigationBar
+          isSingleMode={isSingleMode}
+          targetAccount={targetAccount}
+          targetSnapshot={targetSnapshot}
+          isPrivacyMode={isPrivacyMode}
+          isDark={isDark}
+          currentStep={currentStep}
+          selectedCount={selectedCount}
+          progress={progress}
+          onSelectStep={handleSelectStep}
+        />
 
-        {/* 2. 导航/单账号极简身份条（对齐 AccountSwitchDialog 风格，不堆叠重复配额胶囊） */}
-        {isSingleMode && targetAccount ? (
-          <div className="w-full pt-3.5 pb-2 shrink-0">
-            <div
-              className="flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5"
-              style={{
-                backgroundColor:
-                  'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 80%, transparent)',
-                borderColor:
-                  'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 38%, transparent)',
-              }}
-            >
-              <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                <span
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full"
-                  style={{
-                    backgroundColor:
-                      'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 75%, transparent)',
-                  }}
-                >
-                  <UserCircle2
-                    size={16}
-                    style={{ color: 'var(--md-sys-color-on-primary-container, #075985)' }}
-                  />
-                </span>
-                <span className="truncate text-[13.5px] font-semibold leading-snug text-[var(--studio-text-primary,#0F172A)]">
-                  {isPrivacyMode
-                    ? maskEmail(targetAccount.profile?.email || '')
-                    : targetAccount.profile?.email || ''}
-                </span>
-                {targetAccount.custom_note && (
-                  <span className="truncate text-[11.5px] font-medium text-[var(--studio-text-tertiary,#475569)]">
-                    ({targetAccount.custom_note})
-                  </span>
-                )}
-              </div>
+        <AccountWakeStepContent
+          currentStep={currentStep}
+          accounts={accounts}
+          filteredAccounts={filteredAccounts}
+          selectedAccounts={selectedAccounts}
+          selectedCount={selectedCount}
+          progress={progress}
+          quotas={quotas}
+          isPrivacyMode={isPrivacyMode}
+          isDark={isDark}
+          tierFilterOptions={tierFilterOptions}
+          tierFilter={tierFilter}
+          allAvailableTags={allAvailableTags}
+          tagCounts={tagCounts}
+          selectedTagFilter={selectedTagFilter}
+          searchQuery={searchQuery}
+          isAllFilteredSelected={isAllFilteredSelected}
+          wakeGemini={wakeGemini}
+          wakeArgon={wakeArgon}
+          wakeClaude={wakeClaude}
+          effectiveConcurrency={effectiveConcurrency}
+          recommendedConcurrency={recommendedConcurrency}
+          wakePrompt={wakePrompt}
+          defaultPrompt={defaultPrompt}
+          isSingleMode={isSingleMode}
+          targetAccount={targetAccount}
+          targetSnapshot={targetSnapshot}
+          expandedAccountIds={expandedAccountIds}
+          elapsedMs={elapsedMs}
+          onTierFilterChanged={setTierFilter}
+          onTagFilterChanged={setSelectedTagFilter}
+          onSearchQueryChanged={setSearchQuery}
+          onSelectAll={handleSelectAll}
+          onDeselectAll={handleDeselectAll}
+          onSelectOnlyInactive={handleSelectOnlyInactive}
+          onToggleAccountSelect={handleToggleAccountSelect}
+          onToggleWakeGemini={setWakeGemini}
+          onToggleWakeArgon={setWakeArgon}
+          onToggleWakeClaude={setWakeClaude}
+          onConcurrencyChange={setCustomConcurrency}
+          onPromptChange={setWakePrompt}
+          onResetPrompt={() => setWakePrompt(defaultPrompt)}
+          onToggleExpanded={(accountId) =>
+            setExpandedAccountIds((prev) =>
+              prev.includes(accountId)
+                ? prev.filter((id) => id !== accountId)
+                : [...prev, accountId]
+            )
+          }
+        />
 
-              <AccountWakeTierBadge account={targetAccount} snapshot={targetSnapshot} isDark={isDark} />
-            </div>
-          </div>
-        ) : (
-          <div className="w-full pt-3.5 pb-2 shrink-0">
-            <StudioSegmentedControl<AccountWakeStep>
-              items={[
-                {
-                  key: 'SELECT_ACCOUNTS',
-                  label: t('accountsWakeStep1Title'),
-                  badge: stepBadge('SELECT_ACCOUNTS'),
-                },
-                {
-                  key: 'CONFIGURE_MODELS',
-                  label: t('accountsWakeStep2Title'),
-                  badge: stepBadge('CONFIGURE_MODELS'),
-                },
-                {
-                  key: 'EXECUTION_RESULTS',
-                  label: t('accountsWakeStep3Title'),
-                  badge: stepBadge('EXECUTION_RESULTS'),
-                },
-              ]}
-              selectedKey={currentStep}
-              onSelect={handleSelectStep}
-              height={36}
-              equalWidth
-              className="w-full"
-            />
-          </div>
-        )}
-
-        {/* 3. 内容区 */}
-        <div className="flex min-h-0 w-full flex-1 flex-col py-1 overflow-hidden mt-1">
-          {currentStep === 'SELECT_ACCOUNTS' && (
-            <AccountWakeStepSelectView
-              filteredAccounts={filteredAccounts}
-              totalAccountCount={accounts.length}
-              progress={progress}
-              quotas={quotas}
-              isPrivacyMode={isPrivacyMode}
-              isDark={isDark}
-              tierFilterOptions={tierFilterOptions}
-              tierFilter={tierFilter}
-              allAvailableTags={allAvailableTags}
-              tagCounts={tagCounts}
-              selectedTagFilter={selectedTagFilter}
-              searchQuery={searchQuery}
-              isAllFilteredSelected={isAllFilteredSelected}
-              onTierFilterChanged={setTierFilter}
-              onTagFilterChanged={setSelectedTagFilter}
-              onSearchQueryChanged={setSearchQuery}
-              onSelectAll={handleSelectAll}
-              onDeselectAll={handleDeselectAll}
-              onSelectOnlyInactive={handleSelectOnlyInactive}
-              onToggleAccountSelect={handleToggleAccountSelect}
-            />
-          )}
-
-          {currentStep === 'CONFIGURE_MODELS' && (
-            <AccountWakeStepConfigureView
-              selectedCount={selectedCount}
-              wakeGemini={wakeGemini}
-              wakeArgon={wakeArgon}
-              wakeClaude={wakeClaude}
-              effectiveConcurrency={effectiveConcurrency}
-              recommendedConcurrency={recommendedConcurrency}
-              wakePrompt={wakePrompt}
-              defaultPrompt={defaultPrompt}
-              hideConcurrency={isSingleMode}
-              singleAccount={isSingleMode ? targetAccount : null}
-              singleSnapshot={isSingleMode ? targetSnapshot : null}
-              onToggleWakeGemini={setWakeGemini}
-              onToggleWakeArgon={setWakeArgon}
-              onToggleWakeClaude={setWakeClaude}
-              onConcurrencyChange={setCustomConcurrency}
-              onPromptChange={setWakePrompt}
-              onResetPrompt={() => setWakePrompt(defaultPrompt)}
-            />
-          )}
-
-          {currentStep === 'EXECUTION_RESULTS' && (
-            <AccountWakeStepResultsView
-              selectedAccounts={selectedAccounts}
-              progress={progress}
-              quotas={quotas}
-              isPrivacyMode={isPrivacyMode}
-              isDark={isDark}
-              expandedAccountIds={expandedAccountIds}
-              wakePrompt={wakePrompt}
-              wakeGemini={wakeGemini}
-              wakeArgon={wakeArgon}
-              wakeClaude={wakeClaude}
-              isSingleMode={isSingleMode}
-              elapsedMs={isSingleMode ? elapsedMs : undefined}
-              onToggleExpanded={(accountId) =>
-                setExpandedAccountIds((prev) =>
-                  prev.includes(accountId)
-                    ? prev.filter((id) => id !== accountId)
-                    : [...prev, accountId]
-                )
-              }
-            />
-          )}
-        </div>
-
-        {/* 4. Footer 底栏 */}
-        <div
-          className="flex w-full items-center justify-between pt-3.5 mt-2 border-t shrink-0"
-          style={{
-            borderColor:
-              'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)',
-          }}
-        >
-          {/* 左区 */}
-          <div className="flex min-w-0 items-center gap-2">
-            {!isSingleMode && currentStep === 'SELECT_ACCOUNTS' && (
-              <div
-                className="flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[12px] font-medium"
-                style={{
-                  backgroundColor:
-                    'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 85%, transparent)',
-                  borderColor:
-                    'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
-                  color: 'var(--studio-text-secondary, #334155)',
-                }}
-              >
-                <span className="flex items-center gap-1.5 font-semibold text-[var(--studio-text-primary,#0F172A)]">
-                  <Check size={14} className="text-[var(--studio-text-accent,#075985)]" />
-                  {t('accountsWakeSelectedStats', { count: selectedCount })}
-                </span>
-                <span className="text-[var(--studio-text-muted)]">·</span>
-                <span className="text-[var(--studio-text-muted,#4B5B70)]">
-                  {t('accountsWakeConcurrencyStats', { count: effectiveConcurrency })}
-                </span>
-              </div>
-            )}
-
-            {!isSingleMode && currentStep === 'CONFIGURE_MODELS' && (
-              <FooterButton
-                label={t('accountsWakePrevStep')}
-                icon={<ArrowLeft size={16} />}
-                variant="tonal"
-                onClick={() => setCurrentStep('SELECT_ACCOUNTS')}
-              />
-            )}
-
-            {!isSingleMode && currentStep === 'EXECUTION_RESULTS' && isRunning && (
-              <div
-                className="flex items-center gap-2 rounded-lg border px-3 py-1 text-[12px] font-semibold studio-badge-active"
-              >
-                <Loader2 size={14} className="animate-spin" />
-                <span>
-                  {t('accountsWakeStatusRunning', {
-                    current: Math.min(progress.finishedCount + 1, progress.totalCount),
-                    total: progress.totalCount,
-                  })}
-                </span>
-              </div>
-            )}
-          </div>
-
-          {/* 右区 */}
-          <div className="flex shrink-0 items-center gap-2">
-            {!isSingleMode && currentStep === 'SELECT_ACCOUNTS' && (
-              <>
-                <FooterButton
-                  label={t('commonCancel')}
-                  variant="outlined"
-                  onClick={onDismiss}
-                />
-                <FooterButton
-                  label={`${t('accountsWakeNextStep')} (${selectedCount})`}
-                  icon={<ArrowRight size={16} />}
-                  variant="primary"
-                  disabled={selectedCount === 0}
-                  onClick={() => setCurrentStep('CONFIGURE_MODELS')}
-                />
-              </>
-            )}
-
-            {currentStep === 'CONFIGURE_MODELS' && (
-              <>
-                <FooterButton label={t('commonCancel')} variant="outlined" onClick={onDismiss} />
-                <FooterButton
-                  label={isSingleMode ? t('accountsWakeExecuteNow') : t('accountsWakeStartBtn')}
-                  icon={<Zap size={16} />}
-                  variant="primary"
-                  disabled={selectedCount === 0 || activeTargets.length === 0}
-                  onClick={handleStart}
-                />
-              </>
-            )}
-
-            {currentStep === 'EXECUTION_RESULTS' &&
-              (isRunning ? (
-                <>
-                  <FooterButton
-                    label={t('accountsWakeStopBtn')}
-                    variant="outlined"
-                    isDestructive
-                    onClick={handleStop}
-                  />
-                  <FooterButton
-                    label={t('accountsWakeRunInBackground')}
-                    icon={<ExternalLink size={16} />}
-                    variant="primary"
-                    onClick={onDismiss}
-                  />
-                </>
-              ) : (
-                <>
-                  <FooterButton
-                    label={t('accountsWakeReconfigure')}
-                    icon={<Settings2 size={16} />}
-                    variant="tonal"
-                    onClick={() => setCurrentStep('CONFIGURE_MODELS')}
-                  />
-                  <FooterButton
-                    label={t('accountsWakeCompleteBtn')}
-                    icon={<Check size={16} />}
-                    variant="primary"
-                    onClick={onDismiss}
-                  />
-                </>
-              ))}
-          </div>
-        </div>
+        <AccountWakeDialogFooter
+          isSingleMode={isSingleMode}
+          currentStep={currentStep}
+          selectedCount={selectedCount}
+          effectiveConcurrency={effectiveConcurrency}
+          activeTargetCount={activeTargets.length}
+          isRunning={isRunning}
+          progress={progress}
+          onDismiss={onDismiss}
+          onStepChange={setCurrentStep}
+          onStart={handleStart}
+          onStop={handleStop}
+        />
       </div>
     </StudioDialogScaffold>
   );
