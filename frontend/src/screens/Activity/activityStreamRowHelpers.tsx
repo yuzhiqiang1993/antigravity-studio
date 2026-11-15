@@ -46,6 +46,26 @@ const COMPACT_ACTION_STYLE_MAP: Record<CompactActionWidthTier, React.CSSProperti
 };
 
 /**
+ * 判断行级动作区是否需要展示状态微标：
+ * - 成功 200 不额外占宽；
+ * - 进行中保留（以脉冲圆点展示）；
+ * - 已有底部错误原因横幅时，隐藏「请求已取消」及非三位 HTTP 状态码的冗余文字标签（如「失败 (200)」），
+ *   避免长文字徽章挤截主动作胶囊（如把「会话回复」挤成「会...」）；502/429 等短数字状态码仍保留。
+ */
+export function shouldShowActivityStatusBadge(
+  item: Pick<ActivityStreamRowItem, 'statusTone' | 'statusCode' | 'statusText' | 'errorMessage'>,
+): boolean {
+  if (item.statusTone === 'pending') return true;
+  if (item.statusTone === 'success' && item.statusCode === 200) return false;
+  const hasErrorBanner = Boolean(item.errorMessage?.trim());
+  if (hasErrorBanner) {
+    if (item.statusTone === 'cancelled') return false;
+    if (!/^\d{3}$/.test((item.statusText || '').trim())) return false;
+  }
+  return true;
+}
+
+/**
  * 根据组内/表内实际条目动态决定紧凑模式「动作」列档位，避免无子代理或无异常码时常驻大段留白。
  */
 export function resolveCompactActionTier(
@@ -57,10 +77,9 @@ export function resolveCompactActionTier(
     if (isCluster && item.isSubagent) {
       return 'subagent';
     }
-    const hasVisibleStatusBadge =
-      item.statusTone !== 'pending' && !(item.statusTone === 'success' && item.statusCode === 200);
+    const hasWideStatusBadge = item.statusTone !== 'pending' && shouldShowActivityStatusBadge(item);
     const hasCheckpoint = Boolean(item.isCompressionTask && item.checkpointIndex != null);
-    if ((item.retryCount ?? 0) > 0 || hasVisibleStatusBadge || hasCheckpoint) {
+    if ((item.retryCount ?? 0) > 0 || hasWideStatusBadge || hasCheckpoint) {
       hasStatus = true;
     }
   }
@@ -321,7 +340,7 @@ export function resolveActivityRowVisualMeta(
       ? 'text-[var(--studio-text-error)] font-semibold'
       : 'text-[var(--studio-text-secondary)] font-medium';
 
-  const showStatusBadge = !(item.statusTone === 'success' && item.statusCode === 200);
+  const showStatusBadge = shouldShowActivityStatusBadge(item);
 
   return {
     isPending,
