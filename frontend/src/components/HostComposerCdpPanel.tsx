@@ -7,7 +7,6 @@ import {
   Play,
   RefreshCw,
   Settings2,
-  SlidersHorizontal,
   Sparkles,
   Square,
   Wrench,
@@ -32,16 +31,13 @@ import {
   StudioMenuDivider,
   StudioMenuSectionLabel,
 } from './StudioMenu';
-import { StudioSegmented, type StudioSegmentedOption } from './StudioSegmented';
 import { StudioSwitch } from './StudioSwitch';
 import { StudioTooltip } from './StudioTooltip';
 import {
   CDP_HOST_ICON_SRC,
   type CdpHostKey,
   type CdpHostState,
-  type ComposerOptimizeStyle,
   type HostCdpOverviewSummary,
-  normalizeComposerOptimizeStyle,
   resolveHostCdpToggleIntent,
   resolveOrderedHostCdpStatuses,
   summarizeHostCdpOverview,
@@ -255,6 +251,8 @@ interface OptimizeModelSelectorProps {
   activeModel: string;
   optimizeModelOptions: TitleModelOption[];
   isSavingConfig: boolean;
+  fullWidth?: boolean;
+  menuAlign?: 'left' | 'right';
   onSelectModel: (modelId: string) => void;
 }
 
@@ -262,6 +260,8 @@ const OptimizeModelSelector: React.FC<OptimizeModelSelectorProps> = ({
   activeModel,
   optimizeModelOptions,
   isSavingConfig,
+  fullWidth = false,
+  menuAlign = 'right',
   onSelectModel,
 }) => {
   const { s } = useTranslation();
@@ -307,22 +307,22 @@ const OptimizeModelSelector: React.FC<OptimizeModelSelectorProps> = ({
   }, [activeModel, normalizedModelOptions, s.composerHudOptimizeModelAuto]);
 
   return (
-    <div className="relative w-[228px]">
+    <div className={clsx('relative', fullWidth ? 'w-full' : 'w-[236px]')}>
       <button
         type="button"
         disabled={isSavingConfig}
         aria-label={s.composerHudOptimizeModelLabel}
         onClick={() => setModelMenuOpen((open) => !open)}
         className={clsx(
-          'flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 transition-colors disabled:opacity-60',
+          'flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 text-left transition-colors disabled:opacity-60',
           menuOpen
             ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-surface-container-high)]'
-            : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_55%,transparent)] hover:bg-[var(--md-sys-color-surface-container-high)]',
+            : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_75%,transparent)] bg-[var(--md-sys-color-surface-container-low)] hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-container)]',
         )}
       >
         <span className="flex min-w-0 items-center gap-1.5">
           <Zap size={12} className="shrink-0 text-[var(--studio-text-accent,#075985)]" />
-          <span className="truncate text-xs text-[var(--md-sys-color-on-surface)]">
+          <span className="truncate text-xs font-medium text-[var(--md-sys-color-on-surface)]">
             {currentModelDisplay}
           </span>
         </span>
@@ -338,8 +338,8 @@ const OptimizeModelSelector: React.FC<OptimizeModelSelectorProps> = ({
       <StudioDropdownMenu
         open={menuOpen}
         onClose={() => setModelMenuOpen(false)}
-        align="right"
-        minWidth={232}
+        align={menuAlign}
+        minWidth={236}
         maxHeight={300}
       >
         {modelGroups.map(([groupName, models], groupIndex) => (
@@ -373,6 +373,8 @@ interface HostCdpEndpointListProps {
   restartNoticeHosts: Record<string, boolean>;
   reducedMotion: boolean;
   surfaceClassName?: string;
+  /** 可选顶部总控条，将总览与宿主轨整合进单一精密控制台容器 */
+  headerBar?: React.ReactNode;
   onEnableDebug: (hostKey: CdpHostKey, hostName: string) => void | Promise<void>;
   onInject: (hostType?: string) => void | Promise<void>;
   onStop: (hostType?: string) => void | Promise<void>;
@@ -384,6 +386,7 @@ const HostCdpEndpointList: React.FC<HostCdpEndpointListProps> = ({
   restartNoticeHosts,
   reducedMotion,
   surfaceClassName,
+  headerBar,
   onEnableDebug,
   onInject,
   onStop,
@@ -395,12 +398,17 @@ const HostCdpEndpointList: React.FC<HostCdpEndpointListProps> = ({
   return (
     <div
       className={clsx(
-        'overflow-hidden rounded-xl border border-[var(--md-sys-color-outline-variant)] px-4',
+        'overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)] shadow-2xs',
         surfaceClassName ??
-          'bg-[var(--md-sys-color-surface-container-low)] dark:bg-[var(--md-sys-color-surface-container)]',
+          'bg-[var(--md-sys-color-surface)] dark:bg-[var(--md-sys-color-surface-container)]',
       )}
     >
-      <div className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)]">
+      {headerBar && (
+        <div className="border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-low)_90%,transparent)] px-4 py-3 dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-highest)_42%,transparent)]">
+          {headerBar}
+        </div>
+      )}
+      <div className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]">
         {orderedHosts.map((host) => {
           const badgeMeta = getHostBadgeMeta(host.resolvedState);
           const hasPendingRestart =
@@ -420,29 +428,64 @@ const HostCdpEndpointList: React.FC<HostCdpEndpointListProps> = ({
           const showAppHint = host.hostKey === 'app' && host.resolvedState === 'debug_disabled';
           const hasAction =
             showEnableDebugBtn || host.resolvedState === 'ready' || host.resolvedState === 'injected';
+          const hasSupportingDetails =
+            showPortMeta || hasPendingRestart || showAppHint || Boolean(host.last_error);
+          const isInactiveMuted =
+            (host.resolvedState === 'not_running' || host.resolvedState === 'not_installed') &&
+            !hasAction &&
+            !hasSupportingDetails;
+
+          const iconContainerClass =
+            host.resolvedState === 'injected'
+              ? 'border-[var(--studio-badge-active-border)] bg-[var(--studio-badge-active-bg)]'
+              : host.resolvedState === 'ready'
+                ? 'border-[var(--studio-badge-info-border)] bg-[var(--studio-badge-info-bg)]'
+                : host.resolvedState === 'debug_disabled'
+                  ? 'border-[var(--studio-badge-warning-border)] bg-[var(--studio-badge-warning-bg)]'
+                  : 'border-[var(--md-sys-color-outline-variant)]/75 bg-[var(--md-sys-color-surface-container-low)] dark:bg-[var(--md-sys-color-surface-container-high)]';
 
           return (
             <div
               key={host.hostKey}
               data-cdp-host-row={host.hostKey}
-              className="flex flex-wrap items-center justify-between gap-3 py-2.5 sm:flex-nowrap"
+              className={clsx(
+                'relative flex flex-wrap items-center justify-between gap-3 px-4 transition-colors duration-150 sm:flex-nowrap',
+                isInactiveMuted
+                  ? 'py-2.5 bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-low)_32%,transparent)]'
+                  : 'py-3 hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-low)_55%,transparent)]',
+              )}
             >
+              {host.resolvedState === 'injected' && (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-y-2.5 left-0 w-[3px] rounded-r-full bg-[var(--studio-badge-active-dot)]"
+                />
+              )}
+
               <div className="flex min-w-0 flex-1 items-center gap-3">
                 <span
                   className={clsx(
-                    'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--md-sys-color-outline-variant)]/75 bg-[var(--md-sys-color-surface)] dark:bg-[var(--md-sys-color-surface-container-high)]',
-                    host.resolvedState === 'not_installed' && 'opacity-45 grayscale',
+                    'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors duration-200',
+                    iconContainerClass,
+                    (host.resolvedState === 'not_installed' || isInactiveMuted) && 'opacity-50 grayscale',
                   )}
                 >
                   <img
                     src={CDP_HOST_ICON_SRC[host.hostKey]}
                     alt={host.name}
-                    className="h-4.5 w-4.5 object-contain opacity-85 dark:invert dark:opacity-90"
+                    className="h-4 w-4 object-contain opacity-90 dark:invert"
                   />
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="truncate text-[13px] font-semibold text-[var(--md-sys-color-on-surface)]">
+                    <span
+                      className={clsx(
+                        'truncate text-[13px] font-semibold',
+                        isInactiveMuted
+                          ? 'text-[var(--studio-text-secondary)]'
+                          : 'text-[var(--md-sys-color-on-surface)]',
+                      )}
+                    >
                       {host.name}
                     </span>
                     <StatusBadge
@@ -454,13 +497,19 @@ const HostCdpEndpointList: React.FC<HostCdpEndpointListProps> = ({
                   </div>
 
                   {showPortMeta && (
-                    <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[11px] text-[var(--studio-text-muted,#4B5B70)]">
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums text-[var(--studio-text-muted,#4B5B70)]">
                       {Boolean(host.debug_port) && (
-                        <span>{t('composerHudPortMeta', { port: host.debug_port ?? 0 })}</span>
+                        <span className="inline-flex items-center rounded bg-[var(--md-sys-color-surface-container-low)] px-1.5 py-0.5 text-[11px] leading-none text-[var(--studio-text-secondary)] dark:bg-[var(--md-sys-color-surface-container-high)]">
+                          {t('composerHudPortMeta', { port: host.debug_port ?? 0 })}
+                        </span>
+                      )}
+                      {Boolean(host.debug_port) && host.target_count > 0 && (
+                        <span aria-hidden="true" className="opacity-50">
+                          ·
+                        </span>
                       )}
                       {host.target_count > 0 && (
                         <span>
-                          ·{' '}
                           {t('composerHudPagesMeta', {
                             injected: host.injected_count,
                             targets: host.target_count,
@@ -551,6 +600,8 @@ interface HostCdpPreferenceRowsProps {
   config: ComposerHUDConfig;
   optimizeModelOptions: TitleModelOption[];
   isSavingConfig: boolean;
+  /** 'grid'：弹窗底部轻量双栏卡片；'rows'：设置页标准 SettingRow 双行 */
+  layout?: 'grid' | 'rows';
   onSaveConfigPatch: (patch: Partial<ComposerHUDConfig>) => void | Promise<void>;
 }
 
@@ -558,20 +609,70 @@ const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
   config,
   optimizeModelOptions,
   isSavingConfig,
+  layout = 'rows',
   onSaveConfigPatch,
 }) => {
   const { s } = useTranslation();
-  const activeStyle = normalizeComposerOptimizeStyle(config.optimize_style);
   const activeModel = (config.optimize_model || '').trim();
 
-  const styleOptions = useMemo<StudioSegmentedOption<ComposerOptimizeStyle>[]>(
-    () => [
-      { value: 'concise', label: s.composerHudStyleConcise },
-      { value: 'structured', label: s.composerHudStyleStructured },
-      { value: 'coding', label: s.composerHudStyleCoding },
-    ],
-    [s.composerHudStyleConcise, s.composerHudStyleStructured, s.composerHudStyleCoding],
-  );
+  if (layout === 'grid') {
+    return (
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_80%,transparent)] bg-[var(--md-sys-color-surface)] px-3.5 py-3 dark:bg-[var(--md-sys-color-surface-container)]">
+          <div className="flex h-6 items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                className="shrink-0"
+                style={{ color: 'var(--studio-text-accent, #075985)' }}
+              >
+                <Sparkles size={15} />
+              </span>
+              <span className="truncate text-[12.5px] font-semibold text-[var(--md-sys-color-on-surface)]">
+                {s.composerHudAutoInjectLabel}
+              </span>
+            </div>
+            <StudioSwitch
+              checked={Boolean(config.auto_inject)}
+              disabled={isSavingConfig}
+              onChange={(checked) => void onSaveConfigPatch({ auto_inject: checked })}
+            />
+          </div>
+          <div className="flex min-h-[32px] items-center">
+            <p className="text-[11px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">
+              {s.composerHudAutoInjectDesc}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_80%,transparent)] bg-[var(--md-sys-color-surface)] px-3.5 py-3 dark:bg-[var(--md-sys-color-surface-container)]">
+          <div className="flex h-6 items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                className="shrink-0"
+                style={{ color: 'var(--studio-text-accent, #075985)' }}
+              >
+                <Zap size={15} />
+              </span>
+              <span className="truncate text-[12.5px] font-semibold text-[var(--md-sys-color-on-surface)]">
+                {s.composerHudOptimizeModelLabel}
+              </span>
+            </div>
+            <span className="shrink-0 rounded border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] bg-[var(--md-sys-color-surface-container-low)] px-1.5 py-0.5 text-[11px] font-medium leading-none text-[var(--studio-text-muted,#4B5B70)]">
+              {s.composerHudConcisePolicyBadge}
+            </span>
+          </div>
+          <OptimizeModelSelector
+            activeModel={activeModel}
+            optimizeModelOptions={optimizeModelOptions}
+            isSavingConfig={isSavingConfig}
+            fullWidth
+            menuAlign="left"
+            onSelectModel={(modelId) => void onSaveConfigPatch({ optimize_model: modelId })}
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)]">
@@ -585,25 +686,6 @@ const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
             checked={Boolean(config.auto_inject)}
             disabled={isSavingConfig}
             onChange={(checked) => void onSaveConfigPatch({ auto_inject: checked })}
-          />
-        </SettingRow>
-      </div>
-
-      <div className="py-2.5">
-        <SettingRow
-          icon={<SlidersHorizontal size={18} />}
-          title={s.composerHudOptimizeStyleLabel}
-          description={s.composerHudOptimizeStyleDesc}
-        >
-          <StudioSegmented<ComposerOptimizeStyle>
-            size="sm"
-            options={styleOptions}
-            value={activeStyle}
-            onChange={(nextStyle) => {
-              if (nextStyle !== activeStyle && !isSavingConfig) {
-                void onSaveConfigPatch({ optimize_style: nextStyle });
-              }
-            }}
           />
         </SettingRow>
       </div>
@@ -653,7 +735,7 @@ const HostGlobalCtaButtons: React.FC<HostGlobalCtaButtonsProps> = ({
 
   const injectAllBtn = (
     <StudioButton
-      variant="primary"
+      variant={summary.hasReady ? 'primary' : 'neutral'}
       size={size}
       icon={<Play size={iconSize} />}
       loading={pendingActionHost === 'all' && !summary.hasInjected}
@@ -690,9 +772,10 @@ const HostGlobalCtaButtons: React.FC<HostGlobalCtaButtonsProps> = ({
 
       {showRefresh && onRefresh && (
         <StudioIconButton
-          icon={<RefreshCw size={14} className={isProbing ? 'animate-spin' : ''} />}
+          icon={<RefreshCw size={13.5} className={isProbing ? 'animate-spin' : ''} />}
           size={size === 'sm' ? 'sm' : 'xs'}
           variant="outlined"
+          className={size === 'xs' ? '!h-[26px] !w-[26px]' : undefined}
           tooltip={s.composerHudRefreshStatus}
           disabled={isProbing || isBusy}
           onClick={onRefresh}
@@ -956,16 +1039,18 @@ export interface HostComposerCdpDialogContentProps extends HostComposerCdpShared
 
 /**
  * 纯受控配置弹窗正文（可在 SSR 与浏览器弹窗中共用）：
- * 包含宿主状态列表（分区右侧提供全局开/关）与偏好设置。
+ * 单框精密控制台结构：上方整合总控栏与三端宿主状态轨，下方为仅保留 2 项偏好的轻量双栏控制带。
  */
 export const HostComposerCdpDialogContent: React.FC<HostComposerCdpDialogContentProps> = ({
   statuses,
+  statusesLoaded = true,
   config,
   optimizeModelOptions = [],
   isProbing = false,
   pendingActionHost = null,
   isSavingConfig = false,
   restartNoticeHosts = {},
+  onRefresh,
   onEnableDebug,
   onInject,
   onStop,
@@ -975,58 +1060,77 @@ export const HostComposerCdpDialogContent: React.FC<HostComposerCdpDialogContent
   const reducedMotion = useReducedMotion();
   const orderedHosts = useMemo(() => resolveOrderedHostCdpStatuses(statuses), [statuses]);
   const summary = useMemo(() => summarizeHostCdpOverview(orderedHosts), [orderedHosts]);
+  const summaryBadge = useSummaryBadgeMeta(summary);
 
   return (
-    <div className="space-y-4 pt-0.5">
-      {/* 1. 三端宿主状态列表 + 分区全局一键开/关 */}
+    <div className="space-y-3.5">
+      {/* 1. 核心主角区：总控栏 + 三端宿主状态轨（单一一体式控制台容器） */}
       <section aria-label={s.composerHudDialogHostsSection}>
-        <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
-          <h4 className="text-xs font-semibold tracking-tight text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary)]">
-            {s.composerHudDialogHostsSection}
-          </h4>
-          <HostGlobalCtaButtons
-            summary={summary}
-            isProbing={isProbing}
-            pendingActionHost={pendingActionHost}
-            size="xs"
-            showRefresh={false}
-            onInject={onInject}
-            onStop={onStop}
-          />
-        </div>
         <HostCdpEndpointList
           orderedHosts={orderedHosts}
           pendingActionHost={pendingActionHost}
           restartNoticeHosts={restartNoticeHosts}
           reducedMotion={reducedMotion}
+          headerBar={
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <h4 className="text-[12.5px] font-bold tracking-tight text-[var(--md-sys-color-on-surface)]">
+                  {s.composerHudDialogHostsSection}
+                </h4>
+                {statusesLoaded && (
+                  <StatusBadge
+                    size="sm"
+                    variant={summaryBadge.variant}
+                    label={summaryBadge.text}
+                    ping={Boolean(summary.hasInjected && !reducedMotion)}
+                  />
+                )}
+              </div>
+              <HostGlobalCtaButtons
+                summary={summary}
+                isProbing={isProbing}
+                pendingActionHost={pendingActionHost}
+                size="xs"
+                showRefresh={Boolean(onRefresh)}
+                onRefresh={onRefresh}
+                onInject={onInject}
+                onStop={onStop}
+              />
+            </div>
+          }
           onEnableDebug={onEnableDebug}
           onInject={onInject}
           onStop={onStop}
         />
       </section>
 
-      {/* 2. 偏好设置区 */}
+      {/* 2. 轻量偏好带：移除风格选项后收敛为双列紧凑控制卡片 */}
       <section aria-label={s.composerHudDialogPrefsSection}>
-        <div className="mb-2 flex items-center justify-between px-0.5">
+        <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
           <h4 className="text-xs font-semibold tracking-tight text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary)]">
             {s.composerHudDialogPrefsSection}
           </h4>
+          {isSavingConfig && (
+            <div className="flex items-center gap-1.5 text-[11px] text-[var(--studio-text-muted,#4B5B70)]">
+              <Loader2 size={12} className="shrink-0 animate-spin" />
+              <span>{s.composerHudDialogSavingHint}</span>
+            </div>
+          )}
         </div>
-        <div className="rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] px-4 py-0.5 dark:bg-[var(--md-sys-color-surface-container)]">
-          <HostCdpPreferenceRows
-            config={config}
-            optimizeModelOptions={optimizeModelOptions}
-            isSavingConfig={isSavingConfig}
-            onSaveConfigPatch={onSaveConfigPatch}
-          />
-        </div>
+        <HostCdpPreferenceRows
+          config={config}
+          optimizeModelOptions={optimizeModelOptions}
+          isSavingConfig={isSavingConfig}
+          layout="grid"
+          onSaveConfigPatch={onSaveConfigPatch}
+        />
       </section>
     </div>
   );
 };
 
 /**
- * 纯受控配置弹窗（包裹 `StudioDialogScaffold`，支持 Esc / 点击遮罩关闭）。
+ * 纯受控配置弹窗（包裹 `StudioDialogScaffold`，支持右上角关闭、Esc 与点击遮罩关闭）。
  */
 export const HostComposerCdpDialogView: React.FC<HostComposerCdpDialogViewProps> = ({
   statuses,
@@ -1046,53 +1150,16 @@ export const HostComposerCdpDialogView: React.FC<HostComposerCdpDialogViewProps>
   onDismiss,
 }) => {
   const { s } = useTranslation();
-  const orderedHosts = useMemo(() => resolveOrderedHostCdpStatuses(statuses), [statuses]);
-  const summary = useMemo(() => summarizeHostCdpOverview(orderedHosts), [orderedHosts]);
-  const summaryBadge = useSummaryBadgeMeta(summary);
-  const isBusy = pendingActionHost !== null;
 
   return (
     <StudioDialogScaffold
       title={s.composerHudDialogTitle}
       subtitle={s.composerHudSubtitle}
       icon={<Sparkles size={18} className="text-[var(--studio-text-accent,#075985)]" />}
-      maxWidth={600}
+      maxWidth={580}
       maxHeight="90vh"
+      contentClassName="pb-6"
       onDismiss={onDismiss}
-      headerAccessory={
-        <div className="flex items-center gap-1.5">
-          {statusesLoaded && (
-            <StatusBadge
-              size="sm"
-              variant={summaryBadge.variant}
-              label={summaryBadge.text}
-              ping={false}
-            />
-          )}
-          <StudioIconButton
-            icon={<RefreshCw size={15} className={isProbing ? 'animate-spin' : ''} />}
-            size="sm"
-            variant="text"
-            tooltip={s.composerHudRefreshStatus}
-            disabled={isProbing || isBusy}
-            onClick={onRefresh}
-          />
-        </div>
-      }
-      actionsClassName={isSavingConfig ? 'justify-between items-center' : 'justify-end'}
-      actions={
-        <>
-          {isSavingConfig && (
-            <div className="flex items-center gap-1.5 text-[11px] text-[var(--studio-text-muted,#4B5B70)]">
-              <Loader2 size={12} className="animate-spin shrink-0" />
-              <span>{s.composerHudDialogSavingHint}</span>
-            </div>
-          )}
-          <StudioButton variant="neutral" size="sm" onClick={onDismiss}>
-            {s.commonClose}
-          </StudioButton>
-        </>
-      }
     >
       <HostComposerCdpDialogContent
         isDark={isDark}
@@ -1220,9 +1287,12 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpPanelViewProps> =
                 size="sm"
                 variant={summaryBadge.variant}
                 label={summaryBadge.text}
-                ping={false}
+                ping={Boolean(summary.hasInjected && !reducedMotion)}
               />
             )}
+            <span className="inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_75%,transparent)] bg-[var(--md-sys-color-surface-container-low)] px-2 py-0.5 text-[11px] font-medium text-[var(--studio-text-muted,#4B5B70)]">
+              {s.composerHudConcisePolicyBadge}
+            </span>
           </div>
 
           <HostGlobalCtaButtons
