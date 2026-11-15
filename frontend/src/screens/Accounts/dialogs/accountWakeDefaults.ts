@@ -8,11 +8,6 @@ export interface WakeModelOption {
   providerBadge: string;
 }
 
-/** 动态唤醒模型未同步时的空模型列表（遵循零硬编码原则，不预置写死模型） */
-export const DEFAULT_GEMINI_WAKE_MODELS: WakeModelOption[] = [];
-
-export const DEFAULT_CLAUDE_WAKE_MODELS: WakeModelOption[] = [];
-
 /** 将后端 snake_case 唤醒进度映射为三步向导使用的 camelCase 结构。 */
 export function mapBackendWakeProgress(progress: AccountWakeProgress): DialogWakeProgress {
   const states: Record<string, AccountWakeItemState> = {};

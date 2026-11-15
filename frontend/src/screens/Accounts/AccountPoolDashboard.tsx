@@ -6,7 +6,7 @@ import { SettingsIcon, ChevronDownIcon } from '../../components/icons/StudioIcon
 import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
 import { StudioTooltip } from '../../components/StudioTooltip';
 import { StudioSwitch } from './StudioForm';
-import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from './StudioMenu';
+import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from '../../components/StudioMenu';
 import { AccountModelTabBar } from './AccountModelTabBar';
 import { useTranslation } from '../../i18n';
 import {

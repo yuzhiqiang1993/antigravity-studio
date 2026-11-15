@@ -32,7 +32,7 @@ import type { AccountInfo } from '../../types';
 import { StudioTooltip } from '../../components/StudioTooltip';
 import { StudioIconButton } from '../../components/StudioIconButton';
 import { StudioGlassSurface } from '../../components/StudioGlassSurface';
-import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuSectionLabel, StudioMenuDivider } from './StudioMenu';
+import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuSectionLabel, StudioMenuDivider } from '../../components/StudioMenu';
 import { AccountTagSearchField } from './AccountTagSearchField';
 import { AccountsSortMenuContent } from './AccountsSortMenu';
 import { useTranslation } from '../../i18n';

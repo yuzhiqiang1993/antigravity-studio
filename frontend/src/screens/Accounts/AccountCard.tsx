@@ -20,7 +20,7 @@ import { StudioTooltip } from '../../components/StudioTooltip';
 import { StudioMarqueeBorder } from '../../components/StudioMarqueeBorder';
 import { StudioCircularGauge, useAnimatedQuotaPercentage } from './StudioCircularGauge';
 import { QuotaRefreshCountdown } from './QuotaRefreshCountdown';
-import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from './StudioMenu';
+import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from '../../components/StudioMenu';
 import { calculateAccountDiagnosis, type AccountUrgencyDiagnosis } from './displaySorter';
 import { argonQuotaDisplay } from './argonQuota';
 import {

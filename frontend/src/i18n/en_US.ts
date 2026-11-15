@@ -1508,6 +1508,7 @@ export const enUS = {
   sessionsSortTooltip: "Sort: $sort",
   sessionsAutoRefreshActive: "Auto-refresh: every ${seconds}s (click to edit)",
   sessionsBatchMoveCount: "Move ($count)",
+  sessionsBatchMoveShort: "Move",
   sessionsBatchDeleteCount: "Delete ($count)",
   sessionsGroupCount: "$count sessions",
   sessionsSearchNoResults: "No sessions found for \\\"$query\\\"",

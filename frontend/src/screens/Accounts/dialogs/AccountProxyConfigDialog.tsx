@@ -4,7 +4,7 @@ import type { AccountInfo } from '../../../types';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { StudioTextField, StudioSegmentedControl } from '../StudioForm';
-import { StudioDropdownMenu, StudioDropdownMenuItem } from '../StudioMenu';
+import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/StudioMenu';
 import { useTranslation } from '../../../i18n';
 import { AccountProxyConfig } from '../types';
 

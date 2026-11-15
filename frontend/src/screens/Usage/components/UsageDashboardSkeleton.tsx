@@ -9,8 +9,6 @@ import React from 'react';
  * 2. 与真实大盘核心模块 1:1 镜像对齐，保证加载过渡无高度跳动。
  */
 
-export const useShimmerPhase = () => 0.5;
-
 /** 整盘共享的单一流光动画容器。 */
 export const ShimmerProvider: React.FC<{ children: React.ReactNode; durationMs?: number }> = ({
   children,

@@ -18,7 +18,7 @@ import {
   StudioDropdownMenu,
   StudioDropdownMenuItem,
   StudioChipTrigger,
-} from '../Accounts/StudioMenu';
+} from '../../components/StudioMenu';
 import { StudioTooltip } from '../../components/StudioTooltip';
 import { useTranslation, type I18nDictionary } from '../../i18n';
 import { usePageVisibility, useVisibilityAwarePolling } from '../../hooks/usePageVisibility';

@@ -263,14 +263,6 @@ export function isSnapshotNetworkError(snapshot?: AccountQuotaSnapshot | null): 
   );
 }
 
-/** 账号凭据是否已失效 */
-export function isCredentialExpired(
-  account: AccountInfo,
-  snapshot?: AccountQuotaSnapshot | null
-): boolean {
-  return normalizeStatus(account.status) === 'EXPIRED' || isSnapshotCredentialExpired(snapshot);
-}
-
 /** 渠道层级（快照权威优先，1:1 对齐 AccountQuotaSnapshot.effectiveProChannelTier） */
 export function effectiveProChannelTier(
   snapshot?: AccountQuotaSnapshot | null
