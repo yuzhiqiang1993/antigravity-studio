@@ -1,0 +1,327 @@
+package auth
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+)
+
+// RefreshAccessToken 用 refresh_token 换取新的 access_token。
+//
+// 1:1 对齐 Google OAuth 2.0 `refresh_token` 授权类型（RFC 6749 §6）：
+// 返回新的 accessToken 与其过期时间（Unix 毫秒）。
+// 供官方模型拉取与代理链路的 401 自动续期复用。
+func (m *OAuthFlowManager) RefreshAccessToken(refreshToken string, accountAndRegistry ...any) (string, int64, error) {
+	return m.RefreshAccessTokenContext(context.Background(), refreshToken, accountAndRegistry...)
+}
+
+func (m *OAuthFlowManager) RefreshAccessTokenContext(ctx context.Context, refreshToken string, accountAndRegistry ...any) (string, int64, error) {
+	if strings.TrimSpace(refreshToken) == "" {
+		return "", 0, fmt.Errorf("refresh_token 为空，无法续期")
+	}
+
+	form := url.Values{}
+	form.Set("client_id", GoogleClientID)
+	form.Set("client_secret", GoogleClientSecret)
+	form.Set("refresh_token", refreshToken)
+	form.Set("grant_type", "refresh_token")
+
+	var acc *model.AccountInfo
+	var reg *network.Registry
+	for _, arg := range accountAndRegistry {
+		if a, ok := arg.(*model.AccountInfo); ok {
+			acc = a
+		} else if r, ok := arg.(*network.Registry); ok {
+			reg = r
+		}
+	}
+	client := m.resolveHTTPClient(acc, reg)
+	resp, err := doOAuthRequestWithRetry(
+		ctx,
+		client,
+		http.MethodPost,
+		m.resolveTokenURL(),
+		form.Encode(),
+		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+	)
+	if err != nil {
+		return "", 0, fmt.Errorf("请求 Google Token 续期失败: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := readGoogleOAuthResponse(resp.Body)
+	if err != nil {
+		return "", 0, fmt.Errorf("读取 Token 续期响应失败 (HTTP %d): %w", resp.StatusCode, err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", 0, tokenRefreshError(resp.StatusCode, body)
+	}
+
+	var tokenResp struct {
+		AccessToken string `json:"access_token"`
+		ExpiresIn   int64  `json:"expires_in"`
+	}
+	if err := json.Unmarshal(body, &tokenResp); err != nil {
+		return "", 0, fmt.Errorf("解析 Token 续期响应失败: %w", err)
+	}
+	if tokenResp.AccessToken == "" {
+		return "", 0, fmt.Errorf("Token 续期响应缺少 access_token")
+	}
+
+	expiresAt := time.Now().UnixMilli() + tokenResp.ExpiresIn*1000
+	return tokenResp.AccessToken, expiresAt, nil
+}
+
+func readGoogleOAuthResponse(body io.Reader) ([]byte, error) {
+	const maxOAuthResponseBytes = 1 << 20
+	data, err := io.ReadAll(io.LimitReader(body, maxOAuthResponseBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxOAuthResponseBytes {
+		return nil, fmt.Errorf("Google OAuth 响应超过 %d 字节限制", maxOAuthResponseBytes)
+	}
+	return data, nil
+}
+
+// tokenRefreshError 把 Google token 端点的错误翻译成用户能照做的提示。
+//
+// invalid_grant 保留原文：上游还有按这个标记判定凭据失效的逻辑，不能吞掉。
+func tokenRefreshError(status int, body []byte) error {
+	var payload struct {
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(body, &payload)
+
+	if payload.Error == "invalid_grant" {
+		return fmt.Errorf("Refresh Token 无效或已失效：可能已被撤销、过期，或复制时被换行截断，请重新导出完整 Token (HTTP %d): %s", status, string(body))
+	}
+
+	return fmt.Errorf("Token 续期错误 (HTTP %d): %s", status, string(body))
+}
+
+// ImportEntryViaRefreshToken 通过给定的 RefreshTokenEntry 真实向 Google 兑换 access_token 并拉取用户信息
+func (m *OAuthFlowManager) ImportEntryViaRefreshToken(entry RefreshTokenEntry) (*model.AccountInfo, error) {
+	trimmed := strings.TrimSpace(entry.Token)
+	if trimmed == "" {
+		return nil, fmt.Errorf("refresh_token 为空")
+	}
+
+	accessToken, expiry, err := m.RefreshAccessToken(trimmed)
+	if err != nil {
+		return nil, fmt.Errorf("使用 refresh_token 换取凭据失败: %w", err)
+	}
+
+	// 拉取用户 Profile
+	userInfo, err := m.fetchGoogleUserInfo(context.Background(), m.resolveHTTPClient(nil, nil), accessToken)
+	if err != nil {
+		return nil, err
+	}
+
+	email := userInfo.Email
+	if email == "" {
+		email = entry.Email
+	}
+	if email == "" {
+		return nil, fmt.Errorf("未能获取到该 Token 对应的 Google 账号邮箱")
+	}
+
+	name := userInfo.Name
+	if name == "" {
+		name = entry.Name
+	}
+
+	return newAuthenticatedAccountInfo(
+		email,
+		name,
+		userInfo.Picture,
+		model.OAuthTokens{
+			AccessToken:     accessToken,
+			RefreshToken:    trimmed,
+			ExpiryTimestamp: expiry,
+			TokenType:       "Bearer",
+		},
+		false,
+		entry.CustomNote,
+	), nil
+}
+
+type googleUserInfo struct {
+	Email   string `json:"email"`
+	Name    string `json:"name"`
+	Picture string `json:"picture"`
+}
+
+// fetchGoogleUserInfo 使用 access_token 拉取并解析 Google 用户资料。
+func (m *OAuthFlowManager) fetchGoogleUserInfo(ctx context.Context, client *http.Client, accessToken string) (googleUserInfo, error) {
+	userResp, err := doOAuthRequestWithRetry(
+		ctx,
+		client,
+		http.MethodGet,
+		m.resolveUserInfoURL(),
+		"",
+		map[string]string{"Authorization": fmt.Sprintf("Bearer %s", accessToken)},
+	)
+	if err != nil {
+		return googleUserInfo{}, fmt.Errorf("获取用户信息失败: %w", err)
+	}
+	defer userResp.Body.Close()
+
+	userBody, err := readGoogleOAuthResponse(userResp.Body)
+	if err != nil {
+		return googleUserInfo{}, fmt.Errorf("读取用户信息响应失败 (HTTP %d): %w", userResp.StatusCode, err)
+	}
+	if userResp.StatusCode != http.StatusOK {
+		return googleUserInfo{}, fmt.Errorf("获取用户信息错误 (HTTP %d): %s", userResp.StatusCode, string(userBody))
+	}
+	var userInfo googleUserInfo
+	_ = json.Unmarshal(userBody, &userInfo)
+	return userInfo, nil
+}
+
+// newAuthenticatedAccountInfo 按统一默认配置构造已完成 OAuth 鉴权的账号信息。
+func newAuthenticatedAccountInfo(
+	email, name, avatarURL string,
+	tokens model.OAuthTokens,
+	isActive bool,
+	customNote string,
+) *model.AccountInfo {
+	if name == "" {
+		name = strings.Split(email, "@")[0]
+	}
+
+	now := time.Now().UnixMilli()
+	planName := "Google AI Pro"
+	account := &model.AccountInfo{
+		ID: NewAccountID(email),
+		Profile: model.AccountProfile{
+			Email:     email,
+			Name:      name,
+			AvatarURL: avatarURL,
+			Tier:      model.TierPro,
+			PlanName:  &planName,
+		},
+		Tokens:          tokens,
+		IsActive:        isActive,
+		IsPinned:        false,
+		SortOrder:       0,
+		Status:          model.AccountStatusActive,
+		AddedAt:         now,
+		LastRefreshedAt: now,
+		GeminiStatus:    "AVAILABLE",
+		ClaudeStatus:    "AVAILABLE",
+	}
+
+	if customNote != "" {
+		note := customNote
+		account.CustomNote = &note
+	}
+
+	return account
+}
+
+// ImportRefreshToken 兼容单个 refresh_token 导入
+func (m *OAuthFlowManager) ImportRefreshToken(refreshToken string) (*model.AccountInfo, error) {
+	return m.ImportEntryViaRefreshToken(RefreshTokenEntry{Token: refreshToken})
+}
+
+// BatchImportResult 批量导入结果
+type BatchImportResult struct {
+	TotalCount       int                 `json:"total_count"`
+	SuccessCount     int                 `json:"success_count"`
+	FailedCount      int                 `json:"failed_count"`
+	ImportedAccounts []model.AccountInfo `json:"imported_accounts"`
+	Errors           []string            `json:"errors"`
+}
+
+// ImportBatchEntries 并发批量导入多条 RefreshTokenEntry (1:1 对齐 CMP 6 并发控制)
+func (m *OAuthFlowManager) ImportBatchEntries(entries []RefreshTokenEntry, concurrency int) (*BatchImportResult, error) {
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("未能从输入中识别出有效的 Refresh Token 或账号数据")
+	}
+
+	if concurrency <= 0 {
+		concurrency = 6
+	}
+
+	type importResult struct {
+		account *model.AccountInfo
+		err     error
+	}
+
+	sem := make(chan struct{}, concurrency)
+	resultsChan := make(chan importResult, len(entries))
+
+	var wg sync.WaitGroup
+	for _, entry := range entries {
+		wg.Add(1)
+		go func(e RefreshTokenEntry) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			acc, err := m.ImportEntryViaRefreshToken(e)
+			resultsChan <- importResult{account: acc, err: err}
+		}(entry)
+	}
+
+	wg.Wait()
+	close(resultsChan)
+
+	result := &BatchImportResult{
+		TotalCount: len(entries),
+	}
+
+	for r := range resultsChan {
+		if r.err != nil {
+			result.FailedCount++
+			result.Errors = append(result.Errors, r.err.Error())
+		} else if r.account != nil {
+			result.SuccessCount++
+			result.ImportedAccounts = append(result.ImportedAccounts, *r.account)
+		}
+	}
+
+	return result, nil
+}
+
+// ImportBatchRawText 解析并并发批量导入原始文本
+func (m *OAuthFlowManager) ImportBatchRawText(rawText string) (*BatchImportResult, error) {
+	entries, err := ParseWithError(rawText)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("未能从输入中识别出有效的 Refresh Token 或账号数据")
+	}
+	return m.ImportBatchEntries(entries, 6)
+}
+
+// ImportBatchRefreshTokens 批量解析并导入多条 refresh_token (兼容旧接口)
+func (m *OAuthFlowManager) ImportBatchRefreshTokens(tokens []string) ([]model.AccountInfo, error) {
+	var entries []RefreshTokenEntry
+	for _, tok := range tokens {
+		t := strings.TrimSpace(tok)
+		if t != "" {
+			entries = append(entries, RefreshTokenEntry{Token: t})
+		}
+	}
+
+	res, err := m.ImportBatchEntries(entries, 6)
+	if err != nil {
+		return nil, err
+	}
+	if len(res.ImportedAccounts) == 0 {
+		return nil, fmt.Errorf("批量导入的所有凭据换取均失败")
+	}
+	return res.ImportedAccounts, nil
+}
