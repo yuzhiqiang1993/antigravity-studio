@@ -654,13 +654,13 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 			emitted = append(emitted, changed)
 		})
 
-		watcher.sample(false)
-		watcher.sample(true)
+		watcher.sampleContext(context.Background(), false)
+		watcher.sampleContext(context.Background(), true)
 		phase = 1
-		watcher.sample(true)
-		watcher.sample(true)
+		watcher.sampleContext(context.Background(), true)
+		watcher.sampleContext(context.Background(), true)
 		phase = 2
-		watcher.sample(true)
+		watcher.sampleContext(context.Background(), true)
 
 		if len(emitted) != 2 {
 			t.Fatalf("change callback count = %d, want 2", len(emitted))

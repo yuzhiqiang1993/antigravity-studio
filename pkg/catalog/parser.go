@@ -4,7 +4,9 @@
 package catalog
 
 import (
+	"cmp"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -127,6 +129,12 @@ func parseCatalogSnapshot(body string, includeHidden bool) model.OfficialCatalog
 			ReplacementCatalogID: newID,
 		})
 	}
+	slices.SortFunc(replacementList, func(a, b model.OfficialModelReplacement) int {
+		if c := cmp.Compare(a.CatalogModelID, b.CatalogModelID); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ReplacementCatalogID, b.ReplacementCatalogID)
+	})
 
 	return model.OfficialCatalogSnapshot{
 		SchemaVersion:       model.OfficialCatalogSnapshotSchemaVersion,

@@ -560,17 +560,6 @@ func finalizeSwitchReport(report *model.AccountSwitchReport, updated bool, resul
 	}
 }
 
-func waitSwitchContext(ctx context.Context, delay time.Duration) error {
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return ctx.Err()
-	}
-}
-
 // verifySharedCredentialToken 校验共享凭据文件中的 access_token 是否与目标账号一致。
 func (c *AccountSwitchCoordinator) verifySharedCredentialToken(acc model.AccountInfo) bool {
 	home, err := os.UserHomeDir()
@@ -798,11 +787,6 @@ func captureFile(path string) (FileSnapshot, error) {
 		return FileSnapshot{}, fmt.Errorf("读取凭据快照失败 %s: %w", path, err)
 	}
 	return FileSnapshot{Path: path, Existed: true, OriginalBytes: data}, nil
-}
-
-func (c *AccountSwitchCoordinator) resolveIdeStateDbFile() string {
-	path, _ := ResolveStateDbPath(model.HostTypeIDE)
-	return path
 }
 
 func (c *AccountSwitchCoordinator) switchHosts() *HostManager {

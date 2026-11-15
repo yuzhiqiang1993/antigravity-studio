@@ -3,6 +3,7 @@ package catalog
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -434,7 +435,7 @@ func injectRoleReferences(container map[string]any, entries []map[string]any) ma
 			current := toStringList(groupObject["modelIds"])
 			current = removeAllStrings(current, nonAgentIDs)
 			for _, id := range agentIDs {
-				if !containsString(current, id) {
+				if !slices.Contains(current, id) {
 					current = append(current, id)
 				}
 			}
@@ -462,7 +463,7 @@ func injectTieredReferences(container map[string]any, entries []map[string]any, 
 	for _, e := range entries {
 		key := catalogKeyOf(e)
 		if strings.HasSuffix(key, "-tiered") {
-			if !containsString(tieredIDs, key) {
+			if !slices.Contains(tieredIDs, key) {
 				tieredIDs = append(tieredIDs, key)
 			}
 		}
@@ -482,7 +483,7 @@ func injectTieredReferences(container map[string]any, entries []map[string]any, 
 
 	existing := toStringList(current["custom"])
 	for _, id := range tieredIDs {
-		if !containsString(existing, id) {
+		if !slices.Contains(existing, id) {
 			existing = append(existing, id)
 		}
 	}
@@ -731,22 +732,13 @@ func toStringList(v any) []string {
 	return nil
 }
 
-func containsString(list []string, target string) bool {
-	for _, item := range list {
-		if item == target {
-			return true
-		}
-	}
-	return false
-}
-
 func removeAllStrings(list []string, removals []string) []string {
 	if len(removals) == 0 {
 		return list
 	}
 	out := make([]string, 0, len(list))
 	for _, item := range list {
-		if !containsString(removals, item) {
+		if !slices.Contains(removals, item) {
 			out = append(out, item)
 		}
 	}

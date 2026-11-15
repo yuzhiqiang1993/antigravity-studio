@@ -30,9 +30,6 @@ const (
 	// defaultProjectID 官方默认项目标识
 	defaultProjectID = "cloudaicompanion-enterprise"
 
-	// defaultCloudCodeHost 官方云端代码服务默认地址
-	defaultCloudCodeHost = "https://daily-cloudcode-pa.googleapis.com"
-
 	// envCloudCodeURL 覆盖官方地址的环境变量名
 	envCloudCodeURL = "ANTIGRAVITY_CLOUD_CODE_URL"
 
@@ -98,7 +95,7 @@ func cloudCodeHosts() []string {
 	if envURL != "" {
 		return []string{envURL}
 	}
-	return []string{defaultCloudCodeHost}
+	return network.DefaultCloudCodeHosts()
 }
 
 // FetchAccountQuota 拉取单个账号的实时配额快照。

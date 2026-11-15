@@ -7,8 +7,8 @@ import (
 	"syscall"
 )
 
-// hideCommandWindow 确保在 Windows 环境下创建的子进程不分配或弹出控制台窗口。
-func hideCommandWindow(cmd *exec.Cmd) {
+// HideCommandWindow 确保在 Windows 环境下创建的子进程不分配或弹出控制台窗口。
+func HideCommandWindow(cmd *exec.Cmd) {
 	if cmd == nil {
 		return
 	}

@@ -404,7 +404,7 @@ func TestCredentialCustomDirectoryAndFileOnlyOperations(t *testing.T) {
 				t.Fatal("missing native DB should not depend on system backend or be created")
 			}
 			idePath, err := ResolveStateDbPath(model.HostTypeIDE)
-			if err != nil || c.resolveIdeStateDbFile() != idePath {
+			if err != nil || idePath == "" {
 				t.Fatal("IDE path is not canonical")
 			}
 		})

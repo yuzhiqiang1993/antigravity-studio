@@ -117,10 +117,6 @@ func (w *HostWatcher) Stop() {
 	}
 }
 
-func (w *HostWatcher) sample(emit bool) {
-	w.sampleContext(context.Background(), emit)
-}
-
 func (w *HostWatcher) sampleContext(ctx context.Context, emit bool) {
 	if ctx.Err() != nil {
 		return

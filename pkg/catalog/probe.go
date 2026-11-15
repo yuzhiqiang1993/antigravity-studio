@@ -29,9 +29,6 @@ const (
 	// defaultProjectID 官方默认项目标识（1:1 对齐 Kotlin `DEFAULT_PROJECT_ID`）
 	defaultProjectID = "cloudaicompanion-enterprise"
 
-	// defaultCloudCodeHost 官方云端代码服务默认地址
-	defaultCloudCodeHost = "https://daily-cloudcode-pa.googleapis.com"
-
 	// envCloudCodeURL 覆盖官方地址的环境变量名（1:1 对齐 Kotlin `ANTIGRAVITY_CLOUD_CODE_URL`）
 	envCloudCodeURL = "ANTIGRAVITY_CLOUD_CODE_URL"
 
@@ -105,7 +102,7 @@ func (p *Probe) userAgent() string {
 //
 // 1:1 对齐 Kotlin `cloudCodeHosts()`。
 func cloudCodeHosts() []string {
-	defaultHosts := []string{defaultCloudCodeHost}
+	defaultHosts := network.DefaultCloudCodeHosts()
 	envURL := strings.TrimSpace(envVar(envCloudCodeURL))
 	envURL = strings.TrimRight(envURL, "/")
 	if envURL == "" {
@@ -275,7 +272,7 @@ func (p *Probe) applyRawCatalog(body string, excludedModelIDs []string, onlyIfCh
 	if onlyIfChanged && len(p.models) > 0 &&
 		reflect.DeepEqual(p.models, incoming) &&
 		reflect.DeepEqual(p.identityModels, identityModels) &&
-		reflect.DeepEqual(p.snapshot, snapshot) {
+		sameCatalogSnapshotContent(p.snapshot, snapshot) {
 		return false, nil
 	}
 
@@ -303,6 +300,11 @@ func (p *Probe) applyRawCatalog(body string, excludedModelIDs []string, onlyIfCh
 	p.identityModels = identityModels
 	p.snapshot = snapshot
 	return true, nil
+}
+
+func sameCatalogSnapshotContent(a, b model.OfficialCatalogSnapshot) bool {
+	b.FetchedAt = a.FetchedAt
+	return reflect.DeepEqual(a, b)
 }
 
 func filterExcludedModels(models []model.OfficialCatalogModel, excluded map[string]struct{}) []model.OfficialCatalogModel {
