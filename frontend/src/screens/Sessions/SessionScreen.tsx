@@ -260,7 +260,7 @@ export const SessionScreen: React.FC = () => {
     let mutationError: string | null = null;
     try {
       await StudioApi.renameSession(renameTargetSession.id, newTitle);
-      notify.success(t('sessionsRenameSuccess' as never) || '会话标题已更新');
+      notify.success(t('sessionsRenameSuccess', { title: newTitle.trim() || newTitle }));
     } catch (err: any) {
       mutationError = err?.message || '重命名失败';
       throw err;
@@ -323,7 +323,7 @@ export const SessionScreen: React.FC = () => {
           let mutationError: string | null = null;
           try {
             await StudioApi.deleteSession(session.id);
-            notify.success(t('sessionsDeleteSuccess' as never) || '已删除会话');
+            notify.success(t('sessionsDeleteSuccess', { count: 1 }));
           } catch (err: any) {
             mutationError = err?.message || '删除失败';
           } finally {
@@ -347,7 +347,7 @@ export const SessionScreen: React.FC = () => {
         let mutationError: string | null = null;
         try {
           const deleted = await StudioApi.deleteSessions(sessionIds);
-          notify.success(`成功删除 ${deleted} 个会话`);
+          notify.success(t('sessionsDeleteSuccess', { count: deleted }));
         } catch (err: any) {
           mutationError = err?.message || '批量删除失败';
         } finally {

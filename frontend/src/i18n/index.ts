@@ -57,9 +57,9 @@ function interpolate(str: string, params?: TranslationParams): string {
     const raw = String(value);
     const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return acc
-      .replace(new RegExp(`\\{\\{${escaped}\\}\\}`, 'g'), raw)
-      .replace(new RegExp(`\\$\\{${escaped}\\}`, 'g'), raw)
-      .replace(new RegExp(`\\$${escaped}(?![A-Za-z0-9_])`, 'g'), raw);
+      .replace(new RegExp(`\\{\\{${escaped}\\}\\}`, 'g'), () => raw)
+      .replace(new RegExp(`\\$\\{${escaped}\\}`, 'g'), () => raw)
+      .replace(new RegExp(`\\$${escaped}(?![A-Za-z0-9_])`, 'g'), () => raw);
   }, str);
 }
 
