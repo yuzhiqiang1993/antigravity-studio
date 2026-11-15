@@ -12,8 +12,9 @@ import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { maskEmail } from '../types';
 import { resolveAccountTierBadge } from '../tierBadge';
 import {
-  accountSupportsSeriesSnapshot,
   modelSeriesKey,
+  resolveDispatchAccountUnavailableReason,
+  type DispatchAccountUnavailableReason,
   type DispatchModelSeriesOption,
 } from './modelDispatchLogic';
 
@@ -21,6 +22,7 @@ export interface ModelDispatchConfigSectionProps {
   accounts: AccountInfo[];
   quotas: Record<string, AccountQuotaSnapshot>;
   excludedIDs: Set<string>;
+  cooldownScopesByAccount?: Record<string, string[]>;
   modelOptions: DispatchModelSeriesOption[];
   preferredAccounts: Record<string, string[]>;
   focusAccountId?: string | null;
@@ -34,6 +36,42 @@ function accountDisplayLabel(account: AccountInfo, isPrivacyMode: boolean): stri
   return isPrivacyMode ? maskEmail(email) : email;
 }
 
+function matchesAccountSearch(account: AccountInfo, query: string): boolean {
+  if (!query) return true;
+  const hay = [
+    account.profile?.email || '',
+    account.custom_note || '',
+    ...(account.tags || []),
+  ]
+    .join(' ')
+    .toLowerCase();
+  return hay.includes(query);
+}
+
+function unavailableReasonLabel(
+  reason: DispatchAccountUnavailableReason | null,
+  t: (key: any) => string,
+): string {
+  switch (reason) {
+    case 'excluded':
+      return t('relayDialogPriorityReasonExcluded');
+    case 'invalid_credential':
+      return t('relayDialogPriorityReasonInvalidCredential');
+    case 'forbidden':
+      return t('relayDialogPriorityReasonForbidden');
+    case 'error':
+      return t('relayDialogPriorityReasonError');
+    case 'rate_limited':
+      return t('relayDialogPriorityReasonRateLimited');
+    case 'model_unsupported':
+      return t('relayDialogPriorityReasonUnsupported');
+    case 'quota_exhausted':
+      return t('relayDialogPriorityReasonExhausted');
+    default:
+      return t('relayDialogPriorityReasonUnavailable');
+  }
+}
+
 function familyDotColor(family: DispatchModelSeriesOption['family']): string {
   if (family === 'claude') return 'var(--studio-brand-claude, #C2410C)';
   if (family === 'gemini') return 'var(--studio-brand-gemini, #4338CA)';
@@ -44,6 +82,7 @@ export const ModelDispatchConfigSection: React.FC<ModelDispatchConfigSectionProp
   accounts,
   quotas,
   excludedIDs,
+  cooldownScopesByAccount,
   modelOptions,
   preferredAccounts,
   focusAccountId,
@@ -99,20 +138,12 @@ export const ModelDispatchConfigSection: React.FC<ModelDispatchConfigSectionProp
     );
   }, [modelOptions, modelQuery]);
 
-  const filteredAccounts = useMemo(() => {
-    const q = accountSearch.trim().toLowerCase();
-    if (!q) return accounts;
-    return accounts.filter((acc) => {
-      const hay = [
-        acc.profile?.email || '',
-        acc.custom_note || '',
-        ...(acc.tags || []),
-      ]
-        .join(' ')
-        .toLowerCase();
-      return hay.includes(q);
-    });
-  }, [accounts, accountSearch]);
+  const availabilityOptions = useMemo(
+    () => ({ excludedIDs, cooldownScopesByAccount }),
+    [excludedIDs, cooldownScopesByAccount],
+  );
+
+  const normalizedAccountSearch = accountSearch.trim().toLowerCase();
 
   const configuredModelCount = useMemo(
     () =>
@@ -213,10 +244,21 @@ export const ModelDispatchConfigSection: React.FC<ModelDispatchConfigSectionProp
             const hasRule = selectedIds.length > 0;
             const isExpanded = expandedSeriesKey === opt.seriesKey;
 
-            const selectableAccounts = filteredAccounts.filter((acc) => {
-              if (excludedIDs.has(acc.id)) return false;
-              return accountSupportsSeriesSnapshot(quotas[acc.id], opt.seriesKey, opt.aliases) !== 'disabled';
-            });
+            const unavailableReasonById = new Map<string, DispatchAccountUnavailableReason>();
+            const availableAccounts: AccountInfo[] = [];
+            for (const acc of accounts) {
+              const reason = resolveDispatchAccountUnavailableReason(acc, quotas[acc.id], opt, availabilityOptions);
+              if (reason === null) {
+                availableAccounts.push(acc);
+              } else {
+                unavailableReasonById.set(acc.id, reason);
+              }
+            }
+            const availableIdSet = new Set(availableAccounts.map((acc) => acc.id));
+            const selectableAccounts = availableAccounts.filter((acc) =>
+              matchesAccountSearch(acc, normalizedAccountSearch),
+            );
+            const unavailableSelectedIds = selectedIds.filter((id) => !availableIdSet.has(id));
 
             return (
               <div
@@ -306,14 +348,17 @@ export const ModelDispatchConfigSection: React.FC<ModelDispatchConfigSectionProp
                   <div className="flex flex-wrap gap-1.5 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_35%,transparent)] px-3 py-2">
                     {selectedIds.map((accId) => {
                       const acc = accountById.get(accId);
-                      const isExcluded = excludedIDs.has(accId);
+                      const reason = acc ? (unavailableReasonById.get(accId) ?? null) : null;
+                      const isUnavailable = !acc || reason !== null;
                       const label = acc ? accountDisplayLabel(acc, isPrivacyMode) : accId;
                       const tier = acc ? resolveAccountTierBadge(quotas[acc.id], acc.profile?.tier, isDark) : null;
+                      const reasonText = isUnavailable ? unavailableReasonLabel(reason, t) : undefined;
                       return (
                         <span
                           key={accId}
+                          title={reasonText ? `${label} (${reasonText})` : undefined}
                           className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${
-                            isExcluded ? 'opacity-60' : ''
+                            isUnavailable ? 'opacity-60' : ''
                           }`}
                           style={{
                             backgroundColor: 'var(--studio-badge-active-bg)',
@@ -324,7 +369,10 @@ export const ModelDispatchConfigSection: React.FC<ModelDispatchConfigSectionProp
                           {tier && (
                             <span className="font-bold opacity-85">[{t(tier.labelKey)}]</span>
                           )}
-                          <span className={isExcluded ? 'line-through' : ''}>{label}</span>
+                          <span className={isUnavailable ? 'line-through' : ''}>{label}</span>
+                          {reasonText && (
+                            <span className="opacity-80">· {reasonText}</span>
+                          )}
                           <button
                             type="button"
                             onClick={() => toggleModelAccount(opt.seriesKey, accId)}
@@ -339,56 +387,63 @@ export const ModelDispatchConfigSection: React.FC<ModelDispatchConfigSectionProp
                   </div>
                 )}
 
-                {/* 展开态：当前模型的优先账号选择器 */}
+                {/* 展开态：当前模型的优先账号选择器（仅展示当前可用账号） */}
                 {isExpanded && (
                   <div className="border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)] px-3 py-2.5">
                     {accounts.length === 0 ? (
                       <p className="py-2 text-center text-[11px] text-[var(--studio-text-muted)]">
-                        {t('relayDialogCandidateEmptySearch')}
+                        {t('relayDialogCandidateEmptyList')}
+                      </p>
+                    ) : availableAccounts.length === 0 && !hasRule ? (
+                      <p className="py-2 text-center text-[11px] text-[var(--studio-text-muted)]">
+                        {t('relayDialogPriorityNoAvailableAccounts')}
                       </p>
                     ) : (
                       <>
-                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                          <label
-                            className="flex h-7 min-w-[160px] flex-1 items-center gap-1.5 rounded-lg border px-2 focus-within:border-[var(--md-sys-color-primary)]"
-                            style={{
-                              backgroundColor: 'var(--md-sys-color-surface)',
-                              borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
-                            }}
-                          >
-                            <Search size={12} className="shrink-0 text-[var(--studio-text-muted)]" />
-                            <input
-                              type="text"
-                              value={accountSearch}
-                              onChange={(e) => setAccountSearch(e.target.value)}
-                              placeholder={t('relayDialogPrioritySelectAccountPlaceholder')}
-                              className="w-full min-w-0 bg-transparent text-[11px] text-[var(--studio-text-primary)] placeholder:text-[var(--studio-text-muted)] focus:outline-none"
-                            />
-                          </label>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setModelPreferredList(
-                                  opt.seriesKey,
-                                  selectableAccounts.map((acc) => acc.id),
-                                )
-                              }
-                              className="h-6 cursor-pointer rounded border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_55%,transparent)] px-2 text-[11px] text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]"
+                        {availableAccounts.length > 0 && (
+                          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                            <label
+                              className="flex h-7 min-w-[160px] flex-1 items-center gap-1.5 rounded-lg border px-2 focus-within:border-[var(--md-sys-color-primary)]"
+                              style={{
+                                backgroundColor: 'var(--md-sys-color-surface)',
+                                borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
+                              }}
                             >
-                              {t('relayDialogPrioritySelectAllSupported')}
-                            </button>
-                            {hasRule && (
+                              <Search size={12} className="shrink-0 text-[var(--studio-text-muted)]" />
+                              <input
+                                type="text"
+                                value={accountSearch}
+                                onChange={(e) => setAccountSearch(e.target.value)}
+                                placeholder={t('relayDialogPrioritySelectAccountPlaceholder')}
+                                className="w-full min-w-0 bg-transparent text-[11px] text-[var(--studio-text-primary)] placeholder:text-[var(--studio-text-muted)] focus:outline-none"
+                              />
+                            </label>
+                            <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => setModelPreferredList(opt.seriesKey, [])}
-                                className="h-6 cursor-pointer rounded border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_55%,transparent)] px-2 text-[11px] text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]"
+                                disabled={selectableAccounts.length === 0}
+                                onClick={() =>
+                                  setModelPreferredList(
+                                    opt.seriesKey,
+                                    selectableAccounts.map((acc) => acc.id),
+                                  )
+                                }
+                                className="h-6 cursor-pointer rounded border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_55%,transparent)] px-2 text-[11px] text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
                               >
-                                {t('relayDialogPriorityClearModel')}
+                                {t('relayDialogPrioritySelectAllSupported')}
                               </button>
-                            )}
+                              {hasRule && (
+                                <button
+                                  type="button"
+                                  onClick={() => setModelPreferredList(opt.seriesKey, [])}
+                                  className="h-6 cursor-pointer rounded border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_55%,transparent)] px-2 text-[11px] text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]"
+                                >
+                                  {t('relayDialogPriorityClearModel')}
+                                </button>
+                              )}
+                            </div>
                           </div>
-                        </div>
+                        )}
 
                         <p className="mb-2 text-[11px] text-[var(--studio-text-muted)]">
                           {hasRule
@@ -396,78 +451,105 @@ export const ModelDispatchConfigSection: React.FC<ModelDispatchConfigSectionProp
                             : t('relayDialogPriorityPickerUnsetHint')}
                         </p>
 
-                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                          {filteredAccounts.map((acc) => {
-                            const checked = selectedSet.has(acc.id);
-                            const isExcluded = excludedIDs.has(acc.id);
-                            const support = accountSupportsSeriesSnapshot(quotas[acc.id], opt.seriesKey, opt.aliases);
-                            const unsupported = support === 'disabled';
-                            const isFocused = focusAccountId === acc.id;
-                            const tier = resolveAccountTierBadge(quotas[acc.id], acc.profile?.tier, isDark);
-                            return (
-                              <button
-                                key={acc.id}
-                                type="button"
-                                onClick={() => toggleModelAccount(opt.seriesKey, acc.id)}
-                                className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left transition-colors ${
-                                  isExcluded || unsupported ? 'opacity-65' : ''
-                                }`}
-                                style={{
-                                  backgroundColor: checked
-                                    ? 'color-mix(in srgb, var(--md-sys-color-primary) 11%, transparent)'
-                                    : 'var(--md-sys-color-surface)',
-                                  borderColor: checked
-                                    ? 'color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent)'
-                                    : isFocused
-                                      ? 'color-mix(in srgb, var(--md-sys-color-primary) 30%, transparent)'
-                                      : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
-                                }}
-                              >
-                                <span className="flex min-w-0 items-center gap-2">
-                                  <span
-                                    className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border"
-                                    style={{
-                                      backgroundColor: checked ? 'var(--md-sys-color-primary)' : 'transparent',
-                                      borderColor: checked
-                                        ? 'var(--md-sys-color-primary)'
-                                        : 'var(--md-sys-color-outline-variant)',
-                                      color: 'var(--md-sys-color-on-primary, #FFFFFF)',
-                                    }}
-                                  >
-                                    {checked && <Check size={10} strokeWidth={3} />}
-                                  </span>
+                        {availableAccounts.length === 0 ? (
+                          <p className="py-2 text-center text-[11px] text-[var(--studio-text-muted)]">
+                            {t('relayDialogPriorityNoAvailableAccounts')}
+                          </p>
+                        ) : selectableAccounts.length === 0 ? (
+                          <p className="py-2 text-center text-[11px] text-[var(--studio-text-muted)]">
+                            {t('relayDialogCandidateEmptySearch')}
+                          </p>
+                        ) : (
+                          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                            {selectableAccounts.map((acc) => {
+                              const checked = selectedSet.has(acc.id);
+                              const isFocused = focusAccountId === acc.id;
+                              const tier = resolveAccountTierBadge(quotas[acc.id], acc.profile?.tier, isDark);
+                              return (
+                                <button
+                                  key={acc.id}
+                                  type="button"
+                                  onClick={() => toggleModelAccount(opt.seriesKey, acc.id)}
+                                  className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left transition-colors"
+                                  style={{
+                                    backgroundColor: checked
+                                      ? 'color-mix(in srgb, var(--md-sys-color-primary) 11%, transparent)'
+                                      : 'var(--md-sys-color-surface)',
+                                    borderColor: checked
+                                      ? 'color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent)'
+                                      : isFocused
+                                        ? 'color-mix(in srgb, var(--md-sys-color-primary) 30%, transparent)'
+                                        : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
+                                  }}
+                                >
+                                  <span className="flex min-w-0 items-center gap-2">
+                                    <span
+                                      className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border"
+                                      style={{
+                                        backgroundColor: checked ? 'var(--md-sys-color-primary)' : 'transparent',
+                                        borderColor: checked
+                                          ? 'var(--md-sys-color-primary)'
+                                          : 'var(--md-sys-color-outline-variant)',
+                                        color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+                                      }}
+                                    >
+                                      {checked && <Check size={10} strokeWidth={3} />}
+                                    </span>
 
-                                  <span className="min-w-0 flex-1">
-                                    <span className="flex items-center gap-1.5">
-                                      {tier && (
-                                        <span
-                                          className="inline-flex h-4 shrink-0 items-center rounded border px-1 text-[9px] font-bold"
-                                          style={{
-                                            backgroundColor: tier.style.bg,
-                                            color: tier.style.text,
-                                            borderColor: tier.style.border,
-                                          }}
-                                        >
-                                          {t(tier.labelKey)}
+                                    <span className="min-w-0 flex-1">
+                                      <span className="flex items-center gap-1.5">
+                                        {tier && (
+                                          <span
+                                            className="inline-flex h-4 shrink-0 items-center rounded border px-1 text-[9px] font-bold"
+                                            style={{
+                                              backgroundColor: tier.style.bg,
+                                              color: tier.style.text,
+                                              borderColor: tier.style.border,
+                                            }}
+                                          >
+                                            {t(tier.labelKey)}
+                                          </span>
+                                        )}
+                                        <span className="truncate text-[11px] font-medium text-[var(--studio-text-primary)]">
+                                          {accountDisplayLabel(acc, isPrivacyMode)}
                                         </span>
-                                      )}
-                                      <span className="truncate text-[11px] font-medium text-[var(--studio-text-primary)]">
-                                        {accountDisplayLabel(acc, isPrivacyMode)}
                                       </span>
                                     </span>
-                                    {(isExcluded || unsupported) && (
-                                      <span className="block text-[10px] text-[var(--studio-text-muted)]">
-                                        {isExcluded
-                                          ? t('relayDialogPriorityAccountExcludedHint')
-                                          : t('relayDialogDispatchModelUnavailableHint')}
-                                      </span>
-                                    )}
                                   </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {unavailableSelectedIds.length > 0 && (
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-dashed border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_55%,transparent)] px-2.5 py-1.5 text-[10px] text-[var(--studio-text-muted)]">
+                            <span>{t('relayDialogPriorityUnavailableSelectedHint')}</span>
+                            {unavailableSelectedIds.map((accId) => {
+                              const acc = accountById.get(accId);
+                              const reason = acc ? (unavailableReasonById.get(accId) ?? null) : null;
+                              const label = acc ? accountDisplayLabel(acc, isPrivacyMode) : accId;
+                              const reasonText = unavailableReasonLabel(reason, t);
+                              return (
+                                <span
+                                  key={accId}
+                                  className="inline-flex items-center gap-1 rounded border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_55%,transparent)] px-1.5 py-0.5 text-[var(--studio-text-secondary)] opacity-80"
+                                >
+                                  <span className="line-through">{label}</span>
+                                  <span>· {reasonText}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleModelAccount(opt.seriesKey, accId)}
+                                    aria-label={`Remove ${label}`}
+                                    className="inline-flex cursor-pointer items-center rounded opacity-75 hover:opacity-100"
+                                  >
+                                    <X size={10} />
+                                  </button>
                                 </span>
-                              </button>
-                            );
-                          })}
-                        </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </>
                     )}
                   </div>

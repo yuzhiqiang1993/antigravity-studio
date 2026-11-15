@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
@@ -608,5 +609,15 @@ func TestRelayConfig_ModelDispatchValidation(t *testing.T) {
 	migrated := svc.GetConfig().AccountPoolRelayConfig
 	if !migrated.ModelDispatchEnabled || migrated.Strategy != model.StrategyRoundRobin || migrated.ModelDispatchFallbackStrategy != "" {
 		t.Fatalf("expected legacy migration (enabled=true, strategy=ROUND_ROBIN, empty fallback), got %+v", migrated)
+	}
+
+	// 5. 运行时 429 冷却作用域通过 StudioService RPC 准确暴露给前端
+	if scopes := svc.GetAccountPoolCooldownScopes(); len(scopes) != 0 {
+		t.Fatalf("expected initial cooldown scopes empty, got %+v", scopes)
+	}
+	svc.accountPool.MarkCooldown("acc-rate-limited", time.Minute, "gemini")
+	scopes := svc.GetAccountPoolCooldownScopes()
+	if got := scopes["acc-rate-limited"]; len(got) != 1 || got[0] != "gemini" {
+		t.Fatalf("GetAccountPoolCooldownScopes = %+v, want acc-rate-limited=[gemini]", scopes)
 	}
 }

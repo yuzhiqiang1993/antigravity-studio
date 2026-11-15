@@ -7,6 +7,7 @@ import { StudioTooltip } from '../../../components/StudioTooltip';
 import { StudioSelect } from '../../../components/StudioMenu';
 import { useTranslation } from '../../../i18n';
 import { StudioApi } from '../../../ipc/bindings';
+import { StudioEvents } from '../../../ipc/events';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import type { OfficialCatalogModel } from '../../../mygo';
 import {
@@ -145,6 +146,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
     initialDispatchTab ?? 'accounts'
   );
   const [catalogModels, setCatalogModels] = useState<OfficialCatalogModel[]>([]);
+  const [cooldownScopesByAccount, setCooldownScopesByAccount] = useState<Record<string, string[]>>({});
   const [candidateMinPercent, setCandidateMinPercent] = useState(
     initialConfig.candidate_min_percent ?? DEFAULT_CANDIDATE_MIN_PERCENT
   );
@@ -203,6 +205,31 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
       cancelled = true;
     };
   }, [open, modelDispatchEnabled]);
+
+  useEffect(() => {
+    if (!open || !modelDispatchEnabled) {
+      setCooldownScopesByAccount({});
+      return;
+    }
+    let cancelled = false;
+    const loadCooldownScopes = () => {
+      StudioApi.getAccountPoolCooldownScopes?.()
+        .then((scopes) => {
+          if (!cancelled && scopes && typeof scopes === 'object') {
+            setCooldownScopesByAccount(scopes);
+          }
+        })
+        .catch(() => {});
+    };
+    loadCooldownScopes();
+    const unsubServing = StudioEvents.onAccountPoolServingChanged?.(() => loadCooldownScopes());
+    const unsubActivity = StudioEvents.onActivityLogAppended?.(() => loadCooldownScopes());
+    return () => {
+      cancelled = true;
+      if (typeof unsubServing === 'function') unsubServing();
+      if (typeof unsubActivity === 'function') unsubActivity();
+    };
+  }, [open, modelDispatchEnabled, accounts, quotas]);
 
   const hostAccountIDs = useMemo(() => {
     const emails = new Set(
@@ -687,6 +714,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
                 accounts={candidates}
                 quotas={quotas}
                 excludedIDs={excludedIDs}
+                cooldownScopesByAccount={cooldownScopesByAccount}
                 modelOptions={dispatchModelOptions}
                 preferredAccounts={modelPreferredAccounts}
                 focusAccountId={focusAccountId}

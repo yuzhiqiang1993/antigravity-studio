@@ -1070,7 +1070,8 @@ async function main() {
         ['normalizeExcludedIDs', 'STRATEGY_DETAILS', 'COOLDOWNS', 'AccountPoolRelayConfigDialog'], {
           ...relayTypes, ...relayLogic, ...modelDispatchLogic, ...capabilities, ...argonQuota, ...tierBadge, ...strategies, ...leaves, React, useState, useRef,
           useMemo: (factory) => factory(), useEffect: () => {}, useTranslation: () => ({ t }), runConfigSave, configSaveErrorMessage,
-          StudioApi: { getOfficialCatalog: async () => ({ models: [] }) },
+          StudioApi: { getOfficialCatalog: async () => ({ models: [] }), getAccountPoolCooldownScopes: async () => ({}) },
+          StudioEvents: { onAccountPoolServingChanged: () => () => {}, onActivityLogAppended: () => () => {} },
           ModelDispatchConfigSection: 'ModelDispatchConfigSection',
         });
       let closes = 0;
@@ -2211,6 +2212,130 @@ async function main() {
       a1: ['gemini-2.5-flash', 'gemini-4-argon'],
       a2: ['gemini-2.5-flash'],
     }
+  );
+
+  // 模型优先账号：过滤并排除所有当前不可用账号（含 429 限流 / 熔断 / 失效 / 403 / 不支持 / 额度耗尽 / 移出池）
+  const flashOpt = { seriesKey: 'gemini-3.8-flash', family: 'gemini', aliases: ['gemini-3.8-flash-high'] };
+  const argonOpt = { seriesKey: 'gemini-4-argon', family: 'gemini', aliases: ['gemini-4-argon-high'] };
+  const claudeOpt = { seriesKey: 'claude-sonnet-4-6', family: 'claude', aliases: ['claude-sonnet-4-6'] };
+  const gptOssOpt = { seriesKey: 'gpt-oss-120b', family: 'other', aliases: ['gpt-oss-120b'] };
+  const healthyFlashSnap = {
+    ...quotaSnapshot('ok', { geminiFive: 80, geminiWeekly: 80, isPro: true }),
+    models: [
+      { id: 'gemini-3.8-flash-high', window: 'unknown', remainingFraction: 0, percentage: 0, isExhausted: false, disabled: false, agentSortOrder: 0 },
+      { id: 'gemini-4-argon-high', window: 'weekly', remainingFraction: 0.004, percentage: 0, isExhausted: false, disabled: false, agentSortOrder: 1 },
+      { id: 'claude-sonnet-4-6', window: 'unknown', remainingFraction: 0, percentage: 0, isExhausted: false, disabled: false, agentSortOrder: 2 },
+    ],
+    groups: [
+      {
+        family: 'gemini',
+        buckets: [
+          { id: 'g5', window: '5h', remainingFraction: 0.8, percentage: 80, isExhausted: false },
+          { id: 'gw', window: 'weekly', remainingFraction: 0.8, percentage: 80, isExhausted: false },
+        ],
+      },
+      {
+        id: 'gemini-argon',
+        family: 'gemini',
+        buckets: [
+          { id: 'aw', window: 'weekly', remainingFraction: 0.004, percentage: 0, isExhausted: false },
+        ],
+      },
+      {
+        family: 'claude',
+        buckets: [
+          { id: 'c5', window: '5h', remainingFraction: 0.9, percentage: 90, isExhausted: false },
+          { id: 'cw', window: 'weekly', remainingFraction: 0.9, percentage: 90, isExhausted: false },
+        ],
+      },
+    ],
+  };
+  check(
+    'dispatch availability allows healthy Pro account and preserves rounded-0% positive Argon balance',
+    [
+      dispatchLogic.resolveDispatchAccountUnavailableReason(account('ok', 'ok@test.com'), healthyFlashSnap, flashOpt),
+      dispatchLogic.resolveDispatchAccountUnavailableReason(account('ok', 'ok@test.com'), healthyFlashSnap, argonOpt),
+      dispatchLogic.resolveDispatchAccountUnavailableReason(account('ok', 'ok@test.com'), healthyFlashSnap, claudeOpt),
+    ],
+    [null, null, null]
+  );
+  check(
+    'dispatch availability excludes excluded, invalid credential, 403 forbidden, error, 429 rate-limited, unsupported and exhausted accounts',
+    [
+      dispatchLogic.resolveDispatchAccountUnavailableReason(account('ex', 'ex@test.com'), healthyFlashSnap, flashOpt, { excludedIDs: new Set(['ex']) }),
+      dispatchLogic.resolveDispatchAccountUnavailableReason(account('bad', 'bad@test.com', { has_usable_credential: false }), healthyFlashSnap, flashOpt),
+      dispatchLogic.resolveDispatchAccountUnavailableReason(account('exp', 'exp@test.com', { status: 'EXPIRED' }), healthyFlashSnap, flashOpt),
+      dispatchLogic.resolveDispatchAccountUnavailableReason(account('forb', 'forb@test.com'), { ...healthyFlashSnap, isForbidden: true }, flashOpt),
+      dispatchLogic.resolveDispatchAccountUnavailableReason(account('err', 'err@test.com'), { ...healthyFlashSnap, isError: true }, flashOpt),
+      dispatchLogic.resolveDispatchAccountUnavailableReason(account('cd-fam', 'cd@test.com'), healthyFlashSnap, flashOpt, {
+        cooldownScopesByAccount: { 'cd-fam': ['quota/gemini'] },
+      }),
+      dispatchLogic.resolveDispatchAccountUnavailableReason(account('cd-model', 'cdm@test.com'), healthyFlashSnap, flashOpt, {
+        cooldownScopesByAccount: { 'cd-model': ['model/gemini-3.8-flash-high'] },
+      }),
+      dispatchLogic.resolveDispatchAccountUnavailableReason(account('wake-429', 'w@test.com', { gemini_status: 'RATE_LIMITED' }), healthyFlashSnap, flashOpt),
+      dispatchLogic.resolveDispatchAccountUnavailableReason(
+        account('free', 'free@test.com', { profile: { tier: 'FREE' } }),
+        {
+          ...healthyFlashSnap,
+          isPro: false,
+          tier: 'FREE',
+          models: healthyFlashSnap.models.filter((m) => !m.id.includes('claude')),
+          groups: [healthyFlashSnap.groups[0]],
+        },
+        claudeOpt,
+      ),
+      dispatchLogic.resolveDispatchAccountUnavailableReason(account('omitted', 'om@test.com'), {
+        ...healthyFlashSnap,
+        models: [{ id: 'gemini-3.8-flash-high', disabled: false, agentSortOrder: 0 }],
+      }, argonOpt),
+      dispatchLogic.resolveDispatchAccountUnavailableReason(account('zero', 'z@test.com'), {
+        ...healthyFlashSnap,
+        groups: [
+          {
+            family: 'gemini',
+            buckets: [
+              { id: 'g5', window: '5h', remainingFraction: 0, percentage: 0, isExhausted: true },
+              { id: 'gw', window: 'weekly', remainingFraction: 0.8, percentage: 80, isExhausted: false },
+            ],
+          },
+          healthyFlashSnap.groups[1],
+        ],
+      }, flashOpt),
+      // GPT-OSS belongs to Claude pool in Go, so Claude 429 also blocks GPT-OSS while Gemini 429 stays isolated from independent Argon.
+      dispatchLogic.resolveDispatchAccountUnavailableReason(
+        account('gpt-cd', 'gpt@test.com'),
+        {
+          ...healthyFlashSnap,
+          models: [
+            ...healthyFlashSnap.models,
+            { id: 'gpt-oss-120b', window: 'unknown', remainingFraction: 0, percentage: 0, isExhausted: false, disabled: false, agentSortOrder: 3 },
+          ],
+        },
+        gptOssOpt,
+        {
+          cooldownScopesByAccount: { 'gpt-cd': ['quota/claude'] },
+        },
+      ),
+      dispatchLogic.resolveDispatchAccountUnavailableReason(account('argon-isolated', 'ai@test.com'), healthyFlashSnap, argonOpt, {
+        cooldownScopesByAccount: { 'argon-isolated': ['gemini'] },
+      }),
+    ],
+    [
+      'excluded',
+      'invalid_credential',
+      'invalid_credential',
+      'forbidden',
+      'error',
+      'rate_limited',
+      'rate_limited',
+      'rate_limited',
+      'model_unsupported',
+      'model_unsupported',
+      'quota_exhausted',
+      'rate_limited',
+      null,
+    ]
   );
 
   const tierBadge = await loadModule('src/screens/Accounts/tierBadge.ts');

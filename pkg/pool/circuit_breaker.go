@@ -3,6 +3,8 @@ package pool
 import (
 	"math"
 	"math/rand"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -606,4 +608,83 @@ func (ct *CooldownTracker) RemainingTransientCooldown(accountID, family string) 
 		return latest.Sub(now), true
 	}
 	return 0, true
+}
+
+func appendUniqueScope(out map[string][]string, accountID, scope string) {
+	if accountID == "" {
+		return
+	}
+	normalized := strings.ToLower(strings.TrimSpace(scope))
+	if normalized == "" || normalized == "default" {
+		normalized = "*"
+	}
+	if slices.Contains(out[accountID], normalized) {
+		return
+	}
+	out[accountID] = append(out[accountID], normalized)
+}
+
+func splitAccountScopeKey(key string) (accountID, scope string) {
+	if idx := strings.IndexByte(key, ':'); idx > 0 {
+		return key[:idx], key[idx+1:]
+	}
+	return key, "*"
+}
+
+// BlockedFamiliesByAccount 返回当前因断路器处于 OPEN 或半开单探针占满而不可用的模型族集合。
+func (cb *AccountCircuitBreaker) BlockedFamiliesByAccount(now time.Time) map[string][]string {
+	out := make(map[string][]string)
+	if cb == nil {
+		return out
+	}
+	type item struct {
+		key   string
+		entry *breakerEntry
+	}
+	cb.mu.RLock()
+	items := make([]item, 0, len(cb.entries))
+	for k, e := range cb.entries {
+		items = append(items, item{key: k, entry: e})
+	}
+	cb.mu.RUnlock()
+
+	probeWindow := time.Duration(ProbeTimeoutSecs) * time.Second
+	for _, it := range items {
+		accountID, family := splitAccountScopeKey(it.key)
+		it.entry.mu.Lock()
+		blocked := (it.entry.state == model.CircuitBreakerOpen && now.Before(it.entry.nextRetryTime)) ||
+			(it.entry.state == model.CircuitBreakerHalfOpen && it.entry.halfOpenProbeLeased && now.Sub(it.entry.probeLeaseTime) <= probeWindow)
+		it.entry.mu.Unlock()
+		if blocked {
+			appendUniqueScope(out, accountID, family)
+		}
+	}
+	for accountID := range out {
+		sort.Strings(out[accountID])
+	}
+	return out
+}
+
+// ActiveScopesByAccount 返回各账号当前有效的冷却或配额版本锁作用域（"*" 表示全局，否则为分组/quota/model 作用域）。
+func (ct *CooldownTracker) ActiveScopesByAccount(now time.Time) map[string][]string {
+	out := make(map[string][]string)
+	if ct == nil {
+		return out
+	}
+	ct.mu.RLock()
+	for key, until := range ct.cooldowns {
+		if now.Before(until) {
+			accountID, scope := splitAccountScopeKey(key)
+			appendUniqueScope(out, accountID, scope)
+		}
+	}
+	for key := range ct.exhaustedVersions {
+		accountID, scope := splitAccountScopeKey(key)
+		appendUniqueScope(out, accountID, scope)
+	}
+	ct.mu.RUnlock()
+	for accountID := range out {
+		sort.Strings(out[accountID])
+	}
+	return out
 }

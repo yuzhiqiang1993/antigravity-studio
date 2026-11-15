@@ -1788,6 +1788,10 @@ export const StudioService = {
   generateSessionTitles(sessionID: string, rejectedTitles: string[]): Promise<string[]> {
     return call("StudioService.GenerateSessionTitles", sessionID, rejectedTitles);
   },
+  /** GetAccountPoolCooldownScopes 返回各账号当前因 429 限流冷却、配额版本锁或断路器熔断而不可用的作用域映射。 */
+  getAccountPoolCooldownScopes(): Promise<Record<string, string[]>> {
+    return call("StudioService.GetAccountPoolCooldownScopes");
+  },
   /** GetAccountToken 仅在用户明确复制凭据时读取指定账号的 Token，不通过列表或事件下发。 */
   getAccountToken(accountID: string): Promise<string> {
     return call("StudioService.GetAccountToken", accountID);
