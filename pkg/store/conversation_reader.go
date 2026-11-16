@@ -47,24 +47,6 @@ func parseTimestampMessage(timestampBytes []byte) (int64, string) {
 	return epochMillis, iso
 }
 
-// readCreatedAtTimestamp 从 chatFields 中提取 field 9 (time) -> field 4 (timestamp)。
-// 1:1 对齐 CMP SqliteConversationReader.readCreatedAtTimestamp。
-func readCreatedAtTimestamp(chatFields []ProtoField) (int64, string) {
-	timeBytes := FindProtoField(chatFields, 9, wireLengthDelim)
-	if timeBytes == nil || len(timeBytes.Bytes) == 0 {
-		return 0, ""
-	}
-	timeFields, err := ReadProtoFields(timeBytes.Bytes)
-	if err != nil {
-		return 0, ""
-	}
-	tsField := FindProtoField(timeFields, 4, wireLengthDelim)
-	if tsField == nil || len(tsField.Bytes) == 0 {
-		return 0, ""
-	}
-	return parseTimestampMessage(tsField.Bytes)
-}
-
 // parseDurationMillis 解析 google.protobuf.Duration 消息 (field 1: seconds, field 2: nanos) 为毫秒。
 func parseDurationMillis(durationBytes []byte) int64 {
 	if len(durationBytes) == 0 {
@@ -85,25 +67,6 @@ func parseDurationMillis(durationBytes []byte) int64 {
 		return 0
 	}
 	return seconds*1000 + nanos/1_000_000
-}
-
-// readStringMetadata 从 chatFields 的 field 20 (键值对数组) 中读取指定 key 的 string 值。
-// 1:1 对齐 CMP SqliteConversationReader.readStringMetadata。
-func readStringMetadata(chatFields []ProtoField, key string) string {
-	for _, f := range chatFields {
-		if f.Number == 20 && f.WireType == wireLengthDelim && len(f.Bytes) > 0 {
-			pairFields, err := ReadProtoFields(f.Bytes)
-			if err != nil {
-				continue
-			}
-			kf := FindProtoField(pairFields, 1, wireLengthDelim)
-			vf := FindProtoField(pairFields, 2, wireLengthDelim)
-			if kf != nil && kf.AsString() == key && vf != nil {
-				return strings.TrimSpace(vf.AsString())
-			}
-		}
-	}
-	return ""
 }
 
 // stepTimestampIndex 缓存 steps 表中的 step UUID 到时间戳的映射。

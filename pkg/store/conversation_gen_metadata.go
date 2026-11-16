@@ -6,6 +6,8 @@ import (
 	"hash/fnv"
 	"strings"
 	"sync"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
 // 重复响应整条选优，不能从不同快照拼接 token 分量制造一条不存在的调用。
@@ -161,63 +163,33 @@ func decodeGenMetadataRow(idx int, blob []byte) decodedGenMetadataRow {
 		idx:      idx,
 		dataHash: hashGenBlob(blob),
 	}
-	if len(blob) == 0 {
+	metadata, valid := session.DecodeGenMetadata(blob)
+	if !valid {
 		return out
 	}
-	topFields, err := ReadProtoFields(blob)
-	if err != nil {
-		return out
-	}
-	if sf := FindProtoField(topFields, 4, wireLengthDelim); sf != nil && len(sf.Bytes) > 0 {
-		out.topStepID = strings.TrimSpace(sf.AsString())
-	}
-	chatModelField := FindProtoField(topFields, 1, wireLengthDelim)
-	if chatModelField == nil || len(chatModelField.Bytes) == 0 {
-		return out
-	}
-	chatFields, err := ReadProtoFields(chatModelField.Bytes)
-	if err != nil {
-		return out
-	}
+	out.topStepID = strings.TrimSpace(metadata.StepID)
 
-	// chat_model field 4 = usage；缺失时保留调用，不能把缺失当作完整的零值。
-	var usageFields []ProtoField
-	var usageErr error
-	if usageField := FindProtoField(chatFields, 4, wireLengthDelim); usageField != nil {
-		usageFields, usageErr = ReadProtoFields(usageField.Bytes)
-	}
+	// 缺失 usage 时保留调用，不能把缺失当作完整的零值。
+	usageFields, usageErr := ReadProtoFields(metadata.Usage)
 	entry := readConversationUsage(usageFields)
 	entry.UsageIncomplete = entry.UsageIncomplete || usageErr != nil
 	if entry.ResponseID == "" {
 		entry.ResponseID = fmt.Sprintf("cli-gen-%d", idx)
 	}
 
-	// 提取流式首字耗时 (field 11: TTFT Duration) 与流式生成耗时 (field 12: Stream Duration)
-	if ttftField := FindProtoField(chatFields, 11, wireLengthDelim); ttftField != nil {
-		entry.FirstTokenMs = parseDurationMillis(ttftField.Bytes)
-	}
-	if streamField := FindProtoField(chatFields, 12, wireLengthDelim); streamField != nil {
-		entry.StreamDurationMs = parseDurationMillis(streamField.Bytes)
-	}
+	entry.FirstTokenMs = parseDurationMillis(metadata.FirstTokenDuration)
+	entry.StreamDurationMs = parseDurationMillis(metadata.StreamingDuration)
 
 	// 原始字段单独保存；缺失身份由 resolver 返回 unknown，不能默认 Flash。
-	var modelID, dispName string
-	if rf := FindProtoField(chatFields, 19, wireLengthDelim); rf != nil && len(rf.Bytes) > 0 {
-		modelID = rf.AsString()
-	}
-	if df := FindProtoField(chatFields, 21, wireLengthDelim); df != nil && len(df.Bytes) > 0 {
-		dispName = df.AsString()
-	}
-	if strings.TrimSpace(modelID) == "" {
-		if runtimeModel := readStringMetadata(chatFields, "model_enum"); runtimeModel != "" {
-			modelID = runtimeModel
-		}
+	modelID, dispName := metadata.ModelID, metadata.DisplayName
+	if strings.TrimSpace(modelID) == "" && metadata.ModelEnum != "" {
+		modelID = metadata.ModelEnum
 	}
 	entry.RawModelID, entry.RawDisplayName = modelID, dispName
 	entry.ModelID, entry.DisplayName = ResolveModelIdentity(modelID, dispName)
 	entry.IdentityUncertain = usageIdentityUncertain(modelID)
 
-	out.createdEpoch, out.createdISO = readCreatedAtTimestamp(chatFields)
+	out.createdEpoch, out.createdISO = parseTimestampMessage(metadata.CreatedAt)
 	out.baseEntry = entry
 	out.valid = true
 	return out
