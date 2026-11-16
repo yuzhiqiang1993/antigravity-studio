@@ -200,7 +200,7 @@ func (s *StudioService) queryConversationSessionAggregates(ctx context.Context, 
 		       duration_ms, first_token_ms, tokens_per_second
 		FROM activity_logs
 		WHERE `+hudCompletedSuccessWhere+`
-		  AND (session_id = ? OR json_extract(extra_metadata_json, '$.parent_session_id') = ?)
+		  AND (session_id = ? OR (json_valid(extra_metadata_json) AND json_extract(extra_metadata_json, '$.parent_session_id') = ?))
 	`, conversationID, conversationID)
 	if err != nil {
 		return out
