@@ -446,15 +446,12 @@ func (s *Server) executeBYOKWithRetries(
 	targetUpstreamModelID, sessionID, thoughtScopeKey string,
 	sendUpstream func([]byte) (*http.Response, error, error),
 ) (*http.Response, []byte) {
-	attemptRetry := func(nextBody []byte, preClose bool, restoreSnippet []byte) {
-		if preClose {
-			_ = upstreamResp.Body.Close()
-		}
+	attemptRetry := func(nextBody []byte) {
+		// 有界保存错误正文供失败回退；必须先释放旧连接，再发送重试请求。
+		restoreBody, readErr := readLimitedBody(upstreamResp.Body, maxOfficialErrorBodyBytes)
+		_ = upstreamResp.Body.Close()
 		retryResp, retryReqErr, retryTransportErr := sendUpstream(nextBody)
 		if retryReqErr == nil && retryTransportErr == nil && retryResp != nil {
-			if !preClose {
-				_ = upstreamResp.Body.Close()
-			}
 			upstreamResp = retryResp
 			upstreamBody = nextBody
 			return
@@ -462,9 +459,18 @@ func (s *Server) executeBYOKWithRetries(
 		if retryResp != nil {
 			_ = retryResp.Body.Close()
 		}
-		if preClose {
-			upstreamResp.Body = io.NopCloser(bytes.NewReader(restoreSnippet))
+		log.Printf("[ProxyServer] BYOK 重试失败 provider=%s model=%s status=%d request_error=%v transport_error=%v original_body_error=%v",
+			route.Provider.Name, targetUpstreamModelID, upstreamResp.StatusCode, retryReqErr, retryTransportErr, readErr)
+		if readErr != nil {
+			message := fmt.Sprintf("BYOK 重试失败，原始上游 HTTP %d 错误正文读取失败或超过 %d 字节，无法完整恢复", upstreamResp.StatusCode, maxOfficialErrorBodyBytes)
+			restoreBody, _ = json.Marshal(map[string]any{"error": map[string]any{"message": message}})
+			upstreamResp = &http.Response{
+				StatusCode:    http.StatusBadGateway,
+				Header:        http.Header{"Content-Type": {"application/json"}},
+				ContentLength: int64(len(restoreBody)),
+			}
 		}
+		upstreamResp.Body = io.NopCloser(bytes.NewReader(restoreBody))
 	}
 
 	// 当上游返回 413（或 400 请求体体积超限）时，被动剥离早期历史轮次的内联媒体并原地重试一次。
@@ -472,7 +478,7 @@ func (s *Server) executeBYOKWithRetries(
 		if strippedBody, strippedCount := tryStripHistoricalInlineMedia(upstreamBody); strippedCount > 0 {
 			log.Printf("[ProxyServer] BYOK 上游返回 %d 请求体超限，已剥离 %d 处历史内联媒体 (%d -> %d bytes) 并重试 provider=%s model=%s",
 				upstreamResp.StatusCode, strippedCount, len(upstreamBody), len(strippedBody), route.Provider.Name, targetUpstreamModelID)
-			attemptRetry(strippedBody, false, nil)
+			attemptRetry(strippedBody)
 		}
 	}
 
@@ -481,7 +487,7 @@ func (s *Server) executeBYOKWithRetries(
 		if sanitizedBody, sanitizedTurns := s.thoughtSignatures.SanitizeOnError(sessionID, thoughtScopeKey, upstreamBody); sanitizedTurns > 0 {
 			log.Printf("[ProxyServer] BYOK 上游返回 400 思考签名不兼容，已清洗 %d 个异源历史轮次并重试 provider=%s model=%s",
 				sanitizedTurns, route.Provider.Name, targetUpstreamModelID)
-			attemptRetry(sanitizedBody, false, nil)
+			attemptRetry(sanitizedBody)
 		}
 	}
 
@@ -489,12 +495,11 @@ func (s *Server) executeBYOKWithRetries(
 	// 记录到缓存、自动剥离该参数并原地重试一次。
 	if upstreamResp.StatusCode == http.StatusBadRequest || upstreamResp.StatusCode == http.StatusUnprocessableEntity {
 		snippet, _ := io.ReadAll(io.LimitReader(upstreamResp.Body, 4096))
+		prependResponseBody(upstreamResp, snippet)
 		if strippedBody, strippedKeys := s.tryStripUnsupportedBYOKParams(route.Provider.ID, targetUpstreamModelID, upstreamBody, snippet); len(strippedKeys) > 0 {
 			log.Printf("[ProxyServer] BYOK 上游拒绝可选参数 %v，自动剥离并重试 provider=%s model=%s",
 				strippedKeys, route.Provider.Name, targetUpstreamModelID)
-			attemptRetry(strippedBody, true, snippet)
-		} else {
-			prependResponseBody(upstreamResp, snippet)
+			attemptRetry(strippedBody)
 		}
 	}
 	return upstreamResp, upstreamBody
