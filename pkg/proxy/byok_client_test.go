@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -163,6 +164,67 @@ func TestGenerationUsesGatewayTimeout(t *testing.T) {
 				}
 				if s.httpClient != apiClient || apiClient.Timeout != network.APITimeout {
 					t.Fatal("generation forwarding changed the shared short-request client")
+				}
+			})
+		}
+	}
+}
+
+func TestBYOKRetriesCloseBeforeSendAndRestoreErrors(t *testing.T) {
+	mediaRequest := `{"messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,` + strings.Repeat("B", 8192) + `"}}]},{"role":"assistant","content":"ack"},{"role":"user","content":"hi"}]}`
+	for _, tc := range []struct {
+		name     string
+		status   int
+		protocol model.ProviderProtocol
+		request  string
+		message  string
+	}{
+		{"413", http.StatusRequestEntityTooLarge, model.ProtocolOpenAIChatCompletions, mediaRequest, "Request Entity Too Large"},
+
+		{"signature", http.StatusBadRequest, model.ProtocolGeminiGenerateContent, `{"contents":[{"role":"user","parts":[{"text":"old"}]},{"role":"model","parts":[{"thought":true,"text":"thinking","thoughtSignature":"foreign-signature"},{"text":"ack"}]},{"role":"user","parts":[{"text":"hi"}]}]}`, "Invalid thought signature."},
+		{"parameter", http.StatusUnprocessableEntity, model.ProtocolOpenAIChatCompletions, `{"reasoning_effort":"high","messages":[{"role":"user","content":"hi"}]}`, "Unrecognized request argument supplied: reasoning_effort"},
+	} {
+		for _, outcome := range []string{"success", "transport-error"} {
+			t.Run(tc.name+"/"+outcome, func(t *testing.T) {
+				// 超过探测用的 4096 字节，确保失败回退保留的是完整正文而非片段。
+				errorBody := `{"error":{"message":"` + tc.message + `"}}` + strings.Repeat(" ", 4096)
+				previous := &trackingReadCloser{readFn: strings.NewReader(errorBody).Read}
+				original := &http.Response{StatusCode: tc.status, Header: http.Header{"Content-Type": {"application/json"}}, Body: previous}
+				retryBody := &trackingReadCloser{readFn: strings.NewReader("ok").Read}
+				retry := &http.Response{StatusCode: http.StatusOK, Body: retryBody}
+				route := &BYOKRoute{Provider: model.Provider{ID: "provider", Protocol: tc.protocol}}
+				calls := 0
+				var nextBody []byte
+				resp, body := (&Server{}).executeBYOKWithRetries(original, []byte(tc.request), route, "model", "session", "scope", func(next []byte) (*http.Response, error, error) {
+					calls++
+					if !previous.closed {
+						t.Fatal("previous response body is still open when retry starts")
+					}
+					nextBody = next
+
+					if outcome == "transport-error" {
+						return retry, nil, errors.New("isolated transport failure")
+					}
+					return retry, nil, nil
+				})
+				defer resp.Body.Close()
+				if calls != 1 || string(nextBody) == tc.request {
+					t.Fatalf("retry calls=%d, request rewritten=%t", calls, string(nextBody) != tc.request)
+				}
+				wantBody := "ok"
+				if outcome == "success" {
+					if resp != retry || string(body) != string(nextBody) || retryBody.closed {
+						t.Fatal("successful retry was not returned with its open body and rewritten request")
+					}
+				} else {
+					wantBody = errorBody
+					if resp != original || resp.StatusCode != tc.status || string(body) != tc.request || !retryBody.closed {
+						t.Fatal("failed retry did not release its response and preserve the original response/request")
+					}
+				}
+				raw, err := io.ReadAll(resp.Body)
+				if err != nil || string(raw) != wantBody {
+					t.Fatalf("response body changed: length=%d want=%d err=%v", len(raw), len(wantBody), err)
 				}
 			})
 		}
