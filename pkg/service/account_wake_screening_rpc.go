@@ -301,6 +301,9 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 	if ctx.Err() != nil {
 		return report, err
 	}
+	if err == nil {
+		s.handleHostActiveAccountChanged()
+	}
 	s.enforceRelayAccountCountGuard()
 	if s.accountPool != nil {
 		s.accountPool.CheckAndRestoreHostRelay()

@@ -301,11 +301,9 @@ func (s *StudioService) effectiveOfficialCatalogSnapshot() model.OfficialCatalog
 	if s.catalogProbe != nil && s.catalogProbe.HasData() {
 		return s.catalogProbe.Snapshot()
 	}
-	if s.paths != nil {
-		if data, err := os.ReadFile(s.paths.OfficialCatalogCacheFile()); err == nil && len(data) > 0 {
-			if snap, parseErr := catalog.ParseCatalogSnapshot(string(data)); parseErr == nil {
-				return snap
-			}
+	if cached, ok := s.readOfficialCatalogCache(); ok {
+		if snap, err := catalog.ParseCatalogSnapshot(cached.Body); err == nil && cached.Source == s.officialCatalogSource() {
+			return snap
 		}
 	}
 	return model.OfficialCatalogSnapshot{}

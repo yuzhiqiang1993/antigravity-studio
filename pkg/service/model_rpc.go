@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -22,9 +21,11 @@ func (s *StudioService) loadOfficialCatalogCache() {
 	if s.paths == nil || s.catalogProbe == nil {
 		return
 	}
-	if data, err := os.ReadFile(s.paths.OfficialCatalogCacheFile()); err == nil && len(data) > 0 {
+	if cached, ok := s.readOfficialCatalogCache(); ok {
 		// 禁用名单不参与目录过滤：接口返回的官方模型（含用户已禁用的）都要保留在目录里。
-		_ = s.catalogProbe.SetRawCatalog(string(data), nil)
+		if _, err := s.catalogProbe.ApplyRawCatalogForSource(cached.Body, nil, cached.Source); err != nil {
+			return
+		}
 		if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
 			reg.LearnFromCatalogModels(s.catalogProbe.IdentityModels())
 		}
@@ -159,7 +160,7 @@ func (s *StudioService) GetModels() ([]model.ModelConfig, error) {
 // 1:1 对齐 Kotlin `ModelViewModel.officialModels` 的数据来源。
 func (s *StudioService) GetOfficialCatalog() model.OfficialCatalogSnapshot {
 	if s.catalogProbe == nil {
-		return model.OfficialCatalogSnapshot{}
+		return model.OfficialCatalogSnapshot{Models: []model.OfficialCatalogModel{}}
 	}
 	return s.catalogProbe.Snapshot()
 }
@@ -193,17 +194,11 @@ func (s *StudioService) GetOfficialCatalogModified() string {
 	if s.catalogProbe == nil {
 		return ""
 	}
-	raw := s.catalogProbe.RawBody()
-	if strings.TrimSpace(raw) == "" {
-		return ""
-	}
-
-	port := s.gatewayPort()
+	source := s.catalogProbe.Source()
 	cfg := s.configStore.Get()
-
-	modified, err := catalog.BuildModifiedCatalog(raw, &cfg, port, s.officialRuntimeModelIDs())
+	modified, err := s.catalogProbe.ModifiedCatalogForSource(source, &cfg, s.gatewayPort())
 	if err != nil {
-		return raw
+		return ""
 	}
 	return modified
 }
@@ -546,10 +541,14 @@ func (s *StudioService) ToggleOfficialModelGroup(modelIDs []string, enable bool)
 // SetOfficialCatalogHost 更新模型配置中使用的官方宿主（auto/app/cli/extension/ide）。
 func (s *StudioService) SetOfficialCatalogHost(host string) error {
 	normalized := model.NormalizeOfficialCatalogHostPreference(host)
-	return s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
+	err := s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
 		cfg.OfficialCatalogHost = normalized
 		return nil
 	})
+	if err == nil {
+		s.officialCatalogGeneration.Add(1)
+	}
+	return err
 }
 
 // ToggleCustomModel 切换单个自定义模型的启用状态
