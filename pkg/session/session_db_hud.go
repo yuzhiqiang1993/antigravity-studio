@@ -59,11 +59,7 @@ var (
 	sessionDBLiveStepCache = make(map[string]sessionDBLiveStepCacheEntry)
 )
 
-const (
-	maxSessionDBHUDCacheSize = 128
-	minSessionDBStreamTPSMs  = 250
-	maxSessionDBPlausibleTPS = 600.0
-)
+const maxSessionDBHUDCacheSize = 128
 
 // ReadSessionDBHUDDetail 在单一只读事务连接内读取会话物理库的生成明细、步数与文件更新时间戳，
 // 结合 .db/.db-wal 签名与 gen_metadata.idx 增量游标缓存实现近 O(1) 读取，
@@ -470,79 +466,6 @@ func storeSessionDBHUDCache(dbFile string, entry sessionDBHUDCacheEntry) {
 		}
 	}
 	sessionDBHUDCache[dbFile] = entry
-}
-
-func extractGenMetadataRowStats(blob []byte) (totalTokens int64, contextTokens int64, modelID string) {
-	row := extractGenMetadataRow(blob)
-	return row.TotalTokens, row.ContextTokens, row.ModelID
-}
-
-func extractGenMetadataRow(blob []byte) SessionDBGenRow {
-	var row SessionDBGenRow
-	topFields := readProtoFields(blob)
-	chatField := findProtoField(topFields, 1, 2)
-	if chatField == nil || len(chatField.bytes) == 0 {
-		return row
-	}
-	chatFields := readProtoFields(chatField.bytes)
-	if rf := findProtoField(chatFields, 19, 2); rf != nil && len(rf.bytes) > 0 {
-		row.ModelID = strings.TrimSpace(string(rf.bytes))
-	} else if df := findProtoField(chatFields, 21, 2); df != nil && len(df.bytes) > 0 {
-		row.ModelID = strings.TrimSpace(string(df.bytes))
-	}
-	if ttftField := findProtoField(chatFields, 11, 2); ttftField != nil && len(ttftField.bytes) > 0 {
-		row.FirstTokenMs = parseProtoDurationMillis(ttftField.bytes)
-	}
-	if streamField := findProtoField(chatFields, 12, 2); streamField != nil && len(streamField.bytes) > 0 {
-		row.StreamingDurationMs = parseProtoDurationMillis(streamField.bytes)
-	}
-	if row.FirstTokenMs > 0 || row.StreamingDurationMs > 0 {
-		row.DurationMs = row.FirstTokenMs + row.StreamingDurationMs
-	}
-	usageField := findProtoField(chatFields, 4, 2)
-	if usageField == nil || len(usageField.bytes) == 0 {
-		return row
-	}
-	uFields := readProtoFields(usageField.bytes)
-	readCount := func(num int) int64 {
-		f := findProtoField(uFields, num, 0)
-		if f == nil || f.varint > math.MaxInt64 {
-			return 0
-		}
-		return int64(f.varint)
-	}
-	row.InputTokens = readCount(2)
-	row.CacheWrite = readCount(4)
-	row.CacheRead = readCount(5)
-	row.Reasoning = readCount(9)
-	if findProtoField(uFields, 10, 0) != nil {
-		row.OutputText = readCount(10)
-		row.OutputTotal = row.OutputText + row.Reasoning
-	} else {
-		row.OutputTotal = readCount(3)
-		if row.OutputTotal >= row.Reasoning {
-			row.OutputText = row.OutputTotal - row.Reasoning
-		} else {
-			row.OutputTotal = row.Reasoning
-		}
-	}
-	for _, v := range []int64{row.InputTokens, row.CacheWrite, row.CacheRead, row.OutputTotal} {
-		if v > 0 && v <= math.MaxInt64-row.TotalTokens {
-			row.TotalTokens += v
-		}
-	}
-	for _, v := range []int64{row.InputTokens, row.CacheWrite, row.CacheRead, row.OutputText} {
-		if v > 0 && v <= math.MaxInt64-row.ContextTokens {
-			row.ContextTokens += v
-		}
-	}
-	if row.StreamingDurationMs >= minSessionDBStreamTPSMs && row.OutputTotal > 0 {
-		tps := float64(row.OutputTotal) / (float64(row.StreamingDurationMs) / 1000.0)
-		if !math.IsNaN(tps) && !math.IsInf(tps, 0) && tps > 0 && tps <= maxSessionDBPlausibleTPS {
-			row.TokensPerSecond = math.Round(tps*10) / 10
-		}
-	}
-	return row
 }
 
 func parseProtoDurationMillis(blob []byte) int64 {

@@ -100,7 +100,8 @@ func TestUsageProtoPresenceAndInvalidCounts(t *testing.T) {
 		{"sum-overflow", usageTestVarint(10, math.MaxInt64), 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fields, err := ReadProtoFields(usageTestJoin(usageTestVarint(2, 10), tc.fields))
+			usage := usageTestJoin(usageTestVarint(2, 10), tc.fields)
+			fields, err := ReadProtoFields(usage)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -110,6 +111,10 @@ func TestUsageProtoPresenceAndInvalidCounts(t *testing.T) {
 			}
 			if entry.TotalTokens < 0 || entry.TotalTokens != entry.Input+entry.Output+entry.CacheRead+entry.CacheWrite+entry.Reasoning {
 				t.Fatalf("invalid total: %+v", entry)
+			}
+			gen := decodeGenMetadataRow(0, usageTestGen(usage, "custom-model", "Custom"))
+			if !gen.valid || gen.baseEntry.Output != entry.Output || gen.baseEntry.TotalTokens != entry.TotalTokens || gen.baseEntry.UsageIncomplete != entry.UsageIncomplete {
+				t.Fatalf("gen_metadata changed usage presence or validity: %+v", gen)
 			}
 		})
 	}
@@ -313,6 +318,27 @@ func TestUsageReaderRawIdentityAndTime(t *testing.T) {
 	if !entries[3].UsageIncomplete || entries[3].TotalTokens != 0 {
 		t.Fatalf("missing usage silently dropped: %+v", entries[3])
 	}
+
+	t.Run("gen metadata timing and runtime identity", func(t *testing.T) {
+		createdAt := usageTestJoin(usageTestVarint(1, 1700000000), usageTestVarint(2, 250000000))
+		chat := usageTestJoin(
+			usageTestBytes(4, usage),
+			usageTestBytes(9, usageTestBytes(4, createdAt)),
+			usageTestBytes(11, usageTestVarint(2, 400000000)),
+			usageTestBytes(12, usageTestVarint(1, 2)),
+			usageTestBytes(20, usageTestJoin(
+				usageTestBytes(1, []byte("model_enum")),
+				usageTestBytes(2, []byte(" MODEL_PLACEHOLDER_M417 ")),
+			)),
+		)
+		row := decodeGenMetadataRow(7, usageTestJoin(usageTestBytes(4, []byte(" step-id ")), usageTestBytes(1, chat)))
+		if !row.valid || row.topStepID != "step-id" || row.createdEpoch != 1700000000250 ||
+			row.createdISO != time.Unix(1700000000, 250000000).UTC().Format(time.RFC3339Nano) ||
+			row.baseEntry.RawModelID != "MODEL_PLACEHOLDER_M417" || row.baseEntry.ModelID != "gemini-4-argon" ||
+			row.baseEntry.FirstTokenMs != 400 || row.baseEntry.StreamDurationMs != 2000 {
+			t.Fatalf("gen_metadata timing or raw identity lost: %+v, %+v", row, row.baseEntry)
+		}
+	})
 
 	stepUsage := usageTestJoin(usage, usageTestVarint(1, 1418), usageTestBytes(11, []byte("step-response")))
 	step := usageTestJoin(usageTestBytes(9, stepUsage), usageTestBytes(1, usageTestVarint(1, 1700000000)))
