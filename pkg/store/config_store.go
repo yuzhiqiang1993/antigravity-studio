@@ -195,6 +195,16 @@ func (s *ConfigStore) GetRelayConfig() model.AccountPoolRelayConfig {
 	return cloneAccountPoolRelayConfig(*relay)
 }
 
+// GetComposerConfig 读取已提交的 HUD 值配置，不克隆无关的模型和路由配置。
+func (s *ConfigStore) GetComposerConfig() model.ComposerHUDConfig {
+	if snap := s.snapshot.Load(); snap != nil {
+		return snap.ComposerHUD
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.config.ComposerHUD
+}
+
 func cloneAccountPoolRelayConfig(src model.AccountPoolRelayConfig) model.AccountPoolRelayConfig {
 	dst := src
 	dst.ExcludedAccountIDs = slices.Clone(src.ExcludedAccountIDs)
