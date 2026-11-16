@@ -8,12 +8,60 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
+
+func TestProbeRejectsOldAccountRequestAfterSwitch(t *testing.T) {
+	var current atomic.Value
+	a := Source{Host: "app", AccountID: "a"}
+	b := Source{Host: "app", AccountID: "b", Generation: 1}
+	current.Store(a)
+	probe := NewProbe()
+	probe.SetSourceProvider(func() Source { return current.Load().(Source) })
+	started, release := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		_, err := probe.Fetch(context.Background(), FetchOptions{AccessToken: "a-token", Source: a, HTTPClient: httpDoerFunc(func(r *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(r.URL.Path, "loadCodeAssist") {
+				return probeResponse(200, `{}`), nil
+			}
+			close(started)
+			<-release
+			return probeResponse(200, `{"models":{"a-model":{"displayName":"A"}}}`), nil
+		})})
+		done <- err
+	}()
+	<-started
+	current.Store(b)
+	const rawB = `{"models":{"b-model":{"displayName":"B"}}}`
+	if _, err := probe.ApplyRawCatalogForSource(rawB, nil, b); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if err := <-done; err == nil {
+		t.Fatal("old request committed after account switch")
+	}
+	if probe.RawBody() != rawB || probe.RawBodyForSource(a) != "" {
+		t.Fatal("account caches mixed")
+	}
+	current.Store(Source{Host: "app", AccountID: "a", Generation: 2})
+	if probe.HasData() || len(probe.Models()) != 0 || probe.RawBody() != "" {
+		t.Fatal("stale cache remained visible")
+	}
+	if snap := probe.Snapshot(); snap.Models == nil || len(snap.Models) != 0 {
+		t.Fatalf("invalidated snapshot must carry non-nil empty models slice, got %#v", snap.Models)
+	} else if encoded, err := json.Marshal(snap); err != nil || !strings.Contains(string(encoded), `"models":[]`) {
+		t.Fatalf("invalidated snapshot json=%s err=%v", encoded, err)
+	}
+	if _, err := probe.ApplyRawCatalogForSource(rawB, nil, a); err == nil {
+		t.Fatal("ABA selection accepted old generation")
+	}
+}
 
 type httpDoerFunc func(*http.Request) (*http.Response, error)
 

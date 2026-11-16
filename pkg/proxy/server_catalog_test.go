@@ -1,10 +1,14 @@
 package proxy
 
 import (
+	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
@@ -12,6 +16,91 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
+
+func TestOfficialCatalogSelectedSourceColdStartAndPassthrough(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
+	probe := catalog.NewProbe()
+	s.SetCatalogProbe(probe)
+	source := catalog.Source{Host: "app", AccountID: "other"}
+	provider := func() catalog.Source { return source }
+	probe.SetSourceProvider(provider)
+	s.SetOfficialCatalogSourceProvider(provider)
+	status := http.StatusOK
+	const upstream = `{"models":{"primary-model":{"displayName":"Primary"}}}`
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		if r.Header.Get("Authorization") != "Bearer primary-token" {
+			t.Error("UI selection changed upstream identity")
+		}
+		return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(upstream))}, nil
+	})}
+	request := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1internal:fetchAvailableModels", strings.NewReader(`{}`))
+		req.Header.Set("Authorization", "Bearer primary-token")
+		req.Header.Set("User-Agent", "antigravity/hub/2.32.1 (aidev_client)")
+		rec := httptest.NewRecorder()
+		s.handleOfficialCatalogRequest(rec, req, req.URL.Path)
+		return rec
+	}
+	if rec := request(); rec.Code != http.StatusBadGateway {
+		t.Fatal("missing synchronizer must fail explicitly")
+	}
+	const selected = `{"models":{"other-model":{"displayName":"Other"}}}`
+	var syncCalls atomic.Int32
+	s.SetOfficialCatalogSync(func(ctx context.Context) error {
+		syncCalls.Add(1)
+		_, err := probe.ApplyRawCatalogForSource(selected, nil, source)
+		return err
+	})
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rec := request()
+			if rec.Code != 200 || !strings.Contains(rec.Body.String(), "other-model") || strings.Contains(rec.Body.String(), "primary-model") {
+				t.Errorf("selected catalog: %d %s", rec.Code, rec.Body.String())
+			}
+		}()
+	}
+	wg.Wait()
+	if syncCalls.Load() != 1 {
+		t.Fatalf("cold starts=%d, want 1", syncCalls.Load())
+	}
+	request()
+	if syncCalls.Load() != 1 {
+		t.Fatal("warm cache fetched upstream")
+	}
+	probe.Clear()
+	s.SetOfficialCatalogSync(func(context.Context) error { return errors.New("isolated sync failure") })
+	if rec := request(); rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "isolated sync failure") {
+		t.Fatalf("failure was hidden: %d %s", rec.Code, rec.Body.String())
+	}
+	s.SetOfficialCatalogSync(func(context.Context) error {
+		if _, err := probe.ApplyRawCatalogForSource(selected, nil, source); err != nil {
+			return err
+		}
+		source = catalog.Source{Host: "cli", AccountID: "new", Generation: 1}
+		return nil
+	})
+	if rec := request(); rec.Code == 200 || strings.Contains(rec.Body.String(), "other-model") {
+		t.Fatal("source switch served old catalog")
+	}
+	// 调度关闭：不调用 Studio 同步，仍以宿主 token 直通；失败不借用选定目录。
+	if _, err := probe.ApplyRawCatalogForSource(selected, nil, source); err != nil {
+		t.Fatal(err)
+	}
+	s.SetOfficialCatalogSync(func(context.Context) error { t.Error("disabled relay called selected sync"); return nil })
+	if err := s.configStore.Update(func(c *model.AppConfig) error { c.AccountPoolRelayConfig.Enabled = false; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if rec := request(); rec.Code != 200 || !strings.Contains(rec.Body.String(), "primary-model") {
+		t.Fatalf("passthrough: %d %s", rec.Code, rec.Body.String())
+	}
+	status = http.StatusForbidden
+	if rec := request(); rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), "other-model") {
+		t.Fatal("disabled relay borrowed selected catalog")
+	}
+}
 
 func TestOfficialCatalogLearningPreservesProbeAndResolvesEmptyModels(t *testing.T) {
 	reg := store.NewOfficialIdentityRegistry("")

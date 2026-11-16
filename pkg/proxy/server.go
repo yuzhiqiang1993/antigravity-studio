@@ -25,35 +25,39 @@ import (
 var reqCounter atomic.Int64
 
 type Server struct {
-	mu                       sync.RWMutex
-	configStore              *store.ConfigStore
-	accountStore             *store.AccountStore
-	activityStore            *store.ActivityStore
-	accountPool              *pool.AccountPool
-	inFlightRegistry         *InFlightRegistry
-	pricingCatalog           *store.PricingCatalog
-	catalogProbe             *catalog.Probe
-	clientRegistry           *network.Registry
-	hostActiveEmailProvider  func(clientSource string) string
-	activeHostEmailsProvider func() []string
-	parentSessionResolver    func(sessionID string) string
-	quotaRefreshTrigger        func(accountID string, since time.Time)
-	onOfficialCatalogUpdated   func(rawBody string, accountID string)
-	onOfficialHostBuildUpdated func(version string, buildCL string)
-	officialCatalogHostProvider func() model.HostType
-	listener                   net.Listener
-	httpServer               *http.Server
-	httpClient               *http.Client
-	refreshAccessToken       func(context.Context, string, *model.AccountInfo, *network.Registry) (string, int64, error)
-	actualPort               int
-	isRunning                atomic.Bool
-	onEvent                  func(event model.TopologyEvent) // 拓扑图事件回调
-	activeReqs               atomic.Int64
-	historyReplay            historyReplayCache
-	mainSessionModels        mainSessionModelTracker
-	thoughtSignatures        geminiThoughtSignatureCache
-	sessionCompressions      sessionCompressionTracker
-	unsupportedBYOKParams    sync.Map
+	catalogSyncMu       sync.Mutex
+	syncOfficialCatalog func(context.Context) error
+
+	mu                            sync.RWMutex
+	configStore                   *store.ConfigStore
+	accountStore                  *store.AccountStore
+	activityStore                 *store.ActivityStore
+	accountPool                   *pool.AccountPool
+	inFlightRegistry              *InFlightRegistry
+	pricingCatalog                *store.PricingCatalog
+	catalogProbe                  *catalog.Probe
+	clientRegistry                *network.Registry
+	hostActiveEmailProvider       func(clientSource string) string
+	activeHostEmailsProvider      func() []string
+	parentSessionResolver         func(sessionID string) string
+	quotaRefreshTrigger           func(accountID string, since time.Time)
+	onOfficialCatalogUpdated      func(rawBody string, accountID string)
+	onOfficialHostBuildUpdated    func(version string, buildCL string)
+	officialCatalogHostProvider   func() model.HostType
+	officialCatalogSourceProvider func() catalog.Source
+	listener                      net.Listener
+	httpServer                    *http.Server
+	httpClient                    *http.Client
+	refreshAccessToken            func(context.Context, string, *model.AccountInfo, *network.Registry) (string, int64, error)
+	actualPort                    int
+	isRunning                     atomic.Bool
+	onEvent                       func(event model.TopologyEvent) // 拓扑图事件回调
+	activeReqs                    atomic.Int64
+	historyReplay                 historyReplayCache
+	mainSessionModels             mainSessionModelTracker
+	thoughtSignatures             geminiThoughtSignatureCache
+	sessionCompressions           sessionCompressionTracker
+	unsupportedBYOKParams         sync.Map
 }
 
 func NewServer(
@@ -222,6 +226,30 @@ func (s *Server) SetOfficialCatalogHostProvider(provider func() model.HostType) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.officialCatalogHostProvider = provider
+}
+
+// SetOfficialCatalogSync 注入所选账号目录的冷启动同步；宿主请求不得自行另取其他账号目录。
+func (s *Server) SetOfficialCatalogSync(syncCatalog func(context.Context) error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.syncOfficialCatalog = syncCatalog
+}
+
+// SetOfficialCatalogSourceProvider enables the Studio-owned catalog for relayed host requests.
+func (s *Server) SetOfficialCatalogSourceProvider(provider func() catalog.Source) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.officialCatalogSourceProvider = provider
+}
+
+func (s *Server) officialCatalogSource() (catalog.Source, bool) {
+	s.mu.RLock()
+	provider := s.officialCatalogSourceProvider
+	s.mu.RUnlock()
+	if provider == nil {
+		return catalog.Source{}, false
+	}
+	return provider(), true
 }
 
 func (s *Server) effectiveOfficialCatalogHost() model.HostType {

@@ -1,6 +1,8 @@
 package proxy
 
 import (
+	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"regexp"
@@ -24,13 +26,11 @@ func IsOfficialCatalogPath(path string) bool {
 		strings.Contains(lower, "listavailablemodels")
 }
 
-// handleOfficialCatalog 转发宿主目录请求并注入本地自定义模型与压缩策略。
-//
-// 对齐 CMP `OfficialPassthroughCatalogHandler`：
-//   - 上游 2xx：剔除禁用模型 → 应用压缩策略 → 注入 BYOK 变体 → 重写官方地址为本地代理；
-//   - 上游异常：若存在缓存官方目录或自定义模型则返回可用目录（200），否则透传上游错误。
+// handleOfficialCatalog 在调度开启时下发 Studio 选定来源的目录，并应用 BYOK、禁用与压缩配置。
+// 关闭调度时保留宿主身份直通；未装配目录来源的独立代理沿用原转发与缓存兜底。
 func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, bodyBytes []byte, cleanPath string) {
 	s.observeIncomingCloudCodeUserAgent(r)
+	catalogSource, scopedCatalog := s.officialCatalogSource()
 	var cfg model.AppConfig
 	if s.configStore != nil {
 		cfg = s.configStore.Get()
@@ -40,6 +40,10 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 
 	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
 	relayDisabled := s.configStore != nil && !cfg.AccountPoolRelayConfig.Enabled
+	if scopedCatalog && !relayDisabled {
+		s.handleSelectedOfficialCatalog(w, r)
+		return
+	}
 	var hostAccount *model.AccountInfo
 	if relayDisabled {
 		hostAccount = s.findHostAccount(incomingToken, DetectClientSource(r))
@@ -48,9 +52,7 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 	}
 	tokenRefreshed := false
 
-	// 目录拉取以 App 活跃账号为准：IDE 与 App 同时登录时，双方账号权限视角可能不同
-	// （如 Argon 仅部分账号可见），目录内容必须与 App「模型管理」页的 syncOfficialModels 口径一致。
-	// 找不到 App 活跃账号时才回落宿主匹配账号。
+	// 仅独立无来源代理保留旧主号规则；生产关闭调度时使用宿主身份。
 	catalogAccount := hostAccount
 	catalogIncomingToken := incomingToken
 	var activeAppAccount *model.AccountInfo
@@ -139,10 +141,18 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		if catalogAccount != nil {
 			catalogAccountID = catalogAccount.ID
 		}
+		if scopedCatalog {
+			canRefreshAuthoritative = !relayDisabled && allowAuthoritativeClient &&
+				catalogSource.AccountID != "" && catalogAccountID == catalogSource.AccountID && incomingHost == catalogSource.Host
+		}
 		log.Printf("[ProxyCatalog] path=%s client=%q allowOverwrite=%t ua=%q respModels=%d account=%s",
 			cleanPath, clientSource, canRefreshAuthoritative, r.UserAgent(),
 			len(catalog.ParseCatalogIdentityModels(rawStr)), catalogAccountID)
-		s.learnAndSeedOfficialCatalog(rawStr, catalog.ExcludedCustomModelIDs(&cfg), canRefreshAuthoritative, catalogAccountID)
+		if scopedCatalog {
+			s.learnAndSeedOfficialCatalog(rawStr, catalog.ExcludedCustomModelIDs(&cfg), canRefreshAuthoritative, catalogAccountID, catalogSource)
+		} else {
+			s.learnAndSeedOfficialCatalog(rawStr, catalog.ExcludedCustomModelIDs(&cfg), canRefreshAuthoritative, catalogAccountID)
+		}
 		officialIDs := s.recordOfficialRuntimeModelIDs(rawStr, &cfg)
 		if modified, modErr := catalog.BuildModifiedCatalog(rawStr, &cfg, proxyPort, officialIDs); modErr == nil && modified != "" {
 			w.WriteHeader(http.StatusOK)
@@ -165,8 +175,12 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 	probe := s.catalogProbe
 	s.mu.RUnlock()
 	cachedRaw := ""
-	if probe != nil {
-		cachedRaw = strings.TrimSpace(probe.RawBody())
+	if probe != nil && (!scopedCatalog || (catalogAccount != nil && catalogSource.AccountID != "" && catalogAccount.ID == catalogSource.AccountID && model.NormalizeOfficialCatalogHostType(DetectClientSource(r)) == catalogSource.Host)) {
+		if scopedCatalog {
+			cachedRaw = strings.TrimSpace(probe.RawBodyForSource(catalogSource))
+		} else {
+			cachedRaw = strings.TrimSpace(probe.RawBody())
+		}
 	}
 	if cachedRaw != "" {
 		if modified, modErr := catalog.BuildModifiedCatalog(cachedRaw, &cfg, proxyPort, s.officialRuntimeModelIDs()); modErr == nil && modified != "" {
@@ -188,6 +202,68 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		return
 	}
 	http.Error(w, "官方模型目录不可达", http.StatusBadGateway)
+}
+
+// ensureSelectedOfficialCatalog 只串行冷启动；已有同源缓存的请求不获取锁、不访问上游。
+func (s *Server) ensureSelectedOfficialCatalog(ctx context.Context, probe *catalog.Probe) error {
+	source, _ := s.officialCatalogSource()
+	if probe.RawBodyForSource(source) != "" {
+		return nil
+	}
+	s.catalogSyncMu.Lock()
+	defer s.catalogSyncMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	source, _ = s.officialCatalogSource()
+	if probe.RawBodyForSource(source) != "" {
+		return nil
+	}
+	s.mu.RLock()
+	syncCatalog := s.syncOfficialCatalog
+	s.mu.RUnlock()
+	if syncCatalog == nil {
+		return fmt.Errorf("官方目录同步未初始化")
+	}
+	if s.configStore != nil && !s.configStore.Get().AccountPoolRelayConfig.Enabled {
+		return fmt.Errorf("账号调度已关闭，请重试")
+	}
+	return syncCatalog(ctx)
+}
+
+func (s *Server) handleSelectedOfficialCatalog(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	probe := s.catalogProbe
+	s.mu.RUnlock()
+	if probe == nil {
+		http.Error(w, "官方目录探针未初始化", http.StatusServiceUnavailable)
+		return
+	}
+	if err := s.ensureSelectedOfficialCatalog(r.Context(), probe); err != nil {
+		http.Error(w, "同步所选官方目录失败: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	// 同步期间选择可能改变，只读取同步完成后的当前来源；绝不回退宿主或内部主号。
+	source, _ := s.officialCatalogSource()
+	var cfg model.AppConfig
+	if s.configStore != nil {
+		cfg = s.configStore.Get()
+	}
+	body, err := probe.ModifiedCatalogForSource(source, &cfg, s.GetActualPort())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	if current, _ := s.officialCatalogSource(); current != source || (s.configStore != nil && !s.configStore.Get().AccountPoolRelayConfig.Enabled) {
+		http.Error(w, "官方目录来源或调度状态已变更，请重试", http.StatusConflict)
+		return
+	}
+	if r.Context().Err() != nil {
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(body))
 }
 
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
@@ -214,9 +290,8 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 
 // findActiveAppAccount 返回 App 侧真实活跃账号（忽略宿主登录态）。
 //
-// 用于官方目录拉取等「以 App 账号数据为准」的控制面请求：
-// IDE 与 App 同时登录时双方账号权限视角可能不同，目录内容须与 App 的
-// syncOfficialModels 口径一致。找不到时返回 nil，由调用方自行回落。
+// 用于宿主目录控制面的既有转发规则，不用于模型页账号选择。
+// 找不到时返回 nil，由调用方自行回落。
 func (s *Server) findActiveAppAccount() *model.AccountInfo {
 	if s.accountStore == nil {
 		return nil
@@ -254,8 +329,8 @@ var (
 )
 
 // learnAndSeedOfficialCatalog 从上游 2xx 官方目录响应学习完整身份映射（含内部占位符）；
-// 当 probe 未初始化时播种，当 allowOverwrite=true（池开启且活跃 App 主号响应）且目录内容发生变化时权威刷新并触发回调。
-func (s *Server) learnAndSeedOfficialCatalog(rawBody string, excludedModelIDs []string, allowOverwrite bool, accountID string) {
+// 注入来源时仅允许匹配当前选择的响应刷新；未配置来源的独立代理保留旧播种行为。
+func (s *Server) learnAndSeedOfficialCatalog(rawBody string, excludedModelIDs []string, allowOverwrite bool, accountID string, sources ...catalog.Source) {
 	if strings.TrimSpace(rawBody) == "" {
 		return
 	}
@@ -272,7 +347,14 @@ func (s *Server) learnAndSeedOfficialCatalog(rawBody string, excludedModelIDs []
 		return
 	}
 	updated := false
-	if allowOverwrite {
+	if len(sources) > 0 {
+		if !allowOverwrite {
+			return
+		}
+		if changed, err := probe.ApplyRawCatalogForSource(rawBody, excludedModelIDs, sources[0]); err == nil {
+			updated = changed
+		}
+	} else if allowOverwrite {
 		if changed, err := probe.ApplyRawCatalogIfChanged(rawBody, excludedModelIDs); err == nil {
 			updated = changed
 		}
