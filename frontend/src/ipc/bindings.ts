@@ -986,6 +986,10 @@ export const StudioApi = {
     await StudioService.syncOfficialModels();
   },
 
+  ensureOfficialCatalog: async (): Promise<void> => {
+    await StudioService.ensureOfficialCatalog();
+  },
+
   getOfficialCatalog: async () => {
     try {
       return (await StudioService.getOfficialCatalog()) || null;
@@ -1019,6 +1023,10 @@ export const StudioApi = {
       console.error('[IPC] toggleOfficialModelGroup failed:', err);
       throw err;
     }
+  },
+
+  setOfficialCatalogAccount: async (accountID: string): Promise<void> => {
+    await StudioService.setOfficialCatalogAccount(accountID);
   },
 
   setOfficialCatalogHost: async (host: string): Promise<void> => {

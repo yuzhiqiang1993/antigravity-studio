@@ -743,6 +743,7 @@ function dialogHarness() {
     ...base, ...leaves, React: mockReact, useState, useRef: (value) => useState(() => ({ current: value }))[0], useMemo: (fn) => fn(), useEffect: () => {},
     StudioApi: { getOfficialCatalog: async () => ({ models: [] }), getAccountPoolCooldownScopes: async () => ({}) },
     StudioEvents: { onAccountPoolServingChanged: () => () => {}, onActivityLogAppended: () => () => {} },
+    useModelStore: Object.assign((selector) => selector({ officialCatalog: { models: [] } }), { getState: () => ({ ensureAvailableOfficialCatalog: async () => {} }) }),
     ModelDispatchConfigSection: () => null,
   });
   const account = (id, extra = {}) => ({ id, profile: { email: `${id}@example.test` }, has_usable_credential: true, ...extra });

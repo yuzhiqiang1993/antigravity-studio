@@ -4,6 +4,8 @@ import { StudioApi } from '../../ipc/bindings';
 import type { ModelTestResult } from '../../mygo';
 import { useModelStore } from '../../stores/useModelStore';
 import { notify } from '../../stores/useNotificationStore';
+import { usePrivacyStore } from '../../stores/usePrivacyStore';
+import { maskTextEmails } from '../../utils/privacy';
 import { fillTemplate } from './providerUtils';
 import type { ModelTestStatus, ProviderModelBinding } from './types';
 
@@ -48,11 +50,12 @@ export function useModelConnectionTests(
     setIsTestingOfficial(true);
     setOfficialTestSummaryText(null);
     const startTime = performance.now();
+    const source = useModelStore.getState().catalogSource;
     try {
       setIsOfficialTestSuccess(false);
       // 1:1 对齐 CMP：拉取上游官方目录并测试网络往返延迟
-      await StudioApi.syncOfficialModels();
-      await useModelStore.getState().fetchOfficialCatalog();
+      await useModelStore.getState().refreshOfficialCatalog();
+      if (source !== useModelStore.getState().catalogSource) return;
       const elapsed = Math.round(performance.now() - startTime);
       const duration = `${elapsed}ms`;
       const summary = fillTemplate(s.modelsTestSuccess, { latency: duration }) || `测试成功 (${duration})`;
@@ -60,10 +63,11 @@ export function useModelConnectionTests(
       setIsOfficialTestSuccess(true);
       notify.success(summary);
     } catch (err: any) {
+      if (source !== useModelStore.getState().catalogSource) return;
       const failedText = s.modelsTestFailed || '测试失败';
       setOfficialTestSummaryText(failedText);
       setIsOfficialTestSuccess(false);
-      notify.error(`${failedText}: ${err?.message || '未知异常'}`);
+      notify.error(maskTextEmails(`${failedText}: ${err?.message || '未知异常'}`, usePrivacyStore.getState().isPrivacyMode));
     } finally {
       setIsTestingOfficial(false);
     }

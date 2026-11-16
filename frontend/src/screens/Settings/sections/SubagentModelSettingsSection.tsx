@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Bot, ChevronDown, Info, RefreshCw, SlidersHorizontal, TriangleAlert } from 'lucide-react';
 import type { AppConfig } from '../../../mygo';
-import { StudioApi } from '../../../ipc/bindings';
+import { useModelStore } from '../../../stores/useModelStore';
 import { useTranslation } from '../../../i18n';
 import { SettingsCard, SettingsDivider, SettingRow } from '../components/SettingRow';
 import { StudioPillGroup } from '../components/StudioPillGroup';
@@ -30,16 +30,21 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
 }) => {
   const { s } = useTranslation();
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
-  const [officialModels, setOfficialModels] = useState<OfficialCatalogModel[]>([]);
+  const rawOfficialModels = useModelStore((state) => state.officialCatalog?.models);
+  const catalogRefreshing = useModelStore((state) => state.catalogRefreshing);
+  const [isEnsuringCatalog, setIsEnsuringCatalog] = useState(false);
+  const officialModels = useMemo<OfficialCatalogModel[]>(
+    () => (rawOfficialModels ? (rawOfficialModels as any[]).map(toFrontendOfficialModel) : []),
+    [rawOfficialModels],
+  );
 
   useEffect(() => {
+    if (rawOfficialModels && rawOfficialModels.length > 0) return;
     let cancelled = false;
-    StudioApi.getOfficialCatalog()
-      .then((snapshot) => {
-        if (cancelled) return;
-        setOfficialModels(((snapshot?.models ?? []) as any[]).map(toFrontendOfficialModel));
-      })
-      .catch(() => {});
+    setIsEnsuringCatalog(true);
+    void useModelStore.getState().ensureAvailableOfficialCatalog().finally(() => {
+      if (!cancelled) setIsEnsuringCatalog(false);
+    });
     return () => {
       cancelled = true;
     };
@@ -95,7 +100,10 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
         </SettingRow>
       </div>
 
-      <PolicyModeBanner mode={selectedMode} isModelAvailable={isCurrentModelAvailable} />
+      <PolicyModeBanner
+        mode={selectedMode}
+        isModelAvailable={isCurrentModelAvailable || ((isEnsuringCatalog || catalogRefreshing) && officialModels.length === 0)}
+      />
 
       {selectedMode === 'custom' && (
         <>

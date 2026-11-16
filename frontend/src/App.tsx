@@ -65,7 +65,7 @@ export default function App() {
     useAccountStore.getState().fetchQuotas();
     useOverviewStore.getState().fetchRecentLogs();
     useModelStore.getState().fetchConfig();
-    useModelStore.getState().fetchOfficialCatalog();
+    void useModelStore.getState().fetchOfficialCatalog().catch(console.error);
   }, []);
 
   // 全局快捷键：Cmd/Ctrl + 1..7 切页、+B 折叠侧栏、+R 刷新（1:1 对齐 CMP AppKeyboardShortcuts）
@@ -105,7 +105,7 @@ export default function App() {
       }
     });
     const cancelModelCatalog = StudioEvents.onModelCatalogUpdated(() => {
-      void useModelStore.getState().fetchOfficialCatalog();
+      void useModelStore.getState().fetchOfficialCatalog().catch(console.error);
     });
 
     // 账号列表变更（OAuth 入库 / 切号 / 清理失效 / 标签修改）
