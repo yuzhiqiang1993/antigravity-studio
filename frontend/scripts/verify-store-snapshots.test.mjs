@@ -35,6 +35,165 @@ const config = (config_revision, excluded_account_ids = []) => ({
   },
 });
 
+const catalog = (id) => ({ models: [{ catalog_model_id: id }] });
+
+test('catalog source selection clears snapshots and isolates pending reads through suspend/resume', async () => {
+  const store = useModelStore.getState;
+  store().setCatalogSource('account-a');
+  StudioApi.getOfficialCatalog = async () => catalog('a');
+  await store().fetchOfficialCatalog();
+  const old = deferred();
+  StudioApi.getOfficialCatalog = () => old.promise;
+  const read = store().fetchOfficialCatalog();
+  const version = store().catalogVersion;
+  store().suspendCatalog(true);
+  assert.equal(store().officialCatalog, null);
+  assert.ok(store().catalogVersion > version);
+  store().setCatalogSource('account-b');
+  await store().fetchOfficialCatalog(); // Suspended background events cannot restore data.
+  await assert.rejects(store().refreshOfficialCatalog(), /not confirmed/);
+  store().suspendCatalog(false);
+  old.resolve(catalog('a'));
+  await assert.rejects(read, /source changed/);
+  assert.equal(store().officialCatalog, null);
+  StudioApi.syncOfficialModels = async () => {};
+  StudioApi.getOfficialCatalog = async () => catalog('b');
+  await store().ensureOfficialCatalog('account-b', null);
+  assert.deepEqual(store().officialCatalog, catalog('b'));
+});
+
+test('same-source catalog reads are latest-request-wins in either completion order', async () => {
+  for (const oldestFirst of [true, false]) {
+    const store = useModelStore.getState;
+    store().setCatalogSource(String(oldestFirst));
+    const old = deferred(), latest = deferred();
+    StudioApi.getOfficialCatalog = () => old.promise;
+    const oldRead = store().fetchOfficialCatalog();
+    const rejected = assert.rejects(oldRead, /superseded/);
+    StudioApi.getOfficialCatalog = () => latest.promise;
+    const latestRead = store().fetchOfficialCatalog();
+    if (oldestFirst) {
+      old.resolve(catalog('old'));
+      await rejected;
+      assert.equal(store().officialCatalog, null);
+    }
+    latest.resolve(catalog('latest'));
+    await latestRead;
+    old.resolve(catalog('old'));
+    await rejected;
+    assert.deepEqual(store().officialCatalog, catalog('latest'));
+  }
+});
+
+test('automatic catalog entry reuses matching snapshots and attempts a missing source only once per version', async () => {
+  const store = useModelStore.getState;
+  let syncs = 0;
+  StudioApi.syncOfficialModels = async () => { ++syncs; };
+  StudioApi.getOfficialCatalog = async () => catalog('a');
+  store().setCatalogSource('a');
+  await store().fetchOfficialCatalog();
+  for (let entry = 0; entry < 3; entry++) await store().ensureOfficialCatalog('a', null);
+  assert.equal(syncs, 0); // Re-entry and ready false/true do not invalidate the source.
+  await store().ensureOfficialCatalog('b', null);
+  assert.equal(syncs, 1);
+  await store().ensureOfficialCatalog('b', null);
+  assert.equal(syncs, 1);
+  store().suspendCatalog(true);
+  store().suspendCatalog(false); // Explicit selection must refresh even for the same source key.
+  await store().ensureOfficialCatalog('b', null);
+  assert.equal(syncs, 2);
+  StudioApi.getOfficialCatalog = async () => ({ models: [] });
+  await store().ensureOfficialCatalog('empty', null);
+  await store().ensureOfficialCatalog('empty', null);
+  assert.equal(syncs, 3); // A valid empty catalog must not create a sync loop.
+  await store().ensureOfficialCatalog('logged-out', 'Not signed in');
+  assert.equal(store().catalogError, 'Not signed in');
+  assert.equal(store().officialCatalog, null);
+  await store().ensureOfficialCatalog('not-imported', 'Not imported');
+  assert.equal(store().catalogError, 'Not imported');
+  assert.equal(syncs, 3);
+});
+
+test('catalog sync and read failures reject without success, retain errors, and require explicit retry', async () => {
+  const store = useModelStore.getState;
+  let syncs = 0;
+  StudioApi.syncOfficialModels = async () => { ++syncs; throw new Error('sync failed'); };
+  await assert.rejects(store().ensureOfficialCatalog('a', null), /sync failed/);
+  assert.equal(store().catalogRefreshing, false);
+  assert.match(store().catalogError, /sync failed/);
+  await store().ensureOfficialCatalog('a', null);
+  assert.equal(syncs, 1);
+  StudioApi.syncOfficialModels = async () => { ++syncs; };
+  StudioApi.getOfficialCatalog = async () => { throw new Error('read failed'); };
+  await assert.rejects(store().refreshOfficialCatalog(), /read failed/);
+  assert.equal(store().officialCatalog, null);
+  assert.match(store().catalogError, /read failed/);
+  assert.equal(store().catalogRefreshing, false);
+  StudioApi.getOfficialCatalog = async () => catalog('recovered');
+  await store().refreshOfficialCatalog();
+  assert.equal(store().catalogError, null);
+  assert.deepEqual(store().officialCatalog, catalog('recovered'));
+});
+
+test('source changes isolate old sync completion and duplicate entries share the active attempt', async () => {
+  const store = useModelStore.getState;
+  const pending = deferred();
+  let syncs = 0;
+  StudioApi.syncOfficialModels = () => { ++syncs; return pending.promise; };
+  const old = store().ensureOfficialCatalog('a', null);
+  const rejected = assert.rejects(old, /source changed/);
+  await store().ensureOfficialCatalog('a', null);
+  assert.equal(syncs, 1);
+  assert.equal(store().catalogRefreshing, true);
+  await store().ensureOfficialCatalog('unavailable', 'Not imported');
+  pending.resolve();
+  await rejected;
+  assert.equal(store().officialCatalog, null);
+  assert.equal(store().catalogError, 'Not imported');
+  assert.equal(store().catalogRefreshing, false);
+});
+
+test('ensureAvailableOfficialCatalog deduplicates missing reads, skips warm snapshots, and isolates source switches', async () => {
+  const store = useModelStore.getState;
+  let ensures = 0;
+  let reads = 0;
+  const gate = deferred();
+  StudioApi.ensureOfficialCatalog = () => { ++ensures; return gate.promise; };
+  StudioApi.getOfficialCatalog = async () => { ++reads; return catalog('on-demand'); };
+
+  await Promise.all([
+    (() => {
+      const p1 = store().ensureAvailableOfficialCatalog();
+      const p2 = store().ensureAvailableOfficialCatalog();
+      gate.resolve();
+      return Promise.all([p1, p2]);
+    })(),
+  ]);
+  assert.equal(ensures, 1);
+  assert.equal(reads, 1);
+  assert.deepEqual(store().officialCatalog, catalog('on-demand'));
+
+  // 已有数据时不重复发起后台确保调用。
+  await store().ensureAvailableOfficialCatalog();
+  assert.equal(ensures, 1);
+
+  // 确保过程中发生来源切换或挂起时，旧结果不覆盖新状态，且失败保持静默空态。
+  store().setCatalogSource('next');
+  const staleGate = deferred();
+  StudioApi.ensureOfficialCatalog = () => { ++ensures; return staleGate.promise; };
+  StudioApi.getOfficialCatalog = async () => catalog('stale');
+  const pending = store().ensureAvailableOfficialCatalog();
+  store().suspendCatalog(true);
+  staleGate.resolve();
+  await pending;
+  assert.equal(store().officialCatalog, null);
+
+  store().suspendCatalog(false);
+  StudioApi.ensureOfficialCatalog = async () => { throw new Error('not logged in'); };
+  await store().ensureAvailableOfficialCatalog();
+  assert.equal(store().officialCatalog, null);
+});
+
 test('config RPCs and events never roll back a newer revision or its JSON projection', async () => {
   const store = useModelStore.getState();
   const old = deferred();

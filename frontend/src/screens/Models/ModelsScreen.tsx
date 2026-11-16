@@ -8,6 +8,9 @@ import { copyTextToClipboard } from '../../utils/clipboard';
 import { useModelStore } from '../../stores/useModelStore';
 import { useAccountStore } from '../../stores/useAccountStore';
 import { useOverviewStore } from '../../stores/useOverviewStore';
+import { resolveAccountHostEmails } from '../Accounts/accountActivity';
+import { usePrivacyStore } from '../../stores/usePrivacyStore';
+import { displayMaskedEmail, maskTextEmails } from '../../utils/privacy';
 import { useTranslation } from '../../i18n';
 import {
   resolveOfficialCatalogHostState,
@@ -27,7 +30,6 @@ import {
   resolveOfficialContextLimit,
 } from './policyUtils';
 import { resolveProviderBindingsForSave } from './configMapper';
-import { fillTemplate } from './providerUtils';
 import { useModelConnectionTests } from './useModelConnectionTests';
 
 // 弹窗群
@@ -78,6 +80,12 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
   const hosts = useOverviewStore((state) => state.hosts);
   const hostsLoaded = useOverviewStore((state) => state.hostsLoaded);
   const storeCatalog = useModelStore((state) => state.officialCatalog);
+  const catalogSource = useModelStore((state) => state.catalogSource);
+  const catalogSuspended = useModelStore((state) => state.catalogSuspended);
+  const catalogRefreshing = useModelStore((state) => state.catalogRefreshing);
+  const catalogError = useModelStore((state) => state.catalogError);
+  const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
+  const [hostEmails, setHostEmails] = useState<Record<string, string> | null>(null);
   const officialCatalogModels = useMemo<OfficialCatalogModel[]>(() => {
     if (!storeCatalog?.models || storeCatalog.models.length === 0) return [];
     return (storeCatalog.models as any[]).map(toFrontendOfficialModel);
@@ -85,6 +93,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
   const [isFetchingOfficial, setIsFetchingOfficial] = useState(false);
   const [isUpdatingOfficialHost, setIsUpdatingOfficialHost] = useState(false);
   const [officialModelsError, setOfficialModelsError] = useState<string | null>(null);
+  const [officialSourceError, setOfficialSourceError] = useState<string | null>(null);
 
   // 3. Tab 选中状态（'official' 或 provider.id）
   const [selectedTabId, setSelectedTabId] = useState<string>('official');
@@ -153,36 +162,33 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
     if (!storeConfig) {
       void useModelStore.getState().fetchConfig();
     }
-    if (!storeCatalog) {
-      void useModelStore.getState().fetchOfficialCatalog();
-    }
     if (accounts.length === 0) {
       void useAccountStore.getState().fetchAccounts();
     }
     if (!hostsLoaded) {
       void useOverviewStore.getState().fetchHosts();
     }
-  }, [storeConfig, storeCatalog, accounts.length, hostsLoaded]);
+  }, [storeConfig, accounts.length, hostsLoaded]);
 
   useEffect(() => {
-    // 若有已录入账号但官方目录仍为空，触发一次官方模型拉取
-    if (accounts.length > 0 && (!storeCatalog?.models || storeCatalog.models.length === 0)) {
-      setIsFetchingOfficial(true);
-      StudioApi.syncOfficialModels()
-        .then(() => useModelStore.getState().fetchOfficialCatalog())
-        .catch(() => {})
-        .finally(() => setIsFetchingOfficial(false));
-    }
-  }, [accounts.length, storeCatalog]);
-
-  useEffect(() => {
-    // 模型目录更新事件（复用全局 StudioEvents 并支持正常清理）
-    const unbind = StudioEvents.onModelCatalogUpdated(() => {
-      void useModelStore.getState().fetchOfficialCatalog();
-    });
-    return () => {
-      unbind();
+    let version = 0;
+    let disposed = false;
+    const refresh = async () => {
+      const request = ++version;
+      try {
+        const emails = await StudioApi.getHostActiveEmails();
+        if (!disposed && request === version) setHostEmails(emails);
+      } catch (error) {
+        if (!disposed && request === version) setOfficialModelsError(String(error));
+      }
     };
+    const unlistenEmails = StudioEvents.onHostActiveEmailsChanged((emails) => {
+      ++version;
+      setHostEmails(emails);
+    });
+    const unlistenHosts = StudioEvents.onHostStatusChanged(() => { void refresh(); });
+    void refresh();
+    return () => { disposed = true; ++version; unlistenEmails(); unlistenHosts(); };
   }, []);
 
   // ── 模型分组与 Tab 计算 ──
@@ -192,9 +198,37 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
     [activeConfig?.official_catalog_host, hosts]
   );
 
+  const selectedAccountID = activeConfig?.official_catalog_account_id || '';
+  const resolvedEmails = resolveAccountHostEmails(hostEmails || {}, hosts);
+  const hostKey = officialHostResolution.effectiveHost === 'extension' ? 'vscode' : officialHostResolution.effectiveHost;
+  const currentEmail = resolvedEmails[hostKey];
+  const selectedAccount = accounts.find((account) => selectedAccountID
+    ? account.id === selectedAccountID
+    : account.profile.email.trim().toLowerCase() === currentEmail);
+  const sourceKey = JSON.stringify([officialHostResolution.effectiveHost, selectedAccountID,
+    selectedAccountID ? selectedAccount?.profile.email || '' : currentEmail, selectedAccount?.id || '']);
+  const sourceReady = Boolean(activeConfig && hostsLoaded && hostEmails !== null);
+  const unavailableSourceError = !selectedAccount
+    ? selectedAccountID ? s.modelsOfficialAccountMissing
+      : currentEmail ? s.modelsOfficialAccountNotImported : s.modelsOfficialAccountNotLoggedIn
+    : null;
+  const accountOptions = [
+    { value: '', label: `${s.modelsOfficialAccountCurrent} · ${displayMaskedEmail(currentEmail, isPrivacyMode, s.modelsOfficialAccountNotLoggedIn)}${currentEmail && !accounts.some((a) => a.profile.email.trim().toLowerCase() === currentEmail) ? ` · ${s.modelsOfficialAccountNotImported}` : ''}` },
+    ...accounts.map((account) => ({ value: account.id, label: displayMaskedEmail(account.profile.email, isPrivacyMode) })),
+    ...(selectedAccountID && !selectedAccount ? [{ value: selectedAccountID, label: s.modelsOfficialAccountMissing }] : []),
+  ];
+
+  useEffect(() => {
+    if (!sourceReady || catalogSuspended) return;
+    setOfficialModelsError(null);
+    setOfficialTestSummaryText(null);
+    // 同步状态和失败原因保留在 store，卸载/重新进入不丢失，也不重复请求。
+    void useModelStore.getState().ensureOfficialCatalog(sourceKey, unavailableSourceError).catch(() => {});
+  }, [sourceKey, sourceReady, catalogSuspended, unavailableSourceError, setOfficialTestSummaryText]);
+
   const groupedOfficial = useMemo(
-    () => groupOfficialModels(officialCatalogModels),
-    [officialCatalogModels]
+    () => groupOfficialModels(sourceReady && !unavailableSourceError && sourceKey === catalogSource && !catalogSuspended ? officialCatalogModels : []),
+    [officialCatalogModels, sourceReady, unavailableSourceError, sourceKey, catalogSource, catalogSuspended]
   );
 
   const providers = useMemo(() => activeConfig?.providers || [], [activeConfig?.providers]);
@@ -249,68 +283,60 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
   const handleRefreshOfficial = useCallback(async () => {
     setIsFetchingOfficial(true);
     setOfficialModelsError(null);
+    setOfficialSourceError(null);
+    setOfficialTestSummaryText(null);
+    const source = useModelStore.getState().catalogSource;
     try {
-      await StudioApi.syncOfficialModels();
-      await useModelStore.getState().fetchOfficialCatalog();
-      notify.success('官方模型列表已更新');
-    } catch (err: any) {
-      setOfficialModelsError(err?.message || '同步官方模型失败');
-      notify.error(err?.message || '同步官方模型失败');
-    } finally {
-      setIsFetchingOfficial(false);
-    }
-  }, []);
-
-  const handleSelectOfficialHost = useCallback(
-    async (nextHost: OfficialCatalogHostPreference) => {
-      setIsUpdatingOfficialHost(true);
-      patchConfig({ official_catalog_host: nextHost });
-      try {
-        await StudioApi.setOfficialCatalogHost(nextHost);
-        const hostName = (() => {
-          switch (nextHost) {
-            case 'auto':
-              return s.modelsOfficialHostAuto;
-            case 'app':
-              return s.modelsOfficialHostApp;
-            case 'cli':
-              return s.modelsOfficialHostCli;
-            case 'extension':
-              return s.modelsOfficialHostExtension;
-            case 'ide':
-              return s.modelsOfficialHostIde;
-          }
-        })();
-        notify.success(fillTemplate(s.modelsOfficialHostUpdated, { host: hostName }));
-        if (accounts.length > 0) {
-          await handleRefreshOfficial();
-        }
-      } catch (err: any) {
-        try {
-          const cfg = await StudioApi.getConfig();
-          if (cfg) applyConfig(cfg);
-        } catch {
-          // 忽略回滚拉取异常，保留后续 config_updated 事件同步
-        }
-        notify.error(fillTemplate(s.modelsOfficialHostUpdateFailed, { error: err?.message || '未知错误' }));
-      } finally {
-        setIsUpdatingOfficialHost(false);
+      if (useModelStore.getState().catalogSuspended) {
+        applyConfig(await StudioApi.getConfig());
+        useModelStore.getState().suspendCatalog(false);
+        return; // 来源重新确认后，由来源 effect 同步目录。
       }
-    },
-    [
-      accounts.length,
-      applyConfig,
-      handleRefreshOfficial,
-      patchConfig,
-      s.modelsOfficialHostApp,
-      s.modelsOfficialHostAuto,
-      s.modelsOfficialHostCli,
-      s.modelsOfficialHostExtension,
-      s.modelsOfficialHostIde,
-      s.modelsOfficialHostUpdated,
-      s.modelsOfficialHostUpdateFailed,
-    ]
-  );
+      if (!sourceReady || unavailableSourceError) throw new Error(unavailableSourceError || s.modelsOfficialWaitingSync);
+      await useModelStore.getState().refreshOfficialCatalog();
+      if (source === useModelStore.getState().catalogSource) notify.success(s.modelsOfficialSynced);
+    } catch (err: any) {
+      if (source !== useModelStore.getState().catalogSource) return;
+      setOfficialModelsError(String(err));
+      notify.error(maskTextEmails(String(err), isPrivacyMode));
+    } finally {
+      if (source === useModelStore.getState().catalogSource) setIsFetchingOfficial(false);
+    }
+  }, [s.modelsOfficialSynced, s.modelsOfficialWaitingSync, sourceReady, unavailableSourceError, isPrivacyMode, setOfficialTestSummaryText, applyConfig]);
+
+  const changeOfficialSource = useCallback(async (save: () => Promise<void>) => {
+    setIsUpdatingOfficialHost(true);
+    setOfficialSourceError(null);
+    setOfficialModelsError(null);
+    setOfficialTestSummaryText(null);
+    useModelStore.getState().suspendCatalog(true);
+    let failure: unknown;
+    try {
+      await save();
+    } catch (error) {
+      failure = error;
+    }
+    try {
+      // 即使保存请求失败，也需核对实际持久化来源；核对失败时保持目录隔离。
+      const config = await StudioApi.getConfig();
+      applyConfig(config);
+      useModelStore.getState().suspendCatalog(false);
+    } catch (error) {
+      failure = failure || error;
+    } finally {
+      if (failure) {
+        setOfficialSourceError(String(failure));
+        notify.error(maskTextEmails(String(failure), isPrivacyMode));
+      }
+      setIsFetchingOfficial(false);
+      setIsUpdatingOfficialHost(false);
+    }
+  }, [applyConfig, isPrivacyMode, setOfficialTestSummaryText]);
+
+  const handleSelectOfficialHost = (host: OfficialCatalogHostPreference) =>
+    changeOfficialSource(() => StudioApi.setOfficialCatalogHost(host));
+  const handleSelectOfficialAccount = (accountID: string) =>
+    changeOfficialSource(() => StudioApi.setOfficialCatalogAccount(accountID));
 
   const handleViewRawJson = useCallback(async () => {
     try {
@@ -650,12 +676,12 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
         {selectedTabId === 'official' ? (
           <OfficialModelsView
             groupedModels={groupedOfficial}
-            isFetching={isFetchingOfficial}
+            isFetching={isFetchingOfficial || catalogRefreshing}
             disabledCatalogModelIds={disabledCatalogModelIds}
             compressionPolicyAssignments={compressionPolicyAssignments as any}
             testSummary={officialTestSummaryText}
             isTestSuccess={isOfficialTestSuccess}
-            fetchError={officialModelsError}
+            fetchError={maskTextEmails(officialSourceError || officialModelsError || (sourceReady ? unavailableSourceError : null) || catalogError || '', isPrivacyMode) || null}
             isTesting={isTestingOfficial}
             hasAccounts={accounts.length > 0}
             isDebugMode={Boolean(activeConfig?.developer_mode)}
@@ -663,7 +689,16 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
             hostResolution={officialHostResolution}
             isUpdatingHost={isUpdatingOfficialHost}
             onSelectHost={handleSelectOfficialHost}
-            onTestConnection={handleTestOfficialConnection}
+            selectedAccountID={selectedAccountID}
+            accountOptions={accountOptions}
+            onSelectAccount={handleSelectOfficialAccount}
+            onTestConnection={() => {
+              if (!sourceReady || unavailableSourceError) {
+                setOfficialModelsError(unavailableSourceError || s.modelsOfficialWaitingSync);
+                return;
+              }
+              void handleTestOfficialConnection();
+            }}
             onRefresh={handleRefreshOfficial}
             onViewRawJson={handleViewRawJson}
             onViewModifiedJson={handleViewModifiedJson}

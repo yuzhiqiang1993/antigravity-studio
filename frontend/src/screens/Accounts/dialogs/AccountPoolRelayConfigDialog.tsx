@@ -8,8 +8,8 @@ import { StudioSelect } from '../../../components/StudioMenu';
 import { useTranslation } from '../../../i18n';
 import { StudioApi } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
+import { useModelStore } from '../../../stores/useModelStore';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
-import type { OfficialCatalogModel } from '../../../mygo';
 import {
   ALL_RELAY_STRATEGIES,
   DEFAULT_CANDIDATE_MIN_PERCENT,
@@ -145,7 +145,8 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
   const [dispatchTab, setDispatchTab] = useState<'accounts' | 'pool'>(
     initialDispatchTab ?? 'accounts'
   );
-  const [catalogModels, setCatalogModels] = useState<OfficialCatalogModel[]>([]);
+  const rawCatalogModels = useModelStore((state) => state.officialCatalog?.models);
+  const catalogModels = useMemo(() => rawCatalogModels ?? [], [rawCatalogModels]);
   const [cooldownScopesByAccount, setCooldownScopesByAccount] = useState<Record<string, string[]>>({});
   const [candidateMinPercent, setCandidateMinPercent] = useState(
     initialConfig.candidate_min_percent ?? DEFAULT_CANDIDATE_MIN_PERCENT
@@ -193,17 +194,7 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
 
   useEffect(() => {
     if (!open || !modelDispatchEnabled) return;
-    let cancelled = false;
-    StudioApi.getOfficialCatalog()
-      .then((snap) => {
-        if (!cancelled && snap?.models) {
-          setCatalogModels(snap.models);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
+    void useModelStore.getState().ensureAvailableOfficialCatalog();
   }, [open, modelDispatchEnabled]);
 
   useEffect(() => {

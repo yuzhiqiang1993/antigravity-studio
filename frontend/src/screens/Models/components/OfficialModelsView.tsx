@@ -37,6 +37,9 @@ export interface OfficialModelsViewProps {
   hostResolution: OfficialCatalogHostResolution;
   isUpdatingHost?: boolean;
   onSelectHost: (host: OfficialCatalogHostPreference) => void;
+  selectedAccountID: string;
+  accountOptions: StudioSelectOption<string>[];
+  onSelectAccount: (accountID: string) => void;
   onTestConnection: () => void;
   onRefresh: () => void;
   onViewRawJson: () => void;
@@ -74,6 +77,9 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = ({
   hostResolution,
   isUpdatingHost = false,
   onSelectHost,
+  selectedAccountID,
+  accountOptions,
+  onSelectAccount,
   onTestConnection,
   onRefresh,
   onViewRawJson,
@@ -89,8 +95,8 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = ({
   const { s } = useTranslation();
 
   const hasError = fetchError !== null || (testSummary !== null && !isTestSuccess);
-  const statusText = testSummary
-    ?? (fetchError !== null ? fillTemplate(s.modelsOfficialSyncFailed, { error: fetchError }) : null)
+  const statusText = (fetchError !== null ? fillTemplate(s.modelsOfficialSyncFailed, { error: fetchError }) : null)
+    ?? testSummary
     ?? (isFetching
       ? s.modelsOfficialSyncing
       : !hasAccounts
@@ -265,12 +271,22 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = ({
               <span>{`${s.modelsOfficialHostLabel}: ${hostFullLabel(hostResolution.effectiveHost)}`}</span>
             </span>
           )}
+          <StudioSelect<string>
+            value={selectedAccountID}
+            options={accountOptions.map((option) => ({ ...option, triggerLabel: `${s.modelsOfficialAccountLabel}: ${option.label}` }))}
+            onChange={onSelectAccount}
+            disabled={isUpdatingHost || isFetching || isTesting}
+            size="sm"
+            triggerHeight={32}
+            align="right"
+            minWidth={260}
+          />
           <ModernToolButton
             icon={<Activity size={14} />}
             animation={activity}
             text={s.modelsTestConnection}
             onClick={onTestConnection}
-            enabled={!isTesting && hasAccounts}
+            enabled={!isTesting && !isFetching && !isUpdatingHost && hasAccounts}
             isLoading={isTesting}
           />
           <ModernToolButton
@@ -278,7 +294,7 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = ({
             animation={refresh}
             text={s.commonRefresh}
             onClick={onRefresh}
-            enabled={!isFetching}
+            enabled={!isFetching && !isUpdatingHost && !isTesting}
             isLoading={isFetching}
           />
           {isDebugMode && (

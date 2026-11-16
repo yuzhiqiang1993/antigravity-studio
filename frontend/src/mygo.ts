@@ -455,6 +455,8 @@ export interface AppConfig {
   compression_policy_assignments: ModelCompressionPolicyAssignment[];
   disabled_official_catalog_model_ids: string[];
   official_catalog_host: string;
+  /** 空值使用所选宿主当前登录账号 */
+  official_catalog_account_id: string;
   custom_host_paths: Record<string, string>;
   account_pool_relay_config: AccountPoolRelayConfig;
   default_switch_target: string;
@@ -1749,6 +1751,10 @@ export const StudioService = {
   enableHostCDPDebug(hostType: string): Promise<void> {
     return call("StudioService.EnableHostCDPDebug", hostType);
   },
+  /** EnsureOfficialCatalog 确保当前所选宿主与账号对应的官方模型目录已就绪（命中内存或同源磁盘缓存时零请求返回）。 */
+  ensureOfficialCatalog(): Promise<void> {
+    return call("StudioService.EnsureOfficialCatalog");
+  },
   /**
    * ExplainNetworkDiagnosis 让 AI 标题模型把体检结论润色成一句建议。
    *
@@ -2235,6 +2241,10 @@ export const StudioService = {
   setModelPricingOverride(targetKey: string, override: ModelPricingOverride | null): Promise<void> {
     return call("StudioService.SetModelPricingOverride", targetKey, override);
   },
+  /** SetOfficialCatalogAccount 选择官方目录账号；空字符串使用所选宿主当前登录账号。 */
+  setOfficialCatalogAccount(accountID: string): Promise<void> {
+    return call("StudioService.SetOfficialCatalogAccount", accountID);
+  },
   /** SetOfficialCatalogHost 更新模型配置中使用的官方宿主（auto/app/cli/extension/ide）。 */
   setOfficialCatalogHost(host: string): Promise<void> {
     return call("StudioService.SetOfficialCatalogHost", host);
@@ -2328,8 +2338,7 @@ export const StudioService = {
   /**
    * SyncOfficialModels 从 Google 官方 CloudCode PA 端点真实拉取官方模型目录
    *
-   * 1:1 对齐 Kotlin `ProviderModelDelegate.syncOfficialModels()`：
-   *   - 取当前池中首个 ACTIVE 账号的凭据（含 token 自动续期）；
+   *   - 使用所选账号或所选宿主当前登录账号的凭据（含 token 自动续期）；
    *   - 调用 `/v1internal:loadCodeAssist` 取 projectId；
    *   - 调用 `/v1internal:fetchAvailableModels` 拉取并解析官方模型；
    *   - 成功后广播事件，让前端刷新模型矩阵并持久化到本地磁盘快照缓存。

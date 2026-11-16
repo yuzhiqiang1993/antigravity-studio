@@ -1072,6 +1072,7 @@ async function main() {
           useMemo: (factory) => factory(), useEffect: () => {}, useTranslation: () => ({ t }), runConfigSave, configSaveErrorMessage,
           StudioApi: { getOfficialCatalog: async () => ({ models: [] }), getAccountPoolCooldownScopes: async () => ({}) },
           StudioEvents: { onAccountPoolServingChanged: () => () => {}, onActivityLogAppended: () => () => {} },
+          useModelStore: Object.assign((selector) => selector({ officialCatalog: { models: [] } }), { getState: () => ({ ensureAvailableOfficialCatalog: async () => {} }) }),
           ModelDispatchConfigSection: 'ModelDispatchConfigSection',
         });
       let closes = 0;
