@@ -39,9 +39,11 @@ type ActivityStore struct {
 	activityVersion atomic.Uint64
 }
 
-// SetRecordListener 注入落库回调：每条日志写入成功后同步触发，
-// 供 service 层向桌面前端广播实时日志事件（对齐 CMP ActivityRecorder 的发布流）。
+// SetRecordListener 注入落库回调；注销返回时，已取得的回调也已完成。
+// 回调在写入锁内同步执行，不应在回调中重新设置监听器。
 func (s *ActivityStore) SetRecordListener(handler func(*model.ActivityLog)) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.recordHandler = handler

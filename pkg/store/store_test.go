@@ -2,12 +2,53 @@ package store_test
 
 import (
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
+
+func TestRecordListenerUnregisterWaitsForCallback(t *testing.T) {
+	activity, err := store.NewActivityStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = activity.Close() })
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	unblock := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+	activity.SetRecordListener(func(*model.ActivityLog) {
+		close(entered)
+		<-release
+	})
+	activity.Enqueue(&model.ActivityLog{ID: "listener-pending"}, nil)
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("record listener did not start")
+	}
+
+	unregistered := make(chan struct{})
+	go func() {
+		activity.SetRecordListener(nil)
+		close(unregistered)
+	}()
+	select {
+	case <-unregistered:
+		t.Fatal("listener was unregistered before its running callback finished")
+	case <-time.After(30 * time.Millisecond):
+	}
+	unblock()
+	select {
+	case <-unregistered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("listener unregister did not finish")
+	}
+	activity.Enqueue(&model.ActivityLog{ID: "listener-removed"}, nil)
+}
 
 func TestRecentCompletedLogsExcludePendingBeforeLimit(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
