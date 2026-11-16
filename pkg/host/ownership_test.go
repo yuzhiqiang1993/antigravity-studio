@@ -378,8 +378,31 @@ func TestOwnershipSettingsRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		writeOwnershipTestFile(t, path, managed)
-		if err := s.DisableExtension(path); err != nil {
+		before := readOwnershipTestFile(t, s.extFile)
+		backup := filepath.Join(dir, "settings-backup.json")
+		if err := os.Rename(path, backup); err != nil {
 			t.Fatal(err)
+		}
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.DisableExtension(path); err == nil {
+			t.Fatal("settings restore failure swallowed")
+		}
+		if readOwnershipTestFile(t, s.extFile) != before || readOwnershipTestFile(t, backup) != managed {
+			t.Fatal("failed restore changed receipt or settings")
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(backup, path); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.DisableExtension(path); err != nil {
+			t.Fatalf("retry restore: %v", err)
+		}
+		if receipt, err := s.ReadExtensionReceipt(); err != nil || receipt != nil {
+			t.Fatalf("receipt not cleared after successful recovery: %+v %v", receipt, err)
 		}
 		restored := readOwnershipTestFile(t, path)
 		fields, err := parseOwnershipSettings(restored)
@@ -467,8 +490,29 @@ func TestOwnershipSettingsRecovery(t *testing.T) {
 				changed := `{"jetski.cloudCodeUrl":"` + current + `","user":"later"}`
 				writeOwnershipTestFile(t, path, changed)
 				s = NewHostOwnershipStore(filepath.Join(dir, "receipts"))
+				if current != "http://external:7890" {
+					before := readOwnershipTestFile(t, s.ideFile)
+					if err := os.Rename(path, backup); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Mkdir(path, 0700); err != nil {
+						t.Fatal(err)
+					}
+					if err := s.DisableIde(path); err == nil {
+						t.Fatal("settings restore failure swallowed")
+					}
+					if readOwnershipTestFile(t, s.ideFile) != before || readOwnershipTestFile(t, backup) != changed {
+						t.Fatal("failed restore changed receipt or settings")
+					}
+					if err := os.Remove(path); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Rename(backup, path); err != nil {
+						t.Fatal(err)
+					}
+				}
 				if err := s.DisableIde(path); err != nil {
-					t.Fatal(err)
+					t.Fatalf("retry restore: %v", err)
 				}
 				want := `{"jetski.cloudCodeUrl":null,"user":"later"}`
 				if current == "http://external:7890" {

@@ -402,7 +402,7 @@ func (s *HostOwnershipStore) DisableExtension(settingsPath string) error {
 func (s *HostOwnershipStore) disableExtensionUnlocked(settingsPath string) error {
 	receipt, err := s.readExtUnlocked()
 	if err != nil {
-		return removeOwnershipReceipt(s.extFile)
+		return err
 	}
 	if receipt == nil {
 		return nil
@@ -412,22 +412,32 @@ func (s *HostOwnershipStore) disableExtensionUnlocked(settingsPath string) error
 		targetPath = settingsPath
 	}
 	if len(receipt.RemovedFields) > 0 && targetPath != "" {
-		if data, readErr := os.ReadFile(targetPath); readErr == nil {
-			content := string(data)
-			if fields, parseErr := parseOwnershipSettings(content); parseErr == nil {
-				updated := content
-				for _, key := range []string{"http.proxy", ExtensionStudioKey} {
-					original, owned := receipt.RemovedFields[key]
-					if _, exists := fields[key]; !owned || exists {
-						continue
-					}
-					if next, editErr := editOwnershipSetting(updated, key, original); editErr == nil {
-						updated = next
-					}
-				}
-				if updated != content {
-					_ = store.WriteFileAtomically(targetPath, []byte(updated), true)
-				}
+		data, err := os.ReadFile(targetPath)
+		if os.IsNotExist(err) {
+			return removeOwnershipReceipt(s.extFile)
+		}
+		if err != nil {
+			return err
+		}
+		content := string(data)
+		fields, err := parseOwnershipSettings(content)
+		if err != nil {
+			return err
+		}
+		updated := content
+		for _, key := range []string{"http.proxy", ExtensionStudioKey} {
+			original, owned := receipt.RemovedFields[key]
+			if _, exists := fields[key]; !owned || exists {
+				continue
+			}
+			updated, err = editOwnershipSetting(updated, key, original)
+			if err != nil {
+				return err
+			}
+		}
+		if updated != content {
+			if err := store.WriteFileAtomically(targetPath, []byte(updated), true); err != nil {
+				return err
 			}
 		}
 	}
@@ -537,7 +547,10 @@ func (s *HostOwnershipStore) DisconnectIde(settingsPath string, proxyPort int) e
 }
 
 func (s *HostOwnershipStore) disableIdeUnlocked(settingsPath string, proxyPort int) error {
-	receipt, _ := s.readIdeUnlocked()
+	receipt, err := s.readIdeUnlocked()
+	if err != nil {
+		return err
+	}
 	if receipt == nil && proxyPort == 0 && settingsPath == "" {
 		return removeOwnershipReceipt(s.ideFile)
 	}
@@ -554,16 +567,17 @@ func (s *HostOwnershipStore) disableIdeUnlocked(settingsPath string, proxyPort i
 			continue
 		}
 		if err != nil {
-			continue
+			return err
 		}
 		if _, err := parseOwnershipSettings(string(content)); err != nil {
-			continue
+			return err
 		}
 		updated := string(content)
 		if receipt != nil && targetPath == receipt.SettingsPath {
-			if _, err := parseOwnershipSettings(receipt.OriginalContent); err == nil {
-				updated = restoreManagedJetskiEndpoint(updated, receipt)
+			if _, err := parseOwnershipSettings(receipt.OriginalContent); err != nil {
+				return err
 			}
+			updated = restoreManagedJetskiEndpoint(updated, receipt)
 		}
 		if proxyPort > 0 {
 			endpoint, ok := extractJetskiEndpoint(updated)
@@ -571,14 +585,18 @@ func (s *HostOwnershipStore) disableIdeUnlocked(settingsPath string, proxyPort i
 				(receipt != nil && (endpoint == receipt.ManagedEndpoint ||
 					(receipt.PreviousManagedEndpoint != "" && endpoint == receipt.PreviousManagedEndpoint)))
 			if ok && isGateway {
-				if next, editErr := editOwnershipSetting(updated, IdeSettingKey, nil); editErr == nil {
-					updated = next
+				updated, err = editOwnershipSetting(updated, IdeSettingKey, nil)
+				if err != nil {
+					return err
 				}
 			}
 		}
 		if updated != string(content) {
-			if _, err := parseOwnershipSettings(updated); err == nil {
-				_ = store.WriteFileAtomically(targetPath, []byte(updated), true)
+			if _, err := parseOwnershipSettings(updated); err != nil {
+				return err
+			}
+			if err := store.WriteFileAtomically(targetPath, []byte(updated), true); err != nil {
+				return err
 			}
 		}
 	}
