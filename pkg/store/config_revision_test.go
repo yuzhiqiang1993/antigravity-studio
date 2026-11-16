@@ -27,6 +27,7 @@ func TestConfigRevisionCommitsOnlyWithSuccessfulPersistence(t *testing.T) {
 		cfg.Language = "en-US"
 		cfg.AccountPoolRelayConfig.Strategy = model.StrategyStickySession
 		cfg.AccountPoolRelayConfig.ExcludedAccountIDs = []string{"account-a"}
+		cfg.ComposerHUD = model.ComposerHUDConfig{AutoInject: true, OptimizeModel: "custom-model"}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -38,6 +39,9 @@ func TestConfigRevisionCommitsOnlyWithSuccessfulPersistence(t *testing.T) {
 	relay := cs.GetRelayConfig()
 	if !reflect.DeepEqual(relay, committed.AccountPoolRelayConfig) {
 		t.Fatal("successful update did not publish relay snapshot")
+	}
+	if cs.GetComposerConfig() != committed.ComposerHUD {
+		t.Fatal("successful update did not publish composer config")
 	}
 	relay.ExcludedAccountIDs[0] = "caller-mutated"
 	if !reflect.DeepEqual(cs.GetRelayConfig(), committed.AccountPoolRelayConfig) || !reflect.DeepEqual(cs.Get(), committed) {
@@ -53,6 +57,9 @@ func TestConfigRevisionCommitsOnlyWithSuccessfulPersistence(t *testing.T) {
 	if !reflect.DeepEqual(reloaded.GetRelayConfig(), committed.AccountPoolRelayConfig) {
 		t.Fatal("load did not publish relay snapshot")
 	}
+	if reloaded.GetComposerConfig() != committed.ComposerHUD {
+		t.Fatal("load did not publish composer config")
+	}
 	if err := os.Remove(paths.ConfigFile()); err != nil {
 		t.Fatal(err)
 	}
@@ -63,6 +70,7 @@ func TestConfigRevisionCommitsOnlyWithSuccessfulPersistence(t *testing.T) {
 		cfg.Language = "zh-CN"
 		cfg.AccountPoolRelayConfig.Strategy = model.StrategyRoundRobin
 		cfg.AccountPoolRelayConfig.ExcludedAccountIDs[0] = "failed-write"
+		cfg.ComposerHUD.OptimizeModel = "failed-write"
 		return nil
 	}); err == nil {
 		t.Fatal("write unexpectedly succeeded")
@@ -73,6 +81,9 @@ func TestConfigRevisionCommitsOnlyWithSuccessfulPersistence(t *testing.T) {
 	if !reflect.DeepEqual(cs.GetRelayConfig(), committed.AccountPoolRelayConfig) {
 		t.Fatal("failed write published relay snapshot")
 	}
+	if cs.GetComposerConfig() != committed.ComposerHUD {
+		t.Fatal("failed write published composer config")
+	}
 }
 
 func TestGetRelayConfigReadsCommittedSnapshotWhileUpdateBlocked(t *testing.T) {
@@ -81,6 +92,7 @@ func TestGetRelayConfigReadsCommittedSnapshotWhileUpdateBlocked(t *testing.T) {
 		t.Fatal(err)
 	}
 	committed := cs.GetRelayConfig()
+	committedComposer := cs.GetComposerConfig()
 	mutating := make(chan struct{})
 	resume := make(chan struct{})
 	updated := make(chan error, 1)
@@ -88,6 +100,7 @@ func TestGetRelayConfigReadsCommittedSnapshotWhileUpdateBlocked(t *testing.T) {
 		updated <- cs.Update(func(cfg *model.AppConfig) error {
 			cfg.AccountPoolRelayConfig.Strategy = model.StrategyRoundRobin
 			cfg.AccountPoolRelayConfig.ExcludedAccountIDs = []string{"account-a"}
+			cfg.ComposerHUD.OptimizeModel = "custom-model"
 			close(mutating)
 			<-resume
 			return nil
@@ -95,7 +108,9 @@ func TestGetRelayConfigReadsCommittedSnapshotWhileUpdateBlocked(t *testing.T) {
 	}()
 	<-mutating
 	read := make(chan model.AccountPoolRelayConfig, 1)
+	composerRead := make(chan model.ComposerHUDConfig, 1)
 	go func() { read <- cs.GetRelayConfig() }()
+	go func() { composerRead <- cs.GetComposerConfig() }()
 	select {
 	case got := <-read:
 		if !reflect.DeepEqual(got, committed) {
@@ -104,12 +119,23 @@ func TestGetRelayConfigReadsCommittedSnapshotWhileUpdateBlocked(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Error("relay snapshot read blocked on config update")
 	}
+	select {
+	case got := <-composerRead:
+		if got != committedComposer {
+			t.Errorf("uncommitted composer config: %+v, want %+v", got, committedComposer)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("composer config read blocked on config update")
+	}
 	close(resume)
 	if err := <-updated; err != nil {
 		t.Fatal(err)
 	}
 	if got := cs.GetRelayConfig(); got.Strategy != model.StrategyRoundRobin || !reflect.DeepEqual(got.ExcludedAccountIDs, []string{"account-a"}) {
 		t.Fatalf("successful update did not publish relay snapshot: %+v", got)
+	}
+	if got := cs.GetComposerConfig(); got.OptimizeModel != "custom-model" {
+		t.Fatalf("successful update did not publish composer config: %+v", got)
 	}
 }
 
@@ -193,4 +219,37 @@ func TestLoadMigratesLegacyPlaceholderRuntimeModelIDs(t *testing.T) {
 	if !reflect.DeepEqual(reloaded.Get(), got) {
 		t.Fatal("runtime id migration was not persisted or not idempotent on reload")
 	}
+}
+
+func BenchmarkComposerConfigRead(b *testing.B) {
+	cs, err := NewConfigStore(NewAppDataPaths(b.TempDir()))
+	if err != nil {
+		b.Fatal(err)
+	}
+	cfg := DefaultAppConfig()
+	cfg.ComposerHUD.OptimizeModel = "custom-model"
+	cfg.ProviderModelBindings = make([]model.ProviderModelBinding, 1000)
+	for i := range cfg.ProviderModelBindings {
+		cfg.ProviderModelBindings[i].Capabilities.InputModalities = []string{"text", "image"}
+		cfg.ProviderModelBindings[i].Capabilities.OutputModalities = []string{"text"}
+	}
+	if err := cs.Save(cfg); err != nil {
+		b.Fatal(err)
+	}
+	b.Run("full_config", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if got := model.NormalizeComposerHUDConfig(cs.Get().ComposerHUD); got.OptimizeModel != "custom-model" {
+				b.Fatal(got)
+			}
+		}
+	})
+	b.Run("composer_value", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if got := model.NormalizeComposerHUDConfig(cs.GetComposerConfig()); got.OptimizeModel != "custom-model" {
+				b.Fatal(got)
+			}
+		}
+	})
 }

@@ -104,7 +104,7 @@ func (s *StudioService) GetComposerConfig() (model.ComposerHUDConfig, error) {
 	if s.configStore == nil {
 		return model.NormalizeComposerHUDConfig(model.ComposerHUDConfig{}), nil
 	}
-	return model.NormalizeComposerHUDConfig(s.configStore.Get().ComposerHUD), nil
+	return model.NormalizeComposerHUDConfig(s.configStore.GetComposerConfig()), nil
 }
 
 // SaveComposerConfig 校验、持久化并广播宿主 Composer HUD 配置。
@@ -135,7 +135,7 @@ func (s *StudioService) startCDPAutoInjectLocked(ctx context.Context) {
 	if s.cdpManager == nil || s.configStore == nil {
 		return
 	}
-	if !model.NormalizeComposerHUDConfig(s.configStore.Get().ComposerHUD).AutoInject {
+	if !model.NormalizeComposerHUDConfig(s.configStore.GetComposerConfig()).AutoInject {
 		return
 	}
 	s.backgroundWG.Add(1)
@@ -148,7 +148,7 @@ func (s *StudioService) startCDPAutoInjectLocked(ctx context.Context) {
 			return
 		case <-timer.C:
 		}
-		if !model.NormalizeComposerHUDConfig(s.configStore.Get().ComposerHUD).AutoInject {
+		if !model.NormalizeComposerHUDConfig(s.configStore.GetComposerConfig()).AutoInject {
 			return
 		}
 		s.syncHostCustomPaths()

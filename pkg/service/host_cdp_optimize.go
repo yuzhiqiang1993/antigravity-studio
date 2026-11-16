@@ -374,16 +374,12 @@ func (s *StudioService) prepareOptimizeAccountAndCandidates(
 }
 
 func (s *StudioService) currentOptimizeStyle() model.PromptOptimizeStyle {
-	style := model.PromptOptimizeStyleConcise
-	if s != nil && s.configStore != nil {
-		style = model.NormalizeComposerHUDConfig(s.configStore.Get().ComposerHUD).OptimizeStyle
-	}
-	return style
+	return model.PromptOptimizeStyleConcise
 }
 
 func (s *StudioService) currentOptimizeModel() string {
 	if s == nil || s.configStore == nil {
 		return ""
 	}
-	return model.NormalizeComposerHUDConfig(s.configStore.Get().ComposerHUD).OptimizeModel
+	return model.NormalizeComposerHUDConfig(s.configStore.GetComposerConfig()).OptimizeModel
 }
