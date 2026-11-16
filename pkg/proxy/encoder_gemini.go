@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // Gemini / Cloud Code 下游 SSE 编码器。
@@ -13,11 +14,18 @@ import (
 //   - 工具调用参数在本地聚合，候选正常结束时统一成帧；
 //   - 候选完成与流终止解耦，最终帧统一携带 finishReason 与 usageMetadata。
 
-// geminiPendingTool 聚合中的工具调用。
+// geminiPendingTool 非流式聚合中的工具调用。
 type geminiPendingTool struct {
 	id        string
 	name      string
 	arguments string
+}
+
+// 流式参数单独使用 Builder，保留非流式聚合共用的 geminiPendingTool。
+type geminiPendingStreamTool struct {
+	id        string
+	name      string
+	arguments strings.Builder
 	emitted   bool
 }
 
@@ -27,7 +35,7 @@ type GeminiStreamEncoder struct {
 	cloudCode    bool
 	modelVersion string
 
-	pendingTools  map[int]*geminiPendingTool
+	pendingTools  map[int]*geminiPendingStreamTool
 	finishReasons map[int]*string
 	usage         *NeutralUsage
 	finished      bool
@@ -39,7 +47,7 @@ type GeminiStreamEncoder struct {
 func NewGeminiStreamEncoder(cloudCode bool) *GeminiStreamEncoder {
 	return &GeminiStreamEncoder{
 		cloudCode:     cloudCode,
-		pendingTools:  make(map[int]*geminiPendingTool),
+		pendingTools:  make(map[int]*geminiPendingStreamTool),
 		finishReasons: make(map[int]*string),
 	}
 }
@@ -87,7 +95,7 @@ func (e *GeminiStreamEncoder) Encode(chunk NeutralChunk) []string {
 	case NeutralChunkToolCall:
 		pending, ok := e.pendingTools[chunk.ToolIndex]
 		if !ok {
-			pending = &geminiPendingTool{}
+			pending = &geminiPendingStreamTool{}
 			e.pendingTools[chunk.ToolIndex] = pending
 		}
 		if chunk.ToolID != "" {
@@ -96,7 +104,7 @@ func (e *GeminiStreamEncoder) Encode(chunk NeutralChunk) []string {
 		if chunk.ToolName != "" {
 			pending.name = chunk.ToolName
 		}
-		pending.arguments += chunk.ArgsText
+		pending.arguments.WriteString(chunk.ArgsText)
 		if chunk.IsComplete {
 			return e.flushTools(chunk.Index, chunk.ToolIndex)
 		}
@@ -209,10 +217,10 @@ func (e *GeminiStreamEncoder) flushTools(choiceIndex, toolIndex int) []string {
 			continue
 		}
 		args := map[string]any{}
-		if pending.arguments != "" {
-			if err := json.Unmarshal([]byte(pending.arguments), &args); err != nil {
+		if arguments := pending.arguments.String(); arguments != "" {
+			if err := json.Unmarshal([]byte(arguments), &args); err != nil {
 				// 参数不是合法 JSON 时，以空对象下发并保留原始文本，避免整条流失败
-				args = map[string]any{"_raw": pending.arguments}
+				args = map[string]any{"_raw": arguments}
 			}
 		}
 		functionCall := map[string]any{"name": pending.name, "args": args}
