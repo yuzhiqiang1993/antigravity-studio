@@ -187,33 +187,34 @@ type hudExtraMetaPayload struct {
 	DecisionReason   string                  `json:"decision_reason"`
 }
 
-func parseHUDActivityIdentityAndExtra(r hudActivityRow) (hudModelIdentityPayload, hudExtraMetaPayload) {
+func parseHUDActivityIdentityAndExtra(r model.ActivityLog) (hudModelIdentityPayload, hudExtraMetaPayload) {
 	var idDoc hudModelIdentityPayload
-	if r.modelIdentityJSON != "" {
-		_ = json.Unmarshal([]byte(r.modelIdentityJSON), &idDoc)
+	if r.ModelIdentityJSON != nil {
+		_ = json.Unmarshal([]byte(*r.ModelIdentityJSON), &idDoc)
 	}
 	var extraDoc hudExtraMetaPayload
-	if r.extraJSON != "" {
-		_ = json.Unmarshal([]byte(r.extraJSON), &extraDoc)
+	if r.ExtraMetadataJSON != nil {
+		_ = json.Unmarshal([]byte(*r.ExtraMetadataJSON), &extraDoc)
 	}
 	return idDoc, extraDoc
 }
 
 func (s *StudioService) buildComposerHUDRoutingFromActivity(
-	latest hudActivityRow,
-	anchor hudActivityRow,
-	list []hudActivityRow,
+	latest model.ActivityLog,
+	anchor model.ActivityLog,
+	list []model.ActivityLog,
 	anchorQuotaBadge string,
 ) *model.ComposerHUDRoutingMetrics {
+	hasRouting := func(log model.ActivityLog) bool {
+		return firstNonEmpty(hudStringPtrVal(log.RoutedAccountEmail), hudStringPtrVal(log.ProviderName), hudStringPtrVal(log.RoutingStrategy)) != ""
+	}
 	routingRow := latest
-	if strings.TrimSpace(routingRow.routedEmail) == "" &&
-		strings.TrimSpace(routingRow.providerName) == "" &&
-		strings.TrimSpace(routingRow.routingStrategy) == "" {
-		if strings.TrimSpace(anchor.routedEmail) != "" || strings.TrimSpace(anchor.providerName) != "" || strings.TrimSpace(anchor.routingStrategy) != "" {
+	if !hasRouting(routingRow) {
+		if hasRouting(anchor) {
 			routingRow = anchor
 		} else {
 			for i := range list {
-				if strings.TrimSpace(list[i].routedEmail) != "" || strings.TrimSpace(list[i].providerName) != "" || strings.TrimSpace(list[i].routingStrategy) != "" {
+				if hasRouting(list[i]) {
 					routingRow = list[i]
 					break
 				}
@@ -222,28 +223,29 @@ func (s *StudioService) buildComposerHUDRoutingFromActivity(
 	}
 
 	idDoc, extraDoc := parseHUDActivityIdentityAndExtra(routingRow)
-	strategy := firstNonEmpty(routingRow.routingStrategy, extraDoc.RoutingStrategy)
-	accEmail := strings.TrimSpace(routingRow.routedEmail)
-	hostEmail := strings.TrimSpace(routingRow.hostAccEmail)
-	provider := strings.TrimSpace(routingRow.providerName)
-	reqModel := firstNonEmpty(idDoc.RequestedModelID, extraDoc.RequestedModelID, routingRow.modelID)
-	runModel := firstNonEmpty(idDoc.RuntimeModelID, idDoc.CatalogModelID, routingRow.modelID)
+	strategy := firstNonEmpty(hudStringPtrVal(routingRow.RoutingStrategy), extraDoc.RoutingStrategy)
+	accEmail := strings.TrimSpace(hudStringPtrVal(routingRow.RoutedAccountEmail))
+	hostEmail := strings.TrimSpace(hudStringPtrVal(routingRow.HostAccountEmail))
+	provider := strings.TrimSpace(hudStringPtrVal(routingRow.ProviderName))
+	modelID := hudStringPtrVal(routingRow.ModelID)
+	reqModel := firstNonEmpty(idDoc.RequestedModelID, extraDoc.RequestedModelID, modelID)
+	runModel := firstNonEmpty(idDoc.RuntimeModelID, idDoc.CatalogModelID, modelID)
 	upModel := firstNonEmpty(idDoc.UpstreamModelID, extraDoc.UpstreamModelID, idDoc.ProviderModelID)
 	respModel := firstNonEmpty(idDoc.ResponseModelID, extraDoc.ResponseModelID)
-	displayModel := compactHUDModelLabel(reqModel, runModel, upModel, respModel, idDoc.DisplayName, routingRow.modelID)
+	displayModel := compactHUDModelLabel(reqModel, runModel, upModel, respModel, idDoc.DisplayName, modelID)
 	rawReason := strings.TrimSpace(extraDoc.DecisionReason)
 	target := firstNonEmpty(accEmail, provider, hostEmail)
 
 	quota := anchorQuotaBadge
-	if routingRow.id != anchor.id || quota == "" {
-		quota = s.resolveHUDQuotaBadge(routingRow.routedAccID, routingRow.routedEmail, routingRow.isOfficial, routingRow.modelID)
+	if routingRow.ID != anchor.ID || quota == "" {
+		quota = s.resolveHUDQuotaBadge(hudStringPtrVal(routingRow.RoutedAccountID), hudStringPtrVal(routingRow.RoutedAccountEmail), routingRow.IsOfficialPassthrough, modelID)
 	}
 
 	return &model.ComposerHUDRoutingMetrics{
 		Strategy:         strategy,
-		StrategyLabel:    formatHUDRoutingStrategyLabel(strategy, routingRow.isOfficial, provider, rawReason),
-		IsOfficial:       routingRow.isOfficial,
-		IsRelayed:        routingRow.isRelayed,
+		StrategyLabel:    formatHUDRoutingStrategyLabel(strategy, routingRow.IsOfficialPassthrough, provider, rawReason),
+		IsOfficial:       routingRow.IsOfficialPassthrough,
+		IsRelayed:        routingRow.IsRelayed,
 		AccountEmail:     accEmail,
 		HostAccountEmail: hostEmail,
 		ProviderName:     provider,
@@ -253,10 +255,10 @@ func (s *StudioService) buildComposerHUDRoutingFromActivity(
 		UpstreamModelID:  upModel,
 		ResponseModelID:  respModel,
 		DisplayModel:     displayModel,
-		DecisionReason:   formatHUDDecisionReason(rawReason, target, routingRow.isOfficial, provider, routingRow.retryCount, routingRow.isRelayed),
+		DecisionReason:   formatHUDDecisionReason(rawReason, target, routingRow.IsOfficialPassthrough, provider, routingRow.RetryCount, routingRow.IsRelayed),
 		DecisionRaw:      rawReason,
-		RetryCount:       routingRow.retryCount,
-		StatusCode:       routingRow.statusCode,
+		RetryCount:       routingRow.RetryCount,
+		StatusCode:       routingRow.StatusCode,
 	}
 }
 

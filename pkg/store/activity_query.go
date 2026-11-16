@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"strings"
@@ -99,6 +100,36 @@ func (s *ActivityStore) listRecent(limit int, completedOnly bool) ([]model.Activ
 		return nil, err
 	}
 	return results, nil
+}
+
+// ListRecentSessionActivity 获取会话最近 30 条活动，排除辅助任务和带父会话关联的子代理请求。
+func (s *ActivityStore) ListRecentSessionActivity(ctx context.Context, sessionID string) ([]model.ActivityLog, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+fullActivityLogColumns+`
+		FROM activity_logs
+		WHERE session_id = ?
+		  AND (
+		      is_subagent = 0
+		      OR coalesce(json_extract(extra_metadata_json, '$.parent_session_id'), '') = ''
+		  )
+		  AND lower(coalesce(compression_state, '')) NOT IN (`+activityAuxiliaryCompressionStatesSQL+`)
+		ORDER BY timestamp DESC, rowid DESC
+		LIMIT 30
+	`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var logs []model.ActivityLog
+	for rows.Next() {
+		log, err := scanFullActivityLog(rows)
+		if err != nil {
+			return nil, err
+		}
+		logs = append(logs, log)
+	}
+	return logs, rows.Err()
 }
 
 // QueryLogs 条件分页查询日志（完整 45 列）

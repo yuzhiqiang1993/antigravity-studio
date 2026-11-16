@@ -19,37 +19,17 @@ const hudCompletedSuccessWhere = `
 	AND coalesce(error_message, '') = ''
 `
 
-type hudActivityRow struct {
-	id                string
-	ts                int64
-	durationMs        int64
-	firstTokenMs      sql.NullInt64
-	tps               sql.NullFloat64
-	inTok             sql.NullInt64
-	outTok            sql.NullInt64
-	cacheRead         sql.NullInt64
-	cacheWrite        sql.NullInt64
-	reasoning         sql.NullInt64
-	modelID           string
-	routedAccID       string
-	routedEmail       string
-	hostAccEmail      string
-	routingStrategy   string
-	isRelayed         bool
-	providerName      string
-	modelIdentityJSON string
-	retryCount        int
-	isOfficial        bool
-	extraJSON         string
-	statusCode        int
-	errorSource       string
-	errorMsg          string
+func hudActivitySucceeded(log model.ActivityLog) bool {
+	return log.StatusCode >= 200 && log.StatusCode < 400 &&
+		strings.TrimSpace(hudStringPtrVal(log.ErrorSource)) == "" &&
+		strings.TrimSpace(hudStringPtrVal(log.ErrorMessage)) == ""
 }
 
-func (r hudActivityRow) isSuccess() bool {
-	return r.statusCode >= 200 && r.statusCode < 400 &&
-		strings.TrimSpace(r.errorSource) == "" &&
-		strings.TrimSpace(r.errorMsg) == ""
+func hudStringPtrVal(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }
 
 func (s *StudioService) queryHUDGatewaySession(
@@ -67,72 +47,26 @@ func (s *StudioService) queryHUDGatewaySession(
 	}
 	agg := s.queryConversationSessionAggregates(ctx, db, convID)
 
-	rows, err := db.QueryContext(ctx, `
-		SELECT id, timestamp, duration_ms, first_token_ms, tokens_per_second,
-		       input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens,
-		       coalesce(model_id, ''), coalesce(routed_account_id, ''), coalesce(routed_account_email, ''),
-		       coalesce(host_account_email, ''), coalesce(routing_strategy, ''), is_relayed,
-		       coalesce(provider_name, ''), coalesce(model_identity_json, ''), retry_count,
-		       is_official_passthrough, coalesce(extra_metadata_json, ''),
-		       status_code, coalesce(error_source, ''), coalesce(error_message, '')
-		FROM activity_logs
-		WHERE session_id = ?
-		  AND (
-		      is_subagent = 0
-		      OR coalesce(json_extract(extra_metadata_json, '$.parent_session_id'), '') = ''
-		  )
-		  AND lower(coalesce(compression_state, '')) NOT IN (
-		      'terminal_classifier',
-		      'title_generation',
-		      'chapter_title',
-		      'agent_monitoring',
-		      'web_search',
-		      'compression_task'
-		  )
-		ORDER BY timestamp DESC, rowid DESC
-		LIMIT 30
-	`, convID)
-	if err != nil {
-		return nil, agg, false
-	}
-	defer rows.Close()
-
-	var list []hudActivityRow
-	for rows.Next() {
-		var r hudActivityRow
-		if scanErr := rows.Scan(
-			&r.id, &r.ts, &r.durationMs, &r.firstTokenMs, &r.tps,
-			&r.inTok, &r.outTok, &r.cacheRead, &r.cacheWrite, &r.reasoning,
-			&r.modelID, &r.routedAccID, &r.routedEmail,
-			&r.hostAccEmail, &r.routingStrategy, &r.isRelayed,
-			&r.providerName, &r.modelIdentityJSON, &r.retryCount,
-			&r.isOfficial, &r.extraJSON,
-			&r.statusCode, &r.errorSource, &r.errorMsg,
-		); scanErr != nil {
-			continue
-		}
-		list = append(list, r)
-	}
-	if len(list) == 0 {
+	list, err := s.activityStore.ListRecentSessionActivity(ctx, convID)
+	if err != nil || len(list) == 0 {
 		return nil, agg, false
 	}
 
 	latest := list[0]
 	status := "ok"
 	errorHint := ""
-	if !latest.isSuccess() {
-		status = host.ClassifyHUDErrorStatus(latest.statusCode, latest.errorSource, latest.errorMsg)
-		errorHint = truncateHUDErrorText(latest.errorMsg)
+	if !hudActivitySucceeded(latest) {
+		status = host.ClassifyHUDErrorStatus(latest.StatusCode, hudStringPtrVal(latest.ErrorSource), hudStringPtrVal(latest.ErrorMessage))
+		errorHint = truncateHUDErrorText(hudStringPtrVal(latest.ErrorMessage))
 		if errorHint == "" {
-			errorHint = defaultHUDErrorHint(status, latest.statusCode)
+			errorHint = defaultHUDErrorHint(status, latest.StatusCode)
 		}
 	}
 
-	var successRow *hudActivityRow
+	var successRow *model.ActivityLog
 	for i := range list {
-		if list[i].isSuccess() {
-			rowCopy := list[i]
-			successRow = &rowCopy
+		if hudActivitySucceeded(list[i]) {
+			successRow = &list[i]
 			break
 		}
 	}
@@ -144,29 +78,28 @@ func (s *StudioService) queryHUDGatewaySession(
 		hasUsage = true
 	}
 
-	inPtr, inVal := nullInt64Ptr(anchor.inTok)
-	outPtr, outVal := nullInt64Ptr(anchor.outTok)
-	crPtr, crVal := nullInt64Ptr(anchor.cacheRead)
-	cwPtr, cwVal := nullInt64Ptr(anchor.cacheWrite)
-	reasPtr, reasVal := nullInt64Ptr(anchor.reasoning)
+	inVal := int(hudIntPtrVal(anchor.InputTokens))
+	outVal := int(hudIntPtrVal(anchor.OutputTokens))
+	crVal := int(hudIntPtrVal(anchor.CacheReadTokens))
+	cwVal := int(hudIntPtrVal(anchor.CacheWriteTokens))
+	reasVal := int(hudIntPtrVal(anchor.ReasoningTokens))
 
 	var durPtr *int64
-	if anchor.durationMs > 0 {
-		v := anchor.durationMs
+	if anchor.DurationMs > 0 {
+		v := anchor.DurationMs
 		durPtr = &v
 	}
 	var ttftPtr *int64
-	if anchor.firstTokenMs.Valid && anchor.firstTokenMs.Int64 > 0 {
-		v := anchor.firstTokenMs.Int64
-		ttftPtr = &v
+	if anchor.FirstTokenMs != nil && *anchor.FirstTokenMs > 0 {
+		ttftPtr = anchor.FirstTokenMs
 	}
 	var tpsPtr *float64
-	if anchor.tps.Valid && anchor.tps.Float64 > 0 {
-		v := anchor.tps.Float64
-		tpsPtr = &v
+	if anchor.TokensPerSecond != nil && *anchor.TokensPerSecond > 0 {
+		tpsPtr = anchor.TokensPerSecond
 	}
 
-	costUSD := s.estimateHUDActivityCost(anchor.modelID, anchor.isOfficial, anchor.extraJSON, inVal, outVal, crVal, cwVal, reasVal)
+	modelID, extraJSON := hudStringPtrVal(anchor.ModelID), hudStringPtrVal(anchor.ExtraMetadataJSON)
+	costUSD := s.estimateHUDActivityCost(modelID, anchor.IsOfficialPassthrough, extraJSON, inVal, outVal, crVal, cwVal, reasVal)
 	sessionCostUSD := agg.TotalCostUSD
 	sessionTotalTokens := agg.TotalTokens
 	if sessionCostUSD == 0 && costUSD > 0 {
@@ -190,26 +123,26 @@ func (s *StudioService) queryHUDGatewaySession(
 			agg.ReasoningTokens = int64(reasVal)
 		}
 	}
-	quotaBadge := s.resolveHUDQuotaBadge(anchor.routedAccID, anchor.routedEmail, anchor.isOfficial, anchor.modelID)
+	quotaBadge := s.resolveHUDQuotaBadge(hudStringPtrVal(anchor.RoutedAccountID), hudStringPtrVal(anchor.RoutedAccountEmail), anchor.IsOfficialPassthrough, modelID)
 
 	perf := &model.ComposerHUDPerfMetrics{
 		FirstTokenMs:       ttftPtr,
 		TokensPerSecond:    tpsPtr,
 		DurationMs:         durPtr,
-		InputTokens:        inPtr,
-		OutputTokens:       outPtr,
-		CacheReadTokens:    crPtr,
-		CacheWriteTokens:   cwPtr,
-		ReasoningTokens:    reasPtr,
+		InputTokens:        anchor.InputTokens,
+		OutputTokens:       anchor.OutputTokens,
+		CacheReadTokens:    anchor.CacheReadTokens,
+		CacheWriteTokens:   anchor.CacheWriteTokens,
+		ReasoningTokens:    anchor.ReasoningTokens,
 		EstimatedCostUsd:   costUSD,
 		SessionCostUsd:     sessionCostUSD,
 		SessionTotalTokens: sessionTotalTokens,
 		QuotaBadge:         quotaBadge,
-		ModelID:            strings.TrimSpace(anchor.modelID),
+		ModelID:            strings.TrimSpace(modelID),
 		Status:             status,
 		ErrorHint:          errorHint,
-		Timestamp:          anchor.ts,
-		LogID:              anchor.id,
+		Timestamp:          anchor.Timestamp,
+		LogID:              anchor.ID,
 		Scope:              "conversation",
 		SourceKind:         "gateway",
 		SourceLabel:        "网关实时",
@@ -218,11 +151,11 @@ func (s *StudioService) queryHUDGatewaySession(
 	applySessionAggregatesToPerf(perf, agg, 0)
 
 	var cb *model.ContextBreakdown
-	if anchor.extraJSON != "" {
+	if extraJSON != "" {
 		var meta struct {
 			ContextBreakdown *model.ContextBreakdown `json:"context_breakdown"`
 		}
-		if json.Unmarshal([]byte(anchor.extraJSON), &meta) == nil {
+		if json.Unmarshal([]byte(extraJSON), &meta) == nil {
 			cb = meta.ContextBreakdown
 		}
 	}
@@ -238,7 +171,7 @@ func (s *StudioService) queryHUDGatewaySession(
 	var ctxMetrics *model.ComposerHUDContextMetrics
 	if usedTokens > 0 || cb != nil {
 		hasUsage = true
-		ctxMetrics = s.buildGatewayContextMetrics(strings.TrimSpace(anchor.modelID), "网关实时", usedTokens, cb, stepsCount, domLimit)
+		ctxMetrics = s.buildGatewayContextMetrics(strings.TrimSpace(modelID), "网关实时", usedTokens, cb, stepsCount, domLimit)
 	}
 
 	routing := s.buildComposerHUDRoutingFromActivity(latest, anchor, list, quotaBadge)

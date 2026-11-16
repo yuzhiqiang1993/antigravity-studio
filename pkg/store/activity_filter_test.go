@@ -1,6 +1,8 @@
 package store_test
 
 import (
+	"context"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -60,6 +62,53 @@ func newFilterFixture(t *testing.T) (*store.ActivityStore, time.Time) {
 	}
 	t.Cleanup(func() { _ = reader.Close() })
 	return reader, now
+}
+
+func TestRecentSessionActivityFiltersAndOrdering(t *testing.T) {
+	reader, _ := newFilterFixture(t)
+	const sessionID = "recent-session"
+	insert := func(id string, timestamp int64, session, state string, subagent bool, extra any) {
+		t.Helper()
+		_, err := reader.DB().Exec(`
+			INSERT INTO activity_logs (
+				id, timestamp, method, path, status_code, duration_ms,
+				session_id, compression_state, is_subagent, extra_metadata_json, input_tokens
+			) VALUES (?, ?, 'POST', '/v1/messages', 200, 1000, ?, ?, ?, ?, 0)
+		`, id, timestamp, session, state, subagent, extra)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 32 {
+		insert(fmt.Sprintf("main-%02d", i), int64(i/2), sessionID, "", false, nil)
+	}
+	for _, state := range []string{"TITLE_GENERATION", "chapter_title", "agent_monitoring", "web_search", "terminal_classifier", "compression_task"} {
+		insert(state, 100, sessionID, state, false, nil)
+	}
+	insert("linked-subagent", 100, sessionID, "", true, `{"parent_session_id":"parent"}`)
+	insert("foreign-session", 100, "other-session", "", false, nil)
+	insert("unlinked-subagent", 100, sessionID, "", true, nil)
+
+	logs, err := reader.ListRecentSessionActivity(context.Background(), sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(logs) != 30 {
+		t.Fatalf("recent logs count = %d, want 30", len(logs))
+	}
+	for i, log := range logs {
+		want := "unlinked-subagent"
+		if i > 0 {
+			want = fmt.Sprintf("main-%02d", 32-i)
+		}
+		if log.ID != want {
+			t.Fatalf("recent logs[%d] = %q, want %q", i, log.ID, want)
+		}
+	}
+	latest := logs[0]
+	if latest.InputTokens == nil || *latest.InputTokens != 0 || latest.OutputTokens != nil || latest.ModelID != nil || latest.RoutedAccountEmail != nil {
+		t.Fatalf("recent log lost explicit zero or NULL fields: %+v", latest)
+	}
 }
 
 func TestActivityQueriesReportClosedDatabase(t *testing.T) {
