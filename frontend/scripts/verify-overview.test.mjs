@@ -217,7 +217,7 @@ test('dispatch table uses captured identity, handles missing fields and masks ac
   activityViewSnapshot.density = 'detailed';
   try {
     const render = (logs, isPrivacy = false) => renderToStaticMarkup(React.createElement(TopologyTickerBar, {
-      recentLogs: logs, latestEvent: null, isPrivacy,
+      recentLogs: logs, isPrivacy,
     }));
     const html = render([log('official')]);
     assert.match(html, /Antigravity CLI/);
@@ -273,7 +273,6 @@ test('dispatch table defaults to compact mode, adds TTFT header, and reveals str
       log('single-1', { session_id: 'sess-a', first_token_ms: 1200 }),
       log('single-2', { session_id: 'sess-a', first_token_ms: 2100 }),
     ],
-    latestEvent: null,
   }));
   assert.match(singleStrategyHtml, /首字/);
   assert.match(singleStrategyHtml, /1\.20s/);
@@ -287,7 +286,6 @@ test('dispatch table defaults to compact mode, adds TTFT header, and reveals str
       log('multi-1', { routing_strategy: 'STICKY_SESSION' }),
       log('multi-2', { routing_strategy: 'FAILOVER_RELAY' }),
     ],
-    latestEvent: null,
   }));
   assert.match(multiStrategyHtml, /粘性会话/);
   assert.match(multiStrategyHtml, /故障转移/);
@@ -580,7 +578,6 @@ test('dispatch table defaults to at most 20 items and keeps dedicated collapse c
 
   const html = renderToStaticMarkup(React.createElement(TopologyTickerBar, {
     recentLogs: logs,
-    latestEvent: null,
     onCollapseClick() {},
   }));
 
@@ -598,7 +595,6 @@ test('dispatch table defaults to at most 20 items and keeps dedicated collapse c
   // 3. 验证顶部调度信息折叠 (isCollapsed=true) 时，仅折叠顶部调度信息栏，绝不隐藏或禁用底部调度记录表格
   const collapsedHtml = renderToStaticMarkup(React.createElement(TopologyTickerBar, {
     recentLogs: logs,
-    latestEvent: null,
     isCollapsed: true,
     onCollapseClick() {},
   }));
@@ -1245,7 +1241,6 @@ test('TopologyTickerBar merges in-flight subagent and parent session logs into a
           extra_metadata_json: '{"parent_session_id":"parent-conv-1","subagent_task":"检查图标对齐"}',
         }),
       ],
-      latestEvent: null,
     }),
   );
 

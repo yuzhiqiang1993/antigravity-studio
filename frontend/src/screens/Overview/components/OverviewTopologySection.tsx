@@ -42,7 +42,6 @@ export interface OverviewTopologySectionProps {
   activeSessions?: any[];
   summary: any;
   recentLogs?: ActivityLog[];
-  latestEvent?: any;
   isDark?: boolean;
   isPrivacy?: boolean;
   isTickerCollapsed?: boolean;
@@ -66,7 +65,6 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
   activeSessions: rawSessionsProp,
   summary,
   recentLogs,
-  latestEvent: latestEventProp,
   isDark = false,
   isPrivacy = false,
   isTickerCollapsed = false,
@@ -85,9 +83,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
   className,
 }) => {
   const storeActiveSessions = useInFlightSessionStore((st) => st.activeSessions);
-  const storeLatestEvent = useInFlightSessionStore((st) => st.latestEvent);
   const rawSessions = rawSessionsProp ?? storeActiveSessions;
-  const latestEvent = latestEventProp ?? storeLatestEvent;
   const { s } = useTranslation();
   const reducedMotion = useReducedMotion();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -836,7 +832,6 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
         <TopologyTickerBar
           activeSessions={normalizedSessions}
           recentLogs={recentLogs ?? summary?.recent_logs ?? []}
-          latestEvent={latestEvent ?? summary?.latest_event ?? null}
           proxyPort={gatewayPort}
           isGatewayRunning={summary?.is_running}
           isDark={isDark}

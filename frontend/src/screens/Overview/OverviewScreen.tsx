@@ -5,7 +5,6 @@ import type {
   ActivityLog,
   HostDetailedStatus,
   SystemSummary,
-  TopologyEvent,
   ActiveSessionTrack,
 } from "../../types";
 import { StudioApi } from "../../ipc/bindings";
@@ -33,7 +32,6 @@ interface OverviewScreenProps {
   accounts?: AccountInfo[];
   recentLogs?: ActivityLog[];
   hosts?: HostDetailedStatus[];
-  latestEvent?: TopologyEvent | null;
   activeSessions?: ActiveSessionTrack[];
   config?: any;
   onRefresh?: () => void;
@@ -44,7 +42,6 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   summary: propSummary,
   recentLogs: propRecentLogs,
   hosts: propHosts,
-  latestEvent: propLatestEvent,
   activeSessions: propActiveSessions,
   config: propConfig,
   onRefresh = () => {},
@@ -331,7 +328,6 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
           activeSessions={propActiveSessions as any}
           summary={summary}
           recentLogs={recentLogs}
-          latestEvent={propLatestEvent}
           isDark={isDark}
           isPrivacy={isPrivacyMode}
           isTickerCollapsed={tickerCollapsed}
