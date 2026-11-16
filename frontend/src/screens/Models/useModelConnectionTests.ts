@@ -1,0 +1,308 @@
+import { useCallback, useState } from 'react';
+import type { I18nDictionary } from '../../i18n';
+import { StudioApi } from '../../ipc/bindings';
+import type { ModelTestResult } from '../../mygo';
+import { useModelStore } from '../../stores/useModelStore';
+import { notify } from '../../stores/useNotificationStore';
+import { fillTemplate } from './providerUtils';
+import type { ModelTestStatus, ProviderModelBinding } from './types';
+
+function toModelTestStatus(
+  bindingId: string,
+  result: ModelTestResult | null | undefined,
+  elapsed?: number,
+): ModelTestStatus {
+  const isSuccess = result?.status === 'success';
+  // 批量测试保留上游字段，单模型测试与重试才补本地耗时和失败说明。
+  return {
+    bindingId,
+    status: isSuccess ? 'SUCCESS' : 'ERROR',
+    latencyMs: elapsed === undefined ? result?.latency_ms : result?.latency_ms || elapsed,
+    statusCode: result?.status_code,
+    error: elapsed === undefined
+      ? result?.error
+      : isSuccess ? undefined : result?.error || '测试未返回明确成功结果',
+  };
+}
+
+export function useModelConnectionTests(
+  s: Pick<I18nDictionary, 'modelsTestSuccess' | 'modelsTestFailed'>,
+) {
+  const [modelTestStatuses, setModelTestStatuses] = useState<Record<string, ModelTestStatus>>({});
+  const [providerTestingIds, setProviderTestingIds] = useState<Set<string>>(new Set());
+  const [providerRetryProgress, setProviderRetryProgress] = useState<
+    Record<string, { done: number; total: number }>
+  >({});
+  const [isTestingOfficial, setIsTestingOfficial] = useState(false);
+  const [officialTestSummaryText, setOfficialTestSummaryText] = useState<string | null>(null);
+  const [isOfficialTestSuccess, setIsOfficialTestSuccess] = useState(true);
+  const [failureDetail, setFailureDetail] = useState<{
+    modelName: string;
+    errorMessage: string;
+    statusCode?: number;
+    latencyMs?: number;
+    onRetry?: () => void;
+  } | null>(null);
+
+  const handleTestOfficialConnection = useCallback(async () => {
+    setIsTestingOfficial(true);
+    setOfficialTestSummaryText(null);
+    const startTime = performance.now();
+    try {
+      setIsOfficialTestSuccess(false);
+      // 1:1 对齐 CMP：拉取上游官方目录并测试网络往返延迟
+      await StudioApi.syncOfficialModels();
+      await useModelStore.getState().fetchOfficialCatalog();
+      const elapsed = Math.round(performance.now() - startTime);
+      const duration = `${elapsed}ms`;
+      const summary = fillTemplate(s.modelsTestSuccess, { latency: duration }) || `测试成功 (${duration})`;
+      setOfficialTestSummaryText(summary);
+      setIsOfficialTestSuccess(true);
+      notify.success(summary);
+    } catch (err: any) {
+      const failedText = s.modelsTestFailed || '测试失败';
+      setOfficialTestSummaryText(failedText);
+      setIsOfficialTestSuccess(false);
+      notify.error(`${failedText}: ${err?.message || '未知异常'}`);
+    } finally {
+      setIsTestingOfficial(false);
+    }
+  }, [s.modelsTestSuccess, s.modelsTestFailed]);
+
+  const handleTestProvider = useCallback(
+    async (providerId: string, pendingBindingIds: string[] = []) => {
+      setProviderTestingIds((prev) => new Set(prev).add(providerId));
+      const previousStatuses: Record<string, ModelTestStatus> = {};
+      if (pendingBindingIds.length > 0) {
+        setModelTestStatuses((prev) => {
+          const next = { ...prev };
+          pendingBindingIds.forEach((id) => {
+            if (prev[id]) previousStatuses[id] = prev[id];
+            next[id] = { bindingId: id, status: 'PENDING' };
+          });
+          return next;
+        });
+      }
+      notify.info('正在并发测试该服务商下的所有模型连通性...');
+      const returnedIds = new Set<string>();
+      try {
+        const results = await StudioApi.testProviderModels(providerId);
+        if (!results?.length) {
+          notify.info('无可测试模型');
+          return;
+        }
+        const newStatuses: Record<string, ModelTestStatus> = {};
+        let successCount = 0;
+        results.forEach((r) => {
+          returnedIds.add(r.binding_id);
+          const status = toModelTestStatus(r.binding_id, r);
+          if (status.status === 'SUCCESS') successCount++;
+          newStatuses[r.binding_id] = status;
+        });
+        setModelTestStatuses((prev) => ({ ...prev, ...newStatuses }));
+
+        const total = results.length;
+        if (successCount === total) {
+          notify.success(`服务商全部 ${total} 款模型连通性测试通过！`);
+        } else {
+          notify.warning(`测试完成：${successCount} 款成功，${total - successCount} 款异常`);
+        }
+      } catch (err: any) {
+        notify.error(`批量测试失败: ${err?.message || '未知错误'}`);
+      } finally {
+        if (pendingBindingIds.length > 0) {
+          setModelTestStatuses((prev) => {
+            let changed = false;
+            const next = { ...prev };
+            pendingBindingIds.forEach((id) => {
+              if (!returnedIds.has(id) && next[id]?.status === 'PENDING') {
+                if (previousStatuses[id]) {
+                  next[id] = previousStatuses[id];
+                } else {
+                  delete next[id];
+                }
+                changed = true;
+              }
+            });
+            return changed ? next : prev;
+          });
+        }
+        setProviderTestingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(providerId);
+          return next;
+        });
+      }
+    },
+    []
+  );
+
+  const handleTestSingleModel = useCallback(
+    async (model: ProviderModelBinding) => {
+      const modelLabel = model.display_name || model.provider_model_id;
+      setFailureDetail(null);
+      setModelTestStatuses((prev) => ({
+        ...prev,
+        [model.binding_id]: {
+          bindingId: model.binding_id,
+          status: 'PENDING',
+        },
+      }));
+
+      const startTime = performance.now();
+      try {
+        const res = await StudioApi.testModelConnection({
+          binding_id: model.binding_id,
+          model_id: model.provider_model_id,
+        });
+        const elapsed = Math.round(performance.now() - startTime);
+        const status = toModelTestStatus(model.binding_id, res, elapsed);
+        const isSuccess = status.status === 'SUCCESS';
+        const latencyMs = status.latencyMs ?? elapsed;
+        const error = status.error;
+
+        setModelTestStatuses((prev) => ({ ...prev, [model.binding_id]: status }));
+
+        if (isSuccess) {
+          const latencyLabel = latencyMs < 1000 ? `${latencyMs}ms` : `${(latencyMs / 1000).toFixed(2)}s`;
+          notify.success(`模型「${modelLabel}」连通成功 (${latencyLabel})`);
+        } else {
+          setFailureDetail({
+            modelName: modelLabel,
+            errorMessage: error ?? '测试未返回明确成功结果',
+            statusCode: res?.status_code,
+            latencyMs,
+            onRetry: () => handleTestSingleModel(model),
+          });
+          notify.error(`模型「${modelLabel}」测试失败: ${error}`);
+        }
+      } catch (err: any) {
+        setModelTestStatuses((prev) => ({
+          ...prev,
+          [model.binding_id]: {
+            bindingId: model.binding_id,
+            status: 'ERROR',
+            latencyMs: Math.round(performance.now() - startTime),
+            error: err?.message || '测试失败',
+          },
+        }));
+        setFailureDetail({
+          modelName: modelLabel,
+          errorMessage: err?.message || '网络连接中断',
+          onRetry: () => handleTestSingleModel(model),
+        });
+        notify.error(`测试异常: ${err?.message || '网络中断'}`);
+      }
+    },
+    []
+  );
+
+  const handleRetryFailedModels = useCallback(
+    async (providerId: string, failedModels: ProviderModelBinding[]) => {
+      if (failedModels.length === 0) return;
+      const total = failedModels.length;
+      setProviderTestingIds((prev) => new Set(prev).add(providerId));
+      setProviderRetryProgress((prev) => ({
+        ...prev,
+        [providerId]: { done: 0, total },
+      }));
+      setModelTestStatuses((prev) => {
+        const next = { ...prev };
+        failedModels.forEach((model) => {
+          next[model.binding_id] = {
+            bindingId: model.binding_id,
+            status: 'PENDING',
+          };
+        });
+        return next;
+      });
+
+      let recoveredCount = 0;
+      try {
+        await Promise.allSettled(
+          failedModels.map(async (model) => {
+            const startTime = performance.now();
+            try {
+              const res = await StudioApi.testModelConnection({
+                binding_id: model.binding_id,
+                model_id: model.provider_model_id,
+              });
+              const elapsed = Math.round(performance.now() - startTime);
+              const status = toModelTestStatus(model.binding_id, res, elapsed);
+              if (status.status === 'SUCCESS') recoveredCount += 1;
+              setModelTestStatuses((prev) => ({ ...prev, [model.binding_id]: status }));
+            } catch (err: any) {
+              setModelTestStatuses((prev) => ({
+                ...prev,
+                [model.binding_id]: {
+                  bindingId: model.binding_id,
+                  status: 'ERROR',
+                  latencyMs: Math.round(performance.now() - startTime),
+                  error: err?.message || '网络连接中断',
+                },
+              }));
+            } finally {
+              setProviderRetryProgress((prev) => {
+                const cur = prev[providerId];
+                if (!cur) return prev;
+                return {
+                  ...prev,
+                  [providerId]: { done: Math.min(cur.done + 1, cur.total), total: cur.total },
+                };
+              });
+            }
+          })
+        );
+
+        if (recoveredCount === total) {
+          notify.success(`全部 ${total} 款异常模型已恢复连通！`);
+        } else {
+          notify.warning(`重试完成：${recoveredCount} 款恢复，${total - recoveredCount} 款仍异常`);
+        }
+      } finally {
+        setProviderRetryProgress((prev) => {
+          const next = { ...prev };
+          delete next[providerId];
+          return next;
+        });
+        setProviderTestingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(providerId);
+          return next;
+        });
+      }
+    },
+    []
+  );
+
+  const handleOpenTestFailure = useCallback(
+    (model: ProviderModelBinding, status: ModelTestStatus) => {
+      const modelLabel = model.display_name || model.provider_model_id;
+      setFailureDetail({
+        modelName: modelLabel,
+        errorMessage: status.error ?? '测试未返回明确成功结果',
+        statusCode: status.statusCode ?? undefined,
+        latencyMs: status.latencyMs ?? undefined,
+        onRetry: () => handleTestSingleModel(model),
+      });
+    },
+    [handleTestSingleModel]
+  );
+
+  return {
+    modelTestStatuses,
+    providerTestingIds,
+    providerRetryProgress,
+    isTestingOfficial,
+    officialTestSummaryText,
+    setOfficialTestSummaryText,
+    isOfficialTestSuccess,
+    failureDetail,
+    setFailureDetail,
+    handleTestOfficialConnection,
+    handleTestProvider,
+    handleTestSingleModel,
+    handleRetryFailedModels,
+    handleOpenTestFailure,
+  };
+}

@@ -1186,39 +1186,49 @@ async function main() {
       ], [null, null]);
     }
 
-    // 执行真实页面测试回调和 IPC 包装；所有 RPC 都由内存 runtime 控制。
+    // 执行真实 hook 测试回调和 IPC 包装；所有 RPC 都由内存 runtime 控制。
+    const connectionTestsSource = ts.createSourceFile('useModelConnectionTests.ts',
+      readFileSync(join(FRONTEND, 'src/screens/Models/useModelConnectionTests.ts'), 'utf8'),
+      ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const statusMapper = connectionTestsSource.statements.find((node) =>
+      ts.isFunctionDeclaration(node) && node.name?.text === 'toModelTestStatus');
+    if (!statusMapper) throw new Error('useModelConnectionTests.toModelTestStatus not found');
     const makeModelTestHandler = (name, context) => {
       let initializer;
       const findHandler = (node) => {
-        if (ts.isVariableDeclaration(node) && node.name.getText(modelsSource) === name) {
-          initializer = node.initializer.getText(modelsSource);
+        if (ts.isVariableDeclaration(node) && node.name.getText(connectionTestsSource) === name) {
+          initializer = node.initializer.getText(connectionTestsSource);
         }
         ts.forEachChild(node, findHandler);
       };
-      findHandler(modelsSource);
-      if (!initializer) throw new Error('ModelsScreen.' + name + ' not found');
-      const code = ts.transpileModule(`const ${name} = ${initializer};`, {
+      findHandler(connectionTestsSource);
+      if (!initializer) throw new Error('useModelConnectionTests.' + name + ' not found');
+      const code = ts.transpileModule(`${statusMapper.getText(connectionTestsSource)}\nconst ${name} = ${initializer};`, {
         compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
       }).outputText;
       return new Function(...Object.keys(context), code + `\nreturn ${name};`)(...Object.values(context));
     };
-    const runModelTest = async (batch, result, reject = false) => {
+    const runModelTest = async (batch, result, reject = false, pendingBindingIds = []) => {
       const notices = [];
       let statuses = { unrelated: { status: 'SUCCESS', latencyMs: 42 } };
       let testingIds = new Set(['other']);
       let failureDetail = null;
       const rpcCalls = [];
+      let now = 0;
       globalThis.mygo = {
-        call: async (method) => {
+        call: async (method, request) => {
           const expected = batch ? 'StudioService.TestProviderModels' : 'StudioService.TestModelConnection';
           if (method !== expected) throw new Error('Unexpected fake RPC: ' + method);
-          rpcCalls.push(method);
+          rpcCalls.push([method, request]);
+          if (batch) check('batch marks requested bindings pending',
+            pendingBindingIds.map((id) => statuses[id]?.status), pendingBindingIds.map(() => 'PENDING'));
           if (reject) throw probeError;
           return result;
         },
       };
       const handler = makeModelTestHandler(batch ? 'handleTestProvider' : 'handleTestSingleModel', {
         useCallback: (callback) => callback,
+        performance: { now: () => { now += 1234; return now; } },
         StudioApi,
         notify: Object.fromEntries(['info', 'success', 'warning', 'error'].map((kind) =>
           [kind, (message) => notices.push({ kind, message })])),
@@ -1226,14 +1236,21 @@ async function main() {
         setProviderTestingIds: (update) => { testingIds = update(testingIds); },
         setFailureDetail: (detail) => { failureDetail = detail; },
       });
-      await handler(batch ? 'p' : target);
+      await handler(batch ? 'p' : target, pendingBindingIds);
       check('model test uses only expected fake RPC', rpcCalls.length, 1);
       check('model test preserves unrelated status', statuses.unrelated, { status: 'SUCCESS', latencyMs: 42 });
       if (batch) check('batch clears only its own busy state', [...testingIds], ['other']);
+      if (!batch && failureDetail) {
+        await failureDetail.onRetry();
+        check('single failure detail retries the same binding', rpcCalls[1],
+          ['StudioService.TestModelConnection', { binding_id: target.binding_id, model_id: target.provider_model_id }]);
+        check('single failure detail retries exactly once', rpcCalls.length, 2);
+      }
       return { statuses, notices, failureDetail };
     };
     for (const [name, result, want] of [
       ['explicit success', { status: 'success', latency_ms: 12 }, 'SUCCESS'],
+      ['zero latency falls back', { status: 'success', latency_ms: 0, error: 'ignored on success' }, 'SUCCESS'],
       ['explicit error', { status: 'error', error: 'fake HTTP 503', status_code: 503 }, 'ERROR'],
       ['null', null, 'ERROR'],
       ['undefined', undefined, 'ERROR'],
@@ -1244,6 +1261,9 @@ async function main() {
       check('single test requires explicit success: ' + name, tested.statuses.a?.status, want);
       check('single success notice matches result: ' + name,
         tested.notices.some((notice) => notice.kind === 'success'), want === 'SUCCESS');
+      check('single latency fallback: ' + name, tested.statuses.a?.latencyMs, result?.latency_ms || 1234);
+      check('single error fallback: ' + name, tested.statuses.a?.error,
+        want === 'SUCCESS' ? undefined : result?.error || '测试未返回明确成功结果');
       if (want === 'ERROR') check('single failure detail provided: ' + name, tested.failureDetail !== null, true);
     }
     const rejectedSingle = await runModelTest(false, undefined, true);
@@ -1251,12 +1271,13 @@ async function main() {
     check('single RPC rejection retains error message', rejectedSingle.statuses.a?.error, probeError.message);
     check('single RPC rejection has no success notice', rejectedSingle.notices.some((notice) => notice.kind === 'success'), false);
     for (const result of [[], null, undefined]) {
-      const emptyBatch = await runModelTest(true, result);
+      const emptyBatch = await runModelTest(true, result, false, ['a', 'unrelated']);
       check('empty batch never reports success', emptyBatch.notices.some((notice) => notice.kind === 'success'), false);
       check('empty batch explains no testable models', emptyBatch.notices.some((notice) => notice.message.includes('无可测试模型')), true);
       check('empty batch creates no model statuses', Object.keys(emptyBatch.statuses), ['unrelated']);
     }
-    const rejectedBatch = await runModelTest(true, undefined, true);
+    const rejectedBatch = await runModelTest(true, undefined, true, ['a', 'unrelated']);
+    check('batch rejection recovers pending entries', Object.keys(rejectedBatch.statuses), ['unrelated']);
     check('batch RPC rejection reports failure', rejectedBatch.notices.some((notice) => notice.kind === 'error' && notice.message.includes(probeError.message)), true);
     check('batch RPC rejection has no success notice', rejectedBatch.notices.some((notice) => notice.kind === 'success'), false);
     const batchResults = [
@@ -1264,14 +1285,70 @@ async function main() {
       { binding_id: 'b', status: 'error', error: 'fake HTTP 503' },
       { binding_id: 'd', status: 'unknown' },
     ];
-    const mixedBatch = await runModelTest(true, batchResults);
+    const mixedBatch = await runModelTest(true, batchResults, false, ['a', 'b', 'd', 'unrelated', 'missing']);
+    check('partial batch removes unreturned pending entries', Object.keys(mixedBatch.statuses), ['unrelated', 'a', 'b', 'd']);
     check('batch classifies only explicit success',
       ['a', 'b', 'd'].map((id) => mixedBatch.statuses[id]?.status), ['SUCCESS', 'ERROR', 'ERROR']);
     check('batch reports actual success and failure counts',
       mixedBatch.notices.some((notice) => notice.kind === 'warning' && notice.message.includes('1 款成功，2 款异常')), true);
-    const successfulBatch = await runModelTest(true, batchResults.slice(0, 1));
+    const successfulBatch = await runModelTest(true,
+      [{ binding_id: 'a', status: 'success', latency_ms: 0, error: 'raw upstream field' }]);
+    check('batch preserves raw latency and error without single-test fallbacks', successfulBatch.statuses.a,
+      { bindingId: 'a', status: 'SUCCESS', latencyMs: 0, error: 'raw upstream field' });
     check('non-empty successful batch still reports pass',
       successfulBatch.notices.some((notice) => notice.kind === 'success' && notice.message.includes('全部 1 款')), true);
+
+    // 失败批量重试：同时发出请求，逐项更新进度，拒绝也结算并保留其他服务商状态。
+    {
+      let statuses = { unrelated: { status: 'SUCCESS', latencyMs: 42 } };
+      let testingIds = new Set(['other']);
+      let progress = { other: { done: 1, total: 3 } };
+      const progressHistory = [];
+      const requests = new Map();
+      const notices = [];
+      let now = 0;
+      globalThis.mygo = {
+        call: (method, request) => {
+          if (method !== 'StudioService.TestModelConnection') throw new Error('Unexpected retry RPC: ' + method);
+          return new Promise((resolve, reject) => requests.set(request.binding_id, { resolve, reject }));
+        },
+      };
+      const retry = makeModelTestHandler('handleRetryFailedModels', {
+        useCallback: (callback) => callback,
+        performance: { now: () => now },
+        StudioApi,
+        notify: Object.fromEntries(['success', 'warning'].map((kind) =>
+          [kind, (message) => notices.push({ kind, message })])),
+        setModelTestStatuses: (update) => { statuses = update(statuses); },
+        setProviderTestingIds: (update) => { testingIds = update(testingIds); },
+        setProviderRetryProgress: (update) => {
+          progress = update(progress);
+          if (progress.p) progressHistory.push(progress.p.done);
+        },
+      });
+      await retry('p', []);
+      check('empty retry has no requests or progress changes', [requests.size, progressHistory], [0, []]);
+      const pending = retry('p', [target, sibling]);
+      await new Promise(setImmediate);
+      check('retry starts every model concurrently', [...requests.keys()], ['a', 'b']);
+      check('retry marks every model pending', [statuses.a?.status, statuses.b?.status], ['PENDING', 'PENDING']);
+      check('retry initializes progress and its own busy state', [progress.p, [...testingIds]], [{ done: 0, total: 2 }, ['other', 'p']]);
+      now = 1234;
+      requests.get('a').resolve({ status: 'success', latency_ms: 0, error: 'ignored on success' });
+      await new Promise(setImmediate);
+      check('retry advances while another model remains pending', [progress.p, statuses.a, statuses.b?.status],
+        [{ done: 1, total: 2 }, { bindingId: 'a', status: 'SUCCESS', latencyMs: 1234 }, 'PENDING']);
+      now = 1500;
+      requests.get('b').reject(probeError);
+      await pending;
+      check('retry rejection publishes elapsed time and original error', statuses.b,
+        { bindingId: 'b', status: 'ERROR', latencyMs: 1500, error: probeError.message });
+      check('retry counts each settled model exactly once', progressHistory, [0, 1, 2]);
+      check('retry clears only its own busy state and progress', [[...testingIds], progress], [['other'], { other: { done: 1, total: 3 } }]);
+      check('retry preserves unrelated status', statuses.unrelated, { status: 'SUCCESS', latencyMs: 42 });
+      check('retry reports recovered and failed counts', notices,
+        [{ kind: 'warning', message: '重试完成：1 款恢复，1 款仍异常' }]);
+    }
 
     delete globalThis.mygo;
     check('IPC save keeps no-native no-op', await StudioApi.saveConfig({}), undefined);
