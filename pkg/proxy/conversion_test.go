@@ -819,6 +819,99 @@ func TestUnknownProviderProtocolIsNotTreatedAsOpenAI(t *testing.T) {
 	}
 }
 
+func TestGeminiStreamToolArguments(t *testing.T) {
+	for _, cloudCode := range []bool{false, true} {
+		for _, flush := range []string{"tool", "completed", "finish"} {
+			t.Run(fmt.Sprintf("cloudCode=%t/%s", cloudCode, flush), func(t *testing.T) {
+				encoder := proxy.NewGeminiStreamEncoder(cloudCode)
+				for _, chunk := range []proxy.NeutralChunk{
+					{Kind: proxy.NeutralChunkToolCall, ToolIndex: 2, ToolID: "call_2", ToolName: "empty"},
+					{Kind: proxy.NeutralChunkToolCall, ToolIndex: 0, ToolID: "call_0", ToolName: "lookup", ArgsText: `{"q":"`},
+					{Kind: proxy.NeutralChunkToolCall, ToolIndex: 1, ToolID: "call_1", ToolName: "raw", ArgsText: `{"bad":`},
+					{Kind: proxy.NeutralChunkToolCall, ToolIndex: 0, ArgsText: `zed"}`},
+				} {
+					if frames := encoder.Encode(chunk); len(frames) != 0 {
+						t.Fatalf("incomplete tool emitted early: %v", frames)
+					}
+				}
+				var frames []string
+				switch flush {
+				case "tool":
+					for _, index := range []int{2, 0, 1} {
+						toolFrames := encoder.Encode(proxy.NeutralChunk{Kind: proxy.NeutralChunkToolCall, ToolIndex: index, IsComplete: true})
+						if len(toolFrames) != 1 {
+							t.Fatalf("completed tool %d emitted %d frames", index, len(toolFrames))
+						}
+						frames = append(frames, toolFrames...)
+					}
+				case "completed":
+					reason := "tool_calls"
+					frames = encoder.Encode(proxy.NeutralChunk{Kind: proxy.NeutralChunkCompleted, FinishReason: &reason})
+					if len(frames) != 3 {
+						t.Fatalf("normal completion emitted %d tool frames", len(frames))
+					}
+				}
+				frames = append(frames, encoder.Finish()...)
+				var calls []string
+				for _, event := range conversionEvents(t, strings.Join(frames, "")) {
+					if cloudCode {
+						event = objectField(t, event["response"], "response")
+					}
+					for _, candidate := range arrayField(t, event["candidates"], "candidates") {
+						content := objectField(t, objectField(t, candidate, "candidate")["content"], "content")
+						for _, part := range arrayField(t, content["parts"], "parts") {
+							if call, ok := objectField(t, part, "part")["functionCall"]; ok {
+								raw, _ := json.Marshal(call)
+								calls = append(calls, string(raw))
+							}
+						}
+					}
+				}
+				want := []string{
+					`{"args":{"q":"zed"},"id":"call_0","name":"lookup"}`,
+					`{"args":{"_raw":"{\"bad\":"},"id":"call_1","name":"raw"}`,
+					`{"args":{},"id":"call_2","name":"empty"}`,
+				}
+				if flush == "tool" {
+					want = []string{want[2], want[0], want[1]}
+				}
+				if strings.Join(calls, "\n") != strings.Join(want, "\n") {
+					t.Fatalf("tool calls = %v, want %v", calls, want)
+				}
+				if len(encoder.Finish()) != 0 || len(encoder.Encode(proxy.NeutralChunk{Kind: proxy.NeutralChunkToolCall, ToolIndex: 0, IsComplete: true})) != 0 {
+					t.Fatal("finished encoder emitted more frames")
+				}
+			})
+		}
+	}
+}
+
+func BenchmarkGeminiStreamToolArguments(b *testing.B) {
+	arguments := `{"code":"` + strings.Repeat("x", 16<<10) + `"}`
+	for _, fragmentBytes := range []int{1024, 64, 16} {
+		b.Run(fmt.Sprintf("fragment_%dB", fragmentBytes), func(b *testing.B) {
+			var chunks []proxy.NeutralChunk
+			for offset := 0; offset < len(arguments); offset += fragmentBytes {
+				chunks = append(chunks, proxy.NeutralChunk{
+					Kind: proxy.NeutralChunkToolCall, ArgsText: arguments[offset:min(offset+fragmentBytes, len(arguments))],
+				})
+			}
+			chunks[0].ToolID, chunks[0].ToolName = "call_0", "write_file"
+			chunks[len(chunks)-1].IsComplete = true
+			b.ReportAllocs()
+			b.SetBytes(int64(len(arguments)))
+			b.ResetTimer()
+			for range b.N {
+				encoder := proxy.NewGeminiStreamEncoder(false)
+				for _, chunk := range chunks {
+					encoder.Encode(chunk)
+				}
+				encoder.Finish()
+			}
+		})
+	}
+}
+
 func TestToolCallEncodingAcrossProtocols(t *testing.T) {
 	finish := "tool_calls"
 	inputTokens, outputTokens, totalTokens := int64(3), int64(2), int64(5)
