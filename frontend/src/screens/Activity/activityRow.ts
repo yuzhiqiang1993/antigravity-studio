@@ -1,45 +1,14 @@
 import type { AppConfig, ActivityLog } from '../../types';
 import { readableModelName } from '../../utils/modelDisplayName';
 import { parseModelIdentity, resolveLogModelLabel } from '../Overview/types';
-import { selectionReason } from '../Overview/tickerAttribution';
+import { selectionReason } from '../../utils/activityPresentation';
 import { maskActivityTextEmails } from './displayPrivacy';
+
+export { activityFirstOutputMs, activityGenerationTps } from '../../utils/activityPresentation';
 
 type ActivityTokenFields = Pick<ActivityLog,
   'total_tokens' | 'input_tokens' | 'output_tokens' | 'reasoning_tokens' |
   'cache_read_tokens' | 'cache_write_tokens' | 'unattributed_tokens'>;
-
-/**
- * 首个有效输出的耗时：优先首字，缺失时回退首文本。
- *
- * 1:1 对齐 CMP `ActivityLogRowUiModel.kt:238`（`firstTokenMs ?: firstTextMs`）。
- * 0 仍是 Go 历史数据的“未观测”哨兵，所以只有 >0 才视为有效值。
- */
-export function activityFirstOutputMs(log: {
-  first_token_ms?: number | null;
-  first_text_ms?: number | null;
-}): number | null {
-  if (log.first_token_ms != null && log.first_token_ms > 0) return log.first_token_ms;
-  if (log.first_text_ms != null && log.first_text_ms > 0) return log.first_text_ms;
-  return null;
-}
-
-/**
- * 可信的生成速率：只接受 Version 5 且无不可测原因的样本。
- *
- * 1:1 对齐 CMP `ActivityMetrics.kt:99-103`，避免把历史 v4 口径或缓冲倾泻值
- * 当成当前生成速率展示。
- */
-export function activityGenerationTps(log: {
-  tokens_per_second?: number | null;
-  speed_metrics_version?: number | null;
-  speed_unmeasurable_reason?: string | null;
-}): number | null {
-  const tps = log.tokens_per_second;
-  if (tps == null || !Number.isFinite(tps) || tps <= 0) return null;
-  if (log.speed_metrics_version !== 5) return null;
-  if (log.speed_unmeasurable_reason) return null;
-  return tps;
-}
 
 /** 端到端吞吐（输出 Token ÷ 总耗时），对齐 CMP `throughputTokensPerSecond`。 */
 export function activityThroughputTps(log: {
