@@ -243,6 +243,7 @@ func (s *ActivityStore) initTables() error {
 		return fmt.Errorf("failed to migrate activity_logs columns: %w", err)
 	}
 
+	// 父会话索引跳过历史损坏 JSON；查询须包含 json_valid 才能使用这个部分索引。
 	createIndexesSQL := `
 	CREATE INDEX IF NOT EXISTS index_activity_logs_timestamp ON activity_logs (timestamp);
 	CREATE INDEX IF NOT EXISTS index_activity_logs_status_code ON activity_logs (status_code);
@@ -252,7 +253,9 @@ func (s *ActivityStore) initTables() error {
 	CREATE INDEX IF NOT EXISTS index_activity_logs_compression_state ON activity_logs (compression_state);
 	CREATE INDEX IF NOT EXISTS index_activity_logs_ts_client ON activity_logs (timestamp DESC, client_source);
 	CREATE INDEX IF NOT EXISTS index_activity_logs_model_ts ON activity_logs (model_id, timestamp DESC);
-	CREATE INDEX IF NOT EXISTS index_activity_logs_session_ts ON activity_logs (session_id, timestamp);`
+	CREATE INDEX IF NOT EXISTS index_activity_logs_session_ts ON activity_logs (session_id, timestamp);
+	CREATE INDEX IF NOT EXISTS index_activity_logs_parent_session ON activity_logs (json_extract(extra_metadata_json, '$.parent_session_id')) WHERE json_valid(extra_metadata_json);
+	CREATE INDEX IF NOT EXISTS index_activity_logs_subagent_session ON activity_logs (session_id COLLATE NOCASE) WHERE is_subagent = 1;`
 
 	if _, err := s.db.Exec(createIndexesSQL); err != nil {
 		return err

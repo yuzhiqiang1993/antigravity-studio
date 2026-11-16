@@ -543,7 +543,7 @@ func (s *StudioService) mergeHUDSubagentActivityLogs(
 		       coalesce(error_message, ''), coalesce(extra_metadata_json, '')
 		FROM activity_logs
 		WHERE (
-			(extra_metadata_json != '' AND json_extract(extra_metadata_json, '$.parent_session_id') = ?)
+			(json_valid(extra_metadata_json) AND json_extract(extra_metadata_json, '$.parent_session_id') = ?)
 			OR (is_subagent = 1 AND session_id LIKE ? ESCAPE '\')
 		)
 		AND lower(coalesce(compression_state, '')) NOT IN (

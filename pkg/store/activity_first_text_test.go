@@ -8,6 +8,36 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
+func TestActivityStoreAddsSessionIndexesWithInvalidMetadata(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	first, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.DB().Exec(`
+		DROP INDEX index_activity_logs_parent_session;
+		DROP INDEX index_activity_logs_subagent_session;
+		INSERT INTO activity_logs (id, timestamp, method, path, status_code, duration_ms, extra_metadata_json)
+		VALUES ('legacy-invalid-metadata', 1, 'POST', '/v1/messages', 200, 1000, 'not-json');
+	`); err != nil {
+		_ = first.Close()
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatalf("adding session indexes rejected legacy metadata: %v", err)
+	}
+	defer reopened.Close()
+	logs, err := reopened.ListRecent(1)
+	if err != nil || len(logs) != 1 || logs[0].ID != "legacy-invalid-metadata" || logs[0].ExtraMetadataJSON == nil || *logs[0].ExtraMetadataJSON != "not-json" {
+		t.Fatalf("legacy record changed: logs=%+v err=%v", logs, err)
+	}
+}
+
 // 历史库（CMP Room v8）没有 first_text_ms：打开时必须幂等补列，且不丢失已有行。
 func TestActivityStoreMigratesFirstTextColumn(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
@@ -17,6 +47,9 @@ func TestActivityStoreMigratesFirstTextColumn(t *testing.T) {
 		t.Fatalf("new activity store: %v", err)
 	}
 	// 模拟缺失 first_text_ms 和 is_subagent 的旧版数据库。
+	if _, err := first.DB().Exec(`DROP INDEX index_activity_logs_subagent_session`); err != nil {
+		t.Fatal(err)
+	}
 	for _, col := range []string{"first_text_ms", "is_subagent"} {
 		if _, err := first.DB().Exec(`ALTER TABLE activity_logs DROP COLUMN ` + col); err != nil {
 			t.Fatalf("simulate legacy schema drop %s: %v", col, err)
