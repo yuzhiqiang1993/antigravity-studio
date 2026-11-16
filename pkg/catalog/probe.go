@@ -39,11 +39,18 @@ type HTTPDoer interface {
 	Do(*http.Request) (*http.Response, error)
 }
 
-// Probe 官方模型目录探针。
-//
-// 维护真实拉取到的原始报文、解析后的模型列表与快照，供 UI 与代理注入链路消费。
+// Source 标识目录所属宿主与账号；Generation 阻止切走再切回后的旧请求提交。
+type Source struct {
+	Host       string `json:"host"`
+	AccountID  string `json:"account_id"`
+	Generation uint64 `json:"generation"`
+}
+
+// Probe 保存真实官方目录；配置来源解析器后，读取和提交都必须匹配当前来源。
 type Probe struct {
-	mu sync.RWMutex
+	mu             sync.RWMutex
+	source         Source
+	sourceProvider func() Source
 
 	// rawBody 最近一次成功拉取的原始 JSON 报文
 	rawBody string
@@ -83,6 +90,26 @@ func NewProbeWithHTTPDoer(doer HTTPDoer, provider ...func() string) *Probe {
 	return p
 }
 
+// SetSourceProvider enables account/host-scoped cache reads and commits. Configure before use.
+// The callback runs under the probe lock: it must only read memory, never perform I/O,
+// reenter Probe, or acquire a lock whose owner may call Probe.
+func (p *Probe) SetSourceProvider(provider func() Source) { p.sourceProvider = provider }
+
+func (p *Probe) Source() Source {
+	if p.sourceProvider != nil {
+		return p.sourceProvider()
+	}
+	return Source{}
+}
+
+func (p *Probe) validSourceLocked() bool {
+	return p.sourceProvider == nil || (p.source.AccountID != "" && p.source == p.Source())
+}
+
+func (p *Probe) ApplyRawCatalogForSource(body string, excluded []string, source Source) (bool, error) {
+	return p.applyRawCatalog(body, excluded, true, source)
+}
+
 // userAgent is resolved per request, including retries and debug HTTP doers.
 func (p *Probe) userAgent() string {
 	return network.ResolveCloudCodeUserAgent(p.userAgentProvider)
@@ -111,14 +138,44 @@ func cloudCodeHosts() []string {
 func (p *Probe) RawBody() string {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
+	if !p.validSourceLocked() {
+		return ""
+	}
 	return p.rawBody
+}
+
+// RawBodyForSource never lends a newer account's cache to an older request.
+func (p *Probe) RawBodyForSource(source Source) string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if p.source != source || !p.validSourceLocked() {
+		return ""
+	}
+	return p.rawBody
+}
+
+// ModifiedCatalogForSource 是模型页与宿主下发共用的目录构建入口。
+// 保留原报文的 raw/envelope 结构，构建后再次校验来源，避免下发切换前的目录。
+func (p *Probe) ModifiedCatalogForSource(source Source, cfg *model.AppConfig, port int) (string, error) {
+	raw := p.RawBodyForSource(source)
+	if strings.TrimSpace(raw) == "" {
+		return "", fmt.Errorf("所选来源的官方目录尚未同步或已变更")
+	}
+	body, err := BuildModifiedCatalog(raw, cfg, port, p.OfficialRuntimeModelIDs())
+	if err != nil {
+		return "", err
+	}
+	if p.RawBodyForSource(source) == "" {
+		return "", fmt.Errorf("官方目录来源已变更，请重试")
+	}
+	return body, nil
 }
 
 // Models 返回最近一次解析后的官方模型列表（返回副本，避免调用方修改内部状态）。
 func (p *Probe) Models() []model.OfficialCatalogModel {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	if len(p.models) == 0 {
+	if !p.validSourceLocked() || len(p.models) == 0 {
 		return []model.OfficialCatalogModel{}
 	}
 	return slices.Clone(p.models)
@@ -128,7 +185,7 @@ func (p *Probe) Models() []model.OfficialCatalogModel {
 func (p *Probe) IdentityModels() []model.OfficialCatalogModel {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	if len(p.identityModels) == 0 {
+	if !p.validSourceLocked() || len(p.identityModels) == 0 {
 		return []model.OfficialCatalogModel{}
 	}
 	return slices.Clone(p.identityModels)
@@ -138,6 +195,14 @@ func (p *Probe) IdentityModels() []model.OfficialCatalogModel {
 func (p *Probe) Snapshot() model.OfficialCatalogSnapshot {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
+	if !p.validSourceLocked() {
+		return model.OfficialCatalogSnapshot{Models: []model.OfficialCatalogModel{}}
+	}
+	if p.snapshot.Models == nil {
+		snap := p.snapshot
+		snap.Models = []model.OfficialCatalogModel{}
+		return snap
+	}
 	return p.snapshot
 }
 
@@ -145,7 +210,7 @@ func (p *Probe) Snapshot() model.OfficialCatalogSnapshot {
 func (p *Probe) HasData() bool {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	return len(p.models) > 0
+	return p.validSourceLocked() && len(p.models) > 0
 }
 
 // Clear 清空所有已缓存的官方目录数据。
@@ -227,7 +292,11 @@ func ExcludedCustomModelIDs(cfg *model.AppConfig) []string {
 	return out
 }
 
-func (p *Probe) applyRawCatalog(body string, excludedModelIDs []string, onlyIfChanged bool) (bool, error) {
+func (p *Probe) applyRawCatalog(body string, excludedModelIDs []string, onlyIfChanged bool, sources ...Source) (bool, error) {
+	var source Source
+	if len(sources) > 0 {
+		source = sources[0]
+	}
 	if strings.TrimSpace(body) == "" {
 		return false, nil
 	}
@@ -261,6 +330,16 @@ func (p *Probe) applyRawCatalog(body string, excludedModelIDs []string, onlyIfCh
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
+	if p.sourceProvider != nil && (source.AccountID == "" || source != p.Source()) {
+		return false, fmt.Errorf("官方目录账号或宿主已变更，请重新同步")
+	}
+	if p.source != source {
+		p.rawBody = ""
+		p.models = nil
+		p.identityModels = nil
+		p.officialRuntimeIDs = nil
+	}
+	p.source = source
 	if onlyIfChanged && len(p.models) > 0 &&
 		reflect.DeepEqual(p.models, incoming) &&
 		reflect.DeepEqual(p.identityModels, identityModels) &&
@@ -336,6 +415,8 @@ func sortModels(list []model.OfficialCatalogModel) {
 
 // FetchOptions 拉取官方模型所需的运行时参数。
 type FetchOptions struct {
+	HTTPClient HTTPDoer
+	Source     Source
 	// AccessToken 当前账号的访问令牌
 	AccessToken string
 	// RefreshToken 当前账号的刷新令牌（可选，用于 401 自动续期）
@@ -389,8 +470,16 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 	}
 
 	for {
-		result, err := p.executeFetch(ctx, token, opts.ExcludedModelIDs)
+		client := opts.HTTPClient
+		if client == nil {
+			client = p.httpClient
+		}
+		worker := NewProbeWithHTTPDoer(client, p.userAgentProvider)
+		result, err := worker.executeFetch(ctx, token, opts.ExcludedModelIDs)
 		if err == nil {
+			if _, err := p.applyRawCatalog(worker.RawBody(), opts.ExcludedModelIDs, false, opts.Source); err != nil {
+				return nil, err
+			}
 			result.RefreshedIn = refreshedIn
 			return result, nil
 		}
