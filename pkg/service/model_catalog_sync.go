@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"flag"
 	"fmt"
 	"log"
 	"os"
@@ -106,8 +108,7 @@ func (s *StudioService) ExplainNetworkDiagnosis(diag model.NetworkDiagnosis) str
 
 // SyncOfficialModels 从 Google 官方 CloudCode PA 端点真实拉取官方模型目录
 //
-// 1:1 对齐 Kotlin `ProviderModelDelegate.syncOfficialModels()`：
-//   - 取当前池中首个 ACTIVE 账号的凭据（含 token 自动续期）；
+//   - 使用所选账号或所选宿主当前登录账号的凭据（含 token 自动续期）；
 //   - 调用 `/v1internal:loadCodeAssist` 取 projectId；
 //   - 调用 `/v1internal:fetchAvailableModels` 拉取并解析官方模型；
 //   - 成功后广播事件，让前端刷新模型矩阵并持久化到本地磁盘快照缓存。
@@ -115,32 +116,125 @@ func (s *StudioService) SyncOfficialModels() error {
 	return s.syncOfficialModels(s.operationContext())
 }
 
+// EnsureOfficialCatalog 确保当前所选宿主与账号对应的官方模型目录已就绪（命中内存或同源磁盘缓存时零请求返回）。
+func (s *StudioService) EnsureOfficialCatalog() error {
+	return s.ensureOfficialCatalog(s.operationContext())
+}
+
+func (s *StudioService) ensureOfficialCatalog(ctx context.Context) error {
+	if s == nil || s.catalogProbe == nil {
+		return fmt.Errorf("官方模型探针未初始化")
+	}
+	source := s.officialCatalogSource()
+	if s.catalogProbe.RawBodyForSource(source) != "" {
+		return nil
+	}
+
+	s.catalogEnsureMu.Lock()
+	defer s.catalogEnsureMu.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	_ = s.effectiveOfficialCatalogHost()
+	source = s.officialCatalogSource()
+	if s.catalogProbe.RawBodyForSource(source) != "" {
+		return nil
+	}
+
+	s.loadOfficialCatalogCache()
+	source = s.officialCatalogSource()
+	if s.catalogProbe.RawBodyForSource(source) != "" {
+		if s.eventBus != nil {
+			s.eventBus.Emit(EventModelCatalogUpdate, map[string]any{
+				"count":  len(s.catalogProbe.Models()),
+				"source": "disk_cache",
+			})
+		}
+		return nil
+	}
+
+	return s.syncOfficialModelsLocked(ctx)
+}
+
+func (s *StudioService) handleHostActiveAccountChanged() {
+	if s == nil || s.catalogProbe == nil {
+		return
+	}
+	if s.configStore != nil && strings.TrimSpace(s.configStore.Get().OfficialCatalogAccountID) != "" {
+		return
+	}
+	s.lifecycleMu.Lock()
+	if s.closed || !s.started || s.lifecycleCtx == nil {
+		s.lifecycleMu.Unlock()
+		return
+	}
+	ctx := s.lifecycleCtx
+	s.backgroundWG.Add(1)
+	s.lifecycleMu.Unlock()
+
+	go func() {
+		defer s.backgroundWG.Done()
+		if flag.Lookup("test.v") == nil {
+			s.reconcileOfficialCatalogAfterHostChange(ctx)
+			return
+		}
+		if !s.catalogProbe.HasData() && s.eventBus != nil && ctx.Err() == nil {
+			s.eventBus.Emit(EventModelCatalogUpdate, map[string]any{
+				"count":  0,
+				"source": "source_invalidated",
+			})
+		}
+	}()
+}
+
+func (s *StudioService) reconcileOfficialCatalogAfterHostChange(ctx context.Context) {
+	if s == nil || s.catalogProbe == nil || ctx.Err() != nil {
+		return
+	}
+	if s.configStore != nil && strings.TrimSpace(s.configStore.Get().OfficialCatalogAccountID) != "" {
+		return
+	}
+	if err := s.ensureOfficialCatalog(ctx); err == nil {
+		return
+	}
+	if !s.catalogProbe.HasData() && s.eventBus != nil && ctx.Err() == nil {
+		s.eventBus.Emit(EventModelCatalogUpdate, map[string]any{
+			"count":  0,
+			"source": "source_invalidated",
+		})
+	}
+}
+
 func (s *StudioService) syncOfficialModels(ctx context.Context) error {
+	if s == nil || s.catalogProbe == nil {
+		return fmt.Errorf("官方模型探针未初始化")
+	}
+	s.catalogEnsureMu.Lock()
+	defer s.catalogEnsureMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.syncOfficialModelsLocked(ctx)
+}
+
+func (s *StudioService) syncOfficialModelsLocked(ctx context.Context) error {
 	if s.catalogProbe == nil {
 		return fmt.Errorf("官方模型探针未初始化")
 	}
 
-	accounts := s.accountStore.GetAccounts()
-	var active *model.AccountInfo
-	for i := range accounts {
-		if accounts[i].IsActive && accounts[i].Status != model.AccountStatusError {
-			active = &accounts[i]
-			break
-		}
+	// 冷启动探测只发生在主动同步入口，不进入 probe 的缓存读写锁。
+	_ = s.effectiveOfficialCatalogHost()
+	source := s.officialCatalogSource()
+	active, err := s.resolveOfficialCatalogAccount(source.Host)
+	if err != nil {
+		return err
 	}
-	if active == nil {
-		for i := range accounts {
-			if accounts[i].Status == model.AccountStatusActive || accounts[i].Status == "" {
-				active = &accounts[i]
-				break
-			}
-		}
+	if active.ID != source.AccountID {
+		return fmt.Errorf("官方目录账号已变更，请重新同步")
 	}
-	if active == nil && len(accounts) > 0 {
-		active = &accounts[0]
-	}
-	if active == nil {
-		return fmt.Errorf("请先在「账号配额」页添加或激活有效账号")
+	if s.clientRegistry == nil {
+		return fmt.Errorf("账号网络客户端未初始化")
 	}
 
 	cfg := s.configStore.Get()
@@ -152,6 +246,8 @@ func (s *StudioService) syncOfficialModels(ctx context.Context) error {
 	excludedModelIDs := catalog.ExcludedCustomModelIDs(&cfg)
 
 	result, err := s.catalogProbe.Fetch(ctx, catalog.FetchOptions{
+		HTTPClient:       s.clientRegistry.GetAPIClient(active),
+		Source:           source,
 		AccessToken:      active.Tokens.AccessToken,
 		RefreshToken:     active.Tokens.RefreshToken,
 		ExpiryTimestamp:  active.Tokens.ExpiryTimestamp,
@@ -167,8 +263,8 @@ func (s *StudioService) syncOfficialModels(ctx context.Context) error {
 	s.reconcileCustomRuntimeModelIDs()
 
 	// 持久化到本地磁盘缓存，保障下次启动时直接呈现真实快照
-	if s.catalogProbe.RawBody() != "" {
-		s.persistOfficialCatalogCache(s.catalogProbe.RawBody())
+	if raw := s.catalogProbe.RawBodyForSource(source); raw != "" {
+		s.persistOfficialCatalogCache(raw, source)
 	}
 
 	if s.eventBus != nil {
@@ -181,7 +277,32 @@ func (s *StudioService) syncOfficialModels(ctx context.Context) error {
 	return nil
 }
 
-func (s *StudioService) persistOfficialCatalogCache(rawBody string) {
+type officialCatalogCache struct {
+	Source catalog.Source `json:"source"`
+	Body   string         `json:"body"`
+}
+
+// readOfficialCatalogCache 将磁盘快照绑定到本进程当前选择代次。
+// 磁盘来源只比较宿主和账号；Generation 仅用于阻止本进程的在途旧请求提交。
+func (s *StudioService) readOfficialCatalogCache() (officialCatalogCache, bool) {
+	if s == nil || s.paths == nil {
+		return officialCatalogCache{}, false
+	}
+	current := s.officialCatalogSource()
+	if current.AccountID == "" {
+		return officialCatalogCache{}, false
+	}
+	data, err := os.ReadFile(s.paths.OfficialCatalogCacheFile())
+	var cached officialCatalogCache
+	if err != nil || json.Unmarshal(data, &cached) != nil || strings.TrimSpace(cached.Body) == "" ||
+		cached.Source.Host != current.Host || cached.Source.AccountID != current.AccountID {
+		return officialCatalogCache{}, false
+	}
+	cached.Source = current
+	return cached, current == s.officialCatalogSource()
+}
+
+func (s *StudioService) persistOfficialCatalogCache(rawBody string, source catalog.Source) {
 	if s == nil || s.paths == nil || strings.TrimSpace(rawBody) == "" {
 		return
 	}
@@ -189,7 +310,10 @@ func (s *StudioService) persistOfficialCatalogCache(rawBody string) {
 	if err := os.MkdirAll(filepath.Dir(cachePath), 0755); err != nil {
 		return
 	}
-	_ = store.WriteFileAtomically(cachePath, []byte(rawBody), true)
+	data, err := json.Marshal(officialCatalogCache{Source: source, Body: rawBody})
+	if err == nil {
+		_ = store.WriteFileAtomically(cachePath, data, true)
+	}
 }
 
 // handleProxyOfficialCatalogUpdated 处理代理透传权威刷新全局官方目录后的落盘、事件广播与活跃主号配额补齐。
@@ -197,7 +321,11 @@ func (s *StudioService) handleProxyOfficialCatalogUpdated(rawBody, accountID str
 	if s == nil {
 		return
 	}
-	s.persistOfficialCatalogCache(rawBody)
+	source := s.officialCatalogSource()
+	if source.AccountID == "" || source.AccountID != accountID || s.catalogProbe == nil || s.catalogProbe.RawBody() != rawBody {
+		return
+	}
+	s.persistOfficialCatalogCache(rawBody, source)
 	s.reconcileCustomRuntimeModelIDs()
 
 	models := []model.OfficialCatalogModel(nil)

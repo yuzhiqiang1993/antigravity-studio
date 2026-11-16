@@ -1,0 +1,404 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"reflect"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+)
+
+type catalogAccountTransport func(*http.Request) (*http.Response, error)
+
+func (f catalogAccountTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestOfficialCatalogAccountSelectionAndScopedClient(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfg, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []model.AccountInfo{
+		{ID: "primary", IsActive: true, Profile: model.AccountProfile{Email: "primary@example.com"}, Tokens: model.OAuthTokens{AccessToken: "primary-token"}},
+		{ID: "selected", Profile: model.AccountProfile{Email: "selected@example.com"}, Tokens: model.OAuthTokens{AccessToken: "selected-token"}, ProxyConfig: &model.AccountProxyConfig{Enabled: true, Protocol: model.OutboundProxyProtocolHTTP, Host: "unused.invalid", Port: 8080}},
+	} {
+		if err := accounts.SaveAccount(a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	registry := network.NewRegistry()
+	defer registry.CloseAll()
+	s := &StudioService{configStore: cfg, accountStore: accounts, catalogProbe: catalog.NewProbe(), clientRegistry: registry, paths: paths}
+	s.catalogProbe.SetSourceProvider(s.officialCatalogSource)
+	staleEmail := "primary@example.com"
+	s.updateObservedHosts([]model.HostDetailedStatus{{Type: model.HostTypeApp, IsInstalled: true, IsRunning: true, ActiveEmail: &staleEmail}})
+	if source := s.officialCatalogSource(); source.AccountID != "" {
+		t.Fatal("explicit logout was overridden by observed host or primary account")
+	}
+	if err := s.SyncOfficialModels(); err == nil || !strings.Contains(err.Error(), "未登录") {
+		t.Fatalf("missing login fell back to primary: %v", err)
+	}
+	if err := s.SetOfficialCatalogAccount("missing"); err == nil {
+		t.Fatal("accepted unknown account")
+	}
+	if cfg.Get().OfficialCatalogAccountID != "" {
+		t.Fatal("invalid selection persisted")
+	}
+	if err := s.SetOfficialCatalogAccount("selected"); err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.resolveOfficialCatalogAccount("app")
+	if err != nil || a.ID != "selected" {
+		t.Fatalf("selection: %v %v", a, err)
+	}
+	calls := 0
+	registry.GetAPIClient(a).Transport = catalogAccountTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.Header.Get("Authorization") != "Bearer selected-token" {
+			t.Error("wrong account token")
+		}
+		body := `{"models":{"selected-model":{"displayName":"Selected"}}}`
+		if strings.HasSuffix(r.URL.Path, "loadCodeAssist") {
+			body = `{"cloudaicompanionProject":"selected-project"}`
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})
+	if err := s.SyncOfficialModels(); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 || !s.catalogProbe.HasData() {
+		t.Fatalf("selected client calls=%d", calls)
+	}
+	// 新进程代次回到零，磁盘缓存只以宿主/账号匹配，再绑定新代次。
+	restarted := &StudioService{configStore: cfg, accountStore: accounts, paths: paths, catalogProbe: catalog.NewProbe()}
+	restarted.catalogProbe.SetSourceProvider(restarted.officialCatalogSource)
+	if snap := restarted.effectiveOfficialCatalogSnapshot(); len(snap.Models) != 1 || snap.Models[0].CatalogModelID != "selected-model" {
+		t.Fatalf("title fallback did not unwrap matching cache after restart: %+v", snap)
+	}
+	restarted.loadOfficialCatalogCache()
+	if raw := restarted.catalogProbe.RawBodyForSource(restarted.officialCatalogSource()); raw == "" {
+		t.Fatal("disk generation was not rebound on restart")
+	}
+	if err := restarted.SetOfficialCatalogHost("cli"); err != nil {
+		t.Fatal(err)
+	}
+	if snap := restarted.effectiveOfficialCatalogSnapshot(); len(snap.Models) != 0 {
+		t.Fatal("title fallback borrowed another host cache")
+	}
+	restarted.loadOfficialCatalogCache()
+	if restarted.catalogProbe.HasData() {
+		t.Fatal("startup restored another host cache")
+	}
+	if err := restarted.SetOfficialCatalogHost("app"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetOfficialCatalogAccount("primary"); err != nil {
+		t.Fatal(err)
+	}
+	if s.catalogProbe.HasData() {
+		t.Fatal("previous account cache remained visible")
+	}
+	s.loadOfficialCatalogCache()
+	if snap := s.effectiveOfficialCatalogSnapshot(); len(snap.Models) != 0 {
+		t.Fatal("title fallback borrowed another account cache")
+	}
+	if s.catalogProbe.HasData() {
+		t.Fatal("previous account disk cache restored")
+	}
+	if err := cfg.Update(func(c *model.AppConfig) error { c.OfficialCatalogAccountID = "deleted"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.resolveOfficialCatalogAccount("app"); err == nil {
+		t.Fatal("deleted explicit account fell back")
+	}
+}
+
+func TestSelectedCatalogGatewayMatchesStudioModifiedCatalog(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfg, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []model.AccountInfo{
+		{ID: "a", Profile: model.AccountProfile{Email: "a@example.com"}, Tokens: model.OAuthTokens{AccessToken: "a-token"}},
+		{ID: "b", IsActive: true, Profile: model.AccountProfile{Email: "b@example.com"}, Tokens: model.OAuthTokens{AccessToken: "b-token"}},
+	} {
+		if err := accounts.SaveAccount(a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bindingID := "binding"
+	if err := cfg.Update(func(c *model.AppConfig) error {
+		c.AccountPoolRelayConfig.Enabled = true
+		c.OfficialCatalogAccountID = "a"
+		c.DisabledOfficialCatalogModelIDs = []string{"disabled"}
+		c.Providers = []model.Provider{{ID: "provider", Enabled: true, Protocol: model.ProtocolOpenAIChatCompletions}}
+		c.ProviderModelBindings = []model.ProviderModelBinding{{BindingID: bindingID, ProviderConfigID: "provider", ProviderModelID: "custom-model", DisplayName: "Custom", Enabled: true, Capabilities: model.ModelCapabilities{Roles: []model.ModelRole{model.ModelRoleAgent}}}}
+		c.ModelRouteVariants = []model.ModelRouteVariant{{VariantID: "variant", BindingID: &bindingID, CatalogModelID: "byok-custom", RuntimeModelID: "MODEL_PLACEHOLDER_M900", DisplayName: "Custom", Kind: model.ModelVariantReasoningVariant, Enabled: true}}
+		c.CompressionPolicyAssignments = []model.ModelCompressionPolicyAssignment{{TargetType: model.CompressionTargetOfficialCatalog, TargetID: "a-model", Policy: model.ModelCompressionPolicy{Enabled: true, TokenThreshold: 12345, MaxTokenLimit: 24000, Strategy: "CHECKPOINT_STRATEGY_SAME_MODEL"}}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	registry := network.NewRegistry()
+	defer registry.CloseAll()
+	gateway := proxy.NewServer(cfg, accounts, nil, nil, nil, nil)
+	s := &StudioService{paths: paths, configStore: cfg, accountStore: accounts, clientRegistry: registry, catalogProbe: catalog.NewProbe(), proxyServer: gateway}
+	s.catalogProbe.SetSourceProvider(s.officialCatalogSource)
+	gateway.SetOfficialCatalogSourceProvider(s.officialCatalogSource)
+	gateway.SetOfficialCatalogSync(s.syncOfficialModels)
+	gateway.SetCatalogProbe(s.catalogProbe)
+	gateway.SetClientRegistry(registry)
+	// 仅绑定隔离测试的环回空闲端口，不运行真实宿主或连接真实上游。
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	_ = listener.Close()
+	port, err = gateway.Start(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = gateway.Stop() })
+	const raw = `{"models":{"a-model":{"displayName":"Account A","model":"MODEL_PLACEHOLDER_M401","endpoint":"https://cloudcode-pa.googleapis.com"},"disabled":{"displayName":"Disabled"}}}`
+	account, err := s.resolveOfficialCatalogAccount("app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{raw, `{"response":` + raw + `}`} {
+		s.catalogProbe.Clear()
+		calls := 0
+		registry.GetAPIClient(account).Transport = catalogAccountTransport(func(r *http.Request) (*http.Response, error) {
+			calls++
+			if r.Header.Get("Authorization") != "Bearer a-token" {
+				t.Error("host B changed selected fetch identity")
+			}
+			response := body
+			if strings.HasSuffix(r.URL.Path, "loadCodeAssist") {
+				response = `{"cloudaicompanionProject":"a-project"}`
+			}
+			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(response))}, nil
+		})
+		client := &http.Client{Timeout: 5 * time.Second}
+		for range 2 {
+			req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:%d/v1internal:fetchAvailableModels", port), strings.NewReader(`{"project":"wrong-host-project"}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer b-token")
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != 200 {
+				t.Fatalf("gateway: %d %s", resp.StatusCode, got)
+			}
+			var actual, expected any
+			if err := json.Unmarshal(got, &actual); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(s.GetOfficialCatalogModified()), &expected); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(actual, expected) {
+				t.Fatalf("gateway differs from Studio: %s", got)
+			}
+			if !strings.Contains(string(got), "byok-custom") || strings.Contains(string(got), `"disabled"`) || !strings.Contains(string(got), "12345") || strings.Contains(string(got), "https://cloudcode-pa.googleapis.com") {
+				t.Fatalf("missing transformations: %s", got)
+			}
+			_, enveloped := actual.(map[string]any)["response"]
+			if enveloped != strings.HasPrefix(body, `{"response"`) {
+				t.Fatal("raw/envelope shape changed")
+			}
+		}
+		if calls != 2 {
+			t.Fatalf("warm request fetched upstream: %d calls", calls)
+		}
+	}
+	// 已配置 BYOK 也不能把同步失败伪装成完整目录成功。
+	s.catalogProbe.Clear()
+	gateway.SetOfficialCatalogSync(func(context.Context) error { return errors.New("isolated unavailable catalog") })
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Post(fmt.Sprintf("http://127.0.0.1:%d/v1internal:fetchAvailableModels", port), "application/json", strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	failure, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusBadGateway || strings.Contains(string(failure), "byok-custom") {
+		t.Fatalf("sync failure disguised as BYOK-only success: %d %s", resp.StatusCode, failure)
+	}
+}
+
+func TestOfficialCatalogHostEmailAliasesAndFallback(t *testing.T) {
+	observedEmail := " Observed@Example.com "
+	for _, host := range []string{"app", "cli", "ide", "vscode", "extension"} {
+		t.Run(host, func(t *testing.T) {
+			key := host
+			if key == "extension" {
+				key = "vscode"
+			}
+			for _, observedType := range []string{key, host} {
+				hosts := []model.HostDetailedStatus{{Type: observedType, IsRunning: true, ActiveEmail: &observedEmail}}
+				for _, tc := range []struct {
+					name   string
+					emails map[string]string
+					want   string
+				}{
+					{"present", map[string]string{key: " Current@Example.com ", "app_cli": "other@example.com"}, "current@example.com"},
+					{"logged_out", map[string]string{key: "", "app_cli": "other@example.com"}, ""},
+					{"blank", map[string]string{key: "  ", "app_cli": "other@example.com"}, ""},
+					{"missing", map[string]string{"app_cli": "other@example.com"}, "observed@example.com"},
+				} {
+					if got := officialCatalogHostEmail(host, tc.emails, hosts); got != tc.want {
+						t.Fatalf("%s observed=%s: got %q want %q", tc.name, observedType, got, tc.want)
+					}
+				}
+				hosts[0].IsRunning = false
+				if got := officialCatalogHostEmail(host, map[string]string{"app_cli": "other@example.com"}, hosts); got != "" {
+					t.Fatal("non-running host supplied login")
+				}
+				hosts[0].IsRunning = true
+				hosts[0].ActiveEmail = nil
+				if got := officialCatalogHostEmail(host, nil, hosts); got != "" {
+					t.Fatal("missing active email supplied login")
+				}
+			}
+		})
+	}
+	if got := officialCatalogHostEmail("app", map[string]string{"app_cli": "other@example.com"}, []model.HostDetailedStatus{{Type: "cli", IsRunning: true, ActiveEmail: &observedEmail}}); got != "" {
+		t.Fatal("App borrowed another host login")
+	}
+}
+
+func TestEnsureOfficialCatalogSingleFlightDiskFallbackAndHostReconcile(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfg, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := model.AccountInfo{
+		ID:      "selected",
+		Profile: model.AccountProfile{Email: "selected@example.com"},
+		Tokens:  model.OAuthTokens{AccessToken: "selected-token"},
+	}
+	if err := accounts.SaveAccount(account); err != nil {
+		t.Fatal(err)
+	}
+	registry := network.NewRegistry()
+	defer registry.CloseAll()
+
+	s := &StudioService{
+		paths:          paths,
+		configStore:    cfg,
+		accountStore:   accounts,
+		clientRegistry: registry,
+		catalogProbe:   catalog.NewProbe(),
+		eventBus:       NewEventBus(),
+	}
+	s.catalogProbe.SetSourceProvider(s.officialCatalogSource)
+	s.updateObservedHosts([]model.HostDetailedStatus{{Type: model.HostTypeApp, IsInstalled: true, IsRunning: false}})
+	if err := s.SetOfficialCatalogAccount("selected"); err != nil {
+		t.Fatal(err)
+	}
+
+	var requests atomic.Int32
+	registry.GetAPIClient(&account).Transport = catalogAccountTransport(func(r *http.Request) (*http.Response, error) {
+		requests.Add(1)
+		body := `{"models":{"selected-model":{"displayName":"Selected"}}}`
+		if strings.HasSuffix(r.URL.Path, "loadCodeAssist") {
+			body = `{"cloudaicompanionProject":"selected-project"}`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs <- s.EnsureOfficialCatalog()
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("EnsureOfficialCatalog failed: %v", err)
+		}
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("concurrent EnsureOfficialCatalog made %d upstream requests, want 2 (single fetch)", got)
+	}
+
+	// 热命中时零网络请求。
+	if err := s.EnsureOfficialCatalog(); err != nil {
+		t.Fatal(err)
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("warm EnsureOfficialCatalog made extra upstream requests: %d", got)
+	}
+
+	// 清空内存探针后可从匹配的磁盘缓存零请求恢复。
+	s.catalogProbe.Clear()
+	if err := s.EnsureOfficialCatalog(); err != nil {
+		t.Fatal(err)
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("disk cache hit made extra upstream requests: %d", got)
+	}
+	if snap := s.GetOfficialCatalog(); len(snap.Models) != 1 || snap.Models[0].CatalogModelID != "selected-model" {
+		t.Fatalf("disk cache recovery mismatch: %+v", snap)
+	}
+
+	// 显式选择账号时，宿主变更改进不会覆盖当前已选目录。
+	s.reconcileOfficialCatalogAfterHostChange(context.Background())
+	if snap := s.GetOfficialCatalog(); len(snap.Models) != 1 || snap.Models[0].CatalogModelID != "selected-model" {
+		t.Fatalf("explicit account was cleared on host change: %+v", snap)
+	}
+
+	// 切回跟随宿主（且未登录）后对账，应失效旧目录且 GetOfficialCatalog 返回非 nil 空切片。
+	if err := s.SetOfficialCatalogAccount(""); err != nil {
+		t.Fatal(err)
+	}
+	s.reconcileOfficialCatalogAfterHostChange(context.Background())
+	if snap := s.GetOfficialCatalog(); snap.Models == nil || len(snap.Models) != 0 {
+		t.Fatalf("logged-out host reconcile must return non-nil empty models slice, got %#v", snap.Models)
+	}
+}

@@ -640,6 +640,17 @@ func TestTitleModelOptionsAndUpdateZeroHardcoding(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if opts := svc.GetAiTitleModelOptions(); len(opts) != 0 {
+		t.Fatal("legacy cache without provenance must not supply title models")
+	}
+	if err := accounts.SaveAccount(model.AccountInfo{ID: "catalog-account", Profile: model.AccountProfile{Email: "catalog@example.com"}, Tokens: model.OAuthTokens{AccessToken: "test-token"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SetOfficialCatalogAccount("catalog-account"); err != nil {
+		t.Fatal(err)
+	}
+	svc.persistOfficialCatalogCache(cacheJSON, svc.officialCatalogSource())
+
 	opts := svc.GetAiTitleModelOptions()
 	if len(opts) != 2 {
 		t.Fatalf("expected 2 valid text gemini options from disk cache, got %d: %+v", len(opts), opts)

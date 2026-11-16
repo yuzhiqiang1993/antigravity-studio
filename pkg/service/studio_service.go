@@ -5,7 +5,6 @@ import (
 	"flag"
 	"log"
 	"maps"
-	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,6 +26,9 @@ import (
 
 // StudioService 面向前端暴露的统一应用服务（MyGo 自动生成前端 TypeScript 绑定）
 type StudioService struct {
+	officialCatalogGeneration atomic.Uint64
+	catalogEnsureMu           sync.Mutex
+
 	mu                    sync.RWMutex
 	pricingMu             sync.Mutex // 串行配置提交、价格加载与 proxy 快照发布。
 	lifecycleMu           sync.Mutex
@@ -199,11 +201,15 @@ func NewStudioServiceWithDependencies(
 			hostManager,
 			nil,
 			func(_, _ string) {
-				if cur := svcPtr.Load(); cur != nil {
+				cur := svcPtr.Load()
+				if cur != nil {
 					cur.enforceRelayAccountCountGuard()
 				}
 				if eventBus != nil && hostAccountSync != nil {
 					eventBus.Emit(EventHostActiveEmailsChanged, hostAccountSync.ActiveHostEmails())
+				}
+				if cur != nil {
+					cur.handleHostActiveAccountChanged()
 				}
 			},
 		)
@@ -317,13 +323,7 @@ func NewStudioServiceWithDependencies(
 		proxyServer.SetClientRegistry(clientRegistry)
 	}
 
-	catalogProbe := catalog.NewProbeWithHTTPDoer(&http.Client{
-		Timeout:   30 * time.Second,
-		Transport: clientRegistry.GlobalTransport(),
-	}, userAgentProvider)
-	if proxyServer != nil {
-		proxyServer.SetCatalogProbe(catalogProbe)
-	}
+	catalogProbe := catalog.NewProbe(userAgentProvider)
 
 	resolver := deps.ParentSessionResolver
 	if resolver == nil {
@@ -392,6 +392,13 @@ func NewStudioServiceWithDependencies(
 				}
 			},
 		)
+	}
+
+	catalogProbe.SetSourceProvider(svc.officialCatalogSource)
+	if proxyServer != nil {
+		proxyServer.SetOfficialCatalogSourceProvider(svc.officialCatalogSource)
+		proxyServer.SetOfficialCatalogSync(svc.ensureOfficialCatalog)
+		proxyServer.SetCatalogProbe(catalogProbe)
 	}
 
 	if proxyServer != nil && hostAccountSync != nil {

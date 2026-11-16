@@ -35,6 +35,7 @@ type AppConfig struct {
 	CompressionPolicyAssignments    []ModelCompressionPolicyAssignment `json:"compression_policy_assignments"`
 	DisabledOfficialCatalogModelIDs []string                           `json:"disabled_official_catalog_model_ids"`
 	OfficialCatalogHost             string                             `json:"official_catalog_host"`
+	OfficialCatalogAccountID        string                             `json:"official_catalog_account_id"` // 空值使用所选宿主当前登录账号
 	CustomHostPaths                 map[string]string                  `json:"custom_host_paths"`
 	AccountPoolRelayConfig          AccountPoolRelayConfig             `json:"account_pool_relay_config"`
 	DefaultSwitchTarget             string                             `json:"default_switch_target"`
