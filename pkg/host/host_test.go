@@ -22,6 +22,31 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
+func TestHostManagerSharesInjectedProcessScanner(t *testing.T) {
+	manager := NewHostManager()
+	scans := 0
+	manager.SetProcessScanner(func(ctx context.Context) ([]ProcessSnapshot, error) {
+		scans++
+		return nil, ctx.Err()
+	})
+	ctx := context.Background()
+	if _, err := manager.scanHostsContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if candidates, err := manager.GetConnectRPCHandler().DiscoverLanguageServers(ctx); err != nil || len(candidates) != 0 {
+		t.Fatalf("injected RPC discovery = %v, %v", candidates, err)
+	}
+	cdp := NewCDPManager()
+	defer cdp.Close()
+	cdp.SetHostManager(manager)
+	if running := cdp.detectRunningHosts(ctx); len(running) != 0 {
+		t.Fatalf("injected CDP discovery = %v", running)
+	}
+	if scans != 3 {
+		t.Fatalf("process scanner calls = %d, want host, RPC and CDP", scans)
+	}
+}
+
 func TestVSCodeRunningProcessIdentity(t *testing.T) {
 	for _, tt := range []struct {
 		name, command string

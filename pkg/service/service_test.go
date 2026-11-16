@@ -22,6 +22,12 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
+func isolateTestHostProcesses(manager *host.HostManager) {
+	manager.SetProcessScanner(func(ctx context.Context) ([]host.ProcessSnapshot, error) {
+		return nil, ctx.Err()
+	})
+}
+
 func TestAccountIPCProjectionCredentials(t *testing.T) {
 	now := time.Now().Unix()
 	cases := []struct {
@@ -409,7 +415,12 @@ func TestBYOKCompressionDefaultsFollowBindingAndRestore(t *testing.T) {
 }
 
 func TestStudioServiceStartCloseIdempotent(t *testing.T) {
-	paths := store.NewAppDataPaths(t.TempDir())
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(key, home)
+	}
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", filepath.Join(home, ".gemini", "antigravity"))
+	paths := store.NewAppDataPaths(home)
 	configStore, err := store.NewConfigStore(paths)
 	if err != nil {
 		t.Fatal(err)
@@ -427,6 +438,7 @@ func TestStudioServiceStartCloseIdempotent(t *testing.T) {
 		},
 	)
 
+	isolateTestHostProcesses(svc.hostManager)
 	svc.proxyServer = &proxy.Server{}
 	if err := configStore.Update(func(cfg *model.AppConfig) error {
 		path := filepath.Join(paths.RootDir(), "missing-pricing.json")
