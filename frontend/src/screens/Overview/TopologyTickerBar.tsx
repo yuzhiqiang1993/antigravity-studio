@@ -1,7 +1,7 @@
 import React, { useState, useLayoutEffect, useMemo, useRef, useCallback, useEffect } from 'react';
 import { ChevronDown, GitBranch, Clock } from 'lucide-react';
 import gsap from 'gsap';
-import type { ActivityLog, ActivityPayload, TopologyEvent } from '../../types';
+import type { ActivityLog, ActivityPayload } from '../../types';
 import { StudioTooltip } from '../../components/StudioTooltip';
 import { StudioSegmented, type StudioSegmentedOption } from '../../components/StudioSegmented';
 import { ActivityDetailDialog } from '../Activity/ActivityDetailDialog';
@@ -38,7 +38,6 @@ export const TOPOLOGY_TICKER_HEIGHT = 66;
 export interface TopologyTickerBarProps {
   activeSessions?: TopologySession[];
   recentLogs: ActivityLog[];
-  latestEvent: TopologyEvent | null;
   proxyPort?: number;
   isGatewayRunning?: boolean;
   isDark?: boolean;
