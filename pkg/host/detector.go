@@ -106,6 +106,13 @@ func NewHostManager(onVersionUpdate ...func(hostKey string, info model.HostVersi
 	return m
 }
 
+// SetProcessScanner 在启动后台任务前注入进程扫描器，供宿主探测、RPC 和 CDP 共用。
+// 传入 nil 恢复默认的系统扫描。
+func (m *HostManager) SetProcessScanner(scan func(context.Context) ([]ProcessSnapshot, error)) {
+	m.scanProcessesHook = scan
+	m.connectRPCHandler.scanProcesses = scan
+}
+
 // GetVersionChecker 获取宿主版本检测器实例
 func (m *HostManager) GetVersionChecker() *HostVersionChecker {
 	return m.versionChecker

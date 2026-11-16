@@ -31,7 +31,9 @@ func newTestStudioServiceForCDP(t *testing.T) (*StudioService, *store.AppDataPat
 	if err := os.MkdirAll(fakeAppData, 0o755); err != nil {
 		t.Fatalf("create fake app data dir: %v", err)
 	}
-	t.Setenv("HOME", fakeHome)
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(key, fakeHome)
+	}
 	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", fakeAppData)
 
 	paths := store.NewAppDataPaths(filepath.Join(tmp, "studio-root"))
@@ -64,6 +66,7 @@ func newTestStudioServiceForCDP(t *testing.T) (*StudioService, *store.AppDataPat
 			PricingCatalog: store.NewPricingCatalogFromJSON([]byte(`{}`)),
 		},
 	)
+	isolateTestHostProcesses(svc.hostManager)
 	t.Cleanup(svc.Close)
 	return svc, paths
 }
@@ -806,6 +809,7 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 			PricingCatalog: svc.pricingCatalog,
 		},
 	)
+	isolateTestHostProcesses(svcWithProxy.hostManager)
 	t.Cleanup(svcWithProxy.Close)
 
 	const convLive = "conv-live-stream-01"
@@ -1313,6 +1317,7 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 			},
 		},
 	)
+	isolateTestHostProcesses(svc.hostManager)
 	t.Cleanup(svc.Close)
 
 	const parentConv = "conv-sub-parent-01"
@@ -1724,6 +1729,7 @@ func TestStudioOverviewIgnoresUnproxiedSessions(t *testing.T) {
 			PricingCatalog: baseSvc.pricingCatalog,
 		},
 	)
+	isolateTestHostProcesses(svc.hostManager)
 	t.Cleanup(svc.Close)
 
 	convDir := filepath.Join(paths.SharedRuntimeDir(), "conversations")

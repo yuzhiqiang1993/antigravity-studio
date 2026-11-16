@@ -297,6 +297,7 @@ func TestCLISessionWithoutHistoryJSONLCatalogAndDelete(t *testing.T) {
 		sessionRootsOverride: []sessionRoot{{model.SessionSourceCLI, cliRoot}},
 		hostManager:          host.NewHostManager(),
 	}
+	isolateTestHostProcesses(svc.hostManager)
 
 	items, err := svc.GetSessions(model.SessionFilter{})
 	if err != nil || len(items) != 1 {
@@ -519,6 +520,7 @@ func TestAppSummaryNotificationEvidence(t *testing.T) {
 	cancel()
 	svc.lifecycleCtx = ctx
 	svc.hostManager = host.NewHostManager()
+	isolateTestHostProcesses(svc.hostManager)
 	count, err := svc.DeleteSessions([]string{id})
 	if count != 1 || err == nil || !strings.Contains(err.Error(), "context canceled") || strings.Contains(err.Error(), "删除通知目标未确认") {
 		t.Fatalf("App delete target = %d, %v", count, err)
@@ -708,6 +710,7 @@ func TestMoveSessionWorkspaceSeamlessMultiHostReferences(t *testing.T) {
 		sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, appRoot}, {model.SessionSourceIDE, ideRoot}},
 		hostManager:          host.NewHostManager(),
 	}
+	isolateTestHostProcesses(svc.hostManager)
 
 	// 3. 目标目录：全新目录，尚未被宿主打开，无 projectId
 	targetWorkspace := filepath.Join(home, "my-brand-new-workspace")
