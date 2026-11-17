@@ -109,6 +109,50 @@ export const HOST_DISPLAY_NAME: Record<HostKey, string> = {
   ide: 'Antigravity IDE',
 };
 
+const COMPACT_CLIENT_SOURCE_ALIASES: Record<string, string> = {
+  app: 'Antigravity App',
+  antigravity: 'Antigravity App',
+  'standalone app': 'Antigravity App',
+  'antigravity app': 'Antigravity App',
+  'antigravity 2.0': 'Antigravity App',
+  'antigravity 2': 'Antigravity App',
+  extension: 'VS Code',
+  vscode: 'VS Code',
+  'vs code': 'VS Code',
+  'visual studio code': 'VS Code',
+  'antigravity for vs code': 'VS Code',
+  cockpit: 'VS Code',
+  'antigravity cockpit': 'VS Code',
+  cli: 'Antigravity CLI',
+  'antigravity cli': 'Antigravity CLI',
+  agy: 'Antigravity CLI',
+  ide: 'Antigravity IDE',
+  'antigravity ide': 'Antigravity IDE',
+};
+
+/** 将同一宿主的多种客户端别名归一化为紧凑卡片展示名，避免聚合时出现重复标签 */
+export function canonicalClientSourceName(rawName: unknown): string {
+  const trimmed = String(rawName ?? '').trim();
+  if (!trimmed) return '';
+  const normalized = trimmed.toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+  return COMPACT_CLIENT_SOURCE_ALIASES[normalized] ?? trimmed;
+}
+
+/** 按规范客户端名去重，保留首次出现顺序 */
+export function deduplicateClientSourceNames(names: Iterable<unknown>): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of names) {
+    const canonical = canonicalClientSourceName(raw);
+    if (!canonical) continue;
+    const key = canonical.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(canonical);
+  }
+  return result;
+}
+
 // =============================================================================
 // 2. 会话流转阶段（1:1 对齐 SessionFlowPhase）
 // =============================================================================

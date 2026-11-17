@@ -635,7 +635,7 @@ test('target dispatch cards render three non-overlapping rows with route, quota,
         sessionIds: ['s1'],
         requestIds: ['r1'],
         phase: 'STREAMING_BACK',
-        clientSourceNames: ['VS Code'],
+        clientSourceNames: ['Antigravity for VS Code', 'VS Code'],
         sourceHost: 'extension',
         isSubagent: true,
         isActivelyWorking: true,
@@ -674,6 +674,7 @@ test('target dispatch cards render three non-overlapping rows with route, quota,
   assert.match(html, /子代理/);
   assert.match(html, /生成回复/);
   assert.match(html, /VS Code · gemini-3\.8-flash-high/);
+  assert.doesNotMatch(html, /Antigravity for VS Code,\s*VS Code/);
   assert.match(html, /5h 88\.42%/);
   assert.match(html, /23\.00s/);
   assert.doesNotMatch(html, /tok\/s|1615 tokens|Ctx /);

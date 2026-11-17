@@ -647,6 +647,12 @@ async function main() {
     mkSession({ sessionId: 's1', requestId: 'r1' }),
     mkSession({ sessionId: 's1', requestId: 'r2' }),
   ])[0].activeSessionCount, 1);
+  // 同宿主不同客户端别名（如 Antigravity for VS Code、Cockpit 与 VS Code）合并去重，避免重复展示
+  check('card deduplicates host client aliases', topo.aggregateByAccountAndModel([
+    mkSession({ sessionId: 's1', requestId: 'r1', sourceHost: 'extension', clientSourceName: 'Antigravity for VS Code' }),
+    mkSession({ sessionId: 's2', requestId: 'r2', sourceHost: 'extension', clientSourceName: 'VS Code' }),
+    mkSession({ sessionId: 's3', requestId: 'r3', sourceHost: 'extension', clientSourceName: 'Cockpit' }),
+  ])[0].clientSourceNames, ['VS Code']);
 
   // ---------- 目标模型配额解析（Argon 周配额、5h 优先、三方模型不显示） ----------
   const sampleAccounts = [{ id: 'acc-1', profile: { email: 'a@example.com' } }];

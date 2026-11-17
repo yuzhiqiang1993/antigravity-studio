@@ -5,6 +5,7 @@ import { StudioMarqueeBorder } from '../../../components/StudioMarqueeBorder';
 import type { TargetCardNode } from '../types';
 import {
   composeModelLabel,
+  deduplicateClientSourceNames,
   maskOverviewEmail,
   quotaBadgeClass,
 } from '../types';
@@ -279,12 +280,13 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
   const isServingActive = present && card.isActivelyWorking && card.exitAlpha >= 1;
   const deeperStreamerColor = deeperServingStreamerColor(cableColor, isDark);
 
+  const clientNames = deduplicateClientSourceNames(card.clientSourceNames);
   const rawAccountLabel = card.accountEmailOrProvider.trim();
   const displayAccount = rawAccountLabel
     ? (isPrivacy && card.isOfficial ? maskOverviewEmail(rawAccountLabel) : rawAccountLabel)
-    : (card.isOfficial ? s.overviewOfficialDirect : (card.clientSourceNames[0] || s.overviewOfficialDirect));
+    : (card.isOfficial ? s.overviewOfficialDirect : (clientNames[0] || s.overviewOfficialDirect));
   const modelLabel = composeModelLabel(card.modelName, card.inferenceTier);
-  const clientLabel = card.clientSourceNames.join(', ');
+  const clientLabel = clientNames.join(', ');
   const routeLabel = clientLabel ? `${clientLabel} · ${modelLabel}` : modelLabel;
   // 会话已用耗时统一保留两位小数展示
   const elapsedLabel = `${card.elapsedSeconds.toFixed(2)}s`;
