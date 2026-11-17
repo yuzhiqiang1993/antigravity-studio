@@ -4,6 +4,7 @@ import {
   defaultForCustomModel,
   hasCompressionPolicyChanged,
   resolveOfficialContextLimit,
+  resolveThresholdSliderBounds,
 } from '../src/screens/Models/policyUtils.ts';
 import { mergeDiscoveredTokenLimit } from '../src/screens/Models/configMapper.ts';
 import { resolveModelContextProfile, resolveModelContextWindow } from '../src/utils/modelContextWindow.ts';
@@ -525,4 +526,30 @@ test('hasCompressionPolicyChanged distinguishes unchanged defaults from real ove
     isCustomModel: true,
     hasDefaultPolicy: true,
   }), false);
+});
+
+test('resolveThresholdSliderBounds clamps presets from 50K to limit minus 128K buffer and degrades safely for small limits', () => {
+  const k512 = resolveThresholdSliderBounds(512_000, 32_768);
+  assert.deepEqual(k512, {
+    min: 50_000,
+    max: 384_000,
+    step: 1000,
+    snappedMax: 384_000,
+    hasFull128KBuffer: true,
+  });
+
+  const officialDefault512KiB = resolveThresholdSliderBounds(524_288, 32_768);
+  assert.equal(officialDefault512KiB.min, 50_000);
+  assert.equal(officialDefault512KiB.snappedMax, 396_000);
+  assert.equal(officialDefault512KiB.hasFull128KBuffer, true);
+  assert.ok(524_288 - officialDefault512KiB.snappedMax >= 128_000);
+
+  const k256 = resolveThresholdSliderBounds(256_000, 16_384);
+  assert.equal(k256.min, 50_000);
+  assert.equal(k256.snappedMax, 128_000);
+
+  const smallWindow = resolveThresholdSliderBounds(64_000, 16_384);
+  assert.equal(smallWindow.hasFull128KBuffer, false);
+  assert.ok(smallWindow.min >= 1 && smallWindow.min < smallWindow.snappedMax);
+  assert.ok(smallWindow.snappedMax <= 64_000 - 16_384);
 });
