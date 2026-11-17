@@ -1197,6 +1197,7 @@ export const zhCN = {
   modelsDeleteModel: "删除此模型",
   modelsReasoningLevelLabel: "思考/推理等级",
   modelsCompressionPolicyLabel: "上下文窗口配置",
+  modelsContextLimitLabel: "可用上下文",
   modelsEditPolicy: "编辑配置",
   modelsCopyJson: "复制 JSON",
   modelsProviderNotFound: "模型关联的服务商不存在",

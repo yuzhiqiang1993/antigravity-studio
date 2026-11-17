@@ -1197,6 +1197,7 @@ export const enUS = {
   modelsDeleteModel: "Delete Model",
   modelsReasoningLevelLabel: "Reasoning Level",
   modelsCompressionPolicyLabel: "Context Window Configuration",
+  modelsContextLimitLabel: "Usable Context",
   modelsEditPolicy: "Edit Configuration",
   modelsCopyJson: "Copy JSON",
   modelsProviderNotFound: "Associated provider not found for this model",
