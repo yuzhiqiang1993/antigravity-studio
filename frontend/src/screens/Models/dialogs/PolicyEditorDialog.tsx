@@ -1,12 +1,18 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { AlertCircle, Gauge, Circle, RotateCw } from 'lucide-react';
+import { AlertCircle, Gauge, Circle, RotateCw, RotateCcw } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import type { I18nDictionary } from '../../../i18n';
 import { fillTemplate, formatCommaNumber, formatTokenDisplay } from '../providerUtils';
-import { defaultForCustomModel, hasCompressionPolicyChanged } from '../policyUtils';
+import {
+  defaultForCustomModel,
+  hasCompressionPolicyChanged,
+  resolveThresholdSliderBounds,
+  type ThresholdSliderBounds,
+} from '../policyUtils';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
 import { StudioSegmented } from '../../../components/StudioSegmented';
+import { StudioSlider } from '../../../components/StudioSlider';
 import type { ModelCompressionPolicy, PolicyInputMode, PolicyPresetTab } from '../types';
 
 /** 策略快捷预设档（1:1 对齐 CMP `PolicyPresetTab`）。 */
@@ -18,7 +24,7 @@ interface PresetTabDefinition {
 
 const PRESET_TABS: PresetTabDefinition[] = [
   { tab: 'DEFAULT', limitTokens: null, thresholdTokens: null },
-  { tab: 'K256', limitTokens: 256_000, thresholdTokens: 140_000 },
+  { tab: 'K256', limitTokens: 256_000, thresholdTokens: 128_000 },
   { tab: 'K384', limitTokens: 384_000, thresholdTokens: 210_000 },
   { tab: 'K512', limitTokens: 512_000, thresholdTokens: 280_000 },
   { tab: 'K640', limitTokens: 640_000, thresholdTokens: 350_000 },
@@ -79,7 +85,7 @@ function cleanModelDisplayName(displayName: string | null | undefined, modelId: 
   return cleaned.trim() || raw;
 }
 
-/** 依据初始策略反查命中档位（1:1 对齐 CMP `detectPresetTab`）。 */
+/** 依据初始策略反查命中档位：优先匹配滑块安全区间内的预设/默认容量，保留自定义手输。 */
 function detectPresetTab(
   policy: ModelCompressionPolicy | null | undefined,
   defaultPolicy: ModelCompressionPolicy,
@@ -92,10 +98,21 @@ function detectPresetTab(
   ) {
     return 'DEFAULT';
   }
-  const hit = PRESET_TABS.slice(1, -1).find(
-    (tab) => policy.max_token_limit === tab.limitTokens && policy.token_threshold === tab.thresholdTokens,
-  );
-  return hit ? hit.tab : 'CUSTOM';
+  const outputReserve = policy.max_output_tokens || defaultPolicy.max_output_tokens;
+  const presetHit = PRESET_TABS.slice(1, -1).find((tab) => {
+    if (tab.limitTokens === null || policy.max_token_limit !== tab.limitTokens) return false;
+    const bounds = resolveThresholdSliderBounds(tab.limitTokens, outputReserve);
+    return policy.token_threshold >= bounds.min && policy.token_threshold <= bounds.max;
+  });
+  if (presetHit) return presetHit.tab;
+
+  if (policy.max_token_limit === defaultPolicy.max_token_limit) {
+    const defaultBounds = resolveThresholdSliderBounds(defaultPolicy.max_token_limit, outputReserve);
+    if (policy.token_threshold >= defaultBounds.min && policy.token_threshold <= defaultBounds.max) {
+      return 'DEFAULT';
+    }
+  }
+  return 'CUSTOM';
 }
 
 export interface PolicyEditorDialogProps {
@@ -161,7 +178,7 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
   const isDefaultMode = selectedTab === 'DEFAULT';
   const isCustomMode = selectedTab === 'CUSTOM';
 
-  /** 会话容量上限（预设模式取默认策略值，百分比模式按上下文换算）。 */
+  /** 会话容量上限（预设模式取对应容量，自定义模式按上下文或数值解析）。 */
   const displayLimit = useMemo(() => {
     if (isDefaultMode) return resolvedDefault.max_token_limit;
     if (limitMode === 'PERCENT') {
@@ -175,9 +192,8 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
     return parseTokenOrSuffix(maxLimitText) ?? 0;
   }, [isDefaultMode, limitMode, maxLimitText, contextWindow, resolvedDefault]);
 
-  /** 压缩预备线（预设模式取默认策略值，百分比模式按容量上限换算）。 */
+  /** 压缩预备线（支持预设模式下通过滑块灵活调整，以及自定义模式下按百分比或数值输入）。 */
   const displayThreshold = useMemo(() => {
-    if (isDefaultMode) return resolvedDefault.token_threshold;
     if (thresholdMode === 'PERCENT') {
       const trimmed = thresholdText.trim();
       if (!/^\d+$/.test(trimmed)) return 0;
@@ -186,14 +202,35 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
       return Math.max(Math.floor((displayLimit * pct) / 100), 0);
     }
     return parseTokenOrSuffix(thresholdText) ?? 0;
-  }, [isDefaultMode, thresholdMode, thresholdText, displayLimit, resolvedDefault]);
+  }, [thresholdMode, thresholdText, displayLimit]);
+
+  const thresholdBounds = useMemo(
+    () => resolveThresholdSliderBounds(displayLimit, safeOutputReserve),
+    [displayLimit, safeOutputReserve],
+  );
+
+  const presetDefaultThreshold = useMemo(() => {
+    if (isDefaultMode) return resolvedDefault.token_threshold;
+    const preset = PRESET_TABS.find((item) => item.tab === selectedTab);
+    return preset?.thresholdTokens ?? resolvedDefault.token_threshold;
+  }, [isDefaultMode, selectedTab, resolvedDefault]);
+
+  const handleSliderThresholdChange = useCallback((nextValue: number) => {
+    setThresholdMode('TOKENS');
+    setThresholdText(String(nextValue));
+  }, []);
 
   const thresholdPercent = displayLimit > 0
     ? Math.round((displayThreshold / displayLimit) * 100)
     : 0;
 
+  const isExactDefault =
+    displayLimit === resolvedDefault.max_token_limit &&
+    displayThreshold === resolvedDefault.token_threshold &&
+    safeOutputReserve === resolvedDefault.max_output_tokens;
+
   const validationError = useMemo(() => {
-    if (isDefaultMode) return null;
+    if (isDefaultMode && isExactDefault) return null;
     const limit = displayLimit;
     const threshold = displayThreshold;
     const safeLimit =
@@ -231,9 +268,9 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
       });
     }
     return null;
-  }, [isDefaultMode, displayLimit, displayThreshold, contextWindow, safeOutputReserve, s]);
+  }, [isDefaultMode, isExactDefault, displayLimit, displayThreshold, contextWindow, safeOutputReserve, s]);
 
-  const isValid = isDefaultMode || validationError === null;
+  const isValid = (isDefaultMode && isExactDefault) || validationError === null;
 
   const limitHelperText = useMemo(() => {
     if (contextWindow !== undefined && contextWindow !== null && contextWindow > 0) {
@@ -337,7 +374,7 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
   }, []);
 
   const policyToSave = useMemo((): ModelCompressionPolicy | null => {
-    if (isDefaultMode) return null;
+    if (isDefaultMode && isExactDefault) return null;
     return {
       ...resolvedDefault,
       enabled: true,
@@ -346,7 +383,7 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
       max_output_tokens: safeOutputReserve,
       strategy: resolvedDefault.strategy || 'CHECKPOINT_STRATEGY_SAME_MODEL',
     };
-  }, [isDefaultMode, resolvedDefault, displayThreshold, displayLimit, safeOutputReserve]);
+  }, [isDefaultMode, isExactDefault, resolvedDefault, displayThreshold, displayLimit, safeOutputReserve]);
 
   const hasChanges = useMemo(
     () =>
@@ -491,23 +528,45 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
               }))}
             />
 
-            <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
-              {isDefaultMode ? s.policyDefaultDesc : isCustomMode ? s.policyCustomDesc : s.policyPresetDesc}
+            <span className="text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+              {isDefaultMode && isExactDefault
+                ? s.policyDefaultDesc
+                : isCustomMode
+                  ? s.policyCustomDesc
+                  : s.policyPresetDesc}
             </span>
           </div>
 
           {/* 参数卡片 */}
           {!isCustomMode ? (
-            <div className="flex flex-col gap-3.5 sm:flex-row">
+            <div className="flex flex-col gap-3.5 sm:flex-row sm:items-stretch">
               <MetricCard
                 title={s.policyContextLimit}
                 value={displayLimit}
                 badgeText={formatTokenDisplay(displayLimit, s.commonNotSet)}
+                description={s.policyContextLimitHelp}
+                helperText={[
+                  fillTemplate(s.policyBufferSummary, {
+                    buffer: formatTokenDisplay(Math.max(displayLimit - displayThreshold, 0), s.commonNotSet),
+                  }),
+                  contextWindow && contextWindow > 0
+                    ? fillTemplate(s.policyWindowPercent, {
+                        pct: `${Math.round((displayLimit / contextWindow) * 1000) / 10}`,
+                      })
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
               />
-              <MetricCard
+              <ThresholdSliderCard
                 title={s.policyCheckpoint}
                 value={displayThreshold}
-                badgeText={formatTokenDisplay(displayThreshold, s.commonNotSet)}
+                percent={thresholdPercent}
+                bounds={thresholdBounds}
+                defaultThreshold={presetDefaultThreshold}
+                description={s.policyCheckpointHelp}
+                onChange={handleSliderThresholdChange}
+                s={s}
               />
             </div>
           ) : (
@@ -515,6 +574,7 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
               <CustomFieldCard
                 title={s.policyContextLimit}
                 badgeText={formatTokenDisplay(displayLimit, s.commonNotSet)}
+                description={s.policyContextLimitHelp}
                 unit={limitMode}
                 onUnitChange={handleLimitModeChange}
                 inputValue={maxLimitText}
@@ -524,6 +584,7 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
               <CustomFieldCard
                 title={s.policyCheckpoint}
                 badgeText={`${formatTokenDisplay(displayThreshold, s.commonNotSet)} (${thresholdPercent}%)`}
+                description={s.policyCheckpointHelp}
                 unit={thresholdMode}
                 onUnitChange={handleThresholdModeChange}
                 inputValue={thresholdText}
@@ -550,7 +611,7 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
               }}
             >
               <Gauge size={14} className="mt-0.5 shrink-0" style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
-              <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+              <span className="text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
                 {s.modelsReasoningConfig}
               </span>
             </div>
@@ -559,65 +620,28 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = ({
   );
 };
 
-/** 预设模式指标卡片（1:1 对齐 CMP `PolicyMetricCard`）。 */
-const MetricCard: React.FC<{ title: string; value: number; badgeText: string }> = ({
-  title,
-  value,
-  badgeText,
-}) => (
+/** 预设模式只读容量卡片。 */
+const MetricCard: React.FC<{
+  title: string;
+  value: number;
+  badgeText: string;
+  description?: string;
+  helperText?: string;
+}> = ({ title, value, badgeText, description, helperText }) => (
   <div
-    className="flex flex-1 flex-col gap-1.5 rounded-[10px] border px-3 py-3"
+    className="flex flex-1 flex-col justify-between gap-2.5 rounded-[10px] border px-3.5 py-3"
     style={{
       backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 45%, transparent)',
       borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 60%, transparent)',
     }}
   >
-    <span className="text-[10px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
-      {title}
-    </span>
-    <div className="flex w-full items-center justify-between gap-2">
-      <span className="text-[16px] font-bold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
-        {formatCommaNumber(value)}
-      </span>
-      <span
-        className="rounded-md px-1.5 py-0.5 text-[10px] font-bold"
-        style={{
-          backgroundColor: 'var(--md-sys-color-primary-container, #E0F2FE)',
-          color: 'var(--md-sys-color-on-primary-container, #075985)',
-        }}
-      >
-        {badgeText}
-      </span>
-    </div>
-  </div>
-);
-
-/** 自定义模式智能输入卡片（1:1 对齐 CMP `PolicyCustomFieldCard`）。 */
-const CustomFieldCard: React.FC<{
-  title: string;
-  badgeText: string;
-  unit: PolicyInputMode;
-  onUnitChange: (mode: PolicyInputMode) => void;
-  inputValue: string;
-  onValueChange: (value: string) => void;
-  helperText: string;
-}> = ({ title, badgeText, unit, onUnitChange, inputValue, onValueChange, helperText }) => {
-  const [focused, setFocused] = useState(false);
-
-  return (
-    <div
-      className="flex flex-1 flex-col gap-2.5 rounded-xl border px-3.5 py-3.5"
-      style={{
-        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 45%, transparent)',
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 60%, transparent)',
-      }}
-    >
-      <div className="flex w-full items-center justify-between gap-2">
-        <span className="text-[12px] font-bold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+    <div className="flex flex-col gap-1.5">
+      <div className="flex h-5 items-center justify-between gap-2">
+        <span className="text-[11px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
           {title}
         </span>
         <span
-          className="rounded-md px-1.5 py-0.5 text-[10px] font-bold"
+          className="rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
           style={{
             backgroundColor: 'var(--md-sys-color-primary-container, #E0F2FE)',
             color: 'var(--md-sys-color-on-primary-container, #075985)',
@@ -625,6 +649,179 @@ const CustomFieldCard: React.FC<{
         >
           {badgeText}
         </span>
+      </div>
+      <span className="text-[17px] font-bold tabular-nums" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+        {formatCommaNumber(value)}
+      </span>
+      {description && (
+        <p className="text-[11.5px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+          {description}
+        </p>
+      )}
+    </div>
+    {helperText && (
+      <span className="flex h-6 items-center text-[11.5px] tabular-nums" style={{ color: 'var(--studio-text-tertiary, #475569)' }}>
+        {helperText}
+      </span>
+    )}
+  </div>
+);
+
+/** 预设模式可调压缩预备线卡片：在 50K 到保留 128K 缓冲上限之间拖动或一键定位。 */
+const ThresholdSliderCard: React.FC<{
+  title: string;
+  value: number;
+  percent: number;
+  bounds: ThresholdSliderBounds;
+  defaultThreshold: number;
+  description?: string;
+  onChange: (nextValue: number) => void;
+  s: I18nDictionary;
+}> = ({ title, value, percent, bounds, defaultThreshold, description, onChange, s }) => {
+  const sliderValue = Math.min(Math.max(value, bounds.min), bounds.snappedMax);
+  const canReset = value !== defaultThreshold && defaultThreshold >= bounds.min && defaultThreshold <= bounds.max;
+  const isAtMin = value === bounds.min;
+  const isAtMax = value === bounds.snappedMax;
+
+  return (
+    <div
+      className="flex flex-1 flex-col justify-between gap-2.5 rounded-[10px] border px-3.5 py-3"
+      style={{
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 45%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 60%, transparent)',
+      }}
+    >
+      <div className="flex flex-col gap-1.5">
+        <div className="flex h-5 items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="truncate text-[11px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+              {title}
+            </span>
+            {canReset && (
+              <button
+                type="button"
+                onClick={() => onChange(defaultThreshold)}
+                className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-medium transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_12%,transparent)]"
+                style={{ color: 'var(--studio-text-accent, #075985)' }}
+              >
+                <RotateCcw size={10} />
+                <span>{s.policyResetThreshold}</span>
+              </button>
+            )}
+          </div>
+          <span
+            className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
+            style={{
+              backgroundColor: 'var(--md-sys-color-primary-container, #E0F2FE)',
+              color: 'var(--md-sys-color-on-primary-container, #075985)',
+            }}
+          >
+            {`${formatTokenDisplay(value, s.commonNotSet)} · ${percent}%`}
+          </span>
+        </div>
+
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-[17px] font-bold tabular-nums" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+            {formatCommaNumber(value)}
+          </span>
+          <div className="flex shrink-0 items-center gap-1 text-[10.5px] tabular-nums">
+            <button
+              type="button"
+              onClick={() => onChange(bounds.min)}
+              className={`cursor-pointer rounded px-1.5 py-0.5 font-medium transition-colors ${
+                isAtMin ? 'font-semibold' : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_8%,transparent)]'
+              }`}
+              style={{
+                backgroundColor: isAtMin
+                  ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 14%, transparent)'
+                  : 'transparent',
+                color: isAtMin ? 'var(--studio-text-accent, #075985)' : 'var(--studio-text-tertiary, #475569)',
+              }}
+            >
+              {formatTokenDisplay(bounds.min, s.commonNotSet)}
+            </button>
+            <span style={{ color: 'var(--studio-text-muted, #64748B)' }}>~</span>
+            <button
+              type="button"
+              onClick={() => onChange(bounds.snappedMax)}
+              className={`cursor-pointer rounded px-1.5 py-0.5 font-medium transition-colors ${
+                isAtMax ? 'font-semibold' : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_8%,transparent)]'
+              }`}
+              style={{
+                backgroundColor: isAtMax
+                  ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 14%, transparent)'
+                  : 'transparent',
+                color: isAtMax ? 'var(--studio-text-accent, #075985)' : 'var(--studio-text-tertiary, #475569)',
+              }}
+            >
+              {fillTemplate(s.policyMaxShort, { value: formatTokenDisplay(bounds.snappedMax, s.commonNotSet) })}
+            </button>
+          </div>
+        </div>
+
+        {description && (
+          <p className="text-[11.5px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+            {description}
+          </p>
+        )}
+      </div>
+
+      <StudioSlider
+        min={bounds.min}
+        max={bounds.snappedMax}
+        step={bounds.step}
+        value={sliderValue}
+        disabled={bounds.snappedMax <= bounds.min}
+        onChange={onChange}
+        ariaLabel={title}
+        formatValue={(next) => formatTokenDisplay(next, s.commonNotSet)}
+      />
+    </div>
+  );
+};
+
+/** 自定义模式智能输入卡片（1:1 对齐 CMP `PolicyCustomFieldCard`）。 */
+const CustomFieldCard: React.FC<{
+  title: string;
+  badgeText: string;
+  description?: string;
+  unit: PolicyInputMode;
+  onUnitChange: (mode: PolicyInputMode) => void;
+  inputValue: string;
+  onValueChange: (value: string) => void;
+  helperText: string;
+}> = ({ title, badgeText, description, unit, onUnitChange, inputValue, onValueChange, helperText }) => {
+  const [focused, setFocused] = useState(false);
+
+  return (
+    <div
+      className="flex flex-1 flex-col justify-between gap-2.5 rounded-xl border px-3.5 py-3.5"
+      style={{
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 45%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 60%, transparent)',
+      }}
+    >
+      <div className="flex flex-col gap-1.5">
+        <div className="flex w-full items-center justify-between gap-2">
+          <span className="text-[12px] font-bold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+            {title}
+          </span>
+          <span
+            className="rounded-md px-1.5 py-0.5 text-[10px] font-bold"
+            style={{
+              backgroundColor: 'var(--md-sys-color-primary-container, #E0F2FE)',
+              color: 'var(--md-sys-color-on-primary-container, #075985)',
+            }}
+          >
+            {badgeText}
+          </span>
+        </div>
+
+        {description && (
+          <p className="text-[11.5px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+            {description}
+          </p>
+        )}
       </div>
 
       <div

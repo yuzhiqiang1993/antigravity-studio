@@ -4,6 +4,58 @@ import type {
   TokenLimitSourceId,
 } from './types';
 
+export const OFFICIAL_MIN_COMPRESSION_THRESHOLD = 50_000;
+export const RECOMMENDED_COMPRESSION_BUFFER = 128_000;
+
+export interface ThresholdSliderBounds {
+  min: number;
+  max: number;
+  step: number;
+  snappedMax: number;
+  hasFull128KBuffer: boolean;
+}
+
+/**
+ * 计算预设模式下「压缩预备线」滑块的可调边界。
+ *
+ * 主流大窗口锁定在 `[50_000, limit - max(128_000, outputReserve)]`，保证至少留出 128K 缓冲；
+ * 当模型自身窗口过小时自动收敛至合法可调范围，防止上下界倒挂。
+ */
+export function resolveThresholdSliderBounds(
+  limit: number,
+  outputReserve: number,
+): ThresholdSliderBounds {
+  const safeLimit = Math.max(Math.floor(limit), 1);
+  const minOutputReserve = Math.max(Math.floor(outputReserve), 1);
+  const fullBuffer = Math.max(RECOMMENDED_COMPRESSION_BUFFER, minOutputReserve);
+  const step = safeLimit >= 200_000 ? 1000 : 500;
+
+  if (safeLimit >= OFFICIAL_MIN_COMPRESSION_THRESHOLD + fullBuffer) {
+    const min = OFFICIAL_MIN_COMPRESSION_THRESHOLD;
+    const max = safeLimit - fullBuffer;
+    const snappedMax = min + Math.floor((max - min) / step) * step;
+    return {
+      min,
+      max,
+      step,
+      snappedMax: Math.max(min, snappedMax),
+      hasFull128KBuffer: true,
+    };
+  }
+
+  const max = Math.max(safeLimit - minOutputReserve, 1);
+  const min = Math.min(OFFICIAL_MIN_COMPRESSION_THRESHOLD, Math.max(1, Math.floor(max * 0.4)));
+  const alignStep = max - min >= 5000 ? 500 : 1;
+  const snappedMax = min + Math.floor((max - min) / alignStep) * alignStep;
+  return {
+    min,
+    max,
+    step: alignStep,
+    snappedMax: Math.max(min, snappedMax),
+    hasFull128KBuffer: false,
+  };
+}
+
 /**
  * 默认压缩策略（1:1 对齐 CMP `ModelCompressionPolicy.defaultForCustomModel`）。
  *
