@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 
 const (
 	hudAutoInjectStartupDelay = 1500 * time.Millisecond
+	hudAutoInjectInterval     = 5 * time.Second
 	hudBridgeActionGetMetrics = "get_metrics"
 	hudBridgeActionOptimize   = "optimize_prompt"
 )
@@ -135,30 +137,77 @@ func (s *StudioService) startCDPAutoInjectLocked(ctx context.Context) {
 	if s.cdpManager == nil || s.configStore == nil {
 		return
 	}
-	if !model.NormalizeComposerHUDConfig(s.configStore.GetComposerConfig()).AutoInject {
-		return
-	}
 	s.backgroundWG.Add(1)
 	go func() {
 		defer s.backgroundWG.Done()
-		timer := time.NewTimer(hudAutoInjectStartupDelay)
-		defer timer.Stop()
-		select {
-		case <-ctx.Done():
-			return
-		case <-timer.C:
+		startupPending := true
+		var timer *time.Timer
+		stopTimer := func() {
+			if timer == nil {
+				return
+			}
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer = nil
 		}
-		if !model.NormalizeComposerHUDConfig(s.configStore.GetComposerConfig()).AutoInject {
-			return
-		}
-		s.syncHostCustomPaths()
-		s.syncCDPCustomPaths()
+		defer stopTimer()
 
-		injectCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
-		defer cancel()
-		if err := s.cdpManager.StartInjection(injectCtx, model.HostType("all")); err == nil {
-			s.emitCDPStatusChanged(injectCtx)
-			s.enqueueHUDPush("")
+		for {
+			autoEnabled := model.NormalizeComposerHUDConfig(s.configStore.GetComposerConfig()).AutoInject
+			var timerCh <-chan time.Time
+			if autoEnabled {
+				delay := hudAutoInjectInterval
+				if startupPending {
+					delay = hudAutoInjectStartupDelay
+				}
+				if timer == nil {
+					timer = time.NewTimer(delay)
+				} else {
+					if !timer.Stop() {
+						select {
+						case <-timer.C:
+						default:
+						}
+					}
+					timer.Reset(delay)
+				}
+				timerCh = timer.C
+			} else {
+				stopTimer()
+			}
+			startupPending = false
+
+			select {
+			case <-ctx.Done():
+				return
+			case <-s.cdpAutoWakeCh:
+			case <-timerCh:
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			if !model.NormalizeComposerHUDConfig(s.configStore.GetComposerConfig()).AutoInject {
+				continue
+			}
+			s.syncHostCustomPaths()
+			s.syncCDPCustomPaths()
+			injectCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+			// 各宿主错误保留在 CDP 状态中；下一轮继续恢复，不因一次失败退出。
+			started, statuses, err := s.cdpManager.ReconcileAutoInjectionWithStatus(injectCtx)
+			cancel()
+			if err != nil && len(statuses) == 0 {
+				// 注入超时或探测中断时，在生命周期下使用独立短预算发布最新状态。
+				s.emitCDPStatusChanged(ctx)
+			} else if len(statuses) > 0 {
+				s.publishCDPStatuses(statuses, false)
+			}
+			if started {
+				s.enqueueHUDPush("")
+			}
 		}
 	}()
 }
@@ -177,7 +226,26 @@ func (s *StudioService) emitCDPStatusChanged(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	s.publishCDPStatuses(statuses, true)
+}
+
+func (s *StudioService) publishCDPStatuses(statuses []model.HostCDPStatus, force bool) bool {
+	if s == nil || s.eventBus == nil {
+		return false
+	}
+	cloned := slices.Clone(statuses)
+	s.cdpStatusMu.Lock()
+	unchanged := !force && s.hasCDPStatuses && slices.Equal(s.lastCDPStatuses, cloned)
+	if !unchanged {
+		s.lastCDPStatuses = cloned
+		s.hasCDPStatuses = true
+	}
+	s.cdpStatusMu.Unlock()
+	if unchanged {
+		return false
+	}
 	s.eventBus.EmitHostCDPStatusChanged(statuses)
+	return true
 }
 
 func (s *StudioService) handleCDPBridgeRequest(

@@ -69,6 +69,10 @@ type StudioService struct {
 	hostReconcilerStop    chan struct{}
 	hostReconcilerDone    chan struct{}
 	cdpManager            *host.CDPManager
+	cdpAutoWakeCh         chan struct{}
+	cdpStatusMu           sync.Mutex
+	lastCDPStatuses       []model.HostCDPStatus
+	hasCDPStatuses        bool
 	hudPushCh             chan string
 	inFlightHUDMu         sync.Mutex
 	inFlightHUDCache      map[string]hudInFlightPushState
@@ -337,6 +341,7 @@ func NewStudioServiceWithDependencies(
 	cdpManager.SetHostManager(hostManager)
 	if configStore != nil {
 		cdpManager.SetCustomPaths(configStore.Get().CustomHostPaths)
+		cdpManager.SetAutoInjectionEnabled(model.NormalizeComposerHUDConfig(configStore.GetComposerConfig()).AutoInject)
 	}
 	cdpManager.SetBridgeHandler(func(ctx context.Context, hostType model.HostType, targetID string, payloadJSON string) (string, error) {
 		return svc.handleCDPBridgeRequest(ctx, hostType, targetID, payloadJSON)
@@ -349,6 +354,7 @@ func NewStudioServiceWithDependencies(
 		proxyServer:           proxyServer,
 		hostManager:           hostManager,
 		cdpManager:            cdpManager,
+		cdpAutoWakeCh:         make(chan struct{}, 1),
 		hudPushCh:             make(chan string, 16),
 		eventBus:              eventBus,
 		catalogProbe:          catalogProbe,

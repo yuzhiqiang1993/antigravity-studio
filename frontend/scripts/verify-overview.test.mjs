@@ -16,7 +16,6 @@ import {
 } from '../src/components/HostComposerCdpPanel.tsx';
 import {
   normalizeComposerConfig,
-  resolveHostCdpToggleIntent,
   resolveOrderedHostCdpStatuses,
   summarizeHostCdpOverview,
   supportsArgvDebugEnable,
@@ -773,12 +772,6 @@ test('host CDP helper orders three hosts, normalizes vscode alias, and guards ar
   assert.equal(summary.hasReady, false);
   assert.equal(summary.hasDebugDisabled, true);
 
-  assert.equal(resolveHostCdpToggleIntent({ hasInjected: true, hasReady: false }, true), 'stop');
-  assert.equal(resolveHostCdpToggleIntent({ hasInjected: true, hasReady: true }, true), 'stop');
-  assert.equal(resolveHostCdpToggleIntent({ hasInjected: false, hasReady: true }, true), 'inject');
-  assert.equal(resolveHostCdpToggleIntent({ hasInjected: false, hasReady: false }, true), 'open_dialog');
-  assert.equal(resolveHostCdpToggleIntent({ hasInjected: true, hasReady: true }, false), 'open_dialog');
-
   const cfg = normalizeComposerConfig({ auto_inject: true, optimize_style: 'unknown', optimize_model: 'gemini-3-flash' });
   assert.equal(cfg.auto_inject, true);
   assert.equal(cfg.optimize_style, 'concise');
@@ -800,6 +793,7 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
       injected_count: 1,
       is_injected: true,
       state: 'injected',
+      last_error: 'app/target: Target.setAutoAttach: unsupported',
     },
     {
       host_type: 'ide',
@@ -813,6 +807,7 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
       injected_count: 0,
       is_injected: false,
       state: 'debug_disabled',
+      last_error: 'argv.json syntax error',
     },
     {
       host_type: 'extension',
@@ -865,6 +860,11 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
   assert.ok(!html.includes('工程向'));
   assert.ok(html.includes(zhCN.composerHudOptimizeModelLabel));
   assert.ok(html.includes(zhCN.composerHudOptimizeModelAuto));
+  assert.ok(!html.includes(sampleStatuses[0].last_error));
+  assert.ok(html.includes(sampleStatuses[1].last_error));
+  assert.ok(html.includes('注入目标 1/1'));
+  assert.ok(html.includes(zhCN.composerHudPagesTooltip));
+  assert.ok(!html.includes('个窗口'));
 
   const settingsHtml = renderToStaticMarkup(
     React.createElement(HostComposerCdpPanelView, {
@@ -884,6 +884,25 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
   assert.ok(settingsHtml.includes(zhCN.composerHudOptimizeModelDesc));
   assert.ok(settingsHtml.includes('Gemini 3 Flash'));
   assert.ok(settingsHtml.includes(zhCN.composerHudAutoInjectDesc));
+  assert.ok(!settingsHtml.includes(sampleStatuses[0].last_error));
+  assert.ok(settingsHtml.includes(sampleStatuses[1].last_error));
+  assert.ok(settingsHtml.indexOf('data-cdp-host-row="extension"') < settingsHtml.indexOf(zhCN.composerHudManualStopHint));
+
+  const settingsOffHtml = renderToStaticMarkup(
+    React.createElement(HostComposerCdpPanelView, {
+      variant: 'settings',
+      statuses: sampleStatuses,
+      statusesLoaded: true,
+      config: { ...sampleConfig, auto_inject: false },
+      optimizeModelOptions: sampleModelOptions,
+      onRefresh: noop,
+      onEnableDebug: noop,
+      onInject: noop,
+      onStop: noop,
+      onSaveConfigPatch: noop,
+    }),
+  );
+  assert.ok(!settingsOffHtml.includes(zhCN.composerHudManualStopHint));
 
   // Verify store enableDebug marks restartNoticeHosts and clears once debug_enabled turns true
   let enabledHost = '';
@@ -938,6 +957,7 @@ test('HostComposerCdpHeaderControlView and HostComposerCdpDialogContent render c
       injected_count: 0,
       is_injected: false,
       state: 'debug_disabled',
+      last_error: 'argv.json syntax error',
     },
   ];
   const readyStatuses = [
@@ -969,6 +989,7 @@ test('HostComposerCdpHeaderControlView and HostComposerCdpDialogContent render c
       injected_count: 0,
       is_injected: false,
       state: 'debug_disabled',
+      last_error: 'argv.json syntax error',
     },
   ];
 
@@ -976,34 +997,30 @@ test('HostComposerCdpHeaderControlView and HostComposerCdpDialogContent render c
     React.createElement(HostComposerCdpHeaderControlView, {
       statuses: injectedStatuses,
       statusesLoaded: true,
-      onInjectAll: noop,
-      onStopAll: noop,
       onOpenDialog: noop,
     }),
   );
   assert.ok(activeHeaderHtml.includes(zhCN.composerHudHeaderLabel));
-  assert.ok(activeHeaderHtml.includes('1/3'));
-  assert.ok(activeHeaderHtml.includes('aria-pressed="true"'));
+  assert.ok(activeHeaderHtml.includes('已启用 1 个'));
+  assert.ok(activeHeaderHtml.includes('aria-haspopup="dialog"'));
+  assert.equal((activeHeaderHtml.match(/<button/g) ?? []).length, 1);
+  assert.ok(!activeHeaderHtml.includes('aria-pressed'));
   assert.ok(activeHeaderHtml.includes(zhCN.composerHudHeaderConfigureTooltip));
 
   const readyHeaderHtml = renderToStaticMarkup(
     React.createElement(HostComposerCdpHeaderControlView, {
       statuses: readyStatuses,
       statusesLoaded: true,
-      onInjectAll: noop,
-      onStopAll: noop,
       onOpenDialog: noop,
     }),
   );
   assert.ok(readyHeaderHtml.includes('1 就绪'));
-  assert.ok(readyHeaderHtml.includes('aria-pressed="false"'));
+  assert.ok(readyHeaderHtml.includes('aria-haspopup="dialog"'));
 
   const attentionHeaderHtml = renderToStaticMarkup(
     React.createElement(HostComposerCdpHeaderControlView, {
       statuses: attentionStatuses,
       statusesLoaded: true,
-      onInjectAll: noop,
-      onStopAll: noop,
       onOpenDialog: noop,
     }),
   );
@@ -1013,8 +1030,6 @@ test('HostComposerCdpHeaderControlView and HostComposerCdpDialogContent render c
     React.createElement(HostComposerCdpHeaderControlView, {
       statuses: [],
       statusesLoaded: true,
-      onInjectAll: noop,
-      onStopAll: noop,
       onOpenDialog: noop,
     }),
   );
@@ -1025,13 +1040,18 @@ test('HostComposerCdpHeaderControlView and HostComposerCdpDialogContent render c
       statuses: injectedStatuses,
       statusesLoaded: true,
       pendingActionHost: 'all',
-      onInjectAll: noop,
-      onStopAll: noop,
       onOpenDialog: noop,
     }),
   );
-  assert.ok(busyClosingHtml.includes(zhCN.composerHudHeaderBusyClosing));
-  assert.ok(busyClosingHtml.includes('disabled=""'));
+  assert.ok(busyClosingHtml.includes(zhCN.composerHudHeaderBusy));
+  assert.ok(!busyClosingHtml.includes('disabled=""'));
+
+  const loadingHeaderHtml = renderToStaticMarkup(
+    React.createElement(HostComposerCdpHeaderControlView, {
+      statuses: [], statusesLoaded: false, onOpenDialog: noop,
+    }),
+  );
+  assert.ok(loadingHeaderHtml.includes(zhCN.composerHudHeaderLoading));
 
   const dialogContentHtml = renderToStaticMarkup(
     React.createElement(HostComposerCdpDialogContent, {
@@ -1054,6 +1074,25 @@ test('HostComposerCdpHeaderControlView and HostComposerCdpDialogContent render c
   assert.ok(dialogContentHtml.includes(zhCN.composerHudStopAllBtn));
   assert.ok(dialogContentHtml.includes(zhCN.composerHudEnableDebugBtn));
   assert.ok(dialogContentHtml.includes('Gemini 3 Flash'));
+  assert.ok(dialogContentHtml.includes(zhCN.composerHudAutoInjectHint));
+  assert.ok(dialogContentHtml.includes(zhCN.composerHudManualStopHint));
+  assert.ok(dialogContentHtml.indexOf(zhCN.composerHudAutoInjectLabel) < dialogContentHtml.indexOf(zhCN.composerHudDialogHostsSection));
+  assert.equal((dialogContentHtml.match(/role="switch"/g) ?? []).length, 1);
+
+  const dialogOffHtml = renderToStaticMarkup(
+    React.createElement(HostComposerCdpDialogContent, {
+      statuses: injectedStatuses,
+      statusesLoaded: true,
+      config: { auto_inject: false, optimize_style: 'concise', optimize_model: '' },
+      optimizeModelOptions: [],
+      onRefresh: noop,
+      onEnableDebug: noop,
+      onInject: noop,
+      onStop: noop,
+      onSaveConfigPatch: noop,
+    }),
+  );
+  assert.ok(!dialogOffHtml.includes(zhCN.composerHudManualStopHint));
 });
 
 test('overview target cards and ticker attributions keep unified action labels across thinking, auxiliary, and local confirm', () => {
