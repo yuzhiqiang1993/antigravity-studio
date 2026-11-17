@@ -474,3 +474,81 @@ export function formatFeatureCapabilityTooltip(
   const detail = localizeFeatureDescription(feat, language);
   return language === 'en-US' ? `${feat.displayName}: ${detail}` : `${feat.displayName}：${detail}`;
 }
+
+/**
+ * 在卡片内部单行轨道展示时，剥除分区标题已表达的冗余家族/池前缀与括号标识，
+ * 保留模型核心代号或版本后缀；完整全称仍在悬浮提示中保留。
+ */
+export function formatCompactFeatureLabel(feat: Pick<FeatureModelCapability, 'displayName' | 'family' | 'quotaPool'>): string {
+  let label = String(feat.displayName || '').trim();
+  if (!label) return '';
+
+  if (feat.family === 'gemini') {
+    const namedSeries = /^Gemini\s+\d+(?:\.\d+)?\s+(?!(?:Pro|Flash|Ultra|Lite)\b)([A-Za-z].*)$/i.exec(label);
+    if (namedSeries) {
+      label = namedSeries[1].trim();
+    } else {
+      const versioned = /^Gemini\s+(.+)$/i.exec(label);
+      if (versioned && versioned[1].trim()) {
+        label = versioned[1].trim();
+      }
+    }
+  } else if (feat.family === 'claude') {
+    const claudeModel = /^Claude\s+(.+)$/i.exec(label);
+    if (claudeModel && claudeModel[1].trim()) {
+      label = claudeModel[1].trim();
+    }
+  }
+
+  if (feat.quotaPool === 'advanced') {
+    const withoutArgonTag = label.replace(/\s*\(Argon\)\s*$/i, '').trim();
+    if (withoutArgonTag) {
+      label = withoutArgonTag;
+    }
+  }
+
+  return label;
+}
+
+/**
+ * 将能力微徽标按单行字符预算切分为可见项与 `+N` 溢出项，确保卡片能力轨道始终单行定高。
+ */
+export function partitionFeatureCapabilities(
+  features: readonly FeatureModelCapability[],
+  maxChars = 30,
+  maxVisible = 3,
+): { visible: FeatureModelCapability[]; overflow: FeatureModelCapability[] } {
+  if (features.length === 0) {
+    return { visible: [], overflow: [] };
+  }
+
+  const visible: FeatureModelCapability[] = [];
+  let usedChars = 0;
+
+  for (let i = 0; i < features.length; i += 1) {
+    const feat = features[i];
+    const labelLen = formatCompactFeatureLabel(feat).length;
+    const hasFollowing = i < features.length - 1;
+    const budgetForRemainder = hasFollowing ? maxChars - 3 : maxChars;
+
+    if (visible.length === 0) {
+      visible.push(feat);
+      usedChars += labelLen;
+      continue;
+    }
+    if (visible.length >= maxVisible) {
+      break;
+    }
+    if (usedChars + labelLen + 1 <= budgetForRemainder || (!hasFollowing && usedChars + labelLen + 1 <= maxChars)) {
+      visible.push(feat);
+      usedChars += labelLen + 1;
+      continue;
+    }
+    break;
+  }
+
+  return {
+    visible,
+    overflow: features.slice(visible.length),
+  };
+}

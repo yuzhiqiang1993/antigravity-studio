@@ -967,6 +967,8 @@ export const enUS = {
   accountsQuotaWeekly: "Weekly Quota",
   accountsArgonWeekly: "Gemini Advanced Models Weekly Quota",
   accountsArgonShared: "Shares the Gemini quota shown above",
+  accountsNoFeatureModels: "No feature models",
+  accountsNoAdvancedFeatureModels: "No advanced models",
   accountsQuotaUnavailable: "Currently unavailable",
   accountsFetchingQuota: "Fetching quota data...",
   accountsNoQuotaData: "No Data",

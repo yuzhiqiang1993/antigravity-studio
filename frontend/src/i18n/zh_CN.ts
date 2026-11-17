@@ -967,6 +967,8 @@ export const zhCN = {
   accountsQuotaWeekly: "周额度",
   accountsArgonWeekly: "Gemini 高级模型周配额",
   accountsArgonShared: "与上方 Gemini 共用配额",
+  accountsNoFeatureModels: "暂无特性模型",
+  accountsNoAdvancedFeatureModels: "暂无高级模型",
   accountsQuotaUnavailable: "暂不可用",
   accountsFetchingQuota: "正在获取额度数据...",
   accountsNoQuotaData: "暂无数据",
