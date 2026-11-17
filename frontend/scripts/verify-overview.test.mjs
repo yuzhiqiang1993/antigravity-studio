@@ -862,8 +862,8 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
   assert.ok(html.includes(zhCN.composerHudOptimizeModelAuto));
   assert.ok(!html.includes(sampleStatuses[0].last_error));
   assert.ok(html.includes(sampleStatuses[1].last_error));
-  assert.ok(html.includes('注入目标 1/1'));
-  assert.ok(html.includes(zhCN.composerHudPagesTooltip));
+  assert.ok(!html.includes('端口 9222'));
+  assert.ok(!html.includes('注入目标 1/1'));
   assert.ok(!html.includes('个窗口'));
 
   const settingsHtml = renderToStaticMarkup(

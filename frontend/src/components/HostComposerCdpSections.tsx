@@ -286,7 +286,7 @@ export const HostCdpEndpointList: React.FC<HostCdpEndpointListProps> = ({
   onInject,
   onStop,
 }) => {
-  const { s, t } = useTranslation();
+  const { s } = useTranslation();
   const getHostBadgeMeta = useHostBadgeMapper();
   const isBusy = pendingActionHost !== null;
 
@@ -317,15 +317,12 @@ export const HostCdpEndpointList: React.FC<HostCdpEndpointListProps> = ({
             (host.resolvedState === 'debug_disabled' ||
               (host.resolvedState === 'not_running' && host.is_installed && !host.argv_configured));
           const isRowBusy = pendingActionHost === host.hostKey || pendingActionHost === 'all';
-          const showPortMeta =
-            (host.debug_enabled || host.resolvedState === 'injected') &&
-            (Boolean(host.debug_port) || host.target_count > 0);
           const showAppHint = host.hostKey === 'app' && host.resolvedState === 'debug_disabled';
           const showHostError = Boolean(host.last_error) && host.resolvedState !== 'injected';
           const hasAction =
             showEnableDebugBtn || host.resolvedState === 'ready' || host.resolvedState === 'injected';
           const hasSupportingDetails =
-            showPortMeta || hasPendingRestart || showAppHint || showHostError;
+            hasPendingRestart || showAppHint || showHostError;
           const isInactiveMuted =
             (host.resolvedState === 'not_running' || host.resolvedState === 'not_installed') &&
             !hasAction &&
@@ -391,29 +388,6 @@ export const HostCdpEndpointList: React.FC<HostCdpEndpointListProps> = ({
                       ping={Boolean(badgeMeta.ping && !reducedMotion)}
                     />
                   </div>
-
-                  {showPortMeta && (
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums text-[var(--studio-text-muted,#4B5B70)]">
-                      {Boolean(host.debug_port) && (
-                        <span className="inline-flex items-center rounded bg-[var(--md-sys-color-surface-container-low)] px-1.5 py-0.5 text-[11px] leading-none text-[var(--studio-text-secondary)] dark:bg-[var(--md-sys-color-surface-container-high)]">
-                          {t('composerHudPortMeta', { port: host.debug_port ?? 0 })}
-                        </span>
-                      )}
-                      {Boolean(host.debug_port) && host.target_count > 0 && (
-                        <span aria-hidden="true" className="opacity-50">
-                          ·
-                        </span>
-                      )}
-                      {host.target_count > 0 && (
-                        <span title={s.composerHudPagesTooltip}>
-                          {t('composerHudPagesMeta', {
-                            injected: host.injected_count,
-                            targets: host.target_count,
-                          })}
-                        </span>
-                      )}
-                    </div>
-                  )}
 
                   {hasPendingRestart && (
                     <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-[var(--studio-badge-success-border)] bg-[var(--studio-badge-success-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--studio-badge-success-fg)]">
