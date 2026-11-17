@@ -6,6 +6,7 @@ import { ModernToolButton } from './ModernToolButton';
 import { UniversalModelCard } from './UniversalModelCard';
 import { SkeletonCard } from '../../../components/StudioDialogScaffold';
 import { StudioSelect, type StudioSelectOption } from '../../../components/StudioMenu';
+import { StudioTooltip } from '../../../components/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 import { fillTemplate } from '../providerUtils';
 import { createOfficialCardState, buildOfficialMetaInfo } from '../stateFactory';
@@ -242,45 +243,51 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = ({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {hostResolution.canSwitch ? (
-            <StudioSelect<OfficialCatalogHostPreference>
-              value={selectedHostValue}
-              options={hostSelectOptions}
-              onChange={onSelectHost}
+          <StudioTooltip
+            text={
+              !hostResolution.canSwitch && effectiveHostItem?.version
+                ? `${s.modelsOfficialHostTooltip}（${effectiveHostItem.version}）`
+                : s.modelsOfficialHostTooltip
+            }
+            position="above"
+          >
+            {hostResolution.canSwitch ? (
+              <StudioSelect<OfficialCatalogHostPreference>
+                value={selectedHostValue}
+                options={hostSelectOptions}
+                onChange={onSelectHost}
+                disabled={isUpdatingHost || isFetching || isTesting}
+                size="sm"
+                triggerHeight={32}
+                align="right"
+                minWidth={240}
+              />
+            ) : (
+              <span
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium select-none"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 80%, transparent)',
+                  borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+                  color: 'var(--studio-text-primary, #0F172A)',
+                }}
+              >
+                {renderHostDot(effectiveRunning)}
+                <span>{`${s.modelsOfficialHostLabel}: ${hostFullLabel(hostResolution.effectiveHost)}`}</span>
+              </span>
+            )}
+          </StudioTooltip>
+          <StudioTooltip text={s.modelsOfficialAccountTooltip} position="above">
+            <StudioSelect<string>
+              value={selectedAccountID}
+              options={accountOptions.map((option) => ({ ...option, triggerLabel: `${s.modelsOfficialAccountLabel}: ${option.label}` }))}
+              onChange={onSelectAccount}
               disabled={isUpdatingHost || isFetching || isTesting}
               size="sm"
               triggerHeight={32}
               align="right"
-              minWidth={240}
+              minWidth={260}
             />
-          ) : (
-            <span
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium select-none"
-              style={{
-                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 80%, transparent)',
-                borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-                color: 'var(--studio-text-primary, #0F172A)',
-              }}
-              title={
-                effectiveHostItem?.version
-                  ? `${hostFullLabel(hostResolution.effectiveHost)} (${effectiveHostItem.version})`
-                  : hostFullLabel(hostResolution.effectiveHost)
-              }
-            >
-              {renderHostDot(effectiveRunning)}
-              <span>{`${s.modelsOfficialHostLabel}: ${hostFullLabel(hostResolution.effectiveHost)}`}</span>
-            </span>
-          )}
-          <StudioSelect<string>
-            value={selectedAccountID}
-            options={accountOptions.map((option) => ({ ...option, triggerLabel: `${s.modelsOfficialAccountLabel}: ${option.label}` }))}
-            onChange={onSelectAccount}
-            disabled={isUpdatingHost || isFetching || isTesting}
-            size="sm"
-            triggerHeight={32}
-            align="right"
-            minWidth={260}
-          />
+          </StudioTooltip>
           <ModernToolButton
             icon={<Activity size={14} />}
             animation={activity}
@@ -289,14 +296,16 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = ({
             enabled={!isTesting && !isFetching && !isUpdatingHost && hasAccounts}
             isLoading={isTesting}
           />
-          <ModernToolButton
-            icon={<RefreshCw size={14} />}
-            animation={refresh}
-            text={s.commonRefresh}
-            onClick={onRefresh}
-            enabled={!isFetching && !isUpdatingHost && !isTesting}
-            isLoading={isFetching}
-          />
+          <StudioTooltip text={s.modelsRefreshOfficial} position="above">
+            <ModernToolButton
+              icon={<RefreshCw size={14} />}
+              animation={refresh}
+              text={s.commonRefresh}
+              onClick={onRefresh}
+              enabled={!isFetching && !isUpdatingHost && !isTesting}
+              isLoading={isFetching}
+            />
+          </StudioTooltip>
           {isDebugMode && (
             <>
               <ModernToolButton
