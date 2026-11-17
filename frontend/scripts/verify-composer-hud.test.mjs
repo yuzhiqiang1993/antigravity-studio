@@ -85,7 +85,11 @@ function createFakeDOMSandbox(options = {}) {
       this.tagName = String(tagName || 'div').toUpperCase();
       this.namespace = namespace;
       this.attributes = new Map();
-      this.style = {};
+      this.style = {
+        getPropertyValue(name) { return this[name] || ''; },
+        setProperty(name, value) { this[name] = value; },
+        removeProperty(name) { delete this[name]; },
+      };
       this.children = [];
       this.parentNode = null;
       this.parentElement = null;
@@ -315,7 +319,7 @@ function createFakeDOMSandbox(options = {}) {
       pushState: () => {},
       replaceState: () => {},
     },
-    getComputedStyle: () => ({ backgroundColor: 'rgb(255, 255, 255)' }),
+    getComputedStyle: options.getComputedStyle || (() => ({ backgroundColor: 'rgb(255, 255, 255)', color: 'rgb(32, 33, 36)' })),
     addEventListener: (t, fn) => {
       if (!listeners.has(`win:${t}`)) listeners.set(`win:${t}`, new Set());
       listeners.get(`win:${t}`).add(fn);
@@ -342,10 +346,11 @@ function createFakeDOMSandbox(options = {}) {
   class FakeMutationObserver {
     constructor(cb) {
       this.cb = cb;
+      this.targets = new Map();
       mutationObservers.push(this);
     }
-    observe() {}
-    disconnect() {}
+    observe(node, options) { this.targets.set(node, options); }
+    disconnect() { this.targets.clear(); }
   }
   class FakeResizeObserver {
     constructor(cb) {
@@ -411,8 +416,18 @@ function createFakeDOMSandbox(options = {}) {
     flushRAF,
     advanceTime,
     activeIntervalCount: () => intervals.size,
-    triggerMutations: (mutations = []) => {
-      for (const obs of mutationObservers) obs.cb(mutations);
+    mutationObservers,
+    triggerMutations: (mutations = [{ target: input, type: 'childList' }]) => {
+      for (const obs of mutationObservers) {
+        const relevant = mutations.filter((mutation) => [...obs.targets].some(([node, options]) => {
+          if (node !== mutation.target && !(options.subtree && node.contains(mutation.target))) return false;
+          if (mutation.type === 'attributes') {
+            return options.attributes && (!options.attributeFilter || options.attributeFilter.includes(mutation.attributeName));
+          }
+          return options.childList;
+        }));
+        if (relevant.length) obs.cb(relevant);
+      }
     },
     setFooterWidth,
     bridgeCalls,
@@ -420,6 +435,60 @@ function createFakeDOMSandbox(options = {}) {
     pendingRAFCount: () => rafQueue.size,
   };
 }
+
+test('HUD samples local surfaces and follows theme changes and input replacement without styling the host', async () => {
+  const env = createFakeDOMSandbox({
+    getComputedStyle(node) {
+      const input = node.getAttribute('contenteditable') === 'true';
+      const card = node.classList.contains('surface-composer-card');
+      return {
+        color: 'rgb(32, 33, 36)',
+        backgroundColor: input ? 'rgba(255, 255, 255, 0.5)' : card ? 'rgb(246, 244, 240)' : 'rgb(220, 220, 220)',
+        backgroundImage: 'none',
+      };
+    },
+  });
+  try {
+    const top = env.topHud();
+    assert.equal(top.style.getPropertyValue('--hud-host-surface'), 'rgb(251, 250, 248)');
+    assert.equal(env.hud().style.getPropertyValue('--hud-host-surface'), 'rgb(251, 250, 248)');
+    assert.equal(top.classList.contains('has-host-surface'), true);
+    assert.equal(top.getAttribute('data-theme'), 'light');
+    assert.equal(env.card.style.getPropertyValue('--hud-host-surface'), '');
+    assert.equal(env.convView.style.getPropertyValue('--hud-host-surface'), '');
+    const observer = env.mutationObservers.find((obs) => obs.targets.has(env.input));
+    assert.ok(observer?.targets.has(env.card), 'local theme ancestors must be observed');
+    assert.equal(observer.targets.has(top), false, 'HUD style writes must not feed back into theme sampling');
+
+    env.window.getComputedStyle = (node) => ({
+      color: 'rgb(224, 224, 224)',
+      backgroundColor: node === env.card ? 'rgb(24, 28, 32)' : 'rgba(0, 0, 0, 0)',
+      backgroundImage: 'none',
+    });
+    env.triggerMutations([{ target: env.card, type: 'attributes', attributeName: 'style' }]);
+    assert.equal(top.style.getPropertyValue('--hud-host-surface'), 'rgb(24, 28, 32)');
+    assert.equal(top.getAttribute('data-theme'), 'dark');
+    assert.equal(top.style.getPropertyValue('--hud-host-fg'), 'rgb(224, 224, 224)');
+
+    const replacement = env.document.createElement('div');
+    replacement.setAttribute('contenteditable', 'true');
+    env.card.removeChild(env.input);
+    env.input.isConnected = false;
+    env.card.insertBefore(replacement, env.footer);
+    env.triggerMutations([{ target: env.card, type: 'childList' }]);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(observer.targets.has(env.input), false);
+    assert.equal(observer.targets.has(replacement), true, 'theme observer must follow input replacement with the same footer');
+
+    env.window.getComputedStyle = () => ({ backgroundImage: 'linear-gradient(white, black)' });
+    env.triggerMutations([{ target: replacement, type: 'attributes', attributeName: 'class' }]);
+    assert.equal(top.classList.contains('has-host-surface'), false);
+    assert.equal(top.style.getPropertyValue('--hud-host-surface'), '', 'unsupported surfaces must not retain a stale sampled color');
+  } finally {
+    env.window.__studioHudUnmount();
+  }
+  assert.ok(env.mutationObservers.every((obs) => obs.targets.size === 0), 'all theme observers must be disconnected on unmount');
+});
 
 function rowTextMap(hud) {
   const map = new Map();

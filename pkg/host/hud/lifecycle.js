@@ -69,6 +69,9 @@
   }
 
   function observeFooterResize(footer) {
+    if (state.observedFooter !== footer || !state.themeInput || !state.themeInput.isConnected) {
+      observeComposerTheme(footer);
+    }
     if (state.observedFooter === footer) {
       updateCompactMode(footer);
       return;
@@ -151,7 +154,6 @@
       return;
     }
 
-    var theme = detectTheme();
     var existingHud = footer.querySelector("[" + HUD_ATTR + '="1"]');
     var topAnchor = findTopAnchor(footer);
     var topParent = topAnchor && topAnchor.parentNode ? topAnchor.parentNode : null;
@@ -163,12 +165,9 @@
     );
 
     if (hasValidHud && hasValidTop) {
-      state.hudEl.setAttribute("data-theme", theme);
-      if (state.topEl) {
-        state.topEl.setAttribute("data-theme", theme);
-      }
       applyCollapseState(state.topCollapsed);
       observeFooterResize(footer);
+      syncTheme(footer);
       syncOptimizeButtonVisibility(footer);
       checkConversationSwitch();
       return;
@@ -178,20 +177,17 @@
       removeAllByAttr(HUD_ATTR);
       var hud = buildHUD();
       insertHUDIntoFooter(footer, hud);
-    } else {
-      state.hudEl.setAttribute("data-theme", theme);
     }
 
     if (!hasValidTop) {
       removeAllByAttr(HUD_TOP_ATTR);
       var topBar = buildTopBar();
       insertTopBarAboveComposer(topAnchor, topBar);
-    } else if (state.topEl) {
-      state.topEl.setAttribute("data-theme", theme);
     }
 
     applyCollapseState(state.topCollapsed);
     observeFooterResize(footer);
+    syncTheme(footer);
     var activeConv = detectConversationId(footer);
     state.lastHref = window.location.href;
     state.lastConversationId = activeConv;
@@ -417,6 +413,26 @@
     }
   }
 
+  function observeComposerTheme(footer) {
+    if (!state.themeObserver) {
+      return;
+    }
+    state.themeObserver.disconnect();
+    var opts = { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-vscode-theme-id", "data-vscode-theme-kind"] };
+    // 仅监听输入区祖先，不监听 HUD 自己，避免样式写入触发反馈循环。
+    var node = footer && (findComposerInput(footer) || findComposerCard(footer) || footer);
+    state.themeInput = node;
+    for (var depth = 0; node && depth < 32; depth++, node = node.parentElement) {
+      state.themeObserver.observe(node, opts);
+    }
+    if (document.documentElement) {
+      state.themeObserver.observe(document.documentElement, opts);
+    }
+    if (document.body) {
+      state.themeObserver.observe(document.body, opts);
+    }
+  }
+
   function startObserver() {
     if (state.unmounted || state.observer) {
       return;
@@ -431,6 +447,10 @@
       }
       // 热路径防抖检查：保留 O(1) 节点存活判定，同时捕获无 URL 变化的切换与直连输出变化
       if (state.hudEl && state.hudEl.isConnected && (!state.topEl || state.topEl.isConnected) && state.observedFooter && state.observedFooter.isConnected) {
+        if (state.themeInput && !state.themeInput.isConnected) {
+          scheduleMount();
+          return;
+        }
         if (state.optimizeByConv.size > 0 && (window.location.href !== state.lastHref || detectConversationId(state.observedFooter) !== state.lastConversationId)) {
           checkConversationSwitch();
           return;
@@ -462,13 +482,7 @@
             syncTheme();
           }
         });
-        var themeAttrOpts = { attributes: true, attributeFilter: ["class", "style", "data-theme"] };
-        if (document.documentElement) {
-          state.themeObserver.observe(document.documentElement, themeAttrOpts);
-        }
-        if (document.body && document.body !== document.documentElement) {
-          state.themeObserver.observe(document.body, themeAttrOpts);
-        }
+        observeComposerTheme(state.observedFooter);
       } catch (_) {
         state.themeObserver = null;
       }
@@ -649,6 +663,7 @@
     state.hudEl = null;
     state.topEl = null;
     state.observedFooter = null;
+    state.themeInput = null;
     state.els = null;
   };
 

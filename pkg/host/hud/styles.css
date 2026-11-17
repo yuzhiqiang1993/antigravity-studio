@@ -63,6 +63,20 @@
   --hud-warn-soft: rgba(180,83,9,0.07);
   --hud-warn-border: rgba(180,83,9,0.18);
 }
+/* 局部表面来自原生输入区；文字、细线和悬浮层共享色调，不再套固定冷灰。 */
+.agy-studio-hud.has-host-surface, .agy-studio-hud-top.has-host-surface{
+  --hud-fg: var(--hud-host-fg, var(--vscode-foreground, #202124));
+  --hud-muted: color-mix(in srgb, var(--hud-fg) 68%, var(--hud-host-surface));
+  --hud-bg-hover: color-mix(in srgb, var(--hud-fg) 5%, transparent);
+  --hud-border: var(--vscode-contrastBorder, color-mix(in srgb, var(--hud-fg) 10%, transparent));
+  --hud-hair: var(--vscode-contrastBorder, color-mix(in srgb, var(--hud-fg) 7%, transparent));
+  --hud-chip-bg: color-mix(in srgb, var(--hud-fg) 4%, transparent);
+  --hud-grid-bg: color-mix(in srgb, var(--hud-fg) 3%, transparent);
+  --hud-grid-border: var(--hud-hair);
+  --hud-pop-bg: var(--hud-host-surface);
+  --hud-pop-border: var(--hud-border);
+}
+/* 顶栏保持透明，透出输入框圆角外侧的原生外壳底色，避免交界处出现异色缺口。 */
 .agy-studio-hud *, .agy-studio-hud-top *{ box-sizing: border-box; }
 /* 底部交互控件区：全面去框化，对齐宿主原生底栏按钮视觉语法 */
 .agy-studio-hud{

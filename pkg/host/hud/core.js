@@ -91,6 +91,7 @@
     pendingRenderData: null,
     observer: null,
     themeObserver: null,
+    themeInput: null,
     resizeObserver: null,
     observedFooter: null,
     hudEl: null,
@@ -109,7 +110,7 @@
       var root = document.documentElement;
       var body = document.body;
       var cls = ((root && root.className) || "") + " " + ((body && body.className) || "");
-      if (/vscode-light|theme-light|\blight\b/i.test(cls) && !/dark/i.test(cls)) {
+      if (/vscode-light|vscode-high-contrast-light|theme-light|\blight\b/i.test(cls) && !/dark/i.test(cls)) {
         return "light";
       }
       if (/vscode-dark|vscode-high-contrast|theme-dark|\bdark\b/i.test(cls)) {
@@ -141,14 +142,89 @@
     return "dark";
   }
 
-  function syncTheme() {
-    var theme = detectTheme();
-    if (state.hudEl && state.hudEl.getAttribute("data-theme") !== theme) {
-      state.hudEl.setAttribute("data-theme", theme);
+  function readComposerSurface(footer) {
+    if (!footer || typeof window.getComputedStyle !== "function") {
+      return null;
     }
-    if (state.topEl && state.topEl.getAttribute("data-theme") !== theme) {
-      state.topEl.setAttribute("data-theme", theme);
+    try {
+      // 从输入区而非卡片外壳取色：IDE 的外壳和输入区可能是不同的表面。
+      var node = findComposerInput(footer) || findComposerCard(footer) || footer;
+      var foreground = window.getComputedStyle(node).color || "";
+      var rgb = [0, 0, 0];
+      var alpha = 0;
+      for (var depth = 0; node && depth < 32; depth++, node = node.parentElement) {
+        var style = window.getComputedStyle(node);
+        // 渐变/图片无法用单色准确还原，保留透明底而不是猜一个颜色。
+        if (style.backgroundImage && style.backgroundImage !== "none") {
+          return null;
+        }
+        var bg = style.backgroundColor || "transparent";
+        if (bg === "transparent") {
+          continue;
+        }
+        var match = bg.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)$/i);
+        if (!match) {
+          // Chromium 会保留 oklch / color(srgb) 等计算值，用浏览器转换到 sRGB。
+          if (!window.CSS || !window.CSS.supports("color", bg)) {
+            return null;
+          }
+          var canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 1;
+          var ctx = canvas.getContext("2d", { willReadFrequently: true });
+          if (!ctx) {
+            return null;
+          }
+          ctx.fillStyle = bg;
+          ctx.fillRect(0, 0, 1, 1);
+          var pixel = ctx.getImageData(0, 0, 1, 1).data;
+          match = [bg, pixel[0], pixel[1], pixel[2], pixel[3] / 255];
+        }
+        var layerAlpha = match[4] === undefined ? 1 : Math.min(1, Number(match[4]));
+        var weight = (1 - alpha) * layerAlpha;
+        for (var channel = 0; channel < 3; channel++) {
+          rgb[channel] += Number(match[channel + 1]) * weight;
+        }
+        alpha += weight;
+        if (alpha >= 0.999) {
+          rgb = rgb.map(function (value) { return Math.round(value / alpha); });
+          return {
+            background: "rgb(" + rgb.join(", ") + ")",
+            foreground: foreground,
+            theme: (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255 > 0.6 ? "light" : "dark"
+          };
+        }
+      }
+    } catch (_) {
+      // 宿主重建输入区时可能暂时无法读取样式，回退既有主题。
     }
+    return null;
+  }
+
+  function syncTheme(footer) {
+    var surface = readComposerSurface(footer || state.observedFooter);
+    var theme = surface ? surface.theme : detectTheme();
+    [state.hudEl, state.topEl].forEach(function (node) {
+      if (!node) {
+        return;
+      }
+      if (node.getAttribute("data-theme") !== theme) {
+        node.setAttribute("data-theme", theme);
+      }
+      setClassFlag(node, "has-host-surface", Boolean(surface));
+      var values = {
+        "--hud-host-surface": surface ? surface.background : "",
+        "--hud-host-fg": surface ? surface.foreground : ""
+      };
+      Object.keys(values).forEach(function (name) {
+        if (node.style.getPropertyValue(name) !== values[name]) {
+          if (values[name]) {
+            node.style.setProperty(name, values[name]);
+          } else {
+            node.style.removeProperty(name);
+          }
+        }
+      });
+    });
     return theme;
   }
 
