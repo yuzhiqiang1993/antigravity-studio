@@ -26,7 +26,8 @@ type cdpHostSession struct {
 	cancel   context.CancelFunc
 	stopOnce sync.Once
 	alive    atomic.Bool
-	wgMu     sync.Mutex // 保护活跃状态切换与 wg.Add 的并发互斥，避免 WaitGroup.Add 与 Wait 竞态
+	stopping atomic.Bool // 卸载期间保留读循环处理 CDP 回包，但禁止新的业务 worker。
+	wgMu     sync.Mutex  // 保护活跃状态切换与 wg.Add 的并发互斥，避免 WaitGroup.Add 与 Wait 竞态
 	wg       sync.WaitGroup
 
 	nextID    atomic.Int64
@@ -36,20 +37,23 @@ type cdpHostSession struct {
 	targetsMu       sync.Mutex
 	targetsBySess   map[string]*cdpAttachedTarget
 	attachedTargets map[string]bool // targetID -> 是否已发出 attach
+	discoveryError  atomic.Pointer[string]
 
 	bridgeMu      sync.Mutex
 	bridgeCancels map[string]context.CancelFunc
 }
 
 type cdpAttachedTarget struct {
-	sessionID     string
-	targetID      string
-	targetType    string
-	url           string
-	matched       atomic.Bool
-	injected      atomic.Bool
-	runtimeOn     bool
-	lastContextID int64
+	sessionID       string
+	targetID        string
+	targetType      string
+	url             string
+	matched         atomic.Bool
+	injected        atomic.Bool
+	lastError       atomic.Pointer[string]
+	injectAttempted bool // injectMu 保护：evaluate 已发送但回包未知时也必须尝试卸载。
+	runtimeOn       bool
+	lastContextID   int64
 
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -153,7 +157,7 @@ func (s *cdpHostSession) isAlive() bool {
 func (s *cdpHostSession) tryEnterWG() bool {
 	s.wgMu.Lock()
 	defer s.wgMu.Unlock()
-	if !s.alive.Load() || s.ctx.Err() != nil {
+	if !s.alive.Load() || s.stopping.Load() || s.ctx.Err() != nil {
 		return false
 	}
 	s.wg.Add(1)
@@ -179,6 +183,31 @@ func (s *cdpHostSession) counts() (matched int, injected int) {
 		}
 	}
 	return matched, injected
+}
+
+func (s *cdpHostSession) targetError() string {
+	if msg := s.discoveryError.Load(); msg != nil {
+		return *msg
+	}
+	s.targetsMu.Lock()
+	defer s.targetsMu.Unlock()
+	var bestKey string
+	var bestMsg string
+	bestUninjected := false
+	for sessID, target := range s.targetsBySess {
+		ptr := target.lastError.Load()
+		if ptr == nil {
+			continue
+		}
+		uninjected := !target.injected.Load()
+		key := target.targetID + "\x00" + sessID
+		if bestMsg == "" || (uninjected && !bestUninjected) || (uninjected == bestUninjected && key < bestKey) {
+			bestKey = key
+			bestMsg = *ptr
+			bestUninjected = uninjected
+		}
+	}
+	return bestMsg
 }
 
 func (s *cdpHostSession) startReadLoop() {
@@ -266,6 +295,9 @@ func (s *cdpHostSession) call(ctx context.Context, sessionID, method string, par
 	}
 	if ctx == nil {
 		ctx = s.ctx
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	id := s.nextID.Add(1)
 	ch := make(chan cdpRPCResult, 1)

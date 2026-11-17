@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import {
   Loader2,
-  Settings2,
+  ChevronRight,
   Sparkles,
 } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -11,26 +11,22 @@ import { notify } from '../stores/useNotificationStore';
 import { acquireHostCdpSubscription, useHostCdpStore } from '../stores/useHostCdpStore';
 import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../mygo';
 import { noDragStyle } from '../utils/windowControls';
-import { popElement } from './motion/gsapMotion';
 import { StatusBadge } from './StatusBadge';
 import { StudioDialogScaffold } from './StudioDialogScaffold';
 import { StudioTooltip } from './StudioTooltip';
 import {
   type CdpHostKey,
-  resolveHostCdpToggleIntent,
   resolveOrderedHostCdpStatuses,
   summarizeHostCdpOverview,
 } from './hostCdpLogic';
 import {
+  HostCdpAutoInjectControl,
   HostCdpEndpointList,
   HostCdpPreferenceRows,
   HostGlobalCtaButtons,
   useHeaderControlVisualState,
   useSummaryBadgeMeta,
 } from './HostComposerCdpSections';
-
-const useIsomorphicLayoutEffect =
-  typeof window !== 'undefined' ? React.useLayoutEffect : React.useEffect;
 
 export interface HostComposerCdpPanelProps {
   /** 'overview'：紧凑生态控制卡；'settings'：对齐 SettingRow 的设置分区卡片；'modal'：弹窗内容视图 */
@@ -66,8 +62,6 @@ export interface HostComposerCdpHeaderControlViewProps {
   statuses: HostCDPStatus[];
   statusesLoaded?: boolean;
   pendingActionHost?: string | null;
-  onInjectAll: () => void | Promise<void>;
-  onStopAll: () => void | Promise<void>;
   onOpenDialog: () => void;
   className?: string;
 }
@@ -175,143 +169,44 @@ function useHostCdpController(onConfigSaved?: (config: ComposerHUDConfig) => voi
   };
 }
 
-/**
- * 中枢页右上角组合控制入口：
- * 左半区提供固定宽度的状态胶囊与一键开/关主操作，右半区随时唤起配置与状态弹窗。
- */
+/** 状态与管理入口使用同一个点击目标，避免查看状态时误停用全部宿主。 */
 export const HostComposerCdpHeaderControlView: React.FC<HostComposerCdpHeaderControlViewProps> = ({
   statuses,
   statusesLoaded = true,
   pendingActionHost = null,
-  onInjectAll,
-  onStopAll,
   onOpenDialog,
   className,
 }) => {
   const { s } = useTranslation();
-  const reducedMotion = useReducedMotion();
   const summary = useMemo(() => summarizeHostCdpOverview(statuses), [statuses]);
-  const intent = useMemo(
-    () => resolveHostCdpToggleIntent(summary, statusesLoaded),
-    [summary, statusesLoaded],
-  );
-
-  const isAllBusy = pendingActionHost === 'all';
-  const statusTier = isAllBusy
-    ? summary.hasInjected
-      ? 'closing'
-      : 'opening'
-    : summary.hasInjected
-      ? 'active'
-      : summary.hasReady
-        ? 'ready'
-        : summary.hasDebugDisabled
-          ? 'attention'
-          : 'idle';
-
-  const pillBadgeRef = useRef<HTMLSpanElement | null>(null);
-  const prevStatusKeyRef = useRef<string>(`${statusTier}:${summary.injectedCount}:${summary.readyCount}`);
-
-  useIsomorphicLayoutEffect(() => {
-    const nextKey = `${statusTier}:${summary.injectedCount}:${summary.readyCount}`;
-    const prevKey = prevStatusKeyRef.current;
-    prevStatusKeyRef.current = nextKey;
-    if (nextKey === prevKey || reducedMotion) return;
-
-    const badgeTween = popElement(pillBadgeRef.current, 1.1);
-    return () => {
-      badgeTween?.kill();
-    };
-  }, [statusTier, summary.injectedCount, summary.readyCount, reducedMotion]);
-
-  const visualState = useHeaderControlVisualState(isAllBusy, summary);
-
-  const handlePrimaryClick = useCallback(() => {
-    if (isAllBusy) return;
-    if (intent === 'stop') {
-      void onStopAll();
-      return;
-    }
-    if (intent === 'inject') {
-      void onInjectAll();
-      return;
-    }
-    onOpenDialog();
-  }, [isAllBusy, intent, onInjectAll, onStopAll, onOpenDialog]);
+  const isBusy = pendingActionHost !== null;
+  const visualState = useHeaderControlVisualState(isBusy, summary);
+  const statusText = statusesLoaded ? visualState.statusText : s.composerHudHeaderLoading;
 
   return (
-    <div
-      className={clsx(
-        'inline-flex h-[30px] items-center rounded-lg border text-xs font-semibold transition-colors duration-150 select-none',
-        visualState.wrapperClass,
-        className,
-      )}
-      data-testid="composer-hud-header-control"
-    >
-      <StudioTooltip text={visualState.tooltip} position="below" delay={260}>
-        <button
-          type="button"
-          data-app-region="no-drag"
-          data-testid="composer-hud-header-toggle"
-          style={noDragStyle}
-          disabled={isAllBusy}
-          aria-pressed={summary.hasInjected}
-          aria-label={`${s.composerHudHeaderLabel} ${visualState.statusText}`}
-          onClick={handlePrimaryClick}
-          className={clsx(
-            'inline-flex h-full cursor-pointer items-center gap-1.5 rounded-l-[7px] pl-2.5 pr-2 transition-colors duration-150 active:scale-[0.98] disabled:cursor-wait disabled:opacity-75',
-            visualState.hoverClass,
-          )}
-        >
-          {isAllBusy ? (
-            <Loader2 size={13} className="shrink-0 animate-spin text-[var(--studio-text-accent,#075985)]" />
-          ) : (
-            <Sparkles size={13} className="shrink-0" />
-          )}
-          <span>{s.composerHudHeaderLabel}</span>
-          <span
-            ref={pillBadgeRef}
-            className={clsx(
-              'inline-flex w-[60px] shrink-0 items-center justify-center gap-1 rounded px-1 py-[1px] text-[10.5px] leading-tight tabular-nums transition-colors duration-150',
-              visualState.chipClass,
-            )}
-          >
-            {visualState.showDot && (
-              <span
-                className={clsx(
-                  'h-1.5 w-1.5 shrink-0 rounded-full',
-                  visualState.dotClass,
-                  visualState.pulse && !reducedMotion && 'studio-dot-gentle',
-                )}
-              />
-            )}
-            <span className="truncate">{visualState.statusText}</span>
-          </span>
-        </button>
-      </StudioTooltip>
-
-      <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-current opacity-20" />
-
-      <StudioTooltip text={s.composerHudHeaderConfigureTooltip} position="below" delay={260}>
-        <button
-          type="button"
-          data-app-region="no-drag"
-          data-testid="composer-hud-header-configure"
-          style={noDragStyle}
-          aria-label={s.composerHudHeaderConfigureTooltip}
-          onClick={onOpenDialog}
-          className={clsx(
-            'group/cfg inline-flex h-full cursor-pointer items-center justify-center rounded-r-[7px] px-2 transition-colors duration-150 active:scale-95',
-            visualState.hoverClass,
-          )}
-        >
-          <Settings2
-            size={13}
-            className="transition-transform duration-200 group-hover/cfg:rotate-12"
-          />
-        </button>
-      </StudioTooltip>
-    </div>
+    <StudioTooltip text={s.composerHudHeaderConfigureTooltip} position="below" delay={260}>
+      <button
+        type="button"
+        data-app-region="no-drag"
+        data-testid="composer-hud-header-control"
+        style={noDragStyle}
+        aria-haspopup="dialog"
+        aria-label={`${s.composerHudHeaderConfigureTooltip} · ${statusText}`}
+        onClick={onOpenDialog}
+        className={clsx(
+          'inline-flex h-[30px] cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border px-2.5 text-xs font-semibold transition-colors duration-150 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary)]',
+          visualState.wrapperClass,
+          visualState.hoverClass,
+          className,
+        )}
+      >
+        {isBusy || !statusesLoaded ? <Loader2 size={13} className="shrink-0 animate-spin" /> : <Sparkles size={13} className="shrink-0" />}
+        <span>{s.composerHudHeaderLabel}</span>
+        <span aria-hidden="true" className="h-3 w-px bg-current opacity-20" />
+        <span className="text-[11px] font-medium tabular-nums">{statusText}</span>
+        <ChevronRight size={13} className="shrink-0 opacity-70" />
+      </button>
+    </StudioTooltip>
   );
 };
 
@@ -326,8 +221,6 @@ export const HostComposerCdpHeaderControl: React.FC<HostComposerCdpHeaderControl
     statuses,
     statusesLoaded,
     pendingActionHost,
-    handleInject,
-    handleStop,
   } = useHostCdpController();
 
   return (
@@ -335,8 +228,6 @@ export const HostComposerCdpHeaderControl: React.FC<HostComposerCdpHeaderControl
       statuses={statuses}
       statusesLoaded={statusesLoaded}
       pendingActionHost={pendingActionHost}
-      onInjectAll={() => handleInject('all')}
-      onStopAll={() => handleStop('all')}
       onOpenDialog={onOpenDialog}
       className={className}
     />
@@ -349,7 +240,7 @@ export interface HostComposerCdpDialogContentProps extends HostComposerCdpShared
 
 /**
  * 纯受控配置弹窗正文（可在 SSR 与浏览器弹窗中共用）：
- * 单框精密控制台结构：上方整合总控栏与三端宿主状态轨，下方为仅保留 2 项偏好的轻量双栏控制带。
+ * 自动连接优先，其次为实时客户端状态与手动操作，模型偏好置后。
  */
 export const HostComposerCdpDialogContent: React.FC<HostComposerCdpDialogContentProps> = ({
   statuses,
@@ -374,7 +265,11 @@ export const HostComposerCdpDialogContent: React.FC<HostComposerCdpDialogContent
 
   return (
     <div className="space-y-3.5">
-      {/* 1. 核心主角区：总控栏 + 三端宿主状态轨（单一一体式控制台容器） */}
+      <HostCdpAutoInjectControl
+        config={config}
+        isSavingConfig={isSavingConfig}
+        onSaveConfigPatch={onSaveConfigPatch}
+      />
       <section aria-label={s.composerHudDialogHostsSection}>
         <HostCdpEndpointList
           orderedHosts={orderedHosts}
@@ -414,7 +309,11 @@ export const HostComposerCdpDialogContent: React.FC<HostComposerCdpDialogContent
         />
       </section>
 
-      {/* 2. 轻量偏好带：移除风格选项后收敛为双列紧凑控制卡片 */}
+      {config.auto_inject && (
+        <p className="px-0.5 text-[11px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
+          {s.composerHudManualStopHint}
+        </p>
+      )}
       <section aria-label={s.composerHudDialogPrefsSection}>
         <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
           <h4 className="text-xs font-semibold tracking-tight text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary)]">
@@ -468,7 +367,7 @@ export const HostComposerCdpDialogView: React.FC<HostComposerCdpDialogViewProps>
       icon={<Sparkles size={18} className="text-[var(--studio-text-accent,#075985)]" />}
       maxWidth={580}
       maxHeight="90vh"
-      contentClassName="pb-6"
+      contentClassName="pb-6 scroll-pb-4"
       onDismiss={onDismiss}
     >
       <HostComposerCdpDialogContent
@@ -641,6 +540,12 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpPanelViewProps> =
           onInject={onInject}
           onStop={onStop}
         />
+
+        {config.auto_inject && (
+          <p className="px-0.5 text-[11px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
+            {s.composerHudManualStopHint}
+          </p>
+        )}
       </div>
     </section>
   );

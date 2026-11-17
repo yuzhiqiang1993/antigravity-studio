@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
@@ -123,6 +125,212 @@ func TestComposerConfigLifecycleAndNormalization(t *testing.T) {
 	if normalized.OptimizeStyle != model.PromptOptimizeStyleConcise || normalized.OptimizeModel != "deepseek-chat" {
 		t.Fatalf("unexpected normalized composer config: %+v", normalized)
 	}
+}
+
+func TestComposerAutoInjectionConfigCommit(t *testing.T) {
+	for _, global := range []bool{false, true} {
+		t.Run(fmt.Sprintf("global=%v", global), func(t *testing.T) {
+			svc, paths := newTestStudioServiceForCDP(t)
+			save := func(enabled bool) error {
+				if global {
+					cfg := svc.GetConfig()
+					cfg.ComposerHUD.AutoInject = enabled
+					return svc.SaveConfig(cfg)
+				}
+				return svc.SaveComposerConfig(model.ComposerHUDConfig{AutoInject: enabled})
+			}
+			if err := save(true); err != nil {
+				t.Fatal(err)
+			}
+			if svc.cdpManager.SetAutoInjectionEnabled(true) {
+				t.Fatal("successful commit did not enable manager policy")
+			}
+			select {
+			case <-svc.cdpAutoWakeCh:
+			default:
+				t.Fatal("successful preference change did not wake worker")
+			}
+			if err := save(true); err != nil {
+				t.Fatal(err)
+			}
+			if len(svc.cdpAutoWakeCh) != 0 {
+				t.Fatal("unchanged preference should not wake worker")
+			}
+			before := svc.GetConfig()
+			if err := os.Remove(paths.ConfigFile()); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(paths.ConfigFile(), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := save(false); err == nil {
+				t.Fatal("expected persistence failure")
+			}
+			if svc.GetConfig().ConfigRevision != before.ConfigRevision || svc.cdpManager.SetAutoInjectionEnabled(true) || len(svc.cdpAutoWakeCh) != 0 {
+				t.Fatal("failed commit changed auto policy or woke worker")
+			}
+			if err := os.Remove(paths.ConfigFile()); err != nil {
+				t.Fatal(err)
+			}
+			if err := save(false); err != nil {
+				t.Fatal(err)
+			}
+			if svc.cdpManager.SetAutoInjectionEnabled(false) || len(svc.cdpAutoWakeCh) != 1 {
+				t.Fatal("successful disable did not reach manager and worker")
+			}
+		})
+	}
+}
+
+func TestComposerAutoInjectionWorker(t *testing.T) {
+	for _, startup := range []bool{false, true} {
+		t.Run(fmt.Sprintf("startup=%v", startup), func(t *testing.T) {
+			svc, _ := newTestStudioServiceForCDP(t)
+			dir := t.TempDir()
+			exe := filepath.Join(dir, "fake.exe")
+			if err := os.WriteFile(exe, []byte("not executable code"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.updateConfig(func(cfg *model.AppConfig) error {
+				cfg.CustomHostPaths = map[string]string{
+					"ide": exe, "app": filepath.Join(dir, "missing-app"),
+					"extension": filepath.Join(dir, "missing-vscode"), "vscode": filepath.Join(dir, "missing-vscode"),
+				}
+				cfg.ComposerHUD.AutoInject = startup
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			// 模拟启动时直接加载已保存的偏好，而非配置变更唤醒。
+			select {
+			case <-svc.cdpAutoWakeCh:
+			default:
+			}
+			svc.lifecycleMu.Lock()
+			svc.lifecycleCtx, svc.lifecycleCancel = context.WithCancel(context.Background())
+			svc.startCDPAutoInjectLocked(svc.lifecycleCtx)
+			svc.lifecycleMu.Unlock()
+			if !startup {
+				if err := svc.SaveComposerConfig(model.ComposerHUDConfig{AutoInject: true}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			waitConfigured := func(timeout time.Duration) {
+				t.Helper()
+				deadline := time.Now().Add(timeout)
+				for time.Now().Before(deadline) {
+					status, err := host.InspectHostArgvDebug(model.HostTypeIDE)
+					if err == nil && status.Configured {
+						return
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				t.Fatal("background worker did not configure stopped IDE")
+			}
+			if startup {
+				waitConfigured(3 * time.Second)
+			} else {
+				waitConfigured(time.Second) // 小于启动延迟，验证即时生效。
+				argv, err := host.ResolveHostArgvPath(model.HostTypeIDE)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Remove(argv); err != nil {
+					t.Fatal(err)
+				}
+				waitConfigured(hudAutoInjectInterval + 2*time.Second) // 不是一次性任务。
+			}
+			svc.Close() // 必须取消循环并等待退出，不依赖 UI。
+		})
+	}
+}
+
+func TestComposerAutoInjectionStatusAfterTimeout(t *testing.T) {
+	svc, _ := newTestStudioServiceForCDP(t)
+	dir := t.TempDir()
+	if _, err := svc.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.CustomHostPaths = map[string]string{
+			"ide": filepath.Join(dir, "missing-ide"), "app": filepath.Join(dir, "missing-app"),
+			"extension": filepath.Join(dir, "missing-vscode"), "vscode": filepath.Join(dir, "missing-vscode"),
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	type probeBudget struct {
+		err       error
+		remaining time.Duration
+	}
+	statusProbe := make(chan probeBudget, 1)
+	calls := 0
+	svc.hostManager.SetProcessScanner(func(ctx context.Context) ([]host.ProcessSnapshot, error) {
+		calls++
+		if calls == 1 {
+			<-ctx.Done() // 消耗完整的注入预算，模拟探测超时。
+			return nil, ctx.Err()
+		}
+		deadline, _ := ctx.Deadline()
+		select {
+		case statusProbe <- probeBudget{ctx.Err(), time.Until(deadline)}:
+		default:
+		}
+		return nil, ctx.Err()
+	})
+	svc.lifecycleMu.Lock()
+	svc.lifecycleCtx, svc.lifecycleCancel = context.WithCancel(context.Background())
+	svc.startCDPAutoInjectLocked(svc.lifecycleCtx)
+	svc.lifecycleMu.Unlock()
+	if err := svc.SaveComposerConfig(model.ComposerHUDConfig{AutoInject: true}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case budget := <-statusProbe:
+		if budget.err != nil || budget.remaining <= 0 || budget.remaining > 4*time.Second {
+			t.Fatalf("status probe did not receive an independent live budget: %+v", budget)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("timed-out reconcile prevented status publication probe")
+	}
+	svc.Close()
+}
+
+func TestComposerAutoInjectionSingleScanAndDedupStatus(t *testing.T) {
+	svc, _ := newTestStudioServiceForCDP(t)
+	dir := t.TempDir()
+	if _, err := svc.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.CustomHostPaths = map[string]string{
+			"ide": filepath.Join(dir, "missing-ide"), "app": filepath.Join(dir, "missing-app"),
+			"extension": filepath.Join(dir, "missing-vscode"), "vscode": filepath.Join(dir, "missing-vscode"),
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	scans := 0
+	svc.hostManager.SetProcessScanner(func(context.Context) ([]host.ProcessSnapshot, error) {
+		scans++
+		return nil, nil
+	})
+	svc.cdpManager.SetAutoInjectionEnabled(true)
+
+	started, statuses, err := svc.cdpManager.ReconcileAutoInjectionWithStatus(context.Background())
+	if err != nil || started || len(statuses) != 3 {
+		t.Fatalf("ReconcileAutoInjectionWithStatus = (%v, len=%d, %v), want (false, 3, nil)", started, len(statuses), err)
+	}
+	if scans != 1 {
+		t.Fatalf("expected single process scan per reconcile round, got %d", scans)
+	}
+	if !svc.publishCDPStatuses(statuses, false) {
+		t.Fatal("first status snapshot should be published")
+	}
+	if svc.publishCDPStatuses(statuses, false) {
+		t.Fatal("unchanged steady-state status snapshot should be deduplicated")
+	}
+	statuses[0].LastError = "updated"
+	if !svc.publishCDPStatuses(statuses, false) {
+		t.Fatal("changed status snapshot should be published")
+	}
+	svc.Close()
 }
 
 func TestHostCDPRPCValidationAndProbe(t *testing.T) {

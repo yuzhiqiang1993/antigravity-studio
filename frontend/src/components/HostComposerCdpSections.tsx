@@ -5,7 +5,6 @@ import {
   ChevronDown,
   Play,
   RefreshCw,
-  Sparkles,
   Square,
   Wrench,
   Zap,
@@ -91,27 +90,17 @@ export function useSummaryBadgeMeta(summary: HostCdpOverviewSummary) {
   }, [summary, s.composerHudBadgeIdle, t]);
 }
 
-/** 顶栏组合控制胶囊的视觉状态、文案与悬停提示。 */
-export function useHeaderControlVisualState(isAllBusy: boolean, summary: HostCdpOverviewSummary) {
+/** 顶栏状态入口只呈现当前连接状态，不推断启停操作。 */
+export function useHeaderControlVisualState(isBusy: boolean, summary: HostCdpOverviewSummary) {
   const { s, t } = useTranslation();
 
   return useMemo(() => {
-    if (isAllBusy) {
+    if (isBusy) {
       return {
         wrapperClass:
           'border-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_38%,transparent)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)]',
         hoverClass: 'hover:bg-[var(--md-sys-color-surface-container-low)] dark:hover:bg-white/[0.06]',
-        dotClass: 'bg-[var(--studio-text-accent,#075985)]',
-        chipClass:
-          'bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_14%,transparent)] text-[var(--studio-text-accent,#075985)]',
-        statusText: summary.hasInjected
-          ? s.composerHudHeaderBusyClosing
-          : s.composerHudHeaderBusyOpening,
-        tooltip: summary.hasInjected
-          ? s.composerHudHeaderBusyClosing
-          : s.composerHudHeaderBusyOpening,
-        showDot: false,
-        pulse: false,
+        statusText: s.composerHudHeaderBusy,
       };
     }
 
@@ -120,16 +109,7 @@ export function useHeaderControlVisualState(isAllBusy: boolean, summary: HostCdp
         wrapperClass:
           'border-[var(--studio-badge-active-border)] bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] shadow-2xs',
         hoverClass: 'hover:bg-[var(--studio-badge-active-hover-bg)]',
-        dotClass: 'bg-[var(--studio-badge-active-dot)]',
-        chipClass:
-          'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_14%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_24%,transparent)] text-[var(--studio-badge-active-fg)]',
-        statusText: `${summary.injectedCount}/${summary.totalHosts}`,
-        tooltip: t('composerHudHeaderToggleOffTooltip', {
-          injected: summary.injectedCount,
-          total: summary.totalHosts,
-        }),
-        showDot: true,
-        pulse: false,
+        statusText: t('composerHudHeaderActive', { count: summary.injectedCount }),
       };
     }
 
@@ -139,13 +119,7 @@ export function useHeaderControlVisualState(isAllBusy: boolean, summary: HostCdp
           'border-[var(--studio-badge-info-border)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] shadow-2xs',
         hoverClass:
           'hover:bg-[var(--studio-badge-info-bg)]',
-        dotClass: 'bg-[var(--studio-badge-info-dot)]',
-        chipClass:
-          'bg-[var(--studio-badge-info-bg)] text-[var(--studio-badge-info-fg)]',
         statusText: t('composerHudHeaderReady', { count: summary.readyCount }),
-        tooltip: t('composerHudHeaderToggleOnTooltip', { count: summary.readyCount }),
-        showDot: true,
-        pulse: false,
       };
     }
 
@@ -154,12 +128,7 @@ export function useHeaderControlVisualState(isAllBusy: boolean, summary: HostCdp
         wrapperClass:
           'border-[var(--studio-badge-warning-border)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)]',
         hoverClass: 'hover:bg-[var(--studio-badge-warning-bg)]',
-        dotClass: 'bg-[var(--studio-badge-warning-dot)]',
-        chipClass: 'bg-[var(--studio-badge-warning-bg)] text-[var(--studio-badge-warning-fg)]',
         statusText: s.composerHudHeaderAttention,
-        tooltip: s.composerHudHeaderToggleSetupTooltip,
-        showDot: true,
-        pulse: false,
       };
     }
 
@@ -168,14 +137,9 @@ export function useHeaderControlVisualState(isAllBusy: boolean, summary: HostCdp
         'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)]',
       hoverClass:
         'hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-container-low)] dark:hover:bg-white/[0.06]',
-      dotClass: 'bg-[var(--studio-badge-neutral-dot)]',
-      chipClass: 'bg-[var(--studio-badge-neutral-bg)] text-[var(--studio-badge-neutral-fg)]',
       statusText: s.composerHudHeaderIdle,
-      tooltip: s.composerHudHeaderToggleSetupTooltip,
-      showDot: false,
-      pulse: false,
     };
-  }, [isAllBusy, summary, s, t]);
+  }, [isBusy, summary, s, t]);
 }
 
 export interface OptimizeModelSelectorProps {
@@ -245,7 +209,7 @@ export const OptimizeModelSelector: React.FC<OptimizeModelSelectorProps> = ({
         aria-label={s.composerHudOptimizeModelLabel}
         onClick={() => setModelMenuOpen((open) => !open)}
         className={clsx(
-          'flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 text-left transition-colors disabled:opacity-60',
+          'flex h-8 w-full scroll-mb-4 cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 text-left transition-colors disabled:opacity-60',
           menuOpen
             ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-surface-container-high)]'
             : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_75%,transparent)] bg-[var(--md-sys-color-surface-container-low)] hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-container)]',
@@ -357,10 +321,11 @@ export const HostCdpEndpointList: React.FC<HostCdpEndpointListProps> = ({
             (host.debug_enabled || host.resolvedState === 'injected') &&
             (Boolean(host.debug_port) || host.target_count > 0);
           const showAppHint = host.hostKey === 'app' && host.resolvedState === 'debug_disabled';
+          const showHostError = Boolean(host.last_error) && host.resolvedState !== 'injected';
           const hasAction =
             showEnableDebugBtn || host.resolvedState === 'ready' || host.resolvedState === 'injected';
           const hasSupportingDetails =
-            showPortMeta || hasPendingRestart || showAppHint || Boolean(host.last_error);
+            showPortMeta || hasPendingRestart || showAppHint || showHostError;
           const isInactiveMuted =
             (host.resolvedState === 'not_running' || host.resolvedState === 'not_installed') &&
             !hasAction &&
@@ -440,7 +405,7 @@ export const HostCdpEndpointList: React.FC<HostCdpEndpointListProps> = ({
                         </span>
                       )}
                       {host.target_count > 0 && (
-                        <span>
+                        <span title={s.composerHudPagesTooltip}>
                           {t('composerHudPagesMeta', {
                             injected: host.injected_count,
                             targets: host.target_count,
@@ -463,7 +428,7 @@ export const HostCdpEndpointList: React.FC<HostCdpEndpointListProps> = ({
                     </p>
                   )}
 
-                  {host.last_error && (
+                  {showHostError && (
                     <div
                       title={host.last_error}
                       className="mt-1 flex items-center gap-1 text-[11px] text-[var(--studio-text-error)]"
@@ -527,11 +492,39 @@ export const HostCdpEndpointList: React.FC<HostCdpEndpointListProps> = ({
   );
 };
 
+export const HostCdpAutoInjectControl: React.FC<Pick<HostCdpPreferenceRowsProps, 'config' | 'isSavingConfig' | 'onSaveConfigPatch'>> = ({
+  config,
+  isSavingConfig,
+  onSaveConfigPatch,
+}) => {
+  const { s } = useTranslation();
+  return (
+    <section className={clsx(
+      'rounded-xl border px-4 py-3.5 transition-colors duration-200',
+      config.auto_inject
+        ? 'border-[var(--studio-badge-active-border)] bg-[var(--studio-badge-active-bg)]'
+        : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)]',
+    )}>
+      <StudioSwitch
+        label={s.composerHudAutoInjectLabel}
+        description={<span className="mt-1 block leading-relaxed">{s.composerHudAutoInjectDesc}</span>}
+        className="w-full"
+        checked={Boolean(config.auto_inject)}
+        disabled={isSavingConfig}
+        onChange={(checked) => void onSaveConfigPatch({ auto_inject: checked })}
+      />
+      <p className="mt-2.5 border-t border-[var(--md-sys-color-outline-variant)] pt-2.5 text-[11px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
+        {config.auto_inject ? s.composerHudAutoInjectHint : s.composerHudAutoInjectOffHint}
+      </p>
+    </section>
+  );
+};
+
 export interface HostCdpPreferenceRowsProps {
   config: ComposerHUDConfig;
   optimizeModelOptions: TitleModelOption[];
   isSavingConfig: boolean;
-  /** 'grid'：弹窗底部轻量双栏卡片；'rows'：设置页标准 SettingRow 双行 */
+  /** 'grid'：弹窗底部模型卡片（自动启用独立置顶）；'rows'：设置页标准双行 */
   layout?: 'grid' | 'rows';
   onSaveConfigPatch: (patch: Partial<ComposerHUDConfig>) => void | Promise<void>;
 }
@@ -548,33 +541,7 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
 
   if (layout === 'grid') {
     return (
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_80%,transparent)] bg-[var(--md-sys-color-surface)] px-3.5 py-3 dark:bg-[var(--md-sys-color-surface-container)]">
-          <div className="flex h-6 items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <span
-                className="shrink-0"
-                style={{ color: 'var(--studio-text-accent, #075985)' }}
-              >
-                <Sparkles size={15} />
-              </span>
-              <span className="truncate text-[12.5px] font-semibold text-[var(--md-sys-color-on-surface)]">
-                {s.composerHudAutoInjectLabel}
-              </span>
-            </div>
-            <StudioSwitch
-              checked={Boolean(config.auto_inject)}
-              disabled={isSavingConfig}
-              onChange={(checked) => void onSaveConfigPatch({ auto_inject: checked })}
-            />
-          </div>
-          <div className="flex min-h-[32px] items-center">
-            <p className="text-[11px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">
-              {s.composerHudAutoInjectDesc}
-            </p>
-          </div>
-        </div>
-
+      <div className="grid grid-cols-1 gap-2.5">
         <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_80%,transparent)] bg-[var(--md-sys-color-surface)] px-3.5 py-3 dark:bg-[var(--md-sys-color-surface-container)]">
           <div className="flex h-6 items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
@@ -606,22 +573,14 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
   }
 
   return (
-    <div className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)]">
-      <div className="py-2.5">
-        <SettingRow
-          icon={<Sparkles size={18} />}
-          title={s.composerHudAutoInjectLabel}
-          description={s.composerHudAutoInjectDesc}
-        >
-          <StudioSwitch
-            checked={Boolean(config.auto_inject)}
-            disabled={isSavingConfig}
-            onChange={(checked) => void onSaveConfigPatch({ auto_inject: checked })}
-          />
-        </SettingRow>
-      </div>
+    <div className="space-y-2.5">
+      <HostCdpAutoInjectControl
+        config={config}
+        isSavingConfig={isSavingConfig}
+        onSaveConfigPatch={onSaveConfigPatch}
+      />
 
-      <div className="py-2.5">
+      <div className="rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_75%,transparent)] bg-[var(--md-sys-color-surface-container-low)]/50 px-3.5 py-2.5 dark:bg-[var(--md-sys-color-surface-container)]">
         <SettingRow
           icon={<Zap size={18} />}
           title={s.composerHudOptimizeModelLabel}

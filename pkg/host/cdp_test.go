@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -656,6 +657,519 @@ func TestCDPManagerBridgeErrorAndDisconnectCleanup(t *testing.T) {
 	}, "expected session removed after websocket disconnect")
 }
 
+func TestCDPAutoInjectionLifecycle(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(key, home)
+	}
+	mock := newMockCDPServer(t, []mockCDPTarget{{
+		TargetID: "auto-main", Type: "page", URL: "https://127.0.0.1:45678/jetski",
+	}})
+	defer mock.Close()
+	mgr := NewCDPManager()
+	defer mgr.Close()
+	mgr.hudScript = "/* mock-hud */"
+	running := false
+	mgr.probeRunning = func(context.Context) (map[model.HostType]bool, error) {
+		return map[model.HostType]bool{model.HostTypeIDE: running}, nil
+	}
+	mgr.resolveInstall = func(context.Context, model.HostType, string) (hostInstallation, error) {
+		return hostInstallation{}, os.ErrNotExist
+	}
+	mgr.inspectArgv = func(model.HostType) (ArgvDebugStatus, error) {
+		return ArgvDebugStatus{}, nil
+	}
+	failDial := true
+	mgr.readActivePort = func(model.HostType) (*DevToolsActivePortInfo, error) {
+		wsURL := fmt.Sprintf("ws://127.0.0.1:%d/devtools/browser/test-browser-id", mock.Port())
+		if failDial {
+			wsURL += "-unavailable"
+		}
+		return &DevToolsActivePortInfo{
+			Port: mock.Port(), BrowserPath: "/devtools/browser/test-browser-id", WebSocketURL: wsURL,
+		}, nil
+	}
+	reconcile := func(wantStarted bool) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		started, err := mgr.ReconcileAutoInjection(ctx)
+		if err != nil || started != wantStarted {
+			t.Fatalf("ReconcileAutoInjection = %v, %v; want started=%v", started, err, wantStarted)
+		}
+	}
+	mgr.SetAutoInjectionEnabled(true)
+	reconcile(false) // Studio 先启动，不把尚未运行的宿主当作已注入。
+	running = true
+	if started, err := mgr.ReconcileAutoInjection(context.Background()); started || err == nil {
+		t.Fatal("expected recoverable connection error")
+	}
+	if st := mgr.probeSingleHost(context.Background(), model.HostTypeIDE, true); st.LastError == "" {
+		t.Fatal("connection error was not exposed in status")
+	}
+	failDial = false
+	reconcile(true)
+	waitUntil(t, 2*time.Second, func() bool { return mock.InjectedCount("auto-main") == 1 }, "late host injection")
+	mgr.mu.RLock()
+	original := mgr.sessions[model.HostTypeIDE]
+	mgr.mu.RUnlock()
+	nextID := original.nextID.Load()
+	for i := 0; i < 3; i++ {
+		reconcile(false)
+	}
+	if original.nextID.Load() != nextID+3 || mock.InjectedCount("auto-main") != 1 {
+		t.Fatal("each sweep should only discover targets, without reattaching or reinjecting the active page")
+	}
+	mock.DestroyTarget("auto-main")
+	waitUntil(t, 2*time.Second, func() bool {
+		st := mgr.probeSingleHost(context.Background(), model.HostTypeIDE, true)
+		return !st.IsInjected && st.InjectedCount == 0 && st.State == model.HostCDPStateReady && st.LastError == ""
+	}, "connected session without DOM targets must not report injected")
+	reconcile(false)
+
+	mock.CloseConnections()
+	waitUntil(t, 2*time.Second, func() bool {
+		mgr.mu.RLock()
+		defer mgr.mu.RUnlock()
+		return mgr.sessions[model.HostTypeIDE] == nil
+	}, "disconnected session cleanup")
+	// 重启后端口会变化，必须重新读取 DevToolsActivePort。
+	restarted := newMockCDPServer(t, []mockCDPTarget{{
+		TargetID: "restarted", Type: "page", URL: "https://127.0.0.1:45678/jetski",
+	}})
+	defer restarted.Close()
+	mock = restarted
+	reconcile(true)
+	waitUntil(t, 2*time.Second, func() bool { return mock.InjectedCount("restarted") == 1 }, "restarted host injection")
+	if err := mgr.StopInjection(model.HostTypeIDE); err != nil {
+		t.Fatal(err)
+	}
+	reconcile(false)
+	mgr.SetAutoInjectionEnabled(true) // 同值保存不能解除手动暂停。
+	reconcile(false)
+	if err := mgr.StartInjection(context.Background(), model.HostTypeIDE); err != nil {
+		t.Fatal(err)
+	}
+	mgr.mu.RLock()
+	paused := mgr.autoPaused[model.HostTypeIDE]
+	mgr.mu.RUnlock()
+	if paused {
+		t.Fatal("manual enable did not clear pause")
+	}
+	if err := mgr.StopInjection("all"); err != nil {
+		t.Fatal(err)
+	}
+	reconcile(false)
+	mgr.SetAutoInjectionEnabled(false)
+	reconcile(false)
+	mgr.SetAutoInjectionEnabled(true)
+	reconcile(true)
+	mgr.SetAutoInjectionEnabled(false)
+	mgr.mu.RLock()
+	alive := mgr.sessions[model.HostTypeIDE].isAlive()
+	mgr.mu.RUnlock()
+	if !alive {
+		t.Fatal("disabling auto must not unload an existing session")
+	}
+	mgr.Close()
+	reconcile(false)
+}
+
+func newAutoInjectionTestManager(t *testing.T, mock *mockCDPServer) *CDPManager {
+	t.Helper()
+	mgr := NewCDPManager()
+	t.Cleanup(mgr.Close)
+	mgr.hudScript = "/* mock-hud */"
+	dir := t.TempDir()
+	mgr.probeRunning = func(context.Context) (map[model.HostType]bool, error) {
+		return map[model.HostType]bool{model.HostTypeIDE: true}, nil
+	}
+	mgr.resolveInstall = func(context.Context, model.HostType, string) (hostInstallation, error) {
+		return hostInstallation{Root: dir, Executable: dir}, nil
+	}
+	mgr.inspectArgv = func(model.HostType) (ArgvDebugStatus, error) {
+		return ArgvDebugStatus{Configured: true}, nil
+	}
+	mgr.readActivePort = func(model.HostType) (*DevToolsActivePortInfo, error) {
+		return &DevToolsActivePortInfo{
+			Port: mock.Port(), BrowserPath: "/devtools/browser/test-browser-id",
+			WebSocketURL: fmt.Sprintf("ws://127.0.0.1:%d/devtools/browser/test-browser-id", mock.Port()),
+		}, nil
+	}
+	mgr.SetAutoInjectionEnabled(true)
+	return mgr
+}
+
+func TestCDPAutoInjectionRetriesFailedTargets(t *testing.T) {
+	for _, failure := range []string{"Target.setAutoAttach", "Target.attachToTarget", "Runtime.addBinding", "Runtime.evaluate", "exception"} {
+		t.Run(failure, func(t *testing.T) {
+			mock := newMockCDPServer(t, []mockCDPTarget{
+				{TargetID: "healthy", Type: "page", URL: "https://127.0.0.1:45678/jetski"},
+				{TargetID: "retry", Type: "page", URL: "https://127.0.0.1:45678/jetski"},
+			})
+			t.Cleanup(mock.Close)
+			mgr := newAutoInjectionTestManager(t, mock)
+			var failing, dropReply atomic.Bool
+			var attempts atomic.Int32
+			failing.Store(true)
+			mock.handleRequest = func(ws *mockWSConn, req cdpWireMessage) bool {
+				// 不发送 executionContextCreated，恢复必须来自后台重试而不是后续事件。
+				if req.Method == "Runtime.enable" {
+					raw, _ := json.Marshal(map[string]any{"id": req.ID, "result": map[string]any{}})
+					_ = ws.writeText(raw)
+					return true
+				}
+				method := failure
+				if method == "exception" {
+					method = "Runtime.evaluate"
+				}
+				mock.mu.Lock()
+				targetID := mock.sessToTgt[req.SessionID]
+				mock.mu.Unlock()
+				if req.Method == "Target.attachToTarget" {
+					var params struct {
+						TargetID string `json:"targetId"`
+					}
+					_ = json.Unmarshal(req.Params, &params)
+					targetID = params.TargetID
+				}
+				if targetID != "retry" || req.Method != method || (method == "Runtime.evaluate" && !strings.Contains(string(req.Params), "mock-hud")) {
+					return false
+				}
+				attempts.Add(1)
+				if dropReply.Load() {
+					return true
+				}
+				if !failing.Load() {
+					return false
+				}
+				response := map[string]any{"id": req.ID, "error": map[string]any{"code": -32000, "message": "temporary failure"}}
+				if failure == "exception" {
+					response = map[string]any{"id": req.ID, "result": map[string]any{"exceptionDetails": map[string]any{"text": "temporary failure"}}}
+				}
+				raw, _ := json.Marshal(response)
+				_ = ws.writeText(raw)
+				return true
+			}
+			if _, err := mgr.ReconcileAutoInjection(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			initialInjected := 1
+			if failure == "Target.setAutoAttach" {
+				initialInjected = 2 // 递归附着失败不能阻断当前页面注入。
+			}
+			waitUntil(t, 2*time.Second, func() bool {
+				st := mgr.probeSingleHost(context.Background(), model.HostTypeIDE, true)
+				return st.InjectedCount == initialInjected && strings.Contains(st.LastError, "retry: ") && strings.Contains(st.LastError, "temporary failure")
+			}, "target failure must be visible even with a healthy injected target")
+			waitUntil(t, 2*time.Second, func() bool {
+				if _, err := mgr.ReconcileAutoInjection(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				return attempts.Load() == 2
+			}, "one retry after initial worker exits")
+			if attempts.Load() != 2 || mock.InjectedCount("healthy") != 1 {
+				t.Fatal("expected one bounded retry without reinjecting the successful target")
+			}
+			dropReply.Store(true)
+			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+			defer cancel()
+			_, err := mgr.ReconcileAutoInjection(ctx)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("retry exceeded/ignored caller budget: %v", err)
+			}
+			st := mgr.probeSingleHost(context.Background(), model.HostTypeIDE, true)
+			if !strings.Contains(st.LastError, "deadline exceeded") {
+				t.Fatalf("retry timeout must be observable: %+v", st)
+			}
+			dropReply.Store(false)
+			failing.Store(false)
+			if _, err := mgr.ReconcileAutoInjection(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			waitUntil(t, 2*time.Second, func() bool {
+				st := mgr.probeSingleHost(context.Background(), model.HostTypeIDE, true)
+				return st.InjectedCount == 2 && st.LastError == ""
+			}, "failed or initially unattached target must recover without another host event")
+			for i := 0; i < 3; i++ {
+				if _, err := mgr.ReconcileAutoInjection(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if attempts.Load() != 4 || mock.InjectedCount("healthy") != 1 || mock.InjectedCount("retry") != 1 {
+				t.Fatal("successful targets were reinjected")
+			}
+		})
+	}
+}
+
+func TestCDPStopUnmountsInFlightInjection(t *testing.T) {
+	for _, closeManager := range []bool{false, true} {
+		t.Run(fmt.Sprintf("close=%v", closeManager), func(t *testing.T) {
+			mock := newMockCDPServer(t, []mockCDPTarget{{TargetID: "pending", Type: "page", URL: "https://127.0.0.1:45678/jetski"}})
+			t.Cleanup(mock.Close)
+			mgr := newAutoInjectionTestManager(t, mock)
+			var mounted atomic.Bool
+			var injections atomic.Int32
+			evaluated := make(chan string, 1)
+			unmounted := make(chan struct{}, 1)
+			mock.handleRequest = func(ws *mockWSConn, req cdpWireMessage) bool {
+				if req.Method != "Runtime.evaluate" {
+					return false
+				}
+				if strings.Contains(string(req.Params), "mock-hud") {
+					mounted.Store(true)
+					injections.Add(1)
+					evaluated <- req.SessionID
+					return true // 宿主已执行脚本但不返回回应，injected 仍为 false。
+				}
+				if strings.Contains(string(req.Params), "__studioHudUnmount") {
+					mounted.Store(false)
+					unmounted <- struct{}{}
+				}
+				return false
+			}
+			if _, err := mgr.ReconcileAutoInjection(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			var sessionID string
+			select {
+			case sessionID = <-evaluated:
+			case <-time.After(2 * time.Second):
+				t.Fatal("no in-flight injection")
+			}
+			mgr.mu.RLock()
+			sess := mgr.sessions[model.HostTypeIDE]
+			mgr.mu.RUnlock()
+			_, injected := sess.counts()
+			if injected != 0 {
+				t.Fatal("fixture should have no acknowledged injection")
+			}
+			// 已排队的上下文事件不能在卸载后重新注入。
+			sess.handleExecutionContextCreated(sessionID, 2)
+			done := make(chan struct{})
+			go func() {
+				if closeManager {
+					mgr.Close()
+				} else {
+					_ = mgr.StopInjection(model.HostTypeIDE)
+				}
+				close(done)
+			}()
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+				t.Fatal("stop did not cancel in-flight evaluate")
+			}
+			select {
+			case <-unmounted:
+			default:
+				t.Fatal("possibly injected target was not unmounted")
+			}
+			if mounted.Load() || injections.Load() != 1 || sess.tryEnterWG() {
+				t.Fatal("HUD or worker survived stop")
+			}
+		})
+	}
+}
+
+func TestCDPAutoInjectionPreconfigurationAndRecovery(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(key, home)
+	}
+	mgr := NewCDPManager()
+	defer mgr.Close()
+	dir := t.TempDir()
+	argv := filepath.Join(dir, "argv.json")
+	// 损坏配置应保留，修复后下一轮自动恢复。
+	if err := os.WriteFile(argv, []byte("{broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	running := false
+	mgr.probeRunning = func(context.Context) (map[model.HostType]bool, error) {
+		return map[model.HostType]bool{model.HostTypeIDE: running}, nil
+	}
+	mgr.resolveInstall = func(_ context.Context, ht model.HostType, _ string) (hostInstallation, error) {
+		if ht == model.HostTypeIDE {
+			return hostInstallation{Root: dir, Executable: dir}, nil
+		}
+		return hostInstallation{}, os.ErrNotExist
+	}
+	mgr.inspectArgv = func(ht model.HostType) (ArgvDebugStatus, error) {
+		if ht == model.HostTypeIDE {
+			return InspectArgvDebugFile(argv)
+		}
+		return ArgvDebugStatus{}, nil
+	}
+	writes := 0
+	mgr.enableArgvDebug = func(ht model.HostType) (bool, string, error) {
+		if ht != model.HostTypeIDE {
+			t.Fatalf("attempt to configure unsupported/uninstalled host: %s", ht)
+		}
+		writes++
+		return EnableArgvRemoteDebugFile(argv)
+	}
+	mgr.readActivePort = func(model.HostType) (*DevToolsActivePortInfo, error) { return nil, os.ErrNotExist }
+	ctx := context.Background()
+	if _, err := mgr.ReconcileAutoInjection(ctx); err != nil || writes != 0 {
+		t.Fatal("disabled auto performed work")
+	}
+	mgr.SetAutoInjectionEnabled(true)
+	if started, err := mgr.ReconcileAutoInjection(ctx); started || err == nil {
+		t.Fatal("expected invalid argv error, without injection")
+	}
+	if raw, _ := os.ReadFile(argv); string(raw) != "{broken" {
+		t.Fatal("invalid argv was overwritten")
+	}
+	// 手动补齐 "remote-debugging-port": "0" 后，此前损坏配置留下的 LastError 必须自动清除。
+	if err := os.WriteFile(argv, []byte("{\"remote-debugging-port\": \"0\"}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if started, err := mgr.ReconcileAutoInjection(ctx); started || err != nil {
+		t.Fatalf("manually fixed argv should clear stale error: %v, %v", started, err)
+	}
+	if st := mgr.probeSingleHost(ctx, model.HostTypeIDE, false); st.LastError != "" || !st.ArgvConfigured {
+		t.Fatalf("expected stale argv error cleared after manual fix: %+v", st)
+	}
+	if err := os.WriteFile(argv, []byte("{\"existing\": true}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if started, err := mgr.ReconcileAutoInjection(ctx); started || err != nil {
+		t.Fatalf("preconfigure stopped host: %v, %v", started, err)
+	}
+	st := mgr.probeSingleHost(ctx, model.HostTypeIDE, false)
+	if !st.ArgvConfigured || st.IsInjected || st.NeedsRestart || st.LastError != "" || st.State != model.HostCDPStateNotRunning {
+		t.Fatalf("stopped host status: %+v", st)
+	}
+	running = true
+	if _, err := mgr.ReconcileAutoInjection(ctx); err != nil {
+		t.Fatal(err)
+	}
+	st = mgr.probeSingleHost(ctx, model.HostTypeIDE, true)
+	if !st.NeedsRestart || st.IsInjected || writes != 2 {
+		t.Fatalf("expected restart hint without repeated writes: writes=%d status=%+v", writes, st)
+	}
+	if raw, err := os.ReadFile(argv + ".studio.bak"); err != nil || string(raw) != "{\"existing\": true}" {
+		t.Fatalf("original argv backup: %s, %v", raw, err)
+	}
+}
+
+func TestCDPAutoInjectionCancellation(t *testing.T) {
+	for _, action := range []string{"disable", "close", "parent"} {
+		t.Run(action, func(t *testing.T) {
+			mgr := NewCDPManager()
+			defer mgr.Close()
+			entered := make(chan struct{})
+			mgr.probeRunning = func(ctx context.Context) (map[model.HostType]bool, error) {
+				close(entered)
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			mgr.SetAutoInjectionEnabled(true)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { _, err := mgr.ReconcileAutoInjection(ctx); done <- err }()
+			<-entered
+			switch action {
+			case "disable":
+				mgr.SetAutoInjectionEnabled(false)
+			case "close":
+				mgr.Close()
+			case "parent":
+				cancel()
+			}
+			select {
+			case err := <-done:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("expected canceled reconcile, got %v", err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("auto reconcile did not stop")
+			}
+		})
+	}
+}
+
+func TestCDPAutoInjectionSkipsUnsupportedAutoAttach(t *testing.T) {
+	mock := newMockCDPServer(t, []mockCDPTarget{
+		{TargetID: "leaf", Type: "page", URL: "https://127.0.0.1:45678/jetski"},
+	})
+	t.Cleanup(mock.Close)
+	mgr := newAutoInjectionTestManager(t, mock)
+	var autoAttachAttempts atomic.Int32
+	mock.handleRequest = func(ws *mockWSConn, req cdpWireMessage) bool {
+		if req.Method == "Target.setAutoAttach" && req.SessionID != "" {
+			autoAttachAttempts.Add(1)
+			raw, _ := json.Marshal(map[string]any{
+				"id":    req.ID,
+				"error": map[string]any{"code": -32601, "message": "'Target.setAutoAttach' wasn't found"},
+			})
+			_ = ws.writeText(raw)
+			return true
+		}
+		return false
+	}
+
+	if _, err := mgr.ReconcileAutoInjection(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, 2*time.Second, func() bool {
+		st := mgr.probeSingleHost(context.Background(), model.HostTypeIDE, true)
+		return st.InjectedCount == 1 && st.IsInjected && st.LastError == ""
+	}, "unsupported Target.setAutoAttach must still inject without surfacing LastError")
+
+	for i := 0; i < 3; i++ {
+		if _, err := mgr.ReconcileAutoInjection(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := autoAttachAttempts.Load(); got != 1 {
+		t.Fatalf("unsupported Target.setAutoAttach retried %d times, want 1", got)
+	}
+}
+
+func TestCDPManualStartInjectionRetriesPendingTargets(t *testing.T) {
+	mock := newMockCDPServer(t, []mockCDPTarget{
+		{TargetID: "pending", Type: "page", URL: "https://127.0.0.1:45678/jetski"},
+	})
+	t.Cleanup(mock.Close)
+	mgr := newAutoInjectionTestManager(t, mock)
+	mgr.SetAutoInjectionEnabled(false)
+
+	var failing atomic.Bool
+	failing.Store(true)
+	mock.handleRequest = func(ws *mockWSConn, req cdpWireMessage) bool {
+		if req.Method == "Runtime.evaluate" && strings.Contains(string(req.Params), "mock-hud") && failing.Load() {
+			raw, _ := json.Marshal(map[string]any{
+				"id":    req.ID,
+				"error": map[string]any{"code": -32000, "message": "temporary eval failure"},
+			})
+			_ = ws.writeText(raw)
+			return true
+		}
+		return false
+	}
+
+	if err := mgr.StartInjection(context.Background(), model.HostTypeIDE); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, 2*time.Second, func() bool {
+		st := mgr.probeSingleHost(context.Background(), model.HostTypeIDE, true)
+		return st.State == model.HostCDPStateReady && st.InjectedCount == 0 && strings.Contains(st.LastError, "temporary eval failure")
+	}, "initial failed target must keep session Ready with LastError")
+
+	failing.Store(false)
+	if err := mgr.StartInjection(context.Background(), model.HostTypeIDE); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, 2*time.Second, func() bool {
+		st := mgr.probeSingleHost(context.Background(), model.HostTypeIDE, true)
+		return st.State == model.HostCDPStateInjected && st.InjectedCount == 1 && st.LastError == ""
+	}, "manual StartInjection on alive session must retry pending targets")
+}
+
 func TestCDPManagerConcurrentBroadcastAndStopRace(t *testing.T) {
 	mock := newMockCDPServer(t, []mockCDPTarget{
 		{
@@ -830,16 +1344,17 @@ type mockCDPServer struct {
 	server *httptest.Server
 	port   int
 
-	mu          sync.Mutex
-	targets     map[string]mockCDPTarget
-	children    map[string][]mockCDPTarget // parentTargetID -> children
-	sessToTgt   map[string]string
-	tgtToSess   map[string]string
-	bindings    map[string][]string
-	evals       map[string][]string
-	injectCount map[string]int
-	conns       []*mockWSConn
-	nextSessID  int
+	mu            sync.Mutex
+	targets       map[string]mockCDPTarget
+	children      map[string][]mockCDPTarget // parentTargetID -> children
+	sessToTgt     map[string]string
+	tgtToSess     map[string]string
+	bindings      map[string][]string
+	evals         map[string][]string
+	injectCount   map[string]int
+	conns         []*mockWSConn
+	nextSessID    int
+	handleRequest func(*mockWSConn, cdpWireMessage) bool // 连接前设置；模拟失败或丢失回包。
 }
 
 func newMockCDPServer(t *testing.T, topTargets []mockCDPTarget) *mockCDPServer {
@@ -1036,6 +1551,9 @@ func (m *mockCDPServer) attachTarget(targetID string) (string, mockCDPTarget, bo
 }
 
 func (m *mockCDPServer) handleCDPRequest(ws *mockWSConn, req cdpWireMessage) {
+	if m.handleRequest != nil && m.handleRequest(ws, req) {
+		return
+	}
 	sendReply := func(result any) {
 		b, _ := json.Marshal(map[string]any{
 			"id":     req.ID,

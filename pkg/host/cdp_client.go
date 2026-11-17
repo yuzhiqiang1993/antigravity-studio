@@ -29,6 +29,10 @@ type BridgeHandler func(ctx context.Context, hostType model.HostType, targetID s
 
 // CDPManager 管理三大桌面宿主的 Browser-Level CDP 探测、目标穿透与 Composer HUD 热注入。
 type CDPManager struct {
+	injectionMu   sync.Mutex // 串行自动检查、手动启停，避免停用后被在途注入覆盖。
+	autoEnabled   bool
+	autoPaused    map[model.HostType]bool
+	autoCancel    context.CancelFunc
 	mu            sync.RWMutex
 	rootCtx       context.Context
 	rootCancel    context.CancelFunc
@@ -60,6 +64,7 @@ func NewCDPManager() *CDPManager {
 		rootCancel:  cancel,
 		customPaths: make(map[string]string),
 		sessions:    make(map[model.HostType]*cdpHostSession),
+		autoPaused:  make(map[model.HostType]bool),
 		lastErrors:  make(map[model.HostType]string),
 		httpClient: &http.Client{
 			Timeout: 800 * time.Millisecond,
@@ -236,8 +241,12 @@ func (m *CDPManager) probeSingleHost(ctx context.Context, hostType model.HostTyp
 		status.DebugPort = sess.port
 		status.TargetCount = matched
 		status.InjectedCount = injected
-		status.IsInjected = true
-		status.State = model.HostCDPStateInjected
+		status.LastError = sess.targetError()
+		status.IsInjected = injected > 0
+		status.State = model.HostCDPStateReady
+		if status.IsInjected {
+			status.State = model.HostCDPStateInjected
+		}
 		return status
 	}
 
@@ -374,6 +383,8 @@ func (m *CDPManager) EnableHostDebug(hostType model.HostType) error {
 // StartInjection 启动指定宿主的 Browser-Level CDP 连接并自动附着、穿透注入 Composer HUD。
 // 当 hostType 为空或 "all" 时，自动注入所有当前已运行且开启 CDP 的就绪宿主。
 func (m *CDPManager) StartInjection(ctx context.Context, hostType model.HostType) error {
+	m.injectionMu.Lock()
+	defer m.injectionMu.Unlock()
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -389,6 +400,9 @@ func (m *CDPManager) StartInjection(ctx context.Context, hostType model.HostType
 
 	trimmed := strings.TrimSpace(string(hostType))
 	if trimmed == "" || strings.EqualFold(trimmed, "all") {
+		m.mu.Lock()
+		clear(m.autoPaused)
+		m.mu.Unlock()
 		statuses, err := m.ProbeAllHosts(ctx)
 		if err != nil {
 			return err
@@ -421,6 +435,9 @@ func (m *CDPManager) StartInjection(ctx context.Context, hostType model.HostType
 	if !ok {
 		return fmt.Errorf("不支持 CDP 的宿主类型: %q", hostType)
 	}
+	m.mu.Lock()
+	delete(m.autoPaused, norm)
+	m.mu.Unlock()
 	return m.startSingleInjection(ctx, norm)
 }
 
@@ -431,9 +448,12 @@ func (m *CDPManager) startSingleInjection(ctx context.Context, hostType model.Ho
 	m.mu.RUnlock()
 
 	if existing != nil && existing.isAlive() {
-		// 幂等刷新：已连上的宿主触发一次重新发现以确保新打开的窗口/标签页被注入
-		_ = existing.discoverAndAttachExisting(ctx)
-		return nil
+		// 幂等刷新：已连上的宿主补充发现新增窗口，并重试先前未完成/失败的目标
+		err := existing.discoverAndAttachExisting(ctx)
+		if ctx.Err() == nil {
+			existing.retryPendingTargets(ctx)
+		}
+		return err
 	}
 
 	if readPortFn == nil {
@@ -484,10 +504,15 @@ func (m *CDPManager) startSingleInjection(ctx context.Context, hostType model.Ho
 
 // StopInjection 停止指定宿主（或全部宿主）的 CDP 注入并卸载已注入的 HUD DOM。
 func (m *CDPManager) StopInjection(hostType model.HostType) error {
+	m.injectionMu.Lock()
+	defer m.injectionMu.Unlock()
 	trimmed := strings.TrimSpace(string(hostType))
 	if trimmed == "" || strings.EqualFold(trimmed, "all") {
 		m.mu.Lock()
 		toStop := make([]*cdpHostSession, 0, len(m.sessions))
+		for _, ht := range CDPSupportedHosts {
+			m.autoPaused[ht] = true
+		}
 		for k, s := range m.sessions {
 			toStop = append(toStop, s)
 			delete(m.sessions, k)
@@ -507,6 +532,7 @@ func (m *CDPManager) StopInjection(hostType model.HostType) error {
 	}
 
 	m.mu.Lock()
+	m.autoPaused[norm] = true
 	sess := m.sessions[norm]
 	delete(m.sessions, norm)
 	delete(m.lastErrors, norm)
@@ -517,6 +543,123 @@ func (m *CDPManager) StopInjection(hostType model.HostType) error {
 		log.Printf("[CDP] 已停止 %s 的 HUD 注入会话", CDPHostDisplayName(norm))
 	}
 	return nil
+}
+
+// SetAutoInjectionEnabled 只更新自动策略；关闭不卸载已有 HUD，重新开启清除本次运行的手动暂停。
+// 返回偏好是否变化，供服务在持久化成功后唤醒后台检查。
+func (m *CDPManager) SetAutoInjectionEnabled(enabled bool) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed || m.autoEnabled == enabled {
+		return false
+	}
+	m.autoEnabled = enabled
+	if enabled {
+		clear(m.autoPaused)
+	} else if m.autoCancel != nil {
+		m.autoCancel()
+	}
+	return true
+}
+
+// ReconcileAutoInjection 补齐缺失连接；已有 session 负责 Target 发现，不能每轮重新注入。
+// 未运行的已安装 IDE / VS Code 仅预配置 argv.json，不启动或重启宿主。
+func (m *CDPManager) ReconcileAutoInjection(ctx context.Context) (bool, error) {
+	started, _, err := m.reconcileAutoInjection(ctx, false)
+	return started, err
+}
+
+// ReconcileAutoInjectionWithStatus 补齐缺失连接并在未超时时复用同轮运行态返回最新状态，避免重复扫描进程。
+func (m *CDPManager) ReconcileAutoInjectionWithStatus(ctx context.Context) (bool, []model.HostCDPStatus, error) {
+	return m.reconcileAutoInjection(ctx, true)
+}
+
+func (m *CDPManager) reconcileAutoInjection(ctx context.Context, withStatus bool) (bool, []model.HostCDPStatus, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	m.injectionMu.Lock()
+	defer m.injectionMu.Unlock()
+	m.mu.Lock()
+	if m.closed || !m.autoEnabled {
+		m.mu.Unlock()
+		return false, nil, nil
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	m.autoCancel = cancel
+	m.mu.Unlock()
+	defer func() {
+		cancel()
+		m.mu.Lock()
+		m.autoCancel = nil
+		m.mu.Unlock()
+	}()
+
+	statuses, err := m.ProbeAllHosts(ctx)
+	if err != nil {
+		return false, nil, err
+	}
+	started := false
+	var errs []error
+	for i, st := range statuses {
+		if err := ctx.Err(); err != nil {
+			return started, nil, err
+		}
+		m.mu.RLock()
+		paused := m.autoPaused[st.HostType]
+		sess := m.sessions[st.HostType]
+		m.mu.RUnlock()
+		if paused {
+			continue
+		}
+		changed := false
+		if sess != nil && sess.isAlive() {
+			// 附着失败的 target 尚未注册，需重新发现；attachedTargets 会跳过已附着页面。
+			if err := sess.discoverAndAttachExisting(ctx); err != nil {
+				errs = append(errs, err)
+			}
+			sess.retryPendingTargets(ctx)
+			changed = true
+		} else {
+			argvError := false
+			if st.IsInstalled && SupportsArgvDebug(st.HostType) && !st.ArgvConfigured {
+				if err := m.EnableHostDebug(st.HostType); err != nil {
+					m.setHostError(st.HostType, err.Error())
+					errs = append(errs, err)
+					argvError = true
+				} else {
+					m.setHostError(st.HostType, "")
+				}
+				changed = true
+			}
+			if !st.IsRunning || !st.DebugEnabled {
+				if !argvError && st.LastError != "" {
+					m.setHostError(st.HostType, "")
+					changed = true
+				}
+				if withStatus && changed {
+					statuses[i] = m.probeSingleHost(ctx, st.HostType, st.IsRunning)
+				}
+				continue
+			}
+			if err := ctx.Err(); err != nil {
+				return started, nil, err
+			}
+			if err := m.startSingleInjection(ctx, st.HostType); err != nil {
+				errs = append(errs, err)
+			} else {
+				started = true
+			}
+			changed = true
+		}
+		if withStatus && changed {
+			statuses[i] = m.probeSingleHost(ctx, st.HostType, st.IsRunning)
+		}
+	}
+	if !withStatus {
+		return started, nil, errors.Join(errs...)
+	}
+	return started, statuses, errors.Join(errs...)
 }
 
 // BroadcastMetrics 将最新会话性能指标与上下文快照推送到所有已注入的宿主 Target。
@@ -556,6 +699,13 @@ func (m *CDPManager) Close() {
 		return
 	}
 	m.closed = true
+	if m.autoCancel != nil {
+		m.autoCancel()
+	}
+	m.mu.Unlock()
+	m.injectionMu.Lock()
+	defer m.injectionMu.Unlock()
+	m.mu.Lock()
 	toStop := make([]*cdpHostSession, 0, len(m.sessions))
 	for k, s := range m.sessions {
 		toStop = append(toStop, s)

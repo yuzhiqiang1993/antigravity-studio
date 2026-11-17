@@ -16,20 +16,36 @@ func (s *cdpHostSession) discoverAndAttachExisting(ctx context.Context) error {
 		TargetInfos []cdpTargetInfo `json:"targetInfos"`
 	}
 	if err := s.call(ctx, "", "Target.getTargets", map[string]any{}, &resp); err != nil {
-		return fmt.Errorf("获取现有 CDP Targets 失败: %w", err)
+		err = fmt.Errorf("获取现有 CDP Targets 失败: %w", err)
+		s.setDiscoveryError(err)
+		return err
 	}
+	var errs []error
 	for _, info := range resp.TargetInfos {
 		if !isCDPDocumentTarget(info.Type, info.URL) {
 			continue
 		}
-		s.ensureTargetAttached(ctx, info)
+		if err := s.ensureTargetAttached(ctx, info); err != nil {
+			errs = append(errs, err)
+		}
 	}
+	// 单个 target 附着失败不能拆掉已工作的会话；保留错误并在下一轮重新发现。
+	s.setDiscoveryError(errors.Join(errs...))
 	return nil
 }
 
-func (s *cdpHostSession) ensureTargetAttached(ctx context.Context, info cdpTargetInfo) {
-	if info.TargetID == "" || !isCDPDocumentTarget(info.Type, info.URL) {
+func (s *cdpHostSession) setDiscoveryError(err error) {
+	if err == nil {
+		s.discoveryError.Store(nil)
 		return
+	}
+	msg := err.Error()
+	s.discoveryError.Store(&msg)
+}
+
+func (s *cdpHostSession) ensureTargetAttached(ctx context.Context, info cdpTargetInfo) error {
+	if info.TargetID == "" || !isCDPDocumentTarget(info.Type, info.URL) {
+		return nil
 	}
 
 	s.targetsMu.Lock()
@@ -39,7 +55,7 @@ func (s *cdpHostSession) ensureTargetAttached(ctx context.Context, info cdpTarge
 	}
 	s.targetsMu.Unlock()
 	if already {
-		return
+		return nil
 	}
 
 	var attachResp struct {
@@ -51,15 +67,19 @@ func (s *cdpHostSession) ensureTargetAttached(ctx context.Context, info cdpTarge
 		"targetId": info.TargetID,
 		"flatten":  true,
 	}, &attachResp)
+	if err == nil && attachResp.SessionID == "" {
+		err = errors.New("未返回 sessionId")
+	}
 	if err != nil {
 		s.targetsMu.Lock()
 		delete(s.attachedTargets, info.TargetID)
 		s.targetsMu.Unlock()
-		return
+		err = fmt.Errorf("%s/%s: Target.attachToTarget: %w", s.hostType, info.TargetID, err)
+		s.setDiscoveryError(err)
+		return err
 	}
-	if attachResp.SessionID != "" {
-		s.registerAndProcessTarget(attachResp.SessionID, info)
-	}
+	s.registerAndProcessTarget(attachResp.SessionID, info)
+	return nil
 }
 
 // dispatchEvent 在读循环内非阻塞分派 CDP 事件，绝不在 readLoop 中同步发送 CDP 命令以避免死锁。
@@ -163,6 +183,10 @@ func (s *cdpHostSession) registerAndProcessTarget(sessionID string, info cdpTarg
 	}
 
 	s.targetsMu.Lock()
+	if s.stopping.Load() || !s.isAlive() {
+		s.targetsMu.Unlock()
+		return
+	}
 	if _, exists := s.targetsBySess[sessionID]; exists {
 		s.targetsMu.Unlock()
 		return
@@ -187,27 +211,74 @@ func (s *cdpHostSession) registerAndProcessTarget(sessionID string, info cdpTarg
 	})
 }
 
+// retryPendingTargets 每轮只尝试一次未完成 target；不排队等待在途注入，也不重注入成功页面。
+func (s *cdpHostSession) retryPendingTargets(ctx context.Context) {
+	s.targetsMu.Lock()
+	targets := make([]*cdpAttachedTarget, 0, len(s.targetsBySess))
+	for _, target := range s.targetsBySess {
+		if !target.injected.Load() || target.lastError.Load() != nil {
+			targets = append(targets, target)
+		}
+	}
+	s.targetsMu.Unlock()
+	for _, target := range targets {
+		if ctx.Err() != nil || s.stopping.Load() {
+			return
+		}
+		if !target.injectMu.TryLock() {
+			continue
+		}
+		retryCtx, cancel := context.WithCancel(ctx)
+		stop := context.AfterFunc(target.ctx, cancel)
+		s.processTargetLocked(retryCtx, target)
+		stop()
+		cancel()
+		target.injectMu.Unlock()
+	}
+}
+
 func (s *cdpHostSession) processTarget(target *cdpAttachedTarget) {
 	target.injectMu.Lock()
 	defer target.injectMu.Unlock()
+	s.processTargetLocked(target.ctx, target)
+}
 
-	if target.ctx.Err() != nil {
+func (s *cdpHostSession) processTargetLocked(ctx context.Context, target *cdpAttachedTarget) {
+	if target.ctx.Err() != nil || ctx.Err() != nil || s.stopping.Load() {
 		return
 	}
 
 	// 1. 穿透嵌套容器（例如 VS Code Workbench -> vscode-webview:// -> jetski-frame iframe）
 	if !target.autoAtSet {
-		target.autoAtSet = true
-		autoCtx, cancel := context.WithTimeout(target.ctx, 2*time.Second)
-		_ = s.call(autoCtx, target.sessionID, "Target.setAutoAttach", map[string]any{
+		autoCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		err := s.call(autoCtx, target.sessionID, "Target.setAutoAttach", map[string]any{
 			"autoAttach":             true,
 			"waitForDebuggerOnStart": false,
 			"flatten":                true,
 		}, nil)
 		cancel()
+		if err != nil {
+			if isCDPUnsupportedMethodError(err) {
+				// 叶子或不支持嵌套附着的目标不再每轮重试，也不将其降级为持久阻断错误。
+				target.autoAtSet = true
+				log.Printf("[CDP] %s/%s 跳过不支持的 Target.setAutoAttach: %v", s.hostType, target.targetID, err)
+			} else {
+				// 递归附着是可选能力，暂时性失败不阻断已附着当前页面的 Runtime 注入。
+				s.setTargetError(target, fmt.Errorf("Target.setAutoAttach: %w", err))
+			}
+		} else {
+			target.autoAtSet = true
+		}
 	}
 
-	if target.ctx.Err() != nil {
+	if target.ctx.Err() != nil || ctx.Err() != nil || s.stopping.Load() {
+		return
+	}
+
+	if target.injected.Load() {
+		if target.autoAtSet {
+			target.lastError.Store(nil)
+		}
 		return
 	}
 
@@ -218,7 +289,7 @@ func (s *cdpHostSession) processTarget(target *cdpAttachedTarget) {
 		s.targetsMu.Unlock()
 		if cdpJetskiURLRegex.MatchString(currentURL) {
 			target.matched.Store(true)
-		} else if !isIgnorableProbeURL(currentURL) && s.probeTargetHasComposerFooter(target) {
+		} else if !isIgnorableProbeURL(currentURL) && s.probeTargetHasComposerFooter(ctx, target) {
 			target.matched.Store(true)
 		}
 	}
@@ -227,11 +298,11 @@ func (s *cdpHostSession) processTarget(target *cdpAttachedTarget) {
 		return
 	}
 
-	s.injectHUDLocked(target)
+	s.injectHUDLocked(ctx, target)
 }
 
-func (s *cdpHostSession) probeTargetHasComposerFooter(target *cdpAttachedTarget) bool {
-	probeCtx, cancel := context.WithTimeout(target.ctx, 2*time.Second)
+func (s *cdpHostSession) probeTargetHasComposerFooter(ctx context.Context, target *cdpAttachedTarget) bool {
+	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 
 	var evalResp struct {
@@ -244,42 +315,60 @@ func (s *cdpHostSession) probeTargetHasComposerFooter(target *cdpAttachedTarget)
 		"returnByValue": true,
 	}, &evalResp)
 	if err != nil {
+		s.setTargetError(target, fmt.Errorf("探测 Composer DOM: %w", err))
 		return false
+	}
+	if target.autoAtSet {
+		target.lastError.Store(nil)
 	}
 	matched, _ := evalResp.Result.Value.(bool)
 	return matched
 }
 
-func (s *cdpHostSession) injectHUDLocked(target *cdpAttachedTarget) {
-	if target.ctx.Err() != nil {
+func (s *cdpHostSession) setTargetError(target *cdpAttachedTarget, err error) {
+	if target.ctx.Err() != nil || s.stopping.Load() {
+		return
+	}
+	msg := fmt.Sprintf("%s/%s: %v", s.hostType, target.targetID, err)
+	previous := target.lastError.Swap(&msg)
+	if previous == nil || *previous != msg {
+		log.Printf("[CDP] %s", msg)
+	}
+}
+
+func (s *cdpHostSession) injectHUDLocked(ctx context.Context, target *cdpAttachedTarget) {
+	if target.ctx.Err() != nil || ctx.Err() != nil || s.stopping.Load() {
 		return
 	}
 
 	if !target.runtimeOn {
-		rtCtx, cancel := context.WithTimeout(target.ctx, 3*time.Second)
+		rtCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		err := s.call(rtCtx, target.sessionID, "Runtime.enable", map[string]any{}, nil)
 		cancel()
-		if err == nil {
-			target.runtimeOn = true
+		if err != nil {
+			s.setTargetError(target, fmt.Errorf("Runtime.enable: %w", err))
+			return
 		}
+		target.runtimeOn = true
 	}
 
-	bindCtx, cancelBind := context.WithTimeout(target.ctx, 3*time.Second)
+	bindCtx, cancelBind := context.WithTimeout(ctx, 3*time.Second)
 	err := s.call(bindCtx, target.sessionID, "Runtime.addBinding", map[string]any{
 		"name": "__studioBridge",
 	}, nil)
 	cancelBind()
 	if err != nil {
-		log.Printf("[CDP] 注册 __studioBridge 失败 (%s/%s): %v", s.hostType, target.targetID, err)
+		s.setTargetError(target, fmt.Errorf("Runtime.addBinding: %w", err))
 		return
 	}
 
-	evalCtx, cancelEval := context.WithTimeout(target.ctx, 4*time.Second)
+	evalCtx, cancelEval := context.WithTimeout(ctx, 4*time.Second)
 	var evalResp struct {
 		ExceptionDetails *struct {
 			Text string `json:"text"`
 		} `json:"exceptionDetails"`
 	}
+	target.injectAttempted = true
 	err = s.call(evalCtx, target.sessionID, "Runtime.evaluate", map[string]any{
 		"expression":    s.manager.hudScript,
 		"returnByValue": true,
@@ -287,15 +376,18 @@ func (s *cdpHostSession) injectHUDLocked(target *cdpAttachedTarget) {
 	}, &evalResp)
 	cancelEval()
 	if err != nil {
-		log.Printf("[CDP] 注入 Composer HUD 脚本失败 (%s/%s): %v", s.hostType, target.targetID, err)
+		s.setTargetError(target, fmt.Errorf("Runtime.evaluate: %w", err))
 		return
 	}
 	if evalResp.ExceptionDetails != nil {
-		log.Printf("[CDP] 执行 Composer HUD 脚本异常 (%s/%s): %s", s.hostType, target.targetID, evalResp.ExceptionDetails.Text)
+		s.setTargetError(target, fmt.Errorf("Runtime.evaluate 脚本异常: %s", evalResp.ExceptionDetails.Text))
 		return
 	}
 
 	target.injected.Store(true)
+	if target.autoAtSet {
+		target.lastError.Store(nil)
+	}
 }
 
 func (s *cdpHostSession) handleTargetInfoChanged(info cdpTargetInfo) {
@@ -339,7 +431,7 @@ func (s *cdpHostSession) handleExecutionContextCreated(sessionID string, context
 		target.injectMu.Lock()
 		defer target.injectMu.Unlock()
 
-		if !target.matched.Load() || target.ctx.Err() != nil {
+		if !target.matched.Load() || target.ctx.Err() != nil || s.stopping.Load() {
 			return
 		}
 		// 首次启用 Runtime.enable 后，宿主会立即上报初始主上下文 ID；此时若已完成首次注入，只记录 ID 而不重复注入。
@@ -352,7 +444,7 @@ func (s *cdpHostSession) handleExecutionContextCreated(sessionID string, context
 		}
 		target.lastContextID = contextID
 		target.injected.Store(false)
-		s.injectHUDLocked(target)
+		s.injectHUDLocked(target.ctx, target)
 	})
 }
 
@@ -504,8 +596,18 @@ func (s *cdpHostSession) broadcastEval(expr string) {
 
 func (s *cdpHostSession) stop(unmountDOM bool) {
 	s.stopOnce.Do(func() {
+		s.wgMu.Lock()
+		s.stopping.Store(true)
+		s.wgMu.Unlock()
+		s.targetsMu.Lock()
+		targets := make([]*cdpAttachedTarget, 0, len(s.targetsBySess))
+		for _, target := range s.targetsBySess {
+			target.cancel()
+			targets = append(targets, target)
+		}
+		s.targetsMu.Unlock()
 		if unmountDOM && s.isAlive() {
-			s.unmountAllInjected()
+			s.unmountPossiblyInjected(targets)
 		}
 		s.deactivate()
 		s.failAllPending(errors.New("CDP 注入已停止"))
@@ -515,8 +617,7 @@ func (s *cdpHostSession) stop(unmountDOM bool) {
 	})
 }
 
-func (s *cdpHostSession) unmountAllInjected() {
-	targets := s.activeInjectedTargets()
+func (s *cdpHostSession) unmountPossiblyInjected(targets []*cdpAttachedTarget) {
 	if len(targets) == 0 {
 		return
 	}
@@ -527,12 +628,36 @@ func (s *cdpHostSession) unmountAllInjected() {
 		unmountWG.Add(1)
 		go func() {
 			defer unmountWG.Done()
+			// 等待在途注入退出，保证卸载命令排在可能已执行、但未收到回包的 evaluate 之后。
+			t.injectMu.Lock()
+			defer t.injectMu.Unlock()
+			if !t.injectAttempted {
+				return
+			}
 			ctx, cancel := context.WithTimeout(s.ctx, 1200*time.Millisecond)
 			defer cancel()
-			_ = s.evalJS(ctx, t.sessionID, "typeof window.__studioHudUnmount === 'function' && window.__studioHudUnmount()")
+			if err := s.evalJS(ctx, t.sessionID, "typeof window.__studioHudUnmount === 'function' && window.__studioHudUnmount()"); err != nil {
+				log.Printf("[CDP] 卸载 HUD 失败 (%s/%s): %v", s.hostType, t.targetID, err)
+			}
 		}()
 	}
 	unmountWG.Wait()
+}
+
+func isCDPUnsupportedMethodError(err error) bool {
+	var rpcErr *cdpRPCError
+	if !errors.As(err, &rpcErr) {
+		return false
+	}
+	if rpcErr.Code == -32601 {
+		return true
+	}
+	msg := strings.ToLower(rpcErr.Message)
+	return strings.Contains(msg, "wasn't found") ||
+		strings.Contains(msg, "unsupported") ||
+		strings.Contains(msg, "not supported") ||
+		strings.Contains(msg, "not implemented") ||
+		strings.Contains(msg, "not allowed")
 }
 
 func isCDPDocumentTarget(targetType, rawURL string) bool {
