@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 func (s *cdpHostSession) discoverAndAttachExisting(ctx context.Context) error {
@@ -370,7 +372,7 @@ func (s *cdpHostSession) injectHUDLocked(ctx context.Context, target *cdpAttache
 	}
 	target.injectAttempted = true
 	err = s.call(evalCtx, target.sessionID, "Runtime.evaluate", map[string]any{
-		"expression":    s.manager.hudScript,
+		"expression":    s.manager.hudInjectionScript(),
 		"returnByValue": true,
 		"awaitPromise":  false,
 	}, &evalResp)
@@ -478,7 +480,11 @@ func (s *cdpHostSession) handleBridgeCall(sessionID, payloadJSON string) {
 
 		var resJSON string
 		if handler == nil {
-			resJSON = encodeBridgeErrorJSON(errors.New("Studio Bridge 处理器未就绪"))
+			if model.IsEnglishLanguage(s.manager.hudLanguage()) {
+				resJSON = encodeBridgeErrorJSON(errors.New("Studio Bridge handler is not ready"))
+			} else {
+				resJSON = encodeBridgeErrorJSON(errors.New("Studio Bridge 处理器未就绪"))
+			}
 		} else {
 			callTimeout := 60 * time.Second
 			if strings.TrimSpace(envelope.Action) == "optimize_prompt" {

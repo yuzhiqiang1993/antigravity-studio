@@ -309,6 +309,7 @@ function createFakeDOMSandbox(options = {}) {
 
   const windowObj = {
     innerWidth: 1024,
+    __studioHudLang: options.initialLang || '',
     location: { href: 'https://127.0.0.1:9000/', pathname: '/', search: '', hash: '' },
     history: {
       pushState: () => {},
@@ -2122,6 +2123,191 @@ test('composer_hud ignores images and ghost-text during prompt optimization and 
   const optCallDom = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt' && c.reqId !== optCall.reqId);
   assert.ok(optCallDom);
   assert.equal(optCallDom.text, '仅优化这句用户文字');
+
+  env.window.__studioHudUnmount();
+});
+
+test('composer_hud supports en-US initialization and hot language switching without leftover Chinese UI labels', () => {
+  const hasHan = (txt) => /[\u4e00-\u9fff]/.test(String(txt || ''));
+
+  // 场景 A：以 en-US 初始注入，首帧静态 DOM 与空状态即显示英文
+  const enEnv = createFakeDOMSandbox({ cascadeId: '', initialLang: 'en-US' });
+  const enHud = enEnv.hud();
+  const enTop = enEnv.topHud();
+  assert.ok(enHud && enTop);
+
+  const enChip = enTop.querySelector('.agy-studio-hud-src-chip');
+  assert.equal(enChip.textContent, 'New Chat');
+  assert.equal(hasHan(enHud.textContent), false, `HUD footer should have no Chinese in en-US: ${enHud.textContent}`);
+  assert.equal(hasHan(enTop.textContent), false, `HUD top bar should have no Chinese in en-US: ${enTop.textContent}`);
+  assert.equal(enHud.querySelector('.agy-studio-hud-opt-tip-title').textContent, 'Polish Prompt');
+  assert.equal(enHud.querySelector('.agy-studio-hud-opt-tip-model').textContent, 'Gemini Flash (Fast)');
+  enEnv.window.__studioHudUnmount();
+
+  // 场景 B：默认中文挂载后，通过热刷新信标与指标推送切换到 en-US，再切回 zh-CN
+  const convId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  const env = createFakeDOMSandbox({ cascadeId: convId });
+  const hud = env.hud();
+  const top = env.topHud();
+  const optBtn = hud.querySelector('.agy-studio-hud-btn');
+  const toast = hud.querySelector('.agy-studio-hud-toast');
+  const foldBtn = hud.querySelector('.agy-studio-hud-fold-btn');
+
+  assert.equal(hud.querySelector('.agy-studio-hud-opt-tip-title').textContent, '优化提示词');
+
+  // 热切换语言信标（request_refresh: true, language: 'en-US'）
+  env.window.__studioOnMetricsUpdate(
+    JSON.stringify({
+      request_refresh: true,
+      language: 'en-US',
+      updated_at: 2000,
+    })
+  );
+  env.flushRAF();
+
+  assert.equal(hud.querySelector('.agy-studio-hud-opt-tip-title').textContent, 'Polish Prompt');
+  assert.equal(foldBtn.title, 'Collapse top live telemetry bar');
+
+  // 下发完整 en-US 指标与子代理
+  env.window.__studioOnMetricsUpdate(
+    JSON.stringify({
+      conversation_id: convId,
+      language: 'en-US',
+      source_kind: 'gateway',
+      source_label: 'Gateway Live',
+      context: {
+        used_tokens: 98200,
+        limit_tokens: 200000,
+        remaining_tokens: 101800,
+        used_percent: 49.1,
+        breakdown_kind: 'total_only',
+        source_kind: 'gateway',
+        source_label: 'Gateway Live',
+        steps_count: 39,
+        model_id: 'gemini-4-hydrogen',
+      },
+      performance: {
+        first_token_ms: 3120,
+        duration_ms: 5200,
+        tokens_per_second: 374,
+        input_tokens: 2300,
+        output_tokens: 589,
+        cache_read_tokens: 95900,
+        estimated_cost_usd: 0.012,
+        session_cost_usd: 0.45,
+        session_total_tokens: 2240000,
+        session_steps_count: 39,
+        session_request_count: 39,
+        model_id: 'gemini-4-hydrogen',
+        status: 'ok',
+        source_kind: 'gateway',
+        source_label: 'Gateway Live',
+      },
+      routing: {
+        strategy: 'FAILOVER_RELAY',
+        strategy_label: 'Failover',
+        is_official: true,
+        is_relayed: true,
+        account_email: 'backup@example.com',
+        host_account_email: 'main@example.com',
+        display_model: 'gemini-4-hydrogen',
+        decision_reason: 'Primary unavailable, failed over to: backup@example.com',
+      },
+      subagents: {
+        total_count: 1,
+        active_count: 1,
+        total_tokens: 1200,
+        estimated_cost_usd: 0.002,
+        items: [
+          {
+            id: 'sub-1',
+            role: 'Explorer',
+            status: 'streaming',
+            action_label: 'Search Files',
+            display_model: 'gemini-3-flash',
+          },
+        ],
+      },
+      updated_at: 3000,
+    })
+  );
+  env.flushRAF();
+
+  const srcChip = top.querySelector('.agy-studio-hud-src-chip');
+  assert.equal(srcChip.textContent, 'Subagent Running');
+  assert.equal(hasHan(hud.textContent), false, `HUD footer must contain zero Chinese after en-US switch: ${hud.textContent}`);
+  assert.equal(hasHan(top.textContent), false, `HUD top bar must contain zero Chinese after en-US switch: ${top.textContent}`);
+  assert.match(top.textContent, /Usage\s*2\.24M/);
+  assert.match(top.textContent, /Input\s*98\.2K/);
+  assert.match(top.textContent, /Output\s*589/);
+  assert.match(top.textContent, /Cache\s*98%·95\.9K/);
+  assert.match(top.textContent, /Duration\s*5\.20s/);
+  assert.match(top.textContent, /Speed\s*374 t\/s/);
+  assert.match(top.textContent, /39 turns/);
+  assert.match(top.textContent, /1 Subagent/);
+
+  // 活跃子代理结束后应展示 Idle，再切回 zh-CN 应恢复中文展示
+  env.window.__studioOnMetricsUpdate(
+    JSON.stringify({
+      conversation_id: convId,
+      language: 'en-US',
+      source_kind: 'gateway',
+      source_label: 'Gateway Live',
+      context: {
+        used_tokens: 98200,
+        limit_tokens: 200000,
+        remaining_tokens: 101800,
+        used_percent: 49.1,
+        breakdown_kind: 'total_only',
+        source_kind: 'gateway',
+        source_label: 'Gateway Live',
+        steps_count: 39,
+        model_id: 'gemini-4-hydrogen',
+      },
+      performance: {
+        first_token_ms: 3120,
+        duration_ms: 5200,
+        tokens_per_second: 374,
+        input_tokens: 2300,
+        output_tokens: 589,
+        cache_read_tokens: 95900,
+        estimated_cost_usd: 0.012,
+        session_cost_usd: 0.45,
+        session_total_tokens: 2240000,
+        session_steps_count: 39,
+        session_request_count: 39,
+        model_id: 'gemini-4-hydrogen',
+        status: 'ok',
+        source_kind: 'gateway',
+        source_label: 'Gateway Live',
+      },
+      subagents: null,
+      updated_at: 3500,
+    })
+  );
+  env.flushRAF();
+  assert.equal(srcChip.textContent, 'Idle');
+
+  // 触发中文缺失测试：en-US 模式下点击优化与停止应显示英文 Toast
+  env.input.textContent = 'Check latency spikes';
+  env.document.dispatchEvent({ type: 'input', target: env.input });
+  optBtn.click();
+  assert.equal(hud.querySelector('.agy-studio-hud-opt-tip-title').textContent, 'Polishing · Click to stop');
+  optBtn.click();
+  assert.equal(toast.textContent, 'Stopped prompt polish');
+
+  // 切回 zh-CN 应恢复中文展示
+  env.window.__studioOnMetricsUpdate(
+    JSON.stringify({
+      request_refresh: true,
+      language: 'zh-CN',
+      updated_at: 4000,
+    })
+  );
+  env.flushRAF();
+  assert.equal(hud.querySelector('.agy-studio-hud-opt-tip-title').textContent, '优化提示词');
+  assert.equal(srcChip.textContent, '空闲中');
+  assert.match(top.textContent, /39 轮对话/);
 
   env.window.__studioHudUnmount();
 });

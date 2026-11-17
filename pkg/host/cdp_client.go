@@ -44,6 +44,7 @@ type CDPManager struct {
 	lastErrors    map[model.HostType]string
 	httpClient    *http.Client
 	hudScript     string
+	hudLang       string
 
 	// 可测试依赖钩子，生产环境使用默认跨平台实现
 	probeRunning    func(ctx context.Context) (map[model.HostType]bool, error)
@@ -102,6 +103,39 @@ func (m *CDPManager) SetCustomPaths(paths map[string]string) {
 		copied = make(map[string]string)
 	}
 	m.customPaths = copied
+}
+
+// SetHUDLanguage 同步注入端 HUD 使用的初始界面语言（en-US / zh-CN）。
+func (m *CDPManager) SetHUDLanguage(lang string) {
+	norm := model.NormalizeHUDLanguage(lang)
+	m.mu.Lock()
+	m.hudLang = norm
+	m.mu.Unlock()
+}
+
+func (m *CDPManager) hudLanguage() string {
+	m.mu.RLock()
+	lang := m.hudLang
+	m.mu.RUnlock()
+	if strings.TrimSpace(lang) == "" {
+		return "zh-CN"
+	}
+	return lang
+}
+
+func (m *CDPManager) hudInjectionScript() string {
+	m.mu.RLock()
+	script := m.hudScript
+	lang := m.hudLang
+	m.mu.RUnlock()
+	if strings.TrimSpace(lang) == "" {
+		return script
+	}
+	lit, err := json.Marshal(lang)
+	if err != nil {
+		return script
+	}
+	return fmt.Sprintf("window.__studioHudLang=%s;\n%s", lit, script)
 }
 
 func (m *CDPManager) getCustomPath(hostType model.HostType) string {

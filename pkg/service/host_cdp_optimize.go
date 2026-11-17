@@ -154,14 +154,14 @@ func (s *StudioService) optimizePromptWithEndpoint(
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	rawText := strings.TrimSpace(req.Text)
-	if rawText == "" {
-		return nil, errors.New("待优化的提示词不能为空")
-	}
-
 	var appCfg model.AppConfig
 	if s.configStore != nil {
 		appCfg = s.configStore.Get()
+	}
+	lang := model.NormalizeHUDLanguage(appCfg.Language)
+	rawText := strings.TrimSpace(req.Text)
+	if rawText == "" {
+		return nil, errors.New(hudLocalizedText(lang, "待优化的提示词不能为空", "Prompt to optimize cannot be empty"))
 	}
 	composerCfg := model.NormalizeComposerHUDConfig(appCfg.ComposerHUD)
 
@@ -194,7 +194,7 @@ func (s *StudioService) optimizePromptWithEndpoint(
 
 	convID, convValid := normalizeHUDConversationID(req.ConversationID)
 	if !convValid {
-		return nil, errors.New("会话 ID 格式非法")
+		return nil, errors.New(hudLocalizedText(lang, "会话 ID 格式非法", "Invalid conversation ID"))
 	}
 
 	var clientFactory func(*model.AccountInfo) *http.Client
@@ -212,6 +212,7 @@ func (s *StudioService) optimizePromptWithEndpoint(
 		Style:             style,
 		ModelID:           preferredModel,
 		ConversationID:    convID,
+		Language:          lang,
 		Account:           account,
 		Accounts:          accounts,
 		CandidateModels:   candidates,

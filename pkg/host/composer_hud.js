@@ -42,8 +42,28 @@
     }
   }
 
+  function normalizeHudLang(raw) {
+    return String(raw || "").trim().toLowerCase().indexOf("en") === 0 ? "en-US" : "zh-CN";
+  }
+
+  function readInitialHudLang() {
+    try {
+      if (typeof window !== "undefined" && window.__studioHudLang) {
+        return normalizeHudLang(window.__studioHudLang);
+      }
+      if (typeof globalThis !== "undefined" && globalThis.__studioHudLang) {
+        return normalizeHudLang(globalThis.__studioHudLang);
+      }
+    } catch (_) {
+      // 忽略全局语言读取异常
+    }
+    return "zh-CN";
+  }
+
   var state = {
     unmounted: false,
+    language: readInitialHudLang(),
+    i18nBindings: [],
     reqSeq: 0,
     metricsGen: 0,
     lastAppliedAt: 0,
@@ -473,6 +493,392 @@
     return "";
   }
 
+  var HUD_I18N = {
+    "zh-CN": {
+      newChat: "新会话",
+      syncing: "同步中",
+      idle: "空闲中",
+      idleFrom: "空闲中 · 来源 {src}",
+      running: "运行中",
+      runningFrom: "运行中 · 来源 {src}",
+      runningFallback: "当前会话正在执行步骤",
+      replying: "生成回复",
+      inProgressTitle: "{label}（进行中）",
+      boundLabel: "已绑定",
+      currentSession: "当前会话",
+      contextSafeSuffix: "（上下文安全，已保留上轮有效水位）",
+      alertContextOverflow: "上下文超限",
+      alertQuotaExhausted: "配额耗尽",
+      alertRateLimited: "限流 (429)",
+      alertAuthError: "鉴权失败",
+      alertServiceUnavailable: "上游繁忙",
+      alertNetworkError: "网络中断",
+      alertCanceled: "已取消",
+      alertRetrying: "重试中",
+      alertError: "最近异常",
+      ctxTitle: "上下文窗口占用",
+      ctxUsed: "已用上下文",
+      ctxLimit: "窗口上限",
+      ctxRemaining: "可用余量",
+      ctxBreakdown: "构成明细",
+      ctxUsageCol: "占用",
+      ctxCompactTip: "压缩阈值 {val}",
+      ctxAttachments: "{count} 个 ({tok})",
+      ctxInputLevel: "输入水位",
+      ctxCacheHit: "缓存命中",
+      ctxTurnOutput: "本轮输出",
+      ctxTurns: "交互轮次",
+      ctxCompactLimit: "压缩阈值",
+      turnShortSingle: "{count} 轮",
+      turnShortPlural: "{count} 轮",
+      foldExpandTitle: "展开顶部实时生成与用量信息条",
+      foldCollapseTitle: "收起顶部实时生成与用量信息条",
+      foldTitle: "实时生成与用量摘要",
+      foldClickExpand: "点击展开",
+      foldIO: "输入 / 输出",
+      foldCache: "缓存命中",
+      foldLatency: "首字 / 耗时 / 速率",
+      foldUsageCost: "会话累计 / 费用",
+      topFoldTitle: "收起顶部实时信息条",
+      dispatchAndUsage: "调度与用量",
+      chainReq: "请求模型",
+      chainRun: "运行变体",
+      chainUp: "上游实际",
+      chainResp: "上游响应",
+      chainReqTip: "请求 {model}",
+      chainRunTip: "变体 {model}",
+      chainUpTip: "上游 {model}",
+      chainRespTip: "响应 {model}",
+      upstreamModelTip: "上游实际模型: {model}",
+      relayAccountTip: "宿主账号 {host} ⇄ 实际承接 {acc}",
+      availableQuotaTip: "可用额度 {val}",
+      totalUsage: "总用量",
+      totalCost: "累计费用",
+      turnCost: "本轮 {val}",
+      turnUsage: "本轮 {val}",
+      sessionCost: "会话累计 {val}",
+      tokenBreakdown: "Token 明细",
+      colTurn: "本轮",
+      colSession: "会话累计",
+      kvUsage: "用量",
+      kvCost: "费用",
+      kvInput: "输入",
+      kvOutput: "输出",
+      kvCache: "缓存",
+      kvTtft: "TTFT",
+      kvDur: "耗时",
+      kvSpeed: "速率",
+      statTtft: "首字",
+      statDur: "耗时",
+      statSpeed: "速率",
+      statAvg: "均值",
+      subagentHead: "所属子代理",
+      subagentFoot: "活跃子代理消耗",
+      subagentRunning: "子代理运行中",
+      subagentParallel: "{count} 代理并行",
+      subagentLiveTitle: "{label}（当前主会话挂起等待协作结果）",
+      subagentPillSingle: "{count} 个子代理",
+      subagentPillPlural: "{count} 个子代理",
+      subagentTriggerTitle: "{count} 个子代理运行中，点击查看实时详情",
+      subagentActiveBadge: "{count} 运行中",
+      subagentDefaultName: "子代理",
+      subagentStandbyDone: "待命 / 已完成",
+      subagentUsageTip: "子代理累计消耗 {val} Tokens",
+      subagentCostTip: "子代理累计费用 {val}",
+      liveElapsed: "已耗时 {val}",
+      inTitleFmt: "未缓存 {uncached} · 缓存读取 {cr} · 缓存写入 {cw}",
+      uncachedNote: "未缓存 {val}",
+      outThinking: "含思考 {val}",
+      thinkNote: "思考 {val}",
+      cacheHitShort: "命中 {cr}",
+      cacheWriteSuffix: " / 写入 {cw}",
+      cacheWriteLabel: "写 {val}",
+      cacheReadShort: "读 {val}",
+      cacheWriteNote: "写入 {val}",
+      cacheHitRateSuffix: " · 命中率 {pct}%",
+      turnCacheWriteTip: "本轮写入缓存 {val}",
+      sessCacheWriteTip: "累计写入缓存 {val}",
+      ttftAvgTip: "当前会话平均首字延迟 {val}",
+      ttftTip: "首字延迟 {val}",
+      sessAvgTtftTip: "会话平均首字 {val}",
+      tpsAvgTip: "当前步暂无数据，显示会话平均速率 {val} tok/s",
+      tpsTip: "输出速率 {val} tok/s",
+      sessAvgTpsTip: "会话平均速率 {val} tok/s",
+      durAvgSuffix: " (会话均值)",
+      durAvgTip: "当前会话平均耗时 {val}",
+      durTip: "总耗时 {val}",
+      sessAvgDurTip: "会话平均耗时 {val}",
+      usageSessTip: "本会话累计消耗 {val} Tokens",
+      usageTurnTip: "本轮实时 Tokens",
+      stepsBoth: "{stepsText} · {reqsText}",
+      stepsBothTitle: "你发起了 {steps} 轮对话，后台共调用模型 {reqs} 次",
+      stepsSingle: "{count} 轮对话",
+      stepsPlural: "{count} 轮对话",
+      reqsSingle: "{count} 次模型调用",
+      reqsPlural: "{count} 次模型调用",
+      reqsShortSingle: "{count} 次调用",
+      reqsShortPlural: "{count} 次调用",
+      stepsOnlyTitle: "当前会话共发起 {count} 轮对话",
+      reqsOnlyTitle: "当前会话共调用模型 {count} 次",
+      optDefaultModel: "Gemini Flash 极速",
+      optLoading: "正在优化 · 点击停止",
+      optSuccess: "提示词已优化",
+      optError: "优化失败，点击重试",
+      optIdle: "优化提示词",
+      optAriaWithModel: "{title}（{model}）",
+      optStopped: "已停止提示词增强",
+      optEmptyInput: "请先输入需要增强的提示词",
+      optEmptyResult: "未返回有效的优化结果",
+      optInputCleared: "输入框已清空，已跳过回填",
+      optInputChanged: "输入内容已变更，已保留当前输入",
+      optCopiedFallback: "未能自动写入输入框，已复制优化结果",
+      optWriteFailed: "未能自动写入输入框，请重试",
+      optAlreadyClear: "提示词已足够清晰",
+      optDone: "提示词已增强",
+      optFailed: "提示词增强失败",
+      optTimeout: "提示词优化超时（30s），请检查 Studio 连接或稍后重试",
+      errHudUnmounted: "HUD 已卸载",
+      errBridgeNotReady: "Studio Bridge 未就绪",
+      errBridgeTimeout: "请求 Studio 后端超时",
+      errParseReply: "解析后端响应失败: {err}",
+      errRequestFailed: "Studio 请求处理失败"
+    },
+    "en-US": {
+      newChat: "New Chat",
+      syncing: "Syncing",
+      idle: "Idle",
+      idleFrom: "Idle · {src}",
+      running: "Running",
+      runningFrom: "Running · {src}",
+      runningFallback: "Session is executing a step",
+      replying: "Replying",
+      inProgressTitle: "{label} (in progress)",
+      boundLabel: "Bound",
+      currentSession: "Current Chat",
+      contextSafeSuffix: " (context preserved from last valid turn)",
+      alertContextOverflow: "Context Limit",
+      alertQuotaExhausted: "Quota Exhausted",
+      alertRateLimited: "Rate Limited (429)",
+      alertAuthError: "Auth Failed",
+      alertServiceUnavailable: "Upstream Busy",
+      alertNetworkError: "Network Error",
+      alertCanceled: "Canceled",
+      alertRetrying: "Retrying",
+      alertError: "Recent Error",
+      ctxTitle: "Context Window",
+      ctxUsed: "Used",
+      ctxLimit: "Limit",
+      ctxRemaining: "Remaining",
+      ctxBreakdown: "Breakdown",
+      ctxUsageCol: "Tokens",
+      ctxCompactTip: "Compact threshold {val}",
+      ctxAttachments: "{count} ({tok})",
+      ctxInputLevel: "Input Level",
+      ctxCacheHit: "Cache Hit",
+      ctxTurnOutput: "Turn Output",
+      ctxTurns: "Turns",
+      ctxCompactLimit: "Compact Limit",
+      turnShortSingle: "{count} turn",
+      turnShortPlural: "{count} turns",
+      foldExpandTitle: "Expand top live telemetry bar",
+      foldCollapseTitle: "Collapse top live telemetry bar",
+      foldTitle: "Live Generation & Usage",
+      foldClickExpand: "Click to expand",
+      foldIO: "In / Out",
+      foldCache: "Cache Hit",
+      foldLatency: "TTFT / Dur / Speed",
+      foldUsageCost: "Total / Cost",
+      topFoldTitle: "Collapse top bar",
+      dispatchAndUsage: "Dispatch & Usage",
+      chainReq: "Requested",
+      chainRun: "Variant",
+      chainUp: "Upstream",
+      chainResp: "Response",
+      chainReqTip: "Req {model}",
+      chainRunTip: "Var {model}",
+      chainUpTip: "Up {model}",
+      chainRespTip: "Resp {model}",
+      upstreamModelTip: "Upstream model: {model}",
+      relayAccountTip: "Host {host} ⇄ Served by {acc}",
+      availableQuotaTip: "Quota {val}",
+      totalUsage: "Total Usage",
+      totalCost: "Total Cost",
+      turnCost: "Turn {val}",
+      turnUsage: "Turn {val}",
+      sessionCost: "Session {val}",
+      tokenBreakdown: "Token Breakdown",
+      colTurn: "Turn",
+      colSession: "Session",
+      kvUsage: "Usage",
+      kvCost: "Cost",
+      kvInput: "Input",
+      kvOutput: "Output",
+      kvCache: "Cache",
+      kvTtft: "TTFT",
+      kvDur: "Duration",
+      kvSpeed: "Speed",
+      statTtft: "TTFT",
+      statDur: "Duration",
+      statSpeed: "Speed",
+      statAvg: "Avg",
+      subagentHead: "Subagents",
+      subagentFoot: "Active Subagents",
+      subagentRunning: "Subagent Running",
+      subagentParallel: "{count} Agents",
+      subagentLiveTitle: "{label} (waiting for subagent result)",
+      subagentPillSingle: "{count} Subagent",
+      subagentPillPlural: "{count} Subagents",
+      subagentTriggerTitle: "{count} subagent(s) running, click for details",
+      subagentActiveBadge: "{count} Running",
+      subagentDefaultName: "Subagent",
+      subagentStandbyDone: "Standby / Done",
+      subagentUsageTip: "Subagents used {val} tokens",
+      subagentCostTip: "Subagents cost {val}",
+      liveElapsed: "Elapsed {val}",
+      inTitleFmt: "Uncached {uncached} · Cache read {cr} · Cache write {cw}",
+      uncachedNote: "Uncached {val}",
+      outThinking: "Incl. thinking {val}",
+      thinkNote: "Think {val}",
+      cacheHitShort: "Hit {cr}",
+      cacheWriteSuffix: " / Write {cw}",
+      cacheWriteLabel: "W {val}",
+      cacheReadShort: "R {val}",
+      cacheWriteNote: "Write {val}",
+      cacheHitRateSuffix: " · Hit rate {pct}%",
+      turnCacheWriteTip: "Turn cache write {val}",
+      sessCacheWriteTip: "Session cache write {val}",
+      ttftAvgTip: "Session avg TTFT {val}",
+      ttftTip: "TTFT {val}",
+      sessAvgTtftTip: "Session avg TTFT {val}",
+      tpsAvgTip: "No turn data, session avg speed {val} tok/s",
+      tpsTip: "Output speed {val} tok/s",
+      sessAvgTpsTip: "Session avg speed {val} tok/s",
+      durAvgSuffix: " (session avg)",
+      durAvgTip: "Session avg duration {val}",
+      durTip: "Duration {val}",
+      sessAvgDurTip: "Session avg duration {val}",
+      usageSessTip: "Session total {val} tokens",
+      usageTurnTip: "Turn live tokens",
+      stepsBoth: "{stepsText} · {reqsText}",
+      stepsBothTitle: "{stepsText}, {reqsText}",
+      stepsSingle: "{count} turn",
+      stepsPlural: "{count} turns",
+      reqsSingle: "{count} model call",
+      reqsPlural: "{count} model calls",
+      reqsShortSingle: "{count} call",
+      reqsShortPlural: "{count} calls",
+      stepsOnlyTitle: "{count} user turn(s) in this conversation",
+      reqsOnlyTitle: "{count} model call(s) in this conversation",
+      optDefaultModel: "Gemini Flash (Fast)",
+      optLoading: "Polishing · Click to stop",
+      optSuccess: "Prompt polished",
+      optError: "Polish failed, click to retry",
+      optIdle: "Polish Prompt",
+      optAriaWithModel: "{title} ({model})",
+      optStopped: "Stopped prompt polish",
+      optEmptyInput: "Enter a prompt to polish first",
+      optEmptyResult: "No valid polished prompt returned",
+      optInputCleared: "Input cleared, skipped write-back",
+      optInputChanged: "Input changed, kept current text",
+      optCopiedFallback: "Could not auto-fill input; polished prompt copied",
+      optWriteFailed: "Could not auto-fill input, please retry",
+      optAlreadyClear: "Prompt is already clear",
+      optDone: "Prompt polished",
+      optFailed: "Prompt polish failed",
+      optTimeout: "Prompt polish timed out (30s); check Studio connection and retry",
+      errHudUnmounted: "HUD unmounted",
+      errBridgeNotReady: "Studio Bridge not ready",
+      errBridgeTimeout: "Studio backend request timed out",
+      errParseReply: "Failed to parse backend response: {err}",
+      errRequestFailed: "Studio request failed"
+    }
+  };
+
+  function tHud(key, vars) {
+    var dict = HUD_I18N[state.language] || HUD_I18N["zh-CN"];
+    var tpl = Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : HUD_I18N["zh-CN"][key];
+    if (tpl === undefined) {
+      return String(key || "");
+    }
+    var out = String(tpl);
+    if (vars && typeof vars === "object") {
+      Object.keys(vars).forEach(function (k) {
+        out = out.split("{" + k + "}").join(vars[k] === undefined || vars[k] === null ? "" : String(vars[k]));
+      });
+    }
+    return out;
+  }
+
+  function applySingleI18nBinding(binding) {
+    if (!binding || !binding.node) {
+      return;
+    }
+    var val = tHud(binding.key);
+    if (binding.attr) {
+      if (binding.attr === "title") {
+        if (binding.node.title !== val) {
+          binding.node.title = val;
+        }
+      } else {
+        binding.node.setAttribute(binding.attr, val);
+      }
+      return;
+    }
+    setTextIfChanged(binding.node, val);
+  }
+
+  function bindI18n(node, key, attr) {
+    if (!node) {
+      return node;
+    }
+    var binding = { node: node, key: key, attr: attr || "" };
+    state.i18nBindings.push(binding);
+    applySingleI18nBinding(binding);
+    return node;
+  }
+
+  function applyLanguageBindings() {
+    for (var i = 0; i < state.i18nBindings.length; i += 1) {
+      applySingleI18nBinding(state.i18nBindings[i]);
+    }
+    if (typeof applyCollapseState === "function") {
+      applyCollapseState(state.topCollapsed);
+    }
+    if (typeof syncOptimizeBtnForCurrentConv === "function") {
+      syncOptimizeBtnForCurrentConv(state.observedFooter);
+    }
+  }
+
+  function setHudLanguage(rawLang, shouldRerender) {
+    if (!rawLang) {
+      return false;
+    }
+    var next = normalizeHudLang(rawLang);
+    try {
+      if (typeof window !== "undefined") {
+        window.__studioHudLang = next;
+      }
+    } catch (_) {
+      // 忽略全局属性写入异常
+    }
+    if (next === state.language) {
+      return false;
+    }
+    state.language = next;
+    if (state.metrics && typeof state.metrics === "object") {
+      state.metrics.language = next;
+    }
+    applyLanguageBindings();
+    if (shouldRerender !== false && state.els) {
+      if (state.metrics) {
+        scheduleRenderMetrics(state.metrics);
+      } else if (typeof resetHUDToEmpty === "function") {
+        resetHUDToEmpty(detectConversationId(state.observedFooter));
+      }
+    }
+    return true;
+  }
+
   function nextBridgeReqId() {
     return "hud-" + (++state.reqSeq) + "-" + Date.now();
   }
@@ -480,18 +886,18 @@
   function callBridge(action, extraPayload, timeoutMs, customReqId) {
     return new Promise(function (resolve, reject) {
       if (state.unmounted) {
-        reject(new Error("HUD 已卸载"));
+        reject(new Error(tHud("errHudUnmounted")));
         return;
       }
       if (typeof window.__studioBridge !== "function") {
-        reject(new Error("Studio Bridge 未就绪"));
+        reject(new Error(tHud("errBridgeNotReady")));
         return;
       }
       var reqId = customReqId || nextBridgeReqId();
       var timer = setTimeout(function () {
         if (state.pending.has(reqId)) {
           state.pending.delete(reqId);
-          reject(new Error("请求 Studio 后端超时"));
+          reject(new Error(tHud("errBridgeTimeout")));
         }
       }, timeoutMs || 15000);
 
@@ -532,12 +938,12 @@
       try {
         parsed = resultJson ? JSON.parse(resultJson) : {};
       } catch (err) {
-        entry.reject(new Error("解析后端响应失败: " + err.message));
+        entry.reject(new Error(tHud("errParseReply", { err: err.message })));
         return;
       }
     }
     if (parsed && (parsed.ok === false || (typeof parsed.error === "string" && parsed.error !== ""))) {
-      entry.reject(new Error(parsed.error || "Studio 请求处理失败"));
+      entry.reject(new Error(parsed.error || tHud("errRequestFailed")));
       return;
     }
     entry.resolve(parsed || {});
@@ -558,9 +964,16 @@
     if (!parsed || typeof parsed !== "object") {
       return;
     }
+    var incomingLang = pick(parsed, "language");
     if (parsed.request_refresh === true || parsed.requestRefresh === true) {
+      if (incomingLang) {
+        setHudLanguage(incomingLang, true);
+      }
       requestMetrics(true);
       return;
+    }
+    if (incomingLang) {
+      setHudLanguage(incomingLang, false);
     }
     var targetConv = sanitizeConvId(pick(parsed, "conversation_id", "conversationId") || "");
     var currentConv = detectConversationId();
@@ -640,9 +1053,9 @@
     return node;
   }
 
-  function createStatBlock(labelText) {
+  function createStatBlock(labelKey) {
     var box = el("div", "agy-studio-hud-stat");
-    var label = el("div", "agy-studio-hud-stat-label", labelText);
+    var label = bindI18n(el("div", "agy-studio-hud-stat-label", ""), labelKey);
     var val = el("div", "agy-studio-hud-stat-val", "-");
     box.appendChild(label);
     box.appendChild(val);
@@ -682,9 +1095,9 @@
     }
   }
 
-  function createKVItem(label, initialVal) {
+  function createKVItem(labelKey, initialVal) {
     var wrap = el("span", "agy-studio-hud-kv");
-    var k = el("span", "agy-studio-hud-k", label);
+    var k = bindI18n(el("span", "agy-studio-hud-k", ""), labelKey);
     var v = el("span", "agy-studio-hud-v is-muted", initialVal || "-");
     wrap.appendChild(k);
     wrap.appendChild(v);
@@ -703,18 +1116,18 @@
     }
   }
 
-  function createFoldSummaryCard(labelText) {
+  function createFoldSummaryCard(labelKey) {
     var card = el("div", "agy-studio-hud-fold-card");
-    var label = el("span", "agy-studio-hud-fold-card-k", labelText);
+    var label = bindI18n(el("span", "agy-studio-hud-fold-card-k", ""), labelKey);
     var val = el("strong", "agy-studio-hud-fold-card-v", "-");
     card.appendChild(label);
     card.appendChild(val);
     return { row: card, val: val };
   }
 
-  function createModelChainRow(labelText) {
+  function createModelChainRow(labelKey) {
     var row = el("div", "agy-studio-hud-mc-row is-hidden");
-    var k = el("span", "agy-studio-hud-mc-k", labelText);
+    var k = bindI18n(el("span", "agy-studio-hud-mc-k", ""), labelKey);
     var v = el("span", "agy-studio-hud-mc-v", "");
     row.appendChild(k);
     row.appendChild(v);
@@ -732,9 +1145,9 @@
     }
   }
 
-  function createTraceMatrixRow(labelText) {
+  function createTraceMatrixRow(labelKey) {
     var row = el("div", "agy-studio-hud-tm-row");
-    var label = el("span", "agy-studio-hud-tm-label", labelText);
+    var label = bindI18n(el("span", "agy-studio-hud-tm-label", ""), labelKey);
     var turnCell = el("div", "agy-studio-hud-tm-cell");
     var turnVal = el("span", "agy-studio-hud-tm-val is-muted", "-");
     var turnNote = el("span", "agy-studio-hud-tm-note is-hidden", "");
@@ -758,12 +1171,12 @@
     };
   }
 
-  function createPerfStatTile(labelText) {
+  function createPerfStatTile(labelKey) {
     var tile = el("div", "agy-studio-hud-ps-cell");
-    var label = el("span", "agy-studio-hud-ps-label", labelText);
+    var label = bindI18n(el("span", "agy-studio-hud-ps-label", ""), labelKey);
     var turnVal = el("span", "agy-studio-hud-ps-val is-muted", "-");
     var avgRow = el("div", "agy-studio-hud-ps-avg");
-    avgRow.appendChild(el("span", "", "均值"));
+    avgRow.appendChild(bindI18n(el("span", "", ""), "statAvg"));
     var sessVal = el("span", "agy-studio-hud-ps-avg-val is-muted", "-");
     avgRow.appendChild(sessVal);
     tile.appendChild(label);
@@ -806,6 +1219,8 @@
       out = out.replace(": " + carrierText, "").replace("：" + carrierText, "").trim();
       if (out === "沿用当前会话绑定账号") {
         out = "沿用绑定账号";
+      } else if (out === "Reused session account") {
+        out = "Reused account";
       }
     }
     return out;
@@ -892,7 +1307,7 @@
     if (state.els && state.els.foldBtn) {
       setClassFlag(state.els.foldBtn, "is-expanded", !next);
       state.els.foldBtn.setAttribute("aria-expanded", next ? "false" : "true");
-      state.els.foldBtn.title = next ? "展开顶部实时生成与用量信息条" : "收起顶部实时生成与用量信息条";
+      state.els.foldBtn.title = tHud(next ? "foldExpandTitle" : "foldCollapseTitle");
     }
   }
 
@@ -963,9 +1378,9 @@
 
     var ctxPop = el("div", "agy-studio-hud-popover agy-studio-hud-ctx-pop");
     var ctxHead = el("div", "agy-studio-hud-pop-head");
-    ctxHead.appendChild(el("span", "", "上下文窗口占用"));
+    ctxHead.appendChild(bindI18n(el("span", "", ""), "ctxTitle"));
     var ctxBadges = el("div", "agy-studio-hud-pop-badges");
-    var ctxSourceBadge = el("span", "agy-studio-hud-pop-src", "新会话");
+    var ctxSourceBadge = el("span", "agy-studio-hud-pop-src", tHud("newChat"));
     ctxBadges.appendChild(ctxSourceBadge);
     ctxHead.appendChild(ctxBadges);
     ctxPop.appendChild(ctxHead);
@@ -986,17 +1401,17 @@
     ctxPop.appendChild(ctxMeter);
 
     var ctxGrid = el("div", "agy-studio-hud-grid3");
-    var usedStat = createStatBlock("已用上下文");
-    var limitStat = createStatBlock("窗口上限");
-    var remStat = createStatBlock("可用余量");
+    var usedStat = createStatBlock("ctxUsed");
+    var limitStat = createStatBlock("ctxLimit");
+    var remStat = createStatBlock("ctxRemaining");
     ctxGrid.appendChild(usedStat.box);
     ctxGrid.appendChild(limitStat.box);
     ctxGrid.appendChild(remStat.box);
     ctxPop.appendChild(ctxGrid);
 
     var ctxSecHead = el("div", "agy-studio-hud-ctx-sec-head");
-    ctxSecHead.appendChild(el("span", "", "构成明细"));
-    ctxSecHead.appendChild(el("span", "", "占用"));
+    ctxSecHead.appendChild(bindI18n(el("span", "", ""), "ctxBreakdown"));
+    ctxSecHead.appendChild(bindI18n(el("span", "", ""), "ctxUsageCol"));
     ctxPop.appendChild(ctxSecHead);
 
     var ctxRows = el("div", "agy-studio-hud-rows");
@@ -1018,7 +1433,9 @@
     // 2. ✦ 增强提示词图标按钮（仅在输入框有值时显示，纯图标 + 悬停提示浮层）
     var optBtn = el("button", "agy-studio-hud-btn is-hidden");
     optBtn.type = "button";
-    optBtn.setAttribute("aria-label", "优化提示词（Gemini Flash 极速）");
+    var initOptTitle = tHud("optIdle");
+    var initOptModel = tHud("optDefaultModel");
+    optBtn.setAttribute("aria-label", tHud("optAriaWithModel", { title: initOptTitle, model: initOptModel }));
     var sparkIcon = el("span", "agy-studio-hud-spark");
     var sparkSvg = svgEl("svg", {
       class: "agy-studio-hud-spark-svg",
@@ -1038,9 +1455,9 @@
 
     var optTip = el("span", "agy-studio-hud-opt-tip");
     optTip.setAttribute("role", "tooltip");
-    var optTipTitle = el("span", "agy-studio-hud-opt-tip-title", "优化提示词");
+    var optTipTitle = el("span", "agy-studio-hud-opt-tip-title", initOptTitle);
     var optTipSep = el("span", "agy-studio-hud-opt-tip-sep", "·");
-    var optTipModel = el("span", "agy-studio-hud-opt-tip-model", "Gemini Flash 极速");
+    var optTipModel = el("span", "agy-studio-hud-opt-tip-model", initOptModel);
     optTip.appendChild(optTipTitle);
     optTip.appendChild(optTipSep);
     optTip.appendChild(optTipModel);
@@ -1068,8 +1485,8 @@
 
     var foldPop = el("div", "agy-studio-hud-popover agy-studio-hud-fold-pop align-right");
     var foldPopHead = el("div", "agy-studio-hud-pop-head");
-    foldPopHead.appendChild(el("span", "", "实时生成与用量摘要"));
-    var foldPopSub = el("span", "agy-studio-hud-fold-tip", "点击展开");
+    foldPopHead.appendChild(bindI18n(el("span", "", ""), "foldTitle"));
+    var foldPopSub = bindI18n(el("span", "agy-studio-hud-fold-tip", ""), "foldClickExpand");
     foldPopHead.appendChild(foldPopSub);
     foldPop.appendChild(foldPopHead);
 
@@ -1091,10 +1508,10 @@
     foldPop.appendChild(foldRouteCard);
 
     var foldGrid2 = el("div", "agy-studio-hud-fold-grid2");
-    var foldSumIO = createFoldSummaryCard("输入 / 输出");
-    var foldSumCache = createFoldSummaryCard("缓存命中");
-    var foldSumLatency = createFoldSummaryCard("首字 / 耗时 / 速率");
-    var foldSumUsage = createFoldSummaryCard("会话累计 / 费用");
+    var foldSumIO = createFoldSummaryCard("foldIO");
+    var foldSumCache = createFoldSummaryCard("foldCache");
+    var foldSumLatency = createFoldSummaryCard("foldLatency");
+    var foldSumUsage = createFoldSummaryCard("foldUsageCost");
     foldGrid2.appendChild(foldSumIO.row);
     foldGrid2.appendChild(foldSumCache.row);
     foldGrid2.appendChild(foldSumLatency.row);
@@ -1192,7 +1609,7 @@
 
     var topSourceChip = el("span", "agy-studio-hud-src-chip");
     var liveDot = el("span", "agy-studio-hud-live-dot");
-    var topSourceText = el("span", "", "新会话");
+    var topSourceText = el("span", "", tHud("newChat"));
     topSourceChip.appendChild(liveDot);
     topSourceChip.appendChild(topSourceText);
 
@@ -1217,9 +1634,9 @@
     var perfPop = el("div", "agy-studio-hud-popover agy-studio-hud-perf-pop");
     var perfHead = el("div", "agy-studio-hud-pop-head");
     var perfHeadLeft = el("div", "agy-studio-hud-pop-head-l");
-    perfHeadLeft.appendChild(el("span", "", "调度与用量"));
+    perfHeadLeft.appendChild(bindI18n(el("span", "", ""), "dispatchAndUsage"));
     var perfHeadRight = el("div", "agy-studio-hud-pop-head-r");
-    var perfOriginBadge = el("span", "agy-studio-hud-pop-badge agy-studio-hud-pop-src", "新会话");
+    var perfOriginBadge = el("span", "agy-studio-hud-pop-badge agy-studio-hud-pop-src", tHud("newChat"));
     var perfScopeBadge = el("span", "agy-studio-hud-pop-badge agy-studio-hud-pop-src is-hidden", "");
     perfHeadRight.appendChild(perfOriginBadge);
     perfHeadRight.appendChild(perfScopeBadge);
@@ -1246,10 +1663,10 @@
 
     var hopReason = el("div", "agy-studio-hud-hop-reason is-hidden", "");
     var modelChainBox = el("div", "agy-studio-hud-model-chain is-hidden");
-    var mcReqRow = createModelChainRow("请求模型");
-    var mcRunRow = createModelChainRow("运行变体");
-    var mcUpRow = createModelChainRow("上游实际");
-    var mcRespRow = createModelChainRow("上游响应");
+    var mcReqRow = createModelChainRow("chainReq");
+    var mcRunRow = createModelChainRow("chainRun");
+    var mcUpRow = createModelChainRow("chainUp");
+    var mcRespRow = createModelChainRow("chainResp");
     modelChainBox.appendChild(mcReqRow.row);
     modelChainBox.appendChild(mcRunRow.row);
     modelChainBox.appendChild(mcUpRow.row);
@@ -1263,16 +1680,16 @@
 
     var heroGrid = el("div", "agy-studio-hud-hero-grid");
     var heroUsageCard = el("div", "agy-studio-hud-hero-card");
-    heroUsageCard.appendChild(el("span", "agy-studio-hud-hero-k", "总用量"));
+    heroUsageCard.appendChild(bindI18n(el("span", "agy-studio-hud-hero-k", ""), "totalUsage"));
     var popTotalUsage = el("span", "agy-studio-hud-hero-v is-muted", "-");
     var heroUsageSub = el("span", "agy-studio-hud-hero-sub", "-");
     heroUsageCard.appendChild(popTotalUsage);
     heroUsageCard.appendChild(heroUsageSub);
 
     var heroCostCard = el("div", "agy-studio-hud-hero-card");
-    heroCostCard.appendChild(el("span", "agy-studio-hud-hero-k", "累计费用"));
+    heroCostCard.appendChild(bindI18n(el("span", "agy-studio-hud-hero-k", ""), "totalCost"));
     var heroSessCost = el("span", "agy-studio-hud-hero-v is-muted", "-");
-    var heroTurnCostSub = el("span", "agy-studio-hud-hero-sub", "本轮 -");
+    var heroTurnCostSub = el("span", "agy-studio-hud-hero-sub", tHud("turnCost", { val: "-" }));
     heroCostCard.appendChild(heroSessCost);
     heroCostCard.appendChild(heroTurnCostSub);
 
@@ -1282,23 +1699,23 @@
 
     var traceMatrix = el("div", "agy-studio-hud-trace-matrix");
     var tmHead = el("div", "agy-studio-hud-tm-head");
-    tmHead.appendChild(el("span", "", "Token 明细"));
-    tmHead.appendChild(el("span", "agy-studio-hud-tm-head-turn", "本轮"));
-    tmHead.appendChild(el("span", "agy-studio-hud-tm-head-sess", "会话累计"));
+    tmHead.appendChild(bindI18n(el("span", "", ""), "tokenBreakdown"));
+    tmHead.appendChild(bindI18n(el("span", "agy-studio-hud-tm-head-turn", ""), "colTurn"));
+    tmHead.appendChild(bindI18n(el("span", "agy-studio-hud-tm-head-sess", ""), "colSession"));
     traceMatrix.appendChild(tmHead);
 
-    var mxInput = createTraceMatrixRow("输入");
-    var mxCache = createTraceMatrixRow("缓存");
-    var mxOutput = createTraceMatrixRow("输出");
+    var mxInput = createTraceMatrixRow("kvInput");
+    var mxCache = createTraceMatrixRow("kvCache");
+    var mxOutput = createTraceMatrixRow("kvOutput");
     traceMatrix.appendChild(mxInput.row);
     traceMatrix.appendChild(mxCache.row);
     traceMatrix.appendChild(mxOutput.row);
     perfPop.appendChild(traceMatrix);
 
     var perfStrip = el("div", "agy-studio-hud-perf-strip");
-    var mxTtft = createPerfStatTile("首字");
-    var mxDur = createPerfStatTile("耗时");
-    var mxTps = createPerfStatTile("速率");
+    var mxTtft = createPerfStatTile("statTtft");
+    var mxDur = createPerfStatTile("statDur");
+    var mxTps = createPerfStatTile("statSpeed");
     perfStrip.appendChild(mxTtft.row);
     perfStrip.appendChild(mxDur.row);
     perfStrip.appendChild(mxTps.row);
@@ -1318,12 +1735,12 @@
 
     var subagentPop = el("div", "agy-studio-hud-popover agy-studio-hud-subagent-pop");
     var subagentHead = el("div", "agy-studio-hud-pop-head");
-    subagentHead.appendChild(el("span", "", "所属子代理"));
+    subagentHead.appendChild(bindI18n(el("span", "", ""), "subagentHead"));
     var subagentPopBadge = el("span", "agy-studio-hud-pop-src", "");
     subagentHead.appendChild(subagentPopBadge);
     var subagentList = el("div", "agy-studio-hud-sa-list");
     var subagentFoot = el("div", "agy-studio-hud-sa-foot is-hidden");
-    subagentFoot.appendChild(el("span", "", "活跃子代理消耗"));
+    subagentFoot.appendChild(bindI18n(el("span", "", ""), "subagentFoot"));
     var subagentFootVal = el("strong", "", "-");
     subagentFoot.appendChild(subagentFootVal);
     subagentPop.appendChild(subagentHead);
@@ -1332,11 +1749,11 @@
     topLeft.appendChild(subagentTrigger);
 
     var topRight = el("div", "agy-studio-hud-top-right");
-    var usageKV = createKVItem("用量", "-");
-    var costKV = createKVItem("费用", "-");
+    var usageKV = createKVItem("kvUsage", "-");
+    var costKV = createKVItem("kvCost", "-");
     var topFoldBtn = el("button", "agy-studio-hud-top-fold");
     topFoldBtn.type = "button";
-    topFoldBtn.title = "收起顶部实时信息条";
+    bindI18n(topFoldBtn, "topFoldTitle", "title");
     var topFoldSvg = svgEl("svg", {
       width: 12,
       height: 12,
@@ -1361,12 +1778,12 @@
 
     var metricsRow = el("div", "agy-studio-hud-metrics-row");
     metricsRow.setAttribute("tabindex", "0");
-    var inKV = createKVItem("输入", "-");
-    var outKV = createKVItem("输出", "-");
-    var cacheKV = createKVItem("缓存", "-");
-    var ttftKV = createKVItem("TTFT", "-");
-    var durKV = createKVItem("耗时", "-");
-    var tpsKV = createKVItem("速率", "-");
+    var inKV = createKVItem("kvInput", "-");
+    var outKV = createKVItem("kvOutput", "-");
+    var cacheKV = createKVItem("kvCache", "-");
+    var ttftKV = createKVItem("kvTtft", "-");
+    var durKV = createKVItem("kvDur", "-");
+    var tpsKV = createKVItem("kvSpeed", "-");
     var stepsTail = el("span", "agy-studio-hud-metrics-tail is-hidden", "");
     metricsRow.appendChild(inKV.wrap);
     metricsRow.appendChild(outKV.wrap);
@@ -1592,10 +2009,11 @@
     var liveMs = readCurrentLiveDurationMs();
     var durText = formatLiveDurationCompact(liveMs);
     var popDurText = formatLiveDurationPopover(liveMs);
-    setKVItem(e.durKV, durText, "已耗时 " + popDurText, false);
+    var elapsedTitle = tHud("liveElapsed", { val: popDurText });
+    setKVItem(e.durKV, durText, elapsedTitle, false);
     setClassFlag(e.durKV.val, "is-live", true);
     if (e.mxDur && e.mxDur.turn) {
-      setTraceCell(e.mxDur.turn, popDurText, "", "live", "已耗时 " + popDurText);
+      setTraceCell(e.mxDur.turn, popDurText, "", "live", elapsedTitle);
     } else {
       setTextIfChanged(e.durRow, popDurText);
     }
@@ -1631,8 +2049,9 @@
     }
     renderMetrics({
       conversation_id: convId || "",
+      language: state.language,
       source_kind: "empty",
-      source_label: convId ? "同步中" : "新会话",
+      source_label: convId ? tHud("syncing") : tHud("newChat"),
       context: null,
       performance: null,
       routing: null,
@@ -1697,20 +2116,30 @@
     "实时同步": true,
     "本地记录": true,
     "本地估算": true,
-    "生成中": true
+    "生成中": true,
+    "Gateway Live": true,
+    "Live Sync": true,
+    "Local History": true,
+    "Local Estimate": true,
+    "Streaming": true
   };
 
-  var TOP_ALERT_LABELS = {
-    context_overflow: "上下文超限",
-    quota_exhausted: "配额耗尽",
-    rate_limited: "限流 (429)",
-    auth_error: "鉴权失败",
-    service_unavailable: "上游繁忙",
-    network_error: "网络中断",
-    canceled: "已取消",
-    retrying: "重试中",
-    error: "最近异常"
+  var TOP_ALERT_KEYS = {
+    context_overflow: "alertContextOverflow",
+    quota_exhausted: "alertQuotaExhausted",
+    rate_limited: "alertRateLimited",
+    auth_error: "alertAuthError",
+    service_unavailable: "alertServiceUnavailable",
+    network_error: "alertNetworkError",
+    canceled: "alertCanceled",
+    retrying: "alertRetrying",
+    error: "alertError"
   };
+
+  function resolveTopAlertLabel(status) {
+    var key = TOP_ALERT_KEYS[status];
+    return key ? tHud(key) : "";
+  }
 
   var RECOVERABLE_ALERT_STATUSES = {
     rate_limited: true,
@@ -1841,7 +2270,7 @@
     var srcLabel = opts.srcLabel || "";
     var activeSub = Math.max(0, numVal(opts.activeSubagentCount, 0));
     var hostRunning = Boolean(opts.hostRunning);
-    var subLiveText = activeSub === 1 ? "子代理运行中" : (activeSub + " 代理并行");
+    var subLiveText = activeSub === 1 ? tHud("subagentRunning") : tHud("subagentParallel", { count: activeSub });
     if (!opts.hasPerf) {
       if (activeSub > 0) {
         return {
@@ -1851,39 +2280,41 @@
           isHostLive: false,
           topText: subLiveText,
           popBadge: subLiveText,
-          title: subLiveText + "（当前主会话挂起等待协作结果）",
+          title: tHud("subagentLiveTitle", { label: subLiveText }),
           routeFallback: srcLabel || subLiveText
         };
       }
       if (hostRunning) {
+        var runText = tHud("running");
         return {
           showChip: true,
           idle: false,
           isSubagentLive: false,
           isHostLive: true,
-          topText: "运行中",
-          popBadge: "运行中",
-          title: srcLabel ? ("运行中 · 来源 " + srcLabel) : "当前会话正在执行步骤",
-          routeFallback: srcLabel || "运行中"
+          topText: runText,
+          popBadge: runText,
+          title: srcLabel ? tHud("runningFrom", { src: srcLabel }) : tHud("runningFallback"),
+          routeFallback: srcLabel || runText
         };
       }
       if (!opts.hasCtx || opts.rootSrcKind === "empty") {
-        var emptyLabel = srcLabel || "新会话";
+        var emptyLabel = srcLabel || tHud("newChat");
         return { showChip: true, idle: false, isSubagentLive: false, isHostLive: false, topText: emptyLabel, popBadge: emptyLabel, title: "", routeFallback: emptyLabel };
       }
+      var idleText = tHud("idle");
       return {
         showChip: true,
         idle: true,
         isSubagentLive: false,
         isHostLive: false,
-        topText: "空闲中",
-        popBadge: srcLabel || "空闲中",
-        title: srcLabel ? ("空闲中 · 来源 " + srcLabel) : "空闲中",
-        routeFallback: srcLabel || "空闲中"
+        topText: idleText,
+        popBadge: srcLabel || idleText,
+        title: srcLabel ? tHud("idleFrom", { src: srcLabel }) : idleText,
+        routeFallback: srcLabel || idleText
       };
     }
     if (status === "streaming") {
-      var liveLabel = opts.actionLabel || (srcLabel && !SOURCE_ORIGIN_LABELS[srcLabel] ? srcLabel : "生成回复");
+      var liveLabel = opts.actionLabel || (srcLabel && !SOURCE_ORIGIN_LABELS[srcLabel] ? srcLabel : tHud("replying"));
       return {
         showChip: true,
         idle: false,
@@ -1891,15 +2322,15 @@
         isHostLive: false,
         topText: liveLabel,
         popBadge: liveLabel,
-        title: opts.errHint || (opts.actionTarget ? liveLabel + " · " + opts.actionTarget : liveLabel + "（进行中）"),
+        title: opts.errHint || (opts.actionTarget ? liveLabel + " · " + opts.actionTarget : tHud("inProgressTitle", { label: liveLabel })),
         routeFallback: liveLabel
       };
     }
-    if (TOP_ALERT_LABELS[status]) {
-      var alertLabel = TOP_ALERT_LABELS[status];
+    var alertLabel = resolveTopAlertLabel(status);
+    if (alertLabel) {
       var baseTitle = opts.errHint || alertLabel;
       if (RECOVERABLE_ALERT_STATUSES[status] && opts.hasCtx) {
-        baseTitle += "（上下文安全，已保留上轮有效水位）";
+        baseTitle += tHud("contextSafeSuffix");
       }
       return {
         showChip: true,
@@ -1920,31 +2351,33 @@
         isHostLive: false,
         topText: subLiveText,
         popBadge: subLiveText,
-        title: subLiveText + "（当前主会话挂起等待协作结果）",
+        title: tHud("subagentLiveTitle", { label: subLiveText }),
         routeFallback: srcLabel || subLiveText
       };
     }
     if (hostRunning) {
+      var runLabel = tHud("running");
       return {
         showChip: true,
         idle: false,
         isSubagentLive: false,
         isHostLive: true,
-        topText: "运行中",
-        popBadge: "运行中",
-        title: srcLabel ? ("运行中 · 来源 " + srcLabel) : "当前会话正在执行步骤",
-        routeFallback: srcLabel || "运行中"
+        topText: runLabel,
+        popBadge: runLabel,
+        title: srcLabel ? tHud("runningFrom", { src: srcLabel }) : tHud("runningFallback"),
+        routeFallback: srcLabel || runLabel
       };
     }
+    var idleFallback = tHud("idle");
     return {
       showChip: true,
       idle: true,
       isSubagentLive: false,
       isHostLive: false,
-      topText: "空闲中",
-      popBadge: srcLabel || "空闲中",
-      title: opts.errHint || (srcLabel ? ("空闲中 · 来源 " + srcLabel) : "空闲中"),
-      routeFallback: srcLabel || "空闲中"
+      topText: idleFallback,
+      popBadge: srcLabel || idleFallback,
+      title: opts.errHint || (srcLabel ? tHud("idleFrom", { src: srcLabel }) : idleFallback),
+      routeFallback: srcLabel || idleFallback
     };
   }
 
@@ -2007,7 +2440,7 @@
     setClassFlag(e.subagentTrigger, "is-live", true);
 
     var liveCount = activeItems.length > 0 ? activeItems.length : activeCount;
-    var pillText = liveCount + " 个子代理";
+    var pillText = tHud(liveCount === 1 ? "subagentPillSingle" : "subagentPillPlural", { count: liveCount });
 
     setClassFlag(e.subagentLiveDot, "is-hidden", false);
     setTextIfChanged(e.subagentCount, "");
@@ -2015,9 +2448,9 @@
     setTextIfChanged(e.subagentLabel, pillText);
     setTextIfChanged(e.subagentMeta, "");
     setClassFlag(e.subagentMeta, "is-hidden", true);
-    e.subagentTrigger.title = liveCount + " 个子代理运行中，点击查看实时详情";
+    e.subagentTrigger.title = tHud("subagentTriggerTitle", { count: liveCount });
 
-    var popBadgeText = liveCount + " 运行中";
+    var popBadgeText = tHud("subagentActiveBadge", { count: liveCount });
     setTextIfChanged(e.subagentPopBadge, popBadgeText);
     setClassFlag(e.subagentPopBadge, "is-live", true);
 
@@ -2033,7 +2466,7 @@
       setClassFlag(e.subagentFoot, "is-hidden", true);
     }
 
-    var renderParts = [popBadgeText];
+    var renderParts = [state.language, popBadgeText];
     for (var k = 0; k < activeItems.length; k++) {
       var it = activeItems[k];
       if (!it) continue;
@@ -2075,7 +2508,7 @@
       var topRow = el("div", "agy-studio-hud-sa-top");
       var nameWrap = el("div", "agy-studio-hud-sa-name-wrap");
       nameWrap.appendChild(el("span", "agy-studio-hud-sa-dot"));
-      var roleName = String(pick(sub, "role", "id") || "子代理");
+      var roleName = String(pick(sub, "role", "id") || tHud("subagentDefaultName"));
       var saNameEl = el("span", "agy-studio-hud-sa-name", roleName);
       saNameEl.title = roleName;
       nameWrap.appendChild(saNameEl);
@@ -2084,7 +2517,7 @@
         nameWrap.appendChild(el("span", "agy-studio-hud-sa-kind", "· " + kindName));
       }
 
-      var actionTxt = String(pick(sub, "action_label", "actionLabel") || (subStatus === "streaming" ? "运行中" : "待命 / 已完成"));
+      var actionTxt = String(pick(sub, "action_label", "actionLabel") || tHud(subStatus === "streaming" ? "running" : "subagentStandbyDone"));
       var subTps = numVal(pick(sub, "tokens_per_second", "tokensPerSecond"), 0);
       var subDur = numVal(pick(sub, "duration_ms", "durationMs"), 0);
       if (subStatus === "streaming") {
@@ -2130,7 +2563,7 @@
     e.topSourceChip.title = disp.title;
     applyAlertStyle(e.topSourceChip, disp.showChip ? alertStatus : "");
     applyAlertStyle(e.foldBtn, alertStatus);
-    var originLabel = String(originText || "").trim() || disp.popBadge || "新会话";
+    var originLabel = String(originText || "").trim() || disp.popBadge || tHud("newChat");
     if (e.perfOriginBadge) {
       setTextIfChanged(e.perfOriginBadge, originLabel);
       setClassFlag(e.perfOriginBadge, "is-hidden", !originLabel);
@@ -2144,6 +2577,22 @@
     setClassFlag(e.perfScopeBadge, "is-hidden", !showRightBadge);
     e.perfScopeBadge.title = popTitle || "";
     applyAlertStyle(e.perfScopeBadge, showRightBadge ? alertStatus : "");
+  }
+
+  function formatStepsLabel(count) {
+    return tHud(count === 1 ? "stepsSingle" : "stepsPlural", { count: count });
+  }
+
+  function formatReqsLabel(count) {
+    return tHud(count === 1 ? "reqsSingle" : "reqsPlural", { count: count });
+  }
+
+  function formatReqsShortLabel(count) {
+    return tHud(count === 1 ? "reqsShortSingle" : "reqsShortPlural", { count: count });
+  }
+
+  function formatTurnShortLabel(count) {
+    return tHud(count === 1 ? "turnShortSingle" : "turnShortPlural", { count: count });
   }
 
   function renderMetrics(data) {
@@ -2181,7 +2630,7 @@
       e.ctxPopPct.style.color = "";
       setTextIfChanged(e.ctxModelBadge, "");
       setClassFlag(e.ctxModelBadge, "is-hidden", true);
-      setTextIfChanged(e.ctxSourceBadge, rootSrcLabel || "新会话");
+      setTextIfChanged(e.ctxSourceBadge, rootSrcLabel || tHud("newChat"));
       applyAlertStyle(e.ctxSourceBadge, "");
       setTextIfChanged(e.usedStat, "-");
       setTextIfChanged(e.limitStat, "-");
@@ -2218,7 +2667,7 @@
       setTextIfChanged(e.pctLabel, pctDisplay);
 
       var ctxModel = pick(ctxData, "model_id", "modelId", "model") || "";
-      var ctxSrcLabel = pick(ctxData, "source_label", "sourceLabel") || rootSrcLabel || "已绑定";
+      var ctxSrcLabel = pick(ctxData, "source_label", "sourceLabel") || rootSrcLabel || tHud("boundLabel");
       var ctxSummary = limit > 0 ? formatTokens(used) + "/" + formatTokens(limit) : (used > 0 ? formatTokens(used) : "");
       setTextIfChanged(e.capLabel, ctxSummary);
       setClassFlag(e.capSep, "is-hidden", !ctxSummary);
@@ -2232,7 +2681,7 @@
       if (limit > 0 && compThreshold > 0 && compThreshold < limit) {
         e.ctxBarThreshold.style.left = Math.min(99, Math.max(1, (compThreshold / limit) * 100)).toFixed(1) + "%";
         e.ctxBarThreshold.style.display = "block";
-        e.ctxBarThreshold.title = "压缩阈值 " + formatTokens(compThreshold);
+        e.ctxBarThreshold.title = tHud("ctxCompactTip", { val: formatTokens(compThreshold) });
       } else {
         e.ctxBarThreshold.style.display = "none";
       }
@@ -2268,18 +2717,18 @@
         setRowItem(items[2], true, "Thinking", "#b38246", formatTokens(thTok));
         setRowItem(items[3], true, "Tools", "#3a8e7a", formatTokens(tlTok));
         setRowItem(items[4], true, "Summaries", "#7e8b9c", formatTokens(sTok));
-        setRowItem(items[5], true, "Attachments", "#b36f7b", attCnt > 0 ? attCnt + " 个 (" + formatTokens(attTok) + ")" : formatTokens(attTok));
+        setRowItem(items[5], true, "Attachments", "#b36f7b", attCnt > 0 ? tHud("ctxAttachments", { count: attCnt, tok: formatTokens(attTok) }) : formatTokens(attTok));
       } else {
         var stepsCount = numVal(pick(ctxData, "steps_count", "stepsCount"), 0);
         var pCacheRead = perfData ? numVal(pick(perfData, "cache_read_tokens", "cacheReadTokens"), 0) : 0;
         var pInTotal = perfData ? numVal(pick(perfData, "input_tokens", "inputTokens"), 0) + pCacheRead + numVal(pick(perfData, "cache_write_tokens", "cacheWriteTokens"), 0) : used;
         var pOutTok = perfData ? numVal(pick(perfData, "output_tokens", "outputTokens"), 0) : 0;
         var pHitPctText = pInTotal > 0 && pCacheRead > 0 ? formatTokens(pCacheRead) + " (" + Math.round((pCacheRead / pInTotal) * 100) + "%)" : formatTokens(pCacheRead);
-        setRowItem(items[0], used > 0, "输入水位", "#5b82b8", formatTokens(used));
-        setRowItem(items[1], pCacheRead > 0, "缓存命中", "#4f9478", pHitPctText);
-        setRowItem(items[2], pOutTok > 0, "本轮输出", "#7f76b3", formatTokens(pOutTok));
-        setRowItem(items[3], stepsCount > 0, "交互轮次", "#3a8e7a", stepsCount + " 轮");
-        setRowItem(items[4], compThreshold > 0, "压缩阈值", "#b38246", formatTokens(compThreshold));
+        setRowItem(items[0], used > 0, tHud("ctxInputLevel"), "#5b82b8", formatTokens(used));
+        setRowItem(items[1], pCacheRead > 0, tHud("ctxCacheHit"), "#4f9478", pHitPctText);
+        setRowItem(items[2], pOutTok > 0, tHud("ctxTurnOutput"), "#7f76b3", formatTokens(pOutTok));
+        setRowItem(items[3], stepsCount > 0, tHud("ctxTurns"), "#3a8e7a", formatTurnShortLabel(stepsCount));
+        setRowItem(items[4], compThreshold > 0, tHud("ctxCompactLimit"), "#b38246", formatTokens(compThreshold));
         setRowItem(items[5], false);
       }
     }
@@ -2355,7 +2804,11 @@
     e.strategyTag.classList.remove("is-relay", "is-muted");
     if (isRelayed || retryCount > 0) {
       e.strategyTag.classList.add("is-relay");
-    } else if (stratLabel === "官方直连") {
+    } else if (
+      stratLabel === "官方直连" ||
+      stratLabel === "Official Direct" ||
+      (stratKey === "" && (!routing || pick(routing, "is_official", "isOfficial") !== false))
+    ) {
       e.strategyTag.classList.add("is-muted");
     }
     e.strategyTag.title = decisionReason || stratLabel;
@@ -2367,14 +2820,14 @@
     setClassFlag(e.quotaPill, "is-hidden", !quotaText);
     setClassFlag(e.accountPill, "is-hidden", !(carrierText || quotaText));
     if (isRelayed && hostEmail && accEmail && hostEmail !== accEmail) {
-      e.accountPill.title = "宿主账号 " + hostEmail + " ⇄ 实际承接 " + accEmail + (quotaText ? " · " + quotaText : "");
+      e.accountPill.title = tHud("relayAccountTip", { host: hostEmail, acc: accEmail }) + (quotaText ? " · " + quotaText : "");
     } else {
-      e.accountPill.title = [carrierText, quotaText ? ("可用额度 " + quotaText) : ""].filter(Boolean).join(" · ");
+      e.accountPill.title = [carrierText, quotaText ? tHud("availableQuotaTip", { val: quotaText }) : ""].filter(Boolean).join(" · ");
     }
 
     setTextIfChanged(e.modelChip, displayModel);
     setClassFlag(e.modelChip, "is-hidden", !displayModel);
-    e.modelChip.title = upModel ? ("上游实际模型: " + upModel) : displayModel;
+    e.modelChip.title = upModel ? tHud("upstreamModelTip", { model: upModel }) : displayModel;
     setClassFlag(e.modelArrow, "is-hidden", !(displayModel && (stratLabel || carrierText || quotaText)));
 
     var hopStrat = stratLabel;
@@ -2394,10 +2847,10 @@
       }
     }
     var modelTitleParts = [];
-    if (reqModel) modelTitleParts.push("请求 " + reqModel);
-    if (showRun) modelTitleParts.push("变体 " + runModel);
-    if (upModel && upModel !== reqModel) modelTitleParts.push("上游 " + upModel);
-    if (showResp) modelTitleParts.push("响应 " + respModel);
+    if (reqModel) modelTitleParts.push(tHud("chainReqTip", { model: reqModel }));
+    if (showRun) modelTitleParts.push(tHud("chainRunTip", { model: runModel }));
+    if (upModel && upModel !== reqModel) modelTitleParts.push(tHud("chainUpTip", { model: upModel }));
+    if (showResp) modelTitleParts.push(tHud("chainRespTip", { model: respModel }));
     var modelFullTitle = modelTitleParts.join(" · ") || compactModelText;
 
     setTextIfChanged(e.hopStratNode, hopStrat);
@@ -2487,8 +2940,8 @@
       setClassFlag(e.durKV.val, "is-live", false);
       setKVItem(e.tpsKV, "-", "", true);
       setClassFlag(e.tpsKV.val, "is-live", false);
-      setKVItem(e.usageKV, subOnlyTokens > 0 ? formatTokens(subOnlyTokens) : "-", subOnlyTokens > 0 ? ("子代理累计消耗 " + formatTokens(subOnlyTokens) + " Tokens") : "", subOnlyTokens <= 0);
-      setKVItem(e.costKV, subOnlyCost > 0 ? formatCost(subOnlyCost) : "-", subOnlyCost > 0 ? ("子代理累计费用 " + formatCost(subOnlyCost)) : "", subOnlyCost <= 0);
+      setKVItem(e.usageKV, subOnlyTokens > 0 ? formatTokens(subOnlyTokens) : "-", subOnlyTokens > 0 ? tHud("subagentUsageTip", { val: formatTokens(subOnlyTokens) }) : "", subOnlyTokens <= 0);
+      setKVItem(e.costKV, subOnlyCost > 0 ? formatCost(subOnlyCost) : "-", subOnlyCost > 0 ? tHud("subagentCostTip", { val: formatCost(subOnlyCost) }) : "", subOnlyCost <= 0);
 
       setTextIfChanged(e.foldSumIO, "-");
       setTextIfChanged(e.foldSumCache, "-");
@@ -2511,10 +2964,10 @@
       setTraceCell(e.mxTps.turn, "-", "", "", "");
       setTraceCell(e.mxTps.sess, "-", "", "", "");
       var noPerfSteps = ctxData ? numVal(pick(ctxData, "steps_count", "stepsCount"), 0) : 0;
-      var noPerfText = noPerfSteps > 0 ? (noPerfSteps + " 轮对话") : "";
+      var noPerfText = noPerfSteps > 0 ? formatStepsLabel(noPerfSteps) : "";
       setTextIfChanged(e.stepsTail, noPerfText);
       setClassFlag(e.stepsTail, "is-hidden", !noPerfText);
-      e.stepsTail.title = noPerfSteps > 0 ? ("当前会话共发起 " + noPerfSteps + " 轮对话") : "";
+      e.stepsTail.title = noPerfSteps > 0 ? tHud("stepsOnlyTitle", { count: noPerfSteps }) : "";
       var subHeroUsage = subOnlyTokens > 0 ? formatTokens(subOnlyTokens) : "-";
       setTextIfChanged(e.popTotalUsage, subHeroUsage);
       setClassFlag(e.popTotalUsage, "is-muted", subHeroUsage === "-");
@@ -2522,7 +2975,7 @@
       var subHeroCost = subOnlyCost > 0 ? formatCost(subOnlyCost) : "-";
       setTextIfChanged(e.heroSessCost, subHeroCost);
       setClassFlag(e.heroSessCost, "is-muted", subHeroCost === "-");
-      setTextIfChanged(e.heroTurnCostSub, "本轮 -");
+      setTextIfChanged(e.heroTurnCostSub, tHud("turnCost", { val: "-" }));
       return;
     }
 
@@ -2543,7 +2996,7 @@
     var quotaBadge = String(pick(perfData, "quota_badge", "quotaBadge") || "").trim();
     var perfStatus = pick(perfData, "status") || "ok";
     var errHint = pick(perfData, "error_hint", "errorHint") || "";
-    var perfSrcLabel = pick(perfData, "source_label", "sourceLabel") || rootSrcLabel || "当前会话";
+    var perfSrcLabel = pick(perfData, "source_label", "sourceLabel") || rootSrcLabel || tHud("currentSession");
     var perfActionLabel = String(pick(perfData, "action_label", "actionLabel") || "").trim();
     var perfActionTarget = String(pick(perfData, "action_target", "actionTarget") || "").trim();
 
@@ -2559,7 +3012,7 @@
       ttftValid = false;
       ttftFallback = false;
     }
-    var hasAnyLive = isStreaming || activeSubCount > 0 || (hostRunning && !TOP_ALERT_LABELS[perfStatus]);
+    var hasAnyLive = isStreaming || activeSubCount > 0 || (hostRunning && !TOP_ALERT_KEYS[perfStatus]);
     setClassFlag(e.hud, "is-streaming", hasAnyLive);
     setClassFlag(e.hud, "is-empty", false);
     setClassFlag(e.top, "is-streaming", hasAnyLive);
@@ -2587,10 +3040,10 @@
     );
 
     var promptTotal = inTok + cacheRead + cacheWrite;
-    var inTitle = promptTotal > 0 ? ("未缓存 " + formatTokens(inTok) + " · 缓存读取 " + formatTokens(cacheRead) + " · 缓存写入 " + formatTokens(cacheWrite)) : "";
+    var inTitle = promptTotal > 0 ? tHud("inTitleFmt", { uncached: formatTokens(inTok), cr: formatTokens(cacheRead), cw: formatTokens(cacheWrite) }) : "";
     setKVItem(e.inKV, promptTotal > 0 ? formatTokens(promptTotal) : "-", inTitle, promptTotal <= 0);
 
-    var outTitle = reasTok > 0 ? ("含思考 " + formatTokens(reasTok)) : "";
+    var outTitle = reasTok > 0 ? tHud("outThinking", { val: formatTokens(reasTok) }) : "";
     setKVItem(e.outKV, outTok > 0 ? formatTokens(outTok) : "-", outTitle, outTok <= 0);
     setClassFlag(e.outKV.val, "is-live", isStreaming && outTok > 0);
 
@@ -2598,12 +3051,12 @@
     var cacheTip = "";
     if (cacheRead > 0 && promptTotal > 0) {
       var hitRate = Math.round((cacheRead / promptTotal) * 100);
-      cacheTip = "命中 " + formatTokens(cacheRead) + (cacheWrite > 0 ? " / 写入 " + formatTokens(cacheWrite) : "");
+      cacheTip = tHud("cacheHitShort", { cr: formatTokens(cacheRead) }) + (cacheWrite > 0 ? tHud("cacheWriteSuffix", { cw: formatTokens(cacheWrite) }) : "");
       cacheSumText = hitRate + "%·" + formatTokens(cacheRead);
       setKVItem(e.cacheKV, cacheSumText, cacheTip, false);
     } else if (cacheWrite > 0) {
-      var writeText = "写 " + formatTokens(cacheWrite);
-      cacheTip = "本轮写入缓存 " + formatTokens(cacheWrite);
+      var writeText = tHud("cacheWriteLabel", { val: formatTokens(cacheWrite) });
+      cacheTip = tHud("turnCacheWriteTip", { val: formatTokens(cacheWrite) });
       cacheSumText = writeText;
       setKVItem(e.cacheKV, writeText, cacheTip, false);
     } else {
@@ -2612,8 +3065,8 @@
 
     var ttftText = ttftValid ? (ttftFallback ? "~" : "") + formatCompactLatency(ttftNum) : "-";
     var tpsText = tpsValid ? (tpsFallback ? "~" : "") + (tpsNum >= 100 ? Math.round(tpsNum) : tpsNum.toFixed(1)) + " t/s" : "-";
-    setKVItem(e.ttftKV, ttftText, ttftValid ? ((ttftFallback ? "当前会话平均首字延迟 " : "首字延迟 ") + formatDurationMs(ttftNum)) : "", !ttftValid);
-    setKVItem(e.tpsKV, tpsText, tpsValid ? ((tpsFallback ? "当前步暂无数据，显示会话平均速率 " : "输出速率 ") + tpsNum.toFixed(1) + " tok/s") : "", !tpsValid);
+    setKVItem(e.ttftKV, ttftText, ttftValid ? tHud(ttftFallback ? "ttftAvgTip" : "ttftTip", { val: formatDurationMs(ttftNum) }) : "", !ttftValid);
+    setKVItem(e.tpsKV, tpsText, tpsValid ? tHud(tpsFallback ? "tpsAvgTip" : "tpsTip", { val: tpsNum.toFixed(1) }) : "", !tpsValid);
     setClassFlag(e.tpsKV.val, "is-live", isStreaming && tpsValid && !tpsFallback);
 
     var durText = "-";
@@ -2625,7 +3078,7 @@
       durFallback = false;
       durText = formatLiveDurationCompact(liveDurMs);
       durRowText = formatLiveDurationPopover(liveDurMs);
-      setKVItem(e.durKV, durText, "已耗时 " + durRowText, false);
+      setKVItem(e.durKV, durText, tHud("liveElapsed", { val: durRowText }), false);
       setClassFlag(e.durKV.val, "is-live", true);
       state.liveLatencyBase = {
         hasTtft: ttftValid,
@@ -2639,20 +3092,20 @@
       state.liveTimerAnchor = null;
       state.liveLatencyBase = null;
       durText = durValid ? (durFallback ? "~" : "") + formatCompactLatency(durNum) : "-";
-      durRowText = durValid ? formatDurationMs(durNum) + (durFallback ? " (会话均值)" : "") : "-";
-      setKVItem(e.durKV, durText, durValid ? ((durFallback ? "当前会话平均耗时 " : "总耗时 ") + formatDurationMs(durNum)) : "", !durValid);
+      durRowText = durValid ? formatDurationMs(durNum) + (durFallback ? tHud("durAvgSuffix") : "") : "-";
+      setKVItem(e.durKV, durText, durValid ? tHud(durFallback ? "durAvgTip" : "durTip", { val: formatDurationMs(durNum) }) : "", !durValid);
       setClassFlag(e.durKV.val, "is-live", false);
     }
 
     var displayUsage = sessTokens > 0 ? sessTokens : (promptTotal + outTok);
-    var usageTip = sessTokens > 0 ? ("本会话累计消耗 " + formatTokens(sessTokens) + " Tokens") : (displayUsage > 0 ? "本轮实时 Tokens" : "");
+    var usageTip = sessTokens > 0 ? tHud("usageSessTip", { val: formatTokens(sessTokens) }) : (displayUsage > 0 ? tHud("usageTurnTip") : "");
     var usageDisplay = displayUsage > 0 ? formatTokens(displayUsage) : "-";
     setKVItem(e.usageKV, usageDisplay, usageTip, displayUsage <= 0);
 
     var estCostNum = estCost !== undefined ? numVal(estCost, 0) : 0;
     var sessCostNum = sessCost !== undefined ? numVal(sessCost, 0) : 0;
     var costDisplay = sessCostNum > 0 ? formatCost(sessCostNum) : (estCostNum > 0 ? formatCost(estCostNum) : "-");
-    var costTip = (estCostNum > 0 ? "本轮 " + formatCost(estCostNum) : "") + (estCostNum > 0 && sessCostNum > 0 ? " · " : "") + (sessCostNum > 0 ? "会话累计 " + formatCost(sessCostNum) : "");
+    var costTip = (estCostNum > 0 ? tHud("turnCost", { val: formatCost(estCostNum) }) : "") + (estCostNum > 0 && sessCostNum > 0 ? " · " : "") + (sessCostNum > 0 ? tHud("sessionCost", { val: formatCost(sessCostNum) }) : "");
     setKVItem(e.costKV, costDisplay, costTip, costDisplay === "-");
 
     renderRoutingTelemetry(e, data, perfData, ctxData, rootSrcKind, perfSrcLabel, quotaBadge);
@@ -2680,9 +3133,9 @@
     }
     var sessPromptTotal = sessIn + sessCacheRead + sessCacheWrite;
 
-    var turnInNote = (promptTotal > 0 && inTok > 0 && (cacheRead > 0 || cacheWrite > 0)) ? ("未缓存 " + formatTokens(inTok)) : "";
-    var sessInNote = (sessPromptTotal > 0 && sessIn > 0 && (sessCacheRead > 0 || sessCacheWrite > 0)) ? ("未缓存 " + formatTokens(sessIn)) : "";
-    var sessInTitle = sessPromptTotal > 0 ? ("未缓存 " + formatTokens(sessIn) + " · 缓存读取 " + formatTokens(sessCacheRead) + " · 缓存写入 " + formatTokens(sessCacheWrite)) : "";
+    var turnInNote = (promptTotal > 0 && inTok > 0 && (cacheRead > 0 || cacheWrite > 0)) ? tHud("uncachedNote", { val: formatTokens(inTok) }) : "";
+    var sessInNote = (sessPromptTotal > 0 && sessIn > 0 && (sessCacheRead > 0 || sessCacheWrite > 0)) ? tHud("uncachedNote", { val: formatTokens(sessIn) }) : "";
+    var sessInTitle = sessPromptTotal > 0 ? tHud("inTitleFmt", { uncached: formatTokens(sessIn), cr: formatTokens(sessCacheRead), cw: formatTokens(sessCacheWrite) }) : "";
     setTraceCell(e.mxInput.turn, promptTotal > 0 ? formatTokens(promptTotal) : "-", turnInNote, "", inTitle);
     setTraceCell(e.mxInput.sess, sessPromptTotal > 0 ? formatTokens(sessPromptTotal) : "-", sessInNote, "", sessInTitle);
 
@@ -2691,11 +3144,11 @@
     var turnCacheTone = "";
     if (cacheRead > 0 && promptTotal > 0) {
       var turnHitPct = Math.round((cacheRead / promptTotal) * 100);
-      turnCacheVal = turnHitPct + "% · 读 " + formatTokens(cacheRead);
-      if (cacheWrite > 0) turnCacheNote = "写入 " + formatTokens(cacheWrite);
+      turnCacheVal = turnHitPct + "% · " + tHud("cacheReadShort", { val: formatTokens(cacheRead) });
+      if (cacheWrite > 0) turnCacheNote = tHud("cacheWriteNote", { val: formatTokens(cacheWrite) });
       turnCacheTone = "cache";
     } else if (cacheWrite > 0) {
-      turnCacheVal = "写 " + formatTokens(cacheWrite);
+      turnCacheVal = tHud("cacheWriteLabel", { val: formatTokens(cacheWrite) });
     }
     var sessCacheVal = "-";
     var sessCacheNote = "";
@@ -2703,26 +3156,28 @@
     var sessCacheTone = "";
     if (sessCacheRead > 0) {
       var sessHitRate = sessPromptTotal > 0 ? Math.round((sessCacheRead / sessPromptTotal) * 100) : 0;
-      sessCacheVal = (sessPromptTotal > 0 ? sessHitRate + "% · " : "") + "读 " + formatTokens(sessCacheRead);
-      if (sessCacheWrite > 0) sessCacheNote = "写入 " + formatTokens(sessCacheWrite);
-      sessCacheTip = "命中 " + formatTokens(sessCacheRead) + (sessCacheWrite > 0 ? " / 写入 " + formatTokens(sessCacheWrite) : "") + (sessPromptTotal > 0 ? " · 命中率 " + sessHitRate + "%" : "");
+      sessCacheVal = (sessPromptTotal > 0 ? sessHitRate + "% · " : "") + tHud("cacheReadShort", { val: formatTokens(sessCacheRead) });
+      if (sessCacheWrite > 0) sessCacheNote = tHud("cacheWriteNote", { val: formatTokens(sessCacheWrite) });
+      sessCacheTip = tHud("cacheHitShort", { cr: formatTokens(sessCacheRead) }) +
+        (sessCacheWrite > 0 ? tHud("cacheWriteSuffix", { cw: formatTokens(sessCacheWrite) }) : "") +
+        (sessPromptTotal > 0 ? tHud("cacheHitRateSuffix", { pct: sessHitRate }) : "");
       sessCacheTone = "cache";
     } else if (sessCacheWrite > 0) {
-      sessCacheVal = "写 " + formatTokens(sessCacheWrite);
-      sessCacheTip = "累计写入缓存 " + formatTokens(sessCacheWrite);
+      sessCacheVal = tHud("cacheWriteLabel", { val: formatTokens(sessCacheWrite) });
+      sessCacheTip = tHud("sessCacheWriteTip", { val: formatTokens(sessCacheWrite) });
     }
     setTraceCell(e.mxCache.turn, turnCacheVal, turnCacheNote, turnCacheTone, cacheTip);
     setTraceCell(e.mxCache.sess, sessCacheVal, sessCacheNote, sessCacheTone, sessCacheTip);
 
-    var turnOutNote = reasTok > 0 ? ("思考 " + formatTokens(reasTok)) : "";
-    var sessOutNote = sessReas > 0 ? ("思考 " + formatTokens(sessReas)) : "";
+    var turnOutNote = reasTok > 0 ? tHud("thinkNote", { val: formatTokens(reasTok) }) : "";
+    var sessOutNote = sessReas > 0 ? tHud("thinkNote", { val: formatTokens(sessReas) }) : "";
     setTraceCell(e.mxOutput.turn, outTok > 0 ? formatTokens(outTok) : "-", turnOutNote, isStreaming && outTok > 0 ? "live" : "", outTitle);
-    setTraceCell(e.mxOutput.sess, sessOut > 0 ? formatTokens(sessOut) : "-", sessOutNote, "", sessReas > 0 ? ("思考 " + formatTokens(sessReas)) : "");
+    setTraceCell(e.mxOutput.sess, sessOut > 0 ? formatTokens(sessOut) : "-", sessOutNote, "", sessReas > 0 ? tHud("thinkNote", { val: formatTokens(sessReas) }) : "");
 
     var avgTtftNum = numVal(pick(perfData, "session_avg_first_token_ms", "sessionAvgFirstTokenMs"), 0);
     if (avgTtftNum <= 0 && ttftFallback && ttftValid) avgTtftNum = ttftNum;
-    setTraceCell(e.mxTtft.turn, (ttftValid && !ttftFallback) ? formatDurationMs(ttftNum) : "-", "", "", (ttftValid && !ttftFallback) ? ("首字延迟 " + formatDurationMs(ttftNum)) : "");
-    setTraceCell(e.mxTtft.sess, avgTtftNum > 0 ? formatDurationMs(avgTtftNum) : "-", "", "", avgTtftNum > 0 ? ("会话平均首字 " + formatDurationMs(avgTtftNum)) : "");
+    setTraceCell(e.mxTtft.turn, (ttftValid && !ttftFallback) ? formatDurationMs(ttftNum) : "-", "", "", (ttftValid && !ttftFallback) ? tHud("ttftTip", { val: formatDurationMs(ttftNum) }) : "");
+    setTraceCell(e.mxTtft.sess, avgTtftNum > 0 ? formatDurationMs(avgTtftNum) : "-", "", "", avgTtftNum > 0 ? tHud("sessAvgTtftTip", { val: formatDurationMs(avgTtftNum) }) : "");
 
     var avgDurNum = numVal(pick(perfData, "session_avg_duration_ms", "sessionAvgDurationMs"), 0);
     if (avgDurNum <= 0 && !isStreaming && durFallback && durValid) avgDurNum = durNum;
@@ -2730,12 +3185,12 @@
     var durTurnDisplay = (durValid && !durFallback) ? formatDurationMs(durNum) : "-";
     if (isLiveDur && durRowText !== "-") durTurnDisplay = durRowText;
     setTraceCell(e.mxDur.turn, durTurnDisplay, "", isLiveDur ? "live" : "", "");
-    setTraceCell(e.mxDur.sess, avgDurNum > 0 ? formatDurationMs(avgDurNum) : "-", "", "", avgDurNum > 0 ? ("会话平均耗时 " + formatDurationMs(avgDurNum)) : "");
+    setTraceCell(e.mxDur.sess, avgDurNum > 0 ? formatDurationMs(avgDurNum) : "-", "", "", avgDurNum > 0 ? tHud("sessAvgDurTip", { val: formatDurationMs(avgDurNum) }) : "");
 
     var avgTpsNum = numVal(pick(perfData, "session_avg_tokens_per_second", "sessionAvgTokensPerSecond"), 0);
     if (avgTpsNum <= 0 && tpsFallback && tpsValid) avgTpsNum = tpsNum;
     setTraceCell(e.mxTps.turn, (tpsValid && !tpsFallback) ? tpsNum.toFixed(1) + " t/s" : "-", "", isStreaming && tpsValid && !tpsFallback ? "live" : "", (tpsValid && !tpsFallback) ? tpsNum.toFixed(1) + " tok/s" : "");
-    setTraceCell(e.mxTps.sess, avgTpsNum > 0 ? avgTpsNum.toFixed(1) + " t/s" : "-", "", "", avgTpsNum > 0 ? ("会话平均速率 " + avgTpsNum.toFixed(1) + " tok/s") : "");
+    setTraceCell(e.mxTps.sess, avgTpsNum > 0 ? avgTpsNum.toFixed(1) + " t/s" : "-", "", "", avgTpsNum > 0 ? tHud("sessAvgTpsTip", { val: avgTpsNum.toFixed(1) }) : "");
 
     var sessSteps = numVal(pick(perfData, "session_steps_count", "sessionStepsCount"), 0);
     var sessReqs = numVal(pick(perfData, "session_request_count", "sessionRequestCount"), 0);
@@ -2744,20 +3199,22 @@
     var stepsTitle = "";
     var heroStepsSub = "";
     if (sessSteps > 0 && sessReqs > 0 && sessReqs !== sessSteps) {
-      stepsText = sessSteps + " 轮对话 · " + sessReqs + " 次模型调用";
-      stepsTitle = "你发起了 " + sessSteps + " 轮对话，后台共调用模型 " + sessReqs + " 次";
-      heroStepsSub = sessSteps + " 轮 · " + sessReqs + " 次调用";
+      var stText = formatStepsLabel(sessSteps);
+      var rqText = formatReqsLabel(sessReqs);
+      stepsText = tHud("stepsBoth", { stepsText: stText, reqsText: rqText });
+      stepsTitle = tHud("stepsBothTitle", { steps: sessSteps, reqs: sessReqs, stepsText: stText, reqsText: rqText });
+      heroStepsSub = formatTurnShortLabel(sessSteps) + " · " + formatReqsShortLabel(sessReqs);
     } else if (sessSteps > 0) {
-      stepsText = sessSteps + " 轮对话";
-      stepsTitle = "当前会话共发起 " + sessSteps + " 轮对话";
+      stepsText = formatStepsLabel(sessSteps);
+      stepsTitle = tHud("stepsOnlyTitle", { count: sessSteps });
       heroStepsSub = stepsText;
     } else if (sessReqs > 0) {
-      stepsText = sessReqs + " 次模型调用";
-      stepsTitle = "当前会话共调用模型 " + sessReqs + " 次";
-      heroStepsSub = sessReqs + " 次调用";
+      stepsText = formatReqsLabel(sessReqs);
+      stepsTitle = tHud("reqsOnlyTitle", { count: sessReqs });
+      heroStepsSub = formatReqsShortLabel(sessReqs);
     } else if (ctxSteps > 0) {
-      stepsText = ctxSteps + " 轮对话";
-      stepsTitle = "当前会话共发起 " + ctxSteps + " 轮对话";
+      stepsText = formatStepsLabel(ctxSteps);
+      stepsTitle = tHud("stepsOnlyTitle", { count: ctxSteps });
       heroStepsSub = stepsText;
     }
     setTextIfChanged(e.stepsTail, stepsText);
@@ -2765,11 +3222,11 @@
     e.stepsTail.title = stepsTitle;
     setTextIfChanged(e.popTotalUsage, usageDisplay);
     setClassFlag(e.popTotalUsage, "is-muted", usageDisplay === "-");
-    setTextIfChanged(e.heroUsageSub, heroStepsSub || (promptTotal > 0 ? "本轮 " + formatTokens(promptTotal + outTok) : "-"));
+    setTextIfChanged(e.heroUsageSub, heroStepsSub || (promptTotal > 0 ? tHud("turnUsage", { val: formatTokens(promptTotal + outTok) }) : "-"));
     var heroSessCostVal = sessCostNum > 0 ? formatCost(sessCostNum) : (estCostNum > 0 ? formatCost(estCostNum) : "-");
     setTextIfChanged(e.heroSessCost, heroSessCostVal);
     setClassFlag(e.heroSessCost, "is-muted", heroSessCostVal === "-");
-    setTextIfChanged(e.heroTurnCostSub, estCostNum > 0 ? ("本轮 " + formatCost(estCostNum)) : "本轮 -");
+    setTextIfChanged(e.heroTurnCostSub, tHud("turnCost", { val: estCostNum > 0 ? formatCost(estCostNum) : "-" }));
   }
 
 
@@ -2798,6 +3255,10 @@
       .then(function (res) {
         if (state.unmounted || !res || reqGen !== state.metricsGen) {
           return;
+        }
+        var resLang = pick(res, "language");
+        if (resLang) {
+          setHudLanguage(resLang, false);
         }
         var resConv = sanitizeConvId(pick(res, "conversation_id", "conversationId") || "");
         var liveConv = detectConversationId();
@@ -4398,7 +4859,7 @@
 
   function currentOptimizeModelLabel() {
     var m = String(state.optimizeModelName || (state.metrics ? pick(state.metrics, "optimize_model", "optimizeModel") : "") || "").trim();
-    return m || "Gemini Flash 极速";
+    return m || tHud("optDefaultModel");
   }
 
   function syncOptimizeTooltip(mode) {
@@ -4407,13 +4868,13 @@
     }
     var btn = state.els.optBtn;
     var labels = {
-      loading: { title: "正在优化 · 点击停止", model: "" },
-      success: { title: "提示词已优化", model: "" },
-      error: { title: "优化失败，点击重试", model: "" },
-      idle: { title: "优化提示词", model: currentOptimizeModelLabel() }
+      loading: { title: tHud("optLoading"), model: "" },
+      success: { title: tHud("optSuccess"), model: "" },
+      error: { title: tHud("optError"), model: "" },
+      idle: { title: tHud("optIdle"), model: currentOptimizeModelLabel() }
     };
     var cfg = labels[mode] || labels.idle;
-    btn.setAttribute("aria-label", cfg.model ? (cfg.title + "（" + cfg.model + "）") : cfg.title);
+    btn.setAttribute("aria-label", cfg.model ? tHud("optAriaWithModel", { title: cfg.title, model: cfg.model }) : cfg.title);
     if (state.els.optTipTitle) {
       setTextIfChanged(state.els.optTipTitle, cfg.title);
     }
@@ -4605,7 +5066,7 @@
     }
     setOptimizeSessionState(scopeKey, "idle");
     if (getOptimizeScopeKey(state.observedFooter) === scopeKey) {
-      showToast("已停止提示词增强", 1800);
+      showToast(tHud("optStopped"), 1800);
     }
   }
 
@@ -4626,7 +5087,7 @@
     var originChips = serialized.chips;
     if (!rawText) {
       syncOptimizeButtonVisibility(state.observedFooter);
-      showToast("请先输入需要增强的提示词", 2200);
+      showToast(tHud("optEmptyInput"), 2200);
       return;
     }
 
@@ -4649,7 +5110,7 @@
         }
         var optimized = pick(res, "optimized_text", "optimizedText", "optimized_prompt", "optimizedPrompt", "text", "result");
         if (typeof optimized !== "string" || !optimized.trim()) {
-          throw new Error("未返回有效的优化结果");
+          throw new Error(tHud("optEmptyResult"));
         }
         var optimizedText = optimized.trim();
 
@@ -4665,12 +5126,12 @@
         var liveText = liveSerialized.text;
         if (!liveText) {
           setOptimizeSessionState(originKey, "idle");
-          showToast("输入框已清空，已跳过回填", 2000);
+          showToast(tHud("optInputCleared"), 2000);
           return;
         }
         if (normalizeComparableInput(liveText) !== originNormalized) {
           setOptimizeSessionState(originKey, "idle");
-          showToast("输入内容已变更，已保留当前输入", 2200);
+          showToast(tHud("optInputChanged"), 2200);
           return;
         }
 
@@ -4696,7 +5157,7 @@
                 return;
               }
               setOptimizeSessionState(originKey, "error");
-              showToast(copied ? "未能自动写入输入框，已复制优化结果" : "未能自动写入输入框，请重试", 3200);
+              showToast(copied ? tHud("optCopiedFallback") : tHud("optWriteFailed"), 3200);
               scheduleOptimizeBtnReset(originKey, myGen, 2000);
             });
           }
@@ -4704,7 +5165,7 @@
           setOptimizeSessionState(originKey, "success");
           var usedModel = pick(res, "model_id", "modelId", "model") || "";
           var durMs = pick(res, "duration_ms", "durationMs");
-          var msg = normalizeComparableInput(optimizedText) === originNormalized ? "提示词已足够清晰" : "提示词已增强";
+          var msg = normalizeComparableInput(optimizedText) === originNormalized ? tHud("optAlreadyClear") : tHud("optDone");
           if (usedModel) {
             msg += " · " + usedModel;
           }
@@ -4737,9 +5198,9 @@
           return;
         }
         setOptimizeSessionState(originKey, "error");
-        var errMsg = (err && err.message) || "提示词增强失败";
-        if (errMsg === "请求 Studio 后端超时") {
-          errMsg = "提示词优化超时（30s），请检查 Studio 连接或稍后重试";
+        var errMsg = (err && err.message) || tHud("optFailed");
+        if (errMsg === "请求 Studio 后端超时" || errMsg === HUD_I18N["zh-CN"].errBridgeTimeout || errMsg === HUD_I18N["en-US"].errBridgeTimeout) {
+          errMsg = tHud("optTimeout");
         }
         showToast(errMsg, 3200);
         scheduleOptimizeBtnReset(originKey, myGen, 2000);
@@ -5390,7 +5851,7 @@
     }
     state.pending.forEach(function (entry) {
       clearTimeout(entry.timer);
-      entry.reject(new Error("HUD 已卸载"));
+      entry.reject(new Error(tHud("errHudUnmounted")));
     });
     state.pending.clear();
 
@@ -5399,6 +5860,7 @@
     cleanupLegacyMarquee();
     removeStyles();
     state.metrics = null;
+    state.i18nBindings = [];
     state.lastSubagentRenderKey = "";
     state.lastHostRunning = false;
     state.optimizeModelName = "";

@@ -309,6 +309,10 @@ func (s *StudioService) updateConfig(mutator func(*model.AppConfig) error) (mode
 
 func (s *StudioService) updateConfigWithAccounts(mutator func(*model.AppConfig, []model.AccountInfo) error) (model.AppConfig, error) {
 	s.pricingMu.Lock()
+	prevLang := ""
+	if s.configStore != nil {
+		prevLang = model.NormalizeHUDLanguage(s.configStore.Get().Language)
+	}
 	var accounts []model.AccountInfo
 	if s.accountStore != nil {
 		accounts = s.accountStore.GetAccounts()
@@ -329,14 +333,21 @@ func (s *StudioService) updateConfigWithAccounts(mutator func(*model.AppConfig, 
 		return model.AppConfig{}, err
 	}
 	committed := s.configStore.Get()
+	nextLang := model.NormalizeHUDLanguage(committed.Language)
 	// 与提交顺序一致地同步策略，覆盖 Composer 专用保存和全量 SaveConfig；不在 Update 回调内做副作用。
-	if s.cdpManager != nil && s.cdpManager.SetAutoInjectionEnabled(model.NormalizeComposerHUDConfig(committed.ComposerHUD).AutoInject) {
-		select {
-		case s.cdpAutoWakeCh <- struct{}{}:
-		default:
+	if s.cdpManager != nil {
+		s.cdpManager.SetHUDLanguage(nextLang)
+		if s.cdpManager.SetAutoInjectionEnabled(model.NormalizeComposerHUDConfig(committed.ComposerHUD).AutoInject) {
+			select {
+			case s.cdpAutoWakeCh <- struct{}{}:
+			default:
+			}
 		}
 	}
 	s.pricingMu.Unlock()
+	if prevLang != "" && prevLang != nextLang {
+		s.enqueueHUDPush("")
+	}
 	if s.eventBus != nil {
 		s.eventBus.EmitConfigChanged(committed)
 	}

@@ -285,7 +285,7 @@ func (s *StudioService) handleCDPBridgeRequest(
 	case hudBridgeActionGetMetrics:
 		convID, ok := normalizeHUDConversationID(rawConvID)
 		if !ok {
-			return "", errors.New("会话 ID 格式非法")
+			return "", s.hudLocalizedError("会话 ID 格式非法", "Invalid conversation ID")
 		}
 		metrics := s.buildComposerHUDMetrics(ctx, hostType, convID, domCtxWin)
 		raw, err := json.Marshal(metrics)
@@ -309,8 +309,25 @@ func (s *StudioService) handleCDPBridgeRequest(
 		}
 		return string(raw), nil
 	default:
-		return "", fmt.Errorf("不支持的 Bridge 操作 %q", req.Action)
+		return "", s.hudLocalizedError(
+			fmt.Sprintf("不支持的 Bridge 操作 %q", req.Action),
+			fmt.Sprintf("Unsupported bridge action %q", req.Action),
+		)
 	}
+}
+
+func (s *StudioService) currentHUDLanguage() string {
+	if s == nil || s.configStore == nil {
+		return "zh-CN"
+	}
+	return model.NormalizeHUDLanguage(s.configStore.Get().Language)
+}
+
+func (s *StudioService) hudLocalizedError(zh, en string) error {
+	if model.IsEnglishLanguage(s.currentHUDLanguage()) {
+		return errors.New(en)
+	}
+	return errors.New(zh)
 }
 
 func normalizeCDPOperationTarget(raw string) (model.HostType, error) {

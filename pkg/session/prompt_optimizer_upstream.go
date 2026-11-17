@@ -71,6 +71,7 @@ func resolveOptimizeProjectID(
 	account *model.AccountInfo,
 	baseURL string,
 	client *http.Client,
+	lang string,
 ) string {
 	if account == nil || strings.TrimSpace(account.Tokens.AccessToken) == "" {
 		return ""
@@ -96,6 +97,7 @@ func resolveOptimizeProjectID(
 		account.Tokens.AccessToken,
 		[]byte(`{"metadata":{"ideType":"ANTIGRAVITY"}}`),
 		false,
+		lang,
 	)
 	if err == nil {
 		var loadResp struct {
@@ -127,19 +129,20 @@ func discoverAccountOptimizeModels(
 	account *model.AccountInfo,
 	baseURL string,
 	client *http.Client,
+	lang string,
 ) (string, []string, error) {
 	if account == nil || strings.TrimSpace(account.Tokens.AccessToken) == "" {
-		return "", nil, fmt.Errorf("账号凭据无效")
+		return "", nil, fmt.Errorf("%s", optimizeText(lang, "账号凭据无效", "Invalid account credentials"))
 	}
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if baseURL == "" {
 		baseURL = cloudCodeDefaultBaseURL
 	}
 
-	projectID := resolveOptimizeProjectID(ctx, account, baseURL, client)
+	projectID := resolveOptimizeProjectID(ctx, account, baseURL, client, lang)
 	fetchReq, _ := json.Marshal(map[string]string{"project": projectID})
 	fetchCtx, cancelFetch := context.WithTimeout(ctx, 2500*time.Millisecond)
-	modelsRaw, err := postCloudCodeJSON(fetchCtx, client, baseURL+"/v1internal:fetchAvailableModels", account.Tokens.AccessToken, fetchReq, false)
+	modelsRaw, err := postCloudCodeJSON(fetchCtx, client, baseURL+"/v1internal:fetchAvailableModels", account.Tokens.AccessToken, fetchReq, false, lang)
 	cancelFetch()
 	if err != nil {
 		return projectID, nil, err
@@ -156,7 +159,7 @@ func discoverAccountOptimizeModels(
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(modelsRaw, &parsed); err != nil {
-		return projectID, nil, fmt.Errorf("无法解析可用模型列表: %w", err)
+		return projectID, nil, fmt.Errorf(optimizeText(lang, "无法解析可用模型列表: %w", "Failed to parse available models: %w"), err)
 	}
 
 	candidates := make([]string, 0, len(parsed.Models))
@@ -181,6 +184,7 @@ func callCloudCodeOptimize(
 	systemPrompt string,
 	userInput string,
 	client *http.Client,
+	lang string,
 ) (string, error) {
 	genConfig := map[string]any{
 		"candidateCount":  1,
@@ -223,14 +227,14 @@ func callCloudCodeOptimize(
 		return "", err
 	}
 	wantSSE := strings.Contains(strings.ToLower(endpoint), "streamgeneratecontent")
-	respBytes, err := postCloudCodeJSON(ctx, client, endpoint, account.Tokens.AccessToken, bodyBytes, wantSSE)
+	respBytes, err := postCloudCodeJSON(ctx, client, endpoint, account.Tokens.AccessToken, bodyBytes, wantSSE, lang)
 	if err != nil {
 		return "", err
 	}
 
 	cleaned := CleanOptimizedPrompt(extractOptimizeResponseText(respBytes))
 	if cleaned == "" {
-		return "", fmt.Errorf("未能从模型响应中解析出有效优化提示词")
+		return "", fmt.Errorf("%s", optimizeText(lang, "未能从模型响应中解析出有效优化提示词", "Failed to parse an optimized prompt from model response"))
 	}
 	return cleaned, nil
 }
@@ -263,10 +267,10 @@ func extractOptimizeResponseText(respBytes []byte) string {
 	return ""
 }
 
-func readOptimizeBodyWithLimit(body io.Reader, overflowPrefix string) ([]byte, error) {
+func readOptimizeBodyWithLimit(body io.Reader, overflowPrefix, lang string) ([]byte, error) {
 	raw, err := io.ReadAll(io.LimitReader(body, titleResponseMaxBytes+1))
 	if len(raw) > titleResponseMaxBytes {
-		return nil, fmt.Errorf("%s超过 %d 字节上限", overflowPrefix, titleResponseMaxBytes)
+		return nil, fmt.Errorf(optimizeText(lang, "%s超过 %d 字节上限", "%s exceeded %d bytes limit"), overflowPrefix, titleResponseMaxBytes)
 	}
 	if err != nil {
 		return nil, err
@@ -274,7 +278,7 @@ func readOptimizeBodyWithLimit(body io.Reader, overflowPrefix string) ([]byte, e
 	return raw, nil
 }
 
-func postCloudCodeJSON(ctx context.Context, client *http.Client, endpoint, token string, bodyBytes []byte, sse bool) ([]byte, error) {
+func postCloudCodeJSON(ctx context.Context, client *http.Client, endpoint, token string, bodyBytes []byte, sse bool, lang string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return nil, err
@@ -295,17 +299,17 @@ func postCloudCodeJSON(ctx context.Context, client *http.Client, endpoint, token
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("提示词优化请求失败: %w", err)
+		return nil, fmt.Errorf(optimizeText(lang, "提示词优化请求失败: %w", "Prompt optimization request failed: %w"), err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		const maxErrorBytes = 1024
 		rawErr, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
-		return nil, fmt.Errorf("上游返回 HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(rawErr)))
+		return nil, fmt.Errorf(optimizeText(lang, "上游返回 HTTP %d: %s", "Upstream returned HTTP %d: %s"), resp.StatusCode, strings.TrimSpace(string(rawErr)))
 	}
 
-	return readOptimizeBodyWithLimit(resp.Body, "提示词优化响应")
+	return readOptimizeBodyWithLimit(resp.Body, optimizeText(lang, "提示词优化响应", "Prompt optimization response"), lang)
 }
 
 func callChatCompletionsOptimize(
@@ -315,6 +319,7 @@ func callChatCompletionsOptimize(
 	systemPrompt string,
 	userInput string,
 	client *http.Client,
+	lang string,
 ) (string, error) {
 	body, err := json.Marshal(chatCompletionsRequest{
 		Model: modelID,
@@ -339,25 +344,25 @@ func callChatCompletionsOptimize(
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("本地代理提示词优化请求失败: %w", err)
+		return "", fmt.Errorf(optimizeText(lang, "本地代理提示词优化请求失败: %w", "Local proxy optimization request failed: %w"), err)
 	}
 	defer resp.Body.Close()
 
-	raw, err := readOptimizeBodyWithLimit(resp.Body, "本地代理提示词优化响应")
+	raw, err := readOptimizeBodyWithLimit(resp.Body, optimizeText(lang, "本地代理提示词优化响应", "Local proxy optimization response"), lang)
 	if err != nil {
 		return "", err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("本地代理返回 HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		return "", fmt.Errorf(optimizeText(lang, "本地代理返回 HTTP %d: %s", "Local proxy returned HTTP %d: %s"), resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
 
 	content := extractChatCompletionContent(raw)
 	if content == "" {
-		return "", fmt.Errorf("本地代理响应中没有可用优化内容")
+		return "", fmt.Errorf("%s", optimizeText(lang, "本地代理响应中没有可用优化内容", "Local proxy response has no usable optimization content"))
 	}
 	cleaned := CleanOptimizedPrompt(content)
 	if cleaned == "" {
-		return "", fmt.Errorf("未能从本地代理响应中解析出有效优化提示词")
+		return "", fmt.Errorf("%s", optimizeText(lang, "未能从本地代理响应中解析出有效优化提示词", "Failed to parse an optimized prompt from local proxy response"))
 	}
 	return cleaned, nil
 }

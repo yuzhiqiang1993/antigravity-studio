@@ -632,7 +632,7 @@
     }
     state.pending.forEach(function (entry) {
       clearTimeout(entry.timer);
-      entry.reject(new Error("HUD 已卸载"));
+      entry.reject(new Error(tHud("errHudUnmounted")));
     });
     state.pending.clear();
 
@@ -641,6 +641,7 @@
     cleanupLegacyMarquee();
     removeStyles();
     state.metrics = null;
+    state.i18nBindings = [];
     state.lastSubagentRenderKey = "";
     state.lastHostRunning = false;
     state.optimizeModelName = "";
