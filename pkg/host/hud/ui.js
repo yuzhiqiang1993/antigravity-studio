@@ -57,9 +57,9 @@
     return node;
   }
 
-  function createStatBlock(labelText) {
+  function createStatBlock(labelKey) {
     var box = el("div", "agy-studio-hud-stat");
-    var label = el("div", "agy-studio-hud-stat-label", labelText);
+    var label = bindI18n(el("div", "agy-studio-hud-stat-label", ""), labelKey);
     var val = el("div", "agy-studio-hud-stat-val", "-");
     box.appendChild(label);
     box.appendChild(val);
@@ -99,9 +99,9 @@
     }
   }
 
-  function createKVItem(label, initialVal) {
+  function createKVItem(labelKey, initialVal) {
     var wrap = el("span", "agy-studio-hud-kv");
-    var k = el("span", "agy-studio-hud-k", label);
+    var k = bindI18n(el("span", "agy-studio-hud-k", ""), labelKey);
     var v = el("span", "agy-studio-hud-v is-muted", initialVal || "-");
     wrap.appendChild(k);
     wrap.appendChild(v);
@@ -120,18 +120,18 @@
     }
   }
 
-  function createFoldSummaryCard(labelText) {
+  function createFoldSummaryCard(labelKey) {
     var card = el("div", "agy-studio-hud-fold-card");
-    var label = el("span", "agy-studio-hud-fold-card-k", labelText);
+    var label = bindI18n(el("span", "agy-studio-hud-fold-card-k", ""), labelKey);
     var val = el("strong", "agy-studio-hud-fold-card-v", "-");
     card.appendChild(label);
     card.appendChild(val);
     return { row: card, val: val };
   }
 
-  function createModelChainRow(labelText) {
+  function createModelChainRow(labelKey) {
     var row = el("div", "agy-studio-hud-mc-row is-hidden");
-    var k = el("span", "agy-studio-hud-mc-k", labelText);
+    var k = bindI18n(el("span", "agy-studio-hud-mc-k", ""), labelKey);
     var v = el("span", "agy-studio-hud-mc-v", "");
     row.appendChild(k);
     row.appendChild(v);
@@ -149,9 +149,9 @@
     }
   }
 
-  function createTraceMatrixRow(labelText) {
+  function createTraceMatrixRow(labelKey) {
     var row = el("div", "agy-studio-hud-tm-row");
-    var label = el("span", "agy-studio-hud-tm-label", labelText);
+    var label = bindI18n(el("span", "agy-studio-hud-tm-label", ""), labelKey);
     var turnCell = el("div", "agy-studio-hud-tm-cell");
     var turnVal = el("span", "agy-studio-hud-tm-val is-muted", "-");
     var turnNote = el("span", "agy-studio-hud-tm-note is-hidden", "");
@@ -175,12 +175,12 @@
     };
   }
 
-  function createPerfStatTile(labelText) {
+  function createPerfStatTile(labelKey) {
     var tile = el("div", "agy-studio-hud-ps-cell");
-    var label = el("span", "agy-studio-hud-ps-label", labelText);
+    var label = bindI18n(el("span", "agy-studio-hud-ps-label", ""), labelKey);
     var turnVal = el("span", "agy-studio-hud-ps-val is-muted", "-");
     var avgRow = el("div", "agy-studio-hud-ps-avg");
-    avgRow.appendChild(el("span", "", "均值"));
+    avgRow.appendChild(bindI18n(el("span", "", ""), "statAvg"));
     var sessVal = el("span", "agy-studio-hud-ps-avg-val is-muted", "-");
     avgRow.appendChild(sessVal);
     tile.appendChild(label);
@@ -223,6 +223,8 @@
       out = out.replace(": " + carrierText, "").replace("：" + carrierText, "").trim();
       if (out === "沿用当前会话绑定账号") {
         out = "沿用绑定账号";
+      } else if (out === "Reused session account") {
+        out = "Reused account";
       }
     }
     return out;
@@ -309,7 +311,7 @@
     if (state.els && state.els.foldBtn) {
       setClassFlag(state.els.foldBtn, "is-expanded", !next);
       state.els.foldBtn.setAttribute("aria-expanded", next ? "false" : "true");
-      state.els.foldBtn.title = next ? "展开顶部实时生成与用量信息条" : "收起顶部实时生成与用量信息条";
+      state.els.foldBtn.title = tHud(next ? "foldExpandTitle" : "foldCollapseTitle");
     }
   }
 
@@ -380,9 +382,9 @@
 
     var ctxPop = el("div", "agy-studio-hud-popover agy-studio-hud-ctx-pop");
     var ctxHead = el("div", "agy-studio-hud-pop-head");
-    ctxHead.appendChild(el("span", "", "上下文窗口占用"));
+    ctxHead.appendChild(bindI18n(el("span", "", ""), "ctxTitle"));
     var ctxBadges = el("div", "agy-studio-hud-pop-badges");
-    var ctxSourceBadge = el("span", "agy-studio-hud-pop-src", "新会话");
+    var ctxSourceBadge = el("span", "agy-studio-hud-pop-src", tHud("newChat"));
     ctxBadges.appendChild(ctxSourceBadge);
     ctxHead.appendChild(ctxBadges);
     ctxPop.appendChild(ctxHead);
@@ -403,17 +405,17 @@
     ctxPop.appendChild(ctxMeter);
 
     var ctxGrid = el("div", "agy-studio-hud-grid3");
-    var usedStat = createStatBlock("已用上下文");
-    var limitStat = createStatBlock("窗口上限");
-    var remStat = createStatBlock("可用余量");
+    var usedStat = createStatBlock("ctxUsed");
+    var limitStat = createStatBlock("ctxLimit");
+    var remStat = createStatBlock("ctxRemaining");
     ctxGrid.appendChild(usedStat.box);
     ctxGrid.appendChild(limitStat.box);
     ctxGrid.appendChild(remStat.box);
     ctxPop.appendChild(ctxGrid);
 
     var ctxSecHead = el("div", "agy-studio-hud-ctx-sec-head");
-    ctxSecHead.appendChild(el("span", "", "构成明细"));
-    ctxSecHead.appendChild(el("span", "", "占用"));
+    ctxSecHead.appendChild(bindI18n(el("span", "", ""), "ctxBreakdown"));
+    ctxSecHead.appendChild(bindI18n(el("span", "", ""), "ctxUsageCol"));
     ctxPop.appendChild(ctxSecHead);
 
     var ctxRows = el("div", "agy-studio-hud-rows");
@@ -435,7 +437,9 @@
     // 2. ✦ 增强提示词图标按钮（仅在输入框有值时显示，纯图标 + 悬停提示浮层）
     var optBtn = el("button", "agy-studio-hud-btn is-hidden");
     optBtn.type = "button";
-    optBtn.setAttribute("aria-label", "优化提示词（Gemini Flash 极速）");
+    var initOptTitle = tHud("optIdle");
+    var initOptModel = tHud("optDefaultModel");
+    optBtn.setAttribute("aria-label", tHud("optAriaWithModel", { title: initOptTitle, model: initOptModel }));
     var sparkIcon = el("span", "agy-studio-hud-spark");
     var sparkSvg = svgEl("svg", {
       class: "agy-studio-hud-spark-svg",
@@ -455,9 +459,9 @@
 
     var optTip = el("span", "agy-studio-hud-opt-tip");
     optTip.setAttribute("role", "tooltip");
-    var optTipTitle = el("span", "agy-studio-hud-opt-tip-title", "优化提示词");
+    var optTipTitle = el("span", "agy-studio-hud-opt-tip-title", initOptTitle);
     var optTipSep = el("span", "agy-studio-hud-opt-tip-sep", "·");
-    var optTipModel = el("span", "agy-studio-hud-opt-tip-model", "Gemini Flash 极速");
+    var optTipModel = el("span", "agy-studio-hud-opt-tip-model", initOptModel);
     optTip.appendChild(optTipTitle);
     optTip.appendChild(optTipSep);
     optTip.appendChild(optTipModel);
@@ -485,8 +489,8 @@
 
     var foldPop = el("div", "agy-studio-hud-popover agy-studio-hud-fold-pop align-right");
     var foldPopHead = el("div", "agy-studio-hud-pop-head");
-    foldPopHead.appendChild(el("span", "", "实时生成与用量摘要"));
-    var foldPopSub = el("span", "agy-studio-hud-fold-tip", "点击展开");
+    foldPopHead.appendChild(bindI18n(el("span", "", ""), "foldTitle"));
+    var foldPopSub = bindI18n(el("span", "agy-studio-hud-fold-tip", ""), "foldClickExpand");
     foldPopHead.appendChild(foldPopSub);
     foldPop.appendChild(foldPopHead);
 
@@ -508,10 +512,10 @@
     foldPop.appendChild(foldRouteCard);
 
     var foldGrid2 = el("div", "agy-studio-hud-fold-grid2");
-    var foldSumIO = createFoldSummaryCard("输入 / 输出");
-    var foldSumCache = createFoldSummaryCard("缓存命中");
-    var foldSumLatency = createFoldSummaryCard("首字 / 耗时 / 速率");
-    var foldSumUsage = createFoldSummaryCard("会话累计 / 费用");
+    var foldSumIO = createFoldSummaryCard("foldIO");
+    var foldSumCache = createFoldSummaryCard("foldCache");
+    var foldSumLatency = createFoldSummaryCard("foldLatency");
+    var foldSumUsage = createFoldSummaryCard("foldUsageCost");
     foldGrid2.appendChild(foldSumIO.row);
     foldGrid2.appendChild(foldSumCache.row);
     foldGrid2.appendChild(foldSumLatency.row);
@@ -609,7 +613,7 @@
 
     var topSourceChip = el("span", "agy-studio-hud-src-chip");
     var liveDot = el("span", "agy-studio-hud-live-dot");
-    var topSourceText = el("span", "", "新会话");
+    var topSourceText = el("span", "", tHud("newChat"));
     topSourceChip.appendChild(liveDot);
     topSourceChip.appendChild(topSourceText);
 
@@ -634,9 +638,9 @@
     var perfPop = el("div", "agy-studio-hud-popover agy-studio-hud-perf-pop");
     var perfHead = el("div", "agy-studio-hud-pop-head");
     var perfHeadLeft = el("div", "agy-studio-hud-pop-head-l");
-    perfHeadLeft.appendChild(el("span", "", "调度与用量"));
+    perfHeadLeft.appendChild(bindI18n(el("span", "", ""), "dispatchAndUsage"));
     var perfHeadRight = el("div", "agy-studio-hud-pop-head-r");
-    var perfOriginBadge = el("span", "agy-studio-hud-pop-badge agy-studio-hud-pop-src", "新会话");
+    var perfOriginBadge = el("span", "agy-studio-hud-pop-badge agy-studio-hud-pop-src", tHud("newChat"));
     var perfScopeBadge = el("span", "agy-studio-hud-pop-badge agy-studio-hud-pop-src is-hidden", "");
     perfHeadRight.appendChild(perfOriginBadge);
     perfHeadRight.appendChild(perfScopeBadge);
@@ -663,10 +667,10 @@
 
     var hopReason = el("div", "agy-studio-hud-hop-reason is-hidden", "");
     var modelChainBox = el("div", "agy-studio-hud-model-chain is-hidden");
-    var mcReqRow = createModelChainRow("请求模型");
-    var mcRunRow = createModelChainRow("运行变体");
-    var mcUpRow = createModelChainRow("上游实际");
-    var mcRespRow = createModelChainRow("上游响应");
+    var mcReqRow = createModelChainRow("chainReq");
+    var mcRunRow = createModelChainRow("chainRun");
+    var mcUpRow = createModelChainRow("chainUp");
+    var mcRespRow = createModelChainRow("chainResp");
     modelChainBox.appendChild(mcReqRow.row);
     modelChainBox.appendChild(mcRunRow.row);
     modelChainBox.appendChild(mcUpRow.row);
@@ -680,16 +684,16 @@
 
     var heroGrid = el("div", "agy-studio-hud-hero-grid");
     var heroUsageCard = el("div", "agy-studio-hud-hero-card");
-    heroUsageCard.appendChild(el("span", "agy-studio-hud-hero-k", "总用量"));
+    heroUsageCard.appendChild(bindI18n(el("span", "agy-studio-hud-hero-k", ""), "totalUsage"));
     var popTotalUsage = el("span", "agy-studio-hud-hero-v is-muted", "-");
     var heroUsageSub = el("span", "agy-studio-hud-hero-sub", "-");
     heroUsageCard.appendChild(popTotalUsage);
     heroUsageCard.appendChild(heroUsageSub);
 
     var heroCostCard = el("div", "agy-studio-hud-hero-card");
-    heroCostCard.appendChild(el("span", "agy-studio-hud-hero-k", "累计费用"));
+    heroCostCard.appendChild(bindI18n(el("span", "agy-studio-hud-hero-k", ""), "totalCost"));
     var heroSessCost = el("span", "agy-studio-hud-hero-v is-muted", "-");
-    var heroTurnCostSub = el("span", "agy-studio-hud-hero-sub", "本轮 -");
+    var heroTurnCostSub = el("span", "agy-studio-hud-hero-sub", tHud("turnCost", { val: "-" }));
     heroCostCard.appendChild(heroSessCost);
     heroCostCard.appendChild(heroTurnCostSub);
 
@@ -699,23 +703,23 @@
 
     var traceMatrix = el("div", "agy-studio-hud-trace-matrix");
     var tmHead = el("div", "agy-studio-hud-tm-head");
-    tmHead.appendChild(el("span", "", "Token 明细"));
-    tmHead.appendChild(el("span", "agy-studio-hud-tm-head-turn", "本轮"));
-    tmHead.appendChild(el("span", "agy-studio-hud-tm-head-sess", "会话累计"));
+    tmHead.appendChild(bindI18n(el("span", "", ""), "tokenBreakdown"));
+    tmHead.appendChild(bindI18n(el("span", "agy-studio-hud-tm-head-turn", ""), "colTurn"));
+    tmHead.appendChild(bindI18n(el("span", "agy-studio-hud-tm-head-sess", ""), "colSession"));
     traceMatrix.appendChild(tmHead);
 
-    var mxInput = createTraceMatrixRow("输入");
-    var mxCache = createTraceMatrixRow("缓存");
-    var mxOutput = createTraceMatrixRow("输出");
+    var mxInput = createTraceMatrixRow("kvInput");
+    var mxCache = createTraceMatrixRow("kvCache");
+    var mxOutput = createTraceMatrixRow("kvOutput");
     traceMatrix.appendChild(mxInput.row);
     traceMatrix.appendChild(mxCache.row);
     traceMatrix.appendChild(mxOutput.row);
     perfPop.appendChild(traceMatrix);
 
     var perfStrip = el("div", "agy-studio-hud-perf-strip");
-    var mxTtft = createPerfStatTile("首字");
-    var mxDur = createPerfStatTile("耗时");
-    var mxTps = createPerfStatTile("速率");
+    var mxTtft = createPerfStatTile("statTtft");
+    var mxDur = createPerfStatTile("statDur");
+    var mxTps = createPerfStatTile("statSpeed");
     perfStrip.appendChild(mxTtft.row);
     perfStrip.appendChild(mxDur.row);
     perfStrip.appendChild(mxTps.row);
@@ -735,12 +739,12 @@
 
     var subagentPop = el("div", "agy-studio-hud-popover agy-studio-hud-subagent-pop");
     var subagentHead = el("div", "agy-studio-hud-pop-head");
-    subagentHead.appendChild(el("span", "", "所属子代理"));
+    subagentHead.appendChild(bindI18n(el("span", "", ""), "subagentHead"));
     var subagentPopBadge = el("span", "agy-studio-hud-pop-src", "");
     subagentHead.appendChild(subagentPopBadge);
     var subagentList = el("div", "agy-studio-hud-sa-list");
     var subagentFoot = el("div", "agy-studio-hud-sa-foot is-hidden");
-    subagentFoot.appendChild(el("span", "", "活跃子代理消耗"));
+    subagentFoot.appendChild(bindI18n(el("span", "", ""), "subagentFoot"));
     var subagentFootVal = el("strong", "", "-");
     subagentFoot.appendChild(subagentFootVal);
     subagentPop.appendChild(subagentHead);
@@ -749,11 +753,11 @@
     topLeft.appendChild(subagentTrigger);
 
     var topRight = el("div", "agy-studio-hud-top-right");
-    var usageKV = createKVItem("用量", "-");
-    var costKV = createKVItem("费用", "-");
+    var usageKV = createKVItem("kvUsage", "-");
+    var costKV = createKVItem("kvCost", "-");
     var topFoldBtn = el("button", "agy-studio-hud-top-fold");
     topFoldBtn.type = "button";
-    topFoldBtn.title = "收起顶部实时信息条";
+    bindI18n(topFoldBtn, "topFoldTitle", "title");
     var topFoldSvg = svgEl("svg", {
       width: 12,
       height: 12,
@@ -778,12 +782,12 @@
 
     var metricsRow = el("div", "agy-studio-hud-metrics-row");
     metricsRow.setAttribute("tabindex", "0");
-    var inKV = createKVItem("输入", "-");
-    var outKV = createKVItem("输出", "-");
-    var cacheKV = createKVItem("缓存", "-");
-    var ttftKV = createKVItem("TTFT", "-");
-    var durKV = createKVItem("耗时", "-");
-    var tpsKV = createKVItem("速率", "-");
+    var inKV = createKVItem("kvInput", "-");
+    var outKV = createKVItem("kvOutput", "-");
+    var cacheKV = createKVItem("kvCache", "-");
+    var ttftKV = createKVItem("kvTtft", "-");
+    var durKV = createKVItem("kvDur", "-");
+    var tpsKV = createKVItem("kvSpeed", "-");
     var stepsTail = el("span", "agy-studio-hud-metrics-tail is-hidden", "");
     metricsRow.appendChild(inKV.wrap);
     metricsRow.appendChild(outKV.wrap);

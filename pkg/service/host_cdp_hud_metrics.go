@@ -26,23 +26,24 @@ func (s *StudioService) buildComposerHUDMetrics(
 	}
 	style := s.currentOptimizeStyle()
 	optModel := s.currentOptimizeModel()
+	lang := s.currentHUDLanguage()
 	nowMs := time.Now().UnixMilli()
 	convID, ok := normalizeHUDConversationID(conversationID)
 	if !ok || convID == "" {
-		out := buildEmptyComposerHUDMetrics("", style, nowMs)
+		out := buildEmptyComposerHUDMetrics("", style, lang, nowMs)
 		out.OptimizeModel = optModel
 		return out
 	}
 
 	domLimit := parseDOMContextWindow(domContextWindow)
 	inFlight := s.findActiveInFlightSession(convID)
-	base, sessionAgg := s.resolveCommittedComposerHUDMetrics(ctx, hostType, convID, style, domLimit, inFlight != nil && !inFlight.IsRetiring)
+	base, sessionAgg := s.resolveCommittedComposerHUDMetrics(ctx, hostType, convID, style, domLimit, inFlight != nil && !inFlight.IsRetiring, lang)
 	out := base
 	if inFlight != nil {
 		if inFlight.ActionKind == "local_tool" {
-			out = s.applyLocalStepHUDMetrics(base, inFlight, convID, nowMs)
+			out = s.applyLocalStepHUDMetrics(base, inFlight, convID, lang, nowMs)
 		} else {
-			out = s.applyInFlightHUDMetrics(base, sessionAgg, inFlight, convID, style, domLimit, nowMs)
+			out = s.applyInFlightHUDMetrics(base, sessionAgg, inFlight, convID, style, domLimit, lang, nowMs)
 		}
 	} else if out != nil {
 		var lastTs, lastEndMs int64
@@ -54,7 +55,7 @@ func (s *StudioService) buildComposerHUDMetrics(
 			}
 		}
 		if step, _, _, ok := s.findValidLocalLiveStep(convID, lastTs, lastEndMs, true, nowMs); ok && step != nil {
-			actionKind, toolName, actionLabel, actionTarget := resolveLocalStepAction(step)
+			actionKind, toolName, actionLabel, actionTarget := resolveLocalStepActionForLang(step, lang)
 			localSess := model.ActiveSessionNodeState{
 				SessionID:      convID,
 				ActionKind:     actionKind,
@@ -63,15 +64,16 @@ func (s *StudioService) buildComposerHUDMetrics(
 				ActionTarget:   actionTarget,
 				ElapsedSeconds: int(max(0, nowMs-step.StartedAtMs) / 1000),
 			}
-			out = s.applyLocalStepHUDMetrics(base, &localSess, convID, nowMs)
+			out = s.applyLocalStepHUDMetrics(base, &localSess, convID, lang, nowMs)
 		}
 	}
-	subagents, inFlightSubTokens := s.collectHUDSubagentsSummary(ctx, convID, nowMs)
+	subagents, inFlightSubTokens := s.collectHUDSubagentsSummary(ctx, convID, nowMs, lang)
 	out.Subagents = subagents
 	if out.Performance != nil && inFlightSubTokens > 0 {
 		out.Performance.SessionTotalTokens += inFlightSubTokens
 		out.Performance.SessionOutputTokens += inFlightSubTokens
 	}
+	out.Language = lang
 	out.OptimizeModel = optModel
 	out.UpdatedAt = nowMs
 	return out
@@ -84,9 +86,10 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 	style model.PromptOptimizeStyle,
 	domLimit int64,
 	skipSlowRPC bool,
+	lang string,
 ) (*model.ComposerHUDMetrics, hudSessionAggregates) {
 	// 1. 查询 L1（Gateway activity_logs）与本地 L2b（conversations/<id>.db）头部时间戳，防止在切换直连或停用网关后仍返回过期缓存。
-	l1Metrics, l1Agg, l1HasUsage := s.queryHUDGatewaySession(ctx, convID, style, domLimit)
+	l1Metrics, l1Agg, l1HasUsage := s.queryHUDGatewaySession(ctx, convID, style, domLimit, lang)
 	dbDetail, dbOK := s.readSessionDBHUDDetail(convID)
 
 	var l1EndMs int64
@@ -132,7 +135,7 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 
 	// 2. 查询 L2a（宿主语言服务 ConnectRPC GetCascadeTrajectoryGeneratorMetadata）。
 	if !skipSlowRPC {
-		if l2aMetrics := s.queryHUDCascadeRPCSnapshot(ctx, hostType, convID, style, domLimit); l2aMetrics != nil {
+		if l2aMetrics := s.queryHUDCascadeRPCSnapshot(ctx, hostType, convID, style, domLimit, lang); l2aMetrics != nil {
 			if l1Metrics != nil && l1HasUsage && isHUDL2aSameLatestTurn(l1Metrics, l2aMetrics) {
 				var mergedSteps int
 				if dbOK && dbDetail.StepCount > 0 {
@@ -177,7 +180,7 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 
 	// 3. 查询 L2b（宿主物理库 conversations/<id>.db）。
 	if dbOK {
-		if dbMetrics := s.buildHUDMetricsFromSessionDB(convID, dbDetail, style, domLimit); dbMetrics != nil {
+		if dbMetrics := s.buildHUDMetricsFromSessionDB(convID, dbDetail, style, domLimit, lang); dbMetrics != nil {
 			// 宿主库只保存上游回写的响应模型名（如 Magpie 的 raccoon/sn-deepseek-v4-1-flash），
 			// 无法反解 Studio 的 BYOK 变体与压缩策略；会话结束后回退到 L2b 时，
 			// 沿用同会话网关记录已解析的路由归因与上下文上限，避免误显示为通用 128K。
@@ -222,12 +225,12 @@ func (s *StudioService) resolveCommittedComposerHUDMetrics(
 	}
 
 	// 4. 查询 L3（transcript.jsonl 本地文本估算兜底）。
-	if l3Metrics := s.buildHUDMetricsFromTranscript(ctx, convID, style, domLimit); l3Metrics != nil {
+	if l3Metrics := s.buildHUDMetricsFromTranscript(ctx, convID, style, domLimit, lang); l3Metrics != nil {
 		return l3Metrics, l1Agg
 	}
 
 	// 5. L0：合法会话 ID 但尚无任何持久化记录。
-	return buildEmptyComposerHUDMetrics(convID, style, time.Now().UnixMilli()), l1Agg
+	return buildEmptyComposerHUDMetrics(convID, style, lang, time.Now().UnixMilli()), l1Agg
 }
 
 func (s *StudioService) findActiveInFlightSession(convID string) *model.ActiveSessionNodeState {
@@ -269,13 +272,14 @@ func (s *StudioService) applyInFlightHUDMetrics(
 	convID string,
 	style model.PromptOptimizeStyle,
 	domLimit int64,
+	lang string,
 	nowMs int64,
 ) *model.ComposerHUDMetrics {
 	if sess == nil {
 		base.UpdatedAt = nowMs
 		return base
 	}
-	actionKind, actionLabel, actionTarget := model.ResolveSessionActionLabel(sess)
+	actionKind, actionLabel, actionTarget := model.ResolveSessionActionLabelForLang(sess, lang)
 	isCompletedRetiring := sess.IsRetiring && sess.FlowPhase == model.PhaseCompleted
 	isAuxLive := model.IsAuxiliaryActionKind(actionKind)
 	if isAuxLive && isCompletedRetiring && base != nil {
@@ -295,7 +299,7 @@ func (s *StudioService) applyInFlightHUDMetrics(
 	sourceLabel := actionLabel
 	if isCompletedRetiring {
 		status = "ok"
-		sourceLabel = "网关实时"
+		sourceLabel = hudLocalizedText(lang, "网关实时", "Gateway Live")
 		actionKind = ""
 		actionLabel = ""
 		actionTarget = ""
@@ -484,11 +488,12 @@ func (s *StudioService) applyInFlightHUDMetrics(
 		copyRouting := *base.Routing
 		routing = &copyRouting
 	} else {
-		routing = buildComposerHUDRoutingFromSession(sess, perf.QuotaBadge, modelID)
+		routing = buildComposerHUDRoutingFromSession(sess, perf.QuotaBadge, modelID, lang)
 	}
 
 	return &model.ComposerHUDMetrics{
 		ConversationID: convID,
+		Language:       lang,
 		SourceKind:     "gateway",
 		SourceLabel:    sourceLabel,
 		Context:        ctxMetrics,
@@ -614,11 +619,12 @@ func (s *StudioService) buildGatewayContextMetrics(
 	}
 }
 
-func buildEmptyComposerHUDMetrics(convID string, style model.PromptOptimizeStyle, nowMs int64) *model.ComposerHUDMetrics {
+func buildEmptyComposerHUDMetrics(convID string, style model.PromptOptimizeStyle, lang string, nowMs int64) *model.ComposerHUDMetrics {
 	return &model.ComposerHUDMetrics{
 		ConversationID: convID,
+		Language:       lang,
 		SourceKind:     "empty",
-		SourceLabel:    "新会话",
+		SourceLabel:    hudLocalizedText(lang, "新会话", "New Chat"),
 		OptimizeStyle:  style,
 		UpdatedAt:      nowMs,
 	}

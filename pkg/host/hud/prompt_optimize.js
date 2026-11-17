@@ -1,6 +1,6 @@
   function currentOptimizeModelLabel() {
     var m = String(state.optimizeModelName || (state.metrics ? pick(state.metrics, "optimize_model", "optimizeModel") : "") || "").trim();
-    return m || "Gemini Flash 极速";
+    return m || tHud("optDefaultModel");
   }
 
   function syncOptimizeTooltip(mode) {
@@ -9,13 +9,13 @@
     }
     var btn = state.els.optBtn;
     var labels = {
-      loading: { title: "正在优化 · 点击停止", model: "" },
-      success: { title: "提示词已优化", model: "" },
-      error: { title: "优化失败，点击重试", model: "" },
-      idle: { title: "优化提示词", model: currentOptimizeModelLabel() }
+      loading: { title: tHud("optLoading"), model: "" },
+      success: { title: tHud("optSuccess"), model: "" },
+      error: { title: tHud("optError"), model: "" },
+      idle: { title: tHud("optIdle"), model: currentOptimizeModelLabel() }
     };
     var cfg = labels[mode] || labels.idle;
-    btn.setAttribute("aria-label", cfg.model ? (cfg.title + "（" + cfg.model + "）") : cfg.title);
+    btn.setAttribute("aria-label", cfg.model ? tHud("optAriaWithModel", { title: cfg.title, model: cfg.model }) : cfg.title);
     if (state.els.optTipTitle) {
       setTextIfChanged(state.els.optTipTitle, cfg.title);
     }
@@ -207,7 +207,7 @@
     }
     setOptimizeSessionState(scopeKey, "idle");
     if (getOptimizeScopeKey(state.observedFooter) === scopeKey) {
-      showToast("已停止提示词增强", 1800);
+      showToast(tHud("optStopped"), 1800);
     }
   }
 
@@ -228,7 +228,7 @@
     var originChips = serialized.chips;
     if (!rawText) {
       syncOptimizeButtonVisibility(state.observedFooter);
-      showToast("请先输入需要增强的提示词", 2200);
+      showToast(tHud("optEmptyInput"), 2200);
       return;
     }
 
@@ -251,7 +251,7 @@
         }
         var optimized = pick(res, "optimized_text", "optimizedText", "optimized_prompt", "optimizedPrompt", "text", "result");
         if (typeof optimized !== "string" || !optimized.trim()) {
-          throw new Error("未返回有效的优化结果");
+          throw new Error(tHud("optEmptyResult"));
         }
         var optimizedText = optimized.trim();
 
@@ -267,12 +267,12 @@
         var liveText = liveSerialized.text;
         if (!liveText) {
           setOptimizeSessionState(originKey, "idle");
-          showToast("输入框已清空，已跳过回填", 2000);
+          showToast(tHud("optInputCleared"), 2000);
           return;
         }
         if (normalizeComparableInput(liveText) !== originNormalized) {
           setOptimizeSessionState(originKey, "idle");
-          showToast("输入内容已变更，已保留当前输入", 2200);
+          showToast(tHud("optInputChanged"), 2200);
           return;
         }
 
@@ -298,7 +298,7 @@
                 return;
               }
               setOptimizeSessionState(originKey, "error");
-              showToast(copied ? "未能自动写入输入框，已复制优化结果" : "未能自动写入输入框，请重试", 3200);
+              showToast(copied ? tHud("optCopiedFallback") : tHud("optWriteFailed"), 3200);
               scheduleOptimizeBtnReset(originKey, myGen, 2000);
             });
           }
@@ -306,7 +306,7 @@
           setOptimizeSessionState(originKey, "success");
           var usedModel = pick(res, "model_id", "modelId", "model") || "";
           var durMs = pick(res, "duration_ms", "durationMs");
-          var msg = normalizeComparableInput(optimizedText) === originNormalized ? "提示词已足够清晰" : "提示词已增强";
+          var msg = normalizeComparableInput(optimizedText) === originNormalized ? tHud("optAlreadyClear") : tHud("optDone");
           if (usedModel) {
             msg += " · " + usedModel;
           }
@@ -339,9 +339,9 @@
           return;
         }
         setOptimizeSessionState(originKey, "error");
-        var errMsg = (err && err.message) || "提示词增强失败";
-        if (errMsg === "请求 Studio 后端超时") {
-          errMsg = "提示词优化超时（30s），请检查 Studio 连接或稍后重试";
+        var errMsg = (err && err.message) || tHud("optFailed");
+        if (errMsg === "请求 Studio 后端超时" || errMsg === HUD_I18N["zh-CN"].errBridgeTimeout || errMsg === HUD_I18N["en-US"].errBridgeTimeout) {
+          errMsg = tHud("optTimeout");
         }
         showToast(errMsg, 3200);
         scheduleOptimizeBtnReset(originKey, myGen, 2000);

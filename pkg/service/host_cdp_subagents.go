@@ -26,7 +26,8 @@ type hudSubagentWorkState struct {
 	killed            bool
 	hasPendingTurn    bool
 	lastPendingTs     int64
-	lastErrStatus     string
+	lastErrKind       string
+	lastErrCode       int
 	lastActivityTs    int64
 	activityCount     int
 	diskModMs         int64
@@ -60,15 +61,16 @@ func truncateHUDSubagentRole(raw string, maxRunes int) string {
 	return clean
 }
 
-func shortHUDSubagentFallbackName(id string) string {
+func shortHUDSubagentFallbackName(id, lang string) string {
 	clean := strings.TrimSpace(id)
 	if len(clean) > 8 {
 		clean = clean[:8]
 	}
+	prefix := hudLocalizedText(lang, "子代理", "Subagent")
 	if clean == "" {
-		return "子代理"
+		return prefix
 	}
-	return "子代理 · " + clean
+	return prefix + " · " + clean
 }
 
 func parseHUDExtraParentAndTask(extraJSON string) (parentID, taskHint string) {
@@ -210,6 +212,7 @@ func (s *StudioService) collectHUDSubagentsSummary(
 	ctx context.Context,
 	convID string,
 	nowMs int64,
+	lang string,
 ) (*model.ComposerHUDSubagentSummary, int64) {
 	if s == nil || convID == "" {
 		return nil, 0
@@ -245,7 +248,7 @@ func (s *StudioService) collectHUDSubagentsSummary(
 	s.mergeHUDSubagentActivityLogs(ctx, convID, ensureState)
 
 	// 3. 实时网关 InFlightRegistry 叠加（精确捕获当前 LLM 流式阶段与工具调用动作）
-	inFlightTokensSum := s.mergeHUDSubagentInFlight(convID, nowMs, ensureState)
+	inFlightTokensSum := s.mergeHUDSubagentInFlight(convID, nowMs, lang, ensureState)
 
 	if len(states) == 0 {
 		return nil, 0
@@ -256,7 +259,7 @@ func (s *StudioService) collectHUDSubagentsSummary(
 	for _, st := range states {
 		if !st.hasInFlightActive && !st.swarmWorking && !st.killed {
 			if step, _, _, ok := s.findValidLocalLiveStep(st.item.ID, st.lastActivityTs, st.lastActivityTs, true, nowMs); ok && step != nil {
-				_, _, actionLabel, actionTarget := resolveLocalStepAction(step)
+				_, _, actionLabel, actionTarget := resolveLocalStepActionForLang(step, lang)
 				st.hasInFlightActive = true
 				st.item.ActionKind = "tool_call"
 				st.item.ActionLabel = actionLabel
@@ -271,7 +274,7 @@ func (s *StudioService) collectHUDSubagentsSummary(
 				}
 			}
 		}
-		finalizeHUDSubagentItem(st, nowMs, hasLiveRegistry)
+		finalizeHUDSubagentItem(st, nowMs, hasLiveRegistry, lang)
 		if st.item.Status != "streaming" {
 			continue
 		}
@@ -345,7 +348,7 @@ func (s *StudioService) collectHUDSubagentsSummary(
 	}, inFlightTokensSum
 }
 
-func finalizeHUDSubagentItem(st *hudSubagentWorkState, nowMs int64, hasLiveRegistry bool) {
+func finalizeHUDSubagentItem(st *hudSubagentWorkState, nowMs int64, hasLiveRegistry bool, lang string) {
 	if st == nil {
 		return
 	}
@@ -355,7 +358,7 @@ func finalizeHUDSubagentItem(st *hudSubagentWorkState, nowMs int64, hasLiveRegis
 		} else if st.item.TypeName != "" {
 			st.item.Role = st.item.TypeName
 		} else {
-			st.item.Role = shortHUDSubagentFallbackName(st.item.ID)
+			st.item.Role = shortHUDSubagentFallbackName(st.item.ID, lang)
 		}
 	}
 	st.item.DisplayModel = stripHUDModelPrefix(compactHUDModelLabel("", st.item.ModelID, st.item.ModelID, "", "", st.item.ModelID))
@@ -368,7 +371,7 @@ func finalizeHUDSubagentItem(st *hudSubagentWorkState, nowMs int64, hasLiveRegis
 		st.item.Status = "streaming"
 		st.item.SourceKind = "swarm"
 		if st.item.ActionLabel == "" {
-			st.item.ActionLabel = "运行中"
+			st.item.ActionLabel = hudLocalizedText(lang, "运行中", "Running")
 		}
 		return
 	}
@@ -379,23 +382,23 @@ func finalizeHUDSubagentItem(st *hudSubagentWorkState, nowMs int64, hasLiveRegis
 			st.item.SourceKind = "gateway"
 		}
 		if st.item.ActionLabel == "" {
-			st.item.ActionLabel = "等待响应"
+			st.item.ActionLabel = hudLocalizedText(lang, "等待响应", "Waiting")
 		}
 		return
 	}
-	if st.lastErrStatus != "" && !st.killed {
+	if st.lastErrKind != "" && !st.killed {
 		st.item.Status = "error"
 		if st.item.ActionLabel == "" {
-			st.item.ActionLabel = st.lastErrStatus
+			st.item.ActionLabel = formatHUDSubagentErrorShort(st.lastErrKind, st.lastErrCode, lang)
 		}
 		return
 	}
 
 	st.item.Status = "done"
 	if st.killed {
-		st.item.ActionLabel = "已终止"
+		st.item.ActionLabel = hudLocalizedText(lang, "已终止", "Terminated")
 	} else {
-		st.item.ActionLabel = "待命 / 已完成"
+		st.item.ActionLabel = hudLocalizedText(lang, "待命 / 已完成", "Standby / Done")
 	}
 	st.item.ActionKind = ""
 	st.item.ActionTarget = ""
@@ -513,7 +516,8 @@ func (s *StudioService) scanHUDSubagentDiskMetadata(convID string, ensureState f
 			}
 			upperState := strings.ToUpper(strings.TrimSpace(subDoc.State))
 			if strings.Contains(upperState, "FAILED") || strings.Contains(upperState, "ERROR") {
-				st.lastErrStatus = "执行异常"
+				st.lastErrKind = "execution_error"
+				st.lastErrCode = 0
 			} else if strings.Contains(upperState, "KILLED") {
 				st.killed = true
 			}
@@ -599,19 +603,21 @@ func (s *StudioService) mergeHUDSubagentActivityLogs(
 		if statusCode == 0 {
 			st.hasPendingTurn = true
 			st.lastPendingTs = ts
-			st.lastErrStatus = ""
+			st.lastErrKind = ""
+			st.lastErrCode = 0
 			continue
 		}
 
 		st.hasPendingTurn = false
 		isOK := statusCode >= 200 && statusCode < 400 && strings.TrimSpace(errSrc) == "" && strings.TrimSpace(errMsg) == ""
 		if !isOK {
-			classified := host.ClassifyHUDErrorStatus(statusCode, errSrc, errMsg)
-			st.lastErrStatus = formatHUDSubagentErrorShort(classified, statusCode)
+			st.lastErrKind = host.ClassifyHUDErrorStatus(statusCode, errSrc, errMsg)
+			st.lastErrCode = statusCode
 			continue
 		}
 
-		st.lastErrStatus = ""
+		st.lastErrKind = ""
+		st.lastErrCode = 0
 		_, inVal := nullInt64Ptr(inTok)
 		_, outVal := nullInt64Ptr(outTok)
 		_, crVal := nullInt64Ptr(crTok)
@@ -634,6 +640,7 @@ func (s *StudioService) mergeHUDSubagentActivityLogs(
 func (s *StudioService) mergeHUDSubagentInFlight(
 	convID string,
 	nowMs int64,
+	lang string,
 	ensureState func(string) *hudSubagentWorkState,
 ) int64 {
 	if s.proxyServer == nil {
@@ -680,7 +687,7 @@ func (s *StudioService) mergeHUDSubagentInFlight(
 
 		if !sess.IsRetiring {
 			st.hasInFlightActive = true
-			kind, label, target := model.ResolveSessionActionLabel(sess)
+			kind, label, target := model.ResolveSessionActionLabelForLang(sess, lang)
 			st.item.ActionKind = kind
 			st.item.ActionLabel = label
 			st.item.ActionTarget = target
@@ -726,26 +733,26 @@ func (s *StudioService) mergeHUDSubagentInFlight(
 	return totalInFlightTokens
 }
 
-func formatHUDSubagentErrorShort(classified string, statusCode int) string {
+func formatHUDSubagentErrorShort(classified string, statusCode int, lang string) string {
 	switch classified {
 	case "rate_limited":
-		return "限流 (429)"
+		return hudLocalizedText(lang, "限流 (429)", "Rate Limited (429)")
 	case "quota_exhausted":
-		return "配额耗尽"
+		return hudLocalizedText(lang, "配额耗尽", "Quota Exhausted")
 	case "context_overflow":
-		return "上下文超限"
+		return hudLocalizedText(lang, "上下文超限", "Context Limit")
 	case "auth_error":
-		return "鉴权失败"
+		return hudLocalizedText(lang, "鉴权失败", "Auth Failed")
 	case "service_unavailable":
-		return "上游繁忙"
+		return hudLocalizedText(lang, "上游繁忙", "Upstream Busy")
 	case "network_error":
-		return "网络中断"
+		return hudLocalizedText(lang, "网络中断", "Network Error")
 	case "canceled":
-		return "已取消"
+		return hudLocalizedText(lang, "已取消", "Canceled")
 	default:
 		if statusCode >= 400 {
-			return "请求异常"
+			return hudLocalizedText(lang, "请求异常", "Request Error")
 		}
-		return "运行异常"
+		return hudLocalizedText(lang, "运行异常", "Run Error")
 	}
 }

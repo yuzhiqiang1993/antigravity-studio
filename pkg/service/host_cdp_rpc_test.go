@@ -2097,3 +2097,134 @@ func TestStudioOverviewIgnoresUnproxiedSessions(t *testing.T) {
 		t.Fatalf("expected Overview to clear immediately once host returns to DIRECT, got count=%d sessions=%+v", ovDirect.ActiveChannelsCount, ovDirect.TopologySessions)
 	}
 }
+
+func TestComposerHUDLocalizationAndHotLanguageSwitch(t *testing.T) {
+	baseSvc, paths := newTestStudioServiceForCDP(t)
+	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricingCatalog, nil)
+	t.Cleanup(func() {
+		_ = proxySrv.Stop()
+	})
+	svc := NewStudioServiceWithDependencies(
+		baseSvc.configStore,
+		baseSvc.accountStore,
+		baseSvc.activityStore,
+		baseSvc.accountPool,
+		proxySrv,
+		StudioServiceDependencies{
+			Paths:          paths,
+			EventBus:       baseSvc.eventBus,
+			PricingCatalog: baseSvc.pricingCatalog,
+		},
+	)
+	isolateTestHostProcesses(svc.hostManager)
+	t.Cleanup(svc.Close)
+
+	// 1. 切换语言至 en-US 应触发 HUD 热刷新信标并更新注入语言
+	drainHUDPushChan(svc.hudPushCh)
+	if err := svc.UpdateLanguage("en-US"); err != nil {
+		t.Fatalf("UpdateLanguage(en-US): %v", err)
+	}
+	select {
+	case pushed := <-svc.hudPushCh:
+		if pushed != "" {
+			t.Fatalf("expected empty convID config refresh push on language switch, got %q", pushed)
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("expected UpdateLanguage(en-US) to enqueue HUD refresh push")
+	}
+
+	// 2. 空会话应返回 en-US 与 New Chat
+	rawEmpty, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":""}`)
+	if err != nil {
+		t.Fatalf("get_metrics empty: %v", err)
+	}
+	var mEmpty model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(rawEmpty), &mEmpty); err != nil {
+		t.Fatalf("unmarshal mEmpty: %v", err)
+	}
+	if mEmpty.Language != "en-US" || mEmpty.SourceLabel != "New Chat" {
+		t.Fatalf("expected en-US / New Chat for empty conversation, got %+v", mEmpty)
+	}
+
+	// 3. 网关记录（429 + FAILOVER_RELAY）应返回英文来源、策略与错误提示
+	const convID = "99999999-9999-4999-8999-999999999999"
+	db := svc.activityStore.DB()
+	if _, err := db.Exec(`
+		INSERT INTO activity_logs (
+			id, timestamp, method, path, status_code, duration_ms,
+			model_id, is_official_passthrough, routed_account_email, routing_strategy,
+			is_relayed, session_id, extra_metadata_json
+		) VALUES (
+			'en-429-1', 5000, 'POST', '/v1/generateContent', 429, 45,
+			'gemini-4-hydrogen', 1, 'backup@example.com', 'FAILOVER_RELAY',
+			1, ?, '{"decision_reason":"Primary unavailable; failover relayed to optimal backup account"}'
+		)
+	`, convID); err != nil {
+		t.Fatalf("insert 429 activity log: %v", err)
+	}
+
+	raw429, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
+	if err != nil {
+		t.Fatalf("get_metrics 429: %v", err)
+	}
+	var m429 model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(raw429), &m429); err != nil {
+		t.Fatalf("unmarshal m429: %v", err)
+	}
+	if m429.Language != "en-US" || m429.SourceLabel != "Gateway Live" {
+		t.Fatalf("expected en-US / Gateway Live, got %+v", m429)
+	}
+	if m429.Performance == nil || m429.Performance.ErrorHint != "Rate limited (429)" {
+		t.Fatalf("expected English ErrorHint 'Rate limited (429)', got %+v", m429.Performance)
+	}
+	if m429.Routing == nil || m429.Routing.StrategyLabel != "Failover" || !strings.Contains(m429.Routing.DecisionReason, "Primary unavailable, failed over to") {
+		t.Fatalf("expected English routing labels, got %+v", m429.Routing)
+	}
+
+	// 4. 在途工具调用应返回英文动作标签
+	reg := svc.proxyServer.GetInFlightRegistry()
+	reqID := reg.RegisterSession(nil, convID, "app", "acc@example.com", "gemini-4-hydrogen", true, false, "acc-1", model.SessionAttribution{})
+	reg.SetLiveAction(reqID, "tool_call", "run_command", "go test", false)
+	rawLive, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
+	if err != nil {
+		t.Fatalf("get_metrics live: %v", err)
+	}
+	var mLive model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(rawLive), &mLive); err != nil {
+		t.Fatalf("unmarshal mLive: %v", err)
+	}
+	if mLive.Performance == nil || mLive.Performance.ActionLabel != "Run Command" || mLive.SourceLabel != "Run Command" {
+		t.Fatalf("expected English ActionLabel 'Run Command', got %+v / %+v", mLive.SourceLabel, mLive.Performance)
+	}
+	reg.CompleteSession(reqID, 0)
+
+	// 5. Bridge 非法会话 ID 错误及空提示词错误应返回英文
+	if _, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"../bad"}`); err == nil || !strings.Contains(err.Error(), "Invalid conversation ID") {
+		t.Fatalf("expected English invalid conversation error, got %v", err)
+	}
+	if _, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"optimize_prompt","text":"   "}`); err == nil || !strings.Contains(err.Error(), "empty") {
+		t.Fatalf("expected English empty prompt error, got %v", err)
+	}
+
+	// 6. 通过 SaveConfig 切回 zh-CN 同样应入队热刷新信标并恢复中文输出
+	drainHUDPushChan(svc.hudPushCh)
+	cfg := svc.GetConfig()
+	cfg.Language = "zh-CN"
+	if err := svc.SaveConfig(cfg); err != nil {
+		t.Fatalf("SaveConfig(zh-CN): %v", err)
+	}
+	if !waitForHUDPush(svc.hudPushCh, "", 500*time.Millisecond) {
+		t.Fatal("expected SaveConfig language change to enqueue HUD refresh push")
+	}
+	rawZh, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":""}`)
+	if err != nil {
+		t.Fatalf("get_metrics zh: %v", err)
+	}
+	var mZh model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(rawZh), &mZh); err != nil {
+		t.Fatalf("unmarshal mZh: %v", err)
+	}
+	if mZh.Language != "zh-CN" || mZh.SourceLabel != "新会话" {
+		t.Fatalf("expected zh-CN / 新会话 after SaveConfig, got %+v", mZh)
+	}
+}

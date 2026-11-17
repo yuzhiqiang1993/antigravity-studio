@@ -16,6 +16,7 @@ func (s *StudioService) queryHUDCascadeRPCSnapshot(
 	convID string,
 	style model.PromptOptimizeStyle,
 	domLimit int64,
+	lang string,
 ) *model.ComposerHUDMetrics {
 	if s == nil || s.hostManager == nil {
 		return nil
@@ -70,6 +71,7 @@ func (s *StudioService) queryHUDCascadeRPCSnapshot(
 		}
 	}
 
+	srcLabel := hudLocalizedText(lang, "实时同步", "Live Sync")
 	limitTokens, physicalLimit, compThreshold, limitKind := s.resolveHUDContextProfile(snap.LatestModelID, snap.MaxContextTokens, domLimit)
 	remaining, usedPct := computeHUDContextPercent(snap.LatestContextTokens, limitTokens)
 	ctxMetrics := &model.ComposerHUDContextMetrics{
@@ -82,7 +84,7 @@ func (s *StudioService) queryHUDCascadeRPCSnapshot(
 		LimitKind:            limitKind,
 		BreakdownKind:        "total_only",
 		SourceKind:           "rpc",
-		SourceLabel:          "实时同步",
+		SourceLabel:          srcLabel,
 		StepsCount:           snap.StepCount,
 		ModelID:              snap.LatestModelID,
 	}
@@ -110,7 +112,7 @@ func (s *StudioService) queryHUDCascadeRPCSnapshot(
 			Timestamp:              time.Now().UnixMilli(),
 			Scope:                  "conversation",
 			SourceKind:             "rpc",
-			SourceLabel:            "实时同步",
+			SourceLabel:            srcLabel,
 		}
 		rpcAgg := hudSessionAggregates{
 			InputTokens:      rpcInTok,
@@ -129,8 +131,9 @@ func (s *StudioService) queryHUDCascadeRPCSnapshot(
 
 	return &model.ComposerHUDMetrics{
 		ConversationID: convID,
+		Language:       lang,
 		SourceKind:     "rpc",
-		SourceLabel:    "实时同步",
+		SourceLabel:    srcLabel,
 		Context:        ctxMetrics,
 		Performance:    perf,
 		Routing:        buildPassiveModelHUDRouting(snap.LatestModelID),
@@ -166,6 +169,7 @@ func (s *StudioService) buildHUDMetricsFromSessionDB(
 	detail session.SessionDBHUDDetail,
 	style model.PromptOptimizeStyle,
 	domLimit int64,
+	lang string,
 ) *model.ComposerHUDMetrics {
 	if len(detail.Rows) == 0 && detail.StepCount == 0 {
 		return nil
@@ -222,6 +226,7 @@ func (s *StudioService) buildHUDMetricsFromSessionDB(
 		stepsCount = len(detail.Rows)
 	}
 
+	srcLabel := hudLocalizedText(lang, "本地记录", "Local History")
 	ctxMetrics := &model.ComposerHUDContextMetrics{
 		UsedTokens:           usedTokens,
 		LimitTokens:          limitTokens,
@@ -232,7 +237,7 @@ func (s *StudioService) buildHUDMetricsFromSessionDB(
 		LimitKind:            limitKind,
 		BreakdownKind:        "total_only",
 		SourceKind:           "session_db",
-		SourceLabel:          "本地记录",
+		SourceLabel:          srcLabel,
 		StepsCount:           stepsCount,
 		ModelID:              modelID,
 	}
@@ -270,7 +275,7 @@ func (s *StudioService) buildHUDMetricsFromSessionDB(
 			Timestamp:          detail.UpdatedAtMs,
 			Scope:              "conversation",
 			SourceKind:         "session_db",
-			SourceLabel:        "本地记录",
+			SourceLabel:        srcLabel,
 		}
 		dbAgg := hudSessionAggregates{
 			InputTokens:      dbInTok,
@@ -289,8 +294,9 @@ func (s *StudioService) buildHUDMetricsFromSessionDB(
 
 	return &model.ComposerHUDMetrics{
 		ConversationID: convID,
+		Language:       lang,
 		SourceKind:     "session_db",
-		SourceLabel:    "本地记录",
+		SourceLabel:    srcLabel,
 		Context:        ctxMetrics,
 		Performance:    perf,
 		Routing:        buildPassiveModelHUDRouting(modelID),
@@ -303,6 +309,7 @@ func (s *StudioService) buildHUDMetricsFromTranscript(
 	convID string,
 	style model.PromptOptimizeStyle,
 	domLimit int64,
+	lang string,
 ) *model.ComposerHUDMetrics {
 	var breakdown *session.ContextBreakdownResult
 	appDataDir := ""
@@ -331,9 +338,10 @@ func (s *StudioService) buildHUDMetricsFromTranscript(
 	if limitTokens > 0 {
 		breakdown.ApplyBudgetLimit(limitTokens)
 	}
+	srcLabel := hudLocalizedText(lang, "本地估算", "Local Estimate")
 	ctxMetrics := breakdown.ToHUDContextMetrics()
 	ctxMetrics.SourceKind = "transcript"
-	ctxMetrics.SourceLabel = "本地估算"
+	ctxMetrics.SourceLabel = srcLabel
 	ctxMetrics.BreakdownKind = "conversation_6"
 	ctxMetrics.PhysicalContextLimit = physicalLimit
 	ctxMetrics.CompressionThreshold = compThreshold
@@ -341,8 +349,9 @@ func (s *StudioService) buildHUDMetricsFromTranscript(
 
 	return &model.ComposerHUDMetrics{
 		ConversationID: convID,
+		Language:       lang,
 		SourceKind:     "transcript",
-		SourceLabel:    "本地估算",
+		SourceLabel:    srcLabel,
 		Context:        ctxMetrics,
 		Routing:        buildPassiveModelHUDRouting(breakdown.ModelID),
 		OptimizeStyle:  style,

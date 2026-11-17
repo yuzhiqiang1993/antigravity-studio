@@ -56,10 +56,11 @@
     var liveMs = readCurrentLiveDurationMs();
     var durText = formatLiveDurationCompact(liveMs);
     var popDurText = formatLiveDurationPopover(liveMs);
-    setKVItem(e.durKV, durText, "已耗时 " + popDurText, false);
+    var elapsedTitle = tHud("liveElapsed", { val: popDurText });
+    setKVItem(e.durKV, durText, elapsedTitle, false);
     setClassFlag(e.durKV.val, "is-live", true);
     if (e.mxDur && e.mxDur.turn) {
-      setTraceCell(e.mxDur.turn, popDurText, "", "live", "已耗时 " + popDurText);
+      setTraceCell(e.mxDur.turn, popDurText, "", "live", elapsedTitle);
     } else {
       setTextIfChanged(e.durRow, popDurText);
     }
@@ -95,8 +96,9 @@
     }
     renderMetrics({
       conversation_id: convId || "",
+      language: state.language,
       source_kind: "empty",
-      source_label: convId ? "同步中" : "新会话",
+      source_label: convId ? tHud("syncing") : tHud("newChat"),
       context: null,
       performance: null,
       routing: null,
@@ -161,20 +163,30 @@
     "实时同步": true,
     "本地记录": true,
     "本地估算": true,
-    "生成中": true
+    "生成中": true,
+    "Gateway Live": true,
+    "Live Sync": true,
+    "Local History": true,
+    "Local Estimate": true,
+    "Streaming": true
   };
 
-  var TOP_ALERT_LABELS = {
-    context_overflow: "上下文超限",
-    quota_exhausted: "配额耗尽",
-    rate_limited: "限流 (429)",
-    auth_error: "鉴权失败",
-    service_unavailable: "上游繁忙",
-    network_error: "网络中断",
-    canceled: "已取消",
-    retrying: "重试中",
-    error: "最近异常"
+  var TOP_ALERT_KEYS = {
+    context_overflow: "alertContextOverflow",
+    quota_exhausted: "alertQuotaExhausted",
+    rate_limited: "alertRateLimited",
+    auth_error: "alertAuthError",
+    service_unavailable: "alertServiceUnavailable",
+    network_error: "alertNetworkError",
+    canceled: "alertCanceled",
+    retrying: "alertRetrying",
+    error: "alertError"
   };
+
+  function resolveTopAlertLabel(status) {
+    var key = TOP_ALERT_KEYS[status];
+    return key ? tHud(key) : "";
+  }
 
   var RECOVERABLE_ALERT_STATUSES = {
     rate_limited: true,
@@ -305,7 +317,7 @@
     var srcLabel = opts.srcLabel || "";
     var activeSub = Math.max(0, numVal(opts.activeSubagentCount, 0));
     var hostRunning = Boolean(opts.hostRunning);
-    var subLiveText = activeSub === 1 ? "子代理运行中" : (activeSub + " 代理并行");
+    var subLiveText = activeSub === 1 ? tHud("subagentRunning") : tHud("subagentParallel", { count: activeSub });
     if (!opts.hasPerf) {
       if (activeSub > 0) {
         return {
@@ -315,39 +327,41 @@
           isHostLive: false,
           topText: subLiveText,
           popBadge: subLiveText,
-          title: subLiveText + "（当前主会话挂起等待协作结果）",
+          title: tHud("subagentLiveTitle", { label: subLiveText }),
           routeFallback: srcLabel || subLiveText
         };
       }
       if (hostRunning) {
+        var runText = tHud("running");
         return {
           showChip: true,
           idle: false,
           isSubagentLive: false,
           isHostLive: true,
-          topText: "运行中",
-          popBadge: "运行中",
-          title: srcLabel ? ("运行中 · 来源 " + srcLabel) : "当前会话正在执行步骤",
-          routeFallback: srcLabel || "运行中"
+          topText: runText,
+          popBadge: runText,
+          title: srcLabel ? tHud("runningFrom", { src: srcLabel }) : tHud("runningFallback"),
+          routeFallback: srcLabel || runText
         };
       }
       if (!opts.hasCtx || opts.rootSrcKind === "empty") {
-        var emptyLabel = srcLabel || "新会话";
+        var emptyLabel = srcLabel || tHud("newChat");
         return { showChip: true, idle: false, isSubagentLive: false, isHostLive: false, topText: emptyLabel, popBadge: emptyLabel, title: "", routeFallback: emptyLabel };
       }
+      var idleText = tHud("idle");
       return {
         showChip: true,
         idle: true,
         isSubagentLive: false,
         isHostLive: false,
-        topText: "空闲中",
-        popBadge: srcLabel || "空闲中",
-        title: srcLabel ? ("空闲中 · 来源 " + srcLabel) : "空闲中",
-        routeFallback: srcLabel || "空闲中"
+        topText: idleText,
+        popBadge: srcLabel || idleText,
+        title: srcLabel ? tHud("idleFrom", { src: srcLabel }) : idleText,
+        routeFallback: srcLabel || idleText
       };
     }
     if (status === "streaming") {
-      var liveLabel = opts.actionLabel || (srcLabel && !SOURCE_ORIGIN_LABELS[srcLabel] ? srcLabel : "生成回复");
+      var liveLabel = opts.actionLabel || (srcLabel && !SOURCE_ORIGIN_LABELS[srcLabel] ? srcLabel : tHud("replying"));
       return {
         showChip: true,
         idle: false,
@@ -355,15 +369,15 @@
         isHostLive: false,
         topText: liveLabel,
         popBadge: liveLabel,
-        title: opts.errHint || (opts.actionTarget ? liveLabel + " · " + opts.actionTarget : liveLabel + "（进行中）"),
+        title: opts.errHint || (opts.actionTarget ? liveLabel + " · " + opts.actionTarget : tHud("inProgressTitle", { label: liveLabel })),
         routeFallback: liveLabel
       };
     }
-    if (TOP_ALERT_LABELS[status]) {
-      var alertLabel = TOP_ALERT_LABELS[status];
+    var alertLabel = resolveTopAlertLabel(status);
+    if (alertLabel) {
       var baseTitle = opts.errHint || alertLabel;
       if (RECOVERABLE_ALERT_STATUSES[status] && opts.hasCtx) {
-        baseTitle += "（上下文安全，已保留上轮有效水位）";
+        baseTitle += tHud("contextSafeSuffix");
       }
       return {
         showChip: true,
@@ -384,31 +398,33 @@
         isHostLive: false,
         topText: subLiveText,
         popBadge: subLiveText,
-        title: subLiveText + "（当前主会话挂起等待协作结果）",
+        title: tHud("subagentLiveTitle", { label: subLiveText }),
         routeFallback: srcLabel || subLiveText
       };
     }
     if (hostRunning) {
+      var runLabel = tHud("running");
       return {
         showChip: true,
         idle: false,
         isSubagentLive: false,
         isHostLive: true,
-        topText: "运行中",
-        popBadge: "运行中",
-        title: srcLabel ? ("运行中 · 来源 " + srcLabel) : "当前会话正在执行步骤",
-        routeFallback: srcLabel || "运行中"
+        topText: runLabel,
+        popBadge: runLabel,
+        title: srcLabel ? tHud("runningFrom", { src: srcLabel }) : tHud("runningFallback"),
+        routeFallback: srcLabel || runLabel
       };
     }
+    var idleFallback = tHud("idle");
     return {
       showChip: true,
       idle: true,
       isSubagentLive: false,
       isHostLive: false,
-      topText: "空闲中",
-      popBadge: srcLabel || "空闲中",
-      title: opts.errHint || (srcLabel ? ("空闲中 · 来源 " + srcLabel) : "空闲中"),
-      routeFallback: srcLabel || "空闲中"
+      topText: idleFallback,
+      popBadge: srcLabel || idleFallback,
+      title: opts.errHint || (srcLabel ? tHud("idleFrom", { src: srcLabel }) : idleFallback),
+      routeFallback: srcLabel || idleFallback
     };
   }
 
@@ -471,7 +487,7 @@
     setClassFlag(e.subagentTrigger, "is-live", true);
 
     var liveCount = activeItems.length > 0 ? activeItems.length : activeCount;
-    var pillText = liveCount + " 个子代理";
+    var pillText = tHud(liveCount === 1 ? "subagentPillSingle" : "subagentPillPlural", { count: liveCount });
 
     setClassFlag(e.subagentLiveDot, "is-hidden", false);
     setTextIfChanged(e.subagentCount, "");
@@ -479,9 +495,9 @@
     setTextIfChanged(e.subagentLabel, pillText);
     setTextIfChanged(e.subagentMeta, "");
     setClassFlag(e.subagentMeta, "is-hidden", true);
-    e.subagentTrigger.title = liveCount + " 个子代理运行中，点击查看实时详情";
+    e.subagentTrigger.title = tHud("subagentTriggerTitle", { count: liveCount });
 
-    var popBadgeText = liveCount + " 运行中";
+    var popBadgeText = tHud("subagentActiveBadge", { count: liveCount });
     setTextIfChanged(e.subagentPopBadge, popBadgeText);
     setClassFlag(e.subagentPopBadge, "is-live", true);
 
@@ -497,7 +513,7 @@
       setClassFlag(e.subagentFoot, "is-hidden", true);
     }
 
-    var renderParts = [popBadgeText];
+    var renderParts = [state.language, popBadgeText];
     for (var k = 0; k < activeItems.length; k++) {
       var it = activeItems[k];
       if (!it) continue;
@@ -539,7 +555,7 @@
       var topRow = el("div", "agy-studio-hud-sa-top");
       var nameWrap = el("div", "agy-studio-hud-sa-name-wrap");
       nameWrap.appendChild(el("span", "agy-studio-hud-sa-dot"));
-      var roleName = String(pick(sub, "role", "id") || "子代理");
+      var roleName = String(pick(sub, "role", "id") || tHud("subagentDefaultName"));
       var saNameEl = el("span", "agy-studio-hud-sa-name", roleName);
       saNameEl.title = roleName;
       nameWrap.appendChild(saNameEl);
@@ -548,7 +564,7 @@
         nameWrap.appendChild(el("span", "agy-studio-hud-sa-kind", "· " + kindName));
       }
 
-      var actionTxt = String(pick(sub, "action_label", "actionLabel") || (subStatus === "streaming" ? "运行中" : "待命 / 已完成"));
+      var actionTxt = String(pick(sub, "action_label", "actionLabel") || tHud(subStatus === "streaming" ? "running" : "subagentStandbyDone"));
       var subTps = numVal(pick(sub, "tokens_per_second", "tokensPerSecond"), 0);
       var subDur = numVal(pick(sub, "duration_ms", "durationMs"), 0);
       if (subStatus === "streaming") {
@@ -594,7 +610,7 @@
     e.topSourceChip.title = disp.title;
     applyAlertStyle(e.topSourceChip, disp.showChip ? alertStatus : "");
     applyAlertStyle(e.foldBtn, alertStatus);
-    var originLabel = String(originText || "").trim() || disp.popBadge || "新会话";
+    var originLabel = String(originText || "").trim() || disp.popBadge || tHud("newChat");
     if (e.perfOriginBadge) {
       setTextIfChanged(e.perfOriginBadge, originLabel);
       setClassFlag(e.perfOriginBadge, "is-hidden", !originLabel);
@@ -608,6 +624,22 @@
     setClassFlag(e.perfScopeBadge, "is-hidden", !showRightBadge);
     e.perfScopeBadge.title = popTitle || "";
     applyAlertStyle(e.perfScopeBadge, showRightBadge ? alertStatus : "");
+  }
+
+  function formatStepsLabel(count) {
+    return tHud(count === 1 ? "stepsSingle" : "stepsPlural", { count: count });
+  }
+
+  function formatReqsLabel(count) {
+    return tHud(count === 1 ? "reqsSingle" : "reqsPlural", { count: count });
+  }
+
+  function formatReqsShortLabel(count) {
+    return tHud(count === 1 ? "reqsShortSingle" : "reqsShortPlural", { count: count });
+  }
+
+  function formatTurnShortLabel(count) {
+    return tHud(count === 1 ? "turnShortSingle" : "turnShortPlural", { count: count });
   }
 
   function renderMetrics(data) {
@@ -645,7 +677,7 @@
       e.ctxPopPct.style.color = "";
       setTextIfChanged(e.ctxModelBadge, "");
       setClassFlag(e.ctxModelBadge, "is-hidden", true);
-      setTextIfChanged(e.ctxSourceBadge, rootSrcLabel || "新会话");
+      setTextIfChanged(e.ctxSourceBadge, rootSrcLabel || tHud("newChat"));
       applyAlertStyle(e.ctxSourceBadge, "");
       setTextIfChanged(e.usedStat, "-");
       setTextIfChanged(e.limitStat, "-");
@@ -682,7 +714,7 @@
       setTextIfChanged(e.pctLabel, pctDisplay);
 
       var ctxModel = pick(ctxData, "model_id", "modelId", "model") || "";
-      var ctxSrcLabel = pick(ctxData, "source_label", "sourceLabel") || rootSrcLabel || "已绑定";
+      var ctxSrcLabel = pick(ctxData, "source_label", "sourceLabel") || rootSrcLabel || tHud("boundLabel");
       var ctxSummary = limit > 0 ? formatTokens(used) + "/" + formatTokens(limit) : (used > 0 ? formatTokens(used) : "");
       setTextIfChanged(e.capLabel, ctxSummary);
       setClassFlag(e.capSep, "is-hidden", !ctxSummary);
@@ -696,7 +728,7 @@
       if (limit > 0 && compThreshold > 0 && compThreshold < limit) {
         e.ctxBarThreshold.style.left = Math.min(99, Math.max(1, (compThreshold / limit) * 100)).toFixed(1) + "%";
         e.ctxBarThreshold.style.display = "block";
-        e.ctxBarThreshold.title = "压缩阈值 " + formatTokens(compThreshold);
+        e.ctxBarThreshold.title = tHud("ctxCompactTip", { val: formatTokens(compThreshold) });
       } else {
         e.ctxBarThreshold.style.display = "none";
       }
@@ -732,18 +764,18 @@
         setRowItem(items[2], true, "Thinking", "#b38246", formatTokens(thTok));
         setRowItem(items[3], true, "Tools", "#3a8e7a", formatTokens(tlTok));
         setRowItem(items[4], true, "Summaries", "#7e8b9c", formatTokens(sTok));
-        setRowItem(items[5], true, "Attachments", "#b36f7b", attCnt > 0 ? attCnt + " 个 (" + formatTokens(attTok) + ")" : formatTokens(attTok));
+        setRowItem(items[5], true, "Attachments", "#b36f7b", attCnt > 0 ? tHud("ctxAttachments", { count: attCnt, tok: formatTokens(attTok) }) : formatTokens(attTok));
       } else {
         var stepsCount = numVal(pick(ctxData, "steps_count", "stepsCount"), 0);
         var pCacheRead = perfData ? numVal(pick(perfData, "cache_read_tokens", "cacheReadTokens"), 0) : 0;
         var pInTotal = perfData ? numVal(pick(perfData, "input_tokens", "inputTokens"), 0) + pCacheRead + numVal(pick(perfData, "cache_write_tokens", "cacheWriteTokens"), 0) : used;
         var pOutTok = perfData ? numVal(pick(perfData, "output_tokens", "outputTokens"), 0) : 0;
         var pHitPctText = pInTotal > 0 && pCacheRead > 0 ? formatTokens(pCacheRead) + " (" + Math.round((pCacheRead / pInTotal) * 100) + "%)" : formatTokens(pCacheRead);
-        setRowItem(items[0], used > 0, "输入水位", "#5b82b8", formatTokens(used));
-        setRowItem(items[1], pCacheRead > 0, "缓存命中", "#4f9478", pHitPctText);
-        setRowItem(items[2], pOutTok > 0, "本轮输出", "#7f76b3", formatTokens(pOutTok));
-        setRowItem(items[3], stepsCount > 0, "交互轮次", "#3a8e7a", stepsCount + " 轮");
-        setRowItem(items[4], compThreshold > 0, "压缩阈值", "#b38246", formatTokens(compThreshold));
+        setRowItem(items[0], used > 0, tHud("ctxInputLevel"), "#5b82b8", formatTokens(used));
+        setRowItem(items[1], pCacheRead > 0, tHud("ctxCacheHit"), "#4f9478", pHitPctText);
+        setRowItem(items[2], pOutTok > 0, tHud("ctxTurnOutput"), "#7f76b3", formatTokens(pOutTok));
+        setRowItem(items[3], stepsCount > 0, tHud("ctxTurns"), "#3a8e7a", formatTurnShortLabel(stepsCount));
+        setRowItem(items[4], compThreshold > 0, tHud("ctxCompactLimit"), "#b38246", formatTokens(compThreshold));
         setRowItem(items[5], false);
       }
     }
@@ -819,7 +851,11 @@
     e.strategyTag.classList.remove("is-relay", "is-muted");
     if (isRelayed || retryCount > 0) {
       e.strategyTag.classList.add("is-relay");
-    } else if (stratLabel === "官方直连") {
+    } else if (
+      stratLabel === "官方直连" ||
+      stratLabel === "Official Direct" ||
+      (stratKey === "" && (!routing || pick(routing, "is_official", "isOfficial") !== false))
+    ) {
       e.strategyTag.classList.add("is-muted");
     }
     e.strategyTag.title = decisionReason || stratLabel;
@@ -831,14 +867,14 @@
     setClassFlag(e.quotaPill, "is-hidden", !quotaText);
     setClassFlag(e.accountPill, "is-hidden", !(carrierText || quotaText));
     if (isRelayed && hostEmail && accEmail && hostEmail !== accEmail) {
-      e.accountPill.title = "宿主账号 " + hostEmail + " ⇄ 实际承接 " + accEmail + (quotaText ? " · " + quotaText : "");
+      e.accountPill.title = tHud("relayAccountTip", { host: hostEmail, acc: accEmail }) + (quotaText ? " · " + quotaText : "");
     } else {
-      e.accountPill.title = [carrierText, quotaText ? ("可用额度 " + quotaText) : ""].filter(Boolean).join(" · ");
+      e.accountPill.title = [carrierText, quotaText ? tHud("availableQuotaTip", { val: quotaText }) : ""].filter(Boolean).join(" · ");
     }
 
     setTextIfChanged(e.modelChip, displayModel);
     setClassFlag(e.modelChip, "is-hidden", !displayModel);
-    e.modelChip.title = upModel ? ("上游实际模型: " + upModel) : displayModel;
+    e.modelChip.title = upModel ? tHud("upstreamModelTip", { model: upModel }) : displayModel;
     setClassFlag(e.modelArrow, "is-hidden", !(displayModel && (stratLabel || carrierText || quotaText)));
 
     var hopStrat = stratLabel;
@@ -858,10 +894,10 @@
       }
     }
     var modelTitleParts = [];
-    if (reqModel) modelTitleParts.push("请求 " + reqModel);
-    if (showRun) modelTitleParts.push("变体 " + runModel);
-    if (upModel && upModel !== reqModel) modelTitleParts.push("上游 " + upModel);
-    if (showResp) modelTitleParts.push("响应 " + respModel);
+    if (reqModel) modelTitleParts.push(tHud("chainReqTip", { model: reqModel }));
+    if (showRun) modelTitleParts.push(tHud("chainRunTip", { model: runModel }));
+    if (upModel && upModel !== reqModel) modelTitleParts.push(tHud("chainUpTip", { model: upModel }));
+    if (showResp) modelTitleParts.push(tHud("chainRespTip", { model: respModel }));
     var modelFullTitle = modelTitleParts.join(" · ") || compactModelText;
 
     setTextIfChanged(e.hopStratNode, hopStrat);
@@ -951,8 +987,8 @@
       setClassFlag(e.durKV.val, "is-live", false);
       setKVItem(e.tpsKV, "-", "", true);
       setClassFlag(e.tpsKV.val, "is-live", false);
-      setKVItem(e.usageKV, subOnlyTokens > 0 ? formatTokens(subOnlyTokens) : "-", subOnlyTokens > 0 ? ("子代理累计消耗 " + formatTokens(subOnlyTokens) + " Tokens") : "", subOnlyTokens <= 0);
-      setKVItem(e.costKV, subOnlyCost > 0 ? formatCost(subOnlyCost) : "-", subOnlyCost > 0 ? ("子代理累计费用 " + formatCost(subOnlyCost)) : "", subOnlyCost <= 0);
+      setKVItem(e.usageKV, subOnlyTokens > 0 ? formatTokens(subOnlyTokens) : "-", subOnlyTokens > 0 ? tHud("subagentUsageTip", { val: formatTokens(subOnlyTokens) }) : "", subOnlyTokens <= 0);
+      setKVItem(e.costKV, subOnlyCost > 0 ? formatCost(subOnlyCost) : "-", subOnlyCost > 0 ? tHud("subagentCostTip", { val: formatCost(subOnlyCost) }) : "", subOnlyCost <= 0);
 
       setTextIfChanged(e.foldSumIO, "-");
       setTextIfChanged(e.foldSumCache, "-");
@@ -975,10 +1011,10 @@
       setTraceCell(e.mxTps.turn, "-", "", "", "");
       setTraceCell(e.mxTps.sess, "-", "", "", "");
       var noPerfSteps = ctxData ? numVal(pick(ctxData, "steps_count", "stepsCount"), 0) : 0;
-      var noPerfText = noPerfSteps > 0 ? (noPerfSteps + " 轮对话") : "";
+      var noPerfText = noPerfSteps > 0 ? formatStepsLabel(noPerfSteps) : "";
       setTextIfChanged(e.stepsTail, noPerfText);
       setClassFlag(e.stepsTail, "is-hidden", !noPerfText);
-      e.stepsTail.title = noPerfSteps > 0 ? ("当前会话共发起 " + noPerfSteps + " 轮对话") : "";
+      e.stepsTail.title = noPerfSteps > 0 ? tHud("stepsOnlyTitle", { count: noPerfSteps }) : "";
       var subHeroUsage = subOnlyTokens > 0 ? formatTokens(subOnlyTokens) : "-";
       setTextIfChanged(e.popTotalUsage, subHeroUsage);
       setClassFlag(e.popTotalUsage, "is-muted", subHeroUsage === "-");
@@ -986,7 +1022,7 @@
       var subHeroCost = subOnlyCost > 0 ? formatCost(subOnlyCost) : "-";
       setTextIfChanged(e.heroSessCost, subHeroCost);
       setClassFlag(e.heroSessCost, "is-muted", subHeroCost === "-");
-      setTextIfChanged(e.heroTurnCostSub, "本轮 -");
+      setTextIfChanged(e.heroTurnCostSub, tHud("turnCost", { val: "-" }));
       return;
     }
 
@@ -1007,7 +1043,7 @@
     var quotaBadge = String(pick(perfData, "quota_badge", "quotaBadge") || "").trim();
     var perfStatus = pick(perfData, "status") || "ok";
     var errHint = pick(perfData, "error_hint", "errorHint") || "";
-    var perfSrcLabel = pick(perfData, "source_label", "sourceLabel") || rootSrcLabel || "当前会话";
+    var perfSrcLabel = pick(perfData, "source_label", "sourceLabel") || rootSrcLabel || tHud("currentSession");
     var perfActionLabel = String(pick(perfData, "action_label", "actionLabel") || "").trim();
     var perfActionTarget = String(pick(perfData, "action_target", "actionTarget") || "").trim();
 
@@ -1023,7 +1059,7 @@
       ttftValid = false;
       ttftFallback = false;
     }
-    var hasAnyLive = isStreaming || activeSubCount > 0 || (hostRunning && !TOP_ALERT_LABELS[perfStatus]);
+    var hasAnyLive = isStreaming || activeSubCount > 0 || (hostRunning && !TOP_ALERT_KEYS[perfStatus]);
     setClassFlag(e.hud, "is-streaming", hasAnyLive);
     setClassFlag(e.hud, "is-empty", false);
     setClassFlag(e.top, "is-streaming", hasAnyLive);
@@ -1051,10 +1087,10 @@
     );
 
     var promptTotal = inTok + cacheRead + cacheWrite;
-    var inTitle = promptTotal > 0 ? ("未缓存 " + formatTokens(inTok) + " · 缓存读取 " + formatTokens(cacheRead) + " · 缓存写入 " + formatTokens(cacheWrite)) : "";
+    var inTitle = promptTotal > 0 ? tHud("inTitleFmt", { uncached: formatTokens(inTok), cr: formatTokens(cacheRead), cw: formatTokens(cacheWrite) }) : "";
     setKVItem(e.inKV, promptTotal > 0 ? formatTokens(promptTotal) : "-", inTitle, promptTotal <= 0);
 
-    var outTitle = reasTok > 0 ? ("含思考 " + formatTokens(reasTok)) : "";
+    var outTitle = reasTok > 0 ? tHud("outThinking", { val: formatTokens(reasTok) }) : "";
     setKVItem(e.outKV, outTok > 0 ? formatTokens(outTok) : "-", outTitle, outTok <= 0);
     setClassFlag(e.outKV.val, "is-live", isStreaming && outTok > 0);
 
@@ -1062,12 +1098,12 @@
     var cacheTip = "";
     if (cacheRead > 0 && promptTotal > 0) {
       var hitRate = Math.round((cacheRead / promptTotal) * 100);
-      cacheTip = "命中 " + formatTokens(cacheRead) + (cacheWrite > 0 ? " / 写入 " + formatTokens(cacheWrite) : "");
+      cacheTip = tHud("cacheHitShort", { cr: formatTokens(cacheRead) }) + (cacheWrite > 0 ? tHud("cacheWriteSuffix", { cw: formatTokens(cacheWrite) }) : "");
       cacheSumText = hitRate + "%·" + formatTokens(cacheRead);
       setKVItem(e.cacheKV, cacheSumText, cacheTip, false);
     } else if (cacheWrite > 0) {
-      var writeText = "写 " + formatTokens(cacheWrite);
-      cacheTip = "本轮写入缓存 " + formatTokens(cacheWrite);
+      var writeText = tHud("cacheWriteLabel", { val: formatTokens(cacheWrite) });
+      cacheTip = tHud("turnCacheWriteTip", { val: formatTokens(cacheWrite) });
       cacheSumText = writeText;
       setKVItem(e.cacheKV, writeText, cacheTip, false);
     } else {
@@ -1076,8 +1112,8 @@
 
     var ttftText = ttftValid ? (ttftFallback ? "~" : "") + formatCompactLatency(ttftNum) : "-";
     var tpsText = tpsValid ? (tpsFallback ? "~" : "") + (tpsNum >= 100 ? Math.round(tpsNum) : tpsNum.toFixed(1)) + " t/s" : "-";
-    setKVItem(e.ttftKV, ttftText, ttftValid ? ((ttftFallback ? "当前会话平均首字延迟 " : "首字延迟 ") + formatDurationMs(ttftNum)) : "", !ttftValid);
-    setKVItem(e.tpsKV, tpsText, tpsValid ? ((tpsFallback ? "当前步暂无数据，显示会话平均速率 " : "输出速率 ") + tpsNum.toFixed(1) + " tok/s") : "", !tpsValid);
+    setKVItem(e.ttftKV, ttftText, ttftValid ? tHud(ttftFallback ? "ttftAvgTip" : "ttftTip", { val: formatDurationMs(ttftNum) }) : "", !ttftValid);
+    setKVItem(e.tpsKV, tpsText, tpsValid ? tHud(tpsFallback ? "tpsAvgTip" : "tpsTip", { val: tpsNum.toFixed(1) }) : "", !tpsValid);
     setClassFlag(e.tpsKV.val, "is-live", isStreaming && tpsValid && !tpsFallback);
 
     var durText = "-";
@@ -1089,7 +1125,7 @@
       durFallback = false;
       durText = formatLiveDurationCompact(liveDurMs);
       durRowText = formatLiveDurationPopover(liveDurMs);
-      setKVItem(e.durKV, durText, "已耗时 " + durRowText, false);
+      setKVItem(e.durKV, durText, tHud("liveElapsed", { val: durRowText }), false);
       setClassFlag(e.durKV.val, "is-live", true);
       state.liveLatencyBase = {
         hasTtft: ttftValid,
@@ -1103,20 +1139,20 @@
       state.liveTimerAnchor = null;
       state.liveLatencyBase = null;
       durText = durValid ? (durFallback ? "~" : "") + formatCompactLatency(durNum) : "-";
-      durRowText = durValid ? formatDurationMs(durNum) + (durFallback ? " (会话均值)" : "") : "-";
-      setKVItem(e.durKV, durText, durValid ? ((durFallback ? "当前会话平均耗时 " : "总耗时 ") + formatDurationMs(durNum)) : "", !durValid);
+      durRowText = durValid ? formatDurationMs(durNum) + (durFallback ? tHud("durAvgSuffix") : "") : "-";
+      setKVItem(e.durKV, durText, durValid ? tHud(durFallback ? "durAvgTip" : "durTip", { val: formatDurationMs(durNum) }) : "", !durValid);
       setClassFlag(e.durKV.val, "is-live", false);
     }
 
     var displayUsage = sessTokens > 0 ? sessTokens : (promptTotal + outTok);
-    var usageTip = sessTokens > 0 ? ("本会话累计消耗 " + formatTokens(sessTokens) + " Tokens") : (displayUsage > 0 ? "本轮实时 Tokens" : "");
+    var usageTip = sessTokens > 0 ? tHud("usageSessTip", { val: formatTokens(sessTokens) }) : (displayUsage > 0 ? tHud("usageTurnTip") : "");
     var usageDisplay = displayUsage > 0 ? formatTokens(displayUsage) : "-";
     setKVItem(e.usageKV, usageDisplay, usageTip, displayUsage <= 0);
 
     var estCostNum = estCost !== undefined ? numVal(estCost, 0) : 0;
     var sessCostNum = sessCost !== undefined ? numVal(sessCost, 0) : 0;
     var costDisplay = sessCostNum > 0 ? formatCost(sessCostNum) : (estCostNum > 0 ? formatCost(estCostNum) : "-");
-    var costTip = (estCostNum > 0 ? "本轮 " + formatCost(estCostNum) : "") + (estCostNum > 0 && sessCostNum > 0 ? " · " : "") + (sessCostNum > 0 ? "会话累计 " + formatCost(sessCostNum) : "");
+    var costTip = (estCostNum > 0 ? tHud("turnCost", { val: formatCost(estCostNum) }) : "") + (estCostNum > 0 && sessCostNum > 0 ? " · " : "") + (sessCostNum > 0 ? tHud("sessionCost", { val: formatCost(sessCostNum) }) : "");
     setKVItem(e.costKV, costDisplay, costTip, costDisplay === "-");
 
     renderRoutingTelemetry(e, data, perfData, ctxData, rootSrcKind, perfSrcLabel, quotaBadge);
@@ -1144,9 +1180,9 @@
     }
     var sessPromptTotal = sessIn + sessCacheRead + sessCacheWrite;
 
-    var turnInNote = (promptTotal > 0 && inTok > 0 && (cacheRead > 0 || cacheWrite > 0)) ? ("未缓存 " + formatTokens(inTok)) : "";
-    var sessInNote = (sessPromptTotal > 0 && sessIn > 0 && (sessCacheRead > 0 || sessCacheWrite > 0)) ? ("未缓存 " + formatTokens(sessIn)) : "";
-    var sessInTitle = sessPromptTotal > 0 ? ("未缓存 " + formatTokens(sessIn) + " · 缓存读取 " + formatTokens(sessCacheRead) + " · 缓存写入 " + formatTokens(sessCacheWrite)) : "";
+    var turnInNote = (promptTotal > 0 && inTok > 0 && (cacheRead > 0 || cacheWrite > 0)) ? tHud("uncachedNote", { val: formatTokens(inTok) }) : "";
+    var sessInNote = (sessPromptTotal > 0 && sessIn > 0 && (sessCacheRead > 0 || sessCacheWrite > 0)) ? tHud("uncachedNote", { val: formatTokens(sessIn) }) : "";
+    var sessInTitle = sessPromptTotal > 0 ? tHud("inTitleFmt", { uncached: formatTokens(sessIn), cr: formatTokens(sessCacheRead), cw: formatTokens(sessCacheWrite) }) : "";
     setTraceCell(e.mxInput.turn, promptTotal > 0 ? formatTokens(promptTotal) : "-", turnInNote, "", inTitle);
     setTraceCell(e.mxInput.sess, sessPromptTotal > 0 ? formatTokens(sessPromptTotal) : "-", sessInNote, "", sessInTitle);
 
@@ -1155,11 +1191,11 @@
     var turnCacheTone = "";
     if (cacheRead > 0 && promptTotal > 0) {
       var turnHitPct = Math.round((cacheRead / promptTotal) * 100);
-      turnCacheVal = turnHitPct + "% · 读 " + formatTokens(cacheRead);
-      if (cacheWrite > 0) turnCacheNote = "写入 " + formatTokens(cacheWrite);
+      turnCacheVal = turnHitPct + "% · " + tHud("cacheReadShort", { val: formatTokens(cacheRead) });
+      if (cacheWrite > 0) turnCacheNote = tHud("cacheWriteNote", { val: formatTokens(cacheWrite) });
       turnCacheTone = "cache";
     } else if (cacheWrite > 0) {
-      turnCacheVal = "写 " + formatTokens(cacheWrite);
+      turnCacheVal = tHud("cacheWriteLabel", { val: formatTokens(cacheWrite) });
     }
     var sessCacheVal = "-";
     var sessCacheNote = "";
@@ -1167,26 +1203,28 @@
     var sessCacheTone = "";
     if (sessCacheRead > 0) {
       var sessHitRate = sessPromptTotal > 0 ? Math.round((sessCacheRead / sessPromptTotal) * 100) : 0;
-      sessCacheVal = (sessPromptTotal > 0 ? sessHitRate + "% · " : "") + "读 " + formatTokens(sessCacheRead);
-      if (sessCacheWrite > 0) sessCacheNote = "写入 " + formatTokens(sessCacheWrite);
-      sessCacheTip = "命中 " + formatTokens(sessCacheRead) + (sessCacheWrite > 0 ? " / 写入 " + formatTokens(sessCacheWrite) : "") + (sessPromptTotal > 0 ? " · 命中率 " + sessHitRate + "%" : "");
+      sessCacheVal = (sessPromptTotal > 0 ? sessHitRate + "% · " : "") + tHud("cacheReadShort", { val: formatTokens(sessCacheRead) });
+      if (sessCacheWrite > 0) sessCacheNote = tHud("cacheWriteNote", { val: formatTokens(sessCacheWrite) });
+      sessCacheTip = tHud("cacheHitShort", { cr: formatTokens(sessCacheRead) }) +
+        (sessCacheWrite > 0 ? tHud("cacheWriteSuffix", { cw: formatTokens(sessCacheWrite) }) : "") +
+        (sessPromptTotal > 0 ? tHud("cacheHitRateSuffix", { pct: sessHitRate }) : "");
       sessCacheTone = "cache";
     } else if (sessCacheWrite > 0) {
-      sessCacheVal = "写 " + formatTokens(sessCacheWrite);
-      sessCacheTip = "累计写入缓存 " + formatTokens(sessCacheWrite);
+      sessCacheVal = tHud("cacheWriteLabel", { val: formatTokens(sessCacheWrite) });
+      sessCacheTip = tHud("sessCacheWriteTip", { val: formatTokens(sessCacheWrite) });
     }
     setTraceCell(e.mxCache.turn, turnCacheVal, turnCacheNote, turnCacheTone, cacheTip);
     setTraceCell(e.mxCache.sess, sessCacheVal, sessCacheNote, sessCacheTone, sessCacheTip);
 
-    var turnOutNote = reasTok > 0 ? ("思考 " + formatTokens(reasTok)) : "";
-    var sessOutNote = sessReas > 0 ? ("思考 " + formatTokens(sessReas)) : "";
+    var turnOutNote = reasTok > 0 ? tHud("thinkNote", { val: formatTokens(reasTok) }) : "";
+    var sessOutNote = sessReas > 0 ? tHud("thinkNote", { val: formatTokens(sessReas) }) : "";
     setTraceCell(e.mxOutput.turn, outTok > 0 ? formatTokens(outTok) : "-", turnOutNote, isStreaming && outTok > 0 ? "live" : "", outTitle);
-    setTraceCell(e.mxOutput.sess, sessOut > 0 ? formatTokens(sessOut) : "-", sessOutNote, "", sessReas > 0 ? ("思考 " + formatTokens(sessReas)) : "");
+    setTraceCell(e.mxOutput.sess, sessOut > 0 ? formatTokens(sessOut) : "-", sessOutNote, "", sessReas > 0 ? tHud("thinkNote", { val: formatTokens(sessReas) }) : "");
 
     var avgTtftNum = numVal(pick(perfData, "session_avg_first_token_ms", "sessionAvgFirstTokenMs"), 0);
     if (avgTtftNum <= 0 && ttftFallback && ttftValid) avgTtftNum = ttftNum;
-    setTraceCell(e.mxTtft.turn, (ttftValid && !ttftFallback) ? formatDurationMs(ttftNum) : "-", "", "", (ttftValid && !ttftFallback) ? ("首字延迟 " + formatDurationMs(ttftNum)) : "");
-    setTraceCell(e.mxTtft.sess, avgTtftNum > 0 ? formatDurationMs(avgTtftNum) : "-", "", "", avgTtftNum > 0 ? ("会话平均首字 " + formatDurationMs(avgTtftNum)) : "");
+    setTraceCell(e.mxTtft.turn, (ttftValid && !ttftFallback) ? formatDurationMs(ttftNum) : "-", "", "", (ttftValid && !ttftFallback) ? tHud("ttftTip", { val: formatDurationMs(ttftNum) }) : "");
+    setTraceCell(e.mxTtft.sess, avgTtftNum > 0 ? formatDurationMs(avgTtftNum) : "-", "", "", avgTtftNum > 0 ? tHud("sessAvgTtftTip", { val: formatDurationMs(avgTtftNum) }) : "");
 
     var avgDurNum = numVal(pick(perfData, "session_avg_duration_ms", "sessionAvgDurationMs"), 0);
     if (avgDurNum <= 0 && !isStreaming && durFallback && durValid) avgDurNum = durNum;
@@ -1194,12 +1232,12 @@
     var durTurnDisplay = (durValid && !durFallback) ? formatDurationMs(durNum) : "-";
     if (isLiveDur && durRowText !== "-") durTurnDisplay = durRowText;
     setTraceCell(e.mxDur.turn, durTurnDisplay, "", isLiveDur ? "live" : "", "");
-    setTraceCell(e.mxDur.sess, avgDurNum > 0 ? formatDurationMs(avgDurNum) : "-", "", "", avgDurNum > 0 ? ("会话平均耗时 " + formatDurationMs(avgDurNum)) : "");
+    setTraceCell(e.mxDur.sess, avgDurNum > 0 ? formatDurationMs(avgDurNum) : "-", "", "", avgDurNum > 0 ? tHud("sessAvgDurTip", { val: formatDurationMs(avgDurNum) }) : "");
 
     var avgTpsNum = numVal(pick(perfData, "session_avg_tokens_per_second", "sessionAvgTokensPerSecond"), 0);
     if (avgTpsNum <= 0 && tpsFallback && tpsValid) avgTpsNum = tpsNum;
     setTraceCell(e.mxTps.turn, (tpsValid && !tpsFallback) ? tpsNum.toFixed(1) + " t/s" : "-", "", isStreaming && tpsValid && !tpsFallback ? "live" : "", (tpsValid && !tpsFallback) ? tpsNum.toFixed(1) + " tok/s" : "");
-    setTraceCell(e.mxTps.sess, avgTpsNum > 0 ? avgTpsNum.toFixed(1) + " t/s" : "-", "", "", avgTpsNum > 0 ? ("会话平均速率 " + avgTpsNum.toFixed(1) + " tok/s") : "");
+    setTraceCell(e.mxTps.sess, avgTpsNum > 0 ? avgTpsNum.toFixed(1) + " t/s" : "-", "", "", avgTpsNum > 0 ? tHud("sessAvgTpsTip", { val: avgTpsNum.toFixed(1) }) : "");
 
     var sessSteps = numVal(pick(perfData, "session_steps_count", "sessionStepsCount"), 0);
     var sessReqs = numVal(pick(perfData, "session_request_count", "sessionRequestCount"), 0);
@@ -1208,20 +1246,22 @@
     var stepsTitle = "";
     var heroStepsSub = "";
     if (sessSteps > 0 && sessReqs > 0 && sessReqs !== sessSteps) {
-      stepsText = sessSteps + " 轮对话 · " + sessReqs + " 次模型调用";
-      stepsTitle = "你发起了 " + sessSteps + " 轮对话，后台共调用模型 " + sessReqs + " 次";
-      heroStepsSub = sessSteps + " 轮 · " + sessReqs + " 次调用";
+      var stText = formatStepsLabel(sessSteps);
+      var rqText = formatReqsLabel(sessReqs);
+      stepsText = tHud("stepsBoth", { stepsText: stText, reqsText: rqText });
+      stepsTitle = tHud("stepsBothTitle", { steps: sessSteps, reqs: sessReqs, stepsText: stText, reqsText: rqText });
+      heroStepsSub = formatTurnShortLabel(sessSteps) + " · " + formatReqsShortLabel(sessReqs);
     } else if (sessSteps > 0) {
-      stepsText = sessSteps + " 轮对话";
-      stepsTitle = "当前会话共发起 " + sessSteps + " 轮对话";
+      stepsText = formatStepsLabel(sessSteps);
+      stepsTitle = tHud("stepsOnlyTitle", { count: sessSteps });
       heroStepsSub = stepsText;
     } else if (sessReqs > 0) {
-      stepsText = sessReqs + " 次模型调用";
-      stepsTitle = "当前会话共调用模型 " + sessReqs + " 次";
-      heroStepsSub = sessReqs + " 次调用";
+      stepsText = formatReqsLabel(sessReqs);
+      stepsTitle = tHud("reqsOnlyTitle", { count: sessReqs });
+      heroStepsSub = formatReqsShortLabel(sessReqs);
     } else if (ctxSteps > 0) {
-      stepsText = ctxSteps + " 轮对话";
-      stepsTitle = "当前会话共发起 " + ctxSteps + " 轮对话";
+      stepsText = formatStepsLabel(ctxSteps);
+      stepsTitle = tHud("stepsOnlyTitle", { count: ctxSteps });
       heroStepsSub = stepsText;
     }
     setTextIfChanged(e.stepsTail, stepsText);
@@ -1229,11 +1269,11 @@
     e.stepsTail.title = stepsTitle;
     setTextIfChanged(e.popTotalUsage, usageDisplay);
     setClassFlag(e.popTotalUsage, "is-muted", usageDisplay === "-");
-    setTextIfChanged(e.heroUsageSub, heroStepsSub || (promptTotal > 0 ? "本轮 " + formatTokens(promptTotal + outTok) : "-"));
+    setTextIfChanged(e.heroUsageSub, heroStepsSub || (promptTotal > 0 ? tHud("turnUsage", { val: formatTokens(promptTotal + outTok) }) : "-"));
     var heroSessCostVal = sessCostNum > 0 ? formatCost(sessCostNum) : (estCostNum > 0 ? formatCost(estCostNum) : "-");
     setTextIfChanged(e.heroSessCost, heroSessCostVal);
     setClassFlag(e.heroSessCost, "is-muted", heroSessCostVal === "-");
-    setTextIfChanged(e.heroTurnCostSub, estCostNum > 0 ? ("本轮 " + formatCost(estCostNum)) : "本轮 -");
+    setTextIfChanged(e.heroTurnCostSub, tHud("turnCost", { val: estCostNum > 0 ? formatCost(estCostNum) : "-" }));
   }
 
 
@@ -1262,6 +1302,10 @@
       .then(function (res) {
         if (state.unmounted || !res || reqGen !== state.metricsGen) {
           return;
+        }
+        var resLang = pick(res, "language");
+        if (resLang) {
+          setHudLanguage(resLang, false);
         }
         var resConv = sanitizeConvId(pick(res, "conversation_id", "conversationId") || "");
         var liveConv = detectConversationId();

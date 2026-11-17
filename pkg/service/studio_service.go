@@ -340,8 +340,10 @@ func NewStudioServiceWithDependencies(
 	}
 	cdpManager.SetHostManager(hostManager)
 	if configStore != nil {
-		cdpManager.SetCustomPaths(configStore.Get().CustomHostPaths)
-		cdpManager.SetAutoInjectionEnabled(model.NormalizeComposerHUDConfig(configStore.GetComposerConfig()).AutoInject)
+		cfg := configStore.Get()
+		cdpManager.SetCustomPaths(cfg.CustomHostPaths)
+		cdpManager.SetAutoInjectionEnabled(model.NormalizeComposerHUDConfig(cfg.ComposerHUD).AutoInject)
+		cdpManager.SetHUDLanguage(cfg.Language)
 	}
 	cdpManager.SetBridgeHandler(func(ctx context.Context, hostType model.HostType, targetID string, payloadJSON string) (string, error) {
 		return svc.handleCDPBridgeRequest(ctx, hostType, targetID, payloadJSON)

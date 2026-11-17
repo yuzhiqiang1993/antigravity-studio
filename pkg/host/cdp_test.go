@@ -347,6 +347,12 @@ func TestComposerHUDStaticSafetyAndAnchors(t *testing.T) {
 		`.agy-studio-hud-subagent-pop`,
 		`所属子代理`,
 		`子代理运行中`,
+		`HUD_I18N`,
+		`en-US`,
+		`Context Window`,
+		`Dispatch & Usage`,
+		`Subagents`,
+		`Polish Prompt`,
 	} {
 		if !strings.Contains(composerHUDJS, required) {
 			t.Fatalf("composer_hud.js missing expected contract/anchor %q", required)
@@ -1789,5 +1795,18 @@ func waitUntil(t *testing.T, timeout time.Duration, cond func() bool, msg string
 			t.Fatalf("timed out: %s", msg)
 		}
 		time.Sleep(15 * time.Millisecond)
+	}
+}
+
+func TestCDPManagerSetHUDLanguageInjectionPrefix(t *testing.T) {
+	mgr := NewCDPManager()
+	mgr.hudScript = "/* mock-hud */"
+	if got := mgr.hudInjectionScript(); got != "/* mock-hud */" {
+		t.Fatalf("expected raw script when hudLang unset, got %q", got)
+	}
+	mgr.SetHUDLanguage("en-US")
+	got := mgr.hudInjectionScript()
+	if !strings.HasPrefix(got, `window.__studioHudLang="en-US";`) || !strings.Contains(got, "/* mock-hud */") {
+		t.Fatalf("expected en-US language bootstrap prefix, got %q", got)
 	}
 }

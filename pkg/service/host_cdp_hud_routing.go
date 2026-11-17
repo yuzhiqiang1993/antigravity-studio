@@ -28,18 +28,34 @@ func compactHUDModelLabel(requested, runtime, upstream, response, displayName, f
 	return stripHUDModelPrefix(firstNonEmpty(upstream, response, runtime, requested, displayName, fallback))
 }
 
-func formatHUDRoutingStrategyLabel(strategy string, isOfficial bool, providerName, rawReason string) string {
+func formatHUDRoutingStrategyLabel(strategy string, isOfficial bool, providerName, rawReason, lang string) string {
+	isEn := model.IsEnglishLanguage(lang)
 	key := strings.ToUpper(strings.TrimSpace(strategy))
 	switch key {
 	case "FAILOVER_RELAY", "FAILOVER":
+		if isEn {
+			return "Failover"
+		}
 		return "故障转移"
 	case "RESET_FIRST":
+		if isEn {
+			return "Reset First"
+		}
 		return "重置优先"
 	case "STICKY_SESSION", "STICKY":
+		if isEn {
+			return "Sticky Session"
+		}
 		return "粘性会话"
 	case "ROUND_ROBIN", "SWRR":
+		if isEn {
+			return "Round Robin"
+		}
 		return "负载均衡"
 	case "MODEL_DISPATCH":
+		if isEn {
+			return "Model Priority"
+		}
 		return "模型优先"
 	case "DIRECT_BYPASS":
 		return ""
@@ -47,21 +63,97 @@ func formatHUDRoutingStrategyLabel(strategy string, isOfficial bool, providerNam
 	if !isOfficial && (strings.TrimSpace(providerName) != "" || key == "BYOK") {
 		return "BYOK"
 	}
-	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(rawReason)), "relay disabled") {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(rawReason)), "relay disabled") || isOfficial {
+		if isEn {
+			return "Official Direct"
+		}
 		return "官方直连"
 	}
-	if isOfficial {
-		return "官方直连"
+	if isEn {
+		return "Gateway Relay"
 	}
 	return "网关转发"
 }
 
-func formatHUDDecisionReason(rawReason, target string, isOfficial bool, providerName string, retryCount int, isRelayed bool) string {
+func appendHUDReasonTarget(prefix, target string) string {
+	if target == "" {
+		return prefix
+	}
+	return prefix + ": " + target
+}
+
+func formatHUDDecisionReason(rawReason, target string, isOfficial bool, providerName string, retryCount int, isRelayed bool, lang string) string {
 	raw := strings.TrimSpace(rawReason)
 	t := strings.TrimSpace(target)
 	if t == "" {
 		t = strings.TrimSpace(providerName)
 	}
+	if model.IsEnglishLanguage(lang) {
+		var translated string
+		switch raw {
+		case "Selected by earliest weekly reset priority":
+			translated = appendHUDReasonTarget("Prioritized by earliest weekly reset", t)
+		case "Reused sticky session binding",
+			"Reused existing sticky session binding",
+			"Auxiliary task reused existing sticky session binding",
+			"Auxiliary task reused session binding from another family":
+			translated = appendHUDReasonTarget("Reused session account", t)
+		case "Bound new sticky session to account":
+			translated = appendHUDReasonTarget("Bound session account", t)
+		case "Selected primary host account":
+			translated = appendHUDReasonTarget("Preferred client account", t)
+		case "Relay disabled or single account":
+			if t != "" {
+				translated = "Single account or relay off, using " + t
+			} else {
+				translated = "Single account or relay off"
+			}
+		case "Relay disabled; keep host account":
+			translated = appendHUDReasonTarget("Relay off, using host account", t)
+		case "Primary unavailable; failover relayed to optimal backup account":
+			translated = appendHUDReasonTarget("Primary unavailable, failed over to", t)
+		case "Keep current relay serving account", "Keep current relay serving account after failure":
+			translated = appendHUDReasonTarget("Keeping backup relay account", t)
+		case "Failover relayed to next optimal backup account":
+			translated = appendHUDReasonTarget("Retrying on next backup account", t)
+		case "Restored primary host account after failure":
+			translated = appendHUDReasonTarget("Primary restored, switched back to", t)
+		case "Auxiliary task selected without occupying a new session binding":
+			translated = appendHUDReasonTarget("Auxiliary task routed without binding", t)
+		case "Fallback to first eligible candidate":
+			translated = appendHUDReasonTarget("Fallback to eligible candidate", t)
+		case "Last-gasp fallback while all accounts are cooling down or circuit-open",
+			"Last-gasp fallback to host account with remaining 5h quota",
+			"Last-gasp fallback to backup with largest remaining 5h quota":
+			translated = appendHUDReasonTarget("All accounts cooling down, fallback", t)
+		default:
+			switch {
+			case strings.HasPrefix(raw, "Inherited parent sticky session binding: "):
+				translated = appendHUDReasonTarget("Inherited parent session account", t)
+			case strings.HasPrefix(raw, "Selected by SWRR after failure"):
+				translated = appendHUDReasonTarget("Retried via round robin", t)
+			case strings.HasPrefix(raw, "Selected by SWRR"):
+				translated = appendHUDReasonTarget("Routed via round robin", t)
+			case raw != "":
+				translated = raw
+			case !isOfficial && strings.TrimSpace(providerName) != "":
+				translated = "Converted and routed via provider " + strings.TrimSpace(providerName)
+			case isRelayed && t != "":
+				translated = "Account pool relay active via " + t
+			case t != "":
+				translated = "Handled by account " + t
+			}
+		}
+		if retryCount > 0 && translated != "" {
+			unit := "times"
+			if retryCount == 1 {
+				unit = "time"
+			}
+			translated = fmt.Sprintf("%s (retried %d %s)", translated, retryCount, unit)
+		}
+		return translated
+	}
+
 	var translated string
 	switch raw {
 	case "Selected by earliest weekly reset priority":
@@ -119,7 +211,7 @@ func formatHUDDecisionReason(rawReason, target string, isOfficial bool, provider
 	return translated
 }
 
-func buildComposerHUDRoutingFromSession(sess *model.ActiveSessionNodeState, quotaBadge, fallbackModel string) *model.ComposerHUDRoutingMetrics {
+func buildComposerHUDRoutingFromSession(sess *model.ActiveSessionNodeState, quotaBadge, fallbackModel, lang string) *model.ComposerHUDRoutingMetrics {
 	if sess == nil {
 		return nil
 	}
@@ -137,7 +229,7 @@ func buildComposerHUDRoutingFromSession(sess *model.ActiveSessionNodeState, quot
 	rawReason := strings.TrimSpace(sess.DecisionReason)
 	return &model.ComposerHUDRoutingMetrics{
 		Strategy:         strings.TrimSpace(sess.RoutingStrategy),
-		StrategyLabel:    formatHUDRoutingStrategyLabel(sess.RoutingStrategy, sess.IsOfficial, provider, rawReason),
+		StrategyLabel:    formatHUDRoutingStrategyLabel(sess.RoutingStrategy, sess.IsOfficial, provider, rawReason, lang),
 		IsOfficial:       sess.IsOfficial,
 		IsRelayed:        sess.IsRelayed,
 		AccountEmail:     accEmail,
@@ -149,7 +241,7 @@ func buildComposerHUDRoutingFromSession(sess *model.ActiveSessionNodeState, quot
 		UpstreamModelID:  upModel,
 		ResponseModelID:  respModel,
 		DisplayModel:     compactHUDModelLabel(reqModel, runModel, upModel, respModel, "", fallbackModel),
-		DecisionReason:   formatHUDDecisionReason(rawReason, target, sess.IsOfficial, provider, 0, sess.IsRelayed),
+		DecisionReason:   formatHUDDecisionReason(rawReason, target, sess.IsOfficial, provider, 0, sess.IsRelayed, lang),
 		DecisionRaw:      rawReason,
 		StatusCode:       sess.StatusCode,
 	}
@@ -204,6 +296,7 @@ func (s *StudioService) buildComposerHUDRoutingFromActivity(
 	anchor model.ActivityLog,
 	list []model.ActivityLog,
 	anchorQuotaBadge string,
+	lang string,
 ) *model.ComposerHUDRoutingMetrics {
 	hasRouting := func(log model.ActivityLog) bool {
 		return firstNonEmpty(hudStringPtrVal(log.RoutedAccountEmail), hudStringPtrVal(log.ProviderName), hudStringPtrVal(log.RoutingStrategy)) != ""
@@ -243,7 +336,7 @@ func (s *StudioService) buildComposerHUDRoutingFromActivity(
 
 	return &model.ComposerHUDRoutingMetrics{
 		Strategy:         strategy,
-		StrategyLabel:    formatHUDRoutingStrategyLabel(strategy, routingRow.IsOfficialPassthrough, provider, rawReason),
+		StrategyLabel:    formatHUDRoutingStrategyLabel(strategy, routingRow.IsOfficialPassthrough, provider, rawReason, lang),
 		IsOfficial:       routingRow.IsOfficialPassthrough,
 		IsRelayed:        routingRow.IsRelayed,
 		AccountEmail:     accEmail,
@@ -255,7 +348,7 @@ func (s *StudioService) buildComposerHUDRoutingFromActivity(
 		UpstreamModelID:  upModel,
 		ResponseModelID:  respModel,
 		DisplayModel:     displayModel,
-		DecisionReason:   formatHUDDecisionReason(rawReason, target, routingRow.IsOfficialPassthrough, provider, routingRow.RetryCount, routingRow.IsRelayed),
+		DecisionReason:   formatHUDDecisionReason(rawReason, target, routingRow.IsOfficialPassthrough, provider, routingRow.RetryCount, routingRow.IsRelayed, lang),
 		DecisionRaw:      rawReason,
 		RetryCount:       routingRow.RetryCount,
 		StatusCode:       routingRow.StatusCode,

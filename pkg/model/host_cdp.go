@@ -45,6 +45,19 @@ type ComposerHUDConfig struct {
 	OptimizeModel string              `json:"optimize_model"`
 }
 
+// IsEnglishLanguage 判断给定语言标识是否为英文（如 en / en-US）。
+func IsEnglishLanguage(lang string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(lang)), "en")
+}
+
+// NormalizeHUDLanguage 规范化 HUD 与提示词优化使用的语言标识（仅返回 en-US 或 zh-CN）。
+func NormalizeHUDLanguage(lang string) string {
+	if IsEnglishLanguage(lang) {
+		return "en-US"
+	}
+	return "zh-CN"
+}
+
 // NormalizeComposerHUDConfig 规范化 Composer HUD 配置并填充安全默认值
 func NormalizeComposerHUDConfig(cfg ComposerHUDConfig) ComposerHUDConfig {
 	// 提示词优化风格已收敛为统一简洁明了，旧配置中的其他枚举值统一归并为 concise
@@ -193,6 +206,7 @@ type ComposerHUDSubagentSummary struct {
 // ComposerHUDMetrics 推送给已注入宿主 Composer HUD 的完整指标快照
 type ComposerHUDMetrics struct {
 	ConversationID string                      `json:"conversation_id,omitempty"`
+	Language       string                      `json:"language,omitempty"`
 	SourceKind     string                      `json:"source_kind,omitempty"`
 	SourceLabel    string                      `json:"source_label,omitempty"`
 	RequestRefresh bool                        `json:"request_refresh,omitempty"`

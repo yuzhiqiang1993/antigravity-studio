@@ -109,6 +109,10 @@ func (s *StudioService) findValidLocalLiveStep(
 }
 
 func resolveLocalStepAction(step *session.SessionDBLiveStep) (actionKind, toolName, actionLabel, actionTarget string) {
+	return resolveLocalStepActionForLang(step, "zh-CN")
+}
+
+func resolveLocalStepActionForLang(step *session.SessionDBLiveStep, lang string) (actionKind, toolName, actionLabel, actionTarget string) {
 	if step == nil {
 		return "", "", "", ""
 	}
@@ -117,32 +121,33 @@ func resolveLocalStepAction(step *session.SessionDBLiveStep) (actionKind, toolNa
 		if tn == "" {
 			tn = "ask_question"
 		}
-		return "local_tool", tn, "等待确认", step.Target
+		return "local_tool", tn, hudLocalizedText(lang, "等待确认", "Wait Confirm"), step.Target
 	}
 	if step.StepType == 23 {
-		return "compression_task", "", "上下文压缩", ""
+		return "compression_task", "", hudLocalizedText(lang, "上下文压缩", "Context Compression"), ""
 	}
 	if step.StepType == 15 {
-		return "thinking", "", "模型思考", ""
+		return "thinking", "", hudLocalizedText(lang, "模型思考", "Thinking"), ""
 	}
 	if tn := strings.TrimSpace(step.ToolName); tn != "" {
-		return "local_tool", tn, model.ResolveToolActionLabel(tn), step.Target
+		return "local_tool", tn, model.ResolveToolActionLabelForLang(tn, lang), step.Target
 	}
-	return "local_tool", "run_command", "执行命令", step.Target
+	return "local_tool", "run_command", hudLocalizedText(lang, "执行命令", "Run Command"), step.Target
 }
 
 func (s *StudioService) applyLocalStepHUDMetrics(
 	base *model.ComposerHUDMetrics,
 	sess *model.ActiveSessionNodeState,
 	convID string,
+	lang string,
 	nowMs int64,
 ) *model.ComposerHUDMetrics {
 	if base == nil || sess == nil {
 		return base
 	}
-	actionKind, actionLabel, actionTarget := model.ResolveSessionActionLabel(sess)
+	actionKind, actionLabel, actionTarget := model.ResolveSessionActionLabelForLang(sess, lang)
 	if actionLabel == "" {
-		actionLabel = "执行命令"
+		actionLabel = hudLocalizedText(lang, "执行命令", "Run Command")
 	}
 	if actionTarget == "" {
 		actionTarget = sess.ActionTarget
@@ -158,6 +163,7 @@ func (s *StudioService) applyLocalStepHUDMetrics(
 	elapsedMs := max(0, nowMs-startedAtMs)
 
 	out := *base
+	out.Language = lang
 	out.SourceLabel = actionLabel
 	out.UpdatedAt = nowMs
 

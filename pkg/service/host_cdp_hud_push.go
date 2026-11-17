@@ -62,6 +62,7 @@ func (s *StudioService) startHUDPushWorkerLocked(ctx context.Context) {
 				if len(queuedIDs) == 0 {
 					if hasRefreshSignal {
 						refreshPayload, err := json.Marshal(&model.ComposerHUDMetrics{
+							Language:       s.currentHUDLanguage(),
 							RequestRefresh: true,
 							OptimizeStyle:  s.currentOptimizeStyle(),
 							OptimizeModel:  s.currentOptimizeModel(),
