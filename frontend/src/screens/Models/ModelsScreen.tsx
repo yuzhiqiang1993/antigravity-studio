@@ -213,7 +213,11 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
       : currentEmail ? s.modelsOfficialAccountNotImported : s.modelsOfficialAccountNotLoggedIn
     : null;
   const accountOptions = [
-    { value: '', label: `${s.modelsOfficialAccountCurrent} · ${displayMaskedEmail(currentEmail, isPrivacyMode, s.modelsOfficialAccountNotLoggedIn)}${currentEmail && !accounts.some((a) => a.profile.email.trim().toLowerCase() === currentEmail) ? ` · ${s.modelsOfficialAccountNotImported}` : ''}` },
+    {
+      value: '',
+      label: `${s.modelsOfficialAccountCurrent} · ${displayMaskedEmail(currentEmail, isPrivacyMode, s.modelsOfficialAccountNotLoggedIn)}${currentEmail && !accounts.some((a) => a.profile.email.trim().toLowerCase() === currentEmail) ? ` · ${s.modelsOfficialAccountNotImported}` : ''}`,
+      description: s.modelsOfficialAccountFollowHost,
+    },
     ...accounts.map((account) => ({ value: account.id, label: displayMaskedEmail(account.profile.email, isPrivacyMode) })),
     ...(selectedAccountID && !selectedAccount ? [{ value: selectedAccountID, label: s.modelsOfficialAccountMissing }] : []),
   ];
@@ -343,7 +347,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
       const raw = await StudioApi.getOfficialCatalogRaw();
       setJsonCopied(false);
       setDebugJsonState({
-        title: s.modelsRawJsonTitle || '官方目录原始报文',
+        title: s.modelsRawJsonTitle || '官方模型列表原始 JSON',
         json: raw || '{\n  "models": []\n}',
       });
     } catch (err) {
@@ -356,7 +360,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
       const modified = await StudioApi.getOfficialCatalogModified();
       setJsonCopied(false);
       setDebugJsonState({
-        title: s.modelsModifiedJsonTitle || '代理修改后报文',
+        title: s.modelsModifiedJsonTitle || '下发给客户端的模型列表 JSON',
         json: modified || '{\n  "models": []\n}',
       });
     } catch (err) {

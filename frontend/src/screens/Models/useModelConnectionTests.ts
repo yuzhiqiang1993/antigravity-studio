@@ -58,13 +58,13 @@ export function useModelConnectionTests(
       if (source !== useModelStore.getState().catalogSource) return;
       const elapsed = Math.round(performance.now() - startTime);
       const duration = `${elapsed}ms`;
-      const summary = fillTemplate(s.modelsTestSuccess, { latency: duration }) || `测试成功 (${duration})`;
+      const summary = fillTemplate(s.modelsTestSuccess, { latency: duration }) || `连通正常 (${duration})`;
       setOfficialTestSummaryText(summary);
       setIsOfficialTestSuccess(true);
       notify.success(summary);
     } catch (err: any) {
       if (source !== useModelStore.getState().catalogSource) return;
-      const failedText = s.modelsTestFailed || '测试失败';
+      const failedText = s.modelsTestFailed || '连通失败';
       setOfficialTestSummaryText(failedText);
       setIsOfficialTestSuccess(false);
       notify.error(maskTextEmails(`${failedText}: ${err?.message || '未知异常'}`, usePrivacyStore.getState().isPrivacyMode));
@@ -87,7 +87,7 @@ export function useModelConnectionTests(
           return next;
         });
       }
-      notify.info('正在并发测试该服务商下的所有模型连通性...');
+      notify.info('正在测试该服务商下的模型连通性…');
       const returnedIds = new Set<string>();
       try {
         const results = await StudioApi.testProviderModels(providerId);
@@ -169,16 +169,16 @@ export function useModelConnectionTests(
 
         if (isSuccess) {
           const latencyLabel = latencyMs < 1000 ? `${latencyMs}ms` : `${(latencyMs / 1000).toFixed(2)}s`;
-          notify.success(`模型「${modelLabel}」连通成功 (${latencyLabel})`);
+          notify.success(`模型「${modelLabel}」连通正常 (${latencyLabel})`);
         } else {
           setFailureDetail({
             modelName: modelLabel,
-            errorMessage: error ?? '测试未返回明确成功结果',
+            errorMessage: error ?? '测试未返回明确结果',
             statusCode: res?.status_code,
             latencyMs,
             onRetry: () => handleTestSingleModel(model),
           });
-          notify.error(`模型「${modelLabel}」测试失败: ${error}`);
+          notify.error(`模型「${modelLabel}」连通失败: ${error}`);
         }
       } catch (err: any) {
         setModelTestStatuses((prev) => ({
