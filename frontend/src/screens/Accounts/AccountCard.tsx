@@ -26,7 +26,9 @@ import { argonQuotaDisplay } from './argonQuota';
 import {
   accountCapabilities,
   extractFeatureCapabilities,
+  formatCompactFeatureLabel,
   formatFeatureCapabilityTooltip,
+  partitionFeatureCapabilities,
   runtimeSchedulingGroup,
   type FeatureModelCapability,
   type SchedulingGroup,
@@ -488,12 +490,12 @@ const RingQuotaRow: React.FC<{
 
       <div className="flex shrink-0 items-center gap-1.5">
         <span
-          className="min-w-[64px] text-right font-mono text-[16px] font-bold tabular-nums whitespace-nowrap"
+          className="min-w-[64px] text-right font-mono text-[15.5px] font-bold tabular-nums whitespace-nowrap"
           style={{ color: barColor }}
         >
           {unavailable ? '—' : `${formatQuotaPercent(animatedPct)}%`}
         </span>
-        <StudioCircularGauge percentage={pct} barColor={barColor} size={26} strokeWidth={4.5} />
+        <StudioCircularGauge percentage={pct} barColor={barColor} size={24} strokeWidth={4} />
       </div>
     </div>
   );
@@ -511,8 +513,8 @@ const MissingQuotaRow: React.FC<{ label: string; description: string }> = ({ lab
         </span>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
-        <span className="min-w-[64px] text-right font-mono text-[16px] font-bold tabular-nums whitespace-nowrap text-[var(--studio-text-muted)]">--%</span>
-        <StudioCircularGauge percentage={0} barColor="transparent" size={26} strokeWidth={4.5} />
+        <span className="min-w-[64px] text-right font-mono text-[15.5px] font-bold tabular-nums whitespace-nowrap text-[var(--studio-text-muted)]">--%</span>
+        <StudioCircularGauge percentage={0} barColor="transparent" size={24} strokeWidth={4} />
       </div>
     </div>
   );
@@ -598,7 +600,7 @@ const RingQuotaMatrixBlock: React.FC<{
         ? t('accountsQuotaFetchFailed')
         : t('accountsNoQuotaData'));
     return (
-      <div className="flex w-full flex-col gap-2 py-1.5">
+      <div className="flex w-full flex-col gap-1.5 py-0.5">
         {header}
         {[t('accountsQuotaFiveHour'), t('accountsQuotaWeekly')].map((label) => (
           <div key={label} className="flex h-11 w-full items-center justify-between">
@@ -625,7 +627,7 @@ const RingQuotaMatrixBlock: React.FC<{
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               <span
-                className="min-w-[64px] text-right font-mono text-[16px] font-bold tabular-nums whitespace-nowrap"
+                className="min-w-[64px] text-right font-mono text-[15.5px] font-bold tabular-nums whitespace-nowrap"
                 style={{ color: 'var(--studio-text-muted, #4B5B70)' }}
               >
                 --%
@@ -633,18 +635,25 @@ const RingQuotaMatrixBlock: React.FC<{
               <StudioCircularGauge
                 percentage={0}
                 barColor="transparent"
-                size={26}
-                strokeWidth={4.5}
+                size={24}
+                strokeWidth={4}
               />
             </div>
           </div>
         ))}
+        <div className="pt-0.5">
+          <FeatureCapabilityBadges
+            features={features ?? []}
+            isDark={isDark}
+            emptyLabel={t('accountsNoFeatureModels')}
+          />
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="flex w-full flex-col gap-2 py-1.5">
+    <div className="flex w-full flex-col gap-1.5 py-0.5">
       {header}
       {fiveHour ? (
         <RingQuotaRow
@@ -671,11 +680,13 @@ const RingQuotaMatrixBlock: React.FC<{
       ) : (
         <MissingQuotaRow label={t('accountsQuotaWeekly')} description={t('accountsNoQuotaData')} />
       )}
-      {features && features.length > 0 && (
-        <div className="pt-0.5">
-          <FeatureCapabilityBadges features={features} isDark={isDark} />
-        </div>
-      )}
+      <div className="pt-0.5">
+        <FeatureCapabilityBadges
+          features={features ?? []}
+          isDark={isDark}
+          emptyLabel={t('accountsNoFeatureModels')}
+        />
+      </div>
     </div>
   );
 };
@@ -847,47 +858,64 @@ const CompactQuotaBar: React.FC<{
 const FeatureCapabilityBadges: React.FC<{
   features: FeatureModelCapability[];
   isDark: boolean;
-}> = ({ features, isDark }) => {
+  emptyLabel: string;
+}> = ({ features, isDark, emptyLabel }) => {
   const { language, t } = useTranslation();
-  if (features.length === 0) return null;
   const resolvedLanguage: 'zh-CN' | 'en-US' =
     language === 'en-US' || (!language && t('navAccounts') === 'Accounts') ? 'en-US' : 'zh-CN';
+
+  if (features.length === 0) {
+    return (
+      <div className="flex h-[22px] w-full items-center overflow-hidden">
+        <span className="truncate text-[11px] font-medium text-[var(--studio-text-muted,#4B5B70)] select-none">
+          {emptyLabel}
+        </span>
+      </div>
+    );
+  }
+
+  const { visible, overflow } = partitionFeatureCapabilities(features);
+  const overflowTooltip = overflow
+    .map((feat) => formatFeatureCapabilityTooltip(feat, resolvedLanguage))
+    .join('\n');
+
   return (
-    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-      {features.map((feat) => {
+    <div className="flex h-[22px] w-full flex-nowrap items-center gap-1.5 overflow-hidden">
+      {visible.map((feat) => {
         const isSupported = feat.status === 'supported';
         const isNotice = feat.status === 'notice';
         const tooltip = formatFeatureCapabilityTooltip(feat, resolvedLanguage);
+        const shortLabel = formatCompactFeatureLabel(feat);
 
-        // 跟随当前 MD3 主题色板：可用模型使用 primary 主色系，提醒态使用主题中性容器配警告圆点，未开通使用虚线弱化态
+        // 轻量化降噪：可用态以浅中性底 + 主色圆点退居辅助层，高亮提醒与未开通虚线保持语义辨识
         const bg = isSupported
-          ? `color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) ${isDark ? 55 : 75}%, transparent)`
+          ? `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${isDark ? 72 : 88}%, transparent)`
           : isNotice
-          ? `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${isDark ? 65 : 78}%, transparent)`
-          : `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${isDark ? 25 : 35}%, transparent)`;
+          ? `color-mix(in srgb, var(--studio-status-warning-container, #FEF3C7) ${isDark ? 42 : 70}%, transparent)`
+          : 'transparent';
 
         const text = isSupported
-          ? 'var(--md-sys-color-on-primary-container, #075985)'
+          ? 'var(--md-sys-color-on-surface, #0F172A)'
           : isNotice
-          ? 'var(--md-sys-color-on-surface-variant, #334155)'
+          ? 'var(--studio-status-on-warning-container, #78350F)'
           : 'var(--studio-text-muted, #4B5B70)';
 
         const border = isSupported
-          ? `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${isDark ? 36 : 22}%, transparent)`
+          ? 'transparent'
           : isNotice
-          ? `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 65 : 75}%, transparent)`
-          : `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 55 : 65}%, transparent)`;
+          ? `color-mix(in srgb, var(--studio-status-warning, #B45309) ${isDark ? 35 : 22}%, transparent)`
+          : `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 60 : 80}%, transparent)`;
 
         const dotBg = isSupported
-          ? 'var(--md-sys-color-on-primary-container, #075985)'
+          ? 'var(--md-sys-color-primary, #0284C7)'
           : isNotice
-          ? 'var(--studio-status-warning, #92400E)'
-          : 'var(--studio-text-muted, #4B5B70)';
+          ? 'var(--studio-status-warning, #B45309)'
+          : 'var(--md-sys-color-outline, #94A3B8)';
 
         return (
           <StudioTooltip key={feat.key} text={tooltip} position="below">
             <span
-              className={`inline-flex h-5 items-center gap-1.5 rounded-md border px-1.5 text-[10.5px] font-semibold leading-none whitespace-nowrap select-none cursor-default transition-all hover:brightness-105 ${
+              className={`inline-flex h-[21px] shrink-0 items-center gap-1.5 rounded-[5px] border px-[7px] text-[11px] font-semibold leading-none whitespace-nowrap select-none cursor-default transition-all hover:brightness-95 ${
                 !isSupported && !isNotice ? 'border-dashed' : ''
               }`}
               style={{
@@ -902,11 +930,24 @@ const FeatureCapabilityBadges: React.FC<{
                   backgroundColor: dotBg,
                 }}
               />
-              <span>{feat.displayName}</span>
+              <span>{shortLabel}</span>
             </span>
           </StudioTooltip>
         );
       })}
+      {overflow.length > 0 && (
+        <StudioTooltip text={overflowTooltip} position="below">
+          <span
+            className="inline-flex h-[21px] shrink-0 items-center rounded-[5px] px-1.5 font-mono text-[11px] font-bold leading-none tabular-nums whitespace-nowrap select-none cursor-default"
+            style={{
+              backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-container-highest, #E2E8F0) ${isDark ? 75 : 85}%, transparent)`,
+              color: 'var(--md-sys-color-on-surface-variant, #334155)',
+            }}
+          >
+            +{overflow.length}
+          </span>
+        </StudioTooltip>
+      )}
     </div>
   );
 };
@@ -1181,7 +1222,7 @@ const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = ({
   );
 
   return (
-    <div className="flex w-full flex-1 flex-col gap-3 px-4 py-5">
+    <div className="flex w-full flex-1 flex-col gap-2 px-4 py-3.5">
       {/* 1. 身份行：邮箱 + 备注（左） + 订阅徽章（右） */}
       <div className="flex h-6 w-full items-center justify-between">
         <div className="flex min-w-0 flex-1 items-center pr-1.5">
@@ -1331,11 +1372,13 @@ const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = ({
             descriptionOverride={argon?.state === 'shared' ? t('accountsArgonShared') : undefined}
             isDark={isDark}
           />
-          {advancedGeminiFeatures.length > 0 && (
-            <div className="pt-1.5">
-              <FeatureCapabilityBadges features={advancedGeminiFeatures} isDark={isDark} />
-            </div>
-          )}
+          <div className="pt-1.5">
+            <FeatureCapabilityBadges
+              features={advancedGeminiFeatures}
+              isDark={isDark}
+              emptyLabel={t('accountsNoAdvancedFeatureModels')}
+            />
+          </div>
         </div>
       )}
 

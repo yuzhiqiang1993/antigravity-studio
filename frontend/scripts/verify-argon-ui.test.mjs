@@ -1728,3 +1728,55 @@ test('ModelDispatchConfigSection filters unavailable and 429 accounts, limits bu
   removeBtn.props.onClick();
   assert.deepEqual(latestPreferred, { 'gemini-4-argon': ['ok-account'] });
 });
+
+test('account cards keep uniform single-line short capability tracks with +N overflow and empty slots', () => {
+  dictionary = zhCN;
+  const std5hReset = 2_100_000_000;
+  const stdWeeklyReset = 2_100_100_000;
+  const advWeeklyReset = 2_100_200_000;
+  const fullSnap = {
+    paidTierId: 'g1-pro-tier',
+    groups: [
+      {
+        id: 'gemini',
+        family: 'gemini',
+        buckets: [
+          { id: 'gemini-5h', window: '5h', remainingFraction: 0.98, resetTimeEpochSeconds: std5hReset, percentage: 98, isExhausted: false },
+          { id: 'gemini-weekly', window: 'weekly', remainingFraction: 0.73, resetTimeEpochSeconds: stdWeeklyReset, percentage: 73, isExhausted: false },
+        ],
+      },
+      {
+        id: 'gemini-argon',
+        family: 'gemini',
+        buckets: [
+          { id: 'gemini-argon-weekly', window: 'weekly', remainingFraction: 0.92, resetTimeEpochSeconds: advWeeklyReset, percentage: 92, isExhausted: false },
+        ],
+      },
+    ],
+    models: [
+      { id: 'gemini-4-hydrogen-high', displayName: 'Gemini 4 Hydrogen (High)', family: 'gemini', window: '5h', remainingFraction: 0.98, resetTimeEpochSeconds: std5hReset, percentage: 98, isExhausted: false, agentSortOrder: 0 },
+      { id: 'gemini-3.8-flash-high', displayName: 'Gemini 3.8 Flash (High)', family: 'gemini', window: '5h', remainingFraction: 0.98, resetTimeEpochSeconds: std5hReset, percentage: 98, isExhausted: false, agentSortOrder: 1 },
+      { id: 'gemini-4-argon-high', displayName: 'Gemini 4 Argon (High)', family: 'gemini', window: 'weekly', remainingFraction: 0.92, resetTimeEpochSeconds: advWeeklyReset, percentage: 92, isExhausted: false, agentSortOrder: 2 },
+      { id: 'orchestrator-argon', displayName: 'Orchestrator (Argon)', family: 'gemini', window: 'weekly', remainingFraction: 0.92, resetTimeEpochSeconds: advWeeklyReset, percentage: 92, isExhausted: false, agentSortOrder: 3 },
+      { id: 'gemini-4-carbon-high', displayName: 'Gemini 4 Carbon (High)', family: 'gemini', window: 'weekly', remainingFraction: 0.92, resetTimeEpochSeconds: advWeeklyReset, percentage: 92, isExhausted: false, agentSortOrder: 4 },
+      { id: 'gemini-4-nebula-high', displayName: 'Gemini 4 Nebula (High)', family: 'gemini', window: 'weekly', remainingFraction: 0.92, resetTimeEpochSeconds: advWeeklyReset, percentage: 92, isExhausted: false, agentSortOrder: 5 },
+    ],
+  };
+
+  const fullHtml = renderCard({ quotaSnapshot: fullSnap });
+  assert.ok(fullHtml.includes('>Hydrogen<'));
+  assert.ok(fullHtml.includes('>3.8 Flash<'));
+  assert.ok(fullHtml.includes('>Argon<'));
+  assert.ok(fullHtml.includes('>Orchestrator<'));
+  assert.ok(fullHtml.includes('>Carbon<'));
+  assert.ok(fullHtml.includes('>+1<'));
+  assert.ok(fullHtml.includes('Gemini 4 Nebula：当前可用'));
+  assert.ok(!fullHtml.includes('>Gemini 4 Argon<'));
+  assert.ok(!fullHtml.includes('>Orchestrator (Argon)<'));
+
+  const emptyHtml = renderCard({ quotaSnapshot: { paidTierId: 'free-tier', groups: [], models: [] } });
+  assert.ok(emptyHtml.includes(zhCN.accountsNoFeatureModels));
+  assert.ok(emptyHtml.includes(zhCN.accountsNoAdvancedFeatureModels));
+  assert.equal((emptyHtml.match(/h-\[22px\]/g) || []).length, 2);
+  assert.equal((fullHtml.match(/h-\[22px\]/g) || []).length, 2);
+});
