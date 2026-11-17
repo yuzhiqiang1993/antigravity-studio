@@ -937,3 +937,26 @@ func TestStudioServiceSearchAndSetModelPricingOverride(t *testing.T) {
 		t.Fatalf("expected unpriced after clearing override, got %+v", stats)
 	}
 }
+
+func TestResolveLocalCandidateHostCanonicalDisplayNames(t *testing.T) {
+	cases := []struct {
+		clientSource string
+		srcType      model.SessionSourceType
+		wantHost     string
+		wantClient   string
+	}{
+		{"VS Code", model.SessionSourceVSCode, "vscode", "VS Code"},
+		{"Antigravity for VS Code", model.SessionSourceStandaloneApp, "vscode", "VS Code"},
+		{"", model.SessionSourceVSCode, "vscode", "VS Code"},
+		{"Antigravity App", model.SessionSourceStandaloneApp, "app", "Antigravity App"},
+		{"Antigravity IDE", model.SessionSourceIDE, "ide", "Antigravity IDE"},
+		{"Antigravity CLI", model.SessionSourceCLI, "cli", "Antigravity CLI"},
+	}
+	for _, tc := range cases {
+		gotHost, gotClient := resolveLocalCandidateHost(tc.clientSource, tc.srcType)
+		if gotHost != tc.wantHost || gotClient != tc.wantClient {
+			t.Fatalf("resolveLocalCandidateHost(%q, %q) = (%q, %q), want (%q, %q)",
+				tc.clientSource, tc.srcType, gotHost, gotClient, tc.wantHost, tc.wantClient)
+		}
+	}
+}

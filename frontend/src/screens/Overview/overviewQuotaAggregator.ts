@@ -11,7 +11,7 @@ import {
   resolveQuotaPercent,
 } from '../../utils/quotaFormat.ts';
 import type { SessionFlowPhase, TargetCardNode, TopologySession } from './types.ts';
-import { targetCardKey } from './types.ts';
+import { deduplicateClientSourceNames, targetCardKey } from './types.ts';
 
 const PHASE_WEIGHTS: Record<SessionFlowPhase, number> = {
   STREAMING_BACK: 0,
@@ -269,7 +269,7 @@ export function aggregateByAccountAndModel(
       sessionIds: distinctSessions,
       requestIds: Array.from(new Set(list.map((s) => s.requestId))),
       phase: dominant,
-      clientSourceNames: Array.from(new Set(list.map((s) => s.clientSourceName))),
+      clientSourceNames: deduplicateClientSourceNames(list.map((s) => s.clientSourceName)),
       sourceHost: first.sourceHost,
       isSubagent: list.some((s) => s.isSubagent),
       isActivelyWorking: list.some((s) => s.isActivelyWorking),

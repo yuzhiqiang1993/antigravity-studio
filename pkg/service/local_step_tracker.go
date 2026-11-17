@@ -594,7 +594,7 @@ func resolveLocalCandidateHost(clientSource string, srcType model.SessionSourceT
 	case strings.Contains(lower, "ide"):
 		return "ide", "Antigravity IDE"
 	case strings.Contains(lower, "vscode") || strings.Contains(lower, "vs code") || strings.Contains(lower, "extension") || strings.Contains(lower, "cockpit"):
-		return "vscode", "Antigravity for VS Code"
+		return "vscode", "VS Code"
 	case strings.Contains(lower, "cli") || strings.Contains(lower, "agy"):
 		return "cli", "Antigravity CLI"
 	case strings.Contains(lower, "app"):
@@ -604,7 +604,7 @@ func resolveLocalCandidateHost(clientSource string, srcType model.SessionSourceT
 	case model.SessionSourceIDE:
 		return "ide", "Antigravity IDE"
 	case model.SessionSourceVSCode:
-		return "vscode", "Antigravity for VS Code"
+		return "vscode", "VS Code"
 	case model.SessionSourceCLI:
 		return "cli", "Antigravity CLI"
 	default:
