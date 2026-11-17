@@ -68,6 +68,28 @@ const CapabilityPill: React.FC<CapabilityPillProps> = ({ icon, label, fgVar, bgV
   );
 };
 
+/** 计算可用上下文占模型物理总窗的刻度百分比（返回 null 表示不显示比例条填充）。 */
+function computeAllocationRatio(state: UniversalModelCardUiState): number | null {
+  const total = state.contextTokens;
+  const effective = state.effectiveContextTokens;
+  if (!total || total <= 0 || !effective || effective <= 0) return null;
+  const pct = Math.round((effective / total) * 100);
+  return Math.max(6, Math.min(100, pct));
+}
+
+/** 生成自适应主题的双色渐变进度条样式。 */
+function getAllocationBarStyle(ratio: number, isCustom: boolean): React.CSSProperties {
+  return {
+    width: `${ratio}%`,
+    background: isCustom
+      ? 'linear-gradient(90deg, var(--md-sys-color-primary, #2563EB) 0%, color-mix(in srgb, var(--md-sys-color-primary, #0EA5E9) 46%, var(--md-sys-color-tertiary, #06B6D4)) 100%)'
+      : 'linear-gradient(90deg, color-mix(in srgb, var(--md-sys-color-primary, #0EA5E9) 54%, var(--md-sys-color-secondary, #64748B)) 0%, color-mix(in srgb, var(--md-sys-color-tertiary, #14B8A6) 42%, var(--md-sys-color-primary, #38BDF8)) 100%)',
+    boxShadow: isCustom
+      ? '0 0 8px color-mix(in srgb, var(--md-sys-color-primary, #2563EB) 32%, transparent)'
+      : undefined,
+  };
+}
+
 /** 通用模型卡片：模型与操作 → 能力和规格 → 推理档位 → 上下文配置。 */
 export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, testStatus, className }) => {
   const { s } = useTranslation();
@@ -417,61 +439,101 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
         </button>
       )}
 
-      {/* 4. Footer：上下文配置与连通性操作 */}
+      {/* 4. Footer：可用上下文标签 + 配置按钮 + 美化渐变进度条（BYOK 保留连通性操作） */}
       {(() => {
+        const ratio = computeAllocationRatio(state);
+        const trackBg =
+          'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 9%, color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 9%, transparent))';
         const contextLabelNode = (
           <span
-            className="truncate text-[12px] font-medium"
+            className="truncate text-[11.5px] font-medium"
             style={{ color: 'var(--studio-text-tertiary, #475569)' }}
           >
-            {s.modelSpecsContextWindow}
+            {s.modelsContextLimitLabel}
           </span>
         );
-        const policyButton = (
+        const policyBadge = (
+          <span
+            className="inline-flex h-[24px] shrink-0 items-center gap-1 rounded-md border px-2 text-[11.5px] tabular-nums transition-all duration-150 group-hover/policy:brightness-[1.05]"
+            style={{
+              backgroundColor: state.isCompressionCustom
+                ? 'var(--studio-badge-active-bg)'
+                : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 60%, transparent)',
+              borderColor: state.isCompressionCustom
+                ? 'var(--studio-badge-active-border)'
+                : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+              color: state.isCompressionCustom
+                ? 'var(--studio-badge-active-fg)'
+                : 'var(--md-sys-color-on-surface-variant, #475569)',
+              fontWeight: state.isCompressionCustom ? 600 : 500,
+            }}
+          >
+            <span>{state.compressionLabel}</span>
+            <Pencil size={10.5} />
+          </span>
+        );
+        const progressTrack = (
+          <div className="h-[5.5px] w-full overflow-hidden rounded-full" style={{ backgroundColor: trackBg }}>
+            {ratio !== null && (
+              <div
+                className="h-full rounded-full transition-all duration-300 ease-out"
+                style={getAllocationBarStyle(ratio, state.isCompressionCustom)}
+              />
+            )}
+          </div>
+        );
+
+        if (hasConnectivitySlot) {
+          return (
+            <div
+              className="mt-auto flex flex-col gap-2 border-t pt-3"
+              style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)' }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <StudioTooltip text={s.modelsCompressionPolicyLabel} position="above">
+                  <button
+                    type="button"
+                    onClick={state.onEditCompressionPolicy}
+                    aria-label={`${s.modelsCompressionPolicyLabel}: ${state.compressionLabel}`}
+                    className="group/policy flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md transition-opacity active:scale-[0.98]"
+                  >
+                    {contextLabelNode}
+                    {policyBadge}
+                  </button>
+                </StudioTooltip>
+                {renderConnectivityControl()}
+              </div>
+
+              <StudioTooltip text={s.modelsCompressionPolicyLabel} position="above">
+                <button
+                  type="button"
+                  onClick={state.onEditCompressionPolicy}
+                  aria-label={`${s.modelsCompressionPolicyLabel}: ${state.compressionLabel}`}
+                  className="flex w-full cursor-pointer items-center py-0.5 transition-opacity hover:opacity-90"
+                >
+                  {progressTrack}
+                </button>
+              </StudioTooltip>
+            </div>
+          );
+        }
+
+        return (
           <StudioTooltip text={s.modelsCompressionPolicyLabel} position="above">
             <button
               type="button"
               onClick={state.onEditCompressionPolicy}
               aria-label={`${s.modelsCompressionPolicyLabel}: ${state.compressionLabel}`}
-              className="inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 text-[12px] transition-all duration-150 hover:brightness-[1.05] active:scale-[0.98]"
-              style={{
-                backgroundColor: state.isCompressionCustom
-                  ? 'var(--studio-badge-active-bg)'
-                  : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 60%, transparent)',
-                borderColor: state.isCompressionCustom
-                  ? 'var(--studio-badge-active-border)'
-                  : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-                color: state.isCompressionCustom
-                  ? 'var(--studio-badge-active-fg)'
-                  : 'var(--md-sys-color-on-surface-variant, #475569)',
-                fontWeight: state.isCompressionCustom ? 600 : 500,
-              }}
+              className="group/policy mt-auto flex w-full cursor-pointer flex-col gap-1.5 border-t pt-3 text-left transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary)]"
+              style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)' }}
             >
-              <span>{state.compressionLabel}</span>
-              <Pencil size={12} />
+              <div className="flex w-full items-center justify-between gap-2">
+                {contextLabelNode}
+                {policyBadge}
+              </div>
+              {progressTrack}
             </button>
           </StudioTooltip>
-        );
-        return (
-          <div
-            className="mt-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-2 border-t pt-3"
-            style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)' }}
-          >
-            {hasConnectivitySlot ? (
-              <>
-                <div className="flex min-w-0 items-center gap-1.5">
-                  {contextLabelNode}
-                  {policyButton}
-                </div>
-                {renderConnectivityControl()}
-              </>
-            ) : (
-              <>
-                {contextLabelNode}
-                {policyButton}
-              </>
-            )}
-          </div>
         );
       })()}
     </div>

@@ -53,8 +53,10 @@ export function createOfficialCardState(
       ? `${s.modelsOfficialDefault} · ${formatTokenDisplay(officialCatalogPolicy.max_token_limit, s.commonNotSet)}`
       : s.modelsOfficialDefault;
 
+  const contextLimit = resolveOfficialContextLimit(item);
+  const effectiveContextTokens = policy?.max_token_limit ?? officialCatalogPolicy?.max_token_limit ?? contextLimit;
   const contextText = formatTokenDisplay(
-    resolveOfficialContextLimit(item),
+    contextLimit,
     s.commonNotSet,
   );
   const outputText = item.outputTokenLimit
@@ -71,6 +73,8 @@ export function createOfficialCardState(
     isEnabled: !isGroupDisabled(group, disabledCatalogModelIds),
     onToggleEnabled: params.onToggle,
     contextLimitText: contextText,
+    contextTokens: contextLimit ?? null,
+    effectiveContextTokens: effectiveContextTokens ?? null,
     outputLimitText: outputText,
     supportsVision: item.supportsVision,
     supportsTools: item.supportsTools,
@@ -154,6 +158,8 @@ export function createCustomCardState(
     onEdit: params.onEditModel,
     onDelete: params.onDeleteModel,
     contextLimitText: formatTokenDisplay(contextLimit, s.commonNotSet),
+    contextTokens: contextLimit ?? null,
+    effectiveContextTokens: effectivePolicy.max_token_limit ?? null,
     outputLimitText: model.token_limits?.output_token_limit
       ? formatTokenDisplay(model.token_limits.output_token_limit, s.commonNotSet)
       : null,

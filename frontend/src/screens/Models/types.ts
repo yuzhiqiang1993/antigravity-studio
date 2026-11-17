@@ -104,6 +104,8 @@ export interface UniversalModelCardUiState {
   onEdit?: (() => void) | null;
   onDelete?: (() => void) | null;
   contextLimitText: string;
+  contextTokens?: number | null;
+  effectiveContextTokens?: number | null;
   outputLimitText?: string | null;
   supportsVision: boolean;
   supportsTools: boolean;
