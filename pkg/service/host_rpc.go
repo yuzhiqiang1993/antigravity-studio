@@ -321,11 +321,17 @@ func (s *StudioService) RestoreHostProxy(hostType string) error {
 	return err
 }
 
+func (s *StudioService) syncHostLaunchConfig() {
+	if s.configStore != nil {
+		cfg := s.configStore.Get()
+		host.DefaultProcessManager.SetCustomPaths(cfg.CustomHostPaths)
+		host.DefaultProcessManager.SetRemoteDebugLaunch(model.HostTypeApp, model.NormalizeComposerHUDConfig(cfg.ComposerHUD).AutoInject)
+	}
+}
+
 // ControlHostProcess 真实启动、终止或重启宿主进程
 func (s *StudioService) ControlHostProcess(hostType string, action string) (*model.HostControlResult, error) {
-	if s.configStore != nil {
-		host.DefaultProcessManager.SetCustomPaths(s.configStore.Get().CustomHostPaths)
-	}
+	s.syncHostLaunchConfig()
 	res, err := host.DefaultProcessManager.ControlHostProcessContext(s.operationContext(), model.HostType(hostType), action)
 	if err == nil {
 		if s.hostManager != nil {

@@ -270,9 +270,7 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 	s.lifecycleMu.Unlock()
 	defer s.backgroundWG.Done()
 
-	if s.configStore != nil {
-		host.DefaultProcessManager.SetCustomPaths(s.configStore.Get().CustomHostPaths)
-	}
+	s.syncHostLaunchConfig()
 	report, err := func() (report *model.AccountSwitchReport, switchErr error) {
 		if s.hostAccountSync != nil {
 			if err := s.hostAccountSync.BeginSwitch(ctx, req.ApplyToAppCli || req.ApplyToIDE, req.ApplyToIDE); err != nil {
