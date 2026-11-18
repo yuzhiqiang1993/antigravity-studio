@@ -18,6 +18,7 @@ const (
 	CompressionStateAgentMonitoring    ContextCompressionState = "agent_monitoring"
 	CompressionStateTerminalClassifier ContextCompressionState = "terminal_classifier"
 	CompressionStateWebSearch          ContextCompressionState = "web_search"
+	CompressionStatePromptOptimize     ContextCompressionState = "prompt_optimize"
 )
 
 const maxCompressionScanChars = 16384
@@ -92,7 +93,8 @@ func IsAuxiliaryTask(state ContextCompressionState) bool {
 		CompressionStateAgentMonitoring,
 		CompressionStateWebSearch,
 		CompressionStateTerminalClassifier,
-		CompressionStateCompressionTask:
+		CompressionStateCompressionTask,
+		CompressionStatePromptOptimize:
 		return true
 	default:
 		return false

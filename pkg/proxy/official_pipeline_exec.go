@@ -540,7 +540,7 @@ func (p *officialPipeline) writeNoUpstreamResponse() {
 		msg += ": " + p.lastErr.Error()
 	}
 	p.attribution.StatusCode = statusCode
-	log.Printf("[ProxyServer] 上游请求转发异常: %v (lastStatus=%d)", p.lastErr, p.lastStatusCode)
+	log.Printf("[ProxyServer] 上游请求转发异常: %v (lastStatus=%d)", requestLogValue(p.r, p.lastErr), p.lastStatusCode)
 	http.Error(p.w, msg, statusCode)
 	if p.lastErr == nil && p.r.Context().Err() == nil {
 		errorSource = "STUDIO_PROXY"

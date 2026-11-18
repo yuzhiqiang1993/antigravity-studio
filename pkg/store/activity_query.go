@@ -12,12 +12,14 @@ import (
 
 // HTTP 状态码保留上游原值，流读取等终态错误通过错误字段判定。
 const (
-	activityHasErrorSQL                   = "(coalesce(error_source, '') <> '' OR coalesce(error_message, '') <> '')"
-	activitySuccessSQL                    = "(status_code >= 200 AND status_code < 400 AND NOT " + activityHasErrorSQL + ")"
-	activityFailedSQL                     = "(status_code >= 400 OR " + activityHasErrorSQL + ")"
-	activityPendingSQL                    = "((status_code = 0 OR status_code IS NULL) AND NOT " + activityHasErrorSQL + ")"
-	activityTpsEligibleSQL                = activitySuccessSQL + " AND tokens_per_second > 0 AND speed_metrics_version = 5 AND speed_unmeasurable_reason IS NULL"
-	activityAuxiliaryCompressionStatesSQL = "'title_generation', 'chapter_title', 'agent_monitoring', 'web_search', 'terminal_classifier', 'compression_task'"
+	activityHasErrorSQL = "(coalesce(error_source, '') <> '' OR coalesce(error_message, '') <> '')"
+	activitySuccessSQL  = "(status_code >= 200 AND status_code < 400 AND NOT " + activityHasErrorSQL + ")"
+	activityFailedSQL   = "(status_code >= 400 OR " + activityHasErrorSQL + ")"
+	activityPendingSQL  = "((status_code = 0 OR status_code IS NULL) AND NOT " + activityHasErrorSQL + ")"
+	// 仅新增提示词优化不参与对话性能样本，既有辅助任务统计口径不变。
+	activityPerformanceEligibleSQL        = activitySuccessSQL + " AND lower(coalesce(compression_state, '')) <> 'prompt_optimize'"
+	activityTpsEligibleSQL                = activityPerformanceEligibleSQL + " AND tokens_per_second > 0 AND speed_metrics_version = 5 AND speed_unmeasurable_reason IS NULL"
+	activityAuxiliaryCompressionStatesSQL = "'title_generation', 'chapter_title', 'agent_monitoring', 'web_search', 'terminal_classifier', 'compression_task', 'prompt_optimize'"
 )
 
 const fullActivityLogColumns = `
@@ -132,6 +134,48 @@ func (s *ActivityStore) ListRecentSessionActivity(ctx context.Context, sessionID
 	return logs, rows.Err()
 }
 
+// ListPromptOptimizeLogs 获取指定会话与宿主最近 20 条提示词优化日志（最新优先）。
+func (s *ActivityStore) ListPromptOptimizeLogs(ctx context.Context, sessionID, clientSource string) ([]model.ActivityLog, error) {
+	logs := make([]model.ActivityLog, 0)
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return logs, nil
+	}
+	clientKind := strings.ToLower(strings.TrimSpace(clientSource))
+	for _, group := range clientKindAliases {
+		for _, alias := range group.aliases {
+			if clientKind == alias {
+				clientKind = group.kind
+				break
+			}
+		}
+	}
+	switch clientKind {
+	case "app", "ide", "cli", "vscode":
+	default:
+		return nil, fmt.Errorf("unsupported prompt optimize client source: %q", clientSource)
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+fullActivityLogColumns+`
+		FROM activity_logs
+		WHERE session_id = ? AND `+clientKindCaseSQL()+` = ?
+		  AND compression_state = 'prompt_optimize'
+		ORDER BY timestamp DESC, rowid DESC
+		LIMIT 20`, sessionID, clientKind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		log, err := scanFullActivityLog(rows)
+		if err != nil {
+			return nil, err
+		}
+		logs = append(logs, log)
+	}
+	return logs, rows.Err()
+}
+
 // QueryLogs 条件分页查询日志（完整 45 列）
 func (s *ActivityStore) QueryLogs(page, pageSize int, search, modelID string, statusCode int) (model.ActivityLogPage, error) {
 	return s.QueryLogsMulti(page, pageSize, search, modelID, statusCode, nil)
@@ -167,6 +211,7 @@ type searchGroup struct {
 }
 
 var compressionSearchGroups = []searchGroup{
+	{terms: []string{"提示词优化", "prompt optimize", "prompt optimization", "prompt_optimize"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"prompt_optimize"}},
 	{terms: []string{"安全审查", "安全复审", "安全护栏", "护栏", "safety", "monitoring", "agent_monitoring"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"agent_monitoring"}},
 	{terms: []string{"上下文压缩", "压缩任务", "checkpoint"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"compression_task"}},
 	{terms: []string{"压缩上下文", "已压缩", "checkpoint"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"compressed"}},
@@ -473,10 +518,8 @@ func buildActivityWhereInternal(
 			args = append(args, clauseArgs...)
 		}
 		if filter.OnlyAiChat {
-			// 对齐 CMP isAiChatRequest：排除压缩任务/标题生成/联网搜索等辅助请求，
-			// 覆盖官方生成路径与 BYOK 的 chat / messages / responses 协议。
-			whereClauses = append(whereClauses, "(lower(path) LIKE '%generatecontent%' OR lower(path) LIKE '%chat%' OR lower(path) LIKE '%complet%' OR lower(path) LIKE '%messages%' OR lower(path) LIKE '%responses%')")
-			whereClauses = append(whereClauses, "(compression_state IS NULL OR lower(compression_state) NOT IN ("+activityAuxiliaryCompressionStatesSQL+"))")
+			// 提示词优化保留在默认 AI 请求列表；其余辅助任务沿用既有排除口径。
+			whereClauses = append(whereClauses, "(lower(coalesce(compression_state, '')) = 'prompt_optimize' OR ((lower(path) LIKE '%generatecontent%' OR lower(path) LIKE '%chat%' OR lower(path) LIKE '%complet%' OR lower(path) LIKE '%messages%' OR lower(path) LIKE '%responses%') AND (compression_state IS NULL OR lower(compression_state) NOT IN ("+activityAuxiliaryCompressionStatesSQL+"))))")
 		}
 	}
 
@@ -510,7 +553,7 @@ func (s *ActivityStore) QueryLogsMulti(
 	//    - 生成速率要求 Version 5 且无不可测原因，另给 E2E 回退；
 	//    - 缓存命中率分母 = 输入 + 缓存读取 + 缓存写入。
 	//    *Samples 为 0 时前端展示“--”，不能用 0 冒充真实测量值。
-	const success = activitySuccessSQL
+	const success = activityPerformanceEligibleSQL
 	const tpsEligible = activityTpsEligibleSQL
 	const e2eEligible = success + " and output_tokens > 0 and duration_ms > 0"
 	const ttftEligible = success + " and first_token_ms > 0"

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
@@ -174,6 +175,20 @@ func (s *StudioService) optimizePromptWithEndpoint(
 		preferredModel = strings.TrimSpace(composerCfg.OptimizeModel)
 	}
 
+	convID, convValid := normalizeHUDConversationID(req.ConversationID)
+	if !convValid {
+		return nil, errors.New(hudLocalizedText(lang, "会话 ID 格式非法", "Invalid conversation ID"))
+	}
+	started := time.Now()
+	operationID := uuid.NewString()
+	clientSource := promptOptimizeClientSource(ctx)
+	attempts := 0
+	onAttempt := func(attempt session.PromptOptimizeAttempt) {
+		attempts++
+		if shouldRecordPromptOptimizeAttempt(attempt) {
+			s.recordPromptOptimizeAttempt(convID, clientSource, operationID, attempt)
+		}
+	}
 	opCtx, cancel := context.WithTimeout(ctx, 29500*time.Millisecond)
 	defer cancel()
 
@@ -190,11 +205,6 @@ func (s *StudioService) optimizePromptWithEndpoint(
 		} else {
 			httpClient = s.clientRegistry.GlobalAPIClient()
 		}
-	}
-
-	convID, convValid := normalizeHUDConversationID(req.ConversationID)
-	if !convValid {
-		return nil, errors.New(hudLocalizedText(lang, "会话 ID 格式非法", "Invalid conversation ID"))
 	}
 
 	var clientFactory func(*model.AccountInfo) *http.Client
@@ -222,9 +232,22 @@ func (s *StudioService) optimizePromptWithEndpoint(
 		OfficialEndpoint:  strings.TrimSpace(officialEndpoint),
 		LocalProxyBaseURL: localProxy,
 		ForceLocalProxy:   forceLocalProxy,
+		ClientSource:      clientSource,
+		OperationID:       operationID,
+		OnAttempt:         onAttempt,
 	})
 	if err != nil {
-		log.Printf("[ComposerHUD] 提示词优化失败 (preferred=%q): %v", preferredModel, err)
+		if attempts == 0 {
+			cause := err
+			if opCtx.Err() != nil {
+				cause = opCtx.Err()
+			}
+			s.recordPromptOptimizeAttempt(convID, clientSource, operationID, session.PromptOptimizeAttempt{
+				StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: preferredModel, Err: cause,
+			})
+		}
+		source, message := optimizeActivityError(err, 0)
+		log.Printf("[ComposerHUD] 提示词优化失败 (%s): %s", source, message)
 		return nil, err
 	}
 	return out.ToModel(), nil

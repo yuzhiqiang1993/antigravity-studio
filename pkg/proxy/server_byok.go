@@ -138,7 +138,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		if s.configStore != nil {
 			topologyLabel = ResolveTopologyModelLabel(cfg, modelID, bodyBytes, officialIDs)
 		}
-		reqID = s.inFlightRegistry.RegisterSession(r, sessionID, clientSource, accountEmail, topologyLabel, isSubagent, !isBYOK, accountID, attribution)
+		reqID = s.inFlightRegistry.RegisterSession(r, sessionID, clientSource, accountEmail, topologyLabel, isSubagent, !isBYOK, accountID, attribution, sess.Purpose)
 		s.inFlightRegistry.SetContextWeights(reqID, contextWeights)
 		if byokRoute != nil {
 			s.inFlightRegistry.SetContextProfile(reqID, s.ResolveBYOKModelContextProfile(byokRoute, attribution.UpstreamModelID, attribution.RuntimeModelID, attribution.RequestedModelID, modelID))

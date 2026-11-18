@@ -33,6 +33,8 @@ func TestQueryLogsStatisticsUseSuccessfulSamples(t *testing.T) {
 	}
 
 	a := base("stream-success", 200, 2000)
+	// 既有辅助任务仍沿用原性能统计口径。
+	a.CompressionState = strPtr("title_generation")
 	a.FirstTokenMs, a.TokensPerSecond, a.SpeedMetricsVersion = int64Ptr(500), floatPtr(20), &version5
 	a.InputTokens, a.OutputTokens = intPtr(100), intPtr(100)
 	a.CacheReadTokens, a.CacheWriteTokens = intPtr(400), intPtr(100)
@@ -62,7 +64,13 @@ func TestQueryLogsStatisticsUseSuccessfulSamples(t *testing.T) {
 	e.InputTokens, e.OutputTokens = intPtr(25), intPtr(20)
 	e.CacheReadTokens, e.CacheWriteTokens = intPtr(50), intPtr(25)
 
-	for _, item := range []*model.ActivityLog{&a, &b, &c, &d, &e} {
+	f := a
+	f.ID, f.Path, f.CompressionState = "optimize-success", "/studio/prompt-optimize", strPtr("prompt_optimize")
+	g := f
+	g.ID, g.Path, g.StatusCode = "optimize-failed", "/v1/chat/completions", 429
+	// 无 usage 的失败记录保持 Unknown，不补零。
+	g.InputTokens, g.OutputTokens, g.CacheReadTokens, g.CacheWriteTokens = nil, nil, nil, nil
+	for _, item := range []*model.ActivityLog{&a, &b, &c, &d, &e, &f, &g} {
 		writer.Enqueue(item, nil)
 	}
 	if err := writer.Close(); err != nil {
@@ -81,8 +89,8 @@ func TestQueryLogsStatisticsUseSuccessfulSamples(t *testing.T) {
 	}
 	stats := page.Statistics
 
-	if stats.TotalCount != 5 || stats.FailedCount != 2 {
-		t.Fatalf("total/failed = %d/%d, want 5/2", stats.TotalCount, stats.FailedCount)
+	if stats.TotalCount != 7 || stats.FailedCount != 3 {
+		t.Fatalf("total/failed = %d/%d, want 7/3", stats.TotalCount, stats.FailedCount)
 	}
 	if stats.FirstTokenSamples != 1 || stats.AverageFirstTokenMs != 500 {
 		t.Fatalf("ttft samples/avg = %d/%v, want 1/500", stats.FirstTokenSamples, stats.AverageFirstTokenMs)
@@ -96,15 +104,15 @@ func TestQueryLogsStatisticsUseSuccessfulSamples(t *testing.T) {
 	if stats.DurationSamples != 3 || math.Abs(stats.AverageDuration-2000) > 0.001 {
 		t.Fatalf("duration samples/avg = %d/%v, want 3/2000", stats.DurationSamples, stats.AverageDuration)
 	}
-	if stats.CacheSamples != 4 || math.Abs(stats.CacheHitRate-450.0/1050.0*100) > 0.01 {
-		t.Fatalf("cache samples/rate = %d/%v, want 4/%v", stats.CacheSamples, stats.CacheHitRate, 450.0/1050.0*100)
+	if stats.CacheSamples != 5 || math.Abs(stats.CacheHitRate-850.0/1650.0*100) > 0.01 {
+		t.Fatalf("cache samples/rate = %d/%v, want 5/%v", stats.CacheSamples, stats.CacheHitRate, 850.0/1650.0*100)
 	}
 	for _, tc := range []struct {
 		status string
 		want   int
 	}{
-		{"success", 3},
-		{"failed", 2},
+		{"success", 4},
+		{"failed", 3},
 	} {
 		filtered, err := reader.QueryLogsMulti(1, 20, "", "", 0, &model.ActivityLogFilter{Statuses: []string{tc.status}})
 		if err != nil {
@@ -160,7 +168,9 @@ func TestGetModelLatencyOverviewMatchesOverallStatistics(t *testing.T) {
 		ErrorMessage: strPtr("unexpected EOF"),
 	}
 
-	for _, item := range []*model.ActivityLog{&l1, &l2, &l3, &l4} {
+	l5 := l1
+	l5.ID, l5.Path, l5.CompressionState = "m1-optimize", "/studio/prompt-optimize", strPtr("prompt_optimize")
+	for _, item := range []*model.ActivityLog{&l1, &l2, &l3, &l4, &l5} {
 		writer.Enqueue(item, nil)
 	}
 	if err := writer.Close(); err != nil {
@@ -191,8 +201,12 @@ func TestGetModelLatencyOverviewMatchesOverallStatistics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get today stats: %v", err)
 	}
-	if todayRequests != 4 || math.Abs(avgLatencySec-3) > 0.001 {
-		t.Errorf("today requests/avg = %d/%v, want 4/3s", todayRequests, avgLatencySec)
+	if todayRequests != 5 || math.Abs(avgLatencySec-3) > 0.001 {
+		t.Errorf("today requests/avg = %d/%v, want 5/3s", todayRequests, avgLatencySec)
+	}
+	tray, err := reader.GetTodayTrayMetrics()
+	if err != nil || tray.TodayRequests != 5 || math.Abs(tray.AvgLatencySec-3) > 0.001 || tray.AvgTPS != 50 {
+		t.Errorf("tray metrics = %+v, err = %v", tray, err)
 	}
 
 	// 3. 验证整体汇总与主界面 KPI 严格对齐
@@ -220,8 +234,8 @@ func TestGetModelLatencyOverviewMatchesOverallStatistics(t *testing.T) {
 	if mod1.ModelID != m1 {
 		t.Errorf("first model = %s, want %s", mod1.ModelID, m1)
 	}
-	if mod1.CompletedCount != 2 || mod1.TotalRequests != 2 {
-		t.Errorf("mod1 completed/total = %d/%d, want 2/2", mod1.CompletedCount, mod1.TotalRequests)
+	if mod1.CompletedCount != 2 || mod1.TotalRequests != 3 {
+		t.Errorf("mod1 completed/total = %d/%d, want 2/3", mod1.CompletedCount, mod1.TotalRequests)
 	}
 	if mod1.AverageFirstTokenMs != 500 { // (400 + 600) / 2
 		t.Errorf("mod1 avg ttft = %d, want 500", mod1.AverageFirstTokenMs)
@@ -264,6 +278,7 @@ func TestQuerySessionTokenStats(t *testing.T) {
 	modelAux := "gemini-2.5-flash"
 	compNone := "none"
 	compTitle := "title_generation"
+	compOptimize := "prompt_optimize"
 
 	entries := []*model.ActivityLog{
 		{
@@ -293,6 +308,12 @@ func TestQuerySessionTokenStats(t *testing.T) {
 			InputTokens: intPtr(300), OutputTokens: intPtr(20), TotalTokens: intPtr(320),
 		},
 	}
+	entries = append(entries, &model.ActivityLog{
+		ID: "turn-5-optimize", Timestamp: 5000, SessionID: &sid,
+		Method: "POST", Path: "/studio/prompt-optimize", StatusCode: 200,
+		ModelID: &modelAux, CompressionState: &compOptimize,
+		InputTokens: intPtr(100), OutputTokens: intPtr(20), TotalTokens: intPtr(120),
+	})
 	for _, item := range entries {
 		writer.Enqueue(item, nil)
 	}
@@ -314,9 +335,9 @@ func TestQuerySessionTokenStats(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing session stats for %s", sid)
 	}
-	// TotalTokens 包含全部 4 次请求: 5800 + 74400 + 700 + 320 = 81220
-	if got.TotalTokens != 81220 {
-		t.Fatalf("TotalTokens = %d, want 81220", got.TotalTokens)
+	// TotalTokens 包含优化请求消耗，但不改变主对话次数与上下文。
+	if got.TotalTokens != 81340 {
+		t.Fatalf("TotalTokens = %d, want 81340", got.TotalTokens)
 	}
 	// ModelCallCount 仅统计主对话成功请求: turn-1 + turn-2-main = 2
 	if got.ModelCallCount != 2 {

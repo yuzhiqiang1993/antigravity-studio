@@ -24,6 +24,7 @@ type StreamObserver interface {
 
 // SSEMetrics 兼容既有调用方的流式性能指标结构体
 type SSEMetrics struct {
+	upstreamUsage               *NeutralUsage
 	historyReplay               *historyReplayReceipt
 	ResponseError               bool
 	ResponseID                  string
@@ -619,7 +620,7 @@ func (o *DefaultStreamObserver) recordThoughtSignature(sig string) {
 }
 
 // Finalize 最终计算流式指标，生成 model.StreamMetrics
-func (o *DefaultStreamObserver) Finalize(durationMs int64, statusCode int) *model.StreamMetrics {
+func (o *DefaultStreamObserver) finishEvents() {
 	if o.eventOverflow {
 		o.dropEvent()
 	} else if o.eventBuffer.Len() > 0 {
@@ -629,6 +630,11 @@ func (o *DefaultStreamObserver) Finalize(durationMs int64, statusCode int) *mode
 		}
 		o.processEvent(time.Now())
 	}
+
+}
+
+func (o *DefaultStreamObserver) Finalize(durationMs int64, statusCode int) *model.StreamMetrics {
+	o.finishEvents()
 
 	// 真实流式生成量包含同一时间窗内吐出的 reasoningTokens（thinking 与可见内容共用 firstTokenMs..lastTokenMs）；
 	// 仅在上游终态 usage 可用时采用，避免 Anthropic message_start 的占位 1 token 覆盖实测分片累计。

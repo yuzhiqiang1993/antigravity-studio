@@ -245,6 +245,9 @@ func (s *StudioService) findActiveInFlightSession(convID string) *model.ActiveSe
 	var retiringMatch *model.ActiveSessionNodeState
 	for i := range sessions {
 		sess := &sessions[i]
+		if sess.ActionKind == "prompt_optimize" {
+			continue
+		}
 		if sess.IsRetiring && sess.FlowPhase != model.PhaseCompleted {
 			continue
 		}

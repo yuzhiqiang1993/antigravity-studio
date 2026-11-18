@@ -201,6 +201,7 @@ readLoop:
 	}
 
 	return &SSEMetrics{
+		upstreamUsage:               observer.usage,
 		ResponseError:               observer.responseError,
 		ResponseID:                  observer.responseID,
 		UsageComplete:               observer.usageComplete() && streamErr == nil,
@@ -332,6 +333,8 @@ func (o *DefaultStreamObserver) observeUsage(root, effective map[string]any) {
 	merge(&o.usage.CacheWriteTokens, next.CacheWriteTokens)
 	merge(&o.usage.ReasoningTokens, next.ReasoningTokens)
 	merge(&o.usage.TotalTokens, next.TotalTokens)
+	o.usage.InputExcludesCache = next.InputExcludesCache
+	o.usage.OutputExcludesReasoning = next.OutputExcludesReasoning
 	value := func(p *int64) int {
 		if p == nil {
 			return 0
@@ -423,6 +426,7 @@ func (o *DefaultStreamObserver) applyUsage(metrics *SSEMetrics, complete bool) *
 	if metrics == nil {
 		metrics = &SSEMetrics{}
 	}
+	metrics.upstreamUsage = o.usage
 	metrics.ResponseID = o.responseID
 	metrics.ResponseError = metrics.ResponseError || o.responseError
 	metrics.UsageComplete = complete && o.usageComplete() && !metrics.ResponseError
@@ -453,6 +457,24 @@ func (o *DefaultStreamObserver) appendOutputText(text string) {
 		text = text[:rem]
 	}
 	o.outputText.WriteString(text)
+}
+
+// ObserveResponseUsage 从已捕获的有界 JSON、JSON 数组或 SSE body 提取上游原始用量。
+// 缺失字段保持 nil，不估算或补零；输入/输出保留协议原始的包含缓存/推理语义。
+// complete 仅表示 body 内用量与协议终态完整，调用方仍需结合请求/读取错误判断。
+// 不返回或计算缓冲响应的 TTFT/TPS。
+func ObserveResponseUsage(body []byte) (*NeutralUsage, bool) {
+	o := NewStreamObserver(nil)
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) > 0 && (trimmed[0] == '{' || trimmed[0] == '[') {
+		o.parsePayloadBytes(trimmed, time.Now())
+		o.streamCompleted = true
+		o.finalUsageObserved = true
+	} else {
+		_ = o.FeedBytes(body)
+		o.finishEvents()
+	}
+	return o.usage, o.usageComplete()
 }
 
 func observeNonStreamUsage(body []byte, metrics *SSEMetrics, onModel ...func(string)) *SSEMetrics {

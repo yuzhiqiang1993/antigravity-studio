@@ -59,7 +59,7 @@ func (s *Server) forwardBYOK(
 
 	upstreamURL, err := BuildUpstreamURL(route.Provider, route.ProviderModelID, stream)
 	if err != nil {
-		log.Printf("[ProxyServer] Provider 上游地址组装失败: %v", err)
+		log.Printf("[ProxyServer] Provider 上游地址组装失败: %v", requestLogValue(r, err))
 		markFailure("STUDIO_PROXY", err)
 		http.Error(w, "上游地址组装失败: "+err.Error(), http.StatusBadGateway)
 		return http.StatusBadGateway, nil
@@ -80,7 +80,7 @@ func (s *Server) forwardBYOK(
 	root := decodeJSONObject(bodyBytes)
 	exec, err := ResolveExecution(cfg, route.Variant, extractParameterOverridesFromRoot(root, wantsImageOutput))
 	if err != nil {
-		log.Printf("[ProxyServer] 执行参数解析失败 variant=%s: %v", route.VariantID, err)
+		log.Printf("[ProxyServer] 执行参数解析失败 variant=%s: %v", route.VariantID, requestLogValue(r, err))
 		markFailure("STUDIO_PROXY", err)
 		http.Error(w, "执行参数解析失败: "+err.Error(), http.StatusBadRequest)
 		return http.StatusBadRequest, nil
@@ -92,7 +92,7 @@ func (s *Server) forwardBYOK(
 	// 避免上游返回难以归因的上下文超限错误
 	// （1:1 对齐 Kotlin RouteResolver.validateInputTokenBudget）
 	if budgetErr := ValidateInputTokenBudget(route.Provider, *route.Binding, root, exec.ExtraBody); budgetErr != nil {
-		log.Printf("[ProxyServer] 输入 Token 预检拒绝 provider=%s: %v", route.Provider.Name, budgetErr)
+		log.Printf("[ProxyServer] 输入 Token 预检拒绝 provider=%s: %v", route.Provider.Name, requestLogValue(r, budgetErr))
 		markFailure("STUDIO_PROXY", budgetErr)
 		http.Error(w, budgetErr.Error(), http.StatusBadRequest)
 		return http.StatusBadRequest, nil
@@ -128,7 +128,7 @@ func (s *Server) forwardBYOK(
 		_, _ = s.thoughtSignatures.PrepareRequest(sessionID, thoughtScopeKey, nil)
 		neutralReq, parseErr := ParseInboundRequestWithDiagnostics(bodyBytes, stream, diag, downstream)
 		if parseErr != nil {
-			log.Printf("[ProxyServer] 入站请求归一失败 variant=%s: %v", route.VariantID, parseErr)
+			log.Printf("[ProxyServer] 入站请求归一失败 variant=%s: %v", route.VariantID, requestLogValue(r, parseErr))
 			markFailure("STUDIO_ADAPTER", parseErr)
 			status := http.StatusBadRequest
 			if json.Valid(bodyBytes) {
@@ -167,7 +167,7 @@ func (s *Server) forwardBYOK(
 			}
 		}
 		if err != nil {
-			log.Printf("[ProxyServer] 上游请求体构造失败 variant=%s: %v", route.VariantID, err)
+			log.Printf("[ProxyServer] 上游请求体构造失败 variant=%s: %v", route.VariantID, requestLogValue(r, err))
 			markFailure("STUDIO_ADAPTER", err)
 			http.Error(w, "上游请求体构造失败: "+err.Error(), http.StatusBadGateway)
 			return http.StatusBadGateway, nil
@@ -180,7 +180,7 @@ func (s *Server) forwardBYOK(
 	// 工具/参数丢失门禁：出现 ERROR 级诊断（STRICT 下任意诊断）时以 422 拒绝
 	if policyErr := diag.CheckLossPolicy(model.ParseToolLossPolicy(
 		r.Header.Get("X-Antigravity-Tool-Loss-Policy"))); policyErr != nil {
-		log.Printf("[ProxyServer] 工具丢失门禁拒绝 variant=%s: %v", route.VariantID, policyErr)
+		log.Printf("[ProxyServer] 工具丢失门禁拒绝 variant=%s: %v", route.VariantID, requestLogValue(r, policyErr))
 		markFailure("STUDIO_ADAPTER", policyErr)
 		http.Error(w, policyErr.Error(), http.StatusUnprocessableEntity)
 		return http.StatusUnprocessableEntity, nil
@@ -191,7 +191,7 @@ func (s *Server) forwardBYOK(
 	// 服务账号 JSON 鉴权：换取 access token，并把 Vertex 地址补全为项目级路径
 	upstreamURL, googleToken, err := network.ResolveGoogleServiceAccountAuth(r.Context(), client, route.Provider, upstreamURL)
 	if err != nil {
-		log.Printf("[ProxyServer] Provider 服务账号鉴权失败 provider=%s: %v", route.Provider.Name, err)
+		log.Printf("[ProxyServer] Provider 服务账号鉴权失败 provider=%s: %v", route.Provider.Name, requestLogValue(r, err))
 		markFailure("UPSTREAM_AUTH", err)
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return http.StatusBadGateway, nil
@@ -221,7 +221,7 @@ func (s *Server) forwardBYOK(
 		return http.StatusInternalServerError, nil
 	}
 	if transportErr != nil {
-		log.Printf("[ProxyServer] BYOK 上游请求失败 provider=%s: %v", route.Provider.Name, transportErr)
+		log.Printf("[ProxyServer] BYOK 上游请求失败 provider=%s: %v", route.Provider.Name, requestLogValue(r, transportErr))
 		source, statusCode, message := "UPSTREAM_TRANSPORT", http.StatusBadGateway, "上游服务不可达: "+transportErr.Error()
 		if r.Context().Err() == context.Canceled {
 			source, statusCode, message = "REQUEST_CANCELLED", 499, "客户端取消了请求"
@@ -232,7 +232,7 @@ func (s *Server) forwardBYOK(
 	}
 
 	upstreamResp, upstreamBody = s.executeBYOKWithRetries(
-		upstreamResp, upstreamBody, route, exec.TargetUpstreamModelID, sessionID, thoughtScopeKey, sendUpstream,
+		r, upstreamResp, upstreamBody, route, exec.TargetUpstreamModelID, sessionID, thoughtScopeKey, sendUpstream,
 	)
 	defer upstreamResp.Body.Close()
 
@@ -249,7 +249,7 @@ func (s *Server) forwardBYOK(
 	if upstreamResp.StatusCode >= 400 {
 		snippet, _ := io.ReadAll(io.LimitReader(upstreamResp.Body, 4096))
 		log.Printf("[ProxyServer] BYOK 上游错误 provider=%s model=%s status=%d body=%s",
-			route.Provider.Name, exec.TargetUpstreamModelID, upstreamResp.StatusCode, truncateForLog(snippet, 800))
+			route.Provider.Name, exec.TargetUpstreamModelID, upstreamResp.StatusCode, requestLogValue(r, truncateForLog(snippet, 800)))
 		if payload, ok := parseOfficialErrorPayload(snippet); ok && strings.TrimSpace(payload.Error.Message) != "" {
 			markFailure("UPSTREAM_RESPONSE", errors.New(strings.TrimSpace(payload.Error.Message)))
 		}
@@ -361,6 +361,7 @@ func sendBYOKUpstreamRequest(
 	}
 	ApplyProviderAuth(req.Header, route.Provider)
 	network.ApplyGoogleBearer(req.Header, route.Provider, googleToken)
+	stripInternalRequestHeaders(req.Header)
 	// 网关需要解析响应，不能沿用客户端（或自定义头）的压缩协商。
 	// 优先请求明文，仍兼容不遵循 identity、主动返回 gzip 的上游。
 	req.Header.Set("Accept-Encoding", "identity")
@@ -421,7 +422,7 @@ func deliverBYOKImageResponse(
 	chunks, decodeErr := DecodeOpenAIImageResponse(rawBody)
 	if decodeErr != nil {
 		markFailure("UPSTREAM_PROTOCOL", decodeErr)
-		log.Printf("[ProxyServer] 生图响应解析失败: %v", decodeErr)
+		log.Printf("[ProxyServer] 生图响应解析失败: %v", requestLogValue(r, decodeErr))
 		w.Header().Set("Content-Type", "application/json")
 		emitDiagnostics(w, diag)
 		w.WriteHeader(upstreamResp.StatusCode)
@@ -442,7 +443,7 @@ func deliverBYOKImageResponse(
 }
 
 func (s *Server) executeBYOKWithRetries(
-	upstreamResp *http.Response, upstreamBody []byte, route *BYOKRoute,
+	r *http.Request, upstreamResp *http.Response, upstreamBody []byte, route *BYOKRoute,
 	targetUpstreamModelID, sessionID, thoughtScopeKey string,
 	sendUpstream func([]byte) (*http.Response, error, error),
 ) (*http.Response, []byte) {
@@ -460,7 +461,7 @@ func (s *Server) executeBYOKWithRetries(
 			_ = retryResp.Body.Close()
 		}
 		log.Printf("[ProxyServer] BYOK 重试失败 provider=%s model=%s status=%d request_error=%v transport_error=%v original_body_error=%v",
-			route.Provider.Name, targetUpstreamModelID, upstreamResp.StatusCode, retryReqErr, retryTransportErr, readErr)
+			route.Provider.Name, targetUpstreamModelID, upstreamResp.StatusCode, requestLogValue(r, retryReqErr), requestLogValue(r, retryTransportErr), requestLogValue(r, readErr))
 		if readErr != nil {
 			message := fmt.Sprintf("BYOK 重试失败，原始上游 HTTP %d 错误正文读取失败或超过 %d 字节，无法完整恢复", upstreamResp.StatusCode, maxOfficialErrorBodyBytes)
 			restoreBody, _ = json.Marshal(map[string]any{"error": map[string]any{"message": message}})
@@ -498,7 +499,7 @@ func (s *Server) executeBYOKWithRetries(
 		prependResponseBody(upstreamResp, snippet)
 		if strippedBody, strippedKeys := s.tryStripUnsupportedBYOKParams(route.Provider.ID, targetUpstreamModelID, upstreamBody, snippet); len(strippedKeys) > 0 {
 			log.Printf("[ProxyServer] BYOK 上游拒绝可选参数 %v，自动剥离并重试 provider=%s model=%s",
-				strippedKeys, route.Provider.Name, targetUpstreamModelID)
+				requestLogValue(r, strippedKeys), route.Provider.Name, targetUpstreamModelID)
 			attemptRetry(strippedBody)
 		}
 	}
@@ -541,7 +542,7 @@ func (s *Server) deliverBYOKConvertedResponse(
 			metrics.FirstTokenMs = recordedTTFT
 		}
 		if convertErr != nil {
-			log.Printf("[ProxyServer] 下游协议编码失败 variant=%s: %v", route.VariantID, convertErr)
+			log.Printf("[ProxyServer] 下游协议编码失败 variant=%s: %v", route.VariantID, requestLogValue(r, convertErr))
 			source := conversionFailureSource(convertErr)
 			if r.Context().Err() == context.Canceled {
 				source = "REQUEST_CANCELLED"
@@ -555,7 +556,7 @@ func (s *Server) deliverBYOKConvertedResponse(
 
 	rawBody, readErr := readLimitedBody(upstreamResp.Body, maxUpstreamBodyBytes)
 	if readErr != nil {
-		log.Printf("[ProxyServer] 读取上游非流式响应失败 variant=%s: %v", route.VariantID, readErr)
+		log.Printf("[ProxyServer] 读取上游非流式响应失败 variant=%s: %v", route.VariantID, requestLogValue(r, readErr))
 		source := "UPSTREAM_TRANSPORT"
 		if r.Context().Err() == context.Canceled {
 			source = "REQUEST_CANCELLED"
@@ -568,7 +569,7 @@ func (s *Server) deliverBYOKConvertedResponse(
 	converted, metrics, convertErr := ConvertNonStream(rawBody, route.Provider.Protocol, downstream, cloudCode, requestedModelID, onResponseModel)
 	metrics = observeNonStreamUsage(rawBody, metrics)
 	if convertErr != nil {
-		log.Printf("[ProxyServer] 非流式协议转换失败 variant=%s: %v", route.VariantID, convertErr)
+		log.Printf("[ProxyServer] 非流式协议转换失败 variant=%s: %v", route.VariantID, requestLogValue(r, convertErr))
 		markFailure(conversionFailureSource(convertErr), convertErr)
 		emitDiagnostics(w, diag)
 		http.Error(w, "上游响应无法转换为客户端协议: "+convertErr.Error(), http.StatusBadGateway)

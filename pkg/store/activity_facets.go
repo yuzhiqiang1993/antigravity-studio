@@ -42,7 +42,7 @@ func (s *ActivityStore) SumTokensBySession() (map[string]int64, error) {
 
 // QuerySessionTokenStats 按 session_id 汇总累计 Token 并提取该会话最新一轮有效主对话请求的上下文水位。
 //
-// 上下文水位排除子代理 (is_subagent=1) 与辅助任务 (title_generation/chapter_title/agent_monitoring/web_search/terminal_classifier/compression_task)，
+// 上下文水位排除子代理 (is_subagent=1) 与辅助任务 (title_generation/chapter_title/agent_monitoring/web_search/terminal_classifier/compression_task/prompt_optimize)，
 // 避免生成会话标题等百级 Token 的后台请求冲掉真实长对话上下文。
 func (s *ActivityStore) QuerySessionTokenStats() (map[string]SessionTokenStats, error) {
 	rows, err := s.db.Query(`
@@ -138,7 +138,7 @@ func (s *ActivityStore) GetTodayStats() (todayRequests int64, avgLatencySec floa
 		return
 	}
 	var avgMs float64
-	if err = s.db.QueryRow(`SELECT coalesce(avg(duration_ms), 0) FROM activity_logs WHERE timestamp >= ? AND `+activitySuccessSQL+` AND duration_ms > 0`, startOfDay).Scan(&avgMs); err != nil {
+	if err = s.db.QueryRow(`SELECT coalesce(avg(duration_ms), 0) FROM activity_logs WHERE timestamp >= ? AND `+activityPerformanceEligibleSQL+` AND duration_ms > 0`, startOfDay).Scan(&avgMs); err != nil {
 		return
 	}
 	avgLatencySec = avgMs / 1000.0
@@ -158,13 +158,13 @@ func (s *ActivityStore) GetTodayTrayMetrics() (model.TodayTrayMetrics, error) {
 	var avgMs float64
 	if err := s.db.QueryRow(`
 		SELECT count(*),
-		       coalesce(avg(CASE WHEN `+activitySuccessSQL+` AND duration_ms > 0 THEN duration_ms END), 0),
+		       coalesce(avg(CASE WHEN `+activityPerformanceEligibleSQL+` AND duration_ms > 0 THEN duration_ms END), 0),
 		       coalesce(avg(CASE WHEN `+activityTpsEligibleSQL+` THEN tokens_per_second END), 0)
 		FROM activity_logs WHERE timestamp >= ?`, startOfDay).Scan(&metrics.TodayRequests, &avgMs, &metrics.AvgTPS); err != nil {
 		// Scan 可能已写入部分结果；清零后逐项回退，保留独立的零值默认。
 		metrics.TodayRequests, avgMs, metrics.AvgTPS = 0, 0, 0
 		_ = s.db.QueryRow(`SELECT count(*) FROM activity_logs WHERE timestamp >= ?`, startOfDay).Scan(&metrics.TodayRequests)
-		_ = s.db.QueryRow(`SELECT coalesce(avg(duration_ms), 0) FROM activity_logs WHERE timestamp >= ? AND `+activitySuccessSQL+` AND duration_ms > 0`, startOfDay).Scan(&avgMs)
+		_ = s.db.QueryRow(`SELECT coalesce(avg(duration_ms), 0) FROM activity_logs WHERE timestamp >= ? AND `+activityPerformanceEligibleSQL+` AND duration_ms > 0`, startOfDay).Scan(&avgMs)
 		_ = s.db.QueryRow(`SELECT coalesce(avg(tokens_per_second), 0) FROM activity_logs WHERE timestamp >= ? AND `+activityTpsEligibleSQL, startOfDay).Scan(&metrics.AvgTPS)
 	}
 	metrics.AvgLatencySec = avgMs / 1000.0

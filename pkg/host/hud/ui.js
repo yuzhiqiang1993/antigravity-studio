@@ -247,6 +247,9 @@
     if (!els) {
       return;
     }
+    if (els.optHistoryWrap && els.optHistoryWrap !== exceptOwner) {
+      closeOptimizeLogs();
+    }
     if (els.perfPop && els.perfPop !== exceptOwner) {
       els.perfPop.classList.remove("is-open");
     }
@@ -297,10 +300,10 @@
 
   function applyCollapseState(collapsed) {
     var next = Boolean(collapsed);
-    state.topCollapsed = next;
-    if (next) {
+    if (next && !state.topCollapsed) {
       closeAllHudPopovers();
     }
+    state.topCollapsed = next;
     if (state.topEl) {
       setClassFlag(state.topEl, "is-collapsed", next);
       state.topEl.setAttribute("aria-hidden", next ? "true" : "false");
@@ -467,6 +470,34 @@
     optTip.appendChild(optTipModel);
     optBtn.appendChild(optTip);
 
+    var optHistoryWrap = el("div", "agy-studio-hud-history");
+    var optHistoryBtn = bindI18n(el("button", "agy-studio-hud-history-btn"), "optHistory", "aria-label");
+    bindI18n(optHistoryBtn, "optHistory", "title");
+    optHistoryBtn.type = "button";
+    optHistoryBtn.setAttribute("aria-expanded", "false");
+    optHistoryBtn.setAttribute("aria-controls", "agy-studio-hud-opt-history");
+    var historyIcon = svgEl("svg", { width: 13, height: 13, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 1.7, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
+    historyIcon.appendChild(svgEl("path", { d: "M3 11a9 9 0 1 1 2.6 7M3 4v7h7M12 7v5l3 2" }));
+    optHistoryBtn.appendChild(historyIcon);
+    var optHistoryPop = bindI18n(el("div", "agy-studio-hud-popover agy-studio-hud-history-pop"), "optHistory", "aria-label");
+    optHistoryPop.id = "agy-studio-hud-opt-history";
+    optHistoryPop.setAttribute("role", "region");
+    optHistoryPop.appendChild(bindI18n(el("div", "agy-studio-hud-pop-head"), "optHistory"));
+    optHistoryPop.appendChild(bindI18n(el("div", "agy-studio-hud-history-scope"), "optHistoryScope"));
+    var optHistoryNotice = el("div", "agy-studio-hud-history-notice is-hidden");
+    var optHistoryList = el("div", "agy-studio-hud-history-list");
+    optHistoryList.setAttribute("role", "list");
+    optHistoryList.setAttribute("aria-live", "polite");
+    optHistoryPop.appendChild(optHistoryNotice);
+    optHistoryPop.appendChild(optHistoryList);
+    optHistoryWrap.appendChild(optHistoryBtn);
+    optHistoryWrap.appendChild(optHistoryPop);
+    optHistoryBtn.addEventListener("click", function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      toggleOptimizeLogs();
+    });
+
     // 3. 顶部遥测信息条折叠/展开开关（位于右侧，收放时前序控件水平位置保持静止）
     var foldBtn = el("button", "agy-studio-hud-fold-btn");
     foldBtn.type = "button";
@@ -529,6 +560,7 @@
     hud.appendChild(ctxSeg);
     hud.appendChild(hudSep);
     hud.appendChild(optBtn);
+    hud.appendChild(optHistoryWrap);
     hud.appendChild(foldBtn);
     hud.appendChild(toast);
 
@@ -554,7 +586,7 @@
     optBtn.addEventListener("click", function (ev) {
       ev.preventDefault();
       ev.stopPropagation();
-      closeAllHudPopovers();
+      closeAllHudPopovers(state.els.optHistoryWrap);
       handleOptimizeClick();
     });
 
@@ -577,6 +609,11 @@
       remStat: remStat.val,
       ctxRowItems: ctxRowItems,
       optBtn: optBtn,
+      optHistoryWrap: optHistoryWrap,
+      optHistoryBtn: optHistoryBtn,
+      optHistoryPop: optHistoryPop,
+      optHistoryList: optHistoryList,
+      optHistoryNotice: optHistoryNotice,
       sparkIcon: sparkIcon,
       sparkSvg: sparkSvg,
       optTip: optTip,

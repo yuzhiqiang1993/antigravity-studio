@@ -101,7 +101,7 @@ export function activityTokenLabel(total: number): string {
   return total < 1000 ? String(total) : `${Math.round(total / 100) / 10}k`;
 }
 
-export function activityTokenTooltip(log: ActivityTokenFields, total: number, en = false): string {
+export function activityTokenTooltip(log: ActivityTokenFields, total: number | null, en = false): string {
   const value = (count: number | null) => count == null || count < 0 ? '—' : count.toLocaleString('en-US');
   const ctx = activityContextTokens(log);
   const items = [
@@ -120,7 +120,7 @@ export function activityTokenTooltip(log: ActivityTokenFields, total: number, en
     const ratio = read / (input + read + write) * 100;
     items.push(`${en ? 'Cache hit' : '缓存命中率'}: ${Math.round(ratio * 10) / 10}%`);
   }
-  items.push(`${en ? 'Total' : '总计'}: ${total.toLocaleString('en-US')}`);
+  items.push(`${en ? 'Total' : '总计'}: ${value(total)}`);
   return items.join('\n');
 }
 
@@ -180,6 +180,7 @@ export function activityAccountTooltip(
 
 export interface ActivityPurposeDetail {
   subtype?: string;
+  promptOptimizeOperationId?: string;
   pendingTool?: string;
   pendingTarget?: string;
   stepNumber?: number;
@@ -331,6 +332,7 @@ export function parseActivityPurposeDetail(
 
     const detail: ActivityPurposeDetail = {
       subtype: str('purpose_subtype'),
+      promptOptimizeOperationId: str('prompt_optimize_operation_id'),
       pendingTool: str('pending_tool'),
       pendingTarget: str('pending_target'),
       stepNumber: num('step_number'),
@@ -384,6 +386,10 @@ export function activityPurposeSummary(
         : null;
     const parts = [head, stepPart, verdictPart].filter(Boolean);
     return parts.length > 0 ? parts.join(' · ') : (en ? 'Background safety guard evaluation' : '工具安全审查 (后台护栏)');
+  }
+
+  if (state === 'prompt_optimize') {
+    return en ? 'Prompt optimization model call' : '提示词优化模型调用';
   }
 
   if (state === 'title_generation') {

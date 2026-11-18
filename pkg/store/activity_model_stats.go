@@ -49,7 +49,7 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 		coalesce(speed_unmeasurable_reason, ''),
 		coalesce(max_chunk_gap_ms, 0),
 		coalesce(stall_count, 0)
-	FROM activity_logs%s`, activitySuccessSQL, whereSQL)
+	FROM activity_logs%s`, activityPerformanceEligibleSQL, whereSQL)
 
 	rows, err := s.db.Query(querySQL, args...)
 	if err != nil {
@@ -60,7 +60,7 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 	type rawRow struct {
 		modelID                 string
 		modelIdentityJSON       string
-		isSuccess               bool
+		isPerformanceEligible   bool
 		firstTokenMs            int64
 		durationMs              int64
 		tokensPerSecond         float64
@@ -105,7 +105,7 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 		if err := rows.Scan(
 			&r.modelID,
 			&r.modelIdentityJSON,
-			&r.isSuccess,
+			&r.isPerformanceEligible,
 			&r.firstTokenMs,
 			&r.durationMs,
 			&r.tokensPerSecond,
@@ -142,7 +142,7 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 
 		b.totalRequests++
 
-		if r.isSuccess {
+		if r.isPerformanceEligible {
 			if r.durationMs > 0 {
 				b.completedCount++
 				b.durationList = append(b.durationList, r.durationMs)

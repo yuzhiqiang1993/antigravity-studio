@@ -1,6 +1,7 @@
 import type { ModelLatencyStat } from './types';
 import type { ModelLatencyOverview } from '../../mygo';
 
+
 export type { ModelLatencyStat };
 
 /**
@@ -13,6 +14,7 @@ export type { ModelLatencyStat };
 /** 活动日志的最小消费契约（只取本模块需要的字段）。 */
 export interface LatencyLogLike {
   status_code: number;
+  compression_state?: string | null;
   first_token_ms?: number | null;
   duration_ms: number;
   tokens_per_second?: number | null;
@@ -73,9 +75,10 @@ function isPending(log: LatencyLogLike): boolean {
   return !log.status_code || log.status_code <= 0;
 }
 
-/** 是否为成功请求（2xx / 3xx）。 */
+/** 成功请求（2xx / 3xx）；提示词优化不参与主对话耗时与速率统计。 */
 function isSuccess(log: LatencyLogLike): boolean {
-  return !isPending(log) && log.status_code >= 200 && log.status_code < 400;
+  return !isPending(log) && log.status_code >= 200 && log.status_code < 400 &&
+    log.compression_state?.trim().toLowerCase() !== 'prompt_optimize';
 }
 
 /** 首字样本：仅统计已完成的成功请求；0ms 是有效样本（1:1 对齐 CMP `firstTokenSamples`）。 */
@@ -248,9 +251,7 @@ export function summarizeModelLatencyStats(overview: ModelLatencyOverview | null
     const overallAvgTtft =
       ttftSamples.length > 0 ? Math.trunc(ttftSamples.reduce((a, b) => a + b, 0) / ttftSamples.length) : null;
 
-    const successfulLogs = modelLatencyLogs.filter(
-      (log) => log.status_code >= 200 && log.status_code < 400,
-    );
+    const successfulLogs = modelLatencyLogs.filter(isSuccess);
     const overallAvgTps = averageGenerationTokensPerSecond(successfulLogs);
 
     const totalDurationMs = successfulLogs

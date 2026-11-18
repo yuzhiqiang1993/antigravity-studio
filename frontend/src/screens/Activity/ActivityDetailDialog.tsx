@@ -283,6 +283,20 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
               value={maskActivityTextEmails(purposeTriggerReason, isPrivacyMode)}
             />
           )}
+          {compression === 'prompt_optimize' && (
+            <>
+              <p className="text-xs leading-relaxed" style={{ color: TEXT_SECONDARY }}>
+                {s.activityPromptOptimizeResultHint}
+              </p>
+              {purpose?.promptOptimizeOperationId && (
+                <DetailRow
+                  name={s.activityPromptOptimizeOperationId}
+                  value={purpose.promptOptimizeOperationId}
+                  mono
+                />
+              )}
+            </>
+          )}
           {compressionMetrics && (
             <>
               {compressionMetrics.beforeTokens != null && (

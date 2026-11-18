@@ -1773,47 +1773,47 @@ func TestUsageFilterZeroTokenPlaceholders(t *testing.T) {
 	at := time.Now().UnixMilli()
 	entries := []ParsedEntry{
 		{
-			RecordID:        "host:valid",
-			ResponseID:      "resp-1",
-			ConversationID:  "conv-1",
-			AppSource:       "ide",
-			ModelID:         "gemini-3.8-flash",
-			RawModelID:      "gemini-3.8-flash",
-			DisplayName:     "Gemini 3.8 Flash",
-			EpochMillis:     at,
-			Input:           80,
-			Output:          20,
-			TotalTokens:     100,
+			RecordID:       "host:valid",
+			ResponseID:     "resp-1",
+			ConversationID: "conv-1",
+			AppSource:      "ide",
+			ModelID:        "gemini-3.8-flash",
+			RawModelID:     "gemini-3.8-flash",
+			DisplayName:    "Gemini 3.8 Flash",
+			EpochMillis:    at,
+			Input:          80,
+			Output:         20,
+			TotalTokens:    100,
 		},
 		{
-			RecordID:         "host:dirty-placeholder",
-			ResponseID:       "resp-dirty",
-			ConversationID:   "conv-2",
-			AppSource:        "standalone",
-			ModelID:          "MODEL_PLACEHOLDER_M821",
-			RawModelID:       "MODEL_PLACEHOLDER_M821",
-			DisplayName:      "MODEL_PLACEHOLDER_M821",
+			RecordID:          "host:dirty-placeholder",
+			ResponseID:        "resp-dirty",
+			ConversationID:    "conv-2",
+			AppSource:         "standalone",
+			ModelID:           "MODEL_PLACEHOLDER_M821",
+			RawModelID:        "MODEL_PLACEHOLDER_M821",
+			DisplayName:       "MODEL_PLACEHOLDER_M821",
 			IdentityUncertain: true,
-			UsageIncomplete:  true,
-			EpochMillis:      at,
-			Input:            0,
-			Output:           0,
-			TotalTokens:      0,
+			UsageIncomplete:   true,
+			EpochMillis:       at,
+			Input:             0,
+			Output:            0,
+			TotalTokens:       0,
 		},
 		{
-			RecordID:         "host:dirty-unknown",
-			ResponseID:       "resp-unknown",
-			ConversationID:   "conv-3",
-			AppSource:        "standalone",
-			ModelID:          "unknown",
-			RawModelID:       "unknown",
-			DisplayName:      "未知模型",
+			RecordID:          "host:dirty-unknown",
+			ResponseID:        "resp-unknown",
+			ConversationID:    "conv-3",
+			AppSource:         "standalone",
+			ModelID:           "unknown",
+			RawModelID:        "unknown",
+			DisplayName:       "未知模型",
 			IdentityUncertain: true,
-			UsageIncomplete:  true,
-			EpochMillis:      at,
-			Input:            0,
-			Output:           0,
-			TotalTokens:      0,
+			UsageIncomplete:   true,
+			EpochMillis:       at,
+			Input:             0,
+			Output:            0,
+			TotalTokens:       0,
 		},
 	}
 
@@ -1900,8 +1900,8 @@ func TestGenMetadataIncrementalAndLatencyFields(t *testing.T) {
 	t.Cleanup(clearIncrementalGenCache)
 
 	usage1 := usageTestJoin(usageTestVarint(2, 100), usageTestVarint(10, 50))
-	ttft1 := usageTestJoin(usageTestVarint(1, 1), usageTestVarint(2, 250_000_000))   // 1250ms
-	dur1 := usageTestJoin(usageTestVarint(1, 3), usageTestVarint(2, 500_000_000))    // 3500ms
+	ttft1 := usageTestJoin(usageTestVarint(1, 1), usageTestVarint(2, 250_000_000)) // 1250ms
+	dur1 := usageTestJoin(usageTestVarint(1, 3), usageTestVarint(2, 500_000_000))  // 3500ms
 	chatModel1 := usageTestJoin(
 		usageTestBytes(4, usage1),
 		usageTestBytes(11, ttft1),
@@ -1998,6 +1998,13 @@ func TestUsageOrchestratorOfficialFallbackAndBYOKRouterOverrides(t *testing.T) {
 	insert("g3", "gemini-3-flash", `{"requested_model_id":"gemini-3-flash","response_model_id":"gemini-3-flash"}`, 1)
 	insert("b1", "byok-group-auto-deepseek", `{"provider_config_id":"p_mvm7111v","provider_model_id":"group/auto-deepseek","response_model_id":"raccoon/sn-deepseek-v4-1-flash"}`, 0)
 	insert("b2", "byok-group-auto-deepseek", `{"provider_config_id":"p_mvm7111v","provider_model_id":"group/auto-deepseek","response_model_id":"workbuddy/deepseek-v4.1-flash"}`, 0)
+	// 官方与 BYOK 优化日志仍参与真实用量和费用，不以辅助用途过滤。
+	if _, err := db.Exec(`UPDATE activity_logs SET compression_state = 'prompt_optimize',
+		path = CASE WHEN is_official_passthrough = 1 THEN '/studio/prompt-optimize' ELSE '/v1/chat/completions' END,
+		extra_metadata_json = json_set(extra_metadata_json, '$.purpose_subtype', 'prompt_optimize', '$.prompt_optimize_operation_id', id)
+		WHERE id IN ('g3', 'b1')`); err != nil {
+		t.Fatal(err)
+	}
 
 	stats, err := repo.QueryUsageStatsWithPricing("custom", custom, nil, pricing.Snapshot(), true)
 	if err != nil {

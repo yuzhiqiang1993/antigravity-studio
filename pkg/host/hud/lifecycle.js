@@ -174,6 +174,7 @@
     }
 
     if (!hasValidHud) {
+      closeOptimizeLogs();
       removeAllByAttr(HUD_ATTR);
       var hud = buildHUD();
       insertHUDIntoFooter(footer, hud);
@@ -189,6 +190,7 @@
     observeFooterResize(footer);
     syncTheme(footer);
     var activeConv = detectConversationId(footer);
+    if (activeConv !== state.lastConversationId || window.location.href !== state.lastHref) closeOptimizeLogs();
     state.lastHref = window.location.href;
     state.lastConversationId = activeConv;
     state.lastDomCtxWin = detectDOMContextWindow(footer);
@@ -268,6 +270,7 @@
   function checkConversationSwitch() {
     var footer = findComposerFooter();
     if (footer && state.observedFooter && footer !== state.observedFooter) {
+      closeOptimizeLogs();
       scheduleMount();
       return;
     }
@@ -276,6 +279,7 @@
     var domWin = detectDOMContextWindow(footer);
     var modelLabel = detectModelTriggerLabel(footer);
     if (href !== state.lastHref || conv !== state.lastConversationId) {
+      closeOptimizeLogs();
       state.lastHref = href;
       state.lastConversationId = conv;
       state.lastDomCtxWin = domWin;
@@ -366,7 +370,7 @@
     if (!els || !target) {
       return false;
     }
-    var containers = [els.perfPop, els.subagentPop, els.topTrigger, els.metricsRow, els.ctxSeg, els.subagentTrigger];
+    var containers = [els.perfPop, els.subagentPop, els.topTrigger, els.metricsRow, els.ctxSeg, els.subagentTrigger, els.optHistoryWrap, els.optBtn];
     for (var i = 0; i < containers.length; i += 1) {
       var node = containers[i];
       if (node && typeof node.contains === "function" && node.contains(target)) {
@@ -451,7 +455,8 @@
           scheduleMount();
           return;
         }
-        if (state.optimizeByConv.size > 0 && (window.location.href !== state.lastHref || detectConversationId(state.observedFooter) !== state.lastConversationId)) {
+        var hasOpenHistory = state.els && state.els.optHistoryWrap && state.els.optHistoryWrap.classList.contains("is-open");
+        if ((state.optimizeByConv.size > 0 || hasOpenHistory) && (window.location.href !== state.lastHref || detectConversationId(state.observedFooter) !== state.lastConversationId)) {
           checkConversationSwitch();
           return;
         }
@@ -546,6 +551,7 @@
 
   window.__studioHudUnmount = function () {
     state.unmounted = true;
+    closeOptimizeLogs();
     state.metricsGen += 1;
     if (state.optimizeByConv && typeof state.optimizeByConv.forEach === "function") {
       state.optimizeByConv.forEach(function (entry) {

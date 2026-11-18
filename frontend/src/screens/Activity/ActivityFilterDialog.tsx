@@ -19,6 +19,7 @@ import { StudioButton } from '../../components/StudioButton';
 import { StudioCheckbox } from '../../components/StudioCheckbox';
 import { useSessionStore } from '../../stores/useSessionStore';
 import { useModelStore } from '../../stores/useModelStore';
+import { buildCompressionFilterLabels } from './endpointClassifier';
 import {
   STATUS_CONFIG,
   SOURCE_LABELS,
@@ -32,12 +33,13 @@ import {
 
 /**
  * 日志筛选状态模型。
- * 支持 5 大核心维度 + 1 个全局快捷选项：
+ * 支持 6 大核心维度 + 1 个全局快捷选项：
  * 1. 宿主环境 (clients)
  * 2. AI 模型 (models)
  * 3. 服务商 / 供应商 (routes)
  * 4. 关联会话 (sessions)
  * 5. 请求状态 (statuses)
+ * 6. 调用用途 / 上下文状态 (compressionStates)
  * 全局快捷：仅看核心会话 (onlyAiChat)
  */
 export interface ActivityFilterState {
@@ -85,7 +87,7 @@ interface Facets {
   sessions?: ActivityFilterFacet[];
 }
 
-type FilterCategory = 'clients' | 'models' | 'routes' | 'sessions' | 'statuses';
+type FilterCategory = 'clients' | 'models' | 'routes' | 'sessions' | 'statuses' | 'compressionStates';
 
 interface ActivityFilterDialogProps {
   open: boolean;
@@ -180,6 +182,7 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
   const routeActiveCount = draft.routes?.length || 0;
   const sessionActiveCount = draft.sessions?.length || 0;
   const statusActiveCount = draft.statuses?.length || 0;
+  const purposeActiveCount = draft.compressionStates?.length || 0;
 
   const totalActiveCount =
     clientActiveCount +
@@ -187,6 +190,7 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
     routeActiveCount +
     sessionActiveCount +
     statusActiveCount +
+    purposeActiveCount +
     (draft.onlyAiChat ? 1 : 0);
 
   // 活跃 Filter Pills 汇总
@@ -218,8 +222,13 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
       pills.push({ dim: 'statuses', dimLabel: en ? 'Status' : '状态', key: k, label: STATUS_CONFIG[k]?.label || k });
     });
 
+    const purposeLabels = buildCompressionFilterLabels(en);
+    draft.compressionStates?.forEach((k) => {
+      pills.push({ dim: 'compressionStates', dimLabel: s.activityFilterPurpose, key: k, label: purposeLabels[k] || k });
+    });
+
     return pills;
-  }, [draft, en, modelConfig, storeSessions, facets]);
+  }, [draft, en, modelConfig, storeSessions, facets, s.activityFilterPurpose]);
 
   if (!open) return null;
 
@@ -461,6 +470,40 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
         );
       }
 
+      case 'compressionStates': {
+        const purposeLabels = buildCompressionFilterLabels(en);
+        const filtered = (facets.compression_states || []).filter((it) =>
+          !searchLower || (purposeLabels[it.key] || it.key).toLowerCase().includes(searchLower) || it.key.toLowerCase().includes(searchLower),
+        );
+        return (
+          <div className="flex-1 flex flex-col overflow-hidden">
+            <CategoryHeader
+              title={s.activityFilterPurpose}
+              subtitle={s.activityFilterPurposeDesc}
+              search={categorySearch}
+              onSearchChange={setCategorySearch}
+              searchPlaceholder={s.activityFilterPurposeSearch}
+              selectedCount={purposeActiveCount}
+              totalCount={filtered.length}
+              onSelectAll={() => selectAll('compressionStates', filtered.map((it) => it.key))}
+              onClear={() => clearDimension('compressionStates')}
+            />
+            <div className="flex-1 overflow-y-auto space-y-1.5 p-1 studio-scrollbar">
+              {filtered.length === 0 ? <EmptyFacetHint /> : filtered.map((it) => (
+                <FacetItemRow
+                  key={it.key}
+                  checked={draft.compressionStates.includes(it.key)}
+                  onToggle={() => toggle('compressionStates', it.key)}
+                  icon={<Sparkles size={14} className="text-[var(--md-sys-color-primary)]" />}
+                  title={purposeLabels[it.key] || it.key}
+                  count={it.count}
+                />
+              ))}
+            </div>
+          </div>
+        );
+      }
+
       case 'statuses': {
         const items = facets.statuses || [];
         const filtered = items.filter((it) => {
@@ -590,6 +633,13 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
                 icon={<Activity size={15} />}
                 label={en ? 'Status' : '请求状态'}
                 count={statusActiveCount}
+              />
+              <SidebarTabItem
+                active={activeCategory === 'compressionStates'}
+                onClick={() => handleSelectCategory('compressionStates')}
+                icon={<Sparkles size={15} />}
+                label={s.activityFilterPurpose}
+                count={purposeActiveCount}
               />
             </div>
 

@@ -201,7 +201,8 @@ func (r *InFlightRegistry) RefreshAccountQuotas(accountID string) {
 	}
 }
 
-// RegisterSession 注册新的在途请求会话，返回生成的或传入的 requestID
+// RegisterSession 注册新的在途请求会话，返回生成的或传入的 requestID。
+// opts 支持 RequestPurposeInfo，让提示词优化在首次广播前即具备辅助身份且不替换主会话索引。
 func (r *InFlightRegistry) RegisterSession(
 	req *http.Request,
 	sessionID, host, email, modelName string,
@@ -214,6 +215,7 @@ func (r *InFlightRegistry) RegisterSession(
 	isOfficial := true
 	accountID := ""
 	var attribution model.SessionAttribution
+	var purpose RequestPurposeInfo
 	for _, opt := range opts {
 		switch v := opt.(type) {
 		case bool:
@@ -222,6 +224,8 @@ func (r *InFlightRegistry) RegisterSession(
 			accountID = v
 		case model.SessionAttribution:
 			attribution = v
+		case RequestPurposeInfo:
+			purpose = v
 		}
 	}
 
@@ -254,8 +258,9 @@ func (r *InFlightRegistry) RegisterSession(
 		clientSourceName = sourceHost
 	}
 
-	// 检查并取消该 sessionID 可能正在退场的旧记录
-	if oldReqID, ok := r.bySessionID[sessID]; ok {
+	isPromptOptimize := purpose.CompressionState == CompressionStatePromptOptimize
+	// 优化请求沿用会话归属，但不能替换主会话节点或中断其退场。
+	if oldReqID, ok := r.bySessionID[sessID]; ok && !isPromptOptimize {
 		if oldEntry, exists := r.sessions[oldReqID]; exists && oldEntry.isRetiring {
 			if oldEntry.cancelRetirement != nil {
 				close(oldEntry.cancelRetirement)
@@ -293,8 +298,15 @@ func (r *InFlightRegistry) RegisterSession(
 		startTime:          time.Now(),
 	}
 
+	if isPromptOptimize {
+		// 初次广播前即锁定用途，避免 service 在 seedInFlightLiveAction 前误认主请求。
+		entry.actionKind = "prompt_optimize"
+		entry.actionLocked = true
+	}
 	r.sessions[reqID] = entry
-	r.bySessionID[sessID] = reqID
+	if !isPromptOptimize {
+		r.bySessionID[sessID] = reqID
+	}
 
 	r.startTickerIfNeededLocked()
 

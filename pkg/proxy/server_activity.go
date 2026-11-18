@@ -12,10 +12,13 @@ import (
 )
 
 // applyActivityMetrics 只映射公共指标；归因、计价、终态和官方 TTFT 回退由调用方保留。
-// nil metrics 仍记录 TotalTokens=0；首 Token/文本未观测时保持 nil，其余指标保留零值。
+// 普通请求保持历史零值语义；提示词优化的缺失上游用量保持 nil。
 func applyActivityMetrics(log *model.ActivityLog, metrics *SSEMetrics) {
+	preserveUnknown := log.CompressionState != nil && *log.CompressionState == string(CompressionStatePromptOptimize)
 	totalTokens := 0
-	log.TotalTokens = &totalTokens
+	if !preserveUnknown {
+		log.TotalTokens = &totalTokens
+	}
 	if metrics == nil {
 		return
 	}
@@ -40,6 +43,24 @@ func applyActivityMetrics(log *model.ActivityLog, metrics *SSEMetrics) {
 	log.CacheReadTokens = &cacheRead
 	reasoning := metrics.ReasoningTokens
 	log.ReasoningTokens = &reasoning
+	if preserveUnknown {
+		usage := metrics.upstreamUsage
+		if usage == nil {
+			usage = &NeutralUsage{}
+		}
+		observed := func(value int, raw *int64) *int {
+			if raw == nil {
+				return nil
+			}
+			return &value
+		}
+		log.TotalTokens = observed(metrics.TotalTokens, usage.TotalTokens)
+		log.InputTokens = observed(metrics.InputTokens, usage.InputTokens)
+		log.OutputTokens = observed(metrics.OutputTokens, usage.OutputTokens)
+		log.CacheReadTokens = observed(metrics.CacheReadTokens, usage.CacheReadTokens)
+		log.CacheWriteTokens = observed(metrics.CacheWriteTokens, usage.CacheWriteTokens)
+		log.ReasoningTokens = observed(metrics.ReasoningTokens, usage.ReasoningTokens)
+	}
 	log.TimePerOutputTokenMs = metrics.TimePerOutputTokenMs
 	log.PerformanceOutputTokens = &metrics.PerformanceOutputTokens
 	log.FirstChunkPerformanceTokens = &metrics.FirstChunkPerformanceTokens
@@ -183,6 +204,15 @@ func (s *Server) activityPersistenceEnabled() bool {
 	return true
 }
 
+// requestLogValue 不让优化请求的错误正文、URL 或响应片段进入普通进程日志。
+// 开发者模式的原文采集仍由有界 payload 单独控制。
+func requestLogValue(r *http.Request, value any) any {
+	if r != nil && strings.TrimSpace(r.Header.Get("X-Studio-Request-Purpose")) == string(CompressionStatePromptOptimize) {
+		return "[prompt_optimize details omitted]"
+	}
+	return value
+}
+
 // enqueueActivity 统一的日志落库入口：受持久化开关门控。
 func (s *Server) enqueueActivity(log *model.ActivityLog, payload *model.ActivityPayload) {
 	if s.activityStore == nil || log == nil {
@@ -191,15 +221,19 @@ func (s *Server) enqueueActivity(log *model.ActivityLog, payload *model.Activity
 	if !s.activityPersistenceEnabled() {
 		return
 	}
+	if log.CompressionState != nil && *log.CompressionState == string(CompressionStatePromptOptimize) && log.ErrorMessage != nil {
+		message := "Prompt optimization failed; upstream details omitted"
+		log.ErrorMessage = &message
+	}
 	s.activityStore.Enqueue(log, payload)
 }
 
 // activityUsageMetadata prices one observed attempt, never an aggregate across retries.
 func (s *Server) activityUsageMetadata(modelID string, metrics *SSEMetrics, complete, official bool) map[string]any {
-	return s.activityUsageMetadataWithIdentity(modelID, nil, metrics, complete, official)
+	return s.activityUsageMetadataWithIdentity(modelID, nil, metrics, complete, official, "")
 }
 
-func (s *Server) activityUsageMetadataWithIdentity(modelID string, identity *model.ActivityModelIdentity, metrics *SSEMetrics, complete, official bool) map[string]any {
+func (s *Server) activityUsageMetadataWithIdentity(modelID string, identity *model.ActivityModelIdentity, metrics *SSEMetrics, complete, official bool, purpose ContextCompressionState) map[string]any {
 	usageComplete := metrics != nil && metrics.UsageComplete && complete
 	metadata := map[string]any{
 		"usage_semantics_version": 1,
@@ -215,6 +249,14 @@ func (s *Server) activityUsageMetadataWithIdentity(modelID string, identity *mod
 	}
 	if id := safeResponseID(metrics.ResponseID); id != "" {
 		metadata["response_id"] = id
+	}
+	if purpose == CompressionStatePromptOptimize {
+		usage := metrics.upstreamUsage
+		// 空 usage 或仅有总量不能计价；字段指针非 nil 的显式零仍是已知用量。
+		if usage == nil || (usage.InputTokens == nil && usage.OutputTokens == nil &&
+			usage.CacheReadTokens == nil && usage.CacheWriteTokens == nil && usage.ReasoningTokens == nil) {
+			return metadata
+		}
 	}
 	if catalog := s.GetPricingCatalog(); catalog != nil {
 		// All candidate lookups and the recorded revision must use one immutable snapshot.
