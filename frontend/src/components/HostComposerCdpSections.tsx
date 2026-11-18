@@ -163,9 +163,13 @@ export const OptimizeModelSelector: React.FC<OptimizeModelSelectorProps> = ({
   const [menuOpen, setModelMenuOpen] = useState(false);
 
   const normalizedModelOptions = useMemo<TitleModelOption[]>(() => {
+    // The backend ranks official options; appended BYOK entries are not ranked recommendations.
+    const recommended = optimizeModelOptions.find((option) => option?.id?.trim() && option.group_name !== 'BYOK');
     const autoOpt: TitleModelOption = {
       id: '',
-      display_name: s.composerHudOptimizeModelAuto,
+      display_name: recommended
+        ? s.composerHudOptimizeModelAutoRecommended.replace('$model', () => recommended.display_name?.trim() || recommended.id)
+        : s.composerHudOptimizeModelAuto,
       group_name: s.composerHudOptimizeModelAutoGroup,
     };
     const seen = new Set<string>(['']);
@@ -182,7 +186,7 @@ export const OptimizeModelSelector: React.FC<OptimizeModelSelectorProps> = ({
       });
     }
     return list;
-  }, [optimizeModelOptions, s.composerHudOptimizeModelAuto, s.composerHudOptimizeModelAutoGroup]);
+  }, [optimizeModelOptions, s.composerHudOptimizeModelAuto, s.composerHudOptimizeModelAutoRecommended, s.composerHudOptimizeModelAutoGroup]);
 
   const modelGroups = useMemo(() => {
     const groups = new Map<string, TitleModelOption[]>();
@@ -206,7 +210,8 @@ export const OptimizeModelSelector: React.FC<OptimizeModelSelectorProps> = ({
       <button
         type="button"
         disabled={isSavingConfig}
-        aria-label={s.composerHudOptimizeModelLabel}
+        aria-label={`${s.composerHudOptimizeModelLabel}: ${currentModelDisplay}`}
+        title={activeModel ? `${currentModelDisplay} · ${activeModel}` : currentModelDisplay}
         onClick={() => setModelMenuOpen((open) => !open)}
         className={clsx(
           'flex h-8 w-full scroll-mb-4 cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 text-left transition-colors disabled:opacity-60',
@@ -244,7 +249,7 @@ export const OptimizeModelSelector: React.FC<OptimizeModelSelectorProps> = ({
             {models.map((option) => (
               <StudioDropdownMenuItem
                 key={option.id || '__auto__'}
-                text={option.display_name || option.id}
+                text={<span title={option.id || option.display_name}>{option.display_name || option.id}</span>}
                 isSelected={activeModel === option.id}
                 showCheckSlot
                 onClick={() => {
