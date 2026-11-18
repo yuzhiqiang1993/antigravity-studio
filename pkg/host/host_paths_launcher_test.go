@@ -585,8 +585,9 @@ func TestHostLauncherPOSIXStart(t *testing.T) {
 	t.Cleanup(func() { SetDefaultOwnershipStoreForTest(previous) })
 	t.Setenv("CLOUD_CODE_URL", "inherited-stale")
 	exe := filepath.Join(dir, "real app ! % ' &")
-	pathFixture(t, exe, []byte("#!/bin/sh\nprintf '%s' \"${CLOUD_CODE_URL-unset}\" > started\n"), 0700)
+	pathFixture(t, exe, []byte("#!/bin/sh\nprintf '%s\\n' \"${CLOUD_CODE_URL-unset}\" \"$@\" > started\n"), 0700)
 	manager := &ProcessManager{}
+	manager.SetRemoteDebugLaunch(model.HostTypeApp, true)
 	manager.SetCustomPaths(map[string]string{"app": exe})
 	result, err := manager.ControlHostProcess(model.HostTypeApp, "start")
 	if err != nil || !result.Success {
@@ -596,8 +597,8 @@ func TestHostLauncherPOSIXStart(t *testing.T) {
 	for {
 		data, err := os.ReadFile(filepath.Join(dir, "started"))
 		if err == nil && len(data) > 0 {
-			if string(data) != "unset" {
-				t.Fatalf("direct launch inherited stale endpoint: %q", data)
+			if string(data) != "unset\n--remote-debugging-port=0\n" {
+				t.Fatalf("unexpected app launch environment or arguments: %q", data)
 			}
 			break
 		}

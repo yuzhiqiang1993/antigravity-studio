@@ -132,7 +132,7 @@ func (p *ProcessManager) customHostPath(hostType model.HostType) string {
 	return custom
 }
 
-// SetRemoteDebugLaunch 设置拉起 IDE / VS Code 宿主时是否显式附加 --remote-debugging-port=0 参数。
+// SetRemoteDebugLaunch 设置拉起桌面宿主时是否显式附加 --remote-debugging-port=0 参数。
 func (p *ProcessManager) SetRemoteDebugLaunch(hostType model.HostType, enabled bool) {
 	if hostType == model.HostTypeVSCode {
 		hostType = model.HostTypeExtension
@@ -146,7 +146,7 @@ func (p *ProcessManager) SetRemoteDebugLaunch(hostType model.HostType, enabled b
 }
 
 func (p *ProcessManager) shouldLaunchWithRemoteDebug(hostType model.HostType) bool {
-	if hostType != model.HostTypeIDE && hostType != model.HostTypeExtension && hostType != model.HostTypeVSCode {
+	if hostType != model.HostTypeApp && hostType != model.HostTypeIDE && hostType != model.HostTypeExtension && hostType != model.HostTypeVSCode {
 		return false
 	}
 	norm := hostType
@@ -156,7 +156,7 @@ func (p *ProcessManager) shouldLaunchWithRemoteDebug(hostType model.HostType) bo
 	p.remoteDebugLaunchMu.RLock()
 	enabled, exists := p.remoteDebugLaunch[norm]
 	p.remoteDebugLaunchMu.RUnlock()
-	if exists {
+	if exists || norm == model.HostTypeApp { // App 不读取 IDE 的 argv.json。
 		return enabled
 	}
 	// 若未显式覆盖且对应宿主 argv.json 已开启远程调试，则在由 Studio 拉起时同步附带参数兜底

@@ -258,15 +258,19 @@ func TestProcessManagerRemoteDebugLaunch(t *testing.T) {
 		t.Fatal("ide without argv or toggle should not attach extra arg")
 	}
 
-	// 2. 显式开关控制 IDE / Extension，不影响 App / CLI
+	// 2. App 只跟随显式开关，CLI 不附带调试参数。
 	pm.SetRemoteDebugLaunch(model.HostTypeIDE, true)
 	pm.SetRemoteDebugLaunch(model.HostTypeVSCode, true)
 	pm.SetRemoteDebugLaunch(model.HostTypeApp, true)
 	if !pm.shouldLaunchWithRemoteDebug(model.HostTypeIDE) || !pm.shouldLaunchWithRemoteDebug(model.HostTypeExtension) {
 		t.Fatal("expected ide and extension to enable remote debug launch")
 	}
-	if pm.shouldLaunchWithRemoteDebug(model.HostTypeApp) || pm.shouldLaunchWithRemoteDebug(model.HostTypeCLI) {
-		t.Fatal("app and cli should never attach IDE debug flag")
+	if !pm.shouldLaunchWithRemoteDebug(model.HostTypeApp) || pm.shouldLaunchWithRemoteDebug(model.HostTypeCLI) {
+		t.Fatal("expected the debug flag on the enabled app, not the CLI")
+	}
+	pm.SetRemoteDebugLaunch(model.HostTypeApp, false)
+	if pm.shouldLaunchWithRemoteDebug(model.HostTypeApp) {
+		t.Fatal("disabled HUD must not enable App debugging on the next launch")
 	}
 
 	// 3. argv.json 开启后默认自动附加参数
