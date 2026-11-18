@@ -829,7 +829,7 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
     optimize_model: '',
   };
   const sampleModelOptions = [
-    { id: 'gemini-3-flash', display_name: 'Gemini 3 Flash', group_name: 'Gemini 3' },
+    { id: 'gemini-3-flash-low', display_name: 'Gemini 3 Flash (Low)', group_name: 'Gemini 3' },
     { id: 'byok-fast', display_name: 'BYOK Fast', group_name: 'BYOK' },
   ];
   const noop = () => {};
@@ -859,7 +859,7 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
   assert.ok(!html.includes('结构化'));
   assert.ok(!html.includes('工程向'));
   assert.ok(html.includes(zhCN.composerHudOptimizeModelLabel));
-  assert.ok(html.includes(zhCN.composerHudOptimizeModelAuto));
+  assert.ok(html.includes(zhCN.composerHudOptimizeModelAutoRecommended.replace('$model', sampleModelOptions[0].display_name)));
   assert.ok(!html.includes(sampleStatuses[0].last_error));
   assert.ok(html.includes(sampleStatuses[1].last_error));
   assert.ok(!html.includes('端口 9222'));
@@ -871,7 +871,7 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
       variant: 'settings',
       statuses: sampleStatuses,
       statusesLoaded: true,
-      config: { ...sampleConfig, optimize_model: 'gemini-3-flash' },
+      config: { ...sampleConfig, optimize_model: sampleModelOptions[0].id },
       optimizeModelOptions: sampleModelOptions,
       onRefresh: noop,
       onEnableDebug: noop,
@@ -882,7 +882,7 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
   );
   assert.ok(settingsHtml.includes(zhCN.composerHudConcisePolicyBadge));
   assert.ok(settingsHtml.includes(zhCN.composerHudOptimizeModelDesc));
-  assert.ok(settingsHtml.includes('Gemini 3 Flash'));
+  assert.ok(settingsHtml.includes(sampleModelOptions[0].display_name));
   assert.ok(settingsHtml.includes(zhCN.composerHudAutoInjectDesc));
   assert.ok(!settingsHtml.includes(sampleStatuses[0].last_error));
   assert.ok(settingsHtml.includes(sampleStatuses[1].last_error));
