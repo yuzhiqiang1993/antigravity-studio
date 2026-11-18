@@ -96,9 +96,11 @@ export function groupActivityStreamRows<T extends { item: ActivityStreamRowItem 
       entry.item.statusTone !== 'pending' &&
       Boolean(entry.item.upstreamModel || entry.item.routedAccount || entry.item.providerName);
 
-    const resolvedPrimary = group.entries.find((item) => !item.entry.item.isSubagent && isResolvedRoute(item));
+    const isPrimary = ({ entry }: ActivityClusterEntry<T>) =>
+      !entry.item.isSubagent && entry.item.visualCategory !== 'prompt_optimize';
+    const resolvedPrimary = group.entries.find((item) => isPrimary(item) && isResolvedRoute(item));
     const resolvedAny = resolvedPrimary ?? group.entries.find(isResolvedRoute);
-    const firstPrimary = resolvedPrimary ?? group.entries.find(({ entry }) => !entry.item.isSubagent);
+    const firstPrimary = resolvedPrimary ?? group.entries.find(isPrimary);
     const baseItem = resolvedAny ? resolvedAny.entry.item : (firstPrimary ?? group.entries[0]).entry.item;
     const headerSource = (firstPrimary ?? resolvedAny ?? group.entries[0]).entry.item;
     const fallbackTitle = headerSource.sessionTitle || group.entries.find(({ entry }) => entry.item.sessionTitle)?.entry.item.sessionTitle;

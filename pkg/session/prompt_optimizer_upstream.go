@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -184,8 +185,11 @@ func callCloudCodeOptimize(
 	systemPrompt string,
 	userInput string,
 	client *http.Client,
-	lang string,
-) (string, error) {
+	optReq PromptOptimizeRequest,
+) (optimized string, retErr error) {
+	lang := optReq.Language
+	attempt := PromptOptimizeAttempt{ModelID: modelID, Account: account}
+	defer func() { finishOptimizeAttempt(optReq, attempt, retErr) }()
 	genConfig := map[string]any{
 		"candidateCount":  1,
 		"maxOutputTokens": promptOptimizeMaxOutputTokens,
@@ -227,7 +231,9 @@ func callCloudCodeOptimize(
 		return "", err
 	}
 	wantSSE := strings.Contains(strings.ToLower(endpoint), "streamgeneratecontent")
-	respBytes, err := postCloudCodeJSON(ctx, client, endpoint, account.Tokens.AccessToken, bodyBytes, wantSSE, lang)
+	attempt.RequestBody = bodyBytes
+	respBytes, err := postCloudCodeJSONAttempt(ctx, client, endpoint, account.Tokens.AccessToken, bodyBytes, wantSSE, lang, &attempt)
+	attempt.ResponseBody = respBytes
 	if err != nil {
 		return "", err
 	}
@@ -270,15 +276,29 @@ func extractOptimizeResponseText(respBytes []byte) string {
 func readOptimizeBodyWithLimit(body io.Reader, overflowPrefix, lang string) ([]byte, error) {
 	raw, err := io.ReadAll(io.LimitReader(body, titleResponseMaxBytes+1))
 	if len(raw) > titleResponseMaxBytes {
-		return nil, fmt.Errorf(optimizeText(lang, "%s超过 %d 字节上限", "%s exceeded %d bytes limit"), overflowPrefix, titleResponseMaxBytes)
+		return raw[:titleResponseMaxBytes], fmt.Errorf(optimizeText(lang, "%s超过 %d 字节上限", "%s exceeded %d bytes limit"), overflowPrefix, titleResponseMaxBytes)
 	}
-	if err != nil {
-		return nil, err
+	return raw, err
+}
+
+func finishOptimizeAttempt(req PromptOptimizeRequest, attempt PromptOptimizeAttempt, err error) {
+	if req.OnAttempt == nil || attempt.StartedAt.IsZero() {
+		return
 	}
-	return raw, nil
+	attempt.DurationMs = time.Since(attempt.StartedAt).Milliseconds()
+	if attempt.Err != nil {
+		attempt.Err = errors.Join(err, attempt.Err)
+	} else {
+		attempt.Err = err
+	}
+	req.OnAttempt(attempt)
 }
 
 func postCloudCodeJSON(ctx context.Context, client *http.Client, endpoint, token string, bodyBytes []byte, sse bool, lang string) ([]byte, error) {
+	return postCloudCodeJSONAttempt(ctx, client, endpoint, token, bodyBytes, sse, lang, nil)
+}
+
+func postCloudCodeJSONAttempt(ctx context.Context, client *http.Client, endpoint, token string, bodyBytes []byte, sse bool, lang string, attempt *PromptOptimizeAttempt) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return nil, err
@@ -297,7 +317,13 @@ func postCloudCodeJSON(ctx context.Context, client *http.Client, endpoint, token
 	req.Header.Set("User-Agent", ua)
 	req.Header.Set("X-Goog-Api-Client", "antigravity-cockpit")
 
+	if attempt != nil {
+		attempt.StartedAt = time.Now()
+	}
 	resp, err := client.Do(req)
+	if attempt != nil && resp != nil {
+		attempt.StatusCode = resp.StatusCode
+	}
 	if err != nil {
 		return nil, fmt.Errorf(optimizeText(lang, "提示词优化请求失败: %w", "Prompt optimization request failed: %w"), err)
 	}
@@ -305,8 +331,12 @@ func postCloudCodeJSON(ctx context.Context, client *http.Client, endpoint, token
 
 	if resp.StatusCode != http.StatusOK {
 		const maxErrorBytes = 1024
-		rawErr, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
-		return nil, fmt.Errorf(optimizeText(lang, "上游返回 HTTP %d: %s", "Upstream returned HTTP %d: %s"), resp.StatusCode, strings.TrimSpace(string(rawErr)))
+		rawErr, readErr := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
+		if attempt != nil {
+			// 保持调用方原有 HTTP 错误语义，回调额外保留错误响应读取时的取消/超时。
+			attempt.Err = readErr
+		}
+		return rawErr, fmt.Errorf(optimizeText(lang, "上游返回 HTTP %d: %s", "Upstream returned HTTP %d: %s"), resp.StatusCode, strings.TrimSpace(string(rawErr)))
 	}
 
 	return readOptimizeBodyWithLimit(resp.Body, optimizeText(lang, "提示词优化响应", "Prompt optimization response"), lang)
@@ -319,8 +349,11 @@ func callChatCompletionsOptimize(
 	systemPrompt string,
 	userInput string,
 	client *http.Client,
-	lang string,
-) (string, error) {
+	optReq PromptOptimizeRequest,
+) (optimized string, retErr error) {
+	lang := optReq.Language
+	attempt := PromptOptimizeAttempt{ModelID: modelID, LocalProxy: true}
+	defer func() { finishOptimizeAttempt(optReq, attempt, retErr) }()
 	body, err := json.Marshal(chatCompletionsRequest{
 		Model: modelID,
 		Messages: []chatCompletionsMsg{
@@ -341,14 +374,24 @@ func callChatCompletionsOptimize(
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Session-Id", optReq.ConversationID)
+	req.Header.Set("X-Client-Source", optReq.ClientSource)
+	req.Header.Set("X-Studio-Request-Purpose", "prompt_optimize")
+	req.Header.Set("X-Studio-Operation-Id", optReq.OperationID)
 
+	attempt.RequestBody = body
+	attempt.StartedAt = time.Now()
 	resp, err := client.Do(req)
+	if resp != nil {
+		attempt.StatusCode = resp.StatusCode
+	}
 	if err != nil {
 		return "", fmt.Errorf(optimizeText(lang, "本地代理提示词优化请求失败: %w", "Local proxy optimization request failed: %w"), err)
 	}
 	defer resp.Body.Close()
 
 	raw, err := readOptimizeBodyWithLimit(resp.Body, optimizeText(lang, "本地代理提示词优化响应", "Local proxy optimization response"), lang)
+	attempt.ResponseBody = raw
 	if err != nil {
 		return "", err
 	}

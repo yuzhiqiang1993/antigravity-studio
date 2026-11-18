@@ -57,6 +57,7 @@ export function parseCompressionState(value?: string | null): ContextCompression
     none: 'none',
     compressed: 'compressed',
     compression_task: 'compression_task',
+    prompt_optimize: 'prompt_optimize',
     title_generation: 'title_generation',
     chapter_title: 'chapter_title',
     agent_monitoring: 'agent_monitoring',
@@ -73,6 +74,7 @@ export function buildCompressionFilterLabels(isEnglish = false): Record<string, 
   return {
     agent_monitoring: pick('agent_monitoring'),
     compression_task: pick('compression_task'),
+    prompt_optimize: pick('prompt_optimize'),
     title_generation: pick('title_generation'),
     chapter_title: pick('chapter_title'),
     terminal_classifier: pick('terminal_classifier'),
@@ -116,6 +118,12 @@ export function resolveActivityEndpoint(path: string, isEnglish = false): Activi
       zh: '服务健康检查', en: 'Health Check',
       zhDesc: '代理服务运行状态健康检查', enDesc: 'Proxy service health status check',
     }, 'system', isEnglish);
+  }
+  if (clean === 'studio/prompt-optimize') {
+    return endpointInfo(path, {
+      zh: '提示词优化', en: 'Prompt Optimization',
+      zhDesc: '提示词优化辅助模型调用', enDesc: 'Auxiliary model call for prompt optimization',
+    }, 'ai_chat', isEnglish);
   }
   if (clean.includes('streamgeneratecontent')) {
     return endpointInfo(path, {
@@ -211,6 +219,7 @@ export function resolveActivityEndpoint(path: string, isEnglish = false): Activi
 export type ActivityEndpointVisualCategory =
   | 'agent_monitoring'
   | 'compression_task'
+  | 'prompt_optimize'
   | 'title_generation'
   | 'chapter_title'
   | 'terminal_classifier'
@@ -240,6 +249,8 @@ export function resolveEndpointVisualCategory(log: {
       return 'agent_monitoring';
     case 'compression_task':
       return 'compression_task';
+    case 'prompt_optimize':
+      return 'prompt_optimize';
     case 'title_generation':
       return 'title_generation';
     case 'chapter_title':

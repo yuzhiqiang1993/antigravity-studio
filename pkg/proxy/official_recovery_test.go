@@ -97,6 +97,59 @@ func runOfficialRecoveryRequest(t *testing.T, server *Server, path, incoming str
 	return recorder
 }
 
+func TestObserveResponseUsage(t *testing.T) {
+	body := `{"response":{"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":20,"cachedContentTokenCount":30,"totalTokenCount":120},"candidates":[{"finishReason":"STOP"}]}}`
+	for _, wire := range []string{body, "[" + body + "]", "data: " + body + "\n\n"} {
+		u, complete := ObserveResponseUsage([]byte(wire))
+		if !complete || u == nil || u.InputTokens == nil || *u.InputTokens != 100 || u.CacheReadTokens == nil || *u.CacheReadTokens != 30 || u.OutputTokens == nil || *u.OutputTokens != 20 || u.TotalTokens == nil || *u.TotalTokens != 120 {
+			t.Fatalf("raw usage=%+v complete=%v", u, complete)
+		}
+		if u.CacheWriteTokens != nil || u.ReasoningTokens != nil {
+			t.Fatalf("unknown fields filled: %+v", u)
+		}
+	}
+	for _, wire := range []string{`{}`, `[]`, "data: [DONE]\n\n", `{"usage":{"prompt_tokens":-1}}`, `{"usage":`} {
+		if u, complete := ObserveResponseUsage([]byte(wire)); u != nil || complete {
+			t.Fatalf("unexpected usage=%+v complete=%v for %q", u, complete, wire)
+		}
+	}
+	u, complete := ObserveResponseUsage([]byte(`{"usageMetadata":{"promptTokenCount":0}}`))
+	if complete || u == nil || u.InputTokens == nil || *u.InputTokens != 0 || u.OutputTokens != nil || u.TotalTokens != nil {
+		t.Fatalf("partial zero usage=%+v complete=%v", u, complete)
+	}
+	// 已读到有效用量但末尾 SSE 边界缺失：保留字段，不能宣告完整。
+	if u, complete := ObserveResponseUsage([]byte("data: " + body)); u == nil || complete {
+		t.Fatalf("truncated usage=%+v complete=%v", u, complete)
+	}
+}
+
+func TestPromptOptimizeActivityUnknownUsage(t *testing.T) {
+	state := string(CompressionStatePromptOptimize)
+	for _, body := range []string{`{}`, `{"usage":{"completion_tokens":0}}`} {
+		for _, stream := range []bool{false, true} {
+			metrics := observeNonStreamUsage([]byte(body), nil)
+			if stream {
+				var err error
+				metrics, err = StreamSSEThrough(httptest.NewRecorder(), strings.NewReader("data: "+body+"\n\ndata: [DONE]\n\n"), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			row := &model.ActivityLog{CompressionState: &state}
+			applyActivityMetrics(row, metrics)
+			if row.InputTokens != nil || row.TotalTokens != nil || row.CacheReadTokens != nil || row.ReasoningTokens != nil {
+				t.Fatalf("unknown usage filled: %+v", row)
+			}
+			if body == "{}" && row.OutputTokens != nil {
+				t.Fatalf("unknown output filled: %+v", row)
+			}
+			if body != "{}" && (row.OutputTokens == nil || *row.OutputTokens != 0) {
+				t.Fatal("explicit zero must be preserved")
+			}
+		}
+	}
+}
+
 func TestUsageAccountingSnapshots(t *testing.T) {
 	frame := func(payload string) string { return "data: " + payload + "\n\n" }
 	chat := `{"id":"chat-upstream","choices":[],"usage":{"prompt_tokens":100,"completion_tokens":40,"prompt_tokens_details":{"cached_tokens":30},"completion_tokens_details":{"reasoning_tokens":10},"total_tokens":140}}`

@@ -175,6 +175,7 @@ func (s *StudioService) queryHUDGatewaySession(
 	_ = db.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM activity_logs
 		WHERE `+hudCompletedSuccessWhere+` AND session_id = ?
+		  AND lower(coalesce(compression_state, '')) <> 'prompt_optimize'
 	`, convID).Scan(&stepsCount)
 
 	var ctxMetrics *model.ComposerHUDContextMetrics
@@ -210,6 +211,7 @@ func (s *StudioService) queryConversationSessionAggregates(ctx context.Context, 
 		       duration_ms, first_token_ms, tokens_per_second
 		FROM activity_logs
 		WHERE `+hudCompletedSuccessWhere+`
+		  AND lower(coalesce(compression_state, '')) <> 'prompt_optimize'
 		  AND (session_id = ? OR (json_valid(extra_metadata_json) AND json_extract(extra_metadata_json, '$.parent_session_id') = ?))
 	`, conversationID, conversationID)
 	if err != nil {
@@ -385,7 +387,8 @@ func isAuxiliaryHUDCompressionState(state string) bool {
 		"chapter_title",
 		"agent_monitoring",
 		"web_search",
-		"compression_task":
+		"compression_task",
+		"prompt_optimize":
 		return true
 	default:
 		return false

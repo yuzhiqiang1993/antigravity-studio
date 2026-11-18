@@ -17,6 +17,7 @@ export type ContextCompressionState =
   | 'none'
   | 'compressed'
   | 'compression_task'
+  | 'prompt_optimize'
   | 'title_generation'
   | 'chapter_title'
   | 'agent_monitoring'
@@ -104,6 +105,7 @@ const CHAT_RESPONSE_SPEC: ActionLabelSpec = { category: 'chat_response', zh: '�
 
 export const AUXILIARY_ACTION_LABELS: Record<string, { zh: string; en: string }> = {
   compression_task: { zh: '上下文压缩', en: 'Context Compression' },
+  prompt_optimize: { zh: '提示词优化', en: 'Prompt Optimization' },
   agent_monitoring: { zh: '安全审查', en: 'Safety Review' },
   agent_review: { zh: '安全复审', en: 'Safety Re-review' },
   web_search: { zh: '联网搜索', en: 'Web Search' },

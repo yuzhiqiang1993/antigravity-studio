@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -602,8 +604,10 @@ func TestOptimizePromptViaService(t *testing.T) {
 	}))
 	defer mockUpstream.Close()
 
-	res, err := svc.optimizePromptWithEndpoint(context.Background(), model.PromptOptimizeRequest{
-		Text: "帮我查一下竞态问题并修掉",
+	const optimizeConvID = "11111111-1111-4111-8111-111111111111"
+	optimizeCtx := context.WithValue(context.Background(), promptOptimizeHostKey{}, model.HostTypeIDE)
+	res, err := svc.optimizePromptWithEndpoint(optimizeCtx, model.PromptOptimizeRequest{
+		Text: "帮我查一下竞态问题并修掉", ConversationID: optimizeConvID,
 	}, mockUpstream.URL)
 	if err != nil {
 		t.Fatalf("optimizePromptWithEndpoint: %v", err)
@@ -622,6 +626,48 @@ func TestOptimizePromptViaService(t *testing.T) {
 	}
 	if res.OptimizedText == "" || !strings.Contains(res.OptimizedText, "优化后的编码任务提示词") {
 		t.Fatalf("unexpected OptimizedText: %+v", res)
+	}
+
+	// 官方直连也持久化，归属固定到发起宿主及会话；缺失 usage 不填零。
+	var optimizeRows []model.ActivityLog
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		optimizeRows, err = svc.activityStore.ListPromptOptimizeLogs(context.Background(), optimizeConvID, "ide")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(optimizeRows) == 1 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(optimizeRows) != 1 {
+		t.Fatalf("official optimize log count=%d", len(optimizeRows))
+	}
+	optRow := optimizeRows[0]
+	if optRow.StatusCode != 200 || optRow.HasPayload || optRow.InputTokens != nil || optRow.TotalTokens != nil || optRow.FirstTokenMs != nil || optRow.TokensPerSecond != nil {
+		t.Fatalf("unexpected optimize log: %+v", optRow)
+	}
+	if optRow.RoutedAccountEmail == nil || *optRow.RoutedAccountEmail != "opt@example.com" || optRow.ExtraMetadataJSON == nil || !strings.Contains(*optRow.ExtraMetadataJSON, "prompt_optimize_operation_id") {
+		t.Fatalf("missing optimize attribution: %+v", optRow)
+	}
+	pageJSON, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "t1", `{"action":"get_optimize_logs","conversationId":"`+optimizeConvID+`"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(pageJSON, "opt@example.com") || strings.Contains(pageJSON, "test-access-token") || strings.Contains(pageJSON, "帮我查") {
+		t.Fatalf("HUD history leaked private fields: %s", pageJSON)
+	}
+	var page promptOptimizeLogPage
+	if err := json.Unmarshal([]byte(pageJSON), &page); err != nil || !page.PersistenceEnabled || len(page.Items) != 1 {
+		t.Fatalf("history page=%+v err=%v", page, err)
+	}
+	otherPage, err := svc.getPromptOptimizeLogs(context.Background(), model.HostTypeApp, optimizeConvID)
+	if err != nil || len(otherPage.Items) != 0 {
+		t.Fatalf("cross-host history leaked: %+v %v", otherPage, err)
+	}
+	if metrics, agg, _ := svc.queryHUDGatewaySession(context.Background(), optimizeConvID, "concise", 0, "zh-CN"); metrics != nil || agg.RequestCount != 0 || agg.TotalTokens != 0 {
+		t.Fatal("optimization polluted main HUD metrics")
 	}
 
 	// 非法路径穿越会话 ID 在提示词优化路径同样拦截
@@ -748,6 +794,138 @@ func TestOptimizePromptViaService(t *testing.T) {
 	}
 	if len(failoverCalls) < 2 || failoverCalls[0] != "Bearer test-access-token|gemini-3-flash" || failoverCalls[1] != "Bearer backup-access-token|gemini-3-flash" {
 		t.Fatalf("expected preferred model retry on backup account before fallback, got calls=%v", failoverCalls)
+	}
+}
+
+func TestRecordPromptOptimizeAttemptBoundaries(t *testing.T) {
+	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(store.NewOfficialIdentityRegistry("")))
+	svc, _ := newTestStudioServiceForCDP(t)
+	svc.pricingCatalog = store.NewPricingCatalogFromJSON([]byte(`{"gemini-3-flash":{"input":1,"output":2,"reasoning":2}}`))
+	// 复用组合根的落盘通知入口，不启动 HUD worker 或连接真实宿主。
+	svc.activityStore.SetRecordListener(func(row *model.ActivityLog) { NotifyActivityLogged(svc, row) })
+	t.Cleanup(func() { svc.activityStore.SetRecordListener(nil) })
+
+	const secret = "private-prompt-token-and-upstream-url"
+	for i, tc := range []struct {
+		name      string
+		status    int
+		err       error
+		source    string
+		message   string
+		usage     string
+		tokens    map[string]int
+		priced    bool
+		cost      float64
+		developer bool
+	}{
+		{name: "error", err: fmt.Errorf("upstream: %s", secret), source: "PROMPT_OPTIMIZE", message: "Prompt optimization failed; inspect the response in developer mode for details"},
+		{name: "http_error", status: 429, err: fmt.Errorf("response: %s", secret), source: "UPSTREAM_RESPONSE", message: "Prompt optimization returned HTTP 429"},
+		{name: "canceled", status: 499, err: fmt.Errorf("%s: %w", secret, context.Canceled), source: "REQUEST_CANCELLED", message: "Prompt optimization was canceled"},
+		{name: "deadline", status: 504, err: fmt.Errorf("%s: %w", secret, context.DeadlineExceeded), source: "UPSTREAM_TIMEOUT", message: "Prompt optimization timed out"},
+		{name: "network_timeout", err: &net.DNSError{Err: secret, Name: secret, IsTimeout: true}, source: "UPSTREAM_TIMEOUT", message: "Prompt optimization timed out"},
+		{name: "missing_usage", status: 200},
+		{name: "empty_usage", status: 200, usage: `{}`},
+		{name: "total_only", status: 200, usage: `{"totalTokenCount":42}`, tokens: map[string]int{"total": 42}},
+		{name: "explicit_zero", status: 200, usage: `{"promptTokenCount":0}`, tokens: map[string]int{"input": 0}, priced: true},
+		{name: "developer_reasoning_only", status: 200, usage: `{"thoughtsTokenCount":7}`, tokens: map[string]int{"reasoning": 7}, priced: true, cost: 0.000014, developer: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := svc.configStore.Update(func(cfg *model.AppConfig) error {
+				cfg.ActivityPersistenceEnabled = true
+				cfg.DeveloperMode = tc.developer
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			convID := fmt.Sprintf("11111111-1111-4111-8111-%012d", i)
+			response := `{"response":{"candidates":[{"content":{"parts":[{"text":"` + secret + `"}]}}]`
+			if tc.usage != "" {
+				response += `,"usageMetadata":` + tc.usage
+			}
+			response += `}}`
+			request := secret
+			if tc.developer {
+				request += strings.Repeat("r", 17*1024)
+				response += strings.Repeat(" ", 17*1024)
+			}
+			svc.recordPromptOptimizeAttempt(convID, "ide", tc.name, session.PromptOptimizeAttempt{
+				StartedAt: time.Now(), DurationMs: 25, ModelID: "gemini-3-flash",
+				Account:    &model.AccountInfo{ID: "mock-account", Profile: model.AccountProfile{Email: "mock@example.invalid"}},
+				StatusCode: tc.status, Err: tc.err, RequestBody: []byte(request), ResponseBody: []byte(response),
+			})
+			select {
+			case got := <-svc.hudPushCh:
+				if got != "optimize:"+convID {
+					t.Fatalf("persisted notification=%q, want optimize:%s", got, convID)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("missing persisted optimize notification")
+			}
+			rows, err := svc.activityStore.ListPromptOptimizeLogs(context.Background(), convID, "ide")
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("persisted rows=%d err=%v", len(rows), err)
+			}
+			row := rows[0]
+			if !row.IsOfficialPassthrough || row.StatusCode != tc.status {
+				t.Fatalf("unexpected official attempt: %+v", row)
+			}
+			if tc.source != "" {
+				if row.ErrorSource == nil || *row.ErrorSource != tc.source || row.ErrorMessage == nil || *row.ErrorMessage != tc.message {
+					t.Fatalf("unexpected sanitized error: %+v", row)
+				}
+			} else if row.ErrorSource != nil || row.ErrorMessage != nil {
+				t.Fatalf("successful attempt has error: %+v", row)
+			}
+			summary, err := json.Marshal(row)
+			if err != nil || strings.Contains(string(summary), secret) {
+				t.Fatalf("summary leaked raw details: %s err=%v", summary, err)
+			}
+			for key, got := range map[string]*int{
+				"input": row.InputTokens, "output": row.OutputTokens, "cache_read": row.CacheReadTokens,
+				"cache_write": row.CacheWriteTokens, "reasoning": row.ReasoningTokens, "total": row.TotalTokens,
+			} {
+				want, known := tc.tokens[key]
+				if (got != nil) != known || (got != nil && *got != want) {
+					t.Fatalf("%s=%v, want known=%v value=%d", key, got, known, want)
+				}
+			}
+			var meta map[string]any
+			if row.ExtraMetadataJSON == nil {
+				t.Fatal("missing usage metadata")
+			}
+			if err := json.Unmarshal([]byte(*row.ExtraMetadataJSON), &meta); err != nil {
+				t.Fatal(err)
+			}
+			if meta["pricing_matched"] != tc.priced || meta["prompt_optimize_operation_id"] != tc.name {
+				t.Fatalf("unexpected pricing/operation metadata: %v", meta)
+			}
+			if tc.priced {
+				cost, ok := meta["cost_usd"].(float64)
+				if !ok || math.Abs(cost-tc.cost) > 1e-12 {
+					t.Fatalf("cost=%v, want %g", meta["cost_usd"], tc.cost)
+				}
+			} else {
+				for _, key := range []string{"cost_usd", "savings_usd", "pricing_key", "pricing_revision"} {
+					if _, exists := meta[key]; exists {
+						t.Fatalf("unpriceable usage has %s: %v", key, meta)
+					}
+				}
+				if meta["cost_lower_bound"] != true || meta["usage_complete"] != false {
+					t.Fatalf("unknown usage marked complete: %v", meta)
+				}
+			}
+			payload, err := svc.activityStore.GetPayload(row.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if row.HasPayload != tc.developer || (payload != nil) != tc.developer {
+				t.Fatalf("developer=%v has_payload=%v payload=%+v", tc.developer, row.HasPayload, payload)
+			}
+			if tc.developer && (payload.RequestBody == nil || payload.ResponseBody == nil ||
+				*payload.RequestBody != request[:16*1024] || *payload.ResponseBody != response[:16*1024]) {
+				t.Fatal("developer payload must preserve only the first 16 KiB of each body")
+			}
+		})
 	}
 }
 

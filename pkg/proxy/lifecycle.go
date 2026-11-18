@@ -34,10 +34,24 @@ func (s *Server) resolveRequestSessionContext(
 	}
 
 	purpose := DetectRequestPurpose(bodyBytes, pathForPurpose, modelForPurpose)
+	// 显式内部用途优先于待优化正文中的标题、压缩等指令；仅影响归类，不授予请求权限。
+	if r != nil && strings.TrimSpace(r.Header.Get("X-Studio-Request-Purpose")) == string(CompressionStatePromptOptimize) {
+		purpose = RequestPurposeInfo{
+			CompressionState: CompressionStatePromptOptimize,
+			PurposeSubtype:   "prompt_optimize",
+			OperationID:      strings.TrimSpace(r.Header.Get("X-Studio-Operation-Id")),
+		}
+	}
 	compressionState := purpose.CompressionState
 	isAuxTask := IsAuxiliaryTask(compressionState) || isBackgroundNonAgentRequest(bodyBytes)
 
-	clientSource := DetectClientSource(r, sessionID)
+	clientSource := ""
+	if compressionState == CompressionStatePromptOptimize && r != nil {
+		clientSource = normalizeClientName(r.Header.Get("X-Client-Source"))
+	}
+	if clientSource == "" {
+		clientSource = DetectClientSource(r, sessionID)
+	}
 	isMonitoring := compressionState == CompressionStateAgentMonitoring
 	isSubagent := !isMonitoring && DetectIsSubagent(r, sessionID, bodyBytes)
 	parentSessionID := ""
@@ -240,7 +254,7 @@ func (ar ActivityRecorder) RecordTerminal(p terminalActivityParams) {
 	if pricingModelID == "" {
 		pricingModelID = p.ModelID
 	}
-	metaMap := s.activityUsageMetadataWithIdentity(pricingModelID, p.Identity, p.Metrics, p.UsageComplete, p.IsOfficial)
+	metaMap := s.activityUsageMetadataWithIdentity(pricingModelID, p.Identity, p.Metrics, p.UsageComplete, p.IsOfficial, p.Session.CompressionState)
 	ApplyPurposeToMetadata(metaMap, p.Session.Purpose)
 	if p.Metrics != nil {
 		if p.Metrics.OutputText != "" {
@@ -323,13 +337,13 @@ func (ar ActivityRecorder) RecordTerminal(p terminalActivityParams) {
 		IsSubagent:            p.Session.IsSubagent,
 		RetryCount:            p.RetryCount,
 	}
+	state := string(p.Session.CompressionState)
+	finalLog.CompressionState = &state
 	applyActivityMetrics(finalLog, p.Metrics)
 	if p.RecordedTTFT > 0 && finalLog.FirstTokenMs == nil {
 		ttft := p.RecordedTTFT
 		finalLog.FirstTokenMs = &ttft
 	}
-	state := string(p.Session.CompressionState)
-	finalLog.CompressionState = &state
 	finalLog.CheckpointIndex = p.Session.CheckpointIndex
 
 	if p.Session.SessionID != "" {
@@ -421,6 +435,8 @@ func (s *Server) seedInFlightLiveAction(reqID string, sess requestSessionContext
 		s.inFlightRegistry.SetLiveAction(reqID, "chapter_title", "", "", true)
 	case CompressionStateTitleGeneration:
 		s.inFlightRegistry.SetLiveAction(reqID, "title_generation", "", "", true)
+	case CompressionStatePromptOptimize:
+		s.inFlightRegistry.SetLiveAction(reqID, "prompt_optimize", "", "", true)
 	default:
 		s.inFlightRegistry.SetLiveAction(reqID, "thinking", "", "", false)
 	}

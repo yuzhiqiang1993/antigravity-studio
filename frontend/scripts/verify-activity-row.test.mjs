@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { afterEach, test } from 'bun:test';
+import { afterEach, spyOn, test } from 'bun:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { useActivityViewStore } from '../src/stores/useActivityViewStore.ts';
@@ -10,7 +10,14 @@ import {
   resolveCompactActionTier,
   resolveCompactGridLayout,
 } from '../src/screens/Activity/ActivityStreamRow.tsx';
-import { L5_ACTIVITY_ZH } from '../src/i18n/l5_activity.ts';
+import { L5_ACTIVITY_ZH, L5_ACTIVITY_EN } from '../src/i18n/l5_activity.ts';
+import { ActivityDetailDialog } from '../src/screens/Activity/ActivityDetailDialog.tsx';
+import * as dialogScaffold from '../src/components/StudioDialogScaffold.tsx';
+import { ActivityFilterDialog, EMPTY_FILTER, isFilterActive } from '../src/screens/Activity/ActivityFilterDialog.tsx';
+import { resolveActivityPurposeMeta, resolveActivityTokenMetrics } from '../src/screens/Activity/activityDetailHelpers.ts';
+import { calculateModelLatencyStats, summarizeModelLatencyStats } from '../src/screens/Models/latencyStats.ts';
+import { useModelStore } from '../src/stores/useModelStore.ts';
+import { useThemeStore } from '../src/stores/useThemeStore.ts';
 import {
   activityCost, activityDuration, activityModelSubtitle, activityResponseModel, activityRoutingReason,
   activityTimeParts, activityTokenLabel, activityTokenTooltip, activityTotalTokens,
@@ -96,6 +103,122 @@ test('BYOK message and response protocols stay AI chat requests', () => {
   assert.equal(resolveActivityEndpoint('/v1/messages/count_tokens').category, 'ai_chat');
   assert.equal(resolveActivityEndpoint('/v1/responses').category, 'ai_chat');
   assert.equal(resolveActivityEndpoint('/v1internal:fetchAvailableModels').category, 'system');
+});
+
+test('prompt optimization uses the same purpose, badge and session for official and BYOK calls', () => {
+  for (const official of [true, false]) {
+    const request = log({
+      id: 'optimize', timestamp: 1000, status_code: 200, duration_ms: 1200,
+      path: official ? '/studio/prompt-optimize' : '/v1/chat/completions',
+      is_official_passthrough: official, provider_name: official ? null : 'BYOK Provider',
+      model_id: 'optimize-model', routed_account_email: official ? 'account@example.test' : null,
+      session_id: 'real-session', client_source: 'Antigravity CLI',
+      compression_state: 'prompt_optimize',
+      extra_metadata_json: JSON.stringify({ purpose_subtype: 'prompt_optimize', prompt_optimize_operation_id: ' op-1 ' }),
+    });
+    assert.equal(resolveActivityEndpoint(request.path).category, 'ai_chat');
+    assert.equal(parseActivityPurposeDetail(request).promptOptimizeOperationId, 'op-1');
+    assert.equal(parseActivityPurposeDetail(request).subtype, 'prompt_optimize');
+    for (const en of [false, true]) {
+      const dict = en ? L5_ACTIVITY_EN : L5_ACTIVITY_ZH;
+      const expected = en ? 'Prompt Optimization' : '提示词优化';
+      const rowParams = { en, isPrivacyMode: false, modelConfig: null, officialCatalog: null };
+      const row = buildStreamRowFromActivityLog({ ...rowParams, log: request });
+      assert.equal(row.phaseLabel, expected);
+      assert.equal(row.visualCategory, 'prompt_optimize');
+      assert.equal(row.sessionId, 'real-session');
+      assert.equal(row.isOfficial, official);
+      assert.equal(row.providerName, request.provider_name);
+      assert.equal(row.routedAccount, request.routed_account_email);
+      assert.equal(row.totalTokens, null);
+      assert.equal(row.inputTokens, null);
+      assert.equal(row.outputTokens, null);
+      assert.match(row.tokenTooltip, en ? /Total: —/ : /总计: —/);
+      assert.equal(buildCompressionFilterLabels(en).prompt_optimize, expected);
+      assert.match(activityPurposeSummary(request, en), en ? /Prompt optimization/ : /提示词优化/);
+      const purpose = resolveActivityPurposeMeta(request, [], en, (key, fallback) => dict[key] || fallback);
+      assert.equal(purpose.showPurposeSection, true);
+      assert.equal(purpose.compressionText, dict.activityContextPromptOptimizeDesc);
+      assert.equal(resolveActivityTokenMetrics(request, null, null, en).displayTotalTokens, null);
+      assert.equal(buildStreamRowFromActivityLog({
+        ...rowParams, log: { ...request, status_code: 0 },
+        activeSession: { phase: 'THINKING', actionKind: 'thinking' },
+      }).phaseLabel, expected);
+      const failed = buildStreamRowFromActivityLog({ ...rowParams, log: { ...request, status_code: 502, error_message: 'upstream failed' } });
+      assert.equal(failed.phaseLabel, expected);
+      assert.equal(failed.statusTone, 'error');
+      assert.equal(failed.errorMessage, 'upstream failed');
+
+      const main = buildStreamRowFromActivityLog({ ...rowParams, log: {
+        ...request, id: 'main', compression_state: null, extra_metadata_json: null, model_id: 'main-model',
+      } });
+      const entries = [{ key: 'optimize', item: row }, { key: 'main', item: main }];
+      const groups = groupActivityStreamRows(entries);
+      assert.equal(groups.length, 1);
+      assert.equal(groups[0].headerItem.id, 'main', 'auxiliary model must not become the primary route');
+      assert.equal(groups[0].entries.length, 2);
+      assert.match(renderToStaticMarkup(React.createElement(ActivityClusterList, { entries, en })), new RegExp(expected));
+    }
+  }
+  assert.equal(parseActivityPurposeDetail({ extra_metadata_json: '{invalid' }), null);
+  assert.equal(parseActivityPurposeDetail({ extra_metadata_json: '{"purpose_subtype":"prompt_optimize","prompt_optimize_operation_id":123}' }).promptOptimizeOperationId, undefined);
+});
+
+test('prompt optimization remains a request record without diluting local main-session duration and TPS', () => {
+  const main = log({ model_id: 'main', status_code: 200, duration_ms: 10000, first_token_ms: 200,
+    tokens_per_second: 25, speed_metrics_version: 5, stall_count: 0 });
+  const auxiliary = [{ ...main, compression_state: 'prompt_optimize', duration_ms: 10, tokens_per_second: 900 }];
+  const [stat] = calculateModelLatencyStats([main, ...auxiliary]);
+  assert.equal(stat.totalRequests, 2);
+  assert.equal(stat.completedCount, 1);
+  assert.equal(stat.averageDurationMs, 10000);
+  assert.equal(stat.averageTps, 25);
+  const summary = summarizeModelLatencyStats(null, [main, ...auxiliary]);
+  assert.equal(summary.overallAvgDuration, 10000);
+  assert.equal(summary.overallAvgTps, 25);
+});
+
+test('prompt optimization details retain developer-only payloads and never claim the input was applied', () => {
+  const modelSnapshot = useModelStore.getInitialState();
+  const themeSnapshot = useThemeStore.getInitialState();
+  const previousConfig = modelSnapshot.config;
+  const previousLanguage = themeSnapshot.language;
+  // Keep the dialog contents testable without a browser portal or desktop runtime.
+  const scaffold = spyOn(dialogScaffold, 'StudioDialogScaffold').mockImplementation(({ title, subtitle, children, actions }) =>
+    React.createElement('section', null, title, subtitle, children, actions));
+  try {
+    for (const en of [false, true]) {
+      themeSnapshot.language = en ? 'en-US' : 'zh-CN';
+      const dict = en ? L5_ACTIVITY_EN : L5_ACTIVITY_ZH;
+      for (const developerMode of [false, true]) {
+        modelSnapshot.config = { developer_mode: developerMode };
+        const html = renderToStaticMarkup(React.createElement(ActivityDetailDialog, {
+          log: log({ id: 'optimize', timestamp: 1000, status_code: 200, duration_ms: 1000,
+            path: '/studio/prompt-optimize', compression_state: 'prompt_optimize', session_id: 'real-session',
+            extra_metadata_json: '{"purpose_subtype":"prompt_optimize","prompt_optimize_operation_id":"op-1"}' }),
+          payload: { request_body: 'private-request-marker', response_body: 'private-response-marker' },
+          loadingPayload: false, isPrivacyMode: false, onClose() {},
+        }));
+        assert.ok(html.includes(dict.activityPromptOptimizeResultHint));
+        assert.ok(html.includes('op-1'));
+        assert.equal(html.includes('private-request-marker'), developerMode);
+        assert.equal(html.includes('private-response-marker'), developerMode);
+      }
+      const filter = { ...EMPTY_FILTER, compressionStates: ['prompt_optimize'] };
+      assert.equal(isFilterActive(filter), true);
+      const html = renderToStaticMarkup(React.createElement(ActivityFilterDialog, {
+        open: true, filter, query: {}, totalCount: 2, matchingCount: 1,
+        onChange() {}, onResetAll() {}, onDismiss() {},
+      }));
+      assert.ok(html.includes(dict.activityFilterPurpose));
+      assert.ok(html.includes(en ? 'Prompt Optimization' : '提示词优化'));
+      assert.match(html, en ? /1 selected/ : /已选 1 项/);
+    }
+  } finally {
+    scaffold.mockRestore();
+    modelSnapshot.config = previousConfig;
+    themeSnapshot.language = previousLanguage;
+  }
 });
 
 test('email masking keeps the CMP prefix rule and hides addresses without a domain', () => {

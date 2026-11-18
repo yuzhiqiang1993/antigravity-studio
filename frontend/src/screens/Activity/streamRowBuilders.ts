@@ -19,6 +19,7 @@ import {
 } from './endpointClassifier';
 import {
   FLOW_PHASE_LABELS,
+  resolveAuxiliaryActionLabel,
   resolveLiveSessionActionLabel,
 } from '../../utils/actionLabels.ts';
 import {
@@ -276,7 +277,10 @@ export function buildStreamRowFromActivityLog(params: {
   const code = log.status_code || 0;
   const hasError = Boolean(log.error_source || log.error_message);
   const isZero = code === 0 && !hasError;
-  const phaseLabel = isZero && activeSession
+  const auxiliaryLabel = resolveAuxiliaryActionLabel(log.compression_state, en);
+  const phaseLabel = isZero && auxiliaryLabel
+    ? resolveEndpointPhaseLabel(log, en)
+    : isZero && activeSession
     ? resolveLiveSessionActionLabel(activeSession, en)
     : isZero && !log.path?.trim()
       ? (en ? FLOW_PHASE_LABELS.DISPATCHING.en : FLOW_PHASE_LABELS.DISPATCHING.zh)
@@ -378,7 +382,8 @@ export function buildStreamRowFromActivityLog(params: {
 
     clientKind: clientInfo.kind,
     clientLabel: clientInfo.label,
-    isOfficial: true,
+    isOfficial: Boolean(log.is_official_passthrough || (isZero && !log.provider_name)),
+    providerName: log.provider_name,
     routingStrategy: log.routing_strategy,
     strategyLabel,
     isRelayed,
@@ -397,7 +402,7 @@ export function buildStreamRowFromActivityLog(params: {
     cacheHitPct: activityCacheHitPercent(log),
     compressionSummary: compressionMetrics?.summaryLabel || null,
     compressionTooltip: compressionMetrics?.tooltip || null,
-    tokenTooltip: activityTokenTooltip(log, tokenTotal ?? ((log.input_tokens ?? 0) + (log.output_tokens ?? 0)), en),
+    tokenTooltip: activityTokenTooltip(log, tokenTotal, en),
 
     contextTokens: ctxTokens,
     contextLimitProfile: ctxTokens != null && ctxTokens > 0

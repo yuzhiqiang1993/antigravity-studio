@@ -37,20 +37,20 @@ type officialPipeline struct {
 	sess                requestSessionContext
 	dCtx                model.AccountDecisionContext
 
-	hostAccount     *model.AccountInfo
-	account         *model.AccountInfo
-	accountID       string
-	accountEmail    string
+	hostAccount          *model.AccountInfo
+	account              *model.AccountInfo
+	accountID            string
+	accountEmail         string
 	isRelayed            bool
 	routingStrategy      model.AccountSelectionStrategy
 	requestStrategy      model.AccountSelectionStrategy
 	requestModelDispatch bool
 	decisionReason       string
-	strictPoolReq   bool
-	attribution     model.SessionAttribution
-	reservation     *model.RelayReservation
-	pendingDecision *model.AccountSelectionDecision
-	routingDenied   bool
+	strictPoolReq        bool
+	attribution          model.SessionAttribution
+	reservation          *model.RelayReservation
+	pendingDecision      *model.AccountSelectionDecision
+	routingDenied        bool
 
 	contextWeights ContextWeights
 	metrics        *SSEMetrics
@@ -398,7 +398,7 @@ func (p *officialPipeline) registerInFlightAndPending() {
 	}
 	if p.isAiChat && s.inFlightRegistry != nil {
 		p.reqID = s.inFlightRegistry.RegisterSession(
-			p.r, p.sess.SessionID, p.sess.ClientSource, p.accountEmail, p.modelID, p.sess.IsSubagent, true, p.accountID, p.attribution,
+			p.r, p.sess.SessionID, p.sess.ClientSource, p.accountEmail, p.modelID, p.sess.IsSubagent, true, p.accountID, p.attribution, p.sess.Purpose,
 		)
 		s.inFlightRegistry.SetContextWeights(p.reqID, p.contextWeights)
 		badgeEmail := p.accountEmail

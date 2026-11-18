@@ -433,7 +433,18 @@ func newOfficialUpstreamRequest(r *http.Request, fullURL string, body []byte) (*
 	}
 	req.Host = upstreamHostOf(fullURL)
 	req.Header.Del("Content-Length")
+	stripInternalRequestHeaders(req.Header)
 	return req, nil
+}
+
+// stripInternalRequestHeaders 保留网关内的日志归属，禁止将内部用途及会话头发送给上游。
+func stripInternalRequestHeaders(header http.Header) {
+	for key := range header {
+		switch strings.ToLower(key) {
+		case "x-session-id", "x-client-source", "x-studio-request-purpose", "x-studio-operation-id":
+			delete(header, key)
+		}
+	}
 }
 
 func upstreamHostOf(rawURL string) string {

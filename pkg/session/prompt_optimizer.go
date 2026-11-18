@@ -24,6 +24,22 @@ const (
 	promptOptimizeMaxAccountsTry   = 4
 )
 
+// PromptOptimizeAttempt 是一次真实生成请求的结果，不包含模型发现和 loadCodeAssist。
+// StatusCode 为实际收到的 HTTP 状态；未收到响应时为 0。ResponseBody 保留有界的原始响应，
+// 包括失败或读取中断时的部分内容。LocalProxy 请求由网关记日志，调用方不得重复记录。
+// Account 仅在官方直连时设置；调用方不得修改其内容或持久化其中的凭据。
+type PromptOptimizeAttempt struct {
+	StartedAt    time.Time
+	DurationMs   int64
+	ModelID      string
+	Account      *model.AccountInfo
+	RequestBody  []byte
+	ResponseBody []byte
+	StatusCode   int
+	Err          error
+	LocalProxy   bool
+}
+
 // PromptOptimizeRequest 提示词增强优化入参。
 type PromptOptimizeRequest struct {
 	Text              string                                `json:"text"`
@@ -40,6 +56,11 @@ type PromptOptimizeRequest struct {
 	OfficialEndpoint  string                                `json:"-"`
 	LocalProxyBaseURL string                                `json:"-"`
 	ForceLocalProxy   bool                                  `json:"-"`
+	ClientSource      string                                `json:"-"`
+	OperationID       string                                `json:"-"`
+	// OnAttempt 在每次生成尝试结束时同步调用，包含失败、取消、超时和内容解析错误。
+	// 请求构造失败、输入校验失败及模型发现不回调；回调应快速返回。
+	OnAttempt func(PromptOptimizeAttempt) `json:"-"`
 }
 
 // PromptOptimizeResult 提示词增强优化输出。
@@ -122,7 +143,7 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 				)
 			}
 		} else {
-			optimized, err := callChatCompletionsOptimize(ctx, localProxy, preferred, systemPrompt, userPayload, client, req.Language)
+			optimized, err := callChatCompletionsOptimize(ctx, localProxy, preferred, systemPrompt, userPayload, client, req)
 			if err != nil {
 				if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 					return nil, wrapOptimizeTimeoutError(req.Language, err)
@@ -221,7 +242,7 @@ func optimizeWithPreferredModel(
 		projectID := resolveOptimizeProjectID(ctx, acc, baseURL, accClient, req.Language)
 		hasMore := tried < promptOptimizeMaxAccountsTry && i+1 < len(usableAccounts)
 		attemptCtx, cancelAttempt := optimizeAttemptContext(ctx, hasMore)
-		optimized, err := callCloudCodeOptimize(attemptCtx, endpoint, acc, projectID, preferred, systemPrompt, userPayload, accClient, req.Language)
+		optimized, err := callCloudCodeOptimize(attemptCtx, endpoint, acc, projectID, preferred, systemPrompt, userPayload, accClient, req)
 		cancelAttempt()
 		if err == nil && optimized != "" {
 			return &PromptOptimizeResult{
@@ -311,9 +332,9 @@ func optimizeWithAutoDiscovery(
 				err       error
 			)
 			if !IsGeminiModel(modelID) && localProxy != "" && strings.TrimSpace(req.OfficialEndpoint) == "" {
-				optimized, err = callChatCompletionsOptimize(attemptCtx, localProxy, modelID, systemPrompt, userPayload, fallbackClient, req.Language)
+				optimized, err = callChatCompletionsOptimize(attemptCtx, localProxy, modelID, systemPrompt, userPayload, fallbackClient, req)
 			} else {
-				optimized, err = callCloudCodeOptimize(attemptCtx, endpoint, acc, projectID, modelID, systemPrompt, userPayload, accClient, req.Language)
+				optimized, err = callCloudCodeOptimize(attemptCtx, endpoint, acc, projectID, modelID, systemPrompt, userPayload, accClient, req)
 			}
 			cancelAttempt()
 			if err == nil && optimized != "" {

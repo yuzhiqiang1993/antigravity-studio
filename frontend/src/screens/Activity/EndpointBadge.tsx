@@ -32,6 +32,11 @@ export const ENDPOINT_VISUAL_STYLES: Record<
     className: 'studio-badge-info',
     bold: true,
   },
+  prompt_optimize: {
+    icon: Wand2,
+    className: 'studio-badge-info',
+    bold: true,
+  },
   title_generation: {
     icon: Wand2,
     className: 'studio-badge-neutral',

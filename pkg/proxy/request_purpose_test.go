@@ -9,6 +9,80 @@ import (
 	"time"
 )
 
+func TestPromptOptimizePurposeAndInFlightIsolation(t *testing.T) {
+	registry := NewInFlightRegistry()
+	defer registry.Close()
+	s := &Server{inFlightRegistry: registry}
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	req.Header.Set("X-Session-Id", "conversation")
+	req.Header.Set("X-Client-Source", "Antigravity IDE")
+	req.Header.Set("X-Studio-Request-Purpose", "prompt_optimize")
+	req.Header.Set("X-Studio-Operation-Id", "operation")
+	// 待优化内容引用压缩/标题指令时，不能改变显式用途或产生压缩检查点。
+	body := []byte(`{"requestId":"checkpoint/11111111-1111-1111-1111-111111111111","request":{"systemInstruction":{"parts":[{"text":"You are a conversation title generator."}]}}}`)
+	sess := s.resolveRequestSessionContext(req, body, req.URL.Path, "", "model")
+	if sess.CompressionState != CompressionStatePromptOptimize || !sess.IsAuxTask || !IsAuxiliaryTask(sess.CompressionState) || sess.CheckpointIndex != nil || sess.SessionID != "conversation" || sess.ClientSource != "Antigravity IDE" {
+		t.Fatalf("session context = %+v", sess)
+	}
+	meta := make(map[string]any)
+	ApplyPurposeToMetadata(meta, sess.Purpose)
+	if meta["purpose_subtype"] != "prompt_optimize" || meta["prompt_optimize_operation_id"] != "operation" {
+		t.Fatalf("metadata = %+v", meta)
+	}
+
+	mainID := registry.RegisterSession(nil, sess.SessionID, sess.ClientSource, "", "main-model", false)
+	registry.SetContextTokens(mainID, 10000)
+	registry.CompleteSession(mainID, 100, 10000)
+	optID := registry.RegisterSession(req, sess.SessionID, sess.ClientSource, "", "opt-model", false, sess.Purpose)
+	// 不依赖后续 seed 调用：首次快照就必须可供 service 过滤。
+	registry.SetLiveAction(optID, "responding", "", "", false)
+	registry.SetContextTokens(optID, 12)
+	states := registry.GetActiveSessions()
+	if len(states) != 2 {
+		t.Fatalf("optimization replaced retiring main request: %+v", states)
+	}
+	for _, state := range states {
+		if state.RequestID == optID && state.ActionKind != "prompt_optimize" {
+			t.Fatalf("lost auxiliary action: %+v", state)
+		}
+		if state.RequestID == mainID && state.ContextTokens != 10000 {
+			t.Fatalf("overwrote main context: %+v", state)
+		}
+	}
+	registry.mu.RLock()
+	indexedID := registry.bySessionID[sess.SessionID]
+	registry.mu.RUnlock()
+	if indexedID != mainID {
+		t.Fatalf("main index = %s, want %s", indexedID, mainID)
+	}
+
+	tracker := &sessionCompressionTracker{}
+	now := time.Now()
+	tracker.record(make(map[string]any), "main", RequestPurposeInfo{}, sess.SessionID, false, false, &SSEMetrics{InputTokens: 10000}, true, now)
+	tracker.record(meta, "opt", sess.Purpose, sess.SessionID, sess.IsAuxTask, false, &SSEMetrics{InputTokens: 12}, true, now)
+	if tracker.lastCtx[sess.SessionID].ctxTokens != 10000 || len(tracker.pending) != 0 {
+		t.Fatal("optimization contaminated compression context")
+	}
+
+	upstream, err := newOfficialUpstreamRequest(req, "https://upstream.invalid/generate", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"X-Session-Id", "X-Client-Source", "X-Studio-Request-Purpose", "X-Studio-Operation-Id"} {
+		if upstream.Header.Get(key) != "" || req.Header.Get(key) == "" {
+			t.Fatalf("header not isolated: %s", key)
+		}
+	}
+
+	// 未识别用途不能仅凭 operation ID 变成优化任务。
+	req.Header.Set("X-Studio-Request-Purpose", "unknown")
+	unknown := s.resolveRequestSessionContext(req, nil, req.URL.Path, "", "model")
+	if unknown.Purpose.OperationID != "" || unknown.CompressionState == CompressionStatePromptOptimize {
+		t.Fatalf("unknown purpose trusted: %+v", unknown)
+	}
+
+}
+
 func TestDetectRequestPurposeBeyond16KBAndMetadata(t *testing.T) {
 	padding := strings.Repeat("x", 18000)
 

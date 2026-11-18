@@ -182,7 +182,8 @@ func ResolveToolActionLabelForLang(toolName, lang string) string {
 // IsAuxiliaryActionKind 判断是否为后台辅助任务动作。
 func IsAuxiliaryActionKind(kind string) bool {
 	switch strings.TrimSpace(strings.ToLower(kind)) {
-	case "compression_task",
+	case "prompt_optimize",
+		"compression_task",
 		"agent_monitoring",
 		"agent_review",
 		"web_search",
@@ -226,6 +227,8 @@ func ResolveActionLabelForLang(flowPhase SessionFlowPhase, actionKind, toolCallN
 	}
 
 	switch kind {
+	case "prompt_optimize":
+		return kind, localizedActionText(isEn, "提示词优化", "Prompt Optimization"), target
 	case "compression_task":
 		return kind, localizedActionText(isEn, "上下文压缩", "Context Compression"), target
 	case "agent_monitoring":

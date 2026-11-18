@@ -367,6 +367,9 @@ func TestSecurityMiddleware(t *testing.T) {
 			if err != nil {
 				t.Fatalf("new request: %v", err)
 			}
+			// 内部用途头不能绕过 Host / Origin / 防自环安全边界。
+			req.Header.Set("X-Studio-Request-Purpose", "prompt_optimize")
+			req.Header.Set("X-Studio-Operation-Id", "operation")
 			if tc.host != "" {
 				req.Host = tc.host
 			}

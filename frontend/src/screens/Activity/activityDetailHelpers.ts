@@ -364,6 +364,7 @@ export function buildActivityTimingSegments(
 
 const COMPRESSION_KEYS: Record<string, string> = {
   compression_task: 'activityContextCompressionTaskDesc',
+  prompt_optimize: 'activityContextPromptOptimizeDesc',
   compressed: 'activityContextCompressedDesc',
   title_generation: 'activityContextTitleGenDesc',
   chapter_title: 'activityContextChapterTitleDesc',
@@ -417,6 +418,8 @@ export function resolveActivityPurposeMeta(
       purpose?.stepNumber != null
         ? `${base} · ${en ? `Step #${purpose.stepNumber}` : `步 #${purpose.stepNumber}`}`
         : base;
+  } else if (compression === 'prompt_optimize') {
+    purposeTriggerReason = label('activityPromptOptimizeTrigger', en ? 'Prompt optimization initiated from this session' : '由当前会话发起的提示词优化');
   } else if (compression === 'title_generation') {
     purposeTriggerReason = en ? 'Automatic naming after first conversation turn' : '新会话首轮完成后自动生成标题';
   } else if (compression === 'chapter_title') {
@@ -456,6 +459,7 @@ export function resolveActivityPurposeMeta(
     compression === 'web_search' ||
     compression === 'terminal_classifier' ||
     compression === 'compression_task' ||
+    compression === 'prompt_optimize' ||
     Boolean(compressionMetrics) ||
     Boolean(purpose?.subagentTask) ||
     Boolean(purpose?.pendingTarget);

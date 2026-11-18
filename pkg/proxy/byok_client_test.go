@@ -3,8 +3,10 @@ package proxy
 import (
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -184,8 +186,20 @@ func TestBYOKRetriesCloseBeforeSendAndRestoreErrors(t *testing.T) {
 		{"signature", http.StatusBadRequest, model.ProtocolGeminiGenerateContent, `{"contents":[{"role":"user","parts":[{"text":"old"}]},{"role":"model","parts":[{"thought":true,"text":"thinking","thoughtSignature":"foreign-signature"},{"text":"ack"}]},{"role":"user","parts":[{"text":"hi"}]}]}`, "Invalid thought signature."},
 		{"parameter", http.StatusUnprocessableEntity, model.ProtocolOpenAIChatCompletions, `{"reasoning_effort":"high","messages":[{"role":"user","content":"hi"}]}`, "Unrecognized request argument supplied: reasoning_effort"},
 	} {
-		for _, outcome := range []string{"success", "transport-error"} {
+		for _, outcome := range []string{"success", "transport-error", "optimize-transport-error"} {
 			t.Run(tc.name+"/"+outcome, func(t *testing.T) {
+				logFile, err := os.CreateTemp(t.TempDir(), "retry-log")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer logFile.Close()
+				previousOutput := log.Writer()
+				log.SetOutput(logFile)
+				defer log.SetOutput(previousOutput)
+				req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+				if outcome == "optimize-transport-error" {
+					req.Header.Set("X-Studio-Request-Purpose", "prompt_optimize")
+				}
 				// 超过探测用的 4096 字节，确保失败回退保留的是完整正文而非片段。
 				errorBody := `{"error":{"message":"` + tc.message + `"}}` + strings.Repeat(" ", 4096)
 				previous := &trackingReadCloser{readFn: strings.NewReader(errorBody).Read}
@@ -195,14 +209,14 @@ func TestBYOKRetriesCloseBeforeSendAndRestoreErrors(t *testing.T) {
 				route := &BYOKRoute{Provider: model.Provider{ID: "provider", Protocol: tc.protocol}}
 				calls := 0
 				var nextBody []byte
-				resp, body := (&Server{}).executeBYOKWithRetries(original, []byte(tc.request), route, "model", "session", "scope", func(next []byte) (*http.Response, error, error) {
+				resp, body := (&Server{}).executeBYOKWithRetries(req, original, []byte(tc.request), route, "model", "session", "scope", func(next []byte) (*http.Response, error, error) {
 					calls++
 					if !previous.closed {
 						t.Fatal("previous response body is still open when retry starts")
 					}
 					nextBody = next
 
-					if outcome == "transport-error" {
+					if outcome != "success" {
 						return retry, nil, errors.New("isolated transport failure")
 					}
 					return retry, nil, nil
@@ -225,6 +239,13 @@ func TestBYOKRetriesCloseBeforeSendAndRestoreErrors(t *testing.T) {
 				raw, err := io.ReadAll(resp.Body)
 				if err != nil || string(raw) != wantBody {
 					t.Fatalf("response body changed: length=%d want=%d err=%v", len(raw), len(wantBody), err)
+				}
+				logged, err := os.ReadFile(logFile.Name())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(string(logged), "isolated transport failure") != (outcome == "transport-error") {
+					t.Fatal("retry error logging did not respect request purpose")
 				}
 			})
 		}

@@ -14,6 +14,7 @@ import (
 type RequestPurposeInfo struct {
 	CompressionState ContextCompressionState
 	PurposeSubtype   string
+	OperationID      string
 	CheckpointIndex  *int
 	PendingTool      string
 	PendingTarget    string
@@ -526,6 +527,9 @@ func ApplyPurposeToMetadata(meta map[string]any, info RequestPurposeInfo) {
 	}
 	if info.PurposeSubtype != "" {
 		meta["purpose_subtype"] = info.PurposeSubtype
+	}
+	if info.CompressionState == CompressionStatePromptOptimize && info.OperationID != "" {
+		meta["prompt_optimize_operation_id"] = info.OperationID
 	}
 	if info.PendingTool != "" {
 		meta["pending_tool"] = info.PendingTool
