@@ -9,7 +9,7 @@ import {
 } from './reasoningSupport';
 import type {
   CatalogModelConfig,
-  ModelModality,
+
   ProviderModelBinding,
   ProviderProtocol,
   ReasoningConfigDraft,
@@ -56,6 +56,7 @@ export function draftFromCapabilities(model: ProviderModelBinding): ReasoningCon
 
 /** 绑定 → 编辑器配置项（1:1 对齐 CMP `toCatalogModelConfig`）。 */
 export function toCatalogModelConfig(model: ProviderModelBinding): CatalogModelConfig {
+  const inputModalities = normalizedModalities(model.capabilities?.input_modalities);
   const roles = model.capabilities?.roles ?? [];
   const isImageGeneration = roles.includes('image_generation') && !roles.includes('agent');
 
@@ -78,9 +79,10 @@ export function toCatalogModelConfig(model: ProviderModelBinding): CatalogModelC
     inputTokenLimitSource: inputLimitSource,
     outputTokenLimit: model.token_limits?.output_token_limit ?? null,
     outputTokenLimitSource: normalizeLimitSource(model.token_limits?.output_token_limit_source),
-    isVision: model.capabilities?.input_modalities?.includes('image') ?? false,
-    inputModalities: model.capabilities?.input_modalities ?? [],
-    outputModalities: model.capabilities?.output_modalities ?? [],
+    isVision: inputModalities.includes('image'),
+    visionLocked: inputModalities.length === 1 && inputModalities[0] === 'image',
+    inputModalities,
+    outputModalities: normalizedModalities(model.capabilities?.output_modalities),
     inputMimeTypes: model.capabilities?.input_mime_types ?? [],
     roles,
     isImageGeneration,
@@ -268,29 +270,8 @@ export function mergeDiscoveredCatalogConfigs(
     const outputLimit = output.value;
     const outputSource = output.source;
 
-    const existingRoles = existing?.capabilities?.roles ?? [];
-    const isImageGeneration = existing
-      ? existingRoles.includes('image_generation') && !existingRoles.includes('agent')
-      : discovered?.isImageGeneration ?? false;
-
-    const discoveredVision = discovered?.supportsVision ?? discovered?.supports_vision;
-    const isVision = existing
-      ? existing.capabilities?.input_modalities?.includes('image') ?? false
-      : discoveredVision ?? !isImageGeneration;
-
-    const discoveredInputModalities = discovered?.inputModalities ?? discovered?.input_modalities ?? [];
-    const baseInputModalities =
-      existing?.capabilities?.input_modalities?.length
-        ? existing.capabilities.input_modalities
-        : discoveredInputModalities;
-    const inputModalities = Array.from(
-      new Set([
-        ...(isVision && !isImageGeneration && !baseInputModalities.includes('image')
-          ? [...baseInputModalities, 'image' as ModelModality]
-          : baseInputModalities),
-        'text' as ModelModality,
-      ]),
-    );
+    const modalities = mergeCatalogModalities(discovered, existing && toCatalogModelConfig(existing));
+    const { isImageGeneration, isVision } = modalities;
 
     const baseMimeTypes = existing?.capabilities?.input_mime_types?.length
       ? existing.capabilities.input_mime_types
@@ -300,11 +281,6 @@ export function mergeDiscoveredCatalogConfigs(
         ? [...baseMimeTypes, 'image/png', 'image/jpeg', 'image/webp']
         : baseMimeTypes;
 
-    const discoveredOutputModalities = discovered?.outputModalities ?? discovered?.output_modalities ?? [];
-    const outputModalities = existing?.capabilities?.output_modalities?.length
-      ? existing.capabilities.output_modalities
-      : discoveredOutputModalities;
-    const roles = existingRoles.length ? existingRoles : discovered?.roles ?? [];
 
     const compressionPolicy = existing?.compression_policy
       ? existing.compression_policy
@@ -345,12 +321,8 @@ export function mergeDiscoveredCatalogConfigs(
       inputTokenLimitSource: inputSource,
       outputTokenLimit: outputLimit,
       outputTokenLimitSource: outputSource,
-      isVision,
-      inputModalities,
-      outputModalities,
+      ...modalities,
       inputMimeTypes,
-      roles,
-      isImageGeneration,
       compressionPolicy,
       reasoningMappings,
       isReasoning: reasoningDraft.enabled,
@@ -496,31 +468,15 @@ export function buildFinalProviderModelBindings(
         (model) => model.provider_config_id === providerId && model.provider_model_id === config.id,
       );
       const bindingId = existing?.binding_id ?? createBindingId();
-      const useDefaultImageCapabilities = config.isImageGeneration && !existing;
-
-      const inputModalities = useDefaultImageCapabilities
-        ? ['text']
-        : Array.from(
-            new Set([
-              ...config.inputModalities,
-              'text',
-              ...(config.isVision ? ['image'] : []),
-            ]),
-          ).filter((modality) => (modality === 'image' ? config.isVision : true));
-
-      const inputMimeTypes = useDefaultImageCapabilities
-        ? []
-        : normalizeAlignedInputMimeTypes(config.inputMimeTypes, inputModalities);
-
-      const effectiveRoles = useDefaultImageCapabilities
-        ? ['image_generation']
-        : config.roles.filter((role) => role === 'agent' || role === 'image_generation').length > 0
-          ? config.roles.filter((role) => role === 'agent' || role === 'image_generation')
-          : [config.isImageGeneration ? 'image_generation' : 'agent'];
-
-      const effectiveOutputModalities: string[] = [];
-      if (effectiveRoles.includes('agent')) effectiveOutputModalities.push('text');
-      if (effectiveRoles.includes('image_generation')) effectiveOutputModalities.push('image');
+      const inputModalities = draftInputs(config);
+      const inputMimeTypes = normalizeAlignedInputMimeTypes(config.inputMimeTypes, inputModalities);
+      const outputModalities = normalizedModalities(config.outputModalities);
+      // 只有没有输出声明的存量/手工草稿才按角色补缺省值。
+      const effectiveRoles = compatibleRoles(config.roles, outputModalities, config.isImageGeneration);
+      if (!outputModalities.length) {
+        if (effectiveRoles.includes('agent')) outputModalities.push('text');
+        if (effectiveRoles.includes('image_generation')) outputModalities.push('image');
+      }
 
       return {
         binding_id: bindingId,
@@ -538,30 +494,20 @@ export function buildFinalProviderModelBindings(
         capabilities: {
           roles: effectiveRoles,
           input_modalities: inputModalities,
-          output_modalities: effectiveOutputModalities,
-          tools: useDefaultImageCapabilities ? false : config.isTools,
+          output_modalities: outputModalities,
+          tools: config.isTools,
           input_mime_types: inputMimeTypes,
-          reasoning: useDefaultImageCapabilities
-            ? { supported: false }
-            : draftToReasoningCapability(config.reasoningDraft, protocol, config.outputTokenLimit ?? null),
+          reasoning: draftToReasoningCapability(config.reasoningDraft, protocol, config.outputTokenLimit ?? null),
         },
         token_limits: {
-          context_window: useDefaultImageCapabilities ? undefined : config.inputTokenLimit ?? undefined,
-          context_window_source: useDefaultImageCapabilities
-            ? 'unknown'
-            : config.inputTokenLimitSource,
-          input_token_limit: useDefaultImageCapabilities ? undefined : config.inputTokenLimit ?? undefined,
-          input_token_limit_source: useDefaultImageCapabilities
-            ? 'unknown'
-            : config.inputTokenLimitSource,
-          output_token_limit: useDefaultImageCapabilities ? undefined : config.outputTokenLimit ?? undefined,
-          output_token_limit_source: useDefaultImageCapabilities
-            ? 'unknown'
-            : config.outputTokenLimitSource,
+          context_window: config.inputTokenLimit ?? undefined,
+          context_window_source: config.inputTokenLimitSource,
+          input_token_limit: config.inputTokenLimit ?? undefined,
+          input_token_limit_source: config.inputTokenLimitSource,
+          output_token_limit: config.outputTokenLimit ?? undefined,
+          output_token_limit_source: config.outputTokenLimitSource,
         },
-        compression_policy: useDefaultImageCapabilities
-          ? undefined
-          : config.compressionPolicy ?? existing?.compression_policy ?? undefined,
+        compression_policy: config.compressionPolicy ?? existing?.compression_policy ?? undefined,
         tokenizer: existing?.tokenizer ?? null,
         enabled: existing?.enabled ?? true,
       } satisfies ProviderModelBinding;
@@ -652,6 +598,50 @@ export function vendorLabelOf(protocol: ProviderProtocol): string {
   }
 }
 
+function normalizedModalities(values?: string[] | null): string[] {
+  return [...new Set((values ?? []).map((v) => v.trim().toLowerCase()).filter(Boolean))];
+}
+
+function draftInputs(config: CatalogModelConfig): string[] {
+  const inputs = normalizedModalities(config.inputModalities);
+  if (!inputs.length) inputs.push('text'); // 没有输入元数据的旧绑定
+  if (config.visionLocked) return inputs;
+  if (!config.isVision) return inputs.filter((v) => v !== 'image');
+  return inputs.includes('image') ? inputs : [...inputs, 'image'];
+}
+
+function compatibleRoles(roles: string[], outputs: string[], imageGeneration: boolean): string[] {
+  if (!outputs.length) return roles.length ? roles : [imageGeneration ? 'image_generation' : 'agent'];
+  const compatible = roles.filter((role) =>
+    (role !== 'agent' || outputs.includes('text')) && (role !== 'image_generation' || outputs.includes('image')));
+  if (compatible.length) return compatible;
+  return [...(outputs.includes('text') ? ['agent'] : []), ...(outputs.includes('image') ? ['image_generation'] : [])];
+}
+
+// 允许手动配置缩小接口声明的范围；完全冲突时使用接口声明，不合并成更宽的能力。
+function reconcileModalities(reported: string[], configured: string[]): string[] {
+  if (!reported.length) return configured;
+  const common = configured.filter((v) => reported.includes(v));
+  return common.length ? common : reported;
+}
+
+function mergeCatalogModalities(item?: DiscoveredModelInfo, prior?: CatalogModelConfig) {
+  const reportedInputs = normalizedModalities(item?.input_modalities ?? item?.inputModalities);
+  const reportedOutputs = normalizedModalities(item?.output_modalities ?? item?.outputModalities);
+  const inputs = reconcileModalities(reportedInputs, prior?.inputModalities.length ? draftInputs(prior) : []);
+  const outputs = reconcileModalities(reportedOutputs, normalizedModalities(prior?.outputModalities));
+  const roles = compatibleRoles(prior?.roles ?? item?.roles ?? [], outputs, prior?.isImageGeneration ?? !!item?.isImageGeneration);
+  const isImageGeneration = roles.includes('image_generation') && !roles.includes('agent');
+  const isVision = inputs.length ? inputs.includes('image')
+    : (prior?.isVision ?? item?.supports_vision ?? item?.supportsVision ?? !isImageGeneration);
+  return {
+    inputModalities: inputs.length ? inputs : (isVision ? ['text', 'image'] : ['text']),
+    outputModalities: outputs,
+    roles, isImageGeneration, isVision,
+    visionLocked: (reportedInputs.length > 0 && !reportedInputs.includes('image')) || (inputs.length === 1 && isVision),
+  };
+}
+
 /** 合并上游探测到的模型与编辑器现有模型草稿，保留手工配额与本地模型。 */
 export function mergeDiscoveredCatalogModels(
   discovered: DiscoveredModelInfo[],
@@ -661,8 +651,9 @@ export function mergeDiscoveredCatalogModels(
   const vendor = vendorLabelOf(protocol);
   const existingById = new Map(existingConfigs.map((config) => [config.id, config]));
   const discoveredModels = discovered.map((item) => {
-    const discoveredReasoning = buildDiscoveredReasoningDraft(item, false);
     const prior = existingById.get(item.id);
+    const modalities = mergeCatalogModalities(item, prior);
+    const discoveredReasoning = buildDiscoveredReasoningDraft(item, modalities.isImageGeneration);
     const discoveredInput = item.input_token_limit ?? item.inputTokenLimit ?? item.context_window ?? null;
     const discoveredOutput = item.output_token_limit ?? item.outputTokenLimit ?? item.max_tokens ?? null;
     if (prior) {
@@ -679,6 +670,7 @@ export function mergeDiscoveredCatalogModels(
       );
       const updatedPrior = {
         ...prior,
+        ...modalities,
         inputTokenLimit: input.value,
         inputTokenLimitSource: input.source,
         outputTokenLimit: output.value,
@@ -724,40 +716,18 @@ export function mergeDiscoveredCatalogModels(
     const base = createManualCatalogModel(item.id, displayName, item.vendor || vendor);
     const input = mergeDiscoveredTokenLimit(null, null, discoveredInput);
     const output = mergeDiscoveredTokenLimit(null, null, discoveredOutput);
-    const isVision = item.supports_vision ?? item.supportsVision ?? base.isVision;
-    const rawInputModalities =
-      item.input_modalities && item.input_modalities.length > 0
-        ? item.input_modalities
-        : item.inputModalities && item.inputModalities.length > 0
-          ? item.inputModalities
-          : base.inputModalities;
-    const inputModalities = Array.from(
-      new Set([
-        ...rawInputModalities.filter((modality) => (modality === 'image' ? isVision : true)),
-        ...(isVision ? ['image'] : []),
-        'text',
-      ]),
-    );
-    const rawOutputModalities =
-      item.output_modalities && item.output_modalities.length > 0
-        ? item.output_modalities
-        : item.outputModalities && item.outputModalities.length > 0
-          ? item.outputModalities
-          : base.outputModalities;
     return {
       ...base,
+      ...modalities,
       inputTokenLimit: input.value,
       inputTokenLimitSource: input.source,
       outputTokenLimit: output.value,
       outputTokenLimitSource: output.source,
-      isVision,
-      isTools: item.supports_tools ?? item.supportsTools ?? base.isTools,
+      isTools: item.supports_tools ?? item.supportsTools ?? (!modalities.isImageGeneration && base.isTools),
       isReasoning: discoveredReasoning.reasoningDraft.enabled,
       reasoningMappings: discoveredReasoning.reasoningMappings,
       reasoningDraft: discoveredReasoning.reasoningDraft,
-      inputModalities,
-      outputModalities: rawOutputModalities,
-    } as CatalogModelConfig;
+    };
   });
 
   const preservedModels = Array.from(existingById.values());

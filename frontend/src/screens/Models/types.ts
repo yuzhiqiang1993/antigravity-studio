@@ -161,6 +161,8 @@ export interface CatalogModelConfig {
   outputTokenLimit?: number | null;
   outputTokenLimitSource: TokenLimitSourceId;
   isVision: boolean;
+  /** 本次目录已排除图像输入，或图像是唯一输入，视觉开关不能放宽/清空它。 */
+  visionLocked?: boolean;
   inputModalities: string[];
   outputModalities: string[];
   inputMimeTypes: string[];

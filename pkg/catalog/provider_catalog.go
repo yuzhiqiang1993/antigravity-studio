@@ -313,6 +313,12 @@ func parseCatalogModelObject(object map[string]any, fallbackID string, protocol 
 	if len(info.OutputModalities) == 0 {
 		info.OutputModalities = stringSlice(object["output_modalities"])
 	}
+	if len(info.InputModalities) == 0 {
+		info.InputModalities = stringSlice(object["inputModalities"])
+	}
+	if len(info.OutputModalities) == 0 {
+		info.OutputModalities = stringSlice(object["outputModalities"])
+	}
 	if info.SupportsVision == nil && containsFold(info.InputModalities, "image") {
 		vision := true
 		info.SupportsVision = &vision

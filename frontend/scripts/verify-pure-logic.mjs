@@ -852,6 +852,41 @@ async function main() {
       token_limits: { context_window: 131072, output_token_limit: 4096 },
       compression_policy: { enabled: true, token_threshold: 32000, max_token_limit: 64000, max_output_tokens: 4096 },
     });
+    // 使用供应商向导实际调用的两个 mapper，而不是直接构造能力过滤器的输入。
+    const discoverAndSave = (info, prior = []) => {
+      const { models } = modelMapper.mergeDiscoveredCatalogModels(
+        [info], modelMapper.createManualCatalogConfigs(prior), 'openai_chat_completions');
+      return modelMapper.buildFinalProviderModelBindings(models, [info.id], prior, 'p', 'openai_chat_completions')[0];
+    };
+    const reports = (input, output) => ({ id: 'model-a', input_modalities: input, output_modalities: output,
+      input_token_limit: 4096, output_token_limit: 512 });
+    for (const [input, output, expectedRoles] of [
+      [['text'], ['image'], ['image_generation']], [['IMAGE'], ['TEXT'], ['agent']],
+      [['text', 'image'], ['text'], ['agent']], [['audio'], ['audio'], []],
+    ]) {
+      const info = reports(input, output);
+      const first = discoverAndSave(info);
+      const again = discoverAndSave(info, [first]);
+      for (const saved of [first, again]) {
+        check('provider editor round trip ' + JSON.stringify([input, output]),
+          [saved.capabilities.input_modalities, saved.capabilities.output_modalities, saved.capabilities.roles,
+            saved.token_limits.context_window, saved.token_limits.output_token_limit],
+          [input.map(v => v.toLowerCase()), output.map(v => v.toLowerCase()), expectedRoles, 4096, 512]);
+      }
+    }
+    const legacyTextBinding = binding('a', 'p', false);
+    for (const [info, input, output, roles] of [
+      [reports(['image'], ['text']), ['image'], ['text'], ['agent']],
+      [reports(['text'], ['image']), ['text'], ['image'], ['image_generation']],
+      [reports(['text', 'image'], ['text']), ['text'], ['text'], ['agent']], // 手动关闭视觉
+      [{ id: 'model-a' }, ['text'], ['text'], ['agent']],
+    ]) {
+      const fixed = discoverAndSave(info, [legacyTextBinding]);
+      check('rediscovery corrects conflicting legacy capabilities only',
+        [fixed.capabilities.input_modalities, fixed.capabilities.output_modalities, fixed.capabilities.roles,
+          fixed.binding_id, fixed.enabled, fixed.compression_policy, fixed.token_limits.context_window],
+        [input, output, roles, 'a', false, legacyTextBinding.compression_policy, 131072]);
+    }
     const target = binding('a', 'p', false);
     const sibling = binding('b', 'p', false);
     const enabledSibling = binding('d', 'p', true);
