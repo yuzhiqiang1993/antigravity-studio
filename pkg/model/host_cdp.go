@@ -119,18 +119,18 @@ type ComposerHUDContextMetrics struct {
 
 // ComposerHUDPerfMetrics 宿主 HUD 展示的生成性能与参考费用指标
 type ComposerHUDPerfMetrics struct {
-	FirstTokenMs           *int64   `json:"first_token_ms,omitempty"`
-	FirstTokenFallbackUsed bool     `json:"first_token_fallback_used,omitempty"`
-	TokensPerSecond        *float64 `json:"tokens_per_second,omitempty"`
-	TpsFallbackUsed        bool     `json:"tps_fallback_used,omitempty"`
-	DurationMs             *int64   `json:"duration_ms,omitempty"`
-	DurationFallbackUsed   bool     `json:"duration_fallback_used,omitempty"`
-	StartedAtMs            int64    `json:"started_at_ms,omitempty"`
-	InputTokens            *int     `json:"input_tokens,omitempty"`
-	OutputTokens       *int     `json:"output_tokens,omitempty"`
-	CacheReadTokens    *int     `json:"cache_read_tokens,omitempty"`
-	CacheWriteTokens   *int     `json:"cache_write_tokens,omitempty"`
-	ReasoningTokens    *int     `json:"reasoning_tokens,omitempty"`
+	FirstTokenMs              *int64   `json:"first_token_ms,omitempty"`
+	FirstTokenFallbackUsed    bool     `json:"first_token_fallback_used,omitempty"`
+	TokensPerSecond           *float64 `json:"tokens_per_second,omitempty"`
+	TpsFallbackUsed           bool     `json:"tps_fallback_used,omitempty"`
+	DurationMs                *int64   `json:"duration_ms,omitempty"`
+	DurationFallbackUsed      bool     `json:"duration_fallback_used,omitempty"`
+	StartedAtMs               int64    `json:"started_at_ms,omitempty"`
+	InputTokens               *int     `json:"input_tokens,omitempty"`
+	OutputTokens              *int     `json:"output_tokens,omitempty"`
+	CacheReadTokens           *int     `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens          *int     `json:"cache_write_tokens,omitempty"`
+	ReasoningTokens           *int     `json:"reasoning_tokens,omitempty"`
 	EstimatedCostUsd          float64  `json:"estimated_cost_usd"`
 	SessionCostUsd            float64  `json:"session_cost_usd"`
 	SessionTotalTokens        int64    `json:"session_total_tokens,omitempty"`
@@ -145,17 +145,17 @@ type ComposerHUDPerfMetrics struct {
 	SessionAvgDurationMs      *int64   `json:"session_avg_duration_ms,omitempty"`
 	SessionAvgTokensPerSecond *float64 `json:"session_avg_tokens_per_second,omitempty"`
 	QuotaBadge                string   `json:"quota_badge,omitempty"`
-	ModelID            string   `json:"model_id,omitempty"`
-	Status             string   `json:"status,omitempty"`
-	ActionKind         string   `json:"action_kind,omitempty"`
-	ActionLabel        string   `json:"action_label,omitempty"`
-	ActionTarget       string   `json:"action_target,omitempty"`
-	ErrorHint          string   `json:"error_hint,omitempty"`
-	Timestamp          int64    `json:"timestamp,omitempty"`
-	LogID              string   `json:"log_id,omitempty"`
-	Scope              string   `json:"scope,omitempty"`
-	SourceKind         string   `json:"source_kind,omitempty"`
-	SourceLabel        string   `json:"source_label,omitempty"`
+	ModelID                   string   `json:"model_id,omitempty"`
+	Status                    string   `json:"status,omitempty"`
+	ActionKind                string   `json:"action_kind,omitempty"`
+	ActionLabel               string   `json:"action_label,omitempty"`
+	ActionTarget              string   `json:"action_target,omitempty"`
+	ErrorHint                 string   `json:"error_hint,omitempty"`
+	Timestamp                 int64    `json:"timestamp,omitempty"`
+	LogID                     string   `json:"log_id,omitempty"`
+	Scope                     string   `json:"scope,omitempty"`
+	SourceKind                string   `json:"source_kind,omitempty"`
+	SourceLabel               string   `json:"source_label,omitempty"`
 }
 
 // ComposerHUDRoutingMetrics 宿主 HUD 展示的全链路调度与模型路由信息
