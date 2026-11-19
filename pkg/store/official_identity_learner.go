@@ -309,9 +309,7 @@ func (r *OfficialIdentityRegistry) LearnFromQuotaSnapshot(snap model.AccountQuot
 		if m.Family != nil && strings.TrimSpace(*m.Family) != "" {
 			fam = strings.TrimSpace(*m.Family)
 		}
-		isArgon := groupIsArgon ||
-			strings.EqualFold(fam, model.QuotaGroupGeminiArgon) ||
-			strings.Contains(strings.ToLower(id+" "+rt+" "+m.DisplayName), "argon")
+		isArgon := groupIsArgon || m.HasArgonIdentity()
 		if isArgon {
 			fam = model.QuotaGroupGeminiArgon
 			if id != "" && !isPlaceholderOrEmpty(id) && !isQuotaSummaryBucketID(id) && !m.Disabled {

@@ -1,4 +1,4 @@
-import type { ComposerHUDConfig, HostCDPStatus } from '../mygo';
+import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../mygo';
 
 export type CdpHostKey = 'app' | 'ide' | 'extension';
 export type CdpHostState = 'not_installed' | 'not_running' | 'debug_disabled' | 'ready' | 'injected';
@@ -46,6 +46,24 @@ export function normalizeComposerConfig(raw?: Partial<ComposerHUDConfig> | null)
     optimize_style: normalizeComposerOptimizeStyle(raw?.optimize_style),
     optimize_model: typeof raw?.optimize_model === 'string' ? raw.optimize_model.trim() : '',
   };
+}
+
+export type OptimizeModelChoice = TitleModelOption & { value: string };
+
+export function buildOptimizeModelChoices(options: readonly TitleModelOption[]): OptimizeModelChoice[] {
+  const seen = new Set<string>();
+  const choices: OptimizeModelChoice[] = [];
+  for (const option of options) {
+    const id = option?.id?.trim();
+    if (!id) continue;
+    const choice = { ...option, id, value: id, display_name: option.display_name?.trim() || id, group_name: option.group_name?.trim() || '' };
+    // 默认项保存空串；同一 ID 仍可手选固定，不随接口默认角色变化。
+    if ('is_default' in option && option.is_default === true) choices.unshift({ ...choice, value: '' });
+    if (seen.has(id)) continue;
+    seen.add(id);
+    choices.push(choice);
+  }
+  return choices;
 }
 
 /** 根据后端字段规范推导状态枚举。 */

@@ -115,6 +115,13 @@ func (s *StudioService) SaveComposerConfig(cfg model.ComposerHUDConfig) error {
 		return errors.New("配置存储未初始化")
 	}
 	normalized := model.NormalizeComposerHUDConfig(cfg)
+	current := s.configStore.Get()
+	// 只校验新选择；旧型号下架不能阻止用户单独关闭 HUD。
+	if normalized.OptimizeModel != "" && normalized.OptimizeModel != current.ComposerHUD.OptimizeModel {
+		if _, err := s.selectedOptimizeOption(current, normalized.OptimizeModel); err != nil {
+			return err
+		}
+	}
 	if _, err := s.updateConfig(func(draft *model.AppConfig) error {
 		draft.ComposerHUD = normalized
 		return nil

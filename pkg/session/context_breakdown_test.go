@@ -223,7 +223,7 @@ func TestAnalyzeSessionContextLongLinesAndMalformedJSON(t *testing.T) {
 	}
 }
 
-func TestOptimizePromptAutoModelDiscoveryAndFlashPriority(t *testing.T) {
+func TestOptimizePromptOfficialPayloadAndResponse(t *testing.T) {
 	var seenModels []string
 	var seenPrompt string
 
@@ -234,16 +234,7 @@ func TestOptimizePromptAutoModelDiscoveryAndFlashPriority(t *testing.T) {
 		switch r.URL.Path {
 		case "/v1internal:loadCodeAssist":
 			_, _ = io.WriteString(w, `{"cloudaicompanionProject":"proj-123"}`)
-		case "/v1internal:fetchAvailableModels":
-			_, _ = io.WriteString(w, `{
-				"models":{
-					"gemini-3-pro":{"displayName":"Gemini 3 Pro","quotaInfo":{"remainingFraction":0.9}},
-					"gemini-3-flash":{"displayName":"Gemini 3 Flash","quotaInfo":{"remainingFraction":0.8}},
-					"gemini-3.1-flash-image":{"displayName":"Gemini 3.1 Flash Image","quotaInfo":{"remainingFraction":1.0}},
-					"gemini-exhausted-flash":{"displayName":"Exhausted Flash","quotaInfo":{"remainingFraction":0}},
-					"tab_internal_flash":{"displayName":"Internal"}
-				}
-			}`)
+
 		case "/v1internal:generateContent":
 			var reqBody struct {
 				Project string `json:"project"`
@@ -282,7 +273,7 @@ func TestOptimizePromptAutoModelDiscoveryAndFlashPriority(t *testing.T) {
 	defer server.Close()
 
 	res, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
-		Text: "帮我看看网关为啥老超时",
+		Text: "帮我看看网关为啥老超时", ModelID: "gemini-3-flash",
 		Accounts: []model.AccountInfo{
 			{
 				ID:     "acc-expired",
@@ -302,7 +293,7 @@ func TestOptimizePromptAutoModelDiscoveryAndFlashPriority(t *testing.T) {
 		t.Fatalf("OptimizePrompt failed: %v", err)
 	}
 	if len(seenModels) != 1 || seenModels[0] != "gemini-3-flash" {
-		t.Fatalf("expected Flash model prioritized, got %v", seenModels)
+		t.Fatalf("expected only the requested model, got %v", seenModels)
 	}
 	if !strings.Contains(seenPrompt, "简洁明了") {
 		t.Fatalf("expected default concise style prompt, got: %s", seenPrompt)
@@ -315,7 +306,7 @@ func TestOptimizePromptAutoModelDiscoveryAndFlashPriority(t *testing.T) {
 	}
 }
 
-func TestOptimizePromptStyleTemplatesAndFallback(t *testing.T) {
+func TestOptimizePromptStyleTemplates(t *testing.T) {
 	styles := []struct {
 		input    string
 		want     string
@@ -356,14 +347,6 @@ func TestOptimizePromptStyleTemplatesAndFallback(t *testing.T) {
 				calledModels = append(calledModels, env.Model)
 				gotSystem = env.Request.SystemInstruction.Parts[0].Text
 
-				if env.Model == "gemini-3-flash" {
-					return &http.Response{
-						StatusCode: http.StatusTooManyRequests,
-						Header:     make(http.Header),
-						Body:       io.NopCloser(strings.NewReader(`{"error":"rate limited"}`)),
-						Request:    req,
-					}, nil
-				}
 				respJSON := `{"response":{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"优化结果：\n\"请严格验证输入边界并补充单元测试。\""}]}}]}}`
 				return &http.Response{
 					StatusCode: http.StatusOK,
@@ -374,17 +357,17 @@ func TestOptimizePromptStyleTemplatesAndFallback(t *testing.T) {
 			})}
 
 			res, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
-				Text:            "帮我加点单测",
-				Style:           tc.input,
-				Account:         &model.AccountInfo{ID: "a1", Tokens: model.OAuthTokens{AccessToken: "tok"}},
-				CandidateModels: []string{"gemini-3-pro", "gemini-3-flash"},
-				HTTPClient:      client,
+				Text:       "帮我加点单测",
+				Style:      tc.input,
+				Account:    &model.AccountInfo{ID: "a1", Tokens: model.OAuthTokens{AccessToken: "tok"}},
+				ModelID:    "gemini-3-pro",
+				HTTPClient: client,
 			})
 			if err != nil {
 				t.Fatalf("OptimizePrompt(%s) failed: %v", tc.input, err)
 			}
-			if len(calledModels) != 2 || calledModels[0] != "gemini-3-flash" || calledModels[1] != "gemini-3-pro" {
-				t.Fatalf("unexpected fallback call order: %v", calledModels)
+			if len(calledModels) != 1 || calledModels[0] != "gemini-3-pro" {
+				t.Fatalf("unexpected model calls: %v", calledModels)
 			}
 			if !strings.Contains(gotSystem, tc.wantHint) {
 				t.Fatalf("system prompt missing %q: %s", tc.wantHint, gotSystem)
@@ -419,6 +402,7 @@ func TestOptimizePromptLocalProxyBYOKAndErrors(t *testing.T) {
 		Text:              "add retry guard with tests",
 		Style:             "coding",
 		ModelID:           "deepseek-chat",
+		ForceLocalProxy:   true,
 		LocalProxyBaseURL: proxySrv.URL,
 		HTTPClient:        proxySrv.Client(),
 	})
@@ -429,10 +413,10 @@ func TestOptimizePromptLocalProxyBYOKAndErrors(t *testing.T) {
 		t.Fatalf("unexpected local proxy result: %+v", res)
 	}
 
-	if _, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{Text: "   "}); err == nil {
+	if _, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{Text: "   ", ModelID: "gemini-3-flash"}); err == nil {
 		t.Fatalf("expected error on blank text")
 	}
-	if _, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{Text: "hello"}); err == nil {
+	if _, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{Text: "hello", ModelID: "gemini-3-flash"}); err == nil {
 		t.Fatalf("expected error when no account or local proxy exists")
 	}
 }
@@ -480,30 +464,18 @@ func TestCleanOptimizedPrompt(t *testing.T) {
 }
 
 func TestOptimizeModelFastFlashRankingAndBYOKForceProxy(t *testing.T) {
-	ranked := SelectPromptOptimizeModels("", []string{
-		"gemini-3-pro",
-		"gemini-3-flash-high",
-		"gemini-3-flash",
-		"gemini-3-flash-low",
-		"gemini-3-flash-minimal",
-		"gemini-2.5-flash-lite",
-	}, nil, "")
 	wantOrder := []string{
 		"gemini-3-flash-minimal",
 		"gemini-3-flash-low",
 		"gemini-3-flash",
 		"gemini-2.5-flash-lite",
+		"gemini-3-flash-high",
+		"gemini-3-pro",
 	}
-	if len(ranked) != 6 {
-		t.Fatalf("ranked = %v, want len 6 (max candidates 8)", ranked)
-	}
-	for i := range wantOrder {
-		if ranked[i] != wantOrder[i] {
-			t.Fatalf("ranked[%d] = %q, want %q (all=%v)", i, ranked[i], wantOrder[i], ranked)
+	for i := 1; i < len(wantOrder); i++ {
+		if ScoreOptimizeModelCandidate(wantOrder[i-1]) <= ScoreOptimizeModelCandidate(wantOrder[i]) {
+			t.Fatalf("expected %s to rank ahead of %s", wantOrder[i-1], wantOrder[i])
 		}
-	}
-	if ranked[4] != "gemini-3-flash-high" || ranked[5] != "gemini-3-pro" {
-		t.Fatalf("expected high/pro variants ranked after flash-lite/low, got tail %v", ranked[4:])
 	}
 
 	if !IsExcludedOptimizeModel("gemini-3.8-flash-tiered") {
@@ -515,9 +487,15 @@ func TestOptimizeModelFastFlashRankingAndBYOKForceProxy(t *testing.T) {
 
 	// 验证即使 BYOK 变体名称包含 "gemini"，ForceLocalProxy=true 时仍走本地代理 /v1/chat/completions，且空代理地址必须直接报错
 	if _, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
-		Text:            "重构错误处理",
-		ModelID:         "byok-gemini-flash",
-		ForceLocalProxy: true,
+		Text:             "重构错误处理",
+		ModelID:          "byok-gemini-flash",
+		ForceLocalProxy:  true,
+		OfficialEndpoint: "https://official.invalid/generate",
+		Account:          &model.AccountInfo{ID: "official", Tokens: model.OAuthTokens{AccessToken: "token"}},
+		HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			t.Fatalf("BYOK without a proxy called %s", r.URL)
+			return nil, nil
+		})},
 	}); err == nil {
 		t.Fatalf("expected ForceLocalProxy without LocalProxyBaseURL to fail")
 	}
@@ -625,12 +603,7 @@ func TestOptimizePromptMultiAccountPreferredFailoverAndSSE(t *testing.T) {
 		t.Fatalf("expected loadCodeAssist per healthy account, got %v", loadProjects)
 	}
 
-	// 验证指定模型在可用账号均失败时直接报错并提示更换配置，绝不回退到其他兜底模型（且非 Gemini 配额模型不入候选池）。
-	if rankedNonGemini := SelectPromptOptimizeModels("", []string{"gemini-3-flash"}, map[string]model.AccountQuotaSnapshot{
-		"acc-1": {AccountID: "acc-1", Models: []model.ModelQuotaInfo{{ID: "gpt-oss-120b-medium", RemainingFraction: 1}, {ID: "gemini-3.8-flash-medium", RemainingFraction: 0.9}}},
-	}, "acc-1"); slicesContains(rankedNonGemini, "gpt-oss-120b-medium") {
-		t.Fatalf("expected non-Gemini quota model gpt-oss-120b-medium to be excluded from optimize candidates, got %v", rankedNonGemini)
-	}
+	// 指定模型在可用账号均失败时直接报错，绝不回退到其他模型。
 
 	var fallbackCalls []string
 	allFailSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -667,15 +640,6 @@ func TestOptimizePromptMultiAccountPreferredFailoverAndSSE(t *testing.T) {
 	if len(fallbackCalls) != 2 || fallbackCalls[0] != "gemini-3.8-flash-medium" || fallbackCalls[1] != "gemini-3.8-flash-medium" {
 		t.Fatalf("expected no fallback to other models when preferred fails, got calls=%v", fallbackCalls)
 	}
-}
-
-func slicesContains(list []string, target string) bool {
-	for _, item := range list {
-		if item == target {
-			return true
-		}
-	}
-	return false
 }
 
 func makeTestPNGDataURI(t *testing.T, w, h int) string {

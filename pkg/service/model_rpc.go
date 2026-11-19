@@ -83,7 +83,10 @@ func (s *StudioService) TestProviderModelInline(provider model.Provider, modelID
 func (s *StudioService) FetchProviderModels(provider model.Provider) model.ProviderModelCatalogResult {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	return catalog.FetchProviderModelsWithClient(ctx, provider, s.providerHTTPClient())
+	finish := s.beginProviderModelListing(provider)
+	result := catalog.FetchProviderModelsWithClient(ctx, provider, s.providerHTTPClient())
+	finish(result)
+	return result
 }
 
 // =========================================================================
@@ -291,7 +294,7 @@ func (s *StudioService) updateConfigAndWakePoller(mutate func(*model.AppConfig) 
 
 // DeleteProviderConfig 从 config.v2.json 删除指定的 Provider 配置
 func (s *StudioService) DeleteProviderConfig(providerID string) error {
-	return s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
+	err := s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
 		var newProviders []model.ProviderConfig
 		for _, p := range cfg.Providers {
 			if p.ID != providerID {
@@ -329,6 +332,10 @@ func (s *StudioService) DeleteProviderConfig(providerID string) error {
 		cfg.CompressionPolicyAssignments = newAssignments
 		return nil
 	})
+	if err == nil {
+		s.providerModelListings.Delete(providerID)
+	}
+	return err
 }
 
 // retainValidCompressionPolicyAssignments 剔除指向已删除绑定/变体的压缩策略指派

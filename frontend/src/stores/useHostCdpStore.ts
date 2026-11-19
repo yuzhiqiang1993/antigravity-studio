@@ -18,7 +18,7 @@ interface HostCdpStoreState {
   statusesLoaded: boolean;
   config: ComposerHUDConfig;
   configLoaded: boolean;
-  optimizeModelOptions: TitleModelOption[];
+  optimizeModelOptions: TitleModelOption[] | null;
   isProbing: boolean;
   pendingActionHost: string | null;
   isSavingConfig: boolean;
@@ -33,11 +33,12 @@ interface HostCdpStoreState {
   enableDebug: (hostType: string) => Promise<HostCdpActionResult>;
   injectHost: (hostType?: string) => Promise<HostCdpActionResult>;
   stopHost: (hostType?: string) => Promise<HostCdpActionResult>;
-  saveConfig: (patch: Partial<ComposerHUDConfig>) => Promise<{ ok: boolean; config: ComposerHUDConfig; error?: string }>;
+  saveConfig: (patch: Partial<ComposerHUDConfig>) => Promise<{ ok: boolean; config: ComposerHUDConfig; error?: string; writtenButUnconfirmed?: boolean }>;
 }
 
 let probeGeneration = 0;
 let configGeneration = 0;
+let modelOptionsGeneration = 0;
 let activeSubscribers = 0;
 let unbindStatusEvent: (() => void) | null = null;
 let unbindHostEvent: (() => void) | null = null;
@@ -71,7 +72,7 @@ export const useHostCdpStore = create<HostCdpStoreState>()((set, get) => ({
   statusesLoaded: false,
   config: DEFAULT_COMPOSER_HUD_CONFIG,
   configLoaded: false,
-  optimizeModelOptions: [],
+  optimizeModelOptions: null,
   isProbing: false,
   pendingActionHost: null,
   isSavingConfig: false,
@@ -104,6 +105,7 @@ export const useHostCdpStore = create<HostCdpStoreState>()((set, get) => ({
   },
 
   fetchConfig: async () => {
+    if (get().isSavingConfig) return;
     const gen = ++configGeneration;
     try {
       const raw = await StudioApi.getComposerConfig();
@@ -112,18 +114,19 @@ export const useHostCdpStore = create<HostCdpStoreState>()((set, get) => ({
         config: normalizeComposerConfig(raw),
         configLoaded: true,
       });
-    } catch {
+    } catch (err) {
       if (gen !== configGeneration) return;
-      set({ configLoaded: true });
+      set({ configLoaded: false, lastError: extractErrorMessage(err) });
     }
   },
 
   fetchOptimizeModelOptions: async () => {
+    const gen = ++modelOptionsGeneration;
     try {
       const next = await StudioApi.getPromptOptimizeModelOptions();
-      set({ optimizeModelOptions: Array.isArray(next) ? next : [] });
+      if (gen === modelOptionsGeneration) set({ optimizeModelOptions: Array.isArray(next) ? next : null });
     } catch {
-      // ignore fallback errors
+      if (gen === modelOptionsGeneration) set({ optimizeModelOptions: null });
     }
   },
 
@@ -202,12 +205,18 @@ export const useHostCdpStore = create<HostCdpStoreState>()((set, get) => ({
   },
 
   saveConfig: async (patch) => {
-    const prevConfig = get().config;
+    const { config: prevConfig, configLoaded, isSavingConfig } = get();
+    if (!configLoaded || isSavingConfig) {
+      return { ok: false, config: prevConfig, error: 'Composer HUD configuration is not ready for editing' };
+    }
     const nextConfig = normalizeComposerConfig({ ...prevConfig, ...patch });
     configGeneration += 1;
-    set({ config: nextConfig, isSavingConfig: true, lastError: null });
+    // HUD 使用后端已保存的模型；写入完成前不要将新 ID 展示为已选。
+    set({ isSavingConfig: true, lastError: null });
+    let written = false;
     try {
       await StudioApi.saveComposerConfig(nextConfig);
+      written = true;
       // 回读一次后端规范化结果，确保前后端一致
       const confirmed = normalizeComposerConfig(await StudioApi.getComposerConfig());
       set({
@@ -219,11 +228,11 @@ export const useHostCdpStore = create<HostCdpStoreState>()((set, get) => ({
     } catch (err) {
       const message = extractErrorMessage(err);
       set({
-        config: prevConfig,
+        configLoaded: !written,
         isSavingConfig: false,
         lastError: message,
       });
-      return { ok: false, config: prevConfig, error: message };
+      return { ok: false, config: prevConfig, error: message, writtenButUnconfirmed: written };
     }
   },
 }));
@@ -233,13 +242,11 @@ export const useHostCdpStore = create<HostCdpStoreState>()((set, get) => ({
  */
 export function acquireHostCdpSubscription(): () => void {
   activeSubscribers += 1;
+  // The header stays mounted; reopen the settings/dialog with current catalog and BYOK options.
+  void useHostCdpStore.getState().fetchOptimizeModelOptions();
   if (activeSubscribers === 1) {
     const store = useHostCdpStore.getState();
     void store.fetchStatus(store.statusesLoaded);
-    if (!store.configLoaded) {
-      void store.fetchConfig();
-    }
-    void store.fetchOptimizeModelOptions();
 
     unbindStatusEvent = StudioEvents.onHostCDPStatusChanged((statuses) => {
       useHostCdpStore.getState().setStatuses(statuses);
@@ -253,6 +260,9 @@ export function acquireHostCdpSubscription(): () => void {
       }
     });
   }
+
+  const store = useHostCdpStore.getState();
+  if (!store.configLoaded) void store.fetchConfig();
 
   let disposed = false;
   return () => {

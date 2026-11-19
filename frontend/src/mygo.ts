@@ -1450,6 +1450,8 @@ export interface TitleModelOption {
   display_name: string;
   group_name: string;
   variant_label?: string;
+  /** 提示词优化未手选时实际使用的官方模型。 */
+  is_default?: boolean;
 }
 
 /** TopologyEvent 拓扑实时事件（推送到前端全景拓扑图） */
@@ -1947,7 +1949,7 @@ export const StudioService = {
   getOverviewData(): Promise<OverviewData | null> {
     return call("StudioService.GetOverviewData");
   },
-  /** GetPromptOptimizeModelOptions 返回提示词增强可选模型（官方 Gemini 文本模型按 Flash 极速优先排序，附带已启用的 BYOK 模型）。 */
+  /** GetPromptOptimizeModelOptions 返回已报告的官方文本生成模型及可路由的 BYOK 目录项，不发起探测。 */
   getPromptOptimizeModelOptions(): Promise<TitleModelOption[]> {
     return call("StudioService.GetPromptOptimizeModelOptions");
   },

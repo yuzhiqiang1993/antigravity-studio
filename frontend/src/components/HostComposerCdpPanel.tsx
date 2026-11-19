@@ -40,7 +40,8 @@ export interface HostComposerCdpSharedActionProps {
   statuses: HostCDPStatus[];
   statusesLoaded?: boolean;
   config: ComposerHUDConfig;
-  optimizeModelOptions?: TitleModelOption[];
+  configLoaded?: boolean;
+  optimizeModelOptions?: TitleModelOption[] | null;
   isProbing?: boolean;
   pendingActionHost?: string | null;
   isSavingConfig?: boolean;
@@ -91,6 +92,7 @@ function useHostCdpController(onConfigSaved?: (config: ComposerHUDConfig) => voi
   const statuses = useHostCdpStore((state) => state.statuses);
   const statusesLoaded = useHostCdpStore((state) => state.statusesLoaded);
   const config = useHostCdpStore((state) => state.config);
+  const configLoaded = useHostCdpStore((state) => state.configLoaded);
   const optimizeModelOptions = useHostCdpStore((state) => state.optimizeModelOptions);
   const isProbing = useHostCdpStore((state) => state.isProbing);
   const pendingActionHost = useHostCdpStore((state) => state.pendingActionHost);
@@ -100,7 +102,10 @@ function useHostCdpController(onConfigSaved?: (config: ComposerHUDConfig) => voi
   useEffect(() => acquireHostCdpSubscription(), []);
 
   const handleRefresh = useCallback(() => {
-    void useHostCdpStore.getState().fetchStatus(false);
+    const store = useHostCdpStore.getState();
+    if (!store.configLoaded) void store.fetchConfig();
+    void store.fetchStatus(false);
+    void store.fetchOptimizeModelOptions();
   }, []);
 
   const handleEnableDebug = useCallback(
@@ -145,17 +150,20 @@ function useHostCdpController(onConfigSaved?: (config: ComposerHUDConfig) => voi
       if (res.ok) {
         onConfigSaved?.(res.config);
         notify.success(s.composerHudConfigSaved);
+      } else if (res.writtenButUnconfirmed) {
+        notify.warning(s.composerHudConfigUnconfirmed);
       } else {
         notify.error(t('composerHudConfigSaveFailed', { error: res.error || 'Unknown error' }));
       }
     },
-    [onConfigSaved, s.composerHudConfigSaved, t],
+    [onConfigSaved, s.composerHudConfigSaved, s.composerHudConfigUnconfirmed, t],
   );
 
   return {
     statuses,
     statusesLoaded,
     config,
+    configLoaded,
     optimizeModelOptions,
     isProbing,
     pendingActionHost,
@@ -245,6 +253,7 @@ export interface HostComposerCdpDialogContentProps extends HostComposerCdpShared
 export const HostComposerCdpDialogContent: React.FC<HostComposerCdpDialogContentProps> = ({
   statuses,
   statusesLoaded = true,
+  configLoaded = true,
   config,
   optimizeModelOptions = [],
   isProbing = false,
@@ -265,11 +274,11 @@ export const HostComposerCdpDialogContent: React.FC<HostComposerCdpDialogContent
 
   return (
     <div className="space-y-3.5">
-      <HostCdpAutoInjectControl
-        config={config}
-        isSavingConfig={isSavingConfig}
-        onSaveConfigPatch={onSaveConfigPatch}
-      />
+      {configLoaded ? (
+        <HostCdpAutoInjectControl config={config} isSavingConfig={isSavingConfig} onSaveConfigPatch={onSaveConfigPatch} />
+      ) : (
+        <p role="status" className="text-xs text-[var(--md-sys-color-on-surface-variant)]">{s.composerHudConfigNotReady}</p>
+      )}
       <section aria-label={s.composerHudDialogHostsSection}>
         <HostCdpEndpointList
           orderedHosts={orderedHosts}
@@ -309,7 +318,7 @@ export const HostComposerCdpDialogContent: React.FC<HostComposerCdpDialogContent
         />
       </section>
 
-      {config.auto_inject && (
+      {configLoaded && config.auto_inject && (
         <p className="px-0.5 text-[11px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
           {s.composerHudManualStopHint}
         </p>
@@ -326,13 +335,15 @@ export const HostComposerCdpDialogContent: React.FC<HostComposerCdpDialogContent
             </div>
           )}
         </div>
-        <HostCdpPreferenceRows
-          config={config}
-          optimizeModelOptions={optimizeModelOptions}
-          isSavingConfig={isSavingConfig}
-          layout="grid"
-          onSaveConfigPatch={onSaveConfigPatch}
-        />
+        {configLoaded && (
+          <HostCdpPreferenceRows
+            config={config}
+            optimizeModelOptions={optimizeModelOptions}
+            isSavingConfig={isSavingConfig}
+            layout="grid"
+            onSaveConfigPatch={onSaveConfigPatch}
+          />
+        )}
       </section>
     </div>
   );
@@ -344,6 +355,7 @@ export const HostComposerCdpDialogContent: React.FC<HostComposerCdpDialogContent
 export const HostComposerCdpDialogView: React.FC<HostComposerCdpDialogViewProps> = ({
   statuses,
   statusesLoaded = true,
+  configLoaded = true,
   config,
   optimizeModelOptions = [],
   isProbing = false,
@@ -374,6 +386,7 @@ export const HostComposerCdpDialogView: React.FC<HostComposerCdpDialogViewProps>
         isDark={isDark}
         statuses={statuses}
         statusesLoaded={statusesLoaded}
+        configLoaded={configLoaded}
         config={config}
         optimizeModelOptions={optimizeModelOptions}
         isProbing={isProbing}
@@ -402,6 +415,7 @@ export const HostComposerCdpDialog: React.FC<HostComposerCdpDialogProps> = ({
 
   return (
     <HostComposerCdpDialogView
+      configLoaded={controller.configLoaded}
       isDark={isDark}
       statuses={controller.statuses}
       statusesLoaded={controller.statusesLoaded}
@@ -427,6 +441,7 @@ export const HostComposerCdpDialog: React.FC<HostComposerCdpDialogProps> = ({
 export const HostComposerCdpPanelView: React.FC<HostComposerCdpPanelViewProps> = ({
   variant = 'settings',
   isDark = false,
+  configLoaded = true,
   statuses,
   statusesLoaded = true,
   config,
@@ -452,6 +467,7 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpPanelViewProps> =
     return (
       <section aria-label={s.composerHudTitle} className={className}>
         <HostComposerCdpDialogContent
+          configLoaded={configLoaded}
           isDark={isDark}
           statuses={statuses}
           statusesLoaded={statusesLoaded}
@@ -523,12 +539,16 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpPanelViewProps> =
           }}
         />
 
-        <HostCdpPreferenceRows
-          config={config}
-          optimizeModelOptions={optimizeModelOptions}
-          isSavingConfig={isSavingConfig}
-          onSaveConfigPatch={onSaveConfigPatch}
-        />
+        {configLoaded ? (
+          <HostCdpPreferenceRows
+            config={config}
+            optimizeModelOptions={optimizeModelOptions}
+            isSavingConfig={isSavingConfig}
+            onSaveConfigPatch={onSaveConfigPatch}
+          />
+        ) : (
+          <p role="status" className="text-xs text-[var(--md-sys-color-on-surface-variant)]">{s.composerHudConfigNotReady}</p>
+        )}
 
         <HostCdpEndpointList
           orderedHosts={orderedHosts}
@@ -541,7 +561,7 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpPanelViewProps> =
           onStop={onStop}
         />
 
-        {config.auto_inject && (
+        {configLoaded && config.auto_inject && (
           <p className="px-0.5 text-[11px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
             {s.composerHudManualStopHint}
           </p>
@@ -564,6 +584,7 @@ export const HostComposerCdpPanel: React.FC<HostComposerCdpPanelProps> = ({
 
   return (
     <HostComposerCdpPanelView
+      configLoaded={controller.configLoaded}
       variant={variant}
       isDark={isDark}
       statuses={controller.statuses}

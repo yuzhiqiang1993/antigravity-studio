@@ -13,7 +13,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -86,7 +88,13 @@ func TestComposerConfigLifecycleAndNormalization(t *testing.T) {
 		t.Fatalf("unexpected initial composer config: %+v", initial)
 	}
 
+	if err := svc.accountStore.SaveQuotaSnapshot("cfg-fixture", model.AccountQuotaSnapshot{Models: []model.ModelQuotaInfo{{ID: "gemini-3-flash"}, {ID: "deepseek-chat"}}}); err != nil {
+		t.Fatal(err)
+	}
 	revBefore := svc.GetConfig().ConfigRevision
+	if err := svc.SaveComposerConfig(model.ComposerHUDConfig{OptimizeModel: "absent"}); err == nil || svc.GetConfig().ConfigRevision != revBefore {
+		t.Fatal("unlisted model must not be saved")
+	}
 	err = svc.SaveComposerConfig(model.ComposerHUDConfig{
 		AutoInject:    true,
 		OptimizeStyle: "structured",
@@ -558,7 +566,11 @@ func TestBridgeGetMetricsAndRealTimePush(t *testing.T) {
 }
 
 func TestOptimizePromptViaService(t *testing.T) {
+	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(store.NewOfficialIdentityRegistry("")))
 	svc, _ := newTestStudioServiceForCDP(t)
+	const selected = "gemini-3.8-flash-low"
+	const alternative = "gemini-3.5-flash-lite"
+	const prompt = "帮我查一下竞态问题并修掉"
 
 	// 无文本与不支持 Bridge action 校验
 	if _, err := svc.OptimizePrompt(model.PromptOptimizeRequest{Text: "   "}); err == nil {
@@ -566,14 +578,6 @@ func TestOptimizePromptViaService(t *testing.T) {
 	}
 	if _, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"invalid_op"}`); err == nil {
 		t.Fatal("expected unknown bridge action to fail")
-	}
-
-	// 保存默认提示词优化配置
-	if err := svc.SaveComposerConfig(model.ComposerHUDConfig{
-		OptimizeStyle: "coding",
-		OptimizeModel: "gemini-3-flash",
-	}); err != nil {
-		t.Fatalf("SaveComposerConfig: %v", err)
 	}
 
 	// 写入测试账号以验证 StudioService 凭据装配与官方通道调用
@@ -593,13 +597,52 @@ func TestOptimizePromptViaService(t *testing.T) {
 		t.Fatalf("SaveAccount: %v", err)
 	}
 
-	var capturedAuth string
-	var capturedBody string
+	if err := svc.accountStore.SaveQuotaSnapshot("acc-opt-1", model.AccountQuotaSnapshot{
+		AccountID: "acc-opt-1",
+		Models: []model.ModelQuotaInfo{
+			{ID: alternative, DisplayName: "Gemini 3.5 Flash Lite", RemainingFraction: 1},
+			{ID: "gemini-2.5-flash-lite", DisplayName: "Gemini 3.5 Flash Lite", RemainingFraction: 1},
+			{ID: selected, DisplayName: "Gemini 3.8 Flash (Low)", RemainingFraction: 1},
+			{ID: "gemini-3.8-flash-high", DisplayName: "Gemini 3.8 Flash (High)", RemainingFraction: 1},
+			{ID: "gemini-3.8-flash-tiered", RemainingFraction: 1},
+			{ID: "gemini-4-carbon", Disabled: true, RemainingFraction: 1},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SaveComposerConfig(model.ComposerHUDConfig{OptimizeStyle: "coding", OptimizeModel: selected}); err != nil {
+		t.Fatalf("SaveComposerConfig: %v", err)
+	}
+
+	var mu sync.Mutex
+	var sentModels []string
+	takeSentModels := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		sent := sentModels
+		sentModels = nil
+		return sent
+	}
 	mockUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		capturedAuth = r.Header.Get("Authorization")
-		bodyBytes, _ := io.ReadAll(r.Body)
-		capturedBody = string(bodyBytes)
 		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "loadCodeAssist") {
+			_, _ = io.WriteString(w, `{"cloudaicompanionProject":"proj-optimize"}`)
+			return
+		}
+
+		if auth := r.Header.Get("Authorization"); auth != "Bearer test-access-token" {
+			t.Errorf("unexpected Authorization header: %q", auth)
+		}
+		body, err := io.ReadAll(r.Body)
+		var payload struct {
+			Model string `json:"model"`
+		}
+		if err != nil || json.Unmarshal(body, &payload) != nil || !strings.Contains(string(body), prompt) {
+			t.Error("expected generation payload containing the original prompt")
+		}
+		mu.Lock()
+		sentModels = append(sentModels, payload.Model)
+		mu.Unlock()
 		_, _ = w.Write([]byte(`{"response":{"candidates":[{"content":{"parts":[{"text":"优化后的编码任务提示词：请检查并发安全并提供修复补丁。"}]}}]}}`))
 	}))
 	defer mockUpstream.Close()
@@ -607,22 +650,22 @@ func TestOptimizePromptViaService(t *testing.T) {
 	const optimizeConvID = "11111111-1111-4111-8111-111111111111"
 	optimizeCtx := context.WithValue(context.Background(), promptOptimizeHostKey{}, model.HostTypeIDE)
 	res, err := svc.optimizePromptWithEndpoint(optimizeCtx, model.PromptOptimizeRequest{
-		Text: "帮我查一下竞态问题并修掉", ConversationID: optimizeConvID,
+		Text: prompt, ConversationID: optimizeConvID,
 	}, mockUpstream.URL)
 	if err != nil {
 		t.Fatalf("optimizePromptWithEndpoint: %v", err)
 	}
-	if capturedAuth != "Bearer test-access-token" {
-		t.Fatalf("unexpected Authorization header: %q", capturedAuth)
+	if sent := takeSentModels(); !slices.Equal(sent, []string{selected}) {
+		t.Fatalf("models sent=%q, want only %q", sent, selected)
 	}
-	if !strings.Contains(capturedBody, "帮我查一下竞态问题并修掉") {
-		t.Fatalf("expected original prompt in upstream body, got: %s", capturedBody)
+	if res == nil {
+		t.Fatal("missing optimization result")
 	}
 	if res.Style != model.PromptOptimizeStyleConcise {
 		t.Fatalf("Style=%q want concise", res.Style)
 	}
-	if res.ModelID != "gemini-3-flash" {
-		t.Fatalf("ModelID=%q want gemini-3-flash", res.ModelID)
+	if res.ModelID != selected {
+		t.Fatalf("ModelID=%q want %s", res.ModelID, selected)
 	}
 	if res.OptimizedText == "" || !strings.Contains(res.OptimizedText, "优化后的编码任务提示词") {
 		t.Fatalf("unexpected OptimizedText: %+v", res)
@@ -677,23 +720,42 @@ func TestOptimizePromptViaService(t *testing.T) {
 	}, mockUpstream.URL); err == nil {
 		t.Fatal("expected optimizePromptWithEndpoint with traversal ID to fail")
 	}
+	if sent := takeSentModels(); len(sent) != 0 {
+		t.Fatalf("traversal ID reached upstream: %q", sent)
+	}
 
-	// 验证自动模型在配置 AITitleModel 为 Pro 时仍优先选择极速 Gemini Flash，且选项 RPC 含 Flash + 已启用 BYOK
+	// 模拟未选模型的旧配置：即使标题模型及可用额度均存在，也不能代为选择。
+	bindingID := "binding-deepseek"
+	byok := newOptimizeTestProvider(t, "opt-provider", `{"data":[{"id":"deepseek-chat"}]}`)
+	if result := svc.FetchProviderModels(byok); result.ErrorMessage != "" {
+		t.Fatal(result.ErrorMessage)
+	}
 	if err := svc.configStore.Update(func(cfg *model.AppConfig) error {
-		cfg.AITitleModel = "gemini-3-pro"
+		cfg.AITitleModel = "gemini-3.8-flash-high"
 		cfg.ComposerHUD.OptimizeModel = ""
+		cfg.OfficialCatalogAccountID = "acc-opt-1"
+		cfg.Language = "zh-CN"
+		cfg.Providers = []model.Provider{byok}
+		cfg.ProviderModelBindings = []model.ProviderModelBinding{{
+			BindingID: bindingID, ProviderConfigID: "opt-provider", ProviderModelID: "deepseek-chat", Enabled: true,
+			Capabilities: model.ModelCapabilities{Roles: []string{"command"}},
+		}}
 		cfg.ModelRouteVariants = []model.ModelRouteVariant{
 			{
 				VariantID:      "v-byok",
+				BindingID:      &bindingID,
 				CatalogModelID: "byok-deepseek-fast",
-				RuntimeModelID: "deepseek-chat",
+				RuntimeModelID: "MODEL_PLACEHOLDER_M900",
+				Kind:           model.ModelVariantReasoningVariant,
 				DisplayName:    "DeepSeek Fast",
 				Enabled:        true,
 			},
 			{
 				VariantID:      "v-disabled",
+				BindingID:      &bindingID,
 				CatalogModelID: "byok-disabled",
-				RuntimeModelID: "disabled-model",
+				RuntimeModelID: "MODEL_PLACEHOLDER_M901",
+				Kind:           model.ModelVariantReasoningVariant,
 				DisplayName:    "Disabled",
 				Enabled:        false,
 			},
@@ -702,29 +764,19 @@ func TestOptimizePromptViaService(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("update config for optimize options: %v", err)
 	}
-	if err := svc.accountStore.SaveQuotaSnapshot("acc-opt-1", model.AccountQuotaSnapshot{
-		AccountID: "acc-opt-1",
-		Models: []model.ModelQuotaInfo{
-			{ID: "gemini-3-pro", DisplayName: "Gemini 3 Pro", RemainingFraction: 1.0},
-			{ID: "gemini-3-flash-high", DisplayName: "Gemini 3 Flash (High)", RemainingFraction: 1.0},
-			{ID: "gemini-3-flash-low", DisplayName: "Gemini 3 Flash (Low)", RemainingFraction: 1.0},
-			{ID: "gemini-3.8-flash-tiered", DisplayName: "Gemini 3.8 Flash Tiered", RemainingFraction: 1.0},
-			{ID: "gemini-4-carbon-disabled", DisplayName: "Gemini 4 Carbon", Disabled: true, RemainingFraction: 1.0},
-		},
-	}); err != nil {
-		t.Fatalf("SaveQuotaSnapshot: %v", err)
-	}
 
 	opts := svc.GetPromptOptimizeModelOptions()
-	if len(opts) < 3 {
-		t.Fatalf("expected official + enabled BYOK options, got %+v", opts)
-	}
-	if opts[0].ID != "gemini-3-flash-low" {
-		t.Fatalf("expected fastest Gemini Flash option first, got %+v", opts)
+	for _, id := range []string{selected, alternative, "gemini-3.8-flash-high"} {
+		if !slices.ContainsFunc(opts, func(opt model.TitleModelOption) bool { return opt.ID == id }) {
+			t.Fatalf("missing selectable model %q: %+v", id, opts)
+		}
 	}
 	foundBYOK := false
 	for _, opt := range opts {
-		if opt.ID == "byok-disabled" || opt.ID == "gemini-3.8-flash-tiered" || opt.ID == "gemini-4-carbon-disabled" {
+		if opt.IsDefault {
+			t.Fatalf("no official catalog role: unexpected default %+v", opt)
+		}
+		if opt.ID == "byok-disabled" || opt.ID == "gemini-3.8-flash-tiered" || opt.ID == "gemini-4-carbon" {
 			t.Fatalf("excluded/disabled model should not be listed: %+v", opt)
 		}
 		if opt.ID == "byok-deepseek-fast" && opt.GroupName == "BYOK" {
@@ -735,14 +787,70 @@ func TestOptimizePromptViaService(t *testing.T) {
 		t.Fatalf("expected enabled BYOK option in GetPromptOptimizeModelOptions, got %+v", opts)
 	}
 
-	autoRes, err := svc.optimizePromptWithEndpoint(context.Background(), model.PromptOptimizeRequest{
-		Text: "排查性能抖动原因",
-	}, mockUpstream.URL)
-	if err != nil {
-		t.Fatalf("auto optimizePromptWithEndpoint failed: %v", err)
+	_, err = svc.optimizePromptWithEndpoint(context.Background(), model.PromptOptimizeRequest{Text: prompt}, mockUpstream.URL)
+	if sent := takeSentModels(); err == nil || !strings.Contains(err.Error(), "选择") || len(sent) != 0 {
+		t.Fatalf("no role: want prompt to choose before generation, err=%v models sent=%q", err, sent)
 	}
-	if autoRes.ModelID != "gemini-3-flash-low" {
-		t.Fatalf("expected default auto model to pick fastest Gemini Flash (gemini-3-flash-low), got %q", autoRes.ModelID)
+	publishDefault := func(id string) {
+		t.Helper()
+		body := fmt.Sprintf(`{"models":{%q:{}},"commitMessageModelIds":[%q]}`, id, id)
+		if _, err := svc.catalogProbe.ApplyRawCatalogForSource(body, nil, svc.officialCatalogSource()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const firstDefault = "catalog-default-v1"
+	publishDefault(firstDefault)
+	for _, tc := range []struct{ name, saved, requested string }{
+		{name: "conflicting_selectable_ids", saved: selected, requested: alternative},
+		{name: "unlisted_request", requested: "gemini-not-in-catalog"},
+		{name: "stale_saved_selection", saved: "gemini-not-in-catalog"},
+		{name: "disabled_selection", saved: "gemini-4-carbon"},
+		{name: "tier_alias", requested: "gemini-3.8-flash-tiered"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// 直接写入快照以覆盖曾经有效、执行时已不在清单中的配置。
+			if err := svc.configStore.Update(func(cfg *model.AppConfig) error {
+				cfg.ComposerHUD.OptimizeModel = tc.saved
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			_, err := svc.optimizePromptWithEndpoint(context.Background(), model.PromptOptimizeRequest{Text: prompt, ModelID: tc.requested}, mockUpstream.URL)
+			if sent := takeSentModels(); err == nil || len(sent) != 0 {
+				t.Fatalf("saved=%q requested=%q: err=%v, models sent=%q; want rejection before generation", tc.saved, tc.requested, err, sent)
+			}
+		})
+	}
+
+	wantSent := func(requested, want string) {
+		t.Helper()
+		res, err := svc.optimizePromptWithEndpoint(context.Background(), model.PromptOptimizeRequest{Text: prompt, ModelID: requested}, mockUpstream.URL)
+		if sent := takeSentModels(); err != nil || res == nil || res.ModelID != want || !slices.Equal(sent, []string{want}) {
+			t.Fatalf("requested=%q want=%q: result=%+v err=%v models sent=%q", requested, want, res, err, sent)
+		}
+	}
+	// 两个目录项同名；普通 HUD 请求不带 ModelID，必须使用设置中保存的确切 ID。
+	for _, id := range []string{"gemini-2.5-flash-lite", alternative} {
+		if err := svc.SaveComposerConfig(model.ComposerHUDConfig{OptimizeModel: id}); err != nil {
+			t.Fatal(err)
+		}
+		wantSent("", id)
+	}
+
+	// 无已保存选择时，显式 RPC 的 concrete ID 可以作为本次选择。
+	if err := svc.SaveComposerConfig(model.ComposerHUDConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	wantSent(alternative, alternative)
+	wantSent("", firstDefault)
+	publishDefault(selected)
+	wantSent("", selected)
+	_, err = svc.optimizePromptWithEndpoint(context.Background(), model.PromptOptimizeRequest{Text: prompt, ModelID: firstDefault}, mockUpstream.URL)
+	if sent := takeSentModels(); err == nil || len(sent) != 0 {
+		t.Fatalf("delisted explicit ID: err=%v models sent=%q", err, sent)
+	}
+	if err := svc.SaveComposerConfig(model.ComposerHUDConfig{OptimizeModel: selected}); err != nil {
+		t.Fatal(err)
 	}
 
 	// 验证当主账号对显式首选模型返回 429 时，优先在健康备用账号上重试同一 preferredModel 而非切走模型
@@ -759,41 +867,57 @@ func TestOptimizePromptViaService(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("SaveAccount(acc-opt-2): %v", err)
 	}
-	var failoverCalls []string
-	failoverUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		auth := r.Header.Get("Authorization")
-		if strings.HasSuffix(r.URL.Path, "loadCodeAssist") {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"cloudaicompanionProject":"proj-service-failover"}`))
-			return
-		}
-		var body struct {
-			Model string `json:"model"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		failoverCalls = append(failoverCalls, auth+"|"+body.Model)
-		if auth == "Bearer test-access-token" {
-			w.WriteHeader(http.StatusTooManyRequests)
-			_, _ = w.Write([]byte(`{"error":"RESOURCE_EXHAUSTED"}`))
-			return
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {\"response\":{\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"text\":\"已完成多账号故障转移优化。\"}]}}]}}\n\n"))
-	}))
-	defer failoverUpstream.Close()
-
-	failoverRes, err := svc.optimizePromptWithEndpoint(context.Background(), model.PromptOptimizeRequest{
-		Text:    "检查多账号切换稳定性",
-		ModelID: "gemini-3-flash",
-	}, failoverUpstream.URL)
-	if err != nil {
-		t.Fatalf("failover optimizePromptWithEndpoint failed: %v", err)
+	if err := svc.accountStore.SaveQuotaSnapshot("acc-opt-2", model.AccountQuotaSnapshot{
+		AccountID: "acc-opt-2", Models: []model.ModelQuotaInfo{{ID: selected, RemainingFraction: 1}, {ID: alternative, RemainingFraction: 1}},
+	}); err != nil {
+		t.Fatal(err)
 	}
-	if failoverRes.ModelID != "gemini-3-flash" || failoverRes.OptimizedText != "已完成多账号故障转移优化。" {
-		t.Fatalf("unexpected failover result: %+v (calls=%v)", failoverRes, failoverCalls)
-	}
-	if len(failoverCalls) < 2 || failoverCalls[0] != "Bearer test-access-token|gemini-3-flash" || failoverCalls[1] != "Bearer backup-access-token|gemini-3-flash" {
-		t.Fatalf("expected preferred model retry on backup account before fallback, got calls=%v", failoverCalls)
+	for _, tc := range []struct {
+		name, requested string
+		backupFails     bool
+	}{
+		{name: "retry_same_model_on_backup", requested: selected},
+		{name: "no_substitution_after_failure", backupFails: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls []string
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "loadCodeAssist") {
+					_, _ = io.WriteString(w, `{"cloudaicompanionProject":"proj-service-failover"}`)
+					return
+				}
+				auth := r.Header.Get("Authorization")
+				var body struct {
+					Model string `json:"model"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Errorf("invalid upstream body: %v", err)
+				}
+				calls = append(calls, auth+"|"+body.Model)
+				// 其他型号会成功，不能靠 mock 一律返回错误来掩盖静默换型。
+				if body.Model == selected && (auth == "Bearer test-access-token" || tc.backupFails) {
+					w.WriteHeader(http.StatusTooManyRequests)
+					_, _ = io.WriteString(w, `{"error":"RESOURCE_EXHAUSTED"}`)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, "data: {\"response\":{\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"text\":\"已完成多账号故障转移优化。\"}]}}]}}\n\n")
+			}))
+			res, err := svc.optimizePromptWithEndpoint(context.Background(), model.PromptOptimizeRequest{
+				Text: "检查多账号切换稳定性", ModelID: tc.requested,
+			}, upstream.URL)
+			upstream.Close()
+			if want := []string{"Bearer test-access-token|" + selected, "Bearer backup-access-token|" + selected}; !slices.Equal(calls, want) {
+				t.Fatalf("upstream calls=%v, want %v", calls, want)
+			}
+			if tc.backupFails {
+				if err == nil {
+					t.Fatalf("both accounts rejected selected model; got success: %+v", res)
+				}
+			} else if err != nil || res == nil || res.ModelID != selected || res.OptimizedText != "已完成多账号故障转移优化。" {
+				t.Fatalf("unexpected failover result=%+v err=%v", res, err)
+			}
+		})
 	}
 }
 

@@ -1,6 +1,9 @@
 package model
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // HostCDPState 宿主 CDP 注入就绪状态枚举
 type HostCDPState = string
@@ -65,6 +68,9 @@ func NormalizeComposerHUDConfig(cfg ComposerHUDConfig) ComposerHUDConfig {
 	cfg.OptimizeModel = strings.TrimSpace(cfg.OptimizeModel)
 	return cfg
 }
+
+// PromptOptimizeTimeout 是一次提示词优化（含账号重试）的总预算。
+const PromptOptimizeTimeout = 60 * time.Second
 
 // PromptOptimizeRequest 提示词增强优化请求
 type PromptOptimizeRequest struct {

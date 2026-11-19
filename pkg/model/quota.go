@@ -1,5 +1,7 @@
 package model
 
+import "strings"
+
 // QuotaWindow 配额统计时间窗口
 type QuotaWindow = string
 
@@ -67,6 +69,49 @@ type QuotaGroup struct {
 	Label       string           `json:"label"`
 	DisplayName string           `json:"displayName"`
 	Buckets     []ModelQuotaInfo `json:"buckets"`
+}
+
+// HasArgonIdentity 只识别额度身份，不代表账号拥有任何具体变体的权限。
+func (q ModelQuotaInfo) HasArgonIdentity() bool {
+	return (q.Family != nil && strings.EqualFold(strings.TrimSpace(*q.Family), QuotaGroupGeminiArgon)) ||
+		strings.Contains(strings.ToLower(q.ID+" "+q.RuntimeModelID+" "+q.DisplayName), "argon")
+}
+
+// BucketMatchesScope 按桶而非整组匹配，兼容旧快照在普通 Gemini 组内存放独立 Argon 周桶。
+func (g QuotaGroup) BucketMatchesScope(b ModelQuotaInfo, scope string, isArgon func(ModelQuotaInfo) bool) bool {
+	if strings.EqualFold(strings.TrimSpace(g.ID), QuotaGroupGeminiArgon) || isArgon(b) {
+		return scope == QuotaGroupGeminiArgon
+	}
+	family := strings.TrimSpace(g.Family)
+	if family == "" {
+		family = strings.TrimSpace(g.ID)
+	}
+	return scope != QuotaGroupGeminiArgon && strings.EqualFold(family, scope)
+}
+
+// HasIndependentArgonQuota 优先使用 summary；只有 Models 的旧快照才用 Argon 周槽判断。
+func (s *AccountQuotaSnapshot) HasIndependentArgonQuota(isArgon func(ModelQuotaInfo) bool) bool {
+	if s == nil {
+		return false
+	}
+	for _, g := range s.Groups {
+		if strings.EqualFold(strings.TrimSpace(g.ID), QuotaGroupGeminiArgon) {
+			return true
+		}
+		for _, b := range g.Buckets {
+			if isArgon(b) {
+				return true
+			}
+		}
+	}
+	if len(s.Groups) == 0 {
+		for _, q := range s.Models {
+			if q.Window == QuotaWindowWeekly && isArgon(q) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // QuotaRefreshResult 单个账号配额刷新的结果明细。
