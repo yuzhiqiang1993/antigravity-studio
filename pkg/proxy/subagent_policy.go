@@ -454,6 +454,8 @@ func resolveOfficialThinkingSpec(targetModelID string, meta *model.OfficialCatal
 					return officialThinkingSpec{mode: "level", level: "MEDIUM"}
 				case "high":
 					return officialThinkingSpec{mode: "level", level: "HIGH"}
+				case "xhigh", "x_high", "x-high":
+					return officialThinkingSpec{mode: "level", level: "XHIGH"}
 				case "adaptive":
 					if meta.ReasoningProfile.BudgetTokens == nil {
 						return officialThinkingSpec{mode: "keep"}
@@ -525,6 +527,8 @@ func inferOfficialThinkingSpecByID(modelID string) officialThinkingSpec {
 		return officialThinkingSpec{mode: "level", level: "LOW"}
 	case strings.HasSuffix(stripped, "-medium") || strings.HasSuffix(stripped, "-mid"):
 		return officialThinkingSpec{mode: "level", level: "MEDIUM"}
+	case strings.HasSuffix(stripped, "-xhigh") || strings.HasSuffix(stripped, "-x_high") || strings.HasSuffix(stripped, "-x-high"):
+		return officialThinkingSpec{mode: "level", level: "XHIGH"}
 	case strings.HasSuffix(stripped, "-high") || strings.HasSuffix(stripped, "-tiered"):
 		return officialThinkingSpec{mode: "level", level: "HIGH"}
 	case strings.Contains(stripped, "-lite"):

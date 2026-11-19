@@ -257,7 +257,8 @@ func TestSubagentPolicyPreservesOfficialTieredModelIDsAndParsesNumericThinkingLe
 		"models":{
 			"gemini-3.5-flash-lite":{"model":"MODEL_PLACEHOLDER_M301","displayName":"Gemini 3.5 Flash Lite","supportsThinking":true,"thinkingLevel":1},
 			"gemini-4-argon-medium":{"model":"MODEL_PLACEHOLDER_M418","displayName":"Gemini 4 Argon (Medium)","supportsThinking":true,"thinkingLevel":2},
-			"gemini-3.8-flash-high":{"model":"MODEL_PLACEHOLDER_M318","displayName":"Gemini 3.8 Flash (High)","supportsThinking":true,"thinkingLevel":3}
+			"gemini-3.8-flash-high":{"model":"MODEL_PLACEHOLDER_M318","displayName":"Gemini 3.8 Flash (High)","supportsThinking":true,"thinkingLevel":3},
+			"gemini-4-hydrogen-xhigh":{"model":"MODEL_PLACEHOLDER_M528","displayName":"Gemini 4 Hydrogen (XHigh)","supportsThinking":true,"thinkingLevel":100}
 		},
 		"tieredModelIds":{
 			"flashLite":["gemini-3.5-flash-lite"],
@@ -271,9 +272,10 @@ func TestSubagentPolicyPreservesOfficialTieredModelIDsAndParsesNumericThinkingLe
 		t.Fatalf("ParseCatalogSnapshot: %v", err)
 	}
 	wantLevels := map[string]string{
-		"gemini-3.5-flash-lite": "Low",
-		"gemini-4-argon-medium": "Medium",
-		"gemini-3.8-flash-high": "High",
+		"gemini-3.5-flash-lite":   "Low",
+		"gemini-4-argon-medium":   "Medium",
+		"gemini-3.8-flash-high":   "High",
+		"gemini-4-hydrogen-xhigh": "XHigh",
 	}
 	for _, m := range snapshot.Models {
 		want, ok := wantLevels[m.CatalogModelID]
