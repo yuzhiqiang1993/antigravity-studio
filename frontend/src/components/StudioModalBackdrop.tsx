@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useModalPresenceStore } from '../stores/useModalPresenceStore';
 
 export interface StudioModalBackdropProps {
   /** 弹窗是否可见（由外部控制受控状态，默认为 true） */
@@ -47,8 +48,13 @@ export const StudioModalBackdrop: React.FC<StudioModalBackdropProps> = ({
       setVisible(false);
       return;
     }
+    const presence = useModalPresenceStore.getState();
+    presence.enter();
     const timer = requestAnimationFrame(() => setVisible(true));
-    return () => cancelAnimationFrame(timer);
+    return () => {
+      cancelAnimationFrame(timer);
+      useModalPresenceStore.getState().leave();
+    };
   }, [open]);
 
   useEffect(() => {

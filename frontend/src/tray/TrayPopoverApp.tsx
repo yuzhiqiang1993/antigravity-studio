@@ -1,5 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUpCircle,
+  CheckCircle2,
+  Clock,
+  Download,
   ExternalLink,
   Feather,
   Power,
@@ -12,7 +16,13 @@ import { StudioEvents } from '../ipc/events';
 import type {
   AccountPoolRelayConfig,
   CustomDateRange,
+  UpdateCheckResult,
+  UpdateDownloadState,
 } from '../mygo';
+import {
+  getDownloadProgressInfo,
+  getUpdateAssetPresentation,
+} from '../utils/updatePresentation';
 import {
   normalizeTopologySessions,
   type TopologySession,
@@ -95,6 +105,16 @@ export const TrayPopoverApp: React.FC = () => {
   const usageReqSeqRef = useRef<number>(0);
   const timeRangeRef = useRef<TrayTimeRange>(timeRange);
   timeRangeRef.current = timeRange;
+
+  // 版本升级只读镜像（纯读取后端缓存，绝不消费主窗待开窗标志）
+  const [updateRelease, setUpdateRelease] = useState<UpdateCheckResult | null>(null);
+  const [updateDownloadState, setUpdateDownloadState] = useState<UpdateDownloadState>({
+    status: 'idle',
+    bytes_downloaded: 0,
+    total_bytes: 0,
+    progress_ratio: 0,
+    speed_bytes_per_sec: 0,
+  });
 
   // 防抖引用
   const logUsageDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -235,6 +255,15 @@ export const TrayPopoverApp: React.FC = () => {
             if (emails && typeof emails === 'object') setHostActiveEmails(emails);
           })
           .catch(() => {}),
+        StudioApi.getUpdateSnapshot()
+          .then((snapshot) => {
+            if (!snapshot) return;
+            setUpdateRelease(snapshot.release?.has_update ? snapshot.release : null);
+            if (snapshot.download_state?.status) {
+              setUpdateDownloadState(snapshot.download_state);
+            }
+          })
+          .catch(() => {}),
         fetchRecentDispatchLogs(),
       ];
 
@@ -339,6 +368,24 @@ export const TrayPopoverApp: React.FC = () => {
     );
 
     unsubs.push(
+      StudioEvents.onUpdateAvailable((info) => {
+        if (!info || !info.has_update) {
+          setUpdateRelease(null);
+          return;
+        }
+        setUpdateRelease(info);
+      })
+    );
+
+    unsubs.push(
+      StudioEvents.onUpdateDownloadProgress((state) => {
+        if (state && typeof state === 'object') {
+          setUpdateDownloadState(state);
+        }
+      })
+    );
+
+    unsubs.push(
       StudioEvents.onActivityLogAppended((newLog) => {
         if (newLog && newLog.id && newLog.status_code !== 0) {
           setRecentLogs((prev) => mergeRecentLogs([newLog, ...prev]));
@@ -405,11 +452,57 @@ export const TrayPopoverApp: React.FC = () => {
     void StudioApi.showWindow();
   }, []);
 
+  const handleOpenUpdateDialog = useCallback(() => {
+    void StudioApi.openUpdateDialog().catch(() => {
+      void StudioApi.showWindow();
+    });
+  }, []);
+
   const handleQuitApp = useCallback(() => {
     void StudioApi.quitApp();
   }, []);
 
   const isOnline = proxyRunning && proxyPort > 0;
+  const updatePill = useMemo(() => {
+    if (!updateRelease?.has_update) return null;
+    const version = updateRelease.latest_version;
+    const asset = getUpdateAssetPresentation(updateRelease, updateDownloadState);
+    const downloading = updateDownloadState.status === 'downloading';
+    const completed = updateDownloadState.status === 'completed' && asset.matchesDownload;
+
+    if (downloading) {
+      const progress = getDownloadProgressInfo(updateDownloadState);
+      return {
+        toneClass: 'studio-badge-active border hover:border-[var(--md-sys-color-primary)]',
+        icon: <Download size={11} strokeWidth={2.2} className="shrink-0" />,
+        label: progress.percent !== null ? `${progress.percent}%` : copy.footer.updateDownloading,
+        title: copy.footer.updateDownloadingTooltip(version, progress.percent),
+      };
+    }
+
+    if (completed) {
+      const busy = inFlightCount > 0 && Boolean(updateRelease.can_auto_install);
+      return {
+        toneClass: busy
+          ? 'studio-badge-warning border hover:border-[var(--studio-status-warning)]'
+          : 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] border border-[var(--md-sys-color-primary)] hover:brightness-105',
+        icon: busy ? (
+          <Clock size={11} strokeWidth={2.2} className="shrink-0" />
+        ) : (
+          <CheckCircle2 size={11} strokeWidth={2.2} className="shrink-0" />
+        ),
+        label: copy.footer.updateReady,
+        title: copy.footer.updateReadyTooltip(version),
+      };
+    }
+
+    return {
+      toneClass: 'studio-badge-active border hover:border-[var(--md-sys-color-primary)]',
+      icon: <ArrowUpCircle size={11} strokeWidth={2.2} className="shrink-0" />,
+      label: `v${version}`,
+      title: copy.footer.updateAvailableTooltip(version),
+    };
+  }, [copy.footer, inFlightCount, updateDownloadState, updateRelease]);
 
   return (
     <div className="tray-popover-root w-[368px] h-[600px] overflow-hidden flex flex-col select-none rounded-[18px] relative bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]">
@@ -600,6 +693,19 @@ export const TrayPopoverApp: React.FC = () => {
             <ExternalLink size={13.5} strokeWidth={1.85} />
             <span>{copy.footer.openMainWindow}</span>
           </button>
+
+          {updatePill && (
+            <button
+              type="button"
+              onClick={handleOpenUpdateDialog}
+              title={updatePill.title}
+              aria-label={updatePill.title}
+              className={`inline-flex h-6 max-w-[128px] items-center gap-1 rounded-full px-2 font-mono text-[11px] font-bold tabular-nums transition-all cursor-pointer active:scale-95 ${updatePill.toneClass}`}
+            >
+              {updatePill.icon}
+              <span className="truncate">{updatePill.label}</span>
+            </button>
+          )}
 
           <button
             type="button"

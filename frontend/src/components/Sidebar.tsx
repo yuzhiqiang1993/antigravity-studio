@@ -14,6 +14,7 @@ import type { NavTab } from '../types';
 import { useTranslation } from '../i18n';
 import { dragRegionStyle, noDragStyle } from '../utils/windowControls';
 import { StudioTooltip } from './StudioTooltip';
+import { UpdateBeacon } from './UpdateBeacon';
 import { useIsDarkTheme } from '../hooks/useIsDarkTheme';
 
 interface SidebarProps {
@@ -21,30 +22,7 @@ interface SidebarProps {
   onSelectTab: (tab: NavTab) => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
-  showUpdateBadge?: boolean;
-  /** 0–1 下载进度（null = 未在下载） */
-  downloadProgress?: number | null;
 }
-
-/** 侧栏设置图标上的更新状态指示：下载中显示进度环，否则显示红点 */
-const UpdateIndicator: React.FC<{ downloading: boolean; progress: number }> = ({ downloading, progress }) => {
-  if (!downloading) {
-    return <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[var(--md-sys-color-error)]" />;
-  }
-  // 10px SVG 圆环进度指示器
-  const r = 3.5;
-  const c = 2 * Math.PI * r;
-  const offset = c * (1 - Math.min(Math.max(progress, 0.05), 1));
-  return (
-    <svg className="absolute -top-1.5 -right-1.5" width="12" height="12" viewBox="0 0 12 12">
-      <circle cx="6" cy="6" r={r} fill="none" stroke="var(--md-sys-color-outline-variant)" strokeWidth="1.5" opacity="0.5" />
-      <circle cx="6" cy="6" r={r} fill="none" stroke="var(--studio-text-accent)" strokeWidth="1.5"
-        strokeDasharray={c} strokeDashoffset={offset} strokeLinecap="round"
-        style={{ transform: 'rotate(-90deg)', transformOrigin: 'center', transition: 'stroke-dashoffset 300ms ease-out' }}
-      />
-    </svg>
-  );
-};
 
 /**
  * Antigravity Studio 侧边栏组件
@@ -61,8 +39,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectTab,
   isCollapsed,
   onToggleCollapse,
-  showUpdateBadge = false,
-  downloadProgress = null,
 }) => {
   const { t } = useTranslation();
   const isDark = useIsDarkTheme();
@@ -151,7 +127,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* 顶部 Brand 与主导航 */}
-      <div className="flex flex-col w-full">
+      <div className="flex min-h-0 flex-1 flex-col w-full overflow-y-auto">
         {/* 顶部 Header: Logo 与品牌标题 */}
         <div
           className="flex flex-col items-center justify-center pt-9 app-region-drag cursor-default"
@@ -285,8 +261,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </nav>
       </div>
 
-      {/* 底部设置入口 */}
-      <div className="w-full flex flex-col items-center">
+      {/* 底部：升级信标槽（自然留白区停靠） + 设置入口（告别错误红点） */}
+      <div className="w-full shrink-0 flex flex-col items-center pt-2">
+        <UpdateBeacon isCollapsed={isCollapsed} />
         {/* 设置项上方分割线 (间距 8px) */}
         <div className="w-full h-px bg-[var(--md-sys-color-outline-variant)]/40 mb-2" />
         {isCollapsed ? (
@@ -308,20 +285,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }`}
                   aria-label={t('navSettings')}
                 >
-                  <div className="relative flex items-center justify-center">
-                    <span
-                      className={`flex items-center justify-center shrink-0 transition-colors ${
-                        isSettingsActive
-                          ? 'text-[var(--md-sys-color-on-primary-container)]'
-                          : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
-                      }`}
-                    >
-                      {icon}
-                    </span>
-                    {(showUpdateBadge || downloadProgress != null) && (
-                      <UpdateIndicator downloading={downloadProgress != null} progress={downloadProgress ?? 0} />
-                    )}
-                  </div>
+                  <span
+                    className={`flex items-center justify-center shrink-0 transition-colors ${
+                      isSettingsActive
+                        ? 'text-[var(--md-sys-color-on-primary-container)]'
+                        : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
+                    }`}
+                  >
+                    {icon}
+                  </span>
                 </button>
               )}
             />
@@ -343,20 +315,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] hover:bg-[var(--md-sys-color-surface-container)] font-medium'
                 }`}
               >
-                <div className="relative flex items-center justify-center">
-                  <span
-                    className={`flex items-center justify-center shrink-0 transition-colors ${
-                      isSettingsActive
-                        ? 'text-[var(--md-sys-color-on-primary-container)]'
-                        : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
-                    }`}
-                  >
-                    {icon}
-                  </span>
-                  {(showUpdateBadge || downloadProgress != null) && (
-                    <UpdateIndicator downloading={downloadProgress != null} progress={downloadProgress ?? 0} />
-                  )}
-                </div>
+                <span
+                  className={`flex items-center justify-center shrink-0 transition-colors ${
+                    isSettingsActive
+                      ? 'text-[var(--md-sys-color-on-primary-container)]'
+                      : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
+                  }`}
+                >
+                  {icon}
+                </span>
                 <span className="text-sm font-medium tracking-tight truncate leading-none">{t('navSettings')}</span>
               </button>
             )}

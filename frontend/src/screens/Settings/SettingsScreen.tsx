@@ -251,7 +251,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             icon: settingsSectionIcon(section, 14),
             badge: section === "about" && showUpdateBadge ? (
               <span className="flex items-center">
-                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[var(--md-sys-color-error)]" />
+                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[var(--md-sys-color-primary)]" />
                 <span className="sr-only">{s.updateAvailableTitle}</span>
               </span>
             ) : undefined,
