@@ -1752,7 +1752,8 @@ test('composer_hud preserves mid-sentence Lexical skill nodes atomically via __l
       };
     },
     parseEditorState(json) {
-      return { __parsed: json };
+      // 跨 vm 沙箱 realm 传入的 JSON 对象原型与主 realm 不同，归一化回宿主 realm 以避免严格 deepEqual 误报原型不等。
+      return { __parsed: JSON.parse(JSON.stringify(json)) };
     },
     setEditorState(parsed) {
       setEditorStateCount += 1;
