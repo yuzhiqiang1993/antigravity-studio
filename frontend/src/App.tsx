@@ -27,6 +27,7 @@ import { useAppKeyboardShortcuts } from './hooks/useAppKeyboardShortcuts';
 import { useReducedMotion } from './hooks/useReducedMotion';
 import { useUpdateStore } from './stores/useUpdateStore';
 import { UpdateDialogHost } from './components/UpdateDialogHost';
+import { UpdateToastHost } from './components/UpdateToastHost';
 
 // 屏幕全部静态导入：本地内嵌资源没有网络往返，多解析约 500KB 只值几十毫秒，
 // 换来的是切 Tab 无骨架、无加载过程。真正的重型弹窗仍按需加载。
@@ -52,10 +53,7 @@ export default function App() {
   // Initialize Material 3 theme & color scheme
   const initTheme = useThemeStore((state) => state.initTheme);
 
-  // 细粒度原子选择器订阅，彻底杜绝根组件因在途会话或配额波动产生全局雪崩 Re-render
-  const updateBadge = useUpdateStore((s) => s.hasNewVersionBadge);
-  const downloadStatus = useUpdateStore((s) => s.downloadState.status);
-  const downloadRatio = useUpdateStore((s) => s.downloadState.progress_ratio);
+  // 细粒度原子选择器订阅，彻底杜绝根组件因在途会话、配额或下载进度波动产生全局雪崩 Re-render
   const autoCheckUpdate = useModelStore((s) => s.config?.auto_check_update);
 
   const loadData = useCallback(() => {
@@ -130,13 +128,19 @@ export default function App() {
     });
 
     const cancelUpdate = StudioEvents.onUpdateAvailable((info) => {
-      if (info?.has_update) {
+      if (info) {
         useUpdateStore.getState().applyEvent(info);
       }
     });
 
     const cancelUpdateDownload = StudioEvents.onUpdateDownloadProgress((state) => {
       useUpdateStore.getState().setDownloadState(state);
+    });
+
+    const cancelOpenUpdateDialog = StudioEvents.onOpenUpdateDialog((open) => {
+      if (!open) return;
+      void StudioApi.consumePendingUpdateDialog();
+      useUpdateStore.getState().openUpdateDialog();
     });
 
     const cancelOpenRelayConfigDialog = StudioEvents.onOpenRelayConfigDialog((targetMode) => {
@@ -169,6 +173,13 @@ export default function App() {
     window.addEventListener('focus', handleWindowActive);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     loadData();
+    void (async () => {
+      await useUpdateStore.getState().syncFromSnapshot();
+      const pendingOpen = await StudioApi.consumePendingUpdateDialog();
+      if (pendingOpen) {
+        useUpdateStore.getState().openUpdateDialog();
+      }
+    })();
     const usagePreloadTimer = window.setTimeout(preloadDefaultUsageStats, 400);
 
     return () => {
@@ -186,6 +197,7 @@ export default function App() {
       cancelProxyStatus();
       cancelUpdate();
       cancelUpdateDownload();
+      cancelOpenUpdateDialog();
       cancelOpenRelayConfigDialog();
       window.removeEventListener('focus', handleWindowActive);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -254,8 +266,6 @@ export default function App() {
           onSelectTab={setCurrentTab}
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-          showUpdateBadge={updateBadge}
-          downloadProgress={downloadStatus === 'downloading' ? downloadRatio : null}
         />
 
         {/* Main Workspace Area (1:1 对齐 CMP 顶格沉浸式排布) */}
@@ -322,6 +332,7 @@ export default function App() {
         <AppSnackbarHost />
         <ConfirmDialogHost />
         <UpdateDialogHost />
+        <UpdateToastHost />
       </StudioAmbientBackground>
     </div>
   );

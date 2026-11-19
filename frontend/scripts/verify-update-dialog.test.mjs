@@ -13,11 +13,21 @@ afterAll(() => {
 });
 
 // Render real dialog decisions without a DOM portal, IPC, downloads or installers.
+let lastScaffoldProps = null;
 mock.module('../src/components/StudioDialogScaffold.tsx', () => ({
-  StudioDialogScaffold: ({ children, actions }) => React.createElement(React.Fragment, null, children, actions),
+  StudioDialogScaffold: (props) => {
+    lastScaffoldProps = props;
+    return React.createElement(React.Fragment, null, props.children, props.actions);
+  },
 }));
 mock.module('../src/i18n/index.ts', () => ({ useTranslation: () => ({ s }) }));
 const { UpdateDialog, getUpdateAssetPresentation } = await import('../src/screens/Settings/dialogs/UpdateDialog.tsx');
+const {
+  buildUpdateMetaParts,
+  countLiveInFlightSessions,
+  extractChangelogHighlight,
+  getDownloadProgressInfo,
+} = await import('../src/utils/updatePresentation.ts');
 const idle = { status: 'idle', bytes_downloaded: 0, total_bytes: 0, progress_ratio: 0, speed_bytes_per_sec: 0 };
 const release = (name = '', signed = true, canLaunch = false, canAutoInstall = false) => ({
   has_update: true, current_version: '1.1.0', latest_version: '1.2.0',
@@ -71,4 +81,54 @@ test('only exact current MyGo DMG/Setup names offer opening, stale downloads can
   for (const name of ['Antigravity Studio.exe', 'Antigravity-Studio-1.2.0-windows-x64.exe', 'Antigravity Studio Setup 1.2.0 amd64Xexe', 'Antigravity Studio Setup 1.3.0 amd64.exe']) {
     assert.equal(getUpdateAssetPresentation(release(name), idle).canLaunch, false, name);
   }
+});
+
+test('downloading never locks modal dismissal and offers background download with structured markdown', () => {
+  const result = {
+    ...release('Antigravity-Studio-1.2.0-macos-arm64.dmg', true, true, true),
+    published_at: '2026-11-18T10:00:00Z',
+    asset_size: 40_000_000,
+    release_notes: '### 中文\n## 新特性\n- 支持 **后台下载** 与 `QuotaPoller` 优化\n### English\n- Supports background download',
+  };
+  const html = render(result, {
+    ...idle,
+    status: 'downloading',
+    bytes_downloaded: 12_000_000,
+    total_bytes: 40_000_000,
+    progress_ratio: 0.3,
+    speed_bytes_per_sec: 2_097_152,
+  });
+  assert.equal(Boolean(lastScaffoldProps?.disableBackdropClose), false);
+  assert.equal(Boolean(lastScaffoldProps?.disableEscapeKey), false);
+  assert.ok(html.includes(s.updateDialogBackgroundDownload));
+  assert.ok(html.includes(s.updateDialogCancelDownload));
+  assert.ok(html.includes('<strong>后台下载</strong>') || html.includes('后台下载</strong>'));
+  assert.ok(html.includes('QuotaPoller</code>'));
+});
+
+test('update presentation guards handle retiring sessions, unknown totals, bilingual highlights and empty meta', () => {
+  assert.equal(countLiveInFlightSessions([
+    { id: '1', is_retiring: false },
+    { id: '2', is_retiring: true },
+    { id: '3' },
+  ]), 2);
+
+  assert.deepEqual(
+    getDownloadProgressInfo({ ...idle, status: 'downloading', total_bytes: 0, progress_ratio: -1 }),
+    { hasTotal: false, percent: null, ratio: null },
+  );
+
+  assert.equal(
+    extractChangelogHighlight('### 中文\n## 亮点\n- **无感升级** 新增 `UpdateBeacon` 入口\n### English\n- Seamless upgrade', 'zh'),
+    '无感升级新增 UpdateBeacon 入口',
+  );
+  assert.equal(
+    extractChangelogHighlight('### 中文\n- 中文条目\n### English\n- Seamless **background** download', 'en'),
+    'Seamless background download',
+  );
+
+  assert.deepEqual(
+    buildUpdateMetaParts({ publishedAt: '', assetSize: 0, signatureLabel: '支持签名校验' }),
+    ['支持签名校验'],
+  );
 });

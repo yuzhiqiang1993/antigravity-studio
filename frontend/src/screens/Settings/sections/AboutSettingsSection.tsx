@@ -3,6 +3,7 @@ import {
   Terminal,
   ShieldCheck,
   RefreshCw,
+  RotateCw,
   Download,
   Code2,
   MessageSquareWarning,
@@ -14,6 +15,7 @@ import { useTranslation } from '../../../i18n';
 import { StudioBrandMark } from '../../../components/StudioBrandMark';
 import { notify } from '../../../stores/useNotificationStore';
 import { useUpdateStore } from '../../../stores/useUpdateStore';
+import { getUpdateAssetPresentation } from '../../../utils/updatePresentation';
 
 export interface AboutSettingsSectionProps {
   config: AppConfig | null;
@@ -102,6 +104,7 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
   const [repoURL, setRepoURL] = useState('');
   const [issuesURL, setIssuesURL] = useState('');
   const activeRelease = useUpdateStore((state) => state.activeRelease);
+  const downloadState = useUpdateStore((state) => state.downloadState);
   const isChecking = useUpdateStore((state) => state.isChecking);
   const checkForUpdates = useUpdateStore((state) => state.checkForUpdates);
   const openUpdateDialog = useUpdateStore((state) => state.openUpdateDialog);
@@ -146,6 +149,12 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
   };
 
   const hasUpdate = Boolean(activeRelease?.has_update);
+  const isUpdateReady = Boolean(
+    hasUpdate &&
+      activeRelease &&
+      downloadState.status === 'completed' &&
+      getUpdateAssetPresentation(activeRelease, downloadState).matchesDownload,
+  );
 
   // 最近 7 天内检查过更新，才显示"最新版本"徽章；未检查过时不误导用户
   const hasCheckedRecently = Boolean(
@@ -208,7 +217,7 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
               </h3>
               {appVersion && (
                 <span
-                  className="studio-badge-active rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold leading-none"
+                  className="studio-badge-neutral rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold leading-none"
                 >
                   v{appVersion}
                 </span>
@@ -217,13 +226,9 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
                 <button
                   type="button"
                   onClick={openUpdateDialog}
-                  className="rounded-full px-2 py-0.5 text-[11px] font-bold leading-none transition-opacity hover:opacity-80"
-                  style={{
-                    backgroundColor: 'var(--md-sys-color-error-container, color-mix(in srgb, var(--md-sys-color-error) 18%, transparent))',
-                    color: 'var(--md-sys-color-on-error-container, var(--md-sys-color-error))',
-                  }}
+                  className={`${isUpdateReady ? 'studio-badge-success' : 'studio-badge-active'} rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold leading-none transition-opacity hover:opacity-85 cursor-pointer`}
                 >
-                  {`${s.settingsNewVersionBadge || '可更新'} v${activeRelease.latest_version}`}
+                  {`${isUpdateReady ? (s.settingsUpdateReadyBadge || '已就绪') : (s.settingsNewVersionBadge || '可更新')} v${activeRelease.latest_version}`}
                 </button>
               ) : config?.ignored_version ? (
                 !isChecking && (
@@ -273,7 +278,7 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
             type="button"
             onClick={handlePrimaryAction}
             disabled={isChecking}
-            className="flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.2,0,0,1)] hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.2,0,0,1)] hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
             style={{
               backgroundColor: 'var(--md-sys-color-primary)',
               color: 'var(--md-sys-color-on-primary)',
@@ -281,6 +286,8 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
           >
             {isChecking ? (
               <RefreshCw size={13} className="animate-spin" />
+            ) : isUpdateReady ? (
+              <RotateCw size={13} />
             ) : hasUpdate ? (
               <Download size={13} />
             ) : (
@@ -289,9 +296,11 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
             <span>
               {isChecking
                 ? (s.settingsCheckingUpdate || '正在检测...')
-                : hasUpdate
-                  ? (s.updateAvailableTitle || '查看更新')
-                  : (s.settingsCheckUpdateBtn || '检查更新')}
+                : isUpdateReady && activeRelease?.can_auto_install
+                  ? (s.updateDialogAutoInstall || '安装并重启')
+                  : hasUpdate
+                    ? (s.updateBeaconReview || '查看更新')
+                    : (s.settingsCheckUpdateBtn || '检查更新')}
             </span>
           </button>
         </div>

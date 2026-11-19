@@ -1,0 +1,274 @@
+import type { UpdateCheckResult, UpdateDownloadState } from '../mygo';
+import { formatBytes } from './format';
+
+export interface BilingualChangelog {
+  zh: string;
+  en: string;
+  raw: string;
+  hasBilingual: boolean;
+}
+
+export interface UpdateAssetPresentation {
+  name: string;
+  format: string;
+  canLaunch: boolean;
+  matchesDownload: boolean;
+}
+
+export type MarkdownBlock =
+  | { type: 'heading'; level: number; text: string }
+  | { type: 'list'; items: string[] }
+  | { type: 'paragraph'; text: string };
+
+export type InlineSegment =
+  | { type: 'text'; text: string }
+  | { type: 'bold'; text: string }
+  | { type: 'code'; text: string };
+
+/**
+ * 解析当前安装包文件名、格式及与本地已下载文件的匹配关系。
+ * 保持后端判断的 `can_launch` 为唯一依据，不凭扩展名自行推断可安装性。
+ */
+export function getUpdateAssetPresentation(
+  result: UpdateCheckResult,
+  state: UpdateDownloadState,
+): UpdateAssetPresentation {
+  let name = result.asset_name || '';
+  if (!name && result.download_url) {
+    try {
+      name = decodeURIComponent(new URL(result.download_url).pathname.split('/').pop() || '');
+    } catch {
+      /* ignore invalid URL */
+    }
+  }
+  const format = name.endsWith('.tar.gz') ? 'tar.gz' : name.split('.').pop()?.toLowerCase() || '';
+  return {
+    name,
+    format,
+    canLaunch: Boolean(result.can_launch),
+    matchesDownload: Boolean(name) && state.file_path?.split(/[\\/]/).pop() === name,
+  };
+}
+
+/** 将包含中英文分节的发布日志拆分为双语内容。 */
+export function parseBilingualChangelog(raw: string): BilingualChangelog {
+  let zh = '';
+  let en = '';
+  let current: 'zh' | 'en' | null = null;
+  for (const line of (raw || '').split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('###') && (trimmed.includes('中文') || trimmed.includes('🇨🇳'))) {
+      current = 'zh';
+      continue;
+    }
+    if (trimmed.startsWith('###') && (/english/i.test(trimmed) || trimmed.includes('🌐'))) {
+      current = 'en';
+      continue;
+    }
+    if (current === 'zh') zh += line + '\n';
+    if (current === 'en') en += line + '\n';
+  }
+  return {
+    zh: zh.trim(),
+    en: en.trim(),
+    raw: (raw || '').trim(),
+    hasBilingual: Boolean(zh.trim() && en.trim()),
+  };
+}
+
+/** 剥离行内 Markdown 语法，供单行摘要展示（同时清理剥离加粗后汉字间残留的冗余空格）。 */
+export function stripInlineMarkdown(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/^[-*•]\s+/, '')
+    .replace(/^\d+\.\s+/, '')
+    .replace(/^#+\s*/, '')
+    .replace(/([\u4e00-\u9fff])\s+([\u4e00-\u9fff])/g, '$1$2')
+    .replace(/([\u4e00-\u9fff])\s+([，。、；：！？）】》])/g, '$1$2')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * 从发布日志中提取首条非标题有效要点（供右下角轻羽浮笺单行预览）。
+ * 若日志为空或只有标题，返回空字符串由调用方回退到发布日期/包体积。
+ */
+export function extractChangelogHighlight(raw: string, preferredLang: 'zh' | 'en'): string {
+  const parsed = parseBilingualChangelog(raw);
+  const body = parsed.hasBilingual
+    ? (preferredLang === 'zh' ? parsed.zh : parsed.en) || parsed.raw
+    : parsed.raw;
+  if (!body) return '';
+
+  for (const line of body.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#') || /^[-*_]{3,}$/.test(trimmed)) continue;
+    const cleaned = stripInlineMarkdown(trimmed);
+    if (cleaned.length >= 2) return cleaned;
+  }
+  return '';
+}
+
+/**
+ * 极轻量安全 Markdown 块级解析器（无外部依赖、不走 dangerouslySetInnerHTML）。
+ * 支持标题（##/###/####）、无序/有序列表与普通段落。
+ */
+export function parseMarkdownBlocks(raw: string): MarkdownBlock[] {
+  const lines = (raw || '').split(/\r?\n/);
+  const blocks: MarkdownBlock[] = [];
+  let listItems: string[] = [];
+
+  const flushList = () => {
+    if (listItems.length > 0) {
+      blocks.push({ type: 'list', items: listItems });
+      listItems = [];
+    }
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || /^[-*_]{3,}$/.test(line)) {
+      flushList();
+      continue;
+    }
+
+    const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
+    if (headingMatch) {
+      flushList();
+      blocks.push({
+        type: 'heading',
+        level: headingMatch[1].length,
+        text: stripInlineMarkdown(headingMatch[2]),
+      });
+      continue;
+    }
+
+    const listMatch = line.match(/^(?:[-*•]|\d+\.)\s+(.+)$/);
+    if (listMatch) {
+      listItems.push(listMatch[1].trim());
+      continue;
+    }
+
+    flushList();
+    blocks.push({ type: 'paragraph', text: line });
+  }
+
+  flushList();
+  return blocks;
+}
+
+/** 行内语法拆段：仅解析 `code` 与 **bold**，其余作为安全纯文本渲染。 */
+export function parseInlineMarkdown(text: string): InlineSegment[] {
+  const segments: InlineSegment[] = [];
+  const tokenRe = /(`[^`]+`|\*\*[^*]+\*\*)/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = tokenRe.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      segments.push({ type: 'text', text: text.slice(lastIndex, match.index) });
+    }
+    const token = match[0];
+    if (token.startsWith('`') && token.endsWith('`')) {
+      segments.push({ type: 'code', text: token.slice(1, -1) });
+    } else if (token.startsWith('**') && token.endsWith('**')) {
+      segments.push({ type: 'bold', text: token.slice(2, -2) });
+    } else {
+      segments.push({ type: 'text', text: token });
+    }
+    lastIndex = tokenRe.lastIndex;
+  }
+
+  if (lastIndex < text.length) {
+    segments.push({ type: 'text', text: text.slice(lastIndex) });
+  }
+  return segments;
+}
+
+/** 将 RFC3339 / ISO 发布时间格式化为 YYYY-MM-DD；无效或为空时返回空串。 */
+export function formatUpdateDate(publishedAt?: string | null): string {
+  if (!publishedAt) return '';
+  const trimmed = publishedAt.trim();
+  if (!trimmed) return '';
+  const isoMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (isoMatch) return isoMatch[1];
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return '';
+  const y = parsed.getFullYear();
+  const m = String(parsed.getMonth() + 1).padStart(2, '0');
+  const d = String(parsed.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/** 紧凑格式化已下载/总大小（同单位时省略前项单位，适配侧栏 180px 净宽零截断）。 */
+export function formatCompactTransferPair(downloaded: number, total: number): string {
+  const totalStr = formatBytes(total);
+  const downloadedStr = formatBytes(downloaded);
+  const [dlNum, dlUnit] = downloadedStr.split(' ');
+  const [totNum, totUnit] = totalStr.split(' ');
+  if (dlUnit && dlUnit === totUnit) {
+    return `${dlNum}/${totNum} ${totUnit}`;
+  }
+  return `${downloadedStr}/${totalStr}`;
+}
+
+/** 格式化下载速率。 */
+export function formatUpdateSpeed(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0 KB/s';
+  const mb = value / 1024 / 1024;
+  return mb >= 1 ? `${mb.toFixed(1)} MB/s` : `${Math.round(value / 1024)} KB/s`;
+}
+
+/** 动态拼接非空版本元信息（过滤空值，绝不出现孤立分隔符）。 */
+export function buildUpdateMetaParts(options: {
+  publishedAt?: string | null;
+  assetSize?: number | null;
+  signatureLabel?: string | null;
+}): string[] {
+  const parts: string[] = [];
+  const dateStr = formatUpdateDate(options.publishedAt);
+  if (dateStr) parts.push(dateStr);
+  if (typeof options.assetSize === 'number' && Number.isFinite(options.assetSize) && options.assetSize > 0) {
+    parts.push(formatBytes(options.assetSize));
+  }
+  if (options.signatureLabel) parts.push(options.signatureLabel);
+  return parts;
+}
+
+/** 统计真实在途活跃会话数：严格排除已结束处于退场动画中的 `is_retiring` 条目。 */
+export function countLiveInFlightSessions(
+  sessions: ReadonlyArray<unknown> | null | undefined,
+): number {
+  if (!Array.isArray(sessions) || sessions.length === 0) return 0;
+  let count = 0;
+  for (const s of sessions) {
+    if (s && typeof s === 'object' && !(s as { is_retiring?: boolean }).is_retiring) count++;
+  }
+  return count;
+}
+
+/** 判断下载进度是否存在有效的总大小与进度比例（防止后端返回 -1 或 0 导致负百分比）。 */
+export function getDownloadProgressInfo(state: UpdateDownloadState): {
+  hasTotal: boolean;
+  percent: number | null;
+  ratio: number | null;
+} {
+  const hasTotal =
+    Number.isFinite(state.total_bytes) &&
+    state.total_bytes > 0 &&
+    Number.isFinite(state.progress_ratio) &&
+    state.progress_ratio >= 0;
+  if (!hasTotal) {
+    return { hasTotal: false, percent: null, ratio: null };
+  }
+  const clamped = Math.max(0, Math.min(1, state.progress_ratio));
+  return {
+    hasTotal: true,
+    percent: Math.round(clamped * 100),
+    ratio: clamped,
+  };
+}

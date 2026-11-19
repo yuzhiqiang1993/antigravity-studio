@@ -91,6 +91,11 @@ export interface TrayCopy {
     lightweightHint: string;
     openMainWindow: string;
     quit: string;
+    updateReady: string;
+    updateDownloading: string;
+    updateAvailableTooltip: (version: string) => string;
+    updateReadyTooltip: (version: string) => string;
+    updateDownloadingTooltip: (version: string, pct: number | null) => string;
   };
   contextMenu: {
     schedulingTitle: string;
@@ -236,6 +241,12 @@ const ZH_COPY: TrayCopy = {
     lightweightHint: '关闭主窗口释放内存，后台代理与账号调度保持运行',
     openMainWindow: '打开主窗口',
     quit: '退出',
+    updateReady: '升级就绪',
+    updateDownloading: '下载中',
+    updateAvailableTooltip: (version) => `发现新版本 v${version}，点击打开更新详情`,
+    updateReadyTooltip: (version) => `v${version} 更新包已就绪，点击打开主窗口安装`,
+    updateDownloadingTooltip: (version, pct) =>
+      pct !== null ? `正在下载 v${version}（${pct}%），点击查看详情` : `正在下载 v${version}，点击查看详情`,
   },
   contextMenu: {
     schedulingTitle: '账号调度',
@@ -342,6 +353,12 @@ const EN_COPY: TrayCopy = {
     lightweightHint: 'Closes main window to free memory while keeping proxy and scheduling active',
     openMainWindow: 'Open Studio',
     quit: 'Quit',
+    updateReady: 'Ready',
+    updateDownloading: 'Downloading',
+    updateAvailableTooltip: (version) => `Update v${version} available — open details`,
+    updateReadyTooltip: (version) => `v${version} ready — open main window to install`,
+    updateDownloadingTooltip: (version, pct) =>
+      pct !== null ? `Downloading v${version} (${pct}%) — click for details` : `Downloading v${version} — click for details`,
   },
   contextMenu: {
     schedulingTitle: 'Pool Dispatch',
