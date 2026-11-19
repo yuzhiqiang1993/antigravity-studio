@@ -1,140 +1,5 @@
-  function closeOptimizeLogs() {
-    var logs = state.optimizeLogs;
-    logs.gen += 1;
-    var pending = state.pending.get(logs.reqId);
-    if (pending) {
-      clearTimeout(pending.timer);
-      state.pending.delete(logs.reqId);
-      pending.reject(new Error("closed"));
-    }
-    logs.reqId = "";
-    logs.convId = "";
-    logs.items = [];
-    logs.messageKey = "";
-    logs.persistenceEnabled = true;
-    if (state.els && state.els.optHistoryWrap) {
-      state.els.optHistoryWrap.classList.remove("is-open");
-      state.els.optHistoryBtn.setAttribute("aria-expanded", "false");
-      renderOptimizeLogs();
-    }
-  }
-
-  function optimizeLogStatus(item) {
-    var code = Number(item.status_code);
-    var source = String(item.error_source || "").toUpperCase();
-    if (code === 499 || /(?:CANCELED|CANCELLED)$/.test(source)) return "optCallCanceled";
-    if (code === 408 || code === 504 || /(?:TIMEOUT|DEADLINE_EXCEEDED)$/.test(source)) return "optCallTimeout";
-    if (item.error_message || item.error_source) return "optCallFailed";
-    if (code >= 200 && code < 400) return "optCallSuccess";
-    if (code === 0 || (code >= 100 && code < 200)) return "optCallRunning";
-    return "optCallFailed";
-  }
-
-  function renderOptimizeLogs() {
-    var els = state.els;
-    if (!els || !els.optHistoryList) return;
-    var logs = state.optimizeLogs;
-    var list = els.optHistoryList;
-    while (list.firstChild) list.removeChild(list.firstChild);
-    setTextIfChanged(els.optHistoryNotice, logs.persistenceEnabled === false ? tHud("optHistoryDisabled") : "");
-    setClassFlag(els.optHistoryNotice, "is-hidden", logs.persistenceEnabled !== false);
-    list.setAttribute("aria-busy", logs.messageKey === "optHistoryLoading" ? "true" : "false");
-    if (logs.messageKey) {
-      list.appendChild(el("div", "agy-studio-hud-history-message", tHud(logs.messageKey)));
-    }
-    logs.items.forEach(function (item) {
-      var row = el("div", "agy-studio-hud-history-row");
-      row.setAttribute("role", "listitem");
-      var statusKey = optimizeLogStatus(item);
-      row.appendChild(el("div", "agy-studio-hud-history-status " + (statusKey === "optCallSuccess" ? "is-success" : ""), tHud(statusKey)));
-      // Only model and numeric metrics are rendered; errors and account/payload fields may contain secrets.
-      row.appendChild(el("div", "agy-studio-hud-history-model", String(item.model_id || "—")));
-      var timestamp = Number(item.timestamp);
-      var date = new Date(timestamp);
-      var time = timestamp > 0 && Number.isFinite(date.getTime()) ? date.toLocaleString(state.language) : "—";
-      var duration = typeof item.duration_ms === "number" && Number.isFinite(item.duration_ms) && item.duration_ms >= 0
-        ? (item.duration_ms / 1000).toFixed(2) + " s" : "—";
-      row.appendChild(el("div", "agy-studio-hud-history-meta", time + " · " + duration));
-      var tokens = [];
-      [["input_tokens", "optHistoryInput"], ["output_tokens", "optHistoryOutput"], ["total_tokens", "optHistoryTotal"]].forEach(function (field) {
-        var value = item[field[0]];
-        if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
-          tokens.push(tHud(field[1]) + " " + value);
-        }
-      });
-      if (tokens.length) row.appendChild(el("div", "agy-studio-hud-history-meta", tHud("optHistoryTokens") + " · " + tokens.join(" · ")));
-      list.appendChild(row);
-    });
-  }
-
-  function loadOptimizeLogs() {
-    var logs = state.optimizeLogs;
-    var convId = logs.convId;
-    // Reopening or refreshing invalidates any earlier request, even within the same conversation.
-    var gen = ++logs.gen;
-    var pending = state.pending.get(logs.reqId);
-    if (pending) {
-      clearTimeout(pending.timer);
-      state.pending.delete(logs.reqId);
-      pending.reject(new Error("superseded"));
-    }
-    logs.reqId = "";
-    logs.items = [];
-    logs.messageKey = convId ? "optHistoryLoading" : "optHistoryNoConversation";
-    renderOptimizeLogs();
-    if (!convId) return;
-    var reqId = nextBridgeReqId();
-    logs.reqId = reqId;
-    var isCurrent = function () {
-      if (state.unmounted || logs.gen !== gen) return false;
-      if (detectConversationId() !== convId) {
-        closeOptimizeLogs();
-        return false;
-      }
-      return Boolean(state.els && state.els.optHistoryWrap.classList.contains("is-open"));
-    };
-    callBridge("get_optimize_logs", { conversationId: convId }, 15000, reqId)
-      .then(function (res) {
-        if (!isCurrent()) return;
-        logs.reqId = "";
-        logs.persistenceEnabled = res.persistence_enabled !== false;
-        logs.items = Array.isArray(res.items) ? res.items.filter(function (item) { return item && typeof item === "object"; }).slice(0, 20) : [];
-        logs.messageKey = logs.items.length ? "" : "optHistoryEmpty";
-        renderOptimizeLogs();
-      })
-      .catch(function () {
-        if (!isCurrent()) return;
-        logs.reqId = "";
-        logs.messageKey = "optHistoryError";
-        renderOptimizeLogs();
-      });
-  }
-
-  function toggleOptimizeLogs() {
-    if (state.unmounted || !state.els) return;
-    var els = state.els;
-    if (els.optHistoryWrap.classList.contains("is-open")) {
-      closeOptimizeLogs();
-      return;
-    }
-    closeAllHudPopovers();
-    state.optimizeLogs.convId = detectConversationId();
-    els.optHistoryWrap.classList.add("is-open");
-    els.optHistoryBtn.setAttribute("aria-expanded", "true");
-    adjustPopoverAlign(els.optHistoryWrap, els.optHistoryPop, 340);
-    loadOptimizeLogs();
-  }
-
-  function refreshOpenOptimizeLogs(convId) {
-    if (!state.unmounted && convId && state.els && state.els.optHistoryWrap.classList.contains("is-open") &&
-        state.optimizeLogs.convId === convId && detectConversationId() === convId) {
-      loadOptimizeLogs();
-    }
-  }
-
   function currentOptimizeModelLabel() {
-    var m = String(state.optimizeModelName || (state.metrics ? pick(state.metrics, "optimize_model", "optimizeModel") : "") || "").trim();
-    return m || tHud("optDefaultModel");
+    return String(pick(state.metrics, "optimize_model", "optimizeModel") || "").trim() || tHud("optDefaultMode");
   }
 
   function syncOptimizeTooltip(mode) {
@@ -340,7 +205,6 @@
       }
     }
     setOptimizeSessionState(scopeKey, "idle");
-    refreshOpenOptimizeLogs(convId);
     if (getOptimizeScopeKey(state.observedFooter) === scopeKey) {
       showToast(tHud("optStopped"), 1800);
     }
@@ -489,7 +353,6 @@
           if (entry.mode === "loading") {
             entry.mode = "idle";
           }
-          refreshOpenOptimizeLogs(originConvId);
         }
         syncOptimizeButtonVisibility(state.observedFooter);
       });

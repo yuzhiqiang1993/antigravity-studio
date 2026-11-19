@@ -75,7 +75,6 @@
     lastModelText: "",
     topCollapsed: readCollapsedPref(),
     optimizeByConv: new Map(),
-    optimizeLogs: { gen: 0, convId: "", reqId: "", items: [], messageKey: "", persistenceEnabled: true },
     remountTimer: null,
     switchTimer: null,
     livePulseTimer: null,
@@ -693,23 +692,7 @@
       reqsShortPlural: "{count} 次调用",
       stepsOnlyTitle: "当前会话共发起 {count} 轮对话",
       reqsOnlyTitle: "当前会话共调用模型 {count} 次",
-      optHistory: "提示词优化记录",
-      optHistoryScope: "当前会话 · 最近 20 条 · 仅供参考，不代表已写回输入框",
-      optHistoryLoading: "正在加载记录…",
-      optHistoryEmpty: "当前会话暂无优化记录",
-      optHistoryNoConversation: "尚无会话 ID，无法归属或查看优化记录",
-      optHistoryDisabled: "日志持久化已关闭；新的优化记录不会保存。",
-      optHistoryError: "记录加载失败，请关闭后重试",
-      optCallSuccess: "模型调用成功",
-      optCallFailed: "模型调用失败",
-      optCallCanceled: "模型调用取消",
-      optCallTimeout: "模型调用超时",
-      optCallRunning: "模型调用进行中",
-      optHistoryTokens: "Token",
-      optHistoryInput: "输入",
-      optHistoryOutput: "输出",
-      optHistoryTotal: "总计",
-      optDefaultModel: "Gemini Flash 极速",
+      optDefaultMode: "跟随默认轻量模型",
       optLoading: "正在优化 · 点击停止",
       optSuccess: "提示词已优化",
       optError: "优化失败，点击重试",
@@ -725,7 +708,7 @@
       optAlreadyClear: "提示词已足够清晰",
       optDone: "提示词已增强",
       optFailed: "提示词增强失败",
-      optTimeout: "提示词优化超时（30s），请检查 Studio 连接或稍后重试",
+      optTimeout: "提示词优化超时（60 秒），请检查 Studio 连接或稍后重试",
       errHudUnmounted: "HUD 已卸载",
       errBridgeNotReady: "Studio Bridge 未就绪",
       errBridgeTimeout: "请求 Studio 后端超时",
@@ -858,23 +841,7 @@
       reqsShortPlural: "{count} calls",
       stepsOnlyTitle: "{count} user turn(s) in this conversation",
       reqsOnlyTitle: "{count} model call(s) in this conversation",
-      optHistory: "Prompt polish history",
-      optHistoryScope: "Current conversation · Latest 20 · Reference only, not proof of input write-back",
-      optHistoryLoading: "Loading records…",
-      optHistoryEmpty: "No polish records for this conversation",
-      optHistoryNoConversation: "No conversation ID; polish records cannot be attributed or viewed",
-      optHistoryDisabled: "Log persistence is off; new polish records will not be saved.",
-      optHistoryError: "Could not load records; close and reopen to retry",
-      optCallSuccess: "Model call succeeded",
-      optCallFailed: "Model call failed",
-      optCallCanceled: "Model call canceled",
-      optCallTimeout: "Model call timed out",
-      optCallRunning: "Model call in progress",
-      optHistoryTokens: "Tokens",
-      optHistoryInput: "Input",
-      optHistoryOutput: "Output",
-      optHistoryTotal: "Total",
-      optDefaultModel: "Gemini Flash (Fast)",
+      optDefaultMode: "Use the default lightweight model",
       optLoading: "Polishing · Click to stop",
       optSuccess: "Prompt polished",
       optError: "Polish failed, click to retry",
@@ -890,7 +857,7 @@
       optAlreadyClear: "Prompt is already clear",
       optDone: "Prompt polished",
       optFailed: "Prompt polish failed",
-      optTimeout: "Prompt polish timed out (30s); check Studio connection and retry",
+      optTimeout: "Prompt polish timed out (60s); check Studio connection and retry",
       errHudUnmounted: "HUD unmounted",
       errBridgeNotReady: "Studio Bridge not ready",
       errBridgeTimeout: "Studio backend request timed out",
@@ -974,7 +941,6 @@
       state.metrics.language = next;
     }
     applyLanguageBindings();
-    renderOptimizeLogs();
     if (shouldRerender !== false && state.els) {
       if (state.metrics) {
         scheduleRenderMetrics(state.metrics);
@@ -1067,11 +1033,8 @@
         return;
       }
     }
-    if (!parsed || typeof parsed !== "object") {
-      return;
-    }
-    if (parsed.kind === "optimize_logs_changed") {
-      refreshOpenOptimizeLogs(sanitizeConvId(pick(parsed, "conversation_id", "conversationId") || ""));
+    // 带 kind 的通知不是指标快照，不能覆盖当前会话的遥测数据。
+    if (!parsed || typeof parsed !== "object" || parsed.kind) {
       return;
     }
     var incomingLang = pick(parsed, "language");

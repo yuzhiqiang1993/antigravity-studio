@@ -134,48 +134,6 @@ func (s *ActivityStore) ListRecentSessionActivity(ctx context.Context, sessionID
 	return logs, rows.Err()
 }
 
-// ListPromptOptimizeLogs 获取指定会话与宿主最近 20 条提示词优化日志（最新优先）。
-func (s *ActivityStore) ListPromptOptimizeLogs(ctx context.Context, sessionID, clientSource string) ([]model.ActivityLog, error) {
-	logs := make([]model.ActivityLog, 0)
-	sessionID = strings.TrimSpace(sessionID)
-	if sessionID == "" {
-		return logs, nil
-	}
-	clientKind := strings.ToLower(strings.TrimSpace(clientSource))
-	for _, group := range clientKindAliases {
-		for _, alias := range group.aliases {
-			if clientKind == alias {
-				clientKind = group.kind
-				break
-			}
-		}
-	}
-	switch clientKind {
-	case "app", "ide", "cli", "vscode":
-	default:
-		return nil, fmt.Errorf("unsupported prompt optimize client source: %q", clientSource)
-	}
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT `+fullActivityLogColumns+`
-		FROM activity_logs
-		WHERE session_id = ? AND `+clientKindCaseSQL()+` = ?
-		  AND compression_state = 'prompt_optimize'
-		ORDER BY timestamp DESC, rowid DESC
-		LIMIT 20`, sessionID, clientKind)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		log, err := scanFullActivityLog(rows)
-		if err != nil {
-			return nil, err
-		}
-		logs = append(logs, log)
-	}
-	return logs, rows.Err()
-}
-
 // QueryLogs 条件分页查询日志（完整 45 列）
 func (s *ActivityStore) QueryLogs(page, pageSize int, search, modelID string, statusCode int) (model.ActivityLogPage, error) {
 	return s.QueryLogsMulti(page, pageSize, search, modelID, statusCode, nil)

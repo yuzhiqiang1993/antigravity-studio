@@ -29,44 +29,6 @@ func promptOptimizeClientSource(ctx context.Context) string {
 	return "Studio"
 }
 
-type promptOptimizeLogPage struct {
-	Items              []model.ActivityLog `json:"items"`
-	PersistenceEnabled bool                `json:"persistence_enabled"`
-}
-
-func (s *StudioService) getPromptOptimizeLogs(ctx context.Context, hostType model.HostType, rawConvID string) (*promptOptimizeLogPage, error) {
-	convID, valid := normalizeHUDConversationID(rawConvID)
-	if !valid {
-		return nil, s.hudLocalizedError("会话 ID 格式非法", "Invalid conversation ID")
-	}
-	hostType, valid = host.NormalizeCDPHostType(hostType)
-	if !valid {
-		return nil, s.hudLocalizedError("不支持的宿主", "Unsupported host")
-	}
-	page := &promptOptimizeLogPage{Items: []model.ActivityLog{}, PersistenceEnabled: s.activityStore != nil}
-	if s.configStore != nil {
-		page.PersistenceEnabled = page.PersistenceEnabled && s.configStore.Get().ActivityPersistenceEnabled
-	}
-	if !page.PersistenceEnabled || convID == "" {
-		return page, nil
-	}
-	items, err := s.activityStore.ListPromptOptimizeLogs(ctx, convID, host.CDPHostDisplayName(hostType))
-	if err != nil {
-		return nil, err
-	}
-	// HUD 仅展示调用摘要，完整请求/响应仍由 Studio 的开发者模式详情读取。
-	for i := range items {
-		items[i].HostAccountEmail = nil
-		items[i].RoutedAccountEmail = nil
-		items[i].RoutedAccountID = nil
-		items[i].ExtraMetadataJSON = nil
-		items[i].ModelIdentityJSON = nil
-		items[i].ErrorMessage = nil
-	}
-	page.Items = items
-	return page, nil
-}
-
 func optimizeActivityError(err error, status int) (source, message string) {
 	switch {
 	case errors.Is(err, context.Canceled):
