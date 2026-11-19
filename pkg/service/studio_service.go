@@ -62,8 +62,9 @@ type StudioService struct {
 	updateRelease         *model.ReleaseInfo
 	updateAsset           *model.ReleaseAsset
 	updateCancel          context.CancelFunc
-	updateArtifact        *model.DownloadedUpdateArtifact
-	updateDownloadState   model.UpdateDownloadState
+	updateArtifact          *model.DownloadedUpdateArtifact
+	updateDownloadState     model.UpdateDownloadState
+	pendingOpenUpdateDialog bool
 	hostWatcher           *host.HostWatcher
 	hostWatcherCancel     context.CancelFunc
 	hostReapplyDone       chan struct{}

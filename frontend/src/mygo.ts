@@ -1523,6 +1523,12 @@ export interface UpdateDownloadState {
   error?: string;
 }
 
+/** UpdateSnapshot 应用当前缓存的更新检查与下载状态（纯只读，供主窗与托盘首帧同步）。 */
+export interface UpdateSnapshot {
+  release?: UpdateCheckResult;
+  download_state: UpdateDownloadState;
+}
+
 /**
  * UsageFilter 用量统计的筛选条件。
  *
@@ -1698,6 +1704,10 @@ export const StudioService = {
   /** Close 幂等停止后台任务并等待服务自有协程退出。 */
   close(): Promise<void> {
     return call("StudioService.Close");
+  },
+  /** ConsumePendingUpdateDialog 消费并返回是否存在待打开的更新弹窗请求（仅由主窗口调用，托盘不调用）。 */
+  consumePendingUpdateDialog(): Promise<boolean> {
+    return call("StudioService.ConsumePendingUpdateDialog");
   },
   /** ControlHostProcess 真实启动、终止或重启宿主进程 */
   controlHostProcess(hostType: string, action: string): Promise<HostControlResult | null> {
@@ -2000,6 +2010,10 @@ export const StudioService = {
   getUpdateDownloadState(): Promise<UpdateDownloadState> {
     return call("StudioService.GetUpdateDownloadState");
   },
+  /** GetUpdateSnapshot 返回后端当前缓存的更新检查结果与下载状态（纯只读，无网络请求，不消费待开窗标志）。 */
+  getUpdateSnapshot(): Promise<UpdateSnapshot> {
+    return call("StudioService.GetUpdateSnapshot");
+  },
   /** GetUsageMetrics 兼容旧版本用量报表查询 */
   getUsageMetrics(): Promise<Record<string, unknown>> {
     return call("StudioService.GetUsageMetrics");
@@ -2026,7 +2040,7 @@ export const StudioService = {
   hostPathExists(targetPath: string): Promise<boolean> {
     return call("StudioService.HostPathExists", targetPath);
   },
-  /** IgnoreUpdateVersion 持久化用户忽略的版本。 */
+  /** IgnoreUpdateVersion 持久化用户忽略的版本，并同步清空后端更新缓存、取消在途下载与广播清空。 */
   ignoreUpdateVersion(version: string): Promise<void> {
     return call("StudioService.IgnoreUpdateVersion", version);
   },
@@ -2097,6 +2111,13 @@ export const StudioService = {
   /** OpenTrayPanel 收起右键菜单并打开托盘主悬浮面板。 */
   openTrayPanel(): Promise<void> {
     return call("StudioService.OpenTrayPanel");
+  },
+  /**
+   * OpenUpdateDialog 呼出主窗口并引导直接打开更新详情弹窗。
+   * 同步设置 pendingOpenUpdateDialog 以兼容轻量模式下主窗口 WebView 销毁后重建的场景。
+   */
+  openUpdateDialog(): Promise<void> {
+    return call("StudioService.OpenUpdateDialog");
   },
   /** OptimizePrompt 调用官方或本地 BYOK 模型对用户输入提示词进行结构化增强优化。 */
   optimizePrompt(req: PromptOptimizeRequest): Promise<PromptOptimizeResult | null> {
@@ -2485,5 +2506,6 @@ export const events = {
   accountWakeProgress: event<AccountWakeProgress>("account_wake_progress"),
   accountPoolServingChanged: event<boolean>("account_pool_serving_changed"),
   openRelayConfigDialog: event<string>("open_relay_config_dialog"),
+  openUpdateDialog: event<boolean>("open_update_dialog"),
   hostCdpStatusChanged: event<HostCDPStatus[]>("host_cdp_status_changed"),
 } as const;

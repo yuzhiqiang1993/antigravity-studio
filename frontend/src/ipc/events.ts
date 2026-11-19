@@ -327,6 +327,23 @@ export const StudioEvents = {
   },
 
   /**
+   * 监听托盘触发直接打开版本更新详情弹窗事件。
+   */
+  onOpenUpdateDialog: (callback: EventCallback<boolean>): (() => void) => {
+    try {
+      if (events?.openUpdateDialog?.on) {
+        return events.openUpdateDialog.on((open) => {
+          callback(Boolean(open));
+        });
+      }
+      return () => {};
+    } catch (e) {
+      console.warn('[Events] Failed to bind openUpdateDialog:', e);
+      return () => {};
+    }
+  },
+
+  /**
    * 监听宿主 CDP 调试与 Composer HUD 注入状态变更事件。
    */
   onHostCDPStatusChanged: (callback: EventCallback<HostCDPStatus[]>): (() => void) => {

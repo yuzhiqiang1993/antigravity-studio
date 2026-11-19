@@ -72,6 +72,58 @@ func (s *StudioService) GetUpdateDownloadState() model.UpdateDownloadState {
 	return s.updateDownloadState
 }
 
+// GetUpdateSnapshot 返回后端当前缓存的更新检查结果与下载状态（纯只读，无网络请求，不消费待开窗标志）。
+func (s *StudioService) GetUpdateSnapshot() model.UpdateSnapshot {
+	cfg := s.configStore.Get()
+	s.mu.RLock()
+	release := s.updateRelease
+	downloadState := s.updateDownloadState
+	s.mu.RUnlock()
+
+	if downloadState.Status == "" {
+		downloadState.Status = "idle"
+	}
+	if release != nil && cfg.IgnoredVersion != nil &&
+		strings.TrimSpace(*cfg.IgnoredVersion) == release.CleanVersion() {
+		release = nil
+		downloadState = model.UpdateDownloadState{Status: "idle"}
+	}
+
+	var result *model.UpdateCheckResult
+	if release != nil {
+		built := update.BuildResult(release, model.AppVersion)
+		if built != nil && built.HasUpdate {
+			result = built
+		}
+	}
+	return model.UpdateSnapshot{
+		Release:       result,
+		DownloadState: downloadState,
+	}
+}
+
+// ConsumePendingUpdateDialog 消费并返回是否存在待打开的更新弹窗请求（仅由主窗口调用，托盘不调用）。
+func (s *StudioService) ConsumePendingUpdateDialog() bool {
+	s.mu.Lock()
+	pending := s.pendingOpenUpdateDialog
+	s.pendingOpenUpdateDialog = false
+	s.mu.Unlock()
+	return pending
+}
+
+// OpenUpdateDialog 呼出主窗口并引导直接打开更新详情弹窗。
+// 同步设置 pendingOpenUpdateDialog 以兼容轻量模式下主窗口 WebView 销毁后重建的场景。
+func (s *StudioService) OpenUpdateDialog() {
+	s.mu.Lock()
+	s.pendingOpenUpdateDialog = true
+	s.mu.Unlock()
+
+	s.ShowWindow()
+	if s.eventBus != nil {
+		s.eventBus.EmitOpenUpdateDialog()
+	}
+}
+
 // StartUpdateDownload 下载当前 release 的当前平台安装包。
 //
 // 后端只信任 CheckForUpdate 缓存的 release/asset；前端仅提供版本号用于复核，
@@ -239,17 +291,40 @@ func (s *StudioService) ShowUpdateInFolder() error {
 	return s.RevealInFileManager(artifact.FilePath)
 }
 
-// IgnoreUpdateVersion 持久化用户忽略的版本。
+// IgnoreUpdateVersion 持久化用户忽略的版本，并同步清空后端更新缓存、取消在途下载与广播清空。
 func (s *StudioService) IgnoreUpdateVersion(version string) error {
 	version = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(version, "v"), "V"))
 	if version == "" {
 		return errors.New("版本号不能为空")
 	}
-	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
 		cfg.IgnoredVersion = &version
 		return nil
-	})
-	return err
+	}); err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	cancel := s.updateCancel
+	s.updateCancel = nil
+	s.updateRelease = nil
+	s.updateAsset = nil
+	s.updateArtifact = nil
+	s.updateDownloadState = model.UpdateDownloadState{Status: "idle"}
+	s.pendingOpenUpdateDialog = false
+	s.mu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	if s.eventBus != nil {
+		s.eventBus.EmitUpdateAvailable(model.UpdateCheckResult{
+			HasUpdate:      false,
+			CurrentVersion: model.AppVersion,
+		})
+		s.eventBus.EmitUpdateDownloadProgress(model.UpdateDownloadState{Status: "idle"})
+	}
+	return nil
 }
 
 // ClearIgnoredVersion 清除已忽略的版本，下次检查更新时重新提示。
