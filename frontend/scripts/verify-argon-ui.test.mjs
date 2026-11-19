@@ -1786,4 +1786,28 @@ test('account cards list all short capability badges directly without +N overflo
   assert.ok(emptyHtml.includes(zhCN.accountsNoAdvancedFeatureModels));
   assert.equal((emptyHtml.match(/min-h-\[22px\]/g) || []).length, 2);
   assert.equal((fullHtml.match(/min-h-\[22px\]/g) || []).length, 2);
+
+  // Gemini 与 Claude 统一芯片外观：不给即将停供铺黄色警告底色，圆点按 绿=可用 / 警告=即将停供 / 红=不可用 区分
+  const statusSnap = {
+    paidTierId: 'g1-pro-tier',
+    groups: [
+      { id: 'gemini', family: 'gemini', buckets: [{ id: 'gemini-5h', window: '5h', remainingFraction: 1, resetTimeEpochSeconds: std5hReset, percentage: 100, isExhausted: false }] },
+      { id: 'claude', family: 'claude', buckets: [{ id: 'claude-5h', window: '5h', remainingFraction: 1, resetTimeEpochSeconds: std5hReset, percentage: 100, isExhausted: false }] },
+    ],
+    models: [
+      { id: 'gemini-4-neon-high', displayName: 'Gemini 4 Neon (High)', family: 'gemini', window: '5h', remainingFraction: 1, resetTimeEpochSeconds: std5hReset, percentage: 100, isExhausted: false, agentSortOrder: 0 },
+      { id: 'gemini-4-legacy', displayName: 'Gemini 4 Legacy', family: 'gemini', window: '5h', remainingFraction: 1, resetTimeEpochSeconds: std5hReset, percentage: 100, isExhausted: false, tagTitle: 'Notice', tagDescription: 'Deprecated soon.', agentSortOrder: 1 },
+      { id: 'gemini-4-carbon-disabled', displayName: 'Gemini 4 Carbon', family: 'gemini', window: 'unknown', remainingFraction: 0, percentage: 0, isExhausted: false, disabled: true, agentSortOrder: 2 },
+      { id: 'claude-opus-5-5-high', displayName: 'Claude Opus 5.5 (High)', family: 'claude', window: '5h', remainingFraction: 1, resetTimeEpochSeconds: std5hReset, percentage: 100, isExhausted: false, agentSortOrder: 3 },
+      { id: 'gpt-oss-120b', displayName: 'GPT-OSS 120B', family: 'claude', window: '5h', remainingFraction: 1, resetTimeEpochSeconds: std5hReset, percentage: 100, isExhausted: false, tagTitle: 'Notice', tagDescription: 'Deprecated on Nov 30, 2026.', agentSortOrder: 4 },
+      { id: 'claude-opus-6-0-disabled', displayName: 'Claude Opus 6.0', family: 'claude', window: 'unknown', remainingFraction: 0, percentage: 0, isExhausted: false, disabled: true, agentSortOrder: 5 },
+    ],
+  };
+  for (const tab of ['GEMINI', 'CLAUDE']) {
+    const html = renderCard({ quotaSnapshot: statusSnap, state: { modelTab: tab } });
+    assert.ok(!html.includes('--studio-status-warning-container'), `${tab} notice badge should not use warning fill`);
+    assert.match(html, /data-feature-status="supported"[^>]*>[^]*?--studio-badge-success-dot/);
+    assert.match(html, /data-feature-status="notice"[^>]*>[^]*?--studio-badge-warning-dot/);
+    assert.match(html, /data-feature-status="disabled"[^>]*border-dashed[^>]*>[^]*?--studio-badge-error-dot/);
+  }
 });
