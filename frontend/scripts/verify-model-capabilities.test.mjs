@@ -7,7 +7,6 @@ import {
   formatFeatureCapabilityTooltip,
   isArgonModel,
   matchesCapabilityFilter,
-  partitionFeatureCapabilities,
   runtimeSchedulingGroup,
 } from '../src/screens/Accounts/modelCapabilities.ts';
 import { aggregateDispatchModelSeries, inferModelFamily } from '../src/screens/Accounts/dialogs/modelDispatchLogic.ts';
@@ -409,21 +408,13 @@ test('non-gemini prefixed Argon models and Google protocol metadata classify dyn
   assert.equal(series[0].displayName, 'Agent Synth (Argon)');
 });
 
-test('compact feature labels strip redundant family prefixes and partition overflows deterministically', () => {
+test('compact feature labels strip redundant family prefixes while keeping disambiguating qualifiers', () => {
+  assert.equal(formatCompactFeatureLabel({ displayName: 'Gemini 4 Neon', family: 'gemini', quotaPool: 'standard' }), 'Neon');
   assert.equal(formatCompactFeatureLabel({ displayName: 'Gemini 4 Hydrogen', family: 'gemini', quotaPool: 'standard' }), 'Hydrogen');
+  assert.equal(formatCompactFeatureLabel({ displayName: 'Orchestrator (Neon)', family: 'gemini', quotaPool: 'standard' }), 'Orchestrator (Neon)');
   assert.equal(formatCompactFeatureLabel({ displayName: 'Gemini 3.8 Flash', family: 'gemini', quotaPool: 'standard' }), '3.8 Flash');
   assert.equal(formatCompactFeatureLabel({ displayName: 'Gemini 4 Argon', family: 'gemini', quotaPool: 'advanced' }), 'Argon');
   assert.equal(formatCompactFeatureLabel({ displayName: 'Orchestrator (Argon)', family: 'gemini', quotaPool: 'advanced' }), 'Orchestrator');
   assert.equal(formatCompactFeatureLabel({ displayName: 'Gemini 4 Carbon', family: 'gemini', quotaPool: 'advanced' }), 'Carbon');
   assert.equal(formatCompactFeatureLabel({ displayName: 'Claude Opus 5.5', family: 'claude', quotaPool: 'standard' }), 'Opus 5.5');
-
-  const fourAdvanced = [
-    { key: 'argon', displayName: 'Gemini 4 Argon', family: 'gemini', quotaPool: 'advanced', status: 'supported' },
-    { key: 'orchestrator', displayName: 'Orchestrator (Argon)', family: 'gemini', quotaPool: 'advanced', status: 'notice' },
-    { key: 'carbon', displayName: 'Gemini 4 Carbon', family: 'gemini', quotaPool: 'advanced', status: 'supported' },
-    { key: 'nebula', displayName: 'Gemini 4 Nebula', family: 'gemini', quotaPool: 'advanced', status: 'supported' },
-  ];
-  const packed = partitionFeatureCapabilities(fourAdvanced);
-  assert.deepEqual(packed.visible.map((f) => formatCompactFeatureLabel(f)), ['Argon', 'Orchestrator', 'Carbon']);
-  assert.deepEqual(packed.overflow.map((f) => f.displayName), ['Gemini 4 Nebula']);
 });

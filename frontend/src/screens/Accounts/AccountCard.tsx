@@ -28,7 +28,6 @@ import {
   extractFeatureCapabilities,
   formatCompactFeatureLabel,
   formatFeatureCapabilityTooltip,
-  partitionFeatureCapabilities,
   runtimeSchedulingGroup,
   type FeatureModelCapability,
   type SchedulingGroup,
@@ -866,7 +865,7 @@ const FeatureCapabilityBadges: React.FC<{
 
   if (features.length === 0) {
     return (
-      <div className="flex h-[22px] w-full items-center overflow-hidden">
+      <div className="flex min-h-[22px] w-full items-center">
         <span className="truncate text-[11px] font-medium text-[var(--studio-text-muted,#4B5B70)] select-none">
           {emptyLabel}
         </span>
@@ -874,14 +873,9 @@ const FeatureCapabilityBadges: React.FC<{
     );
   }
 
-  const { visible, overflow } = partitionFeatureCapabilities(features);
-  const overflowTooltip = overflow
-    .map((feat) => formatFeatureCapabilityTooltip(feat, resolvedLanguage))
-    .join('\n');
-
   return (
-    <div className="flex h-[22px] w-full flex-nowrap items-center gap-1.5 overflow-hidden">
-      {visible.map((feat) => {
+    <div className="flex min-h-[22px] w-full flex-wrap items-center gap-x-1.5 gap-y-1">
+      {features.map((feat) => {
         const isSupported = feat.status === 'supported';
         const isNotice = feat.status === 'notice';
         const tooltip = formatFeatureCapabilityTooltip(feat, resolvedLanguage);
@@ -913,9 +907,9 @@ const FeatureCapabilityBadges: React.FC<{
           : 'var(--md-sys-color-outline, #94A3B8)';
 
         return (
-          <StudioTooltip key={feat.key} text={tooltip} position="below">
+          <StudioTooltip key={feat.key} text={tooltip} position="below" className="max-w-full">
             <span
-              className={`inline-flex h-[21px] shrink-0 items-center gap-1.5 rounded-[5px] border px-[7px] text-[11px] font-semibold leading-none whitespace-nowrap select-none cursor-default transition-all hover:brightness-95 ${
+              className={`inline-flex h-[21px] max-w-full items-center gap-1.5 rounded-[5px] border px-[7px] text-[11px] font-semibold leading-none whitespace-nowrap select-none cursor-default transition-all hover:brightness-95 ${
                 !isSupported && !isNotice ? 'border-dashed' : ''
               }`}
               style={{
@@ -930,24 +924,11 @@ const FeatureCapabilityBadges: React.FC<{
                   backgroundColor: dotBg,
                 }}
               />
-              <span>{shortLabel}</span>
+              <span className="truncate">{shortLabel}</span>
             </span>
           </StudioTooltip>
         );
       })}
-      {overflow.length > 0 && (
-        <StudioTooltip text={overflowTooltip} position="below">
-          <span
-            className="inline-flex h-[21px] shrink-0 items-center rounded-[5px] px-1.5 font-mono text-[11px] font-bold leading-none tabular-nums whitespace-nowrap select-none cursor-default"
-            style={{
-              backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-container-highest, #E2E8F0) ${isDark ? 75 : 85}%, transparent)`,
-              color: 'var(--md-sys-color-on-surface-variant, #334155)',
-            }}
-          >
-            +{overflow.length}
-          </span>
-        </StudioTooltip>
-      )}
     </div>
   );
 };
