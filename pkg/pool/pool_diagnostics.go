@@ -412,11 +412,13 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 		return model.PreflightNoAccountReasonAllTrulyExhausted
 	}
 
-	// 2. 在仍有非零额度的账号中，区分「因 429 冷却/熔断暂不可用」与「全部低于安全门槛」
+	// 2. 在仍有非零额度的账号中，区分「模型级拒绝冷却」「429 冷却/熔断」与「全部低于安全门槛」
 	hasUnblocked := false
 	hasRateLimitedEligible := false
+	hasModelRejectedEligible := false
 	allNonZeroBelowThreshold := true
 	for _, idx := range nonZeroIndices {
+		acc := supported[idx]
 		res := results[idx]
 		snap := res.Snapshot
 		belowThreshold := snap != nil && IsAccountBelowThreshold(snap, quotaFamily, minPercent)
@@ -427,11 +429,20 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 		if res.Rejection != AdmissionRejectedRoutingBlock && res.Rejection != AdmissionRejectedProviderOrModel && res.Rejection != AdmissionRejectedCredential {
 			hasUnblocked = true
 		} else if res.Rejection == AdmissionRejectedRoutingBlock && (!belowThreshold || (allowRelaxed && HasFiveHourQuotaRemaining(snap, quotaFamily, false))) {
-			hasRateLimitedEligible = true
+			if p.cooldownTracker != nil && !passModelCooldown(acc.ID, snap, modelID, p.cooldownTracker) &&
+				passStage3CooldownAndBreaker(acc, quotaFamily, p.cooldownTracker, p.circuitBreaker) &&
+				!p.cooldownTracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(snap, modelID)) {
+				hasModelRejectedEligible = true
+			} else {
+				hasRateLimitedEligible = true
+			}
 		}
 	}
 	if hasRateLimitedEligible {
 		return model.PreflightNoAccountReasonAllRateLimited
+	}
+	if hasModelRejectedEligible {
+		return model.PreflightNoAccountReasonModelUnsupported
 	}
 	if policyRestrictedOtherAvailable {
 		return model.PreflightNoAccountReasonPolicyRestricted

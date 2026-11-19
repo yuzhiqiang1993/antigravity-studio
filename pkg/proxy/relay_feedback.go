@@ -224,6 +224,23 @@ func inspectRelayResponse(resp *http.Response) relayResponseInspection {
 		}
 	}
 
+	if resp.StatusCode == http.StatusBadRequest {
+		for _, explicit := range []string{
+			"thinking level is unsupported",
+			"thinking_level is unsupported",
+			"unsupported thinking level",
+			"thinking is not supported",
+			"thinking is not enabled for",
+			"model is not supported",
+			"unsupported model",
+		} {
+			if strings.Contains(lowerMsg, explicit) {
+				result.FailureKind = "model_unsupported"
+				return result
+			}
+		}
+	}
+
 	return result
 }
 

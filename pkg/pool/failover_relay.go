@@ -284,7 +284,7 @@ func (s *FailoverRelayAccountSelector) SelectNextAfterFailure(
 	// 当前代跑账号仍可用时保持稳定。
 	// 与正常选号一致：账号存在但缺本模型权限时，映射对本族仍有效，
 	// 只做临时另选，不把同族其他模型的请求结果写回映射。
-	preserveMapping := false
+	preserveMapping := dCtx.ModelScopedFailure
 	if hostID != "" {
 		if current := s.serving[servingKey(hostID, family)]; current != "" && current != failedAccountID {
 			for i := range remaining {
@@ -297,7 +297,7 @@ func (s *FailoverRelayAccountSelector) SelectNextAfterFailure(
 					}, nil
 				}
 			}
-			preserveMapping = poolMember(current, dCtx)
+			preserveMapping = preserveMapping || poolMember(current, dCtx)
 		}
 	}
 

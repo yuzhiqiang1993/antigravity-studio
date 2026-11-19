@@ -461,14 +461,34 @@ func (s *StickySessionAccountSelector) SelectNextAfterFailure(
 ) (*model.AccountSelectionDecision, error) {
 	family := ResolveQuotaFamily(dCtx.ModelID)
 
-	// 仅清理失败账号在该模型族的绑定，保留其它模型族的粘性映射。
-	s.InvalidateAccountFamily(failedAccountID, family)
-
 	var remaining []model.AccountInfo
 	for _, a := range accounts {
 		if a.ID != failedAccountID {
 			remaining = append(remaining, a)
 		}
 	}
+
+	if dCtx.ModelScopedFailure {
+		// 单模型能力/权限拒绝时，保留失败账号在同族其他正常会话上的粘性绑定。
+		sessionID := dCtx.SessionID
+		parentID := dCtx.ParentSessionID
+		if parentID == "" && sessionID != "" {
+			parentID = s.resolveParentSessionID(sessionID)
+		}
+		isSubagent := dCtx.IsSubagent || parentID != ""
+		if isSubagent && parentID != "" {
+			dCtx.PreserveStickyOnModelMismatch = true
+		} else if len(remaining) > 0 && sessionID != "" && !dCtx.IsAuxiliaryTask && !dCtx.PreserveStickyOnModelMismatch {
+			s.mu.Lock()
+			if boundAccID, ok := s.getBoundAccountLocked(sessionID, family); ok && boundAccID == failedAccountID {
+				s.invalidateSessionLocked(sessionID, family)
+			}
+			s.mu.Unlock()
+		}
+	} else {
+		// 仅清理失败账号在该模型族的绑定，保留其它模型族的粘性映射。
+		s.InvalidateAccountFamily(failedAccountID, family)
+	}
+
 	return s.SelectAccount(ctx, remaining, quotas, dCtx)
 }

@@ -62,6 +62,10 @@ type AccountDecisionContext struct {
 	// PreserveStickyOnModelMismatch 为 true 时表示原有粘性绑定账号仍健康，
 	// 仅因模型权限或「模型优先账号」规则不适用于当前请求而临时另选，不得销毁或覆写原绑定。
 	PreserveStickyOnModelMismatch bool `json:"-"`
+	// ModelScopedFailure 为 true 时表示本次失败重选仅由单模型能力/权限拒绝触发
+	// （如 403 模型拒绝、思考档位不支持），失败账号在同族其他模型上仍健康，
+	// 重选时不得清空该账号在全族其他正常会话或宿主代跑上的既有绑定。
+	ModelScopedFailure bool `json:"-"`
 }
 
 // RelayServingAssignment 宿主主号与模型族维度的活跃接力承载记录（1:1 对齐 CMP RelayServingAssignment）
@@ -127,7 +131,7 @@ type RelayResult struct {
 	// FailureKind requires explicit evidence, never just an HTTP status.
 	// client_cancelled / downstream_error only release the reservation, without telemetry or breaker feedback.
 	// upstream_transport records an upstream transport failure for the breaker, never a model/account/quota denial.
-	// quota_exhausted / account_unavailable retain their explicit upstream denial scopes.
+	// quota_exhausted / account_unavailable / model_unsupported retain their explicit upstream denial scopes.
 	FailureKind string `json:"failure_kind,omitempty"`
 }
 

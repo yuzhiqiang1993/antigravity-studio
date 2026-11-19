@@ -182,9 +182,10 @@ func (s *SWRRAccountSelector) SelectNextAfterFailure(
 	quotas map[string]model.AccountQuotaSnapshot,
 	dCtx model.AccountDecisionContext,
 ) (*model.AccountSelectionDecision, error) {
-	// 清理失败账号的会话绑定，避免子代理继续跟随已故障账号。
+	// 清理失败账号的会话绑定，避免子代理继续跟随已故障账号；
+	// 单模型能力/权限拒绝时保留该账号在同族其他正常会话上的绑定。
 	sticky := s.stickySelector()
-	if sticky != nil {
+	if sticky != nil && !dCtx.ModelScopedFailure {
 		sticky.InvalidateAccountFamily(failedAccountID, ResolveQuotaFamily(dCtx.ModelID))
 	}
 
@@ -233,8 +234,10 @@ func (s *SWRRAccountSelector) SelectNextAfterFailure(
 
 	chosen := s.step(remaining, weights, family)
 
-	// 失败重选时把新账号绑定到父会话（若有），保证子代理后续跟随。
-	if sticky != nil && dCtx.SessionID != "" && !dCtx.IsAuxiliaryTask && !dCtx.PreserveStickyOnModelMismatch {
+	// 失败重选时把新账号绑定到父会话（若有），保证子代理后续跟随；
+	// 子代理因单模型能力拒绝重选时，不覆写父会话在同族其他模型上的既有绑定。
+	preserveSticky := dCtx.PreserveStickyOnModelMismatch || (dCtx.ModelScopedFailure && (dCtx.IsSubagent || dCtx.ParentSessionID != ""))
+	if sticky != nil && dCtx.SessionID != "" && !dCtx.IsAuxiliaryTask && !preserveSticky {
 		sessionID := dCtx.SessionID
 		if dCtx.ParentSessionID != "" {
 			sessionID = dCtx.ParentSessionID

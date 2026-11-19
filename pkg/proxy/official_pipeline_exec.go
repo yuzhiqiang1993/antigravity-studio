@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -39,7 +40,7 @@ func (p *officialPipeline) switchRelayAccount(nextAccount *model.AccountInfo, ne
 	p.tokenRefreshed = false
 }
 
-func (p *officialPipeline) selectPoolRetry(failed *model.AccountInfo) *model.AccountSelectionDecision {
+func (p *officialPipeline) selectPoolRetry(failed *model.AccountInfo, modelScoped ...bool) *model.AccountSelectionDecision {
 	s := p.server
 	if p.relayDisabled || p.r.Context().Err() != nil || !p.relayModeActive() {
 		return nil
@@ -49,6 +50,9 @@ func (p *officialPipeline) selectPoolRetry(failed *model.AccountInfo) *model.Acc
 	retryContext := p.dCtx
 	retryContext.ActiveHostIDs = s.resolveActiveHostIDs()
 	retryContext.FailedAccountIDs = slices.Clone(p.failedAccountIDs)
+	if len(modelScoped) > 0 && modelScoped[0] {
+		retryContext.ModelScopedFailure = true
+	}
 	if failed == nil {
 		decision, err = s.accountPool.SelectAccountWithContext(p.r.Context(), retryContext)
 	} else {
@@ -64,14 +68,14 @@ func (p *officialPipeline) selectPoolRetry(failed *model.AccountInfo) *model.Acc
 	return decision
 }
 
-func (p *officialPipeline) selectRetryAccount(failed *model.AccountInfo) (*model.AccountInfo, bool) {
+func (p *officialPipeline) selectRetryAccount(failed *model.AccountInfo, modelScoped ...bool) (*model.AccountInfo, bool) {
 	if !p.isAiChat || !p.relayEnabled || p.r.Context().Err() != nil {
 		return nil, false
 	}
 	if failed != nil && !slices.Contains(p.failedAccountIDs, failed.ID) {
 		p.failedAccountIDs = append(p.failedAccountIDs, failed.ID)
 	}
-	if decision := p.selectPoolRetry(failed); decision != nil {
+	if decision := p.selectPoolRetry(failed, modelScoped...); decision != nil {
 		p.onRelayDecision(decision)
 		return decision.SelectedAccount, decision.IsRelayed
 	}
@@ -244,10 +248,19 @@ retryLoop:
 		}
 
 		if !ShouldRetryUpstream(resp.StatusCode) {
-			if p.isAiChat && p.finalAccount != nil && resp.StatusCode == http.StatusForbidden && attempt < maxOfficialRetries {
-				if nextAccount, nextRelayed := p.selectRetryAccount(p.finalAccount); nextAccount != nil && nextAccount.ID != p.finalAccount.ID {
-					log.Printf("[ProxyServer] 账号 %s 遭遇 403，切换接力至 %s",
-						accountEmailOf(p.finalAccount), nextAccount.Profile.Email)
+			shouldFailover := resp.StatusCode == http.StatusForbidden ||
+				p.lastInspection.FailureKind == "account_unavailable" ||
+				p.lastInspection.FailureKind == "model_unsupported"
+			if p.isAiChat && p.finalAccount != nil && shouldFailover && attempt < maxOfficialRetries {
+				modelScoped := p.lastInspection.FailureKind == "model_unsupported" ||
+					(resp.StatusCode == http.StatusForbidden && p.lastInspection.FailureKind != "account_unavailable")
+				if nextAccount, nextRelayed := p.selectRetryAccount(p.finalAccount, modelScoped); nextAccount != nil && nextAccount.ID != p.finalAccount.ID {
+					reasonSuffix := ""
+					if p.lastInspection.FailureKind != "" {
+						reasonSuffix = " (" + p.lastInspection.FailureKind + ")"
+					}
+					log.Printf("[ProxyServer] 账号 %s 遭遇 %d%s，切换接力至 %s",
+						accountEmailOf(p.finalAccount), resp.StatusCode, reasonSuffix, nextAccount.Profile.Email)
 					_ = resp.Body.Close()
 					p.switchRelayAccount(nextAccount, nextRelayed)
 					continue
@@ -401,6 +414,11 @@ func (p *officialPipeline) recordAttemptErrorFeedback(resp *http.Response) {
 	if p.isAiChat && resp.StatusCode == http.StatusTooManyRequests && p.finalAccount != nil &&
 		inspection.FailureKind != "context_overflow" && inspection.FailureKind != "client_cancelled" {
 		s.triggerQuotaRefreshOn429(p.finalAccount.ID, p.modelID, p.attemptStart)
+	}
+	if p.isAiChat && p.finalAccount != nil &&
+		(inspection.FailureKind == "model_unsupported" ||
+			(resp.StatusCode == http.StatusForbidden && inspection.FailureKind != "account_unavailable")) {
+		s.emitQuotaRefresh(p.finalAccount.ID, p.attemptStart)
 	}
 }
 
@@ -589,8 +607,9 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 	}
 	p.w.WriteHeader(upstreamResp.StatusCode)
 
-	isStreaming := strings.Contains(upstreamResp.Header.Get("Content-Type"), "event-stream") ||
-		IsGenerationPath(p.cleanPath) && strings.Contains(strings.ToLower(p.cleanPath), "stream")
+	contentType := strings.ToLower(upstreamResp.Header.Get("Content-Type"))
+	isStreaming := strings.Contains(contentType, "event-stream") ||
+		(upstreamResp.StatusCode < 400 && IsGenerationPath(p.cleanPath) && strings.Contains(strings.ToLower(p.cleanPath), "stream"))
 
 	var recordedTTFT int64
 	var errorCapture *officialErrorCapture
@@ -615,6 +634,9 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 		})
 	} else {
 		p.metrics, p.responseErr = copyResponseWithUsageObservation(p.w, responseBody, p.onResponseModel)
+	}
+	if upstreamResp.StatusCode >= 400 && errors.Is(p.responseErr, errIncompleteSSE) {
+		p.responseErr = nil
 	}
 	p.responseFailed = p.metrics != nil && p.metrics.ResponseError
 	if p.isAiChat && upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 && p.metrics != nil {
@@ -651,6 +673,8 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 					errMsg = "当前账号配额已耗尽 (quota_exhausted)"
 				} else if p.lastInspection.FailureKind == "rate_limited" {
 					errMsg = "上游触发短时限流 (rate_limited)"
+				} else if p.lastInspection.FailureKind == "model_unsupported" {
+					errMsg = "当前账号暂不支持所选模型或思考档位 (model_unsupported)"
 				}
 			}
 			errSrc = "UPSTREAM_RESPONSE"

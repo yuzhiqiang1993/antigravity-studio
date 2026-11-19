@@ -26,6 +26,8 @@ func TestRelayFailureEvidenceAndBodyReplay(t *testing.T) {
 		{"quota", `{"error":{"details":[{"reason":"WEEKLY_QUOTA_EXHAUSTED"}]}}`, "quota_exhausted", 429},
 		{"weekly message", `{"error":{"message":"Weekly quota exhausted"}}`, "quota_exhausted", 429},
 		{"model denied", `{"error":{"message":"model not enabled"}}`, "", 403},
+		{"thinking level unsupported", `{"error":{"code":400,"status":"INVALID_ARGUMENT","message":"Thinking level is unsupported: THINKING_LEVEL_XHIGH"}}`, "model_unsupported", 400},
+		{"generic model processing 400 stays unclassified", `{"error":{"code":400,"status":"INVALID_ARGUMENT","message":"The request could not be processed by the model"}}`, "", 400},
 		{"revoked", `{"error":{"details":[{"reason":"CREDENTIALS_REVOKED"}]}}`, "account_unavailable", 401},
 		{"tos violation array", `[{"error":{"code":403,"message":"This service has been disabled in this account for violation of Terms of Service.","details":[{"reason":"TOS_VIOLATION"}]}}]`, "account_unavailable", 403},
 		{"project suspended", `{"error":{"code":403,"message":"Project has been suspended.","details":[{"reason":"PROJECT_SUSPENDED"}]}}`, "account_unavailable", 403},
@@ -820,8 +822,150 @@ func TestClientCancellation499ProtectsCircuitBreaker(t *testing.T) {
 	if state != model.CircuitBreakerClosed || failures != 0 {
 		t.Fatalf("breaker polluted by 499 cancel: state=%s failures=%d", state, failures)
 	}
-	_, rate := s.accountPool.GetTelemetry().GetEWMA("primary", "claude")
-	if rate != 1 {
-		t.Fatalf("telemetry penalized by 499 cancel: rate=%g", rate)
+	if latency, rate := s.accountPool.GetTelemetry().GetEWMA("primary", "claude"); rate != 1 {
+		t.Fatalf("telemetry penalized by 499 cancel: latency=%g rate=%g", latency, rate)
+	}
+}
+
+func TestStickySessionModelUnsupportedFailoverAndIsolation(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyStickySession)
+	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.AccountPoolRelayConfig.ExcludedAccountIDs = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	geminiFamily, reset := "gemini", time.Now().Add(time.Hour).Unix()
+	for _, id := range []string{"primary", "backup"} {
+		if err := s.accountStore.SaveQuotaSnapshot(id, model.AccountQuotaSnapshot{
+			AccountID: id, FetchedAt: time.Now().UnixMilli(),
+			Models: []model.ModelQuotaInfo{
+				{ID: "gemini-4-hydrogen-xhigh", RuntimeModelID: "MODEL_PLACEHOLDER_M528", Family: &geminiFamily, Window: model.QuotaWindowUnknown},
+				{ID: "gemini-4-hydrogen-high", RuntimeModelID: "MODEL_PLACEHOLDER_M527", Family: &geminiFamily, Window: model.QuotaWindowUnknown},
+				{ID: "gemini-weekly", Family: &geminiFamily, Window: model.QuotaWindowWeekly, Percentage: 80, RemainingFraction: .8, ResetTimeEpochSeconds: &reset},
+				{ID: "gemini-5h", Family: &geminiFamily, Window: model.QuotaWindowFiveHour, Percentage: 80, RemainingFraction: .8, ResetTimeEpochSeconds: &reset},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 同步运行时策略后再预置粘性绑定，模拟运行中同账号已有另一条使用普通 Gemini 档位的健康会话。
+	s.accountPool.SetStrategy(model.StrategyStickySession)
+	sticky := s.accountPool.GetStickySelector()
+	sticky.BindSession("other-high-session", "gemini", "primary")
+	sticky.BindSession("xhigh-session", "gemini", "primary")
+
+	var refreshedAccounts []string
+	s.quotaRefreshTrigger = func(accountID string, _ time.Time) {
+		refreshedAccounts = append(refreshedAccounts, accountID)
+	}
+
+	var seenAuths []string
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		auth := r.Header.Get("Authorization")
+		seenAuths = append(seenAuths, auth)
+		if auth == "Bearer primary-token" {
+			return &http.Response{
+				StatusCode: http.StatusBadRequest,
+				Header:     http.Header{"Content-Type": {"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"error":{"code":400,"status":"INVALID_ARGUMENT","message":"Thinking level is unsupported: THINKING_LEVEL_XHIGH"}}`)),
+				Request:    r,
+			}, nil
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"text/event-stream"}},
+			Body:       io.NopCloser(strings.NewReader("data: {\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"text\":\"ok\"}]}}]}\n\n")),
+			Request:    r,
+		}, nil
+	})}
+
+	send := func(sessionID, modelID string) *httptest.ResponseRecorder {
+		body := `{"model":"` + modelID + `","session_id":"` + sessionID + `","contents":[{"role":"user","parts":[{"text":"hi"}]}]}`
+		req := httptest.NewRequest(http.MethodPost, "/v1internal:streamGenerateContent", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer primary-token")
+		rec := httptest.NewRecorder()
+		s.handleOfficialRequest(rec, req)
+		return rec
+	}
+
+	// 1. xhigh-session 命中 primary 报 400 Thinking level is unsupported，应自动切往 backup 成功。
+	rec := send("xhigh-session", "gemini-4-hydrogen-xhigh")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected failover success, got status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if !reflect.DeepEqual(seenAuths, []string{"Bearer primary-token", "Bearer backup-token"}) {
+		t.Fatalf("seenAuths=%v, want [primary -> backup]", seenAuths)
+	}
+	if !reflect.DeepEqual(refreshedAccounts, []string{"primary"}) {
+		t.Fatalf("refreshedAccounts=%v, want [primary]", refreshedAccounts)
+	}
+
+	// 2. primary 仅在 xhigh 单模型冷却，gemini 族与 high 档位健康、断路器零失败；兄弟会话绑定必须保留。
+	tracker := s.accountPool.GetCooldownTracker()
+	if !tracker.IsCoolingDown("primary", "model/gemini-4-hydrogen-xhigh") {
+		t.Fatal("primary should be cooled down for model/gemini-4-hydrogen-xhigh")
+	}
+	if tracker.IsCoolingDown("primary", "gemini") || tracker.IsCoolingDown("primary", "model/gemini-4-hydrogen-high") {
+		t.Fatal("model_unsupported polluted family or sibling model cooldown")
+	}
+	if state, failures, _ := s.accountPool.GetCircuitBreaker().GetState("primary", "gemini"); state != model.CircuitBreakerClosed || failures != 0 {
+		t.Fatalf("breaker polluted: state=%s failures=%d", state, failures)
+	}
+	if bound, ok := sticky.GetBoundAccount("xhigh-session", "gemini"); !ok || bound != "backup" {
+		t.Fatalf("xhigh-session binding = (%q, %v), want (backup, true)", bound, ok)
+	}
+	if bound, ok := sticky.GetBoundAccount("other-high-session", "gemini"); !ok || bound != "primary" {
+		t.Fatalf("sibling session binding was broken: (%q, %v), want (primary, true)", bound, ok)
+	}
+
+	// 3. 当 backup 也对 xhigh 返回不支持后，预检应诊断为 MODEL_UNSUPPORTED 而非 ALL_RATE_LIMITED。
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusBadRequest,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"error":{"code":400,"status":"INVALID_ARGUMENT","message":"Thinking level is unsupported: THINKING_LEVEL_XHIGH"}}`)),
+			Request:    r,
+		}, nil
+	})}
+	rec = send("xhigh-session", "gemini-4-hydrogen-xhigh")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected passthrough 400 when all accounts reject xhigh, got %d", rec.Code)
+	}
+	if reason := s.accountPool.ResolvePreflightNoAccountReason("gemini", "gemini-4-hydrogen-xhigh"); reason != model.PreflightNoAccountReasonModelUnsupported {
+		t.Fatalf("preflight reason = %q, want %q", reason, model.PreflightNoAccountReasonModelUnsupported)
+	}
+	// 但同池的 high 档位仍可正常选号使用 primary。
+	seenAuths = nil
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		seenAuths = append(seenAuths, r.Header.Get("Authorization"))
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"candidates":[]}`)),
+			Request:    r,
+		}, nil
+	})}
+	rec = send("other-high-session", "gemini-4-hydrogen-high")
+	if rec.Code != http.StatusOK || !reflect.DeepEqual(seenAuths, []string{"Bearer primary-token"}) {
+		t.Fatalf("sibling high request failed: status=%d auths=%v", rec.Code, seenAuths)
+	}
+
+	// 4. 泛化 400（The request could not be processed by the model）不得触发换号或冷却。
+	seenAuths = nil
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		seenAuths = append(seenAuths, r.Header.Get("Authorization"))
+		return &http.Response{
+			StatusCode: http.StatusBadRequest,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"error":{"code":400,"status":"INVALID_ARGUMENT","message":"The request could not be processed by the model"}}`)),
+			Request:    r,
+		}, nil
+	})}
+	rec = send("other-high-session", "gemini-4-hydrogen-high")
+	if rec.Code != http.StatusBadRequest || len(seenAuths) != 1 || tracker.IsCoolingDown("primary", "model/gemini-4-hydrogen-high") {
+		t.Fatalf("generic 400 unexpectedly retried or cooled down: status=%d auths=%v", rec.Code, seenAuths)
 	}
 }
