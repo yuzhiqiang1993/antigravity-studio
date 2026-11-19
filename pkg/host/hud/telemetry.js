@@ -651,9 +651,7 @@
     var perfData = pick(data, "performance", "metrics");
     var rootSrcKind = pick(data, "source_kind", "sourceKind") || "";
     var rootSrcLabel = pick(data, "source_label", "sourceLabel") || "";
-    if (Object.prototype.hasOwnProperty.call(data, "optimize_model") || Object.prototype.hasOwnProperty.call(data, "optimizeModel")) {
-      state.optimizeModelName = String(pick(data, "optimize_model", "optimizeModel") || "").trim();
-    }
+
     var curOptEntry = state.optimizeByConv.size > 0
       ? state.optimizeByConv.get(getOptimizeScopeKey(state.observedFooter))
       : null;

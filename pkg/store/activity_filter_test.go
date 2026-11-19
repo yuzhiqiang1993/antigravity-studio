@@ -111,7 +111,7 @@ func TestRecentSessionActivityFiltersAndOrdering(t *testing.T) {
 	}
 }
 
-func TestPromptOptimizeLogsScopeAndOrdering(t *testing.T) {
+func TestActivitySearchIncludesPromptOptimization(t *testing.T) {
 	reader, _ := newFilterFixture(t)
 	insert := func(id string, timestamp int64, session, client, state, path string) {
 		t.Helper()
@@ -123,57 +123,12 @@ func TestPromptOptimizeLogsScopeAndOrdering(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for i := range 22 {
-		client, path := "Antigravity IDE", "/studio/prompt-optimize"
-		if i%2 == 0 {
-			client, path = "ide", "/v1/chat/completions"
-		}
-		insert(fmt.Sprintf("opt-%02d", i), int64(i/2), "session", client, "prompt_optimize", path)
-	}
-	insert("foreign-host", 100, "session", "app", "prompt_optimize", "/studio/prompt-optimize")
-	insert("foreign-session", 100, "other", "ide", "prompt_optimize", "/studio/prompt-optimize")
-	insert("main-chat", 100, "session", "ide", "", "/v1/chat/completions")
-	insert("extension", 100, "session", "VS Code", "prompt_optimize", "/studio/prompt-optimize")
-	ctx := context.Background()
-	logs, err := reader.ListPromptOptimizeLogs(ctx, "session", " Antigravity IDE ")
-	if err != nil || len(logs) != 20 {
-		t.Fatalf("prompt optimize logs count = %d, err = %v", len(logs), err)
-	}
-	for i, log := range logs {
-		if log.ID != fmt.Sprintf("opt-%02d", 21-i) {
-			t.Fatalf("logs[%d] = %q", i, log.ID)
-		}
-		if log.InputTokens == nil || *log.InputTokens != 0 || log.OutputTokens != nil || log.ExtraMetadataJSON == nil ||
-			*log.ExtraMetadataJSON != `{"purpose_subtype":"prompt_optimize","prompt_optimize_operation_id":"operation-1"}` {
-			t.Fatalf("lost unknown usage or metadata: %+v", log)
-		}
-	}
-	logs, err = reader.ListPromptOptimizeLogs(ctx, "session", "extension")
-	if err != nil || len(logs) != 1 || logs[0].ID != "extension" {
-		t.Fatalf("extension alias: %+v, %v", logs, err)
-	}
-	for _, client := range []string{"", "unknown", "cursor", "windsurf"} {
-		if _, err := reader.ListPromptOptimizeLogs(ctx, "session", client); err == nil {
-			t.Fatalf("accepted unsupported host %q", client)
-		}
-	}
-	logs, err = reader.ListPromptOptimizeLogs(ctx, "missing", "cli")
-	if err != nil || logs == nil || len(logs) != 0 {
-		t.Fatalf("missing session: %+v, %v", logs, err)
-	}
+	insert("official", 100, "session", "ide", "prompt_optimize", "/studio/prompt-optimize")
+	insert("byok", 101, "session", "app", "prompt_optimize", "/v1/chat/completions")
+	insert("main-chat", 102, "session", "ide", "", "/v1/chat/completions")
 	page, err := reader.QueryLogsMulti(1, 50, "提示词优化", "", 0, &model.ActivityLogFilter{OnlyAiChat: true})
-	if err != nil || page.Total != 25 {
+	if err != nil || page.Total != 2 || len(page.Items) != 2 || page.Items[0].ID != "byok" || page.Items[1].ID != "official" {
 		t.Fatalf("default AI search lost optimization logs: %+v, %v", page, err)
-	}
-	if err := reader.Close(); err != nil {
-		t.Fatal(err)
-	}
-	logs, err = reader.ListPromptOptimizeLogs(ctx, " \t", "ide")
-	if err != nil || logs == nil || len(logs) != 0 {
-		t.Fatalf("empty session should not query closed DB: %+v, %v", logs, err)
-	}
-	if _, err := reader.ListPromptOptimizeLogs(ctx, "session", "ide"); err == nil {
-		t.Fatal("query hid database failure")
 	}
 }
 

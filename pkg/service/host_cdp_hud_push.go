@@ -33,16 +33,11 @@ func (s *StudioService) startHUDPushWorkerLocked(ctx context.Context) {
 			case firstID := <-ch:
 				// 合并连续推送：精确会话 ID 各自独立推送；仅当队列全为空 ID 时发送配置刷新信标（不附带任何会话遥测）
 				queuedIDs := make([]string, 0, 4)
-				optimizeIDs := make(map[string]struct{})
+
 				seenIDs := make(map[string]struct{}, 4)
 				hasRefreshSignal := false
 				recordQueued := func(raw string) {
-					if id, found := strings.CutPrefix(raw, "optimize:"); found {
-						if clean, ok := normalizeHUDConversationID(id); ok && clean != "" {
-							optimizeIDs[clean] = struct{}{}
-						}
-						return
-					}
+
 					clean, ok := normalizeHUDConversationID(raw)
 					if !ok || clean == "" {
 						hasRefreshSignal = true
@@ -66,12 +61,7 @@ func (s *StudioService) startHUDPushWorkerLocked(ctx context.Context) {
 				if ctx.Err() != nil || s.cdpManager == nil {
 					continue
 				}
-				for convID := range optimizeIDs {
-					payload, err := json.Marshal(map[string]string{"kind": "optimize_logs_changed", "conversation_id": convID})
-					if err == nil {
-						s.cdpManager.BroadcastMetrics(string(payload))
-					}
-				}
+
 				if len(queuedIDs) == 0 {
 					if hasRefreshSignal {
 						refreshPayload, err := json.Marshal(&model.ComposerHUDMetrics{
@@ -117,11 +107,7 @@ func (s *StudioService) notifyActivityLogged(record *model.ActivityLog) {
 		return
 	}
 	if record.CompressionState != nil && isAuxiliaryHUDCompressionState(*record.CompressionState) {
-		if *record.CompressionState == "prompt_optimize" && record.SessionID != nil {
-			if id, ok := normalizeHUDConversationID(*record.SessionID); ok && id != "" {
-				s.enqueueHUDPush("optimize:" + id)
-			}
-		}
+
 		return
 	}
 	rawID := ""

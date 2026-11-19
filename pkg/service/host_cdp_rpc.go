@@ -300,13 +300,7 @@ func (s *StudioService) handleCDPBridgeRequest(
 			return "", fmt.Errorf("序列化 HUD 指标失败: %w", err)
 		}
 		return string(raw), nil
-	case "get_optimize_logs":
-		page, err := s.getPromptOptimizeLogs(ctx, hostType, rawConvID)
-		if err != nil {
-			return "", err
-		}
-		raw, err := json.Marshal(page)
-		return string(raw), err
+
 	case hudBridgeActionOptimize:
 		ctx = context.WithValue(ctx, promptOptimizeHostKey{}, hostType)
 		out, err := s.optimizePromptWithEndpoint(ctx, model.PromptOptimizeRequest{

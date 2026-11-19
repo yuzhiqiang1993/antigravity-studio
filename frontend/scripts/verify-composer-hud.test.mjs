@@ -25,16 +25,6 @@ function createFakeDOMSandbox(options = {}) {
   let nowMs = options.initialNowMs ?? 1700000000000;
   let intervalSeq = 0;
   const intervals = new Map();
-  const timeouts = new Set();
-  const trackedSetTimeout = (fn, ms) => {
-    const id = setTimeout(() => { timeouts.delete(id); fn(); }, ms);
-    timeouts.add(id);
-    return id;
-  };
-  const trackedClearTimeout = (id) => {
-    timeouts.delete(id);
-    clearTimeout(id);
-  };
 
   class FakeDate extends Date {
     constructor(...args) {
@@ -377,8 +367,8 @@ function createFakeDOMSandbox(options = {}) {
     URLSearchParams,
     ResizeObserver: FakeResizeObserver,
     MutationObserver: FakeMutationObserver,
-    setTimeout: trackedSetTimeout,
-    clearTimeout: trackedClearTimeout,
+    setTimeout,
+    clearTimeout,
     setInterval: fakeSetInterval,
     clearInterval: fakeClearInterval,
     Object,
@@ -426,8 +416,6 @@ function createFakeDOMSandbox(options = {}) {
     flushRAF,
     advanceTime,
     activeIntervalCount: () => intervals.size,
-    activeTimeoutCount: () => timeouts.size,
-    activeListenerCount: () => [...listeners.values()].reduce((sum, set) => sum + set.size, 0),
     mutationObservers,
     triggerMutations: (mutations = [{ target: input, type: 'childList' }]) => {
       for (const obs of mutationObservers) {
@@ -606,11 +594,11 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(sparkEl.textContent, '', 'Optimize icon slot must not fall back to raw text');
   assert.equal(sparkSvg.getAttribute('width'), '13');
   assert.equal(sparkSvg.getAttribute('height'), '13');
-  assert.equal(optBtn.getAttribute('aria-label'), '优化提示词（Gemini Flash 极速）');
+  assert.equal(optBtn.getAttribute('aria-label'), '优化提示词（跟随默认轻量模型）');
   const optTipTitle = optBtn.querySelector('.agy-studio-hud-opt-tip-title');
   const optTipModel = optBtn.querySelector('.agy-studio-hud-opt-tip-model');
   assert.equal(optTipTitle?.textContent, '优化提示词');
-  assert.equal(optTipModel?.textContent, 'Gemini Flash 极速');
+  assert.equal(optTipModel?.textContent, '跟随默认轻量模型');
   assert.equal(optBtn.classList.contains('is-hidden'), true, 'Optimize icon must stay hidden while input is empty');
   assert.match(hud.textContent, /--%/);
   assert.doesNotMatch(hud.textContent, /t\/s/);
@@ -644,8 +632,9 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(optBtn.classList.contains('is-loading'), true);
   assert.equal(optTipTitle?.textContent, '正在优化 · 点击停止');
   assert.equal(optTipModel?.classList.contains('is-hidden'), true);
-  const optCall = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
-  assert.ok(optCall, 'clicking optimize button should invoke optimize_prompt bridge action');
+  const optCalls = env.bridgeCalls.filter((c) => c.action === 'optimize_prompt');
+  assert.equal(optCalls.length, 1, 'one click should start exactly one optimization');
+  const [optCall] = optCalls;
   env.window.__studioOnBridgeReply(
     optCall.reqId,
     JSON.stringify({ optimized_text: '请精确重构提示词并附带单测。', model_id: 'gemini-3-flash', duration_ms: 320 })
@@ -1432,236 +1421,6 @@ test('composer_hud opens perf popover when hovering metrics row and displays ses
   env.window.__studioHudUnmount();
 });
 
-test('composer_hud loads polish history on click with empty input and renders only safe model metrics', async () => {
-  const convId = '11111111-1111-4111-8111-111111111111';
-  const env = createFakeDOMSandbox({ cascadeId: convId, storage: { agy_studio_hud_top_collapsed: '1' } });
-  try {
-    const hud = env.hud();
-    const button = hud.querySelector('.agy-studio-hud-history-btn');
-    const wrap = hud.querySelector('.agy-studio-hud-history');
-    const pop = hud.querySelector('.agy-studio-hud-history-pop');
-    const list = hud.querySelector('.agy-studio-hud-history-list');
-    const calls = () => env.bridgeCalls.filter((c) => c.action === 'get_optimize_logs');
-    assert.equal(hud.querySelector('.agy-studio-hud-btn').classList.contains('is-hidden'), true);
-    assert.ok(button && !button.classList.contains('is-hidden'), 'history remains available with empty input');
-    assert.equal(calls().length, 0);
-    button.dispatchEvent({ type: 'mouseenter' });
-    assert.equal(calls().length, 0, 'hover must not load history');
-    button.click();
-    assert.equal(wrap.classList.contains('is-open'), true);
-    assert.equal(button.getAttribute('aria-expanded'), 'true');
-    assert.equal(calls().length, 1);
-    assert.equal(calls()[0].conversationId, convId);
-    assert.match(list.textContent, /正在加载/);
-    env.window.__studioOnMetricsUpdate({ conversation_id: convId, language: 'en-US', context: null, performance: null });
-    env.flushRAF();
-    assert.equal(wrap.classList.contains('is-open'), true, 'language update preserves history while collapsed and loading');
-    assert.match(list.textContent, /Loading/);
-    env.window.__studioOnMetricsUpdate({ conversation_id: convId, language: 'zh-CN', context: null, performance: null });
-    env.flushRAF();
-    const base = { timestamp: 1700000000000, duration_ms: 1234, model_id: '<img src=x onerror=secret>' };
-    env.window.__studioOnBridgeReply(calls()[0].reqId, {
-      persistence_enabled: true,
-      items: [
-        { ...base, status_code: 200, input_tokens: 0, output_tokens: 12, total_tokens: 12, provider_name: 'secret-provider', routed_account_email: 'secret@example.com', request_body: 'secret-prompt', extra_metadata_json: 'secret-metadata' },
-        { ...base, status_code: 500, error_message: 'secret-error', input_tokens: null, output_tokens: null },
-        { ...base, status_code: 499 },
-        { ...base, status_code: 504 },
-        { ...base, status_code: 0 },
-        { ...base, status_code: 200, error_source: 'REQUEST_CANCELLED' },
-        { ...base, status_code: 500, error_source: 'REQUEST_TIMEOUT' },
-      ],
-    });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    const rows = list.querySelectorAll('.agy-studio-hud-history-row');
-    assert.equal(rows.length, 7);
-    for (const status of ['模型调用成功', '模型调用失败', '模型调用取消', '模型调用超时', '模型调用进行中']) assert.ok(list.textContent.includes(status));
-    assert.match(rows[0].textContent, /1\.23 s/);
-    assert.match(rows[0].textContent, /2023/);
-    assert.match(rows[0].textContent, /Token · 输入 0 · 输出 12 · 总计 12/);
-    assert.doesNotMatch(rows[1].textContent, /Token/);
-    assert.equal(list.querySelector('img'), null, 'model text is not parsed as markup');
-    assert.doesNotMatch(pop.textContent, /secret-provider|secret@example|secret-prompt|secret-metadata|secret-error/);
-    env.document.dispatchEvent({ type: 'click', target: list });
-    assert.equal(wrap.classList.contains('is-open'), true, 'clicking inside does not close the panel');
-    env.window.__studioOnMetricsUpdate({ conversation_id: convId, language: 'en-US', context: null, performance: null });
-    env.flushRAF();
-    env.advanceTime(6000);
-    assert.equal(calls().length, 1, 'metrics polling and language changes must not fetch history');
-    assert.match(list.textContent, /Model call succeeded/);
-    assert.equal(wrap.classList.contains('is-open'), true, 'language update preserves loaded history while collapsed');
-    assert.doesNotMatch(pop.textContent, /[\u4e00-\u9fff]/);
-    env.document.dispatchEvent({ type: 'keydown', key: 'Escape' });
-    assert.equal(button.getAttribute('aria-expanded'), 'false');
-    assert.equal(list.textContent, '');
-    button.click();
-    assert.equal(calls().length, 2, 'reopening fetches fresh history');
-    env.window.__studioOnBridgeReply(calls()[1].reqId, { persistence_enabled: false, items: [] });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.match(pop.textContent, /Log persistence is off/);
-    assert.match(list.textContent, /No polish records/);
-  } finally {
-    env.window.__studioHudUnmount();
-  }
-});
-
-test('composer_hud isolates polish history replies across switches, reopening, missing IDs and unmount', async () => {
-  const convA = '11111111-1111-4111-8111-111111111111';
-  const convB = '22222222-2222-4222-8222-222222222222';
-  const env = createFakeDOMSandbox({ cascadeId: convA });
-  const button = env.hud().querySelector('.agy-studio-hud-history-btn');
-  const list = env.hud().querySelector('.agy-studio-hud-history-list');
-  const lastCall = () => env.bridgeCalls.findLast((c) => c.action === 'get_optimize_logs');
-  const reply = (call, model) => env.window.__studioOnBridgeReply(call.reqId, { persistence_enabled: true, items: [{ status_code: 200, model_id: model }] });
-  try {
-    button.click();
-    const oldA = lastCall();
-    env.convView.setAttribute('data-cascade-id', convB);
-    env.triggerMutations();
-    assert.equal(button.getAttribute('aria-expanded'), 'false');
-    assert.equal(list.textContent, '');
-    button.click();
-    const oldB = lastCall();
-    assert.equal(oldB.conversationId, convB);
-    reply(oldA, 'stale-A');
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.doesNotMatch(list.textContent, /stale-A/);
-    // Queue a resolved response, then close/reopen before its Promise callback runs.
-    reply(oldB, 'stale-B');
-    button.click();
-    button.click();
-    const currentB = lastCall();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.doesNotMatch(list.textContent, /stale-B/);
-    reply(currentB, 'current-B');
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.match(list.textContent, /current-B/);
-    env.convView.setAttribute('data-cascade-id', 'new');
-    env.triggerMutations();
-    assert.equal(list.textContent, '');
-    const callCount = env.bridgeCalls.filter((c) => c.action === 'get_optimize_logs').length;
-    button.click();
-    assert.match(list.textContent, /尚无会话 ID/);
-    assert.equal(env.bridgeCalls.filter((c) => c.action === 'get_optimize_logs').length, callCount);
-    assert.doesNotMatch(list.textContent, /current-B/);
-    env.convView.setAttribute('data-cascade-id', convA);
-    env.triggerMutations();
-    button.click();
-    const pendingA = lastCall();
-    env.window.__studioHudUnmount();
-    reply(pendingA, 'after-unmount');
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.equal(list.textContent, '');
-    assert.equal(env.activeTimeoutCount(), 0);
-    assert.equal(env.activeIntervalCount(), 0);
-    assert.equal(env.activeListenerCount(), 0);
-  } finally {
-    env.window.__studioHudUnmount();
-  }
-});
-
-test('composer_hud refreshes open polish history once after completion or cancel, never for another conversation', async () => {
-  const convA = '11111111-1111-4111-8111-111111111111';
-  const convB = '22222222-2222-4222-8222-222222222222';
-  const env = createFakeDOMSandbox({ cascadeId: convA });
-  try {
-    const opt = env.hud().querySelector('.agy-studio-hud-btn');
-    const history = env.hud().querySelector('.agy-studio-hud-history-btn');
-    const calls = () => env.bridgeCalls.filter((c) => c.action === 'get_optimize_logs');
-    const optimize = () => {
-      env.input.textContent = 'unchanged prompt';
-      env.document.dispatchEvent({ type: 'input', target: env.input });
-      env.document.dispatchEvent({ type: 'click', target: opt });
-      opt.click();
-      return env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
-    };
-    const complete = async (call) => {
-      env.window.__studioOnBridgeReply(call.reqId, { optimized_text: 'unchanged prompt' });
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    };
-    history.click();
-    const first = optimize();
-    assert.equal(first.conversationId, convA);
-    assert.equal(history.getAttribute('aria-expanded'), 'true');
-    await complete(first);
-    assert.equal(calls().length, 2, 'completion refreshes once even while initial history load is pending');
-    const second = optimize();
-    opt.click();
-    assert.equal(calls().length, 3, 'cancel refreshes once');
-    assert.equal(env.bridgeCalls.findLast((c) => c.action === 'cancel_optimize').conversationId, convA);
-    await complete(second);
-    assert.equal(calls().length, 3, 'late canceled reply does not refresh again');
-    const third = optimize();
-    env.convView.setAttribute('data-cascade-id', convB);
-    env.triggerMutations();
-    history.click();
-    assert.equal(calls().at(-1).conversationId, convB);
-    await complete(third);
-    assert.equal(calls().length, 4, 'finishing A must not reload B history');
-    history.click();
-    const fourth = optimize();
-    await complete(fourth);
-    assert.equal(calls().length, 4, 'closed history stays lazy');
-
-    const notify = (conversationId) => env.window.__studioOnMetricsUpdate(JSON.stringify({ kind: 'optimize_logs_changed', conversation_id: conversationId }));
-    env.window.__studioOnMetricsUpdate({ conversation_id: convB, context: { used_tokens: 100, limit_tokens: 1000, used_percent: 10 }, performance: null });
-    env.flushRAF();
-    const topText = env.topHud().textContent;
-    const contextText = env.hud().querySelector('.agy-studio-hud-pct').textContent;
-    notify(convB);
-    assert.equal(calls().length, 4, 'persisted notification does not query while closed');
-    assert.equal(env.pendingRAFCount(), 0, 'notification must not schedule telemetry rendering');
-    history.click();
-    const beforePersist = calls().at(-1);
-    notify(convA);
-    notify('');
-    assert.equal(calls().length, 5, 'other or missing conversation IDs do not query');
-    // A pre-persistence reply is already queued when the durable notification arrives.
-    env.window.__studioOnBridgeReply(beforePersist.reqId, { persistence_enabled: true, items: [{ status_code: 0, model_id: 'stale-before-persist' }] });
-    notify(convB);
-    assert.equal(calls().length, 6, 'durable notification refreshes the open current conversation');
-    const persisted = calls().at(-1);
-    assert.equal(persisted.conversationId, convB);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    const list = env.hud().querySelector('.agy-studio-hud-history-list');
-    assert.equal(list.textContent.includes('stale-before-persist'), false);
-    env.window.__studioOnBridgeReply(persisted.reqId, { persistence_enabled: true, items: [{ status_code: 499, model_id: 'persisted-cancel' }] });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.match(list.textContent, /persisted-cancel/);
-    assert.match(list.textContent, /模型调用取消/);
-    assert.equal(env.pendingRAFCount(), 0);
-    env.flushRAF();
-    assert.equal(env.topHud().textContent, topText, 'history notifications preserve top telemetry');
-    assert.equal(env.hud().querySelector('.agy-studio-hud-pct').textContent, contextText);
-    env.window.__studioHudUnmount();
-    notify(convB);
-    assert.equal(calls().length, 6, 'notifications after unmount do not query');
-  } finally {
-    env.window.__studioHudUnmount();
-  }
-});
-
-test('composer_hud shows safe history errors and bounds the history list to twenty records', async () => {
-  const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
-  try {
-    const button = env.hud().querySelector('.agy-studio-hud-history-btn');
-    const list = env.hud().querySelector('.agy-studio-hud-history-list');
-    const lastCall = () => env.bridgeCalls.findLast((c) => c.action === 'get_optimize_logs');
-    button.click();
-    env.window.__studioOnBridgeReply(lastCall().reqId, { error: 'secret backend payload' });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.match(list.textContent, /记录加载失败/);
-    assert.equal(list.textContent.includes('secret'), false);
-    button.click();
-    button.click();
-    env.window.__studioOnBridgeReply(lastCall().reqId, { persistence_enabled: true, items: Array.from({ length: 25 }, (_, i) => ({ status_code: 200, model_id: 'model-' + i })) });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.equal(list.querySelectorAll('.agy-studio-hud-history-row').length, 20);
-  } finally {
-    env.window.__studioHudUnmount();
-  }
-});
-
 test('composer_hud optimizes prompt without requiring manual select-all and guards stale writebacks', async () => {
   const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
   const hud = env.hud();
@@ -2158,6 +1917,37 @@ test('composer_hud preserves contextScopeItemMention chip via update() in tree-s
   env.window.__studioHudUnmount();
 });
 
+test('composer_hud clears a stale optimization model and surfaces the server selection error without changing input', async () => {
+  const conversation_id = '11111111-1111-4111-8111-111111111111';
+  const env = createFakeDOMSandbox({ cascadeId: conversation_id });
+  const btn = env.hud().querySelector('.agy-studio-hud-btn');
+  const update = (fields) => {
+    env.window.__studioOnMetricsUpdate({ conversation_id, source_kind: 'empty', ...fields });
+    env.flushRAF();
+    return btn.getAttribute('aria-label');
+  };
+  // Go may omit optimize_model when the configuration is empty.
+  for (const empty of [{ optimize_model: ' ' }, {}]) {
+    assert.equal(update({ optimize_model: 'fixture-model' }), '优化提示词（fixture-model）');
+    assert.equal(update(empty), '优化提示词（跟随默认轻量模型）');
+  }
+  const original = '测试输入';
+  env.input.textContent = original;
+  env.document.dispatchEvent({ type: 'input', target: env.input });
+  btn.click();
+  const requests = env.bridgeCalls.filter((c) => c.action === 'optimize_prompt');
+  assert.equal(requests.length, 1);
+  const [req] = requests;
+  assert.deepEqual(req, { action: 'optimize_prompt', reqId: req.reqId, text: original, conversationId: conversation_id });
+  const error = '请先在 Studio 设置中选择提示词优化模型';
+  env.window.__studioOnBridgeReply(req.reqId, JSON.stringify({ ok: false, error }));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(env.hud().querySelector('.agy-studio-hud-toast').textContent, error);
+  assert.equal(btn.classList.contains('is-error'), true);
+  assert.equal(env.input.textContent, original);
+  env.window.__studioHudUnmount();
+});
+
 test('composer_hud allows user to stop in-flight optimization immediately and ignores late replies', async () => {
   const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
   const hud = env.hud();
@@ -2452,7 +2242,7 @@ test('composer_hud supports en-US initialization and hot language switching with
   assert.equal(hasHan(enHud.textContent), false, `HUD footer should have no Chinese in en-US: ${enHud.textContent}`);
   assert.equal(hasHan(enTop.textContent), false, `HUD top bar should have no Chinese in en-US: ${enTop.textContent}`);
   assert.equal(enHud.querySelector('.agy-studio-hud-opt-tip-title').textContent, 'Polish Prompt');
-  assert.equal(enHud.querySelector('.agy-studio-hud-opt-tip-model').textContent, 'Gemini Flash (Fast)');
+  assert.equal(enHud.querySelector('.agy-studio-hud-opt-tip-model').textContent, 'Use the default lightweight model');
   enEnv.window.__studioHudUnmount();
 
   // 场景 B：默认中文挂载后，通过热刷新信标与指标推送切换到 en-US，再切回 zh-CN

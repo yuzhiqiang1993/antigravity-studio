@@ -672,43 +672,31 @@ func TestOptimizePromptViaService(t *testing.T) {
 	}
 
 	// 官方直连也持久化，归属固定到发起宿主及会话；缺失 usage 不填零。
-	var optimizeRows []model.ActivityLog
+	var optimizePage model.ActivityLogPage
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		optimizeRows, err = svc.activityStore.ListPromptOptimizeLogs(context.Background(), optimizeConvID, "ide")
+		optimizePage, err = svc.activityStore.QueryLogsMulti(1, 20, "提示词优化", "", 0, &model.ActivityLogFilter{
+			Sessions: []string{optimizeConvID}, Clients: []string{"ide"}, OnlyAiChat: true,
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(optimizeRows) == 1 {
+		if optimizePage.Total > 0 {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if len(optimizeRows) != 1 {
-		t.Fatalf("official optimize log count=%d", len(optimizeRows))
+	if optimizePage.Total != 1 || len(optimizePage.Items) != 1 {
+		t.Fatalf("official optimize log count=%d", optimizePage.Total)
 	}
-	optRow := optimizeRows[0]
+	optRow := optimizePage.Items[0]
 	if optRow.StatusCode != 200 || optRow.HasPayload || optRow.InputTokens != nil || optRow.TotalTokens != nil || optRow.FirstTokenMs != nil || optRow.TokensPerSecond != nil {
 		t.Fatalf("unexpected optimize log: %+v", optRow)
 	}
 	if optRow.RoutedAccountEmail == nil || *optRow.RoutedAccountEmail != "opt@example.com" || optRow.ExtraMetadataJSON == nil || !strings.Contains(*optRow.ExtraMetadataJSON, "prompt_optimize_operation_id") {
 		t.Fatalf("missing optimize attribution: %+v", optRow)
 	}
-	pageJSON, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeIDE, "t1", `{"action":"get_optimize_logs","conversationId":"`+optimizeConvID+`"}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(pageJSON, "opt@example.com") || strings.Contains(pageJSON, "test-access-token") || strings.Contains(pageJSON, "帮我查") {
-		t.Fatalf("HUD history leaked private fields: %s", pageJSON)
-	}
-	var page promptOptimizeLogPage
-	if err := json.Unmarshal([]byte(pageJSON), &page); err != nil || !page.PersistenceEnabled || len(page.Items) != 1 {
-		t.Fatalf("history page=%+v err=%v", page, err)
-	}
-	otherPage, err := svc.getPromptOptimizeLogs(context.Background(), model.HostTypeApp, optimizeConvID)
-	if err != nil || len(otherPage.Items) != 0 {
-		t.Fatalf("cross-host history leaked: %+v %v", otherPage, err)
-	}
+
 	if metrics, agg, _ := svc.queryHUDGatewaySession(context.Background(), optimizeConvID, "concise", 0, "zh-CN"); metrics != nil || agg.RequestCount != 0 || agg.TotalTokens != 0 {
 		t.Fatal("optimization polluted main HUD metrics")
 	}
@@ -926,7 +914,11 @@ func TestRecordPromptOptimizeAttemptBoundaries(t *testing.T) {
 	svc, _ := newTestStudioServiceForCDP(t)
 	svc.pricingCatalog = store.NewPricingCatalogFromJSON([]byte(`{"gemini-3-flash":{"input":1,"output":2,"reasoning":2}}`))
 	// 复用组合根的落盘通知入口，不启动 HUD worker 或连接真实宿主。
-	svc.activityStore.SetRecordListener(func(row *model.ActivityLog) { NotifyActivityLogged(svc, row) })
+	persisted := make(chan struct{}, 1)
+	svc.activityStore.SetRecordListener(func(row *model.ActivityLog) {
+		NotifyActivityLogged(svc, row)
+		persisted <- struct{}{}
+	})
 	t.Cleanup(func() { svc.activityStore.SetRecordListener(nil) })
 
 	const secret = "private-prompt-token-and-upstream-url"
@@ -978,18 +970,23 @@ func TestRecordPromptOptimizeAttemptBoundaries(t *testing.T) {
 				StatusCode: tc.status, Err: tc.err, RequestBody: []byte(request), ResponseBody: []byte(response),
 			})
 			select {
-			case got := <-svc.hudPushCh:
-				if got != "optimize:"+convID {
-					t.Fatalf("persisted notification=%q, want optimize:%s", got, convID)
-				}
+			case <-persisted:
 			case <-time.After(3 * time.Second):
-				t.Fatal("missing persisted optimize notification")
+				t.Fatal("optimization was not recorded")
 			}
-			rows, err := svc.activityStore.ListPromptOptimizeLogs(context.Background(), convID, "ide")
-			if err != nil || len(rows) != 1 {
-				t.Fatalf("persisted rows=%d err=%v", len(rows), err)
+			if len(svc.hudPushCh) != 0 {
+				t.Fatal("optimization logs must not trigger a HUD push")
 			}
-			row := rows[0]
+			page, err := svc.activityStore.QueryLogsMulti(1, 1, "提示词优化", "", 0, &model.ActivityLogFilter{
+				Sessions: []string{convID}, Clients: []string{"ide"}, OnlyAiChat: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if page.Total != 1 || len(page.Items) != 1 {
+				t.Fatalf("persisted optimization logs: total=%d items=%d, want one", page.Total, len(page.Items))
+			}
+			row := page.Items[0]
 			if !row.IsOfficialPassthrough || row.StatusCode != tc.status {
 				t.Fatalf("unexpected official attempt: %+v", row)
 			}
