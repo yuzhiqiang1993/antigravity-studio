@@ -53,12 +53,14 @@ func (s *StudioService) queryHUDCascadeRPCSnapshot(
 		if t.ReasoningTokens > 0 {
 			rpcReasoning += t.ReasoningTokens
 		}
+		// EstimateCost 要求 output 与 reasoning 互斥；t.OutputTokens 包含推理 Token，算价时扣除思考部分。
+		outTextTokens := max(int64(0), t.OutputTokens-t.ReasoningTokens)
 		c := s.estimateHUDActivityCost(
 			t.ModelID,
 			true,
 			"",
 			int(t.InputTokens),
-			int(t.OutputTokens),
+			int(outTextTokens),
 			int(t.CacheReadTokens),
 			int(t.CacheWriteTokens),
 			int(t.ReasoningTokens),
@@ -198,12 +200,13 @@ func (s *StudioService) buildHUDMetricsFromSessionDB(
 		if r.Reasoning > 0 {
 			dbReasoning += r.Reasoning
 		}
+		// EstimateCost 要求 output 与 reasoning 互斥；r.OutputTotal 已含思考 Token，须传 r.OutputText。
 		c := s.estimateHUDActivityCost(
 			r.ModelID,
 			true,
 			"",
 			int(r.InputTokens),
-			int(r.OutputTotal),
+			int(r.OutputText),
 			int(r.CacheRead),
 			int(r.CacheWrite),
 			int(r.Reasoning),

@@ -254,7 +254,16 @@ func (ar ActivityRecorder) RecordTerminal(p terminalActivityParams) {
 	if pricingModelID == "" {
 		pricingModelID = p.ModelID
 	}
-	metaMap := s.activityUsageMetadataWithIdentity(pricingModelID, p.Identity, p.Metrics, p.UsageComplete, p.IsOfficial, p.Session.CompressionState)
+	pricingIdentity := p.Identity
+	if pricingIdentity == nil && p.IsOfficial &&
+		(p.Attribution.RequestedModelID != "" || p.Attribution.UpstreamModelID != "" || p.Attribution.ResponseModelID != "") {
+		pricingIdentity = &model.ActivityModelIdentity{
+			RequestedModelID: nonEmptyString(p.Attribution.RequestedModelID),
+			RuntimeModelID:   nonEmptyString(p.Attribution.UpstreamModelID),
+			ResponseModelID:  nonEmptyString(p.Attribution.ResponseModelID),
+		}
+	}
+	metaMap := s.activityUsageMetadataWithIdentity(pricingModelID, pricingIdentity, p.Metrics, p.UsageComplete, p.IsOfficial, p.Session.CompressionState)
 	ApplyPurposeToMetadata(metaMap, p.Session.Purpose)
 	if p.Metrics != nil {
 		if p.Metrics.OutputText != "" {

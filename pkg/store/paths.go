@@ -114,6 +114,11 @@ func (p *AppDataPaths) ExchangeRateCacheFile() string {
 	return filepath.Join(p.RootDir(), "exchange_rate_cache.json")
 }
 
+// PricingCatalogFile 返回 Studio 主目录下的 pricing_catalog.json 绝对路径
+func (p *AppDataPaths) PricingCatalogFile() string {
+	return filepath.Join(p.RootDir(), "pricing_catalog.json")
+}
+
 // SharedRuntimeDir 返回共享运行时目录（~/.gemini/antigravity）
 func (p *AppDataPaths) SharedRuntimeDir() string {
 	userHome, err := os.UserHomeDir()

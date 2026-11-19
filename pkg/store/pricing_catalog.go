@@ -93,19 +93,21 @@ type PricingCatalog struct {
 	providerNamespaces map[string][]string
 	revision           string
 	filePath           string
+	primaryPath        string // Studio 主目录默认路径；运行期生成后可自动接管宿主回退路径
 	defaultPath        string
 	defaultData        *pricingData // FromJSON 的内存默认目录
 	frozen             bool
 }
 
 // NewPricingCatalog 创建计价目录引擎，优先读取 Studio 自身目录，
-// 缺失时自动探测并复用宿主已有的 pricing_catalog.json。
+// 缺失时自动探测并复用宿主已有的 pricing_catalog.json；运行期主目录文件就绪后自动切回。
 func NewPricingCatalog(paths ...*AppDataPaths) *PricingCatalog {
 	p := NewAppDataPaths()
 	if len(paths) > 0 && paths[0] != nil {
 		p = paths[0]
 	}
-	catalogPath := filepath.Join(p.RootDir(), "pricing_catalog.json")
+	primaryPath := p.PricingCatalogFile()
+	catalogPath := primaryPath
 	if fi, err := os.Stat(catalogPath); err != nil || fi.Size() == 0 {
 		userHome, _ := os.UserHomeDir()
 		candidates := []string{
@@ -120,7 +122,21 @@ func NewPricingCatalog(paths ...*AppDataPaths) *PricingCatalog {
 			}
 		}
 	}
-	return NewPricingCatalogFromFile(catalogPath)
+	pc := NewPricingCatalogFromFile(catalogPath)
+	pc.primaryPath = primaryPath
+	return pc
+}
+
+// ValidatePricingJSON 校验原始定价 JSON 是否可被目录引擎无错解析，并返回有效费率键数。
+func ValidatePricingJSON(raw []byte) (int, error) {
+	parsed, err := parsePricingJSON(raw)
+	if err != nil {
+		return 0, err
+	}
+	if len(parsed.rates) == 0 {
+		return 0, fmt.Errorf("pricing catalog contains no valid model rates")
+	}
+	return len(parsed.rates), nil
 }
 
 // NewPricingCatalogFromFile 保留旧构造签名；加载失败得到空目录。
@@ -177,6 +193,12 @@ func (pc *PricingCatalog) ConfigureWithOverrides(
 	normNamespaces := normalizeProviderNamespaces(providerNamespaces)
 	if filePath == "" {
 		filePath = pc.defaultPath
+		if pc.primaryPath != "" && pc.primaryPath != filePath {
+			if fi, err := os.Stat(pc.primaryPath); err == nil && fi.Size() > 0 {
+				filePath = pc.primaryPath
+				pc.defaultPath = pc.primaryPath
+			}
+		}
 	}
 	return pc.configureLocked(filePath, normalized, normOverrides, rawOverrides, normNamespaces)
 }
@@ -1094,7 +1116,18 @@ func normalizePricingSearchText(s string) string {
 	return b.String()
 }
 
+func containsAllPricingTokens(raw, norm string, tokens []string) bool {
+	for _, tok := range tokens {
+		if !strings.Contains(raw, tok) && !strings.Contains(norm, tok) {
+			return false
+		}
+	}
+	return true
+}
+
 // SearchRates 在已加载的费率目录中检索参考模型单价，优先排序主流直连与官方服务商。
+// 不含 "/" 的连字符模型查询（如 gemini-4-neon）仅要求全部词元命中 modelID，
+// 避免服务商名（如 neon/gemini-4-argon）跨字段拼凑误命中。
 func (pc *PricingCatalog) SearchRates(query string, limit int) []model.PricingCatalogCandidate {
 	if limit <= 0 || limit > 100 {
 		limit = 30
@@ -1102,6 +1135,8 @@ func (pc *PricingCatalog) SearchRates(query string, limit int) []model.PricingCa
 	rawQuery := strings.ToLower(strings.TrimSpace(query))
 	normQuery := normalizePricingSearchText(rawQuery)
 	tokens := strings.Fields(normQuery)
+	hasQuerySlash := strings.Contains(rawQuery, "/")
+	hasQuerySpace := strings.ContainsAny(rawQuery, " \t")
 
 	pc.mu.RLock()
 	defer pc.mu.RUnlock()
@@ -1123,13 +1158,21 @@ func (pc *PricingCatalog) SearchRates(query string, limit int) []model.PricingCa
 			provider, modelID = "", key
 		}
 		normKey := normalizePricingSearchText(key)
+		normModelID := normalizePricingSearchText(modelID)
 		matched := len(tokens) == 0
+		modelDirectMatch := false
 		if !matched {
-			matched = true
-			for _, tok := range tokens {
-				if !strings.Contains(key, tok) && !strings.Contains(normKey, tok) {
-					matched = false
-					break
+			if hasQuerySlash {
+				matched = containsAllPricingTokens(key, normKey, tokens)
+			} else if containsAllPricingTokens(modelID, normModelID, tokens) {
+				matched = true
+				modelDirectMatch = true
+			} else if provider != "" {
+				normProvider := normalizePricingSearchText(provider)
+				if len(tokens) == 1 {
+					matched = strings.Contains(provider, tokens[0]) || strings.Contains(normProvider, tokens[0])
+				} else if hasQuerySpace && (provider == tokens[0] || strings.HasPrefix(provider, tokens[0]) || normProvider == tokens[0]) {
+					matched = containsAllPricingTokens(modelID, normModelID, tokens[1:])
 				}
 			}
 		}
@@ -1138,10 +1181,13 @@ func (pc *PricingCatalog) SearchRates(query string, limit int) []model.PricingCa
 		}
 
 		score := majorPricingProviders[provider]
+		if modelDirectMatch {
+			score += 40
+		}
 		if rawQuery != "" {
 			if key == rawQuery || modelID == rawQuery {
 				score += 500
-			} else if strings.HasSuffix(key, "/"+rawQuery) || normalizePricingSearchText(modelID) == normQuery {
+			} else if strings.HasSuffix(key, "/"+rawQuery) || normModelID == normQuery {
 				score += 320
 			} else if strings.HasPrefix(modelID, rawQuery) {
 				score += 180

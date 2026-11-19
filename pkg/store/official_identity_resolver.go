@@ -44,6 +44,7 @@ var (
 
 	displayTrailingBracketRegex = regexp.MustCompile(`(?i)\s*\((?:high|medium|low|minimal|thinking|tiered|adaptive|x-?high|max|auto|default|off|disabled)\)$`)
 	displayRoleSuffixRegex      = regexp.MustCompile(`(?i)\s*\((?:orchestrator|worker)\)$`)
+	displayRolePrefixRegex      = regexp.MustCompile(`(?i)^(?:orchestrator|worker)\s*\(([^()]+)\)$`)
 )
 
 // LookupPlaceholder 查表还原官方占位符（如 MODEL_PLACEHOLDER_M*）对应的规范模型 ID。
@@ -90,7 +91,7 @@ func (r *OfficialIdentityRegistry) ResolveCanonicalDisplayName(canonicalID strin
 	return FormatOfficialDisplayName(cleaned)
 }
 
-// PricingFallbackKeys 为官方内部编排/Worker 别名推导基础计价规范 ID（不改变统计归类身份）。
+// PricingFallbackKeys 为官方内部编排/Worker/安全审查别名推导基础计价规范 ID（不改变统计归类身份）。
 func (r *OfficialIdentityRegistry) PricingFallbackKeys(canonicalID string) []string {
 	cleaned := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(canonicalID)))
 	if cleaned == "" || r == nil {
@@ -99,6 +100,11 @@ func (r *OfficialIdentityRegistry) PricingFallbackKeys(canonicalID string) []str
 	r.mu.RLock()
 	disp := strings.TrimSpace(r.canonicalDisplayNames[cleaned])
 	var out []string
+	// 1. 剥离官方内部衍生功能后缀（如 -sonar 安全护栏变体沿用底层模型单价）。
+	if base, ok := strings.CutSuffix(cleaned, "-sonar"); ok && base != "" {
+		out = appendUniqueString(out, base)
+	}
+	// 2. 匹配「模型名 (Orchestrator/Worker)」尾部角色格式。
 	if disp != "" {
 		baseDisp := strings.TrimSpace(displayRoleSuffixRegex.ReplaceAllString(disp, ""))
 		if baseDisp != "" && !strings.EqualFold(baseDisp, disp) {
@@ -115,6 +121,50 @@ func (r *OfficialIdentityRegistry) PricingFallbackKeys(canonicalID string) []str
 			}
 			if unique && matched != "" {
 				out = appendUniqueString(out, matched)
+			}
+		}
+	}
+	// 3. 泛化匹配「Orchestrator/Worker (<Series>)」前置角色格式（如 Orchestrator (Neon) / Orchestrator (Argon)）
+	// 或形如 gemini-pro-orchestrator-<series> 的编排 ID，自动关联同系列基础模型。
+	if len(out) == 0 && (strings.Contains(strings.ToLower(cleaned+" "+disp), "orchestrator") || strings.Contains(strings.ToLower(cleaned+" "+disp), "worker")) {
+		seriesHint := ""
+		if m := displayRolePrefixRegex.FindStringSubmatch(disp); len(m) == 2 {
+			seriesHint = strings.ToLower(strings.TrimSpace(m[1]))
+		}
+		if seriesHint == "" {
+			if idx := strings.LastIndex(cleaned, "-"); idx >= 0 && idx+1 < len(cleaned) {
+				tail := cleaned[idx+1:]
+				switch tail {
+				case "pro", "flash", "lite", "ultra", "mini", "nano", "agy", "g1", "orchestrator", "worker":
+				default:
+					seriesHint = tail
+				}
+			}
+		}
+		if seriesHint != "" {
+			var seriesBases []string
+			suffixID := "-" + seriesHint
+			suffixDisp := " " + seriesHint
+			for otherID, otherDisp := range r.canonicalDisplayNames {
+				if otherID == cleaned || strings.Contains(otherID, "orchestrator") || strings.Contains(otherID, "worker") || isQuotaSummaryBucketID(otherID) {
+					continue
+				}
+				lowerDisp := strings.ToLower(strings.TrimSpace(otherDisp))
+				if strings.HasSuffix(otherID, suffixID) || strings.HasSuffix(lowerDisp, suffixDisp) || lowerDisp == seriesHint {
+					seriesBases = appendUniqueString(seriesBases, otherID)
+				}
+			}
+			for otherID := range r.aliases {
+				if otherID == cleaned || strings.Contains(otherID, "orchestrator") || strings.Contains(otherID, "worker") || isQuotaSummaryBucketID(otherID) {
+					continue
+				}
+				if strings.HasSuffix(otherID, suffixID) && r.aliases[otherID] == otherID {
+					seriesBases = appendUniqueString(seriesBases, otherID)
+				}
+			}
+			sort.Strings(seriesBases)
+			for _, candidate := range seriesBases {
+				out = appendUniqueString(out, candidate)
 			}
 		}
 	}

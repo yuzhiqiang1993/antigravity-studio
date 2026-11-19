@@ -106,8 +106,8 @@ func (s *StudioService) queryHUDGatewaySession(
 		tpsPtr = anchor.TokensPerSecond
 	}
 
-	modelID, extraJSON := hudStringPtrVal(anchor.ModelID), hudStringPtrVal(anchor.ExtraMetadataJSON)
-	costUSD := s.estimateHUDActivityCost(modelID, anchor.IsOfficialPassthrough, extraJSON, inVal, outVal, crVal, cwVal, reasVal)
+	modelID, identityJSON, extraJSON := hudStringPtrVal(anchor.ModelID), hudStringPtrVal(anchor.ModelIdentityJSON), hudStringPtrVal(anchor.ExtraMetadataJSON)
+	costUSD := s.estimateHUDActivityCostWithIdentity(modelID, anchor.IsOfficialPassthrough, identityJSON, extraJSON, inVal, outVal, crVal, cwVal, reasVal)
 	sessionCostUSD := agg.TotalCostUSD
 	sessionTotalTokens := agg.TotalTokens
 	if sessionCostUSD == 0 && costUSD > 0 {
@@ -307,6 +307,28 @@ func (s *StudioService) estimateHUDActivityCostWithIdentity(
 	extraJSON string,
 	inTok, outTok, cacheReadTok, cacheWriteTok, reasoningTok int,
 ) float64 {
+	// 优先按当前生效费率快照（含最新目录与用户 PricingOverrides）实时重算，
+	// 使免费/自定义单价/目录更新立即反映在 HUD；仅当当前快照无匹配时才回退历史落盘费用。
+	trimmedModel := strings.TrimSpace(modelID)
+	if trimmedModel != "" {
+		if snap := s.currentPricingSnapshot(); snap != nil {
+			var identity *model.ActivityModelIdentity
+			if strings.TrimSpace(identityJSON) != "" {
+				var parsed model.ActivityModelIdentity
+				if json.Unmarshal([]byte(identityJSON), &parsed) == nil {
+					identity = &parsed
+				}
+			}
+			keys := store.UsagePriceKeys(trimmedModel, isOfficial, identity)
+			est := snap.EstimateCostWithKeys(keys, int64(inTok), int64(outTok), int64(cacheReadTok), int64(cacheWriteTok), int64(reasoningTok))
+			if est.Matched {
+				if est.CostUSD > 0 {
+					return est.CostUSD
+				}
+				return 0
+			}
+		}
+	}
 	if extraJSON != "" {
 		var meta map[string]any
 		if json.Unmarshal([]byte(extraJSON), &meta) == nil {
@@ -316,26 +338,6 @@ func (s *StudioService) estimateHUDActivityCostWithIdentity(
 				}
 			}
 		}
-	}
-	trimmedModel := strings.TrimSpace(modelID)
-	if trimmedModel == "" || s.pricingCatalog == nil {
-		return 0
-	}
-	snap := s.pricingCatalog.Snapshot()
-	if snap == nil {
-		return 0
-	}
-	var identity *model.ActivityModelIdentity
-	if strings.TrimSpace(identityJSON) != "" {
-		var parsed model.ActivityModelIdentity
-		if json.Unmarshal([]byte(identityJSON), &parsed) == nil {
-			identity = &parsed
-		}
-	}
-	keys := store.UsagePriceKeys(trimmedModel, isOfficial, identity)
-	est := snap.EstimateCostWithKeys(keys, int64(inTok), int64(outTok), int64(cacheReadTok), int64(cacheWriteTok), int64(reasoningTok))
-	if est.Matched && est.CostUSD > 0 {
-		return est.CostUSD
 	}
 	return 0
 }

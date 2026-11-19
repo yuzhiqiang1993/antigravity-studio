@@ -1193,12 +1193,18 @@ func TestComposerHUDFourTierTPSFallbackAndSessionDB(t *testing.T) {
 	if mDB.Context.UsedTokens != 6650 || mDB.Context.LimitTokens != 900000 || mDB.Context.LimitKind != "dom" || mDB.Context.StepsCount != 2 {
 		t.Fatalf("unexpected L2b context metrics: %+v", mDB.Context)
 	}
-	if mDB.Performance == nil || mDB.Performance.SessionCostUsd <= 0 || mDB.Performance.EstimatedCostUsd <= 0 ||
+	// 精确校验 L2b session_db 费用（不得对 Reasoning Token 双重计费）：
+	// Turn1: (1000*2 + 500*0.2 + 100*10) / 1e6 = 0.0031
+	// Turn2: (2000*2 + 500*0.5 + 4000*0.2 + 150*10 + 50*10) / 1e6 = 0.00705
+	// Total: 0.01015
+	if mDB.Performance == nil ||
+		math.Abs(mDB.Performance.EstimatedCostUsd-0.00705) > 1e-9 ||
+		math.Abs(mDB.Performance.SessionCostUsd-0.01015) > 1e-9 ||
 		mDB.Performance.SessionTotalTokens <= 0 || mDB.Performance.SessionStepsCount != 2 ||
 		mDB.Performance.SessionInputTokens != 3000 || mDB.Performance.SessionCacheWriteTokens != 500 ||
 		mDB.Performance.SessionCacheReadTokens != 4500 || mDB.Performance.SessionReasoningTokens != 50 ||
 		mDB.Performance.SessionOutputTokens != 300 {
-		t.Fatalf("expected positive pricing cost, session token breakdown and steps_count=2 for L2b session_db, got %+v", mDB.Performance)
+		t.Fatalf("expected exact non-double-counted pricing cost (0.00705 / 0.01015), session token breakdown and steps_count=2 for L2b session_db, got %+v", mDB.Performance)
 	}
 	if mDB.Routing != nil && (mDB.Routing.Strategy != "" || mDB.Routing.StrategyLabel != "" || strings.Contains(mDB.Routing.DecisionReason, "未经")) {
 		t.Fatalf("expected no bypass/未经网关 routing hint on L2b session_db, got %+v", mDB.Routing)
