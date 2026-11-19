@@ -104,11 +104,21 @@ jobs:
             echo '::error::对应 CHANGELOG 节为空'
             exit 1
           fi
+          NEED_MAC_NOTE=false
+          if ! grep -Fq 'com.apple.quarantine' RELEASE_NOTES.md; then
+            NEED_MAC_NOTE=true
+          fi
           {
             printf '\n---\n\n### 下载指引\n\n'
-            printf -- '- macOS Apple Silicon：`Antigravity-Studio-%s-macos-arm64.dmg`\n' "$VERSION"
-            printf -- '- macOS Intel：`Antigravity-Studio-%s-macos-x64.dmg`\n' "$VERSION"
-            printf -- '- Windows x64 安装包：`Antigravity-Studio-%s-windows-x64.exe`\n' "$VERSION"
+            printf -- '- macOS Apple Silicon：%s\n' "\`Antigravity-Studio-${VERSION}-macos-arm64.dmg\`"
+            printf -- '- macOS Intel：%s\n' "\`Antigravity-Studio-${VERSION}-macos-x64.dmg\`"
+            printf -- '- Windows x64 安装包：%s\n' "\`Antigravity-Studio-${VERSION}-windows-x64.exe\`"
+            if [[ "$NEED_MAC_NOTE" == true ]]; then
+              MAC_QUARANTINE_CODE="\`sudo xattr -rd com.apple.quarantine \"/Applications/Antigravity Studio.app\"\`"
+              printf '\n#### macOS 安装提醒 / macOS Installation Note\n\n'
+              printf -- '- 若安装或升级后提示“已损坏”或“无法打开”，请在确认安装包来自官方 Release 且校验无误后，在终端执行：%s\n' "$MAC_QUARANTINE_CODE"
+              printf -- '- If macOS reports the app is "damaged" or "cannot be opened" after installing from a verified official release, run in Terminal: %s\n' "$MAC_QUARANTINE_CODE"
+            fi
           } >> RELEASE_NOTES.md
 
       - name: Ensure Draft Release on Target Repo
