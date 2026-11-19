@@ -123,6 +123,12 @@ type UpdateDownloadState struct {
 	Error            string  `json:"error,omitempty"`
 }
 
+// UpdateSnapshot 应用当前缓存的更新检查与下载状态（纯只读，供主窗与托盘首帧同步）。
+type UpdateSnapshot struct {
+	Release       *UpdateCheckResult  `json:"release,omitempty"`
+	DownloadState UpdateDownloadState `json:"download_state"`
+}
+
 // UpdateReleaseCache 当前可见 release 的后端快照，供下载/安装避免信任前端 URL。
 type UpdateReleaseCache struct {
 	Release *ReleaseInfo

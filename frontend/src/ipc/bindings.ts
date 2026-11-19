@@ -28,6 +28,7 @@ import type {
   TitleModelOption,
   UpdateCheckResult,
   UpdateDownloadState,
+  UpdateSnapshot,
   OutboundProxyInspection,
   NetworkDiagnosis,
   RuntimePerformanceSnapshot,
@@ -131,6 +132,26 @@ export const StudioApi = {
 
   getUpdateDownloadState: async (): Promise<UpdateDownloadState> => {
     return await StudioService.getUpdateDownloadState();
+  },
+
+  getUpdateSnapshot: async (): Promise<UpdateSnapshot | null> => {
+    try {
+      return await StudioService.getUpdateSnapshot();
+    } catch {
+      return null;
+    }
+  },
+
+  consumePendingUpdateDialog: async (): Promise<boolean> => {
+    try {
+      return Boolean(await StudioService.consumePendingUpdateDialog());
+    } catch {
+      return false;
+    }
+  },
+
+  openUpdateDialog: async (): Promise<void> => {
+    await StudioService.openUpdateDialog();
   },
 
   getRuntimePerformanceSnapshot: async (): Promise<RuntimePerformanceSnapshot> => {
