@@ -417,6 +417,27 @@ async function main() {
     ).map((acc) => acc.id), direction === 'ASC' ? ['early', 'late'] : ['late', 'early']);
   }
 
+  // 锁定排序快照与回放：保持筛选下当前可见顺序无位移、清空筛选后全局槽位不乱跳、新账号追加末尾
+  const { buildLockedOrderSnapshot, applyLockedAccountOrder } = accountsSorter;
+  check(
+    'locked snapshot preserves full slots while keeping rendered subset order',
+    buildLockedOrderSnapshot(['d', 'b'], ['a', 'b', 'c', 'd']),
+    ['a', 'd', 'c', 'b'],
+  );
+  check(
+    'locked snapshot matches rendered order when unfiltered',
+    buildLockedOrderSnapshot(['c', 'a', 'b'], ['a', 'b', 'c']),
+    ['c', 'a', 'b'],
+  );
+  check(
+    'applyLockedAccountOrder freezes existing cards and appends new accounts at tail',
+    applyLockedAccountOrder(
+      [{ id: 'new1' }, { id: 'b' }, { id: 'new2' }, { id: 'a' }],
+      ['a', 'deleted', 'b'],
+    ).map((item) => item.id),
+    ['a', 'b', 'new1', 'new2'],
+  );
+
   // 超时解析必须遵守 CMP 的 coerceAtLeast 下限语义（0/负数被下限吸收，而非回落默认值）
   close('connect default', prov.resolveTimeoutMs('', 30, 1), 30000);
   close('connect garbage', prov.resolveTimeoutMs('abc', 30, 1), 30000);

@@ -335,6 +335,73 @@ export function calculateDisplayAccounts(
   return list;
 }
 
+/**
+ * 构造锁定排序的完整 ID 快照：
+ * 保留全量排序的槽位结构，将当前屏幕可见卡片对应的槽位按可见顺序回填，
+ * 确保点击锁定瞬间无位移，且清空搜索/筛选后其余卡片保持原本全局位置。
+ */
+export function buildLockedOrderSnapshot(
+  renderedIds: readonly string[],
+  allSortedIds: readonly string[],
+): string[] {
+  const renderedUnique: string[] = [];
+  const renderedSet = new Set<string>();
+  for (const id of renderedIds) {
+    if (!renderedSet.has(id)) {
+      renderedSet.add(id);
+      renderedUnique.push(id);
+    }
+  }
+  const result: string[] = [];
+  const seenAll = new Set<string>();
+  const emitted = new Set<string>();
+  let renderedCursor = 0;
+  for (const id of allSortedIds) {
+    if (seenAll.has(id)) continue;
+    seenAll.add(id);
+    const target = renderedSet.has(id) ? renderedUnique[renderedCursor++] : id;
+    if (target !== undefined && !emitted.has(target)) {
+      emitted.add(target);
+      result.push(target);
+    }
+  }
+  while (renderedCursor < renderedUnique.length) {
+    const id = renderedUnique[renderedCursor++];
+    if (!emitted.has(id)) {
+      emitted.add(id);
+      result.push(id);
+    }
+  }
+  return result;
+}
+
+/**
+ * 按锁定时的账号 ID 快照重排展示列表；锁定后新增的账号保持当前顺序追加在末尾。
+ */
+export function applyLockedAccountOrder<T extends { id: string }>(
+  items: readonly T[],
+  lockedOrder: readonly string[],
+): T[] {
+  if (items.length <= 1 || lockedOrder.length === 0) {
+    return [...items];
+  }
+  const indexById = new Map<string, number>();
+  for (let i = 0; i < lockedOrder.length; i++) {
+    const id = lockedOrder[i];
+    if (!indexById.has(id)) {
+      indexById.set(id, i);
+    }
+  }
+  return [...items].sort((a, b) => {
+    const indexA = indexById.get(a.id);
+    const indexB = indexById.get(b.id);
+    if (indexA !== undefined && indexB !== undefined) return indexA - indexB;
+    if (indexA !== undefined) return -1;
+    if (indexB !== undefined) return 1;
+    return 0;
+  });
+}
+
 function quotaSlotsForFamily(
   snapshot: AccountQuotaSnapshot | null | undefined,
   family: string,

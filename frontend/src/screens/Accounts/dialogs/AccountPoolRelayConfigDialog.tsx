@@ -33,7 +33,7 @@ import {
 } from './accountPoolRelayLogic';
 import type { AccountPoolRelayConfig, AccountPoolRelayStrategy } from '../types';
 import type { SchedulingGroup } from '../modelCapabilities';
-import { resolveAccountTierBadge } from '../tierBadge';
+import { resolveAccountTierBadge, sortAccountsByTier } from '../tierBadge';
 import { configSaveErrorMessage, runConfigSave } from '../../../utils/configSave';
 import { ModelDispatchConfigSection } from './ModelDispatchConfigSection';
 import {
@@ -240,7 +240,14 @@ export const AccountPoolRelayConfigDialog: React.FC<AccountPoolRelayConfigDialog
     return ids;
   }, [accounts, activeHostEmails, ideActiveEmail, appCliActiveEmail]);
 
-  const candidates = accounts;
+  const candidates = useMemo(() => {
+    const tierSorted = sortAccountsByTier(accounts, quotas);
+    return tierSorted.sort((a, b) => {
+      const invalidA = isRelayTokenInvalid(a, quotas[a.id]) ? 1 : 0;
+      const invalidB = isRelayTokenInvalid(b, quotas[b.id]) ? 1 : 0;
+      return invalidA - invalidB;
+    });
+  }, [accounts, quotas]);
   const hasClaudeAccounts = useMemo(
     () => accounts.some((account) => isClaudeEligibleAccount(account, quotas[account.id])),
     [accounts, quotas]
