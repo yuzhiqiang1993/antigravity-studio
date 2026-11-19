@@ -600,7 +600,8 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(optTipTitle?.textContent, '优化提示词');
   assert.equal(optTipModel?.textContent, '跟随默认轻量模型');
   assert.equal(optBtn.classList.contains('is-hidden'), true, 'Optimize icon must stay hidden while input is empty');
-  assert.match(hud.textContent, /--%/);
+  assert.ok(topHud.classList.contains('is-empty') && hud.classList.contains('is-empty'), 'Empty telemetry should not occupy either HUD slot');
+  assert.ok(hud.querySelector('.agy-studio-hud-seg').classList.contains('is-hidden'), 'No context percentage placeholder before data arrives');
   assert.doesNotMatch(hud.textContent, /t\/s/);
 
   // Typing shows optimize icon immediately; clearing via DOM mutation hides it immediately
@@ -625,6 +626,7 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   env.flushRAF();
   assert.equal(optTipTitle?.textContent, '优化提示词');
   assert.equal(optTipModel?.textContent, 'gemini-3-flash');
+  assert.ok(hud.classList.contains('is-empty') && topHud.classList.contains('is-empty'), 'Optimize configuration alone must not reveal telemetry');
   assert.equal(optBtn.getAttribute('aria-label'), '优化提示词（gemini-3-flash）');
 
   // Clicking optimize button transitions tooltip & SVG icon across loading -> success
@@ -710,6 +712,7 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(topHud.classList.contains('is-empty'), false);
   assert.equal(env.marquee(), null, 'Marquee border animation must remain removed even while streaming');
   assert.equal(hud.querySelectorAll('.agy-studio-hud-seg').length, 1);
+  assert.equal(hud.querySelector('.agy-studio-hud-seg').classList.contains('is-hidden'), false);
   assert.equal(hud.querySelector('.agy-studio-hud-pct')?.textContent, '30%');
   assert.equal(hud.querySelector('.agy-studio-hud-cap')?.textContent, '60K/200K');
   assert.equal(hud.querySelector('.agy-studio-hud-cap')?.classList.contains('is-hidden'), false);
@@ -753,6 +756,7 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(avgMx.get('速率')?.turnVal, '-');
   assert.equal(avgMx.get('速率')?.turnNote, '');
   assert.equal(avgMx.get('速率')?.sessVal, '185.4 t/s');
+  assert.ok(hud.querySelector('.agy-studio-hud-session-avg').classList.contains('is-hidden'), 'No explicit session averages in this snapshot');
 
   // Live duration stopwatch ticks upward from 0.00s smoothly and displays real TTFT once first token arrives
   env.advanceTime(1250);
@@ -1367,6 +1371,10 @@ test('composer_hud opens perf popover when hovering metrics row and displays ses
   assert.equal(mx.get('首字')?.sessVal, '6.82 s');
   assert.equal(mx.get('耗时')?.sessVal, '12.45 s');
   assert.equal(mx.get('速率')?.sessVal, '245.6 t/s');
+  const summary = env.hud().querySelector('.agy-studio-hud-session-avg');
+  assert.equal(summary.classList.contains('is-hidden'), false);
+  assert.doesNotMatch(summary.textContent, /均值/);
+  assert.deepEqual([...kvTextMap(summary)], [['首字', '6.82 s'], ['耗时', '12.45 s'], ['速率', '246 t/s']]);
   assert.equal(topHud.querySelector('.agy-studio-hud-metrics-tail')?.textContent, '14 轮对话 · 29 次模型调用');
   const heroText = topHud.querySelector('.agy-studio-hud-hero-grid')?.textContent || '';
   assert.match(heroText, /总用量.*512K/);
@@ -1417,6 +1425,17 @@ test('composer_hud opens perf popover when hovering metrics row and displays ses
   assert.equal(perfPop.classList.contains('is-open'), true);
   env.document.dispatchEvent({ type: 'click', target: env.document.body });
   assert.equal(perfPop.classList.contains('is-open'), false);
+
+  for (const [ms, expected] of [[999, '999 ms'], [1000, '1.00 s'], [119_499, '1m 59s'], [119_999, '2m 0s']]) {
+    env.window.__studioOnMetricsUpdate({
+      conversation_id: '11111111-1111-4111-8111-111111111111',
+      source_kind: 'gateway',
+      performance: { session_avg_duration_ms: ms },
+    });
+    env.flushRAF();
+    assert.equal(kvTextMap(summary).get('耗时'), expected, `footer average for ${ms} ms`);
+    assert.equal(matrixTextMap(topHud).get('耗时')?.sessVal, expected, `popover average for ${ms} ms`);
+  }
 
   env.window.__studioHudUnmount();
 });
@@ -1994,6 +2013,12 @@ test('composer_hud isolates prompt optimization progress across conversation swi
   const tipTitle = hud.querySelector('.agy-studio-hud-opt-tip-title');
   assert.ok(optBtn && toast && tipTitle);
 
+  // 会话 A 只有性能快照；顶栏可用，但不显示没有读数的上下文圆环。
+  env.window.__studioOnMetricsUpdate({ conversation_id: convA, source_kind: 'gateway', performance: { duration_ms: 800 } });
+  env.flushRAF();
+  assert.equal(env.topHud().classList.contains('is-empty'), false);
+  assert.ok(hud.querySelector('.agy-studio-hud-seg').classList.contains('is-hidden'));
+
   // 1. 在会话 A 中发起提示词增强
   env.input.textContent = '会话 A 待优化内容';
   env.document.dispatchEvent({ type: 'input', target: env.input });
@@ -2007,6 +2032,9 @@ test('composer_hud isolates prompt optimization progress across conversation swi
   env.convView.setAttribute('data-cascade-id', convB);
   env.input.textContent = '';
   env.triggerMutations();
+  env.window.__studioOnMetricsUpdate({ conversation_id: convA, source_kind: 'gateway', performance: { duration_ms: 900 } });
+  env.flushRAF();
+  assert.ok(env.topHud().classList.contains('is-empty') && hud.classList.contains('is-empty'), 'A late update for A must not reveal telemetry in empty B');
   assert.equal(optBtn.classList.contains('is-loading'), false, 'switching to conv B must not inherit conv A loading state');
   assert.equal(optBtn.classList.contains('is-hidden'), true, 'empty conv B must hide optimize button even while conv A is optimizing');
   assert.equal(tipTitle.textContent, '优化提示词');
