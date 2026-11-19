@@ -417,6 +417,7 @@ export const CatalogModelRowCard: React.FC<{
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
+            disabled={config.visionLocked}
             onClick={() => onUpdateModelConfig({ ...config, isVision: !config.isVision })}
             className="h-6 cursor-pointer rounded-md border px-2 text-[10px] transition-all hover:brightness-[1.04]"
             style={{
