@@ -270,6 +270,8 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 				}
 				p.cooldownTracker.MarkCooldown(a.accountID, cooldown, a.group)
 			}
+		} else if result.FailureKind == "model_unsupported" {
+			p.cooldownTracker.RecordForbidden(a.accountID, modelCooldownScope(a.modelID), 15*time.Minute)
 		} else if result.StatusCode == 403 {
 			p.cooldownTracker.RecordForbidden(a.accountID, modelCooldownScope(a.modelID), 30*time.Minute)
 		}

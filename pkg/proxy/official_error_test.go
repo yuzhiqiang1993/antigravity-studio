@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -19,19 +20,20 @@ import (
 func TestOfficialErrorActivity(t *testing.T) {
 	longMessage := strings.Repeat("错", 400)
 	for _, tc := range []struct {
-		name, path, body, want string
-		retry                  bool
+		name, path, body, want, wantFailureKind string
+		retry                                   bool
 	}{
-		{"google error", "/v1internal:generateContent", `{"error":{"code":400,"message":"具体错误","status":"SECRET_STATUS","details":[{"secret":"SECRET_DETAIL"}]},"other":"SECRET_OTHER"}`, "具体错误", false},
-		{"stream path with JSON error", "/v1internal:streamGenerateContent", `{"error":{"message":"stream error"}}`, "stream error", false},
-		{"long unicode message", "/v1internal:generateContent", `{"error":{"message":"` + longMessage + `"}}`, strings.Repeat("错", 341), false},
-		{"oversized body", "/v1internal:generateContent", `{"error":{"message":"small"},"other":"` + strings.Repeat("x", maxOfficialErrorBodyBytes) + `"}`, "上游返回状态码 400", false},
-		{"malformed JSON", "/v1internal:generateContent", `{"error":{"message":"secret"}`, "上游返回状态码 400", false},
-		{"wrong structure", "/v1internal:generateContent", `{"message":"secret","error":{"message":{"text":"secret"}}}`, "上游返回状态码 400", false},
-		{"empty message", "/v1internal:generateContent", `{"error":{"message":" \n "}}`, "上游返回状态码 400", false},
-		{"invalid UTF-8", "/v1internal:generateContent", "{\"error\":{\"message\":\"" + string([]byte{0xff}) + "\"}}", "上游返回状态码 400", false},
-		{"control characters", "/v1internal:generateContent", `{"error":{"message":"first\nsecond\u0000third"}}`, "first second third", false},
-		{"final retry only", "/v1internal:generateContent", `{"error":{"message":"final error"}}`, "final error", true},
+		{"google error", "/v1internal:generateContent", `{"error":{"code":400,"message":"具体错误","status":"SECRET_STATUS","details":[{"secret":"SECRET_DETAIL"}]},"other":"SECRET_OTHER"}`, "具体错误", "", false},
+		{"stream path with JSON error", "/v1internal:streamGenerateContent", `{"error":{"message":"stream error"}}`, "stream error", "", false},
+		{"stream path with thinking level unsupported", "/v1internal:streamGenerateContent", `{"error":{"code":400,"status":"INVALID_ARGUMENT","message":"Thinking level is unsupported: THINKING_LEVEL_XHIGH"}}`, "Thinking level is unsupported: THINKING_LEVEL_XHIGH", "model_unsupported", false},
+		{"long unicode message", "/v1internal:generateContent", `{"error":{"message":"` + longMessage + `"}}`, strings.Repeat("错", 341), "", false},
+		{"oversized body", "/v1internal:generateContent", `{"error":{"message":"small"},"other":"` + strings.Repeat("x", maxOfficialErrorBodyBytes) + `"}`, "上游返回状态码 400", "", false},
+		{"malformed JSON", "/v1internal:generateContent", `{"error":{"message":"secret"}`, "上游返回状态码 400", "", false},
+		{"wrong structure", "/v1internal:generateContent", `{"message":"secret","error":{"message":{"text":"secret"}}}`, "上游返回状态码 400", "", false},
+		{"empty message", "/v1internal:generateContent", `{"error":{"message":" \n "}}`, "上游返回状态码 400", "", false},
+		{"invalid UTF-8", "/v1internal:generateContent", "{\"error\":{\"message\":\"" + string([]byte{0xff}) + "\"}}", "上游返回状态码 400", "", false},
+		{"control characters", "/v1internal:generateContent", `{"error":{"message":"first\nsecond\u0000third"}}`, "first second third", "", false},
+		{"final retry only", "/v1internal:generateContent", `{"error":{"message":"final error"}}`, "final error", "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
@@ -83,6 +85,14 @@ func TestOfficialErrorActivity(t *testing.T) {
 					}
 					if entry.ErrorSource == nil || *entry.ErrorSource != "UPSTREAM_RESPONSE" || entry.RetryCount != wantAttempts-1 {
 						t.Fatalf("source/retries: %+v", entry)
+					}
+					var meta map[string]any
+					if entry.ExtraMetadataJSON != nil {
+						_ = json.Unmarshal([]byte(*entry.ExtraMetadataJSON), &meta)
+					}
+					gotKind, _ := meta["failure_kind"].(string)
+					if gotKind != tc.wantFailureKind {
+						t.Fatalf("failure_kind = %q, want %q (meta=%v)", gotKind, tc.wantFailureKind, meta)
 					}
 					return
 				}
