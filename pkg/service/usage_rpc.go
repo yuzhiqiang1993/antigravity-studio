@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -86,6 +87,7 @@ func (s *StudioService) GetUsageStats(timeRange string, customRange *model.Custo
 
 // RefreshUsageStats 绕过汇总缓存及扫描间隔，供用量页手动刷新。
 func (s *StudioService) RefreshUsageStats(timeRange string, customRange *model.CustomDateRange, filters *model.UsageFilter) (*model.UsageStats, error) {
+	s.maybeSyncPricingOnManualRefresh()
 	return s.queryUsageStats(timeRange, customRange, filters, true)
 }
 
@@ -111,6 +113,20 @@ func (s *StudioService) pricingSnapshot() (*store.PricingCatalog, error) {
 	s.pricingMu.Lock()
 	defer s.pricingMu.Unlock()
 	return s.pricingSnapshotLocked()
+}
+
+// currentPricingSnapshot 返回当前已加载计价目录的线程安全只读快照（不触发磁盘读取）。
+func (s *StudioService) currentPricingSnapshot() *store.PricingCatalog {
+	if s == nil {
+		return nil
+	}
+	s.pricingMu.Lock()
+	catalog := s.pricingCatalog
+	s.pricingMu.Unlock()
+	if catalog == nil {
+		return nil
+	}
+	return catalog.Snapshot()
 }
 
 // 调用方持有 pricingMu；配置必须在锁内读取，不能发布并发保存前的旧配置。
@@ -226,6 +242,7 @@ func (s *StudioService) GetRecentLogs(limit int) ([]model.ActivityLog, error) {
 		return nil, err
 	}
 	s.enrichActivityLogsSessionTitles(logs)
+	s.enrichActivityLogsPricing(logs)
 	return logs, nil
 }
 
@@ -236,6 +253,7 @@ func (s *StudioService) QueryLogs(page, pageSize int, search, modelID string, st
 		return model.ActivityLogPage{}, err
 	}
 	s.enrichActivityLogsSessionTitles(res.Items)
+	s.enrichActivityLogsPricing(res.Items)
 	return res, nil
 }
 
@@ -249,7 +267,96 @@ func (s *StudioService) GetActivityLogs(query *model.ActivityQuery) (*model.Acti
 		return nil, err
 	}
 	s.enrichActivityLogsSessionTitles(res.Items)
+	s.enrichActivityLogsPricing(res.Items)
 	return &res, nil
+}
+
+// enrichActivityLogsPricing 读时按当前最新费率快照（含刚同步的新目录与用户 PricingOverrides）
+// 重算过期或未定价的日志费用投影，使活动日志页与用量大盘/HUD 保持一致。
+func (s *StudioService) enrichActivityLogsPricing(logs []model.ActivityLog) {
+	if s == nil || len(logs) == 0 {
+		return
+	}
+	snapshot := s.currentPricingSnapshot()
+	if snapshot == nil {
+		return
+	}
+	rev := snapshot.Revision()
+	for i := range logs {
+		row := &logs[i]
+		if row.StatusCode < 200 || row.StatusCode >= 400 {
+			continue
+		}
+		if row.InputTokens == nil && row.OutputTokens == nil &&
+			row.CacheReadTokens == nil && row.CacheWriteTokens == nil && row.ReasoningTokens == nil {
+			continue
+		}
+		var meta map[string]any
+		if row.ExtraMetadataJSON != nil && strings.TrimSpace(*row.ExtraMetadataJSON) != "" {
+			if err := json.Unmarshal([]byte(*row.ExtraMetadataJSON), &meta); err != nil {
+				continue
+			}
+		}
+		if meta == nil {
+			meta = make(map[string]any)
+		}
+		oldRev, hasOldRev := meta["pricing_revision"].(string)
+		if hasOldRev && oldRev == rev {
+			continue
+		}
+
+		modelID := ""
+		if row.ModelID != nil {
+			modelID = strings.TrimSpace(*row.ModelID)
+		}
+		var identity *model.ActivityModelIdentity
+		if row.ModelIdentityJSON != nil && strings.TrimSpace(*row.ModelIdentityJSON) != "" {
+			var parsed model.ActivityModelIdentity
+			if json.Unmarshal([]byte(*row.ModelIdentityJSON), &parsed) == nil {
+				identity = &parsed
+			}
+		}
+		keys := store.UsagePriceKeys(modelID, row.IsOfficialPassthrough, identity)
+		if len(keys) == 0 {
+			continue
+		}
+		intVal := func(p *int) int64 {
+			if p == nil {
+				return 0
+			}
+			return int64(*p)
+		}
+		est := snapshot.EstimateCostWithKeys(
+			keys,
+			intVal(row.InputTokens),
+			intVal(row.OutputTokens),
+			intVal(row.CacheReadTokens),
+			intVal(row.CacheWriteTokens),
+			intVal(row.ReasoningTokens),
+		)
+		if est.Matched {
+			usageComplete, _ := meta["usage_complete"].(bool)
+			meta["pricing_revision"] = rev
+			meta["pricing_matched"] = true
+			meta["pricing_key"] = est.Key
+			meta["cost_usd"] = est.CostUSD
+			meta["savings_usd"] = est.SavingsUSD
+			meta["cost_lower_bound"] = !usageComplete || !est.Complete
+		} else if hasOldRev {
+			meta["pricing_revision"] = rev
+			meta["pricing_matched"] = false
+			meta["cost_lower_bound"] = true
+			delete(meta, "pricing_key")
+			delete(meta, "cost_usd")
+			delete(meta, "savings_usd")
+		} else {
+			continue
+		}
+		if encoded, err := json.Marshal(meta); err == nil {
+			s := string(encoded)
+			row.ExtraMetadataJSON = &s
+		}
+	}
 }
 
 // GetModelLatencyStats 结构化查询当前筛选范围内的全量模型耗时与生成速率统计。

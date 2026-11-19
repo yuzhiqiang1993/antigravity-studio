@@ -304,7 +304,7 @@ func (s *StudioService) collectHUDSubagentsSummary(
 						true,
 						"",
 						int(r.InputTokens),
-						int(r.OutputTotal),
+						int(r.OutputText),
 						int(r.CacheRead),
 						int(r.CacheWrite),
 						int(r.Reasoning),
@@ -543,8 +543,8 @@ func (s *StudioService) mergeHUDSubagentActivityLogs(
 		SELECT coalesce(session_id, ''), status_code, timestamp, duration_ms,
 		       tokens_per_second, input_tokens, output_tokens, cache_read_tokens,
 		       cache_write_tokens, reasoning_tokens, coalesce(model_id, ''),
-		       is_official_passthrough, coalesce(error_source, ''),
-		       coalesce(error_message, ''), coalesce(extra_metadata_json, '')
+		       is_official_passthrough, coalesce(model_identity_json, ''),
+		       coalesce(error_source, ''), coalesce(error_message, ''), coalesce(extra_metadata_json, '')
 		FROM activity_logs
 		WHERE (
 			(json_valid(extra_metadata_json) AND json_extract(extra_metadata_json, '$.parent_session_id') = ?)
@@ -567,18 +567,18 @@ func (s *StudioService) mergeHUDSubagentActivityLogs(
 
 	for rows.Next() {
 		var (
-			rawSID, modelID, errSrc, errMsg, extraJSON string
-			statusCode                                 int
-			ts, durMs                                  int64
-			tps                                        sql.NullFloat64
-			inTok, outTok, crTok, cwTok, reasTok       sql.NullInt64
-			isOfficial                                 bool
+			rawSID, modelID, identityJSON, errSrc, errMsg, extraJSON string
+			statusCode                                               int
+			ts, durMs                                                int64
+			tps                                                      sql.NullFloat64
+			inTok, outTok, crTok, cwTok, reasTok                     sql.NullInt64
+			isOfficial                                               bool
 		)
 		if scanErr := rows.Scan(
 			&rawSID, &statusCode, &ts, &durMs,
 			&tps, &inTok, &outTok, &crTok,
 			&cwTok, &reasTok, &modelID,
-			&isOfficial, &errSrc, &errMsg, &extraJSON,
+			&isOfficial, &identityJSON, &errSrc, &errMsg, &extraJSON,
 		); scanErr != nil {
 			continue
 		}
@@ -625,7 +625,7 @@ func (s *StudioService) mergeHUDSubagentActivityLogs(
 		_, reasVal := nullInt64Ptr(reasTok)
 
 		st.item.TotalTokens += int64(inVal) + int64(outVal) + int64(crVal) + int64(cwVal)
-		st.item.EstimatedCostUsd += s.estimateHUDActivityCost(modelID, isOfficial, extraJSON, inVal, outVal, crVal, cwVal, reasVal)
+		st.item.EstimatedCostUsd += s.estimateHUDActivityCostWithIdentity(modelID, isOfficial, identityJSON, extraJSON, inVal, outVal, crVal, cwVal, reasVal)
 		if durMs > 0 {
 			d := durMs
 			st.item.DurationMs = &d

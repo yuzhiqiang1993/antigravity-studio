@@ -1959,9 +1959,12 @@ func TestUsageOrchestratorOfficialFallbackAndBYOKRouterOverrides(t *testing.T) {
 	reg := NewOfficialIdentityRegistry("")
 	reg.LearnFromCatalogModels([]model.OfficialCatalogModel{
 		{CatalogModelID: "gemini-4-hydrogen-xhigh", CanonicalModelID: "gemini-4-hydrogen", DisplayName: "Gemini 4 Hydrogen"},
+		{CatalogModelID: "gemini-4-hydrogen-sonar", CanonicalModelID: "gemini-4-hydrogen-sonar", DisplayName: "Gemini 4 Hydrogen Sonar"},
 		{CatalogModelID: "gemini-flash-worker-agy", CanonicalModelID: "gemini-flash-worker-agy", DisplayName: "Gemini 4 Hydrogen (Orchestrator)"},
 		{CatalogModelID: "gemini-4-argon-high", CanonicalModelID: "gemini-4-argon", DisplayName: "Gemini 4 Argon"},
 		{CatalogModelID: "gemini-pro-orchestrator-g1-pro", CanonicalModelID: "gemini-pro-orchestrator-g1-pro", DisplayName: "Orchestrator (Argon)"},
+		{CatalogModelID: "gemini-4-neon-xhigh", CanonicalModelID: "gemini-4-neon", DisplayName: "Gemini 4 Neon"},
+		{CatalogModelID: "gemini-pro-orchestrator-neon", CanonicalModelID: "gemini-pro-orchestrator-neon", DisplayName: "Orchestrator (Neon)"},
 		{CatalogModelID: "gemini-3-flash", CanonicalModelID: "gemini-3-flash", DisplayName: "Gemini 3 Flash"},
 	})
 	restore := SetDefaultOfficialIdentityRegistry(reg)
@@ -1972,6 +1975,7 @@ func TestUsageOrchestratorOfficialFallbackAndBYOKRouterOverrides(t *testing.T) {
 		"google":{"models":{
 			"gemini-4-hydrogen":{"cost":{"input":1.5,"output":7.5,"cache_read":0.075}},
 			"gemini-4-argon":{"cost":{"input":2,"output":10,"cache_read":0.1}},
+			"gemini-4-neon":{"cost":{"input":3,"output":15,"cache_read":0.15}},
 			"gemini-3-flash-preview":{"cost":{"input":0.5,"output":3,"cache_read":0.05}}
 		}},
 		"deepseek":{"models":{
@@ -1995,6 +1999,8 @@ func TestUsageOrchestratorOfficialFallbackAndBYOKRouterOverrides(t *testing.T) {
 	}
 	insert("w1", "gemini-flash-worker-agy", `{"requested_model_id":"gemini-flash-worker-agy","response_model_id":"gemini-flash-worker-agy"}`, 1)
 	insert("o1", "gemini-pro-orchestrator-g1-pro", `{"requested_model_id":"gemini-pro-orchestrator-g1-pro","response_model_id":"gemini-pro-orchestrator-g1-pro"}`, 1)
+	insert("on1", "gemini-pro-orchestrator-neon", `{"requested_model_id":"gemini-pro-orchestrator-neon","response_model_id":"gemini-pro-orchestrator-neon"}`, 1)
+	insert("hs1", "gemini-4-hydrogen-sonar", `{"requested_model_id":"gemini-4-hydrogen-sonar","response_model_id":"gemini-4-hydrogen-sonar"}`, 1)
 	insert("g3", "gemini-3-flash", `{"requested_model_id":"gemini-3-flash","response_model_id":"gemini-3-flash"}`, 1)
 	insert("b1", "byok-group-auto-deepseek", `{"provider_config_id":"p_mvm7111v","provider_model_id":"group/auto-deepseek","response_model_id":"raccoon/sn-deepseek-v4-1-flash"}`, 0)
 	insert("b2", "byok-group-auto-deepseek", `{"provider_config_id":"p_mvm7111v","provider_model_id":"group/auto-deepseek","response_model_id":"workbuddy/deepseek-v4.1-flash"}`, 0)
@@ -2010,8 +2016,8 @@ func TestUsageOrchestratorOfficialFallbackAndBYOKRouterOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 官方 3 条自动计价：1.5 + 2 + 0.5 = 4.0；BYOK 2 条未配置暂未计价
-	assertPricingAmount(t, stats.EstimatedCostUsd, 4.0)
+	// 官方 5 条自动计价：1.5 + 2 + 3 (orchestrator-neon) + 1.5 (hydrogen-sonar) + 0.5 = 8.5；BYOK 2 条未配置暂未计价
+	assertPricingAmount(t, stats.EstimatedCostUsd, 8.5)
 	if stats.UnpricedCalls != 2 {
 		t.Fatalf("expected 2 unpriced BYOK calls, got %+v", stats)
 	}
@@ -2033,7 +2039,7 @@ func TestUsageOrchestratorOfficialFallbackAndBYOKRouterOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertPricingAmount(t, stats.EstimatedCostUsd, 4.3)
+	assertPricingAmount(t, stats.EstimatedCostUsd, 8.8)
 	if stats.UnpricedCalls != 0 || stats.CostLowerBound {
 		t.Fatalf("expected all calls priced after binding override: %+v", stats)
 	}
@@ -2049,7 +2055,7 @@ func TestUsageOrchestratorOfficialFallbackAndBYOKRouterOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertPricingAmount(t, stats.EstimatedCostUsd, 4.15)
+	assertPricingAmount(t, stats.EstimatedCostUsd, 8.65)
 	if stats.UnpricedCalls != 0 || stats.CostLowerBound {
 		t.Fatalf("expected complete pricing with free override: %+v", stats)
 	}

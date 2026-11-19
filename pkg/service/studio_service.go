@@ -32,6 +32,12 @@ type StudioService struct {
 
 	mu                    sync.RWMutex
 	pricingMu             sync.Mutex // 串行配置提交、价格加载与 proxy 快照发布。
+	pricingSyncMu         sync.Mutex // 串行化远端费率目录下载与原子落盘。
+	pricingSyncLastFail   time.Time
+	exchangeSyncMu        sync.Mutex // 串行化远端 USD/CNY 汇率拉取与原子落盘。
+	exchangeSyncLastFail  time.Time
+	pricingCatalogURL     string   // 可选覆盖费率目录 URL（仅供测试注入，空时使用 models.dev 默认源）。
+	exchangeRateURLs      []string // 可选覆盖汇率源列表（仅供测试注入）。
 	lifecycleMu           sync.Mutex
 	lifecycleCtx          context.Context
 	lifecycleCancel       context.CancelFunc
@@ -580,6 +586,7 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 		}()
 	}
 	s.startUpdatePoller(ctx)
+	s.startPricingAndExchangeSync(ctx)
 }
 
 // Close 幂等停止后台任务并等待服务自有协程退出。

@@ -546,3 +546,68 @@ func TestPricingOverridesProviderNamespacesAndSearchRates(t *testing.T) {
 		}
 	}
 }
+
+func TestPricingSearchDoesNotCrossMatchProviderAndModel(t *testing.T) {
+	// 旧目录不含 gemini-4-neon，但有 provider="neon" 挂载 gemini-4-argon：
+	// 搜索连字符模型名 "gemini-4-neon" 不得误匹配 "neon/gemini-4-argon"。
+	oldCatalog := pricingTestCatalog(t, `{
+		"google":{"models":{"gemini-4-argon":{"cost":{"input":2,"output":10,"cache_read":0.1}}}},
+		"neon":{"models":{"gemini-4-argon":{"cost":{"input":4,"output":20,"cache_read":0.2}}}}
+	}`)
+	if hits := oldCatalog.SearchRates("gemini-4-neon", 10); len(hits) != 0 {
+		t.Fatalf("expected no cross-field match for gemini-4-neon, got %+v", hits)
+	}
+	// 空格分隔「服务商 + 模型」或单服务商关键词仍可正常检索。
+	if hits := oldCatalog.SearchRates("neon gemini 4", 10); len(hits) != 1 || hits[0].Key != "neon/gemini-4-argon" {
+		t.Fatalf("expected provider+model query to match neon/gemini-4-argon, got %+v", hits)
+	}
+	if hits := oldCatalog.SearchRates("neon", 10); len(hits) != 1 || hits[0].Key != "neon/gemini-4-argon" {
+		t.Fatalf("expected single provider token query to match neon, got %+v", hits)
+	}
+
+	// 新目录收录 google/gemini-4-neon 后，搜索 gemini-4-neon 应优先命中官方 google/gemini-4-neon 且不混入 neon/gemini-4-argon。
+	newCatalog := pricingTestCatalog(t, `{
+		"google":{"models":{"gemini-4-neon":{"cost":{"input":3,"output":15,"cache_read":0.15}}}},
+		"neon":{"models":{"gemini-4-argon":{"cost":{"input":4,"output":20,"cache_read":0.2}}}}
+	}`)
+	hits := newCatalog.SearchRates("gemini-4-neon", 10)
+	if len(hits) != 1 || hits[0].Key != "google/gemini-4-neon" {
+		t.Fatalf("expected only google/gemini-4-neon, got %+v", hits)
+	}
+}
+
+func TestPricingCatalogPromotesPrimaryFileOverHostFallback(t *testing.T) {
+	fakeHome := t.TempDir()
+	t.Setenv("HOME", fakeHome)
+	hostCatalog := filepath.Join(fakeHome, ".gemini", "antigravity-ide", "pricing_catalog.json")
+	if err := os.MkdirAll(filepath.Dir(hostCatalog), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writePricingTestFile(t, hostCatalog, `{"google":{"models":{"gemini-4-argon":{"cost":{"input":2,"output":10}}}}}`)
+
+	studioDir := filepath.Join(fakeHome, "studio")
+	if err := os.MkdirAll(studioDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	paths := NewAppDataPaths(studioDir)
+
+	// 启动时主目录缺失，应先复用宿主旧目录
+	pc := NewPricingCatalog(paths)
+	if !pc.EstimateCost("google/gemini-4-argon", 1e6, 0, 0, 0, 0).Matched {
+		t.Fatal("expected initial fallback to host catalog")
+	}
+	if pc.EstimateCost("google/gemini-4-neon", 1e6, 0, 0, 0, 0).Matched {
+		t.Fatal("host fallback should not contain gemini-4-neon yet")
+	}
+
+	// 运行期主目录同步写入最新目录后，ConfigureWithOverrides("") 应无需重启自动切回主目录
+	writePricingTestFile(t, paths.PricingCatalogFile(), `{"google":{"models":{"gemini-4-neon":{"cost":{"input":3,"output":15}}}}}`)
+	if err := pc.ConfigureWithOverrides("", nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	est := pc.EstimateCost("google/gemini-4-neon", 1e6, 1e6, 0, 0, 0)
+	if !est.Matched || !est.Complete {
+		t.Fatalf("expected promoted primary catalog to price gemini-4-neon, got %+v", est)
+	}
+	assertPricingAmount(t, est.CostUSD, 18)
+}

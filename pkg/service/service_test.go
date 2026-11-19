@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -925,6 +928,19 @@ func TestStudioServiceSearchAndSetModelPricingOverride(t *testing.T) {
 		t.Fatalf("expected override cost 0.15, got %+v", stats)
 	}
 
+	// 活动日志读时投影也应同步重算为 0.15
+	page, err := svc.GetActivityLogs(&model.ActivityQuery{Page: 1, PageSize: 10})
+	if err != nil || len(page.Items) != 1 || page.Items[0].ExtraMetadataJSON == nil {
+		t.Fatalf("GetActivityLogs = %+v, %v", page, err)
+	}
+	var meta map[string]any
+	if err := json.Unmarshal([]byte(*page.Items[0].ExtraMetadataJSON), &meta); err != nil {
+		t.Fatal(err)
+	}
+	if meta["pricing_matched"] != true || math.Abs(meta["cost_usd"].(float64)-0.15) > 1e-9 {
+		t.Fatalf("expected activity log repriced to 0.15, got %v", meta)
+	}
+
 	// 清除覆盖后应立刻恢复未定价
 	if err := svc.SetModelPricingOverride("test-model", nil); err != nil {
 		t.Fatal(err)
@@ -935,6 +951,119 @@ func TestStudioServiceSearchAndSetModelPricingOverride(t *testing.T) {
 	}
 	if stats.EstimatedCostUsd != 0 || !stats.CostLowerBound {
 		t.Fatalf("expected unpriced after clearing override, got %+v", stats)
+	}
+}
+
+func TestStudioServiceSyncPricingCatalogAndExchangeRate(t *testing.T) {
+	fakeHome := t.TempDir()
+	t.Setenv("HOME", fakeHome)
+	paths := store.NewAppDataPaths(filepath.Join(fakeHome, "studio"))
+	configStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accountStore, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	activityStore, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer activityStore.Close()
+	if _, err := activityStore.DB().Exec(`INSERT INTO activity_logs (
+		id, timestamp, method, path, status_code, duration_ms, session_id, client_source,
+		input_tokens, output_tokens, cache_read_tokens, total_tokens,
+		model_id, is_official_passthrough, extra_metadata_json
+	) VALUES ('neon-1', ?, 'POST', '/v1/generateContent', 200, 10, 'sess-1', 'ide',
+		1000000, 1000000, 1000000, 3000000,
+		'gemini-4-neon-xhigh', 1, '{"usage_semantics_version":1,"usage_complete":true,"pricing_matched":false}')`,
+		time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+
+	var bodyMu sync.RWMutex
+	var catalogBody string
+	setCatalogBody := func(s string) {
+		bodyMu.Lock()
+		catalogBody = s
+		bodyMu.Unlock()
+	}
+	catalogServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		bodyMu.RLock()
+		body := catalogBody
+		bodyMu.RUnlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(body))
+	}))
+	defer catalogServer.Close()
+
+	fxServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"result":"success","rates":{"CNY":7.12}}`))
+	}))
+	defer fxServer.Close()
+
+	pricing := store.NewPricingCatalog(paths)
+	svc := NewStudioServiceWithDependencies(
+		configStore, accountStore, activityStore, nil, &proxy.Server{},
+		StudioServiceDependencies{Paths: paths, PricingCatalog: pricing},
+	)
+	defer svc.Close()
+	svc.pricingCatalogURL = catalogServer.URL
+	svc.exchangeRateURLs = []string{fxServer.URL}
+
+	// 同步前本地无目录，gemini-4-neon-xhigh 未定价，汇率使用默认 7.25
+	before, err := svc.GetUsageStats("24h", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.EstimatedCostUsd != 0 || before.UnpricedCalls != 1 || math.Abs(before.CnyRate-7.25) > 1e-9 {
+		t.Fatalf("unexpected pre-sync stats: %+v", before)
+	}
+
+	// 1. 远端同步最新 models.dev 费率目录（含 google/gemini-4-neon）与汇率
+	setCatalogBody(`{"google":{"models":{"gemini-4-neon":{"cost":{"input":3,"output":15,"cache_read":0.15}}}}}`)
+	updated, err := svc.syncPricingCatalog(context.Background(), false)
+	if err != nil || !updated {
+		t.Fatalf("syncPricingCatalog = (%v, %v), want (true, nil)", updated, err)
+	}
+	if rate, err := svc.syncExchangeRate(context.Background(), false); err != nil || math.Abs(rate-7.12) > 1e-9 {
+		t.Fatalf("syncExchangeRate = (%v, %v), want (7.12, nil)", rate, err)
+	}
+
+	after, err := svc.GetUsageStats("24h", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 1M*3 + 1M*15 + 1M*0.15 = 18.15
+	if math.Abs(after.EstimatedCostUsd-18.15) > 1e-9 || after.UnpricedCalls != 0 || math.Abs(after.CnyRate-7.12) > 1e-9 {
+		t.Fatalf("unexpected post-sync stats: %+v", after)
+	}
+
+	// 2. 损坏的远端 JSON 必须被拒绝且不得污染本地已落盘的有效目录
+	setCatalogBody(`{"google":{"models":{"bad":{"cost":{"input":-5}}}}}`)
+	if _, err := svc.syncPricingCatalog(context.Background(), true); err == nil {
+		t.Fatal("expected invalid remote catalog to fail validation")
+	}
+	stillValid, err := svc.GetUsageStats("24h", nil, nil)
+	if err != nil || math.Abs(stillValid.EstimatedCostUsd-18.15) > 1e-9 {
+		t.Fatalf("invalid sync corrupted valid catalog: %+v, %v", stillValid, err)
+	}
+
+	// 3. 文件未过期但超过 30 分钟时，手动刷新应无死锁异步拉新
+	stale := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(paths.PricingCatalogFile(), stale, stale); err != nil {
+		t.Fatal(err)
+	}
+	setCatalogBody(`{"google":{"models":{"gemini-4-neon":{"cost":{"input":4,"output":16,"cache_read":0.2}}}}}`)
+	if _, err := svc.RefreshUsageStats("24h", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	svc.backgroundWG.Wait()
+	refreshed, err := svc.GetUsageStats("24h", nil, nil)
+	if err != nil || math.Abs(refreshed.EstimatedCostUsd-20.2) > 1e-9 {
+		t.Fatalf("expected async manual refresh to update catalog to 20.2, got %+v, %v", refreshed, err)
 	}
 }
 

@@ -65,14 +65,19 @@ func resolveModelIdentityCached(rawModelID string) resolvedModelIdentity {
 		for _, fb := range DefaultOfficialIdentityRegistry().PricingFallbackKeys(canonicalID) {
 			addOfficialWithVendor(fb)
 		}
-		// 冷启动无目录缓存时，已知官方编排别名沿用其底层模型计价键。
-		switch strings.ToLower(canonicalID) {
+		// 冷启动无目录缓存时，已知官方编排/安全审查别名沿用其底层模型计价键。
+		lowerCanon := strings.ToLower(canonicalID)
+		if base, ok := strings.CutSuffix(lowerCanon, "-sonar"); ok && base != "" {
+			addOfficialWithVendor(base)
+		}
+		switch lowerCanon {
 		case "gemini-flash-worker-agy":
 			addOfficialWithVendor("gemini-4-hydrogen")
 		case "gemini-pro-orchestrator-g1-pro":
 			addOfficialWithVendor("gemini-4-argon")
+		case "gemini-pro-orchestrator-neon":
+			addOfficialWithVendor("gemini-4-neon")
 		}
-		lowerCanon := strings.ToLower(canonicalID)
 		if !strings.HasSuffix(lowerCanon, "-preview") && !strings.HasPrefix(lowerCanon, "tab_") && !strings.HasPrefix(lowerCanon, "chat_") {
 			addOfficialWithVendor(canonicalID + "-preview")
 		}
@@ -201,19 +206,46 @@ func UsagePriceKeys(rawModelID string, isOfficial bool, identity *model.Activity
 			}
 			keys = append(keys, k)
 		}
-		target := rawModelID
+		var candidates []string
+		appendCand := func(v string) {
+			v = strings.TrimSpace(v)
+			if v == "" || isTruncatedResponseModelID(v) {
+				return
+			}
+			for _, existing := range candidates {
+				if existing == v {
+					return
+				}
+			}
+			candidates = append(candidates, v)
+		}
 		if identity != nil {
-			target = firstUsageString(identity.CanonicalModelID, identity.ResponseModelID, identity.ProviderModelID, identity.RuntimeModelID, identity.CatalogModelID, &rawModelID)
+			for _, ptr := range []*string{
+				identity.CanonicalModelID,
+				identity.ResponseModelID,
+				identity.ProviderModelID,
+				identity.RuntimeModelID,
+				identity.CatalogModelID,
+			} {
+				if ptr != nil {
+					appendCand(*ptr)
+				}
+			}
 		}
-		if target != "" {
-			add(target)
+		appendCand(rawModelID)
+		for _, cand := range candidates {
+			add(cand)
 		}
-		if rawModelID != "" {
+		for _, cand := range candidates {
+			info := resolveModelIdentityCached(cand)
+			if info.isOfficial {
+				for _, k := range info.officialKeys {
+					add(k)
+				}
+			}
+		}
+		if len(keys) == 0 && rawModelID != "" {
 			add(rawModelID)
-		}
-		canon, _ := ResolveModelIdentity(target, "")
-		for _, k := range officialUsagePriceKeysReadOnly(canon) {
-			add(k)
 		}
 		return keys
 	}
