@@ -11,6 +11,13 @@ Antigravity Studio 是为 Antigravity（包括 IDE 编辑器、桌面端、终�
 
 QQ 交流群：`613214996`（配置交流、答疑与新版本通知）
 
+> [!IMPORTANT]
+> **macOS 安装后提示“已损坏”或“无法打开”？**
+> 这是系统拦截了未签名的开源软件。确认安装包来自 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 且校验无误、将应用拖入「应用程序」后，打开系统自带的「终端」执行以下命令即可：
+> ```bash
+> sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"
+> ```
+
 <p align="center">
   <img src="img/zh/overview.png" alt="Antigravity Studio 运行概览" width="100%" />
 </p>
@@ -141,8 +148,9 @@ Antigravity 各种客户端 (IDE / 桌面端 / CLI / VS Code)
 - **CMP → Go 单向迁移：**CMP 已退役，不支持切回或与 Go 共用数据并行运行。Go 保留历史收据读取，新增恢复信息直接写入现有收据，不为旧 CMP 增加双向兼容层。迁移前先退出 CMP，并备份应用数据；旧收据缺少恢复证据时保留记录并提示处理，不盲目覆盖宿主配置。迁移后不要再让旧 CMP 访问该数据目录，旧版可能删除不认识的收据。旧插件与 Go 并行切号的安全性也不能由 Go 自身测试推导。
 - **Linux 切号与更新：**本轮不接入 Secret Service/Keyring；依赖系统凭据后端的切号受限，必须在写入前拒绝，不能将文件/数据库配置成功当作系统凭据切换成功。更新采用受信下载、定位文件和手动安装，不提供通用自更新替换器，也不把运行 AppImage 当作安装成功。缺少可信签名元数据时保留手动发布页入口，不自动关闭验签。
 
+> [!IMPORTANT]
 > **macOS 打开提示“已损坏”或“无法打开”？**
-> 这是系统拦截了未签名的开源软件。打开系统自带的「终端」，复制执行这条命令即可：
+> 这是系统拦截了未签名的开源软件。确认安装包来自官方 Release 且校验无误后，打开系统自带的「终端」，复制执行这条命令即可：
 > ```bash
 > sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"
 > ```
