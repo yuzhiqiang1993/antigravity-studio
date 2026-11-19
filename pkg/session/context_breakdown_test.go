@@ -91,11 +91,11 @@ func TestAnalyzeSessionContextBreakdownAndBudgets(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	userMsg := "请帮我检查下代码"                                     // 8 CJK => 10 tok
-	thinkingMsg := strings.Repeat("t", 40)                 // 40 ASCII => 10 tok
-	assistantMsg := strings.Repeat("a", 80)                // 80 ASCII => 20 tok
+	userMsg := "请帮我检查下代码"                                           // 8 CJK => 10 tok
+	thinkingMsg := strings.Repeat("t", 40)                          // 40 ASCII => 10 tok
+	assistantMsg := strings.Repeat("a", 80)                         // 80 ASCII => 20 tok
 	toolOutputMsg := "Created At: 2026\n" + strings.Repeat("o", 24) // 40 ASCII => 10 tok
-	summaryMsg := "上下文检查点"                                 // 6 CJK => 7 tok
+	summaryMsg := "上下文检查点"                                          // 6 CJK => 7 tok
 
 	toolCallsJSON := `[{"name":"read_file","args":{"Path":"main.go"}}]`
 	expectedToolsTok, expectedToolsChars := EstimateTextTokens(toolCallsJSON + toolOutputMsg)
@@ -147,7 +147,7 @@ func TestAnalyzeSessionContextBreakdownAndBudgets(t *testing.T) {
 	if res.TotalTokens != wantTotal {
 		t.Fatalf("TotalTokens = %d, want %d", res.TotalTokens, wantTotal)
 	}
-	wantChars := int64(8 + 40 + 80 + 6) + expectedToolsChars
+	wantChars := int64(8+40+80+6) + expectedToolsChars
 	if res.TotalChars != wantChars {
 		t.Fatalf("TotalChars = %d, want %d", res.TotalChars, wantChars)
 	}
