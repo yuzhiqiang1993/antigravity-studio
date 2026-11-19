@@ -115,6 +115,9 @@ func parseNumericReasoningLevel(code int) *string {
 	case 3:
 		v := "High"
 		return &v
+	case 100:
+		v := "XHigh"
+		return &v
 	default:
 		return nil
 	}
@@ -134,6 +137,9 @@ func parseReasoningLevel(raw string) *string {
 		return &v
 	case "high", "3":
 		v := "High"
+		return &v
+	case "xhigh", "x_high", "x-high", "extra_high", "extra-high", "100":
+		v := "XHigh"
 		return &v
 	case "thinking", "dynamic", "adaptive":
 		v := "Adaptive"
