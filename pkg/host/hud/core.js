@@ -274,14 +274,17 @@
       return "-";
     }
     if (v >= 60000) {
-      var mins = Math.floor(v / 60000);
-      var secs = Math.round((v % 60000) / 1000);
-      return mins + "m " + secs + "s";
+      var totalSeconds = Math.round(v / 1000);
+      return Math.floor(totalSeconds / 60) + "m " + (totalSeconds % 60) + "s";
     }
     if (v >= 1000) {
       return (v / 1000).toFixed(2) + " s";
     }
     return Math.round(v) + " ms";
+  }
+
+  function formatCompactTps(tps) {
+    return (tps >= 100 ? Math.round(tps) : tps.toFixed(1)) + " t/s";
   }
 
   function formatCompactLatency(ms) {
@@ -644,6 +647,7 @@
       statDur: "耗时",
       statSpeed: "速率",
       statAvg: "均值",
+      sessionAverages: "当前会话均值",
       subagentHead: "所属子代理",
       subagentFoot: "活跃子代理消耗",
       subagentRunning: "子代理运行中",
@@ -793,6 +797,7 @@
       statDur: "Duration",
       statSpeed: "Speed",
       statAvg: "Avg",
+      sessionAverages: "Current session averages",
       subagentHead: "Subagents",
       subagentFoot: "Active Subagents",
       subagentRunning: "Subagent Running",

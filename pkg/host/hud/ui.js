@@ -351,12 +351,12 @@
   }
 
   function buildHUD() {
-    var hud = el("div", "agy-studio-hud");
+    var hud = el("div", "agy-studio-hud is-empty");
     hud.setAttribute(HUD_ATTR, "1");
     hud.setAttribute("data-theme", detectTheme());
 
     // 1. 底部原生控件：上下文占用环 + 百分比 · 已用/上限（合并于此）
-    var ctxSeg = el("div", "agy-studio-hud-seg");
+    var ctxSeg = el("div", "agy-studio-hud-seg is-hidden");
     ctxSeg.setAttribute("tabindex", "0");
     var r = 6;
     var circumference = 2 * Math.PI * r;
@@ -525,7 +525,18 @@
 
     var toast = el("div", "agy-studio-hud-toast");
 
+    var sessionAvg = el("span", "agy-studio-hud-session-avg is-hidden");
+    sessionAvg.setAttribute("role", "group");
+    bindI18n(sessionAvg, "sessionAverages", "aria-label");
+    bindI18n(sessionAvg, "sessionAverages", "title");
+    var sessionAvgItems = ["statTtft", "statDur", "statSpeed"].map(function (key) {
+      var item = createKVItem(key);
+      sessionAvg.appendChild(item.wrap);
+      return item;
+    });
+
     var hudSep = el("span", "agy-studio-hud-sep");
+    hud.appendChild(sessionAvg);
     hud.appendChild(ctxSeg);
     hud.appendChild(hudSep);
     hud.appendChild(optBtn);
@@ -560,6 +571,8 @@
 
     state.els = Object.assign(state.els || {}, {
       hud: hud,
+      sessionAvg: sessionAvg,
+      sessionAvgItems: sessionAvgItems,
       ctxSeg: ctxSeg,
       ctxPop: ctxPop,
       circumference: circumference,

@@ -94,8 +94,9 @@
       }
       state.rafId = 0;
     }
-    renderMetrics({
+    state.metrics = {
       conversation_id: convId || "",
+      optimize_model: pick(state.metrics, "optimize_model", "optimizeModel"),
       language: state.language,
       source_kind: "empty",
       source_label: convId ? tHud("syncing") : tHud("newChat"),
@@ -103,7 +104,9 @@
       performance: null,
       routing: null,
       subagents: null
-    });
+    };
+    closeAllHudPopovers();
+    renderMetrics(state.metrics);
   }
 
   function scheduleRenderMetrics(data) {
@@ -642,6 +645,19 @@
     return tHud(count === 1 ? "turnShortSingle" : "turnShortPlural", { count: count });
   }
 
+  function renderSessionAverages(e, ttftMs, durationMs, tps) {
+    var values = [ttftMs > 0 && formatDurationMs(ttftMs), durationMs > 0 && formatDurationMs(durationMs), tps > 0 && formatCompactTps(tps)];
+    setClassFlag(e.sessionAvg, "is-hidden", !values.some(Boolean));
+    e.sessionAvgItems.forEach(function (item, i) {
+      setClassFlag(item.wrap, "is-hidden", !values[i]);
+      if (values[i]) setKVItem(item, values[i]);
+    });
+  }
+
+  function hasSnapshotFields(value) {
+    return value != null && typeof value === "object" && Object.keys(value).length > 0;
+  }
+
   function renderMetrics(data) {
     if (!state.els || !data) {
       return;
@@ -660,8 +676,10 @@
     }
 
     // 1. 渲染底部上下文窗口环与比例摘要（已用/上限合并于底部圆环旁）
-    var hasCtx = Boolean(ctxData && typeof ctxData === "object" && rootSrcKind !== "empty");
+    var hasCtx = rootSrcKind !== "empty" && hasSnapshotFields(ctxData);
+    setClassFlag(e.ctxSeg, "is-hidden", !hasCtx);
     if (!hasCtx) {
+      setClassFlag(e.ctxSeg, "is-open", false);
       e.ringFill.style.strokeDashoffset = e.circumference.toFixed(2);
       e.ringFill.style.stroke = "var(--hud-ok)";
       setTextIfChanged(e.pctLabel, "--%");
@@ -951,16 +969,20 @@
     var activeSubCount = subagentsData ? Math.max(0, numVal(pick(subagentsData, "active_count", "activeCount"), 0)) : 0;
     var hostRunning = detectHostComposerRunning(state.observedFooter || findComposerFooter());
     state.lastHostRunning = hostRunning;
-    var hasPerf = Boolean(perfData && typeof perfData === "object" && rootSrcKind !== "empty");
+    var hasPerf = rootSrcKind !== "empty" && hasSnapshotFields(perfData);
     if (!hasPerf) {
       stopLiveDurationTimer();
       state.liveTimerAnchor = null;
       state.liveLatencyBase = null;
       var emptyHasSubLive = activeSubCount > 0 || hostRunning;
+      var subOnlyTokens = subagentsData ? numVal(pick(subagentsData, "total_tokens", "totalTokens"), 0) : 0;
+      var subOnlyCost = subagentsData ? numVal(pick(subagentsData, "estimated_cost_usd", "estimatedCostUsd"), 0) : 0;
+      var hasRouting = rootSrcKind !== "empty" && hasSnapshotFields(data.routing);
+      var empty = !hasCtx && !emptyHasSubLive && !hasRouting && subOnlyTokens <= 0 && subOnlyCost <= 0;
       setClassFlag(e.hud, "is-streaming", emptyHasSubLive);
-      setClassFlag(e.hud, "is-empty", !hasCtx && !emptyHasSubLive);
+      setClassFlag(e.hud, "is-empty", empty);
       setClassFlag(e.top, "is-streaming", emptyHasSubLive);
-      setClassFlag(e.top, "is-empty", !hasCtx && !emptyHasSubLive);
+      setClassFlag(e.top, "is-empty", empty);
       var emptyStatus = resolveTopStatusDisplay({
         hasPerf: false,
         hasCtx: hasCtx,
@@ -972,9 +994,6 @@
       applyTopStatusDisplay(e, emptyStatus, (emptyStatus.isSubagentLive || emptyStatus.isHostLive) ? "streaming" : "", emptyStatus.title, rootSrcLabel || emptyStatus.popBadge);
       renderRoutingTelemetry(e, data, null, ctxData, rootSrcKind, emptyStatus.routeFallback, "");
       renderSubagents(e, subagentsData);
-
-      var subOnlyTokens = subagentsData ? numVal(pick(subagentsData, "total_tokens", "totalTokens"), 0) : 0;
-      var subOnlyCost = subagentsData ? numVal(pick(subagentsData, "estimated_cost_usd", "estimatedCostUsd"), 0) : 0;
 
       setKVItem(e.inKV, "-", "", true);
       setKVItem(e.outKV, "-", "", true);
@@ -991,6 +1010,7 @@
       setTextIfChanged(e.foldSumIO, "-");
       setTextIfChanged(e.foldSumCache, "-");
       setTextIfChanged(e.foldSumLatency, "-");
+      renderSessionAverages(e, 0, 0, 0);
       var subFoldParts = [];
       if (subOnlyTokens > 0) subFoldParts.push(formatTokens(subOnlyTokens));
       if (subOnlyCost > 0) subFoldParts.push(formatCost(subOnlyCost));
@@ -1109,7 +1129,7 @@
     }
 
     var ttftText = ttftValid ? (ttftFallback ? "~" : "") + formatCompactLatency(ttftNum) : "-";
-    var tpsText = tpsValid ? (tpsFallback ? "~" : "") + (tpsNum >= 100 ? Math.round(tpsNum) : tpsNum.toFixed(1)) + " t/s" : "-";
+    var tpsText = tpsValid ? (tpsFallback ? "~" : "") + formatCompactTps(tpsNum) : "-";
     setKVItem(e.ttftKV, ttftText, ttftValid ? tHud(ttftFallback ? "ttftAvgTip" : "ttftTip", { val: formatDurationMs(ttftNum) }) : "", !ttftValid);
     setKVItem(e.tpsKV, tpsText, tpsValid ? tHud(tpsFallback ? "tpsAvgTip" : "tpsTip", { val: tpsNum.toFixed(1) }) : "", !tpsValid);
     setClassFlag(e.tpsKV.val, "is-live", isStreaming && tpsValid && !tpsFallback);
@@ -1220,11 +1240,15 @@
     setTraceCell(e.mxOutput.sess, sessOut > 0 ? formatTokens(sessOut) : "-", sessOutNote, "", sessReas > 0 ? tHud("thinkNote", { val: formatTokens(sessReas) }) : "");
 
     var avgTtftNum = numVal(pick(perfData, "session_avg_first_token_ms", "sessionAvgFirstTokenMs"), 0);
+    var avgDurNum = numVal(pick(perfData, "session_avg_duration_ms", "sessionAvgDurationMs"), 0);
+    var avgTpsNum = numVal(pick(perfData, "session_avg_tokens_per_second", "sessionAvgTokensPerSecond"), 0);
+    // 底栏只展示显式的会话均值，不使用下方详情里的旧版回退值。
+    renderSessionAverages(e, avgTtftNum, avgDurNum, avgTpsNum);
+
     if (avgTtftNum <= 0 && ttftFallback && ttftValid) avgTtftNum = ttftNum;
     setTraceCell(e.mxTtft.turn, (ttftValid && !ttftFallback) ? formatDurationMs(ttftNum) : "-", "", "", (ttftValid && !ttftFallback) ? tHud("ttftTip", { val: formatDurationMs(ttftNum) }) : "");
     setTraceCell(e.mxTtft.sess, avgTtftNum > 0 ? formatDurationMs(avgTtftNum) : "-", "", "", avgTtftNum > 0 ? tHud("sessAvgTtftTip", { val: formatDurationMs(avgTtftNum) }) : "");
 
-    var avgDurNum = numVal(pick(perfData, "session_avg_duration_ms", "sessionAvgDurationMs"), 0);
     if (avgDurNum <= 0 && !isStreaming && durFallback && durValid) avgDurNum = durNum;
     var isLiveDur = isStreaming || liveStatus.isHostLive;
     var durTurnDisplay = (durValid && !durFallback) ? formatDurationMs(durNum) : "-";
@@ -1232,7 +1256,6 @@
     setTraceCell(e.mxDur.turn, durTurnDisplay, "", isLiveDur ? "live" : "", "");
     setTraceCell(e.mxDur.sess, avgDurNum > 0 ? formatDurationMs(avgDurNum) : "-", "", "", avgDurNum > 0 ? tHud("sessAvgDurTip", { val: formatDurationMs(avgDurNum) }) : "");
 
-    var avgTpsNum = numVal(pick(perfData, "session_avg_tokens_per_second", "sessionAvgTokensPerSecond"), 0);
     if (avgTpsNum <= 0 && tpsFallback && tpsValid) avgTpsNum = tpsNum;
     setTraceCell(e.mxTps.turn, (tpsValid && !tpsFallback) ? tpsNum.toFixed(1) + " t/s" : "-", "", isStreaming && tpsValid && !tpsFallback ? "live" : "", (tpsValid && !tpsFallback) ? tpsNum.toFixed(1) + " tok/s" : "");
     setTraceCell(e.mxTps.sess, avgTpsNum > 0 ? avgTpsNum.toFixed(1) + " t/s" : "-", "", "", avgTpsNum > 0 ? tHud("sessAvgTpsTip", { val: avgTpsNum.toFixed(1) }) : "");
