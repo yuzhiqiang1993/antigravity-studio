@@ -876,41 +876,36 @@ const FeatureCapabilityBadges: React.FC<{
   return (
     <div className="flex min-h-[22px] w-full flex-wrap items-center gap-x-1.5 gap-y-1">
       {features.map((feat) => {
-        const isSupported = feat.status === 'supported';
+        const isDisabled = feat.status === 'disabled';
         const isNotice = feat.status === 'notice';
         const tooltip = formatFeatureCapabilityTooltip(feat, resolvedLanguage);
         const shortLabel = formatCompactFeatureLabel(feat);
 
-        // 轻量化降噪：可用态以浅中性底 + 主色圆点退居辅助层，高亮提醒与未开通虚线保持语义辨识
-        const bg = isSupported
-          ? `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${isDark ? 72 : 88}%, transparent)`
-          : isNotice
-          ? `color-mix(in srgb, var(--studio-status-warning-container, #FEF3C7) ${isDark ? 42 : 70}%, transparent)`
+        // 统一芯片外观：可用与即将停供共用浅中性底（不单独铺警告底色），不可用统一虚线弱化；语义由前置圆点区分
+        const bg = isDisabled
+          ? 'transparent'
+          : `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${isDark ? 72 : 88}%, transparent)`;
+
+        const text = isDisabled
+          ? 'var(--studio-text-muted, #4B5B70)'
+          : 'var(--md-sys-color-on-surface, #0F172A)';
+
+        const border = isDisabled
+          ? `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 60 : 80}%, transparent)`
           : 'transparent';
 
-        const text = isSupported
-          ? 'var(--md-sys-color-on-surface, #0F172A)'
+        const dotBg = isDisabled
+          ? 'var(--studio-badge-error-dot, #B91C1C)'
           : isNotice
-          ? 'var(--studio-status-on-warning-container, #78350F)'
-          : 'var(--studio-text-muted, #4B5B70)';
-
-        const border = isSupported
-          ? 'transparent'
-          : isNotice
-          ? `color-mix(in srgb, var(--studio-status-warning, #B45309) ${isDark ? 35 : 22}%, transparent)`
-          : `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 60 : 80}%, transparent)`;
-
-        const dotBg = isSupported
-          ? 'var(--md-sys-color-primary, #0284C7)'
-          : isNotice
-          ? 'var(--studio-status-warning, #B45309)'
-          : 'var(--md-sys-color-outline, #94A3B8)';
+          ? 'var(--studio-badge-warning-dot, #92400E)'
+          : 'var(--studio-badge-success-dot, #065F46)';
 
         return (
           <StudioTooltip key={feat.key} text={tooltip} position="below" className="max-w-full">
             <span
+              data-feature-status={feat.status}
               className={`inline-flex h-[21px] max-w-full items-center gap-1.5 rounded-[5px] border px-[7px] text-[11px] font-semibold leading-none whitespace-nowrap select-none cursor-default transition-all hover:brightness-95 ${
-                !isSupported && !isNotice ? 'border-dashed' : ''
+                isDisabled ? 'border-dashed' : ''
               }`}
               style={{
                 backgroundColor: bg,
