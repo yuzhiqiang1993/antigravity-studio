@@ -326,6 +326,7 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
   }, [clearTimer]);
 
   const showTooltip = mounted && coords !== null && enabled && !!text && !!String(text).trim();
+  const isFullWidth = Boolean(className && className.trim().split(/\s+/).includes('w-full'));
 
   return (
     <>
@@ -333,9 +334,9 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
         ref={anchorRef}
         className={className}
         style={{
-          display: className?.includes('w-full') ? 'flex' : 'inline-flex',
+          display: isFullWidth ? 'flex' : 'inline-flex',
           minWidth: 0,
-          width: className?.includes('w-full') ? '100%' : undefined,
+          width: isFullWidth ? '100%' : undefined,
         }}
         onPointerEnter={handleEnter}
         onPointerLeave={handleLeave}
