@@ -421,3 +421,30 @@ test('useAccountsTransition determines correct slide directions and mode offsets
   layoutEffectFn();
   assert.equal(calls.length, 2, 'reduced motion does not animate');
 });
+
+test('StudioTooltip only applies full-width flex wrapper for exact w-full class, not max-w-full', () => {
+  const noop = () => {};
+  const Tooltip = compileInitializer('StudioTooltip.tsx', 'StudioTooltip', {
+    React,
+    useState: (init) => [init, noop],
+    useRef: (init) => ({ current: init }),
+    useCallback: (fn) => fn,
+    useEffect: noop,
+    useLayoutEffect: noop,
+    createPortal: () => null,
+    gsap: { set: noop, fromTo: noop, to: noop },
+    prefersReducedMotion: () => false,
+    useReducedMotion: () => false,
+    getPlacementMotionConfig: () => ({ fromX: 0, fromY: 0, transformOrigin: '50% 50%' }),
+  });
+
+  const maxWTree = Tooltip({ text: 'Neon', className: 'max-w-full', children: React.createElement('span', null, 'Neon') });
+  const maxWAnchor = maxWTree.props.children[0];
+  assert.equal(maxWAnchor.props.style.display, 'inline-flex');
+  assert.equal(maxWAnchor.props.style.width, undefined);
+
+  const fullWTree = Tooltip({ text: 'Full', className: 'foo w-full bar', children: React.createElement('span', null, 'Full') });
+  const fullWAnchor = fullWTree.props.children[0];
+  assert.equal(fullWAnchor.props.style.display, 'flex');
+  assert.equal(fullWAnchor.props.style.width, '100%');
+});
