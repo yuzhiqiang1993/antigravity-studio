@@ -86,36 +86,11 @@ func isArgonQuota(q model.ModelQuotaInfo) bool {
 }
 
 func quotaBucketMatches(g model.QuotaGroup, q model.ModelQuotaInfo, family string) bool {
-	if strings.EqualFold(g.ID, model.QuotaGroupGeminiArgon) || isArgonQuota(q) {
-		return family == model.QuotaGroupGeminiArgon
-	}
-	return family != model.QuotaGroupGeminiArgon && strings.EqualFold(g.Family, family)
+	return g.BucketMatchesScope(q, family, isArgonQuota)
 }
 
 func hasIndependentArgonQuota(snap *model.AccountQuotaSnapshot) bool {
-	if snap == nil {
-		return false
-	}
-	for _, g := range snap.Groups {
-		if strings.EqualFold(g.ID, model.QuotaGroupGeminiArgon) {
-			return true
-		}
-		for _, q := range g.Buckets {
-			if isArgonQuota(q) {
-				return true
-			}
-		}
-	}
-	// 现有 summary 优先；只有 Models 的旧快照才按周槽推断独立池。
-	if len(snap.Groups) > 0 {
-		return false
-	}
-	for _, q := range snap.Models {
-		if isArgonQuota(q) && q.Window == model.QuotaWindowWeekly {
-			return true
-		}
-	}
-	return false
+	return snap.HasIndependentArgonQuota(isArgonQuota)
 }
 
 func passArgonModelSupport(snap *model.AccountQuotaSnapshot, modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) bool {

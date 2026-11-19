@@ -16,6 +16,7 @@ type TitleModelOption struct {
 	DisplayName  string `json:"display_name"`
 	GroupName    string `json:"group_name"`
 	VariantLabel string `json:"variant_label,omitempty"`
+	IsDefault    bool   `json:"is_default,omitempty"` // 提示词优化未手选时实际使用的官方模型。
 }
 
 // titleVariantOrder 档位排序权重（1:1 对齐 CMP levelOrder）。

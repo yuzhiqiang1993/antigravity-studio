@@ -14,8 +14,10 @@ import {
   HostComposerCdpHeaderControlView,
   HostComposerCdpPanelView,
 } from '../src/components/HostComposerCdpPanel.tsx';
+import { OptimizeModelSelector } from '../src/components/HostComposerCdpSections.tsx';
 import {
   normalizeComposerConfig,
+  buildOptimizeModelChoices,
   resolveOrderedHostCdpStatuses,
   summarizeHostCdpOverview,
   supportsArgvDebugEnable,
@@ -778,6 +780,124 @@ test('host CDP helper orders three hosts, normalizes vscode alias, and guards ar
   assert.equal(cfg.optimize_model, 'gemini-3-flash');
 });
 
+test('optimization selector follows only the marked default and never substitutes for a saved ID', () => {
+  const options = [
+    { id: '  ', display_name: 'Invalid' },
+    { id: ' model-a ', display_name: ' Official A ', group_name: 'Official' },
+    { id: 'model-a', display_name: 'Duplicate' },
+    { id: 'byok-b', display_name: ' ', group_name: 'BYOK', is_default: true },
+  ];
+  const choices = buildOptimizeModelChoices(options);
+  assert.deepEqual(choices.map(({ value, id, display_name }) => [value, id, display_name]), [
+    ['', 'byok-b', 'byok-b'], // 返回默认保存空串；固定同一个模型仍保存精确 ID。
+    ['model-a', 'model-a', 'Official A'],
+    ['byok-b', 'byok-b', 'byok-b'],
+  ]);
+  const render = (activeModel, list) => renderToStaticMarkup(React.createElement(OptimizeModelSelector, {
+    activeModel, optimizeModelOptions: list, isSavingConfig: false, onSelectModel: assert.fail,
+  }));
+  // 同名目录项不能把旧版请求 ID 显示成新版模型。
+  const aliasIDs = ['gemini-2.5-flash-lite', 'gemini-3.5-flash-lite'];
+  const aliases = aliasIDs.map((id) => ({ id, display_name: 'Gemini 3.5 Flash Lite' }));
+  aliases[1].is_default = true;
+  assert.ok(render('', aliases).includes(`>默认 · ${aliasIDs[1]}</span>`));
+  assert.ok(render('', options).includes('>默认 · byok-b</span>'));
+  assert.ok(render('', [{ ...aliases[0], is_default: false }]).includes(zhCN.composerHudOptimizeModelNoDefault));
+  for (const [list, label] of [[[], zhCN.composerHudOptimizeModelEmpty], [null, zhCN.composerHudOptimizeModelListUnavailable]]) {
+    const html = render('', list);
+    assert.ok(html.includes(label) && html.includes('disabled=""'));
+  }
+  for (const id of aliasIDs) {
+    const html = render(id, aliases);
+    assert.ok(html.includes(`>${id}</span>`), 'the saved request ID must be visible without hovering');
+    assert.ok(html.includes(`aria-label="提示词优化模型: ${id}"`));
+  }
+  const unavailable = zhCN.composerHudOptimizeModelUnavailable.replace('$model', 'removed-id');
+  for (const list of [options, [], [options[0]]]) {
+    const html = render('removed-id', list);
+    assert.ok(html.includes(unavailable));
+    assert.ok(!html.includes('默认 · byok-b'));
+    assert.ok(html.includes(list === options ? zhCN.composerHudOptimizeModelChoose : zhCN.composerHudOptimizeModelEmpty));
+    assert.equal(html.includes('disabled=""'), list !== options);
+  }
+  assert.ok(render('byok-b', options).includes('aria-label="提示词优化模型: byok-b"'));
+  assert.ok(render('removed-id', null).includes(zhCN.composerHudOptimizeModelListUnavailable));
+  assert.ok(!render('removed-id', null).includes(unavailable), 'an RPC failure cannot prove the model was removed');
+});
+
+test('reloading optimization options does not write or migrate the saved ID', async () => {
+  const store = useHostCdpStore.getState();
+  let saves = 0;
+  StudioApi.saveComposerConfig = async () => { saves++; };
+  for (const saved of ['', 'removed-id']) {
+    const late = deferred();
+    store.applyComposerConfig({ optimize_model: saved });
+    StudioService.getPromptOptimizeModelOptions = () => late.promise;
+    const oldRequest = store.fetchOptimizeModelOptions();
+    const refreshed = [{ id: 'new-default', is_default: true }];
+    StudioService.getPromptOptimizeModelOptions = async () => refreshed;
+    await store.fetchOptimizeModelOptions();
+    late.resolve([{ id: 'older-option', is_default: true }]);
+    await oldRequest;
+    assert.deepEqual(useHostCdpStore.getState().optimizeModelOptions, refreshed);
+    StudioService.getPromptOptimizeModelOptions = async () => { throw new Error('offline'); };
+    await store.fetchOptimizeModelOptions();
+    assert.equal(useHostCdpStore.getState().optimizeModelOptions, null);
+    assert.equal(useHostCdpStore.getState().config.optimize_model, saved);
+  }
+  assert.equal(saves, 0);
+});
+
+test('model options arriving first cannot overwrite an unread HUD configuration', async () => {
+  const store = useHostCdpStore.getState();
+  const pending = deferred();
+  let saved;
+  StudioService.getComposerConfig = () => pending.promise;
+  StudioApi.saveComposerConfig = async (cfg) => { saved = cfg; };
+  const loading = store.fetchConfig();
+  const options = [{ id: 'chosen' }];
+  StudioApi.getPromptOptimizeModelOptions = async () => options;
+  await store.fetchOptimizeModelOptions();
+  assert.equal((await store.saveConfig({ optimize_model: 'chosen' })).ok, false);
+  assert.equal(saved, undefined);
+  for (const variant of ['settings', 'modal']) {
+    const html = renderToStaticMarkup(React.createElement(HostComposerCdpPanelView, {
+      variant, statuses: [], config: store.config, configLoaded: false, optimizeModelOptions: options,
+    }));
+    assert.ok(html.includes(zhCN.composerHudConfigNotReady));
+    assert.ok(!html.includes('aria-haspopup="menu"') && !html.includes('role="switch"'));
+  }
+  pending.resolve({ auto_inject: true, optimize_style: 'concise', optimize_model: 'prior' });
+  await loading;
+  StudioService.getComposerConfig = async () => saved;
+  assert.equal((await store.saveConfig({ optimize_model: 'chosen' })).ok, true);
+  assert.deepEqual(saved, { auto_inject: true, optimize_style: 'concise', optimize_model: 'chosen' });
+});
+
+test('a written but unconfirmed config is not treated as defaults and refresh restores editing', async () => {
+  const store = useHostCdpStore.getState();
+  const prior = { auto_inject: true, optimize_style: 'concise', optimize_model: 'prior' };
+  store.applyComposerConfig(prior);
+  let persisted, writes = 0;
+  StudioApi.saveComposerConfig = async (cfg) => { persisted = cfg; writes++; };
+  StudioService.getComposerConfig = async () => { throw new Error('offline'); };
+  const res = await store.saveConfig({ optimize_model: 'chosen' });
+  assert.equal(res.ok, false);
+  assert.equal(res.writtenButUnconfirmed, true);
+  assert.equal(persisted.optimize_model, 'chosen');
+  assert.deepEqual(useHostCdpStore.getState().config, prior);
+  assert.equal(useHostCdpStore.getState().configLoaded, false);
+  StudioService.getComposerConfig = async () => null;
+  await store.fetchConfig();
+  assert.equal(useHostCdpStore.getState().configLoaded, false);
+  assert.equal((await store.saveConfig({ auto_inject: false })).ok, false);
+  assert.equal(writes, 1);
+  StudioService.getComposerConfig = async () => persisted;
+  await store.fetchConfig();
+  assert.equal(useHostCdpStore.getState().configLoaded, true);
+  assert.deepEqual(useHostCdpStore.getState().config, persisted);
+});
+
 test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hint, inject/stop and styles', async () => {
   const sampleStatuses = [
     {
@@ -859,7 +979,8 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
   assert.ok(!html.includes('结构化'));
   assert.ok(!html.includes('工程向'));
   assert.ok(html.includes(zhCN.composerHudOptimizeModelLabel));
-  assert.ok(html.includes(zhCN.composerHudOptimizeModelAutoRecommended.replace('$model', sampleModelOptions[0].display_name)));
+  assert.ok(html.includes(zhCN.composerHudOptimizeModelNoDefault));
+  assert.ok(!html.includes(sampleModelOptions[0].display_name));
   assert.ok(!html.includes(sampleStatuses[0].last_error));
   assert.ok(html.includes(sampleStatuses[1].last_error));
   assert.ok(!html.includes('端口 9222'));
@@ -919,12 +1040,14 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
   assert.equal(useHostCdpStore.getState().restartNoticeHosts.ide, undefined);
 
   // Verify saveConfig rollback on failure
-  useHostCdpStore.setState({ config: { auto_inject: false, optimize_style: 'concise', optimize_model: '' } });
+  useHostCdpStore.getState().applyComposerConfig({ auto_inject: false, optimize_style: 'concise', optimize_model: '' });
   StudioApi.saveComposerConfig = async () => {
     throw new Error('disk readonly');
   };
   const failSave = await useHostCdpStore.getState().saveConfig({ optimize_style: 'structured' });
   assert.equal(failSave.ok, false);
+  assert.equal(failSave.error, 'disk readonly');
+  assert.equal(useHostCdpStore.getState().configLoaded, true);
   assert.equal(useHostCdpStore.getState().config.optimize_style, 'concise');
 });
 

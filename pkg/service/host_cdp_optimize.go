@@ -3,9 +3,10 @@ package service
 import (
 	"context"
 	"errors"
+
 	"log"
 	"net/http"
-	"sort"
+
 	"strings"
 	"time"
 
@@ -16,135 +17,9 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-// GetPromptOptimizeModelOptions 返回提示词增强可选模型（官方 Gemini 文本模型按 Flash 极速优先排序，附带已启用的 BYOK 模型）。
-func (s *StudioService) GetPromptOptimizeModelOptions() []model.TitleModelOption {
-	if s == nil {
-		return []model.TitleModelOption{}
-	}
-	disabledInQuotas := map[string]bool{}
-	if s.accountStore != nil {
-		for _, snap := range s.accountStore.GetQuotas() {
-			for _, q := range snap.Models {
-				if q.Disabled && strings.TrimSpace(q.ID) != "" {
-					disabledInQuotas[strings.ToLower(strings.TrimSpace(q.ID))] = true
-				}
-			}
-		}
-	}
-
-	rawOfficial := s.GetAiTitleModelOptions()
-	official := make([]model.TitleModelOption, 0, len(rawOfficial))
-	for _, opt := range rawOfficial {
-		id := strings.TrimSpace(opt.ID)
-		if id == "" || session.IsExcludedOptimizeModel(id) || disabledInQuotas[strings.ToLower(id)] {
-			continue
-		}
-		official = append(official, opt)
-	}
-	sort.SliceStable(official, func(i, j int) bool {
-		si := session.ScoreOptimizeModelCandidate(official[i].ID)
-		sj := session.ScoreOptimizeModelCandidate(official[j].ID)
-		if si != sj {
-			return si > sj
-		}
-		return official[i].DisplayName < official[j].DisplayName
-	})
-
-	options := make([]model.TitleModelOption, 0, len(official)+8)
-	seen := make(map[string]struct{}, len(official)+8)
-	for _, opt := range official {
-		id := strings.TrimSpace(opt.ID)
-		if id == "" {
-			continue
-		}
-		if _, dup := seen[id]; dup {
-			continue
-		}
-		seen[id] = struct{}{}
-		options = append(options, opt)
-	}
-
-	if s.configStore != nil {
-		cfg := s.configStore.Get()
-		for _, v := range cfg.ModelRouteVariants {
-			if !v.Enabled {
-				continue
-			}
-			id := strings.TrimSpace(model.CatalogKey(v))
-			if id == "" {
-				id = strings.TrimSpace(v.RuntimeModelID)
-			}
-			if id == "" {
-				continue
-			}
-			if _, dup := seen[id]; dup {
-				continue
-			}
-			seen[id] = struct{}{}
-			display := strings.TrimSpace(v.DisplayName)
-			if display == "" {
-				display = id
-			}
-			options = append(options, model.TitleModelOption{
-				ID:           id,
-				DisplayName:  display,
-				GroupName:    "BYOK",
-				VariantLabel: strings.TrimSpace(v.RuntimeModelID),
-			})
-		}
-		for _, b := range cfg.ProviderModelBindings {
-			if !b.Enabled {
-				continue
-			}
-			id := strings.TrimSpace(b.ProviderModelID)
-			if id == "" {
-				continue
-			}
-			if _, dup := seen[id]; dup {
-				continue
-			}
-			seen[id] = struct{}{}
-			display := strings.TrimSpace(b.DisplayName)
-			if display == "" {
-				display = id
-			}
-			options = append(options, model.TitleModelOption{
-				ID:          id,
-				DisplayName: display,
-				GroupName:   "BYOK",
-			})
-		}
-	}
-	return options
-}
-
 // OptimizePrompt 调用官方或本地 BYOK 模型对用户输入提示词进行结构化增强优化。
 func (s *StudioService) OptimizePrompt(req model.PromptOptimizeRequest) (*model.PromptOptimizeResult, error) {
 	return s.optimizePromptWithEndpoint(s.operationContext(), req, "")
-}
-
-func (s *StudioService) isBYOKOptimizeModel(appCfg model.AppConfig, modelID string) bool {
-	trimmed := strings.TrimSpace(modelID)
-	if trimmed == "" {
-		return false
-	}
-	for _, v := range appCfg.ModelRouteVariants {
-		if !v.Enabled {
-			continue
-		}
-		if strings.EqualFold(strings.TrimSpace(model.CatalogKey(v)), trimmed) ||
-			strings.EqualFold(strings.TrimSpace(v.CatalogModelID), trimmed) ||
-			strings.EqualFold(strings.TrimSpace(v.RuntimeModelID), trimmed) ||
-			strings.EqualFold(strings.TrimSpace(v.VariantID), trimmed) {
-			return true
-		}
-	}
-	for _, b := range appCfg.ProviderModelBindings {
-		if b.Enabled && strings.EqualFold(strings.TrimSpace(b.ProviderModelID), trimmed) {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *StudioService) optimizePromptWithEndpoint(
@@ -155,6 +30,8 @@ func (s *StudioService) optimizePromptWithEndpoint(
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	opCtx, cancel := context.WithTimeout(ctx, model.PromptOptimizeTimeout)
+	defer cancel()
 	var appCfg model.AppConfig
 	if s.configStore != nil {
 		appCfg = s.configStore.Get()
@@ -170,15 +47,23 @@ func (s *StudioService) optimizePromptWithEndpoint(
 	if style == "" {
 		style = string(composerCfg.OptimizeStyle)
 	}
-	preferredModel := strings.TrimSpace(req.ModelID)
-	if preferredModel == "" {
-		preferredModel = strings.TrimSpace(composerCfg.OptimizeModel)
-	}
-
 	convID, convValid := normalizeHUDConversationID(req.ConversationID)
 	if !convValid {
 		return nil, errors.New(hudLocalizedText(lang, "会话 ID 格式非法", "Invalid conversation ID"))
 	}
+	selected := strings.TrimSpace(req.ModelID)
+	if selected == "" {
+		selected = composerCfg.OptimizeModel
+	} else if composerCfg.OptimizeModel != "" && selected != composerCfg.OptimizeModel {
+		return nil, errors.New(hudLocalizedText(lang, "请求的模型与设置中的提示词优化模型不一致，请刷新后重试", "The requested model differs from the saved optimization model; refresh and retry"))
+	}
+
+	opt, err := s.selectedOptimizeOption(appCfg, selected)
+	if err != nil {
+		return nil, err
+	}
+	selected = opt.ID
+	forceLocalProxy := opt.GroupName == "BYOK"
 	started := time.Now()
 	operationID := uuid.NewString()
 	clientSource := promptOptimizeClientSource(ctx)
@@ -189,18 +74,20 @@ func (s *StudioService) optimizePromptWithEndpoint(
 			s.recordPromptOptimizeAttempt(convID, clientSource, operationID, attempt)
 		}
 	}
-	opCtx, cancel := context.WithTimeout(ctx, 29500*time.Millisecond)
-	defer cancel()
 
-	account, accounts, quotas, candidates := s.prepareOptimizeAccountAndCandidates(opCtx, appCfg, preferredModel)
-	localProxy := s.localProxyBaseURL()
-	forceLocalProxy := preferredModel != "" && s.isBYOKOptimizeModel(appCfg, preferredModel)
+	var account *model.AccountInfo
+	var accounts []model.AccountInfo
+	var quotas map[string]model.AccountQuotaSnapshot
+	var localProxy string
+	if forceLocalProxy {
+		localProxy = s.localProxyBaseURL()
+	} else {
+		account, accounts, quotas = s.prepareOptimizeAccounts(opCtx)
+	}
 
 	var httpClient *http.Client
 	if s.clientRegistry != nil {
-		if forceLocalProxy && localProxy != "" && strings.TrimSpace(officialEndpoint) == "" {
-			httpClient = s.clientRegistry.GlobalAPIClient()
-		} else if account != nil {
+		if account != nil {
 			httpClient = s.clientRegistry.GetAPIClient(account)
 		} else {
 			httpClient = s.clientRegistry.GlobalAPIClient()
@@ -218,14 +105,14 @@ func (s *StudioService) optimizePromptWithEndpoint(
 	}
 
 	out, err := session.OptimizePrompt(opCtx, session.PromptOptimizeRequest{
-		Text:              rawText,
-		Style:             style,
-		ModelID:           preferredModel,
-		ConversationID:    convID,
-		Language:          lang,
-		Account:           account,
-		Accounts:          accounts,
-		CandidateModels:   candidates,
+		Text:           rawText,
+		Style:          style,
+		ModelID:        selected,
+		ConversationID: convID,
+		Language:       lang,
+		Account:        account,
+		Accounts:       accounts,
+
 		Quotas:            quotas,
 		HTTPClient:        httpClient,
 		ClientForAccount:  clientFactory,
@@ -243,7 +130,7 @@ func (s *StudioService) optimizePromptWithEndpoint(
 				cause = opCtx.Err()
 			}
 			s.recordPromptOptimizeAttempt(convID, clientSource, operationID, session.PromptOptimizeAttempt{
-				StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: preferredModel, Err: cause,
+				StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: cause,
 			})
 		}
 		source, message := optimizeActivityError(err, 0)
@@ -253,11 +140,7 @@ func (s *StudioService) optimizePromptWithEndpoint(
 	return out.ToModel(), nil
 }
 
-func (s *StudioService) prepareOptimizeAccountAndCandidates(
-	ctx context.Context,
-	appCfg model.AppConfig,
-	preferredModel string,
-) (*model.AccountInfo, []model.AccountInfo, map[string]model.AccountQuotaSnapshot, []string) {
+func (s *StudioService) prepareOptimizeAccounts(ctx context.Context) (*model.AccountInfo, []model.AccountInfo, map[string]model.AccountQuotaSnapshot) {
 	var (
 		primary  *model.AccountInfo
 		accounts []model.AccountInfo
@@ -306,7 +189,7 @@ func (s *StudioService) prepareOptimizeAccountAndCandidates(
 			}
 		}
 
-		// 若已有立即可用的有效账号，直接跳过过期备选账号的同步续期，避免拖慢 10 秒超时上限；
+		// 若已有立即可用的有效账号，直接跳过过期备选账号的同步续期，避免占用生成请求的时间预算；
 		// 仅在全部候选均过期时，在 2.5s 短超时内最多尝试续期 2 个账号。
 		refreshedCount := 0
 		for _, idx := range orderedIdx {
@@ -365,36 +248,7 @@ func (s *StudioService) prepareOptimizeAccountAndCandidates(
 		}
 	}
 
-	candidates := make([]string, 0, 10)
-	seenModel := make(map[string]struct{}, 10)
-	appendCandidate := func(id string, allowUserPreferred bool) {
-		id = strings.TrimSpace(id)
-		if id == "" {
-			return
-		}
-		if !allowUserPreferred && session.IsExcludedOptimizeModel(id) {
-			return
-		}
-		if _, dup := seenModel[id]; dup {
-			return
-		}
-		seenModel[id] = struct{}{}
-		candidates = append(candidates, id)
-	}
-
-	appendCandidate(preferredModel, true)
-	for _, opt := range s.GetPromptOptimizeModelOptions() {
-		appendCandidate(opt.ID, false)
-	}
-	for _, id := range s.resolveOfficialTitleModelCandidates(preferredModel) {
-		appendCandidate(id, id == preferredModel)
-	}
-	if preferredModel == "" && len(candidates) == 0 {
-		if resolved := s.resolvePreferredAdviceModelID(""); resolved != "" {
-			appendCandidate(resolved, false)
-		}
-	}
-	return primary, accounts, quotas, candidates
+	return primary, accounts, quotas
 }
 
 func (s *StudioService) currentOptimizeStyle() model.PromptOptimizeStyle {

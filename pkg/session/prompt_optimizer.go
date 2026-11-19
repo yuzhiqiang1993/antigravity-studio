@@ -12,19 +12,18 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 const (
 	// PromptOptimizeStyleConcise 极简清晰风格。
 	PromptOptimizeStyleConcise = model.PromptOptimizeStyleConcise
 
-	promptOptimizeMaxCandidates    = 8
-	promptOptimizeDefaultTimeout   = 30 * time.Second
 	promptOptimizeAttemptMaxWindow = 10 * time.Second
 	promptOptimizeMaxAccountsTry   = 4
 )
 
-// PromptOptimizeAttempt 是一次真实生成请求的结果，不包含模型发现和 loadCodeAssist。
+// PromptOptimizeAttempt 是一次真实生成请求的结果，不包含 loadCodeAssist。
 // StatusCode 为实际收到的 HTTP 状态；未收到响应时为 0。ResponseBody 保留有界的原始响应，
 // 包括失败或读取中断时的部分内容。LocalProxy 请求由网关记日志，调用方不得重复记录。
 // Account 仅在官方直连时设置；调用方不得修改其内容或持久化其中的凭据。
@@ -44,22 +43,22 @@ type PromptOptimizeAttempt struct {
 type PromptOptimizeRequest struct {
 	Text              string                                `json:"text"`
 	Style             string                                `json:"style,omitempty"`
-	ModelID           string                                `json:"model_id,omitempty"`
+	ModelID           string                                `json:"model_id"`
 	ConversationID    string                                `json:"conversation_id,omitempty"`
 	Language          string                                `json:"language,omitempty"`
 	Account           *model.AccountInfo                    `json:"-"`
 	Accounts          []model.AccountInfo                   `json:"-"`
-	CandidateModels   []string                              `json:"-"`
+	CandidateModels   []string                              `json:"-"` // Deprecated: 仅兼容旧调用方；执行只使用 ModelID。
 	Quotas            map[string]model.AccountQuotaSnapshot `json:"-"`
 	HTTPClient        *http.Client                          `json:"-"`
 	ClientForAccount  func(*model.AccountInfo) *http.Client `json:"-"`
 	OfficialEndpoint  string                                `json:"-"`
 	LocalProxyBaseURL string                                `json:"-"`
-	ForceLocalProxy   bool                                  `json:"-"`
+	ForceLocalProxy   bool                                  `json:"-"` // 调用方已将 ModelID 解析为 BYOK。
 	ClientSource      string                                `json:"-"`
 	OperationID       string                                `json:"-"`
 	// OnAttempt 在每次生成尝试结束时同步调用，包含失败、取消、超时和内容解析错误。
-	// 请求构造失败、输入校验失败及模型发现不回调；回调应快速返回。
+	// 请求构造失败和输入校验失败不回调；回调应快速返回。
 	OnAttempt func(PromptOptimizeAttempt) `json:"-"`
 }
 
@@ -96,7 +95,7 @@ func optimizeText(lang, zh, en string) string {
 	return zh
 }
 
-// OptimizePrompt 使用轻量快速的可用模型对用户输入提示词进行单轮非流式润色增强。
+// OptimizePrompt 只使用指定模型优化提示词；官方模型失败时可在其他账号重试同一 ID。
 func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOptimizeResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -104,15 +103,16 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 	if err := ctx.Err(); err != nil {
 		return nil, wrapOptimizeTimeoutError(req.Language, err)
 	}
-	// 提示词优化硬上限控制在 30 秒内，避免界面长期卡死。
-	if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > promptOptimizeDefaultTimeout {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, promptOptimizeDefaultTimeout)
-		defer cancel()
-	}
+	ctx, cancel := context.WithTimeout(ctx, model.PromptOptimizeTimeout)
+	defer cancel()
 	rawText := strings.TrimSpace(req.Text)
 	if rawText == "" {
 		return nil, errors.New(optimizeText(req.Language, "待优化的提示词不能为空", "Prompt to optimize cannot be empty"))
+	}
+
+	modelID := strings.TrimSpace(req.ModelID)
+	if modelID == "" {
+		return nil, errors.New(optimizeText(req.Language, "请先选择提示词优化模型", "Select a prompt optimization model first"))
 	}
 
 	style := NormalizePromptOptimizeStyle(req.Style)
@@ -120,72 +120,37 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 	systemPrompt := BuildPromptOptimizeSystemPrompt(style, isZh)
 	userPayload := buildOptimizeUserPayload(rawText)
 
-	client := req.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: promptOptimizeDefaultTimeout}
-	}
+	client := network.WithTimeoutClient(req.HTTPClient, model.PromptOptimizeTimeout)
 
 	start := time.Now()
-	preferred := strings.TrimSpace(req.ModelID)
-	localProxy := strings.TrimRight(strings.TrimSpace(req.LocalProxyBaseURL), "/")
-
-	// 显式指定 BYOK 或非 Gemini 模型时走本地代理 OpenAI 兼容接口；失败直接报错，不做兜底模型切换。
-	if preferred != "" && (req.ForceLocalProxy || !IsGeminiModel(preferred)) && strings.TrimSpace(req.OfficialEndpoint) == "" {
+	if req.ForceLocalProxy {
+		localProxy := strings.TrimRight(strings.TrimSpace(req.LocalProxyBaseURL), "/")
 		if localProxy == "" {
-			if req.ForceLocalProxy {
-				return nil, fmt.Errorf(
-					optimizeText(
-						req.Language,
-						"本地代理网关未运行，无法调用模型 %s，请开启网关或更换提示词优化模型配置后重试",
-						"Local proxy gateway is not running, cannot call model %s; start the gateway or switch the optimization model",
-					),
-					preferred,
-				)
-			}
-		} else {
-			optimized, err := callChatCompletionsOptimize(ctx, localProxy, preferred, systemPrompt, userPayload, client, req)
-			if err != nil {
-				if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-					return nil, wrapOptimizeTimeoutError(req.Language, err)
-				}
-				return nil, fmt.Errorf(
-					optimizeText(
-						req.Language,
-						"模型 %s 调用失败: %w，请更换提示词优化模型配置后重试",
-						"Model %s call failed: %w; please switch the optimization model and retry",
-					),
-					preferred,
-					err,
-				)
-			}
-			return &PromptOptimizeResult{
-				OptimizedText: optimized,
-				Style:         style,
-				ModelID:       preferred,
-				DurationMs:    time.Since(start).Milliseconds(),
-			}, nil
+			return nil, fmt.Errorf(optimizeText(req.Language,
+				"本地代理网关未运行，无法调用模型 %s，请开启网关或更换提示词优化模型配置后重试",
+				"Local proxy gateway is not running, cannot call model %s; start the gateway or switch the optimization model"), modelID)
 		}
+		optimized, err := callChatCompletionsOptimize(ctx, localProxy, modelID, systemPrompt, userPayload, client, req)
+		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return nil, wrapOptimizeTimeoutError(req.Language, context.DeadlineExceeded)
+			}
+			return nil, fmt.Errorf(optimizeText(req.Language,
+				"模型 %s 调用失败: %w，请更换提示词优化模型配置后重试",
+				"Model %s call failed: %w; please switch the optimization model and retry"), modelID, err)
+		}
+		return &PromptOptimizeResult{OptimizedText: optimized, Style: style, ModelID: modelID, DurationMs: time.Since(start).Milliseconds()}, nil
 	}
 
-	usableAccounts := selectUsableOptimizeAccounts(req.Account, req.Accounts, req.Quotas)
-	if len(usableAccounts) == 0 {
-		return nil, errors.New(optimizeText(req.Language, "没有可用的登录账号", "No available signed-in account"))
-	}
-
-	endpoint, baseURL := resolveOptimizeEndpoint(req.OfficialEndpoint)
-	if preferred != "" {
-		return optimizeWithPreferredModel(ctx, req, usableAccounts, endpoint, baseURL, preferred, style, systemPrompt, userPayload, client, start)
-	}
-	return optimizeWithAutoDiscovery(ctx, req, usableAccounts, endpoint, baseURL, localProxy, style, systemPrompt, userPayload, client, start)
+	return optimizeWithOfficialModel(ctx, req, modelID, style, systemPrompt, userPayload, client, start)
 }
 
 func wrapOptimizeTimeoutError(lang string, err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
-		return errors.New(optimizeText(
-			lang,
-			"提示词优化超时（已超过 30 秒），请检查网络连接或更换更快的 Flash 模型",
-			"Prompt optimization timed out (30s); check your network or try a faster Flash model",
-		))
+		return fmt.Errorf(optimizeText(lang,
+			"提示词优化超时（总上限 %d 秒），请检查网络连接或更换更快的 Flash 模型: %w",
+			"Prompt optimization timed out (%ds limit); check your network or try a faster Flash model: %w",
+		), model.PromptOptimizeTimeout/time.Second, err)
 	}
 	return err
 }
@@ -203,22 +168,18 @@ func optimizeAttemptContext(parent context.Context, hasMore bool) (context.Conte
 	return context.WithTimeout(parent, promptOptimizeAttemptMaxWindow)
 }
 
-// 当用户显式配置了特定模型时，仅在可用健康账号上尝试该指定模型；
-// 全部失败后直接报错提示更换模型配置，不再静默回退到其他兜底模型。
-func optimizeWithPreferredModel(
+func optimizeWithOfficialModel(
 	ctx context.Context,
 	req PromptOptimizeRequest,
-	usableAccounts []model.AccountInfo,
-	endpoint, baseURL, preferred, style, systemPrompt, userPayload string,
+	modelID, style, systemPrompt, userPayload string,
 	fallbackClient *http.Client,
 	start time.Time,
 ) (*PromptOptimizeResult, error) {
+	endpoint, baseURL := resolveOptimizeEndpoint(req.OfficialEndpoint)
+	accounts := selectUsableOptimizeAccounts(req.Account, req.Accounts, req.Quotas, modelID)
+	accounts = accounts[:min(len(accounts), promptOptimizeMaxAccountsTry)]
 	var lastErr error
-	tried := 0
-	for i := range usableAccounts {
-		if tried >= promptOptimizeMaxAccountsTry {
-			break
-		}
+	for i := range accounts {
 		if err := ctx.Err(); err != nil {
 			if lastErr != nil && !errors.Is(lastErr, context.DeadlineExceeded) {
 				return nil, fmt.Errorf(
@@ -227,28 +188,23 @@ func optimizeWithPreferredModel(
 						"模型 %s 调用失败: %w，请更换提示词优化模型配置后重试",
 						"Model %s call failed: %w; please switch the optimization model and retry",
 					),
-					preferred,
+					modelID,
 					lastErr,
 				)
 			}
 			return nil, wrapOptimizeTimeoutError(req.Language, err)
 		}
-		acc := &usableAccounts[i]
-		if accountExplicitlyExhaustedForModel(req.Quotas, acc.ID, preferred) {
-			continue
-		}
-		tried++
+		acc := &accounts[i]
 		accClient := resolveAccountOptimizeClient(req, fallbackClient, acc)
 		projectID := resolveOptimizeProjectID(ctx, acc, baseURL, accClient, req.Language)
-		hasMore := tried < promptOptimizeMaxAccountsTry && i+1 < len(usableAccounts)
-		attemptCtx, cancelAttempt := optimizeAttemptContext(ctx, hasMore)
-		optimized, err := callCloudCodeOptimize(attemptCtx, endpoint, acc, projectID, preferred, systemPrompt, userPayload, accClient, req)
+		attemptCtx, cancelAttempt := optimizeAttemptContext(ctx, i+1 < len(accounts))
+		optimized, err := callCloudCodeOptimize(attemptCtx, endpoint, acc, projectID, modelID, systemPrompt, userPayload, accClient, req)
 		cancelAttempt()
 		if err == nil && optimized != "" {
 			return &PromptOptimizeResult{
 				OptimizedText: optimized,
 				Style:         style,
-				ModelID:       preferred,
+				ModelID:       modelID,
 				DurationMs:    time.Since(start).Milliseconds(),
 			}, nil
 		}
@@ -266,7 +222,7 @@ func optimizeWithPreferredModel(
 				"模型 %s 调用失败: %w，请更换提示词优化模型配置后重试",
 				"Model %s call failed: %w; please switch the optimization model and retry",
 			),
-			preferred,
+			modelID,
 			lastErr,
 		)
 	}
@@ -276,103 +232,8 @@ func optimizeWithPreferredModel(
 			"当前没有可用于模型 %s 的健康账号或可用配额，请更换提示词优化模型配置后重试",
 			"No healthy account or quota available for model %s; please switch the optimization model and retry",
 		),
-		preferred,
+		modelID,
 	)
-}
-
-// 在“自动”模式下，按账号健康度 + 极速 Flash 候选依次尝试。
-func optimizeWithAutoDiscovery(
-	ctx context.Context,
-	req PromptOptimizeRequest,
-	usableAccounts []model.AccountInfo,
-	endpoint, baseURL, localProxy, style, systemPrompt, userPayload string,
-	fallbackClient *http.Client,
-	start time.Time,
-) (*PromptOptimizeResult, error) {
-	var lastErr error
-	triedAccounts := 0
-	for i := range usableAccounts {
-		if triedAccounts >= promptOptimizeMaxAccountsTry {
-			break
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, wrapOptimizeTimeoutError(req.Language, err)
-		}
-		acc := &usableAccounts[i]
-		triedAccounts++
-		accClient := resolveAccountOptimizeClient(req, fallbackClient, acc)
-
-		candidates := SelectPromptOptimizeModels("", req.CandidateModels, req.Quotas, acc.ID)
-		projectID := ""
-		if len(candidates) == 0 {
-			discoveredProject, discoveredModels, err := discoverAccountOptimizeModels(ctx, acc, baseURL, accClient, req.Language)
-			if err == nil {
-				projectID = discoveredProject
-				candidates = discoveredModels
-			} else {
-				lastErr = fmt.Errorf(optimizeText(req.Language, "自动挑选可用模型失败: %w", "Failed to select available model: %w"), err)
-			}
-		}
-		if len(candidates) == 0 {
-			continue
-		}
-		if projectID == "" {
-			projectID = resolveOptimizeProjectID(ctx, acc, baseURL, accClient, req.Language)
-		}
-
-		accountFailedAllCandidates := false
-		for idx, modelID := range candidates {
-			if err := ctx.Err(); err != nil {
-				return nil, wrapOptimizeTimeoutError(req.Language, err)
-			}
-			hasMore := idx+1 < len(candidates) || (triedAccounts < promptOptimizeMaxAccountsTry && i+1 < len(usableAccounts))
-			attemptCtx, cancelAttempt := optimizeAttemptContext(ctx, hasMore)
-			var (
-				optimized string
-				err       error
-			)
-			if !IsGeminiModel(modelID) && localProxy != "" && strings.TrimSpace(req.OfficialEndpoint) == "" {
-				optimized, err = callChatCompletionsOptimize(attemptCtx, localProxy, modelID, systemPrompt, userPayload, fallbackClient, req)
-			} else {
-				optimized, err = callCloudCodeOptimize(attemptCtx, endpoint, acc, projectID, modelID, systemPrompt, userPayload, accClient, req)
-			}
-			cancelAttempt()
-			if err == nil && optimized != "" {
-				return &PromptOptimizeResult{
-					OptimizedText: optimized,
-					Style:         style,
-					ModelID:       modelID,
-					DurationMs:    time.Since(start).Milliseconds(),
-				}, nil
-			}
-			if err != nil {
-				lastErr = err
-				if isOptimizeAccountLevelError(err) && i+1 < len(usableAccounts) {
-					accountFailedAllCandidates = true
-					break
-				}
-			}
-		}
-		if accountFailedAllCandidates {
-			continue
-		}
-		// 若同账号已经尝试过非账号级失败的所有模型候选仍全部失败且没有下一个账号，停止继续
-		if len(candidates) > 0 && lastErr != nil && i+1 >= len(usableAccounts) {
-			break
-		}
-	}
-
-	if lastErr != nil {
-		if errors.Is(lastErr, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, wrapOptimizeTimeoutError(req.Language, context.DeadlineExceeded)
-		}
-		return nil, lastErr
-	}
-	return nil, errors.New(optimizeText(
-		req.Language,
-		"未找到可用于优化提示词的可用模型，请先同步模型目录或检查账号配额",
-		"No model available for prompt optimization; sync model catalog or check account quota",
-	))
 }
 
 // BuildPromptOptimizeSystemPrompt 生成提示词改写系统指令（结合主流 Meta-Prompt 工程实践与 IDE Agent 输入场景优化）。
@@ -408,117 +269,6 @@ func BuildPromptOptimizeSystemPrompt(_ string, isZh bool) string {
 		"4. 严格原样保留 skill 与特定标识：原文中的 `[[CHIP_N:...]]` 占位符、`/skill` 指令、`@` 引用、文件路径、代码标识符及既有名称必须逐字原样保留并自然衔接在句子合适位置；禁止删除、改名、擅自加 `skill:` 前缀，或给占位符套反引号。",
 		"5. 仅输出最终提示词正文：保持与原文一致的语言，禁止任何开场白、说明、首尾引号或外层 Markdown 代码块围栏。",
 	}, "\n")
-}
-
-// SelectPromptOptimizeModels 按轻量快速优先原则筛选并排序候选模型（优先 Flash 类模型，回退其它可用文本模型）。
-func SelectPromptOptimizeModels(
-	preferred string,
-	candidates []string,
-	quotas map[string]model.AccountQuotaSnapshot,
-	accountID string,
-) []string {
-	result := make([]string, 0, promptOptimizeMaxCandidates)
-	seen := make(map[string]struct{}, promptOptimizeMaxCandidates)
-
-	if cleaned := strings.TrimSpace(preferred); cleaned != "" {
-		result = append(result, cleaned)
-		seen[cleaned] = struct{}{}
-	}
-
-	type scoredCandidate struct {
-		id    string
-		score int
-	}
-	pool := make([]scoredCandidate, 0, len(candidates)+8)
-	poolSeen := make(map[string]struct{})
-	addCandidate := func(rawID string, extraBonus int) {
-		id := strings.TrimSpace(rawID)
-		if id == "" {
-			return
-		}
-		if _, dup := poolSeen[id]; dup {
-			return
-		}
-		if IsExcludedOptimizeModel(id) {
-			return
-		}
-		poolSeen[id] = struct{}{}
-		pool = append(pool, scoredCandidate{
-			id:    id,
-			score: ScoreOptimizeModelCandidate(id) + extraBonus,
-		})
-	}
-
-	for _, id := range candidates {
-		addCandidate(id, 0)
-	}
-
-	if len(quotas) > 0 {
-		appendFromQuota := func(snap model.AccountQuotaSnapshot) {
-			if snap.IsForbidden || snap.IsError {
-				return
-			}
-			for _, q := range snap.Models {
-				if q.Disabled || q.IsDeprecated || q.IsInternal {
-					continue
-				}
-				if q.Family != nil && strings.EqualFold(strings.TrimSpace(*q.Family), model.QuotaGroupGeminiArgon) {
-					continue
-				}
-				if model.HasNonTextTitleModality(q.ID, q.DisplayName) {
-					continue
-				}
-				id := strings.TrimSpace(q.ID)
-				if id == "" || isPlaceholderOptimizeID(id) {
-					id = strings.TrimSpace(q.RuntimeModelID)
-				}
-				if id == "" || isPlaceholderOptimizeID(id) || !IsGeminiModel(id) {
-					continue
-				}
-				bonus := 0
-				if !q.IsExhausted {
-					bonus = 50
-				} else {
-					bonus = -200
-				}
-				addCandidate(id, bonus)
-			}
-		}
-		if accountID != "" {
-			if snap, ok := quotas[accountID]; ok {
-				appendFromQuota(snap)
-			}
-		}
-		accountKeys := make([]string, 0, len(quotas))
-		for k := range quotas {
-			if k != accountID {
-				accountKeys = append(accountKeys, k)
-			}
-		}
-		sort.Strings(accountKeys)
-		for _, k := range accountKeys {
-			appendFromQuota(quotas[k])
-		}
-	}
-
-	sort.SliceStable(pool, func(i, j int) bool {
-		if pool[i].score != pool[j].score {
-			return pool[i].score > pool[j].score
-		}
-		return pool[i].id < pool[j].id
-	})
-
-	for _, item := range pool {
-		if len(result) >= promptOptimizeMaxCandidates {
-			break
-		}
-		if _, dup := seen[item.id]; dup {
-			continue
-		}
-		seen[item.id] = struct{}{}
-		result = append(result, item.id)
-	}
-	return result
 }
 
 var optimizeChipBacktickRe = regexp.MustCompile("`(\\[\\[CHIP_\\d+(?::[^\\]`\\r\\n]*)?\\]\\])`")
@@ -565,85 +315,102 @@ func buildOptimizeUserPayload(rawText string) string {
 	return "<RAW_PROMPT>\n" + rawText + "\n</RAW_PROMPT>"
 }
 
-func quotaSnapshotGeminiStats(snap model.AccountQuotaSnapshot) (healthy bool, known bool, bestFiveHour float64) {
-	if snap.IsForbidden || snap.IsError {
-		return false, true, -1
-	}
-	for _, g := range snap.Groups {
-		if strings.EqualFold(strings.TrimSpace(g.Family), "gemini") || strings.EqualFold(strings.TrimSpace(g.ID), "gemini") {
-			for _, b := range g.Buckets {
-				if b.Disabled {
-					continue
-				}
-				known = true
-				if b.IsExhausted || b.RemainingFraction <= 0 {
-					return false, true, 0
-				}
-				if b.Window == model.QuotaWindowFiveHour && b.RemainingFraction > bestFiveHour {
-					bestFiveHour = b.RemainingFraction
-				}
-			}
-		}
-	}
-	for _, m := range snap.Models {
-		if m.Disabled || m.IsDeprecated || m.IsInternal || !IsGeminiModel(m.ID) {
-			continue
-		}
-		if m.Family != nil && strings.EqualFold(strings.TrimSpace(*m.Family), model.QuotaGroupGeminiArgon) {
-			continue
-		}
-		known = true
-		if !m.IsExhausted {
-			return true, true, max(bestFiveHour, m.RemainingFraction)
-		}
-	}
-	if known {
-		return bestFiveHour > 0, true, bestFiveHour
-	}
-	return true, false, 0
-}
+type optimizeSupport uint8
 
-func accountExplicitlyExhaustedForModel(quotas map[string]model.AccountQuotaSnapshot, accountID, modelID string) bool {
-	if len(quotas) == 0 || accountID == "" {
-		return false
-	}
-	snap, ok := quotas[accountID]
-	if !ok {
-		return false
-	}
-	if snap.IsForbidden || snap.IsError {
+const (
+	optimizeUnknown optimizeSupport = iota
+	optimizeSupported
+	optimizeDenied
+)
+
+// 同一目录 ID 的额度身份可跨快照识别；是否支持该 ID 仍只看当前账号。
+func optimizeIsArgon(modelID string, quotas map[string]model.AccountQuotaSnapshot) bool {
+	if (model.ModelQuotaInfo{ID: modelID}).HasArgonIdentity() {
 		return true
 	}
-	lower := strings.ToLower(strings.TrimSpace(modelID))
-	for _, m := range snap.Models {
-		if strings.EqualFold(strings.TrimSpace(m.ID), lower) {
-			if m.Disabled || m.IsExhausted {
+	for _, snap := range quotas {
+		if snap.IsForbidden || snap.IsError {
+			continue
+		}
+		for _, m := range snap.Models {
+			if strings.EqualFold(strings.TrimSpace(m.ID), modelID) && m.HasArgonIdentity() {
 				return true
 			}
-			break
-		}
-	}
-	if IsGeminiModel(lower) && !strings.Contains(lower, "argon") {
-		healthy, known, _ := quotaSnapshotGeminiStats(snap)
-		if known && !healthy {
-			return true
 		}
 	}
 	return false
+}
+
+func optimizeModelQuota(snap model.AccountQuotaSnapshot, modelID string, argon bool) (support optimizeSupport, remaining float64) {
+	if snap.IsForbidden || snap.IsError {
+		return optimizeDenied, 0
+	}
+	family := strings.ToLower(modelID)
+	for _, m := range snap.Models {
+		if argon && m.Disabled && strings.HasSuffix(strings.ToLower(strings.TrimSpace(m.ID)), "-disabled") && m.HasArgonIdentity() {
+			return optimizeDenied, 0
+		}
+		if !strings.EqualFold(strings.TrimSpace(m.ID), modelID) {
+			continue
+		}
+		if m.Disabled || m.IsExhausted || m.IsInternal || m.IsDeprecated {
+			return optimizeDenied, 0
+		}
+		support = optimizeSupported
+		if m.RemainingFraction > 0 && (remaining == 0 || m.RemainingFraction < remaining) {
+			remaining = m.RemainingFraction
+		}
+		if m.Family != nil && strings.TrimSpace(*m.Family) != "" {
+			family = strings.ToLower(strings.TrimSpace(*m.Family))
+		}
+	}
+
+	// 第三方模型共用 Claude 汇总桶；无已知归属时只使用精确模型额度。
+	var scope string
+	switch {
+	case argon:
+		scope = "gemini"
+		if snap.HasIndependentArgonQuota(model.ModelQuotaInfo.HasArgonIdentity) {
+			scope = model.QuotaGroupGeminiArgon
+		}
+	case IsGeminiModel(family):
+		scope = "gemini"
+	case strings.Contains(family, "claude"), strings.Contains(family, "anthropic"), strings.Contains(family, "gpt"), strings.Contains(family, "openai"), strings.Contains(family, "3p"):
+		scope = "claude"
+	default:
+		return support, remaining
+	}
+	for _, g := range snap.Groups {
+		for _, b := range g.Buckets {
+			if b.Disabled || !g.BucketMatchesScope(b, scope, model.ModelQuotaInfo.HasArgonIdentity) {
+				continue
+			}
+			if b.IsExhausted || b.RemainingFraction <= 0 {
+				return optimizeDenied, 0
+			}
+			if remaining <= 0 || b.RemainingFraction < remaining {
+				remaining = b.RemainingFraction
+			}
+		}
+	}
+	return support, remaining
 }
 
 func selectUsableOptimizeAccounts(
 	primary *model.AccountInfo,
 	list []model.AccountInfo,
 	quotas map[string]model.AccountQuotaSnapshot,
+	modelID string,
 ) []model.AccountInfo {
 	type rankedAcc struct {
 		acc          model.AccountInfo
+		support      optimizeSupport
 		tier         int
 		activeScore  int
 		quotaFrac    float64
 		originalRank int
 	}
+	argon := optimizeIsArgon(modelID, quotas)
 	seen := make(map[string]struct{}, len(list)+1)
 	ranked := make([]rankedAcc, 0, len(list)+1)
 	rank := 0
@@ -663,19 +430,16 @@ func selectUsableOptimizeAccounts(
 
 		tier := 1
 		frac := 0.5
+		support := optimizeUnknown
 		if snap, ok := quotas[acc.ID]; ok {
-			if snap.IsForbidden || snap.IsError {
+			var remaining float64
+			support, remaining = optimizeModelQuota(snap, modelID, argon)
+			if support == optimizeDenied {
 				return
 			}
-			healthy, known, bestFrac := quotaSnapshotGeminiStats(snap)
-			if known && healthy {
+			if remaining > 0 {
 				tier = 0
-				if bestFrac > 0 {
-					frac = bestFrac
-				}
-			} else if known && !healthy {
-				tier = 2
-				frac = 0
+				frac = remaining
 			}
 		}
 		activeScore := 0
@@ -687,6 +451,7 @@ func selectUsableOptimizeAccounts(
 		}
 		ranked = append(ranked, rankedAcc{
 			acc:          *acc,
+			support:      support,
 			tier:         tier,
 			activeScore:  activeScore,
 			quotaFrac:    frac,
@@ -702,6 +467,9 @@ func selectUsableOptimizeAccounts(
 	}
 
 	sort.SliceStable(ranked, func(i, j int) bool {
+		if ranked[i].support != ranked[j].support {
+			return ranked[i].support == optimizeSupported
+		}
 		if ranked[i].tier != ranked[j].tier {
 			return ranked[i].tier < ranked[j].tier
 		}

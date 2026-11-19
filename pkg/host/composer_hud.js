@@ -5389,7 +5389,8 @@
     entry.optimizing = true;
     setOptimizeSessionState(originKey, "loading");
 
-    callBridge("optimize_prompt", { text: rawText, conversationId: originConvId }, 30000, reqId)
+    // The backend has 60 s including retries. Allow the final CDP reply time to arrive.
+    callBridge("optimize_prompt", { text: rawText, conversationId: originConvId }, 70000, reqId)
       .then(function (res) {
         if (state.unmounted || myGen !== entry.gen) {
           return;

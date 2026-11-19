@@ -37,26 +37,10 @@ func resolveOptimizeEndpoint(rawEndpoint string) (endpoint string, baseURL strin
 func resolveAccountOptimizeClient(req PromptOptimizeRequest, fallback *http.Client, acc *model.AccountInfo) *http.Client {
 	if req.ClientForAccount != nil && acc != nil {
 		if c := req.ClientForAccount(acc); c != nil {
-			return c
+			return network.WithTimeoutClient(c, model.PromptOptimizeTimeout)
 		}
 	}
 	return fallback
-}
-
-func isOptimizeAccountLevelError(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	for _, needle := range []string{
-		"http 401", "http 403", "http 429", "http 500", "http 502", "http 503",
-		"resource_exhausted", "quota", "unauthorized", "permission_denied",
-	} {
-		if strings.Contains(msg, needle) {
-			return true
-		}
-	}
-	return false
 }
 
 func resolveCloudCodeBaseURL(endpoint string) string {
@@ -123,57 +107,6 @@ func resolveOptimizeProjectID(
 		}
 	}
 	return cloudCodeDefaultProjectID
-}
-
-func discoverAccountOptimizeModels(
-	ctx context.Context,
-	account *model.AccountInfo,
-	baseURL string,
-	client *http.Client,
-	lang string,
-) (string, []string, error) {
-	if account == nil || strings.TrimSpace(account.Tokens.AccessToken) == "" {
-		return "", nil, fmt.Errorf("%s", optimizeText(lang, "账号凭据无效", "Invalid account credentials"))
-	}
-	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	if baseURL == "" {
-		baseURL = cloudCodeDefaultBaseURL
-	}
-
-	projectID := resolveOptimizeProjectID(ctx, account, baseURL, client, lang)
-	fetchReq, _ := json.Marshal(map[string]string{"project": projectID})
-	fetchCtx, cancelFetch := context.WithTimeout(ctx, 2500*time.Millisecond)
-	modelsRaw, err := postCloudCodeJSON(fetchCtx, client, baseURL+"/v1internal:fetchAvailableModels", account.Tokens.AccessToken, fetchReq, false, lang)
-	cancelFetch()
-	if err != nil {
-		return projectID, nil, err
-	}
-
-	var parsed struct {
-		Models map[string]struct {
-			DisplayName string `json:"displayName"`
-			Disabled    bool   `json:"disabled"`
-			IsInternal  bool   `json:"isInternal"`
-			QuotaInfo   *struct {
-				RemainingFraction *float64 `json:"remainingFraction"`
-			} `json:"quotaInfo"`
-		} `json:"models"`
-	}
-	if err := json.Unmarshal(modelsRaw, &parsed); err != nil {
-		return projectID, nil, fmt.Errorf(optimizeText(lang, "无法解析可用模型列表: %w", "Failed to parse available models: %w"), err)
-	}
-
-	candidates := make([]string, 0, len(parsed.Models))
-	for id, meta := range parsed.Models {
-		if meta.Disabled || meta.IsInternal || model.HasNonTextTitleModality(id, meta.DisplayName) {
-			continue
-		}
-		if meta.QuotaInfo != nil && meta.QuotaInfo.RemainingFraction != nil && *meta.QuotaInfo.RemainingFraction <= 0 {
-			continue
-		}
-		candidates = append(candidates, id)
-	}
-	return projectID, SelectPromptOptimizeModels("", candidates, nil, account.ID), nil
 }
 
 func callCloudCodeOptimize(

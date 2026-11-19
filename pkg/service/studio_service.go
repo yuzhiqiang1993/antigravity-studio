@@ -28,6 +28,7 @@ import (
 type StudioService struct {
 	officialCatalogGeneration atomic.Uint64
 	catalogEnsureMu           sync.Mutex
+	providerModelListings     sync.Map // provider ID -> *providerModelListing；仅本次进程的探测结果。
 
 	mu                    sync.RWMutex
 	pricingMu             sync.Mutex // 串行配置提交、价格加载与 proxy 快照发布。

@@ -701,22 +701,11 @@ export const StudioApi = {
   },
 
   getComposerConfig: async (): Promise<ComposerHUDConfig> => {
-    try {
-      return (
-        (await StudioService.getComposerConfig()) ?? {
-          auto_inject: false,
-          optimize_style: 'concise',
-          optimize_model: '',
-        }
-      );
-    } catch (err) {
-      console.warn('[IPC] getComposerConfig fallback:', err);
-      return {
-        auto_inject: false,
-        optimize_style: 'concise',
-        optimize_model: '',
-      };
+    const cfg = await StudioService.getComposerConfig();
+    if (!cfg || typeof cfg.auto_inject !== 'boolean' || typeof cfg.optimize_model !== 'string' || typeof cfg.optimize_style !== 'string') {
+      throw new Error('Incomplete Composer HUD configuration');
     }
+    return cfg;
   },
 
   saveComposerConfig: async (cfg: ComposerHUDConfig): Promise<void> => {
@@ -728,14 +717,7 @@ export const StudioApi = {
     }
   },
 
-  getPromptOptimizeModelOptions: async (): Promise<TitleModelOption[]> => {
-    try {
-      return (await StudioService.getPromptOptimizeModelOptions()) ?? [];
-    } catch (err) {
-      console.warn('[IPC] getPromptOptimizeModelOptions fallback:', err);
-      return [];
-    }
-  },
+  getPromptOptimizeModelOptions: (): Promise<TitleModelOption[]> => StudioService.getPromptOptimizeModelOptions(),
 
   optimizePrompt: async (req: PromptOptimizeRequest): Promise<PromptOptimizeResult> => {
     try {
