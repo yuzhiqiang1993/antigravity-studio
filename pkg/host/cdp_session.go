@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -17,10 +18,11 @@ import (
 // -----------------------------------------------------------------------------
 
 type cdpHostSession struct {
-	manager  *CDPManager
-	hostType model.HostType
-	port     int
-	ws       *cdpWSConn
+	manager     *CDPManager
+	hostType    model.HostType
+	port        int
+	installRoot string // 连接建立时从宿主安装解析器取得，不从页面或 TargetInfo 推导。
+	ws          *cdpWSConn
 
 	ctx      context.Context
 	cancel   context.CancelFunc
@@ -35,30 +37,59 @@ type cdpHostSession struct {
 	pending   map[int64]chan cdpRPCResult
 
 	targetsMu       sync.Mutex
+	manualRetryOnce sync.Once
 	targetsBySess   map[string]*cdpAttachedTarget
-	attachedTargets map[string]bool // targetID -> 是否已发出 attach
+	attachedTargets map[string]string // targetID -> owner sessionID 或主动 attach 的临时占位符。
 	discoveryError  atomic.Pointer[string]
-
-	bridgeMu      sync.Mutex
-	bridgeCancels map[string]context.CancelFunc
 }
 
 type cdpAttachedTarget struct {
-	sessionID       string
-	targetID        string
-	targetType      string
-	url             string
-	matched         atomic.Bool
-	injected        atomic.Bool
-	lastError       atomic.Pointer[string]
-	injectAttempted bool // injectMu 保护：evaluate 已发送但回包未知时也必须尝试卸载。
-	runtimeOn       bool
-	lastContextID   int64
+	sessionID string
+	targetID  string
+
+	matched   atomic.Bool
+	injected  atomic.Bool
+	lastError atomic.Pointer[string]
+
+	runtimeOn      bool
+	rootFrameID    string                       // targetsMu：最近由 Page.getFrameTree 确认的根。
+	contexts       map[string]cdpDefaultContext // targetsMu：各 frame 的活跃默认世界，本身不授予权限。
+	refreshPending bool                         // targetsMu：合并等待 injectMu 的上下文刷新。
+	world          *cdpHUDWorld                 // targetsMu；导航或销毁时立即撤销。
 
 	ctx       context.Context
 	cancel    context.CancelFunc
 	injectMu  sync.Mutex
 	autoAtSet bool
+
+	optimizeMu      sync.Mutex
+	optimizing      map[cdpBridgeKey]context.CancelFunc
+	recentOptimizes []cdpBridgeKey
+}
+
+type cdpDefaultContext struct {
+	id       int64
+	uniqueID string
+	origin   string // Runtime 的浏览器元数据，不读取页面的 location.origin。
+}
+
+type cdpHUDWorld struct {
+	loaderID string // 将已经复验的文档与上下文绑定，不跨 loader 复用。
+	id       int64
+	uniqueID string         // 跨 renderer 不复用，所有带数据的 evaluate 都指定它。
+	install  *cdpHUDInstall // targetsMu；脚本执行期间的首个 metrics 调用需等待注入回包。
+	ctx      context.Context
+	cancel   context.CancelFunc
+}
+
+type cdpHUDInstall struct {
+	done chan struct{}
+	ok   bool // done 关闭后读取。
+}
+
+type cdpBridgeKey struct {
+	worldID string
+	reqID   string
 }
 
 type cdpRPCRequest struct {
@@ -110,44 +141,45 @@ func newCDPHostSession(manager *CDPManager, parentCtx context.Context, hostType 
 		cancel:          cancel,
 		pending:         make(map[int64]chan cdpRPCResult),
 		targetsBySess:   make(map[string]*cdpAttachedTarget),
-		attachedTargets: make(map[string]bool),
-		bridgeCancels:   make(map[string]context.CancelFunc),
+		attachedTargets: make(map[string]string),
 	}
 	s.alive.Store(true)
 	return s
 }
 
-func (s *cdpHostSession) registerBridgeCancel(reqID string, cancel context.CancelFunc) {
-	if reqID == "" || cancel == nil {
-		return
+// 在读循环中登记，保证下一条 binding（包括立即取消）看到的顺序与页面一致。
+func (t *cdpAttachedTarget) beginOptimize(parent context.Context, key cdpBridgeKey) (context.Context, func()) {
+	t.optimizeMu.Lock()
+	defer t.optimizeMu.Unlock()
+	if key.reqID == "" || len(key.reqID) > 128 || t.optimizing[key] != nil || slices.Contains(t.recentOptimizes, key) {
+		return nil, nil
 	}
-	s.bridgeMu.Lock()
-	s.bridgeCancels[reqID] = cancel
-	s.bridgeMu.Unlock()
+	ctx, cancel := context.WithCancel(parent)
+	if t.optimizing == nil {
+		t.optimizing = make(map[cdpBridgeKey]context.CancelFunc)
+	}
+	t.optimizing[key] = cancel
+	return ctx, func() {
+		cancel()
+		t.optimizeMu.Lock()
+		defer t.optimizeMu.Unlock()
+		delete(t.optimizing, key)
+		// 快速回包后仍可能收到副本；只保留最近完成的请求标识，不缓存提示词或结果。
+		const recentLimit = 32
+		if len(t.recentOptimizes) == recentLimit {
+			t.recentOptimizes = slices.Delete(t.recentOptimizes, 0, 1)
+		}
+		t.recentOptimizes = append(t.recentOptimizes, key)
+	}
 }
 
-func (s *cdpHostSession) unregisterBridgeCancel(reqID string) {
-	if reqID == "" {
-		return
-	}
-	s.bridgeMu.Lock()
-	delete(s.bridgeCancels, reqID)
-	s.bridgeMu.Unlock()
-}
-
-func (s *cdpHostSession) cancelBridgeCall(reqID string) bool {
-	if reqID == "" {
-		return false
-	}
-	s.bridgeMu.Lock()
-	cancel := s.bridgeCancels[reqID]
-	delete(s.bridgeCancels, reqID)
-	s.bridgeMu.Unlock()
+func (t *cdpAttachedTarget) cancelOptimize(key cdpBridgeKey) {
+	t.optimizeMu.Lock()
+	cancel := t.optimizing[key]
+	t.optimizeMu.Unlock()
 	if cancel != nil {
 		cancel()
-		return true
 	}
-	return false
 }
 
 func (s *cdpHostSession) isAlive() bool {
@@ -171,35 +203,26 @@ func (s *cdpHostSession) deactivate() {
 	s.wgMu.Unlock()
 }
 
-func (s *cdpHostSession) counts() (matched int, injected int) {
-	s.targetsMu.Lock()
-	defer s.targetsMu.Unlock()
-	for _, t := range s.targetsBySess {
-		if t.matched.Load() {
-			matched++
-		}
-		if t.injected.Load() {
-			injected++
-		}
-	}
-	return matched, injected
-}
-
-func (s *cdpHostSession) targetError() string {
-	if msg := s.discoveryError.Load(); msg != nil {
-		return *msg
-	}
+func (s *cdpHostSession) injectionStatus() (matched, injected int, detail string) {
 	s.targetsMu.Lock()
 	defer s.targetsMu.Unlock()
 	var bestKey string
 	var bestMsg string
 	bestUninjected := false
+
 	for sessID, target := range s.targetsBySess {
+		if target.matched.Load() {
+			matched++
+		}
+		uninjected := !target.injected.Load()
+		if !uninjected {
+			injected++
+		}
+
 		ptr := target.lastError.Load()
 		if ptr == nil {
 			continue
 		}
-		uninjected := !target.injected.Load()
 		key := target.targetID + "\x00" + sessID
 		if bestMsg == "" || (uninjected && !bestUninjected) || (uninjected == bestUninjected && key < bestKey) {
 			bestKey = key
@@ -207,7 +230,34 @@ func (s *cdpHostSession) targetError() string {
 			bestUninjected = uninjected
 		}
 	}
-	return bestMsg
+	if msg := s.discoveryError.Load(); msg != nil {
+		return matched, injected, *msg
+	}
+
+	return matched, injected, bestMsg
+}
+
+// 同一文档内稍后渲染输入框不会触发 Target 事件；自动巡检关闭时只补查已附着的待处理目标。
+func (s *cdpHostSession) startManualRetry() {
+	s.manualRetryOnce.Do(func() {
+		s.spawnWorker(func() {
+			ticker := time.NewTicker(3 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-s.ctx.Done():
+					return
+				case <-ticker.C:
+					s.manager.mu.RLock()
+					auto := s.manager.autoEnabled
+					s.manager.mu.RUnlock()
+					if !auto {
+						s.retryPendingTargets(s.ctx)
+					}
+				}
+			}
+		})
+	})
 }
 
 func (s *cdpHostSession) startReadLoop() {
@@ -281,7 +331,7 @@ func (s *cdpHostSession) clearAllTargets() {
 	s.targetsMu.Lock()
 	targets := s.targetsBySess
 	s.targetsBySess = make(map[string]*cdpAttachedTarget)
-	s.attachedTargets = make(map[string]bool)
+	s.attachedTargets = make(map[string]string)
 	s.targetsMu.Unlock()
 
 	for _, t := range targets {
