@@ -6,6 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -51,14 +55,14 @@ func (s *cdpHostSession) ensureTargetAttached(ctx context.Context, info cdpTarge
 	}
 
 	s.targetsMu.Lock()
-	already := s.attachedTargets[info.TargetID]
-	if !already {
-		s.attachedTargets[info.TargetID] = true
-	}
-	s.targetsMu.Unlock()
-	if already {
+	if _, already := s.attachedTargets[info.TargetID]; already {
+		s.targetsMu.Unlock()
 		return nil
 	}
+	// 区分前后两次主动 attach：owner 已经脱离时，迟到的旧回包不能占用下一轮 rediscovery 的位置。
+	reservation := fmt.Sprintf("pending:%d", s.nextID.Add(1))
+	s.attachedTargets[info.TargetID] = reservation
+	s.targetsMu.Unlock()
 
 	var attachResp struct {
 		SessionID string `json:"sessionId"`
@@ -74,13 +78,17 @@ func (s *cdpHostSession) ensureTargetAttached(ctx context.Context, info cdpTarge
 	}
 	if err != nil {
 		s.targetsMu.Lock()
+		if s.attachedTargets[info.TargetID] != reservation { // 事件或后续发现已接管。
+			s.targetsMu.Unlock()
+			return nil
+		}
 		delete(s.attachedTargets, info.TargetID)
 		s.targetsMu.Unlock()
 		err = fmt.Errorf("%s/%s: Target.attachToTarget: %w", s.hostType, info.TargetID, err)
 		s.setDiscoveryError(err)
 		return err
 	}
-	s.registerAndProcessTarget(attachResp.SessionID, info)
+	s.registerTargetOnSession("", attachResp.SessionID, info, reservation)
 	return nil
 }
 
@@ -93,7 +101,7 @@ func (s *cdpHostSession) dispatchEvent(msg cdpWireMessage) {
 			TargetInfo cdpTargetInfo `json:"targetInfo"`
 		}
 		if json.Unmarshal(msg.Params, &params) == nil && params.SessionID != "" {
-			s.registerAndProcessTarget(params.SessionID, params.TargetInfo)
+			s.registerTargetOnSession(msg.SessionID, params.SessionID, params.TargetInfo, "")
 		}
 
 	case "Target.detachedFromTarget":
@@ -139,29 +147,59 @@ func (s *cdpHostSession) dispatchEvent(msg cdpWireMessage) {
 		}
 		var params struct {
 			Context struct {
-				ID      int64 `json:"id"`
-				AuxData *struct {
-					IsDefault bool `json:"isDefault"`
+				ID       int64  `json:"id"`
+				UniqueID string `json:"uniqueId"`
+				Origin   string `json:"origin"`
+				AuxData  *struct {
+					FrameID   string `json:"frameId"`
+					IsDefault bool   `json:"isDefault"`
 				} `json:"auxData"`
 			} `json:"context"`
 		}
-		if json.Unmarshal(msg.Params, &params) == nil && params.Context.ID != 0 {
-			isDefault := params.Context.AuxData == nil || params.Context.AuxData.IsDefault
-			if isDefault {
-				s.handleExecutionContextCreated(msg.SessionID, params.Context.ID)
+		if json.Unmarshal(msg.Params, &params) == nil {
+			c := params.Context
+			if c.ID > 0 {
+				var frameID string
+				if c.AuxData != nil && c.AuxData.IsDefault && c.UniqueID != "" {
+					frameID = c.AuxData.FrameID
+				}
+				s.handleExecutionContextCreated(msg.SessionID, frameID, cdpDefaultContext{c.ID, c.UniqueID, c.Origin})
 			}
 		}
+
+	case "Runtime.executionContextDestroyed", "Runtime.executionContextsCleared":
+		var p struct {
+			ID       int64  `json:"executionContextId"`
+			UniqueID string `json:"executionContextUniqueId"`
+		}
+		clearAll := msg.Method == "Runtime.executionContextsCleared"
+		if !clearAll && json.Unmarshal(msg.Params, &p) != nil {
+			return
+		}
+		s.targetsMu.Lock()
+		if t := s.targetsBySess[msg.SessionID]; t != nil {
+			for frameID, c := range t.contexts {
+				if clearAll || (c.id == p.ID && (p.UniqueID == "" || c.uniqueID == p.UniqueID)) {
+					delete(t.contexts, frameID)
+					if frameID == t.rootFrameID {
+						t.revokeWorldLocked()
+					}
+				}
+			}
+		}
+		s.targetsMu.Unlock()
 
 	case "Runtime.bindingCalled":
 		if msg.SessionID == "" {
 			return
 		}
 		var params struct {
-			Name    string `json:"name"`
-			Payload string `json:"payload"`
+			Name               string `json:"name"`
+			Payload            string `json:"payload"`
+			ExecutionContextID int64  `json:"executionContextId"`
 		}
 		if json.Unmarshal(msg.Params, &params) == nil && params.Name == "__studioBridge" {
-			s.handleBridgeCall(msg.SessionID, params.Payload)
+			s.handleBridgeCall(msg.SessionID, params.ExecutionContextID, params.Payload)
 		}
 	}
 }
@@ -179,8 +217,8 @@ func (s *cdpHostSession) spawnWorker(fn func()) {
 	}()
 }
 
-func (s *cdpHostSession) registerAndProcessTarget(sessionID string, info cdpTargetInfo) {
-	if !isCDPDocumentTarget(info.Type, info.URL) {
+func (s *cdpHostSession) registerTargetOnSession(parentSessionID, sessionID string, info cdpTargetInfo, reservation string) {
+	if sessionID == "" || !isCDPDocumentTarget(info.Type, info.URL) {
 		return
 	}
 
@@ -189,27 +227,44 @@ func (s *cdpHostSession) registerAndProcessTarget(sessionID string, info cdpTarg
 		s.targetsMu.Unlock()
 		return
 	}
-	if _, exists := s.targetsBySess[sessionID]; exists {
+	// 主动 attach 的响应和 attachedToTarget 事件可以报告同一 session，不能 detach owner。
+	if s.targetsBySess[sessionID] != nil {
 		s.targetsMu.Unlock()
+		return
+	}
+	current := s.attachedTargets[info.TargetID]
+	owner := s.targetsBySess[current]
+	if (owner != nil && owner.targetID == info.TargetID) || (reservation != "" && current != reservation) {
+		s.targetsMu.Unlock()
+		s.detachDuplicateSession(parentSessionID, sessionID)
 		return
 	}
 	tCtx, tCancel := context.WithCancel(s.ctx)
 	target := &cdpAttachedTarget{
-		sessionID:  sessionID,
-		targetID:   info.TargetID,
-		targetType: info.Type,
-		url:        info.URL,
-		ctx:        tCtx,
-		cancel:     tCancel,
+		sessionID: sessionID,
+		targetID:  info.TargetID,
+
+		ctx:    tCtx,
+		cancel: tCancel,
 	}
 	s.targetsBySess[sessionID] = target
 	if info.TargetID != "" {
-		s.attachedTargets[info.TargetID] = true
+		s.attachedTargets[info.TargetID] = sessionID
 	}
 	s.targetsMu.Unlock()
 
 	s.spawnWorker(func() {
 		s.processTarget(target)
+	})
+}
+
+// detach 必须发给创建重复 session 的父 session（浏览器根为 ""），而不是发给子 session 自身。
+func (s *cdpHostSession) detachDuplicateSession(parentSessionID, sessionID string) {
+	s.spawnWorker(func() {
+		ctx, cancel := context.WithTimeout(s.ctx, 2*time.Second)
+		defer cancel()
+		// 事件和回包也可能分别报告同一个副本；已经脱离不影响 owner 或发现状态。
+		_ = s.call(ctx, parentSessionID, "Target.detachFromTarget", map[string]string{"sessionId": sessionID}, nil)
 	})
 }
 
@@ -273,58 +328,9 @@ func (s *cdpHostSession) processTargetLocked(ctx context.Context, target *cdpAtt
 		}
 	}
 
-	if target.ctx.Err() != nil || ctx.Err() != nil || s.stopping.Load() {
-		return
+	if !target.injected.Load() || target.lastError.Load() != nil {
+		s.injectHUDLocked(ctx, target)
 	}
-
-	if target.injected.Load() {
-		if target.autoAtSet {
-			target.lastError.Store(nil)
-		}
-		return
-	}
-
-	// 2. 判断是否匹配注入规则：URL 匹配 ^https?://127\.0\.0\.1:\d+/ 或 DOM 包含三端兼容的 Composer Footer
-	if !target.matched.Load() {
-		s.targetsMu.Lock()
-		currentURL := target.url
-		s.targetsMu.Unlock()
-		if cdpJetskiURLRegex.MatchString(currentURL) {
-			target.matched.Store(true)
-		} else if !isIgnorableProbeURL(currentURL) && s.probeTargetHasComposerFooter(ctx, target) {
-			target.matched.Store(true)
-		}
-	}
-
-	if !target.matched.Load() || target.injected.Load() {
-		return
-	}
-
-	s.injectHUDLocked(ctx, target)
-}
-
-func (s *cdpHostSession) probeTargetHasComposerFooter(ctx context.Context, target *cdpAttachedTarget) bool {
-	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-
-	var evalResp struct {
-		Result struct {
-			Value any `json:"value"`
-		} `json:"result"`
-	}
-	err := s.call(probeCtx, target.sessionID, "Runtime.evaluate", map[string]any{
-		"expression":    "typeof document !== 'undefined' && Boolean(document.querySelector('.agy-composer-footer') || document.querySelector('[class~=\"@container/input-footer\"]') || document.querySelector('[data-testid=\"agent-input-box\"]'))",
-		"returnByValue": true,
-	}, &evalResp)
-	if err != nil {
-		s.setTargetError(target, fmt.Errorf("探测 Composer DOM: %w", err))
-		return false
-	}
-	if target.autoAtSet {
-		target.lastError.Store(nil)
-	}
-	matched, _ := evalResp.Result.Value.(bool)
-	return matched
 }
 
 func (s *cdpHostSession) setTargetError(target *cdpAttachedTarget, err error) {
@@ -338,6 +344,27 @@ func (s *cdpHostSession) setTargetError(target *cdpAttachedTarget, err error) {
 	}
 }
 
+type cdpRootFrame struct {
+	ID             string `json:"id"`
+	URL            string `json:"url"`
+	LoaderID       string `json:"loaderId"`
+	SecurityOrigin string `json:"securityOrigin"`
+	UnreachableURL string `json:"unreachableUrl"`
+}
+
+func (s *cdpHostSession) rootFrame(ctx context.Context, sessionID string) (cdpRootFrame, error) {
+	var tree struct {
+		FrameTree struct {
+			Frame cdpRootFrame `json:"frame"`
+		} `json:"frameTree"`
+	}
+	err := s.call(ctx, sessionID, "Page.getFrameTree", nil, &tree)
+	if err == nil && tree.FrameTree.Frame.ID == "" {
+		err = errors.New("缺少根 frame ID")
+	}
+	return tree.FrameTree.Frame, err
+}
+
 func (s *cdpHostSession) injectHUDLocked(ctx context.Context, target *cdpAttachedTarget) {
 	if target.ctx.Err() != nil || ctx.Err() != nil || s.stopping.Load() {
 		return
@@ -345,18 +372,98 @@ func (s *cdpHostSession) injectHUDLocked(ctx context.Context, target *cdpAttache
 
 	if !target.runtimeOn {
 		rtCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
 		err := s.call(rtCtx, target.sessionID, "Runtime.enable", map[string]any{}, nil)
-		cancel()
 		if err != nil {
 			s.setTargetError(target, fmt.Errorf("Runtime.enable: %w", err))
 			return
 		}
 		target.runtimeOn = true
+		return // 只由匹配的主世界创建事件或后续重试推进注入。
 	}
 
+	probeCtx, cancelProbe := context.WithTimeout(ctx, 2*time.Second)
+	defer cancelProbe()
+	frame, err := s.rootFrame(probeCtx, target.sessionID)
+	if err != nil {
+		s.setTargetError(target, fmt.Errorf("Page.getFrameTree: %w", err))
+		return
+	}
+	trusted := s.trustedHUDFrame(probeCtx, frame)
+	s.targetsMu.Lock()
+	if target.rootFrameID != frame.ID {
+		target.revokeWorldLocked()
+		target.rootFrameID = frame.ID
+	}
+	if w := target.world; w != nil && w.loaderID != "" && w.loaderID != frame.LoaderID {
+		// 已绑定旧 loader 的 context 不能用于新文档；等待其自己的创建事件。
+		delete(target.contexts, frame.ID)
+		target.revokeWorldLocked()
+	}
+	c, known := target.contexts[frame.ID]
+
+	if !trusted || !known || c.origin != frame.SecurityOrigin {
+		target.revokeWorldLocked()
+		s.targetsMu.Unlock()
+		return
+	}
+	if target.world == nil {
+		wctx, cancel := context.WithCancel(target.ctx)
+		target.world = &cdpHUDWorld{id: c.id, uniqueID: c.uniqueID, ctx: wctx, cancel: cancel}
+	}
+	world := target.world
+	s.targetsMu.Unlock()
+
+	if target.injected.Load() {
+		if target.autoAtSet {
+			target.lastError.Store(nil)
+		}
+		return
+	}
+	ctx, cancelWorld := context.WithCancel(ctx)
+	stop := context.AfterFunc(world.ctx, cancelWorld)
+	defer func() { stop(); cancelWorld() }()
+
+	// target 可跨文档复用；初筛时的 URL/DOM 不为导航后的世界授予权限。
+	var doc struct {
+		Result struct {
+			Value struct {
+				HUDURL    string `json:"hudURL"`
+				HasFooter bool   `json:"hasFooter"`
+			} `json:"value"`
+		} `json:"result"`
+	}
+	err = s.evalInHUDWorld(probeCtx, target, world, `({hudURL:location.href,hasFooter:!!document.querySelector('.agy-composer-footer,[class~="@container/input-footer"],[data-testid="agent-input-box"]')})`, &doc)
+	if err != nil {
+		s.setTargetError(target, fmt.Errorf("确认 HUD 文档: %w", err))
+		return
+	}
+	// CDP 的 frame.url 不含 fragment；导航发生在两次读取之间则不授权。
+	frameURL, _, _ := strings.Cut(frame.URL, "#")
+	worldURL, _, _ := strings.Cut(doc.Result.Value.HUDURL, "#")
+	if frameURL != worldURL || !doc.Result.Value.HasFooter {
+		target.matched.Store(false)
+		return
+	}
+	// 探测期间可能发生导航；要求浏览器仍报告同一根、loader 和来源。
+	confirmed, err := s.rootFrame(probeCtx, target.sessionID)
+	if err != nil {
+		s.setTargetError(target, fmt.Errorf("复验 HUD 根文档: %w", err))
+		return
+	}
+	s.targetsMu.Lock()
+	current := confirmed == frame && target.world == world && world.ctx.Err() == nil
+	if current {
+		world.loaderID = frame.LoaderID // 仅记录复验成功的 loader，瞬时不一致不消耗新 context。
+		target.matched.Store(true)
+	}
+	s.targetsMu.Unlock()
+	if !current {
+		return
+	}
 	bindCtx, cancelBind := context.WithTimeout(ctx, 3*time.Second)
-	err := s.call(bindCtx, target.sessionID, "Runtime.addBinding", map[string]any{
-		"name": "__studioBridge",
+	err = s.call(bindCtx, target.sessionID, "Runtime.addBinding", map[string]any{
+		"name": "__studioBridge", "executionContextId": world.id,
 	}, nil)
 	cancelBind()
 	if err != nil {
@@ -370,12 +477,17 @@ func (s *cdpHostSession) injectHUDLocked(ctx context.Context, target *cdpAttache
 			Text string `json:"text"`
 		} `json:"exceptionDetails"`
 	}
-	target.injectAttempted = true
-	err = s.call(evalCtx, target.sessionID, "Runtime.evaluate", map[string]any{
-		"expression":    s.manager.hudInjectionScript(),
-		"returnByValue": true,
-		"awaitPromise":  false,
-	}, &evalResp)
+	install := &cdpHUDInstall{done: make(chan struct{})}
+	s.targetsMu.Lock()
+	if target.world != world {
+		s.targetsMu.Unlock()
+		cancelEval()
+		return
+	}
+	world.install = install
+	s.targetsMu.Unlock()
+	defer close(install.done)
+	err = s.evalInHUDWorld(evalCtx, target, world, s.manager.hudInjectionScript(), &evalResp)
 	cancelEval()
 	if err != nil {
 		s.setTargetError(target, fmt.Errorf("Runtime.evaluate: %w", err))
@@ -386,7 +498,14 @@ func (s *cdpHostSession) injectHUDLocked(ctx context.Context, target *cdpAttache
 		return
 	}
 
+	s.targetsMu.Lock()
+	defer s.targetsMu.Unlock()
+	if target.world != world || world.ctx.Err() != nil {
+		return
+	}
+	install.ok = true
 	target.injected.Store(true)
+
 	if target.autoAtSet {
 		target.lastError.Store(nil)
 	}
@@ -400,7 +519,7 @@ func (s *cdpHostSession) handleTargetInfoChanged(info cdpTargetInfo) {
 	var target *cdpAttachedTarget
 	for _, t := range s.targetsBySess {
 		if t.targetID == info.TargetID {
-			t.url = info.URL
+
 			target = t
 			break
 		}
@@ -421,57 +540,168 @@ func (s *cdpHostSession) handleTargetInfoChanged(info cdpTargetInfo) {
 	})
 }
 
-func (s *cdpHostSession) handleExecutionContextCreated(sessionID string, contextID int64) {
+func (s *cdpHostSession) handleExecutionContextCreated(sessionID, frameID string, c cdpDefaultContext) {
 	s.targetsMu.Lock()
-	target := s.targetsBySess[sessionID]
-	s.targetsMu.Unlock()
-	if target == nil {
+	t := s.targetsBySess[sessionID]
+	if t == nil || t.ctx.Err() != nil {
+		s.targetsMu.Unlock()
 		return
 	}
-
+	// bindingCalled 只有数值 ID；即使新世界不是默认世界，也不能把复用的 ID 留给旧授权。
+	for f, previous := range t.contexts {
+		if previous.id == c.id && (f != frameID || previous != c) {
+			delete(t.contexts, f)
+			if f == t.rootFrameID {
+				t.revokeWorldLocked()
+			}
+		}
+	}
+	if frameID == "" || t.contexts[frameID] == c {
+		s.targetsMu.Unlock()
+		return
+	}
+	if t.contexts == nil {
+		t.contexts = make(map[string]cdpDefaultContext)
+	}
+	t.contexts[frameID] = c
+	if t.rootFrameID == frameID {
+		t.revokeWorldLocked()
+	}
+	if t.refreshPending {
+		s.targetsMu.Unlock()
+		return
+	}
+	t.refreshPending = true
+	s.targetsMu.Unlock()
 	s.spawnWorker(func() {
-		target.injectMu.Lock()
-		defer target.injectMu.Unlock()
-
-		if !target.matched.Load() || target.ctx.Err() != nil || s.stopping.Load() {
-			return
-		}
-		// 首次启用 Runtime.enable 后，宿主会立即上报初始主上下文 ID；此时若已完成首次注入，只记录 ID 而不重复注入。
-		if target.lastContextID == 0 && target.injected.Load() {
-			target.lastContextID = contextID
-			return
-		}
-		if target.lastContextID == contextID && target.injected.Load() {
-			return
-		}
-		target.lastContextID = contextID
-		target.injected.Store(false)
-		s.injectHUDLocked(target.ctx, target)
+		t.injectMu.Lock()
+		defer t.injectMu.Unlock()
+		s.targetsMu.Lock()
+		t.refreshPending = false
+		s.targetsMu.Unlock()
+		s.injectHUDLocked(t.ctx, t)
 	})
 }
 
-func (s *cdpHostSession) handleBridgeCall(sessionID, payloadJSON string) {
+func (t *cdpAttachedTarget) revokeWorldLocked() {
+	if t.world != nil {
+		t.world.cancel()
+		t.world = nil
+	}
+	t.matched.Store(false)
+	t.injected.Store(false)
+}
+
+// App 和内嵌 extensionView 共用宿主的回环服务；URL 仅作初筛，不能单独授予 Bridge。
+func composerLoopbackPort(raw string) int {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() != "127.0.0.1" || u.User != nil {
+		return 0
+	}
+	port, err := strconv.ParseUint(u.Port(), 10, 16)
+	if err != nil {
+		return 0
+	}
+	return int(port)
+}
+
+func (s *cdpHostSession) trustedHUDFrame(ctx context.Context, frame cdpRootFrame) bool {
+	if frame.ID == "" || frame.LoaderID == "" || frame.UnreachableURL != "" {
+		return false
+	}
+	u, err := url.Parse(frame.URL)
+	if err != nil || frame.SecurityOrigin != u.Scheme+"://"+u.Host {
+		return false
+	}
+	if port := composerLoopbackPort(frame.URL); port != 0 {
+		return s.manager != nil && s.manager.ownsHUDPort != nil && s.manager.ownsHUDPort(ctx, s.hostType, port)
+	}
+	packaged := u.Scheme == "file" && u.Host == "" || u.Scheme == "vscode-file" && u.Host == "vscode-app"
+	if !packaged || !filepath.IsAbs(s.installRoot) || u.User != nil || u.Opaque != "" || strings.ContainsAny(u.Path, "\x00\\") || !strings.HasSuffix(u.Path, ".html") {
+		return false
+	}
+	// 先按已知安装路径收窄范围，不对页面给出的任意绝对路径做文件探测。
+	base := filepath.ToSlash(s.installRoot)
+	if !strings.HasPrefix(base, "/") {
+		base = "/" + base
+	} // Windows 的 file URL 在盘符前有额外的斜杠。
+	for _, layout := range []string{"resources", "_/resources", "Contents/Resources"} {
+		for _, pkg := range []string{"app", "app.asar"} {
+			rel, ok := strings.CutPrefix(u.Path, base+"/"+layout+"/"+pkg+"/")
+			if !ok {
+				continue
+			}
+			local, err := filepath.Localize(rel)
+			if err != nil || strings.Contains(rel, ":") {
+				return false
+			}
+			for part := range strings.SplitSeq(rel, "/") {
+				if strings.TrimRight(part, " .") != part {
+					return false
+				}
+			}
+			physical := filepath.Join(s.installRoot, layout, pkg)
+			if pkg == "app" {
+				physical = filepath.Join(physical, local)
+			}
+			canonical, err := filepath.EvalSymlinks(physical)
+			if err != nil || canonical != physical {
+				return false
+			}
+			st, err := os.Stat(physical)
+			return err == nil && st.Mode().IsRegular()
+		}
+	}
+	return false
+}
+
+func (s *cdpHostSession) handleBridgeCall(sessionID string, contextID int64, payloadJSON string) {
 	s.targetsMu.Lock()
 	target := s.targetsBySess[sessionID]
-	s.targetsMu.Unlock()
-	if target == nil {
+	if target == nil || target.world == nil || target.world.id != contextID || target.world.install == nil {
+		s.targetsMu.Unlock()
 		return
 	}
+	world, install := target.world, target.world.install
+	s.targetsMu.Unlock()
 
 	var envelope struct {
 		ReqID       string `json:"reqId"`
 		Action      string `json:"action"`
 		TargetReqID string `json:"targetReqId"`
 	}
-	_ = json.Unmarshal([]byte(payloadJSON), &envelope)
-
-	if strings.TrimSpace(envelope.Action) == "cancel_optimize" {
-		_ = s.cancelBridgeCall(strings.TrimSpace(envelope.TargetReqID))
+	if json.Unmarshal([]byte(payloadJSON), &envelope) != nil {
 		return
 	}
 
-	s.spawnWorker(func() {
-		if target.ctx.Err() != nil {
+	action := strings.TrimSpace(envelope.Action)
+	if action == "cancel_optimize" {
+		target.cancelOptimize(cdpBridgeKey{world.uniqueID, envelope.TargetReqID})
+		return
+	}
+	if !s.tryEnterWG() {
+		return
+	}
+	reqCtx := world.ctx
+	var finish func()
+	if action == "optimize_prompt" {
+		reqCtx, finish = target.beginOptimize(world.ctx, cdpBridgeKey{world.uniqueID, envelope.ReqID})
+		if finish == nil {
+			s.wg.Done()
+			return
+		}
+	}
+	go func() {
+		defer s.wg.Done()
+		if finish != nil {
+			defer finish()
+		}
+		select {
+		case <-reqCtx.Done():
+			return
+		case <-install.done:
+		}
+		if !install.ok || reqCtx.Err() != nil {
 			return
 		}
 		s.manager.mu.RLock()
@@ -487,19 +717,12 @@ func (s *cdpHostSession) handleBridgeCall(sessionID, payloadJSON string) {
 			}
 		} else {
 			callTimeout := 60 * time.Second
-			if strings.TrimSpace(envelope.Action) == "optimize_prompt" {
-				callTimeout = 30 * time.Second
+			if action == "optimize_prompt" {
+				callTimeout = model.PromptOptimizeTimeout
 			}
-			callCtx, cancel := context.WithTimeout(target.ctx, callTimeout)
-			s.registerBridgeCancel(envelope.ReqID, cancel)
+			callCtx, cancel := context.WithTimeout(reqCtx, callTimeout)
 			res, err := handler(callCtx, s.hostType, target.targetID, payloadJSON)
-			// 必须在调用本地 cancel() 清理资源之前判定是否被用户主动取消，否则 cancel() 自身会把 callCtx.Err() 置为 Canceled
-			userCancelled := errors.Is(callCtx.Err(), context.Canceled) && target.ctx.Err() == nil
-			s.unregisterBridgeCancel(envelope.ReqID)
 			cancel()
-			if userCancelled {
-				return
-			}
 			if err != nil {
 				resJSON = encodeBridgeErrorJSON(err)
 			} else if strings.TrimSpace(res) == "" {
@@ -509,7 +732,7 @@ func (s *cdpHostSession) handleBridgeCall(sessionID, payloadJSON string) {
 			}
 		}
 
-		if target.ctx.Err() != nil || envelope.ReqID == "" {
+		if reqCtx.Err() != nil || envelope.ReqID == "" {
 			return
 		}
 
@@ -520,12 +743,12 @@ func (s *cdpHostSession) handleBridgeCall(sessionID, payloadJSON string) {
 		}
 		expr := fmt.Sprintf("typeof window.__studioOnBridgeReply === 'function' && window.__studioOnBridgeReply(%s, %s)", reqLit, resLit)
 
-		replyCtx, cancelReply := context.WithTimeout(target.ctx, 3*time.Second)
+		replyCtx, cancelReply := context.WithTimeout(reqCtx, 3*time.Second)
 		defer cancelReply()
-		if err := s.evalJS(replyCtx, target.sessionID, expr); err != nil && target.ctx.Err() == nil {
+		if err := s.evalInHUDWorld(replyCtx, target, world, expr, nil); err != nil && reqCtx.Err() == nil {
 			log.Printf("[CDP] 回传 __studioOnBridgeReply 失败 (%s/%s): %v", s.hostType, target.targetID, err)
 		}
-	})
+	}()
 }
 
 func (s *cdpHostSession) removeTargetBySession(sessionID string) {
@@ -533,18 +756,7 @@ func (s *cdpHostSession) removeTargetBySession(sessionID string) {
 	t := s.targetsBySess[sessionID]
 	if t != nil {
 		delete(s.targetsBySess, sessionID)
-		if t.targetID != "" {
-			stillExists := false
-			for _, other := range s.targetsBySess {
-				if other.targetID == t.targetID {
-					stillExists = true
-					break
-				}
-			}
-			if !stillExists {
-				delete(s.attachedTargets, t.targetID)
-			}
-		}
+		delete(s.attachedTargets, t.targetID)
 	}
 	s.targetsMu.Unlock()
 
@@ -582,20 +794,26 @@ func (s *cdpHostSession) activeInjectedTargets() []*cdpAttachedTarget {
 	return targets
 }
 
-func (s *cdpHostSession) evalJS(ctx context.Context, sessionID, expr string) error {
-	return s.call(ctx, sessionID, "Runtime.evaluate", map[string]any{
-		"expression":    expr,
-		"returnByValue": true,
-	}, nil)
+func (s *cdpHostSession) evalInHUDWorld(ctx context.Context, target *cdpAttachedTarget, world *cdpHUDWorld, expr string, out any) error {
+	return s.call(ctx, target.sessionID, "Runtime.evaluate", map[string]any{
+		"expression": expr, "returnByValue": true, "uniqueContextId": world.uniqueID,
+	}, out)
 }
 
 func (s *cdpHostSession) broadcastEval(expr string) {
 	for _, target := range s.activeInjectedTargets() {
 		t := target
+		s.targetsMu.Lock()
+		world := t.world
+		authorized := world != nil && t.injected.Load()
+		s.targetsMu.Unlock()
+		if !authorized {
+			continue
+		}
 		s.spawnWorker(func() {
-			evalCtx, cancel := context.WithTimeout(t.ctx, 2*time.Second)
+			evalCtx, cancel := context.WithTimeout(world.ctx, 2*time.Second)
 			defer cancel()
-			_ = s.evalJS(evalCtx, t.sessionID, expr)
+			_ = s.evalInHUDWorld(evalCtx, t, world, expr, nil)
 		})
 	}
 }
@@ -637,12 +855,16 @@ func (s *cdpHostSession) unmountPossiblyInjected(targets []*cdpAttachedTarget) {
 			// 等待在途注入退出，保证卸载命令排在可能已执行、但未收到回包的 evaluate 之后。
 			t.injectMu.Lock()
 			defer t.injectMu.Unlock()
-			if !t.injectAttempted {
+			s.targetsMu.Lock()
+			world := t.world
+			attempted := world != nil && world.install != nil
+			s.targetsMu.Unlock()
+			if !attempted {
 				return
 			}
 			ctx, cancel := context.WithTimeout(s.ctx, 1200*time.Millisecond)
 			defer cancel()
-			if err := s.evalJS(ctx, t.sessionID, "typeof window.__studioHudUnmount === 'function' && window.__studioHudUnmount()"); err != nil {
+			if err := s.evalInHUDWorld(ctx, t, world, "typeof window.__studioHudUnmount === 'function' && window.__studioHudUnmount()", nil); err != nil {
 				log.Printf("[CDP] 卸载 HUD 失败 (%s/%s): %v", s.hostType, t.targetID, err)
 			}
 		}()
@@ -680,11 +902,6 @@ func isCDPDocumentTarget(targetType, rawURL string) bool {
 		return false
 	}
 	return true
-}
-
-func isIgnorableProbeURL(rawURL string) bool {
-	lower := strings.ToLower(strings.TrimSpace(rawURL))
-	return lower == "" || lower == "about:blank" || strings.HasPrefix(lower, "data:")
 }
 
 func encodeBridgeErrorJSON(err error) string {

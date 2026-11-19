@@ -2154,7 +2154,7 @@ export const enUS = {
   composerHudEnableDebugSuccess: "Saved. Restart $name to enable",
   composerHudEnableDebugFailed: "Failed to enable debug: $error",
   composerHudAppDebugHint: "Turn on automatic HUD connection, save your work, and fully quit the app. Then launch it from Studio.",
-  composerHudInjectSuccess: "Client HUD enabled",
+  composerHudInjectSuccess: "Connected. Listening for the chat input.",
   composerHudInjectFailed: "Enable failed: $error",
   composerHudStopSuccess: "Client HUD disabled",
   composerHudStopFailed: "Disable failed: $error",

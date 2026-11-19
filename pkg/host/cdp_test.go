@@ -17,11 +17,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -370,6 +372,7 @@ func TestComposerHUDStaticSafetyAndAnchors(t *testing.T) {
 }
 
 func TestCDPManagerProbeInjectBridgeAndLifecycle(t *testing.T) {
+	installRoot, hudURL := mockInstalledDocument(t)
 	mock := newMockCDPServer(t, []mockCDPTarget{
 		{
 			TargetID: "devtools-1",
@@ -387,16 +390,17 @@ func TestCDPManagerProbeInjectBridgeAndLifecycle(t *testing.T) {
 			URL:      "vscode-webview://1a2b3c/index.html",
 			Children: []mockCDPTarget{
 				{
-					TargetID: "jetski-iframe-1",
-					Type:     "iframe",
-					URL:      "https://127.0.0.1:59876/?extensionView=true&conversationId=conv-1",
+					TargetID:          "jetski-iframe-1",
+					Type:              "iframe",
+					URL:               "https://127.0.0.1:59876/?extensionView=true&conversationId=conv-1",
+					HasComposerFooter: true,
 				},
 			},
 		},
 		{
 			TargetID:          "dom-fallback-1",
 			Type:              "page",
-			URL:               "vscode-webview://custom/panel.html",
+			URL:               hudURL,
 			HasComposerFooter: true,
 		},
 	})
@@ -411,6 +415,7 @@ func TestCDPManagerProbeInjectBridgeAndLifecycle(t *testing.T) {
 	_, _, _ = EnableArgvRemoteDebugFile(ideArgv)
 
 	mgr := NewCDPManager()
+	mgr.ownsHUDPort = mockHUDPortOwner(model.HostTypeIDE, 59876)
 	mgr.hudScript = "/* mock-hud */ window.__mockHudLoaded = true;"
 	mgr.probeRunning = func(context.Context) (map[model.HostType]bool, error) {
 		return map[model.HostType]bool{
@@ -421,7 +426,7 @@ func TestCDPManagerProbeInjectBridgeAndLifecycle(t *testing.T) {
 	}
 	mgr.resolveInstall = func(_ context.Context, hostType model.HostType, _ string) (hostInstallation, error) {
 		if hostType == model.HostTypeApp || hostType == model.HostTypeIDE || hostType == model.HostTypeExtension {
-			return hostInstallation{Root: dir, Executable: dir}, nil
+			return hostInstallation{Root: installRoot, Executable: dir}, nil
 		}
 		return hostInstallation{}, os.ErrNotExist
 	}
@@ -477,9 +482,10 @@ func TestCDPManagerProbeInjectBridgeAndLifecycle(t *testing.T) {
 		t.Fatalf("StartInjection failed: %v", err)
 	}
 
-	// 等待两个目标（webview 内嵌 jetski-frame 与 DOM 探测命中的 dom-fallback-1）完成注入
+	// 嵌套附着的官方回环 iframe 与主动发现的安装包文件都应完成安装。
 	waitUntil(t, 2*time.Second, func() bool {
-		return mock.InjectedCount("jetski-iframe-1") == 1 && mock.InjectedCount("dom-fallback-1") == 1
+		return mgr.probeSingleHost(ctx, model.HostTypeIDE, true).InjectedCount == 2 &&
+			mock.InjectedCount("jetski-iframe-1") == 1 && mock.InjectedCount("dom-fallback-1") == 1
 	}, "expected both matched targets to be injected")
 
 	// 确认非匹配 target 未被注入 HUD 脚本及 binding
@@ -573,13 +579,316 @@ func TestCDPManagerProbeInjectBridgeAndLifecycle(t *testing.T) {
 	}
 }
 
+func TestCDPBridgeOneOptimizePerBinding(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, peer := net.Pipe()
+		defer peer.Close()
+		mgr := NewCDPManager()
+		defer mgr.Close()
+		mgr.hudScript = "/* mock-hud */"
+		s := newCDPHostSession(mgr, mgr.rootCtx, model.HostTypeIDE, 0, &cdpWSConn{conn: client, br: bufio.NewReader(client), closedCh: make(chan struct{})})
+		s.startReadLoop()
+		defer s.stop(false)
+		ws := &mockWSConn{conn: peer, br: bufio.NewReader(peer)}
+		const owner = "auto"
+		root := "frame-auto"
+		var worldID int64 = 7 // 数值 ID 故意在导航前后复用。
+		var enabled bool
+		var bindings int
+		var injections, replies []string
+		installRoot, hudURL := mockInstalledDocument(t)
+		s.installRoot = installRoot
+		doc := mockCDPTarget{URL: hudURL, HasComposerFooter: true}
+		frameURL := doc.URL
+		var checkedWorld string
+		var changeLoaderDuringProbe, loaderChanged bool
+		var holdHUD bool
+		var pendingHUD int64
+		go func() {
+			for {
+				raw, err := ws.readText()
+				if err != nil {
+					return
+				}
+				var cmd cdpWireMessage
+				if err := json.Unmarshal(raw, &cmd); err != nil {
+					t.Error(err)
+					return
+				}
+				result := map[string]any{}
+				switch cmd.Method {
+				case "Page.getFrameTree":
+
+					result = mockFrameTree(root, frameURL)
+					if changeLoaderDuringProbe && checkedWorld != "" {
+						loaderChanged = true
+					}
+					if loaderChanged {
+						result["frameTree"].(map[string]any)["frame"].(map[string]any)["loaderId"] = "other-loader"
+					}
+				case "Runtime.enable":
+					if cmd.SessionID != owner {
+						t.Error("Runtime.enable on non-owner session")
+					}
+					enabled = true // 创建事件由测试单独投递。
+				case "Runtime.addBinding":
+					var p struct {
+						ID int64 `json:"executionContextId"`
+					}
+					if json.Unmarshal(cmd.Params, &p) != nil || p.ID != worldID || cmd.SessionID != owner {
+						t.Errorf("unexpected binding on %s: %s", cmd.SessionID, cmd.Params)
+					}
+					if checkedWorld == "" {
+						t.Error("binding before document confirmation")
+					}
+					bindings++
+				case "Runtime.evaluate":
+					var p struct {
+						Expression string          `json:"expression"`
+						UniqueID   string          `json:"uniqueContextId"`
+						ContextID  json.RawMessage `json:"contextId"`
+					}
+					if json.Unmarshal(cmd.Params, &p) != nil || p.ContextID != nil || cmd.SessionID != owner {
+						t.Errorf("unexpected evaluate on %s: %s", cmd.SessionID, cmd.Params)
+					}
+					switch {
+					case strings.Contains(p.Expression, mockHUDDocumentCheck):
+						checkedWorld = p.UniqueID
+						result["result"] = map[string]any{"value": doc.documentValue()}
+					case strings.Contains(p.Expression, "mock-hud"):
+						injections = append(injections, p.UniqueID)
+						if holdHUD {
+							pendingHUD = cmd.ID
+							continue // 暂扣安装回包，仍接收并记录其它命令。
+						}
+					case strings.Contains(p.Expression, "__studioOnBridgeReply"):
+						replies = append(replies, p.UniqueID)
+					}
+				}
+				resp, _ := json.Marshal(map[string]any{"id": cmd.ID, "result": result})
+				_ = ws.writeText(resp)
+			}
+		}()
+
+		// 自动附着事件与主动 attach 的回包可能指向同一 target 的不同 session。
+		info := cdpTargetInfo{TargetID: "page", Type: "page", URL: "about:blank"} // TargetInfo can precede the real document.
+		s.registerTargetOnSession("", owner, info, "")
+		s.registerTargetOnSession("", "manual", info, "")
+		synctest.Wait()
+		if !enabled || bindings != 0 || len(injections) != 0 {
+			t.Fatalf("before creation: runtime enabled=%v bindings=%d injections=%v", enabled, bindings, injections)
+		}
+		createWorld := func(uniqueID string) {
+			t.Helper()
+			n := len(injections)
+			checkedWorld = ""
+			s.dispatchEvent(mockContextCreated(owner, worldID, uniqueID, root, true))
+			synctest.Wait()
+			if checkedWorld != uniqueID || bindings != n+1 || len(injections) != n+1 || injections[n] != uniqueID {
+				t.Fatalf("want one injection in %s: checked=%q bindings=%d injections=%v", uniqueID, checkedWorld, bindings, injections)
+			}
+		}
+		binding := func(session string, contextID int64, payload string) {
+			p := map[string]any{"name": "__studioBridge", "payload": payload}
+			if contextID != 0 { // 0 用来模拟缺少 executionContextId 的事件。
+				p["executionContextId"] = contextID
+			}
+			params, _ := json.Marshal(p)
+			s.dispatchEvent(cdpWireMessage{Method: "Runtime.bindingCalled", SessionID: session, Params: params})
+		}
+		optimize := func(reqID string) string { return fmt.Sprintf(`{"reqId":%q,"action":"optimize_prompt"}`, reqID) }
+		cancel := func(reqID string) string { return fmt.Sprintf(`{"action":"cancel_optimize","targetReqId":%q}`, reqID) }
+		var calls atomic.Int32
+		succeed := func(context.Context, model.HostType, string, string) (string, error) {
+			calls.Add(1)
+			return `{}`, nil
+		}
+		mgr.SetBridgeHandler(succeed)
+		createWorld("world-A")
+		const metrics = `{"reqId":"metrics","action":"get_metrics"}`
+		for _, e := range []cdpWireMessage{
+			mockContextCreated(owner, 0, "zero", root, true),
+			mockContextCreated(owner, -1, "negative", root, true),
+			mockContextCreated(owner, 8, "", root, true),
+			mockContextCreated(owner, 9, "child", "child-frame", true),
+			mockContextCreated(owner, 10, "isolated", root, false),
+			{Method: "Runtime.executionContextCreated", SessionID: owner, Params: json.RawMessage(`{"context":{"id":11,"uniqueId":"unspecified","auxData":{"frameId":"frame-auto"}}}`)},
+		} {
+			s.dispatchEvent(e)
+			synctest.Wait()
+		}
+		for _, id := range []int64{0, -1, 8, 9, 10, 11, 99} {
+			binding(owner, id, metrics)
+		}
+		binding(owner, worldID, optimize(strings.Repeat("x", 129)))
+		binding("manual", worldID, optimize("same"))
+		synctest.Wait()
+		if bindings != 1 || len(injections) != 1 || calls.Load() != 0 || len(replies) != 0 {
+			t.Fatalf("rejected events: bindings=%d injections=%v calls=%d replies=%v", bindings, injections, calls.Load(), replies)
+		}
+
+		binding(owner, worldID, optimize("same"))
+		synctest.Wait()
+		binding(owner, worldID, optimize("same")) // 已完成事件重送。
+		synctest.Wait()
+		if calls.Load() != 1 || !slices.Equal(replies, []string{"world-A"}) {
+			t.Fatalf("one page call: handler calls=%d reply contexts=%v", calls.Load(), replies)
+		}
+		var canceled atomic.Int32
+		mgr.SetBridgeHandler(func(ctx context.Context, _ model.HostType, _, _ string) (string, error) {
+			calls.Add(1)
+			if d, ok := ctx.Deadline(); !ok || time.Until(d) != 60*time.Second {
+				t.Errorf("optimize handler deadline = %v, want 60s from now", d)
+			}
+			<-ctx.Done()
+			if errors.Is(ctx.Err(), context.Canceled) {
+				canceled.Add(1)
+			}
+			return "", ctx.Err()
+		})
+		binding(owner, worldID, optimize("pending"))
+		binding(owner, worldID, optimize("pending"))
+		synctest.Wait()
+		for _, id := range []int64{0, 9, 10, 99} {
+			binding(owner, id, cancel("pending"))
+		}
+		synctest.Wait()
+		if calls.Load() != 2 || canceled.Load() != 0 {
+			t.Fatalf("in-flight duplicate or cross-context cancel: calls=%d canceled=%d", calls.Load(), canceled.Load())
+		}
+		binding(owner, worldID, cancel("pending"))
+		synctest.Wait()
+		if canceled.Load() != 1 {
+			t.Fatal("cancel did not reach the original handler")
+		}
+		// 紧跟请求到达的取消也必须生效，不能有迟到回包。
+		binding(owner, worldID, optimize("immediate"))
+		binding(owner, worldID, cancel("immediate"))
+		time.Sleep(model.PromptOptimizeTimeout + time.Second) // synctest 虚拟时钟：漏掉取消会得到超时回包。
+		synctest.Wait()
+		if len(replies) != 1 {
+			t.Fatalf("unexpected reply to canceled request: %v", replies)
+		}
+
+		// 故意留住旧 handler，直到复用数值 ID 的新世界已处理同一 reqId 才让它返回。
+		for _, nav := range []struct{ method, params, next string }{
+			{"", "", "world-B"}, // 新 uniqueId 直接取代旧世界。
+			{"Runtime.executionContextDestroyed", `{"executionContextId":7,"executionContextUniqueId":"world-B"}`, "world-C"},
+			{"Runtime.executionContextsCleared", `{}`, "world-D"},
+		} {
+			release := make(chan struct{})
+			var oldCtx context.Context
+			mgr.SetBridgeHandler(func(ctx context.Context, _ model.HostType, _, _ string) (string, error) {
+				oldCtx = ctx
+				select {
+				case <-release:
+				case <-s.ctx.Done(): // 断言失败时 stop 也能退出。
+				}
+				return `{"old":true}`, nil
+			})
+			req := optimize("navigation-to-" + nav.next)
+			binding(owner, worldID, req)
+			synctest.Wait()
+			if oldCtx == nil {
+				t.Fatalf("no in-flight request before %s", nav.next)
+			}
+			mgr.SetBridgeHandler(succeed)
+			before, n := calls.Load(), len(replies)
+			if nav.method != "" {
+				s.dispatchEvent(cdpWireMessage{Method: nav.method, SessionID: owner, Params: json.RawMessage(nav.params)})
+				binding(owner, worldID, metrics)
+				synctest.Wait()
+				if calls.Load() != before || len(replies) != n || !errors.Is(oldCtx.Err(), context.Canceled) {
+					t.Fatalf("old world still active after %s", nav.method)
+				}
+			}
+			createWorld(nav.next)
+			binding(owner, worldID, req)
+			synctest.Wait()
+			if !errors.Is(oldCtx.Err(), context.Canceled) || len(replies) != n+1 || replies[n] != nav.next {
+				t.Fatalf("want old request revoked and reply in %s: old err=%v replies=%v", nav.next, oldCtx.Err(), replies)
+			}
+			close(release)
+			synctest.Wait()
+			if len(replies) != n+1 {
+				t.Fatalf("old request replied after replacement by %s: %v", nav.next, replies)
+			}
+		}
+
+		// 同一 session 更换根 frame；旧主世界退出、新主世界仍须重走文档确认。
+		oldWorld := s.targetsBySess[owner].world
+		root, worldID = "replacement-root", 17
+		before := bindings
+		checkedWorld, changeLoaderDuringProbe = "", true
+		s.dispatchEvent(mockContextCreated(owner, worldID, "replacement-world", root, true))
+		synctest.Wait()
+		if oldWorld.ctx.Err() == nil || checkedWorld != "replacement-world" || bindings != before || len(injections) != before {
+			t.Fatal("changed loader must revoke old work and withhold the new binding")
+		}
+		changeLoaderDuringProbe = false
+		go s.retryPendingTargets(s.ctx)
+		synctest.Wait()
+		if bindings != before+1 || injections[len(injections)-1] != "replacement-world" {
+			t.Fatal("stable replacement root did not recover on retry without another creation event")
+		}
+		s.dispatchEvent(cdpWireMessage{Method: "Runtime.executionContextDestroyed", SessionID: owner, Params: json.RawMessage(`{"executionContextId":7,"executionContextUniqueId":"world-D"}`)})
+		if !s.targetsBySess[owner].injected.Load() {
+			t.Fatal("late destruction of the old root revoked the replacement")
+		}
+
+		// HUD 安装期间发出的 binding：成功才派发，脚本异常则丢弃。
+		holdHUD = true
+		for _, ack := range []struct {
+			world, result string
+			want          int
+		}{
+			{"failed-install", `{"exceptionDetails":{"text":"mock failure"}}`, 0},
+			{"installed", `{}`, 1},
+		} {
+			pendingHUD = 0
+			createWorld(ack.world)
+			before, n := calls.Load(), len(replies)
+			binding(owner, worldID, metrics)
+			synctest.Wait()
+			if pendingHUD == 0 || calls.Load() != before || len(replies) != n {
+				t.Fatalf("%s: binding did not wait for HUD evaluate", ack.world)
+			}
+			if err := ws.writeText([]byte(fmt.Sprintf(`{"id":%d,"result":%s}`, pendingHUD, ack.result))); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if int(calls.Load()-before) != ack.want || len(replies)-n != ack.want || (ack.want == 1 && replies[n] != ack.world) {
+				t.Fatalf("%s: calls=%d replies=%v", ack.world, calls.Load()-before, replies[n:])
+			}
+		}
+		holdHUD = false
+
+		// TargetInfo 仍命中。浏览器与世界读到不同文档、远程根文档带同名 footer，均不能授权。
+		for _, nav := range []struct{ frame, document string }{
+			{info.URL, "https://other.invalid/"},
+			{"https://other.invalid/", info.URL},
+			{"http://127.0.0.1:1234/", "http://127.0.0.1:1234/"},
+		} {
+			frameURL, doc.URL, doc.HasComposerFooter = nav.frame, nav.document, true
+			before, bound, scripts, n := calls.Load(), bindings, len(injections), len(replies)
+			s.dispatchEvent(mockContextCreated(owner, worldID, "nav-"+nav.document, root, true))
+			synctest.Wait()
+			binding(owner, worldID, metrics)
+			synctest.Wait()
+			if bindings != bound || len(injections) != scripts || calls.Load() != before || len(replies) != n {
+				t.Fatalf("nonmatching document %v: new bindings=%d scripts=%v calls=%d replies=%v", nav, bindings-bound, injections[scripts:], calls.Load()-before, replies[n:])
+			}
+		}
+	})
+}
+
 func TestCDPManagerBridgeErrorAndDisconnectCleanup(t *testing.T) {
+	installRoot := t.TempDir()
 	mock := newMockCDPServer(t, []mockCDPTarget{
-		{
-			TargetID: "app-main",
-			Type:     "page",
-			URL:      "https://127.0.0.1:45678/jetski",
-		},
+		{TargetID: "app-main", Type: "page", URL: "https://127.0.0.1:45678/jetski", HasComposerFooter: true},
+		{TargetID: "app-root", Type: "page", URL: "http://127.0.0.1:45678/", HasComposerFooter: true},
+		{TargetID: "no-footer", Type: "page", URL: "https://127.0.0.1:45678/jetski"},
+		{TargetID: "foreign", Type: "page", URL: "https://127.0.0.1:45679/jetski", HasComposerFooter: true},
 	})
 	defer mock.Close()
 
@@ -593,7 +902,7 @@ func TestCDPManagerBridgeErrorAndDisconnectCleanup(t *testing.T) {
 		return map[model.HostType]bool{model.HostTypeApp: true}, nil
 	}
 	mgr.resolveInstall = func(context.Context, model.HostType, string) (hostInstallation, error) {
-		return hostInstallation{Root: dir, Executable: dir}, nil
+		return hostInstallation{Root: installRoot, Executable: dir}, nil
 	}
 	mgr.readActivePort = func(hostType model.HostType) (*DevToolsActivePortInfo, error) {
 		if hostType == model.HostTypeApp {
@@ -606,6 +915,7 @@ func TestCDPManagerBridgeErrorAndDisconnectCleanup(t *testing.T) {
 	}
 	defer mgr.Close()
 
+	mgr.ownsHUDPort = mockHUDPortOwner(model.HostTypeApp, 45678)
 	mgr.SetBridgeHandler(func(context.Context, model.HostType, string, string) (string, error) {
 		return "", errors.New("上游模型服务暂不可用")
 	})
@@ -616,8 +926,18 @@ func TestCDPManagerBridgeErrorAndDisconnectCleanup(t *testing.T) {
 		t.Fatalf("StartInjection(app) failed: %v", err)
 	}
 	waitUntil(t, 2*time.Second, func() bool {
-		return mock.InjectedCount("app-main") == 1
-	}, "expected app-main injected")
+		return mock.InjectedCount("app-main") == 1 && mock.InjectedCount("app-root") == 1
+	}, "expected HUD installation on /jetski and /")
+	for _, id := range []string{"app-main", "app-root"} {
+		if !mock.HasBinding(id, "__studioBridge") {
+			t.Errorf("missing binding on %s", id)
+		}
+	}
+	for _, id := range []string{"foreign", "no-footer"} {
+		if mock.HasBinding(id, "__studioBridge") || mock.InjectedCount(id) != 0 {
+			t.Errorf("unexpected binding or HUD installation on %s", id)
+		}
+	}
 
 	mock.SendBindingCalled("app-main", "__studioBridge", `{"reqId":"err-1","action":"optimize_prompt"}`)
 	waitUntil(t, 2*time.Second, func() bool {
@@ -668,12 +988,13 @@ func TestCDPManagerBridgeErrorAndDisconnectCleanup(t *testing.T) {
 }
 
 func TestCDPAutoInjectionLifecycle(t *testing.T) {
+	installRoot, hudURL := mockInstalledDocument(t)
 	home := t.TempDir()
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
 	}
 	mock := newMockCDPServer(t, []mockCDPTarget{{
-		TargetID: "auto-main", Type: "page", URL: "https://127.0.0.1:45678/jetski",
+		TargetID: "auto-main", Type: "page", URL: hudURL, HasComposerFooter: true,
 	}})
 	defer mock.Close()
 	mgr := NewCDPManager()
@@ -684,8 +1005,9 @@ func TestCDPAutoInjectionLifecycle(t *testing.T) {
 		return map[model.HostType]bool{model.HostTypeIDE: running}, nil
 	}
 	mgr.resolveInstall = func(context.Context, model.HostType, string) (hostInstallation, error) {
-		return hostInstallation{}, os.ErrNotExist
+		return hostInstallation{Root: installRoot}, nil
 	}
+	mgr.enableArgvDebug = func(model.HostType) (bool, string, error) { return false, "", nil }
 	mgr.inspectArgv = func(model.HostType) (ArgvDebugStatus, error) {
 		return ArgvDebugStatus{}, nil
 	}
@@ -745,7 +1067,7 @@ func TestCDPAutoInjectionLifecycle(t *testing.T) {
 	}, "disconnected session cleanup")
 	// 重启后端口会变化，必须重新读取 DevToolsActivePort。
 	restarted := newMockCDPServer(t, []mockCDPTarget{{
-		TargetID: "restarted", Type: "page", URL: "https://127.0.0.1:45678/jetski",
+		TargetID: "restarted", Type: "page", URL: hudURL, HasComposerFooter: true,
 	}})
 	defer restarted.Close()
 	mock = restarted
@@ -785,7 +1107,7 @@ func TestCDPAutoInjectionLifecycle(t *testing.T) {
 	reconcile(false)
 }
 
-func newAutoInjectionTestManager(t *testing.T, mock *mockCDPServer) *CDPManager {
+func newAutoInjectionTestManager(t *testing.T, mock *mockCDPServer, installRoot string) *CDPManager {
 	t.Helper()
 	mgr := NewCDPManager()
 	t.Cleanup(mgr.Close)
@@ -795,7 +1117,7 @@ func newAutoInjectionTestManager(t *testing.T, mock *mockCDPServer) *CDPManager 
 		return map[model.HostType]bool{model.HostTypeIDE: true}, nil
 	}
 	mgr.resolveInstall = func(context.Context, model.HostType, string) (hostInstallation, error) {
-		return hostInstallation{Root: dir, Executable: dir}, nil
+		return hostInstallation{Root: installRoot, Executable: dir}, nil
 	}
 	mgr.inspectArgv = func(model.HostType) (ArgvDebugStatus, error) {
 		return ArgvDebugStatus{Configured: true}, nil
@@ -811,24 +1133,19 @@ func newAutoInjectionTestManager(t *testing.T, mock *mockCDPServer) *CDPManager 
 }
 
 func TestCDPAutoInjectionRetriesFailedTargets(t *testing.T) {
-	for _, failure := range []string{"Target.setAutoAttach", "Target.attachToTarget", "Runtime.addBinding", "Runtime.evaluate", "exception"} {
+	installRoot, hudURL := mockInstalledDocument(t)
+	for _, failure := range []string{"Target.setAutoAttach", "Target.attachToTarget", "Page.getFrameTree", "Runtime.addBinding", "Runtime.evaluate", "exception"} {
 		t.Run(failure, func(t *testing.T) {
 			mock := newMockCDPServer(t, []mockCDPTarget{
-				{TargetID: "healthy", Type: "page", URL: "https://127.0.0.1:45678/jetski"},
-				{TargetID: "retry", Type: "page", URL: "https://127.0.0.1:45678/jetski"},
+				{TargetID: "healthy", Type: "page", URL: hudURL, HasComposerFooter: true},
+				{TargetID: "retry", Type: "page", URL: hudURL, HasComposerFooter: true},
 			})
 			t.Cleanup(mock.Close)
-			mgr := newAutoInjectionTestManager(t, mock)
+			mgr := newAutoInjectionTestManager(t, mock, installRoot)
 			var failing, dropReply atomic.Bool
 			var attempts atomic.Int32
 			failing.Store(true)
 			mock.handleRequest = func(ws *mockWSConn, req cdpWireMessage) bool {
-				// 不发送 executionContextCreated，恢复必须来自后台重试而不是后续事件。
-				if req.Method == "Runtime.enable" {
-					raw, _ := json.Marshal(map[string]any{"id": req.ID, "result": map[string]any{}})
-					_ = ws.writeText(raw)
-					return true
-				}
 				method := failure
 				if method == "exception" {
 					method = "Runtime.evaluate"
@@ -901,24 +1218,29 @@ func TestCDPAutoInjectionRetriesFailedTargets(t *testing.T) {
 				st := mgr.probeSingleHost(context.Background(), model.HostTypeIDE, true)
 				return st.InjectedCount == 2 && st.LastError == ""
 			}, "failed or initially unattached target must recover without another host event")
+			wantAttempts := int32(4) // 初次失败、一次重试、超时、恢复。
+			if failure == "Page.getFrameTree" {
+				wantAttempts++ // 安装前复验一次当前根文档。
+			}
 			for i := 0; i < 3; i++ {
 				if _, err := mgr.ReconcileAutoInjection(context.Background()); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if attempts.Load() != 4 || mock.InjectedCount("healthy") != 1 || mock.InjectedCount("retry") != 1 {
-				t.Fatal("successful targets were reinjected")
+			if attempts.Load() != wantAttempts || mock.InjectedCount("healthy") != 1 || mock.InjectedCount("retry") != 1 {
+				t.Fatalf("unexpected attempts=%d (want %d), healthy injections=%d, retry injections=%d", attempts.Load(), wantAttempts, mock.InjectedCount("healthy"), mock.InjectedCount("retry"))
 			}
 		})
 	}
 }
 
 func TestCDPStopUnmountsInFlightInjection(t *testing.T) {
+	installRoot, hudURL := mockInstalledDocument(t)
 	for _, closeManager := range []bool{false, true} {
 		t.Run(fmt.Sprintf("close=%v", closeManager), func(t *testing.T) {
-			mock := newMockCDPServer(t, []mockCDPTarget{{TargetID: "pending", Type: "page", URL: "https://127.0.0.1:45678/jetski"}})
+			mock := newMockCDPServer(t, []mockCDPTarget{{TargetID: "pending", Type: "page", URL: hudURL, HasComposerFooter: true}})
 			t.Cleanup(mock.Close)
-			mgr := newAutoInjectionTestManager(t, mock)
+			mgr := newAutoInjectionTestManager(t, mock, installRoot)
 			var mounted atomic.Bool
 			var injections atomic.Int32
 			evaluated := make(chan string, 1)
@@ -951,12 +1273,12 @@ func TestCDPStopUnmountsInFlightInjection(t *testing.T) {
 			mgr.mu.RLock()
 			sess := mgr.sessions[model.HostTypeIDE]
 			mgr.mu.RUnlock()
-			_, injected := sess.counts()
+			_, injected, _ := sess.injectionStatus()
 			if injected != 0 {
 				t.Fatal("fixture should have no acknowledged injection")
 			}
-			// 已排队的上下文事件不能在卸载后重新注入。
-			sess.handleExecutionContextCreated(sessionID, 2)
+			// 同一世界的重复通知不能取消在途 evaluate，也不能在卸载后再注入。
+			sess.dispatchEvent(mockRootContextCreated(sessionID, hudURL))
 			done := make(chan struct{})
 			go func() {
 				if closeManager {
@@ -1103,11 +1425,12 @@ func TestCDPAutoInjectionCancellation(t *testing.T) {
 }
 
 func TestCDPAutoInjectionSkipsUnsupportedAutoAttach(t *testing.T) {
+	installRoot, hudURL := mockInstalledDocument(t)
 	mock := newMockCDPServer(t, []mockCDPTarget{
-		{TargetID: "leaf", Type: "page", URL: "https://127.0.0.1:45678/jetski"},
+		{TargetID: "leaf", Type: "page", URL: hudURL, HasComposerFooter: true},
 	})
 	t.Cleanup(mock.Close)
-	mgr := newAutoInjectionTestManager(t, mock)
+	mgr := newAutoInjectionTestManager(t, mock, installRoot)
 	var autoAttachAttempts atomic.Int32
 	mock.handleRequest = func(ws *mockWSConn, req cdpWireMessage) bool {
 		if req.Method == "Target.setAutoAttach" && req.SessionID != "" {
@@ -1140,12 +1463,117 @@ func TestCDPAutoInjectionSkipsUnsupportedAutoAttach(t *testing.T) {
 	}
 }
 
-func TestCDPManualStartInjectionRetriesPendingTargets(t *testing.T) {
+func TestCDPVersionProbeRequiresMatchingEndpoint(t *testing.T) {
+	const browser = "/devtools/browser/test-id"
+	info := &DevToolsActivePortInfo{Port: 45678, BrowserPath: browser}
+	for _, tc := range []struct {
+		name, ws        string
+		redirect, ready bool
+	}{
+		{"matching", "ws://127.0.0.1:45678" + browser, false, true},
+		{"no debugger URL", "", false, false},
+		{"wrong port", "ws://127.0.0.1:45679" + browser, false, false},
+		{"stale browser", "ws://127.0.0.1:45678/devtools/browser/old-id", false, false},
+		{"redirect", "ws://127.0.0.1:45678" + browser, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mgr := NewCDPManager()
+			defer mgr.Close()
+			mgr.httpClient.Transport = lsTestTransport(func(req *http.Request) (*http.Response, error) {
+				if req.URL.String() != "http://127.0.0.1:45678/json/version" {
+					t.Fatalf("unexpected version probe: %s", req.URL)
+				}
+				body, _ := json.Marshal(map[string]string{"webSocketDebuggerUrl": tc.ws})
+				resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(body)))}
+				if tc.redirect {
+					resp.StatusCode = http.StatusFound
+					resp.Header = http.Header{"Location": {"/elsewhere"}}
+				}
+				return resp, nil
+			})
+			if got := mgr.verifyCDPAlive(t.Context(), info); got != tc.ready {
+				t.Fatalf("ready=%v, want %v", got, tc.ready)
+			}
+		})
+	}
+}
+
+func TestCDPManualRestrictedSourcesAndRecovery(t *testing.T) {
+	const host = model.HostTypeExtension
 	mock := newMockCDPServer(t, []mockCDPTarget{
-		{TargetID: "pending", Type: "page", URL: "https://127.0.0.1:45678/jetski"},
+		{TargetID: "loopback", Type: "page", URL: "https://127.0.0.1:45679/jetski", HasComposerFooter: true},
+		{TargetID: "preview", Type: "page", URL: "http://127.0.0.1:45679/preview", HasComposerFooter: true},
 	})
 	t.Cleanup(mock.Close)
-	mgr := newAutoInjectionTestManager(t, mock)
+	mgr := newAutoInjectionTestManager(t, mock, t.TempDir())
+	mgr.SetAutoInjectionEnabled(false)
+	mgr.probeRunning = func(context.Context) (map[model.HostType]bool, error) {
+		return map[model.HostType]bool{host: true}, nil
+	}
+	mgr.ownsHUDPort = mockHUDPortOwner(host, 45678)
+	// 正例注入回包尚未送达时，从手动开启之外的协程执行 UI 的读状态路径。
+	pendingStatus := make(chan model.HostCDPStatus, 1)
+	mock.handleRequest = func(_ *mockWSConn, req cdpWireMessage) bool {
+		if req.Method == "Runtime.evaluate" && strings.Contains(string(req.Params), "mock-hud") {
+			statuses, err := mgr.ProbeAllHosts(t.Context())
+			if err != nil {
+				t.Errorf("concurrent status probe: %v", err)
+			}
+			for _, st := range statuses {
+				if st.HostType == host {
+					pendingStatus <- st
+				}
+			}
+		}
+		return false
+	}
+	if err := mgr.StartInjection(t.Context(), host); err != nil {
+		t.Fatal(err)
+	}
+	st := mgr.probeSingleHost(t.Context(), host, true)
+	if !st.DebugEnabled || st.IsInjected || st.TargetCount != 0 || st.InjectedCount != 0 || st.LastError != "" {
+		t.Fatalf("restricted status: %+v", st)
+	}
+	// 保留不受支持的页面，下一次发现真正受支持的目标不应受旧诊断干扰。
+	panel := mockCDPTarget{TargetID: "panel", Type: "webview", URL: "vscode-webview://fixture/panel.html", HasComposerFooter: true}
+	view := mockCDPTarget{TargetID: "extension-view", Type: "iframe", URL: "https://127.0.0.1:45678/?extensionView=true", HasComposerFooter: true}
+	mock.mu.Lock()
+	mock.targets[panel.TargetID] = panel
+	mock.targets[view.TargetID] = view
+	mock.children[panel.TargetID] = []mockCDPTarget{view}
+	mock.mu.Unlock()
+	if err := mgr.StartInjection(t.Context(), "all"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case pending := <-pendingStatus:
+		if pending.State != model.HostCDPStateReady || pending.TargetCount != 1 || pending.IsInjected || pending.InjectedCount != 0 || pending.LastError != "" {
+			t.Fatalf("status before install confirmation: %+v", pending)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("missing concurrent status snapshot")
+	}
+	waitUntil(t, 2*time.Second, func() bool {
+		st = mgr.probeSingleHost(t.Context(), host, true)
+		return st.IsInjected
+	}, "expected HUD installation after discovery")
+	if !st.IsInjected || st.InjectedCount != 1 || st.LastError != "" || mock.InjectedCount(view.TargetID) != 1 || !mock.HasBinding(view.TargetID, "__studioBridge") {
+		t.Fatalf("unexpected mixed-target status or binding: %+v", st)
+	}
+	for _, id := range []string{"panel", "loopback", "preview"} {
+		if mock.HasBinding(id, "__studioBridge") || len(mock.EvaluatedExprs(id)) != 0 {
+			t.Errorf("restricted target received a binding or evaluation: %s", id)
+		}
+	}
+}
+
+func TestCDPManualStartInjectionRetriesPendingTargets(t *testing.T) {
+	installRoot, hudURL := mockInstalledDocument(t)
+	mock := newMockCDPServer(t, []mockCDPTarget{
+		{TargetID: "pending", Type: "page", URL: hudURL},
+	})
+	t.Cleanup(mock.Close)
+	mgr := newAutoInjectionTestManager(t, mock, installRoot)
 	mgr.SetAutoInjectionEnabled(false)
 
 	var failing atomic.Bool
@@ -1162,10 +1590,19 @@ func TestCDPManualStartInjectionRetriesPendingTargets(t *testing.T) {
 		return false
 	}
 
-	if err := mgr.StartInjection(context.Background(), model.HostTypeIDE); err != nil {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if err := mgr.StartInjection(ctx, model.HostTypeIDE); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, 2*time.Second, func() bool {
+	waitUntil(t, 2*time.Second, func() bool { return len(mock.EvaluatedExprs("pending")) > 0 }, "expected initial document check")
+	// 同一页面稍后渲染输入框，不发送任何 CDP 事件，也不再次启用。
+	mock.mu.Lock()
+	target := mock.targets["pending"]
+	target.HasComposerFooter = true
+	mock.targets["pending"] = target
+	mock.mu.Unlock()
+	waitUntil(t, 6*time.Second, func() bool {
 		st := mgr.probeSingleHost(context.Background(), model.HostTypeIDE, true)
 		return st.State == model.HostCDPStateReady && st.InjectedCount == 0 && strings.Contains(st.LastError, "temporary eval failure")
 	}, "initial failed target must keep session Ready with LastError")
@@ -1181,11 +1618,12 @@ func TestCDPManualStartInjectionRetriesPendingTargets(t *testing.T) {
 }
 
 func TestCDPManagerConcurrentBroadcastAndStopRace(t *testing.T) {
+	installRoot, hudURL := mockInstalledDocument(t)
 	mock := newMockCDPServer(t, []mockCDPTarget{
 		{
 			TargetID: "app-main",
 			Type:     "page",
-			URL:      "https://127.0.0.1:45678/jetski",
+			URL:      hudURL, HasComposerFooter: true,
 		},
 	})
 	defer mock.Close()
@@ -1200,7 +1638,7 @@ func TestCDPManagerConcurrentBroadcastAndStopRace(t *testing.T) {
 		return map[model.HostType]bool{model.HostTypeApp: true}, nil
 	}
 	mgr.resolveInstall = func(context.Context, model.HostType, string) (hostInstallation, error) {
-		return hostInstallation{Root: dir, Executable: dir}, nil
+		return hostInstallation{Root: installRoot, Executable: dir}, nil
 	}
 	mgr.readActivePort = func(hostType model.HostType) (*DevToolsActivePortInfo, error) {
 		if hostType == model.HostTypeApp {
@@ -1349,6 +1787,12 @@ type mockCDPTarget struct {
 	Children          []mockCDPTarget
 }
 
+const mockHUDDocumentCheck = "({hudURL:location.href,"
+
+func (t mockCDPTarget) documentValue() map[string]any {
+	return map[string]any{"hudURL": t.URL, "hasFooter": t.HasComposerFooter}
+}
+
 type mockCDPServer struct {
 	t      *testing.T
 	server *httptest.Server
@@ -1472,8 +1916,9 @@ func (m *mockCDPServer) SendBindingCalled(targetID, name, payload string) {
 		"method":    "Runtime.bindingCalled",
 		"sessionId": sessID,
 		"params": map[string]any{
-			"name":    name,
-			"payload": payload,
+			"name":               name,
+			"executionContextId": 1,
+			"payload":            payload,
 		},
 	})
 	for _, c := range conns {
@@ -1560,6 +2005,102 @@ func (m *mockCDPServer) attachTarget(targetID string) (string, mockCDPTarget, bo
 	return sessID, tgt, true
 }
 
+func mockHUDPortOwner(host model.HostType, port int) func(context.Context, model.HostType, int) bool {
+	exe := map[model.HostType]string{
+		model.HostTypeApp:       "/Applications/Antigravity.app/Contents/MacOS/Antigravity",
+		model.HostTypeIDE:       "/Applications/Antigravity IDE.app/Contents/Resources/app/extensions/antigravity/bin/language_server_macos_arm",
+		model.HostTypeExtension: "/home/test/.vscode/extensions/google.google-antigravity-1.0.0/bin/language_server_macos_arm",
+	}[host]
+	rpc := &ConnectRPCHandler{
+		scanProcesses: func(context.Context) ([]ProcessSnapshot, error) {
+			return []ProcessSnapshot{{PID: 10, executablePath: exe, CommandLine: exe}, {PID: 20, executablePath: "/usr/bin/preview"}}, nil
+		},
+		findListeningPorts: func(_ context.Context, pid int) ([]int, error) {
+			if pid == 10 {
+				return []int{port}, nil
+			}
+			return []int{port + 1}, nil
+		},
+	}
+	return rpc.ownsComposerPort
+}
+
+func mockInstalledDocument(t *testing.T) (string, string) {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(root, "resources", "app", "composer.html")
+	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.ToSlash(file)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return root, (&url.URL{Scheme: "file", Path: p}).String()
+}
+
+func TestCDPHUDSourceDecision(t *testing.T) {
+	root, raw := mockInstalledDocument(t)
+	s := cdpHostSession{installRoot: root}
+	file := cdpRootFrame{ID: "root", LoaderID: "loader", SecurityOrigin: "file://", URL: raw}
+	if !s.trustedHUDFrame(t.Context(), file) {
+		t.Fatal("expected installed document")
+	}
+	workbench := file
+	workbench.URL = strings.Replace(raw, "file://", "vscode-file://vscode-app", 1)
+	workbench.SecurityOrigin = "vscode-file://vscode-app"
+	if !s.trustedHUDFrame(t.Context(), workbench) {
+		t.Fatal("expected installed workbench document")
+	}
+	for _, alternate := range []string{"http://127.0.0.1:9999/", "https://localhost/", "http://[::1]/", "file:///workspace/composer.html", "vscode-webview://opaque/index.html", "https://example.invalid/"} {
+		f := file
+		f.URL = alternate
+		if s.trustedHUDFrame(t.Context(), f) {
+			t.Errorf("unexpected authorization: %s", alternate)
+		}
+	}
+	for _, change := range []func(*cdpRootFrame){func(f *cdpRootFrame) { f.SecurityOrigin = "null" }, func(f *cdpRootFrame) { f.UnreachableURL = raw }, func(f *cdpRootFrame) { f.LoaderID = "" }} {
+		f := file
+		change(&f)
+		if s.trustedHUDFrame(t.Context(), f) {
+			t.Errorf("accepted incomplete document evidence: %+v", f)
+		}
+	}
+}
+
+func mockDocumentOrigin(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || (u.Scheme != "file" && u.Host == "") {
+		return "null"
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+func mockFrameTree(frameID, rawURL string) map[string]any {
+	return map[string]any{"frameTree": map[string]any{"frame": map[string]any{"id": frameID, "url": rawURL, "loaderId": "loader-" + frameID, "securityOrigin": mockDocumentOrigin(rawURL)}}}
+}
+
+func mockContextCreated(sessionID string, id int64, uniqueID, frameID string, isDefault bool) cdpWireMessage {
+	return mockContextAtOrigin(sessionID, id, uniqueID, frameID, isDefault, "file://")
+}
+
+func mockContextAtOrigin(sessionID string, id int64, uniqueID, frameID string, isDefault bool, origin string) cdpWireMessage {
+	params, _ := json.Marshal(map[string]any{"context": map[string]any{
+		"id": id, "uniqueId": uniqueID, "origin": origin, "auxData": map[string]any{"frameId": frameID, "isDefault": isDefault},
+	}})
+	return cdpWireMessage{Method: "Runtime.executionContextCreated", SessionID: sessionID, Params: params}
+}
+
+func mockRootContextCreated(sessionID, rawURL string) cdpWireMessage {
+	return mockContextAtOrigin(sessionID, 1, "world-"+sessionID, "frame-"+sessionID, true, mockDocumentOrigin(rawURL))
+}
+
 func (m *mockCDPServer) handleCDPRequest(ws *mockWSConn, req cdpWireMessage) {
 	if m.handleRequest != nil && m.handleRequest(ws, req) {
 		return
@@ -1598,7 +2139,7 @@ func (m *mockCDPServer) handleCDPRequest(ws *mockWSConn, req cdpWireMessage) {
 			for _, kid := range kids {
 				kidSess, tgt, ok := m.attachTarget(kid.TargetID)
 				if ok {
-					sendEvent("Target.attachedToTarget", "", map[string]any{
+					sendEvent("Target.attachedToTarget", req.SessionID, map[string]any{
 						"sessionId": kidSess,
 						"targetInfo": map[string]any{
 							"targetId": tgt.TargetID,
@@ -1649,22 +2190,36 @@ func (m *mockCDPServer) handleCDPRequest(ws *mockWSConn, req cdpWireMessage) {
 		}
 		sendReply(map[string]any{"sessionId": sessID})
 
+	case "Page.getFrameTree":
+		m.mu.Lock()
+		rawURL := m.targets[m.sessToTgt[req.SessionID]].URL
+		m.mu.Unlock()
+		sendReply(mockFrameTree("frame-"+req.SessionID, rawURL))
+
 	case "Runtime.enable":
 		sendReply(map[string]any{})
-		if req.SessionID != "" {
-			sendEvent("Runtime.executionContextCreated", req.SessionID, map[string]any{
-				"context": map[string]any{
-					"id":      1,
-					"auxData": map[string]any{"isDefault": true},
-				},
-			})
+		// 只在首次 enable 时通知；失败恢复必须靠重试，而不是新事件。
+		if req.SessionID != "" && !ws.runtimeEnabled[req.SessionID] {
+			if ws.runtimeEnabled == nil {
+				ws.runtimeEnabled = make(map[string]bool)
+			}
+			ws.runtimeEnabled[req.SessionID] = true
+			m.mu.Lock()
+			rawURL := m.targets[m.sessToTgt[req.SessionID]].URL
+			m.mu.Unlock()
+			event, _ := json.Marshal(mockRootContextCreated(req.SessionID, rawURL))
+			_ = ws.writeText(event)
 		}
 
 	case "Runtime.addBinding":
 		var p struct {
-			Name string `json:"name"`
+			Name               string `json:"name"`
+			ExecutionContextID int64  `json:"executionContextId"`
 		}
 		_ = json.Unmarshal(req.Params, &p)
+		if p.ExecutionContextID != 1 {
+			m.t.Errorf("addBinding on %s: executionContextId=%d, want 1", req.SessionID, p.ExecutionContextID)
+		}
 		m.mu.Lock()
 		targetID := m.sessToTgt[req.SessionID]
 		if targetID != "" && p.Name != "" {
@@ -1675,9 +2230,15 @@ func (m *mockCDPServer) handleCDPRequest(ws *mockWSConn, req cdpWireMessage) {
 
 	case "Runtime.evaluate":
 		var p struct {
-			Expression string `json:"expression"`
+			Expression      string          `json:"expression"`
+			UniqueContextID string          `json:"uniqueContextId"`
+			ContextID       json.RawMessage `json:"contextId"`
 		}
 		_ = json.Unmarshal(req.Params, &p)
+		documentCheck := strings.Contains(p.Expression, mockHUDDocumentCheck)
+		if p.UniqueContextID != "world-"+req.SessionID || p.ContextID != nil {
+			m.t.Errorf("HUD evaluate on %s: uniqueContextId=%q contextId=%s", req.SessionID, p.UniqueContextID, p.ContextID)
+		}
 		m.mu.Lock()
 		targetID := m.sessToTgt[req.SessionID]
 		tgt := m.targets[targetID]
@@ -1690,8 +2251,8 @@ func (m *mockCDPServer) handleCDPRequest(ws *mockWSConn, req cdpWireMessage) {
 		m.mu.Unlock()
 
 		var val any = true
-		if strings.Contains(p.Expression, "querySelector('.agy-composer-footer')") {
-			val = tgt.HasComposerFooter
+		if documentCheck {
+			val = tgt.documentValue()
 		}
 		sendReply(map[string]any{"result": map[string]any{"value": val}})
 
@@ -1701,9 +2262,10 @@ func (m *mockCDPServer) handleCDPRequest(ws *mockWSConn, req cdpWireMessage) {
 }
 
 type mockWSConn struct {
-	conn    net.Conn
-	br      *bufio.Reader
-	writeMu sync.Mutex
+	runtimeEnabled map[string]bool // 仅由 mock 请求循环访问。
+	conn           net.Conn
+	br             *bufio.Reader
+	writeMu        sync.Mutex
 }
 
 func (c *mockWSConn) readText() ([]byte, error) {

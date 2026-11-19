@@ -11,7 +11,6 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -21,8 +20,6 @@ import (
 
 //go:embed composer_hud.js
 var composerHUDJS string
-
-var cdpJetskiURLRegex = regexp.MustCompile(`^https?://127\.0\.0\.1:\d+/`)
 
 // BridgeHandler 处理来自宿主页面 window.__studioBridge(payloadJSON) 的请求并返回响应 JSON。
 type BridgeHandler func(ctx context.Context, hostType model.HostType, targetID string, payloadJSON string) (string, error)
@@ -47,6 +44,7 @@ type CDPManager struct {
 	hudLang       string
 
 	// 可测试依赖钩子，生产环境使用默认跨平台实现
+	ownsHUDPort     func(context.Context, model.HostType, int) bool
 	probeRunning    func(ctx context.Context) (map[model.HostType]bool, error)
 	resolveInstall  func(ctx context.Context, hostType model.HostType, custom string) (hostInstallation, error)
 	readActivePort  func(hostType model.HostType) (*DevToolsActivePortInfo, error)
@@ -71,13 +69,40 @@ func NewCDPManager() *CDPManager {
 			Timeout: 800 * time.Millisecond,
 			// 环回地址探测严格绕过环境变量代理，避免系统代理拦截 127.0.0.1
 			Transport: &http.Transport{Proxy: nil},
+			// 只探测 DevToolsActivePort 指定的端口，不跟随重定向到其他服务。
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
+		ownsHUDPort:     (&ConnectRPCHandler{}).ownsComposerPort,
 		hudScript:       composerHUDJS,
 		resolveInstall:  resolveHostInstallation,
 		readActivePort:  ReadHostDevToolsActivePort,
 		inspectArgv:     InspectHostArgvDebug,
 		enableArgvDebug: EnableHostArgvDebug,
 	}
+}
+
+// Composer 的端口由宿主动态分配，不能拿调试端口或任意本地预览端口代替。
+func (rpc *ConnectRPCHandler) ownsComposerPort(ctx context.Context, hostType model.HostType, port int) bool {
+	scan := rpc.scanProcesses
+	if scan == nil {
+		scan = NewProcessProbe().ScanProcesses
+	}
+	processes, err := scan(ctx)
+	if err != nil {
+		return false
+	}
+	for _, p := range resolveProcessAncestry(processes) {
+		if p.executablePath == "" || p.executableUnverified {
+			continue
+		}
+		if !matchesLanguageServerHost(hostType, p) && !(hostType == model.HostTypeApp && trustedAppMain(p)) {
+			continue
+		}
+		if ports, err := rpc.FindListeningPortsContext(ctx, p.PID); err == nil && containsPort(ports, port) {
+			return true
+		}
+	}
+	return false
 }
 
 // SetBridgeHandler 注册页面 __studioBridge 调用的后端处理器。
@@ -269,13 +294,13 @@ func (m *CDPManager) probeSingleHost(ctx context.Context, hostType model.HostTyp
 	}
 
 	if sess != nil && sess.isAlive() {
-		matched, injected := sess.counts()
+		matched, injected, detail := sess.injectionStatus()
 		status.IsRunning = true
 		status.DebugEnabled = true
 		status.DebugPort = sess.port
 		status.TargetCount = matched
 		status.InjectedCount = injected
-		status.LastError = sess.targetError()
+		status.LastError = detail
 		status.IsInjected = injected > 0
 		status.State = model.HostCDPStateReady
 		if status.IsInjected {
@@ -289,7 +314,7 @@ func (m *CDPManager) probeSingleHost(ctx context.Context, hostType model.HostTyp
 			if m.verifyCDPAlive(ctx, portInfo) {
 				status.DebugEnabled = true
 				status.DebugPort = portInfo.Port
-				status.TargetCount = m.countHTTPTotals(ctx, portInfo.Port)
+				// /json/list 只提供候选 URL，不是已确认的 Composer 数量。
 			}
 		}
 	}
@@ -344,52 +369,12 @@ func (m *CDPManager) verifyCDPAlive(ctx context.Context, info *DevToolsActivePor
 	if err := json.Unmarshal(body, &versionInfo); err != nil {
 		return false
 	}
-	if strings.TrimSpace(versionInfo.WebSocketDebuggerURL) == "" {
-		return true
-	}
-	parsedWS, err := url.Parse(versionInfo.WebSocketDebuggerURL)
-	if err != nil {
+	ws, err := url.Parse(versionInfo.WebSocketDebuggerURL)
+	if err != nil || ws.Scheme != "ws" || ws.User != nil || ws.RawQuery != "" || ws.ForceQuery || ws.Fragment != "" {
 		return false
 	}
-	// 核对 BrowserPath 一致性，防止命中端口复用的无关进程
-	return parsedWS.Path == info.BrowserPath
-}
-
-func (m *CDPManager) countHTTPTotals(ctx context.Context, port int) int {
-	probeCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-	defer cancel()
-
-	endpoint := fmt.Sprintf("http://127.0.0.1:%d/json/list", port)
-	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return 0
-	}
-	resp, err := m.httpClient.Do(req)
-	if err != nil {
-		return 0
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return 0
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1024*1024))
-	if err != nil {
-		return 0
-	}
-	var targets []struct {
-		Type string `json:"type"`
-		URL  string `json:"url"`
-	}
-	if err := json.Unmarshal(body, &targets); err != nil {
-		return 0
-	}
-	count := 0
-	for _, t := range targets {
-		if isCDPDocumentTarget(t.Type, t.URL) && cdpJetskiURLRegex.MatchString(t.URL) {
-			count++
-		}
-	}
-	return count
+	// 这是 CDP 就绪检查，不是文档授权。仅返回 JSON 或相同路径不足以匹配端点。
+	return (ws.Host == req.URL.Host || ws.Host == "localhost:"+req.URL.Port()) && ws.EscapedPath() == info.BrowserPath
 }
 
 // EnableHostDebug 为指定宿主写入 argv.json 中的 "remote-debugging-port": "0"。
@@ -414,14 +399,15 @@ func (m *CDPManager) EnableHostDebug(hostType model.HostType) error {
 	return nil
 }
 
-// StartInjection 启动指定宿主的 Browser-Level CDP 连接并自动附着、穿透注入 Composer HUD。
+// StartInjection 建立 CDP 连接并启动目标发现，不等待 Composer 输入框渲染。
 // 当 hostType 为空或 "all" 时，自动注入所有当前已运行且开启 CDP 的就绪宿主。
 func (m *CDPManager) StartInjection(ctx context.Context, hostType model.HostType) error {
-	m.injectionMu.Lock()
-	defer m.injectionMu.Unlock()
 	if ctx == nil {
 		ctx = context.Background()
 	}
+
+	m.injectionMu.Lock()
+	defer m.injectionMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -432,6 +418,7 @@ func (m *CDPManager) StartInjection(ctx context.Context, hostType model.HostType
 		return errors.New("CDP 管理器已关闭")
 	}
 
+	var readyHosts []model.HostType
 	trimmed := strings.TrimSpace(string(hostType))
 	if trimmed == "" || strings.EqualFold(trimmed, "all") {
 		m.mu.Lock()
@@ -441,7 +428,6 @@ func (m *CDPManager) StartInjection(ctx context.Context, hostType model.HostType
 		if err != nil {
 			return err
 		}
-		var readyHosts []model.HostType
 		for _, st := range statuses {
 			if st.IsRunning && (st.DebugEnabled || st.IsInjected) {
 				readyHosts = append(readyHosts, st.HostType)
@@ -450,34 +436,42 @@ func (m *CDPManager) StartInjection(ctx context.Context, hostType model.HostType
 		if len(readyHosts) == 0 {
 			return errors.New("未检测到已运行且开启 CDP 调试端口的宿主")
 		}
-		var errs []error
-		success := 0
-		for _, ht := range readyHosts {
-			if err := m.startSingleInjection(ctx, ht); err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", CDPHostDisplayName(ht), err))
-			} else {
-				success++
-			}
+	} else {
+		norm, ok := NormalizeCDPHostType(hostType)
+		if !ok {
+			return fmt.Errorf("不支持 CDP 的宿主类型: %q", hostType)
 		}
-		if success == 0 {
-			return errors.Join(errs...)
-		}
-		return nil
+		m.mu.Lock()
+		delete(m.autoPaused, norm)
+		m.mu.Unlock()
+		readyHosts = append(readyHosts, norm)
 	}
 
-	norm, ok := NormalizeCDPHostType(hostType)
-	if !ok {
-		return fmt.Errorf("不支持 CDP 的宿主类型: %q", hostType)
+	var errs []error
+	for _, ht := range readyHosts {
+		if err := m.startSingleInjection(ctx, ht); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", CDPHostDisplayName(ht), err))
+			continue
+		}
+		m.mu.RLock()
+		s := m.sessions[ht]
+		m.mu.RUnlock()
+		if s == nil || !s.isAlive() {
+			errs = append(errs, fmt.Errorf("%s: CDP 会话已断开", CDPHostDisplayName(ht)))
+			continue
+		}
+		s.startManualRetry()
+		if detail := s.discoveryError.Load(); detail != nil {
+			errs = append(errs, errors.New(*detail))
+		}
 	}
-	m.mu.Lock()
-	delete(m.autoPaused, norm)
-	m.mu.Unlock()
-	return m.startSingleInjection(ctx, norm)
+	return errors.Join(append(errs, ctx.Err())...)
 }
 
 func (m *CDPManager) startSingleInjection(ctx context.Context, hostType model.HostType) error {
 	m.mu.RLock()
 	readPortFn := m.readActivePort
+	resolveInstall := m.resolveInstall
 	existing := m.sessions[hostType]
 	m.mu.RUnlock()
 
@@ -500,6 +494,11 @@ func (m *CDPManager) startSingleInjection(ctx context.Context, hostType model.Ho
 		return errors.New(msg)
 	}
 
+	if resolveInstall == nil {
+		resolveInstall = resolveHostInstallation
+	}
+	// 安装目录仅用于识别打包页面；目录缺失不影响回环 Composer。
+	install, _ := resolveInstall(ctx, hostType, m.getCustomPath(hostType))
 	wsConn, err := dialCDPWebSocket(ctx, portInfo.WebSocketURL)
 	if err != nil {
 		msg := fmt.Sprintf("连接 %s CDP 服务失败（端口 %d）: %v", CDPHostDisplayName(hostType), portInfo.Port, err)
@@ -515,6 +514,7 @@ func (m *CDPManager) startSingleInjection(ctx context.Context, hostType model.Ho
 	}
 	oldSess := m.sessions[hostType]
 	sess := newCDPHostSession(m, m.rootCtx, hostType, portInfo.Port, wsConn)
+	sess.installRoot = install.Root
 	m.sessions[hostType] = sess
 	delete(m.lastErrors, hostType)
 	m.mu.Unlock()
@@ -532,7 +532,7 @@ func (m *CDPManager) startSingleInjection(ctx context.Context, hostType model.Ho
 		return err
 	}
 
-	log.Printf("[CDP] 已连接并启动 %s Composer HUD 注入（端口=%d）", CDPHostDisplayName(hostType), portInfo.Port)
+	log.Printf("[CDP] 已连接 %s，开始发现可验证的 Composer 文档（端口=%d）", CDPHostDisplayName(hostType), portInfo.Port)
 	return nil
 }
 
