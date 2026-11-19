@@ -79,15 +79,10 @@ export function resolveAccountTierStyle(
   return tierBadgeStyle(tier, isDark);
 }
 
-/**
- * 解析与账号卡片一致的 Tier 文案键、配色与提示：
- * 高级 Pro (cohort === 'enabled') 使用黑金色，仅限 Gemini 的普通 Pro 使用浅灰色，其余商用 Pro 使用靛紫色。
- */
-export function resolveAccountTierBadge(
+function resolveAccountTierClassification(
   snapshot: AccountQuotaSnapshot | undefined | null,
   fallbackTier: string | undefined | null,
-  isDark: boolean,
-): AccountTierBadgeMeta {
+) {
   const resolved = resolveAccountTier(snapshot);
   const rawFallback = String(fallbackTier || '').trim().toUpperCase();
   const tier: AccountTierBadgeMeta['tier'] =
@@ -104,6 +99,60 @@ export function resolveAccountTierBadge(
   const channelTier = effectiveProChannelTier(snapshot);
   const cohortEnabled = tier === 'PRO' && capabilities.cohort === 'enabled';
   const isGeminiOnly = tier === 'PRO' && !cohortEnabled && channelTier === 'PROMO_GEMINI_ONLY';
+
+  return { tier, channelTier, cohortEnabled, isGeminiOnly };
+}
+
+/**
+ * 返回账号用于选号列表分组排序的等级优先级（数值越小越靠前）：
+ * Ultra > Enterprise > 高级 Pro（黑金色，支持新模型）> 普通 Pro（靛紫色）> 仅限 Gemini 的 Pro（浅灰色）> Free。
+ */
+export function resolveAccountTierSortRank(
+  snapshot: AccountQuotaSnapshot | undefined | null,
+  fallbackTier?: string | null,
+): number {
+  const { tier, cohortEnabled, isGeminiOnly } = resolveAccountTierClassification(snapshot, fallbackTier);
+  if (tier === 'ULTRA') return 0;
+  if (tier === 'ENTERPRISE') return 1;
+  if (tier === 'PRO') {
+    if (cohortEnabled) return 2;
+    if (isGeminiOnly) return 4;
+    return 3;
+  }
+  return 5;
+}
+
+/**
+ * 按账号订阅等级从高到低排序，同等级内按邮箱字母升序排列（不修改原数组）。
+ */
+export function sortAccountsByTier<
+  T extends { id: string; profile?: { email?: string | null; tier?: string | null } | null },
+>(accounts: readonly T[], quotas: Record<string, AccountQuotaSnapshot | undefined>): T[] {
+  return [...accounts].sort((a, b) => {
+    const rankA = resolveAccountTierSortRank(quotas[a.id], a.profile?.tier);
+    const rankB = resolveAccountTierSortRank(quotas[b.id], b.profile?.tier);
+    if (rankA !== rankB) return rankA - rankB;
+    const emailA = (a.profile?.email || a.id).toLowerCase();
+    const emailB = (b.profile?.email || b.id).toLowerCase();
+    const cmp = emailA.localeCompare(emailB);
+    if (cmp !== 0) return cmp;
+    return a.id.localeCompare(b.id);
+  });
+}
+
+/**
+ * 解析与账号卡片一致的 Tier 文案键、配色与提示：
+ * 高级 Pro (cohort === 'enabled') 使用黑金色，仅限 Gemini 的普通 Pro 使用浅灰色，其余商用 Pro 使用靛紫色。
+ */
+export function resolveAccountTierBadge(
+  snapshot: AccountQuotaSnapshot | undefined | null,
+  fallbackTier: string | undefined | null,
+  isDark: boolean,
+): AccountTierBadgeMeta {
+  const { tier, channelTier, cohortEnabled, isGeminiOnly } = resolveAccountTierClassification(
+    snapshot,
+    fallbackTier,
+  );
 
   const labelKey: TierBadgeLabelKey =
     tier === 'ULTRA'

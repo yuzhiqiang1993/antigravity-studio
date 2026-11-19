@@ -4,6 +4,9 @@ import { test } from 'node:test';
 const { resolveAccountTier, isPaidTier, resolveTierGroup } = await import(
   '../src/screens/Accounts/tierResolver.ts'
 );
+const { resolveAccountTierSortRank, sortAccountsByTier } = await import(
+  '../src/screens/Accounts/tierBadge.ts'
+);
 
 test('paidTier g1-pro-tier is PRO even when currentTier is free-tier', () => {
   assert.equal(
@@ -97,4 +100,54 @@ test('legacy snapshots with quota data still count as free', () => {
     resolveTierGroup({ tier: 'FREE', isPro: false, groups: [{ buckets: [] }] }),
     'FREE'
   );
+});
+
+test('sortAccountsByTier orders Ultra > Enterprise > high Pro > regular Pro > Gemini-only Pro > Free and sorts ties by email', () => {
+  const accounts = [
+    { id: 'free-b', profile: { email: 'b-free@test.dev' } },
+    { id: 'pro-gemini-only', profile: { email: 'a-promo@test.dev' } },
+    { id: 'pro-regular-b', profile: { email: 'z-pro@test.dev' } },
+    { id: 'free-a', profile: { email: 'a-free@test.dev' } },
+    { id: 'pro-cohort', profile: { email: 'm-cohort@test.dev' } },
+    { id: 'ultra-b', profile: { email: 'z-ultra@test.dev' } },
+    { id: 'enterprise', profile: { email: 'e-ent@test.dev' } },
+    { id: 'pro-regular-a', profile: { email: 'a-pro@test.dev' } },
+    { id: 'ultra-a', profile: { email: 'a-ultra@test.dev' } },
+  ];
+  const quotas = {
+    'ultra-a': { paidTierId: 'g1-ultra-tier' },
+    'ultra-b': { paidTierId: 'g1-ultra-tier' },
+    enterprise: { currentTierId: 'enterprise-tier' },
+    'pro-cohort': {
+      paidTierId: 'g1-pro-tier',
+      models: [
+        { id: 'gemini-4-argon-high', disabled: false },
+        { id: 'claude-opus-5-5-high', disabled: false },
+      ],
+    },
+    'pro-regular-a': { paidTierId: 'g1-pro-tier', proChannelTier: 'COMMERCIAL_PAID' },
+    'pro-regular-b': { paidTierId: 'g1-pro-tier' },
+    'pro-gemini-only': { paidTierId: 'g1-pro-tier', proChannelTier: 'PROMO_GEMINI_ONLY' },
+    'free-a': { paidTierId: 'free-tier' },
+    'free-b': { paidTierId: 'free-tier' },
+  };
+  assert.equal(resolveAccountTierSortRank(quotas['ultra-a']), 0);
+  assert.equal(resolveAccountTierSortRank(quotas.enterprise), 1);
+  assert.equal(resolveAccountTierSortRank(quotas['pro-cohort']), 2);
+  assert.equal(resolveAccountTierSortRank(quotas['pro-regular-a']), 3);
+  assert.equal(resolveAccountTierSortRank(quotas['pro-gemini-only']), 4);
+  assert.equal(resolveAccountTierSortRank(quotas['free-a']), 5);
+
+  const ordered = sortAccountsByTier(accounts, quotas).map((acc) => acc.id);
+  assert.deepEqual(ordered, [
+    'ultra-a',
+    'ultra-b',
+    'enterprise',
+    'pro-cohort',
+    'pro-regular-a',
+    'pro-regular-b',
+    'pro-gemini-only',
+    'free-a',
+    'free-b',
+  ]);
 });

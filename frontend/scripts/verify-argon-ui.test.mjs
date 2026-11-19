@@ -299,7 +299,7 @@ function screenValues(names, context) {
   };
   visit(source);
   const js = ts.transpileModule(names.map((name) => declarations.get(name)).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-  const deps = { ...base, useMemo: (fn) => fn(), resolveTierGroup, ...context };
+  const deps = { ...base, useMemo: (fn) => fn(), resolveTierGroup, isSortLocked: false, lockedAccountOrder: [], ...context };
   return new Function(...Object.keys(deps), `${js}\nreturn {${names.join(',')}};`)(...Object.values(deps));
 }
 
@@ -796,7 +796,8 @@ test('pool dialog omits capability filter, keeps tag/search bulk scope preservin
   assert.equal(checks(tree)[0].props.checked, false);
   searchInput(tree).props.onChange({ target: { value: '' } });
   tree = render();
-  assert.deepEqual(checks(tree).map((node) => node.props.checked), [false, true, false, false]);
+  // 等级 + 邮箱排序后顺序为 argon (Pro) -> hidden-excluded (Free) -> hidden-selected (Free) -> invalid (失效沉底)
+  assert.deepEqual(checks(tree).map((node) => node.props.checked), [false, false, true, false]);
   searchInput(tree).props.onChange({ target: { value: 'argon' } });
   tree = render();
   bulk(tree, enUS.relayDialogSelectAll).props.onClick();
@@ -877,7 +878,8 @@ test('relay dialog recognizes all explicit hosts and an empty host list does not
   props.quotas = {};
   props.activeHostEmails = ['ide@test', 'app@test', 'cli@test', 'vscode@test'];
   const ranks = () => findAll(render(), (node) => node.type?.name === 'RankBadge').map((node) => node.props.rank);
-  assert.deepEqual(ranks(), ['SERVING', 'SERVING', 'SERVING', 'SERVING', 'STANDBY']);
+  // 同为 Free 等级按邮箱升序：app, cli, ide, primary, vscode
+  assert.deepEqual(ranks(), ['SERVING', 'SERVING', 'SERVING', 'STANDBY', 'SERVING']);
   props.activeHostEmails = [];
   props.ideActiveEmail = 'primary@test';
   props.appCliActiveEmail = 'primary@test';
@@ -1005,11 +1007,12 @@ test('draft edits suppress saved previews and group changes never alter global c
   const preview = findAll(render(), (node) => node.type === 'StudioSelect' && node.props.options.some((option) => option.value === 'gemini-argon'))[0];
   preview.props.onChange('gemini-argon');
   assert.equal(selectedGroup, 'gemini-argon');
-  assert.deepEqual(checks(render()).map((node) => node.props.checked), [true, true, false, false]);
+  // 等级 + 邮箱排序后顺序为 argon (included) -> hidden-excluded (excluded) -> hidden-selected (included) -> invalid (disabled)
+  assert.deepEqual(checks(render()).map((node) => node.props.checked), [true, false, true, false]);
   const threshold = findAll(render(), (node) => node.type === 'StudioSelect' && node.props.value === 5)[0];
   threshold.props.onChange(10);
   assert.equal(rank(), 'STANDBY');
-  assert.deepEqual(checks(render()).map((node) => node.props.checked), [true, true, false, false]);
+  assert.deepEqual(checks(render()).map((node) => node.props.checked), [true, false, true, false]);
 });
 
 test('explicit draft refresh adopts the monotonically merged store snapshot rather than a stale RPC response', async () => {
@@ -1810,4 +1813,83 @@ test('account cards list all short capability badges directly without +N overflo
     assert.match(html, /data-feature-status="notice"[^>]*>[^]*?--studio-badge-warning-dot/);
     assert.match(html, /data-feature-status="disabled"[^>]*border-dashed[^>]*>[^]*?--studio-badge-error-dot/);
   }
+});
+
+test('ModelDispatchConfigSection orders available accounts by tier rank and screen sort lock freezes visible order', () => {
+  dictionary = zhCN;
+  const { ModelDispatchConfigSection: Section } = compile('dialogs/ModelDispatchConfigSection.tsx', ['ModelDispatchConfigSection'], {
+    ...base,
+    ChevronDown: icons.ChevronDown,
+    ChevronUp: icons.ChevronUp,
+    RotateCcw: icons.RotateCcw,
+    X: icons.X,
+    React,
+    useState: React.useState,
+    useMemo: React.useMemo,
+    useEffect: React.useEffect,
+  });
+
+  const makeAccount = (id) => ({
+    id,
+    profile: { email: `${id}@example.test` },
+    status: 'VALID',
+    has_usable_credential: true,
+    tags: [],
+  });
+  const baseGroups = [
+    { family: 'gemini', buckets: [bucket('gemini-5h', '5h', 90), bucket('gemini-weekly', 'weekly', 85)] },
+  ];
+  const paidGroups = [
+    ...baseGroups,
+    { family: 'claude', buckets: [bucket('claude-5h', '5h', 90), bucket('claude-weekly', 'weekly', 85)] },
+  ];
+  const flashModel = { id: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash', family: 'gemini', remainingFraction: 0.9, percentage: 90, isExhausted: false, agentSortOrder: 0 };
+  const html = renderToStaticMarkup(React.createElement(Section, {
+    accounts: [
+      makeAccount('free-user'),
+      makeAccount('promo-pro'),
+      makeAccount('regular-pro'),
+      makeAccount('high-pro'),
+      makeAccount('ultra-user'),
+    ],
+    quotas: {
+      'free-user': { paidTierId: 'free-tier', models: [flashModel], groups: baseGroups },
+      'promo-pro': { paidTierId: 'g1-pro-tier', proChannelTier: 'PROMO_GEMINI_ONLY', models: [flashModel], groups: baseGroups },
+      'regular-pro': { paidTierId: 'g1-pro-tier', proChannelTier: 'COMMERCIAL_PAID', models: [flashModel], groups: paidGroups },
+      'high-pro': {
+        paidTierId: 'g1-pro-tier',
+        models: [
+          flashModel,
+          { id: 'gemini-4-argon-high', displayName: 'Gemini 4 Argon', family: 'gemini', remainingFraction: 0.85, percentage: 85, isExhausted: false, agentSortOrder: 1 },
+          { id: 'claude-opus-5-5-high', displayName: 'Claude Opus 5.5', family: 'claude', remainingFraction: 0.85, percentage: 85, isExhausted: false, agentSortOrder: 2 },
+        ],
+        groups: paidGroups,
+      },
+      'ultra-user': { paidTierId: 'g1-ultra-tier', models: [flashModel], groups: paidGroups },
+    },
+    excludedIDs: new Set(),
+    modelOptions: [{ seriesKey: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash', family: 'gemini', aliases: ['gemini-3.8-flash'] }],
+    preferredAccounts: {},
+    isPrivacyMode: false,
+    isDark: false,
+    onChangePreferredAccounts: () => {},
+  }));
+  const positions = ['ultra-user', 'high-pro', 'regular-pro', 'promo-pro', 'free-user'].map((id) =>
+    html.indexOf(`${id}@example.test`),
+  );
+  assert.ok(positions.every((pos) => pos > -1), 'all tier accounts should render');
+  for (let i = 1; i < positions.length; i++) {
+    assert.ok(positions[i - 1] < positions[i], `expected strictly increasing order at index ${i}: ${positions}`);
+  }
+
+  // 主页锁定排序时，即使 displayAccounts 动态顺序变化，visibleAccounts 仍严格保持锁定顺序且新账号追加末尾
+  const dynamicAccounts = ['c', 'new-acc', 'a', 'b'].map((id) => ({ id }));
+  const { visibleAccounts } = screenValues(['visibleAccounts'], {
+    displayAccounts: dynamicAccounts,
+    quotas: {},
+    tierFilter: 'ALL',
+    isSortLocked: true,
+    lockedAccountOrder: ['a', 'b', 'c'],
+  });
+  assert.deepEqual(visibleAccounts.map((acc) => acc.id), ['a', 'b', 'c', 'new-acc']);
 });

@@ -29,7 +29,11 @@ import {
   DEFAULT_CANDIDATE_MIN_PERCENT,
   DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
 } from './types';
-import { calculateDisplayAccounts } from './displaySorter';
+import {
+  applyLockedAccountOrder,
+  buildLockedOrderSnapshot,
+  calculateDisplayAccounts,
+} from './displaySorter';
 import { runtimeSchedulingGroup, type SchedulingGroup } from './modelCapabilities';
 import { resolveTierGroup, type TierGroup } from './tierResolver';
 import { TierFilterChips, type TierFilterOption } from './TierFilterChips';
@@ -122,11 +126,15 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const setTierFilter = useAccountStore((s) => s.setTierFilter);
 
 
-  // 3. 排序模式与升降序
+  // 3. 排序模式、升降序与排序锁定
   const sortMode = useAccountStore((s) => s.sortMode);
   const setSortMode = useAccountStore((s) => s.setSortMode);
   const sortDirection = useAccountStore((s) => s.sortDirection);
   const setSortDirection = useAccountStore((s) => s.setSortDirection);
+  const isSortLocked = useAccountStore((s) => s.isSortLocked);
+  const lockedAccountOrder = useAccountStore((s) => s.lockedAccountOrder);
+  const lockSortOrder = useAccountStore((s) => s.lockSortOrder);
+  const unlockSortOrder = useAccountStore((s) => s.unlockSortOrder);
 
   // 4. 脱敏模式（对齐 CMP 全局 ActivityRepository.isPrivacyMode）
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
@@ -596,15 +604,66 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     dashboardHostAccount?.id,
   ]);
 
-  // 层级筛选在排序结果之后叠加，不改变现有搜索/标签语义
-  const visibleAccounts = useMemo(
-    () => displayAccounts.filter((account) =>
-      tierFilter === 'ALL' || resolveTierGroup(quotas[account.id], account.status) === tierFilter),
-    [displayAccounts, tierFilter, quotas]
-  );
+  // 层级筛选在排序结果之后叠加，不改变现有搜索/标签语义；锁定排序时按冻结快照重排
+  const visibleAccounts = useMemo(() => {
+    const filtered = displayAccounts.filter((account) =>
+      tierFilter === 'ALL' || resolveTierGroup(quotas[account.id], account.status) === tierFilter);
+    return isSortLocked ? applyLockedAccountOrder(filtered, lockedAccountOrder) : filtered;
+  }, [displayAccounts, tierFilter, quotas, isSortLocked, lockedAccountOrder]);
 
   const orderResetKey = JSON.stringify([modelTab, searchQuery, selectedTag, tierFilter, sortMode, sortDirection]);
   const renderedAccounts = useCoalescedGridOrder(visibleAccounts, orderResetKey);
+
+  const handleToggleSortLock = useCallback(() => {
+    if (isSortLocked) {
+      unlockSortOrder();
+      return;
+    }
+    if (accounts.length === 0) return;
+    const servingAccountIds = new Set<string>();
+    for (const [id, activity] of accountActivity) {
+      if (modelTab === 'GEMINI' ? activity.gemini || activity.argon : activity.claude) {
+        servingAccountIds.add(id);
+      }
+    }
+    const allSorted = calculateDisplayAccounts(
+      accounts,
+      '',
+      sortMode,
+      sortDirection,
+      quotas,
+      null,
+      modelTab,
+      Math.floor(Date.now() / 1000),
+      {
+        activeHostEmails: Object.values(resolvedHostEmails),
+        currentlyActiveAccountIds: servingAccountIds,
+        candidateMinPercent: relayConfig.candidate_min_percent,
+        pinActive: true,
+        fallbackHostAccountId: dashboardHostAccount?.id,
+      }
+    );
+    lockSortOrder(
+      buildLockedOrderSnapshot(
+        renderedAccounts.map((acc) => acc.id),
+        allSorted.map((acc) => acc.id)
+      )
+    );
+  }, [
+    isSortLocked,
+    unlockSortOrder,
+    accounts,
+    accountActivity,
+    sortMode,
+    sortDirection,
+    quotas,
+    modelTab,
+    resolvedHostEmails,
+    relayConfig.candidate_min_percent,
+    dashboardHostAccount?.id,
+    lockSortOrder,
+    renderedAccounts,
+  ]);
   const gridContainerRef = useFlipGridAnimation(renderedAccounts, {
     animate: true,
     skipPlacement: searchQuery.trim() !== '',
@@ -981,11 +1040,17 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           onSearchQueryChange={setSearchQuery}
           sortMode={sortMode}
           onSortModeChange={(mode) => {
+            if (isSortLocked) unlockSortOrder();
             setSortMode(mode);
             setSortDirection(SORT_MODE_DEFAULT_DIRECTION[mode]);
           }}
           direction={sortDirection}
-          onDirectionChange={setSortDirection}
+          onDirectionChange={(dir) => {
+            if (isSortLocked) unlockSortOrder();
+            setSortDirection(dir);
+          }}
+          isSortLocked={isSortLocked}
+          onToggleSortLock={handleToggleSortLock}
           modelTab={modelTab}
           onAddAccountClick={() => setShowAddModal(true)}
           isRefreshingQuotas={isRefreshingAll}

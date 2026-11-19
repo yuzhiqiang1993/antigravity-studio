@@ -10,7 +10,7 @@ import {
 import { useTranslation } from '../../../i18n';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { maskEmail } from '../types';
-import { resolveAccountTierBadge } from '../tierBadge';
+import { resolveAccountTierBadge, sortAccountsByTier } from '../tierBadge';
 import {
   modelSeriesKey,
   resolveDispatchAccountUnavailableReason,
@@ -118,6 +118,11 @@ export const ModelDispatchConfigSection: React.FC<ModelDispatchConfigSectionProp
     }
     setExpandedSeriesKey(modelOptions[0]?.seriesKey ?? null);
   }, [focusAccountId, modelOptions, preferredAccounts, expandedSeriesKey]);
+
+  const sortedAccounts = useMemo(
+    () => sortAccountsByTier(accounts, quotas),
+    [accounts, quotas],
+  );
 
   const accountById = useMemo(() => {
     const map = new Map<string, AccountInfo>();
@@ -246,7 +251,7 @@ export const ModelDispatchConfigSection: React.FC<ModelDispatchConfigSectionProp
 
             const unavailableReasonById = new Map<string, DispatchAccountUnavailableReason>();
             const availableAccounts: AccountInfo[] = [];
-            for (const acc of accounts) {
+            for (const acc of sortedAccounts) {
               const reason = resolveDispatchAccountUnavailableReason(acc, quotas[acc.id], opt, availabilityOptions);
               if (reason === null) {
                 availableAccounts.push(acc);
@@ -500,6 +505,7 @@ export const ModelDispatchConfigSection: React.FC<ModelDispatchConfigSectionProp
                                       <span className="flex items-center gap-1.5">
                                         {tier && (
                                           <span
+                                            title={tier.tooltipKey ? t(tier.tooltipKey) : undefined}
                                             className="inline-flex h-4 shrink-0 items-center rounded border px-1 text-[9px] font-bold"
                                             style={{
                                               backgroundColor: tier.style.bg,
