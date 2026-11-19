@@ -215,11 +215,6 @@ export const L6_SETTINGS_ZH = {
   updateBeaconCollapsedReady: 'v$version 已就绪，点击查看并升级',
   updateBeaconCollapsedWaiting: 'v$version 已就绪 · 当前 $count 路在途会话',
   updateBeaconCollapsedFailed: 'v$version 下载失败，点击查看或重试',
-  updateToastDiscoveredTitle: '发现新版本 v$version',
-  updateToastDiscoveredFallback: '新版本已发布，点击查看更新内容',
-  updateToastReadyTitle: 'v$version 已就绪',
-  updateToastReadyAutoDesc: '签名校验已通过，重启即可生效',
-  updateToastReadyManualDesc: '更新包已下载并校验，点击打开安装器',
   settingsUpdateReadyBadge: '已就绪',
 
   // ── 配额刷新配置弹窗（QuotaRefreshConfigDialog） ──
@@ -491,11 +486,6 @@ export const L6_SETTINGS_EN = {
   updateBeaconCollapsedReady: 'v$version ready — click to review and install',
   updateBeaconCollapsedWaiting: 'v$version ready · $count active sessions',
   updateBeaconCollapsedFailed: 'v$version download failed — click to retry',
-  updateToastDiscoveredTitle: 'Update v$version available',
-  updateToastDiscoveredFallback: 'A new release is ready to review',
-  updateToastReadyTitle: 'v$version ready',
-  updateToastReadyAutoDesc: 'Signature verified. Ready to restart.',
-  updateToastReadyManualDesc: 'Package verified. Ready to open installer.',
   settingsUpdateReadyBadge: 'Ready',
 
   quotaRefreshDialogCardDesc: 'Configure quota sync intervals for currently active accounts and idle background accounts',

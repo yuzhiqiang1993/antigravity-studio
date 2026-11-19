@@ -76,7 +76,7 @@ export function parseBilingualChangelog(raw: string): BilingualChangelog {
   };
 }
 
-/** 剥离行内 Markdown 语法，供单行摘要展示（同时清理剥离加粗后汉字间残留的冗余空格）。 */
+/** 剥离行内 Markdown 语法。 */
 export function stripInlineMarkdown(text: string): string {
   return text
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
@@ -91,26 +91,6 @@ export function stripInlineMarkdown(text: string): string {
     .replace(/([\u4e00-\u9fff])\s+([，。、；：！？）】》])/g, '$1$2')
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-/**
- * 从发布日志中提取首条非标题有效要点（供右下角轻羽浮笺单行预览）。
- * 若日志为空或只有标题，返回空字符串由调用方回退到发布日期/包体积。
- */
-export function extractChangelogHighlight(raw: string, preferredLang: 'zh' | 'en'): string {
-  const parsed = parseBilingualChangelog(raw);
-  const body = parsed.hasBilingual
-    ? (preferredLang === 'zh' ? parsed.zh : parsed.en) || parsed.raw
-    : parsed.raw;
-  if (!body) return '';
-
-  for (const line of body.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#') || /^[-*_]{3,}$/.test(trimmed)) continue;
-    const cleaned = stripInlineMarkdown(trimmed);
-    if (cleaned.length >= 2) return cleaned;
-  }
-  return '';
 }
 
 /**
