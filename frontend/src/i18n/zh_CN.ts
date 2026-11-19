@@ -2158,7 +2158,7 @@ export const zhCN = {
   composerHudEnableDebugSuccess: "已写入配置，重启 $name 后即可启用",
   composerHudEnableDebugFailed: "开启调试端口失败：$error",
   composerHudAppDebugHint: "请先开启「自动启用界面增强」，保存工作并完全退出 App，再从 Studio 启动 App。",
-  composerHudInjectSuccess: "已连接，开始监听对话输入框",
+  composerHudInjectSuccess: "已启用客户端界面增强",
   composerHudInjectFailed: "启用失败：$error",
   composerHudStopSuccess: "已停用客户端界面增强",
   composerHudStopFailed: "停用失败：$error",
