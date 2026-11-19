@@ -988,13 +988,12 @@ html.dark .studio-brand-mark {
   [style*="hub-orbit-spin"],
   [style*="hub-blast-wave"],
   [style*="hub-dot-pulse"],
-  .studio-beacon-enter,
-  .studio-toast-enter {
+  .studio-beacon-enter {
     animation: none !important;
   }
 }
 
-/* 版本升级信标槽与右下角轻羽浮笺微动效（干脆短促、严禁无限闪烁） */
+/* 版本升级信标槽微动效（干脆短促、严禁无限闪烁） */
 @keyframes studio-beacon-enter {
   from {
     opacity: 0;
@@ -1007,20 +1006,6 @@ html.dark .studio-brand-mark {
 }
 .studio-beacon-enter {
   animation: studio-beacon-enter 200ms cubic-bezier(0.2, 0, 0, 1) both;
-}
-
-@keyframes studio-toast-enter {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-.studio-toast-enter {
-  animation: studio-toast-enter 220ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 /* 在途会话归零放行时的一次性柔和边框高亮（reduced-motion 下仅保留静态边框提亮） */

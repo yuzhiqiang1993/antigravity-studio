@@ -27,7 +27,6 @@ import { useAppKeyboardShortcuts } from './hooks/useAppKeyboardShortcuts';
 import { useReducedMotion } from './hooks/useReducedMotion';
 import { useUpdateStore } from './stores/useUpdateStore';
 import { UpdateDialogHost } from './components/UpdateDialogHost';
-import { UpdateToastHost } from './components/UpdateToastHost';
 
 // 屏幕全部静态导入：本地内嵌资源没有网络往返，多解析约 500KB 只值几十毫秒，
 // 换来的是切 Tab 无骨架、无加载过程。真正的重型弹窗仍按需加载。
@@ -332,7 +331,6 @@ export default function App() {
         <AppSnackbarHost />
         <ConfirmDialogHost />
         <UpdateDialogHost />
-        <UpdateToastHost />
       </StudioAmbientBackground>
     </div>
   );

@@ -25,7 +25,6 @@ const { UpdateDialog, getUpdateAssetPresentation } = await import('../src/screen
 const {
   buildUpdateMetaParts,
   countLiveInFlightSessions,
-  extractChangelogHighlight,
   getDownloadProgressInfo,
 } = await import('../src/utils/updatePresentation.ts');
 const idle = { status: 'idle', bytes_downloaded: 0, total_bytes: 0, progress_ratio: 0, speed_bytes_per_sec: 0 };
@@ -106,7 +105,7 @@ test('downloading never locks modal dismissal and offers background download wit
   assert.ok(html.includes('QuotaPoller</code>'));
 });
 
-test('update presentation guards handle retiring sessions, unknown totals, bilingual highlights and empty meta', () => {
+test('update presentation guards handle retiring sessions, unknown totals and empty meta', () => {
   assert.equal(countLiveInFlightSessions([
     { id: '1', is_retiring: false },
     { id: '2', is_retiring: true },
@@ -116,15 +115,6 @@ test('update presentation guards handle retiring sessions, unknown totals, bilin
   assert.deepEqual(
     getDownloadProgressInfo({ ...idle, status: 'downloading', total_bytes: 0, progress_ratio: -1 }),
     { hasTotal: false, percent: null, ratio: null },
-  );
-
-  assert.equal(
-    extractChangelogHighlight('### 中文\n## 亮点\n- **无感升级** 新增 `UpdateBeacon` 入口\n### English\n- Seamless upgrade', 'zh'),
-    '无感升级新增 UpdateBeacon 入口',
-  );
-  assert.equal(
-    extractChangelogHighlight('### 中文\n- 中文条目\n### English\n- Seamless **background** download', 'en'),
-    'Seamless background download',
   );
 
   assert.deepEqual(

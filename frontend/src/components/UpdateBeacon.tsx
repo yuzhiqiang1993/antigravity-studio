@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpCircle,
   CheckCircle2,
@@ -41,8 +41,6 @@ export const UpdateBeacon: React.FC<UpdateBeaconProps> = ({ isCollapsed }) => {
   const downloadState = useUpdateStore((st) => st.downloadState);
   const installing = useUpdateStore((st) => st.installing);
   const beaconMinimized = useUpdateStore((st) => st.beaconMinimized);
-  const toastMode = useUpdateStore((st) => st.toastMode);
-  const readyPulseSeq = useUpdateStore((st) => st.readyPulseSeq);
   const setBeaconMinimized = useUpdateStore((st) => st.setBeaconMinimized);
   const setInstalling = useUpdateStore((st) => st.setInstalling);
   const openUpdateDialog = useUpdateStore((st) => st.openUpdateDialog);
@@ -51,17 +49,34 @@ export const UpdateBeacon: React.FC<UpdateBeaconProps> = ({ isCollapsed }) => {
   const { liveCount, isSettling, isIdleStable } = useStableInFlightGuard();
   const [pulsing, setPulsing] = useState(false);
 
-  useEffect(() => {
-    if (readyPulseSeq <= 0) return;
-    setPulsing(true);
-    const timer = window.setTimeout(() => setPulsing(false), 650);
-    return () => window.clearTimeout(timer);
-  }, [readyPulseSeq]);
-
   const asset = useMemo(
     () => (activeRelease ? getUpdateAssetPresentation(activeRelease, downloadState) : null),
     [activeRelease, downloadState],
   );
+
+  const isWaitingForRelease = Boolean(
+    activeRelease?.has_update &&
+      asset &&
+      downloadState.status === 'completed' &&
+      asset.matchesDownload &&
+      activeRelease.download_url &&
+      asset.name &&
+      activeRelease.can_auto_install &&
+      !isIdleStable,
+  );
+  const prevWaitingRef = useRef(isWaitingForRelease);
+
+  useEffect(() => {
+    const releasedFromWait =
+      prevWaitingRef.current &&
+      !isWaitingForRelease &&
+      Boolean(activeRelease?.has_update && downloadState.status === 'completed');
+    prevWaitingRef.current = isWaitingForRelease;
+    if (!releasedFromWait) return;
+    setPulsing(true);
+    const timer = window.setTimeout(() => setPulsing(false), 650);
+    return () => window.clearTimeout(timer);
+  }, [isWaitingForRelease, activeRelease, downloadState.status]);
 
   if (!activeRelease?.has_update || !asset) return null;
 
@@ -292,8 +307,6 @@ export const UpdateBeacon: React.FC<UpdateBeaconProps> = ({ isCollapsed }) => {
         : canInstall
           ? s.updateDialogInstallNow
           : s.updateBeaconReview;
-    // 当右下角就绪浮笺正展示（8 秒内）时，侧栏暂用柔和描边，避免同屏双实心主按钮抢焦点
-    const yieldPrimaryToToast = toastMode === 'ready';
 
     return (
       <div className="w-full mb-2 studio-beacon-enter" data-app-region="no-drag" style={noDragStyle}>
@@ -331,11 +344,7 @@ export const UpdateBeacon: React.FC<UpdateBeaconProps> = ({ isCollapsed }) => {
             type="button"
             disabled={installing}
             onClick={() => void handleReadyPrimaryClick()}
-            className={`flex h-[30px] w-full items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-[filter,colors,transform] duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer ${
-              yieldPrimaryToToast
-                ? 'border border-[var(--studio-badge-active-border)] bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] hover:border-[var(--md-sys-color-primary)]'
-                : 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] hover:brightness-105'
-            }`}
+            className="flex h-[30px] w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--md-sys-color-primary)] px-2 text-xs font-semibold text-[var(--md-sys-color-on-primary)] transition-[filter,transform] duration-150 hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
           >
             <RotateCw size={13} strokeWidth={2.2} className={installing ? 'animate-spin shrink-0' : 'shrink-0'} />
             <span className="truncate">{actionLabel}</span>
