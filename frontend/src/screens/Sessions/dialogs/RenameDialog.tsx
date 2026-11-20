@@ -1,11 +1,13 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Pencil, Sparkles, RefreshCw, RotateCcw, AlertTriangle, Folder, X, Check, ChevronDown } from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { Pencil, Sparkles, RefreshCw, RotateCcw, AlertTriangle, Folder, X, Check } from 'lucide-react';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
 import { StudioTextField } from '../../Accounts/StudioForm';
-import { StudioDropdownMenu } from '../../../components/StudioMenu';
+import { AuxiliaryModelSelector } from '../../../components/AuxiliaryModelSelector';
+import { buildOptimizeModelChoices } from '../../../components/hostCdpLogic';
 import { useTranslation } from '../../../i18n';
 import { StudioApi } from '../../../ipc/bindings';
+import type { TitleModelOption } from '../../../mygo';
 import type { SessionSummary } from '../types';
 import { cleanDisplayTitle, workspaceFileName } from '../filterAndSorter';
 
@@ -24,15 +26,15 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
   onDismiss,
   onConfirm,
 }) => {
-  const { t } = useTranslation();
+  const { s, t } = useTranslation();
   const [title, setTitle] = useState(session.title);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isAiGenerating, setIsAiGenerating] = useState(false);
   const [aiSuggestions, setAiSuggestions] = useState<string[]>([]);
   const [aiError, setAiError] = useState<string | null>(null);
-  const [modelOptions, setModelOptions] = useState<Array<{ id: string; display_name: string; group_name?: string }>>([]);
+  const [modelOptions, setModelOptions] = useState<TitleModelOption[] | null>([]);
   const [activeModel, setActiveModel] = useState('');
-  const [showModelMenu, setShowModelMenu] = useState(false);
+  const [isSavingModel, setIsSavingModel] = useState(false);
 
   const inFlightRef = useRef(false);
   const reqIdRef = useRef(0);
@@ -71,17 +73,24 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
     [session.id, t]
   );
 
-  // 载入可选的标题模型与当前配置（对齐 CMP 的模型选择器）
+  // 载入与提示词优化一致的辅助模型目录与当前配置
   useEffect(() => {
-    StudioApi.getAiTitleModelOptions().then((options) => {
-      setModelOptions(options);
-    });
+    let active = true;
+    StudioApi.getAiTitleModelOptions()
+      .then((options) => {
+        if (active) setModelOptions(Array.isArray(options) ? options : null);
+      })
+      .catch(() => {
+        if (active) setModelOptions(null);
+      });
     StudioApi.getConfig()
       .then((cfg: any) => {
-        const current = String(cfg?.ai_title_model || '').trim();
-        if (current) setActiveModel(current);
+        if (active) setActiveModel(String(cfg?.ai_title_model || '').trim());
       })
       .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
 
   // 弹窗打开时自动触发一次 AI 标题建议（带清理取消守卫，防止 StrictMode 双挂载或快速切会话导致的重复生成）
@@ -93,27 +102,24 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
     };
   }, [triggerAiSuggest]);
 
-  const activeModelLabel =
-    modelOptions.find((option) => option.id === activeModel)?.display_name || activeModel || 'Gemini 3.8 Flash (High)';
-
-  // 与设置页同一份数据：按 group_name 分组，组内保持接口返回顺序
-  const modelGroups = (() => {
-    const groups = new Map<string, Array<{ id: string; display_name: string }>>();
-    for (const option of modelOptions) {
-      const groupName = option.group_name || 'Gemini';
-      const bucket = groups.get(groupName);
-      if (bucket) bucket.push(option);
-      else groups.set(groupName, [option]);
-    }
-    return Array.from(groups.entries());
-  })();
+  const modelChoices = useMemo(() => buildOptimizeModelChoices(modelOptions ?? []), [modelOptions]);
+  const activeModelMatched = modelChoices.some((choice) => choice.value === activeModel.trim());
 
   const handleSelectModel = (modelId: string) => {
+    const previous = activeModel;
     setActiveModel(modelId);
-    setShowModelMenu(false);
-    StudioApi.updateAiTitleModel(modelId).catch(() => {
-      /* 失败时保留当前展示，下一次打开会重新读配置 */
-    });
+    setIsSavingModel(true);
+    StudioApi.updateAiTitleModel(modelId)
+      .then(() => {
+        setAiError(null);
+      })
+      .catch((err: any) => {
+        setActiveModel(previous);
+        setAiError(err?.message || String(err));
+      })
+      .finally(() => {
+        setIsSavingModel(false);
+      });
   };
 
   const handleSubmit = async (e?: React.FormEvent) => {
@@ -279,68 +285,37 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
             </div>
           )}
 
-          {/* 模型选择 + 重新提炼（对齐 CMP：选模型只存配置，重新提炼由按钮触发） */}
-          <div className="flex items-center gap-2 pt-0.5">
-            <div className="relative">
+          {/* 模型选择 + 重新提炼（与提示词优化完全复用同一模型选择器） */}
+          <div className="flex flex-col gap-1.5 pt-0.5">
+            <div className="flex items-center gap-2">
+              <AuxiliaryModelSelector
+                activeModel={activeModel}
+                options={modelOptions}
+                disabled={isAiGenerating || isSavingModel}
+                widthClassName="w-[248px]"
+                menuMinWidth={248}
+                menuAlign="left"
+                icon={<Sparkles size={12} className="shrink-0 text-[var(--md-sys-color-primary)]" />}
+                ariaLabelPrefix={s.settingsAiTitleModel}
+                showUnavailableNotice={false}
+                onSelectModel={handleSelectModel}
+              />
+
               <button
                 type="button"
-                onClick={() => setShowModelMenu((open) => !open)}
-                disabled={isAiGenerating || modelOptions.length === 0}
-                title={modelOptions.length === 0 ? '模型目录尚未加载' : activeModelLabel}
-                className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--md-sys-color-outline-variant,#CBD5E1)] bg-[var(--md-sys-color-surface,#FFFFFF)] px-2.5 text-xs font-medium text-[var(--md-sys-color-on-surface,#0F172A)] transition-colors hover:border-[var(--md-sys-color-primary,#0284C7)] disabled:opacity-50"
+                onClick={() => triggerAiSuggest(aiSuggestions)}
+                disabled={isAiGenerating || isSavingModel}
+                className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_35%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)] px-3 text-xs font-semibold text-[var(--studio-text-accent)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_18%,transparent)] disabled:opacity-50"
               >
-                <span className="max-w-[190px] truncate">{activeModelLabel}</span>
-                <ChevronDown size={12} className="opacity-70" />
+                <RefreshCw size={12} className={isAiGenerating ? 'animate-spin' : undefined} />
+                <span>{isAiGenerating ? '提炼中…' : aiSuggestions.length > 0 ? '换一批' : '生成标题'}</span>
               </button>
-
-              <StudioDropdownMenu
-                open={showModelMenu}
-                onClose={() => setShowModelMenu(false)}
-                align="left"
-                minWidth={220}
-                maxHeight={280}
-              >
-                {modelOptions.length === 0 && (
-                  <div className="px-3 py-2 text-xs text-[var(--studio-text-muted,#64748B)]">
-                    模型目录尚未加载
-                  </div>
-                )}
-                {modelGroups.map(([groupName, options], groupIndex) => (
-                  <div key={groupName}>
-                    {groupIndex > 0 && <div className="my-1 h-px w-full bg-[var(--md-sys-color-outline-variant,#CBD5E1)]/60" />}
-                    <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--studio-text-muted,#64748B)]">
-                      {groupName}
-                    </div>
-                    {options.map((option) => {
-                      const isSelected = option.id === activeModel;
-                      return (
-                        <button
-                          key={option.id}
-                          type="button"
-                          onClick={() => handleSelectModel(option.id)}
-                          className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors hover:bg-black/5 dark:hover:bg-white/10 ${
-                            isSelected ? 'font-semibold text-[var(--studio-text-accent)]' : 'text-[var(--studio-text-primary,#0F172A)]'
-                          }`}
-                        >
-                          <span className="truncate">{option.display_name}</span>
-                          {isSelected && <Check size={14} className="shrink-0 text-[var(--md-sys-color-primary,#0284C7)]" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ))}
-              </StudioDropdownMenu>
             </div>
-
-            <button
-              type="button"
-              onClick={() => triggerAiSuggest(aiSuggestions)}
-              disabled={isAiGenerating}
-              className="flex h-8 items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_35%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)] px-3 text-xs font-semibold text-[var(--studio-text-accent)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_18%,transparent)] disabled:opacity-50"
-            >
-              <RefreshCw size={12} className={isAiGenerating ? 'animate-spin' : undefined} />
-              <span>{isAiGenerating ? '提炼中…' : aiSuggestions.length > 0 ? '换一批' : '生成标题'}</span>
-            </button>
+            {modelOptions !== null && activeModel.trim() !== '' && !activeModelMatched && (
+              <p className="break-all text-xs text-[var(--studio-badge-warning-fg)]" role="status">
+                {t('composerHudOptimizeModelUnavailable', { model: activeModel.trim() })}
+              </p>
+            )}
           </div>
         </div>
       </form>

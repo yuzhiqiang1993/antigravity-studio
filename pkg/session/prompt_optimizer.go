@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 const (
@@ -23,21 +22,8 @@ const (
 	promptOptimizeMaxAccountsTry   = 4
 )
 
-// PromptOptimizeAttempt 是一次真实生成请求的结果，不包含 loadCodeAssist。
-// StatusCode 为实际收到的 HTTP 状态；未收到响应时为 0。ResponseBody 保留有界的原始响应，
-// 包括失败或读取中断时的部分内容。LocalProxy 请求由网关记日志，调用方不得重复记录。
-// Account 仅在官方直连时设置；调用方不得修改其内容或持久化其中的凭据。
-type PromptOptimizeAttempt struct {
-	StartedAt    time.Time
-	DurationMs   int64
-	ModelID      string
-	Account      *model.AccountInfo
-	RequestBody  []byte
-	ResponseBody []byte
-	StatusCode   int
-	Err          error
-	LocalProxy   bool
-}
+// PromptOptimizeAttempt 是一次真实提示词优化请求的结果（复用共享辅助文本生成观测模型）。
+type PromptOptimizeAttempt = AuxiliaryTextAttempt
 
 // PromptOptimizeRequest 提示词增强优化入参。
 type PromptOptimizeRequest struct {
@@ -95,64 +81,87 @@ func optimizeText(lang, zh, en string) string {
 	return zh
 }
 
+var promptOptimizeAuxiliarySpec = AuxiliaryTextSpec{
+	Purpose:           "prompt_optimize",
+	Temperature:       0.3,
+	MaxOutputTokens:   promptOptimizeMaxOutputTokens,
+	Timeout:           model.PromptOptimizeTimeout,
+	ActionZh:          "提示词优化",
+	ActionEn:          "Prompt optimization",
+	MissingModelZh:    "请先选择提示词优化模型",
+	MissingModelEn:    "Select a prompt optimization model first",
+	SwitchModelHintZh: "请更换提示词优化模型配置后重试",
+	SwitchModelHintEn: "please switch the optimization model and retry",
+}
+
 // OptimizePrompt 只使用指定模型优化提示词；官方模型失败时可在其他账号重试同一 ID。
 func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOptimizeResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, wrapOptimizeTimeoutError(req.Language, err)
+		return nil, wrapAuxiliaryTimeoutError(req.Language, promptOptimizeAuxiliarySpec, promptOptimizeAuxiliarySpec.effectiveTimeout(), err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, model.PromptOptimizeTimeout)
-	defer cancel()
 	rawText := strings.TrimSpace(req.Text)
 	if rawText == "" {
 		return nil, errors.New(optimizeText(req.Language, "待优化的提示词不能为空", "Prompt to optimize cannot be empty"))
 	}
 
 	modelID := strings.TrimSpace(req.ModelID)
-	if modelID == "" {
-		return nil, errors.New(optimizeText(req.Language, "请先选择提示词优化模型", "Select a prompt optimization model first"))
-	}
-
 	style := NormalizePromptOptimizeStyle(req.Style)
 	isZh := resolveOptimizeLanguage(req.Language, rawText)
-	systemPrompt := BuildPromptOptimizeSystemPrompt(style, isZh)
-	userPayload := buildOptimizeUserPayload(rawText)
 
-	client := network.WithTimeoutClient(req.HTTPClient, model.PromptOptimizeTimeout)
+	auxReq := AuxiliaryTextRequest{
+		ModelID:           modelID,
+		SystemPrompt:      BuildPromptOptimizeSystemPrompt(style, isZh),
+		UserInput:         buildOptimizeUserPayload(rawText),
+		ConversationID:    req.ConversationID,
+		Language:          req.Language,
+		Account:           req.Account,
+		Accounts:          req.Accounts,
+		Quotas:            req.Quotas,
+		HTTPClient:        req.HTTPClient,
+		ClientForAccount:  req.ClientForAccount,
+		OfficialEndpoint:  req.OfficialEndpoint,
+		LocalProxyBaseURL: req.LocalProxyBaseURL,
+		ForceLocalProxy:   req.ForceLocalProxy,
+		ClientSource:      req.ClientSource,
+		OperationID:       req.OperationID,
+		OnAttempt:         req.OnAttempt,
+	}
 
-	start := time.Now()
-	if req.ForceLocalProxy {
-		localProxy := strings.TrimRight(strings.TrimSpace(req.LocalProxyBaseURL), "/")
-		if localProxy == "" {
-			return nil, fmt.Errorf(optimizeText(req.Language,
-				"本地代理网关未运行，无法调用模型 %s，请开启网关或更换提示词优化模型配置后重试",
-				"Local proxy gateway is not running, cannot call model %s; start the gateway or switch the optimization model"), modelID)
-		}
-		optimized, err := callChatCompletionsOptimize(ctx, localProxy, modelID, systemPrompt, userPayload, client, req)
-		if err != nil {
-			if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return nil, wrapOptimizeTimeoutError(req.Language, context.DeadlineExceeded)
+	optimized, durationMs, err := executeAuxiliaryText(
+		ctx,
+		auxReq,
+		promptOptimizeAuxiliarySpec,
+		func(respBytes []byte) (string, error) {
+			cleaned := CleanOptimizedPrompt(extractOptimizeResponseText(respBytes))
+			if cleaned == "" {
+				return "", fmt.Errorf("%s", optimizeText(req.Language, "未能从模型响应中解析出有效优化提示词", "Failed to parse an optimized prompt from model response"))
 			}
-			return nil, fmt.Errorf(optimizeText(req.Language,
-				"模型 %s 调用失败: %w，请更换提示词优化模型配置后重试",
-				"Model %s call failed: %w; please switch the optimization model and retry"), modelID, err)
-		}
-		return &PromptOptimizeResult{OptimizedText: optimized, Style: style, ModelID: modelID, DurationMs: time.Since(start).Milliseconds()}, nil
+			return cleaned, nil
+		},
+		func(raw []byte) (string, error) {
+			content := extractChatCompletionContent(raw)
+			if content == "" {
+				return "", fmt.Errorf("%s", optimizeText(req.Language, "本地代理响应中没有可用优化内容", "Local proxy response has no usable optimization content"))
+			}
+			cleaned := CleanOptimizedPrompt(content)
+			if cleaned == "" {
+				return "", fmt.Errorf("%s", optimizeText(req.Language, "未能从本地代理响应中解析出有效优化提示词", "Failed to parse an optimized prompt from local proxy response"))
+			}
+			return cleaned, nil
+		},
+	)
+	if err != nil {
+		return nil, err
 	}
-
-	return optimizeWithOfficialModel(ctx, req, modelID, style, systemPrompt, userPayload, client, start)
-}
-
-func wrapOptimizeTimeoutError(lang string, err error) error {
-	if errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Errorf(optimizeText(lang,
-			"提示词优化超时（总上限 %d 秒），请检查网络连接或更换更快的 Flash 模型: %w",
-			"Prompt optimization timed out (%ds limit); check your network or try a faster Flash model: %w",
-		), model.PromptOptimizeTimeout/time.Second, err)
-	}
-	return err
+	return &PromptOptimizeResult{
+		OptimizedText: optimized,
+		Style:         style,
+		ModelID:       modelID,
+		DurationMs:    durationMs,
+	}, nil
 }
 
 func optimizeAttemptContext(parent context.Context, hasMore bool) (context.Context, context.CancelFunc) {
@@ -166,74 +175,6 @@ func optimizeAttemptContext(parent context.Context, hasMore bool) (context.Conte
 		}
 	}
 	return context.WithTimeout(parent, promptOptimizeAttemptMaxWindow)
-}
-
-func optimizeWithOfficialModel(
-	ctx context.Context,
-	req PromptOptimizeRequest,
-	modelID, style, systemPrompt, userPayload string,
-	fallbackClient *http.Client,
-	start time.Time,
-) (*PromptOptimizeResult, error) {
-	endpoint, baseURL := resolveOptimizeEndpoint(req.OfficialEndpoint)
-	accounts := selectUsableOptimizeAccounts(req.Account, req.Accounts, req.Quotas, modelID)
-	accounts = accounts[:min(len(accounts), promptOptimizeMaxAccountsTry)]
-	var lastErr error
-	for i := range accounts {
-		if err := ctx.Err(); err != nil {
-			if lastErr != nil && !errors.Is(lastErr, context.DeadlineExceeded) {
-				return nil, fmt.Errorf(
-					optimizeText(
-						req.Language,
-						"模型 %s 调用失败: %w，请更换提示词优化模型配置后重试",
-						"Model %s call failed: %w; please switch the optimization model and retry",
-					),
-					modelID,
-					lastErr,
-				)
-			}
-			return nil, wrapOptimizeTimeoutError(req.Language, err)
-		}
-		acc := &accounts[i]
-		accClient := resolveAccountOptimizeClient(req, fallbackClient, acc)
-		projectID := resolveOptimizeProjectID(ctx, acc, baseURL, accClient, req.Language)
-		attemptCtx, cancelAttempt := optimizeAttemptContext(ctx, i+1 < len(accounts))
-		optimized, err := callCloudCodeOptimize(attemptCtx, endpoint, acc, projectID, modelID, systemPrompt, userPayload, accClient, req)
-		cancelAttempt()
-		if err == nil && optimized != "" {
-			return &PromptOptimizeResult{
-				OptimizedText: optimized,
-				Style:         style,
-				ModelID:       modelID,
-				DurationMs:    time.Since(start).Milliseconds(),
-			}, nil
-		}
-		if err != nil {
-			lastErr = err
-		}
-	}
-	if lastErr != nil {
-		if errors.Is(lastErr, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, wrapOptimizeTimeoutError(req.Language, context.DeadlineExceeded)
-		}
-		return nil, fmt.Errorf(
-			optimizeText(
-				req.Language,
-				"模型 %s 调用失败: %w，请更换提示词优化模型配置后重试",
-				"Model %s call failed: %w; please switch the optimization model and retry",
-			),
-			modelID,
-			lastErr,
-		)
-	}
-	return nil, fmt.Errorf(
-		optimizeText(
-			req.Language,
-			"当前没有可用于模型 %s 的健康账号或可用配额，请更换提示词优化模型配置后重试",
-			"No healthy account or quota available for model %s; please switch the optimization model and retry",
-		),
-		modelID,
-	)
 }
 
 // BuildPromptOptimizeSystemPrompt 生成提示词改写系统指令（结合主流 Meta-Prompt 工程实践与 IDE Agent 输入场景优化）。

@@ -45,6 +45,108 @@ type TitleRequest struct {
 	RetryInstruction string   `json:"retryInstruction,omitempty"`
 }
 
+// SessionTitleGenerationRequest 会话标题生成统一入参（复用共享辅助文本生成执行内核）。
+type SessionTitleGenerationRequest struct {
+	TitleRequest      TitleRequest
+	ModelID           string
+	ConversationID    string
+	Language          string
+	IsZh              bool
+	Account           *model.AccountInfo
+	Accounts          []model.AccountInfo
+	Quotas            map[string]model.AccountQuotaSnapshot
+	HTTPClient        *http.Client
+	ClientForAccount  func(*model.AccountInfo) *http.Client
+	OfficialEndpoint  string
+	LocalProxyBaseURL string
+	ForceLocalProxy   bool
+	ClientSource      string
+	OperationID       string
+	OnAttempt         func(AuxiliaryTextAttempt)
+}
+
+var sessionTitleAuxiliarySpec = AuxiliaryTextSpec{
+	Purpose:           "title_generation",
+	Temperature:       0.2,
+	MaxOutputTokens:   titleRequestMaxTokens,
+	Timeout:           model.PromptOptimizeTimeout,
+	ActionZh:          "会话标题生成",
+	ActionEn:          "Session title generation",
+	MissingModelZh:    "请先选择会话标题提炼模型",
+	MissingModelEn:    "Select a session title model first",
+	SwitchModelHintZh: "请更换会话标题提炼模型配置后重试",
+	SwitchModelHintEn: "please switch the session title model and retry",
+}
+
+// GenerateTitles 复用辅助文本生成内核，按指定模型（官方直连多账号重试或 BYOK 本地代理）生成候选会话标题。
+func GenerateTitles(ctx context.Context, req SessionTitleGenerationRequest) ([]string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, wrapAuxiliaryTimeoutError(req.Language, sessionTitleAuxiliarySpec, sessionTitleAuxiliarySpec.effectiveTimeout(), err)
+	}
+	titleReq := req.TitleRequest
+	if strings.TrimSpace(titleReq.Conversation) == "" {
+		return nil, fmt.Errorf("%s", optimizeText(req.Language, "没有可用于生成标题的会话内容", "No session content available for title generation"))
+	}
+	if titleReq.RequestedCount <= 0 {
+		titleReq.RequestedCount = targetTitleCandidates
+	}
+	titleReq.Conversation = compactConversationContext(titleReq.Conversation, req.IsZh)
+	payloadBytes, err := json.Marshal(titleReq)
+	if err != nil {
+		return nil, err
+	}
+
+	parseTitles := func(rawText string, emptyErrZh, emptyErrEn string) ([]string, error) {
+		titles := sanitizeTitleCandidates(ParseLlmTitleResponse(rawText), req.IsZh, titleReq.CurrentTitle, titleReq.RejectedTitles)
+		if len(titles) == 0 {
+			return nil, fmt.Errorf("%s", optimizeText(req.Language, emptyErrZh, emptyErrEn))
+		}
+		if len(titles) > titleReq.RequestedCount {
+			titles = titles[:titleReq.RequestedCount]
+		}
+		return titles, nil
+	}
+
+	auxReq := AuxiliaryTextRequest{
+		ModelID:           req.ModelID,
+		SystemPrompt:      BuildTitlePrompt(req.IsZh, titleReq.RequestedCount),
+		UserInput:         string(payloadBytes),
+		ConversationID:    req.ConversationID,
+		Language:          req.Language,
+		Account:           req.Account,
+		Accounts:          req.Accounts,
+		Quotas:            req.Quotas,
+		HTTPClient:        req.HTTPClient,
+		ClientForAccount:  req.ClientForAccount,
+		OfficialEndpoint:  req.OfficialEndpoint,
+		LocalProxyBaseURL: req.LocalProxyBaseURL,
+		ForceLocalProxy:   req.ForceLocalProxy,
+		ClientSource:      req.ClientSource,
+		OperationID:       req.OperationID,
+		OnAttempt:         req.OnAttempt,
+	}
+
+	titles, _, err := executeAuxiliaryText(
+		ctx,
+		auxReq,
+		sessionTitleAuxiliarySpec,
+		func(respBytes []byte) ([]string, error) {
+			return parseTitles(string(respBytes), "未能从大模型响应中解析出有效标题", "Failed to parse valid session titles from model response")
+		},
+		func(raw []byte) ([]string, error) {
+			content := extractChatCompletionContent(raw)
+			if content == "" {
+				return nil, fmt.Errorf("%s", optimizeText(req.Language, "本地代理响应中没有可用的标题内容", "Local proxy response has no usable title content"))
+			}
+			return parseTitles(content, "未能从本地代理响应中解析出有效标题", "Failed to parse valid session titles from local proxy response")
+		},
+	)
+	return titles, err
+}
+
 // GenerateTitlesWithGemini 使用官方 Gemini 模型为会话提炼候选标题。
 func GenerateTitlesWithGemini(
 	ctx context.Context,

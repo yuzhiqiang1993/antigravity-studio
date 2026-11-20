@@ -8,7 +8,6 @@ import {
   Users,
   RefreshCw,
   Monitor,
-  ChevronDown,
   Zap,
   Bell,
   Activity,
@@ -19,7 +18,8 @@ import {
   Gauge,
 } from 'lucide-react';
 import type { AppConfig } from '../../../types';
-import type { TrayTitleConfig } from '../../../mygo';
+import type { TitleModelOption, TrayTitleConfig } from '../../../mygo';
+import { AuxiliaryModelSelector } from '../../../components/AuxiliaryModelSelector';
 import { StudioBrandMark } from '../../../components/StudioBrandMark';
 import { useTranslation } from '../../../i18n';
 import { useThemeStore } from '../../../stores/useThemeStore';
@@ -29,16 +29,6 @@ import { SettingRow, SettingsCard, SettingsDivider } from '../components/Setting
 import { StudioSegmented } from '../../../components/StudioSegmented';
 import { StudioSwitch } from '../../../components/StudioSwitch';
 import { StudioTooltip } from '../../../components/StudioTooltip';
-import {
-  StudioDropdownMenu,
-  StudioDropdownMenuItem,
-  StudioMenuDivider,
-  StudioMenuSectionLabel,
-} from '../../../components/StudioMenu';
-import {
-  DEFAULT_AUTO_TITLE_MODEL_OPTION,
-  type TitleModelOptionFallback,
-} from './titleModelOptions';
 import { StudioApi } from '../../../ipc/bindings';
 
 
@@ -72,53 +62,23 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
   const { t, s, language } = useTranslation();
   const { themeMode, palette, reduceMotion, setThemeMode, setPalette, setLanguage, setReduceMotion } =
     useThemeStore();
-  const [modelMenuOpen, setModelMenuOpen] = useState(false);
-
-  const currentModel = (config?.ai_title_model as string) || '';
-  const autoOptionLabel = language === 'zh-CN' ? '自动选择推荐模型' : 'Auto (Recommended)';
-  const autoOptionGroup = language === 'zh-CN' ? '推荐' : 'Recommended';
-
-  // 标题模型来自后端动态目录 RPC；首项为「自动选择推荐模型（跟随目录推荐）」
-  const [titleModelOptions, setTitleModelOptions] = useState<TitleModelOptionFallback[]>([
-    {
-      ...DEFAULT_AUTO_TITLE_MODEL_OPTION,
-      displayName: autoOptionLabel,
-      groupName: autoOptionGroup,
-    },
-  ]);
+  const currentModel = ((config?.ai_title_model as string) || '').trim();
+  // 与提示词优化共用同一后端模型目录与轻量默认模型规则。
+  const [titleModelOptions, setTitleModelOptions] = useState<TitleModelOption[] | null>([]);
 
   useEffect(() => {
+    let active = true;
     StudioApi.getAiTitleModelOptions()
       .then((options) => {
-        const dynamicList: TitleModelOptionFallback[] = [
-          {
-            ...DEFAULT_AUTO_TITLE_MODEL_OPTION,
-            displayName: autoOptionLabel,
-            groupName: autoOptionGroup,
-          },
-          ...options.map((option) => ({
-            id: option.id,
-            displayName: option.display_name || option.id,
-            groupName: option.group_name || 'Gemini',
-            variantLabel: option.variant_label,
-          })),
-        ];
-        setTitleModelOptions(dynamicList);
+        if (active) setTitleModelOptions(Array.isArray(options) ? options : null);
       })
-      .catch(() => {});
-  }, [autoOptionGroup, autoOptionLabel]);
-
-  const modelGroups = useMemo(() => {
-    const groups = new Map<string, TitleModelOptionFallback[]>();
-    for (const option of titleModelOptions) {
-      const bucket = groups.get(option.groupName);
-      if (bucket) bucket.push(option);
-      else groups.set(option.groupName, [option]);
-    }
-    return Array.from(groups.entries());
-  }, [titleModelOptions]);
-
-  const currentModelOption = titleModelOptions.find((option) => option.id === currentModel);
+      .catch(() => {
+        if (active) setTitleModelOptions(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
 
   const customHostPaths = (config?.custom_host_paths ?? {}) as Record<string, string | undefined>;
@@ -252,66 +212,23 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
 
         <SettingsDivider />
 
-        {/* 会话标题提炼模型（限定官方 Gemini 模型） */}
+        {/* 会话标题提炼模型（与提示词优化共用模型目录与默认轻量模型规则） */}
         <div className="py-1">
           <SettingRow
             icon={<Sparkles size={18} />}
             title={s.settingsAiTitleModel}
             description={s.settingsAiTitleModelDescription}
           >
-            <div className="relative w-[248px]">
-              <button
-                type="button"
-                onClick={() => setModelMenuOpen((open) => !open)}
-                className={clsx(
-                  'flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 transition-colors',
-                  modelMenuOpen
-                    ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-surface-container-high)]'
-                    : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_55%,transparent)] hover:bg-[var(--md-sys-color-surface-container-high)]'
-                )}
-              >
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <Sparkles size={12} className="shrink-0 text-[var(--md-sys-color-primary)]" />
-                  <span className="truncate text-xs text-[var(--md-sys-color-on-surface)]">
-                    {currentModelOption?.displayName || currentModel}
-                  </span>
-                </span>
-                <ChevronDown
-                  size={13}
-                  className={clsx(
-                    'shrink-0 text-[var(--md-sys-color-on-surface-variant)] transition-transform',
-                    modelMenuOpen && 'rotate-180'
-                  )}
-                />
-              </button>
-
-              <StudioDropdownMenu
-                open={modelMenuOpen}
-                onClose={() => setModelMenuOpen(false)}
-                align="right"
-                minWidth={248}
-                maxHeight={300}
-              >
-                {modelGroups.map(([groupName, models], groupIndex) => (
-                  <div key={groupName}>
-                    {groupIndex > 0 && <StudioMenuDivider />}
-                    <StudioMenuSectionLabel text={groupName} />
-                    {models.map((option) => (
-                      <StudioDropdownMenuItem
-                        key={option.id}
-                        text={option.displayName}
-                        isSelected={currentModel === option.id}
-                        showCheckSlot
-                        onClick={() => {
-                          onUpdateConfig({ ai_title_model: option.id });
-                          setModelMenuOpen(false);
-                        }}
-                      />
-                    ))}
-                  </div>
-                ))}
-              </StudioDropdownMenu>
-            </div>
+            <AuxiliaryModelSelector
+              activeModel={currentModel}
+              options={titleModelOptions}
+              widthClassName="w-[248px]"
+              menuMinWidth={248}
+              menuAlign="right"
+              icon={<Sparkles size={12} className="shrink-0 text-[var(--md-sys-color-primary)]" />}
+              ariaLabelPrefix={s.settingsAiTitleModel}
+              onSelectModel={(modelId) => onUpdateConfig({ ai_title_model: modelId })}
+            />
           </SettingRow>
         </div>
 

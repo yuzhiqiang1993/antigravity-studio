@@ -1,8 +1,7 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
-  ChevronDown,
   Play,
   RefreshCw,
   Square,
@@ -13,14 +12,10 @@ import { clsx } from 'clsx';
 import { useTranslation } from '../i18n';
 import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../mygo';
 import { SettingRow } from '../screens/Settings/components/SettingRow';
+import { AuxiliaryModelSelector } from './AuxiliaryModelSelector';
 import { StatusBadge, type StatusBadgeVariant } from './StatusBadge';
 import { StudioButton } from './StudioButton';
 import { StudioIconButton } from './StudioIconButton';
-import {
-  StudioDropdownMenu,
-  StudioDropdownMenuItem,
-
-} from './StudioMenu';
 import { StudioSwitch } from './StudioSwitch';
 import { StudioTooltip } from './StudioTooltip';
 import {
@@ -28,8 +23,6 @@ import {
   type CdpHostKey,
   type CdpHostState,
   type HostCdpOverviewSummary,
-  buildOptimizeModelChoices,
-  type OptimizeModelChoice,
   supportsArgvDebugEnable,
 } from './hostCdpLogic';
 
@@ -160,79 +153,17 @@ export const OptimizeModelSelector: React.FC<OptimizeModelSelectorProps> = ({
   menuAlign = 'right',
   onSelectModel,
 }) => {
-  const { s, t } = useTranslation();
-  const [menuOpen, setModelMenuOpen] = useState(false);
-
-  const choices = useMemo(() => buildOptimizeModelChoices(optimizeModelOptions ?? []), [optimizeModelOptions]);
-  const matched = choices.find((choice) => choice.value === activeModel);
-  const hasOptions = choices.length > 0;
-  const emptyListLabel = optimizeModelOptions === null ? s.composerHudOptimizeModelListUnavailable : s.composerHudOptimizeModelEmpty;
-  const modelLabel = (opt: OptimizeModelChoice) => {
-    if (opt.value === '') return t('composerHudOptimizeModelDefault', { model: opt.id });
-    return opt.group_name === 'BYOK' && opt.display_name !== opt.id ? `${opt.display_name} (${opt.id})` : opt.id;
-  };
-  const chooseLabel = activeModel ? s.composerHudOptimizeModelChoose : s.composerHudOptimizeModelNoDefault;
-  const currentModelDisplay = matched ? modelLabel(matched) : (hasOptions ? chooseLabel : emptyListLabel);
-
+  const { s } = useTranslation();
   return (
-    <div className={clsx('relative', fullWidth ? 'w-full' : 'w-[236px]')}>
-      <button
-        type="button"
-        disabled={isSavingConfig || !hasOptions}
-        aria-haspopup="menu"
-        aria-expanded={menuOpen && hasOptions}
-        aria-label={`${s.composerHudOptimizeModelLabel}: ${currentModelDisplay}`}
-        title={matched?.value && matched.display_name !== matched.id ? `${matched.id} · ${matched.display_name}` : currentModelDisplay}
-        onClick={() => setModelMenuOpen((open) => !open)}
-        className={clsx(
-          'flex min-h-8 w-full scroll-mb-4 cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-1 text-left transition-colors disabled:opacity-60',
-          menuOpen
-            ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-surface-container-high)]'
-            : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_75%,transparent)] bg-[var(--md-sys-color-surface-container-low)] hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-container)]',
-        )}
-      >
-        <span className="flex min-w-0 items-center gap-1.5">
-          <Zap size={12} className="shrink-0 text-[var(--studio-text-accent,#075985)]" />
-          <span className="min-w-0 wrap-anywhere text-xs font-medium text-[var(--md-sys-color-on-surface)]">
-            {currentModelDisplay}
-          </span>
-        </span>
-        <ChevronDown
-          size={13}
-          className={clsx(
-            'shrink-0 text-[var(--md-sys-color-on-surface-variant)] transition-transform duration-150',
-            menuOpen && 'rotate-180',
-          )}
-        />
-      </button>
-
-      {optimizeModelOptions !== null && activeModel && !matched && (
-        <p className="mt-1 break-all text-xs text-[var(--studio-badge-warning-fg)]" role="status">
-          {t('composerHudOptimizeModelUnavailable', { model: activeModel })}
-        </p>
-      )}
-      <StudioDropdownMenu
-        open={menuOpen && hasOptions}
-        onClose={() => setModelMenuOpen(false)}
-        align={menuAlign}
-        minWidth={236}
-        maxHeight={300}
-      >
-        {choices.map((option) => (
-          <StudioDropdownMenuItem
-            key={option.value}
-            text={<span className="whitespace-normal wrap-anywhere" title={option.display_name}>{modelLabel(option)}</span>}
-            trailingText={option.group_name === 'BYOK' ? 'BYOK' : undefined}
-            isSelected={activeModel === option.value}
-            showCheckSlot
-            onClick={() => {
-              setModelMenuOpen(false);
-              if (option.value !== activeModel && !isSavingConfig) onSelectModel(option.value);
-            }}
-          />
-        ))}
-      </StudioDropdownMenu>
-    </div>
+    <AuxiliaryModelSelector
+      activeModel={activeModel}
+      options={optimizeModelOptions}
+      disabled={isSavingConfig}
+      fullWidth={fullWidth}
+      menuAlign={menuAlign}
+      ariaLabelPrefix={s.composerHudOptimizeModelLabel}
+      onSelectModel={onSelectModel}
+    />
   );
 };
 

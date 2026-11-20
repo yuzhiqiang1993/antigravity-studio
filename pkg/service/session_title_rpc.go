@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
+	"github.com/google/uuid"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
@@ -23,21 +23,38 @@ import (
 
 // GenerateSessionTitles 根据会话内容自动生成候选标题。
 //
-// 上下文不再只取第一条 prompt：按时间收集用户诉求（近期预算更大），
-// 再把工程名、涉及文件、提交信息、文档标题作为辅助参考交给模型，
-// 这样标题才跟会话真正相关，而不是复述某个局部动作。
+// 模型数据源、默认轻量模型选择、官方多账号重试与 BYOK 本地代理路由均与提示词优化完全复用，
+// 并将每次调用（官方直连或 BYOK 代理）同步记录到 Studio 活动日志。
+// 云端不可用、模型不可用或请求失败时直接返回明确错误，不做本地启发式降级。
 func (s *StudioService) GenerateSessionTitles(sessionID string, rejectedTitles []string) ([]string, error) {
+	return s.generateSessionTitlesWithEndpoint(s.operationContext(), sessionID, rejectedTitles, "")
+}
+
+func (s *StudioService) generateSessionTitlesWithEndpoint(
+	ctx context.Context,
+	sessionID string,
+	rejectedTitles []string,
+	officialEndpoint string,
+) ([]string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	root, hasRoot := s.sessionRootFor(sessionID)
 	if !hasRoot {
 		return nil, fmt.Errorf("未找到会话 %s 所属的数据目录", sessionID)
 	}
 
-	cfg := s.configStore.Get()
-	isZh := !strings.HasPrefix(strings.ToLower(strings.TrimSpace(cfg.Language)), "en")
+	var cfg model.AppConfig
+	if s.configStore != nil {
+		cfg = s.configStore.Get()
+	}
+	lang := model.NormalizeHUDLanguage(cfg.Language)
+	isZh := !model.IsEnglishLanguage(lang)
 
 	brainDir := filepath.Join(root.rootDir, "brain", sessionID)
 	cliHistory := filepath.Join(filepath.Dir(root.rootDir), "antigravity-cli", "history.jsonl")
 
+	currentTitle := s.sessionCurrentTitle(sessionID, root)
 	contextText := session.ExtractTitleContext(session.TitleContextOptions{
 		TranscriptPath:     resolveTranscriptPath(brainDir),
 		TranscriptFullPath: filepath.Join(brainDir, ".system_generated", "logs", "transcript_full.jsonl"),
@@ -47,7 +64,7 @@ func (s *StudioService) GenerateSessionTitles(sessionID string, rejectedTitles [
 		CLIHistoryPath:     cliHistory,
 		SessionID:          sessionID,
 		WorkspaceName:      s.sessionWorkspaceName(sessionID, root),
-		CurrentTitle:       s.sessionCurrentTitle(sessionID, root),
+		CurrentTitle:       currentTitle,
 		IsZh:               isZh,
 	})
 
@@ -56,111 +73,109 @@ func (s *StudioService) GenerateSessionTitles(sessionID string, rejectedTitles [
 		contextText = s.fallbackSessionPrompt(sessionID)
 	}
 	if strings.TrimSpace(contextText) == "" {
-		if local := session.LocalSemanticRefine(""); len(local) > 0 {
-			return local, nil
-		}
-		return nil, fmt.Errorf("没有可用于生成标题的会话内容")
+		return nil, fmt.Errorf("%s", hudLocalizedText(lang, "没有可用于生成标题的会话内容", "No session content available for title generation"))
 	}
 
-	currentTitle := s.sessionCurrentTitle(sessionID, root)
-	if active := s.firstUsableAccount(); active != nil {
-		var client *http.Client
-		if s.clientRegistry != nil {
-			client = s.clientRegistry.GetAPIClient(active)
-		}
+	opt, err := s.selectedAuxiliaryModelOption(cfg, cfg.AITitleModel, auxiliaryPurposeSessionTitle)
+	if err != nil {
+		return nil, err
+	}
+	selected := opt.ID
+	forceLocalProxy := opt.GroupName == "BYOK"
 
-		request := session.TitleRequest{
-			Conversation:   contextText,
-			CurrentTitle:   currentTitle,
-			RejectedTitles: rejectedTitles,
-			RequestedCount: 4,
-		}
-		if len(rejectedTitles) > 0 {
-			request.RetryInstruction = "上一批候选已被拒绝，请补充 4 个新候选。已拒绝项已加入 rejectedTitles，请严格遵守长度、语言与排除规则。"
-		}
+	opCtx, cancel := context.WithTimeout(ctx, model.PromptOptimizeTimeout)
+	defer cancel()
 
-		var lastErr error
-		opCtx := s.operationContext()
-		// 未指定模型或选中 Gemini 时走官方 CloudCode 原生端点（按动态目录候选依次尝试）；
-		// 明确指定非 Gemini（如 BYOK）模型时，经由本地代理按配置路由。
-		if strings.TrimSpace(cfg.AITitleModel) == "" || session.IsGeminiModel(cfg.AITitleModel) {
-			// 续签可能与重新授权或删除并发；旧结果只能在条件提交成功后使用。
-			if store.IsOAuthTokenExpired(active.Tokens) && strings.TrimSpace(active.Tokens.RefreshToken) != "" {
-				expected := active.Tokens
-				newToken, expiresAt, err := auth.GetDefaultOAuthManager().RefreshAccessTokenContext(opCtx, expected.RefreshToken, active, s.clientRegistry)
-				refreshed := model.OAuthTokens{AccessToken: newToken, ExpiryTimestamp: expiresAt}
-				if err != nil || !usableTitleAccessToken(refreshed) {
-					return session.LocalSemanticRefine(contextText), nil
-				}
-				committed, err := s.accountStore.UpdateTokensIfUnchanged(active.ID, expected, refreshed)
-				if err != nil {
-					log.Printf("[Title] 刷新账号凭据保存失败: %v", err)
-					return session.LocalSemanticRefine(contextText), nil
-				}
-				if committed {
-					active.Tokens.AccessToken = newToken
-					active.Tokens.ExpiryTimestamp = expiresAt
-				} else {
-					accounts := s.accountStore.GetAccounts()
-					var latest *model.AccountInfo
-					for i := range accounts {
-						if active.ID != "" && accounts[i].ID == active.ID {
-							latest = &accounts[i]
-							break
-						}
-					}
-					if latest == nil || !usableTitleAccessToken(latest.Tokens) {
-						log.Printf("[Title] 账号已删除或没有有效的最新凭据，放弃过期的续签结果")
-						return session.LocalSemanticRefine(contextText), nil
-					}
-					active = latest
-					if s.clientRegistry != nil {
-						client = s.clientRegistry.GetAPIClient(active)
-					}
-				}
+	started := time.Now()
+	operationID := uuid.NewString()
+	clientSource := "Studio"
+	attempts := 0
+	onAttempt := func(attempt session.AuxiliaryTextAttempt) {
+		attempts++
+		if !shouldRecordAuxiliaryAttempt(attempt) {
+			return
+		}
+		generatedTitle := ""
+		if attempt.Err == nil && attempt.StatusCode >= 200 && attempt.StatusCode < 400 && len(attempt.ResponseBody) > 0 {
+			if parsed := session.ParseLlmTitleResponse(string(attempt.ResponseBody)); len(parsed) > 0 {
+				generatedTitle = parsed[0]
 			}
-			if !usableTitleAccessToken(active.Tokens) {
-				return session.LocalSemanticRefine(contextText), nil
-			}
-			candidates := s.resolveOfficialTitleModelCandidates(cfg.AITitleModel)
-			if len(candidates) == 0 {
-				lastErr = fmt.Errorf("尚未同步可用官方模型，请先刷新账号额度或同步模型目录")
-			}
-			for _, modelID := range candidates {
-				ctx, cancel := context.WithTimeout(opCtx, 12*time.Second)
-				titles, err := session.GenerateTitlesWithGemini(ctx, active, modelID, request, isZh, client)
-				cancel()
-				if err == nil && len(titles) > 0 {
-					return titles, nil
-				}
-				if err != nil {
-					lastErr = err
-					log.Printf("[Title] 模型 %s 生成失败: %v", modelID, err)
-				}
-			}
-		} else if baseURL := s.localProxyBaseURL(); baseURL != "" {
-			ctx, cancel := context.WithTimeout(opCtx, 30*time.Second)
-			titles, err := session.GenerateTitlesViaChatCompletions(
-				ctx, baseURL, cfg.AITitleModel, session.BuildTitlePrompt(isZh, request.RequestedCount), request, isZh, client,
-			)
-			cancel()
-			if err == nil && len(titles) > 0 {
-				return titles, nil
-			}
-			lastErr = err
-			log.Printf("[Title] 模型 %s 经本地代理生成失败: %v", cfg.AITitleModel, err)
+		}
+		s.recordSessionTitleAttempt(sessionID, clientSource, operationID, attempt, generatedTitle)
+	}
+
+	var account *model.AccountInfo
+	var accounts []model.AccountInfo
+	var quotas map[string]model.AccountQuotaSnapshot
+	var localProxy string
+	if forceLocalProxy {
+		localProxy = s.localProxyBaseURL()
+	} else {
+		account, accounts, quotas = s.prepareOptimizeAccounts(opCtx)
+	}
+
+	var httpClient *http.Client
+	if s.clientRegistry != nil {
+		if account != nil {
+			httpClient = s.clientRegistry.GetAPIClient(account)
 		} else {
-			lastErr = fmt.Errorf("模型 %s 需要本地代理路由，但代理端口不可用", cfg.AITitleModel)
-			log.Printf("[Title] %v", lastErr)
-		}
-
-		if lastErr != nil {
-			log.Printf("[Title] 云端大模型标题生成未就绪 (最近错误: %v)，平滑降级至本地语义提炼", lastErr)
+			httpClient = s.clientRegistry.GlobalAPIClient()
 		}
 	}
 
-	// 云端不可用时仍给真实内容派生的候选，绝不返回固定假数据，且保证候选数量充盈完整
-	return session.LocalSemanticRefine(contextText), nil
+	var clientFactory func(*model.AccountInfo) *http.Client
+	if s.clientRegistry != nil {
+		clientFactory = func(acc *model.AccountInfo) *http.Client {
+			if acc != nil {
+				return s.clientRegistry.GetAPIClient(acc)
+			}
+			return s.clientRegistry.GlobalAPIClient()
+		}
+	}
+
+	titleReq := session.TitleRequest{
+		Conversation:   contextText,
+		CurrentTitle:   currentTitle,
+		RejectedTitles: rejectedTitles,
+		RequestedCount: 4,
+	}
+	if len(rejectedTitles) > 0 {
+		titleReq.RetryInstruction = "上一批候选已被拒绝，请补充 4 个新候选。已拒绝项已加入 rejectedTitles，请严格遵守长度、语言与排除规则。"
+	}
+
+	titles, err := session.GenerateTitles(opCtx, session.SessionTitleGenerationRequest{
+		TitleRequest:      titleReq,
+		ModelID:           selected,
+		ConversationID:    sessionID,
+		Language:          lang,
+		IsZh:              isZh,
+		Account:           account,
+		Accounts:          accounts,
+		Quotas:            quotas,
+		HTTPClient:        httpClient,
+		ClientForAccount:  clientFactory,
+		OfficialEndpoint:  strings.TrimSpace(officialEndpoint),
+		LocalProxyBaseURL: localProxy,
+		ForceLocalProxy:   forceLocalProxy,
+		ClientSource:      clientSource,
+		OperationID:       operationID,
+		OnAttempt:         onAttempt,
+	})
+	if err != nil {
+		if attempts == 0 {
+			cause := err
+			if opCtx.Err() != nil {
+				cause = opCtx.Err()
+			}
+			s.recordSessionTitleAttempt(sessionID, clientSource, operationID, session.AuxiliaryTextAttempt{
+				StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: cause,
+			}, "")
+		}
+		source, message := auxiliaryActivityError(studioAuxLogSpecSessionTitle, err, 0)
+		log.Printf("[Title] 会话标题生成失败 (%s): %s", source, message)
+		return nil, err
+	}
+	return titles, nil
 }
 
 // sessionRootFor 定位会话所在的物理根目录（App / IDE / CLI）。
@@ -258,20 +273,6 @@ func (s *StudioService) fallbackSessionPrompt(sessionID string) string {
 	return title
 }
 
-func usableTitleAccessToken(tokens model.OAuthTokens) bool {
-	access := strings.TrimSpace(tokens.AccessToken)
-	return access != "" && !strings.HasPrefix(access, "host:") && tokens.ExpiryTimestamp >= 0 && !store.IsOAuthTokenExpired(tokens)
-}
-
-const maxTitleFallbackCandidates = 4
-
-type scoredTitleCandidate struct {
-	id            string
-	score         int
-	sortOrder     int64
-	isRecommended bool
-}
-
 func (s *StudioService) learnStoredAccountQuotas() {
 	if s == nil || s.accountStore == nil {
 		return
@@ -309,221 +310,21 @@ func (s *StudioService) effectiveOfficialCatalogSnapshot() model.OfficialCatalog
 	return model.OfficialCatalogSnapshot{}
 }
 
-func (s *StudioService) quotaDerivedOfficialTitleModels() []model.OfficialCatalogModel {
-	if s == nil || s.accountStore == nil {
-		return nil
-	}
-	quotas := s.accountStore.GetQuotas()
-	if len(quotas) == 0 {
-		return nil
-	}
-	reg := store.DefaultOfficialIdentityRegistry()
-	accountIDs := make([]string, 0, len(quotas))
-	for id := range quotas {
-		accountIDs = append(accountIDs, id)
-	}
-	sort.Strings(accountIDs)
-
-	seen := make(map[string]struct{})
-	out := make([]model.OfficialCatalogModel, 0)
-	for _, accountID := range accountIDs {
-		snap := quotas[accountID]
-		for _, q := range snap.Models {
-			if q.Disabled {
-				continue
-			}
-			canonical := resolveQuotaModelCanonical(q, reg)
-			if canonical == "" || isPlaceholderOrInternalTitleID(canonical) {
-				continue
-			}
-			if isArgonTitleCandidate(canonical, reg) {
-				continue
-			}
-			family := ""
-			if q.Family != nil {
-				family = strings.ToLower(strings.TrimSpace(*q.Family))
-			}
-			if family != "gemini" && !session.IsGeminiModel(canonical) && !session.IsGeminiModel(q.DisplayName) {
-				continue
-			}
-			if model.HasNonTextTitleModality(canonical, q.DisplayName) {
-				continue
-			}
-			if _, exists := seen[canonical]; exists {
-				continue
-			}
-			seen[canonical] = struct{}{}
-			displayName := ""
-			if reg != nil {
-				displayName = strings.TrimSpace(reg.ResolveCanonicalDisplayName(canonical))
-			}
-			if displayName == "" {
-				displayName = strings.TrimSpace(q.DisplayName)
-			}
-			if displayName == "" {
-				displayName = store.FormatOfficialDisplayName(canonical)
-			}
-			out = append(out, model.OfficialCatalogModel{
-				CatalogModelID:   canonical,
-				CanonicalModelID: canonical,
-				DisplayName:      displayName,
-				IsRecommended:    true,
-				Roles:            []string{"agent"},
-			})
-		}
-	}
-	return out
-}
-
-func (s *StudioService) effectiveOfficialTitleCatalogModels() []model.OfficialCatalogModel {
-	if snap := s.effectiveOfficialCatalogSnapshot(); len(snap.Models) > 0 {
-		return snap.Models
-	}
-	return s.quotaDerivedOfficialTitleModels()
-}
-
-// resolveOfficialTitleModelCandidates 按动态目录与通用算法算分组装官方 Gemini 候选序列。
-// preferred 非空时优先排在首位；目录与配额快照均为空时返回仅含 preferred（若非空）或空切片。
-func (s *StudioService) resolveOfficialTitleModelCandidates(preferred string) []string {
-	cleaned := strings.TrimSpace(preferred)
-	result := make([]string, 0, maxTitleFallbackCandidates)
-	seen := make(map[string]struct{}, maxTitleFallbackCandidates)
-	if cleaned != "" {
-		result = append(result, cleaned)
-		seen[cleaned] = struct{}{}
-	}
-
-	reg := store.DefaultOfficialIdentityRegistry()
-	snap := s.effectiveOfficialCatalogSnapshot()
-	catalogByID := make(map[string]model.OfficialCatalogModel, len(snap.Models))
-	for _, m := range snap.Models {
-		if m.CatalogModelID != "" {
-			catalogByID[m.CatalogModelID] = m
-		}
-	}
-
-	pool := make([]scoredTitleCandidate, 0, len(snap.Models)+4)
-	poolSeen := make(map[string]struct{})
-	addCandidate := func(id string, m *model.OfficialCatalogModel) {
-		id = strings.TrimSpace(id)
-		if id == "" {
-			return
-		}
-		if _, dup := poolSeen[id]; dup {
-			return
-		}
-		if isPlaceholderOrInternalTitleID(id) || isArgonTitleCandidate(id, reg) {
-			return
-		}
-		display := ""
-		apiProvider := ""
-		isRecommended := false
-		var sortOrder int64 = 1<<62 - 1
-		if m != nil {
-			if m.IsDeprecated {
-				return
-			}
-			display = m.DisplayName
-			apiProvider = m.CatalogAPIProvider
-			isRecommended = m.IsRecommended
-			if m.AgentSortOrder != nil {
-				sortOrder = *m.AgentSortOrder
-			}
-		}
-		if !session.IsGeminiModel(id) && !session.IsGeminiModel(display) && !session.IsGeminiModel(apiProvider) {
-			return
-		}
-		if model.HasNonTextTitleModality(id, display) {
-			return
-		}
-		poolSeen[id] = struct{}{}
-		pool = append(pool, scoredTitleCandidate{
-			id:            id,
-			score:         scoreOfficialTitleCandidate(id, m, snap.DefaultAgentModelID),
-			sortOrder:     sortOrder,
-			isRecommended: isRecommended,
-		})
-	}
-
-	for _, opt := range model.DeriveTitleModelOptions(snap.Models) {
-		var meta *model.OfficialCatalogModel
-		if m, ok := catalogByID[opt.ID]; ok {
-			copyM := m
-			meta = &copyM
-		}
-		addCandidate(opt.ID, meta)
-	}
-	if len(pool) == 0 && len(snap.Models) > 0 {
-		for i := range snap.Models {
-			m := snap.Models[i]
-			addCandidate(m.CatalogModelID, &m)
-		}
-	}
-	if snap.DefaultAgentModelID != "" {
-		var meta *model.OfficialCatalogModel
-		if m, ok := catalogByID[snap.DefaultAgentModelID]; ok {
-			copyM := m
-			meta = &copyM
-		}
-		addCandidate(snap.DefaultAgentModelID, meta)
-	}
-	for _, groupIDs := range snap.TierGroups {
-		for _, id := range groupIDs {
-			var meta *model.OfficialCatalogModel
-			if m, ok := catalogByID[id]; ok {
-				copyM := m
-				meta = &copyM
-			}
-			addCandidate(id, meta)
-		}
-	}
-
-	if len(pool) == 0 {
-		quotaModels := s.quotaDerivedOfficialTitleModels()
-		quotaByID := make(map[string]model.OfficialCatalogModel, len(quotaModels))
-		for _, m := range quotaModels {
-			quotaByID[m.CatalogModelID] = m
-		}
-		for _, opt := range model.DeriveTitleModelOptions(quotaModels) {
-			var meta *model.OfficialCatalogModel
-			if m, ok := quotaByID[opt.ID]; ok {
-				copyM := m
-				meta = &copyM
-			}
-			addCandidate(opt.ID, meta)
-		}
-	}
-
-	sort.SliceStable(pool, func(i, j int) bool {
-		if pool[i].score != pool[j].score {
-			return pool[i].score > pool[j].score
-		}
-		if pool[i].sortOrder != pool[j].sortOrder {
-			return pool[i].sortOrder < pool[j].sortOrder
-		}
-		return pool[i].id < pool[j].id
-	})
-
-	for _, c := range pool {
-		if len(result) >= maxTitleFallbackCandidates {
-			break
-		}
-		if _, exists := seen[c.id]; exists {
-			continue
-		}
-		seen[c.id] = struct{}{}
-		result = append(result, c.id)
-	}
-	return result
-}
-
-// resolvePreferredAdviceModelID 动态选取网络诊断 AI 建议使用的模型，无可用模型时返回空串。
+// resolvePreferredAdviceModelID 动态选取网络诊断 AI 建议使用的模型（复用共享辅助模型目录），无可用模型时返回空串。
 func (s *StudioService) resolvePreferredAdviceModelID(preferred string) string {
 	if cleaned := strings.TrimSpace(preferred); cleaned != "" {
 		return cleaned
 	}
-	if candidates := s.resolveOfficialTitleModelCandidates(""); len(candidates) > 0 {
-		return candidates[0]
+	if s != nil {
+		options := s.auxiliaryModelOptionsFromConfig()
+		for _, opt := range options {
+			if opt.IsDefault && opt.ID != "" {
+				return opt.ID
+			}
+		}
+		if len(options) > 0 && options[0].ID != "" {
+			return options[0].ID
+		}
 	}
 	if s != nil && s.configStore != nil {
 		cfg := s.configStore.Get()
@@ -547,24 +348,6 @@ func (s *StudioService) resolvePreferredAdviceModelID(preferred string) string {
 	return ""
 }
 
-func resolveQuotaModelCanonical(q model.ModelQuotaInfo, reg *store.OfficialIdentityRegistry) string {
-	for _, raw := range []string{q.ID, q.RuntimeModelID} {
-		norm := model.NormalizeModelID(raw)
-		if norm == "" {
-			continue
-		}
-		if reg != nil {
-			if canonical, ok := reg.LookupPlaceholder(norm); ok && canonical != "" {
-				return canonical
-			}
-		}
-		if !isPlaceholderOrInternalTitleID(norm) {
-			return norm
-		}
-	}
-	return ""
-}
-
 func isPlaceholderOrInternalTitleID(id string) bool {
 	lower := strings.ToLower(strings.TrimSpace(model.NormalizeModelID(id)))
 	if lower == "" || strings.HasPrefix(lower, "model_placeholder_") ||
@@ -573,82 +356,4 @@ func isPlaceholderOrInternalTitleID(id string) bool {
 		return true
 	}
 	return model.IsShortPlaceholderModelID(lower)
-}
-
-func isArgonTitleCandidate(id string, reg *store.OfficialIdentityRegistry) bool {
-	lower := strings.ToLower(strings.TrimSpace(id))
-	if strings.Contains(lower, "argon") {
-		return true
-	}
-	return reg != nil && reg.IsArgonIdentifier(id)
-}
-
-func scoreOfficialTitleCandidate(id string, m *model.OfficialCatalogModel, defaultAgentID string) int {
-	lower := strings.ToLower(strings.TrimSpace(id))
-	score := session.ExtractModelVersionScore(lower)
-	tokens := strings.FieldsFunc(lower, func(r rune) bool {
-		return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.')
-	})
-	hasFlash := false
-	hasLite := false
-	tierBonus := 15
-	for _, tok := range tokens {
-		switch tok {
-		case "flash":
-			hasFlash = true
-		case "lite":
-			hasLite = true
-		case "high":
-			tierBonus = 30
-		case "medium", "med":
-			tierBonus = 20
-		case "low":
-			tierBonus = 10
-		case "minimal":
-			tierBonus = 5
-		}
-	}
-	if hasFlash {
-		score += 2000
-	} else if hasLite {
-		score += 1500
-	}
-	score += tierBonus
-	if defaultAgentID != "" && strings.EqualFold(id, defaultAgentID) {
-		score += 25
-	}
-	if m != nil && m.IsRecommended {
-		score += 5
-	}
-	return score
-}
-
-// firstUsableAccount 沿用 access token 优先顺序，无可选账号时再尝试仅有 refresh token 的账号。
-func (s *StudioService) firstUsableAccount() *model.AccountInfo {
-	accounts := s.accountStore.GetAccounts()
-	for i := range accounts {
-		if accounts[i].Status == model.AccountStatusActive || accounts[i].IsActive {
-			if accounts[i].Tokens.AccessToken != "" {
-				return &accounts[i]
-			}
-		}
-	}
-	for i := range accounts {
-		if accounts[i].Tokens.AccessToken != "" {
-			return &accounts[i]
-		}
-	}
-	var refreshOnly *model.AccountInfo
-	for i := range accounts {
-		if strings.TrimSpace(accounts[i].Tokens.RefreshToken) == "" {
-			continue
-		}
-		if accounts[i].Status == model.AccountStatusActive || accounts[i].IsActive {
-			return &accounts[i]
-		}
-		if refreshOnly == nil {
-			refreshOnly = &accounts[i]
-		}
-	}
-	return refreshOnly
 }
