@@ -11,6 +11,8 @@ import (
 const (
 	// maxOfficialRetries 单次请求最多允许的上游重试次数
 	maxOfficialRetries = 6
+	// maxOfficialFailoverSwitches 单次请求最多允许跨账号切换的次数，防止异常脉冲扫穿账号池
+	maxOfficialFailoverSwitches = 3
 	// retryBaseDelayMs 指数退避基准间隔
 	retryBaseDelayMs = 500
 	// maxInPlaceBackoffMs 原地退避上限，避免长时间占住客户端连接

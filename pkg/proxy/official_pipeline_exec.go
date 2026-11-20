@@ -72,11 +72,17 @@ func (p *officialPipeline) selectRetryAccount(failed *model.AccountInfo, modelSc
 	if !p.isAiChat || !p.relayEnabled || p.r.Context().Err() != nil {
 		return nil, false
 	}
+	if p.failoverSwitches >= maxOfficialFailoverSwitches {
+		return nil, false
+	}
 	if failed != nil && !slices.Contains(p.failedAccountIDs, failed.ID) {
 		p.failedAccountIDs = append(p.failedAccountIDs, failed.ID)
 	}
 	if decision := p.selectPoolRetry(failed, modelScoped...); decision != nil {
 		p.onRelayDecision(decision)
+		if p.finalAccount == nil || decision.SelectedAccount.ID != p.finalAccount.ID {
+			p.failoverSwitches++
+		}
 		return decision.SelectedAccount, decision.IsRelayed
 	}
 	return nil, false
@@ -485,7 +491,25 @@ func (p *officialPipeline) handleAuthRetry(attempt int, resp *http.Response) (re
 	return false, nil
 }
 
-const maxServerOverloadedRetries = 2
+const (
+	maxServerOverloadedRetries   = 2
+	cachePreserveMinContextChars = 32768
+	maxCachePreserveRetryAfterMs = 3000
+	cachePreserveJitterMs        = 100
+)
+
+func (p *officialPipeline) shouldMicroWaitToPreserveCache(resp *http.Response, retryAfterMs int64) bool {
+	if !p.isAiChat || p.relayDisabled || p.cachePreservingWaitUsed || resp == nil || resp.StatusCode != http.StatusTooManyRequests {
+		return false
+	}
+	if p.lastInspection.FailureKind != "rate_limited" || retryAfterMs <= 0 || retryAfterMs > maxCachePreserveRetryAfterMs {
+		return false
+	}
+	if p.requestStrategy != model.StrategyStickySession && p.requestStrategy != model.StrategyFailoverRelay {
+		return false
+	}
+	return p.contextWeights.TotalLen() >= cachePreserveMinContextChars
+}
 
 func (p *officialPipeline) handleRateLimitOrBackoffRetry(attempt int, resp *http.Response) bool {
 	s := p.server
@@ -519,6 +543,23 @@ func (p *officialPipeline) handleRateLimitOrBackoffRetry(attempt int, resp *http
 		}
 		_ = resp.Body.Close()
 		return true
+	}
+
+	if p.shouldMicroWaitToPreserveCache(resp, retryAfterMs) {
+		p.cachePreservingWaitUsed = true
+		waitMs := min(retryAfterMs+cachePreserveJitterMs, maxInPlaceBackoffMs)
+		log.Printf("[ProxyServer] 账号 %s 命中高上下文短时限流 (context_chars=%d, retry_after=%dms)，原地微等 %dms 以保护 Prompt Cache",
+			accountEmailOf(p.finalAccount), p.contextWeights.TotalLen(), retryAfterMs, waitMs)
+		select {
+		case <-p.r.Context().Done():
+			_ = resp.Body.Close()
+			return false
+		case <-time.After(time.Duration(waitMs) * time.Millisecond):
+		}
+		if p.acquireInPlaceRetry() {
+			_ = resp.Body.Close()
+			return true
+		}
 	}
 
 	nextAccount, nextRelayed := p.selectRetryAccount(p.finalAccount)

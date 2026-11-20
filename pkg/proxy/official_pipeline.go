@@ -67,8 +67,10 @@ type officialPipeline struct {
 	tokenRefreshed        bool
 	failedAccountIDs      []string
 	refreshedAccounts     map[string]bool
-	upstreamAttempts      int
-	finalAttempt          *pool.RelayAttempt
+	upstreamAttempts        int
+	failoverSwitches        int
+	cachePreservingWaitUsed bool
+	finalAttempt            *pool.RelayAttempt
 	attemptStart          time.Time
 	inlineMediaStripped   bool
 	thoughtSigSanitized   bool
@@ -88,6 +90,13 @@ func newOfficialPipeline(s *Server, w http.ResponseWriter, r *http.Request) *off
 }
 
 func (p *officialPipeline) run() {
+	releaseLargeBody, slotErr := p.server.acquireLargeBodySlot(p.r.Context(), p.r.ContentLength)
+	if slotErr != nil {
+		p.server.writeRequestBodyReadError(p.w, p.r, p.start, true, slotErr)
+		return
+	}
+	defer releaseLargeBody()
+
 	if handled := p.prepareRequest(); handled {
 		return
 	}
