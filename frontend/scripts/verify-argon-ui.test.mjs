@@ -13,6 +13,7 @@ import * as accountActivity from '../src/screens/Accounts/accountActivity.ts';
 import * as accountRelayBadges from '../src/screens/Accounts/accountRelayBadges.ts';
 import * as argonQuota from '../src/screens/Accounts/argonQuota.ts';
 import * as sorter from '../src/screens/Accounts/displaySorter.ts';
+import * as activePromotionTracker from '../src/screens/Accounts/activePromotionTracker.ts';
 import * as quotaBuckets from '../src/screens/Accounts/quotaBuckets.ts';
 import * as tierBadge from '../src/screens/Accounts/tierBadge.ts';
 import * as relayLogic from '../src/screens/Accounts/dialogs/accountPoolRelayLogic.ts';
@@ -299,7 +300,7 @@ function screenValues(names, context) {
   };
   visit(source);
   const js = ts.transpileModule(names.map((name) => declarations.get(name)).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-  const deps = { ...base, useMemo: (fn) => fn(), resolveTierGroup, isSortLocked: false, lockedAccountOrder: [], ...context };
+  const deps = { ...base, useMemo: (fn) => fn(), resolveTierGroup, ...context };
   return new Function(...Object.keys(deps), `${js}\nreturn {${names.join(',')}};`)(...Object.values(deps));
 }
 
@@ -1881,15 +1882,79 @@ test('ModelDispatchConfigSection orders available accounts by tier rank and scre
   for (let i = 1; i < positions.length; i++) {
     assert.ok(positions[i - 1] < positions[i], `expected strictly increasing order at index ${i}: ${positions}`);
   }
+});
 
-  // 主页锁定排序时，即使 displayAccounts 动态顺序变化，visibleAccounts 仍严格保持锁定顺序且新账号追加末尾
-  const dynamicAccounts = ['c', 'new-acc', 'a', 'b'].map((id) => ({ id }));
-  const { visibleAccounts } = screenValues(['visibleAccounts'], {
-    displayAccounts: dynamicAccounts,
-    quotas: {},
-    tierFilter: 'ALL',
-    isSortLocked: true,
-    lockedAccountOrder: ['a', 'b', 'c'],
+test('sticky active promotion holds released accounts for 18s, preserves FIFO order, and respects hover freeze', () => {
+  const tracker = activePromotionTracker;
+  const validIds = new Set(['a', 'b', 'c']);
+  const t0 = 1_000_000;
+
+  // 1. c 先活跃，b 后活跃 -> FIFO 顺序 c(1), b(2)
+  let state = tracker.createEmptyPromotionState('GEMINI');
+  state = tracker.reconcileActivePromotionState(state, new Set(['c']), t0, { validAccountIds: validIds });
+  state = tracker.reconcileActivePromotionState(state, new Set(['c', 'b']), t0 + 1_000, { validAccountIds: validIds });
+  assert.deepEqual([...tracker.buildPromotedOrderMap(state).entries()], [['c', 1], ['b', 2]]);
+
+  // 2. c 释放后进入 18s 热滞留；5s 后重新活跃，原序 1 不变（绝不与 b 互换）
+  state = tracker.reconcileActivePromotionState(state, new Set(['b']), t0 + 2_000, { validAccountIds: validIds });
+  assert.equal(tracker.nextPromotionExpiryMs(state, t0 + 2_000), tracker.ACTIVE_PROMOTION_HOLD_MS);
+  state = tracker.reconcileActivePromotionState(state, new Set(['c', 'b']), t0 + 7_000, { validAccountIds: validIds });
+  assert.deepEqual([...tracker.buildPromotedOrderMap(state).entries()], [['c', 1], ['b', 2]]);
+  assert.equal(tracker.nextPromotionExpiryMs(state, t0 + 7_000), null);
+
+  // 3. 全部释放后满 18s，但开启 hover freeze 时暂缓退回
+  state = tracker.reconcileActivePromotionState(state, new Set(), t0 + 10_000, { validAccountIds: validIds });
+  state = tracker.reconcileActivePromotionState(state, new Set(), t0 + 10_000 + tracker.ACTIVE_PROMOTION_HOLD_MS + 5_000, {
+    validAccountIds: validIds,
+    freezeDemotion: true,
   });
-  assert.deepEqual(visibleAccounts.map((acc) => acc.id), ['a', 'b', 'c', 'new-acc']);
+  assert.deepEqual([...tracker.buildPromotedOrderMap(state).keys()], ['c', 'b']);
+
+  // 4. 解除 hover freeze 后立即归位清空
+  state = tracker.reconcileActivePromotionState(state, new Set(), t0 + 10_000 + tracker.ACTIVE_PROMOTION_HOLD_MS + 5_000, {
+    validAccountIds: validIds,
+    freezeDemotion: false,
+  });
+  assert.equal(tracker.buildPromotedOrderMap(state).size, 0);
+});
+
+test('in-flight active session toggles do not recompute or reorder displayAccounts', () => {
+  const accounts = ['a-first', 'b-second', 'z-tail'].map((id) => ({
+    id, profile: { email: `${id}@test` }, has_usable_credential: true,
+  }));
+  const quotas = {};
+  const resolvedHostEmails = {};
+  const relayConfig = { candidate_min_percent: 5 };
+  let computeCount = 0;
+  let memo;
+  const evalDisplay = (accountActivityMap) => screenValues(['displayAccounts'], {
+    targetScopeAccounts: accounts,
+    quotas,
+    searchQuery: '',
+    sortMode: 'EMAIL_ASC',
+    sortDirection: 'ASC',
+    selectedTag: null,
+    modelTab: 'GEMINI',
+    resolvedHostEmails,
+    availabilityNowSeconds: 2_099_913_600,
+    relayConfig,
+    dashboardHostAccount: null,
+    accountActivity: accountActivityMap,
+    useMemo: (fn, deps) => {
+      if (!memo || deps.some((dep, index) => !Object.is(dep, memo.deps[index]))) {
+        computeCount += 1;
+        memo = { deps, value: fn() };
+      }
+      return memo.value;
+    },
+  }).displayAccounts;
+
+  const idleOrder = evalDisplay(new Map());
+  const servingOrder = evalDisplay(new Map([['z-tail', { totalActive: 1, geminiActive: 1, claudeActive: 0, argonActive: 0, byFamily: new Map() }]]));
+  const releasedOrder = evalDisplay(new Map());
+
+  assert.equal(computeCount, 1);
+  assert.strictEqual(servingOrder, idleOrder);
+  assert.strictEqual(releasedOrder, idleOrder);
+  assert.deepEqual(idleOrder.map((acc) => acc.id), ['a-first', 'b-second', 'z-tail']);
 });

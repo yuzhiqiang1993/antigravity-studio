@@ -20,8 +20,15 @@ function clearPendingOrder(pending: { current: PendingOrder | null }) {
  * Coalesce only DOM order (120ms trailing / 300ms maximum wait), never item data.
  * resetKey must include search, tab and filter inputs, even if membership is unchanged.
  * Membership changes and reduced motion bypass the delay on the very first render.
+ * When `frozen` is true (e.g. pointer hovering the grid), automatic reorder commits are
+ * paused until unfrozen while item data continues updating live; immediate user-driven
+ * changes (resetKey / membership / reduced motion) still apply right away.
  */
-export function useCoalescedGridOrder<T extends { id: string }>(items: T[], resetKey: string): T[] {
+export function useCoalescedGridOrder<T extends { id: string }>(
+  items: T[],
+  resetKey: string,
+  frozen: boolean = false
+): T[] {
   const ids = items.map((item) => item.id);
   const key = JSON.stringify(ids);
   const [committed, setCommitted] = useState<GridOrder>(() => ({ ids, key, resetKey }));
@@ -39,6 +46,10 @@ export function useCoalescedGridOrder<T extends { id: string }>(items: T[], rese
       if (key !== committed.key || resetKey !== committed.resetKey) setCommitted(order);
       return;
     }
+    if (frozen) {
+      clearPendingOrder(pending);
+      return;
+    }
     const flush = () => {
       const latest = pending.current?.order;
       clearPendingOrder(pending);
@@ -52,7 +63,7 @@ export function useCoalescedGridOrder<T extends { id: string }>(items: T[], rese
       pending.current = { order, trailing: setTimeout(flush, 120), maximum: setTimeout(flush, 300) };
     }
     // Contents are intentionally excluded: a same-order data update must not reset the deadline.
-  }, [key, resetKey, immediate, committed]);
+  }, [key, resetKey, immediate, committed, frozen]);
 
   return immediate || key === committed.key ? items : committed.ids.map((id) => byId.get(id)!);
 }

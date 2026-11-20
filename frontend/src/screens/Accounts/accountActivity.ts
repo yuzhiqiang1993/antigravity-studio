@@ -74,7 +74,7 @@ export function accountSessionSignature(session: AccountRuntimeSession): string 
   ]);
 }
 
-/** One authoritative map for active sorting, card beams and per-model status dots. */
+/** One authoritative map for card beams, per-model status dots, active relay badges and sticky active promotion. */
 export function collectAccountModelActivity(
   accounts: AccountInfo[],
   sessions: AccountRuntimeSession[],
