@@ -30,6 +30,7 @@ import {
   DEFAULT_RELAY_CONFIG,
   getTrayBentoCardStyle,
   getTrayCopy,
+  getTrayLedgerContainerStyle,
 } from './trayTokens';
 import {
   enforceTransparentViewport,
@@ -398,7 +399,7 @@ export const TrayContextMenuApp: React.FC = () => {
   const isOnline = proxyRunning && proxyPort > 0;
   const activeStrategy = resolveCorePoolStrategy(relayConfig);
   const bentoCardStyle = useMemo(() => getTrayBentoCardStyle(isDark), [isDark]);
-  const iconBadgeBg = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.05)';
+  const ledgerCardStyle = useMemo(() => getTrayLedgerContainerStyle(isDark), [isDark]);
 
   return (
     <div className="tray-popover-root w-[264px] overflow-hidden flex flex-col select-none rounded-[16px] relative bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]">
@@ -413,7 +414,7 @@ export const TrayContextMenuApp: React.FC = () => {
       />
 
       {/* 1. 顶栏状态头：品牌标识 + 网关状态微章（点击直接呼出主托盘面板） */}
-      <div className="relative z-10 px-2 pt-2 pb-1.5 shrink-0">
+      <div className="relative z-10 px-2.5 pt-2 pb-1.5 shrink-0">
         <button
           type="button"
           onClick={handleOpenTrayPanel}
@@ -421,14 +422,14 @@ export const TrayContextMenuApp: React.FC = () => {
           className="w-full px-1.5 py-1 rounded-[10px] flex items-center justify-between gap-2 transition-colors cursor-pointer hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)]"
         >
           <div className="flex items-center gap-1.5 min-w-0">
-            <StudioBrandMark className="w-[16px] h-[16px] shrink-0" />
+            <StudioBrandMark className="w-[17px] h-[17px] shrink-0" />
             <span className="text-[13px] font-semibold tracking-tight text-[var(--studio-text-primary)] truncate">
               Antigravity
             </span>
           </div>
 
           <span
-            className="inline-flex items-center gap-1.5 pl-2 pr-1.5 py-0.5 rounded-full text-[10.5px] font-medium tabular-nums select-none whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 pl-2 pr-1.5 py-0.5 rounded-full text-[11px] font-medium tabular-nums select-none whitespace-nowrap shrink-0"
             style={{
               background: isOnline
                 ? 'color-mix(in srgb, var(--md-sys-color-surface-variant) 64%, var(--md-sys-color-surface))'
@@ -454,7 +455,7 @@ export const TrayContextMenuApp: React.FC = () => {
                 </span>
                 {inFlightCount > 0 && (
                   <span
-                    className="px-1.5 py-[0.5px] rounded-full text-[9.5px] font-bold tabular-nums"
+                    className="px-1.5 py-[0.5px] rounded-full text-[11px] font-bold leading-tight tabular-nums"
                     style={{
                       background: 'var(--studio-badge-active-bg)',
                       color: 'var(--studio-badge-active-fg)',
@@ -473,11 +474,11 @@ export const TrayContextMenuApp: React.FC = () => {
         </button>
       </div>
 
-      {/* 2. 中部 Bento 控台微卡片区 */}
+      {/* 2. 中部规整双模块区（账号调度态势卡 + 快捷操作账本） */}
       <div className="relative z-10 px-2.5 pb-2.5 flex flex-col gap-2">
-        {/* Bento 微卡片 1：账号调度开关与策略快速切换 */}
+        {/* 模块 1：账号调度开关、模型优先账号与策略快速切换 */}
         <section
-          className="rounded-[12px] p-2"
+          className="rounded-[12px] p-2.5 space-y-2"
           style={bentoCardStyle}
         >
           <div className="flex items-center justify-between gap-2">
@@ -489,18 +490,19 @@ export const TrayContextMenuApp: React.FC = () => {
                 style={{
                   color: effectiveRelayEnabled
                     ? 'var(--studio-text-accent)'
-                    : 'var(--studio-text-muted)',
+                    : 'var(--studio-text-secondary)',
                 }}
               />
-              <span className="text-[11.5px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
+              <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
                 {copy.contextMenu.schedulingTitle}
               </span>
               {!effectiveRelayEnabled && (
                 <span
-                  className="px-1.5 py-[1px] rounded-full text-[10px] font-medium whitespace-nowrap"
+                  className="px-1.5 py-[1px] rounded-full text-[11px] font-medium whitespace-nowrap"
                   style={{
-                    background: iconBadgeBg,
-                    color: 'var(--studio-text-muted)',
+                    background:
+                      'color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
+                    color: 'var(--studio-text-secondary)',
                   }}
                 >
                   {copy.contextMenu.primaryOnly}
@@ -523,15 +525,60 @@ export const TrayContextMenuApp: React.FC = () => {
             </StudioTooltip>
           </div>
 
+          {/* 策略 2×2 网格 */}
+          <div className="grid grid-cols-2 gap-1.5">
+            {MENU_STRATEGIES.map((strategy) => {
+              const isSelected = effectiveRelayEnabled && activeStrategy === strategy;
+              const label = accountPoolStrategyLabel(strategy, undefined, language);
+              return (
+                <button
+                  key={strategy}
+                  type="button"
+                  disabled={relaySaving}
+                  onClick={() => handleSelectStrategy(strategy)}
+                  className="px-2 py-1.5 rounded-[8px] text-[11px] flex items-center justify-between gap-1 transition-all cursor-pointer active:scale-[0.98] disabled:cursor-not-allowed"
+                  style={
+                    isSelected
+                      ? {
+                          background:
+                            'color-mix(in srgb, var(--md-sys-color-primary) 15%, var(--md-sys-color-surface))',
+                          border:
+                            '1px solid color-mix(in srgb, var(--md-sys-color-primary) 42%, transparent)',
+                          color: 'var(--studio-text-accent)',
+                          fontWeight: 600,
+                        }
+                      : {
+                          background: isDark
+                            ? 'color-mix(in srgb, var(--md-sys-color-surface) 45%, transparent)'
+                            : 'color-mix(in srgb, var(--md-sys-color-surface) 82%, transparent)',
+                          border:
+                            '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+                          color: effectiveRelayEnabled
+                            ? 'var(--studio-text-primary)'
+                            : 'var(--studio-text-secondary)',
+                          fontWeight: 500,
+                        }
+                  }
+                >
+                  <span className="truncate">{label}</span>
+                  {isSelected && (
+                    <Check
+                      size={11}
+                      strokeWidth={2.5}
+                      className="shrink-0"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 模型优先账号内嵌切换行（极细顶部分割线，去除重复套框） */}
           <div
-            className="mt-1.5 flex items-center justify-between gap-2 rounded-[8px] px-2 py-1"
+            className="pt-2 border-t flex items-center justify-between gap-2"
             style={{
-              background: isDark
-                ? 'rgba(255,255,255,0.03)'
-                : 'rgba(255,255,255,0.58)',
-              border: modelDispatchEnabled && effectiveRelayEnabled
-                ? '1px solid color-mix(in srgb, var(--md-sys-color-primary) 34%, transparent)'
-                : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
+              borderColor:
+                'color-mix(in srgb, var(--md-sys-color-outline-variant) 38%, transparent)',
             }}
           >
             <StudioTooltip
@@ -546,7 +593,7 @@ export const TrayContextMenuApp: React.FC = () => {
               maxWidth={220}
             >
               <span
-                className="truncate text-[11px] font-medium"
+                className="truncate text-[11.5px] font-medium"
                 style={{
                   color:
                     modelDispatchEnabled && effectiveRelayEnabled
@@ -564,105 +611,47 @@ export const TrayContextMenuApp: React.FC = () => {
               size="sm"
             />
           </div>
-
-          <div className="mt-1.5 grid grid-cols-2 gap-1">
-            {MENU_STRATEGIES.map((strategy) => {
-              const isSelected = effectiveRelayEnabled && activeStrategy === strategy;
-              const label = accountPoolStrategyLabel(strategy, undefined, language);
-              return (
-                <button
-                  key={strategy}
-                  type="button"
-                  disabled={relaySaving}
-                  onClick={() => handleSelectStrategy(strategy)}
-                  className={`${
-                    copy.isEn ? 'px-1.5 text-[10.5px]' : 'px-2 text-[11px]'
-                  } py-1 rounded-[8px] flex items-center justify-between gap-1 transition-all cursor-pointer disabled:cursor-not-allowed ${
-                    isSelected ? 'font-semibold' : 'font-medium'
-                  }`}
-                  style={
-                    isSelected
-                      ? {
-                          background:
-                            'color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent)',
-                          border:
-                            '1px solid color-mix(in srgb, var(--md-sys-color-primary) 34%, transparent)',
-                          color: 'var(--studio-text-accent)',
-                        }
-                      : {
-                          background: isDark
-                            ? 'rgba(255,255,255,0.03)'
-                            : 'rgba(255,255,255,0.58)',
-                          border:
-                            '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
-                          color: effectiveRelayEnabled
-                            ? 'var(--studio-text-secondary)'
-                            : 'var(--studio-text-muted)',
-                        }
-                  }
-                >
-                  <span className="truncate">{label}</span>
-                  {isSelected && (
-                    <Check
-                      size={10.5}
-                      strokeWidth={2.5}
-                      className="shrink-0"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
         </section>
 
-        {/* Bento 微卡片 2：窗口与托盘面板快捷操作 */}
+        {/* 模块 2：快捷窗口操作账本（单一容器 + divide-y，去图标方框套壳） */}
         <section
-          className="rounded-[12px] p-1 flex flex-col gap-0.5"
-          style={bentoCardStyle}
+          className="rounded-[12px] overflow-hidden divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]"
+          style={ledgerCardStyle}
         >
           <button
             type="button"
             onClick={handleOpenTrayPanel}
-            className="w-full px-2 py-1.5 rounded-[8px] flex items-center justify-between gap-2 text-left transition-colors cursor-pointer hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)]"
+            className="w-full px-3 min-h-[36px] py-1.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_7%,transparent)]"
           >
             <span className="inline-flex items-center gap-2 min-w-0">
-              <span
-                className="w-5 h-5 rounded-md inline-flex items-center justify-center shrink-0"
-                style={{ background: iconBadgeBg }}
-              >
-                <LayoutGrid
-                  size={12}
-                  strokeWidth={2}
-                  style={{ color: 'var(--studio-text-accent)' }}
-                />
-              </span>
+              <LayoutGrid
+                size={13}
+                strokeWidth={2}
+                className="shrink-0"
+                style={{ color: 'var(--studio-text-accent)' }}
+              />
               <span className="text-[12px] font-medium text-[var(--studio-text-primary)] truncate">
                 {copy.contextMenu.openTrayPanel}
               </span>
             </span>
             <ChevronRight
               size={13}
-              strokeWidth={1.8}
-              className="shrink-0 text-[var(--studio-text-muted)]"
+              strokeWidth={1.9}
+              className="shrink-0 text-[var(--studio-text-secondary)]"
             />
           </button>
 
           <button
             type="button"
             onClick={handleShowMainWindow}
-            className="w-full px-2 py-1.5 rounded-[8px] flex items-center justify-between gap-2 text-left transition-colors cursor-pointer hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)]"
+            className="w-full px-3 min-h-[36px] py-1.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_7%,transparent)]"
           >
             <span className="inline-flex items-center gap-2 min-w-0">
-              <span
-                className="w-5 h-5 rounded-md inline-flex items-center justify-center shrink-0"
-                style={{ background: iconBadgeBg }}
-              >
-                <ExternalLink
-                  size={12}
-                  strokeWidth={2}
-                  style={{ color: 'var(--studio-text-secondary)' }}
-                />
-              </span>
+              <ExternalLink
+                size={13}
+                strokeWidth={1.9}
+                className="shrink-0 text-[var(--studio-text-secondary)]"
+              />
               <span className="text-[12px] font-medium text-[var(--studio-text-primary)] truncate">
                 {copy.contextMenu.openMainWindow}
               </span>
@@ -673,19 +662,14 @@ export const TrayContextMenuApp: React.FC = () => {
             <button
               type="button"
               onClick={handleHideMainWindow}
-              className="w-full px-2 py-1.5 rounded-[8px] flex items-center justify-between gap-2 text-left transition-colors cursor-pointer hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)]"
+              className="w-full px-3 min-h-[36px] py-1.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_7%,transparent)]"
             >
               <span className="inline-flex items-center gap-2 min-w-0">
-                <span
-                  className="w-5 h-5 rounded-md inline-flex items-center justify-center shrink-0"
-                  style={{ background: iconBadgeBg }}
-                >
-                  <EyeOff
-                    size={12}
-                    strokeWidth={2}
-                    style={{ color: 'var(--studio-text-secondary)' }}
-                  />
-                </span>
+                <EyeOff
+                  size={13}
+                  strokeWidth={1.9}
+                  className="shrink-0 text-[var(--studio-text-secondary)]"
+                />
                 <span className="text-[12px] font-medium text-[var(--studio-text-primary)] truncate">
                   {copy.contextMenu.hideMainWindow}
                 </span>
@@ -695,22 +679,18 @@ export const TrayContextMenuApp: React.FC = () => {
         </section>
       </div>
 
-      {/* 3. 底栏：1:1 对齐左键面板底栏的轻量模式与退出区 */}
+      {/* 3. 单行合并紧凑操作底栏 Footer（1:1 呼应左键主托盘面板节奏） */}
       <footer
-        className="relative z-10 shrink-0"
+        className="relative z-10 shrink-0 px-3 h-[40px] border-t flex items-center justify-between gap-2"
         style={{
           background: isDark
             ? 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 65%, transparent)'
             : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 22%, var(--md-sys-color-surface))',
+          borderColor:
+            'color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
         }}
       >
-        <div
-          className="px-3 py-1.5 border-t flex items-center justify-between gap-3"
-          style={{
-            borderColor:
-              'color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
-          }}
-        >
+        <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             title={copy.footer.lightweightHint}
@@ -718,28 +698,19 @@ export const TrayContextMenuApp: React.FC = () => {
             onClick={() => {
               void handleToggleLightweight(!lightweightMode);
             }}
-            className="inline-flex items-center gap-2 min-w-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 min-w-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <span
-              className="w-5 h-5 rounded-md inline-flex items-center justify-center shrink-0 transition-colors"
+            <Feather
+              size={12.5}
+              strokeWidth={2}
+              className="shrink-0 transition-colors"
               style={{
-                background: lightweightMode
-                  ? 'color-mix(in srgb, var(--md-sys-color-primary) 16%, transparent)'
-                  : iconBadgeBg,
+                color: lightweightMode
+                  ? 'var(--studio-text-accent)'
+                  : 'var(--studio-text-secondary)',
               }}
-            >
-              <Feather
-                size={12.5}
-                strokeWidth={2}
-                className="shrink-0 transition-colors"
-                style={{
-                  color: lightweightMode
-                    ? 'var(--studio-text-accent)'
-                    : 'var(--studio-text-secondary)',
-                }}
-              />
-            </span>
-            <span className="text-[12px] font-medium text-[var(--studio-text-primary)] truncate">
+            />
+            <span className="text-[11.5px] font-medium text-[var(--studio-text-primary)] whitespace-nowrap">
               {copy.footer.lightweightMode}
             </span>
           </button>
@@ -748,28 +719,19 @@ export const TrayContextMenuApp: React.FC = () => {
             checked={lightweightMode}
             disabled={lightweightSaving}
             onChange={handleToggleLightweight}
-            size="md"
+            size="sm"
           />
         </div>
 
-        <div
-          className="px-1.5 py-1 border-t"
-          style={{
-            borderColor:
-              'color-mix(in srgb, var(--md-sys-color-outline-variant) 38%, transparent)',
-          }}
+        <button
+          type="button"
+          onClick={handleQuitApp}
+          title={copy.contextMenu.quitApp}
+          className="inline-flex items-center gap-1 px-2 py-1 -mr-1.5 rounded-lg text-[11.5px] font-medium transition-colors cursor-pointer text-[var(--studio-text-secondary)] hover:text-[var(--md-sys-color-error)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-error)_10%,transparent)] whitespace-nowrap shrink-0"
         >
-          <button
-            type="button"
-            onClick={handleQuitApp}
-            className="w-full px-1.5 py-1.5 rounded-[8px] flex items-center gap-2 text-[12px] font-medium transition-colors cursor-pointer text-[var(--studio-text-muted)] hover:text-[var(--md-sys-color-error)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-error)_10%,transparent)] whitespace-nowrap"
-          >
-            <span className="w-5 h-5 inline-flex items-center justify-center shrink-0">
-              <Power size={13.5} strokeWidth={1.85} />
-            </span>
-            <span className="truncate">{copy.contextMenu.quitApp}</span>
-          </button>
-        </div>
+          <Power size={12.5} strokeWidth={1.9} />
+          <span>{copy.footer.quit}</span>
+        </button>
       </footer>
     </div>
   );

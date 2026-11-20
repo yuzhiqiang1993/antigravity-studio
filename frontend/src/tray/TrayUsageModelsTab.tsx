@@ -1,14 +1,17 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import type { UsageStats } from '../types';
 import type { UsageModelBucket } from '../mygo';
-import { formatTokens } from '../utils/format';
 import {
   formatCnyAmount,
   formatCount,
   formatUsdAmount,
 } from '../screens/Usage/lib/usageNumberFormatter';
 import type { usageTokenColors } from '../screens/Usage/lib/usageTokens';
-import type { TrayCopy } from './trayTokens';
+import {
+  compactTokens,
+  getTrayLedgerContainerStyle,
+  type TrayCopy,
+} from './trayTokens';
 
 export interface TrayUsageModelsTabProps {
   copy: TrayCopy;
@@ -24,26 +27,37 @@ export interface TrayUsageModelsTabProps {
   tokenColors: ReturnType<typeof usageTokenColors>;
 }
 
+/**
+ * 热门模型消耗账本列表（单一圆角容器 + divide-y 分割行 + 底部相对消耗占比微条）：
+ * - 折叠态固定展示「#排名 · 模型名称 | 调用次数 · 总 Tokens | 折算成本」四列对齐与相对占比条；
+ * - 点击任一行原地滑出带左侧 2px 主题色导轨的四维 Token 构成（输入/缓存/输出/思考）与美元成本票据。
+ */
 export const TrayUsageModelsTab: React.FC<TrayUsageModelsTabProps> = ({
   copy,
   stats,
   loading,
   isDark,
   isEn,
-  bentoStyle,
   cnyRate,
   modelBuckets,
   expandedModelId,
   onToggleExpandModel,
   tokenColors,
 }) => {
+  const ledgerStyle = useMemo(() => getTrayLedgerContainerStyle(isDark), [isDark]);
+
+  const maxModelTokens = useMemo(() => {
+    if (modelBuckets.length === 0) return 0;
+    return Math.max(0, ...modelBuckets.map((b) => b.total_tokens ?? 0));
+  }, [modelBuckets]);
+
   if (modelBuckets.length === 0) {
     return (
       <div
-        className="flex-1 min-h-0 flex items-center justify-center text-center px-4 rounded-[13px]"
-        style={bentoStyle}
+        className="flex-1 min-h-0 flex items-center justify-center text-center px-4 rounded-[12px]"
+        style={ledgerStyle}
       >
-        <span className="text-[11.5px] text-[var(--studio-text-muted)] leading-relaxed">
+        <span className="text-[11.5px] text-[var(--studio-text-secondary)] leading-relaxed">
           {loading && !stats
             ? copy.usage.loadingTrend
             : isEn
@@ -55,262 +69,278 @@ export const TrayUsageModelsTab: React.FC<TrayUsageModelsTabProps> = ({
   }
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5 select-text">
-      {modelBuckets.map((b, idx) => {
-        const cardKey = b.id || String(idx);
-        const isExpanded = expandedModelId === cardKey;
-        const inputTokens = (b.input ?? 0) + (b.cache_write ?? 0);
-        const cacheReadTokens = b.cache_read ?? 0;
-        const outputTokens = b.output ?? 0;
-        const reasoningTokens = b.reasoning ?? 0;
-        const unattributedTokens = b.unattributed ?? 0;
-        const modelTokens = b.total_tokens ?? 0;
-        const promptTotal = inputTokens + cacheReadTokens;
-        const cachePct =
-          promptTotal > 0 && cacheReadTokens > 0
-            ? Math.round((cacheReadTokens / promptTotal) * 100)
-            : null;
+    <div
+      className="min-h-0 max-h-full rounded-[12px] overflow-hidden flex flex-col"
+      style={ledgerStyle}
+    >
+      <div className="min-h-0 overflow-y-auto divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)] select-text">
+        {modelBuckets.map((b, idx) => {
+          const cardKey = b.id || String(idx);
+          const isExpanded = expandedModelId === cardKey;
+          const inputTokens = (b.input ?? 0) + (b.cache_write ?? 0);
+          const cacheReadTokens = b.cache_read ?? 0;
+          const outputTokens = b.output ?? 0;
+          const reasoningTokens = b.reasoning ?? 0;
+          const unattributedTokens = b.unattributed ?? 0;
+          const modelTokens = b.total_tokens ?? 0;
+          const promptTotal = inputTokens + cacheReadTokens;
+          const cachePct =
+            promptTotal > 0 && cacheReadTokens > 0
+              ? Math.round((cacheReadTokens / promptTotal) * 100)
+              : null;
 
-        const isUnpriced =
-          b.pricing_status === 'unpriced' || (!b.pricing_matched && (b.cost_usd ?? 0) <= 0);
-        const usdVal = b.cost_usd ?? 0;
-        const cnyVal = usdVal * cnyRate;
-        const costPrefix = b.cost_lower_bound ? '≥' : '';
+          const isUnpriced =
+            b.pricing_status === 'unpriced' || (!b.pricing_matched && (b.cost_usd ?? 0) <= 0);
+          const usdVal = b.cost_usd ?? 0;
+          const cnyVal = usdVal * cnyRate;
+          const costPrefix = b.cost_lower_bound ? '≥' : '';
 
-        const dotColor = isUnpriced
-          ? 'var(--studio-text-muted)'
-          : idx === 0
-            ? 'var(--studio-badge-success-dot, #065F46)'
-            : 'var(--studio-badge-active-dot, var(--studio-text-accent))';
+          const sharePct =
+            maxModelTokens > 0 && modelTokens > 0
+              ? Math.min(100, Math.max(5, Math.round((modelTokens / maxModelTokens) * 100)))
+              : 0;
 
-        const modelIdClean = (b.id || b.display_name || '--').replace(/^models\//i, '');
+          const modelIdClean = (b.id || b.display_name || '--').replace(/^models\//i, '');
 
-        return (
-          <div
-            key={cardKey}
-            onClick={() => onToggleExpandModel(isExpanded ? null : cardKey)}
-            className="rounded-[10px] px-2.5 py-1.5 transition-all cursor-pointer group"
-            style={{
-              background: isDark
-                ? 'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 55%, transparent)'
-                : 'color-mix(in srgb, var(--md-sys-color-surface) 84%, transparent)',
-              border: isExpanded
-                ? '1px solid color-mix(in srgb, var(--md-sys-color-primary) 55%, transparent)'
-                : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 38%, transparent)',
-            }}
-          >
-            {/* 第 1 行：状态圆点 + 模型标识 | 折算成本 + 美元副标 */}
-            <div className="flex items-center justify-between gap-2 min-w-0">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span
-                  className="w-1.5 h-1.5 rounded-full shrink-0"
-                  style={{ backgroundColor: dotColor }}
-                />
-                <span
-                  className="font-mono text-[12px] font-semibold text-[var(--studio-text-primary)] truncate"
-                  title={b.display_name || b.id}
-                >
-                  {modelIdClean}
-                </span>
-              </div>
+          const rowBg = isExpanded
+            ? isDark
+              ? 'color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)'
+              : 'color-mix(in srgb, var(--md-sys-color-primary) 7%, transparent)'
+            : 'transparent';
 
-              <div className="flex items-center gap-1.5 shrink-0 font-mono text-[11px] tabular-nums">
-                {isUnpriced ? (
-                  <span className="text-[10.5px] font-sans text-[var(--studio-text-muted)]">
-                    {isEn ? 'Unpriced' : '未定价'}
-                  </span>
-                ) : (
-                  <>
-                    <span className="font-semibold text-[var(--studio-text-primary)]">
-                      {costPrefix}¥{formatCnyAmount(cnyVal)}
-                    </span>
-                    <span className="text-[10.5px] text-[var(--studio-text-muted)]">
-                      ${formatUsdAmount(usdVal)}
-                    </span>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {/* 第 2 行：排名胶囊 + 请求数胶囊 + 输入输出简述 | 总 Token + 缓存命中率 */}
-            <div className="flex items-center justify-between gap-2 text-[11px] min-w-0 mt-0.5">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span
-                  className="px-1.5 py-[0.5px] rounded text-[10px] font-mono font-medium shrink-0 whitespace-nowrap"
-                  style={{
-                    background:
-                      'color-mix(in srgb, var(--md-sys-color-surface-variant) 70%, transparent)',
-                    color: 'var(--studio-text-secondary)',
-                  }}
-                >
-                  #{idx + 1}
-                </span>
-
-                <span
-                  className="px-1.5 py-[0.5px] rounded text-[9.5px] font-semibold tabular-nums shrink-0 whitespace-nowrap"
-                  style={{
-                    background:
-                      'color-mix(in srgb, var(--md-sys-color-primary) 13%, transparent)',
-                    color: 'var(--studio-text-accent)',
-                  }}
-                >
-                  {isEn
-                    ? `${formatCount(b.calls ?? 0)} reqs`
-                    : `${formatCount(b.calls ?? 0)} 次`}
-                </span>
-
-                <span className="text-[10.5px] text-[var(--studio-text-secondary)] truncate tabular-nums">
-                  {isEn ? 'In' : '输入'} {formatTokens(inputTokens)} ·{' '}
-                  {isEn ? 'Out' : '输出'} {formatTokens(outputTokens + reasoningTokens)}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-1 shrink-0 font-mono text-[10.5px] tabular-nums whitespace-nowrap">
-                <span className="text-[var(--studio-text-secondary)] font-medium">
-                  {formatTokens(modelTokens)}
-                </span>
-                {cachePct !== null && cachePct > 0 && (
+          return (
+            <div
+              key={cardKey}
+              onClick={() => onToggleExpandModel(isExpanded ? null : cardKey)}
+              className="transition-colors cursor-pointer group hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_6%,transparent)]"
+              style={{ background: rowBg }}
+            >
+              {/* 主行：#排名 + 完整模型名 | 总 Tokens (K/M/B) | 折算成本（调用次数下沉至点击展开详情，最大化模型名显示空间） */}
+              <div className="px-3 pt-1.5 pb-1.5 flex flex-col gap-1">
+                <div className="flex items-center gap-2 min-w-0">
                   <span
-                    className="font-sans font-semibold"
-                    style={{ color: 'var(--studio-text-success, #064E3B)' }}
+                    className="w-5 shrink-0 font-mono text-[11px] font-bold tabular-nums"
+                    style={{
+                      color:
+                        idx === 0
+                          ? 'var(--studio-text-accent)'
+                          : 'var(--studio-text-secondary)',
+                    }}
                   >
-                    · {copy.dispatch.cacheBadge(cachePct)}
+                    #{idx + 1}
                   </span>
-                )}
-              </div>
-            </div>
 
-            {/* 点击原地展开抽屉：展示四色切片进度条与四维完整明细 */}
-            {isExpanded && (
-              <div
-                className="mt-1.5 pt-1.5 border-t space-y-1.5 text-[10.5px] leading-tight select-text"
-                style={{
-                  borderColor:
-                    'color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)',
-                }}
-              >
-                {b.display_name && b.display_name !== modelIdClean && (
-                  <div className="flex items-center justify-between text-[var(--studio-text-muted)]">
-                    <span>{isEn ? 'Model Name' : '模型名称'}</span>
-                    <span className="text-[var(--studio-text-secondary)] font-medium">
-                      {b.display_name}
-                    </span>
+                  <span
+                    className="flex-1 min-w-0 font-mono text-[11.5px] font-semibold text-[var(--studio-text-primary)] truncate"
+                    title={b.display_name || b.id}
+                  >
+                    {modelIdClean}
+                  </span>
+
+                  <span
+                    title={
+                      isEn
+                        ? `${formatCount(b.calls ?? 0)} requests`
+                        : `${formatCount(b.calls ?? 0)} 次调用`
+                    }
+                    className="shrink-0 font-mono text-[11px] text-[var(--studio-text-secondary)] tabular-nums whitespace-nowrap"
+                  >
+                    {compactTokens(modelTokens)}
+                  </span>
+
+                  <div className="w-[62px] shrink-0 font-mono text-[11.5px] tabular-nums text-right whitespace-nowrap">
+                    {isUnpriced ? (
+                      <span className="text-[11px] font-sans text-[var(--studio-text-secondary)]">
+                        {isEn ? 'N/A' : '未定价'}
+                      </span>
+                    ) : (
+                      <span className="font-semibold text-[var(--studio-text-primary)]">
+                        {costPrefix}¥{formatCnyAmount(cnyVal)}
+                      </span>
+                    )}
                   </div>
-                )}
+                </div>
 
-                {modelTokens > 0 && (
+                {/* 相对消耗占比微条（2.5px） */}
+                {sharePct > 0 && (
                   <div
-                    className="flex w-full overflow-hidden rounded-full h-1.5"
+                    className="ml-7 h-[2.5px] rounded-full overflow-hidden"
                     style={{
                       background: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.06)',
                     }}
                   >
-                    {inputTokens > 0 && (
-                      <div
-                        style={{
-                          width: `${(inputTokens / modelTokens) * 100}%`,
-                          backgroundColor: tokenColors.input,
-                        }}
-                        className="h-full border-r border-[var(--md-sys-color-surface)] last:border-r-0"
-                      />
-                    )}
-                    {cacheReadTokens > 0 && (
-                      <div
-                        style={{
-                          width: `${(cacheReadTokens / modelTokens) * 100}%`,
-                          backgroundColor: tokenColors.cacheRead,
-                        }}
-                        className="h-full border-r border-[var(--md-sys-color-surface)] last:border-r-0"
-                      />
-                    )}
-                    {outputTokens > 0 && (
-                      <div
-                        style={{
-                          width: `${(outputTokens / modelTokens) * 100}%`,
-                          backgroundColor: tokenColors.output,
-                        }}
-                        className="h-full border-r border-[var(--md-sys-color-surface)] last:border-r-0"
-                      />
-                    )}
-                    {reasoningTokens > 0 && (
-                      <div
-                        style={{
-                          width: `${(reasoningTokens / modelTokens) * 100}%`,
-                          backgroundColor: tokenColors.reasoning,
-                        }}
-                        className="h-full border-r border-[var(--md-sys-color-surface)] last:border-r-0"
-                      />
-                    )}
-                    {unattributedTokens > 0 && (
-                      <div
-                        style={{
-                          width: `${(unattributedTokens / modelTokens) * 100}%`,
-                          backgroundColor: tokenColors.unattributed,
-                        }}
-                        className="h-full last:border-r-0"
-                      />
-                    )}
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${sharePct}%`,
+                        backgroundColor:
+                          idx === 0
+                            ? 'var(--md-sys-color-primary)'
+                            : 'color-mix(in srgb, var(--md-sys-color-primary) 58%, transparent)',
+                      }}
+                    />
                   </div>
                 )}
+              </div>
 
-                <div className="flex items-center justify-between gap-1 text-[10px] tabular-nums">
-                  <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                    <span
-                      className="w-1.5 h-1.5 rounded-full shrink-0"
-                      style={{ backgroundColor: tokenColors.input }}
-                    />
-                    <span className="text-[var(--studio-text-muted)]">
-                      {isEn ? 'In' : '输入'}
-                    </span>
-                    <span className="font-mono font-semibold text-[var(--studio-text-secondary)]">
-                      {formatTokens(inputTokens)}
-                    </span>
-                  </span>
+              {/* 点击原地平滑展开：Grid 高度展开 + 左侧 2px 主题色导轨自上而下延伸 */}
+              <div
+                aria-hidden={!isExpanded}
+                className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${
+                  isExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+                }`}
+              >
+                <div className={`overflow-hidden ${isExpanded ? 'visible' : 'invisible'}`}>
+                  <div className="px-3 pb-2.5 pt-0.5 select-text">
+                    <div className="relative pl-2.5 py-1 space-y-1.5 text-[11px] leading-snug">
+                      <span
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute left-0 top-0.5 bottom-0.5 w-[2px] rounded-full origin-top transition-transform duration-200 ease-out motion-reduce:transition-none ${
+                          isExpanded ? 'scale-y-100' : 'scale-y-0'
+                        }`}
+                        style={{ backgroundColor: 'var(--md-sys-color-primary)' }}
+                      />
 
-                  <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                    <span
-                      className="w-1.5 h-1.5 rounded-full shrink-0"
-                      style={{ backgroundColor: tokenColors.cacheRead }}
-                    />
-                    <span className="text-[var(--studio-text-muted)]">
-                      {isEn ? 'Hit' : '缓存'}
-                    </span>
-                    <span className="font-mono font-semibold text-[var(--studio-text-secondary)]">
-                      {formatTokens(cacheReadTokens)}
-                    </span>
-                  </span>
+                      <div className="flex items-center justify-between gap-2 text-[var(--studio-text-secondary)]">
+                        <span className="truncate font-medium">
+                          {isEn
+                            ? `${formatCount(b.calls ?? 0)} reqs`
+                            : `${formatCount(b.calls ?? 0)} 次调用`}
+                          {b.display_name && b.display_name !== modelIdClean
+                            ? ` · ${b.display_name}`
+                            : ''}
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
+                          {!isUnpriced && (
+                            <span>${formatUsdAmount(usdVal)}</span>
+                          )}
+                          {cachePct !== null && cachePct > 0 && (
+                            <span
+                              className="font-sans font-semibold"
+                              style={{ color: 'var(--studio-text-success, #064E3B)' }}
+                            >
+                              {copy.dispatch.cacheBadge(cachePct)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
 
-                  <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                    <span
-                      className="w-1.5 h-1.5 rounded-full shrink-0"
-                      style={{ backgroundColor: tokenColors.output }}
-                    />
-                    <span className="text-[var(--studio-text-muted)]">
-                      {isEn ? 'Out' : '输出'}
-                    </span>
-                    <span className="font-mono font-semibold text-[var(--studio-text-secondary)]">
-                      {formatTokens(outputTokens)}
-                    </span>
-                  </span>
+                      {modelTokens > 0 && (
+                        <div
+                          className="flex w-full overflow-hidden rounded-full h-1.5"
+                          style={{
+                            background: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.06)',
+                          }}
+                        >
+                          {inputTokens > 0 && (
+                            <div
+                              style={{
+                                width: `${(inputTokens / modelTokens) * 100}%`,
+                                backgroundColor: tokenColors.input,
+                              }}
+                              className="h-full min-w-[4px] border-r border-[var(--md-sys-color-surface)] last:border-r-0"
+                            />
+                          )}
+                          {cacheReadTokens > 0 && (
+                            <div
+                              style={{
+                                width: `${(cacheReadTokens / modelTokens) * 100}%`,
+                                backgroundColor: tokenColors.cacheRead,
+                              }}
+                              className="h-full min-w-[4px] border-r border-[var(--md-sys-color-surface)] last:border-r-0"
+                            />
+                          )}
+                          {outputTokens > 0 && (
+                            <div
+                              style={{
+                                width: `${(outputTokens / modelTokens) * 100}%`,
+                                backgroundColor: tokenColors.output,
+                              }}
+                              className="h-full min-w-[4px] border-r border-[var(--md-sys-color-surface)] last:border-r-0"
+                            />
+                          )}
+                          {reasoningTokens > 0 && (
+                            <div
+                              style={{
+                                width: `${(reasoningTokens / modelTokens) * 100}%`,
+                                backgroundColor: tokenColors.reasoning,
+                              }}
+                              className="h-full min-w-[4px] border-r border-[var(--md-sys-color-surface)] last:border-r-0"
+                            />
+                          )}
+                          {unattributedTokens > 0 && (
+                            <div
+                              style={{
+                                width: `${(unattributedTokens / modelTokens) * 100}%`,
+                                backgroundColor: tokenColors.unattributed,
+                              }}
+                              className="h-full min-w-[4px] last:border-r-0"
+                            />
+                          )}
+                        </div>
+                      )}
 
-                  <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                    <span
-                      className="w-1.5 h-1.5 rounded-full shrink-0"
-                      style={{ backgroundColor: tokenColors.reasoning }}
-                    />
-                    <span className="text-[var(--studio-text-muted)]">
-                      {isEn ? 'Think' : '思考'}
-                    </span>
-                    <span className="font-mono font-semibold text-[var(--studio-text-secondary)]">
-                      {formatTokens(reasoningTokens)}
-                    </span>
-                  </span>
+                      <div className="flex items-center justify-between gap-1 text-[11px] tabular-nums">
+                        <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                          <span
+                            className="w-1.5 h-1.5 rounded-full shrink-0"
+                            style={{ backgroundColor: tokenColors.input }}
+                          />
+                          <span className="text-[var(--studio-text-secondary)]">
+                            {isEn ? 'In' : '输入'}
+                          </span>
+                          <span className="font-mono font-semibold text-[var(--studio-text-primary)]">
+                            {compactTokens(inputTokens)}
+                          </span>
+                        </span>
+
+                        <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                          <span
+                            className="w-1.5 h-1.5 rounded-full shrink-0"
+                            style={{ backgroundColor: tokenColors.cacheRead }}
+                          />
+                          <span className="text-[var(--studio-text-secondary)]">
+                            {isEn ? 'Hit' : '缓存'}
+                          </span>
+                          <span className="font-mono font-semibold text-[var(--studio-text-primary)]">
+                            {compactTokens(cacheReadTokens)}
+                          </span>
+                        </span>
+
+                        <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                          <span
+                            className="w-1.5 h-1.5 rounded-full shrink-0"
+                            style={{ backgroundColor: tokenColors.output }}
+                          />
+                          <span className="text-[var(--studio-text-secondary)]">
+                            {isEn ? 'Out' : '输出'}
+                          </span>
+                          <span className="font-mono font-semibold text-[var(--studio-text-primary)]">
+                            {compactTokens(outputTokens)}
+                          </span>
+                        </span>
+
+                        <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                          <span
+                            className="w-1.5 h-1.5 rounded-full shrink-0"
+                            style={{ backgroundColor: tokenColors.reasoning }}
+                          />
+                          <span className="text-[var(--studio-text-secondary)]">
+                            {isEn ? 'Think' : '思考'}
+                          </span>
+                          <span className="font-mono font-semibold text-[var(--studio-text-primary)]">
+                            {compactTokens(reasoningTokens)}
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
-            )}
-          </div>
-        );
-      })}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 };

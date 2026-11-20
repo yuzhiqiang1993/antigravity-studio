@@ -13,6 +13,7 @@ import type {
 } from '../types';
 import {
   getTrayBentoCardStyle,
+  getTrayLedgerContainerStyle,
   resolvePoolStrategyDisplay,
   type TrayCopy,
   type TrayLanguage,
@@ -62,6 +63,7 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
   const [showStrategyNote, setShowStrategyNote] = useState<boolean>(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const bentoStyle = useMemo(() => getTrayBentoCardStyle(isDark), [isDark]);
+  const ledgerStyle = useMemo(() => getTrayLedgerContainerStyle(isDark), [isDark]);
 
   // 严格复用项目权威策略枚举与标签映射（大写 RESET_FIRST / FAILOVER_RELAY / STICKY_SESSION / ROUND_ROBIN）
   const strategyDisplay = useMemo(
@@ -177,11 +179,13 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
       claudePool?.weekly
   );
 
+  const errorFilterDisabled = errorCount === 0 && filterMode !== 'error';
+
   return (
     <div className="px-3.5 flex-1 min-h-0 flex flex-col gap-2 pb-2">
-      {/* 1. 只读：账号池调度状态微仪表（高密度单层 Bento） */}
-      <div className="rounded-[13px] px-3 py-2 shrink-0 space-y-1.5 transition-colors" style={bentoStyle}>
-        {/* 第 1 行：元信息条 */}
+      {/* 1. 只读：账号池调度状态态势卡 */}
+      <div className="rounded-[12px] px-3 py-2 shrink-0 space-y-1.5 transition-colors" style={bentoStyle}>
+        {/* 第 1 行：策略与规模楣栏 */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <Layers
@@ -194,7 +198,7 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
               {copy.dispatch.schedulingTitle}
             </span>
             {relayEnabled && (
-              <span className="text-[11px] font-medium text-[var(--studio-text-muted)] tabular-nums whitespace-nowrap">
+              <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] tabular-nums whitespace-nowrap">
                 · {copy.dispatch.poolCountLabel(poolAccountCount)}
               </span>
             )}
@@ -203,23 +207,14 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             {relayEnabled ? (
               <>
-                <span
-                  className="px-1.5 py-0.5 rounded-md text-[10px] font-medium tabular-nums whitespace-nowrap"
-                  style={{
-                    background:
-                      'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 60%, transparent)',
-                    border:
-                      '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
-                    color: 'var(--studio-text-secondary)',
-                  }}
-                >
+                <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] tabular-nums whitespace-nowrap">
                   {copy.dispatch.thresholdBadge(effectiveMinPercent)}
                 </span>
                 <button
                   type="button"
                   title={`${strategyDisplay.summary}（${copy.dispatch.strategyNoteToggle}）`}
                   onClick={() => setShowStrategyNote((v) => !v)}
-                  className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
                   style={{
                     background:
                       'color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent)',
@@ -227,16 +222,16 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
                   }}
                 >
                   <span>{strategyDisplay.label}</span>
-                  <Info size={11} strokeWidth={2} className="opacity-70" />
+                  <Info size={11} strokeWidth={2} className="opacity-75" />
                 </button>
               </>
             ) : (
               <span
-                className="px-2 py-0.5 rounded-full text-[10.5px] font-medium whitespace-nowrap"
+                className="px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap"
                 style={{
                   background:
                     'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
-                  color: 'var(--studio-text-muted)',
+                  color: 'var(--studio-text-secondary)',
                 }}
               >
                 {copy.dispatch.disabledBadge}
@@ -250,15 +245,15 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
           <div className="space-y-1 pt-0.5">
             {/* Gemini (+ Argon) 行 */}
             {(geminiPool || argonWeekly) && (
-              <div className="flex items-center justify-between gap-2 min-w-0 text-[11px]">
-                <span className="inline-flex items-center gap-1.5 shrink-0 font-medium text-[var(--studio-text-primary)]">
+              <div className="flex items-center justify-between gap-2 min-w-0 text-[11.5px]">
+                <span className="inline-flex items-center gap-1.5 shrink-0 font-semibold text-[var(--studio-text-primary)]">
                   <span
                     className="w-1.5 h-1.5 rounded-full shrink-0"
                     style={{ backgroundColor: 'var(--studio-brand-gemini, #4338CA)' }}
                   />
                   <span>Gemini</span>
                 </span>
-                <div className="flex items-center gap-2.5 shrink-0">
+                <div className="flex items-center gap-3 shrink-0">
                   <PoolWindowValue
                     label={copy.dispatch.fiveHourPrefix}
                     quota={geminiPool?.fiveHour ?? geminiPool?.effectiveCapacity ?? null}
@@ -280,20 +275,20 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
             {/* Claude 行 */}
             {claudePool && (
               <div
-                className={`flex items-center justify-between gap-2 min-w-0 text-[11px] ${
+                className={`flex items-center justify-between gap-2 min-w-0 text-[11.5px] ${
                   geminiPool || argonWeekly
-                    ? 'pt-0.5 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_30%,transparent)]'
+                    ? 'pt-1 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_32%,transparent)]'
                     : ''
                 }`}
               >
-                <span className="inline-flex items-center gap-1.5 shrink-0 font-medium text-[var(--studio-text-primary)]">
+                <span className="inline-flex items-center gap-1.5 shrink-0 font-semibold text-[var(--studio-text-primary)]">
                   <span
                     className="w-1.5 h-1.5 rounded-full shrink-0"
                     style={{ backgroundColor: 'var(--studio-brand-claude, #C2410C)' }}
                   />
                   <span>Claude</span>
                 </span>
-                <div className="flex items-center gap-2.5 shrink-0">
+                <div className="flex items-center gap-3 shrink-0">
                   <PoolWindowValue
                     label={copy.dispatch.fiveHourPrefix}
                     quota={claudePool.fiveHour ?? claudePool.effectiveCapacity ?? null}
@@ -327,7 +322,7 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
 
             {hostQuotaDisplay && (
               <span
-                className="text-[10.5px] font-medium tabular-nums whitespace-nowrap shrink-0"
+                className="text-[11px] font-medium tabular-nums whitespace-nowrap shrink-0"
                 style={hostQuotaColorStyle}
               >
                 {hostQuotaDisplay.text}
@@ -336,17 +331,17 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
           </div>
         )}
 
-        {/* 仅在用户主动点击或悬停时展开当前策略标准说明 */}
+        {/* 仅在用户主动点击时展开当前策略标准说明 */}
         {showStrategyNote && (
           <div
-            className="text-[10.5px] leading-relaxed text-[var(--studio-text-muted)] pt-1 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_30%,transparent)]"
+            className="text-[11px] leading-relaxed text-[var(--studio-text-secondary)] pt-1 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_32%,transparent)]"
           >
             {relayEnabled ? strategyDisplay.summary : copy.dispatch.disabledSummary}
           </div>
         )}
       </div>
 
-      {/* 2. 最近调度记录列表工具栏（去外框嵌套，通栏展示） */}
+      {/* 2. 最近调度记录栏头（对齐日志模块：0 异常时置灰禁用） */}
       <div className="flex items-center justify-between gap-2 shrink-0 pt-0.5">
         <div className="flex items-center gap-1.5 min-w-0">
           <Activity
@@ -360,7 +355,6 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
           </span>
         </div>
 
-        {/* 只读视图筛选胶囊（全部 / 异常） */}
         <div
           className="inline-flex items-center gap-0.5 p-0.5 rounded-lg"
           style={{
@@ -373,23 +367,27 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
           <button
             type="button"
             onClick={() => setFilterMode('all')}
-            className={`px-2 py-0.5 rounded-[6px] text-[10.5px] font-medium tabular-nums transition-colors cursor-pointer ${
+            className={`px-2 py-0.5 rounded-[6px] text-[11px] font-medium tabular-nums transition-colors cursor-pointer ${
               filterMode === 'all'
                 ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] font-semibold shadow-2xs'
-                : 'text-[var(--studio-text-muted)] hover:text-[var(--studio-text-secondary)]'
+                : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]'
             }`}
           >
             {copy.dispatch.filterAll(allDispatches.length)}
           </button>
           <button
             type="button"
-            onClick={() => setFilterMode(filterMode === 'error' ? 'all' : 'error')}
-            className={`px-2 py-0.5 rounded-[6px] text-[10.5px] font-medium tabular-nums transition-colors cursor-pointer ${
-              filterMode === 'error'
-                ? 'bg-[color-mix(in_srgb,var(--md-sys-color-error)_16%,var(--md-sys-color-surface))] text-[var(--md-sys-color-error)] font-semibold shadow-2xs'
-                : errorCount > 0
-                  ? 'text-[var(--md-sys-color-error)] hover:opacity-85'
-                  : 'text-[var(--studio-text-muted)] hover:text-[var(--studio-text-secondary)]'
+            disabled={errorFilterDisabled}
+            onClick={() => {
+              if (errorFilterDisabled) return;
+              setFilterMode(filterMode === 'error' ? 'all' : 'error');
+            }}
+            className={`px-2 py-0.5 rounded-[6px] text-[11px] font-medium tabular-nums transition-colors ${
+              errorFilterDisabled
+                ? 'opacity-45 cursor-not-allowed text-[var(--studio-text-muted)]'
+                : filterMode === 'error'
+                  ? 'bg-[color-mix(in_srgb,var(--md-sys-color-error)_16%,var(--md-sys-color-surface))] text-[var(--md-sys-color-error)] font-semibold shadow-2xs cursor-pointer'
+                  : 'text-[var(--md-sys-color-error)] hover:opacity-85 cursor-pointer'
             }`}
           >
             {copy.dispatch.filterErrors(errorCount)}
@@ -397,28 +395,36 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
         </div>
       </div>
 
-      {/* 3. 最近调度记录滚动流（空间扩大 48%，单条卡片支持点击原地展开） */}
+      {/* 3. 单一规整账本容器（内部 divide-y 极细分割，点击单行原地抽拉归因票据） */}
       {displayDispatches.length === 0 ? (
-        <div className="flex-1 min-h-0 flex items-center justify-center text-center px-4 rounded-[13px]" style={bentoStyle}>
-          <span className="text-[11.5px] text-[var(--studio-text-muted)] leading-relaxed">
+        <div
+          className="flex-1 min-h-0 flex items-center justify-center text-center px-4 rounded-[12px]"
+          style={ledgerStyle}
+        >
+          <span className="text-[11.5px] text-[var(--studio-text-secondary)] leading-relaxed">
             {filterMode === 'error'
               ? copy.dispatch.emptyErrorLogs
               : copy.dispatch.emptyLogs}
           </span>
         </div>
       ) : (
-        <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5 select-text">
-          {displayDispatches.map((dispatch) => (
-            <TrayDispatchRowItem
-              key={dispatch.id}
-              dispatch={dispatch}
-              isExpanded={expandedId === dispatch.id}
-              isDark={isDark}
-              copy={copy}
-              appConfig={appConfig}
-              onToggle={() => setExpandedId(expandedId === dispatch.id ? null : dispatch.id)}
-            />
-          ))}
+        <div
+          className="min-h-0 max-h-full rounded-[12px] overflow-hidden flex flex-col"
+          style={ledgerStyle}
+        >
+          <div className="min-h-0 overflow-y-auto pb-1 divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)] select-text">
+            {displayDispatches.map((dispatch) => (
+              <TrayDispatchRowItem
+                key={dispatch.id}
+                dispatch={dispatch}
+                isExpanded={expandedId === dispatch.id}
+                isDark={isDark}
+                copy={copy}
+                appConfig={appConfig}
+                onToggle={() => setExpandedId(expandedId === dispatch.id ? null : dispatch.id)}
+              />
+            ))}
+          </div>
         </div>
       )}
     </div>
