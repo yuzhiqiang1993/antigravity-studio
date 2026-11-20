@@ -170,6 +170,14 @@ func (s *StudioService) GetCustomTags() []string {
 	return s.accountStore.GetCustomTags()
 }
 
+// GetSuppressedHostSyncEmails 获取用户主动删除后暂停宿主自动同步的邮箱列表
+func (s *StudioService) GetSuppressedHostSyncEmails() []string {
+	if s.accountStore == nil {
+		return []string{}
+	}
+	return s.accountStore.GetSuppressedHostSyncEmails()
+}
+
 // CreateCustomTag 创建全局自定义分类标签
 func (s *StudioService) CreateCustomTag(tag string) error {
 	if err := s.accountStore.CreateCustomTag(tag); err != nil {

@@ -21,6 +21,51 @@ export function resolveAccountHostEmails(emails: Record<string, string>, hosts: 
   };
 }
 
+/** 返回指定账号当前正在登录的宿主名称列表（与卡片「当前登录」标记共用同一份 resolvedHostEmails 口径）。 */
+export function resolveActiveHostNamesForAccount(
+  account: Pick<AccountInfo, 'profile'>,
+  resolvedHostEmails: Record<string, string> | undefined,
+): string[] {
+  if (!resolvedHostEmails) return [];
+  const email = (account.profile?.email || '').trim().toLowerCase();
+  if (!email) return [];
+  const hosts: string[] = [];
+  if (resolvedHostEmails.ide === email) hosts.push('Antigravity IDE');
+  if (resolvedHostEmails.app === email) hosts.push('Antigravity App');
+  if (resolvedHostEmails.cli === email) hosts.push('Antigravity CLI');
+  if (resolvedHostEmails.vscode === email) hosts.push('VS Code');
+  if (hosts.length === 0 && resolvedHostEmails.app_cli === email) {
+    hosts.push('Antigravity App / CLI');
+  }
+  return hosts;
+}
+
+/** 返回需要展示「正在同步至 Studio」提示的宿主登录邮箱；已被用户手动删除并抑制自动同步的邮箱不提示。 */
+export function resolveUnimportedHostEmail(
+  resolvedHostEmails: Record<string, string>,
+  accounts: Pick<AccountInfo, 'profile'>[],
+  suppressedHostSyncEmails: readonly string[] = [],
+): string | null {
+  const activeEmails = Object.values(resolvedHostEmails)
+    .map((email) => String(email || '').trim().toLowerCase())
+    .filter(Boolean);
+  if (activeEmails.length === 0) return null;
+
+  const accountEmails = new Set(
+    accounts.map((a) => (a.profile?.email || '').trim().toLowerCase()).filter(Boolean)
+  );
+  const suppressedEmails = new Set(
+    suppressedHostSyncEmails.map((email) => String(email || '').trim().toLowerCase()).filter(Boolean)
+  );
+
+  for (const email of activeEmails) {
+    if (!accountEmails.has(email) && !suppressedEmails.has(email)) {
+      return email;
+    }
+  }
+  return null;
+}
+
 export type AccountRuntimeSession = Record<string, unknown>;
 export interface AccountModelActivity {
   gemini: boolean;

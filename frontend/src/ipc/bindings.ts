@@ -460,6 +460,15 @@ export const StudioApi = {
     }
   },
 
+  getSuppressedHostSyncEmails: async (): Promise<string[]> => {
+    try {
+      return (await StudioService.getSuppressedHostSyncEmails()) || [];
+    } catch (err) {
+      console.error('[IPC] getSuppressedHostSyncEmails failed:', err);
+      throw err;
+    }
+  },
+
   createCustomTag: async (tag: string): Promise<void> => {
     try {
       await StudioService.createCustomTag(tag);

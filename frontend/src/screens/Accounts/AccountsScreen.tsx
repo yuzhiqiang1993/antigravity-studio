@@ -46,6 +46,7 @@ import {
   collectAccountModelActivity,
   collectActiveAccountRelays,
   resolveAccountHostEmails,
+  resolveUnimportedHostEmail,
 } from './accountActivity';
 import { accountPoolStrategyLabel } from '../../utils/accountPoolStrategy';
 import {
@@ -100,6 +101,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 }) => {
   const storeAccounts = useAccountStore((s) => s.accounts);
   const customTags = useAccountStore((s) => s.customTags);
+  const suppressedHostSyncEmails = useAccountStore((s) => s.suppressedHostSyncEmails);
   const storeQuotas = useAccountStore((s) => s.quotas);
   const accounts = propAccounts ?? storeAccounts;
   const quotas = propQuotas ?? storeQuotas;
@@ -653,6 +655,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     isPrivacyMode,
     exportMode,
     exportAccountCount,
+    resolvedHostEmails,
     onRefresh,
   });
 
@@ -742,20 +745,10 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       `${t('accountsPoolThreshold' as never) || '换号阈值已更新为'} ${percent}%`,
     );
 
-  const unimportedHostEmail = useMemo(() => {
-    const activeEmails = Object.values(resolvedHostEmails).filter(Boolean);
-
-    const accountEmails = new Set(
-      accounts.map((a) => (a.profile?.email || '').trim().toLowerCase()).filter(Boolean)
-    );
-
-    for (const email of activeEmails) {
-      if (!accountEmails.has(email)) {
-        return email;
-      }
-    }
-    return null;
-  }, [resolvedHostEmails, accounts]);
+  const unimportedHostEmail = useMemo(
+    () => resolveUnimportedHostEmail(resolvedHostEmails, accounts, suppressedHostSyncEmails),
+    [resolvedHostEmails, accounts, suppressedHostSyncEmails]
+  );
 
   const handlersRef = useRef<AccountCardHandlers>({} as AccountCardHandlers);
   handlersRef.current = {

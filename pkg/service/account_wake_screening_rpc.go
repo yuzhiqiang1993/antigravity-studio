@@ -393,16 +393,10 @@ func (s *StudioService) refreshAccountTokenContext(ctx context.Context, refreshT
 		return "", err
 	}
 
-	// 回写新 token 到对应账号
-	accounts := s.accountStore.GetAccounts()
-	for i := range accounts {
-		if accounts[i].Tokens.RefreshToken == refreshToken {
-			accounts[i].Tokens.AccessToken = accessToken
-			accounts[i].Tokens.ExpiryTimestamp = expiresAt
-			if saveErr := s.accountStore.SaveAccount(accounts[i]); saveErr == nil && s.eventBus != nil {
-				s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
-			}
-			break
+	// 仅在账号仍存在且 RefreshToken 未变更时原地更新 AccessToken 与过期时间，避免删号并发下复活已删除账号。
+	if s.accountStore != nil && acc != nil {
+		if committed, saveErr := s.accountStore.UpdateAccessTokenIfPresent(acc.ID, refreshToken, accessToken, expiresAt); saveErr == nil && committed && s.eventBus != nil {
+			s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
 		}
 	}
 	return accessToken, nil

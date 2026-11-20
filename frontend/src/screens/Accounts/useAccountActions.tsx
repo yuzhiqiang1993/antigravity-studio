@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import type { AccountInfo } from '../../types';
 import { StudioApi, type AccountExportFormat } from '../../ipc/bindings';
 import { useAccountStore } from '../../stores/useAccountStore';
@@ -6,12 +7,14 @@ import { notify } from '../../stores/useNotificationStore';
 import { useTranslation } from '../../i18n';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { configSaveErrorMessage } from '../../utils/configSave';
+import { resolveActiveHostNamesForAccount } from './accountActivity';
 import { maskEmail } from './types';
 
 export interface UseAccountActionsParams {
   isPrivacyMode: boolean;
   exportMode: 'copy' | 'file' | null;
   exportAccountCount: number;
+  resolvedHostEmails?: Record<string, string>;
   onRefresh: () => void;
 }
 
@@ -22,6 +25,7 @@ export function useAccountActions({
   isPrivacyMode,
   exportMode,
   exportAccountCount,
+  resolvedHostEmails,
   onRefresh,
 }: UseAccountActionsParams) {
   const { t, language } = useTranslation();
@@ -76,6 +80,9 @@ export function useAccountActions({
     (acc: AccountInfo) => {
       const rawEmail = acc.profile?.email || acc.id;
       const email = isPrivacyMode ? maskEmail(rawEmail) : rawEmail;
+      const activeHostNames = resolveActiveHostNamesForAccount(acc, resolvedHostEmails);
+      const isHostLoggedIn = activeHostNames.length > 0;
+      const hostList = activeHostNames.join(language === 'en-US' ? ', ' : '、');
       const template =
         t('accountsDeleteConfirmMsg') ||
         (language === 'en-US'
@@ -84,23 +91,46 @@ export function useAccountActions({
       const parts = template.split('$email');
 
       notify.confirm({
-        title: t('accountsDeleteConfirmTitle' as never) || '删除账号',
+        title: isHostLoggedIn
+          ? t('accountsDeleteActiveHostTitle')
+          : t('accountsDeleteConfirmTitle' as never) || '删除账号',
+        confirmLabel: isHostLoggedIn
+          ? t('accountsDeleteActiveHostConfirmBtn')
+          : t('accountsDeleteConfirmBtn' as never) || '确定删除',
         message: (
-          <>
-            {parts[0]}
-            <span
-              className="font-medium select-all"
-              style={{ color: 'var(--studio-text-accent, #075985)' }}
-            >
-              {email}
-            </span>
-            {parts[1] ?? ''}
-          </>
+          <div className="space-y-3">
+            <div>
+              {parts[0]}
+              <span
+                className="font-medium select-all"
+                style={{ color: 'var(--studio-text-accent, #075985)' }}
+              >
+                {email}
+              </span>
+              {parts[1] ?? ''}
+            </div>
+            {isHostLoggedIn && (
+              <div
+                className="flex items-start gap-2 rounded-lg border px-3 py-2.5 text-xs leading-relaxed"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, var(--studio-status-warning-container, #FBF0D9) 70%, transparent)',
+                  borderColor: 'var(--studio-badge-warning-border, color-mix(in srgb, var(--studio-status-warning, #92400E) 30%, transparent))',
+                  color: 'var(--studio-status-warning, #92400E)',
+                }}
+              >
+                <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+                <span>{t('accountsDeleteActiveHostWarning', { hosts: hostList })}</span>
+              </div>
+            )}
+          </div>
         ),
         isDestructive: true,
         onConfirm: async () => {
           try {
             await StudioApi.deleteAccount(acc.id);
+            if (acc.profile?.email) {
+              useAccountStore.getState().markHostSyncSuppressed(acc.profile.email);
+            }
             onRefresh();
             notify.success(t('noticeAccountRemoved' as never) || '账号凭据与本地快照已成功删除。');
           } catch (err: any) {
@@ -109,7 +139,7 @@ export function useAccountActions({
         },
       });
     },
-    [isPrivacyMode, language, onRefresh, t]
+    [isPrivacyMode, language, onRefresh, resolvedHostEmails, t]
   );
 
   const handleTogglePin = useCallback(

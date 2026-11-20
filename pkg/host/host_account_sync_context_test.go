@@ -472,3 +472,80 @@ func TestHostAccountSyncContextIDERuntimeFromStateDb(t *testing.T) {
 		t.Fatalf("expected full refresh token imported, got %q", accounts[0].Tokens.RefreshToken)
 	}
 }
+
+func TestHostAccountSyncDoesNotReimportDeletedAccount(t *testing.T) {
+	s, home := newIsolatedHostAccountSync(t)
+	ideEmail := "active-ide@example.com"
+	staticEmail := "static-app@example.com"
+	writeHostAccountSyncCredential(t, home, staticEmail)
+	seedHostAccountSyncSnapshot(s,
+		model.HostDetailedStatus{Type: model.HostTypeIDE, IsRunning: true, ActiveEmail: &ideEmail},
+	)
+	if err := s.SyncContext(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	initial := s.accountStore.GetAccounts()
+	if len(initial) != 2 {
+		t.Fatalf("expected 2 initial synced accounts, got %+v", initial)
+	}
+	for _, acc := range initial {
+		if err := s.accountStore.SaveQuotaSnapshot(acc.ID, model.AccountQuotaSnapshot{
+			AccountID: acc.ID,
+			Email:     acc.Profile.Email,
+			FetchedAt: 123456,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.accountStore.DeleteAccount(acc.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := s.accountStore.GetQuotaSnapshot(acc.ID); ok {
+			t.Fatalf("deleted account %s still has stale quota snapshot", acc.ID)
+		}
+	}
+
+	// 模拟应用重启：重新加载 accounts.v1.json 后，再次同步不得复活已删账号（无论运行态还是静态残留）。
+	reloaded, err := store.NewAccountStore(store.NewAppDataPaths(filepath.Join(home, "studio")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.accountStore = reloaded
+	if err := s.SyncContext(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded.GetAccounts(); len(got) != 0 {
+		t.Fatalf("deleted host accounts were re-imported after sync: %+v", got)
+	}
+	if gotIDE, _ := s.ActiveEmails(); gotIDE != ideEmail {
+		t.Fatalf("runtime host active email should still be observed, got %q", gotIDE)
+	}
+
+	// 未删除的新宿主账号仍正常自动导入。
+	freshEmail := "fresh-app@example.com"
+	seedHostAccountSyncSnapshot(s,
+		model.HostDetailedStatus{Type: model.HostTypeIDE, IsRunning: true, ActiveEmail: &ideEmail},
+		model.HostDetailedStatus{Type: model.HostTypeApp, IsRunning: true, ActiveEmail: &freshEmail},
+	)
+	if err := s.SyncContext(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	afterFresh := reloaded.GetAccounts()
+	if len(afterFresh) != 1 || afterFresh[0].Profile.Email != freshEmail {
+		t.Fatalf("expected only fresh host account imported, got %+v", afterFresh)
+	}
+
+	// 用户显式重新添加后，自动解除该邮箱的抑制。
+	if err := reloaded.SaveAccount(model.AccountInfo{
+		Profile: model.AccountProfile{Email: ideEmail},
+		Tokens:  model.OAuthTokens{RefreshToken: "manual-rt"},
+		Status:  model.AccountStatusActive,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.IsHostSyncSuppressed(ideEmail) {
+		t.Fatalf("explicit SaveAccount did not clear host sync suppression for %s", ideEmail)
+	}
+	if !reloaded.IsHostSyncSuppressed(staticEmail) {
+		t.Fatalf("unrelated suppressed email %s was unexpectedly cleared", staticEmail)
+	}
+}

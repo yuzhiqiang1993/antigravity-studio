@@ -23,10 +23,11 @@ func (s *AccountStore) Load(ctx context.Context) (*model.AccountStoreFile, error
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	res := model.AccountStoreFile{
-		Version:         1,
-		Accounts:        snapshotAccountList(s.accounts),
-		ActiveAccountID: s.activeAccountID,
-		CustomTags:      append([]string{}, s.customTags...),
+		Version:                  1,
+		Accounts:                 snapshotAccountList(s.accounts),
+		ActiveAccountID:          s.activeAccountID,
+		CustomTags:               append([]string{}, s.customTags...),
+		SuppressedHostSyncEmails: slices.Clone(s.suppressedHostSyncEmails),
 	}
 	return &res, nil
 }
@@ -36,8 +37,8 @@ func (s *AccountStore) Save(ctx context.Context, file *model.AccountStoreFile) e
 	if file == nil {
 		return fmt.Errorf("cannot save nil account store file")
 	}
-	return s.mutateAccounts(func(_ []model.AccountInfo, _ string, _ []string) ([]model.AccountInfo, string, []string, bool, error) {
-		return snapshotAccountList(file.Accounts), file.ActiveAccountID, append([]string{}, file.CustomTags...), true, nil
+	return s.mutateAccountsWithSuppression(func(_ []model.AccountInfo, _ string, _ []string, _ []string) ([]model.AccountInfo, string, []string, []string, bool, error) {
+		return snapshotAccountList(file.Accounts), file.ActiveAccountID, append([]string{}, file.CustomTags...), normalizeSuppressedEmails(file.SuppressedHostSyncEmails), true, nil
 	})
 }
 
@@ -156,9 +157,12 @@ func (s *AccountStore) DeleteCustomTag(tag string) error {
 // CleanInvalidAccounts 清理除当前激活账号外所有状态为 ERROR 或已过期的账号
 func (s *AccountStore) CleanInvalidAccounts() (int, error) {
 	removedCount := 0
-	err := s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+	var removedIDs []string
+	err := s.mutateAccountsWithSuppression(func(accounts []model.AccountInfo, activeID string, customTags []string, suppressedEmails []string) ([]model.AccountInfo, string, []string, []string, bool, error) {
 		initialCount := len(accounts)
 		retained := make([]model.AccountInfo, 0, initialCount)
+		removedIDs = nil
+		var removedEmails []string
 
 		for _, acc := range accounts {
 			// 激活账号必须保留
@@ -171,16 +175,24 @@ func (s *AccountStore) CleanInvalidAccounts() (int, error) {
 				acc.Status == model.AccountStatusExpired ||
 				(acc.Tokens.AccessToken == "" && acc.Tokens.RefreshToken == "") ||
 				(acc.Tokens.RefreshToken == "" && IsOAuthTokenExpired(acc.Tokens)) {
+				removedIDs = append(removedIDs, acc.ID)
+				if email := strings.TrimSpace(acc.Profile.Email); email != "" {
+					removedEmails = append(removedEmails, email)
+				}
 				continue
 			}
 			retained = append(retained, acc)
 		}
 
 		removedCount = initialCount - len(retained)
-		return retained, activeID, customTags, removedCount > 0, nil
+		nextSuppressed := addSuppressedEmails(suppressedEmails, removedEmails...)
+		return retained, activeID, customTags, nextSuppressed, removedCount > 0, nil
 	})
 	if err != nil {
 		return 0, err
+	}
+	if len(removedIDs) > 0 {
+		_ = s.deleteQuotaSnapshots(removedIDs...)
 	}
 	return removedCount, nil
 }
@@ -206,6 +218,7 @@ func (s *AccountStore) commitSwitchedAccount(acc model.AccountInfo, writeMirror 
 	s.mu.RLock()
 	accounts := snapshotAccountList(s.accounts)
 	customTags := append([]string{}, s.customTags...)
+	suppressed := slices.Clone(s.suppressedHostSyncEmails)
 	originalBackup := s.requiresInvalidBackup
 	s.mu.RUnlock()
 
@@ -243,8 +256,10 @@ func (s *AccountStore) commitSwitchedAccount(acc model.AccountInfo, writeMirror 
 		accounts[0] = target
 	}
 
+	nextSuppressed := removeSuppressedEmails(suppressed, target.Profile.Email)
+
 	// 两次落盘完成前，绝不向读者发布中间状态。
-	accountsSnap, err := s.writeAccountsFileOnlyLocked(accounts, target.ID, customTags)
+	accountsSnap, err := s.writeAccountsFileOnlyLocked(accounts, target.ID, customTags, nextSuppressed)
 	if err != nil {
 		return err
 	}
@@ -274,6 +289,7 @@ func (s *AccountStore) commitSwitchedAccount(acc model.AccountInfo, writeMirror 
 	s.mu.Lock()
 	s.accounts = accountsSnap
 	s.activeAccountID = target.ID
+	s.suppressedHostSyncEmails = nextSuppressed
 	s.pendingNormalization = false
 	s.mu.Unlock()
 	return nil
@@ -386,6 +402,29 @@ func (s *AccountStore) UpdateTokensIfUnchanged(accountID string, expected, token
 		nextAccounts, nextActiveID := applyTokenUpdate(accounts, activeID, idx, tokens, "", "")
 		committed = true
 		return nextAccounts, nextActiveID, customTags, true, nil
+	})
+	if err != nil {
+		return false, err
+	}
+	return committed, nil
+}
+
+// UpdateAccessTokenIfPresent 仅在账号仍存在且 RefreshToken 未变化时原地更新 AccessToken 与过期时间。
+// 不修改账号状态、LastRefreshedAt 或其他字段，也不复活已删除账号。
+func (s *AccountStore) UpdateAccessTokenIfPresent(accountID string, refreshToken string, accessToken string, expiresAt int64) (bool, error) {
+	if accountID == "" || refreshToken == "" {
+		return false, nil
+	}
+	committed := false
+	err := s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		idx := findAccountIndex(accounts, accountID, accountLookupByID)
+		if idx < 0 || accounts[idx].Tokens.RefreshToken != refreshToken {
+			return nil, "", nil, false, nil
+		}
+		accounts[idx].Tokens.AccessToken = accessToken
+		accounts[idx].Tokens.ExpiryTimestamp = expiresAt
+		committed = true
+		return accounts, activeID, customTags, true, nil
 	})
 	if err != nil {
 		return false, err

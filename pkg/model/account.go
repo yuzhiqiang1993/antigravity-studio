@@ -32,10 +32,11 @@ func IsValidAccount(acc AccountInfo) bool {
 
 // AccountStoreFile 对应 accounts.v1.json 根结构（完整保留 activeAccountId 与 customTags）
 type AccountStoreFile struct {
-	Version         int           `json:"version"`
-	Accounts        []AccountInfo `json:"accounts"`
-	ActiveAccountID string        `json:"activeAccountId,omitempty"`
-	CustomTags      []string      `json:"customTags"`
+	Version                  int           `json:"version"`
+	Accounts                 []AccountInfo `json:"accounts"`
+	ActiveAccountID          string        `json:"activeAccountId,omitempty"`
+	CustomTags               []string      `json:"customTags"`
+	SuppressedHostSyncEmails []string      `json:"suppressedHostSyncEmails,omitempty"`
 }
 
 // AccountsData 保持向后兼容别名
