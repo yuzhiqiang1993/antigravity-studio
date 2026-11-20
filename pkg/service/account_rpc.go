@@ -114,11 +114,19 @@ func (s *StudioService) UpdateAccount(acc model.AccountInfo) error {
 	return s.SaveAccount(acc)
 }
 
+func (s *StudioService) pruneStaleAccountProxyClients() {
+	if s == nil || s.clientRegistry == nil || s.accountStore == nil {
+		return
+	}
+	s.clientRegistry.PruneUnusedProxyClients(s.accountStore.GetAccounts())
+}
+
 // DeleteAccount 删除指定账号
 func (s *StudioService) DeleteAccount(id string) error {
 	if err := s.accountStore.DeleteAccount(id); err != nil {
 		return err
 	}
+	s.pruneStaleAccountProxyClients()
 	s.emitAccountMutation(true)
 	return nil
 }
@@ -157,6 +165,9 @@ func (s *StudioService) CleanInvalidAccounts() (int, error) {
 	count, err := s.accountStore.CleanInvalidAccounts()
 	if err != nil {
 		return 0, err
+	}
+	if count > 0 {
+		s.pruneStaleAccountProxyClients()
 	}
 	s.emitAccountMutation(true)
 	return count, nil
@@ -237,6 +248,7 @@ func (s *StudioService) UpdateAccountProxyConfig(id string, proxyConfig *model.A
 	if err := s.accountStore.UpdateAccountProxyConfig(id, proxyConfig); err != nil {
 		return err
 	}
+	s.pruneStaleAccountProxyClients()
 	s.emitAccountStoreAndPoolChanged()
 	return nil
 }
