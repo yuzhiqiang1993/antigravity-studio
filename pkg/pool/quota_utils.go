@@ -195,6 +195,24 @@ func IsQuotaZero(snap *model.AccountQuotaSnapshot, family string) bool {
 	return false
 }
 
+// HasDepletedQuotaBucket 按真实 RemainingFraction 判定目标额度池是否已有桶确认清零。
+// 与严格准入同口径：展示取整为 0% 的正余额不算清零，仍需刷新确认。
+func HasDepletedQuotaBucket(snap *model.AccountQuotaSnapshot, family string) bool {
+	if snap == nil || snap.IsForbidden || snap.IsError {
+		return false
+	}
+	buckets := FamilyFiveHourQuotas(snap, family)
+	if weekly := FamilyWeeklyQuota(snap, family); weekly != nil {
+		buckets = append(buckets, *weekly)
+	}
+	for _, q := range buckets {
+		if !q.Disabled && (q.IsExhausted || q.RemainingFraction <= 0) {
+			return true
+		}
+	}
+	return false
+}
+
 // IsAccountBelowThreshold 判定账号在指定模型族上的配额是否低于安全门槛（1:1 对齐 CMP AccountQuotaEvaluator.isAccountBelowThreshold）
 func IsAccountBelowThreshold(snap *model.AccountQuotaSnapshot, family string, thresholdPercent int) bool {
 	if snap == nil || snap.IsForbidden || snap.IsError {
