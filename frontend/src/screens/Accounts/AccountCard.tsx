@@ -788,6 +788,8 @@ const CompactQuotaBar: React.FC<{
   unavailable?: boolean;
   descriptionOverride?: string;
   isBlockedByWeekly?: boolean;
+  activeColor?: string;
+  activeStatusLabel?: string;
 }> = ({
   label,
   percentage,
@@ -796,6 +798,8 @@ const CompactQuotaBar: React.FC<{
   unavailable = false,
   descriptionOverride,
   isBlockedByWeekly = false,
+  activeColor,
+  activeStatusLabel,
 }) => {
   const { t, s } = useTranslation();
   const pct = unavailable || isExhausted ? 0 : Math.min(Math.max(percentage ?? 0, 0), 100);
@@ -822,13 +826,33 @@ const CompactQuotaBar: React.FC<{
 
   const tooltipText = `${label}: ${description}${formattedDate ? ` (${formattedDate})` : ''} · ${
     unavailable ? '--%' : `${formatQuotaPercent(pct)}%`
-  }`;
+  }${activeStatusLabel ? ` · ${activeStatusLabel}` : ''}`;
 
   return (
     <StudioTooltip text={tooltipText} position="below">
       <div className="flex h-4 w-full cursor-pointer items-center gap-2">
-        <span className="w-9 shrink-0 text-[11px] font-medium text-[var(--studio-text-secondary,#334155)]">
-          {label}
+        <span
+          className={`flex w-11 shrink-0 items-center gap-1 text-[11px] ${
+            activeColor ? 'font-semibold' : 'font-medium'
+          }`}
+          style={{
+            color: activeColor ?? 'var(--studio-text-secondary,#334155)',
+          }}
+        >
+          <span className="truncate">{label}</span>
+          {activeColor && (
+            <span
+              aria-hidden="true"
+              className="relative inline-flex h-2 w-2 shrink-0 items-center justify-center"
+              style={{ color: activeColor }}
+            >
+              <span className="studio-model-status-pulse absolute h-2 w-2 rounded-full border border-current" />
+              <span
+                className="relative h-1.5 w-1.5 rounded-full"
+                style={{ backgroundColor: activeColor }}
+              />
+            </span>
+          )}
         </span>
         <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--md-sys-color-surface-container-highest)]">
           <div
@@ -1486,6 +1510,9 @@ interface AccountCompactCardBodyProps {
   dotTooltip: string;
   isAnyActive: boolean;
   isServingNow: boolean;
+  isGeminiServing: boolean;
+  isArgonServing: boolean;
+  isClaudeServing: boolean;
   primaryColor: string;
   isAnomaly: boolean;
   displayEmail: string;
@@ -1519,6 +1546,9 @@ const AccountCompactCardBody: React.FC<AccountCompactCardBodyProps> = ({
   dotTooltip,
   isAnyActive,
   isServingNow,
+  isGeminiServing,
+  isArgonServing,
+  isClaudeServing,
   primaryColor,
   isAnomaly,
   displayEmail,
@@ -1657,6 +1687,20 @@ const AccountCompactCardBody: React.FC<AccountCompactCardBodyProps> = ({
           resetTimeEpochSeconds={fiveHour?.resetTimeEpochSeconds}
           isExhausted={isQuotaTrulyExhausted(fiveHour)}
           unavailable={!fiveHour}
+          activeColor={
+            isGeminiServing
+              ? 'var(--studio-model-gemini)'
+              : isClaudeServing
+              ? 'var(--studio-model-claude)'
+              : undefined
+          }
+          activeStatusLabel={
+            isGeminiServing
+              ? t('accountsServingGroupTooltip', { group: 'Gemini' })
+              : isClaudeServing
+              ? t('accountsServingGroupTooltip', { group: 'Claude' })
+              : undefined
+          }
         />
         <CompactQuotaBar
           label={t('accountsQuotaWeeklyShort')}
@@ -1673,13 +1717,59 @@ const AccountCompactCardBody: React.FC<AccountCompactCardBodyProps> = ({
             isExhausted={isQuotaTrulyExhausted(argonWeekly)}
             unavailable={!argonWeekly}
             descriptionOverride={argon?.state === 'shared' ? t('accountsArgonShared') : undefined}
+            activeColor={isArgonServing ? 'var(--studio-model-argon)' : undefined}
+            activeStatusLabel={
+              isArgonServing
+                ? t('accountsServingGroupTooltip', { group: t('accountsPoolArgonWeeklyLabel') })
+                : undefined
+            }
           />
         )}
       </div>
 
-      {/* 3. Footer: 微状态（异常、代理、会话） + 最后更新时间 */}
+      {/* 3. Footer: 微状态（活跃模型组、异常、代理、会话） + 最后更新时间 */}
       <div className="flex h-4 w-full items-center justify-between text-[10px]">
         <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+          {isServingNow && (isGeminiServing || isArgonServing || isClaudeServing) && (
+            <div className="flex shrink-0 items-center gap-1.5 font-semibold">
+              {isGeminiServing && (
+                <span
+                  className="inline-flex items-center gap-1"
+                  style={{ color: 'var(--studio-model-gemini)' }}
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: 'var(--studio-model-gemini)' }}
+                  />
+                  <span>Gemini</span>
+                </span>
+              )}
+              {isArgonServing && (
+                <span
+                  className="inline-flex items-center gap-1"
+                  style={{ color: 'var(--studio-model-argon)' }}
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: 'var(--studio-model-argon)' }}
+                  />
+                  <span>{t('accountsPoolArgonWeeklyLabel')}</span>
+                </span>
+              )}
+              {isClaudeServing && (
+                <span
+                  className="inline-flex items-center gap-1"
+                  style={{ color: 'var(--studio-model-claude)' }}
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: 'var(--studio-model-claude)' }}
+                  />
+                  <span>Claude</span>
+                </span>
+              )}
+            </div>
+          )}
           {anomaly != null && (
             <button
               type="button"
@@ -1898,10 +1988,24 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
     }
   };
 
+  const isGeminiServing = state.modelTab === 'GEMINI' && effectiveGeminiActive(state);
+  const isArgonServing = state.modelTab === 'GEMINI' && effectiveArgonActive(state);
+  const isClaudeServing = state.modelTab === 'CLAUDE' && effectiveClaudeActive(state);
+  const activeServingGroups: string[] = [];
+  if (isGeminiServing) activeServingGroups.push('Gemini');
+  if (isArgonServing) activeServingGroups.push(t('accountsPoolArgonWeeklyLabel'));
+  if (isClaudeServing) activeServingGroups.push('Claude');
+  const servingTooltip =
+    activeServingGroups.length > 0
+      ? t('accountsServingGroupTooltip', { group: activeServingGroups.join(' · ') })
+      : t('accountsServingDotTooltip');
+
   const dotTooltip = isAnyActive
-    ? hostTooltip
+    ? isServingNow
+      ? `${hostTooltip} · ${servingTooltip}`
+      : hostTooltip
     : isServingNow
-    ? t('accountsServingDotTooltip')
+    ? servingTooltip
     : anomaly != null
     ? (anomaly.badgeLabel || anomaly.title || '')
     : t('accountsStandbyDotTooltip');
@@ -1955,6 +2059,9 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
             dotTooltip={dotTooltip}
             isAnyActive={isAnyActive}
             isServingNow={isServingNow}
+            isGeminiServing={isGeminiServing}
+            isArgonServing={isArgonServing}
+            isClaudeServing={isClaudeServing}
             primaryColor={primaryColor}
             isAnomaly={isAnomaly}
             displayEmail={displayEmail}
