@@ -794,3 +794,37 @@ test('quota reset clock catches up on focus/visibility and cleans its single tim
   env.focus();
   env.visibility('visible');
 });
+
+test('coalesced grid order freezes automatic reorders while hovered, updates live item data, and flushes on leave', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const env = environment();
+  const hook = harness(env, (api, props) => api.useCoalescedGridOrder(props.items, props.resetKey, props.frozen));
+
+  const base = [{ id: 'a', pct: 80 }, { id: 'b', pct: 70 }, { id: 'c', pct: 60 }];
+  hook.render({ items: base, resetKey: 'default', frozen: false });
+  assert.deepEqual(hook.output.map((item) => item.id), ['a', 'b', 'c']);
+
+  // 鼠标悬停冻结：顺序变更为 [c, a, b]，且数据已更新，但输出仍保持原顺序且携带最新数据
+  const reordered = [{ id: 'c', pct: 55 }, { id: 'a', pct: 80 }, { id: 'b', pct: 70 }];
+  hook.render({ items: reordered, resetKey: 'default', frozen: true });
+  t.mock.timers.tick(500);
+  assert.deepEqual(hook.output.map((item) => item.id), ['a', 'b', 'c']);
+  assert.equal(hook.output.find((item) => item.id === 'c')?.pct, 55);
+
+  // 悬停期间用户主动切换排序/筛选（resetKey 改变）仍立即生效
+  hook.render({ items: reordered, resetKey: 'manual-sort', frozen: true });
+  assert.deepEqual(hook.output.map((item) => item.id), ['c', 'a', 'b']);
+
+  // 再次悬停冻结并发生自动重排 -> 移出网格后在合并延迟后平滑提交新顺序
+  const nextAuto = [{ id: 'b', pct: 68 }, { id: 'c', pct: 55 }, { id: 'a', pct: 80 }];
+  hook.render({ items: nextAuto, resetKey: 'manual-sort', frozen: true });
+  t.mock.timers.tick(500);
+  assert.deepEqual(hook.output.map((item) => item.id), ['c', 'a', 'b']);
+
+  hook.render({ items: nextAuto, resetKey: 'manual-sort', frozen: false });
+  t.mock.timers.tick(120);
+  assert.deepEqual(hook.output.map((item) => item.id), ['b', 'c', 'a']);
+
+  hook.unmount();
+  env.assertClean();
+});

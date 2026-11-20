@@ -69,7 +69,7 @@ test('sorting pins every confirmed host and explicit empty identities never fall
   assert.deepEqual(sorted(['unknown@test']), alphabetical);
 });
 
-test('omitted host list preserves legacy and fallback priority without changing active-session sorting', () => {
+test('omitted host list preserves legacy and fallback priority and keeps active sessions decoupled from card order', () => {
   const accounts = ['z-primary', 'y-serving', 'b-legacy', 'a-idle'].map((id) => ({
     id, profile: { email: `${id}@test` }, has_usable_credential: true,
   }));
@@ -87,8 +87,7 @@ test('omitted host list preserves legacy and fallback priority without changing 
   assert.deepEqual(sorted({ ...fallback, ideActiveEmail: 'b-legacy@test' }),
     ['b-legacy', 'a-idle', 'y-serving', 'z-primary']);
   assert.deepEqual(sorted({ ...fallback, ideActiveEmail: 'unknown@test' }), alphabetical);
-  assert.deepEqual(sorted({ ...fallback, activeHostEmails: [], currentlyActiveAccountIds: new Set(['y-serving']) }),
-    ['y-serving', 'a-idle', 'b-legacy', 'z-primary']);
+  assert.deepEqual(sorted({ ...fallback, activeHostEmails: [] }), alphabetical);
   assert.deepEqual(sorted({ ...fallback, activeHostEmails: ['b-legacy@test'], pinActive: false }), alphabetical);
   assert.deepEqual(sorted({ ...fallback, activeHostEmails: [] }, 'DESC'), [...alphabetical].reverse());
 });

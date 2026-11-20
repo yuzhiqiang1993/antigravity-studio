@@ -19,8 +19,6 @@ import {
   GitBranch,
   Gift,
   Globe,
-  Lock,
-  LockOpen,
 } from 'lucide-react';
 import {
   RefreshIcon,
@@ -92,8 +90,6 @@ export interface AccountsTopBarProps {
   onSortModeChange: (mode: AccountsSortMode) => void;
   direction: AccountsSortDirection;
   onDirectionChange: (direction: AccountsSortDirection) => void;
-  isSortLocked?: boolean;
-  onToggleSortLock?: () => void;
   modelTab: AccountModelTab;
   onAddAccountClick: () => void;
   isRefreshingQuotas: boolean;
@@ -157,8 +153,6 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
   onSortModeChange,
   direction,
   onDirectionChange,
-  isSortLocked = false,
-  onToggleSortLock,
   modelTab,
   onAddAccountClick,
   isRefreshingQuotas,
@@ -200,7 +194,6 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
   const validAccountCount = exportAccountCount;
 
   const hasPreference = hasDisplayPreference(sortMode, direction, modelTab);
-  const isSortChipHighlighted = hasPreference || isSortLocked;
   const sortLabel = sortTabAwareChipLabel(
     sortMode,
     direction,
@@ -215,10 +208,6 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
     sortMode === 'DEFAULT' || sortMode === 'CLAUDE_PRIORITY'
       ? t('accountsRoutingDirectionHint')
       : `${t('accountsDirectionSection')}: ${directionLabel(direction, t as unknown as Record<string, string>)} → ${directionLabel(oppositeDirection(direction), t as unknown as Record<string, string>)}`;
-
-  const sortLockTooltip = isSortLocked
-    ? t('accountsSortUnlockTooltip')
-    : t('accountsSortLockTooltip');
 
   const isAutoRefreshActive =
     quotaAutoRefreshEnabled &&
@@ -241,16 +230,16 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
       })
     : t('accountsAutoRefreshDisabledTooltip' as never);
 
-  const chipContainer = isSortChipHighlighted
+  const chipContainer = hasPreference
     ? 'var(--md-sys-color-primary-container, #E0F2FE)'
     : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 40%, transparent)';
-  const chipBorder = isSortChipHighlighted
+  const chipBorder = hasPreference
     ? 'var(--md-sys-color-primary, #0284C7)'
     : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)';
-  const chipContent = isSortChipHighlighted
+  const chipContent = hasPreference
     ? 'var(--md-sys-color-on-primary-container, #075985)'
     : 'var(--md-sys-color-on-surface, #0F172A)';
-  const chipIcon = isSortChipHighlighted
+  const chipIcon = hasPreference
     ? 'var(--md-sys-color-on-primary-container, #075985)'
     : 'var(--studio-icon-base, #334155)';
 
@@ -302,7 +291,7 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
                   )}
                   <span
                     className="truncate text-[12px]"
-                    style={{ color: chipContent, fontWeight: isSortChipHighlighted ? 700 : 500 }}
+                    style={{ color: chipContent, fontWeight: hasPreference ? 700 : 500 }}
                   >
                     {sortLabel}
                   </span>
@@ -330,46 +319,6 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
                   )}
                 </button>
               </StudioTooltip>
-
-              {onToggleSortLock && (
-                <>
-                  <span
-                    className="h-4 w-px shrink-0"
-                    style={{
-                      backgroundColor: `color-mix(in srgb, ${chipBorder} 55%, transparent)`,
-                    }}
-                  />
-
-                  <StudioTooltip text={sortLockTooltip} className="h-full">
-                    <button
-                      type="button"
-                      disabled={!isSortLocked && accounts.length === 0}
-                      onClick={onToggleSortLock}
-                      aria-pressed={isSortLocked}
-                      aria-label={
-                        isSortLocked
-                          ? t('accountsSortUnlockAriaLabel')
-                          : t('accountsSortLockAriaLabel')
-                      }
-                      className="flex h-full w-8 cursor-pointer items-center justify-center transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_6%,transparent)] disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      {isSortLocked ? (
-                        <Lock
-                          size={14}
-                          strokeWidth={2.2}
-                          style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
-                        />
-                      ) : (
-                        <LockOpen
-                          size={14}
-                          strokeWidth={1.9}
-                          style={{ color: chipIcon }}
-                        />
-                      )}
-                    </button>
-                  </StudioTooltip>
-                </>
-              )}
             </div>
 
             <StudioDropdownMenu

@@ -1,0 +1,194 @@
+import { useCallback } from 'react';
+import type { AccountInfo } from '../../types';
+import { StudioApi, type AccountExportFormat } from '../../ipc/bindings';
+import { useAccountStore } from '../../stores/useAccountStore';
+import { notify } from '../../stores/useNotificationStore';
+import { useTranslation } from '../../i18n';
+import { copyTextToClipboard } from '../../utils/clipboard';
+import { configSaveErrorMessage } from '../../utils/configSave';
+import { maskEmail } from './types';
+
+export interface UseAccountActionsParams {
+  isPrivacyMode: boolean;
+  exportMode: 'copy' | 'file' | null;
+  exportAccountCount: number;
+  onRefresh: () => void;
+}
+
+/**
+ * 封装账号主页的配额刷新、删除、置顶、失效清理、凭据复制与导出等业务操作。
+ */
+export function useAccountActions({
+  isPrivacyMode,
+  exportMode,
+  exportAccountCount,
+  onRefresh,
+}: UseAccountActionsParams) {
+  const { t, language } = useTranslation();
+
+  const handleRefreshAllQuotas = useCallback(async () => {
+    if (useAccountStore.getState().isRefreshingAll) return;
+    notify.info(t('accountsRefreshingTooltip' as never) || '正在刷新全部账号额度...');
+    try {
+      const results = Object.values(await useAccountStore.getState().refreshQuotas());
+      const failures = results.filter((result) => !result.success);
+      if (failures.length > 0) {
+        const message = t('noticeQuotasRefreshSummary', {
+          successCount: results.length - failures.length,
+          failedCount: failures.length,
+        });
+        const details = failures
+          .map(
+            (result) =>
+              `${isPrivacyMode ? maskEmail(result.email) : result.email || result.accountId}: ${result.message || t('commonError')}`
+          )
+          .join('\n');
+        notify[failures.length === results.length ? 'error' : 'warning'](`${message}\n${details}`);
+      } else if (results.length > 0) {
+        notify.success(t('noticeQuotasUpdatedAll'));
+      } else {
+        notify.info(t('noticeQuotasRefreshEmpty'));
+      }
+    } catch (err: any) {
+      notify.error(t('noticeQuotasUpdateFailedAll', { error: err?.message || t('commonError') }));
+    }
+  }, [isPrivacyMode, t]);
+
+  const handleRefreshSingleAccount = useCallback(
+    async (accountId: string) => {
+      const state = useAccountStore.getState();
+      if (state.refreshingAccountIds.has(accountId) || state.isRefreshingAll) return;
+      try {
+        const result = await state.refreshAccountQuota(accountId);
+        if (!result.success) {
+          notify.error(t('noticeQuotaRefreshFailedSingle', { error: result.message || t('commonError') }));
+          return;
+        }
+        notify.success(t('noticeQuotaRefreshedSingle'));
+      } catch (err: any) {
+        notify.error(t('noticeQuotaRefreshFailedSingle', { error: err?.message || t('commonError') }));
+      }
+    },
+    [t]
+  );
+
+  const handleDeleteAccount = useCallback(
+    (acc: AccountInfo) => {
+      const rawEmail = acc.profile?.email || acc.id;
+      const email = isPrivacyMode ? maskEmail(rawEmail) : rawEmail;
+      const template =
+        t('accountsDeleteConfirmMsg') ||
+        (language === 'en-US'
+          ? 'Are you sure you want to remove $email?\n\nIt will no longer participate in scheduling, and quota monitoring will stop.'
+          : '确定移除账号 $email 吗？\n\n移除后该账号将不再参与调度，同时停止配额刷新与监控。');
+      const parts = template.split('$email');
+
+      notify.confirm({
+        title: t('accountsDeleteConfirmTitle' as never) || '删除账号',
+        message: (
+          <>
+            {parts[0]}
+            <span
+              className="font-medium select-all"
+              style={{ color: 'var(--studio-text-accent, #075985)' }}
+            >
+              {email}
+            </span>
+            {parts[1] ?? ''}
+          </>
+        ),
+        isDestructive: true,
+        onConfirm: async () => {
+          try {
+            await StudioApi.deleteAccount(acc.id);
+            onRefresh();
+            notify.success(t('noticeAccountRemoved' as never) || '账号凭据与本地快照已成功删除。');
+          } catch (err: any) {
+            notify.error(err?.message || t('commonError' as never) || '无法删除账号。');
+          }
+        },
+      });
+    },
+    [isPrivacyMode, language, onRefresh, t]
+  );
+
+  const handleTogglePin = useCallback(
+    async (accountId: string) => {
+      try {
+        await StudioApi.togglePinAccount(accountId);
+        onRefresh();
+        notify.success(t('noticePinUpdated' as never) || '账号置顶状态已更新');
+      } catch (err: any) {
+        notify.error(err?.message || t('commonError' as never) || '置顶操作失败');
+      }
+    },
+    [onRefresh, t]
+  );
+
+  const handleCleanInvalidAccounts = useCallback(async () => {
+    try {
+      const removed = await StudioApi.cleanInvalidAccounts();
+      if (removed > 0) {
+        notify.success(`${t('noticeCleanAccountsSuccess' as never) || '已成功清理失效账号'}: ${removed}`);
+      } else {
+        notify.info(t('noticeCleanAccountsNone' as never) || '没有需要清理的失效账号');
+      }
+      onRefresh();
+    } catch (err: any) {
+      notify.error(err?.message || t('noticeCleanAccountsFailed' as never) || '清理失效账号失败');
+    }
+  }, [onRefresh, t]);
+
+  const handleAccountExport = useCallback(
+    async (format: AccountExportFormat): Promise<boolean> => {
+      if (!exportMode) return false;
+      try {
+        if (exportMode === 'file') {
+          const title =
+            format === 'cpa' && exportAccountCount > 1
+              ? t('accountsExportDirectoryDialogTitle')
+              : t('accountsExportDialogTitle');
+          const path = await StudioApi.exportAccountsToFile(format, title);
+          if (!path) return false;
+          notify.success(t('accountsExportSuccessNotice', { filename: path }));
+          return true;
+        }
+        const content = await StudioApi.exportAccountsForFormat(format);
+        return await copyTextToClipboard(content, t('accountsExportCopiedNotice', { count: exportAccountCount }));
+      } catch (error) {
+        const key = exportMode === 'file' ? 'accountsExportFailedNotice' : 'accountsExportCopyFailedNotice';
+        notify.error(t(key, { error: configSaveErrorMessage(error) }));
+        return false;
+      }
+    },
+    [exportAccountCount, exportMode, t]
+  );
+
+  const handleCopyToken = useCallback(
+    async (acc: AccountInfo) => {
+      try {
+        const token = await StudioApi.getAccountToken(acc.id);
+        await copyTextToClipboard(token, t('accountsExportCopiedNotice', { count: 1 }));
+      } catch (error) {
+        notify.error(t('accountsExportCopyFailedNotice', { error: configSaveErrorMessage(error) }));
+      }
+    },
+    [t]
+  );
+
+  const handleCopyEmail = useCallback((acc: AccountInfo) => {
+    const email = acc.profile?.email || acc.id;
+    void copyTextToClipboard(email, '已复制邮箱地址');
+  }, []);
+
+  return {
+    handleRefreshAllQuotas,
+    handleRefreshSingleAccount,
+    handleDeleteAccount,
+    handleTogglePin,
+    handleCleanInvalidAccounts,
+    handleAccountExport,
+    handleCopyToken,
+    handleCopyEmail,
+  };
+}

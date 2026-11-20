@@ -225,7 +225,7 @@ async function main() {
   );
 
   check(
-    'sorter pinActive off ignores serving rank',
+    'sorter pinActive off ignores host pinning',
     calculateDisplayAccounts(
       [account('a', 'a@test.com'), account('b', 'b@test.com')],
       '',
@@ -237,7 +237,7 @@ async function main() {
       now,
       {
         pinActive: false,
-        currentlyActiveAccountIds: new Set(['b']),
+        activeHostEmails: ['b@test.com'],
       }
     ).map((acc) => acc.id),
     ['a', 'b']
@@ -331,18 +331,17 @@ async function main() {
 
   const priorityAccounts = [
     account('normal-a', 'a@test.com', { is_active: true, is_pinned: true }),
-    account('normal-b', 'b@test.com'), account('active', 'y@test.com'),
+    account('normal-b', 'b@test.com'), account('normal-y', 'y@test.com'),
     account('host', ' Z@test.com '), account('bad-host', 'bad@test.com', { status: 'EXPIRED' }),
-    account('bad-active', 'empty@test.com'),
+    account('bad-empty', 'empty@test.com'),
   ];
   for (const direction of ['ASC', 'DESC']) {
     check(`sorter fixed priorities survive ${direction}`, calculateDisplayAccounts(
       priorityAccounts, '', 'EMAIL_ASC', direction,
-      { 'bad-active': weeklyQuota('bad-active', now + 5000, 0) }, null, 'GEMINI', now,
-      { ideActiveEmail: 'z@test.com', appCliActiveEmail: 'bad@test.com',
-        currentlyActiveAccountIds: new Set(['active', 'bad-active']) }
-    ).map((acc) => acc.id), ['host', 'bad-host', 'active',
-      ...(direction === 'ASC' ? ['normal-a', 'normal-b'] : ['normal-b', 'normal-a']), 'bad-active']);
+      { 'bad-empty': weeklyQuota('bad-empty', now + 5000, 0) }, null, 'GEMINI', now,
+      { ideActiveEmail: 'z@test.com', appCliActiveEmail: 'bad@test.com' }
+    ).map((acc) => acc.id), ['host', 'bad-host',
+      ...(direction === 'ASC' ? ['normal-a', 'normal-b', 'normal-y'] : ['normal-y', 'normal-b', 'normal-a']), 'bad-empty']);
   }
   check('sorter primary without host login is ordinary', calculateDisplayAccounts(
     [account('primary', 'z@test.com', { is_active: true }), account('idle', 'a@test.com')],
@@ -417,25 +416,33 @@ async function main() {
     ).map((acc) => acc.id), direction === 'ASC' ? ['early', 'late'] : ['late', 'early']);
   }
 
-  // 锁定排序快照与回放：保持筛选下当前可见顺序无位移、清空筛选后全局槽位不乱跳、新账号追加末尾
-  const { buildLockedOrderSnapshot, applyLockedAccountOrder } = accountsSorter;
+  // 运行态热滞留稳定分区：宿主保持第一层置顶，活跃/热滞留可用账号按 FIFO 顺序紧随其后，耗尽/不可用账号仍沉底
+  const { applyActivePromotionOrder } = accountsSorter;
+  const promoAccounts = [
+    account('host', 'host@test.com'),
+    account('a-idle', 'a@test.com'),
+    account('b-second', 'b@test.com'),
+    account('c-first', 'c@test.com'),
+    account('d-exhausted', 'd@test.com'),
+  ];
+  const promoQuotas = {
+    'd-exhausted': weeklyQuota('d-exhausted', now + 5000, 0),
+  };
   check(
-    'locked snapshot preserves full slots while keeping rendered subset order',
-    buildLockedOrderSnapshot(['d', 'b'], ['a', 'b', 'c', 'd']),
-    ['a', 'd', 'c', 'b'],
+    'applyActivePromotionOrder promotes available active accounts in FIFO order below host and keeps exhausted at tail',
+    applyActivePromotionOrder(
+      promoAccounts,
+      new Map([['c-first', 1], ['b-second', 2], ['d-exhausted', 3]]),
+      promoQuotas,
+      'GEMINI',
+      { activeHostEmails: ['host@test.com'], pinActive: true }
+    ).map((acc) => acc.id),
+    ['host', 'c-first', 'b-second', 'a-idle', 'd-exhausted'],
   );
   check(
-    'locked snapshot matches rendered order when unfiltered',
-    buildLockedOrderSnapshot(['c', 'a', 'b'], ['a', 'b', 'c']),
-    ['c', 'a', 'b'],
-  );
-  check(
-    'applyLockedAccountOrder freezes existing cards and appends new accounts at tail',
-    applyLockedAccountOrder(
-      [{ id: 'new1' }, { id: 'b' }, { id: 'new2' }, { id: 'a' }],
-      ['a', 'deleted', 'b'],
-    ).map((item) => item.id),
-    ['a', 'b', 'new1', 'new2'],
+    'applyActivePromotionOrder preserves reference when no promoted accounts change order',
+    applyActivePromotionOrder(promoAccounts, new Map(), promoQuotas, 'GEMINI', { activeHostEmails: ['host@test.com'] }) === promoAccounts,
+    true,
   );
 
   // 超时解析必须遵守 CMP 的 coerceAtLeast 下限语义（0/负数被下限吸收，而非回落默认值）

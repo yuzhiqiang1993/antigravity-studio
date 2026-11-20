@@ -28,10 +28,6 @@ export interface AccountState {
   sortMode: AccountsSortMode;
   /** 账号页面：排序方向，切页后保留 */
   sortDirection: AccountsSortDirection;
-  /** 账号页面：是否锁定列表排序（仅固定展示顺序），切页后保留 */
-  isSortLocked: boolean;
-  /** 账号页面：锁定排序时冻结的账号 ID 序列 */
-  lockedAccountOrder: string[];
 
   isRelayModalOpen: boolean;
   isSwitchModalOpen: boolean;
@@ -58,8 +54,6 @@ export interface AccountState {
   setTierFilter: (value: TierFilterValue) => void;
   setSortMode: (mode: AccountsSortMode) => void;
   setSortDirection: (direction: AccountsSortDirection) => void;
-  lockSortOrder: (orderedIds: string[]) => void;
-  unlockSortOrder: () => void;
   setRelayModalOpen: (open: boolean) => void;
   setSwitchModalOpen: (open: boolean) => void;
   setAnomalyModalOpen: (open: boolean, account?: AccountInfo | null) => void;
@@ -166,8 +160,6 @@ export const useAccountStore = create<AccountState>()((set, get) => {
     tierFilter: 'ALL',
     sortMode: 'DEFAULT',
     sortDirection: 'DESC',
-    isSortLocked: false,
-    lockedAccountOrder: [],
 
     isRelayModalOpen: false,
     isSwitchModalOpen: false,
@@ -310,8 +302,6 @@ export const useAccountStore = create<AccountState>()((set, get) => {
     setTierFilter: (tierFilter) => set({ tierFilter }),
     setSortMode: (sortMode) => set({ sortMode }),
     setSortDirection: (sortDirection) => set({ sortDirection }),
-    lockSortOrder: (orderedIds) => set({ isSortLocked: true, lockedAccountOrder: [...orderedIds] }),
-    unlockSortOrder: () => set({ isSortLocked: false, lockedAccountOrder: [] }),
     setRelayModalOpen: (isRelayModalOpen) => set({ isRelayModalOpen }),
     setSwitchModalOpen: (isSwitchModalOpen) => set({ isSwitchModalOpen }),
     setAnomalyModalOpen: (isAnomalyModalOpen, anomalyAccount = null) =>

@@ -3,7 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
 import { StudioApi } from '../../ipc/bindings';
-import type { AccountExportFormat, AccountWakeProgress as BackendWakeProgress } from '../../ipc/bindings';
+import type { AccountWakeProgress as BackendWakeProgress } from '../../ipc/bindings';
 import { notify } from '../../stores/useNotificationStore';
 import { useAccountStore } from '../../stores/useAccountStore';
 import { useModelStore } from '../../stores/useModelStore';
@@ -20,7 +20,6 @@ import {
   AccountPoolRelayStrategy,
   type AccountModelTab,
   type AccountCardState,
-  type AccountOperationFeedback,
   isClaudeEligibleAccount,
   isAccountPoolMember,
   modelTabFamilyKey,
@@ -30,15 +29,17 @@ import {
   DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
 } from './types';
 import {
-  applyLockedAccountOrder,
-  buildLockedOrderSnapshot,
+  applyActivePromotionOrder,
   calculateDisplayAccounts,
 } from './displaySorter';
+import { useStickyActivePromotion } from './activePromotionTracker';
 import { runtimeSchedulingGroup, type SchedulingGroup } from './modelCapabilities';
 import { resolveTierGroup, type TierGroup } from './tierResolver';
 import { TierFilterChips, type TierFilterOption } from './TierFilterChips';
 import { useCoalescedGridOrder, useFlipGridAnimation } from '../../hooks/useFlipGridAnimation';
 import { useAccountsTransition } from './useAccountsTransition';
+import { useAccountSwitchFeedback } from './useAccountSwitchFeedback';
+import { useAccountActions } from './useAccountActions';
 import { useQuotaResetClock } from '../../hooks/useQuotaResetClock';
 import {
   accountSessionSignature,
@@ -46,7 +47,6 @@ import {
   collectActiveAccountRelays,
   resolveAccountHostEmails,
 } from './accountActivity';
-import { copyTextToClipboard } from '../../utils/clipboard';
 import { accountPoolStrategyLabel } from '../../utils/accountPoolStrategy';
 import {
   hasModelDispatchRules,
@@ -126,15 +126,11 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const setTierFilter = useAccountStore((s) => s.setTierFilter);
 
 
-  // 3. 排序模式、升降序与排序锁定
+  // 3. 排序模式与升降序
   const sortMode = useAccountStore((s) => s.sortMode);
   const setSortMode = useAccountStore((s) => s.setSortMode);
   const sortDirection = useAccountStore((s) => s.sortDirection);
   const setSortDirection = useAccountStore((s) => s.setSortDirection);
-  const isSortLocked = useAccountStore((s) => s.isSortLocked);
-  const lockedAccountOrder = useAccountStore((s) => s.lockedAccountOrder);
-  const lockSortOrder = useAccountStore((s) => s.lockSortOrder);
-  const unlockSortOrder = useAccountStore((s) => s.unlockSortOrder);
 
   // 4. 脱敏模式（对齐 CMP 全局 ActivityRepository.isPrivacyMode）
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
@@ -267,23 +263,17 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const [claudeScreeningAccountId, setClaudeScreeningAccountId] = useState<string | null>(null);
   const [claudeScreeningProgress, setClaudeScreeningProgress] = useState<ClaudeScreeningProgress | null>(null);
   const [accountWakeProgress, setAccountWakeProgress] = useState<BackendWakeProgress | null>(null);
-  const [switchingAccountId, setSwitchingAccountId] = useState<string | null>(null);
-  const [switchFeedbackByAccountId, setSwitchFeedbackByAccountId] = useState<
-    Record<string, AccountOperationFeedback>
-  >({});
-  const feedbackTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
-
-  useEffect(() => {
-    return () => {
-      feedbackTimersRef.current.forEach((timer) => window.clearTimeout(timer));
-      feedbackTimersRef.current.clear();
-    };
-  }, []);
+  const {
+    switchingAccountId,
+    setSwitchingAccountId,
+    switchFeedbackByAccountId,
+    beginSwitchFeedback,
+    finishSwitchFeedback,
+  } = useAccountSwitchFeedback(t('accountsSwitching'));
   const [relayPreviewGroup, setRelayPreviewGroup] = useState<SchedulingGroup>(modelTabFamilyKey(modelTab));
   const [relayPreview, setRelayPreview] = useState<{ group: SchedulingGroup; revision: number | null; accounts: AccountInfo[] } | null>(null);
   const topRelayAccounts = relayPreview?.group === relayPreviewGroup && relayPreview.revision === configRevision ? relayPreview.accounts : [];
   const [activeRelayAssignments, setActiveRelayAssignments] = useState<any[]>([]);
-  const switchFeedbackSequence = useRef(0);
 
   const refreshServingState = React.useCallback(async () => {
     try {
@@ -562,16 +552,9 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     [activeTabRelays, accounts, resolvedHostEmails, relayConfig.candidate_min_percent, isPrivacyMode, t]
   );
 
-  // 过滤与排序后的展示列表；边界时钟只负责使 memo 失效，评分使用重算时的当前时间。
+  // 过滤与排序后的展示列表；与在途活跃请求解耦（活跃状态由卡片流光体现），避免选中/释放时卡片反复跳动。
   const displayAccounts = useMemo(() => {
     // 与卡片共用四宿主身份；全部清空时不能把默认主号重新当成运行中的宿主。
-    const servingAccountIds = new Set<string>();
-    for (const [id, activity] of accountActivity) {
-      if (modelTab === 'GEMINI' ? activity.gemini || activity.argon : activity.claude) {
-        servingAccountIds.add(id);
-      }
-    }
-
     return calculateDisplayAccounts(
       targetScopeAccounts,
       searchQuery,
@@ -583,7 +566,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       Math.floor(Date.now() / 1000),
       {
         activeHostEmails: Object.values(resolvedHostEmails),
-        currentlyActiveAccountIds: servingAccountIds,
         candidateMinPercent: relayConfig.candidate_min_percent,
         pinActive: true,
         fallbackHostAccountId: dashboardHostAccount?.id,
@@ -600,70 +582,50 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     availabilityNowSeconds,
     resolvedHostEmails,
     relayConfig.candidate_min_percent,
-    accountActivity,
     dashboardHostAccount?.id,
   ]);
 
-  // 层级筛选在排序结果之后叠加，不改变现有搜索/标签语义；锁定排序时按冻结快照重排
-  const visibleAccounts = useMemo(() => {
-    const filtered = displayAccounts.filter((account) =>
-      tierFilter === 'ALL' || resolveTierGroup(quotas[account.id], account.status) === tierFilter);
-    return isSortLocked ? applyLockedAccountOrder(filtered, lockedAccountOrder) : filtered;
-  }, [displayAccounts, tierFilter, quotas, isSortLocked, lockedAccountOrder]);
+  // 层级筛选在静态排序结果之后叠加，不改变现有搜索/标签语义
+  const visibleAccounts = useMemo(
+    () => displayAccounts.filter((account) =>
+      tierFilter === 'ALL' || resolveTierGroup(quotas[account.id], account.status) === tierFilter),
+    [displayAccounts, tierFilter, quotas]
+  );
+
+  // 鼠标悬停在卡片网格上时，冻结一切自动重排与滞留退回，防止刚要点击卡片突然跑位；窗口失焦或列表清空自动复位。
+  const [isGridHovered, setIsGridHovered] = useState(false);
+  useEffect(() => {
+    const clearHover = () => setIsGridHovered(false);
+    window.addEventListener('blur', clearHover);
+    return () => window.removeEventListener('blur', clearHover);
+  }, []);
+  useEffect(() => {
+    if (visibleAccounts.length === 0) setIsGridHovered(false);
+  }, [visibleAccounts.length]);
+
+  const validAccountIds = useMemo(
+    () => new Set(accounts.map((acc) => acc.id)),
+    [accounts]
+  );
+  const promotedActiveOrder = useStickyActivePromotion(
+    accountActivity,
+    modelTab,
+    validAccountIds,
+    isGridHovered
+  );
+
+  // 正在活跃或处于 18s 热滞留期的可用非宿主账号按 FIFO 顺序稳定浮至宿主账号之后
+  const promotedVisibleAccounts = useMemo(
+    () => applyActivePromotionOrder(visibleAccounts, promotedActiveOrder, quotas, modelTab, {
+      activeHostEmails: Object.values(resolvedHostEmails),
+      pinActive: true,
+      fallbackHostAccountId: dashboardHostAccount?.id,
+    }),
+    [visibleAccounts, promotedActiveOrder, quotas, modelTab, resolvedHostEmails, dashboardHostAccount?.id]
+  );
 
   const orderResetKey = JSON.stringify([modelTab, searchQuery, selectedTag, tierFilter, sortMode, sortDirection]);
-  const renderedAccounts = useCoalescedGridOrder(visibleAccounts, orderResetKey);
-
-  const handleToggleSortLock = useCallback(() => {
-    if (isSortLocked) {
-      unlockSortOrder();
-      return;
-    }
-    if (accounts.length === 0) return;
-    const servingAccountIds = new Set<string>();
-    for (const [id, activity] of accountActivity) {
-      if (modelTab === 'GEMINI' ? activity.gemini || activity.argon : activity.claude) {
-        servingAccountIds.add(id);
-      }
-    }
-    const allSorted = calculateDisplayAccounts(
-      accounts,
-      '',
-      sortMode,
-      sortDirection,
-      quotas,
-      null,
-      modelTab,
-      Math.floor(Date.now() / 1000),
-      {
-        activeHostEmails: Object.values(resolvedHostEmails),
-        currentlyActiveAccountIds: servingAccountIds,
-        candidateMinPercent: relayConfig.candidate_min_percent,
-        pinActive: true,
-        fallbackHostAccountId: dashboardHostAccount?.id,
-      }
-    );
-    lockSortOrder(
-      buildLockedOrderSnapshot(
-        renderedAccounts.map((acc) => acc.id),
-        allSorted.map((acc) => acc.id)
-      )
-    );
-  }, [
-    isSortLocked,
-    unlockSortOrder,
-    accounts,
-    accountActivity,
-    sortMode,
-    sortDirection,
-    quotas,
-    modelTab,
-    resolvedHostEmails,
-    relayConfig.candidate_min_percent,
-    dashboardHostAccount?.id,
-    lockSortOrder,
-    renderedAccounts,
-  ]);
+  const renderedAccounts = useCoalescedGridOrder(promotedVisibleAccounts, orderResetKey, isGridHovered);
   const gridContainerRef = useFlipGridAnimation(renderedAccounts, {
     animate: true,
     skipPlacement: searchQuery.trim() !== '',
@@ -676,146 +638,23 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     tierFilter,
   });
 
-  // ── 真实操作函数 ──
-
-  const beginSwitchFeedback = (accountId: string): number => {
-    const id = ++switchFeedbackSequence.current;
-    setSwitchFeedbackByAccountId((prev) => ({
-      ...prev,
-      [accountId]: { id, message: t('accountsSwitching'), kind: null },
-    }));
-    return id;
-  };
-
-  const finishSwitchFeedback = (
-    accountId: string,
-    id: number,
-    message: string,
-    kind: 'SUCCESS' | 'WARNING' | 'ERROR'
-  ) => {
-    setSwitchFeedbackByAccountId((prev) => {
-      if (prev[accountId]?.id !== id) return prev;
-      return { ...prev, [accountId]: { id, message, kind } };
-    });
-    const existing = feedbackTimersRef.current.get(accountId);
-    if (existing) window.clearTimeout(existing);
-    const timer = window.setTimeout(() => {
-      feedbackTimersRef.current.delete(accountId);
-      setSwitchFeedbackByAccountId((prev) => {
-        if (prev[accountId]?.id !== id) return prev;
-        const next = { ...prev };
-        delete next[accountId];
-        return next;
-      });
-    }, 2400);
-    feedbackTimersRef.current.set(accountId, timer);
-  };
-
-  // 刷新所有账号配额
-  const handleRefreshAllQuotas = async () => {
-    if (useAccountStore.getState().isRefreshingAll) return;
-    notify.info(t('accountsRefreshingTooltip' as never) || '正在刷新全部账号额度...');
-    try {
-      const results = Object.values(await useAccountStore.getState().refreshQuotas());
-      const failures = results.filter((result) => !result.success);
-      if (failures.length > 0) {
-        const message = t('noticeQuotasRefreshSummary', {
-          successCount: results.length - failures.length,
-          failedCount: failures.length,
-        });
-        const details = failures.map((result) =>
-          `${isPrivacyMode ? maskEmail(result.email) : result.email || result.accountId}: ${result.message || t('commonError')}`
-        ).join('\n');
-        notify[failures.length === results.length ? 'error' : 'warning'](`${message}\n${details}`);
-      } else if (results.length > 0) {
-        notify.success(t('noticeQuotasUpdatedAll'));
-      } else {
-        notify.info(t('noticeQuotasRefreshEmpty'));
-      }
-    } catch (err: any) {
-      notify.error(t('noticeQuotasUpdateFailedAll', { error: err?.message || t('commonError') }));
-    }
-  };
-
-  // 单号立即刷新
-  const handleRefreshSingleAccount = async (accountId: string) => {
-    const state = useAccountStore.getState();
-    if (state.refreshingAccountIds.has(accountId) || state.isRefreshingAll) return;
-    try {
-      const result = await state.refreshAccountQuota(accountId);
-      if (!result.success) {
-        notify.error(t('noticeQuotaRefreshFailedSingle', { error: result.message || t('commonError') }));
-        return;
-      }
-      notify.success(t('noticeQuotaRefreshedSingle'));
-    } catch (err: any) {
-      notify.error(t('noticeQuotaRefreshFailedSingle', { error: err?.message || t('commonError') }));
-    }
-  };
-
-  // 删除账号
-  const handleDeleteAccount = (acc: AccountInfo) => {
-    const rawEmail = acc.profile?.email || acc.id;
-    const email = isPrivacyMode ? maskEmail(rawEmail) : rawEmail;
-    const template =
-      t('accountsDeleteConfirmMsg') ||
-      (language === 'en-US'
-        ? 'Are you sure you want to remove $email?\n\nIt will no longer participate in scheduling, and quota monitoring will stop.'
-        : '确定移除账号 $email 吗？\n\n移除后该账号将不再参与调度，同时停止配额刷新与监控。');
-    const parts = template.split('$email');
-
-    notify.confirm({
-      title: t('accountsDeleteConfirmTitle' as never) || '删除账号',
-      message: (
-        <>
-          {parts[0]}
-          <span
-            className="font-medium select-all"
-            style={{ color: 'var(--studio-text-accent, #075985)' }}
-          >
-            {email}
-          </span>
-          {parts[1] ?? ''}
-        </>
-      ),
-      isDestructive: true,
-      onConfirm: async () => {
-        try {
-          await StudioApi.deleteAccount(acc.id);
-          onRefresh();
-          notify.success(t('noticeAccountRemoved' as never) || '账号凭据与本地快照已成功删除。');
-        } catch (err: any) {
-          notify.error(err?.message || t('commonError' as never) || '无法删除账号。');
-        }
-      },
-    });
-  };
-
-  // 切换置顶
-  const handleTogglePin = async (accountId: string) => {
-    try {
-      await StudioApi.togglePinAccount(accountId);
-      onRefresh();
-      notify.success(t('noticePinUpdated' as never) || '账号置顶状态已更新');
-    } catch (err: any) {
-      notify.error(err?.message || t('commonError' as never) || '置顶操作失败');
-    }
-  };
-
-  // 一键清理失效账号
-  const handleCleanInvalidAccounts = async () => {
-    try {
-      const removed = await StudioApi.cleanInvalidAccounts();
-      if (removed > 0) {
-        notify.success(`${t('noticeCleanAccountsSuccess' as never) || '已成功清理失效账号'}: ${removed}`);
-      } else {
-        notify.info(t('noticeCleanAccountsNone' as never) || '没有需要清理的失效账号');
-      }
-      onRefresh();
-    } catch (err: any) {
-      notify.error(err?.message || t('noticeCleanAccountsFailed' as never) || '清理失效账号失败');
-    }
-  };
+  // ── 账号业务操作（刷新 / 删除 / 置顶 / 失效清理 / 导出 / 复制） ──
+  const exportAccountCount = accounts.filter((account) => account.has_refresh_token === true).length;
+  const {
+    handleRefreshAllQuotas,
+    handleRefreshSingleAccount,
+    handleDeleteAccount,
+    handleTogglePin,
+    handleCleanInvalidAccounts,
+    handleAccountExport,
+    handleCopyToken,
+    handleCopyEmail,
+  } = useAccountActions({
+    isPrivacyMode,
+    exportMode,
+    exportAccountCount,
+    onRefresh,
+  });
 
   const saveRelayConfig = async (
     next: AccountPoolRelayConfig,
@@ -903,28 +742,6 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       `${t('accountsPoolThreshold' as never) || '换号阈值已更新为'} ${percent}%`,
     );
 
-  const exportAccountCount = accounts.filter((account) => account.has_refresh_token === true).length;
-  const handleAccountExport = async (format: AccountExportFormat): Promise<boolean> => {
-    if (!exportMode) return false;
-    try {
-      if (exportMode === 'file') {
-        const title = format === 'cpa' && exportAccountCount > 1
-          ? t('accountsExportDirectoryDialogTitle')
-          : t('accountsExportDialogTitle');
-        const path = await StudioApi.exportAccountsToFile(format, title);
-        if (!path) return false;
-        notify.success(t('accountsExportSuccessNotice', { filename: path }));
-        return true;
-      }
-      const content = await StudioApi.exportAccountsForFormat(format);
-      return await copyTextToClipboard(content, t('accountsExportCopiedNotice', { count: exportAccountCount }));
-    } catch (error) {
-      const key = exportMode === 'file' ? 'accountsExportFailedNotice' : 'accountsExportCopyFailedNotice';
-      notify.error(t(key, { error: configSaveErrorMessage(error) }));
-      return false;
-    }
-  };
-
   const unimportedHostEmail = useMemo(() => {
     const activeEmails = Object.values(resolvedHostEmails).filter(Boolean);
 
@@ -947,20 +764,10 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
       setShowSwitchModal(true);
     },
     onRefresh: handleRefreshSingleAccount,
-    onCopyToken: async (acc) => {
-      try {
-        const token = await StudioApi.getAccountToken(acc.id);
-        await copyTextToClipboard(token, t('accountsExportCopiedNotice', { count: 1 }));
-      } catch (error) {
-        notify.error(t('accountsExportCopyFailedNotice', { error: configSaveErrorMessage(error) }));
-      }
-    },
+    onCopyToken: handleCopyToken,
     onDelete: handleDeleteAccount,
     onTogglePin: handleTogglePin,
-    onCopyEmail: (acc) => {
-      const email = acc.profile?.email || acc.id;
-      copyTextToClipboard(email, '已复制邮箱地址');
-    },
+    onCopyEmail: handleCopyEmail,
     onConfigureProxy: (acc) => {
       setAccountForProxy(acc);
       setShowProxyModal(true);
@@ -1040,17 +847,11 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
           onSearchQueryChange={setSearchQuery}
           sortMode={sortMode}
           onSortModeChange={(mode) => {
-            if (isSortLocked) unlockSortOrder();
             setSortMode(mode);
             setSortDirection(SORT_MODE_DEFAULT_DIRECTION[mode]);
           }}
           direction={sortDirection}
-          onDirectionChange={(dir) => {
-            if (isSortLocked) unlockSortOrder();
-            setSortDirection(dir);
-          }}
-          isSortLocked={isSortLocked}
-          onToggleSortLock={handleToggleSortLock}
+          onDirectionChange={setSortDirection}
           modelTab={modelTab}
           onAddAccountClick={() => setShowAddModal(true)}
           isRefreshingQuotas={isRefreshingAll}
@@ -1158,6 +959,8 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
         ) : (
           <div
             ref={gridContainerRef}
+            onPointerEnter={() => setIsGridHovered(true)}
+            onPointerLeave={() => setIsGridHovered(false)}
             className={
               isCompactMode
                 ? "grid grid-cols-1 min-[540px]:grid-cols-2 min-[880px]:grid-cols-3 min-[1240px]:grid-cols-4 min-[1600px]:grid-cols-5 gap-3 pb-12"
