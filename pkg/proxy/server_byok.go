@@ -16,6 +16,13 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	defer s.activeReqs.Add(-1)
 
 	start := time.Now()
+	releaseLargeBody, slotErr := s.acquireLargeBodySlot(r.Context(), r.ContentLength)
+	if slotErr != nil {
+		s.writeRequestBodyReadError(w, r, start, false, slotErr)
+		return
+	}
+	defer releaseLargeBody()
+
 	bodyBytes, err := readRequestBody(r)
 	if err != nil {
 		s.writeRequestBodyReadError(w, r, start, false, err)

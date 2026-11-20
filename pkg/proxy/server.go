@@ -58,6 +58,7 @@ type Server struct {
 	thoughtSignatures             geminiThoughtSignatureCache
 	sessionCompressions           sessionCompressionTracker
 	unsupportedBYOKParams         sync.Map
+	largeBodySem                  chan struct{}
 }
 
 func NewServer(
@@ -78,6 +79,7 @@ func NewServer(
 		inFlightRegistry: inFlight,
 		pricingCatalog:   pricingCatalog,
 		onEvent:          onEvent,
+		largeBodySem:     make(chan struct{}, maxConcurrentLargeBodies),
 	}
 	inFlight.SetQuotaResolver(func(accID, accEmail, modelName string) string {
 		return srv.resolveQuotaBadgeText(accID, accEmail, modelName)
@@ -572,7 +574,24 @@ func applyCORSHeaders(w http.ResponseWriter, origin string) {
 }
 
 // maxRequestBodyBytes 单请求体上限（多模态 base64、长会话历史与 Checkpointer 压缩留足余量）。
-const maxRequestBodyBytes = 256 << 20
+const (
+	maxRequestBodyBytes      = 256 << 20
+	largeBodyThresholdBytes  = 32 << 20
+	maxConcurrentLargeBodies = 2
+)
+
+// acquireLargeBodySlot 对超过 32 MiB 的超大请求体实施并发闸门保护，避免多张大图 Base64 并发导致峰值 OOM。
+func (s *Server) acquireLargeBodySlot(ctx context.Context, contentLength int64) (func(), error) {
+	if s == nil || s.largeBodySem == nil || contentLength <= largeBodyThresholdBytes {
+		return func() {}, nil
+	}
+	select {
+	case s.largeBodySem <- struct{}{}:
+		return func() { <-s.largeBodySem }, nil
+	case <-ctx.Done():
+		return func() {}, ctx.Err()
+	}
+}
 
 // readRequestBody 读取请求体并施加上限，避免超大报文打爆内存。
 func readRequestBody(r *http.Request) ([]byte, error) {
