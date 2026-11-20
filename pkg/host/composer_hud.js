@@ -431,7 +431,52 @@
     return "";
   }
 
-  function extractReactFiberConversationId(footer) {
+  function hasOwnProp(obj, key) {
+    return Boolean(obj && Object.prototype.hasOwnProperty.call(obj, key));
+  }
+
+  function isExplicitBlankFiberProps(props) {
+    if (!props || typeof props !== "object") {
+      return false;
+    }
+    if (props.inExistingConversation === false || props.draftScopeKey === "__home__") {
+      return true;
+    }
+    var hasConvKey = hasOwnProp(props, "cascadeId") || hasOwnProp(props, "conversationId");
+    if (hasConvKey) {
+      var rawCascade = hasOwnProp(props, "cascadeId") ? props.cascadeId : undefined;
+      var rawConv = hasOwnProp(props, "conversationId") ? props.conversationId : undefined;
+      var hasValidCascade = typeof rawCascade === "string" && sanitizeConvId(rawCascade) !== "";
+      var hasValidConv = typeof rawConv === "string" && sanitizeConvId(rawConv) !== "";
+      if (!hasValidCascade && !hasValidConv) {
+        var cascadeBlank = !hasOwnProp(props, "cascadeId") || rawCascade == null || (typeof rawCascade === "string" && (rawCascade.trim() === "" || isPlaceholderConvId(rawCascade)));
+        var convBlank = !hasOwnProp(props, "conversationId") || rawConv == null || (typeof rawConv === "string" && (rawConv.trim() === "" || isPlaceholderConvId(rawConv)));
+        if (cascadeBlank && convBlank) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function isHomeNewChatView(footer) {
+    if (!footer || typeof footer.closest !== "function") {
+      return false;
+    }
+    if (footer.closest('.agy-home, [data-testid="home-view"], [data-testid="new-chat-view"]')) {
+      return true;
+    }
+    var convView = footer.closest('[data-testid="conversation-view"], [data-testid="subagent-tab-conversation"], [data-testid="side-question-tab-conversation"]');
+    if (!convView) {
+      var dropScope = footer.closest("[data-media-drop-scope]");
+      if (dropScope && typeof dropScope.querySelector === "function" && dropScope.querySelector('[data-testid="home-greeting"]')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function inspectReactFiberConversation(footer) {
     try {
       var card = findComposerCard(footer);
       var input = findComposerInput(footer);
@@ -447,20 +492,27 @@
           for (var k = 0; k < keys.length; k++) {
             var key = keys[k];
             if (key.indexOf("__reactProps$") === 0) {
-              var foundProps = extractIdFromPropsObj(elNode[key]);
+              var rp = elNode[key];
+              if (isExplicitBlankFiberProps(rp)) {
+                return { id: "", explicitBlank: true };
+              }
+              var foundProps = extractIdFromPropsObj(rp);
               if (foundProps) {
-                return foundProps;
+                return { id: foundProps, explicitBlank: false };
               }
             } else if (key.indexOf("__reactFiber$") === 0 || key.indexOf("__reactInternalInstance$") === 0) {
               var fiber = elNode[key];
               for (var hops = 0; fiber && hops < 24; hops++) {
+                if (isExplicitBlankFiberProps(fiber.memoizedProps) || isExplicitBlankFiberProps(fiber.pendingProps)) {
+                  return { id: "", explicitBlank: true };
+                }
                 var fromMemo = extractIdFromPropsObj(fiber.memoizedProps);
                 if (fromMemo) {
-                  return fromMemo;
+                  return { id: fromMemo, explicitBlank: false };
                 }
                 var fromPend = extractIdFromPropsObj(fiber.pendingProps);
                 if (fromPend) {
-                  return fromPend;
+                  return { id: fromPend, explicitBlank: false };
                 }
                 fiber = fiber.return;
               }
@@ -472,7 +524,7 @@
     } catch (_) {
       // 忽略 React 内部属性访问异常
     }
-    return "";
+    return { id: "", explicitBlank: false };
   }
 
   function detectDOMContextWindow(footer) {
@@ -502,10 +554,19 @@
     try {
       var localFooter = footer || findComposerFooter();
 
-      // P1: 从当前 Composer 局部 DOM 节点沿 React Fiber / Props 向上提取真实的 cascadeId
-      var fiberConv = extractReactFiberConversationId(localFooter);
-      if (fiberConv) {
-        return fiberConv;
+      // P0: 明确的新会话主页视图（如 .agy-home / home-greeting），禁止向外层 Fiber、URL 或侧边栏借用旧会话 ID
+      if (isHomeNewChatView(localFooter)) {
+        return "";
+      }
+
+      // P1: 从当前 Composer 局部 DOM 节点沿 React Fiber / Props 向上提取真实的 cascadeId；
+      // 若 Composer 自身已显式声明无会话（如 inExistingConversation=false 或 cascadeId=undefined），立即停止，不向外层 Layout 穿刺。
+      var fiberResult = inspectReactFiberConversation(localFooter);
+      if (fiberResult.id) {
+        return fiberResult.id;
+      }
+      if (fiberResult.explicitBlank) {
+        return "";
       }
 
       // P2: 严格以当前 Footer 的祖先视图查找会话属性，严禁全局抓取侧边栏或隐藏页签
@@ -514,14 +575,16 @@
         var container = localFooter.closest('[data-testid="conversation-view"], [data-testid="subagent-tab-conversation"], [data-testid="side-question-tab-conversation"]');
         if (container) {
           var rawContainerId = container.getAttribute("data-cascade-id") || container.getAttribute("data-conversation-id") || container.getAttribute("data-session-id") || "";
-          if (isPlaceholderConvId(rawContainerId)) {
-            explicitBlankContainer = rawContainerId.trim() !== "";
-          } else {
-            var cleanContainerId = sanitizeConvId(rawContainerId);
-            if (cleanContainerId) {
-              return cleanContainerId;
-            }
+          var trimmedContainerId = rawContainerId.trim();
+          if (trimmedContainerId !== "" && isPlaceholderConvId(trimmedContainerId)) {
+            return "";
           }
+          var cleanContainerId = sanitizeConvId(rawContainerId);
+          if (cleanContainerId) {
+            return cleanContainerId;
+          }
+          // 已位于会话视图内但未绑定有效 ID，禁止回退到 P4 侧边栏的旧选中行
+          explicitBlankContainer = true;
         }
         var ancestorWithId = localFooter.closest("[data-cascade-id], [data-conversation-id], [data-session-id]");
         if (ancestorWithId) {
@@ -2142,6 +2205,8 @@
     state.lastAppliedAt = 0;
     state.lastSubagentRenderKey = "";
     state.lastHostRunning = false;
+    state.hudFitTier = 0;
+    state.hudFitInitialized = false;
     state.pendingRenderData = null;
     if (state.rafId) {
       if (!state.rafFallback && typeof window.cancelAnimationFrame === "function") {
@@ -3068,11 +3133,13 @@
       stopLiveDurationTimer();
       state.liveTimerAnchor = null;
       state.liveLatencyBase = null;
-      var emptyHasSubLive = activeSubCount > 0 || hostRunning;
-      var subOnlyTokens = subagentsData ? numVal(pick(subagentsData, "total_tokens", "totalTokens"), 0) : 0;
-      var subOnlyCost = subagentsData ? numVal(pick(subagentsData, "estimated_cost_usd", "estimatedCostUsd"), 0) : 0;
+      var dataConvId = sanitizeConvId(pick(data, "conversation_id", "conversationId") || "");
+      var isUnboundNewChat = rootSrcKind === "empty" && !dataConvId && !state.lastConversationId;
+      var emptyHasSubLive = !isUnboundNewChat && (activeSubCount > 0 || hostRunning);
+      var subOnlyTokens = isUnboundNewChat ? 0 : (subagentsData ? numVal(pick(subagentsData, "total_tokens", "totalTokens"), 0) : 0);
+      var subOnlyCost = isUnboundNewChat ? 0 : (subagentsData ? numVal(pick(subagentsData, "estimated_cost_usd", "estimatedCostUsd"), 0) : 0);
       var hasRouting = rootSrcKind !== "empty" && hasSnapshotFields(data.routing);
-      var empty = !hasCtx && !emptyHasSubLive && !hasRouting && subOnlyTokens <= 0 && subOnlyCost <= 0;
+      var empty = isUnboundNewChat || (!hasCtx && !emptyHasSubLive && !hasRouting && subOnlyTokens <= 0 && subOnlyCost <= 0);
       setClassFlag(e.hud, "is-streaming", emptyHasSubLive);
       setClassFlag(e.hud, "is-empty", empty);
       setClassFlag(e.top, "is-streaming", emptyHasSubLive);
@@ -3082,8 +3149,8 @@
         hasCtx: hasCtx,
         rootSrcKind: rootSrcKind,
         srcLabel: rootSrcLabel,
-        activeSubagentCount: activeSubCount,
-        hostRunning: hostRunning
+        activeSubagentCount: isUnboundNewChat ? 0 : activeSubCount,
+        hostRunning: isUnboundNewChat ? false : hostRunning
       });
       applyTopStatusDisplay(e, emptyStatus, (emptyStatus.isSubagentLive || emptyStatus.isHostLive) ? "streaming" : "", emptyStatus.title, rootSrcLabel || emptyStatus.popBadge);
       renderRoutingTelemetry(e, data, null, ctxData, rootSrcKind, emptyStatus.routeFallback, "");

@@ -160,6 +160,11 @@ function createFakeDOMSandbox(options = {}) {
         this.children.splice(idx, 1);
         child.parentNode = null;
         child.parentElement = null;
+        const markDisconnected = (node) => {
+          node.isConnected = false;
+          for (const ch of node.children || []) markDisconnected(ch);
+        };
+        markDisconnected(child);
       }
       return child;
     }
@@ -238,6 +243,15 @@ function createFakeDOMSandbox(options = {}) {
       if (part === '.agy-composer-footer') return el.classList.contains('agy-composer-footer');
       if (part === '[data-testid="agent-input-box"]') return el.getAttribute('data-testid') === 'agent-input-box';
       if (part === '[data-testid="conversation-view"]') return el.getAttribute('data-testid') === 'conversation-view';
+      if (part === '[data-testid="home-greeting"]') return el.getAttribute('data-testid') === 'home-greeting';
+      if (part === '[data-testid="home-view"]') return el.getAttribute('data-testid') === 'home-view';
+      if (part === '[data-testid="new-chat-view"]') return el.getAttribute('data-testid') === 'new-chat-view';
+      if (part === '[data-media-drop-scope]') return el.getAttribute('data-media-drop-scope') !== null;
+      if (part === '[data-testid="conversation-row-sidebar"][data-selected="true"][data-cascade-id]') {
+        return el.getAttribute('data-testid') === 'conversation-row-sidebar' &&
+          el.getAttribute('data-selected') === 'true' &&
+          Boolean(el.getAttribute('data-cascade-id'));
+      }
       if (part === 'button[data-testid="model-selector-trigger"]') {
         return el.tagName === 'BUTTON' && el.getAttribute('data-testid') === 'model-selector-trigger';
       }
@@ -2776,4 +2790,154 @@ test('composer_hud ignores red low-quota icon in model selector while keeping co
 
   env.window.__studioHudUnmount();
   assert.equal(env.activeIntervalCount(), 0);
+});
+
+test('composer_hud clears stale metrics on new chat home view and keeps prompt optimize button on text input', async () => {
+  const convOld = '9ac4c3c9-c37c-4163-ba4f-5fec3a8377e4';
+  const env = createFakeDOMSandbox({ cascadeId: convOld, footerWidth: 720 });
+  const body = env.convView.parentNode;
+
+  // 侧边栏保留已选中的旧会话行（模拟切换到全新会话时宿主侧边栏仍保留 data-selected="true"）
+  const sidebarRow = env.document.createElement('div');
+  sidebarRow.setAttribute('data-testid', 'conversation-row-sidebar');
+  sidebarRow.setAttribute('data-selected', 'true');
+  sidebarRow.setAttribute('data-cascade-id', convOld);
+  body.appendChild(sidebarRow);
+
+  // 1. 先在旧会话中渲染完整的 HUD（顶条路由 + 41 轮对话 + 上下文环 + 底栏均耗时）
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: convOld,
+    source_kind: 'gateway',
+    source_label: '网关实时',
+    updated_at: 1000,
+    context: { used_tokens: 119000, limit_tokens: 512000, used_percent: 23 },
+    routing: {
+      strategy_label: '重置优先',
+      account_email: 'demo065@lab.test',
+      quota_badge: '5h 82.30%',
+      display_model: 'gemini-4-neon-xhigh',
+    },
+    performance: {
+      input_tokens: 119000,
+      output_tokens: 1100,
+      first_token_ms: 12150,
+      duration_ms: 17510,
+      tokens_per_second: 109,
+      session_avg_first_token_ms: 12150,
+      session_avg_duration_ms: 17510,
+      session_avg_tokens_per_second: 264,
+      session_steps_count: 41,
+      session_request_count: 439,
+      session_total_tokens: 117300000,
+      session_cost_usd: 87.068,
+      status: 'ok',
+      source_label: '网关实时',
+    },
+  });
+  env.flushRAF();
+  assert.equal(env.topHud().classList.contains('is-empty'), false);
+  assert.equal(env.hud().classList.contains('is-empty'), false);
+  assert.equal(env.hud().querySelector('.agy-studio-hud-seg').classList.contains('is-hidden'), false);
+  assert.equal(env.hud().querySelector('.agy-studio-hud-session-avg').classList.contains('is-hidden'), false);
+
+  // 2. 模拟切换到全新会话主页（.agy-home + home-greeting，无 conversation-view，
+  //    且局部 Composer Fiber 显式传 cascadeId: undefined / inExistingConversation: false，外层 Layout Fiber 仍残留旧 cascadeId）
+  body.removeChild(env.convView);
+  const homeRoot = env.document.createElement('div');
+  homeRoot.className = 'agy-home w-full h-full flex';
+  const dropScope = env.document.createElement('div');
+  dropScope.setAttribute('data-media-drop-scope', '');
+  const greeting = env.document.createElement('div');
+  greeting.setAttribute('data-testid', 'home-greeting');
+  greeting.textContent = "Good to see you, Himelfarb. What's next?";
+  const homeCard = env.document.createElement('div');
+  homeCard.className = 'surface-composer-card';
+  const homeInput = env.document.createElement('div');
+  homeInput.setAttribute('contenteditable', 'true');
+  const homeFooter = env.document.createElement('div');
+  homeFooter.className = 'agy-composer-footer';
+  const homeModelBtn = env.document.createElement('button');
+  homeModelBtn.setAttribute('data-testid', 'model-selector-trigger');
+  homeModelBtn.textContent = 'Gemini 4 Neon High';
+  homeFooter.appendChild(homeModelBtn);
+  homeCard.appendChild(homeInput);
+  homeCard.appendChild(homeFooter);
+  dropScope.appendChild(greeting);
+  dropScope.appendChild(homeCard);
+  homeRoot.appendChild(dropScope);
+  body.appendChild(homeRoot);
+
+  // 模拟 React Fiber：局部 Composer 显式无会话，外层 Layout 仍有旧会话 ID
+  const outerLayoutFiber = { memoizedProps: { cascadeId: convOld }, return: null };
+  const localComposerFiber = {
+    memoizedProps: { cascadeId: undefined, draftScopeKey: '__home__', inExistingConversation: false },
+    return: outerLayoutFiber,
+  };
+  homeFooter['__reactFiber$test'] = localComposerFiber;
+
+  const beforeBridgeLen = env.bridgeCalls.length;
+  env.triggerMutations([{ target: body }]);
+  await new Promise((resolve) => setTimeout(resolve, 75));
+  env.flushRAF();
+
+  const newHud = homeFooter.querySelector('[data-studio-hud="1"]');
+  const newTop = dropScope.querySelector('[data-studio-hud-top="1"]') || env.document.querySelector('[data-studio-hud-top="1"]');
+  assert.ok(newHud, 'HUD host container should mount on new chat footer for prompt optimize entry');
+  assert.ok(newTop, 'Top HUD node should remain in empty hidden state');
+  assert.equal(newTop.classList.contains('is-empty'), true, 'New chat must hide top HUD strip completely');
+  assert.equal(newHud.classList.contains('is-empty'), true, 'New chat must hide bottom HUD telemetry');
+  assert.equal(newHud.querySelector('.agy-studio-hud-seg').classList.contains('is-hidden'), true);
+  assert.equal(newHud.querySelector('.agy-studio-hud-session-avg').classList.contains('is-hidden'), true);
+
+  // 确认 get_metrics 请求发送的是空 conversationId，绝不借用侧边栏或外层 Fiber 的旧 ID
+  const getMetricsCalls = env.bridgeCalls.slice(beforeBridgeLen).filter((c) => c.action === 'get_metrics');
+  assert.ok(getMetricsCalls.length >= 1);
+  assert.equal(getMetricsCalls[getMetricsCalls.length - 1].conversationId, '');
+
+  // 即使后台继续广播旧会话的实时更新，新会话 HUD 也必须保持空白隐藏
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: convOld,
+    source_kind: 'gateway',
+    updated_at: 2000,
+    context: { used_tokens: 125000, limit_tokens: 512000, used_percent: 24 },
+    performance: { input_tokens: 125000, output_tokens: 1200, status: 'ok' },
+  });
+  env.flushRAF();
+  assert.equal(newTop.classList.contains('is-empty'), true);
+  assert.equal(newHud.classList.contains('is-empty'), true);
+
+  // 3. 无输入文字时优化按钮隐藏；输入文字后优化按钮显示且点击可用，同时仍不展示 HUD 统计信息
+  const optBtn = newHud.querySelector('.agy-studio-hud-btn');
+  assert.ok(optBtn);
+  assert.equal(optBtn.classList.contains('is-hidden'), true);
+
+  homeInput.textContent = '帮我排查新会话 HUD 残留问题';
+  env.document.dispatchEvent({ type: 'input', target: homeInput });
+  assert.equal(optBtn.classList.contains('is-hidden'), false, 'Typing text in new chat must show optimize prompt button');
+  assert.equal(newTop.classList.contains('is-empty'), true, 'Typing in new chat must still keep top HUD hidden');
+  assert.equal(newHud.classList.contains('is-empty'), true, 'Bottom HUD remains telemetry-empty while showing optimize button');
+
+  const beforeOptLen = env.bridgeCalls.length;
+  optBtn.click();
+  const optCall = env.bridgeCalls.slice(beforeOptLen).find((c) => c.action === 'optimize_prompt');
+  assert.ok(optCall, 'Clicking optimize button in new chat should invoke optimize_prompt');
+  assert.equal(optCall.conversationId, '');
+  assert.equal(optCall.text, '帮我排查新会话 HUD 残留问题');
+
+  // 4. 即使没有 .agy-home / home-greeting（如移动端首页 pdd），只要 Composer Fiber 显式声明 conversationId: undefined，
+  //    也绝不能穿透拿到外层 Layout 的旧 cascadeId 或侧边栏选中行
+  homeRoot.className = 'w-full h-full flex';
+  dropScope.removeChild(greeting);
+  homeFooter['__reactFiber$test'] = {
+    memoizedProps: { conversationId: undefined },
+    return: outerLayoutFiber,
+  };
+  const beforeMobileLen = env.bridgeCalls.length;
+  env.window.__studioOnMetricsUpdate({ request_refresh: true });
+  const mobileMetricsCalls = env.bridgeCalls.slice(beforeMobileLen).filter((c) => c.action === 'get_metrics');
+  assert.ok(mobileMetricsCalls.length >= 1);
+  assert.equal(mobileMetricsCalls[mobileMetricsCalls.length - 1].conversationId, '');
+  assert.equal(newTop.classList.contains('is-empty'), true);
+
+  env.window.__studioHudUnmount();
 });
