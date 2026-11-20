@@ -16,8 +16,10 @@ const (
 	activitySuccessSQL  = "(status_code >= 200 AND status_code < 400 AND NOT " + activityHasErrorSQL + ")"
 	activityFailedSQL   = "(status_code >= 400 OR " + activityHasErrorSQL + ")"
 	activityPendingSQL  = "((status_code = 0 OR status_code IS NULL) AND NOT " + activityHasErrorSQL + ")"
-	// 仅新增提示词优化不参与对话性能样本，既有辅助任务统计口径不变。
-	activityPerformanceEligibleSQL        = activitySuccessSQL + " AND lower(coalesce(compression_state, '')) <> 'prompt_optimize'"
+	// Studio 主动发起的辅助请求（提示词优化、会话标题生成）不参与对话性能样本，既有宿主辅助任务统计口径不变。
+	activityStudioSessionTitleSQL         = "(lower(coalesce(compression_state, '')) = 'title_generation' AND (lower(coalesce(path, '')) = '/studio/session-title' OR (json_valid(extra_metadata_json) AND lower(coalesce(json_extract(extra_metadata_json, '$.purpose_subtype'), '')) = 'studio_session_title')))"
+	activityStudioAuxiliarySQL            = "(lower(coalesce(compression_state, '')) = 'prompt_optimize' OR " + activityStudioSessionTitleSQL + ")"
+	activityPerformanceEligibleSQL        = activitySuccessSQL + " AND NOT " + activityStudioAuxiliarySQL
 	activityTpsEligibleSQL                = activityPerformanceEligibleSQL + " AND tokens_per_second > 0 AND speed_metrics_version = 5 AND speed_unmeasurable_reason IS NULL"
 	activityAuxiliaryCompressionStatesSQL = "'title_generation', 'chapter_title', 'agent_monitoring', 'web_search', 'terminal_classifier', 'compression_task', 'prompt_optimize'"
 )
@@ -476,8 +478,8 @@ func buildActivityWhereInternal(
 			args = append(args, clauseArgs...)
 		}
 		if filter.OnlyAiChat {
-			// 提示词优化保留在默认 AI 请求列表；其余辅助任务沿用既有排除口径。
-			whereClauses = append(whereClauses, "(lower(coalesce(compression_state, '')) = 'prompt_optimize' OR ((lower(path) LIKE '%generatecontent%' OR lower(path) LIKE '%chat%' OR lower(path) LIKE '%complet%' OR lower(path) LIKE '%messages%' OR lower(path) LIKE '%responses%') AND (compression_state IS NULL OR lower(compression_state) NOT IN ("+activityAuxiliaryCompressionStatesSQL+"))))")
+			// Studio 辅助请求（提示词优化、会话标题生成）保留在默认 AI 请求列表；其余宿主后台辅助任务沿用既有排除口径。
+			whereClauses = append(whereClauses, "("+activityStudioAuxiliarySQL+" OR ((lower(path) LIKE '%generatecontent%' OR lower(path) LIKE '%chat%' OR lower(path) LIKE '%complet%' OR lower(path) LIKE '%messages%' OR lower(path) LIKE '%responses%') AND (compression_state IS NULL OR lower(compression_state) NOT IN ("+activityAuxiliaryCompressionStatesSQL+"))))")
 		}
 	}
 

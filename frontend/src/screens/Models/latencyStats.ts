@@ -14,7 +14,9 @@ export type { ModelLatencyStat };
 /** 活动日志的最小消费契约（只取本模块需要的字段）。 */
 export interface LatencyLogLike {
   status_code: number;
+  path?: string | null;
   compression_state?: string | null;
+  extra_metadata_json?: string | null;
   first_token_ms?: number | null;
   duration_ms: number;
   tokens_per_second?: number | null;
@@ -75,10 +77,17 @@ function isPending(log: LatencyLogLike): boolean {
   return !log.status_code || log.status_code <= 0;
 }
 
-/** 成功请求（2xx / 3xx）；提示词优化不参与主对话耗时与速率统计。 */
+function isStudioSessionTitle(log: LatencyLogLike): boolean {
+  if (log.compression_state?.trim().toLowerCase() !== 'title_generation') return false;
+  if (log.path?.trim().toLowerCase() === '/studio/session-title') return true;
+  return Boolean(log.extra_metadata_json?.includes('"studio_session_title"'));
+}
+
+/** 成功请求（2xx / 3xx）；Studio 辅助调用（提示词优化、会话标题生成）不参与主对话耗时与速率统计。 */
 function isSuccess(log: LatencyLogLike): boolean {
   return !isPending(log) && log.status_code >= 200 && log.status_code < 400 &&
-    log.compression_state?.trim().toLowerCase() !== 'prompt_optimize';
+    log.compression_state?.trim().toLowerCase() !== 'prompt_optimize' &&
+    !isStudioSessionTitle(log);
 }
 
 /** 首字样本：仅统计已完成的成功请求；0ms 是有效样本（1:1 对齐 CMP `firstTokenSamples`）。 */

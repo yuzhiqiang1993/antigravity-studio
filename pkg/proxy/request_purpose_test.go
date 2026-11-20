@@ -81,6 +81,33 @@ func TestPromptOptimizePurposeAndInFlightIsolation(t *testing.T) {
 		t.Fatalf("unknown purpose trusted: %+v", unknown)
 	}
 
+	// Studio 主动发起的会话标题生成（BYOK 代理路径）与提示词优化对齐：显式用途 + operation_id + titles 解析 + 主会话在途隔离。
+	titleReq := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	titleReq.Header.Set("X-Session-Id", "conversation")
+	titleReq.Header.Set("X-Client-Source", "Studio")
+	titleReq.Header.Set("X-Studio-Request-Purpose", "title_generation")
+	titleReq.Header.Set("X-Studio-Operation-Id", "title-op-1")
+	titleSess := s.resolveRequestSessionContext(titleReq, body, titleReq.URL.Path, "", "byok-model")
+	if titleSess.CompressionState != CompressionStateTitleGeneration || titleSess.Purpose.PurposeSubtype != StudioSessionTitlePurposeSubtype ||
+		titleSess.Purpose.OperationID != "title-op-1" || titleSess.ClientSource != "Studio" || !titleSess.IsAuxTask {
+		t.Fatalf("title session context = %+v", titleSess)
+	}
+	titleMeta := make(map[string]any)
+	ApplyPurposeToMetadata(titleMeta, titleSess.Purpose)
+	ExtractResponsePurpose(`{"titles":["优化模型目录复用","对齐标题生成日志"]}`, titleSess.Purpose, titleMeta)
+	if titleMeta["purpose_subtype"] != StudioSessionTitlePurposeSubtype ||
+		titleMeta["title_generation_operation_id"] != "title-op-1" ||
+		titleMeta["generated_title"] != "优化模型目录复用" {
+		t.Fatalf("title metadata = %+v", titleMeta)
+	}
+	titleInFlightID := registry.RegisterSession(titleReq, titleSess.SessionID, titleSess.ClientSource, "", "byok-model", false, titleSess.Purpose)
+	registry.mu.RLock()
+	indexedAfterTitle := registry.bySessionID[titleSess.SessionID]
+	registry.mu.RUnlock()
+	if indexedAfterTitle != mainID || titleInFlightID == mainID {
+		t.Fatalf("studio title generation replaced main session index: got %s want %s", indexedAfterTitle, mainID)
+	}
+
 }
 
 func TestDetectRequestPurposeBeyond16KBAndMetadata(t *testing.T) {

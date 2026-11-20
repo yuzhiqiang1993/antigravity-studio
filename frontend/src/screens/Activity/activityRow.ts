@@ -181,6 +181,7 @@ export function activityAccountTooltip(
 export interface ActivityPurposeDetail {
   subtype?: string;
   promptOptimizeOperationId?: string;
+  titleGenerationOperationId?: string;
   pendingTool?: string;
   pendingTarget?: string;
   stepNumber?: number;
@@ -333,6 +334,7 @@ export function parseActivityPurposeDetail(
     const detail: ActivityPurposeDetail = {
       subtype: str('purpose_subtype'),
       promptOptimizeOperationId: str('prompt_optimize_operation_id'),
+      titleGenerationOperationId: str('title_generation_operation_id'),
       pendingTool: str('pending_tool'),
       pendingTarget: str('pending_target'),
       stepNumber: num('step_number'),
@@ -395,6 +397,9 @@ export function activityPurposeSummary(
   if (state === 'title_generation') {
     if (detail?.generatedTitle) {
       return `${en ? 'Title: ' : '生成标题：'}${detail.generatedTitle}`;
+    }
+    if (detail?.subtype === 'studio_session_title' || detail?.titleGenerationOperationId) {
+      return en ? 'Session title generation model call' : '会话标题生成模型调用';
     }
     return null;
   }

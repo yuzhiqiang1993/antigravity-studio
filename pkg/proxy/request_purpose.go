@@ -531,6 +531,9 @@ func ApplyPurposeToMetadata(meta map[string]any, info RequestPurposeInfo) {
 	if info.CompressionState == CompressionStatePromptOptimize && info.OperationID != "" {
 		meta["prompt_optimize_operation_id"] = info.OperationID
 	}
+	if info.CompressionState == CompressionStateTitleGeneration && info.OperationID != "" {
+		meta["title_generation_operation_id"] = info.OperationID
+	}
 	if info.PendingTool != "" {
 		meta["pending_tool"] = info.PendingTool
 	}
@@ -609,10 +612,22 @@ func cleanGeneratedTitle(raw string) string {
 	if strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}") {
 		var obj map[string]any
 		if json.Unmarshal([]byte(s), &obj) == nil {
+			matched := false
 			for _, k := range []string{"title", "chapter_title", "name"} {
 				if v, ok := obj[k].(string); ok && strings.TrimSpace(v) != "" {
 					s = strings.TrimSpace(v)
+					matched = true
 					break
+				}
+			}
+			if !matched {
+				if arr, ok := obj["titles"].([]any); ok {
+					for _, item := range arr {
+						if v, ok := item.(string); ok && strings.TrimSpace(v) != "" {
+							s = strings.TrimSpace(v)
+							break
+						}
+					}
 				}
 			}
 		}
