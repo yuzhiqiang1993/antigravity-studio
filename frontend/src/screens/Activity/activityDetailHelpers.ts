@@ -389,18 +389,28 @@ export function resolveActivityPurposeMeta(
     (sessionLookupId ? storeSessions.find((item) => item.id === sessionLookupId)?.title?.trim() : '') ||
     '';
 
+  const isStudioTitleGen =
+    compression === 'title_generation' &&
+    (purpose?.subtype === 'studio_session_title' ||
+      Boolean(purpose?.titleGenerationOperationId) ||
+      (log.path || '').trim().replace(/^\/+/, '').toLowerCase() === 'studio/session-title');
+
   const compressionKey =
     compression === 'agent_monitoring'
       ? purpose?.isSecondReview
         ? 'activityContextAgentReviewDesc'
         : 'activityContextAgentMonitoringDesc'
-      : COMPRESSION_KEYS[compression] ?? 'activityContextNormal';
+      : isStudioTitleGen
+        ? 'activityContextStudioTitleGenDesc'
+        : COMPRESSION_KEYS[compression] ?? 'activityContextNormal';
   const fallbackCompressionText =
     compression === 'agent_monitoring'
       ? (purpose?.isSecondReview ? '工具安全复审 (二级校验)' : '工具安全审查 (后台护栏)')
-      : compression === 'chapter_title'
-        ? '对话章节标题生成'
-        : '完整上下文';
+      : isStudioTitleGen
+        ? (en ? 'Auxiliary Model Call for Session Title Generation' : '会话标题生成辅助模型调用')
+        : compression === 'chapter_title'
+          ? '对话章节标题生成'
+          : '完整上下文';
   const compressionText =
     label(compressionKey, fallbackCompressionText) +
     ((compression === 'compressed' || compression === 'compression_task') && log.checkpoint_index != null
@@ -420,6 +430,8 @@ export function resolveActivityPurposeMeta(
         : base;
   } else if (compression === 'prompt_optimize') {
     purposeTriggerReason = label('activityPromptOptimizeTrigger', en ? 'Prompt optimization initiated from this session' : '由当前会话发起的提示词优化');
+  } else if (isStudioTitleGen) {
+    purposeTriggerReason = label('activitySessionTitleTrigger', en ? 'Session title generation initiated from this session' : '由当前会话发起的会话标题生成');
   } else if (compression === 'title_generation') {
     purposeTriggerReason = en ? 'Automatic naming after first conversation turn' : '新会话首轮完成后自动生成标题';
   } else if (compression === 'chapter_title') {
@@ -472,6 +484,7 @@ export function resolveActivityPurposeMeta(
     compressionMetrics,
     sessionTitle,
     compression,
+    isStudioTitleGen,
     compressionText,
     purposeTriggerReason,
     inspectTargetText,

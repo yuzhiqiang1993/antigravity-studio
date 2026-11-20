@@ -179,7 +179,7 @@ func (s *StudioService) notifyInFlightHUD(sessions []model.ActiveSessionNodeStat
 
 	for i := range sessions {
 		sess := &sessions[i]
-		if sess.ActionKind == "prompt_optimize" {
+		if sess.ActionKind == "prompt_optimize" || sess.ActionKind == "title_generation" {
 			continue
 		}
 		if sess.IsRetiring && sess.FlowPhase != model.PhaseCompleted {

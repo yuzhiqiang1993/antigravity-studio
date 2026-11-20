@@ -125,6 +125,12 @@ export function resolveActivityEndpoint(path: string, isEnglish = false): Activi
       zhDesc: '提示词优化辅助模型调用', enDesc: 'Auxiliary model call for prompt optimization',
     }, 'ai_chat', isEnglish);
   }
+  if (clean === 'studio/session-title') {
+    return endpointInfo(path, {
+      zh: '会话标题生成', en: 'Session Title Generation',
+      zhDesc: '会话标题生成辅助模型调用', enDesc: 'Auxiliary model call for session title generation',
+    }, 'ai_chat', isEnglish);
+  }
   if (clean.includes('streamgeneratecontent')) {
     return endpointInfo(path, {
       zh: '流式内容生成', en: 'Stream Generation',

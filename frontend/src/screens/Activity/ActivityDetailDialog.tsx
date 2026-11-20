@@ -161,6 +161,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
     compressionMetrics,
     sessionTitle,
     compression,
+    isStudioTitleGen,
     compressionText,
     purposeTriggerReason,
     inspectTargetText,
@@ -292,6 +293,20 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
                 <DetailRow
                   name={s.activityPromptOptimizeOperationId}
                   value={purpose.promptOptimizeOperationId}
+                  mono
+                />
+              )}
+            </>
+          )}
+          {isStudioTitleGen && (
+            <>
+              <p className="text-xs leading-relaxed" style={{ color: TEXT_SECONDARY }}>
+                {s.activitySessionTitleResultHint}
+              </p>
+              {purpose?.titleGenerationOperationId && (
+                <DetailRow
+                  name={s.activitySessionTitleOperationId}
+                  value={purpose.titleGenerationOperationId}
                   mono
                 />
               )}

@@ -167,9 +167,14 @@ test('prompt optimization uses the same purpose, badge and session for official 
 test('prompt optimization remains a request record without diluting local main-session duration and TPS', () => {
   const main = log({ model_id: 'main', status_code: 200, duration_ms: 10000, first_token_ms: 200,
     tokens_per_second: 25, speed_metrics_version: 5, stall_count: 0 });
-  const auxiliary = [{ ...main, compression_state: 'prompt_optimize', duration_ms: 10, tokens_per_second: 900 }];
+  const auxiliary = [
+    { ...main, compression_state: 'prompt_optimize', duration_ms: 10, tokens_per_second: 900 },
+    { ...main, path: '/studio/session-title', compression_state: 'title_generation',
+      extra_metadata_json: '{"purpose_subtype":"studio_session_title","title_generation_operation_id":"title-op-1"}',
+      duration_ms: 15, tokens_per_second: 850 },
+  ];
   const [stat] = calculateModelLatencyStats([main, ...auxiliary]);
-  assert.equal(stat.totalRequests, 2);
+  assert.equal(stat.totalRequests, 3);
   assert.equal(stat.completedCount, 1);
   assert.equal(stat.averageDurationMs, 10000);
   assert.equal(stat.averageTps, 25);

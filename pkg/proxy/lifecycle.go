@@ -34,19 +34,28 @@ func (s *Server) resolveRequestSessionContext(
 	}
 
 	purpose := DetectRequestPurpose(bodyBytes, pathForPurpose, modelForPurpose)
-	// 显式内部用途优先于待优化正文中的标题、压缩等指令；仅影响归类，不授予请求权限。
-	if r != nil && strings.TrimSpace(r.Header.Get("X-Studio-Request-Purpose")) == string(CompressionStatePromptOptimize) {
-		purpose = RequestPurposeInfo{
-			CompressionState: CompressionStatePromptOptimize,
-			PurposeSubtype:   "prompt_optimize",
-			OperationID:      strings.TrimSpace(r.Header.Get("X-Studio-Operation-Id")),
+	// 显式内部用途优先于待处理正文中的标题、压缩等指令；仅影响归类，不授予请求权限。
+	if r != nil {
+		switch strings.TrimSpace(r.Header.Get("X-Studio-Request-Purpose")) {
+		case string(CompressionStatePromptOptimize):
+			purpose = RequestPurposeInfo{
+				CompressionState: CompressionStatePromptOptimize,
+				PurposeSubtype:   "prompt_optimize",
+				OperationID:      strings.TrimSpace(r.Header.Get("X-Studio-Operation-Id")),
+			}
+		case string(CompressionStateTitleGeneration):
+			purpose = RequestPurposeInfo{
+				CompressionState: CompressionStateTitleGeneration,
+				PurposeSubtype:   "studio_session_title",
+				OperationID:      strings.TrimSpace(r.Header.Get("X-Studio-Operation-Id")),
+			}
 		}
 	}
 	compressionState := purpose.CompressionState
 	isAuxTask := IsAuxiliaryTask(compressionState) || isBackgroundNonAgentRequest(bodyBytes)
 
 	clientSource := ""
-	if compressionState == CompressionStatePromptOptimize && r != nil {
+	if isStudioAuxiliaryPurposeInfo(purpose) && r != nil {
 		clientSource = normalizeClientName(r.Header.Get("X-Client-Source"))
 	}
 	if clientSource == "" {
@@ -263,7 +272,7 @@ func (ar ActivityRecorder) RecordTerminal(p terminalActivityParams) {
 			ResponseModelID:  nonEmptyString(p.Attribution.ResponseModelID),
 		}
 	}
-	metaMap := s.activityUsageMetadataWithIdentity(pricingModelID, pricingIdentity, p.Metrics, p.UsageComplete, p.IsOfficial, p.Session.CompressionState)
+	metaMap := s.activityUsageMetadataWithIdentity(pricingModelID, pricingIdentity, p.Metrics, p.UsageComplete, p.IsOfficial, p.Session.Purpose)
 	ApplyPurposeToMetadata(metaMap, p.Session.Purpose)
 	if p.Metrics != nil {
 		if p.Metrics.OutputText != "" {

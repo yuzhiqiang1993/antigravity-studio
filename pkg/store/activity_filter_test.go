@@ -130,6 +130,27 @@ func TestActivitySearchIncludesPromptOptimization(t *testing.T) {
 	if err != nil || page.Total != 2 || len(page.Items) != 2 || page.Items[0].ID != "byok" || page.Items[1].ID != "official" {
 		t.Fatalf("default AI search lost optimization logs: %+v, %v", page, err)
 	}
+
+	// Studio 主动发起的会话标题生成（官方直连与 BYOK）对齐提示词优化：在 OnlyAiChat 中可见，同时宿主普通 title-gen 仍排除。
+	insertTitle := func(id string, timestamp int64, path, extra string) {
+		t.Helper()
+		_, err := reader.DB().Exec(`INSERT INTO activity_logs
+			(id, timestamp, method, path, status_code, duration_ms, session_id, client_source, compression_state, input_tokens, extra_metadata_json)
+			VALUES (?, ?, 'POST', ?, 200, 1000, 'session', 'Studio', 'title_generation', 0, ?)`,
+			id, timestamp, path, extra)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	insertTitle("studio-title-official", 200, "/studio/session-title", `{"purpose_subtype":"studio_session_title","title_generation_operation_id":"title-op-1"}`)
+	insertTitle("studio-title-byok", 201, "/v1/chat/completions", `{"purpose_subtype":"studio_session_title","title_generation_operation_id":"title-op-2"}`)
+	titlePage, err := reader.QueryLogsMulti(1, 50, "生成标题", "", 0, &model.ActivityLogFilter{OnlyAiChat: true})
+	if err != nil || titlePage.Total != 2 || len(titlePage.Items) != 2 || titlePage.Items[0].ID != "studio-title-byok" || titlePage.Items[1].ID != "studio-title-official" {
+		t.Fatalf("default AI search lost studio title logs: %+v, %v", titlePage, err)
+	}
+	if titlePage.Statistics.DurationSamples != 0 {
+		t.Fatalf("studio title logs should not enter duration samples: %+v", titlePage.Statistics)
+	}
 }
 
 func TestActivityQueriesReportClosedDatabase(t *testing.T) {

@@ -258,9 +258,9 @@ func (r *InFlightRegistry) RegisterSession(
 		clientSourceName = sourceHost
 	}
 
-	isPromptOptimize := purpose.CompressionState == CompressionStatePromptOptimize
-	// 优化请求沿用会话归属，但不能替换主会话节点或中断其退场。
-	if oldReqID, ok := r.bySessionID[sessID]; ok && !isPromptOptimize {
+	isStudioAux := isStudioAuxiliaryPurposeInfo(purpose)
+	// Studio 辅助请求（提示词优化、会话标题生成）沿用会话归属，但不能替换主会话节点或中断其退场。
+	if oldReqID, ok := r.bySessionID[sessID]; ok && !isStudioAux {
 		if oldEntry, exists := r.sessions[oldReqID]; exists && oldEntry.isRetiring {
 			if oldEntry.cancelRetirement != nil {
 				close(oldEntry.cancelRetirement)
@@ -298,13 +298,13 @@ func (r *InFlightRegistry) RegisterSession(
 		startTime:          time.Now(),
 	}
 
-	if isPromptOptimize {
+	if isStudioAux {
 		// 初次广播前即锁定用途，避免 service 在 seedInFlightLiveAction 前误认主请求。
-		entry.actionKind = "prompt_optimize"
+		entry.actionKind = string(purpose.CompressionState)
 		entry.actionLocked = true
 	}
 	r.sessions[reqID] = entry
-	if !isPromptOptimize {
+	if !isStudioAux {
 		r.bySessionID[sessID] = reqID
 	}
 

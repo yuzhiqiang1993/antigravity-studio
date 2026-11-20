@@ -97,7 +97,9 @@ export function groupActivityStreamRows<T extends { item: ActivityStreamRowItem 
       Boolean(entry.item.upstreamModel || entry.item.routedAccount || entry.item.providerName);
 
     const isPrimary = ({ entry }: ActivityClusterEntry<T>) =>
-      !entry.item.isSubagent && entry.item.visualCategory !== 'prompt_optimize';
+      !entry.item.isSubagent &&
+      entry.item.visualCategory !== 'prompt_optimize' &&
+      entry.item.visualCategory !== 'title_generation';
     const resolvedPrimary = group.entries.find((item) => isPrimary(item) && isResolvedRoute(item));
     const resolvedAny = resolvedPrimary ?? group.entries.find(isResolvedRoute);
     const firstPrimary = resolvedPrimary ?? group.entries.find(isPrimary);

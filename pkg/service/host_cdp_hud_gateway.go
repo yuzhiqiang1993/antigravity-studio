@@ -176,6 +176,7 @@ func (s *StudioService) queryHUDGatewaySession(
 		SELECT COUNT(*) FROM activity_logs
 		WHERE `+hudCompletedSuccessWhere+` AND session_id = ?
 		  AND lower(coalesce(compression_state, '')) <> 'prompt_optimize'
+		  AND NOT (lower(coalesce(compression_state, '')) = 'title_generation' AND (lower(coalesce(path, '')) = '/studio/session-title' OR (json_valid(extra_metadata_json) AND lower(coalesce(json_extract(extra_metadata_json, '$.purpose_subtype'), '')) = 'studio_session_title')))
 	`, convID).Scan(&stepsCount)
 
 	var ctxMetrics *model.ComposerHUDContextMetrics
@@ -212,6 +213,7 @@ func (s *StudioService) queryConversationSessionAggregates(ctx context.Context, 
 		FROM activity_logs
 		WHERE `+hudCompletedSuccessWhere+`
 		  AND lower(coalesce(compression_state, '')) <> 'prompt_optimize'
+		  AND NOT (lower(coalesce(compression_state, '')) = 'title_generation' AND (lower(coalesce(path, '')) = '/studio/session-title' OR (json_valid(extra_metadata_json) AND lower(coalesce(json_extract(extra_metadata_json, '$.purpose_subtype'), '')) = 'studio_session_title')))
 		  AND (session_id = ? OR (json_valid(extra_metadata_json) AND json_extract(extra_metadata_json, '$.parent_session_id') = ?))
 	`, conversationID, conversationID)
 	if err != nil {

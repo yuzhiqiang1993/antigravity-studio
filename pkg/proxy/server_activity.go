@@ -11,10 +11,43 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
+const StudioSessionTitlePurposeSubtype = "studio_session_title"
+
+func isStudioAuxiliaryPurposeInfo(info RequestPurposeInfo) bool {
+	return info.CompressionState == CompressionStatePromptOptimize ||
+		(info.CompressionState == CompressionStateTitleGeneration && info.PurposeSubtype == StudioSessionTitlePurposeSubtype)
+}
+
+func isStudioAuxiliaryHeader(r *http.Request) (string, bool) {
+	if r == nil {
+		return "", false
+	}
+	switch p := strings.TrimSpace(r.Header.Get("X-Studio-Request-Purpose")); p {
+	case string(CompressionStatePromptOptimize), string(CompressionStateTitleGeneration):
+		return p, true
+	default:
+		return "", false
+	}
+}
+
+func isStudioSessionTitleActivityLog(log *model.ActivityLog) bool {
+	if log == nil || log.CompressionState == nil || *log.CompressionState != string(CompressionStateTitleGeneration) {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(log.Path), "/studio/session-title") {
+		return true
+	}
+	if log.ExtraMetadataJSON != nil && strings.Contains(*log.ExtraMetadataJSON, `"`+StudioSessionTitlePurposeSubtype+`"`) {
+		return true
+	}
+	return false
+}
+
 // applyActivityMetrics 只映射公共指标；归因、计价、终态和官方 TTFT 回退由调用方保留。
-// 普通请求保持历史零值语义；提示词优化的缺失上游用量保持 nil。
+// 普通请求保持历史零值语义；Studio 辅助请求（提示词优化、会话标题生成）的缺失上游用量保持 nil。
 func applyActivityMetrics(log *model.ActivityLog, metrics *SSEMetrics) {
-	preserveUnknown := log.CompressionState != nil && *log.CompressionState == string(CompressionStatePromptOptimize)
+	preserveUnknown := (log.CompressionState != nil && *log.CompressionState == string(CompressionStatePromptOptimize)) ||
+		isStudioSessionTitleActivityLog(log)
 	totalTokens := 0
 	if !preserveUnknown {
 		log.TotalTokens = &totalTokens
@@ -204,11 +237,11 @@ func (s *Server) activityPersistenceEnabled() bool {
 	return true
 }
 
-// requestLogValue 不让优化请求的错误正文、URL 或响应片段进入普通进程日志。
+// requestLogValue 不让 Studio 辅助请求的错误正文、URL 或响应片段进入普通进程日志。
 // 开发者模式的原文采集仍由有界 payload 单独控制。
 func requestLogValue(r *http.Request, value any) any {
-	if r != nil && strings.TrimSpace(r.Header.Get("X-Studio-Request-Purpose")) == string(CompressionStatePromptOptimize) {
-		return "[prompt_optimize details omitted]"
+	if purpose, ok := isStudioAuxiliaryHeader(r); ok {
+		return "[" + purpose + " details omitted]"
 	}
 	return value
 }
@@ -221,19 +254,24 @@ func (s *Server) enqueueActivity(log *model.ActivityLog, payload *model.Activity
 	if !s.activityPersistenceEnabled() {
 		return
 	}
-	if log.CompressionState != nil && *log.CompressionState == string(CompressionStatePromptOptimize) && log.ErrorMessage != nil {
-		message := "Prompt optimization failed; upstream details omitted"
-		log.ErrorMessage = &message
+	if log.ErrorMessage != nil {
+		if log.CompressionState != nil && *log.CompressionState == string(CompressionStatePromptOptimize) {
+			message := "Prompt optimization failed; upstream details omitted"
+			log.ErrorMessage = &message
+		} else if isStudioSessionTitleActivityLog(log) {
+			message := "Session title generation failed; upstream details omitted"
+			log.ErrorMessage = &message
+		}
 	}
 	s.activityStore.Enqueue(log, payload)
 }
 
 // activityUsageMetadata prices one observed attempt, never an aggregate across retries.
 func (s *Server) activityUsageMetadata(modelID string, metrics *SSEMetrics, complete, official bool) map[string]any {
-	return s.activityUsageMetadataWithIdentity(modelID, nil, metrics, complete, official, "")
+	return s.activityUsageMetadataWithIdentity(modelID, nil, metrics, complete, official, RequestPurposeInfo{})
 }
 
-func (s *Server) activityUsageMetadataWithIdentity(modelID string, identity *model.ActivityModelIdentity, metrics *SSEMetrics, complete, official bool, purpose ContextCompressionState) map[string]any {
+func (s *Server) activityUsageMetadataWithIdentity(modelID string, identity *model.ActivityModelIdentity, metrics *SSEMetrics, complete, official bool, purpose RequestPurposeInfo) map[string]any {
 	usageComplete := metrics != nil && metrics.UsageComplete && complete
 	metadata := map[string]any{
 		"usage_semantics_version": 1,
@@ -250,7 +288,7 @@ func (s *Server) activityUsageMetadataWithIdentity(modelID string, identity *mod
 	if id := safeResponseID(metrics.ResponseID); id != "" {
 		metadata["response_id"] = id
 	}
-	if purpose == CompressionStatePromptOptimize {
+	if isStudioAuxiliaryPurposeInfo(purpose) {
 		usage := metrics.upstreamUsage
 		// 空 usage 或仅有总量不能计价；字段指针非 nil 的显式零仍是已知用量。
 		if usage == nil || (usage.InputTokens == nil && usage.OutputTokens == nil &&
