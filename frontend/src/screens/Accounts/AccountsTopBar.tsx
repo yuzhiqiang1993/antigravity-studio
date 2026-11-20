@@ -284,11 +284,11 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
               className="flex h-9 max-w-[340px] items-center overflow-hidden rounded-md border"
               style={{ backgroundColor: chipContainer, borderColor: chipBorder }}
             >
-              <StudioTooltip text={sortTooltip}>
+              <StudioTooltip text={sortTooltip} className="h-full">
                 <button
                   type="button"
                   onClick={() => setSortMenuOpen(true)}
-                  className="flex h-full cursor-pointer items-center gap-1.5 pl-2.5 pr-1.5"
+                  className="flex h-full cursor-pointer items-center gap-1.5 pl-2.5 pr-2 transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_6%,transparent)]"
                 >
                   {sortMode === 'CLAUDE_AVAILABILITY' ? (
                     <span
@@ -313,15 +313,15 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
               <span
                 className="h-4 w-px shrink-0"
                 style={{
-                  backgroundColor: `color-mix(in srgb, ${chipBorder} 65%, transparent)`,
+                  backgroundColor: `color-mix(in srgb, ${chipBorder} 55%, transparent)`,
                 }}
               />
 
-              <StudioTooltip text={reverseTooltip}>
+              <StudioTooltip text={reverseTooltip} className="h-full">
                 <button
                   type="button"
                   onClick={() => onDirectionChange(oppositeDirection(direction))}
-                  className="flex h-full w-7 cursor-pointer items-center justify-center"
+                  className="flex h-full w-8 cursor-pointer items-center justify-center transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_6%,transparent)]"
                 >
                   {direction === 'ASC' ? (
                     <ArrowUpwardIcon size={14} style={{ color: chipIcon }} />
@@ -336,11 +336,11 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
                   <span
                     className="h-4 w-px shrink-0"
                     style={{
-                      backgroundColor: `color-mix(in srgb, ${chipBorder} 65%, transparent)`,
+                      backgroundColor: `color-mix(in srgb, ${chipBorder} 55%, transparent)`,
                     }}
                   />
 
-                  <StudioTooltip text={sortLockTooltip}>
+                  <StudioTooltip text={sortLockTooltip} className="h-full">
                     <button
                       type="button"
                       disabled={!isSortLocked && accounts.length === 0}
@@ -351,23 +351,20 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = ({
                           ? t('accountsSortUnlockAriaLabel')
                           : t('accountsSortLockAriaLabel')
                       }
-                      className="flex h-full w-7 cursor-pointer items-center justify-center transition-colors disabled:cursor-not-allowed disabled:opacity-40"
-                      style={
-                        isSortLocked
-                          ? {
-                              backgroundColor:
-                                'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 18%, transparent)',
-                            }
-                          : undefined
-                      }
+                      className="flex h-full w-8 cursor-pointer items-center justify-center transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_6%,transparent)] disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       {isSortLocked ? (
                         <Lock
-                          size={13}
+                          size={14}
+                          strokeWidth={2.2}
                           style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
                         />
                       ) : (
-                        <LockOpen size={13} style={{ color: chipIcon }} />
+                        <LockOpen
+                          size={14}
+                          strokeWidth={1.9}
+                          style={{ color: chipIcon }}
+                        />
                       )}
                     </button>
                   </StudioTooltip>
