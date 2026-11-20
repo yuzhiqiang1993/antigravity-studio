@@ -409,8 +409,8 @@ export type ActivePromotionPartitionOptions = Pick<
 
 /**
  * 运行态热滞留稳定分区（O(N)）：
- * 在静态排序与筛选结果之上，将正在活跃或处于热滞留期的可用非宿主账号按首次上浮序号（FIFO）
- * 提升到「宿主登录账号之后、其余闲置可用账号之前」，同时保留不可用/耗尽账号沉底。
+ * 在静态排序与筛选结果之上，将正在活跃或处于热滞留期的非宿主账号按首次上浮序号（FIFO）
+ * 提升到「宿主登录账号之后、其余闲置可用账号之前」，同时保留其余不可用/耗尽账号沉底。
  */
 export function applyActivePromotionOrder(
   accounts: AccountInfo[],
@@ -443,6 +443,11 @@ export function applyActivePromotionOrder(
     }
 
     const seq = promotedOrder.get(account.id);
+    if (seq !== undefined) {
+      promotedEntries.push({ account, seq });
+      continue;
+    }
+
     const snapshot = quotas[account.id];
     const weeklySlots = quotaSlotsForFamily(snapshot, targetFamily, 'weekly');
     const fiveHourSlots = quotaSlotsForFamily(snapshot, targetFamily, '5h');
@@ -456,8 +461,6 @@ export function applyActivePromotionOrder(
 
     if (unavailable) {
       unavailableAccounts.push(account);
-    } else if (seq !== undefined) {
-      promotedEntries.push({ account, seq });
     } else {
       regularAccounts.push(account);
     }
