@@ -2,6 +2,7 @@ package quota
 
 import (
 	"context"
+	"hash/fnv"
 	"log"
 	"maps"
 	"strings"
@@ -114,11 +115,48 @@ func CalculateConcurrency(accountsCount int) int {
 }
 
 const (
-	maxIdleWait             = 60 * time.Second
-	disabledIdleWait        = 5 * time.Minute
-	lowQuotaActiveInterval  = 15 * time.Second
-	lowQuotaHeadroomPercent = 10
+	maxIdleWait                     = 60 * time.Second
+	disabledIdleWait                = 5 * time.Minute
+	lowQuotaActiveInterval          = 15 * time.Second
+	lowQuotaHeadroomPercent         = 10
+	backgroundJitterMinInterval     = 30 * time.Second
+	maxBackgroundPollJitter         = 120 * time.Second
+	maxBackgroundRefreshConcurrency = 4
 )
+
+// effectivePollInterval 为非活跃后台账号引入确定性正偏移抖动（0 ~ min(base/10, 120s)），
+// 错开批量账号在同一秒集中触发拉取；RefreshState 仍展示基准配置间隔，保持状态视图一致。
+func (qp *QuotaPoller) effectivePollInterval(cfg model.AppConfig, accountID string, active bool) time.Duration {
+	base := qp.accountInterval(cfg, accountID, active)
+	if active || base < backgroundJitterMinInterval || accountID == "" {
+		return base
+	}
+	maxJitter := min(base/10, maxBackgroundPollJitter)
+	if maxJitter <= time.Second {
+		return base
+	}
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(accountID))
+	offset := time.Duration(h.Sum64()%uint64(maxJitter/time.Second)) * time.Second
+	return base + offset
+}
+
+func (qp *QuotaPoller) batchConcurrency(due []model.AccountInfo, active map[string]bool, cfg model.AppConfig) int {
+	activeDue := 0
+	for _, acc := range due {
+		if active[acc.ID] {
+			activeDue++
+		}
+	}
+	if activeDue > 0 {
+		return CalculateConcurrency(len(due))
+	}
+	bgInterval := quotaInterval(cfg, false)
+	if bgInterval < backgroundJitterMinInterval {
+		return CalculateConcurrency(len(due))
+	}
+	return min(CalculateConcurrency(len(due)), maxBackgroundRefreshConcurrency)
+}
 
 func (qp *QuotaPoller) runLoop(ctx context.Context) {
 	var tasks sync.WaitGroup
@@ -263,7 +301,7 @@ func (qp *QuotaPoller) nextWait() time.Duration {
 	now := time.Now()
 	for _, account := range qp.accountStore.GetAccounts() {
 		if !refreshing[account.ID] {
-			wait = min(wait, qp.refresher.NextRefreshDelay(account.ID, qp.accountInterval(cfg, account.ID, active[account.ID]), now))
+			wait = min(wait, qp.refresher.NextRefreshDelay(account.ID, qp.effectivePollInterval(cfg, account.ID, active[account.ID]), now))
 		}
 	}
 	return max(time.Second, wait)
@@ -293,17 +331,18 @@ func (qp *QuotaPoller) checkAndTrigger(ctx context.Context, tasks *sync.WaitGrou
 		if refreshing[account.ID] {
 			continue
 		}
-		if qp.refresher.NextRefreshDelay(account.ID, qp.accountInterval(cfg, account.ID, active[account.ID]), now) <= 0 {
+		if qp.refresher.NextRefreshDelay(account.ID, qp.effectivePollInterval(cfg, account.ID, active[account.ID]), now) <= 0 {
 			due = append(due, account)
 		}
 	}
 	if len(due) == 0 {
 		return
 	}
+	concurrency := qp.batchConcurrency(due, active, cfg)
 	tasks.Add(1)
 	go func() {
 		defer tasks.Done()
-		qp.refreshBatch(ctx, due, active, CalculateConcurrency(len(due)))
+		qp.refreshBatch(ctx, due, active, concurrency)
 	}()
 }
 
@@ -359,7 +398,7 @@ func (qp *QuotaPoller) refreshBatch(ctx context.Context, accounts []model.Accoun
 				}
 				target = *latest
 			}
-			interval := qp.accountInterval(cfg, target.ID, active[target.ID])
+			interval := qp.effectivePollInterval(cfg, target.ID, active[target.ID])
 			if _, err := qp.refresher.RefreshAccountIfDue(ctx, target, interval); err != nil && ctx.Err() == nil {
 				log.Printf("[QuotaPoller] account %s quota refresh failed: %v", target.ID, err)
 			}

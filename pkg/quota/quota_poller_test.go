@@ -399,3 +399,51 @@ func TestQuotaPoller_LowQuotaActiveAccountUsesShorterInterval(t *testing.T) {
 		})
 	}
 }
+
+func TestQuotaPoller_BackgroundJitterAndConcurrencyCap(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	accountStore, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatalf("new account store: %v", err)
+	}
+	configStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatalf("new config store: %v", err)
+	}
+	if err := configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.QuotaActiveIntervalSeconds = 60
+		cfg.QuotaBackgroundIntervalSeconds = 1800
+		return nil
+	}); err != nil {
+		t.Fatalf("update config: %v", err)
+	}
+
+	var due []model.AccountInfo
+	for i := 0; i < 20; i++ {
+		due = append(due, model.AccountInfo{ID: "bg-" + string(rune('a'+i))})
+	}
+	poller := NewQuotaPoller(NewFetcher(nil, nil), accountStore, configStore, nil, nil)
+	cfg := configStore.Get()
+
+	// 1. 非活跃后台账号应获得正抖动错峰，同时 RefreshState 对外仍保持精确基准值 1800s
+	seenOffsets := make(map[time.Duration]bool)
+	for _, acc := range due {
+		eff := poller.effectivePollInterval(cfg, acc.ID, false)
+		if eff < 1800*time.Second || eff >= 1920*time.Second {
+			t.Fatalf("effectivePollInterval(%s) = %s, want in [1800s, 1920s)", acc.ID, eff)
+		}
+		seenOffsets[eff-1800*time.Second] = true
+	}
+	if len(seenOffsets) < 5 {
+		t.Fatalf("expected diverse deterministic stagger offsets, got %d unique values", len(seenOffsets))
+	}
+
+	// 2. 纯后台批次并发限制不超过 maxBackgroundRefreshConcurrency (4)
+	if got := poller.batchConcurrency(due, map[string]bool{}, cfg); got != maxBackgroundRefreshConcurrency {
+		t.Fatalf("background batchConcurrency = %d, want %d", got, maxBackgroundRefreshConcurrency)
+	}
+	// 包含活跃账号时恢复动态并发度
+	if got := poller.batchConcurrency(due, map[string]bool{due[0].ID: true}, cfg); got <= maxBackgroundRefreshConcurrency {
+		t.Fatalf("active batchConcurrency = %d, want > %d", got, maxBackgroundRefreshConcurrency)
+	}
+}
