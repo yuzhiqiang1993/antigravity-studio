@@ -637,6 +637,9 @@ func (s *StudioService) Close() {
 	if s.usageRepo != nil {
 		_ = s.usageRepo.Close()
 	}
+	if s.accountPool != nil {
+		s.accountPool.Close()
+	}
 }
 
 // GetEventBus 获取关联的 IPC 事件广播总线

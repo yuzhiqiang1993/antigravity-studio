@@ -551,3 +551,82 @@ func TestAccountPool_GetCooldownScopesByAccount(t *testing.T) {
 		t.Fatalf("expected accC circuit breaker remain active, got %v", after[accC.ID])
 	}
 }
+
+func TestAccountPool_RuntimeStatePersistence(t *testing.T) {
+	tempDir := t.TempDir()
+	paths := store.NewAppDataPaths(tempDir)
+	as, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatalf("new account store: %v", err)
+	}
+	accA := model.AccountInfo{
+		ID:       "acc-a",
+		IsActive: true,
+		Status:   model.AccountStatusActive,
+		Profile:  model.AccountProfile{Email: "a@example.com"},
+		Tokens:   model.OAuthTokens{AccessToken: "tok-a", RefreshToken: "ref-a", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()},
+	}
+	accB := model.AccountInfo{
+		ID:      "acc-b",
+		Status:  model.AccountStatusActive,
+		Profile: model.AccountProfile{Email: "b@example.com"},
+		Tokens:  model.OAuthTokens{AccessToken: "tok-b", RefreshToken: "ref-b", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()},
+	}
+	if err := as.SaveAccounts([]model.AccountInfo{accA, accB}); err != nil {
+		t.Fatalf("save accounts: %v", err)
+	}
+	stateFile := paths.PoolRuntimeStateFile()
+
+	p1 := pool.NewAccountPool(
+		as,
+		pool.WithStrategy(model.StrategyStickySession),
+		pool.WithRuntimeStatePath(stateFile),
+	)
+	p1.MarkCooldown(accA.ID, 5*time.Minute, "claude")
+	p1.GetCooldownTracker().Record429(accB.ID, "quota/gemini", 10*time.Minute, 12345)
+	// 短冷却（< 30s）不应持久化，避免重启后锁住短暂抖动账号
+	p1.MarkCooldown(accB.ID, 5*time.Second, "claude")
+	p1.GetStickySelector().BindSession("sess-persist", "claude", accB.ID)
+	p1.Close()
+
+	// 新建 AccountPool 实例模拟进程重启
+	p2 := pool.NewAccountPool(
+		as,
+		pool.WithStrategy(model.StrategyStickySession),
+		pool.WithRuntimeStatePath(stateFile),
+	)
+	defer p2.Close()
+
+	if !p2.GetCooldownTracker().IsCoolingDown(accA.ID, "claude") {
+		t.Fatal("expected long cooldown on accA:claude to be restored across restart")
+	}
+	if !p2.GetCooldownTracker().HasQuotaExhaustionLock(accB.ID, "gemini") {
+		t.Fatal("expected quota exhaustion version lock on accB:gemini to be restored across restart")
+	}
+	if p2.GetCooldownTracker().IsCoolingDown(accB.ID, "claude") {
+		t.Fatal("expected short cooldown (<30s) not to persist across restart")
+	}
+	if boundID, ok := p2.GetStickySelector().GetBoundAccount("sess-persist", "claude"); !ok || boundID != accB.ID {
+		t.Fatalf("restored sticky binding = (%q, %v), want (%q, true)", boundID, ok, accB.ID)
+	}
+}
+
+func TestAccountTelemetry_ProxyRiskSummary(t *testing.T) {
+	tracker := pool.NewAccountTelemetryTracker()
+	for i := 0; i < 3; i++ {
+		tracker.RecordFailureSignal("acc-proxy", "transport")
+	}
+	tracker.RecordFailureSignal("acc-proxy", "auth")
+
+	summary := tracker.GetRiskSummary("acc-proxy")
+	if !summary.HasProxyRisk || summary.ConsecutiveTransportFailures != 3 || summary.TotalTransportFailures != 3 || summary.TotalAuthFailures != 1 {
+		t.Fatalf("unexpected risk summary: %+v", summary)
+	}
+
+	// 一次成功请求后连续传输失败清零并解除代理风险标记
+	tracker.RecordObservation("acc-proxy", 120, true, "gemini")
+	after := tracker.GetRiskSummary("acc-proxy")
+	if after.HasProxyRisk || after.ConsecutiveTransportFailures != 0 || after.TotalTransportFailures != 3 {
+		t.Fatalf("expected consecutive failures cleared after success, got %+v", after)
+	}
+}

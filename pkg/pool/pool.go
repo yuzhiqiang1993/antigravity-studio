@@ -45,6 +45,13 @@ func WithSelector(selector AccountSelector) Option {
 	}
 }
 
+// WithRuntimeStatePath 配置账号池运行时调度状态（长冷却、版本锁与粘性映射）的持久化文件路径。
+func WithRuntimeStatePath(filePath string) Option {
+	return func(p *AccountPool) {
+		p.runtimeStatePath = strings.TrimSpace(filePath)
+	}
+}
+
 // WithParentSessionResolver 注入宿主层父会话解析器；默认只识别 parent::child。
 func WithParentSessionResolver(resolve func(string) string) Option {
 	return func(p *AccountPool) {
@@ -79,6 +86,11 @@ type AccountPool struct {
 	currentStrategy       model.AccountSelectionStrategy
 	bindingStrategy       model.AccountSelectionStrategy
 	bindingModelDispatch  bool
+	runtimeStatePath      string
+	runtimeSaveMu         sync.Mutex
+	saveTimerMu           sync.Mutex
+	saveTimer             *time.Timer
+	closed                bool
 }
 
 // NewAccountPool 创建并初始化统一账号池实例
@@ -113,6 +125,7 @@ func NewAccountPool(accountStore *store.AccountStore, opts ...Option) *AccountPo
 		registeredSWRR.SetStickySelector(registeredSticky)
 	}
 	p.bindingStrategy = p.currentStrategy
+	p.LoadRuntimeState()
 
 	return p
 }
@@ -219,7 +232,6 @@ func (p *AccountPool) GetStickySelector() *StickySessionAccountSelector {
 // MarkCooldown 遇到 429 限流或网络异常时，将账号置入冷却队列（支持模型族隔离）
 func (p *AccountPool) MarkCooldown(accountID string, duration time.Duration, family ...string) {
 	p.selectorMu.Lock()
-	defer p.selectorMu.Unlock()
 	p.cooldownTracker.MarkCooldown(accountID, duration, family...)
 	if duration > 0 {
 		if bindings, ok := p.selectors.Get(model.StrategyStickySession).(selectorSessionBindings); ok {
@@ -232,12 +244,17 @@ func (p *AccountPool) MarkCooldown(accountID string, duration time.Duration, fam
 			}
 		}
 	}
+	p.selectorMu.Unlock()
+	if duration >= minPersistedCooldownRemaining {
+		p.ScheduleRuntimeStateSave()
+	}
 }
 
 // ClearCooldown 清除指定账号的冷却状态并重置断路器
 func (p *AccountPool) ClearCooldown(accountID string) {
 	p.cooldownTracker.ClearCooldown(accountID)
 	p.circuitBreaker.Reset(accountID)
+	p.ScheduleRuntimeStateSave()
 }
 
 // ReportRelayResult is the compatibility entry point. Upstream integrations should
@@ -342,6 +359,16 @@ func (p *AccountPool) getRelayConfigForAccounts(accounts []model.AccountInfo) mo
 	return model.NormalizeRelayConfigWithAccounts(cfg, accounts)
 }
 
+func (p *AccountPool) getAccountsReadOnly() []model.AccountInfo {
+	p.mu.RLock()
+	as := p.accountStore
+	p.mu.RUnlock()
+	if as == nil {
+		return nil
+	}
+	return as.AccountsSnapshotReadOnly()
+}
+
 func (p *AccountPool) getQuotas() map[string]model.AccountQuotaSnapshot {
 	p.mu.RLock()
 	qs := p.quotaStore
@@ -349,12 +376,19 @@ func (p *AccountPool) getQuotas() map[string]model.AccountQuotaSnapshot {
 	p.mu.RUnlock()
 
 	if qs != nil {
+		if ro, ok := qs.(interface {
+			GetAllSnapshotsReadOnly(context.Context) (map[string]model.AccountQuotaSnapshot, error)
+		}); ok {
+			if qMap, err := ro.GetAllSnapshotsReadOnly(context.Background()); err == nil {
+				return qMap
+			}
+		}
 		if qMap, err := qs.GetAllSnapshots(context.Background()); err == nil {
 			return qMap
 		}
 	}
 	if as != nil {
-		return as.GetQuotas()
+		return as.QuotasSnapshotReadOnly()
 	}
 	return nil
 }

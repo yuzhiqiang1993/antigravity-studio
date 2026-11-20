@@ -93,6 +93,17 @@ func (s *accountQuotaStore) GetAllSnapshots(ctx context.Context) (map[string]mod
 	return s.accountStore.GetQuotas(), nil
 }
 
+// GetAllSnapshotsReadOnly 返回只读配额快照映射引用（零拷贝），供账号池高频选号路径使用。
+func (s *accountQuotaStore) GetAllSnapshotsReadOnly(ctx context.Context) (map[string]model.AccountQuotaSnapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s.accountStore == nil {
+		return nil, fmt.Errorf("account store is nil")
+	}
+	return s.accountStore.QuotasSnapshotReadOnly(), nil
+}
+
 type quotaStoreImpl struct {
 	mu       sync.RWMutex
 	reloadMu sync.Mutex

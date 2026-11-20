@@ -1,6 +1,7 @@
 package pool
 
 import (
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -83,10 +84,10 @@ func passScopedRouting(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, 
 // is not allowed to bypass cooldown, refreshed permissions or the half-open lease when enabled.
 // With scheduling disabled, only the current host may retry, without a pool reservation.
 func (p *AccountPool) AcquireRetryLease(accountID string, dCtx model.AccountDecisionContext) (*model.RelayReservation, bool) {
-	if p.accountStore == nil {
+	accounts := p.getAccountsReadOnly()
+	if accounts == nil && p.accountStore == nil {
 		return nil, false
 	}
-	accounts := p.accountStore.GetAccounts()
 	if host, disabled := p.disabledHostAccount(accounts, dCtx); disabled {
 		return nil, host != nil && host.ID == accountID
 	}
@@ -245,13 +246,20 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 		p.telemetryTracker.RecordObservation(a.accountID, result.DurationMs, result.IsSuccess && !transportFailure, a.group)
 		if transportFailure {
 			// No upstream HTTP response exists: trip the breaker, never infer any denial scope.
+			if consecutive := p.telemetryTracker.RecordFailureSignal(a.accountID, "transport"); consecutive >= proxyRiskConsecutiveTransportThreshold {
+				log.Printf("[AccountPool] 账号 %s 连续发生 %d 次上游传输故障，建议检查专属出站代理节点连通性与 TLS 状态", a.accountID, consecutive)
+			}
 			p.circuitBreaker.RecordFailure(a.accountID, a.group, 502, a.breakerGeneration)
 			p.circuitBreaker.ReleaseLease(a.accountID, a.group, a.breakerGeneration)
+			p.ScheduleRuntimeStateSave()
 			return
 		}
 		if result.IsSuccess {
 			p.circuitBreaker.RecordSuccess(a.accountID, a.group, a.breakerGeneration)
 			return
+		}
+		if result.StatusCode == 401 || result.StatusCode == 403 || result.FailureKind == "account_unavailable" {
+			p.telemetryTracker.RecordFailureSignal(a.accountID, "auth")
 		}
 		if result.FailureKind == "account_unavailable" {
 			p.cooldownTracker.RecordForbidden(a.accountID, "", 30*time.Minute)
@@ -277,5 +285,6 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 		}
 		p.circuitBreaker.RecordAttemptFailure(a.accountID, a.group, result.StatusCode, result.FailureKind, a.breakerGeneration)
 		p.circuitBreaker.ReleaseLease(a.accountID, a.group, a.breakerGeneration)
+		p.ScheduleRuntimeStateSave()
 	})
 }
