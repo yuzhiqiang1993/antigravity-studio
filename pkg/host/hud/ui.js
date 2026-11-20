@@ -770,7 +770,9 @@
 
     var topRight = el("div", "agy-studio-hud-top-right");
     var usageKV = createKVItem("kvUsage", "-");
+    usageKV.wrap.classList.add("agy-studio-hud-top-usage");
     var costKV = createKVItem("kvCost", "-");
+    costKV.wrap.classList.add("agy-studio-hud-top-cost");
     var topFoldBtn = el("button", "agy-studio-hud-top-fold");
     topFoldBtn.type = "button";
     bindI18n(topFoldBtn, "topFoldTitle", "title");
@@ -799,11 +801,17 @@
     var metricsRow = el("div", "agy-studio-hud-metrics-row");
     metricsRow.setAttribute("tabindex", "0");
     var inKV = createKVItem("kvInput", "-");
+    inKV.wrap.classList.add("agy-studio-hud-m-in");
     var outKV = createKVItem("kvOutput", "-");
+    outKV.wrap.classList.add("agy-studio-hud-m-out");
     var cacheKV = createKVItem("kvCache", "-");
+    cacheKV.wrap.classList.add("agy-studio-hud-m-cache");
     var ttftKV = createKVItem("kvTtft", "-");
+    ttftKV.wrap.classList.add("agy-studio-hud-m-ttft");
     var durKV = createKVItem("kvDur", "-");
+    durKV.wrap.classList.add("agy-studio-hud-m-dur");
     var tpsKV = createKVItem("kvSpeed", "-");
+    tpsKV.wrap.classList.add("agy-studio-hud-m-tps");
     var stepsTail = el("span", "agy-studio-hud-metrics-tail is-hidden", "");
     metricsRow.appendChild(inKV.wrap);
     metricsRow.appendChild(outKV.wrap);

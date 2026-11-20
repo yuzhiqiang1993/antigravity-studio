@@ -570,11 +570,14 @@
     }
     var w = readBoxWidth(footer);
     state.lastCompactFooterW = w;
+    var topCurMedium = Boolean(state.topEl && state.topEl.classList && state.topEl.classList.contains("is-medium"));
     var topCurNarrow = Boolean(state.topEl && state.topEl.classList && state.topEl.classList.contains("is-narrow"));
     var topCurCompact = Boolean(state.topEl && state.topEl.classList && state.topEl.classList.contains("is-compact"));
+    var topMedium = w > 0 && (topCurMedium ? w < MEDIUM_BREAKPOINT + BREAKPOINT_HYSTERESIS : w < MEDIUM_BREAKPOINT);
     var topNarrow = w > 0 && (topCurNarrow ? w < NARROW_BREAKPOINT + BREAKPOINT_HYSTERESIS : w < NARROW_BREAKPOINT);
     var topCompact = w > 0 && (topCurCompact ? w < COMPACT_BREAKPOINT + BREAKPOINT_HYSTERESIS : w < COMPACT_BREAKPOINT);
     if (state.topEl) {
+      setClassFlag(state.topEl, "is-medium", topMedium);
       setClassFlag(state.topEl, "is-narrow", topNarrow);
       setClassFlag(state.topEl, "is-compact", topCompact);
     }
