@@ -277,6 +277,9 @@ func (s *HostAccountSyncService) importHostAccount(
 	}
 
 	existing := s.accountStore.GetAccountByEmail(email)
+	if existing == nil && s.accountStore.IsHostSyncSuppressed(email) {
+		return
+	}
 
 	refreshToken := ""
 	if existing != nil {
@@ -327,7 +330,7 @@ func (s *HostAccountSyncService) importHostAccount(
 		IsActive: existing != nil && existing.IsActive,
 		Status:   model.AccountStatusActive,
 	}
-	if err := s.accountStore.ImportAuthenticatedAccount(incoming); err == nil && needsQuotaRefresh && refreshToken != "" && s.onQuotaRefresh != nil {
+	if imported, err := s.accountStore.ImportHostSyncedAccount(incoming); err == nil && imported && needsQuotaRefresh && refreshToken != "" && s.onQuotaRefresh != nil {
 		stored, lookupErr := s.accountStore.GetAccount(context.Background(), email)
 		id := incoming.ID
 		if lookupErr == nil {

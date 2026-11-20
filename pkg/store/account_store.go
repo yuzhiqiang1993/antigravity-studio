@@ -62,13 +62,14 @@ type AccountStore struct {
 	paths                 *AppDataPaths
 	accountPath           string
 	quotaPath             string
-	quotaVersion          int
-	accounts              []model.AccountInfo
-	activeAccountID       string
-	customTags            []string
-	quotas                map[string]model.AccountQuotaSnapshot
-	requiresInvalidBackup bool
-	pendingNormalization  bool
+	quotaVersion             int
+	accounts                 []model.AccountInfo
+	activeAccountID          string
+	customTags               []string
+	suppressedHostSyncEmails []string
+	quotas                   map[string]model.AccountQuotaSnapshot
+	requiresInvalidBackup    bool
+	pendingNormalization     bool
 }
 
 // NewAccountStore 初始化账号与配额存储仓储
@@ -84,12 +85,13 @@ func NewAccountStore(paths ...*AppDataPaths) (*AccountStore, error) {
 	}
 
 	as := &AccountStore{
-		paths:        p,
-		accountPath:  p.AccountsFile(),
-		quotaPath:    p.QuotasFile(),
-		quotaVersion: 1,
-		quotas:       make(map[string]model.AccountQuotaSnapshot),
-		customTags:   []string{},
+		paths:                    p,
+		accountPath:              p.AccountsFile(),
+		quotaPath:                p.QuotasFile(),
+		quotaVersion:             1,
+		quotas:                   make(map[string]model.AccountQuotaSnapshot),
+		customTags:               []string{},
+		suppressedHostSyncEmails: []string{},
 	}
 
 	// 尝试加载账号，若解析损坏则自动执行容灾备份，严禁空覆盖
@@ -111,6 +113,7 @@ func (s *AccountStore) loadAccounts() error {
 		s.accounts = []model.AccountInfo{}
 		s.activeAccountID = ""
 		s.customTags = []string{}
+		s.suppressedHostSyncEmails = []string{}
 		s.mu.Unlock()
 		return nil
 	}
@@ -137,6 +140,7 @@ func (s *AccountStore) loadAccounts() error {
 	if customTags == nil {
 		customTags = []string{}
 	}
+	suppressed := normalizeSuppressedEmails(accData.SuppressedHostSyncEmails)
 
 	activeAccountID, needsNormalize := normalizeActiveAccount(accounts, activeAccountID)
 
@@ -144,13 +148,14 @@ func (s *AccountStore) loadAccounts() error {
 	s.accounts = snapshotAccountList(accounts)
 	s.activeAccountID = activeAccountID
 	s.customTags = customTags
+	s.suppressedHostSyncEmails = suppressed
 	if needsNormalize {
 		s.pendingNormalization = true
 	}
 	s.mu.Unlock()
 
 	if needsNormalize {
-		_ = s.persistAccountsLocked(accounts, activeAccountID, customTags)
+		_ = s.persistAccountsLocked(accounts, activeAccountID, customTags, suppressed)
 	}
 	return nil
 }
@@ -326,9 +331,77 @@ func (s *AccountStore) GetQuotaSnapshot(accountID string) (model.AccountQuotaSna
 	return snapshot, ok
 }
 
+// GetSuppressedHostSyncEmails 返回被用户主动删除、暂停宿主自动同步的邮箱列表。
+func (s *AccountStore) GetSuppressedHostSyncEmails() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.suppressedHostSyncEmails) == 0 {
+		return []string{}
+	}
+	return slices.Clone(s.suppressedHostSyncEmails)
+}
+
+// IsHostSyncSuppressed 判断指定邮箱是否已被用户移除而暂停宿主自动导入。
+func (s *AccountStore) IsHostSyncSuppressed(email string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return hasSuppressedEmail(s.suppressedHostSyncEmails, email)
+}
+
+func normalizeSuppressedEmails(groups ...[]string) []string {
+	total := 0
+	for _, group := range groups {
+		total += len(group)
+	}
+	result := make([]string, 0, total)
+	seen := make(map[string]bool, total)
+	for _, group := range groups {
+		for _, raw := range group {
+			email := strings.ToLower(strings.TrimSpace(raw))
+			if email == "" || seen[email] {
+				continue
+			}
+			seen[email] = true
+			result = append(result, email)
+		}
+	}
+	return result
+}
+
+func hasSuppressedEmail(list []string, email string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(email))
+	if normalized == "" {
+		return false
+	}
+	return slices.Contains(list, normalized)
+}
+
+func addSuppressedEmails(list []string, emails ...string) []string {
+	return normalizeSuppressedEmails(list, emails)
+}
+
+func removeSuppressedEmails(list []string, emails ...string) []string {
+	if len(list) == 0 || len(emails) == 0 {
+		return normalizeSuppressedEmails(list)
+	}
+	removed := make(map[string]bool, len(emails))
+	for _, raw := range emails {
+		if normalized := strings.ToLower(strings.TrimSpace(raw)); normalized != "" {
+			removed[normalized] = true
+		}
+	}
+	result := make([]string, 0, len(list))
+	for _, email := range normalizeSuppressedEmails(list) {
+		if !removed[email] {
+			result = append(result, email)
+		}
+	}
+	return result
+}
+
 // writeAccountsFileOnlyLocked 仅完成容灾备份、序列化与原子写盘，不向内存发布状态。
 // 调用方必须持有 s.accountWriteMu；I/O 期间不持有 s.mu，避免阻塞 GetAccounts() 等并发只读调用。
-func (s *AccountStore) writeAccountsFileOnlyLocked(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, error) {
+func (s *AccountStore) writeAccountsFileOnlyLocked(accounts []model.AccountInfo, activeID string, customTags []string, suppressedEmails []string) ([]model.AccountInfo, error) {
 	s.mu.RLock()
 	needsBackup := s.requiresInvalidBackup
 	s.mu.RUnlock()
@@ -345,10 +418,11 @@ func (s *AccountStore) writeAccountsFileOnlyLocked(accounts []model.AccountInfo,
 
 	accountsSnap := snapshotAccountList(accounts)
 	accData := model.AccountStoreFile{
-		Version:         1,
-		Accounts:        accountsSnap,
-		ActiveAccountID: activeID,
-		CustomTags:      append([]string{}, customTags...),
+		Version:                  1,
+		Accounts:                 accountsSnap,
+		ActiveAccountID:          activeID,
+		CustomTags:               append([]string{}, customTags...),
+		SuppressedHostSyncEmails: normalizeSuppressedEmails(suppressedEmails),
 	}
 	if accData.CustomTags == nil {
 		accData.CustomTags = []string{}
@@ -367,8 +441,9 @@ func (s *AccountStore) writeAccountsFileOnlyLocked(accounts []model.AccountInfo,
 
 // persistAccountsLocked 先原子落盘，再在极短写锁内提交内存状态。
 // 调用方必须已持有 s.accountWriteMu，且不得持有 s.mu。
-func (s *AccountStore) persistAccountsLocked(accounts []model.AccountInfo, activeID string, customTags []string) error {
-	accountsSnap, err := s.writeAccountsFileOnlyLocked(accounts, activeID, customTags)
+func (s *AccountStore) persistAccountsLocked(accounts []model.AccountInfo, activeID string, customTags []string, suppressedEmails []string) error {
+	normalizedSuppressed := normalizeSuppressedEmails(suppressedEmails)
+	accountsSnap, err := s.writeAccountsFileOnlyLocked(accounts, activeID, customTags, normalizedSuppressed)
 	if err != nil {
 		return err
 	}
@@ -381,14 +456,14 @@ func (s *AccountStore) persistAccountsLocked(accounts []model.AccountInfo, activ
 	} else {
 		s.customTags = append([]string{}, customTags...)
 	}
+	s.suppressedHostSyncEmails = normalizedSuppressed
 	s.pendingNormalization = false
 	s.mu.Unlock()
 	return nil
 }
 
-// mutateAccounts 严格按 accountWriteMu -> s.mu 锁序执行 RMW 账号变更：
-// 在 s.mu.RLock() 下克隆草稿并在纯内存副本上计算新状态，落盘成功前绝不改写内存字段。
-func (s *AccountStore) mutateAccounts(fn func(accounts []model.AccountInfo, activeID string, customTags []string) (nextAccounts []model.AccountInfo, nextActiveID string, nextCustomTags []string, persist bool, err error)) error {
+// mutateAccountsWithSuppression 严格按 accountWriteMu -> s.mu 锁序执行 RMW 账号变更（含宿主自动同步抑制名单）。
+func (s *AccountStore) mutateAccountsWithSuppression(fn func(accounts []model.AccountInfo, activeID string, customTags []string, suppressedEmails []string) (nextAccounts []model.AccountInfo, nextActiveID string, nextCustomTags []string, nextSuppressed []string, persist bool, err error)) error {
 	s.accountWriteMu.Lock()
 	defer s.accountWriteMu.Unlock()
 
@@ -396,16 +471,26 @@ func (s *AccountStore) mutateAccounts(fn func(accounts []model.AccountInfo, acti
 	draftAccounts := snapshotAccountList(s.accounts)
 	draftActiveID := s.activeAccountID
 	draftCustomTags := append([]string{}, s.customTags...)
+	draftSuppressed := slices.Clone(s.suppressedHostSyncEmails)
 	s.mu.RUnlock()
 
-	nextAccounts, nextActiveID, nextCustomTags, persist, err := fn(draftAccounts, draftActiveID, draftCustomTags)
+	nextAccounts, nextActiveID, nextCustomTags, nextSuppressed, persist, err := fn(draftAccounts, draftActiveID, draftCustomTags, draftSuppressed)
 	if err != nil {
 		return err
 	}
 	if !persist {
 		return nil
 	}
-	return s.persistAccountsLocked(nextAccounts, nextActiveID, nextCustomTags)
+	return s.persistAccountsLocked(nextAccounts, nextActiveID, nextCustomTags, nextSuppressed)
+}
+
+// mutateAccounts 严格按 accountWriteMu -> s.mu 锁序执行 RMW 账号变更：
+// 在 s.mu.RLock() 下克隆草稿并在纯内存副本上计算新状态，落盘成功前绝不改写内存字段。
+func (s *AccountStore) mutateAccounts(fn func(accounts []model.AccountInfo, activeID string, customTags []string) (nextAccounts []model.AccountInfo, nextActiveID string, nextCustomTags []string, persist bool, err error)) error {
+	return s.mutateAccountsWithSuppression(func(accounts []model.AccountInfo, activeID string, customTags []string, suppressedEmails []string) ([]model.AccountInfo, string, []string, []string, bool, error) {
+		nextAccounts, nextActiveID, nextCustomTags, persist, err := fn(accounts, activeID, customTags)
+		return nextAccounts, nextActiveID, nextCustomTags, suppressedEmails, persist, err
+	})
 }
 
 // normalizeActiveAccount 统一收敛唯一激活账号并同步 IsActive 标记，返回最终激活 ID 及是否发生字段规范化。
@@ -441,11 +526,15 @@ func normalizeActiveAccount(accounts []model.AccountInfo, preferredID string) (s
 	return nextActiveID, changed
 }
 
-// SaveAccounts 保存账号列表，并完整保留 activeAccountId 与 customTags
+// SaveAccounts 保存账号列表，并完整保留 activeAccountId 与 customTags；显式保存的账号解除宿主自动同步抑制。
 func (s *AccountStore) SaveAccounts(accounts []model.AccountInfo) error {
-	return s.mutateAccounts(func(_ []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+	return s.mutateAccountsWithSuppression(func(_ []model.AccountInfo, activeID string, customTags []string, suppressedEmails []string) ([]model.AccountInfo, string, []string, []string, bool, error) {
 		nextActiveID, _ := normalizeActiveAccount(accounts, activeID)
-		return snapshotAccountList(accounts), nextActiveID, customTags, true, nil
+		emails := make([]string, 0, len(accounts))
+		for _, a := range accounts {
+			emails = append(emails, a.Profile.Email)
+		}
+		return snapshotAccountList(accounts), nextActiveID, customTags, removeSuppressedEmails(suppressedEmails, emails...), true, nil
 	})
 }
 
@@ -456,29 +545,44 @@ func (s *AccountStore) SaveAccounts(accounts []model.AccountInfo) error {
 //   - 匹配到已有账号时保留其原始 ID，避免同一邮箱因 ID 算法变化产生重复账号；
 //   - 邮箱相同但 ID 不同的记录视为同一账号，不会新增。
 func (s *AccountStore) SaveAccount(acc model.AccountInfo) error {
-	return s.saveAccountWithMode(acc, false)
+	_, err := s.saveAccountWithMode(acc, false, false)
+	return err
 }
 
 // DeleteAccount 删除指定账号（支持 ID 或邮箱，全程持锁执行 RMW 与持久化）。
+// 删除后自动记录该邮箱以暂停宿主自动同步重新导入，并清理对应配额快照；
 // 删除当前激活账号后自动提升剩余首个账号，保证 active 唯一且不悬空。
 func (s *AccountStore) DeleteAccount(idOrEmail string) error {
-	return s.mutateAccounts(func(oldAccounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+	var removedIDs []string
+	err := s.mutateAccountsWithSuppression(func(oldAccounts []model.AccountInfo, activeID string, customTags []string, suppressedEmails []string) ([]model.AccountInfo, string, []string, []string, bool, error) {
 		accounts := make([]model.AccountInfo, 0, len(oldAccounts))
-		removed := false
+		removedIDs = nil
+		var removedEmails []string
 		for _, a := range oldAccounts {
 			if a.ID == idOrEmail || strings.EqualFold(strings.TrimSpace(a.Profile.Email), strings.TrimSpace(idOrEmail)) {
-				removed = true
+				removedIDs = append(removedIDs, a.ID)
+				if email := strings.TrimSpace(a.Profile.Email); email != "" {
+					removedEmails = append(removedEmails, email)
+				}
 				continue
 			}
 			accounts = append(accounts, a)
 		}
-		if !removed {
-			return nil, "", nil, false, nil
+		if len(removedIDs) == 0 {
+			return nil, "", nil, nil, false, nil
 		}
 
 		nextActiveID, _ := normalizeActiveAccount(accounts, activeID)
-		return accounts, nextActiveID, customTags, true, nil
+		nextSuppressed := addSuppressedEmails(suppressedEmails, removedEmails...)
+		return accounts, nextActiveID, customTags, nextSuppressed, true, nil
 	})
+	if err != nil {
+		return err
+	}
+	if len(removedIDs) > 0 {
+		_ = s.deleteQuotaSnapshots(removedIDs...)
+	}
+	return nil
 }
 
 // SetPrimaryAccount 设为主账号（置顶并置 is_active 为 true）

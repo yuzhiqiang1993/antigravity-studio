@@ -300,7 +300,7 @@ function screenValues(names, context) {
   };
   visit(source);
   const js = ts.transpileModule(names.map((name) => declarations.get(name)).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-  const deps = { ...base, useMemo: (fn) => fn(), resolveTierGroup, ...context };
+  const deps = { ...base, useMemo: (fn) => fn(), resolveTierGroup, suppressedHostSyncEmails: [], ...context };
   return new Function(...Object.keys(deps), `${js}\nreturn {${names.join(',')}};`)(...Object.values(deps));
 }
 
@@ -398,6 +398,15 @@ test('host-email clearing events invalidate pending snapshots and keep stopped s
   const resolvedHostEmails = accountActivity.resolveAccountHostEmails(emails,
     [{ type: 'app', is_running: false, active_email: 'old-snapshot@test' }]);
   assert.equal(screenValues(['unimportedHostEmail'], { resolvedHostEmails, accounts: [] }).unimportedHostEmail, null);
+  assert.equal(screenValues(['unimportedHostEmail'], {
+    resolvedHostEmails: { ide: 'deleted@test', app: 'new@test', cli: '', vscode: '', app_cli: '' },
+    accounts: [],
+    suppressedHostSyncEmails: ['DELETED@TEST'],
+  }).unimportedHostEmail, 'new@test');
+  assert.deepEqual(accountActivity.resolveActiveHostNamesForAccount(
+    { profile: { email: 'DELETED@TEST' } },
+    { ide: 'deleted@test', app: 'deleted@test', cli: '', vscode: '', app_cli: '' },
+  ), ['Antigravity IDE', 'Antigravity App']);
   cleanup();
 });
 

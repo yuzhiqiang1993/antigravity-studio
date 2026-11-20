@@ -8,6 +8,7 @@ import type { TierFilterValue } from '../screens/Accounts/tierResolver';
 export interface AccountState {
   accounts: AccountInfo[];
   customTags: string[];
+  suppressedHostSyncEmails: string[];
   quotas: Record<string, AccountQuotaSnapshot>;
   /** Cached snapshot version at the last failed refresh; zero is a valid version. */
   quotaRefreshFailures: Record<string, number>;
@@ -36,6 +37,8 @@ export interface AccountState {
 
   fetchAccounts: () => Promise<void>;
   fetchCustomTags: () => Promise<void>;
+  fetchSuppressedHostSyncEmails: () => Promise<void>;
+  markHostSyncSuppressed: (email: string) => void;
   fetchQuotas: () => Promise<void>;
   fetchQuotaRefreshStates: () => Promise<void>;
   applyQuotaRefreshState: (state: QuotaRefreshState) => void;
@@ -62,6 +65,7 @@ export interface AccountState {
 export const useAccountStore = create<AccountState>()((set, get) => {
   let accountsRequest = 0;
   let customTagsRequest = 0;
+  let suppressedHostSyncRequest = 0;
   let accountListVersion = 0;
   let quotaReadTask: Promise<void> | null = null;
   let refreshStatesRequest = 0;
@@ -148,6 +152,7 @@ export const useAccountStore = create<AccountState>()((set, get) => {
   return {
     accounts: [],
     customTags: [],
+    suppressedHostSyncEmails: [],
     quotas: {},
     quotaRefreshFailures: {},
     loading: false,
@@ -189,6 +194,27 @@ export const useAccountStore = create<AccountState>()((set, get) => {
       } catch (error) {
         console.error('[useAccountStore] fetchCustomTags error:', error);
       }
+    },
+
+    fetchSuppressedHostSyncEmails: async () => {
+      const request = ++suppressedHostSyncRequest;
+      try {
+        const suppressedHostSyncEmails = await StudioApi.getSuppressedHostSyncEmails();
+        if (request === suppressedHostSyncRequest) set({ suppressedHostSyncEmails });
+      } catch (error) {
+        console.error('[useAccountStore] fetchSuppressedHostSyncEmails error:', error);
+      }
+    },
+
+    markHostSyncSuppressed: (email: string) => {
+      const normalized = email.trim().toLowerCase();
+      if (!normalized) return;
+      set((state) => {
+        if (state.suppressedHostSyncEmails.some((item) => item.trim().toLowerCase() === normalized)) {
+          return state;
+        }
+        return { suppressedHostSyncEmails: [...state.suppressedHostSyncEmails, normalized] };
+      });
     },
 
     fetchQuotas: () => {

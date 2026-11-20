@@ -59,6 +59,7 @@ export default function App() {
     useOverviewStore.getState().fetchSummary();
     useAccountStore.getState().fetchAccounts();
     useAccountStore.getState().fetchCustomTags();
+    useAccountStore.getState().fetchSuppressedHostSyncEmails();
     useAccountStore.getState().fetchQuotas();
     useOverviewStore.getState().fetchRecentLogs();
     useModelStore.getState().fetchConfig();
@@ -109,6 +110,7 @@ export default function App() {
     const cancelAccountList = StudioEvents.onAccountListUpdated((next) => {
       useAccountStore.getState().applyAccountList(next);
       useAccountStore.getState().fetchCustomTags();
+      useAccountStore.getState().fetchSuppressedHostSyncEmails();
     });
 
     // 宿主活跃邮箱变更事件（实时推送 60s 宽限期结算后的真实宿主登录态）

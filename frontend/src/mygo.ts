@@ -1994,6 +1994,10 @@ export const StudioService = {
   getSummary(): Promise<SystemSummaryDTO> {
     return call("StudioService.GetSummary");
   },
+  /** GetSuppressedHostSyncEmails 获取用户主动删除后暂停宿主自动同步的邮箱列表 */
+  getSuppressedHostSyncEmails(): Promise<string[]> {
+    return call("StudioService.GetSuppressedHostSyncEmails");
+  },
   /**
    * GetTopRelayBackupAccounts 返回模型或调度组的接力候选预览，不修改配置或服务绑定。
    * 支持 gemini-argon；未指定具体档位时保守要求所有 Argon 档位权限明确可用。

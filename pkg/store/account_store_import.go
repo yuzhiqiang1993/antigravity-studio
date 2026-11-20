@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -16,12 +17,19 @@ import (
 // ImportAuthenticatedAccount 导入认证换票结果（authenticationImport = true）。
 // 保护本地用户维护的备注、标签、代理与排序，仅合并有效凭据与最新资料。
 func (s *AccountStore) ImportAuthenticatedAccount(acc model.AccountInfo) error {
-	return s.saveAccountWithMode(acc, true)
+	_, err := s.saveAccountWithMode(acc, true, false)
+	return err
 }
 
-func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authenticationImport bool) error {
+// ImportHostSyncedAccount 专供宿主自动同步使用的认证导入。
+// 若该邮箱已被用户主动删除（处于抑制名单）且当前不在池中，则在写锁内原子跳过，避免自动复活。
+func (s *AccountStore) ImportHostSyncedAccount(acc model.AccountInfo) (bool, error) {
+	return s.saveAccountWithMode(acc, true, true)
+}
+
+func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authenticationImport bool, respectHostSyncSuppression bool) (bool, error) {
 	if !model.IsValidAccount(acc) {
-		return fmt.Errorf("账号数据不完整或邮箱无效，禁止保存: %s", acc.Profile.Email)
+		return false, fmt.Errorf("账号数据不完整或邮箱无效，禁止保存: %s", acc.Profile.Email)
 	}
 
 	s.accountWriteMu.Lock()
@@ -31,6 +39,7 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 	oldAccounts := snapshotAccountList(s.accounts)
 	oldActive := s.activeAccountID
 	customTags := append([]string{}, s.customTags...)
+	oldSuppressed := slices.Clone(s.suppressedHostSyncEmails)
 	requiresBackup := s.requiresInvalidBackup
 	pendingNorm := s.pendingNormalization
 	s.mu.RUnlock()
@@ -51,11 +60,14 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 			conflictingID = true
 		}
 	}
+	if respectHostSyncSuppression && existingIndex < 0 && hasSuppressedEmail(oldSuppressed, email) {
+		return false, nil
+	}
 	if acc.ID == "" {
 		acc.ID = "acc_" + uuid.NewString()
 	}
 	if existingIndex < 0 && conflictingID {
-		return fmt.Errorf("账号 ID 与其他邮箱冲突，禁止覆盖: %s", acc.ID)
+		return false, fmt.Errorf("账号 ID 与其他邮箱冲突，禁止覆盖: %s", acc.ID)
 	}
 
 	if existingIndex >= 0 {
@@ -71,6 +83,11 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 		}
 	} else {
 		accounts = append(accounts, acc)
+	}
+
+	nextSuppressed := oldSuppressed
+	if !respectHostSyncSuppression {
+		nextSuppressed = removeSuppressedEmails(oldSuppressed, email)
 	}
 
 	nextActiveID := oldActive
@@ -94,15 +111,19 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 	}
 
 	// 认证导入可能由宿主周期性触发；仅在状态未变且账号文件仍为普通文件时跳过落盘。
-	if authenticationImport && !requiresBackup && !pendingNorm && nextActiveID == oldActive && reflect.DeepEqual(oldAccounts, accounts) {
+	if authenticationImport && !requiresBackup && !pendingNorm && nextActiveID == oldActive &&
+		slices.Equal(oldSuppressed, nextSuppressed) && reflect.DeepEqual(oldAccounts, accounts) {
 		// Windows 的 Mode().Perm() 不能反映 ACL，不用于判断是否需要重写。
 		if info, err := os.Lstat(s.accountPath); err == nil && info.Mode().IsRegular() &&
 			(runtime.GOOS == "windows" || info.Mode().Perm()&0o077 == 0) {
-			return nil
+			return true, nil
 		}
 	}
 
-	return s.persistAccountsLocked(accounts, nextActiveID, customTags)
+	if err := s.persistAccountsLocked(accounts, nextActiveID, customTags, nextSuppressed); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // mergeImportedAccount 将新导入的认证结果合并到已有账号（对齐 Kotlin saveAccount(authenticationImport=true)）。
@@ -164,16 +185,19 @@ func (s *AccountStore) upsertAccountsBatch(incoming []model.AccountInfo, mergeEx
 	}
 
 	var processed []model.AccountInfo
-	err := s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+	err := s.mutateAccountsWithSuppression(func(accounts []model.AccountInfo, activeID string, customTags []string, suppressedEmails []string) ([]model.AccountInfo, string, []string, []string, bool, error) {
 		processed = nil
 		changed := false
+		importedEmails := make([]string, 0, len(incoming))
 
 		for _, acc := range incoming {
 			if !model.IsValidAccount(acc) {
 				continue
 			}
+			email := strings.TrimSpace(acc.Profile.Email)
+			importedEmails = append(importedEmails, email)
 			existingIndex := -1
-			if email := strings.TrimSpace(acc.Profile.Email); email != "" {
+			if email != "" {
 				existingIndex = findAccountIndex(accounts, email, accountLookupByTrimmedEmail)
 			}
 			if acc.ID == "" {
@@ -199,6 +223,11 @@ func (s *AccountStore) upsertAccountsBatch(incoming []model.AccountInfo, mergeEx
 			}
 		}
 
+		nextSuppressed := removeSuppressedEmails(suppressedEmails, importedEmails...)
+		if !slices.Equal(suppressedEmails, nextSuppressed) {
+			changed = true
+		}
+
 		nextActiveID := activeID
 		if nextActiveID == "" && len(accounts) > 0 {
 			accounts[0].IsActive = true
@@ -206,7 +235,7 @@ func (s *AccountStore) upsertAccountsBatch(incoming []model.AccountInfo, mergeEx
 			changed = true
 		}
 
-		return accounts, nextActiveID, customTags, changed, nil
+		return accounts, nextActiveID, customTags, nextSuppressed, changed, nil
 	})
 	if err != nil {
 		return nil, err
@@ -295,6 +324,39 @@ func (s *AccountStore) SaveQuotaSnapshot(accountID string, snapshot model.Accoun
 	s.mu.RUnlock()
 	draft[accountID] = snapshot
 
+	return s.persistQuotaSnapshots(version, draft)
+}
+
+// deleteQuotaSnapshots 清理已删除账号对应的配额快照，避免残留旧快照。
+func (s *AccountStore) deleteQuotaSnapshots(accountIDs ...string) error {
+	if len(accountIDs) == 0 {
+		return nil
+	}
+	s.quotaWriteMu.Lock()
+	defer s.quotaWriteMu.Unlock()
+
+	s.mu.RLock()
+	version := s.quotaVersion
+	changed := false
+	for _, id := range accountIDs {
+		if _, exists := s.quotas[id]; exists {
+			changed = true
+			break
+		}
+	}
+	if !changed {
+		s.mu.RUnlock()
+		return nil
+	}
+	draft := make(map[string]model.AccountQuotaSnapshot, len(s.quotas))
+	for k, v := range s.quotas {
+		draft[k] = v
+	}
+	s.mu.RUnlock()
+
+	for _, id := range accountIDs {
+		delete(draft, id)
+	}
 	return s.persistQuotaSnapshots(version, draft)
 }
 
