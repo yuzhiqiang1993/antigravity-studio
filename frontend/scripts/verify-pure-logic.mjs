@@ -416,28 +416,30 @@ async function main() {
     ).map((acc) => acc.id), direction === 'ASC' ? ['early', 'late'] : ['late', 'early']);
   }
 
-  // 运行态热滞留稳定分区：宿主保持第一层置顶，活跃/热滞留可用账号按 FIFO 顺序紧随其后，耗尽/不可用账号仍沉底
+  // 运行态热滞留稳定分区：宿主保持第一层固定置顶，活跃/热滞留账号（含普通周配额 0% 但正在跑 Argon 的活跃账号）按 FIFO 顺序紧随其后，闲置耗尽/不可用账号沉底
   const { applyActivePromotionOrder } = accountsSorter;
   const promoAccounts = [
     account('host', 'host@test.com'),
     account('a-idle', 'a@test.com'),
     account('b-second', 'b@test.com'),
     account('c-first', 'c@test.com'),
-    account('d-exhausted', 'd@test.com'),
+    account('d-argon-active', 'd@test.com'),
+    account('e-exhausted', 'e@test.com'),
   ];
   const promoQuotas = {
-    'd-exhausted': weeklyQuota('d-exhausted', now + 5000, 0),
+    'd-argon-active': weeklyQuota('d-argon-active', now + 5000, 0),
+    'e-exhausted': weeklyQuota('e-exhausted', now + 5000, 0),
   };
   check(
-    'applyActivePromotionOrder promotes available active accounts in FIFO order below host and keeps exhausted at tail',
+    'applyActivePromotionOrder keeps host at #1, promotes all active accounts (including 0% standard weekly running Argon) in FIFO order right after host, and keeps idle exhausted at tail',
     applyActivePromotionOrder(
       promoAccounts,
-      new Map([['c-first', 1], ['b-second', 2], ['d-exhausted', 3]]),
+      new Map([['c-first', 1], ['b-second', 2], ['d-argon-active', 3]]),
       promoQuotas,
       'GEMINI',
       { activeHostEmails: ['host@test.com'], pinActive: true }
     ).map((acc) => acc.id),
-    ['host', 'c-first', 'b-second', 'a-idle', 'd-exhausted'],
+    ['host', 'c-first', 'b-second', 'd-argon-active', 'a-idle', 'e-exhausted'],
   );
   check(
     'applyActivePromotionOrder preserves reference when no promoted accounts change order',
