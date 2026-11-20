@@ -85,6 +85,8 @@
     state.lastAppliedAt = 0;
     state.lastSubagentRenderKey = "";
     state.lastHostRunning = false;
+    state.hudFitTier = 0;
+    state.hudFitInitialized = false;
     state.pendingRenderData = null;
     if (state.rafId) {
       if (!state.rafFallback && typeof window.cancelAnimationFrame === "function") {
@@ -1011,11 +1013,13 @@
       stopLiveDurationTimer();
       state.liveTimerAnchor = null;
       state.liveLatencyBase = null;
-      var emptyHasSubLive = activeSubCount > 0 || hostRunning;
-      var subOnlyTokens = subagentsData ? numVal(pick(subagentsData, "total_tokens", "totalTokens"), 0) : 0;
-      var subOnlyCost = subagentsData ? numVal(pick(subagentsData, "estimated_cost_usd", "estimatedCostUsd"), 0) : 0;
+      var dataConvId = sanitizeConvId(pick(data, "conversation_id", "conversationId") || "");
+      var isUnboundNewChat = rootSrcKind === "empty" && !dataConvId && !state.lastConversationId;
+      var emptyHasSubLive = !isUnboundNewChat && (activeSubCount > 0 || hostRunning);
+      var subOnlyTokens = isUnboundNewChat ? 0 : (subagentsData ? numVal(pick(subagentsData, "total_tokens", "totalTokens"), 0) : 0);
+      var subOnlyCost = isUnboundNewChat ? 0 : (subagentsData ? numVal(pick(subagentsData, "estimated_cost_usd", "estimatedCostUsd"), 0) : 0);
       var hasRouting = rootSrcKind !== "empty" && hasSnapshotFields(data.routing);
-      var empty = !hasCtx && !emptyHasSubLive && !hasRouting && subOnlyTokens <= 0 && subOnlyCost <= 0;
+      var empty = isUnboundNewChat || (!hasCtx && !emptyHasSubLive && !hasRouting && subOnlyTokens <= 0 && subOnlyCost <= 0);
       setClassFlag(e.hud, "is-streaming", emptyHasSubLive);
       setClassFlag(e.hud, "is-empty", empty);
       setClassFlag(e.top, "is-streaming", emptyHasSubLive);
@@ -1025,8 +1029,8 @@
         hasCtx: hasCtx,
         rootSrcKind: rootSrcKind,
         srcLabel: rootSrcLabel,
-        activeSubagentCount: activeSubCount,
-        hostRunning: hostRunning
+        activeSubagentCount: isUnboundNewChat ? 0 : activeSubCount,
+        hostRunning: isUnboundNewChat ? false : hostRunning
       });
       applyTopStatusDisplay(e, emptyStatus, (emptyStatus.isSubagentLive || emptyStatus.isHostLive) ? "streaming" : "", emptyStatus.title, rootSrcLabel || emptyStatus.popBadge);
       renderRoutingTelemetry(e, data, null, ctxData, rootSrcKind, emptyStatus.routeFallback, "");
