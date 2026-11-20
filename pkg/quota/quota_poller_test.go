@@ -261,3 +261,141 @@ func TestQuotaPoller_StopAndRestartWaitForGeneration(t *testing.T) {
 		t.Fatalf("unexpected requests across two generations: calls=%d, want 16 or 17", got)
 	}
 }
+
+func TestQuotaPoller_LowQuotaActiveAccountUsesShorterInterval(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	accountStore, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatalf("new account store: %v", err)
+	}
+	configStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatalf("new config store: %v", err)
+	}
+	if err := configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.QuotaActiveIntervalSeconds = 60
+		cfg.QuotaBackgroundIntervalSeconds = 1800
+		cfg.AccountPoolRelayConfig.CandidateMinPercent = 5
+		return nil
+	}); err != nil {
+		t.Fatalf("update config: %v", err)
+	}
+
+	activeAcc := model.AccountInfo{ID: "acc-active"}
+	idleAcc := model.AccountInfo{ID: "acc-idle"}
+	if err := accountStore.SaveAccounts([]model.AccountInfo{activeAcc, idleAcc}); err != nil {
+		t.Fatalf("save accounts: %v", err)
+	}
+	poller := NewQuotaPoller(NewFetcher(nil, nil), accountStore, configStore, nil, func() []model.AccountInfo {
+		return []model.AccountInfo{activeAcc}
+	})
+
+	cases := []struct {
+		name           string
+		snapshot       model.AccountQuotaSnapshot
+		activeInterval int
+		wantActiveSec  int
+	}{
+		{
+			name: "healthy 5h keeps configured interval",
+			snapshot: model.AccountQuotaSnapshot{
+				AccountID: activeAcc.ID,
+				Groups: []model.QuotaGroup{{
+					ID:     "gemini",
+					Family: "gemini",
+					Buckets: []model.ModelQuotaInfo{
+						{ID: "g-5h", Window: model.QuotaWindowFiveHour, RemainingFraction: 0.40},
+						{ID: "g-w", Window: model.QuotaWindowWeekly, RemainingFraction: 0.10},
+					},
+				}},
+			},
+			activeInterval: 60,
+			wantActiveSec:  60,
+		},
+		{
+			name: "5h near threshold accelerates active refresh",
+			snapshot: model.AccountQuotaSnapshot{
+				AccountID: activeAcc.ID,
+				Groups: []model.QuotaGroup{{
+					ID:     "gemini",
+					Family: "gemini",
+					Buckets: []model.ModelQuotaInfo{
+						{ID: "g-5h", Window: model.QuotaWindowFiveHour, RemainingFraction: 0.12},
+					},
+				}},
+			},
+			activeInterval: 60,
+			wantActiveSec:  15,
+		},
+		{
+			name: "independent argon weekly near threshold accelerates active refresh",
+			snapshot: model.AccountQuotaSnapshot{
+				AccountID: activeAcc.ID,
+				Groups: []model.QuotaGroup{{
+					ID:     model.QuotaGroupGeminiArgon,
+					Family: "gemini",
+					Buckets: []model.ModelQuotaInfo{
+						{ID: "argon-w", Window: model.QuotaWindowWeekly, RemainingFraction: 0.10},
+					},
+				}},
+			},
+			activeInterval: 60,
+			wantActiveSec:  15,
+		},
+		{
+			name: "exhausted 5h does not accelerate",
+			snapshot: model.AccountQuotaSnapshot{
+				AccountID: activeAcc.ID,
+				Groups: []model.QuotaGroup{{
+					ID:     "gemini",
+					Family: "gemini",
+					Buckets: []model.ModelQuotaInfo{
+						{ID: "g-5h", Window: model.QuotaWindowFiveHour, RemainingFraction: 0, IsExhausted: true},
+					},
+				}},
+			},
+			activeInterval: 60,
+			wantActiveSec:  60,
+		},
+		{
+			name: "shorter user interval is preserved",
+			snapshot: model.AccountQuotaSnapshot{
+				AccountID: activeAcc.ID,
+				Groups: []model.QuotaGroup{{
+					ID:     "gemini",
+					Family: "gemini",
+					Buckets: []model.ModelQuotaInfo{
+						{ID: "g-5h", Window: model.QuotaWindowFiveHour, RemainingFraction: 0.08},
+					},
+				}},
+			},
+			activeInterval: 10,
+			wantActiveSec:  10,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := configStore.Update(func(cfg *model.AppConfig) error {
+				cfg.QuotaActiveIntervalSeconds = tc.activeInterval
+				return nil
+			}); err != nil {
+				t.Fatalf("update active interval: %v", err)
+			}
+			idleSnap := tc.snapshot
+			idleSnap.AccountID = idleAcc.ID
+			if err := accountStore.SaveQuotaSnapshot(activeAcc.ID, tc.snapshot); err != nil {
+				t.Fatalf("save active snapshot: %v", err)
+			}
+			if err := accountStore.SaveQuotaSnapshot(idleAcc.ID, idleSnap); err != nil {
+				t.Fatalf("save idle snapshot: %v", err)
+			}
+			if got := poller.RefreshState(activeAcc.ID).IntervalSeconds; got != tc.wantActiveSec {
+				t.Fatalf("active interval = %ds, want %ds", got, tc.wantActiveSec)
+			}
+			if got := poller.RefreshState(idleAcc.ID).IntervalSeconds; got != 1800 {
+				t.Fatalf("idle interval = %ds, want 1800s", got)
+			}
+		})
+	}
+}

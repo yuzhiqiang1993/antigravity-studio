@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"maps"
+	"strings"
 	"sync"
 	"time"
 
@@ -113,8 +114,10 @@ func CalculateConcurrency(accountsCount int) int {
 }
 
 const (
-	maxIdleWait      = 60 * time.Second
-	disabledIdleWait = 5 * time.Minute
+	maxIdleWait             = 60 * time.Second
+	disabledIdleWait        = 5 * time.Minute
+	lowQuotaActiveInterval  = 15 * time.Second
+	lowQuotaHeadroomPercent = 10
 )
 
 func (qp *QuotaPoller) runLoop(ctx context.Context) {
@@ -164,6 +167,59 @@ func quotaInterval(cfg model.AppConfig, active bool) time.Duration {
 	return time.Duration(seconds) * time.Second
 }
 
+// accountInterval 在活跃账号余量逼近换号阈值时自动加密刷新频率，减少长刷新空档内把 5h 额度打穿的幅度。
+func (qp *QuotaPoller) accountInterval(cfg model.AppConfig, accountID string, active bool) time.Duration {
+	base := quotaInterval(cfg, active)
+	if !active || qp.accountStore == nil || base <= lowQuotaActiveInterval {
+		return base
+	}
+	snap, ok := qp.accountStore.GetQuotaSnapshot(accountID)
+	if !ok {
+		return base
+	}
+	if isNearRelayThreshold(&snap, cfg.AccountPoolRelayConfig.CandidateMinPercent) {
+		return lowQuotaActiveInterval
+	}
+	return base
+}
+
+func isNearRelayThreshold(snap *model.AccountQuotaSnapshot, candidateMinPercent int) bool {
+	if snap == nil || snap.IsForbidden || snap.IsError {
+		return false
+	}
+	threshold := candidateMinPercent
+	if threshold < 1 {
+		threshold = 5
+	}
+	ceiling := float64(min(threshold+lowQuotaHeadroomPercent, 100)) / 100.0
+	near := func(q model.ModelQuotaInfo) bool {
+		return !q.Disabled && !q.IsExhausted && q.RemainingFraction > 0 && q.RemainingFraction <= ceiling
+	}
+	if len(snap.Groups) > 0 {
+		for _, g := range snap.Groups {
+			isArgonGroup := strings.EqualFold(strings.TrimSpace(g.ID), model.QuotaGroupGeminiArgon)
+			for _, b := range g.Buckets {
+				if b.Window == model.QuotaWindowFiveHour && near(b) {
+					return true
+				}
+				if (isArgonGroup || b.HasArgonIdentity()) && b.Window == model.QuotaWindowWeekly && near(b) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, m := range snap.Models {
+		if m.Window == model.QuotaWindowFiveHour && near(m) {
+			return true
+		}
+		if m.HasArgonIdentity() && m.Window == model.QuotaWindowWeekly && near(m) {
+			return true
+		}
+	}
+	return false
+}
+
 // RefreshState 与实际调度共用分类及计时，只读取内存和已加载的快照。
 func (qp *QuotaPoller) RefreshState(accountID string) model.QuotaRefreshState {
 	cfg := qp.pollConfig()
@@ -183,7 +239,7 @@ func (qp *QuotaPoller) RefreshStates() map[string]model.QuotaRefreshState {
 }
 
 func (qp *QuotaPoller) refreshState(accountID string, cfg model.AppConfig, active bool, now time.Time) model.QuotaRefreshState {
-	state := qp.refresher.RefreshState(accountID, quotaInterval(cfg, active), now)
+	state := qp.refresher.RefreshState(accountID, qp.accountInterval(cfg, accountID, active), now)
 	state.AutoRefreshEnabled = cfg.QuotaAutoRefreshEnabled
 	state.IsActive = active
 	if !state.AutoRefreshEnabled {
@@ -207,7 +263,7 @@ func (qp *QuotaPoller) nextWait() time.Duration {
 	now := time.Now()
 	for _, account := range qp.accountStore.GetAccounts() {
 		if !refreshing[account.ID] {
-			wait = min(wait, qp.refresher.NextRefreshDelay(account.ID, quotaInterval(cfg, active[account.ID]), now))
+			wait = min(wait, qp.refresher.NextRefreshDelay(account.ID, qp.accountInterval(cfg, account.ID, active[account.ID]), now))
 		}
 	}
 	return max(time.Second, wait)
@@ -237,7 +293,7 @@ func (qp *QuotaPoller) checkAndTrigger(ctx context.Context, tasks *sync.WaitGrou
 		if refreshing[account.ID] {
 			continue
 		}
-		if qp.refresher.NextRefreshDelay(account.ID, quotaInterval(cfg, active[account.ID]), now) <= 0 {
+		if qp.refresher.NextRefreshDelay(account.ID, qp.accountInterval(cfg, account.ID, active[account.ID]), now) <= 0 {
 			due = append(due, account)
 		}
 	}
@@ -303,7 +359,7 @@ func (qp *QuotaPoller) refreshBatch(ctx context.Context, accounts []model.Accoun
 				}
 				target = *latest
 			}
-			interval := quotaInterval(cfg, active[target.ID])
+			interval := qp.accountInterval(cfg, target.ID, active[target.ID])
 			if _, err := qp.refresher.RefreshAccountIfDue(ctx, target, interval); err != nil && ctx.Err() == nil {
 				log.Printf("[QuotaPoller] account %s quota refresh failed: %v", target.ID, err)
 			}
