@@ -696,6 +696,8 @@ func TestCircuitBreakerIgnoresContextOverflowAndClientCancel(t *testing.T) {
 		{name: "client_cancelled_499_empty_kind", statusCode: 499, failureKind: ""},
 		{name: "client_cancelled_499_named", statusCode: 499, failureKind: "client_cancelled"},
 		{name: "client_cancelled_0_named", statusCode: 0, failureKind: "client_cancelled"},
+		{name: "server_overloaded_503", statusCode: 503, failureKind: "server_overloaded"},
+		{name: "server_overloaded_429", statusCode: 429, failureKind: "server_overloaded"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			acc := relayTestAccount("a", true)
@@ -781,5 +783,51 @@ func TestRateLimitedAttemptHonorsRetryAfterCooldown(t *testing.T) {
 	}
 	if p.cooldownTracker.IsCoolingDown("a", "quota/gemini") {
 		t.Fatal("transient rate_limited must not lock exhausted quota version")
+	}
+}
+
+func TestCircuitBreakerIdleDecayAndPreflightDistinction(t *testing.T) {
+	acc := relayTestAccount("a", true)
+	snap := argonTestQuota("a", .8, time.Hour)
+	p := NewAccountPool(relayTestStore(t, []model.AccountInfo{acc}, map[string]model.AccountQuotaSnapshot{"a": snap}))
+	breaker := p.GetCircuitBreaker()
+
+	// 1. CLOSED 态长期空闲后，历史零星失败计数必须衰减归零，不再跨越数小时叠加熔断
+	breaker.RecordFailure("a", model.QuotaGroupGeminiArgon, 503)
+	breaker.RecordFailure("a", model.QuotaGroupGeminiArgon, 503)
+	entry := breaker.getEntry("a", model.QuotaGroupGeminiArgon)
+	entry.mu.Lock()
+	entry.lastFailureTime = time.Now().Add(-FailureResetIdleWindow - time.Second)
+	entry.mu.Unlock()
+	breaker.RecordFailure("a", model.QuotaGroupGeminiArgon, 503)
+	if state, failures, _ := breaker.GetState("a", model.QuotaGroupGeminiArgon); state != model.CircuitBreakerClosed || failures != 1 {
+		t.Fatalf("stale closed failures did not decay: state=%s failures=%d", state, failures)
+	}
+
+	// 2. HALF_OPEN 态距上次退避到期超过衰减窗口后再失败，tripCount 应重置为 1 而非继续指数放大
+	for range FailuresToTrip {
+		breaker.RecordFailure("a", model.QuotaGroupGeminiArgon, 503)
+	}
+	entry.mu.Lock()
+	entry.state = model.CircuitBreakerHalfOpen
+	entry.tripCount = 6
+	entry.nextRetryTime = time.Now().Add(-TripCountDecayIdleWindow - time.Second)
+	entry.mu.Unlock()
+	breaker.RecordFailure("a", model.QuotaGroupGeminiArgon, 503)
+	entry.mu.Lock()
+	gotTripCount := entry.tripCount
+	entry.mu.Unlock()
+	if gotTripCount != 1 {
+		t.Fatalf("stale half-open tripCount = %d, want 1", gotTripCount)
+	}
+
+	// 3. 全池仅因断路器熔断不可用时，预检归因必须是 ALL_CIRCUIT_BROKEN 而非 ALL_RATE_LIMITED
+	if got := p.ResolvePreflightNoAccountReason("gemini", argonHigh); got != model.PreflightNoAccountReasonAllCircuitBroken {
+		t.Fatalf("circuit-broken preflight reason = %q, want %q", got, model.PreflightNoAccountReasonAllCircuitBroken)
+	}
+	// 叠加 429 冷却后才归因为 ALL_RATE_LIMITED
+	p.MarkCooldown("a", time.Minute, model.QuotaGroupGeminiArgon)
+	if got := p.ResolvePreflightNoAccountReason("gemini", argonHigh); got != model.PreflightNoAccountReasonAllRateLimited {
+		t.Fatalf("rate-limited preflight reason = %q, want %q", got, model.PreflightNoAccountReasonAllRateLimited)
 	}
 }

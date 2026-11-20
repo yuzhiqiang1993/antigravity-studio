@@ -97,6 +97,7 @@ const (
 	PreflightNoAccountReasonModelUnsupported  = "MODEL_UNSUPPORTED"
 	PreflightNoAccountReasonAllTrulyExhausted = "ALL_TRULY_EXHAUSTED"
 	PreflightNoAccountReasonAllRateLimited    = "ALL_RATE_LIMITED"
+	PreflightNoAccountReasonAllCircuitBroken  = "ALL_CIRCUIT_BROKEN"
 	PreflightNoAccountReasonAllBelowThreshold = "ALL_BELOW_THRESHOLD"
 	PreflightNoAccountReasonPolicyRestricted  = "POLICY_RESTRICTED"
 	PreflightNoAccountReasonGeneric           = "GENERIC_UNQUALIFIED"

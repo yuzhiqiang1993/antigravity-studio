@@ -186,7 +186,19 @@ func inspectRelayResponse(resp *http.Response) relayResponseInspection {
 
 		for _, detail := range payload.Error.Details {
 			switch strings.ToUpper(detail.Reason) {
-			case "RATE_LIMIT_EXCEEDED", "TOO_MANY_REQUESTS", "MODEL_CAPACITY_EXCEEDED":
+			case "MODEL_CAPACITY_EXCEEDED":
+				result.FailureKind = "server_overloaded"
+				return result
+			}
+		}
+		if errorCode == "overloaded_error" || errorType == "overloaded_error" || matchesServerOverloadedMessage(lowerMsg) {
+			result.FailureKind = "server_overloaded"
+			return result
+		}
+
+		for _, detail := range payload.Error.Details {
+			switch strings.ToUpper(detail.Reason) {
+			case "RATE_LIMIT_EXCEEDED", "TOO_MANY_REQUESTS":
 				result.FailureKind = "rate_limited"
 				return result
 			}
@@ -206,6 +218,22 @@ func inspectRelayResponse(resp *http.Response) relayResponseInspection {
 			return result
 		}
 		return result
+	}
+
+	if resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusInternalServerError || resp.StatusCode == 529 {
+		for _, detail := range payload.Error.Details {
+			switch strings.ToUpper(detail.Reason) {
+			case "MODEL_CAPACITY_EXCEEDED", "OVERLOADED":
+				result.FailureKind = "server_overloaded"
+				return result
+			}
+		}
+		if errorCode == "overloaded_error" || errorCode == "model_capacity_exceeded" ||
+			errorType == "overloaded_error" || errorType == "model_capacity_exceeded" ||
+			matchesServerOverloadedMessage(lowerMsg) {
+			result.FailureKind = "server_overloaded"
+			return result
+		}
 	}
 
 	if resp.StatusCode == 403 || resp.StatusCode == 400 {
@@ -356,6 +384,26 @@ func matchesRateLimitMessage(lowerMsg string) bool {
 		"concurrent requests limit",
 		"requests limit exceeded",
 		"slow down",
+	} {
+		if strings.Contains(lowerMsg, hint) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchesServerOverloadedMessage(lowerMsg string) bool {
+	for _, hint := range []string{
+		"no capacity available",
+		"model capacity exceeded",
+		"model_capacity_exceeded",
+		"capacity exhausted",
+		"server is overloaded",
+		"model is overloaded",
+		"service is overloaded",
+		"currently overloaded",
+		"temporarily overloaded",
+		"experiencing high demand",
 	} {
 		if strings.Contains(lowerMsg, hint) {
 			return true
