@@ -249,6 +249,39 @@
     return false;
   }
 
+  var NON_STOP_HOST_BTN_RE = /(?:^|[\s_-])(?:selector|model|permission|permissions|context|attach|attachment|upload|record|voice|mic|microphone|send|submit|quota|plan|credit|credits|menu|dropdown|copy|delete|remove|trash|close|dismiss|clear|warning|error|alert)(?:$|[\s_-])/i;
+
+  function isRedStopFallbackCandidate(btn, testId, tooltipId, aria, title) {
+    if (!btn) {
+      return false;
+    }
+    var hasPopup = (btn.getAttribute("aria-haspopup") || "").trim().toLowerCase();
+    if (hasPopup && hasPopup !== "false") {
+      return false;
+    }
+    if (btn.getAttribute("aria-expanded") !== null) {
+      return false;
+    }
+    if (
+      NON_STOP_HOST_BTN_RE.test(testId) ||
+      NON_STOP_HOST_BTN_RE.test(tooltipId) ||
+      NON_STOP_HOST_BTN_RE.test(aria) ||
+      NON_STOP_HOST_BTN_RE.test(title)
+    ) {
+      return false;
+    }
+    if (String(btn.textContent || "").trim() !== "") {
+      return false;
+    }
+    if (typeof btn.getBoundingClientRect === "function") {
+      var br = btn.getBoundingClientRect();
+      if (br && (br.width > 48 || br.height > 48)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   function detectHostComposerRunning(footer) {
     try {
       var scope = footer || findComposerFooter();
@@ -285,7 +318,11 @@
             return true;
           }
         }
-        if (typeof window.getComputedStyle === "function" && isVisibleHostNode(btn)) {
+        if (
+          typeof window.getComputedStyle === "function" &&
+          isRedStopFallbackCandidate(btn, testId, tooltipId, aria, title) &&
+          isVisibleHostNode(btn)
+        ) {
           var icons = btn.querySelectorAll("div, span, svg, rect, path");
           for (var j = 0; j < icons.length && j < 16; j++) {
             var ic = icons[j];
@@ -1041,6 +1078,9 @@
       setTextIfChanged(e.heroSessCost, subHeroCost);
       setClassFlag(e.heroSessCost, "is-muted", subHeroCost === "-");
       setTextIfChanged(e.heroTurnCostSub, tHud("turnCost", { val: "-" }));
+      if (state.observedFooter) {
+        updateCompactMode(state.observedFooter);
+      }
       return;
     }
 
@@ -1295,6 +1335,9 @@
     setTextIfChanged(e.heroSessCost, heroSessCostVal);
     setClassFlag(e.heroSessCost, "is-muted", heroSessCostVal === "-");
     setTextIfChanged(e.heroTurnCostSub, tHud("turnCost", { val: estCostNum > 0 ? formatCost(estCostNum) : "-" }));
+    if (state.observedFooter) {
+      updateCompactMode(state.observedFooter);
+    }
   }
 
 

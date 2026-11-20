@@ -74,7 +74,11 @@
       ? isOptimizeSessionActive(getOptimizeScopeKey(targetFooter))
       : false;
     var hasValue = Boolean(isCurrentOptimizing || hasComposerInputText(inputEl));
+    var wasHidden = state.els.optBtn.classList.contains("is-hidden");
     setClassFlag(state.els.optBtn, "is-hidden", !hasValue);
+    if (wasHidden !== !hasValue && targetFooter) {
+      updateCompactMode(targetFooter);
+    }
   }
 
   function onComposerInputEvent(ev) {
