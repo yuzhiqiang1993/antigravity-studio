@@ -40,23 +40,30 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 
 	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
 	relayDisabled := s.configStore != nil && !cfg.AccountPoolRelayConfig.Enabled
-	if scopedCatalog && !relayDisabled {
+	// 未手动固定官方目录账号，且当前尚未解析到已录入的宿主活跃账号时（如首次登录、登录新账号或切号重启恢复期），
+	// 若客户端已携带自身 Bearer Token，允许透传给上游，避免 502 导致宿主 GetUserStatus 丢失 email 形成环形死锁。
+	bootstrapPassthrough := scopedCatalog && !relayDisabled &&
+		strings.TrimSpace(cfg.OfficialCatalogAccountID) == "" &&
+		catalogSource.AccountID == "" &&
+		incomingToken != ""
+	if scopedCatalog && !relayDisabled && !bootstrapPassthrough {
 		s.handleSelectedOfficialCatalog(w, r)
 		return
 	}
+	useHostIdentity := relayDisabled || bootstrapPassthrough
 	var hostAccount *model.AccountInfo
-	if relayDisabled {
+	if useHostIdentity {
 		hostAccount = s.findHostAccount(incomingToken, DetectClientSource(r))
 	} else {
 		hostAccount = s.findHostOrActiveAccount(incomingToken, DetectClientSource(r))
 	}
 	tokenRefreshed := false
 
-	// 仅独立无来源代理保留旧主号规则；生产关闭调度时使用宿主身份。
+	// 仅独立无来源代理保留旧主号规则；生产关闭调度或登录引导透传时使用宿主身份。
 	catalogAccount := hostAccount
 	catalogIncomingToken := incomingToken
 	var activeAppAccount *model.AccountInfo
-	if !relayDisabled {
+	if !useHostIdentity {
 		catalogIncomingToken = ""
 		if active := s.findActiveAppAccount(); active != nil {
 			activeAppAccount = active
@@ -78,13 +85,13 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		if token == "" && incomingToken != "" {
 			token = incomingToken
 		}
-		if relayDisabled && token == "" {
+		if useHostIdentity && token == "" {
 			http.Error(w, "宿主未提供可用凭据", http.StatusBadGateway)
 			return
 		}
 		if token != "" {
 			upstreamReq.Header.Set("Authorization", "Bearer "+token)
-			if relayDisabled && token != incomingToken {
+			if useHostIdentity && token != incomingToken {
 				tokenRefreshed = true
 			}
 		}
@@ -92,7 +99,7 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		client := s.apiHTTPClient(catalogAccount)
 		resp, doErr := client.Do(upstreamReq)
 		if doErr != nil {
-			if relayDisabled && attempt == 0 && r.Context().Err() == nil {
+			if useHostIdentity && attempt == 0 && r.Context().Err() == nil {
 				continue
 			}
 			break
@@ -107,20 +114,20 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		respBody = data
 
 		if respStatus == http.StatusUnauthorized && attempt == 0 {
-			if refreshedAcc, ok := s.recoverFromUnauthorized(r.Context(), catalogAccount, !relayDisabled); ok {
+			if refreshedAcc, ok := s.recoverFromUnauthorized(r.Context(), catalogAccount, !useHostIdentity); ok {
 				catalogAccount = refreshedAcc
 				tokenRefreshed = true
 				continue
 			}
 		}
-		if respStatus == http.StatusForbidden && attempt == 0 && !relayDisabled {
+		if respStatus == http.StatusForbidden && attempt == 0 && !useHostIdentity {
 			if (hostAccount != nil && (catalogAccount == nil || hostAccount.ID != catalogAccount.ID)) || (incomingToken != "" && token != incomingToken) {
 				catalogAccount = hostAccount
 				catalogIncomingToken = incomingToken
 				continue
 			}
 		}
-		if relayDisabled && attempt == 0 && r.Context().Err() == nil && ShouldRetryUpstream(respStatus) {
+		if useHostIdentity && attempt == 0 && r.Context().Err() == nil && ShouldRetryUpstream(respStatus) {
 			continue
 		}
 		break
@@ -164,7 +171,7 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		return
 	}
 
-	if relayDisabled && respStatus > 0 {
+	if useHostIdentity && respStatus > 0 {
 		w.WriteHeader(respStatus)
 		_, _ = w.Write(respBody)
 		return
