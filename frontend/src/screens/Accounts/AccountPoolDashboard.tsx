@@ -462,12 +462,30 @@ const PoolQuotaRunway: React.FC<{
     );
   }
 
-  const rows: { label: string; quota: PoolWindowQuota | null; independent?: boolean }[] = [
-    { label: t('accountsPoolQuotaFiveHourFullLabel'), quota: summary?.fiveHour ?? null },
-    { label: t('accountsPoolQuotaWeeklyFullLabel'), quota: summary?.weekly ?? null },
+  const rows: {
+    label: string;
+    quota: PoolWindowQuota | null;
+    independent?: boolean;
+    exhaustedKey: 'accountsPoolQuotaFiveHourExhaustedCount' | 'accountsPoolQuotaWeeklyExhaustedCount';
+  }[] = [
+    {
+      label: t('accountsPoolQuotaFiveHourFullLabel'),
+      quota: summary?.fiveHour ?? null,
+      exhaustedKey: 'accountsPoolQuotaFiveHourExhaustedCount',
+    },
+    {
+      label: t('accountsPoolQuotaWeeklyFullLabel'),
+      quota: summary?.weekly ?? null,
+      exhaustedKey: 'accountsPoolQuotaWeeklyExhaustedCount',
+    },
   ];
   if (family === 'gemini') {
-    rows.push({ label: t('accountsArgonWeekly'), quota: argon?.weekly ?? null, independent: true });
+    rows.push({
+      label: t('accountsArgonWeekly'),
+      quota: argon?.weekly ?? null,
+      independent: true,
+      exhaustedKey: 'accountsPoolQuotaWeeklyExhaustedCount',
+    });
   }
 
   return (
@@ -476,7 +494,7 @@ const PoolQuotaRunway: React.FC<{
         {t('accountsPoolQuotaOverview')}
       </span>
 
-      {rows.map(({ label, quota, independent }) => (
+      {rows.map(({ label, quota, independent, exhaustedKey }) => (
         <div key={label} className="flex flex-col gap-1">
           <div className="flex items-center justify-between">
             <span
@@ -514,7 +532,7 @@ const PoolQuotaRunway: React.FC<{
             </span>
             {(quota?.exhaustedAccounts ?? 0) > 0 && (
               <span className="text-[11px]" style={{ color: 'var(--studio-text-error, #7F1D1D)' }}>
-                {t('accountsPoolQuotaWeeklyExhaustedCount', { count: quota?.exhaustedAccounts ?? 0 })}
+                {t(exhaustedKey, { count: quota?.exhaustedAccounts ?? 0 })}
               </span>
             )}
           </div>

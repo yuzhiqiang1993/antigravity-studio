@@ -219,7 +219,7 @@ export const L6_SETTINGS_ZH = {
 
   // ── 配额刷新配置弹窗（QuotaRefreshConfigDialog） ──
   quotaRefreshDialogCardDesc: '分别设置正在调用的账号与后台备用账号的额度同步间隔',
-  quotaRefreshActiveSectionDesc: '当前正在执行会话的账号。刷新越快，额度用尽时自动切号越平滑，但上游查额度请求也更频繁。',
+  quotaRefreshActiveSectionDesc: '正在跑请求的账号会按这个频率查额度；余量接近换号阈值时会自动加密到 15 秒，减少刷不及时的延迟。间隔越短切号越准，但查额度请求也会变多。',
   quotaRefreshBackgroundSectionDesc: '当前无会话的闲置账号。平时无额度消耗，主要用于等待 5 小时周期恢复，建议保持较长间隔避免被限流。',
   quotaRefreshActiveDesc30s: '快速感知',
   quotaRefreshActiveDesc1m: '推荐',
@@ -489,7 +489,7 @@ export const L6_SETTINGS_EN = {
   settingsUpdateReadyBadge: 'Ready',
 
   quotaRefreshDialogCardDesc: 'Configure quota sync intervals for currently active accounts and idle background accounts',
-  quotaRefreshActiveSectionDesc: 'Accounts currently handling requests. Shorter intervals detect quota exhaustion faster for seamless relay, but increase upstream API calls.',
+  quotaRefreshActiveSectionDesc: 'Accounts with active requests sync on this interval, automatically speeding up to 15s when quota nears the switch threshold. Shorter intervals switch faster but send more quota checks.',
   quotaRefreshBackgroundSectionDesc: 'Idle standby accounts with no active requests. Quotas only change upon the 5-hour reset window; longer intervals help prevent rate limiting.',
   quotaRefreshActiveDesc30s: 'Fast',
   quotaRefreshActiveDesc1m: 'Recommended',
