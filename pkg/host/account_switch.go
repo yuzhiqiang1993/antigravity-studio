@@ -28,6 +28,13 @@ func getSwitchVerifyTimeout() time.Duration {
 	return switchVerifyTimeout
 }
 
+func getSwitchVerifyPollInterval() time.Duration {
+	if flag.Lookup("test.v") != nil {
+		return 20 * time.Millisecond
+	}
+	return 400 * time.Millisecond
+}
+
 // ErrSwitchRollbackIncomplete 表示宿主凭据未完整恢复，自动同步须暂停至后续切号成功。
 var ErrSwitchRollbackIncomplete = errors.New("切号回滚不完整")
 
@@ -339,28 +346,57 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(ctx context.Context, req 
 			}
 		} else if shared || written {
 			// 只认独立运行态证据，原生 DB / 共享文件中的邮箱不能证明运行账号。
+			// 刚重启宿主（尤其是 Windows 冷启 language_server）需要短暂等待就绪，在 verifyCtx 内轮询确认。
 			verifyCtx, cancel := context.WithTimeout(ctx, getSwitchVerifyTimeout())
-			current, err := c.switchHosts().scanHostsContext(verifyCtx)
-			if err == nil && len(current.pidsFor(target.host)) > 0 {
-				email, probeErr := c.switchHosts().readHostActiveEmailContext(verifyCtx, target.host, current)
-				if probeErr == nil && email != nil && strings.EqualFold(strings.TrimSpace(*email), account.Profile.Email) && item.Status != model.SwitchTargetFailed {
-					item = switchTargetResult(model.SwitchTargetConfirmed, "已通过运行态确认此宿主使用目标账号")
-					item.ActualEmail = email
-				} else {
+			pollInterval := getSwitchVerifyPollInterval()
+			var lastScanErr error
+			var sawRunning bool
+			confirmed := false
+			for {
+				current, err := c.switchHosts().scanHostsContext(verifyCtx)
+				lastScanErr = err
+				if err == nil && len(current.pidsFor(target.host)) > 0 {
+					sawRunning = true
+					email, probeErr := c.switchHosts().readHostActiveEmailContext(verifyCtx, target.host, current)
+					if probeErr == nil && email != nil && strings.EqualFold(strings.TrimSpace(*email), account.Profile.Email) && item.Status != model.SwitchTargetFailed {
+						item = switchTargetResult(model.SwitchTargetConfirmed, "已通过运行态确认此宿主使用目标账号")
+						item.ActualEmail = email
+						confirmed = true
+						break
+					}
+				} else if err == nil && !stopped {
+					// 宿主原本未运行且本次未启动，直接结束核验不等待。
+					break
+				}
+				if verifyCtx.Err() != nil {
+					break
+				}
+				timer := time.NewTimer(pollInterval)
+				select {
+				case <-verifyCtx.Done():
+					timer.Stop()
+				case <-timer.C:
+				}
+				if verifyCtx.Err() != nil {
+					break
+				}
+			}
+			if !confirmed {
+				if sawRunning {
 					notes = append(notes, "运行账号尚未确认，请检查账号并在必要时手动重新启动")
 					if item.Status != model.SwitchTargetFailed {
 						item.Status = model.SwitchTargetPendingRestart
 					}
-				}
-			} else if err != nil {
-				notes = append(notes, "无法复核运行状态，请手动重新启动: "+err.Error())
-				if item.Status != model.SwitchTargetFailed {
-					item.Status = model.SwitchTargetPendingRestart
-				}
-			} else if stopped {
-				notes = append(notes, "重开后尚未检测到运行进程，请检查或手动重新启动")
-				if item.Status != model.SwitchTargetFailed {
-					item.Status = model.SwitchTargetPendingRestart
+				} else if lastScanErr != nil {
+					notes = append(notes, "无法复核运行状态，请手动重新启动: "+lastScanErr.Error())
+					if item.Status != model.SwitchTargetFailed {
+						item.Status = model.SwitchTargetPendingRestart
+					}
+				} else if stopped {
+					notes = append(notes, "重开后尚未检测到运行进程，请检查或手动重新启动")
+					if item.Status != model.SwitchTargetFailed {
+						item.Status = model.SwitchTargetPendingRestart
+					}
 				}
 			}
 			cancel()

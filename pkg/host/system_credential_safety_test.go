@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -122,5 +123,44 @@ func TestUnsupportedSystemCredentials(t *testing.T) {
 		if !errors.Is(err, ErrSystemCredentialUnsupported) {
 			t.Fatalf("expected unsupported, got %v", err)
 		}
+	}
+}
+
+func TestWindowsCredentialBlobSizeLimit(t *testing.T) {
+	var written []byte
+	api := &WindowsCredentialStore{
+		write: func(s *SystemCredentialSnapshot) error {
+			written = bytes.Clone(s.OriginalBytes)
+			return nil
+		},
+	}
+
+	// 含超长 id_token 时自动剥离 id_token，确保不超过 Windows 2560 字节上限。
+	longID := strings.Repeat("i", 2400)
+	acc := model.AccountInfo{
+		Tokens: model.OAuthTokens{
+			AccessToken:     "ya29." + strings.Repeat("a", 240),
+			RefreshToken:    "1//" + strings.Repeat("r", 100),
+			IDToken:         &longID,
+			ExpiryTimestamp: 1800000000,
+		},
+	}
+	if err := api.Inject(context.Background(), acc); err != nil {
+		t.Fatalf("expected trimmed payload to succeed, got %v", err)
+	}
+	if len(written) == 0 || len(written) > windowsCredentialMaxBlobBytes || bytes.Contains(written, []byte("id_token")) {
+		t.Fatalf("unexpected written blob len=%d contains_id=%v", len(written), bytes.Contains(written, []byte("id_token")))
+	}
+
+	// 即使无 id_token 仍超过 2560 字节时，必须在调用底层 CredWriteW 之前拒绝。
+	written = nil
+	oversized := model.AccountInfo{
+		Tokens: model.OAuthTokens{
+			AccessToken:  "ya29." + strings.Repeat("x", windowsCredentialMaxBlobBytes),
+			RefreshToken: "1//r",
+		},
+	}
+	if err := api.Inject(context.Background(), oversized); err == nil || written != nil {
+		t.Fatalf("expected oversized credential rejection before write, err=%v written=%d", err, len(written))
 	}
 }
