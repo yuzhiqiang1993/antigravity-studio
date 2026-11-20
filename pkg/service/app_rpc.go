@@ -507,6 +507,13 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 			}
 		}
 		relayChanged = !reflect.DeepEqual(current.AccountPoolRelayConfig, cfg.AccountPoolRelayConfig)
+		cfg.AITitleModel = strings.TrimSpace(cfg.AITitleModel)
+		// 只校验新选择的非空模型；旧型号下架不能阻止用户保存其他设置。
+		if cfg.AITitleModel != "" && cfg.AITitleModel != strings.TrimSpace(current.AITitleModel) {
+			if _, err := s.selectedAuxiliaryModelOption(*current, cfg.AITitleModel, auxiliaryPurposeSessionTitle); err != nil {
+				return err
+			}
+		}
 		if cfg.ComposerHUD != (model.ComposerHUDConfig{}) {
 			cfg.ComposerHUD = model.NormalizeComposerHUDConfig(cfg.ComposerHUD)
 		}
@@ -588,31 +595,21 @@ func (s *StudioService) UpdateSessionAutoRefresh(seconds int) error {
 	return err
 }
 
-// GetAiTitleModelOptions 返回 AI 标题可选的模型。
-//
-// 数据来自官方模型目录（内存探针 → 磁盘目录缓存 → 账号配额快照派生）：
-// 仅保留非废弃的 Gemini 文本模型；冷启动尚未同步任何目录与配额时返回空切片。
+// GetAiTitleModelOptions 返回 AI 标题可选的模型（与提示词优化共用同一数据源与默认轻量模型规则）。
 func (s *StudioService) GetAiTitleModelOptions() []model.TitleModelOption {
-	return model.DeriveTitleModelOptions(s.effectiveOfficialTitleCatalogModels())
+	return s.auxiliaryModelOptionsFromConfig()
 }
 
-// UpdateAiTitleModel 更新会话 AI 标题使用的模型；传入空串表示恢复随动态目录自动选择。
+// UpdateAiTitleModel 更新会话 AI 标题使用的模型；传入空串表示恢复默认轻量模型。
 func (s *StudioService) UpdateAiTitleModel(modelID string) error {
 	trimmed := strings.TrimSpace(modelID)
 	if trimmed != "" {
-		options := s.GetAiTitleModelOptions()
-		if len(options) == 0 {
-			return fmt.Errorf("尚未同步可用官方模型，请先刷新账号额度或同步模型目录")
+		var cfg model.AppConfig
+		if s.configStore != nil {
+			cfg = s.configStore.Get()
 		}
-		available := false
-		for _, option := range options {
-			if option.ID == trimmed {
-				available = true
-				break
-			}
-		}
-		if !available {
-			return fmt.Errorf("模型 %s 当前不可用于标题生成", trimmed)
+		if _, err := s.selectedAuxiliaryModelOption(cfg, trimmed, auxiliaryPurposeSessionTitle); err != nil {
+			return err
 		}
 	}
 	_, err := s.updateConfig(func(cfg *model.AppConfig) error {

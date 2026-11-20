@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
@@ -29,27 +30,66 @@ func promptOptimizeClientSource(ctx context.Context) string {
 	return "Studio"
 }
 
+type studioAuxiliaryLogSpec struct {
+	idPrefix            string
+	path                string
+	compressionState    string
+	purposeSubtype      string
+	operationIDKey      string
+	errorSourceFallback string
+	actionEn            string
+}
+
+var (
+	studioAuxLogSpecPromptOptimize = studioAuxiliaryLogSpec{
+		idPrefix:            "opt_",
+		path:                "/studio/prompt-optimize",
+		compressionState:    string(proxy.CompressionStatePromptOptimize),
+		purposeSubtype:      string(proxy.CompressionStatePromptOptimize),
+		operationIDKey:      "prompt_optimize_operation_id",
+		errorSourceFallback: "PROMPT_OPTIMIZE",
+		actionEn:            "Prompt optimization",
+	}
+	studioAuxLogSpecSessionTitle = studioAuxiliaryLogSpec{
+		idPrefix:            "title_",
+		path:                "/studio/session-title",
+		compressionState:    string(proxy.CompressionStateTitleGeneration),
+		purposeSubtype:      proxy.StudioSessionTitlePurposeSubtype,
+		operationIDKey:      "title_generation_operation_id",
+		errorSourceFallback: "SESSION_TITLE",
+		actionEn:            "Session title generation",
+	}
+)
+
 func optimizeActivityError(err error, status int) (source, message string) {
+	return auxiliaryActivityError(studioAuxLogSpecPromptOptimize, err, status)
+}
+
+func auxiliaryActivityError(spec studioAuxiliaryLogSpec, err error, status int) (source, message string) {
 	switch {
 	case errors.Is(err, context.Canceled):
-		return "REQUEST_CANCELLED", "Prompt optimization was canceled"
+		return "REQUEST_CANCELLED", spec.actionEn + " was canceled"
 	case errors.Is(err, context.DeadlineExceeded):
-		return "UPSTREAM_TIMEOUT", "Prompt optimization timed out"
+		return "UPSTREAM_TIMEOUT", spec.actionEn + " timed out"
 	case status >= 400:
-		return "UPSTREAM_RESPONSE", fmt.Sprintf("Prompt optimization returned HTTP %d", status)
+		return "UPSTREAM_RESPONSE", fmt.Sprintf("%s returned HTTP %d", spec.actionEn, status)
 	case err != nil:
 		var networkErr net.Error
 		if errors.As(err, &networkErr) && networkErr.Timeout() {
-			return "UPSTREAM_TIMEOUT", "Prompt optimization timed out"
+			return "UPSTREAM_TIMEOUT", spec.actionEn + " timed out"
 		}
 		// 错误可能携带上游响应或 URL；默认日志不保存提示词、凭据或原始错误正文。
-		return "PROMPT_OPTIMIZE", "Prompt optimization failed; inspect the response in developer mode for details"
+		return spec.errorSourceFallback, spec.actionEn + " failed; inspect the response in developer mode for details"
 	default:
 		return "", ""
 	}
 }
 
 func shouldRecordPromptOptimizeAttempt(attempt session.PromptOptimizeAttempt) bool {
+	return shouldRecordAuxiliaryAttempt(attempt)
+}
+
+func shouldRecordAuxiliaryAttempt(attempt session.AuxiliaryTextAttempt) bool {
 	if !attempt.LocalProxy {
 		return true
 	}
@@ -67,14 +107,37 @@ func optimizeBodyExcerpt(body []byte) *string {
 	return &text
 }
 
+func truncateLogTitle(raw string) string {
+	s := strings.TrimSpace(raw)
+	const maxRunes = 72
+	if s == "" || utf8.RuneCountInString(s) <= maxRunes {
+		return s
+	}
+	runes := []rune(s)
+	return string(runes[:maxRunes-3]) + "..."
+}
+
 func (s *StudioService) recordPromptOptimizeAttempt(convID, clientSource, operationID string, attempt session.PromptOptimizeAttempt) {
+	s.recordStudioAuxiliaryAttempt(studioAuxLogSpecPromptOptimize, convID, clientSource, operationID, attempt, "")
+}
+
+func (s *StudioService) recordSessionTitleAttempt(sessionID, clientSource, operationID string, attempt session.AuxiliaryTextAttempt, generatedTitle string) {
+	s.recordStudioAuxiliaryAttempt(studioAuxLogSpecSessionTitle, sessionID, clientSource, operationID, attempt, generatedTitle)
+}
+
+func (s *StudioService) recordStudioAuxiliaryAttempt(
+	spec studioAuxiliaryLogSpec,
+	convID, clientSource, operationID string,
+	attempt session.AuxiliaryTextAttempt,
+	generatedTitle string,
+) {
 	if s.activityStore == nil || (s.configStore != nil && !s.configStore.Get().ActivityPersistenceEnabled) {
 		return
 	}
-	purpose := string(proxy.CompressionStatePromptOptimize)
+	purpose := spec.compressionState
 	row := &model.ActivityLog{
-		ID: "opt_" + uuid.NewString(), Timestamp: attempt.StartedAt.UnixMilli(),
-		Method: http.MethodPost, Path: "/studio/prompt-optimize", StatusCode: attempt.StatusCode,
+		ID: spec.idPrefix + uuid.NewString(), Timestamp: attempt.StartedAt.UnixMilli(),
+		Method: http.MethodPost, Path: spec.path, StatusCode: attempt.StatusCode,
 		DurationMs: attempt.DurationMs, ClientSource: &clientSource, CompressionState: &purpose,
 		IsOfficialPassthrough: attempt.Account != nil,
 	}
@@ -88,16 +151,22 @@ func (s *StudioService) recordPromptOptimizeAttempt(convID, clientSource, operat
 		id, email := attempt.Account.ID, attempt.Account.Profile.Email
 		row.RoutedAccountID, row.RoutedAccountEmail = &id, &email
 	}
-	source, message := optimizeActivityError(attempt.Err, attempt.StatusCode)
+	source, message := auxiliaryActivityError(spec, attempt.Err, attempt.StatusCode)
 	if source != "" {
 		row.ErrorSource, row.ErrorMessage = &source, &message
 	}
 	usage, complete := proxy.ObserveResponseUsage(attempt.ResponseBody)
 	complete = complete && attempt.Err == nil && attempt.StatusCode >= 200 && attempt.StatusCode < 400
 	meta := map[string]any{
-		"purpose_subtype": purpose, "prompt_optimize_operation_id": operationID,
-		"usage_semantics_version": 1, "usage_complete": complete,
-		"pricing_matched": false, "cost_lower_bound": true,
+		"purpose_subtype":         spec.purposeSubtype,
+		spec.operationIDKey:       operationID,
+		"usage_semantics_version": 1,
+		"usage_complete":          complete,
+		"pricing_matched":         false,
+		"cost_lower_bound":        true,
+	}
+	if title := truncateLogTitle(generatedTitle); title != "" && attempt.Err == nil && attempt.StatusCode >= 200 && attempt.StatusCode < 400 {
+		meta["generated_title"] = title
 	}
 	if usage != nil {
 		toInt := func(value *int64) *int {
@@ -110,7 +179,7 @@ func (s *StudioService) recordPromptOptimizeAttempt(convID, clientSource, operat
 		row.InputTokens, row.OutputTokens = toInt(usage.InputTokens), toInt(usage.OutputTokens)
 		row.CacheReadTokens, row.CacheWriteTokens = toInt(usage.CacheReadTokens), toInt(usage.CacheWriteTokens)
 		row.ReasoningTokens, row.TotalTokens = toInt(usage.ReasoningTokens), toInt(usage.TotalTokens)
-		// 此处只记录官方 Gemini：promptTokenCount 包含缓存，candidatesTokenCount 不含思考。
+		// 此处只记录官方直连：promptTokenCount 包含缓存，candidatesTokenCount 不含思考。
 		if row.InputTokens != nil && row.CacheReadTokens != nil {
 			*row.InputTokens = max(0, *row.InputTokens-*row.CacheReadTokens)
 		}

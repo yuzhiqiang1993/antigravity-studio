@@ -809,14 +809,7 @@ export const StudioApi = {
     await StudioService.updateAiTitleModel(modelId);
   },
 
-  getAiTitleModelOptions: async (): Promise<TitleModelOption[]> => {
-    try {
-      return (await StudioService.getAiTitleModelOptions()) || [];
-    } catch (err) {
-      console.warn('[IPC] getAiTitleModelOptions fallback:', err);
-      return [];
-    }
-  },
+  getAiTitleModelOptions: (): Promise<TitleModelOption[]> => StudioService.getAiTitleModelOptions(),
 
   renameSession: async (sessionId: string, newTitle: string) => {
     try {

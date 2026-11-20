@@ -1583,7 +1583,7 @@ export const enUS = {
   settingsThemePalette: "Color Palette",
   settingsThemePaletteDescription: "Choose core theme color scheme (Material Design 3)",
   settingsAiTitleModel: "Session Title Model",
-  settingsAiTitleModelDescription: "Official Gemini model used for summarizing session titles",
+  settingsAiTitleModelDescription: "Use the default lightweight model for session titles, or select a specific model.",
   settingsSubagentModel: "Subagent Model",
   settingsSubagentModelDescription: "Configure model policy for spawned Antigravity subagents",
   settingsSubagentModeTitle: "Execution Policy",

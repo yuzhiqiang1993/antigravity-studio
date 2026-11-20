@@ -1,0 +1,389 @@
+package session
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+)
+
+// AuxiliaryTextAttempt 是一次真实辅助文本生成请求的结果，不包含 loadCodeAssist。
+// StatusCode 为实际收到的 HTTP 状态；未收到响应时为 0。ResponseBody 保留有界的原始响应，
+// 包括失败或读取中断时的部分内容。LocalProxy 请求由网关记日志，调用方不得重复记录。
+// Account 仅在官方直连时设置；调用方不得修改其内容或持久化其中的凭据。
+type AuxiliaryTextAttempt struct {
+	StartedAt    time.Time
+	DurationMs   int64
+	ModelID      string
+	Account      *model.AccountInfo
+	RequestBody  []byte
+	ResponseBody []byte
+	StatusCode   int
+	Err          error
+	LocalProxy   bool
+}
+
+// AuxiliaryTextRequest 统一的辅助文本生成底层执行入参（提示词优化与会话标题生成共用）。
+type AuxiliaryTextRequest struct {
+	ModelID           string
+	SystemPrompt      string
+	UserInput         string
+	ConversationID    string
+	Language          string
+	Account           *model.AccountInfo
+	Accounts          []model.AccountInfo
+	Quotas            map[string]model.AccountQuotaSnapshot
+	HTTPClient        *http.Client
+	ClientForAccount  func(*model.AccountInfo) *http.Client
+	OfficialEndpoint  string
+	LocalProxyBaseURL string
+	ForceLocalProxy   bool
+	ClientSource      string
+	OperationID       string
+	OnAttempt         func(AuxiliaryTextAttempt)
+}
+
+// AuxiliaryTextSpec 定义具体辅助文本任务的协议参数与本地化提示。
+type AuxiliaryTextSpec struct {
+	Purpose           string
+	Temperature       float64
+	MaxOutputTokens   int
+	Timeout           time.Duration
+	ActionZh          string
+	ActionEn          string
+	MissingModelZh    string
+	MissingModelEn    string
+	SwitchModelHintZh string
+	SwitchModelHintEn string
+}
+
+func (s AuxiliaryTextSpec) effectiveTimeout() time.Duration {
+	if s.Timeout > 0 {
+		return s.Timeout
+	}
+	return model.PromptOptimizeTimeout
+}
+
+func executeAuxiliaryText[T any](
+	ctx context.Context,
+	req AuxiliaryTextRequest,
+	spec AuxiliaryTextSpec,
+	parseOfficial func([]byte) (T, error),
+	parseLocalProxy func([]byte) (T, error),
+) (T, int64, error) {
+	var zero T
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	timeout := spec.effectiveTimeout()
+	if err := ctx.Err(); err != nil {
+		return zero, 0, wrapAuxiliaryTimeoutError(req.Language, spec, timeout, err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	modelID := strings.TrimSpace(req.ModelID)
+	if modelID == "" {
+		return zero, 0, errors.New(optimizeText(req.Language, spec.MissingModelZh, spec.MissingModelEn))
+	}
+
+	client := network.WithTimeoutClient(req.HTTPClient, timeout)
+	start := time.Now()
+
+	if req.ForceLocalProxy {
+		localProxy := strings.TrimRight(strings.TrimSpace(req.LocalProxyBaseURL), "/")
+		if localProxy == "" {
+			return zero, 0, fmt.Errorf(optimizeText(req.Language,
+				"本地代理网关未运行，无法调用模型 %s，请开启网关或%s",
+				"Local proxy gateway is not running, cannot call model %s; start the gateway or %s"),
+				modelID, spec.SwitchModelHintEn)
+		}
+		res, err := callLocalProxyAuxiliaryText(ctx, localProxy, modelID, client, req, spec, parseLocalProxy)
+		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return zero, 0, wrapAuxiliaryTimeoutError(req.Language, spec, timeout, context.DeadlineExceeded)
+			}
+			return zero, 0, fmt.Errorf(optimizeText(req.Language,
+				"模型 %s 调用失败: %w，%s",
+				"Model %s call failed: %w; %s"),
+				modelID, err, optimizeText(req.Language, spec.SwitchModelHintZh, spec.SwitchModelHintEn))
+		}
+		return res, time.Since(start).Milliseconds(), nil
+	}
+
+	return executeOfficialAuxiliaryText(ctx, req, spec, modelID, client, start, parseOfficial)
+}
+
+func wrapAuxiliaryTimeoutError(lang string, spec AuxiliaryTextSpec, timeout time.Duration, err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf(optimizeText(lang,
+			"%s超时（总上限 %d 秒），请检查网络连接或更换更快的 Flash 模型: %w",
+			"%s timed out (%ds limit); check your network or try a faster Flash model: %w",
+		), optimizeText(lang, spec.ActionZh, spec.ActionEn), timeout/time.Second, err)
+	}
+	return err
+}
+
+func resolveAccountAuxiliaryClient(req AuxiliaryTextRequest, fallback *http.Client, acc *model.AccountInfo, timeout time.Duration) *http.Client {
+	if req.ClientForAccount != nil && acc != nil {
+		if c := req.ClientForAccount(acc); c != nil {
+			return network.WithTimeoutClient(c, timeout)
+		}
+	}
+	return fallback
+}
+
+func executeOfficialAuxiliaryText[T any](
+	ctx context.Context,
+	req AuxiliaryTextRequest,
+	spec AuxiliaryTextSpec,
+	modelID string,
+	fallbackClient *http.Client,
+	start time.Time,
+	parseOfficial func([]byte) (T, error),
+) (T, int64, error) {
+	var zero T
+	timeout := spec.effectiveTimeout()
+	endpoint, baseURL := resolveOptimizeEndpoint(req.OfficialEndpoint)
+	accounts := selectUsableOptimizeAccounts(req.Account, req.Accounts, req.Quotas, modelID)
+	accounts = accounts[:min(len(accounts), promptOptimizeMaxAccountsTry)]
+	var lastErr error
+	for i := range accounts {
+		if err := ctx.Err(); err != nil {
+			if lastErr != nil && !errors.Is(lastErr, context.DeadlineExceeded) {
+				return zero, 0, fmt.Errorf(
+					optimizeText(req.Language, "模型 %s 调用失败: %w，%s", "Model %s call failed: %w; %s"),
+					modelID, lastErr, optimizeText(req.Language, spec.SwitchModelHintZh, spec.SwitchModelHintEn),
+				)
+			}
+			return zero, 0, wrapAuxiliaryTimeoutError(req.Language, spec, timeout, err)
+		}
+		acc := &accounts[i]
+		accClient := resolveAccountAuxiliaryClient(req, fallbackClient, acc, timeout)
+		projectID := resolveOptimizeProjectID(ctx, acc, baseURL, accClient, req.Language)
+		attemptCtx, cancelAttempt := optimizeAttemptContext(ctx, i+1 < len(accounts))
+		res, err := callCloudCodeAuxiliaryText(attemptCtx, endpoint, acc, projectID, modelID, accClient, req, spec, parseOfficial)
+		cancelAttempt()
+		if err == nil {
+			return res, time.Since(start).Milliseconds(), nil
+		}
+		lastErr = err
+	}
+	if lastErr != nil {
+		if errors.Is(lastErr, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return zero, 0, wrapAuxiliaryTimeoutError(req.Language, spec, timeout, context.DeadlineExceeded)
+		}
+		return zero, 0, fmt.Errorf(
+			optimizeText(req.Language, "模型 %s 调用失败: %w，%s", "Model %s call failed: %w; %s"),
+			modelID, lastErr, optimizeText(req.Language, spec.SwitchModelHintZh, spec.SwitchModelHintEn),
+		)
+	}
+	return zero, 0, fmt.Errorf(
+		optimizeText(
+			req.Language,
+			"当前没有可用于模型 %s 的健康账号或可用配额，%s",
+			"No healthy account or quota available for model %s; %s",
+		),
+		modelID, optimizeText(req.Language, spec.SwitchModelHintZh, spec.SwitchModelHintEn),
+	)
+}
+
+func callCloudCodeAuxiliaryText[T any](
+	ctx context.Context,
+	endpoint string,
+	account *model.AccountInfo,
+	projectID string,
+	modelID string,
+	client *http.Client,
+	req AuxiliaryTextRequest,
+	spec AuxiliaryTextSpec,
+	parseOfficial func([]byte) (T, error),
+) (result T, retErr error) {
+	lang := req.Language
+	attempt := AuxiliaryTextAttempt{ModelID: modelID, Account: account}
+	defer func() { finishAuxiliaryAttempt(req.OnAttempt, attempt, retErr) }()
+
+	genConfig := map[string]any{
+		"candidateCount":  1,
+		"maxOutputTokens": spec.MaxOutputTokens,
+		"temperature":     spec.Temperature,
+	}
+	lowerModel := strings.ToLower(strings.TrimSpace(modelID))
+	if (strings.Contains(lowerModel, "gemini-3") || strings.Contains(lowerModel, "gemini-4")) && !strings.Contains(lowerModel, "lite") {
+		genConfig["thinkingConfig"] = map[string]any{
+			"thinkingLevel": "LOW",
+		}
+	} else if strings.Contains(lowerModel, "gemini-2.5") && strings.Contains(lowerModel, "flash") {
+		genConfig["thinkingConfig"] = map[string]any{
+			"thinkingBudget": 0,
+		}
+	}
+
+	payload := map[string]any{
+		"model": modelID,
+		"request": map[string]any{
+			"model": modelID,
+			"systemInstruction": map[string]any{
+				"parts": []map[string]string{{"text": req.SystemPrompt}},
+			},
+			"contents": []map[string]any{
+				{
+					"role":  "user",
+					"parts": []map[string]string{{"text": req.UserInput}},
+				},
+			},
+			"generationConfig": genConfig,
+		},
+	}
+	if strings.TrimSpace(projectID) != "" {
+		payload["project"] = strings.TrimSpace(projectID)
+	}
+
+	bodyBytes, err := json.Marshal(payload)
+	if err != nil {
+		return result, err
+	}
+	wantSSE := strings.Contains(strings.ToLower(endpoint), "streamgeneratecontent")
+	attempt.RequestBody = bodyBytes
+	respBytes, err := postCloudCodeJSONAttemptWithAction(ctx, client, endpoint, account.Tokens.AccessToken, bodyBytes, wantSSE, lang, spec.ActionZh, spec.ActionEn, &attempt)
+	attempt.ResponseBody = respBytes
+	if err != nil {
+		return result, err
+	}
+
+	return parseOfficial(respBytes)
+}
+
+func callLocalProxyAuxiliaryText[T any](
+	ctx context.Context,
+	baseURL string,
+	modelID string,
+	client *http.Client,
+	auxReq AuxiliaryTextRequest,
+	spec AuxiliaryTextSpec,
+	parseLocalProxy func([]byte) (T, error),
+) (result T, retErr error) {
+	lang := auxReq.Language
+	attempt := AuxiliaryTextAttempt{ModelID: modelID, LocalProxy: true}
+	defer func() { finishAuxiliaryAttempt(auxReq.OnAttempt, attempt, retErr) }()
+
+	body, err := json.Marshal(chatCompletionsRequest{
+		Model: modelID,
+		Messages: []chatCompletionsMsg{
+			{Role: "system", Content: auxReq.SystemPrompt},
+			{Role: "user", Content: auxReq.UserInput},
+		},
+		Temperature: spec.Temperature,
+		MaxTokens:   spec.MaxOutputTokens,
+		Stream:      false,
+	})
+	if err != nil {
+		return result, err
+	}
+
+	endpoint := strings.TrimRight(baseURL, "/") + "/v1/chat/completions"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return result, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Session-Id", auxReq.ConversationID)
+	req.Header.Set("X-Client-Source", auxReq.ClientSource)
+	req.Header.Set("X-Studio-Request-Purpose", spec.Purpose)
+	req.Header.Set("X-Studio-Operation-Id", auxReq.OperationID)
+
+	attempt.RequestBody = body
+	attempt.StartedAt = time.Now()
+	resp, err := client.Do(req)
+	if resp != nil {
+		attempt.StatusCode = resp.StatusCode
+	}
+	if err != nil {
+		return result, fmt.Errorf(optimizeText(lang, "本地代理%s请求失败: %w", "Local proxy %s request failed: %w"), optimizeText(lang, spec.ActionZh, strings.ToLower(spec.ActionEn)), err)
+	}
+	defer resp.Body.Close()
+
+	raw, err := readOptimizeBodyWithLimit(resp.Body, optimizeText(lang, "本地代理"+spec.ActionZh+"响应", "Local proxy "+strings.ToLower(spec.ActionEn)+" response"), lang)
+	attempt.ResponseBody = raw
+	if err != nil {
+		return result, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return result, fmt.Errorf(optimizeText(lang, "本地代理返回 HTTP %d: %s", "Local proxy returned HTTP %d: %s"), resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+
+	return parseLocalProxy(raw)
+}
+
+func finishAuxiliaryAttempt(onAttempt func(AuxiliaryTextAttempt), attempt AuxiliaryTextAttempt, err error) {
+	if onAttempt == nil || attempt.StartedAt.IsZero() {
+		return
+	}
+	attempt.DurationMs = time.Since(attempt.StartedAt).Milliseconds()
+	if attempt.Err != nil {
+		attempt.Err = errors.Join(err, attempt.Err)
+	} else {
+		attempt.Err = err
+	}
+	onAttempt(attempt)
+}
+
+func postCloudCodeJSONAttemptWithAction(
+	ctx context.Context,
+	client *http.Client,
+	endpoint, token string,
+	bodyBytes []byte,
+	sse bool,
+	lang, actionZh, actionEn string,
+	attempt *AuxiliaryTextAttempt,
+) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	if sse {
+		req.Header.Set("Accept", "text/event-stream, application/json")
+	} else {
+		req.Header.Set("Accept", "application/json")
+	}
+	ua := strings.TrimSpace(network.DefaultCloudCodeHostUserAgent())
+	if ua == "" {
+		ua = "antigravity/2.30.0"
+	}
+	req.Header.Set("User-Agent", ua)
+	req.Header.Set("X-Goog-Api-Client", "antigravity-cockpit")
+
+	if attempt != nil {
+		attempt.StartedAt = time.Now()
+	}
+	resp, err := client.Do(req)
+	if attempt != nil && resp != nil {
+		attempt.StatusCode = resp.StatusCode
+	}
+	if err != nil {
+		return nil, fmt.Errorf(optimizeText(lang, "%s请求失败: %w", "%s request failed: %w"), optimizeText(lang, actionZh, actionEn), err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		const maxErrorBytes = 1024
+		rawErr, readErr := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
+		if attempt != nil {
+			// 保持调用方原有 HTTP 错误语义，回调额外保留错误响应读取时的取消/超时。
+			attempt.Err = readErr
+		}
+		return rawErr, fmt.Errorf(optimizeText(lang, "上游返回 HTTP %d: %s", "Upstream returned HTTP %d: %s"), resp.StatusCode, strings.TrimSpace(string(rawErr)))
+	}
+
+	return readOptimizeBodyWithLimit(resp.Body, optimizeText(lang, actionZh+"响应", actionEn+" response"), lang)
+}

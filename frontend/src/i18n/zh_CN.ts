@@ -1583,7 +1583,7 @@ export const zhCN = {
   settingsThemePalette: "配色方案",
   settingsThemePaletteDescription: "选择应用核心主题色系 (Material Design 3)",
   settingsAiTitleModel: "会话标题提炼模型",
-  settingsAiTitleModelDescription: "指定由 AI 智能概括会话标题时优先使用的官方 Gemini 模型",
+  settingsAiTitleModelDescription: "提炼会话标题时使用默认轻量模型，也可手动指定模型。",
   settingsSubagentModel: "子代理模型",
   settingsSubagentModelDescription: "设置 Antigravity 创建子代理时的模型策略",
   settingsSubagentModeTitle: "执行策略",

@@ -31,7 +31,16 @@ func (f sessionTitleRoundTripFunc) RoundTrip(req *http.Request) (*http.Response,
 	return f(req)
 }
 
-func TestGenerateSessionTitlesPhysicalRootAndFallback(t *testing.T) {
+func newTestTitleCatalogProbe(t *testing.T, raw string) *catalog.Probe {
+	t.Helper()
+	probe := catalog.NewProbe()
+	if err := probe.SetRawCatalog(raw, nil); err != nil {
+		t.Fatalf("set raw catalog: %v", err)
+	}
+	return probe
+}
+
+func TestGenerateSessionTitlesPhysicalRootAndNoLocalFallback(t *testing.T) {
 	home := t.TempDir()
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
@@ -66,10 +75,24 @@ func TestGenerateSessionTitlesPhysicalRootAndFallback(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	activityStore, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer activityStore.Close()
 
+	probe := newTestTitleCatalogProbe(t, `{"response":{"models":{"gemini-test":{"displayName":"Gemini Test"}},"commitMessageModelIds":["gemini-test"]}}`)
 	registry := network.NewRegistry()
 	calls := 0
 	registry.GetAPIClient(nil).Transport = sessionTitleRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if strings.Contains(req.URL.Path, "loadCodeAssist") {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(`{"cloudaicompanionProject":"test-project"}`)),
+				Request:    req,
+			}, nil
+		}
 		calls++
 		if req.Header.Get("Authorization") != "Bearer test-token" {
 			t.Fatal("title request did not use the selected account")
@@ -97,11 +120,12 @@ func TestGenerateSessionTitlesPhysicalRootAndFallback(t *testing.T) {
 		if !strings.Contains(sent.Conversation, "排查代理连接超时") || sent.CurrentTitle != "旧标题" || len(sent.RejectedTitles) != 1 || sent.RejectedTitles[0] != "被拒绝" {
 			t.Fatalf("unexpected title context: %+v", sent)
 		}
-		response := "data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"titles\\\":[\\\"排查代理超时原因\\\"]}\"}]}}]}}\n\ndata: [DONE]\n"
+		response := "data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"titles\\\":[\\\"排查代理超时原因\\\"]}\"}]}}],\"usageMetadata\":{\"promptTokenCount\":120,\"candidatesTokenCount\":25,\"totalTokenCount\":145}}}\n\ndata: [DONE]\n"
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(response)), Request: req}, nil
 	})
 	svc := &StudioService{
 		paths: paths, configStore: config, accountStore: accounts, clientRegistry: registry,
+		catalogProbe: probe, activityStore: activityStore,
 		sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: appRoot}, {sourceType: model.SessionSourceIDE, rootDir: ideRoot}},
 	}
 
@@ -109,15 +133,66 @@ func TestGenerateSessionTitlesPhysicalRootAndFallback(t *testing.T) {
 	if err != nil || len(titles) != 1 || titles[0] != "排查代理超时原因" || calls != 1 {
 		t.Fatalf("cloud titles = %v, calls = %d, err = %v", titles, calls, err)
 	}
+
+	// 无健康账号时对齐提示词优化：直接报错并落盘失败日志，严禁本地降级。
 	if err := accounts.SaveAccounts([]model.AccountInfo{}); err != nil {
 		t.Fatal(err)
 	}
 	titles, err = svc.GenerateSessionTitles(id, nil)
-	if err != nil || len(titles) != 4 || titles[0] != "排查代理连接超时" || calls != 1 {
-		t.Fatalf("local titles = %v, calls = %d, err = %v", titles, calls, err)
+	if err == nil || len(titles) != 0 || calls != 1 {
+		t.Fatalf("expected error without local fallback when no account is available, got titles=%v calls=%d err=%v", titles, calls, err)
 	}
 	if _, err := svc.GenerateSessionTitles("../escape", nil); err == nil || calls != 1 {
 		t.Fatalf("invalid session accepted: %v, calls = %d", err, calls)
+	}
+
+	// 验证成功与失败两次调用均同步落入 Studio 活动日志。
+	if err := activityStore.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	page, err := reader.QueryLogsMulti(1, 20, "", "", 0, &model.ActivityLogFilter{OnlyAiChat: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 2 || len(page.Items) != 2 {
+		t.Fatalf("expected 2 studio title logs in OnlyAiChat, got total=%d items=%+v", page.Total, page.Items)
+	}
+	var okLog, failLog *model.ActivityLog
+	for i := range page.Items {
+		item := &page.Items[i]
+		if item.StatusCode == http.StatusOK {
+			okLog = item
+		} else {
+			failLog = item
+		}
+	}
+	if okLog == nil || failLog == nil {
+		t.Fatalf("expected 1 success log and 1 failure log, got %+v", page.Items)
+	}
+	if okLog.Path != "/studio/session-title" || okLog.CompressionState == nil || *okLog.CompressionState != "title_generation" ||
+		okLog.SessionID == nil || *okLog.SessionID != id || okLog.ClientSource == nil || *okLog.ClientSource != "Studio" ||
+		okLog.ModelID == nil || *okLog.ModelID != "gemini-test" || !okLog.IsOfficialPassthrough ||
+		okLog.InputTokens == nil || *okLog.InputTokens != 120 || okLog.OutputTokens == nil || *okLog.OutputTokens != 25 {
+		t.Fatalf("unexpected success title log: %+v", *okLog)
+	}
+	var meta map[string]any
+	if okLog.ExtraMetadataJSON == nil || json.Unmarshal([]byte(*okLog.ExtraMetadataJSON), &meta) != nil {
+		t.Fatalf("missing metadata on success title log: %+v", okLog.ExtraMetadataJSON)
+	}
+	if meta["purpose_subtype"] != proxy.StudioSessionTitlePurposeSubtype || meta["generated_title"] != "排查代理超时原因" || meta["title_generation_operation_id"] == "" {
+		t.Fatalf("unexpected title metadata: %+v", meta)
+	}
+	if failLog.ErrorSource == nil || *failLog.ErrorSource != "SESSION_TITLE" || failLog.Path != "/studio/session-title" {
+		t.Fatalf("unexpected failure title log: %+v", *failLog)
+	}
+	// Studio 发起的会话标题生成不参与对话性能样本。
+	if page.Statistics.DurationSamples != 0 {
+		t.Fatalf("studio title generation should not enter duration samples, got %+v", page.Statistics)
 	}
 }
 
@@ -134,7 +209,7 @@ func TestGenerateSessionTitlesRefresh(t *testing.T) {
 	}{
 		{name: "refresh-only succeeds"},
 		{name: "expired access refresh succeeds", accessToken: "old-token"},
-		{name: "oversized title response falls back", oversize: true},
+		{name: "oversized title response returns error", oversize: true},
 		{name: "refresh-only fails", refreshFail: true},
 		{name: "expired access refresh fails", accessToken: "old-token", refreshFail: true},
 		{name: "refresh-only persistence fails", persistFail: true},
@@ -192,6 +267,7 @@ func TestGenerateSessionTitlesRefresh(t *testing.T) {
 				}
 			}
 
+			probe := newTestTitleCatalogProbe(t, `{"response":{"models":{"gemini-test":{"displayName":"Gemini Test"}},"commitMessageModelIds":["gemini-test"]}}`)
 			registry := network.NewRegistry()
 			refreshCalls, titleCalls := 0, 0
 			registry.GetAPIClient(nil).Transport = sessionTitleRoundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -211,6 +287,8 @@ func TestGenerateSessionTitlesRefresh(t *testing.T) {
 					} else {
 						body = `{"access_token":"renewed-token","expires_in":3600}`
 					}
+				case req.URL.Host == "daily-cloudcode-pa.googleapis.com" && strings.Contains(req.URL.Path, "loadCodeAssist"):
+					body = `{"cloudaicompanionProject":"test-project"}`
 				case req.URL.Host == "daily-cloudcode-pa.googleapis.com":
 					titleCalls++
 					if req.Header.Get("Authorization") != "Bearer renewed-token" || accounts.GetAccounts()[0].Tokens.AccessToken != "renewed-token" {
@@ -225,29 +303,28 @@ func TestGenerateSessionTitlesRefresh(t *testing.T) {
 				}
 				return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 			})
-			svc := &StudioService{paths: paths, configStore: config, accountStore: accounts, clientRegistry: registry,
+			svc := &StudioService{paths: paths, configStore: config, accountStore: accounts, clientRegistry: registry, catalogProbe: probe,
 				sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}}}
 			titles, err := svc.GenerateSessionTitles(id, nil)
 			wantRefreshCalls := 1
 			if tc.noRefresh {
 				wantRefreshCalls = 0
 			}
-			if err != nil || refreshCalls != wantRefreshCalls {
-				t.Fatalf("titles=%v refresh calls=%d err=%v", titles, refreshCalls, err)
+			if refreshCalls != wantRefreshCalls {
+				t.Fatalf("refresh calls=%d want=%d err=%v", refreshCalls, wantRefreshCalls, err)
 			}
 			if tc.refreshFail || tc.persistFail || tc.expiredIssued || tc.issuedToken != "" || tc.noRefresh {
-				if titleCalls != 0 || len(titles) != 4 || titles[0] != "排查代理连接超时" || accounts.GetAccounts()[0].Tokens.AccessToken != tc.accessToken {
-					t.Fatalf("failure fallback: titles=%v title calls=%d", titles, titleCalls)
+				if err == nil || titleCalls != 0 || len(titles) != 0 || accounts.GetAccounts()[0].Tokens.AccessToken != tc.accessToken {
+					t.Fatalf("expected error without local fallback: titles=%v title calls=%d err=%v", titles, titleCalls, err)
 				}
 				return
 			}
 			if tc.oversize {
-				// 目录未同步时无硬编码备选模型梯队，仅对首选模型 gemini-test 执行单次调用失败后即平滑降级至本地提炼
-				if titleCalls != 1 || len(titles) != 4 || titles[0] != "排查代理连接超时" {
-					t.Fatalf("oversized fallback: titles=%v title calls=%d", titles, titleCalls)
+				if err == nil || titleCalls != 1 || len(titles) != 0 {
+					t.Fatalf("expected oversize error without local fallback: titles=%v title calls=%d err=%v", titles, titleCalls, err)
 				}
-			} else if titleCalls != 1 || len(titles) != 1 || titles[0] != "排查代理超时原因" {
-				t.Fatalf("refreshed titles=%v title calls=%d", titles, titleCalls)
+			} else if err != nil || titleCalls != 1 || len(titles) != 1 || titles[0] != "排查代理超时原因" {
+				t.Fatalf("refreshed titles=%v title calls=%d err=%v", titles, titleCalls, err)
 			}
 			reloaded, err := store.NewAccountStore(paths)
 			if err != nil {
@@ -296,6 +373,7 @@ func TestGenerateSessionTitlesRejectsStaleRefresh(t *testing.T) {
 					t.Fatal(err)
 				}
 
+				probe := newTestTitleCatalogProbe(t, `{"response":{"models":{"gemini-test":{"displayName":"Gemini Test"}},"commitMessageModelIds":["gemini-test"]}}`)
 				started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 				var releaseOnce sync.Once
 				var titleCalls atomic.Int32
@@ -307,6 +385,9 @@ func TestGenerateSessionTitlesRejectsStaleRefresh(t *testing.T) {
 				latestClient.Transport = sessionTitleRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 					if req.URL.Host != "daily-cloudcode-pa.googleapis.com" {
 						return nil, fmt.Errorf("unexpected latest-client request: %s", req.URL)
+					}
+					if strings.Contains(req.URL.Path, "loadCodeAssist") {
+						return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"cloudaicompanionProject":"test-project"}`)), Request: req}, nil
 					}
 					titleCalls.Add(1)
 					calls <- titleCall{"latest", req.Header.Get("Authorization")}
@@ -320,6 +401,8 @@ func TestGenerateSessionTitlesRejectsStaleRefresh(t *testing.T) {
 						close(started)
 						<-release
 						body = `{"access_token":"stale-refresh-result","expires_in":3600}`
+					case req.URL.Host == "daily-cloudcode-pa.googleapis.com" && strings.Contains(req.URL.Path, "loadCodeAssist"):
+						body = `{"cloudaicompanionProject":"test-project"}`
 					case req.URL.Host == "daily-cloudcode-pa.googleapis.com":
 						titleCalls.Add(1)
 						calls <- titleCall{"original", req.Header.Get("Authorization")}
@@ -329,7 +412,7 @@ func TestGenerateSessionTitlesRejectsStaleRefresh(t *testing.T) {
 					}
 					return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 				})
-				svc := &StudioService{paths: paths, configStore: config, accountStore: accounts, clientRegistry: registry,
+				svc := &StudioService{paths: paths, configStore: config, accountStore: accounts, clientRegistry: registry, catalogProbe: probe,
 					sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}}}
 				type result struct {
 					titles []string
@@ -418,8 +501,8 @@ func TestGenerateSessionTitlesRejectsStaleRefresh(t *testing.T) {
 						if call := <-calls; call.route != "latest" || call.authorization != "Bearer "+wantToken {
 							t.Fatalf("title request did not use the latest account/client: route=%s", call.route)
 						}
-					} else if got.err != nil || len(got.titles) != 4 || got.titles[0] != "排查代理连接超时" || titleCalls.Load() != 0 {
-						t.Fatalf("stale or invalid refresh was used: titles=%v title calls=%d err=%v", got.titles, titleCalls.Load(), got.err)
+					} else if got.err == nil || len(got.titles) != 0 || titleCalls.Load() != 0 {
+						t.Fatalf("stale or invalid refresh should error without local fallback: titles=%v title calls=%d err=%v", got.titles, titleCalls.Load(), got.err)
 					}
 				case <-time.After(5 * time.Second):
 					t.Fatal("title request did not finish")
@@ -453,6 +536,8 @@ func TestGenerateSessionTitlesBYOKWithoutGoogleToken(t *testing.T) {
 		}
 	}()
 
+	provider := newOptimizeTestProvider(t, "byok-p", `{"data":[{"id":"custom-provider-model"}]}`)
+
 	for _, tc := range []struct {
 		name      string
 		tokens    model.OAuthTokens
@@ -479,8 +564,16 @@ func TestGenerateSessionTitlesBYOKWithoutGoogleToken(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			bindingID := "bind-custom"
 			if err := config.Update(func(cfg *model.AppConfig) error {
 				cfg.Language, cfg.AITitleModel = "zh-CN", "custom-model"
+				cfg.Providers = []model.Provider{provider}
+				cfg.ProviderModelBindings = []model.ProviderModelBinding{{
+					BindingID: bindingID, Enabled: true, ProviderConfigID: provider.ID, ProviderModelID: "custom-provider-model",
+				}}
+				cfg.ModelRouteVariants = []model.ModelRouteVariant{{
+					VariantID: "v-custom", CatalogModelID: "custom-model", BindingID: &bindingID, Enabled: true,
+				}}
 				return nil
 			}); err != nil {
 				t.Fatal(err)
@@ -489,8 +582,7 @@ func TestGenerateSessionTitlesBYOKWithoutGoogleToken(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			account := model.AccountInfo{ID: "account", Profile: model.AccountProfile{Email: "test@example.invalid"}, Tokens: tc.tokens,
-				ProxyConfig: &model.AccountProxyConfig{Enabled: true, Protocol: model.OutboundProxyProtocolHTTP, Host: "proxy.invalid", Port: 8123}}
+			account := model.AccountInfo{ID: "account", Profile: model.AccountProfile{Email: "test@example.invalid"}, Tokens: tc.tokens}
 			if !tc.noAccount {
 				if err := accounts.SaveAccount(account); err != nil {
 					t.Fatal(err)
@@ -504,11 +596,14 @@ func TestGenerateSessionTitlesBYOKWithoutGoogleToken(t *testing.T) {
 				}
 			}
 			registry := network.NewRegistry()
-			registry.GetAPIClient(nil).Transport = sessionTitleRoundTripFunc(func(req *http.Request) (*http.Response, error) {
-				return nil, fmt.Errorf("unexpected global client request: %s", req.URL)
-			})
 			oauthCalls, titleCalls := 0, 0
-			registry.GetAPIClient(&account).Transport = sessionTitleRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			// 先拉取供应商清单再替换 GlobalAPIClient 传输拦截本地代理请求。
+			svc := &StudioService{paths: paths, configStore: config, accountStore: accounts, clientRegistry: registry, proxyServer: server,
+				sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}}}
+			if res := svc.FetchProviderModels(provider); res.ErrorMessage != "" {
+				t.Fatalf("FetchProviderModels failed: %s", res.ErrorMessage)
+			}
+			registry.GlobalAPIClient().Transport = sessionTitleRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				status, body := http.StatusOK, ""
 				switch {
 				case req.URL.String() == auth.GoogleTokenURL:
@@ -519,6 +614,12 @@ func TestGenerateSessionTitlesBYOKWithoutGoogleToken(t *testing.T) {
 					if req.Header.Get("Authorization") != "" {
 						t.Fatal("Google token must not be sent to the BYOK endpoint")
 					}
+					if req.Header.Get("X-Session-Id") != id ||
+						req.Header.Get("X-Client-Source") != "Studio" ||
+						req.Header.Get("X-Studio-Request-Purpose") != "title_generation" ||
+						strings.TrimSpace(req.Header.Get("X-Studio-Operation-Id")) == "" {
+						t.Fatalf("missing Studio title headers: %+v", req.Header)
+					}
 					var payload struct {
 						Model string `json:"model"`
 					}
@@ -527,61 +628,27 @@ func TestGenerateSessionTitlesBYOKWithoutGoogleToken(t *testing.T) {
 					}
 					body = `{"choices":[{"message":{"content":"{\"titles\":[\"排查代理超时原因\"]}"}}]}`
 				default:
-					return nil, fmt.Errorf("unexpected account-client request: %s", req.URL)
+					return nil, fmt.Errorf("unexpected global client request: %s", req.URL)
 				}
 				return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 			})
-			svc := &StudioService{paths: paths, configStore: config, accountStore: accounts, clientRegistry: registry, proxyServer: server,
-				sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}}}
 			titles, err := svc.GenerateSessionTitles(id, nil)
-			if tc.noAccount {
-				if err != nil || len(titles) != 4 || titles[0] != "排查代理连接超时" || titleCalls != 0 || oauthCalls != 0 {
-					t.Fatalf("no-account fallback: titles=%v title calls=%d oauth calls=%d err=%v", titles, titleCalls, oauthCalls, err)
-				}
-				return
-			}
 			if err != nil || len(titles) != 1 || titles[0] != "排查代理超时原因" || titleCalls != 1 || oauthCalls != 0 {
 				t.Fatalf("BYOK result: titles=%v title calls=%d oauth calls=%d err=%v", titles, titleCalls, oauthCalls, err)
 			}
-			after, err := os.ReadFile(paths.AccountsFile())
-			if err != nil || !bytes.Equal(before, after) {
-				t.Fatal("BYOK title request modified account credentials")
+			if !tc.noAccount {
+				after, err := os.ReadFile(paths.AccountsFile())
+				if err != nil || !bytes.Equal(before, after) {
+					t.Fatal("BYOK title request modified account credentials")
+				}
 			}
 		})
 	}
 }
 
-func TestTitleAccountSelectionKeepsExistingAccessPriority(t *testing.T) {
-	accounts, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := accounts.SaveAccounts([]model.AccountInfo{
-		{ID: "refresh", IsActive: true, Status: model.AccountStatusActive, Tokens: model.OAuthTokens{RefreshToken: "fixture-refresh"}},
-		{ID: "access", Status: model.AccountStatusStandby, Tokens: model.OAuthTokens{AccessToken: "fixture-access"}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	svc := &StudioService{accountStore: accounts}
-	if account := svc.firstUsableAccount(); account == nil || account.ID != "access" {
-		t.Fatalf("access-token priority changed: %+v", account)
-	}
-	if err := accounts.SaveAccounts([]model.AccountInfo{
-		{ID: "standby", Status: model.AccountStatusStandby, Tokens: model.OAuthTokens{RefreshToken: "standby-refresh"}},
-		{ID: "active", IsActive: true, Status: model.AccountStatusActive, Tokens: model.OAuthTokens{RefreshToken: "active-refresh"}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if account := svc.firstUsableAccount(); account == nil || account.ID != "active" {
-		t.Fatalf("active refresh-only account not preferred: %+v", account)
-	}
-}
-
-func TestTitleModelOptionsAndUpdateZeroHardcoding(t *testing.T) {
+func TestTitleModelOptionsMatchPromptOptimizeAndUpdate(t *testing.T) {
 	tempDir := t.TempDir()
 	paths := store.NewAppDataPaths(tempDir)
-	reg := store.NewOfficialIdentityRegistry(filepath.Join(tempDir, "model_identity_cache.json"))
-	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
 
 	config, err := store.NewConfigStore(paths)
 	if err != nil {
@@ -598,8 +665,8 @@ func TestTitleModelOptionsAndUpdateZeroHardcoding(t *testing.T) {
 	if opts := svc.GetAiTitleModelOptions(); len(opts) != 0 {
 		t.Fatalf("expected empty title model options on cold start, got %+v", opts)
 	}
-	if err := svc.UpdateAiTitleModel("gemini-test-flash"); err == nil || !strings.Contains(err.Error(), "尚未同步可用官方模型") {
-		t.Fatalf("expected unsynced catalog error, got %v", err)
+	if err := svc.UpdateAiTitleModel("gemini-test-flash"); err == nil {
+		t.Fatal("expected unavailable model error on cold start")
 	}
 	if err := svc.UpdateAiTitleModel(""); err != nil {
 		t.Fatalf("expected clearing title model to succeed, got %v", err)
@@ -608,29 +675,15 @@ func TestTitleModelOptionsAndUpdateZeroHardcoding(t *testing.T) {
 		t.Fatalf("expected empty AITitleModel in config, got %q", cfg.AITitleModel)
 	}
 
-	// 2. 磁盘缓存回退：探针为空时，由 .official_catalog_cache.json 动态派生选项
+	// 2. 磁盘缓存回退：与 GetPromptOptimizeModelOptions 返回完全一致的列表与 IsDefault
 	cacheJSON := `{
 		"models": {
-			"gemini-test-flash-high": {
-				"displayName": "Gemini Test Flash (High)",
-				"roles": ["agent"],
-				"recommended": true
-			},
-			"gemini-test-flash-low": {
-				"displayName": "Gemini Test Flash (Low)",
-				"roles": ["agent"],
-				"recommended": true
-			},
-			"gemini-test-image": {
-				"displayName": "Gemini Test Image",
-				"roles": ["agent"],
-				"recommended": true
-			},
-			"chat_internal": {
-				"displayName": "Internal Chat",
-				"isInternal": true
-			}
-		}
+			"claude-opus-4-6-thinking": {"displayName": "Claude Opus 4.6 (Thinking)"},
+			"gemini-3.5-flash-lite": {"displayName": "Gemini 3.5 Flash Lite"},
+			"gemini-test-image": {"displayName": "Gemini Test Image", "outputModalities": ["IMAGE"]},
+			"chat_internal": {"displayName": "Internal Chat", "isInternal": true}
+		},
+		"commitMessageModelIds": ["gemini-3.5-flash-lite"]
 	}`
 	cacheFile := paths.OfficialCatalogCacheFile()
 	if err := os.MkdirAll(filepath.Dir(cacheFile), 0755); err != nil {
@@ -639,7 +692,6 @@ func TestTitleModelOptionsAndUpdateZeroHardcoding(t *testing.T) {
 	if err := os.WriteFile(cacheFile, []byte(cacheJSON), 0644); err != nil {
 		t.Fatal(err)
 	}
-
 	if opts := svc.GetAiTitleModelOptions(); len(opts) != 0 {
 		t.Fatal("legacy cache without provenance must not supply title models")
 	}
@@ -651,49 +703,37 @@ func TestTitleModelOptionsAndUpdateZeroHardcoding(t *testing.T) {
 	}
 	svc.persistOfficialCatalogCache(cacheJSON, svc.officialCatalogSource())
 
-	opts := svc.GetAiTitleModelOptions()
-	if len(opts) != 2 {
-		t.Fatalf("expected 2 valid text gemini options from disk cache, got %d: %+v", len(opts), opts)
+	titleOpts := svc.GetAiTitleModelOptions()
+	optOpts := svc.GetPromptOptimizeModelOptions()
+	if !reflect.DeepEqual(titleOpts, optOpts) {
+		t.Fatalf("title options diverged from prompt optimize options:\ntitle=%+v\nopt=%+v", titleOpts, optOpts)
 	}
-	if opts[0].ID != "gemini-test-flash-high" && opts[1].ID != "gemini-test-flash-high" {
-		t.Fatalf("expected gemini-test-flash-high in options: %+v", opts)
+	if len(titleOpts) != 2 || titleOpts[0].ID != "claude-opus-4-6-thinking" || titleOpts[1].ID != "gemini-3.5-flash-lite" || !titleOpts[1].IsDefault {
+		t.Fatalf("unexpected shared model options: %+v", titleOpts)
 	}
-	if err := svc.UpdateAiTitleModel("gemini-test-flash-high"); err != nil {
-		t.Fatalf("expected update to succeed for valid option, got %v", err)
+	if err := svc.UpdateAiTitleModel("claude-opus-4-6-thinking"); err != nil {
+		t.Fatalf("expected non-gemini official model update to succeed, got %v", err)
 	}
-	if err := svc.UpdateAiTitleModel("gemini-nonexistent"); err == nil || !strings.Contains(err.Error(), "不可用于标题生成") {
-		t.Fatalf("expected invalid model rejection, got %v", err)
-	}
-
-	// 3. 账号配额快照 + 身份注册表回退
-	_ = os.Remove(cacheFile)
-	reg.LearnFromCatalogModels([]model.OfficialCatalogModel{{
-		CatalogModelID:   "gemini-quota-flash-high",
-		CanonicalModelID: "gemini-quota-flash-high",
-		RuntimeModelID:   "MODEL_PLACEHOLDER_M99",
-		DisplayName:      "Gemini Quota Flash (High)",
-	}})
-	if err := accounts.SaveQuotaSnapshot("acc-1", model.AccountQuotaSnapshot{
-		AccountID: "acc-1",
-		Models: []model.ModelQuotaInfo{
-			{ID: "MODEL_PLACEHOLDER_M99", DisplayName: "Gemini Quota Flash (High)", RemainingFraction: 1.0},
-			{ID: "gemini-argon-model", DisplayName: "Gemini Argon", RemainingFraction: 1.0},
-		},
-	}); err != nil {
-		t.Fatal(err)
+	if err := svc.UpdateAiTitleModel("gemini-nonexistent"); err == nil {
+		t.Fatal("expected invalid model rejection")
 	}
 
-	quotaOpts := svc.GetAiTitleModelOptions()
-	if len(quotaOpts) != 1 || quotaOpts[0].ID != "gemini-quota-flash" {
-		t.Fatalf("expected 1 quota-derived option excluding argon, got %+v", quotaOpts)
+	// 3. SaveConfig 仅校验发生变更且非空的 AITitleModel
+	cfg := config.Get()
+	cfg.AccountPoolRelayConfig.Enabled = false
+	cfg.AITitleModel = "gemini-nonexistent"
+	if err := svc.SaveConfig(cfg); err == nil {
+		t.Fatal("SaveConfig should reject changing AITitleModel to an unavailable model")
+	}
+	cfg.AITitleModel = ""
+	if err := svc.SaveConfig(cfg); err != nil {
+		t.Fatalf("SaveConfig should allow clearing AITitleModel: %v", err)
 	}
 }
 
-func TestGenerateSessionTitlesDynamicCandidatesAndColdStart(t *testing.T) {
+func TestGenerateSessionTitlesUsesDefaultModelMultiAccountRetryAndColdStartErrors(t *testing.T) {
 	tempDir := t.TempDir()
 	paths := store.NewAppDataPaths(tempDir)
-	reg := store.NewOfficialIdentityRegistry(filepath.Join(tempDir, "model_identity_cache.json"))
-	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
 
 	config, err := store.NewConfigStore(paths)
 	if err != nil {
@@ -704,61 +744,45 @@ func TestGenerateSessionTitlesDynamicCandidatesAndColdStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := accounts.SaveAccounts([]model.AccountInfo{
-		{
-			ID:       "acc-active",
-			IsActive: true,
-			Status:   model.AccountStatusActive,
-			Tokens:   model.OAuthTokens{AccessToken: "active-access-token"},
-		},
+		{ID: "acc-1", IsActive: true, Status: model.AccountStatusActive, Profile: model.AccountProfile{Email: "a1@example.com"}, Tokens: model.OAuthTokens{AccessToken: "token-1"}},
+		{ID: "acc-2", Status: model.AccountStatusStandby, Profile: model.AccountProfile{Email: "a2@example.com"}, Tokens: model.OAuthTokens{AccessToken: "token-2"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
+	activityStore, err := store.NewActivityStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer activityStore.Close()
 
 	root := filepath.Join(tempDir, "ide-session-root")
 	id := "11111111-2222-3333-4444-555555555555"
 	writeSessionFixture(t, filepath.Join(root, "conversations", id+".pb"), "physical session")
 	writeSessionFixture(t, filepath.Join(root, "brain", id, ".system_generated", "logs", "transcript.jsonl"), `{"type":"USER_INPUT","content":"排查网络连接异常"}`+"\n")
 
-	// 动态候选链路：目录中存在 Pro、Flash 高低版本、以及 Argon
-	// Flash 优于 Pro，高版本 4.2 优于低版本 2.0，Argon 自动排除
-	probe := catalog.NewProbe()
-	catalogJSON := `{
-		"models": {
-			"gemini-1.0-pro": {
-				"displayName": "Gemini 1.0 Pro",
-				"roles": ["agent"],
-				"recommended": true
+	// 默认模型与提示词优化一致：按轻量角色 commitMessageModelIds 选中 gemini-3.5-flash-lite，
+	// 首号 429 时自动重试第二账号上的同一模型，而不是切到其他重型模型。
+	probe := newTestTitleCatalogProbe(t, `{
+		"response": {
+			"models": {
+				"gemini-3.5-flash-lite": {"displayName": "Gemini 3.5 Flash Lite"},
+				"gemini-4-neon-high": {"displayName": "Gemini 4 Neon (High)"}
 			},
-			"gemini-2.0-flash-low": {
-				"displayName": "Gemini 2.0 Flash (Low)",
-				"roles": ["agent"],
-				"recommended": true
-			},
-			"gemini-4.2-flash-high": {
-				"displayName": "Gemini 4.2 Flash (High)",
-				"roles": ["agent"],
-				"recommended": true
-			},
-			"gemini-4.2-flash-medium": {
-				"displayName": "Gemini 4.2 Flash (Medium)",
-				"roles": ["agent"],
-				"recommended": true
-			},
-			"gemini-9-argon": {
-				"displayName": "Gemini 9 Argon",
-				"roles": ["agent"],
-				"recommended": true
-			}
+			"commitMessageModelIds": ["gemini-3.5-flash-lite"]
 		}
-	}`
-	if err := probe.SetRawCatalog(catalogJSON, nil); err != nil {
-		t.Fatal(err)
-	}
+	}`)
 
-	calledModels := make([]string, 0)
+	type callRecord struct {
+		token string
+		model string
+	}
+	var calls []callRecord
 	var mu sync.Mutex
 	registry := network.NewRegistry()
 	registry.GetAPIClient(nil).Transport = sessionTitleRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if strings.Contains(req.URL.Path, "loadCodeAssist") {
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"cloudaicompanionProject":"test-project"}`)), Request: req}, nil
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		var env struct {
@@ -766,10 +790,10 @@ func TestGenerateSessionTitlesDynamicCandidatesAndColdStart(t *testing.T) {
 		}
 		bodyBytes, _ := io.ReadAll(req.Body)
 		_ = json.Unmarshal(bodyBytes, &env)
-		calledModels = append(calledModels, env.Model)
+		authHeader := req.Header.Get("Authorization")
+		calls = append(calls, callRecord{token: authHeader, model: env.Model})
 
-		if env.Model == "gemini-4.2-flash-high" {
-			// 模拟首选高优先级候选暂时失败，自动尝试次优候选
+		if authHeader == "Bearer token-1" {
 			return &http.Response{
 				StatusCode: http.StatusTooManyRequests,
 				Header:     make(http.Header),
@@ -777,16 +801,13 @@ func TestGenerateSessionTitlesDynamicCandidatesAndColdStart(t *testing.T) {
 				Request:    req,
 			}, nil
 		}
-		if env.Model == "gemini-4.2-flash-medium" {
-			respJSON := "data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"titles\\\":[\\\"排查网络异常\\\"]}\"}]}}]}}\n\ndata: [DONE]\n"
-			return &http.Response{
-				StatusCode: http.StatusOK,
-				Header:     make(http.Header),
-				Body:       io.NopCloser(strings.NewReader(respJSON)),
-				Request:    req,
-			}, nil
-		}
-		return &http.Response{StatusCode: 500, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("unexpected")), Request: req}, nil
+		respJSON := "data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"titles\\\":[\\\"排查网络异常\\\"]}\"}]}}]}}\n\ndata: [DONE]\n"
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(respJSON)),
+			Request:    req,
+		}, nil
 	})
 
 	svc := &StudioService{
@@ -795,6 +816,7 @@ func TestGenerateSessionTitlesDynamicCandidatesAndColdStart(t *testing.T) {
 		accountStore:         accounts,
 		clientRegistry:       registry,
 		catalogProbe:         probe,
+		activityStore:        activityStore,
 		sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}},
 	}
 
@@ -805,14 +827,13 @@ func TestGenerateSessionTitlesDynamicCandidatesAndColdStart(t *testing.T) {
 	if len(titles) != 1 || titles[0] != "排查网络异常" {
 		t.Fatalf("expected title '排查网络异常', got %+v", titles)
 	}
-
 	mu.Lock()
-	if len(calledModels) != 2 || calledModels[0] != "gemini-4.2-flash-high" || calledModels[1] != "gemini-4.2-flash-medium" {
-		t.Fatalf("expected dynamic model call order [gemini-4.2-flash-high, gemini-4.2-flash-medium], got %+v", calledModels)
+	if len(calls) != 2 || calls[0].model != "gemini-3.5-flash-lite" || calls[1].model != "gemini-3.5-flash-lite" || calls[0].token != "Bearer token-1" || calls[1].token != "Bearer token-2" {
+		t.Fatalf("expected multi-account retry on default lightweight model, got %+v", calls)
 	}
 	mu.Unlock()
 
-	// 冷启动空目录且未配置 AITitleModel：不向上游发起任何 HTTP 请求，平滑降级至本地提炼
+	// 冷启动空目录且未配置 AITitleModel：不发起上游请求，且直接返回错误（禁止本地降级）。
 	emptySvc := &StudioService{
 		paths:                paths,
 		configStore:          config,
@@ -821,19 +842,15 @@ func TestGenerateSessionTitlesDynamicCandidatesAndColdStart(t *testing.T) {
 		sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}},
 	}
 	mu.Lock()
-	calledModels = nil
+	calls = nil
 	mu.Unlock()
 
-	coldTitles, err := emptySvc.GenerateSessionTitles(id, nil)
-	if err != nil {
-		t.Fatalf("GenerateSessionTitles cold start failed: %v", err)
-	}
-	if len(coldTitles) != 4 || coldTitles[0] != "排查网络连接异常" {
-		t.Fatalf("expected local semantic fallback, got %+v", coldTitles)
+	if coldTitles, err := emptySvc.GenerateSessionTitles(id, nil); err == nil || len(coldTitles) != 0 {
+		t.Fatalf("expected error on cold start without available default model, got titles=%v err=%v", coldTitles, err)
 	}
 	mu.Lock()
-	if len(calledModels) != 0 {
-		t.Fatalf("expected 0 upstream calls on cold start without synced models, got %d", len(calledModels))
+	if len(calls) != 0 {
+		t.Fatalf("expected 0 upstream calls on cold start without synced models, got %d", len(calls))
 	}
 	mu.Unlock()
 }
@@ -841,8 +858,6 @@ func TestGenerateSessionTitlesDynamicCandidatesAndColdStart(t *testing.T) {
 func TestExplainNetworkDiagnosisZeroHardcodingAndDynamicSelection(t *testing.T) {
 	tempDir := t.TempDir()
 	paths := store.NewAppDataPaths(tempDir)
-	reg := store.NewOfficialIdentityRegistry(filepath.Join(tempDir, "model_identity_cache.json"))
-	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
 
 	config, err := store.NewConfigStore(paths)
 	if err != nil {
@@ -859,29 +874,19 @@ func TestExplainNetworkDiagnosisZeroHardcodingAndDynamicSelection(t *testing.T) 
 		t.Fatalf("expected empty resolved advice model on cold start, got %q", resolved)
 	}
 
-	// 2. 动态加载目录后，自动挑选顶层 Flash 模型
-	probe := catalog.NewProbe()
-	catalogJSON := `{
-		"models": {
-			"gemini-1.5-pro": {
-				"displayName": "Gemini 1.5 Pro",
-				"roles": ["agent"],
-				"recommended": true
+	// 2. 动态加载目录后，优先选用共享辅助模型目录中的默认轻量模型
+	svc.catalogProbe = newTestTitleCatalogProbe(t, `{
+		"response": {
+			"models": {
+				"gemini-1.5-pro": {"displayName": "Gemini 1.5 Pro"},
+				"gemini-3.5-flash-lite": {"displayName": "Gemini 3.5 Flash Lite"}
 			},
-			"gemini-3.5-flash-high": {
-				"displayName": "Gemini 3.5 Flash (High)",
-				"roles": ["agent"],
-				"recommended": true
-			}
+			"commitMessageModelIds": ["gemini-3.5-flash-lite"]
 		}
-	}`
-	if err := probe.SetRawCatalog(catalogJSON, nil); err != nil {
-		t.Fatal(err)
-	}
-	svc.catalogProbe = probe
+	}`)
 
-	if resolved := svc.resolvePreferredAdviceModelID(""); resolved != "gemini-3.5-flash-high" {
-		t.Fatalf("expected gemini-3.5-flash-high as advice model, got %q", resolved)
+	if resolved := svc.resolvePreferredAdviceModelID(""); resolved != "gemini-3.5-flash-lite" {
+		t.Fatalf("expected gemini-3.5-flash-lite as advice model, got %q", resolved)
 	}
 
 	// 3. 用户显式配置覆盖

@@ -221,27 +221,41 @@ func (s *StudioService) prepareOptimizeAccounts(ctx context.Context) (*model.Acc
 				expected := acc.Tokens
 				newToken, expiresAt, err := auth.GetDefaultOAuthManager().RefreshAccessTokenContext(refreshCtx, expected.RefreshToken, &acc, s.clientRegistry)
 				cancelRefresh()
-				if err != nil || strings.TrimSpace(newToken) == "" {
-					continue
-				}
 				refreshed := model.OAuthTokens{
 					AccessToken:     newToken,
 					ExpiryTimestamp: expiresAt,
 				}
+				trimmedNew := strings.TrimSpace(newToken)
+				if err != nil || trimmedNew == "" || strings.HasPrefix(trimmedNew, "host:") || expiresAt < 0 || store.IsOAuthTokenExpired(refreshed) {
+					continue
+				}
 				committed, err := s.accountStore.UpdateTokensIfUnchanged(acc.ID, expected, refreshed)
 				if err != nil {
-					log.Printf("[ComposerHUD] 刷新提示词优化凭据保存失败: %v", err)
+					log.Printf("[ComposerHUD] 刷新辅助模型凭据保存失败: %v", err)
 					continue
 				}
 				if committed {
 					acc.Tokens.AccessToken = newToken
 					acc.Tokens.ExpiryTimestamp = expiresAt
-				} else if latest, getErr := s.accountStore.GetAccount(ctx, acc.ID); getErr == nil && latest != nil {
-					acc = *latest
+				} else {
+					var latest *model.AccountInfo
+					for _, candidate := range s.accountStore.GetAccounts() {
+						if acc.ID != "" && candidate.ID == acc.ID {
+							copyCand := candidate
+							latest = &copyCand
+							break
+						}
+					}
+					if latest != nil {
+						acc = *latest
+					} else {
+						acc.Tokens = model.OAuthTokens{}
+					}
 				}
 				accounts[idx] = acc
 			}
-			if strings.TrimSpace(acc.Tokens.AccessToken) != "" && !store.IsOAuthTokenExpired(acc.Tokens) && primary == nil {
+			trimmedAccess := strings.TrimSpace(acc.Tokens.AccessToken)
+			if trimmedAccess != "" && !strings.HasPrefix(trimmedAccess, "host:") && acc.Tokens.ExpiryTimestamp >= 0 && !store.IsOAuthTokenExpired(acc.Tokens) && primary == nil {
 				copyAcc := acc
 				primary = &copyAcc
 			}

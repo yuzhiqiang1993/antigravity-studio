@@ -1799,9 +1799,9 @@ export const StudioService = {
   /**
    * GenerateSessionTitles 根据会话内容自动生成候选标题。
    *
-   * 上下文不再只取第一条 prompt：按时间收集用户诉求（近期预算更大），
-   * 再把工程名、涉及文件、提交信息、文档标题作为辅助参考交给模型，
-   * 这样标题才跟会话真正相关，而不是复述某个局部动作。
+   * 模型数据源、默认轻量模型选择、官方多账号重试与 BYOK 本地代理路由均与提示词优化完全复用，
+   * 并将每次调用（官方直连或 BYOK 代理）同步记录到 Studio 活动日志。
+   * 云端不可用、模型不可用或请求失败时直接返回明确错误，不做本地启发式降级。
    */
   generateSessionTitles(sessionID: string, rejectedTitles: string[]): Promise<string[]> {
     return call("StudioService.GenerateSessionTitles", sessionID, rejectedTitles);
@@ -1845,12 +1845,7 @@ export const StudioService = {
   getActivityLogs(query: ActivityLogFilter | null): Promise<ActivityLogPage | null> {
     return call("StudioService.GetActivityLogs", query);
   },
-  /**
-   * GetAiTitleModelOptions 返回 AI 标题可选的模型。
-   *
-   * 数据来自官方模型目录（内存探针 → 磁盘目录缓存 → 账号配额快照派生）：
-   * 仅保留非废弃的 Gemini 文本模型；冷启动尚未同步任何目录与配额时返回空切片。
-   */
+  /** GetAiTitleModelOptions 返回 AI 标题可选的模型（与提示词优化共用同一数据源与默认轻量模型规则）。 */
   getAiTitleModelOptions(): Promise<TitleModelOption[]> {
     return call("StudioService.GetAiTitleModelOptions");
   },
@@ -2442,7 +2437,7 @@ export const StudioService = {
   updateAccountTier(id: string, tier: string): Promise<void> {
     return call("StudioService.UpdateAccountTier", id, tier);
   },
-  /** UpdateAiTitleModel 更新会话 AI 标题使用的模型；传入空串表示恢复随动态目录自动选择。 */
+  /** UpdateAiTitleModel 更新会话 AI 标题使用的模型；传入空串表示恢复默认轻量模型。 */
   updateAiTitleModel(modelID: string): Promise<void> {
     return call("StudioService.UpdateAiTitleModel", modelID);
   },

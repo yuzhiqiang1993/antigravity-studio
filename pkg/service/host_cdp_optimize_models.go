@@ -12,16 +12,31 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 )
 
+type auxiliaryModelPurpose uint8
+
+const (
+	auxiliaryPurposePromptOptimize auxiliaryModelPurpose = iota
+	auxiliaryPurposeSessionTitle
+)
+
 // GetPromptOptimizeModelOptions 返回已报告的官方文本生成模型及可路由的 BYOK 目录项，不发起探测。
 func (s *StudioService) GetPromptOptimizeModelOptions() []model.TitleModelOption {
+	return s.auxiliaryModelOptionsFromConfig()
+}
+
+func (s *StudioService) auxiliaryModelOptionsFromConfig() []model.TitleModelOption {
 	var cfg model.AppConfig
 	if s != nil && s.configStore != nil {
 		cfg = s.configStore.Get()
 	}
-	return s.promptOptimizeModelOptions(cfg)
+	return s.auxiliaryModelOptions(cfg)
 }
 
 func (s *StudioService) promptOptimizeModelOptions(cfg model.AppConfig) []model.TitleModelOption {
+	return s.auxiliaryModelOptions(cfg)
+}
+
+func (s *StudioService) auxiliaryModelOptions(cfg model.AppConfig) []model.TitleModelOption {
 	options := []model.TitleModelOption{}
 	if s == nil {
 		return options
@@ -125,22 +140,44 @@ markDefault:
 }
 
 func (s *StudioService) selectedOptimizeOption(cfg model.AppConfig, id string) (model.TitleModelOption, error) {
-	for _, opt := range s.promptOptimizeModelOptions(cfg) {
+	return s.selectedAuxiliaryModelOption(cfg, id, auxiliaryPurposePromptOptimize)
+}
+
+func (s *StudioService) selectedAuxiliaryModelOption(cfg model.AppConfig, id string, purpose auxiliaryModelPurpose) (model.TitleModelOption, error) {
+	id = strings.TrimSpace(id)
+	for _, opt := range s.auxiliaryModelOptions(cfg) {
 		if opt.ID == id || (id == "" && opt.IsDefault) {
 			return opt, nil
 		}
 	}
 	if id == "" {
-		return model.TitleModelOption{}, errors.New(hudLocalizedText(cfg.Language, "当前目录没有可用的默认轻量模型，请在客户端界面增强设置中选择提示词优化模型", "No lightweight default is available; choose a prompt optimization model in Client UI Enhancements"))
+		if purpose == auxiliaryPurposeSessionTitle {
+			return model.TitleModelOption{}, errors.New(hudLocalizedText(cfg.Language,
+				"当前目录没有可用的默认轻量模型，请在设置或修改会话标题弹窗中手动选择会话标题提炼模型",
+				"No lightweight default is available; choose a session title model in Settings or the Rename Session dialog"))
+		}
+		return model.TitleModelOption{}, errors.New(hudLocalizedText(cfg.Language,
+			"当前目录没有可用的默认轻量模型，请在客户端界面增强设置中选择提示词优化模型",
+			"No lightweight default is available; choose a prompt optimization model in Client UI Enhancements"))
 	}
 	if s != nil {
 		if route, ok := proxy.ResolveBYOKRouteWithIntent(cfg, id, false, s.officialRuntimeModelIDs()); ok && model.CatalogKey(*route.Variant) == id {
 			if _, listed := s.listedProviderModels(route.Provider)[route.ProviderModelID]; !listed {
-				return model.TitleModelOption{}, fmt.Errorf(hudLocalizedText(cfg.Language, "当前供应商清单中没有所选 BYOK 模型 %q，请在模型设置中打开供应商 %q 并重新获取模型列表；若仍未列出，请重新选择模型", "The selected BYOK model %q is not in the current provider list. Open provider %q in Models and fetch the model list again; if it is still missing, select another model"), id, firstNonEmpty(route.Provider.Name, route.Provider.ID))
+				return model.TitleModelOption{}, fmt.Errorf(hudLocalizedText(cfg.Language,
+					"当前供应商清单中没有所选 BYOK 模型 %q，请在模型设置中打开供应商 %q 并重新获取模型列表；若仍未列出，请重新选择模型",
+					"The selected BYOK model %q is not in the current provider list. Open provider %q in Models and fetch the model list again; if it is still missing, select another model"),
+					id, firstNonEmpty(route.Provider.Name, route.Provider.ID))
 			}
 		}
 	}
-	return model.TitleModelOption{}, fmt.Errorf(hudLocalizedText(cfg.Language, "所选提示词优化模型 %q 已不可用，请重新选择", "The selected optimization model %q is no longer available; select another model"), id)
+	if purpose == auxiliaryPurposeSessionTitle {
+		return model.TitleModelOption{}, fmt.Errorf(hudLocalizedText(cfg.Language,
+			"所选会话标题提炼模型 %q 已不可用，请重新选择",
+			"The selected session title model %q is no longer available; select another model"), id)
+	}
+	return model.TitleModelOption{}, fmt.Errorf(hudLocalizedText(cfg.Language,
+		"所选提示词优化模型 %q 已不可用，请重新选择",
+		"The selected optimization model %q is no longer available; select another model"), id)
 }
 
 func (s *StudioService) optimizeCatalogSnapshot() model.OfficialCatalogSnapshot {

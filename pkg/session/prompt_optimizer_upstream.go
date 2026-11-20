@@ -1,10 +1,8 @@
 package session
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,7 +12,6 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 const (
@@ -32,15 +29,6 @@ func resolveOptimizeEndpoint(rawEndpoint string) (endpoint string, baseURL strin
 		endpoint = cloudCodeDefaultBaseURL + cloudCodeStreamGenerateSuffix
 	}
 	return endpoint, resolveCloudCodeBaseURL(endpoint)
-}
-
-func resolveAccountOptimizeClient(req PromptOptimizeRequest, fallback *http.Client, acc *model.AccountInfo) *http.Client {
-	if req.ClientForAccount != nil && acc != nil {
-		if c := req.ClientForAccount(acc); c != nil {
-			return network.WithTimeoutClient(c, model.PromptOptimizeTimeout)
-		}
-	}
-	return fallback
 }
 
 func resolveCloudCodeBaseURL(endpoint string) string {
@@ -119,63 +107,30 @@ func callCloudCodeOptimize(
 	userInput string,
 	client *http.Client,
 	optReq PromptOptimizeRequest,
-) (optimized string, retErr error) {
-	lang := optReq.Language
-	attempt := PromptOptimizeAttempt{ModelID: modelID, Account: account}
-	defer func() { finishOptimizeAttempt(optReq, attempt, retErr) }()
-	genConfig := map[string]any{
-		"candidateCount":  1,
-		"maxOutputTokens": promptOptimizeMaxOutputTokens,
-		"temperature":     0.3,
-	}
-	lowerModel := strings.ToLower(strings.TrimSpace(modelID))
-	if (strings.Contains(lowerModel, "gemini-3") || strings.Contains(lowerModel, "gemini-4")) && !strings.Contains(lowerModel, "lite") {
-		genConfig["thinkingConfig"] = map[string]any{
-			"thinkingLevel": "LOW",
-		}
-	} else if strings.Contains(lowerModel, "gemini-2.5") && strings.Contains(lowerModel, "flash") {
-		genConfig["thinkingConfig"] = map[string]any{
-			"thinkingBudget": 0,
-		}
-	}
-
-	payload := map[string]any{
-		"model": modelID,
-		"request": map[string]any{
-			"model": modelID,
-			"systemInstruction": map[string]any{
-				"parts": []map[string]string{{"text": systemPrompt}},
-			},
-			"contents": []map[string]any{
-				{
-					"role":  "user",
-					"parts": []map[string]string{{"text": userInput}},
-				},
-			},
-			"generationConfig": genConfig,
+) (string, error) {
+	return callCloudCodeAuxiliaryText(
+		ctx,
+		endpoint,
+		account,
+		projectID,
+		modelID,
+		client,
+		AuxiliaryTextRequest{
+			ModelID:      modelID,
+			SystemPrompt: systemPrompt,
+			UserInput:    userInput,
+			Language:     optReq.Language,
+			OnAttempt:    optReq.OnAttempt,
 		},
-	}
-	if strings.TrimSpace(projectID) != "" {
-		payload["project"] = strings.TrimSpace(projectID)
-	}
-
-	bodyBytes, err := json.Marshal(payload)
-	if err != nil {
-		return "", err
-	}
-	wantSSE := strings.Contains(strings.ToLower(endpoint), "streamgeneratecontent")
-	attempt.RequestBody = bodyBytes
-	respBytes, err := postCloudCodeJSONAttempt(ctx, client, endpoint, account.Tokens.AccessToken, bodyBytes, wantSSE, lang, &attempt)
-	attempt.ResponseBody = respBytes
-	if err != nil {
-		return "", err
-	}
-
-	cleaned := CleanOptimizedPrompt(extractOptimizeResponseText(respBytes))
-	if cleaned == "" {
-		return "", fmt.Errorf("%s", optimizeText(lang, "未能从模型响应中解析出有效优化提示词", "Failed to parse an optimized prompt from model response"))
-	}
-	return cleaned, nil
+		promptOptimizeAuxiliarySpec,
+		func(respBytes []byte) (string, error) {
+			cleaned := CleanOptimizedPrompt(extractOptimizeResponseText(respBytes))
+			if cleaned == "" {
+				return "", fmt.Errorf("%s", optimizeText(optReq.Language, "未能从模型响应中解析出有效优化提示词", "Failed to parse an optimized prompt from model response"))
+			}
+			return cleaned, nil
+		},
+	)
 }
 
 func allowOptimizeFinishReason(reason string) bool {
@@ -214,131 +169,6 @@ func readOptimizeBodyWithLimit(body io.Reader, overflowPrefix, lang string) ([]b
 	return raw, err
 }
 
-func finishOptimizeAttempt(req PromptOptimizeRequest, attempt PromptOptimizeAttempt, err error) {
-	if req.OnAttempt == nil || attempt.StartedAt.IsZero() {
-		return
-	}
-	attempt.DurationMs = time.Since(attempt.StartedAt).Milliseconds()
-	if attempt.Err != nil {
-		attempt.Err = errors.Join(err, attempt.Err)
-	} else {
-		attempt.Err = err
-	}
-	req.OnAttempt(attempt)
-}
-
 func postCloudCodeJSON(ctx context.Context, client *http.Client, endpoint, token string, bodyBytes []byte, sse bool, lang string) ([]byte, error) {
-	return postCloudCodeJSONAttempt(ctx, client, endpoint, token, bodyBytes, sse, lang, nil)
-}
-
-func postCloudCodeJSONAttempt(ctx context.Context, client *http.Client, endpoint, token string, bodyBytes []byte, sse bool, lang string, attempt *PromptOptimizeAttempt) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-	if sse {
-		req.Header.Set("Accept", "text/event-stream, application/json")
-	} else {
-		req.Header.Set("Accept", "application/json")
-	}
-	ua := strings.TrimSpace(network.DefaultCloudCodeHostUserAgent())
-	if ua == "" {
-		ua = "antigravity/2.30.0"
-	}
-	req.Header.Set("User-Agent", ua)
-	req.Header.Set("X-Goog-Api-Client", "antigravity-cockpit")
-
-	if attempt != nil {
-		attempt.StartedAt = time.Now()
-	}
-	resp, err := client.Do(req)
-	if attempt != nil && resp != nil {
-		attempt.StatusCode = resp.StatusCode
-	}
-	if err != nil {
-		return nil, fmt.Errorf(optimizeText(lang, "提示词优化请求失败: %w", "Prompt optimization request failed: %w"), err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		const maxErrorBytes = 1024
-		rawErr, readErr := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
-		if attempt != nil {
-			// 保持调用方原有 HTTP 错误语义，回调额外保留错误响应读取时的取消/超时。
-			attempt.Err = readErr
-		}
-		return rawErr, fmt.Errorf(optimizeText(lang, "上游返回 HTTP %d: %s", "Upstream returned HTTP %d: %s"), resp.StatusCode, strings.TrimSpace(string(rawErr)))
-	}
-
-	return readOptimizeBodyWithLimit(resp.Body, optimizeText(lang, "提示词优化响应", "Prompt optimization response"), lang)
-}
-
-func callChatCompletionsOptimize(
-	ctx context.Context,
-	baseURL string,
-	modelID string,
-	systemPrompt string,
-	userInput string,
-	client *http.Client,
-	optReq PromptOptimizeRequest,
-) (optimized string, retErr error) {
-	lang := optReq.Language
-	attempt := PromptOptimizeAttempt{ModelID: modelID, LocalProxy: true}
-	defer func() { finishOptimizeAttempt(optReq, attempt, retErr) }()
-	body, err := json.Marshal(chatCompletionsRequest{
-		Model: modelID,
-		Messages: []chatCompletionsMsg{
-			{Role: "system", Content: systemPrompt},
-			{Role: "user", Content: userInput},
-		},
-		Temperature: 0.3,
-		MaxTokens:   promptOptimizeMaxOutputTokens,
-		Stream:      false,
-	})
-	if err != nil {
-		return "", err
-	}
-
-	endpoint := strings.TrimRight(baseURL, "/") + "/v1/chat/completions"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Session-Id", optReq.ConversationID)
-	req.Header.Set("X-Client-Source", optReq.ClientSource)
-	req.Header.Set("X-Studio-Request-Purpose", "prompt_optimize")
-	req.Header.Set("X-Studio-Operation-Id", optReq.OperationID)
-
-	attempt.RequestBody = body
-	attempt.StartedAt = time.Now()
-	resp, err := client.Do(req)
-	if resp != nil {
-		attempt.StatusCode = resp.StatusCode
-	}
-	if err != nil {
-		return "", fmt.Errorf(optimizeText(lang, "本地代理提示词优化请求失败: %w", "Local proxy optimization request failed: %w"), err)
-	}
-	defer resp.Body.Close()
-
-	raw, err := readOptimizeBodyWithLimit(resp.Body, optimizeText(lang, "本地代理提示词优化响应", "Local proxy optimization response"), lang)
-	attempt.ResponseBody = raw
-	if err != nil {
-		return "", err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf(optimizeText(lang, "本地代理返回 HTTP %d: %s", "Local proxy returned HTTP %d: %s"), resp.StatusCode, strings.TrimSpace(string(raw)))
-	}
-
-	content := extractChatCompletionContent(raw)
-	if content == "" {
-		return "", fmt.Errorf("%s", optimizeText(lang, "本地代理响应中没有可用优化内容", "Local proxy response has no usable optimization content"))
-	}
-	cleaned := CleanOptimizedPrompt(content)
-	if cleaned == "" {
-		return "", fmt.Errorf("%s", optimizeText(lang, "未能从本地代理响应中解析出有效优化提示词", "Failed to parse an optimized prompt from local proxy response"))
-	}
-	return cleaned, nil
+	return postCloudCodeJSONAttemptWithAction(ctx, client, endpoint, token, bodyBytes, sse, lang, "提示词优化", "Prompt optimization", nil)
 }
