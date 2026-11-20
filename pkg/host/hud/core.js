@@ -4,6 +4,7 @@
   var COLLAPSE_STORAGE_KEY = "agy_studio_hud_top_collapsed";
   var COMPACT_BREAKPOINT = 380;
   var NARROW_BREAKPOINT = 520;
+  var MEDIUM_BREAKPOINT = 680;
   var BREAKPOINT_HYSTERESIS = 16;
   var REMOUNT_DEBOUNCE_MS = 24;
 

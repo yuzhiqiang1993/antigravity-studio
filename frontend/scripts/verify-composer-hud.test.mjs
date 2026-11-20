@@ -992,12 +992,26 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(quotaPill?.classList?.contains('is-hidden'), true);
 
   // 5. Responsive width breakpoints & clean dual unmount
+  env.setFooterWidth(720);
+  assert.equal(topHud.classList.contains('is-medium'), false);
+  assert.equal(topHud.classList.contains('is-narrow'), false);
+  assert.equal(topHud.classList.contains('is-compact'), false);
+  env.setFooterWidth(600);
+  assert.equal(topHud.classList.contains('is-medium'), true);
+  assert.equal(topHud.classList.contains('is-narrow'), false);
   env.setFooterWidth(460);
   assert.equal(hud.classList.contains('is-narrow'), true);
+  assert.equal(topHud.classList.contains('is-medium'), true);
   assert.equal(topHud.classList.contains('is-narrow'), true);
   assert.equal(hud.classList.contains('is-compact'), false);
+  assert.equal(topHud.classList.contains('is-compact'), false);
   env.setFooterWidth(340);
   assert.equal(hud.classList.contains('is-compact'), true);
+  assert.equal(topHud.classList.contains('is-compact'), true);
+  assert.ok(topHud.querySelector('.agy-studio-hud-top-usage'));
+  assert.ok(topHud.querySelector('.agy-studio-hud-m-out'));
+  assert.ok(topHud.querySelector('.agy-studio-hud-m-ttft'));
+  assert.ok(topHud.querySelector('.agy-studio-hud-m-cache'));
 
   env.window.__studioHudUnmount();
   assert.equal(env.hud(), null);
