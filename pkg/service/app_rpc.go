@@ -744,6 +744,9 @@ func (s *StudioService) applyRelayConfig() {
 		s.accountPool.SetStrategy(s.configStore.Get().AccountPoolRelayConfig.Strategy)
 		s.accountPool.CheckAndRestoreHostRelay()
 	}
+	if s.quotaPoller != nil {
+		s.quotaPoller.Wake()
+	}
 	if s.eventBus != nil {
 		s.eventBus.EmitAccountPoolServingChanged()
 	}
