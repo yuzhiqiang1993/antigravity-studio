@@ -246,6 +246,7 @@ function createFakeDOMSandbox(options = {}) {
       }
       if (part === 'button') return el.tagName === 'BUTTON';
       if (part === '[role="button"]') return el.getAttribute('role') === 'button';
+      if (/^[a-z][a-z0-9-]*$/i.test(part)) return el.tagName === part.toUpperCase();
       if (part.includes('[contenteditable="true"]')) return el.getAttribute('contenteditable') === 'true';
       if (part.includes('data-cascade-id')) return Boolean(el.getAttribute('data-cascade-id'));
       if (part.startsWith('.') && !part.includes(' ')) return el.classList.contains(part.slice(1));
@@ -2440,4 +2441,339 @@ test('composer_hud supports en-US initialization and hot language switching with
   assert.match(top.textContent, /39 轮对话/);
 
   env.window.__studioHudUnmount();
+});
+
+test('composer_hud preserves host left/right footer widths and progressively trims or hides HUD when space is tight', () => {
+  const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111', footerWidth: 760 });
+  const FakeEl = env.footer.constructor;
+  const hud = env.hud();
+  assert.ok(hud);
+
+  // 还原真实 Antigravity IDE 底栏结构：leftGroup(flex-1: + 按钮 + 模型选择触发器) + HUD + rightGroup(shrink-0)
+  const leftGroup = new FakeEl('div');
+  leftGroup.className = 'flex min-w-0 flex-1 items-center gap-0';
+  const plusBtn = new FakeEl('button');
+  const modelWrap = new FakeEl('div');
+  modelWrap.className = 'flex items-center gap-0 min-w-0';
+  const modelBtn = env.footer.querySelector('button[data-testid="model-selector-trigger"]');
+  const modelLabelSpan = new FakeEl('span');
+  modelLabelSpan.className = 'min-w-0 overflow-hidden text-ellipsis whitespace-nowrap';
+  modelLabelSpan.textContent = 'Gemini 4 Neon Medium';
+  modelBtn.appendChild(modelLabelSpan);
+  modelWrap.appendChild(modelBtn);
+  leftGroup.appendChild(plusBtn);
+  leftGroup.appendChild(modelWrap);
+
+  const rightGroup = new FakeEl('div');
+  rightGroup.className = 'shrink-0 flex items-center gap-0.5';
+  const permBtn = env.footer.querySelector('button[data-testid="permissions-selector-trigger"]');
+  rightGroup.appendChild(permBtn);
+
+  env.footer.children = [];
+  env.footer.appendChild(leftGroup);
+  env.footer.appendChild(hud);
+  env.footer.appendChild(rightGroup);
+
+  // 填充完整遥测与会话均值，使 HUD 处于最宽形态
+  env.window.__studioOnMetricsUpdate(
+    JSON.stringify({
+      conversation_id: '11111111-1111-4111-8111-111111111111',
+      source_kind: 'gateway',
+      context: {
+        used_tokens: 423000,
+        limit_tokens: 512000,
+        used_percent: 83,
+      },
+      performance: {
+        status: 'streaming',
+        session_avg_first_token_ms: 14220,
+        session_avg_duration_ms: 19540,
+        session_avg_tokens_per_second: 214,
+      },
+      updated_at: 5000,
+    })
+  );
+  env.flushRAF();
+
+  const sessionAvg = hud.querySelector('.agy-studio-hud-session-avg');
+  const ctxSeg = hud.querySelector('.agy-studio-hud-seg');
+  const hudSep = hud.querySelector('.agy-studio-hud-sep');
+  const foldBtn = hud.querySelector('.agy-studio-hud-fold-btn');
+
+  // 模拟真实盒模型宽度：左侧原生红框自然宽 28 + 160 = 188px（即使被压缩到 110px，span.scrollWidth 仍暴露完整 112px 所需宽度）
+  let leftSqueezed = false;
+  plusBtn.getBoundingClientRect = () => ({ width: 28, height: 28 });
+  modelLabelSpan.getBoundingClientRect = () => ({ width: leftSqueezed ? 44 : 112, height: 18 });
+  Object.defineProperty(modelLabelSpan, 'clientWidth', { get: () => (leftSqueezed ? 44 : 112) });
+  Object.defineProperty(modelLabelSpan, 'scrollWidth', { get: () => 112 });
+  modelBtn.getBoundingClientRect = () => ({ width: leftSqueezed ? 92 : 160, height: 28 });
+  modelWrap.getBoundingClientRect = () => ({ width: leftSqueezed ? 92 : 160, height: 28 });
+  leftGroup.getBoundingClientRect = () => ({ width: leftSqueezed ? 120 : 225, height: 28 });
+  rightGroup.getBoundingClientRect = () => ({ width: 143, height: 28 });
+  permBtn.getBoundingClientRect = () => ({ width: 143, height: 28 });
+
+  // 按当前 HUD 生效档位模拟各子块实际宽度（精确对应浏览器 display:none 后的重排宽度）
+  sessionAvg.getBoundingClientRect = () => {
+    if (hud.classList.contains('is-hide-avg') || hud.classList.contains('is-narrow')) return { width: 0, height: 0 };
+    if (hud.classList.contains('is-trim-avg-2')) return { width: 76, height: 24 };
+    if (hud.classList.contains('is-trim-avg-1')) return { width: 142, height: 24 };
+    return { width: 204, height: 24 };
+  };
+  ctxSeg.getBoundingClientRect = () => {
+    if (hud.classList.contains('is-minimal')) return { width: 0, height: 0 };
+    if (hud.classList.contains('is-compact')) return { width: 23, height: 24 };
+    if (hud.classList.contains('is-narrow')) return { width: 54, height: 24 };
+    return { width: 121, height: 24 };
+  };
+  hudSep.getBoundingClientRect = () => (hud.classList.contains('is-minimal') ? { width: 0, height: 0 } : { width: 1, height: 11 });
+  foldBtn.getBoundingClientRect = () => (hud.classList.contains('is-hide-fold') ? { width: 0, height: 0 } : { width: 34, height: 24 });
+
+  const origGetComputedStyle = env.window.getComputedStyle;
+  env.window.getComputedStyle = (el) => {
+    if (el === env.footer) return { display: 'flex', paddingLeft: '2px', paddingRight: '2px', columnGap: '4px', gap: '4px', backgroundColor: 'rgb(255, 255, 255)' };
+    if (el === leftGroup) return { display: 'flex', flexGrow: '1', paddingLeft: '0px', paddingRight: '0px', columnGap: '0px', gap: '0px' };
+    if (el === rightGroup) return { display: 'flex', flexGrow: '0', paddingLeft: '0px', paddingRight: '0px', columnGap: '2px', gap: '2px' };
+    if (el === modelLabelSpan) return { display: 'inline', overflow: 'hidden', overflowX: 'hidden' };
+    if (el === hud) {
+      return {
+        display: hud.classList.contains('is-hud-clipped') ? 'none' : 'inline-flex',
+        paddingLeft: '2px',
+        paddingRight: '2px',
+        columnGap: hud.classList.contains('is-compact') ? '1px' : '2px',
+        gap: hud.classList.contains('is-compact') ? '1px' : '2px',
+      };
+    }
+    if (el === hudSep) {
+      return {
+        display: hud.classList.contains('is-minimal') ? 'none' : 'block',
+        marginLeft: hud.classList.contains('is-compact') ? '2px' : '4px',
+        marginRight: hud.classList.contains('is-compact') ? '2px' : '4px',
+      };
+    }
+    if (el === sessionAvg && (hud.classList.contains('is-hide-avg') || hud.classList.contains('is-narrow'))) return { display: 'none' };
+    if (el === ctxSeg && hud.classList.contains('is-minimal')) return { display: 'none' };
+    if (el === foldBtn && hud.classList.contains('is-hide-fold')) return { display: 'none' };
+    return origGetComputedStyle(el);
+  };
+
+  // hostReserved = 188(left) + 143(right) + 4(footer pad) + 8(2 gaps) + 12(margin) = 355px
+  // 1. 宽底栏（760px -> budget 405px >= 377px）：完整展示全部内容
+  env.setFooterWidth(760);
+  assert.equal(hud.style.display || '', '');
+  assert.equal(hud.classList.contains('is-trim-avg-1'), false);
+  assert.equal(hud.classList.contains('is-hide-avg'), false);
+  assert.equal(hud.classList.contains('is-hud-clipped'), false);
+
+  // 2. 中等底栏（680px -> budget 325px），即使模拟左侧红框当前处于被挤窄状态，仍能准确还原 188px 需求并先裁掉「速率」
+  leftSqueezed = true;
+  env.setFooterWidth(680);
+  assert.equal(hud.classList.contains('is-trim-avg-1'), true, 'should trim 3rd session avg item first instead of squeezing host left group');
+  assert.equal(hud.classList.contains('is-hide-avg'), false);
+  assert.equal(hud.style.maxWidth, '325px');
+
+  // 3. 继续收窄（540px -> budget 185px）：整组隐藏底部均值，保留上下文环+占比+容量+折叠按钮
+  env.setFooterWidth(540);
+  assert.equal(hud.classList.contains('is-hide-avg'), true);
+  assert.equal(hud.classList.contains('is-narrow'), false);
+  assert.equal(hud.style.maxWidth, '185px');
+
+  // 4. 收窄到 470px（budget 119px）：进入 is-narrow 隐藏容量文本，保留圆环+百分比+折叠按钮
+  env.setFooterWidth(470);
+  assert.equal(hud.classList.contains('is-narrow'), true);
+  assert.equal(hud.classList.contains('is-compact'), false);
+
+  // 5. 收窄到 430px（budget 79px）：进入 is-compact 隐藏百分比，仅保留圆环+折叠按钮
+  env.setFooterWidth(430);
+  assert.equal(hud.classList.contains('is-compact'), true);
+  assert.equal(hud.classList.contains('is-minimal'), false);
+
+  // 6. 收窄到 398px（budget 47px）：进入 is-minimal 隐藏圆环，仅保留折叠按钮
+  env.setFooterWidth(398);
+  assert.equal(hud.classList.contains('is-minimal'), true);
+  assert.equal(hud.classList.contains('is-hud-clipped'), false);
+
+  // 7. 极端窄（375px -> budget 24px < foldBtn 38px）：彻底隐藏 HUD，100% 保证宿主红框不被挤压
+  env.setFooterWidth(375);
+  assert.equal(hud.classList.contains('is-hud-clipped'), true);
+
+  // 8. 重新拉宽到 760px：自动恢复完整 HUD 展示
+  leftSqueezed = false;
+  env.setFooterWidth(760);
+  assert.equal(hud.classList.contains('is-hud-clipped'), false);
+  assert.equal(hud.classList.contains('is-hide-avg'), false);
+  assert.equal(hud.classList.contains('is-trim-avg-1'), false);
+
+  // 9. 连续逐像素拖拽窗口（含临界点小幅往返抖动）：不得反复切换 display:none 或来回翻动 classList 引起闪烁
+  env.setFooterWidth(675);
+  assert.equal(hud.classList.contains('is-trim-avg-1'), true);
+  let displayNoneWrites = 0;
+  let classMutations = 0;
+  let displayVal = hud.style.display || '';
+  Object.defineProperty(hud.style, 'display', {
+    configurable: true,
+    get: () => displayVal,
+    set: (v) => {
+      if (v === 'none') displayNoneWrites += 1;
+      displayVal = v;
+    },
+  });
+  const origAdd = hud.classList.add.bind(hud.classList);
+  const origRemove = hud.classList.remove.bind(hud.classList);
+  hud.classList.add = (...args) => {
+    for (const cls of args) {
+      if (!hud.classList.contains(cls)) classMutations += 1;
+    }
+    return origAdd(...args);
+  };
+  hud.classList.remove = (...args) => {
+    for (const cls of args) {
+      if (hud.classList.contains(cls)) classMutations += 1;
+    }
+    return origRemove(...args);
+  };
+  // 9a. 同一档位内逐像素连续拖拽：不得切换 display:none，也不得产生任何 classList 变更
+  for (const dragW of [680, 678, 676, 674, 672, 675, 679, 673]) {
+    env.setFooterWidth(dragW);
+  }
+  assert.equal(displayNoneWrites, 0, 'continuous border dragging must never toggle hud display:none');
+  assert.equal(classMutations, 0, 'dragging within same tier/hysteresis must not mutate HUD classes or flicker');
+
+  // 9b. 跨越阈值降入 is-trim-avg-2 后在迟滞带内（668~685px）来回抖动，应保持稳定不回弹闪烁
+  env.setFooterWidth(668);
+  assert.equal(hud.classList.contains('is-trim-avg-2'), true);
+  classMutations = 0;
+  for (const jitterW of [670, 674, 680, 685, 676, 669]) {
+    env.setFooterWidth(jitterW);
+  }
+  assert.equal(displayNoneWrites, 0);
+  assert.equal(classMutations, 0, 'jittering inside hysteresis band after downshift must not oscillate');
+  assert.equal(hud.classList.contains('is-trim-avg-2'), true);
+
+  env.window.__studioHudUnmount();
+});
+
+test('composer_hud ignores red low-quota icon in model selector while keeping compact red stop button fallback', async () => {
+  const redNodes = new Set();
+  const env = createFakeDOMSandbox({
+    cascadeId: '44444444-4444-4444-8444-444444444444',
+    footerWidth: 720,
+    getComputedStyle: (el) => {
+      if (redNodes.has(el)) {
+        return {
+          display: 'inline-block',
+          visibility: 'visible',
+          opacity: '1',
+          backgroundColor: el.tagName === 'DIV' ? 'rgb(222, 85, 85)' : 'rgba(0, 0, 0, 0)',
+          color: 'rgb(222, 85, 85)',
+          fill: el.tagName === 'SVG' ? 'rgb(222, 85, 85)' : 'none',
+          stroke: 'none',
+        };
+      }
+      return {
+        display: 'flex',
+        visibility: 'visible',
+        opacity: '1',
+        backgroundColor: 'rgba(0, 0, 0, 0)',
+        color: 'rgb(32, 33, 36)',
+        fill: 'none',
+        stroke: 'none',
+      };
+    },
+  });
+
+  // 1. 构造宿主模型选择器（含 14x14 红色低额度仪表盘 SVG）
+  const modelBtn = env.document.createElement('button');
+  modelBtn.setAttribute('data-testid', 'model-selector-trigger');
+  modelBtn.setAttribute('aria-label', 'Select model, current: Gemini 4 Neon High');
+  modelBtn.setAttribute('aria-haspopup', 'menu');
+  modelBtn.getBoundingClientRect = () => ({ width: 168, height: 28, left: 40, top: 0, right: 208, bottom: 28 });
+  const modelLabel = env.document.createElement('span');
+  modelLabel.textContent = 'Gemini 4 Neon High';
+  const lowQuotaSvg = env.document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  lowQuotaSvg.getBoundingClientRect = () => ({ width: 14, height: 14, left: 170, top: 7, right: 184, bottom: 21 });
+  redNodes.add(lowQuotaSvg);
+  modelBtn.appendChild(modelLabel);
+  modelBtn.appendChild(lowQuotaSvg);
+  env.footer.insertBefore(modelBtn, env.footer.firstChild);
+
+  env.flushRAF();
+  env.triggerMutations([{ target: env.footer }]);
+  await new Promise((resolve) => setTimeout(resolve, 75));
+  env.flushRAF();
+
+  const topHud = env.topHud();
+  assert.ok(topHud);
+  const baseIntervalCount = env.activeIntervalCount();
+  const getDurValNode = () => {
+    const kvs = topHud.querySelectorAll('.agy-studio-hud-kv');
+    for (const kv of kvs) {
+      if (kv.children[0]?.textContent === '耗时') {
+        return kv.children[1] || null;
+      }
+    }
+    return null;
+  };
+  // 空白/新打开会话下，不得被模型选择器的红色低额度图标误判为“运行中”
+  assert.notEqual(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '运行中');
+  assert.equal(topHud.classList.contains('is-streaming'), false);
+  assert.equal(getDurValNode()?.classList.contains('is-live'), false);
+
+  // 收到历史已完成会话快照（status: 'ok'）后，仍应保持“空闲中”且不启动实时耗时计时器
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '44444444-4444-4444-8444-444444444444',
+    source_kind: 'gateway',
+    source_label: '网关实时',
+    updated_at: 1000,
+    context: { used_tokens: 41400, limit_tokens: 512000, used_percent: 8.1 },
+    performance: {
+      input_tokens: 41400,
+      output_tokens: 870,
+      first_token_ms: 30520,
+      duration_ms: 33030,
+      tokens_per_second: 30.5,
+      status: 'ok',
+      source_label: '网关实时',
+    },
+  });
+  env.flushRAF();
+  env.advanceTime(2500);
+  env.flushRAF();
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '空闲中');
+  assert.equal(topHud.classList.contains('is-streaming'), false);
+  assert.equal(getDurValNode()?.classList.contains('is-live'), false);
+  assert.equal(getDurValNode()?.textContent, '33.03s');
+  assert.equal(env.activeIntervalCount(), baseIntervalCount);
+
+  // 2. 无语义标签但符合特征的紧凑纯图标红色停止按钮（28x28，内含 10x10 红色方块）仍能正确触发“运行中”与实时耗时
+  const rawStopBtn = env.document.createElement('button');
+  rawStopBtn.getBoundingClientRect = () => ({ width: 28, height: 28, left: 684, top: 0, right: 712, bottom: 28 });
+  const stopSquare = env.document.createElement('div');
+  stopSquare.getBoundingClientRect = () => ({ width: 10, height: 10, left: 693, top: 9, right: 703, bottom: 19 });
+  redNodes.add(stopSquare);
+  rawStopBtn.appendChild(stopSquare);
+  env.footer.appendChild(rawStopBtn);
+  env.triggerMutations([{ target: env.footer }]);
+  await new Promise((resolve) => setTimeout(resolve, 75));
+  env.flushRAF();
+
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '运行中');
+  assert.equal(topHud.classList.contains('is-streaming'), true);
+  assert.equal(getDurValNode()?.classList.contains('is-live'), true);
+  assert.equal(env.activeIntervalCount(), baseIntervalCount + 1, 'real host stop button should start live duration timer');
+  env.advanceTime(1250);
+  env.flushRAF();
+  assert.equal(getDurValNode()?.textContent, '1.25s');
+
+  // 移除停止按钮后恢复空闲并清理实时定时器
+  env.footer.removeChild(rawStopBtn);
+  env.triggerMutations([{ target: env.footer }]);
+  await new Promise((resolve) => setTimeout(resolve, 75));
+  env.flushRAF();
+  assert.equal(topHud.querySelector('.agy-studio-hud-src-chip')?.textContent, '空闲中');
+  assert.equal(topHud.classList.contains('is-streaming'), false);
+  assert.equal(getDurValNode()?.classList.contains('is-live'), false);
+  assert.equal(env.activeIntervalCount(), baseIntervalCount);
+
+  env.window.__studioHudUnmount();
+  assert.equal(env.activeIntervalCount(), 0);
 });

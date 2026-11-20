@@ -93,10 +93,10 @@
   font-size: 11.5px;
   z-index: 30;
 }
-/* 指标顺序不变；各列由自然宽度收缩，放不下时只在标签与完整读数之间换行。 */
-.agy-studio-hud-session-avg{ display: inline-flex; align-items: center; column-gap: 8px; line-height: 12px; }
+/* 指标顺序不变；单行紧凑展示，宽度不足时按优先级由尾部逐项裁剪隐藏，绝不挤占宿主原生控件。 */
+.agy-studio-hud-session-avg{ display: inline-flex; align-items: center; column-gap: 8px; line-height: 12px; flex-wrap: nowrap; white-space: nowrap; min-width: 0; overflow: hidden; }
 .agy-studio-hud-session-avg::after{ content: ''; flex: none; width: 1px; height: 11px; background: var(--hud-border); }
-.agy-studio-hud-session-avg .agy-studio-hud-kv{ flex-wrap: wrap; min-width: min-content; gap: 0 3px; }
+.agy-studio-hud-session-avg .agy-studio-hud-kv{ flex-wrap: nowrap; white-space: nowrap; flex-shrink: 0; gap: 0 3px; }
 .agy-studio-hud-session-avg.is-hidden, .agy-studio-hud-session-avg .is-hidden{ display: none; }
 .agy-studio-hud-seg{
   position: relative;
@@ -509,12 +509,18 @@
 .agy-studio-hud-top.is-narrow .agy-studio-hud-model-chip{ max-width: 145px; }
 .agy-studio-hud-top.is-compact .agy-studio-hud-account-pill{ max-width: 112px; }
 .agy-studio-hud-top.is-compact .agy-studio-hud-model-chip{ max-width: 112px; }
+.agy-studio-hud.is-trim-avg-1 .agy-studio-hud-session-avg > .agy-studio-hud-kv:nth-child(n+3){ display: none; }
+.agy-studio-hud.is-trim-avg-2 .agy-studio-hud-session-avg > .agy-studio-hud-kv:nth-child(n+2){ display: none; }
+.agy-studio-hud.is-hide-avg .agy-studio-hud-session-avg, .agy-studio-hud.is-narrow .agy-studio-hud-session-avg{ display: none; }
 .agy-studio-hud.is-narrow .agy-studio-hud-cap, .agy-studio-hud.is-narrow .agy-studio-hud-cap-sep{ display: none; }
 .agy-studio-hud.is-compact{ gap: 1px; padding: 1px 0; }
 .agy-studio-hud.is-compact .agy-studio-hud-pct{ display: none; }
 .agy-studio-hud.is-compact .agy-studio-hud-btn{ width: 22px; padding: 0; }
 .agy-studio-hud.is-compact .agy-studio-hud-sep{ margin: 0 2px; }
 .agy-studio-hud.is-compact .agy-studio-hud-seg, .agy-studio-hud.is-compact .agy-studio-hud-fold-btn{ padding: 0 5px; }
+.agy-studio-hud.is-minimal .agy-studio-hud-seg, .agy-studio-hud.is-minimal .agy-studio-hud-sep{ display: none; }
+.agy-studio-hud.is-hide-fold .agy-studio-hud-fold-btn{ display: none; }
+.agy-studio-hud.is-hud-clipped{ display: none !important; }
 @keyframes agyStudioEnter{ from{ opacity: 0; transform: translateY(4px); } to{ opacity: 1; transform: translateY(0); } }
 @keyframes agyStudioSpin{ from{ transform: rotate(0deg); } to{ transform: rotate(360deg); } }
 @keyframes agyStudioPulse{ 0%, 100%{ opacity: 0.42; transform: scale(0.88); } 50%{ opacity: 1; transform: scale(1.22); } }

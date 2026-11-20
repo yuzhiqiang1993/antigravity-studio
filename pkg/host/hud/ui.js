@@ -313,6 +313,9 @@
       state.els.foldBtn.setAttribute("aria-expanded", next ? "false" : "true");
       state.els.foldBtn.title = tHud(next ? "foldExpandTitle" : "foldCollapseTitle");
     }
+    if (state.observedFooter) {
+      updateCompactMode(state.observedFooter);
+    }
   }
 
   function toggleTopBarCollapse() {
