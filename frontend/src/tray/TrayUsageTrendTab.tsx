@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { UsageStats } from '../types';
-import { formatTokens } from '../utils/format';
 import {
   calculateVisibleAxisIndices,
   prepareUsageTrendBuckets,
@@ -10,7 +9,6 @@ import {
   formatCount,
   formatShortDate,
   formatUsageAxisLabel,
-  formatUsdAmount,
 } from '../screens/Usage/lib/usageNumberFormatter';
 import type { usageTokenColors } from '../screens/Usage/lib/usageTokens';
 import {
@@ -39,20 +37,6 @@ function formatHoverBucketLabel(rawDate: string, isHourly: boolean, isEn: boolea
   return formatShortDate(rawDate, isEn);
 }
 
-function formatPeriodCardTitle(rawDate: string, isHourly: boolean, isEn: boolean): string {
-  if (!rawDate) return '--';
-  if (isHourly) {
-    const axisLabel = formatUsageAxisLabel(rawDate, true, isEn);
-    const match = axisLabel.match(/^(\d{1,2}):00$/);
-    if (match) {
-      const hh = match[1].padStart(2, '0');
-      return `${hh}:00 - ${hh}:59`;
-    }
-    return axisLabel;
-  }
-  return formatHoverBucketLabel(rawDate, false, isEn);
-}
-
 export interface TrayUsageTrendTabProps {
   copy: TrayCopy;
   stats: UsageStats | null;
@@ -65,24 +49,26 @@ export interface TrayUsageTrendTabProps {
   tokenColors: ReturnType<typeof usageTokenColors>;
 }
 
+/**
+ * 交互式悬停示波趋势卡：
+ * - 鼠标划过任意柱体时，顶栏像示波器一样原位回显该时段的完整明细（时段 · Tokens · 成本 · 请求次数），无需在图下重复堆叠 24 张小时卡片；
+ * - 未悬停时顶栏固定展示当前周期的峰值时段与活跃时段数。
+ */
 export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = ({
   copy,
   stats,
   loading,
-  isDark,
-  isEn,
   bentoStyle,
   cnyRate,
   timeRange,
-  tokenColors,
+  isEn,
 }) => {
   const [metric, setMetric] = useState<TrayTrendMetric>('tokens');
-  const [expandedBucketDate, setExpandedBucketDate] = useState<string | null>(null);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const chartBoxRef = useRef<HTMLDivElement | null>(null);
   const [chartSize, setChartSize] = useState<{ width: number; height: number }>({
-    width: 306,
-    height: 68,
+    width: 314,
+    height: 62,
   });
 
   useEffect(() => {
@@ -90,7 +76,7 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = ({
     if (!el || typeof ResizeObserver === 'undefined') return;
     const syncSize = () => {
       const rect = el.getBoundingClientRect();
-      if (rect.width > 40 && rect.height > 30) {
+      if (rect.width > 40 && rect.height > 28) {
         setChartSize((prev) =>
           Math.abs(prev.width - rect.width) < 0.5 && Math.abs(prev.height - rect.height) < 0.5
             ? prev
@@ -106,15 +92,13 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = ({
 
   useEffect(() => {
     setHoverIndex(null);
-    setExpandedBucketDate(null);
   }, [timeRange, metric]);
 
   const isHourly = timeRange === 'today';
-  const prepareRangeKey = timeRange === 'all' ? 'custom' : timeRange;
 
   const buckets = useMemo(
-    () => prepareUsageTrendBuckets(stats?.daily_buckets ?? [], prepareRangeKey),
-    [stats?.daily_buckets, prepareRangeKey]
+    () => prepareUsageTrendBuckets(stats?.daily_buckets ?? [], timeRange),
+    [stats?.daily_buckets, timeRange]
   );
 
   const values = useMemo(
@@ -145,24 +129,11 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = ({
     return bestIdx;
   }, [values, rawMax]);
 
-  const activePeriodItems = useMemo(
-    () =>
-      buckets
-        .map((bucket, index) => ({
-          bucket,
-          index,
-          metricValue: values[index] ?? 0,
-        }))
-        .filter(({ bucket }) => (bucket.total_tokens ?? 0) > 0 || (bucket.call_count ?? 0) > 0)
-        .reverse(),
-    [buckets, values]
-  );
-
   const svgW = Math.max(120, chartSize.width);
-  const svgH = Math.max(56, chartSize.height);
+  const svgH = Math.max(52, chartSize.height);
   const plotRight = Math.max(PLOT_LEFT + 60, svgW - PLOT_RIGHT_PAD);
   const plotWidth = plotRight - PLOT_LEFT;
-  const plotBottom = Math.max(PLOT_TOP + 26, svgH - PLOT_BOTTOM_PAD);
+  const plotBottom = Math.max(PLOT_TOP + 24, svgH - PLOT_BOTTOM_PAD);
   const plotHeight = plotBottom - PLOT_TOP;
   const plotMidY = PLOT_TOP + plotHeight / 2;
 
@@ -190,7 +161,6 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = ({
     });
   }, [buckets.length, values, rawMax, axisMax, plotWidth, plotBottom, plotHeight]);
 
-  // 升序排列可见刻度索引，确保首端 start、尾端 end 锚点严丝合缝
   const visibleXIndices = useMemo(
     () =>
       Array.from(calculateVisibleAxisIndices(buckets.length, plotWidth, 66)).sort(
@@ -207,15 +177,10 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = ({
     return compactTokens(val);
   };
 
-  const formatHoverMetricValue = (val: number): string => {
-    if (metric === 'cost') return `¥${formatCurrencyTwoDecimals(val)}`;
-    if (metric === 'calls') return copy.usage.hoverCalls(formatCount(Math.round(val)));
-    return `${compactTokens(val)} Tokens`;
-  };
-
   const formatPeakBriefValue = (val: number): string => {
     if (metric === 'cost') return `¥${formatCnyAmount(val)}`;
-    if (metric === 'calls') return isEn ? `${formatCount(Math.round(val))} reqs` : `${formatCount(Math.round(val))}次`;
+    if (metric === 'calls')
+      return isEn ? `${formatCount(Math.round(val))} reqs` : `${formatCount(Math.round(val))}次`;
     return compactTokens(val);
   };
 
@@ -237,514 +202,245 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = ({
     hoverIndex !== null && hoverIndex >= 0 && hoverIndex < buckets.length
       ? buckets[hoverIndex]
       : null;
-  const activeHoverValue =
-    hoverIndex !== null && hoverIndex >= 0 && hoverIndex < values.length
-      ? values[hoverIndex]
-      : 0;
   const peakBucket = peakIndex >= 0 && peakIndex < buckets.length ? buckets[peakIndex] : null;
 
+  const hoverTokens = activeHoverBucket?.total_tokens ?? 0;
+  const hoverCalls = activeHoverBucket?.call_count ?? 0;
+  const hoverCny = (activeHoverBucket?.cost_usd ?? 0) * cnyRate;
+
   return (
-    <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
-      {/* 3A. 紧凑脉冲柱状图微卡 */}
-      <div
-        className="rounded-[13px] px-3 py-2 shrink-0 flex flex-col gap-1.5"
-        style={bentoStyle}
-      >
-        {/* 顶行：峰值/悬停联动摘要 | 内联维度切换胶囊 */}
-        <div className="flex items-center justify-between gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 min-w-0 text-[11px] tabular-nums truncate">
-            {activeHoverBucket ? (
-              <>
-                <span
-                  className="w-1.5 h-1.5 rounded-full shrink-0"
-                  style={{ backgroundColor: 'var(--studio-badge-active-dot, var(--studio-text-accent))' }}
-                />
-                <span className="font-mono font-medium text-[var(--studio-text-secondary)]">
-                  {formatHoverBucketLabel(activeHoverBucket.date, isHourly, isEn)}
-                </span>
-                <span className="text-[var(--studio-text-muted)]">·</span>
-                <span className="font-mono font-semibold text-[var(--studio-text-accent)]">
-                  {formatHoverMetricValue(activeHoverValue)}
-                </span>
-              </>
-            ) : peakBucket && rawMax > 0 ? (
-              <>
-                <span
-                  className="w-1.5 h-1.5 rounded-full shrink-0"
-                  style={{ backgroundColor: 'var(--studio-badge-success-dot, #065F46)' }}
-                />
-                <span className="text-[var(--studio-text-muted)]">
-                  {isEn ? 'Peak' : '峰值'}
-                </span>
-                <span className="font-mono font-semibold text-[var(--studio-text-primary)]">
-                  {formatPeakBriefValue(rawMax)}
-                </span>
-                <span className="font-mono text-[10px] text-[var(--studio-text-muted)]">
-                  ({formatHoverBucketLabel(peakBucket.date, isHourly, isEn)})
-                </span>
-                <span className="text-[10px] text-[var(--studio-text-muted)]">
-                  ·{' '}
-                  {isEn
-                    ? `${activePeriodItems.length} active`
-                    : isHourly
-                      ? `${activePeriodItems.length} 个时段`
-                      : `${activePeriodItems.length} 天活跃`}
-                </span>
-              </>
-            ) : (
-              <span className="text-[11px] font-medium text-[var(--studio-text-secondary)]">
-                {isEn ? 'Metric Dimension' : '趋势维度'}
+    <div
+      className="rounded-[12px] px-3 py-2 shrink-0 flex flex-col gap-1.5"
+      style={bentoStyle}
+    >
+      {/* 顶栏：左侧示波器式联动读数区（精简双数值展示，杜绝窄栏末尾数字被截断） | 右侧维度切换 */}
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        <div className="flex-1 min-w-0 flex items-center gap-1.5 text-[11px] tabular-nums truncate">
+          {activeHoverBucket ? (
+            <>
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{
+                  backgroundColor: 'var(--studio-badge-active-dot, var(--studio-text-accent))',
+                }}
+              />
+              <span className="font-mono font-semibold text-[var(--studio-text-primary)] shrink-0">
+                {formatHoverBucketLabel(activeHoverBucket.date, isHourly, isEn)}
               </span>
-            )}
-          </div>
-
-          {/* 内联维度切换微胶囊 */}
-          <div
-            className="inline-flex items-center gap-0.5 p-0.5 rounded-lg shrink-0"
-            style={{
-              background:
-                'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 55%, transparent)',
-              border:
-                '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
-            }}
-          >
-            {copy.trendMetrics.map((opt) => {
-              const active = metric === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setMetric(opt.value)}
-                  className={`px-1.5 py-0.5 rounded-[5px] text-[10px] font-medium tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
-                    active
-                      ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-accent)] font-semibold shadow-2xs'
-                      : 'text-[var(--studio-text-muted)] hover:text-[var(--studio-text-secondary)]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 紧凑脉冲柱状图 */}
-        <div ref={chartBoxRef} className="relative h-[68px] w-full overflow-hidden">
-          {buckets.length === 0 ? (
-            <div className="w-full h-full flex items-center justify-center text-[11px] text-[var(--studio-text-muted)]">
-              {loading && !stats ? copy.usage.loadingTrend : copy.usage.emptyTrend}
-            </div>
+              <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
+              <span className="font-mono font-bold text-[var(--studio-text-accent)] shrink-0">
+                {metric === 'cost'
+                  ? `¥${formatCurrencyTwoDecimals(hoverCny)}`
+                  : metric === 'calls'
+                    ? copy.usage.hoverCalls(formatCount(hoverCalls))
+                    : compactTokens(hoverTokens)}
+              </span>
+              {(hoverTokens > 0 || hoverCalls > 0) && (
+                <span className="font-mono text-[var(--studio-text-secondary)] truncate">
+                  ·{' '}
+                  {metric === 'cost'
+                    ? compactTokens(hoverTokens)
+                    : `¥${formatCnyAmount(hoverCny)}`}
+                </span>
+              )}
+            </>
+          ) : peakBucket && rawMax > 0 ? (
+            <>
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: 'var(--studio-badge-success-dot, #065F46)' }}
+              />
+              <span className="text-[var(--studio-text-secondary)] shrink-0">
+                {isEn ? 'Peak' : '峰值'}
+              </span>
+              <span className="font-mono font-semibold text-[var(--studio-text-primary)] shrink-0">
+                {formatHoverBucketLabel(peakBucket.date, isHourly, isEn)}
+              </span>
+              <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
+              <span className="font-mono font-bold text-[var(--studio-text-primary)] truncate">
+                {formatPeakBriefValue(rawMax)}
+              </span>
+            </>
           ) : (
-            <svg
-              width={svgW}
-              height={svgH}
-              viewBox={`0 0 ${svgW} ${svgH}`}
-              className="w-full h-full overflow-hidden select-none"
-              onMouseMove={handleSvgMouseMove}
-              onMouseLeave={() => setHoverIndex(null)}
-            >
-              {/* 参考网格线 */}
-              <line
-                x1={PLOT_LEFT}
-                y1={PLOT_TOP}
-                x2={plotRight}
-                y2={PLOT_TOP}
-                stroke="color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent)"
-                strokeWidth="1"
-                strokeDasharray="2 2"
-              />
-              <line
-                x1={PLOT_LEFT}
-                y1={plotMidY}
-                x2={plotRight}
-                y2={plotMidY}
-                stroke="color-mix(in srgb, var(--md-sys-color-outline-variant) 30%, transparent)"
-                strokeWidth="1"
-                strokeDasharray="2 2"
-              />
-              <line
-                x1={PLOT_LEFT}
-                y1={plotBottom}
-                x2={plotRight}
-                y2={plotBottom}
-                stroke="color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)"
-                strokeWidth="1"
-              />
-
-              {/* Y 轴精简双刻度（最高值与基线） */}
-              <text
-                x={PLOT_LEFT - 5}
-                y={PLOT_TOP + 3.5}
-                textAnchor="end"
-                fontSize="9"
-                fill="var(--studio-text-muted)"
-                className="tabular-nums font-mono"
-              >
-                {formatAxisY(axisMax)}
-              </text>
-              <text
-                x={PLOT_LEFT - 5}
-                y={plotBottom + 3}
-                textAnchor="end"
-                fontSize="9"
-                fill="var(--studio-text-muted)"
-                className="tabular-nums font-mono"
-              >
-                {formatAxisY(0, true)}
-              </text>
-
-              {/* 脉冲立柱序列 */}
-              {bars.map((bar) => {
-                const isHovered = hoverIndex === bar.index;
-                const isPeak = peakIndex === bar.index && bar.hasVal;
-                const rx = Math.min(2.5, bar.w / 2);
-                const fill = !bar.hasVal
-                  ? 'color-mix(in srgb, var(--md-sys-color-outline-variant) 48%, transparent)'
-                  : isHovered
-                    ? 'var(--md-sys-color-primary)'
-                    : isPeak
-                      ? 'var(--studio-status-success, #065F46)'
-                      : 'color-mix(in srgb, var(--md-sys-color-primary) 72%, transparent)';
-
-                return (
-                  <g key={bar.index}>
-                    {isHovered && (
-                      <rect
-                        x={bar.slotX + 0.5}
-                        y={PLOT_TOP}
-                        width={Math.max(1, bar.slotW - 1)}
-                        height={plotHeight}
-                        rx={3}
-                        fill="color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent)"
-                      />
-                    )}
-                    <rect
-                      x={bar.x}
-                      y={bar.y}
-                      width={bar.w}
-                      height={bar.h}
-                      rx={rx}
-                      fill={fill}
-                    />
-                  </g>
-                );
-              })}
-
-              {/* X 轴自适应防碰撞刻度 */}
-              {visibleXIndices.map((idx, posIdx) => {
-                const bar = bars[idx];
-                const b = buckets[idx];
-                if (!bar || !b) return null;
-                const isFirst = idx === 0 || posIdx === 0;
-                const isLast =
-                  idx === buckets.length - 1 || posIdx === visibleXIndices.length - 1;
-                const anchor =
-                  visibleXIndices.length === 1
-                    ? 'middle'
-                    : isFirst
-                      ? 'start'
-                      : isLast
-                        ? 'end'
-                        : 'middle';
-                const textX =
-                  visibleXIndices.length === 1
-                    ? bar.cx
-                    : isFirst
-                      ? PLOT_LEFT
-                      : isLast
-                        ? plotRight
-                        : bar.cx;
-                return (
-                  <text
-                    key={`${b.date}-${idx}`}
-                    x={textX}
-                    y={svgH - 2.5}
-                    textAnchor={anchor}
-                    fontSize="9"
-                    fill="var(--studio-text-muted)"
-                    className="tabular-nums font-mono"
-                  >
-                    {formatUsageAxisLabel(b.date, isHourly, copy.isEn)}
-                  </text>
-                );
-              })}
-            </svg>
+            <span className="text-[11.5px] font-semibold text-[var(--studio-text-primary)]">
+              {isEn ? 'Usage Trend' : '使用趋势'}
+            </span>
           )}
         </div>
-      </div>
 
-      {/* 3B. 分时段 / 分日活跃明细卡片流（按时间倒序） */}
-      {activePeriodItems.length === 0 ? (
+        {/* 内联维度切换微胶囊 */}
         <div
-          className="flex-1 min-h-0 flex items-center justify-center text-center px-4 rounded-[13px]"
-          style={bentoStyle}
+          className="inline-flex items-center gap-0.5 p-0.5 rounded-lg shrink-0"
+          style={{
+            background:
+              'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 55%, transparent)',
+            border:
+              '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
+          }}
         >
-          <span className="text-[11.5px] text-[var(--studio-text-muted)] leading-relaxed">
-            {loading && !stats
-              ? copy.usage.loadingTrend
-              : isEn
-                ? 'No active usage in this time range'
-                : '当前时间段暂无活跃消耗明细'}
-          </span>
-        </div>
-      ) : (
-        <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5 select-text">
-          {activePeriodItems.map(({ bucket: b, index: bucketIdx, metricValue }) => {
-            const isExpanded = expandedBucketDate === b.date;
-            const isHovered = hoverIndex === bucketIdx;
-            const isPeak = peakIndex === bucketIdx && rawMax > 0;
-
-            const inputTokens = (b.input_tokens ?? 0) + (b.cache_write_tokens ?? 0);
-            const cacheReadTokens = b.cache_tokens ?? 0;
-            const outputTokens = b.output_tokens ?? 0;
-            const reasoningTokens = b.reasoning_tokens ?? 0;
-            const unattributedTokens = b.unattributed_tokens ?? 0;
-            const periodTokens = b.total_tokens ?? 0;
-            const promptTotal = inputTokens + cacheReadTokens;
-            const cachePct =
-              promptTotal > 0 && cacheReadTokens > 0
-                ? Math.round((cacheReadTokens / promptTotal) * 100)
-                : null;
-
-            const usdVal = b.cost_usd ?? 0;
-            const cnyVal = usdVal * cnyRate;
-            const barRatio =
-              rawMax > 0
-                ? Math.min(100, Math.max(6, Math.round((metricValue / rawMax) * 100)))
-                : 0;
-
-            const dotColor = isPeak ? 'var(--studio-badge-success-dot, #065F46)' : 'var(--studio-badge-active-dot, var(--studio-text-accent))';
-
+          {copy.trendMetrics.map((opt) => {
+            const active = metric === opt.value;
             return (
-              <div
-                key={b.date}
-                onMouseEnter={() => setHoverIndex(bucketIdx)}
-                onMouseLeave={() => setHoverIndex(null)}
-                onClick={() => setExpandedBucketDate(isExpanded ? null : b.date)}
-                className="rounded-[10px] px-2.5 py-1.5 transition-all cursor-pointer group"
-                style={{
-                  background: isDark
-                    ? 'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 55%, transparent)'
-                    : 'color-mix(in srgb, var(--md-sys-color-surface) 84%, transparent)',
-                  border:
-                    isExpanded || isHovered
-                      ? '1px solid color-mix(in srgb, var(--md-sys-color-primary) 55%, transparent)'
-                      : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 38%, transparent)',
-                }}
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setMetric(opt.value)}
+                className={`px-1.5 py-0.5 rounded-[5px] text-[11px] font-medium tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-accent)] font-semibold shadow-2xs'
+                    : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]'
+                }`}
               >
-                {/* 第 1 行：状态点 + 时段/日期 + 峰值徽章 + 负载比例条 | 折算成本 + 美元副标 */}
-                <div className="flex items-center justify-between gap-2 min-w-0">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span
-                      className="w-1.5 h-1.5 rounded-full shrink-0"
-                      style={{ backgroundColor: dotColor }}
-                    />
-                    <span className="font-mono text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
-                      {formatPeriodCardTitle(b.date, isHourly, isEn)}
-                    </span>
-
-                    {isPeak && activePeriodItems.length > 1 && (
-                      <span
-                        className="px-1.5 py-[0.5px] rounded border text-[9.5px] font-semibold shrink-0 whitespace-nowrap studio-badge-success"
-                      >
-                        {isEn ? 'Peak' : '峰值'}
-                      </span>
-                    )}
-
-                    {/* 相对峰值负载微条 */}
-                    <div
-                      className="w-11 h-1.5 rounded-full overflow-hidden shrink-0"
-                      style={{
-                        background: isDark
-                          ? 'rgba(255,255,255,0.08)'
-                          : 'rgba(15,23,42,0.06)',
-                      }}
-                    >
-                      <div
-                        className="h-full rounded-full transition-all"
-                        style={{
-                          width: `${barRatio}%`,
-                          backgroundColor: isPeak
-                            ? 'var(--studio-badge-success-dot, #065F46)'
-                            : 'var(--studio-text-accent)',
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0 font-mono text-[11px] tabular-nums">
-                    <span className="font-semibold text-[var(--studio-text-primary)]">
-                      ¥{formatCnyAmount(cnyVal)}
-                    </span>
-                    <span className="text-[10.5px] text-[var(--studio-text-muted)]">
-                      ${formatUsdAmount(usdVal)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* 第 2 行：请求数胶囊 + 输入输出简述 | 总 Token + 缓存命中率 */}
-                <div className="flex items-center justify-between gap-2 text-[11px] min-w-0 mt-0.5">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span
-                      className="px-1.5 py-[0.5px] rounded text-[9.5px] font-semibold tabular-nums shrink-0 whitespace-nowrap"
-                      style={{
-                        background:
-                          'color-mix(in srgb, var(--md-sys-color-primary) 13%, transparent)',
-                        color: 'var(--studio-text-accent)',
-                      }}
-                    >
-                      {isEn
-                        ? `${formatCount(b.call_count ?? 0)} reqs`
-                        : `${formatCount(b.call_count ?? 0)} 次`}
-                    </span>
-
-                    <span className="text-[10.5px] text-[var(--studio-text-secondary)] truncate tabular-nums">
-                      {isEn ? 'In' : '输入'} {formatTokens(inputTokens)} ·{' '}
-                      {isEn ? 'Out' : '输出'} {formatTokens(outputTokens + reasoningTokens)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0 font-mono text-[10.5px] tabular-nums whitespace-nowrap">
-                    <span className="text-[var(--studio-text-secondary)] font-medium">
-                      {formatTokens(periodTokens)}
-                    </span>
-                    {cachePct !== null && cachePct > 0 && (
-                      <span
-                        className="font-sans font-semibold"
-                        style={{ color: 'var(--studio-text-success, #064E3B)' }}
-                      >
-                        · {copy.dispatch.cacheBadge(cachePct)}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* 点击原地展开：该时段四色 Token 切片进度条与四维明细 */}
-                {isExpanded && (
-                  <div
-                    className="mt-1.5 pt-1.5 border-t space-y-1.5 text-[10.5px] leading-tight select-text"
-                    style={{
-                      borderColor:
-                        'color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)',
-                    }}
-                  >
-                    {periodTokens > 0 && (
-                      <div
-                        className="flex w-full overflow-hidden rounded-full h-1.5"
-                        style={{
-                          background: isDark
-                            ? 'rgba(255,255,255,0.07)'
-                            : 'rgba(15,23,42,0.06)',
-                        }}
-                      >
-                        {inputTokens > 0 && (
-                          <div
-                            style={{
-                              width: `${(inputTokens / periodTokens) * 100}%`,
-                              backgroundColor: tokenColors.input,
-                            }}
-                            className="h-full border-r border-[var(--md-sys-color-surface)] last:border-r-0"
-                          />
-                        )}
-                        {cacheReadTokens > 0 && (
-                          <div
-                            style={{
-                              width: `${(cacheReadTokens / periodTokens) * 100}%`,
-                              backgroundColor: tokenColors.cacheRead,
-                            }}
-                            className="h-full border-r border-[var(--md-sys-color-surface)] last:border-r-0"
-                          />
-                        )}
-                        {outputTokens > 0 && (
-                          <div
-                            style={{
-                              width: `${(outputTokens / periodTokens) * 100}%`,
-                              backgroundColor: tokenColors.output,
-                            }}
-                            className="h-full border-r border-[var(--md-sys-color-surface)] last:border-r-0"
-                          />
-                        )}
-                        {reasoningTokens > 0 && (
-                          <div
-                            style={{
-                              width: `${(reasoningTokens / periodTokens) * 100}%`,
-                              backgroundColor: tokenColors.reasoning,
-                            }}
-                            className="h-full border-r border-[var(--md-sys-color-surface)] last:border-r-0"
-                          />
-                        )}
-                        {unattributedTokens > 0 && (
-                          <div
-                            style={{
-                              width: `${(unattributedTokens / periodTokens) * 100}%`,
-                              backgroundColor: tokenColors.unattributed,
-                            }}
-                            className="h-full last:border-r-0"
-                          />
-                        )}
-                      </div>
-                    )}
-
-                    <div className="flex items-center justify-between gap-1 text-[10px] tabular-nums">
-                      <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                        <span
-                          className="w-1.5 h-1.5 rounded-full shrink-0"
-                          style={{ backgroundColor: tokenColors.input }}
-                        />
-                        <span className="text-[var(--studio-text-muted)]">
-                          {isEn ? 'In' : '输入'}
-                        </span>
-                        <span className="font-mono font-semibold text-[var(--studio-text-secondary)]">
-                          {formatTokens(inputTokens)}
-                        </span>
-                      </span>
-
-                      <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                        <span
-                          className="w-1.5 h-1.5 rounded-full shrink-0"
-                          style={{ backgroundColor: tokenColors.cacheRead }}
-                        />
-                        <span className="text-[var(--studio-text-muted)]">
-                          {isEn ? 'Hit' : '缓存'}
-                        </span>
-                        <span className="font-mono font-semibold text-[var(--studio-text-secondary)]">
-                          {formatTokens(cacheReadTokens)}
-                        </span>
-                      </span>
-
-                      <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                        <span
-                          className="w-1.5 h-1.5 rounded-full shrink-0"
-                          style={{ backgroundColor: tokenColors.output }}
-                        />
-                        <span className="text-[var(--studio-text-muted)]">
-                          {isEn ? 'Out' : '输出'}
-                        </span>
-                        <span className="font-mono font-semibold text-[var(--studio-text-secondary)]">
-                          {formatTokens(outputTokens)}
-                        </span>
-                      </span>
-
-                      <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                        <span
-                          className="w-1.5 h-1.5 rounded-full shrink-0"
-                          style={{ backgroundColor: tokenColors.reasoning }}
-                        />
-                        <span className="text-[var(--studio-text-muted)]">
-                          {isEn ? 'Think' : '思考'}
-                        </span>
-                        <span className="font-mono font-semibold text-[var(--studio-text-secondary)]">
-                          {formatTokens(reasoningTokens)}
-                        </span>
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
+                {opt.label}
+              </button>
             );
           })}
         </div>
-      )}
+      </div>
+
+      {/* 紧凑脉冲柱状图 */}
+      <div ref={chartBoxRef} className="relative h-[62px] w-full overflow-hidden">
+        {buckets.length === 0 ? (
+          <div className="w-full h-full flex items-center justify-center text-[11px] text-[var(--studio-text-secondary)]">
+            {loading && !stats ? copy.usage.loadingTrend : copy.usage.emptyTrend}
+          </div>
+        ) : (
+          <svg
+            width={svgW}
+            height={svgH}
+            viewBox={`0 0 ${svgW} ${svgH}`}
+            className="w-full h-full overflow-hidden select-none"
+            onMouseMove={handleSvgMouseMove}
+            onMouseLeave={() => setHoverIndex(null)}
+          >
+            {/* 参考网格线 */}
+            <line
+              x1={PLOT_LEFT}
+              y1={PLOT_TOP}
+              x2={plotRight}
+              y2={PLOT_TOP}
+              stroke="color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent)"
+              strokeWidth="1"
+              strokeDasharray="2 2"
+            />
+            <line
+              x1={PLOT_LEFT}
+              y1={plotMidY}
+              x2={plotRight}
+              y2={plotMidY}
+              stroke="color-mix(in srgb, var(--md-sys-color-outline-variant) 30%, transparent)"
+              strokeWidth="1"
+              strokeDasharray="2 2"
+            />
+            <line
+              x1={PLOT_LEFT}
+              y1={plotBottom}
+              x2={plotRight}
+              y2={plotBottom}
+              stroke="color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)"
+              strokeWidth="1"
+            />
+
+            {/* Y 轴精简双刻度（最高值与基线） */}
+            <text
+              x={PLOT_LEFT - 5}
+              y={PLOT_TOP + 3.5}
+              textAnchor="end"
+              fontSize="9"
+              fill="var(--studio-text-secondary)"
+              className="tabular-nums font-mono"
+            >
+              {formatAxisY(axisMax)}
+            </text>
+            <text
+              x={PLOT_LEFT - 5}
+              y={plotBottom + 3}
+              textAnchor="end"
+              fontSize="9"
+              fill="var(--studio-text-secondary)"
+              className="tabular-nums font-mono"
+            >
+              {formatAxisY(0, true)}
+            </text>
+
+            {/* 脉冲立柱序列 */}
+            {bars.map((bar) => {
+              const isHovered = hoverIndex === bar.index;
+              const isPeak = peakIndex === bar.index && bar.hasVal;
+              const rx = Math.min(2.5, bar.w / 2);
+              const fill = !bar.hasVal
+                ? 'color-mix(in srgb, var(--md-sys-color-outline-variant) 48%, transparent)'
+                : isHovered
+                  ? 'var(--md-sys-color-primary)'
+                  : isPeak
+                    ? 'var(--studio-status-success, #065F46)'
+                    : 'color-mix(in srgb, var(--md-sys-color-primary) 72%, transparent)';
+
+              return (
+                <g key={bar.index}>
+                  {isHovered && (
+                    <rect
+                      x={bar.slotX + 0.5}
+                      y={PLOT_TOP}
+                      width={Math.max(1, bar.slotW - 1)}
+                      height={plotHeight}
+                      rx={3}
+                      fill="color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)"
+                    />
+                  )}
+                  <rect
+                    x={bar.x}
+                    y={bar.y}
+                    width={bar.w}
+                    height={bar.h}
+                    rx={rx}
+                    fill={fill}
+                  />
+                </g>
+              );
+            })}
+
+            {/* X 轴自适应防碰撞刻度 */}
+            {visibleXIndices.map((idx, posIdx) => {
+              const bar = bars[idx];
+              const b = buckets[idx];
+              if (!bar || !b) return null;
+              const isFirst = idx === 0 || posIdx === 0;
+              const isLast =
+                idx === buckets.length - 1 || posIdx === visibleXIndices.length - 1;
+              const anchor =
+                visibleXIndices.length === 1
+                  ? 'middle'
+                  : isFirst
+                    ? 'start'
+                    : isLast
+                      ? 'end'
+                      : 'middle';
+              const textX =
+                visibleXIndices.length === 1
+                  ? bar.cx
+                  : isFirst
+                    ? PLOT_LEFT
+                    : isLast
+                      ? plotRight
+                      : bar.cx;
+              return (
+                <text
+                  key={`${b.date}-${idx}`}
+                  x={textX}
+                  y={svgH - 2.5}
+                  textAnchor={anchor}
+                  fontSize="9"
+                  fill="var(--studio-text-secondary)"
+                  className="tabular-nums font-mono"
+                >
+                  {formatUsageAxisLabel(b.date, isHourly, copy.isEn)}
+                </text>
+              );
+            })}
+          </svg>
+        )}
+      </div>
     </div>
   );
 };

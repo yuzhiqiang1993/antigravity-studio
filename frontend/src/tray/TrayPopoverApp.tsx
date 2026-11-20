@@ -15,7 +15,6 @@ import { StudioApi } from '../ipc/bindings';
 import { StudioEvents } from '../ipc/events';
 import type {
   AccountPoolRelayConfig,
-  CustomDateRange,
   UpdateCheckResult,
   UpdateDownloadState,
 } from '../mygo';
@@ -50,14 +49,6 @@ import {
   enforceTransparentViewport,
   useTrayWindowLifecycle,
 } from './useTrayWindowLifecycle';
-
-const ALL_TIME_CUSTOM_RANGE: CustomDateRange = {
-  start_date: '2020-01-01',
-  end_date: '',
-  start_time: '',
-  end_time: '',
-  follow_now: true,
-};
 
 function readInitialTab(): TrayMainTab {
   try {
@@ -182,12 +173,9 @@ export const TrayPopoverApp: React.FC = () => {
       const seq = ++usageReqSeqRef.current;
       setUsageLoading(true);
       try {
-        const isAll = targetRange === 'all';
-        const queryRange = isAll ? 'custom' : targetRange;
-        const customArg = isAll ? ALL_TIME_CUSTOM_RANGE : null;
         const result = forceRefresh
-          ? await StudioApi.refreshUsageStats(queryRange, customArg, null)
-          : await StudioApi.getUsageStats(queryRange, customArg, null);
+          ? await StudioApi.refreshUsageStats(targetRange, null, null)
+          : await StudioApi.getUsageStats(targetRange, null, null);
         if (mountedRef.current && seq === usageReqSeqRef.current && result) {
           setUsageStats(result);
         }
@@ -517,7 +505,7 @@ export const TrayPopoverApp: React.FC = () => {
       />
 
       {/* 1. 一体化精简顶栏 Header（左侧品牌与网关状态 + 右侧视图分段器，全列双端对齐） */}
-      <header className="relative z-10 px-3.5 pt-3 pb-2 flex items-center justify-between gap-2 shrink-0">
+      <header className="relative z-10 px-3.5 pt-2.5 pb-2 flex items-center justify-between gap-2 shrink-0">
         {/* 左侧：品牌标识 + 品牌名 + 网关状态微章 */}
         <div className="flex items-center gap-2 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
@@ -528,7 +516,7 @@ export const TrayPopoverApp: React.FC = () => {
           </div>
           <span
             title={isOnline ? copy.header.gatewayTooltip(proxyPort, inFlightCount) : copy.header.offline}
-            className="inline-flex items-center gap-1.5 pl-2 pr-1.5 py-0.5 rounded-full text-[10.5px] font-medium tabular-nums cursor-default select-none whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 pl-2 pr-1.5 py-0.5 rounded-full text-[11px] font-medium tabular-nums cursor-default select-none whitespace-nowrap shrink-0"
             style={{
               background: isOnline
                 ? 'color-mix(in srgb, var(--md-sys-color-surface-variant) 64%, var(--md-sys-color-surface))'
@@ -554,7 +542,7 @@ export const TrayPopoverApp: React.FC = () => {
                 </span>
                 {inFlightCount > 0 && (
                   <span
-                    className="px-1.5 py-[0.5px] rounded-full text-[9.5px] font-bold tabular-nums"
+                    className="px-1.5 py-[0.5px] rounded-full text-[11px] font-bold leading-tight tabular-nums"
                     style={{
                       background: 'var(--studio-badge-active-bg)',
                       color: 'var(--studio-badge-active-fg)',
@@ -572,7 +560,7 @@ export const TrayPopoverApp: React.FC = () => {
           </span>
         </div>
 
-        {/* 右侧：视图切换分段器（与下方筛选器右边缘严格对齐） */}
+        {/* 右侧：视图切换分段器 */}
         <div className="flex items-center justify-end shrink-0">
           <StudioSegmented<TrayMainTab>
             options={copy.mainTabs}
@@ -617,23 +605,19 @@ export const TrayPopoverApp: React.FC = () => {
         )}
       </main>
 
-      {/* 3. 底部双层操作栏 Footer（轻量模式 | 打开主窗口 & 退出） */}
+      {/* 3. 单行合并紧凑操作底栏 Footer（轻量模式开关 | 版本胶囊 | 打开主窗口 & 退出） */}
       <footer
-        className="relative z-10 shrink-0"
+        className="relative z-10 shrink-0 px-3.5 h-[40px] border-t flex items-center justify-between gap-2"
         style={{
           background: isDark
             ? 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 65%, transparent)'
             : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 22%, var(--md-sys-color-surface))',
+          borderColor:
+            'color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
         }}
       >
-        {/* 第一行：轻量模式开关栏 */}
-        <div
-          className="px-3.5 py-1.5 border-t flex items-center justify-between gap-3"
-          style={{
-            borderColor:
-              'color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
-          }}
-        >
+        {/* 左侧：轻量模式开关组 */}
+        <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             title={copy.footer.lightweightHint}
@@ -641,30 +625,19 @@ export const TrayPopoverApp: React.FC = () => {
             onClick={() => {
               void handleToggleLightweight(!lightweightMode);
             }}
-            className="inline-flex items-center gap-2 min-w-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 min-w-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <span
-              className="w-5 h-5 rounded-md inline-flex items-center justify-center shrink-0 transition-colors"
+            <Feather
+              size={12.5}
+              strokeWidth={2}
+              className="shrink-0 transition-colors"
               style={{
-                background: lightweightMode
-                  ? 'color-mix(in srgb, var(--md-sys-color-primary) 16%, transparent)'
-                  : isDark
-                    ? 'rgba(255,255,255,0.06)'
-                    : 'rgba(15,23,42,0.05)',
+                color: lightweightMode
+                  ? 'var(--studio-text-accent)'
+                  : 'var(--studio-text-secondary)',
               }}
-            >
-              <Feather
-                size={12.5}
-                strokeWidth={2}
-                className="shrink-0 transition-colors"
-                style={{
-                  color: lightweightMode
-                    ? 'var(--studio-text-accent)'
-                    : 'var(--studio-text-secondary)',
-                }}
-              />
-            </span>
-            <span className="text-[12px] font-medium text-[var(--studio-text-primary)] truncate">
+            />
+            <span className="text-[11.5px] font-medium text-[var(--studio-text-primary)] whitespace-nowrap">
               {copy.footer.lightweightMode}
             </span>
           </button>
@@ -673,34 +646,19 @@ export const TrayPopoverApp: React.FC = () => {
             checked={lightweightMode}
             disabled={lightweightSaving}
             onChange={handleToggleLightweight}
-            size="md"
+            size="sm"
           />
         </div>
 
-        {/* 第二行：窗口控制栏 */}
-        <div
-          className="px-3.5 py-1.5 border-t flex items-center justify-between gap-2"
-          style={{
-            borderColor:
-              'color-mix(in srgb, var(--md-sys-color-outline-variant) 38%, transparent)',
-          }}
-        >
-          <button
-            type="button"
-            onClick={handleOpenMainWindow}
-            className="inline-flex items-center gap-1.5 px-2 py-0.5 -ml-1.5 rounded-lg text-[12px] font-medium transition-colors cursor-pointer text-[var(--studio-text-secondary)] hover:text-[var(--studio-icon-hover)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] whitespace-nowrap"
-          >
-            <ExternalLink size={13.5} strokeWidth={1.85} />
-            <span>{copy.footer.openMainWindow}</span>
-          </button>
-
+        {/* 中右：更新胶囊（按需） + 打开主窗口 + 退出 */}
+        <div className="flex items-center gap-1 shrink-0">
           {updatePill && (
             <button
               type="button"
               onClick={handleOpenUpdateDialog}
               title={updatePill.title}
               aria-label={updatePill.title}
-              className={`inline-flex h-6 max-w-[128px] items-center gap-1 rounded-full px-2 font-mono text-[11px] font-bold tabular-nums transition-all cursor-pointer active:scale-95 ${updatePill.toneClass}`}
+              className={`inline-flex h-5 max-w-[112px] items-center gap-1 rounded-full px-2 font-mono text-[11px] font-bold tabular-nums transition-all cursor-pointer active:scale-95 ${updatePill.toneClass}`}
             >
               {updatePill.icon}
               <span className="truncate">{updatePill.label}</span>
@@ -709,10 +667,19 @@ export const TrayPopoverApp: React.FC = () => {
 
           <button
             type="button"
-            onClick={handleQuitApp}
-            className="inline-flex items-center gap-1 px-2 py-0.5 -mr-1.5 rounded-lg text-[12px] font-medium transition-colors cursor-pointer text-[var(--studio-text-muted)] hover:text-[var(--md-sys-color-error)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-error)_10%,transparent)] whitespace-nowrap"
+            onClick={handleOpenMainWindow}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] font-medium transition-colors cursor-pointer text-[var(--studio-text-secondary)] hover:text-[var(--studio-icon-hover)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] whitespace-nowrap"
           >
-            <Power size={13.5} strokeWidth={1.85} />
+            <ExternalLink size={12.5} strokeWidth={1.9} />
+            <span>{copy.isEn ? 'Studio' : '主窗口'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleQuitApp}
+            className="inline-flex items-center gap-1 px-2 py-1 -mr-1.5 rounded-lg text-[11.5px] font-medium transition-colors cursor-pointer text-[var(--studio-text-secondary)] hover:text-[var(--md-sys-color-error)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-error)_10%,transparent)] whitespace-nowrap"
+          >
+            <Power size={12.5} strokeWidth={1.9} />
             <span>{copy.footer.quit}</span>
           </button>
         </div>

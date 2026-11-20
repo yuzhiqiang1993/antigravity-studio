@@ -17,7 +17,7 @@ export const DEFAULT_RELAY_CONFIG: AccountPoolRelayConfig = {
 };
 
 export type TrayMainTab = 'dispatch' | 'usage';
-export type TrayTimeRange = 'today' | '7d' | '30d' | 'all';
+export type TrayTimeRange = 'today' | '7d' | '30d';
 export type TrayTrendMetric = 'tokens' | 'calls' | 'cost';
 export type TrayLanguage = 'zh-CN' | 'en-US';
 
@@ -170,7 +170,6 @@ const ZH_COPY: TrayCopy = {
     { value: 'today', label: '当天' },
     { value: '7d', label: '近 7 天' },
     { value: '30d', label: '近 30 天' },
-    { value: 'all', label: '全部' },
   ],
   trendMetrics: [
     { value: 'tokens', label: 'Tokens' },
@@ -282,7 +281,6 @@ const EN_COPY: TrayCopy = {
     { value: 'today', label: 'Today' },
     { value: '7d', label: '7D' },
     { value: '30d', label: '30D' },
-    { value: 'all', label: 'All' },
   ],
   trendMetrics: [
     { value: 'tokens', label: 'Tokens' },
@@ -389,14 +387,26 @@ export function getTrayCopy(language: TrayLanguage): TrayCopy {
 }
 
 /**
- * Bento 卡片与列表容器的主题着色表面样式（随白曜/赤霞/绿岚/蓝海 × 浅色/深色自动切换）。
+ * Bento 卡片与顶部态势容器的主题着色表面样式（随白曜/赤霞/绿岚/蓝海 × 浅色/深色自动切换）。
  */
 export function getTrayBentoCardStyle(isDark: boolean): React.CSSProperties {
   return {
     background: isDark
       ? 'color-mix(in srgb, var(--md-sys-color-surface-container-high) 58%, var(--md-sys-color-surface-container))'
-      : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 68%, var(--md-sys-color-surface))',
-    border: '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+      : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 56%, var(--md-sys-color-surface))',
+    border: '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 48%, transparent)',
+  };
+}
+
+/**
+ * 单一规整账本列表容器表面样式（高对比清晰底色 + 1px 边框，内部配合 divide-y 分割行）。
+ */
+export function getTrayLedgerContainerStyle(isDark: boolean): React.CSSProperties {
+  return {
+    background: isDark
+      ? 'color-mix(in srgb, var(--md-sys-color-surface-container) 78%, var(--md-sys-color-surface))'
+      : 'color-mix(in srgb, var(--md-sys-color-surface) 94%, var(--md-sys-color-surface-variant))',
+    border: '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
   };
 }
 
