@@ -339,3 +339,55 @@ func TestOfficialCatalogAuthoritativeOverwriteAndCallback(t *testing.T) {
 		t.Fatalf("CLI build CL not recorded: %+v", builds)
 	}
 }
+
+func TestOfficialCatalogBootstrapPassthroughBreaksLoginDeadlock(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
+	probe := catalog.NewProbe()
+	s.SetCatalogProbe(probe)
+	source := catalog.Source{Host: "app", AccountID: ""}
+	provider := func() catalog.Source { return source }
+	probe.SetSourceProvider(provider)
+	s.SetOfficialCatalogSourceProvider(provider)
+	s.SetOfficialCatalogSync(func(context.Context) error {
+		return errors.New("所选宿主当前未登录账号，请登录或选择已录入账号")
+	})
+
+	var seenAuth string
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		seenAuth = r.Header.Get("Authorization")
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"models":{"bootstrap-model":{"displayName":"Bootstrap"}}}`)),
+		}, nil
+	})}
+
+	// 1. 默认未手动固定官方目录账号且宿主账号尚未解析时，携带客户端自身 Token 应透传而非 502 死锁。
+	req := httptest.NewRequest(http.MethodPost, "/v1internal:fetchAvailableModels", strings.NewReader(`{}`))
+	req.Header.Set("Authorization", "Bearer brand-new-host-token")
+	req.Header.Set("User-Agent", "antigravity/hub/2.33.0 (aidev_client; os_type=windows; arch=amd64)")
+	rec := httptest.NewRecorder()
+	s.handleOfficialCatalogRequest(rec, req, req.URL.Path)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "bootstrap-model") {
+		t.Fatalf("expected bootstrap passthrough 200, got %d %s", rec.Code, rec.Body.String())
+	}
+	if seenAuth != "Bearer brand-new-host-token" {
+		t.Fatalf("bootstrap passthrough must preserve incoming host token, got %q", seenAuth)
+	}
+	if probe.HasData() {
+		t.Fatal("bootstrap passthrough must not overwrite authoritative catalog cache")
+	}
+
+	// 2. 若用户显式固定了 OfficialCatalogAccountID（例如已删除的指定账号），仍须明确返回 502，不得静默回落。
+	if err := s.configStore.Update(func(c *model.AppConfig) error {
+		c.OfficialCatalogAccountID = "deleted-explicit-account"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	explicitRec := httptest.NewRecorder()
+	s.handleOfficialCatalogRequest(explicitRec, req, req.URL.Path)
+	if explicitRec.Code != http.StatusBadGateway {
+		t.Fatalf("explicit OfficialCatalogAccountID must still fail 502, got %d %s", explicitRec.Code, explicitRec.Body.String())
+	}
+}
