@@ -412,7 +412,8 @@ func (p *officialPipeline) recordAttemptErrorFeedback(resp *http.Response) {
 		_ = s.accountStore.MarkAccountStatus(p.finalAccount.ID, model.AccountStatusError, &errMsg)
 	}
 	if p.isAiChat && resp.StatusCode == http.StatusTooManyRequests && p.finalAccount != nil &&
-		inspection.FailureKind != "context_overflow" && inspection.FailureKind != "client_cancelled" {
+		inspection.FailureKind != "context_overflow" && inspection.FailureKind != "client_cancelled" &&
+		inspection.FailureKind != "server_overloaded" {
 		s.triggerQuotaRefreshOn429(p.finalAccount.ID, p.modelID, p.attemptStart)
 	}
 	if p.isAiChat && p.finalAccount != nil &&
@@ -484,6 +485,8 @@ func (p *officialPipeline) handleAuthRetry(attempt int, resp *http.Response) (re
 	return false, nil
 }
 
+const maxServerOverloadedRetries = 2
+
 func (p *officialPipeline) handleRateLimitOrBackoffRetry(attempt int, resp *http.Response) bool {
 	s := p.server
 	retryAfterMs := p.lastInspection.RetryAfterMs
@@ -493,6 +496,29 @@ func (p *officialPipeline) handleRateLimitOrBackoffRetry(attempt int, resp *http
 			retryAfterMs = headerRetryAfterMs
 		}
 		hasRetryAfter = true
+	}
+
+	// 服务端模型级算力过载属于上游全局拥塞而非单账号故障：禁止遍历扫池连坐健康备用号，
+	// 仅做有限次短退避原地重试；仍过载则透传真实 503/429 由客户端原生重试接管。
+	if p.lastInspection.FailureKind == "server_overloaded" {
+		if attempt >= maxServerOverloadedRetries || retryAfterMs > 10*maxInPlaceBackoffMs {
+			log.Printf("[ProxyServer] 上游模型算力暂时不足 (%d, server_overloaded)，结束本地重试并透传客户端", resp.StatusCode)
+			return false
+		}
+		backoffMs := CalculateBackoffMs(attempt, retryAfterMs, hasRetryAfter)
+		log.Printf("[ProxyServer] 上游模型算力暂时不足 (%d, server_overloaded)，%dms 后原地重试 (第 %d/%d 次)",
+			resp.StatusCode, backoffMs, attempt+1, maxServerOverloadedRetries)
+		select {
+		case <-p.r.Context().Done():
+			_ = resp.Body.Close()
+			return false
+		case <-time.After(time.Duration(backoffMs) * time.Millisecond):
+		}
+		if !p.acquireInPlaceRetry() {
+			return false
+		}
+		_ = resp.Body.Close()
+		return true
 	}
 
 	nextAccount, nextRelayed := p.selectRetryAccount(p.finalAccount)
@@ -673,6 +699,8 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 					errMsg = "当前账号配额已耗尽 (quota_exhausted)"
 				} else if p.lastInspection.FailureKind == "rate_limited" {
 					errMsg = "上游触发短时限流 (rate_limited)"
+				} else if p.lastInspection.FailureKind == "server_overloaded" {
+					errMsg = "上游模型算力暂时不足 (server_overloaded)"
 				} else if p.lastInspection.FailureKind == "model_unsupported" {
 					errMsg = "当前账号暂不支持所选模型或思考档位 (model_unsupported)"
 				}

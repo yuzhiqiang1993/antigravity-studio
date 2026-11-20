@@ -23,6 +23,8 @@ func TestRelayFailureEvidenceAndBodyReplay(t *testing.T) {
 	}{
 		{"ambiguous resource exhausted", `{"error":{"status":"RESOURCE_EXHAUSTED","message":"Resource has been exhausted (e.g. check quota)."}}`, "", 429},
 		{"rate limited message", `{"error":{"status":"RESOURCE_EXHAUSTED","message":"rate limit exceeded"}}`, "rate_limited", 429},
+		{"503 no capacity available", `{"error":{"code":503,"status":"UNAVAILABLE","message":"No capacity available for model gemini-4-argon-high on the server"}}`, "server_overloaded", 503},
+		{"429 model capacity exceeded", `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","details":[{"reason":"MODEL_CAPACITY_EXCEEDED"}]}}`, "server_overloaded", 429},
 		{"quota", `{"error":{"details":[{"reason":"WEEKLY_QUOTA_EXHAUSTED"}]}}`, "quota_exhausted", 429},
 		{"weekly message", `{"error":{"message":"Weekly quota exhausted"}}`, "quota_exhausted", 429},
 		{"model denied", `{"error":{"message":"model not enabled"}}`, "", 403},
@@ -967,5 +969,118 @@ func TestStickySessionModelUnsupportedFailoverAndIsolation(t *testing.T) {
 	rec = send("other-high-session", "gemini-4-hydrogen-high")
 	if rec.Code != http.StatusBadRequest || len(seenAuths) != 1 || tracker.IsCoolingDown("primary", "model/gemini-4-hydrogen-high") {
 		t.Fatalf("generic 400 unexpectedly retried or cooled down: status=%d auths=%v", rec.Code, seenAuths)
+	}
+}
+
+func TestServerOverloadedAndRetryableStreamPreflight(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyResetFirst)
+	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.AccountPoolRelayConfig.ExcludedAccountIDs = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"primary", "backup"} {
+		if err := s.accountStore.SaveQuotaSnapshot(id, proxyArgonQuota(id, false)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var seenAuths []string
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		seenAuths = append(seenAuths, r.Header.Get("Authorization"))
+		return &http.Response{
+			StatusCode: http.StatusServiceUnavailable,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"error":{"code":503,"status":"UNAVAILABLE","message":"No capacity available for model gemini-4-argon-high on the server"}}`)),
+			Request:    r,
+		}, nil
+	})}
+
+	sendStream := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1internal:streamGenerateContent",
+			strings.NewReader(`{"model":"gemini-4-argon-high","contents":[{"role":"user","parts":[{"text":"hello"}]}]}`))
+		req.Header.Set("Authorization", "Bearer primary-token")
+		req.Header.Set("Accept", "text/event-stream")
+		rec := httptest.NewRecorder()
+		s.handleOfficialRequest(rec, req)
+		return rec
+	}
+
+	// 1. 服务端 503 算力不足：仅有限次原地重试，不横扫备用号、不污染断路器/冷却/EWMA，并透传真实 503
+	rec := sendStream()
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status=%d, want 503 (body=%s)", rec.Code, rec.Body.String())
+	}
+	if len(seenAuths) != maxServerOverloadedRetries+1 {
+		t.Fatalf("attempts=%d, want %d (auths=%v)", len(seenAuths), maxServerOverloadedRetries+1, seenAuths)
+	}
+	for i := 1; i < len(seenAuths); i++ {
+		if seenAuths[i] != seenAuths[0] {
+			t.Fatalf("server_overloaded unexpectedly swept backup accounts: %v", seenAuths)
+		}
+	}
+	for _, id := range []string{"primary", "backup"} {
+		if state, failures, _ := s.accountPool.GetCircuitBreaker().GetState(id, model.QuotaGroupGeminiArgon); state != model.CircuitBreakerClosed || failures != 0 {
+			t.Fatalf("account %s breaker polluted: state=%s failures=%d", id, state, failures)
+		}
+		if s.accountPool.GetCooldownTracker().IsCoolingDown(id, model.QuotaGroupGeminiArgon) {
+			t.Fatalf("account %s unexpectedly cooled down", id)
+		}
+		if _, rate := s.accountPool.GetTelemetry().GetEWMA(id, model.QuotaGroupGeminiArgon); rate != 1 {
+			t.Fatalf("account %s EWMA penalized: %g", id, rate)
+		}
+	}
+
+	// 2. 全池断路器处于熔断/单探针占满（非 429 冷却）时，流式预检返回真实 HTTP 503 + Retry-After，不伪装成 HTTP 200 或 429
+	breaker := s.accountPool.GetCircuitBreaker()
+	var leases []*model.RelayReservation
+	for _, id := range []string{"primary", "backup"} {
+		for range pool.FailuresToTrip {
+			breaker.RecordFailure(id, model.QuotaGroupGeminiArgon, http.StatusServiceUnavailable)
+		}
+	}
+	for _, id := range []string{"primary", "backup"} {
+		_, _, retryAt := breaker.GetState(id, model.QuotaGroupGeminiArgon)
+		if wait := time.Until(retryAt); wait > 0 {
+			time.Sleep(wait + 5*time.Millisecond)
+		}
+		if lease, ok := breaker.AcquireLease(id, model.QuotaGroupGeminiArgon); ok && lease != nil {
+			leases = append(leases, lease)
+		}
+	}
+	rec503 := sendStream()
+	for _, lease := range leases {
+		breaker.ReleaseLease(lease.AccountID, lease.SchedulingGroup, lease.Generation)
+	}
+	if rec503.Code != http.StatusServiceUnavailable || rec503.Header().Get("Retry-After") == "" || !strings.Contains(rec503.Body.String(), "熔断保护中") {
+		t.Fatalf("circuit-broken stream preflight: status=%d Retry-After=%q body=%s", rec503.Code, rec503.Header().Get("Retry-After"), rec503.Body.String())
+	}
+
+	// 3. 全池仅处于瞬时 429 冷却（无配额耗尽锁）时，流式预检返回真实 HTTP 429 + Retry-After
+	s.accountPool.ClearCooldown("primary")
+	s.accountPool.ClearCooldown("backup")
+	s.accountPool.MarkCooldown("primary", 30*time.Second, model.QuotaGroupGeminiArgon)
+	s.accountPool.MarkCooldown("backup", 30*time.Second, model.QuotaGroupGeminiArgon)
+	rec429 := sendStream()
+	if rec429.Code != http.StatusTooManyRequests || rec429.Header().Get("Retry-After") == "" {
+		t.Fatalf("transient 429 stream preflight: status=%d Retry-After=%q body=%s", rec429.Code, rec429.Header().Get("Retry-After"), rec429.Body.String())
+	}
+
+	// 4. 全池真正配额耗尽（0%）时，流式预检仍保留 HTTP 200 SSE 清晰错误帧以立即终止重试
+	s.accountPool.ClearCooldown("primary")
+	s.accountPool.ClearCooldown("backup")
+	for _, id := range []string{"primary", "backup"} {
+		snap := proxyArgonQuota(id, false)
+		snap.Groups[1].Buckets[0].RemainingFraction = 0
+		snap.Groups[1].Buckets[0].Percentage = 0
+		snap.Groups[1].Buckets[0].IsExhausted = true
+		if err := s.accountStore.SaveQuotaSnapshot(id, snap); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recExhausted := sendStream()
+	if recExhausted.Code != http.StatusOK || !strings.Contains(recExhausted.Body.String(), "额度已耗尽") {
+		t.Fatalf("truly exhausted stream preflight: status=%d body=%s", recExhausted.Code, recExhausted.Body.String())
 	}
 }

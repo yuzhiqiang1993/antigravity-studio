@@ -412,10 +412,12 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 		return model.PreflightNoAccountReasonAllTrulyExhausted
 	}
 
-	// 2. 在仍有非零额度的账号中，区分「模型级拒绝冷却」「429 冷却/熔断」与「全部低于安全门槛」
-	hasUnblocked := false
+	// 2. 在仍有非零额度的账号中，区分「模型级拒绝冷却」「429 冷却」「断路器熔断」与「全部低于安全门槛」
 	hasRateLimitedEligible := false
+	hasCircuitBrokenEligible := false
 	hasModelRejectedEligible := false
+	hasAnyCooldownBlock := false
+	hasAnyBreakerBlock := false
 	allNonZeroBelowThreshold := true
 	for _, idx := range nonZeroIndices {
 		acc := supported[idx]
@@ -425,21 +427,38 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 		if !belowThreshold {
 			allNonZeroBelowThreshold = false
 		}
-		// 若通过 Stage 3（未被冷却或熔断阻断），或者因 Stage 1/2 之外未被阻断
-		if res.Rejection != AdmissionRejectedRoutingBlock && res.Rejection != AdmissionRejectedProviderOrModel && res.Rejection != AdmissionRejectedCredential {
-			hasUnblocked = true
-		} else if res.Rejection == AdmissionRejectedRoutingBlock && (!belowThreshold || (allowRelaxed && HasFiveHourQuotaRemaining(snap, quotaFamily, false))) {
-			if p.cooldownTracker != nil && !passModelCooldown(acc.ID, snap, modelID, p.cooldownTracker) &&
-				passStage3CooldownAndBreaker(acc, quotaFamily, p.cooldownTracker, p.circuitBreaker) &&
-				!p.cooldownTracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(snap, modelID)) {
+		if res.Rejection != AdmissionRejectedRoutingBlock {
+			continue
+		}
+		quotaScope := "quota/" + ResolveQuotaScope(snap, modelID)
+		modelBlocked := p.cooldownTracker != nil && !passModelCooldown(acc.ID, snap, modelID, p.cooldownTracker)
+		cooldownBlocked := p.cooldownTracker != nil &&
+			(p.cooldownTracker.IsCoolingDown(acc.ID, quotaFamily) || p.cooldownTracker.IsCoolingDown(acc.ID, quotaScope))
+		breakerBlocked := p.circuitBreaker != nil && !p.circuitBreaker.CanAcquireLease(acc.ID, quotaFamily, true)
+		if cooldownBlocked {
+			hasAnyCooldownBlock = true
+		}
+		if breakerBlocked {
+			hasAnyBreakerBlock = true
+		}
+		if !belowThreshold || (allowRelaxed && HasFiveHourQuotaRemaining(snap, quotaFamily, false)) {
+			switch {
+			case cooldownBlocked:
+				hasRateLimitedEligible = true
+			case breakerBlocked:
+				hasCircuitBrokenEligible = true
+			case modelBlocked:
 				hasModelRejectedEligible = true
-			} else {
+			default:
 				hasRateLimitedEligible = true
 			}
 		}
 	}
 	if hasRateLimitedEligible {
 		return model.PreflightNoAccountReasonAllRateLimited
+	}
+	if hasCircuitBrokenEligible {
+		return model.PreflightNoAccountReasonAllCircuitBroken
 	}
 	if hasModelRejectedEligible {
 		return model.PreflightNoAccountReasonModelUnsupported
@@ -450,8 +469,11 @@ func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) st
 	if allNonZeroBelowThreshold {
 		return model.PreflightNoAccountReasonAllBelowThreshold
 	}
-	if !hasUnblocked {
+	if hasAnyCooldownBlock {
 		return model.PreflightNoAccountReasonAllRateLimited
+	}
+	if hasAnyBreakerBlock {
+		return model.PreflightNoAccountReasonAllCircuitBroken
 	}
 
 	return model.PreflightNoAccountReasonGeneric

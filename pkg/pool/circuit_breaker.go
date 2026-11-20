@@ -14,10 +14,12 @@ import (
 )
 
 const (
-	BaseBackoffMs    int64 = 5000   // 5s 基础退避
-	MaxBackoffMs     int64 = 300000 // 5m 最大退避
-	FailuresToTrip   int   = 3      // 连续 3 次 429/5xx 触发熔断
-	ProbeTimeoutSecs int64 = 30     // 半开探针超时时间 (秒)
+	BaseBackoffMs            int64 = 5000            // 5s 基础退避
+	MaxBackoffMs             int64 = 300000          // 5m 最大退避
+	FailuresToTrip           int   = 3               // 连续 3 次 429/5xx 触发熔断
+	ProbeTimeoutSecs         int64 = 30              // 半开探针超时时间 (秒)
+	FailureResetIdleWindow         = 3 * time.Minute // CLOSED 态超过该时间无新失败则归零连续失败计数
+	TripCountDecayIdleWindow       = 5 * time.Minute // 上次退避到期后超过该时间再遇失败则归零历史 tripCount
 )
 
 // breakerEntry 单账号在单模型族下的断路器状态记录
@@ -26,6 +28,7 @@ type breakerEntry struct {
 	state               model.CircuitBreakerState
 	consecutiveFailures int
 	tripCount           int
+	lastFailureTime     time.Time
 	nextRetryTime       time.Time
 	halfOpenProbeLeased bool
 	probeLeaseTime      time.Time
@@ -143,14 +146,15 @@ func (cb *AccountCircuitBreaker) RecordSuccess(accountID, family string, generat
 	entry.state = model.CircuitBreakerClosed
 	entry.consecutiveFailures = 0
 	entry.tripCount = 0
+	entry.lastFailureTime = time.Time{}
 	entry.halfOpenProbeLeased = false
 }
 
-// IsNonAccountFailureKind 判断失败归因是否属于非账号原因（上下文超限、客户端取消、下游错误）。
+// IsNonAccountFailureKind 判断失败归因是否属于非账号原因（上下文超限、客户端取消、下游错误、服务端全局算力过载）。
 // 这类失败与账号自身配额或可用性无关，不得触发账号断路器失败计数或账号异常标记。
 func IsNonAccountFailureKind(failureKind string) bool {
 	switch strings.TrimSpace(strings.ToLower(failureKind)) {
-	case "context_overflow", "client_cancelled", "downstream_error":
+	case "context_overflow", "client_cancelled", "downstream_error", "server_overloaded":
 		return true
 	default:
 		return false
@@ -158,7 +162,7 @@ func IsNonAccountFailureKind(failureKind string) bool {
 }
 
 // RecordAttemptFailure 结合 HTTP 状态码与失败归因记录断路器失败计数；
-// 对 context_overflow、客户端取消（499 / client_cancelled）与下游写入失败显式豁免，防止误判熔断。
+// 对 context_overflow、客户端取消（499 / client_cancelled）、下游写入失败与服务端全局算力过载显式豁免，防止误判熔断。
 func (cb *AccountCircuitBreaker) RecordAttemptFailure(accountID, family string, statusCode int, failureKind string, generation ...uint64) {
 	if statusCode == 499 || IsNonAccountFailureKind(failureKind) {
 		return
@@ -182,8 +186,18 @@ func (cb *AccountCircuitBreaker) RecordFailure(accountID, family string, statusC
 		return
 	}
 
-	entry.consecutiveFailures++
 	now := time.Now()
+	// 长期未收到成功请求的备用账号（如 RESET_FIRST / FAILOVER_RELAY）不应跨越数小时累加历史偶发失败。
+	if entry.state == model.CircuitBreakerClosed &&
+		!entry.lastFailureTime.IsZero() && now.Sub(entry.lastFailureTime) > FailureResetIdleWindow {
+		entry.consecutiveFailures = 0
+		entry.tripCount = 0
+	} else if entry.state == model.CircuitBreakerHalfOpen &&
+		!entry.nextRetryTime.IsZero() && now.Sub(entry.nextRetryTime) > TripCountDecayIdleWindow {
+		entry.tripCount = 0
+	}
+	entry.lastFailureTime = now
+	entry.consecutiveFailures++
 
 	if entry.state == model.CircuitBreakerHalfOpen || entry.consecutiveFailures >= FailuresToTrip {
 		entry.state = model.CircuitBreakerOpen
