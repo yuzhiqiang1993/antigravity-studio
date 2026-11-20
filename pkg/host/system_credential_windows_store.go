@@ -9,8 +9,9 @@ import (
 )
 
 const (
-	credTypeGeneric         = 1
-	credPersistLocalMachine = 2
+	credTypeGeneric               = 1
+	credPersistLocalMachine       = 2
+	windowsCredentialMaxBlobBytes = 2560 // CRED_MAX_CREDENTIAL_BLOB_SIZE (5 * 512)
 )
 
 var errWindowsCredentialNotFound = errors.New("Windows credential not found")
@@ -73,6 +74,24 @@ func (s *WindowsCredentialStore) Read(ctx context.Context) (*SystemCredentialSna
 	return s.captureTarget(ctx, CredentialService)
 }
 
+func buildWindowsCredentialPayload(account model.AccountInfo) ([]byte, error) {
+	payload := []byte(BuildCredentialPayload(account, false))
+	if len(payload) <= windowsCredentialMaxBlobBytes {
+		return payload, nil
+	}
+	if account.Tokens.IDToken != nil {
+		trimmed := account
+		trimmed.Tokens.IDToken = nil
+		clear(payload)
+		payload = []byte(BuildCredentialPayload(trimmed, false))
+		if len(payload) <= windowsCredentialMaxBlobBytes {
+			return payload, nil
+		}
+	}
+	clear(payload)
+	return nil, errors.New("登录信息过长，无法写入 Windows 凭据管理器。原有系统登录信息未更改。")
+}
+
 func (s *WindowsCredentialStore) Inject(ctx context.Context, account model.AccountInfo) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -80,9 +99,13 @@ func (s *WindowsCredentialStore) Inject(ctx context.Context, account model.Accou
 	if s.write == nil {
 		return errors.New("Windows credential API not initialized")
 	}
+	payload, err := buildWindowsCredentialPayload(account)
+	if err != nil {
+		return err
+	}
 	snapshot := &SystemCredentialSnapshot{
 		Backend: "windows", Existed: true,
-		OriginalBytes: []byte(BuildCredentialPayload(account, false)),
+		OriginalBytes: payload,
 		Windows:       &windowsCredentialMetadata{TargetName: CredentialTarget, UserName: CredentialAccount, Persist: credPersistLocalMachine},
 	}
 	defer snapshot.Clear()
