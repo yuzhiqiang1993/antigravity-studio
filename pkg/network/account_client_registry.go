@@ -386,6 +386,38 @@ func (r *Registry) UnregisterProxyClient(cfg model.AccountProxyConfig) {
 	r.removeKey(CacheKey(cfg))
 }
 
+// PruneUnusedProxyClients 清理不再被任何现存账号引用的专有代理客户端与底层连接池。
+func (r *Registry) PruneUnusedProxyClients(accounts []model.AccountInfo) int {
+	if r == nil {
+		return 0
+	}
+	activeKeys := make(map[string]struct{}, len(accounts))
+	for i := range accounts {
+		if cfg := accounts[i].ProxyConfig; cfg != nil && IsValidProxyConfig(*cfg) {
+			activeKeys[CacheKey(*cfg)] = struct{}{}
+		}
+	}
+
+	r.mu.Lock()
+	var stale []*http.Transport
+	for key, tr := range r.transports {
+		if _, keep := activeKeys[key]; !keep {
+			delete(r.apiClients, key)
+			delete(r.gatewayClients, key)
+			delete(r.transports, key)
+			if tr != nil {
+				stale = append(stale, tr)
+			}
+		}
+	}
+	r.mu.Unlock()
+
+	for _, tr := range stale {
+		tr.CloseIdleConnections()
+	}
+	return len(stale)
+}
+
 // CloseIdleConnections 关闭全局及专有连接池的所有空闲连接，保持实例与连接池配置供后续请求复用。
 func (r *Registry) CloseIdleConnections() {
 	if r == nil {

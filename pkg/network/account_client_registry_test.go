@@ -390,3 +390,46 @@ func TestRegistryCloseIdleConnections(t *testing.T) {
 		t.Fatal("expected GetGatewayClient to return the same client instance after closing idle connections")
 	}
 }
+
+func TestPruneUnusedProxyClients(t *testing.T) {
+	registry := NewRegistry()
+	defer registry.CloseAll()
+
+	sharedProxy := &model.AccountProxyConfig{
+		Enabled:  true,
+		Protocol: model.OutboundProxyProtocolHTTP,
+		Host:     "127.0.0.1",
+		Port:     18080,
+	}
+	staleProxy := &model.AccountProxyConfig{
+		Enabled:  true,
+		Protocol: model.OutboundProxyProtocolSOCKS5,
+		Host:     "127.0.0.1",
+		Port:     18081,
+	}
+	accA := model.AccountInfo{ID: "a", ProxyConfig: sharedProxy}
+	accB := model.AccountInfo{ID: "b", ProxyConfig: sharedProxy}
+	accC := model.AccountInfo{ID: "c", ProxyConfig: staleProxy}
+
+	sharedClient := registry.GetAPIClient(&accA)
+	if registry.GetAPIClient(&accB) != sharedClient {
+		t.Fatal("expected accA and accB to share proxy client")
+	}
+	_ = registry.GetGatewayClient(&accC)
+
+	if count := registry.ActiveScopedTransportCount(); count != 2 {
+		t.Fatalf("ActiveScopedTransportCount = %d, want 2", count)
+	}
+
+	// 删除 accC，但 accA 仍引用 sharedProxy
+	pruned := registry.PruneUnusedProxyClients([]model.AccountInfo{accA})
+	if pruned != 1 {
+		t.Fatalf("pruned = %d, want 1", pruned)
+	}
+	if count := registry.ActiveScopedTransportCount(); count != 1 {
+		t.Fatalf("ActiveScopedTransportCount after prune = %d, want 1", count)
+	}
+	if registry.GetAPIClient(&accB) != sharedClient {
+		t.Fatal("expected shared proxy client to stay active while referenced by accA")
+	}
+}
