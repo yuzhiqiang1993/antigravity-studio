@@ -14,6 +14,7 @@ const (
 	ActivityDBFileName           = "activity_logs.db"
 	OfficialCatalogCacheFileName = ".official_catalog_cache.json"
 	ModelIdentityCacheFileName   = ".model_identity_cache.json"
+	PoolRuntimeStateFileName     = ".pool_runtime_state.json"
 	GoAppLockFileName            = "app-go.lock" // Go 版专用锁：允许与 CMP 版同时运行
 )
 
@@ -153,6 +154,11 @@ func (p *AppDataPaths) OfficialCatalogCacheFile() string {
 // ModelIdentityCacheFile 返回动态模型身份注册表缓存文件绝对路径
 func (p *AppDataPaths) ModelIdentityCacheFile() string {
 	return filepath.Join(p.RootDir(), ModelIdentityCacheFileName)
+}
+
+// PoolRuntimeStateFile 返回账号池运行时冷却与粘性状态缓存文件绝对路径
+func (p *AppDataPaths) PoolRuntimeStateFile() string {
+	return filepath.Join(p.RootDir(), PoolRuntimeStateFileName)
 }
 
 // GoAppLockFile 返回 Go 版专用实例锁路径。

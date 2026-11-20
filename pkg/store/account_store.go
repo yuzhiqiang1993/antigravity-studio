@@ -193,6 +193,14 @@ func (s *AccountStore) GetAccounts() []model.AccountInfo {
 	return snapshotAccountList(s.accounts)
 }
 
+// AccountsSnapshotReadOnly 返回内部只读账号切片引用（零拷贝）。
+// 仅限只读遍历使用；AccountStore 每次持久化都会原子替换整个切片引用，调用方严禁修改返回切片或元素字段。
+func (s *AccountStore) AccountsSnapshotReadOnly() []model.AccountInfo {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.accounts
+}
+
 // GetAccountByEmail 按邮箱查找首个账号并返回独立快照，未找到时返回 nil。
 func (s *AccountStore) GetAccountByEmail(email string) *model.AccountInfo {
 	email = strings.TrimSpace(email)
@@ -321,6 +329,19 @@ func (s *AccountStore) GetQuotas() map[string]model.AccountQuotaSnapshot {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return cloneNonNilMap(s.quotas)
+}
+
+// QuotasSnapshotReadOnly 返回内部只读配额快照映射引用（零拷贝）。
+// 仅限只读查询使用；AccountStore 每次更新配额都会原子替换整张映射引用，调用方严禁写入或修改返回的 map。
+func (s *AccountStore) QuotasSnapshotReadOnly() map[string]model.AccountQuotaSnapshot {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.quotas
+}
+
+// SnapshotAccount 返回单个账号的深拷贝，供需要修改令牌或局部字段的调用方使用。
+func SnapshotAccount(account model.AccountInfo) model.AccountInfo {
+	return snapshotAccount(account)
 }
 
 // GetQuotaSnapshot 获取单个配额快照的浅值副本；嵌套切片与指针与 GetQuotas 一致，仅供只读。

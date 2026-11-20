@@ -126,6 +126,7 @@ func main() {
 		pool.WithConfigStore(configStore),
 		pool.WithQuotaStore(store.NewAccountQuotaStore(accountStore)),
 		pool.WithParentSessionResolver(host.GetDefaultParentSessionResolver().ResolveParentSessionID),
+		pool.WithRuntimeStatePath(paths.PoolRuntimeStateFile()),
 	)
 
 	initialLightweight := configStore.Get().LightweightMode

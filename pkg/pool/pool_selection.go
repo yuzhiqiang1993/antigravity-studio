@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 // SelectAccount 兼容既有调用方方法签名 (sessionID, modelID) -> (*model.AccountInfo, isRelayed)
@@ -25,8 +26,36 @@ func (p *AccountPool) SelectAccount(sessionID string, modelID string) (*model.Ac
 	return decision.SelectedAccount, decision.IsRelayed
 }
 
+func cloneSelectedDecision(decision *model.AccountSelectionDecision) *model.AccountSelectionDecision {
+	if decision != nil && decision.SelectedAccount != nil {
+		cp := store.SnapshotAccount(*decision.SelectedAccount)
+		decision.SelectedAccount = &cp
+	}
+	return decision
+}
+
+func cloneSelectedAccountPtr(acc *model.AccountInfo) *model.AccountInfo {
+	if acc == nil {
+		return nil
+	}
+	cp := store.SnapshotAccount(*acc)
+	return &cp
+}
+
 // SelectAccountWithContext Clean Architecture 标准调度决策核心入口
 func (p *AccountPool) SelectAccountWithContext(
+	ctx context.Context,
+	dCtx model.AccountDecisionContext,
+) (*model.AccountSelectionDecision, error) {
+	decision, err := p.selectAccountWithContext(ctx, dCtx)
+	if decision != nil && decision.SelectedAccount != nil &&
+		(decision.Strategy == model.StrategyStickySession || decision.Strategy == model.StrategyRoundRobin || decision.IsRelayed) {
+		p.ScheduleRuntimeStateSave()
+	}
+	return cloneSelectedDecision(decision), err
+}
+
+func (p *AccountPool) selectAccountWithContext(
 	ctx context.Context,
 	dCtx model.AccountDecisionContext,
 ) (*model.AccountSelectionDecision, error) {
@@ -38,7 +67,7 @@ func (p *AccountPool) SelectAccountWithContext(
 		return nil, fmt.Errorf("account store is nil")
 	}
 
-	allAccounts := accStore.GetAccounts()
+	allAccounts := accStore.AccountsSnapshotReadOnly()
 	if len(allAccounts) == 0 {
 		return nil, nil
 	}
@@ -52,6 +81,9 @@ func (p *AccountPool) SelectAccountWithContext(
 	}
 	isSubagent := dCtx.IsSubagent || parentID != ""
 	dCtx.IsSubagent, dCtx.ParentSessionID = isSubagent, parentID
+	if len(dCtx.PoolAccountIDs) == 0 {
+		dCtx.PoolAccountIDs = accountIDs(allAccounts)
+	}
 	effectiveSessionID := dCtx.SessionID
 	if isSubagent && parentID != "" {
 		effectiveSessionID = parentID
@@ -219,7 +251,9 @@ func (p *AccountPool) prepareSelectionPipeline(
 			dCtx.HostAccountEmail = host.Profile.Email
 		}
 	}
-	dCtx.PoolAccountIDs = accountIDs(allAccounts)
+	if len(dCtx.PoolAccountIDs) == 0 {
+		dCtx.PoolAccountIDs = accountIDs(allAccounts)
+	}
 
 	if len(allAccounts) < 2 {
 		if !isRetry {
@@ -349,6 +383,11 @@ func (p *AccountPool) prepareSelectionPipeline(
 //   - 宿主主号被限流时，优先复用当前故障转移代跑账号；
 //   - 否则保持宿主主号，不参与轮询切号。
 func (p *AccountPool) SelectControlPlaneAccount(dCtx model.AccountDecisionContext) (*model.AccountInfo, bool) {
+	acc, relayed := p.selectControlPlaneAccount(dCtx)
+	return cloneSelectedAccountPtr(acc), relayed
+}
+
+func (p *AccountPool) selectControlPlaneAccount(dCtx model.AccountDecisionContext) (*model.AccountInfo, bool) {
 	p.mu.RLock()
 	accStore := p.accountStore
 	p.mu.RUnlock()
@@ -356,7 +395,7 @@ func (p *AccountPool) SelectControlPlaneAccount(dCtx model.AccountDecisionContex
 		return nil, false
 	}
 
-	allAccounts := accStore.GetAccounts()
+	allAccounts := accStore.AccountsSnapshotReadOnly()
 	if len(allAccounts) == 0 {
 		return nil, false
 	}
@@ -596,6 +635,18 @@ func (p *AccountPool) SelectNextAfterFailure(
 	failedAccountID string,
 	dCtx model.AccountDecisionContext,
 ) (*model.AccountSelectionDecision, error) {
+	decision, err := p.selectNextAfterFailure(ctx, failedAccountID, dCtx)
+	if decision != nil && decision.SelectedAccount != nil {
+		p.ScheduleRuntimeStateSave()
+	}
+	return cloneSelectedDecision(decision), err
+}
+
+func (p *AccountPool) selectNextAfterFailure(
+	ctx context.Context,
+	failedAccountID string,
+	dCtx model.AccountDecisionContext,
+) (*model.AccountSelectionDecision, error) {
 	if _, disabled := p.disabledHostAccount(nil, model.AccountDecisionContext{}); disabled {
 		return nil, nil
 	}
@@ -609,7 +660,7 @@ func (p *AccountPool) SelectNextAfterFailure(
 	if accStore == nil {
 		return nil, fmt.Errorf("account store is nil")
 	}
-	allAccounts := accStore.GetAccounts()
+	allAccounts := accStore.AccountsSnapshotReadOnly()
 	if len(allAccounts) == 0 {
 		return nil, nil
 	}
@@ -619,6 +670,7 @@ func (p *AccountPool) SelectNextAfterFailure(
 		dCtx.ParentSessionID = p.resolveParentSessionID(dCtx.SessionID)
 	}
 	dCtx.IsSubagent = dCtx.IsSubagent || dCtx.ParentSessionID != ""
+	dCtx.PoolAccountIDs = accountIDs(allAccounts)
 
 	p.selectorMu.Lock()
 	defer p.selectorMu.Unlock()
