@@ -6,18 +6,11 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 // 统计口径必须只取成功请求（2xx–3xx 且无终态错误）作为首字/耗时/速率样本；
 // 生成速率要求 Version 5 且无不可测原因；缓存命中率分母包含缓存写入。
 func TestQueryLogsStatisticsUseSuccessfulSamples(t *testing.T) {
-	paths := store.NewAppDataPaths(t.TempDir())
-	writer, err := store.NewActivityStore(paths)
-	if err != nil {
-		t.Fatalf("new activity store: %v", err)
-	}
-
 	intPtr := func(value int) *int { return &value }
 	int64Ptr := func(value int64) *int64 { return &value }
 	floatPtr := func(value float64) *float64 { return &value }
@@ -70,18 +63,7 @@ func TestQueryLogsStatisticsUseSuccessfulSamples(t *testing.T) {
 	g.ID, g.Path, g.StatusCode = "optimize-failed", "/v1/chat/completions", 429
 	// 无 usage 的失败记录保持 Unknown，不补零。
 	g.InputTokens, g.OutputTokens, g.CacheReadTokens, g.CacheWriteTokens = nil, nil, nil, nil
-	for _, item := range []*model.ActivityLog{&a, &b, &c, &d, &e, &f, &g} {
-		writer.Enqueue(item, nil)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatalf("flush activity store: %v", err)
-	}
-
-	reader, err := store.NewActivityStore(paths)
-	if err != nil {
-		t.Fatalf("reopen activity store: %v", err)
-	}
-	defer reader.Close()
+	reader := persistedActivityLogs(t, &a, &b, &c, &d, &e, &f, &g)
 
 	page, err := reader.QueryLogsMulti(1, 20, "", "", 0, nil)
 	if err != nil {
@@ -124,64 +106,28 @@ func TestQueryLogsStatisticsUseSuccessfulSamples(t *testing.T) {
 	}
 }
 
+func latencyLog(id, modelID string, ts, duration, firstToken int64, tps float64) *model.ActivityLog {
+	version := 5
+	return &model.ActivityLog{
+		ID: id, ModelID: &modelID, Timestamp: ts, Method: "POST", Path: "/v1/chat/completions",
+		StatusCode: 200, DurationMs: duration, FirstTokenMs: &firstToken,
+		TokensPerSecond: &tps, SpeedMetricsVersion: &version,
+	}
+}
+
 func TestGetModelLatencyOverviewMatchesOverallStatistics(t *testing.T) {
-	paths := store.NewAppDataPaths(t.TempDir())
-	writer, err := store.NewActivityStore(paths)
-	if err != nil {
-		t.Fatalf("new activity store: %v", err)
-	}
-
-	int64Ptr := func(value int64) *int64 { return &value }
-	floatPtr := func(value float64) *float64 { return &value }
-	strPtr := func(value string) *string { return &value }
-	version5 := 5
-
-	now := time.Now()
-	m1 := "gemini-3.8-flash-high"
-	m2 := "gemini-4-argon-medium"
-
-	// 模型 1：两条成功请求
-	l1 := model.ActivityLog{
-		ID: "m1-req-1", Timestamp: now.UnixMilli(),
-		Method: "POST", Path: "/v1/chat/completions", StatusCode: 200, DurationMs: 2000,
-		FirstTokenMs: int64Ptr(400), TokensPerSecond: floatPtr(50), SpeedMetricsVersion: &version5,
-		ModelID: strPtr(m1),
-	}
-	l2 := model.ActivityLog{
-		ID: "m1-req-2", Timestamp: now.UnixMilli(),
-		Method: "POST", Path: "/v1/chat/completions", StatusCode: 200, DurationMs: 4000,
-		FirstTokenMs: int64Ptr(600), TokensPerSecond: floatPtr(70), SpeedMetricsVersion: &version5,
-		ModelID: strPtr(m1),
-	}
-	// 模型 2：一条成功，一条 HTTP 200 但仅错误消息非空的失败请求。
-	l3 := model.ActivityLog{
-		ID: "m2-req-1", Timestamp: now.UnixMilli(),
-		Method: "POST", Path: "/v1/chat/completions", StatusCode: 200, DurationMs: 3000,
-		FirstTokenMs: int64Ptr(800), TokensPerSecond: floatPtr(30), SpeedMetricsVersion: &version5,
-		ModelID: strPtr(m2),
-	}
-	l4 := model.ActivityLog{
-		ID: "m2-req-2", Timestamp: now.UnixMilli(),
-		Method: "POST", Path: "/v1/chat/completions", StatusCode: 200, DurationMs: 5000,
-		FirstTokenMs: int64Ptr(5000), TokensPerSecond: floatPtr(10), SpeedMetricsVersion: &version5,
-		ModelID: strPtr(m2), IsOfficialPassthrough: true,
-		ErrorMessage: strPtr("unexpected EOF"),
-	}
-
-	l5 := l1
-	l5.ID, l5.Path, l5.CompressionState = "m1-optimize", "/studio/prompt-optimize", strPtr("prompt_optimize")
-	for _, item := range []*model.ActivityLog{&l1, &l2, &l3, &l4, &l5} {
-		writer.Enqueue(item, nil)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatalf("flush activity store: %v", err)
-	}
-
-	reader, err := store.NewActivityStore(paths)
-	if err != nil {
-		t.Fatalf("reopen activity store: %v", err)
-	}
-	defer reader.Close()
+	const m1, m2 = "gemini-3.8-flash-high", "gemini-4-argon-medium"
+	ts := time.Now().UnixMilli()
+	l1 := latencyLog("m1-req-1", m1, ts, 2000, 400, 50)
+	l2 := latencyLog("m1-req-2", m1, ts, 4000, 600, 70)
+	l3 := latencyLog("m2-req-1", m2, ts, 3000, 800, 30)
+	l4 := latencyLog("m2-req-2", m2, ts, 5000, 5000, 10)
+	errorMessage := "unexpected EOF"
+	l4.IsOfficialPassthrough, l4.ErrorMessage = true, &errorMessage
+	l5 := *l1
+	state := "prompt_optimize"
+	l5.ID, l5.Path, l5.CompressionState = "m1-optimize", "/studio/prompt-optimize", &state
+	reader := persistedActivityLogs(t, l1, l2, l3, l4, &l5)
 
 	// 1. 先查全局分页指标
 	page, err := reader.QueryLogsMulti(1, 20, "", "", 0, nil)
@@ -267,11 +213,6 @@ func TestGetModelLatencyOverviewMatchesOverallStatistics(t *testing.T) {
 }
 
 func TestQuerySessionTokenStats(t *testing.T) {
-	paths := store.NewAppDataPaths(t.TempDir())
-	writer, err := store.NewActivityStore(paths)
-	if err != nil {
-		t.Fatalf("open activity store: %v", err)
-	}
 	intPtr := func(value int) *int { return &value }
 	sid := "sess-ctx-test"
 	modelMain := "gemini-4-argon-medium"
@@ -314,18 +255,7 @@ func TestQuerySessionTokenStats(t *testing.T) {
 		ModelID: &modelAux, CompressionState: &compOptimize,
 		InputTokens: intPtr(100), OutputTokens: intPtr(20), TotalTokens: intPtr(120),
 	})
-	for _, item := range entries {
-		writer.Enqueue(item, nil)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatalf("flush activity store: %v", err)
-	}
-
-	reader, err := store.NewActivityStore(paths)
-	if err != nil {
-		t.Fatalf("reopen activity store: %v", err)
-	}
-	defer reader.Close()
+	reader := persistedActivityLogs(t, entries...)
 
 	stats, err := reader.QuerySessionTokenStats()
 	if err != nil {

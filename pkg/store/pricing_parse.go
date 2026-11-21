@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -142,143 +141,6 @@ func sortedPricingKeysAny[V any](m map[string]V) []string {
 	}
 	sort.Strings(keys)
 	return keys
-}
-
-func normalizeProviderNamespaces(src map[string][]string) map[string][]string {
-	if len(src) == 0 {
-		return nil
-	}
-	out := make(map[string][]string, len(src))
-	for rawProvider, namespaces := range src {
-		pKey := pricingKey(rawProvider)
-		if pKey == "" || len(namespaces) == 0 {
-			continue
-		}
-		var clean []string
-		for _, ns := range namespaces {
-			nsKey := pricingKey(ns)
-			if nsKey == "" {
-				continue
-			}
-			dup := false
-			for _, existing := range clean {
-				if existing == nsKey {
-					dup = true
-					break
-				}
-			}
-			if !dup {
-				clean = append(clean, nsKey)
-			}
-		}
-		if len(clean) > 0 {
-			out[pKey] = clean
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
-// BuildProviderPricingNamespaces 从已配置的公网官方/主流聚合供应商端点提取可信计费目录命名空间。
-// 自建/本地网关（如 127.0.0.1、自定义中转域名）不参与自动推断，保持严格隔离。
-func BuildProviderPricingNamespaces(providers []model.Provider) map[string][]string {
-	if len(providers) == 0 {
-		return nil
-	}
-	var out map[string][]string
-	for _, p := range providers {
-		id := pricingKey(p.ID)
-		if id == "" {
-			continue
-		}
-		ns := inferCatalogNamespacesFromBaseURL(p.BaseURL)
-		if len(ns) == 0 {
-			continue
-		}
-		if out == nil {
-			out = make(map[string][]string)
-		}
-		out[id] = ns
-	}
-	return out
-}
-
-func inferCatalogNamespacesFromBaseURL(rawURL string) []string {
-	trimmed := strings.TrimSpace(rawURL)
-	if trimmed == "" {
-		return nil
-	}
-	if !strings.Contains(trimmed, "://") {
-		trimmed = "https://" + trimmed
-	}
-	parsed, err := url.Parse(trimmed)
-	if err != nil {
-		return nil
-	}
-	host := strings.ToLower(strings.TrimSpace(parsed.Hostname()))
-	if host == "" {
-		return nil
-	}
-	switch {
-	case host == "api.openai.com":
-		return []string{"openai"}
-	case host == "api.anthropic.com":
-		return []string{"anthropic"}
-	case host == "generativelanguage.googleapis.com":
-		return []string{"google"}
-	case host == "aiplatform.googleapis.com" || strings.HasSuffix(host, "-aiplatform.googleapis.com"):
-		return []string{"google-vertex", "google-vertex-anthropic", "google"}
-	case host == "api.x.ai":
-		return []string{"xai"}
-	case host == "api.deepseek.com":
-		return []string{"deepseek"}
-	case host == "openrouter.ai":
-		return []string{"openrouter"}
-	case host == "api.groq.com":
-		return []string{"groq"}
-	case host == "api.together.xyz":
-		return []string{"togetherai"}
-	case host == "api.fireworks.ai":
-		return []string{"fireworks-ai"}
-	case host == "api.cerebras.ai":
-		return []string{"cerebras"}
-	case host == "api.sambanova.ai":
-		return []string{"sambanova"}
-	case host == "api.mistral.ai":
-		return []string{"mistral"}
-	case host == "api.cohere.ai" || host == "api.cohere.com":
-		return []string{"cohere"}
-	case host == "api.moonshot.cn":
-		return []string{"moonshotai-cn", "moonshotai"}
-	case host == "api.moonshot.ai":
-		return []string{"moonshotai"}
-	case host == "open.bigmodel.cn":
-		return []string{"zhipuai"}
-	case host == "api.deepinfra.com":
-		return []string{"deepinfra"}
-	case host == "api.siliconflow.cn":
-		return []string{"siliconflow-cn", "siliconflow"}
-	case host == "api.siliconflow.com":
-		return []string{"siliconflow"}
-	case host == "api.perplexity.ai":
-		return []string{"perplexity"}
-	case host == "integrate.api.nvidia.com":
-		return []string{"nvidia"}
-	case host == "router.huggingface.co":
-		return []string{"huggingface"}
-	case host == "dashscope.aliyuncs.com":
-		return []string{"alibaba-cn", "alibaba"}
-	case host == "dashscope-intl.aliyuncs.com":
-		return []string{"alibaba"}
-	case host == "api.minimax.chat" || host == "api.minimaxi.com":
-		return []string{"minimax-cn", "minimax"}
-	case strings.HasSuffix(host, ".volces.com"):
-		return []string{"volcengine"}
-	default:
-		return nil
-	}
 }
 
 func parsePricingJSON(raw []byte) (*pricingData, error) {
@@ -439,6 +301,43 @@ func parsePricingDimensions(obj map[string]any, modelMetadata bool) (ModelPricin
 	return rate, nil
 }
 
+func (rate *ModelPricingRate) addTier(threshold int64, obj map[string]any) error {
+	parsed, err := parsePricingDimensions(obj, false)
+	if err != nil {
+		return err
+	}
+	if threshold <= 0 || parsed.present == 0 {
+		return fmt.Errorf("tier needs a positive threshold and at least one rate")
+	}
+	// Catalogs may publish the same context tier in both tiers and
+	// context_over_200k. Merge only compatible, explicitly priced dimensions.
+	for i := range rate.tiers {
+		existing := &rate.tiers[i]
+		if existing.ThresholdTokens != threshold {
+			continue
+		}
+		values := []*float64{&existing.Input, &existing.Output, &existing.CacheRead, &existing.CacheWrite, &existing.Reasoning}
+		prices := [...]float64{parsed.Input, parsed.Output, parsed.CacheRead, parsed.CacheWrite, parsed.Reasoning}
+		for j, dim := range pricingDimensions {
+			if parsed.present&dim.bit == 0 {
+				continue
+			}
+			if existing.present&dim.bit != 0 && *values[j] != prices[j] {
+				return fmt.Errorf("conflicting tier dimension %q at threshold %d: %g != %g", dim.flat, threshold, *values[j], prices[j])
+			}
+			*values[j] = prices[j]
+		}
+		existing.present |= parsed.present
+		return nil
+	}
+	rate.tiers = append(rate.tiers, TierRate{
+		ThresholdTokens: threshold, Input: parsed.Input, Output: parsed.Output,
+		CacheRead: parsed.CacheRead, CacheWrite: parsed.CacheWrite,
+		Reasoning: parsed.Reasoning, present: parsed.present,
+	})
+	return nil
+}
+
 func parseCost(obj map[string]any) (ModelPricingRate, bool, error) {
 	cost := obj
 	nested := false
@@ -461,42 +360,6 @@ func parseCost(obj map[string]any) (ModelPricingRate, bool, error) {
 		rate.Reasoning = rate.Output
 		rate.present |= pricingReasoning
 	}
-	addTier := func(threshold int64, obj map[string]any) error {
-		parsed, err := parsePricingDimensions(obj, false)
-		if err != nil {
-			return err
-		}
-		if threshold <= 0 || parsed.present == 0 {
-			return fmt.Errorf("tier needs a positive threshold and at least one rate")
-		}
-		// Catalogs may publish the same context tier in both tiers and
-		// context_over_200k. Merge only compatible, explicitly priced dimensions.
-		for i := range rate.tiers {
-			existing := &rate.tiers[i]
-			if existing.ThresholdTokens != threshold {
-				continue
-			}
-			values := []*float64{&existing.Input, &existing.Output, &existing.CacheRead, &existing.CacheWrite, &existing.Reasoning}
-			prices := [...]float64{parsed.Input, parsed.Output, parsed.CacheRead, parsed.CacheWrite, parsed.Reasoning}
-			for j, dim := range pricingDimensions {
-				if parsed.present&dim.bit == 0 {
-					continue
-				}
-				if existing.present&dim.bit != 0 && *values[j] != prices[j] {
-					return fmt.Errorf("conflicting tier dimension %q at threshold %d: %g != %g", dim.flat, threshold, *values[j], prices[j])
-				}
-				*values[j] = prices[j]
-			}
-			existing.present |= parsed.present
-			return nil
-		}
-		rate.tiers = append(rate.tiers, TierRate{
-			ThresholdTokens: threshold, Input: parsed.Input, Output: parsed.Output,
-			CacheRead: parsed.CacheRead, CacheWrite: parsed.CacheWrite,
-			Reasoning: parsed.Reasoning, present: parsed.present,
-		})
-		return nil
-	}
 	if raw, exists := cost["tiers"]; exists {
 		tiers, ok := raw.([]any)
 		if !ok {
@@ -515,7 +378,7 @@ func parseCost(obj map[string]any) (ModelPricingRate, bool, error) {
 			if !ok {
 				return rate, false, fmt.Errorf("tier needs an explicit integer threshold")
 			}
-			if err := addTier(threshold, tier); err != nil {
+			if err := rate.addTier(threshold, tier); err != nil {
 				return rate, false, err
 			}
 		}
@@ -525,7 +388,7 @@ func parseCost(obj map[string]any) (ModelPricingRate, bool, error) {
 		if !ok {
 			return rate, false, fmt.Errorf("context_over_200k must be an object")
 		}
-		if err := addTier(200000, tier); err != nil {
+		if err := rate.addTier(200000, tier); err != nil {
 			return rate, false, err
 		}
 	}
@@ -560,7 +423,7 @@ func parseCost(obj map[string]any) (ModelPricingRate, bool, error) {
 		tokenTiers[threshold][parts[1]] = value
 	}
 	for threshold, tier := range tokenTiers {
-		if err := addTier(threshold, tier); err != nil {
+		if err := rate.addTier(threshold, tier); err != nil {
 			return rate, false, err
 		}
 	}

@@ -9,6 +9,14 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
+func batchAccount(id, email, name, accessToken string) model.AccountInfo {
+	return model.AccountInfo{
+		ID:      id,
+		Profile: model.AccountProfile{Email: email, Name: name},
+		Tokens:  model.OAuthTokens{AccessToken: accessToken},
+	}
+}
+
 func TestAccountStoreBatchOperations(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
 	as, err := store.NewAccountStore(paths)
@@ -18,26 +26,8 @@ func TestAccountStoreBatchOperations(t *testing.T) {
 
 	// 1. 测试 SaveAccountsBatch
 	batch := []model.AccountInfo{
-		{
-			ID: "acc_1",
-			Profile: model.AccountProfile{
-				Email: "test1@example.com",
-				Name:  "Test 1",
-			},
-			Tokens: model.OAuthTokens{
-				AccessToken: "token1",
-			},
-		},
-		{
-			ID: "acc_2",
-			Profile: model.AccountProfile{
-				Email: "test2@example.com",
-				Name:  "Test 2",
-			},
-			Tokens: model.OAuthTokens{
-				AccessToken: "token2",
-			},
-		},
+		batchAccount("acc_1", "test1@example.com", "Test 1", "token1"),
+		batchAccount("acc_2", "test2@example.com", "Test 2", "token2"),
 	}
 
 	count, err := as.SaveAccountsBatch(batch)
@@ -57,27 +47,9 @@ func TestAccountStoreBatchOperations(t *testing.T) {
 	}
 
 	// 2. 测试 ImportAuthenticatedAccountsBatch (更新资料并合并凭据)
-	importBatch := []model.AccountInfo{
-		{
-			Profile: model.AccountProfile{
-				Email: "test1@example.com",
-				Name:  "Test 1 Updated",
-			},
-			Tokens: model.OAuthTokens{
-				AccessToken:  "token1_new",
-				RefreshToken: "refresh1",
-			},
-		},
-		{
-			Profile: model.AccountProfile{
-				Email: "test3@example.com",
-				Name:  "Test 3 New",
-			},
-			Tokens: model.OAuthTokens{
-				AccessToken: "token3",
-			},
-		},
-	}
+	updated := batchAccount("", "test1@example.com", "Test 1 Updated", "token1_new")
+	updated.Tokens.RefreshToken = "refresh1"
+	importBatch := []model.AccountInfo{updated, batchAccount("", "test3@example.com", "Test 3 New", "token3")}
 
 	imported, err := as.ImportAuthenticatedAccountsBatch(importBatch)
 	if err != nil {
@@ -92,21 +64,15 @@ func TestAccountStoreBatchOperations(t *testing.T) {
 		t.Fatalf("expected 3 accounts total, got %d", len(accounts))
 	}
 
-	// 验证 acc_1 名字被更新且合并了 refresh_token
-	foundAcc1 := false
-	for _, acc := range accounts {
-		if acc.Profile.Email == "test1@example.com" {
-			foundAcc1 = true
-			if acc.Profile.Name != "Test 1 Updated" {
-				t.Errorf("expected updated name, got %s", acc.Profile.Name)
-			}
-			if acc.Tokens.RefreshToken != "refresh1" {
-				t.Errorf("expected merged refresh token, got %s", acc.Tokens.RefreshToken)
-			}
-		}
+	acc := as.GetAccountByEmail("test1@example.com")
+	if acc == nil {
+		t.Fatal("acc_1 not found after batch import")
 	}
-	if !foundAcc1 {
-		t.Fatalf("acc_1 not found after batch import")
+	if acc.Profile.Name != "Test 1 Updated" {
+		t.Errorf("expected updated name, got %s", acc.Profile.Name)
+	}
+	if acc.Tokens.RefreshToken != "refresh1" {
+		t.Errorf("expected merged refresh token, got %s", acc.Tokens.RefreshToken)
 	}
 
 	// 3. 测试 UpdateWakeStatuses (状态、错误与渠道一次性落盘)
@@ -128,22 +94,21 @@ func TestAccountStoreBatchOperations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload account store failed: %v", err)
 	}
-	reloadedAccs := reloadedStore.GetAccounts()
-	for _, acc := range reloadedAccs {
-		if acc.ID == "acc_1" {
-			if acc.Status != model.AccountStatusError {
-				t.Errorf("expected status error, got %s", acc.Status)
-			}
-			if acc.LastErrorMessage == nil || *acc.LastErrorMessage != errMsg {
-				t.Errorf("expected last error message %s, got %v", errMsg, acc.LastErrorMessage)
-			}
-			if acc.GeminiStatus != model.ProviderStatusRateLimited {
-				t.Errorf("expected gemini rate limited, got %s", acc.GeminiStatus)
-			}
-			if acc.ClaudeStatus != model.ProviderStatusAvailable {
-				t.Errorf("expected claude available, got %s", acc.ClaudeStatus)
-			}
-		}
+	acc = reloadedStore.GetAccountByEmail("test1@example.com")
+	if acc == nil || acc.ID != "acc_1" {
+		t.Fatalf("missing acc_1 after reload: %+v", acc)
+	}
+	if acc.Status != model.AccountStatusError {
+		t.Errorf("expected status error, got %s", acc.Status)
+	}
+	if acc.LastErrorMessage == nil || *acc.LastErrorMessage != errMsg {
+		t.Errorf("expected last error message %s, got %v", errMsg, acc.LastErrorMessage)
+	}
+	if acc.GeminiStatus != model.ProviderStatusRateLimited {
+		t.Errorf("expected gemini rate limited, got %s", acc.GeminiStatus)
+	}
+	if acc.ClaudeStatus != model.ProviderStatusAvailable {
+		t.Errorf("expected claude available, got %s", acc.ClaudeStatus)
 	}
 
 	// 再次调用相同状态，验证无需写盘且 changed == false
