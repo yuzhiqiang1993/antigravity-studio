@@ -450,38 +450,25 @@ func (c *ConnectRPCHandler) readSessionWorkspaceRPC(ctx context.Context, endpoin
 	if err != nil {
 		return fmt.Errorf("%s request encoding failed", method)
 	}
-	target := fmt.Sprintf("%s://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/%s", endpoint.Protocol, endpoint.Port, method)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
-	if err != nil {
-		return fmt.Errorf("%s request construction failed", method)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Connect-Protocol-Version", "1")
-	if endpoint.CSRFToken != "" {
-		req.Header.Set("X-Codeium-Csrf-Token", endpoint.CSRFToken)
-		req.Header.Set("X-CSRF-Token", endpoint.CSRFToken)
-	}
-	resp, err := c.httpClient.Do(req)
+	const maxJSON = 4 << 20
+	statusCode, data, err := doLanguageServerConnectRPC(ctx, c.httpClient, endpoint.Protocol, endpoint.Port, method, endpoint.CSRFToken, body, maxJSON)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if statusCode > 0 || errors.Is(err, errConnectRPCResponseTooLarge) {
+			return fmt.Errorf("%s response unreadable or exceeds 4 MiB", method)
+		}
 		return fmt.Errorf("%s request failed", method)
 	}
-	defer resp.Body.Close()
-	const maxJSON = 4 << 20
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxJSON+1))
-	if err != nil || len(data) > maxJSON {
-		return fmt.Errorf("%s response unreadable or exceeds 4 MiB", method)
-	}
-	if resp.StatusCode != http.StatusOK {
+	if statusCode != http.StatusOK {
 		var rpcError struct {
 			Code string `json:"code"`
 		}
-		if resp.StatusCode == http.StatusNotFound && json.Unmarshal(data, &rpcError) == nil && rpcError.Code == "not_found" && method == "GetConversationMetadata" {
+		if statusCode == http.StatusNotFound && json.Unmarshal(data, &rpcError) == nil && rpcError.Code == "not_found" && method == "GetConversationMetadata" {
 			return errSessionWorkspaceNotFound
 		}
-		return fmt.Errorf("%s returned HTTP %d", method, resp.StatusCode)
+		return fmt.Errorf("%s returned HTTP %d", method, statusCode)
 	}
 	if err := json.Unmarshal(data, result); err != nil {
 		return fmt.Errorf("%s returned invalid JSON", method)

@@ -185,7 +185,7 @@ func inspectOutboundProxy(
 	actualProxyPort int,
 	nativeSystemProxyProvider func() []model.NetworkProxyEndpoint,
 ) model.OutboundProxyInspection {
-	req, _ := http.NewRequest(http.MethodGet, "https://daily-cloudcode-pa.googleapis.com", nil)
+	req, _ := http.NewRequest(http.MethodGet, DefaultCloudCodeBaseURL, nil)
 	systemProxies := excludeSelfProxy(detectSystemProxies(req, environment, nativeSystemProxyProvider), actualProxyPort)
 	environmentProxy := resolveEnvironmentProxy(environment)
 	if environmentProxy != nil && isSelfProxy(*environmentProxy, actualProxyPort) {

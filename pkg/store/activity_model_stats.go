@@ -16,17 +16,7 @@ import (
 //
 // 不受分页限制，保留状态过滤；时间边界与 QueryLogsMulti 共用解析规则，耗时与速率仅取成功样本。
 func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) (model.ModelLatencyOverview, error) {
-	emptyOverview := model.ModelLatencyOverview{
-		ActiveModelCount:       0,
-		TotalCompletedRequests: 0,
-		OverallAvgTtft:         nil,
-		OverallAvgTps:          nil,
-		OverallAvgDuration:     0,
-		MaxAvgTtft:             1,
-		MaxAvgTps:              100.0,
-		MaxAvgDuration:         1,
-		Models:                 []model.ModelLatencyStat{},
-	}
+	emptyOverview := newEmptyModelLatencyOverview()
 	if s.db == nil {
 		return emptyOverview, fmt.Errorf("数据库未初始化")
 	}
@@ -57,51 +47,9 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 	}
 	defer rows.Close()
 
-	type rawRow struct {
-		modelID                 string
-		modelIdentityJSON       string
-		isPerformanceEligible   bool
-		firstTokenMs            int64
-		durationMs              int64
-		tokensPerSecond         float64
-		speedMetricsVersion     int
-		speedUnmeasurableReason string
-		maxChunkGapMs           int64
-		stallCount              int
-	}
-
-	type modelBucket struct {
-		identityModelID string
-		displayName     *string
-		totalRequests   int
-		completedCount  int
-		firstTokenList  []int64
-		durationList    []int64
-		tpsList         []float64
-		gapList         []int64
-		totalStallCount int
-	}
-
-	buckets := make(map[string]*modelBucket)
-	var totalTtftMs int64
-	var ttftCount int
-	var totalTps float64
-	var tpsCount int
-	var totalCompletedAll int
-	var totalDurationAllMs int64
-
-	type identityCacheKey struct {
-		rawJSON         string
-		fallbackModelID string
-	}
-	type identityCacheVal struct {
-		primaryID   string
-		displayName *string
-	}
-	identityCache := make(map[identityCacheKey]identityCacheVal)
-
+	acc := newModelLatencyAccumulator()
 	for rows.Next() {
-		var r rawRow
+		var r modelLatencyRawRow
 		if err := rows.Scan(
 			&r.modelID,
 			&r.modelIdentityJSON,
@@ -116,116 +64,174 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 		); err != nil {
 			return emptyOverview, err
 		}
-
-		key := identityCacheKey{rawJSON: r.modelIdentityJSON, fallbackModelID: r.modelID}
-		cached, ok := identityCache[key]
-		if !ok {
-			pID, dName := resolveModelIdentityDoc(r.modelIdentityJSON, r.modelID)
-			cached = identityCacheVal{primaryID: pID, displayName: dName}
-			identityCache[key] = cached
-		}
-		primaryID, displayName := cached.primaryID, cached.displayName
-		if primaryID == "" {
-			continue
-		}
-
-		b, exists := buckets[primaryID]
-		if !exists {
-			b = &modelBucket{
-				identityModelID: primaryID,
-				displayName:     displayName,
-			}
-			buckets[primaryID] = b
-		} else if b.displayName == nil && displayName != nil {
-			b.displayName = displayName
-		}
-
-		b.totalRequests++
-
-		if r.isPerformanceEligible {
-			if r.durationMs > 0 {
-				b.completedCount++
-				b.durationList = append(b.durationList, r.durationMs)
-				totalCompletedAll++
-				totalDurationAllMs += r.durationMs
-			}
-
-			// 首字样本：与主界面 statsQuery 保持一致 (first_token_ms > 0)
-			if r.firstTokenMs > 0 {
-				b.firstTokenList = append(b.firstTokenList, r.firstTokenMs)
-				totalTtftMs += r.firstTokenMs
-				ttftCount++
-			}
-
-			// TPS 样本：要求 Version 5 且无不可测原因
-			if r.tokensPerSecond > 0 && r.speedMetricsVersion == 5 && r.speedUnmeasurableReason == "" {
-				b.tpsList = append(b.tpsList, r.tokensPerSecond)
-				totalTps += r.tokensPerSecond
-				tpsCount++
-			}
-
-			if r.maxChunkGapMs > 0 {
-				b.gapList = append(b.gapList, r.maxChunkGapMs)
-			}
-			b.totalStallCount += r.stallCount
-		}
+		acc.addRow(r)
 	}
 
 	if err := rows.Err(); err != nil {
 		return emptyOverview, fmt.Errorf("遍历模型延迟日志失败: %w", err)
 	}
+	return acc.finalize(), nil
+}
 
-	statsList := make([]model.ModelLatencyStat, 0, len(buckets))
-	for _, b := range buckets {
-		var avgTtft int64
-		var minTtft int64
-		var maxTtft int64
-		if len(b.firstTokenList) > 0 {
-			var sum int64
-			minTtft = b.firstTokenList[0]
-			maxTtft = b.firstTokenList[0]
-			for _, v := range b.firstTokenList {
-				sum += v
-				minTtft = min(minTtft, v)
-				maxTtft = max(maxTtft, v)
-			}
-			avgTtft = sum / int64(len(b.firstTokenList))
+func newEmptyModelLatencyOverview() model.ModelLatencyOverview {
+	return model.ModelLatencyOverview{
+		ActiveModelCount:       0,
+		TotalCompletedRequests: 0,
+		OverallAvgTtft:         nil,
+		OverallAvgTps:          nil,
+		OverallAvgDuration:     0,
+		MaxAvgTtft:             1,
+		MaxAvgTps:              100.0,
+		MaxAvgDuration:         1,
+		Models:                 []model.ModelLatencyStat{},
+	}
+}
+
+type modelLatencyRawRow struct {
+	modelID                 string
+	modelIdentityJSON       string
+	isPerformanceEligible   bool
+	firstTokenMs            int64
+	durationMs              int64
+	tokensPerSecond         float64
+	speedMetricsVersion     int
+	speedUnmeasurableReason string
+	maxChunkGapMs           int64
+	stallCount              int
+}
+
+type modelLatencyBucket struct {
+	identityModelID string
+	displayName     *string
+	totalRequests   int
+	completedCount  int
+	firstTokenList  []int64
+	durationList    []int64
+	tpsList         []float64
+	gapList         []int64
+	totalStallCount int
+}
+
+type latencyIdentityCacheKey struct {
+	rawJSON         string
+	fallbackModelID string
+}
+
+type latencyIdentityCacheVal struct {
+	primaryID   string
+	displayName *string
+}
+
+type modelLatencyAccumulator struct {
+	buckets            map[string]*modelLatencyBucket
+	identityCache      map[latencyIdentityCacheKey]latencyIdentityCacheVal
+	totalTtftMs        int64
+	ttftCount          int
+	totalTps           float64
+	tpsCount           int
+	totalCompletedAll  int
+	totalDurationAllMs int64
+}
+
+func newModelLatencyAccumulator() *modelLatencyAccumulator {
+	return &modelLatencyAccumulator{
+		buckets:       make(map[string]*modelLatencyBucket),
+		identityCache: make(map[latencyIdentityCacheKey]latencyIdentityCacheVal),
+	}
+}
+
+func (a *modelLatencyAccumulator) resolveIdentity(rawJSON, fallbackModelID string) (string, *string) {
+	key := latencyIdentityCacheKey{rawJSON: rawJSON, fallbackModelID: fallbackModelID}
+	if cached, ok := a.identityCache[key]; ok {
+		return cached.primaryID, cached.displayName
+	}
+	primaryID, displayName := resolveModelIdentityDoc(rawJSON, fallbackModelID)
+	a.identityCache[key] = latencyIdentityCacheVal{primaryID: primaryID, displayName: displayName}
+	return primaryID, displayName
+}
+
+func (a *modelLatencyAccumulator) addRow(r modelLatencyRawRow) {
+	primaryID, displayName := a.resolveIdentity(r.modelIdentityJSON, r.modelID)
+	if primaryID == "" {
+		return
+	}
+
+	b, exists := a.buckets[primaryID]
+	if !exists {
+		b = &modelLatencyBucket{
+			identityModelID: primaryID,
+			displayName:     displayName,
 		}
+		a.buckets[primaryID] = b
+	} else if b.displayName == nil && displayName != nil {
+		b.displayName = displayName
+	}
 
-		var avgDuration int64
-		var minDuration int64
-		var maxDuration int64
-		if len(b.durationList) > 0 {
-			var sum int64
-			minDuration = b.durationList[0]
-			maxDuration = b.durationList[0]
-			for _, v := range b.durationList {
-				sum += v
-				minDuration = min(minDuration, v)
-				maxDuration = max(maxDuration, v)
-			}
-			avgDuration = sum / int64(len(b.durationList))
-		}
+	b.totalRequests++
+	if !r.isPerformanceEligible {
+		return
+	}
+	if r.durationMs > 0 {
+		b.completedCount++
+		b.durationList = append(b.durationList, r.durationMs)
+		a.totalCompletedAll++
+		a.totalDurationAllMs += r.durationMs
+	}
+	// 首字样本：与主界面 statsQuery 保持一致 (first_token_ms > 0)
+	if r.firstTokenMs > 0 {
+		b.firstTokenList = append(b.firstTokenList, r.firstTokenMs)
+		a.totalTtftMs += r.firstTokenMs
+		a.ttftCount++
+	}
+	// TPS 样本：要求 Version 5 且无不可测原因
+	if r.tokensPerSecond > 0 && r.speedMetricsVersion == 5 && r.speedUnmeasurableReason == "" {
+		b.tpsList = append(b.tpsList, r.tokensPerSecond)
+		a.totalTps += r.tokensPerSecond
+		a.tpsCount++
+	}
+	if r.maxChunkGapMs > 0 {
+		b.gapList = append(b.gapList, r.maxChunkGapMs)
+	}
+	b.totalStallCount += r.stallCount
+}
 
-		var avgTpsPtr *float64
-		var minTpsPtr *float64
-		var maxTpsPtr *float64
-		if len(b.tpsList) > 0 {
-			var sum float64
-			minVal := b.tpsList[0]
-			maxVal := b.tpsList[0]
-			for _, v := range b.tpsList {
-				sum += v
-				minVal = min(minVal, v)
-				maxVal = max(maxVal, v)
-			}
-			avgVal := sum / float64(len(b.tpsList))
-			avgTpsPtr = &avgVal
-			minTpsPtr = &minVal
-			maxTpsPtr = &maxVal
-		}
+func summarizeInt64Metrics(samples []int64) (avg, minVal, maxVal int64) {
+	if len(samples) == 0 {
+		return 0, 0, 0
+	}
+	var sum int64
+	minVal, maxVal = samples[0], samples[0]
+	for _, v := range samples {
+		sum += v
+		minVal = min(minVal, v)
+		maxVal = max(maxVal, v)
+	}
+	return sum / int64(len(samples)), minVal, maxVal
+}
 
-		stat := model.ModelLatencyStat{
+func summarizeFloat64Metrics(samples []float64) (avgPtr, minPtr, maxPtr *float64) {
+	if len(samples) == 0 {
+		return nil, nil, nil
+	}
+	var sum float64
+	minVal, maxVal := samples[0], samples[0]
+	for _, v := range samples {
+		sum += v
+		minVal = min(minVal, v)
+		maxVal = max(maxVal, v)
+	}
+	avgVal := sum / float64(len(samples))
+	return &avgVal, &minVal, &maxVal
+}
+
+func (a *modelLatencyAccumulator) finalize() model.ModelLatencyOverview {
+	statsList := make([]model.ModelLatencyStat, 0, len(a.buckets))
+	for _, b := range a.buckets {
+		avgTtft, minTtft, maxTtft := summarizeInt64Metrics(b.firstTokenList)
+		avgDuration, minDuration, maxDuration := summarizeInt64Metrics(b.durationList)
+		avgTpsPtr, minTpsPtr, maxTpsPtr := summarizeFloat64Metrics(b.tpsList)
+
+		statsList = append(statsList, model.ModelLatencyStat{
 			ModelID:               b.identityModelID,
 			DisplayName:           b.displayName,
 			SampleCount:           len(b.firstTokenList),
@@ -248,62 +254,40 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 			TotalStallCount:       b.totalStallCount,
 			CompletedCount:        b.completedCount,
 			TotalRequests:         b.totalRequests,
-		}
-		statsList = append(statsList, stat)
+		})
 	}
 
 	// 排序逻辑与前端 1:1 对齐：有数据优先 -> 请求数降序 -> 均值升序
 	sort.Slice(statsList, func(i, j int) bool {
-		a := statsList[i]
-		b := statsList[j]
-		aHasData := a.SampleCount > 0 || a.CompletedCount > 0
-		bHasData := b.SampleCount > 0 || b.CompletedCount > 0
-		if aHasData != bHasData {
-			return aHasData
+		x, y := statsList[i], statsList[j]
+		xHasData := x.SampleCount > 0 || x.CompletedCount > 0
+		yHasData := y.SampleCount > 0 || y.CompletedCount > 0
+		if xHasData != yHasData {
+			return xHasData
 		}
-		if a.TotalRequests != b.TotalRequests {
-			return a.TotalRequests > b.TotalRequests
+		if x.TotalRequests != y.TotalRequests {
+			return x.TotalRequests > y.TotalRequests
 		}
-		aMetric := a.AverageDurationMs
-		if a.SampleCount > 0 {
-			aMetric = a.AverageFirstTokenMs
+		xMetric := x.AverageDurationMs
+		if x.SampleCount > 0 {
+			xMetric = x.AverageFirstTokenMs
 		}
-		bMetric := b.AverageDurationMs
-		if b.SampleCount > 0 {
-			bMetric = b.AverageFirstTokenMs
+		yMetric := y.AverageDurationMs
+		if y.SampleCount > 0 {
+			yMetric = y.AverageFirstTokenMs
 		}
-		return aMetric < bMetric
+		return xMetric < yMetric
 	})
 
-	// 计算全局 OverallSummary
-	validStats := make([]model.ModelLatencyStat, 0, len(statsList))
-	for _, s := range statsList {
-		if s.SampleCount > 0 || s.CompletedCount > 0 {
-			validStats = append(validStats, s)
-		}
-	}
-
-	var overallAvgTtft *int64
-	if ttftCount > 0 {
-		avg := totalTtftMs / int64(ttftCount)
-		overallAvgTtft = &avg
-	}
-
-	var overallAvgTps *float64
-	if tpsCount > 0 {
-		avg := totalTps / float64(tpsCount)
-		overallAvgTps = &avg
-	}
-
-	var overallAvgDuration int64
-	if totalCompletedAll > 0 {
-		overallAvgDuration = totalDurationAllMs / int64(totalCompletedAll)
-	}
-
+	validCount := 0
 	var maxAvgTtft int64 = 1
 	var maxAvgTps float64 = 100.0
 	var maxAvgDuration int64 = 1
-	for _, s := range validStats {
+	for _, s := range statsList {
+		if s.SampleCount == 0 && s.CompletedCount == 0 {
+			continue
+		}
+		validCount++
 		maxAvgTtft = max(maxAvgTtft, s.AverageFirstTokenMs)
 		if s.AverageTps != nil {
 			maxAvgTps = max(maxAvgTps, *s.AverageTps)
@@ -311,9 +295,24 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 		maxAvgDuration = max(maxAvgDuration, s.AverageDurationMs)
 	}
 
+	var overallAvgTtft *int64
+	if a.ttftCount > 0 {
+		avg := a.totalTtftMs / int64(a.ttftCount)
+		overallAvgTtft = &avg
+	}
+	var overallAvgTps *float64
+	if a.tpsCount > 0 {
+		avg := a.totalTps / float64(a.tpsCount)
+		overallAvgTps = &avg
+	}
+	var overallAvgDuration int64
+	if a.totalCompletedAll > 0 {
+		overallAvgDuration = a.totalDurationAllMs / int64(a.totalCompletedAll)
+	}
+
 	return model.ModelLatencyOverview{
-		ActiveModelCount:       len(validStats),
-		TotalCompletedRequests: totalCompletedAll,
+		ActiveModelCount:       validCount,
+		TotalCompletedRequests: a.totalCompletedAll,
 		OverallAvgTtft:         overallAvgTtft,
 		OverallAvgTps:          overallAvgTps,
 		OverallAvgDuration:     overallAvgDuration,
@@ -321,7 +320,7 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 		MaxAvgTps:              maxAvgTps,
 		MaxAvgDuration:         maxAvgDuration,
 		Models:                 statsList,
-	}, nil
+	}
 }
 
 type modelIdentityDoc struct {

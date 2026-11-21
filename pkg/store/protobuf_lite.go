@@ -7,10 +7,13 @@ import (
 
 // ProtobufWireType 定义 Protobuf 线路类型。
 const (
-	wireVarint     = 0
-	wireFixed64    = 1
-	wireLengthDelim = 2
-	wireFixed32    = 5
+	WireVarint      = 0
+	WireLengthDelim = 2
+
+	wireVarint      = WireVarint
+	wireFixed64     = 1
+	wireLengthDelim = WireLengthDelim
+	wireFixed32     = 5
 )
 
 // ProtoField 代表从二进制 Protobuf blob 中解出的一个字段。

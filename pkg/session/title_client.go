@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 // 会话 AI 标题提炼客户端。
@@ -21,7 +22,7 @@ import (
 // 提示词要求模型先判断用户真实目标，再落成一句语义完整的短语；
 // 输出解析按码点/单词计长，超长时优先在标点处收尾，而不是硬切。
 
-const cloudCodeTitleEndpoint = "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse"
+const cloudCodeTitleEndpoint = network.DefaultCloudCodeBaseURL + cloudCodeStreamGenerateSuffix
 
 const (
 	// 中文按码点、英文按单词，超限直接丢弃不截断。
@@ -210,7 +211,7 @@ func GenerateTitlesWithGemini(
 	}
 	req.Header.Set("Authorization", "Bearer "+account.Tokens.AccessToken)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "antigravity/2.24.0")
+	req.Header.Set("User-Agent", network.DefaultCloudCodeHostUserAgent())
 	// streamGenerateContent 必须显式声明 SSE，否则服务端可能一直不返回首帧
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set("X-Goog-Api-Client", "antigravity-cockpit")

@@ -542,6 +542,11 @@ func normalizePlaceholderKey(raw string) (string, bool) {
 	return strings.ToUpper(cleaned), true
 }
 
+// IsPlaceholderOrEmpty 判断模型标识是否为空或官方占位符（如 MODEL_PLACEHOLDER_*）。
+func IsPlaceholderOrEmpty(raw string) bool {
+	return isPlaceholderOrEmpty(raw)
+}
+
 func isPlaceholderOrEmpty(raw string) bool {
 	cleaned := stripModelWrapperPrefix(raw)
 	if cleaned == "" {
@@ -680,6 +685,11 @@ func isCatalogModelDisabled(m model.OfficialCatalogModel) bool {
 		}
 	}
 	return false
+}
+
+// IsTruncatedResponseModelID 判断是否为被截断的单字母档位后缀模型名（如 -h/-l/-m）。
+func IsTruncatedResponseModelID(lowerOrCleaned string) bool {
+	return isTruncatedResponseModelID(lowerOrCleaned)
 }
 
 func isTruncatedResponseModelID(lowerOrCleaned string) bool {

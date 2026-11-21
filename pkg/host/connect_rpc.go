@@ -1,7 +1,6 @@
 package host
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -11,11 +10,11 @@ import (
 	"net/http"
 	"regexp"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 var (
@@ -25,7 +24,7 @@ var (
 const (
 	EndpointCacheTTL         = 30 * time.Second
 	ReinjectThrottleInterval = 60 * time.Second
-	DefaultCloudCodeEndpoint = "https://daily-cloudcode-pa.googleapis.com"
+	DefaultCloudCodeEndpoint = network.DefaultCloudCodeBaseURL
 )
 
 // ActiveLSEndpoint 活跃的语言服务端点
@@ -192,28 +191,16 @@ func (c *ConnectRPCHandler) probePortEndpoint(ctx context.Context, protocol stri
 			return errors.Join(append(failures, err)...)
 		}
 		start := time.Now()
-		url := fmt.Sprintf("%s://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/%s", protocol, port, method)
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader("{}"))
-		if err != nil {
-			return err
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Connect-Protocol-Version", "1")
-		if csrfToken != "" {
-			req.Header.Set("X-Codeium-Csrf-Token", csrfToken)
-			req.Header.Set("X-CSRF-Token", csrfToken)
-		}
-		resp, err := c.httpClient.Do(req)
+		statusCode, _, err := doLanguageServerConnectRPC(ctx, c.httpClient, protocol, port, method, csrfToken, []byte("{}"), 0)
 		elapsed := time.Since(start).Round(time.Millisecond)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("%s port=%d %s after %s: %w", protocol, port, method, elapsed, err))
 			continue
 		}
-		_ = resp.Body.Close()
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		if statusCode >= 200 && statusCode < 300 {
 			return nil
 		}
-		failures = append(failures, fmt.Errorf("%s port=%d %s after %s: HTTP %d", protocol, port, method, elapsed, resp.StatusCode))
+		failures = append(failures, fmt.Errorf("%s port=%d %s after %s: HTTP %d", protocol, port, method, elapsed, statusCode))
 	}
 	return errors.Join(failures...)
 }
@@ -335,31 +322,15 @@ func (c *ConnectRPCHandler) reloadProxyURL(ctx context.Context, lspPort int, csr
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		targetURL := fmt.Sprintf("%s://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/SetCloudCodeURL", proto, lspPort)
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
+		statusCode, _, err := doLanguageServerConnectRPC(ctx, c.httpClient, proto, lspPort, "SetCloudCodeURL", csrfToken, body, 0)
 		if err != nil {
 			lastErr = err
 			continue
 		}
-
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Connect-Protocol-Version", "1")
-		if csrfToken != "" {
-			req.Header.Set("X-Codeium-Csrf-Token", csrfToken)
-			req.Header.Set("X-CSRF-Token", csrfToken)
-		}
-
-		resp, err := c.httpClient.Do(req)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		_ = resp.Body.Close()
-
-		if resp.StatusCode == http.StatusOK {
+		if statusCode == http.StatusOK {
 			return nil
 		}
-		lastErr = fmt.Errorf("unexpected status code: %d", resp.StatusCode)
+		lastErr = fmt.Errorf("unexpected status code: %d", statusCode)
 	}
 
 	return fmt.Errorf("failed to send SetCloudCodeURL: %w", lastErr)
@@ -517,33 +488,16 @@ func (c *ConnectRPCHandler) sendConnectRPC(
 	method string,
 	payload any,
 ) error {
-	if protocol == "" {
-		protocol = "http"
-	}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-
-	targetURL := fmt.Sprintf("%s://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/%s", protocol, lspPort, method)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
+	statusCode, _, err := doLanguageServerConnectRPC(ctx, c.httpClient, protocol, lspPort, method, csrfToken, body, 0)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Connect-Protocol-Version", "1")
-	if csrfToken != "" {
-		req.Header.Set("X-Codeium-Csrf-Token", csrfToken)
-		req.Header.Set("X-CSRF-Token", csrfToken)
-	}
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("status code: %d", resp.StatusCode)
+	if statusCode != http.StatusOK {
+		return fmt.Errorf("status code: %d", statusCode)
 	}
 	return nil
 }

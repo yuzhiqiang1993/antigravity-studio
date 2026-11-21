@@ -1,10 +1,11 @@
-package store
+package usage
 
 import (
 	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 	"io"
 	"math"
 	"os"
@@ -324,8 +325,8 @@ func buildTranscriptParsedEntry(usage, container, root map[string]any, conversat
 	rawDisplayName := readTranscriptString(searchMaps, "display_name", "displayName", "model_display_name", "modelDisplayName")
 	entry.RawModelID = rawModelID
 	entry.RawDisplayName = rawDisplayName
-	entry.ModelID, entry.DisplayName = ResolveModelIdentity(rawModelID, rawDisplayName)
-	entry.IdentityUncertain = usageIdentityUncertain(rawModelID)
+	entry.ModelID, entry.DisplayName = store.ResolveModelIdentity(rawModelID, rawDisplayName)
+	entry.IdentityUncertain = store.UsageIdentityUncertain(rawModelID)
 
 	epochMillis, iso := parseTranscriptTimestamp(searchMaps)
 	entry.TimeEstimated = epochMillis <= 0

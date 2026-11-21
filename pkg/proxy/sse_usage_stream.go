@@ -68,11 +68,7 @@ func StreamSSEThroughWithHooks(
 	hooks StreamSSEHooks,
 ) (*SSEMetrics, error) {
 	flusher, _ := w.(http.Flusher)
-
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
+	setSSEHeaders(w)
 
 	start := time.Now()
 	if !startTime.IsZero() {
@@ -86,108 +82,68 @@ func StreamSSEThroughWithHooks(
 		chunk []byte
 		err   error
 	}
-	readCh := make(chan rawReadResult)
-	nextRead := make(chan struct{})
-	stopRead := make(chan struct{})
-	defer close(stopRead)
-	go func() {
-		defer close(readCh)
-		bufPtr := sseBufferPool.Get().(*[]byte)
-		defer sseBufferPool.Put(bufPtr)
-		buf := *bufPtr
-		for {
-			n, err := r.Read(buf)
-			if err != nil {
-				// 归还 bufPtr 前退出：若携带尾片则独立拷贝，避免主循环读写已归还池中的缓冲区产生数据竞争。
-				var tail []byte
-				if n > 0 {
-					tail = append([]byte(nil), buf[:n]...)
-				}
-				select {
-				case readCh <- rawReadResult{chunk: tail, err: err}:
-				case <-stopRead:
-				}
-				return
-			}
-			// 零拷贝交付：读协程在收到 nextRead 前不会复用 buf，消费方（FeedBytes 内部拷贝、
-			// io.Writer 不得保留 p）用完 chunk 后才发 nextRead，退出时也不再访问 chunk。
-			select {
-			case readCh <- rawReadResult{chunk: buf[:n], err: nil}:
-			case <-stopRead:
-				return
-			}
-			select {
-			case <-nextRead:
-			case <-stopRead:
-				return
-			}
-		}
-	}()
 
-	keepAliveInterval := currentSSEKeepAliveInterval()
-	keepAliveTimer := time.NewTimer(keepAliveInterval)
-	defer keepAliveTimer.Stop()
-
-	var streamErr error
-readLoop:
-	for {
-		var res rawReadResult
-		var ok bool
-		select {
-		case res, ok = <-readCh:
-			if !keepAliveTimer.Stop() {
-				select {
-				case <-keepAliveTimer.C:
-				default:
-				}
-			}
-			keepAliveTimer.Reset(keepAliveInterval)
-			if !ok {
-				res.err = io.EOF
-			}
-		case <-keepAliveTimer.C:
-			if _, writeErr := io.WriteString(w, ": keepalive\n\n"); writeErr != nil {
-				streamErr = writeErr
-				if closer, ok := r.(io.Closer); ok {
-					_ = closer.Close()
-				}
-				break readLoop
-			}
-			if flusher != nil {
-				flusher.Flush()
-			}
-			keepAliveTimer.Reset(keepAliveInterval)
-			continue
-		}
-
-		if len(res.chunk) > 0 {
-			chunk := res.chunk
-			// Publish upstream metadata before a slow downstream write can block it.
-			_ = observer.FeedBytes(chunk)
-			_, writeErr := w.Write(chunk)
-			if writeErr != nil {
-				streamErr = writeErr
-				if closer, ok := r.(io.Closer); ok {
-					_ = closer.Close()
-				}
-				break readLoop
-			}
-			if flusher != nil {
-				flusher.Flush()
-			}
-		}
-		if res.err != nil {
-			if errors.Is(res.err, io.EOF) {
-				break
-			}
-			streamErr = res.err
-			break
-		}
-		select {
-		case nextRead <- struct{}{}:
-		case <-stopRead:
+	closeUpstream := func() {
+		if closer, ok := r.(io.Closer); ok {
+			_ = closer.Close()
 		}
 	}
+
+	streamErr := pumpWithKeepAlive[rawReadResult](
+		currentSSEKeepAliveInterval(),
+		func(emit func(rawReadResult, bool) bool) {
+			bufPtr := sseBufferPool.Get().(*[]byte)
+			defer sseBufferPool.Put(bufPtr)
+			buf := *bufPtr
+			for {
+				n, err := r.Read(buf)
+				if err != nil {
+					// 归还 bufPtr 前退出：若携带尾片则独立拷贝，避免主循环读写已归还池中的缓冲区产生数据竞争。
+					var tail []byte
+					if n > 0 {
+						tail = append([]byte(nil), buf[:n]...)
+					}
+					emit(rawReadResult{chunk: tail, err: err}, false)
+					return
+				}
+				// 零拷贝交付：读协程在收到 nextRead 前不会复用 buf，消费方用完 chunk 后才发 nextRead。
+				if !emit(rawReadResult{chunk: buf[:n], err: nil}, true) {
+					return
+				}
+			}
+		},
+		func() error {
+			if _, writeErr := io.WriteString(w, ": keepalive\n\n"); writeErr != nil {
+				closeUpstream()
+				return writeErr
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+			return nil
+		},
+		func(res rawReadResult) (bool, error) {
+			if len(res.chunk) > 0 {
+				// Publish upstream metadata before a slow downstream write can block it.
+				_ = observer.FeedBytes(res.chunk)
+				if _, writeErr := w.Write(res.chunk); writeErr != nil {
+					closeUpstream()
+					return true, writeErr
+				}
+				if flusher != nil {
+					flusher.Flush()
+				}
+			}
+			if res.err != nil {
+				if errors.Is(res.err, io.EOF) {
+					return true, nil
+				}
+				return true, res.err
+			}
+			return false, nil
+		},
+		nil,
+	)
 
 	duration := time.Since(start).Milliseconds()
 	m := observer.Finalize(duration, http.StatusOK)

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/update"
 )
 
 // DetectHost 探测指定宿主；硬错误转换为 UNAVAILABLE，账号探测失败保留已确认的接管状态。
@@ -152,119 +151,20 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 		return status, installErr
 	}
 
-	switch hostType {
-	case model.HostTypeIDE:
-		status.Name = "Antigravity IDE"
-
+	if adapter, ok := registeredHostAdapter(hostType); ok && adapter.detectDetail != nil {
+		status.Type = adapter.hostType
+		status.Name = adapter.displayName
 		status.PIDs = pids
-		status.IsRunning = len(status.PIDs) > 0
-		status.Version = readInstalledAppVersion(status.InstallPath)
-		settingsFile, _ := hostSettingsPath(model.HostTypeIDE)
-		store := GetDefaultOwnershipStore()
-		envReceipt, _ := scan.readEnvironmentReceipt(store)
-		launchReceipt, _ := scan.readLaunchReceipt(store)
-		ideReceipt, _ := store.ReadIdeReceipt()
-		if (envReceipt != nil && envReceipt.IdeOwner) || (launchReceipt != nil && launchReceipt.IdeEndpoint != "") || ideReceipt != nil || checkProxyInSettings(settingsFile, actualPort) {
-			status.IntegrationState = "MANAGED"
-			var ideEP, launchEP, envEP string
-			if ideReceipt != nil {
-				ideEP = ideReceipt.ManagedEndpoint
-			}
-			if launchReceipt != nil {
-				launchEP = launchReceipt.IdeEndpoint
-			}
-			if envReceipt != nil && envReceipt.IdeOwner {
-				envEP = envReceipt.ManagedEndpoint
-			}
-			configuredEndpoint = firstNonEmptyEndpoint(targetEndpoint, ideEP, launchEP, envEP)
-		}
-
-	case model.HostTypeExtension, model.HostTypeVSCode:
-		status.Type = model.HostTypeExtension
-		status.Name = "Antigravity for VS Code"
-
-		status.PIDs = pids
-		status.IsRunning = len(status.PIDs) > 0
-
-		// 优先读取 Antigravity VS Code 插件自身版本（package.json / 目录名），而非 VS Code 编辑器版本
-		extVer := readVsCodeExtensionVersion(m.customPath("extension"))
-		if extVer != "" {
-			status.Version = extVer
-			status.IsInstalled = true
-		} else {
-			// 未安装插件时若安装了 VS Code，回退到主程序版本
-			status.Version = readInstalledAppVersion(status.InstallPath)
-		}
-		settingsFile, _ := hostSettingsPath(model.HostTypeExtension)
-		store := GetDefaultOwnershipStore()
-		extReceipt, _ := store.ReadExtensionReceipt()
-		if extReceipt != nil {
-			status.IntegrationState = "MANAGED"
-			configuredEndpoint = extReceipt.ManagedEndpoint
-		} else if checkProxyInSettings(settingsFile, actualPort) {
-			status.IntegrationState = "MANAGED"
-			configuredEndpoint = targetEndpoint
-		}
-
-	case model.HostTypeCLI:
-		status.Name = "Antigravity CLI"
-
-		status.PIDs = pids
-		status.IsRunning = len(status.PIDs) > 0
-		if status.IsInstalled {
-			// 真实执行 `agy --version` 读取版本；读不到即留空（前端隐藏版本徽章）
-			status.Version = readCliVersionContext(ctx, status.InstallPath)
-		}
-
-		store := GetDefaultOwnershipStore()
-		envReceipt, _ := scan.readEnvironmentReceipt(store)
-		launchReceipt, _ := scan.readLaunchReceipt(store)
-		if (envReceipt != nil && envReceipt.CliOwner) || (launchReceipt != nil && launchReceipt.CliEndpoint != "") {
-			status.IntegrationState = "MANAGED"
-			var launchEP, envEP string
-			if launchReceipt != nil {
-				launchEP = launchReceipt.CliEndpoint
-			}
-			if envReceipt != nil && envReceipt.CliOwner {
-				envEP = envReceipt.ManagedEndpoint
-			}
-			configuredEndpoint = firstNonEmptyEndpoint(targetEndpoint, launchEP, envEP)
-		}
-
-	case model.HostTypeApp:
-		status.Name = "Antigravity App"
-
-		status.PIDs = pids
-		status.IsRunning = len(status.PIDs) > 0
-		status.Version = readInstalledAppVersion(status.InstallPath)
-		if status.Version != "" && m.versionChecker != nil {
-			m.versionChecker.NotifyResolvedVersion("app", status.Version)
-		}
-		// 检查 Antigravity App 是否安装了 Shim 或环境变量收据包含 AppOwner
-		shimInstalled := false
-		if installation.Root != "" {
-			bin, _ := appLanguageServerPaths(appLanguageServerRoot(installation), runtime.GOOS)
-			isShim := isLegacyWindowsShim
-			if runtime.GOOS == "darwin" {
-				isShim = isLegacyMacShim
-			}
-			marked, _ := isShim(bin)
-			shimInstalled = marked
-		}
-		store := GetDefaultOwnershipStore()
-		envReceipt, _ := scan.readEnvironmentReceipt(store)
-		launchReceipt, _ := scan.readLaunchReceipt(store)
-		if shimInstalled || (envReceipt != nil && envReceipt.AppOwner) || (launchReceipt != nil && launchReceipt.AppEndpoint != "") {
-			status.IntegrationState = "MANAGED"
-			var launchEP, envEP string
-			if launchReceipt != nil {
-				launchEP = launchReceipt.AppEndpoint
-			}
-			if envReceipt != nil && envReceipt.AppOwner {
-				envEP = envReceipt.ManagedEndpoint
-			}
-			configuredEndpoint = firstNonEmptyEndpoint(targetEndpoint, launchEP, envEP)
-		}
+		status.IsRunning = len(pids) > 0
+		configuredEndpoint = adapter.detectDetail(m, hostDetectDetailParams{
+			ctx:            ctx,
+			actualPort:     actualPort,
+			targetEndpoint: targetEndpoint,
+			scan:           scan,
+			installation:   installation,
+			pids:           pids,
+			status:         &status,
+		})
 	}
 
 	if configuredEndpoint != "" {
@@ -331,7 +231,7 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 	if m.versionChecker != nil {
 		if verInfo, ok := m.versionChecker.GetCached(hostVersionKey(hostType)); ok && verInfo.LatestVersion != "" {
 			status.LatestVersion = verInfo.LatestVersion
-			status.HasUpdate = status.Version != "" && update.IsNewer(verInfo.LatestVersion, status.Version)
+			status.HasUpdate = status.Version != "" && model.IsNewer(verInfo.LatestVersion, status.Version)
 			status.RolloutPercent = verInfo.RolloutPercent
 			status.VersionUpdateURL = verInfo.ReleaseURL
 		}

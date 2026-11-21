@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -41,58 +40,86 @@ func (m *HostManager) InjectProxyContext(ctx context.Context, hostType model.Hos
 }
 
 func (m *HostManager) injectProxyByTypeContext(ctx context.Context, hostType model.HostType, port int) error {
+	adapter, registered := registeredHostAdapter(hostType)
+	if !registered || adapter.inject == nil {
+		return unsupportedHostAction("proxy injection", hostType, registered)
+	}
+	return adapter.inject(m, ctx, port)
+}
+
+func prepareProxyInjectionContext(ctx context.Context, port int) (context.Context, context.CancelFunc, *HostOwnershipStore, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
 	if err := ctx.Err(); err != nil {
-		return err
+		cancel()
+		return nil, nil, nil, err
 	}
 	if port < 1 || port > 65535 {
-		return fmt.Errorf("invalid proxy port %d", port)
+		cancel()
+		return nil, nil, nil, fmt.Errorf("invalid proxy port %d", port)
 	}
-	store := GetDefaultOwnershipStore()
+	return ctx, cancel, GetDefaultOwnershipStore(), nil
+}
 
-	switch hostType {
-	case model.HostTypeApp:
-		if err := store.EnableLaunchIntegration(model.HostTypeApp, port); err != nil {
-			return err
-		}
-		if err := store.DisableEnvironment(model.HostTypeApp); err != nil {
-			return err
-		}
-		_ = m.applyEndpointIfTarget(ctx, hostType, port, false)
-		return nil
-
-	case model.HostTypeExtension, model.HostTypeVSCode:
-		settingsFile, err := hostSettingsPath(model.HostTypeExtension)
-		if err != nil {
-			return err
-		}
-		if err := store.EnableExtension(port, settingsFile); err != nil {
-			return err
-		}
-		_ = m.applyEndpointIfTarget(ctx, hostType, port, false)
-		return nil
-
-	case model.HostTypeCLI:
-		return enableCliLauncher(store, port, m.customPath("cli"))
-
-	case model.HostTypeIDE:
-		settingsFile, err := hostSettingsPath(model.HostTypeIDE)
-		if err != nil {
-			return err
-		}
-		if err := store.EnableIde(port, settingsFile); err != nil {
-			return err
-		}
-		if err := store.EnableLaunchIntegration(model.HostTypeIDE, port); err != nil {
-			return err
-		}
-		_ = m.applyEndpointIfTarget(ctx, hostType, port, false)
-		return nil
-
-	default:
-		return unsupportedHostAction("proxy injection", hostType, false)
+func (m *HostManager) injectAppProxyContext(ctx context.Context, port int) error {
+	ctx, cancel, store, err := prepareProxyInjectionContext(ctx, port)
+	if err != nil {
+		return err
 	}
+	defer cancel()
+	if err := store.EnableLaunchIntegration(model.HostTypeApp, port); err != nil {
+		return err
+	}
+	if err := store.DisableEnvironment(model.HostTypeApp); err != nil {
+		return err
+	}
+	_ = m.applyEndpointIfTarget(ctx, model.HostTypeApp, port, false)
+	return nil
+}
+
+func (m *HostManager) injectExtensionProxyContext(ctx context.Context, port int) error {
+	ctx, cancel, store, err := prepareProxyInjectionContext(ctx, port)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	settingsFile, err := hostSettingsPath(model.HostTypeExtension)
+	if err != nil {
+		return err
+	}
+	if err := store.EnableExtension(port, settingsFile); err != nil {
+		return err
+	}
+	_ = m.applyEndpointIfTarget(ctx, model.HostTypeExtension, port, false)
+	return nil
+}
+
+func (m *HostManager) injectCLIProxyContext(ctx context.Context, port int) error {
+	_, cancel, store, err := prepareProxyInjectionContext(ctx, port)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	return enableCliLauncher(store, port, m.customPath("cli"))
+}
+
+func (m *HostManager) injectIDEProxyContext(ctx context.Context, port int) error {
+	ctx, cancel, store, err := prepareProxyInjectionContext(ctx, port)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	settingsFile, err := hostSettingsPath(model.HostTypeIDE)
+	if err != nil {
+		return err
+	}
+	if err := store.EnableIde(port, settingsFile); err != nil {
+		return err
+	}
+	if err := store.EnableLaunchIntegration(model.HostTypeIDE, port); err != nil {
+		return err
+	}
+	_ = m.applyEndpointIfTarget(ctx, model.HostTypeIDE, port, false)
+	return nil
 }
 
 func activeIntegrationHosts() ([]model.HostType, error) {
@@ -336,7 +363,7 @@ func antigravityAdminSettingsPath() string {
 	if antigravityAdminSettingsPathForTest != "" {
 		return antigravityAdminSettingsPathForTest
 	}
-	if flag.Lookup("test.v") != nil {
+	if !currentRuntimePolicy().enableSystemAdminProbe {
 		return ""
 	}
 	switch runtime.GOOS {

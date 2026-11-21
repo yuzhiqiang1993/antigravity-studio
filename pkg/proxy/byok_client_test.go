@@ -209,7 +209,7 @@ func TestBYOKRetriesCloseBeforeSendAndRestoreErrors(t *testing.T) {
 				route := &BYOKRoute{Provider: model.Provider{ID: "provider", Protocol: tc.protocol}}
 				calls := 0
 				var nextBody []byte
-				resp, body := (&Server{}).executeBYOKWithRetries(req, original, []byte(tc.request), route, "model", "session", "scope", func(next []byte) (*http.Response, error, error) {
+				resp, body := (&Server{}).executeBYOKWithRetries(req, original, []byte(tc.request), route, "model", "session", "scope", func(next []byte) (*http.Response, *byokSendError) {
 					calls++
 					if !previous.closed {
 						t.Fatal("previous response body is still open when retry starts")
@@ -217,9 +217,9 @@ func TestBYOKRetriesCloseBeforeSendAndRestoreErrors(t *testing.T) {
 					nextBody = next
 
 					if outcome != "success" {
-						return retry, nil, errors.New("isolated transport failure")
+						return retry, &byokSendError{kind: upstreamErrTransport, err: errors.New("isolated transport failure")}
 					}
-					return retry, nil, nil
+					return retry, nil
 				})
 				defer resp.Body.Close()
 				if calls != 1 || string(nextBody) == tc.request {

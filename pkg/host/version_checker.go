@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/update"
 )
 
 const (
@@ -177,7 +176,7 @@ func (c *HostVersionChecker) CheckVersion(ctx context.Context, hostKey string, c
 	if !force && hasCached && cached.LatestVersion != "" && (now-cached.LastCheckedAt) < c.cacheTTL.Milliseconds() {
 		if cached.CurrentVersion != currentVersion {
 			cached.CurrentVersion = currentVersion
-			cached.HasUpdate = currentVersion != "" && update.IsNewer(cached.LatestVersion, currentVersion)
+			cached.HasUpdate = currentVersion != "" && model.IsNewer(cached.LatestVersion, currentVersion)
 			c.mu.Lock()
 			c.cache[hostKey] = cached
 			c.mu.Unlock()
@@ -222,7 +221,7 @@ func (c *HostVersionChecker) CheckVersion(ctx context.Context, hostKey string, c
 	} else if hasCached {
 		// 网络故障时沿用历史有效缓存，但更新 currentVersion 并重算 HasUpdate
 		cached.CurrentVersion = currentVersion
-		cached.HasUpdate = currentVersion != "" && update.IsNewer(cached.LatestVersion, currentVersion)
+		cached.HasUpdate = currentVersion != "" && model.IsNewer(cached.LatestVersion, currentVersion)
 		c.mu.Lock()
 		c.cache[hostKey] = cached
 		c.mu.Unlock()
@@ -263,7 +262,7 @@ func (c *HostVersionChecker) checkCLI(ctx context.Context, currentVersion string
 		if err := json.Unmarshal([]byte(body), &resp); err == nil {
 			latest := strings.TrimRight(strings.TrimSpace(resp.Version), ".")
 			if latest != "" {
-				hasUpdate := currentVersion != "" && update.IsNewer(latest, currentVersion)
+				hasUpdate := currentVersion != "" && model.IsNewer(latest, currentVersion)
 				return model.HostVersionInfo{
 					HostKey:        "cli",
 					CurrentVersion: currentVersion,
@@ -294,7 +293,7 @@ func (c *HostVersionChecker) checkExtension(ctx context.Context, currentVersion 
 			if len(resp.Results) > 0 && len(resp.Results[0].Extensions) > 0 && len(resp.Results[0].Extensions[0].Versions) > 0 {
 				latest := strings.TrimRight(strings.TrimSpace(resp.Results[0].Extensions[0].Versions[0].Version), ".")
 				if latest != "" {
-					hasUpdate := currentVersion != "" && update.IsNewer(latest, currentVersion)
+					hasUpdate := currentVersion != "" && model.IsNewer(latest, currentVersion)
 					return model.HostVersionInfo{
 						HostKey:        "extension",
 						CurrentVersion: currentVersion,
@@ -336,7 +335,7 @@ func (c *HostVersionChecker) checkOfficialUpdaterRoot(ctx context.Context, hostK
 		}
 	}
 
-	hasUpdate := latest != "" && currentVersion != "" && update.IsNewer(latest, currentVersion)
+	hasUpdate := latest != "" && currentVersion != "" && model.IsNewer(latest, currentVersion)
 	return model.HostVersionInfo{
 		HostKey:        hostKey,
 		CurrentVersion: currentVersion,
@@ -379,7 +378,7 @@ func (c *HostVersionChecker) checkCask(ctx context.Context, hostKey, caskName, c
 		homepage = resp.Homepage
 	}
 
-	hasUpdate := latest != "" && currentVersion != "" && update.IsNewer(latest, currentVersion)
+	hasUpdate := latest != "" && currentVersion != "" && model.IsNewer(latest, currentVersion)
 	return model.HostVersionInfo{
 		HostKey:        hostKey,
 		CurrentVersion: currentVersion,

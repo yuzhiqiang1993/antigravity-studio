@@ -1,8 +1,9 @@
-package store
+package usage
 
 import (
 	"database/sql"
 	"fmt"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 	"hash/fnv"
 	"strings"
 	"sync"
@@ -170,7 +171,7 @@ func decodeGenMetadataRow(idx int, blob []byte) decodedGenMetadataRow {
 	out.topStepID = strings.TrimSpace(metadata.StepID)
 
 	// 缺失 usage 时保留调用，不能把缺失当作完整的零值。
-	usageFields, usageErr := ReadProtoFields(metadata.Usage)
+	usageFields, usageErr := store.ReadProtoFields(metadata.Usage)
 	entry := readConversationUsage(usageFields)
 	entry.UsageIncomplete = entry.UsageIncomplete || usageErr != nil
 	if entry.ResponseID == "" {
@@ -186,8 +187,8 @@ func decodeGenMetadataRow(idx int, blob []byte) decodedGenMetadataRow {
 		modelID = metadata.ModelEnum
 	}
 	entry.RawModelID, entry.RawDisplayName = modelID, dispName
-	entry.ModelID, entry.DisplayName = ResolveModelIdentity(modelID, dispName)
-	entry.IdentityUncertain = usageIdentityUncertain(modelID)
+	entry.ModelID, entry.DisplayName = store.ResolveModelIdentity(modelID, dispName)
+	entry.IdentityUncertain = store.UsageIdentityUncertain(modelID)
 
 	out.createdEpoch, out.createdISO = parseTimestampMessage(metadata.CreatedAt)
 	out.baseEntry = entry

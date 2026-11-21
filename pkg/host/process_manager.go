@@ -371,13 +371,160 @@ func (p *ProcessManager) findSwitchHostProcessesContext(parent context.Context, 
 	return p.findControlHostProcessesContext(parent, hostType, true)
 }
 
+type controlProcessMatcher struct {
+	hostType             model.HostType
+	switchOnly           bool
+	selfPid              int
+	custom               string
+	resolvedExecutable   string
+	configuredCandidates []string
+	cliCandidates        []string
+}
+
+type controlCandidateVerdict struct {
+	matched           bool
+	languageServerPID int
+	warning           error
+}
+
+func (m controlProcessMatcher) matchesConfigured(candidatePath, argvExecutable string) bool {
+	if sameControlPath(candidatePath, m.resolvedExecutable) || sameControlPath(argvExecutable, m.resolvedExecutable) {
+		return true
+	}
+	if m.resolvedExecutable == "" {
+		return false
+	}
+	for _, p := range []string{candidatePath, argvExecutable} {
+		if p == "" {
+			continue
+		}
+		if real, err := filepath.EvalSymlinks(p); err == nil && sameControlPath(real, m.resolvedExecutable) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m controlProcessMatcher) isCLICandidatePath(s ProcessSnapshot, cliArgv string) bool {
+	if sameControlPath(cliArgv, m.resolvedExecutable) || sameControlPath(cliArgv, m.custom) {
+		return true
+	}
+	for _, executable := range m.cliCandidates {
+		if sameControlPath(s.executablePath, executable) || sameControlPath(cliArgv, executable) {
+			return true
+		}
+	}
+	return false
+}
+
+// classifyCandidate 对单个进程快照执行确定性宿主控制准入分类，确保不误杀 Studio 或归属不明的语言服务。
+func (m controlProcessMatcher) classifyCandidate(s ProcessSnapshot) controlCandidateVerdict {
+	// An argv-only path can identify a possible target, but cannot authorize
+	// a signal without the independently verified executable and start time.
+	candidate := s
+	var argvExecutable string
+	if s.executablePath == "" || s.executableUnverified {
+		argvExecutable = commandExecutable(s.CommandLine)
+	}
+	if candidate.executablePath == "" {
+		candidate.executablePath = argvExecutable
+	}
+	candidate.executableUnverified = false
+	configured := m.matchesConfigured(candidate.executablePath, argvExecutable)
+
+	if m.resolvedExecutable != "" && s.executableUnverified && s.executablePath == "" && strings.TrimSpace(s.CommandLine) == "" &&
+		sameControlPath(s.Executable, filepath.Base(m.resolvedExecutable)) {
+		return controlCandidateVerdict{warning: fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件，拒绝终止", hostTypeLabel(m.hostType), s.PID)}
+	}
+	// Do not infer the process from paths in workspace arguments.
+	if s.PID == m.selfPid || isStudioProcess(processExecutable(s)) {
+		if configured {
+			return controlCandidateVerdict{warning: fmt.Errorf("配置的 %s 进程 PID %d 与 Studio 身份冲突，拒绝终止", hostTypeLabel(m.hostType), s.PID)}
+		}
+		return controlCandidateVerdict{}
+	}
+	if m.switchOnly && m.hostType == model.HostTypeCLI && isLanguageServerProcess(s) {
+		if _, known := languageServerHost(s); !known {
+			return controlCandidateVerdict{warning: fmt.Errorf("语言服务进程 PID %d 的 CLI 归属未知，未终止，请在终端手动重新启动 CLI", s.PID)}
+		}
+	}
+	if uncertainLanguageServerTarget(s, m.hostType) {
+		if m.switchOnly {
+			return controlCandidateVerdict{warning: fmt.Errorf("无法确认语言服务进程 PID %d 的宿主归属，未终止 %s", s.PID, hostTypeLabel(m.hostType))}
+		}
+		return controlCandidateVerdict{}
+	}
+	// A language server is not an independent termination target, but it
+	// must not be mistaken for an already stopped host.
+	if m.hostType != model.HostTypeCLI && isLanguageServerProcess(s) {
+		if owner, known := languageServerHost(s); known && owner == m.hostType {
+			return controlCandidateVerdict{languageServerPID: s.PID}
+		}
+		if configured {
+			return controlCandidateVerdict{warning: fmt.Errorf("配置的 %s 进程 PID %d 是无法安全控制的语言服务", hostTypeLabel(m.hostType), s.PID)}
+		}
+		return controlCandidateVerdict{}
+	}
+	if m.hostType != model.HostTypeCLI && hasCommandFlag(s.CommandLine, "--type") {
+		return controlCandidateVerdict{}
+	}
+
+	matches := configured
+	switch m.hostType {
+	case model.HostTypeIDE, model.HostTypeExtension:
+		matches = matches || trustedEditorMain(candidate) == m.hostType
+	case model.HostTypeApp, model.HostTypeCLI:
+		matches = matches || trustedDefaultControlPath(candidate, m.hostType)
+	}
+	if !matches && argvExecutable != "" {
+		candidate.executablePath = argvExecutable
+		matches = trustedEditorMain(candidate) == m.hostType || trustedDefaultControlPath(candidate, m.hostType)
+	}
+
+	cliArgv := ""
+	if m.hostType == model.HostTypeCLI {
+		cliArgv = commandExecutable(s.CommandLine)
+	}
+	candidatePath := m.isCLICandidatePath(s, cliArgv)
+	if m.hostType == model.HostTypeCLI && (isLanguageServerProcess(s) || hasCommandFlag(s.CommandLine, "--hub") || hasCommandFlag(s.CommandLine, "--hub-port")) {
+		owner, known := languageServerHost(s)
+		if known && owner != model.HostTypeCLI {
+			return controlCandidateVerdict{}
+		}
+		if !known {
+			if matches || candidatePath {
+				return controlCandidateVerdict{warning: fmt.Errorf("无法确认语言服务进程 PID %d 是否属于 CLI，拒绝终止", s.PID)}
+			}
+			return controlCandidateVerdict{}
+		}
+	}
+	if m.hostType == model.HostTypeCLI && (matches || candidatePath) && strings.TrimSpace(s.CommandLine) == "" {
+		return controlCandidateVerdict{warning: fmt.Errorf("无法确认 CLI 进程 PID %d 的命令行，拒绝终止", s.PID)}
+	}
+	if !matches {
+		if candidatePath {
+			return controlCandidateVerdict{warning: fmt.Errorf("无法确认 CLI 候选进程 PID %d 的安装身份，拒绝终止", s.PID)}
+		}
+		if s.executableUnverified {
+			for _, executable := range m.configuredCandidates {
+				if commandMatchesExecutable(s.CommandLine, executable) {
+					return controlCandidateVerdict{warning: fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件，拒绝终止", hostTypeLabel(m.hostType), s.PID)}
+				}
+			}
+		}
+		return controlCandidateVerdict{}
+	}
+	if s.PID <= 0 || s.executableUnverified || s.executablePath == "" || s.startTimeUnverified || s.startTime == 0 {
+		return controlCandidateVerdict{warning: fmt.Errorf("无法确认 %s 进程 PID %d 的可执行文件或启动时间，拒绝终止", hostTypeLabel(m.hostType), s.PID)}
+	}
+	return controlCandidateVerdict{matched: true}
+}
+
 func (p *ProcessManager) findControlHostProcessesContext(parent context.Context, hostType model.HostType, switchOnly bool) ([]ProcessSnapshot, error) {
 	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
 
-	if hostType == model.HostTypeVSCode {
-		hostType = model.HostTypeExtension
-	}
+	hostType = canonicalHostType(hostType)
 	custom := p.customHostPath(hostType)
 	var resolvedExecutable string
 	var configuredCandidates []string
@@ -430,9 +577,6 @@ func (p *ProcessManager) findControlHostProcessesContext(parent context.Context,
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	selfPid := os.Getpid()
-	var processes []ProcessSnapshot
-	var languageServerPID int
 	configuredEditors := make(map[model.HostType]string)
 	for _, editor := range []model.HostType{model.HostTypeIDE, model.HostTypeExtension} {
 		if editorCustom := p.customHostPath(editor); editorCustom != "" {
@@ -443,133 +587,32 @@ func (p *ProcessManager) findControlHostProcessesContext(parent context.Context,
 			}
 		}
 	}
-	var warnings []error
-processLoop:
-	for _, s := range resolveProcessAncestry(snapshots, configuredEditors) {
-		// An argv-only path can identify a possible target, but cannot authorize
-		// a signal without the independently verified executable and start time.
-		candidate := s
-		var argvExecutable string
-		if s.executablePath == "" || s.executableUnverified {
-			argvExecutable = commandExecutable(s.CommandLine)
-		}
-		if candidate.executablePath == "" {
-			candidate.executablePath = argvExecutable
-		}
-		candidate.executableUnverified = false
-		configured := sameControlPath(candidate.executablePath, resolvedExecutable) || sameControlPath(argvExecutable, resolvedExecutable)
-		if !configured && candidate.executablePath != "" && resolvedExecutable != "" {
-			if real, err := filepath.EvalSymlinks(candidate.executablePath); err == nil {
-				configured = sameControlPath(real, resolvedExecutable)
-			}
-		}
-		if !configured && argvExecutable != "" && resolvedExecutable != "" {
-			if real, err := filepath.EvalSymlinks(argvExecutable); err == nil {
-				configured = sameControlPath(real, resolvedExecutable)
-			}
-		}
-		if resolvedExecutable != "" && s.executableUnverified && s.executablePath == "" && strings.TrimSpace(s.CommandLine) == "" &&
-			sameControlPath(s.Executable, filepath.Base(resolvedExecutable)) {
-			warnings = append(warnings, fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件，拒绝终止", hostTypeLabel(hostType), s.PID))
-			continue processLoop
-		}
-		// Do not infer the process from paths in workspace arguments.
-		if s.PID == selfPid || isStudioProcess(processExecutable(s)) {
-			if configured {
-				warnings = append(warnings, fmt.Errorf("配置的 %s 进程 PID %d 与 Studio 身份冲突，拒绝终止", hostTypeLabel(hostType), s.PID))
-				continue processLoop
-			}
-			continue
-		}
 
-		if switchOnly && hostType == model.HostTypeCLI && isLanguageServerProcess(s) {
-			if _, known := languageServerHost(s); !known {
-				warnings = append(warnings, fmt.Errorf("语言服务进程 PID %d 的 CLI 归属未知，未终止，请在终端手动重新启动 CLI", s.PID))
-				continue processLoop
-			}
-		}
-		if uncertainLanguageServerTarget(s, hostType) {
-			// 归属不明的语言服务不是终止目标，也不阻断指定宿主的关闭。
-			if switchOnly {
-				warnings = append(warnings, fmt.Errorf("无法确认语言服务进程 PID %d 的宿主归属，未终止 %s", s.PID, hostTypeLabel(hostType)))
-			}
-			continue processLoop
-		}
-		// A language server is not an independent termination target, but it
-		// must not be mistaken for an already stopped host.
-		if hostType != model.HostTypeCLI && isLanguageServerProcess(s) {
-			if owner, known := languageServerHost(s); known && owner == hostType {
-				languageServerPID = s.PID
-			} else if configured {
-				warnings = append(warnings, fmt.Errorf("配置的 %s 进程 PID %d 是无法安全控制的语言服务", hostTypeLabel(hostType), s.PID))
-				continue processLoop
-			}
+	matcher := controlProcessMatcher{
+		hostType:             hostType,
+		switchOnly:           switchOnly,
+		selfPid:              os.Getpid(),
+		custom:               custom,
+		resolvedExecutable:   resolvedExecutable,
+		configuredCandidates: configuredCandidates,
+		cliCandidates:        cliCandidates,
+	}
+	var processes []ProcessSnapshot
+	var languageServerPID int
+	var warnings []error
+	for _, s := range resolveProcessAncestry(snapshots, configuredEditors) {
+		verdict := matcher.classifyCandidate(s)
+		if verdict.warning != nil {
+			warnings = append(warnings, verdict.warning)
 			continue
 		}
-		if hostType != model.HostTypeCLI && hasCommandFlag(s.CommandLine, "--type") {
+		if verdict.languageServerPID > 0 {
+			languageServerPID = verdict.languageServerPID
 			continue
 		}
-		matches := configured
-		switch hostType {
-		case model.HostTypeIDE, model.HostTypeExtension:
-			matches = matches || trustedEditorMain(candidate) == hostType
-		case model.HostTypeApp, model.HostTypeCLI:
-			matches = matches || trustedDefaultControlPath(candidate, hostType)
+		if verdict.matched {
+			processes = append(processes, s)
 		}
-		if !matches && argvExecutable != "" {
-			candidate.executablePath = argvExecutable
-			matches = trustedEditorMain(candidate) == hostType || trustedDefaultControlPath(candidate, hostType)
-		}
-		// argv[0] is a candidate hint only, including when the verified image
-		// differs (for example, a launcher or a spoofed process name).
-		cliArgv := ""
-		if hostType == model.HostTypeCLI {
-			cliArgv = commandExecutable(s.CommandLine)
-		}
-		candidatePath := sameControlPath(cliArgv, resolvedExecutable) || sameControlPath(cliArgv, custom)
-		for _, executable := range cliCandidates {
-			if sameControlPath(s.executablePath, executable) || sameControlPath(cliArgv, executable) {
-				candidatePath = true
-				break
-			}
-		}
-		if hostType == model.HostTypeCLI && (isLanguageServerProcess(s) || hasCommandFlag(s.CommandLine, "--hub") || hasCommandFlag(s.CommandLine, "--hub-port")) {
-			owner, known := languageServerHost(s)
-			if known && owner != model.HostTypeCLI {
-				continue
-			}
-			if !known {
-				if matches || candidatePath {
-					warnings = append(warnings, fmt.Errorf("无法确认语言服务进程 PID %d 是否属于 CLI，拒绝终止", s.PID))
-					continue processLoop
-				}
-				continue
-			}
-		}
-		if hostType == model.HostTypeCLI && (matches || candidatePath) && strings.TrimSpace(s.CommandLine) == "" {
-			warnings = append(warnings, fmt.Errorf("无法确认 CLI 进程 PID %d 的命令行，拒绝终止", s.PID))
-			continue processLoop
-		}
-		if !matches {
-			if candidatePath {
-				warnings = append(warnings, fmt.Errorf("无法确认 CLI 候选进程 PID %d 的安装身份，拒绝终止", s.PID))
-				continue processLoop
-			}
-			if s.executableUnverified {
-				for _, executable := range configuredCandidates {
-					if commandMatchesExecutable(s.CommandLine, executable) {
-						warnings = append(warnings, fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件，拒绝终止", hostTypeLabel(hostType), s.PID))
-						continue processLoop
-					}
-				}
-			}
-			continue
-		}
-		if s.PID <= 0 || s.executableUnverified || s.executablePath == "" || s.startTimeUnverified || s.startTime == 0 {
-			warnings = append(warnings, fmt.Errorf("无法确认 %s 进程 PID %d 的可执行文件或启动时间，拒绝终止", hostTypeLabel(hostType), s.PID))
-			continue processLoop
-		}
-		processes = append(processes, s)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err

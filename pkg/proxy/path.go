@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
@@ -48,13 +47,55 @@ func NormalizeProxyPath(path string) string {
 	return normalized
 }
 
+// ClientSourceResolver 抽象宿主侧来源判定能力，避免 pkg/proxy 直接依赖 pkg/host。
+type ClientSourceResolver interface {
+	IsKnownVsCodeSession(sessionID string) bool
+	ResolvePortClient(remotePort, proxyPort int) string
+}
+
+// ClientSourceDetectors 以纯函数回调实现 ClientSourceResolver，方便组合根按需装配。
+type ClientSourceDetectors struct {
+	IsKnownVsCodeSessionFn func(sessionID string) bool
+	ResolvePortClientFn    func(remotePort, proxyPort int) string
+}
+
+func (d ClientSourceDetectors) IsKnownVsCodeSession(sessionID string) bool {
+	if d.IsKnownVsCodeSessionFn == nil {
+		return false
+	}
+	return d.IsKnownVsCodeSessionFn(sessionID)
+}
+
+func (d ClientSourceDetectors) ResolvePortClient(remotePort, proxyPort int) string {
+	if d.ResolvePortClientFn == nil {
+		return ""
+	}
+	return d.ResolvePortClientFn(remotePort, proxyPort)
+}
+
 // DetectClientSource 精准探测请求发起方宿主身份
 var (
 	sessionSourceCache sync.Map // sessionID (lowercase) -> clientSource
 
 	parentSessionResolverMu     sync.RWMutex
 	globalParentSessionResolver func(string) string = model.ParseParentSessionID
+
+	clientSourceResolverMu     sync.RWMutex
+	globalClientSourceResolver ClientSourceResolver
 )
+
+// SetDefaultClientSourceResolver 注入全局默认宿主来源探测器（由组合根在启动时装配）。
+func SetDefaultClientSourceResolver(resolver ClientSourceResolver) {
+	clientSourceResolverMu.Lock()
+	defer clientSourceResolverMu.Unlock()
+	globalClientSourceResolver = resolver
+}
+
+func getClientSourceResolver() ClientSourceResolver {
+	clientSourceResolverMu.RLock()
+	defer clientSourceResolverMu.RUnlock()
+	return globalClientSourceResolver
+}
 
 // SetDefaultParentSessionResolver 注入全局默认父会话解析器（供 DetectClientSource / DetectIsSubagent 使用）
 func SetDefaultParentSessionResolver(resolver func(string) string) {
@@ -172,9 +213,9 @@ func DetectClientSource(r *http.Request, sessionIDOpt ...string) string {
 	}
 
 	// 5. 核心防御：通过 VS Code 官方状态库判定 session_id（或其父会话）是否发自 VS Code 官方扩展
-	if sessionID != "" {
-		vsCodeHelper := host.GetDefaultVsCodeSessionHelper()
-		if vsCodeHelper.IsKnownVsCodeSession(sessionID) || (parentSessionID != "" && vsCodeHelper.IsKnownVsCodeSession(parentSessionID)) {
+	resolver := getClientSourceResolver()
+	if sessionID != "" && resolver != nil {
+		if resolver.IsKnownVsCodeSession(sessionID) || (parentSessionID != "" && resolver.IsKnownVsCodeSession(parentSessionID)) {
 			sessionSourceCache.Store(sessionID, "VS Code")
 			if parentSessionID != "" {
 				sessionSourceCache.Store(parentSessionID, "VS Code")
@@ -185,12 +226,12 @@ func DetectClientSource(r *http.Request, sessionIDOpt ...string) string {
 
 	// 6. 端口反查：利用本地 TCP Socket 临时端口反查发起端真实进程
 	remotePort := extractRemotePort(r.RemoteAddr)
-	if remotePort > 0 {
+	if remotePort > 0 && resolver != nil {
 		proxyPort := extractRemotePort(r.Host)
 		if proxyPort <= 0 {
 			proxyPort = model.DefaultGoProxyPort
 		}
-		if resolved := host.GetDefaultPortHostTracker().ResolveClient(remotePort, proxyPort); resolved != "" {
+		if resolved := resolver.ResolvePortClient(remotePort, proxyPort); resolved != "" {
 			if sessionID != "" {
 				sessionSourceCache.Store(sessionID, resolved)
 			}

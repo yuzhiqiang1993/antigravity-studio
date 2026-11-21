@@ -201,33 +201,66 @@ func (r *InFlightRegistry) RefreshAccountQuotas(accountID string) {
 	}
 }
 
-// RegisterSession 注册新的在途请求会话，返回生成的或传入的 requestID。
-// opts 支持 RequestPurposeInfo，让提示词优化在首次广播前即具备辅助身份且不替换主会话索引。
+// RegisterSessionParams 强类型描述在途会话注册参数，避免生产代码依赖弱类型 opts ...any。
+type RegisterSessionParams struct {
+	Request     *http.Request
+	SessionID   string
+	Host        string
+	Email       string
+	ModelName   string
+	IsSubagent  bool
+	IsOfficial  bool
+	AccountID   string
+	Attribution model.SessionAttribution
+	Purpose     RequestPurposeInfo
+}
+
+// RegisterSession 注册新的在途请求会话，返回生成的或传入的 requestID（保留变参重载兼容已有单测）。
 func (r *InFlightRegistry) RegisterSession(
 	req *http.Request,
 	sessionID, host, email, modelName string,
 	isSubagent bool,
 	opts ...any,
 ) string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	isOfficial := true
-	accountID := ""
-	var attribution model.SessionAttribution
-	var purpose RequestPurposeInfo
+	params := RegisterSessionParams{
+		Request:    req,
+		SessionID:  sessionID,
+		Host:       host,
+		Email:      email,
+		ModelName:  modelName,
+		IsSubagent: isSubagent,
+		IsOfficial: true,
+	}
 	for _, opt := range opts {
 		switch v := opt.(type) {
 		case bool:
-			isOfficial = v
+			params.IsOfficial = v
 		case string:
-			accountID = v
+			params.AccountID = v
 		case model.SessionAttribution:
-			attribution = v
+			params.Attribution = v
 		case RequestPurposeInfo:
-			purpose = v
+			params.Purpose = v
 		}
 	}
+	return r.RegisterSessionWithParams(params)
+}
+
+// RegisterSessionWithParams 以强类型参数注册新的在途请求会话。
+func (r *InFlightRegistry) RegisterSessionWithParams(params RegisterSessionParams) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	req := params.Request
+	sessionID := params.SessionID
+	host := params.Host
+	email := params.Email
+	modelName := params.ModelName
+	isSubagent := params.IsSubagent
+	isOfficial := params.IsOfficial
+	accountID := params.AccountID
+	attribution := params.Attribution
+	purpose := params.Purpose
 
 	reqID := generateRequestID(req)
 	sessID := sessionID

@@ -281,6 +281,14 @@ func ConvertStream(
 	return ConvertStreamWithStart(w, body, providerProtocol, downstream, cloudCode, modelID, time.Time{}, onChunk, onModel...)
 }
 
+// ConvertStreamHooks 描述协议转换流期间的可选回调，允许上层复用单次 SSE 拆帧做实时观测，避免 TeeReader 二次解析。
+type ConvertStreamHooks struct {
+	OnChunk        func(tokens int, isFirst bool)
+	OnPayloadBytes func(payload []byte)
+	OnDoneMarker   func()
+	OnModel        []func(string)
+}
+
 // ConvertStreamWithStart 使用请求进入 handler 时的起点统计流式指标。
 func ConvertStreamWithStart(
 	w http.ResponseWriter,
@@ -293,6 +301,23 @@ func ConvertStreamWithStart(
 	onChunk func(tokens int, isFirst bool),
 	onModel ...func(string),
 ) (*SSEMetrics, error) {
+	return ConvertStreamWithHooks(w, body, providerProtocol, downstream, cloudCode, modelID, start, ConvertStreamHooks{
+		OnChunk: onChunk,
+		OnModel: onModel,
+	})
+}
+
+// ConvertStreamWithHooks 把上游 SSE 流转换为下游协议 SSE 流，并复用单次 SSE 拆帧向观测器投喂载荷。
+func ConvertStreamWithHooks(
+	w http.ResponseWriter,
+	body io.Reader,
+	providerProtocol string,
+	downstream DownstreamProtocol,
+	cloudCode bool,
+	modelID string,
+	start time.Time,
+	hooks ConvertStreamHooks,
+) (*SSEMetrics, error) {
 	adapter, ok := protocolAdapters[providerProtocol]
 	if !ok {
 		return nil, &conversionFailure{source: "UPSTREAM_PROTOCOL", err: fmt.Errorf("暂不支持的 Provider 协议: %s", providerProtocol)}
@@ -301,11 +326,7 @@ func ConvertStreamWithStart(
 		return nil, &conversionFailure{source: "STUDIO_ADAPTER", err: fmt.Errorf("暂不支持的下游协议: %s", downstream)}
 	}
 	flusher, _ := w.(http.Flusher)
-
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
+	setSSEHeaders(w)
 
 	if start.IsZero() {
 		start = time.Now()
@@ -321,6 +342,8 @@ func ConvertStreamWithStart(
 	var outputChars int
 	sawFirst := false
 	responseModelID := ""
+	onChunk := hooks.OnChunk
+	onModel := hooks.OnModel
 
 	var downstreamWriteErr error
 	writeFrames := func(frames []string) {
@@ -352,184 +375,159 @@ func ConvertStreamWithStart(
 	dataEvents, decodedEvents := 0, 0
 	sawDone := false
 
-	eventCh := make(chan sseEventReadResult)
-	nextRead := make(chan struct{})
-	stopRead := make(chan struct{})
-	defer close(stopRead)
-	go func() {
-		defer close(eventCh)
-		for {
-			payload, event, done, err := readSSEEvent(reader)
-			select {
-			case eventCh <- sseEventReadResult{payload: payload, event: event, done: done, err: err}:
-			case <-stopRead:
-				return
-			}
-			if err != nil || done {
-				return
-			}
-			select {
-			case <-nextRead:
-			case <-stopRead:
-				return
-			}
-		}
-	}()
-
-	keepAliveInterval := currentSSEKeepAliveInterval()
-	keepAliveTimer := time.NewTimer(keepAliveInterval)
-	defer keepAliveTimer.Stop()
-
-	for {
-		var readRes sseEventReadResult
-		var ok bool
-		select {
-		case readRes, ok = <-eventCh:
-			if !keepAliveTimer.Stop() {
-				select {
-				case <-keepAliveTimer.C:
-				default:
+	pumpErr := pumpWithKeepAlive[sseEventReadResult](
+		currentSSEKeepAliveInterval(),
+		func(emit func(sseEventReadResult, bool) bool) {
+			for {
+				payload, event, done, err := readSSEEvent(reader)
+				hasNext := err == nil && !done
+				if !emit(sseEventReadResult{payload: payload, event: event, done: done, err: err}, hasNext) || !hasNext {
+					return
 				}
 			}
-			keepAliveTimer.Reset(keepAliveInterval)
-			if !ok {
-				readRes.err = io.EOF
-			}
-		case <-keepAliveTimer.C:
+		},
+		func() error {
 			writeFrames([]string{": keepalive\n\n"})
 			if downstreamWriteErr != nil {
 				closeReaderIfCloser(body)
-				return metrics, &conversionFailure{source: "DOWNSTREAM_TRANSPORT", err: downstreamWriteErr}
+				return &conversionFailure{source: "DOWNSTREAM_TRANSPORT", err: downstreamWriteErr}
 			}
-			keepAliveTimer.Reset(keepAliveInterval)
-			continue
-		}
+			return nil
+		},
+		func(readRes sseEventReadResult) (bool, error) {
+			payload, event, done, err := readRes.payload, readRes.event, readRes.done, readRes.err
+			if err != nil {
+				if errors.Is(err, io.EOF) {
+					return true, nil
+				}
+				var protocolErr *sseProtocolError
+				if errors.As(err, &protocolErr) {
+					_, failErr := failStream("UPSTREAM_PROTOCOL", protocolErr)
+					return true, failErr
+				}
+				_, failErr := failStream("UPSTREAM_TRANSPORT", err)
+				return true, failErr
+			}
+			dataEvents++
+			if done {
+				sawDone = true
+				completed = completed || adapter.doneMarkerCompletes
+				if hooks.OnDoneMarker != nil {
+					hooks.OnDoneMarker()
+				}
+				return true, nil
+			}
+			if payload == "" {
+				return false, nil
+			}
 
-		payload, event, done, err := readRes.payload, readRes.event, readRes.done, readRes.err
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				break
+			payloadBytes := []byte(payload)
+			if hooks.OnPayloadBytes != nil {
+				hooks.OnPayloadBytes(payloadBytes)
 			}
-			var protocolErr *sseProtocolError
-			if errors.As(err, &protocolErr) {
-				return failStream("UPSTREAM_PROTOCOL", protocolErr)
-			}
-			return failStream("UPSTREAM_TRANSPORT", err)
-		}
-		dataEvents++
-		if done {
-			sawDone = true
-			completed = completed || adapter.doneMarkerCompletes
-			break
-		}
-		if payload == "" {
-			select {
-			case nextRead <- struct{}{}:
-			case <-stopRead:
-			}
-			continue
-		}
-
-		payloadBytes := []byte(payload)
-		if providerProtocol == model.ProtocolOpenAIResponses || providerProtocol == model.ProtocolAnthropicMessages {
-			var root map[string]json.RawMessage
-			if json.Unmarshal(payloadBytes, &root) == nil && root != nil {
-				_, hasType := root["type"]
-				_, hasError := root["error"]
-				// 显式 type 不覆盖；错误负载优先于 event 中的完成标记。
-				if !hasType && (hasError || (event != "" && event != "message")) {
-					if hasError {
-						event = "error"
-					}
-					root["type"], _ = json.Marshal(event)
-					payloadBytes, _ = json.Marshal(root)
-				}
-			}
-		}
-		chunks, decodeErr := decoder.Decode(payloadBytes)
-		if decodeErr != nil {
-			return failStream("UPSTREAM_PROTOCOL", decodeErr)
-		}
-		if len(chunks) > 0 {
-			decodedEvents++
-		}
-		if adapter.streamCompleted(payloadBytes, chunks) {
-			completed = true
-		}
-		for _, chunk := range chunks {
-			replayObserver.Observe(chunk)
-			chunk, keep := normalizeChunkForDownstream(chunk, providerProtocol, downstream)
-			if !keep {
-				continue
-			}
-			if chunk.Kind == NeutralChunkError {
-				metrics.ResponseError = true
-				failed = true
-			}
-			if chunk.Kind == NeutralChunkMetadata && responseModelID == "" && chunk.ModelID != "" {
-				responseModelID = chunk.ModelID
-				notifyResponseModel(responseModelID, onModel)
-			}
-			if chunk.Kind == NeutralChunkText || chunk.Kind == NeutralChunkReasoning {
-				outputChars += utf8.RuneCountInString(chunk.Text)
-				elapsed := time.Since(start).Milliseconds()
-				if chunk.Kind == NeutralChunkText && chunk.Text != "" && firstTextMs == 0 {
-					firstTextMs = elapsed
-					if firstTextMs <= 0 {
-						firstTextMs = 1
+			if providerProtocol == model.ProtocolOpenAIResponses || providerProtocol == model.ProtocolAnthropicMessages {
+				var root map[string]json.RawMessage
+				if json.Unmarshal(payloadBytes, &root) == nil && root != nil {
+					_, hasType := root["type"]
+					_, hasError := root["error"]
+					// 显式 type 不覆盖；错误负载优先于 event 中的完成标记。
+					if !hasType && (hasError || (event != "" && event != "message")) {
+						if hasError {
+							event = "error"
+						}
+						root["type"], _ = json.Marshal(event)
+						payloadBytes, _ = json.Marshal(root)
 					}
 				}
-				if !sawFirst && chunk.Text != "" {
-					sawFirst = true
-					firstTokenMs = elapsed
-					if firstTokenMs <= 0 {
-						firstTokenMs = 1
-					}
-					if onChunk != nil {
-						onChunk(estimateTokens(chunk.Text), true)
-					}
-				} else if onChunk != nil {
-					onChunk(estimateTokens(chunk.Text), false)
+			}
+			chunks, decodeErr := decoder.Decode(payloadBytes)
+			if decodeErr != nil {
+				_, failErr := failStream("UPSTREAM_PROTOCOL", decodeErr)
+				return true, failErr
+			}
+			if len(chunks) > 0 {
+				decodedEvents++
+			}
+			if adapter.streamCompleted(payloadBytes, chunks) {
+				completed = true
+			}
+			for _, chunk := range chunks {
+				replayObserver.Observe(chunk)
+				chunk, keep := normalizeChunkForDownstream(chunk, providerProtocol, downstream)
+				if !keep {
+					continue
 				}
-				if chunk.Text != "" {
+				if chunk.Kind == NeutralChunkError {
+					metrics.ResponseError = true
+					failed = true
+				}
+				if chunk.Kind == NeutralChunkMetadata && responseModelID == "" && chunk.ModelID != "" {
+					responseModelID = chunk.ModelID
+					notifyResponseModel(responseModelID, onModel)
+				}
+				if chunk.Kind == NeutralChunkText || chunk.Kind == NeutralChunkReasoning {
+					outputChars += utf8.RuneCountInString(chunk.Text)
+					elapsed := time.Since(start).Milliseconds()
+					if chunk.Kind == NeutralChunkText && chunk.Text != "" && firstTextMs == 0 {
+						firstTextMs = elapsed
+						if firstTextMs <= 0 {
+							firstTextMs = 1
+						}
+					}
+					if !sawFirst && chunk.Text != "" {
+						sawFirst = true
+						firstTokenMs = elapsed
+						if firstTokenMs <= 0 {
+							firstTokenMs = 1
+						}
+						if onChunk != nil {
+							onChunk(estimateTokens(chunk.Text), true)
+						}
+					} else if onChunk != nil {
+						onChunk(estimateTokens(chunk.Text), false)
+					}
+					if chunk.Text != "" {
+						lastTokenMs = max(elapsed, firstTokenMs)
+					}
+				}
+				if chunk.Kind == NeutralChunkToolCall && (chunk.ToolName != "" || chunk.ArgsText != "") {
+					outputChars += utf8.RuneCountInString(chunk.ToolName) + utf8.RuneCountInString(chunk.ArgsText)
+					elapsed := time.Since(start).Milliseconds()
+					if !sawFirst {
+						sawFirst = true
+						firstTokenMs = elapsed
+						if firstTokenMs <= 0 {
+							firstTokenMs = 1
+						}
+						if onChunk != nil {
+							tokens := max(1, (len(chunk.ToolName)+len(chunk.ArgsText))/3)
+							onChunk(tokens, true)
+						}
+					} else if onChunk != nil && len(chunk.ArgsText) > 0 {
+						onChunk(max(1, len(chunk.ArgsText)/3), false)
+					}
 					lastTokenMs = max(elapsed, firstTokenMs)
 				}
-			}
-			if chunk.Kind == NeutralChunkToolCall && (chunk.ToolName != "" || chunk.ArgsText != "") {
-				outputChars += utf8.RuneCountInString(chunk.ToolName) + utf8.RuneCountInString(chunk.ArgsText)
-				elapsed := time.Since(start).Milliseconds()
-				if !sawFirst {
-					sawFirst = true
-					firstTokenMs = elapsed
-					if firstTokenMs <= 0 {
-						firstTokenMs = 1
-					}
-					if onChunk != nil {
-						tokens := max(1, (len(chunk.ToolName)+len(chunk.ArgsText))/3)
-						onChunk(tokens, true)
-					}
-				} else if onChunk != nil && len(chunk.ArgsText) > 0 {
-					onChunk(max(1, len(chunk.ArgsText)/3), false)
+				writeFrames(encoder.Encode(chunk))
+				if downstreamWriteErr != nil {
+					closeReaderIfCloser(body)
+					return true, &conversionFailure{source: "DOWNSTREAM_TRANSPORT", err: downstreamWriteErr}
 				}
-				lastTokenMs = max(elapsed, firstTokenMs)
+				if errored, ok := encoder.(interface{ Failure() error }); ok && chunk.Kind != NeutralChunkError && errored.Failure() != nil {
+					metrics.ResponseError = true
+					return true, &conversionFailure{source: "STUDIO_ADAPTER", err: errored.Failure()}
+				}
+				if chunk.Kind == NeutralChunkError {
+					_, failErr := failStream("UPSTREAM_PROTOCOL", fmt.Errorf("上游返回错误事件: %s", chunk.ErrMessage))
+					return true, failErr
+				}
 			}
-			writeFrames(encoder.Encode(chunk))
-			if downstreamWriteErr != nil {
-				closeReaderIfCloser(body)
-				return metrics, &conversionFailure{source: "DOWNSTREAM_TRANSPORT", err: downstreamWriteErr}
-			}
-			if errored, ok := encoder.(interface{ Failure() error }); ok && chunk.Kind != NeutralChunkError && errored.Failure() != nil {
-				metrics.ResponseError = true
-				return metrics, &conversionFailure{source: "STUDIO_ADAPTER", err: errored.Failure()}
-			}
-			if chunk.Kind == NeutralChunkError {
-				return failStream("UPSTREAM_PROTOCOL", fmt.Errorf("上游返回错误事件: %s", chunk.ErrMessage))
-			}
-		}
-		select {
-		case nextRead <- struct{}{}:
-		case <-stopRead:
-		}
+			return false, nil
+		},
+		nil,
+	)
+	if pumpErr != nil {
+		return metrics, pumpErr
 	}
 
 	if !completed {

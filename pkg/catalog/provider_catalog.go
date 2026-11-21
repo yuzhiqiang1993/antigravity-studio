@@ -123,34 +123,7 @@ func catalogErrorHint(statusCode int) string {
 
 // applyCatalogAuth 按协议注入鉴权头，并合并 Provider 自定义头。
 func applyCatalogAuth(req *http.Request, provider model.Provider) {
-	apiKey := ""
-	if provider.APIKey != nil {
-		apiKey = strings.TrimSpace(*provider.APIKey)
-	}
-	if apiKey != "" {
-		switch provider.Protocol {
-		case model.ProtocolAnthropicMessages:
-			req.Header.Set("x-api-key", apiKey)
-			req.Header.Set("anthropic-version", "2023-06-01")
-			// 部分网关只认 Bearer，双写以兼容
-			req.Header.Set("Authorization", "Bearer "+apiKey)
-		case model.ProtocolGeminiGenerateContent:
-			req.Header.Set("x-goog-api-key", apiKey)
-			req.Header.Set("Authorization", "Bearer "+apiKey)
-		default:
-			req.Header.Set("Authorization", "Bearer "+apiKey)
-		}
-	}
-	for key, value := range provider.Headers {
-		if strings.TrimSpace(key) != "" {
-			req.Header.Set(key, value)
-		}
-	}
-	for key, value := range provider.HeaderOverrides {
-		if strings.TrimSpace(key) != "" {
-			req.Header.Set(key, value)
-		}
-	}
+	network.ApplyProviderHeaders(req.Header, provider, network.WithDualBearerCompat())
 }
 
 // ParseModelCatalog 宽容解析模型列表响应。

@@ -1,4 +1,4 @@
-package store
+package usage
 
 import (
 	"bufio"
@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 	"io"
 	"math"
 	"os"
@@ -22,11 +23,11 @@ func parseTimestampMessage(timestampBytes []byte) (int64, string) {
 	if len(timestampBytes) == 0 {
 		return 0, ""
 	}
-	fields, err := ReadProtoFields(timestampBytes)
+	fields, err := store.ReadProtoFields(timestampBytes)
 	if err != nil {
 		return 0, ""
 	}
-	secField := FindProtoField(fields, 1, wireVarint)
+	secField := store.FindProtoField(fields, 1, store.WireVarint)
 	if secField == nil || secField.Varint == 0 {
 		return 0, ""
 	}
@@ -35,7 +36,7 @@ func parseTimestampMessage(timestampBytes []byte) (int64, string) {
 		return 0, ""
 	}
 	var nanos int64
-	if nanoField := FindProtoField(fields, 2, wireVarint); nanoField != nil {
+	if nanoField := store.FindProtoField(fields, 2, store.WireVarint); nanoField != nil {
 		nanos = int64(nanoField.Varint)
 	}
 	if nanos < 0 || nanos > 999999999 {
@@ -51,15 +52,15 @@ func parseDurationMillis(durationBytes []byte) int64 {
 	if len(durationBytes) == 0 {
 		return 0
 	}
-	fields, err := ReadProtoFields(durationBytes)
+	fields, err := store.ReadProtoFields(durationBytes)
 	if err != nil {
 		return 0
 	}
 	var seconds, nanos int64
-	if secField := FindProtoField(fields, 1, wireVarint); secField != nil && secField.Varint <= math.MaxInt64 {
+	if secField := store.FindProtoField(fields, 1, store.WireVarint); secField != nil && secField.Varint <= math.MaxInt64 {
 		seconds = int64(secField.Varint)
 	}
-	if nanoField := FindProtoField(fields, 2, wireVarint); nanoField != nil && nanoField.Varint <= 999_999_999 {
+	if nanoField := store.FindProtoField(fields, 2, store.WireVarint); nanoField != nil && nanoField.Varint <= 999_999_999 {
 		nanos = int64(nanoField.Varint)
 	}
 	if seconds < 0 || nanos < 0 || seconds > (math.MaxInt64-nanos/1_000_000)/1000 {
@@ -93,19 +94,19 @@ func readStepInfo(db *sql.DB, conversationID, appSource string, fallbackTs int64
 			continue
 		}
 
-		fields, err := ReadProtoFields(metadataBlob)
+		fields, err := store.ReadProtoFields(metadataBlob)
 		if err != nil {
 			continue
 		}
 
 		var stepEpoch int64
 		var stepIso string
-		if tsField := FindProtoField(fields, 1, wireLengthDelim); tsField != nil && len(tsField.Bytes) > 0 {
+		if tsField := store.FindProtoField(fields, 1, store.WireLengthDelim); tsField != nil && len(tsField.Bytes) > 0 {
 			stepEpoch, stepIso = parseTimestampMessage(tsField.Bytes)
 		}
 
 		var stepID string
-		if sidField := FindProtoField(fields, 12, wireLengthDelim); sidField != nil && len(sidField.Bytes) > 0 {
+		if sidField := store.FindProtoField(fields, 12, store.WireLengthDelim); sidField != nil && len(sidField.Bytes) > 0 {
 			stepID = strings.TrimSpace(sidField.AsString())
 		}
 
@@ -114,8 +115,8 @@ func readStepInfo(db *sql.DB, conversationID, appSource string, fallbackTs int64
 		}
 
 		// 无 usage 的普通步骤不是生成调用；显式存在但损坏/缺字段的 usage 则保留不完整标记。
-		if uField := FindProtoField(fields, 9, wireLengthDelim); uField != nil {
-			uFields, usageErr := ReadProtoFields(uField.Bytes)
+		if uField := store.FindProtoField(fields, 9, store.WireLengthDelim); uField != nil {
+			uFields, usageErr := store.ReadProtoFields(uField.Bytes)
 			entry := readConversationUsage(uFields)
 			entry.UsageIncomplete = entry.UsageIncomplete || usageErr != nil
 			entry.RecordID = fmt.Sprintf("%s:%s:steps:%d", appSource, conversationID, stepIdx)
@@ -126,11 +127,11 @@ func readStepInfo(db *sql.DB, conversationID, appSource string, fallbackTs int64
 			if strongUsageResponseID(entry.ResponseID) == "" {
 				entry.UsageIncomplete = true
 			}
-			if modelEnum := FindProtoField(uFields, 1, wireVarint); modelEnum != nil && modelEnum.Varint >= 1000 && modelEnum.Varint <= math.MaxInt32 {
+			if modelEnum := store.FindProtoField(uFields, 1, store.WireVarint); modelEnum != nil && modelEnum.Varint >= 1000 && modelEnum.Varint <= math.MaxInt32 {
 				entry.RawModelID = fmt.Sprintf("MODEL_PLACEHOLDER_M%d", modelEnum.Varint-1000)
 			}
-			entry.ModelID, entry.DisplayName = ResolveModelIdentity(entry.RawModelID, entry.RawDisplayName)
-			entry.IdentityUncertain = usageIdentityUncertain(entry.RawModelID)
+			entry.ModelID, entry.DisplayName = store.ResolveModelIdentity(entry.RawModelID, entry.RawDisplayName)
+			entry.IdentityUncertain = store.UsageIdentityUncertain(entry.RawModelID)
 			entry.TimeEstimated = stepEpoch <= 0
 			if entry.TimeEstimated {
 				stepEpoch = fallbackTs
@@ -293,10 +294,10 @@ func readFallbackTranscript(dbPath, conversationID, appSource string) ([]ParsedE
 }
 
 // readConversationUsage 按 presence 而非数值/字段顺序选取 output。
-func readConversationUsage(fields []ProtoField) ParsedEntry {
+func readConversationUsage(fields []store.ProtoField) ParsedEntry {
 	var entry ParsedEntry
 	readCount := func(number int, required bool) int64 {
-		field := FindProtoField(fields, number, wireVarint)
+		field := store.FindProtoField(fields, number, store.WireVarint)
 		if field == nil {
 			entry.UsageIncomplete = entry.UsageIncomplete || required
 			for _, f := range fields {
@@ -316,9 +317,9 @@ func readConversationUsage(fields []ProtoField) ParsedEntry {
 	entry.CacheRead = readCount(5, false)
 	entry.CacheWrite = readCount(4, false)
 	entry.Reasoning = readCount(9, false)
-	if FindProtoField(fields, 10, wireVarint) != nil {
+	if store.FindProtoField(fields, 10, store.WireVarint) != nil {
 		entry.Output = readCount(10, true)
-		if FindProtoField(fields, 3, wireVarint) != nil {
+		if store.FindProtoField(fields, 3, store.WireVarint) != nil {
 			totalOutput := readCount(3, false)
 			if entry.Output > totalOutput || entry.Reasoning != totalOutput-entry.Output {
 				entry.UsageIncomplete = true
@@ -343,7 +344,7 @@ func readConversationUsage(fields []ProtoField) ParsedEntry {
 		entry.TotalTokens += *count
 	}
 	for _, number := range []int{11, 7} {
-		if field := FindProtoField(fields, number, wireLengthDelim); field != nil {
+		if field := store.FindProtoField(fields, number, store.WireLengthDelim); field != nil {
 			if id := strings.TrimSpace(field.AsString()); id != "" {
 				entry.ResponseID = id
 				break

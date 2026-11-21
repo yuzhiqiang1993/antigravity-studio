@@ -269,6 +269,19 @@ func (o *DefaultStreamObserver) processEvent(now time.Time) {
 	o.parsePayloadBytes(payload, now)
 }
 
+// FeedPayloadBytes 直接投喂单帧已提取的 JSON 载荷（供协议转换流复用单次 SSE 拆帧，消除 TeeReader 双重拆帧）。
+func (o *DefaultStreamObserver) FeedPayloadBytes(payload []byte) {
+	if len(payload) == 0 {
+		return
+	}
+	o.parsePayloadBytes(payload, time.Now())
+}
+
+// ObserveDoneMarker 标记协议转换流已收到 SSE [DONE] 终止帧。
+func (o *DefaultStreamObserver) ObserveDoneMarker() {
+	o.observeDoneMarker()
+}
+
 func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time) {
 	var anyVal any
 	if err := json.Unmarshal(payload, &anyVal); err != nil {
@@ -276,6 +289,15 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 		return
 	}
 	o.parsePayloadValue(anyVal, now)
+}
+
+type sseFrameObservation struct {
+	chunkTokens     int
+	hasText         bool
+	deliversText    bool // 只认正文文本（不含思考、工具参数），用于 first_text_ms。
+	hasThinking     bool
+	frameToolName   string
+	frameToolTarget string
 }
 
 // parsePayloadValue 观测已解码的 SSE 载荷；数组载荷逐元素递归，不再重新编解码。
@@ -308,239 +330,27 @@ func (o *DefaultStreamObserver) parsePayloadValue(anyVal any, now time.Time) {
 	}
 
 	o.responseError = o.responseError || rawResponseFailed(anyVal)
-
 	o.observeUsage(root, effectiveRoot)
 
-	// 3. 提取文本内容与计算该 Chunk 的增量 Token
-	chunkTokens := 0
-	hasText := false
-	// deliversText 只认正文文本（不含思考、工具参数），用于 first_text_ms。
-	deliversText := false
-	hasThinking := false
-	frameToolName := ""
-	frameToolTarget := ""
+	var obs sseFrameObservation
+	o.observeOpenAIChatFrame(root, effectiveRoot, &obs)
+	o.observeAnthropicFrame(effectiveRoot, &obs)
+	o.observeGeminiFrame(root, effectiveRoot, &obs)
+	o.observeResponsesFrame(root, &obs)
 
-	// OpenAI 格式 choices
-	choicesList, okChoices := effectiveRoot["choices"].([]any)
-	if !okChoices {
-		choicesList, okChoices = root["choices"].([]any)
-	}
-	if okChoices && len(choicesList) > 0 {
-		if firstChoice, ok := choicesList[0].(map[string]any); ok {
-			if delta, ok := firstChoice["delta"].(map[string]any); ok {
-				if content, ok := delta["content"].(string); ok && len(content) > 0 {
-					chunkTokens += max(1, len(content)/3)
-					hasText = true
-					deliversText = true
-					o.appendOutputText(content)
-				}
-				if reasoning, ok := delta["reasoning_content"].(string); ok && len(reasoning) > 0 {
-					chunkTokens += max(1, len(reasoning)/3)
-					hasText = true
-					hasThinking = true
-				}
-				if toolCalls, ok := delta["tool_calls"].([]any); ok && len(toolCalls) > 0 {
-					for _, item := range toolCalls {
-						if tc, ok := item.(map[string]any); ok {
-							if fn, ok := tc["function"].(map[string]any); ok {
-								if name, ok := fn["name"].(string); ok && name != "" {
-									o.toolCallName = name
-									chunkTokens += max(1, len(name)/3)
-									hasText = true
-									var callArgs map[string]any
-									if argsStr, ok := fn["arguments"].(string); ok && argsStr != "" {
-										_ = json.Unmarshal([]byte(argsStr), &callArgs)
-									}
-									digest := ExtractToolDigest(name, callArgs)
-									if id, ok := tc["id"].(string); ok {
-										digest.ID = id
-									}
-									frameToolName = name
-									frameToolTarget = digest.Target
-									o.recordToolCall(digest)
-								}
-								if args, ok := fn["arguments"].(string); ok && len(args) > 0 {
-									chunkTokens += max(1, len(args)/3)
-									hasText = true
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-
-	// Anthropic 格式 content_block_start / content_block_delta
-	if stringValue(effectiveRoot, "type") == "content_block_start" {
-		if block, ok := effectiveRoot["content_block"].(map[string]any); ok {
-			blockType := stringValue(block, "type")
-			if blockType == "tool_use" {
-				name := stringValue(block, "name")
-				if name != "" {
-					o.toolCallName = name
-					frameToolName = name
-					frameToolTarget = ""
-					digest := model.ActivityToolCall{
-						ID:   stringValue(block, "id"),
-						Name: name,
-					}
-					o.recordToolCall(digest)
-				}
-			} else if blockType == "thinking" {
-				hasThinking = true
-			}
-			if text := stringValue(block, "text"); text != "" {
-				chunkTokens += max(1, len(text)/3)
-				hasText = true
-				deliversText = true
-				o.appendOutputText(text)
-			}
-		}
-	}
-	if stringValue(effectiveRoot, "type") == "content_block_delta" {
-		if delta, ok := effectiveRoot["delta"].(map[string]any); ok {
-			if text, ok := delta["text"].(string); ok && len(text) > 0 {
-				chunkTokens += max(1, len(text)/3)
-				hasText = true
-				deliversText = true
-				o.appendOutputText(text)
-			}
-			if thinking, ok := delta["thinking"].(string); ok && len(thinking) > 0 {
-				chunkTokens += max(1, len(thinking)/3)
-				hasText = true
-				hasThinking = true
-			}
-			if partialJSON, ok := delta["partial_json"].(string); ok && len(partialJSON) > 0 {
-				chunkTokens += max(1, len(partialJSON)/3)
-				hasText = true
-			}
-		}
-	}
-
-	// Gemini 格式 candidates
-	candidatesList, okCandidates := effectiveRoot["candidates"].([]any)
-	if !okCandidates {
-		candidatesList, okCandidates = root["candidates"].([]any)
-	}
-	if okCandidates && len(candidatesList) > 0 {
-		if firstCand, ok := candidatesList[0].(map[string]any); ok {
-			if content, ok := firstCand["content"].(map[string]any); ok {
-				if parts, ok := content["parts"].([]any); ok {
-					chars := 0
-					for _, p := range parts {
-						if partMap, ok := p.(map[string]any); ok {
-							if sig := firstStringValue([]string{"thoughtSignature", "thought_signature"}, partMap); sig != "" {
-								o.recordThoughtSignature(sig)
-							}
-							thoughtBool, _ := partMap["thought"].(bool)
-							if text, ok := partMap["text"].(string); ok && text != "" {
-								chars += len(text)
-								if thoughtBool {
-									hasThinking = true
-								} else {
-									deliversText = true
-									o.appendOutputText(text)
-								}
-							}
-							if thoughtStr, ok := partMap["thought"].(string); ok && thoughtStr != "" {
-								chars += len(thoughtStr)
-								hasThinking = true
-							}
-							if fc, ok := partMap["functionCall"].(map[string]any); ok {
-								if name, ok := fc["name"].(string); ok && name != "" {
-									o.toolCallName = name
-									chars += len(name)
-									var callArgs map[string]any
-									if args, ok := fc["args"].(map[string]any); ok {
-										callArgs = args
-									}
-									digest := ExtractToolDigest(name, callArgs)
-									if id, ok := fc["id"].(string); ok {
-										digest.ID = id
-									}
-									frameToolName = name
-									frameToolTarget = digest.Target
-									o.recordToolCall(digest)
-								}
-								if args, ok := fc["args"]; ok && args != nil {
-									if argsBytes, err := json.Marshal(args); err == nil {
-										chars += len(argsBytes)
-									}
-								}
-							}
-						}
-					}
-					if chars > 0 {
-						chunkTokens += max(1, chars/3)
-						hasText = true
-					}
-				}
-			}
-		}
-	}
-
-	// OpenAI Responses 流事件：此前完全未解析，导致该协议的 TTFT/TPS 缺失。
-	switch stringValue(root, "type") {
-	case "response.output_text.delta":
-		if delta := stringValue(root, "delta"); delta != "" {
-			chunkTokens += max(1, len(delta)/3)
-			hasText = true
-			deliversText = true
-			o.appendOutputText(delta)
-		}
-	case "response.reasoning_text.delta", "response.reasoning_summary_text.delta":
-		if delta := stringValue(root, "delta"); delta != "" {
-			chunkTokens += max(1, len(delta)/3)
-			hasText = true
-			hasThinking = true
-		}
-	case "response.function_call_arguments.delta":
-		if delta := stringValue(root, "delta"); delta != "" {
-			chunkTokens += max(1, len(delta)/3)
-			hasText = true
-		}
-	case "response.output_item.added":
-		if item, ok := mapValue(root, "item"); ok && stringValue(item, "type") == "function_call" {
-			if name := stringValue(item, "name"); name != "" {
-				o.toolCallName = name
-				frameToolName = name
-				frameToolTarget = ""
-			}
-		}
-	case "response.output_item.done":
-		// 工具调用的可读身份只在 item 收尾事件上完整；增量事件只有参数片段。
-		if item, ok := mapValue(root, "item"); ok && stringValue(item, "type") == "function_call" {
-			if name := stringValue(item, "name"); name != "" {
-				o.toolCallName = name
-				digest := model.ActivityToolCall{ID: firstStringValue([]string{"call_id", "id"}, item), Name: name}
-				if args := stringValue(item, "arguments"); args != "" {
-					var callArgs map[string]any
-					_ = json.Unmarshal([]byte(args), &callArgs)
-					parsed := ExtractToolDigest(name, callArgs)
-					if parsed.ID == "" {
-						parsed.ID = digest.ID
-					}
-					digest = parsed
-				}
-				frameToolName = name
-				frameToolTarget = digest.Target
-				o.recordToolCall(digest)
-			}
-		}
-	}
-
-	if frameToolName != "" {
-		o.notifyActivity("tool_call", frameToolName, frameToolTarget)
-	} else if deliversText {
+	if obs.frameToolName != "" {
+		o.notifyActivity("tool_call", obs.frameToolName, obs.frameToolTarget)
+	} else if obs.deliversText {
 		o.notifyActivity("responding", "", "")
-	} else if hasThinking {
+	} else if obs.hasThinking {
 		o.notifyActivity("thinking", "", "")
 	}
 
-	if !hasText && chunkTokens == 0 {
+	if !obs.hasText && obs.chunkTokens == 0 {
 		return
 	}
+	chunkTokens := obs.chunkTokens
+	deliversText := obs.deliversText
 
 	elapsed := now.Sub(o.requestStartTime).Milliseconds()
 	isFirst := o.firstTokenMs == nil

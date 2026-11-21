@@ -18,275 +18,467 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
-// forwardBYOK 执行真实的 BYOK 上游转发，返回上游状态码与流式性能指标。
+// upstreamErrorKind 强类型标识上游发送阶段的错误类别，取代字符串前缀判断。
+type upstreamErrorKind uint8
+
+const (
+	upstreamErrNone upstreamErrorKind = iota
+	upstreamErrRequestBuild
+	upstreamErrDecompress
+	upstreamErrTransport
+)
+
+type byokSendError struct {
+	kind upstreamErrorKind
+	err  error
+}
+
+func (e *byokSendError) Error() string {
+	if e == nil || e.err == nil {
+		return ""
+	}
+	return e.err.Error()
+}
+
+func (e *byokSendError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.err
+}
+
+type byokForwardInput struct {
+	w                http.ResponseWriter
+	r                *http.Request
+	bodyBytes        []byte
+	requestedModelID string
+	stream           bool
+	reqID            string
+	clientSource     string
+	start            time.Time
+	prepared         byokPrepared
+	observations     []byokObservation
+}
+
+type byokForwardResult struct {
+	statusCode   int
+	metrics      *SSEMetrics
+	errorSource  *string
+	errorMessage *string
+}
+
+type byokPipeline struct {
+	server *Server
+	in     byokForwardInput
+
+	// 运行时阶段状态
+	route            *BYOKRoute
+	exec             *ResolvedExecution
+	diag             *model.DiagnosticCollector
+	downstream       DownstreamProtocol
+	convertProtocol  bool
+	imageIntent      bool
+	upstreamURL      string
+	upstreamBody     []byte
+	thoughtScopeKey  string
+	replayScope      [32]byte
+	replayGeneration uint64
+	releaseReplay    func()
+
+	result byokForwardResult
+}
+
+func (s *Server) runBYOKPipeline(in byokForwardInput) byokForwardResult {
+	p := &byokPipeline{
+		server: s,
+		in:     in,
+		diag:   model.NewDiagnosticCollector(),
+	}
+	return p.run()
+}
+
+// forwardBYOK 保留兼容薄转发（供现有单测直接驱动），内部全部走 byokPipeline。
 func (s *Server) forwardBYOK(
 	w http.ResponseWriter, r *http.Request, bodyBytes []byte, requestedModelID string,
 	stream bool, reqID, clientSource string, errorSource, errorMessage **string,
 	start time.Time, prepared byokPrepared, observations ...byokObservation,
 ) (int, *SSEMetrics) {
-	onResponseModel := func(modelID string) {
-		for _, obs := range observations {
-			if obs.onResponseModel != nil {
-				obs.onResponseModel(modelID)
-			}
+	res := s.runBYOKPipeline(byokForwardInput{
+		w: w, r: r, bodyBytes: bodyBytes, requestedModelID: requestedModelID,
+		stream: stream, reqID: reqID, clientSource: clientSource, start: start,
+		prepared: prepared, observations: observations,
+	})
+	if errorSource != nil && res.errorSource != nil {
+		*errorSource = res.errorSource
+	}
+	if errorMessage != nil && res.errorMessage != nil {
+		*errorMessage = res.errorMessage
+	}
+	return res.statusCode, res.metrics
+}
+
+func (p *byokPipeline) run() byokForwardResult {
+	if !p.prepareExecution() {
+		return p.result
+	}
+	defer p.releaseReplay()
+
+	if !p.buildUpstreamPayload() {
+		return p.result
+	}
+
+	upstreamResp, ok := p.sendWithRetries()
+	if !ok {
+		return p.result
+	}
+	defer upstreamResp.Body.Close()
+
+	p.deliverResponse(upstreamResp)
+	return p.result
+}
+
+func (p *byokPipeline) onResponseModel(modelID string) {
+	for _, obs := range p.in.observations {
+		if obs.onResponseModel != nil {
+			obs.onResponseModel(modelID)
 		}
 	}
-	onResolved := func(route *BYOKRoute, exec *ResolvedExecution, upstreamModelID string) {
-		for _, obs := range observations {
-			if obs.onResolved != nil {
-				obs.onResolved(route, exec, upstreamModelID)
-			}
+}
+
+func (p *byokPipeline) onResolved(route *BYOKRoute, exec *ResolvedExecution, upstreamModelID string) {
+	for _, obs := range p.in.observations {
+		if obs.onResolved != nil {
+			obs.onResolved(route, exec, upstreamModelID)
 		}
 	}
-	markFailure := func(source string, err error) {
-		if err == nil {
-			return
-		}
-		message := err.Error()
-		if errorSource != nil {
-			*errorSource = &source
-		}
-		if errorMessage != nil {
-			*errorMessage = &message
+}
+
+func (p *byokPipeline) onStatusCode(code int) {
+	for _, obs := range p.in.observations {
+		if obs.onStatusCode != nil {
+			obs.onStatusCode(code)
 		}
 	}
-	cfg, route, wantsImageOutput := prepared.cfg, prepared.route, prepared.wantsImageOutput
+}
+
+func (p *byokPipeline) markFailure(source string, err error) {
+	if err == nil {
+		return
+	}
+	src := source
+	msg := err.Error()
+	p.result.errorSource = &src
+	p.result.errorMessage = &msg
+}
+
+func (p *byokPipeline) abortWithHTTP(status int, source string, err error, httpMsg string) bool {
+	p.markFailure(source, err)
+	http.Error(p.in.w, httpMsg, status)
+	p.result.statusCode = status
+	return false
+}
+
+// 阶段 1：校验路由、解析执行参数、预检 Token 预算并获取历史重放租约。
+func (p *byokPipeline) prepareExecution() bool {
+	cfg, route, wantsImageOutput := p.in.prepared.cfg, p.in.prepared.route, p.in.prepared.wantsImageOutput
 	if route == nil {
-		markFailure("STUDIO_PROXY", fmt.Errorf("模型未配置可用的 Provider 路由: %s", requestedModelID))
-		http.Error(w, fmt.Sprintf("模型未配置可用的 Provider 路由: %s", requestedModelID), http.StatusNotFound)
-		return http.StatusNotFound, nil
+		msg := fmt.Sprintf("模型未配置可用的 Provider 路由: %s", p.in.requestedModelID)
+		return p.abortWithHTTP(http.StatusNotFound, "STUDIO_PROXY", errors.New(msg), msg)
 	}
+	p.route = route
 
-	upstreamURL, err := BuildUpstreamURL(route.Provider, route.ProviderModelID, stream)
+	upstreamURL, err := BuildUpstreamURL(route.Provider, route.ProviderModelID, p.in.stream)
 	if err != nil {
-		log.Printf("[ProxyServer] Provider 上游地址组装失败: %v", requestLogValue(r, err))
-		markFailure("STUDIO_PROXY", err)
-		http.Error(w, "上游地址组装失败: "+err.Error(), http.StatusBadGateway)
-		return http.StatusBadGateway, nil
+		log.Printf("[ProxyServer] Provider 上游地址组装失败: %v", requestLogValue(p.in.r, err))
+		return p.abortWithHTTP(http.StatusBadGateway, "STUDIO_PROXY", err, "上游地址组装失败: "+err.Error())
 	}
+	p.upstreamURL = upstreamURL
 
-	// 诊断收集器：记录有损改写（参数清洗 / 预算钳位），
-	// 最终按 ToolLossPolicy 门禁并在响应头回传
-	diag := model.NewDiagnosticCollector()
-
-	// 解析完整执行参数：推理档位映射 + 参数覆盖 + 受保护 extra_body 剔除
 	if route.Variant == nil || route.Binding == nil {
-		markFailure("STUDIO_PROXY", fmt.Errorf("路由上下文不完整，无法解析执行参数"))
-		http.Error(w, "路由上下文不完整，无法解析执行参数", http.StatusInternalServerError)
-		return http.StatusInternalServerError, nil
+		msg := "路由上下文不完整，无法解析执行参数"
+		return p.abortWithHTTP(http.StatusInternalServerError, "STUDIO_PROXY", errors.New(msg), msg)
 	}
-	root := decodeJSONObject(bodyBytes)
+
+	root := decodeJSONObject(p.in.bodyBytes)
 	exec, err := ResolveExecution(cfg, route.Variant, extractParameterOverridesFromRoot(root, wantsImageOutput))
 	if err != nil {
-		log.Printf("[ProxyServer] 执行参数解析失败 variant=%s: %v", route.VariantID, requestLogValue(r, err))
-		markFailure("STUDIO_PROXY", err)
-		http.Error(w, "执行参数解析失败: "+err.Error(), http.StatusBadRequest)
-		return http.StatusBadRequest, nil
+		log.Printf("[ProxyServer] 执行参数解析失败 variant=%s: %v", route.VariantID, requestLogValue(p.in.r, err))
+		return p.abortWithHTTP(http.StatusBadRequest, "STUDIO_PROXY", err, "执行参数解析失败: "+err.Error())
 	}
+	p.exec = exec
+	p.onResolved(route, exec, exec.TargetUpstreamModelID)
 
-	onResolved(route, exec, exec.TargetUpstreamModelID)
-
-	// 输入 Token 本地预检：超出模型声明上限时直接以 400 拒绝，
-	// 避免上游返回难以归因的上下文超限错误
+	// 输入 Token 本地预检：超出模型声明上限时直接以 400 拒绝，避免上游返回难以归因的上下文超限错误。
 	if budgetErr := ValidateInputTokenBudget(route.Provider, *route.Binding, root, exec.ExtraBody); budgetErr != nil {
-		log.Printf("[ProxyServer] 输入 Token 预检拒绝 provider=%s: %v", route.Provider.Name, requestLogValue(r, budgetErr))
-		markFailure("STUDIO_PROXY", budgetErr)
-		http.Error(w, budgetErr.Error(), http.StatusBadRequest)
-		return http.StatusBadRequest, nil
+		log.Printf("[ProxyServer] 输入 Token 预检拒绝 provider=%s: %v", route.Provider.Name, requestLogValue(p.in.r, budgetErr))
+		return p.abortWithHTTP(http.StatusBadRequest, "STUDIO_PROXY", budgetErr, budgetErr.Error())
 	}
 
-	// 协议转换判定：上下游协议不同且已具备该方向实现时，走 Neutral 中转链路。
-	downstream := DetectDownstreamProtocol(r.URL.Path)
-	convertProtocol := NeedsConversion(downstream, route.Provider.Protocol) &&
-		CanConvert(downstream, route.Provider.Protocol)
+	p.downstream = DetectDownstreamProtocol(p.in.r.URL.Path)
+	p.convertProtocol = NeedsConversion(p.downstream, route.Provider.Protocol) &&
+		CanConvert(p.downstream, route.Provider.Protocol)
 
-	sessionID := prepared.sessionID
-	releaseReplay, replayGeneration, replayErr := s.historyReplay.Acquire(r.Context(), sessionID)
+	releaseReplay, replayGeneration, replayErr := p.server.historyReplay.Acquire(p.in.r.Context(), p.in.prepared.sessionID)
 	if replayErr != nil {
 		status, source := http.StatusServiceUnavailable, "STUDIO_PROXY"
-		if r.Context().Err() != nil {
+		if p.in.r.Context().Err() != nil {
 			status, source = 499, "REQUEST_CANCELLED"
 		}
-		markFailure(source, replayErr)
-		http.Error(w, replayErr.Error(), status)
-		return status, nil
+		return p.abortWithHTTP(status, source, replayErr, replayErr.Error())
 	}
-	defer releaseReplay()
+	p.releaseReplay = releaseReplay
+	p.replayGeneration = replayGeneration
+
 	scopeJSON, _ := json.Marshal(struct {
 		Provider  model.Provider
 		Execution *ResolvedExecution
 	}{route.Provider, exec})
-	replayScope := sha256.Sum256(scopeJSON)
-	thoughtScopeKey := "byok:" + route.Provider.ID + ":" + exec.TargetUpstreamModelID
-	var upstreamBody []byte
-	imageIntent := false
-	if convertProtocol {
-		_, _ = s.thoughtSignatures.PrepareRequest(sessionID, thoughtScopeKey, nil)
-		neutralReq, parseErr := ParseInboundRequestWithDiagnostics(bodyBytes, stream, diag, downstream)
+	p.replayScope = sha256.Sum256(scopeJSON)
+	p.thoughtScopeKey = "byok:" + route.Provider.ID + ":" + exec.TargetUpstreamModelID
+	return true
+}
+
+// 阶段 2：按直通或协议转换路径组装上游请求体，执行工具/参数丢失门禁并剔除已缓存的不支持参数。
+func (p *byokPipeline) buildUpstreamPayload() bool {
+	sessionID := p.in.prepared.sessionID
+	route, exec := p.route, p.exec
+
+	if p.convertProtocol {
+		_, _ = p.server.thoughtSignatures.PrepareRequest(sessionID, p.thoughtScopeKey, nil)
+		neutralReq, parseErr := ParseInboundRequestWithDiagnostics(p.in.bodyBytes, p.in.stream, p.diag, p.downstream)
 		if parseErr != nil {
-			log.Printf("[ProxyServer] 入站请求归一失败 variant=%s: %v", route.VariantID, requestLogValue(r, parseErr))
-			markFailure("STUDIO_ADAPTER", parseErr)
+			log.Printf("[ProxyServer] 入站请求归一失败 variant=%s: %v", route.VariantID, requestLogValue(p.in.r, parseErr))
 			status := http.StatusBadRequest
-			if json.Valid(bodyBytes) {
+			if json.Valid(p.in.bodyBytes) {
 				status = http.StatusUnprocessableEntity
-				diag.RecordError(model.DiagnosticUnsupportedInputContent, parseErr.Error(), route.Provider.Protocol)
-				emitDiagnostics(w, diag)
+				p.diag.RecordError(model.DiagnosticUnsupportedInputContent, parseErr.Error(), route.Provider.Protocol)
+				emitDiagnostics(p.in.w, p.diag)
 			}
-			http.Error(w, "请求格式无法转换为上游协议: "+parseErr.Error(), status)
-			return status, nil
+			return p.abortWithHTTP(status, "STUDIO_ADAPTER", parseErr, "请求格式无法转换为上游协议: "+parseErr.Error())
 		}
 		neutralReq.TargetModelID = exec.TargetUpstreamModelID
 		if neutralReq.TargetModelID == "" {
 			neutralReq.TargetModelID = route.ProviderModelID
 		}
-		neutralReq.Stream = stream
+		neutralReq.Stream = p.in.stream
 		if route.Provider.Protocol == model.ProtocolOpenAIChatCompletions {
-			s.historyReplay.Allow(neutralReq, sessionID, replayScope)
+			p.server.historyReplay.Allow(neutralReq, sessionID, p.replayScope)
 		} else {
-			s.historyReplay.Store(sessionID, replayScope, nil, replayGeneration)
+			p.server.historyReplay.Store(sessionID, p.replayScope, nil, p.replayGeneration)
 		}
 
-		// 生图意图：改写为 OpenAI /images/generations（仅 OpenAI Chat Provider 支持）
 		if IsImageIntent(neutralReq) && route.Provider.Protocol == model.ProtocolOpenAIChatCompletions {
 			if imageURL, urlErr := BuildOpenAIImageEndpoint(route.Provider); urlErr == nil {
-				upstreamURL = imageURL
-				imageIntent = true
+				p.upstreamURL = imageURL
+				p.imageIntent = true
 			}
 		}
 
-		if imageIntent {
-			upstreamBody, err = BuildOpenAIImageRequest(neutralReq, route.ProviderModelID)
+		var err error
+		if p.imageIntent {
+			p.upstreamBody, err = BuildOpenAIImageRequest(neutralReq, route.ProviderModelID)
 		} else {
-			upstreamBody, err = BuildUpstreamBody(route.Provider.Protocol, neutralReq, exec, diag)
+			p.upstreamBody, err = BuildUpstreamBody(route.Provider.Protocol, neutralReq, exec, p.diag)
 			if err == nil && route.Provider.Protocol == model.ProtocolGeminiGenerateContent {
-				upstreamBody, _ = s.thoughtSignatures.PrepareRequest(sessionID, thoughtScopeKey, upstreamBody)
+				p.upstreamBody, _ = p.server.thoughtSignatures.PrepareRequest(sessionID, p.thoughtScopeKey, p.upstreamBody)
 			}
 		}
 		if err != nil {
-			log.Printf("[ProxyServer] 上游请求体构造失败 variant=%s: %v", route.VariantID, requestLogValue(r, err))
-			markFailure("STUDIO_ADAPTER", err)
-			http.Error(w, "上游请求体构造失败: "+err.Error(), http.StatusBadGateway)
-			return http.StatusBadGateway, nil
+			log.Printf("[ProxyServer] 上游请求体构造失败 variant=%s: %v", route.VariantID, requestLogValue(p.in.r, err))
+			return p.abortWithHTTP(http.StatusBadGateway, "STUDIO_ADAPTER", err, "上游请求体构造失败: "+err.Error())
 		}
 	} else {
-		s.historyReplay.Store(sessionID, replayScope, nil, replayGeneration)
-		upstreamBody = s.buildBYOKPassthroughBody(bodyBytes, route, exec, diag, sessionID, thoughtScopeKey)
+		p.server.historyReplay.Store(sessionID, p.replayScope, nil, p.replayGeneration)
+		p.upstreamBody = p.server.buildBYOKPassthroughBody(p.in.bodyBytes, route, exec, p.diag, sessionID, p.thoughtScopeKey)
 	}
 
-	// 工具/参数丢失门禁：出现 ERROR 级诊断（STRICT 下任意诊断）时以 422 拒绝
-	if policyErr := diag.CheckLossPolicy(model.ParseToolLossPolicy(
-		r.Header.Get("X-Antigravity-Tool-Loss-Policy"))); policyErr != nil {
-		log.Printf("[ProxyServer] 工具丢失门禁拒绝 variant=%s: %v", route.VariantID, requestLogValue(r, policyErr))
-		markFailure("STUDIO_ADAPTER", policyErr)
-		http.Error(w, policyErr.Error(), http.StatusUnprocessableEntity)
-		return http.StatusUnprocessableEntity, nil
+	if policyErr := p.diag.CheckLossPolicy(model.ParseToolLossPolicy(
+		p.in.r.Header.Get("X-Antigravity-Tool-Loss-Policy"))); policyErr != nil {
+		log.Printf("[ProxyServer] 工具丢失门禁拒绝 variant=%s: %v", route.VariantID, requestLogValue(p.in.r, policyErr))
+		return p.abortWithHTTP(http.StatusUnprocessableEntity, "STUDIO_ADAPTER", policyErr, policyErr.Error())
 	}
 
-	upstreamBody = s.stripCachedUnsupportedBYOKParams(route.Provider.ID, exec.TargetUpstreamModelID, upstreamBody)
-	client := s.generationHTTPClient(nil)
-	// 服务账号 JSON 鉴权：换取 access token，并把 Vertex 地址补全为项目级路径
-	upstreamURL, googleToken, err := network.ResolveGoogleServiceAccountAuth(r.Context(), client, route.Provider, upstreamURL)
+	p.upstreamBody = p.server.stripCachedUnsupportedBYOKParams(route.Provider.ID, exec.TargetUpstreamModelID, p.upstreamBody)
+	return true
+}
+
+// 阶段 3：解析服务账号鉴权、发送上游请求并执行被动降级重试（413 媒体剥离 / 思考签名清洗 / 不支持参数剔除）。
+func (p *byokPipeline) sendWithRetries() (*http.Response, bool) {
+	client := p.server.generationHTTPClient(nil)
+	upstreamURL, googleToken, err := network.ResolveGoogleServiceAccountAuth(p.in.r.Context(), client, p.route.Provider, p.upstreamURL)
 	if err != nil {
-		log.Printf("[ProxyServer] Provider 服务账号鉴权失败 provider=%s: %v", route.Provider.Name, requestLogValue(r, err))
-		markFailure("UPSTREAM_AUTH", err)
-		http.Error(w, err.Error(), http.StatusBadGateway)
-		return http.StatusBadGateway, nil
+		log.Printf("[ProxyServer] Provider 服务账号鉴权失败 provider=%s: %v", p.route.Provider.Name, requestLogValue(p.in.r, err))
+		return nil, p.abortWithHTTP(http.StatusBadGateway, "UPSTREAM_AUTH", err, err.Error())
 	}
-	var resolvedNotified bool
-	sendUpstream := func(bodyBytes []byte) (*http.Response, error, error) {
-		req, reqErr := http.NewRequestWithContext(r.Context(), http.MethodPost, upstreamURL, bytes.NewReader(bodyBytes))
+	p.upstreamURL = upstreamURL
+
+	resolvedNotified := false
+	sendUpstream := func(bodyBytes []byte) (*http.Response, *byokSendError) {
+		req, reqErr := http.NewRequestWithContext(p.in.r.Context(), http.MethodPost, p.upstreamURL, bytes.NewReader(bodyBytes))
 		if reqErr != nil {
-			return nil, reqErr, nil
+			return nil, &byokSendError{kind: upstreamErrRequestBuild, err: reqErr}
 		}
 		if !resolvedNotified {
 			resolvedNotified = true
-			onResolved(route, exec, outgoingModelID(bodyBytes, req.URL.Path))
+			p.onResolved(p.route, p.exec, outgoingModelID(bodyBytes, req.URL.Path))
 		}
-		return sendBYOKUpstreamRequest(client, r, req, route, stream, googleToken)
+		return sendBYOKUpstreamRequest(client, p.in.r, req, p.route, p.in.stream, googleToken)
 	}
 
-	upstreamResp, reqOrDecodeErr, transportErr := sendUpstream(upstreamBody)
-	if reqOrDecodeErr != nil && upstreamResp == nil && transportErr == nil {
-		if strings.HasPrefix(reqOrDecodeErr.Error(), "上游响应解压失败:") {
-			markFailure("UPSTREAM_PROTOCOL", reqOrDecodeErr)
-			http.Error(w, reqOrDecodeErr.Error(), http.StatusBadGateway)
-			return http.StatusBadGateway, nil
+	upstreamResp, sendErr := sendUpstream(p.upstreamBody)
+	if sendErr != nil {
+		switch sendErr.kind {
+		case upstreamErrDecompress:
+			return nil, p.abortWithHTTP(http.StatusBadGateway, "UPSTREAM_PROTOCOL", sendErr.err, sendErr.Error())
+		case upstreamErrRequestBuild:
+			return nil, p.abortWithHTTP(http.StatusInternalServerError, "STUDIO_PROXY", sendErr.err, "无法创建上游请求: "+sendErr.Error())
+		default:
+			log.Printf("[ProxyServer] BYOK 上游请求失败 provider=%s: %v", p.route.Provider.Name, requestLogValue(p.in.r, sendErr.err))
+			source, statusCode, message := "UPSTREAM_TRANSPORT", http.StatusBadGateway, "上游服务不可达: "+sendErr.Error()
+			if p.in.r.Context().Err() == context.Canceled {
+				source, statusCode, message = "REQUEST_CANCELLED", 499, "客户端取消了请求"
+			}
+			return nil, p.abortWithHTTP(statusCode, source, errors.New(message), message)
 		}
-		markFailure("STUDIO_PROXY", reqOrDecodeErr)
-		http.Error(w, "无法创建上游请求: "+reqOrDecodeErr.Error(), http.StatusInternalServerError)
-		return http.StatusInternalServerError, nil
-	}
-	if transportErr != nil {
-		log.Printf("[ProxyServer] BYOK 上游请求失败 provider=%s: %v", route.Provider.Name, requestLogValue(r, transportErr))
-		source, statusCode, message := "UPSTREAM_TRANSPORT", http.StatusBadGateway, "上游服务不可达: "+transportErr.Error()
-		if r.Context().Err() == context.Canceled {
-			source, statusCode, message = "REQUEST_CANCELLED", 499, "客户端取消了请求"
-		}
-		markFailure(source, errors.New(message))
-		http.Error(w, message, statusCode)
-		return statusCode, nil
 	}
 
-	upstreamResp, upstreamBody = s.executeBYOKWithRetries(
-		r, upstreamResp, upstreamBody, route, exec.TargetUpstreamModelID, sessionID, thoughtScopeKey, sendUpstream,
+	upstreamResp, p.upstreamBody = p.server.executeBYOKWithRetries(
+		p.in.r, upstreamResp, p.upstreamBody, p.route, p.exec.TargetUpstreamModelID, p.in.prepared.sessionID, p.thoughtScopeKey, sendUpstream,
 	)
-	defer upstreamResp.Body.Close()
+	return upstreamResp, true
+}
 
-	for _, obs := range observations {
-		if obs.onStatusCode != nil {
-			obs.onStatusCode(upstreamResp.StatusCode)
-		}
-	}
+// 阶段 4：回写响应头、按生图/协议转换/直通分支交付流式或非流式响应。
+func (p *byokPipeline) deliverResponse(upstreamResp *http.Response) {
+	p.onStatusCode(upstreamResp.StatusCode)
 	if headerModel := sniffModelFromHeaders(upstreamResp.Header); headerModel != "" {
-		onResponseModel(headerModel)
+		p.onResponseModel(headerModel)
 	}
 
 	// 上游错误可诊断：把响应体片段写入日志（同时保留给下游透传）
 	if upstreamResp.StatusCode >= 400 {
 		snippet, _ := io.ReadAll(io.LimitReader(upstreamResp.Body, 4096))
 		log.Printf("[ProxyServer] BYOK 上游错误 provider=%s model=%s status=%d body=%s",
-			route.Provider.Name, exec.TargetUpstreamModelID, upstreamResp.StatusCode, requestLogValue(r, truncateForLog(snippet, 800)))
+			p.route.Provider.Name, p.exec.TargetUpstreamModelID, upstreamResp.StatusCode, requestLogValue(p.in.r, truncateForLog(snippet, 800)))
 		if payload, ok := parseOfficialErrorPayload(snippet); ok && strings.TrimSpace(payload.Error.Message) != "" {
-			markFailure("UPSTREAM_RESPONSE", errors.New(strings.TrimSpace(payload.Error.Message)))
+			p.markFailure("UPSTREAM_RESPONSE", errors.New(strings.TrimSpace(payload.Error.Message)))
 		}
 		prependResponseBody(upstreamResp, snippet)
 	}
 
-	// 回写上游响应头（剔除逐跳与长度相关头，避免流式截断）
 	for k, vv := range upstreamResp.Header {
 		if isHopByHopHeader(k) || strings.EqualFold(k, "Content-Length") {
 			continue
 		}
 		for _, v := range vv {
-			w.Header().Add(k, v)
+			p.in.w.Header().Add(k, v)
 		}
 	}
 
-	contentType := upstreamResp.Header.Get("Content-Type")
-	isStreaming := strings.Contains(contentType, "event-stream")
+	isStreaming := strings.Contains(upstreamResp.Header.Get("Content-Type"), "event-stream")
 
-	// 生图响应：解析 b64_json 后按下游协议编码为内联图片
-	if imageIntent && upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 {
-		return deliverBYOKImageResponse(w, r, upstreamResp, downstream, requestedModelID, diag, onResponseModel, markFailure)
-	}
-
-	// 协议转换回写：上游响应先解码为中立分片，再按客户端协议编码。
-	// 仅在上游 2xx 时转换；错误响应保持原样透传，便于客户端看到上游原始报错。
-	if convertProtocol && upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 {
-		return s.deliverBYOKConvertedResponse(
-			w, r, upstreamResp, route, downstream, requestedModelID, reqID, sessionID,
-			replayScope, replayGeneration, start, isStreaming, diag, onResponseModel, markFailure,
+	if p.imageIntent && upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 {
+		p.result.statusCode, p.result.metrics = deliverBYOKImageResponse(
+			p.in.w, p.in.r, upstreamResp, p.downstream, p.in.requestedModelID, p.diag, p.onResponseModel, p.markFailure,
 		)
+		return
 	}
 
-	needsCloudCodeWrap := route.Provider.Protocol == model.ProtocolGeminiGenerateContent &&
-		IsCloudCodeEnvelope(r.URL.Path) &&
+	// 仅在上游 2xx 时做协议转换；错误响应保持原样透传，便于客户端看到上游原始报错。
+	if p.convertProtocol && upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 {
+		p.result.statusCode, p.result.metrics = p.deliverConvertedResponse(upstreamResp, isStreaming)
+		return
+	}
+
+	p.deliverPassthroughResponse(upstreamResp, isStreaming)
+}
+
+func (p *byokPipeline) deliverConvertedResponse(upstreamResp *http.Response, isStreaming bool) (int, *SSEMetrics) {
+	cloudCode := IsCloudCodeEnvelope(p.in.r.URL.Path)
+	if isStreaming {
+		setSSEHeaders(p.in.w)
+		emitDiagnostics(p.in.w, p.diag)
+		p.in.w.WriteHeader(upstreamResp.StatusCode)
+
+		var recordedTTFT int64
+		usageObserver := NewStreamObserverWithStartTime(p.in.start, nil)
+		if p.server.inFlightRegistry != nil {
+			usageObserver.onContext = func(ctxTokens int64) {
+				p.server.inFlightRegistry.SetContextTokens(p.in.reqID, ctxTokens)
+			}
+			usageObserver.SetActivityCallback(p.server.newStreamActivityCallback(p.in.reqID, true))
+		}
+		// 复用 ConvertStreamWithHooks 的单次 SSE 拆帧，直接向 usageObserver 投喂 JSON 帧，彻底消除 TeeReader 二次 SSE 拆帧。
+		metrics, convertErr := ConvertStreamWithHooks(
+			p.in.w,
+			upstreamResp.Body,
+			p.route.Provider.Protocol, p.downstream, cloudCode, p.in.requestedModelID, p.in.start,
+			ConvertStreamHooks{
+				OnChunk:        p.server.newStreamChunkCallback(p.in.reqID, p.in.requestedModelID, p.in.start, true, &recordedTTFT),
+				OnPayloadBytes: usageObserver.FeedPayloadBytes,
+				OnDoneMarker:   usageObserver.ObserveDoneMarker,
+				OnModel:        []func(string){p.onResponseModel},
+			},
+		)
+		usageObserver.Finalize(time.Since(p.in.start).Milliseconds(), upstreamResp.StatusCode)
+		metrics = usageObserver.applyUsage(metrics, convertErr == nil)
+		if metrics != nil && metrics.FirstTokenMs == 0 && recordedTTFT > 0 {
+			metrics.FirstTokenMs = recordedTTFT
+		}
+		if convertErr != nil {
+			log.Printf("[ProxyServer] 下游协议编码失败 variant=%s: %v", p.route.VariantID, requestLogValue(p.in.r, convertErr))
+			source := conversionFailureSource(convertErr)
+			if p.in.r.Context().Err() == context.Canceled {
+				source = "REQUEST_CANCELLED"
+			}
+			p.markFailure(source, convertErr)
+		} else {
+			p.server.historyReplay.Store(p.in.prepared.sessionID, p.replayScope, metrics.historyReplay, p.replayGeneration)
+		}
+		return upstreamResp.StatusCode, metrics
+	}
+
+	rawBody, readErr := readLimitedBody(upstreamResp.Body, maxUpstreamBodyBytes)
+	if readErr != nil {
+		log.Printf("[ProxyServer] 读取上游非流式响应失败 variant=%s: %v", p.route.VariantID, requestLogValue(p.in.r, readErr))
+		source := "UPSTREAM_TRANSPORT"
+		if p.in.r.Context().Err() == context.Canceled {
+			source = "REQUEST_CANCELLED"
+		}
+		p.markFailure(source, readErr)
+		emitDiagnostics(p.in.w, p.diag)
+		http.Error(p.in.w, "读取上游响应失败", http.StatusBadGateway)
+		return http.StatusBadGateway, nil
+	}
+	converted, metrics, convertErr := ConvertNonStream(rawBody, p.route.Provider.Protocol, p.downstream, cloudCode, p.in.requestedModelID, p.onResponseModel)
+	metrics = observeNonStreamUsage(rawBody, metrics)
+	if convertErr != nil {
+		log.Printf("[ProxyServer] 非流式协议转换失败 variant=%s: %v", p.route.VariantID, requestLogValue(p.in.r, convertErr))
+		p.markFailure(conversionFailureSource(convertErr), convertErr)
+		emitDiagnostics(p.in.w, p.diag)
+		http.Error(p.in.w, "上游响应无法转换为客户端协议: "+convertErr.Error(), http.StatusBadGateway)
+		metrics.ResponseError = true
+		metrics.UsageComplete = false
+		return http.StatusBadGateway, metrics
+	}
+	if writeJSONPayloadWithDiagnostics(p.in.w, upstreamResp.StatusCode, converted, p.diag, p.markFailure) {
+		p.server.historyReplay.Store(p.in.prepared.sessionID, p.replayScope, metrics.historyReplay, p.replayGeneration)
+	}
+	return upstreamResp.StatusCode, metrics
+}
+
+func (p *byokPipeline) deliverPassthroughResponse(upstreamResp *http.Response, isStreaming bool) {
+	needsCloudCodeWrap := p.route.Provider.Protocol == model.ProtocolGeminiGenerateContent &&
+		IsCloudCodeEnvelope(p.in.r.URL.Path) &&
 		upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300
 	if needsCloudCodeWrap {
-		w.Header().Del("Content-Length")
+		p.in.w.Header().Del("Content-Length")
 	}
-	emitDiagnostics(w, diag)
-	w.WriteHeader(upstreamResp.StatusCode)
+	if isStreaming {
+		setSSEHeaders(p.in.w)
+	}
+	emitDiagnostics(p.in.w, p.diag)
+	p.in.w.WriteHeader(upstreamResp.StatusCode)
 
 	responseBody := &responseTransportReader{Reader: upstreamResp.Body}
 	var streamSource io.Reader = responseBody
@@ -300,43 +492,46 @@ func (s *Server) forwardBYOK(
 	if isStreaming {
 		var recordedTTFT int64
 		var onContext func(int64)
-		if s.inFlightRegistry != nil {
+		if p.server.inFlightRegistry != nil {
 			onContext = func(ctxTokens int64) {
-				s.inFlightRegistry.SetContextTokens(reqID, ctxTokens)
+				p.server.inFlightRegistry.SetContextTokens(p.in.reqID, ctxTokens)
 			}
 		}
-		metrics, streamErr := StreamSSEThroughWithHooks(w, streamSource, start, StreamSSEHooks{
-			OnChunk:    s.newStreamChunkCallback(reqID, requestedModelID, start, true, &recordedTTFT),
+		metrics, streamErr := StreamSSEThroughWithHooks(p.in.w, streamSource, p.in.start, StreamSSEHooks{
+			OnChunk:    p.server.newStreamChunkCallback(p.in.reqID, p.in.requestedModelID, p.in.start, true, &recordedTTFT),
 			OnContext:  onContext,
-			OnActivity: s.newStreamActivityCallback(reqID, true),
-			OnModel:    []func(string){onResponseModel},
+			OnActivity: p.server.newStreamActivityCallback(p.in.reqID, true),
+			OnModel:    []func(string){p.onResponseModel},
 		})
 		if metrics != nil && metrics.FirstTokenMs == 0 && recordedTTFT > 0 {
 			metrics.FirstTokenMs = recordedTTFT
 		}
 		if upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 && metrics != nil {
-			s.thoughtSignatures.RecordIssued(thoughtScopeKey, metrics.ThoughtSignatures)
+			p.server.thoughtSignatures.RecordIssued(p.thoughtScopeKey, metrics.ThoughtSignatures)
 		}
 		if !(upstreamResp.StatusCode >= 400 && errors.Is(streamErr, errIncompleteSSE)) {
-			markFailure(responseBody.errorSource(streamErr), streamErr)
+			p.markFailure(responseBody.errorSource(streamErr), streamErr)
 		}
-		return upstreamResp.StatusCode, metrics
+		p.result.statusCode = upstreamResp.StatusCode
+		p.result.metrics = metrics
+		return
 	}
 
-	metrics, copyErr := copyResponseWithUsageObservation(w, streamSource, onResponseModel)
+	metrics, copyErr := copyResponseWithUsageObservation(p.in.w, streamSource, p.onResponseModel)
 	if upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 && metrics != nil {
-		s.thoughtSignatures.RecordIssued(thoughtScopeKey, metrics.ThoughtSignatures)
+		p.server.thoughtSignatures.RecordIssued(p.thoughtScopeKey, metrics.ThoughtSignatures)
 	}
-	markFailure(responseBody.errorSource(copyErr), copyErr)
+	p.markFailure(responseBody.errorSource(copyErr), copyErr)
 	if metrics.ResponseError {
-		markFailure("UPSTREAM_RESPONSE", fmt.Errorf("上游响应包含错误"))
+		p.markFailure("UPSTREAM_RESPONSE", fmt.Errorf("上游响应包含错误"))
 	}
-	return upstreamResp.StatusCode, metrics
+	p.result.statusCode = upstreamResp.StatusCode
+	p.result.metrics = metrics
 }
 
 func sendBYOKUpstreamRequest(
 	client *http.Client, r, req *http.Request, route *BYOKRoute, stream bool, googleToken string,
-) (*http.Response, error, error) {
+) (*http.Response, *byokSendError) {
 	// 透传客户端头，再覆盖协议鉴权与 Provider 自定义头
 	for k, vv := range r.Header {
 		for _, v := range vv {
@@ -364,7 +559,7 @@ func sendBYOKUpstreamRequest(
 
 	resp, doErr := client.Do(req)
 	if doErr != nil {
-		return nil, nil, doErr
+		return nil, &byokSendError{kind: upstreamErrTransport, err: doErr}
 	}
 	encoding := strings.ToLower(strings.TrimSpace(strings.Join(resp.Header.Values("Content-Encoding"), ",")))
 	switch encoding {
@@ -373,7 +568,7 @@ func sendBYOKUpstreamRequest(
 		decoded, gzErr := gzip.NewReader(resp.Body)
 		if gzErr != nil {
 			_ = resp.Body.Close()
-			return nil, fmt.Errorf("上游响应解压失败: %w", gzErr), nil
+			return nil, &byokSendError{kind: upstreamErrDecompress, err: fmt.Errorf("上游响应解压失败: %w", gzErr)}
 		}
 		origBody := resp.Body
 		resp.Body = &gzipReadCloser{Reader: decoded, underlying: origBody}
@@ -382,11 +577,11 @@ func sendBYOKUpstreamRequest(
 		resp.Header.Del("Content-Length")
 	default:
 		_ = resp.Body.Close()
-		return nil, fmt.Errorf("上游响应解压失败: 不支持的上游 Content-Encoding: %s", encoding), nil
+		return nil, &byokSendError{kind: upstreamErrDecompress, err: fmt.Errorf("上游响应解压失败: 不支持的上游 Content-Encoding: %s", encoding)}
 	}
 	// 解析与转码后回写的是明文，绝不能保留上游压缩标记。
 	resp.Header.Del("Content-Encoding")
-	return resp, nil, nil
+	return resp, nil
 }
 
 func writeJSONPayloadWithDiagnostics(
@@ -441,14 +636,14 @@ func deliverBYOKImageResponse(
 func (s *Server) executeBYOKWithRetries(
 	r *http.Request, upstreamResp *http.Response, upstreamBody []byte, route *BYOKRoute,
 	targetUpstreamModelID, sessionID, thoughtScopeKey string,
-	sendUpstream func([]byte) (*http.Response, error, error),
+	sendUpstream func([]byte) (*http.Response, *byokSendError),
 ) (*http.Response, []byte) {
 	attemptRetry := func(nextBody []byte) {
 		// 有界保存错误正文供失败回退；必须先释放旧连接，再发送重试请求。
 		restoreBody, readErr := readLimitedBody(upstreamResp.Body, maxOfficialErrorBodyBytes)
 		_ = upstreamResp.Body.Close()
-		retryResp, retryReqErr, retryTransportErr := sendUpstream(nextBody)
-		if retryReqErr == nil && retryTransportErr == nil && retryResp != nil {
+		retryResp, retryErr := sendUpstream(nextBody)
+		if retryErr == nil && retryResp != nil {
 			upstreamResp = retryResp
 			upstreamBody = nextBody
 			return
@@ -456,8 +651,8 @@ func (s *Server) executeBYOKWithRetries(
 		if retryResp != nil {
 			_ = retryResp.Body.Close()
 		}
-		log.Printf("[ProxyServer] BYOK 重试失败 provider=%s model=%s status=%d request_error=%v transport_error=%v original_body_error=%v",
-			route.Provider.Name, targetUpstreamModelID, upstreamResp.StatusCode, requestLogValue(r, retryReqErr), requestLogValue(r, retryTransportErr), requestLogValue(r, readErr))
+		log.Printf("[ProxyServer] BYOK 重试失败 provider=%s model=%s status=%d retry_error=%v original_body_error=%v",
+			route.Provider.Name, targetUpstreamModelID, upstreamResp.StatusCode, requestLogValue(r, retryErr), requestLogValue(r, readErr))
 		if readErr != nil {
 			message := fmt.Sprintf("BYOK 重试失败，原始上游 HTTP %d 错误正文读取失败或超过 %d 字节，无法完整恢复", upstreamResp.StatusCode, maxOfficialErrorBodyBytes)
 			restoreBody, _ = json.Marshal(map[string]any{"error": map[string]any{"message": message}})
@@ -500,83 +695,6 @@ func (s *Server) executeBYOKWithRetries(
 		}
 	}
 	return upstreamResp, upstreamBody
-}
-
-func (s *Server) deliverBYOKConvertedResponse(
-	w http.ResponseWriter, r *http.Request, upstreamResp *http.Response,
-	route *BYOKRoute, downstream DownstreamProtocol, requestedModelID, reqID, sessionID string,
-	replayScope [32]byte, replayGeneration uint64, start time.Time, isStreaming bool,
-	diag *model.DiagnosticCollector, onResponseModel func(string), markFailure func(string, error),
-) (int, *SSEMetrics) {
-	cloudCode := IsCloudCodeEnvelope(r.URL.Path)
-	if isStreaming {
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("Cache-Control", "no-cache")
-		w.Header().Set("Connection", "keep-alive")
-		w.Header().Set("X-Accel-Buffering", "no")
-		emitDiagnostics(w, diag)
-		w.WriteHeader(upstreamResp.StatusCode)
-
-		var recordedTTFT int64
-		usageObserver := NewStreamObserverWithStartTime(start, nil)
-		if s.inFlightRegistry != nil {
-			usageObserver.onContext = func(ctxTokens int64) {
-				s.inFlightRegistry.SetContextTokens(reqID, ctxTokens)
-			}
-			usageObserver.SetActivityCallback(s.newStreamActivityCallback(reqID, true))
-		}
-		metrics, convertErr := ConvertStreamWithStart(
-			w,
-			&replayResponseBody{Reader: io.TeeReader(upstreamResp.Body, usageObserver), Closer: upstreamResp.Body},
-			route.Provider.Protocol, downstream, cloudCode, requestedModelID, start,
-			s.newStreamChunkCallback(reqID, requestedModelID, start, true, &recordedTTFT),
-			onResponseModel,
-		)
-		usageObserver.Finalize(time.Since(start).Milliseconds(), upstreamResp.StatusCode)
-		metrics = usageObserver.applyUsage(metrics, convertErr == nil)
-		if metrics != nil && metrics.FirstTokenMs == 0 && recordedTTFT > 0 {
-			metrics.FirstTokenMs = recordedTTFT
-		}
-		if convertErr != nil {
-			log.Printf("[ProxyServer] 下游协议编码失败 variant=%s: %v", route.VariantID, requestLogValue(r, convertErr))
-			source := conversionFailureSource(convertErr)
-			if r.Context().Err() == context.Canceled {
-				source = "REQUEST_CANCELLED"
-			}
-			markFailure(source, convertErr)
-		} else {
-			s.historyReplay.Store(sessionID, replayScope, metrics.historyReplay, replayGeneration)
-		}
-		return upstreamResp.StatusCode, metrics
-	}
-
-	rawBody, readErr := readLimitedBody(upstreamResp.Body, maxUpstreamBodyBytes)
-	if readErr != nil {
-		log.Printf("[ProxyServer] 读取上游非流式响应失败 variant=%s: %v", route.VariantID, requestLogValue(r, readErr))
-		source := "UPSTREAM_TRANSPORT"
-		if r.Context().Err() == context.Canceled {
-			source = "REQUEST_CANCELLED"
-		}
-		markFailure(source, readErr)
-		emitDiagnostics(w, diag)
-		http.Error(w, "读取上游响应失败", http.StatusBadGateway)
-		return http.StatusBadGateway, nil
-	}
-	converted, metrics, convertErr := ConvertNonStream(rawBody, route.Provider.Protocol, downstream, cloudCode, requestedModelID, onResponseModel)
-	metrics = observeNonStreamUsage(rawBody, metrics)
-	if convertErr != nil {
-		log.Printf("[ProxyServer] 非流式协议转换失败 variant=%s: %v", route.VariantID, requestLogValue(r, convertErr))
-		markFailure(conversionFailureSource(convertErr), convertErr)
-		emitDiagnostics(w, diag)
-		http.Error(w, "上游响应无法转换为客户端协议: "+convertErr.Error(), http.StatusBadGateway)
-		metrics.ResponseError = true
-		metrics.UsageComplete = false
-		return http.StatusBadGateway, metrics
-	}
-	if writeJSONPayloadWithDiagnostics(w, upstreamResp.StatusCode, converted, diag, markFailure) {
-		s.historyReplay.Store(sessionID, replayScope, metrics.historyReplay, replayGeneration)
-	}
-	return upstreamResp.StatusCode, metrics
 }
 
 // decodeJSONObject 解析请求体为 JSON 对象；非对象或解析失败时返回 nil，

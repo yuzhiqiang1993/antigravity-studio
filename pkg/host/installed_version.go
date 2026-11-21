@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/update"
 )
 
 // cliVersionCacheTTL CLI 版本探测结果缓存时长。
@@ -338,7 +338,7 @@ func readVsCodeExtensionVersion(customPath string) string {
 					ver = strings.TrimSpace(rest)
 				}
 			}
-			if ver != "" && (bestVersion == "" || update.IsNewer(ver, bestVersion)) {
+			if ver != "" && (bestVersion == "" || model.IsNewer(ver, bestVersion)) {
 				bestVersion = ver
 			}
 		}

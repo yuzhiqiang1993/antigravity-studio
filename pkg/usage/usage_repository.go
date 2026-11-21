@@ -1,10 +1,11 @@
-package store
+package usage
 
 import (
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 	"maps"
 	"math"
 	"net/url"
@@ -89,20 +90,15 @@ type ParsedEntry struct {
 	conversationTitle               string
 }
 
-type ExchangeRateCache struct {
-	UsdToCny  float64 `json:"usdToCny"`
-	UpdatedAt int64   `json:"updatedAt"`
-}
-
 type UsageRepository struct {
 	// Lock order: queryMu -> scanGlobalMutex -> mu. Queries, scans, idle cleanup
 	// and Close share queryMu so only one full aggregation can run per repository.
 	queryMu               sync.Mutex
 	query                 usageQueryState
-	activityStore         *ActivityStore
+	activityStore         *store.ActivityStore
 	mu                    sync.RWMutex
-	paths                 *AppDataPaths
-	pricingCatalog        *PricingCatalog
+	paths                 *store.AppDataPaths
+	pricingCatalog        *store.PricingCatalog
 	sharedDB, roDB        *sql.DB
 	diskCacheFileModTime  time.Time
 	diskCacheFileSize     int64
@@ -122,12 +118,12 @@ type UsageRepository struct {
 	rateCached    float64
 }
 
-func NewUsageRepository(paths *AppDataPaths, pricing *PricingCatalog) *UsageRepository {
+func NewUsageRepository(paths *store.AppDataPaths, pricing *store.PricingCatalog) *UsageRepository {
 	if paths == nil {
-		paths = NewAppDataPaths()
+		paths = store.NewAppDataPaths()
 	}
 	if pricing == nil {
-		pricing = NewPricingCatalog(paths)
+		pricing = store.NewPricingCatalog(paths)
 	}
 	return &UsageRepository{paths: paths, pricingCatalog: pricing}
 }
@@ -147,7 +143,7 @@ func (r *UsageRepository) SetDB(db *sql.DB) {
 }
 
 // SetActivityStore binds the shared database and its in-process change version.
-func (r *UsageRepository) SetActivityStore(activity *ActivityStore) {
+func (r *UsageRepository) SetActivityStore(activity *store.ActivityStore) {
 	if activity == nil {
 		return
 	}
@@ -161,7 +157,7 @@ func (r *UsageRepository) SetActivityStore(activity *ActivityStore) {
 	r.mu.Unlock()
 	r.activityStore = activity
 	r.clearUsageQueriesLocked()
-	r.query.activityVersion = activity.activityVersion.Load()
+	r.query.activityVersion = activity.Version()
 }
 
 // TrimMemory 清空内存中的全量解析条目与聚合查询缓存，保留磁盘增量扫描游标（scannedMtimes / diskCacheFileInfo）。
@@ -279,7 +275,7 @@ func (r *UsageRepository) GetExchangeRate() float64 {
 		return r.rateCached
 	}
 	if data, err := os.ReadFile(cacheFile); err == nil {
-		var rate ExchangeRateCache
+		var rate store.ExchangeRateCache
 		if json.Unmarshal(data, &rate) == nil && rate.UsdToCny > 0 && !math.IsInf(rate.UsdToCny, 0) {
 			r.rateMtime = info.ModTime()
 			r.rateCached = rate.UsdToCny
@@ -298,7 +294,7 @@ func (r *UsageRepository) GetUsageStats(timeRange string, custom *model.CustomDa
 }
 
 // GetUsageStatsWithPricing binds the entire query to one immutable price revision.
-func (r *UsageRepository) GetUsageStatsWithPricing(timeRange string, custom *model.CustomDateRange, filters *model.UsageFilter, pricing *PricingCatalog) (*model.UsageStats, error) {
+func (r *UsageRepository) GetUsageStatsWithPricing(timeRange string, custom *model.CustomDateRange, filters *model.UsageFilter, pricing *store.PricingCatalog) (*model.UsageStats, error) {
 	r.queryMu.Lock()
 	defer r.queryMu.Unlock()
 	if r.query.closed {
@@ -307,7 +303,7 @@ func (r *UsageRepository) GetUsageStatsWithPricing(timeRange string, custom *mod
 	defer r.scheduleUsageCleanupLocked()
 	r.clearUsageQueriesLocked()
 	now := time.Now()
-	start, end, valid := usageTimeRange(timeRange, custom, now)
+	start, end, valid := store.UsageTimeRange(timeRange, custom, now)
 	if !valid {
 		return emptyUsageStats(r.GetExchangeRate(), pricing.Revision()), nil
 	}
@@ -317,31 +313,22 @@ func (r *UsageRepository) GetUsageStatsWithPricing(timeRange string, custom *mod
 	return r.aggregateUsageStatsLocked(start, end, now.Location(), timeRange, filters, pricing)
 }
 
-func firstUsageString(values ...*string) string {
-	for _, value := range values {
-		if value != nil && strings.TrimSpace(*value) != "" {
-			return strings.TrimSpace(*value)
-		}
-	}
-	return ""
-}
-
 func applyCachedRawModelIdentity(entry *ParsedEntry) {
-	info := resolveModelIdentityCached(entry.RawModelID)
-	entry.ModelID, entry.DisplayName = info.canonicalID, info.displayName
+	info := store.ResolveModelIdentityCached(entry.RawModelID)
+	entry.ModelID, entry.DisplayName = info.CanonicalID, info.DisplayName
 	if entry.IdentityConflict {
 		entry.IdentityUncertain = true
-	} else if isPlaceholderOrEmpty(entry.RawModelID) && !info.uncertain {
+	} else if store.IsPlaceholderOrEmpty(entry.RawModelID) && !info.Uncertain {
 		entry.IdentityUncertain = false
 	} else {
-		entry.IdentityUncertain = entry.IdentityUncertain || info.uncertain
+		entry.IdentityUncertain = entry.IdentityUncertain || info.Uncertain
 	}
 }
 
 func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 	path := r.paths.DeepStatsCacheFile()
 	fi, err := os.Stat(path)
-	idVer := UsageIdentityRevision()
+	idVer := store.UsageIdentityRevision()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.cachedEntries != nil && r.cachedIdentityVersion == idVer && err == nil && sameUsageCacheFile(fi, r.diskCacheFileInfo) {
@@ -408,10 +395,10 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 			if raw.ModelObservation != nil {
 				obs := raw.ModelObservation
 				if entry.RawModelID == "" {
-					entry.RawModelID = firstUsageString(obs.ResponseModelID, obs.RuntimeModelID, obs.RequestedModelID)
+					entry.RawModelID = store.FirstUsageString(obs.ResponseModelID, obs.RuntimeModelID, obs.RequestedModelID)
 				}
 				if entry.RawDisplayName == "" {
-					entry.RawDisplayName = firstUsageString(obs.DisplayName)
+					entry.RawDisplayName = store.FirstUsageString(obs.DisplayName)
 				}
 				if entry.RawModelID == "" && obs.CanonicalModelID != nil {
 					entry.ModelID = *obs.CanonicalModelID
@@ -422,8 +409,8 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 				applyCachedRawModelIdentity(&entry)
 			} else {
 				if entry.ModelID == "" || entry.ModelID == "unknown" {
-					info := resolveModelIdentityCached("")
-					entry.ModelID, entry.DisplayName = info.canonicalID, info.displayName
+					info := store.ResolveModelIdentityCached("")
+					entry.ModelID, entry.DisplayName = info.CanonicalID, info.DisplayName
 				} else {
 					entry.ModelID = "unresolved:" + strings.TrimPrefix(entry.ModelID, "unresolved:")
 					entry.DisplayName = entry.ModelID
@@ -575,28 +562,28 @@ func readUsageActivityRows(rows *sql.Rows, related map[usageRespKey]bool) ([]Par
 				}
 			}
 		}
-		entry.RawDisplayName = firstUsageString(identity.DisplayName)
-		actual := firstUsageString(identity.ResponseModelID, identity.ProviderModelID, identity.RuntimeModelID, identity.CatalogModelID, &entry.RawModelID)
-		entry.ModelID, entry.DisplayName = ResolveModelIdentity(actual, entry.RawDisplayName)
-		if canonical := firstUsageString(identity.CanonicalModelID); canonical != "" {
-			entry.ModelID, entry.DisplayName = ResolveModelIdentity(canonical, "")
+		entry.RawDisplayName = store.FirstUsageString(identity.DisplayName)
+		actual := store.FirstUsageString(identity.ResponseModelID, identity.ProviderModelID, identity.RuntimeModelID, identity.CatalogModelID, &entry.RawModelID)
+		entry.ModelID, entry.DisplayName = store.ResolveModelIdentity(actual, entry.RawDisplayName)
+		if canonical := store.FirstUsageString(identity.CanonicalModelID); canonical != "" {
+			entry.ModelID, entry.DisplayName = store.ResolveModelIdentity(canonical, "")
 			// A response contradicting a known snapshot must not silently change billing identity.
-			if response := firstUsageString(identity.ResponseModelID); response != "" {
-				resolved, _ := ResolveModelIdentity(response, "")
-				if !isTruncatedResponseModelID(resolved) && isKnownOfficialModelIdentity(resolved) && resolved != entry.ModelID {
+			if response := store.FirstUsageString(identity.ResponseModelID); response != "" {
+				resolved, _ := store.ResolveModelIdentity(response, "")
+				if !store.IsTruncatedResponseModelID(resolved) && store.IsKnownOfficialModelIdentity(resolved) && resolved != entry.ModelID {
 					entry.IdentityUncertain = true
 				}
 			}
 		}
-		entry.IdentityUncertain = entry.IdentityUncertain || usageIdentityUncertain(entry.ModelID)
+		entry.IdentityUncertain = entry.IdentityUncertain || store.UsageIdentityUncertain(entry.ModelID)
 		// pricing_key records the historical lookup result, not an authoritative
 		// model identity. Resolve today's aliases from the executed identity instead.
-		provider := firstUsageString(identity.ProviderConfigID)
-		providerModel := firstUsageString(identity.ProviderModelID, identity.RuntimeModelID, &entry.RawModelID)
-		responseModel := firstUsageString(identity.ResponseModelID)
+		provider := store.FirstUsageString(identity.ProviderConfigID)
+		providerModel := store.FirstUsageString(identity.ProviderModelID, identity.RuntimeModelID, &entry.RawModelID)
+		responseModel := store.FirstUsageString(identity.ResponseModelID)
 		if !official && provider != "" {
 			// A BYOK binding does not acquire another provider's price just because its model name matches.
-			entry.PricingKeys = BYOKUsagePriceKeys(provider, providerModel, responseModel)
+			entry.PricingKeys = store.BYOKUsagePriceKeys(provider, providerModel, responseModel)
 			if providerModel != "" {
 				entry.PricingTargetKey = provider + "/" + providerModel
 			}
@@ -606,7 +593,7 @@ func readUsageActivityRows(rows *sql.Rows, related map[usageRespKey]bool) ([]Par
 		} else {
 			entry.PricingTargetKey = entry.ModelID
 			entry.PricingKeys = append(entry.PricingKeys, actual, entry.RawModelID)
-			entry.PricingKeys = append(entry.PricingKeys, officialUsagePriceKeysReadOnly(entry.ModelID)...)
+			entry.PricingKeys = append(entry.PricingKeys, store.OfficialUsagePriceKeysReadOnly(entry.ModelID)...)
 		}
 		normalizeUsageCounts(&entry)
 		entries = append(entries, entry)

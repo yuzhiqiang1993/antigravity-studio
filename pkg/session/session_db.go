@@ -263,9 +263,17 @@ func sessionDBFileSignature(dbFile string) (int64, bool) {
 	if err != nil || info.IsDir() || info.Size() <= 0 {
 		return 0, false
 	}
-	sig := (int64(17)*31+info.ModTime().UnixMilli())*31 + info.Size()
+	sig := (int64(17)*31+info.ModTime().UnixNano())*31 + info.Size()
+	if f, openErr := os.Open(dbFile); openErr == nil {
+		var hdr [4]byte
+		if n, readErr := f.ReadAt(hdr[:], 24); readErr == nil && n == 4 {
+			changeCounter := int64(uint32(hdr[0])<<24 | uint32(hdr[1])<<16 | uint32(hdr[2])<<8 | uint32(hdr[3]))
+			sig = sig*31 + changeCounter
+		}
+		_ = f.Close()
+	}
 	if walInfo, walErr := os.Stat(dbFile + "-wal"); walErr == nil && !walInfo.IsDir() {
-		sig = (sig*31+walInfo.ModTime().UnixMilli())*31 + walInfo.Size()
+		sig = (sig*31+walInfo.ModTime().UnixNano())*31 + walInfo.Size()
 	} else {
 		sig = sig * 31 * 31
 	}

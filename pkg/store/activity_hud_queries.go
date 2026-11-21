@@ -1,0 +1,244 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+)
+
+const (
+	hudCompletedSuccessWhereSQL = `
+		status_code >= 200 AND status_code < 400
+		AND coalesce(error_source, '') = ''
+		AND coalesce(error_message, '') = ''
+	`
+
+	hudNonAuxCompressionWhereSQL = `
+		lower(coalesce(compression_state, '')) NOT IN (
+			'terminal_classifier',
+			'title_generation',
+			'chapter_title',
+			'agent_monitoring',
+			'web_search',
+			'compression_task',
+			'prompt_optimize'
+		)
+	`
+
+	hudExcludeStudioAuxWhereSQL = `
+		lower(coalesce(compression_state, '')) <> 'prompt_optimize'
+		AND NOT (
+			lower(coalesce(compression_state, '')) = 'title_generation'
+			AND (
+				lower(coalesce(path, '')) = '/studio/session-title'
+				OR (
+					json_valid(extra_metadata_json)
+					AND lower(coalesce(json_extract(extra_metadata_json, '$.purpose_subtype'), '')) = 'studio_session_title'
+				)
+			)
+		)
+	`
+)
+
+// LocalStepActivityRow 表示用于本地步骤候选识别的轻量活动日志投影行。
+type LocalStepActivityRow struct {
+	SessionID             string
+	StatusCode            int
+	Timestamp             int64
+	DurationMs            int64
+	ModelID               string
+	RoutedAccountID       string
+	RoutedAccountEmail    string
+	HostAccountEmail      string
+	RoutingStrategy       string
+	IsRelayed             bool
+	ProviderName          string
+	IsOfficialPassthrough bool
+	ClientSource          string
+	IsSubagent            bool
+	ToolCallName          string
+	ContextTokens         int64
+	OutputTokens          int64
+	ModelIdentityJSON     string
+	ExtraMetadataJSON     string
+}
+
+// SubagentActivityRow 表示子代理追踪所需的活动日志投影行。
+type SubagentActivityRow struct {
+	SessionID             string
+	StatusCode            int
+	Timestamp             int64
+	DurationMs            int64
+	TokensPerSecond       sql.NullFloat64
+	InputTokens           sql.NullInt64
+	OutputTokens          sql.NullInt64
+	CacheReadTokens       sql.NullInt64
+	CacheWriteTokens      sql.NullInt64
+	ReasoningTokens       sql.NullInt64
+	ModelID               string
+	IsOfficialPassthrough bool
+	ModelIdentityJSON     string
+	ErrorSource           string
+	ErrorMessage          string
+	ExtraMetadataJSON     string
+}
+
+// ConversationHUDActivityRow 表示单会话 HUD 汇总所需的成功活动日志行。
+type ConversationHUDActivityRow struct {
+	SessionID             string
+	IsSubagent            bool
+	CompressionState      string
+	ModelID               string
+	IsOfficialPassthrough bool
+	ModelIdentityJSON     string
+	ExtraMetadataJSON     string
+	InputTokens           int
+	OutputTokens          int
+	CacheReadTokens       int
+	CacheWriteTokens      int
+	ReasoningTokens       int
+	DurationMs            sql.NullInt64
+	FirstTokenMs          sql.NullInt64
+	TokensPerSecond       sql.NullFloat64
+}
+
+// ListRecentLocalStepCandidates 查询最近时间窗内非辅助任务的会话活动记录，供本地活步骤追踪匹配。
+func (s *ActivityStore) ListRecentLocalStepCandidates(ctx context.Context, cutoffMs int64, limit int) ([]LocalStepActivityRow, error) {
+	if s == nil || s.db == nil {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 64
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT coalesce(session_id, ''), status_code, timestamp, duration_ms,
+		       coalesce(model_id, ''), coalesce(routed_account_id, ''), coalesce(routed_account_email, ''),
+		       coalesce(host_account_email, ''), coalesce(routing_strategy, ''), is_relayed,
+		       coalesce(provider_name, ''), is_official_passthrough, coalesce(client_source, ''),
+		       is_subagent, coalesce(tool_call_name, ''),
+		       coalesce(input_tokens, 0) + coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0),
+		       coalesce(output_tokens, 0), coalesce(model_identity_json, ''), coalesce(extra_metadata_json, '')
+		FROM activity_logs
+		WHERE timestamp >= ?
+		  AND coalesce(session_id, '') != ''
+		  AND `+hudNonAuxCompressionWhereSQL+`
+		ORDER BY timestamp DESC, rowid DESC
+		LIMIT ?
+	`, cutoffMs, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []LocalStepActivityRow
+	for rows.Next() {
+		var r LocalStepActivityRow
+		if err := rows.Scan(
+			&r.SessionID, &r.StatusCode, &r.Timestamp, &r.DurationMs,
+			&r.ModelID, &r.RoutedAccountID, &r.RoutedAccountEmail,
+			&r.HostAccountEmail, &r.RoutingStrategy, &r.IsRelayed,
+			&r.ProviderName, &r.IsOfficialPassthrough, &r.ClientSource,
+			&r.IsSubagent, &r.ToolCallName,
+			&r.ContextTokens, &r.OutputTokens, &r.ModelIdentityJSON, &r.ExtraMetadataJSON,
+		); err != nil {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// ListSubagentActivities 查询指定父会话关联的子代理非辅助活动日志（按时间升序）。
+func (s *ActivityStore) ListSubagentActivities(ctx context.Context, parentConvID, sessionLikePattern string) ([]SubagentActivityRow, error) {
+	if s == nil || s.db == nil || parentConvID == "" {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT coalesce(session_id, ''), status_code, timestamp, duration_ms,
+		       tokens_per_second, input_tokens, output_tokens, cache_read_tokens,
+		       cache_write_tokens, reasoning_tokens, coalesce(model_id, ''),
+		       is_official_passthrough, coalesce(model_identity_json, ''),
+		       coalesce(error_source, ''), coalesce(error_message, ''), coalesce(extra_metadata_json, '')
+		FROM activity_logs
+		WHERE (
+			(json_valid(extra_metadata_json) AND json_extract(extra_metadata_json, '$.parent_session_id') = ?)
+			OR (is_subagent = 1 AND session_id LIKE ? ESCAPE '\')
+		)
+		AND `+hudNonAuxCompressionWhereSQL+`
+		ORDER BY timestamp ASC, rowid ASC
+	`, parentConvID, sessionLikePattern)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []SubagentActivityRow
+	for rows.Next() {
+		var r SubagentActivityRow
+		if err := rows.Scan(
+			&r.SessionID, &r.StatusCode, &r.Timestamp, &r.DurationMs,
+			&r.TokensPerSecond, &r.InputTokens, &r.OutputTokens, &r.CacheReadTokens,
+			&r.CacheWriteTokens, &r.ReasoningTokens, &r.ModelID,
+			&r.IsOfficialPassthrough, &r.ModelIdentityJSON,
+			&r.ErrorSource, &r.ErrorMessage, &r.ExtraMetadataJSON,
+		); err != nil {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// CountHUDCompletedSteps 统计指定主会话已完成且非 Studio 辅助任务的成功请求步数。
+func (s *ActivityStore) CountHUDCompletedSteps(ctx context.Context, convID string) (int, error) {
+	if s == nil || s.db == nil || convID == "" {
+		return 0, nil
+	}
+	var count int
+	err := s.db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM activity_logs
+		WHERE `+hudCompletedSuccessWhereSQL+`
+		  AND session_id = ?
+		  AND `+hudExcludeStudioAuxWhereSQL+`
+	`, convID).Scan(&count)
+	return count, err
+}
+
+// ListConversationHUDActivityRows 查询会话（含其子代理）所有已完成成功请求的指标明细行。
+func (s *ActivityStore) ListConversationHUDActivityRows(ctx context.Context, convID string) ([]ConversationHUDActivityRow, error) {
+	if s == nil || s.db == nil || convID == "" {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT coalesce(session_id, ''), coalesce(is_subagent, 0), coalesce(compression_state, ''),
+		       coalesce(model_id, ''), is_official_passthrough, coalesce(model_identity_json, ''), coalesce(extra_metadata_json, ''),
+		       coalesce(input_tokens, 0), coalesce(output_tokens, 0),
+		       coalesce(cache_read_tokens, 0), coalesce(cache_write_tokens, 0), coalesce(reasoning_tokens, 0),
+		       duration_ms, first_token_ms, tokens_per_second
+		FROM activity_logs
+		WHERE `+hudCompletedSuccessWhereSQL+`
+		  AND `+hudExcludeStudioAuxWhereSQL+`
+		  AND (session_id = ? OR (json_valid(extra_metadata_json) AND json_extract(extra_metadata_json, '$.parent_session_id') = ?))
+	`, convID, convID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []ConversationHUDActivityRow
+	for rows.Next() {
+		var r ConversationHUDActivityRow
+		var isSubInt int
+		if err := rows.Scan(
+			&r.SessionID, &isSubInt, &r.CompressionState,
+			&r.ModelID, &r.IsOfficialPassthrough, &r.ModelIdentityJSON, &r.ExtraMetadataJSON,
+			&r.InputTokens, &r.OutputTokens,
+			&r.CacheReadTokens, &r.CacheWriteTokens, &r.ReasoningTokens,
+			&r.DurationMs, &r.FirstTokenMs, &r.TokensPerSecond,
+		); err != nil {
+			continue
+		}
+		r.IsSubagent = isSubInt != 0
+		out = append(out, r)
+	}
+	return out, nil
+}

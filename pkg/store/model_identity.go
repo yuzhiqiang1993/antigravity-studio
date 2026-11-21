@@ -14,26 +14,40 @@ var (
 	resolvedModelIdentityCache  sync.Map
 )
 
-type resolvedModelIdentity struct {
+// ResolvedModelIdentity 表示缓存后的模型身份解析结果（供用量聚合等下游读取）。
+type ResolvedModelIdentity struct {
 	revision     uint64
-	canonicalID  string
-	displayName  string
-	uncertain    bool
-	officialKeys []string
-	isOfficial   bool
+	CanonicalID  string
+	DisplayName  string
+	Uncertain    bool
+	OfficialKeys []string
+	IsOfficial   bool
+}
+
+// FirstUsageString 返回首个非空去空白字符串指针的内容。
+func FirstUsageString(values ...*string) string {
+	for _, value := range values {
+		if value != nil {
+			if trimmed := strings.TrimSpace(*value); trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+	return ""
 }
 
 // ResolveModelIdentity 不以展示名推断身份；全部解析依赖动态注册表与纯结构语法规则。
 func ResolveModelIdentity(rawModelID, rawDisplayName string) (canonicalID, displayName string) {
-	info := resolveModelIdentityCached(rawModelID)
-	return info.canonicalID, info.displayName
+	info := ResolveModelIdentityCached(rawModelID)
+	return info.CanonicalID, info.DisplayName
 }
 
-func resolveModelIdentityCached(rawModelID string) resolvedModelIdentity {
+// ResolveModelIdentityCached 返回带有版本缓存的完整模型身份解析结果。
+func ResolveModelIdentityCached(rawModelID string) ResolvedModelIdentity {
 	rev := UsageIdentityRevision()
 	if len(rawModelID) <= 256 {
 		if cached, ok := resolvedModelIdentityCache.Load(rawModelID); ok {
-			if info, ok := cached.(resolvedModelIdentity); ok && info.revision == rev {
+			if info, ok := cached.(ResolvedModelIdentity); ok && info.revision == rev {
 				return info
 			}
 		}
@@ -82,13 +96,13 @@ func resolveModelIdentityCached(rawModelID string) resolvedModelIdentity {
 			addOfficialWithVendor(canonicalID + "-preview")
 		}
 	}
-	info := resolvedModelIdentity{
+	info := ResolvedModelIdentity{
 		revision:     rev,
-		canonicalID:  canonicalID,
-		displayName:  displayName,
-		uncertain:    uncertain,
-		officialKeys: keys,
-		isOfficial:   isOfficial,
+		CanonicalID:  canonicalID,
+		DisplayName:  displayName,
+		Uncertain:    uncertain,
+		OfficialKeys: keys,
+		IsOfficial:   isOfficial,
 	}
 	if len(rawModelID) <= 256 {
 		resolvedModelIdentityCache.Store(rawModelID, info)
@@ -186,9 +200,9 @@ func BYOKUsagePriceKeys(providerConfigID, providerModelID, responseModelID strin
 func UsagePriceKeys(rawModelID string, isOfficial bool, identity *model.ActivityModelIdentity) []string {
 	rawModelID = strings.TrimSpace(rawModelID)
 	if !isOfficial && identity != nil {
-		if provider := firstUsageString(identity.ProviderConfigID); provider != "" {
-			providerModel := firstUsageString(identity.ProviderModelID, identity.RuntimeModelID, &rawModelID)
-			responseModel := firstUsageString(identity.ResponseModelID)
+		if provider := FirstUsageString(identity.ProviderConfigID); provider != "" {
+			providerModel := FirstUsageString(identity.ProviderModelID, identity.RuntimeModelID, &rawModelID)
+			responseModel := FirstUsageString(identity.ResponseModelID)
 			return BYOKUsagePriceKeys(provider, providerModel, responseModel)
 		}
 	}
@@ -237,9 +251,9 @@ func UsagePriceKeys(rawModelID string, isOfficial bool, identity *model.Activity
 			add(cand)
 		}
 		for _, cand := range candidates {
-			info := resolveModelIdentityCached(cand)
-			if info.isOfficial {
-				for _, k := range info.officialKeys {
+			info := ResolveModelIdentityCached(cand)
+			if info.IsOfficial {
+				for _, k := range info.OfficialKeys {
 					add(k)
 				}
 			}
@@ -255,14 +269,17 @@ func UsagePriceKeys(rawModelID string, isOfficial bool, identity *model.Activity
 	return []string{rawModelID}
 }
 
-func usageIdentityUncertain(rawID string) bool {
-	return resolveModelIdentityCached(rawID).uncertain
+// UsageIdentityUncertain 判断模型 ID 是否为未知或占位符。
+func UsageIdentityUncertain(rawID string) bool {
+	return ResolveModelIdentityCached(rawID).Uncertain
 }
 
-func officialUsagePriceKeysReadOnly(rawID string) []string {
-	return resolveModelIdentityCached(rawID).officialKeys
+// OfficialUsagePriceKeysReadOnly 返回已知官方模型的候选计价键（只读缓存）。
+func OfficialUsagePriceKeysReadOnly(rawID string) []string {
+	return ResolveModelIdentityCached(rawID).OfficialKeys
 }
 
-func isKnownOfficialModelIdentity(rawID string) bool {
-	return resolveModelIdentityCached(rawID).isOfficial
+// IsKnownOfficialModelIdentity 判断模型 ID 是否已被识别为官方模型。
+func IsKnownOfficialModelIdentity(rawID string) bool {
+	return ResolveModelIdentityCached(rawID).IsOfficial
 }
