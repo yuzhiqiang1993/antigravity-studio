@@ -332,12 +332,6 @@ func (m *HostManager) scanHostsContext(parent context.Context) (*hostScan, error
 	return scan, nil
 }
 
-// DetectAll 扫描官方 4 大核心宿主环境的状态 (Antigravity App, VS Code 扩展, CLI, Antigravity IDE)。
-// 结果在 detectTTL 内复用，避免 HostWatcher 与前端轮询重复扫描进程表。
-func (m *HostManager) DetectAll(actualPort int) []model.HostDetailedStatus {
-	return m.detectAll(actualPort, false)
-}
-
 // InvalidateDetectCache 丢弃宿主探测缓存。
 // 注入、还原或自定义路径变化后调用，保证界面立即回显真实状态。
 func (m *HostManager) InvalidateDetectCache() {

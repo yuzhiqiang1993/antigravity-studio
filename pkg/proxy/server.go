@@ -98,11 +98,6 @@ func (s *Server) ResolveModelContextLimit(modelCandidates ...string) int64 {
 	return s.ResolveModelContextProfile(modelCandidates...).WorkingLimit
 }
 
-// ResolveBYOKModelContextLimit 按动态优先级解析上下文工作上限；当命中特定 BYOKRoute 时优先消费其真实绑定与策略。
-func (s *Server) ResolveBYOKModelContextLimit(byokRoute *BYOKRoute, modelCandidates ...string) int64 {
-	return s.ResolveBYOKModelContextProfile(byokRoute, modelCandidates...).WorkingLimit
-}
-
 // ResolveModelContextProfile 按动态优先级解析方案 A 完整上下文画像（WorkingLimit / PhysicalLimit / CompressionThreshold / LimitKind）。
 func (s *Server) ResolveModelContextProfile(modelCandidates ...string) ModelContextProfile {
 	return s.ResolveBYOKModelContextProfile(nil, modelCandidates...)
@@ -487,7 +482,6 @@ func (s *Server) GetActiveRequestsCount() int {
 
 // securityMiddleware 本地代理安全拦截。
 //
-// 1:1 对齐 CMP `ProxySecurityInterceptor`：
 //   - Host 仅允许环回地址（本代理是模型端点，不是通用 HTTP 代理）；
 //   - 拒绝 hop 计数超限的请求（防自环）；
 //   - Origin 白名单（本地页面 / IDE 扩展 / webview）；

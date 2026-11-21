@@ -4,39 +4,11 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
-
-// WakeAccount 真实向上游发送 streamGenerateContent 请求唤醒并探测指定账号会话
-func (s *StudioService) WakeAccount(accountID string, targetModel string, prompt string) (*auth.AccountWakeResult, error) {
-	accounts := s.accountStore.GetAccounts()
-	var target *model.AccountInfo
-	for i := range accounts {
-		if accounts[i].ID == accountID {
-			target = &accounts[i]
-			break
-		}
-	}
-	if target == nil {
-		return nil, fmt.Errorf("account not found: %s", accountID)
-	}
-
-	token := target.Tokens.AccessToken
-	if token == "" || (target.Tokens.ExpiryTimestamp > 0 && target.Tokens.ExpiryTimestamp <= time.Now().Unix()+60) {
-		if target.Tokens.RefreshToken != "" {
-			refreshed, err := s.refreshAccountToken(target.Tokens.RefreshToken)
-			if err == nil && refreshed != "" {
-				token = refreshed
-			}
-		}
-	}
-
-	return auth.WakeAccount(target, token, targetModel, prompt, s.clientRegistry)
-}
 
 // QuickWakeAccount 快捷唤醒指定单账号（支持 targets 并发探测与独立生命周期）。
 func (s *StudioService) QuickWakeAccount(accountID string, targets []model.AccountWakeTarget, prompt string) (*model.AccountWakeItemState, error) {
@@ -122,7 +94,7 @@ func (s *StudioService) GetAccountWakeProgress() model.AccountWakeProgress {
 	return s.accountWake.GetProgress()
 }
 
-// GetAvailableClaudeModels 获取候选 Claude 官方模型（1:1 对齐 CMP getAvailableClaudeModels）
+// GetAvailableClaudeModels 获取候选 Claude 官方模型
 func (s *StudioService) GetAvailableClaudeModels() []auth.ClaudeModelOption {
 	if s.claudeScreening == nil {
 		return nil
@@ -133,7 +105,7 @@ func (s *StudioService) GetAvailableClaudeModels() []auth.ClaudeModelOption {
 	return models
 }
 
-// PrepareClaudeScreening 初始化 Claude 批量筛查进度状态（1:1 对齐 CMP prepareScreening）
+// PrepareClaudeScreening 初始化 Claude 批量筛查进度状态
 func (s *StudioService) PrepareClaudeScreening(defaultRounds, modelCount int) auth.ClaudeScreeningProgress {
 	if s.claudeScreening == nil {
 		return auth.ClaudeScreeningProgress{}
@@ -235,7 +207,7 @@ func (s *StudioService) GetHostActiveEmails() map[string]string {
 	return map[string]string{"ide": "", "app_cli": "", "app": "", "cli": "", "vscode": ""}
 }
 
-// SyncHostAccounts 立即触发一次宿主账号同步（对齐 KMP syncHostAccounts）。
+// SyncHostAccounts 立即触发一次宿主账号同步。
 func (s *StudioService) SyncHostAccounts() []model.AccountInfo {
 	if s.hostAccountSync != nil {
 		if err := s.hostAccountSync.SyncContext(s.operationContext()); err != nil {

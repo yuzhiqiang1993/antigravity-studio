@@ -639,9 +639,3 @@ func normalizeUsageCounts(entry *ParsedEntry) {
 	entry.TotalTokens = sum
 	entry.UsageIncomplete = entry.UsageIncomplete || entry.Unattributed > 0
 }
-
-// OfficialUsagePriceKeys resolves only confirmed official aliases. BYOK requests
-// must use their executed provider key, not this reference-price fallback.
-func OfficialUsagePriceKeys(rawID string) []string {
-	return append([]string(nil), officialUsagePriceKeysReadOnly(rawID)...)
-}

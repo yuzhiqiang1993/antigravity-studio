@@ -15,9 +15,8 @@ import (
 const (
 	ReceiptSchemaVersion     = 1
 	EnvironmentKey           = "CLOUD_CODE_URL"
-	IdeSettingKey            = "jetski.cloudCodeUrl"
-	ExtensionStudioKey       = "antigravity.studioProxyUrl"
-	ExtensionProxySupportKey = "http.proxySupport"
+	IdeSettingKey      = "jetski.cloudCodeUrl"
+	ExtensionStudioKey = "antigravity.studioProxyUrl"
 )
 
 // HostOwnershipStore 宿主接管收据与事务性回滚中心
@@ -32,7 +31,6 @@ type HostOwnershipStore struct {
 
 // NewHostOwnershipStore 创建宿主接管收据仓储。
 //
-// 沿用 CMP 的历史路径与文件名，使 Go 能接续旧版接管记录而不丢失恢复依据。
 // CMP 已退役，仅支持向 Go 单向迁移；保留路径不表示允许两代程序并行读写。
 func NewHostOwnershipStore(appDataDir string) *HostOwnershipStore {
 	return &HostOwnershipStore{

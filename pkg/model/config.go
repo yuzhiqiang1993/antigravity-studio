@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// DefaultGoProxyPort Go 版默认代理端口，与 CMP 版保持一致，便于版本替换。
+// DefaultGoProxyPort Go 版默认代理端口。
 const DefaultGoProxyPort = 8321
 
 // EffectiveGoProxyPort 返回 Go 版实际使用的代理端口。
@@ -130,14 +130,14 @@ type OutboundProxyTestResult struct {
 	Error   string `json:"error,omitempty"`
 }
 
-// NetworkProxyEndpoint 系统/环境代理端点（对齐 CMP NetworkProxyEndpoint）。
+// NetworkProxyEndpoint 系统/环境代理端点。
 type NetworkProxyEndpoint struct {
 	Protocol OutboundProxyProtocol `json:"protocol"`
 	Host     string                `json:"host"`
 	Port     int                   `json:"port"`
 }
 
-// OutboundProxyInspection 出站代理路由检查结果（对齐 CMP OutboundProxyInspection）。
+// OutboundProxyInspection 出站代理路由检查结果。
 type OutboundProxyInspection struct {
 	SystemProxies    []NetworkProxyEndpoint `json:"system_proxies"`
 	EnvironmentProxy *NetworkProxyEndpoint  `json:"environment_proxy,omitempty"`
@@ -352,9 +352,6 @@ type WindowState struct {
 	IsMaximized bool `json:"is_maximized"`
 }
 
-// WindowStateConfig 兼容别名
-type WindowStateConfig = WindowState
-
 type SubagentModelMode = string
 
 const (
@@ -368,21 +365,7 @@ type SubagentModelPolicy struct {
 	ModelID *string           `json:"model_id"`
 }
 
-// AppSettings 前端应用偏好设置 DTO
-type AppSettings struct {
-	Language                   string `json:"language"`
-	ThemeMode                  string `json:"theme_mode"`
-	ThemePalette               string `json:"theme_palette"`
-	ReduceMotion               bool   `json:"reduce_motion"`
-	DefaultSwitchTarget        string `json:"default_switch_target"`
-	AutoCheckUpdate            bool   `json:"auto_check_update"`
-	DeveloperMode              bool   `json:"developer_mode"`
-	AITitleModel               string `json:"ai_title_model"`
-	ActivityRetentionDays      int    `json:"activity_retention_days"`
-	QuotaActiveIntervalSeconds int    `json:"quota_active_interval_seconds"`
-}
-
-// GetAppDataDir 获取标准的应用配置存储目录（兼容老版本 CMP 目录并支持环境变量覆盖）
+// GetAppDataDir 获取标准的应用配置存储目录（支持环境变量覆盖）
 func GetAppDataDir() string {
 	if cfgEnv := strings.TrimSpace(os.Getenv("ANTIGRAVITY_STUDIO_CONFIG_PATH")); cfgEnv != "" {
 		if fi, err := os.Stat(cfgEnv); err == nil && fi.IsDir() {

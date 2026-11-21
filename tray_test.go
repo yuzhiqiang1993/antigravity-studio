@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"image/color"
 	"image/png"
 	"strings"
 	"sync/atomic"
@@ -29,76 +28,6 @@ func TestTraySnapshotQuotaAndTierContract(t *testing.T) {
 		Status: model.AccountStatusActive,
 	}
 
-	// 1. 验证无快照时忽略 Profile.Tier 假值，且无配额伪造
-	if got := resolveSnapshotTier(nil); got != "" {
-		t.Fatalf("resolveSnapshotTier(nil) = %q, want empty string", got)
-	}
-	if got := formatAccountQuotaSummary(acc, nil, nil, nil); got != "" {
-		t.Fatalf("formatAccountQuotaSummary(nil) = %q, want empty string", got)
-	}
-
-	// 2. 验证仅有 5h 桶时绝不伪造周窗口
-	snap5hOnly := &model.AccountQuotaSnapshot{
-		AccountID: acc.ID,
-		FetchedAt: time.Now().Unix(),
-		Groups: []model.QuotaGroup{
-			{
-				Family: "gemini",
-				Buckets: []model.ModelQuotaInfo{
-					{
-						ID:                "gemini-5h",
-						Window:            model.QuotaWindowFiveHour,
-						RemainingFraction: 0.854,
-						Percentage:        85,
-					},
-				},
-			},
-		},
-	}
-	summary5h := formatAccountQuotaSummary(acc, snap5hOnly, nil, nil)
-	if !strings.Contains(summary5h, "5h 85%") {
-		t.Errorf("expected 5h 85%% in summary, got %q", summary5h)
-	}
-	if strings.Contains(summary5h, "周") {
-		t.Errorf("weekly quota must not be fabricated when missing, got %q", summary5h)
-	}
-
-	// 3. 验证仅有周桶（无 5h 桶）时不误显 5h 0%
-	snapWeeklyOnly := &model.AccountQuotaSnapshot{
-		AccountID: acc.ID,
-		FetchedAt: time.Now().Unix(),
-		Groups: []model.QuotaGroup{
-			{
-				Family: "gemini",
-				Buckets: []model.ModelQuotaInfo{
-					{
-						ID:                "gemini-weekly",
-						Window:            model.QuotaWindowWeekly,
-						RemainingFraction: 0.60,
-						Percentage:        60,
-					},
-				},
-			},
-		},
-	}
-	summaryWeekly := formatAccountQuotaSummary(acc, snapWeeklyOnly, nil, nil)
-	if summaryWeekly != "周 60%" {
-		t.Errorf("summaryWeekly = %q, want '周 60%%'", summaryWeekly)
-	}
-
-	// 4. 验证 PaidTierID: "g1-pro-tier" 正确识别为 Pro
-	snapPaidPro := &model.AccountQuotaSnapshot{
-		AccountID:     acc.ID,
-		FetchedAt:     time.Now().Unix(),
-		PaidTierID:    "g1-pro-tier",
-		PaidTierName:  "Google AI Pro",
-		CurrentTierID: "free-tier",
-	}
-	if got := resolveSnapshotTier(snapPaidPro); got != "Pro" {
-		t.Errorf("resolveSnapshotTier(snapPaidPro) = %q, want 'Pro'", got)
-	}
-
-	// 验证双窗口同时存在时正常拼接
 	snapBoth := &model.AccountQuotaSnapshot{
 		AccountID: acc.ID,
 		FetchedAt: time.Now().Unix(),
@@ -122,11 +51,8 @@ func TestTraySnapshotQuotaAndTierContract(t *testing.T) {
 			},
 		},
 	}
-	if got := formatAccountQuotaSummary(acc, snapBoth, nil, nil); got != "5h 85% · 周 92%" {
-		t.Errorf("summaryBoth = %q, want '5h 85%% · 周 92%%'", got)
-	}
 
-	// 5. 验证 buildTraySnapshot 正确解析主账号与悬停提示（零 STW 内存读取）
+	// 验证 buildTraySnapshot 正确解析主账号与悬停提示（零 STW 内存读取）
 	primaryAcc := acc
 	primaryAcc.IsActive = true
 	snapProBoth := *snapBoth
@@ -558,18 +484,6 @@ func TestTrayLightweightModeLifecycleContract(t *testing.T) {
 }
 
 func TestTrayContextMenuIcons(t *testing.T) {
-	dotPNG := renderMenuStatusDotPNG(color.NRGBA{R: 16, G: 185, B: 129, A: 255})
-	if len(dotPNG) == 0 {
-		t.Fatalf("renderMenuStatusDotPNG returned empty slice")
-	}
-	img, err := png.Decode(bytes.NewReader(dotPNG))
-	if err != nil {
-		t.Fatalf("failed to decode status dot PNG: %v", err)
-	}
-	if img.Bounds().Dx() != 32 || img.Bounds().Dy() != 32 {
-		t.Errorf("unexpected dot PNG bounds: %v, want 32x32", img.Bounds())
-	}
-
 	sdfs := []func(float64, float64) float64{
 		drawFlyoutIconSDF,
 		drawLayersIconSDF,

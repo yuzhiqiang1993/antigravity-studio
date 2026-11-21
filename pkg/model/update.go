@@ -6,8 +6,6 @@ import (
 )
 
 // 应用版本与更新检查契约。
-//
-// 1:1 对齐 CMP `domain/model/update/AppVersion.kt` 与 `ReleaseInfo.kt`。
 
 // AppVersion 当前应用版本（唯一事实源）。
 //
@@ -41,7 +39,7 @@ type ReleaseAsset struct {
 	ContentType string `json:"content_type"`
 }
 
-// ReleaseInfo 远端发布信息（对齐 CMP ReleaseInfo）。
+// ReleaseInfo 远端发布信息。
 type ReleaseInfo struct {
 	TagName     string         `json:"tag_name"`
 	Name        *string        `json:"name,omitempty"`
@@ -83,7 +81,7 @@ type UpdateCheckResult struct {
 	CanAutoInstall bool `json:"can_auto_install,omitempty"`
 }
 
-// UpdateManifest 发布方签名清单（对齐 CMP `UpdateManifest`）。
+// UpdateManifest 发布方签名清单。
 type UpdateManifest struct {
 	Version   string `json:"version"`
 	AssetName string `json:"assetName"`
@@ -127,12 +125,6 @@ type UpdateDownloadState struct {
 type UpdateSnapshot struct {
 	Release       *UpdateCheckResult  `json:"release,omitempty"`
 	DownloadState UpdateDownloadState `json:"download_state"`
-}
-
-// UpdateReleaseCache 当前可见 release 的后端快照，供下载/安装避免信任前端 URL。
-type UpdateReleaseCache struct {
-	Release *ReleaseInfo
-	Asset   *ReleaseAsset
 }
 
 // DecodeUpdateManifest 严格解析签名清单。

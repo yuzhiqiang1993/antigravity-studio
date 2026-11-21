@@ -57,7 +57,7 @@ type ContextProfileResolverFunc func(modelCandidates ...string) ModelContextProf
 // ExternalSessionsProviderFunc 补充网关 HTTP 流之外的宿主本地执行态会话（如正在执行 run_command 等本地工具步骤）。
 type ExternalSessionsProviderFunc func(now time.Time, inFlight []model.ActiveSessionNodeState) []model.ActiveSessionNodeState
 
-// InFlightRegistry 线程安全的本地飞行中在途请求注册表（对齐 Kotlin RouteTopologyCoordinator.kt）
+// InFlightRegistry 线程安全的本地飞行中在途请求注册表
 type InFlightRegistry struct {
 	mu                     sync.RWMutex
 	sessions               map[string]*activeEntry // key: requestID
@@ -454,14 +454,6 @@ func (r *InFlightRegistry) SetQuotaBadge(reqID string, badgeText string) {
 	}
 	r.mu.Unlock()
 	go r.triggerBroadcast()
-}
-
-// SetContextLimit 显式设置在途请求模型的真实上下文窗口上限（用于 BYOK 等路由阶段已确定绑定的场景）。
-func (r *InFlightRegistry) SetContextLimit(reqID string, limit int64) {
-	if limit <= 0 {
-		return
-	}
-	r.SetContextProfile(reqID, ModelContextProfile{WorkingLimit: limit})
 }
 
 // SetContextProfile 显式设置在途请求模型的方案 A 上下文画像（用于 BYOK 等路由阶段已确定绑定的场景）。

@@ -8,25 +8,13 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-// 常量定义，保持兼容
+// 动态事件派发名称常量
 const (
-	EventTopology                  = "topology_event"
-	EventAccountQuotaUpdate        = "account_quota_updated"
-	EventAccountListUpdate         = "account_list_updated"
-	EventProxyStatusChanged        = "proxy_status_changed"
-	EventHostStatusChanged         = "host_status_changed"
-	EventHostActiveEmailsChanged   = "host_active_emails_changed"
-	EventActivityLogRecord         = "activity_log_recorded"
-	EventUpdateAvailable           = "update_available"
-	EventUpdateDownloadProgress    = "update_download_progress"
-	EventModelCatalogUpdate        = "model_catalog_updated"
-	EventOAuthCompleted            = "oauth_completed_event"
-	EventClaudeScreeningProgress   = "claude_screening_progress"
-	EventAccountWakeProgress       = "account_wake_progress"
-	EventAccountPoolServingChanged = "account_pool_serving_changed"
-	EventOpenRelayConfigDialog     = "open_relay_config_dialog"
-	EventOpenUpdateDialog          = "open_update_dialog"
-	EventHostCDPStatusChanged      = "host_cdp_status_changed"
+	EventTopology                = "topology_event"
+	EventHostActiveEmailsChanged = "host_active_emails_changed"
+	EventModelCatalogUpdate      = "model_catalog_updated"
+	EventClaudeScreeningProgress = "claude_screening_progress"
+	EventAccountWakeProgress     = "account_wake_progress"
 )
 
 // MyGo 强类型桌面事件通道声明
@@ -213,7 +201,7 @@ func (eb *EventBus) EmitOAuthCompleted(event model.OAuthCompletedEvent) {
 	eb.notifyTrayListeners()
 }
 
-// EmitAccountPoolServingChanged 广播调度池代跑服务接力状态变更事件（1:1 对齐 CMP StateFlow 触发 UI 响应式重算）
+// EmitAccountPoolServingChanged 广播调度池代跑服务接力状态变更事件
 func (eb *EventBus) EmitAccountPoolServingChanged() {
 	_ = MyGoEventAccountPoolServingChanged.Broadcast(true)
 	eb.notifyTrayListeners()

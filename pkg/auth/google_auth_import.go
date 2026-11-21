@@ -229,11 +229,6 @@ func newAuthenticatedAccountInfo(
 	return account
 }
 
-// ImportRefreshToken 兼容单个 refresh_token 导入
-func (m *OAuthFlowManager) ImportRefreshToken(refreshToken string) (*model.AccountInfo, error) {
-	return m.ImportEntryViaRefreshToken(RefreshTokenEntry{Token: refreshToken})
-}
-
 // BatchImportResult 批量导入结果
 type BatchImportResult struct {
 	TotalCount       int                 `json:"total_count"`
@@ -243,7 +238,7 @@ type BatchImportResult struct {
 	Errors           []string            `json:"errors"`
 }
 
-// ImportBatchEntries 并发批量导入多条 RefreshTokenEntry (1:1 对齐 CMP 6 并发控制)
+// ImportBatchEntries 并发批量导入多条 RefreshTokenEntry
 func (m *OAuthFlowManager) ImportBatchEntries(entries []RefreshTokenEntry, concurrency int) (*BatchImportResult, error) {
 	if len(entries) == 0 {
 		return nil, fmt.Errorf("未能从输入中识别出有效的 Refresh Token 或账号数据")
@@ -304,24 +299,4 @@ func (m *OAuthFlowManager) ImportBatchRawText(rawText string) (*BatchImportResul
 		return nil, fmt.Errorf("未能从输入中识别出有效的 Refresh Token 或账号数据")
 	}
 	return m.ImportBatchEntries(entries, 6)
-}
-
-// ImportBatchRefreshTokens 批量解析并导入多条 refresh_token (兼容旧接口)
-func (m *OAuthFlowManager) ImportBatchRefreshTokens(tokens []string) ([]model.AccountInfo, error) {
-	var entries []RefreshTokenEntry
-	for _, tok := range tokens {
-		t := strings.TrimSpace(tok)
-		if t != "" {
-			entries = append(entries, RefreshTokenEntry{Token: t})
-		}
-	}
-
-	res, err := m.ImportBatchEntries(entries, 6)
-	if err != nil {
-		return nil, err
-	}
-	if len(res.ImportedAccounts) == 0 {
-		return nil, fmt.Errorf("批量导入的所有凭据换取均失败")
-	}
-	return res.ImportedAccounts, nil
 }

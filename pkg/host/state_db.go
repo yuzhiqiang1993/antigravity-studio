@@ -17,17 +17,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// ──────────────────────────────────────────────
-// 2. 宿主状态数据库注入器 (StateDbInjector)
-// ──────────────────────────────────────────────
-
-// StateDbInjector SQLite 状态注入器契约（对齐 Backend Spec 6.1.4 契约）
-type StateDbInjector interface {
-	InjectOAuthCredentials(ctx context.Context, dbPath string, tokens model.OAuthTokens, email string) error
-	ReadProfile(ctx context.Context, dbPath string) (*model.AccountProfile, error)
-	ReadOAuthTokens(ctx context.Context, dbPath string) (*model.OAuthTokens, error)
-}
-
+// SQLiteStateDbInjector 宿主 state.vscdb SQLite 状态注入器。
 type SQLiteStateDbInjector struct {
 	codec *ProtobufCodec
 }
@@ -71,7 +61,7 @@ func ResolveStateDbPath(hostType model.HostType) (string, error) {
 	}
 }
 
-// InjectOAuthCredentials 实现 StateDbInjector 契约：将凭据与状态写入 state.vscdb
+// InjectOAuthCredentials 将凭据与状态写入 state.vscdb
 func (s *SQLiteStateDbInjector) InjectOAuthCredentials(ctx context.Context, dbPath string, tokens model.OAuthTokens, email string) error {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0755); err != nil {
 		return fmt.Errorf("failed to create directory for state.vscdb: %w", err)
@@ -124,7 +114,7 @@ func (s *SQLiteStateDbInjector) injectOAuthCredentials(ctx context.Context, db *
 	oauthTopic := s.codec.CreateUnifiedStateEntry("oauthTokenInfoSentinelKey", oauthPayload)
 
 	// 2. 生成 UserStatus 二进制并封装 Topic
-	// name 留空时由 CreateMinimalUserStatus 回退为邮箱（对齐 Kotlin createMinimalUssStatus）。
+	// name 留空时由 CreateMinimalUserStatus 回退为邮箱。
 	userStatusPayload := s.codec.CreateMinimalUserStatus(email, "")
 	userStatusTopic := s.codec.CreateUnifiedStateEntry("userStatusSentinelKey", userStatusPayload)
 

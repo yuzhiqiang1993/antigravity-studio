@@ -170,14 +170,6 @@ func (p *ProcessManager) launchHostContext(ctx context.Context, hostType model.H
 	return p.launchHostWithArgsContext(ctx, hostType)
 }
 
-// LaunchHostWithArgsContext 启动指定宿主并附加可选命令行参数（例如 --remote-debugging-port=0）。
-func (p *ProcessManager) LaunchHostWithArgsContext(ctx context.Context, hostType model.HostType, extraArgs ...string) error {
-	if hostType == model.HostTypeVSCode {
-		hostType = model.HostTypeExtension
-	}
-	return p.launchHostWithArgsContext(ctx, hostType, extraArgs...)
-}
-
 func (p *ProcessManager) launchHostWithArgsContext(ctx context.Context, hostType model.HostType, extraArgs ...string) error {
 	if err := ctx.Err(); err != nil {
 		return err

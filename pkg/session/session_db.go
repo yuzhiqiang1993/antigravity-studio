@@ -57,7 +57,7 @@ var (
 
 const maxSessionDBMetaCacheSize = 256
 
-// 会话级 sqlite 读取（1:1 对齐 CMP `IdeSessionStorageHelper`）。
+// 会话级 sqlite 读取。
 //
 // 每个会话的权威物理载体是 `conversations/<id>.db`：
 //   - `trajectory_metadata_blob` 保存工作区 URI；
@@ -232,11 +232,6 @@ func ReadSessionDBWorkspace(dbFile string) string {
 		return ""
 	}
 	return parseWorkspaceFromBlob(blob)
-}
-
-// ReadSessionDBStepCount 统计会话级 sqlite 中的真实步数（step_type = 14）。
-func ReadSessionDBStepCount(dbFile string) int {
-	return ReadSessionDBMetadata(dbFile, true, false, false).StepCount
 }
 
 // ReadSessionDBTotalTokens 汇总会话级 sqlite gen_metadata 中的累计 Token（含 .db/.db-wal 签名缓存）。

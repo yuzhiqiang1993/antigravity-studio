@@ -58,13 +58,6 @@ type LSCandidate struct {
 	CommandLine    string
 }
 
-// ConnectRPCHotReloader 运行时热重载核心接口
-type ConnectRPCHotReloader interface {
-	ReloadProxyURL(ctx context.Context, lspPort int, csrfToken string, proxyPort int) error
-	BroadcastProxyURL(ctx context.Context, proxyPort int) (int, error)
-	NotifyProxyPortChanged(newPort int) error
-}
-
 // ConnectRPCHandler ConnectRPC 热重载客户端
 type ConnectRPCHandler struct {
 	mu                    sync.RWMutex
@@ -322,11 +315,6 @@ func (c *ConnectRPCHandler) ResolveActiveEndpoint(ctx context.Context, cand LSCa
 	return nil, &lsEndpointNotReadyError{fmt.Errorf("failed to probe active RPC port for pid %d: %w", cand.PID, errors.Join(failures...))}
 }
 
-// ReloadProxyURL 实现 ConnectRPCHotReloader 契约：向指定 LSP 发送 SetCloudCodeURL
-func (c *ConnectRPCHandler) ReloadProxyURL(ctx context.Context, lspPort int, csrfToken string, proxyPort int) error {
-	return c.reloadProxyURL(ctx, lspPort, csrfToken, proxyPort, []string{"http", "https"})
-}
-
 func (c *ConnectRPCHandler) reloadProxyURL(ctx context.Context, lspPort int, csrfToken string, proxyPort int, protocols []string) error {
 	effectiveURL := DefaultCloudCodeEndpoint
 	if proxyPort > 0 {
@@ -520,18 +508,6 @@ func (c *ConnectRPCHandler) NotifyProxyPortChanged(newPort int) error {
 	return err
 }
 
-// UpdateConversationAnnotations 触发宿主 UI 实时重绘会话标题
-func (c *ConnectRPCHandler) UpdateConversationAnnotations(ctx context.Context, lspPort int, csrfToken, sessionID, newTitle string) error {
-	payload := map[string]any{
-		"cascade_id": sessionID,
-		"annotations": map[string]string{
-			"title": newTitle,
-		},
-		"merge_annotations": true,
-	}
-	return c.sendConnectRPC(ctx, "http", lspPort, csrfToken, "UpdateConversationAnnotations", payload)
-}
-
 // sendConnectRPC 向指定语言服务端点发送 ConnectRPC JSON 请求。
 func (c *ConnectRPCHandler) sendConnectRPC(
 	ctx context.Context,
@@ -574,7 +550,7 @@ func (c *ConnectRPCHandler) sendConnectRPC(
 
 // BroadcastConversationAnnotations 向所有运行中的 Language Server 推送会话标题热刷新。
 //
-// 对齐 CMP LanguageServerRpcNotifier.broadcastHotReload：优先使用 30s 内的端点缓存，
+// 优先使用 30s 内的端点缓存，
 // 未命中时并发探活；单个端点失败不影响其他宿主。
 func (c *ConnectRPCHandler) BroadcastConversationAnnotations(ctx context.Context, sessionID, newTitle string) (int, error) {
 	candidates, err := c.DiscoverLanguageServers(ctx)

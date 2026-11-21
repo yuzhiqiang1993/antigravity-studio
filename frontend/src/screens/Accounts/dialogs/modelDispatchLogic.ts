@@ -851,12 +851,3 @@ export function resolveDispatchAccountUnavailableReason(
 
   return null;
 }
-
-export function isDispatchAccountAvailable(
-  account: AccountInfo,
-  snapshot: AccountQuotaSnapshot | undefined,
-  modelOpt: Pick<DispatchModelSeriesOption, 'seriesKey' | 'family' | 'aliases'>,
-  options?: ResolveDispatchAccountAvailabilityOptions,
-): boolean {
-  return resolveDispatchAccountUnavailableReason(account, snapshot, modelOpt, options) === null;
-}

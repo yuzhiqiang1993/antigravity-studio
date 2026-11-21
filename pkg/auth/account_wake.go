@@ -34,7 +34,7 @@ func WithWakeCandidateObserver(ctx context.Context, fn func(modelID string)) con
 	return context.WithValue(ctx, wakeCandidateObserverKey{}, fn)
 }
 
-// AccountWakeResult 账号唤醒探测结果 (1:1 对齐 CMP AccountWakeCallResult)
+// AccountWakeResult 账号唤醒探测结果
 type AccountWakeResult struct {
 	AccountID       string `json:"account_id"`
 	Email           string `json:"email"`
@@ -57,16 +57,6 @@ func wakeCloudCodeBaseURL(clientRegistry ...*network.Registry) string {
 		return custom
 	}
 	return network.DefaultCloudCodeBaseURL
-}
-
-// ResolveCloudCodeProjectID 解析该账号关联的 CloudCode 项目标识
-func ResolveCloudCodeProjectID(email, token string) string {
-	return ResolveCloudCodeProjectIDWithClient(context.Background(), email, token, nil)
-}
-
-// ResolveCloudCodeProjectIDWithClient 使用指定 HTTP 客户端与 Context 解析 CloudCode 项目标识
-func ResolveCloudCodeProjectIDWithClient(ctx context.Context, email, token string, client *http.Client) string {
-	return resolveCloudCodeProjectIDAtBaseURL(ctx, wakeCloudCodeBaseURL(), email, token, client)
 }
 
 func resolveCloudCodeProjectIDAtBaseURL(ctx context.Context, baseURL, email, token string, client *http.Client) string {
@@ -141,26 +131,6 @@ func resolveCloudCodeProjectIDAtBaseURL(ctx context.Context, baseURL, email, tok
 	}
 
 	return network.DefaultCloudCodeProjectID
-}
-
-// WakeAccount 执行真实的 Google 上游 /v1internal:streamGenerateContent 探测与会话唤醒（单模型入参兼容包装）
-func WakeAccount(account *model.AccountInfo, token string, targetModel string, prompt string, clientRegistry ...*network.Registry) (*AccountWakeResult, error) {
-	return WakeAccountContext(context.Background(), account, token, targetModel, prompt, clientRegistry...)
-}
-
-// WakeAccountContext 带上下文的单模型唤醒探测包装
-func WakeAccountContext(ctx context.Context, account *model.AccountInfo, token string, targetModel string, prompt string, clientRegistry ...*network.Registry) (*AccountWakeResult, error) {
-	var candidates []string
-	if trimmed := strings.TrimSpace(targetModel); trimmed != "" {
-		candidates = append(candidates, trimmed)
-	}
-	return WakeAccountWithCandidatesContext(ctx, account, token, candidates, prompt, clientRegistry...)
-}
-
-// WakeAccountWithCandidates 使用账号动态可用的候选模型链执行唤醒探测。
-// 不包含任何硬编码的模型链，完全由传入的账号实际可用模型依次尝试。
-func WakeAccountWithCandidates(account *model.AccountInfo, token string, candidates []string, prompt string, clientRegistry ...*network.Registry) (*AccountWakeResult, error) {
-	return WakeAccountWithCandidatesContext(context.Background(), account, token, candidates, prompt, clientRegistry...)
 }
 
 // WakeAccountWithCandidatesContext 带上下文控制的候选模型链探测执行函数。

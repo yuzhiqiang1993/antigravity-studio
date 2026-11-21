@@ -15,9 +15,7 @@ import (
 )
 
 // ConnectionTester 负责对各模型与服务商发起真实网络探测。
-// 1:1 对齐 Kotlin 原版 `proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/network/ConnectionTester.kt`。
 
-// TestProviderModel 真实探测自定义 Provider 模型连通性与延迟。
 // joinProviderPath 拼接版本化端点，避免 Base URL 已含版本段（如 /v1、/v1/publishers/google、/v4）时出现双前缀。
 func joinProviderPath(baseURL, versionedPath, plainPath string) string {
 	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
@@ -82,10 +80,6 @@ func IsAPIVersionSegment(segment string) bool {
 		}
 	}
 	return rest == ""
-}
-
-func TestProviderModel(ctx context.Context, provider model.Provider, modelID string) *model.ModelTestResult {
-	return TestProviderModelWithClient(ctx, provider, modelID, nil)
 }
 
 // TestProviderModelWithClient 使用指定 HTTP 客户端（如全局出站代理客户端）探测自定义 Provider 模型连通性。

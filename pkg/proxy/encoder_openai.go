@@ -8,7 +8,6 @@ import (
 
 // OpenAI Chat Completions 下游 SSE 编码器。
 //
-// 1:1 对齐 CMP `proxy/encoder/OpenAiChatStreamEncoder.kt`：
 // 供直接使用 OpenAI 协议调用本地代理的客户端（/v1/chat/completions）使用。
 
 // OpenAIStreamEncoder 把中立分片编码为 OpenAI chat.completion.chunk 帧。
@@ -17,7 +16,6 @@ type OpenAIStreamEncoder struct {
 	model   string
 	created int64
 
-	sentRole      bool
 	finished      bool
 	usage         *NeutralUsage
 	finishReasons map[int]*string
@@ -82,7 +80,7 @@ func (e *OpenAIStreamEncoder) Encode(chunk NeutralChunk) []string {
 		}
 		e.finishReasons[chunk.Index] = chunk.FinishReason
 		reason := openAIFinishReason(chunk.FinishReason)
-		// CMP golden：终止帧内嵌 usage，随后 Finish 再补独立 usage 帧
+		// 终止帧内嵌 usage，随后 Finish 再补独立 usage 帧
 		var usagePayload map[string]any
 		if e.usage != nil {
 			usagePayload = openAIUsagePayload(e.usage)

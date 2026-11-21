@@ -68,18 +68,18 @@ type AccountDecisionContext struct {
 	ModelScopedFailure bool `json:"-"`
 }
 
-// RelayServingAssignment 宿主主号与模型族维度的活跃接力承载记录（1:1 对齐 CMP RelayServingAssignment）
+// RelayServingAssignment 宿主主号与模型族维度的活跃接力承载记录
 type RelayServingAssignment struct {
 	HostAccountID    string `json:"host_account_id"`
 	ServingAccountID string `json:"serving_account_id"`
 	Family           string `json:"family"`
 	SchedulingGroup  string `json:"scheduling_group,omitempty"`
-	// SuspendedReason 说明宿主让位的原因（对齐 CMP 卡片挂起标签的分层口径）：
+	// SuspendedReason 说明宿主让位的原因：
 	// RATE_LIMITED > QUOTA_LOW > PREEMPTIVE；空值表示调度器未记录明确原因。
 	SuspendedReason string `json:"suspended_reason,omitempty"`
 }
 
-// 挂起原因类别（1:1 对齐 CMP suspendedBadgeLabel 的三态标签）
+// 挂起原因类别
 const (
 	// SuspendedReasonRateLimited 故障转移下主号处于 429 冷却。
 	SuspendedReasonRateLimited = "RATE_LIMITED"
@@ -89,7 +89,7 @@ const (
 	SuspendedReasonPreemptive = "PREEMPTIVE"
 )
 
-// 预检无可用账号原因类别（1:1 对齐 CMP PreflightNoAccountReason）
+// 预检无可用账号原因类别
 const (
 	PreflightNoAccountReasonNone              = "NONE"
 	PreflightNoAccountReasonNoAccounts        = "NO_ACCOUNTS"
@@ -134,13 +134,4 @@ type RelayResult struct {
 	// upstream_transport records an upstream transport failure for the breaker, never a model/account/quota denial.
 	// quota_exhausted / account_unavailable / model_unsupported retain their explicit upstream denial scopes.
 	FailureKind string `json:"failure_kind,omitempty"`
-}
-
-// ProxyRequest 代理转发请求模型
-type ProxyRequest struct {
-	ModelID          string `json:"model_id"`
-	SessionID        string `json:"session_id"`
-	IsSubagent       bool   `json:"is_subagent"`
-	HostAccountEmail string `json:"host_account_email"`
-	ClientSource     string `json:"client_source"`
 }
