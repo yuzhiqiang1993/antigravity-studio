@@ -60,7 +60,7 @@ func TestFetcherDynamicUserAgentAcrossRequests(t *testing.T) {
 					t.Fatalf("debug chain = %+v", result)
 				}
 			}
-			wantCalls := int32(5)
+			wantCalls := int32(4)
 			if mode == "debug" {
 				wantCalls = 3
 			}

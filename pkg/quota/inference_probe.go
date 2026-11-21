@@ -1,54 +1,16 @@
 package quota
 
 import (
-	"bytes"
-	"context"
-	"fmt"
-	"io"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-// probeAccountInference 执行一次 1-token 极简推理探测。
-//
-// 只要上游返回 HTTP 200，说明 GCP 与推理服务可用，立即关闭连接提前返回；
-// 若上游返回 403/400 等错误，则读取完整错误报文以供判定是否为 ToS 封禁。
-func (f *Fetcher) probeAccountInference(ctx context.Context, client *http.Client, host, token, projectID, modelID string) (string, int, error) {
-	payload := fmt.Sprintf(`{"project":%s,"model":%s,"request":{"model":%s,"contents":[{"role":"user","parts":[{"text":"ping"}]}],"generationConfig":{"maxOutputTokens":1}}}`,
-		jsonString(projectID), jsonString(modelID), jsonString(modelID))
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, host+"/v1internal:streamGenerateContent", bytes.NewBufferString(payload))
-	if err != nil {
-		return "", 0, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", network.ResolveCloudCodeUserAgent(f.userAgentProvider))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "text/event-stream")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", 0, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode == http.StatusOK {
-		return "", resp.StatusCode, nil
-	}
-
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxQuotaResponseBytes+1))
-	if err != nil {
-		return "", resp.StatusCode, err
-	}
-	return string(data), resp.StatusCode, nil
-}
-
-// IsFatalAccountProbeError 判定探针返回的响应是否属于账号级封号/禁用（如 ToS Violation / Project Suspended）。
+// IsFatalAccountProbeError 判定响应是否属于账号级封号/禁用（如 ToS Violation / Project Suspended）。
 func IsFatalAccountProbeError(body string, statusCode int) bool {
 	if statusCode != http.StatusForbidden && statusCode != http.StatusBadRequest {
 		return false

@@ -116,9 +116,9 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 	if !ok || snapshot.AccountID != account.ID || snapshot.Email != account.Profile.Email || len(snapshot.Models) != 1 {
 		t.Fatalf("committed snapshot = %+v, found=%v", snapshot, ok)
 	}
-	// 一次完整的配额刷新包含 4 个请求：loadCodeAssist、retrieveUserQuotaSummary、fetchAvailableModels 与可用性探针
-	if got := calls.Load(); got != 4 {
-		t.Fatalf("completed refresh made %d requests, want 4", got)
+	// 一次完整的配额刷新包含 3 个控制面请求：loadCodeAssist、retrieveUserQuotaSummary 与 fetchAvailableModels
+	if got := calls.Load(); got != 3 {
+		t.Fatalf("completed refresh made %d requests, want 3", got)
 	}
 	if got := recorder.count(); got != 1 {
 		t.Fatalf("broadcast count = %d, want 1", got)
@@ -135,7 +135,7 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 	if _, err := refresher.RefreshAccountSince(context.Background(), account, requestedAt); err != nil {
 		t.Fatal(err)
 	}
-	if snapshot, err := refresher.RefreshAccountIfDue(context.Background(), account, time.Minute); snapshot != nil || err != nil || calls.Load() != 4 {
+	if snapshot, err := refresher.RefreshAccountIfDue(context.Background(), account, time.Minute); snapshot != nil || err != nil || calls.Load() != 3 {
 		t.Fatalf("completion was followed by a duplicate refresh: snapshot=%+v err=%v calls=%d", snapshot, err, calls.Load())
 	}
 
@@ -445,5 +445,71 @@ func TestQuotaPoller_BackgroundJitterAndConcurrencyCap(t *testing.T) {
 	// 包含活跃账号时恢复动态并发度
 	if got := poller.batchConcurrency(due, map[string]bool{due[0].ID: true}, cfg); got <= maxBackgroundRefreshConcurrency {
 		t.Fatalf("active batchConcurrency = %d, want > %d", got, maxBackgroundRefreshConcurrency)
+	}
+}
+
+func TestQuotaPoller_SkipsSuspendedAndRevokedAccounts(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	accountStore, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatalf("new account store: %v", err)
+	}
+	tosMsg := "This service has been disabled in this account for violation of Terms of Service. TOS_VIOLATION"
+	transientMsg := "HTTP 502 bad gateway"
+	accounts := []model.AccountInfo{
+		{ID: "acc-tos", Status: model.AccountStatusError, LastErrorMessage: &tosMsg, Tokens: model.OAuthTokens{AccessToken: "tok"}},
+		{ID: "acc-expired", Status: model.AccountStatusExpired, Tokens: model.OAuthTokens{AccessToken: "tok"}},
+		{ID: "acc-transient", Status: model.AccountStatusActive, LastErrorMessage: &transientMsg, Tokens: model.OAuthTokens{AccessToken: "tok"}},
+	}
+	if err := accountStore.SaveAccounts(accounts); err != nil {
+		t.Fatalf("save accounts: %v", err)
+	}
+	if err := accountStore.SaveQuotaSnapshot("acc-tos", model.AccountQuotaSnapshot{
+		AccountID: "acc-tos", IsForbidden: true, ErrorMessage: &tosMsg, FetchedAt: 1000,
+	}); err != nil {
+		t.Fatalf("save tos snapshot: %v", err)
+	}
+
+	var requested []string
+	var mu sync.Mutex
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		requested = append(requested, r.Header.Get("Authorization")+" "+r.URL.Path)
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/v1internal:loadCodeAssist":
+			_, _ = w.Write([]byte(`{}`))
+		case "/v1internal:retrieveUserQuotaSummary":
+			_, _ = w.Write([]byte(`{"groups":[]}`))
+		case "/v1internal:fetchAvailableModels":
+			_, _ = w.Write([]byte(`{"models":{}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	t.Setenv(network.EnvCloudCodeURL, server.URL)
+
+	configStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatalf("new config store: %v", err)
+	}
+	poller := NewQuotaPoller(NewFetcher(nil, nil), accountStore, configStore, nil, nil)
+
+	if got := poller.RefreshState("acc-tos").NextRefreshAt; got != 0 {
+		t.Fatalf("ToS account NextRefreshAt = %d, want 0", got)
+	}
+	if got := poller.RefreshState("acc-expired").NextRefreshAt; got != 0 {
+		t.Fatalf("expired account NextRefreshAt = %d, want 0", got)
+	}
+
+	var tasks sync.WaitGroup
+	poller.checkAndTrigger(context.Background(), &tasks)
+	tasks.Wait()
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(requested) != 3 {
+		t.Fatalf("expected only the active transient account (3 stages) to be polled, got %d calls: %v", len(requested), requested)
 	}
 }

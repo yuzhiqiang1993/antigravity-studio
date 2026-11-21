@@ -175,8 +175,8 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 			return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
 		}
 		if status == http.StatusForbidden {
-			// 局部非核心端点 403 隔离：阶段 2 已成功时不把整个快照标记为 forbidden
-			if len(q.groups) == 0 && isGoogleValidationChallenge(body) {
+			// 局部非核心端点 403 隔离：阶段 2 已成功且非致命封禁时不把整个快照标记为 forbidden
+			if IsFatalAccountProbeError(body, status) || (len(q.groups) == 0 && isGoogleValidationChallenge(body)) {
 				return q.forbidden(body), nil
 			}
 			stage3Err = fmt.Errorf("fetchAvailableModels HTTP 403 Forbidden: 非官方风控或局部模型限制")
@@ -222,23 +222,7 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 	return nil, nil
 }
 
-func (q *quotaFetch) finish(ctx context.Context) (*model.AccountQuotaSnapshot, error) {
-	// ===== 阶段 4：探测底层 GCP 与推理服务可用性（识别 ToS 封禁与服务挂起） =====
-	probeModel := selectProbeModel(q.models)
-	if probeModel != "" {
-		for _, host := range cloudCodeHosts() {
-			probeCtx, probeCancel := context.WithTimeout(ctx, 6*time.Second)
-			body, status, err := q.fetcher.probeAccountInference(probeCtx, q.client, host, q.token, q.projectID, probeModel)
-			probeCancel()
-			if err == nil && IsFatalAccountProbeError(body, status) {
-				return q.forbidden(body), nil
-			}
-			if status == http.StatusOK {
-				break
-			}
-		}
-	}
-
+func (q *quotaFetch) finish() (*model.AccountQuotaSnapshot, error) {
 	if len(q.groups) == 0 {
 		log.Printf("[Quota] retrieveUserQuotaSummary: no parsed summary buckets; retaining %d model quota slots without complete summary evidence", len(q.models))
 	}

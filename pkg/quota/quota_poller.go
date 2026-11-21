@@ -5,6 +5,7 @@ import (
 	"hash/fnv"
 	"log"
 	"maps"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -261,7 +262,13 @@ func isNearRelayThreshold(snap *model.AccountQuotaSnapshot, candidateMinPercent 
 // RefreshState 与实际调度共用分类及计时，只读取内存和已加载的快照。
 func (qp *QuotaPoller) RefreshState(accountID string) model.QuotaRefreshState {
 	cfg := qp.pollConfig()
-	return qp.refreshState(accountID, cfg, qp.activeIDs()[accountID], time.Now())
+	var acc model.AccountInfo
+	if qp.accountStore != nil {
+		if found, err := qp.accountStore.GetAccount(context.Background(), accountID); err == nil && found != nil {
+			acc = *found
+		}
+	}
+	return qp.refreshState(acc, accountID, cfg, qp.activeIDs()[accountID], time.Now())
 }
 
 func (qp *QuotaPoller) RefreshStates() map[string]model.QuotaRefreshState {
@@ -271,19 +278,43 @@ func (qp *QuotaPoller) RefreshStates() map[string]model.QuotaRefreshState {
 	}
 	cfg, active, now := qp.pollConfig(), qp.activeIDs(), time.Now()
 	for _, account := range qp.accountStore.GetAccounts() {
-		states[account.ID] = qp.refreshState(account.ID, cfg, active[account.ID], now)
+		states[account.ID] = qp.refreshState(account, account.ID, cfg, active[account.ID], now)
 	}
 	return states
 }
 
-func (qp *QuotaPoller) refreshState(accountID string, cfg model.AppConfig, active bool, now time.Time) model.QuotaRefreshState {
+func (qp *QuotaPoller) refreshState(account model.AccountInfo, accountID string, cfg model.AppConfig, active bool, now time.Time) model.QuotaRefreshState {
 	state := qp.refresher.RefreshState(accountID, qp.accountInterval(cfg, accountID, active), now)
 	state.AutoRefreshEnabled = cfg.QuotaAutoRefreshEnabled
 	state.IsActive = active
-	if !state.AutoRefreshEnabled {
+	if !state.AutoRefreshEnabled || (account.ID != "" && qp.shouldSkipAutoPoll(account)) {
 		state.NextRefreshAt = 0
 	}
 	return state
+}
+
+// shouldSkipAutoPoll 跳过已确认封禁（ToS/403）或凭据已吊销的账号，避免后台持续向风控账号发请求；
+// 用户仍可通过手动单刷/全刷显式复查。
+func (qp *QuotaPoller) shouldSkipAutoPoll(account model.AccountInfo) bool {
+	if account.Status == model.AccountStatusExpired {
+		return true
+	}
+	if account.Status != model.AccountStatusError {
+		return false
+	}
+	if account.LastErrorMessage != nil &&
+		(IsFatalAccountProbeError(*account.LastErrorMessage, http.StatusForbidden) ||
+			isRefreshTokenRevokedMessage(*account.LastErrorMessage)) {
+		return true
+	}
+	if qp.accountStore != nil {
+		if snap, ok := qp.accountStore.GetQuotaSnapshot(account.ID); ok && snap.IsForbidden {
+			if snap.ErrorMessage == nil || IsFatalAccountProbeError(*snap.ErrorMessage, http.StatusForbidden) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (qp *QuotaPoller) nextWait() time.Duration {
@@ -300,7 +331,7 @@ func (qp *QuotaPoller) nextWait() time.Duration {
 	refreshing := qp.refreshingSnapshot()
 	now := time.Now()
 	for _, account := range qp.accountStore.GetAccounts() {
-		if !refreshing[account.ID] {
+		if !refreshing[account.ID] && !qp.shouldSkipAutoPoll(account) {
 			wait = min(wait, qp.refresher.NextRefreshDelay(account.ID, qp.effectivePollInterval(cfg, account.ID, active[account.ID]), now))
 		}
 	}
@@ -328,7 +359,7 @@ func (qp *QuotaPoller) checkAndTrigger(ctx context.Context, tasks *sync.WaitGrou
 	now := time.Now()
 	var due []model.AccountInfo
 	for _, account := range qp.accountStore.GetAccounts() {
-		if refreshing[account.ID] {
+		if refreshing[account.ID] || qp.shouldSkipAutoPoll(account) {
 			continue
 		}
 		if qp.refresher.NextRefreshDelay(account.ID, qp.effectivePollInterval(cfg, account.ID, active[account.ID]), now) <= 0 {
