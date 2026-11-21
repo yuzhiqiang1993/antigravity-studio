@@ -116,46 +116,7 @@ func buildTraySnapshot(in traySnapshotInput) traySnapshot {
 		primaryEmail = primary.Profile.Email
 	}
 
-	assignments := in.RelayAssignments
-	if len(assignments) == 0 && relayCfg.Enabled && in.AccountPool != nil {
-		assignments = in.AccountPool.AnnotateSuspendedReasons(in.AccountPool.GetActiveRelayAssignments())
-	}
-
-	relayActive := false
-	hasWarningRelay := false
-	relayServingEmail := ""
-	relayReasonLabel := ""
-
-	if relayCfg.Enabled && len(assignments) > 0 {
-		var chosen *model.RelayServingAssignment
-		for i := range assignments {
-			a := &assignments[i]
-			if a.ServingAccountID == "" {
-				continue
-			}
-			if a.SuspendedReason == model.SuspendedReasonRateLimited || a.SuspendedReason == model.SuspendedReasonQuotaLow {
-				chosen = a
-				hasWarningRelay = true
-				break
-			}
-			if chosen == nil {
-				chosen = a
-			}
-		}
-		if chosen != nil {
-			relayActive = true
-			relayReasonLabel = suspendedReasonDisplayName(chosen.SuspendedReason)
-			for _, acc := range in.Accounts {
-				if acc.ID == chosen.ServingAccountID {
-					relayServingEmail = acc.Profile.Email
-					break
-				}
-			}
-			if relayServingEmail == "" {
-				relayServingEmail = chosen.ServingAccountID
-			}
-		}
-	}
+	relay := in.relayStatus()
 
 	visualState := trayStateIdle
 	rateLimitedBlocked := false
@@ -206,7 +167,7 @@ func buildTraySnapshot(in traySnapshotInput) traySnapshot {
 		switch {
 		case in.InFlightCount > 0:
 			visualState = trayStateActive
-		case hasWarningRelay:
+		case relay.warning:
 			visualState = trayStateWarning
 		default:
 			visualState = trayStateIdle
@@ -220,8 +181,8 @@ func buildTraySnapshot(in traySnapshotInput) traySnapshot {
 		relayCfg.Enabled,
 		strategyLabel,
 		primaryEmail,
-		relayActive,
-		relayServingEmail,
+		relay.active,
+		relay.servingEmail,
 		rateLimitedBlocked,
 		len(in.Accounts),
 		in.Metrics,
@@ -235,9 +196,9 @@ func buildTraySnapshot(in traySnapshotInput) traySnapshot {
 		Strategy:           strategy,
 		StrategyLabel:      strategyLabel,
 		PrimaryEmail:       primaryEmail,
-		RelayActive:        relayActive,
-		RelayServingEmail:  relayServingEmail,
-		RelayReasonLabel:   relayReasonLabel,
+		RelayActive:        relay.active,
+		RelayServingEmail:  relay.servingEmail,
+		RelayReasonLabel:   relay.reasonLabel,
 		VisualState:        visualState,
 		RateLimitedBlocked: rateLimitedBlocked,
 		ToolTip:            tooltip,
@@ -247,6 +208,55 @@ func buildTraySnapshot(in traySnapshotInput) traySnapshot {
 		LatestModel:        in.Metrics.LatestModel,
 		Language:           in.Config.Language,
 	}
+}
+
+type trayRelayStatus struct {
+	active       bool
+	warning      bool
+	servingEmail string
+	reasonLabel  string
+}
+
+func (in *traySnapshotInput) relayStatus() trayRelayStatus {
+	if !in.Config.AccountPoolRelayConfig.Enabled {
+		return trayRelayStatus{}
+	}
+	assignments := in.RelayAssignments
+	if len(assignments) == 0 && in.AccountPool != nil {
+		assignments = in.AccountPool.AnnotateSuspendedReasons(in.AccountPool.GetActiveRelayAssignments())
+	}
+
+	var chosen *model.RelayServingAssignment
+	var status trayRelayStatus
+	for i := range assignments {
+		a := &assignments[i]
+		if a.ServingAccountID == "" {
+			continue
+		}
+		if a.SuspendedReason == model.SuspendedReasonRateLimited || a.SuspendedReason == model.SuspendedReasonQuotaLow {
+			chosen = a
+			status.warning = true
+			break
+		}
+		if chosen == nil {
+			chosen = a
+		}
+	}
+	if chosen == nil {
+		return status
+	}
+	status.active = true
+	status.reasonLabel = suspendedReasonDisplayName(chosen.SuspendedReason)
+	status.servingEmail = chosen.ServingAccountID
+	for _, acc := range in.Accounts {
+		if acc.ID == chosen.ServingAccountID {
+			if acc.Profile.Email != "" {
+				status.servingEmail = acc.Profile.Email
+			}
+			break
+		}
+	}
+	return status
 }
 
 func representativeFamily(acc model.AccountInfo) string {
