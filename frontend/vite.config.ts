@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -22,7 +23,7 @@ export default defineConfig(({ command, mode }) => {
       sourcemap: false,
       emptyOutDir: true,
       chunkSizeWarningLimit: 1000,
-      rollupOptions: {
+      rolldownOptions: {
         output: {
           ...(obfuscate ? {
             // 发布混淆隐藏组件与页面模块名，避免 chunk 文件名与动态 import 表直接暴露源码结构。
@@ -30,20 +31,22 @@ export default defineConfig(({ command, mode }) => {
             chunkFileNames: 'assets/[hash].js',
             assetFileNames: 'assets/[hash][extname]',
           } : {}),
-          manualChunks(id: string) {
-            const normalizedId = id.replaceAll('\\', '/');
-            if (normalizedId.includes('node_modules')) {
-              if (normalizedId.includes('lucide-react')) {
-                return 'vendor-icons';
-              }
-              if (normalizedId.includes('gsap')) {
-                return 'vendor-gsap';
-              }
-              if (normalizedId.includes('/react/') || normalizedId.includes('/react-dom/') || normalizedId.includes('/scheduler/')) {
-                return 'vendor-react';
-              }
-              return 'vendor-libs';
-            }
+          codeSplitting: {
+            groups: [
+              { name: 'vendor-icons', test: /[/\\]node_modules[/\\]lucide-react[/\\]/ },
+              { name: 'vendor-gsap', test: /[/\\]node_modules[/\\]gsap[/\\]/ },
+              { name: 'vendor-react', test: /[/\\]node_modules[/\\](react|react-dom|scheduler)[/\\]/ },
+              { name: 'vendor-libs', test: /[/\\]node_modules[/\\]/ },
+              // 先分出跨页面的领域逻辑，避免它随某一页一起混淆后再次超限。
+              { name: 'domain', test: /[/\\]src[/\\]domain[/\\]/, entriesAware: true },
+              // 仅分包，不延迟切页。按入口区分共享依赖，托盘和按需弹窗不会带入整页。
+              {
+                debugName: 'screens',
+                test: /[/\\]src[/\\]screens[/\\][^/\\]+[/\\][^/\\]+Screen\.tsx$/,
+                name: (id) => basename(id, '.tsx'),
+                entriesAware: true,
+              },
+            ],
           },
         },
       },
