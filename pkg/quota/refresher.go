@@ -2,6 +2,8 @@ package quota
 
 import (
 	"context"
+	_ "embed"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -207,17 +209,26 @@ func (r *Refresher) fetchAndCommit(ctx context.Context, account model.AccountInf
 	return snapshot, nil
 }
 
-// IsCredentialFailure 判定刷新错误是否属于凭据失效，而不是网络或上游瞬时故障。
-// 与前端 isSnapshotCredentialExpired 共用同一组标记，避免两侧判定口径分叉。
+// 前端直接导入同一份小写子串表，判读快照里的刷新错误原文。
+//
+//go:embed credential_failure_markers.json
+var credentialFailureMarkersJSON []byte
+
+var credentialFailureMarkers []string
+
+func init() {
+	if err := json.Unmarshal(credentialFailureMarkersJSON, &credentialFailureMarkers); err != nil {
+		panic(err)
+	}
+}
+
+// IsCredentialFailure 仅识别凭据类刷新错误，不代表 Refresh Token 已撤销。
 func IsCredentialFailure(err error) bool {
 	if err == nil {
 		return false
 	}
 	message := strings.ToLower(err.Error())
-	for _, marker := range []string{
-		"401", "unauthorized", "invalid_grant", "invalid grant",
-		"token expired", "token revoked", "token 已失效", "暂无可用凭据",
-	} {
+	for _, marker := range credentialFailureMarkers {
 		if strings.Contains(message, marker) {
 			return true
 		}
