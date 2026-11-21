@@ -119,32 +119,6 @@ export const NetworkDiagnosisCard: React.FC = () => {
     }
   };
 
-  const copyCommand = async (command: string) => {
-    try {
-      await navigator.clipboard.writeText(command);
-      notify.success(str.settingsNetworkDiagCopied || '已复制');
-    } catch {
-      notify.error(str.settingsNetworkDiagCopyFailed || '复制失败');
-    }
-  };
-
-  const issue = result?.issue || '';
-  const prefix = ISSUE_KEY[issue];
-  const tone = toneOf(result?.status || 'ok');
-  const style = TONE_STYLE[tone];
-  const StatusIcon = TONE_ICON[tone];
-  const title = result ? str[prefix ? `${prefix}Title` : 'settingsNetworkDiagOkTitle'] : '';
-  const evidence = prefix ? str[`${prefix}Evidence`] : '';
-  const advice = str[prefix ? `${prefix}Advice` : 'settingsNetworkDiagOkAdvice'];
-  const command = ISSUE_COMMAND[issue];
-
-  const checks = result?.checks ?? [];
-  const passed = checks.filter((check) => check.status === 'ok').length;
-  const allPassed = checks.length > 0 && passed === checks.length;
-  const toggleLabel = allPassed
-    ? (str.settingsNetworkDiagChecksAll || '全部 $count 项正常').replace('$count', String(checks.length))
-    : (str.settingsNetworkDiagChecksDetails || '查看 $count 项检测明细').replace('$count', String(checks.length));
-
   return (
     <SettingsCard
       title={str.settingsNetworkDiagTitle || '网络体检'}
@@ -185,107 +159,167 @@ export const NetworkDiagnosisCard: React.FC = () => {
       {result && (
         <div className="mt-3 flex flex-col gap-3">
           {/* 结论横幅：状态色只出现在这一处，避免整页花花绿绿 */}
-          <div
-            className="rounded-xl px-3.5 py-3"
-            style={{ backgroundColor: style.bg, color: style.onBg }}
-          >
-            <div className="flex items-start gap-2">
-              <StatusIcon size={15} className="mt-0.5 shrink-0" style={{ color: style.fg }} />
-              <div className="min-w-0 flex-1">
-                <p className="text-[13px] font-semibold leading-snug">{title}</p>
-                {evidence && (
-                  <p className="mt-1 text-[11.5px] leading-relaxed opacity-80">{evidence}</p>
-                )}
-                {advice && (
-                  <p className="mt-1.5 text-[11.5px] leading-relaxed">{advice}</p>
-                )}
-                {aiAdvice && (
-                  <p className="mt-2 flex items-start gap-1.5 text-[11.5px] leading-relaxed opacity-90">
-                    <Sparkles size={12} className="mt-0.5 shrink-0" />
-                    <span>{aiAdvice}</span>
-                  </p>
-                )}
-                {command && (
-                  <div className="mt-2.5 flex items-center gap-2">
-                    <code
-                      className="min-w-0 flex-1 truncate rounded-md px-2 py-1 font-mono text-[11px]"
-                      style={{ backgroundColor: 'color-mix(in srgb, currentColor 8%, transparent)' }}
-                    >
-                      {command}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() => copyCommand(command)}
-                      title={str.settingsNetworkDiagCopyCommand || '复制命令'}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium cursor-pointer transition-opacity hover:opacity-70"
-                      style={{ color: style.fg }}
-                    >
-                      <Copy size={11} />
-                      {str.settingsNetworkDiagCopyCommand || '复制命令'}
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
+          <DiagnosisConclusion
+            str={str}
+            result={result}
+            aiAdvice={aiAdvice}
+          />
 
           {/* 检测明细：默认折叠，展开后逐项列出耗时与状态 */}
-          <div>
-            <button
-              type="button"
-              onClick={() => setExpanded((v) => !v)}
-              className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--md-sys-color-on-surface-variant)] cursor-pointer transition-opacity hover:opacity-70"
-            >
-              <ChevronDown
-                size={12}
-                className="transition-transform"
-                style={{ transform: expanded ? 'rotate(180deg)' : 'none' }}
-              />
-              <span>{toggleLabel}</span>
-            </button>
-
-            {expanded && (
-              <ul className="mt-2 flex flex-col gap-1">
-                {checks.map((check: NetworkCheck) => {
-                  const checkTone = toneOf(check.status);
-                  const checkStyle = TONE_STYLE[checkTone];
-                  return (
-                    <li
-                      key={check.id}
-                      title={check.detail}
-                      className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[11.5px] odd:bg-[var(--md-sys-color-surface-variant)]/40"
-                    >
-                      <span
-                        className="h-1.5 w-1.5 shrink-0 rounded-full"
-                        style={{
-                          backgroundColor:
-                            check.status === 'skip'
-                              ? 'var(--md-sys-color-outline)'
-                              : checkStyle.fg,
-                        }}
-                      />
-                      <span className="min-w-0 flex-1 truncate text-[var(--md-sys-color-on-surface)]">
-                        {str[CHECK_LABEL_KEY[check.id]] || check.id}
-                      </span>
-                      <span
-                        className="shrink-0 font-mono text-[11px] tabular-nums"
-                        style={{
-                          color:
-                            check.status === 'ok'
-                              ? 'var(--md-sys-color-on-surface-variant)'
-                              : checkStyle.fg,
-                        }}
-                      >
-                        {formatLatency(check.latency_ms)}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
+          <DiagnosisChecks
+            result={result}
+            str={str}
+            setExpanded={setExpanded}
+            expanded={expanded}
+          />
         </div>
       )}
     </SettingsCard>
   );
 };
+
+interface DiagnosisConclusionProps {
+  str: Record<string, string>;
+  result: NetworkDiagnosis | null;
+  aiAdvice: string;
+}
+
+function DiagnosisConclusion({ str, result, aiAdvice }: DiagnosisConclusionProps) {
+  const copyCommand = async (command: string) => {
+    try {
+      await navigator.clipboard.writeText(command);
+      notify.success(str.settingsNetworkDiagCopied || '已复制');
+    } catch {
+      notify.error(str.settingsNetworkDiagCopyFailed || '复制失败');
+    }
+  };
+
+  const issue = result?.issue || '';
+  const prefix = ISSUE_KEY[issue];
+  const tone = toneOf(result?.status || 'ok');
+  const style = TONE_STYLE[tone];
+  const StatusIcon = TONE_ICON[tone];
+  const title = result ? str[prefix ? `${prefix}Title` : 'settingsNetworkDiagOkTitle'] : '';
+  const evidence = prefix ? str[`${prefix}Evidence`] : '';
+  const advice = str[prefix ? `${prefix}Advice` : 'settingsNetworkDiagOkAdvice'];
+  const command = ISSUE_COMMAND[issue];
+
+  return (
+    <div
+      className="rounded-xl px-3.5 py-3"
+      style={{ backgroundColor: style.bg, color: style.onBg }}
+    >
+      <div className="flex items-start gap-2">
+        <StatusIcon size={15} className="mt-0.5 shrink-0" style={{ color: style.fg }} />
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-semibold leading-snug">{title}</p>
+          {evidence && (
+            <p className="mt-1 text-[11.5px] leading-relaxed opacity-80">{evidence}</p>
+          )}
+          {advice && (
+            <p className="mt-1.5 text-[11.5px] leading-relaxed">{advice}</p>
+          )}
+          {aiAdvice && (
+            <p className="mt-2 flex items-start gap-1.5 text-[11.5px] leading-relaxed opacity-90">
+              <Sparkles size={12} className="mt-0.5 shrink-0" />
+              <span>{aiAdvice}</span>
+            </p>
+          )}
+          {command && (
+            <div className="mt-2.5 flex items-center gap-2">
+              <code
+                className="min-w-0 flex-1 truncate rounded-md px-2 py-1 font-mono text-[11px]"
+                style={{ backgroundColor: 'color-mix(in srgb, currentColor 8%, transparent)' }}
+              >
+                {command}
+              </code>
+              <button
+                type="button"
+                onClick={() => copyCommand(command)}
+                title={str.settingsNetworkDiagCopyCommand || '复制命令'}
+                className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium cursor-pointer transition-opacity hover:opacity-70"
+                style={{ color: style.fg }}
+              >
+                <Copy size={11} />
+                {str.settingsNetworkDiagCopyCommand || '复制命令'}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface DiagnosisChecksProps {
+  result: NetworkDiagnosis | null;
+  str: Record<string, string>;
+  setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
+  expanded: boolean;
+}
+
+function DiagnosisChecks({ result, str, setExpanded, expanded }: DiagnosisChecksProps) {
+  const checks = result?.checks ?? [];
+  const passed = checks.filter((check) => check.status === 'ok').length;
+  const allPassed = checks.length > 0 && passed === checks.length;
+  const toggleLabel = allPassed
+    ? (str.settingsNetworkDiagChecksAll || '全部 $count 项正常').replace('$count', String(checks.length))
+    : (str.settingsNetworkDiagChecksDetails || '查看 $count 项检测明细').replace('$count', String(checks.length));
+
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--md-sys-color-on-surface-variant)] cursor-pointer transition-opacity hover:opacity-70"
+      >
+        <ChevronDown
+          size={12}
+          className="transition-transform"
+          style={{ transform: expanded ? 'rotate(180deg)' : 'none' }}
+        />
+        <span>{toggleLabel}</span>
+      </button>
+
+      {expanded && (
+        <ul className="mt-2 flex flex-col gap-1">
+          {checks.map((check: NetworkCheck) => {
+            const checkTone = toneOf(check.status);
+            const checkStyle = TONE_STYLE[checkTone];
+            return (
+              <li
+                key={check.id}
+                title={check.detail}
+                className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[11.5px] odd:bg-[var(--md-sys-color-surface-variant)]/40"
+              >
+                <span
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{
+                    backgroundColor:
+                      check.status === 'skip'
+                        ? 'var(--md-sys-color-outline)'
+                        : checkStyle.fg,
+                  }}
+                />
+                <span className="min-w-0 flex-1 truncate text-[var(--md-sys-color-on-surface)]">
+                  {str[CHECK_LABEL_KEY[check.id]] || check.id}
+                </span>
+                <span
+                  className="shrink-0 font-mono text-[11px] tabular-nums"
+                  style={{
+                    color:
+                      check.status === 'ok'
+                        ? 'var(--md-sys-color-on-surface-variant)'
+                        : checkStyle.fg,
+                  }}
+                >
+                  {formatLatency(check.latency_ms)}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}

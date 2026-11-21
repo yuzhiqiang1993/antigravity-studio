@@ -1,3 +1,4 @@
+import type { SubagentModelCandidate } from '../subagentModelUtils';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Bot, ChevronDown, Info, RefreshCw, SlidersHorizontal, TriangleAlert } from 'lucide-react';
 import type { AppConfig } from '../../../types/ipc';
@@ -108,79 +109,15 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
       {selectedMode === 'custom' && (
         <>
           <SettingsDivider />
-          <div className="py-1">
-            <SettingRow
-              icon={<Bot size={18} />}
-              title={s.settingsSubagentTargetModel}
-              description={s.settingsSubagentTargetModelDesc}
-            >
-              <div className="relative w-[280px]">
-                <button
-                  type="button"
-                  onClick={() => setModelMenuOpen((open) => !open)}
-                  className="flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 transition-colors"
-                  style={{
-                    borderColor: modelMenuOpen
-                      ? 'var(--md-sys-color-primary)'
-                      : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
-                    backgroundColor: modelMenuOpen
-                      ? 'var(--md-sys-color-surface-container-high)'
-                      : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 55%, transparent)',
-                  }}
-                >
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <Bot size={12} className="shrink-0 text-[var(--md-sys-color-primary)]" />
-                    <span className="truncate font-mono text-xs text-[var(--md-sys-color-on-surface)]">
-                      {activeCandidate
-                        ? `[${activeCandidate.sourceName}] ${activeCandidate.displayName}`
-                        : selectedModelId?.trim()
-                          ? selectedModelId
-                          : s.commonNotSet}
-                    </span>
-                  </span>
-                  <ChevronDown
-                    size={13}
-                    className={`shrink-0 text-[var(--md-sys-color-on-surface-variant)] transition-transform ${
-                      modelMenuOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                <StudioDropdownMenu
-                  open={modelMenuOpen}
-                  onClose={() => setModelMenuOpen(false)}
-                  align="right"
-                  minWidth={280}
-                  maxHeight={300}
-                >
-                  {candidates.length === 0 ? (
-                    <div className="px-3 py-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                      {s.settingsSubagentCandidateEmpty}
-                    </div>
-                  ) : (
-                    groupedCandidates.map(([sourceName, items], groupIndex) => (
-                      <div key={sourceName}>
-                        {groupIndex > 0 && <StudioMenuDivider />}
-                        <StudioMenuSectionLabel text={sourceName} />
-                        {items.map((candidate) => (
-                          <StudioDropdownMenuItem
-                            key={candidate.id}
-                            text={candidate.displayName}
-                            isSelected={candidate.id === selectedModelId}
-                            showCheckSlot
-                            onClick={() => {
-                              updatePolicy('custom', candidate.id);
-                              setModelMenuOpen(false);
-                            }}
-                          />
-                        ))}
-                      </div>
-                    ))
-                  )}
-                </StudioDropdownMenu>
-              </div>
-            </SettingRow>
-          </div>
+          <SubagentModelPicker
+            setModelMenuOpen={setModelMenuOpen}
+            modelMenuOpen={modelMenuOpen}
+            activeCandidate={activeCandidate}
+            selectedModelId={selectedModelId}
+            candidates={candidates}
+            groupedCandidates={groupedCandidates}
+            updatePolicy={updatePolicy}
+          />
         </>
       )}
     </SettingsCard>
@@ -241,3 +178,101 @@ const PolicyModeBanner: React.FC<{ mode: SubagentModelMode; isModelAvailable: bo
     </div>
   );
 };
+
+interface SubagentModelPickerProps {
+  setModelMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  modelMenuOpen: boolean;
+  activeCandidate: SubagentModelCandidate | undefined;
+  selectedModelId: string | null;
+  candidates: SubagentModelCandidate[];
+  groupedCandidates: [string, SubagentModelCandidate[]][];
+  updatePolicy: (mode: SubagentModelMode, modelId: string | null) => void;
+}
+
+function SubagentModelPicker({
+  setModelMenuOpen,
+  modelMenuOpen,
+  activeCandidate,
+  selectedModelId,
+  candidates,
+  groupedCandidates,
+  updatePolicy,
+}: SubagentModelPickerProps) {
+  const { s } = useTranslation();
+
+  return (
+    <div className="py-1">
+      <SettingRow
+        icon={<Bot size={18} />}
+        title={s.settingsSubagentTargetModel}
+        description={s.settingsSubagentTargetModelDesc}
+      >
+        <div className="relative w-[280px]">
+          <button
+            type="button"
+            onClick={() => setModelMenuOpen((open) => !open)}
+            className="flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 transition-colors"
+            style={{
+              borderColor: modelMenuOpen
+                ? 'var(--md-sys-color-primary)'
+                : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
+              backgroundColor: modelMenuOpen
+                ? 'var(--md-sys-color-surface-container-high)'
+                : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 55%, transparent)',
+            }}
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              <Bot size={12} className="shrink-0 text-[var(--md-sys-color-primary)]" />
+              <span className="truncate font-mono text-xs text-[var(--md-sys-color-on-surface)]">
+                {activeCandidate
+                  ? `[${activeCandidate.sourceName}] ${activeCandidate.displayName}`
+                  : selectedModelId?.trim()
+                    ? selectedModelId
+                    : s.commonNotSet}
+              </span>
+            </span>
+            <ChevronDown
+              size={13}
+              className={`shrink-0 text-[var(--md-sys-color-on-surface-variant)] transition-transform ${
+                modelMenuOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          <StudioDropdownMenu
+            open={modelMenuOpen}
+            onClose={() => setModelMenuOpen(false)}
+            align="right"
+            minWidth={280}
+            maxHeight={300}
+          >
+            {candidates.length === 0 ? (
+              <div className="px-3 py-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
+                {s.settingsSubagentCandidateEmpty}
+              </div>
+            ) : (
+              groupedCandidates.map(([sourceName, items], groupIndex) => (
+                <div key={sourceName}>
+                  {groupIndex > 0 && <StudioMenuDivider />}
+                  <StudioMenuSectionLabel text={sourceName} />
+                  {items.map((candidate) => (
+                    <StudioDropdownMenuItem
+                      key={candidate.id}
+                      text={candidate.displayName}
+                      isSelected={candidate.id === selectedModelId}
+                      showCheckSlot
+                      onClick={() => {
+                        updatePolicy('custom', candidate.id);
+                        setModelMenuOpen(false);
+                      }}
+                    />
+                  ))}
+                </div>
+              ))
+            )}
+          </StudioDropdownMenu>
+        </div>
+      </SettingRow>
+    </div>
+  );
+}

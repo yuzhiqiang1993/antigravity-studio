@@ -1,3 +1,4 @@
+import type { UpdateCheckResult } from '../../../types/ipc';
 import React, { useEffect, useState } from 'react';
 import {
   Terminal,
@@ -95,58 +96,14 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
   onUpdateConfig,
 }) => {
   const { s } = useTranslation();
-  const [clickCount, setClickCount] = useState(0);
-  const [lastClickTime, setLastClickTime] = useState(0);
+  const { handleLogoClick, isDev } = useDeveloperModeGesture({ config, onUpdateConfig });
 
-  // 版本来自后端 GetAppInfo（唯一事实源 model.AppVersion）；其余字段仅用于说明链接
-  const [appVersion, setAppVersion] = useState('');
-  const [dataDir, setDataDir] = useState('');
-  const [repoURL, setRepoURL] = useState('');
-  const [issuesURL, setIssuesURL] = useState('');
+  const { appVersion, repoURL, issuesURL, dataDir } = useAppInfo();
   const activeRelease = useUpdateStore((state) => state.activeRelease);
   const downloadState = useUpdateStore((state) => state.downloadState);
   const isChecking = useUpdateStore((state) => state.isChecking);
   const checkForUpdates = useUpdateStore((state) => state.checkForUpdates);
   const openUpdateDialog = useUpdateStore((state) => state.openUpdateDialog);
-
-  useEffect(() => {
-    let cancelled = false;
-    StudioApi.getAppInfo()
-      .then((info) => {
-        if (cancelled || !info) return;
-        setAppVersion(info.version || '');
-        setDataDir(info.data_dir || '');
-        setRepoURL(info.repo_url || '');
-        setIssuesURL(info.issues_url || '');
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const isDev = Boolean(config?.developer_mode);
-
-  const handleLogoClick = async () => {
-    const now = Date.now();
-    if (now - lastClickTime < 600) {
-      const nextCount = clickCount + 1;
-      setClickCount(nextCount);
-      if (nextCount >= BRAND_CLICKS_TO_UNLOCK) {
-        const nextDev = !isDev;
-        setClickCount(0);
-        if (!await onUpdateConfig({ developer_mode: nextDev })) return;
-        if (nextDev) {
-          notify.success(s.settingsDeveloperEnabled || '开发者模式已启用');
-        } else {
-          notify.info(s.settingsDeveloperDisabled || '开发者模式已关闭');
-        }
-      }
-    } else {
-      setClickCount(1);
-    }
-    setLastClickTime(now);
-  };
 
   const hasUpdate = Boolean(activeRelease?.has_update);
   const isUpdateReady = Boolean(
@@ -171,6 +128,80 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
     await checkForUpdates(true);
   };
 
+  return (
+    <div className="flex w-full flex-col gap-4">
+      <section className="w-full rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-5 py-5 shadow-xs">
+        <div className="flex items-center gap-4">
+          {/* 品牌标识：连续点击 8 次切换开发者模式 */}
+          <button
+            type="button"
+            onClick={handleLogoClick}
+            aria-label={s.settingsDeveloperHint || '连续点击应用图标 8 次可打开开发者模式入口'}
+            title={s.settingsDeveloperHint || '连续点击应用图标 8 次可打开开发者模式入口'}
+            className="shrink-0 cursor-pointer rounded-xl p-0.5 transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)] hover:scale-[1.04] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary)]"
+          >
+            <StudioBrandMark className="h-12 w-12" />
+          </button>
+
+          <AboutVersionDetails
+            appVersion={appVersion}
+            hasUpdate={hasUpdate}
+            activeRelease={activeRelease}
+            openUpdateDialog={openUpdateDialog}
+            isUpdateReady={isUpdateReady}
+            config={config}
+            isChecking={isChecking}
+            checkForUpdates={checkForUpdates}
+            hasCheckedRecently={hasCheckedRecently}
+            isDev={isDev}
+          />
+
+          <AboutUpdateAction
+            handlePrimaryAction={handlePrimaryAction}
+            isChecking={isChecking}
+            isUpdateReady={isUpdateReady}
+            hasUpdate={hasUpdate}
+            activeRelease={activeRelease}
+          />
+        </div>
+
+        {isDev && (
+          <div
+            className="mt-4 space-y-1 rounded-xl p-3.5 text-xs"
+            style={{
+              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-tertiary) 8%, transparent)',
+              border: '1px solid color-mix(in srgb, var(--md-sys-color-tertiary) 30%, transparent)',
+              color: 'var(--md-sys-color-on-surface)',
+            }}
+          >
+            <div className="flex items-center gap-1.5 font-bold text-[var(--md-sys-color-tertiary)]">
+              <ShieldCheck size={14} />
+              <span>开发者模式已开启</span>
+            </div>
+            <p className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
+              可在「模型」页查看官方原始 JSON 与改写后的 JSON，并记录完整请求与响应报文。
+            </p>
+          </div>
+        )}
+      </section>
+
+      <AboutLinks
+        repoURL={repoURL}
+        issuesURL={issuesURL}
+        dataDir={dataDir}
+      />
+    </div>
+  );
+};
+
+interface AboutLinksProps {
+  repoURL: string;
+  issuesURL: string;
+  dataDir: string;
+}
+
+function AboutLinks({ repoURL, issuesURL, dataDir }: AboutLinksProps) {
+  const { s } = useTranslation();
   const actionCards: AboutActionCardProps[] = [
     {
       icon: <Code2 size={16} />,
@@ -196,147 +227,223 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
   ];
 
   return (
-    <div className="flex w-full flex-col gap-4">
-      <section className="w-full rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-5 py-5 shadow-xs">
-        <div className="flex items-center gap-4">
-          {/* 品牌标识：连续点击 8 次切换开发者模式 */}
-          <button
-            type="button"
-            onClick={handleLogoClick}
-            aria-label={s.settingsDeveloperHint || '连续点击应用图标 8 次可打开开发者模式入口'}
-            title={s.settingsDeveloperHint || '连续点击应用图标 8 次可打开开发者模式入口'}
-            className="shrink-0 cursor-pointer rounded-xl p-0.5 transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)] hover:scale-[1.04] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary)]"
-          >
-            <StudioBrandMark className="h-12 w-12" />
-          </button>
-
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-base font-bold leading-tight text-[var(--md-sys-color-on-surface)]">
-                Antigravity Studio
-              </h3>
-              {appVersion && (
-                <span
-                  className="studio-badge-neutral rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold leading-none"
-                >
-                  v{appVersion}
-                </span>
-              )}
-              {hasUpdate && activeRelease ? (
-                <button
-                  type="button"
-                  onClick={openUpdateDialog}
-                  className={`${isUpdateReady ? 'studio-badge-success' : 'studio-badge-active'} rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold leading-none transition-opacity hover:opacity-85 cursor-pointer`}
-                >
-                  {`${isUpdateReady ? (s.settingsUpdateReadyBadge || '已就绪') : (s.settingsNewVersionBadge || '可更新')} v${activeRelease.latest_version}`}
-                </button>
-              ) : config?.ignored_version ? (
-                !isChecking && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await StudioApi.clearIgnoredVersion();
-                      notify.info('已取消忽略，正在重新检查…');
-                      void checkForUpdates(true);
-                    }}
-                    className="rounded-full px-2 py-0.5 text-[11px] leading-none transition-opacity hover:opacity-80 cursor-pointer"
-                    style={{
-                      backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline) 15%, transparent)',
-                      color: 'var(--md-sys-color-on-surface-variant)',
-                    }}
-                  >
-                    {`已忽略 v${config.ignored_version}`}
-                  </button>
-                )
-              ) : (
-                !isChecking && appVersion && hasCheckedRecently && (
-                  <span className="rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_80%,transparent)] px-2 py-0.5 text-[11px] leading-none text-[var(--md-sys-color-on-surface-variant)]">
-                    {s.settingsLatestVersionBadge || '最新版本'}
-                  </span>
-                )
-              )}
-              {isDev && (
-                <span
-                  className="flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold leading-none"
-                  style={{
-                    backgroundColor: 'color-mix(in srgb, var(--md-sys-color-tertiary) 12%, transparent)',
-                    color: 'var(--md-sys-color-tertiary)',
-                    borderColor: 'color-mix(in srgb, var(--md-sys-color-tertiary) 35%, transparent)',
-                  }}
-                >
-                  <Terminal size={11} />
-                  <span>DEV MODE</span>
-                </span>
-              )}
-            </div>
-            <p className="mt-1 truncate text-xs leading-snug text-[var(--md-sys-color-on-surface-variant)]">
-              {s.appSubtitle || 'Antigravity 账号管理、本地代理与自定义模型工具'}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={handlePrimaryAction}
-            disabled={isChecking}
-            className="flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.2,0,0,1)] hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
-            style={{
-              backgroundColor: 'var(--md-sys-color-primary)',
-              color: 'var(--md-sys-color-on-primary)',
-            }}
-          >
-            {isChecking ? (
-              <RefreshCw size={13} className="animate-spin" />
-            ) : isUpdateReady ? (
-              <RotateCw size={13} />
-            ) : hasUpdate ? (
-              <Download size={13} />
-            ) : (
-              <RefreshCw size={13} />
-            )}
-            <span>
-              {isChecking
-                ? (s.settingsCheckingUpdate || '正在检测...')
-                : isUpdateReady && activeRelease?.can_auto_install
-                  ? (s.updateDialogAutoInstall || '安装并重启')
-                  : hasUpdate
-                    ? (s.updateBeaconReview || '查看更新')
-                    : (s.settingsCheckUpdateBtn || '检查更新')}
-            </span>
-          </button>
-        </div>
-
-        {isDev && (
-          <div
-            className="mt-4 space-y-1 rounded-xl p-3.5 text-xs"
-            style={{
-              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-tertiary) 8%, transparent)',
-              border: '1px solid color-mix(in srgb, var(--md-sys-color-tertiary) 30%, transparent)',
-              color: 'var(--md-sys-color-on-surface)',
-            }}
-          >
-            <div className="flex items-center gap-1.5 font-bold text-[var(--md-sys-color-tertiary)]">
-              <ShieldCheck size={14} />
-              <span>开发者模式已开启</span>
-            </div>
-            <p className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
-              可在「模型」页查看官方原始 JSON 与改写后的 JSON，并记录完整请求与响应报文。
-            </p>
-          </div>
-        )}
-      </section>
-
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        {actionCards.map((card) => (
-          <AboutActionCard
-            key={card.title}
-            icon={card.icon}
-            title={card.title}
-            subtitle={card.subtitle}
-            onClick={card.onClick}
-            disabled={card.disabled}
-          />
-        ))}
-      </div>
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+      {actionCards.map((card) => (
+        <AboutActionCard
+          key={card.title}
+          icon={card.icon}
+          title={card.title}
+          subtitle={card.subtitle}
+          onClick={card.onClick}
+          disabled={card.disabled}
+        />
+      ))}
     </div>
   );
-};
+}
+
+function useAppInfo() {
+  // 版本来自后端 GetAppInfo（唯一事实源 model.AppVersion）；其余字段仅用于说明链接
+  const [appVersion, setAppVersion] = useState('');
+  const [dataDir, setDataDir] = useState('');
+  const [repoURL, setRepoURL] = useState('');
+  const [issuesURL, setIssuesURL] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    StudioApi.getAppInfo()
+      .then((info) => {
+        if (cancelled || !info) return;
+        setAppVersion(info.version || '');
+        setDataDir(info.data_dir || '');
+        setRepoURL(info.repo_url || '');
+        setIssuesURL(info.issues_url || '');
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return { appVersion, repoURL, issuesURL, dataDir };
+}
+
+interface UseDeveloperModeGestureProps {
+  config: AppConfig | null;
+  onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => Promise<boolean>;
+}
+
+function useDeveloperModeGesture({ config, onUpdateConfig }: UseDeveloperModeGestureProps) {
+  const { s } = useTranslation();
+  const [clickCount, setClickCount] = useState(0);
+  const [lastClickTime, setLastClickTime] = useState(0);
+
+  const isDev = Boolean(config?.developer_mode);
+
+  const handleLogoClick = async () => {
+    const now = Date.now();
+    if (now - lastClickTime < 600) {
+      const nextCount = clickCount + 1;
+      setClickCount(nextCount);
+      if (nextCount >= BRAND_CLICKS_TO_UNLOCK) {
+        const nextDev = !isDev;
+        setClickCount(0);
+        if (!await onUpdateConfig({ developer_mode: nextDev })) return;
+        if (nextDev) {
+          notify.success(s.settingsDeveloperEnabled || '开发者模式已启用');
+        } else {
+          notify.info(s.settingsDeveloperDisabled || '开发者模式已关闭');
+        }
+      }
+    } else {
+      setClickCount(1);
+    }
+    setLastClickTime(now);
+  };
+
+  return { handleLogoClick, isDev };
+}
+
+interface AboutVersionDetailsProps {
+  appVersion: string;
+  hasUpdate: boolean;
+  activeRelease: UpdateCheckResult | null;
+  openUpdateDialog: () => void;
+  isUpdateReady: boolean;
+  config: AppConfig | null;
+  isChecking: boolean;
+  checkForUpdates: (isManual: boolean) => Promise<void>;
+  hasCheckedRecently: boolean;
+  isDev: boolean;
+}
+
+function AboutVersionDetails({
+  appVersion,
+  hasUpdate,
+  activeRelease,
+  openUpdateDialog,
+  isUpdateReady,
+  config,
+  isChecking,
+  checkForUpdates,
+  hasCheckedRecently,
+  isDev,
+}: AboutVersionDetailsProps) {
+  const { s } = useTranslation();
+
+  return (
+    <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-base font-bold leading-tight text-[var(--md-sys-color-on-surface)]">
+          Antigravity Studio
+        </h3>
+        {appVersion && (
+          <span
+            className="studio-badge-neutral rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold leading-none"
+          >
+            v{appVersion}
+          </span>
+        )}
+        {hasUpdate && activeRelease ? (
+          <button
+            type="button"
+            onClick={openUpdateDialog}
+            className={`${isUpdateReady ? 'studio-badge-success' : 'studio-badge-active'} rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold leading-none transition-opacity hover:opacity-85 cursor-pointer`}
+          >
+            {`${isUpdateReady ? (s.settingsUpdateReadyBadge || '已就绪') : (s.settingsNewVersionBadge || '可更新')} v${activeRelease.latest_version}`}
+          </button>
+        ) : config?.ignored_version ? (
+          !isChecking && (
+            <button
+              type="button"
+              onClick={async () => {
+                await StudioApi.clearIgnoredVersion();
+                notify.info('已取消忽略，正在重新检查…');
+                void checkForUpdates(true);
+              }}
+              className="rounded-full px-2 py-0.5 text-[11px] leading-none transition-opacity hover:opacity-80 cursor-pointer"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline) 15%, transparent)',
+                color: 'var(--md-sys-color-on-surface-variant)',
+              }}
+            >
+              {`已忽略 v${config.ignored_version}`}
+            </button>
+          )
+        ) : (
+          !isChecking && appVersion && hasCheckedRecently && (
+            <span className="rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_80%,transparent)] px-2 py-0.5 text-[11px] leading-none text-[var(--md-sys-color-on-surface-variant)]">
+              {s.settingsLatestVersionBadge || '最新版本'}
+            </span>
+          )
+        )}
+        {isDev && (
+          <span
+            className="flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold leading-none"
+            style={{
+              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-tertiary) 12%, transparent)',
+              color: 'var(--md-sys-color-tertiary)',
+              borderColor: 'color-mix(in srgb, var(--md-sys-color-tertiary) 35%, transparent)',
+            }}
+          >
+            <Terminal size={11} />
+            <span>DEV MODE</span>
+          </span>
+        )}
+      </div>
+      <p className="mt-1 truncate text-xs leading-snug text-[var(--md-sys-color-on-surface-variant)]">
+        {s.appSubtitle || 'Antigravity 账号管理、本地代理与自定义模型工具'}
+      </p>
+    </div>
+  );
+}
+
+interface AboutUpdateActionProps {
+  handlePrimaryAction: () => Promise<void>;
+  isChecking: boolean;
+  isUpdateReady: boolean;
+  hasUpdate: boolean;
+  activeRelease: UpdateCheckResult | null;
+}
+
+function AboutUpdateAction({
+  handlePrimaryAction,
+  isChecking,
+  isUpdateReady,
+  hasUpdate,
+  activeRelease,
+}: AboutUpdateActionProps) {
+  const { s } = useTranslation();
+
+  return (
+    <button
+      type="button"
+      onClick={handlePrimaryAction}
+      disabled={isChecking}
+      className="flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.2,0,0,1)] hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+      style={{
+        backgroundColor: 'var(--md-sys-color-primary)',
+        color: 'var(--md-sys-color-on-primary)',
+      }}
+    >
+      {isChecking ? (
+        <RefreshCw size={13} className="animate-spin" />
+      ) : isUpdateReady ? (
+        <RotateCw size={13} />
+      ) : hasUpdate ? (
+        <Download size={13} />
+      ) : (
+        <RefreshCw size={13} />
+      )}
+      <span>
+        {isChecking
+          ? (s.settingsCheckingUpdate || '正在检测...')
+          : isUpdateReady && activeRelease?.can_auto_install
+            ? (s.updateDialogAutoInstall || '安装并重启')
+            : hasUpdate
+              ? (s.updateBeaconReview || '查看更新')
+              : (s.settingsCheckUpdateBtn || '检查更新')}
+      </span>
+    </button>
+  );
+}
