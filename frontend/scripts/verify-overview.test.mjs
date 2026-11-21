@@ -339,6 +339,21 @@ test('recent logs keep live completions across stale fetches and remain bounded'
   assert.equal(new Set(logs.map((item) => item.id)).size, 20);
 });
 
+test('recent logs retain a completion outside the old top 20 when a refresh removes history', async () => {
+  const store = useOverviewStore.getState();
+  const oldHistory = Array.from({ length: 20 }, (_, i) => log(`old-${i}`, { timestamp: 2000 + i }));
+  useOverviewStore.setState({ recentLogs: oldHistory });
+  const snapshot = deferred();
+  StudioApi.getRecentLogs = () => snapshot.promise;
+
+  const refresh = store.fetchRecentLogs();
+  const completed = log('long-running', { timestamp: 1000 });
+  store.applyActivityLog(completed);
+  snapshot.resolve([]); // History was cleared before this request finished.
+  await refresh;
+  assert.deepEqual(useOverviewStore.getState().recentLogs, [completed]);
+});
+
 test('proxy operations reject opposite in-flight toggles and only roll back their own host', async () => {
   const restore = deferred();
   const refresh = deferred();

@@ -12,6 +12,7 @@ import { useInFlightSessionStore } from './useInFlightSessionStore';
 export const RECENT_LOG_LIMIT = 20;
 const summaryGuard = createLatestRequestGuard();
 const recentLogsGuard = createLatestRequestGuard();
+let logsDuringRefresh: ActivityLog[] | null = null;
 // Both snapshot endpoints write hosts; only the latest-started request may commit them.
 const hostsGuard = createLatestRequestGuard();
 const hostProxyOperations = new Set<string>();
@@ -213,24 +214,22 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
 
   fetchRecentLogs: async () => {
     const request = recentLogsGuard.next();
-    const before = new Map(get().recentLogs.map((log) => [log.id, log]));
+    logsDuringRefresh = [];
     try {
       const snapshot = await StudioApi.getRecentLogs(RECENT_LOG_LIMIT);
       if (!recentLogsGuard.isCurrent(request)) return;
-      set((state) => ({
-        // 查询期间到达的终态事件优先，旧快照不能覆盖刚完成的请求。
-        recentLogs: mergeRecentLogs([
-          ...snapshot,
-          ...state.recentLogs.filter((log) => log !== before.get(log.id)),
-        ]),
-      }));
+      set({ recentLogs: mergeRecentLogs([...snapshot, ...logsDuringRefresh]) });
     } catch (e) {
       console.error('[useOverviewStore] fetchRecentLogs error:', e);
+    } finally {
+      if (recentLogsGuard.isCurrent(request)) logsDuringRefresh = null;
     }
   },
 
   applyActivityLog: (log) => {
     if (!log?.id || log.status_code === 0) return;
+    // 旧列表可能已满；未进入旧列表的事件仍可能属于新快照的前 20 条。
+    if (logsDuringRefresh) logsDuringRefresh = mergeRecentLogs([...logsDuringRefresh, log]);
     set((state) => ({ recentLogs: mergeRecentLogs([...state.recentLogs, log]) }));
   },
 
