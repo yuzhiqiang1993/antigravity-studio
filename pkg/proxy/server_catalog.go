@@ -49,86 +49,11 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		return
 	}
 	useHostIdentity := relayDisabled || bootstrapPassthrough
-	var hostAccount *model.AccountInfo
-	if useHostIdentity {
-		hostAccount = s.findHostAccount(incomingToken, DetectClientSource(r))
-	} else {
-		hostAccount = s.findHostOrActiveAccount(incomingToken, DetectClientSource(r))
-	}
-	tokenRefreshed := false
-
-	// 仅独立无来源代理保留旧主号规则；生产关闭调度或登录引导透传时使用宿主身份。
-	catalogAccount := hostAccount
-	catalogIncomingToken := incomingToken
-	var activeAppAccount *model.AccountInfo
-	if !useHostIdentity {
-		catalogIncomingToken = ""
-		if active := s.findActiveAppAccount(); active != nil {
-			activeAppAccount = active
-			catalogAccount = active
-		}
-	}
-
-	var respBody []byte
-	var respStatus int
-	for attempt := 0; attempt < 2; attempt++ {
-		upstreamReq, buildErr := newOfficialUpstreamRequest(r, fullURL, bodyBytes)
-		if buildErr != nil {
-			break
-		}
-		upstreamReq.Header.Set("Host", upstreamReq.Host)
-		upstreamReq.Header.Set("Accept-Encoding", "identity")
-
-		token := s.resolveUpstreamBearerToken(r.Context(), catalogAccount, catalogAccount, catalogIncomingToken, false, false, tokenRefreshed)
-		if token == "" && incomingToken != "" {
-			token = incomingToken
-		}
-		if useHostIdentity && token == "" {
-			http.Error(w, "宿主未提供可用凭据", http.StatusBadGateway)
-			return
-		}
-		if token != "" {
-			upstreamReq.Header.Set("Authorization", "Bearer "+token)
-			if useHostIdentity && token != incomingToken {
-				tokenRefreshed = true
-			}
-		}
-
-		client := s.apiHTTPClient(catalogAccount)
-		resp, doErr := client.Do(upstreamReq)
-		if doErr != nil {
-			if useHostIdentity && attempt == 0 && r.Context().Err() == nil {
-				continue
-			}
-			break
-		}
-		data, readErr := readLimitedBody(resp.Body, maxOfficialCatalogBytes)
-		_ = resp.Body.Close()
-		if readErr != nil {
-			http.Error(w, "读取上游模型目录失败: "+readErr.Error(), http.StatusBadGateway)
-			return
-		}
-		respStatus = resp.StatusCode
-		respBody = data
-
-		if respStatus == http.StatusUnauthorized && attempt == 0 {
-			if refreshedAcc, ok := s.recoverFromUnauthorized(r.Context(), catalogAccount, !useHostIdentity); ok {
-				catalogAccount = refreshedAcc
-				tokenRefreshed = true
-				continue
-			}
-		}
-		if respStatus == http.StatusForbidden && attempt == 0 && !useHostIdentity {
-			if (hostAccount != nil && (catalogAccount == nil || hostAccount.ID != catalogAccount.ID)) || (incomingToken != "" && token != incomingToken) {
-				catalogAccount = hostAccount
-				catalogIncomingToken = incomingToken
-				continue
-			}
-		}
-		if useHostIdentity && attempt == 0 && r.Context().Err() == nil && ShouldRetryUpstream(respStatus) {
-			continue
-		}
-		break
+	upstream := catalogFetch{s: s, r: r, fullURL: fullURL, body: bodyBytes, useHostIdentity: useHostIdentity, incomingToken: incomingToken}
+	catalogAccount, activeAppAccount := upstream.selectAccounts()
+	respBody, respStatus, catalogAccount, ok := upstream.fetch(w, catalogAccount)
+	if !ok {
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")

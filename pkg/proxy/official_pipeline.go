@@ -58,24 +58,24 @@ type officialPipeline struct {
 	responseFailed bool
 	terminalPhase  model.SessionFlowPhase
 
-	controlPlaneTokens    []string
-	controlPlaneAuthIndex int
-	finalAccount          *model.AccountInfo
-	finalRelayed          bool
-	lastErr               error
-	lastStatusCode        int
-	tokenRefreshed        bool
-	failedAccountIDs      []string
-	refreshedAccounts     map[string]bool
+	controlPlaneTokens      []string
+	controlPlaneAuthIndex   int
+	finalAccount            *model.AccountInfo
+	finalRelayed            bool
+	lastErr                 error
+	lastStatusCode          int
+	tokenRefreshed          bool
+	failedAccountIDs        []string
+	refreshedAccounts       map[string]bool
 	upstreamAttempts        int
 	failoverSwitches        int
 	cachePreservingWaitUsed bool
 	finalAttempt            *pool.RelayAttempt
-	attemptStart          time.Time
-	inlineMediaStripped   bool
-	thoughtSigSanitized   bool
-	thoughtScopeKey       string
-	lastInspection        relayResponseInspection
+	attemptStart            time.Time
+	inlineMediaStripped     bool
+	thoughtSigSanitized     bool
+	thoughtScopeKey         string
+	lastInspection          relayResponseInspection
 }
 
 func newOfficialPipeline(s *Server, w http.ResponseWriter, r *http.Request) *officialPipeline {
@@ -328,66 +328,7 @@ func (p *officialPipeline) handlePreflightRejected() {
 	}
 	recorder.RecordPending(preReqID, p.r, p.cleanPath, p.sess, p.modelID, p.start.UnixMilli(), true, nil)
 
-	isStreaming := strings.Contains(p.r.Header.Get("Accept"), "text/event-stream") ||
-		strings.Contains(p.cleanPath, "streamGenerateContent")
-
-	statusCode := http.StatusTooManyRequests
-	category := "resource_exhausted"
-	rpcStatus := "RESOURCE_EXHAUSTED"
-	retryablePreflight := false
-	var retryWait time.Duration
-	switch reason {
-	case model.PreflightNoAccountReasonAllCircuitBroken:
-		statusCode = http.StatusServiceUnavailable
-		category = "service_unavailable"
-		rpcStatus = "UNAVAILABLE"
-		retryablePreflight = true
-		retryWait = s.accountPool.TransientRateLimitWait(p.dCtx)
-	case model.PreflightNoAccountReasonAllRateLimited:
-		retryWait = s.accountPool.TransientRateLimitWait(p.dCtx)
-		if retryWait > 0 {
-			retryablePreflight = true
-		}
-	}
-
-	// 瞬时可恢复的熔断/短时冷却返回真实 HTTP 503/429，不伪装成 HTTP 200 模型回复，
-	// 避免直接终结正在运行的 Agent 长会话，交由客户端原生退避重试接管。
-	if isStreaming && !p.dCtx.IsAuxiliaryTask && !retryablePreflight {
-		p.w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-		p.w.Header().Set("Cache-Control", "no-cache")
-		p.w.Header().Set("X-Accel-Buffering", "no")
-		p.w.WriteHeader(http.StatusOK)
-		// Cloud Code 逐帧按 protobuf JSON 解析，不能混入 OpenAI 的 [DONE] 标记。
-		encoder := NewGeminiStreamEncoder(IsCloudCodeEnvelope(p.cleanPath))
-		for _, frame := range encoder.Encode(NeutralChunk{
-			Kind: NeutralChunkError, ErrMessage: errorMessage, ErrStatus: statusCode,
-		}) {
-			_, _ = io.WriteString(p.w, frame)
-		}
-		if f, ok := p.w.(http.Flusher); ok {
-			f.Flush()
-		}
-	} else {
-		p.w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if retryablePreflight {
-			retryAfterSec := int((retryWait + time.Second - 1) / time.Second)
-			if retryAfterSec < 5 {
-				retryAfterSec = 5
-			} else if retryAfterSec > 30 {
-				retryAfterSec = 30
-			}
-			p.w.Header().Set("Retry-After", fmt.Sprintf("%d", retryAfterSec))
-		}
-		p.w.WriteHeader(statusCode)
-		_ = json.NewEncoder(p.w).Encode(map[string]any{
-			"error": map[string]any{
-				"code":     statusCode,
-				"status":   rpcStatus,
-				"category": category,
-				"message":  errorMessage,
-			},
-		})
-	}
+	statusCode := p.writePreflightRejection(reason, errorMessage)
 
 	if s.inFlightRegistry != nil {
 		p.attribution.StatusCode = statusCode
@@ -537,4 +478,68 @@ func (p *officialPipeline) relayModeActive() bool {
 		}
 	}
 	return true
+}
+
+func (p *officialPipeline) writePreflightRejection(reason, errorMessage string) int {
+	isStreaming := strings.Contains(p.r.Header.Get("Accept"), "text/event-stream") ||
+		strings.Contains(p.cleanPath, "streamGenerateContent")
+
+	statusCode := http.StatusTooManyRequests
+	category := "resource_exhausted"
+	rpcStatus := "RESOURCE_EXHAUSTED"
+	retryablePreflight := false
+	var retryWait time.Duration
+	switch reason {
+	case model.PreflightNoAccountReasonAllCircuitBroken:
+		statusCode = http.StatusServiceUnavailable
+		category = "service_unavailable"
+		rpcStatus = "UNAVAILABLE"
+		retryablePreflight = true
+		retryWait = p.server.accountPool.TransientRateLimitWait(p.dCtx)
+	case model.PreflightNoAccountReasonAllRateLimited:
+		retryWait = p.server.accountPool.TransientRateLimitWait(p.dCtx)
+		if retryWait > 0 {
+			retryablePreflight = true
+		}
+	}
+
+	// 瞬时可恢复的熔断/短时冷却返回真实 HTTP 503/429，不伪装成 HTTP 200 模型回复，
+	// 避免直接终结正在运行的 Agent 长会话，交由客户端原生退避重试接管。
+	if isStreaming && !p.dCtx.IsAuxiliaryTask && !retryablePreflight {
+		p.w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+		p.w.Header().Set("Cache-Control", "no-cache")
+		p.w.Header().Set("X-Accel-Buffering", "no")
+		p.w.WriteHeader(http.StatusOK)
+		// Cloud Code 逐帧按 protobuf JSON 解析，不能混入 OpenAI 的 [DONE] 标记。
+		encoder := NewGeminiStreamEncoder(IsCloudCodeEnvelope(p.cleanPath))
+		for _, frame := range encoder.Encode(NeutralChunk{
+			Kind: NeutralChunkError, ErrMessage: errorMessage, ErrStatus: statusCode,
+		}) {
+			_, _ = io.WriteString(p.w, frame)
+		}
+		if f, ok := p.w.(http.Flusher); ok {
+			f.Flush()
+		}
+	} else {
+		p.w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if retryablePreflight {
+			retryAfterSec := int((retryWait + time.Second - 1) / time.Second)
+			if retryAfterSec < 5 {
+				retryAfterSec = 5
+			} else if retryAfterSec > 30 {
+				retryAfterSec = 30
+			}
+			p.w.Header().Set("Retry-After", fmt.Sprintf("%d", retryAfterSec))
+		}
+		p.w.WriteHeader(statusCode)
+		_ = json.NewEncoder(p.w).Encode(map[string]any{
+			"error": map[string]any{
+				"code":     statusCode,
+				"status":   rpcStatus,
+				"category": category,
+				"message":  errorMessage,
+			},
+		})
+	}
+	return statusCode
 }

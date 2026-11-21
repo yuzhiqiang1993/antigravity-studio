@@ -155,92 +155,16 @@ func TestSubagentModelPolicyGatewayRoutingMatrix(t *testing.T) {
 	parentMap[childSID] = parentSID
 
 	var officialBodies []map[string]any
-	officialUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body)
-		var decoded map[string]any
-		_ = json.Unmarshal(raw, &decoded)
-		officialBodies = append(officialBodies, decoded)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"response":{"modelVersion":"upstream-official","candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]}}]}}`)
-	}))
-	t.Cleanup(officialUpstream.Close)
+	officialUpstream := captureSubagentUpstream(t, &officialBodies, `{"response":{"modelVersion":"upstream-official","candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]}}]}}`)
 	t.Setenv("ANTIGRAVITY_CLOUD_CODE_URL", officialUpstream.URL)
 	srv.httpClient = officialUpstream.Client()
 
 	var byokBodies []map[string]any
-	byokUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body)
-		var decoded map[string]any
-		_ = json.Unmarshal(raw, &decoded)
-		byokBodies = append(byokBodies, decoded)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"id":"chatcmpl-1","model":"deepseek-v3","choices":[{"index":0,"message":{"role":"assistant","content":"byok ok"},"finish_reason":"stop"}]}`)
-	}))
-	t.Cleanup(byokUpstream.Close)
+	byokUpstream := captureSubagentUpstream(t, &byokBodies, `{"id":"chatcmpl-1","model":"deepseek-v3","choices":[{"index":0,"message":{"role":"assistant","content":"byok ok"},"finish_reason":"stop"}]}`)
 
-	apiKey := "sk-test"
-	bindingID := "b-ds"
-	supportedFalse := false
-	if err := cfgStore.Update(func(cfg *model.AppConfig) error {
-		cfg.Providers = []model.Provider{{
-			ID:       "p-ds",
-			Name:     "DeepSeek",
-			Protocol: model.ProtocolOpenAIChatCompletions,
-			BaseURL:  byokUpstream.URL + "/v1",
-			APIKey:   &apiKey,
-			Enabled:  true,
-		}}
-		cfg.ProviderModelBindings = []model.ProviderModelBinding{{
-			BindingID:        bindingID,
-			ProviderConfigID: "p-ds",
-			ProviderModelID:  "deepseek-v3",
-			DisplayName:      "DeepSeek V3",
-			Enabled:          true,
-			Capabilities: model.ModelCapabilities{
-				Roles:     []model.ModelRole{model.ModelRoleAgent},
-				Reasoning: model.ReasoningCapability{Supported: &supportedFalse},
-			},
-		}}
-		cfg.ModelRouteVariants = []model.ModelRouteVariant{{
-			VariantID:      "v-ds",
-			BindingID:      &bindingID,
-			CatalogModelID: "byok-deepseek-v3",
-			RuntimeModelID: "byok-deepseek-v3",
-			DisplayName:    "DeepSeek V3",
-			Kind:           model.ModelVariantDirect,
-			Enabled:        true,
-		}}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	configureSubagentBYOK(t, cfgStore, byokUpstream.URL)
 
-	sendCloudCode := func(sessionID, modelID, reqType, reqID, thinkingKey string, thinkingVal any, text string) *httptest.ResponseRecorder {
-		t.Helper()
-		tc := map[string]any{"includeThoughts": true}
-		if thinkingKey != "" {
-			tc[thinkingKey] = thinkingVal
-		}
-		payload := map[string]any{
-			"project":     "aicode-consumers",
-			"requestType": reqType,
-			"requestId":   reqID,
-			"model":       modelID,
-			"request": map[string]any{
-				"contents":         []any{map[string]any{"role": "user", "parts": []any{map[string]any{"text": text}}}},
-				"generationConfig": map[string]any{"thinkingConfig": tc},
-			},
-		}
-		raw, _ := json.Marshal(payload)
-		req := httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", strings.NewReader(string(raw))).WithContext(context.Background())
-		req.Header.Set("Authorization", "Bearer official-token")
-		if sessionID != "" {
-			req.Header.Set("X-Session-Id", sessionID)
-		}
-		rec := httptest.NewRecorder()
-		srv.handleOfficialRequest(rec, req)
-		return rec
-	}
+	sendCloudCode := cloudCodeSender(t, srv)
 
 	// 1. Custom 官方模型（Argon Medium -> Flash High），同时验证思考档位从 MEDIUM 校准为 HIGH，且不误伤 agent_monitoring。
 	flashTarget := "gemini-3.8-flash-high"
@@ -332,31 +256,7 @@ func TestSubagentModelPolicyGatewayRoutingMatrix(t *testing.T) {
 		t.Fatalf("inherit mode failed to align with parent model: code=%d body=%+v", rec.Code, officialBodies[6])
 	}
 
-	// 验证活动日志归因：requested_model_id 保留宿主原始模型，model_id 为重写后模型
-	foundByokRewriteLog := false
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) && !foundByokRewriteLog {
-		page, err := actStore.QueryLogs(1, 20, childSID, "", 0)
-		if err != nil {
-			t.Fatalf("query subagent activity logs: %v", err)
-		}
-		for _, item := range page.Items {
-			if !item.IsSubagent {
-				t.Fatalf("expected subagent log IsSubagent=true: %+v", item)
-			}
-			if item.ModelID != nil && *item.ModelID == "byok-deepseek-v3" && item.ModelIdentityJSON != nil {
-				if strings.Contains(*item.ModelIdentityJSON, `"requested_model_id":"gemini-4-argon-medium"`) {
-					foundByokRewriteLog = true
-				}
-			}
-		}
-		if !foundByokRewriteLog {
-			time.Sleep(20 * time.Millisecond)
-		}
-	}
-	if !foundByokRewriteLog {
-		t.Fatalf("expected BYOK rewritten subagent log to preserve requested_model_id=gemini-4-argon-medium")
-	}
+	checkRewrittenSubagentLog(t, actStore, childSID)
 }
 
 func TestResolveOfficialThinkingSpecRegistryAndZeroHardcode(t *testing.T) {
@@ -438,3 +338,117 @@ func TestResolveOfficialThinkingSpecRegistryAndZeroHardcode(t *testing.T) {
 }
 
 var _ = (*Server)(nil)
+
+func configureSubagentBYOK(t *testing.T, cfgStore *store.ConfigStore, url string) {
+	t.Helper()
+	apiKey := "sk-test"
+	bindingID := "b-ds"
+	supportedFalse := false
+	if err := cfgStore.Update(func(cfg *model.AppConfig) error {
+		cfg.Providers = []model.Provider{{
+			ID:       "p-ds",
+			Name:     "DeepSeek",
+			Protocol: model.ProtocolOpenAIChatCompletions,
+			BaseURL:  url + "/v1",
+			APIKey:   &apiKey,
+			Enabled:  true,
+		}}
+		cfg.ProviderModelBindings = []model.ProviderModelBinding{{
+			BindingID:        bindingID,
+			ProviderConfigID: "p-ds",
+			ProviderModelID:  "deepseek-v3",
+			DisplayName:      "DeepSeek V3",
+			Enabled:          true,
+			Capabilities: model.ModelCapabilities{
+				Roles:     []model.ModelRole{model.ModelRoleAgent},
+				Reasoning: model.ReasoningCapability{Supported: &supportedFalse},
+			},
+		}}
+		cfg.ModelRouteVariants = []model.ModelRouteVariant{{
+			VariantID:      "v-ds",
+			BindingID:      &bindingID,
+			CatalogModelID: "byok-deepseek-v3",
+			RuntimeModelID: "byok-deepseek-v3",
+			DisplayName:    "DeepSeek V3",
+			Kind:           model.ModelVariantDirect,
+			Enabled:        true,
+		}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+}
+
+func checkRewrittenSubagentLog(t *testing.T, actStore *store.ActivityStore, childSID string) {
+	t.Helper()
+	// 验证活动日志归因：requested_model_id 保留宿主原始模型，model_id 为重写后模型
+	foundByokRewriteLog := false
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && !foundByokRewriteLog {
+		page, err := actStore.QueryLogs(1, 20, childSID, "", 0)
+		if err != nil {
+			t.Fatalf("query subagent activity logs: %v", err)
+		}
+		for _, item := range page.Items {
+			if !item.IsSubagent {
+				t.Fatalf("expected subagent log IsSubagent=true: %+v", item)
+			}
+			if item.ModelID != nil && *item.ModelID == "byok-deepseek-v3" && item.ModelIdentityJSON != nil {
+				if strings.Contains(*item.ModelIdentityJSON, `"requested_model_id":"gemini-4-argon-medium"`) {
+					foundByokRewriteLog = true
+				}
+			}
+		}
+		if !foundByokRewriteLog {
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	if !foundByokRewriteLog {
+		t.Fatalf("expected BYOK rewritten subagent log to preserve requested_model_id=gemini-4-argon-medium")
+	}
+
+}
+
+func cloudCodeSender(t *testing.T, srv *Server) func(string, string, string, string, string, any, string) *httptest.ResponseRecorder {
+	return func(sessionID, modelID, reqType, reqID, thinkingKey string, thinkingVal any, text string) *httptest.ResponseRecorder {
+		t.Helper()
+		tc := map[string]any{"includeThoughts": true}
+		if thinkingKey != "" {
+			tc[thinkingKey] = thinkingVal
+		}
+		payload := map[string]any{
+			"project":     "aicode-consumers",
+			"requestType": reqType,
+			"requestId":   reqID,
+			"model":       modelID,
+			"request": map[string]any{
+				"contents":         []any{map[string]any{"role": "user", "parts": []any{map[string]any{"text": text}}}},
+				"generationConfig": map[string]any{"thinkingConfig": tc},
+			},
+		}
+		raw, _ := json.Marshal(payload)
+		req := httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", strings.NewReader(string(raw))).WithContext(context.Background())
+		req.Header.Set("Authorization", "Bearer official-token")
+		if sessionID != "" {
+			req.Header.Set("X-Session-Id", sessionID)
+		}
+		rec := httptest.NewRecorder()
+		srv.handleOfficialRequest(rec, req)
+		return rec
+	}
+}
+
+func captureSubagentUpstream(t *testing.T, bodies *[]map[string]any, response string) *httptest.Server {
+	t.Helper()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var decoded map[string]any
+		_ = json.Unmarshal(raw, &decoded)
+		*bodies = append(*bodies, decoded)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, response)
+	}))
+	t.Cleanup(upstream.Close)
+	return upstream
+}

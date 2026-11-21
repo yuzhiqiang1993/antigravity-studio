@@ -91,12 +91,7 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 
 	case "response.function_call_arguments.delta":
 		itemID := stringValue(root, "item_id")
-		index, ok := d.toolItems[itemID]
-		if !ok {
-			index = d.nextToolIndex
-			d.nextToolIndex++
-			d.toolItems[itemID] = index
-		}
+		index := d.toolIndex(itemID)
 		if delta := stringValue(root, "delta"); delta != "" {
 			d.toolDeltas[index] = true
 			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkToolCall, ToolIndex: index, ArgsText: delta})
@@ -104,12 +99,7 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 
 	case "response.function_call_arguments.done":
 		itemID := stringValue(root, "item_id")
-		index, ok := d.toolItems[itemID]
-		if !ok {
-			index = d.nextToolIndex
-			d.nextToolIndex++
-			d.toolItems[itemID] = index
-		}
+		index := d.toolIndex(itemID)
 		if !d.toolDeltas[index] {
 			if args := stringValue(root, "arguments"); args != "" {
 				d.toolDeltas[index] = true
@@ -118,40 +108,7 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 		}
 
 	case "response.output_item.done":
-		item, _ := mapValue(root, "item")
-		if item != nil && stringValue(item, "type") == "function_call" {
-			itemID := stringValue(item, "id")
-			index, ok := d.toolItems[itemID]
-			if !ok {
-				index = d.nextToolIndex
-				d.nextToolIndex++
-				d.toolItems[itemID] = index
-			}
-			args := ""
-			if !d.toolDeltas[index] {
-				args = stringValue(item, "arguments")
-			}
-			chunks = append(chunks, NeutralChunk{
-				Kind: NeutralChunkToolCall, ToolIndex: index,
-				ToolID:   firstStringValue([]string{"call_id", "id"}, item),
-				ToolName: stringValue(item, "name"), ArgsText: args, IsComplete: true,
-			})
-			delete(d.toolDeltas, index)
-			delete(d.toolItems, itemID)
-		} else if item != nil && stringValue(item, "type") == "reasoning" {
-			base := responsesReasoningBase(root)
-			for _, part := range responsesReasoningParts(item) {
-				key := fmt.Sprintf("%s:%s:%d", base, part.kind, part.index)
-				if !d.reasoningSeen[key] {
-					chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoning, Text: part.text})
-				}
-			}
-			for key := range d.reasoningSeen {
-				if strings.HasPrefix(key, base+":") {
-					delete(d.reasoningSeen, key)
-				}
-			}
-		}
+		chunks = d.appendFinishedItem(chunks, root)
 
 	case "response.completed", "response.done":
 		if response, ok := mapValue(root, "response"); ok {
@@ -166,28 +123,7 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkCompleted, FinishReason: &finish, Usage: d.usage})
 
 	case "response.failed", "response.incomplete", "error":
-		message := "Responses 上游错误"
-		status := 502
-		if eventType == "response.incomplete" {
-			message = "Responses 上游响应不完整"
-		}
-		if response, ok := mapValue(root, "response"); ok {
-			if details, ok := mapValue(response, "incomplete_details"); ok && stringValue(details, "reason") != "" {
-				message += ": " + stringValue(details, "reason")
-			}
-			if errObj, ok := mapValue(response, "error"); ok {
-				if msg := stringValue(errObj, "message"); msg != "" {
-					message = msg
-				}
-			}
-		}
-		if errObj, ok := mapValue(root, "error"); ok {
-			if msg := stringValue(errObj, "message"); msg != "" {
-				message = msg
-			}
-			status = intValueOr(errObj, 502, "code", "status")
-		}
-		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkError, ErrMessage: message, ErrStatus: status})
+		chunks = append(chunks, responsesErrorChunk(root, eventType))
 	}
 
 	return chunks, nil
@@ -334,4 +270,72 @@ func responsesUsage(usage map[string]any) *NeutralUsage {
 		}
 	}
 	return result
+}
+
+func (d *ResponsesStreamDecoder) appendFinishedItem(chunks []NeutralChunk, root map[string]any) []NeutralChunk {
+	item, _ := mapValue(root, "item")
+	if item != nil && stringValue(item, "type") == "function_call" {
+		itemID := stringValue(item, "id")
+		index := d.toolIndex(itemID)
+		args := ""
+		if !d.toolDeltas[index] {
+			args = stringValue(item, "arguments")
+		}
+		chunks = append(chunks, NeutralChunk{
+			Kind: NeutralChunkToolCall, ToolIndex: index,
+			ToolID:   firstStringValue([]string{"call_id", "id"}, item),
+			ToolName: stringValue(item, "name"), ArgsText: args, IsComplete: true,
+		})
+		delete(d.toolDeltas, index)
+		delete(d.toolItems, itemID)
+	} else if item != nil && stringValue(item, "type") == "reasoning" {
+		base := responsesReasoningBase(root)
+		for _, part := range responsesReasoningParts(item) {
+			key := fmt.Sprintf("%s:%s:%d", base, part.kind, part.index)
+			if !d.reasoningSeen[key] {
+				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoning, Text: part.text})
+			}
+		}
+		for key := range d.reasoningSeen {
+			if strings.HasPrefix(key, base+":") {
+				delete(d.reasoningSeen, key)
+			}
+		}
+	}
+	return chunks
+}
+
+func (d *ResponsesStreamDecoder) toolIndex(itemID string) int {
+	index, ok := d.toolItems[itemID]
+	if !ok {
+		index = d.nextToolIndex
+		d.nextToolIndex++
+		d.toolItems[itemID] = index
+	}
+	return index
+}
+
+func responsesErrorChunk(root map[string]any, eventType string) NeutralChunk {
+	message := "Responses 上游错误"
+	status := 502
+	if eventType == "response.incomplete" {
+		message = "Responses 上游响应不完整"
+	}
+	if response, ok := mapValue(root, "response"); ok {
+		if details, ok := mapValue(response, "incomplete_details"); ok && stringValue(details, "reason") != "" {
+			message += ": " + stringValue(details, "reason")
+		}
+		if errObj, ok := mapValue(response, "error"); ok {
+			if msg := stringValue(errObj, "message"); msg != "" {
+				message = msg
+			}
+		}
+	}
+	if errObj, ok := mapValue(root, "error"); ok {
+		if msg := stringValue(errObj, "message"); msg != "" {
+			message = msg
+		}
+		status = intValueOr(errObj, 502, "code", "status")
+	}
+	return NeutralChunk{Kind: NeutralChunkError, ErrMessage: message, ErrStatus: status}
 }

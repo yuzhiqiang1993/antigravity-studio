@@ -138,91 +138,7 @@ func (e *ResponsesStreamEncoder) Encode(chunk NeutralChunk) []string {
 		return frames
 
 	case NeutralChunkToolCall:
-		frames := e.ensureStart()
-		item, ok := e.toolItems[chunk.ToolIndex]
-		if !ok {
-			if len(e.toolItems) >= 1024 || len(chunk.ToolID)+len(chunk.ToolName)+len(chunk.ToolNamespace) > maxResponsesBufferedText-e.bufferedBytes {
-				return e.Encode(NeutralChunk{Kind: NeutralChunkError, ErrMessage: "Responses 工具调用超过缓冲上限", ErrStatus: 502})
-			}
-			e.bufferedBytes += len(chunk.ToolID) + len(chunk.ToolName) + len(chunk.ToolNamespace)
-			name, namespace := splitNamespacedTool(chunk.ToolName, chunk.ToolNamespace)
-			callID := chunk.ToolID
-			if callID == "" {
-				callID = fmt.Sprintf("call_%d_%d", time.Now().UnixNano(), chunk.ToolIndex)
-			}
-			item = &responsesToolItem{
-				id:     fmt.Sprintf("fc_%d_%d", time.Now().UnixNano(), chunk.ToolIndex),
-				callID: callID, name: name, namespace: namespace, outputIndex: e.nextIndex,
-			}
-			e.nextIndex++
-			e.toolItems[chunk.ToolIndex] = item
-			itemPayload := map[string]any{
-				"id":        item.id,
-				"call_id":   item.callID,
-				"type":      "function_call",
-				"name":      item.name,
-				"status":    "in_progress",
-				"arguments": "",
-			}
-			if item.namespace != "" {
-				itemPayload["namespace"] = item.namespace
-			}
-			frames = append(frames, formatSSEFrame("response.output_item.added", map[string]any{
-				"type":         "response.output_item.added",
-				"output_index": item.outputIndex,
-				"item":         itemPayload,
-			}))
-		}
-		if item.done {
-			return frames
-		}
-		if len(chunk.ArgsText) > maxResponsesBufferedText-e.bufferedBytes {
-			return append(frames, e.Encode(NeutralChunk{Kind: NeutralChunkError, ErrMessage: "Responses 工具参数超过缓冲上限", ErrStatus: 502})...)
-		}
-		if chunk.ArgsText != "" {
-			e.bufferedBytes += len(chunk.ArgsText)
-			item.arguments.WriteString(chunk.ArgsText)
-			frames = append(frames, formatSSEFrame("response.function_call_arguments.delta", map[string]any{
-				"type":         "response.function_call_arguments.delta",
-				"output_index": item.outputIndex,
-				"item_id":      item.id,
-				"delta":        chunk.ArgsText,
-			}))
-		}
-		if chunk.IsComplete && !item.done {
-			if item.arguments.Len() == 0 {
-				item.arguments.WriteString("{}")
-			}
-			var arguments map[string]any
-			if err := json.Unmarshal([]byte(item.arguments.String()), &arguments); err != nil || arguments == nil {
-				return append(frames, e.Encode(NeutralChunk{Kind: NeutralChunkError, ErrMessage: "Responses 工具调用参数不是完整 JSON 对象", ErrStatus: 502})...)
-			}
-			item.done = true
-			frames = append(frames, formatSSEFrame("response.function_call_arguments.done", map[string]any{
-				"type":         "response.function_call_arguments.done",
-				"output_index": item.outputIndex,
-				"item_id":      item.id,
-				"call_id":      item.callID,
-				"arguments":    item.arguments.String(),
-			}))
-			itemPayload := map[string]any{
-				"id":        item.id,
-				"call_id":   item.callID,
-				"type":      "function_call",
-				"name":      item.name,
-				"arguments": item.arguments.String(),
-				"status":    "completed",
-			}
-			if item.namespace != "" {
-				itemPayload["namespace"] = item.namespace
-			}
-			frames = append(frames, formatSSEFrame("response.output_item.done", map[string]any{
-				"type":         "response.output_item.done",
-				"output_index": item.outputIndex,
-				"item":         itemPayload,
-			}))
-		}
-		return frames
+		return e.encodeToolCall(chunk)
 
 	case NeutralChunkCompleted:
 		e.usage = e.usage.Merge(chunk.Usage)
@@ -329,14 +245,7 @@ func (e *ResponsesStreamEncoder) Finish() []string {
 		if item.done {
 			status = "completed"
 		}
-		payload := map[string]any{
-			"id": item.id, "call_id": item.callID, "type": "function_call", "name": item.name,
-			"arguments": item.arguments.String(), "status": status,
-		}
-		if item.namespace != "" {
-			payload["namespace"] = item.namespace
-		}
-		output[item.outputIndex] = payload
+		output[item.outputIndex] = item.payload(status)
 	}
 	eventType := "response.completed"
 	response := map[string]any{"id": e.id, "status": "completed", "model": e.model, "output": output}
@@ -397,4 +306,81 @@ func splitNamespacedTool(name, namespace string) (string, string) {
 		return name[idx+2:], name[:idx]
 	}
 	return name, ""
+}
+
+func (e *ResponsesStreamEncoder) encodeToolCall(chunk NeutralChunk) []string {
+	frames := e.ensureStart()
+	item, ok := e.toolItems[chunk.ToolIndex]
+	if !ok {
+		if len(e.toolItems) >= 1024 || len(chunk.ToolID)+len(chunk.ToolName)+len(chunk.ToolNamespace) > maxResponsesBufferedText-e.bufferedBytes {
+			return e.Encode(NeutralChunk{Kind: NeutralChunkError, ErrMessage: "Responses 工具调用超过缓冲上限", ErrStatus: 502})
+		}
+		e.bufferedBytes += len(chunk.ToolID) + len(chunk.ToolName) + len(chunk.ToolNamespace)
+		name, namespace := splitNamespacedTool(chunk.ToolName, chunk.ToolNamespace)
+		callID := chunk.ToolID
+		if callID == "" {
+			callID = fmt.Sprintf("call_%d_%d", time.Now().UnixNano(), chunk.ToolIndex)
+		}
+		item = &responsesToolItem{
+			id:     fmt.Sprintf("fc_%d_%d", time.Now().UnixNano(), chunk.ToolIndex),
+			callID: callID, name: name, namespace: namespace, outputIndex: e.nextIndex,
+		}
+		e.nextIndex++
+		e.toolItems[chunk.ToolIndex] = item
+		itemPayload := item.payload("in_progress")
+		frames = append(frames, formatSSEFrame("response.output_item.added", map[string]any{
+			"type":         "response.output_item.added",
+			"output_index": item.outputIndex,
+			"item":         itemPayload,
+		}))
+	}
+	if item.done {
+		return frames
+	}
+	if len(chunk.ArgsText) > maxResponsesBufferedText-e.bufferedBytes {
+		return append(frames, e.Encode(NeutralChunk{Kind: NeutralChunkError, ErrMessage: "Responses 工具参数超过缓冲上限", ErrStatus: 502})...)
+	}
+	if chunk.ArgsText != "" {
+		e.bufferedBytes += len(chunk.ArgsText)
+		item.arguments.WriteString(chunk.ArgsText)
+		frames = append(frames, formatSSEFrame("response.function_call_arguments.delta", map[string]any{
+			"type":         "response.function_call_arguments.delta",
+			"output_index": item.outputIndex,
+			"item_id":      item.id,
+			"delta":        chunk.ArgsText,
+		}))
+	}
+	if chunk.IsComplete && !item.done {
+		if item.arguments.Len() == 0 {
+			item.arguments.WriteString("{}")
+		}
+		var arguments map[string]any
+		if err := json.Unmarshal([]byte(item.arguments.String()), &arguments); err != nil || arguments == nil {
+			return append(frames, e.Encode(NeutralChunk{Kind: NeutralChunkError, ErrMessage: "Responses 工具调用参数不是完整 JSON 对象", ErrStatus: 502})...)
+		}
+		item.done = true
+		frames = append(frames, formatSSEFrame("response.function_call_arguments.done", map[string]any{
+			"type":         "response.function_call_arguments.done",
+			"output_index": item.outputIndex,
+			"item_id":      item.id,
+			"call_id":      item.callID,
+			"arguments":    item.arguments.String(),
+		}))
+		itemPayload := item.payload("completed")
+		frames = append(frames, formatSSEFrame("response.output_item.done", map[string]any{
+			"type":         "response.output_item.done",
+			"output_index": item.outputIndex,
+			"item":         itemPayload,
+		}))
+	}
+	return frames
+
+}
+
+func (item *responsesToolItem) payload(status string) map[string]any {
+	payload := map[string]any{"id": item.id, "call_id": item.callID, "type": "function_call", "name": item.name, "arguments": item.arguments.String(), "status": status}
+	if item.namespace != "" {
+		payload["namespace"] = item.namespace
+	}
+	return payload
 }

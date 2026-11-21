@@ -259,48 +259,7 @@ func (ar ActivityRecorder) RecordTerminal(p terminalActivityParams) {
 		return
 	}
 
-	pricingModelID := p.PricingModelID
-	if pricingModelID == "" {
-		pricingModelID = p.ModelID
-	}
-	pricingIdentity := p.Identity
-	if pricingIdentity == nil && p.IsOfficial &&
-		(p.Attribution.RequestedModelID != "" || p.Attribution.UpstreamModelID != "" || p.Attribution.ResponseModelID != "") {
-		pricingIdentity = &model.ActivityModelIdentity{
-			RequestedModelID: nonEmptyString(p.Attribution.RequestedModelID),
-			RuntimeModelID:   nonEmptyString(p.Attribution.UpstreamModelID),
-			ResponseModelID:  nonEmptyString(p.Attribution.ResponseModelID),
-		}
-	}
-	metaMap := s.activityUsageMetadataWithIdentity(pricingModelID, pricingIdentity, p.Metrics, p.UsageComplete, p.IsOfficial, p.Session.Purpose)
-	ApplyPurposeToMetadata(metaMap, p.Session.Purpose)
-	if p.Metrics != nil {
-		if p.Metrics.OutputText != "" {
-			ExtractResponsePurpose(p.Metrics.OutputText, p.Session.Purpose, metaMap)
-		}
-		if ctxTokens := int64(p.Metrics.InputTokens) + int64(p.Metrics.CacheReadTokens) + int64(p.Metrics.CacheWriteTokens); ctxTokens > 0 {
-			if cb := BuildContextBreakdownWithProfile(p.ContextWeights, ctxTokens, p.ContextProfile); cb != nil {
-				metaMap["context_breakdown"] = cb
-			}
-		}
-	}
-	if !p.IsOfficial {
-		if p.ByokRelayCategory != "" {
-			metaMap["relay_category"] = p.ByokRelayCategory
-		}
-		if p.DecisionReason != "" {
-			metaMap["decision_reason"] = p.DecisionReason
-		}
-	}
-	if p.FailureKind != "" {
-		metaMap["failure_kind"] = p.FailureKind
-	}
-	if p.ContextLimitTokens > 0 {
-		metaMap["context_limit_tokens"] = p.ContextLimitTokens
-	}
-	if p.RetryAfterMs > 0 {
-		metaMap["retry_after_ms"] = p.RetryAfterMs
-	}
+	metaMap := s.terminalActivityMetadata(p)
 
 	compressionPatch := s.applySessionCompressionMetadata(
 		metaMap,
@@ -468,4 +427,50 @@ func (s *Server) newStreamActivityCallback(reqID string, observe bool) func(kind
 	return func(kind, toolName, target string) {
 		s.inFlightRegistry.SetLiveAction(reqID, kind, toolName, target, false)
 	}
+}
+
+func (s *Server) terminalActivityMetadata(p terminalActivityParams) map[string]any {
+	pricingModelID := p.PricingModelID
+	if pricingModelID == "" {
+		pricingModelID = p.ModelID
+	}
+	pricingIdentity := p.Identity
+	if pricingIdentity == nil && p.IsOfficial &&
+		(p.Attribution.RequestedModelID != "" || p.Attribution.UpstreamModelID != "" || p.Attribution.ResponseModelID != "") {
+		pricingIdentity = &model.ActivityModelIdentity{
+			RequestedModelID: nonEmptyString(p.Attribution.RequestedModelID),
+			RuntimeModelID:   nonEmptyString(p.Attribution.UpstreamModelID),
+			ResponseModelID:  nonEmptyString(p.Attribution.ResponseModelID),
+		}
+	}
+	metaMap := s.activityUsageMetadataWithIdentity(pricingModelID, pricingIdentity, p.Metrics, p.UsageComplete, p.IsOfficial, p.Session.Purpose)
+	ApplyPurposeToMetadata(metaMap, p.Session.Purpose)
+	if p.Metrics != nil {
+		if p.Metrics.OutputText != "" {
+			ExtractResponsePurpose(p.Metrics.OutputText, p.Session.Purpose, metaMap)
+		}
+		if ctxTokens := int64(p.Metrics.InputTokens) + int64(p.Metrics.CacheReadTokens) + int64(p.Metrics.CacheWriteTokens); ctxTokens > 0 {
+			if cb := BuildContextBreakdownWithProfile(p.ContextWeights, ctxTokens, p.ContextProfile); cb != nil {
+				metaMap["context_breakdown"] = cb
+			}
+		}
+	}
+	if !p.IsOfficial {
+		if p.ByokRelayCategory != "" {
+			metaMap["relay_category"] = p.ByokRelayCategory
+		}
+		if p.DecisionReason != "" {
+			metaMap["decision_reason"] = p.DecisionReason
+		}
+	}
+	if p.FailureKind != "" {
+		metaMap["failure_kind"] = p.FailureKind
+	}
+	if p.ContextLimitTokens > 0 {
+		metaMap["context_limit_tokens"] = p.ContextLimitTokens
+	}
+	if p.RetryAfterMs > 0 {
+		metaMap["retry_after_ms"] = p.RetryAfterMs
+	}
+	return metaMap
 }
