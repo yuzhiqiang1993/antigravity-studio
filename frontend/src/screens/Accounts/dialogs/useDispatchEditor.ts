@@ -22,36 +22,46 @@ function matchesAccountSearch(account: AccountInfo, query: string): boolean {
   return hay.includes(query);
 }
 
+function resolveDefaultExpandedSeriesKey(
+  modelOptions: DispatchModelSeriesOption[],
+  preferredAccounts: Record<string, string[]>,
+  focusAccountId?: string | null,
+): string | null {
+  if (focusAccountId) {
+    const matched = modelOptions.find((opt) =>
+      (preferredAccounts[opt.seriesKey] ?? []).includes(focusAccountId),
+    );
+    if (matched) return matched.seriesKey;
+  }
+  return modelOptions[0]?.seriesKey ?? null;
+}
+
 export function useDispatchEditor({ accounts, quotas, preferredAccounts, modelOptions, focusAccountId,
   onChangePreferredAccounts }: ModelDispatchConfigSectionProps) {
   const { t } = useTranslation();
   const [modelQuery, setModelQuery] = useState('');
   const [accountSearch, setAccountSearch] = useState('');
-  const [expandedSeriesKey, setExpandedSeriesKey] = useState<string | null>(() => {
-    if (focusAccountId) {
-      const matched = modelOptions.find((opt) =>
-        (preferredAccounts[opt.seriesKey] ?? []).includes(focusAccountId),
-      );
-      if (matched) return matched.seriesKey;
-    }
-    return modelOptions[0]?.seriesKey ?? null;
-  });
+  const focusKey = focusAccountId ?? '';
+  const [initializedFocusKey, setInitializedFocusKey] = useState<string | null>(() =>
+    modelOptions.length > 0 ? focusKey : null,
+  );
+  const [expandedSeriesKey, setExpandedSeriesKey] = useState<string | null>(() =>
+    resolveDefaultExpandedSeriesKey(modelOptions, preferredAccounts, focusAccountId),
+  );
 
   useEffect(() => {
-    if (focusAccountId) {
-      const matched = modelOptions.find((opt) =>
-        (preferredAccounts[opt.seriesKey] ?? []).includes(focusAccountId),
+    if (modelOptions.length === 0) return;
+    if (initializedFocusKey !== focusKey) {
+      setInitializedFocusKey(focusKey);
+      setExpandedSeriesKey(
+        resolveDefaultExpandedSeriesKey(modelOptions, preferredAccounts, focusAccountId),
       );
-      if (matched) {
-        setExpandedSeriesKey(matched.seriesKey);
-        return;
-      }
-    }
-    if (expandedSeriesKey && modelOptions.some((opt) => opt.seriesKey === expandedSeriesKey)) {
       return;
     }
-    setExpandedSeriesKey(modelOptions[0]?.seriesKey ?? null);
-  }, [focusAccountId, modelOptions, preferredAccounts, expandedSeriesKey]);
+    if (expandedSeriesKey !== null && !modelOptions.some((opt) => opt.seriesKey === expandedSeriesKey)) {
+      setExpandedSeriesKey(modelOptions[0]?.seriesKey ?? null);
+    }
+  }, [focusKey, focusAccountId, initializedFocusKey, modelOptions, preferredAccounts, expandedSeriesKey]);
 
   const sortedAccounts = useMemo(
     () => sortAccountsByTier(accounts, quotas),

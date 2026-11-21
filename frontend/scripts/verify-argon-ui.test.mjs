@@ -1859,6 +1859,74 @@ test('ModelDispatchConfigSection filters unavailable and 429 accounts, limits bu
   assert.ok(removeBtn, 'Remove button for unavailable pre-selected chip exists');
   removeBtn.props.onClick();
   assert.deepEqual(latestPreferred, { 'gemini-4-argon': ['ok-account'] });
+
+  // Issue #36: manual expand/collapse and unchecking focusAccountId must not auto-jump or reopen first series
+  slots.length = 0;
+  let pendingEffects = [];
+  const useEffect = (fn) => { pendingEffects.push(fn); };
+  const SectionWithEffect = compileSection({
+    React: { ...React, useState, useMemo: (fn) => fn(), useEffect },
+    useState,
+    useMemo: (fn) => fn(),
+    useEffect,
+  });
+  const twoModels = [
+    { seriesKey: 'claude-opus-4-6', displayName: 'Claude Opus 4.6', family: 'claude', aliases: [] },
+    { seriesKey: 'gemini-4-argon', displayName: 'Gemini 4 Argon', family: 'gemini', aliases: [] },
+  ];
+  let draftPreferred = {
+    'claude-opus-4-6': ['ok-account'],
+    'gemini-4-argon': ['ok-account'],
+  };
+  const renderInteractive = () => {
+    let tree;
+    for (let pass = 0; pass < 3; pass++) {
+      cursor = 0;
+      pendingEffects = [];
+      tree = SectionWithEffect({
+        accounts: [makeAccount('ok-account')],
+        quotas: { 'ok-account': okQuota },
+        excludedIDs: new Set(),
+        availabilityBySeries: {
+          'claude-opus-4-6': { 'ok-account': { available: true } },
+          'gemini-4-argon': { 'ok-account': { available: true } },
+        },
+        modelOptions: twoModels,
+        preferredAccounts: draftPreferred,
+        focusAccountId: 'ok-account',
+        isPrivacyMode: false,
+        isDark: false,
+        onChangePreferredAccounts: (next) => { draftPreferred = next; },
+      });
+      const before = JSON.stringify(slots);
+      for (const eff of pendingEffects) eff();
+      if (JSON.stringify(slots) === before) break;
+    }
+    return tree;
+  };
+  renderInteractive();
+  assert.equal(slots[3], 'claude-opus-4-6', 'initializes expanded series to first model containing focusAccountId');
+
+  // Unchecking focusAccountId in M1 must keep M1 expanded instead of jumping to M2
+  const treeM1 = renderInteractive();
+  const accountToggleBtn = findAll(treeM1, (node) => node.type === 'button' && renderToStaticMarkup(node).includes('ok-account@example.test'))[0];
+  accountToggleBtn.props.onClick();
+  renderInteractive();
+  assert.equal(slots[3], 'claude-opus-4-6', 'stays on M1 after unchecking focusAccountId');
+
+  // Clicking M2 header while focusAccountId is present in M2 (or M1) freely switches to M2
+  const treeSwitch = renderInteractive();
+  const m2HeadingBtn = findAll(treeSwitch, (node) => node.type === 'button' && renderToStaticMarkup(node).includes('Gemini 4 Argon'))[0];
+  m2HeadingBtn.props.onClick();
+  renderInteractive();
+  assert.equal(slots[3], 'gemini-4-argon', 'freely expands M2 when clicked');
+
+  // Clicking expanded M2 header collapses all models and stays collapsed (null)
+  const treeCollapse = renderInteractive();
+  const m2CollapseBtn = findAll(treeCollapse, (node) => node.type === 'button' && renderToStaticMarkup(node).includes('Gemini 4 Argon'))[0];
+  m2CollapseBtn.props.onClick();
+  renderInteractive();
+  assert.equal(slots[3], null, 'allows collapsing all models without bouncing back to first model');
 });
 
 test('account cards list all short capability badges directly without +N overflow while keeping empty slots', () => {
