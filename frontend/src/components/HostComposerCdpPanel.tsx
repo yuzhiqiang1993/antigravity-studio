@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import {
   Loader2,
   ChevronRight,
@@ -7,8 +7,7 @@ import {
 import { clsx } from 'clsx';
 import { useTranslation } from '../i18n';
 import { useReducedMotion } from '../hooks/useReducedMotion';
-import { notify } from '../stores/useNotificationStore';
-import { acquireHostCdpSubscription, useHostCdpStore } from '../stores/useHostCdpStore';
+import { useHostCdpController } from './useHostCdpController';
 import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../types/ipc';
 import { noDragStyle } from '../utils/windowControls';
 import { StatusBadge } from './StatusBadge';
@@ -83,99 +82,6 @@ export interface HostComposerCdpDialogProps {
   onConfigSaved?: (config: ComposerHUDConfig) => void;
 }
 
-/**
- * 统一连接 `useHostCdpStore` 与用户操作反馈，避免顶栏入口、配置弹窗与设置卡片重复实现逻辑。
- */
-function useHostCdpController(onConfigSaved?: (config: ComposerHUDConfig) => void) {
-  const { s, t } = useTranslation();
-
-  const statuses = useHostCdpStore((state) => state.statuses);
-  const statusesLoaded = useHostCdpStore((state) => state.statusesLoaded);
-  const config = useHostCdpStore((state) => state.config);
-  const configLoaded = useHostCdpStore((state) => state.configLoaded);
-  const optimizeModelOptions = useHostCdpStore((state) => state.optimizeModelOptions);
-  const isProbing = useHostCdpStore((state) => state.isProbing);
-  const pendingActionHost = useHostCdpStore((state) => state.pendingActionHost);
-  const isSavingConfig = useHostCdpStore((state) => state.isSavingConfig);
-  const restartNoticeHosts = useHostCdpStore((state) => state.restartNoticeHosts);
-
-  useEffect(() => acquireHostCdpSubscription(), []);
-
-  const handleRefresh = useCallback(() => {
-    const store = useHostCdpStore.getState();
-    if (!store.configLoaded) void store.fetchConfig();
-    void store.fetchStatus(false);
-    void store.fetchOptimizeModelOptions();
-  }, []);
-
-  const handleEnableDebug = useCallback(
-    async (hostKey: CdpHostKey, hostName: string) => {
-      const res = await useHostCdpStore.getState().enableDebug(hostKey);
-      if (res.ok) {
-        notify.success(t('composerHudEnableDebugSuccess', { name: hostName }));
-      } else {
-        notify.error(t('composerHudEnableDebugFailed', { error: res.error || 'Unknown error' }));
-      }
-    },
-    [t],
-  );
-
-  const handleInject = useCallback(
-    async (hostType = 'all') => {
-      const res = await useHostCdpStore.getState().injectHost(hostType);
-      if (res.ok) {
-        notify.success(s.composerHudInjectSuccess);
-      } else {
-        notify.error(t('composerHudInjectFailed', { error: res.error || 'Unknown error' }));
-      }
-    },
-    [s.composerHudInjectSuccess, t],
-  );
-
-  const handleStop = useCallback(
-    async (hostType = 'all') => {
-      const res = await useHostCdpStore.getState().stopHost(hostType);
-      if (res.ok) {
-        notify.success(s.composerHudStopSuccess);
-      } else {
-        notify.error(t('composerHudStopFailed', { error: res.error || 'Unknown error' }));
-      }
-    },
-    [s.composerHudStopSuccess, t],
-  );
-
-  const handleSaveConfigPatch = useCallback(
-    async (patch: Partial<ComposerHUDConfig>) => {
-      const res = await useHostCdpStore.getState().saveConfig(patch);
-      if (res.ok) {
-        onConfigSaved?.(res.config);
-        notify.success(s.composerHudConfigSaved);
-      } else if (res.writtenButUnconfirmed) {
-        notify.warning(s.composerHudConfigUnconfirmed);
-      } else {
-        notify.error(t('composerHudConfigSaveFailed', { error: res.error || 'Unknown error' }));
-      }
-    },
-    [onConfigSaved, s.composerHudConfigSaved, s.composerHudConfigUnconfirmed, t],
-  );
-
-  return {
-    statuses,
-    statusesLoaded,
-    config,
-    configLoaded,
-    optimizeModelOptions,
-    isProbing,
-    pendingActionHost,
-    isSavingConfig,
-    restartNoticeHosts,
-    handleRefresh,
-    handleEnableDebug,
-    handleInject,
-    handleStop,
-    handleSaveConfigPatch,
-  };
-}
 
 /** 状态与管理入口使用同一个点击目标，避免查看状态时误停用全部宿主。 */
 export const HostComposerCdpHeaderControlView: React.FC<HostComposerCdpHeaderControlViewProps> = ({
@@ -438,9 +344,20 @@ export const HostComposerCdpDialog: React.FC<HostComposerCdpDialogProps> = ({
 /**
  * 纯受控视图：渲染三端宿主 CDP 调试状态与 Composer HUD 控制卡片（供「设置 -> 常规偏好」及单测使用）。
  */
-export const HostComposerCdpPanelView: React.FC<HostComposerCdpPanelViewProps> = ({
-  variant = 'settings',
-  isDark = false,
+export const HostComposerCdpPanelView: React.FC<HostComposerCdpPanelViewProps> = (props) => {
+  const { s } = useTranslation();
+  if (props.variant === 'modal') {
+    return (
+      <section aria-label={s.composerHudTitle} className={props.className}>
+        <HostComposerCdpDialogContent {...props} />
+      </section>
+    );
+  }
+  return <HostSettingsPanel {...props} />;
+};
+
+const HostSettingsPanel: React.FC<HostComposerCdpPanelViewProps> = ({
+
   configLoaded = true,
   statuses,
   statusesLoaded = true,
@@ -463,29 +380,6 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpPanelViewProps> =
   const summary = useMemo(() => summarizeHostCdpOverview(orderedHosts), [orderedHosts]);
   const summaryBadge = useSummaryBadgeMeta(summary);
 
-  if (variant === 'modal') {
-    return (
-      <section aria-label={s.composerHudTitle} className={className}>
-        <HostComposerCdpDialogContent
-          configLoaded={configLoaded}
-          isDark={isDark}
-          statuses={statuses}
-          statusesLoaded={statusesLoaded}
-          config={config}
-          optimizeModelOptions={optimizeModelOptions}
-          isProbing={isProbing}
-          pendingActionHost={pendingActionHost}
-          isSavingConfig={isSavingConfig}
-          restartNoticeHosts={restartNoticeHosts}
-          onRefresh={onRefresh}
-          onEnableDebug={onEnableDebug}
-          onInject={onInject}
-          onStop={onStop}
-          onSaveConfigPatch={onSaveConfigPatch}
-        />
-      </section>
-    );
-  }
 
   return (
     <section

@@ -58,6 +58,8 @@ export interface StudioTextFieldProps {
   name?: string;
   id?: string;
   type?: string;
+  min?: React.InputHTMLAttributes<HTMLInputElement>['min'];
+  step?: React.InputHTMLAttributes<HTMLInputElement>['step'];
   clearable?: boolean;
   onClear?: () => void;
   /** 开启密码明暗切换按钮（仅单行输入框有效）。 */
@@ -80,37 +82,11 @@ const SURFACE_BG: Record<StudioTextFieldSurface, string> = {
 };
 
 export const StudioTextField: React.FC<StudioTextFieldProps> = ({
-  value = '',
-  onValueChange,
-  onChange,
-  onBlur,
-  placeholder,
-  leadingIcon,
-  trailingIcon,
-  disabled = false,
-  isError = false,
-  multiline = false,
-  rows = 4,
-  height,
-  fontSize = 13,
-  className,
-  inputClassName,
-  maxLength,
-  autoFocus = false,
-  onKeyDown,
-  onEnter,
-  name,
-  id,
-  type = 'text',
-  clearable = false,
-  onClear,
-  passwordToggle = false,
-  digitsOnly = false,
-  maxDigitsValue,
-  surface = 'default',
-  inputMode,
-  autoComplete,
-  ariaLabel,
+  value = '', onValueChange, onChange, onBlur, placeholder, leadingIcon, trailingIcon,
+  disabled = false, isError = false, multiline = false, rows = 4, height, fontSize = 13,
+  className, inputClassName, maxLength, autoFocus = false, onKeyDown, onEnter, name, id,
+  type = 'text', min, step, clearable = false, onClear, passwordToggle = false, digitsOnly = false,
+  maxDigitsValue, surface = 'default', inputMode, autoComplete, ariaLabel,
 }) => {
   const [focused, setFocused] = React.useState(false);
   const [revealed, setRevealed] = React.useState(false);
@@ -160,6 +136,11 @@ export const StudioTextField: React.FC<StudioTextFieldProps> = ({
 
   const resolvedType = passwordToggle ? (revealed ? 'text' : 'password') : type;
   const resolvedInputMode = inputMode ?? (digitsOnly ? 'numeric' : undefined);
+  const fieldProps = {
+    id, name, value, disabled, maxLength, autoFocus, placeholder, 'aria-label': ariaLabel,
+    onKeyDown: handleKeyDown, onChange: handleChange, onFocus: () => setFocused(true), onBlur: handleBlur,
+    style: { fontSize, color: 'var(--md-sys-color-on-surface, #0F172A)' },
+  };
 
   return (
     <div
@@ -180,41 +161,22 @@ export const StudioTextField: React.FC<StudioTextFieldProps> = ({
       {leadingIcon && <span className="flex shrink-0 items-center">{leadingIcon}</span>}
       {multiline ? (
         <textarea
-          id={id}
-          name={name}
-          value={value}
-          disabled={disabled}
+          {...fieldProps}
           rows={rows}
-          maxLength={maxLength}
-          autoFocus={autoFocus}
-          onKeyDown={handleKeyDown}
-          onChange={handleChange}
-          onFocus={() => setFocused(true)}
-          onBlur={handleBlur}
-          placeholder={placeholder}
-          aria-label={ariaLabel}
           className={twMerge(clsx(sharedClass, 'resize-none py-2', inputClassName))}
-          style={{ fontSize, color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+
         />
       ) : (
         <input
-          id={id}
-          name={name}
+          {...fieldProps}
           type={resolvedType}
+          min={min}
+          step={step}
           inputMode={resolvedInputMode}
           autoComplete={autoComplete}
-          value={value}
-          disabled={disabled}
-          maxLength={maxLength}
-          autoFocus={autoFocus}
-          onKeyDown={handleKeyDown}
-          onChange={handleChange}
-          onFocus={() => setFocused(true)}
-          onBlur={handleBlur}
-          placeholder={placeholder}
-          aria-label={ariaLabel}
+
           className={twMerge(clsx(sharedClass, inputClassName))}
-          style={{ fontSize, color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+
         />
       )}
       {(clearable ? Boolean(value) : true) && onClear && !disabled && (

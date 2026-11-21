@@ -53,78 +53,11 @@ export const ModelBestHighlights: React.FC<ModelBestHighlightsProps> = ({
   onHoverModel,
 }) => {
   const { s } = useTranslation();
-  const medianLabel = s.activityModelLatencyMedian;
+
   const mutedColor = 'var(--md-sys-color-on-surface-variant, #475569)';
   const subtleColor = 'var(--studio-text-muted, #4B5B70)';
 
-  const leadFootnote = (
-    delta: number | null,
-    threshold: number,
-    format: (value: number) => string,
-  ): string => {
-    if (delta === null) return s.activityModelLatencyBestSingle;
-    if (delta < threshold) return s.activityModelLatencyBestTie;
-    return fillTemplate(s.activityModelLatencyBestLead, { delta: format(delta) });
-  };
-
-  const rows: BestHighlightRow[] = [];
-  const ttft = pickBestStat(stats, ttftBestValue, 'min');
-  const tps = pickBestStat(stats, tpsBestValue, 'max');
-  const duration = pickBestStat(stats, durationBestValue, 'min');
-
-  if (ttft) {
-    rows.push({
-      key: 'ttft',
-      icon: <Zap size={13} />,
-      label: s.activityModelLatencyColAvgTtft,
-      modelId: ttft.best.modelId,
-      modelName: modelDisplayName(ttft.best),
-      valueText: formatLatencyDuration(ttft.value),
-      valueColor: ttftValueColor(ttft.best),
-      footnote: leadFootnote(ttft.delta, 50, formatLatencyDuration),
-      detailText: rangeFootnoteText(
-        ttft.best.minFirstTokenMs,
-        ttft.best.maxFirstTokenMs,
-        ttft.best.p50FirstTokenMs,
-        ttft.best.sampleCount > 0,
-        medianLabel,
-      ),
-    });
-  }
-
-  if (tps) {
-    rows.push({
-      key: 'tps',
-      icon: <Gauge size={13} />,
-      label: s.activityModelLatencyColAvgTps,
-      modelId: tps.best.modelId,
-      modelName: modelDisplayName(tps.best),
-      valueText: formatLatencyTps(tps.value),
-      valueColor: tpsValueColor(tps.best),
-      footnote: leadFootnote(tps.delta, 0.5, formatLatencyTps),
-      detailText: tpsFootnoteText(tps.best, medianLabel),
-    });
-  }
-
-  if (duration) {
-    rows.push({
-      key: 'duration',
-      icon: <Clock size={13} />,
-      label: s.activityModelLatencyColAvgDuration,
-      modelId: duration.best.modelId,
-      modelName: modelDisplayName(duration.best),
-      valueText: formatLatencyDuration(duration.value),
-      valueColor: durationValueColor(duration.best),
-      footnote: leadFootnote(duration.delta, 50, formatLatencyDuration),
-      detailText: rangeFootnoteText(
-        duration.best.minDurationMs,
-        duration.best.maxDurationMs,
-        duration.best.p50DurationMs,
-        duration.best.throughputSampleCount > 0 || duration.best.completedCount > 0,
-        medianLabel,
-      ),
-    });
-  }
+  const rows = useHighlightRows(stats);
 
   if (rows.length === 0) {
     return (
@@ -207,3 +140,77 @@ export const ModelBestHighlights: React.FC<ModelBestHighlightsProps> = ({
     </div>
   );
 };
+
+function useHighlightRows(stats: ModelBestHighlightsProps["stats"]) {
+  const { s } = useTranslation();
+  const medianLabel = s.activityModelLatencyMedian;
+  const leadFootnote = (
+    delta: number | null,
+    threshold: number,
+    format: (value: number) => string,
+  ): string => {
+    if (delta === null) return s.activityModelLatencyBestSingle;
+    if (delta < threshold) return s.activityModelLatencyBestTie;
+    return fillTemplate(s.activityModelLatencyBestLead, { delta: format(delta) });
+  };
+
+  const rows: BestHighlightRow[] = [];
+  const ttft = pickBestStat(stats, ttftBestValue, 'min');
+  const tps = pickBestStat(stats, tpsBestValue, 'max');
+  const duration = pickBestStat(stats, durationBestValue, 'min');
+
+  if (ttft) {
+    rows.push({
+      key: 'ttft',
+      icon: <Zap size={13} />,
+      label: s.activityModelLatencyColAvgTtft,
+      modelId: ttft.best.modelId,
+      modelName: modelDisplayName(ttft.best),
+      valueText: formatLatencyDuration(ttft.value),
+      valueColor: ttftValueColor(ttft.best),
+      footnote: leadFootnote(ttft.delta, 50, formatLatencyDuration),
+      detailText: rangeFootnoteText(
+        ttft.best.minFirstTokenMs,
+        ttft.best.maxFirstTokenMs,
+        ttft.best.p50FirstTokenMs,
+        ttft.best.sampleCount > 0,
+        medianLabel,
+      ),
+    });
+  }
+
+  if (tps) {
+    rows.push({
+      key: 'tps',
+      icon: <Gauge size={13} />,
+      label: s.activityModelLatencyColAvgTps,
+      modelId: tps.best.modelId,
+      modelName: modelDisplayName(tps.best),
+      valueText: formatLatencyTps(tps.value),
+      valueColor: tpsValueColor(tps.best),
+      footnote: leadFootnote(tps.delta, 0.5, formatLatencyTps),
+      detailText: tpsFootnoteText(tps.best, medianLabel),
+    });
+  }
+
+  if (duration) {
+    rows.push({
+      key: 'duration',
+      icon: <Clock size={13} />,
+      label: s.activityModelLatencyColAvgDuration,
+      modelId: duration.best.modelId,
+      modelName: modelDisplayName(duration.best),
+      valueText: formatLatencyDuration(duration.value),
+      valueColor: durationValueColor(duration.best),
+      footnote: leadFootnote(duration.delta, 50, formatLatencyDuration),
+      detailText: rangeFootnoteText(
+        duration.best.minDurationMs,
+        duration.best.maxDurationMs,
+        duration.best.p50DurationMs,
+        duration.best.throughputSampleCount > 0 || duration.best.completedCount > 0,
+        medianLabel,
+      ),
+    });
+  }
+  return rows;
+}

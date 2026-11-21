@@ -57,16 +57,10 @@ export function parseContextBreakdownFromMetadata(
   return null;
 }
 
-/**
- * 解析上下文用量与真实分类拆解：
- * 1. 动态上限 (`contextLimit`) 优先，其次采纳后端已解析的 `backendBreakdown.context_limit`；均缺失时保持为 0（未知），绝不回退硬编码 300K。
- * 2. 若后端未采集到真实请求体权重明细，则返回空 `categories`（禁止伪造模拟百分比）。
- */
-export function resolveContextUsage(
-  contextTokens: number,
+function resolveUsageLimits(
   contextLimitOrProfile?: number | ModelContextProfile | null,
   backendBreakdown?: ContextBreakdown | null,
-): ResolvedContextUsage {
+) {
   const inputIsProfile =
     contextLimitOrProfile !== null &&
     contextLimitOrProfile !== undefined &&
@@ -124,7 +118,21 @@ export function resolveContextUsage(
       limitKind = backendBreakdown.limit_kind ?? null;
     }
   }
+  return { safeLimit, physicalLimit, compressionThreshold, limitKind };
+}
 
+/**
+ * 解析上下文用量与真实分类拆解：
+ * 1. 动态上限 (`contextLimit`) 优先，其次采纳后端已解析的 `backendBreakdown.context_limit`；均缺失时保持为 0（未知），绝不回退硬编码 300K。
+ * 2. 若后端未采集到真实请求体权重明细，则返回空 `categories`（禁止伪造模拟百分比）。
+ */
+export function resolveContextUsage(
+  contextTokens: number,
+  contextLimitOrProfile?: number | ModelContextProfile | null,
+  backendBreakdown?: ContextBreakdown | null,
+): ResolvedContextUsage {
+  const { safeLimit, physicalLimit, compressionThreshold, limitKind } =
+    resolveUsageLimits(contextLimitOrProfile, backendBreakdown);
   const safeUsed = Math.max(
     0,
     contextTokens > 0 ? contextTokens : backendBreakdown?.total_tokens ?? 0,

@@ -62,20 +62,98 @@ export const ModelComparisonTable: React.FC<ModelComparisonTableProps> = ({
   onHoverModel,
   className,
 }) => {
-  const { s } = useTranslation();
+
+
+
+
+
+
+  const { edges, scrollRef, syncEdges } = useComparisonScroll(stats.length);
+
+  const rows = useComparisonRows({ stats, maxAvgTtft, maxAvgTps, maxAvgDuration, bestModelIds });
+
+  const stickyShadow = edges.start ? 'none' : '10px 0 14px -12px rgba(15, 23, 42, 0.45)';
+
+  // 整表代理 hover：避免单元格之间切换时反复触发闪烁。
+  const handleTablePointer = (event: React.MouseEvent<HTMLTableElement>) => {
+    const target = (event.target as HTMLElement).closest<HTMLElement>('[data-compare-model]');
+    const next = target?.dataset.compareModel ?? null;
+    if (next !== hoveredModelId) onHoverModel?.(next);
+  };
+
+  return (
+    <div className={`relative flex min-h-0 flex-col pb-3 ${className ?? ''}`}>
+      <div
+        ref={scrollRef}
+        onScroll={syncEdges}
+        className="min-h-0 flex-1 overflow-auto"
+        style={{ overscrollBehaviorX: 'contain' }}
+      >
+        <table
+          className="w-full border-separate border-spacing-0 text-left"
+          style={{ tableLayout: 'fixed', minWidth: COMPARE_LABEL_WIDTH + stats.length * 152 }}
+          onMouseOver={handleTablePointer}
+          onMouseLeave={() => onHoverModel?.(null)}
+        >
+          <thead>
+            <tr>
+              <th
+                aria-hidden="true"
+                className="sticky left-0 top-0 z-30 p-0"
+                style={{
+                  width: COMPARE_LABEL_WIDTH,
+                  backgroundColor: headerBackground,
+                  borderBottom: cellDivider,
+                  boxShadow: stickyShadow,
+                }}
+              />
+              {stats.map((stat) => {
+                const name = modelDisplayName(stat);
+                const cleanedId = cleanModelId(stat.modelId);
+                const isHovered = hoveredModelId === stat.modelId;
+                return (
+                  <th
+                    key={stat.modelId}
+                    scope="col"
+                    data-compare-model={stat.modelId}
+                    className="sticky top-0 z-20 px-2.5 pb-2 pt-1 align-bottom font-normal transition-colors duration-150"
+                    style={{
+                      backgroundColor: isHovered ? headerHoverBackground : headerBackground,
+                      borderBottom: cellDivider,
+                      borderLeft: cellDivider,
+                    }}
+                  >
+                    <span
+                      className="line-clamp-2 break-words text-[12px] font-bold leading-[1.3]"
+                      style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+                      title={name !== cleanedId ? `${name} · ${cleanedId}` : name}
+                    >
+                      {name}
+                    </span>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <ComparisonBody rows={rows} hoveredModelId={hoveredModelId} stickyShadow={stickyShadow} />
+        </table>
+      </div>
+
+      {/* 右侧渐隐：提示还有更多模型列可横向滚动 */}
+      {!edges.end && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-0 z-40 w-10"
+          style={{ background: `linear-gradient(to left, ${stickyBackground} 8%, transparent)` }}
+        />
+      )}
+    </div>
+  );
+};
+
+function useComparisonScroll(columnCount: number) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [edges, setEdges] = useState({ start: true, end: true });
-
-  const medianLabel = s.activityModelLatencyMedian;
-  const stickyBackground = 'var(--md-sys-color-surface-container-high, #FFFFFF)';
-  const headerBackground = `color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 32%, ${stickyBackground})`;
-  const headerHoverBackground = `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 9%, ${stickyBackground})`;
-  const columnHoverBackground = 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 6%, transparent)';
-  const dividerColor = 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)';
-  const mutedColor = 'var(--md-sys-color-on-surface-variant, #475569)';
-  const trackColor = 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)';
-  const cellDivider = `1px solid ${dividerColor}`;
-
   const syncEdges = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -91,7 +169,7 @@ export const ModelComparisonTable: React.FC<ModelComparisonTableProps> = ({
     const observer = new ResizeObserver(syncEdges);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [syncEdges, stats.length]);
+  }, [syncEdges, columnCount]);
 
   // 纵向滚轮转横向：仅在内层与所有可滚动祖先都已无法纵向滚动时才接管，
   // 否则会把弹窗内容区的纵向滚动吃掉，导致滚不到表格最前/最后。
@@ -132,7 +210,23 @@ export const ModelComparisonTable: React.FC<ModelComparisonTableProps> = ({
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
+  return { edges, scrollRef, syncEdges };
+}
 
+
+const stickyBackground = 'var(--md-sys-color-surface-container-high, #FFFFFF)';
+const headerBackground = `color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 32%, ${stickyBackground})`;
+const headerHoverBackground = `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 9%, ${stickyBackground})`;
+const columnHoverBackground = 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 6%, transparent)';
+const dividerColor = 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)';
+const mutedColor = 'var(--md-sys-color-on-surface-variant, #475569)';
+const trackColor = 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)';
+const cellDivider = `1px solid ${dividerColor}`;
+
+
+function useComparisonRows({ stats, maxAvgTtft, maxAvgTps, maxAvgDuration, bestModelIds }: ModelComparisonTableProps) {
+  const { s } = useTranslation();
+  const medianLabel = s.activityModelLatencyMedian;
   const totalCalls = Math.max(1, ...stats.map((stat) => stat.totalRequests));
 
   const rows: Array<{ key: string; icon: React.ReactNode; label: string; cells: ComparisonCell[] }> = [
@@ -207,158 +301,90 @@ export const ModelComparisonTable: React.FC<ModelComparisonTableProps> = ({
       })),
     },
   ];
+  return rows;
+}
 
-  const stickyShadow = edges.start ? 'none' : '10px 0 14px -12px rgba(15, 23, 42, 0.45)';
 
-  // 整表代理 hover：避免单元格之间切换时反复触发闪烁。
-  const handleTablePointer = (event: React.MouseEvent<HTMLTableElement>) => {
-    const target = (event.target as HTMLElement).closest<HTMLElement>('[data-compare-model]');
-    const next = target?.dataset.compareModel ?? null;
-    if (next !== hoveredModelId) onHoverModel?.(next);
-  };
-
+function ComparisonBody({ rows, hoveredModelId, stickyShadow }: {
+  rows: ReturnType<typeof useComparisonRows>; hoveredModelId: string | null; stickyShadow: string;
+}) {
   return (
-    <div className={`relative flex min-h-0 flex-col pb-3 ${className ?? ''}`}>
-      <div
-        ref={scrollRef}
-        onScroll={syncEdges}
-        className="min-h-0 flex-1 overflow-auto"
-        style={{ overscrollBehaviorX: 'contain' }}
-      >
-        <table
-          className="w-full border-separate border-spacing-0 text-left"
-          style={{ tableLayout: 'fixed', minWidth: COMPARE_LABEL_WIDTH + stats.length * 152 }}
-          onMouseOver={handleTablePointer}
-          onMouseLeave={() => onHoverModel?.(null)}
-        >
-          <thead>
-            <tr>
-              <th
-                aria-hidden="true"
-                className="sticky left-0 top-0 z-30 p-0"
+    <tbody>
+      {rows.map((row) => (
+        <tr key={row.key}>
+          <th
+            scope="row"
+            className="sticky left-0 z-10 px-1 py-2 align-middle text-left font-medium"
+            style={{
+              width: COMPARE_LABEL_WIDTH,
+              backgroundColor: stickyBackground,
+              borderBottom: cellDivider,
+              boxShadow: stickyShadow,
+            }}
+          >
+            <span
+              className="flex items-center gap-1 text-[10px] leading-tight"
+              style={{ color: mutedColor }}
+            >
+              <span className="shrink-0">{row.icon}</span>
+              <span>{row.label}</span>
+            </span>
+          </th>
+          {row.cells.map((cell) => {
+            const isHovered = hoveredModelId === cell.stat.modelId;
+            return (
+              <td
+                key={cell.stat.modelId}
+                data-compare-model={cell.stat.modelId}
+                className="px-2.5 py-2 align-top transition-colors duration-150"
                 style={{
-                  width: COMPARE_LABEL_WIDTH,
-                  backgroundColor: headerBackground,
                   borderBottom: cellDivider,
-                  boxShadow: stickyShadow,
+                  borderLeft: cellDivider,
+                  backgroundColor: isHovered ? columnHoverBackground : undefined,
                 }}
-              />
-              {stats.map((stat) => {
-                const name = modelDisplayName(stat);
-                const cleanedId = cleanModelId(stat.modelId);
-                const isHovered = hoveredModelId === stat.modelId;
-                return (
-                  <th
-                    key={stat.modelId}
-                    scope="col"
-                    data-compare-model={stat.modelId}
-                    className="sticky top-0 z-20 px-2.5 pb-2 pt-1 align-bottom font-normal transition-colors duration-150"
-                    style={{
-                      backgroundColor: isHovered ? headerHoverBackground : headerBackground,
-                      borderBottom: cellDivider,
-                      borderLeft: cellDivider,
-                    }}
-                  >
-                    <span
-                      className="line-clamp-2 break-words text-[12px] font-bold leading-[1.3]"
-                      style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
-                      title={name !== cleanedId ? `${name} · ${cleanedId}` : name}
-                    >
-                      {name}
-                    </span>
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.key}>
-                <th
-                  scope="row"
-                  className="sticky left-0 z-10 px-1 py-2 align-middle text-left font-medium"
-                  style={{
-                    width: COMPARE_LABEL_WIDTH,
-                    backgroundColor: stickyBackground,
-                    borderBottom: cellDivider,
-                    boxShadow: stickyShadow,
-                  }}
-                >
+              >
+                <div className="flex items-center justify-between gap-1">
                   <span
-                    className="flex items-center gap-1 text-[10px] leading-tight"
-                    style={{ color: mutedColor }}
+                    className="truncate text-[15px] font-bold tabular-nums"
+                    style={{ color: cell.color }}
+                    title={cell.value}
                   >
-                    <span className="shrink-0">{row.icon}</span>
-                    <span>{row.label}</span>
+                    {cell.value}
                   </span>
-                </th>
-                {row.cells.map((cell) => {
-                  const isHovered = hoveredModelId === cell.stat.modelId;
-                  return (
-                    <td
-                      key={cell.stat.modelId}
-                      data-compare-model={cell.stat.modelId}
-                      className="px-2.5 py-2 align-top transition-colors duration-150"
-                      style={{
-                        borderBottom: cellDivider,
-                        borderLeft: cellDivider,
-                        backgroundColor: isHovered ? columnHoverBackground : undefined,
-                      }}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span
-                          className="truncate text-[15px] font-bold tabular-nums"
-                          style={{ color: cell.color }}
-                          title={cell.value}
-                        >
-                          {cell.value}
-                        </span>
-                        {cell.isBest && <BestBadge />}
-                      </div>
-                      {cell.ratio !== null && (
-                        <div
-                          className="mt-1 h-1 w-full overflow-hidden rounded-full"
-                          style={{ backgroundColor: trackColor }}
-                        >
-                          {cell.ratio > 0 && (
-                            <div
-                              className="h-full rounded-full transition-[width] duration-300"
-                              style={{
-                                width: `${cell.ratio * 100}%`,
-                                backgroundColor: cell.barColor ?? cell.color,
-                              }}
-                            />
-                          )}
-                        </div>
-                      )}
-                      {cell.footnote !== '' && (
-                        <span
-                          className="mt-1 block truncate text-[10px] tabular-nums"
-                          style={{
-                            color: 'var(--studio-text-muted, #4B5B70)',
-                          }}
-                          title={cell.footnote}
-                        >
-                          {cell.footnote}
-                        </span>
-                      )}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* 右侧渐隐：提示还有更多模型列可横向滚动 */}
-      {!edges.end && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-0 z-40 w-10"
-          style={{ background: `linear-gradient(to left, ${stickyBackground} 8%, transparent)` }}
-        />
-      )}
-    </div>
+                  {cell.isBest && <BestBadge />}
+                </div>
+                {cell.ratio !== null && (
+                  <div
+                    className="mt-1 h-1 w-full overflow-hidden rounded-full"
+                    style={{ backgroundColor: trackColor }}
+                  >
+                    {cell.ratio > 0 && (
+                      <div
+                        className="h-full rounded-full transition-[width] duration-300"
+                        style={{
+                          width: `${cell.ratio * 100}%`,
+                          backgroundColor: cell.barColor ?? cell.color,
+                        }}
+                      />
+                    )}
+                  </div>
+                )}
+                {cell.footnote !== '' && (
+                  <span
+                    className="mt-1 block truncate text-[10px] tabular-nums"
+                    style={{
+                      color: 'var(--studio-text-muted, #4B5B70)',
+                    }}
+                    title={cell.footnote}
+                  >
+                    {cell.footnote}
+                  </span>
+                )}
+              </td>
+            );
+          })}
+        </tr>
+      ))}
+    </tbody>
   );
-};
+}

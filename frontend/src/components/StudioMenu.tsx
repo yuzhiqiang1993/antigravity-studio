@@ -34,61 +34,7 @@ export const StudioDropdownMenu: React.FC<StudioDropdownMenuProps> = ({
   maxHeight = 420,
   className,
 }) => {
-  const anchorRef = React.useRef<HTMLSpanElement | null>(null);
-  const menuRef = React.useRef<HTMLDivElement | null>(null);
-  const [position, setPosition] = React.useState<{ top: number; left: number; maxHeight: number; placeAbove?: boolean } | null>(null);
-  const [visible, setVisible] = React.useState(false);
-
-  /**
-   * 菜单通过 Portal 渲染到 body：
-   * 弹窗内容区是 `overflow-y-auto`，绝对定位的菜单会被裁掉一截，
-   * 因此改成 fixed 定位 + 隐藏锚点测量触发器位置，空间不足时向上翻转。
-   */
-  const updatePosition = React.useCallback(() => {
-    const anchor = anchorRef.current;
-    const menu = menuRef.current;
-    const host = anchor?.parentElement;
-    if (!host) return;
-
-    const rect = host.getBoundingClientRect();
-    const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
-    const gap = 4;
-    const edge = 8;
-
-    const menuWidth = Math.max(menu?.offsetWidth || 0, minWidth);
-    let left = align === 'right' ? rect.right - menuWidth : rect.left;
-    left = Math.max(edge, Math.min(left, viewportWidth - menuWidth - edge));
-
-    const spaceBelow = viewportHeight - rect.bottom - gap - edge;
-    const spaceAbove = rect.top - gap - edge;
-    const wantedHeight = Math.min(menu?.scrollHeight || maxHeight, maxHeight);
-    const placeAbove = spaceBelow < Math.min(wantedHeight, 180) && spaceAbove > spaceBelow;
-    const available = placeAbove ? spaceAbove : spaceBelow;
-    const resolvedMaxHeight = Math.max(120, Math.min(maxHeight, available));
-    const top = placeAbove
-      ? Math.max(edge, rect.top - gap - Math.min(wantedHeight, resolvedMaxHeight))
-      : rect.bottom + gap;
-
-    setPosition({ top, left, maxHeight: resolvedMaxHeight, placeAbove });
-  }, [align, minWidth, maxHeight]);
-
-  React.useLayoutEffect(() => {
-    if (!open) {
-      setPosition(null);
-      setVisible(false);
-      return;
-    }
-    updatePosition();
-    const raf = requestAnimationFrame(() => {
-      updatePosition();
-      setVisible(true);
-    });
-    return () => {
-      cancelAnimationFrame(raf);
-      setVisible(false);
-    };
-  }, [open, updatePosition]);
+  const { anchorRef, menuRef, updatePosition, position, visible } = useMenuPosition(open, align, minWidth, maxHeight);
 
   React.useEffect(() => {
     if (!open) return;
@@ -424,4 +370,63 @@ export function StudioSelect<T>({
       </StudioDropdownMenu>
     </div>
   );
+}
+
+function useMenuPosition(open: boolean, align: 'left' | 'right', minWidth: number, maxHeight: number) {
+  const anchorRef = React.useRef<HTMLSpanElement | null>(null);
+  const menuRef = React.useRef<HTMLDivElement | null>(null);
+  const [position, setPosition] = React.useState<{ top: number; left: number; maxHeight: number; placeAbove?: boolean } | null>(null);
+  const [visible, setVisible] = React.useState(false);
+
+  /**
+   * 菜单通过 Portal 渲染到 body：
+   * 弹窗内容区是 `overflow-y-auto`，绝对定位的菜单会被裁掉一截，
+   * 因此改成 fixed 定位 + 隐藏锚点测量触发器位置，空间不足时向上翻转。
+   */
+  const updatePosition = React.useCallback(() => {
+    const anchor = anchorRef.current;
+    const menu = menuRef.current;
+    const host = anchor?.parentElement;
+    if (!host) return;
+
+    const rect = host.getBoundingClientRect();
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    const gap = 4;
+    const edge = 8;
+
+    const menuWidth = Math.max(menu?.offsetWidth || 0, minWidth);
+    let left = align === 'right' ? rect.right - menuWidth : rect.left;
+    left = Math.max(edge, Math.min(left, viewportWidth - menuWidth - edge));
+
+    const spaceBelow = viewportHeight - rect.bottom - gap - edge;
+    const spaceAbove = rect.top - gap - edge;
+    const wantedHeight = Math.min(menu?.scrollHeight || maxHeight, maxHeight);
+    const placeAbove = spaceBelow < Math.min(wantedHeight, 180) && spaceAbove > spaceBelow;
+    const available = placeAbove ? spaceAbove : spaceBelow;
+    const resolvedMaxHeight = Math.max(120, Math.min(maxHeight, available));
+    const top = placeAbove
+      ? Math.max(edge, rect.top - gap - Math.min(wantedHeight, resolvedMaxHeight))
+      : rect.bottom + gap;
+
+    setPosition({ top, left, maxHeight: resolvedMaxHeight, placeAbove });
+  }, [align, minWidth, maxHeight]);
+
+  React.useLayoutEffect(() => {
+    if (!open) {
+      setPosition(null);
+      setVisible(false);
+      return;
+    }
+    updatePosition();
+    const raf = requestAnimationFrame(() => {
+      updatePosition();
+      setVisible(true);
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      setVisible(false);
+    };
+  }, [open, updatePosition]);
+  return { anchorRef, menuRef, updatePosition, position, visible };
 }

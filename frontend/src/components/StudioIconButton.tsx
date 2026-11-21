@@ -60,8 +60,7 @@ export const StudioIconButton: React.FC<StudioIconButtonProps> = ({
   const effectiveVariant = isDestructive ? 'destructive' : variant;
   const isCustomSize = typeof size === 'number';
 
-  const baseClasses =
-    'relative inline-flex items-center justify-center shrink-0 rounded-lg select-none transition-all duration-150 active:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none disabled:cursor-not-allowed cursor-pointer';
+
 
   const sizeClasses = isCustomSize
     ? ''
@@ -72,24 +71,7 @@ export const StudioIconButton: React.FC<StudioIconButtonProps> = ({
         lg: 'w-10 h-10 text-base',
       }[size];
 
-  const variantClasses = {
-    primary:
-      'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] hover:brightness-105 shadow-2xs active:brightness-95',
-    tonal:
-      'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] hover:brightness-95 dark:hover:brightness-110 active:brightness-90',
-    neutral:
-      'bg-[var(--md-sys-color-surface-container)] text-[var(--md-sys-color-on-surface)] border border-[var(--md-sys-color-outline-variant)] hover:bg-[var(--md-sys-color-surface-container-high)] hover:border-[var(--md-sys-color-outline)]',
-    outlined:
-      'border border-[var(--md-sys-color-outline-variant)] bg-transparent text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-container)] hover:border-[var(--md-sys-color-outline)]',
-    text:
-      'bg-transparent text-[var(--studio-icon-base,#334155)] dark:text-[var(--studio-icon-base,#CBD5E1)] hover:bg-black/5 dark:hover:bg-white/10 hover:text-[var(--studio-text-accent,#075985)]',
-    danger:
-      'bg-[var(--studio-status-destructive,#B91C1C)] text-[var(--studio-status-on-destructive,#FFFFFF)] hover:brightness-105 active:brightness-95',
-    destructive:
-      'bg-[var(--studio-status-destructive,#B91C1C)] text-[var(--studio-status-on-destructive,#FFFFFF)] hover:brightness-105 active:brightness-95',
-    'destructive-outline':
-      'border border-[color-mix(in_srgb,var(--md-sys-color-error,#B91C1C)_55%,transparent)] bg-transparent text-[var(--md-sys-color-error,#B91C1C)] hover:bg-[var(--studio-badge-error-bg)] active:scale-[0.97]',
-  }[effectiveVariant];
+  const variantClasses = variantClassesByName[effectiveVariant];
 
   const customStyle: React.CSSProperties = isCustomSize
     ? { width: size, height: size, ...style }
@@ -170,4 +152,26 @@ export const StudioIconButton: React.FC<StudioIconButtonProps> = ({
       render={renderButton}
     />
   );
+};
+
+const baseClasses =
+  'relative inline-flex items-center justify-center shrink-0 rounded-lg select-none transition-all duration-150 active:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none disabled:cursor-not-allowed cursor-pointer';
+
+const variantClassesByName = {
+  primary:
+    'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] hover:brightness-105 shadow-2xs active:brightness-95',
+  tonal:
+    'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] hover:brightness-95 dark:hover:brightness-110 active:brightness-90',
+  neutral:
+    'bg-[var(--md-sys-color-surface-container)] text-[var(--md-sys-color-on-surface)] border border-[var(--md-sys-color-outline-variant)] hover:bg-[var(--md-sys-color-surface-container-high)] hover:border-[var(--md-sys-color-outline)]',
+  outlined:
+    'border border-[var(--md-sys-color-outline-variant)] bg-transparent text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-container)] hover:border-[var(--md-sys-color-outline)]',
+  text:
+    'bg-transparent text-[var(--studio-icon-base,#334155)] dark:text-[var(--studio-icon-base,#CBD5E1)] hover:bg-black/5 dark:hover:bg-white/10 hover:text-[var(--studio-text-accent,#075985)]',
+  danger:
+    'bg-[var(--studio-status-destructive,#B91C1C)] text-[var(--studio-status-on-destructive,#FFFFFF)] hover:brightness-105 active:brightness-95',
+  destructive:
+    'bg-[var(--studio-status-destructive,#B91C1C)] text-[var(--studio-status-on-destructive,#FFFFFF)] hover:brightness-105 active:brightness-95',
+  'destructive-outline':
+    'border border-[color-mix(in_srgb,var(--md-sys-color-error,#B91C1C)_55%,transparent)] bg-transparent text-[var(--md-sys-color-error,#B91C1C)] hover:bg-[var(--studio-badge-error-bg)] active:scale-[0.97]',
 };

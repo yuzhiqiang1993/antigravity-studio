@@ -62,43 +62,7 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
       onClick={(e) => e.stopPropagation()}
     >
       {/* 头部：标题 + 通俗口径来源标签 + 关闭按钮 */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center justify-center w-5 h-5 rounded-md bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] shrink-0">
-            <Sparkles className="w-3.5 h-3.5" />
-          </div>
-          <span className="text-[13px] font-semibold text-[var(--studio-text-primary)] truncate">
-            {en ? 'Context Usage' : '上下文用量'}
-          </span>
-          {hasLimit && (
-            <span
-              title={kindTooltip}
-              className={`text-[10.5px] font-medium px-1.5 py-0.5 rounded-md whitespace-nowrap border ${
-                badgeVariant === 'sky'
-                  ? 'studio-badge-info'
-                  : badgeVariant === 'indigo'
-                    ? 'studio-badge-active'
-                    : 'studio-badge-neutral'
-              }`}
-            >
-              {kindBadge}
-            </span>
-          )}
-        </div>
-        {onClose && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onClose();
-            }}
-            aria-label={en ? 'Close' : '关闭'}
-            className="p-1 -mr-1 rounded-md text-[var(--studio-icon-muted)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer shrink-0"
-          >
-            <X className="w-3.5 h-3.5" strokeWidth={2} />
-          </button>
-        )}
-      </div>
+      <ContextCardHeading en={en} hasLimit={hasLimit} kindTooltip={kindTooltip} badgeVariant={badgeVariant} kindBadge={kindBadge} onClose={onClose} />
 
       {/* 主指标：占用百分比 + 已用 / 当前上限 */}
       <div className="mt-3 flex items-baseline gap-2 flex-wrap">
@@ -151,85 +115,7 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
         </div>
       )}
 
-      {/* 彩色比例进度条 */}
-      <div className="mt-3">
-        {hasCategories ? (
-          <div className="h-2.5 w-full rounded-full bg-[var(--md-sys-color-surface-variant)] overflow-hidden flex items-stretch gap-[1.5px] p-[1px] border border-[var(--md-sys-color-outline-variant)]/70">
-            {usage.categories.map((cat) => {
-              const widthPct =
-                hasLimit && usage.totalPct <= 100
-                  ? cat.pct
-                  : usage.totalTokens > 0
-                    ? (cat.tokens / usage.totalTokens) * 100
-                    : 0;
-              if (widthPct <= 0) return null;
-              const clampedPct = Math.min(100, Math.max(0.5, widthPct));
-              return (
-                <div
-                  key={cat.key}
-                  className="h-full shrink-0 transition-[width] duration-300 first:rounded-l-full"
-                  style={{
-                    width: `${clampedPct}%`,
-                    backgroundColor: cat.color,
-                  }}
-                  title={`${en ? cat.labelEn : cat.labelZh}: ${hasLimit ? `${cat.pct.toFixed(1)}% · ` : ''}${formatContextTokensUpper(cat.tokens)}`}
-                />
-              );
-            })}
-          </div>
-        ) : hasLimit ? (
-          <div className="h-2.5 w-full rounded-full bg-[var(--md-sys-color-surface-variant)] overflow-hidden flex items-stretch p-[1px] border border-[var(--md-sys-color-outline-variant)]/70">
-            <div
-              className="h-full bg-[var(--md-sys-color-primary)] rounded-full transition-[width] duration-300"
-              style={{ width: `${Math.min(100, Math.max(1, usage.totalPct))}%` }}
-            />
-          </div>
-        ) : null}
-      </div>
-
-      {/* 5 大核心分类明细：分类圆点 + 名称 + 真实 Tokens + 占比双列平铺 */}
-      {hasCategories ? (
-        <div className="mt-3.5 pt-3 border-t border-[var(--md-sys-color-outline-variant)]/60 flex flex-col gap-1.5">
-          <div className="flex items-center justify-between text-[10.5px] font-medium text-[var(--studio-text-muted)] uppercase tracking-wider mb-0.5">
-            <span>{en ? 'Component' : '分类构成'}</span>
-            <div className="flex items-center gap-3 font-mono">
-              <span>Tokens</span>
-              <span className="w-11 text-right">{en ? 'Ratio' : '占比'}</span>
-            </div>
-          </div>
-          {usage.categories.map((cat) => (
-            <div
-              key={cat.key}
-              className="flex items-center justify-between gap-3 text-[12.5px] leading-snug px-1.5 py-1 -mx-1.5 rounded-lg hover:bg-[var(--md-sys-color-surface-variant)]/60 transition-colors group"
-              title={`${cat.tokens.toLocaleString()} tokens`}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span
-                  className="w-2.5 h-2.5 rounded-full shrink-0 shadow-[0_0_0_1px_rgba(0,0,0,0.06)]"
-                  style={{ backgroundColor: cat.color }}
-                />
-                <span className="text-[var(--studio-text-secondary)] truncate font-normal">
-                  {en ? cat.labelEn : cat.labelZh}
-                </span>
-              </div>
-              <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
-                <span className="text-[11.5px] text-[var(--studio-text-muted)] font-normal">
-                  {formatContextTokensUpper(cat.tokens)}
-                </span>
-                <span className="text-[12.5px] text-[var(--studio-text-primary)] font-semibold w-11 text-right">
-                  {hasLimit ? `${cat.pct.toFixed(1)}%` : '—'}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="mt-3 text-[12px] text-[var(--studio-text-muted)] leading-relaxed">
-          {en
-            ? 'Detailed category breakdown unavailable (no request body weights captured).'
-            : '当前记录未采集到请求体结构权重，暂无五大分类拆解。'}
-        </div>
-      )}
+      <ContextCategoryBreakdown hasCategories={hasCategories} usage={usage} hasLimit={hasLimit} en={en} />
     </div>
   );
 };
@@ -261,10 +147,7 @@ export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
 }) => {
   const { language } = useTranslation();
   const en = language === 'en-US';
-  const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const popoverRef = useRef<HTMLDivElement>(null);
-  const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
+
 
   const validTokens = contextTokens != null && contextTokens > 0 ? contextTokens : 0;
 
@@ -273,70 +156,7 @@ export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
     [validTokens, contextLimit, breakdown],
   );
 
-  const updatePopoverPosition = useCallback(() => {
-    const trigger = triggerRef.current;
-    const popover = popoverRef.current;
-    if (!trigger) return;
-
-    const rect = trigger.getBoundingClientRect();
-    const popWidth = popover?.offsetWidth || 336;
-    const popHeight = popover?.offsetHeight || 320;
-    const margin = 10;
-
-    // 优先展示在图标上方，上方空间不足时退到下方
-    const canFitAbove = rect.top - popHeight - margin >= 8;
-    let top = canFitAbove ? rect.top - popHeight - margin : rect.bottom + margin;
-    top = Math.max(8, Math.min(window.innerHeight - popHeight - 8, top));
-
-    let left = rect.left + rect.width / 2 - popWidth / 2;
-    left = Math.max(10, Math.min(window.innerWidth - popWidth - 10, left));
-
-    setCoords({ top, left });
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!open) {
-      setCoords(null);
-      return;
-    }
-    updatePopoverPosition();
-  }, [open, updatePopoverPosition]);
-
-  useEffect(() => {
-    if (!open) return;
-
-    const handlePointerDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (
-        triggerRef.current?.contains(target) ||
-        popoverRef.current?.contains(target)
-      ) {
-        return;
-      }
-      setOpen(false);
-    };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setOpen(false);
-      }
-    };
-
-    const handleScrollOrResize = () => {
-      updatePopoverPosition();
-    };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('scroll', handleScrollOrResize, true);
-    window.addEventListener('resize', handleScrollOrResize);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('scroll', handleScrollOrResize, true);
-      window.removeEventListener('resize', handleScrollOrResize);
-    };
-  }, [open, updatePopoverPosition]);
+  const { open, setOpen, coords, triggerRef, popoverRef } = useContextPopover();
 
   if (!usage) return null;
 
@@ -432,3 +252,217 @@ export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
     </>
   );
 };
+
+function ContextCategoryBreakdown({hasCategories, usage, hasLimit, en}: {
+  hasCategories: boolean;
+  usage: ResolvedContextUsage;
+  hasLimit: boolean;
+  en: boolean;
+}) {
+  return (
+    <>
+      {/* 彩色比例进度条 */}
+      <div className="mt-3">
+        {hasCategories ? (
+          <div className="h-2.5 w-full rounded-full bg-[var(--md-sys-color-surface-variant)] overflow-hidden flex items-stretch gap-[1.5px] p-[1px] border border-[var(--md-sys-color-outline-variant)]/70">
+            {usage.categories.map((cat) => {
+              const widthPct =
+                hasLimit && usage.totalPct <= 100
+                  ? cat.pct
+                  : usage.totalTokens > 0
+                    ? (cat.tokens / usage.totalTokens) * 100
+                    : 0;
+              if (widthPct <= 0) return null;
+              const clampedPct = Math.min(100, Math.max(0.5, widthPct));
+              return (
+                <div
+                  key={cat.key}
+                  className="h-full shrink-0 transition-[width] duration-300 first:rounded-l-full"
+                  style={{
+                    width: `${clampedPct}%`,
+                    backgroundColor: cat.color,
+                  }}
+                  title={`${en ? cat.labelEn : cat.labelZh}: ${hasLimit ? `${cat.pct.toFixed(1)}% · ` : ''}${formatContextTokensUpper(cat.tokens)}`}
+                />
+              );
+            })}
+          </div>
+        ) : hasLimit ? (
+          <div className="h-2.5 w-full rounded-full bg-[var(--md-sys-color-surface-variant)] overflow-hidden flex items-stretch p-[1px] border border-[var(--md-sys-color-outline-variant)]/70">
+            <div
+              className="h-full bg-[var(--md-sys-color-primary)] rounded-full transition-[width] duration-300"
+              style={{ width: `${Math.min(100, Math.max(1, usage.totalPct))}%` }}
+            />
+          </div>
+        ) : null}
+      </div>
+
+      {/* 5 大核心分类明细：分类圆点 + 名称 + 真实 Tokens + 占比双列平铺 */}
+      {hasCategories ? (
+        <div className="mt-3.5 pt-3 border-t border-[var(--md-sys-color-outline-variant)]/60 flex flex-col gap-1.5">
+          <div className="flex items-center justify-between text-[10.5px] font-medium text-[var(--studio-text-muted)] uppercase tracking-wider mb-0.5">
+            <span>{en ? 'Component' : '分类构成'}</span>
+            <div className="flex items-center gap-3 font-mono">
+              <span>Tokens</span>
+              <span className="w-11 text-right">{en ? 'Ratio' : '占比'}</span>
+            </div>
+          </div>
+          {usage.categories.map((cat) => (
+            <div
+              key={cat.key}
+              className="flex items-center justify-between gap-3 text-[12.5px] leading-snug px-1.5 py-1 -mx-1.5 rounded-lg hover:bg-[var(--md-sys-color-surface-variant)]/60 transition-colors group"
+              title={`${cat.tokens.toLocaleString()} tokens`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span
+                  className="w-2.5 h-2.5 rounded-full shrink-0 shadow-[0_0_0_1px_rgba(0,0,0,0.06)]"
+                  style={{ backgroundColor: cat.color }}
+                />
+                <span className="text-[var(--studio-text-secondary)] truncate font-normal">
+                  {en ? cat.labelEn : cat.labelZh}
+                </span>
+              </div>
+              <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
+                <span className="text-[11.5px] text-[var(--studio-text-muted)] font-normal">
+                  {formatContextTokensUpper(cat.tokens)}
+                </span>
+                <span className="text-[12.5px] text-[var(--studio-text-primary)] font-semibold w-11 text-right">
+                  {hasLimit ? `${cat.pct.toFixed(1)}%` : '—'}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="mt-3 text-[12px] text-[var(--studio-text-muted)] leading-relaxed">
+          {en
+            ? 'Detailed category breakdown unavailable (no request body weights captured).'
+            : '当前记录未采集到请求体结构权重，暂无五大分类拆解。'}
+        </div>
+      )}
+    </>
+  );
+}
+
+
+function ContextCardHeading({en, hasLimit, kindTooltip, badgeVariant, kindBadge, onClose}: {
+  en: boolean;
+  hasLimit: boolean;
+  kindTooltip: string;
+  badgeVariant: ReturnType<typeof resolveContextLimitMeta>['badgeVariant'];
+  kindBadge: string;
+  onClose?: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center justify-center w-5 h-5 rounded-md bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] shrink-0">
+          <Sparkles className="w-3.5 h-3.5" />
+        </div>
+        <span className="text-[13px] font-semibold text-[var(--studio-text-primary)] truncate">
+          {en ? 'Context Usage' : '上下文用量'}
+        </span>
+        {hasLimit && (
+          <span
+            title={kindTooltip}
+            className={`text-[10.5px] font-medium px-1.5 py-0.5 rounded-md whitespace-nowrap border ${
+              badgeVariant === 'sky'
+                ? 'studio-badge-info'
+                : badgeVariant === 'indigo'
+                  ? 'studio-badge-active'
+                  : 'studio-badge-neutral'
+            }`}
+          >
+            {kindBadge}
+          </span>
+        )}
+      </div>
+      {onClose && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onClose();
+          }}
+          aria-label={en ? 'Close' : '关闭'}
+          className="p-1 -mr-1 rounded-md text-[var(--studio-icon-muted)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer shrink-0"
+        >
+          <X className="w-3.5 h-3.5" strokeWidth={2} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+
+function useContextPopover() {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
+  const updatePopoverPosition = useCallback(() => {
+    const trigger = triggerRef.current;
+    const popover = popoverRef.current;
+    if (!trigger) return;
+
+    const rect = trigger.getBoundingClientRect();
+    const popWidth = popover?.offsetWidth || 336;
+    const popHeight = popover?.offsetHeight || 320;
+    const margin = 10;
+
+    // 优先展示在图标上方，上方空间不足时退到下方
+    const canFitAbove = rect.top - popHeight - margin >= 8;
+    let top = canFitAbove ? rect.top - popHeight - margin : rect.bottom + margin;
+    top = Math.max(8, Math.min(window.innerHeight - popHeight - 8, top));
+
+    let left = rect.left + rect.width / 2 - popWidth / 2;
+    left = Math.max(10, Math.min(window.innerWidth - popWidth - 10, left));
+
+    setCoords({ top, left });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setCoords(null);
+      return;
+    }
+    updatePopoverPosition();
+  }, [open, updatePopoverPosition]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        triggerRef.current?.contains(target) ||
+        popoverRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setOpen(false);
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+
+    const handleScrollOrResize = () => {
+      updatePopoverPosition();
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
+    };
+  }, [open, updatePopoverPosition]);
+  return { open, setOpen, coords, triggerRef, popoverRef };
+}
