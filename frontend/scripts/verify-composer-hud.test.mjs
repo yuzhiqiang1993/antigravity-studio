@@ -4,13 +4,15 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { test } from 'bun:test';
-import { assembleHudSource } from './build-hud.mjs';
+import { assembleHudSource, HUD_DIR, HUD_PART_FILES } from './build-hud.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const hudSourcePath = path.resolve(__dirname, '../../pkg/host/composer_hud.js');
 const hudSource = fs.readFileSync(hudSourcePath, 'utf8');
 
 test('composer_hud.js stays synchronized with modular pkg/host/hud/* parts', () => {
+  const sources = fs.readdirSync(HUD_DIR).filter(name => /\.(?:js|css)$/.test(name));
+  assert.deepEqual([...HUD_PART_FILES].sort(), sources.sort(), 'each HUD source must be assembled exactly once');
   assert.equal(hudSource, assembleHudSource(), 'pkg/host/composer_hud.js is out of sync with pkg/host/hud/*; run build:hud');
 });
 
@@ -400,6 +402,7 @@ function createFakeDOMSandbox(options = {}) {
     Date: FakeDate,
     RegExp,
   };
+  const originalHistory = { ...windowObj.history };
   vm.createContext(sandbox);
   vm.runInContext(hudSource, sandbox);
 
@@ -431,6 +434,8 @@ function createFakeDOMSandbox(options = {}) {
     flushRAF,
     advanceTime,
     activeIntervalCount: () => intervals.size,
+    globalListenerCount: () => Array.from(listeners.values()).reduce((n, set) => n + set.size, 0),
+    originalHistory,
     mutationObservers,
     triggerMutations: (mutations = [{ target: input, type: 'childList' }]) => {
       for (const obs of mutationObservers) {
@@ -1019,6 +1024,9 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(env.marquee(), null);
   assert.equal(env.pendingRAFCount(), 0);
   assert.equal(env.activeIntervalCount(), 0);
+  assert.equal(env.globalListenerCount(), 0);
+  assert.equal(env.window.history.pushState, env.originalHistory.pushState);
+  assert.equal(env.window.history.replaceState, env.originalHistory.replaceState);
 });
 
 test('composer_hud restores persisted collapsed preference across reloads', () => {

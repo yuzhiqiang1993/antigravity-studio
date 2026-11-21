@@ -1,0 +1,290 @@
+  function buildRouteTrigger() {
+    var topTrigger = el("div", "agy-studio-hud-top-trigger");
+    topTrigger.setAttribute("tabindex", "0");
+
+    var topSourceChip = el("span", "agy-studio-hud-src-chip");
+    var liveDot = el("span", "agy-studio-hud-live-dot");
+    var topSourceText = el("span", "", tHud("newChat"));
+    topSourceChip.appendChild(liveDot);
+    topSourceChip.appendChild(topSourceText);
+
+    var strategyTag = el("span", "agy-studio-hud-strategy-tag is-hidden", "");
+    var accountPill = el("span", "agy-studio-hud-account-pill is-hidden");
+    var relayMark = el("span", "agy-studio-hud-relay-mark is-hidden", "⇄");
+    var accountName = el("span", "agy-studio-hud-account-name is-hidden", "");
+    var quotaPill = el("span", "agy-studio-hud-quota-pill is-hidden", "");
+    accountPill.appendChild(relayMark);
+    accountPill.appendChild(accountName);
+    accountPill.appendChild(quotaPill);
+
+    var modelArrow = el("span", "agy-studio-hud-arrow-sep is-hidden", "›");
+    var modelChip = el("span", "agy-studio-hud-model-chip is-hidden", "");
+
+    topTrigger.appendChild(topSourceChip);
+    topTrigger.appendChild(strategyTag);
+    topTrigger.appendChild(accountPill);
+    topTrigger.appendChild(modelArrow);
+    topTrigger.appendChild(modelChip);
+    return {
+      topTrigger, topSourceChip, topSourceText, strategyTag, accountPill, relayMark,
+      accountName, quotaPill, modelArrow, modelChip
+    };
+  }
+
+  function buildRoutePopover() {
+    var perfPop = el("div", "agy-studio-hud-popover agy-studio-hud-perf-pop");
+    var perfHead = el("div", "agy-studio-hud-pop-head");
+    var perfHeadLeft = el("div", "agy-studio-hud-pop-head-l");
+    perfHeadLeft.appendChild(bindI18n(el("span", "", ""), "dispatchAndUsage"));
+    var perfHeadRight = el("div", "agy-studio-hud-pop-head-r");
+    var perfOriginBadge = el("span", "agy-studio-hud-pop-badge agy-studio-hud-pop-src", tHud("newChat"));
+    var perfScopeBadge = el("span", "agy-studio-hud-pop-badge agy-studio-hud-pop-src is-hidden", "");
+    perfHeadRight.appendChild(perfOriginBadge);
+    perfHeadRight.appendChild(perfScopeBadge);
+    perfHead.appendChild(perfHeadLeft);
+    perfHead.appendChild(perfHeadRight);
+    perfPop.appendChild(perfHead);
+
+    var hopBox = el("div", "agy-studio-hud-hop-box is-hidden");
+    var pipeRow = el("div", "agy-studio-hud-pipe-row");
+    var pipeLeft = el("div", "agy-studio-hud-pipe-left");
+    var hopStratNode = el("span", "agy-studio-hud-hop-node is-strat is-hidden", "");
+    var hopAccNode = el("span", "agy-studio-hud-hop-node is-acc is-hidden", "");
+    pipeLeft.appendChild(hopStratNode);
+    pipeLeft.appendChild(hopAccNode);
+    var hopQuotaNode = el("span", "agy-studio-hud-pipe-quota is-hidden", "");
+    pipeRow.appendChild(pipeLeft);
+    pipeRow.appendChild(hopQuotaNode);
+
+    var pipeSub = el("div", "agy-studio-hud-pipe-sub is-hidden");
+    var pipeShortReason = el("span", "agy-studio-hud-pipe-short-reason is-hidden", "");
+    var hopModelNode = el("span", "agy-studio-hud-hop-node is-mono is-hidden", "");
+    pipeSub.appendChild(pipeShortReason);
+    pipeSub.appendChild(hopModelNode);
+
+    var hopReason = el("div", "agy-studio-hud-hop-reason is-hidden", "");
+    var modelChainBox = el("div", "agy-studio-hud-model-chain is-hidden");
+    var mcReqRow = createModelChainRow("chainReq");
+    var mcRunRow = createModelChainRow("chainRun");
+    var mcUpRow = createModelChainRow("chainUp");
+    var mcRespRow = createModelChainRow("chainResp");
+    modelChainBox.appendChild(mcReqRow.row);
+    modelChainBox.appendChild(mcRunRow.row);
+    modelChainBox.appendChild(mcUpRow.row);
+    modelChainBox.appendChild(mcRespRow.row);
+
+    hopBox.appendChild(pipeRow);
+    hopBox.appendChild(hopReason);
+    hopBox.appendChild(pipeSub);
+    hopBox.appendChild(modelChainBox);
+    perfPop.appendChild(hopBox);
+    return {
+      perfPop, perfOriginBadge, perfScopeBadge, hopBox, pipeRow, hopStratNode, hopAccNode,
+      hopQuotaNode, pipeSub, hopModelNode, pipeShortReason, hopReason, modelChainBox,
+      mcReqRow, mcRunRow, mcUpRow, mcRespRow
+    };
+  }
+
+  function appendPerformanceDetails(perfPop) {
+    var heroGrid = el("div", "agy-studio-hud-hero-grid");
+    var heroUsageCard = el("div", "agy-studio-hud-hero-card");
+    heroUsageCard.appendChild(bindI18n(el("span", "agy-studio-hud-hero-k", ""), "totalUsage"));
+    var popTotalUsage = el("span", "agy-studio-hud-hero-v is-muted", "-");
+    var heroUsageSub = el("span", "agy-studio-hud-hero-sub", "-");
+    heroUsageCard.appendChild(popTotalUsage);
+    heroUsageCard.appendChild(heroUsageSub);
+
+    var heroCostCard = el("div", "agy-studio-hud-hero-card");
+    heroCostCard.appendChild(bindI18n(el("span", "agy-studio-hud-hero-k", ""), "totalCost"));
+    var heroSessCost = el("span", "agy-studio-hud-hero-v is-muted", "-");
+    var heroTurnCostSub = el("span", "agy-studio-hud-hero-sub", tHud("turnCost", { val: "-" }));
+    heroCostCard.appendChild(heroSessCost);
+    heroCostCard.appendChild(heroTurnCostSub);
+
+    heroGrid.appendChild(heroUsageCard);
+    heroGrid.appendChild(heroCostCard);
+    perfPop.appendChild(heroGrid);
+
+    var traceMatrix = el("div", "agy-studio-hud-trace-matrix");
+    var tmHead = el("div", "agy-studio-hud-tm-head");
+    tmHead.appendChild(bindI18n(el("span", "", ""), "tokenBreakdown"));
+    tmHead.appendChild(bindI18n(el("span", "agy-studio-hud-tm-head-turn", ""), "colTurn"));
+    tmHead.appendChild(bindI18n(el("span", "agy-studio-hud-tm-head-sess", ""), "colSession"));
+    traceMatrix.appendChild(tmHead);
+
+    var mxInput = createTraceMatrixRow("kvInput");
+    var mxCache = createTraceMatrixRow("kvCache");
+    var mxOutput = createTraceMatrixRow("kvOutput");
+    traceMatrix.appendChild(mxInput.row);
+    traceMatrix.appendChild(mxCache.row);
+    traceMatrix.appendChild(mxOutput.row);
+    perfPop.appendChild(traceMatrix);
+
+    var perfStrip = el("div", "agy-studio-hud-perf-strip");
+    var mxTtft = createPerfStatTile("statTtft");
+    var mxDur = createPerfStatTile("statDur");
+    var mxTps = createPerfStatTile("statSpeed");
+    perfStrip.appendChild(mxTtft.row);
+    perfStrip.appendChild(mxDur.row);
+    perfStrip.appendChild(mxTps.row);
+    perfPop.appendChild(perfStrip);
+    return {
+      popTotalUsage, heroUsageSub, heroSessCost, heroTurnCostSub, mxInput, mxCache, mxOutput,
+      mxTtft, mxDur, mxTps, durRow: mxDur.turn.val
+    };
+  }
+
+  function buildSubagentControl() {
+    var subagentTrigger = el("div", "agy-studio-hud-subagent-trigger is-hidden");
+    subagentTrigger.setAttribute("tabindex", "0");
+    var subagentLiveDot = el("span", "agy-studio-hud-live-dot is-hidden");
+    var subagentCount = el("span", "agy-studio-hud-sa-count is-hidden", "");
+    var subagentLabel = el("span", "agy-studio-hud-sa-label", "");
+    var subagentMeta = el("span", "agy-studio-hud-sa-meta is-hidden", "");
+    subagentTrigger.appendChild(subagentLiveDot);
+    subagentTrigger.appendChild(subagentCount);
+    subagentTrigger.appendChild(subagentLabel);
+    subagentTrigger.appendChild(subagentMeta);
+
+    var subagentPop = el("div", "agy-studio-hud-popover agy-studio-hud-subagent-pop");
+    var subagentHead = el("div", "agy-studio-hud-pop-head");
+    subagentHead.appendChild(bindI18n(el("span", "", ""), "subagentHead"));
+    var subagentPopBadge = el("span", "agy-studio-hud-pop-src", "");
+    subagentHead.appendChild(subagentPopBadge);
+    var subagentList = el("div", "agy-studio-hud-sa-list");
+    var subagentFoot = el("div", "agy-studio-hud-sa-foot is-hidden");
+    subagentFoot.appendChild(bindI18n(el("span", "", ""), "subagentFoot"));
+    var subagentFootVal = el("strong", "", "-");
+    subagentFoot.appendChild(subagentFootVal);
+    subagentPop.appendChild(subagentHead);
+    subagentPop.appendChild(subagentList);
+    subagentPop.appendChild(subagentFoot);
+    return {
+      subagentTrigger, subagentLiveDot, subagentCount, subagentLabel, subagentMeta,
+      subagentPop, subagentPopBadge, subagentList, subagentFoot, subagentFootVal
+    };
+  }
+
+  function buildTopSummary() {
+    var topRight = el("div", "agy-studio-hud-top-right");
+    var usageKV = createKVItem("kvUsage", "-");
+    usageKV.wrap.classList.add("agy-studio-hud-top-usage");
+    var costKV = createKVItem("kvCost", "-");
+    costKV.wrap.classList.add("agy-studio-hud-top-cost");
+    var topFoldBtn = el("button", "agy-studio-hud-top-fold");
+    topFoldBtn.type = "button";
+    bindI18n(topFoldBtn, "topFoldTitle", "title");
+    var topFoldSvg = svgEl("svg", {
+      width: 12,
+      height: 12,
+      viewBox: "0 0 16 16",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": 1.7,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true"
+    });
+    topFoldSvg.appendChild(svgEl("path", { d: "M4 4.5h8" }));
+    topFoldSvg.appendChild(svgEl("path", { d: "M5 10.5L8 7.5l3 3" }));
+    topFoldBtn.appendChild(topFoldSvg);
+
+    topRight.appendChild(usageKV.wrap);
+    topRight.appendChild(costKV.wrap);
+    topRight.appendChild(topFoldBtn);
+    return {
+      topRight, topFoldBtn, usageKV, costKV
+    };
+  }
+
+  function buildMetricsRow() {
+    var metricsRow = el("div", "agy-studio-hud-metrics-row");
+    metricsRow.setAttribute("tabindex", "0");
+    var inKV = createKVItem("kvInput", "-");
+    inKV.wrap.classList.add("agy-studio-hud-m-in");
+    var outKV = createKVItem("kvOutput", "-");
+    outKV.wrap.classList.add("agy-studio-hud-m-out");
+    var cacheKV = createKVItem("kvCache", "-");
+    cacheKV.wrap.classList.add("agy-studio-hud-m-cache");
+    var ttftKV = createKVItem("kvTtft", "-");
+    ttftKV.wrap.classList.add("agy-studio-hud-m-ttft");
+    var durKV = createKVItem("kvDur", "-");
+    durKV.wrap.classList.add("agy-studio-hud-m-dur");
+    var tpsKV = createKVItem("kvSpeed", "-");
+    tpsKV.wrap.classList.add("agy-studio-hud-m-tps");
+    var stepsTail = el("span", "agy-studio-hud-metrics-tail is-hidden", "");
+    metricsRow.appendChild(inKV.wrap);
+    metricsRow.appendChild(outKV.wrap);
+    metricsRow.appendChild(cacheKV.wrap);
+    metricsRow.appendChild(el("span", "agy-studio-hud-hair"));
+    metricsRow.appendChild(ttftKV.wrap);
+    metricsRow.appendChild(durKV.wrap);
+    metricsRow.appendChild(tpsKV.wrap);
+    metricsRow.appendChild(stepsTail);
+    return {
+      metricsRow, inKV, outKV, cacheKV, ttftKV, durKV, tpsKV, stepsTail
+    };
+  }
+
+  function buildTopBar() {
+    var top = el("div", "agy-studio-hud-top is-empty");
+    top.setAttribute(HUD_TOP_ATTR, "1");
+    top.setAttribute("data-theme", detectTheme());
+
+    var topInner = el("div", "agy-studio-hud-top-inner");
+    var routeRow = el("div", "agy-studio-hud-route-row");
+    var topLeft = el("div", "agy-studio-hud-top-left");
+    var route = buildRouteTrigger();
+    var { topTrigger } = route;
+    var popover = buildRoutePopover();
+    var { perfPop } = popover;
+    var details = appendPerformanceDetails(perfPop);
+    topLeft.appendChild(topTrigger);
+
+    var subagents = buildSubagentControl();
+    var { subagentTrigger, subagentPop } = subagents;
+    topLeft.appendChild(subagentTrigger);
+
+    var { topRight, topFoldBtn, usageKV, costKV } = buildTopSummary();
+    routeRow.appendChild(topLeft);
+    routeRow.appendChild(topRight);
+
+    var metrics = buildMetricsRow();
+    var { metricsRow } = metrics;
+
+    topInner.appendChild(routeRow);
+    topInner.appendChild(metricsRow);
+    topInner.appendChild(perfPop);
+    topInner.appendChild(subagentPop);
+    top.appendChild(topInner);
+
+    var alignSubagents = function () {
+      try {
+        var innerRect = topInner.getBoundingClientRect();
+        var trigRect = subagentTrigger.getBoundingClientRect();
+        if (innerRect && trigRect && innerRect.width > 0) {
+          var popWidth = Math.min(innerRect.width, 372);
+          var offsetLeft = trigRect.left - innerRect.left;
+          var clampedLeft = Math.max(0, Math.min(offsetLeft, Math.max(0, innerRect.width - popWidth)));
+          subagentPop.style.left = Math.round(clampedLeft) + "px";
+          subagentPop.style.right = "auto";
+        }
+      } catch (_) {
+        // 忽略布局测量异常
+      }
+    };
+    var canOpenPerfPopover = function () { return !state.topCollapsed; };
+    bindClickTogglePopover(topTrigger, perfPop, perfPop, null, canOpenPerfPopover);
+    bindClickTogglePopover(metricsRow, perfPop, perfPop, null, canOpenPerfPopover);
+    bindClickTogglePopover(subagentTrigger, subagentPop, subagentPop, alignSubagents);
+    topFoldBtn.addEventListener("click", function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeAllHudPopovers();
+      toggleTopBarCollapse();
+    });
+
+    state.els = Object.assign(state.els || {}, { top, topInner, usageKV, costKV }, route, popover, details, subagents, metrics);
+    state.topEl = top;
+    return top;
+  }

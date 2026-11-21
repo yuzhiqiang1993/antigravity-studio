@@ -1501,11 +1501,65 @@
     svgNode.appendChild(svgEl("path", { d: "M5 18H3" }));
   }
 
-  function buildHUD() {
-    var hud = el("div", "agy-studio-hud is-empty");
-    hud.setAttribute(HUD_ATTR, "1");
-    hud.setAttribute("data-theme", detectTheme());
+  function adjustPopoverAlign(triggerEl, popEl, minWidthPx) {
+    try {
+      var rect = triggerEl.getBoundingClientRect();
+      var vw = window.innerWidth || document.documentElement.clientWidth || 800;
+      var cardEl = (state.observedFooter && findComposerCard(state.observedFooter)) ||
+        (typeof triggerEl.closest === "function" ? triggerEl.closest(".surface-composer-card, [data-testid='agent-input-box']") : null);
+      var cardRect = cardEl && typeof cardEl.getBoundingClientRect === "function" ? cardEl.getBoundingClientRect() : null;
+      var boundLeft = (cardRect && cardRect.width > 0) ? Math.max(0, cardRect.left + 6) : 8;
+      var boundRight = (cardRect && cardRect.width > 0) ? Math.min(vw - 8, cardRect.right - 6) : (vw - 8);
+      var maxAllowedWidth = Math.max(220, Math.floor(boundRight - boundLeft));
+      var needed = Math.min(minWidthPx || 280, maxAllowedWidth);
+      popEl.style.maxWidth = maxAllowedWidth + "px";
 
+      var spaceRight = boundRight - rect.left;
+      var spaceLeft = rect.right - boundLeft;
+      if (spaceRight < needed && spaceLeft >= spaceRight) {
+        popEl.classList.add("align-right");
+        var overflowLeft = (rect.right - needed) - boundLeft;
+        if (overflowLeft < 0) {
+          popEl.style.right = Math.round(overflowLeft) + "px";
+          popEl.style.left = "auto";
+        } else {
+          popEl.style.right = "";
+          popEl.style.left = "";
+        }
+      } else {
+        popEl.classList.remove("align-right");
+        var overflowRight = (rect.left + needed) - boundRight;
+        if (overflowRight > 0) {
+          popEl.style.left = Math.round(-overflowRight) + "px";
+          popEl.style.right = "auto";
+        } else {
+          popEl.style.left = "";
+          popEl.style.right = "";
+        }
+      }
+    } catch (_) {
+      // 忽略布局测量异常
+    }
+  }
+
+  function showToast(msg, durationMs) {
+    if (!state.els || !state.els.toast) {
+      return;
+    }
+    var t = state.els.toast;
+    t.textContent = msg;
+    t.classList.add("is-visible");
+    if (state.statusTimer) {
+      clearTimeout(state.statusTimer);
+    }
+    state.statusTimer = setTimeout(function () {
+      if (state.els && state.els.toast) {
+        state.els.toast.classList.remove("is-visible");
+      }
+    }, durationMs || 2600);
+  }
+
+  function buildContextControl() {
     // 1. 底部原生控件：上下文占用环 + 百分比 · 已用/上限（合并于此）
     var ctxSeg = el("div", "agy-studio-hud-seg is-hidden");
     ctxSeg.setAttribute("tabindex", "0");
@@ -1584,7 +1638,14 @@
     }
     ctxPop.appendChild(ctxRows);
     ctxSeg.appendChild(ctxPop);
+    return {
+      ctxSeg, ctxPop, circumference, ringFill: fill, pctLabel, capSep, capLabel,
+      ctxModelBadge, ctxPopPct, ctxSourceBadge, ctxBarFill, ctxBarThreshold,
+      usedStat: usedStat.val, limitStat: limitStat.val, remStat: remStat.val, ctxRowItems
+    };
+  }
 
+  function buildOptimizeControl() {
     // 2. ✦ 增强提示词图标按钮（仅在输入框有值时显示，纯图标 + 悬停提示浮层）
     var optBtn = el("button", "agy-studio-hud-btn is-hidden");
     optBtn.type = "button";
@@ -1617,7 +1678,12 @@
     optTip.appendChild(optTipSep);
     optTip.appendChild(optTipModel);
     optBtn.appendChild(optTip);
+    return {
+      optBtn, sparkIcon, sparkSvg, optTip, optTipTitle, optTipSep, optTipModel
+    };
+  }
 
+  function buildFoldControl() {
     // 3. 顶部遥测信息条折叠/展开开关（位于右侧，收放时前序控件水平位置保持静止）
     var foldBtn = el("button", "agy-studio-hud-fold-btn");
     foldBtn.type = "button";
@@ -1673,6 +1739,24 @@
     foldGrid2.appendChild(foldSumUsage.row);
     foldPop.appendChild(foldGrid2);
     foldBtn.appendChild(foldPop);
+    return {
+      foldPop, foldBtn, foldRouteTop, foldRouteStrat, foldRouteAcc, foldRouteQuota,
+      foldRouteModel, foldRouteEmpty, foldSumIO: foldSumIO.val, foldSumCache: foldSumCache.val,
+      foldSumLatency: foldSumLatency.val, foldSumUsage: foldSumUsage.val
+    };
+  }
+
+  function buildHUD() {
+    var hud = el("div", "agy-studio-hud is-empty");
+    hud.setAttribute(HUD_ATTR, "1");
+    hud.setAttribute("data-theme", detectTheme());
+
+    var context = buildContextControl();
+    var optimize = buildOptimizeControl();
+    var { foldPop, ...fold } = buildFoldControl();
+    var { ctxSeg, ctxPop } = context;
+    var { optBtn, optTip } = optimize;
+    var { foldBtn } = fold;
 
     var toast = el("div", "agy-studio-hud-toast");
 
@@ -1720,58 +1804,12 @@
       handleOptimizeClick();
     });
 
-    state.els = Object.assign(state.els || {}, {
-      hud: hud,
-      sessionAvg: sessionAvg,
-      sessionAvgItems: sessionAvgItems,
-      ctxSeg: ctxSeg,
-      ctxPop: ctxPop,
-      circumference: circumference,
-      ringFill: fill,
-      pctLabel: pctLabel,
-      capSep: capSep,
-      capLabel: capLabel,
-      ctxModelBadge: ctxModelBadge,
-      ctxPopPct: ctxPopPct,
-      ctxSourceBadge: ctxSourceBadge,
-      ctxBarFill: ctxBarFill,
-      ctxBarThreshold: ctxBarThreshold,
-      usedStat: usedStat.val,
-      limitStat: limitStat.val,
-      remStat: remStat.val,
-      ctxRowItems: ctxRowItems,
-      optBtn: optBtn,
-      sparkIcon: sparkIcon,
-      sparkSvg: sparkSvg,
-      optTip: optTip,
-      optTipTitle: optTipTitle,
-      optTipSep: optTipSep,
-      optTipModel: optTipModel,
-      foldBtn: foldBtn,
-      foldRouteTop: foldRouteTop,
-      foldRouteStrat: foldRouteStrat,
-      foldRouteAcc: foldRouteAcc,
-      foldRouteQuota: foldRouteQuota,
-      foldRouteModel: foldRouteModel,
-      foldRouteEmpty: foldRouteEmpty,
-      foldSumIO: foldSumIO.val,
-      foldSumCache: foldSumCache.val,
-      foldSumLatency: foldSumLatency.val,
-      foldSumUsage: foldSumUsage.val,
-      toast: toast
-    });
+    state.els = Object.assign(state.els || {}, { hud, sessionAvg, sessionAvgItems }, context, optimize, fold, { toast });
     state.hudEl = hud;
     return hud;
   }
 
-  function buildTopBar() {
-    var top = el("div", "agy-studio-hud-top is-empty");
-    top.setAttribute(HUD_TOP_ATTR, "1");
-    top.setAttribute("data-theme", detectTheme());
-
-    var topInner = el("div", "agy-studio-hud-top-inner");
-    var routeRow = el("div", "agy-studio-hud-route-row");
-    var topLeft = el("div", "agy-studio-hud-top-left");
+  function buildRouteTrigger() {
     var topTrigger = el("div", "agy-studio-hud-top-trigger");
     topTrigger.setAttribute("tabindex", "0");
 
@@ -1798,7 +1836,13 @@
     topTrigger.appendChild(accountPill);
     topTrigger.appendChild(modelArrow);
     topTrigger.appendChild(modelChip);
+    return {
+      topTrigger, topSourceChip, topSourceText, strategyTag, accountPill, relayMark,
+      accountName, quotaPill, modelArrow, modelChip
+    };
+  }
 
+  function buildRoutePopover() {
     var perfPop = el("div", "agy-studio-hud-popover agy-studio-hud-perf-pop");
     var perfHead = el("div", "agy-studio-hud-pop-head");
     var perfHeadLeft = el("div", "agy-studio-hud-pop-head-l");
@@ -1845,7 +1889,14 @@
     hopBox.appendChild(pipeSub);
     hopBox.appendChild(modelChainBox);
     perfPop.appendChild(hopBox);
+    return {
+      perfPop, perfOriginBadge, perfScopeBadge, hopBox, pipeRow, hopStratNode, hopAccNode,
+      hopQuotaNode, pipeSub, hopModelNode, pipeShortReason, hopReason, modelChainBox,
+      mcReqRow, mcRunRow, mcUpRow, mcRespRow
+    };
+  }
 
+  function appendPerformanceDetails(perfPop) {
     var heroGrid = el("div", "agy-studio-hud-hero-grid");
     var heroUsageCard = el("div", "agy-studio-hud-hero-card");
     heroUsageCard.appendChild(bindI18n(el("span", "agy-studio-hud-hero-k", ""), "totalUsage"));
@@ -1888,8 +1939,13 @@
     perfStrip.appendChild(mxDur.row);
     perfStrip.appendChild(mxTps.row);
     perfPop.appendChild(perfStrip);
-    topLeft.appendChild(topTrigger);
+    return {
+      popTotalUsage, heroUsageSub, heroSessCost, heroTurnCostSub, mxInput, mxCache, mxOutput,
+      mxTtft, mxDur, mxTps, durRow: mxDur.turn.val
+    };
+  }
 
+  function buildSubagentControl() {
     var subagentTrigger = el("div", "agy-studio-hud-subagent-trigger is-hidden");
     subagentTrigger.setAttribute("tabindex", "0");
     var subagentLiveDot = el("span", "agy-studio-hud-live-dot is-hidden");
@@ -1914,8 +1970,13 @@
     subagentPop.appendChild(subagentHead);
     subagentPop.appendChild(subagentList);
     subagentPop.appendChild(subagentFoot);
-    topLeft.appendChild(subagentTrigger);
+    return {
+      subagentTrigger, subagentLiveDot, subagentCount, subagentLabel, subagentMeta,
+      subagentPop, subagentPopBadge, subagentList, subagentFoot, subagentFootVal
+    };
+  }
 
+  function buildTopSummary() {
     var topRight = el("div", "agy-studio-hud-top-right");
     var usageKV = createKVItem("kvUsage", "-");
     usageKV.wrap.classList.add("agy-studio-hud-top-usage");
@@ -1942,10 +2003,12 @@
     topRight.appendChild(usageKV.wrap);
     topRight.appendChild(costKV.wrap);
     topRight.appendChild(topFoldBtn);
+    return {
+      topRight, topFoldBtn, usageKV, costKV
+    };
+  }
 
-    routeRow.appendChild(topLeft);
-    routeRow.appendChild(topRight);
-
+  function buildMetricsRow() {
     var metricsRow = el("div", "agy-studio-hud-metrics-row");
     metricsRow.setAttribute("tabindex", "0");
     var inKV = createKVItem("kvInput", "-");
@@ -1969,6 +2032,36 @@
     metricsRow.appendChild(durKV.wrap);
     metricsRow.appendChild(tpsKV.wrap);
     metricsRow.appendChild(stepsTail);
+    return {
+      metricsRow, inKV, outKV, cacheKV, ttftKV, durKV, tpsKV, stepsTail
+    };
+  }
+
+  function buildTopBar() {
+    var top = el("div", "agy-studio-hud-top is-empty");
+    top.setAttribute(HUD_TOP_ATTR, "1");
+    top.setAttribute("data-theme", detectTheme());
+
+    var topInner = el("div", "agy-studio-hud-top-inner");
+    var routeRow = el("div", "agy-studio-hud-route-row");
+    var topLeft = el("div", "agy-studio-hud-top-left");
+    var route = buildRouteTrigger();
+    var { topTrigger } = route;
+    var popover = buildRoutePopover();
+    var { perfPop } = popover;
+    var details = appendPerformanceDetails(perfPop);
+    topLeft.appendChild(topTrigger);
+
+    var subagents = buildSubagentControl();
+    var { subagentTrigger, subagentPop } = subagents;
+    topLeft.appendChild(subagentTrigger);
+
+    var { topRight, topFoldBtn, usageKV, costKV } = buildTopSummary();
+    routeRow.appendChild(topLeft);
+    routeRow.appendChild(topRight);
+
+    var metrics = buildMetricsRow();
+    var { metricsRow } = metrics;
 
     topInner.appendChild(routeRow);
     topInner.appendChild(metricsRow);
@@ -2002,129 +2095,9 @@
       toggleTopBarCollapse();
     });
 
-    state.els = Object.assign(state.els || {}, {
-      top: top,
-      topInner: topInner,
-      topTrigger: topTrigger,
-      perfPop: perfPop,
-      subagentPop: subagentPop,
-      metricsRow: metricsRow,
-      topSourceChip: topSourceChip,
-      topSourceText: topSourceText,
-      strategyTag: strategyTag,
-      accountPill: accountPill,
-      relayMark: relayMark,
-      accountName: accountName,
-      quotaPill: quotaPill,
-      modelArrow: modelArrow,
-      modelChip: modelChip,
-      hopBox: hopBox,
-      pipeRow: pipeRow,
-      hopStratNode: hopStratNode,
-      hopAccNode: hopAccNode,
-      hopQuotaNode: hopQuotaNode,
-      pipeSub: pipeSub,
-      hopModelNode: hopModelNode,
-      pipeShortReason: pipeShortReason,
-      hopReason: hopReason,
-      modelChainBox: modelChainBox,
-      mcReqRow: mcReqRow,
-      mcRunRow: mcRunRow,
-      mcUpRow: mcUpRow,
-      mcRespRow: mcRespRow,
-      inKV: inKV,
-      outKV: outKV,
-      cacheKV: cacheKV,
-      ttftKV: ttftKV,
-      durKV: durKV,
-      tpsKV: tpsKV,
-      usageKV: usageKV,
-      costKV: costKV,
-      perfOriginBadge: perfOriginBadge,
-      perfScopeBadge: perfScopeBadge,
-      subagentTrigger: subagentTrigger,
-      subagentLiveDot: subagentLiveDot,
-      subagentCount: subagentCount,
-      subagentLabel: subagentLabel,
-      subagentMeta: subagentMeta,
-      subagentPop: subagentPop,
-      subagentPopBadge: subagentPopBadge,
-      subagentList: subagentList,
-      subagentFoot: subagentFoot,
-      subagentFootVal: subagentFootVal,
-      mxInput: mxInput,
-      mxCache: mxCache,
-      mxOutput: mxOutput,
-      mxTtft: mxTtft,
-      mxDur: mxDur,
-      mxTps: mxTps,
-      durRow: mxDur.turn.val,
-      stepsTail: stepsTail,
-      popTotalUsage: popTotalUsage,
-      heroUsageSub: heroUsageSub,
-      heroSessCost: heroSessCost,
-      heroTurnCostSub: heroTurnCostSub
-    });
+    state.els = Object.assign(state.els || {}, { top, topInner, usageKV, costKV }, route, popover, details, subagents, metrics);
     state.topEl = top;
     return top;
-  }
-
-  function adjustPopoverAlign(triggerEl, popEl, minWidthPx) {
-    try {
-      var rect = triggerEl.getBoundingClientRect();
-      var vw = window.innerWidth || document.documentElement.clientWidth || 800;
-      var cardEl = (state.observedFooter && findComposerCard(state.observedFooter)) ||
-        (typeof triggerEl.closest === "function" ? triggerEl.closest(".surface-composer-card, [data-testid='agent-input-box']") : null);
-      var cardRect = cardEl && typeof cardEl.getBoundingClientRect === "function" ? cardEl.getBoundingClientRect() : null;
-      var boundLeft = (cardRect && cardRect.width > 0) ? Math.max(0, cardRect.left + 6) : 8;
-      var boundRight = (cardRect && cardRect.width > 0) ? Math.min(vw - 8, cardRect.right - 6) : (vw - 8);
-      var maxAllowedWidth = Math.max(220, Math.floor(boundRight - boundLeft));
-      var needed = Math.min(minWidthPx || 280, maxAllowedWidth);
-      popEl.style.maxWidth = maxAllowedWidth + "px";
-
-      var spaceRight = boundRight - rect.left;
-      var spaceLeft = rect.right - boundLeft;
-      if (spaceRight < needed && spaceLeft >= spaceRight) {
-        popEl.classList.add("align-right");
-        var overflowLeft = (rect.right - needed) - boundLeft;
-        if (overflowLeft < 0) {
-          popEl.style.right = Math.round(overflowLeft) + "px";
-          popEl.style.left = "auto";
-        } else {
-          popEl.style.right = "";
-          popEl.style.left = "";
-        }
-      } else {
-        popEl.classList.remove("align-right");
-        var overflowRight = (rect.left + needed) - boundRight;
-        if (overflowRight > 0) {
-          popEl.style.left = Math.round(-overflowRight) + "px";
-          popEl.style.right = "auto";
-        } else {
-          popEl.style.left = "";
-          popEl.style.right = "";
-        }
-      }
-    } catch (_) {
-      // 忽略布局测量异常
-    }
-  }
-
-  function showToast(msg, durationMs) {
-    if (!state.els || !state.els.toast) {
-      return;
-    }
-    var t = state.els.toast;
-    t.textContent = msg;
-    t.classList.add("is-visible");
-    if (state.statusTimer) {
-      clearTimeout(state.statusTimer);
-    }
-    state.statusTimer = setTimeout(function () {
-      if (state.els && state.els.toast) {
-        state.els.toast.classList.remove("is-visible");
-      }
-    }, durationMs || 2600);
   }
 
   function stopLiveDurationTimer() {
@@ -2265,6 +2238,108 @@
       state.rafFallback = true;
       state.rafId = setTimeout(flush, 16);
     }
+  }
+
+  function applyTopStatusDisplay(e, disp, alertStatus, popTitle, originText) {
+    setClassFlag(e.topSourceChip, "is-hidden", !disp.showChip);
+    setClassFlag(e.topSourceChip, "is-idle", Boolean(disp.idle));
+    setTextIfChanged(e.topSourceText, disp.topText);
+    e.topSourceChip.title = disp.title;
+    applyAlertStyle(e.topSourceChip, disp.showChip ? alertStatus : "");
+    applyAlertStyle(e.foldBtn, alertStatus);
+    var originLabel = String(originText || "").trim() || disp.popBadge || tHud("newChat");
+    if (e.perfOriginBadge) {
+      setTextIfChanged(e.perfOriginBadge, originLabel);
+      setClassFlag(e.perfOriginBadge, "is-hidden", !originLabel);
+      e.perfOriginBadge.title = popTitle || originLabel;
+    }
+    var showRightBadge = Boolean(alertStatus && disp.popBadge && disp.popBadge !== originLabel);
+    if (e.perfOriginBadge) {
+      applyAlertStyle(e.perfOriginBadge, !showRightBadge ? alertStatus : "");
+    }
+    setTextIfChanged(e.perfScopeBadge, showRightBadge ? disp.popBadge : "");
+    setClassFlag(e.perfScopeBadge, "is-hidden", !showRightBadge);
+    e.perfScopeBadge.title = popTitle || "";
+    applyAlertStyle(e.perfScopeBadge, showRightBadge ? alertStatus : "");
+  }
+
+  function formatStepsLabel(count) {
+    return tHud(count === 1 ? "stepsSingle" : "stepsPlural", { count: count });
+  }
+
+  function formatReqsLabel(count) {
+    return tHud(count === 1 ? "reqsSingle" : "reqsPlural", { count: count });
+  }
+
+  function formatReqsShortLabel(count) {
+    return tHud(count === 1 ? "reqsShortSingle" : "reqsShortPlural", { count: count });
+  }
+
+  function formatTurnShortLabel(count) {
+    return tHud(count === 1 ? "turnShortSingle" : "turnShortPlural", { count: count });
+  }
+
+  function renderSessionAverages(e, ttftMs, durationMs, tps) {
+    var values = [ttftMs > 0 && formatDurationMs(ttftMs), durationMs > 0 && formatDurationMs(durationMs), tps > 0 && formatCompactTps(tps)];
+    setClassFlag(e.sessionAvg, "is-hidden", !values.some(Boolean));
+    e.sessionAvgItems.forEach(function (item, i) {
+      setClassFlag(item.wrap, "is-hidden", !values[i]);
+      if (values[i]) setKVItem(item, values[i]);
+    });
+  }
+
+  function hasSnapshotFields(value) {
+    return value != null && typeof value === "object" && Object.keys(value).length > 0;
+  }
+
+  function requestMetrics(force) {
+    if (state.unmounted) {
+      return;
+    }
+    if (typeof window.__studioBridge !== "function") {
+      if (!state.retryBridgeTimer) {
+        state.retryBridgeTimer = setTimeout(function () {
+          state.retryBridgeTimer = null;
+          requestMetrics(force);
+        }, 180);
+      }
+      return;
+    }
+    var footer = findComposerFooter();
+    var convId = detectConversationId(footer);
+    if (!force && state.metrics && convId === state.lastConversationId) {
+      return;
+    }
+    state.lastConversationId = convId;
+    var reqGen = ++state.metricsGen;
+    var domCtxWin = detectDOMContextWindow(footer);
+    callBridge("get_metrics", { conversationId: convId, domContextWindow: domCtxWin }, 12000)
+      .then(function (res) {
+        if (state.unmounted || !res || reqGen !== state.metricsGen) {
+          return;
+        }
+        var resLang = pick(res, "language");
+        if (resLang) {
+          setHudLanguage(resLang, false);
+        }
+        var resConv = sanitizeConvId(pick(res, "conversation_id", "conversationId") || "");
+        var liveConv = detectConversationId();
+        if (resConv !== liveConv) {
+          return;
+        }
+        var resTs = numVal(pick(res, "updated_at", "updatedAt"), 0);
+        if (resTs > 0 && state.lastAppliedAt > resTs) {
+          return;
+        }
+        if (resTs > 0) {
+          state.lastAppliedAt = resTs;
+        }
+        state.metrics = res;
+        scheduleRenderMetrics(res);
+      })
+      .catch(function () {
+        // 静默忽略后台指标预取失败，避免打扰用户输入
+      });
   }
 
   function applyAlertStyle(node, status) {
@@ -2684,6 +2759,10 @@
       setClassFlag(e.subagentFoot, "is-hidden", true);
     }
 
+    renderSubagentList(e, activeItems, popBadgeText);
+  }
+
+  function renderSubagentList(e, activeItems, popBadgeText) {
     var renderParts = [state.language, popBadgeText];
     for (var k = 0; k < activeItems.length; k++) {
       var it = activeItems[k];
@@ -2774,77 +2853,7 @@
     }
   }
 
-  function applyTopStatusDisplay(e, disp, alertStatus, popTitle, originText) {
-    setClassFlag(e.topSourceChip, "is-hidden", !disp.showChip);
-    setClassFlag(e.topSourceChip, "is-idle", Boolean(disp.idle));
-    setTextIfChanged(e.topSourceText, disp.topText);
-    e.topSourceChip.title = disp.title;
-    applyAlertStyle(e.topSourceChip, disp.showChip ? alertStatus : "");
-    applyAlertStyle(e.foldBtn, alertStatus);
-    var originLabel = String(originText || "").trim() || disp.popBadge || tHud("newChat");
-    if (e.perfOriginBadge) {
-      setTextIfChanged(e.perfOriginBadge, originLabel);
-      setClassFlag(e.perfOriginBadge, "is-hidden", !originLabel);
-      e.perfOriginBadge.title = popTitle || originLabel;
-    }
-    var showRightBadge = Boolean(alertStatus && disp.popBadge && disp.popBadge !== originLabel);
-    if (e.perfOriginBadge) {
-      applyAlertStyle(e.perfOriginBadge, !showRightBadge ? alertStatus : "");
-    }
-    setTextIfChanged(e.perfScopeBadge, showRightBadge ? disp.popBadge : "");
-    setClassFlag(e.perfScopeBadge, "is-hidden", !showRightBadge);
-    e.perfScopeBadge.title = popTitle || "";
-    applyAlertStyle(e.perfScopeBadge, showRightBadge ? alertStatus : "");
-  }
-
-  function formatStepsLabel(count) {
-    return tHud(count === 1 ? "stepsSingle" : "stepsPlural", { count: count });
-  }
-
-  function formatReqsLabel(count) {
-    return tHud(count === 1 ? "reqsSingle" : "reqsPlural", { count: count });
-  }
-
-  function formatReqsShortLabel(count) {
-    return tHud(count === 1 ? "reqsShortSingle" : "reqsShortPlural", { count: count });
-  }
-
-  function formatTurnShortLabel(count) {
-    return tHud(count === 1 ? "turnShortSingle" : "turnShortPlural", { count: count });
-  }
-
-  function renderSessionAverages(e, ttftMs, durationMs, tps) {
-    var values = [ttftMs > 0 && formatDurationMs(ttftMs), durationMs > 0 && formatDurationMs(durationMs), tps > 0 && formatCompactTps(tps)];
-    setClassFlag(e.sessionAvg, "is-hidden", !values.some(Boolean));
-    e.sessionAvgItems.forEach(function (item, i) {
-      setClassFlag(item.wrap, "is-hidden", !values[i]);
-      if (values[i]) setKVItem(item, values[i]);
-    });
-  }
-
-  function hasSnapshotFields(value) {
-    return value != null && typeof value === "object" && Object.keys(value).length > 0;
-  }
-
-  function renderMetrics(data) {
-    if (!state.els || !data) {
-      return;
-    }
-    var e = state.els;
-    var ctxData = pick(data, "context", "breakdown");
-    var perfData = pick(data, "performance", "metrics");
-    var rootSrcKind = pick(data, "source_kind", "sourceKind") || "";
-    var rootSrcLabel = pick(data, "source_label", "sourceLabel") || "";
-
-    var curOptEntry = state.optimizeByConv.size > 0
-      ? state.optimizeByConv.get(getOptimizeScopeKey(state.observedFooter))
-      : null;
-    if (!(curOptEntry && curOptEntry.optimizing) && e.optBtn && !e.optBtn.classList.contains("is-success") && !e.optBtn.classList.contains("is-error")) {
-      syncOptimizeTooltip("idle");
-    }
-
-    // 1. 渲染底部上下文窗口环与比例摘要（已用/上限合并于底部圆环旁）
-    var hasCtx = rootSrcKind !== "empty" && hasSnapshotFields(ctxData);
+  function renderContextRing(e, ctxData, perfData, hasCtx, rootSrcLabel) {
     setClassFlag(e.ctxSeg, "is-hidden", !hasCtx);
     if (!hasCtx) {
       setClassFlag(e.ctxSeg, "is-open", false);
@@ -2926,45 +2935,50 @@
       setTextIfChanged(e.limitStat, limit > 0 ? formatTokens(limit) : "-");
       setTextIfChanged(e.remStat, remaining !== undefined && limit > 0 ? formatTokens(remaining) : "-");
 
-      var breakdownKind = pick(ctxData, "breakdown_kind", "breakdownKind") || "";
-      var items = e.ctxRowItems;
-      if (breakdownKind === "gateway_5") {
-        setRowItem(items[0], true, "System", "#5b82b8", formatTokens(numVal(pick(ctxData, "system_prompt_tokens", "systemPromptTokens"), 0)));
-        setRowItem(items[1], true, "Tools", "#3a8e7a", formatTokens(numVal(pick(ctxData, "tools_tokens", "toolsTokens"), 0)));
-        setRowItem(items[2], true, "MCP", "#7f76b3", formatTokens(numVal(pick(ctxData, "mcp_tokens", "mcpTokens"), 0)));
-        setRowItem(items[3], true, "Skills", "#b38246", formatTokens(numVal(pick(ctxData, "skills_tokens", "skillsTokens"), 0)));
-        setRowItem(items[4], true, "Messages", "#4f9478", formatTokens(numVal(pick(ctxData, "messages_tokens", "messagesTokens"), 0)));
-        setRowItem(items[5], false);
-      } else if (breakdownKind === "conversation_6") {
-        var uTok = numVal(pick(ctxData, "user_tokens", "userTokens"), 0);
-        var aTok = numVal(pick(ctxData, "assistant_tokens", "assistantTokens"), 0);
-        var thTok = numVal(pick(ctxData, "thinking_tokens", "thinkingTokens"), 0);
-        var tlTok = numVal(pick(ctxData, "tools_tokens", "toolsTokens", "tool_tokens", "toolTokens"), 0);
-        var sTok = numVal(pick(ctxData, "summaries_tokens", "summariesTokens"), 0);
-        var attTok = numVal(pick(ctxData, "attachments_tokens", "attachmentsTokens", "attachment_tokens", "attachmentTokens"), 0);
-        var attCnt = numVal(pick(ctxData, "attachment_count", "attachmentCount", "attachments_count", "attachmentsCount"), 0);
-        setRowItem(items[0], true, "User", "#5b82b8", formatTokens(uTok));
-        setRowItem(items[1], true, "Assistant", "#7f76b3", formatTokens(aTok));
-        setRowItem(items[2], true, "Thinking", "#b38246", formatTokens(thTok));
-        setRowItem(items[3], true, "Tools", "#3a8e7a", formatTokens(tlTok));
-        setRowItem(items[4], true, "Summaries", "#7e8b9c", formatTokens(sTok));
-        setRowItem(items[5], true, "Attachments", "#b36f7b", attCnt > 0 ? tHud("ctxAttachments", { count: attCnt, tok: formatTokens(attTok) }) : formatTokens(attTok));
-      } else {
-        var stepsCount = numVal(pick(ctxData, "steps_count", "stepsCount"), 0);
-        var pCacheRead = perfData ? numVal(pick(perfData, "cache_read_tokens", "cacheReadTokens"), 0) : 0;
-        var pInTotal = perfData ? numVal(pick(perfData, "input_tokens", "inputTokens"), 0) + pCacheRead + numVal(pick(perfData, "cache_write_tokens", "cacheWriteTokens"), 0) : used;
-        var pOutTok = perfData ? numVal(pick(perfData, "output_tokens", "outputTokens"), 0) : 0;
-        var pHitPctText = pInTotal > 0 && pCacheRead > 0 ? formatTokens(pCacheRead) + " (" + Math.round((pCacheRead / pInTotal) * 100) + "%)" : formatTokens(pCacheRead);
-        setRowItem(items[0], used > 0, tHud("ctxInputLevel"), "#5b82b8", formatTokens(used));
-        setRowItem(items[1], pCacheRead > 0, tHud("ctxCacheHit"), "#4f9478", pHitPctText);
-        setRowItem(items[2], pOutTok > 0, tHud("ctxTurnOutput"), "#7f76b3", formatTokens(pOutTok));
-        setRowItem(items[3], stepsCount > 0, tHud("ctxTurns"), "#3a8e7a", formatTurnShortLabel(stepsCount));
-        setRowItem(items[4], compThreshold > 0, tHud("ctxCompactLimit"), "#b38246", formatTokens(compThreshold));
-        setRowItem(items[5], false);
-      }
+      renderContextRows(e, ctxData, perfData, used, compThreshold);
     }
+  }
 
-  function renderRoutingTelemetry(e, data, perfData, ctxData, rootSrcKind, rootSrcLabel, quotaBadge) {
+  function renderContextRows(e, ctxData, perfData, used, compThreshold) {
+    var breakdownKind = pick(ctxData, "breakdown_kind", "breakdownKind") || "";
+    var items = e.ctxRowItems;
+    if (breakdownKind === "gateway_5") {
+      setRowItem(items[0], true, "System", "#5b82b8", formatTokens(numVal(pick(ctxData, "system_prompt_tokens", "systemPromptTokens"), 0)));
+      setRowItem(items[1], true, "Tools", "#3a8e7a", formatTokens(numVal(pick(ctxData, "tools_tokens", "toolsTokens"), 0)));
+      setRowItem(items[2], true, "MCP", "#7f76b3", formatTokens(numVal(pick(ctxData, "mcp_tokens", "mcpTokens"), 0)));
+      setRowItem(items[3], true, "Skills", "#b38246", formatTokens(numVal(pick(ctxData, "skills_tokens", "skillsTokens"), 0)));
+      setRowItem(items[4], true, "Messages", "#4f9478", formatTokens(numVal(pick(ctxData, "messages_tokens", "messagesTokens"), 0)));
+      setRowItem(items[5], false);
+    } else if (breakdownKind === "conversation_6") {
+      var uTok = numVal(pick(ctxData, "user_tokens", "userTokens"), 0);
+      var aTok = numVal(pick(ctxData, "assistant_tokens", "assistantTokens"), 0);
+      var thTok = numVal(pick(ctxData, "thinking_tokens", "thinkingTokens"), 0);
+      var tlTok = numVal(pick(ctxData, "tools_tokens", "toolsTokens", "tool_tokens", "toolTokens"), 0);
+      var sTok = numVal(pick(ctxData, "summaries_tokens", "summariesTokens"), 0);
+      var attTok = numVal(pick(ctxData, "attachments_tokens", "attachmentsTokens", "attachment_tokens", "attachmentTokens"), 0);
+      var attCnt = numVal(pick(ctxData, "attachment_count", "attachmentCount", "attachments_count", "attachmentsCount"), 0);
+      setRowItem(items[0], true, "User", "#5b82b8", formatTokens(uTok));
+      setRowItem(items[1], true, "Assistant", "#7f76b3", formatTokens(aTok));
+      setRowItem(items[2], true, "Thinking", "#b38246", formatTokens(thTok));
+      setRowItem(items[3], true, "Tools", "#3a8e7a", formatTokens(tlTok));
+      setRowItem(items[4], true, "Summaries", "#7e8b9c", formatTokens(sTok));
+      setRowItem(items[5], true, "Attachments", "#b36f7b", attCnt > 0 ? tHud("ctxAttachments", { count: attCnt, tok: formatTokens(attTok) }) : formatTokens(attTok));
+    } else {
+      var stepsCount = numVal(pick(ctxData, "steps_count", "stepsCount"), 0);
+      var pCacheRead = perfData ? numVal(pick(perfData, "cache_read_tokens", "cacheReadTokens"), 0) : 0;
+      var pInTotal = perfData ? numVal(pick(perfData, "input_tokens", "inputTokens"), 0) + pCacheRead + numVal(pick(perfData, "cache_write_tokens", "cacheWriteTokens"), 0) : used;
+      var pOutTok = perfData ? numVal(pick(perfData, "output_tokens", "outputTokens"), 0) : 0;
+      var pHitPctText = pInTotal > 0 && pCacheRead > 0 ? formatTokens(pCacheRead) + " (" + Math.round((pCacheRead / pInTotal) * 100) + "%)" : formatTokens(pCacheRead);
+      setRowItem(items[0], used > 0, tHud("ctxInputLevel"), "#5b82b8", formatTokens(used));
+      setRowItem(items[1], pCacheRead > 0, tHud("ctxCacheHit"), "#4f9478", pHitPctText);
+      setRowItem(items[2], pOutTok > 0, tHud("ctxTurnOutput"), "#7f76b3", formatTokens(pOutTok));
+      setRowItem(items[3], stepsCount > 0, tHud("ctxTurns"), "#3a8e7a", formatTurnShortLabel(stepsCount));
+      setRowItem(items[4], compThreshold > 0, tHud("ctxCompactLimit"), "#b38246", formatTokens(compThreshold));
+      setRowItem(items[5], false);
+    }
+  }
+
+  function renderRoutingTelemetry(e, data, perfData, ctxData, rootSrcKind, quotaBadge) {
     var routing = data ? pick(data, "routing") : null;
     var ctxModelFallback = ctxData ? String(pick(ctxData, "model_id", "modelId", "model") || "").trim() : "";
     var hasRouteData = Boolean(
@@ -2972,35 +2986,7 @@
       ((routing && typeof routing === "object") || (perfData && typeof perfData === "object") || ctxModelFallback !== "")
     );
     if (!hasRouteData) {
-      setTextIfChanged(e.strategyTag, "");
-      e.strategyTag.title = "";
-      e.strategyTag.classList.remove("is-relay", "is-muted");
-      setClassFlag(e.strategyTag, "is-hidden", true);
-      setClassFlag(e.relayMark, "is-hidden", true);
-      setTextIfChanged(e.accountName, "");
-      setClassFlag(e.accountName, "is-hidden", true);
-      setTextIfChanged(e.quotaPill, "");
-      setClassFlag(e.quotaPill, "is-hidden", true);
-      e.accountPill.title = "";
-      setClassFlag(e.accountPill, "is-hidden", true);
-      setClassFlag(e.modelArrow, "is-hidden", true);
-      setTextIfChanged(e.modelChip, "");
-      e.modelChip.title = "";
-      setClassFlag(e.modelChip, "is-hidden", true);
-      setClassFlag(e.hopBox, "is-hidden", true);
-      setClassFlag(e.hopQuotaNode, "is-hidden", true);
-      setClassFlag(e.pipeSub, "is-hidden", true);
-      setClassFlag(e.pipeShortReason, "is-hidden", true);
-      setClassFlag(e.hopReason, "is-hidden", true);
-      setClassFlag(e.modelChainBox, "is-hidden", true);
-      setClassFlag(e.foldRouteTop, "is-hidden", true);
-      setTextIfChanged(e.foldRouteStrat, "");
-      setTextIfChanged(e.foldRouteAcc, "");
-      setTextIfChanged(e.foldRouteQuota, "");
-      setTextIfChanged(e.foldRouteModel, "");
-      setClassFlag(e.foldRouteModel, "is-hidden", true);
-      setTextIfChanged(e.foldRouteEmpty, "-");
-      setClassFlag(e.foldRouteEmpty, "is-hidden", false);
+      clearRoutingTelemetry(e);
       return;
     }
 
@@ -3061,6 +3047,47 @@
     e.modelChip.title = upModel ? tHud("upstreamModelTip", { model: upModel }) : displayModel;
     setClassFlag(e.modelArrow, "is-hidden", !(displayModel && (stratLabel || carrierText || quotaText)));
 
+    renderRouteDetails(e, {
+      stratLabel, reqModel, runModel, upModel, respModel, displayModel,
+      decisionReason, carrierText, quotaText, isRelayed, retryCount
+    });
+  }
+
+  function clearRoutingTelemetry(e) {
+    setTextIfChanged(e.strategyTag, "");
+    e.strategyTag.title = "";
+    e.strategyTag.classList.remove("is-relay", "is-muted");
+    setClassFlag(e.strategyTag, "is-hidden", true);
+    setClassFlag(e.relayMark, "is-hidden", true);
+    setTextIfChanged(e.accountName, "");
+    setClassFlag(e.accountName, "is-hidden", true);
+    setTextIfChanged(e.quotaPill, "");
+    setClassFlag(e.quotaPill, "is-hidden", true);
+    e.accountPill.title = "";
+    setClassFlag(e.accountPill, "is-hidden", true);
+    setClassFlag(e.modelArrow, "is-hidden", true);
+    setTextIfChanged(e.modelChip, "");
+    e.modelChip.title = "";
+    setClassFlag(e.modelChip, "is-hidden", true);
+    setClassFlag(e.hopBox, "is-hidden", true);
+    setClassFlag(e.hopQuotaNode, "is-hidden", true);
+    setClassFlag(e.pipeSub, "is-hidden", true);
+    setClassFlag(e.pipeShortReason, "is-hidden", true);
+    setClassFlag(e.hopReason, "is-hidden", true);
+    setClassFlag(e.modelChainBox, "is-hidden", true);
+    setClassFlag(e.foldRouteTop, "is-hidden", true);
+    setTextIfChanged(e.foldRouteStrat, "");
+    setTextIfChanged(e.foldRouteAcc, "");
+    setTextIfChanged(e.foldRouteQuota, "");
+    setTextIfChanged(e.foldRouteModel, "");
+    setClassFlag(e.foldRouteModel, "is-hidden", true);
+    setTextIfChanged(e.foldRouteEmpty, "-");
+    setClassFlag(e.foldRouteEmpty, "is-hidden", false);
+  }
+
+  function renderRouteDetails(e, route) {
+    var { stratLabel, reqModel, runModel, upModel, respModel, displayModel,
+      decisionReason, carrierText, quotaText, isRelayed, retryCount } = route;
     var hopStrat = stratLabel;
     var showReq = Boolean(reqModel);
     var showRun = Boolean(runModel && runModel !== reqModel && runModel !== upModel);
@@ -3132,150 +3159,12 @@
     setClassFlag(e.foldRouteEmpty, "is-hidden", hasFoldAny);
   }
 
-    // 2. 渲染顶部外槽顶眉（全链路调度身份链 + 所属子代理 + 纯数字遥测轨）与折叠摘要
-    var subagentsData = pick(data, "subagents");
-    var activeSubCount = subagentsData ? Math.max(0, numVal(pick(subagentsData, "active_count", "activeCount"), 0)) : 0;
-    var hostRunning = detectHostComposerRunning(state.observedFooter || findComposerFooter());
-    state.lastHostRunning = hostRunning;
-    var hasPerf = rootSrcKind !== "empty" && hasSnapshotFields(perfData);
-    if (!hasPerf) {
-      stopLiveDurationTimer();
-      state.liveTimerAnchor = null;
-      state.liveLatencyBase = null;
-      var dataConvId = sanitizeConvId(pick(data, "conversation_id", "conversationId") || "");
-      var isUnboundNewChat = rootSrcKind === "empty" && !dataConvId && !state.lastConversationId;
-      var emptyHasSubLive = !isUnboundNewChat && (activeSubCount > 0 || hostRunning);
-      var subOnlyTokens = isUnboundNewChat ? 0 : (subagentsData ? numVal(pick(subagentsData, "total_tokens", "totalTokens"), 0) : 0);
-      var subOnlyCost = isUnboundNewChat ? 0 : (subagentsData ? numVal(pick(subagentsData, "estimated_cost_usd", "estimatedCostUsd"), 0) : 0);
-      var hasRouting = rootSrcKind !== "empty" && hasSnapshotFields(data.routing);
-      var empty = isUnboundNewChat || (!hasCtx && !emptyHasSubLive && !hasRouting && subOnlyTokens <= 0 && subOnlyCost <= 0);
-      setClassFlag(e.hud, "is-streaming", emptyHasSubLive);
-      setClassFlag(e.hud, "is-empty", empty);
-      setClassFlag(e.top, "is-streaming", emptyHasSubLive);
-      setClassFlag(e.top, "is-empty", empty);
-      var emptyStatus = resolveTopStatusDisplay({
-        hasPerf: false,
-        hasCtx: hasCtx,
-        rootSrcKind: rootSrcKind,
-        srcLabel: rootSrcLabel,
-        activeSubagentCount: isUnboundNewChat ? 0 : activeSubCount,
-        hostRunning: isUnboundNewChat ? false : hostRunning
-      });
-      applyTopStatusDisplay(e, emptyStatus, (emptyStatus.isSubagentLive || emptyStatus.isHostLive) ? "streaming" : "", emptyStatus.title, rootSrcLabel || emptyStatus.popBadge);
-      renderRoutingTelemetry(e, data, null, ctxData, rootSrcKind, emptyStatus.routeFallback, "");
-      renderSubagents(e, subagentsData);
-
-      setKVItem(e.inKV, "-", "", true);
-      setKVItem(e.outKV, "-", "", true);
-      setClassFlag(e.outKV.val, "is-live", false);
-      setKVItem(e.cacheKV, "-", "", true);
-      setKVItem(e.ttftKV, "-", "", true);
-      setKVItem(e.durKV, "-", "", true);
-      setClassFlag(e.durKV.val, "is-live", false);
-      setKVItem(e.tpsKV, "-", "", true);
-      setClassFlag(e.tpsKV.val, "is-live", false);
-      setKVItem(e.usageKV, subOnlyTokens > 0 ? formatTokens(subOnlyTokens) : "-", subOnlyTokens > 0 ? tHud("subagentUsageTip", { val: formatTokens(subOnlyTokens) }) : "", subOnlyTokens <= 0);
-      setKVItem(e.costKV, subOnlyCost > 0 ? formatCost(subOnlyCost) : "-", subOnlyCost > 0 ? tHud("subagentCostTip", { val: formatCost(subOnlyCost) }) : "", subOnlyCost <= 0);
-
-      setTextIfChanged(e.foldSumIO, "-");
-      setTextIfChanged(e.foldSumCache, "-");
-      setTextIfChanged(e.foldSumLatency, "-");
-      renderSessionAverages(e, 0, 0, 0);
-      var subFoldParts = [];
-      if (subOnlyTokens > 0) subFoldParts.push(formatTokens(subOnlyTokens));
-      if (subOnlyCost > 0) subFoldParts.push(formatCost(subOnlyCost));
-      setTextIfChanged(e.foldSumUsage, subFoldParts.length > 0 ? subFoldParts.join(" · ") : "-");
-
-      setTraceCell(e.mxInput.turn, "-", "", "", "");
-      setTraceCell(e.mxInput.sess, "-", "", "", "");
-      setTraceCell(e.mxCache.turn, "-", "", "", "");
-      setTraceCell(e.mxCache.sess, "-", "", "", "");
-      setTraceCell(e.mxOutput.turn, "-", "", "", "");
-      setTraceCell(e.mxOutput.sess, "-", "", "", "");
-      setTraceCell(e.mxTtft.turn, "-", "", "", "");
-      setTraceCell(e.mxTtft.sess, "-", "", "", "");
-      setTraceCell(e.mxDur.turn, "-", "", "", "");
-      setTraceCell(e.mxDur.sess, "-", "", "", "");
-      setTraceCell(e.mxTps.turn, "-", "", "", "");
-      setTraceCell(e.mxTps.sess, "-", "", "", "");
-      var noPerfSteps = ctxData ? numVal(pick(ctxData, "steps_count", "stepsCount"), 0) : 0;
-      var noPerfText = noPerfSteps > 0 ? formatStepsLabel(noPerfSteps) : "";
-      setTextIfChanged(e.stepsTail, noPerfText);
-      setClassFlag(e.stepsTail, "is-hidden", !noPerfText);
-      e.stepsTail.title = noPerfSteps > 0 ? tHud("stepsOnlyTitle", { count: noPerfSteps }) : "";
-      var subHeroUsage = subOnlyTokens > 0 ? formatTokens(subOnlyTokens) : "-";
-      setTextIfChanged(e.popTotalUsage, subHeroUsage);
-      setClassFlag(e.popTotalUsage, "is-muted", subHeroUsage === "-");
-      setTextIfChanged(e.heroUsageSub, noPerfText || "-");
-      var subHeroCost = subOnlyCost > 0 ? formatCost(subOnlyCost) : "-";
-      setTextIfChanged(e.heroSessCost, subHeroCost);
-      setClassFlag(e.heroSessCost, "is-muted", subHeroCost === "-");
-      setTextIfChanged(e.heroTurnCostSub, tHud("turnCost", { val: "-" }));
-      if (state.observedFooter) {
-        updateCompactMode(state.observedFooter);
-      }
-      return;
-    }
-
-    var ttft = pick(perfData, "first_token_ms", "firstTokenMs", "ttft_ms", "ttftMs");
-    var ttftFallback = Boolean(pick(perfData, "first_token_fallback_used", "firstTokenFallbackUsed"));
-    var tps = pick(perfData, "tokens_per_second", "tokensPerSecond", "tps");
-    var tpsFallback = Boolean(pick(perfData, "tps_fallback_used", "tpsFallbackUsed"));
-    var dur = pick(perfData, "duration_ms", "durationMs", "latency_ms", "latencyMs");
-    var durFallback = Boolean(pick(perfData, "duration_fallback_used", "durationFallbackUsed"));
+  function renderTurnTokens(e, perfData, isStreaming) {
     var inTok = numVal(pick(perfData, "input_tokens", "inputTokens"), 0);
     var outTok = numVal(pick(perfData, "output_tokens", "outputTokens"), 0);
     var cacheRead = numVal(pick(perfData, "cache_read_tokens", "cacheReadTokens"), 0);
     var cacheWrite = numVal(pick(perfData, "cache_write_tokens", "cacheWriteTokens"), 0);
     var reasTok = numVal(pick(perfData, "reasoning_tokens", "reasoningTokens"), 0);
-    var estCost = pick(perfData, "estimated_cost_usd", "estimatedCostUsd", "cost_usd", "costUsd");
-    var sessCost = pick(perfData, "session_cost_usd", "sessionCostUsd");
-    var sessTokens = numVal(pick(perfData, "session_total_tokens", "sessionTotalTokens"), 0);
-    var quotaBadge = String(pick(perfData, "quota_badge", "quotaBadge") || "").trim();
-    var perfStatus = pick(perfData, "status") || "ok";
-    var errHint = pick(perfData, "error_hint", "errorHint") || "";
-    var perfSrcLabel = pick(perfData, "source_label", "sourceLabel") || rootSrcLabel || tHud("currentSession");
-    var perfActionLabel = String(pick(perfData, "action_label", "actionLabel") || "").trim();
-    var perfActionTarget = String(pick(perfData, "action_target", "actionTarget") || "").trim();
-
-    var tpsValid = tps !== undefined && numVal(tps, 0) > 0;
-    var ttftValid = ttft !== undefined && numVal(ttft, 0) > 0;
-    var durValid = dur !== undefined && numVal(dur, 0) > 0;
-    var tpsNum = numVal(tps, 0);
-    var ttftNum = numVal(ttft, 0);
-    var durNum = numVal(dur, 0);
-
-    var isStreaming = perfStatus === "streaming";
-    if (isStreaming && ttftFallback) {
-      ttftValid = false;
-      ttftFallback = false;
-    }
-    var hasAnyLive = isStreaming || activeSubCount > 0 || (hostRunning && !TOP_ALERT_KEYS[perfStatus]);
-    setClassFlag(e.hud, "is-streaming", hasAnyLive);
-    setClassFlag(e.hud, "is-empty", false);
-    setClassFlag(e.top, "is-streaming", hasAnyLive);
-    setClassFlag(e.top, "is-empty", false);
-
-    var liveStatus = resolveTopStatusDisplay({
-      hasPerf: true,
-      hasCtx: hasCtx,
-      rootSrcKind: rootSrcKind,
-      status: perfStatus,
-      srcLabel: perfSrcLabel,
-      actionLabel: perfActionLabel,
-      actionTarget: perfActionTarget,
-      errHint: errHint,
-      activeSubagentCount: activeSubCount,
-      hostRunning: hostRunning
-    });
-    var chipAlertStatus = isStreaming ? perfStatus : ((liveStatus.isSubagentLive || liveStatus.isHostLive) ? "streaming" : perfStatus);
-    applyTopStatusDisplay(
-      e,
-      liveStatus,
-      chipAlertStatus,
-      errHint || (isStreaming && perfActionTarget ? liveStatus.topText + " · " + perfActionTarget : liveStatus.title),
-      perfSrcLabel || rootSrcLabel
-    );
 
     var promptTotal = inTok + cacheRead + cacheWrite;
     var inTitle = promptTotal > 0 ? tHud("inTitleFmt", { uncached: formatTokens(inTok), cr: formatTokens(cacheRead), cw: formatTokens(cacheWrite) }) : "";
@@ -3300,41 +3189,14 @@
     } else {
       setKVItem(e.cacheKV, "-", "", true);
     }
+    return { inTok, outTok, cacheRead, cacheWrite, reasTok, promptTotal, inTitle, outTitle, cacheSumText, cacheTip };
+  }
 
-    var ttftText = ttftValid ? (ttftFallback ? "~" : "") + formatCompactLatency(ttftNum) : "-";
-    var tpsText = tpsValid ? (tpsFallback ? "~" : "") + formatCompactTps(tpsNum) : "-";
-    setKVItem(e.ttftKV, ttftText, ttftValid ? tHud(ttftFallback ? "ttftAvgTip" : "ttftTip", { val: formatDurationMs(ttftNum) }) : "", !ttftValid);
-    setKVItem(e.tpsKV, tpsText, tpsValid ? tHud(tpsFallback ? "tpsAvgTip" : "tpsTip", { val: tpsNum.toFixed(1) }) : "", !tpsValid);
-    setClassFlag(e.tpsKV.val, "is-live", isStreaming && tpsValid && !tpsFallback);
-
-    var durText = "-";
-    var durRowText = "-";
-    if (isStreaming || liveStatus.isHostLive) {
-      syncLiveDurationAnchor(isStreaming ? perfData : null, isStreaming ? Math.max(0, durNum) : 0);
-      var liveDurMs = readCurrentLiveDurationMs();
-      durValid = true;
-      durFallback = false;
-      durText = formatLiveDurationCompact(liveDurMs);
-      durRowText = formatLiveDurationPopover(liveDurMs);
-      setKVItem(e.durKV, durText, tHud("liveElapsed", { val: durRowText }), false);
-      setClassFlag(e.durKV.val, "is-live", true);
-      state.liveLatencyBase = {
-        hasTtft: ttftValid,
-        ttftText: ttftText,
-        hasTps: tpsValid,
-        tpsText: tpsText
-      };
-      ensureLiveDurationTimer();
-    } else {
-      stopLiveDurationTimer();
-      state.liveTimerAnchor = null;
-      state.liveLatencyBase = null;
-      durText = durValid ? (durFallback ? "~" : "") + formatCompactLatency(durNum) : "-";
-      durRowText = durValid ? formatDurationMs(durNum) + (durFallback ? tHud("durAvgSuffix") : "") : "-";
-      setKVItem(e.durKV, durText, durValid ? tHud(durFallback ? "durAvgTip" : "durTip", { val: formatDurationMs(durNum) }) : "", !durValid);
-      setClassFlag(e.durKV.val, "is-live", false);
-    }
-
+  function renderUsageTotals(e, perfData, turn) {
+    var { promptTotal, outTok } = turn;
+    var estCost = pick(perfData, "estimated_cost_usd", "estimatedCostUsd", "cost_usd", "costUsd");
+    var sessCost = pick(perfData, "session_cost_usd", "sessionCostUsd");
+    var sessTokens = numVal(pick(perfData, "session_total_tokens", "sessionTotalTokens"), 0);
     var displayUsage = sessTokens > 0 ? sessTokens : (promptTotal + outTok);
     var usageTip = sessTokens > 0 ? tHud("usageSessTip", { val: formatTokens(sessTokens) }) : (displayUsage > 0 ? tHud("usageTurnTip") : "");
     var usageDisplay = displayUsage > 0 ? formatTokens(displayUsage) : "-";
@@ -3345,18 +3207,11 @@
     var costDisplay = sessCostNum > 0 ? formatCost(sessCostNum) : (estCostNum > 0 ? formatCost(estCostNum) : "-");
     var costTip = (estCostNum > 0 ? tHud("turnCost", { val: formatCost(estCostNum) }) : "") + (estCostNum > 0 && sessCostNum > 0 ? " · " : "") + (sessCostNum > 0 ? tHud("sessionCost", { val: formatCost(sessCostNum) }) : "");
     setKVItem(e.costKV, costDisplay, costTip, costDisplay === "-");
+    return { sessTokens, usageDisplay, costDisplay, estCostNum, sessCostNum };
+  }
 
-    renderRoutingTelemetry(e, data, perfData, ctxData, rootSrcKind, perfSrcLabel, quotaBadge);
-    renderSubagents(e, subagentsData);
-
-    setTextIfChanged(e.foldSumIO, (promptTotal > 0 ? formatTokens(promptTotal) : "-") + " / " + (outTok > 0 ? formatTokens(outTok) : "-"));
-    setTextIfChanged(e.foldSumCache, cacheSumText);
-    setTextIfChanged(e.foldSumLatency, formatFoldLatencySummary(ttftValid, ttftText, durValid, durText, tpsValid, tpsText));
-    var ucParts = [];
-    if (usageDisplay !== "-") ucParts.push(usageDisplay);
-    if (costDisplay !== "-") ucParts.push(costDisplay);
-    setTextIfChanged(e.foldSumUsage, ucParts.length > 0 ? ucParts.join(" · ") : "-");
-
+  function renderTokenTrace(e, perfData, turn, sessTokens, isStreaming) {
+    var { inTok, outTok, cacheRead, cacheWrite, reasTok, promptTotal, inTitle, outTitle, cacheTip } = turn;
     var sessIn = numVal(pick(perfData, "session_input_tokens", "sessionInputTokens"), 0);
     var sessOut = numVal(pick(perfData, "session_output_tokens", "sessionOutputTokens"), 0);
     var sessCacheRead = numVal(pick(perfData, "session_cache_read_tokens", "sessionCacheReadTokens"), 0);
@@ -3411,28 +3266,24 @@
     var sessOutNote = sessReas > 0 ? tHud("thinkNote", { val: formatTokens(sessReas) }) : "";
     setTraceCell(e.mxOutput.turn, outTok > 0 ? formatTokens(outTok) : "-", turnOutNote, isStreaming && outTok > 0 ? "live" : "", outTitle);
     setTraceCell(e.mxOutput.sess, sessOut > 0 ? formatTokens(sessOut) : "-", sessOutNote, "", sessReas > 0 ? tHud("thinkNote", { val: formatTokens(sessReas) }) : "");
+  }
 
-    var avgTtftNum = numVal(pick(perfData, "session_avg_first_token_ms", "sessionAvgFirstTokenMs"), 0);
-    var avgDurNum = numVal(pick(perfData, "session_avg_duration_ms", "sessionAvgDurationMs"), 0);
-    var avgTpsNum = numVal(pick(perfData, "session_avg_tokens_per_second", "sessionAvgTokensPerSecond"), 0);
-    // 底栏只展示显式的会话均值，不使用下方详情里的旧版回退值。
-    renderSessionAverages(e, avgTtftNum, avgDurNum, avgTpsNum);
+  function renderFoldSummary(e, turn, latency, usage) {
+    var { promptTotal, outTok, cacheSumText } = turn;
+    var { ttftValid, ttftText, durValid, durText, tpsValid, tpsText } = latency;
+    var { usageDisplay, costDisplay } = usage;
+    setTextIfChanged(e.foldSumIO, (promptTotal > 0 ? formatTokens(promptTotal) : "-") + " / " + (outTok > 0 ? formatTokens(outTok) : "-"));
+    setTextIfChanged(e.foldSumCache, cacheSumText);
+    setTextIfChanged(e.foldSumLatency, formatFoldLatencySummary(ttftValid, ttftText, durValid, durText, tpsValid, tpsText));
+    var ucParts = [];
+    if (usageDisplay !== "-") ucParts.push(usageDisplay);
+    if (costDisplay !== "-") ucParts.push(costDisplay);
+    setTextIfChanged(e.foldSumUsage, ucParts.length > 0 ? ucParts.join(" · ") : "-");
+  }
 
-    if (avgTtftNum <= 0 && ttftFallback && ttftValid) avgTtftNum = ttftNum;
-    setTraceCell(e.mxTtft.turn, (ttftValid && !ttftFallback) ? formatDurationMs(ttftNum) : "-", "", "", (ttftValid && !ttftFallback) ? tHud("ttftTip", { val: formatDurationMs(ttftNum) }) : "");
-    setTraceCell(e.mxTtft.sess, avgTtftNum > 0 ? formatDurationMs(avgTtftNum) : "-", "", "", avgTtftNum > 0 ? tHud("sessAvgTtftTip", { val: formatDurationMs(avgTtftNum) }) : "");
-
-    if (avgDurNum <= 0 && !isStreaming && durFallback && durValid) avgDurNum = durNum;
-    var isLiveDur = isStreaming || liveStatus.isHostLive;
-    var durTurnDisplay = (durValid && !durFallback) ? formatDurationMs(durNum) : "-";
-    if (isLiveDur && durRowText !== "-") durTurnDisplay = durRowText;
-    setTraceCell(e.mxDur.turn, durTurnDisplay, "", isLiveDur ? "live" : "", "");
-    setTraceCell(e.mxDur.sess, avgDurNum > 0 ? formatDurationMs(avgDurNum) : "-", "", "", avgDurNum > 0 ? tHud("sessAvgDurTip", { val: formatDurationMs(avgDurNum) }) : "");
-
-    if (avgTpsNum <= 0 && tpsFallback && tpsValid) avgTpsNum = tpsNum;
-    setTraceCell(e.mxTps.turn, (tpsValid && !tpsFallback) ? tpsNum.toFixed(1) + " t/s" : "-", "", isStreaming && tpsValid && !tpsFallback ? "live" : "", (tpsValid && !tpsFallback) ? tpsNum.toFixed(1) + " tok/s" : "");
-    setTraceCell(e.mxTps.sess, avgTpsNum > 0 ? avgTpsNum.toFixed(1) + " t/s" : "-", "", "", avgTpsNum > 0 ? tHud("sessAvgTpsTip", { val: avgTpsNum.toFixed(1) }) : "");
-
+  function renderSessionSummary(e, perfData, ctxData, turn, usage) {
+    var { promptTotal, outTok } = turn;
+    var { usageDisplay, estCostNum, sessCostNum } = usage;
     var sessSteps = numVal(pick(perfData, "session_steps_count", "sessionStepsCount"), 0);
     var sessReqs = numVal(pick(perfData, "session_request_count", "sessionRequestCount"), 0);
     var ctxSteps = ctxData ? numVal(pick(ctxData, "steps_count", "stepsCount"), 0) : 0;
@@ -3468,60 +3319,258 @@
     setTextIfChanged(e.heroSessCost, heroSessCostVal);
     setClassFlag(e.heroSessCost, "is-muted", heroSessCostVal === "-");
     setTextIfChanged(e.heroTurnCostSub, tHud("turnCost", { val: estCostNum > 0 ? formatCost(estCostNum) : "-" }));
+  }
+
+  function renderTurnLatency(e, perfData, isStreaming, liveStatus) {
+    var ttft = pick(perfData, "first_token_ms", "firstTokenMs", "ttft_ms", "ttftMs");
+    var ttftFallback = Boolean(pick(perfData, "first_token_fallback_used", "firstTokenFallbackUsed"));
+    var tps = pick(perfData, "tokens_per_second", "tokensPerSecond", "tps");
+    var tpsFallback = Boolean(pick(perfData, "tps_fallback_used", "tpsFallbackUsed"));
+    var dur = pick(perfData, "duration_ms", "durationMs", "latency_ms", "latencyMs");
+    var durFallback = Boolean(pick(perfData, "duration_fallback_used", "durationFallbackUsed"));
+    var tpsValid = tps !== undefined && numVal(tps, 0) > 0;
+    var ttftValid = ttft !== undefined && numVal(ttft, 0) > 0;
+    var durValid = dur !== undefined && numVal(dur, 0) > 0;
+    var tpsNum = numVal(tps, 0);
+    var ttftNum = numVal(ttft, 0);
+    var durNum = numVal(dur, 0);
+
+    if (isStreaming && ttftFallback) {
+      ttftValid = false;
+      ttftFallback = false;
+    }
+    var ttftText = ttftValid ? (ttftFallback ? "~" : "") + formatCompactLatency(ttftNum) : "-";
+    var tpsText = tpsValid ? (tpsFallback ? "~" : "") + formatCompactTps(tpsNum) : "-";
+    setKVItem(e.ttftKV, ttftText, ttftValid ? tHud(ttftFallback ? "ttftAvgTip" : "ttftTip", { val: formatDurationMs(ttftNum) }) : "", !ttftValid);
+    setKVItem(e.tpsKV, tpsText, tpsValid ? tHud(tpsFallback ? "tpsAvgTip" : "tpsTip", { val: tpsNum.toFixed(1) }) : "", !tpsValid);
+    setClassFlag(e.tpsKV.val, "is-live", isStreaming && tpsValid && !tpsFallback);
+
+    var durText = "-";
+    var durRowText = "-";
+    if (isStreaming || liveStatus.isHostLive) {
+      syncLiveDurationAnchor(isStreaming ? perfData : null, isStreaming ? Math.max(0, durNum) : 0);
+      var liveDurMs = readCurrentLiveDurationMs();
+      durValid = true;
+      durFallback = false;
+      durText = formatLiveDurationCompact(liveDurMs);
+      durRowText = formatLiveDurationPopover(liveDurMs);
+      setKVItem(e.durKV, durText, tHud("liveElapsed", { val: durRowText }), false);
+      setClassFlag(e.durKV.val, "is-live", true);
+      state.liveLatencyBase = {
+        hasTtft: ttftValid,
+        ttftText: ttftText,
+        hasTps: tpsValid,
+        tpsText: tpsText
+      };
+      ensureLiveDurationTimer();
+    } else {
+      stopLiveDurationTimer();
+      state.liveTimerAnchor = null;
+      state.liveLatencyBase = null;
+      durText = durValid ? (durFallback ? "~" : "") + formatCompactLatency(durNum) : "-";
+      durRowText = durValid ? formatDurationMs(durNum) + (durFallback ? tHud("durAvgSuffix") : "") : "-";
+      setKVItem(e.durKV, durText, durValid ? tHud(durFallback ? "durAvgTip" : "durTip", { val: formatDurationMs(durNum) }) : "", !durValid);
+      setClassFlag(e.durKV.val, "is-live", false);
+    }
+    return {
+      ttftValid, ttftFallback, ttftNum, ttftText, durValid, durFallback, durNum, durText,
+      durRowText, tpsValid, tpsFallback, tpsNum, tpsText
+    };
+  }
+
+  function renderLatencyTrace(e, perfData, latency, isStreaming, liveStatus) {
+    var { ttftValid, ttftFallback, ttftNum, durFallback, durValid, durNum, durRowText, tpsFallback, tpsValid, tpsNum } = latency;
+    var avgTtftNum = numVal(pick(perfData, "session_avg_first_token_ms", "sessionAvgFirstTokenMs"), 0);
+    var avgDurNum = numVal(pick(perfData, "session_avg_duration_ms", "sessionAvgDurationMs"), 0);
+    var avgTpsNum = numVal(pick(perfData, "session_avg_tokens_per_second", "sessionAvgTokensPerSecond"), 0);
+    // 底栏只展示显式的会话均值，不使用下方详情里的旧版回退值。
+    renderSessionAverages(e, avgTtftNum, avgDurNum, avgTpsNum);
+
+    if (avgTtftNum <= 0 && ttftFallback && ttftValid) avgTtftNum = ttftNum;
+    setTraceCell(e.mxTtft.turn, (ttftValid && !ttftFallback) ? formatDurationMs(ttftNum) : "-", "", "", (ttftValid && !ttftFallback) ? tHud("ttftTip", { val: formatDurationMs(ttftNum) }) : "");
+    setTraceCell(e.mxTtft.sess, avgTtftNum > 0 ? formatDurationMs(avgTtftNum) : "-", "", "", avgTtftNum > 0 ? tHud("sessAvgTtftTip", { val: formatDurationMs(avgTtftNum) }) : "");
+
+    if (avgDurNum <= 0 && !isStreaming && durFallback && durValid) avgDurNum = durNum;
+    var isLiveDur = isStreaming || liveStatus.isHostLive;
+    var durTurnDisplay = (durValid && !durFallback) ? formatDurationMs(durNum) : "-";
+    if (isLiveDur && durRowText !== "-") durTurnDisplay = durRowText;
+    setTraceCell(e.mxDur.turn, durTurnDisplay, "", isLiveDur ? "live" : "", "");
+    setTraceCell(e.mxDur.sess, avgDurNum > 0 ? formatDurationMs(avgDurNum) : "-", "", "", avgDurNum > 0 ? tHud("sessAvgDurTip", { val: formatDurationMs(avgDurNum) }) : "");
+
+    if (avgTpsNum <= 0 && tpsFallback && tpsValid) avgTpsNum = tpsNum;
+    setTraceCell(e.mxTps.turn, (tpsValid && !tpsFallback) ? tpsNum.toFixed(1) + " t/s" : "-", "", isStreaming && tpsValid && !tpsFallback ? "live" : "", (tpsValid && !tpsFallback) ? tpsNum.toFixed(1) + " tok/s" : "");
+    setTraceCell(e.mxTps.sess, avgTpsNum > 0 ? avgTpsNum.toFixed(1) + " t/s" : "-", "", "", avgTpsNum > 0 ? tHud("sessAvgTpsTip", { val: avgTpsNum.toFixed(1) }) : "");
+  }
+
+  function renderMetrics(data) {
+    if (!state.els || !data) {
+      return;
+    }
+    var e = state.els;
+    var ctxData = pick(data, "context", "breakdown");
+    var perfData = pick(data, "performance", "metrics");
+    var rootSrcKind = pick(data, "source_kind", "sourceKind") || "";
+    var rootSrcLabel = pick(data, "source_label", "sourceLabel") || "";
+
+    var curOptEntry = state.optimizeByConv.size > 0
+      ? state.optimizeByConv.get(getOptimizeScopeKey(state.observedFooter))
+      : null;
+    if (!(curOptEntry && curOptEntry.optimizing) && e.optBtn && !e.optBtn.classList.contains("is-success") && !e.optBtn.classList.contains("is-error")) {
+      syncOptimizeTooltip("idle");
+    }
+
+    // 1. 渲染底部上下文窗口环与比例摘要（已用/上限合并于底部圆环旁）
+    var hasCtx = rootSrcKind !== "empty" && hasSnapshotFields(ctxData);
+    renderContextRing(e, ctxData, perfData, hasCtx, rootSrcLabel);
+
+    // 2. 渲染顶部外槽顶眉（全链路调度身份链 + 所属子代理 + 纯数字遥测轨）与折叠摘要
+    var subagentsData = pick(data, "subagents");
+    var activeSubCount = subagentsData ? Math.max(0, numVal(pick(subagentsData, "active_count", "activeCount"), 0)) : 0;
+    var hostRunning = detectHostComposerRunning(state.observedFooter || findComposerFooter());
+    state.lastHostRunning = hostRunning;
+    var view = { data, ctxData, perfData, rootSrcKind, rootSrcLabel, hasCtx, subagentsData, activeSubCount, hostRunning };
+    var hasPerf = rootSrcKind !== "empty" && hasSnapshotFields(perfData);
+    if (!hasPerf) {
+      renderWithoutPerformance(e, view);
+      return;
+    }
+    renderPerformanceMetrics(e, view);
+  }
+
+  function renderWithoutPerformance(e, view) {
+    var { data, ctxData, rootSrcKind, rootSrcLabel, hasCtx, subagentsData, activeSubCount, hostRunning } = view;
+    stopLiveDurationTimer();
+    state.liveTimerAnchor = null;
+    state.liveLatencyBase = null;
+    var dataConvId = sanitizeConvId(pick(data, "conversation_id", "conversationId") || "");
+    var isUnboundNewChat = rootSrcKind === "empty" && !dataConvId && !state.lastConversationId;
+    var emptyHasSubLive = !isUnboundNewChat && (activeSubCount > 0 || hostRunning);
+    var subOnlyTokens = isUnboundNewChat ? 0 : (subagentsData ? numVal(pick(subagentsData, "total_tokens", "totalTokens"), 0) : 0);
+    var subOnlyCost = isUnboundNewChat ? 0 : (subagentsData ? numVal(pick(subagentsData, "estimated_cost_usd", "estimatedCostUsd"), 0) : 0);
+    var hasRouting = rootSrcKind !== "empty" && hasSnapshotFields(data.routing);
+    var empty = isUnboundNewChat || (!hasCtx && !emptyHasSubLive && !hasRouting && subOnlyTokens <= 0 && subOnlyCost <= 0);
+    setClassFlag(e.hud, "is-streaming", emptyHasSubLive);
+    setClassFlag(e.hud, "is-empty", empty);
+    setClassFlag(e.top, "is-streaming", emptyHasSubLive);
+    setClassFlag(e.top, "is-empty", empty);
+    var emptyStatus = resolveTopStatusDisplay({
+      hasPerf: false,
+      hasCtx: hasCtx,
+      rootSrcKind: rootSrcKind,
+      srcLabel: rootSrcLabel,
+      activeSubagentCount: isUnboundNewChat ? 0 : activeSubCount,
+      hostRunning: isUnboundNewChat ? false : hostRunning
+    });
+    applyTopStatusDisplay(e, emptyStatus, (emptyStatus.isSubagentLive || emptyStatus.isHostLive) ? "streaming" : "", emptyStatus.title, rootSrcLabel || emptyStatus.popBadge);
+    renderRoutingTelemetry(e, data, null, ctxData, rootSrcKind, "");
+    renderSubagents(e, subagentsData);
+
+    setKVItem(e.inKV, "-", "", true);
+    setKVItem(e.outKV, "-", "", true);
+    setClassFlag(e.outKV.val, "is-live", false);
+    setKVItem(e.cacheKV, "-", "", true);
+    setKVItem(e.ttftKV, "-", "", true);
+    setKVItem(e.durKV, "-", "", true);
+    setClassFlag(e.durKV.val, "is-live", false);
+    setKVItem(e.tpsKV, "-", "", true);
+    setClassFlag(e.tpsKV.val, "is-live", false);
+    setKVItem(e.usageKV, subOnlyTokens > 0 ? formatTokens(subOnlyTokens) : "-", subOnlyTokens > 0 ? tHud("subagentUsageTip", { val: formatTokens(subOnlyTokens) }) : "", subOnlyTokens <= 0);
+    setKVItem(e.costKV, subOnlyCost > 0 ? formatCost(subOnlyCost) : "-", subOnlyCost > 0 ? tHud("subagentCostTip", { val: formatCost(subOnlyCost) }) : "", subOnlyCost <= 0);
+
+    setTextIfChanged(e.foldSumIO, "-");
+    setTextIfChanged(e.foldSumCache, "-");
+    setTextIfChanged(e.foldSumLatency, "-");
+    renderSessionAverages(e, 0, 0, 0);
+    var subFoldParts = [];
+    if (subOnlyTokens > 0) subFoldParts.push(formatTokens(subOnlyTokens));
+    if (subOnlyCost > 0) subFoldParts.push(formatCost(subOnlyCost));
+    setTextIfChanged(e.foldSumUsage, subFoldParts.length > 0 ? subFoldParts.join(" · ") : "-");
+
+    setTraceCell(e.mxInput.turn, "-", "", "", "");
+    setTraceCell(e.mxInput.sess, "-", "", "", "");
+    setTraceCell(e.mxCache.turn, "-", "", "", "");
+    setTraceCell(e.mxCache.sess, "-", "", "", "");
+    setTraceCell(e.mxOutput.turn, "-", "", "", "");
+    setTraceCell(e.mxOutput.sess, "-", "", "", "");
+    setTraceCell(e.mxTtft.turn, "-", "", "", "");
+    setTraceCell(e.mxTtft.sess, "-", "", "", "");
+    setTraceCell(e.mxDur.turn, "-", "", "", "");
+    setTraceCell(e.mxDur.sess, "-", "", "", "");
+    setTraceCell(e.mxTps.turn, "-", "", "", "");
+    setTraceCell(e.mxTps.sess, "-", "", "", "");
+    var noPerfSteps = ctxData ? numVal(pick(ctxData, "steps_count", "stepsCount"), 0) : 0;
+    var noPerfText = noPerfSteps > 0 ? formatStepsLabel(noPerfSteps) : "";
+    setTextIfChanged(e.stepsTail, noPerfText);
+    setClassFlag(e.stepsTail, "is-hidden", !noPerfText);
+    e.stepsTail.title = noPerfSteps > 0 ? tHud("stepsOnlyTitle", { count: noPerfSteps }) : "";
+    var subHeroUsage = subOnlyTokens > 0 ? formatTokens(subOnlyTokens) : "-";
+    setTextIfChanged(e.popTotalUsage, subHeroUsage);
+    setClassFlag(e.popTotalUsage, "is-muted", subHeroUsage === "-");
+    setTextIfChanged(e.heroUsageSub, noPerfText || "-");
+    var subHeroCost = subOnlyCost > 0 ? formatCost(subOnlyCost) : "-";
+    setTextIfChanged(e.heroSessCost, subHeroCost);
+    setClassFlag(e.heroSessCost, "is-muted", subHeroCost === "-");
+    setTextIfChanged(e.heroTurnCostSub, tHud("turnCost", { val: "-" }));
     if (state.observedFooter) {
       updateCompactMode(state.observedFooter);
     }
   }
 
+  function renderPerformanceMetrics(e, view) {
+    var { data, perfData, ctxData, rootSrcKind, rootSrcLabel, subagentsData } = view;
+    var quotaBadge = String(pick(perfData, "quota_badge", "quotaBadge") || "").trim();
+    var perfStatus = pick(perfData, "status") || "ok";
+    var perfSrcLabel = pick(perfData, "source_label", "sourceLabel") || rootSrcLabel || tHud("currentSession");
+    var isStreaming = perfStatus === "streaming";
+    var liveStatus = renderPerformanceStatus(e, view, perfStatus, perfSrcLabel, isStreaming);
+    var turn = renderTurnTokens(e, perfData, isStreaming);
+    var latency = renderTurnLatency(e, perfData, isStreaming, liveStatus);
+    var usage = renderUsageTotals(e, perfData, turn);
 
-  function requestMetrics(force) {
-    if (state.unmounted) {
-      return;
+    renderRoutingTelemetry(e, data, perfData, ctxData, rootSrcKind, quotaBadge);
+    renderSubagents(e, subagentsData);
+
+    renderFoldSummary(e, turn, latency, usage);
+    renderTokenTrace(e, perfData, turn, usage.sessTokens, isStreaming);
+    renderLatencyTrace(e, perfData, latency, isStreaming, liveStatus);
+    renderSessionSummary(e, perfData, ctxData, turn, usage);
+    if (state.observedFooter) {
+      updateCompactMode(state.observedFooter);
     }
-    if (typeof window.__studioBridge !== "function") {
-      if (!state.retryBridgeTimer) {
-        state.retryBridgeTimer = setTimeout(function () {
-          state.retryBridgeTimer = null;
-          requestMetrics(force);
-        }, 180);
-      }
-      return;
-    }
-    var footer = findComposerFooter();
-    var convId = detectConversationId(footer);
-    if (!force && state.metrics && convId === state.lastConversationId) {
-      return;
-    }
-    state.lastConversationId = convId;
-    var reqGen = ++state.metricsGen;
-    var domCtxWin = detectDOMContextWindow(footer);
-    callBridge("get_metrics", { conversationId: convId, domContextWindow: domCtxWin }, 12000)
-      .then(function (res) {
-        if (state.unmounted || !res || reqGen !== state.metricsGen) {
-          return;
-        }
-        var resLang = pick(res, "language");
-        if (resLang) {
-          setHudLanguage(resLang, false);
-        }
-        var resConv = sanitizeConvId(pick(res, "conversation_id", "conversationId") || "");
-        var liveConv = detectConversationId();
-        if (resConv !== liveConv) {
-          return;
-        }
-        var resTs = numVal(pick(res, "updated_at", "updatedAt"), 0);
-        if (resTs > 0 && state.lastAppliedAt > resTs) {
-          return;
-        }
-        if (resTs > 0) {
-          state.lastAppliedAt = resTs;
-        }
-        state.metrics = res;
-        scheduleRenderMetrics(res);
-      })
-      .catch(function () {
-        // 静默忽略后台指标预取失败，避免打扰用户输入
-      });
+  }
+
+  function renderPerformanceStatus(e, view, perfStatus, perfSrcLabel, isStreaming) {
+    var { hasCtx, rootSrcKind, rootSrcLabel, activeSubCount, hostRunning, perfData } = view;
+    var errHint = pick(perfData, "error_hint", "errorHint") || "";
+    var perfActionLabel = String(pick(perfData, "action_label", "actionLabel") || "").trim();
+    var perfActionTarget = String(pick(perfData, "action_target", "actionTarget") || "").trim();
+    var hasAnyLive = isStreaming || activeSubCount > 0 || (hostRunning && !TOP_ALERT_KEYS[perfStatus]);
+    setClassFlag(e.hud, "is-streaming", hasAnyLive);
+    setClassFlag(e.hud, "is-empty", false);
+    setClassFlag(e.top, "is-streaming", hasAnyLive);
+    setClassFlag(e.top, "is-empty", false);
+
+    var liveStatus = resolveTopStatusDisplay({
+      hasPerf: true,
+      hasCtx: hasCtx,
+      rootSrcKind: rootSrcKind,
+      status: perfStatus,
+      srcLabel: perfSrcLabel,
+      actionLabel: perfActionLabel,
+      actionTarget: perfActionTarget,
+      errHint: errHint,
+      activeSubagentCount: activeSubCount,
+      hostRunning: hostRunning
+    });
+    var chipAlertStatus = isStreaming ? perfStatus : ((liveStatus.isSubagentLive || liveStatus.isHostLive) ? "streaming" : perfStatus);
+    applyTopStatusDisplay(
+      e,
+      liveStatus,
+      chipAlertStatus,
+      errHint || (isStreaming && perfActionTarget ? liveStatus.topText + " · " + perfActionTarget : liveStatus.title),
+      perfSrcLabel || rootSrcLabel
+    );
+    return liveStatus;
   }
 
   function findComposerCard(footer) {
@@ -3887,17 +3936,189 @@
     chips.push({ index: idx, key: key || "", label: label, token: token, nodeJSON: cloneJSONValue(nodeJSON) });
   }
 
+  function readLiveLexicalBlocks(editor, liveRoot, domChips, parts) {
+    function walkLiveInline(node, lineParts) {
+      if (!node || typeof node.getType !== "function") {
+        return;
+      }
+      var t = String(node.getType() || "");
+      if (LEXICAL_IGNORED_AUX_TYPES[t]) {
+        return;
+      }
+      if (t === "text") {
+        if (!parts.textTemplate && typeof node.exportJSON === "function") {
+          parts.textTemplate = cloneJSONValue(node.exportJSON());
+          parts.textTemplate.text = "";
+        }
+        var cleanText = String(typeof node.getTextContent === "function" ? node.getTextContent() : "").replace(/[\u200B\uFEFF]/g, "");
+        if (cleanText && lineParts.length > 0 && /\[\[CHIP_\d+(?::[^\]\r\n]*)?\]\]$/.test(lineParts[lineParts.length - 1]) && !/^[\s\n,.!?;:，。！？；：、)]/.test(cleanText)) {
+          lineParts.push(" ");
+        }
+        lineParts.push(cleanText);
+        return;
+      }
+      if (t === "linebreak") {
+        lineParts.push("\n");
+        return;
+      }
+      if (t === "tab") {
+        lineParts.push("\t");
+        return;
+      }
+      if (!LEXICAL_STANDARD_TYPES[t]) {
+        var nKey = typeof node.getKey === "function" ? node.getKey() : "";
+        var liveDom = nKey && typeof editor.getElementByKey === "function" ? editor.getElementByKey(nKey) : null;
+        if (isLexicalMediaNode(t, null, liveDom)) {
+          if (nKey) {
+            parts.preservedMediaKeys.push(nKey);
+          }
+          return;
+        }
+        var nJSON = typeof node.exportJSON === "function" ? node.exportJSON() : { type: t, version: 1 };
+        if (isLexicalMediaNode(t, nJSON, liveDom)) {
+          if (nKey) {
+            parts.preservedMediaKeys.push(nKey);
+          }
+          return;
+        }
+        var nText = "";
+        try {
+          nText = typeof node.getTextContent === "function" ? node.getTextContent() : "";
+        } catch (_) {
+          nText = "";
+        }
+        appendLexicalChipToken(lineParts, parts.chips, nKey, nJSON, domChips, nText);
+        return;
+      }
+      var kids = getLexicalChildrenList(node);
+      for (var c = 0; c < kids.length; c++) {
+        walkLiveInline(kids[c], lineParts);
+      }
+    }
+
+    function walkLiveBlock(node) {
+      if (!node || typeof node.getType !== "function") {
+        return;
+      }
+      var t = String(node.getType() || "");
+      if (t === "paragraph" && !parts.paraTemplate && typeof node.exportJSON === "function") {
+        parts.paraTemplate = cloneJSONValue(node.exportJSON());
+        parts.paraTemplate.children = [];
+      }
+      if (t === "list") {
+        var listKids = getLexicalChildrenList(node);
+        for (var l = 0; l < listKids.length; l++) {
+          walkLiveBlock(listKids[l]);
+        }
+        return;
+      }
+      if (t === "paragraph" || t === "heading" || t === "quote" || t === "listitem" || t === "code") {
+        var lp = [];
+        var kids = getLexicalChildrenList(node);
+        for (var k = 0; k < kids.length; k++) {
+          walkLiveInline(kids[k], lp);
+        }
+        parts.blockLines.push(lp.join(""));
+        return;
+      }
+      var fallbackParts = [];
+      walkLiveInline(node, fallbackParts);
+      if (fallbackParts.length > 0) {
+        parts.blockLines.push(fallbackParts.join(""));
+      }
+    }
+
+    var topNodes = getLexicalChildrenList(liveRoot);
+    for (var r = 0; r < topNodes.length; r++) {
+      walkLiveBlock(topNodes[r]);
+    }
+  }
+
+  function readJSONLexicalBlocks(stateJSON, domChips, parts) {
+    function walkInline(node, lineParts) {
+      if (!node || typeof node !== "object") {
+        return;
+      }
+      var t = String(node.type || "");
+      if (t === "text") {
+        if (!parts.textTemplate) {
+          parts.textTemplate = cloneJSONValue(node);
+          parts.textTemplate.text = "";
+        }
+        var cleanText = String(node.text || "").replace(/[\u200B\uFEFF]/g, "");
+        if (cleanText && lineParts.length > 0 && /\[\[CHIP_\d+(?::[^\]\r\n]*)?\]\]$/.test(lineParts[lineParts.length - 1]) && !/^[\s\n,.!?;:，。！？；：、)]/.test(cleanText)) {
+          lineParts.push(" ");
+        }
+        lineParts.push(cleanText);
+        return;
+      }
+      if (t === "linebreak") {
+        lineParts.push("\n");
+        return;
+      }
+      if (t === "tab") {
+        lineParts.push("\t");
+        return;
+      }
+      if (LEXICAL_IGNORED_AUX_TYPES[t]) {
+        return;
+      }
+      if (!LEXICAL_STANDARD_TYPES[t]) {
+        if (isLexicalMediaNode(t, node, null)) {
+          return;
+        }
+        appendLexicalChipToken(lineParts, parts.chips, "", node, domChips, "");
+        return;
+      }
+      if (Array.isArray(node.children)) {
+        for (var c = 0; c < node.children.length; c++) {
+          walkInline(node.children[c], lineParts);
+        }
+      }
+    }
+
+    function walkBlock(node) {
+      if (!node || typeof node !== "object") {
+        return;
+      }
+      var t = String(node.type || "");
+      if (t === "paragraph" && !parts.paraTemplate) {
+        parts.paraTemplate = cloneJSONValue(node);
+        parts.paraTemplate.children = [];
+      }
+      if (t === "list" && Array.isArray(node.children)) {
+        for (var l = 0; l < node.children.length; l++) {
+          walkBlock(node.children[l]);
+        }
+        return;
+      }
+      if (LEXICAL_STANDARD_TYPES[t] && Array.isArray(node.children) && (t === "paragraph" || t === "heading" || t === "quote" || t === "listitem" || t === "code")) {
+        var lp = [];
+        for (var k = 0; k < node.children.length; k++) {
+          walkInline(node.children[k], lp);
+        }
+        parts.blockLines.push(lp.join(""));
+        return;
+      }
+      var fallbackParts = [];
+      walkInline(node, fallbackParts);
+      if (fallbackParts.length > 0) {
+        parts.blockLines.push(fallbackParts.join(""));
+      }
+    }
+
+    for (var r = 0; r < stateJSON.root.children.length; r++) {
+      walkBlock(stateJSON.root.children[r]);
+    }
+  }
+
   function serializeLexicalWithChips(editor, domChips) {
     try {
       var editorState = editor.getEditorState();
       if (!editorState) {
         return null;
       }
-      var chips = [];
-      var preservedMediaKeys = [];
-      var textTemplate = null;
-      var paraTemplate = null;
-      var blockLines = [];
+      var parts = { chips: [], preservedMediaKeys: [], textTemplate: null, paraTemplate: null, blockLines: [] };
 
       var liveRoot = editorState._nodeMap && typeof editorState._nodeMap.get === "function"
         ? editorState._nodeMap.get("root")
@@ -3909,195 +4130,27 @@
 
       if (liveRoot && typeof liveRoot.getFirstChild === "function" && typeof editorState.read === "function") {
         editorState.read(function () {
-          function walkLiveInline(node, lineParts) {
-            if (!node || typeof node.getType !== "function") {
-              return;
-            }
-            var t = String(node.getType() || "");
-            if (LEXICAL_IGNORED_AUX_TYPES[t]) {
-              return;
-            }
-            if (t === "text") {
-              if (!textTemplate && typeof node.exportJSON === "function") {
-                textTemplate = cloneJSONValue(node.exportJSON());
-                textTemplate.text = "";
-              }
-              var cleanText = String(typeof node.getTextContent === "function" ? node.getTextContent() : "").replace(/[\u200B\uFEFF]/g, "");
-              if (cleanText && lineParts.length > 0 && /\[\[CHIP_\d+(?::[^\]\r\n]*)?\]\]$/.test(lineParts[lineParts.length - 1]) && !/^[\s\n,.!?;:，。！？；：、)]/.test(cleanText)) {
-                lineParts.push(" ");
-              }
-              lineParts.push(cleanText);
-              return;
-            }
-            if (t === "linebreak") {
-              lineParts.push("\n");
-              return;
-            }
-            if (t === "tab") {
-              lineParts.push("\t");
-              return;
-            }
-            if (!LEXICAL_STANDARD_TYPES[t]) {
-              var nKey = typeof node.getKey === "function" ? node.getKey() : "";
-              var liveDom = nKey && typeof editor.getElementByKey === "function" ? editor.getElementByKey(nKey) : null;
-              if (isLexicalMediaNode(t, null, liveDom)) {
-                if (nKey) {
-                  preservedMediaKeys.push(nKey);
-                }
-                return;
-              }
-              var nJSON = typeof node.exportJSON === "function" ? node.exportJSON() : { type: t, version: 1 };
-              if (isLexicalMediaNode(t, nJSON, liveDom)) {
-                if (nKey) {
-                  preservedMediaKeys.push(nKey);
-                }
-                return;
-              }
-              var nText = "";
-              try {
-                nText = typeof node.getTextContent === "function" ? node.getTextContent() : "";
-              } catch (_) {
-                nText = "";
-              }
-              appendLexicalChipToken(lineParts, chips, nKey, nJSON, domChips, nText);
-              return;
-            }
-            var kids = getLexicalChildrenList(node);
-            for (var c = 0; c < kids.length; c++) {
-              walkLiveInline(kids[c], lineParts);
-            }
-          }
-
-          function walkLiveBlock(node) {
-            if (!node || typeof node.getType !== "function") {
-              return;
-            }
-            var t = String(node.getType() || "");
-            if (t === "paragraph" && !paraTemplate && typeof node.exportJSON === "function") {
-              paraTemplate = cloneJSONValue(node.exportJSON());
-              paraTemplate.children = [];
-            }
-            if (t === "list") {
-              var listKids = getLexicalChildrenList(node);
-              for (var l = 0; l < listKids.length; l++) {
-                walkLiveBlock(listKids[l]);
-              }
-              return;
-            }
-            if (t === "paragraph" || t === "heading" || t === "quote" || t === "listitem" || t === "code") {
-              var lp = [];
-              var kids = getLexicalChildrenList(node);
-              for (var k = 0; k < kids.length; k++) {
-                walkLiveInline(kids[k], lp);
-              }
-              blockLines.push(lp.join(""));
-              return;
-            }
-            var fallbackParts = [];
-            walkLiveInline(node, fallbackParts);
-            if (fallbackParts.length > 0) {
-              blockLines.push(fallbackParts.join(""));
-            }
-          }
-
-          var topNodes = getLexicalChildrenList(liveRoot);
-          for (var r = 0; r < topNodes.length; r++) {
-            walkLiveBlock(topNodes[r]);
-          }
+          readLiveLexicalBlocks(editor, liveRoot, domChips, parts);
         });
       } else if (stateJSON && stateJSON.root && Array.isArray(stateJSON.root.children)) {
-        function walkInline(node, lineParts) {
-          if (!node || typeof node !== "object") {
-            return;
-          }
-          var t = String(node.type || "");
-          if (t === "text") {
-            if (!textTemplate) {
-              textTemplate = cloneJSONValue(node);
-              textTemplate.text = "";
-            }
-            var cleanText = String(node.text || "").replace(/[\u200B\uFEFF]/g, "");
-            if (cleanText && lineParts.length > 0 && /\[\[CHIP_\d+(?::[^\]\r\n]*)?\]\]$/.test(lineParts[lineParts.length - 1]) && !/^[\s\n,.!?;:，。！？；：、)]/.test(cleanText)) {
-              lineParts.push(" ");
-            }
-            lineParts.push(cleanText);
-            return;
-          }
-          if (t === "linebreak") {
-            lineParts.push("\n");
-            return;
-          }
-          if (t === "tab") {
-            lineParts.push("\t");
-            return;
-          }
-          if (LEXICAL_IGNORED_AUX_TYPES[t]) {
-            return;
-          }
-          if (!LEXICAL_STANDARD_TYPES[t]) {
-            if (isLexicalMediaNode(t, node, null)) {
-              return;
-            }
-            appendLexicalChipToken(lineParts, chips, "", node, domChips, "");
-            return;
-          }
-          if (Array.isArray(node.children)) {
-            for (var c = 0; c < node.children.length; c++) {
-              walkInline(node.children[c], lineParts);
-            }
-          }
-        }
-
-        function walkBlock(node) {
-          if (!node || typeof node !== "object") {
-            return;
-          }
-          var t = String(node.type || "");
-          if (t === "paragraph" && !paraTemplate) {
-            paraTemplate = cloneJSONValue(node);
-            paraTemplate.children = [];
-          }
-          if (t === "list" && Array.isArray(node.children)) {
-            for (var l = 0; l < node.children.length; l++) {
-              walkBlock(node.children[l]);
-            }
-            return;
-          }
-          if (LEXICAL_STANDARD_TYPES[t] && Array.isArray(node.children) && (t === "paragraph" || t === "heading" || t === "quote" || t === "listitem" || t === "code")) {
-            var lp = [];
-            for (var k = 0; k < node.children.length; k++) {
-              walkInline(node.children[k], lp);
-            }
-            blockLines.push(lp.join(""));
-            return;
-          }
-          var fallbackParts = [];
-          walkInline(node, fallbackParts);
-          if (fallbackParts.length > 0) {
-            blockLines.push(fallbackParts.join(""));
-          }
-        }
-
-        for (var r = 0; r < stateJSON.root.children.length; r++) {
-          walkBlock(stateJSON.root.children[r]);
-        }
+        readJSONLexicalBlocks(stateJSON, domChips, parts);
       } else {
         return null;
       }
 
-      var fullText = blockLines.join("\n")
+      var fullText = parts.blockLines.join("\n")
         .replace(/[ \t]+\n/g, "\n")
         .replace(/\n{3,}/g, "\n\n")
         .trim();
 
       return {
         text: fullText,
-        chips: chips,
+        chips: parts.chips,
         lexicalSnapshot: {
           stateJSON: stateJSON,
-          preservedMediaKeys: preservedMediaKeys,
-          textTemplate: textTemplate || { detail: 0, format: 0, mode: "normal", style: "", type: "text", version: 1, text: "" },
-          paraTemplate: paraTemplate || { children: [], direction: "ltr", format: "", indent: 0, type: "paragraph", version: 1, textFormat: 0, textStyle: "" }
+          preservedMediaKeys: parts.preservedMediaKeys,
+          textTemplate: parts.textTemplate || { detail: 0, format: 0, mode: "normal", style: "", type: "text", version: 1, text: "" },
+          paraTemplate: parts.paraTemplate || { children: [], direction: "ltr", format: "", indent: 0, type: "paragraph", version: 1, textFormat: 0, textStyle: "" }
         }
       };
     } catch (_) {
@@ -4747,6 +4800,64 @@
     }
   }
 
+  function indexLiveLexicalNodes(lexicalEditor, activeState, oldTopNodes, mediaKeySet, chips) {
+    var fallbackChipList = [];
+    var preservedMediaNodes = [];
+    function isDirectRootChild(target) {
+      for (var rt = 0; rt < oldTopNodes.length; rt++) {
+        if (oldTopNodes[rt] === target) {
+          return true;
+        }
+      }
+      return false;
+    }
+    function collectOldChips(node) {
+      if (!node || typeof node.getType !== "function") {
+        return;
+      }
+      var t = String(node.getType() || "");
+      if (LEXICAL_IGNORED_AUX_TYPES[t]) {
+        return;
+      }
+      var nKey = typeof node.getKey === "function" ? node.getKey() : "";
+      var liveDom = nKey && typeof lexicalEditor.getElementByKey === "function" ? lexicalEditor.getElementByKey(nKey) : null;
+      if ((nKey && mediaKeySet[nKey]) || (!LEXICAL_STANDARD_TYPES[t] && isLexicalMediaNode(t, null, liveDom))) {
+        preservedMediaNodes.push({
+          node: node,
+          topLevel: isDirectRootChild(node)
+        });
+        return;
+      }
+      if (!LEXICAL_STANDARD_TYPES[t]) {
+        fallbackChipList.push(node);
+        return;
+      }
+      var kids = getLexicalChildrenList(node);
+      for (var k = 0; k < kids.length; k++) {
+        collectOldChips(kids[k]);
+      }
+    }
+    for (var o = 0; o < oldTopNodes.length; o++) {
+      collectOldChips(oldTopNodes[o]);
+    }
+
+    var liveChipsByIdx = {};
+    if (chips) {
+      for (var c = 0; c < chips.length; c++) {
+        var foundNode = null;
+        if (chips[c].key && activeState._nodeMap.has(chips[c].key)) {
+          foundNode = activeState._nodeMap.get(chips[c].key);
+        } else if (fallbackChipList[c]) {
+          foundNode = fallbackChipList[c];
+        }
+        if (foundNode) {
+          liveChipsByIdx[c] = foundNode;
+        }
+      }
+    }
+    return { liveChipsByIdx, preservedMediaNodes };
+  }
+
   function applyLexicalUpdateTree(inputEl, lexicalEditor, built, chips, lexicalSnapshot) {
     if (typeof lexicalEditor.update !== "function" || !lexicalEditor._nodes || typeof lexicalEditor._nodes.get !== "function") {
       return false;
@@ -4780,60 +4891,7 @@
         }
 
         var oldTopNodes = getLexicalChildrenList(root);
-        var fallbackChipList = [];
-        var preservedMediaNodes = [];
-        function isDirectRootChild(target) {
-          for (var rt = 0; rt < oldTopNodes.length; rt++) {
-            if (oldTopNodes[rt] === target) {
-              return true;
-            }
-          }
-          return false;
-        }
-        function collectOldChips(node) {
-          if (!node || typeof node.getType !== "function") {
-            return;
-          }
-          var t = String(node.getType() || "");
-          if (LEXICAL_IGNORED_AUX_TYPES[t]) {
-            return;
-          }
-          var nKey = typeof node.getKey === "function" ? node.getKey() : "";
-          var liveDom = nKey && typeof lexicalEditor.getElementByKey === "function" ? lexicalEditor.getElementByKey(nKey) : null;
-          if ((nKey && mediaKeySet[nKey]) || (!LEXICAL_STANDARD_TYPES[t] && isLexicalMediaNode(t, null, liveDom))) {
-            preservedMediaNodes.push({
-              node: node,
-              topLevel: isDirectRootChild(node)
-            });
-            return;
-          }
-          if (!LEXICAL_STANDARD_TYPES[t]) {
-            fallbackChipList.push(node);
-            return;
-          }
-          var kids = getLexicalChildrenList(node);
-          for (var k = 0; k < kids.length; k++) {
-            collectOldChips(kids[k]);
-          }
-        }
-        for (var o = 0; o < oldTopNodes.length; o++) {
-          collectOldChips(oldTopNodes[o]);
-        }
-
-        var liveChipsByIdx = {};
-        if (chips) {
-          for (var c = 0; c < chips.length; c++) {
-            var foundNode = null;
-            if (chips[c].key && activeState._nodeMap.has(chips[c].key)) {
-              foundNode = activeState._nodeMap.get(chips[c].key);
-            } else if (fallbackChipList[c]) {
-              foundNode = fallbackChipList[c];
-            }
-            if (foundNode) {
-              liveChipsByIdx[c] = foundNode;
-            }
-          }
-        }
+        var { liveChipsByIdx, preservedMediaNodes } = indexLiveLexicalNodes(lexicalEditor, activeState, oldTopNodes, mediaKeySet, chips);
 
         var builtParaInstances = [];
         for (var i = 0; i < built.specs.length; i++) {
@@ -5317,6 +5375,91 @@
     }
   }
 
+  function applyOptimizeReply(res, request) {
+    var { originKey, entry, myGen, inputEl, originNormalized, originChips } = request;
+    if (state.unmounted || myGen !== entry.gen) {
+      return;
+    }
+    var optimized = pick(res, "optimized_text", "optimizedText", "optimized_prompt", "optimizedPrompt", "text", "result");
+    if (typeof optimized !== "string" || !optimized.trim()) {
+      throw new Error(tHud("optEmptyResult"));
+    }
+    var optimizedText = optimized.trim();
+
+    if (getOptimizeScopeKey(state.observedFooter) !== originKey) {
+      entry.optimizing = false;
+      entry.activeReqId = "";
+      entry.mode = "idle";
+      return;
+    }
+
+    var targetInput = (inputEl && inputEl.isConnected ? inputEl : null) || findComposerInput();
+    var liveSerialized = serializeInputWithChips(targetInput);
+    var liveText = liveSerialized.text;
+    if (!liveText) {
+      setOptimizeSessionState(originKey, "idle");
+      showToast(tHud("optInputCleared"), 2000);
+      return;
+    }
+    if (normalizeComparableInput(liveText) !== originNormalized) {
+      setOptimizeSessionState(originKey, "idle");
+      showToast(tHud("optInputChanged"), 2200);
+      return;
+    }
+
+    var finishSuccess = function (written) {
+      if (state.unmounted || myGen !== entry.gen) {
+        return;
+      }
+      if (getOptimizeScopeKey(state.observedFooter) !== originKey) {
+        entry.optimizing = false;
+        entry.activeReqId = "";
+        entry.mode = "idle";
+        return;
+      }
+      if (!written) {
+        return copyTextToClipboard(formatChipsForClipboard(optimizedText, originChips)).then(function (copied) {
+          if (state.unmounted || myGen !== entry.gen) {
+            return;
+          }
+          if (getOptimizeScopeKey(state.observedFooter) !== originKey) {
+            entry.optimizing = false;
+            entry.activeReqId = "";
+            entry.mode = "idle";
+            return;
+          }
+          setOptimizeSessionState(originKey, "error");
+          showToast(copied ? tHud("optCopiedFallback") : tHud("optWriteFailed"), 3200);
+          scheduleOptimizeBtnReset(originKey, myGen, 2000);
+        });
+      }
+      syncOptimizeButtonVisibility(state.observedFooter);
+      setOptimizeSessionState(originKey, "success");
+      var usedModel = pick(res, "model_id", "modelId", "model") || "";
+      var durMs = pick(res, "duration_ms", "durationMs");
+      var msg = normalizeComparableInput(optimizedText) === originNormalized ? tHud("optAlreadyClear") : tHud("optDone");
+      if (usedModel) {
+        msg += " · " + usedModel;
+      }
+      if (durMs) {
+        msg += " (" + formatDurationMs(durMs) + ")";
+      }
+      showToast(msg, 2400);
+      scheduleOptimizeBtnReset(originKey, myGen, 1600);
+    };
+
+    if (normalizeComparableInput(optimizedText) === originNormalized) {
+      placeCaretAtEnd(targetInput);
+      return finishSuccess(true);
+    }
+
+    var writeResult = writeBackInputText(targetInput, optimizedText, originChips, liveSerialized.lexicalSnapshot);
+    if (writeResult && typeof writeResult.then === "function") {
+      return writeResult.then(finishSuccess);
+    }
+    return finishSuccess(Boolean(writeResult));
+  }
+
   function handleOptimizeClick() {
     if (state.unmounted) {
       return;
@@ -5350,90 +5493,11 @@
     entry.optimizing = true;
     setOptimizeSessionState(originKey, "loading");
 
+    var request = { originKey, entry, myGen, inputEl, originNormalized, originChips };
     // The backend has 60 s including retries. Allow the final CDP reply time to arrive.
     callBridge("optimize_prompt", { text: rawText, conversationId: originConvId }, 70000, reqId)
       .then(function (res) {
-        if (state.unmounted || myGen !== entry.gen) {
-          return;
-        }
-        var optimized = pick(res, "optimized_text", "optimizedText", "optimized_prompt", "optimizedPrompt", "text", "result");
-        if (typeof optimized !== "string" || !optimized.trim()) {
-          throw new Error(tHud("optEmptyResult"));
-        }
-        var optimizedText = optimized.trim();
-
-        if (getOptimizeScopeKey(state.observedFooter) !== originKey) {
-          entry.optimizing = false;
-          entry.activeReqId = "";
-          entry.mode = "idle";
-          return;
-        }
-
-        var targetInput = (inputEl && inputEl.isConnected ? inputEl : null) || findComposerInput();
-        var liveSerialized = serializeInputWithChips(targetInput);
-        var liveText = liveSerialized.text;
-        if (!liveText) {
-          setOptimizeSessionState(originKey, "idle");
-          showToast(tHud("optInputCleared"), 2000);
-          return;
-        }
-        if (normalizeComparableInput(liveText) !== originNormalized) {
-          setOptimizeSessionState(originKey, "idle");
-          showToast(tHud("optInputChanged"), 2200);
-          return;
-        }
-
-        var finishSuccess = function (written) {
-          if (state.unmounted || myGen !== entry.gen) {
-            return;
-          }
-          if (getOptimizeScopeKey(state.observedFooter) !== originKey) {
-            entry.optimizing = false;
-            entry.activeReqId = "";
-            entry.mode = "idle";
-            return;
-          }
-          if (!written) {
-            return copyTextToClipboard(formatChipsForClipboard(optimizedText, originChips)).then(function (copied) {
-              if (state.unmounted || myGen !== entry.gen) {
-                return;
-              }
-              if (getOptimizeScopeKey(state.observedFooter) !== originKey) {
-                entry.optimizing = false;
-                entry.activeReqId = "";
-                entry.mode = "idle";
-                return;
-              }
-              setOptimizeSessionState(originKey, "error");
-              showToast(copied ? tHud("optCopiedFallback") : tHud("optWriteFailed"), 3200);
-              scheduleOptimizeBtnReset(originKey, myGen, 2000);
-            });
-          }
-          syncOptimizeButtonVisibility(state.observedFooter);
-          setOptimizeSessionState(originKey, "success");
-          var usedModel = pick(res, "model_id", "modelId", "model") || "";
-          var durMs = pick(res, "duration_ms", "durationMs");
-          var msg = normalizeComparableInput(optimizedText) === originNormalized ? tHud("optAlreadyClear") : tHud("optDone");
-          if (usedModel) {
-            msg += " · " + usedModel;
-          }
-          if (durMs) {
-            msg += " (" + formatDurationMs(durMs) + ")";
-          }
-          showToast(msg, 2400);
-          scheduleOptimizeBtnReset(originKey, myGen, 1600);
-        };
-
-        if (normalizeComparableInput(optimizedText) === originNormalized) {
-          placeCaretAtEnd(targetInput);
-          return finishSuccess(true);
-        }
-
-        var writeResult = writeBackInputText(targetInput, optimizedText, originChips, liveSerialized.lexicalSnapshot);
-        if (writeResult && typeof writeResult.then === "function") {
-          return writeResult.then(finishSuccess);
-        }
-        return finishSuccess(Boolean(writeResult));
+        return applyOptimizeReply(res, request);
       })
       .catch(function (err) {
         if (state.unmounted || myGen !== entry.gen) {
@@ -6624,24 +6688,7 @@
     }
   }
 
-  window.__studioHudUnmount = function () {
-    state.unmounted = true;
-    state.metricsGen += 1;
-    if (state.optimizeByConv && typeof state.optimizeByConv.forEach === "function") {
-      state.optimizeByConv.forEach(function (entry) {
-        if (entry) {
-          entry.gen += 1;
-          entry.optimizing = false;
-          entry.activeReqId = "";
-          entry.mode = "idle";
-          if (entry.resetTimer) {
-            clearTimeout(entry.resetTimer);
-            entry.resetTimer = null;
-          }
-        }
-      });
-      state.optimizeByConv.clear();
-    }
+  function cancelHudTimers() {
     if (state.remountTimer) {
       clearTimeout(state.remountTimer);
       state.remountTimer = null;
@@ -6686,6 +6733,9 @@
       state.rafId = 0;
     }
     state.pendingRenderData = null;
+  }
+
+  function detachHudObserversAndEvents() {
     if (state.observer) {
       state.observer.disconnect();
       state.observer = null;
@@ -6724,6 +6774,28 @@
       state.origPushState = null;
       state.origReplaceState = null;
     }
+  }
+
+  window.__studioHudUnmount = function () {
+    state.unmounted = true;
+    state.metricsGen += 1;
+    if (state.optimizeByConv && typeof state.optimizeByConv.forEach === "function") {
+      state.optimizeByConv.forEach(function (entry) {
+        if (entry) {
+          entry.gen += 1;
+          entry.optimizing = false;
+          entry.activeReqId = "";
+          entry.mode = "idle";
+          if (entry.resetTimer) {
+            clearTimeout(entry.resetTimer);
+            entry.resetTimer = null;
+          }
+        }
+      });
+      state.optimizeByConv.clear();
+    }
+    cancelHudTimers();
+    detachHudObserversAndEvents();
     state.pending.forEach(function (entry) {
       clearTimeout(entry.timer);
       entry.reject(new Error(tHud("errHudUnmounted")));

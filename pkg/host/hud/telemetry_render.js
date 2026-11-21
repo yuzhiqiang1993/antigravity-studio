@@ -1,0 +1,170 @@
+  function renderMetrics(data) {
+    if (!state.els || !data) {
+      return;
+    }
+    var e = state.els;
+    var ctxData = pick(data, "context", "breakdown");
+    var perfData = pick(data, "performance", "metrics");
+    var rootSrcKind = pick(data, "source_kind", "sourceKind") || "";
+    var rootSrcLabel = pick(data, "source_label", "sourceLabel") || "";
+
+    var curOptEntry = state.optimizeByConv.size > 0
+      ? state.optimizeByConv.get(getOptimizeScopeKey(state.observedFooter))
+      : null;
+    if (!(curOptEntry && curOptEntry.optimizing) && e.optBtn && !e.optBtn.classList.contains("is-success") && !e.optBtn.classList.contains("is-error")) {
+      syncOptimizeTooltip("idle");
+    }
+
+    // 1. 渲染底部上下文窗口环与比例摘要（已用/上限合并于底部圆环旁）
+    var hasCtx = rootSrcKind !== "empty" && hasSnapshotFields(ctxData);
+    renderContextRing(e, ctxData, perfData, hasCtx, rootSrcLabel);
+
+    // 2. 渲染顶部外槽顶眉（全链路调度身份链 + 所属子代理 + 纯数字遥测轨）与折叠摘要
+    var subagentsData = pick(data, "subagents");
+    var activeSubCount = subagentsData ? Math.max(0, numVal(pick(subagentsData, "active_count", "activeCount"), 0)) : 0;
+    var hostRunning = detectHostComposerRunning(state.observedFooter || findComposerFooter());
+    state.lastHostRunning = hostRunning;
+    var view = { data, ctxData, perfData, rootSrcKind, rootSrcLabel, hasCtx, subagentsData, activeSubCount, hostRunning };
+    var hasPerf = rootSrcKind !== "empty" && hasSnapshotFields(perfData);
+    if (!hasPerf) {
+      renderWithoutPerformance(e, view);
+      return;
+    }
+    renderPerformanceMetrics(e, view);
+  }
+
+  function renderWithoutPerformance(e, view) {
+    var { data, ctxData, rootSrcKind, rootSrcLabel, hasCtx, subagentsData, activeSubCount, hostRunning } = view;
+    stopLiveDurationTimer();
+    state.liveTimerAnchor = null;
+    state.liveLatencyBase = null;
+    var dataConvId = sanitizeConvId(pick(data, "conversation_id", "conversationId") || "");
+    var isUnboundNewChat = rootSrcKind === "empty" && !dataConvId && !state.lastConversationId;
+    var emptyHasSubLive = !isUnboundNewChat && (activeSubCount > 0 || hostRunning);
+    var subOnlyTokens = isUnboundNewChat ? 0 : (subagentsData ? numVal(pick(subagentsData, "total_tokens", "totalTokens"), 0) : 0);
+    var subOnlyCost = isUnboundNewChat ? 0 : (subagentsData ? numVal(pick(subagentsData, "estimated_cost_usd", "estimatedCostUsd"), 0) : 0);
+    var hasRouting = rootSrcKind !== "empty" && hasSnapshotFields(data.routing);
+    var empty = isUnboundNewChat || (!hasCtx && !emptyHasSubLive && !hasRouting && subOnlyTokens <= 0 && subOnlyCost <= 0);
+    setClassFlag(e.hud, "is-streaming", emptyHasSubLive);
+    setClassFlag(e.hud, "is-empty", empty);
+    setClassFlag(e.top, "is-streaming", emptyHasSubLive);
+    setClassFlag(e.top, "is-empty", empty);
+    var emptyStatus = resolveTopStatusDisplay({
+      hasPerf: false,
+      hasCtx: hasCtx,
+      rootSrcKind: rootSrcKind,
+      srcLabel: rootSrcLabel,
+      activeSubagentCount: isUnboundNewChat ? 0 : activeSubCount,
+      hostRunning: isUnboundNewChat ? false : hostRunning
+    });
+    applyTopStatusDisplay(e, emptyStatus, (emptyStatus.isSubagentLive || emptyStatus.isHostLive) ? "streaming" : "", emptyStatus.title, rootSrcLabel || emptyStatus.popBadge);
+    renderRoutingTelemetry(e, data, null, ctxData, rootSrcKind, "");
+    renderSubagents(e, subagentsData);
+
+    setKVItem(e.inKV, "-", "", true);
+    setKVItem(e.outKV, "-", "", true);
+    setClassFlag(e.outKV.val, "is-live", false);
+    setKVItem(e.cacheKV, "-", "", true);
+    setKVItem(e.ttftKV, "-", "", true);
+    setKVItem(e.durKV, "-", "", true);
+    setClassFlag(e.durKV.val, "is-live", false);
+    setKVItem(e.tpsKV, "-", "", true);
+    setClassFlag(e.tpsKV.val, "is-live", false);
+    setKVItem(e.usageKV, subOnlyTokens > 0 ? formatTokens(subOnlyTokens) : "-", subOnlyTokens > 0 ? tHud("subagentUsageTip", { val: formatTokens(subOnlyTokens) }) : "", subOnlyTokens <= 0);
+    setKVItem(e.costKV, subOnlyCost > 0 ? formatCost(subOnlyCost) : "-", subOnlyCost > 0 ? tHud("subagentCostTip", { val: formatCost(subOnlyCost) }) : "", subOnlyCost <= 0);
+
+    setTextIfChanged(e.foldSumIO, "-");
+    setTextIfChanged(e.foldSumCache, "-");
+    setTextIfChanged(e.foldSumLatency, "-");
+    renderSessionAverages(e, 0, 0, 0);
+    var subFoldParts = [];
+    if (subOnlyTokens > 0) subFoldParts.push(formatTokens(subOnlyTokens));
+    if (subOnlyCost > 0) subFoldParts.push(formatCost(subOnlyCost));
+    setTextIfChanged(e.foldSumUsage, subFoldParts.length > 0 ? subFoldParts.join(" · ") : "-");
+
+    setTraceCell(e.mxInput.turn, "-", "", "", "");
+    setTraceCell(e.mxInput.sess, "-", "", "", "");
+    setTraceCell(e.mxCache.turn, "-", "", "", "");
+    setTraceCell(e.mxCache.sess, "-", "", "", "");
+    setTraceCell(e.mxOutput.turn, "-", "", "", "");
+    setTraceCell(e.mxOutput.sess, "-", "", "", "");
+    setTraceCell(e.mxTtft.turn, "-", "", "", "");
+    setTraceCell(e.mxTtft.sess, "-", "", "", "");
+    setTraceCell(e.mxDur.turn, "-", "", "", "");
+    setTraceCell(e.mxDur.sess, "-", "", "", "");
+    setTraceCell(e.mxTps.turn, "-", "", "", "");
+    setTraceCell(e.mxTps.sess, "-", "", "", "");
+    var noPerfSteps = ctxData ? numVal(pick(ctxData, "steps_count", "stepsCount"), 0) : 0;
+    var noPerfText = noPerfSteps > 0 ? formatStepsLabel(noPerfSteps) : "";
+    setTextIfChanged(e.stepsTail, noPerfText);
+    setClassFlag(e.stepsTail, "is-hidden", !noPerfText);
+    e.stepsTail.title = noPerfSteps > 0 ? tHud("stepsOnlyTitle", { count: noPerfSteps }) : "";
+    var subHeroUsage = subOnlyTokens > 0 ? formatTokens(subOnlyTokens) : "-";
+    setTextIfChanged(e.popTotalUsage, subHeroUsage);
+    setClassFlag(e.popTotalUsage, "is-muted", subHeroUsage === "-");
+    setTextIfChanged(e.heroUsageSub, noPerfText || "-");
+    var subHeroCost = subOnlyCost > 0 ? formatCost(subOnlyCost) : "-";
+    setTextIfChanged(e.heroSessCost, subHeroCost);
+    setClassFlag(e.heroSessCost, "is-muted", subHeroCost === "-");
+    setTextIfChanged(e.heroTurnCostSub, tHud("turnCost", { val: "-" }));
+    if (state.observedFooter) {
+      updateCompactMode(state.observedFooter);
+    }
+  }
+
+  function renderPerformanceMetrics(e, view) {
+    var { data, perfData, ctxData, rootSrcKind, rootSrcLabel, subagentsData } = view;
+    var quotaBadge = String(pick(perfData, "quota_badge", "quotaBadge") || "").trim();
+    var perfStatus = pick(perfData, "status") || "ok";
+    var perfSrcLabel = pick(perfData, "source_label", "sourceLabel") || rootSrcLabel || tHud("currentSession");
+    var isStreaming = perfStatus === "streaming";
+    var liveStatus = renderPerformanceStatus(e, view, perfStatus, perfSrcLabel, isStreaming);
+    var turn = renderTurnTokens(e, perfData, isStreaming);
+    var latency = renderTurnLatency(e, perfData, isStreaming, liveStatus);
+    var usage = renderUsageTotals(e, perfData, turn);
+
+    renderRoutingTelemetry(e, data, perfData, ctxData, rootSrcKind, quotaBadge);
+    renderSubagents(e, subagentsData);
+
+    renderFoldSummary(e, turn, latency, usage);
+    renderTokenTrace(e, perfData, turn, usage.sessTokens, isStreaming);
+    renderLatencyTrace(e, perfData, latency, isStreaming, liveStatus);
+    renderSessionSummary(e, perfData, ctxData, turn, usage);
+    if (state.observedFooter) {
+      updateCompactMode(state.observedFooter);
+    }
+  }
+
+  function renderPerformanceStatus(e, view, perfStatus, perfSrcLabel, isStreaming) {
+    var { hasCtx, rootSrcKind, rootSrcLabel, activeSubCount, hostRunning, perfData } = view;
+    var errHint = pick(perfData, "error_hint", "errorHint") || "";
+    var perfActionLabel = String(pick(perfData, "action_label", "actionLabel") || "").trim();
+    var perfActionTarget = String(pick(perfData, "action_target", "actionTarget") || "").trim();
+    var hasAnyLive = isStreaming || activeSubCount > 0 || (hostRunning && !TOP_ALERT_KEYS[perfStatus]);
+    setClassFlag(e.hud, "is-streaming", hasAnyLive);
+    setClassFlag(e.hud, "is-empty", false);
+    setClassFlag(e.top, "is-streaming", hasAnyLive);
+    setClassFlag(e.top, "is-empty", false);
+
+    var liveStatus = resolveTopStatusDisplay({
+      hasPerf: true,
+      hasCtx: hasCtx,
+      rootSrcKind: rootSrcKind,
+      status: perfStatus,
+      srcLabel: perfSrcLabel,
+      actionLabel: perfActionLabel,
+      actionTarget: perfActionTarget,
+      errHint: errHint,
+      activeSubagentCount: activeSubCount,
+      hostRunning: hostRunning
+    });
+    var chipAlertStatus = isStreaming ? perfStatus : ((liveStatus.isSubagentLive || liveStatus.isHostLive) ? "streaming" : perfStatus);
+    applyTopStatusDisplay(
+      e,
+      liveStatus,
+      chipAlertStatus,
+      errHint || (isStreaming && perfActionTarget ? liveStatus.topText + " · " + perfActionTarget : liveStatus.title),
+      perfSrcLabel || rootSrcLabel
+    );
+    return liveStatus;
+  }
