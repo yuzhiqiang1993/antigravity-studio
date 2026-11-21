@@ -60,7 +60,7 @@ func ResolveHostKey(host *model.AccountInfo, dCtx model.AccountDecisionContext) 
 	return strings.TrimSpace(dCtx.HostAccountEmail)
 }
 
-// InferHostAccount 在未显式传入宿主主号时推断 effective host（对齐 CMP getEffectiveHostAccount）：
+// InferHostAccount 在未显式传入宿主主号时推断 effective host：
 // 优先当前激活账号，其次首个可用账号，最后首个账号。
 func InferHostAccount(accounts []model.AccountInfo) *model.AccountInfo {
 	for i := range accounts {

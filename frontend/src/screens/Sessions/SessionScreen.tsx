@@ -32,8 +32,7 @@ import { getSessionRefreshDelay, resolveAutoRefreshAfterSaveFailure } from './au
 import { mapSessionItems } from './sessionMapping';
 
 /**
- * Antigravity Studio 桌面端会话管理主屏 (SessionScreen)
- * （1:1 对齐 CMP `ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/session/screens/SessionScreen.kt`）。
+ * Antigravity Studio 桌面端会话管理主屏 (SessionScreen)。
  */
 export const SessionScreen: React.FC = () => {
   const { t } = useTranslation();

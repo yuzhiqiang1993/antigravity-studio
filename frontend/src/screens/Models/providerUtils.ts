@@ -1,6 +1,6 @@
 import type { PresetProviderTemplate, ProviderProtocol, TokenLimitOption } from './types';
 
-/** 输入上下文窗口快捷选项（1:1 对齐 CMP `INPUT_TOKEN_LIMIT_OPTIONS`）。 */
+/** 输入上下文窗口快捷选项。 */
 export const INPUT_TOKEN_LIMIT_OPTIONS: TokenLimitOption[] = [
   { limit: 131_072, label: '128K' },
   { limit: 200_000, label: '200K' },
@@ -11,7 +11,7 @@ export const INPUT_TOKEN_LIMIT_OPTIONS: TokenLimitOption[] = [
   { limit: 2_097_152, label: '2M' },
 ];
 
-/** 输出上限快捷选项（1:1 对齐 CMP `OUTPUT_TOKEN_LIMIT_OPTIONS`）。 */
+/** 输出上限快捷选项。 */
 export const OUTPUT_TOKEN_LIMIT_OPTIONS: TokenLimitOption[] = [
   { limit: 2_048, label: '2K' },
   { limit: 4_096, label: '4K' },
@@ -22,7 +22,7 @@ export const OUTPUT_TOKEN_LIMIT_OPTIONS: TokenLimitOption[] = [
   { limit: 131_072, label: '128K' },
 ];
 
-/** 协议展示顺序与标签（1:1 对齐 CMP `ProviderConnectionStep` protocolOptions）。 */
+/** 协议展示顺序与标签。 */
 export const PROTOCOL_OPTIONS: { protocol: ProviderProtocol; label: string }[] = [
   { protocol: 'openai_chat_completions', label: 'OpenAI · Chat Completions' },
   { protocol: 'openai_responses', label: 'OpenAI · Responses API' },
@@ -31,7 +31,7 @@ export const PROTOCOL_OPTIONS: { protocol: ProviderProtocol; label: string }[] =
 ];
 
 /**
- * 格式化 Token 上限展示（1:1 对齐 CMP `formatTokenDisplay`）：
+ * 格式化 Token 上限展示：
  * 优先命中快捷选项标签，否则按 1M / 1000K / 1024K 逐级降档。
  */
 export function formatTokenDisplay(limit?: number | null, notSetText = '--'): string {
@@ -50,7 +50,7 @@ export function formatTokenDisplay(limit?: number | null, notSetText = '--'): st
   return String(limit);
 }
 
-/** 规范化 Base URL（1:1 对齐 CMP `normalizeBaseUrl`，本地地址补 http，其余补 https）。 */
+/** 规范化 Base URL。 */
 export function normalizeBaseUrl(url: string): string {
   const trimmed = url.trim();
   if (!trimmed) return '';
@@ -71,7 +71,7 @@ function hasApiVersionSegment(base: string): boolean {
   }
 }
 
-/** 依据 Base URL 与协议推断模型列表 / 生成对话端点（1:1 对齐 CMP `suggestedEndpoints`）。 */
+/** 依据 Base URL 与协议推断模型列表 / 生成对话端点。 */
 export function suggestedEndpoints(baseUrl: string, protocol: ProviderProtocol): { models: string; generate: string } {
   const normalized = normalizeBaseUrl(baseUrl);
   const base = normalized.replace(/\/+$/, '');
@@ -112,13 +112,11 @@ export function isSuggestedEndpoint(endpoint: string, baseUrl: string, kind: 'mo
 }
 
 /**
- * 解析超时文本并按 CMP 语义钳制（1:1 对齐 `ProviderEditorDialog` 的秒→毫秒换算）。
- *
- * Kotlin 语义：
- *   connect  : (toLongOrNull ?: 30).coerceAtLeast(1)  * 1000
- *   streamIdle: (toLongOrNull ?: 600).coerceAtLeast(5) * 1000
- *   request   : (toLongOrNull ?: 600).coerceAtLeast(1)  * 1000
- * 注意合法负值/0 在 Kotlin 中会被下限吸收，而不是回落到默认值。
+ * 解析超时文本（秒→毫秒）并按字段下限钳制：
+ *   connect   : 默认 30s，下限 1s
+ *   streamIdle: 默认 600s，下限 5s
+ *   request   : 默认 600s，下限 1s
+ * 合法负值/0 会被下限吸收，而不是回落到默认值。
  */
 export function resolveTimeoutMs(
   text: string,
@@ -130,14 +128,14 @@ export function resolveTimeoutMs(
   return seconds * 1000;
 }
 
-/** 解析最大重试次数并按 CMP 语义钳制到 0..10（默认 2）。 */
+/** 解析最大重试次数并钳制到 0..10（默认 2）。 */
 export function resolveMaxRetries(text: string): number {
   const parsed = Number.parseInt(text.trim(), 10);
   if (!Number.isFinite(parsed)) return 2;
   return Math.min(10, Math.max(0, parsed));
 }
 
-/** 依据 Base URL 主机名反查命中的预设 id（1:1 对齐 CMP `detectPresetId`）。 */
+/** 依据 Base URL 主机名反查命中的预设 id。 */
 export function detectPresetId(baseUrl: string, presets: PresetProviderTemplate[]): string | null {
   const host = extractHost(baseUrl);
   if (!host) return null;
@@ -181,7 +179,7 @@ export function vertexEndpointPreview(baseUrl: string, projectId: string, locati
   return `https://${targetHost}/v1/projects/${projectId.trim() || '{project}'}/locations/${loc}/publishers/google/models/{model}:generateContent`;
 }
 
-/** 协议说明文案 key（1:1 对齐 CMP `ProviderConnectionStep` 的协议描述分支）。 */
+/** 协议说明文案 key。 */
 export type ProtocolDescriptionKey =
   | 'providerProtocolOpenAIChatDesc'
   | 'providerProtocolAnthropicDesc'
@@ -206,13 +204,13 @@ export function protocolShortLabel(protocol: string): string {
   return protocol.replace(/_/g, ' ').toUpperCase();
 }
 
-/** 生成模型绑定唯一 id（1:1 对齐 CMP `Uuid.random().toString()`）。 */
+/** 生成模型绑定唯一 id。 */
 export function createBindingId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
   return `${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 10)}`;
 }
 
-/** 千分位数字格式化（1:1 对齐 CMP `UsageNumberFormatter.formatCount`）。 */
+/** 千分位数字格式化。 */
 export function formatCommaNumber(value: number): string {
   if (!Number.isFinite(value)) return '0';
   const rounded = Math.trunc(value);
@@ -222,8 +220,7 @@ export function formatCommaNumber(value: number): string {
 /**
  * 填充 i18n 模板占位符。
  *
- * 字典来自 CMP Kotlin 字符串模板的直译，同时存在 `$name` 与 `${name}` 两种写法，
- * 这里统一替换，避免出现 `$name` 原样漏出的占位符文案。
+ * 词典同时存在 `$name` 与 `${name}` 两种写法，这里统一替换，避免占位符原样漏出。
  */
 export function fillTemplate(template: string, params: Record<string, string | number>): string {
   if (!template) return '';

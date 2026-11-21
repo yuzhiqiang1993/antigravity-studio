@@ -92,7 +92,7 @@ func (s *ClaudeScreeningService) testAccountClaude(
 	return model.ProviderStatusAvailable, nil
 }
 
-// executeRound 执行单轮发信（1:1 对齐 Kotlin ClaudeTestExecutor.executeRound）。
+// executeRound 执行单轮发信。
 func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model.AccountInfo, m ClaudeModelOption, round int, token, projectID string) error {
 	client := s.clientFor(&account)
 	var lastErr error
@@ -209,7 +209,7 @@ func (s *ClaudeScreeningService) postClaudeProbe(ctx context.Context, client *ht
 	return resp.StatusCode, string(data), nil
 }
 
-// resolveProjectID 解析 CloudCode 项目 ID（1:1 对齐 Kotlin resolveProjectId）。
+// resolveProjectID 解析 CloudCode 项目 ID。
 func (s *ClaudeScreeningService) resolveProjectID(ctx context.Context, account model.AccountInfo, token string) string {
 	client := s.clientFor(&account)
 
@@ -276,7 +276,7 @@ func (s *ClaudeScreeningService) clientFor(account *model.AccountInfo) *http.Cli
 
 var defaultHTTPClient *http.Client
 
-// claudeEndpoints 返回待尝试的上游端点（1:1 对齐 Kotlin getEndpoints）。
+// claudeEndpoints 返回待尝试的上游端点。
 func claudeEndpoints() []string {
 	const defaultEndpoint = network.DefaultCloudCodeBaseURL + "/v1internal:streamGenerateContent"
 	if envURL := network.CloudCodeEnvBaseURL(); envURL != "" {
@@ -288,8 +288,7 @@ func claudeEndpoints() []string {
 	return []string{defaultEndpoint}
 }
 
-// isValidClaudeResponse 校验响应是否包含有效候选内容
-// （1:1 对齐 Kotlin isValidClaudeResponse + hasCandidateContent）。
+// isValidClaudeResponse 校验响应是否包含有效候选内容。
 func isValidClaudeResponse(bodyText string) bool {
 	trimmed := strings.TrimSpace(bodyText)
 	if trimmed == "" {
@@ -298,7 +297,7 @@ func isValidClaudeResponse(bodyText string) bool {
 
 	var element any
 	if err := json.Unmarshal([]byte(trimmed), &element); err == nil {
-		// 数组形态需逐元素校验（对齐 Kotlin `element is JsonArray -> element.any { hasCandidateContent(it) }`）
+		// 数组形态需逐元素校验
 		if arr, ok := element.([]any); ok {
 			for _, item := range arr {
 				if hasCandidateContent(item) {
@@ -373,8 +372,7 @@ func hasCandidateContent(element any) bool {
 	return false
 }
 
-// isNetworkOrServerError 判定网络抖动或服务端偶发错误
-// （1:1 对齐 Kotlin 的 SocketTimeout/Connect/UnknownHost + 5xx + timeout 文本判定）。
+// isNetworkOrServerError 判定网络抖动或服务端偶发错误。
 func isNetworkOrServerError(err error) bool {
 	if err == nil {
 		return false
@@ -394,8 +392,7 @@ func isNetworkOrServerError(err error) bool {
 	return false
 }
 
-// ExtractClaudeModels 从官方目录模型中提取 Claude 族候选
-// （1:1 对齐 Kotlin `ClaudeModelCatalog.extractClaudeModels`）。
+// ExtractClaudeModels 从官方目录模型中提取 Claude 族候选。
 func ExtractClaudeModels(models []model.OfficialCatalogModel) []ClaudeModelOption {
 	if len(models) == 0 {
 		return nil
@@ -470,8 +467,7 @@ func ExtractClaudeModels(models []model.OfficialCatalogModel) []ClaudeModelOptio
 	return out
 }
 
-// IsClaudeModel 判定模型是否属于 Claude 族
-// （1:1 对齐 Kotlin `ClaudeModelCatalog.isClaudeModel`）。
+// IsClaudeModel 判定模型是否属于 Claude 族。
 func IsClaudeModel(m model.OfficialCatalogModel) bool {
 	if containsFold(m.ProviderVendor, "anthropic") || containsFold(m.CatalogAPIProvider, "anthropic") {
 		return true

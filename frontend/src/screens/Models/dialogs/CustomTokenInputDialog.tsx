@@ -4,7 +4,7 @@ import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
 import { fillTemplate, formatTokenDisplay } from '../providerUtils';
 
-/** 自定义 Token 输入弹窗（1:1 对齐 CMP `CustomTokenInputDialog`）。 */
+/** 自定义 Token 输入弹窗。 */
 export const CustomTokenInputDialog: React.FC<{
   title: string;
   initialValue: number | null;

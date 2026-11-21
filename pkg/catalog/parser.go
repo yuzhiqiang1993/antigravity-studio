@@ -1,6 +1,4 @@
 // Package catalog — 官方模型目录解析器。
-//
-// 1:1 对齐 Kotlin 原版 `OfficialCatalogProbe.parseOfficialCatalogSnapshot` 的字段映射与容错规则。
 package catalog
 
 import (
@@ -25,14 +23,13 @@ type catalogParseContext struct {
 
 // ParseCatalogSnapshot 解析官方 fetchAvailableModels 原生响应报文。
 //
-// 1:1 对齐 Kotlin `parseOfficialCatalogSnapshot(body)`：
 //   - 兼容 `{response:{...}}` 与根级两种报文结构；
 //   - 解析 `models` 字典（key 为 catalogModelId，value 为模型元数据），过滤 `disabled` 与 `isInternal` 条目；
 //   - 解析 `deprecatedModelIds` 得到替换关系；
 //   - 解析 `agentModelSorts` 得到 agentSortOrder；
 //   - 解析 `tieredModelIds` 得到 tierGroupIds；
 //   - 解析 roles 元数据，缺省时回退为 `["agent"]`；
-//   - 任何解析异常都返回空快照而非 panic（对齐 Kotlin 的 try/catch 兜底）。
+// - 任何解析异常都返回空快照而非 panic。
 func ParseCatalogSnapshot(body string) (model.OfficialCatalogSnapshot, error) {
 	return parseCatalogSnapshot(body, false), nil
 }
@@ -335,8 +332,6 @@ func parseReplacementValue(value any) string {
 }
 
 // parseAgentModelOrder 解析 `agentModelSorts[].groups[].modelIds[]` 得到模型排序权重。
-//
-// 1:1 对齐 Kotlin `parseAgentModelOrder(response)`。
 func parseAgentModelOrder(response map[string]any) map[string]*int64 {
 	out := map[string]*int64{}
 	sorts, ok := response["agentModelSorts"].([]any)
@@ -376,7 +371,7 @@ func parseAgentModelOrder(response map[string]any) map[string]*int64 {
 }
 
 // parseOfficialModelRoles 解析官方模型角色元数据：
-// 1:1 对齐 CMP `OfficialCatalogProbe.parseOfficialModelRoles(response, agentSortOrder)`。
+// agentSortOrder)`。
 // 涵盖：agentModelSorts、defaultAgentModelId、专用角色字段（commandModelIds、tabModelIds、
 // imageGenerationModelIds、mqueryModelIds、webSearchModelIds、commitMessageModelIds、
 // audioTranscriptionModelIds）以及 clientModelRoles。

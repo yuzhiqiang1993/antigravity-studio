@@ -104,7 +104,7 @@ func (p *AccountPool) selectAccountWithContext(
 	candidates := pipe.candidates
 
 	// 仅 STICKY_SESSION 对主会话复用绑定；ROUND_ROBIN 仅子代理跟随父会话，
-	// 主会话必须每次参与 SWRR，绝不能被粘性绑定劫持（对齐 CMP）。
+	// 主会话必须每次参与 SWRR，绝不能被粘性绑定劫持。
 	useStickyAffinity := selectorStrategy == model.StrategyStickySession
 	followParentForRoundRobin := selectorStrategy == model.StrategyRoundRobin && isSubagent
 
@@ -378,7 +378,6 @@ func (p *AccountPool) prepareSelectionPipeline(
 }
 
 // SelectControlPlaneAccount 控制面请求（loadCodeAssist / fetchUserInfo 等）的出口账号选择。
-// 与 CMP getActiveServingAccountForControlPlane 对齐：
 //   - relay 关闭或单账号时直接使用宿主主号；
 //   - 宿主主号被限流时，优先复用当前故障转移代跑账号；
 //   - 否则保持宿主主号，不参与轮询切号。
@@ -452,7 +451,7 @@ func (p *AccountPool) selectControlPlaneAccount(dCtx model.AccountDecisionContex
 	return host, false
 }
 
-// selectLastGaspFallback 绝境保底（榨干模式），与 CMP selectLastGaspFallbackAccount 对齐：
+// selectLastGaspFallback 绝境保底（榨干模式）
 //  1. 优先宿主主号仍有 5h 余额且未被限流；
 //  2. 否则在备用号中挑选 5h 剩余比例最大者；
 //  3. 全池 5h 余额为零/全部限流时返回 nil，绝不强行使用耗尽账号。
@@ -590,7 +589,7 @@ func (p *AccountPool) selectLastGaspFallbackSubset(
 }
 
 // prioritizeHostCandidate 将 effective host 移到候选首位。
-// 对齐 CMP getHealthyRoutingPool：宿主主号优先加入健康池，
+// 宿主主号优先加入健康池，
 // 从而在 SWRR / 效用比较完全平局时优先保持主号。
 func prioritizeHostCandidate(candidates []model.AccountInfo, hostID string) []model.AccountInfo {
 	if hostID == "" || len(candidates) <= 1 {
@@ -613,7 +612,6 @@ func prioritizeHostCandidate(candidates []model.AccountInfo, hostID string) []mo
 }
 
 // filterCandidatesWithKnownQuota 在已有配额数据时，剔除尚未拿到快照的账号。
-// 对齐 CMP getHealthyRoutingPool 的 hasFiveHourQuotaRemaining 语义；
 // 若全池完全没有配额数据，则保留候选，避免启动初期无号可用。
 func filterCandidatesWithKnownQuota(candidates []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot) []model.AccountInfo {
 	if len(quotas) == 0 {
@@ -629,7 +627,7 @@ func filterCandidatesWithKnownQuota(candidates []model.AccountInfo, quotas map[s
 }
 
 // SelectNextAfterFailure 在账号遭遇 429/403/5xx 后重新选号。
-// 与 CMP handle429AndSelectNext 对齐：排除失败账号、清理其会话绑定，再交给当前策略重新选举。
+// 排除失败账号、清理其会话绑定，再交给当前策略重新选举。
 func (p *AccountPool) SelectNextAfterFailure(
 	ctx context.Context,
 	failedAccountID string,

@@ -67,11 +67,9 @@ func (s *Server) forwardBYOK(
 
 	// 诊断收集器：记录有损改写（参数清洗 / 预算钳位），
 	// 最终按 ToolLossPolicy 门禁并在响应头回传
-	// （1:1 对齐 CMP ConversionDiagnosticCollector + X-Antigravity-Diagnostics）
 	diag := model.NewDiagnosticCollector()
 
 	// 解析完整执行参数：推理档位映射 + 参数覆盖 + 受保护 extra_body 剔除
-	// （1:1 对齐 Kotlin RouteResolver.buildResolvedRoute）
 	if route.Variant == nil || route.Binding == nil {
 		markFailure("STUDIO_PROXY", fmt.Errorf("路由上下文不完整，无法解析执行参数"))
 		http.Error(w, "路由上下文不完整，无法解析执行参数", http.StatusInternalServerError)
@@ -90,7 +88,6 @@ func (s *Server) forwardBYOK(
 
 	// 输入 Token 本地预检：超出模型声明上限时直接以 400 拒绝，
 	// 避免上游返回难以归因的上下文超限错误
-	// （1:1 对齐 Kotlin RouteResolver.validateInputTokenBudget）
 	if budgetErr := ValidateInputTokenBudget(route.Provider, *route.Binding, root, exec.ExtraBody); budgetErr != nil {
 		log.Printf("[ProxyServer] 输入 Token 预检拒绝 provider=%s: %v", route.Provider.Name, requestLogValue(r, budgetErr))
 		markFailure("STUDIO_PROXY", budgetErr)
@@ -99,7 +96,6 @@ func (s *Server) forwardBYOK(
 	}
 
 	// 协议转换判定：上下游协议不同且已具备该方向实现时，走 Neutral 中转链路。
-	// （1:1 对齐 CMP ByokForwardHandler：入站归一 -> Provider 适配 -> 下游编码）
 	downstream := DetectDownstreamProtocol(r.URL.Path)
 	convertProtocol := NeedsConversion(downstream, route.Provider.Protocol) &&
 		CanConvert(downstream, route.Provider.Protocol)
@@ -584,7 +580,7 @@ func (s *Server) deliverBYOKConvertedResponse(
 }
 
 // decodeJSONObject 解析请求体为 JSON 对象；非对象或解析失败时返回 nil，
-// 由调用方按"放行"处理（与 CMP 的失败即放行语义一致）。
+// 由调用方按"放行"处理。
 func decodeJSONObject(body []byte) map[string]any {
 	var root map[string]any
 	if err := json.Unmarshal(body, &root); err != nil {
@@ -593,8 +589,7 @@ func decodeJSONObject(body []byte) map[string]any {
 	return root
 }
 
-// emitDiagnostics 把转换诊断写入响应头
-// （1:1 对齐 Kotlin ByokForwardHandler 的 X-Antigravity-Diagnostics 回写）。
+// emitDiagnostics 把转换诊断写入响应头。
 func emitDiagnostics(w http.ResponseWriter, diag *model.DiagnosticCollector) {
 	encoded := model.EncodeDiagnosticsHeader(diag.GetAll())
 	if encoded != "" {

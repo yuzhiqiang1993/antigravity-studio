@@ -39,7 +39,7 @@ export function popElement(element: Element | null | undefined, scale = 1.16): g
 }
 
 /**
- * Tab 内容面板方向感知切换过渡（对齐 CMP 方向感知 Tab 过渡）。
+ * Tab 内容面板方向感知切换过渡。
  *
  * 根据新旧 Tab 在有序列表中的下标决定水平位移方向，使用 GSAP transform 别名 `x` 与 `autoAlpha`
  * 执行平滑过渡，并在结束时通过 `clearProps` 清除内联样式以免影响内部层叠上下文。

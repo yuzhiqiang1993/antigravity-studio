@@ -299,7 +299,7 @@ func clearIncrementalGenCache() {
 }
 
 // enrichConversationEntriesWithTranscript 当 SQLite 条目存在不完整记录时，
-// 按强 ResponseID 从同会话 transcript.jsonl 优选补全（对齐 CMP UsageLogScanner.readFallbackTranscript）。
+// 按强 ResponseID 从同会话 transcript.jsonl 优选补全。
 func enrichConversationEntriesWithTranscript(entries []ParsedEntry, dbPath, conversationID, appSource string) []ParsedEntry {
 	needsFallback := false
 	for _, entry := range entries {

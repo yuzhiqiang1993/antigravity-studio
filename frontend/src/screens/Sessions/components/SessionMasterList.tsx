@@ -73,7 +73,7 @@ interface SessionMasterListProps {
 }
 
 /**
- * 会话管理主列表容器组件（1:1 对齐 CMP SessionMasterList.kt）。
+ * 会话管理主列表容器组件。
  * - 顶栏一体化控制台；
  * - 批量多选浮动操作栏；
  * - 清理规则横幅；

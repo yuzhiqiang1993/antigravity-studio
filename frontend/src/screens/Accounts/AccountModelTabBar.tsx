@@ -15,7 +15,7 @@ export interface AccountModelTabBarProps {
 }
 
 /**
- * 账号列表模型族切换 Segmented Tab 组件（1:1 对齐 CMP AccountModelTabBar.kt）
+ * 账号列表模型族切换 Segmented Tab 组件
  *
  * 现已委托至全局统一 StudioSegmented 组件，搭载圆角矩形滑动指示白卡与零抖动几何适配。
  */

@@ -13,7 +13,6 @@ import (
 
 // FailoverRelayAccountSelector 故障转移与中继代跑选择器。
 //
-// 与 CMP 对齐的核心语义：
 //  1. 宿主主号健康时始终优先主号；
 //  2. 主号不合格时，保持当前仍在服务的代跑账号，避免每个请求在备用号之间抖动；
 //  3. 仅当当前代跑账号也失效时，才按周重置优先级重新选举；
@@ -301,7 +300,7 @@ func (s *FailoverRelayAccountSelector) SelectNextAfterFailure(
 		}
 	}
 
-	// 与 CMP 一致：优先从备用号中选举，全部不可用时才回退宿主主号。
+	// 优先从备用号中选举，全部不可用时才回退宿主主号。
 	backups := make([]model.AccountInfo, 0, len(remaining))
 	for _, acc := range remaining {
 		if host != nil && acc.ID == host.ID {

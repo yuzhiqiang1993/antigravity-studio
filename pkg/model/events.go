@@ -57,7 +57,7 @@ type MemoryTrimStats struct {
 	NumGC             uint32 `json:"num_gc"`
 }
 
-// RuntimePerformanceSnapshot 进程 CPU、系统 CPU 与内存快照（对齐 CMP RuntimePerformanceSnapshot）。
+// RuntimePerformanceSnapshot 进程 CPU、系统 CPU 与内存快照。
 type RuntimePerformanceSnapshot struct {
 	// nil 表示未支持或采集失败；成功采集的零保留为 0，JSON 不省略字段。
 	ProcessCPUPercent    *float64 `json:"process_cpu_percent"`

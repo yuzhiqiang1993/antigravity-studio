@@ -15,7 +15,7 @@ import {
 import { TopologyLinearPresence } from './TopologyMotionLifecycle';
 import { prefersReducedMotion, subscribeReducedMotion } from '../../../hooks/useReducedMotion';
 
-/** 6 级渐层彗星拖尾规格（1:1 对齐 CMP `COMET_TAIL_SPECS`） */
+/** 6 级渐层彗星拖尾规格 */
 const COMET_TAIL_SPECS: Array<{ offsetDp: number; radiusDp: number; alphaRatio: number }> = [
   { offsetDp: 5.0, radiusDp: 2.8, alphaRatio: 0.6 },
   { offsetDp: 11.0, radiusDp: 2.3, alphaRatio: 0.46 },
@@ -52,7 +52,7 @@ interface TopologyCanvasProps {
   activeHostIndices: Set<number>;
   /** 宿主类型顺序（与 hostAnchors 一一对应） */
   hostTypes: HostKey[];
-  /** 动效开关（1:1 对齐 CMP `LocalStudioMotion.repeat`） */
+  /** 动效开关 */
   motionEnabled?: boolean;
   /** 每个会话的稳定独立颜色（requestId -> 色值） */
   sessionColors: Map<string, string>;
@@ -64,7 +64,7 @@ interface TopologyCanvasProps {
 /**
  * 科技感全链路定向流转拓扑画布（单会话单光缆 · 色彩流向生命周期演变）
  *
- * 核心哲学（1:1 对齐 CMP `TopologyCanvas.kt`）：
+ * 核心哲学：
  * 1. 【一个会话严格一条专属物理光缆（严格 1:1 映射）】：每个会话连接一条端到端极致平顺的 S 阶贝塞尔光缆；
  * 2. 【请求按宿主着色，回复统一翡翠绿】：去程由左向右，回程由右向左，各自持有独立时钟；
  *    模型思考期去程光球抵达模型端点，端点保留稳定微光静待吐字；
@@ -655,7 +655,7 @@ function cubicAt(points: [Point, Point, Point, Point], t: number): Point {
   };
 }
 
-/** 按像素弧长反查曲线坐标（二分查找 64 段 LUT，等价于 CMP `PathMeasure.getPosition(distance)`） */
+/** 按像素弧长反查曲线坐标（二分查找 64 段 LUT） */
 function positionAtDistance(path: CubicPath, distance: number): Point {
   const total = path.length;
   if (total <= 0) return path.points[0];

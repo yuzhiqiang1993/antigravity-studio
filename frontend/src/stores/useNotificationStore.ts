@@ -2,7 +2,7 @@ import type React from 'react';
 import { create } from 'zustand';
 
 /**
- * 全局通知类型（1:1 对齐 CMP `NoticeKind`）
+ * 全局通知类型
  */
 export type NoticeKind = 'SUCCESS' | 'ERROR' | 'WARNING' | 'INFO';
 
@@ -14,7 +14,7 @@ export interface NoticeState {
 }
 
 /**
- * 全局确认对话框状态（1:1 对齐 CMP `UiNotificationCenter.ConfirmDialogState`）
+ * 全局确认对话框状态
  */
 export interface ConfirmDialogState {
   title: React.ReactNode;
@@ -37,16 +37,16 @@ interface NotificationStore {
   reset: () => void;
 }
 
-/** 防抖窗口：1 秒内相同文案不重复弹（1:1 对齐 CMP `debounceWindowMs = 1000L`） */
+/** 防抖窗口：1 秒内相同文案不重复弹 */
 const DEBOUNCE_WINDOW_MS = 1000;
 let lastNoticeMessage: string | null = null;
 let lastNoticeTime = 0;
 
 /**
- * 全局通知中心（1:1 对齐 CMP `UiNotificationCenter`）
+ * 全局通知中心
  *
  * - `showNotice` 带 1s 相同文案防抖；
- * - `confirmDialog` 承载所有破坏性操作确认（CMP `UiEventBus.showConfirmDialog`）。
+ * - `confirmDialog` 承载所有破坏性操作确认。
  */
 export const useNotificationStore = create<NotificationStore>()((set) => ({
   notice: null,
@@ -82,7 +82,7 @@ export const useNotificationStore = create<NotificationStore>()((set) => ({
 }));
 
 /**
- * 命令式快捷入口（供非 React 上下文 / store action 直接调用，1:1 对齐 CMP `UiEventBus`）
+ * 命令式快捷入口（供非 React 上下文 / store action 直接调用）
  */
 export const notify = {
   success: (message: string, durationMs?: number) =>

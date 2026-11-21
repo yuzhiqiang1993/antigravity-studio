@@ -9,14 +9,11 @@ import (
 
 // 协议转换诊断记录。
 //
-// 1:1 对齐 Kotlin `core/model/.../proxy/ConversionDiagnosticCollector.kt`
-// 与 `ConversionDiagnostic.kt`。
-//
 // 用途：把"为了适配目标协议而被迫改写/丢弃客户端参数"这类**有损转换**显式记录下来，
 // 通过 `X-Antigravity-Diagnostics` 响应头回传给客户端，而不是静默吞掉。
 // 同时支撑 ToolLossPolicy 门禁：SAFE 策略下出现 ERROR 级诊断即以 422 拒绝请求。
 
-// DiagnosticSeverity 诊断严重级别（1:1 对齐 Kotlin DiagnosticSeverity）。
+// DiagnosticSeverity 诊断严重级别。
 type DiagnosticSeverity string
 
 const (
@@ -26,7 +23,7 @@ const (
 	DiagnosticSeverityError DiagnosticSeverity = "error"
 )
 
-// DiagnosticCodes 诊断编码常量（1:1 对齐 Kotlin DiagnosticCodes）。
+// DiagnosticCodes 诊断编码常量。
 const (
 	DiagnosticAnthropicSamplingStripped   = "ANTHROPIC_SAMPLING_STRIPPED"
 	DiagnosticClaudeBudgetClamped         = "CLAUDE_BUDGET_CLAMPED"
@@ -39,7 +36,7 @@ const (
 	DiagnosticHistoryReasoningStripped    = "HISTORY_REASONING_STRIPPED"
 )
 
-// ConversionDiagnostic 单条诊断记录（1:1 对齐 Kotlin ConversionDiagnostic）。
+// ConversionDiagnostic 单条诊断记录。
 type ConversionDiagnostic struct {
 	Code           string             `json:"code"`
 	Path           *string            `json:"path,omitempty"`
@@ -49,7 +46,7 @@ type ConversionDiagnostic struct {
 	TargetProtocol *ProviderProtocol  `json:"target_protocol,omitempty"`
 }
 
-// ToolLossPolicy 工具/参数丢失门禁策略（1:1 对齐 Kotlin ToolLossPolicy）。
+// ToolLossPolicy 工具/参数丢失门禁策略。
 type ToolLossPolicy string
 
 const (
@@ -74,7 +71,7 @@ func ParseToolLossPolicy(raw string) ToolLossPolicy {
 	}
 }
 
-// ConversionLossException 丢失门禁命中（1:1 对齐 Kotlin ConversionLossException）。
+// ConversionLossException 丢失门禁命中。
 type ConversionLossException struct {
 	Diagnostic ConversionDiagnostic
 }
@@ -83,9 +80,7 @@ func (e *ConversionLossException) Error() string {
 	return e.Diagnostic.Code + ": " + e.Diagnostic.Message
 }
 
-// DiagnosticCollector 并发安全的诊断收集器（1:1 对齐 Kotlin ConversionDiagnosticCollector）。
-//
-// 去重口径与 Kotlin 一致：整条记录完全相等才算重复（依赖 data class 的 equals 语义）。
+// DiagnosticCollector 并发安全的诊断收集器，按整条记录完全相等去重。
 type DiagnosticCollector struct {
 	mu    sync.Mutex
 	items []ConversionDiagnostic
@@ -156,8 +151,7 @@ func (c *DiagnosticCollector) GetAll() []ConversionDiagnostic {
 	return slices.Clone(c.items)
 }
 
-// CheckLossPolicy 按策略校验诊断，命中时返回 ConversionLossException
-// （1:1 对齐 Kotlin checkLossPolicy）。
+// CheckLossPolicy 按策略校验诊断，命中时返回 ConversionLossException。
 func (c *DiagnosticCollector) CheckLossPolicy(policy ToolLossPolicy) error {
 	if c == nil {
 		return nil
@@ -183,9 +177,7 @@ func (c *DiagnosticCollector) CheckLossPolicy(policy ToolLossPolicy) error {
 	return nil
 }
 
-// EncodeDiagnosticsHeader 序列化诊断为响应头字符串
-// （1:1 对齐 Kotlin ByokForwardHandler.serializeDiagnosticsHeader：
-// 先转 JSON，再把非可打印 ASCII 字符转成 \uXXXX）。
+// EncodeDiagnosticsHeader 序列化诊断为响应头字符串（先转 JSON，再把非可打印 ASCII 字符转成 \uXXXX）。
 func EncodeDiagnosticsHeader(diagnostics []ConversionDiagnostic) string {
 	if len(diagnostics) == 0 {
 		return ""
@@ -214,7 +206,7 @@ func EncodeDiagnosticsHeader(diagnostics []ConversionDiagnostic) string {
 	return b.String()
 }
 
-// encodeUnicodeEscape 把单字节格式化为 \uXXXX（大写十六进制，与 Kotlin %04x 一致）。
+// encodeUnicodeEscape 把单字节格式化为 \uXXXX（大写十六进制）。
 func encodeUnicodeEscape(code uint16) string {
 	const hexDigits = "0123456789ABCDEF"
 	return "\\u" + string([]byte{
@@ -225,7 +217,7 @@ func encodeUnicodeEscape(code uint16) string {
 	})
 }
 
-// diagnosticEqual 逐字段比较两条诊断是否等价（对齐 Kotlin data class equals）。
+// diagnosticEqual 逐字段比较两条诊断是否等价。
 func diagnosticEqual(a, b ConversionDiagnostic) bool {
 	if a.Code != b.Code || a.Message != b.Message || a.Severity != b.Severity {
 		return false

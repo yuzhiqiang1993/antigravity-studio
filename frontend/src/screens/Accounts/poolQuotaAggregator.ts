@@ -1,7 +1,6 @@
 /**
  * Accounts 号池配额聚合、配额快照派生与异常诊断纯逻辑层
  *
- * 1:1 对齐 CMP：
  * - `presentation/PoolQuotaAggregator.kt`            —— 池配额聚合
  * - `components/AccountAnomalyDiagnosticMapper.kt`   —— 异常诊断
  * - `AccountQuotaSnapshot.kt` 扩展属性               —— 配额快照派生与分桶

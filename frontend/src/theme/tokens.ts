@@ -1,6 +1,6 @@
 /**
  * Material Design 3 Design Tokens for Antigravity Studio
- * Conforms to Material 3 Design Specifications & Kotlin Desktop ThemeTokens
+ * Conforms to Material 3 Design Specifications
  */
 
 export interface MD3ColorScheme {

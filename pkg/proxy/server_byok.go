@@ -196,7 +196,6 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	recorder.EmitTopologyStart(reqID, modelID, accountID, accountEmail, clientSource, isRelayed)
 
 	// 在途半成品日志：请求一进入转发即刻落库，前端立即呈现 pending 行
-	// （1:1 对齐 CMP ActivityRecorder.startActivity）
 	recorder.RecordPending(reqID, r, r.URL.Path, sess, modelID, start.UnixMilli(), false, byokRoute)
 
 	// 真实 BYOK 转发链路：解析路由 -> 组装上游请求 -> 流式/非流式回写
@@ -340,7 +339,6 @@ type byokPrepared struct {
 
 func prepareBYOKRequest(cfg model.AppConfig, bodyBytes []byte, modelID, sessionID string, officialIDs map[string]bool) byokPrepared {
 	// 请求体中的显式生图意图使未配置的官方生图模型 ID 能重定向到已配置的 BYOK 生图模型
-	// （1:1 对齐 Kotlin RouteResolver.resolveImageGenerationVariant）
 	wantsImageOutput := RequestWantsImageOutput(bodyBytes)
 	route, _ := ResolveBYOKRouteWithIntent(cfg, modelID, wantsImageOutput, officialIDs)
 	return byokPrepared{cfg: cfg, route: route, wantsImageOutput: wantsImageOutput, sessionID: sessionID}

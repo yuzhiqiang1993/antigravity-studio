@@ -15,7 +15,7 @@ import type {
 } from './types';
 
 /**
- * 通用模型卡片状态工厂（1:1 对齐 CMP `UniversalModelCardStateFactory.kt`）。
+ * 通用模型卡片状态工厂。
  *
  * 全部状态派生自真实后端数据：官方分组、压缩策略指派、BYOK 绑定与测试状态，
  * 不引入任何写死的展示值。
@@ -33,7 +33,7 @@ export interface OfficialCardStateParams {
   onOpenInfoDetail: () => void;
 }
 
-/** 构造官方模型卡片状态（1:1 对齐 CMP `createOfficialCardState`）。 */
+/** 构造官方模型卡片状态。 */
 export function createOfficialCardState(
   params: OfficialCardStateParams,
   s: I18nDictionary,
@@ -89,7 +89,7 @@ export function createOfficialCardState(
   };
 }
 
-/** 官方分组的元信息（用于「模型规格」弹窗，1:1 对齐 CMP `OfficialModelCardItem`）。 */
+/** 官方分组的元信息（用于「模型规格」弹窗）。 */
 export function buildOfficialMetaInfo(group: GroupedOfficialModel): ModelMetaInfo {
   return {
     name: group.baseName,
@@ -117,7 +117,7 @@ export interface CustomCardStateParams {
   onOpenInfoDetail: () => void;
 }
 
-/** 归一化自定义模型的推理档位标签（1:1 对齐 CMP `createCustomCardState`）。 */
+/** 归一化自定义模型的推理档位标签。 */
 export function resolveCustomReasoningLevels(model: ProviderModelBinding): string[] {
   const rawLevels = configuredLevels(model.capabilities?.reasoning?.levels);
   if (rawLevels.length > 0) {
@@ -129,7 +129,7 @@ export function resolveCustomReasoningLevels(model: ProviderModelBinding): strin
   return [];
 }
 
-/** 构造自定义模型卡片状态（1:1 对齐 CMP `createCustomCardState`）。 */
+/** 构造自定义模型卡片状态。 */
 export function createCustomCardState(
   params: CustomCardStateParams,
   s: I18nDictionary,
@@ -177,7 +177,7 @@ export function createCustomCardState(
   };
 }
 
-/** 自定义模型的元信息（用于「模型规格」弹窗，1:1 对齐 CMP `CustomProviderView`）。 */
+/** 自定义模型的元信息（用于「模型规格」弹窗）。 */
 export function buildCustomMetaInfo(model: ProviderModelBinding): ModelMetaInfo {
   return {
     name: model.display_name?.trim() ? model.display_name : model.provider_model_id,

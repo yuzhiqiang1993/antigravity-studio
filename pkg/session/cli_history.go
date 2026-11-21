@@ -10,7 +10,6 @@ import (
 
 // CLI 会话历史读取。
 //
-// 1:1 对齐 CMP `host/session/source/CliHistoryReader.kt`：
 // 读取 `~/.gemini/antigravity-cli/history.jsonl`，按 conversationId 聚合，
 // 跳过斜杠命令，标题取最近一次真实输入。
 
@@ -123,7 +122,7 @@ func ReadCliHistory(historyFile string) map[string]CliConversation {
 	return result
 }
 
-// IsValidSessionID 过滤明显非法的会话 ID（与 CMP 口径一致：非空且长度合理）。
+// IsValidSessionID 过滤明显非法的会话 ID。
 func IsValidSessionID(id string) bool {
 	if len(id) < 8 || len(id) > 128 {
 		return false
@@ -138,7 +137,7 @@ func IsValidSessionID(id string) bool {
 	return true
 }
 
-// SanitizeWorkspacePath 清理工作区路径（1:1 对齐 CMP WorkspacePathUtils.sanitizeWorkspacePath）。
+// SanitizeWorkspacePath 清理工作区路径。
 //
 // 依次剥离 file:// 前缀与 localhost 主机段、解码百分号转义、统一分隔符并修正 Windows 盘符，
 // 避免 `file:///Users/foo%20bar` 这类 URI 在工程胶囊里显示成畸形路径。

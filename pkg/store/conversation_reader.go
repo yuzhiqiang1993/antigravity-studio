@@ -18,7 +18,6 @@ import (
 )
 
 // parseTimestampMessage 解析 google.protobuf.Timestamp 消息 (field 1: seconds, field 2: nanos)。
-// 1:1 对齐 CMP SqliteConversationReader.parseTimestampMessage。
 func parseTimestampMessage(timestampBytes []byte) (int64, string) {
 	if len(timestampBytes) == 0 {
 		return 0, ""
@@ -76,7 +75,6 @@ type stepTimestampIndex struct {
 }
 
 // readStepInfo 从 steps 表中提取步骤级别的时间戳索引及步骤级用量。
-// 1:1 对齐 CMP SqliteConversationReader.readStepInfo。
 func readStepInfo(db *sql.DB, conversationID, appSource string, fallbackTs int64) stepTimestampIndex {
 	idx := stepTimestampIndex{
 		byUuid: make(map[string]int64),
@@ -147,7 +145,6 @@ func readStepInfo(db *sql.DB, conversationID, appSource string, fallbackTs int64
 }
 
 // resolveBrainTitleAndSource 解析会话标题与客户端来源（检查 brain 目录与 custom-meta.json/task.md）。
-// 1:1 对齐 CMP SqliteConversationReader.resolveBrainTitle 与 UsageLogScanner.resolveEffectiveAppSource。
 func resolveBrainTitleAndSource(dbPath, conversationID, defaultAppSource string) (string, string) {
 	convDir := filepath.Dir(dbPath)
 	rootDir := filepath.Dir(convDir)
@@ -365,7 +362,7 @@ func strongUsageResponseID(id string) string {
 }
 
 // ReadConversationEntries 从指定会话 SQLite 数据库（conversations/<id>.db）
-// 中提取全部有效的用量条目（1:1 对齐 CMP SqliteConversationReader.readConversationDb 与 UsageLogScanner fallback）。
+// 中提取全部有效的用量条目。
 func ReadConversationEntries(dbPath string, conversationID string, appSource string) ([]ParsedEntry, string, error) {
 	session.ConversationFilesMu.RLock()
 	defer session.ConversationFilesMu.RUnlock()
@@ -420,7 +417,7 @@ func ReadConversationEntries(dbPath string, conversationID string, appSource str
 		entry.RecordID = fmt.Sprintf("%s:%s:gen_metadata:%d", resolvedSource, conversationID, row.idx)
 		entry.ConversationID, entry.AppSource = conversationID, resolvedSource
 
-		// 时间戳提取（严格对齐 CMP SqliteConversationReader.readCreatedAtTimestamp）:
+		// 时间戳提取:
 		// 1) 优先从 chatFields[9][4] 提取消息创建绝对时间戳
 		// 2) 其次根据 topStepId 从 stepIndex.byUuid 提取
 		// 3) 兜底采用文件修改时间戳；两表 idx 是局部序号，不是可靠关联。

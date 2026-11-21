@@ -552,7 +552,7 @@ const PoolQuotaRunway: React.FC<{
 };
 
 /**
- * 账号页调度状态栏（1:1 对齐 CMP `components/AccountPoolDashboard.kt`）
+ * 账号页调度状态栏
  *
  * 控制项和池概览分组排列，空间不足时按控件组换行。
  */

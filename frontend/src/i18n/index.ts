@@ -42,12 +42,10 @@ const EN_DICT = {
 } as unknown as I18nDictionary;
 
 /**
- * 词条模板替换。
- *
- * CMP 词条同时存在三种占位符风格，必须全部支持：
- *   - `$count`       —— CMP 原生写法（`Strings.kt` 的 `fun(x: Int) = "...$x..."`）
- *   - `${seconds}`   —— CMP 模板字符串写法
- *   - `{{param}}`    —— Go 版既有字典写法
+ * 词条模板替换，支持三种占位符风格：
+ *   - `$count`
+ *   - `${seconds}`
+ *   - `{{param}}`
  *
  * `$name` 使用词边界匹配，避免 `$count` 误伤 `$counts` 之类的前缀词。
  */

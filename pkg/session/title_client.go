@@ -18,14 +18,13 @@ import (
 
 // 会话 AI 标题提炼客户端。
 //
-// 参考 CMP `CloudCodeAiTitleClient` + `SessionTitleRules`：
 // 提示词要求模型先判断用户真实目标，再落成一句语义完整的短语；
 // 输出解析按码点/单词计长，超长时优先在标点处收尾，而不是硬切。
 
 const cloudCodeTitleEndpoint = "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse"
 
 const (
-	// 与 CMP SessionTitleRules 一致：中文按码点、英文按单词，超限直接丢弃不截断。
+	// 中文按码点、英文按单词，超限直接丢弃不截断。
 	maxTitleRunesZh = 20
 	maxTitleWordsEn = 30
 	// 单次请求期望的候选数量。
@@ -257,7 +256,7 @@ func readTitleResponse(body io.Reader) ([]byte, error) {
 	return raw, nil
 }
 
-// titlePromptTemplate CMP `resources/prompts/session-title.txt` 的原文。
+// titlePromptTemplate 会话标题生成提示词模板。
 const titlePromptTemplate = `请用{{TITLE_LANGUAGE}}为这段会话写 {{REQUESTED_COUNT}} 个不同的候选标题（默认4个），让用户读到它就知道自己当时想做什么。
 
 标题要是一句自然、完整的短句，像向同事说明这项工作。可以省略主语，但要说清楚具体对象和要做的事；需要补充用途或限制时，用正常的句子表达它们之间的关系。不要把抽出的动词和名词机械地拼在一起，也不要用加号、斜杠或一串并列词代替句子。
@@ -293,7 +292,7 @@ const titlePromptTemplate = `请用{{TITLE_LANGUAGE}}为这段会话写 {{REQUES
 
 只输出一个合法 JSON 对象，格式为 {"titles":["候选标题一","候选标题二","候选标题三","候选标题四"]}，不得附加 Markdown、解释、思考过程或其他字段。所有候选应表达同一真实目标，但选用不同的自然措辞或侧重点；不能通过空白、大小写或标点变化重复同一标题。不得返回 currentTitle 或 rejectedTitles 中的标题。`
 
-// BuildTitlePrompt 用 CMP 原文模板生成提示词（替换语言与长度占位符）。
+// BuildTitlePrompt 生成会话标题提示词（替换语言与长度占位符）。
 func BuildTitlePrompt(isZh bool, requestedCount int) string {
 	language := "English"
 	maxLength := fmt.Sprintf("%d 个单词", maxTitleWordsEn)
@@ -311,7 +310,7 @@ func BuildTitlePrompt(isZh bool, requestedCount int) string {
 	).Replace(titlePromptTemplate)
 }
 
-// compactConversationContext 与 CMP 一致：剔除身份/规则/技能等注入块，
+// compactConversationContext
 // 代码块替换为占位符，压缩空行，只保留最后 6000 个字符。
 func compactConversationContext(raw string, isZh bool) string {
 	codePlaceholder := "\n[Code block omitted]\n"
@@ -325,7 +324,7 @@ func compactConversationContext(raw string, isZh bool) string {
 	return tailRunes(sanitized, titleContextTotalBudget)
 }
 
-// tailRunes 保留末尾 n 个字符（与 Kotlin takeLast 一致，按字符而非字节）。
+// tailRunes 保留末尾 n 个字符。
 func tailRunes(value string, n int) string {
 	runes := []rune(value)
 	if len(runes) <= n {
@@ -425,7 +424,7 @@ func extractGeminiResponseText(trimmed string, allowReason func(string) bool) (s
 	return "", false
 }
 
-// collectGeminiChunkText 取出单个响应分片里的正文（对齐 CMP）：
+// collectGeminiChunkText 取出单个响应分片里的正文：
 // 只用第一个候选、跳过思考分片，并兼容服务端发送“累积文本”而非增量片段的情况。
 func collectGeminiChunkText(chunk string, allowReason func(string) bool) string {
 	var root map[string]any
@@ -478,7 +477,7 @@ func collectGeminiChunkText(chunk string, allowReason func(string) bool) string 
 }
 
 var (
-	// CMP 的 TAG_BLOCK_REGEX：身份/规则/技能/MCP 等注入块整块剔除
+	// 身份/规则/技能/MCP 等系统注入块整块剔除
 	titleIdentityBlockRe       = regexp.MustCompile(`(?is)<(identity|customizations|user_rules|artifacts|skills|mcp_servers)\b[^>]*>[\s\S]*?</(?:identity|customizations|user_rules|artifacts|skills|mcp_servers)>`)
 	titleConsecutiveNewlinesRe = regexp.MustCompile(`\n{3,}`)
 	titleListMarkerRe          = regexp.MustCompile(`^\s*(?:[0-9]{1,2}\s*[.)、]\s*|[-*•·]\s+|\d+[、]\s*)`)
@@ -490,7 +489,7 @@ var (
 	titleLocalClauseRe = regexp.MustCompile(`[。！？!?；;，,]+`)
 )
 
-// sanitizeTitleCandidates 按 CMP 口径校验模型输出：
+// sanitizeTitleCandidates 校验并过滤模型输出的候选标题：
 // 不截断（超限直接丢弃）、跳过重复与已拒绝项、中文必须含汉字，最多 4 条。
 func sanitizeTitleCandidates(raw []string, isZh bool, currentTitle string, rejected []string) []string {
 	seen := make(map[string]bool, len(rejected)+1)
@@ -538,7 +537,7 @@ func sanitizeTitleCandidates(raw []string, isZh bool, currentTitle string, rejec
 	return out
 }
 
-// isWithinTitleLimit 中文按码点、英文按空白分词计数（对齐 CMP isWithinAiTitleLimit）。
+// isWithinTitleLimit 中文按码点、英文按空白分词计数。
 func isWithinTitleLimit(text string, isZh bool) bool {
 	if isZh {
 		return utf8.RuneCountInString(text) <= maxTitleRunesZh

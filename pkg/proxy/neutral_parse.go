@@ -10,7 +10,6 @@ import (
 
 // 入站请求归一化解析。
 //
-// 1:1 对齐 CMP `proxy/parser/AntigravityRequestParser.kt`：
 // 支持 Antigravity/Gemini 原生体（含 /v1internal 的 request 信封）与
 // OpenAI Chat Completions 体，统一产出 NeutralRequest。
 
@@ -131,8 +130,7 @@ func parseGeminiNeutral(root, payload map[string]any, streamHint bool, diag *mod
 					}
 				case "thoughtSignature", "thought_signature":
 					// 签名是 Gemini 专属的完整性标记，本身不是可转换内容；
-					// 跨协议时由 readGeminiPart 丢弃，不能据此拒绝整个请求
-					// （对齐 CMP sanitizeOfficialRequestBody 的处理）。
+					// 跨协议时由 readGeminiPart 丢弃，不能据此拒绝整个请求。
 					hasPayload = true
 				default:
 					return nil, fmt.Errorf("Gemini part %d.%d 的 %s 无法跨协议转换", msgIdx, partIdx, key)
@@ -170,7 +168,7 @@ func parseGeminiNeutral(root, payload map[string]any, streamHint bool, diag *mod
 	return req, nil
 }
 
-// readGeminiPart 解析单个 Gemini part（1:1 对齐 CMP readGeminiPart）。
+// readGeminiPart 解析单个 Gemini part。
 func readGeminiPart(
 	part map[string]any,
 	msgIdx, partIdx int,
@@ -255,7 +253,7 @@ func readGeminiPart(
 	}
 
 	// thought=false 的正文即使带签名也按正文处理：签名只对 Gemini 有效，
-	// 不能把回答误判成思考块（对齐 CMP 的 !isThought && hasSignature 规则）。
+	// 不能把回答误判成思考块。
 	*blocks = append(*blocks, NeutralContent{Kind: NeutralContentText, Text: text})
 }
 
@@ -620,8 +618,7 @@ func stringValue(m map[string]any, key string) string {
 	return ""
 }
 
-// firstElementValue 按「key 优先、容器次之」的顺序取第一个命中的值
-// （对齐 CMP firstElement 的变参语义：外层遍历 key，内层遍历容器）。
+// firstElementValue 按「key 优先、容器次之」的顺序取第一个命中的值。
 func firstElementValue(keys []string, containers ...map[string]any) (any, bool) {
 	for _, key := range keys {
 		for _, src := range containers {
@@ -727,7 +724,7 @@ func jsonTextValue(m map[string]any, keys ...string) string {
 	return ""
 }
 
-// readOutputModalities 读取宿主声明的输出模态（对齐 CMP readOutputModalities）。
+// readOutputModalities 读取宿主声明的输出模态。
 func readOutputModalities(payload, root map[string]any) []string {
 	generation := firstMapValue([]string{"generationConfig", "generation_config"}, payload, root)
 	for _, key := range []string{"responseModalities", "response_modalities", "outputModalities", "output_modalities"} {

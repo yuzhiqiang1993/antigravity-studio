@@ -92,9 +92,8 @@ func readSessionCustomMetaFromBrainDir(bDir string) (sessionCustomMeta, []byte) 
 	return custom, data
 }
 
-// GetSessions 条件筛选并返回跨端会话列表
-//
-// 数据底座对齐 CMP：三端物理根目录独立扫描后合并，已剔除子代理、删除墓碑与幽灵行。
+// GetSessions 条件筛选并返回跨端会话列表。
+// 三端物理根目录独立扫描后合并，已剔除子代理、删除墓碑与幽灵行。
 func (s *StudioService) GetSessions(filter model.SessionFilter) ([]model.SessionItem, error) {
 	return filterSessions(s.buildSessionCatalog(), filter), nil
 }

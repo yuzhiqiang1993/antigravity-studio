@@ -9,7 +9,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-// ExtractToolDigest 从工具名与参数字典中提取语义特征（1:1 对齐 CMP ActivityToolDigestExtractor）
+// ExtractToolDigest 从工具名与参数字典中提取语义特征
 func ExtractToolDigest(toolName string, args map[string]any) model.ActivityToolCall {
 	cleanName := strings.TrimSpace(strings.ToLower(toolName))
 	tc := model.ActivityToolCall{Name: toolName}

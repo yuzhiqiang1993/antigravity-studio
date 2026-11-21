@@ -12,7 +12,7 @@ export interface ProviderPresetStepProps {
   className?: string;
 }
 
-/** 分类顺序与标签 key（1:1 对齐 CMP `ProviderPresetStep` 的分类 Tab）。 */
+/** 分类顺序与标签 key。 */
 const CATEGORY_TABS: { category: PresetCategory; labelKey: 'providerPresetCategoryAll' | 'providerPresetCategoryAggregator' | 'providerPresetCategoryRecommended' | 'providerPresetCategoryOfficial' | 'providerPresetCategoryLocalCustom' }[] = [
   { category: 'ALL', labelKey: 'providerPresetCategoryAll' },
   { category: 'RECOMMENDED', labelKey: 'providerPresetCategoryRecommended' },

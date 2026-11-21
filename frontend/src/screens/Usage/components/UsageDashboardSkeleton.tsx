@@ -3,7 +3,6 @@ import React from 'react';
 /**
  * 用量统计页高性能骨架加载大盘。
  *
- * 1:1 对齐 Kotlin `ui/.../screens/usage/UsageSkeletonDashboard.kt`：
  * 1. 采用纯 CSS GPU 加速动画（.studio-shimmer-sweep），
  *    彻底消除 rAF 逐帧更新 React Context 导致的每秒 60 次 VDOM 重渲染；
  * 2. 与真实大盘核心模块 1:1 镜像对齐，保证加载过渡无高度跳动。

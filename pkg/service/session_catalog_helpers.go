@@ -18,7 +18,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
-// resolveSessionSource 判定会话真实宿主来源（四级梯次对齐 CMP）。
+// resolveSessionSource 判定会话真实宿主来源。
 func resolveSessionSource(
 	root sessionRoot,
 	custom sessionCustomMeta,
@@ -38,7 +38,7 @@ func resolveSessionSource(
 		}
 	}
 
-	// App 根目录上的 VS Code 指纹覆盖（对齐 CMP Tier 3）。
+	// App 根目录上的 VS Code 指纹覆盖。
 	if root.sourceType == model.SessionSourceStandaloneApp {
 		if strings.EqualFold(custom.HostClient, "vscode") ||
 			(sourceType != model.SessionSourceVSCode && vsCodeHelper != nil && vsCodeHelper.IsKnownVsCodeSession(id)) {
@@ -49,7 +49,7 @@ func resolveSessionSource(
 	return sourceType, hostDetail
 }
 
-// sessionSourceCompatible 判定宿主声明是否与物理存储根目录兼容（对齐 CMP isCompatibleWith）。
+// sessionSourceCompatible 判定宿主声明是否与物理存储根目录兼容。
 func sessionSourceCompatible(declared, physical model.SessionSourceType) bool {
 	switch physical {
 	case model.SessionSourceStandaloneApp:
@@ -117,7 +117,7 @@ func sessionSourceTypeFromDB(source string) model.SessionSourceType {
 	}
 }
 
-// sessionSourceDisplayName 宿主来源品牌展示名（对齐 CMP SessionSourceType.displayName）。
+// sessionSourceDisplayName 宿主来源品牌展示名。
 func sessionSourceDisplayName(sourceType model.SessionSourceType) string {
 	switch sourceType {
 	case model.SessionSourceStandaloneApp:
@@ -268,7 +268,7 @@ func listConversationSessionIDs(conversationsDir string) ([]string, error) {
 	return ids, nil
 }
 
-// loadDeletedSessionIDs 读取根目录下的删除墓碑清单（对齐 CMP loadDeletedSessionIds）。
+// loadDeletedSessionIDs 读取根目录下的删除墓碑清单。
 func loadDeletedSessionIDs(rootDir string) map[string]bool {
 	deleted := make(map[string]bool)
 	raw, err := os.ReadFile(filepath.Join(rootDir, ".trash", "deleted_sessions.txt"))
@@ -510,7 +510,7 @@ func dirExists(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// sessionPhysicalSize 统计会话物理占用，口径对齐 CMP SessionDataSource：
+// sessionPhysicalSize 统计会话物理占用：
 // conversation db + wal + pb + 当前 transcript 文件，不递归 brain 目录。
 func sessionPhysicalSize(runtimeDir, sessionID string) int64 {
 	if strings.TrimSpace(sessionID) == "" || filepath.Base(sessionID) != sessionID {
@@ -523,7 +523,7 @@ func sessionPhysicalSize(runtimeDir, sessionID string) int64 {
 		conversationStoreFilePath(runtimeDir, sessionID, ".pb"),
 		filepath.Join(runtimeDir, "brain", sessionID, ".system_generated", "logs", "transcript.jsonl"),
 	}
-	// CMP 优先读 transcript.jsonl，仅在其缺失或为空时回退 transcript_full.jsonl。
+	// 优先读 transcript.jsonl，仅在其缺失或为空时回退 transcript_full.jsonl。
 	transcript := paths[len(paths)-1]
 	if info, err := os.Stat(transcript); err != nil || info.Size() == 0 {
 		paths[len(paths)-1] = filepath.Join(runtimeDir, "brain", sessionID, ".system_generated", "logs", "transcript_full.jsonl")

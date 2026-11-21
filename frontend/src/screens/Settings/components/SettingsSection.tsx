@@ -3,10 +3,9 @@ import { Settings, Router, Bot, HardDrive, Gauge, Info } from 'lucide-react';
 import type { I18nDictionary } from '../../../i18n';
 
 /**
- * 设置页分区枚举（1:1 对齐 CMP `screens/settings/SettingsSection.kt`）。
+ * 设置页分区枚举。
  *
- * 顺序即 CMP `SettingsSection.entries` 的声明顺序，Tab 栏与方向感知动画
- * 都依赖该顺序（`ordinal` 用于判定滑动方向）。
+ * Tab 栏与方向感知动画依赖该声明顺序（用于判定滑动方向）。
  */
 export type SettingsSectionId = 'general' | 'network' | 'subagent' | 'data' | 'performance' | 'about';
 
@@ -19,7 +18,7 @@ export const SETTINGS_SECTION_ORDER: SettingsSectionId[] = [
   'about',
 ];
 
-/** 分区图标（1:1 对齐 CMP `SettingsSectionExt.kt::icon()`）。 */
+/** 分区图标。 */
 export const settingsSectionIcon = (section: SettingsSectionId, size = 15): React.ReactNode => {
   switch (section) {
     case 'general':
@@ -38,9 +37,9 @@ export const settingsSectionIcon = (section: SettingsSectionId, size = 15): Reac
 };
 
 /**
- * 分区标题（1:1 对齐 CMP `SettingsSectionExt.kt::title(s)`）。
+ * 分区标题。
  *
- * 性能监控分区仅在开发者模式下可见，与 CMP `SettingsScreen` 中
+ * 性能监控分区仅在开发者模式下可见
  * `sections.filter { it != PERFORMANCE || config.isDebugMode }` 完全一致。
  */
 export const settingsSectionTitle = (section: SettingsSectionId, s: I18nDictionary): string => {
@@ -60,7 +59,7 @@ export const settingsSectionTitle = (section: SettingsSectionId, s: I18nDictiona
   }
 };
 
-/** 性能分区是否对该配置可见（CMP `config.isDebugMode` 门控）。 */
+/** 性能分区是否对该配置可见。 */
 export const isSectionVisible = (section: SettingsSectionId, developerMode: boolean): boolean =>
   section !== 'performance' || developerMode;
 

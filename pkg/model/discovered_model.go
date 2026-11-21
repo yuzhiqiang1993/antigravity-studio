@@ -2,7 +2,6 @@ package model
 
 // 供应商模型发现契约。
 //
-// 对齐 CMP `DiscoveredModelInfo` 与 `ProviderAdapter.ModelCatalogResult`：
 // 拉取上游 `/models` 后返回真实模型列表与元数据，解析失败时保留原始报文便于排查。
 
 // DiscoveredModelInfo 从上游模型列表中发现的一个模型。

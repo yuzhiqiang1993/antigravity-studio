@@ -7,7 +7,7 @@ interface PrivacyState {
 }
 
 /**
- * 全局隐私脱敏状态，对齐 CMP ActivityRepository.isPrivacyMode。
+ * 全局隐私脱敏状态。
  * 账号、概览、活动列表与详情共享同一份内存状态，页面切换不重置。
  */
 export const usePrivacyStore = create<PrivacyState>()((set) => ({

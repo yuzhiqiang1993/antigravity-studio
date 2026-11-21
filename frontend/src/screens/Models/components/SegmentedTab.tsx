@@ -13,7 +13,7 @@ export interface SegmentedTabProps {
 }
 
 /**
- * 模型服务商 Tab 导航栏（1:1 对齐 CMP `ProviderTabLayout` + `StudioSlidingTabLayout`）。
+ * 模型服务商 Tab 导航栏。
  *
  * 现已委托至全局统一 StudioSegmented 组件，消除重复滑动测量逻辑，提供丝滑圆角矩形滑动指示白卡与零抖动体验。
  */

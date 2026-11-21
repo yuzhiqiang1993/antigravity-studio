@@ -15,7 +15,6 @@ import (
 
 // AgyHubSummaryItem App 端 `agyhub_summaries_proto.pb` 索引中的单条会话摘要。
 //
-// 1:1 对齐 CMP `AgyHubSummariesDecoder.kt`：
 // 该索引由 Antigravity App 官方维护，是标题、步数、工作区与子代理标记的权威真源。
 type AgyHubSummaryItem struct {
 	ID              string
@@ -28,7 +27,7 @@ type AgyHubSummaryItem struct {
 }
 
 const (
-	// agyHubMaxFileBytes 超大文件安全阈值（对齐 CMP 的 30MB 防护）。
+	// agyHubMaxFileBytes 超大文件安全阈值。
 	agyHubMaxFileBytes = 30 * 1024 * 1024
 	// agyHubSubagentField 官方真源：只要存在 Field 23（无论 0/1）即视为子代理/子轨迹。
 	agyHubSubagentField = 23
@@ -352,7 +351,7 @@ func SanitizeUTF8(value string) string {
 	return strings.ToValidUTF8(value, "")
 }
 
-// isValidWorkspaceURI 判定候选字符串是否像真实工作区 URI（对齐 CMP isValidWorkspaceUri）。
+// isValidWorkspaceURI 判定候选字符串是否像真实工作区 URI。
 func isValidWorkspaceURI(uri string) bool {
 	if uri == "" {
 		return false
@@ -392,7 +391,7 @@ func dedupePaths(paths []string) []string {
 }
 
 // ──────────────────────────────────────────────
-// 极简 Protobuf wire-format 读取（对齐 CMP ProtobufLite）
+// 极简 Protobuf wire-format 读取
 // ──────────────────────────────────────────────
 
 type protoField struct {

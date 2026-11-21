@@ -18,9 +18,8 @@ var uuidRegex = regexp.MustCompile(`(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 
 const vsCodeScanThrottle = 3 * time.Second
 
-// VsCodeSessionStorageHelper 1:1 对齐 CMP IdeSessionStorageHelper.kt:
-// 通过读取 VS Code canonical 状态数据库 (state.vscdb) 的 'google.google-antigravity' 状态键，
-// 0ms 内存极速判定任意 session_id 是否发自 VS Code 官方扩展。
+// VsCodeSessionStorageHelper 通过读取 VS Code canonical 状态数据库 (state.vscdb) 的
+// 'google.google-antigravity' 状态键，内存快速判定 session_id 是否发自 VS Code 官方扩展。
 type VsCodeSessionStorageHelper struct {
 	mu            sync.RWMutex
 	lastScan      time.Time

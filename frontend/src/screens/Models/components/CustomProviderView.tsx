@@ -57,7 +57,7 @@ export interface CustomProviderViewProps {
 }
 
 /**
- * 自定义 Provider 模型视图（1:1 对齐 CMP `CustomProviderView.kt`）。
+ * 自定义 Provider 模型视图。
  *
  * - 顶部服务商卡：品牌标记 + 名称 + 协议徽标 + 可复制 Base URL；
  * - 右侧工具区：批量测试结果徽标 / 批量测试按钮 / 编辑配置 / 删除服务商；

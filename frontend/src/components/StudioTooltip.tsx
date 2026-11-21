@@ -6,14 +6,14 @@ import { prefersReducedMotion, useReducedMotion } from '../hooks/useReducedMotio
 export type TooltipPosition = 'above' | 'below' | 'left' | 'right';
 
 export interface StudioTooltipProps {
-  /** 提示文案。为空/空串时不渲染浮层（1:1 对齐 CMP `text.isNullOrBlank()` 短路） */
+  /** 提示文案。为空/空串时不渲染浮层 */
   text?: string | null;
   children: React.ReactNode;
-  /** 是否启用（1:1 对齐 CMP `enabled`） */
+  /** 是否启用 */
   enabled?: boolean;
   /** 定位方向，默认 above */
   position?: TooltipPosition;
-  /** 最大宽度，默认 380px（1:1 对齐 CMP `StudioTooltipDefaults.DefaultMaxWidth`） */
+  /** 最大宽度，默认 380px */
   maxWidth?: number;
   /** 悬停延迟（ms），默认 240（桌面端舒适防误触） */
   delay?: number;
@@ -41,7 +41,7 @@ function getPlacementMotionConfig(placement: TooltipPosition): {
 }
 
 /**
- * 统一桌面端 Tooltip 浮层（1:1 对齐 CMP `components/StudioTooltip.kt`）
+ * 统一桌面端 Tooltip 浮层
  *
  * 核心升级：
  * 1. 集成 GSAP 核心补间引擎，入场 `power2.out` 自然升浮，出场 `power1.in` 丝滑消散；

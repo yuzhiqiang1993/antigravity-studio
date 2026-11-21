@@ -15,7 +15,7 @@ import { fillTemplate, formatTokenDisplay, INPUT_TOKEN_LIMIT_OPTIONS, OUTPUT_TOK
 import type { CatalogModelConfig, ProviderProtocol } from '../types';
 import { CustomTokenInputDialog } from './CustomTokenInputDialog';
 
-/** 模型目录行卡片（对齐 CMP `CatalogModelRowCard.kt`，额外提供删除操作）。 */
+/** 模型目录行卡片。 */
 export const CatalogModelRowCard: React.FC<{
   config: CatalogModelConfig;
   isChecked: boolean;

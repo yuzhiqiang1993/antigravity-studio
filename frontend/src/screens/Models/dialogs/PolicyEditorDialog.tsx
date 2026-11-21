@@ -15,7 +15,7 @@ import { StudioSegmented } from '../../../components/StudioSegmented';
 import { StudioSlider } from '../../../components/StudioSlider';
 import type { ModelCompressionPolicy, PolicyInputMode, PolicyPresetTab } from '../types';
 
-/** 策略快捷预设档（1:1 对齐 CMP `PolicyPresetTab`）。 */
+/** 策略快捷预设档。 */
 interface PresetTabDefinition {
   tab: PolicyPresetTab;
   limitTokens: number | null;
@@ -33,10 +33,10 @@ const PRESET_TABS: PresetTabDefinition[] = [
   { tab: 'CUSTOM', limitTokens: null, thresholdTokens: null },
 ];
 
-/** 单个 Token 上限的绝对上限（1:1 对齐 CMP `MAX_TOKEN_VALUE`）。 */
+/** 单个 Token 上限的绝对上限。 */
 const MAX_TOKEN_VALUE = 4_294_967_295;
 
-/** 预设档标签（1:1 对齐 CMP `PolicyPresetTab.label`）。 */
+/** 预设档标签。 */
 function presetLabel(tab: PolicyPresetTab, s: I18nDictionary): string {
   switch (tab) {
     case 'DEFAULT':
@@ -58,7 +58,7 @@ function presetLabel(tab: PolicyPresetTab, s: I18nDictionary): string {
   }
 }
 
-/** 解析带 K / M 后缀的 Token 文本（1:1 对齐 CMP `parseTokenOrSuffix`，K=1000 / M=1000000）。 */
+/** 解析带 K / M 后缀的 Token 文本。 */
 function parseTokenOrSuffix(text: string): number | null {
   const trimmed = text.trim().replace(/,/g, '');
   if (trimmed === '') return null;
@@ -76,7 +76,7 @@ function parseTokenOrSuffix(text: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-/** 清洗模型展示名（1:1 对齐 CMP `cleanModelDisplayName`，剥离内部前缀）。 */
+/** 清洗模型展示名。 */
 function cleanModelDisplayName(displayName: string | null | undefined, modelId: string): string {
   const raw = displayName?.trim() ? displayName : modelId;
   const cleaned = raw
@@ -129,7 +129,7 @@ export interface PolicyEditorDialogProps {
 }
 
 /**
- * 上下文窗口配置弹窗（1:1 对齐 CMP `PolicyEditorDialog.kt`）。
+ * 上下文窗口配置弹窗。
  *
  * 结构：Header（标题 + 模型徽标 + 上下文说明）→ 预设分段选择器
  * → 参数卡片（预设模式只读指标 / 自定义模式智能输入）
@@ -780,7 +780,7 @@ const ThresholdSliderCard: React.FC<{
   );
 };
 
-/** 自定义模式智能输入卡片（1:1 对齐 CMP `PolicyCustomFieldCard`）。 */
+/** 自定义模式智能输入卡片。 */
 const CustomFieldCard: React.FC<{
   title: string;
   badgeText: string;
@@ -884,7 +884,7 @@ const CustomFieldCard: React.FC<{
   );
 };
 
-/** 上下文容量分布卡片（1:1 对齐 CMP `PolicyCapacityBarCard`）。 */
+/** 上下文容量分布卡片。 */
 const CapacityBarCard: React.FC<{ threshold: number; limit: number; capacity: number }> = ({
   threshold,
   limit,
@@ -958,7 +958,7 @@ const CapacityBarCard: React.FC<{ threshold: number; limit: number; capacity: nu
   );
 };
 
-/** 图例圆点（1:1 对齐 CMP `PolicyLegendDot`）。 */
+/** 图例圆点。 */
 const LegendDot: React.FC<{ color: string; label: string }> = ({ color, label }) => (
   <span className="inline-flex items-center gap-1">
     <Circle size={6} style={{ color, fill: color }} />

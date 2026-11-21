@@ -31,7 +31,7 @@ import {
 import { sanitizeWorkspacePath, workspaceFileName } from '../filterAndSorter';
 import { StudioSegmented } from '../../../components/StudioSegmented';
 
-/** 来源 Tab 的完整顺序（1:1 对齐 CMP SessionMasterHeader 的 Tab 序列）。 */
+/** 来源 Tab 的完整顺序。 */
 const SOURCE_TABS: Array<SessionSourceType | null> = [
   null,
   'STANDALONE_APP',
@@ -45,7 +45,7 @@ const SOURCE_TABS: Array<SessionSourceType | null> = [
   'ZED',
 ];
 
-/** 排序选项（1:1 对齐 CMP SessionSortOrder 三个选项）。 */
+/** 排序选项。 */
 const SORT_OPTIONS: SessionSortOrder[] = ['RECENT', 'INTERACTIONS', 'TITLE'];
 
 const SORT_LABEL_KEYS: Record<SessionSortOrder, string> = {

@@ -7,7 +7,7 @@ import { ModelMetaInfoRows } from '../components/ModelMetaInfo';
 import type { ModelMetaInfo } from '../types';
 
 /**
- * 能力详情类弹窗集合（1:1 对齐 CMP `ModelCapabilityDialogs.kt`）。
+ * 能力详情类弹窗集合。
  *
  * 三个弹窗共享同一套骨架：Header（图标 + 标题 + 模型名）→ 说明 → 明细列表 → 「知道了」。
  */
@@ -57,7 +57,7 @@ const CapabilityDialogShell: React.FC<CapabilityDialogShellProps> = ({
   );
 };
 
-/** 明细条目（1:1 对齐 CMP `ModalityItem`）。 */
+/** 明细条目。 */
 const DetailItem: React.FC<{
   icon: React.ReactNode;
   title: string;
@@ -120,7 +120,7 @@ export interface ReasoningDetailDialogProps {
   onDismiss: () => void;
 }
 
-/** 推理档位详情弹窗（1:1 对齐 CMP `ReasoningDetailDialog`）。 */
+/** 推理档位详情弹窗。 */
 export const ReasoningDetailDialog: React.FC<ReasoningDetailDialogProps> = ({
   modelName,
   reasoningLevels,
@@ -190,7 +190,7 @@ export interface MultimodalDetailDialogProps {
   onDismiss: () => void;
 }
 
-/** 多模态输入详情弹窗（1:1 对齐 CMP `MultimodalDetailDialog`）。 */
+/** 多模态输入详情弹窗。 */
 export const MultimodalDetailDialog: React.FC<MultimodalDetailDialogProps> = ({
   modelName,
   supportsVision,
@@ -238,7 +238,7 @@ export interface ModelInfoDialogProps {
   onDismiss: () => void;
 }
 
-/** 模型规格详情弹窗（1:1 对齐 CMP `ModelInfoDialog`）。 */
+/** 模型规格详情弹窗。 */
 export const ModelInfoDialog: React.FC<ModelInfoDialogProps> = ({ meta, onDismiss }) => {
   const { s } = useTranslation();
 

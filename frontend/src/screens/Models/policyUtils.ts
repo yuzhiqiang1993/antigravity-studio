@@ -57,7 +57,7 @@ export function resolveThresholdSliderBounds(
 }
 
 /**
- * 默认压缩策略（1:1 对齐 CMP `ModelCompressionPolicy.defaultForCustomModel`）。
+ * 默认压缩策略。
  *
  * 规则：
  * 1. 会话容量上限 = 上下文窗口 50%（无上下文时回落 256K），下限 4；
@@ -107,7 +107,7 @@ export function defaultForCustomModel(
 }
 
 /**
- * 收敛压缩策略至物理上下文边界（1:1 对齐 CMP `resolveEffective`）。
+ * 收敛压缩策略至物理上下文边界。
  *
  * 依次把容量上限压到「上下文 - 预留」，把输出预留压到容量内，把预备线压到「容量 - 预留」。
  * 任一步无法收敛时返回 null，由调用方回落默认策略。

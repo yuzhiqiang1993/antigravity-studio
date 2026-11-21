@@ -64,7 +64,7 @@ interface ActivityDetailDialogProps {
   onOpenNetworkSettings?: () => void;
 }
 
-/** 超长报文渲染保护阈值（1:1 对齐 CMP ActivityDetailPayloadBlocks 的 MAX_SAFE_RENDER_CHARS）。 */
+/** 超长报文渲染保护阈值。 */
 export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   log,
   payload,
@@ -144,7 +144,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
     cacheHitRate,
   } = resolveActivityTokenMetrics(log, appConfig, officialCatalog, en, extraMetadata);
 
-  // ===== 时延分解：不单独断言 Prefill，CMP 明确无法区分排队/预填充/思考 =====
+  // ===== 时延分解：不单独断言 Prefill（无法区分排队/预填充/思考） =====
   const durationMs = log.duration_ms ?? 0;
   const firstTokenMs = log.first_token_ms != null ? Number(log.first_token_ms) : null;
   const firstTextMs = log.first_text_ms != null && log.first_text_ms > 0 ? log.first_text_ms : null;
@@ -154,7 +154,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   const speedReasonText = resolveSpeedReasonText(log.speed_unmeasurable_reason, label);
   const segments = buildActivityTimingSegments(durationMs, firstTokenMs, generationMs, en, label);
 
-  // ===== 路由与上下文归因（1:1 对齐 CMP ActivityDetailDialog 路由区块）=====
+  // ===== 路由与上下文归因=====
   const phaseLabel = resolveEndpointPhaseLabel(log, en);
   const {
     purpose,

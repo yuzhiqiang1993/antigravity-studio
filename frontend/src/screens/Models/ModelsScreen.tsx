@@ -59,8 +59,7 @@ export interface ModelsScreenProps {
 }
 
 /**
- * Antigravity Studio 模型管理主屏 (ModelsScreen)
- * （1:1 深度对齐 CMP `ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/screens/ModelsScreen.kt`）。
+ * Antigravity Studio 模型管理主屏 (ModelsScreen)。
  */
 export const ModelsScreen: React.FC<ModelsScreenProps> = ({
   config: externalConfig,
@@ -375,7 +374,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = ({
         disabledCatalogModelIds.includes(id)
       );
 
-      // 乐观更新：先本地翻转禁用名单，保证开关点击即时回显（1:1 对齐 CMP 响应式配置流），
+      // 乐观更新：先本地翻转禁用名单，保证开关点击即时回显，
       // 后端持久化成功后还会推送 configUpdated 做最终对账。
       const nextDisabled = isCurrentlyDisabled
         ? disabledCatalogModelIds.filter((id) => !allIds.includes(id))

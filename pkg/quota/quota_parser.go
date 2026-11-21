@@ -19,7 +19,6 @@ type parsedQuotaBucket struct {
 
 // parseQuotaSummaryGroups 解析 retrieveUserQuotaSummary 响应为配额分组。
 //
-// 1:1 对齐 Kotlin `parseQuotaSummaryGroups(responseText)`：
 //   - 汇总中的 Claude / Anthropic / GPT / 3P 共享 claude 模型族，不改变模型目录分类；
 //   - 每个分组内按 5h / weekly 窗口归一化。
 func parseQuotaSummaryGroups(body string) []model.QuotaGroup {
@@ -243,7 +242,7 @@ func quotaSummaryGroupID(family, metadata string) string {
 }
 
 func quotaSummaryFamily(raw string) string {
-	// 与 CMP 一致，Gemini 元数据优先；第三方共享配额只在汇总边界归入 Claude。
+	// Gemini 元数据优先；第三方共享配额只在汇总边界归入 Claude。
 	if strings.Contains(strings.ToLower(raw), "gemini") {
 		return "gemini"
 	}
@@ -499,9 +498,7 @@ func isInternalModelIDPrefix(modelID string) bool {
 	return strings.HasPrefix(lower, "tab_") || strings.HasPrefix(lower, "chat_") || strings.HasPrefix(lower, "internal_")
 }
 
-// classifyFamily 按模型 ID 归类到模型族。
-//
-// 1:1 对齐 Kotlin 的模型族鲁棒分类（Claude / Gemini / 3P / Anthropic / GPT）。
+// classifyFamily 按模型 ID 归类到模型族（Claude / Gemini / 3P / Anthropic / GPT）。
 func classifyFamily(raw string) string {
 	lower := strings.ToLower(raw)
 	switch {

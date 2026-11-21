@@ -7,13 +7,13 @@ export interface StudioDialogScaffoldProps {
   title?: React.ReactNode;
   /** 关闭回调 */
   onDismiss: () => void;
-  /** 副标题（可选，1:1 对齐 CMP `subtitle`） */
+  /** 副标题（可选） */
   subtitle?: string;
-  /** 标题左侧图标（可选，1:1 对齐 CMP `icon`） */
+  /** 标题左侧图标（可选） */
   icon?: React.ReactNode;
   /** 标题右侧附加操作/控件（在关闭按钮左侧） */
   headerAccessory?: React.ReactNode;
-  /** 最大宽度，默认 500px（1:1 对齐 CMP `maxWidth = 500.dp`） */
+  /** 最大宽度，默认 500px */
   maxWidth?: number;
   /** 自定义最大高度（如 '86vh', '92vh', 650），默认 '88vh' */
   maxHeight?: number | string;
@@ -21,7 +21,7 @@ export interface StudioDialogScaffoldProps {
   height?: number | string;
   /** 内容区自定义类名 */
   contentClassName?: string;
-  /** 底部操作区（1:1 对齐 CMP `actions: RowScope.() -> Unit`） */
+  /** 底部操作区 */
   actions?: React.ReactNode;
   /** 底部操作区容器类名（默认 'justify-end'） */
   actionsClassName?: string;
@@ -42,7 +42,7 @@ export interface StudioDialogScaffoldProps {
 
 /**
  * Antigravity Studio 标准弹窗脚手架 (StudioDialogScaffold)
- * 1:1 对齐 CMP `components/StudioSurfaces.kt::StudioDialogScaffold`
+ * :StudioDialogScaffold`
  *
  * 视觉与工程契约：
  * 1. 底层接入 `StudioModalBackdrop`，100% 物理全屏毛玻璃与景深暗角，彻底覆盖包括侧边栏在内的窗口；
@@ -199,13 +199,13 @@ export const StudioDialogScaffold: React.FC<StudioDialogScaffoldProps> = ({
 };
 
 export interface SkeletonCardProps {
-  /** 骨架卡高度，默认 72px（1:1 对齐 CMP `SkeletonCard`） */
+  /** 骨架卡高度，默认 72px */
   height?: number;
   className?: string;
 }
 
 /**
- * 优雅骨架屏加载卡片（1:1 对齐 CMP `StudioSurfaces.kt::SkeletonCard`）
+ * 优雅骨架屏加载卡片
  *
  * 结构：36px 方形头像占位 + 两行文本占位（40% / 70% 宽度）。
  */

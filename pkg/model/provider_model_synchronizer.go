@@ -9,7 +9,6 @@ import (
 
 // Provider ↔ Model 绑定与路由变体同步器。
 //
-// 1:1 对齐 Kotlin `core/model/.../domain/service/ProviderModelSynchronizer.kt`：
 // 保存服务商时重建该服务商下的路由变体集合，保证 BYOK 模型可被
 // 目录注入（CustomCatalogBuilder）与代理路由解析（RouteResolver）真实消费。
 //
@@ -39,7 +38,7 @@ type ProviderSyncResult struct {
 	ModelRouteVariants    []ModelRouteVariant
 }
 
-// SynchronizeProviderModels 同步服务商与其选定绑定（1:1 对齐 Kotlin synchronize）。
+// SynchronizeProviderModels 同步服务商与其选定绑定。
 func SynchronizeProviderModels(
 	cfg *AppConfig,
 	provider Provider,
@@ -308,7 +307,7 @@ func createVariant(
 // IdentitySourceProviderCatalog 返回档位来源标识。
 func IdentitySourceProviderCatalog() string { return "PROVIDER_CATALOG" }
 
-// reasoningDisplayName 生成展示名（1:1 对齐 Kotlin reasoningDisplayName）。
+// reasoningDisplayName 生成展示名。
 func reasoningDisplayName(binding ProviderModelBinding, level *ReasoningLevel) string {
 	base := strings.TrimSpace(binding.DisplayName)
 	if base == "" {
@@ -340,8 +339,7 @@ func kindFor(level *ReasoningLevel) ModelVariantKind {
 	return ModelVariantReasoningVariant
 }
 
-// desiredReasoningLevels 依据能力协商期望档位集合
-// （1:1 对齐 Kotlin desiredReasoningLevels 的优先级顺序）。
+// desiredReasoningLevels 依据能力协商期望档位集合。
 func desiredReasoningLevels(protocol ProviderProtocol, binding ProviderModelBinding, existingVariants []ModelRouteVariant) []*ReasoningLevel {
 	reasoning := binding.Capabilities.Reasoning
 
@@ -421,7 +419,7 @@ func defaultReasoningLevels(protocol ProviderProtocol) []ReasoningLevel {
 	}
 }
 
-// sortReasoningLevels 按 CMP REASONING_LEVEL_PRIORITY 排序。
+// sortReasoningLevels 按 ReasoningLevelPriority 排序。
 func sortReasoningLevels(levels []ReasoningLevel) {
 	priority := map[ReasoningLevel]int{
 		ReasoningLevelHigh:     0,

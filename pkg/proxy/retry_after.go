@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// 官方透传原地重试与退避策略常量（对齐 Kotlin OfficialPassthroughRetryHandler）
+// 官方透传原地重试与退避策略常量
 const (
 	// maxOfficialRetries 单次请求最多允许的上游重试次数
 	maxOfficialRetries = 6

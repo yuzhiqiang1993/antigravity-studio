@@ -42,7 +42,7 @@ func (e *AccountSwitchLockException) Error() string {
 
 func (e *AccountSwitchLockException) Unwrap() error { return e.Err }
 
-// lockPayload 锁文件内容（1:1 对齐 Kotlin LockPayload）。
+// lockPayload 锁文件内容。
 type lockPayload struct {
 	PID            int64  `json:"pid"`
 	Owner          string `json:"owner"`

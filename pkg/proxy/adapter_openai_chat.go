@@ -10,12 +10,10 @@ import (
 
 // OpenAI Chat Completions 请求体构造。
 //
-// 1:1 对齐 CMP `proxy/adapters/OpenAiChatCompletionsCodec.buildRequestBody`：
 // 把中立请求重新编码为上游可执行的 OpenAI Chat 报文（含工具、图片、推理档位）。
 
 // openAIChatProtectedKeys 不允许被客户端 extra_body 覆盖的字段。
 //
-// 与 CMP `ProviderAdapter.mergeSafeExtraBody` 的保护集合保持一致：
 // 协议骨架字段（model / messages / stream / tools）一旦被覆盖会破坏整条链路。
 var openAIChatProtectedKeys = map[string]struct{}{
 	"model":       {},
@@ -81,7 +79,7 @@ func BuildOpenAIChatRequestBody(req *NeutralRequest, exec *ResolvedExecution, di
 		body["tools"] = tools
 	}
 
-	// 托管搜索工具映射为 web_search_options（1:1 对齐 CMP）
+	// 托管搜索工具映射为 web_search_options
 	for _, tool := range req.Tools {
 		if tool.Kind == NeutralToolHostedWebSearch {
 			body["web_search_options"] = map[string]any{}
@@ -130,8 +128,7 @@ func encodeOpenAIChatMessage(message NeutralMessage) (map[string]any, error) {
 			result := content
 			toolResult = &result
 		case NeutralContentThinking:
-			// 签名只对来源协议有效；Chat 只保留可见思考正文
-			// （对齐 CMP OpenAiChatCompletionsCodec）。
+			// 签名只对来源协议有效；Chat 只保留可见思考正文。
 			if content.Text != "" {
 				reasoning = append(reasoning, content.Text)
 			}

@@ -32,7 +32,7 @@ import {
 import { ActivityClusterList } from '../Activity/ActivityClusterList';
 import { ActivityViewMenuButton } from '../Activity/ActivityViewMenuButton';
 
-// CMP 对齐：66dp 双行（首行来源与状态，次行策略与遥测）。
+// 66dp 双行（首行来源与状态，次行策略与遥测）。
 export const TOPOLOGY_TICKER_HEIGHT = 66;
 
 export interface TopologyTickerBarProps {

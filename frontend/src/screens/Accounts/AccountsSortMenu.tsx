@@ -13,7 +13,7 @@ import {
 } from './types';
 
 /**
- * 排序菜单内容（1:1 对齐 CMP `screens/AccountsSortMenu.kt::AccountsSortMenuContent`）
+ * 排序菜单内容
  *
  * 三个分组：智能调度 / 配额余量与重置 / 账号属性，末尾为排序方向分段切换。
  */

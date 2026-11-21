@@ -137,7 +137,7 @@ func (p *officialPipeline) prepareRequest() bool {
 	p.cleanPath = NormalizeProxyPath(p.r.URL.Path)
 	s.observeIncomingCloudCodeUserAgent(p.r)
 
-	// 模型目录请求：注入本地自定义模型后返回（1:1 对齐 CMP 目录处理链路）
+	// 模型目录请求：注入本地自定义模型后返回
 	if IsOfficialCatalogPath(p.cleanPath) {
 		s.handleOfficialCatalog(p.w, p.r, p.bodyBytes, p.cleanPath)
 		return true
@@ -270,7 +270,7 @@ func (p *officialPipeline) selectInitialAccount() bool {
 		p.attribution.DecisionReason = p.decisionReason
 		p.attribution.IsRelayed = p.isRelayed
 
-		// 账号池预检快速失败拦截（1:1 对齐 CMP OfficialPassthroughPreflight）
+		// 账号池预检快速失败拦截
 		if !p.relayDisabled && s.accountPool != nil && (p.routingDenied || p.relayCfg.Enabled || pool.ResolveQuotaFamily(p.modelID) == model.QuotaGroupGeminiArgon) && p.account == nil {
 			p.handlePreflightRejected()
 			return true

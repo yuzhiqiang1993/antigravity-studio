@@ -10,7 +10,7 @@ type ActivityTokenFields = Pick<ActivityLog,
   'total_tokens' | 'input_tokens' | 'output_tokens' | 'reasoning_tokens' |
   'cache_read_tokens' | 'cache_write_tokens' | 'unattributed_tokens'>;
 
-/** 端到端吞吐（输出 Token ÷ 总耗时），对齐 CMP `throughputTokensPerSecond`。 */
+/** 端到端吞吐（输出 Token ÷ 总耗时）。 */
 export function activityThroughputTps(log: {
   output_tokens?: number | null;
   duration_ms?: number | null;

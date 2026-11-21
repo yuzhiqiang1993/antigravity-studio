@@ -48,7 +48,7 @@ func (s *StudioService) outboundProbe() network.OutboundProbe {
 
 // InspectOutboundProxy 返回系统代理、环境代理与当前模式实际生效的路由。
 //
-// 对齐 CMP PlatformNetworkConfig.inspectOutboundProxy：纯本地检查，不发起请求。
+// 纯本地检查，不发起请求。
 func (s *StudioService) InspectOutboundProxy(cfg model.OutboundProxyConfig) model.OutboundProxyInspection {
 	return network.InspectOutboundProxy(cfg, environmentMap(), s.gatewayPort())
 }
@@ -239,7 +239,6 @@ func (s *StudioService) syncOfficialModelsLocked(ctx context.Context) error {
 
 	cfg := s.configStore.Get()
 
-	// 1:1 对齐 CMP `DefaultModelService.fetchOfficialModels`：
 	// 仅排除自定义模型（BYOK 注入的 catalog key），**不排除**用户手动禁用的官方模型。
 	// 禁用状态只在下发 IDE 的报文里由 `removeDisabledOfficialModels` 生效，
 	// 这样模型卡片仍会展示已禁用模型（仅样式不同），用户可随时重新启用。

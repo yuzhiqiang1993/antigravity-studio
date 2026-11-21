@@ -113,7 +113,7 @@ type aggregatedNeutral struct {
 	text    strings.Builder
 	// reasoning 供 OpenAI / Anthropic / Responses 非流式聚合
 	reasoning strings.Builder
-	// geminiParts 保留逐 delta 的 parts 顺序（对齐 CMP gemini 非流式快照）
+	// geminiParts 保留逐 delta 的 parts 顺序
 	geminiParts  []any
 	images       []neutralImage
 	toolCalls    map[int]*geminiPendingTool
@@ -165,7 +165,7 @@ func aggregateNeutralChunks(chunks []NeutralChunk) *aggregatedNeutral {
 }
 
 func encodeGeminiNonStream(agg *aggregatedNeutral, cloudCode bool) ([]byte, error) {
-	// Gemini 非流式保留逐 delta 的 parts 顺序（对齐 CMP golden）
+	// Gemini 非流式保留逐 delta 的 parts 顺序
 	parts := make([]any, 0, len(agg.geminiParts)+len(agg.images)+len(agg.toolCalls))
 	parts = append(parts, agg.geminiParts...)
 	for _, image := range agg.images {
@@ -416,7 +416,7 @@ func encodeResponsesNonStream(agg *aggregatedNeutral) ([]byte, error) {
 	return json.Marshal(payload)
 }
 
-// anthropicNonStreamStopReason 非流式响应的 stop_reason（对齐 CMP：STOP → "stop"）。
+// anthropicNonStreamStopReason 非流式响应的 stop_reason。
 func anthropicNonStreamStopReason(reason *string, hasToolCall bool) string {
 	switch NeutralFinishReason(reason) {
 	case "MAX_TOKENS":

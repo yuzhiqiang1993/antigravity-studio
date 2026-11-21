@@ -4,7 +4,6 @@ import "strings"
 
 // Neutral 请求 / 流式分片中转模型。
 //
-// 1:1 对齐 CMP `domain/model/proxy/NeutralTypes.kt`：
 //   - 入站协议（Gemini / OpenAI Chat）先归一为 NeutralRequest；
 //   - Provider 适配器再把 NeutralRequest 重新编码为上游协议请求体；
 //   - 上游响应先解码为 NeutralChunk，再按下游协议编码回客户端。
@@ -114,7 +113,7 @@ type NeutralUsage struct {
 	OutputExcludesReasoning bool
 }
 
-// Merge 合并用量：新值非零时覆盖旧值（对齐 CMP mergeNonZero）。
+// Merge 合并用量：新值非零时覆盖旧值。
 func (u *NeutralUsage) Merge(next *NeutralUsage) *NeutralUsage {
 	if next == nil {
 		return u
@@ -216,8 +215,6 @@ type NeutralChunk struct {
 }
 
 // NeutralFinishReason 把各家 finish_reason 归一为 STOP / MAX_TOKENS / TOOL_CALL / SAFETY / OTHER。
-//
-// 1:1 对齐 CMP `ResponseEncoderSupport.finishReasonValue`。
 func NeutralFinishReason(value *string) string {
 	if value == nil {
 		return "STOP"

@@ -8,7 +8,6 @@ import (
 
 // 工具 JSON Schema 规范化。
 //
-// 1:1 对齐 CMP `OpenAiAdapterUtils.normalizeJsonSchema`：
 // 上游对 schema 的宽容度差异很大（尤其 OpenAI 兼容网关），常见 400 触发点有三类：
 //   - `type` 写成大写（"STRING"）或数组；
 //   - 数值约束写成字符串（"minLength": "3"）；

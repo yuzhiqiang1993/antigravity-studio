@@ -11,7 +11,7 @@ const (
 	PresetCategoryLocalCustom PresetCategory = "LOCAL_CUSTOM"
 )
 
-// ProviderPresetTemplate 服务商预设模板定义（对齐 Kotlin ProviderPresets.kt）
+// ProviderPresetTemplate 服务商预设模板定义
 type ProviderPresetTemplate struct {
 	ID             string           `json:"id"`
 	Name           string           `json:"name"`

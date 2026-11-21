@@ -33,7 +33,7 @@ interface AboutActionCardProps {
 }
 
 /**
- * 关于页快捷操作卡片（1:1 对齐 CMP `AboutActionCard`）。
+ * 关于页快捷操作卡片。
  *
  * 悬停：容器底色由 `surface` 提升到 `surface-variant` 的半透明层，
  * 边框转为 primary 45%，图标底板同步换成 primary 容器色。
@@ -84,7 +84,7 @@ const AboutActionCard: React.FC<AboutActionCardProps> = ({
 );
 
 /**
- * 关于页（对齐 CMP `screens/settings/AboutSettingsSection.kt`）。
+ * 关于页。
  *
  * 结构：品牌头部（Logo + 名称 + 版本胶囊 + 更新状态徽章 + 副标题 + 检查更新按钮），
  * 下方 2×2 快捷操作卡片。刻意不展示 Go 版本、平台、构建时间等进程元数据——

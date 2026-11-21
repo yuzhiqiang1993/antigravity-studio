@@ -1626,7 +1626,7 @@ func TestActivityPersistsCompressionAndFirstText(t *testing.T) {
 		}, nil
 	})}
 
-	// checkpoint/... + 标题生成指令 → title_generation（CMP ContextCompressionDetector 同款判定）。
+	// checkpoint/... + 标题生成指令 → title_generation。
 	body := `{"model":"claude-sonnet-4","requestId":"checkpoint/11111111-1111-1111-1111-111111111111","systemInstruction":{"parts":[{"text":"You are a conversation title generator."}]},"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`
 	req := httptest.NewRequest(http.MethodPost, "/v1internal:streamGenerateContent?alt=sse", strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer primary-token")

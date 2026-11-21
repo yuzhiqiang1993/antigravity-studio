@@ -1,8 +1,5 @@
 /**
- * 宿主品牌色与拓扑光缆色彩规范
- *
- * 1:1 对齐 CMP `StudioThemeColors.hostBrandColor` / `hostTopologyColors` / `modelBrandColor`
- * 与 `deeperServingStreamerColor`，确保明暗双主题下四大宿主色系独立、绝不近色混淆。
+ * 宿主品牌色与拓扑光缆色彩规范，确保明暗双主题下四大宿主色系独立、不近色混淆。
  */
 
 import type { HostKey } from '../types';
@@ -159,7 +156,7 @@ export function hostTopologyColors(hostType: HostKey | null, isDark: boolean): H
 }
 
 /**
- * 根据模型名称推导品牌色（1:1 对齐 CMP `StudioThemeColors.modelBrandColor`）
+ * 根据模型名称推导品牌色
  */
 export function modelBrandColor(modelName: string, isDark: boolean): string {
   const lower = String(modelName ?? '').toLowerCase();
@@ -173,7 +170,7 @@ export function modelBrandColor(modelName: string, isDark: boolean): string {
 }
 
 /**
- * 计算比当前主题色更深一个层次的流光颜色（1:1 对齐 CMP `deeperServingStreamerColor`）
+ * 计算比当前主题色更深一个层次的流光颜色
  * - 浅色模式：主题色加深至 70%，在浅底上呈现对比鲜明的高级流光线；
  * - 深色模式：保持纯正饱满的高亮主题色。
  */

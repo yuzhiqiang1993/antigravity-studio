@@ -19,7 +19,7 @@ const MAX_GATEWAY_PORT = 65535;
 import { dragRegionStyle } from "../../utils/windowControls";
 import type { OutboundProxyInspection } from "../../mygo";
 
-// 1:1 对齐 CMP Settings 分区分面组件
+// 设置页分区组件
 import { GeneralSettingsSection, type HostPathKey } from "./sections/GeneralSettingsSection";
 import {
   OutboundProxySettingsCard,

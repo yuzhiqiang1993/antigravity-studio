@@ -6,15 +6,12 @@ import (
 
 // =========================================================================
 // 官方模型目录领域模型
-//
-// 1:1 对齐 Kotlin `core/model/src/main/kotlin/com/yuzhiqiang/antigravity/domain/model/OfficialModel.kt`
 // =========================================================================
 
-// OfficialCatalogSnapshotSchemaVersion 当前官方目录快照 Schema 版本
-// （1:1 对齐 Kotlin `OfficialCatalogSnapshot.CURRENT_SCHEMA_VERSION`）。
+// OfficialCatalogSnapshotSchemaVersion 当前官方目录快照 Schema 版本。
 const OfficialCatalogSnapshotSchemaVersion = 1
 
-// IdentityStatus 模型身份解析状态（1:1 对齐 Kotlin `ModelIdentityStatus`）。
+// IdentityStatus 模型身份解析状态。
 type IdentityStatus string
 
 const (
@@ -22,7 +19,7 @@ const (
 	IdentityStatusUnresolved IdentityStatus = "UNRESOLVED"
 )
 
-// IdentitySource 模型身份来源（1:1 对齐 Kotlin `ModelIdentitySource`）。
+// IdentitySource 模型身份来源。
 type IdentitySource string
 
 const (
@@ -31,7 +28,7 @@ const (
 	IdentitySourceInferred              IdentitySource = "INFERRED"
 )
 
-// IdentityConfidence 模型身份解析置信度（1:1 对齐 Kotlin `ModelIdentityConfidence`）。
+// IdentityConfidence 模型身份解析置信度。
 type IdentityConfidence string
 
 const (
@@ -60,8 +57,6 @@ type OfficialModelTags struct {
 }
 
 // OfficialCatalogModel 官方目录模型条目。
-//
-// 1:1 对齐 Kotlin `OfficialCatalogModel`。
 type OfficialCatalogModel struct {
 	CatalogModelID       string                  `json:"catalog_model_id"`
 	RuntimeModelID       string                  `json:"runtime_model_id,omitempty"`
@@ -100,8 +95,6 @@ type OfficialModelReplacement struct {
 }
 
 // OfficialCatalogSnapshot 官方目录完整快照。
-//
-// 1:1 对齐 Kotlin `OfficialCatalogSnapshot`。
 type OfficialCatalogSnapshot struct {
 	SchemaVersion       int                        `json:"schema_version"`
 	Models              []OfficialCatalogModel     `json:"models"`
@@ -113,16 +106,14 @@ type OfficialCatalogSnapshot struct {
 }
 
 // =========================================================================
-// 模型 ID 归一化（1:1 对齐 Kotlin `ModelIdentity.normalizeModelId`）
+// 模型 ID 归一化
 // =========================================================================
 
-// ModelNamespacePrefix 模型命名空间前缀
-// （1:1 对齐 Kotlin `ModelIdentity.MODEL_NAMESPACE_PREFIX = "models/"`）。
+// ModelNamespacePrefix 模型命名空间前缀。
 const ModelNamespacePrefix = "models/"
 
 // NormalizeModelID 归一化模型标识符。
 //
-// 1:1 对齐 Kotlin `ModelIdentity.normalizeModelId(value)`：
 // `value.trim().removePrefix("models/")`
 //
 // 注意：原版**不做**大小写转换，也不做版本号点号/横杠转换，

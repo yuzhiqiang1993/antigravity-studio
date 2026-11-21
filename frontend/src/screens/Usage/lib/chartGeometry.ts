@@ -1,7 +1,6 @@
 /**
  * 纯 TypeScript 图表几何与坐标系算法计算器。
  *
- * 1:1 对齐 Kotlin `ui/.../screens/usage/ChartGeometryCalculator.kt`：
  * 从渲染层彻底解耦纯数学逻辑，保证高可测性与高内聚。
  */
 
@@ -67,7 +66,7 @@ export function calculateVisibleAxisIndices(
 /**
  * 依据连续采样点平滑追加三次贝塞尔曲线段。
  *
- * 1:1 对齐 Kotlin `Path.appendSmoothSegments`：以相邻两点横坐标中点为控制点横坐标，
+ * 以相邻两点横坐标中点为控制点横坐标，
  * 保留两端纵坐标，形成平滑过渡（与既有 UsageScreen 内联实现同构）。
  */
 export function appendSmoothSegments(points: { x: number; y: number }[]): string {
@@ -91,7 +90,7 @@ export interface PlotPoint {
 /**
  * 将桶序列映射为绘图坐标。
  *
- * 与 CMP UsageTrendChart 的坐标映射一致：y 轴按 maxTokens 归一化到
+ * y 轴按 maxTokens 归一化到
  * [plotBottom, plotTop] 区间，x 轴均匀铺满 plotWidth。
  */
 export function buildPlotPoints(
@@ -153,7 +152,7 @@ export function prepareUsageTrendBuckets<T extends DownsampleableBucket>(
 
 /** 单桶合并结果（字段名与输入保持同构，便于直接替换渲染）。 */
 export function downsampleBuckets<T extends DownsampleableBucket>(buckets: T[]): T[] {
-  // 1:1 对齐 Kotlin `downsampleDailyBuckets`：先按 date 升序，
+  // 先按 date 升序，
   // 超过 60 桶时按 ceil(size/60) 分块聚合，块内日期区间以 "start~end" 标注。
   const sorted = [...buckets].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   if (sorted.length <= 60) return sorted;

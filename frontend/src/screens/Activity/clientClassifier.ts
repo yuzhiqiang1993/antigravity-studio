@@ -1,6 +1,5 @@
 /**
- * 客户端来源语义化分类与徽章样式（1:1 对齐 CMP `ActivityLogBadges` 的
- * ClientSourceBadge / SessionSourceType 八类归并）。
+ * 客户端来源语义化分类与徽章样式（八类归并）。
  *
  * Go 后端 roster 下 client_source 存的是 DetectClientSource 的可读名
  * （"Antigravity App" / "Antigravity IDE" / "VS Code" / "Cursor" ...），

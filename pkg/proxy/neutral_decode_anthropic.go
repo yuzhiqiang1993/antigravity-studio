@@ -6,8 +6,6 @@ import (
 )
 
 // Anthropic Messages 上游响应解码。
-//
-// 1:1 对齐 CMP `AnthropicAdapter.parseStreamEvent / parseNonStreamingResponse`。
 
 // anthropicToolRef 记录 content_block 与工具调用的映射，供 content_block_stop 收尾。
 type anthropicToolRef struct {

@@ -1,7 +1,6 @@
 /**
  * Accounts 页面类型、枚举与纯函数计算层
  *
- * 1:1 对齐 CMP：
  * - `screens/AccountsViewTypes.kt`        —— 枚举与判定纯函数
  * - `presentation/PoolQuotaAggregator.kt`  —— 池配额聚合
  * - `components/AccountAnomalyDiagnosticMapper.kt` —— 异常诊断

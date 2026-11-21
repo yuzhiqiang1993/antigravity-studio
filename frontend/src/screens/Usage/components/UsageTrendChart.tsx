@@ -14,7 +14,6 @@ import {
 /**
  * 每日/每小时消耗走势平滑面积图。
  *
- * 1:1 严格对齐 CMP `UsageTrendChart.kt` + `FloatingTrendTooltip.kt`：
  * - 动态自适应卡片物理宽度（ResizeObserver），SVG 坐标与物理像素 1:1 杜绝变形拉伸；
  * - 绝对坐标系闭环：path 与 area 完全一致，彻底消除幽灵双峰与位移断层；
  * - 智能局部峰值气泡 (Badge) 防碰撞算法（按 Token 降序贪心，4px 物理避让间距）；
@@ -120,7 +119,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
     return nextPoints;
   }, [sourceBuckets.length, values, maxValue, plotWidth, plotRight]);
 
-  // 曲线补间流动动效状态（1:1 对齐 CMP rememberAnimatedNumberLong + resampleRatios 动态插值）
+  // 曲线补间流动动效状态
   const [displayPoints, setDisplayPoints] = useState<PlotPoint[]>([]);
   const animRef = useRef<number | null>(null);
   const prevPointsRef = useRef<PlotPoint[]>([]);
@@ -169,7 +168,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
       };
     }
 
-    // 从前一组点平滑重采样插值过渡到新一组点（1:1 对齐 CMP resampleRatios 补间）
+    // 从前一组点平滑重采样插值过渡到新一组点
     const resampledPrevY = points.map((_, i) => {
       const u = points.length > 1 ? i / (points.length - 1) : 0.5;
       const prevIdx = u * (prev.length - 1);
@@ -182,7 +181,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
     });
 
     const startTime = performance.now();
-    const duration = 300; // ms (对齐 CMP AppTokens.Motion.dataUpdate = 300ms)
+    const duration = 300; // ms
 
     const step = (now: number) => {
       const progress = Math.min(1, (now - startTime) / duration);
@@ -252,7 +251,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
     return maxV > 0 ? maxIdx : null;
   }, [values, maxValue, totalTokensInTrend]);
 
-  // 关键转折点数值气泡 Badge（1:1 对齐 CMP 4px 避让间距与降序扫描）
+  // 关键转折点数值气泡 Badge
   const badges = useMemo(() => {
     if (points.length === 0) return [];
 
@@ -278,7 +277,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
 
       const badgeLeft = Math.max(PLOT_LEFT, Math.min(plotRight - badgeW, pt.x - badgeW / 2));
       const badgeRight = badgeLeft + badgeW;
-      const clearance = 4; // 对齐 CMP 4px clearance
+      const clearance = 4;
       const candidateRange = { start: badgeLeft - clearance, end: badgeRight + clearance };
 
       // 检测与已有气泡的水平碰撞
@@ -325,7 +324,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
   const selectedPoint: PlotPoint | null =
     selectedIndex != null ? activePoints[selectedIndex] ?? null : null;
 
-  // Tooltip 顶部定位计算（对齐 CMP FloatingTrendTooltip: 位于图表顶部 8px）
+  // Tooltip 顶部定位计算
   const tooltipLayout = useMemo(() => {
     if (!selectedPoint) return null;
     const tooltipW = TooltipTokens.width;

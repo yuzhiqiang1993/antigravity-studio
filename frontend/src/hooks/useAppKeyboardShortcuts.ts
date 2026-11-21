@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import type { NavTab } from '../types';
 
 /**
- * 桌面端全局快捷键动作枚举（1:1 对齐 CMP `AppShortcutAction`）
+ * 桌面端全局快捷键动作枚举
  */
 export type AppShortcutAction =
   | 'NAVIGATE_OVERVIEW'
@@ -18,7 +18,6 @@ export type AppShortcutAction =
 /**
  * 解析键盘事件对应的快捷键动作。
  *
- * 1:1 对齐 CMP `AppKeyboardShortcuts.resolveAction`：
  * - 仅响应 KeyDown；
  * - 必须按住 Ctrl 或 Cmd（Meta）；
  * - 按住 Alt 时不响应；
@@ -79,7 +78,7 @@ interface UseAppKeyboardShortcutsOptions {
 }
 
 /**
- * 桌面端顶层物理快捷键调度（1:1 对齐 CMP `AppKeyboardShortcuts.handleKeyEvent`）
+ * 桌面端顶层物理快捷键调度
  *
  * 挂载于 App 根节点，全局唯一。
  */

@@ -18,7 +18,7 @@ import {
   tpsFootnoteText,
 } from './latencyDialogHelpers';
 
-/** 单项指标列卡片（1:1 对齐 CMP `MetricColumnCard`）。 */
+/** 单项指标列卡片。 */
 const MetricColumnCard: React.FC<{
   icon: React.ReactNode;
   title: string;
@@ -81,7 +81,7 @@ export interface MultiMetricModelCardProps {
   maxAvgDuration: number;
 }
 
-/** 多指标并列模型卡片（1:1 对齐 CMP `MultiMetricModelCard`）。 */
+/** 多指标并列模型卡片。 */
 export const MultiMetricModelCard: React.FC<MultiMetricModelCardProps> = ({
   stat,
   maxAvgTtft,

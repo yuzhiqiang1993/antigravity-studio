@@ -188,7 +188,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
     }
   };
 
-  // 高危操作二次确认防护（1:1 对齐 CMP requestKill / requestRestart ConfirmDialog 机制）
+  // 高危操作二次确认防护
   const handleControlHost = (hostKey: HostKey, action: string) => {
     if (hostOperationInFlight.current) return;
     const hostTitle = getHostMetaTitle(hostKey);

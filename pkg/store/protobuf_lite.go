@@ -38,7 +38,7 @@ func DecodeVarint(data []byte, pos, end int) (uint64, int, bool) {
 }
 
 // ReadProtoFields 严格解析一段二进制 Protobuf 数据，提取所有顶层字段。
-// 格式损坏或被截断时返回错误（1:1 对齐 CMP ProtobufLite.readFieldsStrict）。
+// 格式损坏或被截断时返回错误。
 func ReadProtoFields(data []byte) ([]ProtoField, error) {
 	var fields []ProtoField
 	pos := 0

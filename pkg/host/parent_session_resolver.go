@@ -13,7 +13,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// ParentSessionResolver 会话父子层级关系解析器（1:1 对齐 CMP ParentSessionResolver.kt）
+// ParentSessionResolver 会话父子层级关系解析器
 // 负责高效识别子代理（Subagent）与其派生宿主主会话（Parent Session）的绑定关系。
 type ParentSessionResolver struct {
 	mu                  sync.RWMutex

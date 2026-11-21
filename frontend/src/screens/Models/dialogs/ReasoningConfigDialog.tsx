@@ -25,7 +25,7 @@ export interface ReasoningConfigDialogProps {
 }
 
 /**
- * 推理配置弹窗（1:1 对齐 CMP `ReasoningConfigDialog.kt`）。
+ * 推理配置弹窗。
  *
  * 结构：Header（图标 + 标题 + 模型名）→ 总开关卡片 → 可用档位 2 列网格
  * → 自定义推理参数 → Gemini 专属思考预算 → 校验错误条 → 取消 / 确定。
@@ -55,7 +55,7 @@ export const ReasoningConfigDialog: React.FC<ReasoningConfigDialogProps> = ({
   );
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  /** 可勾选档位：协议默认档位 + 已配置档位，并按协议支持度过滤（1:1 对齐 CMP 过滤逻辑）。 */
+  /** 可勾选档位：协议默认档位 + 已配置档位，并按协议支持度过滤。 */
   const selectableLevels = useMemo(() => {
     const isBudgetOnlyConfig =
       initialDraft.levels.length === 0 &&
@@ -361,7 +361,7 @@ export const ReasoningConfigDialog: React.FC<ReasoningConfigDialogProps> = ({
   );
 };
 
-/** 弹窗内紧凑输入框（1:1 对齐 CMP `StudioDialogInputField`，固定高度 36px）。 */
+/** 弹窗内紧凑输入框。 */
 const DialogInputField: React.FC<{
   value: string;
   onValueChange: (value: string) => void;

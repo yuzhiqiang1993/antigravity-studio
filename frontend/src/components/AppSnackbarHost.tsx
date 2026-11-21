@@ -3,10 +3,10 @@ import { createPortal } from 'react-dom';
 import { CheckCircle2, XCircle, AlertTriangle, Info, X } from 'lucide-react';
 import { useNotificationStore, type NoticeKind } from '../stores/useNotificationStore';
 
-/** 自动消失时长（1:1 对齐 CMP `AppSnackbar.kt` 的 4 秒） */
+/** 自动消失时长 */
 const AUTO_DISMISS_MS = 4000;
 
-/** 各通知类型的图标与配色（1:1 对齐 CMP `AppSnackbar.kt` 的 NoticeKind 分支） */
+/** 各通知类型的图标与配色 */
 const KIND_STYLE: Record<NoticeKind, { icon: React.ReactNode; bg: string; fg: string }> = {
   SUCCESS: {
     icon: <CheckCircle2 size={20} />,
@@ -33,7 +33,6 @@ const KIND_STYLE: Record<NoticeKind, { icon: React.ReactNode; bg: string; fg: st
 /**
  * 全局浮动 Snackbar 提示宿主。
  *
- * 1:1 对齐 CMP `AppSnackbar.kt`：
  * - 底部居中浮动；
  * - 进入/退出为「向上滑入 1/2 距离 + 淡入」；
  * - 4 秒自动消失；

@@ -9,7 +9,6 @@ import (
 
 // Gemini / Cloud Code 下游 SSE 编码器。
 //
-// 1:1 对齐 CMP `proxy/encoder/GeminiStreamEncoder.kt`：
 //   - 文本 / 思考 / 内联图片即时成帧；
 //   - 工具调用参数在本地聚合，候选正常结束时统一成帧；
 //   - 候选完成与流终止解耦，最终帧统一携带 finishReason 与 usageMetadata。
@@ -227,7 +226,7 @@ func (e *GeminiStreamEncoder) flushTools(choiceIndex, toolIndex int) []string {
 		if pending.id != "" {
 			functionCall["id"] = pending.id
 		}
-		// 对齐 CMP toolCallPayload：工具帧不携带 modelVersion
+		// 工具帧不携带 modelVersion
 		payload := map[string]any{
 			"candidates": []any{
 				map[string]any{
@@ -320,7 +319,7 @@ func (e *GeminiStreamEncoder) sse(payload map[string]any) string {
 	return "data: " + string(raw) + "\n\n"
 }
 
-// geminiUsageMetadata 生成 Gemini usageMetadata（对齐 CMP ResponseEncoderSupport.usageMetadata）。
+// geminiUsageMetadata 生成 Gemini usageMetadata。
 func geminiUsageMetadata(usage *NeutralUsage) map[string]any {
 	var input, cacheRead, cacheWrite, output, reasoning, total int64
 	if usage.InputTokens != nil {

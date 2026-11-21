@@ -9,7 +9,7 @@ export interface ModelMetaInfoRowsProps {
   className?: string;
 }
 
-/** 单行键值对（1:1 对齐 CMP `ModelInfoDialog.InfoRow`）。 */
+/** 单行键值对。 */
 const InfoRow: React.FC<{ label: string; value: string; mono?: boolean }> = ({ label, value, mono }) => (
   <div className="flex w-full items-center justify-between gap-4">
     <span className="shrink-0 text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
@@ -26,7 +26,7 @@ const InfoRow: React.FC<{ label: string; value: string; mono?: boolean }> = ({ l
 );
 
 /**
- * 模型规格键值表（1:1 对齐 CMP `ModelInfoDialog` 内嵌的元信息卡片）。
+ * 模型规格键值表。
  *
  * 上下文与输出上限直接读取后端下发的真实数值；未配置时回落对应 i18n 文案。
  */

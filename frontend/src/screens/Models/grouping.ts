@@ -2,10 +2,10 @@ import type { GroupedOfficialModel, ModelCompressionPolicy, OfficialCatalogModel
 import { defaultForCustomModel, resolveOfficialContextLimit } from './policyUtils.ts';
 
 /**
- * 官方模型分组逻辑（1:1 对齐 CMP `OfficialModelGroupingFunctions.kt`）。
+ * 官方模型分组逻辑。
  */
 
-/** 主 Agent 模型筛选（1:1 对齐 CMP `filterMainAgentModels`）。 */
+/** 主 Agent 模型筛选。 */
 export function filterMainAgentModels(models: OfficialCatalogModel[]): OfficialCatalogModel[] {
   const hasAgentMetadata = models.some((model) => (model.roles ?? []).length > 0);
   const filtered = hasAgentMetadata
@@ -36,7 +36,7 @@ const REASONING_EFFORT_LABEL_ORDER: Array<[RegExp, number]> = [
   [/^off$|^disabled$/i, 8],
 ];
 
-/** 档位排序权重（1:1 对齐 CMP `levelOrder`，补充高阶/自适应用档位）。 */
+/** 档位排序权重。 */
 const LEVEL_ORDER: Record<string, number> = {
   'X-High': 0,
   XHigh: 0,
@@ -77,7 +77,7 @@ export function splitModelName(rawName: string): { baseName: string; variantLabe
 }
 
 /**
- * 官方模型分组（1:1 对齐 CMP `groupOfficialModels` 与 Go 端 `GroupOfficialModels`）：
+ * 官方模型分组：
  * 按剥离档位后的 BaseName 与家族/供应商复合键聚合，防止跨家族同名碰撞。
  * 档位按 High → Medium → Low → Thinking → Max → Default 排序。
  */
@@ -161,7 +161,7 @@ export function collectGroupCatalogIds(group: GroupedOfficialModel): string[] {
   return group.variants.map((variant) => variant.model.catalogModelId);
 }
 
-/** 判定分组是否处于禁用态（1:1 对齐 CMP `OfficialModelCardItem` 的 any 语义）。 */
+/** 判定分组是否处于禁用态。 */
 export function isGroupDisabled(
   group: GroupedOfficialModel,
   disabledCatalogModelIds: string[],

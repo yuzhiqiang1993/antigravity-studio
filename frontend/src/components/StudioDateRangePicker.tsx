@@ -7,7 +7,6 @@ import { StudioSegmented } from './StudioSegmented';
 /**
  * 复合型日期与时间范围选择面板弹窗
  *
- * 1:1 严格对齐 Kotlin `ui/.../screens/usage/UsageDateRangePicker.kt`：
  * 1. 顶部快捷预设选项胶囊栏 [当天] [1天] [7天] [14天] [30天]，选中即在弹窗内生效联动；
  * 2. 左侧时间配置面板：开始时间卡片、结束时间卡片（跟随当前开关开启时置灰只读）、跟随当前复选框、底栏取消与确定按钮；
  * 3. 右侧月度日历网格：翻月切换、起止高亮药丸背景与中间区间淡色连通条、未来日期禁止选择；
@@ -148,7 +147,7 @@ export const StudioDateRangePicker: React.FC<StudioDateRangePickerProps> = ({
   };
   const rangeError = getRangeError();
 
-  // 1:1 对齐 CMP applyPreset：更新弹窗内部状态，不立即关闭弹窗
+  // 更新弹窗内部状态，不立即关闭弹窗
   const applyPreset = (key: string) => {
     setSelectedPreset(key);
     const currNow = new Date();
@@ -204,7 +203,7 @@ export const StudioDateRangePicker: React.FC<StudioDateRangePickerProps> = ({
     }
   };
 
-  // 1:1 对齐 CMP 确定动作：若选中了快捷预设则走 onSelectPreset，否则构造 CustomDateRange
+  // 若选中了快捷预设则走 onSelectPreset，否则构造 CustomDateRange
   const handleConfirm = () => {
     if (getRangeError()) return;
     if (selectedPreset) {

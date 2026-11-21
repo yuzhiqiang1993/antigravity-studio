@@ -78,7 +78,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
       }
     };
   }, []);
-  // 多维筛选（1:1 对齐 CMP ActivityLogFilter 六维度）
+  // 多维筛选
   const [filter, setFilter] = useState<ActivityFilterState>(EMPTY_FILTER);
   const [showFilterDialog, setShowFilterDialog] = useState(false);
   const [showLatencyStats, setShowLatencyStats] = useState(false);
@@ -206,7 +206,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     setCurrentPage(1);
   };
 
-  // 搜索防抖 200ms（1:1 对齐 CMP ActivityScreen 的 debouncedQuery）
+  // 搜索防抖 200ms
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchTerm.trim()), 200);
     return () => clearTimeout(timer);
@@ -374,7 +374,6 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
   }, [logs, selectedLog]);
 
   // 自动滚动开关持久化：初始值取后端配置，切换即写回
-  // （1:1 对齐 CMP ActivityScreen 的 autoScroll 状态机）
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -427,7 +426,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     };
   }, [canUpsert, pageSize, hideSafetyReview]);
 
-  // 1:1 对齐 CMP ActivityScreen autoScroll 状态机：第一页有新日志到达自动平滑滚顶（已在顶部时不触发多余滚动）
+  // 第一页有新日志到达自动平滑滚顶（已在顶部时不触发多余滚动）
   useEffect(() => {
     if (
       autoScroll &&

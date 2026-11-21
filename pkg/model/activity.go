@@ -4,9 +4,8 @@ import "strings"
 
 // ActivityLog 映射 activity_logs SQLite 表。
 //
-// CMP v8 的 45 列是基线；Go 额外持有 first_text_ms（首个正文文本交付耗时，
-// 不含思考与工具参数），与 first_token_ms 同族，故作为独立列而非塞进
-// extra_metadata_json，避免列表每行重复解析 JSON。
+// first_text_ms（首个正文文本交付耗时，不含思考与工具参数）与 first_token_ms 同族，
+// 作为独立列存储而非塞进 extra_metadata_json，避免列表每行重复解析 JSON。
 type ActivityLog struct {
 	ID                          string   `json:"id"`
 	Timestamp                   int64    `json:"timestamp"`
@@ -66,7 +65,7 @@ type ActivityPayload struct {
 	ResponseBody        *string `json:"response_body"`
 }
 
-// ActivityToolCall 工具调用交付证据（1:1 对齐 CMP ActivityToolCall）
+// ActivityToolCall 工具调用交付证据
 type ActivityToolCall struct {
 	ID      string `json:"id,omitempty"`
 	Name    string `json:"name"`
@@ -77,7 +76,6 @@ type ActivityToolCall struct {
 // ActivityLogFilter 日志条件分页查询参数
 // ActivityLogFilter 调用日志多维过滤条件。
 //
-// 1:1 对齐 Kotlin `ui/.../screens/ActivityLogFilter`：
 // clients / endpoints / routes / statuses / compressionStates / onlyAiChat 六个维度，
 // 其中 statuses 使用 "2xx" / "4xx" / "5xx" 分档键。
 type ActivityLogFilter struct {
@@ -134,7 +132,7 @@ type ActivityFilterFacets struct {
 //
 // 聚合范围是当前筛选下的全部日志（不是单页）；各 *Samples 表示该指标的有效样本数，
 // 为 0 时前端必须显示“--”，不能用 0 冒充真实测量值。
-// 首字/耗时/速率只统计成功请求（2xx–3xx），与 CMP `calculateActivityStatistics` 一致；
+// 首字/耗时/速率只统计成功请求（2xx–3xx）；
 // 缓存命中率统计所有具备输入与缓存字段的日志，分母包含缓存写入。
 type ActivityStatistics struct {
 	TotalCount          int     `json:"total_count"`
@@ -234,8 +232,8 @@ type DailyUsageBucket struct {
 	CostUsd            float64 `json:"cost_usd"`
 }
 
-// UsageStats 用量统计走势聚合实体 (对齐 Kotlin DeepUsageStats)
-// CustomDateRange 自定义日期区间（1:1 对齐 Kotlin `usage/CustomDateRange`）。
+// UsageStats 用量统计走势聚合实体
+// CustomDateRange 自定义日期区间。
 //
 // StartDate / EndDate 为 YYYY-MM-DD；EndDate 为空或 FollowNow 为真时截止到当前时刻。
 type CustomDateRange struct {
@@ -270,22 +268,20 @@ type UsageStats struct {
 
 	// CostLowerBound 表示价格、用量或身份不完整；金额仅为已知部分，不是完整账单。
 	CostLowerBound bool `json:"cost_lower_bound"`
-	// PromptCacheHitRatio 提示词缓存命中率（0~1）；nil 表示无缓存数据
-	// （1:1 对齐 Kotlin `DeepUsageStats.promptCacheHitRatio`）。
+	// PromptCacheHitRatio 提示词缓存命中率（0~1）；nil 表示无缓存数据。
 	PromptCacheHitRatio *float64 `json:"prompt_cache_hit_ratio"`
-	// CacheHitRateIncomplete 为真表示命中率因缺少输入侧数据而不完整
-	// （1:1 对齐 Kotlin `DeepUsageStats.cacheHitRateIncomplete`）。
+	// CacheHitRateIncomplete 为真表示命中率因缺少输入侧数据而不完整。
 	CacheHitRateIncomplete bool `json:"cache_hit_rate_incomplete"`
 	// CnyRate 美元兑人民币汇率，用于成本的人民币折算展示。
 	CnyRate float64 `json:"cny_rate"`
 
-	// ModelBuckets 按模型的聚合明细（1:1 对齐 Kotlin `modelBuckets`）。
+	// ModelBuckets 按模型的聚合明细。
 	ModelBuckets []UsageModelBucket `json:"model_buckets"`
-	// SourceBuckets 按来源客户端的聚合明细（1:1 对齐 Kotlin `sourceBuckets`）。
+	// SourceBuckets 按来源客户端的聚合明细。
 	SourceBuckets []UsageSourceBucket `json:"source_buckets"`
 }
 
-// UsageModelBucket 单模型聚合桶（1:1 对齐 Kotlin `usage/ModelUsageBucket`）。
+// UsageModelBucket 单模型聚合桶。
 type UsageModelBucket struct {
 	ID             string  `json:"id"`
 	DisplayName    string  `json:"display_name"`
@@ -336,7 +332,7 @@ type PricingCatalogCandidate struct {
 	HasTiers            bool    `json:"has_tiers"`
 }
 
-// UsageSourceBucket 单来源客户端聚合桶（1:1 对齐 Kotlin `usage/SourceUsageBucket`）。
+// UsageSourceBucket 单来源客户端聚合桶。
 type UsageSourceBucket struct {
 	ID          string  `json:"id"`
 	DisplayName string  `json:"display_name"`
@@ -392,8 +388,7 @@ func (f *UsageFilter) IsZero() bool {
 	return !hasModel
 }
 
-// UsageModelFilterOption 用量页模型筛选项
-// （1:1 对齐 Kotlin `usage/ModelFilterOption`）。
+// UsageModelFilterOption 用量页模型筛选项。
 type UsageModelFilterOption struct {
 	ID          string `json:"id"`
 	DisplayName string `json:"display_name"`

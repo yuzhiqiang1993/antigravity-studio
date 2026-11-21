@@ -67,7 +67,7 @@ type HostDetailedStatus struct {
 	LastCheckedAt      int64                    `json:"last_checked_at"`
 }
 
-// HostVersionInfo 宿主组件版本更新检测结果（对齐 CMP HostVersionInfo）
+// HostVersionInfo 宿主组件版本更新检测结果
 type HostVersionInfo struct {
 	HostKey        string `json:"host_key"`
 	CurrentVersion string `json:"current_version"`

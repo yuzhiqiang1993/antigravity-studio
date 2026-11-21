@@ -90,7 +90,7 @@ func main() {
 		return
 	}
 
-	// 应用单实例排他文件锁（第二道防线，1:1 对齐 CMP AppInstanceLock）
+	// 应用单实例排他文件锁（第二道防线）
 	paths := store.NewAppDataPaths()
 	initFileLogging(paths.RootDir())
 	// 先装配磁盘持久化的官方模型身份注册表，再初始化 ActivityStore/AccountStore 等存储，
@@ -150,8 +150,7 @@ func main() {
 	}
 
 	// 实时日志链路：落库成功后向桌面上层广播 activity_log_recorded
-	// （对齐 CMP ActivityRecorder 的发布流，pending 与终态均按日志 id upsert；
-	// 标题补全采用有界通道异步解耦，避免阻塞 activityStore.batchWriter 批量落库）
+	// （pending 与终态均按日志 id upsert；标题补全采用有界通道异步解耦，避免阻塞批量落库）
 	var studioServicePtr atomic.Pointer[service.StudioService]
 	recordCh := make(chan model.ActivityLog, 256)
 	var recordWg sync.WaitGroup
@@ -203,7 +202,7 @@ func main() {
 	)
 	studioServicePtr.Store(studioService)
 
-	// Go 版默认端口与 CMP 版本兼容，升级时继续使用 8321
+	// Go 版默认端口
 	desiredPort := configStore.Get().EffectiveGoProxyPort()
 	actualPort, err := proxyServer.Start(desiredPort)
 	if err != nil {
@@ -338,7 +337,7 @@ func main() {
 			winHeight = DefaultWindowHeight
 		}
 
-		// 创建主窗口（使用 macOS 全透明标题栏样式，1:1 对齐 CMP apple.awt.transparentTitleBar）
+		// 创建主窗口（使用 macOS 全透明标题栏样式）
 		mainWindow := mygo.NewWindow(mygo.WindowOptions{
 			Title:           "Antigravity Studio",
 			URL:             "/",

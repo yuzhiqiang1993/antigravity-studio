@@ -17,7 +17,7 @@ export interface DebugJsonDialogProps {
 }
 
 /**
- * 官方目录 JSON 调试弹窗（1:1 对齐 CMP `OfficialCatalogDebugDialog.kt`）。
+ * 官方目录 JSON 调试弹窗。
  *
  * - 固定宽度 720px，最小高度 360px，最大高度 78vh；
  * - 代码区使用 inverse-surface 深色底 + 等宽字体，自身即滚动容器（纵向 + 横向），

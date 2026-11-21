@@ -356,7 +356,7 @@ export function composeModelLabel(modelName: string, inferenceTier: string): str
   return `${modelName} (${cleanTier})`;
 }
 
-/** 推理档位展示标签（对齐 CMP `ReasoningLevel.label`）。 */
+/** 推理档位展示标签。 */
 export const REASONING_LEVEL_LABELS: Record<string, string> = {
   off: 'Off',
   low: 'Low',
@@ -368,7 +368,7 @@ export const REASONING_LEVEL_LABELS: Record<string, string> = {
   auto: 'Auto',
 };
 
-/** 去掉展示名末尾的档位后缀（对齐 CMP `stripDisplayLevelSuffix`）。 */
+/** 去掉展示名末尾的档位后缀。 */
 export function stripDisplayLevelSuffix(displayName: string): string {
   let value = String(displayName ?? '').trim();
   for (;;) {
@@ -400,7 +400,7 @@ export function parseModelIdentity(raw: unknown): any | null {
   }
 }
 
-/** 由模型身份计算展示名（对齐 CMP `detailedDisplayName`）。 */
+/** 由模型身份计算展示名。 */
 export function identityDisplayName(identity: any): string {
   if (!identity) return '';
   const base = String(identity.display_name ?? '').trim();

@@ -12,9 +12,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-// 会话目录构建（1:1 对齐 CMP `SessionRepositoryImpl` + `SessionDataSource`）。
-//
-// CMP 以"物理存储根目录"为唯一真相来源，每个根目录独立扫描：
+// 会话目录构建：以物理存储根目录为唯一真相来源，每个根目录独立扫描：
 //
 //	~/.gemini/antigravity        → STANDALONE_APP（含 VS Code 扩展归类）
 //	~/.gemini/antigravity-ide    → IDE
@@ -56,7 +54,7 @@ type sessionCandidate struct {
 	rowModMs   int64
 }
 
-// sessionRoots 返回三端物理根目录（与 CMP dataSources 完全一致）。
+// sessionRoots 返回三端物理根目录。
 func (s *StudioService) sessionRoots() []sessionRoot {
 	if len(s.sessionRootsOverride) > 0 {
 		return s.sessionRootsOverride
@@ -195,7 +193,7 @@ func (s *StudioService) sessionMutationTarget(sessionID string) (sessionRoot, mo
 
 // collectSessionCandidates 按根目录收集候选会话 ID。
 //
-// 与 CMP 一致，三个物理根各自独立发现 ID，不跨根去重：某个 ID 可能同时
+// 三个物理根各自独立发现 ID，不跨根去重：某个 ID 可能同时
 // 出现在 App 索引与 CLI 历史中，归属由“谁真正持有物理文件”在解析阶段裁定。
 func (s *StudioService) collectSessionCandidates() []sessionCandidate {
 	return s.collectSessionCandidatesWithReferences(sessionReferences{})
@@ -350,7 +348,7 @@ func (s *StudioService) resolveSessionCandidate(
 	hasTranscript := transcriptPath != ""
 	inIndex := candidate.index != nil || candidate.cli != nil || candidate.row != nil
 
-	// 幽灵行防线（对齐 CMP）：无物理库、无转录、且索引未指向有效 brain 目录时坚决丢弃。
+	// 幽灵行防线：无物理库、无转录、且索引未指向有效 brain 目录时坚决丢弃。
 	if !hasPhysicalDB && !hasTranscript && !(inIndex && hasBrainDir) {
 		return model.SessionItem{}, sessionCustomMeta{}, false, false
 	}
@@ -378,7 +376,7 @@ func (s *StudioService) resolveSessionCandidate(
 		needDBTokens = (st.TotalTokens <= 0 || st.ContextTokens <= 0) && hasSQLiteDB
 	}
 
-	// 统一步数口径为真实用户交互轮次（物理 .db 的 step_type = 14），与 Composer HUD 保持一致；
+	// 统一步数口径为真实用户交互轮次（物理 .db 的 step_type = 14）；
 	// ReadSessionDBMetadata 内置 .db/.db-wal 签名缓存，重复刷新零额外磁盘开销。
 	needDBStep := hasSQLiteDB
 	var dbMeta session.SessionDBMetadata
@@ -404,7 +402,7 @@ func (s *StudioService) resolveSessionCandidate(
 		stepCount = candidate.row.stepCount
 	}
 
-	// CMP 会丢弃 CLI 端的空会话（0 步）。
+	// 丢弃 CLI 端的空会话（0 步）。
 	if root.sourceType == model.SessionSourceCLI && stepCount <= 0 {
 		return model.SessionItem{}, sessionCustomMeta{}, false, false
 	}
@@ -480,7 +478,7 @@ func (s *StudioService) resolveSessionCandidate(
 	if updatedMs <= 0 && hasTranscript {
 		updatedMs = latestFileModTimeMillis(transcriptPath)
 	}
-	// 对齐 CMP：无索引、无转录时回退到会话库文件时间，绝不用“当前时间”，
+	// 无索引、无转录时回退到会话库文件时间，绝不用“当前时间”，
 	// 否则空壳会话会在每次刷新时都伪装成“刚刚”并置顶。
 	if updatedMs <= 0 {
 		updatedMs = latestFileModTimeMillis(dbFile, pbFile)

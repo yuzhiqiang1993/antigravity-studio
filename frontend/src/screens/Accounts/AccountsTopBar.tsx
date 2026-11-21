@@ -51,7 +51,7 @@ import {
   type AccountModelTab,
 } from './types';
 
-/** 排序提示文案（1:1 对齐 CMP AccountsTopBar 内联 hint 分支） */
+/** 排序提示文案 */
 function buildSortHint(
   sortMode: AccountsSortMode,
   direction: AccountsSortDirection,
@@ -141,7 +141,7 @@ const ACCOUNT_PUBLIC_LINKS = [
 ] as const;
 
 /**
- * 账号页顶栏（1:1 对齐 CMP `screens/AccountsTopBar.kt`）
+ * 账号页顶栏
  *
  * 第一行：搜索 + 标签筛选 + 排序胶囊（左） / 添加账号 + 辅助图标组（右）
  * 第二行：调度池看板（通过极细分割线过渡）

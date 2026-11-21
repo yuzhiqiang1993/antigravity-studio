@@ -11,7 +11,6 @@ export interface ExternalEnvironmentNoticeBannerProps {
 
 /**
  * 外部共享环境警告横幅 (ExternalEnvironmentNoticeBanner)
- * 1:1 对齐 CMP ExternalEnvironmentNoticeBanner：
  * 检测到系统残留环境变量（如 CLOUD_CODE_URL）时置顶提示，并支持一键迁移清除。
  */
 export const ExternalEnvironmentNoticeBanner: React.FC<ExternalEnvironmentNoticeBannerProps> = ({

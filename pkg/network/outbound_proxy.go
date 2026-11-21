@@ -127,7 +127,6 @@ func parseWindowsSystemProxies(output string) []model.NetworkProxyEndpoint {
 }
 
 // InspectOutboundProxy 报告系统代理、环境代理与当前配置的生效路由。
-// 对齐 CMP PlatformNetworkConfig.inspectOutboundProxy 的纯路由判定，不发起网络请求。
 // actualProxyPort 为 Studio 本地监听端口；匹配该端口的本机代理必须剔除，避免请求打回自身。
 func InspectOutboundProxy(cfg model.OutboundProxyConfig, environment map[string]string, actualProxyPort int) model.OutboundProxyInspection {
 	return inspectOutboundProxy(cfg, environment, actualProxyPort, detectNativeSystemProxiesCached)
@@ -418,7 +417,6 @@ func dedupeEndpoints(items []model.NetworkProxyEndpoint) []model.NetworkProxyEnd
 
 // resolveGlobalProxyURL 按 Studio 全局出站代理配置为单次请求选路。
 //
-// 与 CMP `PlatformNetworkConfig.selectProxies` 等价：
 //   - auto   ：优先系统/环境代理，未探测到时返回 nil
 //   - direct ：始终直连
 //   - system ：仅系统代理

@@ -561,7 +561,6 @@ func (s *AccountStore) SaveAccounts(accounts []model.AccountInfo) error {
 
 // SaveAccount 新增或更新单个账号（全程持锁执行 RMW 与持久化）。
 //
-// 对齐 Kotlin AccountStore.saveAccount：
 //   - 按**邮箱**（忽略大小写）匹配已有账号，而不是按 ID；
 //   - 匹配到已有账号时保留其原始 ID，避免同一邮箱因 ID 算法变化产生重复账号；
 //   - 邮箱相同但 ID 不同的记录视为同一账号，不会新增。

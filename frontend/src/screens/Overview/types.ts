@@ -1,8 +1,5 @@
 /**
- * Overview 全景调度驾驶舱领域模型与纯函数工具集
- *
- * 严格 1:1 对齐 CMP 侧 domain/model/routing/RouteTopologyModels.kt 与
- * domain/model/host/HostTypes.kt，作为 React 侧唯一的数据真理源。
+ * Overview 全景调度驾驶舱领域模型与纯函数工具集。
  */
 
 import type { ContextBreakdown } from '../../mygo';
@@ -36,7 +33,7 @@ export const HOST_ICON_SRC: Record<HostKey, string> = {
   ide: '/ic_host_antigravity_ide.svg',
 };
 
-/** CLI 代理启动命令（1:1 对齐 CMP `hostViewModel.copyCliLaunchCommand`） */
+/** CLI 代理启动命令 */
 export const CLI_LAUNCH_COMMAND = 'agy-studio --dangerously-skip-permissions';
 
 /**
@@ -101,7 +98,7 @@ export function normalizeHostKey(raw: unknown): HostKey | null {
   return null;
 }
 
-/** 宿主键对应的客户端展示名（与 CMP `HostType.displayName` 一致） */
+/** 宿主键对应的客户端展示名 */
 export const HOST_DISPLAY_NAME: Record<HostKey, string> = {
   app: 'Antigravity App',
   extension: 'Antigravity for VS Code',
@@ -494,7 +491,7 @@ export function maskOverviewEmail(account: string): string {
   return maskEmail(value);
 }
 
-/** 仅时分秒（1:1 对齐 CMP `formatTimeOnly`） */
+/** 仅时分秒 */
 export function formatClockTime(timestampMs: number): string {
   if (!timestampMs || timestampMs <= 0) return '--:--:--';
   const date = new Date(timestampMs);
@@ -502,7 +499,7 @@ export function formatClockTime(timestampMs: number): string {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-/** 千分位整数格式化（1:1 对齐 CMP `String.format(Locale.US, "%,d", ...)`） */
+/** 千分位整数格式化 */
 export function formatGroupedInt(value: number): string {
   return Math.trunc(Number.isFinite(value) ? value : 0).toLocaleString('en-US');
 }

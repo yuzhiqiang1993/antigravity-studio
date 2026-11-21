@@ -16,7 +16,7 @@ const (
 	HostCDPStateInjected      HostCDPState = "injected"
 )
 
-// HostCDPStatus 单端宿主的 CDP 调试端口与 Composer HUD 热注入状态
+// HostCDPStatus 单端宿主的 CDP 调试端口
 type HostCDPStatus struct {
 	HostType       HostType     `json:"host_type"`
 	Name           string       `json:"name"`

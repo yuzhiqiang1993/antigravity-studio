@@ -3,7 +3,7 @@ import { useNotificationStore } from '../stores/useNotificationStore';
 import { ConfirmDialog } from './ConfirmDialog';
 
 /**
- * 全局确认对话框宿主（1:1 对齐 CMP `UiNotificationCenter` + `dialogs/ConfirmDialog.kt`）
+ * 全局确认对话框宿主
  *
  * 全局唯一实例，由 `useNotificationStore.confirmDialog` 驱动。
  */

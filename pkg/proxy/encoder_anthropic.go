@@ -8,7 +8,6 @@ import (
 
 // Anthropic Messages 下游 SSE 编码器。
 //
-// 1:1 对齐 CMP `proxy/encoder/ClaudeMessagesStreamEncoder.kt`：
 // message_start → content_block_start/delta/stop → message_delta → message_stop。
 
 // AnthropicStreamEncoder 把中立分片编码为 Anthropic Messages 事件流。
