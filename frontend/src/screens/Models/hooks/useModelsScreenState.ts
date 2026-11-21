@@ -1,0 +1,180 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type {
+  CompressionPolicyTargetType,
+  ModelMetaInfo,
+  Provider,
+  ProviderModelBinding,
+  ProviderTabItem,
+} from '../../../domain/model/types';
+import { StudioApi } from '../../../ipc/bindings';
+import { notify } from '../../../stores/useNotificationStore';
+import { useModelStore } from '../../../stores/useModelStore';
+import { useAccountStore } from '../../../stores/useAccountStore';
+import { useOverviewStore } from '../../../stores/useOverviewStore';
+import { usePrivacyStore } from '../../../stores/usePrivacyStore';
+import { useTranslation } from '../../../i18n';
+import { useTabContentTransition } from '../../../components/motion/gsapMotion';
+import { useModelConnectionTests } from '../useModelConnectionTests';
+import { useOfficialCatalogSource } from './useOfficialCatalogSource';
+import { useProviderCrudActions } from './useProviderCrudActions';
+
+import type { ModelsScreenProps } from '../ModelsScreen';
+
+function useModelsConfig(props: ModelsScreenProps) {
+  const { config: externalConfig } = props;
+
+  const { s, t } = useTranslation();
+
+  const storeConfig = useModelStore((state) => state.config);
+  const activeConfig = externalConfig || storeConfig;
+  const accounts = useAccountStore((state) => state.accounts);
+  const hosts = useOverviewStore((state) => state.hosts);
+  const hostsLoaded = useOverviewStore((state) => state.hostsLoaded);
+  const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
+
+  useEffect(() => {
+    if (!storeConfig) {
+      void useModelStore.getState().fetchConfig();
+    }
+    if (accounts.length === 0) {
+      void useAccountStore.getState().fetchAccounts();
+    }
+    if (!hostsLoaded) {
+      void useOverviewStore.getState().fetchHosts();
+    }
+  }, [storeConfig, accounts.length, hostsLoaded]);
+  const [selectedTabId, setSelectedTabId] = useState<string>('official');
+  const providers = useMemo(() => activeConfig?.providers || [], [activeConfig?.providers]);
+  const providerModelBindings = useMemo(
+    () => activeConfig?.provider_model_bindings || [],
+    [activeConfig?.provider_model_bindings]
+  );
+  const disabledCatalogModelIds = useMemo(
+    () => activeConfig?.disabled_official_catalog_model_ids || [],
+    [activeConfig?.disabled_official_catalog_model_ids]
+  );
+  const compressionPolicyAssignments = useMemo(
+    () => activeConfig?.compression_policy_assignments || [],
+    [activeConfig?.compression_policy_assignments]
+  );
+
+  return {
+    s, t, activeConfig, accounts, hosts, hostsLoaded, isPrivacyMode, selectedTabId,
+    setSelectedTabId, providers, providerModelBindings, disabledCatalogModelIds,
+    compressionPolicyAssignments,
+  };
+}
+
+function useModelsDialogs(s: ReturnType<typeof useTranslation>['s']) {
+  const [showProviderEditor, setShowProviderEditor] = useState(false);
+  const [editingProvider, setEditingProvider] = useState<Provider | null>(null);
+  const [editingSingleModel, setEditingSingleModel] = useState<ProviderModelBinding | null>(null);
+  const [policyEditingTarget, setPolicyEditingTarget] = useState<{
+    targetType: CompressionPolicyTargetType;
+    targetId: string;
+  } | null>(null);
+  const [debugJsonState, setDebugJsonState] = useState<{ title: string; json: string } | null>(null);
+  const [activeReasoningModelInfo, setActiveReasoningModelInfo] = useState<{
+    name: string;
+    levels: string[];
+  } | null>(null);
+  const [activeMultimodalModelInfo, setActiveMultimodalModelInfo] = useState<{
+    name: string;
+    supportsVision: boolean;
+  } | null>(null);
+  const [activeModelMetaInfo, setActiveModelMetaInfo] = useState<ModelMetaInfo | null>(null);
+  const handleViewRawJson = useCallback(async () => {
+    try {
+      const raw = await StudioApi.getOfficialCatalogRaw();
+      setDebugJsonState({
+        title: s.modelsRawJsonTitle || '官方模型列表原始 JSON',
+        json: raw || '{\n  "models": []\n}',
+      });
+    } catch {
+      notify.error('读取原始 JSON 失败');
+    }
+  }, [s.modelsRawJsonTitle]);
+
+  const handleViewModifiedJson = useCallback(async () => {
+    try {
+      const modified = await StudioApi.getOfficialCatalogModified();
+      setDebugJsonState({
+        title: s.modelsModifiedJsonTitle || '下发给客户端的模型列表 JSON',
+        json: modified || '{\n  "models": []\n}',
+      });
+    } catch {
+      notify.error('读取修改后 JSON 失败');
+    }
+  }, [s.modelsModifiedJsonTitle]);
+
+  return {
+    showProviderEditor, setShowProviderEditor, editingProvider, setEditingProvider,
+    editingSingleModel, setEditingSingleModel, policyEditingTarget, setPolicyEditingTarget,
+    debugJsonState, setDebugJsonState, activeReasoningModelInfo, setActiveReasoningModelInfo,
+    activeMultimodalModelInfo, setActiveMultimodalModelInfo, activeModelMetaInfo,
+    setActiveModelMetaInfo, handleViewRawJson, handleViewModifiedJson,
+  };
+}
+
+function useProviderTabs(config: ReturnType<typeof useModelsConfig>, officialGroupCount: number) {
+  const { s, selectedTabId, providers, providerModelBindings } = config;
+
+  const tabItems: ProviderTabItem[] = useMemo(() => {
+    const list: ProviderTabItem[] = [
+      {
+        id: 'official',
+        title: s.modelsOfficialDefault || '官方默认',
+        iconKind: 'official',
+        count: officialGroupCount,
+      },
+    ];
+    providers.forEach((provider) => {
+      const count = providerModelBindings.filter((b) => b.provider_config_id === provider.id).length;
+      list.push({
+        id: provider.id,
+        title: provider.name,
+        iconKind: 'provider',
+        count,
+      });
+    });
+    return list;
+  }, [s.modelsOfficialDefault, officialGroupCount, providers, providerModelBindings]);
+
+  const totalModelsCount = useMemo(
+    () => tabItems.reduce((acc, cur) => acc + cur.count, 0),
+    [tabItems]
+  );
+  const tabOrderKeys = useMemo(() => tabItems.map((item) => item.id), [tabItems]);
+  const tabContentRef = useTabContentTransition<HTMLDivElement>(selectedTabId, tabOrderKeys);
+
+  const currentProvider = useMemo(() => {
+    if (selectedTabId === 'official') return null;
+    return providers.find((p) => p.id === selectedTabId) || null;
+  }, [selectedTabId, providers]);
+
+  const currentProviderModels = useMemo(() => {
+    if (!currentProvider) return [];
+    return providerModelBindings.filter((b) => b.provider_config_id === currentProvider.id);
+  }, [currentProvider, providerModelBindings]);
+
+  return { tabItems, totalModelsCount, tabContentRef, currentProvider, currentProviderModels };
+}
+
+export function useModelsScreenState(props: ModelsScreenProps) {
+  const config = useModelsConfig(props);
+  const tests = useModelConnectionTests(config.s);
+  const source = useOfficialCatalogSource({ ...config, setOfficialTestSummaryText: tests.setOfficialTestSummaryText });
+  const dialogs = useModelsDialogs(config.s);
+  const changes = useProviderCrudActions({
+    ...config,
+    groupedOfficial: source.groupedOfficial,
+    editingSingleModel: dialogs.editingSingleModel,
+    policyEditingTarget: dialogs.policyEditingTarget,
+    setPolicyEditingTarget: dialogs.setPolicyEditingTarget,
+    onSaveConfig: props.onSaveConfig,
+  });
+  const tabs = useProviderTabs(config, source.groupedOfficial.length);
+  return { config, tests, source, dialogs, changes, tabs };
+}
+
+export type ModelsScreenState = ReturnType<typeof useModelsScreenState>;

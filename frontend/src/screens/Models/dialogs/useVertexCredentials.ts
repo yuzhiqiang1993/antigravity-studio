@@ -17,26 +17,18 @@ export interface VertexCredentialsDraftFields {
   gcpLocation: string;
 }
 
-export function useVertexCredentials(params: {
+interface VertexCredentialsParams {
   initialProvider: Provider | null;
   draft: VertexCredentialsDraftFields;
   patchDraft: (patch: Partial<VertexCredentialsDraftFields>, markDirty?: boolean) => void;
   setFetchError: (err: string | null) => void;
   dialogTitle: string;
-}) {
-  const { initialProvider, draft, patchDraft, setFetchError, dialogTitle } = params;
-  const {
-    baseUrl,
-    protocol,
-    apiKey,
-    credentialsFile,
-    droppedCredentialsJson,
-    inlineServiceAccountEmail,
-    vertexAuthMode,
-    gcpProjectId,
-    gcpLocation,
-  } = draft;
+}
 
+function useCredentialInspection(params: VertexCredentialsParams) {
+  const { initialProvider, patchDraft } = params;
+
+  const { gcpProjectId } = params.draft;
   const [serviceAccountEmail, setServiceAccountEmail] = useState<string | null>(null);
   const [credentialsError, setCredentialsError] = useState<string | null>(null);
   const autoFilledProjectRef = useRef<string>('');
@@ -95,6 +87,19 @@ export function useVertexCredentials(params: {
     }
   }, [initialProvider?.credentials_file, inspectCredentialsPath]);
 
+  return {
+    serviceAccountEmail, setServiceAccountEmail, credentialsError, setCredentialsError,
+    autoFillProjectId, applyCredentialsInfo, inspectCredentialsPath,
+  };
+}
+
+function useCredentialInputs(
+  params: VertexCredentialsParams,
+  inspection: ReturnType<typeof useCredentialInspection>,
+) {
+  const { patchDraft, dialogTitle } = params;
+  const { setServiceAccountEmail, setCredentialsError, autoFillProjectId, applyCredentialsInfo } = inspection;
+
   const handlePickCredentialsFile = useCallback(async () => {
     try {
       const info = await StudioApi.selectGoogleCredentialsFile(dialogTitle);
@@ -150,6 +155,30 @@ export function useVertexCredentials(params: {
     setCredentialsError(null);
   }, [patchDraft]);
 
+  return { handlePickCredentialsFile, handleDropCredentialsJson, handleClearCredentials };
+}
+
+export function useVertexCredentials(params: VertexCredentialsParams) {
+  const { draft, patchDraft, setFetchError } = params;
+
+  const {
+    baseUrl,
+    protocol,
+    apiKey,
+    credentialsFile,
+    droppedCredentialsJson,
+    inlineServiceAccountEmail,
+    vertexAuthMode,
+    gcpProjectId,
+    gcpLocation,
+  } = draft;
+  const inspection = useCredentialInspection(params);
+  const {
+    serviceAccountEmail, setServiceAccountEmail, credentialsError, setCredentialsError,
+    inspectCredentialsPath,
+  } = inspection;
+  const inputs = useCredentialInputs(params, inspection);
+  const { handlePickCredentialsFile, handleDropCredentialsJson, handleClearCredentials } = inputs;
   const isVertex = isVertexProvider(baseUrl, protocol);
   const resolvedCredentialsFile =
     isVertex && vertexAuthMode === 'api_key' ? '' : credentialsFile.trim();

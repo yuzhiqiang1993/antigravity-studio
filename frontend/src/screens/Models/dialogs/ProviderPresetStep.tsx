@@ -37,13 +37,10 @@ function tagBadgeLabel(preset: PresetProviderTemplate, isZh: boolean): string {
  * - 顶部分类药丸 Tab + 搜索框（支持名称、描述、域名与协议关键词过滤）；
  * - 3 列卡片展示完整服务商名称、类型标记与一行简介，避免名称被裁切。
  */
-export const ProviderPresetStep: React.FC<ProviderPresetStepProps> = ({
-  presets,
-  selectedPresetId,
-  onSelectPreset,
-  onSelectCustom,
-  className,
-}) => {
+
+function usePresetSearch(props: ProviderPresetStepProps) {
+  const { presets, onSelectPreset, onSelectCustom } = props;
+
   const { s, language } = useTranslation();
   const isZh = language !== 'en-US';
   const [category, setCategory] = useState<PresetCategory>('ALL');
@@ -80,6 +77,109 @@ export const ProviderPresetStep: React.FC<ProviderPresetStepProps> = ({
     }
   };
 
+  return {
+    s, isZh, category, setCategory, query, setQuery, filteredPresets, handleSearchKeyDown,
+  };
+}
+
+function renderPresetGrid(props: ProviderPresetStepProps, search: ReturnType<typeof usePresetSearch>) {
+  const { selectedPresetId, onSelectPreset, onSelectCustom } = props;
+  const { s, isZh, query, filteredPresets } = search;
+
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto pr-0.5 pb-2">
+      <div className="grid grid-cols-3 gap-2.5">
+        {filteredPresets.map((preset) => {
+          const isSelected = selectedPresetId === preset.id;
+          const isCustomCard = preset.is_custom_card || preset.id === 'custom_openai';
+          const displayName = isCustomCard
+            ? s.providerPresetCustomName
+            : isZh
+              ? preset.name
+              : preset.name_en || preset.name;
+          const description = isZh
+            ? preset.description
+            : preset.description_en || preset.description;
+          const iconChar = isZh ? preset.icon_char : (preset.icon_char || preset.name_en || preset.name).slice(0, 1);
+          const badge = tagBadgeLabel(preset, isZh);
+
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              title={`${displayName} — ${description}`}
+              onClick={() => (isCustomCard ? onSelectCustom() : onSelectPreset(preset))}
+              className={`flex h-[62px] w-full cursor-pointer items-center gap-3 rounded-xl px-3.5 text-left transition-all duration-150 group ${
+                isCustomCard
+                  ? 'border border-dashed border-[color-mix(in_srgb,var(--md-sys-color-primary)_55%,transparent)] bg-[color-mix(in_srgb,var(--studio-badge-active-bg)_55%,transparent)] hover:bg-[var(--studio-badge-active-hover-bg)]'
+                  : isSelected
+                    ? 'border-2 border-[var(--md-sys-color-primary)] bg-[var(--studio-badge-active-bg)] shadow-2xs'
+                    : 'border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_85%,transparent)] bg-[var(--md-sys-color-surface)] hover:bg-[var(--md-sys-color-surface-container-low)] hover:border-[var(--md-sys-color-outline)]'
+              }`}
+            >
+              <span
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[13px] font-bold"
+                style={{
+                  backgroundColor: isCustomCard
+                    ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 14%, transparent)'
+                    : `color-mix(in srgb, ${preset.icon_color || '#0284C7'} 15%, transparent)`,
+                  color: isCustomCard ? 'var(--studio-badge-active-fg, #075985)' : preset.icon_color || 'var(--studio-text-accent, #075985)',
+                }}
+              >
+                {isCustomCard ? <Plus size={16} /> : iconChar}
+              </span>
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span
+                    className={`min-w-0 truncate text-[13.5px] font-semibold ${
+                      isCustomCard || isSelected
+                        ? 'text-[var(--studio-badge-active-fg)]'
+                        : 'text-[var(--studio-text-primary)]'
+                    }`}
+                  >
+                    {displayName}
+                  </span>
+                  {!isCustomCard && badge && (
+                    <span className="shrink-0 rounded bg-[var(--md-sys-color-surface-variant)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-text-secondary)]">
+                      {badge}
+                    </span>
+                  )}
+                </div>
+                <span className="truncate text-[11.5px] text-[var(--studio-text-muted)]">
+                  {description}
+                </span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {filteredPresets.length === 0 && (
+        <div className="flex w-full flex-col items-center gap-3 py-14">
+          <span className="text-[13px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+            {s.providerNoModelsFound.replace('$query', query)}
+          </span>
+          {query.trim() !== '' && (
+            <button
+              type="button"
+              onClick={() => onSelectCustom(query.trim())}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold studio-badge-active hover:bg-[var(--studio-badge-active-hover-bg)] transition-colors"
+            >
+              <span>{s.providerPresetSearchEmptyAction.replace('$query', query.trim())}</span>
+              <ArrowRight size={13} />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export const ProviderPresetStep: React.FC<ProviderPresetStepProps> = (props) => {
+  const { className } = props;
+
+  const search = usePresetSearch(props);
+  const { s, category, setCategory, query, setQuery, handleSearchKeyDown } = search;
   return (
     <div className={`flex w-full flex-col gap-3.5 overflow-hidden px-6 py-4 ${className ?? ''}`}>
       {/* 分类 Tab + 搜索 */}
@@ -118,91 +218,7 @@ export const ProviderPresetStep: React.FC<ProviderPresetStepProps> = ({
       </div>
 
       {/* 3 列宽卡片网格：名称完整呈现 + 简介一行 */}
-      <div className="min-h-0 flex-1 overflow-y-auto pr-0.5 pb-2">
-        <div className="grid grid-cols-3 gap-2.5">
-          {filteredPresets.map((preset) => {
-            const isSelected = selectedPresetId === preset.id;
-            const isCustomCard = preset.is_custom_card || preset.id === 'custom_openai';
-            const displayName = isCustomCard
-              ? s.providerPresetCustomName
-              : isZh
-                ? preset.name
-                : preset.name_en || preset.name;
-            const description = isZh
-              ? preset.description
-              : preset.description_en || preset.description;
-            const iconChar = isZh ? preset.icon_char : (preset.icon_char || preset.name_en || preset.name).slice(0, 1);
-            const badge = tagBadgeLabel(preset, isZh);
-
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                title={`${displayName} — ${description}`}
-                onClick={() => (isCustomCard ? onSelectCustom() : onSelectPreset(preset))}
-                className={`flex h-[62px] w-full cursor-pointer items-center gap-3 rounded-xl px-3.5 text-left transition-all duration-150 group ${
-                  isCustomCard
-                    ? 'border border-dashed border-[color-mix(in_srgb,var(--md-sys-color-primary)_55%,transparent)] bg-[color-mix(in_srgb,var(--studio-badge-active-bg)_55%,transparent)] hover:bg-[var(--studio-badge-active-hover-bg)]'
-                    : isSelected
-                      ? 'border-2 border-[var(--md-sys-color-primary)] bg-[var(--studio-badge-active-bg)] shadow-2xs'
-                      : 'border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_85%,transparent)] bg-[var(--md-sys-color-surface)] hover:bg-[var(--md-sys-color-surface-container-low)] hover:border-[var(--md-sys-color-outline)]'
-                }`}
-              >
-                <span
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[13px] font-bold"
-                  style={{
-                    backgroundColor: isCustomCard
-                      ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 14%, transparent)'
-                      : `color-mix(in srgb, ${preset.icon_color || '#0284C7'} 15%, transparent)`,
-                    color: isCustomCard ? 'var(--studio-badge-active-fg, #075985)' : preset.icon_color || 'var(--studio-text-accent, #075985)',
-                  }}
-                >
-                  {isCustomCard ? <Plus size={16} /> : iconChar}
-                </span>
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span
-                      className={`min-w-0 truncate text-[13.5px] font-semibold ${
-                        isCustomCard || isSelected
-                          ? 'text-[var(--studio-badge-active-fg)]'
-                          : 'text-[var(--studio-text-primary)]'
-                      }`}
-                    >
-                      {displayName}
-                    </span>
-                    {!isCustomCard && badge && (
-                      <span className="shrink-0 rounded bg-[var(--md-sys-color-surface-variant)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-text-secondary)]">
-                        {badge}
-                      </span>
-                    )}
-                  </div>
-                  <span className="truncate text-[11.5px] text-[var(--studio-text-muted)]">
-                    {description}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {filteredPresets.length === 0 && (
-          <div className="flex w-full flex-col items-center gap-3 py-14">
-            <span className="text-[13px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
-              {s.providerNoModelsFound.replace('$query', query)}
-            </span>
-            {query.trim() !== '' && (
-              <button
-                type="button"
-                onClick={() => onSelectCustom(query.trim())}
-                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold studio-badge-active hover:bg-[var(--studio-badge-active-hover-bg)] transition-colors"
-              >
-                <span>{s.providerPresetSearchEmptyAction.replace('$query', query.trim())}</span>
-                <ArrowRight size={13} />
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+      {renderPresetGrid(props, search)}
     </div>
   );
 };

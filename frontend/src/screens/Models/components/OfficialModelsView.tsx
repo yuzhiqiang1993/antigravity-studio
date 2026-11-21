@@ -63,56 +63,14 @@ export interface OfficialModelsViewProps {
  * - 空态：无账号引导跳转账号页，有账号引导刷新；
  * - 网格：以 310px 最小卡宽按容器自适应列数，卡片经状态工厂派生。
  */
-export const OfficialModelsView: React.FC<OfficialModelsViewProps> = ({
-  groupedModels,
-  isFetching,
-  disabledCatalogModelIds,
-  compressionPolicyAssignments,
-  testSummary,
-  isTestSuccess,
-  fetchError,
-  isTesting,
-  hasAccounts,
-  isDebugMode,
-  modelTestStatuses,
-  hostResolution,
-  isUpdatingHost = false,
-  onSelectHost,
-  selectedAccountID,
-  accountOptions,
-  onSelectAccount,
-  onTestConnection,
-  onRefresh,
-  onViewRawJson,
-  onViewModifiedJson,
-  onToggleGroup,
-  onEditPolicy,
-  onOpenVisionDetail,
-  onOpenReasoningDetail,
-  onOpenInfoDetail,
-  onNavigateToAccounts,
-  className,
-}) => {
+
+function useOfficialModelCards(props: OfficialModelsViewProps) {
+  const {
+    groupedModels, disabledCatalogModelIds, compressionPolicyAssignments, modelTestStatuses,
+    onToggleGroup, onEditPolicy, onOpenVisionDetail, onOpenReasoningDetail, onOpenInfoDetail,
+  } = props;
+
   const { s } = useTranslation();
-
-  const hasError = fetchError !== null || (testSummary !== null && !isTestSuccess);
-  const statusText = (fetchError !== null ? fillTemplate(s.modelsOfficialSyncFailed, { error: fetchError }) : null)
-    ?? testSummary
-    ?? (isFetching
-      ? s.modelsOfficialSyncing
-      : !hasAccounts
-        ? s.modelsNoAccountTitle
-        : groupedModels.length > 0
-          ? s.modelsOfficialSynced
-          : s.modelsOfficialWaitingSync);
-
-  const statusColor = (() => {
-    if (isTesting || isFetching || !hasAccounts) return 'var(--studio-badge-warning-dot, #92400E)';
-    if (hasError) return 'var(--studio-badge-error-dot, #B91C1C)';
-    if (groupedModels.length > 0) return 'var(--studio-badge-success-dot, #065F46)';
-    return 'var(--studio-badge-neutral-dot, #475569)';
-  })();
-
   const cards = useMemo(
     () =>
       groupedModels.map((group) => ({
@@ -147,6 +105,13 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = ({
     ],
   );
 
+  return cards;
+}
+
+function useOfficialHostOptions(props: OfficialModelsViewProps) {
+  const { hostResolution } = props;
+
+  const { s } = useTranslation();
   const hostFullLabel = (hostType: CanonicalOfficialHost): string => {
     switch (hostType) {
       case 'app':
@@ -224,102 +189,173 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = ({
     s,
   ]);
 
+  return {
+    s, hostFullLabel, renderHostDot, selectedHostValue, effectiveHostItem, effectiveRunning,
+    hostSelectOptions,
+  };
+}
+
+function renderSourceSelectors(props: OfficialModelsViewProps, host: ReturnType<typeof useOfficialHostOptions>) {
+  const {
+    isFetching, isTesting, hostResolution, isUpdatingHost = false, onSelectHost,
+    selectedAccountID, accountOptions, onSelectAccount,
+  } = props;
+  const {
+    s, hostFullLabel, renderHostDot, selectedHostValue, effectiveHostItem, effectiveRunning,
+    hostSelectOptions,
+  } = host;
+
+  return (
+    <>
+      <StudioTooltip
+        text={
+          !hostResolution.canSwitch && effectiveHostItem?.version
+            ? `${s.modelsOfficialHostTooltip}（${effectiveHostItem.version}）`
+            : s.modelsOfficialHostTooltip
+        }
+        position="above"
+      >
+        {hostResolution.canSwitch ? (
+          <StudioSelect<OfficialCatalogHostPreference>
+            value={selectedHostValue}
+            options={hostSelectOptions}
+            onChange={onSelectHost}
+            disabled={isUpdatingHost || isFetching || isTesting}
+            size="sm"
+            triggerHeight={32}
+            align="right"
+            minWidth={240}
+          />
+        ) : (
+          <span
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium select-none"
+            style={{
+              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 80%, transparent)',
+              borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+              color: 'var(--studio-text-primary, #0F172A)',
+            }}
+          >
+            {renderHostDot(effectiveRunning)}
+            <span>{`${s.modelsOfficialHostLabel}: ${hostFullLabel(hostResolution.effectiveHost)}`}</span>
+          </span>
+        )}
+      </StudioTooltip>
+      <StudioTooltip text={s.modelsOfficialAccountTooltip} position="above">
+        <StudioSelect<string>
+          value={selectedAccountID}
+          options={accountOptions.map((option) => ({ ...option, triggerLabel: `${s.modelsOfficialAccountLabel}: ${option.label}` }))}
+          onChange={onSelectAccount}
+          disabled={isUpdatingHost || isFetching || isTesting}
+          size="sm"
+          triggerHeight={32}
+          align="right"
+          minWidth={260}
+        />
+      </StudioTooltip>
+    </>
+  );
+}
+
+function OfficialCatalogStatus(props: OfficialModelsViewProps) {
+  const {
+    groupedModels, isFetching, testSummary, isTestSuccess, fetchError, isTesting, hasAccounts,
+  } = props;
+
+  const { s } = useTranslation();
+  const hasError = fetchError !== null || (testSummary !== null && !isTestSuccess);
+  const statusText = (fetchError !== null ? fillTemplate(s.modelsOfficialSyncFailed, { error: fetchError }) : null)
+    ?? testSummary
+    ?? (isFetching
+      ? s.modelsOfficialSyncing
+      : !hasAccounts
+        ? s.modelsNoAccountTitle
+        : groupedModels.length > 0
+          ? s.modelsOfficialSynced
+          : s.modelsOfficialWaitingSync);
+
+  const statusColor = (() => {
+    if (isTesting || isFetching || !hasAccounts) return 'var(--studio-badge-warning-dot, #92400E)';
+    if (hasError) return 'var(--studio-badge-error-dot, #B91C1C)';
+    if (groupedModels.length > 0) return 'var(--studio-badge-success-dot, #065F46)';
+    return 'var(--studio-badge-neutral-dot, #475569)';
+  })();
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-2">
+      <span
+        className={`h-2 w-2 shrink-0 rounded-full ${isTesting || isFetching ? 'studio-dot-gentle' : ''}`}
+        style={{ backgroundColor: statusColor }}
+      />
+      <span
+        className="truncate text-[14px]"
+        style={{ color: hasError ? 'var(--studio-text-error, #7F1D1D)' : 'var(--studio-text-primary, #0F172A)' }}
+        title={statusText}
+      >
+        {statusText}
+      </span>
+    </div>
+  );
+}
+
+function OfficialCatalogActions(props: OfficialModelsViewProps) {
+  const {
+    isFetching, isTesting, hasAccounts, isDebugMode, isUpdatingHost = false, onTestConnection,
+    onRefresh, onViewRawJson, onViewModifiedJson,
+  } = props;
+
+  const { s } = useTranslation();
+  return (
+    <>
+      <ModernToolButton
+        icon={<Activity size={14} />}
+        animation={activity}
+        text={s.modelsTestConnection}
+        onClick={onTestConnection}
+        enabled={!isTesting && !isFetching && !isUpdatingHost && hasAccounts}
+        isLoading={isTesting}
+      />
+      <StudioTooltip text={s.modelsRefreshOfficial} position="above">
+        <ModernToolButton
+          icon={<RefreshCw size={14} />}
+          animation={refresh}
+          text={s.commonRefresh}
+          onClick={onRefresh}
+          enabled={!isFetching && !isUpdatingHost && !isTesting}
+          isLoading={isFetching}
+        />
+      </StudioTooltip>
+      {isDebugMode && (
+        <>
+          <ModernToolButton
+            icon={<Code2 size={14} />}
+            text={s.modelsRawJson}
+            onClick={onViewRawJson}
+          />
+          <ModernToolButton
+            icon={<FileCode2 size={14} />}
+            text={s.modelsModifiedJson}
+            onClick={onViewModifiedJson}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
+export const OfficialModelsView: React.FC<OfficialModelsViewProps> = (props) => {
+  const { groupedModels, isFetching, hasAccounts, onRefresh, onNavigateToAccounts, className } = props;
+
+  const cards = useOfficialModelCards(props);
+  const host = useOfficialHostOptions(props);
+  const { s } = host;
   return (
     <div className={`flex w-full flex-col gap-4 ${className ?? ''}`}>
       {/* 状态条 + 工具栏 */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-1 py-0.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span
-            className={`h-2 w-2 shrink-0 rounded-full ${isTesting || isFetching ? 'studio-dot-gentle' : ''}`}
-            style={{ backgroundColor: statusColor }}
-          />
-          <span
-            className="truncate text-[14px]"
-            style={{ color: hasError ? 'var(--studio-text-error, #7F1D1D)' : 'var(--studio-text-primary, #0F172A)' }}
-            title={statusText}
-          >
-            {statusText}
-          </span>
-        </div>
+        <OfficialCatalogStatus {...props} />
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <StudioTooltip
-            text={
-              !hostResolution.canSwitch && effectiveHostItem?.version
-                ? `${s.modelsOfficialHostTooltip}（${effectiveHostItem.version}）`
-                : s.modelsOfficialHostTooltip
-            }
-            position="above"
-          >
-            {hostResolution.canSwitch ? (
-              <StudioSelect<OfficialCatalogHostPreference>
-                value={selectedHostValue}
-                options={hostSelectOptions}
-                onChange={onSelectHost}
-                disabled={isUpdatingHost || isFetching || isTesting}
-                size="sm"
-                triggerHeight={32}
-                align="right"
-                minWidth={240}
-              />
-            ) : (
-              <span
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium select-none"
-                style={{
-                  backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 80%, transparent)',
-                  borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-                  color: 'var(--studio-text-primary, #0F172A)',
-                }}
-              >
-                {renderHostDot(effectiveRunning)}
-                <span>{`${s.modelsOfficialHostLabel}: ${hostFullLabel(hostResolution.effectiveHost)}`}</span>
-              </span>
-            )}
-          </StudioTooltip>
-          <StudioTooltip text={s.modelsOfficialAccountTooltip} position="above">
-            <StudioSelect<string>
-              value={selectedAccountID}
-              options={accountOptions.map((option) => ({ ...option, triggerLabel: `${s.modelsOfficialAccountLabel}: ${option.label}` }))}
-              onChange={onSelectAccount}
-              disabled={isUpdatingHost || isFetching || isTesting}
-              size="sm"
-              triggerHeight={32}
-              align="right"
-              minWidth={260}
-            />
-          </StudioTooltip>
-          <ModernToolButton
-            icon={<Activity size={14} />}
-            animation={activity}
-            text={s.modelsTestConnection}
-            onClick={onTestConnection}
-            enabled={!isTesting && !isFetching && !isUpdatingHost && hasAccounts}
-            isLoading={isTesting}
-          />
-          <StudioTooltip text={s.modelsRefreshOfficial} position="above">
-            <ModernToolButton
-              icon={<RefreshCw size={14} />}
-              animation={refresh}
-              text={s.commonRefresh}
-              onClick={onRefresh}
-              enabled={!isFetching && !isUpdatingHost && !isTesting}
-              isLoading={isFetching}
-            />
-          </StudioTooltip>
-          {isDebugMode && (
-            <>
-              <ModernToolButton
-                icon={<Code2 size={14} />}
-                text={s.modelsRawJson}
-                onClick={onViewRawJson}
-              />
-              <ModernToolButton
-                icon={<FileCode2 size={14} />}
-                text={s.modelsModifiedJson}
-                onClick={onViewModifiedJson}
-              />
-            </>
-          )}
+          {renderSourceSelectors(props, host)}
+          <OfficialCatalogActions {...props} />
         </div>
       </div>
 

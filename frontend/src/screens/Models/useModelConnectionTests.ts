@@ -27,25 +27,24 @@ function toModelTestStatus(
   };
 }
 
-export function useModelConnectionTests(
-  s: Pick<I18nDictionary, 'modelsTestSuccess' | 'modelsTestFailed'>,
-) {
+function useProviderProbeState() {
   const [modelTestStatuses, setModelTestStatuses] = useState<Record<string, ModelTestStatus>>({});
   const [providerTestingIds, setProviderTestingIds] = useState<Set<string>>(new Set());
   const [providerRetryProgress, setProviderRetryProgress] = useState<
     Record<string, { done: number; total: number }>
   >({});
+
+  return {
+    modelTestStatuses, setModelTestStatuses, providerTestingIds, setProviderTestingIds,
+    providerRetryProgress, setProviderRetryProgress,
+  };
+}
+
+function useOfficialConnectionTest(s: Pick<I18nDictionary, 'modelsTestSuccess' | 'modelsTestFailed'>) {
+
   const [isTestingOfficial, setIsTestingOfficial] = useState(false);
   const [officialTestSummaryText, setOfficialTestSummaryText] = useState<string | null>(null);
   const [isOfficialTestSuccess, setIsOfficialTestSuccess] = useState(true);
-  const [failureDetail, setFailureDetail] = useState<{
-    modelName: string;
-    errorMessage: string;
-    statusCode?: number;
-    latencyMs?: number;
-    onRetry?: () => void;
-  } | null>(null);
-
   const handleTestOfficialConnection = useCallback(async () => {
     setIsTestingOfficial(true);
     setOfficialTestSummaryText(null);
@@ -72,6 +71,15 @@ export function useModelConnectionTests(
       setIsTestingOfficial(false);
     }
   }, [s.modelsTestSuccess, s.modelsTestFailed]);
+
+  return {
+    isTestingOfficial, officialTestSummaryText, setOfficialTestSummaryText,
+    isOfficialTestSuccess, handleTestOfficialConnection,
+  };
+}
+
+function useProviderBatchTest(probes: ReturnType<typeof useProviderProbeState>) {
+  const { setModelTestStatuses, setProviderTestingIds } = probes;
 
   const handleTestProvider = useCallback(
     async (providerId: string, pendingBindingIds: string[] = []) => {
@@ -141,6 +149,19 @@ export function useModelConnectionTests(
     []
   );
 
+  return handleTestProvider;
+}
+
+function useSingleModelTest(probes: ReturnType<typeof useProviderProbeState>) {
+  const { setModelTestStatuses } = probes;
+
+  const [failureDetail, setFailureDetail] = useState<{
+    modelName: string;
+    errorMessage: string;
+    statusCode?: number;
+    latencyMs?: number;
+    onRetry?: () => void;
+  } | null>(null);
   const handleTestSingleModel = useCallback(
     async (model: ProviderModelBinding) => {
       const modelLabel = model.display_name || model.provider_model_id;
@@ -200,6 +221,25 @@ export function useModelConnectionTests(
     },
     []
   );
+  const handleOpenTestFailure = useCallback(
+    (model: ProviderModelBinding, status: ModelTestStatus) => {
+      const modelLabel = model.display_name || model.provider_model_id;
+      setFailureDetail({
+        modelName: modelLabel,
+        errorMessage: status.error ?? '测试未返回明确成功结果',
+        statusCode: status.statusCode ?? undefined,
+        latencyMs: status.latencyMs ?? undefined,
+        onRetry: () => handleTestSingleModel(model),
+      });
+    },
+    [handleTestSingleModel]
+  );
+
+  return { failureDetail, setFailureDetail, handleTestSingleModel, handleOpenTestFailure };
+}
+
+function useFailedModelRetry(probes: ReturnType<typeof useProviderProbeState>) {
+  const { setModelTestStatuses, setProviderTestingIds, setProviderRetryProgress } = probes;
 
   const handleRetryFailedModels = useCallback(
     async (providerId: string, failedModels: ProviderModelBinding[]) => {
@@ -279,34 +319,24 @@ export function useModelConnectionTests(
     []
   );
 
-  const handleOpenTestFailure = useCallback(
-    (model: ProviderModelBinding, status: ModelTestStatus) => {
-      const modelLabel = model.display_name || model.provider_model_id;
-      setFailureDetail({
-        modelName: modelLabel,
-        errorMessage: status.error ?? '测试未返回明确成功结果',
-        statusCode: status.statusCode ?? undefined,
-        latencyMs: status.latencyMs ?? undefined,
-        onRetry: () => handleTestSingleModel(model),
-      });
-    },
-    [handleTestSingleModel]
-  );
+  return handleRetryFailedModels;
+}
 
+export function useModelConnectionTests(
+  s: Pick<I18nDictionary, 'modelsTestSuccess' | 'modelsTestFailed'>,
+) {
+  const probes = useProviderProbeState();
+  const official = useOfficialConnectionTest(s);
+  const testProvider = useProviderBatchTest(probes);
+  const single = useSingleModelTest(probes);
+  const retryFailedModels = useFailedModelRetry(probes);
   return {
-    modelTestStatuses,
-    providerTestingIds,
-    providerRetryProgress,
-    isTestingOfficial,
-    officialTestSummaryText,
-    setOfficialTestSummaryText,
-    isOfficialTestSuccess,
-    failureDetail,
-    setFailureDetail,
-    handleTestOfficialConnection,
-    handleTestProvider,
-    handleTestSingleModel,
-    handleRetryFailedModels,
-    handleOpenTestFailure,
+    modelTestStatuses: probes.modelTestStatuses,
+    providerTestingIds: probes.providerTestingIds,
+    providerRetryProgress: probes.providerRetryProgress,
+    ...official,
+    ...single,
+    handleTestProvider: testProvider,
+    handleRetryFailedModels: retryFailedModels,
   };
 }

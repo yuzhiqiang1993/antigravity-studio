@@ -18,7 +18,7 @@ import {
   type OfficialCatalogHostPreference,
 } from '../officialHost';
 
-export function useOfficialCatalogSource(params: {
+interface CatalogSourceParams {
   activeConfig: AppConfig | null;
   accounts: AccountInfo[];
   hosts: any[];
@@ -27,18 +27,9 @@ export function useOfficialCatalogSource(params: {
   disabledCatalogModelIds: string[];
   setOfficialTestSummaryText: (text: string | null) => void;
   s: Record<string, string>;
-}) {
-  const {
-    activeConfig,
-    accounts,
-    hosts,
-    hostsLoaded,
-    isPrivacyMode,
-    disabledCatalogModelIds,
-    setOfficialTestSummaryText,
-    s,
-  } = params;
+}
 
+function useCatalogSnapshot() {
   const applyConfig = useModelStore((state) => state.applyConfig);
   const patchConfig = useModelStore((state) => state.patchConfig);
   const storeCatalog = useModelStore((state) => state.officialCatalog);
@@ -57,6 +48,18 @@ export function useOfficialCatalogSource(params: {
     if (!storeCatalog?.models || storeCatalog.models.length === 0) return [];
     return (storeCatalog.models as any[]).map(toFrontendOfficialModel);
   }, [storeCatalog]);
+
+  return {
+    applyConfig, patchConfig, catalogSource, catalogSuspended, catalogRefreshing,
+    catalogError, hostEmails, setHostEmails, isFetchingOfficial, setIsFetchingOfficial,
+    isUpdatingOfficialHost, setIsUpdatingOfficialHost, officialModelsError,
+    setOfficialModelsError, officialSourceError, setOfficialSourceError, officialCatalogModels,
+  };
+}
+
+function useCatalogAccountSource(params: CatalogSourceParams, snapshot: ReturnType<typeof useCatalogSnapshot>) {
+  const { activeConfig, accounts, hosts, hostsLoaded, isPrivacyMode, s } = params;
+  const { hostEmails, setHostEmails, setOfficialModelsError } = snapshot;
 
   useEffect(() => {
     let version = 0;
@@ -133,6 +136,24 @@ export function useOfficialCatalogSource(params: {
       : []),
   ];
 
+  return {
+    officialHostResolution, selectedAccountID, sourceKey, sourceReady, unavailableSourceError,
+    accountOptions,
+  };
+}
+
+function useCatalogSync(
+  params: CatalogSourceParams,
+  snapshot: ReturnType<typeof useCatalogSnapshot>,
+  source: ReturnType<typeof useCatalogAccountSource>,
+) {
+  const { isPrivacyMode, setOfficialTestSummaryText, s } = params;
+  const {
+    applyConfig, catalogSource, catalogSuspended, setIsFetchingOfficial,
+    setOfficialModelsError, setOfficialSourceError, officialCatalogModels,
+  } = snapshot;
+  const { sourceKey, sourceReady, unavailableSourceError } = source;
+
   useEffect(() => {
     if (!sourceReady || catalogSuspended) return;
     setOfficialModelsError(null);
@@ -184,6 +205,16 @@ export function useOfficialCatalogSource(params: {
     applyConfig,
   ]);
 
+  return { groupedOfficial, handleRefreshOfficial };
+}
+
+function useCatalogSourceChanges(params: CatalogSourceParams, snapshot: ReturnType<typeof useCatalogSnapshot>) {
+  const { isPrivacyMode, setOfficialTestSummaryText } = params;
+  const {
+    applyConfig, setIsFetchingOfficial, setIsUpdatingOfficialHost, setOfficialModelsError,
+    setOfficialSourceError,
+  } = snapshot;
+
   const changeOfficialSource = useCallback(
     async (save: () => Promise<void>) => {
       setIsUpdatingOfficialHost(true);
@@ -226,6 +257,13 @@ export function useOfficialCatalogSource(params: {
     [changeOfficialSource]
   );
 
+  return { handleSelectOfficialHost, handleSelectOfficialAccount };
+}
+
+function useOfficialGroupToggle(params: CatalogSourceParams, snapshot: ReturnType<typeof useCatalogSnapshot>) {
+  const { disabledCatalogModelIds } = params;
+  const { applyConfig, patchConfig } = snapshot;
+
   const handleToggleOfficialGroup = useCallback(
     async (group: GroupedOfficialModel) => {
       const allIds = group.variants.map((v) => v.model.catalogModelId);
@@ -256,6 +294,28 @@ export function useOfficialCatalogSource(params: {
     [disabledCatalogModelIds, patchConfig, applyConfig]
   );
 
+  return { handleToggleOfficialGroup };
+}
+
+export function useOfficialCatalogSource(params: CatalogSourceParams) {
+  const { isPrivacyMode } = params;
+
+  const snapshot = useCatalogSnapshot();
+  const {
+    catalogRefreshing, catalogError, isFetchingOfficial, isUpdatingOfficialHost,
+    officialModelsError, setOfficialModelsError, officialSourceError,
+  } = snapshot;
+  const source = useCatalogAccountSource(params, snapshot);
+  const {
+    officialHostResolution, selectedAccountID, sourceReady, unavailableSourceError,
+    accountOptions,
+  } = source;
+  const sync = useCatalogSync(params, snapshot, source);
+  const { groupedOfficial, handleRefreshOfficial } = sync;
+  const changes = useCatalogSourceChanges(params, snapshot);
+  const { handleSelectOfficialHost, handleSelectOfficialAccount } = changes;
+  const toggle = useOfficialGroupToggle(params, snapshot);
+  const { handleToggleOfficialGroup } = toggle;
   const resolvedFetchError =
     maskTextEmails(
       officialSourceError ||

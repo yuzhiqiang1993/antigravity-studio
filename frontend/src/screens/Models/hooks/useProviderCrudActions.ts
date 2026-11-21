@@ -18,7 +18,9 @@ import type {
   ProviderModelBinding,
 } from '../../../domain/model/types';
 
-export function useProviderCrudActions(params: {
+type ApplyConfig = ReturnType<typeof useModelStore.getState>['applyConfig'];
+
+interface ProviderActionsParams {
   activeConfig: AppConfig | null;
   providerModelBindings: ProviderModelBinding[];
   compressionPolicyAssignments: any[];
@@ -38,23 +40,10 @@ export function useProviderCrudActions(params: {
   onSaveConfig?: (config: AppConfig) => void;
   s: Record<string, string>;
   t: (key: any, vars?: Record<string, any>) => string;
-}) {
-  const {
-    activeConfig,
-    providerModelBindings,
-    compressionPolicyAssignments,
-    groupedOfficial,
-    editingSingleModel,
-    policyEditingTarget,
-    setPolicyEditingTarget,
-    setSelectedTabId,
-    onSaveConfig,
-    s,
-    t,
-  } = params;
+}
 
-  const applyConfig = useModelStore((state) => state.applyConfig);
-  const patchConfig = useModelStore((state) => state.patchConfig);
+function useProviderChanges(params: ProviderActionsParams, applyConfig: ApplyConfig) {
+  const { providerModelBindings, editingSingleModel, setSelectedTabId, onSaveConfig, s } = params;
 
   const handleSaveProvider = useCallback(
     async (provider: Provider, bindings: ProviderModelBinding[]) => {
@@ -103,6 +92,13 @@ export function useProviderCrudActions(params: {
     [s.modelsDeleteProviderConfirmTitle, s.commonDelete, onSaveConfig, applyConfig, setSelectedTabId]
   );
 
+  return { handleSaveProvider, handleDeleteProvider };
+}
+
+function useBindingChanges(params: ProviderActionsParams, applyConfig: ApplyConfig) {
+  const { activeConfig, providerModelBindings, s } = params;
+
+  const patchConfig = useModelStore((state) => state.patchConfig);
   const handleToggleCustomModel = useCallback(
     async (model: ProviderModelBinding) => {
       const nextEnabled = !model.enabled;
@@ -151,6 +147,14 @@ export function useProviderCrudActions(params: {
     },
     [s.modelsDeleteModelConfirmTitle, s.commonDelete, applyConfig]
   );
+
+  return { handleToggleCustomModel, handleDeleteSingleModel };
+}
+
+function usePolicyTargetMeta(params: ProviderActionsParams) {
+  const {
+    providerModelBindings, compressionPolicyAssignments, groupedOfficial, policyEditingTarget,
+  } = params;
 
   const policyTargetMeta = useMemo(() => {
     if (!policyEditingTarget) return null;
@@ -217,6 +221,16 @@ export function useProviderCrudActions(params: {
     }
   }, [policyEditingTarget, groupedOfficial, providerModelBindings, compressionPolicyAssignments]);
 
+  return policyTargetMeta;
+}
+
+function useCompressionPolicySave(
+  params: ProviderActionsParams,
+  applyConfig: ApplyConfig,
+  policyTargetMeta: ReturnType<typeof usePolicyTargetMeta>,
+) {
+  const { policyEditingTarget, setPolicyEditingTarget, onSaveConfig, s, t } = params;
+
   const handleSavePolicy = useCallback(
     async (policy: ModelCompressionPolicy | null) => {
       if (!policyEditingTarget) return true;
@@ -265,12 +279,14 @@ export function useProviderCrudActions(params: {
     ]
   );
 
-  return {
-    handleSaveProvider,
-    handleDeleteProvider,
-    handleToggleCustomModel,
-    handleDeleteSingleModel,
-    policyTargetMeta,
-    handleSavePolicy,
-  };
+  return handleSavePolicy;
+}
+
+export function useProviderCrudActions(params: ProviderActionsParams) {
+  const applyConfig = useModelStore((state) => state.applyConfig);
+  const provider = useProviderChanges(params, applyConfig);
+  const bindings = useBindingChanges(params, applyConfig);
+  const policyTargetMeta = usePolicyTargetMeta(params);
+  const handleSavePolicy = useCompressionPolicySave(params, applyConfig, policyTargetMeta);
+  return { ...provider, ...bindings, policyTargetMeta, handleSavePolicy };
 }
