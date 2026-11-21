@@ -157,66 +157,7 @@ func TestSessionCompressionTrackerAndStoreBackfill(t *testing.T) {
 	srv := &Server{activityStore: activityStore}
 	sessionID := "104f95d5-f086-4235-94f1-6b4f4b257c91"
 
-	// 1. 失败的压缩任务仅参考上一次已知上下文，不误登记挂起压缩
-	_ = srv.applySessionCompressionMetadata(
-		map[string]any{}, "req_main_pre",
-		RequestPurposeInfo{CompressionState: CompressionStateNone},
-		sessionID, false, false,
-		&SSEMetrics{InputTokens: 200000, CacheReadTokens: 47955}, true,
-	)
-	failedMeta := map[string]any{}
-	patch := srv.applySessionCompressionMetadata(
-		failedMeta, "req_compress_fail",
-		RequestPurposeInfo{CompressionState: CompressionStateCompressionTask, ParentSessionID: sessionID},
-		sessionID, true, false, nil, false,
-	)
-	if patch != nil {
-		t.Fatalf("failed compression must not emit backfill patch: %+v", patch)
-	}
-	if failedMeta["compression_before_tokens"] != int64(247955) || failedMeta["compression_before_estimated"] != true {
-		t.Fatalf("failed compression should record estimated before tokens, got %+v", failedMeta)
-	}
-
-	// 2. 真实成功的压缩任务执行，写入 compression_before_tokens 并入库
-	compMeta := map[string]any{"purpose_subtype": "compression"}
-	compState := string(CompressionStateCompressionTask)
-	compPatch := srv.applySessionCompressionMetadata(
-		compMeta, "req_compress_1",
-		RequestPurposeInfo{CompressionState: CompressionStateCompressionTask, ParentSessionID: sessionID},
-		sessionID, true, false,
-		&SSEMetrics{InputTokens: 15073, CacheReadTokens: 244000, OutputTokens: 5121}, true,
-	)
-	if compPatch != nil {
-		t.Fatalf("initial compression task should not have after patch yet")
-	}
-	if compMeta["compression_before_tokens"] != int64(259073) || compMeta["compression_summary_tokens"] != int64(5121) {
-		t.Fatalf("unexpected compression task meta: %+v", compMeta)
-	}
-	compMetaRaw, _ := json.Marshal(compMeta)
-	compMetaStr := string(compMetaRaw)
-	activityStore.Enqueue(&model.ActivityLog{
-		ID:                "req_compress_1",
-		Timestamp:         time.Now().UnixMilli(),
-		Method:            http.MethodPost,
-		Path:              "/v1internal:streamGenerateContent",
-		StatusCode:        200,
-		SessionID:         &sessionID,
-		CompressionState:  &compState,
-		InputTokens:       intPtr(15073),
-		CacheReadTokens:   intPtr(244000),
-		OutputTokens:      intPtr(5121),
-		ExtraMetadataJSON: &compMetaStr,
-	}, nil)
-
-	// 3. 中间若插一条失败无 usage 的主请求，不得消费挂起压缩
-	zeroMeta := map[string]any{}
-	if p := srv.applySessionCompressionMetadata(
-		zeroMeta, "req_zero_err",
-		RequestPurposeInfo{CompressionState: CompressionStateCompressed},
-		sessionID, false, false, nil, false,
-	); p != nil {
-		t.Fatalf("zero-usage request must not consume pending compression")
-	}
+	recordCompressionTask(t, srv, sessionID)
 
 	// 4. 紧接着的首条成功压缩续接请求应立即记录 before/after 并异步回填压缩任务
 	afterMeta := map[string]any{}
@@ -266,6 +207,80 @@ func TestSessionCompressionTrackerAndStoreBackfill(t *testing.T) {
 		t.Fatalf("second turn must not mark compression_just_happened: %+v", turn2Meta)
 	}
 
+	checkPersistedCompression(t, activityStore, patchedCh)
+}
+
+func intPtr(v int) *int {
+	return &v
+}
+
+func recordCompressionTask(t *testing.T, srv *Server, sessionID string) {
+	t.Helper()
+	// 1. 失败的压缩任务仅参考上一次已知上下文，不误登记挂起压缩
+	_ = srv.applySessionCompressionMetadata(
+		map[string]any{}, "req_main_pre",
+		RequestPurposeInfo{CompressionState: CompressionStateNone},
+		sessionID, false, false,
+		&SSEMetrics{InputTokens: 200000, CacheReadTokens: 47955}, true,
+	)
+	failedMeta := map[string]any{}
+	patch := srv.applySessionCompressionMetadata(
+		failedMeta, "req_compress_fail",
+		RequestPurposeInfo{CompressionState: CompressionStateCompressionTask, ParentSessionID: sessionID},
+		sessionID, true, false, nil, false,
+	)
+	if patch != nil {
+		t.Fatalf("failed compression must not emit backfill patch: %+v", patch)
+	}
+	if failedMeta["compression_before_tokens"] != int64(247955) || failedMeta["compression_before_estimated"] != true {
+		t.Fatalf("failed compression should record estimated before tokens, got %+v", failedMeta)
+	}
+
+	// 2. 真实成功的压缩任务执行，写入 compression_before_tokens 并入库
+	compMeta := map[string]any{"purpose_subtype": "compression"}
+	compState := string(CompressionStateCompressionTask)
+	compPatch := srv.applySessionCompressionMetadata(
+		compMeta, "req_compress_1",
+		RequestPurposeInfo{CompressionState: CompressionStateCompressionTask, ParentSessionID: sessionID},
+		sessionID, true, false,
+		&SSEMetrics{InputTokens: 15073, CacheReadTokens: 244000, OutputTokens: 5121}, true,
+	)
+	if compPatch != nil {
+		t.Fatalf("initial compression task should not have after patch yet")
+	}
+	if compMeta["compression_before_tokens"] != int64(259073) || compMeta["compression_summary_tokens"] != int64(5121) {
+		t.Fatalf("unexpected compression task meta: %+v", compMeta)
+	}
+	compMetaRaw, _ := json.Marshal(compMeta)
+	compMetaStr := string(compMetaRaw)
+	srv.activityStore.Enqueue(&model.ActivityLog{
+		ID:                "req_compress_1",
+		Timestamp:         time.Now().UnixMilli(),
+		Method:            http.MethodPost,
+		Path:              "/v1internal:streamGenerateContent",
+		StatusCode:        200,
+		SessionID:         &sessionID,
+		CompressionState:  &compState,
+		InputTokens:       intPtr(15073),
+		CacheReadTokens:   intPtr(244000),
+		OutputTokens:      intPtr(5121),
+		ExtraMetadataJSON: &compMetaStr,
+	}, nil)
+
+	// 3. 中间若插一条失败无 usage 的主请求，不得消费挂起压缩
+	zeroMeta := map[string]any{}
+	if p := srv.applySessionCompressionMetadata(
+		zeroMeta, "req_zero_err",
+		RequestPurposeInfo{CompressionState: CompressionStateCompressed},
+		sessionID, false, false, nil, false,
+	); p != nil {
+		t.Fatalf("zero-usage request must not consume pending compression")
+	}
+
+}
+
+func checkPersistedCompression(t *testing.T, activityStore *store.ActivityStore, patchedCh <-chan model.ActivityLog) {
+	t.Helper()
 	select {
 	case updated := <-patchedCh:
 		var parsed map[string]any
@@ -299,8 +314,5 @@ func TestSessionCompressionTrackerAndStoreBackfill(t *testing.T) {
 	if !foundComp {
 		t.Fatal("req_compress_1 missing from ActivityStore query")
 	}
-}
 
-func intPtr(v int) *int {
-	return &v
 }

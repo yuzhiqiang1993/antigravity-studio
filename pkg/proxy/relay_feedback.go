@@ -99,26 +99,17 @@ func inspectRelayResponse(resp *http.Response) relayResponseInspection {
 	prefix, err := io.ReadAll(io.LimitReader(body, 64*1024+1))
 	resp.Body = &replayResponseBody{Reader: io.MultiReader(bytes.NewReader(prefix), body), Closer: body}
 	if err != nil || len(prefix) > 64*1024 {
-		if resp.StatusCode == 429 && headerRetryAfterMs > 0 {
-			return relayResponseInspection{
-				FailureKind:  "rate_limited",
-				RetryAfterMs: headerRetryAfterMs,
-			}
-		}
-		return relayResponseInspection{RetryAfterMs: headerRetryAfterMs}
+		return inspectUnparsedError(resp.StatusCode, headerRetryAfterMs)
 	}
 
 	payload, ok := parseOfficialErrorPayload(prefix)
 	if !ok {
-		if resp.StatusCode == 429 && headerRetryAfterMs > 0 {
-			return relayResponseInspection{
-				FailureKind:  "rate_limited",
-				RetryAfterMs: headerRetryAfterMs,
-			}
-		}
-		return relayResponseInspection{RetryAfterMs: headerRetryAfterMs}
+		return inspectUnparsedError(resp.StatusCode, headerRetryAfterMs)
 	}
+	return classifyRelayError(resp.StatusCode, payload, headerRetryAfterMs)
+}
 
+func classifyRelayError(status int, payload officialErrorPayload, headerRetryAfterMs int64) relayResponseInspection {
 	result := relayResponseInspection{
 		Message:      payload.Error.Message,
 		RetryAfterMs: headerRetryAfterMs,
@@ -146,7 +137,7 @@ func inspectRelayResponse(resp *http.Response) relayResponseInspection {
 	errorStatus := strings.ToUpper(strings.TrimSpace(payload.Error.Status))
 
 	// 上下文超限识别（显式排除网络/流超时，防止误拦截正常故障转移）
-	if isContextOverflowStatus(resp.StatusCode) && !isTimeoutExclusion(lowerMsg, errorCode, errorStatus) {
+	if isContextOverflowStatus(status) && !isTimeoutExclusion(lowerMsg, errorCode, errorStatus) {
 		if matchesContextOverflow(lowerMsg, errorCode, errorType) {
 			result.FailureKind = "context_overflow"
 			result.ContextLimit = extractContextLimitTokens(payload.Error.Message)
@@ -154,73 +145,11 @@ func inspectRelayResponse(resp *http.Response) relayResponseInspection {
 		}
 	}
 
-	if resp.StatusCode == 429 {
-		for _, detail := range payload.Error.Details {
-			switch strings.ToUpper(detail.Reason) {
-			case "QUOTA_EXHAUSTED", "WEEKLY_QUOTA_EXHAUSTED":
-				result.FailureKind = "quota_exhausted"
-				return result
-			}
-		}
-		if errorCode == "insufficient_quota" || errorType == "insufficient_quota" {
-			result.FailureKind = "quota_exhausted"
-			return result
-		}
-		for _, explicit := range []string{
-			"weekly quota exhausted",
-			"weekly quota has been exhausted",
-			"weekly quota exceeded",
-			"weekly limit reached",
-			"weekly quota limit exceeded",
-			"exceeded your current quota",
-			"insufficient quota",
-			"insufficient_quota",
-			"quota exhausted",
-			"quota has been exhausted",
-		} {
-			if strings.Contains(lowerMsg, explicit) {
-				result.FailureKind = "quota_exhausted"
-				return result
-			}
-		}
-
-		for _, detail := range payload.Error.Details {
-			switch strings.ToUpper(detail.Reason) {
-			case "MODEL_CAPACITY_EXCEEDED":
-				result.FailureKind = "server_overloaded"
-				return result
-			}
-		}
-		if errorCode == "overloaded_error" || errorType == "overloaded_error" || matchesServerOverloadedMessage(lowerMsg) {
-			result.FailureKind = "server_overloaded"
-			return result
-		}
-
-		for _, detail := range payload.Error.Details {
-			switch strings.ToUpper(detail.Reason) {
-			case "RATE_LIMIT_EXCEEDED", "TOO_MANY_REQUESTS":
-				result.FailureKind = "rate_limited"
-				return result
-			}
-		}
-		switch errorCode {
-		case "rate_limit_exceeded", "too_many_requests", "rate_limited":
-			result.FailureKind = "rate_limited"
-			return result
-		}
-		switch errorType {
-		case "rate_limit_error", "rate_limit_exceeded", "tokens_limit_exceeded":
-			result.FailureKind = "rate_limited"
-			return result
-		}
-		if result.RetryAfterMs > 0 || matchesRateLimitMessage(lowerMsg) {
-			result.FailureKind = "rate_limited"
-			return result
-		}
-		return result
+	if status == 429 {
+		return classifyRateLimit(result, payload, lowerMsg, errorCode, errorType)
 	}
 
-	if resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusInternalServerError || resp.StatusCode == 529 {
+	if status == http.StatusServiceUnavailable || status == http.StatusInternalServerError || status == 529 {
 		for _, detail := range payload.Error.Details {
 			switch strings.ToUpper(detail.Reason) {
 			case "MODEL_CAPACITY_EXCEEDED", "OVERLOADED":
@@ -236,7 +165,7 @@ func inspectRelayResponse(resp *http.Response) relayResponseInspection {
 		}
 	}
 
-	if resp.StatusCode == 403 || resp.StatusCode == 400 {
+	if status == 403 || status == 400 {
 		for _, explicit := range []string{
 			"violation of terms of service",
 			"service has been disabled in this account",
@@ -252,7 +181,7 @@ func inspectRelayResponse(resp *http.Response) relayResponseInspection {
 		}
 	}
 
-	if resp.StatusCode == http.StatusBadRequest {
+	if status == http.StatusBadRequest {
 		for _, explicit := range []string{
 			"thinking level is unsupported",
 			"thinking_level is unsupported",
@@ -412,3 +341,78 @@ func matchesServerOverloadedMessage(lowerMsg string) bool {
 	return false
 }
 
+func inspectUnparsedError(status int, headerRetryAfterMs int64) relayResponseInspection {
+	if status == 429 && headerRetryAfterMs > 0 {
+		return relayResponseInspection{
+			FailureKind:  "rate_limited",
+			RetryAfterMs: headerRetryAfterMs,
+		}
+	}
+	return relayResponseInspection{RetryAfterMs: headerRetryAfterMs}
+}
+
+func classifyRateLimit(result relayResponseInspection, payload officialErrorPayload, lowerMsg, errorCode, errorType string) relayResponseInspection {
+	for _, detail := range payload.Error.Details {
+		switch strings.ToUpper(detail.Reason) {
+		case "QUOTA_EXHAUSTED", "WEEKLY_QUOTA_EXHAUSTED":
+			result.FailureKind = "quota_exhausted"
+			return result
+		}
+	}
+	if errorCode == "insufficient_quota" || errorType == "insufficient_quota" {
+		result.FailureKind = "quota_exhausted"
+		return result
+	}
+	for _, explicit := range []string{
+		"weekly quota exhausted",
+		"weekly quota has been exhausted",
+		"weekly quota exceeded",
+		"weekly limit reached",
+		"weekly quota limit exceeded",
+		"exceeded your current quota",
+		"insufficient quota",
+		"insufficient_quota",
+		"quota exhausted",
+		"quota has been exhausted",
+	} {
+		if strings.Contains(lowerMsg, explicit) {
+			result.FailureKind = "quota_exhausted"
+			return result
+		}
+	}
+
+	for _, detail := range payload.Error.Details {
+		switch strings.ToUpper(detail.Reason) {
+		case "MODEL_CAPACITY_EXCEEDED":
+			result.FailureKind = "server_overloaded"
+			return result
+		}
+	}
+	if errorCode == "overloaded_error" || errorType == "overloaded_error" || matchesServerOverloadedMessage(lowerMsg) {
+		result.FailureKind = "server_overloaded"
+		return result
+	}
+
+	for _, detail := range payload.Error.Details {
+		switch strings.ToUpper(detail.Reason) {
+		case "RATE_LIMIT_EXCEEDED", "TOO_MANY_REQUESTS":
+			result.FailureKind = "rate_limited"
+			return result
+		}
+	}
+	switch errorCode {
+	case "rate_limit_exceeded", "too_many_requests", "rate_limited":
+		result.FailureKind = "rate_limited"
+		return result
+	}
+	switch errorType {
+	case "rate_limit_error", "rate_limit_exceeded", "tokens_limit_exceeded":
+		result.FailureKind = "rate_limited"
+		return result
+	}
+	if result.RetryAfterMs > 0 || matchesRateLimitMessage(lowerMsg) {
+		result.FailureKind = "rate_limited"
+		return result
+	}
+	return result
+}

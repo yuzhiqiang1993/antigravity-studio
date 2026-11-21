@@ -107,85 +107,7 @@ func parseOpenAIChatNeutral(root, payload map[string]any, streamHint bool, diag 
 		}
 	}
 
-	for _, item := range firstArrayValue([]string{"tools"}, payload, root) {
-		tool, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		switch strings.ToLower(stringValue(tool, "type")) {
-		case "namespace":
-			// Responses 命名空间工具：扁平化为 ns__name
-			ns := firstStringValue([]string{"namespace", "name"}, tool)
-			if ns == "" {
-				ns = "ns"
-			}
-			for _, childItem := range arrayValue(tool, "tools", "functions", "function_declarations", "functionDeclarations") {
-				child, ok := childItem.(map[string]any)
-				if !ok {
-					continue
-				}
-				fn := child
-				if inner, ok := mapValue(child, "function"); ok {
-					fn = inner
-				}
-				childName := stringValue(fn, "name")
-				if childName == "" {
-					continue
-				}
-				req.Tools = append(req.Tools, NeutralToolDefinition{
-					Name:        ns + "__" + childName,
-					Description: stringValue(fn, "description"),
-					Parameters:  firstMapValue([]string{"parameters", "parameters_schema", "input_schema"}, fn),
-					Kind:        NeutralToolFunction,
-					Namespace:   ns,
-				})
-				if diag != nil {
-					diag.RecordWarning(
-						model.DiagnosticResponsesNamespaceFlattened,
-						fmt.Sprintf("OpenAI Responses 命名空间 '%s' 工具被扁平化为 '%s__%s'", ns, ns, childName),
-						model.ProtocolOpenAIResponses,
-					)
-				}
-			}
-		case "custom":
-			name := stringValue(tool, "name")
-			if name == "" {
-				continue
-			}
-			req.Tools = append(req.Tools, NeutralToolDefinition{
-				Name:         name,
-				Description:  stringValue(tool, "description"),
-				Parameters:   firstMapValue([]string{"parameters", "parameters_schema", "input_schema"}, tool),
-				Kind:         NeutralToolCustom,
-				CustomFormat: firstStringValue([]string{"format", "custom_format"}, tool),
-			})
-		case "web_search", "web_search_preview", "hosted_web_search":
-			name := firstStringValue([]string{"name"}, tool)
-			if name == "" {
-				name = "web_search"
-			}
-			req.Tools = append(req.Tools, NeutralToolDefinition{Name: name, Kind: NeutralToolHostedWebSearch})
-		default:
-			if _, hasGoogle := tool["googleSearch"]; hasGoogle {
-				req.Tools = append(req.Tools, NeutralToolDefinition{Name: "web_search", Kind: NeutralToolHostedWebSearch})
-				continue
-			}
-			fn := tool
-			if inner, ok := mapValue(tool, "function"); ok {
-				fn = inner
-			}
-			name := stringValue(fn, "name")
-			if name == "" {
-				continue
-			}
-			req.Tools = append(req.Tools, NeutralToolDefinition{
-				Name:        name,
-				Description: stringValue(fn, "description"),
-				Parameters:  firstMapValue([]string{"parameters"}, fn),
-				Kind:        NeutralToolFunction,
-			})
-		}
-	}
+	appendChatTools(req, firstArrayValue([]string{"tools"}, payload, root), diag)
 
 	return req, nil
 }
@@ -267,30 +189,8 @@ func parseResponsesNeutral(root, payload map[string]any, streamHint bool, diag *
 						Name:       name,
 					})
 				case "reasoning":
-					recordPrivateHistoryStripped(diag)
-					if item["encrypted_content"] != nil {
-						continue
-					}
-					var thinking []NeutralContent
-					// summary 是上游历史状态，不冒充完整可见思考。
-					for _, value := range arrayValue(item, "content") {
-						part, ok := value.(map[string]any)
-						if !ok {
-							return nil, fmt.Errorf("Responses reasoning 包含非对象内容块")
-						}
-						switch stringValue(part, "type") {
-						case "summary_text":
-							continue
-						case "reasoning_text":
-							if text := stringValue(part, "text"); text != "" {
-								thinking = append(thinking, NeutralContent{Kind: NeutralContentThinking, Text: text})
-							}
-						default:
-							return nil, fmt.Errorf("Responses reasoning 包含未知内容块")
-						}
-					}
-					if len(thinking) > 0 {
-						req.Messages = append(req.Messages, NeutralMessage{Role: NeutralRoleAssistant, Contents: thinking})
+					if err := appendResponsesReasoning(req, item, diag); err != nil {
+						return nil, err
 					}
 				default:
 					if kind := stringValue(item, "type"); kind != "" && kind != "message" {
@@ -391,6 +291,117 @@ func appendSystemTextContents(req *NeutralRequest, contents []NeutralContent, no
 			req.SystemPrompt += "\n"
 		}
 		req.SystemPrompt += block.Text
+	}
+	return nil
+}
+
+func appendChatTools(req *NeutralRequest, tools []any, diag *model.DiagnosticCollector) {
+	for _, item := range tools {
+		tool, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		switch strings.ToLower(stringValue(tool, "type")) {
+		case "namespace":
+			// Responses 命名空间工具：扁平化为 ns__name
+			ns := firstStringValue([]string{"namespace", "name"}, tool)
+			if ns == "" {
+				ns = "ns"
+			}
+			for _, childItem := range arrayValue(tool, "tools", "functions", "function_declarations", "functionDeclarations") {
+				child, ok := childItem.(map[string]any)
+				if !ok {
+					continue
+				}
+				fn := child
+				if inner, ok := mapValue(child, "function"); ok {
+					fn = inner
+				}
+				childName := stringValue(fn, "name")
+				if childName == "" {
+					continue
+				}
+				req.Tools = append(req.Tools, NeutralToolDefinition{
+					Name:        ns + "__" + childName,
+					Description: stringValue(fn, "description"),
+					Parameters:  firstMapValue([]string{"parameters", "parameters_schema", "input_schema"}, fn),
+					Kind:        NeutralToolFunction,
+					Namespace:   ns,
+				})
+				if diag != nil {
+					diag.RecordWarning(
+						model.DiagnosticResponsesNamespaceFlattened,
+						fmt.Sprintf("OpenAI Responses 命名空间 '%s' 工具被扁平化为 '%s__%s'", ns, ns, childName),
+						model.ProtocolOpenAIResponses,
+					)
+				}
+			}
+		case "custom":
+			name := stringValue(tool, "name")
+			if name == "" {
+				continue
+			}
+			req.Tools = append(req.Tools, NeutralToolDefinition{
+				Name:         name,
+				Description:  stringValue(tool, "description"),
+				Parameters:   firstMapValue([]string{"parameters", "parameters_schema", "input_schema"}, tool),
+				Kind:         NeutralToolCustom,
+				CustomFormat: firstStringValue([]string{"format", "custom_format"}, tool),
+			})
+		case "web_search", "web_search_preview", "hosted_web_search":
+			name := firstStringValue([]string{"name"}, tool)
+			if name == "" {
+				name = "web_search"
+			}
+			req.Tools = append(req.Tools, NeutralToolDefinition{Name: name, Kind: NeutralToolHostedWebSearch})
+		default:
+			if _, hasGoogle := tool["googleSearch"]; hasGoogle {
+				req.Tools = append(req.Tools, NeutralToolDefinition{Name: "web_search", Kind: NeutralToolHostedWebSearch})
+				continue
+			}
+			fn := tool
+			if inner, ok := mapValue(tool, "function"); ok {
+				fn = inner
+			}
+			name := stringValue(fn, "name")
+			if name == "" {
+				continue
+			}
+			req.Tools = append(req.Tools, NeutralToolDefinition{
+				Name:        name,
+				Description: stringValue(fn, "description"),
+				Parameters:  firstMapValue([]string{"parameters"}, fn),
+				Kind:        NeutralToolFunction,
+			})
+		}
+	}
+}
+
+func appendResponsesReasoning(req *NeutralRequest, item map[string]any, diag *model.DiagnosticCollector) error {
+	recordPrivateHistoryStripped(diag)
+	if item["encrypted_content"] != nil {
+		return nil
+	}
+	var thinking []NeutralContent
+	// summary 是上游历史状态，不冒充完整可见思考。
+	for _, value := range arrayValue(item, "content") {
+		part, ok := value.(map[string]any)
+		if !ok {
+			return fmt.Errorf("Responses reasoning 包含非对象内容块")
+		}
+		switch stringValue(part, "type") {
+		case "summary_text":
+			continue
+		case "reasoning_text":
+			if text := stringValue(part, "text"); text != "" {
+				thinking = append(thinking, NeutralContent{Kind: NeutralContentThinking, Text: text})
+			}
+		default:
+			return fmt.Errorf("Responses reasoning 包含未知内容块")
+		}
+	}
+	if len(thinking) > 0 {
+		req.Messages = append(req.Messages, NeutralMessage{Role: NeutralRoleAssistant, Contents: thinking})
 	}
 	return nil
 }

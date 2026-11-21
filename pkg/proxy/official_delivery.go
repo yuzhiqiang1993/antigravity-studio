@@ -1,0 +1,222 @@
+package proxy
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+func (p *officialPipeline) writeNoUpstreamResponse() {
+	msg := "上游服务不可达"
+	statusCode := http.StatusBadGateway
+	errorSource := "UPSTREAM_TRANSPORT"
+	if p.r.Context().Err() != nil {
+		msg = "客户端取消了请求"
+		statusCode = 499
+		errorSource = "REQUEST_CANCELLED"
+	} else if p.lastErr != nil {
+		msg += ": " + p.lastErr.Error()
+	}
+	p.attribution.StatusCode = statusCode
+	log.Printf("[ProxyServer] 上游请求转发异常: %v (lastStatus=%d)", requestLogValue(p.r, p.lastErr), p.lastStatusCode)
+	http.Error(p.w, msg, statusCode)
+	if p.lastErr == nil && p.r.Context().Err() == nil {
+		errorSource = "STUDIO_PROXY"
+	}
+	p.recordFailure(statusCode, msg, errorSource)
+	if p.isAiChat {
+		p.server.activityRecorder().EmitTopologyEnd(p.reqID, p.modelID, time.Since(p.start).Milliseconds())
+	}
+}
+
+func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
+	s := p.server
+	p.attribution.StatusCode = upstreamResp.StatusCode
+	p.publishAttribution()
+
+	if p.isAiChat && upstreamResp.StatusCode == http.StatusUnauthorized && p.finalAccount != nil {
+		s.emitQuotaRefresh(p.finalAccount.ID, p.attemptStart)
+	}
+	if upstreamResp.StatusCode < 400 {
+		p.terminalPhase = model.PhaseCompleted
+	}
+	if p.isAiChat && upstreamResp.StatusCode == http.StatusTooManyRequests && p.finalAccount != nil {
+		switch p.lastInspection.FailureKind {
+		case "quota_exhausted":
+			log.Printf("[ProxyServer] 账号 %s 遭遇 429 配额耗尽 (quota_exhausted)", p.finalAccount.Profile.Email)
+		case "rate_limited":
+			if p.lastInspection.RetryAfterMs > 0 {
+				log.Printf("[ProxyServer] 账号 %s 遭遇 429 短时限流 (rate_limited, retry_after=%dms)，已触发冷却", p.finalAccount.Profile.Email, p.lastInspection.RetryAfterMs)
+			} else {
+				log.Printf("[ProxyServer] 账号 %s 遭遇 429 短时限流 (rate_limited)，已触发冷却", p.finalAccount.Profile.Email)
+			}
+		case "context_overflow":
+			// 上下文超限由请求体触发，不记录限流冷却日志
+		default:
+			log.Printf("[ProxyServer] 账号 %s 遭遇 429 限流，已标记冷却", p.finalAccount.Profile.Email)
+		}
+	}
+
+	for k, vv := range upstreamResp.Header {
+		if isHopByHopHeader(k) || strings.EqualFold(k, "Content-Length") {
+			continue
+		}
+		for _, v := range vv {
+			p.w.Header().Add(k, v)
+		}
+	}
+	p.w.WriteHeader(upstreamResp.StatusCode)
+
+	contentType := strings.ToLower(upstreamResp.Header.Get("Content-Type"))
+	isStreaming := strings.Contains(contentType, "event-stream") ||
+		(upstreamResp.StatusCode < 400 && IsGenerationPath(p.cleanPath) && strings.Contains(strings.ToLower(p.cleanPath), "stream"))
+
+	var recordedTTFT int64
+	var errorCapture *officialErrorCapture
+	var upstreamBody io.Reader = upstreamResp.Body
+	if p.isAiChat && s.activityStore != nil && upstreamResp.StatusCode >= 400 {
+		errorCapture = &officialErrorCapture{reader: upstreamBody}
+		upstreamBody = errorCapture
+	}
+	responseBody := &responseTransportReader{Reader: upstreamBody}
+	if isStreaming {
+		var onContext func(int64)
+		if p.isAiChat && s.inFlightRegistry != nil {
+			onContext = func(ctxTokens int64) {
+				s.inFlightRegistry.SetContextTokens(p.reqID, ctxTokens)
+			}
+		}
+		p.metrics, p.responseErr = StreamSSEThroughWithHooks(p.w, responseBody, p.start, StreamSSEHooks{
+			OnChunk:    s.newStreamChunkCallback(p.reqID, p.modelID, p.start, p.isAiChat, &recordedTTFT),
+			OnContext:  onContext,
+			OnActivity: s.newStreamActivityCallback(p.reqID, p.isAiChat),
+			OnModel:    []func(string){p.onResponseModel},
+		})
+	} else {
+		p.metrics, p.responseErr = copyResponseWithUsageObservation(p.w, responseBody, p.onResponseModel)
+	}
+	if upstreamResp.StatusCode >= 400 && errors.Is(p.responseErr, errIncompleteSSE) {
+		p.responseErr = nil
+	}
+	p.responseFailed = p.metrics != nil && p.metrics.ResponseError
+	if p.isAiChat && upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 && p.metrics != nil {
+		s.thoughtSignatures.RecordIssued(p.thoughtScopeKey, p.metrics.ThoughtSignatures)
+	}
+
+	p.settleDelivery(upstreamResp.StatusCode, responseBody, errorCapture, recordedTTFT, isStreaming)
+}
+
+func (p *officialPipeline) settleDelivery(statusCode int, responseBody *responseTransportReader, errorCapture *officialErrorCapture, recordedTTFT int64, isStreaming bool) {
+	s := p.server
+	duration := time.Since(p.start).Milliseconds()
+	terminalFailureKind := p.lastInspection.FailureKind
+	if p.r.Context().Err() != nil || statusCode == 499 {
+		terminalFailureKind = "client_cancelled"
+	} else if p.responseErr != nil {
+		if responseBody.errorSource(p.responseErr) == "UPSTREAM_TRANSPORT" {
+			terminalFailureKind = "upstream_transport"
+		} else {
+			terminalFailureKind = "downstream_error"
+		}
+	}
+
+	shouldRecordLog := p.isAiChat || (s.configStore != nil && s.configStore.Get().CollectNonChatLogs)
+	if s.activityStore != nil && shouldRecordLog {
+		errMsg, errSrc := p.deliveryError(statusCode, errorCapture)
+		responseErrorSource, responseErrorMessage := "", ""
+		if p.responseErr != nil {
+			responseErrorSource = responseBody.errorSource(p.responseErr)
+			responseErrorMessage = p.responseErr.Error()
+		} else if p.responseFailed {
+			responseErrorSource = "UPSTREAM_RESPONSE"
+			responseErrorMessage = "上游响应包含错误"
+			if isStreaming {
+				responseErrorMessage = "上游流返回错误事件"
+			}
+		}
+
+		var loggedStrategy model.AccountSelectionStrategy
+		if p.isAiChat {
+			loggedStrategy = p.routingStrategy
+		}
+		requestSucceeded := statusCode >= 200 && statusCode < 400 && !p.responseFailed && p.responseErr == nil && p.r.Context().Err() == nil
+		s.activityRecorder().RecordTerminal(terminalActivityParams{
+			ReqID:               p.reqID,
+			Request:             p.r,
+			Path:                p.cleanPath,
+			BodyBytes:           p.bodyBytes,
+			Start:               p.start,
+			DurationMs:          duration,
+			Session:             p.sess,
+			ModelID:             p.modelID,
+			PricingModelID:      p.modelID,
+			AccountID:           p.accountID,
+			AccountEmail:        p.accountEmail,
+			HostAccountEmail:    p.dCtx.HostAccountEmail,
+			IsOfficial:          true,
+			IsRelayed:           p.isRelayed,
+			RoutingStrategy:     loggedStrategy,
+			Attribution:         p.attribution,
+			StatusCode:          statusCode,
+			Metrics:             p.metrics,
+			UsageComplete:       p.upstreamAttempts == 1 && p.responseErr == nil && statusCode < 400 && p.r.Context().Err() == nil,
+			RequestSucceeded:    requestSucceeded,
+			RecordedTTFT:        recordedTTFT,
+			RetryCount:          max(0, p.upstreamAttempts-1),
+			ContextWeights:      p.contextWeights,
+			ContextProfile:      s.ResolveModelContextProfile(p.attribution.UpstreamModelID, p.attribution.RuntimeModelID, p.attribution.ResponseModelID, p.attribution.RequestedModelID, p.modelID),
+			ErrorMessage:        errMsg,
+			ErrorSource:         errSrc,
+			ResponseErrorSource: responseErrorSource,
+			ResponseErrorMsg:    responseErrorMessage,
+			FailureKind:         terminalFailureKind,
+			ContextLimitTokens:  p.lastInspection.ContextLimit,
+			RetryAfterMs:        p.lastInspection.RetryAfterMs,
+		})
+	}
+
+	p.finalAttempt.Complete(&model.RelayResult{
+		StatusCode:  statusCode,
+		DurationMs:  time.Since(p.attemptStart).Milliseconds(),
+		IsSuccess:   statusCode >= 200 && statusCode < 300 && !p.responseFailed && p.responseErr == nil && p.r.Context().Err() == nil,
+		FailureKind: terminalFailureKind,
+	})
+
+	if p.isAiChat {
+		s.activityRecorder().EmitTopologyEnd(p.reqID, p.modelID, duration)
+	}
+}
+
+func (p *officialPipeline) deliveryError(statusCode int, errorCapture *officialErrorCapture) (string, string) {
+	errMsg, errSrc := "", ""
+	if statusCode >= 400 {
+		errMsg = fmt.Sprintf("上游返回状态码 %d", statusCode)
+		if errorCapture != nil && p.r.Context().Err() == nil {
+			if summary := errorCapture.message(); summary != "" {
+				errMsg = summary
+			} else if p.lastInspection.FailureKind == "context_overflow" {
+				if p.lastInspection.ContextLimit > 0 {
+					errMsg = fmt.Sprintf("请求上下文长度超出模型限制 (%d tokens)", p.lastInspection.ContextLimit)
+				} else {
+					errMsg = "请求上下文长度超出模型限制"
+				}
+			} else if p.lastInspection.FailureKind == "quota_exhausted" {
+				errMsg = "当前账号配额已耗尽 (quota_exhausted)"
+			} else if p.lastInspection.FailureKind == "rate_limited" {
+				errMsg = "上游触发短时限流 (rate_limited)"
+			} else if p.lastInspection.FailureKind == "server_overloaded" {
+				errMsg = "上游模型算力暂时不足 (server_overloaded)"
+			} else if p.lastInspection.FailureKind == "model_unsupported" {
+				errMsg = "当前账号暂不支持所选模型或思考档位 (model_unsupported)"
+			}
+		}
+		errSrc = "UPSTREAM_RESPONSE"
+	}
+	return errMsg, errSrc
+}

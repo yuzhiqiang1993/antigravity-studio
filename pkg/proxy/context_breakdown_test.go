@@ -72,34 +72,7 @@ func TestBuildContextBreakdownWithoutKnownLimitKeepsZeroPercentages(t *testing.T
 }
 
 func TestResolveModelContextProfilePlanAOfficialAndCustomAndBYOK(t *testing.T) {
-	rawCatalog := `{
-		"models": {
-			"gemini-4-argon-medium": {
-				"displayName": "Gemini 4 Argon (Medium)",
-				"recommended": true,
-				"maxTokens": 1048576,
-				"maxOutputTokens": 65536,
-				"model": "MODEL_PLACEHOLDER_M418",
-				"modelExperiments": {
-					"experiments": {
-						"CASCADE_USE_EXPERIMENT_CHECKPOINTER": {
-							"stringValue": "{\"enabled\":true,\"max_token_limit\":\"256000\",\"token_threshold\":\"50000\",\"max_output_tokens\":\"32768\"}"
-						}
-					}
-				}
-			},
-			"tab_jump_flash_lite_preview": {
-				"displayName": "Tab Jump Flash Lite",
-				"recommended": true,
-				"maxTokens": 16384,
-				"maxOutputTokens": 4096
-			}
-		}
-	}`
-	probe := catalog.NewProbe()
-	if err := probe.SetRawCatalog(rawCatalog, nil); err != nil {
-		t.Fatalf("SetRawCatalog failed: %v", err)
-	}
+	probe := planACatalogProbe(t)
 
 	// 1. 官方检查点工作上限优先于 1M 物理窗口
 	officialProfile := ResolveModelContextProfile([]string{"gemini-4-argon-medium"}, &model.AppConfig{}, probe)
@@ -324,4 +297,37 @@ func TestResolveModelContextLimitRegistryAndSuffixFallback(t *testing.T) {
 	if got := ResolveModelContextLimit([]string{"unseen-without-tag"}, nil, nil); got != 0 {
 		t.Fatalf("expected unknown limit 0, got %d", got)
 	}
+}
+
+func planACatalogProbe(t *testing.T) *catalog.Probe {
+	t.Helper()
+	rawCatalog := `{
+		"models": {
+			"gemini-4-argon-medium": {
+				"displayName": "Gemini 4 Argon (Medium)",
+				"recommended": true,
+				"maxTokens": 1048576,
+				"maxOutputTokens": 65536,
+				"model": "MODEL_PLACEHOLDER_M418",
+				"modelExperiments": {
+					"experiments": {
+						"CASCADE_USE_EXPERIMENT_CHECKPOINTER": {
+							"stringValue": "{\"enabled\":true,\"max_token_limit\":\"256000\",\"token_threshold\":\"50000\",\"max_output_tokens\":\"32768\"}"
+						}
+					}
+				}
+			},
+			"tab_jump_flash_lite_preview": {
+				"displayName": "Tab Jump Flash Lite",
+				"recommended": true,
+				"maxTokens": 16384,
+				"maxOutputTokens": 4096
+			}
+		}
+	}`
+	probe := catalog.NewProbe()
+	if err := probe.SetRawCatalog(rawCatalog, nil); err != nil {
+		t.Fatalf("SetRawCatalog failed: %v", err)
+	}
+	return probe
 }

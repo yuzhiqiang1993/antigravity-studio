@@ -109,37 +109,7 @@ func BuildAnthropicRequestBody(req *NeutralRequest, exec *ResolvedExecution, dia
 		body["system"] = req.SystemPrompt
 	}
 
-	// 开启 thinking 时 Anthropic 不接受自定义采样参数
-	samplingProvided := false
-	if exec != nil {
-		samplingProvided = exec.Temperature != nil || exec.TopP != nil
-	} else {
-		samplingProvided = req.Temperature != nil || req.TopP != nil
-	}
-	if hasThinking && samplingProvided {
-		diag.RecordWarning(
-			model.DiagnosticAnthropicSamplingStripped,
-			"Anthropic 开启 thinking 时清洗了 temperature/top_p 采样参数",
-			model.ProtocolAnthropicMessages,
-		)
-	}
-	if !hasThinking {
-		if exec != nil {
-			if exec.Temperature != nil {
-				body["temperature"] = *exec.Temperature
-			}
-			if exec.TopP != nil {
-				body["top_p"] = *exec.TopP
-			}
-		} else {
-			if req.Temperature != nil {
-				body["temperature"] = *req.Temperature
-			}
-			if req.TopP != nil {
-				body["top_p"] = *req.TopP
-			}
-		}
-	}
+	applyAnthropicSampling(body, req, exec, hasThinking, diag)
 
 	if mapping != nil {
 		switch mapping.Kind {
@@ -271,5 +241,28 @@ func mergeExtraBodyWithProtection(body map[string]any, extra map[string]any, pro
 			continue
 		}
 		body[key] = value
+	}
+}
+
+func applyAnthropicSampling(body map[string]any, req *NeutralRequest, exec *ResolvedExecution, thinking bool, diag *model.DiagnosticCollector) {
+	temperature, topP := req.Temperature, req.TopP
+	if exec != nil {
+		temperature, topP = exec.Temperature, exec.TopP
+	}
+	if thinking {
+		if temperature != nil || topP != nil {
+			diag.RecordWarning(
+				model.DiagnosticAnthropicSamplingStripped,
+				"Anthropic 开启 thinking 时清洗了 temperature/top_p 采样参数",
+				model.ProtocolAnthropicMessages,
+			)
+		}
+		return
+	}
+	if temperature != nil {
+		body["temperature"] = *temperature
+	}
+	if topP != nil {
+		body["top_p"] = *topP
 	}
 }

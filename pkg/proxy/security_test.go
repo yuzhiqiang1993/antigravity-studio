@@ -117,57 +117,59 @@ func TestStreamingCompletionAndCancellation(t *testing.T) {
 		}
 	})
 
-	t.Run("client cancellation reaches upstream and activity attribution", func(t *testing.T) {
-		started := make(chan struct{})
-		cancelled := make(chan struct{})
-		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "text/event-stream")
-			_, _ = io.WriteString(w, "data: {\"model\":\"provider-model\",\"choices\":[{\"delta\":{\"content\":\"first\"}}]}\n\n")
-			w.(http.Flusher).Flush()
-			close(started)
-			select {
-			case <-r.Context().Done():
-				close(cancelled)
-			case <-time.After(5 * time.Second):
-			}
-		}))
-		defer upstream.Close()
+	t.Run("client cancellation reaches upstream and activity attribution", checkStreamCancellation)
+}
 
-		cfgStore, _, activityStore, server := newSandboxServer(t)
-		configureProvider(t, cfgStore, model.ProtocolOpenAIChatCompletions, upstream.URL, "provider-model")
-		port := startProxy(t, server)
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, proxyURL(port, "/v1/chat/completions"),
-			strings.NewReader(`{"model":"studio-custom-model","stream":true,"messages":[{"role":"user","content":"hi"}]}`))
-		if err != nil {
-			t.Fatalf("new request: %v", err)
-		}
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatalf("start streaming request: %v", err)
-		}
-		line, readErr := bufio.NewReader(resp.Body).ReadString('\n')
-		if readErr != nil || !strings.Contains(line, "first") {
-			t.Fatalf("first frame = %q, err=%v", line, readErr)
-		}
-		<-started
-		cancel()
-		_ = resp.Body.Close()
+func checkStreamCancellation(t *testing.T) {
+	started := make(chan struct{})
+	cancelled := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"model\":\"provider-model\",\"choices\":[{\"delta\":{\"content\":\"first\"}}]}\n\n")
+		w.(http.Flusher).Flush()
+		close(started)
 		select {
-		case <-cancelled:
-		case <-time.After(3 * time.Second):
-			t.Fatal("upstream request was not cancelled")
+		case <-r.Context().Done():
+			close(cancelled)
+		case <-time.After(5 * time.Second):
 		}
+	}))
+	defer upstream.Close()
 
-		activity := waitActivity(t, activityStore, func(item model.ActivityLog) bool {
-			return item.ErrorSource != nil && *item.ErrorSource == "REQUEST_CANCELLED"
-		})
-		if activity.ErrorMessage == nil || *activity.ErrorMessage == "" {
-			t.Fatalf("cancellation activity = %+v", activity)
-		}
+	cfgStore, _, activityStore, server := newSandboxServer(t)
+	configureProvider(t, cfgStore, model.ProtocolOpenAIChatCompletions, upstream.URL, "provider-model")
+	port := startProxy(t, server)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, proxyURL(port, "/v1/chat/completions"),
+		strings.NewReader(`{"model":"studio-custom-model","stream":true,"messages":[{"role":"user","content":"hi"}]}`))
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("start streaming request: %v", err)
+	}
+	line, readErr := bufio.NewReader(resp.Body).ReadString('\n')
+	if readErr != nil || !strings.Contains(line, "first") {
+		t.Fatalf("first frame = %q, err=%v", line, readErr)
+	}
+	<-started
+	cancel()
+	_ = resp.Body.Close()
+	select {
+	case <-cancelled:
+	case <-time.After(3 * time.Second):
+		t.Fatal("upstream request was not cancelled")
+	}
+
+	activity := waitActivity(t, activityStore, func(item model.ActivityLog) bool {
+		return item.ErrorSource != nil && *item.ErrorSource == "REQUEST_CANCELLED"
 	})
+	if activity.ErrorMessage == nil || *activity.ErrorMessage == "" {
+		t.Fatalf("cancellation activity = %+v", activity)
+	}
 }
 
 type countingFlushingWriter struct {
