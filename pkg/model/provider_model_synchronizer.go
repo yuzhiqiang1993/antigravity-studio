@@ -3,121 +3,62 @@ package model
 import (
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 )
 
-// Provider ↔ Model 绑定与路由变体同步器。
-//
-// 保存服务商时重建该服务商下的路由变体集合，保证 BYOK 模型可被
-// 目录注入（CustomCatalogBuilder）与代理路由解析（RouteResolver）真实消费。
-//
-// 关键职责：
-//   - 保留其它服务商的变体，剔除本服务商已删除绑定的变体；
-//   - 按能力协商期望的推理档位集合，增量增删变体；
-//   - 分配全局唯一的 variantId / catalogModelId / runtimeModelId。
-//
-// 本服务填补 Go 侧"ModelRouteVariants 只读不写"的空洞。
-
-// 自定义模型 Runtime Model ID 槽位规则：
-//   - 宿主客户端 Protobuf Model 枚举预定义了连续占位符 MODEL_PLACEHOLDER_M0..MODEL_PLACEHOLDER_M1650；
-//   - 官方模型从 M0 向上正序递增，BYOK 首选高位段 [800, 1000) 并从高位向低位（999 -> 800）倒序取号；
-//   - 首选段占满或被官方占用时，依次溢出至 [1000, 1650]（1650 -> 1000）与 [51, 800)（799 -> 51），
-//     并配合目录注入期的官方实时占用集动态避让，彻底消除与官方模型的枚举冲突。
-const (
-	customRuntimeIDPrefix         = "MODEL_PLACEHOLDER_M"
-	customRuntimeIDPreferredStart = 800
-	customRuntimeIDPreferredEnd   = 1000
-	customRuntimeIDMinSlot        = 51
-	customRuntimeIDMaxSlot        = 1650
-)
-
-// ProviderSyncResult 同步结果。
+// ProviderSyncResult 是替换指定服务商绑定和变体后的完整列表。
 type ProviderSyncResult struct {
 	ProviderModelBindings []ProviderModelBinding
 	ModelRouteVariants    []ModelRouteVariant
 }
 
-// SynchronizeProviderModels 同步服务商与其选定绑定。
+// SynchronizeProviderModels 根据配置快照、所选绑定和已知的官方占用集计算新列表，不修改输入。
 func SynchronizeProviderModels(
 	cfg *AppConfig,
 	provider Provider,
 	selectedBindings []ProviderModelBinding,
 	officialOccupiedOpt ...map[string]bool,
 ) (ProviderSyncResult, error) {
-	currentBindings := make([]ProviderModelBinding, 0, len(cfg.ProviderModelBindings))
+	var currentBindings, bindings []ProviderModelBinding
+	currentBindingIDs := make(map[string]bool)
 	for _, b := range cfg.ProviderModelBindings {
 		if b.ProviderConfigID == provider.ID {
 			currentBindings = append(currentBindings, b)
-		}
-	}
-	currentBindingIDs := make(map[string]bool, len(currentBindings))
-	for _, b := range currentBindings {
-		currentBindingIDs[b.BindingID] = true
-	}
-
-	// 保留其它服务商的变体（本服务商的变体稍后整体重建）
-	var retainedVariants []ModelRouteVariant
-	for _, v := range cfg.ModelRouteVariants {
-		if v.BindingID == nil || !currentBindingIDs[*v.BindingID] {
-			retainedVariants = append(retainedVariants, v)
+			currentBindingIDs[b.BindingID] = true
+		} else {
+			bindings = append(bindings, b)
 		}
 	}
 
+	variantsByBinding := make(map[string][]ModelRouteVariant)
+	synchronizedVariants := []ModelRouteVariant{}
 	pinnedRuntimeIDs := normalizeIDSet(officialOccupiedOpt...)
-	for _, v := range retainedVariants {
-		if norm := NormalizeModelID(EffectiveRuntimeModelID(v)); norm != "" {
-			pinnedRuntimeIDs[norm] = true
-		}
-	}
-	occupiedRuntimeIDs := normalizeIDSet(pinnedRuntimeIDs)
 	occupiedVariantIDs := make(map[string]bool, len(cfg.ModelRouteVariants))
 	occupiedCatalogIDs := make(map[string]bool, len(cfg.ModelRouteVariants))
 	for _, v := range cfg.ModelRouteVariants {
 		occupiedVariantIDs[v.VariantID] = true
 		occupiedCatalogIDs[v.CatalogModelID] = true
-	}
-
-	// 按 providerModelId 去重，保留首个
-	selectedByProviderModelID := dedupeByProviderModelID(selectedBindings)
-
-	// 预占被选中的存量绑定中仍合规的 runtimeId，避免重建时槽位漂移
-	selectedProviderModelIDs := make(map[string]bool, len(selectedByProviderModelID))
-	for _, b := range selectedByProviderModelID {
-		selectedProviderModelIDs[b.ProviderModelID] = true
-	}
-	for _, b := range currentBindings {
-		if !selectedProviderModelIDs[b.ProviderModelID] {
+		if v.BindingID != nil && currentBindingIDs[*v.BindingID] {
+			variantsByBinding[*v.BindingID] = append(variantsByBinding[*v.BindingID], v)
 			continue
 		}
-		for _, v := range cfg.ModelRouteVariants {
-			if v.BindingID != nil && *v.BindingID == b.BindingID {
-				norm := NormalizeModelID(EffectiveRuntimeModelID(v))
-				if isReusableCustomRuntimeID(norm, occupiedRuntimeIDs) {
-					occupiedRuntimeIDs[norm] = true
-				}
-			}
+		synchronizedVariants = append(synchronizedVariants, v)
+		if norm := NormalizeModelID(EffectiveRuntimeModelID(v)); norm != "" {
+			pinnedRuntimeIDs[norm] = true
 		}
 	}
 
-	var synchronizedBindings []ProviderModelBinding
-	synchronizedVariants := append([]ModelRouteVariant{}, retainedVariants...)
+	selectedBindings = dedupeByProviderModelID(selectedBindings)
+	occupiedRuntimeIDs := normalizeIDSet(pinnedRuntimeIDs)
+	reserveSelectedRuntimeIDs(currentBindings, selectedBindings, variantsByBinding, occupiedRuntimeIDs)
 
-	for _, selected := range selectedByProviderModelID {
-		var existingBinding *ProviderModelBinding
-		for i := range currentBindings {
-			if currentBindings[i].ProviderModelID == selected.ProviderModelID {
-				existingBinding = &currentBindings[i]
-				break
-			}
-		}
-
+	for _, selected := range selectedBindings {
 		var existingVariants []ModelRouteVariant
-		if existingBinding != nil {
-			for _, v := range cfg.ModelRouteVariants {
-				if v.BindingID != nil && *v.BindingID == existingBinding.BindingID {
-					existingVariants = append(existingVariants, v)
-				}
+		for _, current := range currentBindings {
+			if current.ProviderModelID == selected.ProviderModelID {
+				selected.BindingID = current.BindingID
+				existingVariants = variantsByBinding[current.BindingID]
+				break
 			}
 		}
 		// 释放该绑定旧变体的预占（官方与其它服务商占用的槽位绝不释放），稍后按需重新分配
@@ -142,17 +83,11 @@ func SynchronizeProviderModels(
 			primaryRuntimeID = id
 		}
 
-		bindingID := selected.BindingID
-		if existingBinding != nil {
-			bindingID = existingBinding.BindingID
-		}
-		syncBinding := selected
-		syncBinding.BindingID = bindingID
-		syncBinding.ProviderConfigID = provider.ID
-		synchronizedBindings = append(synchronizedBindings, syncBinding)
+		selected.ProviderConfigID = provider.ID
+		bindings = append(bindings, selected)
 
 		variants, err := synchronizeVariants(
-			provider.Protocol, syncBinding, existingVariants, primaryRuntimeID,
+			provider.Protocol, selected, existingVariants, primaryRuntimeID,
 			occupiedVariantIDs, occupiedCatalogIDs, occupiedRuntimeIDs,
 		)
 		if err != nil {
@@ -161,19 +96,29 @@ func SynchronizeProviderModels(
 		synchronizedVariants = append(synchronizedVariants, variants...)
 	}
 
-	// 其它服务商的绑定原样保留，本服务商的整体替换
-	var bindings []ProviderModelBinding
-	for _, b := range cfg.ProviderModelBindings {
-		if b.ProviderConfigID != provider.ID {
-			bindings = append(bindings, b)
-		}
-	}
-	bindings = append(bindings, synchronizedBindings...)
-
 	return ProviderSyncResult{
 		ProviderModelBindings: bindings,
 		ModelRouteVariants:    synchronizedVariants,
 	}, nil
+}
+
+// reserveSelectedRuntimeIDs 在分配新槽位前，按配置顺序预占所选存量绑定的合规槽位。
+func reserveSelectedRuntimeIDs(current, selected []ProviderModelBinding, variantsByBinding map[string][]ModelRouteVariant, occupied map[string]bool) {
+	selectedModels := make(map[string]bool, len(selected))
+	for _, b := range selected {
+		selectedModels[b.ProviderModelID] = true
+	}
+	for _, b := range current {
+		if !selectedModels[b.ProviderModelID] {
+			continue
+		}
+		for _, v := range variantsByBinding[b.BindingID] {
+			norm := NormalizeModelID(EffectiveRuntimeModelID(v))
+			if isReusableCustomRuntimeID(norm, occupied) {
+				occupied[norm] = true
+			}
+		}
+	}
 }
 
 // synchronizeVariants 依据期望档位同步单绑定的变体集合。
@@ -552,209 +497,6 @@ func reserveUnique(base string, occupied map[string]bool) string {
 	}
 	occupied[candidate] = true
 	return candidate
-}
-
-// MigrateCustomRuntimeModelIDs 幂等迁移配置中旧版或与官方冲突的自定义模型运行期槽位。
-func MigrateCustomRuntimeModelIDs(cfg *AppConfig, officialOccupiedOpt ...map[string]bool) bool {
-	if cfg == nil || len(cfg.ModelRouteVariants) == 0 {
-		return false
-	}
-	return migrateVariantRuntimeModelIDs(cfg.ModelRouteVariants, normalizeIDSet(officialOccupiedOpt...))
-}
-
-// ResolveEffectiveRuntimeModelIDs 在不改动原切片的前提下返回各变体经冲突避让与槽位迁移后的生效运行期 ID。
-func ResolveEffectiveRuntimeModelIDs(variants []ModelRouteVariant, officialOccupiedOpt ...map[string]bool) map[string]string {
-	if len(variants) == 0 {
-		return nil
-	}
-	copied := append([]ModelRouteVariant(nil), variants...)
-	migrateVariantRuntimeModelIDs(copied, normalizeIDSet(officialOccupiedOpt...))
-	out := make(map[string]string, len(copied))
-	for _, v := range copied {
-		if v.VariantID != "" {
-			out[v.VariantID] = EffectiveRuntimeModelID(v)
-		}
-	}
-	return out
-}
-
-func migrateVariantRuntimeModelIDs(variants []ModelRouteVariant, officialOccupied map[string]bool) bool {
-	occupied := normalizeIDSet(officialOccupied)
-	locked := make([]bool, len(variants))
-	changed := false
-
-	// 第一遍：锁定已在高位段 [800, 1650] 或显式非占位符且无冲突的变体槽位。
-	for i := range variants {
-		if variants[i].Kind == ModelVariantTiered {
-			locked[i] = true
-			continue
-		}
-		norm := NormalizeModelID(EffectiveRuntimeModelID(variants[i]))
-		if norm == "" || occupied[norm] {
-			continue
-		}
-		if slot, ok := parsePlaceholderSlot(norm); ok {
-			if !isHighSlot(slot) {
-				continue
-			}
-		}
-		occupied[norm] = true
-		locked[i] = true
-		if variants[i].RuntimeModelID != norm {
-			variants[i].RuntimeModelID = norm
-			changed = true
-		}
-	}
-
-	// 若高位段已全满，则保留低位溢出段 [51, 800) 内无冲突的合法槽位。
-	if !hasAvailableHighSlot(occupied) {
-		for i := range variants {
-			if locked[i] {
-				continue
-			}
-			norm := NormalizeModelID(EffectiveRuntimeModelID(variants[i]))
-			if norm == "" || occupied[norm] {
-				continue
-			}
-			if slot, ok := parsePlaceholderSlot(norm); ok && isValidPlaceholderSlot(slot) {
-				occupied[norm] = true
-				locked[i] = true
-				if variants[i].RuntimeModelID != norm {
-					variants[i].RuntimeModelID = norm
-					changed = true
-				}
-			}
-		}
-	}
-
-	// 第二遍：为旧低位（如 400..599）、越界、空值、重复或与官方撞号的变体重新分配槽位。
-	for i := range variants {
-		if locked[i] {
-			continue
-		}
-		nextID, err := resolveRuntimeModelID(variantRuntimeSeed(variants[i]), "", occupied)
-		if err != nil {
-			continue
-		}
-		if variants[i].RuntimeModelID != nextID {
-			variants[i].RuntimeModelID = nextID
-			changed = true
-		}
-	}
-	return changed
-}
-
-func variantRuntimeSeed(v ModelRouteVariant) string {
-	if v.BindingID != nil && strings.TrimSpace(*v.BindingID) != "" {
-		return strings.TrimSpace(*v.BindingID) + "\x00" + v.VariantID
-	}
-	return v.CatalogModelID + "\x00" + v.VariantID
-}
-
-func normalizeIDSet(sets ...map[string]bool) map[string]bool {
-	out := make(map[string]bool)
-	for _, s := range sets {
-		for k, v := range s {
-			if !v {
-				continue
-			}
-			if norm := NormalizeModelID(k); norm != "" {
-				out[norm] = true
-			}
-		}
-	}
-	return out
-}
-
-func parsePlaceholderSlot(id string) (int, bool) {
-	norm := NormalizeModelID(id)
-	rawNum, ok := strings.CutPrefix(norm, customRuntimeIDPrefix)
-	if !ok || rawNum == "" {
-		return 0, false
-	}
-	slot, err := strconv.Atoi(rawNum)
-	if err != nil || slot < 0 || strconv.Itoa(slot) != rawNum {
-		return 0, false
-	}
-	return slot, true
-}
-
-func isHighSlot(slot int) bool {
-	return slot >= customRuntimeIDPreferredStart && slot <= customRuntimeIDMaxSlot
-}
-
-func isValidPlaceholderSlot(slot int) bool {
-	return slot >= customRuntimeIDMinSlot && slot <= customRuntimeIDMaxSlot
-}
-
-func hasAvailableHighSlot(occupied map[string]bool) bool {
-	for slot := customRuntimeIDPreferredEnd - 1; slot >= customRuntimeIDPreferredStart; slot-- {
-		if !occupied[fmt.Sprintf("%s%d", customRuntimeIDPrefix, slot)] {
-			return true
-		}
-	}
-	for slot := customRuntimeIDMaxSlot; slot >= customRuntimeIDPreferredEnd; slot-- {
-		if !occupied[fmt.Sprintf("%s%d", customRuntimeIDPrefix, slot)] {
-			return true
-		}
-	}
-	return false
-}
-
-func isReusableCustomRuntimeID(id string, occupied map[string]bool) bool {
-	norm := NormalizeModelID(id)
-	if norm == "" || occupied[norm] {
-		return false
-	}
-	slot, isPlaceholder := parsePlaceholderSlot(norm)
-	if !isPlaceholder {
-		return true
-	}
-	if isHighSlot(slot) {
-		return true
-	}
-	return isValidPlaceholderSlot(slot) && !hasAvailableHighSlot(occupied)
-}
-
-// resolveRuntimeModelID 解析运行期模型 ID（优先保留合规存量，否则散列至高位段并动态避让）。
-func resolveRuntimeModelID(seed, configured string, occupied map[string]bool) (string, error) {
-	candidate := NormalizeModelID(configured)
-	if isReusableCustomRuntimeID(candidate, occupied) {
-		occupied[candidate] = true
-		return candidate, nil
-	}
-	hashed := hashedRuntimeModelID(seed)
-	if !occupied[hashed] {
-		occupied[hashed] = true
-		return hashed, nil
-	}
-	return allocateRuntimeModelID(occupied)
-}
-
-// hashedRuntimeModelID 基于 FNV-1a 在首选高位段 [800, 1000) 内计算槽位。
-func hashedRuntimeModelID(seed string) string {
-	slotCount := uint32(customRuntimeIDPreferredEnd - customRuntimeIDPreferredStart)
-	slot := customRuntimeIDPreferredStart + int(fnv1a(seed)%slotCount)
-	return fmt.Sprintf("%s%d", customRuntimeIDPrefix, slot)
-}
-
-// allocateRuntimeModelID 按高位倒序分配空闲槽位（999->800, 1650->1000, 799->51）。
-func allocateRuntimeModelID(occupied map[string]bool) (string, error) {
-	ranges := [][2]int{
-		{customRuntimeIDPreferredEnd - 1, customRuntimeIDPreferredStart},
-		{customRuntimeIDMaxSlot, customRuntimeIDPreferredEnd},
-		{customRuntimeIDPreferredStart - 1, customRuntimeIDMinSlot},
-	}
-	for _, r := range ranges {
-		for slot := r[0]; slot >= r[1]; slot-- {
-			candidate := fmt.Sprintf("%s%d", customRuntimeIDPrefix, slot)
-			if !occupied[candidate] {
-				occupied[candidate] = true
-				return candidate, nil
-			}
-		}
-	}
-	return "", fmt.Errorf("自定义模型 Runtime Model ID 槽位已耗尽")
 }
 
 // stableHash 稳定 8 位十六进制摘要（1:1 对齐 ModelIdentity.stableHash）。
