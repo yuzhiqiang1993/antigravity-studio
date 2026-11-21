@@ -10,7 +10,6 @@ import (
 
 // AppInstanceLock 桌面端应用单实例文件排他锁。
 //
-// 1:1 对齐 Kotlin `desktopApp/.../platform/AppInstanceLock.kt`：
 // 内核级自动释放排他锁，杜绝多进程冲突与端口/配置踩踏。
 type AppInstanceLock struct {
 	mu       sync.Mutex

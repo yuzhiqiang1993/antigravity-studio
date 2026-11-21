@@ -46,7 +46,6 @@ type AccountSwitchCoordinator struct {
 	hostManager    *HostManager
 	clientRegistry *network.Registry
 	// switchLock 跨进程切号排他锁，防止外部 Cockpit/VSCode 插件并发切号。
-	// 1:1 对齐 Kotlin `CrossProcessAccountSwitchLock`。
 	switchLock *CrossProcessAccountSwitchLock
 }
 

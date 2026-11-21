@@ -16,7 +16,7 @@ import {
   TEXT_TERTIARY,
 } from './activityDetailHelpers';
 
-/** CMP `DetailSectionCard`：标题 + 分隔线 + 内容。 */
+/** 标题 + 分隔线 + 内容。 */
 export const SectionCard: React.FC<{
   title: React.ReactNode;
   tone?: string;
@@ -39,7 +39,7 @@ export const SectionCard: React.FC<{
   </section>
 );
 
-/** CMP `DetailItemRow`：左标签右值，值可等宽/着色。 */
+/** 左标签右值，值可等宽/着色。 */
 export const DetailRow: React.FC<{
   name: React.ReactNode;
   value: React.ReactNode;
@@ -59,7 +59,7 @@ export const DetailRow: React.FC<{
   </div>
 );
 
-/** CMP `TokenMetricBadge`：小标签 + 数值。 */
+/** 小标签 + 数值。 */
 export const MetricTile: React.FC<{
   label: React.ReactNode;
   value: React.ReactNode;
@@ -87,7 +87,7 @@ export const MetricTile: React.FC<{
   </div>
 );
 
-/** 请求/响应报文块：JSON 美化切换 + 超长截断保护（1:1 对齐 CMP ActivityDetailPayloadBlocks）。 */
+/** 请求/响应报文块：JSON 美化切换 + 超长截断保护。 */
 export const PayloadBodyBlock: React.FC<{
   label: string;
   raw: string;
@@ -215,7 +215,7 @@ export const PayloadHeaderBlock: React.FC<{
   );
 };
 
-/** 结构化工具调用卡片（1:1 对齐 CMP ActivityToolProgress）。 */
+/** 结构化工具调用卡片。 */
 export const ToolProgressBlock: React.FC<{
   toolCalls: ActivityToolCall[];
   toolCallName?: string | null;

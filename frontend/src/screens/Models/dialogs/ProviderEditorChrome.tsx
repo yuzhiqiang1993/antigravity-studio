@@ -102,7 +102,7 @@ export interface ProviderEditorHeaderProps {
   onDismiss: () => void;
 }
 
-/** 顶部标题栏 + 步骤指示器（1:1 对齐 CMP ProviderEditorHeader）。 */
+/** 顶部标题栏 + 步骤指示器。 */
 export const ProviderEditorHeader: React.FC<ProviderEditorHeaderProps> = ({
   initialProvider = null,
   isSingleModelMode,
@@ -162,7 +162,7 @@ export interface ProviderEditorFooterProps {
   onFinalSave: () => void;
 }
 
-/** 底部保存与导航控制条（1:1 对齐 CMP ProviderEditorFooter：透明背景、仅顶部分隔线）。 */
+/** 底部保存与导航控制条。 */
 export const ProviderEditorFooter: React.FC<ProviderEditorFooterProps> = ({
   currentStep,
   isSingleModelMode,

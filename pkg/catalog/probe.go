@@ -1,6 +1,5 @@
 // Package catalog 实现官方模型目录探针。
 //
-// 1:1 对齐 Kotlin 原版 `proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/catalog/OfficialCatalogProbe.kt`：
 // 基于当前有效账号凭据与 Token 自动续期，直接请求 Google 官方 CloudCode PA 远端端点，
 // 实时拉取并解析 fetchAvailableModels 官方原生协议报文与能力元数据。
 package catalog
@@ -116,8 +115,6 @@ func (p *Probe) userAgent() string {
 }
 
 // cloudCodeHosts 返回待尝试的官方地址列表（环境变量优先，其后是默认地址）。
-//
-// 1:1 对齐 Kotlin `cloudCodeHosts()`。
 func cloudCodeHosts() []string {
 	defaultHosts := network.DefaultCloudCodeHosts()
 	envURL := strings.TrimSpace(envVar(network.EnvCloudCodeURL))
@@ -214,8 +211,6 @@ func (p *Probe) HasData() bool {
 }
 
 // Clear 清空所有已缓存的官方目录数据。
-//
-// 1:1 对齐 Kotlin `clearRawOfficialCatalog()`。
 func (p *Probe) Clear() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -394,7 +389,7 @@ func filterExcludedModels(models []model.OfficialCatalogModel, excluded map[stri
 
 // sortModels 按 agentSortOrder 升序、其次按 CatalogModelID 字典序排序。
 //
-// 1:1 对齐 Kotlin 的 `compareBy { it.agentSortOrder ?: Long.MAX_VALUE }.thenBy { it.catalogModelId }`。
+// Long.MAX_VALUE }.thenBy { it.catalogModelId }`。
 func sortModels(list []model.OfficialCatalogModel) {
 	sort.SliceStable(list, func(i, j int) bool {
 		oi, oj := list[i].AgentSortOrder, list[j].AgentSortOrder
@@ -506,7 +501,7 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 
 // executeFetch 执行一次完整的 loadCodeAssist + fetchAvailableModels 流程。
 //
-// 1:1 对齐 Kotlin `executeFetch(token, excludedModelIds)`。
+// excludedModelIds)`。
 func (p *Probe) executeFetch(ctx context.Context, token string, excludedModelIDs []string) (*FetchResult, error) {
 	projectID := network.DefaultCloudCodeProjectID
 	hosts := cloudCodeHosts()

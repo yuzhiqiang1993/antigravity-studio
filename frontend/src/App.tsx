@@ -18,7 +18,7 @@ import { useModelStore } from './stores/useModelStore';
 import { StudioEvents } from './ipc/events';
 import { StudioApi } from './ipc/bindings';
 
-// 全局 UI 基础设施（1:1 对齐 CMP）
+// 全局 UI 基础设施
 import { StudioAmbientBackground } from './components/StudioAmbientBackground';
 import { AppSnackbarHost } from './components/AppSnackbarHost';
 import { ConfirmDialogHost } from './components/ConfirmDialogHost';
@@ -66,7 +66,7 @@ export default function App() {
     void useModelStore.getState().fetchOfficialCatalog().catch(console.error);
   }, []);
 
-  // 全局快捷键：Cmd/Ctrl + 1..7 切页、+B 折叠侧栏、+R 刷新（1:1 对齐 CMP AppKeyboardShortcuts）
+  // 全局快捷键：Cmd/Ctrl + 1..7 切页、+B 折叠侧栏、+R 刷新
   useAppKeyboardShortcuts({
     onSelectTab: setCurrentTab,
     onToggleSidebar: () => setIsSidebarCollapsed((v) => !v),
@@ -155,7 +155,7 @@ export default function App() {
       });
     });
 
-    // 监听窗口重新获得焦点与可见性恢复（对齐 CMP onWindowFocusGained）：即时增量感知宿主切号、活跃状态及宿主安装/运行变化
+    // 监听窗口重新获得焦点与可见性恢复：即时增量感知宿主切号、活跃状态及宿主安装/运行变化
     let lastFocusTrigger = 0;
     const handleWindowActive = () => {
       const now = Date.now();

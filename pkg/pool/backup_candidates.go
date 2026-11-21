@@ -7,7 +7,6 @@ import (
 )
 
 // GetRankedBackupCandidates 返回指定模型族的备用候选预览，不改变当前服务账号与策略绑定。
-// 对齐 CMP AccountPoolManager.getRankedBackupCandidates。
 //
 // 预览必须与真实选号口径一致：注入 activeHostIDsProvider 后，这里同样排除其它宿主
 // 正在登录的账号（Reset First 例外由 rankedBackupCandidates 的调用方策略决定）。
@@ -123,7 +122,7 @@ func narrowBackupCandidatesByModelPriority(
 	return candidates, false
 }
 
-// GetTopRelayBackupAccounts 返回指定模型的备用候选预览（1:1 对齐 CMP AccountPoolManager.getTopRelayBackupAccounts）
+// GetTopRelayBackupAccounts 返回指定模型的备用候选预览
 func (p *AccountPool) GetTopRelayBackupAccounts(hostAccountID, modelID string) []model.AccountInfo {
 	p.mu.RLock()
 	accountStore := p.accountStore

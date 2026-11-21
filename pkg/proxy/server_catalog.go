@@ -17,8 +17,6 @@ import (
 )
 
 // IsOfficialCatalogPath 判定是否为宿主拉取模型目录的请求。
-//
-// 1:1 对齐 CMP `ProxyRouteRegistry.isOfficialCatalogFetchPath`。
 func IsOfficialCatalogPath(path string) bool {
 	lower := strings.ToLower(path)
 	return strings.Contains(lower, "fetchavailablemodels") ||
@@ -177,7 +175,7 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		return
 	}
 
-	// 降级兜底：当上游非 2xx 时，若存在缓存的官方目录或已配置 BYOK 自定义模型，以 200 返回可用目录（1:1 对齐 CMP respondCatalogFallback）
+	// 降级兜底：当上游非 2xx 时，若存在缓存的官方目录或已配置 BYOK 自定义模型，以 200 返回可用目录
 	s.mu.RLock()
 	probe := s.catalogProbe
 	s.mu.RUnlock()
@@ -278,8 +276,6 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 
 	// 真实目录拼装：在空本地目录上注入 BYOK 路由变体条目、
 	// 角色引用与分层档位引用，并按需覆写子代理模型档位。
-	// 1:1 对齐 Kotlin `ProxyRouteRegistry.respondModelCatalog` ->
-	// `CatalogInjector.injectCustomModels(localCatalog, config, includeTiered = false)`。
 	var cfg model.AppConfig
 	if s.configStore != nil {
 		cfg = s.configStore.Get()

@@ -7,7 +7,7 @@ export interface IconProps {
 }
 
 /**
- * 列表顺位排序图标 (1:1 对齐 CMP Icons.Outlined.Sort)
+ * 列表顺位排序图标
  */
 export const SortIcon: React.FC<IconProps> = ({ size = 16, className = '', style }) => (
   <svg
@@ -24,7 +24,7 @@ export const SortIcon: React.FC<IconProps> = ({ size = 16, className = '', style
 );
 
 /**
- * 刷新图标 (1:1 对齐 CMP Icons.Outlined.Refresh，实体路径填色，饱满统一)
+ * 刷新图标
  */
 export const RefreshIcon: React.FC<IconProps> = ({ size = 16, className = '', style }) => (
   <svg
@@ -41,7 +41,7 @@ export const RefreshIcon: React.FC<IconProps> = ({ size = 16, className = '', st
 );
 
 /**
- * 更多操作三点 (1:1 对齐 CMP Icons.Outlined.MoreVert)
+ * 更多操作三点
  */
 export const MoreVertIcon: React.FC<IconProps> = ({ size = 16, className = '', style }) => (
   <svg
@@ -58,7 +58,7 @@ export const MoreVertIcon: React.FC<IconProps> = ({ size = 16, className = '', s
 );
 
 /**
- * 搜索放大镜 (1:1 对齐 CMP Icons.Outlined.Search)
+ * 搜索放大镜
  */
 export const SearchIcon: React.FC<IconProps> = ({ size = 16, className = '', style }) => (
   <svg
@@ -75,7 +75,7 @@ export const SearchIcon: React.FC<IconProps> = ({ size = 16, className = '', sty
 );
 
 /**
- * 标签徽标 (1:1 对齐 CMP Icons.Outlined.LocalOffer)
+ * 标签徽标
  */
 export const LocalOfferIcon: React.FC<IconProps> = ({ size = 16, className = '', style }) => (
   <svg
@@ -93,7 +93,7 @@ export const LocalOfferIcon: React.FC<IconProps> = ({ size = 16, className = '',
 );
 
 /**
- * 升序与降序箭头 (1:1 对齐 CMP Icons.Outlined.ArrowDownward / ArrowUpward)
+ * 升序与降序箭头
  */
 export const ArrowDownwardIcon: React.FC<IconProps> = ({ size = 14, className = '', style }) => (
   <svg
@@ -124,7 +124,7 @@ export const ArrowUpwardIcon: React.FC<IconProps> = ({ size = 14, className = ''
 );
 
 /**
- * 秒表定时 (1:1 对齐 CMP Icons.Outlined.Timer)
+ * 秒表定时
  */
 export const TimerIcon: React.FC<IconProps> = ({ size = 18, className = '', style }) => (
   <svg
@@ -141,7 +141,7 @@ export const TimerIcon: React.FC<IconProps> = ({ size = 18, className = '', styl
 );
 
 /**
- * 隐私眼睛 (1:1 对齐 CMP Icons.Outlined.Visibility / VisibilityOff)
+ * 隐私眼睛
  */
 export const EyeIcon: React.FC<IconProps> = ({ size = 18, className = '', style }) => (
   <svg
@@ -172,7 +172,7 @@ export const EyeOffIcon: React.FC<IconProps> = ({ size = 18, className = '', sty
 );
 
 /**
- * 下拉箭头 (1:1 对齐 CMP Icons.Outlined.KeyboardArrowDown)
+ * 下拉箭头
  */
 export const ChevronDownIcon: React.FC<IconProps> = ({ size = 14, className = '', style }) => (
   <svg
@@ -190,7 +190,7 @@ export const ChevronDownIcon: React.FC<IconProps> = ({ size = 14, className = ''
 
 
 /**
- * 设置导航图标 (1:1 对齐 CMP Icons.Outlined.Settings)
+ * 设置导航图标
  */
 export const SettingsIcon: React.FC<IconProps> = ({ size = 20, className = '', style }) => (
   <svg

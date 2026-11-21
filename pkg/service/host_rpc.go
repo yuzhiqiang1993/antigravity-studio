@@ -110,8 +110,6 @@ func (s *StudioService) CheckHostVersions(force bool) []model.HostDetailedStatus
 }
 
 // StartHostWatcher 启动宿主状态监视：仅在安装/运行/接管状态变化时广播事件。
-//
-// 对齐 CMP HostEventHub 的实时推送语义；Go 版以轮询 + 指纹比对实现。
 func (s *StudioService) StartHostWatcher() {
 	if s == nil {
 		return

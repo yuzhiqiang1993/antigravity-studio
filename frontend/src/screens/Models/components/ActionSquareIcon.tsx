@@ -17,7 +17,7 @@ export interface ActionSquareIconProps {
   containerColor?: string;
   /** 容器边框色 */
   borderColor?: string;
-  /** 按钮边长，默认 28px（1:1 对齐 CMP `size = 28.dp`） */
+  /** 按钮边长，默认 28px */
   size?: number;
   /** 附加到图标上的类名（如旋转动画） */
   iconClassName?: string;

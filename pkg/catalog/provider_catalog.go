@@ -16,7 +16,6 @@ import (
 
 // 供应商模型目录探测。
 //
-// 1:1 对齐 CMP `ProviderAdapter.fetchModelCatalog` + `UniversalModelCatalogParser`：
 // 按协议选择端点与鉴权头，宽容解析 OpenAI / Anthropic / Gemini / OpenRouter / Ollama 等
 // 主流响应结构，返回真实模型元数据（而不是硬编码候选）。
 
@@ -328,7 +327,7 @@ func parseCatalogModelObject(object map[string]any, fallbackID string, protocol 
 	return info, true
 }
 
-// populateReasoningInfo 解析推理相关元数据（1:1 对齐 CMP UniversalModelCatalogParser）。
+// populateReasoningInfo 解析推理相关元数据。
 func populateReasoningInfo(info *model.DiscoveredModelInfo, object map[string]any, protocol model.ProviderProtocol) {
 	capabilities, _ := object["capabilities"].(map[string]any)
 	topProvider, _ := object["top_provider"].(map[string]any)

@@ -1,7 +1,5 @@
 /**
  * Usage 模块专用设计系统视觉令牌。
- *
- * 1:1 对齐 Kotlin `ui/.../screens/usage/UsageVisualTokens.kt`。
  * 集中管理尺寸/间距/字号/配色，避免散落硬编码魔法值。
  */
 

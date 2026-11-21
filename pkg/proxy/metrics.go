@@ -1,6 +1,6 @@
 package proxy
 
-// Speed Metrics Version 5 常量定义（严格对齐 Kotlin ActivityMetrics.kt）
+// Speed Metrics Version 5 常量定义
 const (
 	SpeedMetricsVersionGeneration = 5
 	MinPlausibleStreamDurationMs  = 150    // 毫秒：短于 150ms 视为缓冲倾泻 (buffered burst)

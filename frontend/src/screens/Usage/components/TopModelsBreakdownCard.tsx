@@ -9,7 +9,6 @@ import { StudioTooltip } from '../../../components/StudioTooltip';
 /**
  * 热门模型消耗排行榜。
  *
- * 1:1 对齐 CMP Kotlin `TopModelsBreakdownCard.kt`：
  * - 前三名徽章采用主题主色高光容器 (primaryContainer + primary)；
  * - 模型总消耗与预估成本高亮对齐（主色美元 + 次级人民币折算）；
  * - 多维色彩切片进度条 (Segmented Composition Bar)；

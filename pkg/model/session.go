@@ -24,7 +24,7 @@ const (
 	SessionSortOrderTitle        SessionSortOrder = "title"
 )
 
-// SessionItem 会话核心实体（对齐 Kotlin SessionSummary）
+// SessionItem 会话核心实体
 type SessionItem struct {
 	ID         string            `json:"id"`
 	Title      string            `json:"title"`

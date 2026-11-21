@@ -79,7 +79,7 @@ func resolveGlobalParentSession(sessionID string) string {
 	return model.ParseParentSessionID(sessionID)
 }
 
-// DetectClientSource 精准探测请求发起方宿主身份（1:1 对齐 CMP ClientSourceDetector.kt）
+// DetectClientSource 精准探测请求发起方宿主身份
 func DetectClientSource(r *http.Request, sessionIDOpt ...string) string {
 	if r == nil {
 		return "Other Client"
@@ -171,7 +171,7 @@ func DetectClientSource(r *http.Request, sessionIDOpt ...string) string {
 		}
 	}
 
-	// 5. 核心防御：通过 VS Code 官方状态库判定 session_id（或其父会话）是否发自 VS Code 官方扩展（1:1 对齐 CMP isVsCodeSession）
+	// 5. 核心防御：通过 VS Code 官方状态库判定 session_id（或其父会话）是否发自 VS Code 官方扩展
 	if sessionID != "" {
 		vsCodeHelper := host.GetDefaultVsCodeSessionHelper()
 		if vsCodeHelper.IsKnownVsCodeSession(sessionID) || (parentSessionID != "" && vsCodeHelper.IsKnownVsCodeSession(parentSessionID)) {
@@ -183,7 +183,7 @@ func DetectClientSource(r *http.Request, sessionIDOpt ...string) string {
 		}
 	}
 
-	// 6. 端口反查：利用本地 TCP Socket 临时端口反查发起端真实进程（1:1 对齐 CMP PortHostTracker）
+	// 6. 端口反查：利用本地 TCP Socket 临时端口反查发起端真实进程
 	remotePort := extractRemotePort(r.RemoteAddr)
 	if remotePort > 0 {
 		proxyPort := extractRemotePort(r.Host)
@@ -282,7 +282,7 @@ func isBackgroundNonAgentRequest(rawBody []byte) bool {
 
 // DetectIsSubagent 判定请求是否属于子代理（Subagent）会话。
 //
-// 判定优先级（1:1 对齐 CMP RouteTopologyCoordinator / SessionDataSources / ParentSessionResolver）：
+// 判定优先级：
 // 1. 请求头显式声明：X-Is-Subagent / X-Antigravity-Subagent / X-Subagent 等；
 // 2. 请求体 JSON 特征字段：is_subagent / isSubagent / subagent；
 // 3. 排除非对话后台请求（agent_monitoring / checkpoint / search），防止审查/摘要正文命中提示词特征误判；
@@ -292,7 +292,6 @@ func isBackgroundNonAgentRequest(rawBody []byte) bool {
 //   - "You are a specialized agent" / "You are a specialized"
 //   - "pipeline coordinator"
 //   - 同时包含 "**Task**:" 与 "**Additional Context**:"
-//
 func hasSessionSubagentChildrenDir(sessionID string) bool {
 	cleanID := strings.TrimSpace(sessionID)
 	if cleanID == "" || strings.ContainsAny(cleanID, `/\`) || strings.Contains(cleanID, "..") {
@@ -366,7 +365,7 @@ func DetectIsSubagent(r *http.Request, sessionID string, bodyBytes []byte) bool 
 
 	// 3. 请求体 Prompt 特征（仅在非压缩摘要历史内判定，防止主会话上下文压缩后携带过往子代理关键词被误判）
 	if lower != "" && !strings.Contains(lower, "<context_summary>") {
-		// 官方子代理系统提示词核心特征（1:1 对齐 CMP SessionDataSources.kt:475）
+		// 官方子代理系统提示词核心特征
 		if strings.Contains(lower, "reply to your parent") ||
 			strings.Contains(lower, "message from parent agent") ||
 			strings.Contains(lower, "you are a specialized") ||
@@ -435,7 +434,7 @@ func hasClientWord(value, word string) bool {
 	return slices.Contains(fields, word)
 }
 
-// IsGenerationPath 判定是否为模型生成请求路径（大小写不敏感，对齐 Kotlin isGenerationPath）。
+// IsGenerationPath 判定是否为模型生成请求路径（大小写不敏感）。
 func IsGenerationPath(path string) bool {
 	lower := strings.ToLower(path)
 	return strings.Contains(lower, "generatecontent") ||
@@ -462,7 +461,7 @@ func IsOfficialPassthroughPath(path string) bool {
 		strings.Contains(lower, "fetchavailablemodels")
 }
 
-// IsAiChatOrCompletionPath 判定是否为 AI 生成或代码补全请求（对齐 Kotlin OfficialPassthroughPreflight.isAiChatOrCompletion）。
+// IsAiChatOrCompletionPath 判定是否为 AI 生成或代码补全请求。
 func IsAiChatOrCompletionPath(path string, hasExplicitModel bool) bool {
 	if hasExplicitModel {
 		return true
@@ -477,14 +476,13 @@ func IsAiChatOrCompletionPath(path string, hasExplicitModel bool) bool {
 }
 
 var (
-	// 对齐 CMP ContextCompressionDetector 正则体系
 	// 注意 checkpoint/<UUID>（2 段）是一次性标题生成任务 ID，并非真实会话 ID；仅 5 段式 checkpoint/<session>/<ts>/... 的首段 UUID 为父会话 ID。
 	requestIdSessionRegex   = regexp.MustCompile(`["']requestId["']\s*:\s*["'](?:(?:agent|chat)/([0-9a-fA-F\-]{36})|checkpoint/([0-9a-fA-F\-]{36})/)`)
 	sessionIdJsonRegex      = regexp.MustCompile(`["'](?:conversationId|sessionId|session_id)["']\s*:\s*["']([0-9a-fA-F\-]{36}|[^"']+)["']`)
 	conversationPromptRegex = regexp.MustCompile(`Conversation ID:\s*([0-9a-fA-F\-]{36})`)
 )
 
-// ExtractSessionID 综合提取会话 ID（1:1 对齐 CMP ContextCompressionDetector.extractSessionId 与 OfficialPassthroughForwarder.extractSessionIdFromContent）。
+// ExtractSessionID 综合提取会话 ID。
 //
 // 提取优先级：
 // 1. Header: X-Conversation-Id / X-Session-Id / conversation-id / session-id / X-Antigravity-Session-Id；
@@ -529,7 +527,7 @@ func ExtractSessionID(r *http.Request, bodyBytes []byte) string {
 			snippet = string(bodyBytes[:headLimit]) + "\n" + string(bodyBytes[len(bodyBytes)-tailLimit:])
 		}
 
-		// 1. CMP 最优先：从 agent/chat/5段checkpoint 的 requestId 中提取 36 位会话 UUID
+		// 1. 最优先：从 agent/chat/5段checkpoint 的 requestId 中提取 36 位会话 UUID
 		if m := requestIdSessionRegex.FindStringSubmatch(snippet); len(m) >= 3 {
 			sid := strings.TrimSpace(m[1])
 			if sid == "" {

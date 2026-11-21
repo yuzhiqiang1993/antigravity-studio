@@ -39,8 +39,6 @@ export const StudioEvents = {
 
   /**
    * 监听在途会话节点状态事件（后端 InFlightRegistry 广播）。
-   *
-   * 1:1 对齐 CMP `RouteTopologyViewModel` 消费的 active_sessions 流。
    */
   onActiveSessions: (callback: EventCallback<ActiveSessionNodeState[]>): (() => void) => {
     try {
@@ -276,7 +274,7 @@ export const StudioEvents = {
   },
 
   /**
-   * 监听调度池服务账号接力状态变更事件（1:1 对齐 CMP AccountPoolManager.hostServingAccounts / activeRelayAssignments）。
+   * 监听调度池服务账号接力状态变更事件。
    */
   onAccountPoolServingChanged: (callback: EventCallback<boolean>): (() => void) => {
     try {

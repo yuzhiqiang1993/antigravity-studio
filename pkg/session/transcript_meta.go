@@ -10,7 +10,6 @@ import (
 
 // TranscriptMeta transcript.jsonl 提炼出的会话元数据。
 //
-// 1:1 对齐 CMP `TranscriptMetadataReader.TranscriptSummary`：
 // 步数以 `USER_INPUT` 行计数，标题取首条用户输入，Token 取 usage 汇总。
 type TranscriptMeta struct {
 	Title               string
@@ -84,7 +83,7 @@ func ReadTranscriptMeta(path string) *TranscriptMeta {
 		return meta
 	}
 
-	// 超大文件：只探测头部 100 行，步数按体积估算（对齐 CMP 的性价比取舍）。
+	// 超大文件：只探测头部 100 行，步数按体积估算。
 	scanner := newTranscriptScanner(file)
 	scanned := 0
 	for scanned < transcriptHeadProbeLines && scanner.Scan() {
@@ -200,7 +199,7 @@ func extractTranscriptTokens(obj map[string]any) (int64, int64) {
 	return total, total
 }
 
-// cleanRawPrompt 清洗用户原始输入（对齐 CMP SessionTitleRules.cleanRawPrompt 的核心规则）。
+// cleanRawPrompt 清洗用户原始输入。
 func CleanRawPrompt(raw string) string {
 	text := strings.TrimSpace(raw)
 	if text == "" {

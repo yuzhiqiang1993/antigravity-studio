@@ -6,7 +6,7 @@ import { useTranslation } from '../../i18n';
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from '../../components/StudioMenu';
 
 /**
- * 标签筛选菜单内容（1:1 对齐 CMP `AccountTagFilterMenuContent`）
+ * 标签筛选菜单内容
  */
 export interface AccountTagFilterMenuProps {
   selectedTag: string | null;
@@ -57,7 +57,6 @@ export const AccountTagFilterMenuContent: React.FC<AccountTagFilterMenuProps> = 
 
 /**
  * 账号搜索 + 标签筛选复合输入框
- * （1:1 对齐 CMP `screens/AccountTagSearchField.kt::AccountTagSearchField`）
  *
  * - 左侧搜索图标 + 输入框；
  * - 已选标签时在输入框内部左侧展示可移除标签胶囊；

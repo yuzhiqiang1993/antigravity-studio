@@ -64,7 +64,7 @@ func (*NoOpCredentialStore) Restore(context.Context, *SystemCredentialSnapshot) 
 	return ErrSystemCredentialUnsupported
 }
 
-// SystemCredentialStore 系统凭据存储契约（1:1 对齐 CMP SystemCredentialInjector）
+// SystemCredentialStore 系统凭据存储契约
 type SystemCredentialStore interface {
 	Capture(ctx context.Context) (*SystemCredentialSnapshot, error)
 	Inject(ctx context.Context, account model.AccountInfo) error

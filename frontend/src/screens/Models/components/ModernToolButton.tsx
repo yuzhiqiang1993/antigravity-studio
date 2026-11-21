@@ -15,9 +15,9 @@ export interface ModernToolButtonProps {
   enabled?: boolean;
   /** 是否处于加载中（显示 spinner 并禁用） */
   isLoading?: boolean;
-  /** 破坏性操作走描边红色样式（1:1 对齐 CMP `isDestructive`） */
+  /** 破坏性操作走描边红色样式 */
   isDestructive?: boolean;
-  /** 是否使用 tonal 填充样式，默认 true（1:1 对齐 CMP `isTonal = true`） */
+  /** 是否使用 tonal 填充样式，默认 true */
   isTonal?: boolean;
   className?: string;
 }

@@ -130,7 +130,7 @@ func (cb *AccountCircuitBreaker) acquireLease(accountID, family string, dryRun b
 }
 
 // RecordSuccess 记录请求成功 (200 OK)。
-// 与 CMP 对齐：若断路器已处于 OPEN，在途迟滞成功不得冲刷熔断状态。
+// 若断路器已处于 OPEN，在途迟滞成功不得冲刷熔断状态。
 func (cb *AccountCircuitBreaker) RecordSuccess(accountID, family string, generation ...uint64) {
 	entry := cb.getEntry(accountID, family)
 	entry.mu.Lock()
@@ -171,7 +171,7 @@ func (cb *AccountCircuitBreaker) RecordAttemptFailure(accountID, family string, 
 }
 
 // RecordFailure 记录请求失败 (429 Too Many Requests 或 5xx Server Error)。
-// 403 仅由 CooldownTracker 记录长冷却，499（客户端取消）及普通 4xx 不计入断路器（对齐 CMP）。
+// 403 仅由 CooldownTracker 记录长冷却，499（客户端取消）及普通 4xx 不计入断路器。
 func (cb *AccountCircuitBreaker) RecordFailure(accountID, family string, statusCode int, generation ...uint64) {
 	if statusCode == 499 || (statusCode != 429 && (statusCode < 500 || statusCode > 599)) {
 		return
@@ -298,14 +298,14 @@ func (cb *AccountCircuitBreaker) Reset(accountID string) {
 	}
 }
 
-// ResetAll 清空全部断路器记录（1:1 对齐 CMP AccountCircuitBreaker.resetAll）
+// ResetAll 清空全部断路器记录
 func (cb *AccountCircuitBreaker) ResetAll() {
 	cb.mu.Lock()
 	defer cb.mu.Unlock()
 	cb.entries = make(map[string]*breakerEntry)
 }
 
-// CooldownTracker 429 冷却与退避追踪器（模型族细粒度分片，1:1 对齐 CMP AccountCooldownTracker）
+// CooldownTracker 429 冷却与退避追踪器（模型族细粒度分片）
 type CooldownTracker struct {
 	mu                sync.RWMutex
 	cooldowns         map[string]time.Time // key: accountID 或 accountID + ":" + family
@@ -334,7 +334,7 @@ func cooldownKey(accountID, family string) string {
 	return accountID + ":" + strings.ToLower(family)
 }
 
-// MarkCooldown 针对指定账号标记冷却。若指定了模型族，则仅冷却该模型族调用（对齐 CMP rateLimitExpirations）
+// MarkCooldown 针对指定账号标记冷却。若指定了模型族，则仅冷却该模型族调用
 func (ct *CooldownTracker) MarkCooldown(accountID string, duration time.Duration, family ...string) {
 	ct.mu.Lock()
 	defer ct.mu.Unlock()
@@ -397,7 +397,7 @@ func (ct *CooldownTracker) ClearCooldown(accountID string) {
 	}
 }
 
-// Clear 清空全部冷却倒计时与配额版本锁，并复位关联的断路器（1:1 对齐 CMP AccountCooldownTracker.clear）
+// Clear 清空全部冷却倒计时与配额版本锁，并复位关联的断路器
 func (ct *CooldownTracker) Clear() {
 	ct.mu.Lock()
 	ct.cooldowns = make(map[string]time.Time)
@@ -461,7 +461,7 @@ func (ct *CooldownTracker) IsCoolingDown(accountID string, family ...string) boo
 }
 
 // CleanRecovered 在配额快照更新后扫描并解除已恢复健康的冷却与版本锁。
-// 与 CMP cleanRecoveredExpirations 对齐：时间窗已过 + 快照非错误 + 版本已前进 + 配额健康，四者同时满足才解锁。
+// 时间窗已过 + 快照非错误 + 版本已前进 + 配额健康，四者同时满足才解锁。
 func (ct *CooldownTracker) CleanRecovered(quotas map[string]model.AccountQuotaSnapshot, thresholdPercent int) {
 	now := time.Now()
 

@@ -18,8 +18,7 @@ interface SessionCleanupRuleDialogProps {
 }
 
 /**
- * 快速筛选与清理规则对话框
- * （1:1 对齐 CMP `session/components/SessionCleanupRuleDialog.kt`，固定最大宽度 520px）。
+ * 快速筛选与清理规则对话框。
  */
 export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> = ({
   currentRule,

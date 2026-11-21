@@ -513,7 +513,7 @@ func deleteSessionFiles(rootDir, sessionID string) (bool, error) {
 	return found, nil
 }
 
-// markSessionsDeleted 写入删除墓碑（对齐 CMP markSessionsAsDeleted），
+// markSessionsDeleted 写入删除墓碑，
 // 防止宿主索引或 brain 目录残留导致会话在下次扫描时死灰复然。
 func markSessionsDeleted(rootDir string, sessionIDs []string) error {
 	markerPath := filepath.Join(rootDir, ".trash", "deleted_sessions.txt")

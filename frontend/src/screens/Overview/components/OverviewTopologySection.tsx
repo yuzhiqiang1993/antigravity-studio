@@ -113,10 +113,10 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     return sessions;
   }, [rawSessions]);
 
-  // 2. 稳定卡片排序保持器（1:1 对齐 CMP `stableCardKeys`）
+  // 2. 稳定卡片排序保持器
   const cardOrderRef = useRef(new StableCardOrder());
 
-  // 左列宿主：1:1 对齐 CMP `RouteTopologyCoordinator` 的过滤口径
+  // 左列宿主过滤口径：
   //   proxyActiveMap[hostType] == true || hostPhases.containsKey(hostType)
   // 即「已开启代理」或「当前有活跃会话」的宿主才展示。
   // 后者是必要的兜底：宿主接管状态依赖磁盘收据探测，可能滞后于真实流量；
@@ -344,11 +344,11 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
     syncAllBounds();
   }, [syncAllBounds]);
 
-  // 5. 稳定槽位分配器（1:1 对齐 CMP `TopologySlotAllocator`）
+  // 5. 稳定槽位分配器
   const hostSlotAllocatorRef = useRef(new TopologySlotAllocator());
   const targetSlotAllocatorRef = useRef(new TopologySlotAllocator());
 
-  // 槽位键必须是「会话级」的 topologySlotKey（sessionId + 账号 + 模型），对齐 CMP：
+  // 槽位键必须是「会话级」的 topologySlotKey（sessionId + 账号 + 模型）
   // 一次会话里发起新请求会换 requestId，若用 requestId 做键，端点会当场跳到一个新槽位。
   const hostSlotMap = useMemo(() => {
     return hostSlotAllocatorRef.current.allocate(

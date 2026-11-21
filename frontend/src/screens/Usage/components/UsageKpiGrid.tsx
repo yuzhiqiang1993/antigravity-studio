@@ -23,7 +23,6 @@ import { usageTokenColors, CardPadding } from '../lib/usageTokens';
 /**
  * 现代高阶 Hero 看板。
  *
- * 1:1 对齐 Kotlin `ui/.../screens/usage/UsageKpiGrid.kt`：
  * 1. 突出真实消耗 Token（超大数字 + 万/亿换算，主视觉焦点）；
  * 2. 弱化请求数与总成本（右上角紧凑微卡片承载，支持人民币折算）；
  * 3. 结构化输入/输出/缓存三指标卡（带专属图标与百分比）；
@@ -79,7 +78,7 @@ export const UsageKpiGrid: React.FC<UsageKpiGridProps> = ({ stats, isDark = fals
   })();
   const costTooltip = [pricingRevision, pricingCoverageHint].filter(Boolean).join(' · ') || undefined;
 
-  // 缓存命中率：无数据显示 "—"，不完整时加 ≈ 前缀（1:1 对齐 Kotlin）
+  // 缓存命中率：无数据显示 "—"，不完整时加 ≈ 前缀
   const ratio = stats.prompt_cache_hit_ratio;
   const cacheHitText =
     ratio == null

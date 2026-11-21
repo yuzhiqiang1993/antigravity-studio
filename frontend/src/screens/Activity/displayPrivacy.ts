@@ -1,6 +1,6 @@
 import { displayMaskedEmail, maskTextEmails, maskWorkspaceName } from '../../utils/privacy.ts';
 
-/** 对齐 CMP ActivityLogRowUiModel：关闭隐私时展示原值，开启时脱敏。 */
+/** 关闭隐私时展示原值，开启时脱敏。 */
 export function displayActivityEmail(
   email: string | null | undefined,
   isPrivacyMode: boolean,

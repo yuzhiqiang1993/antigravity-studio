@@ -39,7 +39,7 @@ import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
  *
  * mygo 绑定（src/mygo.ts）的 `UsageStats` 已含成本下界、命中率、
  * 模型/来源聚合与 CNY 汇率等全部扩展字段，这里直接复用同一类型，
- * 避免与生成类型产生可选性冲突（旧写法曾继承自 wails legacy 绑定）。
+ * 避免与生成类型产生可选性冲突。
  */
 type UsageStatsExt = UsageStats;
 

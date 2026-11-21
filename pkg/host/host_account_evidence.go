@@ -349,7 +349,6 @@ func hostDisplayName(email string) string {
 }
 
 // findAvailableRefreshToken 在 App/CLI 共享凭据文件中查找指定邮箱的 refresh_token。
-// 对齐 Kotlin HostAccountDetector.findAvailableRefreshToken。
 func findAvailableRefreshToken(email string) string {
 	home, err := os.UserHomeDir()
 	if err != nil {

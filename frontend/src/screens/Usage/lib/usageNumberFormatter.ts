@@ -1,20 +1,19 @@
 /**
  * 用量页面唯一的数值展示入口。
  *
- * 1:1 对齐 Kotlin `ui/.../screens/usage/UsageNumberFormatter.kt`：
  * 中文规则与插件 shared/helpers.ts 的 fmtBig 保持一致 —— 小于 1 万显示原数，
  * 1 万以上使用"万"，1 亿以上使用"亿"，最多两位小数并去掉尾零。
  */
 
 const MONTH_NAMES_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** 固定小数位（对齐 Kotlin fixed：四舍五入 + 补零，负数按 0 处理）。 */
+/** 固定小数位。 */
 function fixed(value: number, decimals: number): string {
   if (!Number.isFinite(value)) value = 0;
   if (value < 0) value = 0;
   if (decimals <= 0) return String(Math.round(value));
   const factor = Math.pow(10, decimals);
-  // Kotlin round 为 half-up，这里用相同语义避免二进制浮点偏差
+  // 采用 half-up 舍入语义避免二进制浮点偏差
   const scaled = value * factor;
   const rounded = Math.floor(scaled + 0.5) / factor;
   const whole = Math.floor(rounded);
@@ -28,7 +27,7 @@ function fixed(value: number, decimals: number): string {
   return `${wholeAdj}.${String(frac).padStart(decimals, '0')}`;
 }
 
-/** 固定小数位并去掉尾随零与小数点（对齐 Kotlin trimFixed）。 */
+/** 固定小数位并去掉尾随零与小数点。 */
 function trimFixed(value: number, decimals: number): string {
   return fixed(value, decimals).replace(/0+$/, '').replace(/\.$/, '');
 }

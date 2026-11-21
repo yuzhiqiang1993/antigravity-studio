@@ -4,7 +4,7 @@ import { StudioSegmented } from '../../../components/StudioSegmented';
 export interface StudioPillOption<T extends string> {
   value: T;
   label: React.ReactNode;
-  /** 角标文案（CMP `StudioPillOption(..., badge = "推荐")`）。 */
+  /** 角标文案（badge = "推荐")`）。 */
   badge?: React.ReactNode;
 }
 
@@ -18,7 +18,7 @@ export interface StudioPillGroupProps<T extends string> {
 }
 
 /**
- * 胶囊单选组（1:1 对齐 CMP `components/StudioPillGroup`）。
+ * 胶囊单选组。
  *
  * 现已委托至全局统一 StudioSegmented 组件，统一设置面板各卡片（子代理、出站代理等）
  * 的圆角矩形滑动指示白卡交互体验。

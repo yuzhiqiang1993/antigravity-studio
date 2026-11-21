@@ -1,13 +1,10 @@
 /**
  * Sessions 模块类型定义。
- *
- * 1:1 对齐 CMP `ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/session/presentation/SessionContract.kt`
- * 与 `core/model/.../session/SessionSummary.kt`。
  */
 
 import type { ContextBreakdown } from '../../mygo';
 
-/** 会话来源类型（1:1 对齐 CMP `SessionSourceType`）。 */
+/** 会话来源类型。 */
 export type SessionSourceType =
   | 'IDE'
   | 'STANDALONE_APP'
@@ -19,10 +16,10 @@ export type SessionSourceType =
   | 'JETBRAINS'
   | 'ZED';
 
-/** 会话排序方式（1:1 对齐 CMP `SessionSortOrder`）。 */
+/** 会话排序方式。 */
 export type SessionSortOrder = 'RECENT' | 'INTERACTIONS' | 'TITLE';
 
-/** 会话摘要条目（1:1 对齐 CMP `SessionSummary`）。 */
+/** 会话摘要条目。 */
 export interface SessionSummary {
   id: string;
   title: string;
@@ -58,7 +55,7 @@ export interface SessionSummary {
   hostDetail?: string;
   /** 是否为子代理会话（子代理会话不进主列表） */
   isSubagent: boolean;
-  /** 是否异常会话（1:1 对齐 CMP `isAbnormal`） */
+  /** 是否异常会话 */
   isAbnormal: boolean;
   /** 是否空壳会话（无任何对话内容，仅有会话库） */
   isEmpty?: boolean;
@@ -69,7 +66,7 @@ export interface SessionSummary {
 }
 
 /**
- * 会话清理规则（1:1 对齐 CMP `SessionCleanupRule`）。
+ * 会话清理规则。
  *
  * 三个条件之间是 **或** 关系（命中任意一条即纳入清理候选）。
  */
@@ -88,7 +85,7 @@ export interface SessionCleanupRule {
   emptySessionsEnabled: boolean;
 }
 
-/** 会话过滤条件（1:1 对齐 CMP `SessionFilter`）。 */
+/** 会话过滤条件。 */
 export interface SessionFilter {
   query: string;
   selectedWorkspace: string | null;
@@ -97,7 +94,7 @@ export interface SessionFilter {
   groupByPath: boolean;
 }
 
-/** 会话工作区分组（1:1 对齐 CMP `SessionGroup`）。 */
+/** 会话工作区分组。 */
 export interface SessionGroup {
   groupKey: string;
   label: string;
@@ -107,7 +104,7 @@ export interface SessionGroup {
   isExpanded: boolean;
 }
 
-/** 各来源会话计数（1:1 对齐 CMP `SourceCounts`）。 */
+/** 各来源会话计数。 */
 export interface SourceCounts {
   ideCount: number;
   appCount: number;
@@ -120,7 +117,7 @@ export interface SourceCounts {
   zedCount: number;
 }
 
-/** 会话管理界面完整状态（1:1 对齐 CMP `SessionUiState`）。 */
+/** 会话管理界面完整状态。 */
 export interface SessionUiState {
   sessions: SessionSummary[];
   filteredSessions: SessionSummary[];
@@ -153,10 +150,10 @@ export interface SessionUiState {
   autoRefreshIntervalSeconds: number;
 }
 
-/** 未归类工作区的标准化 key（1:1 对齐 CMP `WorkspacePathUtils.UNCATEGORIZED_WORKSPACE_KEY`）。 */
+/** 未归类工作区的标准化 key。 */
 export const UNCATEGORIZED_WORKSPACE_KEY = '__uncategorized__';
 
-/** 默认清理规则（1:1 对齐 CMP 默认值）。 */
+/** 默认清理规则。 */
 export const DEFAULT_CLEANUP_RULE: SessionCleanupRule = {
   isCustomActive: false,
   inactiveDaysEnabled: false,
@@ -176,7 +173,7 @@ export const DEFAULT_SESSION_FILTER: SessionFilter = {
   groupByPath: false,
 };
 
-/** 会话来源统一宿主品牌展示名（1:1 对齐 CMP `SessionSourceType.displayName` 规范）。 */
+/** 会话来源统一宿主品牌展示名。 */
 export function getSourceDisplayName(sourceType: SessionSourceType | null): string {
   switch (sourceType) {
     case null:
@@ -211,7 +208,7 @@ function sourceKey(raw: string): string {
   return raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
 }
 
-/** 可视为“来源类型别名”而非具体宿主品牌的取值（对齐 CMP `displayName` 的 isGenericTypeAlias）。 */
+/** 可视为“来源类型别名”而非具体宿主品牌的取值。 */
 const GENERIC_SOURCE_KEYS = new Set([
   'standalone_app',
   'standalone',
@@ -249,7 +246,7 @@ const GENERIC_SOURCE_KEYS = new Set([
 ]);
 
 /**
- * 后端 `source_type` 归一化（Go 端为 snake_case 小写，CMP 为 SCREAMING_SNAKE）。
+ * 后端 `source_type` 归一化（Go 端为 snake_case 小写）。
  *
  * 后端一旦换成小写枚举，前端所有按 `'IDE' | 'VSCODE'` 比较的计数与徽章都会落空，
  * 因此入口处统一归一，容忍大小写、连字符与历史别名。
@@ -259,7 +256,7 @@ export function normalizeSessionSource(raw?: string | null): SessionSourceType |
   return Object.prototype.hasOwnProperty.call(SOURCE_KEY_TO_TYPE, key) ? SOURCE_KEY_TO_TYPE[key] : null;
 }
 
-/** 后端 source_type 别名 → CMP 枚举（对齐 CMP `SessionSourceType.fromStringOrNull`）。 */
+/** 后端 source_type 别名 → 前端 SessionSourceType 枚举。 */
 const SOURCE_KEY_TO_TYPE: Record<string, SessionSourceType> = {
   standalone_app: 'STANDALONE_APP',
   standalone: 'STANDALONE_APP',
@@ -329,7 +326,7 @@ export function isSessionSourceInferred(session: SessionSummary, source: Session
 }
 
 /**
- * 解析来源徽章展示名（对齐 CMP `displayName(hostDetail)`）：
+ * 解析来源徽章展示名：
  * 具体宿主品牌（Cursor / VS Code Insiders）优先，类型别名则回退到统一品牌名。
  */
 export function resolveSourceDisplayName(

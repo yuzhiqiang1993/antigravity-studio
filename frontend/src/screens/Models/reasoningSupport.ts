@@ -1,7 +1,7 @@
 import type { ReasoningLevel } from './types';
 
 /**
- * 推理映射协议支持层（1:1 对齐 CMP `ReasoningMappingSupport`）。
+ * 推理映射协议支持层。
  *
  * `levels` 严格使用 `{ "low": { "kind": "effort", "value": "low" } }` 形式。
  */
@@ -46,7 +46,7 @@ export function levelFromKey(key: string): ReasoningLevel | null {
   return hit ?? null;
 }
 
-/** 档位展示标签（1:1 对齐 CMP `ReasoningLevel.label`）。 */
+/** 档位展示标签。 */
 export function levelLabel(level: ReasoningLevel): string {
   switch (level) {
     case 'OFF':
@@ -68,7 +68,7 @@ export function levelLabel(level: ReasoningLevel): string {
   }
 }
 
-/** 档位标准排序（1:1 对齐 CMP `ReasoningLevel.entries` 顺序）。 */
+/** 档位标准排序。 */
 export const REASONING_LEVEL_ORDER: ReasoningLevel[] = [
   'OFF',
   'LOW',
@@ -80,7 +80,7 @@ export const REASONING_LEVEL_ORDER: ReasoningLevel[] = [
   'AUTO',
 ];
 
-/** 解析后端下发的 levels JSON 对象（1:1 对齐 CMP `parse`）。 */
+/** 解析后端下发的 levels JSON 对象。 */
 export function parseReasoningLevels(
   levels?: Record<string, unknown> | null,
 ): Partial<Record<ReasoningLevel, { kind: string; value?: unknown }>> {
@@ -99,7 +99,7 @@ export function parseReasoningLevels(
   return result;
 }
 
-/** 序列化档位映射为后端 levels JSON（1:1 对齐 CMP `encode`）。 */
+/** 序列化档位映射为后端 levels JSON。 */
 export function encodeReasoningLevels(
   mappings: Partial<Record<ReasoningLevel, { kind: string; value?: unknown }>>,
 ): Record<string, { kind: string; value?: unknown }> {
@@ -114,14 +114,14 @@ export function encodeReasoningLevels(
   return result;
 }
 
-/** 已配置档位列表（1:1 对齐 CMP `configuredLevels`）。 */
+/** 已配置档位列表。 */
 export function configuredLevels(
   levels?: Record<string, unknown> | null,
 ): ReasoningLevel[] {
   return Object.keys(parseReasoningLevels(levels)) as ReasoningLevel[];
 }
 
-/** 协议默认可选档位（1:1 对齐 CMP `defaultLevels`）。 */
+/** 协议默认可选档位。 */
 export function defaultLevels(protocol: string): ReasoningLevel[] {
   switch (protocol) {
     case 'gemini_generate_content':
@@ -133,7 +133,7 @@ export function defaultLevels(protocol: string): ReasoningLevel[] {
   }
 }
 
-/** 协议默认档位映射（1:1 对齐 CMP `defaultMapping`）。 */
+/** 协议默认档位映射。 */
 export function defaultMapping(
   protocol: string,
   level: ReasoningLevel,
@@ -154,7 +154,7 @@ export function defaultMapping(
   return { kind: 'effort', value: protocolValue(level) };
 }
 
-/** 映射取值转字符串（1:1 对齐 CMP `mappingValueAsString`）。 */
+/** 映射取值转字符串。 */
 export function mappingValueAsString(mapping?: { value?: unknown } | null): string | null {
   if (!mapping) return null;
   const value = mapping.value;
@@ -163,7 +163,7 @@ export function mappingValueAsString(mapping?: { value?: unknown } | null): stri
   return null;
 }
 
-/** 映射取值转整数（1:1 对齐 CMP `mappingValueAsInt`）。 */
+/** 映射取值转整数。 */
 export function mappingValueAsInt(mapping?: { value?: unknown } | null): number | null {
   if (!mapping) return null;
   const value = mapping.value;
@@ -172,7 +172,7 @@ export function mappingValueAsInt(mapping?: { value?: unknown } | null): number 
   return null;
 }
 
-/** 判定映射在给定协议与输出上限下是否受支持（1:1 对齐 CMP `isSupported`）。 */
+/** 判定映射在给定协议与输出上限下是否受支持。 */
 export function isMappingSupported(
   protocol: string,
   mapping: { kind: string; value?: unknown },
@@ -208,7 +208,7 @@ export function isMappingSupported(
   return false;
 }
 
-/** 解析某档位最终生效的映射（1:1 对齐 CMP `resolveMapping`）。 */
+/** 解析某档位最终生效的映射。 */
 export function resolveMapping(
   protocol: string,
   level: ReasoningLevel,
@@ -223,7 +223,7 @@ export function resolveMapping(
   return suggested && isMappingSupported(protocol, suggested, outputTokenLimit) ? suggested : null;
 }
 
-/** 解析自定义推理参数（1:1 对齐 CMP `customMapping`）。 */
+/** 解析自定义推理参数。 */
 export function customMapping(
   protocol: string,
   value: string,

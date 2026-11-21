@@ -18,8 +18,7 @@ interface RenameDialogProps {
 }
 
 /**
- * 1. 会话重命名与 AI 智能生成一体化对话框
- * （1:1 对齐 CMP `session/components/SessionRenameDialog.kt`，固定最大宽度 580px）。
+ * 1. 会话重命名与 AI 智能生成一体化对话框。
  */
 export const RenameDialog: React.FC<RenameDialogProps> = ({
   session,

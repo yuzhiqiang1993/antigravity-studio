@@ -58,7 +58,6 @@ type vsMarketplaceResponse struct {
 
 // HostVersionChecker 官方 4 大核心宿主（IDE / App / CLI / VS Code 插件）在线版本与灰度监控器。
 //
-// 1:1 对齐 CMP `HostVersionChecker.kt`：
 //   - 优先通过 Google 官方 Cloud Run 自动更新集群与 VS Marketplace API 实时拉取最新版本；
 //   - 支持识别官方灰度发布比例（如 "Rolled out to 10%"）；
 //   - 6 小时内存防雪崩缓存，网络抖动或失败绝不污染缓存；

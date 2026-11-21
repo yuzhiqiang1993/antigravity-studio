@@ -11,7 +11,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-// Token 自动续签巡检参数，对齐 Kotlin TokenRenewalManager。
+// Token 自动续签巡检参数。
 const (
 	// TokenCheckInterval 巡检间隔：1 分钟
 	TokenCheckInterval = 60 * time.Second
@@ -30,7 +30,6 @@ type ExternalAccountReader func() *model.AccountInfo
 
 // TokenRenewalManager 账号 Token 自动续签与生命周期巡检管理器。
 //
-// 对齐 Kotlin TokenRenewalManager：
 //   - 每分钟巡检所有托管账号，Access Token 到期前 5 分钟自动静默刷新；
 //   - 账号级细粒度互斥锁，同一账号刷新互斥、不同账号完全并行；
 //   - 刷新失败时尝试从外部宿主凭据自愈恢复；

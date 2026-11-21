@@ -39,7 +39,7 @@ export interface StudioGatewayHubProps {
   className?: string;
 }
 
-/** 本地调度中枢：稳定卡片、CMP 图标光效、可复制地址与 2x2 指标。 */
+/** 本地调度中枢：稳定卡片、中心光效、可复制地址与 2x2 指标。 */
 export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
   gatewayPort,
   isGatewayRunning,
@@ -318,7 +318,7 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
 };
 
 // =============================================================================
-// CMP HubCenterVisual: 1:1 照抄 Compose Multiplatform 原生 Canvas 动效
+// HubCenterVisual: 中心节点 Canvas 动效
 // 参考源: com/yuzhiqiang/antigravity/ui/screens/routing/components/StudioGatewayHub.kt
 // 采用原生 Canvas (cx=40, cy=40) 绘制，彻底杜绝 WebKit SVG 偏心甩飞与图层错位问题。
 // =============================================================================
@@ -335,7 +335,7 @@ const IDLE_TAIL_SPECS: HubTailSpec[] = [
   { degOffset: -24.0, alphaFactor: 0.10, radiusDp: 0.8 },
 ];
 
-/** FastOutSlowInEasing (Cubic-Bezier 0.4, 0, 0.2, 1) 精确求解器（对齐 CMP） */
+/** FastOutSlowInEasing (Cubic-Bezier 0.4, 0, 0.2, 1) 精确求解器 */
 function fastOutSlowIn(t: number): number {
   const clamped = Math.max(0, Math.min(1, t));
   let u = clamped;
@@ -419,7 +419,7 @@ function HubCenterVisual({
   stateRef.current.motionEnabled = motionEnabled;
   stateRef.current.isHovered = isHovered;
 
-  // 激波触发（当今日请求递增时触发 650ms 扩散，1:1 对齐 CMP LaunchedEffect）
+  // 激波触发（当今日请求递增时触发 650ms 扩散）
   const previousRequests = useRef(totalRequestsToday);
   useEffect(() => {
     if (totalRequestsToday > previousRequests.current && isGatewayRunning && motionEnabled && !prefersReducedMotion()) {
@@ -428,7 +428,7 @@ function HubCenterVisual({
     previousRequests.current = totalRequestsToday;
   }, [totalRequestsToday, isGatewayRunning, motionEnabled]);
 
-  // 动画主循环（1:1 照抄 CMP DrawScope 阶段绘制）
+  // 动画主循环
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
@@ -471,7 +471,7 @@ function HubCenterVisual({
       const dt = Math.min(100, now - lastTime);
       lastTime = now;
 
-      // 1. 平滑状态过渡（400ms 丝滑过渡，1:1 对齐 CMP animateFloatAsState tween 400ms）
+      // 1. 平滑状态过渡（400ms 丝滑过渡）
       const alphaStep = allowMotion ? dt / 400 : 1;
       if (!allowMotion) {
         state.hoverScale = 1;
@@ -514,7 +514,7 @@ function HubCenterVisual({
         // ========================================================
         if (state.workingAlpha > 0.01) {
           const wAlpha = state.workingAlpha;
-          // CMP: p1 1800ms restart, p2 1800ms restart with 900ms delay
+          // p1 1800ms restart, p2 1800ms restart with 900ms delay
           const t1 = (now % 1800) / 1800;
           const t2 = ((now + 900) % 1800) / 1800;
           const p1 = fastOutSlowIn(t1);
@@ -577,7 +577,7 @@ function HubCenterVisual({
         // ========================================================
         if (state.idleAlpha > 0.01) {
           const iAlpha = state.idleAlpha;
-          // CMP: breath 2100ms reverse, rotation 6000ms restart
+          // breath 2100ms reverse, rotation 6000ms restart
           const breathT = (now % 4200) / 2100;
           const breathProg = breathT <= 1 ? breathT : 2 - breathT;
           const idleBreath = fastOutSlowIn(breathProg);
@@ -778,7 +778,7 @@ function HubCenterVisual({
 // 工具
 // =============================================================================
 
-/** 调度策略展示名（1:1 对齐 CMP `formatStrategyName`） */
+/** 调度策略展示名 */
 function formatStrategyName(rawName: string, s: Record<string, string>): string {
   const raw = String(rawName ?? '').toUpperCase();
   const pick = (key: string, fallback: string) => (s[key] as string) ?? fallback;

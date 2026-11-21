@@ -7,7 +7,6 @@ export interface StudioAmbientBackgroundProps {
 
 /**
  * 全局环境氛围流光背景容器 (StudioAmbientBackground)
- * 1:1 像素级复刻 CMP StudioAmbientBackground.kt：
  * - 视口全屏底板：自适应当前主题色动态合成流光大底（纯白主题下为绝对纯白 #FFFFFF）
  * - 氛围光斑三级扩散：
  *   1. 右上方主环境光斑 (Primary 强调色柔光漫射，12% 透明度，55vw 广域弥散)

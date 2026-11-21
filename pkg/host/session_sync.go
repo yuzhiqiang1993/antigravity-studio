@@ -18,8 +18,6 @@ import (
 )
 
 // IDE state.vscdb 中可能存放会话摘要的 key。
-//
-// 对齐 CMP HostSessionFileStore.IDE_TRAJECTORY_SUMMARIES_KEYS。
 var ideTrajectorySummariesKeys = []string{
 	"antigravityIdeUnifiedStateSync.trajectorySummaries",
 	"antigravityUnifiedStateSync.trajectorySummaries",
@@ -32,7 +30,6 @@ var pbtxtTitleRegex = regexp.MustCompile(`title:\s*"(?:\\.|[^"\\])*"`)
 
 // SyncHostSessionRename 把会话标题同步到对应宿主的物理索引。
 //
-// 对齐 CMP SessionHostSyncService.syncRename：
 //   - App / VS Code：agyhub_summaries_proto.pb + annotations/<id>.pbtxt
 //   - IDE：state.vscdb + annotations/<id>.pbtxt
 //   - CLI：history.jsonl
@@ -71,7 +68,7 @@ func SyncHostSessionRename(
 
 // PurgeHostSession 从所有宿主索引中彻底移除会话，并删除 annotations 注解。
 //
-// 对齐 CMP SessionHostSyncService.purgeHostSession：无论会话来自哪个宿主，
+// 无论会话来自哪个宿主，
 // 都尝试清理 App pb、IDE state.vscdb、CLI history 与两端 pbtxt。
 func PurgeHostSession(sessionID string, userHome string, stateDbFile string) bool {
 	home := resolveSessionHome(userHome)

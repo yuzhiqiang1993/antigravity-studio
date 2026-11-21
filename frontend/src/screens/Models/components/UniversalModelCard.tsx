@@ -37,7 +37,7 @@ export interface UniversalModelCardProps {
   className?: string;
 }
 
-/** 能力胶囊（1:1 对齐 CMP `CapabilityPill`）。 */
+/** 能力胶囊。 */
 interface CapabilityPillProps {
   icon: React.ReactNode;
   label: string;
@@ -241,7 +241,7 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = ({ state, t
     ? `${state.contextLimitText} · ${state.outputLimitText}`
     : state.contextLimitText;
 
-  // 1:1 对齐 CMP：hover 时高亮为对应品牌的 accent 颜色 (50%)
+  // hover 时高亮为对应品牌的 accent 颜色 (50%)
   const borderColor = (() => {
     if (!state.isEnabled) {
       return 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)';

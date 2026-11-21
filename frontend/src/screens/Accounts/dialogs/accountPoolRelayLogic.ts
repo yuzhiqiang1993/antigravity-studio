@@ -138,7 +138,7 @@ export function relayCandidateIDsInPriority(
 }
 
 /**
- * 对齐 CMP getAccountWeeklyPercent：聚合账号全部模型族的周窗口，
+ * 聚合账号全部模型族的周窗口，
  * 任一族耗尽即视为 0，否则取最小剩余百分比。
  */
 export function relayAccountWeeklyPercentAcrossFamilies(

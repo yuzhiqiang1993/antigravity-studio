@@ -6,13 +6,13 @@ import { useTranslation } from '../../../i18n';
 import { StudioPillGroup } from '../components/StudioPillGroup';
 import { Loader2, ArrowRight } from 'lucide-react';
 
-/** 出站代理连接方式（1:1 对齐 CMP `OutboundProxyMode`）。 */
+/** 出站代理连接方式。 */
 export type OutboundProxyMode = 'auto' | 'direct' | 'system' | 'manual';
 
-/** 出站代理协议（1:1 对齐 CMP `OutboundProxyProtocol`）。 */
+/** 出站代理协议。 */
 export type OutboundProxyProtocol = 'http' | 'socks5';
 
-/** 出站代理配置（1:1 对齐 CMP `OutboundProxyConfig`）。 */
+/** 出站代理配置。 */
 export interface OutboundProxyDraft {
   mode: OutboundProxyMode;
   protocol: OutboundProxyProtocol;
@@ -45,7 +45,7 @@ const DEFAULT_OUTBOUND_PROXY: OutboundProxyDraft = {
   fallbackToDirect: true,
 };
 
-/** 从 AppConfig 读取出站代理草稿（对齐 CMP `config.outboundProxy`）。 */
+/** 从 AppConfig 读取出站代理草稿。 */
 export function readOutboundProxy(config: AppConfig | null): OutboundProxyDraft {
   const raw = (config as unknown as { outbound_proxy?: Record<string, unknown> } | null)?.outbound_proxy;
   if (!raw) return DEFAULT_OUTBOUND_PROXY;
@@ -61,7 +61,7 @@ export function readOutboundProxy(config: AppConfig | null): OutboundProxyDraft 
   };
 }
 
-/** 写回 AppConfig（保持其余字段不变，对齐 CMP `settingsViewModel.saveOutboundProxy`）。 */
+/** 写回 AppConfig（保持其余字段不变）。 */
 export function writeOutboundProxy(config: AppConfig, draft: OutboundProxyDraft): AppConfig {
   // 任一凭据为空时不写 auth，避免把空用户名下发给上游。
   const username = (draft.username ?? '').trim();
@@ -79,14 +79,14 @@ export function writeOutboundProxy(config: AppConfig, draft: OutboundProxyDraft)
   } as unknown as AppConfig;
 }
 
-/** 端点格式化（1:1 对齐 CMP `NetworkProxyEndpointExt.kt::format()`）。 */
+/** 端点格式化。 */
 const formatEndpoint = (protocol: OutboundProxyProtocol, address: string): string =>
   `${protocol === 'http' ? 'HTTP' : 'SOCKS5'} ${address}`;
 
 /**
- * 出站代理模式胶囊组（1:1 对齐 CMP `OutboundProxyModePillGroup`）。
+ * 出站代理模式胶囊组。
  *
- * AUTO 带「推荐」角标，与 CMP `StudioPillOption(..., s.settingsOutboundRecommended)` 一致。
+ * AUTO 带「推荐」角标。
  */
 const OutboundProxyModePillGroup: React.FC<{
   selectedMode: OutboundProxyMode;
@@ -108,11 +108,11 @@ const OutboundProxyModePillGroup: React.FC<{
 };
 
 /**
- * 手动代理紧凑表单（1:1 对齐 CMP `CompactManualProxyForm`）。
+ * 手动代理紧凑表单。
  *
  * 结构：`[HTTP|SOCKS5]  host : port  [保存]`，整条包裹在
  * `surfaceVariant` 28% 底 + `outlineVariant` 60% 边框 + 圆角 12px 的容器内；
- * 保存按钮在无改动或校验失败时禁用（CMP `enabled = !hostError && !portError && hasChanges`）。
+ * 保存按钮在无改动或校验失败时禁用。
  */
 const CompactManualProxyForm: React.FC<{
   draft: OutboundProxyDraft;
@@ -229,7 +229,7 @@ const CompactManualProxyForm: React.FC<{
 };
 
 /**
- * 出站代理状态与连通性测试条（1:1 对齐 CMP `OutboundProxyStatusBar`）。
+ * 出站代理状态与连通性测试条。
  *
  * 左侧：状态点 + 一行状态文案（按测试结果 / 当前模式动态生成）；
  * 右侧：胶囊按钮触发连通性测试，测试中显示 spinner。
@@ -283,7 +283,7 @@ const OutboundProxyStatusBar: React.FC<{
         ? 'var(--studio-badge-error-fg, #7F1D1D)'
         : 'var(--md-sys-color-on-surface-variant)';
 
-  /** 未测试时的默认说明（1:1 对齐 CMP 的 `defaultModeDescription` 分支）。 */
+  /** 未测试时的默认说明。 */
   let defaultDescription: string;
   switch (draft.mode) {
     case 'direct':
@@ -367,12 +367,12 @@ const OutboundProxyStatusBar: React.FC<{
 };
 
 /**
- * 出站代理设置卡片（1:1 对齐 CMP `OutboundProxySettingsCard`）。
+ * 出站代理设置卡片。
  *
  * 行为契约：
- * - 模式切换时先清空上一次测试结果（CMP `onClearTestResult()`）；
+ * - 模式切换时先清空上一次测试结果；
  * - 切到 MANUAL 且当前仍是默认值时，用 AUTO 探测结果预填 host/port；
- * - SYSTEM / MANUAL 模式下才展示「直连回退」开关（CMP `AnimatedVisibility`）；
+ * - SYSTEM / MANUAL 模式下才展示「直连回退」开关；
  * - SYSTEM 模式且未探测到系统代理且未开启回退时，显示错误提示。
  */
 export const OutboundProxySettingsCard: React.FC<{
@@ -403,7 +403,7 @@ export const OutboundProxySettingsCard: React.FC<{
   const { s } = useTranslation();
   const [draft, setDraft] = useState<OutboundProxyDraft>(savedConfig);
 
-  // 外部保存后同步草稿（CMP `remember(savedConfig) { mutableStateOf(savedConfig) }`）
+  // 外部保存后同步草稿
   React.useEffect(() => {
     setDraft(savedConfig);
   }, [savedConfig]);

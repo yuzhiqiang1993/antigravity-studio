@@ -5,10 +5,7 @@ import (
 	"strings"
 )
 
-// 推理档位 → 协议映射解析。
-//
-// 1:1 对齐 Kotlin `core/model/.../domain/model/ReasoningMappingSupport.kt`
-// 与 `Proxy RouteResolver.resolveReasoningMapping`：
+// 推理档位 → 协议映射解析：
 //   - 把抽象的推理档位（low/medium/high...）翻译为具体协议参数
 //     （OpenAI effort / Gemini native_level / Anthropic budget_tokens）；
 //   - 校验映射对目标协议是否受支持，不受支持时明确报错而非静默降级；
@@ -16,13 +13,13 @@ import (
 //
 // 本模块填补 Go 侧"有 ReasoningProfile 字段却从不参与路由"的空洞。
 
-// ReasoningMapping 单条推理映射（1:1 对齐 Kotlin ReasoningMapping）。
+// ReasoningMapping 单条推理映射。
 type ReasoningMapping struct {
 	Kind  string `json:"kind"`
 	Value any    `json:"value,omitempty"`
 }
 
-// MappingValueAsString 取字符串型映射值（对齐 Kotlin mappingValueAsString）。
+// MappingValueAsString 取字符串型映射值。
 func (m ReasoningMapping) MappingValueAsString() (string, bool) {
 	switch v := m.Value.(type) {
 	case string:
@@ -34,7 +31,7 @@ func (m ReasoningMapping) MappingValueAsString() (string, bool) {
 	return "", false
 }
 
-// MappingValueAsInt 取整型映射值（对齐 Kotlin mappingValueAsInt）。
+// MappingValueAsInt 取整型映射值。
 func (m ReasoningMapping) MappingValueAsInt() (int, bool) {
 	switch v := m.Value.(type) {
 	case int:
@@ -52,7 +49,7 @@ func (m ReasoningMapping) MappingValueAsInt() (int, bool) {
 	return 0, false
 }
 
-// ProtocolValue 返回档位在协议中的字面值（对齐 Kotlin ReasoningLevel.protocolValue）。
+// ProtocolValue 返回档位在协议中的字面值。
 func protocolValue(level ReasoningLevel) string {
 	if level == ReasoningLevelXHigh {
 		return "xhigh"
@@ -60,7 +57,7 @@ func protocolValue(level ReasoningLevel) string {
 	return string(level)
 }
 
-// anthropicBudget 返回档位对应的 Anthropic 思考预算（对齐 Kotlin anthropicBudget）。
+// anthropicBudget 返回档位对应的 Anthropic 思考预算。
 func anthropicBudget(level ReasoningLevel) int {
 	switch level {
 	case ReasoningLevelLow:
@@ -78,7 +75,7 @@ func anthropicBudget(level ReasoningLevel) int {
 	}
 }
 
-// DefaultReasoningMapping 返回协议默认映射（1:1 对齐 Kotlin defaultMapping）。
+// DefaultReasoningMapping 返回协议默认映射。
 func DefaultReasoningMapping(protocol ProviderProtocol, level ReasoningLevel) *ReasoningMapping {
 	switch protocol {
 	case ProtocolGeminiGenerateContent:
@@ -113,8 +110,7 @@ func DefaultReasoningMapping(protocol ProviderProtocol, level ReasoningLevel) *R
 	}
 }
 
-// IsReasoningMappingSupported 校验映射是否被协议支持
-// （1:1 对齐 Kotlin ReasoningMappingSupport.isSupported）。
+// IsReasoningMappingSupported 校验映射是否被协议支持。
 func IsReasoningMappingSupported(protocol ProviderProtocol, mapping ReasoningMapping, outputTokenLimit *int64) bool {
 	kind := strings.ToLower(strings.TrimSpace(mapping.Kind))
 	switch protocol {
@@ -170,7 +166,7 @@ func IsReasoningMappingSupported(protocol ProviderProtocol, mapping ReasoningMap
 	return false
 }
 
-// ParseReasoningMappings 解析能力表里的档位映射（1:1 对齐 Kotlin parse）。
+// ParseReasoningMappings 解析能力表里的档位映射。
 //
 // levels 的每个 value 形如 {"kind":"effort","value":"high"}，
 // 无法识别或结构不符时显式报错，避免把脏配置静默吞掉。
@@ -203,8 +199,7 @@ func ParseReasoningMappings(levels map[string]any) (map[ReasoningLevel]Reasoning
 	return out, nil
 }
 
-// ResolveReasoningMapping 按协议与档位解析最终映射
-// （1:1 对齐 Kotlin ReasoningMappingSupport.resolveMapping）。
+// ResolveReasoningMapping 按协议与档位解析最终映射。
 func ResolveReasoningMapping(
 	protocol ProviderProtocol,
 	level ReasoningLevel,
@@ -222,8 +217,7 @@ func ResolveReasoningMapping(
 	return nil
 }
 
-// controlledExtraBodyKeys 不得由 extra_body 覆盖的协议控制字段
-// （1:1 对齐 Kotlin ParameterOverrides.CONTROLLED_EXTRA_BODY_KEYS）。
+// controlledExtraBodyKeys 不得由 extra_body 覆盖的协议控制字段。
 var controlledExtraBodyKeys = map[string]bool{
 	"model": true, "messages": true, "contents": true, "input": true, "instructions": true,
 	"stream": true, "temperature": true, "max_tokens": true, "max_output_tokens": true,

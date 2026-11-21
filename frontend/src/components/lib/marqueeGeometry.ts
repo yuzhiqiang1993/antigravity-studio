@@ -1,8 +1,6 @@
 /**
  * 跑马灯几何算法集合（纯函数，无 DOM/Canvas 依赖）。
  *
- * 1:1 对齐 Kotlin `ui/.../animation/StudioMarqueeBorder.kt` 中的
- * `calculateMarqueeBeamLength` 与 `calculateDampedMarqueeSpeed`。
  * 从渲染层解耦纯数学逻辑，保证可单测与高内聚。
  */
 
@@ -35,20 +33,20 @@ export function buildMarqueeOutline(width: number, height: number, cornerRadius:
 /** 跑马灯基准参考周长（1:1 对齐 AppTokens.Motion.servingBorderBasePerimeter = 960dp）。 */
 export const MARQUEE_BASE_PERIMETER = 960;
 
-/** 彗尾标准比例（1:1 对齐 CMP standardRatio）。 */
+/** 彗尾标准比例。 */
 export const MARQUEE_STANDARD_BEAM_RATIO = 0.24;
 
-/** 彗尾黄金弧长区间下限（dp，1:1 对齐 CMP minArcPx 基准）。 */
+/** 彗尾黄金弧长区间下限（dp）。 */
 export const MARQUEE_MIN_ARC = 180;
 
-/** 彗尾黄金弧长区间上限（dp，1:1 对齐 CMP maxArcPx 基准）。 */
+/** 彗尾黄金弧长区间上限（dp）。 */
 export const MARQUEE_MAX_ARC = 240;
 
-/** 彗尾长度不得超过周长的比例（1:1 对齐 CMP maxAllowedPx 系数）。 */
+/** 彗尾长度不得超过周长的比例。 */
 export const MARQUEE_MAX_BEAM_SHARE = 0.25;
 
 /**
- * 计算彗尾弧长（1:1 对齐 Kotlin `calculateMarqueeBeamLength`）。
+ * 计算彗尾弧长。
  *
  * 规范：以周长 24% 为基准，收敛到 180dp~240dp 黄金弧长区间，
  * 且不超过周长的 25%，杜绝长边框上彗尾过长导致的"整条线全亮"失真。
@@ -76,7 +74,7 @@ export function calculateMarqueeBeamLength(
 }
 
 /**
- * 计算感知频率阻尼巡航速度（1:1 对齐 Kotlin `calculateDampedMarqueeSpeed`）。
+ * 计算感知频率阻尼巡航速度。
  *
  * v = sqrt(L * L_base) / T_base：周长越长绝对速度越快，
  * 使不同尺寸边框的跑马灯感知频率保持一致。

@@ -15,7 +15,6 @@ const PROTOCOLS: { value: 'http' | 'socks5'; label: string }[] = [
 
 /**
  * 账号专属网络代理配置弹窗
- * （1:1 对齐 CMP `dialogs/AccountProxyConfigDialog.kt`，maxWidth 490）
  *
  * 分段选择「跟随全局」/「配置独立专属代理」；独立模式展开协议/主机/端口/用户名/密码与连通性测试。
  */

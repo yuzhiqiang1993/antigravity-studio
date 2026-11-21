@@ -1,7 +1,4 @@
 // Package catalog — 官方目录注入改写器。
-//
-// 1:1 对齐 Kotlin 原版 `proxy/src/main/kotlin/com/yuzhiqiang/antigravity/proxy/server/CatalogInjector.kt`
-// 的 `prepare_model_catalog_response` 最终注入报文生成链路。
 package catalog
 
 import (
@@ -20,7 +17,7 @@ var officialHosts = []string{
 
 // BuildModifiedCatalog 生成经本地注入处理后的官方目录 JSON 报文。
 //
-// 处理链路（1:1 对齐 Kotlin `getFormattedModifiedJson`）：
+// 处理链路：
 //  1. 剔除用户已禁用的官方模型（`config.disabledOfficialCatalogModelIds`）；
 //  2. 注入官方模型压缩策略（`config.compressionPolicyAssignments`）；
 //  3. 注入自定义虚拟模型与上游（`config.providerModelBindings`）；
@@ -37,7 +34,7 @@ func BuildModifiedCatalog(rawBody string, cfg *model.AppConfig, proxyPort int, e
 		return "", fmt.Errorf("解析官方目录报文失败: %w", err)
 	}
 
-	// 去掉 error 字段（1:1 对齐 Kotlin `JsonObject(parsedRoot - "error")`）
+	// 去掉 error 字段
 	delete(root, "error")
 
 	if cfg == nil {
@@ -165,7 +162,7 @@ func mergeRuntimeIDMaps(sets ...map[string]bool) map[string]bool {
 
 // removeDisabledOfficialModels 从目录报文中剔除用户已禁用的官方模型。
 //
-// 1:1 对齐 Kotlin `CatalogInjector.removeDisabledOfficialModels(root, disabledIds)`。
+// disabledIds)`。
 func removeDisabledOfficialModels(root map[string]any, disabledIDs []string) {
 	if len(disabledIDs) == 0 {
 		return
@@ -189,7 +186,6 @@ func removeDisabledOfficialModels(root map[string]any, disabledIDs []string) {
 
 // applyCompressionPolicies 把用户配置的压缩策略注入到对应官方模型条目。
 //
-// 1:1 对齐 Kotlin `CatalogInjector.applyOfficialCompressionPolicies(root, assignments)`：
 // 精确 ID 优先，同模型族（ModelFamilyBase）变体共享分组指派，并将有效策略写入
 // `modelExperiments.experiments.CASCADE_USE_EXPERIMENT_CHECKPOINTER`。
 func applyCompressionPolicies(root map[string]any, assignments []model.ModelCompressionPolicyAssignment) {

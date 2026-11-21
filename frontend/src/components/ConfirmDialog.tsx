@@ -24,7 +24,7 @@ export interface ConfirmDialogProps {
 }
 
 /**
- * 通用确认对话框（1:1 对齐 CMP `dialogs/ConfirmDialog.kt` + `StudioDialogScaffold`）
+ * 通用确认对话框
  *
  * - 420px 固定宽度；
  * - Enter 键直接确认（非破坏性操作时）；

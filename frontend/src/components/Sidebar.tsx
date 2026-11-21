@@ -27,7 +27,6 @@ interface SidebarProps {
 /**
  * Antigravity Studio 侧边栏组件
  * 
- * 1:1 像素级对齐 CMP AppSidebar.kt：
  * • 尺寸与间距：展开 228dp (px-3/12px) ↔ 折叠 72dp (px-2/8px)，top=36dp，bottom=16dp
  * • 贴边浮动手柄：以右上边缘为原点，translateX(0) ↔ translateX(20px)，旋转 0° ↔ 180°
  * • Brand Header：Logo 64dp ↔ 44dp 平滑过渡，折叠点击展开；标题文字 22dp ↔ 0dp 高度收敛与横向三色渐变

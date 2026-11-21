@@ -43,7 +43,7 @@ export interface ModelLatencyStatsDialogProps {
 type LatencyViewMode = 'cards' | 'compare' | 'best';
 
 /**
- * 各模型耗时与速度统计弹窗（1:1 对齐 CMP `ModelLatencyStatsDialog.kt`）。
+ * 各模型耗时与速度统计弹窗。
  *
  * - 继承日志页的时间与多维筛选范围，不受分页影响，保留后端既有状态及有效样本口径；
  * - 顶部 4 项核心汇总：模型数量 / 首字均值 / 平均生成速率 / 总耗时均值，随对比范围重算；
@@ -488,7 +488,7 @@ const ModelFilterChip: React.FC<{
   );
 };
 
-/** 汇总指标卡片（1:1 对齐 CMP `LatencySummaryCard`）。 */
+/** 汇总指标卡片。 */
 const SummaryCard: React.FC<{
   label: string;
   value: string;
@@ -529,4 +529,4 @@ const SummaryCard: React.FC<{
   </div>
 );
 
-/** 多指标并列模型卡片（1:1 对齐 CMP `MultiMetricModelCard`）。 */
+/** 多指标并列模型卡片。 */

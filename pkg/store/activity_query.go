@@ -155,7 +155,7 @@ func inClause(column string, values []string) (string, []any) {
 	return column + " IN (" + strings.Join(placeholders, ",") + ")", args
 }
 
-// activityRouteKeySQL 对齐 CMP routeKey：官方直连 / 未知服务商 / 服务商名。
+// activityRouteKeySQL 归并路由标识：官方直连 / 未知服务商 / 服务商名。
 func activityRouteKeySQL() string {
 	return "(case when is_official_passthrough = 1 then '__official_passthrough__'" +
 		" when provider_name is null or trim(provider_name) = '' then '__unknown_provider__'" +
@@ -201,7 +201,7 @@ var endpointSearchGroups = []searchGroup{
 	{terms: []string{"响应接口", "responses api", "openai responses"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%responses%"}},
 }
 
-// routeSearchGroups 覆盖路由与重试的展示文案（CMP additionalSearchTerms）。
+// routeSearchGroups 覆盖路由与重试的展示文案。
 var routeSearchGroups = []searchGroup{
 	{terms: []string{"官方直连", "official passthrough"}, clauses: []string{"is_official_passthrough = 1"}},
 	{terms: []string{"三方路由", "custom route"}, clauses: []string{"is_official_passthrough = 0"}},
@@ -225,7 +225,7 @@ var actionSearchGroups = []searchGroup{
 	{terms: []string{"唤起子代理", "管理子代理", "定义子代理", "发送消息", "蜂群调度", "读取看板", "等待协作", "委派代理", "子代理", "多代理", "蜂群", "subagent", "swarm"}, clauses: []string{"is_subagent = 1 OR lower(coalesce(tool_call_name, '')) IN ('invoke_subagent', 'agent', 'task', 'manage_subagents', 'send_message', 'define_subagent', 'swarm', 'read_board', 'post_message', 'swarm_wait')"}},
 }
 
-// semanticSearchClauses 匹配方向与 CMP 一致：展示名/别名包含查询词即命中。
+// semanticSearchClauses 语义搜索匹配：展示名/别名包含查询词即命中。
 func semanticSearchClauses(search string) ([]string, []any) {
 	query := strings.ToLower(strings.TrimSpace(search))
 	if query == "" {
@@ -256,7 +256,6 @@ func matchesSearchTerm(query string, terms []string) bool {
 
 // clientKindAliases 定义 client_source 原始值到归并 kind 的映射表。
 //
-// 1:1 对齐 CMP `ActivityClientKind`（IDE / CLI / APP / VSCODE / PLUGIN / OTHER）的归并语义，
 // 按任务约定简化为 app / ide / cli / vscode / cursor / windsurf 六类（cursor、windsurf 单列，
 // IDE 插件（cockpit/plugin）并入 ide，其余如 JetBrains/Zed/Xcode 保留 lower(trim()) 原值）。
 // value 为匹配用的 `lower(trim(client_source))` 别名集合，同时收录常见多词展示名
@@ -337,7 +336,7 @@ func resolveActivityTimeBounds(filter *model.ActivityLogFilter, now time.Time) (
 	return &activityTimeBounds{start: start, end: end}, nil
 }
 
-// buildActivityWhere 构造日志查询的多维过滤 WHERE 子句与绑定参数（对齐 CMP 筛选口径）。
+// buildActivityWhere 构造日志查询的多维过滤 WHERE 子句与绑定参数。
 func buildActivityWhere(
 	search, modelID string,
 	statusCode int,
@@ -372,7 +371,7 @@ func buildActivityWhereInternal(
 		args = append(args, bounds.start, bounds.end)
 	}
 	if search != "" {
-		// 富匹配字段（1:1 对齐 CMP matchesLogQuery 的可结构化字段子集）：
+		// 富匹配字段：
 		// 命中任一列即可（OR 连接），全部参数化；NULL 列 LIKE 结果为空、自然不命中。
 		searchColumns := []string{
 			"id", "path", "method", "model_id", "routed_account_email",
@@ -407,11 +406,11 @@ func buildActivityWhereInternal(
 		args = append(args, statusCode)
 	}
 
-	// 多维过滤（1:1 对齐 Kotlin filterActivityLogs 的六个维度）
+	// 多维过滤
 	if filter != nil {
 		if len(filter.Clients) > 0 {
 			// 归并 key（如 "app"）经派生列命中其全部原始值；并保留原始 client_source 精确匹配，
-			// 向后兼容直接传原始值的调用（1:1 对齐 CMP filterActivityLogs 的 clients 维度）。
+			// 向后兼容直接传原始值的调用。
 			kindClause, kindArgs := inClause(clientKindCaseSQL(), filter.Clients)
 			rawClause, rawArgs := inClause("client_source", filter.Clients)
 			whereClauses = append(whereClauses, "("+kindClause+" OR "+rawClause+")")
@@ -424,7 +423,7 @@ func buildActivityWhereInternal(
 			args = append(args, clauseArgs...)
 		}
 		if len(filter.Routes) > 0 {
-			// 路由维度按 CMP routeKey：官方直连 / 未知服务商 / 服务商名。
+			// 路由维度归并：官方直连 / 未知服务商 / 服务商名。
 			clause, clauseArgs := inClause(activityRouteKeySQL(), filter.Routes)
 			whereClauses = append(whereClauses, clause)
 			args = append(args, clauseArgs...)
@@ -440,7 +439,7 @@ func buildActivityWhereInternal(
 				case "pending":
 					bands = append(bands, activityPendingSQL)
 				case "retried":
-					// 重试：发生过重试（1:1 对齐 CMP ActivityStatusKind.RETRIED，与状态码正交）
+					// 重试：发生过重试
 					bands = append(bands, "(retry_count > 0)")
 				// 兼容旧筛选值与外部调用方
 				case "2xx":
@@ -507,8 +506,7 @@ func (s *ActivityStore) QueryLogsMulti(
 	whereSQL, args := buildActivityWhere(search, modelID, statusCode, filter, bounds)
 	statsWhereSQL, statsArgs := buildActivityWhereWithoutStatus(search, modelID, statusCode, filter, bounds)
 
-	// 1. 统计筛选范围内（不受状态过滤截断，确保全部/异常总数基线稳定）的 6 大 KPI。
-	//    口径对齐 CMP `calculateActivityStatistics`：
+	// 1. 统计筛选范围内（不受状态过滤截断，确保全部/异常总数基线稳定）的 6 大 KPI：
 	//    - 首字/耗时/速率只取成功请求（2xx–3xx 且无终态错误）；
 	//    - 生成速率要求 Version 5 且无不可测原因，另给 E2E 回退；
 	//    - 缓存命中率分母 = 输入 + 缓存读取 + 缓存写入。

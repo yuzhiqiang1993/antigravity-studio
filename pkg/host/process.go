@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// HostProcessController 进程生命周期控制契约（对齐 Backend Spec 6.1.4 与 5.2 规范）
+// HostProcessController 进程生命周期控制契约
 type HostProcessController interface {
 	GracefulTerminate(ctx context.Context, pid int) error
 	ForceKillTree(ctx context.Context, pid int) error

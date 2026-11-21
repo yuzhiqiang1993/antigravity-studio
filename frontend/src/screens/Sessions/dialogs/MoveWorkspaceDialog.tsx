@@ -16,8 +16,7 @@ interface MoveWorkspaceDialogProps {
 }
 
 /**
- * 迁移会话所属工作区对话框
- * （1:1 对齐 CMP `session/components/SessionMoveWorkspaceDialog.kt`，固定最大宽度 560px）。
+ * 迁移会话所属工作区对话框。
  */
 export const MoveWorkspaceDialog: React.FC<MoveWorkspaceDialogProps> = ({
   sessions,

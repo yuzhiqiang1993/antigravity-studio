@@ -10,17 +10,12 @@ import (
 
 // 客户端请求参数提取。
 //
-// 1:1 对齐 Kotlin `proxy/.../parser/AntigravityRequestParser`
-// 中 parameter 读取段（readTemperature / readMaxTokens / readTopP / readTopK /
-// readExtraBody / readReasoningLevel / readReasoningBudget）。
-//
-// CMP 的 firstFloat / firstInt / firstObject / firstElement 都是
-// (objects..., keys...) 变参实现，其顺序语义是「外层遍历 key，内层遍历对象」，
-// 因此 key 的优先级高于容器优先级 —— 这一点在本文件中被严格保留。
+// firstFloat / firstInt / firstObject / firstElement 按「外层遍历 key，内层遍历对象」顺序解析，
+// 因此 key 的优先级高于容器优先级。
 
 // requestPayload 请求体三层视图。
 //
-// CMP: `val request = root.objectValue("request") ?: root`，
+// `val request = root.objectValue("request") ?: root`，
 // generationConfig 依次从 payload 与 root 中查找。
 type requestPayload struct {
 	root             map[string]any
@@ -28,8 +23,7 @@ type requestPayload struct {
 	generationConfig map[string]any
 }
 
-// extractParameterOverrides 从客户端请求体提取参数覆盖
-// （1:1 对齐 Kotlin AntigravityRequestParser.parse 的 parameter 读取段）。
+// extractParameterOverrides 从客户端请求体提取参数覆盖。
 func extractParameterOverrides(body []byte) RequestParameterOverrides {
 	var root map[string]any
 	if err := json.Unmarshal(body, &root); err != nil {
@@ -58,14 +52,14 @@ func extractParameterOverridesFromRoot(root map[string]any, wantsImageOutput boo
 	}
 }
 
-// newRequestPayload 按 CMP 口径定位 payload 与 generationConfig 两层容器。
+// newRequestPayload 定位 payload 与 generationConfig 两层容器。
 func newRequestPayload(root map[string]any) requestPayload {
 	payload := root
 	if req, ok := root["request"].(map[string]any); ok {
 		payload = req
 	}
 
-	// CMP: generationConfig = firstObject(payload, root, "generationConfig", "generation_config")
+	// generationConfig = firstObject(payload, root, "generationConfig", "generation_config")
 	// 即 key 优先：先看 "generationConfig"，两个容器都没命中才看 "generation_config"。
 	var generation map[string]any
 	for _, key := range []string{"generationConfig", "generation_config"} {
@@ -84,13 +78,12 @@ func newRequestPayload(root map[string]any) requestPayload {
 
 // containers 取值容器顺序：generationConfig -> payload -> root。
 //
-// 与 CMP 的 firstFloat(generation, request, root, ...) 调用点位一致。
+// request, root, ...) 调用点位一致。
 func (p requestPayload) containers() []map[string]any {
 	return []map[string]any{p.generationConfig, p.payload, p.root}
 }
 
-// firstFloat 按「外层 key、内层容器」顺序取首个可解析的浮点值
-// （1:1 对齐 Kotlin firstFloat）。
+// firstFloat 按「外层 key、内层容器」顺序取首个可解析的浮点值。
 func (p requestPayload) firstFloat(keys ...string) *float64 {
 	for _, key := range keys {
 		for _, src := range p.containers() {
@@ -105,8 +98,7 @@ func (p requestPayload) firstFloat(keys ...string) *float64 {
 	return nil
 }
 
-// firstInt 按「外层 key、内层容器」顺序取首个可解析的整数值
-// （1:1 对齐 Kotlin firstInt）。
+// firstInt 按「外层 key、内层容器」顺序取首个可解析的整数值。
 func (p requestPayload) firstInt(keys ...string) *int {
 	for _, key := range keys {
 		for _, src := range p.containers() {
@@ -121,8 +113,7 @@ func (p requestPayload) firstInt(keys ...string) *int {
 	return nil
 }
 
-// firstObjectValue 按「外层 key、内层容器」顺序取首个对象值
-// （1:1 对齐 Kotlin firstObject）。
+// firstObjectValue 按「外层 key、内层容器」顺序取首个对象值。
 func (p requestPayload) firstObjectValue(keys ...string) map[string]any {
 	for _, key := range keys {
 		for _, src := range p.containers() {
@@ -137,8 +128,7 @@ func (p requestPayload) firstObjectValue(keys ...string) map[string]any {
 	return nil
 }
 
-// firstRawValue 按「外层 key、内层容器」顺序取首个出现的值
-// （1:1 对齐 Kotlin firstElement：命中即返回，不做类型转换）。
+// firstRawValue 按「外层 key、内层容器」顺序取首个出现的值。
 func (p requestPayload) firstRawValue(keys ...string) (any, bool) {
 	for _, key := range keys {
 		for _, src := range p.containers() {
@@ -153,9 +143,9 @@ func (p requestPayload) firstRawValue(keys ...string) (any, bool) {
 	return nil, false
 }
 
-// readExtraBody 读取 extra_body / extraBody（1:1 对齐 Kotlin readExtraBody）。
+// readExtraBody 读取 extra_body / extraBody。
 //
-// CMP: firstElement(payload, root, "extraBody", "extra_body")?.jsonObjectOrNull()
+// firstElement(payload, root, "extraBody", "extra_body")?.jsonObjectOrNull()
 func (p requestPayload) readExtraBody() map[string]any {
 	for _, key := range []string{"extraBody", "extra_body"} {
 		for _, src := range []map[string]any{p.payload, p.root} {
@@ -182,7 +172,7 @@ func (p requestPayload) thinkingConfig() map[string]any {
 	return thinking
 }
 
-// readReasoningBudget 读取推理预算（1:1 对齐 Kotlin readReasoningBudget）。
+// readReasoningBudget 读取推理预算。
 //
 // 先在 payload / root / generationConfig 中直接取预算字段，
 // 再回落到 thinkingConfig.thinkingBudget 嵌套结构。
@@ -207,7 +197,7 @@ func (p requestPayload) readReasoningBudget() *int {
 	return nil
 }
 
-// readReasoningLevel 读取推理档位（1:1 对齐 Kotlin readReasoningLevel）。
+// readReasoningLevel 读取推理档位。
 //
 // 取值顺序：generationConfig / payload / root 的档位字段，
 // 再回落到 thinkingConfig.thinkingLevel 与 reasoning.effort。
@@ -225,7 +215,7 @@ func (p requestPayload) readReasoningLevel() *model.ReasoningLevel {
 			return level
 		}
 	}
-	// CMP: 直接字段未命中或不可解析时，继续回落 thinkingConfig.thinkingLevel
+	// 直接字段未命中或不可解析时，继续回落 thinkingConfig.thinkingLevel
 	if thinking != nil {
 		for _, key := range []string{"thinkingLevel", "thinking_level"} {
 			if level := parseReasoningLevelValue(thinking[key]); level != nil {
@@ -233,7 +223,7 @@ func (p requestPayload) readReasoningLevel() *model.ReasoningLevel {
 			}
 		}
 	}
-	// CMP: reasoning.effort 作为最后兜底
+	// reasoning.effort 作为最后兜底
 	if reasoning := p.firstObjectValue("reasoning"); reasoning != nil {
 		if level := parseReasoningLevelValue(reasoning["effort"]); level != nil {
 			return level
@@ -243,9 +233,7 @@ func (p requestPayload) readReasoningLevel() *model.ReasoningLevel {
 }
 
 // readIncludeThoughts 读取是否回传思考过程
-// （1:1 对齐 Kotlin readIncludeThoughts）。
-//
-// CMP 的顺序是：payload -> root -> generationConfig 三层直接字段，
+// 解析顺序：payload -> root -> generationConfig 三层直接字段，
 // 再回落 thinkingConfig，最后回落 reasoning.includeThoughts。
 func (p requestPayload) readIncludeThoughts() *bool {
 	if v, ok := boolOf(payloadOrRoot(p.payload, p.root, "includeThoughts")); ok {
@@ -280,8 +268,7 @@ func (p requestPayload) readIncludeThoughts() *bool {
 	return nil
 }
 
-// reasoningLevelValues 档位字面值 → ReasoningLevel 归一化表
-// （1:1 对齐 Kotlin readReasoningLevel 的 when 分支）。
+// reasoningLevelValues 档位字面值 → ReasoningLevel 归一化表。
 var reasoningLevelValues = map[string]model.ReasoningLevel{
 	"off":      model.ReasoningLevelOff,
 	"none":     model.ReasoningLevelOff,
@@ -297,9 +284,7 @@ var reasoningLevelValues = map[string]model.ReasoningLevel{
 	"auto":     model.ReasoningLevelAuto,
 }
 
-// parseReasoningLevelValue 把原始值归一到推理档位（1:1 对齐 Kotlin when 分支）。
-//
-// CMP 先 lowercase 再把 '-' 替换为 '_'，因此 "x-high" 与 "x_high" 同值。
+// parseReasoningLevelValue 把原始值归一到推理档位（先转小写并把 '-' 替换为 '_'，使 "x-high" 与 "x_high" 等价）。
 func parseReasoningLevelValue(raw any) *model.ReasoningLevel {
 	s, ok := stringOf(raw)
 	if !ok {
@@ -324,10 +309,7 @@ func floatOf(raw any) (float64, bool) {
 	return 0, false
 }
 
-// intOf 按 kotlinx intOrNull 语义解析整数。
-//
-// CMP 走 consumeNumericLiteral，只接受纯整数字面量，因此 0.5 解析失败返回 nil，
-// 而 "8192" 这种字符串形式可以被成功解析。
+// intOf 严格解析整数字面量（0.5 解析失败返回 nil，"8192" 字符串形式可成功解析）。
 func intOf(raw any) (int, bool) {
 	switch v := raw.(type) {
 	case float64:
@@ -351,8 +333,7 @@ func intOf(raw any) (int, bool) {
 	return 0, false
 }
 
-// payloadOrRoot 在 payload 与 root 两层中按键取值（1:1 对齐 Kotlin
-// `payload.booleanValue(...) ?: root.booleanValue(...)` 的双层回落）。
+// payloadOrRoot 在 payload 与 root 两层中按键取值（优先 payload，回落 root）。
 func payloadOrRoot(payload, root map[string]any, key string) any {
 	if payload != nil {
 		if v, ok := payload[key]; ok {
@@ -367,8 +348,8 @@ func payloadOrRoot(payload, root map[string]any, key string) any {
 	return nil
 }
 
-// boolOf 按 CMP booleanValue 语义解析布尔值：除布尔字面量外，
-// 还接受 1/0、true/false、yes/no、on/off 六组宽松字符串。
+// boolOf 解析布尔值：除布尔字面量外，
+// 还接受 1/0、true/false、yes/no、on/off 四组宽松字符串。
 func boolOf(raw any) (bool, bool) {
 	switch v := raw.(type) {
 	case bool:

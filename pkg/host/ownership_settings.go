@@ -311,7 +311,7 @@ func updateJetskiEndpoint(content string, endpoint string) string {
 
 // restoreManagedJetskiEndpoint 把收据对应的托管端点回滚到接管前的值。
 // 若端点已被外部改掉则保持文件原样；若除托管端点外没有其他改动，直接恢复原始内容，
-// 避免重新序列化带来的格式漂移（对齐 CMP `restoreManagedIdeEndpoint`）。
+// 避免重新序列化带来的格式漂移。
 func restoreManagedJetskiEndpoint(content string, receipt *model.IdeReceipt) string {
 	if receipt == nil {
 		return content

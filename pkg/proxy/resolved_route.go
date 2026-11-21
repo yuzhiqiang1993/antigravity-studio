@@ -10,7 +10,6 @@ import (
 
 // 解析后路由的完整执行视图。
 //
-// 1:1 对齐 Kotlin `proxy/.../routing/RouteResolver.buildResolvedRoute` 的产出：
 //   - 参数覆盖（temperature / maxTokens / topP / topK / extraBody）；
 //   - 推理档位 → 协议映射的解析结果与最终预算；
 //   - Anthropic 协议下由预算推导 max_tokens 的特殊规则；
@@ -56,12 +55,11 @@ type ResolvedExecution struct {
 	TargetUpstreamModelID string
 
 	// Diagnostics 记录本次转换中的有损改写（钳位、参数清洗等），
-	// 回写 X-Antigravity-Diagnostics 响应头（1:1 对齐 CMP ConversionDiagnosticCollector）。
+	// 回写 X-Antigravity-Diagnostics 响应头。
 	Diagnostics *model.DiagnosticCollector
 }
 
-// ResolveExecution 在基础路由之上解析完整执行参数
-// （1:1 对齐 Kotlin RouteResolver.buildResolvedRoute）。
+// ResolveExecution 在基础路由之上解析完整执行参数。
 func ResolveExecution(
 	cfg model.AppConfig,
 	variant *model.ModelRouteVariant,
@@ -176,7 +174,7 @@ func ResolveExecution(
 	}, nil
 }
 
-// resolveReasoningMappingFor 完整的推理映射解析（1:1 对齐 Kotlin resolveReasoningMapping）。
+// resolveReasoningMappingFor 完整的推理映射解析。
 func resolveReasoningMappingFor(
 	provider model.Provider,
 	binding model.ProviderModelBinding,
@@ -251,8 +249,7 @@ func resolveReasoningMappingFor(
 	return nil, nil
 }
 
-// applyRequestedBudget 把请求显式预算叠加到映射上
-// （1:1 对齐 Kotlin 中 budget_tokens 分支）。
+// applyRequestedBudget 把请求显式预算叠加到映射上。
 func applyRequestedBudget(
 	mapping *model.ReasoningMapping,
 	provider model.Provider,
@@ -351,9 +348,7 @@ func minBudgetOf(profile *model.ReasoningProfile) *int {
 }
 
 // applyParamOverrides 把生效执行参数写回上游请求体
-// （1:1 对齐 Kotlin 各协议适配器的 buildBody 参数段）。
-//
-// CMP 的参数写回分散在四份适配器里，且各协议的字段名/嵌套/清洗规则都不同：
+// 各协议的参数写回规则：
 //   - Anthropic：thinking 开启时丢弃 temperature/top_p，预算下限 1024，
 //     budget == -1 降级为 adaptive，disabled 显式写 type=disabled；
 //   - Gemini：generationConfig.thinkingConfig 需先按目标模型样式分流
@@ -400,7 +395,7 @@ func decodeObject(body []byte) (map[string]any, bool) {
 	return root, true
 }
 
-// mergeExtraBody 合并自定义扩展字段（1:1 对齐 Kotlin mergeSafeExtraBody）。
+// mergeExtraBody 合并自定义扩展字段。
 //
 // 受协议保护的键已在 sanitizeExtraBody 阶段剔除，这里只做深合并，
 // 避免 extra_body 的对象值整块覆盖适配器产出的嵌套结构。
@@ -419,7 +414,7 @@ func mergeExtraBody(root map[string]any, extra map[string]any) {
 	}
 }
 
-// mergeJSONObject 递归合并两个 JSON 对象（1:1 对齐 Kotlin mergeJsonElement）。
+// mergeJSONObject 递归合并两个 JSON 对象。
 func mergeJSONObject(parent, child map[string]any) map[string]any {
 	merged := make(map[string]any, len(parent)+len(child))
 	for k, v := range parent {
@@ -437,15 +432,14 @@ func mergeJSONObject(parent, child map[string]any) map[string]any {
 	return merged
 }
 
-// applyAnthropicParams Anthropic 协议参数写回
-// （1:1 对齐 Kotlin AnthropicAdapter.buildBody 参数段）。
+// applyAnthropicParams Anthropic 协议参数写回。
 func applyAnthropicParams(root map[string]any, exec *ResolvedExecution, diag *model.DiagnosticCollector) {
-	// CMP: budget 下限 1024；-1 视为自适应
+	// budget 下限 1024；-1 视为自适应
 	budget, hasBudget := anthropicEffectiveBudget(exec, diag)
 	hasThinking := hasBudget || exec.ReasoningMapping != nil &&
 		!strings.EqualFold(exec.ReasoningMapping.Kind, "disabled")
 
-	// CMP: hasThinking 时丢弃 temperature/top_p（Anthropic 会报错），并记录诊断
+	// hasThinking 时丢弃 temperature/top_p（Anthropic 会报错），并记录诊断
 	if !hasThinking {
 		if exec.Temperature != nil {
 			root["temperature"] = *exec.Temperature
@@ -459,7 +453,7 @@ func applyAnthropicParams(root map[string]any, exec *ResolvedExecution, diag *mo
 			model.ProtocolAnthropicMessages)
 	}
 
-	// CMP: max_tokens 由预算推导，必须大于 budget
+	// max_tokens 由预算推导，必须大于 budget
 	root["max_tokens"] = anthropicMaxTokens(exec, budget)
 
 	if exec.ReasoningMapping != nil {
@@ -467,7 +461,7 @@ func applyAnthropicParams(root map[string]any, exec *ResolvedExecution, diag *mo
 		case "disabled":
 			root["thinking"] = map[string]any{"type": "disabled"}
 		case "budget_tokens":
-			// budget == -1 时 CMP 降级为 adaptive
+			// budget == -1 时降级为 adaptive
 			if !hasBudget || *budget == -1 {
 				root["thinking"] = map[string]any{"type": "adaptive"}
 			} else {
@@ -487,7 +481,7 @@ func applyAnthropicParams(root map[string]any, exec *ResolvedExecution, diag *mo
 	}
 }
 
-// anthropicEffectiveBudget 取出钳位后的思考预算（1:1 对齐 Kotlin effectiveBudget）。
+// anthropicEffectiveBudget 取出钳位后的思考预算。
 //
 // 无预算或预算为 -1 时返回 false，交由调用方走自适应分支。
 func anthropicEffectiveBudget(exec *ResolvedExecution, diag *model.DiagnosticCollector) (*int, bool) {
@@ -510,8 +504,7 @@ func anthropicEffectiveBudget(exec *ResolvedExecution, diag *model.DiagnosticCol
 	return raw, true
 }
 
-// anthropicMaxTokens 推导 Anthropic max_tokens
-// （1:1 对齐 Kotlin max(requested, budget+1) / budget+4096 两段规则）。
+// anthropicMaxTokens 推导 Anthropic max_tokens。
 func anthropicMaxTokens(exec *ResolvedExecution, budget *int) int {
 	requested := 4096
 	if exec.MaxTokens != nil {
@@ -528,8 +521,7 @@ func anthropicMaxTokens(exec *ResolvedExecution, budget *int) int {
 	return requested
 }
 
-// applyGeminiParams Gemini 协议参数写回
-// （1:1 对齐 Kotlin GeminiAdapter.buildBody 的 generationConfig 段）。
+// applyGeminiParams Gemini 协议参数写回。
 func applyGeminiParams(root map[string]any, exec *ResolvedExecution, targetModel string, diag *model.DiagnosticCollector) {
 	gen, _ := root["generationConfig"].(map[string]any)
 	if gen == nil {
@@ -556,8 +548,7 @@ func applyGeminiParams(root map[string]any, exec *ResolvedExecution, targetModel
 	}
 }
 
-// buildGeminiThinkingConfig 按目标模型思考样式生成 thinkingConfig
-// （1:1 对齐 Kotlin GeminiAdapter.buildThinkingConfig）。
+// buildGeminiThinkingConfig 按目标模型思考样式生成 thinkingConfig。
 //
 // 样式分流是关键：Gemini 3 系列只认 thinkingLevel，
 // Gemini 2.5 Flash 只认 thinkingBudget（且需钳位），
@@ -600,7 +591,7 @@ func buildGeminiThinkingConfig(exec *ResolvedExecution, targetModel string, diag
 	return nil
 }
 
-// geminiDisabledThinking 关闭思考（1:1 对齐 Kotlin "disabled" 分支）。
+// geminiDisabledThinking 关闭思考。
 func geminiDisabledThinking(style model.ThinkingStyle, exec *ResolvedExecution) map[string]any {
 	cfg := map[string]any{}
 	switch style {
@@ -613,16 +604,16 @@ func geminiDisabledThinking(style model.ThinkingStyle, exec *ResolvedExecution) 
 	return cfg
 }
 
-// geminiThinkingByBudget 预算型写入（1:1 对齐 Kotlin "budget_tokens" 分支）。
+// geminiThinkingByBudget 预算型写入。
 func geminiThinkingByBudget(style model.ThinkingStyle, budget int, exec *ResolvedExecution, diag *model.DiagnosticCollector) map[string]any {
 	cfg := map[string]any{}
 	switch style {
 	case model.ThinkingStyleLevel:
-		// CMP: LEVEL 样式下把预算梯度反算成档位
+		// LEVEL 样式下把预算梯度反算成档位
 		cfg["thinkingLevel"] = model.BudgetToThinkingLevel(budget)
 		setIncludeThoughtsDefault(cfg, exec.IncludeThoughts, true)
 	case model.ThinkingStyleBudget:
-		// CMP: BUDGET 样式下钳位，越界时记录 GEMINI_BUDGET_CLAMPED 诊断
+		// BUDGET 样式下钳位，越界时记录 GEMINI_BUDGET_CLAMPED 诊断
 		clamped := model.ClampGeminiThinkingBudget(budget)
 		if clamped != budget {
 			diag.RecordWarning(model.DiagnosticGeminiBudgetClamped,
@@ -639,7 +630,7 @@ func geminiThinkingByBudget(style model.ThinkingStyle, budget int, exec *Resolve
 	return cfg
 }
 
-// geminiThinkingByLevelString 档位字符串写入（1:1 对齐 Kotlin "native_level" 分支）。
+// geminiThinkingByLevelString 档位字符串写入。
 func geminiThinkingByLevelString(style model.ThinkingStyle, rawLevel string, exec *ResolvedExecution) map[string]any {
 	cfg := map[string]any{}
 	switch style {
@@ -656,7 +647,7 @@ func geminiThinkingByLevelString(style model.ThinkingStyle, rawLevel string, exe
 	return cfg
 }
 
-// geminiThinkingByLevel 推理档位写入（1:1 对齐 Kotlin directLevel 分支）。
+// geminiThinkingByLevel 推理档位写入。
 func geminiThinkingByLevel(style model.ThinkingStyle, level model.ReasoningLevel, exec *ResolvedExecution) map[string]any {
 	cfg := map[string]any{}
 	switch style {
@@ -674,7 +665,7 @@ func geminiThinkingByLevel(style model.ThinkingStyle, level model.ReasoningLevel
 	return cfg
 }
 
-// geminiThinkingByIncludeThoughts 仅声明思考回传（1:1 对齐 Kotlin includeThoughts-only 分支）。
+// geminiThinkingByIncludeThoughts 仅声明思考回传。
 func geminiThinkingByIncludeThoughts(style model.ThinkingStyle, include bool) map[string]any {
 	cfg := map[string]any{}
 	switch style {
@@ -689,17 +680,15 @@ func geminiThinkingByIncludeThoughts(style model.ThinkingStyle, include bool) ma
 	return cfg
 }
 
-// setIncludeThoughts 按需写 includeThoughts（1:1 对齐 Kotlin includeThoughts?.let）。
+// setIncludeThoughts 按需写 includeThoughts。
 func setIncludeThoughts(cfg map[string]any, include *bool) {
 	if include != nil {
 		cfg["includeThoughts"] = *include
 	}
 }
 
-// setIncludeThoughtsDefault 写入 includeThoughts，缺省时使用 CMP 的兜底值。
-//
-// CMP 的 LEVEL 样式分支使用 `includeThoughts ?: true`，
-// directLevel 分支使用 `includeThoughts ?: (level != "OFF")`。
+// setIncludeThoughtsDefault 写入 includeThoughts，缺省时使用 fallback 兜底值
+// （LEVEL 样式分支传 true，directLevel 分支传 level != "OFF"）。
 func setIncludeThoughtsDefault(cfg map[string]any, include *bool, fallback bool) {
 	if include != nil {
 		cfg["includeThoughts"] = *include
@@ -708,8 +697,7 @@ func setIncludeThoughtsDefault(cfg map[string]any, include *bool, fallback bool)
 	cfg["includeThoughts"] = fallback
 }
 
-// applyOpenAIChatParams OpenAI Chat Completions 协议参数写回
-// （1:1 对齐 Kotlin OpenAiChatCompletionsCodec.buildBody 参数段）。
+// applyOpenAIChatParams OpenAI Chat Completions 协议参数写回。
 func applyOpenAIChatParams(root map[string]any, exec *ResolvedExecution) {
 	if exec.Temperature != nil {
 		root["temperature"] = *exec.Temperature
@@ -732,8 +720,7 @@ func applyOpenAIChatParams(root map[string]any, exec *ResolvedExecution) {
 	}
 }
 
-// applyOpenAIResponsesParams OpenAI Responses 协议参数写回
-// （1:1 对齐 Kotlin OpenAiResponsesCodec.buildBody 参数段）。
+// applyOpenAIResponsesParams OpenAI Responses 协议参数写回。
 //
 // 该协议的推理档位嵌在 reasoning.effort 里，且 max_tokens 字段名为 max_output_tokens。
 func applyOpenAIResponsesParams(root map[string]any, exec *ResolvedExecution) {
@@ -753,6 +740,6 @@ func applyOpenAIResponsesParams(root map[string]any, exec *ResolvedExecution) {
 				root["reasoning"] = map[string]any{"effort": effort}
 			}
 		}
-		// CMP: disabled 与其它 kind 均不写 reasoning 字段
+		// disabled 与其它 kind 均不写 reasoning 字段
 	}
 }

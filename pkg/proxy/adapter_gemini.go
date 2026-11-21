@@ -7,7 +7,6 @@ import (
 
 // Gemini GenerateContent 请求体构造。
 //
-// 1:1 对齐 CMP `proxy/adapters/GeminiAdapter.buildRequestBody`：
 // contents 角色映射（assistant → model）、functionCall/functionResponse、
 // inlineData、systemInstruction 与 generationConfig（含 thinkingConfig）。
 

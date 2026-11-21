@@ -7,7 +7,6 @@ import { useTranslation } from '../../../i18n';
 
 /**
  * 账号标签与备注管理弹窗
- * （1:1 对齐 CMP `dialogs/AccountTagsDialog.kt`，maxWidth 520）
  *
  * 四个分区：已选标签区（可移除胶囊） → 快速添加新标签 → 从已有标签快速选择 → 个性化备注
  */

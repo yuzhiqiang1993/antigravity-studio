@@ -43,7 +43,7 @@ export interface ProviderEditorDialogProps {
 }
 
 /**
- * 完整服务商向导编辑弹窗（1:1 对齐 CMP `ProviderEditorDialog.kt`）。
+ * 完整服务商向导编辑弹窗。
  *
  * 涵盖：
  * 1. 预设选择（35+ 平台预设模板与分类筛选）；
@@ -161,7 +161,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     markDirty();
   };
 
-  // 已选但未完整配置 Token 上限的模型数量（对齐 CMP hasIncomplete 拦截：存在时禁止保存）
+  // 已选但未完整配置 Token 上限的模型数量
   const hasIncompleteSelected = fetchedModelConfigs.some(
     (config) =>
       selectedModelIds.includes(config.id) &&
@@ -342,7 +342,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     [baseUrl, refreshSuggestedEndpoints, markDirty]
   );
 
-  // 跳过拉取，直接进入模型配置（对齐 CMP：仅基于已有绑定，不注入任何默认模型）
+  // 跳过拉取，直接进入模型配置
   const handleSkipFetch = useCallback(() => {
     markDirty();
     const configs = createManualCatalogConfigs(initialModels);
@@ -461,7 +461,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     }
   }, [baseUrl, buildDraftProvider, fetchedModelConfigs, protocol, selectedModelIds, s.providerModelSelectionHint, markDirty]);
 
-  // Debug：拉取上游模型列表原始报文并交由父级查看（对齐 CMP requestModelCatalogDebug）
+  // Debug：拉取上游模型列表原始报文并交由父级查看
   const [isDebugFetching, setIsDebugFetching] = useState(false);
   const handleDebugCatalog = useCallback(async () => {
     if (!onViewModelCatalog) return;
@@ -526,7 +526,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
       setSaveError('请至少选择或配置一个模型');
       return;
     }
-    // 对齐 CMP handleSave：选中模型缺上下文/输出上限时直接拦截
+    // 选中模型缺上下文/输出上限时直接拦截
     if (hasIncompleteSelected) {
       setSaveError(s.providerTokenLimitRequiredPrompt);
       return;
@@ -582,7 +582,7 @@ export const ProviderEditorDialog: React.FC<ProviderEditorDialogProps> = ({
     onDismiss,
   ]);
 
-  // 脏状态：显式标记或处于非初始空草稿状态（对齐 CMP 退出拦截契约）
+  // 脏状态：显式标记或处于非初始空草稿状态
   const isFormDirty =
     isDirty ||
     (!initialProvider && (Boolean(name.trim()) || Boolean(baseUrl.trim()) || currentStep !== 'SELECT_PRESET')) ||

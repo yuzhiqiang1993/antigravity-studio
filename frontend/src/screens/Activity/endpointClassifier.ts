@@ -102,7 +102,7 @@ function endpointInfo(rawPath: string, text: EndpointText, category: ActivityEnd
 
 /**
  * 按路径解析端点语义（1:1 对齐 `ActivityEndpointRegistry.resolve`）。
- * 匹配顺序与 Kotlin 完全一致：越具体的规则越靠前。
+ * 匹配顺序固定：越具体的规则越靠前。
  */
 export function resolveActivityEndpoint(path: string, isEnglish = false): ActivityEndpointInfo {
   const clean = cleanEndpointDisplayPath(path).toLowerCase();
@@ -221,7 +221,7 @@ export function resolveActivityEndpoint(path: string, isEnglish = false): Activi
   }, isAi ? 'ai_chat' : 'system', isEnglish);
 }
 
-/** 端点视觉分类（1:1 对齐 CMP `ActivityEndpointVisualCategory`）。 */
+/** 端点视觉分类。 */
 export type ActivityEndpointVisualCategory =
   | 'agent_monitoring'
   | 'compression_task'
@@ -240,7 +240,7 @@ export type ActivityEndpointVisualCategory =
   | 'default';
 
 /**
- * 解析日志行的端点视觉分类（1:1 对齐 CMP `ActivityLogRowUiModel` 的 visualCategory）。
+ * 解析日志行的端点视觉分类。
  * 压缩状态优先，其次工具动作；普通 AI 对话归入 ai_chat，其余走 default。
  */
 export function resolveEndpointVisualCategory(log: {
@@ -345,7 +345,7 @@ export interface ActivityToolCall {
   summary?: string;
 }
 
-/** 从 extra_metadata_json 解析出完整的 tool_calls 列表（1:1 对齐 CMP ActivityLog.toolCalls）。 */
+/** 从 extra_metadata_json 解析出完整的 tool_calls 列表。 */
 export function extractToolCalls(extraJson?: string | null): ActivityToolCall[] {
   if (!extraJson) return [];
   try {

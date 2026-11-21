@@ -43,7 +43,7 @@ export interface ProviderModelSelectionStepProps {
 }
 
 /**
- * Provider 模型选择步骤（1:1 对齐 CMP `ProviderModelSelectionStep.kt`）。
+ * Provider 模型选择步骤。
  *
  * - 顶部：搜索框 + 4 种过滤器（全部 / 已选 / 未选 / 待完善）+ 全选 + 手动添加；
  * - 待完善告警条：选中但缺上下文或输出上限的模型数量与快捷跳转；

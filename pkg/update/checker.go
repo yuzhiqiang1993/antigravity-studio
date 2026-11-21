@@ -238,7 +238,7 @@ func BuildResultResolved(release *model.ReleaseInfo, currentVersion, goos, goarc
 
 // IsNewer 判断 remote 是否比 current 新（SemVer 宽松比较）。
 //
-// 对齐 CMP `SemVer.isNewer`：按数值段比较，缺省段视为 0，预发布版本视为更旧。
+// 按数值段比较，缺省段视为 0，预发布版本视为更旧。
 func IsNewer(remote, current string) bool {
 	remoteMain, remotePre := splitPrerelease(remote)
 	currentMain, currentPre := splitPrerelease(current)

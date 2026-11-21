@@ -10,7 +10,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-// WeeklyWeightMultiplier 与 CMP AccountUtilityComparator 保持一致：
+// WeeklyWeightMultiplier
 // 综合紧迫度 = 5h 紧迫分 + 周紧迫分 * 1.5。
 const WeeklyWeightMultiplier = 1.5
 
@@ -115,7 +115,7 @@ func dedupeQuota(items []model.ModelQuotaInfo) []model.ModelQuotaInfo {
 	return out
 }
 
-// pickLowestQuota 选取剩余比例最低的槽位（耗尽优先），与 CMP 的 minWith 语义一致。
+// pickLowestQuota 选取剩余比例最低的槽位（耗尽优先）。
 func pickLowestQuota(items []model.ModelQuotaInfo) *model.ModelQuotaInfo {
 	if len(items) == 0 {
 		return nil
@@ -167,7 +167,7 @@ func QuotaIsLow(q model.ModelQuotaInfo, thresholdPercent int) bool {
 		frac <= float64(thresholdPercent)/100.0
 }
 
-// IsQuotaZero 判定账号在指定模型族上的配额是否真正清零 (0%，1:1 对齐 CMP AccountQuotaEvaluator.isQuotaZero)
+// IsQuotaZero 判定账号在指定模型族上的配额是否真正清零 (0%)
 func IsQuotaZero(snap *model.AccountQuotaSnapshot, family string) bool {
 	if snap == nil || snap.IsForbidden || snap.IsError {
 		return false
@@ -213,7 +213,7 @@ func HasDepletedQuotaBucket(snap *model.AccountQuotaSnapshot, family string) boo
 	return false
 }
 
-// IsAccountBelowThreshold 判定账号在指定模型族上的配额是否低于安全门槛（1:1 对齐 CMP AccountQuotaEvaluator.isAccountBelowThreshold）
+// IsAccountBelowThreshold 判定账号在指定模型族上的配额是否低于安全门槛
 func IsAccountBelowThreshold(snap *model.AccountQuotaSnapshot, family string, thresholdPercent int) bool {
 	if snap == nil || snap.IsForbidden || snap.IsError {
 		return false
@@ -373,7 +373,7 @@ func isEligibleForHealthyRoutingPool(
 	return weekly != nil
 }
 
-// HasFiveHourQuotaRemaining 与 CMP hasFiveHourQuotaRemaining 对齐：
+// HasFiveHourQuotaRemaining
 // 限流账号直接不可用；周额度耗尽则不可用；5h 桶任一非零即可用。
 func HasFiveHourQuotaRemaining(
 	snap *model.AccountQuotaSnapshot,

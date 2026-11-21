@@ -6,7 +6,6 @@ import { AccountAnomaly } from '../types';
 
 /**
  * 账号异常详情与操作建议弹窗
- * （1:1 对齐 CMP `dialogs/AccountAnomalyDialog.kt`，maxWidth 540）
  *
  * 为用户提供可操作的诊断指引：
  * 1. 结构化建议与官方安全验证直达外链复制；

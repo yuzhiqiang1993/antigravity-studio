@@ -13,10 +13,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
-// Claude 资格筛查服务。
-//
-// 1:1 对齐 Kotlin `application/.../account/ClaudeScreeningService.kt` 与
-// `proxy/.../screening/DefaultClaudeScreeningPort.kt`：
+// Claude 资格筛查服务：
 //   - 候选模型从官方目录动态提取 Claude 族；
 //   - 多轮发信 + 并发度受控；
 //   - 四态判定：AVAILABLE / RATE_LIMITED / UNTESTED / RESTRICTED，
@@ -138,7 +135,7 @@ func (s *ClaudeScreeningService) GetProgress() ClaudeScreeningProgress {
 	return s.cloneProgressLocked()
 }
 
-// PrepareScreening 初始化筛查状态（1:1 对齐 Kotlin prepareScreening）。
+// PrepareScreening 初始化筛查状态。
 //
 // 默认选中条件：已有状态沿用其选中态，否则以 refreshToken 非空为准。
 func (s *ClaudeScreeningService) PrepareScreening(accounts []model.AccountInfo, defaultRounds, modelCount int) {
@@ -227,7 +224,7 @@ type ScreeningOptions struct {
 	Concurrency int
 }
 
-// StartScreening 启动筛查（1:1 对齐 Kotlin startScreening）。
+// StartScreening 启动筛查。
 //
 // accounts 为候选账号全集，实际只跑其中被选中的账号。
 // 返回 nil 表示未能启动（已在运行 / 无候选模型 / 无选中账号）。
@@ -276,7 +273,7 @@ func (s *ClaudeScreeningService) StartScreening(ctx context.Context, accounts []
 	return nil
 }
 
-// StopScreening 中止筛查（1:1 对齐 Kotlin stopScreening）。
+// StopScreening 中止筛查。
 func (s *ClaudeScreeningService) StopScreening() {
 	s.mu.Lock()
 	cancel := s.cancel
@@ -370,7 +367,7 @@ func (s *ClaudeScreeningService) screenOne(ctx context.Context, acc model.Accoun
 
 	if err != nil {
 		var assigned model.ProviderStatus
-		// 四态判定：与 Kotlin 完全一致
+		// 四态判定：
 		var rateLimitErr *RateLimitedError
 		isRateLimited := errors.As(err, &rateLimitErr) || strings.Contains(err.Error(), "429")
 		isNetworkOrServer := isNetworkOrServerError(err)
@@ -496,7 +493,7 @@ func (s *ClaudeScreeningService) emitProgress(prog ClaudeScreeningProgress, seq 
 	s.deps.OnProgress(prog)
 }
 
-// ApplyScreeningResults 批量回写筛查结果（1:1 对齐 Kotlin applyScreeningResults）。
+// ApplyScreeningResults 批量回写筛查结果。
 func (s *ClaudeScreeningService) ApplyScreeningResults() (int, error) {
 	s.mu.Lock()
 	updates := map[string]model.ProviderStatus{}

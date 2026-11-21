@@ -2,7 +2,7 @@ package model
 
 import "time"
 
-// SessionFlowPhase 表示在途请求的状态机阶段（对齐 Kotlin RouteTopologyModels.kt）
+// SessionFlowPhase 表示在途请求的状态机阶段
 type SessionFlowPhase string
 
 const (

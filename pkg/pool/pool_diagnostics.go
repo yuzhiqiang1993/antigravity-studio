@@ -8,7 +8,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-// ResetToHostActive 清空全部冷却、断路器、接力代跑与会话绑定，恢复由主账号原生服务（1:1 对齐 CMP AccountPoolManager.resetToHostActive）
+// ResetToHostActive 清空全部冷却、断路器、接力代跑与会话绑定，恢复由主账号原生服务
 func (p *AccountPool) ResetToHostActive() {
 	p.selectorMu.Lock()
 	defer p.selectorMu.Unlock()
@@ -26,7 +26,7 @@ func (p *AccountPool) ResetToHostActive() {
 	}
 }
 
-// GetHostServingAccounts 返回宿主主号到当前代跑服务账号的映射（对齐 CMP hostServingAccounts）
+// GetHostServingAccounts 返回宿主主号到当前代跑服务账号的映射
 func (p *AccountPool) GetHostServingAccounts() map[string]string {
 	strategy := effectivePoolStrategy(p.getRelayConfig(), p.GetStrategy())
 	if state, ok := p.selectors.Get(strategy).(selectorServingReporter); ok {
@@ -35,7 +35,7 @@ func (p *AccountPool) GetHostServingAccounts() map[string]string {
 	return make(map[string]string)
 }
 
-// GetAllServingAccountIDs 返回当前承担代跑职责的全部服务账号 ID（对齐 CMP allServingAccountIds）
+// GetAllServingAccountIDs 返回当前承担代跑职责的全部服务账号 ID
 func (p *AccountPool) GetAllServingAccountIDs() []string {
 	strategy := effectivePoolStrategy(p.getRelayConfig(), p.GetStrategy())
 	if state, ok := p.selectors.Get(strategy).(selectorServingReporter); ok {
@@ -44,7 +44,7 @@ func (p *AccountPool) GetAllServingAccountIDs() []string {
 	return nil
 }
 
-// GetActiveRelayAssignments 返回结构化的活跃代跑绑定列表（对齐 CMP activeRelayAssignments）
+// GetActiveRelayAssignments 返回结构化的活跃代跑绑定列表
 func (p *AccountPool) GetActiveRelayAssignments() []model.RelayServingAssignment {
 	strategy := effectivePoolStrategy(p.getRelayConfig(), p.GetStrategy())
 	if state, ok := p.selectors.Get(strategy).(selectorServingReporter); ok {
@@ -92,7 +92,7 @@ func (p *AccountPool) GetCooldownScopesByAccount() map[string][]string {
 	return out
 }
 
-// AnnotateSuspendedReasons 为代跑绑定补齐宿主让位原因（1:1 对齐 CMP 卡片挂起标签的分层口径）。
+// AnnotateSuspendedReasons 为代跑绑定补齐宿主让位原因。
 // 只在接力策略生效时标注；故障转移区分限流冷却与额度锁，重置优先一律为临期让位。
 func (p *AccountPool) AnnotateSuspendedReasons(assignments []model.RelayServingAssignment) []model.RelayServingAssignment {
 	cfg := p.getRelayConfig()
@@ -128,7 +128,7 @@ func (p *AccountPool) AnnotateSuspendedReasons(assignments []model.RelayServingA
 	return annotated
 }
 
-// GetSessionServingAccounts 返回会话隔离模式下各会话绑定的服务账号（对齐 CMP sessionServingAccounts）
+// GetSessionServingAccounts 返回会话隔离模式下各会话绑定的服务账号
 func (p *AccountPool) GetSessionServingAccounts() map[string]string {
 	if state, ok := p.selectors.Get(model.StrategyStickySession).(selectorSessionBindings); ok {
 		return state.CurrentBindings()
@@ -136,7 +136,7 @@ func (p *AccountPool) GetSessionServingAccounts() map[string]string {
 	return make(map[string]string)
 }
 
-// CheckAndRestoreHostRelay 主动检查并恢复宿主主号服务（1:1 对齐 CMP AccountPoolManager.checkAndRestoreHostRelay）
+// CheckAndRestoreHostRelay 主动检查并恢复宿主主号服务
 func (p *AccountPool) CheckAndRestoreHostRelay() {
 	var accounts []model.AccountInfo
 	if p.accountStore != nil {
@@ -288,7 +288,7 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 	}
 }
 
-// ResolvePreflightNoAccountReason 诊断预检无可用账号的深层根因（1:1 对齐 CMP AccountPoolManager.resolvePreflightNoAccountReason）
+// ResolvePreflightNoAccountReason 诊断预检无可用账号的深层根因
 func (p *AccountPool) ResolvePreflightNoAccountReason(family, modelID string) string {
 	if p.accountStore == nil {
 		return model.PreflightNoAccountReasonNoAccounts

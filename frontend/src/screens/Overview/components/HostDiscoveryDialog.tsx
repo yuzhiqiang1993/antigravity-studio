@@ -47,8 +47,7 @@ const DISCOVERY_HOSTS: HostDiscoveryMeta[] = [
 ];
 
 /**
- * 宿主生态全景发现对话框 (HostDiscoveryDialog):
- * 1:1 对齐 CMP `ui/.../dialogs/HostDiscoveryDialog.kt`。
+ * 宿主生态全景发现对话框 (HostDiscoveryDialog)。
  */
 export const HostDiscoveryDialog: React.FC<HostDiscoveryDialogProps> = ({
   hosts,

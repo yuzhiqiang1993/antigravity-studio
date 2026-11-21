@@ -30,7 +30,7 @@ type AccountRiskSummary struct {
 
 const proxyRiskConsecutiveTransportThreshold = 3
 
-// DefaultBaselineLatencyMs 与 CMP AccountTelemetryTracker 对齐的基线延迟。
+// DefaultBaselineLatencyMs 遥测基线延迟（毫秒）。
 const DefaultBaselineLatencyMs = 400.0
 
 // AccountTelemetryTracker EWMA 遥测性能追踪器
@@ -56,7 +56,7 @@ func clamp(val, minVal, maxVal float64) float64 {
 }
 
 // RecordObservation 记录一次请求执行结果（耗时与是否成功）。
-// 与 CMP 对齐：首次观测以 baseline 400ms / 100% 成功率为起点，按 alpha 平滑纳入，
+// 首次观测以 baseline 400ms / 100% 成功率为起点，按 alpha 平滑纳入，
 // 避免首请求直接把历史基线冲成瞬时值。
 func (t *AccountTelemetryTracker) RecordObservation(accountID string, durationMs int64, isSuccess bool, group ...string) {
 	if accountID == "" {

@@ -16,13 +16,13 @@ import {
 } from './activityRow';
 import { parseCompressionState } from './endpointClassifier';
 
-/** 超长报文渲染保护阈值（1:1 对齐 CMP ActivityDetailPayloadBlocks 的 MAX_SAFE_RENDER_CHARS）。 */
+/** 超长报文渲染保护阈值。 */
 export const MAX_SAFE_RENDER_CHARS = 24_000;
 
 /** cURL 中请求体命令行长度上限：超过则改用 --data @-（避免命令行过长）。 */
 export const MAX_INLINE_BODY_CHARS = 2000;
 
-/** error_source 语义中文化（1:1 对齐 CMP ErrorSource 的展示口径）。 */
+/** error_source 语义中文化。 */
 export const ERROR_SOURCE_LABELS: Record<string, string> = {
   UPSTREAM_RESPONSE: '上游响应错误',
   UPSTREAM_TRANSPORT: '上游网络传输错误',
@@ -58,7 +58,7 @@ export function tryPrettyJson(raw: string): string {
   }
 }
 
-/** cURL 请求头黑名单（1:1 对齐 CMP CurlCommandGenerator 的 skip 集）。 */
+/** cURL 请求头黑名单。 */
 export const CURL_SKIP_HEADERS = new Set([
   'content-length',
   'host',
@@ -74,7 +74,7 @@ export function shellQuote(value: string): string {
 }
 
 /**
- * 组装可离线复现的 cURL 命令（1:1 对齐 CMP CurlCommandGenerator）：
+ * 组装可离线复现的 cURL 命令：
  * 本地代理地址 + 原始方法与路径 + 脱敏后的请求头 + 请求体。
  */
 export function buildCurlCommand(log: ActivityLog, payload: ActivityPayload | null): string {
@@ -114,7 +114,7 @@ export const TEXT_PRIMARY = 'var(--studio-text-primary, #0F172A)';
 export const TEXT_SECONDARY = 'var(--studio-text-secondary, #334155)';
 export const TEXT_TERTIARY = 'var(--studio-text-tertiary, #475569)';
 
-/** 空值用 `—`，其余用千分位（与 CMP `formatTokens` 的缺失语义一致）。 */
+/** 空值用 `—`，其余用千分位。 */
 export function formatTokens(value?: number | null): string {
   return value == null || value < 0 ? '—' : value.toLocaleString('en-US');
 }
@@ -198,7 +198,7 @@ export function parseActivityExtraMetadata(raw?: string | null): Record<string, 
   }
 }
 
-/** 计算缓存命中率：分母含缓存写入（1:1 对齐 CMP calculateCacheHitRate）。 */
+/** 计算缓存命中率：分母含缓存写入。 */
 export function calculateActivityCacheHitRate(log: ActivityLog): number | null {
   const inputTokens = log.input_tokens;
   const cacheRead = log.cache_read_tokens;

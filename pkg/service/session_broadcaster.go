@@ -12,7 +12,7 @@ import (
 //
 // 中枢拓扑的请求/响应光球依赖实时阶段（DISPATCHING → THINKING → STREAMING_BACK）；
 // 仅靠 5s 汇总轮询会让光球错过发球窗口、阶段滞后。
-// 这里补齐事件驱动链路（对齐 CMP 的 active sessions 推送）。
+// 这里补齐事件驱动链路。
 type SessionBroadcaster struct {
 	registry *proxy.InFlightRegistry
 	bus      *EventBus

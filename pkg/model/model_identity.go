@@ -7,10 +7,8 @@ import (
 )
 
 // 模型身份解析工具集。
-//
-// 1:1 对齐 Kotlin `core/model/.../domain/model/ModelIdentity.kt`。
 
-// ReasoningLevelPriority 分层档位优选顺序（1:1 对齐 `ModelIdentity.REASONING_LEVEL_PRIORITY`）。
+// ReasoningLevelPriority 分层档位优选顺序。
 var ReasoningLevelPriority = []ReasoningLevel{
 	ReasoningLevelHigh,
 	ReasoningLevelMedium,
@@ -22,7 +20,7 @@ var ReasoningLevelPriority = []ReasoningLevel{
 	ReasoningLevelOff,
 }
 
-// reasoningLevelSuffixes 推理档位后缀表，顺序与 Kotlin `stripReasoningLevelSuffix` 完全一致。
+// reasoningLevelSuffixes 推理档位后缀表（长前缀优先，避免误截短后缀）。
 var reasoningLevelSuffixes = []string{
 	"-extra-low", "-adaptive", "-x-high", "-x_high", "-xhigh", "-medium",
 	"-standard", "-minimal", "-thinking", "-direct", "-default", "-auto",
@@ -132,11 +130,9 @@ func (p SubagentModelPolicy) OverridesCatalog() bool {
 	return false
 }
 
-// ResolveEffectiveCompressionPolicy 按真实容量约束校正压缩策略（1:1 对齐
-// Kotlin `ModelCompressionPolicy.resolveEffective(capacity, outputTokenLimit)`）。
+// ResolveEffectiveCompressionPolicy 按真实容量约束校正压缩策略。
 //
-// 边界与 Kotlin 完全一致：容量 < 2 或输出上限 <= 0 时返回 nil，
-// 校正后的 maxTokenLimit < 2、maxOutputTokens <= 0、tokenThreshold <= 0 同样返回 nil。
+// 容量 < 2、输出上限 <= 0，或校正后的 maxTokenLimit < 2、maxOutputTokens <= 0、tokenThreshold <= 0 时均返回 nil。
 func ResolveEffectiveCompressionPolicy(policy *ModelCompressionPolicy, capacity *int64, outputTokenLimit *int64) *ModelCompressionPolicy {
 	if policy == nil {
 		return nil
@@ -176,7 +172,7 @@ func ResolveEffectiveCompressionPolicy(policy *ModelCompressionPolicy, capacity 
 	return &resolved
 }
 
-// EffectiveDisplayName 返回绑定的有效展示名（1:1 对齐 Kotlin `ProviderModelBinding.effectiveName`）。
+// EffectiveDisplayName 返回绑定的有效展示名。
 func (b ProviderModelBinding) EffectiveDisplayName() string {
 	if strings.TrimSpace(b.DisplayName) != "" {
 		return b.DisplayName
@@ -184,19 +180,17 @@ func (b ProviderModelBinding) EffectiveDisplayName() string {
 	return b.ProviderModelID
 }
 
-// contextWindowSuffixRegex 上下文窗口后缀正则（1:1 对齐 CMP CONTEXT_WINDOW_SUFFIX_REGEX）。
+// contextWindowSuffixRegex 上下文窗口后缀正则。
 var contextWindowSuffixRegex = regexp.MustCompile(`(?i)\[\s*\d+(?:\.\d+)?[kmgt]?\s*\]`)
 
-// StripContextWindowSuffix 去掉模型 ID 尾部的上下文窗口标记
-// （1:1 对齐 Kotlin `ModelIdentity.stripContextWindowSuffix`）。
+// StripContextWindowSuffix 去掉模型 ID 尾部的上下文窗口标记。
 //
 // 例："gpt-4o[128k]" -> "gpt-4o"；"claude[1m]" -> "claude"。
 func StripContextWindowSuffix(modelID string) string {
 	return strings.TrimSpace(contextWindowSuffixRegex.ReplaceAllString(modelID, ""))
 }
 
-// AcceptedIDs 返回变体可被请求命中的全部 ID 形式
-// （1:1 对齐 Kotlin `ModelIdentity.acceptedIds`）。
+// AcceptedIDs 返回变体可被请求命中的全部 ID 形式。
 //
 // 依次纳入 variantId、runtimeModelId、catalogKey，并各自附上去掉
 // 上下文窗口后缀的形式，保证 "[128k]" 之类的请求也能命中。

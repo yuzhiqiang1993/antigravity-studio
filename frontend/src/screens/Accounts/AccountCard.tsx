@@ -1104,7 +1104,7 @@ export interface AccountCardProps {
 }
 
 /**
- * Antigravity Studio 现代化账号卡片（1:1 对齐 CMP `components/StudioAccountCard.kt`）
+ * Antigravity Studio 现代化账号卡片
  *
  * 结构：身份行（邮箱 + 备注 + 订阅徽章）→ 环形配额矩阵（含运行时状态徽章）→ 底部时间戳与操作栏。
  * 活跃服务时叠加跑马灯流光边框与呼吸光晕。

@@ -3,7 +3,7 @@ import { Sparkles, Brain, Boxes, Terminal, Cloud, Server } from 'lucide-react';
 import type { ModelBrandDescriptor, ModelBrandId } from '../types';
 
 /**
- * 模型品牌定义表（1:1 对齐 CMP `ModelBrand` 枚举）。
+ * 模型品牌定义表。
  *
  * 颜色统一走 `index.css` 已就绪的 `--studio-brand-*` 变量，暗色主题自动跟随。
  */
@@ -53,7 +53,7 @@ function matchBrandFromProtocolHints(vendor?: string | null, apiProvider?: strin
 }
 
 /**
- * 依据模型名称与协议归属元数据推断品牌（1:1 对齐 CMP `ModelBrand.fromModelName` + 协议回退）。
+ * 依据模型名称与协议归属元数据推断品牌。
  *
  * 优先识别模型自身名称/ID 家族标记；若名称未含家族词（如 `Orchestrator (Argon)`），
  * 再依据 `provider_vendor` / `catalog_api_provider` 判定品牌。
@@ -68,13 +68,13 @@ export function resolveModelBrand(name: string, hints?: ModelBrandHints): ModelB
 
 export interface ModelBrandChipProps {
   brand: ModelBrandId;
-  /** 图标容器尺寸，默认 36px（1:1 对齐 CMP 卡片头 36dp 微胶囊） */
+  /** 图标容器尺寸，默认 36px */
   size?: number;
   className?: string;
 }
 
 /**
- * 品牌微胶囊图标（1:1 对齐 CMP `UniversalModelCard` 头部）：
+ * 品牌微胶囊图标：
  * 10px 圆角容器 + 12% 品牌色底 + 品牌色图标。
  */
 export const ModelBrandChip: React.FC<ModelBrandChipProps> = ({ brand, size = 36, className }) => {

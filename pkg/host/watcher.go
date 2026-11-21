@@ -10,8 +10,7 @@ import (
 
 // HostWatcher 宿主状态监视器。
 //
-// CMP 用 HostFileWatcher + HostProcessWatcher 做事件推送；Go 版先用
-// 固定间隔轮询 + 状态指纹比对实现同等语义（跨平台、零额外依赖）：
+// 采用固定间隔轮询 + 状态指纹比对（跨平台、零额外依赖）：
 // 只有宿主安装/运行/接管状态真正变化时才向上层广播，避免事件风暴。
 type HostWatcher struct {
 	detect   func(context.Context) []model.HostDetailedStatus

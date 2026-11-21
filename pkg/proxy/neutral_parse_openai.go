@@ -114,7 +114,7 @@ func parseOpenAIChatNeutral(root, payload map[string]any, streamHint bool, diag 
 		}
 		switch strings.ToLower(stringValue(tool, "type")) {
 		case "namespace":
-			// Responses 命名空间工具：扁平化为 ns__name（1:1 对齐 CMP readTools）
+			// Responses 命名空间工具：扁平化为 ns__name
 			ns := firstStringValue([]string{"namespace", "name"}, tool)
 			if ns == "" {
 				ns = "ns"

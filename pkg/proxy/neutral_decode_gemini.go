@@ -7,7 +7,6 @@ import (
 
 // Gemini GenerateContent 上游响应解码。
 //
-// 1:1 对齐 CMP `GeminiAdapter` 的流式/非流式解析：
 // candidates[].content.parts（text / thought / functionCall / inlineData）与 usageMetadata。
 
 // DecodeGeminiChunk 解析单个 Gemini SSE data 负载。

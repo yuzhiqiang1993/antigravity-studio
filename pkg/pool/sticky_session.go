@@ -24,7 +24,7 @@ type lruItem struct {
 
 // StickySessionAccountSelector 基于 1000 容量 LRU 的粘性会话选择器。
 //
-// 与 CMP 对齐：会话绑定长期保留（仅受容量 LRU 淘汰），不设置空闲 TTL，
+// 会话绑定长期保留（仅受容量 LRU 淘汰），不设置空闲 TTL，
 // 以最大化守护上游 Prompt Cache；子代理统一穿透到父会话 Key。
 type StickySessionAccountSelector struct {
 	mu                    sync.Mutex
@@ -196,7 +196,7 @@ func (s *StickySessionAccountSelector) Clear() {
 	s.bindingCounts = make(map[string]map[string]int)
 }
 
-// CurrentBindings 返回当前全部活跃会话绑定（对齐 CMP sessionServingAccounts）
+// CurrentBindings 返回当前全部活跃会话绑定
 func (s *StickySessionAccountSelector) CurrentBindings() map[string]string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -236,7 +236,7 @@ func (s *StickySessionAccountSelector) InvalidateAccount(accountID string) {
 }
 
 // InvalidateAccountFamily 废除某个账号在指定模型族（含 default）上的绑定，
-// 保留该账号在其它模型族上的粘性映射（对齐 CMP removeBindingsForAccount）。
+// 保留该账号在其它模型族上的粘性映射。
 func (s *StickySessionAccountSelector) InvalidateAccountFamily(accountID, family string) {
 	if accountID == "" {
 		return
@@ -321,7 +321,6 @@ func (s *StickySessionAccountSelector) SelectAccount(
 	threshold := s.thresholdPercent
 
 	// 辅助任务（标题生成 / 终端分类器）：只复用已有绑定，绝不占用新的会话账号。
-	// 对齐 CMP StickySessionAccountSelector 场景 B。
 	if dCtx.IsAuxiliaryTask {
 		if effectiveSessionID != "" {
 			if boundAccID, ok := s.getBoundAccountLocked(effectiveSessionID, family); ok {

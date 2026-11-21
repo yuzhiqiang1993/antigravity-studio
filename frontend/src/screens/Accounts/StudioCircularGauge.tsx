@@ -2,11 +2,11 @@ import React from 'react';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 
 /**
- * 环形配额仪表盘（1:1 对齐 CMP `animation/StudioCircularGauge.kt`）
+ * 环形配额仪表盘
  *
  * - SVG 双环：底层轨道 + 前景进度弧；
  * - 从 12 点方向顺时针绘制；
- * - 百分比变化时以 400ms 缓动平滑过渡（对齐 CMP Spring 弹性动画）；
+ * - 百分比变化时以 400ms 缓动平滑过渡；
  * - 尊重应用与系统的减少动态偏好。
  */
 export interface StudioCircularGaugeProps {
@@ -14,7 +14,7 @@ export interface StudioCircularGaugeProps {
   percentage: number;
   /** 前景弧颜色（CSS 颜色值） */
   barColor: string;
-  /** 直径（px），默认 26（对齐 StudioDesignTokens.Sizes 与 CMP 卡片用量） */
+  /** 直径（px），默认 26 */
   size?: number;
   /** 线宽（px），默认 4.5 */
   strokeWidth?: number;
@@ -76,7 +76,7 @@ export const StudioCircularGauge: React.FC<StudioCircularGaugeProps> = ({
 };
 
 /**
- * 平滑记忆数字动画（1:1 对齐 CMP `rememberAnimatedQuotaPercentage`）
+ * 平滑记忆数字动画
  */
 export function useAnimatedQuotaPercentage(target: number, _duration: number = 400): number {
   return target;

@@ -9,14 +9,13 @@ import (
 
 // Anthropic Messages 请求体构造。
 //
-// 1:1 对齐 CMP `proxy/adapters/AnthropicAdapter.buildRequestBody`：
 // 顶层 system、messages 内容块（text / image / document / tool_use / tool_result）、
 // max_tokens 必填与思考预算钳位、开启 thinking 时清洗采样参数。
 
-// anthropicDefaultMaxTokens Anthropic 协议要求 max_tokens 必填，缺省 4096（对齐 CMP）。
+// anthropicDefaultMaxTokens Anthropic 协议要求 max_tokens 必填，缺省 4096。
 const anthropicDefaultMaxTokens = 4096
 
-// anthropicMinThinkingBudget 思考预算下限（对齐 CMP 钳位规则）。
+// anthropicMinThinkingBudget 思考预算下限。
 const anthropicMinThinkingBudget = 1024
 
 // anthropicProtectedKeys 不允许被 extra_body 覆盖的字段。

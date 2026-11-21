@@ -12,7 +12,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-// 宿主活跃态防抖宽限期，对齐 Kotlin DefaultHostAccountService。
+// 宿主活跃态防抖宽限期。
 const hostActiveGracePeriod = 60 * time.Second
 
 type hostAccountActivity struct {
@@ -22,7 +22,6 @@ type hostAccountActivity struct {
 
 // HostAccountSyncService 宿主账号同步与活跃态感知。
 //
-// 对齐 Kotlin DefaultHostAccountService：
 //   - 周期探测 IDE / App / CLI 的真实登录账号；
 //   - 活跃态带 60s 宽限期，避免系统命令或网络抖动导致 UI 掉标闪烁；
 //   - 自动把宿主已登录账号导入 Studio 账号池（含 refresh_token 补齐）；
@@ -155,7 +154,7 @@ func (s *HostAccountSyncService) lockSync(ctx context.Context) error {
 	return s.syncMu.LockContext(ctx)
 }
 
-// PrepareForSwitch 在切号前失效旧探测证据（对齐 KMP prepareForSwitch）。
+// PrepareForSwitch 在切号前失效旧探测证据。
 // 仅保留旧 API 语义，不阻止新同步；完整切号事务应使用 BeginSwitch / EndSwitch。
 func (s *HostAccountSyncService) PrepareForSwitch(appCli, ide bool) {
 	if !appCli && !ide {
@@ -319,7 +318,7 @@ func (s *HostAccountSyncService) SyncContext(ctx context.Context) error {
 		(!wasIDEWithinGrace && ideEvidence.RuntimeProfile != nil) ||
 		(!wasAppCliWithinGrace && appCliEvidence.RuntimeProfile != nil)
 
-	// 自动导入宿主账号（对齐 KMP syncHostAccounts）
+	// 自动导入宿主账号
 	if profile := ideEvidence.Profile(); profile != nil {
 		s.importHostProfile(*profile, ideEvidence.RuntimeProfile != nil)
 	}

@@ -23,7 +23,7 @@ export interface SubagentModelSettingsSectionProps {
   onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => void;
 }
 
-/** 子代理模型策略设置节（对齐 CMP 三种执行策略与实时候选模型）。 */
+/** 子代理模型策略设置节。 */
 export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSectionProps> = ({
   config,
   onUpdateConfig,

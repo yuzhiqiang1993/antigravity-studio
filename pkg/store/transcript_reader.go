@@ -15,7 +15,7 @@ import (
 )
 
 // ReadTranscriptEntries 从 brain/<id>/.system_generated/logs/transcript.jsonl (或 transcript_full.jsonl)
-// 流式提取会话用量条目（1:1 对齐 CMP UsageExtractor.extractEntriesFromTranscript）。
+// 流式提取会话用量条目。
 func ReadTranscriptEntries(transcriptPath string, conversationID string, appSource string) ([]ParsedEntry, string, error) {
 	fi, err := os.Stat(transcriptPath)
 	if err != nil {

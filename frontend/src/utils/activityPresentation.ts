@@ -1,7 +1,7 @@
 /**
  * 首个有效输出的耗时：优先首字，缺失时回退首文本。
  *
- * 1:1 对齐 CMP `ActivityLogRowUiModel.kt:238`（`firstTokenMs ?: firstTextMs`）。
+ * 238`（`firstTokenMs ?: firstTextMs`）。
  * 0 仍是 Go 历史数据的“未观测”哨兵，所以只有 >0 才视为有效值。
  */
 export function activityFirstOutputMs(log: {
@@ -16,7 +16,7 @@ export function activityFirstOutputMs(log: {
 /**
  * 可信的生成速率：只接受 Version 5 且无不可测原因的样本。
  *
- * 1:1 对齐 CMP `ActivityMetrics.kt:99-103`，避免把历史 v4 口径或缓冲倾泻值
+ * 99-103`，避免把历史 v4 口径或缓冲倾泻值
  * 当成当前生成速率展示。
  */
 export function activityGenerationTps(log: {

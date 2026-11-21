@@ -5,8 +5,7 @@ import type { ModelLatencyOverview } from '../../mygo';
 export type { ModelLatencyStat };
 
 /**
- * 模型耗时统计计算（1:1 对齐 CMP `ActivityScreenData.kt` 的
- * `calculateModelLatencyStats` / `firstTokenSamples` / `throughputSamples`）。
+ * 模型耗时统计计算。
  *
  * 全部指标均由真实活动日志推导，不做任何估算或填充。
  */
@@ -31,14 +30,14 @@ export interface LatencyLogLike {
   error_message?: string | null;
 }
 
-/** 模型身份解析结果（对齐 CMP `ModelIdentity` 的消费字段）。 */
+/** 模型身份解析结果。 */
 export interface ResolvedModelIdentity {
   primaryModelId: string;
   displayName?: string | null;
   detailedDisplayName?: string | null;
 }
 
-/** 解析 `model_identity_json`（1:1 对齐 CMP `log.modelIdentity`）。 */
+/** 解析 `model_identity_json`。 */
 export function resolveModelIdentity(log: LatencyLogLike): ResolvedModelIdentity | null {
   const raw = log.model_identity_json;
   if (raw && raw.trim() !== '') {
@@ -90,7 +89,7 @@ function isSuccess(log: LatencyLogLike): boolean {
     !isStudioSessionTitle(log);
 }
 
-/** 首字样本：仅统计已完成的成功请求；0ms 是有效样本（1:1 对齐 CMP `firstTokenSamples`）。 */
+/** 首字样本：仅统计已完成的成功请求；0ms 是有效样本。 */
 export function firstTokenSamples(logs: LatencyLogLike[]): number[] {
   return logs
     .filter((log) => isSuccess(log))
@@ -98,7 +97,7 @@ export function firstTokenSamples(logs: LatencyLogLike[]): number[] {
     .filter((value): value is number => typeof value === 'number' && value >= 0);
 }
 
-/** 生成速率样本：仅取 Version 5 且无不可测原因的有效值（1:1 对齐 CMP `generationTokensPerSecond`）。 */
+/** 生成速率样本：仅取 Version 5 且无不可测原因的有效值。 */
 export function throughputSamples(logs: LatencyLogLike[]): number[] {
   return logs
     .filter((log) => isSuccess(log))
@@ -107,14 +106,14 @@ export function throughputSamples(logs: LatencyLogLike[]): number[] {
     .filter((value): value is number => typeof value === 'number' && value > 0);
 }
 
-/** 平均生成速率：逐条已校验样本的算术平均（1:1 对齐 CMP `averageGenerationTokensPerSecond`）。 */
+/** 平均生成速率：逐条已校验样本的算术平均。 */
 export function averageGenerationTokensPerSecond(logs: LatencyLogLike[]): number | null {
   const samples = throughputSamples(logs);
   if (samples.length === 0) return null;
   return samples.reduce((sum, value) => sum + value, 0) / samples.length;
 }
 
-/** 整数百分位（1:1 对齐 CMP `calculatePercentile`，ceil 取位）。 */
+/** 整数百分位。 */
 export function calculatePercentile(values: number[], percentile: number): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
@@ -125,13 +124,13 @@ export function calculatePercentile(values: number[], percentile: number): numbe
   return sorted[index];
 }
 
-/** 浮点百分位（1:1 对齐 CMP `calculateDoublePercentile`）。 */
+/** 浮点百分位。 */
 function calculateDoublePercentile(values: number[], percentile: number): number | null {
   return values.length === 0 ? null : calculatePercentile(values, percentile);
 }
 
 /**
- * 计算全量模型耗时统计（1:1 对齐 CMP `calculateModelLatencyStats`）。
+ * 计算全量模型耗时统计。
  *
  * 排序：有样本者优先 → 请求总数降序 → 首字均值 / 总耗时均值升序。
  */
@@ -212,7 +211,7 @@ function average(values: number[]): number {
   return Math.trunc(values.reduce((sum, value) => sum + value, 0) / values.length);
 }
 
-/** 汇总指标（1:1 对齐 CMP `ModelLatencyOverallSummary`）。 */
+/** 汇总指标。 */
 export interface OverallSummary {
   validStats: ModelLatencyStat[];
   totalCompletedRequests: number;
@@ -376,10 +375,10 @@ export function sortModelLatencyStats(
   });
 }
 
-/** 延迟等级（1:1 对齐 CMP `LatencyTier`）。 */
+/** 延迟等级。 */
 export type LatencyTier = 'FAST' | 'MODERATE' | 'SLOW';
 
-/** 首字响应等级：≤2s 正常 / ≤5s 偏慢 / >5s 很慢（1:1 对齐 CMP `getFirstTokenLatencyTier`）。 */
+/** 首字响应等级：≤2s 正常 / ≤5s 偏慢 / >5s 很慢。 */
 export function getFirstTokenLatencyTier(ttftMs?: number | null): LatencyTier | null {
   if (ttftMs === undefined || ttftMs === null || ttftMs <= 0) return null;
   if (ttftMs <= 2000) return 'FAST';
@@ -387,7 +386,7 @@ export function getFirstTokenLatencyTier(ttftMs?: number | null): LatencyTier | 
   return 'SLOW';
 }
 
-/** 总耗时等级：≤5s 正常 / ≤15s 偏慢 / >15s 很慢（1:1 对齐 CMP `getDurationLatencyTier`）。 */
+/** 总耗时等级：≤5s 正常 / ≤15s 偏慢 / >15s 很慢。 */
 export function getDurationLatencyTier(durationMs?: number | null): LatencyTier | null {
   if (durationMs === undefined || durationMs === null || durationMs <= 0) return null;
   if (durationMs <= 5000) return 'FAST';
@@ -395,7 +394,7 @@ export function getDurationLatencyTier(durationMs?: number | null): LatencyTier 
   return 'SLOW';
 }
 
-/** 等级对应主题色（1:1 对齐 CMP `LatencyTier.toColor`）。 */
+/** 等级对应主题色。 */
 export function latencyTierColor(tier: LatencyTier | null): string | undefined {
   switch (tier) {
     case 'FAST':
@@ -409,7 +408,7 @@ export function latencyTierColor(tier: LatencyTier | null): string | undefined {
   }
 }
 
-/** 格式化耗时：<1s 显示 ms，<60s 显示 s，否则 m+s（1:1 对齐 CMP `formatDuration`）。 */
+/** 格式化耗时：<1s 显示 ms，<60s 显示 s，否则 m+s。 */
 export function formatLatencyDuration(durationMs?: number | null): string {
   if (durationMs === undefined || durationMs === null || durationMs < 0) return '--';
   if (durationMs < 1000) return `${durationMs} ms`;
@@ -422,14 +421,14 @@ export function formatLatencyDuration(durationMs?: number | null): string {
   return remaining > 0 ? `${minutes}m ${remaining}s` : `${minutes}m`;
 }
 
-/** 格式化速率（1:1 对齐 CMP `formatTps`）。 */
+/** 格式化速率。 */
 export function formatLatencyTps(tps?: number | null): string {
   if (tps === undefined || tps === null || tps <= 0) return '—';
   const rounded = Math.round(tps * 10) / 10;
   return Number.isInteger(rounded) ? `${rounded} t/s` : `${rounded} t/s`;
 }
 
-/** 清洗模型 id（1:1 对齐 CMP `ModelDisplayNameResolver.cleanModelId`）。 */
+/** 清洗模型 id。 */
 export function cleanModelId(modelId: string): string {
   return modelId
     .replace(/^p_[0-9a-zA-Z]+-/, '')

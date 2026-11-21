@@ -161,7 +161,7 @@ func (s *SWRRAccountSelector) SelectAccount(
 	weights := s.computeEffectiveWeights(accounts, quotas, family, threshold)
 	chosen := s.step(accounts, weights, family)
 
-	// 记录主会话本次分配到的账号，供后续子代理透明跟随（对齐 CMP RoundRobin）。
+	// 记录主会话本次分配到的账号，供后续子代理透明跟随。
 	if sticky := s.stickySelector(); sticky != nil && dCtx.SessionID != "" && !dCtx.IsAuxiliaryTask && !dCtx.IsSubagent && dCtx.ParentSessionID == "" && !dCtx.PreserveStickyOnModelMismatch {
 		sticky.BindSession(dCtx.SessionID, family, chosen.ID)
 	}
@@ -203,7 +203,7 @@ func (s *SWRRAccountSelector) SelectNextAfterFailure(
 	threshold := s.getThresholdPercent()
 	nowSec := time.Now().Unix()
 
-	// 与 CMP 对齐：失败重选时按效用排序，并对临期最优账号施加 2x 权重。
+	// 失败重选时按效用排序，并对临期最优账号施加 2x 权重。
 	sorted := SortAccountsByUtility(remaining, quotas, family, threshold)
 	top := sorted[0]
 	var topSnap *model.AccountQuotaSnapshot

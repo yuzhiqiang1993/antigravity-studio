@@ -1,6 +1,5 @@
 // Package quota 实现账号实时配额抓取。
 //
-// 1:1 对齐 Kotlin 原版 `data/src/main/kotlin/com/yuzhiqiang/antigravity/data/quota/QuotaFetchService.kt`：
 //  1. 通过 `loadCodeAssist` 精确解析项目 ID、订阅层级与 Google One AI 积分；
 //  2. 通过 `retrieveUserQuotaSummary` 传入 `{"project": projectId}` 拉取双模型（Claude/Gemini）5 小时与周额度；
 //  3. 通过 `fetchAvailableModels` 获取细分模型池列表；
@@ -40,7 +39,6 @@ type Fetcher struct {
 	httpClient *http.Client
 	// clientRegistry 账号级专属网络客户端注册表：
 	// 账号配置了专属代理时按代理隔离连接池，否则回退全局单例。
-	// 1:1 对齐 Kotlin `AccountHttpClientRegistry`。
 	clientRegistry    *network.Registry
 	tokenRefresh      TokenRefreshFunc
 	userAgentProvider func() string
@@ -65,7 +63,7 @@ func NewFetcher(tokenRefresh TokenRefreshFunc, clientRegistry *network.Registry,
 
 // clientFor 返回该账号生效的 HTTP 客户端。
 //
-// 1:1 对齐 Kotlin：配额拉取属于短请求链路，走 apiClient。
+// 配额拉取属于短请求链路，走 apiClient。
 func (f *Fetcher) clientFor(account *model.AccountInfo) *http.Client {
 	if f.clientRegistry == nil {
 		return f.httpClient
@@ -83,7 +81,6 @@ func cloudCodeHosts() []string {
 
 // FetchAccountQuota 拉取单个账号的实时配额快照。
 //
-// 1:1 对齐 Kotlin `fetchRemoteAccountQuota(account)`：
 //   - 预检：token 为空或即将过期（60 秒内）时先续期；
 //   - 执行一次完整抓取；
 //   - 遇到 401 且未续期过时，续期后重试一次。
@@ -468,8 +465,6 @@ func (f *Fetcher) postJSON(ctx context.Context, client *http.Client, url, token,
 }
 
 // isGoogleValidationChallenge 判断 403 响应体是否为 Google 官方风控/安全验证挑战。
-//
-// 1:1 对齐 Kotlin `isGoogleValidationChallenge(responseText)`。
 func isGoogleValidationChallenge(body string) bool {
 	lower := strings.ToLower(body)
 	markers := []string{

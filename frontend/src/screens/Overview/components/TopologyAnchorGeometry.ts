@@ -24,7 +24,6 @@ export function calculateEvenAnchorOffset(
 /**
  * 稳定槽位保持器：为每个会话 key 分配唯一固定 slot，生命周期内绝对静止。
  *
- * 对齐 CMP `sessionHostSlotMap` / `sessionTargetSlotMap`：
  * 1. `retainAll(currentKeys)` 清理已完全退场 key；
  * 2. 同组内找最小可用 slot（`generateSequence(0){it+1}.first{it !in usedSlots}` 的等价实现）；
  * 3. 已有 key 的 slot 永不重排。
@@ -78,7 +77,7 @@ export class TopologySlotAllocator {
 }
 
 /**
- * 稳定卡片位置保持器（1:1 移植 CMP `stableCardKeys` 逻辑）。
+ * 稳定卡片位置保持器。
  *
  * - 初次加载：按宿主在左侧的垂直顺序（从上到下）初始定序，彻底避免连线交叉；
  * - 增量插入：根据新卡片关联宿主在左侧的高度，将其平稳插入到对应合理区间；

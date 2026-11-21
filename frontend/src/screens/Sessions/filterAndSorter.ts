@@ -1,8 +1,5 @@
 /**
  * 会话多维过滤、排序与工作区分组算法（纯函数式、零状态）。
- *
- * 1:1 移植 CMP `ui/src/main/kotlin/com/yuzhiqiang/antigravity/ui/session/presentation/SessionFilterAndSorter.kt`。
- * 所有函数均为纯函数，输入状态返回新状态，不做任何副作用。
  */
 import {
   UNCATEGORIZED_WORKSPACE_KEY,
@@ -19,7 +16,7 @@ import {
 const MS_PER_DAY = 86_400_000;
 
 /**
- * 清洗会话原始标题（1:1 对齐 CMP `SessionTitleRules.cleanRawPrompt` 与 `cleanDisplayTitle`）。
+ * 清洗会话原始标题。
  * 自动剥离 XML 标签（如 <USER_REQUEST>）、Slash 指令（如 /boost）、Markdown 格式符号、冗余问候，
  * 并支持字符超长截断与空值安全兜底。
  */
@@ -64,7 +61,7 @@ export function cleanDisplayTitle(
 }
 
 /**
- * 归一化工作区路径：去掉尾部斜杠、统一分隔符（1:1 对齐 CMP `WorkspacePathUtils.sanitizeWorkspacePath`）。
+ * 归一化工作区路径：去掉尾部斜杠、统一分隔符。
  */
 export function sanitizeWorkspacePath(raw: string): string {
   if (!raw) return '';
@@ -81,7 +78,7 @@ export function sanitizeWorkspacePath(raw: string): string {
 }
 
 /**
- * 归一化工作区分组 key（1:1 对齐 CMP `WorkspacePathUtils.normalizeWorkspaceKey`）。
+ * 归一化工作区分组 key。
  *
  * 空路径归入未归类工作区。
  */
@@ -91,7 +88,7 @@ export function normalizeWorkspaceKey(raw: string): string {
 }
 
 /**
- * 取路径最后一段作为展示名（1:1 对齐 CMP `WorkspacePathUtils.fileName`）。
+ * 取路径最后一段作为展示名。
  */
 export function workspaceFileName(path: string): string {
   const cleaned = sanitizeWorkspacePath(path);
@@ -100,7 +97,7 @@ export function workspaceFileName(path: string): string {
   return segments.length > 0 ? segments[segments.length - 1] : cleaned;
 }
 
-/** 计算各来源会话数量（1:1 对齐 CMP `computeSourceCounts`）。 */
+/** 计算各来源会话数量。 */
 export function computeSourceCounts(sessions: SessionSummary[]): SourceCounts {
   const counts: SourceCounts = {
     ideCount: 0,
@@ -151,7 +148,7 @@ export function computeSourceCounts(sessions: SessionSummary[]): SourceCounts {
   return counts;
 }
 
-/** 判定会话是否命中清理规则（1:1 对齐 CMP `rule.isCustomActive` 分支）。 */
+/** 判定会话是否命中清理规则。 */
 export function matchesCleanupRule(
   session: SessionSummary,
   rule: SessionCleanupRule,
@@ -178,7 +175,6 @@ export function matchesCleanupRule(
 /**
  * 根据来源、工作区、搜索关键字与清理规则过滤并排序会话列表。
  *
- * 1:1 移植 CMP `applyFilterAndSort`：
  * - 来源分栏过滤（null 代表全部）；
  * - 指定工作区过滤（匹配主路径或任一关联路径）；
  * - 关键字搜索（标题 / 工作区路径 / 工作区名 / 会话 ID，大小写不敏感）；
@@ -246,7 +242,6 @@ export function applyFilterAndSort(
 /**
  * 计算并生成按物理工作区归类分组的结构树。
  *
- * 1:1 移植 CMP `computeGroups`：
  * - 按归一化工作区 key 分组，保持首次出现顺序；
  * - 未归类工作区使用 i18n 文案；
  * - 搜索状态下强制展开全部分组。
@@ -288,7 +283,7 @@ export function computeGroups(
   return groups;
 }
 
-/** 用新的会话原始列表重建状态（1:1 对齐 CMP `updateWithSessions`）。 */
+/** 用新的会话原始列表重建状态。 */
 export function updateWithSessions(
   state: SessionUiState,
   rawSessions: SessionSummary[],
@@ -324,7 +319,7 @@ export function updateWithSessions(
   };
 }
 
-/** 更新过滤条件（1:1 对齐 CMP `updateFilter`）。 */
+/** 更新过滤条件。 */
 export function updateFilter(
   state: SessionUiState,
   newFilter: SessionFilter,
@@ -348,7 +343,7 @@ export function updateFilter(
   };
 }
 
-/** 折叠/展开单个工作区分组（1:1 对齐 CMP `toggleGroupExpanded`）。 */
+/** 折叠/展开单个工作区分组。 */
 export function toggleGroupExpanded(state: SessionUiState, groupKey: string): SessionUiState {
   const updated = new Set(state.collapsedGroupKeys);
   if (updated.has(groupKey)) {
@@ -370,7 +365,7 @@ export function toggleGroupExpanded(state: SessionUiState, groupKey: string): Se
   };
 }
 
-/** 全部展开 / 全部折叠（1:1 对齐 CMP `toggleAllGroupsExpanded`）。 */
+/** 全部展开 / 全部折叠。 */
 export function toggleAllGroupsExpanded(state: SessionUiState): SessionUiState {
   if (state.groups.length === 0) return state;
 
@@ -393,7 +388,7 @@ export function toggleAllGroupsExpanded(state: SessionUiState): SessionUiState {
   };
 }
 
-/** 选中 / 取消选中整个分组（1:1 对齐 CMP `toggleSelectGroup`）。 */
+/** 选中 / 取消选中整个分组。 */
 export function toggleSelectGroup(state: SessionUiState, groupKey: string): SessionUiState {
   const targetGroup = state.groups.find((g) => g.groupKey === groupKey);
   if (!targetGroup) return state;
@@ -413,7 +408,7 @@ export function toggleSelectGroup(state: SessionUiState, groupKey: string): Sess
   return { ...state, selectedSessionIds: updatedSelected };
 }
 
-/** 选中 / 取消选中单个会话（1:1 对齐 CMP `toggleSelectSession`）。 */
+/** 选中 / 取消选中单个会话。 */
 export function toggleSelectSession(state: SessionUiState, sessionId: string): SessionUiState {
   const set = new Set(state.selectedSessionIds);
   if (set.has(sessionId)) {

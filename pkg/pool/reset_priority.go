@@ -18,7 +18,6 @@ func ExtractFamilyQuotaInfo(snap *model.AccountQuotaSnapshot, family string) (we
 }
 
 // AccountSortKey 账号多维排序键
-// 与 CMP WeeklyResetPriorityComparator 对齐：
 // 耗尽置底 → 未来重置时间升序 → 周余量降序 → 5h 余量降序 → addedAt → id。
 type AccountSortKey struct {
 	Account           model.AccountInfo
@@ -72,7 +71,7 @@ func BuildSortKey(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, famil
 	if weekly != nil {
 		weeklyRem = weekly.RemainingFraction
 	} else {
-		// CMP 在无周配额时用 5h 余量参与周余量比较。
+		// 无周配额时用 5h 余量参与周余量比较。
 		weeklyRem = fiveHourRem
 	}
 

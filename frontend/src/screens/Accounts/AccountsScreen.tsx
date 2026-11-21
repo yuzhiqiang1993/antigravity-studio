@@ -134,7 +134,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
   const sortDirection = useAccountStore((s) => s.sortDirection);
   const setSortDirection = useAccountStore((s) => s.setSortDirection);
 
-  // 4. 脱敏模式（对齐 CMP 全局 ActivityRepository.isPrivacyMode）
+  // 4. 脱敏模式
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
   const togglePrivacyMode = usePrivacyStore((state) => state.togglePrivacyMode);
   const isCompactMode = useAccountViewStore((state) => state.isCompactMode);
@@ -447,14 +447,14 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
     if (tierFilter !== 'ALL' && tierCounts[tierFilter] === 0) setTierFilter('ALL');
   }, [tierFilter, tierCounts]);
 
-  // 当账号池中没有 Claude 账号时，自动回到 Gemini 模型族，对齐老逻辑
+  // 当账号池中没有 Claude 账号时，自动回到 Gemini 模型族
   useEffect(() => {
     if (claudeCount === 0 && modelTab !== 'GEMINI') {
       setModelTab('GEMINI');
     }
   }, [claudeCount, modelTab]);
 
-  // 切换模型族 Tab 并联动默认排序（对齐老逻辑）
+  // 切换模型族 Tab 并联动默认排序
   const handleSelectModelTab = useCallback(
     (tab: AccountModelTab) => {
       if (modelTab === tab) return;

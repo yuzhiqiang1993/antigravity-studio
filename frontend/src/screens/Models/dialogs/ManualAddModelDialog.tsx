@@ -3,7 +3,7 @@ import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
 
-/** 手动添加模型弹窗（对齐 CMP `ManualAddModelDialog`，厂商名称支持从上一阶段预填）。 */
+/** 手动添加模型弹窗。 */
 export const ManualAddModelDialog: React.FC<{
   existingIds: string[];
   initialId?: string;

@@ -10,7 +10,7 @@ import (
 
 // OpenAI 生图链路。
 //
-// 对齐 CMP `OpenAiImageHandler`：当宿主声明 IMAGE 输出模态时，
+// 当宿主声明 IMAGE 输出模态时，
 // 请求改写为 `/images/generations`，响应解析为中立内联图片分片。
 
 // IsImageIntent 判定是否请求图片输出。

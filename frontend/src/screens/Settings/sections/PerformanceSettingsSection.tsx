@@ -11,7 +11,7 @@ export interface PerformanceSettingsSectionProps {
   enabled: boolean;
 }
 
-/** 性能与资源分区（对齐 CMP PerformanceSettingsSection 的双资源面板与内存整理）。 */
+/** 性能与资源分区。 */
 export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProps> = ({ enabled }) => {
   const { s } = useTranslation();
   const [snapshot, setSnapshot] = useState<RuntimePerformanceSnapshot | null>(null);

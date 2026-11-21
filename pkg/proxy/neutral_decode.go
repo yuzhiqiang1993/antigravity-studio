@@ -6,8 +6,6 @@ import (
 )
 
 // 上游响应解码：OpenAI Chat Completions → 中立分片。
-//
-// 1:1 对齐 CMP `OpenAiChatCompletionsCodec.parseChunk / parseNonStreamingResponse`。
 
 // DecodeOpenAIChatChunk 解析单个 SSE data 负载。
 func DecodeOpenAIChatChunk(data []byte) ([]NeutralChunk, error) {

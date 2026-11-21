@@ -18,7 +18,6 @@ import (
 
 // 下游协议判定与协议转换编排。
 //
-// 1:1 对齐 CMP `ByokForwardHandler.forwardToByok`：
 // 入站请求 → NeutralRequest → Provider 适配器 → 上游；
 // 上游响应 → NeutralChunk → 下游编码器 → 客户端。
 

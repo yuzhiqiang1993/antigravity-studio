@@ -147,7 +147,7 @@ func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64
 		}
 
 		// 对标准 conversations 目录，同步扫描同级 brain/<id>/.system_generated/logs/transcript.jsonl，
-		// 覆盖仅生成 .pb + transcript.jsonl 的 IDE / VS Code / App 会话（对齐 CMP UsageLogScanner.scanBrainDirectory）。
+		// 覆盖仅生成 .pb + transcript.jsonl 的 IDE / VS Code / App 会话。
 		if strings.EqualFold(filepath.Base(root.dir), "conversations") {
 			parentDir := filepath.Dir(root.dir)
 			brainRoot := filepath.Join(parentDir, "brain")

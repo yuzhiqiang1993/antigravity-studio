@@ -9,9 +9,6 @@ import (
 )
 
 // OpenAI Responses 上游解码与下游编码。
-//
-// 1:1 对齐 CMP `OpenAiResponsesCodec.parseChunk / parseNonStreamingResponse`
-// 与 `OpenAiResponsesStreamEncoder`。
 
 // ---------------------------------------------------------------------------
 // 上游解码
@@ -723,8 +720,7 @@ func (e *ResponsesStreamEncoder) Usage() *NeutralUsage {
 	return e.usage
 }
 
-// splitNamespacedTool 把 "ns__name" 扁平名拆回名称与命名空间
-// （对齐 CMP：Responses 工具项携带独立 namespace 字段）。
+// splitNamespacedTool 把 "ns__name" 扁平名拆回名称与命名空间。
 func splitNamespacedTool(name, namespace string) (string, string) {
 	if namespace != "" {
 		return name, namespace

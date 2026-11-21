@@ -9,20 +9,17 @@ import (
 
 // OpenAI 输入 Token 本地预检。
 //
-// 1:1 对齐 Kotlin `proxy/.../routing/RouteResolver.validateInputTokenBudget`。
-//
 // 目的：在请求真正发往上游前，用字符长度粗估输入 Token 是否超出模型声明的
 // 输入上限，避免上游返回难以归因的上下文超限错误。这是一道**前置闸门**，
-// 命中时以 400 拒绝（CMP 走 RouteResolutionException(400)）。
+// 命中时以 400 拒绝。
 //
-// 注意 CMP 的启用条件相当严格，任一条不满足都直接放行：
+// 启用条件（任一条不满足都直接放行）：
 //   - 协议必须是 OpenAI Chat Completions 或 Responses；
 //   - binding 必须声明了 inputTokenLimit，且来源为 CATALOG 或 CONFIGURED；
 //   - binding 必须带 tokenizer.encoding，且为 cl100k_base / o200k_base；
 //   - 请求中不得包含图片内容（图片无法按字符估算）。
 
-// inputBudgetProtectedHeadroomTokens 估算值的固定保护余量
-// （1:1 对齐 Kotlin maxOf(256L, tokens * 5% / 100) 中的 256 下限）。
+// inputBudgetProtectedHeadroomTokens 估算值的固定保护余量。
 const inputBudgetProtectedHeadroomTokens int64 = 256
 
 // ValidateInputTokenBudget 校验请求估算 Token 是否超出模型输入上限。
@@ -69,8 +66,7 @@ func ValidateInputTokenBudget(
 	)
 }
 
-// bindingSupportsTokenEstimate 判定绑定的分词器是否可用于本地估算
-// （1:1 对齐 Kotlin 的 encoding 白名单判断）。
+// bindingSupportsTokenEstimate 判定绑定的分词器是否可用于本地估算。
 func bindingSupportsTokenEstimate(binding model.ProviderModelBinding) bool {
 	tokenizer, ok := binding.Tokenizer.(map[string]any)
 	if !ok {
@@ -87,8 +83,7 @@ func bindingSupportsTokenEstimate(binding model.ProviderModelBinding) bool {
 	return false
 }
 
-// bodyHasImageContent 判定请求体是否包含图片内容
-// （1:1 对齐 Kotlin 对 messages.contents 中出现 Image 的检查）。
+// bodyHasImageContent 判定请求体是否包含图片内容。
 //
 // OpenAI 多模态图片出现在 content 数组元素的 image_url 字段中；
 // Responses 协议则用 input_image。这里同时覆盖两种形态。
@@ -123,9 +118,7 @@ func bodyHasImageContent(root map[string]any) bool {
 	return false
 }
 
-// estimateInputTokens 按 CMP 口径估算请求输入 Token。
-//
-// CMP 的估算式（对 OpenAI 协议）：
+// estimateInputTokens 估算 OpenAI 协议请求输入 Token：
 //
 //	tokens = 3
 //	tokens += 4 + estimate(systemPrompt)      // system 或 instructions
@@ -206,8 +199,7 @@ func estimateMessageContent(msg map[string]any) int64 {
 	return tokens
 }
 
-// estimateText 按 4 字符约等于 1 Token 估算
-// （1:1 对齐 Kotlin `(text.length + 3L) / 4L`）。
+// estimateText 按 4 字符约等于 1 Token 估算。
 func estimateText(text string) int64 {
 	if text == "" {
 		return 0
@@ -215,9 +207,9 @@ func estimateText(text string) int64 {
 	return (int64(len(text)) + 3) / 4
 }
 
-// estimateJSONValue 按 CMP 口径递归估算 JSON 值的 Token 量。
+// estimateJSONValue 递归估算 JSON 值的 Token 量。
 //
-// CMP: 每个字符串按 content.length + 2 计，对象与数组各加 2。
+// 每个字符串按 content.length + 2 计，对象与数组各加 2。
 func estimateJSONValue(v any) int64 {
 	switch val := v.(type) {
 	case string:

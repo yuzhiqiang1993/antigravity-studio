@@ -32,7 +32,7 @@ import { StudioTooltip } from '../../../components/StudioTooltip';
 import { StudioApi } from '../../../ipc/bindings';
 
 
-/** 宿主路径键（1:1 对齐 CMP `config.customHostPaths` 的四个键）。 */
+/** 宿主路径键。 */
 export const HOST_PATH_KEYS = ['ide', 'app', 'extension', 'cli'] as const;
 export type HostPathKey = (typeof HOST_PATH_KEYS)[number];
 
@@ -46,13 +46,13 @@ export interface GeneralSettingsSectionProps {
 }
 
 /**
- * 常规偏好分区（1:1 对齐 CMP `GeneralSettingsSection.kt`，372 行）。
+ * 常规偏好分区。
  *
  * 两张卡片：
  * 1. 通用偏好 —— 界面语言、外观主题、配色方案、减少动态效果、会话标题提炼模型、自动检查更新；
  * 2. 账号与应用设置 —— 宿主安装路径。
  *
- * 所有分段选择器统一使用 28px 高度，与 CMP `StudioSegmentedControl(height = 28.dp)` 对齐。
+ * 所有分段选择器统一使用 28px 高度。
  */
 export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
   config,

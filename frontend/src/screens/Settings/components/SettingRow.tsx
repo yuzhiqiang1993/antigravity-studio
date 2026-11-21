@@ -3,15 +3,15 @@ import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
 export interface SettingRowProps {
-  /** 行首图标（1:1 对齐 CMP `icon: ImageVector`，默认 primary 着色，18px）。 */
+  /** 行首图标。 */
   icon: React.ReactNode;
-  /** 主标题（CMP `title`）。 */
+  /** 主标题。 */
   title: React.ReactNode;
-  /** 副标题说明（CMP `description`）。 */
+  /** 副标题说明。 */
   description?: React.ReactNode;
-  /** 右侧控件区（CMP `content: @Composable () -> Unit`）。 */
+  /** 右侧控件区。 */
   children?: React.ReactNode;
-  /** 控件区下方错误文案（CMP `portError` 等内联报错槽位）。 */
+  /** 控件区下方错误文案。 */
   error?: React.ReactNode;
   /** 图标着色覆盖，默认 `--md-sys-color-primary`。 */
   iconColor?: string;
@@ -19,7 +19,7 @@ export interface SettingRowProps {
 }
 
 /**
- * 设置行（1:1 对齐 CMP `screens/settings/SettingRow.kt`）。
+ * 设置行。
  *
  * 布局契约：
  * - 外层 `Row`：`SpaceBetween` 主轴 + 垂直居中，占满宽度；
@@ -75,7 +75,7 @@ export interface SettingsCardTitleProps {
 }
 
 /**
- * 卡片标题（1:1 对齐 CMP `screens/settings/SettingRow.kt::SettingsCardTitle`）。
+ * 卡片标题。
  *
  * 图标 18px primary 着色 + 标题 `titleMedium`，间距 `AppTokens.Spacing.sm`（8px）。
  */
@@ -92,13 +92,13 @@ export interface SettingsCardProps {
   title: React.ReactNode;
   icon: React.ReactNode;
   children: React.ReactNode;
-  /** 标题栏右侧附加内容（CMP 各 Section 中 header 行内动作）。 */
+  /** 标题栏右侧附加内容。 */
   trailing?: React.ReactNode;
   className?: string;
 }
 
 /**
- * 设置卡片容器（1:1 对齐 CMP `StudioCard` + 各 Section 的统一内边距）。
+ * 设置卡片容器。
  *
  * 内边距：横向 `AppTokens.Spacing.card`（20px）、纵向 `Spacing.md`（16px）；
  * 标题下方 2px + 1px 分隔线（`outlineVariant` 70% 透明度）。
@@ -134,7 +134,7 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
   </section>
 );
 
-/** 卡片内分隔线（CMP `HorizontalDivider(color = outlineVariant.copy(alpha = 0.7f))`）。 */
+/** 卡片内分隔线。 */
 export const SettingsDivider: React.FC<{ className?: string }> = ({ className }) => (
   <div
     className={twMerge(clsx('my-1 h-px w-full', className))}

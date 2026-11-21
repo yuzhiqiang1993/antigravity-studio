@@ -23,7 +23,6 @@ export {
 
 /**
  * 一键唤醒向导共享类型与工具
- * （1:1 对齐 CMP `dialogs/AccountWakeComponents.kt` + `domain/model/account/AccountWakeModels.kt`）
  */
 
 /** 唤醒目标模型族 */
@@ -83,7 +82,7 @@ export const EMPTY_WAKE_PROGRESS: AccountWakeProgress = {
   states: {},
 };
 
-/** 向导步骤（1:1 对齐 CMP `AccountWakeStep`） */
+/** 向导步骤 */
 export type AccountWakeStep = 'SELECT_ACCOUNTS' | 'CONFIGURE_MODELS' | 'EXECUTION_RESULTS';
 
 /** 解析与账号卡片一致的 Tier 徽章元数据；认证失效或既无快照又无资料档位时不展示 */

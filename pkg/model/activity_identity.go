@@ -4,7 +4,6 @@ import "strings"
 
 // 活动日志中的模型身份。
 //
-// 1:1 对齐 CMP `domain/model/ActivityModelIdentity.kt`：
 // 拓扑卡片、日志列表等位置都优先展示 `displayName` / `detailedDisplayName`，
 // 而不是内部 catalog / variant ID（例如 byok-xxx-db498837）。
 
@@ -30,7 +29,7 @@ type ActivityModelIdentity struct {
 	ReasoningProfile *ActivityReasoningProfile `json:"reasoning_profile,omitempty"`
 }
 
-// PrimaryModelID 返回最贴近用户可读的主模型 ID（对齐 CMP `primaryModelId`）。
+// PrimaryModelID 返回最贴近用户可读的主模型 ID。
 func (i *ActivityModelIdentity) PrimaryModelID() string {
 	if i == nil {
 		return ""
@@ -59,7 +58,7 @@ func (i *ActivityModelIdentity) PrimaryModelID() string {
 	return ""
 }
 
-// DetailedDisplayName 返回带推理档位后缀的展示名（对齐 CMP `detailedDisplayName`）。
+// DetailedDisplayName 返回带推理档位后缀的展示名。
 func (i *ActivityModelIdentity) DetailedDisplayName() string {
 	if i == nil {
 		return ""
@@ -93,10 +92,10 @@ func (i *ActivityModelIdentity) reasoningLevel() *ReasoningLevel {
 	return i.ReasoningProfile.Level
 }
 
-// ActivityReasoningLevelLabel 推理档位展示标签（对齐 CMP `ReasoningLevel.label`）。
+// ActivityReasoningLevelLabel 推理档位展示标签。
 //
 // 与 `ReasoningLevelLabel`（用于生成变体名，如 "HIGH"/"Extra High"）不同，
-// 这里严格采用 CMP 的展示口径：High / X-High / Medium …
+// 这里采用精简展示口径：High / X-High / Medium …
 func ActivityReasoningLevelLabel(level ReasoningLevel) string {
 	switch level {
 	case ReasoningLevelOff:

@@ -53,7 +53,7 @@ export function useModelConnectionTests(
     const source = useModelStore.getState().catalogSource;
     try {
       setIsOfficialTestSuccess(false);
-      // 1:1 对齐 CMP：拉取上游官方目录并测试网络往返延迟
+      // 拉取上游官方目录并测试网络往返延迟
       await useModelStore.getState().refreshOfficialCatalog();
       if (source !== useModelStore.getState().catalogSource) return;
       const elapsed = Math.round(performance.now() - startTime);

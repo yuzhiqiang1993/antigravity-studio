@@ -49,7 +49,7 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 	existingIndex := -1
 	conflictingID := false
 	for i, a := range accounts {
-		// 优先按邮箱匹配（KMP 语义），ID 仅作为兜底
+		// 优先按邮箱匹配，ID 仅作为兜底
 		sameEmail := email != "" && strings.EqualFold(strings.TrimSpace(a.Profile.Email), email)
 		sameID := a.ID == acc.ID
 		if sameEmail {
@@ -126,7 +126,7 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 	return true, nil
 }
 
-// mergeImportedAccount 将新导入的认证结果合并到已有账号（对齐 Kotlin saveAccount(authenticationImport=true)）。
+// mergeImportedAccount 将新导入的认证结果合并到已有账号。
 // 保留用户维护的备注、标签与资料，只更新凭据与状态。
 func mergeImportedAccount(existing, incoming model.AccountInfo) model.AccountInfo {
 	merged := incoming
@@ -174,7 +174,7 @@ func mergeImportedAccount(existing, incoming model.AccountInfo) model.AccountInf
 		merged.ClaudeStatus = existing.ClaudeStatus
 	}
 
-	// 激活态沿用 KMP：任一为 true 即保持激活
+	// 激活态合并：任一为 true 即保持激活
 	merged.IsActive = incoming.IsActive || existing.IsActive
 	return merged
 }

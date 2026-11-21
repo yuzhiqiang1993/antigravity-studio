@@ -106,8 +106,6 @@ func applyActivityMetrics(log *model.ActivityLog, metrics *SSEMetrics) {
 
 // recordPendingActivity 在请求进入转发前即时投递一条半成品日志（status_code=0），
 // 让前端列表立刻出现"在途"行；终态由同一 reqID 的 INSERT OR REPLACE 覆盖写回。
-//
-// 1:1 对齐 CMP ActivityRecorder.startActivity 的 pending 发布语义。
 func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSource, modelID string, ts int64, isSubagent, isOfficial bool, compressionState ContextCompressionState, checkpointIndex *int, byokRoute *BYOKRoute, purpose *RequestPurposeInfo) {
 	if s.activityStore == nil {
 		return
@@ -159,9 +157,7 @@ func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSou
 }
 
 // captureActivityPayload 按开发者模式决定是否采集请求/响应原文
-// （1:1 对齐 CMP `developerMode` 门控的 payload 落盘策略）。
-//
-// 体积上限与 CMP ActivityRecorder 一致：单侧 16KB，超出截断。
+// 体积上限为单侧 16KB，超出截断。
 func (s *Server) captureActivityPayload(enabled bool, request *http.Request, reqBody []byte, respHeaders map[string]string, respBody []byte) *model.ActivityPayload {
 	if !enabled || s.activityStore == nil {
 		return nil
@@ -225,7 +221,7 @@ func (s *Server) developerModeEnabled() bool {
 }
 
 // activityPersistenceEnabled 读取配置的活动日志持久化开关。
-// 关闭时仅保留内存事件流，不再写入 SQLite（1:1 对齐 CMP configurePersistence 门控）。
+// 关闭时仅保留内存事件流，不再写入 SQLite。
 func (s *Server) activityPersistenceEnabled() bool {
 	if s.configStore == nil {
 		return true

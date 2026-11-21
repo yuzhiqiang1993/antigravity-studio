@@ -1,6 +1,5 @@
 // Package network — 账号级专属网络客户端注册表。
 //
-// 1:1 对齐 Kotlin `data/.../network/AccountHttpClientRegistry.kt`：
 //   - 账号级隔离：为配置了专属 SOCKS5/HTTP 代理的账号提供物理隔离的连接池；
 //   - 资源复用：相同代理配置的账号共享专有连接池，未配置的账号回退全局单例；
 //   - 双客户端分流：短请求 apiClient 与长流式 gatewayClient 分离。
@@ -46,7 +45,7 @@ const (
 
 // OutboundProxyProvider 每次请求返回当前生效的全局出站代理配置。
 //
-// 与 CMP `PlatformNetworkConfig.createSmartProxySelector()` 等价：配置变更后
+// 配置变更后
 // 无需重建 Client，下一次请求即按最新配置选路。
 type OutboundProxyProvider func() model.OutboundProxyConfig
 
@@ -223,7 +222,6 @@ func (r *Registry) GlobalTransport() http.RoundTripper {
 
 // GetAPIClient 返回账号短请求客户端。
 //
-// 1:1 对齐 Kotlin `AccountHttpClientRegistry.getApiClient`：
 // 账号未配置有效专属代理时直接返回全局单例。
 func (r *Registry) GetAPIClient(account *model.AccountInfo) *http.Client {
 	r.mu.Lock()
@@ -248,8 +246,6 @@ func (r *Registry) GetAPIClient(account *model.AccountInfo) *http.Client {
 }
 
 // GetGatewayClient 返回账号长流式客户端。
-//
-// 1:1 对齐 Kotlin `AccountHttpClientRegistry.getGatewayClient`。
 func (r *Registry) GetGatewayClient(account *model.AccountInfo) *http.Client {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -274,8 +270,7 @@ func (r *Registry) GetGatewayClient(account *model.AccountInfo) *http.Client {
 
 // scopedTransportLocked 构造专有 Transport（调用方需持有 r.mu）。
 //
-// api 与 gateway 复用同一 Transport 实例：Go 的 Transport 同时承载连接池与
-// 单宿主并发上限，等价于 Kotlin 中共享的 ConnectionPool + Dispatcher。
+// api 与 gateway 复用同一 Transport 实例，同时承载连接池与单宿主并发上限。
 func (r *Registry) scopedTransportLocked(key string, cfg *model.AccountProxyConfig, isStreaming bool) *http.Transport {
 	if transport, ok := r.transports[key]; ok {
 		return transport
@@ -302,7 +297,7 @@ func (r *Registry) scopedTransportLocked(key string, cfg *model.AccountProxyConf
 
 // scopedProxyFunc 返回强制走专属代理的 Dialer 工厂。
 //
-// 与 Kotlin 的自定义 ProxySelector 等价：无论目标 URI 为何都走该代理。
+// 无论目标 URI 为何都走该代理。
 func (r *Registry) scopedProxyFunc(cfg *model.AccountProxyConfig) func(*http.Request) (*url.URL, error) {
 	proxyURL := ProxyURL(*cfg)
 	return func(*http.Request) (*url.URL, error) {
@@ -335,7 +330,6 @@ func ProxyURL(cfg model.AccountProxyConfig) *url.URL {
 
 // IsValidProxyConfig 判定专属代理配置是否可用。
 //
-// 1:1 对齐 Kotlin `AccountProxyConfig.isValid()`：
 // enabled && host 非空 && 端口在 1..65535。
 func IsValidProxyConfig(cfg model.AccountProxyConfig) bool {
 	return cfg.Enabled &&
@@ -380,8 +374,6 @@ func (r *Registry) ActiveScopedTransportCount() int {
 }
 
 // UnregisterProxyClient 注销指定代理配置对应的客户端与底层连接池。
-//
-// 1:1 对齐 Kotlin `AccountHttpClientRegistry.unregisterProxyClient`。
 func (r *Registry) UnregisterProxyClient(cfg model.AccountProxyConfig) {
 	r.removeKey(CacheKey(cfg))
 }

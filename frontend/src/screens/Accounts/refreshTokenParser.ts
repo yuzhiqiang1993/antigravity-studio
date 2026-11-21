@@ -1,6 +1,5 @@
 /**
  * 账号与 Refresh Token 输入解析引擎
- * （1:1 对齐 CMP `domain/model/account/RefreshTokenParser.kt`）
  *
  * 支持纯 Refresh Token、Studio 备份、CPA Antigravity 文件和 Sub2API OAuth 数据。
  * 已识别的 JSON 必须通过结构与平台检查，不回退到正则扫描。

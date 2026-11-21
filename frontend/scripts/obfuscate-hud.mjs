@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 混淆 Go 侧通过 //go:embed 嵌入的宿主注入脚本（pkg/host/composer_hud.js）。
+ * 混淆 Go 侧通过 //go:embed 嵌入的宿主注入脚本。
  *
  * 仓库源文件保持可读以便 Go 单测执行静态契约断言；发布构建在编译期通过 -overlay
  * 替换为本脚本生成的混淆版本。复用 browser-no-eval 预设以确保满足宿主 IDE 的

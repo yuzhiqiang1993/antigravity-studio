@@ -6,15 +6,9 @@ import (
 	"strings"
 )
 
-// 模型思考能力样式识别与 Gemini 思考参数换算。
-//
-// 1:1 对齐 Kotlin `core/model/.../domain/model/ModelThinkingCapabilityRegistry.kt`
-// 的生产消费面（resolveThinkingStyle / clampBudget / 六个换算函数）。
-//
-// CMP 的 registerOverride / clearOverrides 只被单测调用、无生产消费者，
-// 能力表本身也只有三个固定画像，因此这里不引入可变注册表（YAGNI）。
+// 模型思考能力样式识别与 Gemini 思考参数换算（三个固定画像）。
 
-// ThinkingStyle 模型思考参数配置样式（1:1 对齐 Kotlin ThinkingStyle）。
+// ThinkingStyle 模型思考参数配置样式。
 type ThinkingStyle string
 
 const (
@@ -32,11 +26,10 @@ const (
 	GeminiMaxThinkingBudget = 24576
 )
 
-// gemini3Pattern Gemini 3 系列判定正则（1:1 对齐 Kotlin isGemini3 的 Regex）。
+// gemini3Pattern Gemini 3 系列判定正则。
 var gemini3Pattern = regexp.MustCompile(`^(?:.*[/._-])?gemini[-_]?3(?:\D.*)?$`)
 
-// ResolveThinkingStyle 判定模型使用的思考配置样式
-// （1:1 对齐 Kotlin ModelThinkingCapabilityRegistry.resolveThinkingStyle）。
+// ResolveThinkingStyle 判定模型使用的思考配置样式。
 func ResolveThinkingStyle(modelID string) ThinkingStyle {
 	switch {
 	case IsGemini3(modelID):
@@ -48,7 +41,7 @@ func ResolveThinkingStyle(modelID string) ThinkingStyle {
 	}
 }
 
-// IsGemini3 判定是否属于 Gemini 3 系列（1:1 对齐 Kotlin isGemini3）。
+// IsGemini3 判定是否属于 Gemini 3 系列。
 //
 // 覆盖 gemini-3 / gemini-3-flash / gemini-3.7-flash / gemini-3-pro /
 // models/gemini-3.7-flash / google/gemini-3.7-flash / gemini_3.7_flash 等形态。
@@ -56,8 +49,7 @@ func IsGemini3(modelID string) bool {
 	return gemini3Pattern.MatchString(thinkingModelKey(modelID))
 }
 
-// IsGemini25Flash 判定是否属于 Gemini 2.5 Flash 系列（支持 thinkingBudget）
-// （1:1 对齐 Kotlin isGemini25Flash）。
+// IsGemini25Flash 判定是否属于 Gemini 2.5 Flash 系列（支持 thinkingBudget）。
 //
 // 覆盖 gemini-2.5-flash / gemini-2.5-flash-lite / gemini_2.5_flash /
 // gemini-2-5-flash / gemini_2_5_flash_lite 等形态。
@@ -66,8 +58,7 @@ func IsGemini25Flash(modelID string) bool {
 	return strings.Contains(normalized, "2.5-flash") || strings.Contains(normalized, "2-5-flash")
 }
 
-// ClampGeminiThinkingBudget 对预算型模型的思考预算做安全钳位
-// （1:1 对齐 Kotlin clampBudget：越界时收敛回 [0, 24576]）。
+// ClampGeminiThinkingBudget 对预算型模型的思考预算做安全钳位。
 func ClampGeminiThinkingBudget(budget int) int {
 	if budget < GeminiMinThinkingBudget {
 		return GeminiMinThinkingBudget
@@ -78,8 +69,7 @@ func ClampGeminiThinkingBudget(budget int) int {
 	return budget
 }
 
-// BudgetToThinkingLevel 把数值预算梯度换算为合法的思考档位字符串
-// （1:1 对齐 Kotlin budgetToThinkingLevel）。
+// BudgetToThinkingLevel 把数值预算梯度换算为合法的思考档位字符串。
 //
 // budget <= 0 -> OFF；< 2048 -> LOW；< 8192 -> MEDIUM；其余 -> HIGH。
 func BudgetToThinkingLevel(budget int) string {
@@ -95,8 +85,7 @@ func BudgetToThinkingLevel(budget int) string {
 	}
 }
 
-// NormalizeThinkingLevel 把推理档位规整为合法的思考档位字符串
-// （1:1 对齐 Kotlin normalizeThinkingLevel）。
+// NormalizeThinkingLevel 把推理档位规整为合法的思考档位字符串。
 func NormalizeThinkingLevel(level ReasoningLevel) string {
 	switch level {
 	case ReasoningLevelOff:
@@ -113,8 +102,7 @@ func NormalizeThinkingLevel(level ReasoningLevel) string {
 	return "MEDIUM"
 }
 
-// NormalizeThinkingLevelString 把原始字符串规整为合法的思考档位字符串
-// （1:1 对齐 Kotlin normalizeThinkingLevelString）。
+// NormalizeThinkingLevelString 把原始字符串规整为合法的思考档位字符串。
 //
 // 数字串按预算梯度换算；未知值按关键词包含关系兜底，最终回落 MEDIUM。
 func NormalizeThinkingLevelString(rawLevel string) string {
@@ -145,8 +133,7 @@ func NormalizeThinkingLevelString(rawLevel string) string {
 	}
 }
 
-// ReasoningLevelToBudget 把推理档位换算为思考预算
-// （1:1 对齐 Kotlin levelToBudget）。
+// ReasoningLevelToBudget 把推理档位换算为思考预算。
 func ReasoningLevelToBudget(level ReasoningLevel) int {
 	switch level {
 	case ReasoningLevelOff:
@@ -163,8 +150,7 @@ func ReasoningLevelToBudget(level ReasoningLevel) int {
 	return 4096
 }
 
-// LevelStringToBudget 把档位字符串换算为思考预算
-// （1:1 对齐 Kotlin levelStringToBudget）。
+// LevelStringToBudget 把档位字符串换算为思考预算。
 func LevelStringToBudget(rawLevel string) int {
 	normalized := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(rawLevel)), "-", "_")
 	switch normalized {
@@ -183,7 +169,7 @@ func LevelStringToBudget(rawLevel string) int {
 	return 4096
 }
 
-// thinkingModelKey 归一化模型键（1:1 对齐 Kotlin normalizeKey + normalizeModelId）：
+// thinkingModelKey 归一化模型键：
 // 去空白、转小写、剥离 models/ 前缀，取最后一段路径，最后统一下划线为横杠。
 func thinkingModelKey(modelID string) string {
 	normalized := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(modelID)), "models/")

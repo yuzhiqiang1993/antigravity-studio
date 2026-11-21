@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	// DefaultPricingCatalogURL models.dev 官方聚合费率目录（与原 CMP 版一致）。
+	// DefaultPricingCatalogURL models.dev 官方聚合费率目录。
 	DefaultPricingCatalogURL = "https://models.dev/api.json"
 
 	defaultPrimaryExchangeURL  = "https://open.er-api.com/v6/latest/USD"

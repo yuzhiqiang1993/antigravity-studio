@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// ContextCompressionState 与 CMP ContextCompressionState 对齐的上下文压缩/辅助请求状态。
+// ContextCompressionState 上下文压缩/辅助请求状态。
 type ContextCompressionState string
 
 const (
@@ -24,7 +24,7 @@ const (
 const maxCompressionScanChars = 16384
 
 var (
-	// 与 CMP ContextCompressionDetector 对齐的请求前缀正则。
+	// 请求前缀识别正则。
 	agentRequestRegex      = regexp.MustCompile(`(?i)["']requestId["']\s*:\s*["']agent/`)
 	checkpointRequestRegex = regexp.MustCompile(`(?i)["'](?:requestId|requestType)["']\s*:\s*["']checkpoint[/"']`)
 	chatPrefixRegex        = regexp.MustCompile(`(?i)["']requestId["']\s*:\s*["']chat/`)
@@ -34,7 +34,6 @@ var (
 
 // DetectContextCompressionState 识别请求是否属于宿主后台的上下文压缩/辅助任务，或携带已压缩的上下文摘要。
 //
-// 对齐 CMP 的核心规则：
 //  1. `requestId: agent/...` 是主交互请求，绝不被正文中的后台提示词误判为辅助任务；若包含 `<CONTEXT_SUMMARY>` 则标记为 `compressed`；
 //  2. `chat/...` + 终端等待分类器指令 → TERMINAL_CLASSIFIER；
 //  3. `search/...` / `chat/...` / `checkpoint/...` + 搜索引擎指令 → WEB_SEARCH；
@@ -84,7 +83,7 @@ func hasCompressedContextSummary(rawBody []byte) bool {
 }
 
 // IsAuxiliaryTask 判定该状态是否属于账号池意义上的辅助任务。
-// 与 CMP OfficialPassthroughPreflight 一致：标题生成、联网搜索、终端分类器、
+// 标题生成、联网搜索、终端分类器、
 // 上下文压缩任务都属于后台辅助请求，不得占用新的粘性会话账号。
 func IsAuxiliaryTask(state ContextCompressionState) bool {
 	switch state {

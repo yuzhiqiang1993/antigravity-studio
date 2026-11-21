@@ -148,8 +148,8 @@ func excludeFailedAccounts(accounts []model.AccountInfo, dCtx model.AccountDecis
 
 // filterEligibleCandidates 按策略选择是否允许阈值降级与排除其它宿主活跃账号：
 //   - STICKY_SESSION / ROUND_ROBIN：健康池枯竭后退守“5h 仍有剩余”的底池，并排除其它宿主账号；
-//   - FAILOVER_RELAY：严格准入，排除其它宿主账号（CMP rankBackupCandidates）；
-//   - RESET_FIRST：严格准入，但全池选举不排除其它宿主账号（CMP rankEligibleCandidates）。
+// - FAILOVER_RELAY：严格准入，排除其它宿主账号；
+// - RESET_FIRST：严格准入，但全池选举不排除其它宿主账号。
 func filterEligibleCandidates(
 	accounts []model.AccountInfo,
 	quotas map[string]model.AccountQuotaSnapshot,
@@ -213,7 +213,7 @@ func filterEligibleCandidates(
 		return nil
 	}
 
-	// === 降级阶梯（对齐 CMP getHealthyRoutingPool 的退守底池） ===
+	// === 降级阶梯 ===
 	// 放宽 5h 阈值至“仍有剩余”，但仍要求未冷却/未熔断、周额度未耗尽。
 	var relaxed []model.AccountInfo
 	for _, acc := range stage3Pass {
@@ -228,7 +228,7 @@ func filterEligibleCandidates(
 		return relaxed
 	}
 
-	// CMP 在健康池枯竭后不再无条件返回冷却/零额度账号；
+	// 健康池枯竭后不再无条件返回冷却/零额度账号；
 	// 绝境保底由 AccountPool.selectLastGaspFallback 统一处理。
 	return nil
 }
@@ -238,7 +238,7 @@ func passStage1ProviderMatch(acc model.AccountInfo, snap *model.AccountQuotaSnap
 	quotaFamily := ResolveQuotaFamily(modelID)
 
 	if family == "gemini" {
-		// 对齐 CMP 与 rankedBackupCandidates：Gemini 受限账号不得参与普通 Gemini 模型调度
+		// Gemini 受限账号不得参与普通 Gemini 模型调度
 		// （Argon 独立配额池按独立规则判定，不直接受普通 Gemini 状态连带影响）。
 		if quotaFamily != model.QuotaGroupGeminiArgon && acc.GeminiStatus == model.ProviderStatusRestricted {
 			return false
@@ -262,7 +262,7 @@ func passStage1ProviderMatch(acc model.AccountInfo, snap *model.AccountQuotaSnap
 			if snap.ProChannelTier == model.ProChannelPromoGemini {
 				return false
 			}
-			// 对齐 CMP：若账号配额组非空且完全没有任何 claude 组，则判定该账号无 Claude 权限
+			// 若账号配额组非空且完全没有任何 claude 组，则判定该账号无 Claude 权限
 			if len(snap.Groups) > 0 {
 				hasClaudeGroup := false
 				for _, g := range snap.Groups {
@@ -290,7 +290,7 @@ func passStage2Credential(acc model.AccountInfo, snap *model.AccountQuotaSnapsho
 	if CredentialExpired(acc, snap) {
 		return false
 	}
-	// 凭据有效性检验（对齐 CMP hasCredential）：持有有效 RefreshToken 或尚未过期的 AccessToken
+	// 凭据有效性检验：持有有效 RefreshToken 或尚未过期的 AccessToken
 	return HasUsableCredential(acc)
 }
 

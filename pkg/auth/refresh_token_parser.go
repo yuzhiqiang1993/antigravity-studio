@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// NewAccountID 生成确定性账号 ID，与 KMP newAccountId 完全一致：
+// NewAccountID 生成确定性账号 ID
 // "acc_" + sha256(email.trim().lowercase()) 前 8 字节的十六进制。
 //
 // 确定性 ID 保证同一邮箱重复导入始终得到同一 ID，

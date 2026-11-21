@@ -22,23 +22,20 @@ type BYOKRoute struct {
 	Provider         model.Provider
 
 	// Variant / Binding 携带完整路由上下文，供 ResolveExecution
-	// 进一步解析推理映射与参数覆盖（1:1 对齐 CMP ResolvedRoute）。
+	// 进一步解析推理映射与参数覆盖。
 	Variant *model.ModelRouteVariant
 	Binding *model.ProviderModelBinding
 }
 
 // ResolveBYOKRoute 按 ModelRouteVariant -> ProviderModelBinding -> Provider 解析自备模型路由。
-// 与 Kotlin RouteResolver 保持一致：优先精确匹配 variant_id，其次匹配 catalog_model_id，
+// 优先精确匹配 variant_id，其次匹配 catalog_model_id，
 // 最后匹配 runtime_model_id，仅接受 enabled 且已绑定 Provider 的路由。
 func ResolveBYOKRoute(cfg model.AppConfig, requestedModelID string) (*BYOKRoute, bool) {
 	return ResolveBYOKRouteWithIntent(cfg, requestedModelID, false)
 }
 
-// ResolveBYOKRouteWithIntent 在解析时额外考虑生图意图。
-//
-// wantsImageOutput 对应 CMP `NeutralChatRequest.outputModalities` 含 IMAGE 的场景：
-// 未命中任何显式变体时可重定向到已配置的 BYOK 生图模型
-// （1:1 对齐 Kotlin RouteResolver.resolveImageGenerationVariant）。
+// ResolveBYOKRouteWithIntent 在解析时额外考虑生图意图：
+// wantsImageOutput 为 true 时，未命中任何显式变体可重定向到已配置的 BYOK 生图模型。
 func ResolveBYOKRouteWithIntent(
 	cfg model.AppConfig,
 	requestedModelID string,
@@ -72,7 +69,6 @@ func ResolveBYOKRouteWithIntent(
 	}
 
 	// 请求 ID 归一化，并准备不带上下文窗口后缀的形式
-	// （1:1 对齐 Kotlin requestedModelId / strippedRequestedModelId）
 	normalizedRequestID := model.NormalizeModelID(requestedModelID)
 	strippedRequestID := model.StripContextWindowSuffix(normalizedRequestID)
 
@@ -92,8 +88,7 @@ func ResolveBYOKRouteWithIntent(
 		}
 	}
 	// 未命中任何显式变体：依次尝试 tiered 合成下沉与生图重定向
-	// （1:1 对齐 Kotlin RouteResolver.resolve 的调用顺序：
-	//   exactVariant -> syntheticTiered -> imageGeneration -> 404）
+	// （调用顺序：exactVariant -> syntheticTiered -> imageGeneration -> 404）
 	if matched == nil {
 		for _, candidate := range []string{normalizedRequestID, strippedRequestID} {
 			if !strings.HasSuffix(candidate, "-tiered") {
@@ -117,7 +112,6 @@ func ResolveBYOKRouteWithIntent(
 	}
 
 	// tiered 变体不直接绑定 Provider，需要下沉到成员变体
-	// （1:1 对齐 Kotlin RouteResolver.resolveTierMember）
 	if matched.Kind == model.ModelVariantTiered {
 		if member := resolveTierMember(cfg, matched, bindingByID, providersByID); member != nil {
 			if route, ok := buildBYOKRoute(withEffectiveRuntime(member), bindingByID, providersByID); ok {
@@ -130,8 +124,7 @@ func ResolveBYOKRouteWithIntent(
 	return buildBYOKRoute(matched, bindingByID, providersByID)
 }
 
-// resolveTierMember 解析 tiered 变体最终下沉到的具体成员变体
-// （1:1 对齐 Kotlin RouteResolver.resolveTierMember）。
+// resolveTierMember 解析 tiered 变体最终下沉到的具体成员变体。
 //
 // 解析顺序：
 //  1. 显式声明的 tierMemberVariantIds；
@@ -180,8 +173,7 @@ func resolveTierMember(
 	return preferredVariant(candidates)
 }
 
-// resolveSyntheticTieredVariant 按 "-tiered" 后缀合成解析成员变体
-// （1:1 对齐 Kotlin RouteResolver.resolveSyntheticTieredVariant）。
+// resolveSyntheticTieredVariant 按 "-tiered" 后缀合成解析成员变体。
 func resolveSyntheticTieredVariant(
 	cfg model.AppConfig,
 	normalizedRequestedID string,
@@ -210,8 +202,7 @@ func resolveSyntheticTieredVariant(
 	return preferredVariant(candidates)
 }
 
-// isConcreteVariantRoutable 判定具体变体当前是否可路由
-// （1:1 对齐 Kotlin isConcreteVariantRoutable）。
+// isConcreteVariantRoutable 判定具体变体当前是否可路由。
 func isConcreteVariantRoutable(
 	variant model.ModelRouteVariant,
 	bindingByID map[string]model.ProviderModelBinding,
@@ -231,7 +222,7 @@ func isConcreteVariantRoutable(
 	return ok && provider.Enabled
 }
 
-// officialImageKeywords 官方生图模型关键词（1:1 对齐 CMP OFFICIAL_IMAGE_KEYWORDS）。
+// officialImageKeywords 官方生图模型关键词。
 var officialImageKeywords = []string{
 	"flash-image", "imagen", "nano-banana", "image-generation", "image_generation",
 	"text-to-image", "text2image", "image-to-image", "image2image", "text-to-video",
@@ -275,8 +266,7 @@ type modalityRequestEnvelope struct {
 	Request *modalityContainer `json:"request"`
 }
 
-// RequestWantsImageOutput 从请求体判断是否显式要求图片输出
-// （1:1 对齐 Kotlin AntigravityRequestParser.readOutputModalities 的取值与归一化）。
+// RequestWantsImageOutput 从请求体判断是否显式要求图片输出。
 //
 // 取值顺序：generationConfig -> payload 顶层 -> root，
 // 支持数组与逗号分隔字符串两种形态。
@@ -333,8 +323,7 @@ func normalizeModalityValues(raw any) []string {
 	return nil
 }
 
-// isOfficialImageModelID 判定请求 ID 是否为官方生图模型
-// （1:1 对齐 Kotlin isOfficialImageModelId，含 "image<数字或v>" 后缀规则）。
+// isOfficialImageModelID 判定请求 ID 是否为官方生图模型。
 func isOfficialImageModelID(modelID string) bool {
 	lower := strings.ToLower(modelID)
 	for _, kw := range officialImageKeywords {
@@ -354,8 +343,7 @@ func isOfficialImageModelID(modelID string) bool {
 	return (first >= '0' && first <= '9') || first == 'v'
 }
 
-// findActiveCustomImageVariant 查找当前可路由的生图变体
-// （1:1 对齐 Kotlin findActiveCustomImageVariant）。
+// findActiveCustomImageVariant 查找当前可路由的生图变体。
 func findActiveCustomImageVariant(
 	cfg model.AppConfig,
 	bindingByID map[string]model.ProviderModelBinding,
@@ -392,8 +380,7 @@ func resolveImageGenerationVariant(
 	return findActiveCustomImageVariant(cfg, bindingByID, providersByID)
 }
 
-// preferredVariant 按推理档位优先级优选候选
-// （1:1 对齐 Kotlin preferredVariant）。
+// preferredVariant 按推理档位优先级优选候选。
 func preferredVariant(candidates []*model.ModelRouteVariant) *model.ModelRouteVariant {
 	if len(candidates) == 0 {
 		return nil
@@ -519,7 +506,7 @@ func BuildUpstreamURL(provider model.Provider, providerModelID string, stream bo
 }
 
 // ApplyProviderAuth 按协议写入真实鉴权头，并叠加用户自定义 headers / header_overrides。
-// 顺序严格对齐 Kotlin ProviderAdapter.applyHeaders：协议鉴权 -> headers -> headerOverrides。
+// 应用顺序：协议鉴权 -> headers -> headerOverrides。
 func ApplyProviderAuth(header http.Header, provider model.Provider) {
 	apiKey := ""
 	if provider.APIKey != nil {

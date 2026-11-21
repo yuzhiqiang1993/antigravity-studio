@@ -10,7 +10,6 @@ import (
 
 // OpenAI Responses 请求体构造。
 //
-// 1:1 对齐 CMP `OpenAiResponsesCodec.buildRequestBody`：
 // input 数组（message / function_call / function_call_output）、instructions、
 // 扁平化工具定义与 max_output_tokens。
 
@@ -109,7 +108,7 @@ func encodeResponsesMessage(message NeutralMessage) ([]any, error) {
 				"image_url": fmt.Sprintf("data:%s;base64,%s", block.MimeType, block.Data),
 			})
 		case NeutralContentThinking:
-			// 对齐 CMP OpenAiResponsesCodec：可见思考作为 reasoning summary 回放，
+			// 可见思考作为 reasoning summary 回放，
 			// 签名只对来源协议有效，不能带到 Responses。
 			if strings.TrimSpace(block.Text) == "" {
 				continue
