@@ -214,6 +214,91 @@
     }
   }
 
+  function applyOptimizeReply(res, request) {
+    var { originKey, entry, myGen, inputEl, originNormalized, originChips } = request;
+    if (state.unmounted || myGen !== entry.gen) {
+      return;
+    }
+    var optimized = pick(res, "optimized_text", "optimizedText", "optimized_prompt", "optimizedPrompt", "text", "result");
+    if (typeof optimized !== "string" || !optimized.trim()) {
+      throw new Error(tHud("optEmptyResult"));
+    }
+    var optimizedText = optimized.trim();
+
+    if (getOptimizeScopeKey(state.observedFooter) !== originKey) {
+      entry.optimizing = false;
+      entry.activeReqId = "";
+      entry.mode = "idle";
+      return;
+    }
+
+    var targetInput = (inputEl && inputEl.isConnected ? inputEl : null) || findComposerInput();
+    var liveSerialized = serializeInputWithChips(targetInput);
+    var liveText = liveSerialized.text;
+    if (!liveText) {
+      setOptimizeSessionState(originKey, "idle");
+      showToast(tHud("optInputCleared"), 2000);
+      return;
+    }
+    if (normalizeComparableInput(liveText) !== originNormalized) {
+      setOptimizeSessionState(originKey, "idle");
+      showToast(tHud("optInputChanged"), 2200);
+      return;
+    }
+
+    var finishSuccess = function (written) {
+      if (state.unmounted || myGen !== entry.gen) {
+        return;
+      }
+      if (getOptimizeScopeKey(state.observedFooter) !== originKey) {
+        entry.optimizing = false;
+        entry.activeReqId = "";
+        entry.mode = "idle";
+        return;
+      }
+      if (!written) {
+        return copyTextToClipboard(formatChipsForClipboard(optimizedText, originChips)).then(function (copied) {
+          if (state.unmounted || myGen !== entry.gen) {
+            return;
+          }
+          if (getOptimizeScopeKey(state.observedFooter) !== originKey) {
+            entry.optimizing = false;
+            entry.activeReqId = "";
+            entry.mode = "idle";
+            return;
+          }
+          setOptimizeSessionState(originKey, "error");
+          showToast(copied ? tHud("optCopiedFallback") : tHud("optWriteFailed"), 3200);
+          scheduleOptimizeBtnReset(originKey, myGen, 2000);
+        });
+      }
+      syncOptimizeButtonVisibility(state.observedFooter);
+      setOptimizeSessionState(originKey, "success");
+      var usedModel = pick(res, "model_id", "modelId", "model") || "";
+      var durMs = pick(res, "duration_ms", "durationMs");
+      var msg = normalizeComparableInput(optimizedText) === originNormalized ? tHud("optAlreadyClear") : tHud("optDone");
+      if (usedModel) {
+        msg += " · " + usedModel;
+      }
+      if (durMs) {
+        msg += " (" + formatDurationMs(durMs) + ")";
+      }
+      showToast(msg, 2400);
+      scheduleOptimizeBtnReset(originKey, myGen, 1600);
+    };
+
+    if (normalizeComparableInput(optimizedText) === originNormalized) {
+      placeCaretAtEnd(targetInput);
+      return finishSuccess(true);
+    }
+
+    var writeResult = writeBackInputText(targetInput, optimizedText, originChips, liveSerialized.lexicalSnapshot);
+    if (writeResult && typeof writeResult.then === "function") {
+      return writeResult.then(finishSuccess);
+    }
+    return finishSuccess(Boolean(writeResult));
+  }
+
   function handleOptimizeClick() {
     if (state.unmounted) {
       return;
@@ -247,90 +332,11 @@
     entry.optimizing = true;
     setOptimizeSessionState(originKey, "loading");
 
+    var request = { originKey, entry, myGen, inputEl, originNormalized, originChips };
     // The backend has 60 s including retries. Allow the final CDP reply time to arrive.
     callBridge("optimize_prompt", { text: rawText, conversationId: originConvId }, 70000, reqId)
       .then(function (res) {
-        if (state.unmounted || myGen !== entry.gen) {
-          return;
-        }
-        var optimized = pick(res, "optimized_text", "optimizedText", "optimized_prompt", "optimizedPrompt", "text", "result");
-        if (typeof optimized !== "string" || !optimized.trim()) {
-          throw new Error(tHud("optEmptyResult"));
-        }
-        var optimizedText = optimized.trim();
-
-        if (getOptimizeScopeKey(state.observedFooter) !== originKey) {
-          entry.optimizing = false;
-          entry.activeReqId = "";
-          entry.mode = "idle";
-          return;
-        }
-
-        var targetInput = (inputEl && inputEl.isConnected ? inputEl : null) || findComposerInput();
-        var liveSerialized = serializeInputWithChips(targetInput);
-        var liveText = liveSerialized.text;
-        if (!liveText) {
-          setOptimizeSessionState(originKey, "idle");
-          showToast(tHud("optInputCleared"), 2000);
-          return;
-        }
-        if (normalizeComparableInput(liveText) !== originNormalized) {
-          setOptimizeSessionState(originKey, "idle");
-          showToast(tHud("optInputChanged"), 2200);
-          return;
-        }
-
-        var finishSuccess = function (written) {
-          if (state.unmounted || myGen !== entry.gen) {
-            return;
-          }
-          if (getOptimizeScopeKey(state.observedFooter) !== originKey) {
-            entry.optimizing = false;
-            entry.activeReqId = "";
-            entry.mode = "idle";
-            return;
-          }
-          if (!written) {
-            return copyTextToClipboard(formatChipsForClipboard(optimizedText, originChips)).then(function (copied) {
-              if (state.unmounted || myGen !== entry.gen) {
-                return;
-              }
-              if (getOptimizeScopeKey(state.observedFooter) !== originKey) {
-                entry.optimizing = false;
-                entry.activeReqId = "";
-                entry.mode = "idle";
-                return;
-              }
-              setOptimizeSessionState(originKey, "error");
-              showToast(copied ? tHud("optCopiedFallback") : tHud("optWriteFailed"), 3200);
-              scheduleOptimizeBtnReset(originKey, myGen, 2000);
-            });
-          }
-          syncOptimizeButtonVisibility(state.observedFooter);
-          setOptimizeSessionState(originKey, "success");
-          var usedModel = pick(res, "model_id", "modelId", "model") || "";
-          var durMs = pick(res, "duration_ms", "durationMs");
-          var msg = normalizeComparableInput(optimizedText) === originNormalized ? tHud("optAlreadyClear") : tHud("optDone");
-          if (usedModel) {
-            msg += " · " + usedModel;
-          }
-          if (durMs) {
-            msg += " (" + formatDurationMs(durMs) + ")";
-          }
-          showToast(msg, 2400);
-          scheduleOptimizeBtnReset(originKey, myGen, 1600);
-        };
-
-        if (normalizeComparableInput(optimizedText) === originNormalized) {
-          placeCaretAtEnd(targetInput);
-          return finishSuccess(true);
-        }
-
-        var writeResult = writeBackInputText(targetInput, optimizedText, originChips, liveSerialized.lexicalSnapshot);
-        if (writeResult && typeof writeResult.then === "function") {
-          return writeResult.then(finishSuccess);
-        }
-        return finishSuccess(Boolean(writeResult));
+        return applyOptimizeReply(res, request);
       })
       .catch(function (err) {
         if (state.unmounted || myGen !== entry.gen) {
@@ -361,4 +367,3 @@
         syncOptimizeButtonVisibility(state.observedFooter);
       });
   }
-

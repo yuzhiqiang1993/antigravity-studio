@@ -192,29 +192,7 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 		status.ExternalEndpoint = &externalUrl
 	}
 
-	status.CanEnable = status.IsInstalled
-	status.CanDisable = status.IsInstalled && status.IntegrationState == "MANAGED"
-	status.CanLaunch = status.IsInstalled && status.InstallPath != "" && hostType != model.HostTypeCLI
-	switch {
-	case !status.IsInstalled:
-		status.ConfigurationState = model.ConfigStateUnavailable
-	case status.IntegrationState != "MANAGED":
-		status.ConfigurationState = model.ConfigStateNotEnabled
-	case actualPort > 0 && configuredEndpoint != "" && configuredEndpoint != targetEndpoint:
-		status.ConfigurationState = model.ConfigStateNeedsUpdate
-	case !status.IsRunning && hostType != model.HostTypeCLI:
-		status.ConfigurationState = model.ConfigStateNotRunning
-	default:
-		status.ConfigurationState = model.ConfigStateMatched
-	}
-
-	if scan.pidsUnavailable {
-		// 进程表不可用：运行态属于未知，既不能断言「未运行」，也不能断言配置已匹配。
-		// 安装态、版本、接管状态与可开启能力仍按磁盘与收据结论保留。
-		status.PIDs = nil
-		status.IsRunning = false
-		status.ConfigurationState = model.ConfigStateUnavailable
-	}
+	setHostConfigurationState(&status, hostType, actualPort, configuredEndpoint, targetEndpoint, scan.pidsUnavailable)
 
 	// 真实读取宿主当前登录账号：只有宿主处于运行态且凭据库可读时才回填，
 	// 读不到即保持 nil，禁止用池内主账号反推宿主登录态。
@@ -238,6 +216,32 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 	}
 
 	return status, ctx.Err()
+}
+
+func setHostConfigurationState(status *model.HostDetailedStatus, hostType model.HostType, actualPort int, configuredEndpoint, targetEndpoint string, pidsUnavailable bool) {
+	status.CanEnable = status.IsInstalled
+	status.CanDisable = status.IsInstalled && status.IntegrationState == "MANAGED"
+	status.CanLaunch = status.IsInstalled && status.InstallPath != "" && hostType != model.HostTypeCLI
+	switch {
+	case !status.IsInstalled:
+		status.ConfigurationState = model.ConfigStateUnavailable
+	case status.IntegrationState != "MANAGED":
+		status.ConfigurationState = model.ConfigStateNotEnabled
+	case actualPort > 0 && configuredEndpoint != "" && configuredEndpoint != targetEndpoint:
+		status.ConfigurationState = model.ConfigStateNeedsUpdate
+	case !status.IsRunning && hostType != model.HostTypeCLI:
+		status.ConfigurationState = model.ConfigStateNotRunning
+	default:
+		status.ConfigurationState = model.ConfigStateMatched
+	}
+
+	if pidsUnavailable {
+		// 进程表不可用：运行态属于未知，既不能断言「未运行」，也不能断言配置已匹配。
+		// 安装态、版本、接管状态与可开启能力仍按磁盘与收据结论保留。
+		status.PIDs = nil
+		status.IsRunning = false
+		status.ConfigurationState = model.ConfigStateUnavailable
+	}
 }
 
 // readHostActiveEmailContext 读取宿主运行态账号；静态凭据不作为运行态证据。

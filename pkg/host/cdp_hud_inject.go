@@ -69,41 +69,7 @@ func (s *cdpHostSession) injectHUDLocked(ctx context.Context, target *cdpAttache
 	stop := context.AfterFunc(world.ctx, cancelWorld)
 	defer func() { stop(); cancelWorld() }()
 
-	// target 可跨文档复用；初筛时的 URL/DOM 不为导航后的世界授予权限。
-	var doc struct {
-		Result struct {
-			Value struct {
-				HUDURL    string `json:"hudURL"`
-				HasFooter bool   `json:"hasFooter"`
-			} `json:"value"`
-		} `json:"result"`
-	}
-	err = s.evalInHUDWorld(probeCtx, target, world, `({hudURL:location.href,hasFooter:!!document.querySelector('.agy-composer-footer,[class~="@container/input-footer"],[data-testid="agent-input-box"]')})`, &doc)
-	if err != nil {
-		s.setTargetError(target, fmt.Errorf("确认 HUD 文档: %w", err))
-		return
-	}
-	// CDP 的 frame.url 不含 fragment；导航发生在两次读取之间则不授权。
-	frameURL, _, _ := strings.Cut(frame.URL, "#")
-	worldURL, _, _ := strings.Cut(doc.Result.Value.HUDURL, "#")
-	if frameURL != worldURL || !doc.Result.Value.HasFooter {
-		target.matched.Store(false)
-		return
-	}
-	// 探测期间可能发生导航；要求浏览器仍报告同一根、loader 和来源。
-	confirmed, err := s.rootFrame(probeCtx, target.sessionID)
-	if err != nil {
-		s.setTargetError(target, fmt.Errorf("复验 HUD 根文档: %w", err))
-		return
-	}
-	s.targetsMu.Lock()
-	current := confirmed == frame && target.world == world && world.ctx.Err() == nil
-	if current {
-		world.loaderID = frame.LoaderID // 仅记录复验成功的 loader，瞬时不一致不消耗新 context。
-		target.matched.Store(true)
-	}
-	s.targetsMu.Unlock()
-	if !current {
+	if !s.confirmHUDDocument(probeCtx, target, world, frame) {
 		return
 	}
 	bindCtx, cancelBind := context.WithTimeout(ctx, 3*time.Second)
@@ -154,6 +120,44 @@ func (s *cdpHostSession) injectHUDLocked(ctx context.Context, target *cdpAttache
 	if target.autoAtSet {
 		target.lastError.Store(nil)
 	}
+}
+
+func (s *cdpHostSession) confirmHUDDocument(probeCtx context.Context, target *cdpAttachedTarget, world *cdpHUDWorld, frame cdpRootFrame) bool {
+	// target 可跨文档复用；初筛时的 URL/DOM 不为导航后的世界授予权限。
+	var doc struct {
+		Result struct {
+			Value struct {
+				HUDURL    string `json:"hudURL"`
+				HasFooter bool   `json:"hasFooter"`
+			} `json:"value"`
+		} `json:"result"`
+	}
+	err := s.evalInHUDWorld(probeCtx, target, world, `({hudURL:location.href,hasFooter:!!document.querySelector('.agy-composer-footer,[class~="@container/input-footer"],[data-testid="agent-input-box"]')})`, &doc)
+	if err != nil {
+		s.setTargetError(target, fmt.Errorf("确认 HUD 文档: %w", err))
+		return false
+	}
+	// CDP 的 frame.url 不含 fragment；导航发生在两次读取之间则不授权。
+	frameURL, _, _ := strings.Cut(frame.URL, "#")
+	worldURL, _, _ := strings.Cut(doc.Result.Value.HUDURL, "#")
+	if frameURL != worldURL || !doc.Result.Value.HasFooter {
+		target.matched.Store(false)
+		return false
+	}
+	// 探测期间可能发生导航；要求浏览器仍报告同一根、loader 和来源。
+	confirmed, err := s.rootFrame(probeCtx, target.sessionID)
+	if err != nil {
+		s.setTargetError(target, fmt.Errorf("复验 HUD 根文档: %w", err))
+		return false
+	}
+	s.targetsMu.Lock()
+	current := confirmed == frame && target.world == world && world.ctx.Err() == nil
+	if current {
+		world.loaderID = frame.LoaderID // 仅记录复验成功的 loader，瞬时不一致不消耗新 context。
+		target.matched.Store(true)
+	}
+	s.targetsMu.Unlock()
+	return current
 }
 
 func (s *cdpHostSession) evalInHUDWorld(ctx context.Context, target *cdpAttachedTarget, world *cdpHUDWorld, expr string, out any) error {

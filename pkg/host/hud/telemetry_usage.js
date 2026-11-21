@@ -1,0 +1,161 @@
+  function renderTurnTokens(e, perfData, isStreaming) {
+    var inTok = numVal(pick(perfData, "input_tokens", "inputTokens"), 0);
+    var outTok = numVal(pick(perfData, "output_tokens", "outputTokens"), 0);
+    var cacheRead = numVal(pick(perfData, "cache_read_tokens", "cacheReadTokens"), 0);
+    var cacheWrite = numVal(pick(perfData, "cache_write_tokens", "cacheWriteTokens"), 0);
+    var reasTok = numVal(pick(perfData, "reasoning_tokens", "reasoningTokens"), 0);
+
+    var promptTotal = inTok + cacheRead + cacheWrite;
+    var inTitle = promptTotal > 0 ? tHud("inTitleFmt", { uncached: formatTokens(inTok), cr: formatTokens(cacheRead), cw: formatTokens(cacheWrite) }) : "";
+    setKVItem(e.inKV, promptTotal > 0 ? formatTokens(promptTotal) : "-", inTitle, promptTotal <= 0);
+
+    var outTitle = reasTok > 0 ? tHud("outThinking", { val: formatTokens(reasTok) }) : "";
+    setKVItem(e.outKV, outTok > 0 ? formatTokens(outTok) : "-", outTitle, outTok <= 0);
+    setClassFlag(e.outKV.val, "is-live", isStreaming && outTok > 0);
+
+    var cacheSumText = "-";
+    var cacheTip = "";
+    if (cacheRead > 0 && promptTotal > 0) {
+      var hitRate = Math.round((cacheRead / promptTotal) * 100);
+      cacheTip = tHud("cacheHitShort", { cr: formatTokens(cacheRead) }) + (cacheWrite > 0 ? tHud("cacheWriteSuffix", { cw: formatTokens(cacheWrite) }) : "");
+      cacheSumText = hitRate + "%·" + formatTokens(cacheRead);
+      setKVItem(e.cacheKV, cacheSumText, cacheTip, false);
+    } else if (cacheWrite > 0) {
+      var writeText = tHud("cacheWriteLabel", { val: formatTokens(cacheWrite) });
+      cacheTip = tHud("turnCacheWriteTip", { val: formatTokens(cacheWrite) });
+      cacheSumText = writeText;
+      setKVItem(e.cacheKV, writeText, cacheTip, false);
+    } else {
+      setKVItem(e.cacheKV, "-", "", true);
+    }
+    return { inTok, outTok, cacheRead, cacheWrite, reasTok, promptTotal, inTitle, outTitle, cacheSumText, cacheTip };
+  }
+
+  function renderUsageTotals(e, perfData, turn) {
+    var { promptTotal, outTok } = turn;
+    var estCost = pick(perfData, "estimated_cost_usd", "estimatedCostUsd", "cost_usd", "costUsd");
+    var sessCost = pick(perfData, "session_cost_usd", "sessionCostUsd");
+    var sessTokens = numVal(pick(perfData, "session_total_tokens", "sessionTotalTokens"), 0);
+    var displayUsage = sessTokens > 0 ? sessTokens : (promptTotal + outTok);
+    var usageTip = sessTokens > 0 ? tHud("usageSessTip", { val: formatTokens(sessTokens) }) : (displayUsage > 0 ? tHud("usageTurnTip") : "");
+    var usageDisplay = displayUsage > 0 ? formatTokens(displayUsage) : "-";
+    setKVItem(e.usageKV, usageDisplay, usageTip, displayUsage <= 0);
+
+    var estCostNum = estCost !== undefined ? numVal(estCost, 0) : 0;
+    var sessCostNum = sessCost !== undefined ? numVal(sessCost, 0) : 0;
+    var costDisplay = sessCostNum > 0 ? formatCost(sessCostNum) : (estCostNum > 0 ? formatCost(estCostNum) : "-");
+    var costTip = (estCostNum > 0 ? tHud("turnCost", { val: formatCost(estCostNum) }) : "") + (estCostNum > 0 && sessCostNum > 0 ? " · " : "") + (sessCostNum > 0 ? tHud("sessionCost", { val: formatCost(sessCostNum) }) : "");
+    setKVItem(e.costKV, costDisplay, costTip, costDisplay === "-");
+    return { sessTokens, usageDisplay, costDisplay, estCostNum, sessCostNum };
+  }
+
+  function renderTokenTrace(e, perfData, turn, sessTokens, isStreaming) {
+    var { inTok, outTok, cacheRead, cacheWrite, reasTok, promptTotal, inTitle, outTitle, cacheTip } = turn;
+    var sessIn = numVal(pick(perfData, "session_input_tokens", "sessionInputTokens"), 0);
+    var sessOut = numVal(pick(perfData, "session_output_tokens", "sessionOutputTokens"), 0);
+    var sessCacheRead = numVal(pick(perfData, "session_cache_read_tokens", "sessionCacheReadTokens"), 0);
+    var sessCacheWrite = numVal(pick(perfData, "session_cache_write_tokens", "sessionCacheWriteTokens"), 0);
+    var sessReas = numVal(pick(perfData, "session_reasoning_tokens", "sessionReasoningTokens"), 0);
+    if (sessTokens <= 0 && sessIn === 0 && sessOut === 0 && sessCacheRead === 0 && sessCacheWrite === 0 && (promptTotal > 0 || outTok > 0)) {
+      sessIn = inTok;
+      sessOut = outTok;
+      sessCacheRead = cacheRead;
+      sessCacheWrite = cacheWrite;
+      sessReas = reasTok;
+    }
+    var sessPromptTotal = sessIn + sessCacheRead + sessCacheWrite;
+
+    var turnInNote = (promptTotal > 0 && inTok > 0 && (cacheRead > 0 || cacheWrite > 0)) ? tHud("uncachedNote", { val: formatTokens(inTok) }) : "";
+    var sessInNote = (sessPromptTotal > 0 && sessIn > 0 && (sessCacheRead > 0 || sessCacheWrite > 0)) ? tHud("uncachedNote", { val: formatTokens(sessIn) }) : "";
+    var sessInTitle = sessPromptTotal > 0 ? tHud("inTitleFmt", { uncached: formatTokens(sessIn), cr: formatTokens(sessCacheRead), cw: formatTokens(sessCacheWrite) }) : "";
+    setTraceCell(e.mxInput.turn, promptTotal > 0 ? formatTokens(promptTotal) : "-", turnInNote, "", inTitle);
+    setTraceCell(e.mxInput.sess, sessPromptTotal > 0 ? formatTokens(sessPromptTotal) : "-", sessInNote, "", sessInTitle);
+
+    var turnCacheVal = "-";
+    var turnCacheNote = "";
+    var turnCacheTone = "";
+    if (cacheRead > 0 && promptTotal > 0) {
+      var turnHitPct = Math.round((cacheRead / promptTotal) * 100);
+      turnCacheVal = turnHitPct + "% · " + tHud("cacheReadShort", { val: formatTokens(cacheRead) });
+      if (cacheWrite > 0) turnCacheNote = tHud("cacheWriteNote", { val: formatTokens(cacheWrite) });
+      turnCacheTone = "cache";
+    } else if (cacheWrite > 0) {
+      turnCacheVal = tHud("cacheWriteLabel", { val: formatTokens(cacheWrite) });
+    }
+    var sessCacheVal = "-";
+    var sessCacheNote = "";
+    var sessCacheTip = "";
+    var sessCacheTone = "";
+    if (sessCacheRead > 0) {
+      var sessHitRate = sessPromptTotal > 0 ? Math.round((sessCacheRead / sessPromptTotal) * 100) : 0;
+      sessCacheVal = (sessPromptTotal > 0 ? sessHitRate + "% · " : "") + tHud("cacheReadShort", { val: formatTokens(sessCacheRead) });
+      if (sessCacheWrite > 0) sessCacheNote = tHud("cacheWriteNote", { val: formatTokens(sessCacheWrite) });
+      sessCacheTip = tHud("cacheHitShort", { cr: formatTokens(sessCacheRead) }) +
+        (sessCacheWrite > 0 ? tHud("cacheWriteSuffix", { cw: formatTokens(sessCacheWrite) }) : "") +
+        (sessPromptTotal > 0 ? tHud("cacheHitRateSuffix", { pct: sessHitRate }) : "");
+      sessCacheTone = "cache";
+    } else if (sessCacheWrite > 0) {
+      sessCacheVal = tHud("cacheWriteLabel", { val: formatTokens(sessCacheWrite) });
+      sessCacheTip = tHud("sessCacheWriteTip", { val: formatTokens(sessCacheWrite) });
+    }
+    setTraceCell(e.mxCache.turn, turnCacheVal, turnCacheNote, turnCacheTone, cacheTip);
+    setTraceCell(e.mxCache.sess, sessCacheVal, sessCacheNote, sessCacheTone, sessCacheTip);
+
+    var turnOutNote = reasTok > 0 ? tHud("thinkNote", { val: formatTokens(reasTok) }) : "";
+    var sessOutNote = sessReas > 0 ? tHud("thinkNote", { val: formatTokens(sessReas) }) : "";
+    setTraceCell(e.mxOutput.turn, outTok > 0 ? formatTokens(outTok) : "-", turnOutNote, isStreaming && outTok > 0 ? "live" : "", outTitle);
+    setTraceCell(e.mxOutput.sess, sessOut > 0 ? formatTokens(sessOut) : "-", sessOutNote, "", sessReas > 0 ? tHud("thinkNote", { val: formatTokens(sessReas) }) : "");
+  }
+
+  function renderFoldSummary(e, turn, latency, usage) {
+    var { promptTotal, outTok, cacheSumText } = turn;
+    var { ttftValid, ttftText, durValid, durText, tpsValid, tpsText } = latency;
+    var { usageDisplay, costDisplay } = usage;
+    setTextIfChanged(e.foldSumIO, (promptTotal > 0 ? formatTokens(promptTotal) : "-") + " / " + (outTok > 0 ? formatTokens(outTok) : "-"));
+    setTextIfChanged(e.foldSumCache, cacheSumText);
+    setTextIfChanged(e.foldSumLatency, formatFoldLatencySummary(ttftValid, ttftText, durValid, durText, tpsValid, tpsText));
+    var ucParts = [];
+    if (usageDisplay !== "-") ucParts.push(usageDisplay);
+    if (costDisplay !== "-") ucParts.push(costDisplay);
+    setTextIfChanged(e.foldSumUsage, ucParts.length > 0 ? ucParts.join(" · ") : "-");
+  }
+
+  function renderSessionSummary(e, perfData, ctxData, turn, usage) {
+    var { promptTotal, outTok } = turn;
+    var { usageDisplay, estCostNum, sessCostNum } = usage;
+    var sessSteps = numVal(pick(perfData, "session_steps_count", "sessionStepsCount"), 0);
+    var sessReqs = numVal(pick(perfData, "session_request_count", "sessionRequestCount"), 0);
+    var ctxSteps = ctxData ? numVal(pick(ctxData, "steps_count", "stepsCount"), 0) : 0;
+    var stepsText = "";
+    var stepsTitle = "";
+    var heroStepsSub = "";
+    if (sessSteps > 0 && sessReqs > 0 && sessReqs !== sessSteps) {
+      var stText = formatStepsLabel(sessSteps);
+      var rqText = formatReqsLabel(sessReqs);
+      stepsText = tHud("stepsBoth", { stepsText: stText, reqsText: rqText });
+      stepsTitle = tHud("stepsBothTitle", { steps: sessSteps, reqs: sessReqs, stepsText: stText, reqsText: rqText });
+      heroStepsSub = formatTurnShortLabel(sessSteps) + " · " + formatReqsShortLabel(sessReqs);
+    } else if (sessSteps > 0) {
+      stepsText = formatStepsLabel(sessSteps);
+      stepsTitle = tHud("stepsOnlyTitle", { count: sessSteps });
+      heroStepsSub = stepsText;
+    } else if (sessReqs > 0) {
+      stepsText = formatReqsLabel(sessReqs);
+      stepsTitle = tHud("reqsOnlyTitle", { count: sessReqs });
+      heroStepsSub = formatReqsShortLabel(sessReqs);
+    } else if (ctxSteps > 0) {
+      stepsText = formatStepsLabel(ctxSteps);
+      stepsTitle = tHud("stepsOnlyTitle", { count: ctxSteps });
+      heroStepsSub = stepsText;
+    }
+    setTextIfChanged(e.stepsTail, stepsText);
+    setClassFlag(e.stepsTail, "is-hidden", !stepsText);
+    e.stepsTail.title = stepsTitle;
+    setTextIfChanged(e.popTotalUsage, usageDisplay);
+    setClassFlag(e.popTotalUsage, "is-muted", usageDisplay === "-");
+    setTextIfChanged(e.heroUsageSub, heroStepsSub || (promptTotal > 0 ? tHud("turnUsage", { val: formatTokens(promptTotal + outTok) }) : "-"));
+    var heroSessCostVal = sessCostNum > 0 ? formatCost(sessCostNum) : (estCostNum > 0 ? formatCost(estCostNum) : "-");
+    setTextIfChanged(e.heroSessCost, heroSessCostVal);
+    setClassFlag(e.heroSessCost, "is-muted", heroSessCostVal === "-");
+    setTextIfChanged(e.heroTurnCostSub, tHud("turnCost", { val: estCostNum > 0 ? formatCost(estCostNum) : "-" }));
+  }

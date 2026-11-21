@@ -250,22 +250,7 @@ func (s *HostAccountSyncService) SyncContext(ctx context.Context) error {
 
 	ideEvidence := detectIdeEvidence(ctx, hosts)
 	appCliEvidence := detectAppCliEvidence(hosts)
-	runtimeEmails := make(map[model.HostType]string)
-	for _, h := range hosts {
-		hostType := h.Type
-		if hostType == model.HostTypeExtension {
-			hostType = model.HostTypeVSCode
-		}
-		if (hostType == model.HostTypeApp || hostType == model.HostTypeCLI || hostType == model.HostTypeVSCode) &&
-			h.IsRunning && h.ActiveEmail != nil && model.IsValidAccountEmail(*h.ActiveEmail) {
-			email := strings.TrimSpace(*h.ActiveEmail)
-			if previous, seen := runtimeEmails[hostType]; seen && !strings.EqualFold(previous, email) {
-				runtimeEmails[hostType] = ""
-			} else if !seen {
-				runtimeEmails[hostType] = email
-			}
-		}
-	}
+	runtimeEmails := runtimeAccountEmails(hosts)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -343,4 +328,24 @@ func (s *HostAccountSyncService) SyncContext(ctx context.Context) error {
 		s.onActiveChanged(nextIDE, nextAppCli)
 	}
 	return nil
+}
+
+func runtimeAccountEmails(hosts []model.HostDetailedStatus) map[model.HostType]string {
+	runtimeEmails := make(map[model.HostType]string)
+	for _, h := range hosts {
+		hostType := h.Type
+		if hostType == model.HostTypeExtension {
+			hostType = model.HostTypeVSCode
+		}
+		if (hostType == model.HostTypeApp || hostType == model.HostTypeCLI || hostType == model.HostTypeVSCode) &&
+			h.IsRunning && h.ActiveEmail != nil && model.IsValidAccountEmail(*h.ActiveEmail) {
+			email := strings.TrimSpace(*h.ActiveEmail)
+			if previous, seen := runtimeEmails[hostType]; seen && !strings.EqualFold(previous, email) {
+				runtimeEmails[hostType] = ""
+			} else if !seen {
+				runtimeEmails[hostType] = email
+			}
+		}
+	}
+	return runtimeEmails
 }

@@ -48,6 +48,43 @@ func scopedCLIFile(path, id, op, value string) (bool, error) {
 	defer os.Remove(tmp.Name())
 	defer tmp.Close()
 	writer := bufio.NewWriter(tmp)
+	changed, err := rewriteCLIHistory(file, writer, id, op, value)
+	if err != nil {
+		return false, err
+	}
+	if !changed {
+		return false, nil
+	}
+	if err := writer.Flush(); err != nil {
+		return false, err
+	}
+	if err := tmp.Sync(); err != nil {
+		return false, err
+	}
+	if err := tmp.Close(); err != nil {
+		return false, err
+	}
+	opened, err = file.Stat()
+	if err != nil {
+		return false, err
+	}
+	if err := file.Close(); err != nil {
+		return false, err
+	}
+	current, err := os.Lstat(path)
+	if err != nil {
+		return false, err
+	}
+	if !current.Mode().IsRegular() || !os.SameFile(info, current) || info.Size() != opened.Size() || !info.ModTime().Equal(opened.ModTime()) || info.Size() != current.Size() || !info.ModTime().Equal(current.ModTime()) {
+		return false, fmt.Errorf("CLI history changed during update: %s", path)
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func rewriteCLIHistory(file *os.File, writer *bufio.Writer, id, op, value string) (bool, error) {
 	scanner := bufio.NewScanner(file)
 	// Bound each JSON entry, not the total size of a potentially long history.
 	scanner.Buffer(make([]byte, 64*1024), scopedSessionMaxFile)
@@ -115,36 +152,7 @@ func scopedCLIFile(path, id, op, value string) (bool, error) {
 	if err := scanner.Err(); err != nil {
 		return false, fmt.Errorf("read CLI history entry: %w", err)
 	}
-	if !changed {
-		return false, nil
-	}
-	if err := writer.Flush(); err != nil {
-		return false, err
-	}
-	if err := tmp.Sync(); err != nil {
-		return false, err
-	}
-	if err := tmp.Close(); err != nil {
-		return false, err
-	}
-	opened, err = file.Stat()
-	if err != nil {
-		return false, err
-	}
-	if err := file.Close(); err != nil {
-		return false, err
-	}
-	current, err := os.Lstat(path)
-	if err != nil {
-		return false, err
-	}
-	if !current.Mode().IsRegular() || !os.SameFile(info, current) || info.Size() != opened.Size() || !info.ModTime().Equal(opened.ModTime()) || info.Size() != current.Size() || !info.ModTime().Equal(current.ModTime()) {
-		return false, fmt.Errorf("CLI history changed during update: %s", path)
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return false, err
-	}
-	return true, nil
+	return changed, nil
 }
 
 func validateScopedBroadcastHost(id string, target model.HostType, action string) (model.HostType, error) {
