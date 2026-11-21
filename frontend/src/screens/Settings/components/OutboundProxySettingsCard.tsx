@@ -4,7 +4,7 @@ import type { AppConfig } from '../../../types';
 import type { OutboundProxyInspection } from '../../../types/ipc';
 import { useTranslation } from '../../../i18n';
 import { StudioPillGroup } from '../components/StudioPillGroup';
-import { Loader2, ArrowRight } from 'lucide-react';
+import { OutboundProxyStatusBar } from './OutboundProxyStatusBar';
 
 /** 出站代理连接方式。 */
 export type OutboundProxyMode = 'auto' | 'direct' | 'system' | 'manual';
@@ -78,10 +78,6 @@ export function writeOutboundProxy(config: AppConfig, draft: OutboundProxyDraft)
     },
   } as unknown as AppConfig;
 }
-
-/** 端点格式化。 */
-const formatEndpoint = (protocol: OutboundProxyProtocol, address: string): string =>
-  `${protocol === 'http' ? 'HTTP' : 'SOCKS5'} ${address}`;
 
 /**
  * 出站代理模式胶囊组。
@@ -229,144 +225,6 @@ const CompactManualProxyForm: React.FC<{
 };
 
 /**
- * 出站代理状态与连通性测试条。
- *
- * 左侧：状态点 + 一行状态文案（按测试结果 / 当前模式动态生成）；
- * 右侧：胶囊按钮触发连通性测试，测试中显示 spinner。
- */
-const OutboundProxyStatusBar: React.FC<{
-  draft: OutboundProxyDraft;
-  inspection: OutboundProxyInspection | null;
-  environmentProxyLabel?: string;
-  testResult: OutboundProxyTestResult | null;
-  isTesting: boolean;
-  onTest: () => void;
-}> = ({ draft, inspection, environmentProxyLabel, testResult, isTesting, onTest }) => {
-  const { t, s } = useTranslation();
-
-  const isFallback = testResult?.fell_back_to_direct === true;
-  const isWarning = !isFallback && testResult?.success === true && Boolean(testResult?.warning);
-  const isSuccess = !isFallback && !isWarning && testResult?.success === true;
-  const isFailed = !isFallback && !isWarning && testResult?.success === false;
-
-  const dotColor = isTesting
-    ? 'var(--md-sys-color-primary)'
-    : isSuccess
-      ? 'var(--studio-badge-success-dot, #065F46)'
-      : isFallback || isWarning
-        ? 'var(--studio-badge-warning-dot, #92400E)'
-        : isFailed
-          ? 'var(--studio-badge-error-dot, #B91C1C)'
-          : 'var(--studio-badge-neutral-dot, #475569)';
-
-  const containerBg = isSuccess
-    ? 'var(--studio-badge-success-bg, #E6F2EC)'
-    : isFallback || isWarning
-      ? 'var(--studio-badge-warning-bg, #FBF0D9)'
-      : isFailed
-        ? 'var(--studio-badge-error-bg, #FDECEC)'
-        : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 32%, transparent)';
-
-  const borderColor = isSuccess
-    ? 'var(--studio-badge-success-border)'
-    : isFallback || isWarning
-      ? 'var(--studio-badge-warning-border)'
-      : isFailed
-        ? 'var(--studio-badge-error-border)'
-        : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)';
-
-  const textColor = isSuccess
-    ? 'var(--studio-badge-success-fg, #064E3B)'
-    : isFallback || isWarning
-      ? 'var(--studio-badge-warning-fg, #78350F)'
-      : isFailed
-        ? 'var(--studio-badge-error-fg, #7F1D1D)'
-        : 'var(--md-sys-color-on-surface-variant)';
-
-  /** 未测试时的默认说明。 */
-  let defaultDescription: string;
-  switch (draft.mode) {
-    case 'direct':
-      defaultDescription = s.settingsOutboundDirectActiveDesc;
-      break;
-    case 'auto':
-      defaultDescription = inspection?.system_proxies.length
-        ? t('settingsOutboundAutoActiveWithProxyDesc', { proxy: formatEndpoint(inspection.system_proxies[0].protocol as OutboundProxyProtocol, `${inspection.system_proxies[0].host}:${inspection.system_proxies[0].port}`) })
-        : environmentProxyLabel
-          ? t('settingsOutboundAutoActiveWithProxyDesc', { proxy: environmentProxyLabel })
-          : s.settingsOutboundAutoActiveNoProxyDesc;
-      break;
-    case 'system':
-      defaultDescription = inspection?.system_proxies.length
-        ? `${s.settingsOutboundSystemActivePrefix}${formatEndpoint(inspection.system_proxies[0].protocol as OutboundProxyProtocol, `${inspection.system_proxies[0].host}:${inspection.system_proxies[0].port}`)}${draft.fallbackToDirect ? s.settingsOutboundFallbackEnabledSuffix : s.settingsOutboundStrictSuffix}`
-        : s.settingsOutboundSystemMissingPrefix + (draft.fallbackToDirect ? s.settingsOutboundSystemMissingFallbackSuffix : s.settingsOutboundSystemMissingBlockedSuffix);
-      break;
-    case 'manual':
-      defaultDescription =
-        draft.host.trim() !== '' && draft.port >= 1 && draft.port <= 65535
-          ? `${s.settingsOutboundManualActivePrefix}${formatEndpoint(draft.protocol, `${draft.host}:${draft.port}`)}${draft.fallbackToDirect ? s.settingsOutboundFallbackEnabledSuffix : s.settingsOutboundStrictSuffix}`
-          : s.settingsOutboundManualInvalidDesc;
-      break;
-  }
-
-  const endpointLabel =
-    testResult?.endpoint_label ??
-    (testResult?.direct
-      ? s.settingsOutboundDirectRoute
-      : formatEndpoint(draft.protocol, `${draft.host}:${draft.port}`));
-
-  const displayText = isTesting
-    ? s.settingsOutboundTesting
-    : isFallback
-      ? s.settingsOutboundTestFallback
-      : isWarning
-        ? `${s.settingsOutboundTestWarningPrefix}${testResult?.warning ?? ''}`
-        : isSuccess
-          ? `${t('settingsOutboundTestSuccess', {
-              endpoint: endpointLabel,
-              latencyMs: String(testResult?.latency_ms ?? 0),
-            })}${testResult?.session_verified ? s.settingsOutboundTestSessionVerified : ''}`
-          : isFailed
-            ? t('settingsOutboundTestFailed', { error: testResult?.error ?? s.commonUnknown })
-            : defaultDescription;
-
-  // 状态条只放一行结论，完整诊断（代理错误、凭据问题）通过悬停与通知展示。
-  const detailText = testResult?.error || testResult?.warning || undefined;
-
-  return (
-    <div
-      className="flex w-full items-center justify-between gap-2 rounded-md border px-3 py-1.5"
-      style={{ backgroundColor: containerBg, borderColor }}
-    >
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: dotColor }} />
-        <span className="truncate text-xs" style={{ color: textColor }} title={detailText}>
-          {displayText}
-        </span>
-      </div>
-
-      <button
-        type="button"
-        onClick={onTest}
-        disabled={isTesting}
-        className="flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium text-[var(--md-sys-color-on-surface)] transition-colors disabled:cursor-not-allowed disabled:opacity-60"
-        style={{
-          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 85%, transparent)',
-          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline) 35%, transparent)',
-        }}
-      >
-        {isTesting ? (
-          <Loader2 size={10} className="studio-spin" />
-        ) : (
-          <ArrowRight size={10} className="opacity-60" />
-        )}
-        {isTesting ? s.settingsOutboundTesting : s.settingsOutboundTest}
-      </button>
-    </div>
-  );
-};
-
-/**
  * 出站代理设置卡片。
  *
  * 行为契约：
@@ -401,6 +259,149 @@ export const OutboundProxySettingsCard: React.FC<{
   children,
 }) => {
   const { s } = useTranslation();
+  const {
+    draft, handleSelectMode, showFallbackSwitch, updateDraftAndSave,
+    hasChanges, hostError, portError, updateDraftOnly, systemUnavailable
+  } = useOutboundDraft({ savedConfig, inspection, onClearTestResult, onSave });
+
+  return (
+    <section className="w-full rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] shadow-xs">
+      <div className="flex flex-col gap-1 px-5 py-4">
+        <div className="flex items-center gap-2">
+          <span className="shrink-0" style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}>
+            {icon}
+          </span>
+          <span className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">{title}</span>
+        </div>
+        <div className="h-0.5" />
+        <div
+          className="h-px w-full"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
+          }}
+        />
+        <div className="flex flex-col gap-1 pt-1">
+          {children ?? (
+            <OutboundProxyModePillGroup
+              selectedMode={draft.mode}
+              onSelectMode={handleSelectMode}
+            />
+          )}
+        </div>
+
+        {/* 直连回退开关（仅在系统代理或手动代理模式下显示） */}
+        {showFallbackSwitch && (
+          <DirectFallbackSetting draft={draft} updateDraftAndSave={updateDraftAndSave} />
+        )}
+
+        {/* 手动代理配置输入行（仅在手动代理模式下平滑展开） */}
+        {draft.mode === 'manual' && (
+          <div className="studio-card-enter flex flex-col py-1">
+            <CompactManualProxyForm
+              draft={draft}
+              hasChanges={hasChanges}
+              onProtocolChange={(protocol) => {
+                const updated = { ...draft, protocol };
+                if (!hostError && !portError && savedConfig.mode === 'manual') {
+                  updateDraftAndSave(updated);
+                } else {
+                  updateDraftOnly(updated);
+                }
+              }}
+              onHostChange={(host) => updateDraftOnly({ ...draft, host })}
+              onPortChange={(port) => updateDraftOnly({ ...draft, port })}
+              onAuthChange={(auth) => updateDraftOnly({ ...draft, ...auth })}
+              onApply={() => {
+                if (!hostError && !portError) updateDraftAndSave(draft);
+              }}
+            />
+          </div>
+        )}
+
+        {systemUnavailable && (
+          <p className="py-0.5 text-[11px] leading-snug text-[var(--md-sys-color-error)]">
+            {s.settingsOutboundSystemUnavailable}
+          </p>
+        )}
+
+        <div className="h-1" />
+
+        {/* 底部一体化状态与连通性测试条 */}
+        <OutboundProxyStatusBar
+          draft={draft}
+          inspection={inspection}
+          environmentProxyLabel={environmentProxyLabel}
+          testResult={testResult}
+          isTesting={isTesting}
+          onTest={() => onTest(draft)}
+        />
+      </div>
+    </section>
+  );
+};
+
+interface DirectFallbackSettingProps {
+  draft: OutboundProxyDraft;
+  updateDraftAndSave: (updated: OutboundProxyDraft) => void;
+}
+
+function DirectFallbackSetting({ draft, updateDraftAndSave }: DirectFallbackSettingProps) {
+  const { s } = useTranslation();
+
+  return (
+    <div className="studio-card-enter flex flex-col">
+      <div
+        className="my-1 h-px w-full"
+        style={{
+          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
+        }}
+      />
+      <div className="flex items-center justify-between gap-4 py-0.5">
+        <div className="flex min-w-[220px] flex-1 flex-col gap-0.5">
+          <span className="text-[13px] font-semibold text-[var(--md-sys-color-on-surface)]">
+            {s.settingsOutboundFallback}
+          </span>
+          <span className="text-[11px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">
+            {s.settingsOutboundFallbackDescription}
+          </span>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={draft.fallbackToDirect}
+          onClick={() => updateDraftAndSave({ ...draft, fallbackToDirect: !draft.fallbackToDirect })}
+          className={clsx(
+            'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200',
+            draft.fallbackToDirect
+              ? 'bg-[var(--md-sys-color-primary)]'
+              : 'bg-[var(--md-sys-color-surface-container-highest)]'
+          )}
+        >
+          <span
+            className={clsx(
+              'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition duration-200',
+              draft.fallbackToDirect ? 'translate-x-5' : 'translate-x-0.5'
+            )}
+          />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+interface UseOutboundDraftProps {
+  savedConfig: OutboundProxyDraft;
+  inspection: OutboundProxyInspection | null;
+  onClearTestResult: () => void;
+  onSave: (draft: OutboundProxyDraft) => void;
+}
+
+function useOutboundDraft({
+  savedConfig,
+  inspection,
+  onClearTestResult,
+  onSave,
+}: UseOutboundDraftProps) {
   const [draft, setDraft] = useState<OutboundProxyDraft>(savedConfig);
 
   // 外部保存后同步草稿
@@ -452,114 +453,8 @@ export const OutboundProxySettingsCard: React.FC<{
   const showFallbackSwitch = draft.mode === 'system' || draft.mode === 'manual';
   const hasChanges = JSON.stringify(draft) !== JSON.stringify(savedConfig);
 
-  return (
-    <section className="w-full rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] shadow-xs">
-      <div className="flex flex-col gap-1 px-5 py-4">
-        <div className="flex items-center gap-2">
-          <span className="shrink-0" style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}>
-            {icon}
-          </span>
-          <span className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">{title}</span>
-        </div>
-        <div className="h-0.5" />
-        <div
-          className="h-px w-full"
-          style={{
-            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
-          }}
-        />
-        <div className="flex flex-col gap-1 pt-1">
-          {children ?? (
-            <OutboundProxyModePillGroup
-              selectedMode={draft.mode}
-              onSelectMode={handleSelectMode}
-            />
-          )}
-        </div>
-
-        {/* 直连回退开关（仅在系统代理或手动代理模式下显示） */}
-        {showFallbackSwitch && (
-          <div className="studio-card-enter flex flex-col">
-            <div
-              className="my-1 h-px w-full"
-              style={{
-                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
-              }}
-            />
-            <div className="flex items-center justify-between gap-4 py-0.5">
-              <div className="flex min-w-[220px] flex-1 flex-col gap-0.5">
-                <span className="text-[13px] font-semibold text-[var(--md-sys-color-on-surface)]">
-                  {s.settingsOutboundFallback}
-                </span>
-                <span className="text-[11px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">
-                  {s.settingsOutboundFallbackDescription}
-                </span>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={draft.fallbackToDirect}
-                onClick={() => updateDraftAndSave({ ...draft, fallbackToDirect: !draft.fallbackToDirect })}
-                className={clsx(
-                  'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200',
-                  draft.fallbackToDirect
-                    ? 'bg-[var(--md-sys-color-primary)]'
-                    : 'bg-[var(--md-sys-color-surface-container-highest)]'
-                )}
-              >
-                <span
-                  className={clsx(
-                    'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition duration-200',
-                    draft.fallbackToDirect ? 'translate-x-5' : 'translate-x-0.5'
-                  )}
-                />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* 手动代理配置输入行（仅在手动代理模式下平滑展开） */}
-        {draft.mode === 'manual' && (
-          <div className="studio-card-enter flex flex-col py-1">
-            <CompactManualProxyForm
-              draft={draft}
-              hasChanges={hasChanges}
-              onProtocolChange={(protocol) => {
-                const updated = { ...draft, protocol };
-                if (!hostError && !portError && savedConfig.mode === 'manual') {
-                  updateDraftAndSave(updated);
-                } else {
-                  updateDraftOnly(updated);
-                }
-              }}
-              onHostChange={(host) => updateDraftOnly({ ...draft, host })}
-              onPortChange={(port) => updateDraftOnly({ ...draft, port })}
-              onAuthChange={(auth) => updateDraftOnly({ ...draft, ...auth })}
-              onApply={() => {
-                if (!hostError && !portError) updateDraftAndSave(draft);
-              }}
-            />
-          </div>
-        )}
-
-        {systemUnavailable && (
-          <p className="py-0.5 text-[11px] leading-snug text-[var(--md-sys-color-error)]">
-            {s.settingsOutboundSystemUnavailable}
-          </p>
-        )}
-
-        <div className="h-1" />
-
-        {/* 底部一体化状态与连通性测试条 */}
-        <OutboundProxyStatusBar
-          draft={draft}
-          inspection={inspection}
-          environmentProxyLabel={environmentProxyLabel}
-          testResult={testResult}
-          isTesting={isTesting}
-          onTest={() => onTest(draft)}
-        />
-      </div>
-    </section>
-  );
-};
+  return {
+    draft, handleSelectMode, showFallbackSwitch, updateDraftAndSave, hasChanges,
+    hostError, portError, updateDraftOnly, systemUnavailable
+  };
+}

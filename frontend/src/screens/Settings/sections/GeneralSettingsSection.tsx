@@ -1,43 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React from 'react';
 import { clsx } from 'clsx';
-import {
-  Settings as SettingsIcon,
-  Palette,
-  Languages,
-  Sparkles,
-  Users,
-  RefreshCw,
-  Monitor,
-  Zap,
-  Bell,
-  Activity,
-  LayoutDashboard,
-  Sliders,
-  Radio,
-  Clock,
-  Gauge,
-} from 'lucide-react';
+import { Users, Monitor } from 'lucide-react';
 import type { AppConfig } from '../../../types';
-import type { TitleModelOption, TrayTitleConfig } from '../../../types/ipc';
-import { AuxiliaryModelSelector } from '../../../components/AuxiliaryModelSelector';
-import { StudioBrandMark } from '../../../components/StudioBrandMark';
 import { useTranslation } from '../../../i18n';
-import { useThemeStore } from '../../../stores/useThemeStore';
-import type { ThemePaletteId } from '../../../theme/tokens';
-import { Palettes } from '../../../theme/palettes';
-import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/SettingRow';
-import { StudioSegmented } from '../../../components/StudioSegmented';
-import { StudioSwitch } from '../../../components/StudioSwitch';
+import { SettingRow, SettingsCard } from '../../../components/SettingRow';
 import { StudioTooltip } from '../../../components/StudioTooltip';
-import { StudioApi } from '../../../ipc/bindings';
-
+import { GeneralPreferenceCard } from './GeneralPreferenceCard';
+import { TraySettingsCard } from './TraySettingsCard';
 
 /** 宿主路径键。 */
 export const HOST_PATH_KEYS = ['ide', 'app', 'extension', 'cli'] as const;
-export type HostPathKey = (typeof HOST_PATH_KEYS)[number];
 
-/** 主题调色板选项：白曜 / 赤霞 / 绿岚 / 蓝海。 */
-const PALETTE_IDS: ThemePaletteId[] = ['white', 'red', 'green', 'blue'];
+export type HostPathKey = (typeof HOST_PATH_KEYS)[number];
 
 export interface GeneralSettingsSectionProps {
   config: AppConfig | null;
@@ -59,401 +33,104 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
   onUpdateConfig,
   onConfigureHostPath,
 }) => {
-  const { t, s, language } = useTranslation();
-  const { themeMode, palette, reduceMotion, setThemeMode, setPalette, setLanguage, setReduceMotion } =
-    useThemeStore();
   const currentModel = ((config?.ai_title_model as string) || '').trim();
-  // 与提示词优化共用同一后端模型目录与轻量默认模型规则。
-  const [titleModelOptions, setTitleModelOptions] = useState<TitleModelOption[] | null>([]);
-
-  useEffect(() => {
-    let active = true;
-    StudioApi.getAiTitleModelOptions()
-      .then((options) => {
-        if (active) setTitleModelOptions(Array.isArray(options) ? options : null);
-      })
-      .catch(() => {
-        if (active) setTitleModelOptions(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-
-  const customHostPaths = (config?.custom_host_paths ?? {}) as Record<string, string | undefined>;
-
-  const trayConfig: TrayTitleConfig = useMemo(() => ({
-    show_only_icon: false,
-    show_active_sessions: true,
-    show_avg_duration: false,
-    show_tps: false,
-    show_latest_model: false,
-    style: 'compact',
-    ...(config?.tray_config || {}),
-  }), [config?.tray_config]);
-
-  const handleUpdateTrayConfig = useCallback((patch: Partial<TrayTitleConfig>) => {
-    const next: TrayTitleConfig = { ...trayConfig, ...patch };
-    onUpdateConfig({ tray_config: next });
-  }, [onUpdateConfig, trayConfig]);
-
-  const previewText = useMemo(() => {
-    if (trayConfig.show_only_icon) return '';
-    const isLabeled = trayConfig.style === 'labeled';
-    const isZh = language === 'zh-CN';
-    const parts: string[] = [];
-    if (trayConfig.show_active_sessions) parts.push(isLabeled ? (isZh ? '会话 1' : 'SES 1') : '1');
-    if (trayConfig.show_avg_duration) parts.push(isLabeled ? (isZh ? '耗时 1.25s' : 'LAT 1.25s') : '1.25s');
-    if (trayConfig.show_tps) parts.push(isLabeled ? 'TPS 45.2' : '45.2t/s');
-    if (trayConfig.show_latest_model) {
-      const sampleModel = currentModel || (language === 'zh-CN' ? '自动模型' : 'auto-model');
-      parts.push(sampleModel);
-    }
-    return parts.join(' · ');
-  }, [language, trayConfig]);
 
   return (
     <div className="flex w-full flex-col gap-4">
       {/* ── 卡片 1：通用偏好 ── */}
-      <SettingsCard title={s.settingsGeneral} icon={<SettingsIcon size={18} />}>
-        {/* 界面语言 */}
-        <div className="py-1">
-          <SettingRow icon={<Languages size={18} />} title={s.settingsLanguage} description={s.settingsLanguageDescription}>
-            <StudioSegmented<'zh-CN' | 'en-US'>
-              size="sm"
-              value={language}
-              onChange={(value) => void setLanguage(value)}
-              options={[
-                { value: 'zh-CN', label: '简体中文' },
-                { value: 'en-US', label: 'English' },
-              ]}
-            />
-          </SettingRow>
-        </div>
-
-        <SettingsDivider />
-
-        {/* 主题模式 */}
-        <div className="py-1">
-          <SettingRow
-            icon={<Palette size={18} />}
-            title={s.settingsTheme}
-            description={s.settingsThemeDescription}
-          >
-            <StudioSegmented<'system' | 'light' | 'dark'>
-              size="sm"
-              value={themeMode}
-              onChange={setThemeMode}
-              options={[
-                { value: 'system', label: s.settingsThemeSystem },
-                { value: 'light', label: s.settingsThemeLight },
-                { value: 'dark', label: s.settingsThemeDark },
-              ]}
-            />
-          </SettingRow>
-        </div>
-
-        <SettingsDivider />
-
-        {/* 配色方案（白曜 / 赤霞 / 绿岚 / 蓝海） */}
-        <div className="py-1">
-          <SettingRow
-            icon={<Sparkles size={18} />}
-            title={s.settingsThemePalette}
-            description={s.settingsThemePaletteDescription}
-          >
-            <div className="flex max-w-[520px] flex-wrap items-center justify-end gap-1.5">
-              {PALETTE_IDS.map((paletteId) => {
-                const definition = Palettes[paletteId];
-                const label = (s as unknown as Record<string, string>)[definition.labelKey] ?? paletteId;
-                const isSelected = palette === paletteId || (paletteId === 'white' && !palette);
-                return (
-                  <button
-                    key={paletteId}
-                    type="button"
-                    onClick={() => setPalette(paletteId)}
-                    className={clsx(
-                      'inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs transition-all',
-                      isSelected
-                        ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary)] font-bold text-[var(--md-sys-color-on-primary)]'
-                        : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_55%,transparent)] font-medium text-[var(--md-sys-color-on-surface-variant)] hover:border-[var(--md-sys-color-outline)]'
-                    )}
-                  >
-                    <span
-                      className="h-2 w-2 shrink-0 rounded-full border"
-                      style={{
-                        backgroundColor: isSelected && paletteId !== 'white' ? '#FFFFFF' : definition.previewColor,
-                        borderColor: isSelected
-                          ? 'color-mix(in srgb, var(--md-sys-color-on-primary) 80%, transparent)'
-                          : 'color-mix(in srgb, var(--md-sys-color-outline) 50%, transparent)',
-                      }}
-                    />
-                    <span className="whitespace-nowrap">{label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </SettingRow>
-        </div>
-
-        <SettingsDivider />
-
-        {/* 减少动态效果 */}
-        <SettingRow icon={<Zap size={18} />} title={s.settingsReduceMotion} description={s.settingsReduceMotionDescription}>
-          <StudioSwitch
-            checked={reduceMotion}
-            onChange={(checked) => {
-              setReduceMotion(checked);
-              onUpdateConfig({ reduce_motion: checked });
-            }}
-          />
-        </SettingRow>
-
-        <SettingsDivider />
-
-        {/* 会话标题提炼模型（与提示词优化共用模型目录与默认轻量模型规则） */}
-        <div className="py-1">
-          <SettingRow
-            icon={<Sparkles size={18} />}
-            title={s.settingsAiTitleModel}
-            description={s.settingsAiTitleModelDescription}
-          >
-            <AuxiliaryModelSelector
-              activeModel={currentModel}
-              options={titleModelOptions}
-              widthClassName="w-[248px]"
-              menuMinWidth={248}
-              menuAlign="right"
-              icon={<Sparkles size={12} className="shrink-0 text-[var(--md-sys-color-primary)]" />}
-              ariaLabelPrefix={s.settingsAiTitleModel}
-              onSelectModel={(modelId) => onUpdateConfig({ ai_title_model: modelId })}
-            />
-          </SettingRow>
-        </div>
-
-        <SettingsDivider />
-
-        {/* 自动检查更新 */}
-        <SettingRow
-          icon={<RefreshCw size={18} />}
-          title={s.settingsAutoCheckUpdate}
-          description={s.settingsAutoCheckUpdateDesc}
-        >
-          <StudioSwitch
-            checked={config?.auto_check_update !== false}
-            onChange={(checked) => onUpdateConfig({ auto_check_update: checked })}
-          />
-        </SettingRow>
-
-        <SettingsDivider />
-
-        {/* 桌面通知：控制账号切换等长耗时操作的系统级通知 */}
-        <SettingRow
-          icon={<Bell size={18} />}
-          title={s.settingsDesktopNotifications || '桌面通知'}
-          description={
-            s.settingsDesktopNotificationsDesc ||
-            '账号切换等后台操作完成后，弹出系统级通知提醒'
-          }
-        >
-          <StudioSwitch
-            checked={config?.desktop_notifications_enabled !== false}
-            onChange={(checked) => onUpdateConfig({ desktop_notifications_enabled: checked })}
-          />
-        </SettingRow>
-      </SettingsCard>
+      <GeneralPreferenceCard
+        onUpdateConfig={onUpdateConfig}
+        currentModel={currentModel}
+        config={config}
+      />
 
       {/* ── 卡片 2：状态栏显示 ── */}
-      <SettingsCard title={t('settingsTrayCardTitle')} icon={<Activity size={18} />}>
-        {/* 仅显示图标 */}
-        <SettingRow
-          icon={<LayoutDashboard size={18} />}
-          title={t('settingsTrayOnlyIcon')}
-          description={t('settingsTrayOnlyIconDesc')}
-        >
-          <StudioSwitch
-            checked={!!trayConfig.show_only_icon}
-            onChange={(checked) => handleUpdateTrayConfig({ show_only_icon: checked })}
-          />
-        </SettingRow>
-
-        {!trayConfig.show_only_icon && (
-          <>
-            <SettingsDivider />
-
-            {/* 效果实时预览条 */}
-            <div className="py-2 flex items-center justify-between gap-4">
-              <div className="flex flex-col gap-0.5">
-                <span className="text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
-                  {t('settingsTrayPreviewTitle')}
-                </span>
-                <span className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
-                  {t('settingsTrayPreviewDesc')}
-                </span>
-              </div>
-              <div
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono font-medium shadow-2xs select-none"
-                style={{
-                  backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 70%, transparent)',
-                  border: '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
-                }}
-              >
-                <StudioBrandMark className="w-3.5 h-3.5 shrink-0" />
-                <span
-                  className="w-1.5 h-1.5 rounded-full shrink-0"
-                  style={{ backgroundColor: 'var(--studio-badge-success-dot, #065F46)' }}
-                />
-                <span className="text-[var(--studio-text-primary)]">
-                  {previewText || t('settingsTrayPreviewEmpty')}
-                </span>
-              </div>
-            </div>
-
-            <SettingsDivider />
-
-            {/* 排布风格 */}
-            <SettingRow
-              icon={<Sliders size={18} />}
-              title={t('settingsTrayStyle')}
-              description={t('settingsTrayStyleDesc')}
-            >
-              <StudioSegmented<'compact' | 'labeled'>
-                size="sm"
-                value={trayConfig.style === 'labeled' ? 'labeled' : 'compact'}
-                onChange={(style) => handleUpdateTrayConfig({ style })}
-                options={[
-                  { value: 'compact', label: t('settingsTrayStyleCompact') },
-                  { value: 'labeled', label: t('settingsTrayStyleLabeled') },
-                ]}
-              />
-            </SettingRow>
-
-            <SettingsDivider />
-
-            {/* 活跃会话数 */}
-            <SettingRow
-              icon={<Radio size={18} />}
-              title={t('settingsTrayActiveSessions')}
-              description={t('settingsTrayActiveSessionsDesc')}
-            >
-              <StudioSwitch
-                checked={trayConfig.show_active_sessions !== false}
-                onChange={(checked) => handleUpdateTrayConfig({ show_active_sessions: checked })}
-              />
-            </SettingRow>
-
-            <SettingsDivider />
-
-            {/* 今日平均响应耗时 */}
-            <SettingRow
-              icon={<Clock size={18} />}
-              title={t('settingsTrayAvgDuration')}
-              description={t('settingsTrayAvgDurationDesc')}
-            >
-              <StudioSwitch
-                checked={!!trayConfig.show_avg_duration}
-                onChange={(checked) => handleUpdateTrayConfig({ show_avg_duration: checked })}
-              />
-            </SettingRow>
-
-            <SettingsDivider />
-
-            {/* 输出吞吐速率 TPS */}
-            <SettingRow
-              icon={<Gauge size={18} />}
-              title={t('settingsTrayTps')}
-              description={t('settingsTrayTpsDesc')}
-            >
-              <StudioSwitch
-                checked={!!trayConfig.show_tps}
-                onChange={(checked) => handleUpdateTrayConfig({ show_tps: checked })}
-              />
-            </SettingRow>
-
-            <SettingsDivider />
-
-            {/* 最新使用模型 */}
-            <SettingRow
-              icon={<Sparkles size={18} />}
-              title={t('settingsTrayLatestModel')}
-              description={t('settingsTrayLatestModelDesc')}
-            >
-              <StudioSwitch
-                checked={!!trayConfig.show_latest_model}
-                onChange={(checked) => handleUpdateTrayConfig({ show_latest_model: checked })}
-              />
-            </SettingRow>
-          </>
-        )}
-      </SettingsCard>
+      <TraySettingsCard
+        config={config}
+        onUpdateConfig={onUpdateConfig}
+        currentModel={currentModel}
+      />
 
       {/* ── 卡片 3：账号与应用设置 ── */}
-      <SettingsCard title={s.settingsAccountAndAppCardTitle} icon={<Users size={18} />}>
-        {onConfigureHostPath && (
-          <>
-            {/* 宿主路径配置 */}
-            <div className="py-1">
-              <SettingRow
-                icon={<Monitor size={18} />}
-                title={s.settingsHostPathsTitle}
-                description={s.settingsHostPathsDesc}
-              >
-                <div
-                  className="flex h-7 items-center gap-0.5 rounded-lg border p-0.5"
-                  style={{
-                    backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 55%, transparent)',
-                    borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
-                  }}
-                >
-                  {HOST_PATH_KEYS.map((key) => {
-                    const customPath = customHostPaths[key];
-                    const hasCustom = !!customPath && customPath.trim() !== '';
-                    const shortLabel =
-                      key === 'ide'
-                        ? 'IDE'
-                        : key === 'app'
-                          ? 'App'
-                          : key === 'extension'
-                            ? 'VS Code'
-                            : 'CLI';
-                    const dialogTitle =
-                      key === 'extension'
-                        ? s.settingsHostPathDialogTitleExtension
-                        : key === 'ide'
-                          ? s.settingsHostPathDialogTitleIde
-                          : key === 'app'
-                            ? s.settingsHostPathDialogTitleApp
-                            : s.settingsHostPathDialogTitleCli;
-                    return (
-                      <StudioTooltip
-                        key={key}
-                        text={hasCustom ? customPath! : t('settingsHostPathAuto', { title: shortLabel })}
-                        position="above"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => onConfigureHostPath(key, dialogTitle)}
-                          className={clsx(
-                            'h-full cursor-pointer rounded-md px-2.5 text-xs transition-colors',
-                            hasCustom
-                              ? 'border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_50%,transparent)] bg-[var(--md-sys-color-surface)] font-bold text-[var(--studio-text-accent)] shadow-xs'
-                              : 'border border-transparent font-medium text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
-                          )}
-                        >
-                          {hasCustom
-                            ? t('settingsHostPathCustom', { title: shortLabel })
-                            : t('settingsHostPathAuto', { title: shortLabel })}
-                        </button>
-                      </StudioTooltip>
-                    );
-                  })}
-                </div>
-              </SettingRow>
-            </div>
-          </>
-        )}
-      </SettingsCard>
+      <HostPathSettingsCard config={config} onConfigureHostPath={onConfigureHostPath} />
     </div>
   );
 };
+
+interface HostPathSettingsCardProps {
+  config: AppConfig | null;
+  onConfigureHostPath: ((key: HostPathKey, dialogTitle: string) => void) | undefined;
+}
+
+function HostPathSettingsCard({ config, onConfigureHostPath }: HostPathSettingsCardProps) {
+  const { t, s } = useTranslation();
+  const customHostPaths = (config?.custom_host_paths ?? {}) as Record<string, string | undefined>;
+
+  return (
+    <SettingsCard title={s.settingsAccountAndAppCardTitle} icon={<Users size={18} />}>
+      {onConfigureHostPath && (
+        <>
+          {/* 宿主路径配置 */}
+          <div className="py-1">
+            <SettingRow
+              icon={<Monitor size={18} />}
+              title={s.settingsHostPathsTitle}
+              description={s.settingsHostPathsDesc}
+            >
+              <div
+                className="flex h-7 items-center gap-0.5 rounded-lg border p-0.5"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 55%, transparent)',
+                  borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
+                }}
+              >
+                {HOST_PATH_KEYS.map((key) => {
+                  const customPath = customHostPaths[key];
+                  const hasCustom = !!customPath && customPath.trim() !== '';
+                  const shortLabel =
+                    key === 'ide'
+                      ? 'IDE'
+                      : key === 'app'
+                        ? 'App'
+                        : key === 'extension'
+                          ? 'VS Code'
+                          : 'CLI';
+                  const dialogTitle =
+                    key === 'extension'
+                      ? s.settingsHostPathDialogTitleExtension
+                      : key === 'ide'
+                        ? s.settingsHostPathDialogTitleIde
+                        : key === 'app'
+                          ? s.settingsHostPathDialogTitleApp
+                          : s.settingsHostPathDialogTitleCli;
+                  return (
+                    <StudioTooltip
+                      key={key}
+                      text={hasCustom ? customPath! : t('settingsHostPathAuto', { title: shortLabel })}
+                      position="above"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onConfigureHostPath(key, dialogTitle)}
+                        className={clsx(
+                          'h-full cursor-pointer rounded-md px-2.5 text-xs transition-colors',
+                          hasCustom
+                            ? 'border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_50%,transparent)] bg-[var(--md-sys-color-surface)] font-bold text-[var(--studio-text-accent)] shadow-xs'
+                            : 'border border-transparent font-medium text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
+                        )}
+                      >
+                        {hasCustom
+                          ? t('settingsHostPathCustom', { title: shortLabel })
+                          : t('settingsHostPathAuto', { title: shortLabel })}
+                      </button>
+                    </StudioTooltip>
+                  );
+                })}
+              </div>
+            </SettingRow>
+          </div>
+        </>
+      )}
+    </SettingsCard>
+  );
+}
