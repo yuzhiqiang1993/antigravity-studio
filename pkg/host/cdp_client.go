@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -69,7 +70,7 @@ func NewCDPManager() *CDPManager {
 			// 只探测 DevToolsActivePort 指定的端口，不跟随重定向到其他服务。
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
-		ownsHUDPort:     (&ConnectRPCHandler{}).ownsComposerPort,
+		ownsHUDPort:     ownsHostComposerPort,
 		hudScript:       composerHUDJS,
 		resolveInstall:  resolveHostInstallation,
 		readActivePort:  ReadHostDevToolsActivePort,
@@ -78,11 +79,26 @@ func NewCDPManager() *CDPManager {
 	}
 }
 
-// Composer 的端口由宿主动态分配，不能拿调试端口或任意本地预览端口代替。
-func (rpc *ConnectRPCHandler) ownsComposerPort(ctx context.Context, hostType model.HostType, port int) bool {
-	scan := rpc.scanProcesses
+// ownsHostComposerPort 校验给定本地端口是否确由目标宿主的受信任语言服务或 App 主进程监听。
+// Composer 端口由宿主动态分配，不能拿调试端口或任意本地预览端口代替。
+func ownsHostComposerPort(ctx context.Context, hostType model.HostType, port int) bool {
+	return ownsHostComposerPortWith(ctx, hostType, port, nil, nil)
+}
+
+func ownsHostComposerPortWith(
+	ctx context.Context,
+	hostType model.HostType,
+	port int,
+	scan func(context.Context) ([]ProcessSnapshot, error),
+	findPorts func(context.Context, int) ([]int, error),
+) bool {
 	if scan == nil {
 		scan = NewProcessProbe().ScanProcesses
+	}
+	if findPorts == nil {
+		findPorts = func(ctx context.Context, pid int) ([]int, error) {
+			return discoverListeningPorts(ctx, runtime.GOOS, pid, runProbeCommand)
+		}
 	}
 	processes, err := scan(ctx)
 	if err != nil {
@@ -95,7 +111,7 @@ func (rpc *ConnectRPCHandler) ownsComposerPort(ctx context.Context, hostType mod
 		if !matchesLanguageServerHost(hostType, p) && !(hostType == model.HostTypeApp && trustedAppMain(p)) {
 			continue
 		}
-		if ports, err := rpc.FindListeningPortsContext(ctx, p.PID); err == nil && containsPort(ports, port) {
+		if ports, err := findPorts(ctx, p.PID); err == nil && containsPort(ports, port) {
 			return true
 		}
 	}

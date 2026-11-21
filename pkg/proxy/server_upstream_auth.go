@@ -11,12 +11,11 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"os"
 	"slices"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
@@ -213,10 +212,13 @@ func (s *Server) ensureAccountAccessToken(ctx context.Context, acc *model.Accoun
 	var expiresAt int64
 	var err error
 	cr := s.getClientRegistry()
-	if s.refreshAccessToken != nil {
-		newToken, expiresAt, err = s.refreshAccessToken(ctx, refresh, acc, cr)
+	s.mu.RLock()
+	refresher := s.refreshAccessToken
+	s.mu.RUnlock()
+	if refresher != nil {
+		newToken, expiresAt, err = refresher(ctx, refresh, acc, cr)
 	} else {
-		newToken, expiresAt, err = auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refresh, acc, cr)
+		err = fmt.Errorf("token refresher not configured")
 	}
 	if ctx.Err() != nil {
 		return ""
@@ -406,11 +408,7 @@ func formatQuotaBadgePercent(q *model.ModelQuotaInfo) (string, bool) {
 }
 
 func officialUpstreamBaseURL() string {
-	base := strings.TrimRight(strings.TrimSpace(os.Getenv("ANTIGRAVITY_CLOUD_CODE_URL")), "/")
-	if base == "" {
-		return "https://daily-cloudcode-pa.googleapis.com"
-	}
-	return base
+	return network.EffectiveCloudCodeBaseURL()
 }
 
 func officialUpstreamURL(r *http.Request, cleanPath string) string {
@@ -450,7 +448,7 @@ func stripInternalRequestHeaders(header http.Header) {
 func upstreamHostOf(rawURL string) string {
 	parsed, err := url.Parse(rawURL)
 	if err != nil || parsed.Host == "" {
-		return "daily-cloudcode-pa.googleapis.com"
+		return network.DefaultCloudCodeHost
 	}
 	return parsed.Host
 }
@@ -472,7 +470,7 @@ func (s *Server) handleFallback(w http.ResponseWriter, r *http.Request) {
 
 	targetURL, err := url.Parse(officialUpstreamBaseURL())
 	if err != nil || targetURL.Host == "" {
-		targetURL, _ = url.Parse("https://daily-cloudcode-pa.googleapis.com")
+		targetURL, _ = url.Parse(network.DefaultCloudCodeBaseURL)
 	}
 	proxy := httputil.NewSingleHostReverseProxy(targetURL)
 	if client := s.apiHTTPClient(nil); client != nil && client.Transport != nil {

@@ -2022,7 +2022,9 @@ func mockHUDPortOwner(host model.HostType, port int) func(context.Context, model
 			return []int{port + 1}, nil
 		},
 	}
-	return rpc.ownsComposerPort
+	return func(ctx context.Context, hostType model.HostType, targetPort int) bool {
+		return ownsHostComposerPortWith(ctx, hostType, targetPort, rpc.scanProcesses, rpc.findListeningPorts)
+	}
 }
 
 func mockInstalledDocument(t *testing.T) (string, string) {

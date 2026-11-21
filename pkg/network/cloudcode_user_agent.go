@@ -19,8 +19,19 @@ const EnvCloudCodeURL = "ANTIGRAVITY_CLOUD_CODE_URL"
 // DefaultCloudCodeProjectID 是官方 CloudCode 默认项目标识。
 const DefaultCloudCodeProjectID = "cloudaicompanion-enterprise"
 
+// DefaultCloudCodeHost 是官方 CloudCode 默认主机名。
+const DefaultCloudCodeHost = "daily-cloudcode-pa.googleapis.com"
+
 // DefaultCloudCodeBaseURL 是官方 CloudCode 默认基地址。
-const DefaultCloudCodeBaseURL = "https://daily-cloudcode-pa.googleapis.com"
+const DefaultCloudCodeBaseURL = "https://" + DefaultCloudCodeHost
+
+// EffectiveCloudCodeBaseURL 返回生效的 CloudCode 基地址（环境变量优先，回退默认地址）。
+func EffectiveCloudCodeBaseURL() string {
+	if envURL := CloudCodeEnvBaseURL(); envURL != "" {
+		return envURL
+	}
+	return DefaultCloudCodeBaseURL
+}
 
 // DefaultCloudCodeHostVersion 是官方 CloudCode 请求声明版本的内置下限。
 // 冷启动或远端版本检查失败时使用该值；后台取得更高的 App 正式版本后只升不降。

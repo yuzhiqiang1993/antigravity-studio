@@ -316,7 +316,15 @@ func (p *officialPipeline) handlePreflightRejected() {
 	recorder := s.activityRecorder()
 	preReqID := fmt.Sprintf("req_%d_%d", time.Now().UnixNano(), reqCounter.Add(1))
 	if s.inFlightRegistry != nil {
-		preReqID = s.inFlightRegistry.RegisterSession(p.r, p.sess.SessionID, p.sess.ClientSource, "", p.modelID, p.sess.IsSubagent, true, p.attribution)
+		preReqID = s.inFlightRegistry.RegisterSessionWithParams(RegisterSessionParams{
+			Request:     p.r,
+			SessionID:   p.sess.SessionID,
+			Host:        p.sess.ClientSource,
+			ModelName:   p.modelID,
+			IsSubagent:  p.sess.IsSubagent,
+			IsOfficial:  true,
+			Attribution: p.attribution,
+		})
 	}
 	recorder.RecordPending(preReqID, p.r, p.cleanPath, p.sess, p.modelID, p.start.UnixMilli(), true, nil)
 
@@ -438,9 +446,18 @@ func (p *officialPipeline) registerInFlightAndPending() {
 		p.contextWeights = AnalyzeRequestContextWeights(p.bodyBytes)
 	}
 	if p.isAiChat && s.inFlightRegistry != nil {
-		p.reqID = s.inFlightRegistry.RegisterSession(
-			p.r, p.sess.SessionID, p.sess.ClientSource, p.accountEmail, p.modelID, p.sess.IsSubagent, true, p.accountID, p.attribution, p.sess.Purpose,
-		)
+		p.reqID = s.inFlightRegistry.RegisterSessionWithParams(RegisterSessionParams{
+			Request:     p.r,
+			SessionID:   p.sess.SessionID,
+			Host:        p.sess.ClientSource,
+			Email:       p.accountEmail,
+			ModelName:   p.modelID,
+			IsSubagent:  p.sess.IsSubagent,
+			IsOfficial:  true,
+			AccountID:   p.accountID,
+			Attribution: p.attribution,
+			Purpose:     p.sess.Purpose,
+		})
 		s.inFlightRegistry.SetContextWeights(p.reqID, p.contextWeights)
 		badgeEmail := p.accountEmail
 		if badgeEmail == "" {

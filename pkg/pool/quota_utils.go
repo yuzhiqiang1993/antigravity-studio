@@ -17,10 +17,24 @@ const WeeklyWeightMultiplier = 1.5
 // FamilyWeeklyQuota 提取指定模型族的周配额槽位。
 // 优先 Groups，其次 Models；多槽位取剩余最少者。独立 Argon 有 summary 时不从 Models 补窗口。
 func FamilyWeeklyQuota(snap *model.AccountQuotaSnapshot, family string) *model.ModelQuotaInfo {
-	return pickLowestQuota(familyWeeklyQuotas(snap, family))
+	return pickLowestQuota(familyWindowQuotas(snap, family, model.QuotaWindowWeekly))
+}
+
+// FamilyFiveHourQuotas 提取指定模型族的全部 5 小时配额桶。
+// 优先 Groups，其次 Models；返回全部桶供“全部达标”判断。独立 Argon 有 summary 时不从 Models 补窗口。
+func FamilyFiveHourQuotas(snap *model.AccountQuotaSnapshot, family string) []model.ModelQuotaInfo {
+	return dedupeQuota(familyWindowQuotas(snap, family, model.QuotaWindowFiveHour))
 }
 
 func familyWeeklyQuotas(snap *model.AccountQuotaSnapshot, family string) []model.ModelQuotaInfo {
+	return familyWindowQuotas(snap, family, model.QuotaWindowWeekly)
+}
+
+func familyFiveHourQuotas(snap *model.AccountQuotaSnapshot, family string) []model.ModelQuotaInfo {
+	return familyWindowQuotas(snap, family, model.QuotaWindowFiveHour)
+}
+
+func familyWindowQuotas(snap *model.AccountQuotaSnapshot, family string, window model.QuotaWindow) []model.ModelQuotaInfo {
 	if snap == nil {
 		return nil
 	}
@@ -32,14 +46,14 @@ func familyWeeklyQuotas(snap *model.AccountQuotaSnapshot, family string) []model
 	var candidates []model.ModelQuotaInfo
 	for _, g := range snap.Groups {
 		for _, b := range g.Buckets {
-			if quotaBucketMatches(g, b, target) && b.Window == model.QuotaWindowWeekly {
+			if quotaBucketMatches(g, b, target) && b.Window == window {
 				candidates = append(candidates, b)
 			}
 		}
 	}
 	if len(candidates) == 0 && (target != model.QuotaGroupGeminiArgon || len(snap.Groups) == 0) {
 		for _, m := range snap.Models {
-			if m.Window != model.QuotaWindowWeekly {
+			if m.Window != window {
 				continue
 			}
 			if modelFamilyMatches(m, target) {
@@ -48,42 +62,6 @@ func familyWeeklyQuotas(snap *model.AccountQuotaSnapshot, family string) []model
 		}
 	}
 	return candidates
-}
-
-// FamilyFiveHourQuotas 提取指定模型族的全部 5 小时配额桶。
-// 优先 Groups，其次 Models；返回全部桶供“全部达标”判断。独立 Argon 有 summary 时不从 Models 补窗口。
-func FamilyFiveHourQuotas(snap *model.AccountQuotaSnapshot, family string) []model.ModelQuotaInfo {
-	return dedupeQuota(familyFiveHourQuotas(snap, family))
-}
-
-func familyFiveHourQuotas(snap *model.AccountQuotaSnapshot, family string) []model.ModelQuotaInfo {
-	if snap == nil {
-		return nil
-	}
-	target := strings.ToLower(family)
-	if target == model.QuotaGroupGeminiArgon && !hasIndependentArgonQuota(snap) {
-		target = "gemini"
-	}
-
-	var result []model.ModelQuotaInfo
-	for _, g := range snap.Groups {
-		for _, b := range g.Buckets {
-			if quotaBucketMatches(g, b, target) && b.Window == model.QuotaWindowFiveHour {
-				result = append(result, b)
-			}
-		}
-	}
-	if len(result) == 0 && (target != model.QuotaGroupGeminiArgon || len(snap.Groups) == 0) {
-		for _, m := range snap.Models {
-			if m.Window != model.QuotaWindowFiveHour {
-				continue
-			}
-			if modelFamilyMatches(m, target) {
-				result = append(result, m)
-			}
-		}
-	}
-	return result
 }
 
 func modelFamilyMatches(q model.ModelQuotaInfo, target string) bool {

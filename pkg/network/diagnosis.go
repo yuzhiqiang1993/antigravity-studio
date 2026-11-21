@@ -24,7 +24,7 @@ import (
 // 得出这个结论，所以 system_dns 与 direct_dns 必须分开测。
 const (
 	diagnosisDNSTarget      = "www.googleapis.com"
-	diagnosisTLSTarget      = "daily-cloudcode-pa.googleapis.com:443"
+	diagnosisTLSTarget      = DefaultCloudCodeHost + ":443"
 	diagnosisProbeTimeout   = 4 * time.Second
 	diagnosisGatewayTimeout = 2 * time.Second
 	diagnosisDetailLimit    = 160

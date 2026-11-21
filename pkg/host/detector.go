@@ -3,7 +3,6 @@ package host
 import (
 	"context"
 	"errors"
-	"flag"
 	"maps"
 	"os"
 	"path/filepath"
@@ -429,7 +428,7 @@ func (m *HostManager) detectAllOnceContext(ctx context.Context, actualPort int, 
 
 	// 异步并发检测最新版本（非单元测试环境，若有缓存则立即在 detectHostWithPIDs 中取用，无缓存或过期时后台拉取并写入缓存）。
 	// 单个宿主运行态账号邮箱读取失败（hostAccountProbeError）不应阻断版本检测与进程级 UA 同步。
-	if onlyHostAccountProbeErrors(scan.err) && m.versionChecker != nil && flag.Lookup("test.v") == nil {
+	if onlyHostAccountProbeErrors(scan.err) && m.versionChecker != nil && currentRuntimePolicy().enableAutoVersionCheck {
 		versions := make(map[string]string, len(results))
 		for _, r := range results {
 			versions[hostVersionKey(r.Type)] = r.Version

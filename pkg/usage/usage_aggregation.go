@@ -1,7 +1,8 @@
-package store
+package usage
 
 import (
 	"cmp"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 	"slices"
 	"strings"
 	"time"
@@ -10,7 +11,7 @@ import (
 )
 
 // The caller holds queryMu; date filtering deliberately remains after reconciliation.
-func (r *UsageRepository) aggregateUsageStatsLocked(start, end int64, loc *time.Location, kind string, filters *model.UsageFilter, pricing *PricingCatalog) (*model.UsageStats, error) {
+func (r *UsageRepository) aggregateUsageStatsLocked(start, end int64, loc *time.Location, kind string, filters *model.UsageFilter, pricing *store.PricingCatalog) (*model.UsageStats, error) {
 	defer r.touchUsageRawLocked()
 	host, _, _ := r.loadDiskCacheEntries()
 	r.mu.RLock()
@@ -26,41 +27,6 @@ func (r *UsageRepository) aggregateUsageStatsLocked(start, end int64, loc *time.
 	filteredHost := filterUsageHostEntries(host, activity, start, end)
 	entries, excluded := reconcileUsageEntries(filteredHost, activity)
 	return aggregateUsageEntries(entries, excluded, start, end, loc, kind, newUsageFilterMatcher(filters), pricing, r.GetExchangeRate()), nil
-}
-
-func usageTimeRange(kind string, custom *model.CustomDateRange, now time.Time) (int64, int64, bool) {
-	end := now
-	var start time.Time
-	if kind == "custom" {
-		if custom == nil {
-			return 0, 0, false
-		}
-		var ok bool
-		start, ok = parseFlexibleInstant(custom.StartDate, custom.StartTime, false, now.Location())
-		if !ok {
-			return 0, 0, false
-		}
-		if !custom.FollowNow && strings.TrimSpace(custom.EndDate) != "" {
-			end, ok = parseFlexibleInstant(custom.EndDate, custom.EndTime, true, now.Location())
-			if !ok {
-				return 0, 0, false
-			}
-		}
-	} else {
-		switch kind {
-		case "today":
-			start = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-		case "1d", "24h":
-			start = now.Add(-24 * time.Hour)
-		case "14d":
-			start = now.AddDate(0, 0, -14)
-		case "30d":
-			start = now.AddDate(0, 0, -30)
-		default:
-			start = now.AddDate(0, 0, -7)
-		}
-	}
-	return start.UnixMilli(), end.UnixMilli(), start.Before(end)
 }
 
 func emptyUsageStats(rate float64, revision string) *model.UsageStats {
@@ -220,7 +186,7 @@ type usageTimeBucketKey struct {
 }
 
 type cachedPricingLookup struct {
-	rate         ModelPricingRate
+	rate         store.ModelPricingRate
 	key          string
 	overrideKey  string
 	fromOverride bool
@@ -240,7 +206,7 @@ func resolvedEntryPricingKeys(entry ParsedEntry) []string {
 	if len(entry.PricingKeys) > 0 {
 		return entry.PricingKeys
 	}
-	officialKeys := officialUsagePriceKeysReadOnly(entry.ModelID)
+	officialKeys := store.OfficialUsagePriceKeysReadOnly(entry.ModelID)
 	if entry.RawModelID == "" {
 		return officialKeys
 	}
@@ -255,12 +221,12 @@ func resolvedEntryPricingKeys(entry ParsedEntry) []string {
 }
 
 // estimateUsageCost 按条目自带的定价键或模型标识查找单价；查不到时保持零值，不猜价格。
-func estimateUsageCost(entry ParsedEntry, lookupKeys func([]string) cachedPricingLookup) PricingEstimate {
+func estimateUsageCost(entry ParsedEntry, lookupKeys func([]string) cachedPricingLookup) store.PricingEstimate {
 	res := lookupKeys(resolvedEntryPricingKeys(entry))
 	if !res.ok {
-		return PricingEstimate{}
+		return store.PricingEstimate{}
 	}
-	est := estimateCostWithRate(res.rate, res.key, true, entry.Input, entry.Output, entry.CacheRead, entry.CacheWrite, entry.Reasoning)
+	est := store.EstimateCostWithRate(res.rate, res.key, true, entry.Input, entry.Output, entry.CacheRead, entry.CacheWrite, entry.Reasoning)
 	est.FromOverride = res.fromOverride
 	est.OverrideKey = res.overrideKey
 	return est
@@ -273,7 +239,7 @@ func compareUsageTokensDescID(aTokens int64, aID string, bTokens int64, bID stri
 	return cmp.Compare(aID, bID)
 }
 
-func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, loc *time.Location, kind string, matcher *usageFilterMatcher, pricing *PricingCatalog, cnyRate float64) *model.UsageStats {
+func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, loc *time.Location, kind string, matcher *usageFilterMatcher, pricing *store.PricingCatalog, cnyRate float64) *model.UsageStats {
 	stats := emptyUsageStats(cnyRate, pricing.Revision())
 	models := map[string]*model.UsageModelBucket{}
 	sources := map[string]*model.UsageSourceBucket{}
@@ -339,8 +305,8 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 			continue
 		}
 		if entry.ModelID == "" {
-			info := resolveModelIdentityCached(entry.RawModelID)
-			entry.ModelID, entry.DisplayName = info.canonicalID, info.displayName
+			info := store.ResolveModelIdentityCached(entry.RawModelID)
+			entry.ModelID, entry.DisplayName = info.CanonicalID, info.DisplayName
 		}
 		// 屏蔽未解析占位符/未知模型且没有任何 Token 消耗的脏数据（通常为流读取中断 unexpected EOF 或异常占位）
 		if zeroTokenPlaceholder(entry.ModelID, entry.TotalTokens) {
@@ -356,7 +322,7 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		if !matcher.matchModel(entry.ModelID, entry.DisplayName) {
 			continue
 		}
-		var estimate PricingEstimate
+		var estimate store.PricingEstimate
 		if !entry.IdentityUncertain {
 			estimate = estimateUsageCost(entry, lookupPriceKeys)
 		}
@@ -603,38 +569,4 @@ func usageSourceDisplayName(source string) (string, bool) {
 	default:
 		return source, false
 	}
-}
-
-func parseFlexibleInstant(dateText, timeText string, isEnd bool, loc *time.Location) (time.Time, bool) {
-	dateText = strings.TrimSpace(dateText)
-	if dateText == "" {
-		return time.Time{}, false
-	}
-	normalized := strings.ReplaceAll(dateText, "/", "-")
-	if t, err := time.Parse(time.RFC3339Nano, normalized); err == nil {
-		return t.In(loc), true
-	}
-	date, err := time.ParseInLocation("2006-01-02", normalized, loc)
-	if err != nil {
-		return time.Time{}, false
-	}
-	timeText = strings.TrimSpace(timeText)
-	if timeText != "" {
-		clock, err := time.Parse("15:04", timeText)
-		if err != nil {
-			clock, err = time.Parse("15:04:05", timeText)
-		}
-		if err != nil {
-			return time.Time{}, false
-		}
-		result := time.Date(date.Year(), date.Month(), date.Day(), clock.Hour(), clock.Minute(), clock.Second(), 0, loc)
-		if isEnd {
-			return result.Add(time.Minute - time.Nanosecond), true
-		}
-		return result, true
-	}
-	if isEnd {
-		return date.AddDate(0, 0, 1).Add(-time.Nanosecond), true
-	}
-	return date, true
 }

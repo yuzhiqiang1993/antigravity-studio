@@ -7,13 +7,11 @@ import (
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 // officialHosts 需要在注入报文里被重写为本地代理端口的官方地址。
-var officialHosts = []string{
-	"https://daily-cloudcode-pa.googleapis.com",
-	"https://cloudcode-pa.googleapis.com",
-}
+var officialHosts = network.DefaultCloudCodeHosts()
 
 // BuildModifiedCatalog 生成经本地注入处理后的官方目录 JSON 报文。
 //

@@ -116,10 +116,6 @@ func TestProviderModelWithClient(ctx context.Context, provider model.Provider, m
 	var reqURL string
 	var reqMethod string
 	var reqBody []byte
-	var headers = make(map[string]string)
-
-	headers["Content-Type"] = "application/json"
-	headers["Accept"] = "application/json"
 
 	if modelID != "" {
 		reqMethod = http.MethodPost
@@ -129,10 +125,6 @@ func TestProviderModelWithClient(ctx context.Context, provider model.Provider, m
 				reqURL = strings.ReplaceAll(*provider.GenerateEndpoint, "{model}", modelID)
 			} else {
 				reqURL = joinProviderPath(baseURL, "/v1/messages", "/messages")
-			}
-			headers["anthropic-version"] = "2023-06-01"
-			if provider.APIKey != nil && *provider.APIKey != "" {
-				headers["x-api-key"] = *provider.APIKey
 			}
 			payload := map[string]any{
 				"model":      modelID,
@@ -148,9 +140,6 @@ func TestProviderModelWithClient(ctx context.Context, provider model.Provider, m
 				reqURL = ep
 			} else {
 				reqURL = joinProviderPath(baseURL, "/v1beta/models/"+modelID+":generateContent", "/models/"+modelID+":generateContent")
-			}
-			if provider.APIKey != nil && *provider.APIKey != "" {
-				headers["x-goog-api-key"] = *provider.APIKey
 			}
 			payload := map[string]any{
 				"contents": []map[string]any{
@@ -168,9 +157,6 @@ func TestProviderModelWithClient(ctx context.Context, provider model.Provider, m
 			} else {
 				reqURL = joinProviderPath(baseURL, "/v1/responses", "/responses")
 			}
-			if provider.APIKey != nil && *provider.APIKey != "" {
-				headers["Authorization"] = "Bearer " + *provider.APIKey
-			}
 			payload := map[string]any{
 				"model":             modelID,
 				"input":             []map[string]string{{"role": "user", "content": "Reply with OK."}},
@@ -185,9 +171,6 @@ func TestProviderModelWithClient(ctx context.Context, provider model.Provider, m
 			} else {
 				reqURL = joinProviderPath(baseURL, "/v1/chat/completions", "/chat/completions")
 			}
-			if provider.APIKey != nil && *provider.APIKey != "" {
-				headers["Authorization"] = "Bearer " + *provider.APIKey
-			}
 			payload := map[string]any{
 				"model":      modelID,
 				"messages":   []map[string]string{{"role": "user", "content": "Reply with OK."}},
@@ -200,24 +183,6 @@ func TestProviderModelWithClient(ctx context.Context, provider model.Provider, m
 		// 仅探测服务商可达性
 		reqMethod = http.MethodGet
 		reqURL = ResolveModelsEndpoint(provider)
-		if provider.APIKey != nil && *provider.APIKey != "" {
-			if provider.Protocol == model.ProtocolAnthropicMessages {
-				headers["x-api-key"] = *provider.APIKey
-				headers["anthropic-version"] = "2023-06-01"
-			} else if provider.Protocol == model.ProtocolGeminiGenerateContent {
-				headers["x-goog-api-key"] = *provider.APIKey
-			} else {
-				headers["Authorization"] = "Bearer " + *provider.APIKey
-			}
-		}
-	}
-
-	// 注入 Provider 自定义 Headers
-	for k, v := range provider.Headers {
-		headers[k] = v
-	}
-	for k, v := range provider.HeaderOverrides {
-		headers[k] = v
 	}
 
 	// 服务账号 JSON 鉴权：换取 access token，并补全 Vertex 项目级地址
@@ -244,9 +209,9 @@ func TestProviderModelWithClient(ctx context.Context, provider model.Provider, m
 			Error:      "构造探测请求失败: " + err.Error(),
 		}
 	}
-	for k, v := range headers {
-		httpReq.Header.Set(k, v)
-	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/json")
+	ApplyProviderHeaders(httpReq.Header, provider)
 	ApplyGoogleBearer(httpReq.Header, provider, googleToken)
 
 	resp, err := client.Do(httpReq)

@@ -1,9 +1,10 @@
-package store
+package usage
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 	"os"
 	"sort"
 	"strings"
@@ -57,7 +58,7 @@ type usageQueryState struct {
 // existing Get methods, ordinary misses may reuse committed host data for 60s.
 // force clears all summaries before attempting a real scan; failures never cache
 // a result. The supplied pricing revision is fixed for the entire query.
-func (r *UsageRepository) QueryUsageStatsWithPricing(kind string, custom *model.CustomDateRange, filters *model.UsageFilter, pricing *PricingCatalog, force bool) (*model.UsageStats, error) {
+func (r *UsageRepository) QueryUsageStatsWithPricing(kind string, custom *model.CustomDateRange, filters *model.UsageFilter, pricing *store.PricingCatalog, force bool) (*model.UsageStats, error) {
 	r.queryMu.Lock()
 	defer r.queryMu.Unlock()
 	if r.query.closed {
@@ -65,13 +66,13 @@ func (r *UsageRepository) QueryUsageStatsWithPricing(kind string, custom *model.
 	}
 	if r.activityStore != nil {
 		// A commit during this query must remain visible to the next query.
-		version := r.activityStore.activityVersion.Load()
+		version := r.activityStore.Version()
 		if version != r.query.activityVersion {
 			r.clearUsageQueriesLocked()
 			r.query.activityVersion = version
 		}
 	}
-	if idVer := UsageIdentityRevision(); idVer != r.query.identityVersion {
+	if idVer := store.UsageIdentityRevision(); idVer != r.query.identityVersion {
 		r.clearUsageQueriesLocked()
 		r.query.identityVersion = idVer
 	}
@@ -94,7 +95,7 @@ func (r *UsageRepository) QueryUsageStatsWithPricing(kind string, custom *model.
 	if err := r.checkUsageCacheFileLocked(); err != nil {
 		return nil, err
 	}
-	start, end, valid := usageTimeRange(kind, custom, now)
+	start, end, valid := store.UsageTimeRange(kind, custom, now)
 	if !valid {
 		return emptyUsageStats(r.GetExchangeRate(), pricing.Revision()), nil
 	}

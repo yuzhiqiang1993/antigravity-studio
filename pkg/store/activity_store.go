@@ -657,6 +657,14 @@ func (s *ActivityStore) DatabaseSizeBytes() (int64, error) {
 	return total, nil
 }
 
+// Version 返回活动日志单调递增的写入版本号，供下游用量查询缓存感知失效。
+func (s *ActivityStore) Version() uint64 {
+	if s == nil {
+		return 0
+	}
+	return s.activityVersion.Load()
+}
+
 // Close 优雅退出：先关闭队列通知 Worker Drain 所有积压日志，等待落盘完成后关闭数据库
 func (s *ActivityStore) Close() error {
 	s.closeOnce.Do(func() {

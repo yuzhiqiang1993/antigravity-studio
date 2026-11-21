@@ -145,7 +145,18 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		if s.configStore != nil {
 			topologyLabel = ResolveTopologyModelLabel(cfg, modelID, bodyBytes, officialIDs)
 		}
-		reqID = s.inFlightRegistry.RegisterSession(r, sessionID, clientSource, accountEmail, topologyLabel, isSubagent, !isBYOK, accountID, attribution, sess.Purpose)
+		reqID = s.inFlightRegistry.RegisterSessionWithParams(RegisterSessionParams{
+			Request:     r,
+			SessionID:   sessionID,
+			Host:        clientSource,
+			Email:       accountEmail,
+			ModelName:   topologyLabel,
+			IsSubagent:  isSubagent,
+			IsOfficial:  !isBYOK,
+			AccountID:   accountID,
+			Attribution: attribution,
+			Purpose:     sess.Purpose,
+		})
 		s.inFlightRegistry.SetContextWeights(reqID, contextWeights)
 		if byokRoute != nil {
 			s.inFlightRegistry.SetContextProfile(reqID, s.ResolveBYOKModelContextProfile(byokRoute, attribution.UpstreamModelID, attribution.RuntimeModelID, attribution.RequestedModelID, modelID))
@@ -200,35 +211,41 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 	// 真实 BYOK 转发链路：解析路由 -> 组装上游请求 -> 流式/非流式回写
 	resolvedBYOKRoute := byokRoute
-	var statusCode int
-	var upstreamErrorSource, upstreamErrorMessage *string
-	statusCode, metrics = s.forwardBYOK(w, r, bodyBytes, modelID, isStream, reqID, clientSource, &upstreamErrorSource, &upstreamErrorMessage, start, prepared, byokObservation{
-		onResolved: func(route *BYOKRoute, exec *ResolvedExecution, upstreamModelID string) {
-			resolvedBYOKRoute = route
-			isBYOK = true
-			isRelayed, routingStrategy, decisionReason = false, "", ""
-			accountID, accountEmail = "", ""
-			attribution.RuntimeModelID = route.Variant.RuntimeModelID
-			if upstreamModelID != "" {
-				attribution.UpstreamModelID = upstreamModelID
-			} else if exec != nil && exec.TargetUpstreamModelID != "" {
-				attribution.UpstreamModelID = exec.TargetUpstreamModelID
-			}
-			attribution.ProviderName = strings.TrimSpace(route.Provider.Name)
-			attribution.RoutingStrategy, attribution.DecisionReason = "", ""
-			attribution.IsRelayed = false
-			identity = resolvedBYOKModelIdentity(route, exec, requestedModelID)
-			if s.inFlightRegistry != nil {
-				s.inFlightRegistry.SetContextProfile(reqID, s.ResolveBYOKModelContextProfile(route, attribution.UpstreamModelID, attribution.RuntimeModelID, attribution.ResponseModelID, attribution.RequestedModelID, modelID))
-			}
-			publishAttribution()
-		},
-		onResponseModel: onResponseModel,
-		onStatusCode: func(code int) {
-			attribution.StatusCode = code
-			publishAttribution()
-		},
+	forwardRes := s.runBYOKPipeline(byokForwardInput{
+		w: w, r: r, bodyBytes: bodyBytes, requestedModelID: modelID, stream: isStream,
+		reqID: reqID, clientSource: clientSource, start: start, prepared: prepared,
+		observations: []byokObservation{{
+			onResolved: func(route *BYOKRoute, exec *ResolvedExecution, upstreamModelID string) {
+				resolvedBYOKRoute = route
+				isBYOK = true
+				isRelayed, routingStrategy, decisionReason = false, "", ""
+				accountID, accountEmail = "", ""
+				attribution.RuntimeModelID = route.Variant.RuntimeModelID
+				if upstreamModelID != "" {
+					attribution.UpstreamModelID = upstreamModelID
+				} else if exec != nil && exec.TargetUpstreamModelID != "" {
+					attribution.UpstreamModelID = exec.TargetUpstreamModelID
+				}
+				attribution.ProviderName = strings.TrimSpace(route.Provider.Name)
+				attribution.RoutingStrategy, attribution.DecisionReason = "", ""
+				attribution.IsRelayed = false
+				identity = resolvedBYOKModelIdentity(route, exec, requestedModelID)
+				if s.inFlightRegistry != nil {
+					s.inFlightRegistry.SetContextProfile(reqID, s.ResolveBYOKModelContextProfile(route, attribution.UpstreamModelID, attribution.RuntimeModelID, attribution.ResponseModelID, attribution.RequestedModelID, modelID))
+				}
+				publishAttribution()
+			},
+			onResponseModel: onResponseModel,
+			onStatusCode: func(code int) {
+				attribution.StatusCode = code
+				publishAttribution()
+			},
+		}},
 	})
+	statusCode := forwardRes.statusCode
+	metrics = forwardRes.metrics
+	upstreamErrorSource := forwardRes.errorSource
+	upstreamErrorMessage := forwardRes.errorMessage
 	attribution.StatusCode = statusCode
 	if r.Context().Err() == context.Canceled {
 		terminalPhase = model.PhaseCancelled

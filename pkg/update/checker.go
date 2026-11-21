@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -236,64 +235,7 @@ func BuildResultResolved(release *model.ReleaseInfo, currentVersion, goos, goarc
 	return result
 }
 
-// IsNewer 判断 remote 是否比 current 新（SemVer 宽松比较）。
-//
-// 按数值段比较，缺省段视为 0，预发布版本视为更旧。
+// IsNewer 判断 remote 是否比 current 新（SemVer 宽松比较，委托 pkg/model.IsNewer）。
 func IsNewer(remote, current string) bool {
-	remoteMain, remotePre := splitPrerelease(remote)
-	currentMain, currentPre := splitPrerelease(current)
-
-	remoteParts := parseVersionParts(remoteMain)
-	currentParts := parseVersionParts(currentMain)
-	length := len(remoteParts)
-	if len(currentParts) > length {
-		length = len(currentParts)
-	}
-	for i := 0; i < length; i++ {
-		var r, c int
-		if i < len(remoteParts) {
-			r = remoteParts[i]
-		}
-		if i < len(currentParts) {
-			c = currentParts[i]
-		}
-		if r != c {
-			return r > c
-		}
-	}
-	// 主版本相同时，正式版比预发布版新
-	if remotePre == "" && currentPre != "" {
-		return true
-	}
-	if remotePre != "" && currentPre == "" {
-		return false
-	}
-	return remotePre > currentPre
-}
-
-func splitPrerelease(version string) (main, pre string) {
-	trimmed := strings.TrimSpace(version)
-	trimmed = strings.TrimPrefix(trimmed, "v")
-	trimmed = strings.TrimPrefix(trimmed, "V")
-	if idx := strings.IndexAny(trimmed, "-+"); idx >= 0 {
-		return trimmed[:idx], trimmed[idx+1:]
-	}
-	return trimmed, ""
-}
-
-func parseVersionParts(main string) []int {
-	segments := strings.Split(main, ".")
-	parts := make([]int, 0, len(segments))
-	for _, segment := range segments {
-		digits := strings.Builder{}
-		for _, ch := range segment {
-			if ch < '0' || ch > '9' {
-				break
-			}
-			digits.WriteRune(ch)
-		}
-		value, _ := strconv.Atoi(digits.String())
-		parts = append(parts, value)
-	}
-	return parts
+	return model.IsNewer(remote, current)
 }

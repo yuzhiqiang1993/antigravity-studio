@@ -1,0 +1,482 @@
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+	"runtime"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+)
+
+// desktopApp 封装桌面端组合根的全部运行时组件、主窗口生命周期、轻量模式切换与优雅退出编排。
+type desktopApp struct {
+	paths         *store.AppDataPaths
+	configStore   *store.ConfigStore
+	accountStore  *store.AccountStore
+	activityStore *store.ActivityStore
+	pricing       *store.PricingCatalog
+	accountPool   *pool.AccountPool
+	eventBus      *service.EventBus
+	proxyServer   *proxy.Server
+	studioService *service.StudioService
+
+	sessionBroadcaster *service.SessionBroadcaster
+	trimmer            *memoryTrimmer
+	trimCancel         context.CancelFunc
+
+	recordCh chan model.ActivityLog
+	recordWg sync.WaitGroup
+
+	isLightweight   atomic.Bool
+	isFlyoutVisible atomic.Bool
+	isWindowVisible atomic.Bool
+	isQuitting      atomic.Bool
+	trayCreated     atomic.Bool
+
+	mainWindowPtr atomic.Pointer[mygo.Window]
+	trayCtrlPtr   atomic.Pointer[trayController]
+
+	mainWinCreateMu  sync.Mutex
+	quitWatchdogOnce sync.Once
+}
+
+func newDesktopApp(paths *store.AppDataPaths) (*desktopApp, error) {
+	configStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		return nil, err
+	}
+	accountStore, err := store.NewAccountStore(paths)
+	if err != nil {
+		return nil, err
+	}
+	activityStore, err := store.NewActivityStore(paths)
+	if err != nil {
+		return nil, err
+	}
+	pricingCatalog := store.NewPricingCatalog(paths)
+
+	parentSessionResolver := host.GetDefaultParentSessionResolver().ResolveParentSessionID
+	accountPool := pool.NewAccountPool(
+		accountStore,
+		pool.WithConfigStore(configStore),
+		pool.WithQuotaStore(store.NewAccountQuotaStore(accountStore)),
+		pool.WithParentSessionResolver(parentSessionResolver),
+		pool.WithRuntimeStatePath(paths.PoolRuntimeStateFile()),
+	)
+
+	app := &desktopApp{
+		paths:         paths,
+		configStore:   configStore,
+		accountStore:  accountStore,
+		activityStore: activityStore,
+		pricing:       pricingCatalog,
+		accountPool:   accountPool,
+		eventBus:      service.NewEventBus(),
+		recordCh:      make(chan model.ActivityLog, 256),
+	}
+
+	initialLightweight := configStore.Get().LightweightMode
+	app.isLightweight.Store(initialLightweight)
+	app.isWindowVisible.Store(!initialLightweight)
+	if initialLightweight {
+		service.ApplyLightweightGCProfile()
+	}
+
+	app.startActivityEnricher()
+
+	proxyServer := proxy.NewServer(
+		configStore,
+		accountStore,
+		activityStore,
+		accountPool,
+		pricingCatalog,
+		func(event model.TopologyEvent) {
+			app.eventBus.EmitTopologyEvent(event)
+		},
+	)
+	proxyServer.SetParentSessionResolver(parentSessionResolver)
+	proxyServer.SetClientSourceResolver(proxy.ClientSourceDetectors{
+		IsKnownVsCodeSessionFn: host.GetDefaultVsCodeSessionHelper().IsKnownVsCodeSession,
+		ResolvePortClientFn:    host.GetDefaultPortHostTracker().ResolveClient,
+	})
+	app.proxyServer = proxyServer
+
+	app.studioService = service.NewStudioServiceWithDependencies(
+		configStore,
+		accountStore,
+		activityStore,
+		accountPool,
+		proxyServer,
+		service.StudioServiceDependencies{
+			Paths:                 paths,
+			EventBus:              app.eventBus,
+			PricingCatalog:        pricingCatalog,
+			ParentSessionResolver: parentSessionResolver,
+		},
+	)
+
+	app.sessionBroadcaster = service.NewSessionBroadcaster(proxyServer.GetInFlightRegistry(), app.eventBus)
+	app.trimmer = newMemoryTrimmer(app.isQuitting.Load, app.hasVisibleSurface)
+	return app, nil
+}
+
+func (a *desktopApp) startActivityEnricher() {
+	a.recordWg.Add(1)
+	go func() {
+		defer a.recordWg.Done()
+		for record := range a.recordCh {
+			enriched := record
+			if a.studioService != nil {
+				// 先于标题补全唤醒 HUD，避免跨库标题解析拖慢终态指标广播
+				service.NotifyActivityLogged(a.studioService, &enriched)
+				buf := [1]model.ActivityLog{enriched}
+				service.EnrichActivityLogsSessionTitles(a.studioService, buf[:])
+				enriched = buf[0]
+			}
+			a.eventBus.EmitActivityLogRecord(enriched)
+		}
+	}()
+
+	a.activityStore.SetRecordListener(func(record *model.ActivityLog) {
+		if record == nil {
+			return
+		}
+		select {
+		case a.recordCh <- *record:
+		default:
+			// 队列满时降级直接广播未补全标题的原始日志，确保绝不阻塞 batchWriter
+			a.eventBus.EmitActivityLogRecord(*record)
+		}
+	})
+}
+
+func (a *desktopApp) startBackgroundServices() {
+	desiredPort := a.configStore.Get().EffectiveGoProxyPort()
+	actualPort, err := a.proxyServer.Start(desiredPort)
+	if err != nil {
+		log.Printf("⚠️ 代理启动警告: %v", err)
+	} else {
+		log.Printf("✅ Antigravity Studio 代理服务已就绪，端口: %d", actualPort)
+	}
+	service.StartStudioService(a.studioService)
+
+	if !a.isLightweight.Load() {
+		a.sessionBroadcaster.Start()
+	}
+
+	trimCtx, cancel := context.WithCancel(context.Background())
+	a.trimCancel = cancel
+	a.trimmer.StartPeriodic(trimCtx, 45*time.Second)
+}
+
+func (a *desktopApp) bindDesktopHooks() {
+	mygo.Bind(a.studioService)
+	service.SetDesktopHostBridge(a.studioService, service.DesktopHostBridge{
+		ShowWindow:      a.showMainWindow,
+		HideWindow:      a.hideMainWindow,
+		IsWindowVisible: a.isWindowVisible.Load,
+		OpenTrayPanel: func() {
+			if tc := a.trayCtrlPtr.Load(); tc != nil {
+				tc.OpenFlyout()
+			}
+		},
+		SetLightweightMode: a.applyLightweightMode,
+		BeforeQuit:         a.armQuitWatchdog,
+	})
+
+	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+		a.armQuitWatchdog()
+	})
+	mygo.App.OnWindowAllClosed(func() {
+		// 轻量模式下销毁主窗口与闲置浮窗后保持后台网关与托盘常驻，不触发默认退出。
+	})
+	mygo.App.OnSecondInstance(func(_ []string, _ string) {
+		a.showMainWindow()
+	})
+	mygo.App.OnActivate(func(_ bool) {
+		// 轻量模式下无 Dock 图标，避免点击托盘浮窗或系统通知激活时误拉起主窗口退出轻量模式
+		if !a.isLightweight.Load() && !a.isWindowVisible.Load() {
+			a.showMainWindow()
+		}
+	})
+	mygo.App.WhenReady(a.onAppReady)
+
+	if a.isLightweight.Load() && runtime.GOOS == "darwin" {
+		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+	}
+}
+
+func (a *desktopApp) onAppReady() {
+	tc, err := newTrayController(trayControllerDeps{
+		ConfigStore:               a.configStore,
+		AccountStore:              a.accountStore,
+		ActivityStore:             a.activityStore,
+		ProxyServer:               a.proxyServer,
+		AccountPool:               a.accountPool,
+		EventBus:                  a.eventBus,
+		IsWindowVisible:           a.isWindowVisible.Load,
+		IsQuitting:                a.isQuitting.Load,
+		IsLightweightMode:         a.isLightweight.Load,
+		OnShowWindow:              a.showMainWindow,
+		OnHideWindow:              a.hideMainWindow,
+		OnSetLightweightMode:      func(enabled bool) { _ = a.studioService.SetLightweightMode(enabled) },
+		OnFlyoutVisibilityChanged: func(v bool) { a.isFlyoutVisible.Store(v); a.syncSessionBroadcaster() },
+		OnIdleFlyoutReleased:      a.trimServiceAndOSMemoryAsync,
+		OnQuitApp:                 a.quitApplication,
+	})
+	if err == nil && tc != nil {
+		a.trayCtrlPtr.Store(tc)
+		a.trayCreated.Store(true)
+		if !a.isLightweight.Load() {
+			if win := a.ensureMainWindow(); win != nil {
+				win.Show()
+			}
+			a.isWindowVisible.Store(true)
+		} else {
+			a.trimServiceAndOSMemoryAsync()
+		}
+		return
+	}
+
+	log.Printf("[Tray] creation failed; close-to-hide disabled: %v", err)
+	a.isLightweight.Store(false)
+	mygo.App.Dock.Show()
+	if win := a.ensureMainWindow(); win != nil {
+		win.Show()
+	}
+	a.isWindowVisible.Store(true)
+}
+
+func (a *desktopApp) Close() {
+	if a.trimCancel != nil {
+		a.trimCancel()
+	}
+	if tc := a.trayCtrlPtr.Load(); tc != nil {
+		tc.Close()
+	}
+	if a.sessionBroadcaster != nil {
+		a.sessionBroadcaster.Stop()
+	}
+	if a.proxyServer != nil {
+		_ = a.proxyServer.Stop()
+	}
+	if a.activityStore != nil {
+		a.activityStore.SetRecordListener(nil)
+	}
+	close(a.recordCh)
+	a.recordWg.Wait()
+	if a.studioService != nil {
+		service.CloseStudioService(a.studioService)
+	}
+	if a.activityStore != nil {
+		_ = a.activityStore.Close()
+	}
+}
+
+func (a *desktopApp) hasVisibleSurface() bool {
+	if a.isWindowVisible.Load() {
+		return true
+	}
+	if tc := a.trayCtrlPtr.Load(); tc != nil {
+		return tc.hasVisibleFlyout()
+	}
+	return false
+}
+
+func (a *desktopApp) syncSessionBroadcaster() {
+	if a.isWindowVisible.Load() || a.isFlyoutVisible.Load() {
+		a.sessionBroadcaster.Start()
+	} else if a.isLightweight.Load() {
+		a.sessionBroadcaster.Stop()
+	}
+}
+
+func (a *desktopApp) requestTrayRefresh() {
+	if tc := a.trayCtrlPtr.Load(); tc != nil {
+		tc.RequestRefresh()
+	}
+}
+
+func (a *desktopApp) trimServiceAndOSMemoryAsync() {
+	go func() {
+		service.TrimStudioServiceMemory(a.studioService, true)
+		a.trimmer.Trim(true)
+	}()
+}
+
+func (a *desktopApp) saveWindowBounds(win *mygo.Window) {
+	if win == nil || win.IsDestroyed() {
+		return
+	}
+	b := win.Bounds()
+	if err := a.configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.WindowState.Width = b.Width
+		cfg.WindowState.Height = b.Height
+		cfg.WindowState.X = &b.X
+		cfg.WindowState.Y = &b.Y
+		return nil
+	}); err == nil {
+		a.eventBus.EmitConfigChanged(a.configStore.Get())
+	}
+}
+
+func (a *desktopApp) armQuitWatchdog() {
+	a.isQuitting.Store(true)
+	a.quitWatchdogOnce.Do(func() {
+		go func() {
+			time.Sleep(QuitWatchdogTimeoutMs * time.Millisecond)
+			os.Exit(0)
+		}()
+	})
+}
+
+func (a *desktopApp) quitApplication() {
+	a.armQuitWatchdog()
+	mygo.App.Quit()
+}
+
+func (a *desktopApp) ensureMainWindow() *mygo.Window {
+	if win := a.mainWindowPtr.Load(); win != nil && !win.IsDestroyed() {
+		return win
+	}
+	a.mainWinCreateMu.Lock()
+	defer a.mainWinCreateMu.Unlock()
+	if win := a.mainWindowPtr.Load(); win != nil && !win.IsDestroyed() {
+		return win
+	}
+
+	cfg := a.configStore.Get()
+	winWidth := cfg.WindowState.Width
+	if winWidth < MinWindowWidth {
+		winWidth = DefaultWindowWidth
+	}
+	winHeight := cfg.WindowState.Height
+	if winHeight < MinWindowHeight {
+		winHeight = DefaultWindowHeight
+	}
+
+	mainWindow := mygo.NewWindow(mygo.WindowOptions{
+		Title:           "Antigravity Studio",
+		URL:             "/",
+		Width:           winWidth,
+		Height:          winHeight,
+		MinWidth:        MinWindowWidth,
+		MinHeight:       MinWindowHeight,
+		TitleBarStyle:   mygo.TitleBarHiddenInset,
+		BackgroundColor: "light-dark(#ffffff, #0f1115)",
+		StateKey:        "main",
+	})
+
+	a.mainWindowPtr.Store(mainWindow)
+	service.SetMainWindow(a.studioService, mainWindow)
+
+	mainWindow.OnClose(func(e *mygo.CloseEvent) {
+		if a.isQuitting.Load() {
+			return
+		}
+		e.PreventDefault()
+
+		if !a.trayCreated.Load() {
+			// 没有可恢复入口时不允许把唯一窗口隐藏到后台。
+			a.saveWindowBounds(mainWindow)
+			log.Print("[Tray] unavailable; closing the window quits the application")
+			a.armQuitWatchdog()
+			mygo.App.Quit()
+			return
+		}
+		a.hideMainWindow()
+	})
+
+	return mainWindow
+}
+
+func (a *desktopApp) destroyMainWindow() {
+	win := a.mainWindowPtr.Swap(nil)
+	if win == nil || win.IsDestroyed() {
+		return
+	}
+	service.SetMainWindow(a.studioService, nil)
+	a.saveWindowBounds(win)
+	a.isWindowVisible.Store(false)
+	win.Destroy()
+}
+
+func (a *desktopApp) showMainWindow() {
+	if tc := a.trayCtrlPtr.Load(); tc != nil {
+		tc.HideFlyout()
+		tc.HideMenuFlyout()
+	}
+	if a.isLightweight.Load() || a.configStore.Get().LightweightMode {
+		if err := a.configStore.Update(func(cfg *model.AppConfig) error {
+			cfg.LightweightMode = false
+			return nil
+		}); err == nil {
+			a.eventBus.EmitConfigChanged(a.configStore.Get())
+		}
+		a.isLightweight.Store(false)
+		mygo.App.Dock.Show()
+		service.TrimStudioServiceMemory(a.studioService, false)
+		if tc := a.trayCtrlPtr.Load(); tc != nil {
+			tc.OnLightweightModeChanged(false)
+		}
+	}
+	win := a.ensureMainWindow()
+	if win == nil || win.IsDestroyed() {
+		return
+	}
+	if win.IsMinimized() {
+		win.Restore()
+	}
+	win.Show()
+	win.Focus()
+	a.isWindowVisible.Store(true)
+	service.ApplyGCProfile(false)
+	a.syncSessionBroadcaster()
+	a.requestTrayRefresh()
+}
+
+func (a *desktopApp) hideMainWindow() {
+	win := a.mainWindowPtr.Load()
+	if win == nil || win.IsDestroyed() {
+		return
+	}
+	a.saveWindowBounds(win)
+	win.Hide()
+	a.isWindowVisible.Store(false)
+	service.ApplyGCProfile(true)
+	a.syncSessionBroadcaster()
+	go a.trimmer.Trim(true)
+	a.requestTrayRefresh()
+}
+
+func (a *desktopApp) applyLightweightMode(enabled bool) {
+	a.isLightweight.Store(enabled)
+	if enabled {
+		a.destroyMainWindow()
+		mygo.App.Dock.Hide()
+		service.ApplyLightweightGCProfile()
+		a.syncSessionBroadcaster()
+		if tc := a.trayCtrlPtr.Load(); tc != nil {
+			tc.OnLightweightModeChanged(true)
+		}
+		a.trimServiceAndOSMemoryAsync()
+		return
+	}
+
+	mygo.App.Dock.Show()
+	service.TrimStudioServiceMemory(a.studioService, false)
+	if tc := a.trayCtrlPtr.Load(); tc != nil {
+		tc.OnLightweightModeChanged(false)
+	}
+	a.showMainWindow()
+}

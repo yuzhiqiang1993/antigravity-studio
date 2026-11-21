@@ -506,44 +506,7 @@ func BuildUpstreamURL(provider model.Provider, providerModelID string, stream bo
 }
 
 // ApplyProviderAuth 按协议写入真实鉴权头，并叠加用户自定义 headers / header_overrides。
-// 应用顺序：协议鉴权 -> headers -> headerOverrides。
+// 应用顺序：协议鉴权 -> headers -> headerOverrides（统一委托 pkg/network.ApplyProviderHeaders）。
 func ApplyProviderAuth(header http.Header, provider model.Provider) {
-	apiKey := ""
-	if provider.APIKey != nil {
-		apiKey = strings.TrimSpace(*provider.APIKey)
-	}
-
-	switch provider.Protocol {
-	case model.ProtocolAnthropicMessages:
-		if apiKey != "" {
-			header.Del("Authorization")
-			header.Set("x-api-key", apiKey)
-		}
-		if header.Get("anthropic-version") == "" {
-			header.Set("anthropic-version", "2023-06-01")
-		}
-	case model.ProtocolGeminiGenerateContent:
-		if apiKey != "" {
-			header.Del("Authorization")
-			header.Del("x-api-key")
-			header.Set("x-goog-api-key", apiKey)
-		}
-	default:
-		if apiKey != "" {
-			header.Set("Authorization", "Bearer "+apiKey)
-		}
-	}
-
-	for k, v := range provider.Headers {
-		if strings.TrimSpace(k) == "" {
-			continue
-		}
-		header.Set(k, v)
-	}
-	for k, v := range provider.HeaderOverrides {
-		if strings.TrimSpace(k) == "" {
-			continue
-		}
-		header.Set(k, v)
-	}
+	network.ApplyProviderHeaders(header, provider)
 }

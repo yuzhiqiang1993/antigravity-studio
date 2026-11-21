@@ -1,14 +1,10 @@
 package host
 
 import (
-	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net"
 	"net/http"
 	"regexp"
 	"slices"
@@ -21,10 +17,9 @@ import (
 )
 
 const (
-	lsUserStatusPath = "/exa.language_server_pb.LanguageServerService/GetUserStatus"
-	lsRequestBody    = `{"metadata":{"ideName":"antigravity","extensionName":"antigravity","locale":"en"}}`
-	lsMaxResponse    = 4 * 1024 * 1024
-	lsProbeTimeout   = 3 * time.Second
+	lsRequestBody  = `{"metadata":{"ideName":"antigravity","extensionName":"antigravity","locale":"en"}}`
+	lsMaxResponse  = 4 * 1024 * 1024
+	lsProbeTimeout = 3 * time.Second
 )
 
 var emailPattern = regexp.MustCompile(`^[a-zA-Z0-9.!#$%&'*+/=?^_` + "`" + `{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$`)
@@ -201,20 +196,11 @@ func appendUniquePort(ports []int, port int) []int {
 	return append(ports, port)
 }
 
-// 先试本地自签 https，再试 http；两次尝试共享调用方的取消与期限。
+// 先试本地自签 https，再试 http；两次尝试共享调用方的取消与期限，并复用共享环回连接池。
 func requestLanguageServerUserStatusContext(parent context.Context, c lsCandidate, port int) (string, error) {
 	ctx, cancel := context.WithTimeout(parent, lsProbeTimeout)
 	defer cancel()
-	client := &http.Client{
-		Timeout: lsProbeTimeout,
-		Transport: &http.Transport{
-			Proxy:           nil,
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // 仅本地环回
-			DialContext:     (&net.Dialer{Timeout: lsProbeTimeout}).DialContext,
-		},
-	}
-	defer client.CloseIdleConnections()
-	return requestLanguageServerUserStatusWithClient(ctx, c, port, client)
+	return requestLanguageServerUserStatusWithClient(ctx, c, port, sharedLoopbackLSClient)
 }
 
 func requestLanguageServerUserStatusWithClient(ctx context.Context, c lsCandidate, port int, client *http.Client) (string, error) {
@@ -223,36 +209,28 @@ func requestLanguageServerUserStatusWithClient(ctx context.Context, c lsCandidat
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		url := fmt.Sprintf("%s://127.0.0.1:%d%s", scheme, port, lsUserStatusPath)
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader([]byte(lsRequestBody)))
+		statusCode, body, err := doLanguageServerConnectRPC(
+			ctx, client, scheme, port, "GetUserStatus", c.CSRFToken, []byte(lsRequestBody), lsMaxResponse,
+		)
 		if err != nil {
-			return "", err
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Accept", "application/json")
-		req.Header.Set("Connect-Protocol-Version", "1")
-		req.Header.Set("X-Codeium-Csrf-Token", c.CSRFToken)
-		resp, err := client.Do(req)
-		if err != nil {
-			failures = append(failures, err)
+			if errors.Is(err, errConnectRPCResponseTooLarge) {
+				failures = append(failures, fmt.Errorf("LS user status exceeds response limit"))
+			} else if statusCode > 0 {
+				failures = append(failures, fmt.Errorf("read LS user status: %w", err))
+			} else {
+				failures = append(failures, err)
+			}
 			continue
 		}
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, lsMaxResponse+1))
-		resp.Body.Close()
-		switch {
-		case readErr != nil:
-			failures = append(failures, fmt.Errorf("read LS user status: %w", readErr))
-		case len(body) > lsMaxResponse:
-			failures = append(failures, fmt.Errorf("LS user status exceeds response limit"))
-		case resp.StatusCode < 200 || resp.StatusCode > 299:
-			failures = append(failures, fmt.Errorf("LS user status HTTP %d", resp.StatusCode))
-		default:
-			email, err := parseLanguageServerUserStatusChecked(body)
-			if err == nil {
-				return email, nil
-			}
-			failures = append(failures, err)
+		if statusCode < 200 || statusCode > 299 {
+			failures = append(failures, fmt.Errorf("LS user status HTTP %d", statusCode))
+			continue
 		}
+		email, parseErr := parseLanguageServerUserStatusChecked(body)
+		if parseErr == nil {
+			return email, nil
+		}
+		failures = append(failures, parseErr)
 	}
 	return "", errors.Join(append(failures, ctx.Err())...)
 }

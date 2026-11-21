@@ -8,6 +8,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/usage"
 )
 
 func TestRecordListenerUnregisterWaitsForCallback(t *testing.T) {
@@ -174,7 +175,7 @@ func TestActivityLogsFeedAttributedUsageAggregation(t *testing.T) {
 		t.Fatalf("persisted payload = %+v, err=%v", payload, err)
 	}
 
-	repository := store.NewUsageRepository(paths, store.NewPricingCatalogFromJSON([]byte(`{}`)))
+	repository := usage.NewUsageRepository(paths, store.NewPricingCatalogFromJSON([]byte(`{}`)))
 	defer repository.Close()
 	stats, err := repository.GetUsageStats("7d", nil, nil)
 	if err != nil {

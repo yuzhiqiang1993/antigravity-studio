@@ -12,12 +12,13 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 const (
-	cloudCodeDefaultBaseURL       = "https://daily-cloudcode-pa.googleapis.com"
+	cloudCodeDefaultBaseURL       = network.DefaultCloudCodeBaseURL
 	cloudCodeStreamGenerateSuffix = "/v1internal:streamGenerateContent?alt=sse"
-	cloudCodeDefaultProjectID     = "cloudaicompanion-enterprise"
+	cloudCodeDefaultProjectID     = network.DefaultCloudCodeProjectID
 	promptOptimizeMaxOutputTokens = 4096
 )
 

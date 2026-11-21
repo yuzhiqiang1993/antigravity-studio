@@ -170,7 +170,22 @@ func (s *Server) SetActiveHostEmailsProvider(provider func() []string) {
 	s.activeHostEmailsProvider = provider
 }
 
-// SetParentSessionResolver 注入宿主层父会话解析器（如 host.GetDefaultParentSessionResolver().ResolveParentSessionID）
+// TokenRefresherFunc 定义上游 OAuth Access Token 续签回调，由组合根注入（解耦 pkg/proxy 与 pkg/auth）。
+type TokenRefresherFunc func(ctx context.Context, refreshToken string, account *model.AccountInfo, clientRegistry *network.Registry) (string, int64, error)
+
+// SetTokenRefresher 注入上游 OAuth 令牌续签器。
+func (s *Server) SetTokenRefresher(fn TokenRefresherFunc) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refreshAccessToken = fn
+}
+
+// SetClientSourceResolver 注入宿主来源探测器（VS Code 会话判定与本地端口反查）。
+func (s *Server) SetClientSourceResolver(resolver ClientSourceResolver) {
+	SetDefaultClientSourceResolver(resolver)
+}
+
+// SetParentSessionResolver 注入宿主层父会话解析器
 func (s *Server) SetParentSessionResolver(resolver func(string) string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -329,7 +329,7 @@ func resolveActivityTimeBounds(filter *model.ActivityLogFilter, now time.Time) (
 	default:
 		return nil, fmt.Errorf("不支持的日志时间范围 %q", filter.TimeRange)
 	}
-	start, end, valid := usageTimeRange(filter.TimeRange, filter.CustomRange, now)
+	start, end, valid := UsageTimeRange(filter.TimeRange, filter.CustomRange, now)
 	if !valid {
 		return nil, fmt.Errorf("无效的日志时间范围 %q：日期和时间必须有效，且开始时间须早于结束时间", filter.TimeRange)
 	}
