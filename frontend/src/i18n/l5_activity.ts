@@ -10,7 +10,6 @@ export const L5_ACTIVITY_ZH = {
   // 页面标题与操作区
   activityPageTitle: '调用日志',
   activityFilterButton: '筛选',
-  activityLatencyStatsButton: '延迟统计',
   activityAutoScrollButton: '自动滚动',
   activityAutoScrollPaused: '已暂停滚动',
   activityAutoScrollResumeFirstPage: '回第 1 页跟随',
@@ -42,16 +41,10 @@ export const L5_ACTIVITY_ZH = {
   activityBackToFirstPage: '回到首页',
 
   // 指标卡
-  activityMetricTotal: '筛选内请求',
-  activityMetricScopeTooltip: '统计当前筛选条件下的全部日志，不受分页影响',
-  activityMetricE2eBadge: 'E2E',
-  activityMetricFailed: '异常请求',
   activityMetricFirstToken: '首字',
   activityMetricTps: '速率',
   activityMetricDuration: '耗时',
   activityMetricCacheHit: '缓存',
-  activityMetricFailedFilterTitle: '点击筛选失败请求（含响应中断）',
-  activityMetricTotalFilterTitle: '点击查看全部请求',
   activityMetricLatencyDrillTitle: '点击查看模型延迟统计下钻',
 
   // 行内徽章与 tooltip
@@ -62,37 +55,23 @@ export const L5_ACTIVITY_ZH = {
   activityStrategyModelDispatch: '模型优先账号',
   activityBadgeSubagent: '子代理',
   activityBadgeSubagentTitle: '该请求来自子代理（Subagent）会话',
-  activityBadgeCopyIdTitle: '点击复制完整 ID',
-  activityBadgeSessionTitle: '会话',
-  activityLatencyTierInstant: '极快',
-  activityLatencyTierFast: '快',
-  activityLatencyTierNormal: '一般',
-  activityLatencyTierSlow: '慢',
   activityTokenTooltip: '输入 $input · 输出 $output · 缓存读取 $cache',
   activityDefaultAccount: '默认账号',
 
   // 筛选弹窗增量
-  activityFilterStatusPending: '处理中 pending',
-  activityFilterStatusRetried: '重试 retried',
-  activityFilterEndpointsHint: '按端点分类快速筛选',
 
   // 详情抽屉增量
   activityDetailStatusPrefix: '上游返回状态码',
   activityDetailOfficialAccount: '官方直连',
   activityDetailUnknownHost: '未知客户端',
-  activityDetailUnrecorded: '未记录',
-  activityDetailRequestId: '请求 ID',
   activityDetailStickySession: '粘性会话',
-  activityDetailStall: '流式卡顿',
-  activityDetailStallCount: '$count 次',
-  activityDetailStallMaxGap: '最大间隔',
   activityDetailTimingTitle: '时延与吞吐细分',
   activityDetailGenerationDuration: '生成吐字耗时',
   activityDetailStallDetected: '观测到流式传输卡顿 $count 次',
   activityDetailStallDetail: '卡顿累计时长 $duration · 最大单分片等待间隔 $gap',
   activityDetailSavings: '缓存节省',
 
-  // 生成速率不可测原因（1:1 对齐 CMP `activitySpeedUnmeasurableReason` 的分支文案）
+  // 生成速率不可测原因
   activitySpeedReasonSingleChunk: '单包交付',
   activitySpeedReasonBufferedBurst: '突发缓冲',
   activitySpeedReasonNonStreaming: '非流式传输',
@@ -103,11 +82,8 @@ export const L5_ACTIVITY_ZH = {
   activitySpeedReasonUnsupportedContent: '非文本内容',
   activitySpeedReasonUnknown: '未知原因',
   activityDetailOpenNetworkSettings: '打开网络设置',
-  activityDetailHeadersTitle: '请求 / 响应 Headers',
-  activityDetailPayloadTitle: '请求报文与模型响应',
   activityDetailPayloadLoading: '正在检索存储报文...',
   activityDetailPayloadDisabled: '该请求没有可用的持久化报文（可能已被保留期清理）',
-  activityDetailUnidentifiedModel: '未标识模型',
   activityToolCount: '共 $count 个动作',
 
   // 模型耗时弹窗：模型对比筛选
@@ -140,9 +116,6 @@ export const L5_ACTIVITY_ZH = {
   activityModelLatencyCompletedOnly: '完成 $count',
 
   // 精细化请求用途与动作摘要
-  activityEndpointAgentMonitoring: '安全审查',
-  activityEndpointAgentReview: '安全复审',
-  activityEndpointChapterTitle: '章节标题',
   activityContextAgentMonitoringDesc: '工具安全审查 (后台护栏)',
   activityContextAgentReviewDesc: '工具安全复审 (二级校验)',
   activityContextChapterTitleDesc: '对话章节标题生成',
@@ -167,10 +140,6 @@ export const L5_ACTIVITY_ZH = {
   activityDetailSearchQuery: '检索词',
   activityDetailParentSession: '关联父会话',
   activityDetailSubagentTask: '子代理任务',
-  activityBadgeCompressed: '已压缩',
-  activityBadgeCompressedTitle: '该会话已压缩历史并基于摘要续接对话',
-  activityBadgeCompressionResumed: '压缩续接',
-  activityBadgeCompressionResumedTitle: '上下文压缩完成后的首轮续接对话',
   activityDetailCompressionBefore: '压缩前上下文',
   activityDetailCompressionAfter: '压缩后上下文',
   activityDetailCompressionReleased: '释放 / 压缩率',
@@ -186,8 +155,6 @@ export const L5_ACTIVITY_ZH = {
   activityModeTimeline: '时间流水',
   activityDensityDetailed: '完整',
   activityDensityCompact: '精简',
-  activityDensityDetailedTitle: '完整模式：展示完整模型路由、调度策略、宿主代跑与 Token 明细',
-  activityDensityCompactTitle: '精简模式：单行对齐表格，隐藏冗余调度过程（悬停与点击可看详情）',
   activityColTime: '时间',
   activityColAction: '动作',
   activityColSession: '所属会话',
@@ -204,7 +171,6 @@ export const L5_ACTIVITY_EN = {
   // Page header and action bar
   activityPageTitle: 'Activity Log',
   activityFilterButton: 'Filters',
-  activityLatencyStatsButton: 'Latency',
   activityAutoScrollButton: 'Auto Scroll',
   activityAutoScrollPaused: 'Scroll Paused',
   activityAutoScrollResumeFirstPage: 'Page 1 & Follow',
@@ -236,16 +202,10 @@ export const L5_ACTIVITY_EN = {
   activityBackToFirstPage: 'First page',
 
   // Metric cards
-  activityMetricTotal: 'Filtered Requests',
-  activityMetricScopeTooltip: 'Aggregates every log matching the current filters, independent of pagination',
-  activityMetricE2eBadge: 'E2E',
-  activityMetricFailed: 'Failed Requests',
   activityMetricFirstToken: 'TTFT',
   activityMetricTps: 'TPS',
   activityMetricDuration: 'Duration',
   activityMetricCacheHit: 'Cache',
-  activityMetricFailedFilterTitle: 'Click to filter failed requests (including interrupted responses)',
-  activityMetricTotalFilterTitle: 'Click to view all requests',
   activityMetricLatencyDrillTitle: 'Click to open model latency drill-down',
 
   // Row badges and tooltips
@@ -256,37 +216,23 @@ export const L5_ACTIVITY_EN = {
   activityStrategyModelDispatch: 'Model Dispatch',
   activityBadgeSubagent: 'Subagent',
   activityBadgeSubagentTitle: 'This request came from a Subagent session',
-  activityBadgeCopyIdTitle: 'Click to copy full ID',
-  activityBadgeSessionTitle: 'Session',
-  activityLatencyTierInstant: 'Instant',
-  activityLatencyTierFast: 'Fast',
-  activityLatencyTierNormal: 'Normal',
-  activityLatencyTierSlow: 'Slow',
   activityTokenTooltip: 'Input $input · Output $output · Cache read $cache',
   activityDefaultAccount: 'Default Account',
 
   // Filter dialog extras
-  activityFilterStatusPending: 'In-flight (pending)',
-  activityFilterStatusRetried: 'Retried',
-  activityFilterEndpointsHint: 'Quick filter by endpoint category',
 
   // Detail drawer extras
   activityDetailStatusPrefix: 'Upstream returned status',
   activityDetailOfficialAccount: 'Official passthrough',
   activityDetailUnknownHost: 'Unknown host',
-  activityDetailUnrecorded: 'Not recorded',
-  activityDetailRequestId: 'Request ID',
   activityDetailStickySession: 'Sticky session',
-  activityDetailStall: 'Stream stalls',
-  activityDetailStallCount: '$count stalls',
-  activityDetailStallMaxGap: 'Max gap',
   activityDetailTimingTitle: 'Latency & Throughput',
   activityDetailGenerationDuration: 'Generation duration',
   activityDetailStallDetected: 'Observed $count stream stalls',
   activityDetailStallDetail: 'Total stall time $duration · max chunk gap $gap',
   activityDetailSavings: 'Cache savings',
 
-  // Speed-unmeasurable reasons (mirrors CMP `activitySpeedUnmeasurableReason` branches)
+  // Speed-unmeasurable reasons
   activitySpeedReasonSingleChunk: 'Single chunk',
   activitySpeedReasonBufferedBurst: 'Buffered burst',
   activitySpeedReasonNonStreaming: 'Non-streaming',
@@ -297,11 +243,8 @@ export const L5_ACTIVITY_EN = {
   activitySpeedReasonUnsupportedContent: 'Unsupported content',
   activitySpeedReasonUnknown: 'Unknown reason',
   activityDetailOpenNetworkSettings: 'Open network settings',
-  activityDetailHeadersTitle: 'Request / Response Headers',
-  activityDetailPayloadTitle: 'Request & Model Response',
   activityDetailPayloadLoading: 'Loading stored payload...',
   activityDetailPayloadDisabled: 'No stored payload for this request (it may have been pruned by the retention window)',
-  activityDetailUnidentifiedModel: 'Unidentified model',
   activityToolCount: '$count actions',
 
   // Model latency dialog: comparison filter
@@ -334,9 +277,6 @@ export const L5_ACTIVITY_EN = {
   activityModelLatencyCompletedOnly: '$count completed',
 
   // Refined request purpose & action summary
-  activityEndpointAgentMonitoring: 'Safety Review',
-  activityEndpointAgentReview: 'Safety Re-review',
-  activityEndpointChapterTitle: 'Chapter Title',
   activityContextAgentMonitoringDesc: 'Tool Safety Review (Background Guard)',
   activityContextAgentReviewDesc: 'Tool Safety Re-review (Second Check)',
   activityContextChapterTitleDesc: 'Conversation Chapter Title Generation',
@@ -361,10 +301,6 @@ export const L5_ACTIVITY_EN = {
   activityDetailSearchQuery: 'Search Query',
   activityDetailParentSession: 'Parent Session',
   activityDetailSubagentTask: 'Subagent Task',
-  activityBadgeCompressed: 'Compressed',
-  activityBadgeCompressedTitle: 'Conversation history compressed with summary continuation',
-  activityBadgeCompressionResumed: 'Resumed After Compression',
-  activityBadgeCompressionResumedTitle: 'First conversation turn immediately following context compression',
   activityDetailCompressionBefore: 'Pre-compression Context',
   activityDetailCompressionAfter: 'Post-compression Context',
   activityDetailCompressionReleased: 'Reduction / Released',
@@ -380,8 +316,6 @@ export const L5_ACTIVITY_EN = {
   activityModeTimeline: 'Timeline',
   activityDensityDetailed: 'Detailed',
   activityDensityCompact: 'Compact',
-  activityDensityDetailedTitle: 'Detailed mode: show full routing chain, strategy, tokens & cost',
-  activityDensityCompactTitle: 'Compact mode: single-line aligned table hiding redundant routing (hover or click for details)',
   activityColTime: 'Time',
   activityColAction: 'Action',
   activityColSession: 'Session',
