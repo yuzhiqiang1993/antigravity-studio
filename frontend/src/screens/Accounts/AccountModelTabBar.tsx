@@ -1,5 +1,5 @@
 import React from 'react';
-import type { AccountModelTab } from './types';
+import type { AccountModelTab } from '../../domain/quota/types';
 import { StudioSegmented } from '../../components/StudioSegmented';
 import { useTranslation } from '../../i18n';
 

@@ -1,7 +1,7 @@
-import type { AppConfig, ModelRouteVariant, Provider, ProviderModelBinding } from '../../mygo';
+import type { AppConfig, ModelRouteVariant, Provider, ProviderModelBinding } from '../../types/ipc';
 import type { I18nDictionary } from '../../i18n';
-import { groupOfficialModels } from '../Models/grouping.ts';
-import type { OfficialCatalogModel } from '../Models/types';
+import { groupOfficialModels } from '../../domain/model/grouping.ts';
+import type { OfficialCatalogModel } from '../../domain/model/types';
 
 export type SubagentModelMode = 'official_default' | 'inherit' | 'custom';
 

@@ -25,7 +25,7 @@ import { cleanDisplayTitle, workspaceFileName } from '../filterAndSorter';
 import { getSessionSources, resolveSourceDisplayName } from '../types';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import { popElement } from '../../../components/motion/gsapMotion';
-import { formatCompactTokens, resolveModelContextProfile } from '../../../utils/modelContextWindow';
+import { formatCompactTokens, resolveModelContextProfile } from '../../../domain/model/contextWindow';
 import { useModelStore } from '../../../stores/useModelStore';
 import { ContextUsageIndicator } from '../../../components/ContextUsageIndicator';
 import { formatBytes } from '../../../utils/format';

@@ -18,14 +18,14 @@ import {
   Gauge,
 } from 'lucide-react';
 import type { AppConfig } from '../../../types';
-import type { TitleModelOption, TrayTitleConfig } from '../../../mygo';
+import type { TitleModelOption, TrayTitleConfig } from '../../../types/ipc';
 import { AuxiliaryModelSelector } from '../../../components/AuxiliaryModelSelector';
 import { StudioBrandMark } from '../../../components/StudioBrandMark';
 import { useTranslation } from '../../../i18n';
 import { useThemeStore } from '../../../stores/useThemeStore';
 import type { ThemePaletteId } from '../../../theme/tokens';
 import { Palettes } from '../../../theme/palettes';
-import { SettingRow, SettingsCard, SettingsDivider } from '../components/SettingRow';
+import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/SettingRow';
 import { StudioSegmented } from '../../../components/StudioSegmented';
 import { StudioSwitch } from '../../../components/StudioSwitch';
 import { StudioTooltip } from '../../../components/StudioTooltip';

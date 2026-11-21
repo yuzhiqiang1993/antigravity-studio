@@ -1,11 +1,11 @@
 import React, { useCallback, useState } from 'react';
 import { Activity, Cpu, MemoryStick, RefreshCw, Settings2 } from 'lucide-react';
-import type { RuntimePerformanceSnapshot } from '../../../mygo';
+import type { RuntimePerformanceSnapshot } from '../../../types/ipc';
 import { StudioApi } from '../../../ipc/bindings';
 import { usePageVisibility, useVisibilityAwarePolling } from '../../../hooks/usePageVisibility';
 import { useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
-import { SettingRow, SettingsCard, SettingsDivider } from '../components/SettingRow';
+import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/SettingRow';
 
 export interface PerformanceSettingsSectionProps {
   enabled: boolean;

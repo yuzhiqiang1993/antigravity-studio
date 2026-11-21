@@ -14,9 +14,9 @@ import {
   StudioDropdownMenuItem,
   StudioMenuDivider,
 } from '../../../components/StudioMenu';
-import { fillTemplate, INPUT_TOKEN_LIMIT_OPTIONS, OUTPUT_TOKEN_LIMIT_OPTIONS } from '../providerUtils';
+import { fillTemplate, INPUT_TOKEN_LIMIT_OPTIONS, OUTPUT_TOKEN_LIMIT_OPTIONS } from '../../../domain/model/providerUtils';
 import { createManualCatalogModel } from '../configMapper';
-import type { CatalogModelConfig, ModelSelectionFilter, ProviderProtocol } from '../types';
+import type { CatalogModelConfig, ModelSelectionFilter, ProviderProtocol } from '../../../domain/model/types';
 import { CatalogModelRowCard } from './CatalogModelRowCard';
 import { CustomTokenInputDialog } from './CustomTokenInputDialog';
 import { ManualAddModelDialog } from './ManualAddModelDialog';

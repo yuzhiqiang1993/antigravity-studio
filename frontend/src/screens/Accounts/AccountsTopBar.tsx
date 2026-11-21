@@ -49,7 +49,7 @@ import {
   oppositeDirection,
   sortTabAwareChipLabel,
   type AccountModelTab,
-} from './types';
+} from '../../domain/quota/types';
 
 /** 排序提示文案 */
 function buildSortHint(

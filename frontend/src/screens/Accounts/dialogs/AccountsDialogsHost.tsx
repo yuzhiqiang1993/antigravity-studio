@@ -12,8 +12,8 @@ import {
   resolveAccountAnomaly,
   resolveAccountTier,
   toUiModel,
-} from '../types';
-import type { SchedulingGroup } from '../modelCapabilities';
+} from '../../../domain/quota/types';
+import type { SchedulingGroup } from '../../../domain/quota/modelCapabilities';
 
 // 弹窗群按需动态懒加载（提升账号主界面渲染效率，避免初始解析 600KB 弹窗群）
 const AddAccountModal = React.lazy(() => import('./AddAccountModal').then(m => ({ default: m.AddAccountModal })));

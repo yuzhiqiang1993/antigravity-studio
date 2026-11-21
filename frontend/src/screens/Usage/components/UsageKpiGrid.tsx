@@ -9,7 +9,7 @@ import {
 import { useTranslation } from '../../../i18n';
 import { StudioAnimatedCounter } from './StudioAnimatedCounter';
 import { StudioTooltip } from '../../../components/StudioTooltip';
-import type { UsageStats } from '../../../mygo';
+import type { UsageStats } from '../../../types/ipc';
 import {
   formatTokens,
   formatCount,
@@ -17,8 +17,8 @@ import {
   formatCnyAmount,
   formatPercent,
   usageCostLabel,
-} from '../lib/usageNumberFormatter';
-import { usageTokenColors, CardPadding } from '../lib/usageTokens';
+} from '../../../domain/usage/usageNumberFormatter';
+import { usageTokenColors, CardPadding } from '../../../domain/usage/usageTokens';
 
 /**
  * 现代高阶 Hero 看板。

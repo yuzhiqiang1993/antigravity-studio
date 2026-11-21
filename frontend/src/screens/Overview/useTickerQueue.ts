@@ -1,11 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import type { TickerQueueItem } from "../../domain/topology/types";
 
-export interface TickerQueueItem {
-  id: string;
-  isPending: boolean;
-  timestamp: number;
-  responseModel: string;
-}
+export type { TickerQueueItem };
 
 const MIN_DWELL_MS = 1000;
 const PENDING_DEBOUNCE_MS = 300;

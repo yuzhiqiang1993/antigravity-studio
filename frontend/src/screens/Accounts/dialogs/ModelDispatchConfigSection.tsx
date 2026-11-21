@@ -9,20 +9,22 @@ import {
 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
-import { maskEmail } from '../types';
+import type { DispatchAccountAvailability } from '../../../types/ipc';
+import { maskEmail } from '../../../domain/quota/types';
 import { resolveAccountTierBadge, sortAccountsByTier } from '../tierBadge';
 import {
   modelSeriesKey,
-  resolveDispatchAccountUnavailableReason,
+  resolveBackendDispatchUnavailableReason,
   type DispatchAccountUnavailableReason,
   type DispatchModelSeriesOption,
-} from './modelDispatchLogic';
+} from '../../../domain/quota/modelDispatchLogic';
 
 export interface ModelDispatchConfigSectionProps {
   accounts: AccountInfo[];
   quotas: Record<string, AccountQuotaSnapshot>;
   excludedIDs: Set<string>;
-  cooldownScopesByAccount?: Record<string, string[]>;
+  /** 后端 `EvaluateModelDispatch` 返回的权威 `(seriesKey -> accountId -> availability)` 映射。 */
+  availabilityBySeries?: Record<string, Record<string, DispatchAccountAvailability>>;
   modelOptions: DispatchModelSeriesOption[];
   preferredAccounts: Record<string, string[]>;
   focusAccountId?: string | null;
@@ -82,7 +84,7 @@ export const ModelDispatchConfigSection: React.FC<ModelDispatchConfigSectionProp
   accounts,
   quotas,
   excludedIDs,
-  cooldownScopesByAccount,
+  availabilityBySeries,
   modelOptions,
   preferredAccounts,
   focusAccountId,
@@ -142,11 +144,6 @@ export const ModelDispatchConfigSection: React.FC<ModelDispatchConfigSectionProp
         opt.aliases.some((alias) => alias.toLowerCase().includes(q)),
     );
   }, [modelOptions, modelQuery]);
-
-  const availabilityOptions = useMemo(
-    () => ({ excludedIDs, cooldownScopesByAccount }),
-    [excludedIDs, cooldownScopesByAccount],
-  );
 
   const normalizedAccountSearch = accountSearch.trim().toLowerCase();
 
@@ -252,7 +249,12 @@ export const ModelDispatchConfigSection: React.FC<ModelDispatchConfigSectionProp
             const unavailableReasonById = new Map<string, DispatchAccountUnavailableReason>();
             const availableAccounts: AccountInfo[] = [];
             for (const acc of sortedAccounts) {
-              const reason = resolveDispatchAccountUnavailableReason(acc, quotas[acc.id], opt, availabilityOptions);
+              const reason = resolveBackendDispatchUnavailableReason(
+                availabilityBySeries,
+                opt.seriesKey,
+                acc.id,
+                excludedIDs,
+              );
               if (reason === null) {
                 availableAccounts.push(acc);
               } else {

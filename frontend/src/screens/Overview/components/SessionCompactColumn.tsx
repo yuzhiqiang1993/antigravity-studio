@@ -2,13 +2,13 @@ import React, { useLayoutEffect, useRef } from 'react';
 import { Clock, Route } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { StudioMarqueeBorder } from '../../../components/StudioMarqueeBorder';
-import type { TargetCardNode } from '../types';
+import type { TargetCardNode } from '../../../domain/topology/types';
 import {
   composeModelLabel,
   deduplicateClientSourceNames,
   maskOverviewEmail,
   quotaBadgeClass,
-} from '../types';
+} from '../../../domain/topology/types';
 import { formatQuotaPercent } from '../../../utils/quotaFormat';
 import { deeperServingStreamerColor, hostTopologyColors, modelBrandColor } from './hostTheme';
 import {

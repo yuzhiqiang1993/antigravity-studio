@@ -2,8 +2,8 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
 import gsap from 'gsap';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { MOTION } from '../../components/motion/gsapMotion';
-import type { AccountModelTab } from './types';
-import type { TierFilterValue } from './tierResolver';
+import type { AccountModelTab } from '../../domain/quota/types';
+import type { TierFilterValue } from '../../domain/quota/tierResolver';
 
 export interface UseAccountsTransitionOptions {
   modelTab: AccountModelTab;

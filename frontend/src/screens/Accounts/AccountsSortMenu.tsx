@@ -10,7 +10,7 @@ import {
   directionLabel,
   sortTabAwareFieldLabel,
   type AccountModelTab,
-} from './types';
+} from '../../domain/quota/types';
 
 /**
  * 排序菜单内容

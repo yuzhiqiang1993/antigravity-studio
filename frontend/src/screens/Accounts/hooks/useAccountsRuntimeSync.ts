@@ -1,0 +1,160 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { AccountInfo } from '../../../types';
+import {
+  StudioApi,
+  type AccountWakeProgress as BackendWakeProgress,
+  type ClaudeScreeningProgress,
+} from '../../../ipc/bindings';
+import { StudioEvents } from '../../../ipc/events';
+import { useAccountStore } from '../../../stores/useAccountStore';
+import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
+import { useOverviewStore } from '../../../stores/useOverviewStore';
+import {
+  accountSessionSignature,
+  resolveAccountHostEmails,
+  resolveUnimportedHostEmail,
+} from '../../../domain/quota/accountActivity';
+
+export function useAccountsRuntimeSync(params: {
+  accounts: AccountInfo[];
+  hosts: any[];
+  suppressedHostSyncEmails: string[];
+  quotaAutoRefreshEnabled: boolean;
+  quotaActiveIntervalSeconds: number;
+  quotaBackgroundIntervalSeconds: number;
+}) {
+  const {
+    accounts,
+    hosts,
+    suppressedHostSyncEmails,
+    quotaAutoRefreshEnabled,
+    quotaActiveIntervalSeconds,
+    quotaBackgroundIntervalSeconds,
+  } = params;
+
+  useEffect(() => {
+    // Only reads backend scheduling state; never starts an upstream quota fetch.
+    void useAccountStore.getState().fetchQuotaRefreshStates();
+  }, [
+    accounts,
+    quotaAutoRefreshEnabled,
+    quotaActiveIntervalSeconds,
+    quotaBackgroundIntervalSeconds,
+  ]);
+
+  const [activeSessions, setActiveSessions] = useState<any[]>(() =>
+    useInFlightSessionStore.getState().activeSessions
+  );
+
+  useEffect(() => {
+    const syncSessions = (sessions: any[]) => {
+      setActiveSessions((prev) => {
+        if (prev.length !== sessions.length) return sessions;
+        for (let i = 0; i < sessions.length; i++) {
+          const a = prev[i];
+          const b = sessions[i];
+          if (!a || !b || accountSessionSignature(a) !== accountSessionSignature(b)) {
+            return sessions;
+          }
+        }
+        return prev;
+      });
+    };
+    syncSessions(useInFlightSessionStore.getState().activeSessions);
+    return useInFlightSessionStore.subscribe((state) => syncSessions(state.activeSessions));
+  }, []);
+
+  const [hostActiveEmails, setHostActiveEmails] = useState<Record<string, string>>({});
+  const resolvedHostEmails = useMemo(
+    () => resolveAccountHostEmails(hostActiveEmails, hosts),
+    [hostActiveEmails, hosts]
+  );
+  const hostEmailSnapshotVersion = useRef(0);
+  const refreshHostActiveEmails = useCallback(async () => {
+    const version = ++hostEmailSnapshotVersion.current;
+    const emails = await StudioApi.getHostActiveEmails();
+    if (version === hostEmailSnapshotVersion.current) setHostActiveEmails(emails);
+  }, []);
+
+  const [claudeScreeningProgress, setClaudeScreeningProgress] = useState<ClaudeScreeningProgress | null>(null);
+  const [accountWakeProgress, setAccountWakeProgress] = useState<BackendWakeProgress | null>(null);
+  const [activeRelayAssignments, setActiveRelayAssignments] = useState<any[]>([]);
+
+  const refreshServingState = useCallback(async () => {
+    try {
+      const assignments = await StudioApi.getActiveRelayAssignments();
+      setActiveRelayAssignments(assignments || []);
+    } catch (err) {
+      console.warn('[AccountsScreen] refreshServingState error:', err);
+    }
+  }, []);
+
+  // 配置与在途会话由 App 全局订阅统一写入共享 Store；本页仅同步宿主活跃邮箱、服务分配与后台任务进度。
+  useEffect(() => {
+    let disposed = false;
+    refreshServingState();
+    const unlistenServing = StudioEvents.onAccountPoolServingChanged(() => {
+      refreshServingState();
+    });
+
+    const refreshHostsAndSessions = async () => {
+      if (disposed) return;
+      void useOverviewStore.getState().fetchOverviewData();
+      if (!disposed) await refreshHostActiveEmails().catch(() => {});
+    };
+
+    StudioApi.syncHostAccounts()
+      .then(() => refreshHostsAndSessions())
+      .catch(() => refreshHostsAndSessions());
+
+    const unlistenHosts = StudioEvents.onHostStatusChanged(() => {
+      void useOverviewStore.getState().fetchHosts();
+      void refreshHostActiveEmails().catch(() => {});
+    });
+    const unlistenActiveEmails = StudioEvents.onHostActiveEmailsChanged((emails) => {
+      if (disposed) return;
+      ++hostEmailSnapshotVersion.current;
+      setHostActiveEmails(emails);
+    });
+
+    const unlistenScreening = StudioEvents.onClaudeScreeningProgress((p: ClaudeScreeningProgress) => {
+      if (p) setClaudeScreeningProgress(p);
+    });
+    const unlistenWake = StudioEvents.onAccountWakeProgress((p) => {
+      if (p) setAccountWakeProgress(p);
+    });
+    // 挂载时拉取一次当前筛查状态
+    StudioApi.getClaudeScreeningProgress().then((p) => {
+      if (p) setClaudeScreeningProgress(p);
+    }).catch(() => {});
+    StudioApi.getAccountWakeProgress().then((p) => {
+      if (p) setAccountWakeProgress(p);
+    }).catch(() => {});
+
+    return () => {
+      disposed = true;
+      ++hostEmailSnapshotVersion.current;
+      if (typeof unlistenServing === 'function') unlistenServing();
+      if (typeof unlistenHosts === 'function') unlistenHosts();
+      if (typeof unlistenActiveEmails === 'function') unlistenActiveEmails();
+      if (typeof unlistenScreening === 'function') unlistenScreening();
+      if (typeof unlistenWake === 'function') unlistenWake();
+    };
+  }, []);
+
+  const unimportedHostEmail = useMemo(
+    () => resolveUnimportedHostEmail(resolvedHostEmails, accounts, suppressedHostSyncEmails),
+    [resolvedHostEmails, accounts, suppressedHostSyncEmails]
+  );
+
+  return {
+    activeSessions,
+    resolvedHostEmails,
+    refreshHostActiveEmails,
+    claudeScreeningProgress,
+    accountWakeProgress,
+    activeRelayAssignments,
+    refreshServingState,
+    unimportedHostEmail,
+  };
+}

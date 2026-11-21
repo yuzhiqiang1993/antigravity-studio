@@ -1,6 +1,6 @@
 import React from 'react';
 import { Sparkles, Server } from 'lucide-react';
-import type { ProviderTabItem } from '../types';
+import type { ProviderTabItem } from '../../../domain/model/types';
 import { StudioSegmented } from '../../../components/StudioSegmented';
 
 export interface SegmentedTabProps {

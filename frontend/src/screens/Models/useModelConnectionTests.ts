@@ -1,13 +1,13 @@
 import { useCallback, useState } from 'react';
 import type { I18nDictionary } from '../../i18n';
 import { StudioApi } from '../../ipc/bindings';
-import type { ModelTestResult } from '../../mygo';
+import type { ModelTestResult } from '../../types/ipc';
 import { useModelStore } from '../../stores/useModelStore';
 import { notify } from '../../stores/useNotificationStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { maskTextEmails } from '../../utils/privacy';
-import { fillTemplate } from './providerUtils';
-import type { ModelTestStatus, ProviderModelBinding } from './types';
+import { fillTemplate } from '../../domain/model/providerUtils';
+import type { ModelTestStatus, ProviderModelBinding } from '../../domain/model/types';
 
 function toModelTestStatus(
   bindingId: string,

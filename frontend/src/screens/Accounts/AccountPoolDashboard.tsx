@@ -5,7 +5,7 @@ import { StudioAnimatedIcon } from '../../components/StudioAnimatedIcon';
 import { SettingsIcon, ChevronDownIcon } from '../../components/icons/StudioIcons';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
 import { StudioTooltip } from '../../components/StudioTooltip';
-import { StudioSwitch } from './StudioForm';
+import { StudioSwitch } from '../../components/StudioSwitch';
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from '../../components/StudioMenu';
 import { AccountModelTabBar } from './AccountModelTabBar';
 import { useTranslation } from '../../i18n';
@@ -14,12 +14,12 @@ import {
   accountPoolStrategyLabel as relayStrategyLabel,
 } from '../../utils/accountPoolStrategy';
 export { accountPoolStrategyLabel as relayStrategyLabel } from '../../utils/accountPoolStrategy';
-import { relayDisableReasonTooltipKey, type RelayPoolDisableReason } from './dialogs/accountPoolRelayLogic';
+import { relayDisableReasonTooltipKey, type RelayPoolDisableReason } from '../../domain/quota/accountPoolRelayLogic';
 import {
   hasModelDispatchRules,
   resolveCorePoolStrategy,
   resolveModelDispatchEnabled,
-} from './dialogs/modelDispatchLogic';
+} from '../../domain/quota/modelDispatchLogic';
 import {
   AccountPoolRelayConfig,
   AccountPoolRelayStrategy,
@@ -32,7 +32,7 @@ import {
   type AccountModelTab,
   type PoolFamilyQuotaSummary,
   type PoolWindowQuota,
-} from './types';
+} from '../../domain/quota/types';
 
 
 /** 调度控制中枢：标题 / 调度池 Tab + 开关 + 策略选择胶囊（1:1 对齐 PoolControls） */

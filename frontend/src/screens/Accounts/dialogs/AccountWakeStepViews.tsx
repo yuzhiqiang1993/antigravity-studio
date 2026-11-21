@@ -12,9 +12,9 @@ import {
 } from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { useTranslation } from '../../../i18n';
-import { StudioSegmentedControl } from '../StudioForm';
+import { StudioSegmented } from '../../../components/StudioSegmented';
 import type { TierFilterOption, TierFilterValue } from '../TierFilterChips';
-import { resolveTierGroup, type TierGroup } from '../tierResolver';
+import { resolveTierGroup, type TierGroup } from '../../../domain/quota/tierResolver';
 import { AccountWakeStepSelectView } from './AccountWakeStepSelectView';
 import { AccountWakeStepConfigureView } from './AccountWakeStepConfigureView';
 import { AccountWakeStepResultsView } from './AccountWakeStepResultsView';
@@ -24,7 +24,7 @@ import {
   type AccountWakeProgress,
   type AccountWakeStep,
 } from './AccountWakeComponents';
-import { maskEmail } from '../types';
+import { maskEmail } from '../../../domain/quota/types';
 
 export type WakeTranslator = ReturnType<typeof useTranslation>['t'];
 
@@ -262,28 +262,25 @@ export const AccountWakeNavigationBar: React.FC<AccountWakeNavigationBarProps> =
     );
   }
 
+  const wakeStepOption = (step: AccountWakeStep, label: string) => {
+    const rawBadge = resolveWakeStepBadge(step, selectedCount, progress);
+    const num = rawBadge != null && rawBadge !== '' ? Number(rawBadge) : NaN;
+    return Number.isFinite(num)
+      ? { value: step, label, count: num }
+      : { value: step, label, badge: rawBadge ?? undefined };
+  };
+
   return (
     <div className="w-full pt-3.5 pb-2 shrink-0">
-      <StudioSegmentedControl<AccountWakeStep>
-        items={[
-          {
-            key: 'SELECT_ACCOUNTS',
-            label: t('accountsWakeStep1Title'),
-            badge: resolveWakeStepBadge('SELECT_ACCOUNTS', selectedCount, progress),
-          },
-          {
-            key: 'CONFIGURE_MODELS',
-            label: t('accountsWakeStep2Title'),
-            badge: resolveWakeStepBadge('CONFIGURE_MODELS', selectedCount, progress),
-          },
-          {
-            key: 'EXECUTION_RESULTS',
-            label: t('accountsWakeStep3Title'),
-            badge: resolveWakeStepBadge('EXECUTION_RESULTS', selectedCount, progress),
-          },
+      <StudioSegmented<AccountWakeStep>
+        options={[
+          wakeStepOption('SELECT_ACCOUNTS', t('accountsWakeStep1Title')),
+          wakeStepOption('CONFIGURE_MODELS', t('accountsWakeStep2Title')),
+          wakeStepOption('EXECUTION_RESULTS', t('accountsWakeStep3Title')),
         ]}
-        selectedKey={currentStep}
-        onSelect={onSelectStep}
+        value={currentStep}
+        onChange={onSelectStep}
+        size="md"
         height={36}
         equalWidth
         className="w-full"
@@ -321,6 +318,7 @@ export interface AccountWakeStepContentProps {
   targetSnapshot: AccountQuotaSnapshot | null | undefined;
   expandedAccountIds: string[];
   elapsedMs: number;
+  startedAtMs?: number;
   onTierFilterChanged: (tier: TierFilterValue) => void;
   onTagFilterChanged: (tag: string | null) => void;
   onSearchQueryChanged: (q: string) => void;
@@ -367,6 +365,7 @@ export const AccountWakeStepContent: React.FC<AccountWakeStepContentProps> = ({
   targetSnapshot,
   expandedAccountIds,
   elapsedMs,
+  startedAtMs,
   onTierFilterChanged,
   onTagFilterChanged,
   onSearchQueryChanged,
@@ -444,6 +443,7 @@ export const AccountWakeStepContent: React.FC<AccountWakeStepContentProps> = ({
         wakeClaude={wakeClaude}
         isSingleMode={isSingleMode}
         elapsedMs={isSingleMode ? elapsedMs : undefined}
+        startedAtMs={isSingleMode ? startedAtMs : undefined}
         onToggleExpanded={onToggleExpanded}
       />
     )}

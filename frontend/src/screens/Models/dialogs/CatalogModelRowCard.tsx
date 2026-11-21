@@ -11,8 +11,8 @@ import {
   StudioDropdownMenuItem,
   StudioMenuDivider,
 } from '../../../components/StudioMenu';
-import { fillTemplate, formatTokenDisplay, INPUT_TOKEN_LIMIT_OPTIONS, OUTPUT_TOKEN_LIMIT_OPTIONS } from '../providerUtils';
-import type { CatalogModelConfig, ProviderProtocol } from '../types';
+import { fillTemplate, formatTokenDisplay, INPUT_TOKEN_LIMIT_OPTIONS, OUTPUT_TOKEN_LIMIT_OPTIONS } from '../../../domain/model/providerUtils';
+import type { CatalogModelConfig, ProviderProtocol } from '../../../domain/model/types';
 import { CustomTokenInputDialog } from './CustomTokenInputDialog';
 
 /** 模型目录行卡片。 */

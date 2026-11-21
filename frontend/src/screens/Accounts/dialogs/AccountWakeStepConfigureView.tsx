@@ -9,8 +9,8 @@ import {
 } from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { useTranslation } from '../../../i18n';
-import { isClaudeEligibleAccount } from '../types';
-import { argonQuotaDisplay } from '../argonQuota';
+import { isClaudeEligibleAccount } from '../../../domain/quota/types';
+import { argonQuotaDisplay } from '../../../domain/quota/argonQuota';
 import { familyFiveHourCountdown, resolveArgonWeeklyInfo } from './AccountWakeComponents';
 
 /**

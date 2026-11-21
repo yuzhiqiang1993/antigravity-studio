@@ -2,12 +2,12 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { Pencil, Sparkles, RefreshCw, RotateCcw, AlertTriangle, Folder, X, Check } from 'lucide-react';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
-import { StudioTextField } from '../../Accounts/StudioForm';
+import { StudioTextField } from '../../../components/StudioTextField';
 import { AuxiliaryModelSelector } from '../../../components/AuxiliaryModelSelector';
 import { buildOptimizeModelChoices } from '../../../components/hostCdpLogic';
 import { useTranslation } from '../../../i18n';
 import { StudioApi } from '../../../ipc/bindings';
-import type { TitleModelOption } from '../../../mygo';
+import type { TitleModelOption } from '../../../types/ipc';
 import type { SessionSummary } from '../types';
 import { cleanDisplayTitle, workspaceFileName } from '../filterAndSorter';
 

@@ -4,7 +4,7 @@ import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
 import { ModelMetaInfoRows } from '../components/ModelMetaInfo';
-import type { ModelMetaInfo } from '../types';
+import type { ModelMetaInfo } from '../../../domain/model/types';
 
 /**
  * 能力详情类弹窗集合。

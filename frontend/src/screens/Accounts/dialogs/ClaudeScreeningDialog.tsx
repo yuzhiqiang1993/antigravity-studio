@@ -23,7 +23,7 @@ import type {
 } from '../../../ipc/bindings';
 import { useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
-import { maskEmail } from '../types';
+import { maskEmail } from '../../../domain/quota/types';
 
 export interface ClaudeScreeningDialogProps {
   accounts: AccountInfo[];

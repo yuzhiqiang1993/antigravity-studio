@@ -5,19 +5,15 @@ import {
   Clock,
   Download,
   ExternalLink,
-  Feather,
-  Power,
 } from 'lucide-react';
 import { StudioBrandMark } from '../components/StudioBrandMark';
 import { StudioSegmented } from '../components/StudioSegmented';
-import { StudioSwitch } from '../components/StudioSwitch';
 import { StudioApi } from '../ipc/bindings';
 import { StudioEvents } from '../ipc/events';
 import type {
-  AccountPoolRelayConfig,
   UpdateCheckResult,
   UpdateDownloadState,
-} from '../mygo';
+} from '../types/ipc';
 import {
   getDownloadProgressInfo,
   getUpdateAssetPresentation,
@@ -25,10 +21,9 @@ import {
 import {
   normalizeTopologySessions,
   type TopologySession,
-} from '../screens/Overview/types';
+} from '../domain/topology/types';
 import { RECENT_LOG_LIMIT, mergeRecentLogs } from '../stores/useOverviewStore';
 import { usePrivacyStore } from '../stores/usePrivacyStore';
-import { useThemeStore } from '../stores/useThemeStore';
 import type {
   AccountInfo,
   AccountQuotaSnapshot,
@@ -39,16 +34,18 @@ import type {
 import { TrayDispatchView } from './TrayDispatchView';
 import { TrayUsageView } from './TrayUsageView';
 import {
-  DEFAULT_RELAY_CONFIG,
   TRAY_ACTIVE_TAB_STORAGE_KEY,
   getTrayCopy,
   type TrayMainTab,
   type TrayTimeRange,
 } from './trayTokens';
 import {
-  enforceTransparentViewport,
-  useTrayWindowLifecycle,
-} from './useTrayWindowLifecycle';
+  TrayAmbientGlow,
+  TrayFooterBar,
+  TrayGatewayStatusPill,
+} from './TrayShellChrome';
+import { useTrayCoreState } from './useTrayCoreState';
+import { useTrayWindowLifecycle } from './useTrayWindowLifecycle';
 
 function readInitialTab(): TrayMainTab {
   try {
@@ -69,20 +66,6 @@ export const TrayPopoverApp: React.FC = () => {
   const activeTabRef = useRef<TrayMainTab>(activeTab);
   const [timeRange, setTimeRange] = useState<TrayTimeRange>('today');
 
-  // 网关与在途状态（纯只读观测）
-  const [proxyRunning, setProxyRunning] = useState<boolean>(false);
-  const proxyRunningRef = useRef<boolean>(false);
-  const [proxyPort, setProxyPort] = useState<number>(8321);
-  const [inFlightCount, setInFlightCount] = useState<number>(0);
-
-  // 只读配置、账号池、宿主邮箱与最近调度记录流
-  const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
-  const appConfigRef = useRef<AppConfig | null>(null);
-  const configSyncSeqRef = useRef<number>(0);
-  const appliedConfigSeqRef = useRef<number>(0);
-  const [lightweightMode, setLightweightMode] = useState<boolean>(false);
-  const [lightweightSaving, setLightweightSaving] = useState<boolean>(false);
-  const [relayConfig, setRelayConfig] = useState<AccountPoolRelayConfig>(DEFAULT_RELAY_CONFIG);
   const [accounts, setAccounts] = useState<AccountInfo[]>([]);
   const [quotas, setQuotas] = useState<Record<string, AccountQuotaSnapshot>>({});
   const [hostActiveEmails, setHostActiveEmails] = useState<Record<string, string>>({});
@@ -90,14 +73,12 @@ export const TrayPopoverApp: React.FC = () => {
   const [recentLogs, setRecentLogs] = useState<ActivityLog[]>([]);
   const sessionStartMapRef = useRef<Map<string, number>>(new Map());
 
-  // 用量统计状态
   const [usageStats, setUsageStats] = useState<UsageStats | null>(null);
   const [usageLoading, setUsageLoading] = useState<boolean>(false);
   const usageReqSeqRef = useRef<number>(0);
   const timeRangeRef = useRef<TrayTimeRange>(timeRange);
   timeRangeRef.current = timeRange;
 
-  // 版本升级只读镜像（纯读取后端缓存，绝不消费主窗待开窗标志）
   const [updateRelease, setUpdateRelease] = useState<UpdateCheckResult | null>(null);
   const [updateDownloadState, setUpdateDownloadState] = useState<UpdateDownloadState>({
     status: 'idle',
@@ -107,8 +88,35 @@ export const TrayPopoverApp: React.FC = () => {
     speed_bytes_per_sec: 0,
   });
 
-  // 防抖引用
   const logUsageDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncAllCoreStateRef = useRef<() => void>(() => {});
+
+  const handleWindowSync = useCallback(() => {
+    syncAllCoreStateRef.current();
+  }, []);
+
+  const { language, isDark, mountedRef } = useTrayWindowLifecycle({
+    onSync: handleWindowSync,
+    throttleMs: 500,
+  });
+
+  const {
+    proxyPort,
+    inFlightCount,
+    setInFlightCount,
+    appConfig,
+    configSyncSeqRef,
+    relayConfig,
+    lightweightMode,
+    lightweightSaving,
+    isOnline,
+    applyAppConfig,
+    fetchLatestConfig,
+    applySummaryBase,
+    applyProxyStatusEvent,
+    handleToggleLightweight,
+    handleQuitApp,
+  } = useTrayCoreState({ mountedRef });
 
   const toNormalizedSessions = useCallback((rawList: unknown): TopologySession[] => {
     if (!Array.isArray(rawList)) return [];
@@ -129,37 +137,6 @@ export const TrayPopoverApp: React.FC = () => {
     }
     return sessions;
   }, []);
-
-  const applyAppConfig = useCallback((cfg: AppConfig | null | undefined, seq: number) => {
-    if (!cfg || !mountedRef.current) return;
-    // 版本优先；同版本按请求发起或事件到达顺序防止旧快照回写。
-    const revision = cfg.config_revision ?? 0;
-    const currentRevision = appConfigRef.current?.config_revision ?? 0;
-    if (revision < currentRevision || (revision === currentRevision && seq < appliedConfigSeqRef.current)) return;
-    appConfigRef.current = cfg;
-    appliedConfigSeqRef.current = seq;
-    useThemeStore.getState().syncFromConfig(cfg);
-    enforceTransparentViewport();
-    setAppConfig(cfg);
-    setLightweightMode(Boolean(cfg.lightweight_mode));
-    if (cfg.account_pool_relay_config) {
-      setRelayConfig(cfg.account_pool_relay_config);
-    }
-    const cfgPort = cfg.go_proxy_port || cfg.proxy_port;
-    if (!proxyRunningRef.current && typeof cfgPort === 'number' && cfgPort > 0) {
-      setProxyPort(cfgPort);
-    }
-  }, []);
-
-  const fetchLatestConfig = useCallback(async () => {
-    const seq = ++configSyncSeqRef.current;
-    try {
-      const cfg = await StudioApi.getConfig();
-      applyAppConfig(cfg, seq);
-    } catch {
-      // 忽略轻量配置查询异常
-    }
-  }, [applyAppConfig]);
 
   const clearLogUsageDebounce = useCallback(() => {
     if (logUsageDebounceRef.current !== null) {
@@ -187,7 +164,7 @@ export const TrayPopoverApp: React.FC = () => {
         }
       }
     },
-    []
+    [mountedRef]
   );
 
   const fetchRecentDispatchLogs = useCallback(async () => {
@@ -205,18 +182,7 @@ export const TrayPopoverApp: React.FC = () => {
     async (includeUsage = true, forceUsage = false) => {
       const tasks: Promise<unknown>[] = [
         StudioApi.getSummary()
-          .then((summary) => {
-            if (!summary) return;
-            const running = Boolean(summary.is_running);
-            proxyRunningRef.current = running;
-            setProxyRunning(running);
-            if (typeof summary.proxy_port === 'number' && summary.proxy_port > 0) {
-              setProxyPort(summary.proxy_port);
-            }
-            if (typeof summary.active_reqs === 'number') {
-              setInFlightCount(Math.max(0, summary.active_reqs));
-            }
-          })
+          .then((summary) => applySummaryBase(summary))
           .catch(() => {}),
         StudioApi.getOverviewData()
           .then((ov) => {
@@ -262,135 +228,77 @@ export const TrayPopoverApp: React.FC = () => {
       await Promise.all(tasks);
     },
     [
+      applySummaryBase,
       fetchLatestConfig,
       fetchRecentDispatchLogs,
       fetchUsageForRange,
       toNormalizedSessions,
     ]
   );
-
-  const handleWindowSync = useCallback(() => {
+  syncAllCoreStateRef.current = () => {
     void syncAllCoreState(true, false);
-  }, [syncAllCoreState]);
+  };
 
-  const { language, isDark, mountedRef } = useTrayWindowLifecycle({
-    onSync: handleWindowSync,
-    throttleMs: 500,
-  });
   const copy = useMemo(() => getTrayCopy(language), [language]);
 
-  // 初次挂载拉取核心数据（不含用量，用量由下方 timeRange effect 统一触发，避免首屏双拉）
   useEffect(() => {
     void syncAllCoreState(false, false);
   }, [syncAllCoreState]);
 
-  // 切换时间范围时立即拉取对应统计
   useEffect(() => {
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     void fetchUsageForRange(timeRange, false);
   }, [timeRange, fetchUsageForRange]);
 
-  // 4. 实时事件总线订阅（可见时防抖，仅用量页查询统计）
   useEffect(() => {
-    const unsubs: Array<() => void> = [];
-
-    unsubs.push(
+    const unsubs: Array<() => void> = [
       StudioEvents.onConfigUpdated((nextCfg) => {
         if (!nextCfg) return;
         applyAppConfig(nextCfg as AppConfig, ++configSyncSeqRef.current);
-      })
-    );
-
-    unsubs.push(
+      }),
       StudioEvents.onAccountListUpdated((nextAccounts) => {
-        if (Array.isArray(nextAccounts)) {
-          setAccounts(nextAccounts);
-        }
-      })
-    );
-
-    unsubs.push(
+        if (Array.isArray(nextAccounts)) setAccounts(nextAccounts);
+      }),
       StudioEvents.onQuotaUpdated((evt) => {
         if (!evt?.account_id || !evt?.quota) return;
-        setQuotas((prev) => ({
-          ...prev,
-          [evt.account_id]: evt.quota,
-        }));
-      })
-    );
-
-    unsubs.push(
+        setQuotas((prev) => ({ ...prev, [evt.account_id]: evt.quota }));
+      }),
       StudioEvents.onHostActiveEmailsChanged((emails) => {
-        if (emails && typeof emails === 'object') {
-          setHostActiveEmails(emails);
-        }
-      })
-    );
-
-    unsubs.push(
-      StudioEvents.onProxyStatusChanged((evt) => {
-        if (!evt) return;
-        const raw = evt as { isRunning?: boolean; is_running?: boolean; port?: number };
-        const running = Boolean(raw.is_running ?? raw.isRunning);
-        proxyRunningRef.current = running;
-        setProxyRunning(running);
-        if (typeof raw.port === 'number' && raw.port > 0) {
-          setProxyPort(raw.port);
-        }
-      })
-    );
-
-    unsubs.push(
+        if (emails && typeof emails === 'object') setHostActiveEmails(emails);
+      }),
+      StudioEvents.onProxyStatusChanged(applyProxyStatusEvent),
       StudioEvents.onActiveSessions((sessions) => {
         if (!Array.isArray(sessions)) return;
-        const activeCount = sessions.filter((s) => s && !s.is_retiring).length;
-        setInFlightCount(activeCount);
+        setInFlightCount(sessions.filter((s) => s && !s.is_retiring).length);
         setActiveSessions(toNormalizedSessions(sessions));
-      })
-    );
-
-    unsubs.push(
+      }),
       StudioEvents.onAccountPoolServingChanged(() => {
         void fetchLatestConfig();
-      })
-    );
-
-    unsubs.push(
+      }),
       StudioEvents.onUpdateAvailable((info) => {
-        if (!info || !info.has_update) {
-          setUpdateRelease(null);
-          return;
-        }
-        setUpdateRelease(info);
-      })
-    );
-
-    unsubs.push(
+        setUpdateRelease(info && info.has_update ? info : null);
+      }),
       StudioEvents.onUpdateDownloadProgress((state) => {
-        if (state && typeof state === 'object') {
-          setUpdateDownloadState(state);
-        }
-      })
-    );
-
-    unsubs.push(
+        if (state && typeof state === 'object') setUpdateDownloadState(state);
+      }),
       StudioEvents.onActivityLogAppended((newLog) => {
         if (newLog && newLog.id && newLog.status_code !== 0) {
           setRecentLogs((prev) => mergeRecentLogs([newLog, ...prev]));
         }
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-          return;
-        }
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
         clearLogUsageDebounce();
         logUsageDebounceRef.current = setTimeout(() => {
           logUsageDebounceRef.current = null;
-          if (mountedRef.current && activeTabRef.current === 'usage' &&
-              (typeof document === 'undefined' || document.visibilityState !== 'hidden')) {
+          if (
+            mountedRef.current &&
+            activeTabRef.current === 'usage' &&
+            (typeof document === 'undefined' || document.visibilityState !== 'hidden')
+          ) {
             void fetchUsageForRange(timeRangeRef.current, false);
           }
         }, 700);
-      })
-    );
+      }),
+    ];
 
     return () => {
       for (const off of unsubs) {
@@ -402,38 +310,37 @@ export const TrayPopoverApp: React.FC = () => {
       }
       clearLogUsageDebounce();
     };
-  }, [applyAppConfig, clearLogUsageDebounce, fetchLatestConfig, fetchUsageForRange, toNormalizedSessions]);
+  }, [
+    applyAppConfig,
+    applyProxyStatusEvent,
+    clearLogUsageDebounce,
+    configSyncSeqRef,
+    fetchLatestConfig,
+    fetchUsageForRange,
+    mountedRef,
+    setInFlightCount,
+    toNormalizedSessions,
+  ]);
 
-  const handleTabChange = useCallback((nextTab: TrayMainTab) => {
-    const previousTab = activeTabRef.current;
-    activeTabRef.current = nextTab;
-    if (nextTab !== previousTab && nextTab === 'usage' &&
-        (typeof document === 'undefined' || document.visibilityState !== 'hidden')) {
-      void fetchUsageForRange(timeRangeRef.current, false);
-    }
-    setActiveTab(nextTab);
-    try {
-      window.localStorage.setItem(TRAY_ACTIVE_TAB_STORAGE_KEY, nextTab);
-    } catch {
-      // 忽略存储写入异常
-    }
-  }, [fetchUsageForRange]);
-
-  const handleToggleLightweight = useCallback(
-    async (nextEnabled: boolean) => {
-      if (lightweightSaving) return;
-      const prev = lightweightMode;
-      setLightweightMode(nextEnabled);
-      setLightweightSaving(true);
+  const handleTabChange = useCallback(
+    (nextTab: TrayMainTab) => {
+      const previousTab = activeTabRef.current;
+      activeTabRef.current = nextTab;
+      if (
+        nextTab !== previousTab &&
+        nextTab === 'usage' &&
+        (typeof document === 'undefined' || document.visibilityState !== 'hidden')
+      ) {
+        void fetchUsageForRange(timeRangeRef.current, false);
+      }
+      setActiveTab(nextTab);
       try {
-        await StudioApi.setLightweightMode(nextEnabled);
+        window.localStorage.setItem(TRAY_ACTIVE_TAB_STORAGE_KEY, nextTab);
       } catch {
-        setLightweightMode(appConfigRef.current?.lightweight_mode ?? prev);
-      } finally {
-        setLightweightSaving(false);
+        // 忽略存储写入异常
       }
     },
-    [lightweightMode, lightweightSaving]
+    [fetchUsageForRange]
   );
 
   const handleOpenMainWindow = useCallback(() => {
@@ -446,11 +353,6 @@ export const TrayPopoverApp: React.FC = () => {
     });
   }, []);
 
-  const handleQuitApp = useCallback(() => {
-    void StudioApi.quitApp();
-  }, []);
-
-  const isOnline = proxyRunning && proxyPort > 0;
   const updatePill = useMemo(() => {
     if (!updateRelease?.has_update) return null;
     const version = updateRelease.latest_version;
@@ -494,19 +396,10 @@ export const TrayPopoverApp: React.FC = () => {
 
   return (
     <div className="tray-popover-root w-[368px] h-[600px] overflow-hidden flex flex-col select-none rounded-[18px] relative bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]">
-      {/* Studio 标志性顶部主题环境柔光 */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-[18px]"
-        style={{
-          backgroundImage:
-            'radial-gradient(120% 48% at 50% -8%, color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent), transparent 72%)',
-        }}
-      />
+      <TrayAmbientGlow roundedClass="rounded-[18px]" />
 
-      {/* 1. 一体化精简顶栏 Header（左侧品牌与网关状态 + 右侧视图分段器，全列双端对齐） */}
+      {/* 1. 一体化精简顶栏 Header */}
       <header className="relative z-10 px-3.5 pt-2.5 pb-2 flex items-center justify-between gap-2 shrink-0">
-        {/* 左侧：品牌标识 + 品牌名 + 网关状态微章 */}
         <div className="flex items-center gap-2 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
             <StudioBrandMark className="w-[18px] h-[18px] shrink-0" />
@@ -514,53 +407,17 @@ export const TrayPopoverApp: React.FC = () => {
               Antigravity
             </span>
           </div>
-          <span
-            title={isOnline ? copy.header.gatewayTooltip(proxyPort, inFlightCount) : copy.header.offline}
-            className="inline-flex items-center gap-1.5 pl-2 pr-1.5 py-0.5 rounded-full text-[11px] font-medium tabular-nums cursor-default select-none whitespace-nowrap shrink-0"
-            style={{
-              background: isOnline
-                ? 'color-mix(in srgb, var(--md-sys-color-surface-variant) 64%, var(--md-sys-color-surface))'
-                : 'color-mix(in srgb, var(--md-sys-color-error-container) 65%, transparent)',
-              border:
-                '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
-            }}
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                isOnline && inFlightCount > 0 ? 'studio-dot-gentle' : ''
-              }`}
-              style={{
-                backgroundColor: isOnline
-                  ? 'var(--studio-badge-success-dot, #065F46)'
-                  : 'var(--studio-badge-error-dot, #B91C1C)',
-              }}
-            />
-            {isOnline ? (
-              <>
-                <span className="text-[var(--studio-text-secondary)] font-semibold tracking-tight tabular-nums">
-                  :{proxyPort}
-                </span>
-                {inFlightCount > 0 && (
-                  <span
-                    className="px-1.5 py-[0.5px] rounded-full text-[11px] font-bold leading-tight tabular-nums"
-                    style={{
-                      background: 'var(--studio-badge-active-bg)',
-                      color: 'var(--studio-badge-active-fg)',
-                    }}
-                  >
-                    {inFlightCount}
-                  </span>
-                )}
-              </>
-            ) : (
-              <span className="pr-0.5" style={{ color: 'var(--studio-text-error)' }}>
-                {copy.header.offline}
-              </span>
-            )}
-          </span>
+          <TrayGatewayStatusPill
+            isOnline={isOnline}
+            proxyPort={proxyPort}
+            inFlightCount={inFlightCount}
+            offlineLabel={copy.header.offline}
+            title={
+              isOnline ? copy.header.gatewayTooltip(proxyPort, inFlightCount) : copy.header.offline
+            }
+          />
         </div>
 
-        {/* 右侧：视图切换分段器 */}
         <div className="flex items-center justify-end shrink-0">
           <StudioSegmented<TrayMainTab>
             options={copy.mainTabs}
@@ -605,85 +462,43 @@ export const TrayPopoverApp: React.FC = () => {
         )}
       </main>
 
-      {/* 3. 单行合并紧凑操作底栏 Footer（轻量模式开关 | 版本胶囊 | 打开主窗口 & 退出） */}
-      <footer
-        className="relative z-10 shrink-0 px-3.5 h-[40px] border-t flex items-center justify-between gap-2"
-        style={{
-          background: isDark
-            ? 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 65%, transparent)'
-            : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 22%, var(--md-sys-color-surface))',
-          borderColor:
-            'color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
-        }}
-      >
-        {/* 左侧：轻量模式开关组 */}
-        <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            title={copy.footer.lightweightHint}
-            disabled={lightweightSaving}
-            onClick={() => {
-              void handleToggleLightweight(!lightweightMode);
-            }}
-            className="inline-flex items-center gap-1.5 min-w-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Feather
-              size={12.5}
-              strokeWidth={2}
-              className="shrink-0 transition-colors"
-              style={{
-                color: lightweightMode
-                  ? 'var(--studio-text-accent)'
-                  : 'var(--studio-text-secondary)',
-              }}
-            />
-            <span className="text-[11.5px] font-medium text-[var(--studio-text-primary)] whitespace-nowrap">
-              {copy.footer.lightweightMode}
-            </span>
-          </button>
+      {/* 3. 单行合并紧凑操作底栏 Footer */}
+      <TrayFooterBar
+        isDark={isDark}
+        paddingClass="px-3.5"
+        lightweightMode={lightweightMode}
+        lightweightSaving={lightweightSaving}
+        lightweightLabel={copy.footer.lightweightMode}
+        lightweightHint={copy.footer.lightweightHint}
+        onToggleLightweight={handleToggleLightweight}
+        quitLabel={copy.footer.quit}
+        onQuit={handleQuitApp}
+        extraActions={
+          <>
+            {updatePill && (
+              <button
+                type="button"
+                onClick={handleOpenUpdateDialog}
+                title={updatePill.title}
+                aria-label={updatePill.title}
+                className={`inline-flex h-5 max-w-[112px] items-center gap-1 rounded-full px-2 font-mono text-[11px] font-bold tabular-nums transition-all cursor-pointer active:scale-95 ${updatePill.toneClass}`}
+              >
+                {updatePill.icon}
+                <span className="truncate">{updatePill.label}</span>
+              </button>
+            )}
 
-          <StudioSwitch
-            checked={lightweightMode}
-            disabled={lightweightSaving}
-            onChange={handleToggleLightweight}
-            size="sm"
-          />
-        </div>
-
-        {/* 中右：更新胶囊（按需） + 打开主窗口 + 退出 */}
-        <div className="flex items-center gap-1 shrink-0">
-          {updatePill && (
             <button
               type="button"
-              onClick={handleOpenUpdateDialog}
-              title={updatePill.title}
-              aria-label={updatePill.title}
-              className={`inline-flex h-5 max-w-[112px] items-center gap-1 rounded-full px-2 font-mono text-[11px] font-bold tabular-nums transition-all cursor-pointer active:scale-95 ${updatePill.toneClass}`}
+              onClick={handleOpenMainWindow}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] font-medium transition-colors cursor-pointer text-[var(--studio-text-secondary)] hover:text-[var(--studio-icon-hover)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] whitespace-nowrap"
             >
-              {updatePill.icon}
-              <span className="truncate">{updatePill.label}</span>
+              <ExternalLink size={12.5} strokeWidth={1.9} />
+              <span>{copy.isEn ? 'Studio' : '主窗口'}</span>
             </button>
-          )}
-
-          <button
-            type="button"
-            onClick={handleOpenMainWindow}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] font-medium transition-colors cursor-pointer text-[var(--studio-text-secondary)] hover:text-[var(--studio-icon-hover)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] whitespace-nowrap"
-          >
-            <ExternalLink size={12.5} strokeWidth={1.9} />
-            <span>{copy.isEn ? 'Studio' : '主窗口'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleQuitApp}
-            className="inline-flex items-center gap-1 px-2 py-1 -mr-1.5 rounded-lg text-[11.5px] font-medium transition-colors cursor-pointer text-[var(--studio-text-secondary)] hover:text-[var(--md-sys-color-error)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-error)_10%,transparent)] whitespace-nowrap"
-          >
-            <Power size={12.5} strokeWidth={1.9} />
-            <span>{copy.footer.quit}</span>
-          </button>
-        </div>
-      </footer>
+          </>
+        }
+      />
     </div>
   );
 };

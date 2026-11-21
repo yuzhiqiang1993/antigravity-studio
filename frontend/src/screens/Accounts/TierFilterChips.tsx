@@ -1,9 +1,9 @@
 import React from 'react';
-import type { TierFilterValue } from './tierResolver';
+import type { TierFilterValue } from '../../domain/quota/tierResolver';
 import { tierGroupTone } from './tierGroupTone';
 import { StudioSegmented } from '../../components/StudioSegmented';
 
-export type { TierFilterValue } from './tierResolver';
+export type { TierFilterValue } from '../../domain/quota/tierResolver';
 
 export interface TierFilterOption {
   value: TierFilterValue;

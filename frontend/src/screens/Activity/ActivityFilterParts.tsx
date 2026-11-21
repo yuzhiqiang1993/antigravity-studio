@@ -1,7 +1,7 @@
 import React from 'react';
 import { Search, X } from 'lucide-react';
 import { clsx } from 'clsx';
-import type { ActivityFilterFacet, AppConfig, SessionItem } from '../../mygo';
+import type { ActivityFilterFacet, AppConfig, SessionItem } from '../../types/ipc';
 import { StudioCheckbox } from '../../components/StudioCheckbox';
 
 export const STATUS_CONFIG: Record<string, { label: string; desc: string; dotClass: string }> = {

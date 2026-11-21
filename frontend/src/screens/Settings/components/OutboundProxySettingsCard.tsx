@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { clsx } from 'clsx';
 import type { AppConfig } from '../../../types';
-import type { OutboundProxyInspection } from '../../../mygo';
+import type { OutboundProxyInspection } from '../../../types/ipc';
 import { useTranslation } from '../../../i18n';
 import { StudioPillGroup } from '../components/StudioPillGroup';
 import { Loader2, ArrowRight } from 'lucide-react';

@@ -3,9 +3,9 @@ import type {
   AccountWakeProgress,
 } from '../../../ipc/bindings.ts';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
-import { argonQuotaDisplay } from '../argonQuota.ts';
-import { familyQuotaBuckets } from '../quotaBuckets.ts';
-import { isClaudeEligibleAccount, normalizedDisplayGroups } from '../types.ts';
+import { argonQuotaDisplay } from '../../../domain/quota/argonQuota.ts';
+import { familyQuotaBuckets } from '../../../domain/quota/quotaBuckets.ts';
+import { isClaudeEligibleAccount, normalizedDisplayGroups } from '../../../domain/quota/types.ts';
 import type { AccountWakeItemState, AccountWakeProgress as DialogWakeProgress } from './AccountWakeComponents.tsx';
 
 /** 可选唤醒模型 */

@@ -17,7 +17,7 @@ import { DEFAULT_GATEWAY_PORT } from "../../utils/gatewayPort";
 const MIN_GATEWAY_PORT = 1024;
 const MAX_GATEWAY_PORT = 65535;
 import { dragRegionStyle } from "../../utils/windowControls";
-import type { OutboundProxyInspection } from "../../mygo";
+import type { OutboundProxyInspection } from "../../types/ipc";
 
 // 设置页分区组件
 import { GeneralSettingsSection, type HostPathKey } from "./sections/GeneralSettingsSection";
@@ -32,9 +32,9 @@ import { DataSettingsSection } from "./sections/DataSettingsSection";
 import { SubagentModelSettingsSection } from "./sections/SubagentModelSettingsSection";
 import { PerformanceSettingsSection } from "./sections/PerformanceSettingsSection";
 import { AboutSettingsSection } from "./sections/AboutSettingsSection";
-import { CustomHostPathDialog } from "./dialogs/CustomHostPathDialog";
+import { CustomHostPathDialog } from "../../components/CustomHostPathDialog";
 import { NetworkDiagnosisCard } from "./components/NetworkDiagnosisCard";
-import { SettingsCard, SettingRow } from "./components/SettingRow";
+import { SettingsCard, SettingRow } from "../../components/SettingRow";
 import { StudioSegmented } from "../../components/StudioSegmented";
 import { HostComposerCdpPanel } from "../../components/HostComposerCdpPanel";
 import { useTabContentTransition } from "../../components/motion/gsapMotion";

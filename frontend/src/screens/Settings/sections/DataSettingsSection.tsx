@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Database, Folder, FolderCog, Trash2, FileText, BarChart2, DollarSign, Pencil, RefreshCw, Tag } from 'lucide-react';
 import type { AppConfig, ModelPricingOverride } from '../../../types';
 import { useTranslation } from '../../../i18n';
-import { SettingRow, SettingsCard, SettingsDivider } from '../components/SettingRow';
+import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/SettingRow';
 import { StudioSwitch } from '../../../components/StudioSwitch';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
@@ -13,7 +13,7 @@ import {
   stripProviderScopePrefix,
   summarizePricingOverride,
   type ModelPricingTarget,
-} from '../../Usage/lib/pricingOverrideUtils';
+} from '../../../domain/usage/pricingOverrideUtils';
 
 export interface DataSettingsSectionProps {
   config: AppConfig | null;

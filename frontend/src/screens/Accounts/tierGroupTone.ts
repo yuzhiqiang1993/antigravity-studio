@@ -1,4 +1,4 @@
-import type { TierFilterValue } from './tierResolver';
+import type { TierFilterValue } from '../../domain/quota/tierResolver';
 
 /**
  * 各订阅分组的强调色。

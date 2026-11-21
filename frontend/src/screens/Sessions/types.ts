@@ -2,7 +2,7 @@
  * Sessions 模块类型定义。
  */
 
-import type { ContextBreakdown } from '../../mygo';
+import type { ContextBreakdown } from '../../types/ipc';
 
 /** 会话来源类型。 */
 export type SessionSourceType =
@@ -151,7 +151,7 @@ export interface SessionUiState {
 }
 
 /** 未归类工作区的标准化 key。 */
-export const UNCATEGORIZED_WORKSPACE_KEY = '__uncategorized__';
+export { UNCATEGORIZED_WORKSPACE_KEY } from '../../utils/path';
 
 /** 默认清理规则。 */
 export const DEFAULT_CLEANUP_RULE: SessionCleanupRule = {

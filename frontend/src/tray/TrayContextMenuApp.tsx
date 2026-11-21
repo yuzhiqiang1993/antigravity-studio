@@ -4,18 +4,15 @@ import {
   ChevronRight,
   ExternalLink,
   EyeOff,
-  Feather,
   Layers,
   LayoutGrid,
-  Power,
 } from 'lucide-react';
 import { StudioBrandMark } from '../components/StudioBrandMark';
 import { StudioSwitch } from '../components/StudioSwitch';
 import { StudioTooltip } from '../components/StudioTooltip';
 import { StudioApi } from '../ipc/bindings';
 import { StudioEvents } from '../ipc/events';
-import type { AccountPoolRelayConfig } from '../mygo';
-import { useThemeStore } from '../stores/useThemeStore';
+import type { AccountPoolRelayConfig } from '../types/ipc';
 import type { AppConfig } from '../types';
 import {
   accountPoolStrategyLabel,
@@ -25,17 +22,19 @@ import {
   hasModelDispatchRules,
   resolveCorePoolStrategy,
   resolveModelDispatchEnabled,
-} from '../screens/Accounts/dialogs/modelDispatchLogic';
+} from '../domain/quota/modelDispatchLogic';
 import {
-  DEFAULT_RELAY_CONFIG,
   getTrayBentoCardStyle,
   getTrayCopy,
   getTrayLedgerContainerStyle,
 } from './trayTokens';
 import {
-  enforceTransparentViewport,
-  useTrayWindowLifecycle,
-} from './useTrayWindowLifecycle';
+  TrayAmbientGlow,
+  TrayFooterBar,
+  TrayGatewayStatusPill,
+} from './TrayShellChrome';
+import { useTrayCoreState } from './useTrayCoreState';
+import { useTrayWindowLifecycle } from './useTrayWindowLifecycle';
 
 const MENU_STRATEGIES: AccountPoolRelayStrategy[] = [
   'RESET_FIRST',
@@ -45,69 +44,64 @@ const MENU_STRATEGIES: AccountPoolRelayStrategy[] = [
 ];
 
 export const TrayContextMenuApp: React.FC = () => {
-  const [proxyRunning, setProxyRunning] = useState<boolean>(false);
-  const proxyRunningRef = useRef<boolean>(false);
-  const [proxyPort, setProxyPort] = useState<number>(8321);
-  const [inFlightCount, setInFlightCount] = useState<number>(0);
-  const [windowVisible, setWindowVisible] = useState<boolean>(false);
-
-  const appConfigRef = useRef<AppConfig | null>(null);
-  const configSyncSeqRef = useRef<number>(0);
-  const appliedConfigSeqRef = useRef<number>(0);
-  const [relayConfig, setRelayConfig] = useState<AccountPoolRelayConfig>(DEFAULT_RELAY_CONFIG);
   const [relaySaving, setRelaySaving] = useState<boolean>(false);
   const [accountCount, setAccountCount] = useState<number | null>(null);
   const [relayDisableReason, setRelayDisableReason] = useState<string | null | undefined>(undefined);
   const [summaryModelDispatchEnabled, setSummaryModelDispatchEnabled] = useState<boolean>(false);
   const [summaryHasDispatchRules, setSummaryHasDispatchRules] = useState<boolean>(false);
-  const [lightweightMode, setLightweightMode] = useState<boolean>(false);
-  const [lightweightSaving, setLightweightSaving] = useState<boolean>(false);
 
   const delayedSummaryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncMenuStateRef = useRef<() => void>(() => {});
 
-  const applyAppConfig = useCallback((cfg: AppConfig | null | undefined, seq: number) => {
-    if (!cfg || !mountedRef.current) return;
-    // 版本优先；同版本按请求发起或事件到达顺序防止旧快照回写。
-    const revision = cfg.config_revision ?? 0;
-    const currentRevision = appConfigRef.current?.config_revision ?? 0;
-    if (revision < currentRevision || (revision === currentRevision && seq < appliedConfigSeqRef.current)) return;
-    appConfigRef.current = cfg;
-    appliedConfigSeqRef.current = seq;
-    useThemeStore.getState().syncFromConfig(cfg);
-    enforceTransparentViewport();
-    setLightweightMode(Boolean(cfg.lightweight_mode));
-    if (cfg.account_pool_relay_config) {
-      setRelayConfig(cfg.account_pool_relay_config);
-    }
-    const cfgPort = cfg.go_proxy_port || cfg.proxy_port;
-    if (!proxyRunningRef.current && typeof cfgPort === 'number' && cfgPort > 0) {
-      setProxyPort(cfgPort);
-    }
+  const handleWindowSync = useCallback(() => {
+    syncMenuStateRef.current();
   }, []);
+
+  const { language, isDark, mountedRef } = useTrayWindowLifecycle({
+    onSync: handleWindowSync,
+    throttleMs: 150,
+  });
+
+  const fetchSummaryRef = useRef<() => Promise<void>>(async () => {});
+  const {
+    proxyPort,
+    inFlightCount,
+    setInFlightCount,
+    windowVisible,
+    appConfigRef,
+    configSyncSeqRef,
+    relayConfig,
+    setRelayConfig,
+    lightweightMode,
+    lightweightSaving,
+    isOnline,
+    applyAppConfig,
+    fetchLatestConfig,
+    applySummaryBase,
+    applyProxyStatusEvent,
+    handleToggleLightweight,
+    handleQuitApp,
+  } = useTrayCoreState({
+    mountedRef,
+    onLightweightRollback: () => {
+      void fetchSummaryRef.current();
+    },
+  });
 
   const fetchSummary = useCallback(async () => {
     try {
       const summary = await StudioApi.getSummary();
       if (!summary) return;
-      const running = Boolean(summary.is_running);
-      proxyRunningRef.current = running;
-      setProxyRunning(running);
-      if (typeof summary.proxy_port === 'number' && summary.proxy_port > 0) {
-        setProxyPort(summary.proxy_port);
-      }
-      if (typeof summary.active_reqs === 'number') {
-        setInFlightCount(Math.max(0, summary.active_reqs));
-      }
-      if (typeof summary.window_visible === 'boolean') {
-        setWindowVisible(summary.window_visible);
-      }
+      applySummaryBase(summary);
       if (typeof summary.account_count === 'number') {
         setAccountCount(summary.account_count);
       }
       if ('relay_pool_disabled_reason' in summary) {
-        const reason = typeof summary.relay_pool_disabled_reason === 'string' && summary.relay_pool_disabled_reason !== ''
-          ? summary.relay_pool_disabled_reason
-          : null;
+        const reason =
+          typeof summary.relay_pool_disabled_reason === 'string' &&
+          summary.relay_pool_disabled_reason !== ''
+            ? summary.relay_pool_disabled_reason
+            : null;
         setRelayDisableReason(reason);
       } else {
         setRelayDisableReason(undefined);
@@ -121,46 +115,27 @@ export const TrayContextMenuApp: React.FC = () => {
     } catch {
       // 忽略轻量摘要查询异常
     }
-  }, []);
-
-  const fetchLatestConfig = useCallback(async () => {
-    const seq = ++configSyncSeqRef.current;
-    try {
-      const cfg = await StudioApi.getConfig();
-      applyAppConfig(cfg, seq);
-    } catch {
-      // 忽略轻量配置查询异常
-    }
-  }, [applyAppConfig]);
+  }, [applySummaryBase]);
+  fetchSummaryRef.current = fetchSummary;
 
   const syncMenuState = useCallback(async () => {
     await Promise.all([fetchSummary(), fetchLatestConfig()]);
   }, [fetchLatestConfig, fetchSummary]);
-
-  const handleWindowSync = useCallback(() => {
+  syncMenuStateRef.current = () => {
     void syncMenuState();
-  }, [syncMenuState]);
+  };
 
-  const { language, isDark, mountedRef } = useTrayWindowLifecycle({
-    onSync: handleWindowSync,
-    throttleMs: 150,
-  });
   const copy = useMemo(() => getTrayCopy(language), [language]);
 
-  // 初始加载
   useEffect(() => {
     void syncMenuState();
   }, [syncMenuState]);
 
-  // 订阅事件总线，确保与左键面板及主窗口状态实时一致
   useEffect(() => {
-    const unsubs: Array<() => void> = [];
-
-    unsubs.push(
+    const unsubs: Array<() => void> = [
       StudioEvents.onConfigUpdated((nextCfg) => {
         if (!nextCfg) return;
         applyAppConfig(nextCfg as AppConfig, ++configSyncSeqRef.current);
-        // 配置更新（如轻量模式变更）可能伴随主窗口销毁/拉起，延迟刷新一次实时可见态
         if (delayedSummaryTimerRef.current) {
           clearTimeout(delayedSummaryTimerRef.current);
         }
@@ -168,48 +143,23 @@ export const TrayContextMenuApp: React.FC = () => {
           delayedSummaryTimerRef.current = null;
           void fetchSummary();
         }, 80);
-      })
-    );
-
-    unsubs.push(
-      StudioEvents.onProxyStatusChanged((evt) => {
-        if (!evt) return;
-        const raw = evt as { isRunning?: boolean; is_running?: boolean; port?: number };
-        const running = Boolean(raw.is_running ?? raw.isRunning);
-        proxyRunningRef.current = running;
-        setProxyRunning(running);
-        if (typeof raw.port === 'number' && raw.port > 0) {
-          setProxyPort(raw.port);
-        }
-      })
-    );
-
-    unsubs.push(
+      }),
+      StudioEvents.onProxyStatusChanged(applyProxyStatusEvent),
       StudioEvents.onActiveSessions((sessions) => {
         if (!Array.isArray(sessions)) return;
-        const activeCount = sessions.filter((s) => s && !s.is_retiring).length;
-        setInFlightCount(activeCount);
-      })
-    );
-
-    unsubs.push(
+        setInFlightCount(sessions.filter((s) => s && !s.is_retiring).length);
+      }),
       StudioEvents.onAccountListUpdated((accounts) => {
         setAccountCount(Array.isArray(accounts) ? accounts.length : 0);
         void fetchSummary();
-      })
-    );
-
-    unsubs.push(
+      }),
       StudioEvents.onQuotaUpdated(() => {
         void fetchSummary();
-      })
-    );
-
-    unsubs.push(
+      }),
       StudioEvents.onHostActiveEmailsChanged(() => {
         void fetchSummary();
-      })
-    );
+      }),
+    ];
 
     return () => {
       for (const off of unsubs) {
@@ -224,7 +174,13 @@ export const TrayContextMenuApp: React.FC = () => {
         delayedSummaryTimerRef.current = null;
       }
     };
-  }, [applyAppConfig, fetchSummary]);
+  }, [
+    applyAppConfig,
+    applyProxyStatusEvent,
+    configSyncSeqRef,
+    fetchSummary,
+    setInFlightCount,
+  ]);
 
   const commitRelayUpdate = useCallback(
     async (mutate: (prev: AccountPoolRelayConfig) => AccountPoolRelayConfig) => {
@@ -263,7 +219,15 @@ export const TrayContextMenuApp: React.FC = () => {
         setRelaySaving(false);
       }
     },
-    [applyAppConfig, fetchLatestConfig, relayConfig, relaySaving]
+    [
+      appConfigRef,
+      applyAppConfig,
+      configSyncSeqRef,
+      fetchLatestConfig,
+      relayConfig,
+      relaySaving,
+      setRelayConfig,
+    ]
   );
 
   const effectiveDisableReason =
@@ -280,10 +244,7 @@ export const TrayContextMenuApp: React.FC = () => {
   const handleToggleRelay = useCallback(
     (enabled: boolean) => {
       if (enabled && insufficientAccounts) return;
-      void commitRelayUpdate((prev) => ({
-        ...prev,
-        enabled,
-      }));
+      void commitRelayUpdate((prev) => ({ ...prev, enabled }));
     },
     [commitRelayUpdate, insufficientAccounts]
   );
@@ -302,7 +263,7 @@ export const TrayContextMenuApp: React.FC = () => {
       appConfigRef.current?.account_pool_relay_config
         ? resolveModelDispatchEnabled(relayConfig)
         : summaryModelDispatchEnabled,
-    [relayConfig, summaryModelDispatchEnabled]
+    [appConfigRef, relayConfig, summaryModelDispatchEnabled]
   );
 
   const handleToggleModelDispatch = useCallback(
@@ -312,18 +273,9 @@ export const TrayContextMenuApp: React.FC = () => {
         void StudioApi.closeTrayPopup();
         return;
       }
-      if (insufficientAccounts) {
-        void commitRelayUpdate((prev) => ({
-          ...prev,
-          enabled: false,
-          strategy: resolveCorePoolStrategy(prev),
-          model_dispatch_enabled: enabled,
-        }));
-        return;
-      }
       void commitRelayUpdate((prev) => ({
         ...prev,
-        enabled: enabled ? true : prev.enabled,
+        enabled: insufficientAccounts ? false : enabled ? true : prev.enabled,
         strategy: resolveCorePoolStrategy(prev),
         model_dispatch_enabled: enabled,
       }));
@@ -335,24 +287,12 @@ export const TrayContextMenuApp: React.FC = () => {
     (strategy: AccountPoolRelayStrategy) => {
       const currentStrategy = resolveCorePoolStrategy(relayConfig);
       if (insufficientAccounts) {
-        if (currentStrategy === strategy && !relayConfig.enabled) {
-          return;
-        }
-        void commitRelayUpdate((prev) => ({
-          ...prev,
-          enabled: false,
-          strategy,
-        }));
+        if (currentStrategy === strategy && !relayConfig.enabled) return;
+        void commitRelayUpdate((prev) => ({ ...prev, enabled: false, strategy }));
         return;
       }
-      if (relayConfig.enabled && currentStrategy === strategy) {
-        return;
-      }
-      void commitRelayUpdate((prev) => ({
-        ...prev,
-        enabled: true,
-        strategy,
-      }));
+      if (relayConfig.enabled && currentStrategy === strategy) return;
+      void commitRelayUpdate((prev) => ({ ...prev, enabled: true, strategy }));
     },
     [commitRelayUpdate, insufficientAccounts, relayConfig]
   );
@@ -371,49 +311,15 @@ export const TrayContextMenuApp: React.FC = () => {
     void StudioApi.hideWindow();
   }, []);
 
-  const handleToggleLightweight = useCallback(
-    async (nextEnabled: boolean) => {
-      if (lightweightSaving) return;
-      const prev = lightweightMode;
-      setLightweightMode(nextEnabled);
-      if (nextEnabled) {
-        setWindowVisible(false);
-      }
-      setLightweightSaving(true);
-      try {
-        await StudioApi.setLightweightMode(nextEnabled);
-      } catch {
-        setLightweightMode(appConfigRef.current?.lightweight_mode ?? prev);
-        void fetchSummary();
-      } finally {
-        setLightweightSaving(false);
-      }
-    },
-    [fetchSummary, lightweightMode, lightweightSaving]
-  );
-
-  const handleQuitApp = useCallback(() => {
-    void StudioApi.quitApp();
-  }, []);
-
-  const isOnline = proxyRunning && proxyPort > 0;
   const activeStrategy = resolveCorePoolStrategy(relayConfig);
   const bentoCardStyle = useMemo(() => getTrayBentoCardStyle(isDark), [isDark]);
   const ledgerCardStyle = useMemo(() => getTrayLedgerContainerStyle(isDark), [isDark]);
 
   return (
     <div className="tray-popover-root w-[264px] overflow-hidden flex flex-col select-none rounded-[16px] relative bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]">
-      {/* 顶部标志性主题环境柔光 */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-[16px]"
-        style={{
-          backgroundImage:
-            'radial-gradient(120% 48% at 50% -8%, color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent), transparent 72%)',
-        }}
-      />
+      <TrayAmbientGlow roundedClass="rounded-[16px]" />
 
-      {/* 1. 顶栏状态头：品牌标识 + 网关状态微章（点击直接呼出主托盘面板） */}
+      {/* 1. 顶栏状态头：品牌标识 + 网关状态微章 */}
       <div className="relative z-10 px-2.5 pt-2 pb-1.5 shrink-0">
         <button
           type="button"
@@ -428,59 +334,18 @@ export const TrayContextMenuApp: React.FC = () => {
             </span>
           </div>
 
-          <span
-            className="inline-flex items-center gap-1.5 pl-2 pr-1.5 py-0.5 rounded-full text-[11px] font-medium tabular-nums select-none whitespace-nowrap shrink-0"
-            style={{
-              background: isOnline
-                ? 'color-mix(in srgb, var(--md-sys-color-surface-variant) 64%, var(--md-sys-color-surface))'
-                : 'color-mix(in srgb, var(--md-sys-color-error-container) 65%, transparent)',
-              border:
-                '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
-            }}
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                isOnline && inFlightCount > 0 ? 'studio-dot-gentle' : ''
-              }`}
-              style={{
-                backgroundColor: isOnline
-                  ? 'var(--studio-badge-success-dot, #065F46)'
-                  : 'var(--studio-badge-error-dot, #B91C1C)',
-              }}
-            />
-            {isOnline ? (
-              <>
-                <span className="text-[var(--studio-text-secondary)] font-semibold tracking-tight tabular-nums">
-                  :{proxyPort}
-                </span>
-                {inFlightCount > 0 && (
-                  <span
-                    className="px-1.5 py-[0.5px] rounded-full text-[11px] font-bold leading-tight tabular-nums"
-                    style={{
-                      background: 'var(--studio-badge-active-bg)',
-                      color: 'var(--studio-badge-active-fg)',
-                    }}
-                  >
-                    {inFlightCount}
-                  </span>
-                )}
-              </>
-            ) : (
-              <span className="pr-0.5" style={{ color: 'var(--studio-text-error)' }}>
-                {copy.header.offline}
-              </span>
-            )}
-          </span>
+          <TrayGatewayStatusPill
+            isOnline={isOnline}
+            proxyPort={proxyPort}
+            inFlightCount={inFlightCount}
+            offlineLabel={copy.header.offline}
+          />
         </button>
       </div>
 
       {/* 2. 中部规整双模块区（账号调度态势卡 + 快捷操作账本） */}
       <div className="relative z-10 px-2.5 pb-2.5 flex flex-col gap-2">
-        {/* 模块 1：账号调度开关、模型优先账号与策略快速切换 */}
-        <section
-          className="rounded-[12px] p-2.5 space-y-2"
-          style={bentoCardStyle}
-        >
+        <section className="rounded-[12px] p-2.5 space-y-2" style={bentoCardStyle}>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 min-w-0">
               <Layers
@@ -511,7 +376,10 @@ export const TrayContextMenuApp: React.FC = () => {
             </div>
 
             <StudioTooltip
-              text={copy.contextMenu.needMoreAccountsTooltip(accountCount ?? 0, effectiveDisableReason)}
+              text={copy.contextMenu.needMoreAccountsTooltip(
+                accountCount ?? 0,
+                effectiveDisableReason
+              )}
               enabled={insufficientAccounts}
               position="below"
               maxWidth={220}
@@ -525,7 +393,6 @@ export const TrayContextMenuApp: React.FC = () => {
             </StudioTooltip>
           </div>
 
-          {/* 策略 2×2 网格 */}
           <div className="grid grid-cols-2 gap-1.5">
             {MENU_STRATEGIES.map((strategy) => {
               const isSelected = effectiveRelayEnabled && activeStrategy === strategy;
@@ -561,19 +428,12 @@ export const TrayContextMenuApp: React.FC = () => {
                   }
                 >
                   <span className="truncate">{label}</span>
-                  {isSelected && (
-                    <Check
-                      size={11}
-                      strokeWidth={2.5}
-                      className="shrink-0"
-                    />
-                  )}
+                  {isSelected && <Check size={11} strokeWidth={2.5} className="shrink-0" />}
                 </button>
               );
             })}
           </div>
 
-          {/* 模型优先账号内嵌切换行（极细顶部分割线，去除重复套框） */}
           <div
             className="pt-2 border-t flex items-center justify-between gap-2"
             style={{
@@ -613,7 +473,6 @@ export const TrayContextMenuApp: React.FC = () => {
           </div>
         </section>
 
-        {/* 模块 2：快捷窗口操作账本（单一容器 + divide-y，去图标方框套壳） */}
         <section
           className="rounded-[12px] overflow-hidden divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]"
           style={ledgerCardStyle}
@@ -679,60 +538,19 @@ export const TrayContextMenuApp: React.FC = () => {
         </section>
       </div>
 
-      {/* 3. 单行合并紧凑操作底栏 Footer（1:1 呼应左键主托盘面板节奏） */}
-      <footer
-        className="relative z-10 shrink-0 px-3 h-[40px] border-t flex items-center justify-between gap-2"
-        style={{
-          background: isDark
-            ? 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 65%, transparent)'
-            : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 22%, var(--md-sys-color-surface))',
-          borderColor:
-            'color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
-        }}
-      >
-        <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            title={copy.footer.lightweightHint}
-            disabled={lightweightSaving}
-            onClick={() => {
-              void handleToggleLightweight(!lightweightMode);
-            }}
-            className="inline-flex items-center gap-1.5 min-w-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Feather
-              size={12.5}
-              strokeWidth={2}
-              className="shrink-0 transition-colors"
-              style={{
-                color: lightweightMode
-                  ? 'var(--studio-text-accent)'
-                  : 'var(--studio-text-secondary)',
-              }}
-            />
-            <span className="text-[11.5px] font-medium text-[var(--studio-text-primary)] whitespace-nowrap">
-              {copy.footer.lightweightMode}
-            </span>
-          </button>
-
-          <StudioSwitch
-            checked={lightweightMode}
-            disabled={lightweightSaving}
-            onChange={handleToggleLightweight}
-            size="sm"
-          />
-        </div>
-
-        <button
-          type="button"
-          onClick={handleQuitApp}
-          title={copy.contextMenu.quitApp}
-          className="inline-flex items-center gap-1 px-2 py-1 -mr-1.5 rounded-lg text-[11.5px] font-medium transition-colors cursor-pointer text-[var(--studio-text-secondary)] hover:text-[var(--md-sys-color-error)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-error)_10%,transparent)] whitespace-nowrap shrink-0"
-        >
-          <Power size={12.5} strokeWidth={1.9} />
-          <span>{copy.footer.quit}</span>
-        </button>
-      </footer>
+      {/* 3. 单行合并紧凑操作底栏 Footer */}
+      <TrayFooterBar
+        isDark={isDark}
+        paddingClass="px-3"
+        lightweightMode={lightweightMode}
+        lightweightSaving={lightweightSaving}
+        lightweightLabel={copy.footer.lightweightMode}
+        lightweightHint={copy.footer.lightweightHint}
+        onToggleLightweight={handleToggleLightweight}
+        quitLabel={copy.footer.quit}
+        quitTitle={copy.contextMenu.quitApp}
+        onQuit={handleQuitApp}
+      />
     </div>
   );
 };

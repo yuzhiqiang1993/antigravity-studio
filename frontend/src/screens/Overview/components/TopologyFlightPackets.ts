@@ -5,8 +5,8 @@
  * 请求按宿主着色，回复统一翡翠绿；模型思考期端点柔和聚能呼吸。
  */
 
-import type { HostKey, Point, SessionFlowPhase, TopologySession } from '../types';
-import { ZERO_POINT } from '../types';
+import type { HostKey, Point, SessionFlowPhase, TopologySession } from '../../../domain/topology/types';
+import { ZERO_POINT } from '../../../domain/topology/types';
 import { TOPOLOGY_FADE_OUT_MS } from './TopologyMotionLifecycle';
 
 /** 去程飞行时长（ms，调快至 1500ms 呈现轻盈流畅的数据流穿梭） */

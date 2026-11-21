@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronUp, SlidersHorizontal } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { formatTokens, formatCount, formatCnyAmount, usageCostLabel } from '../lib/usageNumberFormatter';
-import type { ModelPricingOverride, UsageModelBucket } from '../../../mygo';
-import { usageTokenColors, ModelListTokens, TypographyTokens, CardPadding } from '../lib/usageTokens';
+import { formatTokens, formatCount, formatCnyAmount, usageCostLabel } from '../../../domain/usage/usageNumberFormatter';
+import type { ModelPricingOverride, UsageModelBucket } from '../../../types/ipc';
+import { usageTokenColors, ModelListTokens, TypographyTokens, CardPadding } from '../../../domain/usage/usageTokens';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 
 /**

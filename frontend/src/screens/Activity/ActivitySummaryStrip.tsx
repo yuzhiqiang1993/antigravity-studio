@@ -12,14 +12,14 @@ import {
 } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { StudioTooltip } from '../../components/StudioTooltip';
-import type { CustomDateRange } from '../../mygo';
+import type { CustomDateRange } from '../../types/ipc';
 import type { ActivityLog, ActivityLogPage, SessionItem } from '../../types';
-import { workspaceFileName } from '../Sessions/filterAndSorter';
+import { workspaceFileName } from '../../utils/path';
 import { ActivityFilterState } from './ActivityFilterDialog';
 import { ActivityLatencyStrip, ActivityMasterHeader } from './ActivityMasterHeader';
-import type { ActivityListDensity, ActivityListMode } from './activityCluster';
-import { classifyClientSource } from './clientClassifier';
-import { buildCompressionFilterLabels } from './endpointClassifier';
+import type { ActivityListDensity, ActivityListMode } from '../../domain/activity/activityCluster';
+import { classifyClientSource } from '../../domain/activity/clientClassifier';
+import { buildCompressionFilterLabels } from '../../domain/activity/endpointClassifier';
 
 export interface ActivityStatsSnapshot {
   total_count: number;

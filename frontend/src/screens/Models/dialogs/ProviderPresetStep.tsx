@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ArrowRight, Plus, Search, X } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { StudioSegmented } from '../../../components/StudioSegmented';
-import type { PresetCategory, PresetProviderTemplate, PresetTagType } from '../types';
+import type { PresetCategory, PresetProviderTemplate, PresetTagType } from '../../../domain/model/types';
 
 export interface ProviderPresetStepProps {
   presets: PresetProviderTemplate[];

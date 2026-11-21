@@ -1,7 +1,7 @@
 import type { AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
-import { argonQuotaDisplay, isArgonQuota, standardQuotaGroups } from './argonQuota.ts';
-import { accountCapabilities, type SchedulingGroup } from './modelCapabilities.ts';
-import { isSnapshotCredentialExpired, isSnapshotNetworkError, type AccountCardUiModel } from './types.ts';
+import { argonQuotaDisplay, isArgonQuota, standardQuotaGroups } from '../../domain/quota/argonQuota.ts';
+import { accountCapabilities, type SchedulingGroup } from '../../domain/quota/modelCapabilities.ts';
+import { isSnapshotCredentialExpired, isSnapshotNetworkError, type AccountCardUiModel } from '../../domain/quota/types.ts';
 
 export interface AccountModelAvailability {
   state: 'active' | 'available' | 'unavailable' | 'unknown' | 'error';

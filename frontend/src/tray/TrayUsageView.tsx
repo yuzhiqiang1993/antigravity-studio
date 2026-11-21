@@ -4,8 +4,8 @@ import type { UsageStats } from '../types';
 import {
   formatCount,
   formatPercent,
-} from '../screens/Usage/lib/usageNumberFormatter';
-import { usageTokenColors } from '../screens/Usage/lib/usageTokens';
+} from '../domain/usage/usageNumberFormatter';
+import { usageTokenColors } from '../domain/usage/usageTokens';
 import {
   compactTokens,
   formatCurrencyTwoDecimals,

@@ -12,14 +12,14 @@ import {
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { StudioApi } from '../../ipc/bindings';
-import type { ActivityLogFilter, ActivityFilterFacet } from '../../mygo';
+import type { ActivityLogFilter, ActivityFilterFacet } from '../../types/ipc';
 import { useTranslation } from '../../i18n';
 import { StudioDialogScaffold } from '../../components/StudioDialogScaffold';
 import { StudioButton } from '../../components/StudioButton';
 import { StudioCheckbox } from '../../components/StudioCheckbox';
 import { useSessionStore } from '../../stores/useSessionStore';
 import { useModelStore } from '../../stores/useModelStore';
-import { buildCompressionFilterLabels } from './endpointClassifier';
+import { buildCompressionFilterLabels } from '../../domain/activity/endpointClassifier';
 import {
   STATUS_CONFIG,
   SOURCE_LABELS,
@@ -31,17 +31,6 @@ import {
   EmptyFacetHint,
 } from './ActivityFilterParts';
 
-/**
- * 日志筛选状态模型。
- * 支持 6 大核心维度 + 1 个全局快捷选项：
- * 1. 宿主环境 (clients)
- * 2. AI 模型 (models)
- * 3. 服务商 / 供应商 (routes)
- * 4. 关联会话 (sessions)
- * 5. 请求状态 (statuses)
- * 6. 调用用途 / 上下文状态 (compressionStates)
- * 全局快捷：仅看核心会话 (onlyAiChat)
- */
 export interface ActivityFilterState {
   clients: string[];
   endpoints: string[];
@@ -89,6 +78,28 @@ interface Facets {
 
 type FilterCategory = 'clients' | 'models' | 'routes' | 'sessions' | 'statuses' | 'compressionStates';
 
+interface ResolvedFacetEntry {
+  key: string;
+  count: number;
+  title: string;
+  subtitle?: string;
+  searchText: string;
+  icon: React.ReactNode;
+}
+
+interface FacetCategoryDescriptor {
+  id: FilterCategory;
+  sidebarIcon: React.ReactNode;
+  sidebarLabel: string;
+  pillDimLabel: string;
+  headerTitle: string;
+  headerSubtitle: string;
+  searchPlaceholder: string;
+  emptyMessage?: string;
+  resolveEntries: (facets: Facets) => ResolvedFacetEntry[];
+  resolvePillLabel: (key: string, facets: Facets | null) => string;
+}
+
 interface ActivityFilterDialogProps {
   open: boolean;
   filter: ActivityFilterState;
@@ -126,7 +137,6 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
     setDraft(filter);
     setFacets(null);
     setCategorySearch('');
-    // 确保会话数据就绪以补齐标题
     if (useSessionStore.getState().sessions.length === 0) {
       void useSessionStore.getState().fetchSessions();
     }
@@ -137,9 +147,7 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
           setFacets(res as unknown as Facets);
         }
       })
-      .catch(() => {
-        /* 降级为空 */
-      });
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -150,7 +158,7 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
     setCategorySearch('');
   };
 
-  const toggle = useCallback((dim: keyof ActivityFilterState, key: string) => {
+  const toggle = useCallback((dim: FilterCategory, key: string) => {
     setDraft((prev) => {
       const current = (prev[dim] as string[]) || [];
       const next = current.includes(key)
@@ -160,7 +168,7 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
     });
   }, []);
 
-  const selectAll = useCallback((dim: keyof ActivityFilterState, keys: string[]) => {
+  const selectAll = useCallback((dim: FilterCategory, keys: string[]) => {
     setDraft((prev) => {
       const current = new Set((prev[dim] as string[]) || []);
       keys.forEach((k) => current.add(k));
@@ -168,7 +176,7 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
     });
   }, []);
 
-  const clearDimension = useCallback((dim: keyof ActivityFilterState) => {
+  const clearDimension = useCallback((dim: FilterCategory) => {
     setDraft((prev) => ({ ...prev, [dim]: [] } as ActivityFilterState));
   }, []);
 
@@ -176,63 +184,212 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
     setDraft((prev) => ({ ...prev, onlyAiChat: !prev.onlyAiChat }));
   }, []);
 
-  // 各分类已选项计数
-  const clientActiveCount = draft.clients?.length || 0;
-  const modelActiveCount = draft.models?.length || 0;
-  const routeActiveCount = draft.routes?.length || 0;
-  const sessionActiveCount = draft.sessions?.length || 0;
-  const statusActiveCount = draft.statuses?.length || 0;
-  const purposeActiveCount = draft.compressionStates?.length || 0;
-
-  const totalActiveCount =
-    clientActiveCount +
-    modelActiveCount +
-    routeActiveCount +
-    sessionActiveCount +
-    statusActiveCount +
-    purposeActiveCount +
-    (draft.onlyAiChat ? 1 : 0);
-
-  // 活跃 Filter Pills 汇总
-  const activePills = useMemo(() => {
-    const pills: { dim: keyof ActivityFilterState; dimLabel: string; key: string; label: string }[] = [];
-
-    draft.clients?.forEach((k) => {
-      pills.push({ dim: 'clients', dimLabel: en ? 'Host' : '宿主', key: k, label: SOURCE_LABELS[k]?.label || k });
-    });
-    draft.models?.forEach((k) => {
-      const meta = resolveModelPresentation(k, modelConfig, en);
-      pills.push({ dim: 'models', dimLabel: en ? 'Model' : '模型', key: k, label: meta.displayName });
-    });
-    draft.routes?.forEach((k) => {
-      const label =
-        k === '__official_passthrough__'
-          ? (en ? 'Official' : '官方直连')
-          : k === '__unknown_provider__'
-            ? (en ? 'Unknown' : '未知服务商')
-            : k;
-      pills.push({ dim: 'routes', dimLabel: en ? 'Provider' : '服务商', key: k, label });
-    });
-    draft.sessions?.forEach((k) => {
-      const facet = facets?.sessions?.find((s) => s.key === k);
-      const meta = resolveSessionPresentation(facet || { key: k, count: 0 }, storeSessions, en);
-      pills.push({ dim: 'sessions', dimLabel: en ? 'Session' : '会话', key: k, label: meta.title });
-    });
-    draft.statuses?.forEach((k) => {
-      pills.push({ dim: 'statuses', dimLabel: en ? 'Status' : '状态', key: k, label: STATUS_CONFIG[k]?.label || k });
-    });
-
+  // 声明式 6 维度分类定义表（消除 300+ 行重复 switch-case 与侧栏重复代码）
+  const FACET_CATEGORIES = useMemo<FacetCategoryDescriptor[]>(() => {
     const purposeLabels = buildCompressionFilterLabels(en);
-    draft.compressionStates?.forEach((k) => {
-      pills.push({ dim: 'compressionStates', dimLabel: s.activityFilterPurpose, key: k, label: purposeLabels[k] || k });
-    });
 
+    return [
+      {
+        id: 'clients',
+        sidebarIcon: <Laptop size={15} />,
+        sidebarLabel: en ? 'Hosts & Clients' : '宿主环境',
+        pillDimLabel: en ? 'Host' : '宿主',
+        headerTitle: en ? 'Host Environments' : '宿主环境',
+        headerSubtitle: en ? 'Filter by connecting IDE, app, or CLI' : 'IDE、CLI 或独立应用',
+        searchPlaceholder: en ? 'Search host client...' : '搜索客户端...',
+        resolveEntries: (fc) =>
+          (fc.clients || []).map((it) => {
+            const info = SOURCE_LABELS[it.key];
+            const title = info?.label || it.key;
+            const subtitle = info?.desc || it.key;
+            return {
+              key: it.key,
+              count: it.count,
+              title,
+              subtitle,
+              searchText: `${title} ${it.key}`.toLowerCase(),
+              icon: <Laptop size={14} className="text-[var(--md-sys-color-primary)]" />,
+            };
+          }),
+        resolvePillLabel: (k) => SOURCE_LABELS[k]?.label || k,
+      },
+      {
+        id: 'models',
+        sidebarIcon: <Cpu size={15} />,
+        sidebarLabel: en ? 'AI Models' : 'AI 模型',
+        pillDimLabel: en ? 'Model' : '模型',
+        headerTitle: en ? 'AI Models' : 'AI 模型',
+        headerSubtitle: en ? 'Filter by model name' : 'Gemini、Claude、DeepSeek 等',
+        searchPlaceholder: en ? 'Search model...' : '搜索模型...',
+        emptyMessage: en ? 'No model records found' : '当前暂无模型调用记录',
+        resolveEntries: (fc) =>
+          (fc.models || []).map((it) => {
+            const meta = resolveModelPresentation(it.key, modelConfig, en);
+            return {
+              key: it.key,
+              count: it.count,
+              title: meta.displayName,
+              subtitle: meta.sourceDesc,
+              searchText: `${meta.displayName} ${it.key}`.toLowerCase(),
+              icon: (
+                <span className={clsx('text-[10px] font-bold px-1.5 py-0.5 rounded border shrink-0', meta.family.badgeClass)}>
+                  {meta.family.name}
+                </span>
+              ),
+            };
+          }),
+        resolvePillLabel: (k) => resolveModelPresentation(k, modelConfig, en).displayName,
+      },
+      {
+        id: 'routes',
+        sidebarIcon: <Network size={15} />,
+        sidebarLabel: en ? 'Providers' : '供应商 / 路由',
+        pillDimLabel: en ? 'Provider' : '服务商',
+        headerTitle: en ? 'Providers & Routes' : '服务商 / 供应商',
+        headerSubtitle: en ? 'Official passthrough or BYOK providers' : '官方直连与第三方服务商',
+        searchPlaceholder: en ? 'Search provider...' : '搜索服务商...',
+        resolveEntries: (fc) =>
+          (fc.routes || []).map((it) => {
+            const isOfficial = it.key === '__official_passthrough__';
+            const title = isOfficial
+              ? (en ? 'Google Official Direct' : 'Google 官方直连')
+              : it.key === '__unknown_provider__'
+                ? (en ? 'Unknown Provider' : '未知服务商')
+                : it.key;
+            const subtitle = isOfficial
+              ? (en ? 'Google Cloud Code API' : '官方直通账号池调度')
+              : (en ? 'BYOK protocol adapter' : '第三方协议转换接入');
+            return {
+              key: it.key,
+              count: it.count,
+              title,
+              subtitle,
+              searchText: `${title} ${it.key}`.toLowerCase(),
+              icon: isOfficial ? (
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded border studio-badge-active shrink-0">
+                  {en ? 'Official' : '官方'}
+                </span>
+              ) : (
+                <Network size={14} className="text-[var(--md-sys-color-primary)]" />
+              ),
+            };
+          }),
+        resolvePillLabel: (k) =>
+          k === '__official_passthrough__'
+            ? (en ? 'Official' : '官方直连')
+            : k === '__unknown_provider__'
+              ? (en ? 'Unknown' : '未知服务商')
+              : k,
+      },
+      {
+        id: 'sessions',
+        sidebarIcon: <MessageSquare size={15} />,
+        sidebarLabel: en ? 'Sessions' : '关联会话',
+        pillDimLabel: en ? 'Session' : '会话',
+        headerTitle: en ? 'Conversation Sessions' : '关联会话',
+        headerSubtitle: en ? 'Filter logs by workspace session' : '按工作区与会话标题筛选',
+        searchPlaceholder: en ? 'Search session or ID...' : '搜索会话标题或 ID...',
+        emptyMessage: en ? 'No session records found' : '当前暂无会话记录',
+        resolveEntries: (fc) => {
+          const mapped = (fc.sessions || []).map((it) => ({
+            facet: it,
+            meta: resolveSessionPresentation(it, storeSessions, en),
+          }));
+          mapped.sort((a, b) => {
+            if (a.meta.hasTitle !== b.meta.hasTitle) return a.meta.hasTitle ? -1 : 1;
+            return b.facet.count - a.facet.count;
+          });
+          return mapped.map(({ facet, meta }) => ({
+            key: facet.key,
+            count: facet.count,
+            title: meta.title,
+            subtitle: meta.subtitle,
+            searchText: `${meta.title} ${meta.subtitle} ${facet.key}`.toLowerCase(),
+            icon: <MessageSquare size={14} className="text-[var(--md-sys-color-primary)]" />,
+          }));
+        },
+        resolvePillLabel: (k, fc) => {
+          const facet = fc?.sessions?.find((item) => item.key === k);
+          return resolveSessionPresentation(facet || { key: k, count: 0 }, storeSessions, en).title;
+        },
+      },
+      {
+        id: 'statuses',
+        sidebarIcon: <Activity size={15} />,
+        sidebarLabel: en ? 'Status' : '请求状态',
+        pillDimLabel: en ? 'Status' : '状态',
+        headerTitle: en ? 'Request Status' : '请求状态',
+        headerSubtitle: en ? 'Filter by outcome or retries' : '成功、失败、重试与在途',
+        searchPlaceholder: en ? 'Search status...' : '搜索状态...',
+        resolveEntries: (fc) =>
+          (fc.statuses || []).map((it) => {
+            const cfg = STATUS_CONFIG[it.key];
+            const title = cfg?.label || it.key;
+            return {
+              key: it.key,
+              count: it.count,
+              title,
+              subtitle: cfg?.desc,
+              searchText: `${title} ${it.key}`.toLowerCase(),
+              icon: (
+                <span className={clsx('size-2 rounded-full shadow-xs shrink-0', cfg?.dotClass || 'bg-[var(--studio-badge-neutral-dot)]')} />
+              ),
+            };
+          }),
+        resolvePillLabel: (k) => STATUS_CONFIG[k]?.label || k,
+      },
+      {
+        id: 'compressionStates',
+        sidebarIcon: <Sparkles size={15} />,
+        sidebarLabel: s.activityFilterPurpose,
+        pillDimLabel: s.activityFilterPurpose,
+        headerTitle: s.activityFilterPurpose,
+        headerSubtitle: s.activityFilterPurposeDesc,
+        searchPlaceholder: s.activityFilterPurposeSearch,
+        resolveEntries: (fc) =>
+          (fc.compression_states || []).map((it) => {
+            const title = purposeLabels[it.key] || it.key;
+            return {
+              key: it.key,
+              count: it.count,
+              title,
+              searchText: `${title} ${it.key}`.toLowerCase(),
+              icon: <Sparkles size={14} className="text-[var(--md-sys-color-primary)]" />,
+            };
+          }),
+        resolvePillLabel: (k) => purposeLabels[k] || k,
+      },
+    ];
+  }, [en, modelConfig, storeSessions, s]);
+
+  const totalActiveCount = useMemo(
+    () =>
+      FACET_CATEGORIES.reduce((sum, cat) => sum + ((draft[cat.id] as string[])?.length || 0), 0) +
+      (draft.onlyAiChat ? 1 : 0),
+    [FACET_CATEGORIES, draft],
+  );
+
+  const activePills = useMemo(() => {
+    const pills: { dim: FilterCategory; dimLabel: string; key: string; label: string }[] = [];
+    for (const cat of FACET_CATEGORIES) {
+      const selected = (draft[cat.id] as string[]) || [];
+      for (const k of selected) {
+        pills.push({
+          dim: cat.id,
+          dimLabel: cat.pillDimLabel,
+          key: k,
+          label: cat.resolvePillLabel(k, facets),
+        });
+      }
+    }
     return pills;
-  }, [draft, en, modelConfig, storeSessions, facets, s.activityFilterPurpose]);
+  }, [FACET_CATEGORIES, draft, facets]);
 
   if (!open) return null;
 
-  // 渲染右侧内容区
+  const currentDescriptor =
+    FACET_CATEGORIES.find((cat) => cat.id === activeCategory) || FACET_CATEGORIES[0];
+
   const renderDetailPanel = () => {
     if (!facets) {
       return (
@@ -244,314 +401,44 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
     }
 
     const searchLower = categorySearch.trim().toLowerCase();
+    const allEntries = currentDescriptor.resolveEntries(facets);
+    const filtered = searchLower
+      ? allEntries.filter((entry) => entry.searchText.includes(searchLower))
+      : allEntries;
+    const selectedKeys = (draft[currentDescriptor.id] as string[]) || [];
 
-    switch (activeCategory) {
-      case 'clients': {
-        const items = facets.clients || [];
-        const filtered = items.filter((it) => {
-          const info = SOURCE_LABELS[it.key];
-          const name = (info?.label || it.key).toLowerCase();
-          return !searchLower || name.includes(searchLower) || it.key.toLowerCase().includes(searchLower);
-        });
-
-        return (
-          <div className="flex-1 flex flex-col overflow-hidden">
-            <CategoryHeader
-              title={en ? 'Host Environments' : '宿主环境'}
-              subtitle={en ? 'Filter by connecting IDE, app, or CLI' : 'IDE、CLI 或独立应用'}
-              search={categorySearch}
-              onSearchChange={setCategorySearch}
-              searchPlaceholder={en ? 'Search host client...' : '搜索客户端...'}
-              selectedCount={clientActiveCount}
-              totalCount={filtered.length}
-              onSelectAll={() => selectAll('clients', filtered.map((i) => i.key))}
-              onClear={() => clearDimension('clients')}
-            />
-            <div className="flex-1 overflow-y-auto space-y-1.5 p-1 studio-scrollbar">
-              {filtered.length === 0 ? (
-                <EmptyFacetHint />
-              ) : (
-                filtered.map((it) => {
-                  const checked = draft.clients?.includes(it.key) || false;
-                  const info = SOURCE_LABELS[it.key];
-                  return (
-                    <FacetItemRow
-                      key={it.key}
-                      checked={checked}
-                      onToggle={() => toggle('clients', it.key)}
-                      icon={<Laptop size={14} className="text-[var(--md-sys-color-primary)]" />}
-                      title={info?.label || it.key}
-                      subtitle={info?.desc || it.key}
-                      count={it.count}
-                    />
-                  );
-                })
-              )}
-            </div>
-          </div>
-        );
-      }
-
-      case 'models': {
-        const items = facets.models || [];
-        const mapped = items.map((it) => ({
-          facet: it,
-          meta: resolveModelPresentation(it.key, modelConfig, en),
-        }));
-
-        const filtered = mapped.filter(({ facet, meta }) => {
-          const name = meta.displayName.toLowerCase();
-          const raw = facet.key.toLowerCase();
-          return !searchLower || name.includes(searchLower) || raw.includes(searchLower);
-        });
-
-        return (
-          <div className="flex-1 flex flex-col overflow-hidden">
-            <CategoryHeader
-              title={en ? 'AI Models' : 'AI 模型'}
-              subtitle={en ? 'Filter by model name' : 'Gemini、Claude、DeepSeek 等'}
-              search={categorySearch}
-              onSearchChange={setCategorySearch}
-              searchPlaceholder={en ? 'Search model...' : '搜索模型...'}
-              selectedCount={modelActiveCount}
-              totalCount={filtered.length}
-              onSelectAll={() => selectAll('models', filtered.map((i) => i.facet.key))}
-              onClear={() => clearDimension('models')}
-            />
-            <div className="flex-1 overflow-y-auto space-y-1.5 p-1 studio-scrollbar">
-              {filtered.length === 0 ? (
-                <EmptyFacetHint message={en ? 'No model records found' : '当前暂无模型调用记录'} />
-              ) : (
-                filtered.map(({ facet, meta }) => {
-                  const checked = draft.models?.includes(facet.key) || false;
-                  return (
-                    <FacetItemRow
-                      key={facet.key}
-                      checked={checked}
-                      onToggle={() => toggle('models', facet.key)}
-                      icon={
-                        <span className={clsx('text-[10px] font-bold px-1.5 py-0.5 rounded border shrink-0', meta.family.badgeClass)}>
-                          {meta.family.name}
-                        </span>
-                      }
-                      title={meta.displayName}
-                      subtitle={meta.sourceDesc}
-                      count={facet.count}
-                    />
-                  );
-                })
-              )}
-            </div>
-          </div>
-        );
-      }
-
-      case 'routes': {
-        const items = facets.routes || [];
-        const filtered = items.filter((it) => {
-          const name =
-            it.key === '__official_passthrough__'
-              ? (en ? 'Official Direct' : '官方直连')
-              : it.key === '__unknown_provider__'
-                ? (en ? 'Unknown' : '未知服务商')
-                : it.key;
-          return !searchLower || name.toLowerCase().includes(searchLower) || it.key.toLowerCase().includes(searchLower);
-        });
-
-        return (
-          <div className="flex-1 flex flex-col overflow-hidden">
-            <CategoryHeader
-              title={en ? 'Providers & Routes' : '服务商 / 供应商'}
-              subtitle={en ? 'Official passthrough or BYOK providers' : '官方直连与第三方服务商'}
-              search={categorySearch}
-              onSearchChange={setCategorySearch}
-              searchPlaceholder={en ? 'Search provider...' : '搜索服务商...'}
-              selectedCount={routeActiveCount}
-              totalCount={filtered.length}
-              onSelectAll={() => selectAll('routes', filtered.map((i) => i.key))}
-              onClear={() => clearDimension('routes')}
-            />
-            <div className="flex-1 overflow-y-auto space-y-1.5 p-1 studio-scrollbar">
-              {filtered.length === 0 ? (
-                <EmptyFacetHint />
-              ) : (
-                filtered.map((it) => {
-                  const checked = draft.routes?.includes(it.key) || false;
-                  const isOfficial = it.key === '__official_passthrough__';
-                  const title = isOfficial
-                    ? (en ? 'Google Official Direct' : 'Google 官方直连')
-                    : it.key === '__unknown_provider__'
-                      ? (en ? 'Unknown Provider' : '未知服务商')
-                      : it.key;
-                  const subtitle = isOfficial
-                    ? (en ? 'Google Cloud Code API' : '官方直通账号池调度')
-                    : (en ? 'BYOK protocol adapter' : '第三方协议转换接入');
-
-                  return (
-                    <FacetItemRow
-                      key={it.key}
-                      checked={checked}
-                      onToggle={() => toggle('routes', it.key)}
-                      icon={
-                        isOfficial ? (
-                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded border studio-badge-active shrink-0">
-                            {en ? 'Official' : '官方'}
-                          </span>
-                        ) : (
-                          <Network size={14} className="text-[var(--md-sys-color-primary)]" />
-                        )
-                      }
-                      title={title}
-                      subtitle={subtitle}
-                      count={it.count}
-                    />
-                  );
-                })
-              )}
-            </div>
-          </div>
-        );
-      }
-
-      case 'sessions': {
-        const items = facets.sessions || [];
-        const mapped = items.map((it) => ({
-          facet: it,
-          meta: resolveSessionPresentation(it, storeSessions, en),
-        }));
-
-        // 有真实标题的排在前面，无标题的排在后面
-        mapped.sort((a, b) => {
-          if (a.meta.hasTitle !== b.meta.hasTitle) return a.meta.hasTitle ? -1 : 1;
-          return b.facet.count - a.facet.count;
-        });
-
-        const filtered = mapped.filter(({ facet, meta }) => {
-          const t = meta.title.toLowerCase();
-          const s = meta.subtitle.toLowerCase();
-          const k = facet.key.toLowerCase();
-          return !searchLower || t.includes(searchLower) || s.includes(searchLower) || k.includes(searchLower);
-        });
-
-        return (
-          <div className="flex-1 flex flex-col overflow-hidden">
-            <CategoryHeader
-              title={en ? 'Conversation Sessions' : '关联会话'}
-              subtitle={en ? 'Filter logs by workspace session' : '按工作区与会话标题筛选'}
-              search={categorySearch}
-              onSearchChange={setCategorySearch}
-              searchPlaceholder={en ? 'Search session or ID...' : '搜索会话标题或 ID...'}
-              selectedCount={sessionActiveCount}
-              totalCount={filtered.length}
-              onSelectAll={() => selectAll('sessions', filtered.map((i) => i.facet.key))}
-              onClear={() => clearDimension('sessions')}
-            />
-            <div className="flex-1 overflow-y-auto space-y-1.5 p-1 studio-scrollbar">
-              {filtered.length === 0 ? (
-                <EmptyFacetHint message={en ? 'No session records found' : '当前暂无会话记录'} />
-              ) : (
-                filtered.map(({ facet, meta }) => {
-                  const checked = draft.sessions?.includes(facet.key) || false;
-                  return (
-                    <FacetItemRow
-                      key={facet.key}
-                      checked={checked}
-                      onToggle={() => toggle('sessions', facet.key)}
-                      icon={<MessageSquare size={14} className="text-[var(--md-sys-color-primary)]" />}
-                      title={meta.title}
-                      subtitle={meta.subtitle}
-                      count={facet.count}
-                    />
-                  );
-                })
-              )}
-            </div>
-          </div>
-        );
-      }
-
-      case 'compressionStates': {
-        const purposeLabels = buildCompressionFilterLabels(en);
-        const filtered = (facets.compression_states || []).filter((it) =>
-          !searchLower || (purposeLabels[it.key] || it.key).toLowerCase().includes(searchLower) || it.key.toLowerCase().includes(searchLower),
-        );
-        return (
-          <div className="flex-1 flex flex-col overflow-hidden">
-            <CategoryHeader
-              title={s.activityFilterPurpose}
-              subtitle={s.activityFilterPurposeDesc}
-              search={categorySearch}
-              onSearchChange={setCategorySearch}
-              searchPlaceholder={s.activityFilterPurposeSearch}
-              selectedCount={purposeActiveCount}
-              totalCount={filtered.length}
-              onSelectAll={() => selectAll('compressionStates', filtered.map((it) => it.key))}
-              onClear={() => clearDimension('compressionStates')}
-            />
-            <div className="flex-1 overflow-y-auto space-y-1.5 p-1 studio-scrollbar">
-              {filtered.length === 0 ? <EmptyFacetHint /> : filtered.map((it) => (
-                <FacetItemRow
-                  key={it.key}
-                  checked={draft.compressionStates.includes(it.key)}
-                  onToggle={() => toggle('compressionStates', it.key)}
-                  icon={<Sparkles size={14} className="text-[var(--md-sys-color-primary)]" />}
-                  title={purposeLabels[it.key] || it.key}
-                  count={it.count}
-                />
-              ))}
-            </div>
-          </div>
-        );
-      }
-
-      case 'statuses': {
-        const items = facets.statuses || [];
-        const filtered = items.filter((it) => {
-          const cfg = STATUS_CONFIG[it.key];
-          const name = (cfg?.label || it.key).toLowerCase();
-          return !searchLower || name.includes(searchLower) || it.key.toLowerCase().includes(searchLower);
-        });
-
-        return (
-          <div className="flex-1 flex flex-col overflow-hidden">
-            <CategoryHeader
-              title={en ? 'Request Status' : '请求状态'}
-              subtitle={en ? 'Filter by outcome or retries' : '成功、失败、重试与在途'}
-              search={categorySearch}
-              onSearchChange={setCategorySearch}
-              searchPlaceholder={en ? 'Search status...' : '搜索状态...'}
-              selectedCount={statusActiveCount}
-              totalCount={filtered.length}
-              onSelectAll={() => selectAll('statuses', filtered.map((i) => i.key))}
-              onClear={() => clearDimension('statuses')}
-            />
-            <div className="flex-1 overflow-y-auto space-y-1.5 p-1 studio-scrollbar">
-              {filtered.length === 0 ? (
-                <EmptyFacetHint />
-              ) : (
-                filtered.map((it) => {
-                  const checked = draft.statuses?.includes(it.key) || false;
-                  const cfg = STATUS_CONFIG[it.key];
-                  return (
-                    <FacetItemRow
-                      key={it.key}
-                      checked={checked}
-                      onToggle={() => toggle('statuses', it.key)}
-                      icon={
-                        <span className={clsx('size-2 rounded-full shadow-xs shrink-0', cfg?.dotClass || 'bg-[var(--studio-badge-neutral-dot)]')} />
-                      }
-                      title={cfg?.label || it.key}
-                      subtitle={cfg?.desc}
-                      count={it.count}
-                    />
-                  );
-                })
-              )}
-            </div>
-          </div>
-        );
-      }
-    }
+    return (
+      <div className="flex-1 flex flex-col overflow-hidden">
+        <CategoryHeader
+          title={currentDescriptor.headerTitle}
+          subtitle={currentDescriptor.headerSubtitle}
+          search={categorySearch}
+          onSearchChange={setCategorySearch}
+          searchPlaceholder={currentDescriptor.searchPlaceholder}
+          selectedCount={selectedKeys.length}
+          totalCount={filtered.length}
+          onSelectAll={() => selectAll(currentDescriptor.id, filtered.map((e) => e.key))}
+          onClear={() => clearDimension(currentDescriptor.id)}
+        />
+        <div className="flex-1 overflow-y-auto space-y-1.5 p-1 studio-scrollbar">
+          {filtered.length === 0 ? (
+            <EmptyFacetHint message={currentDescriptor.emptyMessage} />
+          ) : (
+            filtered.map((entry) => (
+              <FacetItemRow
+                key={entry.key}
+                checked={selectedKeys.includes(entry.key)}
+                onToggle={() => toggle(currentDescriptor.id, entry.key)}
+                icon={entry.icon}
+                title={entry.title}
+                subtitle={entry.subtitle}
+                count={entry.count}
+              />
+            ))
+          )}
+        </div>
+      </div>
+    );
   };
 
   const hasAnyFilter = isFilterActive(draft);
@@ -594,56 +481,21 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
       }
     >
       <div className="flex flex-col gap-2 py-0.5">
-        {/* 双栏工作区 */}
         <div className="h-[480px] flex overflow-hidden rounded-xl border border-[var(--md-sys-color-outline-variant)]/40 bg-[var(--md-sys-color-surface-container-lowest)]/60 shadow-inner">
-          {/* 左侧维度分类导航 */}
           <div className="w-52 shrink-0 border-r border-[var(--md-sys-color-outline-variant)]/40 bg-[var(--md-sys-color-surface-container-low)]/30 flex flex-col justify-between p-2">
             <div className="space-y-1">
-              <SidebarTabItem
-                active={activeCategory === 'clients'}
-                onClick={() => handleSelectCategory('clients')}
-                icon={<Laptop size={15} />}
-                label={en ? 'Hosts & Clients' : '宿主环境'}
-                count={clientActiveCount}
-              />
-              <SidebarTabItem
-                active={activeCategory === 'models'}
-                onClick={() => handleSelectCategory('models')}
-                icon={<Cpu size={15} />}
-                label={en ? 'AI Models' : 'AI 模型'}
-                count={modelActiveCount}
-              />
-              <SidebarTabItem
-                active={activeCategory === 'routes'}
-                onClick={() => handleSelectCategory('routes')}
-                icon={<Network size={15} />}
-                label={en ? 'Providers' : '供应商 / 路由'}
-                count={routeActiveCount}
-              />
-              <SidebarTabItem
-                active={activeCategory === 'sessions'}
-                onClick={() => handleSelectCategory('sessions')}
-                icon={<MessageSquare size={15} />}
-                label={en ? 'Sessions' : '关联会话'}
-                count={sessionActiveCount}
-              />
-              <SidebarTabItem
-                active={activeCategory === 'statuses'}
-                onClick={() => handleSelectCategory('statuses')}
-                icon={<Activity size={15} />}
-                label={en ? 'Status' : '请求状态'}
-                count={statusActiveCount}
-              />
-              <SidebarTabItem
-                active={activeCategory === 'compressionStates'}
-                onClick={() => handleSelectCategory('compressionStates')}
-                icon={<Sparkles size={15} />}
-                label={s.activityFilterPurpose}
-                count={purposeActiveCount}
-              />
+              {FACET_CATEGORIES.map((cat) => (
+                <SidebarTabItem
+                  key={cat.id}
+                  active={activeCategory === cat.id}
+                  onClick={() => handleSelectCategory(cat.id)}
+                  icon={cat.sidebarIcon}
+                  label={cat.sidebarLabel}
+                  count={(draft[cat.id] as string[])?.length || 0}
+                />
+              ))}
             </div>
 
-            {/* 底部全局快捷推荐 */}
             <div
               onClick={toggleOnlyAiChat}
               className={clsx(
@@ -668,13 +520,11 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = ({
             </div>
           </div>
 
-          {/* 右侧详细维度多选面板 */}
           <div className="flex-1 flex flex-col p-3 overflow-hidden bg-[var(--md-sys-color-surface)]/40">
             {renderDetailPanel()}
           </div>
         </div>
 
-        {/* 底部已激活条件汇总胶囊条 */}
         {activePills.length > 0 && (
           <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--md-sys-color-outline-variant)]/30 bg-[var(--md-sys-color-surface-container-low)]/40 overflow-x-auto studio-scrollbar">
             <span className="text-[11px] font-semibold text-[var(--studio-text-muted)] shrink-0 flex items-center gap-1">

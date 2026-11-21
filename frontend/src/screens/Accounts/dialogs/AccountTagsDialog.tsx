@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Tag, Plus, X, NotebookPen } from 'lucide-react';
 import type { AccountInfo } from '../../../types';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { StudioTextField } from '../StudioForm';
+import { StudioTextField } from '../../../components/StudioTextField';
 import { useTranslation } from '../../../i18n';
 
 /**
