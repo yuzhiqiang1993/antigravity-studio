@@ -260,8 +260,7 @@ func (s *StudioService) localProxyBaseURL() string {
 
 // gatewayPort 返回当前网关端口的唯一权威口径。
 //
-// 优先级：真实监听端口 > 配置端口（go_proxy_port）> 内置默认端口。
-// Go 与 CMP 共用 8321 默认端口，方便沿用现有客户端端点完成版本切换。
+// 优先级：真实监听端口 > 配置端口（go_proxy_port）> 内置默认端口（8321）。
 func (s *StudioService) gatewayPort() int {
 	if s.proxyServer != nil {
 		if port := s.proxyServer.GetActualPort(); port > 0 {
@@ -548,11 +547,6 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 	return nil
 }
 
-// UpdateAppConfig 规范别名
-func (s *StudioService) UpdateAppConfig(cfg model.AppConfig) error {
-	return s.SaveConfig(cfg)
-}
-
 // SetLightweightMode 切换轻量模式并持久化配置，同步通知桌面宿主销毁或恢复主窗口。
 func (s *StudioService) SetLightweightMode(enabled bool) error {
 	prev := false
@@ -573,8 +567,7 @@ func (s *StudioService) SetLightweightMode(enabled bool) error {
 	return nil
 }
 
-// SetActivityAutoScroll 持久化日志页自动滚动开关
-// （1:1 对齐 CMP DefaultActivityService.configureAutoScroll）。
+// SetActivityAutoScroll 持久化日志页自动滚动开关。
 func (s *StudioService) SetActivityAutoScroll(enabled bool) error {
 	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
 		cfg.ActivityAutoScroll = enabled
@@ -619,19 +612,6 @@ func (s *StudioService) UpdateAiTitleModel(modelID string) error {
 	return err
 }
 
-// UpdateProxyPort 动态更新反向代理目标端口，热重启代理服务并广播事件
-func (s *StudioService) UpdateProxyPort(desiredPort int) (int, error) {
-	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
-		// 只改 Go 版端口，避免踩踏 CMP 版的 proxy_port
-		cfg.GoProxyPort = desiredPort
-		return nil
-	}); err != nil {
-		return 0, fmt.Errorf("failed to save config: %w", err)
-	}
-
-	return s.RestartProxy(desiredPort)
-}
-
 // UpdateLanguage 更新界面语言偏好
 func (s *StudioService) UpdateLanguage(lang string) error {
 	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
@@ -670,20 +650,6 @@ func (s *StudioService) UpdateQuotaRefreshConfig(enabled bool, activeSec int, bg
 		s.quotaPoller.Wake()
 	}
 	return nil
-}
-
-// UpdateTheme 更新外观模式与 M3 配色方案
-func (s *StudioService) UpdateTheme(theme string, palette string) error {
-	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
-		if theme != "" {
-			cfg.ThemeMode = theme
-		}
-		if palette != "" {
-			cfg.ThemePalette = palette
-		}
-		return nil
-	})
-	return err
 }
 
 // SetRelayConfig 按读取时的配置版本更新调度策略，拒绝覆盖已提交的新配置。

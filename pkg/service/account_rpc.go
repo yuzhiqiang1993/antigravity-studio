@@ -57,29 +57,13 @@ func (s *StudioService) GetTopRelayBackupAccounts(hostAccountID string, modelID 
 	return accountsForIPC(s.accountPool.GetTopRelayBackupAccounts(hostAccountID, modelID))
 }
 
-// GetActiveRelayAssignments 获取当前活跃的代跑接力绑定清单（1:1 对齐 CMP activeRelayAssignments）
+// GetActiveRelayAssignments 获取当前活跃的代跑接力绑定清单
 // 结果附带宿主让位原因，供账号卡片区分“官方限流 / 额度告急 / 待命中”。
 func (s *StudioService) GetActiveRelayAssignments() []model.RelayServingAssignment {
 	if s.accountPool == nil {
 		return []model.RelayServingAssignment{}
 	}
 	return s.accountPool.AnnotateSuspendedReasons(s.accountPool.GetActiveRelayAssignments())
-}
-
-// GetHostServingAccounts 获取当前宿主代跑服务账号映射表 (1:1 对齐 CMP AccountPoolManager.hostServingAccounts)
-func (s *StudioService) GetHostServingAccounts() map[string]string {
-	if s.accountPool == nil {
-		return map[string]string{}
-	}
-	return s.accountPool.GetHostServingAccounts()
-}
-
-// GetAllServingAccountIDs 获取当前所有正在提供服务的账号 ID 集合 (宿主代跑 + 在途会话代跑)
-func (s *StudioService) GetAllServingAccountIDs() []string {
-	if s.accountPool == nil {
-		return []string{}
-	}
-	return s.accountPool.GetAllServingAccountIDs()
 }
 
 // GetAccountPoolCooldownScopes 返回各账号当前因 429 限流冷却、配额版本锁或断路器熔断而不可用的作用域映射。
@@ -107,11 +91,6 @@ func (s *StudioService) SaveAccount(acc model.AccountInfo) error {
 	}
 	s.emitAccountMutation(true)
 	return nil
-}
-
-// UpdateAccount 契约别名
-func (s *StudioService) UpdateAccount(acc model.AccountInfo) error {
-	return s.SaveAccount(acc)
 }
 
 func (s *StudioService) pruneStaleAccountProxyClients() {
@@ -219,24 +198,6 @@ func (s *StudioService) DeleteCustomTag(tag string) error {
 // UpdateAccountTags 更新账号标签与备注
 func (s *StudioService) UpdateAccountTags(id string, tags []string, note string) error {
 	if err := s.accountStore.UpdateAccountTags(id, tags, note); err != nil {
-		return err
-	}
-	s.emitAccountStoreAndPoolChanged()
-	return nil
-}
-
-// UpdateAccountNote 更新指定账号自定义备注
-func (s *StudioService) UpdateAccountNote(id string, note string) error {
-	if err := s.accountStore.UpdateAccountNote(id, note); err != nil {
-		return err
-	}
-	s.emitAccountStoreAndPoolChanged()
-	return nil
-}
-
-// UpdateAccountTier 更新账号订阅等级
-func (s *StudioService) UpdateAccountTier(id string, tier string) error {
-	if err := s.accountStore.UpdateAccountTier(id, model.AccountTier(tier)); err != nil {
 		return err
 	}
 	s.emitAccountStoreAndPoolChanged()
@@ -354,38 +315,6 @@ func (s *StudioService) ImportBatchInput(rawText string) (*auth.BatchImportResul
 	return nil, nil
 }
 
-// ImportManualToken 通过给定的 refresh_token 换取凭据与用户资料并入库
-func (s *StudioService) ImportManualToken(token string) (*model.AccountInfo, error) {
-	acc, err := auth.GetDefaultOAuthManager().ImportRefreshToken(token)
-	if err != nil {
-		return nil, err
-	}
-	if acc != nil {
-		if err := s.accountStore.SaveAccount(*acc); err != nil {
-			return nil, err
-		}
-		s.emitAccountMutation(true)
-		projected := accountForIPC(*acc)
-		return &projected, nil
-	}
-	return nil, nil
-}
-
-// ImportBatchTokens 批量导入多条 refresh_token (兼容旧接口)
-func (s *StudioService) ImportBatchTokens(tokens []string) ([]model.AccountInfo, error) {
-	accounts, err := auth.GetDefaultOAuthManager().ImportBatchRefreshTokens(tokens)
-	if err != nil {
-		return nil, err
-	}
-	if len(accounts) > 0 {
-		if imported, err := s.accountStore.ImportAuthenticatedAccountsBatch(accounts); err == nil && len(imported) > 0 {
-			accounts = imported
-			s.emitAccountMutation(true)
-		}
-	}
-	return accountsForIPC(accounts), nil
-}
-
 // GetAccountToken 仅在用户明确复制凭据时读取指定账号的 Token，不通过列表或事件下发。
 func (s *StudioService) GetAccountToken(accountID string) (string, error) {
 	for _, account := range s.accountStore.GetAccounts() {
@@ -403,7 +332,7 @@ func (s *StudioService) GetAccountToken(accountID string) (string, error) {
 	return "", fmt.Errorf("account not found: %s", accountID)
 }
 
-// ExportAccounts 将当前全部账号安全导出为紧凑 JSON 格式（对齐 KMP 标准 JSON 数组格式）
+// ExportAccounts 将当前全部账号安全导出为紧凑 JSON 格式
 func (s *StudioService) ExportAccounts() (string, error) {
 	accounts := s.accountStore.GetAccounts()
 	var exportList []map[string]any

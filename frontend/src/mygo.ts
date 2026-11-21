@@ -215,19 +215,6 @@ export interface AccountWakeRequest {
   claude_model?: string;
 }
 
-/** AccountWakeResult 账号唤醒探测结果 (1:1 对齐 CMP AccountWakeCallResult) */
-export interface AccountWakeResult {
-  account_id: string;
-  email: string;
-  model_id: string;
-  success: boolean;
-  latency_ms: number;
-  response_text?: string;
-  error_message?: string;
-  is_rate_limited: boolean;
-  executed_model_id: string;
-}
-
 /** AccountWakeSelectionAccount 账号选择态对应的账号标识与邮箱。 */
 export interface AccountWakeSelectionAccount {
   account_id: string;
@@ -302,9 +289,8 @@ export interface ActivityFilterFacets {
 /**
  * ActivityLog 映射 activity_logs SQLite 表。
  *
- * CMP v8 的 45 列是基线；Go 额外持有 first_text_ms（首个正文文本交付耗时，
- * 不含思考与工具参数），与 first_token_ms 同族，故作为独立列而非塞进
- * extra_metadata_json，避免列表每行重复解析 JSON。
+ * first_text_ms（首个正文文本交付耗时，不含思考与工具参数）与 first_token_ms 同族，
+ * 作为独立列存储而非塞进 extra_metadata_json，避免列表每行重复解析 JSON。
  */
 export interface ActivityLog {
   id: string;
@@ -360,7 +346,6 @@ export interface ActivityLog {
  * ActivityLogFilter 日志条件分页查询参数
  * ActivityLogFilter 调用日志多维过滤条件。
  *
- * 1:1 对齐 Kotlin `ui/.../screens/ActivityLogFilter`：
  * clients / endpoints / routes / statuses / compressionStates / onlyAiChat 六个维度，
  * 其中 statuses 使用 "2xx" / "4xx" / "5xx" 分档键。
  */
@@ -420,7 +405,7 @@ export interface ActivityPayload {
  *
  * 聚合范围是当前筛选下的全部日志（不是单页）；各 *Samples 表示该指标的有效样本数，
  * 为 0 时前端必须显示“--”，不能用 0 冒充真实测量值。
- * 首字/耗时/速率只统计成功请求（2xx–3xx），与 CMP `calculateActivityStatistics` 一致；
+ * 首字/耗时/速率只统计成功请求（2xx–3xx）；
  * 缓存命中率统计所有具备输入与缓存字段的日志，分母包含缓存写入。
  */
 export interface ActivityStatistics {
@@ -579,8 +564,8 @@ export interface ContextBreakdown {
 }
 
 /**
- * UsageStats 用量统计走势聚合实体 (对齐 Kotlin DeepUsageStats)
- * CustomDateRange 自定义日期区间（1:1 对齐 Kotlin `usage/CustomDateRange`）。
+ * UsageStats 用量统计走势聚合实体
+ * CustomDateRange 自定义日期区间。
  *
  * StartDate / EndDate 为 YYYY-MM-DD；EndDate 为空或 FollowNow 为真时截止到当前时刻。
  */
@@ -646,7 +631,7 @@ export interface GoogleCredentialsFileInfo {
   client_email: string;
 }
 
-/** HostCDPStatus 单端宿主的 CDP 调试端口与 Composer HUD 热注入状态 */
+/** HostCDPStatus 单端宿主的 CDP 调试端口 */
 export interface HostCDPStatus {
   host_type: string;
   name: string;
@@ -717,7 +702,7 @@ export interface HostStatusEvent {
   port: number;
 }
 
-/** IdentityConfidence 模型身份解析置信度（1:1 对齐 Kotlin `ModelIdentityConfidence`）。 */
+/** IdentityConfidence 模型身份解析置信度。 */
 export type IdentityConfidence = "EXACT" | "PARTIAL" | "UNKNOWN";
 
 export interface IdentityResolution {
@@ -729,10 +714,10 @@ export interface IdentityResolution {
   confidence: string;
 }
 
-/** IdentitySource 模型身份来源（1:1 对齐 Kotlin `ModelIdentitySource`）。 */
+/** IdentitySource 模型身份来源。 */
 export type IdentitySource = "OFFICIAL_PROVIDER_MODEL" | "USER_CUSTOM" | "INFERRED";
 
-/** IdentityStatus 模型身份解析状态（1:1 对齐 Kotlin `ModelIdentityStatus`）。 */
+/** IdentityStatus 模型身份解析状态。 */
 export type IdentityStatus = "RESOLVED" | "UNRESOLVED";
 
 /** MemoryTrimStats 内存修剪与垃圾回收结果 */
@@ -782,24 +767,6 @@ export interface ModelCompressionPolicyAssignment {
   target_type: string;
   target_id: string;
   policy: ModelCompressionPolicy;
-}
-
-/** ModelConfig 面向前端展示的统一模型卡片数据结构 */
-export interface ModelConfig {
-  id: string;
-  name: string;
-  display_name: string;
-  vendor: string;
-  /** "official" or "byok" */
-  source: string;
-  enabled: boolean;
-  context_window: number;
-  reasoning_level: string;
-  supports_vision: boolean;
-  supports_tools: boolean;
-  supports_reasoning: boolean;
-  binding_id?: string;
-  provider_id?: string;
 }
 
 /** ModelIdentityResolution 模型身份解析结果。 */
@@ -966,7 +933,7 @@ export interface NetworkDiagnosis {
   checked_at: number;
 }
 
-/** NetworkProxyEndpoint 系统/环境代理端点（对齐 CMP NetworkProxyEndpoint）。 */
+/** NetworkProxyEndpoint 系统/环境代理端点。 */
 export interface NetworkProxyEndpoint {
   protocol: string;
   host: string;
@@ -995,11 +962,7 @@ export interface OAuthURLResponse {
   state: string;
 }
 
-/**
- * OfficialCatalogModel 官方目录模型条目。
- *
- * 1:1 对齐 Kotlin `OfficialCatalogModel`。
- */
+/** OfficialCatalogModel 官方目录模型条目。 */
 export interface OfficialCatalogModel {
   catalog_model_id: string;
   runtime_model_id?: string;
@@ -1031,11 +994,7 @@ export interface OfficialCatalogModel {
   raw_extra?: Record<string, unknown>;
 }
 
-/**
- * OfficialCatalogSnapshot 官方目录完整快照。
- *
- * 1:1 对齐 Kotlin `OfficialCatalogSnapshot`。
- */
+/** OfficialCatalogSnapshot 官方目录完整快照。 */
 export interface OfficialCatalogSnapshot {
   schema_version: number;
   models: OfficialCatalogModel[];
@@ -1073,7 +1032,7 @@ export interface OutboundProxyConfig {
   auth?: ProxyAuth;
 }
 
-/** OutboundProxyInspection 出站代理路由检查结果（对齐 CMP OutboundProxyInspection）。 */
+/** OutboundProxyInspection 出站代理路由检查结果。 */
 export interface OutboundProxyInspection {
   system_proxies: NetworkProxyEndpoint[];
   environment_proxy?: NetworkProxyEndpoint;
@@ -1206,7 +1165,7 @@ export interface ProviderModelCatalogResult {
   status_code?: number;
 }
 
-/** ProviderPresetTemplate 服务商预设模板定义（对齐 Kotlin ProviderPresets.kt） */
+/** ProviderPresetTemplate 服务商预设模板定义 */
 export interface ProviderPresetTemplate {
   id: string;
   name: string;
@@ -1295,7 +1254,7 @@ export interface ReasoningCapability {
   type?: string;
 }
 
-/** ReasoningMapping 单条推理映射（1:1 对齐 Kotlin ReasoningMapping）。 */
+/** ReasoningMapping 单条推理映射。 */
 export interface ReasoningMapping {
   kind: string;
   value?: unknown;
@@ -1309,20 +1268,20 @@ export interface ReasoningProfile {
   source: string;
 }
 
-/** RelayServingAssignment 宿主主号与模型族维度的活跃接力承载记录（1:1 对齐 CMP RelayServingAssignment） */
+/** RelayServingAssignment 宿主主号与模型族维度的活跃接力承载记录 */
 export interface RelayServingAssignment {
   host_account_id: string;
   serving_account_id: string;
   family: string;
   scheduling_group?: string;
   /**
-   * SuspendedReason 说明宿主让位的原因（对齐 CMP 卡片挂起标签的分层口径）：
+   * SuspendedReason 说明宿主让位的原因：
    * RATE_LIMITED > QUOTA_LOW > PREEMPTIVE；空值表示调度器未记录明确原因。
    */
   suspended_reason?: string;
 }
 
-/** RuntimePerformanceSnapshot 进程 CPU、系统 CPU 与内存快照（对齐 CMP RuntimePerformanceSnapshot）。 */
+/** RuntimePerformanceSnapshot 进程 CPU、系统 CPU 与内存快照。 */
 export interface RuntimePerformanceSnapshot {
   /** nil 表示未支持或采集失败；成功采集的零保留为 0，JSON 不省略字段。 */
   process_cpu_percent: number | null;
@@ -1364,10 +1323,10 @@ export interface SessionFilter {
   sort_order: string;
 }
 
-/** SessionFlowPhase 表示在途请求的状态机阶段（对齐 Kotlin RouteTopologyModels.kt） */
+/** SessionFlowPhase 表示在途请求的状态机阶段 */
 export type SessionFlowPhase = "DISPATCHING" | "THINKING" | "STREAMING_BACK" | "COMPLETED" | "FINISHED" | "FAILED" | "CANCELLED" | "INTERRUPTED" | "UNKNOWN";
 
-/** SessionItem 会话核心实体（对齐 Kotlin SessionSummary） */
+/** SessionItem 会话核心实体 */
 export interface SessionItem {
   id: string;
   title: string;
@@ -1411,16 +1370,6 @@ export interface SessionWorkspaceMoveResult {
   warnings: string[];
 }
 
-/**
- * SessionWorkspaceSyncStatus reports read-only verification, not a host reload.
- * A host is pending if any of its endpoints cannot confirm the target metadata.
- */
-export interface SessionWorkspaceSyncStatus {
-  synced_hosts: string[];
-  pending_hosts: string[];
-  warnings: string[];
-}
-
 export interface SubagentModelPolicy {
   mode: string;
   model_id: string | null;
@@ -1444,13 +1393,13 @@ export interface SystemSummaryDTO {
   has_model_dispatch_rules: boolean;
 }
 
-/** TitleModelOption 标题模型下拉项。 */
+/** TitleModelOption 辅助模型（会话标题与提示词优化）下拉项。 */
 export interface TitleModelOption {
   id: string;
   display_name: string;
   group_name: string;
   variant_label?: string;
-  /** 提示词优化未手选时实际使用的官方模型。 */
+  /** 未手选时实际使用的官方默认模型。 */
   is_default?: boolean;
 }
 
@@ -1540,7 +1489,7 @@ export interface UsageFilter {
   model?: string;
 }
 
-/** UsageModelBucket 单模型聚合桶（1:1 对齐 Kotlin `usage/ModelUsageBucket`）。 */
+/** UsageModelBucket 单模型聚合桶。 */
 export interface UsageModelBucket {
   id: string;
   display_name: string;
@@ -1572,10 +1521,7 @@ export interface UsageModelBucket {
   pricing_override_key?: string;
 }
 
-/**
- * UsageModelFilterOption 用量页模型筛选项
- * （1:1 对齐 Kotlin `usage/ModelFilterOption`）。
- */
+/** UsageModelFilterOption 用量页模型筛选项。 */
 export interface UsageModelFilterOption {
   id: string;
   display_name: string;
@@ -1583,7 +1529,7 @@ export interface UsageModelFilterOption {
   total_tokens: number;
 }
 
-/** UsageSourceBucket 单来源客户端聚合桶（1:1 对齐 Kotlin `usage/SourceUsageBucket`）。 */
+/** UsageSourceBucket 单来源客户端聚合桶。 */
 export interface UsageSourceBucket {
   id: string;
   display_name: string;
@@ -1615,21 +1561,15 @@ export interface UsageStats {
   available_models: UsageModelFilterOption[];
   /** CostLowerBound 表示价格、用量或身份不完整；金额仅为已知部分，不是完整账单。 */
   cost_lower_bound: boolean;
-  /**
-   * PromptCacheHitRatio 提示词缓存命中率（0~1）；nil 表示无缓存数据
-   * （1:1 对齐 Kotlin `DeepUsageStats.promptCacheHitRatio`）。
-   */
+  /** PromptCacheHitRatio 提示词缓存命中率（0~1）；nil 表示无缓存数据。 */
   prompt_cache_hit_ratio: number | null;
-  /**
-   * CacheHitRateIncomplete 为真表示命中率因缺少输入侧数据而不完整
-   * （1:1 对齐 Kotlin `DeepUsageStats.cacheHitRateIncomplete`）。
-   */
+  /** CacheHitRateIncomplete 为真表示命中率因缺少输入侧数据而不完整。 */
   cache_hit_rate_incomplete: boolean;
   /** CnyRate 美元兑人民币汇率，用于成本的人民币折算展示。 */
   cny_rate: number;
-  /** ModelBuckets 按模型的聚合明细（1:1 对齐 Kotlin `modelBuckets`）。 */
+  /** ModelBuckets 按模型的聚合明细。 */
   model_buckets: UsageModelBucket[];
-  /** SourceBuckets 按来源客户端的聚合明细（1:1 对齐 Kotlin `sourceBuckets`）。 */
+  /** SourceBuckets 按来源客户端的聚合明细。 */
   source_buckets: UsageSourceBucket[];
 }
 
@@ -1684,10 +1624,6 @@ export const StudioService = {
   /** CheckHostVersions 强制或非强制检测所有宿主组件最新版本 */
   checkHostVersions(force: boolean): Promise<HostDetailedStatus[]> {
     return call("StudioService.CheckHostVersions", force);
-  },
-  /** CheckSessionWorkspaceSync verifies native metadata after the user reloads hosts. */
-  checkSessionWorkspaceSync(sessionID: string, newWorkspace: string): Promise<SessionWorkspaceSyncStatus | null> {
-    return call("StudioService.CheckSessionWorkspaceSync", sessionID, newWorkspace);
   },
   /** CleanInvalidAccounts 清理所有错误或过期的失效账号 */
   cleanInvalidAccounts(): Promise<number> {
@@ -1775,7 +1711,7 @@ export const StudioService = {
   explainNetworkDiagnosis(diag: NetworkDiagnosis): Promise<string> {
     return call("StudioService.ExplainNetworkDiagnosis", diag);
   },
-  /** ExportAccounts 将当前全部账号安全导出为紧凑 JSON 格式（对齐 KMP 标准 JSON 数组格式） */
+  /** ExportAccounts 将当前全部账号安全导出为紧凑 JSON 格式 */
   exportAccounts(): Promise<string> {
     return call("StudioService.ExportAccounts");
   },
@@ -1790,7 +1726,7 @@ export const StudioService = {
   /**
    * FetchProviderModels 探测供应商真实模型列表（只读探测，不写入配置）。
    *
-   * 对齐 CMP `ProviderAdapter.fetchModelCatalog`：按协议选择端点与鉴权头，
+   * 按协议选择端点与鉴权头，
    * 返回上游真实返回的模型及其元数据；失败时在结果里带回原因与原始报文。
    */
   fetchProviderModels(provider: Provider): Promise<ProviderModelCatalogResult> {
@@ -1823,7 +1759,7 @@ export const StudioService = {
     return call("StudioService.GetAccounts");
   },
   /**
-   * GetActiveRelayAssignments 获取当前活跃的代跑接力绑定清单（1:1 对齐 CMP activeRelayAssignments）
+   * GetActiveRelayAssignments 获取当前活跃的代跑接力绑定清单
    * 结果附带宿主让位原因，供账号卡片区分“官方限流 / 额度告急 / 待命中”。
    */
   getActiveRelayAssignments(): Promise<RelayServingAssignment[]> {
@@ -1849,10 +1785,6 @@ export const StudioService = {
   getAiTitleModelOptions(): Promise<TitleModelOption[]> {
     return call("StudioService.GetAiTitleModelOptions");
   },
-  /** GetAllServingAccountIDs 获取当前所有正在提供服务的账号 ID 集合 (宿主代跑 + 在途会话代跑) */
-  getAllServingAccountIDs(): Promise<string[]> {
-    return call("StudioService.GetAllServingAccountIDs");
-  },
   /** GetAppConfig 规范别名 */
   getAppConfig(): Promise<AppConfig> {
     return call("StudioService.GetAppConfig");
@@ -1861,7 +1793,7 @@ export const StudioService = {
   getAppInfo(): Promise<AppInfo> {
     return call("StudioService.GetAppInfo");
   },
-  /** GetAvailableClaudeModels 获取候选 Claude 官方模型（1:1 对齐 CMP getAvailableClaudeModels） */
+  /** GetAvailableClaudeModels 获取候选 Claude 官方模型 */
   getAvailableClaudeModels(): Promise<ClaudeModelOption[]> {
     return call("StudioService.GetAvailableClaudeModels");
   },
@@ -1893,10 +1825,6 @@ export const StudioService = {
   getHostCDPStatus(): Promise<HostCDPStatus[]> {
     return call("StudioService.GetHostCDPStatus");
   },
-  /** GetHostServingAccounts 获取当前宿主代跑服务账号映射表 (1:1 对齐 CMP AccountPoolManager.hostServingAccounts) */
-  getHostServingAccounts(): Promise<Record<string, string>> {
-    return call("StudioService.GetHostServingAccounts");
-  },
   /** GetHosts 扫描并返回宿主环境探测状态 */
   getHosts(): Promise<HostDetailedStatus[]> {
     return call("StudioService.GetHosts");
@@ -1909,31 +1837,13 @@ export const StudioService = {
   getModelLatencyStats(query: ActivityLogFilter | null): Promise<ModelLatencyOverview | null> {
     return call("StudioService.GetModelLatencyStats", query);
   },
-  /** GetModelPresets 获取受支持的服务商模型预设模板（1:1 对齐 Kotlin ProviderPresets.kt） */
-  getModelPresets(): Promise<ModelPreset[]> {
-    return call("StudioService.GetModelPresets");
-  },
-  /**
-   * GetModels 汇总官方目录（真实上游拉取）与用户 BYOK 自定义模型矩阵
-   *
-   * 官方模型来源：`catalog.Probe` 基于当前有效账号凭据实时拉取的官方 fetchAvailableModels 结果。
-   * 若尚未拉取过，返回空列表（由前端引导用户点击「同步官方模型」），**绝不返回写死的假卡片**。
-   */
-  getModels(): Promise<ModelConfig[]> {
-    return call("StudioService.GetModels");
-  },
-  /**
-   * GetOfficialCatalog 返回解析后的官方模型目录完整快照
-   *
-   * 1:1 对齐 Kotlin `ModelViewModel.officialModels` 的数据来源。
-   */
+  /** GetOfficialCatalog 返回解析后的官方模型目录完整快照 */
   getOfficialCatalog(): Promise<OfficialCatalogSnapshot> {
     return call("StudioService.GetOfficialCatalog");
   },
   /**
    * GetOfficialCatalogModified 返回经本地注入处理后的官方目录 JSON 报文（格式化后）
    *
-   * 1:1 对齐 Kotlin `OfficialCatalogProbe.getFormattedModifiedJson(config, proxyPort)`：
    *   - 剔除用户已禁用的官方模型；
    *   - 注入官方模型压缩策略；
    *   - 注入自定义虚拟模型与上游；
@@ -1942,11 +1852,7 @@ export const StudioService = {
   getOfficialCatalogModified(): Promise<string> {
     return call("StudioService.GetOfficialCatalogModified");
   },
-  /**
-   * GetOfficialCatalogRaw 返回最近一次拉取的官方目录原始 JSON 报文（格式化后）
-   *
-   * 1:1 对齐 Kotlin `OfficialCatalogProbe.getFormattedRawJson()`。
-   */
+  /** GetOfficialCatalogRaw 返回最近一次拉取的官方目录原始 JSON 报文（格式化后） */
   getOfficialCatalogRaw(): Promise<string> {
     return call("StudioService.GetOfficialCatalogRaw");
   },
@@ -1979,9 +1885,8 @@ export const StudioService = {
     return call("StudioService.GetRuntimePerformanceSnapshot");
   },
   /**
-   * GetSessions 条件筛选并返回跨端会话列表
-   *
-   * 数据底座对齐 CMP：三端物理根目录独立扫描后合并，已剔除子代理、删除墓碑与幽灵行。
+   * GetSessions 条件筛选并返回跨端会话列表。
+   * 三端物理根目录独立扫描后合并，已剔除子代理、删除墓碑与幽灵行。
    */
   getSessions(filter: SessionFilter): Promise<SessionItem[]> {
     return call("StudioService.GetSessions", filter);
@@ -2013,16 +1918,11 @@ export const StudioService = {
   getUpdateSnapshot(): Promise<UpdateSnapshot> {
     return call("StudioService.GetUpdateSnapshot");
   },
-  /** GetUsageMetrics 兼容旧版本用量报表查询 */
-  getUsageMetrics(): Promise<Record<string, unknown>> {
-    return call("StudioService.GetUsageMetrics");
-  },
   /**
    * GetUsageStats 聚合指定时间跨度的用量统计实体。
    *
    * timeRange 为 "custom" 时必须提供 customRange，否则按无效区间返回零值统计。
    * filters 为 nil 表示不做来源/模型筛选；支持 sources / models 多选集合过滤（兼容单值 model）。
-   * 1:1 对齐 Kotlin `UsageTimeUtils` 的 TimeBounds 解析语义。
    */
   getUsageStats(timeRange: string, customRange: CustomDateRange | null, filters: UsageFilter | null): Promise<UsageStats | null> {
     return call("StudioService.GetUsageStats", timeRange, customRange, filters);
@@ -2051,14 +1951,6 @@ export const StudioService = {
   importBatchInput(rawText: string): Promise<BatchImportResult | null> {
     return call("StudioService.ImportBatchInput", rawText);
   },
-  /** ImportBatchTokens 批量导入多条 refresh_token (兼容旧接口) */
-  importBatchTokens(tokens: string[]): Promise<AccountInfo[]> {
-    return call("StudioService.ImportBatchTokens", tokens);
-  },
-  /** ImportManualToken 通过给定的 refresh_token 换取凭据与用户资料并入库 */
-  importManualToken(token: string): Promise<AccountInfo | null> {
-    return call("StudioService.ImportManualToken", token);
-  },
   /** InjectHostComposer 启动对指定宿主（空串或 "all" 表示全部就绪宿主）的 CDP Composer HUD 热注入。 */
   injectHostComposer(hostType: string): Promise<void> {
     return call("StudioService.InjectHostComposer", hostType);
@@ -2074,7 +1966,7 @@ export const StudioService = {
   /**
    * InspectOutboundProxy 返回系统代理、环境代理与当前模式实际生效的路由。
    *
-   * 对齐 CMP PlatformNetworkConfig.inspectOutboundProxy：纯本地检查，不发起请求。
+   * 纯本地检查，不发起请求。
    */
   inspectOutboundProxy(cfg: OutboundProxyConfig): Promise<OutboundProxyInspection> {
     return call("StudioService.InspectOutboundProxy", cfg);
@@ -2126,13 +2018,9 @@ export const StudioService = {
   prepareAccountWake(accounts: AccountWakeSelectionAccount[]): Promise<AccountWakeProgress> {
     return call("StudioService.PrepareAccountWake", accounts);
   },
-  /** PrepareClaudeScreening 初始化 Claude 批量筛查进度状态（1:1 对齐 CMP prepareScreening） */
+  /** PrepareClaudeScreening 初始化 Claude 批量筛查进度状态 */
   prepareClaudeScreening(defaultRounds: number, modelCount: number): Promise<ClaudeScreeningProgress> {
     return call("StudioService.PrepareClaudeScreening", defaultRounds, modelCount);
-  },
-  /** QueryLogs 条件分页查询调用日志 */
-  queryLogs(page: number, pageSize: number, search: string, modelID: string, statusCode: number): Promise<ActivityLogPage> {
-    return call("StudioService.QueryLogs", page, pageSize, search, modelID, statusCode);
   },
   /** QuickWakeAccount 快捷唤醒指定单账号（支持 targets 并发探测与独立生命周期）。 */
   quickWakeAccount(accountID: string, targets: AccountWakeTarget[], prompt: string): Promise<AccountWakeItemState | null> {
@@ -2201,10 +2089,6 @@ export const StudioService = {
   saveConfig(cfg: AppConfig): Promise<void> {
     return call("StudioService.SaveConfig", cfg);
   },
-  /** SaveProviderConfig 保存或更新用户自定义 Provider 配置至 config.v2.json */
-  saveProviderConfig(provider: Provider): Promise<void> {
-    return call("StudioService.SaveProviderConfig", provider);
-  },
   /** SaveProviderWithBindings 保存服务商配置及其绑定的全部模型 */
   saveProviderWithBindings(provider: Provider, bindings: ProviderModelBinding[]): Promise<void> {
     return call("StudioService.SaveProviderWithBindings", provider, bindings);
@@ -2212,15 +2096,6 @@ export const StudioService = {
   /** SearchPricingCatalog 在当前生效的费率目录中搜索参考模型单价，供计费覆盖配置弹窗筛选。 */
   searchPricingCatalog(query: string, limit: number): Promise<PricingCatalogCandidate[]> {
     return call("StudioService.SearchPricingCatalog", query, limit);
-  },
-  /**
-   * SeedOfficialCatalogForTest 注入一份真实结构的官方目录报文。
-   *
-   * 仅供测试使用：用于验证 GetModels 的并发读取与解析链路，
-   * 生产代码路径只能通过 SyncOfficialModels 从真实上游拉取。
-   */
-  seedOfficialCatalogForTest(rawBody: string): Promise<void> {
-    return call("StudioService.SeedOfficialCatalogForTest", rawBody);
   },
   /**
    * SelectGoogleCredentialsFile 打开系统文件选择器选取 Google 服务账号凭据文件并校验；
@@ -2233,10 +2108,7 @@ export const StudioService = {
   setAccountWakeSelection(accountIDs: string[], selected: boolean): Promise<AccountWakeProgress> {
     return call("StudioService.SetAccountWakeSelection", accountIDs, selected);
   },
-  /**
-   * SetActivityAutoScroll 持久化日志页自动滚动开关
-   * （1:1 对齐 CMP DefaultActivityService.configureAutoScroll）。
-   */
+  /** SetActivityAutoScroll 持久化日志页自动滚动开关。 */
   setActivityAutoScroll(enabled: boolean): Promise<void> {
     return call("StudioService.SetActivityAutoScroll", enabled);
   },
@@ -2303,11 +2175,7 @@ export const StudioService = {
   startGoogleOAuth(openBrowser: boolean): Promise<OAuthURLResponse | null> {
     return call("StudioService.StartGoogleOAuth", openBrowser);
   },
-  /**
-   * StartHostWatcher 启动宿主状态监视：仅在安装/运行/接管状态变化时广播事件。
-   *
-   * 对齐 CMP HostEventHub 的实时推送语义；Go 版以轮询 + 指纹比对实现。
-   */
+  /** StartHostWatcher 启动宿主状态监视：仅在安装/运行/接管状态变化时广播事件。 */
   startHostWatcher(): Promise<void> {
     return call("StudioService.StartHostWatcher");
   },
@@ -2353,7 +2221,7 @@ export const StudioService = {
   switchAccount(req: AccountSwitchRequest): Promise<AccountSwitchReport | null> {
     return call("StudioService.SwitchAccount", req);
   },
-  /** SyncHostAccounts 立即触发一次宿主账号同步（对齐 KMP syncHostAccounts）。 */
+  /** SyncHostAccounts 立即触发一次宿主账号同步。 */
   syncHostAccounts(): Promise<AccountInfo[]> {
     return call("StudioService.SyncHostAccounts");
   },
@@ -2421,14 +2289,6 @@ export const StudioService = {
   triggerGC(): Promise<MemoryTrimStats> {
     return call("StudioService.TriggerGC");
   },
-  /** UpdateAccount 契约别名 */
-  updateAccount(acc: AccountInfo): Promise<void> {
-    return call("StudioService.UpdateAccount", acc);
-  },
-  /** UpdateAccountNote 更新指定账号自定义备注 */
-  updateAccountNote(id: string, note: string): Promise<void> {
-    return call("StudioService.UpdateAccountNote", id, note);
-  },
   /** UpdateAccountProxyConfig 更新单个账号的专属出站代理配置 */
   updateAccountProxyConfig(id: string, proxyConfig: AccountProxyConfig | null): Promise<void> {
     return call("StudioService.UpdateAccountProxyConfig", id, proxyConfig);
@@ -2437,25 +2297,13 @@ export const StudioService = {
   updateAccountTags(id: string, tags: string[], note: string): Promise<void> {
     return call("StudioService.UpdateAccountTags", id, tags, note);
   },
-  /** UpdateAccountTier 更新账号订阅等级 */
-  updateAccountTier(id: string, tier: string): Promise<void> {
-    return call("StudioService.UpdateAccountTier", id, tier);
-  },
   /** UpdateAiTitleModel 更新会话 AI 标题使用的模型；传入空串表示恢复默认轻量模型。 */
   updateAiTitleModel(modelID: string): Promise<void> {
     return call("StudioService.UpdateAiTitleModel", modelID);
   },
-  /** UpdateAppConfig 规范别名 */
-  updateAppConfig(cfg: AppConfig): Promise<void> {
-    return call("StudioService.UpdateAppConfig", cfg);
-  },
   /** UpdateLanguage 更新界面语言偏好 */
   updateLanguage(lang: string): Promise<void> {
     return call("StudioService.UpdateLanguage", lang);
-  },
-  /** UpdateProxyPort 动态更新反向代理目标端口，热重启代理服务并广播事件 */
-  updateProxyPort(desiredPort: number): Promise<number> {
-    return call("StudioService.UpdateProxyPort", desiredPort);
   },
   /** UpdateQuotaRefreshConfig 更新配额自动刷新配置并持久化至 config.v2.json */
   updateQuotaRefreshConfig(enabled: boolean, activeSec: number, bgSec: number): Promise<void> {
@@ -2465,21 +2313,9 @@ export const StudioService = {
   updateSessionAutoRefresh(seconds: number): Promise<void> {
     return call("StudioService.UpdateSessionAutoRefresh", seconds);
   },
-  /** UpdateSingleModel 更新单个自定义模型的属性与配置 */
-  updateSingleModel(binding: ProviderModelBinding): Promise<void> {
-    return call("StudioService.UpdateSingleModel", binding);
-  },
-  /** UpdateTheme 更新外观模式与 M3 配色方案 */
-  updateTheme(theme: string, palette: string): Promise<void> {
-    return call("StudioService.UpdateTheme", theme, palette);
-  },
   /** WaitForOAuthResult 供前端显式挂起等待 OAuth 结果 */
   waitForOAuthResult(timeoutSeconds: number): Promise<AccountInfo | null> {
     return call("StudioService.WaitForOAuthResult", timeoutSeconds);
-  },
-  /** WakeAccount 真实向上游发送 streamGenerateContent 请求唤醒并探测指定账号会话 */
-  wakeAccount(accountID: string, targetModel: string, prompt: string): Promise<AccountWakeResult | null> {
-    return call("StudioService.WakeAccount", accountID, targetModel, prompt);
   },
 } as const;
 

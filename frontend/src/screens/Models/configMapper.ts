@@ -19,10 +19,10 @@ import type {
 import type { ReasoningCapability } from '../../mygo';
 
 /**
- * Provider 模型目录与配置项的双向转换映射器（1:1 对齐 CMP `ProviderModelConfigMapper.kt`）。
+ * Provider 模型目录与配置项的双向转换映射器。
  */
 
-/** 从绑定推导草稿（1:1 对齐 CMP `ReasoningConfigDraft.fromCapabilities`）。 */
+/** 从绑定推导草稿。 */
 export function draftFromCapabilities(model: ProviderModelBinding): ReasoningConfigDraft {
   const reasoning = model.capabilities?.reasoning ?? {};
   const mappings = parseReasoningLevels(reasoning.levels);
@@ -54,7 +54,7 @@ export function draftFromCapabilities(model: ProviderModelBinding): ReasoningCon
   };
 }
 
-/** 绑定 → 编辑器配置项（1:1 对齐 CMP `toCatalogModelConfig`）。 */
+/** 绑定 → 编辑器配置项。 */
 export function toCatalogModelConfig(model: ProviderModelBinding): CatalogModelConfig {
   const inputModalities = normalizedModalities(model.capabilities?.input_modalities);
   const roles = model.capabilities?.roles ?? [];
@@ -111,7 +111,7 @@ export function mergeDiscoveredTokenLimit(
   return { value: existingValue ?? null, source: existingValue != null ? source : 'unknown' };
 }
 
-/** 依据已有绑定生成手工配置列表（1:1 对齐 CMP `createManualCatalogConfigs`）。 */
+/** 依据已有绑定生成手工配置列表。 */
 export function createManualCatalogConfigs(initialModels: ProviderModelBinding[]): CatalogModelConfig[] {
   const seen = new Set<string>();
   const result: CatalogModelConfig[] = [];
@@ -123,7 +123,7 @@ export function createManualCatalogConfigs(initialModels: ProviderModelBinding[]
   return result;
 }
 
-/** 远端探测到的模型信息（对齐 CMP `DiscoveredModelInfo` 的消费子集，同时兼容后端下发的 snake_case 字段）。 */
+/** 远端探测到的模型信息。 */
 export interface DiscoveredModelInfo {
   id: string;
   displayName?: string | null;
@@ -227,113 +227,7 @@ export function buildDiscoveredReasoningDraft(
   };
 }
 
-/** 合并远端探测结果与既有配置（1:1 对齐 CMP `mergeDiscoveredCatalogConfigs`）。 */
-export function mergeDiscoveredCatalogConfigs(
-  discoveredList: DiscoveredModelInfo[],
-  initialModels: ProviderModelBinding[],
-): CatalogModelConfig[] {
-  const discoveredMap = new Map(discoveredList.map((item) => [item.id, item]));
-  const existingMap = new Map(initialModels.map((item) => [item.provider_model_id, item]));
-  const modelIds = Array.from(
-    new Set([...discoveredList.map((item) => item.id), ...initialModels.map((item) => item.provider_model_id)]),
-  );
-
-  return modelIds.map((modelId) => {
-    const existing = existingMap.get(modelId);
-    const discovered = discoveredMap.get(modelId);
-    const isUnavailable = !discoveredMap.has(modelId);
-
-    const discoveredInputLimit =
-      discovered?.inputTokenLimit ??
-      discovered?.input_token_limit ??
-      discovered?.context_window ??
-      null;
-    const discoveredOutputLimit =
-      discovered?.outputTokenLimit ??
-      discovered?.output_token_limit ??
-      discovered?.max_tokens ??
-      null;
-
-    const existingInputIsContext = existing?.token_limits?.context_window != null;
-    const input = mergeDiscoveredTokenLimit(
-      existingInputIsContext ? existing?.token_limits?.context_window : existing?.token_limits?.input_token_limit,
-      existingInputIsContext ? existing?.token_limits?.context_window_source : existing?.token_limits?.input_token_limit_source,
-      discoveredInputLimit,
-    );
-    const output = mergeDiscoveredTokenLimit(
-      existing?.token_limits?.output_token_limit,
-      existing?.token_limits?.output_token_limit_source,
-      discoveredOutputLimit,
-    );
-    const inputLimit = input.value;
-    const inputSource = input.source;
-    const outputLimit = output.value;
-    const outputSource = output.source;
-
-    const modalities = mergeCatalogModalities(discovered, existing && toCatalogModelConfig(existing));
-    const { isImageGeneration, isVision } = modalities;
-
-    const baseMimeTypes = existing?.capabilities?.input_mime_types?.length
-      ? existing.capabilities.input_mime_types
-      : discovered?.inputMimeTypes ?? [];
-    const inputMimeTypes =
-      isVision && !isImageGeneration && !baseMimeTypes.some((mime) => mime.toLowerCase().startsWith('image/'))
-        ? [...baseMimeTypes, 'image/png', 'image/jpeg', 'image/webp']
-        : baseMimeTypes;
-
-
-    const compressionPolicy = existing?.compression_policy
-      ? existing.compression_policy
-      : discovered?.compressionPolicy &&
-          (inputLimit === null || discovered.compressionPolicy.max_token_limit <= inputLimit) &&
-          (outputLimit === null || discovered.compressionPolicy.max_output_tokens <= outputLimit)
-        ? discovered.compressionPolicy
-        : null;
-
-    const discoveredTools = discovered?.supportsTools ?? discovered?.supports_tools;
-    const isTools = existing ? existing.capabilities?.tools ?? false : discoveredTools ?? true;
-
-    const discoveredReasoning = buildDiscoveredReasoningDraft(discovered, isImageGeneration);
-    let reasoningMappings = discoveredReasoning.reasoningMappings;
-    let reasoningDraft = discoveredReasoning.reasoningDraft;
-    if (existing) {
-      const existingDraft = draftFromCapabilities(existing);
-      // 若存量绑定已有显式推理配置，则优先沿用存量；若存量未配置推理而本次探测发现支持推理，则补齐探测到的推理档位
-      if (existingDraft.configuredSupported !== null || existingDraft.enabled) {
-        reasoningDraft =
-          existingDraft.enabled && existingDraft.levels.length === 0 && discoveredReasoning.reasoningDraft.levels.length > 0
-            ? {
-                ...existingDraft,
-                levels: discoveredReasoning.reasoningDraft.levels,
-                mappings: { ...discoveredReasoning.reasoningMappings, ...existingDraft.mappings },
-              }
-            : existingDraft;
-        reasoningMappings = reasoningDraft.mappings;
-      }
-    }
-
-    const discoveredDisplayName = (discovered?.displayName ?? discovered?.display_name)?.trim();
-    return {
-      id: modelId,
-      name: existing?.display_name?.trim() ? existing.display_name : discoveredDisplayName || modelId,
-      vendor: existing?.provider_vendor ?? discovered?.vendor ?? null,
-      inputTokenLimit: inputLimit,
-      inputTokenLimitSource: inputSource,
-      outputTokenLimit: outputLimit,
-      outputTokenLimitSource: outputSource,
-      ...modalities,
-      inputMimeTypes,
-      compressionPolicy,
-      reasoningMappings,
-      isReasoning: reasoningDraft.enabled,
-      reasoningDraft,
-      isTools,
-      isUnavailable,
-    };
-  });
-}
-
-/** 草稿 → 后端 capabilities.reasoning（1:1 对齐 CMP `ReasoningConfigDraft.toCapability`）。 */
+/** 草稿 → 后端 capabilities.reasoning。 */
 export function draftToReasoningCapability(
   draft: ReasoningConfigDraft,
   protocol: ProviderProtocol,
@@ -384,7 +278,7 @@ export function draftToReasoningCapability(
   };
 }
 
-/** 输入 MIME 与模态对齐（1:1 对齐 CMP `normalizeAlignedInputMimeTypes`）。 */
+/** 输入 MIME 与模态对齐。 */
 export function normalizeAlignedInputMimeTypes(
   declaredMimeTypes: string[],
   inputModalities: string[],
@@ -451,7 +345,7 @@ export function resolveProviderBindingsForSave(
   );
 }
 
-/** 编辑器配置项 → 最终绑定（1:1 对齐 CMP `buildFinalProviderModelBindings`）。 */
+/** 编辑器配置项 → 最终绑定。 */
 export function buildFinalProviderModelBindings(
   fetchedModelConfigs: CatalogModelConfig[],
   selectedModelIds: string[],
@@ -514,7 +408,7 @@ export function buildFinalProviderModelBindings(
     });
 }
 
-/** 新建手工模型的默认配置（1:1 对齐 CMP `ManualAddModelDialog` 的 onConfirm 分支）。 */
+/** 新建手工模型的默认配置。 */
 export function createManualCatalogModel(
   id: string,
   name: string,

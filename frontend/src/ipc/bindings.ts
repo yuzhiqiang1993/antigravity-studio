@@ -47,7 +47,6 @@ import type {
   AccountInfo,
   AccountQuotaSnapshot,
   ActivityLog,
-  ActivityLogPage,
   ActivityPayload,
   AppConfig,
   HostDetailedStatus,
@@ -290,24 +289,6 @@ export const StudioApi = {
     }
   },
 
-  updateAccountNote: async (id: string, note: string): Promise<void> => {
-    try {
-      await StudioService.updateAccountNote(id, note);
-    } catch (err) {
-      console.warn('[IPC] updateAccountNote fallback:', err);
-      throw err;
-    }
-  },
-
-  updateAccountTier: async (id: string, tier: string): Promise<void> => {
-    try {
-      await StudioService.updateAccountTier(id, tier);
-    } catch (err) {
-      console.warn('[IPC] updateAccountTier fallback:', err);
-      throw err;
-    }
-  },
-
   updateAccountProxyConfig: async (id: string, proxyConfig: AccountProxyConfig | null): Promise<void> => {
     try {
       await StudioService.updateAccountProxyConfig(id, proxyConfig);
@@ -367,24 +348,6 @@ export const StudioApi = {
     }
   },
 
-  getHostServingAccounts: async (): Promise<Record<string, string>> => {
-    try {
-      return (await StudioService.getHostServingAccounts()) || {};
-    } catch (err) {
-      console.warn('[IPC] getHostServingAccounts fallback:', err);
-      return {};
-    }
-  },
-
-  getAllServingAccountIDs: async (): Promise<string[]> => {
-    try {
-      return (await StudioService.getAllServingAccountIDs()) || [];
-    } catch (err) {
-      console.warn('[IPC] getAllServingAccountIDs fallback:', err);
-      return [];
-    }
-  },
-
   getAccountPoolCooldownScopes: async (): Promise<Record<string, string[]>> => {
     try {
       return (await StudioService.getAccountPoolCooldownScopes()) || {};
@@ -425,28 +388,6 @@ export const StudioApi = {
       return await StudioService.importBatchInput(rawText);
     } catch (err) {
       console.error('[IPC] importBatchInput failed:', err);
-      throw err;
-    }
-  },
-
-  importManualToken: async (token: string): Promise<AccountInfo> => {
-    try {
-      const res = await StudioService.importManualToken(token);
-      if (!res) {
-        throw new Error('导入失败: 无法换取用户资料');
-      }
-      return res;
-    } catch (err) {
-      console.error('[IPC] importManualToken failed:', err);
-      throw err;
-    }
-  },
-
-  importBatchTokens: async (tokens: string[]): Promise<AccountInfo[]> => {
-    try {
-      return await StudioService.importBatchTokens(tokens);
-    } catch (err) {
-      console.error('[IPC] importBatchTokens failed:', err);
       throw err;
     }
   },
@@ -526,54 +467,10 @@ export const StudioApi = {
     return await StudioService.exportAccountsToFile(format, title);
   },
 
-  importAccounts: async (jsonContent: string): Promise<number> => {
-    try {
-      return await StudioService.importAccounts(jsonContent);
-    } catch (err) {
-      console.error('[IPC] importAccounts failed:', err);
-      throw err;
-    }
-  },
-
   // Activity Logs & Payload Audit
   // 概览只查询已结束的调用；失败交给 store 处理，不能用空列表覆盖已有记录。
   getRecentLogs: async (limit: number = 20): Promise<ActivityLog[]> => {
     return (await StudioService.getRecentLogs(limit)) || [];
-  },
-
-  queryLogs: async (
-    page: number,
-    pageSize: number,
-    search: string = '',
-    modelId: string = '',
-    statusCode: number = 0
-  ): Promise<ActivityLogPage> => {
-    try {
-      return await StudioService.queryLogs(page, pageSize, search, modelId, statusCode);
-    } catch (err) {
-      console.warn('[IPC] queryLogs fallback:', err);
-      return {
-        items: [],
-        total: 0,
-        page,
-        page_size: pageSize,
-        total_pages: 0,
-        statistics: {
-          total_count: 0,
-          failed_count: 0,
-          average_first_token_ms: 0,
-          first_token_samples: 0,
-          average_tps: 0,
-          tps_samples: 0,
-          average_e2e_tps: 0,
-          e2e_tps_samples: 0,
-          average_duration: 0,
-          duration_samples: 0,
-          cache_hit_rate: 0,
-          cache_samples: 0,
-        },
-      };
-    }
   },
 
   // 时间范围与多维过滤共用后端查询，分页及统计由后端统一计算。
@@ -856,18 +753,6 @@ export const StudioApi = {
     }
   },
 
-  checkSessionWorkspaceSync: async (sessionId: string, newWorkspace: string): Promise<SessionWorkspaceSyncStatus> => {
-    try {
-      return requireSessionWorkspaceSyncStatus(
-        await StudioService.checkSessionWorkspaceSync(sessionId, newWorkspace),
-        'StudioService.CheckSessionWorkspaceSync'
-      );
-    } catch (err) {
-      console.error('[IPC] checkSessionWorkspaceSync failed:', err);
-      throw err;
-    }
-  },
-
   togglePinSession: async (sessionId: string) => {
     try {
       await StudioService.togglePinSession(sessionId);
@@ -932,24 +817,6 @@ export const StudioApi = {
   },
 
   // Models Matrix
-  getModels: async () => {
-    try {
-      return (await StudioService.getModels()) || [];
-    } catch (err) {
-      console.warn('[IPC] getModels fallback:', err);
-      return [];
-    }
-  },
-
-  getModelPresets: async () => {
-    try {
-      return (await StudioService.getModelPresets()) || [];
-    } catch (err) {
-      console.warn('[IPC] getModelPresets fallback:', err);
-      return [];
-    }
-  },
-
   getProviderPresets: async () => {
     try {
       return (await StudioService.getProviderPresets()) || [];
@@ -967,15 +834,6 @@ export const StudioApi = {
   /** 校验手动填写的凭据文件路径，返回项目 ID 与服务账号邮箱。 */
   inspectGoogleCredentialsFile: async (path: string) => {
     return await StudioService.inspectGoogleCredentialsFile(path);
-  },
-
-  saveProviderConfig: async (provider: Provider) => {
-    try {
-      await StudioService.saveProviderConfig(provider);
-    } catch (err) {
-      console.error('[IPC] saveProviderConfig failed:', err);
-      throw err;
-    }
   },
 
   deleteProviderConfig: async (providerId: string) => {
@@ -1061,15 +919,6 @@ export const StudioApi = {
     }
   },
 
-  updateSingleModel: async (binding: ProviderModelBinding): Promise<void> => {
-    try {
-      await StudioService.updateSingleModel(binding);
-    } catch (err) {
-      console.error('[IPC] updateSingleModel failed:', err);
-      throw err;
-    }
-  },
-
   saveCompressionPolicy: async (
     targetType: string,
     targetId: string,
@@ -1119,10 +968,6 @@ export const StudioApi = {
     await StudioService.saveConfig(cfg);
     // 后端 CAS 成功恰好推进一版；本地草稿保留该提交版本，便于连续编辑。
     cfg.config_revision = revision + 1;
-  },
-
-  updateProxyPort: async (port: number): Promise<number> => {
-    return await StudioService.updateProxyPort(port);
   },
 
   setRelayConfig: async (config: AccountPoolRelayConfig, expectedRevision: number): Promise<void> => {

@@ -140,19 +140,6 @@ export function compactSourceLabel(source: string): string {
 }
 
 /**
- * 提取账号的紧凑本地前缀（邮箱取 @ 之前部分，完整邮箱保留在展开抽屉与悬停提示中）。
- */
-export function compactAccountHandle(accountDisplay: string): string {
-  if (!accountDisplay || accountDisplay === '--') return '—';
-  const trimmed = accountDisplay.trim();
-  const atIndex = trimmed.indexOf('@');
-  if (atIndex > 0) {
-    return trimmed.slice(0, atIndex);
-  }
-  return trimmed;
-}
-
-/**
  * 将 HH:mm:ss 紧凑为 HH:mm 用于账本第 4 列对齐，完整秒级时间在悬停与展开态展示。
  */
 export function compactMinuteTime(timeStr: string): string {

@@ -16,13 +16,7 @@ const (
 	maxSSEEventBytes = 16 << 20
 )
 
-// StreamObserver 字节流观测器接口
-type StreamObserver interface {
-	FeedBytes(chunk []byte) error
-	Finalize(durationMs int64, statusCode int) *model.StreamMetrics
-}
-
-// SSEMetrics 兼容既有调用方的流式性能指标结构体
+// SSEMetrics 流式性能指标结构体
 type SSEMetrics struct {
 	upstreamUsage               *NeutralUsage
 	historyReplay               *historyReplayReceipt
@@ -301,7 +295,6 @@ func (o *DefaultStreamObserver) parsePayloadValue(anyVal any, now time.Time) {
 		return
 	}
 
-	// 1:1 对齐 CMP OfficialPassthroughUsage.kt:
 	// Google Cloud Code 官方通常包装在 {"response": {...}} 结构中
 	effectiveRoot := root
 	if respObj, ok := root["response"].(map[string]any); ok && respObj != nil {

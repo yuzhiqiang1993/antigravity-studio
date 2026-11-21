@@ -25,21 +25,6 @@ type SessionTokenStats struct {
 	LastModelID      string
 }
 
-// SumTokensBySession 按 session_id 聚合真实 Token 消耗。
-//
-// 供会话列表展示真实用量，替代「按步数推算」的伪数据；无记录的会话不出现在结果中。
-func (s *ActivityStore) SumTokensBySession() (map[string]int64, error) {
-	stats, err := s.QuerySessionTokenStats()
-	if err != nil {
-		return nil, err
-	}
-	result := make(map[string]int64, len(stats))
-	for id, st := range stats {
-		result[id] = st.TotalTokens
-	}
-	return result, nil
-}
-
 // QuerySessionTokenStats 按 session_id 汇总累计 Token 并提取该会话最新一轮有效主对话请求的上下文水位。
 //
 // 上下文水位排除子代理 (is_subagent=1) 与辅助任务 (title_generation/chapter_title/agent_monitoring/web_search/terminal_classifier/compression_task/prompt_optimize)，
@@ -195,10 +180,7 @@ func (s *ActivityStore) GetTodayTrayMetrics() (model.TodayTrayMetrics, error) {
 	return metrics, nil
 }
 
-// ActivityFilterFacets 返回筛选面板各维度的候选值及真实命中计数。
-//
-// 1:1 对齐 Kotlin `ActivityFilterDialog` 的
-// clientCounts / endpointCounts / routeCounts / statusCounts 入参来源。
+// ActivityFilterFacets 返回筛选面板各维度（client/endpoint/route/status）的候选值及真实命中计数。
 func (s *ActivityStore) ActivityFilterFacets(limit int) (model.ActivityFilterFacets, error) {
 	return s.ActivityFilterFacetsForQuery(limit, nil)
 }

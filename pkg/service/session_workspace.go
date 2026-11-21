@@ -72,24 +72,6 @@ func (s *StudioService) MoveSessionWorkspaceWithStatus(sessionID, newWorkspace s
 	return result, nil
 }
 
-// CheckSessionWorkspaceSync verifies native metadata after the user reloads hosts.
-func (s *StudioService) CheckSessionWorkspaceSync(sessionID, newWorkspace string) (*host.SessionWorkspaceSyncStatus, error) {
-	if !session.IsValidSessionID(sessionID) {
-		return nil, fmt.Errorf("无效会话 ID: %q", sessionID)
-	}
-	workspace, err := normalizeMoveWorkspace(newWorkspace)
-	if err != nil {
-		return nil, err
-	}
-	matchedRoots := s.allSessionRootsFor(sessionID)
-	rootDir := ""
-	if len(matchedRoots) > 0 {
-		rootDir = matchedRoots[0].rootDir
-	}
-	projectID, _ := s.resolveWorkspaceProject(rootDir, sessionID, workspace)
-	return s.checkSessionWorkspace(sessionID, workspace, projectID)
-}
-
 func (s *StudioService) checkSessionWorkspace(id, workspace, projectID string) (*host.SessionWorkspaceSyncStatus, error) {
 	if s.hostManager == nil {
 		return &host.SessionWorkspaceSyncStatus{SyncedHosts: []string{}, PendingHosts: []string{}, Warnings: []string{}}, nil

@@ -316,7 +316,7 @@ func (s *AccountStore) writeActiveAccountSnapshotLocked(acc model.AccountInfo) e
 }
 
 // ============================================================================
-// KMP AccountPersistence 契约对齐（data/storage/AccountStore.kt）
+// 账号凭据与元数据持久化更新
 // ============================================================================
 
 // MergeOAuthTokens 将刷新结果合并进现有凭据。
@@ -503,23 +503,7 @@ func (s *AccountStore) UpdateAccountNote(idOrEmail string, note string) error {
 	})
 }
 
-// UpdateGeminiStatus 更新单个账号的 Gemini 可用性状态（对齐 AccountStore.updateGeminiStatus）。
-func (s *AccountStore) UpdateGeminiStatus(accountID string, status model.ProviderStatus) error {
-	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
-		idx := findAccountIndex(accounts, accountID, accountLookupByID)
-		if idx < 0 {
-			return nil, "", nil, false, fmt.Errorf("未找到账号: %s", accountID)
-		}
-		if accounts[idx].GeminiStatus == status {
-			return nil, "", nil, false, nil
-		}
-
-		accounts[idx].GeminiStatus = status
-		return accounts, activeID, customTags, true, nil
-	})
-}
-
-// UpdateClaudeStatus 更新单个账号的 Claude 可用性状态（对齐 AccountStore.updateClaudeStatus）。
+// UpdateClaudeStatus 更新单个账号的 Claude 可用性状态。
 func (s *AccountStore) UpdateClaudeStatus(accountID string, status model.ProviderStatus) error {
 	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
 		idx := findAccountIndex(accounts, accountID, accountLookupByID)
@@ -551,22 +535,6 @@ func (s *AccountStore) UpdateClaudeStatuses(statuses map[string]model.ProviderSt
 			}
 		}
 		return accounts, activeID, customTags, changed, nil
-	})
-}
-
-// UpdateAccountTier 更新账号订阅等级（对齐 AccountStore.updateAccountTier）。
-func (s *AccountStore) UpdateAccountTier(accountID string, tier model.AccountTier) error {
-	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
-		idx := findAccountIndex(accounts, accountID, accountLookupByIDOrEmail)
-		if idx < 0 {
-			return nil, "", nil, false, fmt.Errorf("未找到账号: %s", accountID)
-		}
-		if accounts[idx].Profile.Tier == tier {
-			return nil, "", nil, false, nil
-		}
-
-		accounts[idx].Profile.Tier = tier
-		return accounts, activeID, customTags, true, nil
 	})
 }
 

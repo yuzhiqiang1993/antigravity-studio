@@ -10,20 +10,10 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-// 本地自定义模型目录响应拼装器。
-//
-// 1:1 对齐 Kotlin `proxy/.../server/CatalogInjector.kt` 的
-// `respondModelCatalog` 链路：在空本地目录上注入 BYOK 变体条目、
+// 本地自定义模型目录响应拼装器：在目录根上注入 BYOK 变体条目、
 // 角色引用与分层档位引用，并按需覆写子代理模型档位。
 
-// SubagentTierKeys 客户端解析子代理模型的三个档位键
-// （1:1 对齐 Kotlin `CatalogInjector.SUBAGENT_TIER_KEYS`）。
-var SubagentTierKeys = []string{"flash", "pro", "flashLite"}
-
 // BuildLocalCatalogResponse 生成 `/v1/models` 的本地目录响应报文。
-//
-// 1:1 对齐 Kotlin `CatalogInjector.injectCustomModels(root, config, includeTiered = false)`，
-// 其中 root 固定为空本地目录 `{"models": []}`。
 func BuildLocalCatalogResponse(cfg *model.AppConfig) (string, error) {
 	return buildLocalCatalogFromRoot(map[string]any{"models": []any{}}, cfg)
 }
@@ -44,7 +34,6 @@ func BuildFallbackCatalog(cfg *model.AppConfig, cloudCode bool) (string, error) 
 
 // InjectCustomModels 把本地 BYOK 路由变体注入目录根。
 //
-// 1:1 对齐 CMP `CatalogInjector.injectCustomModels(root, config, includeTiered = true)`：
 // 与本地目录共用同一套条目构造（catalogKey = 变体 ID），并补齐角色引用与分层档位引用。
 // 官方目录（含 response 信封）与本地目录（models 数组/字典）两种形态都支持。
 func InjectCustomModels(root map[string]any, cfg *model.AppConfig, officialOccupiedOpt ...map[string]bool) {
@@ -109,8 +98,7 @@ func HasCustomModels(cfg *model.AppConfig) bool {
 }
 
 func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig) (string, error) {
-	// 先按官方目录口径应用压缩策略指派（1:1 对齐 Kotlin
-	// `applyOfficialCompressionPolicies(localCatalog, config.compressionPolicyAssignments)`）。
+	// 先按官方目录口径应用压缩策略指派。
 	applyCompressionPolicies(root, cfg.CompressionPolicyAssignments)
 
 	entries, needsOverride := buildLocalCatalogEntries(cfg)
@@ -138,9 +126,6 @@ func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig) (strin
 }
 
 // buildLocalCatalogEntries 产出直接条目，并返回子代理是否覆写目录档位。
-//
-// 1:1 对齐 Kotlin `CatalogInjector.injectCustomModels` 中
-// `customCatalogEntries(config, includeTiered = false, ...)` 的调用与判定。
 func buildLocalCatalogEntries(cfg *model.AppConfig, officialOccupiedOpt ...map[string]bool) ([]map[string]any, bool) {
 	policy := cfg.SubagentModelPolicy
 	needsOverride := policy.OverridesCatalog()
@@ -199,7 +184,7 @@ func findEnabledProviderByID(cfg *model.AppConfig, providerID string) (model.Pro
 	return model.Provider{}, false
 }
 
-// policyForVariant 解析变体生效的压缩策略（1:1 对齐 Kotlin `CustomCatalogBuilder.policyFor`）。
+// policyForVariant 解析变体生效的压缩策略。
 //
 // 优先级：变体级指派 > 绑定级指派 > 绑定自带策略。
 func policyForVariant(cfg *model.AppConfig, variant model.ModelRouteVariant, binding model.ProviderModelBinding) *model.ModelCompressionPolicy {
@@ -216,7 +201,7 @@ func policyForVariant(cfg *model.AppConfig, variant model.ModelRouteVariant, bin
 	return binding.CompressionPolicy
 }
 
-// buildCatalogEntry 构造单条目录条目（1:1 对齐 Kotlin `CustomCatalogBuilder.buildCatalogEntry`）。
+// buildCatalogEntry 构造单条目录条目。
 func buildCatalogEntry(
 	variant model.ModelRouteVariant,
 	binding model.ProviderModelBinding,
@@ -318,7 +303,7 @@ func buildCatalogEntry(
 	return entry
 }
 
-// appendCatalogEntries 把条目合入目录容器（1:1 对齐 Kotlin `CatalogInjector.appendCatalogEntries`）。
+// appendCatalogEntries 把条目合入目录容器。
 func appendCatalogEntries(container map[string]any, entries []map[string]any) map[string]any {
 	switch models := container["models"].(type) {
 	case []any:
@@ -378,8 +363,7 @@ func appendCatalogEntries(container map[string]any, entries []map[string]any) ma
 	}
 }
 
-// injectRoleReferences 把 agent / image_generation 角色条目写入排序分组
-// （1:1 对齐 Kotlin `CatalogInjector.injectRoleReferences`）。
+// injectRoleReferences 把 agent / image_generation 角色条目写入排序分组。
 func injectRoleReferences(container map[string]any, entries []map[string]any) map[string]any {
 	out := cloneMap(container)
 
@@ -519,8 +503,7 @@ func checkpointPayloadMap(policy *model.ModelCompressionPolicy) map[string]any {
 	return payload
 }
 
-// checkpointExperiments 生成压缩策略的 modelExperiments 载荷
-// （1:1 对齐 Kotlin `CatalogCompressionApplier.checkpointExperiments`）。
+// checkpointExperiments 生成压缩策略的 modelExperiments 载荷。
 func checkpointExperiments(policy *model.ModelCompressionPolicy) map[string]any {
 	payload := checkpointPayloadMap(policy)
 	encoded, _ := json.Marshal(payload)
@@ -533,8 +516,7 @@ func checkpointExperiments(policy *model.ModelCompressionPolicy) map[string]any 
 	}
 }
 
-// providerModelProvider 把协议映射为目录侧的 modelProvider 常量
-// （1:1 对齐 Kotlin `CustomCatalogBuilder.modelProvider`）。
+// providerModelProvider 把协议映射为目录侧的 modelProvider 常量。
 func providerModelProvider(protocol model.ProviderProtocol) string {
 	switch protocol {
 	case model.ProtocolAnthropicMessages:
@@ -547,7 +529,7 @@ func providerModelProvider(protocol model.ProviderProtocol) string {
 	return "MODEL_PROVIDER_GOOGLE"
 }
 
-// effectiveThinkingBudget 解析生效思考预算（1:1 对齐 Kotlin `effectiveThinkingBudget`）。
+// effectiveThinkingBudget 解析生效思考预算。
 func effectiveThinkingBudget(binding model.ProviderModelBinding, profile *model.ReasoningProfile) int {
 	if profile != nil && profile.BudgetTokens != nil {
 		return *profile.BudgetTokens
@@ -652,7 +634,7 @@ func catalogModelIDOf(entry map[string]any) string {
 	return ""
 }
 
-// entryKeyOf 返回条目在 models 字典中的键（1:1 对齐 Kotlin 的 key 解析顺序）。
+// entryKeyOf 返回条目在 models 字典中的键。
 func entryKeyOf(entry map[string]any) string {
 	if v, ok := entry["catalogKey"].(string); ok && v != "" {
 		return v

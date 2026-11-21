@@ -7,7 +7,7 @@ import (
 
 var accountEmailPattern = regexp.MustCompile(`^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$`)
 
-// IsValidAccountEmail 判定账号邮箱是否合法（对齐 Kotlin isValidAccountEmail）。
+// IsValidAccountEmail 判定账号邮箱是否合法。
 // 额外排除官方占位账号 default-user@antigravity。
 func IsValidAccountEmail(email string) bool {
 	trimmed := strings.TrimSpace(email)
@@ -20,7 +20,7 @@ func IsValidAccountEmail(email string) bool {
 	return accountEmailPattern.MatchString(trimmed)
 }
 
-// IsValidAccount 判定账号数据是否可入库（对齐 Kotlin AccountStore.isValidAccount）：
+// IsValidAccount 判定账号数据是否可入库：
 // 邮箱合法，且至少持有一个 access_token 或 refresh_token。
 func IsValidAccount(acc AccountInfo) bool {
 	if !IsValidAccountEmail(acc.Profile.Email) {
@@ -38,9 +38,6 @@ type AccountStoreFile struct {
 	CustomTags               []string      `json:"customTags"`
 	SuppressedHostSyncEmails []string      `json:"suppressedHostSyncEmails,omitempty"`
 }
-
-// AccountsData 保持向后兼容别名
-type AccountsData = AccountStoreFile
 
 type AccountStatus = string
 

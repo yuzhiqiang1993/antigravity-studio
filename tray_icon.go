@@ -271,9 +271,6 @@ func formatDarwinTrayTitle(snap traySnapshot) string {
 
 // trayMenuIconSet 缓存托盘右键菜单所需的 32x32 Retina 图标实例（进程级单例复用，零重复解码）。
 type trayMenuIconSet struct {
-	DotOnline   *mygo.MenuIcon
-	DotWarning  *mygo.MenuIcon
-	DotOffline  *mygo.MenuIcon
 	Flyout      *mygo.MenuIcon
 	Strategy    *mygo.MenuIcon
 	WindowShow  *mygo.MenuIcon
@@ -300,9 +297,6 @@ func getTrayMenuIcons() *trayMenuIconSet {
 			return ic
 		}
 		menuIconsInst = &trayMenuIconSet{
-			DotOnline:   makeIcon(renderMenuStatusDotPNG(color.NRGBA{R: 16, G: 185, B: 129, A: 255}), false),
-			DotWarning:  makeIcon(renderMenuStatusDotPNG(color.NRGBA{R: 245, G: 158, B: 11, A: 255}), false),
-			DotOffline:  makeIcon(renderMenuStatusDotPNG(color.NRGBA{R: 239, G: 68, B: 68, A: 255}), false),
 			Flyout:      makeIcon(renderMenuTemplateIconPNG(drawFlyoutIconSDF), true),
 			Strategy:    makeIcon(renderMenuTemplateIconPNG(drawLayersIconSDF), true),
 			WindowShow:  makeIcon(renderMenuTemplateIconPNG(drawWindowShowIconSDF), true),
@@ -312,56 +306,6 @@ func getTrayMenuIcons() *trayMenuIconSet {
 		}
 	})
 	return menuIconsInst
-}
-
-func (s *trayMenuIconSet) StatusDot(state trayVisualState) *mygo.MenuIcon {
-	if s == nil {
-		return nil
-	}
-	switch state {
-	case trayStateError:
-		return s.DotOffline
-	case trayStateWarning:
-		return s.DotWarning
-	default:
-		return s.DotOnline
-	}
-}
-
-// renderMenuStatusDotPNG 渲染 32x32 带柔和同色光晕环的彩色状态圆点 PNG。
-func renderMenuStatusDotPNG(c color.NRGBA) []byte {
-	const size = 32
-	dst := image.NewNRGBA(image.Rect(0, 0, size, size))
-	const cx, cy = 16.0, 16.0
-	const coreR = 5.2
-	const haloR = 9.6
-	const feather = 1.1
-
-	for y := 0; y < size; y++ {
-		for x := 0; x < size; x++ {
-			px := float64(x) + 0.5
-			py := float64(y) + 0.5
-			dist := math.Hypot(px-cx, py-cy)
-
-			coreAlpha := clamp01((coreR + feather*0.5 - dist) / feather)
-			haloAlpha := clamp01((haloR+feather*0.5-dist)/feather) * 0.24
-			a := math.Max(coreAlpha, haloAlpha)
-			if a > 0 {
-				dst.SetNRGBA(x, y, color.NRGBA{
-					R: c.R,
-					G: c.G,
-					B: c.B,
-					A: uint8(math.Round(a * 255.0)),
-				})
-			}
-		}
-	}
-
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, dst); err != nil {
-		return nil
-	}
-	return buf.Bytes()
 }
 
 // renderMenuTemplateIconPNG 依据 SDF 距离场函数渲染 32x32 macOS Template 矢量图标 PNG。

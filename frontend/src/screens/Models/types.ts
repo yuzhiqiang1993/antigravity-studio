@@ -14,18 +14,17 @@ export type {
   ProviderModelBinding,
 };
 
-/** 前端本地协议/模态/角色别名：mygo 生成类型不再导出这些枚举。 */
-export type ModelModality = 'text' | 'image' | 'audio' | 'video' | 'document';
+/** 前端本地协议枚举别名。 */
 export type ProviderProtocol =
   | 'openai_chat_completions'
   | 'openai_responses'
   | 'anthropic_messages'
   | 'gemini_generate_content';
 
-/** 模型连通性测试状态类型（1:1 对齐 CMP `ModelTestStatusKind`）。 */
+/** 模型连通性测试状态类型。 */
 export type ModelTestStatusKind = 'SUCCESS' | 'PENDING' | 'ERROR';
 
-/** 单个模型的测试状态（1:1 对齐 CMP `ModelTestStatus`）。 */
+/** 单个模型的测试状态。 */
 export interface ModelTestStatus {
   bindingId: string;
   status: ModelTestStatusKind;
@@ -34,7 +33,7 @@ export interface ModelTestStatus {
   statusCode?: number | null;
 }
 
-/** 官方目录模型条目（1:1 对齐 CMP `OfficialCatalogModel` 的前端消费子集）。 */
+/** 官方目录模型条目。 */
 export interface OfficialCatalogModel {
   catalogModelId: string;
   runtimeModelId?: string | null;
@@ -59,20 +58,20 @@ export interface OfficialCatalogModel {
   compressionPolicy?: ModelCompressionPolicy | null;
 }
 
-/** 官方模型分组内的推理档位变体（1:1 对齐 CMP `OfficialModelVariant`）。 */
+/** 官方模型分组内的推理档位变体。 */
 export interface OfficialModelVariant {
   label: string;
   model: OfficialCatalogModel;
 }
 
-/** 官方模型分组（1:1 对齐 CMP `GroupedOfficialModel`）。 */
+/** 官方模型分组。 */
 export interface GroupedOfficialModel {
   baseName: string;
   baseItem: OfficialCatalogModel;
   variants: OfficialModelVariant[];
 }
 
-/** 模型元信息（1:1 对齐 CMP `ModelMetaInfo`）。 */
+/** 模型元信息。 */
 export interface ModelMetaInfo {
   name: string;
   id: string;
@@ -81,7 +80,7 @@ export interface ModelMetaInfo {
   roles: string[];
 }
 
-/** 品牌标识（1:1 对齐 CMP `ModelBrand` 枚举 id）。 */
+/** 品牌标识。 */
 export type ModelBrandId = 'GEMINI' | 'CLAUDE' | 'OPENAI' | 'DEEPSEEK' | 'QWEN' | 'CUSTOM';
 
 /** 模型品牌定义（名称 + 主题色变量）。 */
@@ -91,7 +90,7 @@ export interface ModelBrandDescriptor {
   colorVar: string;
 }
 
-/** 通用模型卡片 UI 状态（1:1 对齐 CMP `UniversalModelCardUiState`）。 */
+/** 通用模型卡片 UI 状态。 */
 export interface UniversalModelCardUiState {
   title: string;
   subtitle?: string | null;
@@ -119,7 +118,7 @@ export interface UniversalModelCardUiState {
   onOpenInfoDetail?: (() => void) | null;
 }
 
-/** 推理档位（1:1 对齐 CMP `ReasoningLevel`）。 */
+/** 推理档位。 */
 export type ReasoningLevel =
   | 'OFF'
   | 'LOW'
@@ -130,13 +129,13 @@ export type ReasoningLevel =
   | 'ADAPTIVE'
   | 'AUTO';
 
-/** 单个档位的协议映射（1:1 对齐 CMP `ReasoningMapping`）。 */
+/** 单个档位的协议映射。 */
 export interface ReasoningMapping {
   kind: string;
   value?: unknown;
 }
 
-/** 单模型推理配置草稿（1:1 对齐 CMP `ReasoningConfigDraft`）。 */
+/** 单模型推理配置草稿。 */
 export interface ReasoningConfigDraft {
   enabled: boolean;
   levels: ReasoningLevel[];
@@ -148,10 +147,10 @@ export interface ReasoningConfigDraft {
   type?: string | null;
 }
 
-/** Token 上限来源（1:1 对齐 CMP `TokenLimitSource`）。 */
+/** Token 上限来源。 */
 export type TokenLimitSourceId = 'catalog' | 'configured' | 'estimated' | 'unknown';
 
-/** 自定义 Provider 编辑器中的单模型配置项（1:1 对齐 CMP `CatalogModelConfig`）。 */
+/** 自定义 Provider 编辑器中的单模型配置项。 */
 export interface CatalogModelConfig {
   id: string;
   name: string;
@@ -182,16 +181,16 @@ export interface CatalogModelConfig {
   testLatencyMs?: number | null;
 }
 
-/** Provider 编辑器步骤（1:1 对齐 CMP `ProviderEditStep`）。 */
+/** Provider 编辑器步骤。 */
 export type ProviderEditStep = 'SELECT_PRESET' | 'CONFIG_CONNECTION' | 'SELECT_MODELS';
 
-/** 模型选择过滤器（1:1 对齐 CMP `ModelSelectionFilter`）。 */
+/** 模型选择过滤器。 */
 export type ModelSelectionFilter = 'ALL' | 'SELECTED' | 'UNSELECTED' | 'INCOMPLETE';
 
-/** 策略输入单位模式（1:1 对齐 CMP `PolicyInputMode`）。 */
+/** 策略输入单位模式。 */
 export type PolicyInputMode = 'TOKENS' | 'PERCENT';
 
-/** 策略快捷预设档（1:1 对齐 CMP `PolicyPresetTab`）。 */
+/** 策略快捷预设档。 */
 export type PolicyPresetTab =
   | 'DEFAULT'
   | 'K256'
@@ -202,7 +201,7 @@ export type PolicyPresetTab =
   | 'K896'
   | 'CUSTOM';
 
-/** 模型服务商 Tab 项（1:1 对齐 CMP `ProviderTabItem`）。 */
+/** 模型服务商 Tab 项。 */
 export interface ProviderTabItem {
   id: string;
   title: string;
@@ -210,10 +209,10 @@ export interface ProviderTabItem {
   count: number;
 }
 
-/** Provider 预设分类（1:1 对齐 CMP `PresetCategory`）。 */
+/** Provider 预设分类。 */
 export type PresetCategory = 'ALL' | 'AGGREGATOR' | 'RECOMMENDED' | 'OFFICIAL' | 'LOCAL_CUSTOM';
 
-/** Provider 预设标签类型（1:1 对齐 CMP `PresetTagType`）。 */
+/** Provider 预设标签类型。 */
 export type PresetTagType = 'OFFICIAL' | 'AGGREGATOR' | 'LOCAL' | 'CUSTOM';
 
 /** Provider 平台预设模板（1:1 对齐 Go `ProviderPresetTemplate`）。 */
@@ -247,13 +246,13 @@ export interface CompressionPolicyAssignment {
   policy: ModelCompressionPolicy;
 }
 
-/** 追加语义化 token 上限选项（1:1 对齐 CMP `INPUT_TOKEN_LIMIT_OPTIONS`）。 */
+/** 追加语义化 token 上限选项。 */
 export interface TokenLimitOption {
   limit: number;
   label: string;
 }
 
-/** 模型耗时统计条目（1:1 对齐 CMP `ModelLatencyStat`）。 */
+/** 模型耗时统计条目。 */
 export interface ModelLatencyStat {
   modelId: string;
   displayName?: string | null;

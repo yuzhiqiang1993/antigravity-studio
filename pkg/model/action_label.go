@@ -142,11 +142,6 @@ var ToolActionLabelsEN = map[string]string{
 	"swarm_wait":       "Wait Collaboration",
 }
 
-// ResolveToolActionLabel 根据工具名解析全端统一动作文案（默认中文），未知工具返回「调用工具」。
-func ResolveToolActionLabel(toolName string) string {
-	return ResolveToolActionLabelForLang(toolName, "zh-CN")
-}
-
 // ResolveToolActionLabelForLang 按语言解析全端统一工具调用动作文案。
 func ResolveToolActionLabelForLang(toolName, lang string) string {
 	isEn := IsEnglishLanguage(lang)

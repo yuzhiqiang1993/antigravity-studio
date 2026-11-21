@@ -224,23 +224,6 @@ type ModelPreset struct {
 	Enabled     bool   `json:"enabled"`
 }
 
-// ModelConfig 面向前端展示的统一模型卡片数据结构
-type ModelConfig struct {
-	ID                string `json:"id"`
-	Name              string `json:"name"`
-	DisplayName       string `json:"display_name"`
-	Vendor            string `json:"vendor"`
-	Source            string `json:"source"` // "official" or "byok"
-	Enabled           bool   `json:"enabled"`
-	ContextWindow     int64  `json:"context_window"`
-	ReasoningLevel    string `json:"reasoning_level"`
-	SupportsVision    bool   `json:"supports_vision"`
-	SupportsTools     bool   `json:"supports_tools"`
-	SupportsReasoning bool   `json:"supports_reasoning"`
-	BindingID         string `json:"binding_id,omitempty"`
-	ProviderID        string `json:"provider_id,omitempty"`
-}
-
 type ModelTestRequest struct {
 	BindingID string `json:"binding_id,omitempty"`
 	ModelID   string `json:"model_id,omitempty"`

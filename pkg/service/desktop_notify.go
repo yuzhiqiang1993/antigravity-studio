@@ -13,9 +13,6 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// DesktopNotifier 把系统级通知的能力从平台细节中解耦出来，便于测试替换。
-type DesktopNotifier func(title, message string)
-
 // 通知失败只记录诊断，不改变切号等主流程的结果。
 var desktopNotifier = defaultDesktopNotifier
 var desktopNotificationsStopped atomic.Bool

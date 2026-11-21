@@ -80,7 +80,6 @@ func (s *StudioService) pruneActivityLogsNowContext(ctx context.Context) {
 //
 // timeRange 为 "custom" 时必须提供 customRange，否则按无效区间返回零值统计。
 // filters 为 nil 表示不做来源/模型筛选；支持 sources / models 多选集合过滤（兼容单值 model）。
-// 1:1 对齐 Kotlin `UsageTimeUtils` 的 TimeBounds 解析语义。
 func (s *StudioService) GetUsageStats(timeRange string, customRange *model.CustomDateRange, filters *model.UsageFilter) (*model.UsageStats, error) {
 	return s.queryUsageStats(timeRange, customRange, filters, false)
 }
@@ -226,11 +225,6 @@ func (s *StudioService) SetModelPricingOverride(targetKey string, override *mode
 	return nil
 }
 
-// GetUsageMetrics 兼容旧版本用量报表查询
-func (s *StudioService) GetUsageMetrics() (map[string]any, error) {
-	return s.activityStore.GetUsageMetrics()
-}
-
 // =========================================================================
 // 7. 调用日志与审计 (Activity Logs & Auditing)
 // =========================================================================
@@ -244,17 +238,6 @@ func (s *StudioService) GetRecentLogs(limit int) ([]model.ActivityLog, error) {
 	s.enrichActivityLogsSessionTitles(logs)
 	s.enrichActivityLogsPricing(logs)
 	return logs, nil
-}
-
-// QueryLogs 条件分页查询调用日志
-func (s *StudioService) QueryLogs(page, pageSize int, search, modelID string, statusCode int) (model.ActivityLogPage, error) {
-	res, err := s.activityStore.QueryLogs(page, pageSize, search, modelID, statusCode)
-	if err != nil {
-		return model.ActivityLogPage{}, err
-	}
-	s.enrichActivityLogsSessionTitles(res.Items)
-	s.enrichActivityLogsPricing(res.Items)
-	return res, nil
 }
 
 // GetActivityLogs 结构化分页查询调用日志（支持时间范围与六个维度过滤）。

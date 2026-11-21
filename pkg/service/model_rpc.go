@@ -78,7 +78,7 @@ func (s *StudioService) TestProviderModelInline(provider model.Provider, modelID
 
 // FetchProviderModels 探测供应商真实模型列表（只读探测，不写入配置）。
 //
-// 对齐 CMP `ProviderAdapter.fetchModelCatalog`：按协议选择端点与鉴权头，
+// 按协议选择端点与鉴权头，
 // 返回上游真实返回的模型及其元数据；失败时在结果里带回原因与原始报文。
 func (s *StudioService) FetchProviderModels(provider model.Provider) model.ProviderModelCatalogResult {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -93,74 +93,7 @@ func (s *StudioService) FetchProviderModels(provider model.Provider) model.Provi
 // 4. 模型矩阵与 BYOK (Models & BYOK Matrix)
 // =========================================================================
 
-// GetModels 汇总官方目录（真实上游拉取）与用户 BYOK 自定义模型矩阵
-//
-// 官方模型来源：`catalog.Probe` 基于当前有效账号凭据实时拉取的官方 fetchAvailableModels 结果。
-// 若尚未拉取过，返回空列表（由前端引导用户点击「同步官方模型」），**绝不返回写死的假卡片**。
-func (s *StudioService) GetModels() ([]model.ModelConfig, error) {
-	result := make([]model.ModelConfig, 0, 64)
-
-	// 1. 真实官方目录模型
-	if s.catalogProbe != nil {
-		for _, m := range s.catalogProbe.Models() {
-			ctxWindow := int64(0)
-			if m.ContextWindow != nil {
-				ctxWindow = *m.ContextWindow
-			}
-			reasoningLevel := "Adaptive"
-			if m.ReasoningProfile != nil && m.ReasoningProfile.Level != nil {
-				reasoningLevel = *m.ReasoningProfile.Level
-			}
-			vendor := m.ProviderVendor
-			if vendor == "" {
-				vendor = m.CatalogAPIProvider
-			}
-			result = append(result, model.ModelConfig{
-				ID:                m.CatalogModelID,
-				Name:              m.DisplayName,
-				DisplayName:       m.DisplayName,
-				Vendor:            vendor,
-				Source:            "official",
-				Enabled:           !m.IsDeprecated,
-				ContextWindow:     ctxWindow,
-				ReasoningLevel:    reasoningLevel,
-				SupportsVision:    m.SupportsVision,
-				SupportsTools:     m.SupportsTools,
-				SupportsReasoning: m.SupportsReasoning,
-			})
-		}
-	}
-
-	// 2. 合并 config.v2.json 中用户自定义的 BYOK 绑定
-	cfg := s.configStore.Get()
-	for _, b := range cfg.ProviderModelBindings {
-		ctxWindow := int64(128000)
-		if b.TokenLimits.ContextWindow != nil {
-			ctxWindow = *b.TokenLimits.ContextWindow
-		}
-		result = append(result, model.ModelConfig{
-			ID:                b.ProviderModelID,
-			Name:              b.DisplayName,
-			DisplayName:       b.DisplayName,
-			Vendor:            b.ProviderVendor,
-			Source:            "byok",
-			Enabled:           b.Enabled,
-			ContextWindow:     ctxWindow,
-			ReasoningLevel:    "Adaptive",
-			SupportsVision:    true,
-			SupportsTools:     b.Capabilities.Tools,
-			SupportsReasoning: b.Capabilities.Reasoning.Supported != nil && *b.Capabilities.Reasoning.Supported,
-			BindingID:         b.BindingID,
-			ProviderID:        b.ProviderConfigID,
-		})
-	}
-
-	return result, nil
-}
-
 // GetOfficialCatalog 返回解析后的官方模型目录完整快照
-//
-// 1:1 对齐 Kotlin `ModelViewModel.officialModels` 的数据来源。
 func (s *StudioService) GetOfficialCatalog() model.OfficialCatalogSnapshot {
 	if s.catalogProbe == nil {
 		return model.OfficialCatalogSnapshot{Models: []model.OfficialCatalogModel{}}
@@ -169,8 +102,6 @@ func (s *StudioService) GetOfficialCatalog() model.OfficialCatalogSnapshot {
 }
 
 // GetOfficialCatalogRaw 返回最近一次拉取的官方目录原始 JSON 报文（格式化后）
-//
-// 1:1 对齐 Kotlin `OfficialCatalogProbe.getFormattedRawJson()`。
 func (s *StudioService) GetOfficialCatalogRaw() string {
 	if s.catalogProbe == nil {
 		return ""
@@ -188,7 +119,6 @@ func (s *StudioService) GetOfficialCatalogRaw() string {
 
 // GetOfficialCatalogModified 返回经本地注入处理后的官方目录 JSON 报文（格式化后）
 //
-// 1:1 对齐 Kotlin `OfficialCatalogProbe.getFormattedModifiedJson(config, proxyPort)`：
 //   - 剔除用户已禁用的官方模型；
 //   - 注入官方模型压缩策略；
 //   - 注入自定义虚拟模型与上游；
@@ -204,32 +134,6 @@ func (s *StudioService) GetOfficialCatalogModified() string {
 		return ""
 	}
 	return modified
-}
-
-// SeedOfficialCatalogForTest 注入一份真实结构的官方目录报文。
-//
-// 仅供测试使用：用于验证 GetModels 的并发读取与解析链路，
-// 生产代码路径只能通过 SyncOfficialModels 从真实上游拉取。
-func (s *StudioService) SeedOfficialCatalogForTest(rawBody string) error {
-	if s.catalogProbe == nil {
-		return fmt.Errorf("官方模型探针未初始化")
-	}
-	return s.catalogProbe.SetRawCatalog(rawBody, nil)
-}
-
-// GetModelPresets 获取受支持的服务商模型预设模板（1:1 对齐 Kotlin ProviderPresets.kt）
-func (s *StudioService) GetModelPresets() []model.ModelPreset {
-	var list []model.ModelPreset
-	for _, p := range model.AllProviderPresets {
-		list = append(list, model.ModelPreset{
-			ID:          p.ID,
-			Name:        p.Name,
-			Vendor:      p.NameEn,
-			Description: p.Description,
-			Enabled:     true,
-		})
-	}
-	return list
 }
 
 // GetProviderPresets 获取详细的服务商全元数据模板（含协议、基地址与标签）
@@ -265,21 +169,6 @@ func (s *StudioService) InspectGoogleCredentialsFile(path string) (*model.Google
 		ProjectID:   account.ProjectID,
 		ClientEmail: account.ClientEmail,
 	}, nil
-}
-
-// SaveProviderConfig 保存或更新用户自定义 Provider 配置至 config.v2.json
-func (s *StudioService) SaveProviderConfig(provider model.ProviderConfig) error {
-	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
-		for i, p := range cfg.Providers {
-			if p.ID == provider.ID {
-				cfg.Providers[i] = provider
-				return nil
-			}
-		}
-		cfg.Providers = append(cfg.Providers, provider)
-		return nil
-	})
-	return err
 }
 
 func (s *StudioService) updateConfigAndWakePoller(mutate func(*model.AppConfig) error) error {
@@ -338,8 +227,7 @@ func (s *StudioService) DeleteProviderConfig(providerID string) error {
 	return err
 }
 
-// retainValidCompressionPolicyAssignments 剔除指向已删除绑定/变体的压缩策略指派
-// （1:1 对齐 Kotlin retainValidCompressionPolicyAssignments）。
+// retainValidCompressionPolicyAssignments 剔除指向已删除绑定/变体的压缩策略指派。
 func retainValidCompressionPolicyAssignments(
 	assignments []model.ModelCompressionPolicyAssignment,
 	bindings []model.ProviderModelBinding,
@@ -373,9 +261,8 @@ func retainValidCompressionPolicyAssignments(
 }
 
 // defaultCompressionPolicyFor 根据绑定当前 Token 上限生成默认压缩策略
-// （1:1 对齐 Kotlin ModelCompressionPolicy.defaultForCustomModel）。
 func defaultCompressionPolicyFor(binding model.ProviderModelBinding) *model.ModelCompressionPolicy {
-	// Kotlin 语义：
+	// 默认压缩策略计算规则：
 	//   limit    = (contextWindow * 50 / 100)，无窗口时 256_000，下限 4
 	//   output   = min(outputTokenLimit ?: 16384, 16384)，且不超过 limit/2，下限 1
 	//   threshold= limit * 54 / 100，且不超过 limit - output，下限 1
@@ -609,20 +496,6 @@ func (s *StudioService) DeleteSingleModel(bindingID string) error {
 			}
 		}
 		cfg.CompressionPolicyAssignments = newAssignments
-		return nil
-	})
-}
-
-// UpdateSingleModel 更新单个自定义模型的属性与配置
-func (s *StudioService) UpdateSingleModel(binding model.ProviderModelBinding) error {
-	return s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
-		for i, current := range cfg.ProviderModelBindings {
-			if current.BindingID == binding.BindingID {
-				cfg.ProviderModelBindings[i] = binding
-				return nil
-			}
-		}
-		cfg.ProviderModelBindings = append(cfg.ProviderModelBindings, binding)
 		return nil
 	})
 }

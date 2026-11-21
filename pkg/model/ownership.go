@@ -7,15 +7,6 @@ import (
 	"strings"
 )
 
-// HostOwnershipReceipt 收据统合结构
-type HostOwnershipReceipt struct {
-	SchemaVersion int                 `json:"schema_version"`
-	Launch        *LaunchReceipt      `json:"launch,omitempty"`
-	Environment   *EnvironmentReceipt `json:"environment,omitempty"`
-	Ide           *IdeReceipt         `json:"ide,omitempty"`
-	Extension     *ExtensionReceipt   `json:"extension,omitempty"`
-}
-
 // LaunchReceipt 客户端独立启动代理端点收据
 //
 // 沿用历史 camelCase 字段，读取时同时兼容早期 Go 的 snake_case。
@@ -27,7 +18,7 @@ type LaunchReceipt struct {
 	IdeEndpoint   string `json:"ideEndpoint,omitempty"`
 }
 
-// UnmarshalJSON 同时兼容 camelCase（CMP 标准）与历史 Go 版本的 snake_case 写法。
+// UnmarshalJSON 同时兼容 camelCase与历史 Go 版本的 snake_case 写法。
 func (r *LaunchReceipt) UnmarshalJSON(data []byte) error {
 	var camel struct {
 		SchemaVersion int    `json:"schema_version"`

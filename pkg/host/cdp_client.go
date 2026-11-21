@@ -52,9 +52,6 @@ type CDPManager struct {
 	enableArgvDebug func(hostType model.HostType) (bool, string, error)
 }
 
-// DefaultCDPManager 提供全局默认 CDP 管理器单例，便于业务服务直接挂载。
-var DefaultCDPManager = NewCDPManager()
-
 // NewCDPManager 创建一个新的 Browser-Level CDP 管理器实例。
 func NewCDPManager() *CDPManager {
 	ctx, cancel := context.WithCancel(context.Background())

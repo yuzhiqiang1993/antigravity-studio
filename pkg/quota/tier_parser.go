@@ -30,14 +30,6 @@ type loadCodeAssistResult struct {
 	AICredits       *float64
 }
 
-// EffectiveUserTier 返回供上游特性分级接口使用的订阅层级标识（paidTier 优先，回退 currentTier）。
-func (r loadCodeAssistResult) EffectiveUserTier() string {
-	if tier := strings.TrimSpace(r.PaidTierID); tier != "" {
-		return tier
-	}
-	return strings.TrimSpace(r.CurrentTierID)
-}
-
 // parseLoadCodeAssist 解析 loadCodeAssist 响应，提取项目 ID、订阅层级与 AI 积分。
 //
 // 层级判据要点：

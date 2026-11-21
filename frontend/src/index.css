@@ -72,7 +72,7 @@
   --studio-text-error: #7F1D1D;
   --studio-text-info: #075985;
 
-  /* Icon Design Tokens (1:1 对齐 CMP ThemePalettes 高对比度石板深灰，彻底消除发浅发虚) */
+  /* Icon Design Tokens */
   --studio-icon-base: #334155;
   --studio-icon-hover: #075985;
   --studio-icon-muted: #4B5B70;
@@ -103,7 +103,7 @@ body {
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-/* 隐藏滚动条但保留滚动能力（对齐 CMP Compose 滚动容器不绘制可见滚动条） */
+/* 隐藏滚动条但保留滚动能力 */
 html {
   background-color: var(--md-sys-color-surface, #FFFFFF);
   scrollbar-width: none; /* Firefox / 新版 WebKit */
@@ -149,7 +149,7 @@ html {
 }
 
 /* ==========================================================================
-   Studio Ambient Background — 1:1 对齐 CMP StudioAmbientBackground.kt
+   Studio Ambient Background
    自适应 8 大主题色彩体系（赤橙黄绿青蓝紫 + 极简纯白）
    ========================================================================== */
 .studio-ambient-background {
@@ -312,7 +312,7 @@ html[data-palette="white"]:not(.dark) .studio-ambient-glows {
   --studio-model-argon: oklch(from var(--md-sys-color-primary) l c calc(h + 120));
   --studio-model-claude: oklch(from var(--md-sys-color-primary) l c calc(h + 240));
 
-  /* Brand Colors (1:1 对齐 CMP AppTokens.Brand) */
+  /* Brand Colors */
   --studio-brand-gemini: #4338CA;
   --studio-brand-claude: #C2410C;
   --studio-brand-openai: #047857;
@@ -645,7 +645,7 @@ html[data-reduced-motion="true"] .studio-progress-indeterminate {
   }
 }
 
-/* 呼吸聚能：拓扑端点 (1:1 对齐 CMP AppTokens.Motion.cardBreathing = 1800ms) */
+/* 呼吸聚能：拓扑端点 */
 @keyframes studio-breathing {
   0%, 100% { transform: scale(1); opacity: 1; }
   50% { transform: scale(1.08); opacity: 0.82; }
@@ -681,7 +681,7 @@ html[data-reduced-motion="true"] .studio-progress-indeterminate {
   }
 }
 
-/* 骨架屏扫光 (1:1 对齐 CMP AppTokens.Motion.durationShimmer = 1200ms) */
+/* 骨架屏扫光 */
 @keyframes studio-shimmer {
   0% { background-position: -200% 0; }
   100% { background-position: 200% 0; }
@@ -720,7 +720,7 @@ html[data-reduced-motion="true"] .studio-shimmer-sweep {
   transform: translateX(0);
 }
 
-/* 旋转加载 (1:1 对齐 CMP AppTokens.Motion.durationRotate = 800ms) */
+/* 旋转加载 */
 @keyframes studio-rotate {
   to { transform: rotate(360deg); }
 }
@@ -729,7 +729,7 @@ html[data-reduced-motion="true"] .studio-shimmer-sweep {
   animation: studio-rotate 800ms linear infinite;
 }
 
-/* 页面导航进入 (1:1 对齐 CMP AppTokens.Motion.navigationEnter = 180ms) */
+/* 页面导航进入 */
 @keyframes studio-navigation-enter {
   from {
     opacity: 0;
@@ -745,7 +745,7 @@ html[data-reduced-motion="true"] .studio-shimmer-sweep {
   animation: studio-navigation-enter 180ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
-/* 卡片入场 (1:1 对齐 CMP AppTokens.Motion.cardEnter = 240ms) */
+/* 卡片入场 */
 @keyframes studio-card-enter {
   from {
     opacity: 0;
@@ -773,23 +773,6 @@ html[data-reduced-motion="true"] .studio-shimmer-sweep {
 
 .studio-card-content-fade {
   animation: studio-card-content-fade 200ms cubic-bezier(0.2, 0, 0, 1) both;
-}
-
-/* 选中态左侧主色条：从中心纵向展开，避免直接闪现 (220ms) */
-@keyframes studio-accent-grow {
-  from {
-    transform: scaleY(0.25);
-    opacity: 0;
-  }
-  to {
-    transform: scaleY(1);
-    opacity: 1;
-  }
-}
-
-.studio-accent-bar {
-  transform-origin: center;
-  animation: studio-accent-grow 220ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 /* 刷新中的细进度条：不定长滑块循环平移，不改变布局 */
@@ -821,7 +804,6 @@ html[data-reduced-motion="true"] .studio-shimmer-sweep {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .studio-accent-bar,
   .studio-card-flash,
   .studio-card-enter,
   .studio-navigation-enter {
@@ -836,7 +818,6 @@ html[data-reduced-motion="true"] .studio-shimmer-sweep {
 
 /* ==========================================================================
    Studio Gateway Hub — 中枢调度塔光效
-   (1:1 对齐 CMP StudioGatewayHub.kt 的雷达脉冲 / 轨道自转 / 数据激波)
    ========================================================================== */
 
 /* 高能雷达声波双层扩散（1800ms，第二波延迟 900ms 形成错峰） */

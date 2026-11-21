@@ -3,7 +3,7 @@
  * 前端纯逻辑模块自校验脚本。
  *
  * 针对无测试运行器（vitest/jest）的现状，用 Node 原生 TS 加载直接对被 1:1 复刻的
- * 纯算法模块做断言校验，保证"格式化/几何/分桶/阻尼"等核心逻辑与 CMP 一致。
+ * 纯算法模块做断言校验，验证格式化、几何、分桶、阻尼等核心逻辑行为。
  *
  * 运行：node --experimental-strip-types frontend/scripts/verify-pure-logic.mjs
  */
@@ -447,7 +447,7 @@ async function main() {
     true,
   );
 
-  // 超时解析必须遵守 CMP 的 coerceAtLeast 下限语义（0/负数被下限吸收，而非回落默认值）
+  // 超时解析遵守下限钳制语义（0/负数被下限吸收，而非回落默认值）
   close('connect default', prov.resolveTimeoutMs('', 30, 1), 30000);
   close('connect garbage', prov.resolveTimeoutMs('abc', 30, 1), 30000);
   close('connect 0 -> floor 1', prov.resolveTimeoutMs('0', 30, 1), 1000);
@@ -467,7 +467,7 @@ async function main() {
   check('retries 99 cap', prov.resolveMaxRetries('99'), 10);
   check('retries neg floor', prov.resolveMaxRetries('-4'), 0);
 
-  // Base URL 规范化（1:1 对齐 CMP ProviderEditorUtilsTest）
+  // Base URL 规范化
   check('nb openai', prov.normalizeBaseUrl('api.openai.com/v1'), 'https://api.openai.com/v1');
   check('nb localhost', prov.normalizeBaseUrl('localhost:8000/v1'), 'http://localhost:8000/v1');
   check('nb 127', prov.normalizeBaseUrl('127.0.0.1:9000'), 'http://127.0.0.1:9000');
@@ -475,7 +475,7 @@ async function main() {
   check('nb blank', prov.normalizeBaseUrl('   '), '');
   check('nb trims', prov.normalizeBaseUrl('  api.x.com  '), 'https://api.x.com');
 
-  // 端点推断（1:1 对齐 CMP suggestedEndpoints）
+  // 端点推断
   check('se gemini bare', prov.suggestedEndpoints('api.x.com', 'gemini_generate_content'),
     { models: 'https://api.x.com/v1beta/models', generate: 'https://api.x.com/v1beta/models/{model}:generateContent' });
   check('se gemini v1beta kept', prov.suggestedEndpoints('https://api.x.com/v1beta', 'gemini_generate_content'),
@@ -624,7 +624,7 @@ async function main() {
     pass++;
   }
 
-  // ---------- 拓扑卡片聚合键（1:1 对齐 CMP targetCardKey） ----------
+  // ---------- 拓扑卡片聚合键 ----------
   const topo = await loadModule('src/screens/Overview/types.ts');
   const mkSession = (over) => ({
     sessionId: 'sess-1',
@@ -1884,11 +1884,6 @@ async function main() {
   check('gateway default fallback', gw.resolveGatewayPort(undefined, undefined), 8321);
   check('gateway rejects negative', gw.resolveGatewayPort(-1, 0), 8321);
   check('gateway rejects NaN', gw.resolveGatewayPort(NaN, NaN), 8321);
-
-  // ---------- Settings 标题模型选项（已废弃静态清单，首项为自动选择） ----------
-  const titleModels = await loadModule('src/screens/Settings/sections/titleModelOptions.ts');
-  check('settings default title model is auto empty string', titleModels.DEFAULT_AUTO_TITLE_MODEL_OPTION.id, '');
-  check('settings fallback title models length is 1', titleModels.FALLBACK_TITLE_MODEL_OPTIONS.length, 1);
 
   // ---------- Models 官方模型分组（M2 同名跨家族复合键隔离） ----------
   const grouping = await loadModule('src/screens/Models/grouping.ts');
