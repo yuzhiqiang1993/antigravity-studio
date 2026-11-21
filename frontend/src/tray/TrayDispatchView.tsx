@@ -43,39 +43,7 @@ interface TrayDispatchViewProps {
   appConfig: AppConfig | null;
 }
 
-export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
-  copy,
-  language,
-  isDark,
-  isPrivacy,
-  relayEnabled,
-  strategy,
-  candidateMinPercent,
-  excludedAccountIds,
-  hostActiveEmails,
-  accounts,
-  quotas,
-  activeSessions,
-  recentLogs,
-  appConfig,
-}) => {
-  const [filterMode, setFilterMode] = useState<'all' | 'error'>('all');
-  const [showStrategyNote, setShowStrategyNote] = useState<boolean>(false);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const bentoStyle = useMemo(() => getTrayBentoCardStyle(isDark), [isDark]);
-  const ledgerStyle = useMemo(() => getTrayLedgerContainerStyle(isDark), [isDark]);
-
-  // 严格复用项目权威策略枚举与标签映射（大写 RESET_FIRST / FAILOVER_RELAY / STICKY_SESSION / ROUND_ROBIN）
-  const strategyDisplay = useMemo(
-    () => resolvePoolStrategyDisplay(strategy, language),
-    [strategy, language]
-  );
-
-  const effectiveMinPercent =
-    Number.isFinite(candidateMinPercent) && candidateMinPercent >= 1
-      ? Math.round(candidateMinPercent)
-      : 5;
-
+function usePoolQuota({ accounts, quotas, excludedAccountIds }: TrayDispatchViewProps) {
   const excludedSet = useMemo(
     () => normalizeExcludedSet(excludedAccountIds, accounts),
     [excludedAccountIds, accounts]
@@ -104,7 +72,83 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
     () => poolSummaries.find((s) => s.family === 'claude') ?? null,
     [poolSummaries]
   );
+  const hasPoolQuotaData = Boolean(
+    geminiPool?.fiveHour ||
+      geminiPool?.effectiveCapacity ||
+      geminiPool?.weekly ||
+      argonWeekly ||
+      claudePool?.fiveHour ||
+      claudePool?.effectiveCapacity ||
+      claudePool?.weekly
+  );
+  return { poolAccountCount, geminiPool, argonWeekly, claudePool, hasPoolQuotaData };
+}
 
+function PoolQuotaRows({ copy, geminiPool, argonWeekly, claudePool }: ReturnType<typeof usePoolQuota> & { copy: TrayCopy }) {
+  return (
+    <div className="space-y-1 pt-0.5">
+      {/* Gemini (+ Argon) 行 */}
+      {(geminiPool || argonWeekly) && (
+        <div className="flex items-center justify-between gap-2 min-w-0 text-[11.5px]">
+          <span className="inline-flex items-center gap-1.5 shrink-0 font-semibold text-[var(--studio-text-primary)]">
+            <span
+              className="w-1.5 h-1.5 rounded-full shrink-0"
+              style={{ backgroundColor: 'var(--studio-brand-gemini, #4338CA)' }}
+            />
+            <span>Gemini</span>
+          </span>
+          <div className="flex items-center gap-3 shrink-0">
+            <PoolWindowValue
+              label={copy.dispatch.fiveHourPrefix}
+              quota={geminiPool?.fiveHour ?? geminiPool?.effectiveCapacity ?? null}
+            />
+            <PoolWindowValue
+              label={copy.dispatch.weeklyPrefix}
+              quota={geminiPool?.weekly ?? null}
+            />
+            {argonWeekly && (
+              <PoolWindowValue
+                label={copy.dispatch.argonPrefix}
+                quota={argonWeekly}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Claude 行 */}
+      {claudePool && (
+        <div
+          className={`flex items-center justify-between gap-2 min-w-0 text-[11.5px] ${
+            geminiPool || argonWeekly
+              ? 'pt-1 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_32%,transparent)]'
+              : ''
+          }`}
+        >
+          <span className="inline-flex items-center gap-1.5 shrink-0 font-semibold text-[var(--studio-text-primary)]">
+            <span
+              className="w-1.5 h-1.5 rounded-full shrink-0"
+              style={{ backgroundColor: 'var(--studio-brand-claude, #C2410C)' }}
+            />
+            <span>Claude</span>
+          </span>
+          <div className="flex items-center gap-3 shrink-0">
+            <PoolWindowValue
+              label={copy.dispatch.fiveHourPrefix}
+              quota={claudePool.fiveHour ?? claudePool.effectiveCapacity ?? null}
+            />
+            <PoolWindowValue
+              label={copy.dispatch.weeklyPrefix}
+              quota={claudePool.weekly ?? null}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HostQuotaRow({ copy, isPrivacy, accounts, quotas, hostActiveEmails }: TrayDispatchViewProps) {
   const maskEmailIfNeeded = (email: string): string =>
     isPrivacy ? maskOverviewEmail(email) : email;
 
@@ -141,6 +185,204 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
     if (!hostAccount) return null;
     return resolveAccountTier(quotas[hostAccount.id]);
   }, [hostAccount, quotas]);
+  const hostQuotaColorStyle: React.CSSProperties =
+    hostQuotaDisplay?.tone === 'error'
+      ? { color: 'var(--studio-text-error)' }
+      : hostQuotaDisplay?.tone === 'warn'
+        ? { color: 'var(--studio-text-warning)' }
+        : hostQuotaDisplay?.tone === 'muted'
+          ? { color: 'var(--studio-text-muted)' }
+          : { color: 'var(--studio-text-secondary)' };
+  return (
+    <div className="flex items-center justify-between gap-1.5 pt-0.5">
+      <div className="flex items-center gap-1.5 min-w-0">
+        <span
+          className="w-1.5 h-1.5 rounded-full shrink-0"
+          style={{
+            backgroundColor: hostAccount
+              ? 'var(--studio-badge-active-dot, var(--studio-text-accent))'
+              : 'var(--studio-text-muted)',
+          }}
+        />
+        <span className="text-[11.5px] font-semibold text-[var(--studio-text-primary)] truncate">
+          {hostAccount
+            ? maskEmailIfNeeded(hostAccount.profile?.email || hostAccount.id)
+            : copy.dispatch.noHostAccount}
+        </span>
+        {renderTierBadge(hostTier)}
+      </div>
+
+      {hostQuotaDisplay && (
+        <span
+          className="text-[11px] font-medium tabular-nums whitespace-nowrap shrink-0"
+          style={hostQuotaColorStyle}
+        >
+          {hostQuotaDisplay.text}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function SchedulingCard(props: TrayDispatchViewProps) {
+  const { copy, isDark, language, strategy, candidateMinPercent, relayEnabled } = props;
+  const [showStrategyNote, setShowStrategyNote] = useState<boolean>(false);
+  const bentoStyle = useMemo(() => getTrayBentoCardStyle(isDark), [isDark]);
+  // 严格复用项目权威策略枚举与标签映射（大写 RESET_FIRST / FAILOVER_RELAY / STICKY_SESSION / ROUND_ROBIN）
+  const strategyDisplay = useMemo(
+    () => resolvePoolStrategyDisplay(strategy, language),
+    [strategy, language]
+  );
+
+  const effectiveMinPercent =
+    Number.isFinite(candidateMinPercent) && candidateMinPercent >= 1
+      ? Math.round(candidateMinPercent)
+      : 5;
+
+  const pool = usePoolQuota(props);
+  const { poolAccountCount, hasPoolQuotaData } = pool;
+  return (
+    <div className="rounded-[12px] px-3 py-2 shrink-0 space-y-1.5 transition-colors" style={bentoStyle}>
+      {/* 第 1 行：策略与规模楣栏 */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Layers
+            size={12.5}
+            strokeWidth={2}
+            style={{ color: 'var(--studio-text-accent)' }}
+            className="shrink-0"
+          />
+          <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
+            {copy.dispatch.schedulingTitle}
+          </span>
+          {relayEnabled && (
+            <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] tabular-nums whitespace-nowrap">
+              · {copy.dispatch.poolCountLabel(poolAccountCount)}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {relayEnabled ? (
+            <>
+              <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] tabular-nums whitespace-nowrap">
+                {copy.dispatch.thresholdBadge(effectiveMinPercent)}
+              </span>
+              <button
+                type="button"
+                title={`${strategyDisplay.summary}（${copy.dispatch.strategyNoteToggle}）`}
+                onClick={() => setShowStrategyNote((v) => !v)}
+                className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
+                style={{
+                  background:
+                    'color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent)',
+                  color: 'var(--studio-text-accent)',
+                }}
+              >
+                <span>{strategyDisplay.label}</span>
+                <Info size={11} strokeWidth={2} className="opacity-75" />
+              </button>
+            </>
+          ) : (
+            <span
+              className="px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap"
+              style={{
+                background:
+                  'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+                color: 'var(--studio-text-secondary)',
+              }}
+            >
+              {copy.dispatch.disabledBadge}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* 开启调度时展示各模型池平均余量；关闭调度或无池数据时展示宿主登录账号 */}
+      {relayEnabled && hasPoolQuotaData ? (
+        <PoolQuotaRows {...pool} copy={copy} />
+      ) : (
+        <HostQuotaRow {...props} />
+      )}
+
+      {/* 仅在用户主动点击时展开当前策略标准说明 */}
+      {showStrategyNote && (
+        <div
+          className="text-[11px] leading-relaxed text-[var(--studio-text-secondary)] pt-1 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_32%,transparent)]"
+        >
+          {relayEnabled ? strategyDisplay.summary : copy.dispatch.disabledSummary}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DispatchFilter({ copy, filterMode, setFilterMode, count, errorCount }: {
+  copy: TrayCopy; filterMode: 'all' | 'error'; setFilterMode: (mode: 'all' | 'error') => void;
+  count: number; errorCount: number;
+}) {
+  const errorFilterDisabled = errorCount === 0 && filterMode !== 'error';
+  return (
+    <div className="flex items-center justify-between gap-2 shrink-0 pt-0.5">
+      <div className="flex items-center gap-1.5 min-w-0">
+        <Activity
+          size={13}
+          strokeWidth={2.1}
+          style={{ color: 'var(--studio-text-accent)' }}
+          className="shrink-0"
+        />
+        <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
+          {copy.dispatch.recentLogsTitle}
+        </span>
+      </div>
+
+      <div
+        className="inline-flex items-center gap-0.5 p-0.5 rounded-lg"
+        style={{
+          background:
+            'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 55%, transparent)',
+          border:
+            '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setFilterMode('all')}
+          className={`px-2 py-0.5 rounded-[6px] text-[11px] font-medium tabular-nums transition-colors cursor-pointer ${
+            filterMode === 'all'
+              ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] font-semibold shadow-2xs'
+              : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]'
+          }`}
+        >
+          {copy.dispatch.filterAll(count)}
+        </button>
+        <button
+          type="button"
+          disabled={errorFilterDisabled}
+          onClick={() => {
+            if (errorFilterDisabled) return;
+            setFilterMode(filterMode === 'error' ? 'all' : 'error');
+          }}
+          className={`px-2 py-0.5 rounded-[6px] text-[11px] font-medium tabular-nums transition-colors ${
+            errorFilterDisabled
+              ? 'opacity-45 cursor-not-allowed text-[var(--studio-text-muted)]'
+              : filterMode === 'error'
+                ? 'bg-[color-mix(in_srgb,var(--md-sys-color-error)_16%,var(--md-sys-color-surface))] text-[var(--md-sys-color-error)] font-semibold shadow-2xs cursor-pointer'
+                : 'text-[var(--md-sys-color-error)] hover:opacity-85 cursor-pointer'
+          }`}
+        >
+          {copy.dispatch.filterErrors(errorCount)}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export const TrayDispatchView: React.FC<TrayDispatchViewProps> = (props) => {
+  const { copy, isDark, language, isPrivacy, activeSessions, recentLogs, appConfig } = props;
+  const [filterMode, setFilterMode] = useState<'all' | 'error'>('all');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const ledgerStyle = useMemo(() => getTrayLedgerContainerStyle(isDark), [isDark]);
 
   // 复用 Overview 权威调度归因构建器（融合在途会话与最近已完成日志，按时间倒序）
   const allDispatches = useMemo(() => {
@@ -159,241 +401,13 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = ({
     }
     return allDispatches;
   }, [allDispatches, filterMode]);
-
-  const hostQuotaColorStyle: React.CSSProperties =
-    hostQuotaDisplay?.tone === 'error'
-      ? { color: 'var(--studio-text-error)' }
-      : hostQuotaDisplay?.tone === 'warn'
-        ? { color: 'var(--studio-text-warning)' }
-        : hostQuotaDisplay?.tone === 'muted'
-          ? { color: 'var(--studio-text-muted)' }
-          : { color: 'var(--studio-text-secondary)' };
-
-  const hasPoolQuotaData = Boolean(
-    geminiPool?.fiveHour ||
-      geminiPool?.effectiveCapacity ||
-      geminiPool?.weekly ||
-      argonWeekly ||
-      claudePool?.fiveHour ||
-      claudePool?.effectiveCapacity ||
-      claudePool?.weekly
-  );
-
-  const errorFilterDisabled = errorCount === 0 && filterMode !== 'error';
-
   return (
     <div className="px-3.5 flex-1 min-h-0 flex flex-col gap-2 pb-2">
       {/* 1. 只读：账号池调度状态态势卡 */}
-      <div className="rounded-[12px] px-3 py-2 shrink-0 space-y-1.5 transition-colors" style={bentoStyle}>
-        {/* 第 1 行：策略与规模楣栏 */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <Layers
-              size={12.5}
-              strokeWidth={2}
-              style={{ color: 'var(--studio-text-accent)' }}
-              className="shrink-0"
-            />
-            <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
-              {copy.dispatch.schedulingTitle}
-            </span>
-            {relayEnabled && (
-              <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] tabular-nums whitespace-nowrap">
-                · {copy.dispatch.poolCountLabel(poolAccountCount)}
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {relayEnabled ? (
-              <>
-                <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] tabular-nums whitespace-nowrap">
-                  {copy.dispatch.thresholdBadge(effectiveMinPercent)}
-                </span>
-                <button
-                  type="button"
-                  title={`${strategyDisplay.summary}（${copy.dispatch.strategyNoteToggle}）`}
-                  onClick={() => setShowStrategyNote((v) => !v)}
-                  className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
-                  style={{
-                    background:
-                      'color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent)',
-                    color: 'var(--studio-text-accent)',
-                  }}
-                >
-                  <span>{strategyDisplay.label}</span>
-                  <Info size={11} strokeWidth={2} className="opacity-75" />
-                </button>
-              </>
-            ) : (
-              <span
-                className="px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap"
-                style={{
-                  background:
-                    'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
-                  color: 'var(--studio-text-secondary)',
-                }}
-              >
-                {copy.dispatch.disabledBadge}
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* 开启调度时展示各模型池平均余量；关闭调度或无池数据时展示宿主登录账号 */}
-        {relayEnabled && hasPoolQuotaData ? (
-          <div className="space-y-1 pt-0.5">
-            {/* Gemini (+ Argon) 行 */}
-            {(geminiPool || argonWeekly) && (
-              <div className="flex items-center justify-between gap-2 min-w-0 text-[11.5px]">
-                <span className="inline-flex items-center gap-1.5 shrink-0 font-semibold text-[var(--studio-text-primary)]">
-                  <span
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: 'var(--studio-brand-gemini, #4338CA)' }}
-                  />
-                  <span>Gemini</span>
-                </span>
-                <div className="flex items-center gap-3 shrink-0">
-                  <PoolWindowValue
-                    label={copy.dispatch.fiveHourPrefix}
-                    quota={geminiPool?.fiveHour ?? geminiPool?.effectiveCapacity ?? null}
-                  />
-                  <PoolWindowValue
-                    label={copy.dispatch.weeklyPrefix}
-                    quota={geminiPool?.weekly ?? null}
-                  />
-                  {argonWeekly && (
-                    <PoolWindowValue
-                      label={copy.dispatch.argonPrefix}
-                      quota={argonWeekly}
-                    />
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Claude 行 */}
-            {claudePool && (
-              <div
-                className={`flex items-center justify-between gap-2 min-w-0 text-[11.5px] ${
-                  geminiPool || argonWeekly
-                    ? 'pt-1 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_32%,transparent)]'
-                    : ''
-                }`}
-              >
-                <span className="inline-flex items-center gap-1.5 shrink-0 font-semibold text-[var(--studio-text-primary)]">
-                  <span
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: 'var(--studio-brand-claude, #C2410C)' }}
-                  />
-                  <span>Claude</span>
-                </span>
-                <div className="flex items-center gap-3 shrink-0">
-                  <PoolWindowValue
-                    label={copy.dispatch.fiveHourPrefix}
-                    quota={claudePool.fiveHour ?? claudePool.effectiveCapacity ?? null}
-                  />
-                  <PoolWindowValue
-                    label={copy.dispatch.weeklyPrefix}
-                    quota={claudePool.weekly ?? null}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="flex items-center justify-between gap-1.5 pt-0.5">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span
-                className="w-1.5 h-1.5 rounded-full shrink-0"
-                style={{
-                  backgroundColor: hostAccount
-                    ? 'var(--studio-badge-active-dot, var(--studio-text-accent))'
-                    : 'var(--studio-text-muted)',
-                }}
-              />
-              <span className="text-[11.5px] font-semibold text-[var(--studio-text-primary)] truncate">
-                {hostAccount
-                  ? maskEmailIfNeeded(hostAccount.profile?.email || hostAccount.id)
-                  : copy.dispatch.noHostAccount}
-              </span>
-              {renderTierBadge(hostTier)}
-            </div>
-
-            {hostQuotaDisplay && (
-              <span
-                className="text-[11px] font-medium tabular-nums whitespace-nowrap shrink-0"
-                style={hostQuotaColorStyle}
-              >
-                {hostQuotaDisplay.text}
-              </span>
-            )}
-          </div>
-        )}
-
-        {/* 仅在用户主动点击时展开当前策略标准说明 */}
-        {showStrategyNote && (
-          <div
-            className="text-[11px] leading-relaxed text-[var(--studio-text-secondary)] pt-1 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_32%,transparent)]"
-          >
-            {relayEnabled ? strategyDisplay.summary : copy.dispatch.disabledSummary}
-          </div>
-        )}
-      </div>
+      <SchedulingCard {...props} />
 
       {/* 2. 最近调度记录栏头（对齐日志模块：0 异常时置灰禁用） */}
-      <div className="flex items-center justify-between gap-2 shrink-0 pt-0.5">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <Activity
-            size={13}
-            strokeWidth={2.1}
-            style={{ color: 'var(--studio-text-accent)' }}
-            className="shrink-0"
-          />
-          <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
-            {copy.dispatch.recentLogsTitle}
-          </span>
-        </div>
-
-        <div
-          className="inline-flex items-center gap-0.5 p-0.5 rounded-lg"
-          style={{
-            background:
-              'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 55%, transparent)',
-            border:
-              '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => setFilterMode('all')}
-            className={`px-2 py-0.5 rounded-[6px] text-[11px] font-medium tabular-nums transition-colors cursor-pointer ${
-              filterMode === 'all'
-                ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] font-semibold shadow-2xs'
-                : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]'
-            }`}
-          >
-            {copy.dispatch.filterAll(allDispatches.length)}
-          </button>
-          <button
-            type="button"
-            disabled={errorFilterDisabled}
-            onClick={() => {
-              if (errorFilterDisabled) return;
-              setFilterMode(filterMode === 'error' ? 'all' : 'error');
-            }}
-            className={`px-2 py-0.5 rounded-[6px] text-[11px] font-medium tabular-nums transition-colors ${
-              errorFilterDisabled
-                ? 'opacity-45 cursor-not-allowed text-[var(--studio-text-muted)]'
-                : filterMode === 'error'
-                  ? 'bg-[color-mix(in_srgb,var(--md-sys-color-error)_16%,var(--md-sys-color-surface))] text-[var(--md-sys-color-error)] font-semibold shadow-2xs cursor-pointer'
-                  : 'text-[var(--md-sys-color-error)] hover:opacity-85 cursor-pointer'
-            }`}
-          >
-            {copy.dispatch.filterErrors(errorCount)}
-          </button>
-        </div>
-      </div>
+      <DispatchFilter {...{ copy, filterMode, setFilterMode, errorCount }} count={allDispatches.length} />
 
       {/* 3. 单一规整账本容器（内部 divide-y 极细分割，点击单行原地抽拉归因票据） */}
       {displayDispatches.length === 0 ? (

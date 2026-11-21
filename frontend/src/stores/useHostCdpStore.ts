@@ -1,3 +1,4 @@
+import type { ActionSlice } from './actionSlice';
 import { create } from 'zustand';
 import { StudioApi } from '../ipc/bindings';
 import { StudioEvents } from '../ipc/events';
@@ -67,18 +68,9 @@ function pruneResolvedRestartNotices(
   return changed ? next : prev;
 }
 
-export const useHostCdpStore = create<HostCdpStoreState>()((set, get) => ({
-  statuses: [],
-  statusesLoaded: false,
-  config: DEFAULT_COMPOSER_HUD_CONFIG,
-  configLoaded: false,
-  optimizeModelOptions: null,
-  isProbing: false,
-  pendingActionHost: null,
-  isSavingConfig: false,
-  restartNoticeHosts: {},
-  lastError: null,
-
+const createStatusActions: ActionSlice<HostCdpStoreState,
+  'fetchStatus' | 'setStatuses' | 'enableDebug' | 'injectHost' | 'stopHost'
+> = (set, get) => ({
   fetchStatus: async (silent = false) => {
     const gen = ++probeGeneration;
     if (!silent) {
@@ -104,32 +96,6 @@ export const useHostCdpStore = create<HostCdpStoreState>()((set, get) => ({
     }
   },
 
-  fetchConfig: async () => {
-    if (get().isSavingConfig) return;
-    const gen = ++configGeneration;
-    try {
-      const raw = await StudioApi.getComposerConfig();
-      if (gen !== configGeneration) return;
-      set({
-        config: normalizeComposerConfig(raw),
-        configLoaded: true,
-      });
-    } catch (err) {
-      if (gen !== configGeneration) return;
-      set({ configLoaded: false, lastError: extractErrorMessage(err) });
-    }
-  },
-
-  fetchOptimizeModelOptions: async () => {
-    const gen = ++modelOptionsGeneration;
-    try {
-      const next = await StudioApi.getPromptOptimizeModelOptions();
-      if (gen === modelOptionsGeneration) set({ optimizeModelOptions: Array.isArray(next) ? next : null });
-    } catch {
-      if (gen === modelOptionsGeneration) set({ optimizeModelOptions: null });
-    }
-  },
-
   setStatuses: (statuses) => {
     probeGeneration += 1;
     const list = Array.isArray(statuses) ? statuses : [];
@@ -140,15 +106,6 @@ export const useHostCdpStore = create<HostCdpStoreState>()((set, get) => ({
       lastError: null,
       restartNoticeHosts: pruneResolvedRestartNotices(state.restartNoticeHosts, list),
     }));
-  },
-
-  applyComposerConfig: (cfg) => {
-    if (!cfg) return;
-    configGeneration += 1;
-    set({
-      config: normalizeComposerConfig(cfg),
-      configLoaded: true,
-    });
   },
 
   enableDebug: async (hostType) => {
@@ -203,6 +160,45 @@ export const useHostCdpStore = create<HostCdpStoreState>()((set, get) => ({
       return { ok: false, error: message };
     }
   },
+});
+
+const createComposerActions: ActionSlice<HostCdpStoreState,
+  'fetchConfig' | 'fetchOptimizeModelOptions' | 'applyComposerConfig' | 'saveConfig'
+> = (set, get) => ({
+  fetchConfig: async () => {
+    if (get().isSavingConfig) return;
+    const gen = ++configGeneration;
+    try {
+      const raw = await StudioApi.getComposerConfig();
+      if (gen !== configGeneration) return;
+      set({
+        config: normalizeComposerConfig(raw),
+        configLoaded: true,
+      });
+    } catch (err) {
+      if (gen !== configGeneration) return;
+      set({ configLoaded: false, lastError: extractErrorMessage(err) });
+    }
+  },
+
+  fetchOptimizeModelOptions: async () => {
+    const gen = ++modelOptionsGeneration;
+    try {
+      const next = await StudioApi.getPromptOptimizeModelOptions();
+      if (gen === modelOptionsGeneration) set({ optimizeModelOptions: Array.isArray(next) ? next : null });
+    } catch {
+      if (gen === modelOptionsGeneration) set({ optimizeModelOptions: null });
+    }
+  },
+
+  applyComposerConfig: (cfg) => {
+    if (!cfg) return;
+    configGeneration += 1;
+    set({
+      config: normalizeComposerConfig(cfg),
+      configLoaded: true,
+    });
+  },
 
   saveConfig: async (patch) => {
     const { config: prevConfig, configLoaded, isSavingConfig } = get();
@@ -235,6 +231,21 @@ export const useHostCdpStore = create<HostCdpStoreState>()((set, get) => ({
       return { ok: false, config: prevConfig, error: message, writtenButUnconfirmed: written };
     }
   },
+});
+
+export const useHostCdpStore = create<HostCdpStoreState>()((...args) => ({
+  statuses: [],
+  statusesLoaded: false,
+  config: DEFAULT_COMPOSER_HUD_CONFIG,
+  configLoaded: false,
+  optimizeModelOptions: null,
+  isProbing: false,
+  pendingActionHost: null,
+  isSavingConfig: false,
+  restartNoticeHosts: {},
+  lastError: null,
+  ...createStatusActions(...args),
+  ...createComposerActions(...args),
 }));
 
 /**

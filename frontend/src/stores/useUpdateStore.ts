@@ -1,3 +1,4 @@
+import type { ActionSlice } from './actionSlice';
 import { create } from 'zustand';
 import type { UpdateCheckResult, UpdateDownloadState } from '../types/ipc';
 import { StudioApi } from '../ipc/bindings';
@@ -54,18 +55,9 @@ interface UpdateStore {
   reset: () => void;
 }
 
-export const useUpdateStore = create<UpdateStore>()((set, get) => ({
-  activeRelease: null,
-  downloadState: IDLE_DOWNLOAD_STATE,
-  isChecking: false,
-  installing: false,
-  showUpdateDialog: false,
-  hasNewVersionBadge: false,
-  beaconMinimized: false,
-  updateRestrictedError: null,
-  showUpdateRestrictedDialog: false,
-  startupCheckStarted: false,
-
+const createReleaseActions: ActionSlice<UpdateStore,
+  'setActiveRelease' | 'applyEvent' | 'setDownloadState' | 'setInstalling' | 'setShowUpdateDialog' | 'setBeaconMinimized' | 'setUpdateRestrictedError' | 'setShowUpdateRestrictedDialog'
+> = (set, get) => ({
   setActiveRelease: (release) => {
     if (!release?.has_update) {
       set({
@@ -124,7 +116,11 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
 
   setShowUpdateRestrictedDialog: (showUpdateRestrictedDialog) =>
     set({ showUpdateRestrictedDialog }),
+});
 
+const createDialogActions: ActionSlice<UpdateStore,
+  'openUpdateDialog' | 'dismissUpdateDialog' | 'ignoreActiveVersion'
+> = (set, get) => ({
   openUpdateDialog: () => {
     const { activeRelease } = get();
     if (activeRelease?.has_update) {
@@ -168,7 +164,11 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
     });
     notify.info(storeMessage('storeUpdateIgnoredNotice', { version: release.latest_version }));
   },
+});
 
+const createDownloadActions: ActionSlice<UpdateStore,
+  'refreshDownloadState' | 'syncFromSnapshot' | 'startDownload'
+> = (set, get) => ({
   refreshDownloadState: async () => {
     const state = await StudioApi.getUpdateDownloadState();
     if (state) get().setDownloadState(state);
@@ -217,7 +217,11 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
       notify.error(err?.message || storeMessage('storeUpdateStartDownloadFailed'));
     }
   },
+});
 
+const createCheckActions: ActionSlice<UpdateStore,
+  'checkForUpdates' | 'checkForUpdatesOnStartup' | 'reset'
+> = (set, get) => ({
   checkForUpdates: async (isManual) => {
     set({ isChecking: true });
     try {
@@ -302,4 +306,21 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
       showUpdateRestrictedDialog: false,
       startupCheckStarted: false,
     }),
+});
+
+export const useUpdateStore = create<UpdateStore>()((...args) => ({
+  activeRelease: null,
+  downloadState: IDLE_DOWNLOAD_STATE,
+  isChecking: false,
+  installing: false,
+  showUpdateDialog: false,
+  hasNewVersionBadge: false,
+  beaconMinimized: false,
+  updateRestrictedError: null,
+  showUpdateRestrictedDialog: false,
+  startupCheckStarted: false,
+  ...createReleaseActions(...args),
+  ...createDialogActions(...args),
+  ...createDownloadActions(...args),
+  ...createCheckActions(...args),
 }));

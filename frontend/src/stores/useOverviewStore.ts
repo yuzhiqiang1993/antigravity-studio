@@ -1,3 +1,4 @@
+import type { ActionSlice } from './actionSlice';
 import { create } from 'zustand';
 import type {
   SystemSummary,
@@ -9,7 +10,10 @@ import { resolveHostIntegrationState } from '../utils/hostIntegrationState';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 import { useInFlightSessionStore } from './useInFlightSessionStore';
 
-export const RECENT_LOG_LIMIT = 20;
+import { RECENT_LOG_LIMIT, mergeRecentLogs } from '../utils/recentLogs';
+
+export { RECENT_LOG_LIMIT, mergeRecentLogs };
+
 const summaryGuard = createLatestRequestGuard();
 const recentLogsGuard = createLatestRequestGuard();
 let logsDuringRefresh: ActivityLog[] | null = null;
@@ -29,18 +33,6 @@ function mergeHostSnapshot(hosts: HostDetailedStatus[], current: HostDetailedSta
     // 探测仍更新其它字段，但不能覆盖正在操作的宿主的乐观接入状态。
     return previous ? { ...host, integration_state: previous.integration_state } : host;
   });
-}
-
-export function mergeRecentLogs(logs: ActivityLog[], limit: number = RECENT_LOG_LIMIT): ActivityLog[] {
-  return [
-    ...new Map(
-      logs
-        .filter((log) => log && log.id && log.status_code !== 0)
-        .map((log) => [log.id, log])
-    ).values(),
-  ]
-    .sort((a, b) => b.timestamp - a.timestamp)
-    .slice(0, limit);
 }
 
 function hostEqual(x: HostDetailedStatus, y: HostDetailedStatus): boolean {
@@ -123,13 +115,9 @@ export interface OverviewState {
   restartProxy: (desiredPort: number) => Promise<number>;
 }
 
-export const useOverviewStore = create<OverviewState>()((set, get) => ({
-  summary: null,
-  hosts: [],
-  hostsLoaded: false,
-  hostsError: null,
-  recentLogs: [],
-
+const createSnapshotActions: ActionSlice<OverviewState,
+  'fetchSummary' | 'fetchOverviewData' | 'fetchHosts' | 'checkHostVersions'
+> = (set, get) => ({
   fetchSummary: async () => {
     const request = summaryGuard.next();
     try {
@@ -211,7 +199,11 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
       return e instanceof Error ? e.message : String(e);
     }
   },
+});
 
+const createRecentLogActions: ActionSlice<OverviewState,
+  'fetchRecentLogs' | 'applyActivityLog'
+> = (set) => ({
   fetchRecentLogs: async () => {
     const request = recentLogsGuard.next();
     logsDuringRefresh = [];
@@ -232,7 +224,11 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
     if (logsDuringRefresh) logsDuringRefresh = mergeRecentLogs([...logsDuringRefresh, log]);
     set((state) => ({ recentLogs: mergeRecentLogs([...state.recentLogs, log]) }));
   },
+});
 
+const createHostActions: ActionSlice<OverviewState,
+  'handleHostStatusChanged' | 'toggleHostProxy' | 'restartProxy'
+> = (set, get) => ({
   handleHostStatusChanged: (event: any) => {
     if (!event || !event.host_type) return;
     const targetType = String(event.host_type).toLowerCase();
@@ -332,4 +328,15 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
     await get().fetchSummary();
     return actualPort;
   },
+});
+
+export const useOverviewStore = create<OverviewState>()((...args) => ({
+  summary: null,
+  hosts: [],
+  hostsLoaded: false,
+  hostsError: null,
+  recentLogs: [],
+  ...createSnapshotActions(...args),
+  ...createRecentLogActions(...args),
+  ...createHostActions(...args),
 }));
