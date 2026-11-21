@@ -14,7 +14,7 @@ import type {
 } from '../../../domain/model/types';
 import type { ProviderEditStep } from './ProviderEditorChrome';
 
-export function useProviderModelDiscovery(params: {
+interface DiscoveryParams {
   initialModels: ProviderModelBinding[];
   editingSingleModel: ProviderModelBinding | null;
   baseUrl: string;
@@ -24,18 +24,10 @@ export function useProviderModelDiscovery(params: {
   setCurrentStep: (step: ProviderEditStep) => void;
   selectionHintTemplate: string;
   onViewModelCatalog?: (rawBody: string) => void;
-}) {
-  const {
-    initialModels,
-    editingSingleModel,
-    baseUrl,
-    protocol,
-    buildDraftProvider,
-    markDirty,
-    setCurrentStep,
-    selectionHintTemplate,
-    onViewModelCatalog,
-  } = params;
+}
+
+function useCatalogSelectionDraft(params: DiscoveryParams) {
+  const { initialModels, editingSingleModel } = params;
 
   const [fetchedModelConfigs, setFetchedModelConfigs] = useState<CatalogModelConfig[]>(() =>
     createManualCatalogConfigs(initialModels)
@@ -59,6 +51,23 @@ export function useProviderModelDiscovery(params: {
         !config.outputTokenLimit ||
         config.outputTokenLimit <= 0),
   );
+
+  return {
+    fetchedModelConfigs, setFetchedModelConfigs, selectedModelIds, setSelectedModelIds,
+    isFetching, setIsFetching, fetchError, setFetchError, isDebugFetching, setIsDebugFetching,
+    hasIncompleteSelected,
+  };
+}
+
+function useFetchCatalogModels(params: DiscoveryParams, draft: ReturnType<typeof useCatalogSelectionDraft>) {
+  const {
+    initialModels, baseUrl, protocol, buildDraftProvider, markDirty, setCurrentStep,
+    selectionHintTemplate,
+  } = params;
+  const {
+    fetchedModelConfigs, setFetchedModelConfigs, selectedModelIds, setSelectedModelIds,
+    setIsFetching, setFetchError,
+  } = draft;
 
   const handleSkipFetch = useCallback(() => {
     markDirty();
@@ -134,6 +143,13 @@ export function useProviderModelDiscovery(params: {
     setCurrentStep,
   ]);
 
+  return { handleSkipFetch, handleFetchModels };
+}
+
+function useCatalogProbes(params: DiscoveryParams, draft: ReturnType<typeof useCatalogSelectionDraft>) {
+  const { buildDraftProvider, onViewModelCatalog } = params;
+  const { setIsDebugFetching } = draft;
+
   const handleDebugCatalog = useCallback(async () => {
     if (!onViewModelCatalog) return;
     setIsDebugFetching(true);
@@ -175,6 +191,13 @@ export function useProviderModelDiscovery(params: {
     },
     [buildDraftProvider],
   );
+
+  return { handleDebugCatalog, handleTestModel };
+}
+
+function useCatalogSelectionChanges(params: DiscoveryParams, draft: ReturnType<typeof useCatalogSelectionDraft>) {
+  const { markDirty } = params;
+  const { setFetchedModelConfigs, setSelectedModelIds } = draft;
 
   const handleUpdateModelConfig = useCallback(
     (cfg: CatalogModelConfig) => {
@@ -236,6 +259,23 @@ export function useProviderModelDiscovery(params: {
   );
 
   return {
+    handleUpdateModelConfig, handleUpdateModelTest, handleBatchUpdateModelConfigs,
+    handleAddNewModel, handleRemoveModel, handleConfirmReasoning,
+  };
+}
+
+export function useProviderModelDiscovery(params: DiscoveryParams) {
+  const { markDirty } = params;
+
+  const draft = useCatalogSelectionDraft(params);
+  const {
+    fetchedModelConfigs, selectedModelIds, setSelectedModelIds, isFetching, fetchError,
+    setFetchError, isDebugFetching, hasIncompleteSelected,
+  } = draft;
+  const catalog = useFetchCatalogModels(params, draft);
+  const probes = useCatalogProbes(params, draft);
+  const changes = useCatalogSelectionChanges(params, draft);
+  return {
     fetchedModelConfigs,
     selectedModelIds,
     setSelectedModelIds: (ids: string[]) => {
@@ -247,15 +287,8 @@ export function useProviderModelDiscovery(params: {
     setFetchError,
     isDebugFetching,
     hasIncompleteSelected,
-    handleSkipFetch,
-    handleFetchModels,
-    handleDebugCatalog,
-    handleTestModel,
-    handleUpdateModelConfig,
-    handleUpdateModelTest,
-    handleBatchUpdateModelConfigs,
-    handleAddNewModel,
-    handleRemoveModel,
-    handleConfirmReasoning,
+    ...catalog,
+    ...probes,
+    ...changes,
   };
 }

@@ -30,14 +30,10 @@ export interface ReasoningConfigDialogProps {
  * 结构：Header（图标 + 标题 + 模型名）→ 总开关卡片 → 可用档位 2 列网格
  * → 自定义推理参数 → Gemini 专属思考预算 → 校验错误条 → 取消 / 确定。
  */
-export const ReasoningConfigDialog: React.FC<ReasoningConfigDialogProps> = ({
-  modelName,
-  protocol,
-  outputTokenLimit,
-  initialDraft,
-  onDismiss,
-  onConfirm,
-}) => {
+
+function useReasoningDraft(props: ReasoningConfigDialogProps) {
+  const { protocol, outputTokenLimit, initialDraft } = props;
+
   const { s } = useTranslation();
 
   const [enabled, setEnabled] = useState(initialDraft.enabled);
@@ -87,6 +83,20 @@ export const ReasoningConfigDialog: React.FC<ReasoningConfigDialogProps> = ({
         return 'high / 8192';
     }
   }, [protocol]);
+
+  return {
+    s, enabled, setEnabled, selectedLevels, setSelectedLevels, customValue, setCustomValue,
+    thinkingBudget, setThinkingBudget, minThinkingBudget, setMinThinkingBudget,
+    validationError, setValidationError, selectableLevels, customPlaceholder,
+  };
+}
+
+function useReasoningConfirmation(props: ReasoningConfigDialogProps, draft: ReturnType<typeof useReasoningDraft>) {
+  const { protocol, outputTokenLimit, initialDraft, onConfirm } = props;
+  const {
+    s, enabled, selectedLevels, customValue, thinkingBudget, minThinkingBudget,
+    setValidationError,
+  } = draft;
 
   const handleConfirm = () => {
     setValidationError(null);
@@ -167,6 +177,162 @@ export const ReasoningConfigDialog: React.FC<ReasoningConfigDialogProps> = ({
     });
   };
 
+  return { handleConfirm };
+}
+
+function renderReasoningLevels(draft: ReturnType<typeof useReasoningDraft>) {
+  const { s, selectedLevels, setSelectedLevels, setValidationError, selectableLevels } = draft;
+
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+        {s.reasoningAvailableLevels}
+      </span>
+
+      <div className="grid grid-cols-2 gap-2">
+        {selectableLevels.map((level) => {
+          const isSelected = selectedLevels.includes(level);
+          return (
+            <button
+              key={level}
+              type="button"
+              onClick={() => {
+                setSelectedLevels((current) =>
+                  isSelected ? current.filter((item) => item !== level) : [...current, level],
+                );
+                setValidationError(null);
+              }}
+              className={`flex h-[38px] cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 text-[12px] transition-all duration-150 ${
+                isSelected ? 'font-bold' : 'font-medium'
+              }`}
+              style={{
+                backgroundColor: isSelected
+                  ? 'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 85%, transparent)'
+                  : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 40%, transparent)',
+                borderColor: isSelected
+                  ? 'var(--md-sys-color-primary, #0284C7)'
+                  : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+                borderWidth: isSelected ? 2 : 1,
+                color: isSelected
+                  ? 'var(--md-sys-color-on-primary-container, #075985)'
+                  : 'var(--md-sys-color-on-surface, #0F172A)',
+              }}
+            >
+              <span className="truncate">{levelLabel(level)}</span>
+              {isSelected && (
+                <span
+                  className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full"
+                  style={{ backgroundColor: 'var(--md-sys-color-primary, #0284C7)' }}
+                >
+                  <Check size={12} style={{ color: 'var(--md-sys-color-on-primary, #FFFFFF)' }} />
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function renderReasoningParameters(props: ReasoningConfigDialogProps, draft: ReturnType<typeof useReasoningDraft>) {
+  const { protocol } = props;
+  const {
+    s, customValue, setCustomValue, thinkingBudget, setThinkingBudget, minThinkingBudget,
+    setMinThinkingBudget, validationError, setValidationError, customPlaceholder,
+  } = draft;
+
+  return (
+    <>
+      {/* 自定义推理参数 */}
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center gap-1.5">
+          <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+            {s.reasoningCustomValue}
+          </span>
+          <span
+            className="rounded px-1.5 py-0.5 text-[10px] font-medium"
+            style={{
+              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 6%, transparent)',
+              color: 'var(--md-sys-color-on-surface-variant, #475569)',
+            }}
+          >
+            {s.reasoningOptional}
+          </span>
+        </div>
+
+        <DialogInputField
+          value={customValue}
+          onValueChange={(next) => {
+            setCustomValue(next);
+            setValidationError(null);
+          }}
+          placeholder={customPlaceholder}
+        />
+
+        <span className="text-[12px]" style={{ color: 'var(--studio-text-muted, #4B5B70)' }}>
+          {s.reasoningCustomValueDesc}
+        </span>
+      </div>
+
+      {/* Gemini 思考预算 */}
+      {protocol === 'gemini_generate_content' && (
+        <div className="flex flex-col gap-2.5 sm:flex-row">
+          <div className="flex flex-1 flex-col gap-1.5">
+            <span className="text-[12px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+              {s.reasoningDefaultBudget}
+            </span>
+            <DialogInputField
+              value={thinkingBudget}
+              onValueChange={(next) => {
+                setThinkingBudget(next);
+                setValidationError(null);
+              }}
+              placeholder={s.reasoningDynamicBudgetPlaceholder}
+            />
+          </div>
+          <div className="flex flex-1 flex-col gap-1.5">
+            <span className="text-[12px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+              {s.reasoningMinBudgetTitle}
+            </span>
+            <DialogInputField
+              value={minThinkingBudget}
+              onValueChange={(next) => {
+                setMinThinkingBudget(next);
+                setValidationError(null);
+              }}
+              placeholder="1024"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* 校验错误 */}
+      {validationError && (
+        <div
+          className="flex w-full items-center gap-1.5 rounded-md border px-2.5 py-2"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-error-container, #FEE2E2) 50%, transparent)',
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-error, #B91C1C) 35%, transparent)',
+          }}
+        >
+          <AlertCircle size={16} className="shrink-0" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }} />
+          <span className="text-[12px]" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>
+            {validationError}
+          </span>
+        </div>
+      )}
+    </>
+  );
+}
+
+export const ReasoningConfigDialog: React.FC<ReasoningConfigDialogProps> = (props) => {
+  const { modelName, onDismiss } = props;
+
+  const draft = useReasoningDraft(props);
+  const { s, enabled, setEnabled, setValidationError } = draft;
+  const confirmation = useReasoningConfirmation(props, draft);
+  const { handleConfirm } = confirmation;
   return (
     <StudioDialogScaffold
       title={s.reasoningDialogTitle}
@@ -228,133 +394,8 @@ export const ReasoningConfigDialog: React.FC<ReasoningConfigDialogProps> = ({
           {enabled && (
             <>
               {/* 可用推理档位 */}
-              <div className="flex flex-col gap-2">
-                <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
-                  {s.reasoningAvailableLevels}
-                </span>
-
-                <div className="grid grid-cols-2 gap-2">
-                  {selectableLevels.map((level) => {
-                    const isSelected = selectedLevels.includes(level);
-                    return (
-                      <button
-                        key={level}
-                        type="button"
-                        onClick={() => {
-                          setSelectedLevels((current) =>
-                            isSelected ? current.filter((item) => item !== level) : [...current, level],
-                          );
-                          setValidationError(null);
-                        }}
-                        className={`flex h-[38px] cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 text-[12px] transition-all duration-150 ${
-                          isSelected ? 'font-bold' : 'font-medium'
-                        }`}
-                        style={{
-                          backgroundColor: isSelected
-                            ? 'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 85%, transparent)'
-                            : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 40%, transparent)',
-                          borderColor: isSelected
-                            ? 'var(--md-sys-color-primary, #0284C7)'
-                            : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-                          borderWidth: isSelected ? 2 : 1,
-                          color: isSelected
-                            ? 'var(--md-sys-color-on-primary-container, #075985)'
-                            : 'var(--md-sys-color-on-surface, #0F172A)',
-                        }}
-                      >
-                        <span className="truncate">{levelLabel(level)}</span>
-                        {isSelected && (
-                          <span
-                            className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full"
-                            style={{ backgroundColor: 'var(--md-sys-color-primary, #0284C7)' }}
-                          >
-                            <Check size={12} style={{ color: 'var(--md-sys-color-on-primary, #FFFFFF)' }} />
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 自定义推理参数 */}
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
-                    {s.reasoningCustomValue}
-                  </span>
-                  <span
-                    className="rounded px-1.5 py-0.5 text-[10px] font-medium"
-                    style={{
-                      backgroundColor: 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 6%, transparent)',
-                      color: 'var(--md-sys-color-on-surface-variant, #475569)',
-                    }}
-                  >
-                    {s.reasoningOptional}
-                  </span>
-                </div>
-
-                <DialogInputField
-                  value={customValue}
-                  onValueChange={(next) => {
-                    setCustomValue(next);
-                    setValidationError(null);
-                  }}
-                  placeholder={customPlaceholder}
-                />
-
-                <span className="text-[12px]" style={{ color: 'var(--studio-text-muted, #4B5B70)' }}>
-                  {s.reasoningCustomValueDesc}
-                </span>
-              </div>
-
-              {/* Gemini 思考预算 */}
-              {protocol === 'gemini_generate_content' && (
-                <div className="flex flex-col gap-2.5 sm:flex-row">
-                  <div className="flex flex-1 flex-col gap-1.5">
-                    <span className="text-[12px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
-                      {s.reasoningDefaultBudget}
-                    </span>
-                    <DialogInputField
-                      value={thinkingBudget}
-                      onValueChange={(next) => {
-                        setThinkingBudget(next);
-                        setValidationError(null);
-                      }}
-                      placeholder={s.reasoningDynamicBudgetPlaceholder}
-                    />
-                  </div>
-                  <div className="flex flex-1 flex-col gap-1.5">
-                    <span className="text-[12px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
-                      {s.reasoningMinBudgetTitle}
-                    </span>
-                    <DialogInputField
-                      value={minThinkingBudget}
-                      onValueChange={(next) => {
-                        setMinThinkingBudget(next);
-                        setValidationError(null);
-                      }}
-                      placeholder="1024"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* 校验错误 */}
-              {validationError && (
-                <div
-                  className="flex w-full items-center gap-1.5 rounded-md border px-2.5 py-2"
-                  style={{
-                    backgroundColor: 'color-mix(in srgb, var(--md-sys-color-error-container, #FEE2E2) 50%, transparent)',
-                    borderColor: 'color-mix(in srgb, var(--md-sys-color-error, #B91C1C) 35%, transparent)',
-                  }}
-                >
-                  <AlertCircle size={16} className="shrink-0" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }} />
-                  <span className="text-[12px]" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>
-                    {validationError}
-                  </span>
-                </div>
-              )}
+              {renderReasoningLevels(draft)}
+              {renderReasoningParameters(props, draft)}
             </>
           )}
     </StudioDialogScaffold>

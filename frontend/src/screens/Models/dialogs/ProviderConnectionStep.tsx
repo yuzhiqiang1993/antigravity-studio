@@ -52,136 +52,94 @@ export interface ProviderConnectionStepProps {
   className?: string;
 }
 
-export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = ({
-  name,
-  onNameChange,
-  protocol,
-  onProtocolChange,
-  baseUrl,
-  onBaseUrlChange,
-  apiKey,
-  onApiKeyChange,
-  modelsEndpoint,
-  onModelsEndpointChange,
-  generateEndpoint,
-  onGenerateEndpointChange,
-  connectTimeoutSeconds,
-  onConnectTimeoutSecondsChange,
-  streamIdleTimeoutSeconds,
-  onStreamIdleTimeoutSecondsChange,
-  requestTimeoutSeconds,
-  onRequestTimeoutSecondsChange,
-  maxRetriesText,
-  onMaxRetriesTextChange,
-  fetchError,
-  isFetching,
-  onBaseUrlBlur,
-  onSkipFetch,
-  onSubmit,
-  gcp,
-  className,
-}) => {
+function ProviderProtocolFields(props: ProviderConnectionStepProps) {
+  const { name, onNameChange, protocol, onProtocolChange, isFetching, onSubmit } = props;
+
   const { s } = useTranslation();
   const [protocolMenuOpen, setProtocolMenuOpen] = useState(false);
-
-  // 仅当用户偏离了推荐端点或自定义了超时/重试时默认展开高级设置
-  const [showAdvanced, setShowAdvanced] = useState(() => {
-    const hasCustomModels =
-      modelsEndpoint.trim() !== '' && !isSuggestedEndpoint(modelsEndpoint, baseUrl, 'models');
-    const hasCustomGenerate =
-      generateEndpoint.trim() !== '' && !isSuggestedEndpoint(generateEndpoint, baseUrl, 'generate');
-    return (
-      hasCustomModels ||
-      hasCustomGenerate ||
-      (connectTimeoutSeconds.trim() !== '' &&
-        connectTimeoutSeconds !== '30' &&
-        connectTimeoutSeconds !== '10') ||
-      (streamIdleTimeoutSeconds.trim() !== '' && streamIdleTimeoutSeconds !== '600') ||
-      (requestTimeoutSeconds.trim() !== '' && requestTimeoutSeconds !== '600') ||
-      (maxRetriesText.trim() !== '' && maxRetriesText !== '2')
-    );
-  });
-  const errorRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (fetchError && errorRef.current) {
-      errorRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-  }, [fetchError]);
-
-  const isVertex = Boolean(gcp) && isVertexProvider(baseUrl, protocol);
   const hintColor = 'var(--studio-text-muted, #4B5B70)';
   const selectedProtocolLabel =
     PROTOCOL_OPTIONS.find((option) => option.protocol === protocol)?.label ?? '';
 
   return (
-    <div className={`flex w-full flex-col gap-3.5 overflow-y-auto px-[24px] py-[16px] ${className ?? ''}`}>
-      {/* 行 1：名称 + 协议 */}
-      <div className="flex flex-col gap-3.5 sm:flex-row">
-        <div className="flex flex-1 flex-col gap-1.5">
-          <FieldLabel text={s.providerNameLabel} required />
-          <StudioTextField
-            surface="card"
-            height={38}
-            fontSize={13.5}
-            value={name}
-            onValueChange={onNameChange}
-            placeholder={s.providerNamePlaceholder}
-            disabled={isFetching}
-            onEnter={onSubmit}
-          />
-          <span className="text-[11.5px]" style={{ color: hintColor }}>
-            {s.providerNameDesc}
-          </span>
-        </div>
-
-        <div className="flex flex-1 flex-col gap-1.5">
-          <FieldLabel text={s.providerProtocolLabel} />
-          <div className="relative">
-            <button
-              type="button"
-              disabled={isFetching}
-              onClick={() => setProtocolMenuOpen((open) => !open)}
-              className="flex h-[38px] w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 text-left text-[13.5px] transition-colors hover:brightness-[1.02] disabled:cursor-not-allowed disabled:opacity-60"
-              style={{
-                backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-                borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-                color: 'var(--md-sys-color-on-surface, #0F172A)',
-              }}
-            >
-              <span className="truncate">{selectedProtocolLabel}</span>
-              <ChevronRight
-                size={15}
-                className={`shrink-0 transition-transform duration-150 ${protocolMenuOpen ? 'rotate-90' : ''}`}
-                style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
-              />
-            </button>
-
-            <StudioDropdownMenu
-              open={protocolMenuOpen}
-              onClose={() => setProtocolMenuOpen(false)}
-              minWidth={340}
-            >
-              {PROTOCOL_OPTIONS.map((option) => (
-                <StudioDropdownMenuItem
-                  key={option.protocol}
-                  text={option.label}
-                  isSelected={option.protocol === protocol}
-                  showCheckSlot
-                  onClick={() => {
-                    setProtocolMenuOpen(false);
-                    onProtocolChange(option.protocol);
-                  }}
-                />
-              ))}
-            </StudioDropdownMenu>
-          </div>
-          <span className="text-[11.5px]" style={{ color: hintColor }}>
-            {s[protocolDescriptionKey(protocol)]}
-          </span>
-        </div>
+    <div className="flex flex-col gap-3.5 sm:flex-row">
+      <div className="flex flex-1 flex-col gap-1.5">
+        <FieldLabel text={s.providerNameLabel} required />
+        <StudioTextField
+          surface="card"
+          height={38}
+          fontSize={13.5}
+          value={name}
+          onValueChange={onNameChange}
+          placeholder={s.providerNamePlaceholder}
+          disabled={isFetching}
+          onEnter={onSubmit}
+        />
+        <span className="text-[11.5px]" style={{ color: hintColor }}>
+          {s.providerNameDesc}
+        </span>
       </div>
 
+      <div className="flex flex-1 flex-col gap-1.5">
+        <FieldLabel text={s.providerProtocolLabel} />
+        <div className="relative">
+          <button
+            type="button"
+            disabled={isFetching}
+            onClick={() => setProtocolMenuOpen((open) => !open)}
+            className="flex h-[38px] w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 text-left text-[13.5px] transition-colors hover:brightness-[1.02] disabled:cursor-not-allowed disabled:opacity-60"
+            style={{
+              backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+              borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+              color: 'var(--md-sys-color-on-surface, #0F172A)',
+            }}
+          >
+            <span className="truncate">{selectedProtocolLabel}</span>
+            <ChevronRight
+              size={15}
+              className={`shrink-0 transition-transform duration-150 ${protocolMenuOpen ? 'rotate-90' : ''}`}
+              style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
+            />
+          </button>
+
+          <StudioDropdownMenu
+            open={protocolMenuOpen}
+            onClose={() => setProtocolMenuOpen(false)}
+            minWidth={340}
+          >
+            {PROTOCOL_OPTIONS.map((option) => (
+              <StudioDropdownMenuItem
+                key={option.protocol}
+                text={option.label}
+                isSelected={option.protocol === protocol}
+                showCheckSlot
+                onClick={() => {
+                  setProtocolMenuOpen(false);
+                  onProtocolChange(option.protocol);
+                }}
+              />
+            ))}
+          </StudioDropdownMenu>
+        </div>
+        <span className="text-[11.5px]" style={{ color: hintColor }}>
+          {s[protocolDescriptionKey(protocol)]}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function ProviderEndpointFields(props: ProviderConnectionStepProps) {
+  const {
+    protocol, baseUrl, onBaseUrlChange, apiKey, onApiKeyChange, isFetching, onBaseUrlBlur,
+    onSubmit, gcp,
+  } = props;
+
+  const { s } = useTranslation();
+  const isVertex = Boolean(gcp) && isVertexProvider(baseUrl, protocol);
+  const hintColor = 'var(--studio-text-muted, #4B5B70)';
+  return (
+    <>
       {/* 行 2：非 Vertex 展示 Base URL + API Key；Vertex 单独占整行 Base URL 并把认证统一到下方区块 */}
       {!isVertex ? (
         <div className="flex flex-col gap-3.5 sm:flex-row">
@@ -261,6 +219,51 @@ export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = ({
           )}
         </>
       )}
+    </>
+  );
+}
+
+export const ProviderConnectionStep: React.FC<ProviderConnectionStepProps> = (props) => {
+  const {
+    baseUrl, modelsEndpoint, onModelsEndpointChange, generateEndpoint,
+    onGenerateEndpointChange, connectTimeoutSeconds, onConnectTimeoutSecondsChange,
+    streamIdleTimeoutSeconds, onStreamIdleTimeoutSecondsChange, requestTimeoutSeconds,
+    onRequestTimeoutSecondsChange, maxRetriesText, onMaxRetriesTextChange, fetchError,
+    isFetching, onSkipFetch, className,
+  } = props;
+
+  const { s } = useTranslation();
+  // 仅当用户偏离了推荐端点或自定义了超时/重试时默认展开高级设置
+  const [showAdvanced, setShowAdvanced] = useState(() => {
+    const hasCustomModels =
+      modelsEndpoint.trim() !== '' && !isSuggestedEndpoint(modelsEndpoint, baseUrl, 'models');
+    const hasCustomGenerate =
+      generateEndpoint.trim() !== '' && !isSuggestedEndpoint(generateEndpoint, baseUrl, 'generate');
+    return (
+      hasCustomModels ||
+      hasCustomGenerate ||
+      (connectTimeoutSeconds.trim() !== '' &&
+        connectTimeoutSeconds !== '30' &&
+        connectTimeoutSeconds !== '10') ||
+      (streamIdleTimeoutSeconds.trim() !== '' && streamIdleTimeoutSeconds !== '600') ||
+      (requestTimeoutSeconds.trim() !== '' && requestTimeoutSeconds !== '600') ||
+      (maxRetriesText.trim() !== '' && maxRetriesText !== '2')
+    );
+  });
+  const errorRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (fetchError && errorRef.current) {
+      errorRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [fetchError]);
+
+  return (
+    <div className={`flex w-full flex-col gap-3.5 overflow-y-auto px-[24px] py-[16px] ${className ?? ''}`}>
+      {/* 行 1：名称 + 协议 */}
+      <ProviderProtocolFields {...props} />
+
+      <ProviderEndpointFields {...props} />
 
       {/* 高级设置折叠区 */}
       <ProviderAdvancedSection

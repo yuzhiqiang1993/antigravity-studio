@@ -4,13 +4,18 @@ import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioButton } from '../../../components/StudioButton';
 
 /** 手动添加模型弹窗。 */
-export const ManualAddModelDialog: React.FC<{
+
+interface ManualAddModelDialogProps {
   existingIds: string[];
   initialId?: string;
   defaultVendor?: string;
   onDismiss: () => void;
   onConfirm: (id: string, name: string, vendor: string) => void;
-}> = ({ existingIds, initialId, defaultVendor, onDismiss, onConfirm }) => {
+}
+
+function useManualModelDraft(props: ManualAddModelDialogProps) {
+  const { existingIds, initialId, defaultVendor, onConfirm } = props;
+
   const { s } = useTranslation();
   const [inputId, setInputId] = useState(initialId ?? '');
   const [inputName, setInputName] = useState('');
@@ -37,6 +42,20 @@ export const ManualAddModelDialog: React.FC<{
     }
   };
 
+  return {
+    s, inputId, setInputId, inputName, setInputName, inputVendor, setInputVendor,
+    errorMessage, setErrorMessage, trySubmit, handleEnterSubmit,
+  };
+}
+
+export const ManualAddModelDialog: React.FC<ManualAddModelDialogProps> = (props) => {
+  const { onDismiss } = props;
+
+  const draft = useManualModelDraft(props);
+  const {
+    s, inputId, setInputId, inputName, setInputName, inputVendor, setInputVendor,
+    errorMessage, setErrorMessage, trySubmit, handleEnterSubmit,
+  } = draft;
   const fieldClass =
     'h-10 w-full rounded-lg border px-3 text-[13px] outline-none';
 

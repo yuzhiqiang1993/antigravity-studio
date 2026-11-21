@@ -163,72 +163,72 @@ export interface ProviderEditorFooterProps {
 }
 
 /** 底部保存与导航控制条。 */
-export const ProviderEditorFooter: React.FC<ProviderEditorFooterProps> = ({
-  currentStep,
-  isSingleModelMode,
-  hasInitialProvider,
-  initialModelsCount,
-  selectedModelsCount,
-  hasIncompleteSelected,
-  canProceedConnection,
-  isFetching,
-  isDebugFetching,
-  isSaving,
-  isDebugMode,
-  saveError,
-  onSelectStep,
-  onDebugCatalog,
-  onSkipFetch,
-  onDismiss,
-  onFetchModels,
-  onFinalSave,
-}) => {
+
+function ProviderFooterNavigation(props: ProviderEditorFooterProps) {
+  const {
+    currentStep, isSingleModelMode, hasInitialProvider, canProceedConnection, isFetching,
+    isDebugFetching, isSaving, isDebugMode, saveError, onSelectStep, onDebugCatalog,
+  } = props;
+
+  const { s } = useTranslation();
+  return (
+    <div className="flex items-center gap-2">
+      {saveError ? (
+        <span className="text-xs text-[var(--studio-text-error)] font-medium">
+          {saveError}
+        </span>
+      ) : (
+        <>
+          {!isSingleModelMode && currentStep === 'CONFIG_CONNECTION' && !hasInitialProvider && (
+            <button
+              type="button"
+              onClick={() => onSelectStep('SELECT_PRESET')}
+              disabled={isFetching || isSaving}
+              className="h-[38px] px-3 rounded-lg text-sm font-semibold text-[var(--studio-text-accent)] hover:bg-[var(--md-sys-color-surface-variant)] disabled:opacity-40 cursor-pointer transition-colors"
+            >
+              {s.providerPrevStep}
+            </button>
+          )}
+          {!isSingleModelMode && currentStep === 'SELECT_MODELS' && (
+            <button
+              type="button"
+              onClick={() => onSelectStep('CONFIG_CONNECTION')}
+              disabled={isFetching || isSaving}
+              className="h-[38px] px-3 rounded-lg text-sm font-semibold text-[var(--studio-text-accent)] hover:bg-[var(--md-sys-color-surface-variant)] disabled:opacity-40 cursor-pointer transition-colors"
+            >
+              {s.providerPrevStep}
+            </button>
+          )}
+          {isDebugMode && currentStep !== 'SELECT_PRESET' && (
+            <button
+              type="button"
+              onClick={onDebugCatalog}
+              disabled={isFetching || isDebugFetching || isSaving || !canProceedConnection}
+              className="flex h-[34px] items-center gap-1.5 px-2.5 rounded-lg text-xs font-medium text-[var(--studio-text-secondary)] bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)] hover:bg-[var(--md-sys-color-surface-variant)] disabled:opacity-40 cursor-pointer transition-colors"
+            >
+              {isDebugFetching ? <Loader2 size={13} className="animate-spin" /> : null}
+              {s.providerViewModelsResponse}
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export const ProviderEditorFooter: React.FC<ProviderEditorFooterProps> = (props) => {
+  const {
+    currentStep, isSingleModelMode, initialModelsCount, selectedModelsCount,
+    hasIncompleteSelected, canProceedConnection, isFetching, isSaving, onSkipFetch, onDismiss,
+    onFetchModels, onFinalSave,
+  } = props;
+
   const { s } = useTranslation();
 
   return (
     <div className="flex h-[58px] shrink-0 items-center justify-between border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] px-[22px]">
       {/* 左侧：错误提示 / 上一步 / Debug 原始响应 */}
-      <div className="flex items-center gap-2">
-        {saveError ? (
-          <span className="text-xs text-[var(--studio-text-error)] font-medium">
-            {saveError}
-          </span>
-        ) : (
-          <>
-            {!isSingleModelMode && currentStep === 'CONFIG_CONNECTION' && !hasInitialProvider && (
-              <button
-                type="button"
-                onClick={() => onSelectStep('SELECT_PRESET')}
-                disabled={isFetching || isSaving}
-                className="h-[38px] px-3 rounded-lg text-sm font-semibold text-[var(--studio-text-accent)] hover:bg-[var(--md-sys-color-surface-variant)] disabled:opacity-40 cursor-pointer transition-colors"
-              >
-                {s.providerPrevStep}
-              </button>
-            )}
-            {!isSingleModelMode && currentStep === 'SELECT_MODELS' && (
-              <button
-                type="button"
-                onClick={() => onSelectStep('CONFIG_CONNECTION')}
-                disabled={isFetching || isSaving}
-                className="h-[38px] px-3 rounded-lg text-sm font-semibold text-[var(--studio-text-accent)] hover:bg-[var(--md-sys-color-surface-variant)] disabled:opacity-40 cursor-pointer transition-colors"
-              >
-                {s.providerPrevStep}
-              </button>
-            )}
-            {isDebugMode && currentStep !== 'SELECT_PRESET' && (
-              <button
-                type="button"
-                onClick={onDebugCatalog}
-                disabled={isFetching || isDebugFetching || isSaving || !canProceedConnection}
-                className="flex h-[34px] items-center gap-1.5 px-2.5 rounded-lg text-xs font-medium text-[var(--studio-text-secondary)] bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)] hover:bg-[var(--md-sys-color-surface-variant)] disabled:opacity-40 cursor-pointer transition-colors"
-              >
-                {isDebugFetching ? <Loader2 size={13} className="animate-spin" /> : null}
-                {s.providerViewModelsResponse}
-              </button>
-            )}
-          </>
-        )}
-      </div>
+      <ProviderFooterNavigation {...props} />
 
       {/* 右侧：已选数量 / 跳过或管理已有 / 取消 / 主按钮 */}
       <div className="flex items-center gap-2.5">
