@@ -1,0 +1,68 @@
+import { useMemo } from 'react';
+import type { ActivityLog } from '../../types';
+import { useModelStore } from '../../stores/useModelStore';
+import { useSessionStore } from '../../stores/useSessionStore';
+import { activityGenerationTps, activityThroughputTps } from '../../domain/activity/activityRow';
+import { useTranslation } from '../../i18n';
+import { resolveEndpointPhaseLabel } from '../../domain/activity/endpointClassifier';
+import {
+  buildActivityTimingSegments,
+  parseActivityExtraMetadata,
+  resolveActivityPurposeMeta,
+  resolveActivityRouteMeta,
+  resolveActivityStatusMeta,
+  resolveActivityTokenMetrics,
+  resolveSpeedReasonText,
+} from '../../domain/activity/activityDetailHelpers';
+
+export function useActivityDetailModel(log: ActivityLog | null) {
+  const { s, language } = useTranslation();
+  const isDebugMode = useModelStore((state) => Boolean(state.config?.developer_mode));
+  const appConfig = useModelStore((state) => state.config);
+  const officialCatalog = useModelStore((state) => state.officialCatalog);
+  const storeSessions = useSessionStore((state) => state.sessions);
+  const en = language === 'en-US';
+  const dict: Record<string, string> = s;
+  const label = (key: string, fallback: string) => dict[key] || fallback;
+  const detailVm = useMemo(() => {
+    if (!log) return null;
+    const statusMeta = resolveActivityStatusMeta(log, label, s.activityStatusFailed);
+    const extraMetadata = parseActivityExtraMetadata(log.extra_metadata_json);
+    const tokenMetrics = resolveActivityTokenMetrics(
+      log,
+      appConfig,
+      officialCatalog,
+      en,
+      extraMetadata,
+    );
+    const durationMs = log.duration_ms ?? 0;
+    const firstTokenMs = log.first_token_ms != null ? Number(log.first_token_ms) : null;
+    const firstTextMs = log.first_text_ms != null && log.first_text_ms > 0 ? log.first_text_ms : null;
+    const generationMs = log.generation_duration_ms != null ? Number(log.generation_duration_ms) : null;
+    const generationTps = activityGenerationTps(log);
+    const throughputTps = activityThroughputTps(log);
+    const speedReasonText = resolveSpeedReasonText(log.speed_unmeasurable_reason, label);
+    const segments = buildActivityTimingSegments(durationMs, firstTokenMs, generationMs, en, label);
+    const phaseLabel = resolveEndpointPhaseLabel(log, en);
+    const purposeMeta = resolveActivityPurposeMeta(log, storeSessions, en, label);
+    const routeMeta = resolveActivityRouteMeta(log, tokenMetrics.identity, extraMetadata);
+
+    return {
+      statusMeta,
+      tokenMetrics,
+      durationMs,
+      firstTokenMs,
+      firstTextMs,
+      generationMs,
+      generationTps,
+      throughputTps,
+      speedReasonText,
+      segments,
+      phaseLabel,
+      purposeMeta,
+      routeMeta,
+    };
+  }, [log, appConfig, officialCatalog, storeSessions, en, s]);
+
+  return { detailVm, en, s, label, isDebugMode };
+}

@@ -67,31 +67,91 @@ export interface ActivityStreamRowProps {
   onCopySessionId?: (sessionId: string, e: React.MouseEvent) => void;
 }
 
-const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
-  item,
-  motionKey,
-  en,
-  isSelected = false,
-  clickable = true,
-  searchTerm = '',
-  copiedSessionId,
-  ariaLabel,
-  variant = 'standalone',
-  density = 'compact',
-  compactActionTier = 'status',
-  hasDatePrefix,
-  embedded = false,
-  hasTimelineSpine = false,
-  isFirstInCluster = false,
-  isLastInCluster = false,
-  labels,
-  onClick,
-  selectKey,
-  onSelect,
-  onCopySessionId,
-}) => {
-  const handleRowClick =
-    onClick ?? (onSelect && selectKey !== undefined ? () => onSelect(selectKey) : undefined);
+function CompactSessionTitle({ item, en, copiedSessionId, onCopySessionId, shortClientLabel, highlight, showClientPrefix }:
+  Pick<ActivityStreamRowProps, 'item' | 'en' | 'copiedSessionId' | 'onCopySessionId'> & {
+    shortClientLabel: string;
+    highlight: (text: string) => React.ReactNode;
+    showClientPrefix: boolean;
+  }
+) {
+  const titleContent = item.sessionTitle ? (
+    highlight(item.sessionTitle)
+  ) : showClientPrefix ? null : (
+    <span className="text-[var(--studio-text-tertiary)]">
+      {en ? 'Untitled session' : '未命名会话'}
+    </span>
+  );
+  if (!titleContent && !showClientPrefix) return null;
+
+  const hoverWorkspace = showClientPrefix ? item.workspaceName : undefined;
+  const plainTitleTooltip = buildSessionTitleHoverText(item.sessionTitle, hoverWorkspace, en);
+
+  const titleTrigger =
+    item.sessionId && onCopySessionId && titleContent ? (
+      <ActivitySessionCopyButton
+        sessionId={item.sessionId}
+        en={en}
+        copied={copiedSessionId === item.sessionId}
+        isPrivacyMode={item.isPrivacyMode}
+        sessionTitle={item.sessionTitle}
+        hoverWorkspace={hoverWorkspace}
+        titleNode={titleContent}
+        spanClassName="font-medium"
+        onCopySessionId={onCopySessionId}
+      />
+    ) : titleContent ? (
+      plainTitleTooltip ? (
+        <StudioTooltip
+          position="above"
+          maxWidth={460}
+          className="min-w-0 flex items-center overflow-hidden"
+          text={plainTitleTooltip}
+        >
+          <span className="truncate text-[var(--studio-text-secondary)] font-medium">{titleContent}</span>
+        </StudioTooltip>
+      ) : (
+        <span className="truncate text-[var(--studio-text-secondary)] font-medium">{titleContent}</span>
+      )
+    ) : null;
+
+  return (
+    <div className="flex items-center gap-1.5 min-w-0 overflow-hidden text-[12.5px]">
+      {showClientPrefix && (
+        <ActivityClientBadge
+          clientKind={item.clientKind}
+          clientLabel={item.clientLabel}
+          shortClientLabel={shortClientLabel}
+          isSubagent={item.isSubagent}
+          en={en}
+          className="text-[var(--studio-text-secondary)]"
+        />
+      )}
+      {titleTrigger && showClientPrefix && (
+        <span className="text-[var(--studio-text-muted)] font-bold shrink-0">·</span>
+      )}
+      {titleTrigger}
+    </div>
+  );
+}
+
+function RowBody(props: ActivityStreamRowProps) {
+  const {
+    item,
+    en,
+    searchTerm = '',
+    copiedSessionId,
+    variant = 'standalone',
+    density = 'compact',
+    compactActionTier = 'status',
+    hasDatePrefix,
+    embedded = false,
+    hasTimelineSpine = false,
+    isFirstInCluster = false,
+    isLastInCluster = false,
+    labels,
+    onCopySessionId,
+    isSelected = false,
+  } = props;
   const highlight = (text: string) => highlightMatch(text, searchTerm);
   const shortClientLabel = resolveShortClientLabel(item.clientKind, item.clientLabel);
   const isClustered = variant === 'clustered';
@@ -117,116 +177,68 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
   const displayTime = formatCompactTimeLabel(item.mainTime);
   const timeTitle = item.dateTimeTitle || `${item.mainTime}${item.millisPart || ''}`;
 
-  const renderSessionTitleNode = (showClientPrefix: boolean) => {
-    const titleContent = item.sessionTitle ? (
-      highlight(item.sessionTitle)
-    ) : showClientPrefix ? null : (
-      <span className="text-[var(--studio-text-tertiary)]">
-        {en ? 'Untitled session' : '未命名会话'}
-      </span>
-    );
-    if (!titleContent && !showClientPrefix) return null;
-
-    const hoverWorkspace = showClientPrefix ? item.workspaceName : undefined;
-    const plainTitleTooltip = buildSessionTitleHoverText(item.sessionTitle, hoverWorkspace, en);
-
-    const titleTrigger =
-      item.sessionId && onCopySessionId && titleContent ? (
-        <ActivitySessionCopyButton
-          sessionId={item.sessionId}
-          en={en}
-          copied={copiedSessionId === item.sessionId}
-          isPrivacyMode={item.isPrivacyMode}
-          sessionTitle={item.sessionTitle}
-          hoverWorkspace={hoverWorkspace}
-          titleNode={titleContent}
-          spanClassName="font-medium"
-          onCopySessionId={onCopySessionId}
-        />
-      ) : titleContent ? (
-        plainTitleTooltip ? (
-          <StudioTooltip
-            position="above"
-            maxWidth={460}
-            className="min-w-0 flex items-center overflow-hidden"
-            text={plainTitleTooltip}
-          >
-            <span className="truncate text-[var(--studio-text-secondary)] font-medium">{titleContent}</span>
-          </StudioTooltip>
-        ) : (
-          <span className="truncate text-[var(--studio-text-secondary)] font-medium">{titleContent}</span>
-        )
-      ) : null;
-
-    return (
-      <div className="flex items-center gap-1.5 min-w-0 overflow-hidden text-[12.5px]">
-        {showClientPrefix && (
-          <ActivityClientBadge
-            clientKind={item.clientKind}
-            clientLabel={item.clientLabel}
-            shortClientLabel={shortClientLabel}
-            isSubagent={item.isSubagent}
-            en={en}
-            className="text-[var(--studio-text-secondary)]"
-          />
-        )}
-        {titleTrigger && showClientPrefix && (
-          <span className="text-[var(--studio-text-muted)] font-bold shrink-0">·</span>
-        )}
-        {titleTrigger}
-      </div>
-    );
+  const shared = {
+    item,
+    meta,
+    en,
+    searchTerm,
+    isFlatTimeline,
+    embedded,
+    hasTimelineSpine,
+    isFirstInCluster,
+    isLastInCluster,
+    displayTime,
+    timeTitle,
+    showClusteredSubagentBadge,
+    subagentBadgeLabel,
+    subagentBadgeTooltip,
+    highlight,
   };
-
-  const rowBody = isCompact ? (
+  return isCompact ? (
     <ActivityCompactRowContent
-      item={item}
-      meta={meta}
-      en={en}
-      searchTerm={searchTerm}
+      {...shared}
       isClustered={isClustered}
-      isFlatTimeline={isFlatTimeline}
-      embedded={embedded}
-      hasTimelineSpine={hasTimelineSpine}
-      isFirstInCluster={isFirstInCluster}
-      isLastInCluster={isLastInCluster}
       hasDatePrefix={hasDatePrefix}
       compactActionTier={compactActionTier}
-      displayTime={displayTime}
-      timeTitle={timeTitle}
-      showClusteredSubagentBadge={showClusteredSubagentBadge}
-      subagentBadgeLabel={subagentBadgeLabel}
-      subagentBadgeTooltip={subagentBadgeTooltip}
-      highlight={highlight}
-      renderSessionTitleNode={renderSessionTitleNode}
+      renderSessionTitleNode={(showClientPrefix) => (
+        <CompactSessionTitle
+          {...props}
+          shortClientLabel={shortClientLabel}
+          highlight={highlight}
+          showClientPrefix={showClientPrefix}
+        />
+      )}
     />
   ) : (
     <ActivityDetailedRowContent
-      item={item}
-      meta={meta}
-      en={en}
-      searchTerm={searchTerm}
+      {...shared}
       copiedSessionId={copiedSessionId}
       shortClientLabel={shortClientLabel}
-      isFlatTimeline={isFlatTimeline}
-      embedded={embedded}
-      hasTimelineSpine={hasTimelineSpine}
-      isFirstInCluster={isFirstInCluster}
-      isLastInCluster={isLastInCluster}
       showSourceAndRoute={showSourceAndRoute}
       showSpineOrDot={showSpineOrDot}
       showModelOnFirstRow={showModelOnFirstRow}
-      displayTime={displayTime}
-      timeTitle={timeTitle}
-      showClusteredSubagentBadge={showClusteredSubagentBadge}
-      subagentBadgeLabel={subagentBadgeLabel}
-      subagentBadgeTooltip={subagentBadgeTooltip}
-      highlight={highlight}
       onCopySessionId={onCopySessionId}
     />
   );
+}
 
-  if (isClustered || isFlatTimeline) {
+const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = (props) => {
+  const {
+    item,
+    motionKey,
+    variant = 'standalone',
+    clickable = true,
+    isSelected,
+    ariaLabel,
+    onClick,
+    onSelect,
+    selectKey,
+  } = props;
+  const handleRowClick =
+    onClick ?? (onSelect && selectKey !== undefined ? () => onSelect(selectKey) : undefined);
+  const rowBody = <RowBody {...props} />;
+
+  if (variant !== 'standalone') {
     return (
       <div
         data-log-item="true"
@@ -256,7 +268,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = ({
         className={`@container w-full rounded-xl border bg-[var(--md-sys-color-surface)] shadow-2xs transition-colors duration-150 overflow-hidden ${
           isSelected
             ? 'ring-2 ring-[var(--md-sys-color-primary)] border-[var(--md-sys-color-primary)]'
-            : meta.isError
+            : item.statusTone === 'error'
               ? 'border-[var(--studio-badge-error-border)]'
               : item.sessionId
                 ? 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] hover:border-[var(--md-sys-color-primary)]/45'

@@ -1,35 +1,17 @@
-import React, { useEffect, useMemo } from 'react';
-import {
-  AlertTriangle,
-  Braces,
-  Check,
-  Copy,
-  Router,
-  Terminal,
-} from 'lucide-react';
+import React, { useEffect } from 'react';
+import { AlertTriangle, Braces, Check, Copy, Router, Terminal } from 'lucide-react';
 import type { ActivityLog, ActivityPayload } from '../../types';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { StudioDialogScaffold } from '../StudioDialogScaffold';
 import { StudioButton } from '../StudioButton';
 import { StatusBadge } from '../StatusBadge';
-import { useModelStore } from '../../stores/useModelStore';
-import { useSessionStore } from '../../stores/useSessionStore';
-import { activityGenerationTps, activityThroughputTps } from '../../domain/activity/activityRow';
-import { useTranslation } from '../../i18n';
 import { useCopyFeedback } from '../../hooks/useCopyFeedback';
-import { extractToolCalls, resolveEndpointPhaseLabel } from '../../domain/activity/endpointClassifier';
+import { extractToolCalls } from '../../domain/activity/endpointClassifier';
 import { extractActionTarget } from './ActivityStreamRow';
 import {
   buildActivityExportDoc,
-  buildActivityTimingSegments,
   buildCurlCommand,
   exportActivityDetailJson,
-  parseActivityExtraMetadata,
-  resolveActivityPurposeMeta,
-  resolveActivityRouteMeta,
-  resolveActivityStatusMeta,
-  resolveActivityTokenMetrics,
-  resolveSpeedReasonText,
   TEXT_PRIMARY,
   TEXT_TERTIARY,
 } from '../../domain/activity/activityDetailHelpers';
@@ -43,6 +25,7 @@ import {
   ActivityTokenSection,
   ToolProgressBlock,
 } from './ActivityDetailSections';
+import { useActivityDetailModel } from './useActivityDetailModel';
 
 interface ActivityDetailDialogProps {
   log: ActivityLog | null;
@@ -53,6 +36,100 @@ interface ActivityDetailDialogProps {
   onOpenNetworkSettings?: () => void;
 }
 
+type DialogActionsProps = Pick<ActivityDetailDialogProps, 'payload' | 'onClose' | 'onOpenNetworkSettings'> & {
+  log: ActivityLog;
+  isDebugMode: boolean;
+  copiedField: string | null;
+  handleCopy: (text: string, field: string) => void;
+  label: (key: string, fallback: string) => string;
+};
+
+function DialogActions({
+  log, payload, onClose, onOpenNetworkSettings, isDebugMode, copiedField, handleCopy, label,
+}: DialogActionsProps) {
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        {isDebugMode && (
+          <>
+            <StudioButton
+              size="sm"
+              variant="outlined"
+              icon={copiedField === 'curl' ? <Check size={14} /> : <Terminal size={14} />}
+              onClick={() => handleCopy(buildCurlCommand(log, payload), 'curl')}
+            >
+              {copiedField === 'curl'
+                ? label('commonCopied', '已复制')
+                : label('activityDetailCopyCurl', '复制 cURL')}
+            </StudioButton>
+            <StudioButton
+              size="sm"
+              variant="outlined"
+              icon={copiedField === 'json-doc' ? <Check size={14} /> : <Copy size={14} />}
+              onClick={() => handleCopy(buildActivityExportDoc(log, payload), 'json-doc')}
+            >
+              {copiedField === 'json-doc'
+                ? label('commonCopied', '已复制')
+                : label('activityDetailCopyJson', '复制完整 JSON')}
+            </StudioButton>
+            <StudioButton
+              size="sm"
+              variant="outlined"
+              icon={<Braces size={14} />}
+              onClick={() => exportActivityDetailJson(log, payload)}
+            >
+              JSON
+            </StudioButton>
+          </>
+        )}
+        {log.error_message && (
+          <StudioButton
+            size="sm"
+            variant="outlined"
+            icon={<AlertTriangle size={14} />}
+            onClick={() => handleCopy(log.error_message!, 'error-msg')}
+          >
+            {copiedField === 'error-msg'
+              ? label('commonCopied', '已复制')
+              : label('activityDetailCopyError', '复制错误信息')}
+          </StudioButton>
+        )}
+        {log.error_source === 'UPSTREAM_TRANSPORT' && onOpenNetworkSettings && (
+          <StudioButton
+            size="sm"
+            variant="outlined"
+            icon={<Router size={14} />}
+            onClick={() => {
+              onClose();
+              onOpenNetworkSettings();
+            }}
+          >
+            {label('activityDetailOpenNetworkSettings', '打开网络设置')}
+          </StudioButton>
+        )}
+      </div>
+      <StudioButton size="sm" variant="primary" onClick={onClose}>
+        {label('commonClose', '关闭')}
+      </StudioButton>
+    </>
+  );
+}
+
+function useDetailCopyFeedback(logId: string | undefined, label: DialogActionsProps['label']) {
+  const { copiedKey: copiedField, triggerCopy, clear } = useCopyFeedback(1500);
+
+  useEffect(() => {
+    clear();
+  }, [logId, clear]);
+
+  const handleCopy = (text: string, field: string) => {
+    void copyTextToClipboard(text, label('commonCopied', '已复制到剪贴板')).then((ok) => {
+      if (ok) void triggerCopy(field, text);
+    });
+  };
+  return { handleCopy, copiedField };
+}
+
 export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   log,
   payload,
@@ -61,83 +138,12 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   onClose,
   onOpenNetworkSettings,
 }) => {
-  const { copiedKey: copiedField, triggerCopy, clear } = useCopyFeedback(1500);
-  const { s, language } = useTranslation();
-  const isDebugMode = useModelStore((state) => Boolean(state.config?.developer_mode));
-  const appConfig = useModelStore((state) => state.config);
-  const officialCatalog = useModelStore((state) => state.officialCatalog);
-  const storeSessions = useSessionStore((state) => state.sessions);
-  const en = language === 'en-US';
-  const dict: Record<string, string> = s;
-  const label = (key: string, fallback: string) => dict[key] || fallback;
-
-  useEffect(() => {
-    clear();
-  }, [log?.id, clear]);
-
-  const handleCopy = (text: string, field: string) => {
-    void copyTextToClipboard(text, label('commonCopied', '已复制到剪贴板')).then((ok) => {
-      if (ok) void triggerCopy(field, text);
-    });
-  };
-
-  const detailVm = useMemo(() => {
-    if (!log) return null;
-    const statusMeta = resolveActivityStatusMeta(log, label, s.activityStatusFailed);
-    const extraMetadata = parseActivityExtraMetadata(log.extra_metadata_json);
-    const tokenMetrics = resolveActivityTokenMetrics(
-      log,
-      appConfig,
-      officialCatalog,
-      en,
-      extraMetadata,
-    );
-    const durationMs = log.duration_ms ?? 0;
-    const firstTokenMs = log.first_token_ms != null ? Number(log.first_token_ms) : null;
-    const firstTextMs = log.first_text_ms != null && log.first_text_ms > 0 ? log.first_text_ms : null;
-    const generationMs = log.generation_duration_ms != null ? Number(log.generation_duration_ms) : null;
-    const generationTps = activityGenerationTps(log);
-    const throughputTps = activityThroughputTps(log);
-    const speedReasonText = resolveSpeedReasonText(log.speed_unmeasurable_reason, label);
-    const segments = buildActivityTimingSegments(durationMs, firstTokenMs, generationMs, en, label);
-    const phaseLabel = resolveEndpointPhaseLabel(log, en);
-    const purposeMeta = resolveActivityPurposeMeta(log, storeSessions, en, label);
-    const routeMeta = resolveActivityRouteMeta(log, tokenMetrics.identity, extraMetadata);
-
-    return {
-      statusMeta,
-      tokenMetrics,
-      durationMs,
-      firstTokenMs,
-      firstTextMs,
-      generationMs,
-      generationTps,
-      throughputTps,
-      speedReasonText,
-      segments,
-      phaseLabel,
-      purposeMeta,
-      routeMeta,
-    };
-  }, [log, appConfig, officialCatalog, storeSessions, en, s]);
+  const { detailVm, en, s, label, isDebugMode } = useActivityDetailModel(log);
+  const { handleCopy, copiedField } = useDetailCopyFeedback(log?.id, label);
 
   if (!log || !detailVm) return null;
 
-  const {
-    statusMeta,
-    tokenMetrics,
-    durationMs,
-    firstTokenMs,
-    firstTextMs,
-    generationMs,
-    generationTps,
-    throughputTps,
-    speedReasonText,
-    segments,
-    phaseLabel,
-    purposeMeta,
-    routeMeta,
-  } = detailVm;
+  const { statusMeta, phaseLabel, purposeMeta, routeMeta, tokenMetrics } = detailVm;
   const { isPending, statusVariant, statusText } = statusMeta;
 
   return (
@@ -163,70 +169,16 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         </div>
       }
       actions={
-        <>
-          <div className="flex flex-wrap items-center gap-2">
-            {isDebugMode && (
-              <>
-                <StudioButton
-                  size="sm"
-                  variant="outlined"
-                  icon={copiedField === 'curl' ? <Check size={14} /> : <Terminal size={14} />}
-                  onClick={() => handleCopy(buildCurlCommand(log, payload), 'curl')}
-                >
-                  {copiedField === 'curl'
-                    ? label('commonCopied', '已复制')
-                    : label('activityDetailCopyCurl', '复制 cURL')}
-                </StudioButton>
-                <StudioButton
-                  size="sm"
-                  variant="outlined"
-                  icon={copiedField === 'json-doc' ? <Check size={14} /> : <Copy size={14} />}
-                  onClick={() => handleCopy(buildActivityExportDoc(log, payload), 'json-doc')}
-                >
-                  {copiedField === 'json-doc'
-                    ? label('commonCopied', '已复制')
-                    : label('activityDetailCopyJson', '复制完整 JSON')}
-                </StudioButton>
-                <StudioButton
-                  size="sm"
-                  variant="outlined"
-                  icon={<Braces size={14} />}
-                  onClick={() => exportActivityDetailJson(log, payload)}
-                >
-                  JSON
-                </StudioButton>
-              </>
-            )}
-            {log.error_message && (
-              <StudioButton
-                size="sm"
-                variant="outlined"
-                icon={<AlertTriangle size={14} />}
-                onClick={() => handleCopy(log.error_message!, 'error-msg')}
-              >
-                {copiedField === 'error-msg'
-                  ? label('commonCopied', '已复制')
-                  : label('activityDetailCopyError', '复制错误信息')}
-              </StudioButton>
-            )}
-            {log.error_source === 'UPSTREAM_TRANSPORT' && onOpenNetworkSettings && (
-              <StudioButton
-                size="sm"
-                variant="outlined"
-                icon={<Router size={14} />}
-                onClick={() => {
-                  onClose();
-                  onOpenNetworkSettings();
-                }}
-              >
-                {label('activityDetailOpenNetworkSettings', '打开网络设置')}
-              </StudioButton>
-            )}
-          </div>
-          <StudioButton size="sm" variant="primary" onClick={onClose}>
-            {label('commonClose', '关闭')}
-          </StudioButton>
-        </>
+        <DialogActions
+          log={log}
+          payload={payload}
+          onClose={onClose}
+          onOpenNetworkSettings={onOpenNetworkSettings}
+          isDebugMode={isDebugMode}
+          copiedField={copiedField}
+          handleCopy={handleCopy}
+          label={label}
+        />
       }
     >
       <ActivityPurposeSection
@@ -249,19 +201,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         copiedField={copiedField}
       />
 
-      <ActivityTimingSection
-        log={log}
-        isPending={isPending}
-        durationMs={durationMs}
-        firstTokenMs={firstTokenMs}
-        firstTextMs={firstTextMs}
-        generationMs={generationMs}
-        generationTps={generationTps}
-        throughputTps={throughputTps}
-        speedReasonText={speedReasonText}
-        segments={segments}
-        label={label}
-      />
+      <ActivityTimingSection {...detailVm} log={log} isPending={isPending} label={label} />
 
       <ActivityRouteSection
         log={log}
