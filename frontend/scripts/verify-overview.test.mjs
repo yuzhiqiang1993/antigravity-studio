@@ -144,6 +144,23 @@ test('overview errors retain hosts and invalid host payloads do not block sessio
   assert.equal(useOverviewStore.getState().hostsError, null);
 });
 
+test('a late summary cannot overwrite the latest summary or trigger another overview read', async () => {
+  const store = useOverviewStore.getState();
+  const oldSummary = deferred();
+  let overviewReads = 0;
+  StudioApi.getOverviewData = async () => { overviewReads++; return { hosts: installedHosts }; };
+  StudioApi.getSummary = () => oldSummary.promise;
+  const pending = store.fetchSummary();
+
+  StudioApi.getSummary = async () => ({ total_requests: 2 });
+  await store.fetchSummary();
+  oldSummary.resolve({ total_requests: 1 });
+  await pending;
+
+  assert.equal(useOverviewStore.getState().summary.total_requests, 2);
+  assert.equal(overviewReads, 1);
+});
+
 test('host writes share freshness across both endpoints without suppressing overview sessions', async () => {
   const store = useOverviewStore.getState();
   const oldOverview = deferred();
