@@ -1,9 +1,7 @@
 package catalog
 
 import (
-	"encoding/json"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -59,9 +57,7 @@ func InjectCustomModels(root map[string]any, cfg *model.AppConfig, officialOccup
 		container["models"] = map[string]any{}
 	}
 
-	updated := appendCatalogEntries(container, entries)
-	withRoles := injectRoleReferences(updated, entries)
-	final := injectTieredReferences(withRoles, entries, cfg)
+	final := mergeCatalogEntries(container, entries)
 
 	if nestedKey == "response" {
 		root["response"] = final
@@ -113,9 +109,7 @@ func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig) (strin
 		hasResponse = true
 	}
 
-	updated := appendCatalogEntries(container, entries)
-	withRoles := injectRoleReferences(updated, entries)
-	final := injectTieredReferences(withRoles, entries, cfg)
+	final := mergeCatalogEntries(container, entries)
 
 	if hasResponse {
 		root["response"] = final
@@ -260,9 +254,9 @@ func buildCatalogEntry(
 		"supportsVideo":              slices.Contains(capabilities.InputModalities, model.ModelModalityVideo),
 		"supportsTools":              capabilities.Tools,
 		"supportsThinking":           capabilities.Reasoning.Supported != nil && *capabilities.Reasoning.Supported,
-		"roles":                      rolesToLower(capabilities.Roles),
-		"inputModalities":            modalitiesToLower(capabilities.InputModalities),
-		"outputModalities":           modalitiesToLower(capabilities.OutputModalities),
+		"roles":                      lowerCatalogValues(capabilities.Roles),
+		"inputModalities":            lowerCatalogValues(capabilities.InputModalities),
+		"outputModalities":           lowerCatalogValues(capabilities.OutputModalities),
 		"supportedMimeTypes":         mimeTypeMap(capabilities.InputMimeTypes),
 		"supportedGenerationMethods": []string{"generateContent", "streamGenerateContent"},
 	}
@@ -301,219 +295,6 @@ func buildCatalogEntry(
 	}
 
 	return entry
-}
-
-// appendCatalogEntries 把条目合入目录容器。
-func appendCatalogEntries(container map[string]any, entries []map[string]any) map[string]any {
-	switch models := container["models"].(type) {
-	case []any:
-		var arrayEntries []map[string]any
-		for _, e := range entries {
-			if catalogKeyOf(e) == "" || !strings.HasSuffix(catalogKeyOf(e), "-tiered") {
-				arrayEntries = append(arrayEntries, e)
-			}
-		}
-		existing := make(map[string]bool, len(models))
-		for _, item := range models {
-			if m, ok := item.(map[string]any); ok {
-				if id := catalogModelIDOf(m); id != "" {
-					existing[id] = true
-				}
-			}
-		}
-		var additions []any
-		for _, e := range arrayEntries {
-			if id := catalogModelIDOf(e); id != "" && existing[id] {
-				continue
-			}
-			additions = append(additions, e)
-		}
-		out := cloneMap(container)
-		out["models"] = append(append([]any{}, models...), additions...)
-		return out
-
-	case map[string]any:
-		updated := cloneMap(models)
-		for _, e := range entries {
-			key := entryKeyOf(e)
-			if key == "" {
-				continue
-			}
-			trimmed := make(map[string]any, len(e))
-			for k, v := range e {
-				if k == "id" || k == "name" {
-					continue
-				}
-				trimmed[k] = v
-			}
-			updated[key] = trimmed
-		}
-		out := cloneMap(container)
-		out["models"] = updated
-		return out
-
-	default:
-		out := cloneMap(container)
-		var items []any
-		for _, e := range entries {
-			items = append(items, e)
-		}
-		out["models"] = items
-		return out
-	}
-}
-
-// injectRoleReferences 把 agent / image_generation 角色条目写入排序分组。
-func injectRoleReferences(container map[string]any, entries []map[string]any) map[string]any {
-	out := cloneMap(container)
-
-	var roleEntries []map[string]any
-	for _, e := range entries {
-		if key := catalogKeyOf(e); key == "" || !strings.HasSuffix(key, "-tiered") {
-			roleEntries = append(roleEntries, e)
-		}
-	}
-	if len(roleEntries) == 0 {
-		return out
-	}
-
-	agentIDs := entryIDsWithRole(roleEntries, "agent")
-	imageIDs := entryIDsWithRole(roleEntries, "image_generation")
-	nonAgentIDs := entryIDsWithoutRole(roleEntries, "agent")
-
-	sorts, ok := out["agentModelSorts"].([]any)
-	if !ok {
-		return out
-	}
-	if len(agentIDs) == 0 {
-		return out
-	}
-
-	for i, raw := range sorts {
-		sortObject, ok := raw.(map[string]any)
-		if !ok {
-			continue
-		}
-		groups, ok := sortObject["groups"].([]any)
-		if !ok {
-			continue
-		}
-		newGroups := make([]any, 0, len(groups))
-		for _, g := range groups {
-			groupObject, ok := g.(map[string]any)
-			if !ok {
-				newGroups = append(newGroups, g)
-				continue
-			}
-			current := toStringList(groupObject["modelIds"])
-			current = removeAllStrings(current, nonAgentIDs)
-			for _, id := range agentIDs {
-				if !slices.Contains(current, id) {
-					current = append(current, id)
-				}
-			}
-			newGroup := cloneMap(groupObject)
-			newGroup["modelIds"] = current
-			newGroups = append(newGroups, newGroup)
-		}
-		newSort := cloneMap(sortObject)
-		newSort["groups"] = newGroups
-		sorts[i] = newSort
-	}
-
-	out["agentModelSorts"] = sorts
-	_ = imageIDs
-	return out
-}
-
-// injectTieredReferences 写入自定义分层档位引用（不再篡改官方 flash/pro/flashLite 档位）。
-func injectTieredReferences(container map[string]any, entries []map[string]any, _ *model.AppConfig) map[string]any {
-	if _, ok := container["models"].(map[string]any); !ok {
-		return container
-	}
-
-	var tieredIDs []string
-	for _, e := range entries {
-		key := catalogKeyOf(e)
-		if strings.HasSuffix(key, "-tiered") {
-			if !slices.Contains(tieredIDs, key) {
-				tieredIDs = append(tieredIDs, key)
-			}
-		}
-	}
-
-	if len(tieredIDs) == 0 {
-		return container
-	}
-
-	out := cloneMap(container)
-	current, _ := out["tieredModelIds"].(map[string]any)
-	if current == nil {
-		current = map[string]any{}
-	} else {
-		current = cloneMap(current)
-	}
-
-	existing := toStringList(current["custom"])
-	for _, id := range tieredIDs {
-		if !slices.Contains(existing, id) {
-			existing = append(existing, id)
-		}
-	}
-	current["custom"] = existing
-
-	out["tieredModelIds"] = current
-	return out
-}
-
-// checkpointPayloadMap 生成检查点配置的核心 JSON 载荷映射。
-func checkpointPayloadMap(policy *model.ModelCompressionPolicy) map[string]any {
-	payload := map[string]any{
-		"enabled":                        policy.Enabled,
-		"checkpoint_model":               policy.CheckpointModel,
-		"strategy":                       policy.Strategy,
-		"max_overhead_ratio":             policy.MaxOverheadRatio,
-		"use_last_planner_model":         policy.UseLastPlannerModel,
-		"is_sync":                        policy.IsSync,
-		"max_user_requests":              policy.MaxUserRequests,
-		"include_last_user_message":      policy.IncludeLastUserMessage,
-		"include_conversation_log":       policy.IncludeConversationLog,
-		"include_running_task_snapshots": policy.IncludeRunningTaskSnapshots,
-		"include_subagent_snapshots":     policy.IncludeSubagentSnapshots,
-		"include_artifact_snapshots":     policy.IncludeArtifactSnapshots,
-		"retry_config": map[string]any{
-			"max_retries":               policy.RetryConfig.MaxRetries,
-			"initial_sleep_duration_ms": policy.RetryConfig.InitialSleepDurationMs,
-			"exponential_multiplier":    policy.RetryConfig.ExponentialMultiplier,
-			"include_error_feedback":    policy.RetryConfig.IncludeErrorFeedback,
-		},
-		"token_threshold":   fmt.Sprintf("%d", policy.TokenThreshold),
-		"max_token_limit":   fmt.Sprintf("%d", policy.MaxTokenLimit),
-		"max_output_tokens": fmt.Sprintf("%d", policy.MaxOutputTokens),
-	}
-	if strings.TrimSpace(policy.MovingWindowSize) != "" {
-		payload["moving_window_size"] = policy.MovingWindowSize
-	}
-	if policy.UseModelReportedTokenCount {
-		payload["use_model_reported_token_count"] = true
-	}
-	if policy.SessionSummaryPromptOverride != "" {
-		payload["session_summary_prompt_override"] = policy.SessionSummaryPromptOverride
-	}
-	return payload
-}
-
-// checkpointExperiments 生成压缩策略的 modelExperiments 载荷。
-func checkpointExperiments(policy *model.ModelCompressionPolicy) map[string]any {
-	payload := checkpointPayloadMap(policy)
-	encoded, _ := json.Marshal(payload)
-	return map[string]any{
-		"experiments": map[string]any{
-			"CASCADE_USE_EXPERIMENT_CHECKPOINTER": map[string]any{
-				"stringValue": string(encoded),
-			},
-		},
-	}
 }
 
 // providerModelProvider 把协议映射为目录侧的 modelProvider 常量。
@@ -591,18 +372,10 @@ func numericFromAny(v any) (int, bool) {
 	return 0, false
 }
 
-func rolesToLower(roles []model.ModelRole) []string {
-	out := make([]string, 0, len(roles))
-	for _, r := range roles {
-		out = append(out, strings.ToLower(string(r)))
-	}
-	return out
-}
-
-func modalitiesToLower(modalities []model.ModelModality) []string {
-	out := make([]string, 0, len(modalities))
-	for _, m := range modalities {
-		out = append(out, strings.ToLower(string(m)))
+func lowerCatalogValues[T ~string](values []T) []string {
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		out = append(out, strings.ToLower(string(v)))
 	}
 	return out
 }
@@ -616,100 +389,4 @@ func mimeTypeMap(mimes []string) map[string]any {
 		out[m] = true
 	}
 	return out
-}
-
-// catalogKeyOf 返回条目的 catalogKey，优先 catalogKey 字段。
-func catalogKeyOf(entry map[string]any) string {
-	if v, ok := entry["catalogKey"].(string); ok {
-		return v
-	}
-	return catalogModelIDOf(entry)
-}
-
-// catalogModelIDOf 返回条目的目录模型 ID。
-func catalogModelIDOf(entry map[string]any) string {
-	if v, ok := entry["id"].(string); ok {
-		return model.NormalizeModelID(v)
-	}
-	return ""
-}
-
-// entryKeyOf 返回条目在 models 字典中的键。
-func entryKeyOf(entry map[string]any) string {
-	if v, ok := entry["catalogKey"].(string); ok && v != "" {
-		return v
-	}
-	if v, ok := entry["id"].(string); ok && v != "" {
-		return v
-	}
-	return catalogModelIDOf(entry)
-}
-
-func entryIDsWithRole(entries []map[string]any, role string) []string {
-	var out []string
-	for _, e := range entries {
-		if entryHasRole(e, role) {
-			if id := entryKeyOf(e); id != "" {
-				out = append(out, id)
-			}
-		}
-	}
-	return out
-}
-
-func entryIDsWithoutRole(entries []map[string]any, role string) []string {
-	var out []string
-	for _, e := range entries {
-		if !entryHasRole(e, role) {
-			if id := entryKeyOf(e); id != "" {
-				out = append(out, id)
-			}
-		}
-	}
-	return out
-}
-
-func entryHasRole(entry map[string]any, role string) bool {
-	for _, r := range toStringList(entry["roles"]) {
-		if strings.EqualFold(r, role) {
-			return true
-		}
-	}
-	return false
-}
-
-func toStringList(v any) []string {
-	switch raw := v.(type) {
-	case []string:
-		return append([]string{}, raw...)
-	case []any:
-		out := make([]string, 0, len(raw))
-		for _, item := range raw {
-			if s, ok := item.(string); ok {
-				out = append(out, s)
-			}
-		}
-		return out
-	}
-	return nil
-}
-
-func removeAllStrings(list []string, removals []string) []string {
-	if len(removals) == 0 {
-		return list
-	}
-	out := make([]string, 0, len(list))
-	for _, item := range list {
-		if !slices.Contains(removals, item) {
-			out = append(out, item)
-		}
-	}
-	return out
-}
-
-func cloneMap(src map[string]any) map[string]any {
-	if src == nil {
-		return map[string]any{}
-	}
-	return maps.Clone(src)
 }

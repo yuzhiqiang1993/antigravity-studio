@@ -169,11 +169,9 @@ func singleAccountAllowedByModelPriority(
 type modelDispatchPlan struct {
 	candidates    []model.AccountInfo
 	fallback      *model.AccountSelectionDecision
-	activeBase    model.AccountSelectionStrategy
 	routingID     string
 	family        string
 	minPercent    int
-	host          *model.AccountInfo
 	usedRule      bool
 	reasonComment string
 }
@@ -191,12 +189,12 @@ func (p *AccountPool) prepareModelDispatchPipeline(
 
 	activePoolAccounts := excludeFailedAccounts(allAccounts, dCtx)
 	if len(activePoolAccounts) == 0 {
-		return modelDispatchPlan{activeBase: baseStrategy, host: host}
+		return modelDispatchPlan{}
 	}
 
 	routingID, valid := routingModelID(activePoolAccounts, quotas, dCtx.ModelID)
 	if !valid {
-		return modelDispatchPlan{activeBase: baseStrategy, host: host}
+		return modelDispatchPlan{}
 	}
 
 	family := ResolveQuotaFamily(routingID)
@@ -212,75 +210,40 @@ func (p *AccountPool) prepareModelDispatchPipeline(
 		preferredMap, hasRule = resolvePreferredAccountsForModel(allAccounts, quotas, dCtx.ModelID, routingID, relayCfg)
 	}
 
+	plan := modelDispatchPlan{routingID: routingID, family: family, minPercent: minPercent, usedRule: hasRule}
 	if !hasRule {
-		candidates := filterEligibleCandidates(
-			allAccounts,
-			quotas,
-			dCtx,
-			relayCfg,
-			p.cooldownTracker,
-			p.circuitBreaker,
-			allowRelaxed,
-			excludeActiveHosts,
-		)
-		if allowRelaxed {
-			candidates = filterCandidatesWithKnownQuota(candidates, quotas)
-			candidates = prioritizeHostCandidate(candidates, dCtx.HostAccountID)
-		}
-		comment := "unconfigured"
+		plan.reasonComment = "unconfigured"
 		if ignorePolicy {
-			comment = "auxiliary-fallback"
+			plan.reasonComment = "auxiliary-fallback"
 		}
-		if len(candidates) > 0 {
-			return modelDispatchPlan{
-				candidates:    candidates,
-				activeBase:    baseStrategy,
-				routingID:     routingID,
-				family:        family,
-				minPercent:    minPercent,
-				host:          host,
-				reasonComment: comment,
+		plan.candidates, plan.fallback = p.baseSelectionCandidates(allAccounts, quotas, dCtx, relayCfg, baseStrategy, host, family)
+		return plan
+	}
+	opts := selectionAdmissionOptions(dCtx, relayCfg, quotas, routingID, p.cooldownTracker, p.circuitBreaker, allowRelaxed, excludeActiveHosts)
+	allowFallback := relayCfg.AllowModelPriorityFallback()
+	plan.candidates, plan.reasonComment = preferredDispatchCandidates(activePoolAccounts, preferredMap, opts, allowFallback)
+	if len(plan.candidates) != 0 || !allowRelaxed {
+		return plan
+	}
+	plan.fallback = p.selectLastGaspFallbackSubset(host, allAccounts, quotas, family, relayCfg, dCtx, preferredMap)
+	if plan.fallback != nil {
+		plan.reasonComment = "preferred-lastgasp"
+		return plan
+	}
+	if allowFallback {
+		others := buildNonPreferredAccountSet(allAccounts, preferredMap)
+		if len(others) > 0 {
+			plan.fallback = p.selectLastGaspFallbackSubset(host, allAccounts, quotas, family, relayCfg, dCtx, others)
+			if plan.fallback != nil {
+				plan.reasonComment = "fallback"
 			}
 		}
-		if allowRelaxed {
-			if fb := p.selectLastGaspFallback(host, allAccounts, quotas, family, relayCfg, dCtx); fb != nil {
-				return modelDispatchPlan{
-					fallback:      fb,
-					activeBase:    baseStrategy,
-					routingID:     routingID,
-					family:        family,
-					minPercent:    minPercent,
-					host:          host,
-					reasonComment: comment,
-				}
-			}
-		}
-		return modelDispatchPlan{
-			activeBase:    baseStrategy,
-			routingID:     routingID,
-			family:        family,
-			minPercent:    minPercent,
-			host:          host,
-			reasonComment: comment,
-		}
 	}
+	return plan
+}
 
-	opts := AdmissionOptions{
-		ModelID:               dCtx.ModelID,
-		RoutingModelID:        routingID,
-		QuotaFamily:           family,
-		HostAccountID:         dCtx.HostAccountID,
-		ActiveHostMap:         buildActiveHostAccountMap(dCtx.ActiveHostIDs, excludeActiveHosts),
-		ExcludedMap:           buildExcludedAccountMap(relayCfg.ExcludedAccountIDs),
-		PoolQuotas:            quotas,
-		Tracker:               p.cooldownTracker,
-		Breaker:               p.circuitBreaker,
-		MinPercent:            minPercent,
-		NowSec:                time.Now().Unix(),
-		ExcludeActiveHosts:    excludeActiveHosts,
-		StrictWeeklySelection: !allowRelaxed,
-	}
-
+func preferredDispatchCandidates(activePoolAccounts []model.AccountInfo, preferredMap map[string]bool, opts AdmissionOptions, allowFallback bool) ([]model.AccountInfo, string) {
+	allowRelaxed := !opts.StrictWeeklySelection
 	var preferredStrict, fallbackStrict []model.AccountInfo
 	var preferredRelaxed, fallbackRelaxed []model.AccountInfo
 	for _, acc := range activePoolAccounts {
@@ -293,7 +256,7 @@ func (p *AccountPool) prepareModelDispatchPipeline(
 				fallbackStrict = append(fallbackStrict, acc)
 			}
 		}
-		if allowRelaxed && res.PassedStage3 && !opts.ExcludedMap[acc.ID] && HasFiveHourQuotaRemaining(res.Snapshot, family, false) {
+		if allowRelaxed && res.PassedStage3 && !opts.ExcludedMap[acc.ID] && HasFiveHourQuotaRemaining(res.Snapshot, opts.QuotaFamily, false) {
 			if isPref {
 				preferredRelaxed = append(preferredRelaxed, acc)
 			} else {
@@ -306,8 +269,8 @@ func (p *AccountPool) prepareModelDispatchPipeline(
 		if !allowRelaxed || len(list) == 0 {
 			return list
 		}
-		list = filterCandidatesWithKnownQuota(list, quotas)
-		return prioritizeHostCandidate(list, dCtx.HostAccountID)
+		list = filterCandidatesWithKnownQuota(list, opts.PoolQuotas)
+		return prioritizeHostCandidate(list, opts.HostAccountID)
 	}
 
 	preferredStrict = normalizeBucket(preferredStrict)
@@ -315,74 +278,19 @@ func (p *AccountPool) prepareModelDispatchPipeline(
 	preferredRelaxed = normalizeBucket(preferredRelaxed)
 	fallbackRelaxed = normalizeBucket(fallbackRelaxed)
 
-	allowFallback := relayCfg.AllowModelPriorityFallback()
-	buildPlan := func(list []model.AccountInfo, comment string) modelDispatchPlan {
-		return modelDispatchPlan{
-			candidates:    list,
-			activeBase:    baseStrategy,
-			routingID:     routingID,
-			family:        family,
-			minPercent:    minPercent,
-			host:          host,
-			usedRule:      true,
-			reasonComment: comment,
-		}
-	}
-
 	if len(preferredStrict) > 0 {
-		return buildPlan(preferredStrict, "preferred")
+		return preferredStrict, "preferred"
 	}
 	if allowFallback && len(fallbackStrict) > 0 {
-		return buildPlan(fallbackStrict, "fallback-borrow")
+		return fallbackStrict, "fallback-borrow"
 	}
 	if len(preferredRelaxed) > 0 {
-		return buildPlan(preferredRelaxed, "preferred-relaxed")
+		return preferredRelaxed, "preferred-relaxed"
 	}
 	if allowFallback && len(fallbackRelaxed) > 0 {
-		return buildPlan(fallbackRelaxed, "fallback-borrow")
+		return fallbackRelaxed, "fallback-borrow"
 	}
-
-	if allowRelaxed {
-		if fb := p.selectLastGaspFallbackSubset(host, allAccounts, quotas, family, relayCfg, dCtx, preferredMap); fb != nil {
-			return modelDispatchPlan{
-				fallback:      fb,
-				activeBase:    baseStrategy,
-				routingID:     routingID,
-				family:        family,
-				minPercent:    minPercent,
-				host:          host,
-				usedRule:      true,
-				reasonComment: "preferred-lastgasp",
-			}
-		}
-		if allowFallback {
-			otherSet := buildNonPreferredAccountSet(allAccounts, preferredMap)
-			if len(otherSet) > 0 {
-				if fb := p.selectLastGaspFallbackSubset(host, allAccounts, quotas, family, relayCfg, dCtx, otherSet); fb != nil {
-					return modelDispatchPlan{
-						fallback:      fb,
-						activeBase:    baseStrategy,
-						routingID:     routingID,
-						family:        family,
-						minPercent:    minPercent,
-						host:          host,
-						usedRule:      true,
-						reasonComment: "fallback",
-					}
-				}
-			}
-		}
-	}
-
-	return modelDispatchPlan{
-		activeBase:    baseStrategy,
-		routingID:     routingID,
-		family:        family,
-		minPercent:    minPercent,
-		host:          host,
-		usedRule:      true,
-		reasonComment: "exhausted",
-	}
+	return nil, "exhausted"
 }
 
 func buildNonPreferredAccountSet(allAccounts []model.AccountInfo, preferredMap map[string]bool) map[string]bool {

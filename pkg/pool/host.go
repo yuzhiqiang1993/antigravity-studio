@@ -10,10 +10,8 @@ import (
 // 优先使用显式 HostAccountID，其次按 HostAccountEmail 大小写不敏感匹配。
 func ResolveHostAccount(accounts []model.AccountInfo, dCtx model.AccountDecisionContext) *model.AccountInfo {
 	if dCtx.HostAccountID != "" {
-		for i := range accounts {
-			if accounts[i].ID == dCtx.HostAccountID {
-				return &accounts[i]
-			}
+		if account := findAccountByID(accounts, dCtx.HostAccountID); account != nil {
+			return account
 		}
 	}
 	if email := strings.TrimSpace(dCtx.HostAccountEmail); email != "" {
@@ -77,4 +75,20 @@ func InferHostAccount(accounts []model.AccountInfo) *model.AccountInfo {
 		return &accounts[0]
 	}
 	return nil
+}
+
+func findAccountByID(accounts []model.AccountInfo, id string) *model.AccountInfo {
+	for i := range accounts {
+		if accounts[i].ID == id {
+			return &accounts[i]
+		}
+	}
+	return nil
+}
+
+func resolveSelectionHost(accounts []model.AccountInfo, dCtx model.AccountDecisionContext) *model.AccountInfo {
+	if dCtx.HostAccountID == "" && strings.TrimSpace(dCtx.HostAccountEmail) == "" {
+		return InferHostAccount(accounts)
+	}
+	return ResolveHostAccount(accounts, dCtx)
 }

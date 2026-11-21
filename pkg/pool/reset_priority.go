@@ -196,11 +196,6 @@ func (s *ResetFirstAccountSelector) SelectNextAfterFailure(
 	quotas map[string]model.AccountQuotaSnapshot,
 	dCtx model.AccountDecisionContext,
 ) (*model.AccountSelectionDecision, error) {
-	var remaining []model.AccountInfo
-	for _, a := range accounts {
-		if a.ID != failedAccountID {
-			remaining = append(remaining, a)
-		}
-	}
+	remaining := accountsWithoutID(accounts, failedAccountID)
 	return s.SelectAccount(ctx, remaining, quotas, dCtx)
 }

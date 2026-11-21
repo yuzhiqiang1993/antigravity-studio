@@ -148,6 +148,7 @@ func excludeFailedAccounts(accounts []model.AccountInfo, dCtx model.AccountDecis
 
 // filterEligibleCandidates 按策略选择是否允许阈值降级与排除其它宿主活跃账号：
 //   - STICKY_SESSION / ROUND_ROBIN：健康池枯竭后退守“5h 仍有剩余”的底池，并排除其它宿主账号；
+//
 // - FAILOVER_RELAY：严格准入，排除其它宿主账号；
 // - RESET_FIRST：严格准入，但全池选举不排除其它宿主账号。
 func filterEligibleCandidates(
@@ -171,23 +172,7 @@ func filterEligibleCandidates(
 		return nil
 	}
 	quotaFamily := ResolveQuotaFamily(routingID)
-	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
-
-	opts := AdmissionOptions{
-		ModelID:               dCtx.ModelID,
-		RoutingModelID:        routingID,
-		QuotaFamily:           quotaFamily,
-		HostAccountID:         dCtx.HostAccountID,
-		ActiveHostMap:         buildActiveHostAccountMap(dCtx.ActiveHostIDs, excludeActiveHosts),
-		ExcludedMap:           buildExcludedAccountMap(cfg.ExcludedAccountIDs),
-		PoolQuotas:            quotas,
-		Tracker:               tracker,
-		Breaker:               breaker,
-		MinPercent:            minPercent,
-		NowSec:                time.Now().Unix(),
-		ExcludeActiveHosts:    excludeActiveHosts,
-		StrictWeeklySelection: !allowRelaxed,
-	}
+	opts := selectionAdmissionOptions(dCtx, cfg, quotas, routingID, tracker, breaker, allowRelaxed, excludeActiveHosts)
 
 	// 记录各阶段存活账号
 	var stage3Pass []model.AccountInfo
@@ -302,4 +287,36 @@ func passStage3CooldownAndBreaker(acc model.AccountInfo, family string, tracker 
 		return false
 	}
 	return true
+}
+
+func selectionAdmissionOptions(dCtx model.AccountDecisionContext, cfg model.AccountPoolRelayConfig, quotas map[string]model.AccountQuotaSnapshot,
+	routingID string, tracker *CooldownTracker, breaker *AccountCircuitBreaker, allowRelaxed, excludeActiveHosts bool,
+) AdmissionOptions {
+	minPercent := effectiveCandidateMinPercent(cfg.CandidateMinPercent)
+
+	return AdmissionOptions{
+		ModelID:               dCtx.ModelID,
+		RoutingModelID:        routingID,
+		QuotaFamily:           ResolveQuotaFamily(routingID),
+		HostAccountID:         dCtx.HostAccountID,
+		ActiveHostMap:         buildActiveHostAccountMap(dCtx.ActiveHostIDs, excludeActiveHosts),
+		ExcludedMap:           buildExcludedAccountMap(cfg.ExcludedAccountIDs),
+		PoolQuotas:            quotas,
+		Tracker:               tracker,
+		Breaker:               breaker,
+		MinPercent:            minPercent,
+		NowSec:                time.Now().Unix(),
+		ExcludeActiveHosts:    excludeActiveHosts,
+		StrictWeeklySelection: !allowRelaxed,
+	}
+}
+
+func accountsWithoutID(accounts []model.AccountInfo, id string) []model.AccountInfo {
+	remaining := make([]model.AccountInfo, 0, len(accounts))
+	for _, acc := range accounts {
+		if acc.ID != id {
+			remaining = append(remaining, acc)
+		}
+	}
+	return remaining
 }

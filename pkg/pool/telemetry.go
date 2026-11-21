@@ -77,15 +77,7 @@ func (t *AccountTelemetryTracker) recordObservation(accountID string, durationMs
 	defer t.mu.Unlock()
 
 	now := time.Now()
-	s, exists := t.stats[accountID]
-	if !exists {
-		s = &accountStats{
-			ewmaLatencyMs:       DefaultBaselineLatencyMs,
-			ewmaSuccessRate:     1.0,
-			lastObservationTime: now,
-		}
-		t.stats[accountID] = s
-	}
+	s := t.statsLocked(accountID, now)
 
 	// 计算时间衰减因子 alpha
 	deltaSeconds := max(now.Sub(s.lastObservationTime).Seconds(), 0.001)
@@ -118,15 +110,7 @@ func (t *AccountTelemetryTracker) RecordFailureSignal(accountID, signalKind stri
 	defer t.mu.Unlock()
 
 	now := time.Now()
-	s, exists := t.stats[accountID]
-	if !exists {
-		s = &accountStats{
-			ewmaLatencyMs:       DefaultBaselineLatencyMs,
-			ewmaSuccessRate:     1.0,
-			lastObservationTime: now,
-		}
-		t.stats[accountID] = s
-	}
+	s := t.statsLocked(accountID, now)
 	switch strings.ToLower(strings.TrimSpace(signalKind)) {
 	case "transport":
 		s.consecutiveTransportFailures++
@@ -213,4 +197,17 @@ func (t *AccountTelemetryTracker) ResetAll() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.stats = make(map[string]*accountStats)
+}
+
+func (t *AccountTelemetryTracker) statsLocked(accountID string, now time.Time) *accountStats {
+	s, exists := t.stats[accountID]
+	if !exists {
+		s = &accountStats{
+			ewmaLatencyMs:       DefaultBaselineLatencyMs,
+			ewmaSuccessRate:     1.0,
+			lastObservationTime: now,
+		}
+		t.stats[accountID] = s
+	}
+	return s
 }
