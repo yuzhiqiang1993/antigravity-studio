@@ -31,6 +31,8 @@ export interface AccountCardHandlers {
   onNavigateToSession: (sessionId: string) => void;
   onDebugAPI: (acc: AccountInfo) => void;
   onOpenAnomaly: (acc: AccountInfo) => void;
+  onReauth: () => void;
+  onOpenExternalUrl: (url: string) => void;
 }
 
 interface AccountCardItemProps {
@@ -196,5 +198,7 @@ function useAccountCardActions(handlers: AccountCardHandlers, acc: AccountInfo, 
     onScreenClaude: () => handlers.onScreenClaude(acc.id),
     onNavigateToSession: hasNavigateToSession ? handlers.onNavigateToSession : null,
     onDebugAPI: isDebugMode ? () => handlers.onDebugAPI(acc) : null,
+    onReauth: handlers.onReauth,
+    onOpenExternalUrl: handlers.onOpenExternalUrl,
   }), [acc, handlers, isDebugMode, hasNavigateToSession]);
 }

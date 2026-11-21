@@ -72,7 +72,9 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         backgroundColor: 'var(--md-sys-color-surface-container, #FFFFFF)',
         borderColor: vm.isServingNow
           ? `color-mix(in srgb, ${vm.primaryColor} 45%, transparent)`
-          : undefined,
+          : vm.isSuspended
+            ? `color-mix(in srgb, var(--studio-status-error, #B91C1C) ${isDark ? 38 : 26}%, var(--md-sys-color-outline-variant))`
+            : undefined,
         boxShadow: vm.isServingNow
           ? `0 4px 16px color-mix(in srgb, ${vm.primaryColor} 18%, transparent)`
           : undefined,

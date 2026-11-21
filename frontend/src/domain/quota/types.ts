@@ -415,6 +415,8 @@ export interface AccountCardActions {
   onWake?: (() => void) | null;
   onScreenClaude?: (() => void) | null;
   onDebugAPI?: (() => void) | null;
+  onReauth?: (() => void) | null;
+  onOpenExternalUrl?: ((url: string) => void) | null;
 }
 
 /** 卡片状态派生：有效 Gemini / Claude 活跃与双模型服务判定 */

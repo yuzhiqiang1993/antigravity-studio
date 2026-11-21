@@ -1,4 +1,5 @@
 import { useMemo, useRef } from 'react';
+import { StudioApi } from '../../ipc/bindings';
 import { useAccountStore } from '../../stores/useAccountStore';
 import { useModelStore } from '../../stores/useModelStore';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
@@ -213,7 +214,7 @@ export function useCardHandlers(
   { setAccountToSwitch, setShowSwitchModal, setAccountForProxy, setShowProxyModal,
     openModelDispatchDialog, setWakeAccountId, setShowWakeModal, setAccountForTags, setShowTagsModal,
     setClaudeScreeningAccountId, setShowClaudeScreeningModal, setDebugAccount, setAccountForAnomaly,
-    setShowAnomalyModal }: ReturnType<typeof useAccountDialogActions>,
+    setShowAnomalyModal, setShowAddModal }: ReturnType<typeof useAccountDialogActions>,
   { handleRefreshSingleAccount, handleCopyToken, handleDeleteAccount, handleTogglePin, handleCopyEmail }: ReturnType<typeof useAccountCommands>
 ) {
   const handlersRef = useRef<AccountCardHandlers>({} as AccountCardHandlers);
@@ -250,6 +251,10 @@ export function useCardHandlers(
       setAccountForAnomaly(acc);
       setShowAnomalyModal(true);
     },
+    onReauth: () => setShowAddModal(true),
+    onOpenExternalUrl: (url) => {
+      void StudioApi.openExternalURL(url).catch(() => { });
+    },
   };
 
   const stableHandlers = useMemo<AccountCardHandlers>(() => ({
@@ -267,6 +272,8 @@ export function useCardHandlers(
     onNavigateToSession: (sid) => handlersRef.current.onNavigateToSession(sid),
     onDebugAPI: (acc) => handlersRef.current.onDebugAPI(acc),
     onOpenAnomaly: (acc) => handlersRef.current.onOpenAnomaly(acc),
+    onReauth: () => handlersRef.current.onReauth(),
+    onOpenExternalUrl: (url) => handlersRef.current.onOpenExternalUrl(url),
   }), []);
   return { stableHandlers };
 }

@@ -425,7 +425,7 @@ function renderPoolDialogs(
 
 function renderAccountMaintenance(
   { showAnomalyModal, accountForAnomaly, quotas, setShowAnomalyModal, setAccountForAnomaly,
-    handleRefreshSingleAccount }: AccountsDialogsHostProps,
+    setShowAddModal, handleRefreshSingleAccount }: AccountsDialogsHostProps,
   { s }: ReturnType<typeof useDialogStrings>
 ) {
   return (
@@ -439,10 +439,12 @@ function renderAccountMaintenance(
               quotas[accountForAnomaly.id],
               s
             ) || {
+              kind: 'error',
               badgeLabel: s.accountsAnomalyBadge || '异常',
               title: s.accountsAnomalyTitle || '账号异常',
+              summary: s.accountsAnomalyErrorSummary || s.accountsAnomalyUnknown || '未知异常',
               rawError: accountForAnomaly.last_error_message || s.accountsAnomalyUnknown || '未知异常',
-              suggestion: s.accountsAnomalyGenericSuggestion || '请尝试重新授权或刷新配额。',
+              suggestion: s.accountsAnomalyGenericSuggestion || '可以试试重新登录账号，或点击「刷新账号」重新同步。',
             }
           }
           accountEmail={accountForAnomaly.profile?.email || accountForAnomaly.id}
@@ -452,6 +454,14 @@ function renderAccountMaintenance(
           }}
           onRefresh={() => {
             if (accountForAnomaly) handleRefreshSingleAccount(accountForAnomaly.id);
+          }}
+          onReauth={() => {
+            setShowAnomalyModal(false);
+            setAccountForAnomaly(null);
+            setShowAddModal(true);
+          }}
+          onOpenExternalUrl={(url) => {
+            void StudioApi.openExternalURL(url).catch(() => { });
           }}
         />
       )}
