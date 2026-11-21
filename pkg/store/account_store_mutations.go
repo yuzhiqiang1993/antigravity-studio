@@ -228,6 +228,7 @@ func (s *AccountStore) commitSwitchedAccount(acc model.AccountInfo, writeMirror 
 		if accounts[i].ID == acc.ID || (accounts[i].Profile.Email != "" && strings.EqualFold(accounts[i].Profile.Email, acc.Profile.Email)) {
 			accounts[i].IsActive = true
 			accounts[i].Status = model.AccountStatusActive
+			accounts[i].LastErrorMessage = nil
 			accounts[i].Tokens = MergeOAuthTokens(accounts[i].Tokens, acc.Tokens)
 			if acc.Profile.Tier != "" {
 				accounts[i].Profile.Tier = acc.Profile.Tier

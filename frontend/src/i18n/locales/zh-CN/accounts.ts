@@ -1,5 +1,6 @@
 export const ZH_ACCOUNTS = {
   accountsNewModelsHint: "已开放 Gemini 4 Argon 和 Opus 5.5",
+  accountsNewModelsHistoricalHint: "此前支持 Gemini 4 Argon 和 Opus 5.5（当前已不可用）",
   accountsGlobalScheduling: "账号池调度",
   accountsModelUsing: "使用中",
   accountsModelAvailable: "可用",

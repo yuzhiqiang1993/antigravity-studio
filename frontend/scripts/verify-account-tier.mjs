@@ -84,6 +84,8 @@ test('tier groups split paid plans from unusable accounts', () => {
 
 test('tier groups mark forbidden, expired and tier-less accounts unavailable', () => {
   assert.equal(resolveTierGroup(null, 'EXPIRED'), 'UNAVAILABLE');
+  assert.equal(resolveTierGroup(null, 'ERROR'), 'UNAVAILABLE');
+  assert.equal(resolveTierGroup({ paidTierId: 'g1-pro-tier' }, 'ERROR'), 'UNAVAILABLE');
   assert.equal(resolveTierGroup({ paidTierId: 'g1-pro-tier', errorMessage: 'token expired' }), 'UNAVAILABLE');
   assert.equal(resolveTierGroup({ paidTierId: 'g1-pro-tier', isForbidden: true }), 'UNAVAILABLE');
   assert.equal(resolveTierGroup({ paidTierId: 'g1-pro-tier' }, 'EXPIRED'), 'UNAVAILABLE');

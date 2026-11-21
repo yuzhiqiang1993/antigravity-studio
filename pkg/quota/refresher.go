@@ -189,9 +189,19 @@ func (r *Refresher) fetchAndCommit(ctx context.Context, account model.AccountInf
 	if r.accountStore == nil {
 		return snapshot, fmt.Errorf("account store not initialized")
 	}
-	if existing, ok := r.accountStore.GetQuotaSnapshot(account.ID); ok {
-		preserveAuthoritativeTierEvidence(snapshot, existing)
+	if !snapshot.IsForbidden && !snapshot.IsError {
+		snapshot.HasAdvancedModelsCohort = snapshot.DetectAdvancedModelsCohort()
 	}
+	latestAccount := account
+	if stored, err := r.accountStore.GetAccount(ctx, account.ID); err == nil && stored != nil {
+		latestAccount = *stored
+	}
+	existing, hasExisting := r.accountStore.GetQuotaSnapshot(account.ID)
+	if hasExisting {
+		preserveAuthoritativeTierEvidence(snapshot, existing)
+		preserveHistoricalCohortEvidence(snapshot, existing)
+	}
+	preserveConfirmedSuspensionState(snapshot, latestAccount, existing, hasExisting)
 	if err := r.accountStore.SaveQuotaSnapshot(account.ID, *snapshot); err != nil {
 		return snapshot, err
 	}
@@ -265,6 +275,7 @@ func (r *Refresher) commitCredentialFailure(ctx context.Context, account model.A
 		failed.PaidTierID = existing.PaidTierID
 		failed.PaidTierName = existing.PaidTierName
 		failed.ProChannelTier = existing.ProChannelTier
+		failed.HasAdvancedModelsCohort = existing.HasAdvancedModelsCohort || existing.DetectAdvancedModelsCohort()
 		failed.AICredits = existing.AICredits
 	}
 	if err := r.accountStore.SaveQuotaSnapshot(account.ID, failed); err != nil {
@@ -362,4 +373,86 @@ func preserveAuthoritativeTierEvidence(snapshot *model.AccountQuotaSnapshot, exi
 		credits := *existing.AICredits
 		snapshot.AICredits = &credits
 	}
+}
+
+// preserveHistoricalCohortEvidence 在账号命中封禁（403）或同步错误导致模型列表被清空时，
+// 从旧快照继承「曾开放高级模型」的只读展示标记，以及在阶段 1 直接 403 时补齐已有订阅层级证据。
+func preserveHistoricalCohortEvidence(snapshot *model.AccountQuotaSnapshot, existing model.AccountQuotaSnapshot) {
+	if snapshot == nil || (!snapshot.IsForbidden && !snapshot.IsError) {
+		return
+	}
+	if existing.HasAdvancedModelsCohort || existing.DetectAdvancedModelsCohort() {
+		snapshot.HasAdvancedModelsCohort = true
+	}
+	if !snapshot.IsForbidden {
+		return
+	}
+	// 若阶段 1 loadCodeAssist 直接 403，未取回任何层级信息，则沿用旧快照的订阅层级供卡片展示。
+	hasNewTierEvidence := snapshot.IsPro ||
+		(snapshot.Tier != "" && snapshot.Tier != model.TierFree) ||
+		strings.TrimSpace(snapshot.PaidTierID) != "" ||
+		strings.TrimSpace(snapshot.PaidTierName) != "" ||
+		strings.TrimSpace(snapshot.IneligibleReason) != ""
+	if hasNewTierEvidence {
+		return
+	}
+	existingPaidID := strings.TrimSpace(existing.PaidTierID)
+	hasExistingPaid := existing.IsPro ||
+		existing.Tier == model.TierPro ||
+		existing.Tier == model.TierUltra ||
+		existing.Tier == model.TierEnterprise ||
+		(existingPaidID != "" && !strings.EqualFold(existingPaidID, "free-tier"))
+	if !hasExistingPaid {
+		return
+	}
+	snapshot.Tier = existing.Tier
+	snapshot.IsPro = existing.IsPro
+	snapshot.CurrentTierID = existing.CurrentTierID
+	snapshot.PaidTierID = existing.PaidTierID
+	snapshot.PaidTierName = existing.PaidTierName
+	snapshot.ProChannelTier = existing.ProChannelTier
+	if snapshot.TierName == nil && existing.TierName != nil {
+		name := *existing.TierName
+		snapshot.TierName = &name
+	}
+	if snapshot.AICredits == nil && existing.AICredits != nil {
+		credits := *existing.AICredits
+		snapshot.AICredits = &credits
+	}
+}
+
+// preserveConfirmedSuspensionState 防止已确认 ToS 封禁的账号在手动刷新时被控制面 200 洗白。
+// 控制面（loadCodeAssist / fetchAvailableModels）在封禁后往往仍返回 200，可借此补全订阅层级与
+// HasAdvancedModelsCohort（区分金色/普通 Pro），但仍保持 IsForbidden=true 并清空配额与模型列表，
+// 直到账号通过重新登录等显式操作恢复 ACTIVE 状态。
+func preserveConfirmedSuspensionState(
+	snapshot *model.AccountQuotaSnapshot,
+	account model.AccountInfo,
+	existing model.AccountQuotaSnapshot,
+	hasExisting bool,
+) {
+	if snapshot == nil || snapshot.IsForbidden || snapshot.IsError {
+		return
+	}
+	if account.Status != model.AccountStatusError {
+		return
+	}
+	var fatalErr string
+	if account.LastErrorMessage != nil && IsFatalAccountProbeError(*account.LastErrorMessage, http.StatusForbidden) {
+		fatalErr = *account.LastErrorMessage
+	} else if hasExisting && existing.IsForbidden && existing.ErrorMessage != nil &&
+		IsFatalAccountProbeError(*existing.ErrorMessage, http.StatusForbidden) {
+		fatalErr = *existing.ErrorMessage
+	}
+	if fatalErr == "" {
+		return
+	}
+	if len(snapshot.Models) == 0 && hasExisting && (existing.HasAdvancedModelsCohort || existing.DetectAdvancedModelsCohort()) {
+		snapshot.HasAdvancedModelsCohort = true
+	}
+	snapshot.IsForbidden = true
+	snapshot.IsError = false
+	snapshot.ErrorMessage = &fatalErr
+	snapshot.Models = []model.ModelQuotaInfo{}
+	snapshot.Groups = []model.QuotaGroup{}
 }

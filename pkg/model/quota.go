@@ -1,6 +1,10 @@
 package model
 
-import "strings"
+import (
+	"regexp"
+	"strconv"
+	"strings"
+)
 
 // QuotaWindow 配额统计时间窗口
 type QuotaWindow = string
@@ -51,6 +55,9 @@ type AccountQuotaSnapshot struct {
 	IneligibleReason  string           `json:"ineligibleReason,omitempty"`
 	IneligibleMessage string           `json:"ineligibleMessage,omitempty"`
 	ProChannelTier    ProChannelTier   `json:"proChannelTier"`
+	// HasAdvancedModelsCohort 记录最近一次有效模型列表是否同时开放高级模型（Argon 与高阶 Claude Opus）。
+	// 仅用于在账号被封禁或凭据过期导致 models 清空后保留金色 Pro 徽章区分，不参与调度准入或能力筛选。
+	HasAdvancedModelsCohort bool       `json:"hasAdvancedModelsCohort,omitempty"`
 	AICredits         *float64         `json:"aiCredits,omitempty"`
 	Models            []ModelQuotaInfo `json:"models"`
 	Groups            []QuotaGroup     `json:"groups"`
@@ -112,6 +119,97 @@ func (s *AccountQuotaSnapshot) HasIndependentArgonQuota(isArgon func(ModelQuotaI
 		}
 	}
 	return false
+}
+
+var (
+	argonWordRe       = regexp.MustCompile(`(?i)\bargon\b`)
+	argonNegatedRe    = regexp.MustCompile(`(?i)^not[-_\s]`)
+	windowSuffixRe    = regexp.MustCompile(`(?i)(?:-weekly|-5h|-daily)$`)
+	placeholderIDRe   = regexp.MustCompile(`(?i)^model_placeholder_m\d+$`)
+	argonModelIDRe    = regexp.MustCompile(`(?i)^(?:models/)?(?:gemini|[\w.-]+)-[\w.-]*\bargon\b(?:-(?:low|minimal|medium|mid|high|tiered|thinking|disabled))?$`)
+	claudeOpusModelRe = regexp.MustCompile(`(?i)^(?:models/)?claude-opus-(\d+)(?:[.-](\d+))?(?:-(?:low|minimal|medium|mid|high|tiered|thinking|disabled))?$`)
+)
+
+func isArgonCapabilityModel(q ModelQuotaInfo) bool {
+	lowerID := strings.ToLower(strings.TrimSpace(q.ID))
+	if lowerID == "" || windowSuffixRe.MatchString(lowerID) || placeholderIDRe.MatchString(lowerID) || argonNegatedRe.MatchString(lowerID) {
+		return false
+	}
+	if q.Family != nil && strings.EqualFold(strings.TrimSpace(*q.Family), QuotaGroupGeminiArgon) {
+		return true
+	}
+	if argonModelIDRe.MatchString(lowerID) {
+		return true
+	}
+	display := strings.ToLower(strings.TrimSpace(q.DisplayName))
+	return display != "" && !argonNegatedRe.MatchString(display) && argonWordRe.MatchString(display)
+}
+
+func isModelsCapabilitySupported(models []ModelQuotaInfo) bool {
+	hasEnabled := false
+	for _, m := range models {
+		lowerID := strings.ToLower(strings.TrimSpace(m.ID))
+		if m.Disabled && strings.HasSuffix(lowerID, "-disabled") {
+			return false
+		}
+		if !m.Disabled {
+			hasEnabled = true
+		}
+	}
+	return hasEnabled
+}
+
+// DetectAdvancedModelsCohort 判断有效模型列表是否同时开放 Argon 与最高阶 Claude Opus 能力。
+// 与前端 accountCapabilities().cohort === 'enabled' 保持同口径；封禁或错误快照始终返回 false。
+func (s *AccountQuotaSnapshot) DetectAdvancedModelsCohort() bool {
+	if s == nil || s.IsForbidden || s.IsError || len(s.Models) == 0 {
+		return false
+	}
+	var argonModels []ModelQuotaInfo
+	maxOpusScore := 0
+	type scoredOpus struct {
+		model ModelQuotaInfo
+		score int
+	}
+	var opusCandidates []scoredOpus
+
+	for _, m := range s.Models {
+		if isArgonCapabilityModel(m) {
+			argonModels = append(argonModels, m)
+		}
+		lowerID := strings.ToLower(strings.TrimSpace(m.ID))
+		if lowerID == "" || windowSuffixRe.MatchString(lowerID) || placeholderIDRe.MatchString(lowerID) {
+			continue
+		}
+		match := claudeOpusModelRe.FindStringSubmatch(lowerID)
+		if match == nil {
+			continue
+		}
+		major, _ := strconv.Atoi(match[1])
+		minor := 0
+		if len(match) > 2 && match[2] != "" {
+			minor, _ = strconv.Atoi(match[2])
+		}
+		if major <= 0 || major >= 20 || minor >= 20 {
+			continue
+		}
+		score := 1000 + major*100 + minor*10
+		if score > maxOpusScore {
+			maxOpusScore = score
+		}
+		opusCandidates = append(opusCandidates, scoredOpus{model: m, score: score})
+	}
+
+	if !isModelsCapabilitySupported(argonModels) || maxOpusScore == 0 {
+		return false
+	}
+	var topOpus []ModelQuotaInfo
+	for _, c := range opusCandidates {
+		if c.score == maxOpusScore {
+			topOpus = append(topOpus, c.model)
+		}
+	}
+	return isModelsCapabilitySupported(topOpus)
 }
 
 // QuotaRefreshResult 单个账号配额刷新的结果明细。

@@ -37,7 +37,7 @@ import {
 import { accountSessionStrategy, isWorkingAccountSession } from '../../../domain/quota/accountActivity';
 import { calculateAccountDiagnosis, type AccountUrgencyDiagnosis } from '../displaySorter';
 import { resolveAccountModelAvailability, type AccountModelAvailability } from '../accountModelAvailability';
-import { resolveAccountTierStyle } from '../tierBadge';
+import { hasProAdvancedCohortBadge, resolveAccountTierStyle } from '../tierBadge';
 import {
   SessionBoundBadge,
   StrategyServingBadge,
@@ -349,10 +349,12 @@ function useCardTierPresentation(quotaSnapshot: AccountQuotaSnapshot | null | un
     ENTERPRISE: t('accountsTierEnterprise'),
     FREE: t('accountsTierFree'),
   };
+  const liveCohortEnabled = tier === 'PRO' && capabilities.cohort === 'enabled';
+  const proAdvancedBadge = tier === 'PRO' && hasProAdvancedCohortBadge(quotaSnapshot, capabilities);
   const tierStyle = tier == null
     ? null
     : resolveAccountTierStyle(tier, isDark, {
-      cohortEnabled: capabilities.cohort === 'enabled',
+      cohortEnabled: proAdvancedBadge,
       proChannelTier: channelTier,
     });
 
@@ -367,11 +369,13 @@ function useCardTierPresentation(quotaSnapshot: AccountQuotaSnapshot | null | un
   );
   const claudeFeatures = useMemo(() => features.filter((f) => f.family === 'claude'), [features]);
 
-  const tierTooltip = tier === 'PRO' && capabilities.cohort === 'enabled'
+  const tierTooltip = liveCohortEnabled
     ? t('accountsNewModelsHint')
-    : tier === 'PRO' && channelTier === 'PROMO_GEMINI_ONLY'
-      ? t('accountsTierProGeminiOnlyTooltip')
-      : null;
+    : proAdvancedBadge
+      ? t('accountsNewModelsHistoricalHint')
+      : tier === 'PRO' && channelTier === 'PROMO_GEMINI_ONLY'
+        ? t('accountsTierProGeminiOnlyTooltip')
+        : null;
   return { tierStyle, tierTooltip, tierLabelMap, features, standardGeminiFeatures, advancedGeminiFeatures, claudeFeatures };
 }
 

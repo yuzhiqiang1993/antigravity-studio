@@ -2179,5 +2179,30 @@ test('account anomaly resolver and cards distinguish suspended, expired, and ver
         assert.ok(expiredHtml.includes(dict.accountsBadgeExpired));
       }
     }
+
+    // 已封禁 Pro 账号根据历史标记区分金色 Pro 与普通蓝紫色 Pro，且不污染能力筛选。
+    const suspendedGoldSnap = {
+      ...tosSnapshot,
+      tier: 'PRO',
+      isPro: true,
+      paidTierId: 'g1-pro-tier',
+      hasAdvancedModelsCohort: true,
+    };
+    const suspendedPlainSnap = {
+      ...tosSnapshot,
+      tier: 'PRO',
+      isPro: true,
+      paidTierId: 'g1-pro-tier',
+      hasAdvancedModelsCohort: false,
+    };
+    const goldHtml = renderCard({ account: baseAccount, quotaSnapshot: suspendedGoldSnap, anomaly: suspended, isDark: false });
+    const plainHtml = renderCard({ account: baseAccount, quotaSnapshot: suspendedPlainSnap, anomaly: suspended, isDark: false });
+    assert.ok(goldHtml.includes('#806123'), 'suspended advanced Pro should keep gold badge style');
+    assert.ok(goldHtml.includes(dict.accountsNewModelsHistoricalHint));
+    assert.ok(!goldHtml.includes(dict.accountsNewModelsHint));
+    assert.ok(plainHtml.includes('#4338CA'), 'suspended ordinary Pro should keep indigo badge style');
+    assert.ok(!plainHtml.includes(dict.accountsNewModelsHistoricalHint));
+    assert.equal(capabilities.matchesCapabilityFilter(suspendedGoldSnap, 'argon'), false);
+    assert.equal(capabilities.matchesCapabilityFilter(suspendedGoldSnap, 'opus55'), false);
   }
 });
