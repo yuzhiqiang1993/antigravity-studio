@@ -61,8 +61,23 @@ tasks:
     cmds:
       - bash scripts/release-local.sh "{{.PLATFORM | default "darwin/arm64"}}" {{.CLI_ARGS}}
 
+  check:lines:
+    desc: Checks production files (600 physical lines) and functions including closures (120)
+    summary: |
+      Scans tracked and non-ignored new Go, TS/TSX, JS (including module variants), JSX and CSS in the working tree.
+      Includes root, pkg, frontend and pkg/host/hud, independent of build tags. Skips test/, **/testdata/,
+      **/__tests__/, *_test.go, *.test.* / *.spec.*, scripts/, frontend/scripts/, vendor and node_modules,
+      mygo.config.ts and frontend/vite.config.ts. No blanket exclusions for business modules or i18n.
+      Skips the generated frontend/src/mygo.ts, exact assembled pkg/host/composer_hud.js, and i18n files
+      consisting solely of const string dictionaries; lookup, hooks, types and aggregators remain in scope.
+      Counts LF/CRLF lines including comments and blanks; functions span signature through body end, inclusively.
+      Uses Node with frontend's locked TypeScript (bun install --cwd frontend --frozen-lockfile), Git and Go.
+      Also runs via the existing release verification step (go test ./scripts -count=1).
+    cmds:
+      - go test ./scripts -run '^TestProductionSourceLines$' -count=1 -v
+
   test:
-    summary: Runs the core Go business tests
+    summary: Runs the core Go business tests and production line gate (requires frontend dependencies)
     cmds:
       - go test ./... -count=1 -timeout=180s
 
