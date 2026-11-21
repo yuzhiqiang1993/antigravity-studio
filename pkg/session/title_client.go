@@ -211,7 +211,6 @@ func GenerateTitlesWithGemini(
 	req.Header.Set("User-Agent", network.DefaultCloudCodeHostUserAgent())
 	// streamGenerateContent 必须显式声明 SSE，否则服务端可能一直不返回首帧
 	req.Header.Set("Accept", "text/event-stream")
-	req.Header.Set("X-Goog-Api-Client", "antigravity-cockpit")
 
 	resp, err := client.Do(req)
 	if err != nil {

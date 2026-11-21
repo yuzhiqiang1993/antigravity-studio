@@ -232,6 +232,9 @@ func TestOAuthExchangeUsesClientRegistryAndRetriesEOF(t *testing.T) {
 		proxyHit.Store(true)
 		switch r.URL.Path {
 		case "/token":
+			if r.UserAgent() != network.DefaultCloudCodeHostUserAgent() {
+				t.Errorf("unexpected OAuth token User-Agent: %q", r.UserAgent())
+			}
 			if tokenAttempts.Add(1) == 1 {
 				// 模拟首次连接被远端/代理直接掐断导致 EOF
 				hj, ok := w.(http.Hijacker)
@@ -246,6 +249,9 @@ func TestOAuthExchangeUsesClientRegistryAndRetriesEOF(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"access_token":"at-1","refresh_token":"rt-1","expires_in":3600,"token_type":"Bearer"}`))
 		case "/userinfo":
+			if r.UserAgent() != network.DefaultCloudCodeHostUserAgent() {
+				t.Errorf("unexpected OAuth userinfo User-Agent: %q", r.UserAgent())
+			}
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"email":"proxy-user@example.com","name":"Proxy User"}`))
 		default:

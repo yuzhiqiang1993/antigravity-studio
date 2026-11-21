@@ -151,6 +151,9 @@ func doOAuthRequestWithRetry(
 		for k, v := range headers {
 			req.Header.Set(k, v)
 		}
+		if req.Header.Get("User-Agent") == "" {
+			req.Header.Set("User-Agent", network.DefaultCloudCodeHostUserAgent())
+		}
 		resp, err := client.Do(req)
 		if err == nil {
 			return resp, nil

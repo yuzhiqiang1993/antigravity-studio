@@ -24,9 +24,9 @@ func TestPromptOptimizeAttemptsOfficialFailover(t *testing.T) {
 		if r.URL.Host != "daily-cloudcode-pa.googleapis.com" {
 			t.Fatalf("official model sent to %s", r.URL)
 		}
-		for _, key := range []string{"X-Session-Id", "X-Client-Source", "X-Studio-Request-Purpose", "X-Studio-Operation-Id"} {
+		for _, key := range []string{"X-Session-Id", "X-Client-Source", "X-Studio-Request-Purpose", "X-Studio-Operation-Id", "X-Goog-Api-Client"} {
 			if r.Header.Get(key) != "" {
-				t.Errorf("internal header sent directly upstream: %s", key)
+				t.Errorf("internal/third-party header sent directly upstream: %s", key)
 			}
 		}
 		status, body := http.StatusOK, ""

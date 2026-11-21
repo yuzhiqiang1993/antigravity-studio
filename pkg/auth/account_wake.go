@@ -16,8 +16,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
-const wakeClientHeader = "antigravity-cockpit"
-
 var (
 	cachedProjectIDs   sync.Map
 	projectResolveMu   sync.Mutex
@@ -209,7 +207,6 @@ func (p wakeProbeRequest) request(ctx context.Context, cand string) (*http.Reque
 	}
 	req.Header.Set("Authorization", "Bearer "+p.token)
 	req.Header.Set("User-Agent", network.DefaultCloudCodeHostUserAgent())
-	req.Header.Set("X-Goog-Api-Client", wakeClientHeader)
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set("Content-Type", "application/json")
 	return req, nil

@@ -361,7 +361,6 @@ func postCloudCodeJSONAttemptWithAction(
 		ua = "antigravity/2.30.0"
 	}
 	req.Header.Set("User-Agent", ua)
-	req.Header.Set("X-Goog-Api-Client", "antigravity-cockpit")
 
 	if attempt != nil {
 		attempt.StartedAt = time.Now()

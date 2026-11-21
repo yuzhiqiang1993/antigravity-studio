@@ -23,7 +23,6 @@ import (
 
 const (
 	claudeDefaultProjectID = "aicode-consumers"
-	claudeClientHeader     = "antigravity-cockpit"
 	claudeRoundDelayMs     = 50
 	claudeRateLimitRetries = 3
 	claudeProjectResolveTo = 3 * time.Second

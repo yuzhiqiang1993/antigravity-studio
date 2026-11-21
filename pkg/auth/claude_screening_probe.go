@@ -194,7 +194,6 @@ func (s *ClaudeScreeningService) postClaudeProbe(ctx context.Context, client *ht
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("User-Agent", network.DefaultCloudCodeHostUserAgent())
-	req.Header.Set("X-Goog-Api-Client", claudeClientHeader)
 
 	resp, err := client.Do(req)
 	if err != nil {
