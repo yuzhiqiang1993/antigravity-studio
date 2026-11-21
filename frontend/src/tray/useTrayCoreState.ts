@@ -13,15 +13,54 @@ export interface UseTrayCoreStateOptions {
   onLightweightRollback?: () => void;
 }
 
-export function useTrayCoreState({
-  mountedRef,
-  onLightweightRollback,
-}: UseTrayCoreStateOptions) {
+function useTrayProxyState() {
   const [proxyRunning, setProxyRunning] = useState<boolean>(false);
   const proxyRunningRef = useRef<boolean>(false);
   const [proxyPort, setProxyPort] = useState<number>(8321);
   const [inFlightCount, setInFlightCount] = useState<number>(0);
   const [windowVisible, setWindowVisible] = useState<boolean>(false);
+
+  const applySummaryBase = useCallback((summary: SummarySnapshot | null | undefined) => {
+    if (!summary) return;
+    const running = Boolean(summary.is_running);
+    proxyRunningRef.current = running;
+    setProxyRunning(running);
+    if (typeof summary.proxy_port === 'number' && summary.proxy_port > 0) {
+      setProxyPort(summary.proxy_port);
+    }
+    if (typeof summary.active_reqs === 'number') {
+      setInFlightCount(Math.max(0, summary.active_reqs));
+    }
+    if (typeof summary.window_visible === 'boolean') {
+      setWindowVisible(summary.window_visible);
+    }
+  }, []);
+
+  const applyProxyStatusEvent = useCallback((evt: unknown) => {
+    if (!evt) return;
+    const raw = evt as { isRunning?: boolean; is_running?: boolean; port?: number };
+    const running = Boolean(raw.is_running ?? raw.isRunning);
+    proxyRunningRef.current = running;
+    setProxyRunning(running);
+    if (typeof raw.port === 'number' && raw.port > 0) {
+      setProxyPort(raw.port);
+    }
+  }, []);
+
+  return {
+    proxyRunning, proxyRunningRef, proxyPort, setProxyPort, inFlightCount, setInFlightCount,
+    windowVisible, setWindowVisible, applySummaryBase, applyProxyStatusEvent,
+  };
+}
+
+export function useTrayCoreState({
+  mountedRef,
+  onLightweightRollback,
+}: UseTrayCoreStateOptions) {
+  const {
+    proxyRunning, proxyRunningRef, proxyPort, setProxyPort, inFlightCount, setInFlightCount,
+    windowVisible, setWindowVisible, applySummaryBase, applyProxyStatusEvent,
+  } = useTrayProxyState();
 
   const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
   const appConfigRef = useRef<AppConfig | null>(null);
@@ -69,33 +108,6 @@ export function useTrayCoreState({
       // 忽略轻量配置查询异常
     }
   }, [applyAppConfig]);
-
-  const applySummaryBase = useCallback((summary: SummarySnapshot | null | undefined) => {
-    if (!summary) return;
-    const running = Boolean(summary.is_running);
-    proxyRunningRef.current = running;
-    setProxyRunning(running);
-    if (typeof summary.proxy_port === 'number' && summary.proxy_port > 0) {
-      setProxyPort(summary.proxy_port);
-    }
-    if (typeof summary.active_reqs === 'number') {
-      setInFlightCount(Math.max(0, summary.active_reqs));
-    }
-    if (typeof summary.window_visible === 'boolean') {
-      setWindowVisible(summary.window_visible);
-    }
-  }, []);
-
-  const applyProxyStatusEvent = useCallback((evt: unknown) => {
-    if (!evt) return;
-    const raw = evt as { isRunning?: boolean; is_running?: boolean; port?: number };
-    const running = Boolean(raw.is_running ?? raw.isRunning);
-    proxyRunningRef.current = running;
-    setProxyRunning(running);
-    if (typeof raw.port === 'number' && raw.port > 0) {
-      setProxyPort(raw.port);
-    }
-  }, []);
 
   const handleToggleLightweight = useCallback(
     async (nextEnabled: boolean) => {

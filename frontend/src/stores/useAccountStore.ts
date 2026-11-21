@@ -1,3 +1,4 @@
+import type { ActionSlice } from './actionSlice';
 import { create } from 'zustand';
 import type { AccountInfo, AccountQuotaSnapshot } from '../types';
 import { StudioApi } from '../ipc/bindings';
@@ -33,104 +34,22 @@ export interface AccountState {
   saveAccount: (account: AccountInfo) => Promise<void>;
 }
 
-export const useAccountStore = create<AccountState>()((set, get) => {
+const requireResult = (accountId: string, result: QuotaRefreshResult | null | undefined) => {
+  if (!result || result.accountId !== accountId) {
+    throw new Error(`Missing quota refresh result: ${accountId}`);
+  }
+  return result;
+};
+
+const createAccountActions: ActionSlice<AccountState,
+  'fetchAccounts' | 'fetchCustomTags' | 'fetchSuppressedHostSyncEmails' | 'markHostSyncSuppressed' | 'applyAccountList' | 'setPrimaryAccount' | 'deleteAccount' | 'saveAccount'
+> = (set, get) => {
   const accountsGuard = createLatestRequestGuard();
   const customTagsGuard = createLatestRequestGuard();
   const suppressedHostSyncGuard = createLatestRequestGuard();
   const accountListVersionGuard = createLatestRequestGuard();
-  const refreshStatesGuard = createLatestRequestGuard();
-  let quotaReadTask: Promise<void> | null = null;
-  let refreshAllTask: Promise<Record<string, QuotaRefreshResult>> | null = null;
-  const accountTasks = new Map<string, Promise<QuotaRefreshResult>>();
-
-  const requireResult = (accountId: string, result: QuotaRefreshResult | null | undefined) => {
-    if (!result || result.accountId !== accountId) {
-      throw new Error(`Missing quota refresh result: ${accountId}`);
-    }
-    return result;
-  };
-  const failedResult = (accountId: string, error: unknown): QuotaRefreshResult => ({
-    accountId,
-    email: get().accounts.find((account) => account.id === accountId)?.profile?.email ?? '',
-    success: false,
-    message: error instanceof Error ? error.message : String(error),
-    fetchedAt: 0,
-    groupCount: 0,
-    modelCount: 0,
-    isForbidden: false,
-  });
-  const mergeQuotas = (
-    incoming: Record<string, AccountQuotaSnapshot>,
-    quotasAtRead?: Record<string, AccountQuotaSnapshot>,
-  ) => {
-    set((state) => {
-      const quotas = { ...state.quotas };
-      const quotaRefreshFailures = { ...state.quotaRefreshFailures };
-      for (const [id, snapshot] of Object.entries(incoming)) {
-        const current = quotas[id];
-        if (!snapshot) continue;
-        // Millisecond timestamps can tie: a snapshot changed during this read wins ties.
-        if (quotasAtRead && current && current !== quotasAtRead[id] && snapshot.fetchedAt <= current.fetchedAt) continue;
-        if (!current || snapshot.fetchedAt >= current.fetchedAt) {
-          quotas[id] = snapshot;
-          const failedVersion = quotaRefreshFailures[id];
-          if (failedVersion !== undefined && !snapshot.isError && !snapshot.isForbidden && snapshot.fetchedAt > failedVersion) {
-            delete quotaRefreshFailures[id];
-          }
-        }
-      }
-      return { quotas, quotaRefreshFailures };
-    });
-  };
-  const trackAccount = (id: string, request: () => Promise<QuotaRefreshResult | null>) => {
-    const existing = accountTasks.get(id);
-    if (existing) return existing;
-    const failedVersionAtStart = get().quotaRefreshFailures[id];
-    const markFailed = () => set((state) => ({
-      quotaRefreshFailures: { ...state.quotaRefreshFailures, [id]: state.quotas[id]?.fetchedAt ?? 0 },
-    }));
-    // Register before invoking IPC, so same-tick clicks and batch members share one task.
-    const task = Promise.resolve().then(request).then((value) => {
-      const result = requireResult(id, value);
-      if (!result.success) {
-        markFailed();
-      } else if (!result.isForbidden && failedVersionAtStart !== undefined && Number.isFinite(result.fetchedAt)) {
-        set((state) => {
-          const snapshot = state.quotas[id];
-          const failedVersion = state.quotaRefreshFailures[id];
-          // A persisted success can share the failed cache's millisecond timestamp.
-          // Only this request's explicit matching result, never a cache read alone, proves recovery.
-          if (failedVersion !== failedVersionAtStart || !snapshot || snapshot.isError || snapshot.isForbidden ||
-              snapshot.fetchedAt !== result.fetchedAt || result.fetchedAt < failedVersionAtStart) return state;
-          const quotaRefreshFailures = { ...state.quotaRefreshFailures };
-          delete quotaRefreshFailures[id];
-          return { quotaRefreshFailures };
-        });
-      }
-      return result;
-    }).catch((error) => {
-      markFailed();
-      throw error;
-    }).finally(() => {
-      accountTasks.delete(id);
-      set({ refreshingAccountIds: new Set(accountTasks.keys()) });
-    });
-    accountTasks.set(id, task);
-    set({ refreshingAccountIds: new Set(accountTasks.keys()) });
-    return task;
-  };
 
   return {
-    accounts: [],
-    customTags: [],
-    suppressedHostSyncEmails: [],
-    quotas: {},
-    quotaRefreshFailures: {},
-    loading: false,
-    isRefreshingAll: false,
-    refreshingAccountIds: new Set<string>(),
-    quotaRefreshStates: {},
-
     fetchAccounts: async () => {
       const request = accountsGuard.next();
       const version = accountListVersionGuard.current();
@@ -179,6 +98,59 @@ export const useAccountStore = create<AccountState>()((set, get) => {
       });
     },
 
+    applyAccountList: (accounts) => {
+      accountListVersionGuard.invalidate();
+      set({ accounts });
+    },
+
+    setPrimaryAccount: async (id: string) => {
+      await StudioApi.setPrimaryAccount(id);
+      await get().fetchAccounts();
+    },
+
+    deleteAccount: async (id: string) => {
+      await StudioApi.deleteAccount(id);
+      await get().fetchAccounts();
+    },
+
+    saveAccount: async (account: AccountInfo) => {
+      await StudioApi.saveAccount(account);
+      await get().fetchAccounts();
+    },
+  };
+};
+
+const createQuotaSnapshotActions: ActionSlice<AccountState,
+  'fetchQuotas' | 'fetchQuotaRefreshStates' | 'applyQuotaRefreshState' | 'applyQuotaSnapshot'
+> = (set, get) => {
+  const refreshStatesGuard = createLatestRequestGuard();
+  let quotaReadTask: Promise<void> | null = null;
+
+  const mergeQuotas = (
+    incoming: Record<string, AccountQuotaSnapshot>,
+    quotasAtRead?: Record<string, AccountQuotaSnapshot>,
+  ) => {
+    set((state) => {
+      const quotas = { ...state.quotas };
+      const quotaRefreshFailures = { ...state.quotaRefreshFailures };
+      for (const [id, snapshot] of Object.entries(incoming)) {
+        const current = quotas[id];
+        if (!snapshot) continue;
+        // Millisecond timestamps can tie: a snapshot changed during this read wins ties.
+        if (quotasAtRead && current && current !== quotasAtRead[id] && snapshot.fetchedAt <= current.fetchedAt) continue;
+        if (!current || snapshot.fetchedAt >= current.fetchedAt) {
+          quotas[id] = snapshot;
+          const failedVersion = quotaRefreshFailures[id];
+          if (failedVersion !== undefined && !snapshot.isError && !snapshot.isForbidden && snapshot.fetchedAt > failedVersion) {
+            delete quotaRefreshFailures[id];
+          }
+        }
+      }
+      return { quotas, quotaRefreshFailures };
+    });
+  };
+
+  return {
     fetchQuotas: () => {
       if (quotaReadTask) return quotaReadTask;
       const quotasAtRead = get().quotas;
@@ -218,12 +190,64 @@ export const useAccountStore = create<AccountState>()((set, get) => {
         mergeQuotas({ [accountId]: snapshot });
       }
     },
+  };
+};
 
-    applyAccountList: (accounts) => {
-      accountListVersionGuard.invalidate();
-      set({ accounts });
-    },
+const createQuotaRefreshActions: ActionSlice<AccountState,
+  'refreshQuotas' | 'refreshAccountQuota'
+> = (set, get) => {
+  let refreshAllTask: Promise<Record<string, QuotaRefreshResult>> | null = null;
+  const accountTasks = new Map<string, Promise<QuotaRefreshResult>>();
 
+  const failedResult = (accountId: string, error: unknown): QuotaRefreshResult => ({
+    accountId,
+    email: get().accounts.find((account) => account.id === accountId)?.profile?.email ?? '',
+    success: false,
+    message: error instanceof Error ? error.message : String(error),
+    fetchedAt: 0,
+    groupCount: 0,
+    modelCount: 0,
+    isForbidden: false,
+  });
+  const trackAccount = (id: string, request: () => Promise<QuotaRefreshResult | null>) => {
+    const existing = accountTasks.get(id);
+    if (existing) return existing;
+    const failedVersionAtStart = get().quotaRefreshFailures[id];
+    const markFailed = () => set((state) => ({
+      quotaRefreshFailures: { ...state.quotaRefreshFailures, [id]: state.quotas[id]?.fetchedAt ?? 0 },
+    }));
+    // Register before invoking IPC, so same-tick clicks and batch members share one task.
+    const task = Promise.resolve().then(request).then((value) => {
+      const result = requireResult(id, value);
+      if (!result.success) {
+        markFailed();
+      } else if (!result.isForbidden && failedVersionAtStart !== undefined && Number.isFinite(result.fetchedAt)) {
+        set((state) => {
+          const snapshot = state.quotas[id];
+          const failedVersion = state.quotaRefreshFailures[id];
+          // A persisted success can share the failed cache's millisecond timestamp.
+          // Only this request's explicit matching result, never a cache read alone, proves recovery.
+          if (failedVersion !== failedVersionAtStart || !snapshot || snapshot.isError || snapshot.isForbidden ||
+              snapshot.fetchedAt !== result.fetchedAt || result.fetchedAt < failedVersionAtStart) return state;
+          const quotaRefreshFailures = { ...state.quotaRefreshFailures };
+          delete quotaRefreshFailures[id];
+          return { quotaRefreshFailures };
+        });
+      }
+      return result;
+    }).catch((error) => {
+      markFailed();
+      throw error;
+    }).finally(() => {
+      accountTasks.delete(id);
+      set({ refreshingAccountIds: new Set(accountTasks.keys()) });
+    });
+    accountTasks.set(id, task);
+    set({ refreshingAccountIds: new Set(accountTasks.keys()) });
+    return task;
+  };
+
+  return {
     refreshQuotas: () => {
       if (refreshAllTask) return refreshAllTask;
       const ids = get().accounts.map((account) => account.id);
@@ -268,20 +292,20 @@ export const useAccountStore = create<AccountState>()((set, get) => {
         return result;
       });
     },
-
-    setPrimaryAccount: async (id: string) => {
-      await StudioApi.setPrimaryAccount(id);
-      await get().fetchAccounts();
-    },
-
-    deleteAccount: async (id: string) => {
-      await StudioApi.deleteAccount(id);
-      await get().fetchAccounts();
-    },
-
-    saveAccount: async (account: AccountInfo) => {
-      await StudioApi.saveAccount(account);
-      await get().fetchAccounts();
-    },
   };
-});
+};
+
+export const useAccountStore = create<AccountState>()((...args) => ({
+  accounts: [],
+  customTags: [],
+  suppressedHostSyncEmails: [],
+  quotas: {},
+  quotaRefreshFailures: {},
+  loading: false,
+  isRefreshingAll: false,
+  refreshingAccountIds: new Set<string>(),
+  quotaRefreshStates: {},
+  ...createAccountActions(...args),
+  ...createQuotaSnapshotActions(...args),
+  ...createQuotaRefreshActions(...args),
+}));

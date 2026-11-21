@@ -49,22 +49,7 @@ export interface TrayUsageTrendTabProps {
   tokenColors: ReturnType<typeof usageTokenColors>;
 }
 
-/**
- * 交互式悬停示波趋势卡：
- * - 鼠标划过任意柱体时，顶栏像示波器一样原位回显该时段的完整明细（时段 · Tokens · 成本 · 请求次数），无需在图下重复堆叠 24 张小时卡片；
- * - 未悬停时顶栏固定展示当前周期的峰值时段与活跃时段数。
- */
-export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = ({
-  copy,
-  stats,
-  loading,
-  bentoStyle,
-  cnyRate,
-  timeRange,
-  isEn,
-}) => {
-  const [metric, setMetric] = useState<TrayTrendMetric>('tokens');
-  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+function useTrendChartSize() {
   const chartBoxRef = useRef<HTMLDivElement | null>(null);
   const [chartSize, setChartSize] = useState<{ width: number; height: number }>({
     width: 314,
@@ -90,12 +75,10 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = ({
     return () => ro.disconnect();
   }, []);
 
-  useEffect(() => {
-    setHoverIndex(null);
-  }, [timeRange, metric]);
+  return { chartBoxRef, chartSize };
+}
 
-  const isHourly = timeRange === 'today';
-
+function useTrendGeometry({ stats, timeRange, cnyRate }: TrayUsageTrendTabProps, metric: TrayTrendMetric, chartSize: { width: number; height: number }) {
   const buckets = useMemo(
     () => prepareUsageTrendBuckets(stats?.daily_buckets ?? [], timeRange),
     [stats?.daily_buckets, timeRange]
@@ -176,14 +159,236 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = ({
     if (metric === 'calls') return compactTokens(Math.round(val));
     return compactTokens(val);
   };
+  return { buckets, rawMax, axisMax, peakIndex, svgW, svgH, plotRight, plotWidth, plotBottom,
+    plotHeight, plotMidY, bars, visibleXIndices, formatAxisY };
+}
 
+type TrendGeometry = ReturnType<typeof useTrendGeometry>;
+
+function TrendAxes({ plotRight, plotMidY, plotBottom, formatAxisY, axisMax }: TrendGeometry) {
+  return (
+    <>
+      {/* 参考网格线 */}
+      <line
+        x1={PLOT_LEFT}
+        y1={PLOT_TOP}
+        x2={plotRight}
+        y2={PLOT_TOP}
+        stroke="color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent)"
+        strokeWidth="1"
+        strokeDasharray="2 2"
+      />
+      <line
+        x1={PLOT_LEFT}
+        y1={plotMidY}
+        x2={plotRight}
+        y2={plotMidY}
+        stroke="color-mix(in srgb, var(--md-sys-color-outline-variant) 30%, transparent)"
+        strokeWidth="1"
+        strokeDasharray="2 2"
+      />
+      <line
+        x1={PLOT_LEFT}
+        y1={plotBottom}
+        x2={plotRight}
+        y2={plotBottom}
+        stroke="color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)"
+        strokeWidth="1"
+      />
+
+      {/* Y 轴精简双刻度（最高值与基线） */}
+      <text
+        x={PLOT_LEFT - 5}
+        y={PLOT_TOP + 3.5}
+        textAnchor="end"
+        fontSize="9"
+        fill="var(--studio-text-secondary)"
+        className="tabular-nums font-mono"
+      >
+        {formatAxisY(axisMax)}
+      </text>
+      <text
+        x={PLOT_LEFT - 5}
+        y={plotBottom + 3}
+        textAnchor="end"
+        fontSize="9"
+        fill="var(--studio-text-secondary)"
+        className="tabular-nums font-mono"
+      >
+        {formatAxisY(0, true)}
+      </text>
+    </>
+  );
+}
+
+function TrendBars({ bars, plotHeight, peakIndex, hoverIndex }: TrendGeometry & { hoverIndex: number | null }) {
+  return (
+    <>
+      {/* 脉冲立柱序列 */}
+      {bars.map((bar) => {
+        const isHovered = hoverIndex === bar.index;
+        const isPeak = peakIndex === bar.index && bar.hasVal;
+        const rx = Math.min(2.5, bar.w / 2);
+        const fill = !bar.hasVal
+          ? 'color-mix(in srgb, var(--md-sys-color-outline-variant) 48%, transparent)'
+          : isHovered
+            ? 'var(--md-sys-color-primary)'
+            : isPeak
+              ? 'var(--studio-status-success, #065F46)'
+              : 'color-mix(in srgb, var(--md-sys-color-primary) 72%, transparent)';
+
+        return (
+          <g key={bar.index}>
+            {isHovered && (
+              <rect
+                x={bar.slotX + 0.5}
+                y={PLOT_TOP}
+                width={Math.max(1, bar.slotW - 1)}
+                height={plotHeight}
+                rx={3}
+                fill="color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)"
+              />
+            )}
+            <rect
+              x={bar.x}
+              y={bar.y}
+              width={bar.w}
+              height={bar.h}
+              rx={rx}
+              fill={fill}
+            />
+          </g>
+        );
+      })}
+    </>
+  );
+}
+
+function TrendHeader({ copy, isEn, cnyRate, isHourly, metric, setMetric, geometry, hoverIndex }: {
+  copy: TrayCopy; isEn: boolean; cnyRate: number; isHourly: boolean; metric: TrayTrendMetric;
+  setMetric: (metric: TrayTrendMetric) => void; geometry: TrendGeometry; hoverIndex: number | null;
+}) {
+  const { buckets, rawMax, peakIndex } = geometry;
   const formatPeakBriefValue = (val: number): string => {
     if (metric === 'cost') return `¥${formatCnyAmount(val)}`;
     if (metric === 'calls')
       return isEn ? `${formatCount(Math.round(val))} reqs` : `${formatCount(Math.round(val))}次`;
     return compactTokens(val);
   };
+  const activeHoverBucket =
+    hoverIndex !== null && hoverIndex >= 0 && hoverIndex < buckets.length
+      ? buckets[hoverIndex]
+      : null;
+  const peakBucket = peakIndex >= 0 && peakIndex < buckets.length ? buckets[peakIndex] : null;
 
+  const hoverTokens = activeHoverBucket?.total_tokens ?? 0;
+  const hoverCalls = activeHoverBucket?.call_count ?? 0;
+  const hoverCny = (activeHoverBucket?.cost_usd ?? 0) * cnyRate;
+  return (
+    <div className="flex items-center justify-between gap-2 min-w-0">
+      <div className="flex-1 min-w-0 flex items-center gap-1.5 text-[11px] tabular-nums truncate">
+        {activeHoverBucket ? (
+          <>
+            <span
+              className="w-1.5 h-1.5 rounded-full shrink-0"
+              style={{
+                backgroundColor: 'var(--studio-badge-active-dot, var(--studio-text-accent))',
+              }}
+            />
+            <span className="font-mono font-semibold text-[var(--studio-text-primary)] shrink-0">
+              {formatHoverBucketLabel(activeHoverBucket.date, isHourly, isEn)}
+            </span>
+            <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
+            <span className="font-mono font-bold text-[var(--studio-text-accent)] shrink-0">
+              {metric === 'cost'
+                ? `¥${formatCurrencyTwoDecimals(hoverCny)}`
+                : metric === 'calls'
+                  ? copy.usage.hoverCalls(formatCount(hoverCalls))
+                  : compactTokens(hoverTokens)}
+            </span>
+            {(hoverTokens > 0 || hoverCalls > 0) && (
+              <span className="font-mono text-[var(--studio-text-secondary)] truncate">
+                ·{' '}
+                {metric === 'cost'
+                  ? compactTokens(hoverTokens)
+                  : `¥${formatCnyAmount(hoverCny)}`}
+              </span>
+            )}
+          </>
+        ) : peakBucket && rawMax > 0 ? (
+          <>
+            <span
+              className="w-1.5 h-1.5 rounded-full shrink-0"
+              style={{ backgroundColor: 'var(--studio-badge-success-dot, #065F46)' }}
+            />
+            <span className="text-[var(--studio-text-secondary)] shrink-0">
+              {isEn ? 'Peak' : '峰值'}
+            </span>
+            <span className="font-mono font-semibold text-[var(--studio-text-primary)] shrink-0">
+              {formatHoverBucketLabel(peakBucket.date, isHourly, isEn)}
+            </span>
+            <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
+            <span className="font-mono font-bold text-[var(--studio-text-primary)] truncate">
+              {formatPeakBriefValue(rawMax)}
+            </span>
+          </>
+        ) : (
+          <span className="text-[11.5px] font-semibold text-[var(--studio-text-primary)]">
+            {isEn ? 'Usage Trend' : '使用趋势'}
+          </span>
+        )}
+      </div>
+
+      {/* 内联维度切换微胶囊 */}
+      <div
+        className="inline-flex items-center gap-0.5 p-0.5 rounded-lg shrink-0"
+        style={{
+          background:
+            'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 55%, transparent)',
+          border:
+            '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
+        }}
+      >
+        {copy.trendMetrics.map((opt) => {
+          const active = metric === opt.value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => setMetric(opt.value)}
+              className={`px-1.5 py-0.5 rounded-[5px] text-[11px] font-medium tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
+                active
+                  ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-accent)] font-semibold shadow-2xs'
+                  : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]'
+              }`}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 交互式悬停示波趋势卡：
+ * - 鼠标划过任意柱体时，顶栏像示波器一样原位回显该时段的完整明细（时段 · Tokens · 成本 · 请求次数），无需在图下重复堆叠 24 张小时卡片；
+ * - 未悬停时顶栏固定展示当前周期的峰值时段与活跃时段数。
+ */
+export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = (props) => {
+  const { copy, stats, loading, bentoStyle, cnyRate, timeRange, isEn } = props;
+  const [metric, setMetric] = useState<TrayTrendMetric>('tokens');
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const { chartBoxRef, chartSize } = useTrendChartSize();
+  useEffect(() => {
+    setHoverIndex(null);
+  }, [timeRange, metric]);
+
+  const isHourly = timeRange === 'today';
+
+  const geometry = useTrendGeometry(props, metric, chartSize);
+  const { buckets, bars, visibleXIndices, svgW, svgH, plotRight, plotWidth } = geometry;
   const handleSvgMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
     if (bars.length === 0) return;
     const rect = e.currentTarget.getBoundingClientRect();
@@ -198,105 +403,13 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = ({
     setHoverIndex(safeIdx);
   };
 
-  const activeHoverBucket =
-    hoverIndex !== null && hoverIndex >= 0 && hoverIndex < buckets.length
-      ? buckets[hoverIndex]
-      : null;
-  const peakBucket = peakIndex >= 0 && peakIndex < buckets.length ? buckets[peakIndex] : null;
-
-  const hoverTokens = activeHoverBucket?.total_tokens ?? 0;
-  const hoverCalls = activeHoverBucket?.call_count ?? 0;
-  const hoverCny = (activeHoverBucket?.cost_usd ?? 0) * cnyRate;
-
   return (
     <div
       className="rounded-[12px] px-3 py-2 shrink-0 flex flex-col gap-1.5"
       style={bentoStyle}
     >
       {/* 顶栏：左侧示波器式联动读数区（精简双数值展示，杜绝窄栏末尾数字被截断） | 右侧维度切换 */}
-      <div className="flex items-center justify-between gap-2 min-w-0">
-        <div className="flex-1 min-w-0 flex items-center gap-1.5 text-[11px] tabular-nums truncate">
-          {activeHoverBucket ? (
-            <>
-              <span
-                className="w-1.5 h-1.5 rounded-full shrink-0"
-                style={{
-                  backgroundColor: 'var(--studio-badge-active-dot, var(--studio-text-accent))',
-                }}
-              />
-              <span className="font-mono font-semibold text-[var(--studio-text-primary)] shrink-0">
-                {formatHoverBucketLabel(activeHoverBucket.date, isHourly, isEn)}
-              </span>
-              <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
-              <span className="font-mono font-bold text-[var(--studio-text-accent)] shrink-0">
-                {metric === 'cost'
-                  ? `¥${formatCurrencyTwoDecimals(hoverCny)}`
-                  : metric === 'calls'
-                    ? copy.usage.hoverCalls(formatCount(hoverCalls))
-                    : compactTokens(hoverTokens)}
-              </span>
-              {(hoverTokens > 0 || hoverCalls > 0) && (
-                <span className="font-mono text-[var(--studio-text-secondary)] truncate">
-                  ·{' '}
-                  {metric === 'cost'
-                    ? compactTokens(hoverTokens)
-                    : `¥${formatCnyAmount(hoverCny)}`}
-                </span>
-              )}
-            </>
-          ) : peakBucket && rawMax > 0 ? (
-            <>
-              <span
-                className="w-1.5 h-1.5 rounded-full shrink-0"
-                style={{ backgroundColor: 'var(--studio-badge-success-dot, #065F46)' }}
-              />
-              <span className="text-[var(--studio-text-secondary)] shrink-0">
-                {isEn ? 'Peak' : '峰值'}
-              </span>
-              <span className="font-mono font-semibold text-[var(--studio-text-primary)] shrink-0">
-                {formatHoverBucketLabel(peakBucket.date, isHourly, isEn)}
-              </span>
-              <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
-              <span className="font-mono font-bold text-[var(--studio-text-primary)] truncate">
-                {formatPeakBriefValue(rawMax)}
-              </span>
-            </>
-          ) : (
-            <span className="text-[11.5px] font-semibold text-[var(--studio-text-primary)]">
-              {isEn ? 'Usage Trend' : '使用趋势'}
-            </span>
-          )}
-        </div>
-
-        {/* 内联维度切换微胶囊 */}
-        <div
-          className="inline-flex items-center gap-0.5 p-0.5 rounded-lg shrink-0"
-          style={{
-            background:
-              'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 55%, transparent)',
-            border:
-              '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
-          }}
-        >
-          {copy.trendMetrics.map((opt) => {
-            const active = metric === opt.value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setMetric(opt.value)}
-                className={`px-1.5 py-0.5 rounded-[5px] text-[11px] font-medium tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
-                  active
-                    ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-accent)] font-semibold shadow-2xs'
-                    : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <TrendHeader {...{ copy, isEn, cnyRate, isHourly, metric, setMetric, geometry, hoverIndex }} />
 
       {/* 紧凑脉冲柱状图 */}
       <div ref={chartBoxRef} className="relative h-[62px] w-full overflow-hidden">
@@ -313,92 +426,8 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = ({
             onMouseMove={handleSvgMouseMove}
             onMouseLeave={() => setHoverIndex(null)}
           >
-            {/* 参考网格线 */}
-            <line
-              x1={PLOT_LEFT}
-              y1={PLOT_TOP}
-              x2={plotRight}
-              y2={PLOT_TOP}
-              stroke="color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent)"
-              strokeWidth="1"
-              strokeDasharray="2 2"
-            />
-            <line
-              x1={PLOT_LEFT}
-              y1={plotMidY}
-              x2={plotRight}
-              y2={plotMidY}
-              stroke="color-mix(in srgb, var(--md-sys-color-outline-variant) 30%, transparent)"
-              strokeWidth="1"
-              strokeDasharray="2 2"
-            />
-            <line
-              x1={PLOT_LEFT}
-              y1={plotBottom}
-              x2={plotRight}
-              y2={plotBottom}
-              stroke="color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)"
-              strokeWidth="1"
-            />
-
-            {/* Y 轴精简双刻度（最高值与基线） */}
-            <text
-              x={PLOT_LEFT - 5}
-              y={PLOT_TOP + 3.5}
-              textAnchor="end"
-              fontSize="9"
-              fill="var(--studio-text-secondary)"
-              className="tabular-nums font-mono"
-            >
-              {formatAxisY(axisMax)}
-            </text>
-            <text
-              x={PLOT_LEFT - 5}
-              y={plotBottom + 3}
-              textAnchor="end"
-              fontSize="9"
-              fill="var(--studio-text-secondary)"
-              className="tabular-nums font-mono"
-            >
-              {formatAxisY(0, true)}
-            </text>
-
-            {/* 脉冲立柱序列 */}
-            {bars.map((bar) => {
-              const isHovered = hoverIndex === bar.index;
-              const isPeak = peakIndex === bar.index && bar.hasVal;
-              const rx = Math.min(2.5, bar.w / 2);
-              const fill = !bar.hasVal
-                ? 'color-mix(in srgb, var(--md-sys-color-outline-variant) 48%, transparent)'
-                : isHovered
-                  ? 'var(--md-sys-color-primary)'
-                  : isPeak
-                    ? 'var(--studio-status-success, #065F46)'
-                    : 'color-mix(in srgb, var(--md-sys-color-primary) 72%, transparent)';
-
-              return (
-                <g key={bar.index}>
-                  {isHovered && (
-                    <rect
-                      x={bar.slotX + 0.5}
-                      y={PLOT_TOP}
-                      width={Math.max(1, bar.slotW - 1)}
-                      height={plotHeight}
-                      rx={3}
-                      fill="color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)"
-                    />
-                  )}
-                  <rect
-                    x={bar.x}
-                    y={bar.y}
-                    width={bar.w}
-                    height={bar.h}
-                    rx={rx}
-                    fill={fill}
-                  />
-                </g>
-              );
-            })}
+            <TrendAxes {...geometry} />
+            <TrendBars {...geometry} hoverIndex={hoverIndex} />
 
             {/* X 轴自适应防碰撞刻度 */}
             {visibleXIndices.map((idx, posIdx) => {

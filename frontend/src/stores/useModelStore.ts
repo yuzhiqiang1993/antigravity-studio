@@ -1,3 +1,4 @@
+import type { ActionSlice } from './actionSlice';
 import { create } from 'zustand';
 import type { AppConfig, ProviderConfig } from '../types';
 import type { EffectiveContextProfile, OfficialCatalogSnapshot } from '../types/ipc';
@@ -37,18 +38,9 @@ export interface ModelState {
   patchConfig: (patch: Partial<AppConfig>) => void;
 }
 
-export const useModelStore = create<ModelState>()((set, get) => ({
-  config: useConfigStore.getState().config,
-  officialCatalog: null,
-  resolvedContextProfiles: {},
-  catalogSource: '',
-  catalogVersion: 0,
-  catalogReadSequence: 0,
-  catalogSyncVersion: -1,
-  catalogError: null,
-  catalogSuspended: false,
-  catalogRefreshing: false,
-
+const createContextProfileActions: ActionSlice<ModelState,
+  'ensureContextProfiles'
+> = (set, get) => ({
   ensureContextProfiles: async (modelIDs: string[]) => {
     const existing = get().resolvedContextProfiles;
     const missing = Array.from(
@@ -70,7 +62,11 @@ export const useModelStore = create<ModelState>()((set, get) => ({
       resolvedContextProfiles: { ...state.resolvedContextProfiles, ...resolved },
     }));
   },
+});
 
+const createCatalogActions: ActionSlice<ModelState,
+  'setCatalogSource' | 'suspendCatalog' | 'ensureOfficialCatalog' | 'ensureAvailableOfficialCatalog' | 'fetchOfficialCatalog' | 'refreshOfficialCatalog'
+> = (set, get) => ({
   setCatalogSource: (source) => {
     if (source === get().catalogSource) return;
     set((state) => ({
@@ -140,10 +136,6 @@ export const useModelStore = create<ModelState>()((set, get) => ({
     await ensureAvailableCatalogInFlight.promise;
   },
 
-  fetchConfig: async () => {
-    await useConfigStore.getState().fetchConfig();
-  },
-
   fetchOfficialCatalog: async (version) => {
     if (get().catalogSuspended || (version === undefined && get().catalogRefreshing)) return;
     const expected = version ?? get().catalogVersion;
@@ -170,6 +162,14 @@ export const useModelStore = create<ModelState>()((set, get) => ({
     } finally {
       if (version === get().catalogVersion) set({ catalogRefreshing: false });
     }
+  },
+});
+
+const createConfigActions: ActionSlice<ModelState,
+  'fetchConfig' | 'saveConfig' | 'saveProvider' | 'deleteProvider' | 'applyConfig' | 'patchConfig'
+> = (_set, get) => ({
+  fetchConfig: async () => {
+    await useConfigStore.getState().fetchConfig();
   },
 
   saveConfig: async (cfg: AppConfig) => {
@@ -211,6 +211,22 @@ export const useModelStore = create<ModelState>()((set, get) => ({
     }
     useConfigStore.getState().patchConfig(patch);
   },
+});
+
+export const useModelStore = create<ModelState>()((...args) => ({
+  config: useConfigStore.getState().config,
+  officialCatalog: null,
+  resolvedContextProfiles: {},
+  catalogSource: '',
+  catalogVersion: 0,
+  catalogReadSequence: 0,
+  catalogSyncVersion: -1,
+  catalogError: null,
+  catalogSuspended: false,
+  catalogRefreshing: false,
+  ...createContextProfileActions(...args),
+  ...createCatalogActions(...args),
+  ...createConfigActions(...args),
 }));
 
 // 单向订阅唯一真源 useConfigStore：同步配置镜像并在官方目录来源变化时使目录缓存失效。

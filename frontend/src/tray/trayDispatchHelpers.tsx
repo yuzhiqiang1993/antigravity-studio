@@ -220,19 +220,7 @@ export interface TrayDispatchRowItemProps {
   onToggle: () => void;
 }
 
-/**
- * 账本式单条调度记录行：
- * - 折叠态固定为 37px 单行三列对齐（状态点+完整模型名 | 自适应状态/耗时 | 38px 时间），主行不展示账号，将最大横向空间留给模型名并彻底杜绝长错误文案与时间叠字；
- * - 点击原地滑出带左侧 2px 主题色导轨的内嵌归因票据，完整呈现实际调度账号、来源、策略、请求➔实际模型及 Token/速率指标。
- */
-export const TrayDispatchRowItem: React.FC<TrayDispatchRowItemProps> = ({
-  dispatch,
-  isExpanded,
-  isDark,
-  copy,
-  appConfig,
-  onToggle,
-}) => {
+function dispatchRowValues({ dispatch, copy, appConfig, isDark, isExpanded }: TrayDispatchRowItemProps) {
   const accountDisplay = dispatch.official
     ? dispatch.account
     : dispatch.provider || '--';
@@ -312,221 +300,255 @@ export const TrayDispatchRowItem: React.FC<TrayDispatchRowItemProps> = ({
     : dispatch.isPending
       ? 'color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent)'
       : 'transparent';
+  return { accountDisplay, modelDisplay, rowUpstreamModel, isUpstreamDifferent, activeModelText,
+    hasDifferentHost, rawStrategyText, showStrategyText, dotColor, baseReason, pendingShortText, errorShortText, rowBg };
+}
 
+type DispatchRowView = TrayDispatchRowItemProps & ReturnType<typeof dispatchRowValues>;
+
+function DispatchRowSummary({ dispatch, copy, isExpanded, dotColor, isUpstreamDifferent, modelDisplay,
+  rowUpstreamModel, activeModelText, pendingShortText, errorShortText }: DispatchRowView) {
   return (
-    <div
-      onClick={onToggle}
-      className="transition-colors cursor-pointer group hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_6%,transparent)]"
-      style={{ background: rowBg }}
-    >
-      {/* 主行：三列清爽对齐 [状态点+完整模型名 flex-1] [状态/耗时 shrink-0] [时间 38px] */}
-      <div className="px-3 min-h-[37px] py-1.5 flex items-center justify-between gap-2.5 min-w-0">
-        {/* 第 1 列：状态点 + 实际生效模型 (+ 子代理简标) */}
-        <div className="flex-1 min-w-0 flex items-center gap-2 overflow-hidden">
+    <div className="px-3 min-h-[37px] py-1.5 flex items-center justify-between gap-2.5 min-w-0">
+      {/* 第 1 列：状态点 + 实际生效模型 (+ 子代理简标) */}
+      <div className="flex-1 min-w-0 flex items-center gap-2 overflow-hidden">
+        <span
+          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+            dispatch.isPending ? 'studio-dot-gentle' : ''
+          }`}
+          style={{ backgroundColor: dotColor }}
+        />
+        <span
+          title={
+            isUpstreamDifferent
+              ? `${modelDisplay} ➔ ${rowUpstreamModel}`
+              : activeModelText
+          }
+          className={`font-mono text-[12px] font-semibold truncate ${
+            isExpanded || dispatch.isPending
+              ? 'text-[var(--studio-text-accent)]'
+              : 'text-[var(--studio-text-primary)]'
+          }`}
+        >
+          {activeModelText}
+        </span>
+        {dispatch.isSubagent && (
           <span
-            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-              dispatch.isPending ? 'studio-dot-gentle' : ''
-            }`}
-            style={{ backgroundColor: dotColor }}
-          />
-          <span
-            title={
-              isUpstreamDifferent
-                ? `${modelDisplay} ➔ ${rowUpstreamModel}`
-                : activeModelText
-            }
-            className={`font-mono text-[12px] font-semibold truncate ${
-              isExpanded || dispatch.isPending
-                ? 'text-[var(--studio-text-accent)]'
-                : 'text-[var(--studio-text-primary)]'
-            }`}
+            className="px-1.5 py-[0.5px] rounded text-[11px] font-semibold shrink-0 whitespace-nowrap"
+            style={{
+              background:
+                'color-mix(in srgb, var(--md-sys-color-secondary) 14%, transparent)',
+              color: 'var(--md-sys-color-secondary)',
+            }}
           >
-            {activeModelText}
+            {copy.dispatch.subagentBadge}
           </span>
-          {dispatch.isSubagent && (
-            <span
-              className="px-1.5 py-[0.5px] rounded text-[11px] font-semibold shrink-0 whitespace-nowrap"
-              style={{
-                background:
-                  'color-mix(in srgb, var(--md-sys-color-secondary) 14%, transparent)',
-                color: 'var(--md-sys-color-secondary)',
-              }}
-            >
-              {copy.dispatch.subagentBadge}
-            </span>
-          )}
-        </div>
-
-        {/* 右侧：状态/耗时 + 紧凑时间（自适应宽度，绝不发生文字重叠） */}
-        <div className="flex items-center gap-2 shrink-0 font-mono text-[11.5px] tabular-nums whitespace-nowrap">
-          {dispatch.isPending ? (
-            <span
-              className="font-semibold"
-              style={{ color: 'var(--studio-text-accent)' }}
-            >
-              {pendingShortText}
-            </span>
-          ) : dispatch.statusTone === 'error' ? (
-            <span
-              className="font-semibold"
-              style={{ color: 'var(--md-sys-color-error)' }}
-              title={`${dispatch.statusText} · ${formatDuration(dispatch.durationMs)}`}
-            >
-              {errorShortText}
-            </span>
-          ) : (
-            <span className="font-semibold text-[var(--studio-text-primary)]">
-              {formatDuration(dispatch.durationMs)}
-            </span>
-          )}
-
-          <span
-            title={dispatch.timeStr}
-            className="w-[36px] text-right text-[11px] text-[var(--studio-text-secondary)]"
-          >
-            {compactMinuteTime(dispatch.timeStr)}
-          </span>
-        </div>
+        )}
       </div>
 
-      {/* 点击原地平滑展开：Grid 高度展开 + 左侧 2px 主题色导轨自上而下延伸 */}
-      <div
-        aria-hidden={!isExpanded}
-        className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${
-          isExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
-        }`}
-      >
-        <div className={`overflow-hidden ${isExpanded ? 'visible' : 'invisible'}`}>
-          <div className="px-3 pb-2.5 pt-0.5 select-text">
-            <div className="relative pl-2.5 py-1 space-y-1 text-[11px] leading-snug">
-              <span
-                aria-hidden="true"
-                className={`pointer-events-none absolute left-0 top-0.5 bottom-0.5 w-[2px] rounded-full origin-top transition-transform duration-200 ease-out motion-reduce:transition-none ${
-                  isExpanded ? 'scale-y-100' : 'scale-y-0'
-                }`}
-                style={{ backgroundColor: 'var(--md-sys-color-primary)' }}
-              />
+      {/* 右侧：状态/耗时 + 紧凑时间（自适应宽度，绝不发生文字重叠） */}
+      <div className="flex items-center gap-2 shrink-0 font-mono text-[11.5px] tabular-nums whitespace-nowrap">
+        {dispatch.isPending ? (
+          <span
+            className="font-semibold"
+            style={{ color: 'var(--studio-text-accent)' }}
+          >
+            {pendingShortText}
+          </span>
+        ) : dispatch.statusTone === 'error' ? (
+          <span
+            className="font-semibold"
+            style={{ color: 'var(--md-sys-color-error)' }}
+            title={`${dispatch.statusText} · ${formatDuration(dispatch.durationMs)}`}
+          >
+            {errorShortText}
+          </span>
+        ) : (
+          <span className="font-semibold text-[var(--studio-text-primary)]">
+            {formatDuration(dispatch.durationMs)}
+          </span>
+        )}
 
-              {/* 1. 客户端来源 · 策略与选号原因 | 完整秒级时间戳 */}
-              <div className="flex items-center justify-between gap-2 min-w-0">
-                <div className="flex items-center gap-1.5 min-w-0 truncate">
-                  <span className="font-semibold text-[var(--studio-text-primary)] shrink-0">
-                    {compactSourceLabel(dispatch.source)}
-                  </span>
-                  {showStrategyText && (
-                    <>
-                      <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
-                      <span className="font-semibold text-[var(--studio-text-accent)] shrink-0">
-                        {rawStrategyText}
-                      </span>
-                    </>
-                  )}
-                  {baseReason && (
-                    <>
-                      <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
-                      <span className="text-[var(--studio-text-secondary)] truncate">
-                        {baseReason}
-                      </span>
-                    </>
-                  )}
-                </div>
-                <span className="font-mono text-[11px] tabular-nums text-[var(--studio-text-secondary)] shrink-0">
-                  {dispatch.timeStr}
+        <span
+          title={dispatch.timeStr}
+          className="w-[36px] text-right text-[11px] text-[var(--studio-text-secondary)]"
+        >
+          {compactMinuteTime(dispatch.timeStr)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function DispatchMetrics({ dispatch, copy }: Pick<TrayDispatchRowItemProps, 'dispatch' | 'copy'>) {
+  return (
+    <>
+      {((dispatch.contextTokens != null && dispatch.contextTokens > 0) ||
+        (dispatch.outputTokens != null && dispatch.outputTokens > 0) ||
+        (dispatch.totalTokens != null && dispatch.totalTokens > 0) ||
+        (dispatch.firstTokenMs != null && dispatch.firstTokenMs > 0) ||
+        (dispatch.tokensPerSecond != null && dispatch.tokensPerSecond > 0) ||
+        (dispatch.cacheHitPercent != null && dispatch.cacheHitPercent > 0)) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] tabular-nums">
+          {dispatch.contextTokens != null && dispatch.contextTokens > 0 ? (
+            <span className="inline-flex items-baseline gap-1">
+              <span className="text-[var(--studio-text-secondary)]">Ctx</span>
+              <span className="font-semibold text-[var(--studio-text-primary)]">
+                {formatTokens(dispatch.contextTokens)}
+              </span>
+            </span>
+          ) : dispatch.totalTokens != null && dispatch.totalTokens > 0 ? (
+            <span className="inline-flex items-baseline gap-1">
+              <span className="text-[var(--studio-text-secondary)]">Total</span>
+              <span className="font-semibold text-[var(--studio-text-primary)]">
+                {formatTokens(dispatch.totalTokens)}
+              </span>
+            </span>
+          ) : null}
+          {dispatch.outputTokens != null && dispatch.outputTokens > 0 && (
+            <span className="inline-flex items-baseline gap-1">
+              <span className="text-[var(--studio-text-secondary)]">Out</span>
+              <span className="font-semibold text-[var(--studio-text-primary)]">
+                {formatTokens(dispatch.outputTokens)}
+              </span>
+            </span>
+          )}
+          {dispatch.tokensPerSecond != null && dispatch.tokensPerSecond > 0 ? (
+            <span className="inline-flex items-baseline gap-1">
+              <span className="font-semibold text-[var(--studio-text-primary)]">
+                {Math.round(dispatch.tokensPerSecond)}
+              </span>
+              <span className="text-[var(--studio-text-secondary)]">t/s</span>
+            </span>
+          ) : dispatch.firstTokenMs != null && dispatch.firstTokenMs > 0 ? (
+            <span className="inline-flex items-baseline gap-1">
+              <span className="text-[var(--studio-text-secondary)]">TTFT</span>
+              <span className="font-semibold text-[var(--studio-text-primary)]">
+                {formatDuration(dispatch.firstTokenMs)}
+              </span>
+            </span>
+          ) : null}
+          {dispatch.cacheHitPercent != null && dispatch.cacheHitPercent > 0 && (
+            <span
+              className="font-sans font-semibold"
+              style={{ color: 'var(--studio-text-success, #064E3B)' }}
+            >
+              {copy.dispatch.cacheBadge(Math.round(dispatch.cacheHitPercent))}
+            </span>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+function DispatchReceipt({ dispatch, copy, isExpanded, showStrategyText, rawStrategyText, baseReason,
+  hasDifferentHost, accountDisplay, isUpstreamDifferent, modelDisplay, rowUpstreamModel }: DispatchRowView) {
+  return (
+    <div
+      aria-hidden={!isExpanded}
+      className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${
+        isExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+      }`}
+    >
+      <div className={`overflow-hidden ${isExpanded ? 'visible' : 'invisible'}`}>
+        <div className="px-3 pb-2.5 pt-0.5 select-text">
+          <div className="relative pl-2.5 py-1 space-y-1 text-[11px] leading-snug">
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute left-0 top-0.5 bottom-0.5 w-[2px] rounded-full origin-top transition-transform duration-200 ease-out motion-reduce:transition-none ${
+                isExpanded ? 'scale-y-100' : 'scale-y-0'
+              }`}
+              style={{ backgroundColor: 'var(--md-sys-color-primary)' }}
+            />
+
+            {/* 1. 客户端来源 · 策略与选号原因 | 完整秒级时间戳 */}
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0 truncate">
+                <span className="font-semibold text-[var(--studio-text-primary)] shrink-0">
+                  {compactSourceLabel(dispatch.source)}
                 </span>
+                {showStrategyText && (
+                  <>
+                    <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
+                    <span className="font-semibold text-[var(--studio-text-accent)] shrink-0">
+                      {rawStrategyText}
+                    </span>
+                  </>
+                )}
+                {baseReason && (
+                  <>
+                    <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
+                    <span className="text-[var(--studio-text-secondary)] truncate">
+                      {baseReason}
+                    </span>
+                  </>
+                )}
               </div>
+              <span className="font-mono text-[11px] tabular-nums text-[var(--studio-text-secondary)] shrink-0">
+                {dispatch.timeStr}
+              </span>
+            </div>
 
-              {/* 2. 实际调度账号完整邮箱（不并排宿主邮箱，保证长邮箱一字不落完整呈现） */}
+            {/* 2. 实际调度账号完整邮箱（不并排宿主邮箱，保证长邮箱一字不落完整呈现） */}
+            <div
+              className="flex items-center gap-1.5 min-w-0 truncate"
+              title={
+                hasDifferentHost
+                  ? `${copy.dispatch.detailHost}: ${dispatch.hostAccount} ➔ ${accountDisplay}`
+                  : accountDisplay
+              }
+            >
+              <span className="text-[var(--studio-text-secondary)] shrink-0">
+                {copy.dispatch.detailServing}:
+              </span>
+              <span className="font-mono font-semibold text-[var(--studio-text-primary)] truncate">
+                {accountDisplay}
+              </span>
+            </div>
+
+            {/* 3. 原始请求模型（仅当发生别名映射时呈现，主行已展示实际响应模型，故此处单列展示确保不截断） */}
+            {isUpstreamDifferent && (
               <div
                 className="flex items-center gap-1.5 min-w-0 truncate"
-                title={
-                  hasDifferentHost
-                    ? `${copy.dispatch.detailHost}: ${dispatch.hostAccount} ➔ ${accountDisplay}`
-                    : accountDisplay
-                }
+                title={`${dispatch.requestedModel || modelDisplay} ➔ ${rowUpstreamModel}`}
               >
                 <span className="text-[var(--studio-text-secondary)] shrink-0">
-                  {copy.dispatch.detailServing}:
+                  {copy.dispatch.detailRequested}:
                 </span>
-                <span className="font-mono font-semibold text-[var(--studio-text-primary)] truncate">
-                  {accountDisplay}
+                <span className="font-mono font-medium text-[var(--studio-text-primary)] truncate">
+                  {dispatch.requestedModel || modelDisplay}
                 </span>
               </div>
+            )}
 
-              {/* 3. 原始请求模型（仅当发生别名映射时呈现，主行已展示实际响应模型，故此处单列展示确保不截断） */}
-              {isUpstreamDifferent && (
-                <div
-                  className="flex items-center gap-1.5 min-w-0 truncate"
-                  title={`${dispatch.requestedModel || modelDisplay} ➔ ${rowUpstreamModel}`}
-                >
-                  <span className="text-[var(--studio-text-secondary)] shrink-0">
-                    {copy.dispatch.detailRequested}:
-                  </span>
-                  <span className="font-mono font-medium text-[var(--studio-text-primary)] truncate">
-                    {dispatch.requestedModel || modelDisplay}
-                  </span>
-                </div>
-              )}
-
-              {/* 4. 上下文、输出、速率与缓存命中率账本（标签与数值分色，提升扫读对比度） */}
-              {((dispatch.contextTokens != null && dispatch.contextTokens > 0) ||
-                (dispatch.outputTokens != null && dispatch.outputTokens > 0) ||
-                (dispatch.totalTokens != null && dispatch.totalTokens > 0) ||
-                (dispatch.firstTokenMs != null && dispatch.firstTokenMs > 0) ||
-                (dispatch.tokensPerSecond != null && dispatch.tokensPerSecond > 0) ||
-                (dispatch.cacheHitPercent != null && dispatch.cacheHitPercent > 0)) && (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] tabular-nums">
-                  {dispatch.contextTokens != null && dispatch.contextTokens > 0 ? (
-                    <span className="inline-flex items-baseline gap-1">
-                      <span className="text-[var(--studio-text-secondary)]">Ctx</span>
-                      <span className="font-semibold text-[var(--studio-text-primary)]">
-                        {formatTokens(dispatch.contextTokens)}
-                      </span>
-                    </span>
-                  ) : dispatch.totalTokens != null && dispatch.totalTokens > 0 ? (
-                    <span className="inline-flex items-baseline gap-1">
-                      <span className="text-[var(--studio-text-secondary)]">Total</span>
-                      <span className="font-semibold text-[var(--studio-text-primary)]">
-                        {formatTokens(dispatch.totalTokens)}
-                      </span>
-                    </span>
-                  ) : null}
-                  {dispatch.outputTokens != null && dispatch.outputTokens > 0 && (
-                    <span className="inline-flex items-baseline gap-1">
-                      <span className="text-[var(--studio-text-secondary)]">Out</span>
-                      <span className="font-semibold text-[var(--studio-text-primary)]">
-                        {formatTokens(dispatch.outputTokens)}
-                      </span>
-                    </span>
-                  )}
-                  {dispatch.tokensPerSecond != null && dispatch.tokensPerSecond > 0 ? (
-                    <span className="inline-flex items-baseline gap-1">
-                      <span className="font-semibold text-[var(--studio-text-primary)]">
-                        {Math.round(dispatch.tokensPerSecond)}
-                      </span>
-                      <span className="text-[var(--studio-text-secondary)]">t/s</span>
-                    </span>
-                  ) : dispatch.firstTokenMs != null && dispatch.firstTokenMs > 0 ? (
-                    <span className="inline-flex items-baseline gap-1">
-                      <span className="text-[var(--studio-text-secondary)]">TTFT</span>
-                      <span className="font-semibold text-[var(--studio-text-primary)]">
-                        {formatDuration(dispatch.firstTokenMs)}
-                      </span>
-                    </span>
-                  ) : null}
-                  {dispatch.cacheHitPercent != null && dispatch.cacheHitPercent > 0 && (
-                    <span
-                      className="font-sans font-semibold"
-                      style={{ color: 'var(--studio-text-success, #064E3B)' }}
-                    >
-                      {copy.dispatch.cacheBadge(Math.round(dispatch.cacheHitPercent))}
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
+            {/* 4. 上下文、输出、速率与缓存命中率账本（标签与数值分色，提升扫读对比度） */}
+            <DispatchMetrics dispatch={dispatch} copy={copy} />
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * 账本式单条调度记录行：
+ * - 折叠态固定为 37px 单行三列对齐（状态点+完整模型名 | 自适应状态/耗时 | 38px 时间），主行不展示账号，将最大横向空间留给模型名并彻底杜绝长错误文案与时间叠字；
+ * - 点击原地滑出带左侧 2px 主题色导轨的内嵌归因票据，完整呈现实际调度账号、来源、策略、请求➔实际模型及 Token/速率指标。
+ */
+export const TrayDispatchRowItem: React.FC<TrayDispatchRowItemProps> = (props) => {
+  const row = { ...props, ...dispatchRowValues(props) };
+  return (
+    <div
+      onClick={row.onToggle}
+      className="transition-colors cursor-pointer group hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_6%,transparent)]"
+      style={{ background: row.rowBg }}
+    >
+      {/* 主行：三列清爽对齐 [状态点+完整模型名 flex-1] [状态/耗时 shrink-0] [时间 38px] */}
+      <DispatchRowSummary {...row} />
+
+      {/* 点击原地平滑展开：Grid 高度展开 + 左侧 2px 主题色导轨自上而下延伸 */}
+      <DispatchReceipt {...row} />
     </div>
   );
 };
