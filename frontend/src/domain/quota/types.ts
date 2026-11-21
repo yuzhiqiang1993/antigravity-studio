@@ -9,7 +9,7 @@
  * - `components/AccountCardUiModel.kt`     —— 卡片 UI 模型
  */
 import type { AccountProxyConfig, QuotaRefreshState } from '../../types/ipc';
-export type { AccountProxyConfig } from '../../mygo';
+export type { AccountProxyConfig };
 import type { SchedulingGroup } from './modelCapabilities.ts';
 import { ACCOUNT_POOL_STRATEGIES } from '../../utils/accountPoolStrategy.ts';
 export type { AccountPoolRelayStrategy, ModelDispatchBaseStrategy } from '../../utils/accountPoolStrategy.ts';
