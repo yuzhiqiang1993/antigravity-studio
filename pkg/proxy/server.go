@@ -35,6 +35,11 @@ type Server struct {
 	clientRegistry                *network.Registry
 	hostActiveEmailProvider       func(clientSource string) string
 	activeHostEmailsProvider      func() []string
+	onObservedHostAccount         func(hostType model.HostType, email string)
+	tokenEmailResolver            func(ctx context.Context, accessToken string) (string, error)
+	observedTokenEmails           hostTokenEmailCache
+	observeCtx                    context.Context
+	observeCancel                 context.CancelFunc
 	parentSessionResolver         func(sessionID string) string
 	quotaRefreshTrigger           func(accountID string, since time.Time)
 	onOfficialCatalogUpdated      func(rawBody string, accountID string)
@@ -414,6 +419,7 @@ func (s *Server) Start(desiredPort int) (int, error) {
 	s.listener = listener
 	s.actualPort = boundPort
 	s.httpClient = s.buildHttpClientWithRegistry(s.clientRegistry)
+	s.observeCtx, s.observeCancel = context.WithCancel(context.Background())
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", s.handleHealth)
@@ -462,6 +468,12 @@ func (s *Server) Stop() error {
 	defer cancel()
 
 	s.isRunning.Store(false)
+	if s.observeCancel != nil {
+		s.observeCancel()
+		s.observeCancel = nil
+		s.observeCtx = nil
+	}
+	s.observedTokenEmails.clear()
 	if s.inFlightRegistry != nil {
 		s.inFlightRegistry.Close()
 	}

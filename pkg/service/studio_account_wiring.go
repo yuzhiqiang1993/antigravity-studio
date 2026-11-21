@@ -68,6 +68,9 @@ func (svc *StudioService) wireAccountServices() {
 			svc.handleHostActiveAccountChanged()
 		},
 	)
+	if svc.hostManager != nil {
+		svc.hostManager.SetObservedHostEmailProvider(svc.hostAccountSync.ObservedHostEmail)
+	}
 
 	svc.claudeScreening = auth.NewClaudeScreeningService(auth.ClaudeScreeningDeps{
 		UpdateClaudeStatus:      accountStore.UpdateClaudeStatus,

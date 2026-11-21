@@ -549,3 +549,61 @@ func TestHostAccountSyncDoesNotReimportDeletedAccount(t *testing.T) {
 		t.Fatalf("unrelated suppressed email %s was unexpectedly cleared", staticEmail)
 	}
 }
+
+func TestHostAccountSyncObservedHostEmailSurvivesLSProbeErrorAndClearsOnExit(t *testing.T) {
+	s, _ := newIsolatedHostAccountSync(t)
+	s.hostManager.SetObservedHostEmailProvider(s.ObservedHostEmail)
+
+	// 模拟 Antigravity 2.34.0：App 正在运行，但 LS 进程命令行缺少 --csrf_token 导致 hostAccountProbeError。
+	seedProbeErr := func(hosts ...model.HostDetailedStatus) {
+		s.hostManager.detectMu.Lock()
+		defer s.hostManager.detectMu.Unlock()
+		s.hostManager.detectCache = map[int]detectCacheEntry{
+			0: {
+				at:         time.Now(),
+				results:    hosts,
+				err:        &hostAccountProbeError{errors.New("账号状态读取失败: LS user status token unavailable for PID 40465")},
+				generation: s.hostManager.detectCacheGeneration.Load(),
+			},
+		}
+	}
+
+	var changes atomic.Int32
+	s.onActiveChanged = func(string, string) { changes.Add(1) }
+
+	// 网关观测到 App 真实入站账号后，应立刻激活「当前登录」并触发事件。
+	s.RecordObservedHostEmail(model.HostTypeApp, "live-app@example.com")
+	if got := s.ActiveHostEmails(); got[model.HostTypeApp] != "live-app@example.com" || got["app_cli"] != "live-app@example.com" {
+		t.Fatalf("unexpected active host emails after observation: %+v", got)
+	}
+	if changes.Load() != 1 {
+		t.Fatalf("expected 1 active-change notification, got %d", changes.Load())
+	}
+
+	// 即使宽限期已过，只要进程仍在运行，SyncContext 应通过观测态保活且不再返回 LS probe error。
+	s.mu.Lock()
+	expired := time.Now().Add(-2 * hostActiveGracePeriod)
+	s.appCliActiveAt = expired
+	if act, ok := s.activeByHost[model.HostTypeApp]; ok {
+		act.at = expired
+		s.activeByHost[model.HostTypeApp] = act
+	}
+	s.mu.Unlock()
+
+	seedProbeErr(model.HostDetailedStatus{Type: model.HostTypeApp, IsRunning: true})
+	if err := s.SyncContext(context.Background()); err != nil {
+		t.Fatalf("observed running host should resolve LS probe error cleanly, got: %v", err)
+	}
+	if got := s.ActiveHostEmails(); got[model.HostTypeApp] != "live-app@example.com" {
+		t.Fatalf("running host lost observed email during sync: %+v", got)
+	}
+
+	// 宿主进程退出后，应立即清除观测态。
+	seedHostAccountSyncSnapshot(s, model.HostDetailedStatus{Type: model.HostTypeApp, IsRunning: false})
+	if err := s.SyncContext(context.Background()); err != nil {
+		t.Fatalf("SyncContext after exit: %v", err)
+	}
+	if got := s.ObservedHostEmail(model.HostTypeApp); got != "" {
+		t.Fatalf("stopped host retained stale observed email %q", got)
+	}
+}

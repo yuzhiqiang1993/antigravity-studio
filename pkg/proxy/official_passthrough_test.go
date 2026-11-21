@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -364,5 +366,69 @@ func TestOfficialRelayedRequestScopesSessionIdentifiers(t *testing.T) {
 	}
 	if seen[1].token != "backup-token" || seen[1].requestID == origReqID || !strings.HasPrefix(seen[1].requestID, "agent/") {
 		t.Fatalf("failover backup attempt must isolate requestId: %+v", seen[1])
+	}
+}
+
+func TestObserveIncomingHostAccountResolvesExactAndOAuthTokens(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+
+	var mu sync.Mutex
+	var observed []string
+	done := make(chan struct{}, 2)
+	s.SetOnObservedHostAccount(func(hostType model.HostType, email string) {
+		mu.Lock()
+		observed = append(observed, string(hostType)+":"+email)
+		mu.Unlock()
+		select {
+		case done <- struct{}{}:
+		default:
+		}
+	})
+
+	var resolveCalls atomic.Int32
+	s.SetTokenEmailResolver(func(ctx context.Context, accessToken string) (string, error) {
+		resolveCalls.Add(1)
+		if accessToken == "ya29.rotated-app-token" {
+			return "rotated@example.com", nil
+		}
+		return "", errors.New("unexpected token")
+	})
+
+	// 1. 精确匹配本地账号 token：同步回调，不调用外部 userinfo。
+	s.observeIncomingHostAccount("Antigravity App", "primary-token", true)
+	if resolveCalls.Load() != 0 {
+		t.Fatalf("exact local token should not call external resolver, got %d", resolveCalls.Load())
+	}
+
+	// 2. 非 Google OAuth 令牌（如 BYOK API key）绝不发送到外部 resolver。
+	s.observeIncomingHostAccount("Antigravity App", "sk-secret-byok-key", true)
+	if resolveCalls.Load() != 0 {
+		t.Fatalf("non-ya29 token must not call external resolver, got %d", resolveCalls.Load())
+	}
+
+	// 3. 宿主自行续签的 ya29. token：异步单飞解析一次并缓存。
+	s.observeIncomingHostAccount("Antigravity App", "ya29.rotated-app-token", true)
+	s.observeIncomingHostAccount("Antigravity App", "ya29.rotated-app-token", true)
+	deadline := time.After(2 * time.Second)
+	for {
+		mu.Lock()
+		count := len(observed)
+		mu.Unlock()
+		if count >= 2 {
+			break
+		}
+		select {
+		case <-done:
+		case <-deadline:
+			t.Fatalf("timed out waiting for async OAuth token email resolution; observed=%v", observed)
+		}
+	}
+	// 再次命中缓存，不得触发第二次外部查询。
+	s.observeIncomingHostAccount("Antigravity App", "ya29.rotated-app-token", true)
+	if resolveCalls.Load() != 1 {
+		t.Fatalf("expected exactly 1 resolver call for cached ya29 token, got %d", resolveCalls.Load())
+	}
+	if got := s.lookupObservedTokenEmail("ya29.rotated-app-token"); got != "rotated@example.com" {
+		t.Fatalf("lookupObservedTokenEmail = %q, want rotated@example.com", got)
 	}
 }
