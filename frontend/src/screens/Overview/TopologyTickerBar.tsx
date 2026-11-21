@@ -33,81 +33,12 @@ export interface TopologyTickerBarProps {
   onLayoutMotion?: (durationMs: number) => void;
 }
 
-const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
-  activeSessions = [],
-  recentLogs = [],
-  isGatewayRunning,
-  isDark = false,
-  isPrivacy = false,
-  isCollapsed = false,
-  onCollapseClick,
-  onViewAllLogs,
-  onLayoutMotion,
-}) => {
-  const { s, language } = useTranslation();
-  const en = language === 'en-US';
-  const config = useModelStore((state) => state.config);
-  const officialCatalog = useModelStore((state) => state.officialCatalog);
-  const isGlobalPrivacy = usePrivacyStore((state) => state.isPrivacyMode);
-  const effectivePrivacy = Boolean(isPrivacy ?? isGlobalPrivacy);
-  const density = useActivityViewStore((st) => st.density);
-  const setDensity = useActivityViewStore((st) => st.setDensity);
-  const listMode = useActivityViewStore((st) => st.overviewListMode);
-  const setListMode = useActivityViewStore((st) => st.setOverviewListMode);
-
+function useTickerLogInspection(recentLogs: ActivityLog[]) {
   const [inspectingLog, setInspectingLog] = useState<ActivityLog | null>(null);
   const { payload: inspectingPayload, loadingPayload } = useActivityLogPayload(
     inspectingLog?.has_payload ? inspectingLog.id : null,
     true,
   );
-  const { sessionTitleMap, sessionWorkspaceMap } = useActivitySessionMaps(
-    recentLogs,
-    activeSessions,
-  );
-
-  const [copiedSessionId, setCopiedSessionId] = useState<string | null>(null);
-  const copiedSessionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (copiedSessionTimerRef.current !== null) {
-        clearTimeout(copiedSessionTimerRef.current);
-        copiedSessionTimerRef.current = null;
-      }
-    };
-  }, []);
-
-  const streamLabels = useMemo<ActivityStreamLabels>(() => ({
-    pending: en ? 'Pending' : '进行中',
-    thirdPartyService: s.topologyTickerThirdPartyService,
-    subagent: s.dispatchTableSubagentBadge,
-    subagentTitle: en ? 'Subagent session' : '子代理会话',
-    colTime: s.activityColTime,
-    colAction: s.activityColAction,
-    colSession: s.activityColSession,
-    colModel: s.activityColModel,
-    colAccount: s.activityColAccount,
-    colTtft: s.activityColTtft,
-    colDuration: s.activityColDuration,
-    colRate: s.activityColRate,
-    colContext: s.activityColContext,
-  }), [en, s]);
-
-  const handleCopySessionId = useCallback((sessionId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    void copySessionIdToClipboard(sessionId, { en }).then((ok) => {
-      if (!ok) return;
-      setCopiedSessionId(sessionId);
-      if (copiedSessionTimerRef.current !== null) {
-        clearTimeout(copiedSessionTimerRef.current);
-      }
-      copiedSessionTimerRef.current = setTimeout(() => {
-        copiedSessionTimerRef.current = null;
-        setCopiedSessionId((cur) => (cur === sessionId ? null : cur));
-      }, 1500);
-    });
-  }, [en]);
-
   const logMap = useMemo(() => {
     const map = new Map<string, ActivityLog>();
     for (const log of recentLogs) {
@@ -124,7 +55,40 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
   const handleCloseInspect = useCallback(() => {
     setInspectingLog(null);
   }, []);
+  return { inspectingLog, inspectingPayload, loadingPayload, logMap, handleInspectLog, handleCloseInspect };
+}
 
+function useTickerSessionCopy(en: boolean) {
+  const [copiedSessionId, setCopiedSessionId] = useState<string | null>(null);
+  const copiedSessionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedSessionTimerRef.current !== null) {
+        clearTimeout(copiedSessionTimerRef.current);
+        copiedSessionTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleCopySessionId = useCallback((sessionId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    void copySessionIdToClipboard(sessionId, { en }).then((ok) => {
+      if (!ok) return;
+      setCopiedSessionId(sessionId);
+      if (copiedSessionTimerRef.current !== null) {
+        clearTimeout(copiedSessionTimerRef.current);
+      }
+      copiedSessionTimerRef.current = setTimeout(() => {
+        copiedSessionTimerRef.current = null;
+        setCopiedSessionId((cur) => (cur === sessionId ? null : cur));
+      }, 1500);
+    });
+  }, [en]);
+  return { copiedSessionId, handleCopySessionId };
+}
+
+function useDispatchQueue(activeSessions: TopologySession[], recentLogs: ActivityLog[], language: string, isPrivacy: boolean, logMap: Map<string, ActivityLog>) {
   const liveIds = useMemo(
     () =>
       new Set(
@@ -148,6 +112,54 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
     });
     return filtered.slice(0, 20);
   }, [candidates, logMap]);
+  return { allDispatches, currentItem, queuedCount };
+}
+
+const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
+  activeSessions = [],
+  recentLogs = [],
+  isGatewayRunning,
+  isDark = false,
+  isPrivacy = false,
+  isCollapsed = false,
+  onCollapseClick,
+  onViewAllLogs,
+  onLayoutMotion,
+}) => {
+  const { s, language } = useTranslation();
+  const en = language === 'en-US';
+  const config = useModelStore((state) => state.config);
+  const officialCatalog = useModelStore((state) => state.officialCatalog);
+  const isGlobalPrivacy = usePrivacyStore((state) => state.isPrivacyMode);
+  const effectivePrivacy = Boolean(isPrivacy ?? isGlobalPrivacy);
+  const density = useActivityViewStore((st) => st.density);
+  const setDensity = useActivityViewStore((st) => st.setDensity);
+  const listMode = useActivityViewStore((st) => st.overviewListMode);
+  const setListMode = useActivityViewStore((st) => st.setOverviewListMode);
+
+  const { inspectingLog, inspectingPayload, loadingPayload, logMap, handleInspectLog, handleCloseInspect } = useTickerLogInspection(recentLogs);
+  const { copiedSessionId, handleCopySessionId } = useTickerSessionCopy(en);
+  const { allDispatches, currentItem, queuedCount } = useDispatchQueue(activeSessions, recentLogs, language, isPrivacy, logMap);
+  const { sessionTitleMap, sessionWorkspaceMap } = useActivitySessionMaps(
+    recentLogs,
+    activeSessions,
+  );
+
+  const streamLabels = useMemo<ActivityStreamLabels>(() => ({
+    pending: en ? 'Pending' : '进行中',
+    thirdPartyService: s.topologyTickerThirdPartyService,
+    subagent: s.dispatchTableSubagentBadge,
+    subagentTitle: en ? 'Subagent session' : '子代理会话',
+    colTime: s.activityColTime,
+    colAction: s.activityColAction,
+    colSession: s.activityColSession,
+    colModel: s.activityColModel,
+    colAccount: s.activityColAccount,
+    colTtft: s.activityColTtft,
+    colDuration: s.activityColDuration,
+    colRate: s.activityColRate,
+    colContext: s.activityColContext,
+  }), [en, s]);
 
   return (
     <div className="w-full shrink-0">

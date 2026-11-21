@@ -68,24 +68,9 @@ export interface TopologyLiveTickerStripProps {
   onLayoutMotion?: (durationMs: number) => void;
 }
 
-export const TopologyLiveTickerStrip: React.FC<TopologyLiveTickerStripProps> = ({
-  currentItem,
-  queuedCount,
-  isGatewayRunning,
-  isDark,
-  isPrivacy,
-  effectivePrivacy,
-  isCollapsed,
-  language,
-  en,
-  config,
-  officialCatalog,
-  s,
-  onCollapseClick,
-  onLayoutMotion,
-}) => {
-  const [isHovered, setIsHovered] = useState(false);
+type ActiveTickerProps = TopologyLiveTickerStripProps & { currentItem: TickerAttribution };
 
+function tickerModel({ currentItem, config, en, isPrivacy }: ActiveTickerProps) {
   const display = (text: string) =>
     isPrivacy
       ? text.replace(/[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*/gi, maskOverviewEmail)
@@ -120,14 +105,11 @@ export const TopologyLiveTickerStrip: React.FC<TopologyLiveTickerStripProps> = (
         .filter(Boolean)
         .join('\n')
     : '';
+  return { modelDetails, modelName, display, upstreamModel, isReported, showUpstream };
+}
 
-  const idleText =
-    isGatewayRunning === true
-      ? s.topologyTickerGatewayReady
-      : isGatewayRunning === false
-        ? (en ? 'Proxy service is stopped' : '代理服务未启动')
-        : (en ? 'Loading proxy status…' : '正在读取代理状态…');
-
+function tickerHeading({ currentItem, en, s, queuedCount }: ActiveTickerProps, collapseButton: React.ReactNode,
+  { modelDetails, modelName, display }: ReturnType<typeof tickerModel>) {
   const statusClass =
     currentItem?.statusTone === 'pending'
       ? 'studio-badge-active'
@@ -136,6 +118,186 @@ export const TopologyLiveTickerStrip: React.FC<TopologyLiveTickerStripProps> = (
         : currentItem?.statusTone === 'error'
           ? 'studio-badge-error'
           : 'studio-badge-neutral';
+
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-2">
+        <GitBranch size={14} className="shrink-0 text-[var(--studio-text-accent)]" />
+        <span className="shrink-0 font-bold text-[var(--studio-text-primary)] text-xs">
+          {currentItem.official ? s.topologyTickerLatestDispatch : s.topologyTickerLatestCall}
+        </span>
+        <StudioTooltip position="above" maxWidth={560} className="min-w-0 flex-1" text={modelDetails}>
+          <span className="block truncate text-[var(--studio-text-secondary)] text-xs">
+            {en ? 'Session from ' : '来自 '}
+            <span className="font-bold text-[var(--studio-text-primary)]">{display(currentItem.source)}</span>
+            {currentItem.isSubagent ? (en ? ' (subagent)' : '（子代理）') : ''}
+            {en ? ' chose ' : ' 的会话，选择模型 '}
+            {modelName && (
+              <>
+                <span className="font-bold font-mono text-[var(--studio-text-accent)]">{modelName}</span>
+                {en ? ' model' : ''}
+              </>
+            )}
+          </span>
+        </StudioTooltip>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {queuedCount > 0 && (
+          <span
+            className="text-xs font-medium text-[var(--studio-text-secondary)]"
+            title={en ? `${queuedCount} dispatches waiting` : `${queuedCount} 条调度等待展示`}
+          >
+            {en ? 'Queued' : '待展示'}{' '}
+            <span className="font-bold font-mono text-[var(--studio-text-primary)]">{queuedCount}</span>
+          </span>
+        )}
+        <span className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-bold font-mono ${statusClass}`}>
+          <span className={`h-1.5 w-1.5 rounded-full bg-current ${currentItem.isPending ? 'studio-dot-gentle' : ''}`} />
+          {currentItem.statusText}
+        </span>
+        {currentItem.timeStr !== '--:--:--' && (
+          <span className="flex items-center gap-1 font-mono text-xs tabular-nums font-semibold text-[var(--studio-text-secondary)]">
+            <Clock size={11} className="text-[var(--studio-text-muted)]" />
+            {currentItem.timeStr}
+          </span>
+        )}
+        {collapseButton}
+      </div>
+    </div>
+  );
+}
+
+function tickerRoute({ currentItem, en, s, effectivePrivacy }: ActiveTickerProps,
+  { modelDetails, display, showUpstream, isReported, upstreamModel }: ReturnType<typeof tickerModel>) {
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      {currentItem.official && (
+        <span className="shrink-0 text-[var(--studio-text-muted)] font-medium">
+          {en ? 'Routing strategy:' : '调度策略'}
+        </span>
+      )}
+      <StudioTooltip
+        position="above"
+        maxWidth={560}
+        text={display(
+          [
+            currentItem.official ? currentItem.strategyLabel : s.topologyTickerThirdPartyService,
+            currentItem.reason && maskActivityTextEmails(currentItem.reason, effectivePrivacy),
+            currentItem.hostAccount &&
+              `${en ? 'Host account' : '宿主账号'}: ${displayActivityEmail(currentItem.hostAccount, effectivePrivacy, '')}`,
+            currentItem.reasonDetail && maskActivityTextEmails(currentItem.reasonDetail, effectivePrivacy),
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        )}
+      >
+        <span className="inline-flex shrink-0 items-center rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] px-2 py-0.5 font-semibold text-xs text-[var(--studio-text-primary)]">
+          {currentItem.official ? currentItem.strategyLabel : s.topologyTickerThirdPartyService}
+        </span>
+      </StudioTooltip>
+      {showUpstream && (
+        <StudioTooltip position="above" maxWidth={560} className="shrink-0" text={modelDetails}>
+          <span
+            className={`inline-flex whitespace-nowrap rounded-md border px-2 py-0.5 font-mono text-xs font-bold shadow-2xs ${
+              isReported
+                ? 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)]'
+                : 'studio-badge-active'
+            }`}
+          >
+            {en ? 'Upstream' : '上游'} {upstreamModel}
+          </span>
+        </StudioTooltip>
+      )}
+      <span
+        className="min-w-0 truncate text-[var(--studio-text-secondary)] font-normal text-xs"
+        title={display(currentItem.reason)}
+      >
+        {display(currentItem.reason)}
+      </span>
+    </div>
+  );
+}
+
+function tickerUsageMetrics({ currentItem, en, config, officialCatalog }: ActiveTickerProps) {
+  return (
+    <div className="flex shrink-0 items-center gap-2.5 font-mono text-xs tabular-nums text-[var(--studio-text-secondary)]">
+      <span>
+        {currentItem.isPending ? (en ? 'Elapsed' : '已用') : (en ? 'Duration' : '耗时')}{' '}
+        <span className="font-bold text-[var(--studio-text-primary)]">
+          {formatDuration(currentItem.durationMs)}
+        </span>
+      </span>
+      {currentItem.firstTokenMs != null && currentItem.firstTokenMs > 0 && (
+        <span>
+          TTFT{' '}
+          <span className="font-bold text-[var(--studio-text-primary)]">
+            {formatDuration(currentItem.firstTokenMs)}
+          </span>
+        </span>
+      )}
+      {currentItem.tokensPerSecond != null && currentItem.tokensPerSecond > 0 && (
+        <span className="font-bold text-[var(--studio-text-info)]">
+          {Math.round(currentItem.tokensPerSecond)} tok/s
+        </span>
+      )}
+      {currentItem.contextTokens != null && currentItem.contextTokens > 0 && (
+        <ContextUsageIndicator
+          contextTokens={currentItem.contextTokens}
+          contextLimit={resolveModelContextProfile(
+            [currentItem.upstreamModel, currentItem.runtimeModel, currentItem.requestedModel],
+            config,
+            officialCatalog,
+          )}
+          breakdown={currentItem.contextBreakdown}
+          size="xs"
+        >
+          <span className="font-bold text-indigo-800 dark:text-indigo-300">
+            Ctx {formatTokens(currentItem.contextTokens)}
+          </span>
+        </ContextUsageIndicator>
+      )}
+      {currentItem.inputTokens != null && currentItem.inputTokens > 0 && (
+        <span className="font-bold text-[var(--studio-text-secondary)]">
+          {en ? 'In' : '输入'} {formatTokens(currentItem.inputTokens)}
+        </span>
+      )}
+      {currentItem.outputTokens != null && currentItem.outputTokens > 0 && (
+        <span className="font-bold text-purple-800 dark:text-purple-300">
+          {en ? 'Out' : '输出'} {formatTokens(currentItem.outputTokens)}
+        </span>
+      )}
+      {currentItem.cacheHitPercent != null && (
+        <span className="font-bold text-[var(--studio-text-success)]">
+          {en ? 'Cache' : '缓存'} {Number(currentItem.cacheHitPercent.toFixed(1))}%
+        </span>
+      )}
+    </div>
+  );
+}
+
+function activeTicker(props: ActiveTickerProps, collapseButton: React.ReactNode) {
+  const model = tickerModel(props);
+  return (
+    <div className="w-full flex h-full min-h-0 flex-col justify-center gap-1.5 px-6 py-2 text-xs">
+      {tickerHeading(props, collapseButton, model)}
+      <div className="flex min-w-0 items-center justify-between gap-3 text-xs">
+        {tickerRoute(props, model)}
+        {tickerUsageMetrics(props)}
+      </div>
+    </div>
+  );
+}
+
+export const TopologyLiveTickerStrip: React.FC<TopologyLiveTickerStripProps> = (props) => {
+  const { currentItem, isGatewayRunning, isDark, isPrivacy, isCollapsed, language, en, s, onCollapseClick, onLayoutMotion } = props;
+  const [isHovered, setIsHovered] = useState(false);
+
+  const idleText =
+    isGatewayRunning === true
+      ? s.topologyTickerGatewayReady
+      : isGatewayRunning === false
+        ? (en ? 'Proxy service is stopped' : '代理服务未启动')
+        : (en ? 'Loading proxy status…' : '正在读取代理状态…');
 
   const collapseButton = onCollapseClick ? (
     <button
@@ -204,152 +366,7 @@ export const TopologyLiveTickerStrip: React.FC<TopologyLiveTickerStripProps> = (
               <div className="flex shrink-0 items-center">{collapseButton}</div>
             </div>
           ) : (
-            <div className="w-full flex h-full min-h-0 flex-col justify-center gap-1.5 px-6 py-2 text-xs">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-2">
-                  <GitBranch size={14} className="shrink-0 text-[var(--studio-text-accent)]" />
-                  <span className="shrink-0 font-bold text-[var(--studio-text-primary)] text-xs">
-                    {currentItem.official ? s.topologyTickerLatestDispatch : s.topologyTickerLatestCall}
-                  </span>
-                  <StudioTooltip position="above" maxWidth={560} className="min-w-0 flex-1" text={modelDetails}>
-                    <span className="block truncate text-[var(--studio-text-secondary)] text-xs">
-                      {en ? 'Session from ' : '来自 '}
-                      <span className="font-bold text-[var(--studio-text-primary)]">{display(currentItem.source)}</span>
-                      {currentItem.isSubagent ? (en ? ' (subagent)' : '（子代理）') : ''}
-                      {en ? ' chose ' : ' 的会话，选择模型 '}
-                      {modelName && (
-                        <>
-                          <span className="font-bold font-mono text-[var(--studio-text-accent)]">{modelName}</span>
-                          {en ? ' model' : ''}
-                        </>
-                      )}
-                    </span>
-                  </StudioTooltip>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {queuedCount > 0 && (
-                    <span
-                      className="text-xs font-medium text-[var(--studio-text-secondary)]"
-                      title={en ? `${queuedCount} dispatches waiting` : `${queuedCount} 条调度等待展示`}
-                    >
-                      {en ? 'Queued' : '待展示'}{' '}
-                      <span className="font-bold font-mono text-[var(--studio-text-primary)]">{queuedCount}</span>
-                    </span>
-                  )}
-                  <span className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-bold font-mono ${statusClass}`}>
-                    <span className={`h-1.5 w-1.5 rounded-full bg-current ${currentItem.isPending ? 'studio-dot-gentle' : ''}`} />
-                    {currentItem.statusText}
-                  </span>
-                  {currentItem.timeStr !== '--:--:--' && (
-                    <span className="flex items-center gap-1 font-mono text-xs tabular-nums font-semibold text-[var(--studio-text-secondary)]">
-                      <Clock size={11} className="text-[var(--studio-text-muted)]" />
-                      {currentItem.timeStr}
-                    </span>
-                  )}
-                  {collapseButton}
-                </div>
-              </div>
-
-              <div className="flex min-w-0 items-center justify-between gap-3 text-xs">
-                <div className="flex min-w-0 items-center gap-2">
-                  {currentItem.official && (
-                    <span className="shrink-0 text-[var(--studio-text-muted)] font-medium">
-                      {en ? 'Routing strategy:' : '调度策略'}
-                    </span>
-                  )}
-                  <StudioTooltip
-                    position="above"
-                    maxWidth={560}
-                    text={display(
-                      [
-                        currentItem.official ? currentItem.strategyLabel : s.topologyTickerThirdPartyService,
-                        currentItem.reason && maskActivityTextEmails(currentItem.reason, effectivePrivacy),
-                        currentItem.hostAccount &&
-                          `${en ? 'Host account' : '宿主账号'}: ${displayActivityEmail(currentItem.hostAccount, effectivePrivacy, '')}`,
-                        currentItem.reasonDetail && maskActivityTextEmails(currentItem.reasonDetail, effectivePrivacy),
-                      ]
-                        .filter(Boolean)
-                        .join('\n'),
-                    )}
-                  >
-                    <span className="inline-flex shrink-0 items-center rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] px-2 py-0.5 font-semibold text-xs text-[var(--studio-text-primary)]">
-                      {currentItem.official ? currentItem.strategyLabel : s.topologyTickerThirdPartyService}
-                    </span>
-                  </StudioTooltip>
-                  {showUpstream && (
-                    <StudioTooltip position="above" maxWidth={560} className="shrink-0" text={modelDetails}>
-                      <span
-                        className={`inline-flex whitespace-nowrap rounded-md border px-2 py-0.5 font-mono text-xs font-bold shadow-2xs ${
-                          isReported
-                            ? 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)]'
-                            : 'studio-badge-active'
-                        }`}
-                      >
-                        {en ? 'Upstream' : '上游'} {upstreamModel}
-                      </span>
-                    </StudioTooltip>
-                  )}
-                  <span
-                    className="min-w-0 truncate text-[var(--studio-text-secondary)] font-normal text-xs"
-                    title={display(currentItem.reason)}
-                  >
-                    {display(currentItem.reason)}
-                  </span>
-                </div>
-                <div className="flex shrink-0 items-center gap-2.5 font-mono text-xs tabular-nums text-[var(--studio-text-secondary)]">
-                  <span>
-                    {currentItem.isPending ? (en ? 'Elapsed' : '已用') : (en ? 'Duration' : '耗时')}{' '}
-                    <span className="font-bold text-[var(--studio-text-primary)]">
-                      {formatDuration(currentItem.durationMs)}
-                    </span>
-                  </span>
-                  {currentItem.firstTokenMs != null && currentItem.firstTokenMs > 0 && (
-                    <span>
-                      TTFT{' '}
-                      <span className="font-bold text-[var(--studio-text-primary)]">
-                        {formatDuration(currentItem.firstTokenMs)}
-                      </span>
-                    </span>
-                  )}
-                  {currentItem.tokensPerSecond != null && currentItem.tokensPerSecond > 0 && (
-                    <span className="font-bold text-[var(--studio-text-info)]">
-                      {Math.round(currentItem.tokensPerSecond)} tok/s
-                    </span>
-                  )}
-                  {currentItem.contextTokens != null && currentItem.contextTokens > 0 && (
-                    <ContextUsageIndicator
-                      contextTokens={currentItem.contextTokens}
-                      contextLimit={resolveModelContextProfile(
-                        [currentItem.upstreamModel, currentItem.runtimeModel, currentItem.requestedModel],
-                        config,
-                        officialCatalog,
-                      )}
-                      breakdown={currentItem.contextBreakdown}
-                      size="xs"
-                    >
-                      <span className="font-bold text-indigo-800 dark:text-indigo-300">
-                        Ctx {formatTokens(currentItem.contextTokens)}
-                      </span>
-                    </ContextUsageIndicator>
-                  )}
-                  {currentItem.inputTokens != null && currentItem.inputTokens > 0 && (
-                    <span className="font-bold text-[var(--studio-text-secondary)]">
-                      {en ? 'In' : '输入'} {formatTokens(currentItem.inputTokens)}
-                    </span>
-                  )}
-                  {currentItem.outputTokens != null && currentItem.outputTokens > 0 && (
-                    <span className="font-bold text-purple-800 dark:text-purple-300">
-                      {en ? 'Out' : '输出'} {formatTokens(currentItem.outputTokens)}
-                    </span>
-                  )}
-                  {currentItem.cacheHitPercent != null && (
-                    <span className="font-bold text-[var(--studio-text-success)]">
-                      {en ? 'Cache' : '缓存'} {Number(currentItem.cacheHitPercent.toFixed(1))}%
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
+            activeTicker({ ...props, currentItem }, collapseButton)
           )}
         </TickerContentTransition>
       </div>
