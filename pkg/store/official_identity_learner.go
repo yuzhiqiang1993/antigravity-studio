@@ -62,6 +62,115 @@ func applyTargetMapLocked(dst map[string]string, keys []string, canonical string
 	return changed
 }
 
+func catalogModelCandidate(m model.OfficialCatalogModel) (learnedModelCandidate, bool) {
+	isInternal := isCatalogModelInternal(m)
+	isDisabled := isCatalogModelDisabled(m)
+
+	rawIDs := collectNonEmptyStrings(
+		m.CatalogModelID,
+		m.RuntimeModelID,
+		m.ProviderModelID,
+		m.CanonicalModelID,
+		m.BaseModelID,
+	)
+	var placeholders []string
+	var explicitCanonical string
+	var nonPlaceholderIDs []string
+
+	for _, raw := range rawIDs {
+		cleaned := stripModelWrapperPrefix(raw)
+		if cleaned == "" {
+			continue
+		}
+		if ph, ok := normalizePlaceholderKey(cleaned); ok {
+			placeholders = appendUniqueString(placeholders, ph)
+			continue
+		}
+		if strings.Contains(cleaned, "/") || strings.HasPrefix(strings.ToLower(cleaned), "byok-") {
+			continue
+		}
+		nonPlaceholderIDs = appendUniqueString(nonPlaceholderIDs, cleaned)
+	}
+
+	// Canonical 优先级：CanonicalModelID > BaseModelID > 非内部 CatalogModelID > ProviderModelID > RuntimeModelID
+	for _, fieldVal := range []string{m.CanonicalModelID, m.BaseModelID, m.CatalogModelID, m.ProviderModelID, m.RuntimeModelID} {
+		cleaned := stripModelWrapperPrefix(fieldVal)
+		if cleaned == "" || isPlaceholderOrEmpty(cleaned) {
+			continue
+		}
+		if strings.Contains(cleaned, "/") || strings.HasPrefix(strings.ToLower(cleaned), "byok-") {
+			continue
+		}
+		explicitCanonical = normalizeLearnedCanonical(cleaned)
+		if explicitCanonical != "" {
+			break
+		}
+	}
+	if explicitCanonical == "" {
+		return learnedModelCandidate{}, false
+	}
+
+	isArgon := strings.Contains(strings.ToLower(explicitCanonical), "argon")
+	for _, id := range nonPlaceholderIDs {
+		if strings.Contains(strings.ToLower(id), "argon") {
+			isArgon = true
+			break
+		}
+	}
+	if strings.Contains(strings.ToLower(m.DisplayName), "argon") {
+		isArgon = true
+	}
+
+	family := strings.ToLower(strings.TrimSpace(m.ProviderVendor))
+	if isArgon {
+		family = model.QuotaGroupGeminiArgon
+	} else if family == "" {
+		family = inferFamilyFromCanonical(explicitCanonical)
+	}
+
+	ctxWin := extractCatalogContextWindow(m)
+	if ctxWin <= 0 {
+		for _, id := range nonPlaceholderIDs {
+			if parsed := parseContextWindowFromBracketTag(id); parsed > 0 {
+				ctxWin = parsed
+				break
+			}
+		}
+	}
+
+	var aliases []string
+	var argonVars []string
+	for _, id := range nonPlaceholderIDs {
+		lowerID := strings.ToLower(id)
+		aliases = appendUniqueString(aliases, lowerID)
+		if isArgon && !isDisabled && !isInternal {
+			if !strings.EqualFold(id, explicitCanonical) {
+				argonVars = appendUniqueString(argonVars, id)
+			} else if m.CatalogModelID != "" && !isPlaceholderOrEmpty(m.CatalogModelID) {
+				argonVars = appendUniqueString(argonVars, stripModelWrapperPrefix(m.CatalogModelID))
+			}
+		}
+	}
+	if isArgon && !isDisabled && !isInternal && len(argonVars) == 0 && len(nonPlaceholderIDs) > 0 {
+		argonVars = appendUniqueString(argonVars, nonPlaceholderIDs[0])
+	}
+
+	displayName, _ := sanitizeLearnedDisplayName(strings.Join(nonPlaceholderIDs, ","), explicitCanonical, m.DisplayName)
+	return learnedModelCandidate{
+		canonical:    explicitCanonical,
+		rawID:        strings.Join(nonPlaceholderIDs, ","),
+		displayName:  displayName,
+		family:       family,
+		contextWin:   ctxWin,
+		isArgon:      isArgon,
+		isInternal:   isInternal,
+		disabled:     isDisabled,
+		placeholders: placeholders,
+		aliases:      aliases,
+		variants:     argonVars,
+	}, true
+}
+
 // LearnFromCatalogModels 从官方目录模型条目切片动态学习占位符、别名、展示名与窗口。
 func (r *OfficialIdentityRegistry) LearnFromCatalogModels(models []model.OfficialCatalogModel) bool {
 	if r == nil || len(models) == 0 {
@@ -73,117 +182,15 @@ func (r *OfficialIdentityRegistry) LearnFromCatalogModels(models []model.Officia
 	activeAliasTargets := make(map[string]map[string]struct{})
 
 	for _, m := range models {
-		isInternal := isCatalogModelInternal(m)
-		isDisabled := isCatalogModelDisabled(m)
-
-		rawIDs := collectNonEmptyStrings(
-			m.CatalogModelID,
-			m.RuntimeModelID,
-			m.ProviderModelID,
-			m.CanonicalModelID,
-			m.BaseModelID,
-		)
-		var placeholders []string
-		var explicitCanonical string
-		var nonPlaceholderIDs []string
-
-		for _, raw := range rawIDs {
-			cleaned := stripModelWrapperPrefix(raw)
-			if cleaned == "" {
-				continue
-			}
-			if ph, ok := normalizePlaceholderKey(cleaned); ok {
-				placeholders = appendUniqueString(placeholders, ph)
-				continue
-			}
-			if strings.Contains(cleaned, "/") || strings.HasPrefix(strings.ToLower(cleaned), "byok-") {
-				continue
-			}
-			nonPlaceholderIDs = appendUniqueString(nonPlaceholderIDs, cleaned)
-		}
-
-		// Canonical 优先级：CanonicalModelID > BaseModelID > 非内部 CatalogModelID > ProviderModelID > RuntimeModelID
-		for _, fieldVal := range []string{m.CanonicalModelID, m.BaseModelID, m.CatalogModelID, m.ProviderModelID, m.RuntimeModelID} {
-			cleaned := stripModelWrapperPrefix(fieldVal)
-			if cleaned == "" || isPlaceholderOrEmpty(cleaned) {
-				continue
-			}
-			if strings.Contains(cleaned, "/") || strings.HasPrefix(strings.ToLower(cleaned), "byok-") {
-				continue
-			}
-			explicitCanonical = normalizeLearnedCanonical(cleaned)
-			if explicitCanonical != "" {
-				break
-			}
-		}
-		if explicitCanonical == "" {
+		c, ok := catalogModelCandidate(m)
+		if !ok {
 			continue
 		}
-
-		isArgon := strings.Contains(strings.ToLower(explicitCanonical), "argon")
-		for _, id := range nonPlaceholderIDs {
-			if strings.Contains(strings.ToLower(id), "argon") {
-				isArgon = true
-				break
-			}
+		if !c.disabled {
+			recordIdentityTargets(activePlaceholderTargets, c.placeholders, c.canonical)
+			recordIdentityTargets(activeAliasTargets, c.aliases, c.canonical)
 		}
-		if strings.Contains(strings.ToLower(m.DisplayName), "argon") {
-			isArgon = true
-		}
-
-		family := strings.ToLower(strings.TrimSpace(m.ProviderVendor))
-		if isArgon {
-			family = model.QuotaGroupGeminiArgon
-		} else if family == "" {
-			family = inferFamilyFromCanonical(explicitCanonical)
-		}
-
-		ctxWin := extractCatalogContextWindow(m)
-		if ctxWin <= 0 {
-			for _, id := range nonPlaceholderIDs {
-				if parsed := parseContextWindowFromBracketTag(id); parsed > 0 {
-					ctxWin = parsed
-					break
-				}
-			}
-		}
-
-		var aliases []string
-		var argonVars []string
-		for _, id := range nonPlaceholderIDs {
-			lowerID := strings.ToLower(id)
-			aliases = appendUniqueString(aliases, lowerID)
-			if isArgon && !isDisabled && !isInternal {
-				if !strings.EqualFold(id, explicitCanonical) {
-					argonVars = appendUniqueString(argonVars, id)
-				} else if m.CatalogModelID != "" && !isPlaceholderOrEmpty(m.CatalogModelID) {
-					argonVars = appendUniqueString(argonVars, stripModelWrapperPrefix(m.CatalogModelID))
-				}
-			}
-		}
-		if isArgon && !isDisabled && !isInternal && len(argonVars) == 0 && len(nonPlaceholderIDs) > 0 {
-			argonVars = appendUniqueString(argonVars, nonPlaceholderIDs[0])
-		}
-
-		if !isDisabled {
-			recordIdentityTargets(activePlaceholderTargets, placeholders, explicitCanonical)
-			recordIdentityTargets(activeAliasTargets, aliases, explicitCanonical)
-		}
-
-		displayName, _ := sanitizeLearnedDisplayName(strings.Join(nonPlaceholderIDs, ","), explicitCanonical, m.DisplayName)
-		candidates = append(candidates, learnedModelCandidate{
-			canonical:    explicitCanonical,
-			rawID:        strings.Join(nonPlaceholderIDs, ","),
-			displayName:  displayName,
-			family:       family,
-			contextWin:   ctxWin,
-			isArgon:      isArgon,
-			isInternal:   isInternal,
-			disabled:     isDisabled,
-			placeholders: placeholders,
-			aliases:      aliases,
-			variants:     argonVars,
-		})
+		candidates = append(candidates, c)
 	}
 
 	if len(candidates) == 0 {
@@ -391,25 +398,7 @@ func (r *OfficialIdentityRegistry) LearnFromQuotaSnapshot(snap model.AccountQuot
 	return changed
 }
 
-// LearnFromActivityHistory 从 SQLite activity_logs 历史确定记录中自愈恢复已记录的模型身份映射。
-//
-// 仅在缺失条目时做低优先级补充（绝不覆盖当前活跃线上目录），且要求 is_official_passthrough = 1、
-// 非 uncertain、非内部前缀的确定 canonical/upstream 身份。
-func (r *OfficialIdentityRegistry) LearnFromActivityHistory(db *sql.DB) bool {
-	if r == nil || db == nil {
-		return false
-	}
-	rows, err := db.Query(`
-		SELECT DISTINCT coalesce(model_id, ''), model_identity_json
-		FROM activity_logs
-		WHERE model_identity_json IS NOT NULL
-		  AND model_identity_json != ''
-		  AND is_official_passthrough = 1`)
-	if err != nil {
-		return false
-	}
-	defer rows.Close()
-
+func historyModelCandidate(rawModelID, rawJSON string) (learnedModelCandidate, bool) {
 	type historyDoc struct {
 		RequestedModelID     string `json:"requestedModelId"`
 		RequestedModelIDSnk  string `json:"requested_model_id"`
@@ -429,75 +418,99 @@ func (r *OfficialIdentityRegistry) LearnFromActivityHistory(db *sql.DB) bool {
 		IdentityUncertainSnk bool   `json:"identity_uncertain"`
 	}
 
+	var doc historyDoc
+	if err := json.Unmarshal([]byte(rawJSON), &doc); err != nil {
+		return learnedModelCandidate{}, false
+	}
+	if doc.IdentityUncertain || doc.IdentityUncertainSnk {
+		return learnedModelCandidate{}, false
+	}
+
+	// 确定规范身份只采信高置信度非占位非内部字段（canonical_model_id > upstream_model_id > response_model_id）
+	canonicalSource := ""
+	for _, cand := range []string{
+		doc.CanonicalModelIDSnk, doc.CanonicalModelID,
+		doc.UpstreamModelIDSnk, doc.UpstreamModelID,
+		doc.CatalogModelIDSnk, doc.CatalogModelID,
+		doc.ResponseModelIDSnk, doc.ResponseModelID,
+	} {
+		cleaned := stripModelWrapperPrefix(cand)
+		if cleaned == "" || isPlaceholderOrInternal(cleaned) {
+			continue
+		}
+		if strings.Contains(cleaned, "/") {
+			continue
+		}
+		if isTruncatedResponseModelID(cleaned) {
+			continue
+		}
+		normalized := normalizeLearnedCanonical(cleaned)
+		if normalized != "" && !isPlaceholderOrInternal(normalized) {
+			canonicalSource = normalized
+			break
+		}
+	}
+	if canonicalSource == "" {
+		return learnedModelCandidate{}, false
+	}
+
+	var placeholders []string
+	for _, cand := range []string{
+		rawModelID,
+		doc.RequestedModelIDSnk, doc.RequestedModelID,
+		doc.RuntimeModelIDSnk, doc.RuntimeModelID,
+		doc.CatalogModelIDSnk, doc.CatalogModelID,
+	} {
+		if ph, ok := normalizePlaceholderKey(cand); ok {
+			placeholders = appendUniqueString(placeholders, ph)
+		}
+	}
+	if len(placeholders) == 0 {
+		return learnedModelCandidate{}, false
+	}
+
+	rawDisp := firstNonEmptyTrimmed(doc.DisplayNameSnk, doc.DisplayName)
+	cleanDisp, _ := sanitizeLearnedDisplayName(rawModelID, canonicalSource, rawDisp)
+	fam := inferFamilyFromCanonical(canonicalSource)
+	isArgon := fam == model.QuotaGroupGeminiArgon
+	return learnedModelCandidate{
+		canonical:    canonicalSource,
+		displayName:  cleanDisp,
+		family:       fam,
+		isArgon:      isArgon,
+		disabled:     true, // 仅填补空缺，绝不覆写活跃目录
+		placeholders: placeholders,
+	}, true
+}
+
+// LearnFromActivityHistory 从 SQLite activity_logs 历史确定记录中自愈恢复已记录的模型身份映射。
+//
+// 仅在缺失条目时做低优先级补充（绝不覆盖当前活跃线上目录），且要求 is_official_passthrough = 1、
+// 非 uncertain、非内部前缀的确定 canonical/upstream 身份。
+func (r *OfficialIdentityRegistry) LearnFromActivityHistory(db *sql.DB) bool {
+	if r == nil || db == nil {
+		return false
+	}
+	rows, err := db.Query(`
+		SELECT DISTINCT coalesce(model_id, ''), model_identity_json
+		FROM activity_logs
+		WHERE model_identity_json IS NOT NULL
+		  AND model_identity_json != ''
+		  AND is_official_passthrough = 1`)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+
 	var candidates []learnedModelCandidate
 	for rows.Next() {
 		var rawModelID, rawJSON string
 		if err := rows.Scan(&rawModelID, &rawJSON); err != nil {
 			continue
 		}
-		var doc historyDoc
-		if err := json.Unmarshal([]byte(rawJSON), &doc); err != nil {
-			continue
+		if c, ok := historyModelCandidate(rawModelID, rawJSON); ok {
+			candidates = append(candidates, c)
 		}
-		if doc.IdentityUncertain || doc.IdentityUncertainSnk {
-			continue
-		}
-
-		// 确定规范身份只采信高置信度非占位非内部字段（canonical_model_id > upstream_model_id > response_model_id）
-		canonicalSource := ""
-		for _, cand := range []string{
-			doc.CanonicalModelIDSnk, doc.CanonicalModelID,
-			doc.UpstreamModelIDSnk, doc.UpstreamModelID,
-			doc.CatalogModelIDSnk, doc.CatalogModelID,
-			doc.ResponseModelIDSnk, doc.ResponseModelID,
-		} {
-			cleaned := stripModelWrapperPrefix(cand)
-			if cleaned == "" || isPlaceholderOrInternal(cleaned) {
-				continue
-			}
-			if strings.Contains(cleaned, "/") {
-				continue
-			}
-			if isTruncatedResponseModelID(cleaned) {
-				continue
-			}
-			normalized := normalizeLearnedCanonical(cleaned)
-			if normalized != "" && !isPlaceholderOrInternal(normalized) {
-				canonicalSource = normalized
-				break
-			}
-		}
-		if canonicalSource == "" {
-			continue
-		}
-
-		var placeholders []string
-		for _, cand := range []string{
-			rawModelID,
-			doc.RequestedModelIDSnk, doc.RequestedModelID,
-			doc.RuntimeModelIDSnk, doc.RuntimeModelID,
-			doc.CatalogModelIDSnk, doc.CatalogModelID,
-		} {
-			if ph, ok := normalizePlaceholderKey(cand); ok {
-				placeholders = appendUniqueString(placeholders, ph)
-			}
-		}
-		if len(placeholders) == 0 {
-			continue
-		}
-
-		rawDisp := firstNonEmptyTrimmed(doc.DisplayNameSnk, doc.DisplayName)
-		cleanDisp, _ := sanitizeLearnedDisplayName(rawModelID, canonicalSource, rawDisp)
-		fam := inferFamilyFromCanonical(canonicalSource)
-		isArgon := fam == model.QuotaGroupGeminiArgon
-		candidates = append(candidates, learnedModelCandidate{
-			canonical:    canonicalSource,
-			displayName:  cleanDisp,
-			family:       fam,
-			isArgon:      isArgon,
-			disabled:     true, // 仅填补空缺，绝不覆写活跃目录
-			placeholders: placeholders,
-		})
 	}
 
 	if len(candidates) == 0 {

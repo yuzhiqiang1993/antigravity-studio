@@ -13,11 +13,6 @@ import (
 
 func newFilterFixture(t *testing.T) (*store.ActivityStore, time.Time) {
 	t.Helper()
-	paths := store.NewAppDataPaths(t.TempDir())
-	writer, err := store.NewActivityStore(paths)
-	if err != nil {
-		t.Fatalf("new activity store: %v", err)
-	}
 	strPtr := func(value string) *string { return &value }
 	now := time.Now()
 	base := func(id, path string, status int) model.ActivityLog {
@@ -50,18 +45,7 @@ func newFilterFixture(t *testing.T) (*store.ActivityStore, time.Time) {
 	subagent.ToolCallName = strPtr("grep_search")
 	subagent.ModelIdentityJSON = strPtr(`{"display_name":"Claude Sonnet 4","runtime_model_id":"claude-sonnet-4"}`)
 
-	for _, item := range []*model.ActivityLog{&official, &byokRedirect, &byokFailed, &title, &anthropic, &subagent} {
-		writer.Enqueue(item, nil)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatalf("flush activity store: %v", err)
-	}
-	reader, err := store.NewActivityStore(paths)
-	if err != nil {
-		t.Fatalf("reopen activity store: %v", err)
-	}
-	t.Cleanup(func() { _ = reader.Close() })
-	return reader, now
+	return persistedActivityLogs(t, &official, &byokRedirect, &byokFailed, &title, &anthropic, &subagent), now
 }
 
 func TestRecentSessionActivityFiltersAndOrdering(t *testing.T) {
@@ -245,14 +229,8 @@ func TestActivitySearchCoversStatusSemanticsAndToolMetadata(t *testing.T) {
 	}
 }
 
-func TestActivityTimeRangeScopesQueriesAndFacets(t *testing.T) {
-	paths := store.NewAppDataPaths(t.TempDir())
-	writer, err := store.NewActivityStore(paths)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = writer.Close() })
-	at := time.Date(2026, 10, 20, 12, 30, 0, 0, time.Local)
+func timeRangeLogs(at time.Time) []*model.ActivityLog {
+	var logs []*model.ActivityLog
 	modelID, provider, title, compressed, version := "range-model", "Inside", "title_generation", "compressed", 5
 	for _, row := range []struct {
 		id           string
@@ -284,16 +262,14 @@ func TestActivityTimeRangeScopesQueriesAndFacets(t *testing.T) {
 		} else if row.id == "end" {
 			item.CompressionState = &compressed
 		}
-		writer.Enqueue(item, nil)
+		logs = append(logs, item)
 	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	reader, err := store.NewActivityStore(paths)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reader.Close()
+	return logs
+}
+
+func TestActivityTimeRangeScopesQueriesAndFacets(t *testing.T) {
+	at := time.Date(2026, 10, 20, 12, 30, 0, 0, time.Local)
+	reader := persistedActivityLogs(t, timeRangeLogs(at)...)
 	filter := model.ActivityLogFilter{
 		Page: 1, PageSize: 1, TimeRange: "custom", Statuses: []string{"failed"},
 		CustomRange: &model.CustomDateRange{
