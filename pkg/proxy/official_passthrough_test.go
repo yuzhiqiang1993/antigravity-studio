@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -271,5 +272,97 @@ func TestOfficialRoutingStrategyReflectsRequestRelayMode(t *testing.T) {
 				t.Fatal("runtime attribution changed the saved scheduling strategy")
 			}
 		})
+	}
+}
+
+func TestOfficialRelayedRequestScopesSessionIdentifiers(t *testing.T) {
+	const (
+		origConvUUID = "66b4c01e-cd5a-44ac-80d1-6056372d8607"
+		origInvUUID  = "377c22e7-75bd-404a-9603-698ecb32d5fa"
+		origReqID    = "agent/" + origConvUUID + "/1795166118576/" + origInvUUID + "/282"
+		origSessID   = "-3750763034362895579"
+	)
+	rawBody := []byte(fmt.Sprintf(`{"model":"claude-sonnet-4","project":"aicode-consumers","requestId":%q,"request":{"sessionId":%q,"contents":[{"role":"user","parts":[{"text":"mention \"requestId\":\"agent/%s\""}]}]}}`,
+		origReqID, origSessID, origConvUUID))
+
+	// 1. 同号直通时完全保持原样；接力到不同目标账号时分别派生确定性且相互隔离的 requestId 与 sessionId。
+	scopedB1 := scopeRelayedUpstreamBody(rawBody, "acc-b")
+	scopedB2 := scopeRelayedUpstreamBody(rawBody, "acc-b")
+	scopedC := scopeRelayedUpstreamBody(rawBody, "acc-c")
+	if string(scopedB1) != string(scopedB2) {
+		t.Fatalf("same account should produce deterministic identifiers")
+	}
+
+	extractMeta := func(data []byte) (reqID, sessID, text string) {
+		var parsed struct {
+			RequestID string `json:"requestId"`
+			Request   struct {
+				SessionID string `json:"sessionId"`
+				Contents  []struct {
+					Parts []struct {
+						Text string `json:"text"`
+					} `json:"parts"`
+				} `json:"contents"`
+			} `json:"request"`
+		}
+		if err := json.Unmarshal(data, &parsed); err != nil {
+			t.Fatalf("unmarshal scoped body: %v", err)
+		}
+		return parsed.RequestID, parsed.Request.SessionID, parsed.Request.Contents[0].Parts[0].Text
+	}
+	reqB, sessB, textB := extractMeta(scopedB1)
+	reqC, sessC, textC := extractMeta(scopedC)
+	if reqB == origReqID || reqC == origReqID || reqB == reqC {
+		t.Fatalf("requestId not isolated across accounts: orig=%s b=%s c=%s", origReqID, reqB, reqC)
+	}
+	if sessB == origSessID || sessC == origSessID || sessB == sessC {
+		t.Fatalf("sessionId not isolated across accounts: orig=%s b=%s c=%s", origSessID, sessB, sessC)
+	}
+	if !strings.Contains(textB, origConvUUID) || !strings.Contains(textC, origConvUUID) {
+		t.Fatalf("contents text was unexpectedly rewritten: b=%q c=%q", textB, textC)
+	}
+
+	// 2. 端到端故障转移：宿主打 primary 用原始 requestId，429 切换 backup 后必须使用隔离后的 requestId。
+	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+		cfg.AccountPoolRelayConfig.ExcludedAccountIDs = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	type recordedAttempt struct {
+		token     string
+		requestID string
+	}
+	var seen []recordedAttempt
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+		b, _ := io.ReadAll(r.Body)
+		var env struct {
+			RequestID string `json:"requestId"`
+		}
+		_ = json.Unmarshal(b, &env)
+		seen = append(seen, recordedAttempt{
+			token:     extractBearerToken(r.Header.Get("Authorization")),
+			requestID: env.RequestID,
+		})
+		if len(seen) == 1 {
+			return &http.Response{StatusCode: http.StatusTooManyRequests, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":{"message":"rate limit"}}`)), Request: r}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"candidates":[]}`)), Request: r}, nil
+	})}
+
+	req := httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", strings.NewReader(string(rawBody)))
+	req.Header.Set("Authorization", "Bearer primary-token")
+	req.Header.Set("X-Antigravity-Client", "Antigravity App")
+	resp := httptest.NewRecorder()
+	s.handleOfficialRequest(resp, req)
+	if resp.Code != http.StatusOK || len(seen) != 2 {
+		t.Fatalf("status=%d attempts=%+v", resp.Code, seen)
+	}
+	if seen[0].token != "primary-token" || seen[0].requestID != origReqID {
+		t.Fatalf("host primary attempt must preserve original requestId: %+v", seen[0])
+	}
+	if seen[1].token != "backup-token" || seen[1].requestID == origReqID || !strings.HasPrefix(seen[1].requestID, "agent/") {
+		t.Fatalf("failover backup attempt must isolate requestId: %+v", seen[1])
 	}
 }

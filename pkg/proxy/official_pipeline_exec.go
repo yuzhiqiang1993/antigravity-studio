@@ -54,6 +54,35 @@ func (p *officialPipeline) recordFailure(statusCode int, message, source string)
 	})
 }
 
+func (p *officialPipeline) isCrossAccountRelay() bool {
+	if p.relayDisabled || !p.isAiChat || p.finalAccount == nil || strings.TrimSpace(p.finalAccount.ID) == "" {
+		return false
+	}
+	if p.finalRelayed || p.failoverSwitches > 0 {
+		return true
+	}
+	return p.hostAccount != nil && p.finalAccount.ID != p.hostAccount.ID
+}
+
+func (p *officialPipeline) buildUpstreamRequest(fullURL string) (*http.Request, bool) {
+	upstreamBody := p.bodyBytes
+	if p.isCrossAccountRelay() {
+		upstreamBody = scopeRelayedUpstreamBody(p.bodyBytes, p.finalAccount.ID)
+	}
+	upstreamReq, buildErr := newOfficialUpstreamRequest(p.r, fullURL, upstreamBody)
+	if buildErr != nil {
+		p.attribution.StatusCode = http.StatusInternalServerError
+		p.recordFailure(http.StatusInternalServerError, "无法创建上游请求: "+buildErr.Error(), "STUDIO_PROXY")
+		http.Error(p.w, "无法创建上游请求", http.StatusInternalServerError)
+		return nil, false
+	}
+	upstreamReq.Header.Set("Host", upstreamReq.Host)
+	if !p.applyUpstreamAuth(upstreamReq) {
+		return nil, false
+	}
+	return upstreamReq, true
+}
+
 func (p *officialPipeline) executeRetryLoop() (upstreamResp *http.Response, aborted bool) {
 	s := p.server
 	fullURL := officialUpstreamURL(p.r, p.cleanPath)
@@ -69,16 +98,8 @@ retryLoop:
 		if p.r.Context().Err() != nil {
 			break
 		}
-		upstreamReq, buildErr := newOfficialUpstreamRequest(p.r, fullURL, p.bodyBytes)
-		if buildErr != nil {
-			p.attribution.StatusCode = http.StatusInternalServerError
-			p.recordFailure(http.StatusInternalServerError, "无法创建上游请求: "+buildErr.Error(), "STUDIO_PROXY")
-			http.Error(p.w, "无法创建上游请求", http.StatusInternalServerError)
-			return nil, true
-		}
-		upstreamReq.Header.Set("Host", upstreamReq.Host)
-
-		if !p.applyUpstreamAuth(upstreamReq) {
+		upstreamReq, ok := p.buildUpstreamRequest(fullURL)
+		if !ok {
 			return nil, true
 		}
 
