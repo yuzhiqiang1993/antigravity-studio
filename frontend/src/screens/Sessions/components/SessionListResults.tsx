@@ -1,0 +1,268 @@
+import React from 'react';
+import { Folder, ChevronDown, Inbox } from 'lucide-react';
+import { StudioCheckbox } from '../../../components/StudioCheckbox';
+import { useTranslation } from '../../../i18n';
+import { formatBytes } from '../../../utils/format';
+import {
+  UNCATEGORIZED_WORKSPACE_KEY,
+  type SessionGroup,
+  type SessionSummary,
+  type SessionUiState,
+} from '../types';
+
+/** 提取工作区父级目录路径（去除末尾已展示的目录名），避免分组头左右文字重复。 */
+function formatGroupParentPath(fullPath: string, label: string): string {
+  if (!fullPath || fullPath === UNCATEGORIZED_WORKSPACE_KEY) return '';
+  const trimmed = fullPath.replace(/\/+$/, '');
+  const idx = trimmed.lastIndexOf('/');
+  if (idx <= 0) return '';
+  const leaf = trimmed.slice(idx + 1);
+  const parent = trimmed.slice(0, idx);
+  if (leaf !== label) return trimmed;
+  return parent === '/Users' ? '' : parent;
+}
+
+/** 首屏加载骨架：匹配统一台账承接面与右侧三列对齐结构。 */
+const SessionListSkeleton: React.FC = () => (
+  <div className="pb-6" aria-hidden>
+    <div className="rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[var(--md-sys-color-surface)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_52%,var(--md-sys-color-surface))] shadow-2xs overflow-hidden divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]">
+      {Array.from({ length: 7 }).map((_, index) => (
+        <div
+          key={index}
+          className="flex flex-col gap-2 px-4 py-2.5"
+          style={{ opacity: 1 - index * 0.1 }}
+        >
+          <div className="flex items-center justify-between gap-4">
+            <div className="studio-skeleton-shimmer h-3.5 w-[38%] rounded-full" />
+            <div className="studio-skeleton-shimmer h-3 w-12 rounded-full" />
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex gap-2.5">
+              <div className="studio-skeleton-shimmer h-3 w-24 rounded-full" />
+              <div className="studio-skeleton-shimmer h-3 w-28 rounded-full" />
+              <div className="studio-skeleton-shimmer h-3 w-16 rounded-full" />
+            </div>
+            <div className="hidden @[720px]:flex items-center gap-4">
+              <div className="studio-skeleton-shimmer h-3 w-20 rounded-full" />
+              <div className="studio-skeleton-shimmer h-3 w-16 rounded-full" />
+              <div className="studio-skeleton-shimmer h-3 w-12 rounded-full" />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  </div>
+);
+
+interface SessionGroupHeadingProps {
+  group: SessionGroup;
+  state: SessionUiState;
+  onToggleGroupExpanded: (groupKey: string) => void;
+  isSelectionMode: boolean;
+  onToggleSelectGroup: (groupKey: string) => void;
+}
+
+function SessionGroupHeading({
+  group,
+  state,
+  onToggleGroupExpanded,
+  isSelectionMode,
+  onToggleSelectGroup,
+}: SessionGroupHeadingProps) {
+  const groupIds = group.items.map((it) => it.id);
+  const isGroupAllSelected =
+    groupIds.length > 0 && groupIds.every((id) => state.selectedSessionIds.has(id));
+  const parentPath = formatGroupParentPath(group.fullPath, group.label);
+
+  return (
+    <div
+      onClick={() => onToggleGroupExpanded(group.groupKey)}
+      className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-2 bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_32%,var(--md-sys-color-surface))] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_52%,var(--md-sys-color-surface))] ${
+        group.isExpanded
+          ? 'border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)]'
+          : ''
+      }`}
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleGroupExpanded(group.groupKey);
+          }}
+          aria-label={group.isExpanded ? '折叠分组' : '展开分组'}
+          className="rounded p-0.5 text-[var(--studio-icon-muted)] hover:text-[var(--studio-text-primary)] cursor-pointer"
+        >
+          <ChevronDown
+            size={14}
+            className={`transition-transform duration-150 ${group.isExpanded ? '' : '-rotate-90'}`}
+          />
+        </button>
+
+        {isSelectionMode && (
+          <div onClick={(e) => e.stopPropagation()} className="flex items-center">
+            <StudioCheckbox
+              checked={isGroupAllSelected}
+              onChange={() => onToggleSelectGroup(group.groupKey)}
+              size={16}
+              aria-label={`Select group ${group.label}`}
+            />
+          </div>
+        )}
+
+        <Folder size={13.5} className="shrink-0 text-[var(--studio-text-accent)]" />
+        <span className="truncate text-[13px] font-semibold text-[var(--studio-text-primary)]">
+          {group.label}
+        </span>
+        <span className="rounded-full px-1.5 py-[1px] text-[10.5px] font-mono font-semibold tabular-nums bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_85%,transparent)] text-[var(--studio-text-secondary)]">
+          {group.items.length}
+        </span>
+        {group.totalSizeBytes > 0 && (
+          <span className="hidden @[560px]:inline font-mono text-[11px] tabular-nums text-[var(--studio-text-muted)]">
+            · {formatBytes(group.totalSizeBytes)}
+          </span>
+        )}
+      </div>
+
+      {parentPath && (
+        <span
+          className="min-w-0 max-w-[45%] truncate font-mono text-[11px] text-[var(--studio-text-muted)]"
+          title={group.fullPath}
+        >
+          {parentPath}
+        </span>
+      )}
+    </div>
+  );
+}
+
+interface SessionEmptyStateProps {
+  emptyIconRef: React.RefObject<SVGSVGElement | null>;
+  sessionsError: string | null;
+  state: SessionUiState;
+  sourceDetectionIncomplete: boolean;
+}
+
+function SessionEmptyState({
+  emptyIconRef,
+  sessionsError,
+  state,
+  sourceDetectionIncomplete,
+}: SessionEmptyStateProps) {
+  const { t } = useTranslation();
+
+  return (
+    <div className="flex h-64 flex-col items-center justify-center gap-2.5 text-center text-[var(--studio-text-muted,#64748B)]">
+      <Inbox ref={emptyIconRef} size={42} strokeWidth={1.5} className="opacity-60" />
+      <div className="text-sm font-semibold text-[var(--studio-text-primary,#0F172A)]">
+        {sessionsError && state.sessions.length === 0
+          ? t('sessionsLoadFailed' as never)
+          : sourceDetectionIncomplete && state.sessions.length === 0
+          ? t('sessionsSourceIncompleteEmpty' as never)
+          : state.currentFilter.query || state.activeSourceTab || state.currentFilter.selectedWorkspace
+          ? t('sessionsNoMatchingSessions' as never) || '未找到匹配的会话记录'
+          : t('sessionsNoSessions' as never) || '暂无会话历史'}
+      </div>
+      <p className="max-w-md text-xs text-[var(--studio-text-muted,#4B5B70)]">
+        {sessionsError && state.sessions.length === 0
+          ? sessionsError
+          : sourceDetectionIncomplete && state.sessions.length === 0
+          ? t('sessionsSourceIncompleteNotice' as never)
+          : t('sessionsSearchNoResultsDesc' as never) || '请尝试更换关键词，或重置筛选条件重新检索'}
+      </p>
+    </div>
+  );
+}
+
+interface SessionListResultsProps {
+  isRefreshing: boolean;
+  state: SessionUiState;
+  deferredSessions: SessionSummary[];
+  emptyIconRef: React.RefObject<SVGSVGElement | null>;
+  sessionsError: string | null;
+  sourceDetectionIncomplete: boolean;
+  listRef: React.RefObject<HTMLDivElement | null>;
+  deferredGroups: SessionGroup[];
+  onToggleGroupExpanded: (groupKey: string) => void;
+  isSelectionMode: boolean;
+  onToggleSelectGroup: (groupKey: string) => void;
+  renderSession: (session: SessionSummary, grouped: boolean) => React.JSX.Element;
+}
+
+export function SessionListResults({
+  isRefreshing,
+  state,
+  deferredSessions,
+  emptyIconRef,
+  sessionsError,
+  sourceDetectionIncomplete,
+  listRef,
+  deferredGroups,
+  onToggleGroupExpanded,
+  isSelectionMode,
+  onToggleSelectGroup,
+  renderSession,
+}: SessionListResultsProps) {
+  return (
+    <div className="relative flex-1 overflow-hidden">
+      {/* 有数据时的刷新指示：细进度条，不挤占布局 */}
+      {isRefreshing && state.sessions.length > 0 && (
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[2px] overflow-hidden">
+          <div className="studio-progress-indeterminate h-full w-1/3 rounded-full bg-[var(--md-sys-color-primary,#0284C7)]" />
+        </div>
+      )}
+
+      <div className="@container h-full overflow-y-auto pr-1">
+        {deferredSessions.length === 0 && isRefreshing && state.sessions.length === 0 ? (
+          <SessionListSkeleton />
+        ) : deferredSessions.length === 0 ? (
+          <SessionEmptyState
+            emptyIconRef={emptyIconRef}
+            sessionsError={sessionsError}
+            state={state}
+            sourceDetectionIncomplete={sourceDetectionIncomplete}
+          />
+        ) : state.currentFilter.groupByPath ? (
+          /* 目录分组模式：每组为一张统一承载面，组头与组内分割行层次清晰、零套娃边框 */
+          <div ref={listRef} className="flex flex-col gap-3 pb-6">
+            {deferredGroups.map((group: SessionGroup) => {
+
+              return (
+                <section
+                  key={group.groupKey}
+                  className="flex flex-col overflow-hidden rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[var(--md-sys-color-surface)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_52%,var(--md-sys-color-surface))] shadow-2xs"
+                >
+                  {/* 分组头部 */}
+                  <SessionGroupHeading
+                    group={group}
+                    state={state}
+                    onToggleGroupExpanded={onToggleGroupExpanded}
+                    isSelectionMode={isSelectionMode}
+                    onToggleSelectGroup={onToggleSelectGroup}
+                  />
+
+                  {/* 分组内无嵌套纯分割行列表（相对组头缩进以对齐父子层级） */}
+                  {group.isExpanded && (
+                    <div className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]">
+                      {group.items.map((session) => renderSession(session, true))}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        ) : (
+          /* 平铺列表模式：统一台账承接面 + 极细行分隔线 */
+          <div className="pb-6">
+            <div
+              ref={listRef}
+              className="rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[var(--md-sys-color-surface)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_52%,var(--md-sys-color-surface))] shadow-2xs overflow-hidden divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]"
+            >
+              {deferredSessions.map((session) => renderSession(session, false))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
