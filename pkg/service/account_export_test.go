@@ -65,7 +65,7 @@ func TestExportAccountsToFileRoundTrip(t *testing.T) {
 	}
 
 	win := &mygo.Window{}
-	svc.SetMainWindow(win)
+	SetMainWindow(svc, win)
 	path := filepath.Join(t.TempDir(), "accounts.json")
 	gotPath, err := svc.exportAccountsToFile("studio", "导出账号", func(opts mygo.SaveDialogOptions) (string, error) {
 		if !svc.mu.TryLock() {
@@ -321,7 +321,7 @@ func TestExportCPAAccountFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	win := &mygo.Window{}
-	svc.SetMainWindow(win)
+	SetMainWindow(svc, win)
 	selectDirectory := func(opts mygo.OpenDialogOptions) ([]string, error) {
 		if !svc.mu.TryLock() {
 			t.Fatal("service lock held while selecting directory")

@@ -332,13 +332,13 @@ func (s *StudioService) collectLocalRunningTopologySessions(
 }
 
 func (s *StudioService) getLocalSessionCandidates(now time.Time) []localSessionCandidate {
-	s.localStepMu.Lock()
-	if !s.localStepCache.updatedAt.IsZero() && now.Sub(s.localStepCache.updatedAt) < localCandidateCacheTTL {
-		out := slices.Clone(s.localStepCache.candidates)
-		s.localStepMu.Unlock()
+	s.hud.localStepMu.Lock()
+	if !s.hud.localStepCache.updatedAt.IsZero() && now.Sub(s.hud.localStepCache.updatedAt) < localCandidateCacheTTL {
+		out := slices.Clone(s.hud.localStepCache.candidates)
+		s.hud.localStepMu.Unlock()
 		return out
 	}
-	s.localStepMu.Unlock()
+	s.hud.localStepMu.Unlock()
 
 	nowMs := now.UnixMilli()
 	cutoffMs := nowMs - hudMaxLiveStepAgeMs
@@ -346,51 +346,14 @@ func (s *StudioService) getLocalSessionCandidates(now time.Time) []localSessionC
 	seen := make(map[string]bool, 16)
 	var order []string
 
-	if s.activityStore != nil && s.activityStore.DB() != nil {
+	if s.activityStore != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-		rows, err := s.activityStore.DB().QueryContext(ctx, `
-			SELECT coalesce(session_id, ''), status_code, timestamp, duration_ms,
-			       coalesce(model_id, ''), coalesce(routed_account_id, ''), coalesce(routed_account_email, ''),
-			       coalesce(host_account_email, ''), coalesce(routing_strategy, ''), is_relayed,
-			       coalesce(provider_name, ''), is_official_passthrough, coalesce(client_source, ''),
-			       is_subagent, coalesce(tool_call_name, ''),
-			       coalesce(input_tokens, 0) + coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0),
-			       coalesce(output_tokens, 0), coalesce(model_identity_json, ''), coalesce(extra_metadata_json, '')
-			FROM activity_logs
-			WHERE timestamp >= ?
-			  AND coalesce(session_id, '') != ''
-			  AND lower(coalesce(compression_state, '')) NOT IN (
-			      'terminal_classifier',
-			      'title_generation',
-			      'chapter_title',
-			      'agent_monitoring',
-			      'web_search',
-			      'compression_task'
-			  )
-			ORDER BY timestamp DESC, rowid DESC
-			LIMIT 64
-		`, cutoffMs)
+		rows, err := s.activityStore.ListRecentLocalStepCandidates(ctx, cutoffMs, 64)
+		cancel()
 		if err == nil {
-			for rows.Next() {
-				var (
-					rawSID, modelID, accID, accEmail, hostEmail string
-					strategy, provider, clientSrc, toolName     string
-					identJSON, extraJSON                        string
-					statusCode                                  int
-					ts, durMs, ctxTok, outTok                   int64
-					isRelayed, isOfficial, isSub                bool
-				)
-				if scanErr := rows.Scan(
-					&rawSID, &statusCode, &ts, &durMs,
-					&modelID, &accID, &accEmail,
-					&hostEmail, &strategy, &isRelayed,
-					&provider, &isOfficial, &clientSrc,
-					&isSub, &toolName,
-					&ctxTok, &outTok, &identJSON, &extraJSON,
-				); scanErr != nil {
-					continue
-				}
-				cid := strings.TrimSpace(rawSID)
+			for _, row := range rows {
+				cid := strings.TrimSpace(row.SessionID)
+				isSub := row.IsSubagent
 				if strings.Contains(cid, "::") {
 					if _, child, found := strings.Cut(cid, "::"); found {
 						cid = strings.TrimSpace(child)
@@ -407,38 +370,36 @@ func (s *StudioService) getLocalSessionCandidates(now time.Time) []localSessionC
 					continue
 				}
 				seen[norm] = true
-				if statusCode < 200 || statusCode >= 400 {
+				if row.StatusCode < 200 || row.StatusCode >= 400 {
 					continue
 				}
-				reqModel, runModel, upModel, respModel, reason := parseHUDCandidateIdentity(identJSON, extraJSON)
+				reqModel, runModel, upModel, respModel, reason := parseHUDCandidateIdentity(row.ModelIdentityJSON, row.ExtraMetadataJSON)
 				byConv[norm] = localSessionCandidate{
 					convID:           norm,
-					clientSource:     clientSrc,
-					modelID:          modelID,
+					clientSource:     row.ClientSource,
+					modelID:          row.ModelID,
 					requestedModelID: reqModel,
 					runtimeModelID:   runModel,
 					upstreamModelID:  upModel,
 					responseModelID:  respModel,
-					accountID:        accID,
-					accountEmail:     accEmail,
-					hostAccountEmail: hostEmail,
-					routingStrategy:  strategy,
+					accountID:        row.RoutedAccountID,
+					accountEmail:     row.RoutedAccountEmail,
+					hostAccountEmail: row.HostAccountEmail,
+					routingStrategy:  row.RoutingStrategy,
 					decisionReason:   reason,
-					isRelayed:        isRelayed,
-					providerName:     provider,
-					isOfficial:       isOfficial,
+					isRelayed:        row.IsRelayed,
+					providerName:     row.ProviderName,
+					isOfficial:       row.IsOfficialPassthrough,
 					isSubagent:       isSub,
-					lastTimestamp:    ts,
-					lastDurationMs:   durMs,
-					lastToolCallName: strings.TrimSpace(toolName),
-					contextTokens:    ctxTok,
-					tokenCount:       outTok,
+					lastTimestamp:    row.Timestamp,
+					lastDurationMs:   row.DurationMs,
+					lastToolCallName: strings.TrimSpace(row.ToolCallName),
+					contextTokens:    row.ContextTokens,
+					tokenCount:       row.OutputTokens,
 				}
 				order = append(order, norm)
 			}
-			rows.Close()
 		}
-		cancel()
 	}
 
 	candidates := make([]localSessionCandidate, 0, len(order))
@@ -446,12 +407,12 @@ func (s *StudioService) getLocalSessionCandidates(now time.Time) []localSessionC
 		candidates = append(candidates, byConv[id])
 	}
 
-	s.localStepMu.Lock()
-	s.localStepCache = localStepCandidateCache{
+	s.hud.localStepMu.Lock()
+	s.hud.localStepCache = localStepCandidateCache{
 		updatedAt:  now,
 		candidates: candidates,
 	}
-	s.localStepMu.Unlock()
+	s.hud.localStepMu.Unlock()
 	return candidates
 }
 
@@ -477,31 +438,31 @@ func (s *StudioService) recordObservedHostStatuses(hosts []model.HostDetailedSta
 	nowMs := time.Now().UnixMilli()
 	becameDirect := false
 
-	s.localStepMu.Lock()
-	if s.observedHostStates == nil {
-		s.observedHostStates = make(map[model.HostType]model.ClientIntegrationState, 4)
+	s.hud.localStepMu.Lock()
+	if s.hud.observedHostStates == nil {
+		s.hud.observedHostStates = make(map[model.HostType]model.ClientIntegrationState, 4)
 	}
-	if s.hostRestoredAtMs == nil {
-		s.hostRestoredAtMs = make(map[model.HostType]int64, 4)
+	if s.hud.hostRestoredAtMs == nil {
+		s.hud.hostRestoredAtMs = make(map[model.HostType]int64, 4)
 	}
 	for _, item := range hosts {
 		norm := normalizeObservedHostType(item.Type)
 		if norm == "" {
 			continue
 		}
-		prev, hadPrev := s.observedHostStates[norm]
-		s.observedHostStates[norm] = item.IntegrationState
+		prev, hadPrev := s.hud.observedHostStates[norm]
+		s.hud.observedHostStates[norm] = item.IntegrationState
 		if hadPrev && prev == model.IntegrationManaged && item.IntegrationState != model.IntegrationManaged {
-			s.hostRestoredAtMs[norm] = nowMs
+			s.hud.hostRestoredAtMs[norm] = nowMs
 			becameDirect = true
 		} else if hadPrev && prev != model.IntegrationManaged && item.IntegrationState == model.IntegrationManaged {
-			delete(s.hostRestoredAtMs, norm)
+			delete(s.hud.hostRestoredAtMs, norm)
 		}
 	}
 	if becameDirect {
-		s.localStepCache.updatedAt = time.Time{}
+		s.hud.localStepCache.updatedAt = time.Time{}
 	}
-	s.localStepMu.Unlock()
+	s.hud.localStepMu.Unlock()
 
 	if becameDirect && s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil {
 		s.proxyServer.GetInFlightRegistry().BroadcastActiveSessions()
@@ -518,21 +479,21 @@ func (s *StudioService) markHostIntegrationState(hostType model.HostType, state 
 	}
 	nowMs := time.Now().UnixMilli()
 
-	s.localStepMu.Lock()
-	if s.observedHostStates == nil {
-		s.observedHostStates = make(map[model.HostType]model.ClientIntegrationState, 4)
+	s.hud.localStepMu.Lock()
+	if s.hud.observedHostStates == nil {
+		s.hud.observedHostStates = make(map[model.HostType]model.ClientIntegrationState, 4)
 	}
-	if s.hostRestoredAtMs == nil {
-		s.hostRestoredAtMs = make(map[model.HostType]int64, 4)
+	if s.hud.hostRestoredAtMs == nil {
+		s.hud.hostRestoredAtMs = make(map[model.HostType]int64, 4)
 	}
-	s.observedHostStates[norm] = state
+	s.hud.observedHostStates[norm] = state
 	if state != model.IntegrationManaged {
-		s.hostRestoredAtMs[norm] = nowMs
+		s.hud.hostRestoredAtMs[norm] = nowMs
 	} else {
-		delete(s.hostRestoredAtMs, norm)
+		delete(s.hud.hostRestoredAtMs, norm)
 	}
-	s.localStepCache.updatedAt = time.Time{}
-	s.localStepMu.Unlock()
+	s.hud.localStepCache.updatedAt = time.Time{}
+	s.hud.localStepMu.Unlock()
 
 	if state != model.IntegrationManaged && s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil {
 		s.proxyServer.GetInFlightRegistry().BroadcastActiveSessions()
@@ -548,12 +509,12 @@ func (s *StudioService) isObservedHostDisconnectedOrDirect(sourceHost string, tu
 		return false
 	}
 
-	s.localStepMu.Lock()
-	defer s.localStepMu.Unlock()
-	if restoredAt := s.hostRestoredAtMs[norm]; restoredAt > 0 && turnTimestamp <= restoredAt {
+	s.hud.localStepMu.Lock()
+	defer s.hud.localStepMu.Unlock()
+	if restoredAt := s.hud.hostRestoredAtMs[norm]; restoredAt > 0 && turnTimestamp <= restoredAt {
 		return true
 	}
-	if state, known := s.observedHostStates[norm]; known && state != model.IntegrationManaged {
+	if state, known := s.hud.observedHostStates[norm]; known && state != model.IntegrationManaged {
 		return true
 	}
 	return false
@@ -563,9 +524,9 @@ func (s *StudioService) invalidateLocalStepCandidates() {
 	if s == nil {
 		return
 	}
-	s.localStepMu.Lock()
-	s.localStepCache.updatedAt = time.Time{}
-	s.localStepMu.Unlock()
+	s.hud.localStepMu.Lock()
+	s.hud.localStepCache.updatedAt = time.Time{}
+	s.hud.localStepMu.Unlock()
 }
 
 func parseHUDCandidateIdentity(identJSON, extraJSON string) (reqModel, runModel, upModel, respModel, reason string) {

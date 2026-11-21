@@ -1,0 +1,327 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/update"
+)
+
+// updateManager 独立管理应用自动更新检查、下载状态机与安装产物验证，
+// 拥有独立互斥锁与 WaitGroup，彻底与 StudioService 主锁及生命周期锁隔离。
+type updateManager struct {
+	mu                sync.RWMutex
+	wg                sync.WaitGroup
+	checker           *update.Checker
+	downloader        *update.Downloader
+	release           *model.ReleaseInfo
+	asset             *model.ReleaseAsset
+	cancel            context.CancelFunc
+	artifact          *model.DownloadedUpdateArtifact
+	downloadState     model.UpdateDownloadState
+	pendingOpenDialog bool
+}
+
+func newUpdateManager(transport http.RoundTripper) *updateManager {
+	return &updateManager{
+		checker:       update.NewCheckerWithTransport(transport),
+		downloader:    update.NewDownloaderWithTransport("", update.SignatureRequired, transport),
+		downloadState: model.UpdateDownloadState{Status: "idle"},
+	}
+}
+
+func (m *updateManager) ensureChecker(transport http.RoundTripper) *update.Checker {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.checker == nil {
+		m.checker = update.NewCheckerWithTransport(transport)
+	}
+	return m.checker
+}
+
+func (m *updateManager) CheckForUpdate(
+	ctx context.Context,
+	transport http.RoundTripper,
+	ignoredVersion *string,
+	saveTimestamp func(ts int64) error,
+	eventBus *EventBus,
+) (*model.UpdateCheckResult, error) {
+	checker := m.ensureChecker(transport)
+	checkCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	release, err := checker.Check(checkCtx, model.AppVersion, "")
+	if err != nil {
+		return nil, classifyUpdateError(err)
+	}
+	if release != nil && ignoredVersion != nil &&
+		strings.TrimSpace(*ignoredVersion) == release.CleanVersion() {
+		release = nil
+	}
+	result := update.BuildResult(release, model.AppVersion)
+
+	if saveTimestamp != nil {
+		if err := saveTimestamp(time.Now().UnixMilli()); err != nil {
+			return nil, err
+		}
+	}
+
+	m.mu.Lock()
+	m.release = release
+	m.asset = update.ResolvePlatformAsset(release, runtime.GOOS, runtime.GOARCH)
+	if !result.HasUpdate {
+		m.artifact = nil
+		m.downloadState = model.UpdateDownloadState{Status: "idle"}
+	}
+	m.mu.Unlock()
+
+	if result.HasUpdate && eventBus != nil {
+		eventBus.EmitUpdateAvailable(*result)
+	}
+	return result, nil
+}
+
+func (m *updateManager) DownloadState() model.UpdateDownloadState {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.downloadState
+}
+
+func (m *updateManager) Snapshot(ignoredVersion *string) model.UpdateSnapshot {
+	m.mu.RLock()
+	release := m.release
+	downloadState := m.downloadState
+	m.mu.RUnlock()
+
+	if downloadState.Status == "" {
+		downloadState.Status = "idle"
+	}
+	if release != nil && ignoredVersion != nil &&
+		strings.TrimSpace(*ignoredVersion) == release.CleanVersion() {
+		release = nil
+		downloadState = model.UpdateDownloadState{Status: "idle"}
+	}
+
+	var result *model.UpdateCheckResult
+	if release != nil {
+		built := update.BuildResult(release, model.AppVersion)
+		if built != nil && built.HasUpdate {
+			result = built
+		}
+	}
+	return model.UpdateSnapshot{
+		Release:       result,
+		DownloadState: downloadState,
+	}
+}
+
+func (m *updateManager) MarkPendingOpenDialog() {
+	m.mu.Lock()
+	m.pendingOpenDialog = true
+	m.mu.Unlock()
+}
+
+func (m *updateManager) ConsumePendingOpenDialog() bool {
+	m.mu.Lock()
+	pending := m.pendingOpenDialog
+	m.pendingOpenDialog = false
+	m.mu.Unlock()
+	return pending
+}
+
+func (m *updateManager) StartDownload(
+	parentCtx context.Context,
+	transport http.RoundTripper,
+	version string,
+	eventBus *EventBus,
+) error {
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	m.mu.Lock()
+	if m.downloader == nil {
+		m.downloader = update.NewDownloaderWithTransport("", update.SignatureRequired, transport)
+	}
+	downloader := m.downloader
+	release := m.release
+	asset := m.asset
+	if m.cancel != nil {
+		m.mu.Unlock()
+		return errors.New("更新包正在下载")
+	}
+	if release == nil || asset == nil {
+		m.mu.Unlock()
+		return errors.New("未找到可下载的更新包，请先检查更新")
+	}
+	if strings.TrimSpace(version) != "" && release.CleanVersion() != strings.TrimSpace(strings.TrimPrefix(version, "v")) {
+		m.mu.Unlock()
+		return errors.New("更新版本已变化，请重新检查更新")
+	}
+	ctx, cancel := context.WithCancel(parentCtx)
+	m.cancel = cancel
+	m.downloadState = model.UpdateDownloadState{Status: "downloading"}
+	m.wg.Add(1)
+	m.mu.Unlock()
+
+	go func() {
+		defer m.wg.Done()
+		defer cancel()
+		var fromCache bool
+		artifact, err := downloader.Download(ctx, *asset, release.CleanVersion(), func(progress model.UpdateDownloadProgress) {
+			if progress.Done {
+				fromCache = progress.FromCache
+				return
+			}
+			state := model.UpdateDownloadState{
+				Status: "downloading", BytesDownloaded: progress.BytesDownloaded,
+				TotalBytes: progress.TotalBytes, ProgressRatio: progress.ProgressRatio,
+				SpeedBytesPerSec: progress.SpeedBytesPerSec,
+			}
+			m.setDownloadState(state, eventBus)
+		})
+		if err != nil {
+			state := model.UpdateDownloadState{Status: "failed", Error: err.Error()}
+			if errors.Is(err, context.Canceled) {
+				state = model.UpdateDownloadState{Status: "idle"}
+			}
+			m.setDownloadState(state, eventBus)
+		} else {
+			size := artifactSize(artifact.FilePath)
+			state := model.UpdateDownloadState{
+				Status: "completed", BytesDownloaded: size,
+				TotalBytes: size, ProgressRatio: 1,
+				FilePath: artifact.FilePath, FromCache: fromCache,
+			}
+			m.mu.Lock()
+			m.artifact = artifact
+			m.downloadState = state
+			m.mu.Unlock()
+			if asset != nil {
+				downloader.CleanOldUpdateFiles(asset.Name)
+			}
+			if eventBus != nil {
+				eventBus.EmitUpdateDownloadProgress(state)
+			}
+		}
+		m.mu.Lock()
+		m.cancel = nil
+		m.mu.Unlock()
+	}()
+	return nil
+}
+
+func (m *updateManager) CancelDownload(eventBus *EventBus) {
+	m.mu.Lock()
+	cancel := m.cancel
+	m.cancel = nil
+	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	m.setDownloadState(model.UpdateDownloadState{Status: "idle"}, eventBus)
+}
+
+func (m *updateManager) Install() error {
+	m.mu.RLock()
+	artifact := m.artifact
+	m.mu.RUnlock()
+	if artifact == nil || artifact.FilePath == "" {
+		return errors.New("更新包尚未下载完成")
+	}
+	if err := update.VerifyDownloadedArtifact(*artifact); err != nil {
+		return err
+	}
+	return update.LaunchInstaller(artifact.FilePath)
+}
+
+func (m *updateManager) AutoInstall() error {
+	m.mu.RLock()
+	artifact := m.artifact
+	asset := m.asset
+	m.mu.RUnlock()
+	if artifact == nil || artifact.FilePath == "" {
+		return errors.New("更新包尚未下载完成")
+	}
+	if asset == nil || !update.CanAutoInstall(asset.Name) {
+		return errors.New("当前平台不支持自动安装")
+	}
+	if err := update.VerifyDownloadedArtifact(*artifact); err != nil {
+		return err
+	}
+	return update.AutoInstall(artifact.FilePath)
+}
+
+func (m *updateManager) ArtifactPath() (string, error) {
+	m.mu.RLock()
+	artifact := m.artifact
+	m.mu.RUnlock()
+	if artifact == nil || artifact.FilePath == "" {
+		return "", errors.New("更新包尚未下载完成")
+	}
+	return artifact.FilePath, nil
+}
+
+func (m *updateManager) ResetForIgnoredVersion(eventBus *EventBus) {
+	m.mu.Lock()
+	cancel := m.cancel
+	m.cancel = nil
+	m.release = nil
+	m.asset = nil
+	m.artifact = nil
+	m.downloadState = model.UpdateDownloadState{Status: "idle"}
+	m.pendingOpenDialog = false
+	m.mu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	if eventBus != nil {
+		eventBus.EmitUpdateAvailable(model.UpdateCheckResult{
+			HasUpdate:      false,
+			CurrentVersion: model.AppVersion,
+		})
+		eventBus.EmitUpdateDownloadProgress(model.UpdateDownloadState{Status: "idle"})
+	}
+}
+
+func (m *updateManager) Close(eventBus *EventBus) {
+	m.CancelDownload(eventBus)
+	m.wg.Wait()
+}
+
+func (m *updateManager) setDownloadState(state model.UpdateDownloadState, eventBus *EventBus) {
+	m.mu.Lock()
+	m.downloadState = state
+	m.mu.Unlock()
+	if eventBus != nil {
+		eventBus.EmitUpdateDownloadProgress(state)
+	}
+}
+
+func artifactSize(path string) int64 {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return info.Size()
+}
+
+// classifyUpdateError 包装更新检查错误，附加可识别前缀供前端区分展示。
+func classifyUpdateError(err error) error {
+	msg := err.Error()
+	if strings.Contains(msg, "HTTP 429") || strings.Contains(msg, "HTTP 403") {
+		return fmt.Errorf("[rate_limited] %w", err)
+	}
+	if strings.Contains(msg, "HTTP 4") || strings.Contains(msg, "HTTP 5") {
+		return fmt.Errorf("[server_error] %w", err)
+	}
+	return fmt.Errorf("[network_error] %w", err)
+}

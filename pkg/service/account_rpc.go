@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -72,6 +73,22 @@ func (s *StudioService) GetAccountPoolCooldownScopes() map[string][]string {
 		return map[string][]string{}
 	}
 	return s.accountPool.GetCooldownScopesByAccount()
+}
+
+// EvaluateModelDispatch 使用后端账号池真实准入、冷却/断路器作用域、5h 门槛与 Argon 池规则，
+// 只读评估「模型优先账号」配置草稿下各模型系列与账号的可用性。
+func (s *StudioService) EvaluateModelDispatch(draft model.AccountPoolRelayConfig) model.ModelDispatchEvaluation {
+	if s.accountPool == nil {
+		return model.ModelDispatchEvaluation{
+			SeriesOptions: []model.DispatchModelSeriesOption{},
+			Availability:  map[string]map[string]model.DispatchAccountAvailability{},
+		}
+	}
+	var catalogSnapshot model.OfficialCatalogSnapshot
+	if s.catalogProbe != nil {
+		catalogSnapshot = s.catalogProbe.Snapshot()
+	}
+	return s.accountPool.EvaluateModelDispatch(draft, catalogSnapshot)
 }
 
 func (s *StudioService) emitAccountMutation(emitServing bool) {
@@ -252,22 +269,12 @@ func (s *StudioService) refreshQuotaAfterSignIn(acc *model.AccountInfo) {
 	if acc == nil || s.quotaService == nil {
 		return
 	}
-	s.lifecycleMu.Lock()
-	if s.closed || s.lifecycleCtx == nil {
-		s.lifecycleMu.Unlock()
-		return
-	}
-	ctx := s.lifecycleCtx
-	s.backgroundWG.Add(1)
-	s.lifecycleMu.Unlock()
-
 	accountID := acc.ID
-	go func() {
-		defer s.backgroundWG.Done()
+	s.spawnBackground(false, false, func(ctx context.Context) {
 		if _, err := s.quotaService.RefreshAccount(ctx, accountID); err != nil {
 			log.Printf("[Quota] 账号 %s 登录后首次额度刷新失败: %v", accountID, err)
 		}
-	}()
+	})
 }
 
 // SubmitOAuthCode 提交授权码换取 Token 并保存新账号

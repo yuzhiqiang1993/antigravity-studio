@@ -8,11 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
@@ -35,16 +33,12 @@ type workspaceStateCacheEntry struct {
 	invalid    bool
 }
 
-var (
-	workspaceStateCacheMu sync.RWMutex
-	workspaceStateCache   = make(map[string]workspaceStateCacheEntry)
-)
-
 type sessionReferences struct {
 	byID       map[string]map[string]bool
 	stateBytes int64
 	incomplete bool
 	captureIDs *[]string
+	cache      *sessionCoordinator
 }
 
 func (r *sessionReferences) add(id, source string) {
@@ -66,7 +60,7 @@ func (s *StudioService) collectSessionReferences(parentCtx ...context.Context) s
 }
 
 func (s *StudioService) collectSessionReferencesWithSummaries(summaries map[string]map[string]appSessionRow, parentCtx ...context.Context) sessionReferences {
-	r := sessionReferences{byID: make(map[string]map[string]bool)}
+	r := sessionReferences{byID: make(map[string]map[string]bool), cache: &s.sessionMgr}
 	baseCtx := context.Background()
 	if len(parentCtx) > 0 && parentCtx[0] != nil {
 		baseCtx = parentCtx[0]
@@ -162,10 +156,8 @@ func (r *sessionReferences) readStateDB(ctx context.Context, path, source string
 		return fmt.Errorf("invalid state database")
 	}
 
-	if workspace {
-		workspaceStateCacheMu.RLock()
-		cached, ok := workspaceStateCache[path]
-		workspaceStateCacheMu.RUnlock()
+	if workspace && r.cache != nil {
+		cached, ok := r.cache.getWorkspaceState(path)
 		if ok && cached.mtimeNano == info.ModTime().UnixNano() && cached.size == info.Size() {
 			if r.stateBytes+cached.stateBytes > maxSessionStateTotal {
 				return fmt.Errorf("session state size budget exceeded")
@@ -188,9 +180,7 @@ func (r *sessionReferences) readStateDB(ctx context.Context, path, source string
 	}
 	startBytes := r.stateBytes
 
-	uri := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(path), "/")}
-	uri.RawQuery = "mode=ro&_pragma=busy_timeout(2000)&_pragma=query_only(true)"
-	db, err := sql.Open("sqlite", uri.String())
+	db, err := openReadOnlySQLite(path)
 	if err != nil {
 		if workspace {
 			r.captureIDs = prevCapture
@@ -249,18 +239,15 @@ func (r *sessionReferences) readStateDB(ctx context.Context, path, source string
 	if workspace {
 		r.captureIDs = prevCapture
 		bytesRead := r.stateBytes - startBytes
-		workspaceStateCacheMu.Lock()
-		if len(workspaceStateCache) > 4096 {
-			clear(workspaceStateCache)
+		if r.cache != nil {
+			r.cache.putWorkspaceState(path, workspaceStateCacheEntry{
+				mtimeNano:  info.ModTime().UnixNano(),
+				size:       info.Size(),
+				stateBytes: bytesRead,
+				sessionIDs: captured,
+				invalid:    invalid,
+			})
 		}
-		workspaceStateCache[path] = workspaceStateCacheEntry{
-			mtimeNano:  info.ModTime().UnixNano(),
-			size:       info.Size(),
-			stateBytes: bytesRead,
-			sessionIDs: captured,
-			invalid:    invalid,
-		}
-		workspaceStateCacheMu.Unlock()
 	}
 
 	if invalid {

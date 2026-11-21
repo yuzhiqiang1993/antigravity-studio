@@ -1,10 +1,15 @@
 package service
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/update"
 )
 
 func TestUpdateSnapshotReadOnlyAndIgnoreClearsCache(t *testing.T) {
@@ -16,16 +21,18 @@ func TestUpdateSnapshotReadOnlyAndIgnoreClearsCache(t *testing.T) {
 	canceled := false
 	svc := &StudioService{
 		configStore: cfgStore,
-		updateRelease: &model.ReleaseInfo{
-			TagName: "v99.0.0",
-			HTMLURL: "https://example.invalid/releases/v99.0.0",
-		},
-		updateDownloadState: model.UpdateDownloadState{
-			Status:        "downloading",
-			ProgressRatio: 0.42,
-		},
-		updateCancel: func() {
-			canceled = true
+		updater: &updateManager{
+			release: &model.ReleaseInfo{
+				TagName: "v99.0.0",
+				HTMLURL: "https://example.invalid/releases/v99.0.0",
+			},
+			downloadState: model.UpdateDownloadState{
+				Status:        "downloading",
+				ProgressRatio: 0.42,
+			},
+			cancel: func() {
+				canceled = true
+			},
 		},
 	}
 
@@ -58,5 +65,65 @@ func TestUpdateSnapshotReadOnlyAndIgnoreClearsCache(t *testing.T) {
 	}
 	if afterIgnore.DownloadState.Status != "idle" {
 		t.Fatalf("expected idle download state after ignore, got %+v", afterIgnore.DownloadState)
+	}
+}
+
+func TestStartUpdateDownloadDoesNotDeadlock(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "upstream unavailable", http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	cfgStore, err := store.NewConfigStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatalf("NewConfigStore failed: %v", err)
+	}
+
+	svc := &StudioService{
+		configStore:     cfgStore,
+		lifecycle:   serviceLifecycle{ctx: ctx, cancel: cancel},
+		updater: &updateManager{
+			downloader: update.NewDownloaderWithTransport(t.TempDir(), update.SignatureRequired, srv.Client().Transport),
+			release: &model.ReleaseInfo{
+				TagName: "v99.0.1",
+				HTMLURL: srv.URL + "/releases/v99.0.1",
+			},
+			asset: &model.ReleaseAsset{
+				Name:        "Antigravity-Studio-99.0.1.dmg",
+				DownloadURL: srv.URL + "/download.dmg",
+				SizeBytes:   128,
+			},
+		},
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- svc.StartUpdateDownload("v99.0.1")
+	}()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("StartUpdateDownload returned unexpected error: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("StartUpdateDownload deadlocked (likely re-entrant lifecycleMu lock)")
+	}
+
+	// 验证锁已正确释放且后台协程可在超时内正常退出。
+	snapDone := make(chan struct{})
+	go func() {
+		_ = svc.GetUpdateSnapshot()
+		svc.getUpdater().wg.Wait()
+		close(snapDone)
+	}()
+
+	select {
+	case <-snapDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("GetUpdateSnapshot / updateWG.Wait timed out after StartUpdateDownload")
 	}
 }

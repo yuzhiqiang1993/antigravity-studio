@@ -14,6 +14,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -93,12 +94,75 @@ func (s *StudioService) FetchProviderModels(provider model.Provider) model.Provi
 // 4. 模型矩阵与 BYOK (Models & BYOK Matrix)
 // =========================================================================
 
-// GetOfficialCatalog 返回解析后的官方模型目录完整快照
+// GetOfficialCatalog 返回解析后的官方模型目录完整快照，并附带后端权威方案 A 上下文画像。
 func (s *StudioService) GetOfficialCatalog() model.OfficialCatalogSnapshot {
 	if s.catalogProbe == nil {
 		return model.OfficialCatalogSnapshot{Models: []model.OfficialCatalogModel{}}
 	}
-	return s.catalogProbe.Snapshot()
+	snap := s.catalogProbe.Snapshot()
+	if len(snap.Models) == 0 {
+		return snap
+	}
+	var cfgPtr *model.AppConfig
+	if s.configStore != nil {
+		cfg := s.configStore.Get()
+		cfgPtr = &cfg
+	}
+	models := make([]model.OfficialCatalogModel, len(snap.Models))
+	copy(models, snap.Models)
+	for i := range models {
+		m := models[i]
+		candidates := []string{
+			m.RuntimeModelID,
+			m.CatalogModelID,
+			m.ProviderModelID,
+			m.CanonicalModelID,
+			m.BaseModelID,
+		}
+		profile := proxy.ResolveModelContextProfile(candidates, cfgPtr, s.catalogProbe)
+		if profile.WorkingLimit > 0 || profile.PhysicalLimit > 0 || profile.CompressionThreshold > 0 {
+			models[i].EffectiveContextProfile = &model.EffectiveContextProfile{
+				WorkingLimit:         profile.WorkingLimit,
+				PhysicalLimit:        profile.PhysicalLimit,
+				CompressionThreshold: profile.CompressionThreshold,
+				LimitKind:            profile.LimitKind,
+			}
+		}
+	}
+	snap.Models = models
+	return snap
+}
+
+// ResolveModelContextProfiles 使用后端 proxy.ResolveModelContextProfile 权威逻辑批量解析指定模型 ID 的上下文画像。
+func (s *StudioService) ResolveModelContextProfiles(modelIDs []string) map[string]model.EffectiveContextProfile {
+	result := make(map[string]model.EffectiveContextProfile, len(modelIDs))
+	if len(modelIDs) == 0 {
+		return result
+	}
+	var cfgPtr *model.AppConfig
+	if s.configStore != nil {
+		cfg := s.configStore.Get()
+		cfgPtr = &cfg
+	}
+	for _, rawID := range modelIDs {
+		trimmed := strings.TrimSpace(rawID)
+		if trimmed == "" {
+			continue
+		}
+		if _, exists := result[trimmed]; exists {
+			continue
+		}
+		profile := proxy.ResolveModelContextProfile([]string{trimmed}, cfgPtr, s.catalogProbe)
+		if profile.WorkingLimit > 0 || profile.PhysicalLimit > 0 || profile.CompressionThreshold > 0 {
+			result[trimmed] = model.EffectiveContextProfile{
+				WorkingLimit:         profile.WorkingLimit,
+				PhysicalLimit:        profile.PhysicalLimit,
+				CompressionThreshold: profile.CompressionThreshold,
+				LimitKind:            profile.LimitKind,
+			}
+		}
+	}
+	return result
 }
 
 // GetOfficialCatalogRaw 返回最近一次拉取的官方目录原始 JSON 报文（格式化后）
@@ -222,7 +286,7 @@ func (s *StudioService) DeleteProviderConfig(providerID string) error {
 		return nil
 	})
 	if err == nil {
-		s.providerModelListings.Delete(providerID)
+		s.catalogState.providerListings.Delete(providerID)
 	}
 	return err
 }
@@ -440,7 +504,7 @@ func (s *StudioService) SetOfficialCatalogHost(host string) error {
 		return nil
 	})
 	if err == nil {
-		s.officialCatalogGeneration.Add(1)
+		s.catalogState.generation.Add(1)
 	}
 	return err
 }

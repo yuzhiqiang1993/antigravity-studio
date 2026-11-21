@@ -2,12 +2,10 @@ package service
 
 import (
 	"context"
-	"flag"
 	"log"
 	"maps"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -19,83 +17,45 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/quota"
-
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/update"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/usage"
 )
 
-// StudioService 面向前端暴露的统一应用服务（MyGo 自动生成前端 TypeScript 绑定）
+// StudioService 面向前端暴露的统一应用服务（MyGo 自动生成前端 TypeScript 绑定）。
+// 仅保留门面级别的依赖句柄与子协调器组合，内部状态锁与生命周期全部下沉至各领域子协调器。
 type StudioService struct {
-	officialCatalogGeneration atomic.Uint64
-	catalogEnsureMu           sync.Mutex
-	providerModelListings     sync.Map // provider ID -> *providerModelListing；仅本次进程的探测结果。
+	mu          sync.RWMutex // 仅保护桌面主窗口与宿主桥接句柄。
+	mainWindow  *mygo.Window
+	desktopHost DesktopHostBridge
 
-	mu                    sync.RWMutex
-	pricingMu             sync.Mutex // 串行配置提交、价格加载与 proxy 快照发布。
-	pricingSyncMu         sync.Mutex // 串行化远端费率目录下载与原子落盘。
-	pricingSyncLastFail   time.Time
-	exchangeSyncMu        sync.Mutex // 串行化远端 USD/CNY 汇率拉取与原子落盘。
-	exchangeSyncLastFail  time.Time
-	pricingCatalogURL     string   // 可选覆盖费率目录 URL（仅供测试注入，空时使用 models.dev 默认源）。
-	exchangeRateURLs      []string // 可选覆盖汇率源列表（仅供测试注入）。
-	lifecycleMu           sync.Mutex
-	lifecycleCtx          context.Context
-	lifecycleCancel       context.CancelFunc
-	started               bool
-	closed                bool
-	closeDone             chan struct{}
-	backgroundWG          sync.WaitGroup
-	updateWG              sync.WaitGroup
+	// 外部注入的核心存储与基础组件（装配后只读）。
+	paths                 *store.AppDataPaths
 	configStore           *store.ConfigStore
 	accountStore          *store.AccountStore
 	activityStore         *store.ActivityStore
 	accountPool           *pool.AccountPool
 	proxyServer           *proxy.Server
 	hostManager           *host.HostManager
+	cdpManager            *host.CDPManager
 	eventBus              *EventBus
 	catalogProbe          *catalog.Probe
 	quotaService          *QuotaService
 	clientRegistry        *network.Registry
-	paths                 *store.AppDataPaths
-	mainWindow            *mygo.Window
 	hostAccountSync       *host.HostAccountSyncService
 	claudeScreening       *auth.ClaudeScreeningService
-	accountWake           *accountWakeRunner
+	accountWake           *auth.AccountWakeRunner
 	quotaPoller           *quota.QuotaPoller
-	pricingCatalog        *store.PricingCatalog
-	updateChecker         *update.Checker
-	updateDownloader      *update.Downloader
-	updateRelease         *model.ReleaseInfo
-	updateAsset           *model.ReleaseAsset
-	updateCancel          context.CancelFunc
-	updateArtifact          *model.DownloadedUpdateArtifact
-	updateDownloadState     model.UpdateDownloadState
-	pendingOpenUpdateDialog bool
-	hostWatcher           *host.HostWatcher
-	hostWatcherCancel     context.CancelFunc
-	hostReapplyDone       chan struct{}
-	hostReconcilerStop    chan struct{}
-	hostReconcilerDone    chan struct{}
-	cdpManager            *host.CDPManager
-	cdpAutoWakeCh         chan struct{}
-	cdpStatusMu           sync.Mutex
-	lastCDPStatuses       []model.HostCDPStatus
-	hasCDPStatuses        bool
-	hudPushCh             chan string
-	inFlightHUDMu         sync.Mutex
-	inFlightHUDCache      map[string]hudInFlightPushState
-	usageRepo             *store.UsageRepository
-	prunerStopCh          chan struct{}
+	usageRepo             *usage.UsageRepository
 	parentSessionResolver func(string) string
-	titleCacheMu          sync.Mutex
-	titleCache            map[string]cachedSessionTitle
-	titleNowFunc          func() time.Time
-	localStepMu           sync.Mutex
-	localStepCache        localStepCandidateCache
-	observedHostStates    map[model.HostType]model.ClientIntegrationState
-	hostRestoredAtMs      map[model.HostType]int64
-	observedHostsMu       sync.RWMutex
-	observedHosts         []model.HostDetailedStatus
+
+	// 领域子协调器（值嵌入保证零值安全，各持独立细粒度锁）。
+	lifecycle    serviceLifecycle
+	pricing      pricingCoordinator
+	catalogState officialCatalogCoordinator
+	hostSup      hostSupervisor
+	hud          composerHUDCoordinator
+	sessionMgr   sessionCoordinator
+	updater      *updateManager
 
 	// sessionRootsOverride 仅供测试注入沙箱会话根目录。
 	sessionRootsOverride []sessionRoot
@@ -108,6 +68,7 @@ type StudioServiceDependencies struct {
 	PricingCatalog        *store.PricingCatalog
 	ParentSessionResolver func(string) string
 	CDPManager            *host.CDPManager
+	DesktopHost           DesktopHostBridge
 }
 
 // activeQuotaAccounts 只使用网关实际观测到的官方在途会话，不把选号偏好当作活跃证据。
@@ -203,53 +164,14 @@ func NewStudioServiceWithDependencies(
 	})
 	hostManager.GetVersionChecker().SetHTTPTransport(clientRegistry.GlobalTransport())
 
-	var svc *StudioService
-	var svcPtr atomic.Pointer[StudioService]
-	var hostAccountSync *host.HostAccountSyncService
-	var claudeScreening *auth.ClaudeScreeningService
-	if accountStore != nil {
-		hostAccountSync = host.NewHostAccountSyncService(
-			accountStore,
-			hostManager,
-			nil,
-			func(_, _ string) {
-				cur := svcPtr.Load()
-				if cur != nil {
-					cur.enforceRelayAccountCountGuard()
-				}
-				if eventBus != nil && hostAccountSync != nil {
-					eventBus.Emit(EventHostActiveEmailsChanged, hostAccountSync.ActiveHostEmails())
-				}
-				if cur != nil {
-					cur.handleHostActiveAccountChanged()
-				}
-			},
-		)
-
-		claudeScreening = auth.NewClaudeScreeningService(auth.ClaudeScreeningDeps{
-			UpdateClaudeStatus:      accountStore.UpdateClaudeStatus,
-			UpdateClaudeStatuses:    accountStore.UpdateClaudeStatuses,
-			UpdateTokensIfUnchanged: accountStore.UpdateTokensIfUnchanged,
-			RefreshAccessToken: func(ctx context.Context, refreshToken string) (string, int64, error) {
-				return auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refreshToken)
-			},
-			ClientRegistry: clientRegistry,
-			OnProgress: func(progress auth.ClaudeScreeningProgress) {
-				if eventBus != nil {
-					eventBus.Emit(EventClaudeScreeningProgress, progress)
-				}
-			},
-		})
-	}
-
 	pricingCatalog := deps.PricingCatalog
 	if pricingCatalog == nil && proxyServer != nil {
 		pricingCatalog = proxyServer.GetPricingCatalog()
 	}
 
-	var usageRepo *store.UsageRepository
+	var usageRepo *usage.UsageRepository
 	if pricingCatalog != nil {
-		usageRepo = store.NewUsageRepository(p, pricingCatalog)
+		usageRepo = usage.NewUsageRepository(p, pricingCatalog)
 		if activityStore != nil && activityStore.DB() != nil {
 			usageRepo.SetActivityStore(activityStore)
 		}
@@ -261,81 +183,6 @@ func NewStudioServiceWithDependencies(
 			accountPool.SetStrategy(strategy)
 		}
 	}
-
-	userAgentProvider := func() string {
-		if cur := svcPtr.Load(); cur != nil {
-			return cur.resolveOfficialCloudCodeUserAgent()
-		}
-		return network.DefaultCloudCodeHostUserAgent()
-	}
-	quotaFetcher := quota.NewFetcher(func(ctx context.Context, refreshToken string) (string, error) {
-		if svc != nil {
-			return svc.refreshAccountTokenContext(ctx, refreshToken)
-		}
-		accessToken, _, err := auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refreshToken)
-		return accessToken, err
-	}, clientRegistry, userAgentProvider)
-
-	quotaService := NewQuotaService(quotaFetcher, accountStore, proxyServer, accountPool, eventBus)
-	var quotaPoller *quota.QuotaPoller
-	if accountStore != nil {
-		quotaPoller = quota.NewQuotaPollerWithRefresher(
-			quotaService.refresher,
-			accountStore,
-			configStore,
-			func() []model.AccountInfo {
-				if proxyServer == nil || proxyServer.GetInFlightRegistry() == nil {
-					return nil
-				}
-				return activeQuotaAccounts(accountStore, proxyServer.GetInFlightRegistry().GetActiveSessions())
-			},
-		)
-		quotaService.refreshStateProvider = quotaPoller.RefreshState
-	}
-
-	if proxyServer != nil && proxyServer.GetInFlightRegistry() != nil {
-		var previousActiveIDs map[string]bool
-		proxyServer.GetInFlightRegistry().SetExternalSessionsProvider(func(now time.Time, inFlight []model.ActiveSessionNodeState) []model.ActiveSessionNodeState {
-			if cur := svcPtr.Load(); cur != nil {
-				return cur.collectLocalRunningTopologySessions(now, inFlight)
-			}
-			return nil
-		})
-		proxyServer.GetInFlightRegistry().SetBroadcaster(func(sessions []model.ActiveSessionNodeState) {
-			if quotaPoller != nil {
-				activeIDs := make(map[string]bool)
-				for _, account := range activeQuotaAccounts(accountStore, sessions) {
-					activeIDs[account.ID] = true
-				}
-				// 只在账号集合变化时唤醒，不跟随流式指标或退场动画刷新调度器。
-				if !maps.Equal(previousActiveIDs, activeIDs) {
-					for id := range previousActiveIDs {
-						if !activeIDs[id] {
-							quotaService.EmitQuotaRefreshState(id)
-						}
-					}
-					for id := range activeIDs {
-						if !previousActiveIDs[id] {
-							quotaService.EmitQuotaRefreshState(id)
-						}
-					}
-					previousActiveIDs = activeIDs
-					quotaPoller.Wake()
-				}
-			}
-			if cur := svcPtr.Load(); cur != nil {
-				cur.enrichActiveSessionsTitles(sessions)
-				cur.notifyInFlightHUD(sessions)
-			}
-			eventBus.Emit(EventTopology, sessions)
-		})
-	}
-
-	if proxyServer != nil && clientRegistry != nil {
-		proxyServer.SetClientRegistry(clientRegistry)
-	}
-
-	catalogProbe := catalog.NewProbe(userAgentProvider)
 
 	resolver := deps.ParentSessionResolver
 	if resolver == nil {
@@ -353,10 +200,9 @@ func NewStudioServiceWithDependencies(
 		cdpManager.SetAutoInjectionEnabled(model.NormalizeComposerHUDConfig(cfg.ComposerHUD).AutoInject)
 		cdpManager.SetHUDLanguage(cfg.Language)
 	}
-	cdpManager.SetBridgeHandler(func(ctx context.Context, hostType model.HostType, targetID string, payloadJSON string) (string, error) {
-		return svc.handleCDPBridgeRequest(ctx, hostType, targetID, payloadJSON)
-	})
-	svc = &StudioService{
+
+	// 先实例化门面对象，再完成跨组件回调连线，避免 var svc + atomic.Pointer 循环回指。
+	svc := &StudioService{
 		configStore:           configStore,
 		accountStore:          accountStore,
 		activityStore:         activityStore,
@@ -364,27 +210,71 @@ func NewStudioServiceWithDependencies(
 		proxyServer:           proxyServer,
 		hostManager:           hostManager,
 		cdpManager:            cdpManager,
-		cdpAutoWakeCh:         make(chan struct{}, 1),
-		hudPushCh:             make(chan string, 16),
 		eventBus:              eventBus,
-		catalogProbe:          catalogProbe,
-		quotaService:          quotaService,
 		paths:                 p,
 		clientRegistry:        clientRegistry,
-		hostAccountSync:       hostAccountSync,
-		claudeScreening:       claudeScreening,
-		quotaPoller:           quotaPoller,
-		pricingCatalog:        pricingCatalog,
 		usageRepo:             usageRepo,
-		updateDownloader:      update.NewDownloaderWithTransport("", update.SignatureRequired, clientRegistry.GlobalTransport()),
-		prunerStopCh:          make(chan struct{}),
-		closeDone:             make(chan struct{}),
+		desktopHost:           deps.DesktopHost,
+		updater:               newUpdateManager(clientRegistry.GlobalTransport()),
 		parentSessionResolver: resolver,
+		pricing:               pricingCoordinator{catalog: pricingCatalog},
+		lifecycle:             serviceLifecycle{prunerStopCh: make(chan struct{}), closeDone: make(chan struct{})},
+		hud: composerHUDCoordinator{
+			autoWakeCh: make(chan struct{}, 1),
+			pushCh:     make(chan string, 16),
+		},
 	}
-	svcPtr.Store(svc)
-	quotaService.onRelayEligibilityChanged = svc.enforceRelayAccountCountGuard
+
+	userAgentProvider := svc.resolveOfficialCloudCodeUserAgent
+	quotaFetcher := quota.NewFetcher(svc.refreshAccountTokenContext, clientRegistry, userAgentProvider)
+	svc.quotaService = NewQuotaService(quotaFetcher, accountStore, proxyServer, accountPool, eventBus)
+	svc.quotaService.onRelayEligibilityChanged = svc.enforceRelayAccountCountGuard
+	svc.catalogProbe = catalog.NewProbe(userAgentProvider)
+	svc.catalogProbe.SetSourceProvider(svc.officialCatalogSource)
+
 	if accountStore != nil {
-		svc.accountWake = newAccountWakeRunner(
+		svc.hostAccountSync = host.NewHostAccountSyncService(
+			accountStore,
+			hostManager,
+			nil,
+			func(_, _ string) {
+				svc.enforceRelayAccountCountGuard()
+				if eventBus != nil && svc.hostAccountSync != nil {
+					eventBus.Emit(EventHostActiveEmailsChanged, svc.hostAccountSync.ActiveHostEmails())
+				}
+				svc.handleHostActiveAccountChanged()
+			},
+		)
+
+		svc.claudeScreening = auth.NewClaudeScreeningService(auth.ClaudeScreeningDeps{
+			UpdateClaudeStatus:      accountStore.UpdateClaudeStatus,
+			UpdateClaudeStatuses:    accountStore.UpdateClaudeStatuses,
+			UpdateTokensIfUnchanged: accountStore.UpdateTokensIfUnchanged,
+			RefreshAccessToken: func(ctx context.Context, refreshToken string) (string, int64, error) {
+				return auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refreshToken)
+			},
+			ClientRegistry: clientRegistry,
+			OnProgress: func(progress auth.ClaudeScreeningProgress) {
+				if eventBus != nil {
+					eventBus.Emit(EventClaudeScreeningProgress, progress)
+				}
+			},
+		})
+
+		svc.quotaPoller = quota.NewQuotaPollerWithRefresher(
+			svc.quotaService.refresher,
+			accountStore,
+			configStore,
+			func() []model.AccountInfo {
+				if proxyServer == nil || proxyServer.GetInFlightRegistry() == nil {
+					return nil
+				}
+				return activeQuotaAccounts(accountStore, proxyServer.GetInFlightRegistry().GetActiveSessions())
+			},
+		)
+		svc.quotaService.refreshStateProvider = svc.quotaPoller.RefreshState
+
+		svc.accountWake = auth.NewAccountWakeRunner(
 			accountStore,
 			clientRegistry,
 			func(refreshToken string) (string, int64, error) {
@@ -410,14 +300,57 @@ func NewStudioServiceWithDependencies(
 		)
 	}
 
-	catalogProbe.SetSourceProvider(svc.officialCatalogSource)
-	if proxyServer != nil {
-		proxyServer.SetOfficialCatalogSourceProvider(svc.officialCatalogSource)
-		proxyServer.SetOfficialCatalogSync(svc.ensureOfficialCatalog)
-		proxyServer.SetCatalogProbe(catalogProbe)
+	cdpManager.SetBridgeHandler(svc.handleCDPBridgeRequest)
+
+	if proxyServer != nil && proxyServer.GetInFlightRegistry() != nil {
+		var previousActiveIDs map[string]bool
+		proxyServer.GetInFlightRegistry().SetExternalSessionsProvider(svc.collectLocalRunningTopologySessions)
+		proxyServer.GetInFlightRegistry().SetBroadcaster(func(sessions []model.ActiveSessionNodeState) {
+			if svc.quotaPoller != nil {
+				activeIDs := make(map[string]bool)
+				for _, account := range activeQuotaAccounts(accountStore, sessions) {
+					activeIDs[account.ID] = true
+				}
+				// 只在账号集合变化时唤醒，不跟随流式指标或退场动画刷新调度器。
+				if !maps.Equal(previousActiveIDs, activeIDs) {
+					for id := range previousActiveIDs {
+						if !activeIDs[id] {
+							svc.quotaService.EmitQuotaRefreshState(id)
+						}
+					}
+					for id := range activeIDs {
+						if !previousActiveIDs[id] {
+							svc.quotaService.EmitQuotaRefreshState(id)
+						}
+					}
+					previousActiveIDs = activeIDs
+					svc.quotaPoller.Wake()
+				}
+			}
+			svc.enrichActiveSessionsTitles(sessions)
+			svc.notifyInFlightHUD(sessions)
+			eventBus.Emit(EventTopology, sessions)
+		})
 	}
 
-	if proxyServer != nil && hostAccountSync != nil {
+	if proxyServer != nil {
+		if clientRegistry != nil {
+			proxyServer.SetClientRegistry(clientRegistry)
+		}
+		proxyServer.SetOfficialCatalogSourceProvider(svc.officialCatalogSource)
+		proxyServer.SetOfficialCatalogSync(svc.ensureOfficialCatalog)
+		proxyServer.SetCatalogProbe(svc.catalogProbe)
+		proxyServer.SetTokenRefresher(func(ctx context.Context, refreshToken string, acc *model.AccountInfo, cr *network.Registry) (string, int64, error) {
+			return auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refreshToken, acc, cr)
+		})
+		proxyServer.SetClientSourceResolver(proxy.ClientSourceDetectors{
+			IsKnownVsCodeSessionFn: host.GetDefaultVsCodeSessionHelper().IsKnownVsCodeSession,
+			ResolvePortClientFn:    host.GetDefaultPortHostTracker().ResolveClient,
+		})
+	}
+
+	if proxyServer != nil && svc.hostAccountSync != nil {
+		hostAccountSync := svc.hostAccountSync
 		proxyServer.SetHostActiveEmailProvider(func(clientSource string) string {
 			emails := hostAccountSync.ActiveHostEmails()
 			switch clientSource {
@@ -441,7 +374,8 @@ func NewStudioServiceWithDependencies(
 
 	// 备用候选预览与真实选号共用同一份「其它宿主登录账号」证据，避免界面显示
 	// 一个实际不会被选中的候选。账号池在此处才拿到宿主同步服务，故用 Option 后置注入。
-	if accountPool != nil && hostAccountSync != nil && accountStore != nil {
+	if accountPool != nil && svc.hostAccountSync != nil && accountStore != nil {
+		hostAccountSync := svc.hostAccountSync
 		accountPool.SetActiveHostIDsProvider(func() []string {
 			emails := hostAccountSync.ActiveHostEmails()
 			var ids []string
@@ -476,15 +410,9 @@ func NewStudioServiceWithDependencies(
 	}
 	if proxyServer != nil {
 		proxyServer.SetParentSessionResolver(resolver)
-		proxyServer.SetQuotaRefreshTrigger(func(accountID string, since time.Time) {
-			svc.refreshAccountQuotaAsync(accountID, since)
-		})
-		proxyServer.SetOnOfficialCatalogUpdated(func(rawBody, accountID string) {
-			svc.handleProxyOfficialCatalogUpdated(rawBody, accountID)
-		})
-		proxyServer.SetOnOfficialHostBuildUpdated(func(version, buildCL string) {
-			svc.handleOfficialHostBuildUpdated(version, buildCL)
-		})
+		proxyServer.SetQuotaRefreshTrigger(svc.refreshAccountQuotaAsync)
+		proxyServer.SetOnOfficialCatalogUpdated(svc.handleProxyOfficialCatalogUpdated)
+		proxyServer.SetOnOfficialHostBuildUpdated(svc.handleOfficialHostBuildUpdated)
 		proxyServer.SetOfficialCatalogHostProvider(svc.effectiveOfficialCatalogHost)
 		if _, err := svc.pricingSnapshot(); err != nil {
 			log.Printf("[Pricing] 初始化计价失败: %v", err)
@@ -505,29 +433,22 @@ func (s *StudioService) start() {
 	if s == nil {
 		return
 	}
-	s.lifecycleMu.Lock()
-	defer s.lifecycleMu.Unlock()
-	if s.started || s.closed {
+	ctx, ok := s.lifecycle.beginStart()
+	if !ok {
 		return
 	}
 
-	if s.lifecycleCtx == nil {
-		s.lifecycleCtx, s.lifecycleCancel = context.WithCancel(context.Background())
-	}
-	ctx := s.lifecycleCtx
-	s.started = true
-
-	s.pricingMu.Lock()
+	s.pricing.commitMu.Lock()
 	if _, err := s.pricingSnapshotLocked(); err != nil {
 		log.Printf("[Pricing] 启动计价失败: %v", err)
 	}
 	if s.usageRepo == nil {
-		s.usageRepo = store.NewUsageRepository(s.paths, s.pricingCatalog)
+		s.usageRepo = usage.NewUsageRepository(s.paths, s.pricing.catalog)
 		if s.activityStore != nil && s.activityStore.DB() != nil {
 			s.usageRepo.SetActivityStore(s.activityStore)
 		}
 	}
-	s.pricingMu.Unlock()
+	s.pricing.commitMu.Unlock()
 	s.loadOfficialCatalogCache()
 	s.learnStoredAccountQuotas()
 	if s.hostAccountSync != nil {
@@ -537,19 +458,17 @@ func (s *StudioService) start() {
 		s.quotaPoller.Start(ctx)
 	}
 	s.startActivityLogPruner(ctx)
-	s.startHostWatcherLocked(ctx)
-	s.startHUDPushWorkerLocked(ctx)
-	if flag.Lookup("test.v") == nil {
+	s.startHostWatcherWithParent(ctx)
+	s.startHUDPushWorker(ctx)
+	if !shouldSkipAutoBackgroundTasks() {
 		s.startAutomaticTasks(ctx)
-		s.startCDPAutoInjectLocked(ctx)
+		s.startCDPAutoInject(ctx)
 	}
 }
 
 // startAutomaticTasks 延时执行启动扫描；取消发生在延时结束前时不会触发扫描。
 func (s *StudioService) startAutomaticTasks(ctx context.Context) {
-	s.backgroundWG.Add(1)
-	go func() {
-		defer s.backgroundWG.Done()
+	s.lifecycle.goTracked(func() {
 		timer := time.NewTimer(time.Second)
 		defer timer.Stop()
 		select {
@@ -558,12 +477,10 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 		case <-timer.C:
 			_ = s.syncOfficialModels(ctx)
 		}
-	}()
+	})
 
 	if s.usageRepo != nil {
-		s.backgroundWG.Add(1)
-		go func() {
-			defer s.backgroundWG.Done()
+		s.lifecycle.goTracked(func() {
 			if s.configStore != nil && s.configStore.Get().LightweightMode {
 				return
 			}
@@ -583,39 +500,34 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 			if _, err := s.GetUsageStats("today", nil, nil); err != nil {
 				log.Printf("[UsageScanner] 后台预热失败: %v", err)
 			}
-		}()
+		})
 	}
 	s.startUpdatePoller(ctx)
 	s.startPricingAndExchangeSync(ctx)
 }
 
-// Close 幂等停止后台任务并等待服务自有协程退出。
-func (s *StudioService) Close() {
+// CloseStudioService 幂等停止后台任务并等待服务自有协程退出（包级函数，避免暴露为 MyGo 前端 RPC）。
+func CloseStudioService(s *StudioService) {
+	if s != nil {
+		s.close()
+	}
+}
+
+func (s *StudioService) close() {
 	if s == nil {
 		return
 	}
-	s.lifecycleMu.Lock()
-	if s.closeDone == nil {
-		s.closeDone = make(chan struct{})
-	}
-	done := s.closeDone
-	if s.closed {
-		s.lifecycleMu.Unlock()
+	cancel, done, first := s.lifecycle.beginClose()
+	if !first {
 		<-done
 		return
 	}
-	s.closed = true
-	cancel := s.lifecycleCancel
-	if s.prunerStopCh != nil {
-		close(s.prunerStopCh)
-	}
-	s.lifecycleMu.Unlock()
 	defer close(done)
 
 	if cancel != nil {
 		cancel()
 	}
-	s.StopHostWatcher()
+	s.stopHostWatcher()
 	if s.hostAccountSync != nil {
 		s.hostAccountSync.Stop()
 	}
@@ -628,9 +540,10 @@ func (s *StudioService) Close() {
 	if s.claudeScreening != nil {
 		s.claudeScreening.StopScreening()
 	}
-	s.CancelUpdateDownload()
-	s.updateWG.Wait()
-	s.backgroundWG.Wait()
+	if s.updater != nil {
+		s.updater.Close(s.eventBus)
+	}
+	s.lifecycle.wait()
 	if s.cdpManager != nil {
 		s.cdpManager.Close()
 	}
@@ -642,8 +555,11 @@ func (s *StudioService) Close() {
 	}
 }
 
-// GetEventBus 获取关联的 IPC 事件广播总线
-func (s *StudioService) GetEventBus() *EventBus {
+// EventBusOf 返回服务关联的事件广播总线（包级函数，避免暴露为 MyGo 前端 RPC）。
+func EventBusOf(s *StudioService) *EventBus {
+	if s == nil {
+		return nil
+	}
 	return s.eventBus
 }
 
@@ -651,12 +567,15 @@ func (s *StudioService) operationContext() context.Context {
 	if s == nil {
 		return context.Background()
 	}
-	s.lifecycleMu.Lock()
-	defer s.lifecycleMu.Unlock()
-	if s.lifecycleCtx != nil {
-		return s.lifecycleCtx
+	return s.lifecycle.operationContext()
+}
+
+// spawnBackground 在受管生命周期内派生后台协程并纳入退出等待。
+func (s *StudioService) spawnBackground(requireStarted bool, fallbackToBackground bool, fn func(context.Context)) bool {
+	if s == nil {
+		return false
 	}
-	return context.Background()
+	return s.lifecycle.spawn(requireStarted, fallbackToBackground, fn)
 }
 
 // refreshAccountQuotaAsync 后台按需刷新单个账号配额，不阻塞当前请求。
@@ -665,19 +584,9 @@ func (s *StudioService) refreshAccountQuotaAsync(accountID string, since time.Ti
 	if s == nil || s.quotaService == nil || strings.TrimSpace(accountID) == "" {
 		return
 	}
-	s.lifecycleMu.Lock()
-	if s.closed || !s.started || s.lifecycleCtx == nil {
-		s.lifecycleMu.Unlock()
-		return
-	}
-	ctx := s.lifecycleCtx
-	s.backgroundWG.Add(1)
-	s.lifecycleMu.Unlock()
-
-	go func() {
-		defer s.backgroundWG.Done()
+	s.spawnBackground(true, false, func(ctx context.Context) {
 		_, _ = s.quotaService.RefreshAccountSince(ctx, accountID, since)
-	}()
+	})
 }
 
 // TrimStudioServiceMemory 供桌面宿主或测试调用的内存修剪包级函数，避免注册为 MyGo 前端 RPC。
@@ -686,6 +595,7 @@ func TrimStudioServiceMemory(s *StudioService, lightweight bool) {
 		return
 	}
 	if lightweight {
+		s.sessionMgr.trimMemory()
 		if s.usageRepo != nil {
 			s.usageRepo.TrimMemory()
 		}

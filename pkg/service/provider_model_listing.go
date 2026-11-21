@@ -64,7 +64,7 @@ func providerListingSource(p model.Provider) ([sha256.Size]byte, bool) {
 func (s *StudioService) beginProviderModelListing(p model.Provider) func(model.ProviderModelCatalogResult) {
 	// 立即撤回旧清单。只有最后开始的探测能发布；慢响应不能复活已失败/过期的目录。
 	pending := new(providerModelListing)
-	s.providerModelListings.Store(p.ID, pending)
+	s.catalogState.providerListings.Store(p.ID, pending)
 	source, valid := providerListingSource(p)
 	return func(result model.ProviderModelCatalogResult) {
 		if valid && p.CredentialsFile != nil {
@@ -73,19 +73,19 @@ func (s *StudioService) beginProviderModelListing(p model.Provider) func(model.P
 			valid = ok && now == source
 		}
 		if !valid || p.ID == "" || result.ErrorMessage != "" || result.StatusCode < 200 || result.StatusCode >= 300 || len(result.Models) == 0 {
-			s.providerModelListings.CompareAndDelete(p.ID, pending)
+			s.catalogState.providerListings.CompareAndDelete(p.ID, pending)
 			return
 		}
 		models := make(map[string]listedModel, len(result.Models))
 		for _, m := range result.Models {
 			models[m.ID] = listedModel{input: reportedTextSupport(m.InputModalities), output: reportedTextSupport(m.OutputModalities)}
 		}
-		s.providerModelListings.CompareAndSwap(p.ID, pending, &providerModelListing{source: source, models: models})
+		s.catalogState.providerListings.CompareAndSwap(p.ID, pending, &providerModelListing{source: source, models: models})
 	}
 }
 
 func (s *StudioService) listedProviderModels(p model.Provider) map[string]listedModel {
-	entry, ok := s.providerModelListings.Load(p.ID)
+	entry, ok := s.catalogState.providerListings.Load(p.ID)
 	if !ok {
 		return nil
 	}

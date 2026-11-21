@@ -1,8 +1,6 @@
 package service
 
 import (
-	"context"
-
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/quota"
 )
@@ -27,12 +25,7 @@ func (s *StudioService) debugAccountAPI(accountID, endpoint, targetModel string)
 		if account.ID != accountID {
 			continue
 		}
-		s.lifecycleMu.Lock()
-		ctx := s.lifecycleCtx
-		s.lifecycleMu.Unlock()
-		if ctx == nil {
-			ctx = context.Background()
-		}
+		ctx := s.operationContext()
 		fetcher := quota.NewFetcher(s.refreshAccountTokenContext, s.clientRegistry, cloudCodeUserAgentProvider())
 		return fetcher.DebugAccountAPI(ctx, account, endpoint, targetModel), nil
 	}

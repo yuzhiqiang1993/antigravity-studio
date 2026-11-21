@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -104,34 +102,7 @@ func (s *StudioService) generateSessionTitlesWithEndpoint(
 		s.recordSessionTitleAttempt(sessionID, clientSource, operationID, attempt, generatedTitle)
 	}
 
-	var account *model.AccountInfo
-	var accounts []model.AccountInfo
-	var quotas map[string]model.AccountQuotaSnapshot
-	var localProxy string
-	if forceLocalProxy {
-		localProxy = s.localProxyBaseURL()
-	} else {
-		account, accounts, quotas = s.prepareOptimizeAccounts(opCtx)
-	}
-
-	var httpClient *http.Client
-	if s.clientRegistry != nil {
-		if account != nil {
-			httpClient = s.clientRegistry.GetAPIClient(account)
-		} else {
-			httpClient = s.clientRegistry.GlobalAPIClient()
-		}
-	}
-
-	var clientFactory func(*model.AccountInfo) *http.Client
-	if s.clientRegistry != nil {
-		clientFactory = func(acc *model.AccountInfo) *http.Client {
-			if acc != nil {
-				return s.clientRegistry.GetAPIClient(acc)
-			}
-			return s.clientRegistry.GlobalAPIClient()
-		}
-	}
+	execCtx := s.prepareAuxiliaryExecution(opCtx, forceLocalProxy)
 
 	titleReq := session.TitleRequest{
 		Conversation:   contextText,
@@ -149,14 +120,14 @@ func (s *StudioService) generateSessionTitlesWithEndpoint(
 		ConversationID:    sessionID,
 		Language:          lang,
 		IsZh:              isZh,
-		Account:           account,
-		Accounts:          accounts,
-		Quotas:            quotas,
-		HTTPClient:        httpClient,
-		ClientForAccount:  clientFactory,
+		Account:           execCtx.Account,
+		Accounts:          execCtx.Accounts,
+		Quotas:            execCtx.Quotas,
+		HTTPClient:        execCtx.HTTPClient,
+		ClientForAccount:  execCtx.ClientForAccount,
 		OfficialEndpoint:  strings.TrimSpace(officialEndpoint),
-		LocalProxyBaseURL: localProxy,
-		ForceLocalProxy:   forceLocalProxy,
+		LocalProxyBaseURL: execCtx.LocalProxyBaseURL,
+		ForceLocalProxy:   execCtx.ForceLocalProxy,
 		ClientSource:      clientSource,
 		OperationID:       operationID,
 		OnAttempt:         onAttempt,
@@ -194,8 +165,7 @@ func (s *StudioService) sessionCurrentTitle(sessionID string, root sessionRoot) 
 	dbPath := filepath.Join(root.rootDir, "conversation_summaries.db")
 	if fileExists(dbPath) {
 		rowModMs = latestFileModTimeMillis(dbPath, dbPath+"-wal")
-		u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(dbPath), "/"), RawQuery: "mode=ro&_pragma=busy_timeout(2000)"}
-		if db, err := sql.Open("sqlite", u.String()); err == nil {
+		if db, err := openReadOnlySQLite(dbPath); err == nil {
 			defer db.Close()
 			var title sql.NullString
 			if err := db.QueryRow("SELECT title FROM conversation_summaries WHERE conversation_id = ? LIMIT 1", sessionID).Scan(&title); err == nil && title.Valid {
@@ -257,7 +227,7 @@ func (s *StudioService) fallbackSessionPrompt(sessionID string) string {
 	if !fileExists(dbPath) {
 		return ""
 	}
-	db, err := sql.Open("sqlite", fmt.Sprintf("%s?_pragma=busy_timeout(2000)&_pragma=mode(ro)", dbPath))
+	db, err := openReadOnlySQLite(dbPath)
 	if err != nil {
 		return ""
 	}

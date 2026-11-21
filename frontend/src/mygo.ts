@@ -621,8 +621,39 @@ export interface DiscoveredModelInfo {
   output_modalities?: string[];
 }
 
-/** EventBus 统一事件广播总线，通过 MyGo 的 Broadcast 方法向所有连接的前端页面广播 */
-export interface EventBus {}
+/**
+ * DispatchAccountAvailability 描述单个账号针对特定模型系列在后端真实准入规则下的可用性。
+ * ReasonCode 取值与前端展示原因一一对应：
+ * "", "excluded", "invalid_credential", "forbidden", "error",
+ * "rate_limited", "model_unsupported", "quota_exhausted"。
+ */
+export interface DispatchAccountAvailability {
+  available: boolean;
+  reason_code?: string;
+  detail?: string;
+}
+
+/** DispatchModelSeriesOption 表示「模型优先账号」配置面板中的一个可选逻辑模型系列。 */
+export interface DispatchModelSeriesOption {
+  seriesKey: string;
+  displayName: string;
+  family: string;
+  hasActiveAccountSupport: boolean;
+  onlyInDisabledSnapshots: boolean;
+  sortOrder?: number;
+  aliases: string[];
+}
+
+/**
+ * EffectiveContextProfile 由后端代理统一按方案 A 优先级解析出的权威上下文画像，
+ * 供前端只读消费，避免前端镜像 4-Pass 上下文窗口优先级规则导致漂移。
+ */
+export interface EffectiveContextProfile {
+  working_limit?: number;
+  physical_limit?: number;
+  compression_threshold?: number;
+  limit_kind?: string;
+}
 
 /** GoogleCredentialsFileInfo 服务账号凭据文件的非敏感摘要，供配置界面自动填充（不含私钥）。 */
 export interface GoogleCredentialsFileInfo {
@@ -767,6 +798,12 @@ export interface ModelCompressionPolicyAssignment {
   target_type: string;
   target_id: string;
   policy: ModelCompressionPolicy;
+}
+
+/** ModelDispatchEvaluation 是后端账号池对「模型优先账号」草稿配置的权威只读评估结果。 */
+export interface ModelDispatchEvaluation {
+  series_options: DispatchModelSeriesOption[];
+  availability: Record<string, Record<string, DispatchAccountAvailability>>;
 }
 
 /** ModelIdentityResolution 模型身份解析结果。 */
@@ -991,6 +1028,7 @@ export interface OfficialCatalogModel {
   quota_info?: OfficialModelQuotaInfo;
   tags?: OfficialModelTags;
   compression_policy?: ModelCompressionPolicy;
+  effective_context_profile?: EffectiveContextProfile;
   raw_extra?: Record<string, unknown>;
 }
 
@@ -1573,12 +1611,6 @@ export interface UsageStats {
   source_buckets: UsageSourceBucket[];
 }
 
-/**
- * Window is a native window hosting a web page, or the Content of package
- * ui. Create windows with NewWindow once the application is ready.
- */
-export interface Window {}
-
 export interface WindowState {
   width: number;
   height: number;
@@ -1589,19 +1621,16 @@ export interface WindowState {
 
 // ---- Services ----
 
-/** StudioService 面向前端暴露的统一应用服务（MyGo 自动生成前端 TypeScript 绑定） */
+/**
+ * StudioService 面向前端暴露的统一应用服务（MyGo 自动生成前端 TypeScript 绑定）。
+ * 仅保留门面级别的依赖句柄与子协调器组合，内部状态锁与生命周期全部下沉至各领域子协调器。
+ */
 export const StudioService = {
   /** ApplyClaudeScreeningResults 将筛查出的状态结果批量持久化回写账号库 */
   applyClaudeScreeningResults(): Promise<number> {
     return call("StudioService.ApplyClaudeScreeningResults");
   },
-  /**
-   * AutoInstallUpdate 自动覆盖安装并重启应用。
-   *
-   * macOS：写接力脚本 → 等进程退出 → 挂载 DMG → ditto 覆盖 → 重启。
-   * Windows：写接力脚本 → 等进程退出 → NSIS /S 静默安装 → 重启。
-   * 安装脚本启动成功后自动退出当前应用。
-   */
+  /** AutoInstallUpdate 自动覆盖安装并重启应用。 */
   autoInstallUpdate(): Promise<void> {
     return call("StudioService.AutoInstallUpdate");
   },
@@ -1636,10 +1665,6 @@ export const StudioService = {
   /** ClearLogs 清空历史日志与报文 */
   clearLogs(): Promise<void> {
     return call("StudioService.ClearLogs");
-  },
-  /** Close 幂等停止后台任务并等待服务自有协程退出。 */
-  close(): Promise<void> {
-    return call("StudioService.Close");
   },
   /** ConsumePendingUpdateDialog 消费并返回是否存在待打开的更新弹窗请求（仅由主窗口调用，托盘不调用）。 */
   consumePendingUpdateDialog(): Promise<boolean> {
@@ -1702,6 +1727,13 @@ export const StudioService = {
   /** EnsureOfficialCatalog 确保当前所选宿主与账号对应的官方模型目录已就绪（命中内存或同源磁盘缓存时零请求返回）。 */
   ensureOfficialCatalog(): Promise<void> {
     return call("StudioService.EnsureOfficialCatalog");
+  },
+  /**
+   * EvaluateModelDispatch 使用后端账号池真实准入、冷却/断路器作用域、5h 门槛与 Argon 池规则，
+   * 只读评估「模型优先账号」配置草稿下各模型系列与账号的可用性。
+   */
+  evaluateModelDispatch(draft: AccountPoolRelayConfig): Promise<ModelDispatchEvaluation> {
+    return call("StudioService.EvaluateModelDispatch", draft);
   },
   /**
    * ExplainNetworkDiagnosis 让 AI 标题模型把体检结论润色成一句建议。
@@ -1813,10 +1845,6 @@ export const StudioService = {
   getCustomTags(): Promise<string[]> {
     return call("StudioService.GetCustomTags");
   },
-  /** GetEventBus 获取关联的 IPC 事件广播总线 */
-  getEventBus(): Promise<EventBus | null> {
-    return call("StudioService.GetEventBus");
-  },
   /** GetHostActiveEmails 返回宿主当前（含 60s 宽限期）的活跃登录邮箱。 */
   getHostActiveEmails(): Promise<Record<string, string>> {
     return call("StudioService.GetHostActiveEmails");
@@ -1837,7 +1865,7 @@ export const StudioService = {
   getModelLatencyStats(query: ActivityLogFilter | null): Promise<ModelLatencyOverview | null> {
     return call("StudioService.GetModelLatencyStats", query);
   },
-  /** GetOfficialCatalog 返回解析后的官方模型目录完整快照 */
+  /** GetOfficialCatalog 返回解析后的官方模型目录完整快照，并附带后端权威方案 A 上下文画像。 */
   getOfficialCatalog(): Promise<OfficialCatalogSnapshot> {
     return call("StudioService.GetOfficialCatalog");
   },
@@ -1856,7 +1884,7 @@ export const StudioService = {
   getOfficialCatalogRaw(): Promise<string> {
     return call("StudioService.GetOfficialCatalogRaw");
   },
-  /** GetOverviewData 聚合全景调度驾驶舱综合状态数据 */
+  /** GetOverviewData 聚合全景调度驾驶舱综合状态数据。 */
   getOverviewData(): Promise<OverviewData | null> {
     return call("StudioService.GetOverviewData");
   },
@@ -1895,7 +1923,7 @@ export const StudioService = {
   getSessionsWithStatus(filter: SessionFilter): Promise<SessionCatalogResult> {
     return call("StudioService.GetSessionsWithStatus", filter);
   },
-  /** GetSummary 获取系统汇总指标 */
+  /** GetSummary 获取系统汇总指标。 */
   getSummary(): Promise<SystemSummaryDTO> {
     return call("StudioService.GetSummary");
   },
@@ -2005,7 +2033,7 @@ export const StudioService = {
   },
   /**
    * OpenUpdateDialog 呼出主窗口并引导直接打开更新详情弹窗。
-   * 同步设置 pendingOpenUpdateDialog 以兼容轻量模式下主窗口 WebView 销毁后重建的场景。
+   * 同步设置 pendingOpenDialog 以兼容轻量模式下主窗口 WebView 销毁后重建的场景。
    */
   openUpdateDialog(): Promise<void> {
     return call("StudioService.OpenUpdateDialog");
@@ -2061,7 +2089,11 @@ export const StudioService = {
   renameSession(sessionID: string, newTitle: string): Promise<void> {
     return call("StudioService.RenameSession", sessionID, newTitle);
   },
-  /** RestartProxy 重启代理服务并同步广播代理状态变更事件 */
+  /** ResolveModelContextProfiles 使用后端 proxy.ResolveModelContextProfile 权威逻辑批量解析指定模型 ID 的上下文画像。 */
+  resolveModelContextProfiles(modelIDs: string[]): Promise<Record<string, EffectiveContextProfile>> {
+    return call("StudioService.ResolveModelContextProfiles", modelIDs);
+  },
+  /** RestartProxy 重启代理服务并同步广播代理状态变更事件。 */
   restartProxy(desiredPort: number): Promise<number> {
     return call("StudioService.RestartProxy", desiredPort);
   },
@@ -2116,17 +2148,9 @@ export const StudioService = {
   setAllClaudeScreeningSelected(selected: boolean): Promise<void> {
     return call("StudioService.SetAllClaudeScreeningSelected", selected);
   },
-  /** SetApp 兼容桌面生命周期测试注入 */
-  setApp(app: unknown): Promise<void> {
-    return call("StudioService.SetApp", app);
-  },
   /** SetLightweightMode 切换轻量模式并持久化配置，同步通知桌面宿主销毁或恢复主窗口。 */
   setLightweightMode(enabled: boolean): Promise<void> {
     return call("StudioService.SetLightweightMode", enabled);
-  },
-  /** SetMainWindow 设置关联的主窗口引用 */
-  setMainWindow(win: Window | null): Promise<void> {
-    return call("StudioService.SetMainWindow", win);
   },
   /**
    * SetModelPricingOverride 为指定计价键保存或清除（override == nil）自定义计费覆盖规则，
@@ -2175,10 +2199,6 @@ export const StudioService = {
   startGoogleOAuth(openBrowser: boolean): Promise<OAuthURLResponse | null> {
     return call("StudioService.StartGoogleOAuth", openBrowser);
   },
-  /** StartHostWatcher 启动宿主状态监视：仅在安装/运行/接管状态变化时广播事件。 */
-  startHostWatcher(): Promise<void> {
-    return call("StudioService.StartHostWatcher");
-  },
   /**
    * StartUpdateDownload 下载当前 release 的当前平台安装包。
    *
@@ -2199,10 +2219,6 @@ export const StudioService = {
   /** StopHostComposer 停止指定宿主（空串或 "all" 表示全部宿主）的 CDP Composer HUD 注入并清理 DOM。 */
   stopHostComposer(hostType: string): Promise<void> {
     return call("StudioService.StopHostComposer", hostType);
-  },
-  /** StopHostWatcher 停止宿主状态监视与接管对账，并等待二者退出。 */
-  stopHostWatcher(): Promise<void> {
-    return call("StudioService.StopHostWatcher");
   },
   /** StopQuickWakeAccount 中止指定单账号的快捷唤醒任务。 */
   stopQuickWakeAccount(accountID: string): Promise<void> {

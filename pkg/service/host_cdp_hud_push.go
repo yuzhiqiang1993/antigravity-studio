@@ -18,14 +18,10 @@ func NotifyActivityLogged(s *StudioService, record *model.ActivityLog) {
 	s.notifyActivityLogged(record)
 }
 
-func (s *StudioService) startHUDPushWorkerLocked(ctx context.Context) {
-	if s.hudPushCh == nil {
-		s.hudPushCh = make(chan string, 16)
-	}
-	ch := s.hudPushCh
-	s.backgroundWG.Add(1)
-	go func() {
-		defer s.backgroundWG.Done()
+func (s *StudioService) startHUDPushWorker(ctx context.Context) {
+	s.hud.ensureChannels()
+	ch := s.hud.pushCh
+	s.lifecycle.goTracked(func() {
 		for {
 			select {
 			case <-ctx.Done():
@@ -95,7 +91,7 @@ func (s *StudioService) startHUDPushWorkerLocked(ctx context.Context) {
 				}
 			}
 		}
-	}()
+	})
 }
 
 func (s *StudioService) notifyActivityLogged(record *model.ActivityLog) {
@@ -163,7 +159,7 @@ type hudGroupedInFlightSession struct {
 }
 
 func (s *StudioService) notifyInFlightHUD(sessions []model.ActiveSessionNodeState) {
-	if s == nil || s.cdpManager == nil || s.hudPushCh == nil {
+	if s == nil || s.cdpManager == nil || s.hud.pushCh == nil {
 		return
 	}
 	now := time.Now()
@@ -211,13 +207,13 @@ func (s *StudioService) notifyInFlightHUD(sessions []model.ActiveSessionNodeStat
 	}
 
 	var toPush []string
-	s.inFlightHUDMu.Lock()
-	if s.inFlightHUDCache == nil {
-		s.inFlightHUDCache = make(map[string]hudInFlightPushState)
+	s.hud.inFlightMu.Lock()
+	if s.hud.inFlightCache == nil {
+		s.hud.inFlightCache = make(map[string]hudInFlightPushState)
 	}
 	for convID, g := range grouped {
 		subSig, subTok, subTpsDeci := buildHUDInFlightSubagentDigest(g.children)
-		prev, existed := s.inFlightHUDCache[convID]
+		prev, existed := s.hud.inFlightCache[convID]
 
 		nextState := hudInFlightPushState{
 			subagentSig:     subSig,
@@ -272,18 +268,18 @@ func (s *StudioService) notifyInFlightHUD(sessions []model.ActiveSessionNodeStat
 		if !immediate && !throttledDelta {
 			continue
 		}
-		s.inFlightHUDCache[convID] = nextState
+		s.hud.inFlightCache[convID] = nextState
 		toPush = append(toPush, convID)
 	}
-	for convID, prev := range s.inFlightHUDCache {
+	for convID, prev := range s.hud.inFlightCache {
 		if _, ok := grouped[convID]; !ok {
 			if prev.reqID != "" || prev.subagentSig != "" {
 				toPush = append(toPush, convID)
 			}
-			delete(s.inFlightHUDCache, convID)
+			delete(s.hud.inFlightCache, convID)
 		}
 	}
-	s.inFlightHUDMu.Unlock()
+	s.hud.inFlightMu.Unlock()
 
 	for _, convID := range toPush {
 		s.enqueueHUDPush(convID)
@@ -291,19 +287,19 @@ func (s *StudioService) notifyInFlightHUD(sessions []model.ActiveSessionNodeStat
 }
 
 func (s *StudioService) enqueueHUDPush(convID string) {
-	if s == nil || s.cdpManager == nil || s.hudPushCh == nil {
+	if s == nil || s.cdpManager == nil || s.hud.pushCh == nil {
 		return
 	}
 	convID = strings.TrimSpace(convID)
 	select {
-	case s.hudPushCh <- convID:
+	case s.hud.pushCh <- convID:
 	default:
 		select {
-		case <-s.hudPushCh:
+		case <-s.hud.pushCh:
 		default:
 		}
 		select {
-		case s.hudPushCh <- convID:
+		case s.hud.pushCh <- convID:
 		default:
 		}
 	}

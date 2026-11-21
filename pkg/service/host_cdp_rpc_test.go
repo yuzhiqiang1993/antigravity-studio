@@ -73,7 +73,7 @@ func newTestStudioServiceForCDP(t *testing.T) (*StudioService, *store.AppDataPat
 		},
 	)
 	isolateTestHostProcesses(svc.hostManager)
-	t.Cleanup(svc.Close)
+	t.Cleanup(func() { CloseStudioService(svc) })
 	return svc, paths
 }
 
@@ -156,14 +156,14 @@ func TestComposerAutoInjectionConfigCommit(t *testing.T) {
 				t.Fatal("successful commit did not enable manager policy")
 			}
 			select {
-			case <-svc.cdpAutoWakeCh:
+			case <-svc.hud.autoWakeCh:
 			default:
 				t.Fatal("successful preference change did not wake worker")
 			}
 			if err := save(true); err != nil {
 				t.Fatal(err)
 			}
-			if len(svc.cdpAutoWakeCh) != 0 {
+			if len(svc.hud.autoWakeCh) != 0 {
 				t.Fatal("unchanged preference should not wake worker")
 			}
 			before := svc.GetConfig()
@@ -176,7 +176,7 @@ func TestComposerAutoInjectionConfigCommit(t *testing.T) {
 			if err := save(false); err == nil {
 				t.Fatal("expected persistence failure")
 			}
-			if svc.GetConfig().ConfigRevision != before.ConfigRevision || svc.cdpManager.SetAutoInjectionEnabled(true) || len(svc.cdpAutoWakeCh) != 0 {
+			if svc.GetConfig().ConfigRevision != before.ConfigRevision || svc.cdpManager.SetAutoInjectionEnabled(true) || len(svc.hud.autoWakeCh) != 0 {
 				t.Fatal("failed commit changed auto policy or woke worker")
 			}
 			if err := os.Remove(paths.ConfigFile()); err != nil {
@@ -185,7 +185,7 @@ func TestComposerAutoInjectionConfigCommit(t *testing.T) {
 			if err := save(false); err != nil {
 				t.Fatal(err)
 			}
-			if svc.cdpManager.SetAutoInjectionEnabled(false) || len(svc.cdpAutoWakeCh) != 1 {
+			if svc.cdpManager.SetAutoInjectionEnabled(false) || len(svc.hud.autoWakeCh) != 1 {
 				t.Fatal("successful disable did not reach manager and worker")
 			}
 		})
@@ -213,13 +213,14 @@ func TestComposerAutoInjectionWorker(t *testing.T) {
 			}
 			// 模拟启动时直接加载已保存的偏好，而非配置变更唤醒。
 			select {
-			case <-svc.cdpAutoWakeCh:
+			case <-svc.hud.autoWakeCh:
 			default:
 			}
-			svc.lifecycleMu.Lock()
-			svc.lifecycleCtx, svc.lifecycleCancel = context.WithCancel(context.Background())
-			svc.startCDPAutoInjectLocked(svc.lifecycleCtx)
-			svc.lifecycleMu.Unlock()
+			svc.lifecycle.mu.Lock()
+			svc.lifecycle.ctx, svc.lifecycle.cancel = context.WithCancel(context.Background())
+			ctx := svc.lifecycle.ctx
+			svc.lifecycle.mu.Unlock()
+			svc.startCDPAutoInject(ctx)
 			if !startup {
 				if err := svc.SaveComposerConfig(model.ComposerHUDConfig{AutoInject: true}); err != nil {
 					t.Fatal(err)
@@ -250,7 +251,7 @@ func TestComposerAutoInjectionWorker(t *testing.T) {
 				}
 				waitConfigured(hudAutoInjectInterval + 2*time.Second) // 不是一次性任务。
 			}
-			svc.Close() // 必须取消循环并等待退出，不依赖 UI。
+			CloseStudioService(svc) // 必须取消循环并等待退出，不依赖 UI。
 		})
 	}
 }
@@ -286,10 +287,11 @@ func TestComposerAutoInjectionStatusAfterTimeout(t *testing.T) {
 		}
 		return nil, ctx.Err()
 	})
-	svc.lifecycleMu.Lock()
-	svc.lifecycleCtx, svc.lifecycleCancel = context.WithCancel(context.Background())
-	svc.startCDPAutoInjectLocked(svc.lifecycleCtx)
-	svc.lifecycleMu.Unlock()
+	svc.lifecycle.mu.Lock()
+	svc.lifecycle.ctx, svc.lifecycle.cancel = context.WithCancel(context.Background())
+	ctx := svc.lifecycle.ctx
+	svc.lifecycle.mu.Unlock()
+	svc.startCDPAutoInject(ctx)
 	if err := svc.SaveComposerConfig(model.ComposerHUDConfig{AutoInject: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +303,7 @@ func TestComposerAutoInjectionStatusAfterTimeout(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("timed-out reconcile prevented status publication probe")
 	}
-	svc.Close()
+	CloseStudioService(svc)
 }
 
 func TestComposerAutoInjectionSingleScanAndDedupStatus(t *testing.T) {
@@ -340,7 +342,7 @@ func TestComposerAutoInjectionSingleScanAndDedupStatus(t *testing.T) {
 	if !svc.publishCDPStatuses(statuses, false) {
 		t.Fatal("changed status snapshot should be published")
 	}
-	svc.Close()
+	CloseStudioService(svc)
 }
 
 func TestHostCDPRPCValidationAndProbe(t *testing.T) {
@@ -912,7 +914,7 @@ func TestOptimizePromptViaService(t *testing.T) {
 func TestRecordPromptOptimizeAttemptBoundaries(t *testing.T) {
 	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(store.NewOfficialIdentityRegistry("")))
 	svc, _ := newTestStudioServiceForCDP(t)
-	svc.pricingCatalog = store.NewPricingCatalogFromJSON([]byte(`{"gemini-3-flash":{"input":1,"output":2,"reasoning":2}}`))
+	svc.pricing.catalog = store.NewPricingCatalogFromJSON([]byte(`{"gemini-3-flash":{"input":1,"output":2,"reasoning":2}}`))
 	// 复用组合根的落盘通知入口，不启动 HUD worker 或连接真实宿主。
 	persisted := make(chan struct{}, 1)
 	svc.activityStore.SetRecordListener(func(row *model.ActivityLog) {
@@ -974,7 +976,7 @@ func TestRecordPromptOptimizeAttemptBoundaries(t *testing.T) {
 			case <-time.After(3 * time.Second):
 				t.Fatal("optimization was not recorded")
 			}
-			if len(svc.hudPushCh) != 0 {
+			if len(svc.hud.pushCh) != 0 {
 				t.Fatal("optimization logs must not trigger a HUD push")
 			}
 			page, err := svc.activityStore.QueryLogsMulti(1, 1, "提示词优化", "", 0, &model.ActivityLogFilter{
@@ -1117,7 +1119,7 @@ func TestComposerHUDFourTierTPSFallbackAndSessionDB(t *testing.T) {
 			"reasoning": 10.0
 		}
 	}`
-	svc.pricingCatalog = store.NewPricingCatalogFromJSON([]byte(pricingJSON))
+	svc.pricing.catalog = store.NewPricingCatalogFromJSON([]byte(pricingJSON))
 
 	// 1. L1 多轮整体均值兜底：第 3 轮缺失 TTFT/耗时/TPS 且存在限流失败记录时，只取有效成功轮次的会话均值（不被 429 短延迟拉低）
 	const convTPS = "conv-tps-backtrack-01"
@@ -1306,7 +1308,7 @@ func TestComposerHUDFourTierTPSFallbackAndSessionDB(t *testing.T) {
 
 func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	svc, paths := newTestStudioServiceForCDP(t)
-	proxySrv := proxy.NewServer(svc.configStore, svc.accountStore, svc.activityStore, svc.accountPool, svc.pricingCatalog, nil)
+	proxySrv := proxy.NewServer(svc.configStore, svc.accountStore, svc.activityStore, svc.accountPool, svc.pricing.catalog, nil)
 	t.Cleanup(func() {
 		_ = proxySrv.Stop()
 	})
@@ -1319,11 +1321,11 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 		StudioServiceDependencies{
 			Paths:          paths,
 			EventBus:       svc.eventBus,
-			PricingCatalog: svc.pricingCatalog,
+			PricingCatalog: svc.pricing.catalog,
 		},
 	)
 	isolateTestHostProcesses(svcWithProxy.hostManager)
-	t.Cleanup(svcWithProxy.Close)
+	t.Cleanup(func() { CloseStudioService(svcWithProxy) })
 
 	const convLive = "conv-live-stream-01"
 	geminiFamily := "gemini"
@@ -1613,7 +1615,7 @@ func TestComposerHUDRoutingAndLongTurnL1Preservation(t *testing.T) {
 		SessionAttribution: model.SessionAttribution{RoutingStrategy: "FAILOVER_RELAY", UpstreamModelID: "gemini-3-pro"},
 	}})
 	select {
-	case got := <-svc.hudPushCh:
+	case got := <-svc.hud.pushCh:
 		if got != convRelay {
 			t.Fatalf("first push = %q, want %q", got, convRelay)
 		}
@@ -1635,7 +1637,7 @@ func TestComposerHUDRoutingAndLongTurnL1Preservation(t *testing.T) {
 		},
 	}})
 	select {
-	case got := <-svc.hudPushCh:
+	case got := <-svc.hud.pushCh:
 		if got != convRelay {
 			t.Fatalf("failover push = %q, want %q", got, convRelay)
 		}
@@ -1805,7 +1807,7 @@ func waitForHUDPush(ch <-chan string, want string, timeout time.Duration) bool {
 
 func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 	baseSvc, paths := newTestStudioServiceForCDP(t)
-	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricingCatalog, nil)
+	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricing.catalog, nil)
 	t.Cleanup(func() {
 		_ = proxySrv.Stop()
 	})
@@ -1824,14 +1826,14 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 		StudioServiceDependencies{
 			Paths:          paths,
 			EventBus:       baseSvc.eventBus,
-			PricingCatalog: baseSvc.pricingCatalog,
+			PricingCatalog: baseSvc.pricing.catalog,
 			ParentSessionResolver: func(id string) string {
 				return parentByChild[id]
 			},
 		},
 	)
 	isolateTestHostProcesses(svc.hostManager)
-	t.Cleanup(svc.Close)
+	t.Cleanup(func() { CloseStudioService(svc) })
 
 	const parentConv = "conv-sub-parent-01"
 	db := svc.activityStore.DB()
@@ -1906,7 +1908,7 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 		t.Fatalf("write swarm working json: %v", err)
 	}
 
-	drainHUDPushChan(svc.hudPushCh)
+	drainHUDPushChan(svc.hud.pushCh)
 	reg := proxySrv.GetInFlightRegistry()
 	subReqID := reg.RegisterSession(nil, "sub-live-gateway-3", "app", "a@test.com", "gemini-3-flash", true, true, "acc-1", model.SessionAttribution{
 		RuntimeModelID: "gemini-3-flash",
@@ -1917,7 +1919,7 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 
 	// notifyInFlightHUD 对子代理变化必须唤醒父会话推送
 	svc.notifyInFlightHUD(reg.GetActiveSessions())
-	if !waitForHUDPush(svc.hudPushCh, parentConv, 500*time.Millisecond) {
+	if !waitForHUDPush(svc.hud.pushCh, parentConv, 500*time.Millisecond) {
 		t.Fatalf("expected in-flight subagent activity to enqueue parent HUD push %q", parentConv)
 	}
 
@@ -1958,10 +1960,10 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 	}
 
 	// 4. 完成子代理 + 通知活动日志落库，均应唤醒父会话并恢复空闲计数
-	drainHUDPushChan(svc.hudPushCh)
+	drainHUDPushChan(svc.hud.pushCh)
 	reg.CompleteSession(subReqID, 400, 2200)
 	svc.notifyInFlightHUD(reg.GetActiveSessions())
-	if !waitForHUDPush(svc.hudPushCh, parentConv, 500*time.Millisecond) {
+	if !waitForHUDPush(svc.hud.pushCh, parentConv, 500*time.Millisecond) {
 		t.Fatalf("expected completing subagent to enqueue parent HUD push %q", parentConv)
 	}
 
@@ -1974,7 +1976,7 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 		StatusCode:        200,
 		ExtraMetadataJSON: &extraSub,
 	})
-	pushesAfterLog := drainHUDPushChan(svc.hudPushCh)
+	pushesAfterLog := drainHUDPushChan(svc.hud.pushCh)
 	if len(pushesAfterLog) == 0 || pushesAfterLog[0] != parentConv {
 		t.Fatalf("expected notifyActivityLogged for subagent to enqueue %q, got %v", parentConv, pushesAfterLog)
 	}
@@ -2007,11 +2009,11 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 		t.Fatalf("expected misclassified unparented root session to preserve gateway telemetry, got %+v", mCompRoot)
 	}
 
-	drainHUDPushChan(svc.hudPushCh)
+	drainHUDPushChan(svc.hud.pushCh)
 	rootInFlightID := reg.RegisterSession(nil, compactedRootConv, "app", "acc@example.com", "gemini-4-hydrogen", true, true, "acc-1", model.SessionAttribution{})
 	reg.SetLiveAction(rootInFlightID, "tool_call", "run_command", "go test", false)
 	svc.notifyInFlightHUD(reg.GetActiveSessions())
-	if !waitForHUDPush(svc.hudPushCh, compactedRootConv, 500*time.Millisecond) {
+	if !waitForHUDPush(svc.hud.pushCh, compactedRootConv, 500*time.Millisecond) {
 		t.Fatalf("expected unparented in-flight session marked is_subagent=true to still push to %q", compactedRootConv)
 	}
 	rawRootLive, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+compactedRootConv+`"}`)
@@ -2226,7 +2228,7 @@ func makeStepMetadataProto(createdMs int64, toolName string) []byte {
 
 func TestStudioOverviewIgnoresUnproxiedSessions(t *testing.T) {
 	baseSvc, paths := newTestStudioServiceForCDP(t)
-	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricingCatalog, nil)
+	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricing.catalog, nil)
 	t.Cleanup(func() {
 		_ = proxySrv.Stop()
 	})
@@ -2239,11 +2241,11 @@ func TestStudioOverviewIgnoresUnproxiedSessions(t *testing.T) {
 		StudioServiceDependencies{
 			Paths:          paths,
 			EventBus:       baseSvc.eventBus,
-			PricingCatalog: baseSvc.pricingCatalog,
+			PricingCatalog: baseSvc.pricing.catalog,
 		},
 	)
 	isolateTestHostProcesses(svc.hostManager)
-	t.Cleanup(svc.Close)
+	t.Cleanup(func() { CloseStudioService(svc) })
 
 	convDir := filepath.Join(paths.SharedRuntimeDir(), "conversations")
 	if err := os.MkdirAll(convDir, 0o755); err != nil {
@@ -2405,7 +2407,7 @@ func TestStudioOverviewIgnoresUnproxiedSessions(t *testing.T) {
 
 func TestComposerHUDLocalizationAndHotLanguageSwitch(t *testing.T) {
 	baseSvc, paths := newTestStudioServiceForCDP(t)
-	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricingCatalog, nil)
+	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricing.catalog, nil)
 	t.Cleanup(func() {
 		_ = proxySrv.Stop()
 	})
@@ -2418,19 +2420,19 @@ func TestComposerHUDLocalizationAndHotLanguageSwitch(t *testing.T) {
 		StudioServiceDependencies{
 			Paths:          paths,
 			EventBus:       baseSvc.eventBus,
-			PricingCatalog: baseSvc.pricingCatalog,
+			PricingCatalog: baseSvc.pricing.catalog,
 		},
 	)
 	isolateTestHostProcesses(svc.hostManager)
-	t.Cleanup(svc.Close)
+	t.Cleanup(func() { CloseStudioService(svc) })
 
 	// 1. 切换语言至 en-US 应触发 HUD 热刷新信标并更新注入语言
-	drainHUDPushChan(svc.hudPushCh)
+	drainHUDPushChan(svc.hud.pushCh)
 	if err := svc.UpdateLanguage("en-US"); err != nil {
 		t.Fatalf("UpdateLanguage(en-US): %v", err)
 	}
 	select {
-	case pushed := <-svc.hudPushCh:
+	case pushed := <-svc.hud.pushCh:
 		if pushed != "" {
 			t.Fatalf("expected empty convID config refresh push on language switch, got %q", pushed)
 		}
@@ -2512,13 +2514,13 @@ func TestComposerHUDLocalizationAndHotLanguageSwitch(t *testing.T) {
 	}
 
 	// 6. 通过 SaveConfig 切回 zh-CN 同样应入队热刷新信标并恢复中文输出
-	drainHUDPushChan(svc.hudPushCh)
+	drainHUDPushChan(svc.hud.pushCh)
 	cfg := svc.GetConfig()
 	cfg.Language = "zh-CN"
 	if err := svc.SaveConfig(cfg); err != nil {
 		t.Fatalf("SaveConfig(zh-CN): %v", err)
 	}
-	if !waitForHUDPush(svc.hudPushCh, "", 500*time.Millisecond) {
+	if !waitForHUDPush(svc.hud.pushCh, "", 500*time.Millisecond) {
 		t.Fatal("expected SaveConfig language change to enqueue HUD refresh push")
 	}
 	rawZh, err := svc.handleCDPBridgeRequest(context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":""}`)

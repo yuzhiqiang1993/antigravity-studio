@@ -23,6 +23,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/usage"
 )
 
 func isolateTestHostProcesses(manager *host.HostManager) {
@@ -157,9 +158,9 @@ func TestSwitchAccountCloseCancelsWaitingTransaction(t *testing.T) {
 	}()
 	deadline := time.After(time.Second)
 	for {
-		svc.lifecycleMu.Lock()
-		entered := svc.lifecycleCtx != nil
-		svc.lifecycleMu.Unlock()
+		svc.lifecycle.mu.Lock()
+		entered := svc.lifecycle.ctx != nil
+		svc.lifecycle.mu.Unlock()
 		if entered {
 			break
 		}
@@ -170,7 +171,7 @@ func TestSwitchAccountCloseCancelsWaitingTransaction(t *testing.T) {
 		}
 	}
 	closed := make(chan struct{})
-	go func() { svc.Close(); close(closed) }()
+	go func() { CloseStudioService(svc); close(closed) }()
 	select {
 	case <-closed:
 	case <-time.After(time.Second):
@@ -227,34 +228,34 @@ func TestNewStudioServiceConstructionIsInert(t *testing.T) {
 	} else if rate, ok := snapshot.LookupRate("test-model"); !ok || rate.Input != 2 {
 		t.Fatalf("constructor ignored configured path/aliases: %+v, %v", rate, ok)
 	}
-	if svc.started || svc.closed || svc.lifecycleCtx != nil || svc.lifecycleCancel != nil {
-		t.Fatalf("constructor changed lifecycle state: started=%v closed=%v ctx=%v", svc.started, svc.closed, svc.lifecycleCtx)
+	if svc.lifecycle.started || svc.lifecycle.closed || svc.lifecycle.ctx != nil || svc.lifecycle.cancel != nil {
+		t.Fatalf("constructor changed lifecycle state: started=%v closed=%v ctx=%v", svc.lifecycle.started, svc.lifecycle.closed, svc.lifecycle.ctx)
 	}
-	if svc.hostWatcher != nil || svc.hostReconcilerStop != nil {
+	if svc.hostSup.watcher != nil || svc.hostSup.reconcilerStop != nil {
 		t.Fatal("constructor started host background work")
 	}
-	if svc.prunerStopCh == nil {
+	if svc.lifecycle.prunerStopCh == nil {
 		t.Fatal("constructor did not initialize pruner stop channel")
 	}
 	select {
-	case <-svc.prunerStopCh:
+	case <-svc.lifecycle.prunerStopCh:
 		t.Fatal("constructor closed pruner stop channel")
 	default:
 	}
-	if svc.paths != paths || svc.eventBus != bus || svc.pricingCatalog != pricing {
+	if svc.paths != paths || svc.eventBus != bus || svc.pricing.catalog != pricing {
 		t.Fatal("constructor did not retain injected process dependencies")
 	}
 	if svc.quotaService == nil || svc.quotaService.refresher == nil || svc.quotaPoller == nil {
 		t.Fatal("constructor did not assemble the shared quota refresh pipeline")
 	}
 
-	svc.Close()
+	CloseStudioService(svc)
 
 	legacy := NewStudioService(configStore, nil, nil, nil, nil, paths)
 	if legacy.paths != paths || legacy.usageRepo != nil {
 		t.Fatal("legacy constructor compatibility or inert construction regressed")
 	}
-	legacy.Close()
+	CloseStudioService(legacy)
 }
 
 func TestBYOKCompressionDefaultsFollowBindingAndRestore(t *testing.T) {
@@ -455,19 +456,19 @@ func TestStudioServiceStartCloseIdempotent(t *testing.T) {
 	if svc.proxyServer.GetPricingCatalog() != nil {
 		t.Fatal("startup kept old proxy pricing after explicit source failure")
 	}
-	firstCtx := svc.lifecycleCtx
-	if !svc.started || firstCtx == nil {
+	firstCtx := svc.lifecycle.ctx
+	if !svc.lifecycle.started || firstCtx == nil {
 		t.Fatal("Start did not initialize lifecycle")
 	}
 	StartStudioService(svc)
-	if svc.lifecycleCtx != firstCtx {
+	if svc.lifecycle.ctx != firstCtx {
 		t.Fatal("second Start replaced lifecycle context")
 	}
 
 	closed := make(chan struct{}, 2)
 	for range 2 {
 		go func() {
-			svc.Close()
+			CloseStudioService(svc)
 			closed <- struct{}{}
 		}()
 	}
@@ -484,13 +485,13 @@ func TestStudioServiceStartCloseIdempotent(t *testing.T) {
 		t.Fatal("Close did not cancel lifecycle context")
 	}
 	select {
-	case <-svc.prunerStopCh:
+	case <-svc.lifecycle.prunerStopCh:
 	default:
 		t.Fatal("Close did not close pruner stop channel")
 	}
 
 	StartStudioService(svc)
-	if svc.lifecycleCtx != firstCtx {
+	if svc.lifecycle.ctx != firstCtx {
 		t.Fatal("Start after Close restarted service")
 	}
 }
@@ -675,11 +676,11 @@ func newUsagePricingService(t *testing.T, pricing *store.PricingCatalog) *Studio
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := store.NewUsageRepository(paths, pricing)
+	repo := usage.NewUsageRepository(paths, pricing)
 	repo.SetDB(activity.DB())
 	t.Cleanup(func() { _ = repo.Close() })
 	return &StudioService{paths: paths, configStore: config, activityStore: activity,
-		pricingCatalog: pricing, usageRepo: repo, proxyServer: &proxy.Server{}}
+		pricing: pricingCoordinator{catalog: pricing}, usageRepo: repo, proxyServer: &proxy.Server{}}
 }
 
 func TestStudioServiceUsageManualRefreshBypassesSummary(t *testing.T) {
@@ -1009,9 +1010,9 @@ func TestStudioServiceSyncPricingCatalogAndExchangeRate(t *testing.T) {
 		configStore, accountStore, activityStore, nil, &proxy.Server{},
 		StudioServiceDependencies{Paths: paths, PricingCatalog: pricing},
 	)
-	defer svc.Close()
-	svc.pricingCatalogURL = catalogServer.URL
-	svc.exchangeRateURLs = []string{fxServer.URL}
+	defer CloseStudioService(svc)
+	svc.pricing.catalogURL = catalogServer.URL
+	svc.pricing.exchangeURLs = []string{fxServer.URL}
 
 	// 同步前本地无目录，gemini-4-neon-xhigh 未定价，汇率使用默认 7.25
 	before, err := svc.GetUsageStats("24h", nil, nil)
@@ -1060,7 +1061,7 @@ func TestStudioServiceSyncPricingCatalogAndExchangeRate(t *testing.T) {
 	if _, err := svc.RefreshUsageStats("24h", nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	svc.backgroundWG.Wait()
+	svc.lifecycle.wait()
 	refreshed, err := svc.GetUsageStats("24h", nil, nil)
 	if err != nil || math.Abs(refreshed.EstimatedCostUsd-20.2) > 1e-9 {
 		t.Fatalf("expected async manual refresh to update catalog to 20.2, got %+v, %v", refreshed, err)

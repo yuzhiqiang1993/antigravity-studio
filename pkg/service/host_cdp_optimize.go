@@ -3,10 +3,7 @@ package service
 import (
 	"context"
 	"errors"
-
 	"log"
-	"net/http"
-
 	"strings"
 	"time"
 
@@ -75,50 +72,22 @@ func (s *StudioService) optimizePromptWithEndpoint(
 		}
 	}
 
-	var account *model.AccountInfo
-	var accounts []model.AccountInfo
-	var quotas map[string]model.AccountQuotaSnapshot
-	var localProxy string
-	if forceLocalProxy {
-		localProxy = s.localProxyBaseURL()
-	} else {
-		account, accounts, quotas = s.prepareOptimizeAccounts(opCtx)
-	}
-
-	var httpClient *http.Client
-	if s.clientRegistry != nil {
-		if account != nil {
-			httpClient = s.clientRegistry.GetAPIClient(account)
-		} else {
-			httpClient = s.clientRegistry.GlobalAPIClient()
-		}
-	}
-
-	var clientFactory func(*model.AccountInfo) *http.Client
-	if s.clientRegistry != nil {
-		clientFactory = func(acc *model.AccountInfo) *http.Client {
-			if acc != nil {
-				return s.clientRegistry.GetAPIClient(acc)
-			}
-			return s.clientRegistry.GlobalAPIClient()
-		}
-	}
+	execCtx := s.prepareAuxiliaryExecution(opCtx, forceLocalProxy)
 
 	out, err := session.OptimizePrompt(opCtx, session.PromptOptimizeRequest{
-		Text:           rawText,
-		Style:          style,
-		ModelID:        selected,
-		ConversationID: convID,
-		Language:       lang,
-		Account:        account,
-		Accounts:       accounts,
-
-		Quotas:            quotas,
-		HTTPClient:        httpClient,
-		ClientForAccount:  clientFactory,
+		Text:              rawText,
+		Style:             style,
+		ModelID:           selected,
+		ConversationID:    convID,
+		Language:          lang,
+		Account:           execCtx.Account,
+		Accounts:          execCtx.Accounts,
+		Quotas:            execCtx.Quotas,
+		HTTPClient:        execCtx.HTTPClient,
+		ClientForAccount:  execCtx.ClientForAccount,
 		OfficialEndpoint:  strings.TrimSpace(officialEndpoint),
-		LocalProxyBaseURL: localProxy,
-		ForceLocalProxy:   forceLocalProxy,
+		LocalProxyBaseURL: execCtx.LocalProxyBaseURL,
+		ForceLocalProxy:   execCtx.ForceLocalProxy,
 		ClientSource:      clientSource,
 		OperationID:       operationID,
 		OnAttempt:         onAttempt,

@@ -140,13 +140,13 @@ func (s *StudioService) syncCDPCustomPaths() {
 	s.cdpManager.SetCustomPaths(s.configStore.Get().CustomHostPaths)
 }
 
-func (s *StudioService) startCDPAutoInjectLocked(ctx context.Context) {
+func (s *StudioService) startCDPAutoInject(ctx context.Context) {
 	if s.cdpManager == nil || s.configStore == nil {
 		return
 	}
-	s.backgroundWG.Add(1)
-	go func() {
-		defer s.backgroundWG.Done()
+	s.hud.ensureChannels()
+	wakeCh := s.hud.autoWakeCh
+	s.lifecycle.goTracked(func() {
 		startupPending := true
 		var timer *time.Timer
 		stopTimer := func() {
@@ -191,7 +191,7 @@ func (s *StudioService) startCDPAutoInjectLocked(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 				return
-			case <-s.cdpAutoWakeCh:
+			case <-wakeCh:
 			case <-timerCh:
 			}
 			if ctx.Err() != nil {
@@ -216,7 +216,7 @@ func (s *StudioService) startCDPAutoInjectLocked(ctx context.Context) {
 				s.enqueueHUDPush("")
 			}
 		}
-	}()
+	})
 }
 
 func (s *StudioService) emitCDPStatusChanged(ctx context.Context) {
@@ -241,13 +241,13 @@ func (s *StudioService) publishCDPStatuses(statuses []model.HostCDPStatus, force
 		return false
 	}
 	cloned := slices.Clone(statuses)
-	s.cdpStatusMu.Lock()
-	unchanged := !force && s.hasCDPStatuses && slices.Equal(s.lastCDPStatuses, cloned)
+	s.hud.statusMu.Lock()
+	unchanged := !force && s.hud.hasStatuses && slices.Equal(s.hud.lastStatuses, cloned)
 	if !unchanged {
-		s.lastCDPStatuses = cloned
-		s.hasCDPStatuses = true
+		s.hud.lastStatuses = cloned
+		s.hud.hasStatuses = true
 	}
-	s.cdpStatusMu.Unlock()
+	s.hud.statusMu.Unlock()
 	if unchanged {
 		return false
 	}
