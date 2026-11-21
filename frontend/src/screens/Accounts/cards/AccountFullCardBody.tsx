@@ -193,7 +193,7 @@ function resolveAnomalyPanelAction(
 }
 
 function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
-  const { actions, onOpenAnomaly, vm } = props;
+  const { actions, onOpenAnomaly, state, vm } = props;
   const { anomaly, anomalyTone, isDark, proxy, t } = vm;
   if (!anomaly) return null;
 
@@ -223,73 +223,76 @@ function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
     );
 
   const primaryAction = resolveAnomalyPanelAction(props);
+  const bodyMinHeight = state.modelTab === 'GEMINI' ? 'min-h-[251px]' : 'min-h-[154px]';
 
   return (
-    <div
-      data-anomaly-kind={anomaly.kind}
-      className="flex w-full flex-1 flex-col justify-between gap-3 rounded-xl border p-3.5"
-      style={{ backgroundColor: containerBg, borderColor }}
-    >
-      <div className="flex flex-col gap-2">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <span
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
-              style={{
-                backgroundColor: `color-mix(in srgb, ${accentColor} ${isDark ? 22 : 12}%, transparent)`,
-                color: accentColor,
-              }}
-            >
-              {statusIcon}
-            </span>
-            <span className="truncate text-[13px] font-semibold leading-5" style={{ color: titleColor }}>
-              {anomaly.title}
-            </span>
+    <div className={`flex w-full flex-1 flex-col justify-center py-1 ${bodyMinHeight}`}>
+      <div
+        data-anomaly-kind={anomaly.kind}
+        className="flex w-full flex-col gap-3 rounded-xl border p-4"
+        style={{ backgroundColor: containerBg, borderColor }}
+      >
+        <div className="flex flex-col gap-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+                style={{
+                  backgroundColor: `color-mix(in srgb, ${accentColor} ${isDark ? 22 : 12}%, transparent)`,
+                  color: accentColor,
+                }}
+              >
+                {statusIcon}
+              </span>
+              <span className="truncate text-[13px] font-semibold leading-5" style={{ color: titleColor }}>
+                {anomaly.title}
+              </span>
+            </div>
+            {isProxyValid(proxy) && proxy && (
+              <ProxyConfigBadge
+                protocol={proxy.protocol}
+                host={proxy.host}
+                port={proxy.port}
+                isDark={isDark}
+                onConfigureProxy={actions.onConfigureProxy}
+              />
+            )}
           </div>
-          {isProxyValid(proxy) && proxy && (
-            <ProxyConfigBadge
-              protocol={proxy.protocol}
-              host={proxy.host}
-              port={proxy.port}
-              isDark={isDark}
-              onConfigureProxy={actions.onConfigureProxy}
-            />
-          )}
+
+          <p
+            className="m-0 text-[12px] leading-[18px]"
+            style={{ color: 'var(--studio-text-secondary, #334155)' }}
+          >
+            {anomaly.summary}
+          </p>
         </div>
 
-        <p
-          className="m-0 text-[12px] leading-[18px]"
-          style={{ color: 'var(--studio-text-secondary, #334155)' }}
-        >
-          {anomaly.summary}
-        </p>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2 pt-0.5">
-        {primaryAction && (
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+          {primaryAction && (
+            <button
+              type="button"
+              disabled={primaryAction.disabled}
+              onClick={primaryAction.onClick}
+              className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition-all hover:brightness-95 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+              style={{
+                backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+                borderColor: `color-mix(in srgb, ${accentColor} 35%, transparent)`,
+                color: titleColor,
+              }}
+            >
+              {primaryAction.icon}
+              <span>{primaryAction.label}</span>
+            </button>
+          )}
           <button
             type="button"
-            disabled={primaryAction.disabled}
-            onClick={primaryAction.onClick}
-            className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition-all hover:brightness-95 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
-            style={{
-              backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-              borderColor: `color-mix(in srgb, ${accentColor} 35%, transparent)`,
-              color: titleColor,
-            }}
+            onClick={() => onOpenAnomaly?.()}
+            className="inline-flex h-7 cursor-pointer items-center rounded-lg px-2 text-[11px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+            style={{ color: 'var(--studio-text-secondary, #334155)' }}
           >
-            {primaryAction.icon}
-            <span>{primaryAction.label}</span>
+            {t('accountsAnomalyViewDetails')}
           </button>
-        )}
-        <button
-          type="button"
-          onClick={() => onOpenAnomaly?.()}
-          className="inline-flex h-7 cursor-pointer items-center rounded-lg px-2 text-[11px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-          style={{ color: 'var(--studio-text-secondary, #334155)' }}
-        >
-          {t('accountsAnomalyViewDetails')}
-        </button>
+        </div>
       </div>
     </div>
   );

@@ -58,7 +58,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
       secondaryColor="var(--studio-model-argon)"
       beamRatio={vm.beamCount === 2 ? 0.36 : 0.48}
       className={`group/card relative flex ${
-        isCompact ? 'min-h-[116px]' : 'h-full'
+        isCompact ? 'h-full min-h-[116px]' : 'h-full'
       } w-full flex-col ${
         isCompact ? 'rounded-xl' : 'rounded-2xl'
       } border transition-all duration-200 select-none ${

@@ -2156,8 +2156,12 @@ test('account anomaly resolver and cards distinguish suspended, expired, and ver
       if (!isCompact) {
         assert.ok(suspendedHtml.includes(dict.accountsAnomalyAppealAction));
         assert.ok(suspendedHtml.includes(dict.accountsAnomalySuspendedSwitchDisabled));
+        assert.ok(suspendedHtml.includes('min-h-[251px]'));
+        assert.ok(suspendedHtml.includes('justify-center'));
       } else {
         assert.ok(suspendedHtml.includes(dict.accountsBadgeSuspendedAccount));
+        assert.ok(suspendedHtml.includes('h-full min-h-[116px]'));
+        assert.ok(suspendedHtml.includes('min-h-[60px]'));
       }
 
       const expiredHtml = renderCard({
