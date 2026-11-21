@@ -1,22 +1,20 @@
 package usage
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 	"maps"
 	"math"
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 	_ "modernc.org/sqlite"
 )
 
@@ -435,194 +433,4 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 	r.diskCacheFileModTime, r.diskCacheFileSize, r.cacheLoadErr = fi.ModTime(), fi.Size(), nil
 	r.diskCacheFileInfo = fi
 	return entries, r.cachedConvoCount, r.diskCacheUpdatedAt
-}
-
-func (r *UsageRepository) loadActivityEntries(start, end int64, host []ParsedEntry) ([]ParsedEntry, error) {
-	db, err := r.getDB()
-	if err != nil || db == nil {
-		return nil, err
-	}
-	// Both reads must see the same log snapshot, including when a writer replaces
-	// a record between the range read and the related-response lookup.
-	tx, err := db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, fmt.Errorf("begin usage log snapshot: %w", err)
-	}
-	defer tx.Rollback()
-	read := func(where string, related map[usageRespKey]bool, args ...any) ([]ParsedEntry, error) {
-		rows, err := tx.Query(`SELECT id, timestamp, coalesce(session_id,''), coalesce(client_source,''),
-			coalesce(model_id,''), coalesce(model_identity_json,''), coalesce(extra_metadata_json,''),
-			input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens,
-			unattributed_tokens, total_tokens, is_official_passthrough
-			FROM activity_logs WHERE (input_tokens IS NOT NULL OR output_tokens IS NOT NULL OR total_tokens IS NOT NULL)
-			AND `+where+` ORDER BY timestamp, id`, args...)
-		if err != nil {
-			return nil, fmt.Errorf("read usage logs: %w", err)
-		}
-		return readUsageActivityRows(rows, related)
-	}
-	entries, err := read("timestamp >= ? AND timestamp <= ?", nil, start, end)
-	if err != nil {
-		return nil, err
-	}
-	// Only responses that could contribute to this range need their out-of-range
-	// observations. Keep source + conversation + strong response identity intact.
-	related := make(map[usageRespKey]bool)
-	sessions := make(map[string]bool)
-	seed := func(entry ParsedEntry) {
-		if entry.EpochMillis < start || entry.EpochMillis > end {
-			return
-		}
-		if key, ok := makeUsageRespKey(entry); ok {
-			related[key] = true
-			sessions[entry.ConversationID] = true
-		}
-	}
-	for _, entry := range host {
-		seed(entry)
-	}
-	for _, entry := range entries {
-		seed(entry)
-	}
-	if len(related) == 0 {
-		return entries, nil
-	}
-	ids := make([]string, 0, len(sessions))
-	for id := range sessions {
-		ids = append(ids, id)
-	}
-	encoded, err := json.Marshal(ids)
-	if err != nil {
-		return nil, err
-	}
-	// The session index bounds the lookup; stream and discard unrelated rows
-	// instead of retaining or decoding every historical log into ParsedEntry.
-	outside, err := read("session_id IN (SELECT value FROM json_each(?)) AND (timestamp < ? OR timestamp > ?)", related, string(encoded), start, end)
-	if err != nil {
-		return nil, err
-	}
-	entries = append(entries, outside...)
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].EpochMillis != entries[j].EpochMillis {
-			return entries[i].EpochMillis < entries[j].EpochMillis
-		}
-		return entries[i].RecordID < entries[j].RecordID
-	})
-	return entries, nil
-}
-
-// Counts from legacy logs remain visible, but without the semantics marker they
-// cannot assert completeness. Missing dimensions are not inferred from price.
-func readUsageActivityRows(rows *sql.Rows, related map[usageRespKey]bool) ([]ParsedEntry, error) {
-	defer rows.Close()
-	var entries []ParsedEntry
-	identityCache := make(map[string]model.ActivityModelIdentity)
-	for rows.Next() {
-		var entry ParsedEntry
-		var identityJSON, metadataJSON string
-		var input, output, cacheRead, cacheWrite, reasoning, unattributed, total sql.NullInt64
-		var official bool
-		if err := rows.Scan(&entry.RecordID, &entry.EpochMillis, &entry.ConversationID, &entry.AppSource,
-			&entry.RawModelID, &identityJSON, &metadataJSON, &input, &output, &cacheRead, &cacheWrite,
-			&reasoning, &unattributed, &total, &official); err != nil {
-			return nil, err
-		}
-		entry.RecordID = "activity:" + entry.RecordID
-
-		entry.AppSource = normalizeSource(entry.AppSource)
-		entry.Input, entry.Output, entry.CacheRead, entry.CacheWrite = input.Int64, output.Int64, cacheRead.Int64, cacheWrite.Int64
-		entry.Reasoning, entry.Unattributed, entry.TotalTokens = reasoning.Int64, unattributed.Int64, total.Int64
-		if related != nil && (metadataJSON == "" || !strings.Contains(metadataJSON, "response_id")) {
-			continue
-		}
-		var metadata struct {
-			ResponseID            string `json:"response_id"`
-			UsageComplete         bool   `json:"usage_complete"`
-			UsageSemanticsVersion int    `json:"usage_semantics_version"`
-		}
-		if metadataJSON != "" {
-			_ = json.Unmarshal([]byte(metadataJSON), &metadata)
-		}
-		entry.ResponseID = metadata.ResponseID
-		if related != nil {
-			if key, ok := makeUsageRespKey(entry); !ok || !related[key] {
-				continue
-			}
-		}
-		entry.UsageIncomplete = metadata.UsageSemanticsVersion != 1 || !metadata.UsageComplete || !input.Valid || !output.Valid
-		var identity model.ActivityModelIdentity
-		if identityJSON != "" {
-			if cached, ok := identityCache[identityJSON]; ok {
-				identity = cached
-			} else {
-				if json.Unmarshal([]byte(identityJSON), &identity) != nil {
-					entry.IdentityUncertain = true
-				} else {
-					identityCache[identityJSON] = identity
-				}
-			}
-		}
-		entry.RawDisplayName = store.FirstUsageString(identity.DisplayName)
-		actual := store.FirstUsageString(identity.ResponseModelID, identity.ProviderModelID, identity.RuntimeModelID, identity.CatalogModelID, &entry.RawModelID)
-		entry.ModelID, entry.DisplayName = store.ResolveModelIdentity(actual, entry.RawDisplayName)
-		if canonical := store.FirstUsageString(identity.CanonicalModelID); canonical != "" {
-			entry.ModelID, entry.DisplayName = store.ResolveModelIdentity(canonical, "")
-			// A response contradicting a known snapshot must not silently change billing identity.
-			if response := store.FirstUsageString(identity.ResponseModelID); response != "" {
-				resolved, _ := store.ResolveModelIdentity(response, "")
-				if !store.IsTruncatedResponseModelID(resolved) && store.IsKnownOfficialModelIdentity(resolved) && resolved != entry.ModelID {
-					entry.IdentityUncertain = true
-				}
-			}
-		}
-		entry.IdentityUncertain = entry.IdentityUncertain || store.UsageIdentityUncertain(entry.ModelID)
-		// pricing_key records the historical lookup result, not an authoritative
-		// model identity. Resolve today's aliases from the executed identity instead.
-		provider := store.FirstUsageString(identity.ProviderConfigID)
-		providerModel := store.FirstUsageString(identity.ProviderModelID, identity.RuntimeModelID, &entry.RawModelID)
-		responseModel := store.FirstUsageString(identity.ResponseModelID)
-		if !official && provider != "" {
-			// A BYOK binding does not acquire another provider's price just because its model name matches.
-			entry.PricingKeys = store.BYOKUsagePriceKeys(provider, providerModel, responseModel)
-			if providerModel != "" {
-				entry.PricingTargetKey = provider + "/" + providerModel
-			}
-			if responseModel != "" && responseModel != providerModel {
-				entry.PricingResponseKey = provider + "/" + responseModel
-			}
-		} else {
-			entry.PricingTargetKey = entry.ModelID
-			entry.PricingKeys = append(entry.PricingKeys, actual, entry.RawModelID)
-			entry.PricingKeys = append(entry.PricingKeys, store.OfficialUsagePriceKeysReadOnly(entry.ModelID)...)
-		}
-		normalizeUsageCounts(&entry)
-		entries = append(entries, entry)
-	}
-	return entries, rows.Err()
-}
-
-func addUsageDimension(sum, value *int64, incomplete *bool) {
-	if *value < 0 || *value > math.MaxInt64-*sum {
-		*value = 0
-		*incomplete = true
-	}
-	*sum += *value
-}
-
-func normalizeUsageCounts(entry *ParsedEntry) {
-	var sum int64
-	addUsageDimension(&sum, &entry.Input, &entry.UsageIncomplete)
-	addUsageDimension(&sum, &entry.Output, &entry.UsageIncomplete)
-	addUsageDimension(&sum, &entry.CacheRead, &entry.UsageIncomplete)
-	addUsageDimension(&sum, &entry.CacheWrite, &entry.UsageIncomplete)
-	addUsageDimension(&sum, &entry.Reasoning, &entry.UsageIncomplete)
-	addUsageDimension(&sum, &entry.Unattributed, &entry.UsageIncomplete)
-	if entry.TotalTokens > sum {
-		entry.Unattributed += entry.TotalTokens - sum
-		sum = entry.TotalTokens
-	} else if entry.TotalTokens < 0 || entry.TotalTokens > 0 && entry.TotalTokens < sum {
-		entry.UsageIncomplete = true
-	}
-	entry.TotalTokens = sum
-	entry.UsageIncomplete = entry.UsageIncomplete || entry.Unattributed > 0
 }

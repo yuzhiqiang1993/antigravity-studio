@@ -155,6 +155,10 @@ func ExtractTitleContext(opts TitleContextOptions) string {
 		readCLIHistoryForTitle(opts.CLIHistoryPath, opts.SessionID, addUserInput)
 	}
 
+	return formatTitleContext(opts, userInputs, assistantSummaries, touchedFiles, latestGitCommit, docTitle)
+}
+
+func formatTitleContext(opts TitleContextOptions, userInputs, assistantSummaries, touchedFiles []string, latestGitCommit, docTitle string) string {
 	// 工程名、助手回复、文件都不能独立构成用户任务
 	if len(userInputs) == 0 && strings.TrimSpace(docTitle) == "" {
 		return ""
