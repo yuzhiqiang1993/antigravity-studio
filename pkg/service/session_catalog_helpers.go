@@ -143,6 +143,26 @@ func sessionSourceDisplayName(sourceType model.SessionSourceType) string {
 	}
 }
 
+// openReadOnlySQLite 以规范转义的 file URI 只读打开宿主 SQLite 数据库。
+func openReadOnlySQLite(dbPath string) (*sql.DB, error) {
+	uri := url.URL{
+		Scheme:   "file",
+		Path:     "/" + strings.TrimPrefix(filepath.ToSlash(dbPath), "/"),
+		RawQuery: "mode=ro&_pragma=busy_timeout(2000)&_pragma=query_only(true)",
+	}
+	return sql.Open("sqlite", uri.String())
+}
+
+// openReadWriteSQLite 以规范转义的 file URI 读写打开宿主 SQLite 数据库。
+func openReadWriteSQLite(dbPath string) (*sql.DB, error) {
+	uri := url.URL{
+		Scheme:   "file",
+		Path:     "/" + strings.TrimPrefix(filepath.ToSlash(dbPath), "/"),
+		RawQuery: "_pragma=busy_timeout(5000)",
+	}
+	return sql.Open("sqlite", uri.String())
+}
+
 // loadAppSessionRows 读取 App 端 conversation_summaries.db 作为解析兜底。
 func (s *StudioService) loadAppSessionRows(dbPath string) (map[string]appSessionRow, error) {
 	rows := make(map[string]appSessionRow)
@@ -156,8 +176,7 @@ func (s *StudioService) loadAppSessionRows(dbPath string) (map[string]appSession
 	if !info.Mode().IsRegular() {
 		return rows, fmt.Errorf("invalid App summary database")
 	}
-	uri := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(dbPath), "/"), RawQuery: "mode=ro&_pragma=busy_timeout(2000)&_pragma=query_only(true)"}
-	db, err := sql.Open("sqlite", uri.String())
+	db, err := openReadOnlySQLite(dbPath)
 	if err != nil {
 		return rows, err
 	}

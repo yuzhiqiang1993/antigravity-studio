@@ -186,14 +186,13 @@ func (s *StudioService) recordStudioAuxiliaryAttempt(
 		// 与网关一致：空 usage 或仅有总量不计价，显式零分项仍是已知用量。
 		hasPricedUsage := usage.InputTokens != nil || usage.OutputTokens != nil ||
 			usage.CacheReadTokens != nil || usage.CacheWriteTokens != nil || usage.ReasoningTokens != nil
-		if s.pricingCatalog != nil && hasPricedUsage {
+		if snapshot := s.currentPricingSnapshot(); snapshot != nil && hasPricedUsage {
 			value := func(p *int) int64 {
 				if p == nil {
 					return 0
 				}
 				return int64(*p)
 			}
-			snapshot := s.pricingCatalog.Snapshot()
 			estimate := snapshot.EstimateCostWithKeys(store.UsagePriceKeys(attempt.ModelID, row.IsOfficialPassthrough, nil),
 				value(row.InputTokens), value(row.OutputTokens), value(row.CacheReadTokens), value(row.CacheWriteTokens), value(row.ReasoningTokens))
 			meta["pricing_revision"], meta["pricing_matched"] = snapshot.Revision(), estimate.Matched

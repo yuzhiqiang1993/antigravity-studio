@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"os"
 	"strings"
@@ -109,27 +108,26 @@ func (s *StudioService) CheckHostVersions(force bool) []model.HostDetailedStatus
 	return hosts
 }
 
-// StartHostWatcher 启动宿主状态监视：仅在安装/运行/接管状态变化时广播事件。
-func (s *StudioService) StartHostWatcher() {
+// startHostWatcher 启动宿主状态监视：仅在安装/运行/接管状态变化时广播事件。
+func (s *StudioService) startHostWatcher() {
 	if s == nil {
 		return
 	}
-	s.lifecycleMu.Lock()
-	defer s.lifecycleMu.Unlock()
-	parent := s.lifecycleCtx
-	if parent == nil {
-		parent = context.Background()
-	}
-	s.startHostWatcherLocked(parent)
+	s.startHostWatcherWithParent(s.operationContext())
 }
 
-func (s *StudioService) startHostWatcherLocked(parent context.Context) {
-	if s.closed || s.hostWatcher != nil || s.proxyServer == nil {
+func (s *StudioService) startHostWatcherWithParent(parent context.Context) {
+	if s == nil || s.proxyServer == nil || s.lifecycle.isClosed() {
+		return
+	}
+	s.hostSup.mu.Lock()
+	defer s.hostSup.mu.Unlock()
+	if s.hostSup.watcher != nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(parent)
-	s.hostWatcherCancel = cancel
-	s.hostWatcher = host.NewHostWatcherWithContext(
+	s.hostSup.watcherCancel = cancel
+	s.hostSup.watcher = host.NewHostWatcherWithContext(
 		func(ctx context.Context) []model.HostDetailedStatus {
 			hosts := s.getHostsContext(ctx, false)
 			s.recordObservedHostStatuses(hosts)
@@ -166,33 +164,29 @@ func (s *StudioService) startHostWatcherLocked(parent context.Context) {
 			}
 		},
 	)
-	s.hostWatcher.StartContext(ctx)
+	s.hostSup.watcher.StartContext(ctx)
 
 	// 启动后按已有接管收据重新下发端点，并开启周期性对账：
 	// 接管是运行时状态，重启后只剩收据，必须主动补齐，否则界面显示已接管、实际直连。
 	reapplyDone := make(chan struct{})
-	s.hostReapplyDone = reapplyDone
-	s.backgroundWG.Add(1)
-	go func() {
-		defer s.backgroundWG.Done()
+	s.hostSup.reapplyDone = reapplyDone
+	s.lifecycle.goTracked(func() {
 		defer close(reapplyDone)
 		s.reapplyHostIntegrations(ctx)
-	}()
+	})
 	s.startHostReconcilerLocked(ctx)
 }
 
-// startHostReconcilerLocked 启动接管的周期性对账；调用方持有 lifecycleMu。
+// startHostReconcilerLocked 启动接管的周期性对账；调用方持有 hostSup.mu。
 func (s *StudioService) startHostReconcilerLocked(ctx context.Context) {
-	if s.hostWatcher == nil || s.hostReconcilerStop != nil {
+	if s.hostSup.watcher == nil || s.hostSup.reconcilerStop != nil {
 		return
 	}
 	stop := make(chan struct{})
 	done := make(chan struct{})
-	s.hostReconcilerStop = stop
-	s.hostReconcilerDone = done
-	s.backgroundWG.Add(1)
-	go func() {
-		defer s.backgroundWG.Done()
+	s.hostSup.reconcilerStop = stop
+	s.hostSup.reconcilerDone = done
+	s.lifecycle.goTracked(func() {
 		defer close(done)
 		ticker := time.NewTicker(hostReconcileInterval)
 		defer ticker.Stop()
@@ -219,7 +213,7 @@ func (s *StudioService) startHostReconcilerLocked(ctx context.Context) {
 				}
 			}
 		}
-	}()
+	})
 }
 
 // reapplyHostIntegrations 在启动后按已有接管收据重新下发端点。
@@ -256,26 +250,26 @@ func (s *StudioService) rebroadcastHostIntegrations(ctx context.Context, port in
 	return count
 }
 
-// StopHostWatcher 停止宿主状态监视与接管对账，并等待二者退出。
-func (s *StudioService) StopHostWatcher() {
+// stopHostWatcher 停止宿主状态监视与接管对账，并等待二者退出。
+func (s *StudioService) stopHostWatcher() {
 	if s == nil {
 		return
 	}
-	s.lifecycleMu.Lock()
-	cancel := s.hostWatcherCancel
-	watcher := s.hostWatcher
-	reapplyDone := s.hostReapplyDone
-	reconcilerStop := s.hostReconcilerStop
-	reconcilerDone := s.hostReconcilerDone
-	s.hostWatcherCancel = nil
-	s.hostWatcher = nil
-	s.hostReapplyDone = nil
-	s.hostReconcilerStop = nil
-	s.hostReconcilerDone = nil
+	s.hostSup.mu.Lock()
+	cancel := s.hostSup.watcherCancel
+	watcher := s.hostSup.watcher
+	reapplyDone := s.hostSup.reapplyDone
+	reconcilerStop := s.hostSup.reconcilerStop
+	reconcilerDone := s.hostSup.reconcilerDone
+	s.hostSup.watcherCancel = nil
+	s.hostSup.watcher = nil
+	s.hostSup.reapplyDone = nil
+	s.hostSup.reconcilerStop = nil
+	s.hostSup.reconcilerDone = nil
 	if reconcilerStop != nil {
 		close(reconcilerStop)
 	}
-	s.lifecycleMu.Unlock()
+	s.hostSup.mu.Unlock()
 
 	if cancel != nil {
 		cancel()
@@ -366,157 +360,4 @@ func (s *StudioService) MigrateSharedHostEnvironment() error {
 		})
 	}
 	return err
-}
-
-// =========================================================================
-// 9. 全景驾驶舱与代理控制 (Overview Cockpit & Gateway Control)
-// =========================================================================
-
-func (s *StudioService) routingStrategySummaryName() string {
-	if s.configStore != nil && !s.configStore.Get().AccountPoolRelayConfig.Enabled {
-		return "调度已关闭"
-	}
-	if s.accountPool == nil {
-		return "故障转移"
-	}
-	switch s.accountPool.GetStrategy() {
-	case model.StrategyResetFirst:
-		return "重置优先"
-	case model.StrategyFailoverRelay:
-		return "故障转移"
-	case model.StrategyStickySession:
-		return "粘性会话"
-	case model.StrategyRoundRobin:
-		return "负载均衡"
-	default:
-		return "故障转移"
-	}
-}
-
-// GetOverviewData 聚合全景调度驾驶舱综合状态数据
-func (s *StudioService) GetOverviewData() (*model.OverviewData, error) {
-	port := s.gatewayPort()
-	isRunning := false
-	activeReqs := 0
-	if s.proxyServer != nil {
-		isRunning = s.proxyServer.IsRunning()
-		activeReqs = s.proxyServer.GetActiveRequestsCount()
-	}
-
-	todayReqs, avgLatencySec, _ := s.activityStore.GetTodayStats()
-	avgLatencyText := "--"
-	if avgLatencySec > 0 {
-		avgLatencyText = fmt.Sprintf("%.2f s", avgLatencySec)
-	}
-
-	hosts := s.getHosts(false)
-	strategyName := s.routingStrategySummaryName()
-
-	// 仅返回实际在途请求。空列表时前端 1:1 展示原版「静息待命」待机卡片
-	var activeSessions []model.SessionItem
-	var topologySessions []model.ActiveSessionNodeState
-	if s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil {
-		topologySessions = s.proxyServer.GetInFlightRegistry().GetActiveSessions()
-		s.enrichActiveSessionsTitles(topologySessions)
-		activeSessions = make([]model.SessionItem, 0, len(topologySessions))
-		nonRetiring := 0
-		for _, session := range topologySessions {
-			activeSessions = append(activeSessions, session.ToSessionItem())
-			if !session.IsRetiring {
-				nonRetiring++
-			}
-		}
-		activeReqs = max(activeReqs, nonRetiring)
-	}
-
-	return &model.OverviewData{
-		GatewayPort:         port,
-		IsGatewayRunning:    isRunning,
-		TotalRequestsToday:  todayReqs,
-		AvgLatencyText:      avgLatencyText,
-		ActiveChannelsCount: activeReqs,
-		RoutingStrategyName: strategyName,
-		Hosts:               hosts,
-		ActiveSessions:      activeSessions,
-		TopologySessions:    topologySessions,
-	}, nil
-}
-
-// GetSummary 获取系统汇总指标
-func (s *StudioService) GetSummary() model.SystemSummaryDTO {
-	var reqCount, tokenCount, todayReqs int64
-	var avgLatencySec float64
-	if s.activityStore != nil {
-		reqCount, tokenCount, _ = s.activityStore.GetSummary()
-		todayReqs, avgLatencySec, _ = s.activityStore.GetTodayStats()
-	}
-	avgLatencyText := "--"
-	if avgLatencySec > 0 {
-		avgLatencyText = fmt.Sprintf("%.2f s", avgLatencySec)
-	}
-
-	port := s.gatewayPort()
-	isRunning := false
-	activeReqs := 0
-	if s.proxyServer != nil {
-		isRunning = s.proxyServer.IsRunning()
-		activeReqs = s.proxyServer.GetActiveRequestsCount()
-	}
-
-	strategyName := s.routingStrategySummaryName()
-
-	var accountCount int
-	var relayStatus relayPoolStatus
-	modelDispatchEnabled := false
-	hasModelDispatchRules := false
-	if s.configStore != nil {
-		relayCfg := s.configStore.Get().AccountPoolRelayConfig
-		if s.accountStore != nil {
-			relayCfg = model.NormalizeRelayConfigWithAccounts(relayCfg, s.accountStore.GetAccounts())
-		}
-		modelDispatchEnabled = relayCfg.ModelDispatchEnabled
-		hasModelDispatchRules = relayCfg.HasModelDispatchRules()
-	}
-	if s.accountStore != nil {
-		accounts := s.accountStore.GetAccounts()
-		accountCount = len(accounts)
-		if s.configStore != nil {
-			relayStatus = s.evaluateRelayPoolStatus(accounts, s.accountStore.GetQuotas(), s.configStore.Get().AccountPoolRelayConfig)
-		}
-	}
-
-	return model.SystemSummaryDTO{
-		TotalRequests:           reqCount,
-		TodayRequests:           todayReqs,
-		TotalTokens:             tokenCount,
-		ProxyPort:               port,
-		IsRunning:               isRunning,
-		WindowVisible:           s.isMainWindowVisible(),
-		AccountCount:            accountCount,
-		RelayPoolCount:          relayStatus.PoolMemberCount,
-		RelayPoolDisabledReason: relayStatus.DisableReason,
-		ActiveReqs:              activeReqs,
-		AvgLatency:              avgLatencyText,
-		Strategy:                strategyName,
-		ModelDispatchEnabled:    modelDispatchEnabled,
-		HasModelDispatchRules:   hasModelDispatchRules,
-	}
-}
-
-// RestartProxy 重启代理服务并同步广播代理状态变更事件
-func (s *StudioService) RestartProxy(desiredPort int) (int, error) {
-	_ = s.proxyServer.Stop()
-	newPort, err := s.proxyServer.Start(desiredPort)
-	if s.eventBus != nil {
-		errMsg := ""
-		if err != nil {
-			errMsg = err.Error()
-		}
-		s.eventBus.EmitProxyStatusChanged(model.ProxyStatusEvent{
-			IsRunning: err == nil,
-			Port:      newPort,
-			Error:     errMsg,
-		})
-	}
-	return newPort, err
 }

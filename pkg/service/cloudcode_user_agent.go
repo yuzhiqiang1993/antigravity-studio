@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"time"
 
@@ -26,10 +25,7 @@ func (s *StudioService) updateObservedHosts(hosts []model.HostDetailedStatus) {
 	if s == nil || len(hosts) == 0 {
 		return
 	}
-	cloned := slices.Clone(hosts)
-	s.observedHostsMu.Lock()
-	s.observedHosts = cloned
-	s.observedHostsMu.Unlock()
+	cloned := s.hostSup.setObserved(hosts)
 	seedHostVersionsFromStatuses(cloned)
 }
 
@@ -37,27 +33,7 @@ func (s *StudioService) mergeObservedHosts(changed []model.HostDetailedStatus) {
 	if s == nil || len(changed) == 0 {
 		return
 	}
-	s.observedHostsMu.Lock()
-	merged := slices.Clone(s.observedHosts)
-	for _, item := range changed {
-		norm := model.NormalizeOfficialCatalogHostType(item.Type)
-		if norm == "" {
-			continue
-		}
-		replaced := false
-		for i := range merged {
-			if model.NormalizeOfficialCatalogHostType(merged[i].Type) == norm {
-				merged[i] = item
-				replaced = true
-				break
-			}
-		}
-		if !replaced {
-			merged = append(merged, item)
-		}
-	}
-	s.observedHosts = merged
-	s.observedHostsMu.Unlock()
+	s.hostSup.mergeObserved(changed)
 	seedHostVersionsFromStatuses(changed)
 }
 
@@ -74,9 +50,7 @@ func (s *StudioService) observedHostsSnapshot() []model.HostDetailedStatus {
 	if s == nil {
 		return nil
 	}
-	s.observedHostsMu.RLock()
-	defer s.observedHostsMu.RUnlock()
-	return slices.Clone(s.observedHosts)
+	return s.hostSup.observedSnapshot()
 }
 
 func (s *StudioService) effectiveOfficialCatalogHost() model.HostType {

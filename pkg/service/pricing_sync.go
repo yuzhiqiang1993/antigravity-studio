@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -40,17 +39,17 @@ const (
 )
 
 func (s *StudioService) pricingCatalogSourceURL() string {
-	if s != nil && strings.TrimSpace(s.pricingCatalogURL) != "" {
-		return strings.TrimSpace(s.pricingCatalogURL)
+	if s == nil {
+		return DefaultPricingCatalogURL
 	}
-	return DefaultPricingCatalogURL
+	return s.pricing.catalogSourceURL()
 }
 
 func (s *StudioService) exchangeRateSourceURLs() []string {
-	if s != nil && len(s.exchangeRateURLs) > 0 {
-		return s.exchangeRateURLs
+	if s == nil {
+		return []string{defaultPrimaryExchangeURL, defaultFallbackExchangeURL}
 	}
-	return []string{defaultPrimaryExchangeURL, defaultFallbackExchangeURL}
+	return s.pricing.exchangeSourceURLs()
 }
 
 func (s *StudioService) hasCustomPricingPath() bool {
@@ -85,8 +84,8 @@ func (s *StudioService) syncPricingCatalog(ctx context.Context, force bool) (boo
 		ctx = s.operationContext()
 	}
 
-	s.pricingSyncMu.Lock()
-	defer s.pricingSyncMu.Unlock()
+	s.pricing.syncMu.Lock()
+	defer s.pricing.syncMu.Unlock()
 
 	if s.hasCustomPricingPath() {
 		return false, nil
@@ -96,7 +95,7 @@ func (s *StudioService) syncPricingCatalog(ctx context.Context, force bool) (boo
 		if fi, err := os.Stat(targetPath); err == nil && fi.Size() > 0 && time.Since(fi.ModTime()) < pricingCatalogSyncTTL {
 			return false, nil
 		}
-		if !s.pricingSyncLastFail.IsZero() && time.Since(s.pricingSyncLastFail) < pricingSyncRetryCooldown {
+		if !s.pricing.syncLastFail.IsZero() && time.Since(s.pricing.syncLastFail) < pricingSyncRetryCooldown {
 			return false, nil
 		}
 	}
@@ -107,7 +106,7 @@ func (s *StudioService) syncPricingCatalog(ctx context.Context, force bool) (boo
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, fetchURL, nil)
 	if err != nil {
-		s.pricingSyncLastFail = time.Now()
+		s.pricing.syncLastFail = time.Now()
 		return false, fmt.Errorf("build pricing catalog request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
@@ -115,29 +114,29 @@ func (s *StudioService) syncPricingCatalog(ctx context.Context, force bool) (boo
 
 	resp, err := s.pricingHTTPClient(pricingFetchTimeout).Do(req)
 	if err != nil {
-		s.pricingSyncLastFail = time.Now()
+		s.pricing.syncLastFail = time.Now()
 		return false, fmt.Errorf("fetch pricing catalog: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		s.pricingSyncLastFail = time.Now()
+		s.pricing.syncLastFail = time.Now()
 		return false, fmt.Errorf("pricing catalog HTTP %d", resp.StatusCode)
 	}
 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxPricingCatalogBytes+1))
 	if err != nil {
-		s.pricingSyncLastFail = time.Now()
+		s.pricing.syncLastFail = time.Now()
 		return false, fmt.Errorf("read pricing catalog response: %w", err)
 	}
 	if len(raw) > maxPricingCatalogBytes {
-		s.pricingSyncLastFail = time.Now()
+		s.pricing.syncLastFail = time.Now()
 		return false, fmt.Errorf("pricing catalog exceeds %d bytes limit", maxPricingCatalogBytes)
 	}
 
 	count, err := store.ValidatePricingJSON(raw)
 	if err != nil {
-		s.pricingSyncLastFail = time.Now()
+		s.pricing.syncLastFail = time.Now()
 		return false, fmt.Errorf("validate pricing catalog: %w", err)
 	}
 
@@ -154,15 +153,15 @@ func (s *StudioService) syncPricingCatalog(ctx context.Context, force bool) (boo
 		_ = os.Chtimes(targetPath, now, now)
 	} else {
 		if err := os.MkdirAll(filepath.Dir(targetPath), 0o700); err != nil {
-			s.pricingSyncLastFail = time.Now()
+			s.pricing.syncLastFail = time.Now()
 			return false, fmt.Errorf("create pricing catalog dir: %w", err)
 		}
 		if err := store.WriteFileAtomically(targetPath, raw, true); err != nil {
-			s.pricingSyncLastFail = time.Now()
+			s.pricing.syncLastFail = time.Now()
 			return false, fmt.Errorf("persist pricing catalog: %w", err)
 		}
 	}
-	s.pricingSyncLastFail = time.Time{}
+	s.pricing.syncLastFail = time.Time{}
 
 	if _, err := s.pricingSnapshot(); err != nil {
 		return !unchanged, fmt.Errorf("reload pricing snapshot: %w", err)
@@ -182,15 +181,15 @@ func (s *StudioService) syncExchangeRate(ctx context.Context, force bool) (float
 		ctx = s.operationContext()
 	}
 
-	s.exchangeSyncMu.Lock()
-	defer s.exchangeSyncMu.Unlock()
+	s.pricing.exchangeMu.Lock()
+	defer s.pricing.exchangeMu.Unlock()
 
 	cachePath := s.paths.ExchangeRateCacheFile()
 	if !force {
 		if fi, err := os.Stat(cachePath); err == nil && fi.Size() > 0 && time.Since(fi.ModTime()) < exchangeRateSyncTTL {
 			return 0, nil
 		}
-		if !s.exchangeSyncLastFail.IsZero() && time.Since(s.exchangeSyncLastFail) < exchangeSyncRetryCooldown {
+		if !s.pricing.exchangeLastFail.IsZero() && time.Since(s.pricing.exchangeLastFail) < exchangeSyncRetryCooldown {
 			return 0, nil
 		}
 	}
@@ -244,12 +243,12 @@ func (s *StudioService) syncExchangeRate(ctx context.Context, force bool) (float
 			lastErr = err
 			continue
 		}
-		s.exchangeSyncLastFail = time.Time{}
+		s.pricing.exchangeLastFail = time.Time{}
 		log.Printf("[Pricing] 已同步最新 USD/CNY 汇率: %.4f", rate)
 		return rate, nil
 	}
 
-	s.exchangeSyncLastFail = time.Now()
+	s.pricing.exchangeLastFail = time.Now()
 	if lastErr == nil {
 		lastErr = errors.New("no exchange rate source available")
 	}
@@ -277,7 +276,7 @@ func (s *StudioService) maybeSyncPricingOnManualRefresh() {
 	if s == nil || s.paths == nil || s.hasCustomPricingPath() {
 		return
 	}
-	if flag.Lookup("test.v") != nil && strings.TrimSpace(s.pricingCatalogURL) == "" {
+	if shouldSkipAutoBackgroundTasks() && strings.TrimSpace(s.pricing.catalogURL) == "" {
 		return
 	}
 	targetPath := s.paths.PricingCatalogFile()
@@ -294,23 +293,11 @@ func (s *StudioService) maybeSyncPricingOnManualRefresh() {
 	if time.Since(fi.ModTime()) < pricingManualAsyncRefreshAfter {
 		return
 	}
-	s.lifecycleMu.Lock()
-	if s.closed {
-		s.lifecycleMu.Unlock()
-		return
-	}
-	ctx := s.lifecycleCtx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	s.backgroundWG.Add(1)
-	s.lifecycleMu.Unlock()
-	go func() {
-		defer s.backgroundWG.Done()
+	s.spawnBackground(false, true, func(ctx context.Context) {
 		if _, err := s.syncPricingCatalog(ctx, true); err != nil {
 			log.Printf("[Pricing] 后台拉新费率目录失败: %v", err)
 		}
-	}()
+	})
 }
 
 // startPricingAndExchangeSync 启动费率目录（6h TTL）与汇率（24h TTL）后台自动同步循环。
@@ -318,9 +305,7 @@ func (s *StudioService) startPricingAndExchangeSync(ctx context.Context) {
 	if s == nil || s.paths == nil {
 		return
 	}
-	s.backgroundWG.Add(1)
-	go func() {
-		defer s.backgroundWG.Done()
+	s.lifecycle.goTracked(func() {
 
 		// 启动短暂延时后再拉取，避免与首屏初始化争抢资源。
 		initialTimer := time.NewTimer(1500 * time.Millisecond)
@@ -359,5 +344,5 @@ func (s *StudioService) startPricingAndExchangeSync(ctx context.Context) {
 				runOnce()
 			}
 		}
-	}()
+	})
 }

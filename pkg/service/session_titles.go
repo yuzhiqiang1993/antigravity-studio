@@ -3,7 +3,6 @@ package service
 import (
 	"database/sql"
 	"encoding/json"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,8 +24,8 @@ type cachedSessionTitle struct {
 }
 
 func (s *StudioService) titleNow() time.Time {
-	if s != nil && s.titleNowFunc != nil {
-		return s.titleNowFunc()
+	if s != nil {
+		return s.sessionMgr.now()
 	}
 	return time.Now()
 }
@@ -36,20 +35,7 @@ func (s *StudioService) invalidateSessionTitleCache(sessionIDs ...string) {
 	if s == nil {
 		return
 	}
-	s.titleCacheMu.Lock()
-	defer s.titleCacheMu.Unlock()
-	if s.titleCache == nil {
-		return
-	}
-	if len(sessionIDs) == 0 {
-		clear(s.titleCache)
-		return
-	}
-	for _, id := range sessionIDs {
-		if trimmed := strings.TrimSpace(id); trimmed != "" {
-			delete(s.titleCache, trimmed)
-		}
-	}
+	s.sessionMgr.invalidateTitles(sessionIDs...)
 }
 
 // EnrichActivityLogsSessionTitles 由应用组合根调用，为单条或批量日志回填可读会话标题（不暴露为 MyGo RPC）。
@@ -155,16 +141,16 @@ func (s *StudioService) resolveSessionTitleMap(requests map[string]string) map[s
 	uncached := make([]string, 0, len(requests))
 	seen := make(map[string]bool, len(requests))
 
-	s.titleCacheMu.Lock()
-	if s.titleCache == nil {
-		s.titleCache = make(map[string]cachedSessionTitle)
+	s.sessionMgr.titleCacheMu.Lock()
+	if s.sessionMgr.titleCache == nil {
+		s.sessionMgr.titleCache = make(map[string]cachedSessionTitle)
 	}
 	for id := range requests {
 		if id == "" || seen[id] {
 			continue
 		}
 		seen[id] = true
-		if entry, ok := s.titleCache[id]; ok && now.Before(entry.expiresAt) {
+		if entry, ok := s.sessionMgr.titleCache[id]; ok && now.Before(entry.expiresAt) {
 			if entry.title != "" {
 				result[id] = entry.title
 			}
@@ -172,7 +158,7 @@ func (s *StudioService) resolveSessionTitleMap(requests map[string]string) map[s
 		}
 		uncached = append(uncached, id)
 	}
-	s.titleCacheMu.Unlock()
+	s.sessionMgr.titleCacheMu.Unlock()
 
 	if len(uncached) == 0 {
 		return result
@@ -212,12 +198,12 @@ func (s *StudioService) resolveSessionTitleMap(requests map[string]string) map[s
 			// 先查父会话缓存是否仍然有效
 			var cachedParent string
 			var cacheHit bool
-			s.titleCacheMu.Lock()
-			if entry, ok := s.titleCache[parentID]; ok && now.Before(entry.expiresAt) {
+			s.sessionMgr.titleCacheMu.Lock()
+			if entry, ok := s.sessionMgr.titleCache[parentID]; ok && now.Before(entry.expiresAt) {
 				cachedParent = entry.title
 				cacheHit = true
 			}
-			s.titleCacheMu.Unlock()
+			s.sessionMgr.titleCacheMu.Unlock()
 			if cacheHit {
 				if cachedParent != "" {
 					directTitles[parentID] = cachedParent
@@ -254,19 +240,19 @@ func (s *StudioService) resolveSessionTitleMap(requests map[string]string) map[s
 }
 
 func (s *StudioService) storeCachedSessionTitles(ids []string, titles map[string]string, now time.Time) {
-	s.titleCacheMu.Lock()
-	defer s.titleCacheMu.Unlock()
-	if s.titleCache == nil {
-		s.titleCache = make(map[string]cachedSessionTitle)
+	s.sessionMgr.titleCacheMu.Lock()
+	defer s.sessionMgr.titleCacheMu.Unlock()
+	if s.sessionMgr.titleCache == nil {
+		s.sessionMgr.titleCache = make(map[string]cachedSessionTitle)
 	}
-	if len(s.titleCache) > sessionTitleMaxCacheEntries {
-		for k, entry := range s.titleCache {
+	if len(s.sessionMgr.titleCache) > sessionTitleMaxCacheEntries {
+		for k, entry := range s.sessionMgr.titleCache {
 			if !now.Before(entry.expiresAt) {
-				delete(s.titleCache, k)
+				delete(s.sessionMgr.titleCache, k)
 			}
 		}
-		if len(s.titleCache) > sessionTitleMaxCacheEntries {
-			clear(s.titleCache)
+		if len(s.sessionMgr.titleCache) > sessionTitleMaxCacheEntries {
+			clear(s.sessionMgr.titleCache)
 		}
 	}
 	for _, id := range ids {
@@ -275,7 +261,7 @@ func (s *StudioService) storeCachedSessionTitles(ids []string, titles map[string
 		if title != "" {
 			ttl = sessionTitlePositiveCacheTTL
 		}
-		s.titleCache[id] = cachedSessionTitle{
+		s.sessionMgr.titleCache[id] = cachedSessionTitle{
 			title:     title,
 			expiresAt: now.Add(ttl),
 		}
@@ -402,12 +388,7 @@ func querySessionSummaryTitlesBatch(dbPath string, ids []string) (map[string]app
 		return rowsMap, 0
 	}
 	modMs := latestFileModTimeMillis(dbPath, dbPath+"-wal")
-	uri := url.URL{
-		Scheme:   "file",
-		Path:     "/" + strings.TrimPrefix(filepath.ToSlash(dbPath), "/"),
-		RawQuery: "mode=ro&_pragma=busy_timeout(2000)&_pragma=query_only(true)",
-	}
-	db, err := sql.Open("sqlite", uri.String())
+	db, err := openReadOnlySQLite(dbPath)
 	if err != nil {
 		return rowsMap, modMs
 	}

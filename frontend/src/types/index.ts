@@ -1,58 +1,10 @@
-import type {
-  AccountInfo,
-  AccountQuotaSnapshot,
-  QuotaGroup,
-  ModelQuotaInfo,
-  ActivityLog,
-  ActivityLogPage,
-  ActivityPayload,
-  AppConfig,
-  HostDetailedStatus,
-  HostCDPStatus,
-  ComposerHUDConfig,
-  PromptOptimizeRequest,
-  PromptOptimizeResult,
-  TopologyEvent,
-  Provider,
-  ProviderModelBinding,
-  UsageStats,
-  UsageModelBucket,
-  DailyUsageBucket,
-  ModelPricingOverride,
-  PricingCatalogCandidate,
-  SessionItem,
-  SystemSummaryDTO,
-} from '../mygo';
-
+export type * from './ipc';
 export type {
-  AccountInfo,
-  AccountQuotaSnapshot,
-  QuotaGroup,
-  ModelQuotaInfo,
-  ActivityLog,
-  ActivityLogPage,
-  ActivityPayload,
-  AppConfig,
-  HostDetailedStatus,
-  HostCDPStatus,
-  ComposerHUDConfig,
-  PromptOptimizeRequest,
-  PromptOptimizeResult,
-  TopologyEvent,
-  Provider,
   Provider as ProviderConfig,
-  ProviderModelBinding,
-  UsageStats,
-  UsageModelBucket,
-  DailyUsageBucket,
-  ModelPricingOverride,
-  PricingCatalogCandidate,
-  SessionItem,
-  SystemSummaryDTO,
   SystemSummaryDTO as SystemSummary,
-};
+} from './ipc';
 
-export type NavTab = 'overview' | 'accounts' | 'models' | 'sessions' | 'hosts' | 'usage' | 'activity' | 'settings';
+export type NavTab = 'overview' | 'accounts' | 'models' | 'sessions' | 'usage' | 'activity' | 'settings';
 
 export interface ActiveSessionTrack {
   id: string;

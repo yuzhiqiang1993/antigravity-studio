@@ -518,7 +518,7 @@ func TestAppSummaryNotificationEvidence(t *testing.T) {
 	// A cancelled context verifies the real manager path without inspecting host processes.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	svc.lifecycleCtx = ctx
+	svc.lifecycle.ctx = ctx
 	svc.hostManager = host.NewHostManager()
 	isolateTestHostProcesses(svc.hostManager)
 	count, err := svc.DeleteSessions([]string{id})

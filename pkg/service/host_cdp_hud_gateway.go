@@ -13,12 +13,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-const hudCompletedSuccessWhere = `
-	status_code >= 200 AND status_code < 400
-	AND coalesce(error_source, '') = ''
-	AND coalesce(error_message, '') = ''
-`
-
 func hudActivitySucceeded(log model.ActivityLog) bool {
 	return log.StatusCode >= 200 && log.StatusCode < 400 &&
 		strings.TrimSpace(hudStringPtrVal(log.ErrorSource)) == "" &&
@@ -49,11 +43,7 @@ func (s *StudioService) queryHUDGatewaySession(
 	if s == nil || s.activityStore == nil || convID == "" {
 		return nil, hudSessionAggregates{}, false
 	}
-	db := s.activityStore.DB()
-	if db == nil {
-		return nil, hudSessionAggregates{}, false
-	}
-	agg := s.queryConversationSessionAggregates(ctx, db, convID)
+	agg := s.queryConversationSessionAggregates(ctx, convID)
 
 	list, err := s.activityStore.ListRecentSessionActivity(ctx, convID)
 	if err != nil || len(list) == 0 {
@@ -171,13 +161,7 @@ func (s *StudioService) queryHUDGatewaySession(
 
 	usedTokens := int64(inVal) + int64(crVal) + int64(cwVal)
 
-	var stepsCount int
-	_ = db.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM activity_logs
-		WHERE `+hudCompletedSuccessWhere+` AND session_id = ?
-		  AND lower(coalesce(compression_state, '')) <> 'prompt_optimize'
-		  AND NOT (lower(coalesce(compression_state, '')) = 'title_generation' AND (lower(coalesce(path, '')) = '/studio/session-title' OR (json_valid(extra_metadata_json) AND lower(coalesce(json_extract(extra_metadata_json, '$.purpose_subtype'), '')) = 'studio_session_title')))
-	`, convID).Scan(&stepsCount)
+	stepsCount, _ := s.activityStore.CountHUDCompletedSteps(ctx, convID)
 
 	var ctxMetrics *model.ComposerHUDContextMetrics
 	if usedTokens > 0 || cb != nil {
@@ -199,27 +183,15 @@ func (s *StudioService) queryHUDGatewaySession(
 	}, agg, hasUsage
 }
 
-func (s *StudioService) queryConversationSessionAggregates(ctx context.Context, db *sql.DB, conversationID string) hudSessionAggregates {
+func (s *StudioService) queryConversationSessionAggregates(ctx context.Context, conversationID string) hudSessionAggregates {
 	var out hudSessionAggregates
-	if db == nil || conversationID == "" {
+	if s == nil || s.activityStore == nil || conversationID == "" {
 		return out
 	}
-	rows, err := db.QueryContext(ctx, `
-		SELECT coalesce(session_id, ''), coalesce(is_subagent, 0), coalesce(compression_state, ''),
-		       coalesce(model_id, ''), is_official_passthrough, coalesce(model_identity_json, ''), coalesce(extra_metadata_json, ''),
-		       coalesce(input_tokens, 0), coalesce(output_tokens, 0),
-		       coalesce(cache_read_tokens, 0), coalesce(cache_write_tokens, 0), coalesce(reasoning_tokens, 0),
-		       duration_ms, first_token_ms, tokens_per_second
-		FROM activity_logs
-		WHERE `+hudCompletedSuccessWhere+`
-		  AND lower(coalesce(compression_state, '')) <> 'prompt_optimize'
-		  AND NOT (lower(coalesce(compression_state, '')) = 'title_generation' AND (lower(coalesce(path, '')) = '/studio/session-title' OR (json_valid(extra_metadata_json) AND lower(coalesce(json_extract(extra_metadata_json, '$.purpose_subtype'), '')) = 'studio_session_title')))
-		  AND (session_id = ? OR (json_valid(extra_metadata_json) AND json_extract(extra_metadata_json, '$.parent_session_id') = ?))
-	`, conversationID, conversationID)
+	rows, err := s.activityStore.ListConversationHUDActivityRows(ctx, conversationID)
 	if err != nil {
 		return out
 	}
-	defer rows.Close()
 
 	var (
 		ttftSum, durSum     int64
@@ -227,53 +199,47 @@ func (s *StudioService) queryConversationSessionAggregates(ctx context.Context, 
 		tpsSum              float64
 		tpsCount            int
 	)
-	for rows.Next() {
-		var (
-			rowSessionID, compState, modelID, identityJSON, extraJSON string
-			isSubagentInt                                             int
-			isOfficial                                                bool
-			inTok, outTok, cacheRead, cacheWrite, reas                int
-			durMs, ttftMs                                             sql.NullInt64
-			tps                                                       sql.NullFloat64
+	for _, row := range rows {
+		out.TotalCostUSD += s.estimateHUDActivityCostWithIdentity(
+			row.ModelID,
+			row.IsOfficialPassthrough,
+			row.ModelIdentityJSON,
+			row.ExtraMetadataJSON,
+			row.InputTokens,
+			row.OutputTokens,
+			row.CacheReadTokens,
+			row.CacheWriteTokens,
+			row.ReasoningTokens,
 		)
-		if err := rows.Scan(
-			&rowSessionID, &isSubagentInt, &compState,
-			&modelID, &isOfficial, &identityJSON, &extraJSON,
-			&inTok, &outTok, &cacheRead, &cacheWrite, &reas,
-			&durMs, &ttftMs, &tps,
-		); err != nil {
-			continue
+		if row.InputTokens > 0 {
+			out.InputTokens += int64(row.InputTokens)
 		}
-		out.TotalCostUSD += s.estimateHUDActivityCostWithIdentity(modelID, isOfficial, identityJSON, extraJSON, inTok, outTok, cacheRead, cacheWrite, reas)
-		if inTok > 0 {
-			out.InputTokens += int64(inTok)
+		if row.OutputTokens > 0 {
+			out.OutputTokens += int64(row.OutputTokens)
 		}
-		if outTok > 0 {
-			out.OutputTokens += int64(outTok)
+		if row.CacheReadTokens > 0 {
+			out.CacheReadTokens += int64(row.CacheReadTokens)
 		}
-		if cacheRead > 0 {
-			out.CacheReadTokens += int64(cacheRead)
+		if row.CacheWriteTokens > 0 {
+			out.CacheWriteTokens += int64(row.CacheWriteTokens)
 		}
-		if cacheWrite > 0 {
-			out.CacheWriteTokens += int64(cacheWrite)
+		if row.ReasoningTokens > 0 {
+			out.ReasoningTokens += int64(row.ReasoningTokens)
 		}
-		if reas > 0 {
-			out.ReasoningTokens += int64(reas)
-		}
-		out.TotalTokens += int64(inTok) + int64(outTok) + int64(cacheRead) + int64(cacheWrite)
+		out.TotalTokens += int64(row.InputTokens) + int64(row.OutputTokens) + int64(row.CacheReadTokens) + int64(row.CacheWriteTokens)
 
-		if rowSessionID == conversationID && isSubagentInt == 0 && !isAuxiliaryHUDCompressionState(compState) {
+		if row.SessionID == conversationID && !row.IsSubagent && !isAuxiliaryHUDCompressionState(row.CompressionState) {
 			out.RequestCount++
-			if ttftMs.Valid && ttftMs.Int64 > 0 {
-				ttftSum += ttftMs.Int64
+			if row.FirstTokenMs.Valid && row.FirstTokenMs.Int64 > 0 {
+				ttftSum += row.FirstTokenMs.Int64
 				ttftCount++
 			}
-			if durMs.Valid && durMs.Int64 > 0 {
-				durSum += durMs.Int64
+			if row.DurationMs.Valid && row.DurationMs.Int64 > 0 {
+				durSum += row.DurationMs.Int64
 				durCount++
 			}
-			if tps.Valid && tps.Float64 > 0 {
-				tpsSum += tps.Float64
+			if row.TokensPerSecond.Valid && row.TokensPerSecond.Float64 > 0 {
+				tpsSum += row.TokensPerSecond.Float64
 				tpsCount++
 			}
 		}

@@ -30,7 +30,7 @@ func (s *StudioService) SetOfficialCatalogAccount(accountID string) error {
 		return nil
 	})
 	if err == nil {
-		s.officialCatalogGeneration.Add(1)
+		s.catalogState.generation.Add(1)
 	}
 	return err
 }
@@ -96,7 +96,7 @@ func (s *StudioService) officialCatalogSource() catalog.Source {
 	if len(hosts) == 0 && pref != model.OfficialCatalogHostAuto {
 		host = pref
 	}
-	source := catalog.Source{Host: host, Generation: s.officialCatalogGeneration.Load()}
+	source := catalog.Source{Host: host, Generation: s.catalogState.generation.Load()}
 	if a, err := s.resolveOfficialCatalogAccount(source.Host); err == nil {
 		source.AccountID = a.ID
 	}

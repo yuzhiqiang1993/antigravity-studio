@@ -283,5 +283,5 @@ func openSessionSummary(rootDir string) (*sql.DB, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	return sql.Open("sqlite", fmt.Sprintf("%s?_pragma=busy_timeout(5000)", dbPath))
+	return openReadWriteSQLite(dbPath)
 }

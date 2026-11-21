@@ -734,7 +734,7 @@ func TestCollectSessionReferencesExternalContext(t *testing.T) {
 	// 3. 验证传入 StudioService 取消的 operationContext 时被正确取消
 	svcLifecycle := &StudioService{paths: store.NewAppDataPaths(home)}
 	lCtx, lCancel := context.WithCancel(context.Background())
-	svcLifecycle.lifecycleCtx = lCtx
+	svcLifecycle.lifecycle.ctx = lCtx
 	lCancel()
 	refsLifecycleCancelled := svcLifecycle.collectSessionReferences(svcLifecycle.operationContext())
 	if !refsLifecycleCancelled.incomplete {

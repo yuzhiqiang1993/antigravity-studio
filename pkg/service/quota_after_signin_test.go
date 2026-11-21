@@ -40,7 +40,7 @@ func TestRefreshQuotaAfterSignInFetchesImmediately(t *testing.T) {
 	svc := &StudioService{
 		accountStore: accountStore,
 		quotaService: NewQuotaService(quota.NewFetcher(nil, nil), accountStore, nil, nil, nil),
-		lifecycleCtx: ctx,
+		lifecycle:    serviceLifecycle{ctx: ctx},
 	}
 
 	acc := model.AccountInfo{
@@ -57,7 +57,7 @@ func TestRefreshQuotaAfterSignInFetchesImmediately(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if snapshot, ok := accountStore.GetQuotaSnapshot(acc.ID); ok && snapshot.FetchedAt > 0 {
-			svc.backgroundWG.Wait()
+			svc.lifecycle.wait()
 			return
 		}
 		time.Sleep(20 * time.Millisecond)

@@ -56,7 +56,7 @@ func TestEnrichActivitySessionTitles(t *testing.T) {
 			}
 			return ""
 		},
-		titleNowFunc: func() time.Time { return now },
+		sessionMgr: sessionCoordinator{titleNowFunc: func() time.Time { return now }},
 	}
 
 	strPtr := func(v string) *string { return &v }

@@ -366,7 +366,7 @@ func TestSingleAccountRelayGuardAutoDisablesAndBlocksEnable(t *testing.T) {
 		t.Fatal(err)
 	}
 	restarted := NewStudioService(cs2, as2, nil, pool.NewAccountPool(as2, pool.WithConfigStore(cs2)), nil, paths)
-	t.Cleanup(restarted.Close)
+	t.Cleanup(func() { CloseStudioService(restarted) })
 	if restarted.GetConfig().AccountPoolRelayConfig.Enabled {
 		t.Fatal("NewStudioService must auto-disable single-account relay on startup")
 	}
@@ -497,7 +497,7 @@ func TestRelayPoolEmptyOrHostOnlyAutoDisablesAndBlocksEnable(t *testing.T) {
 		t.Fatal(err)
 	}
 	restarted := NewStudioService(reloadedCS, reloadedAS, nil, pool.NewAccountPool(reloadedAS, pool.WithConfigStore(reloadedCS)), nil, paths)
-	t.Cleanup(restarted.Close)
+	t.Cleanup(func() { CloseStudioService(restarted) })
 	if restarted.GetConfig().AccountPoolRelayConfig.Enabled {
 		t.Fatal("NewStudioService must auto-disable empty-pool relay on startup")
 	}

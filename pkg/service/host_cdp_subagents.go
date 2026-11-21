@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"math"
 	"os"
@@ -533,66 +532,24 @@ func (s *StudioService) mergeHUDSubagentActivityLogs(
 	if s.activityStore == nil {
 		return
 	}
-	db := s.activityStore.DB()
-	if db == nil {
-		return
-	}
-
 	likePattern := escapeHUDLikePattern(convID) + "::%"
-	rows, err := db.QueryContext(ctx, `
-		SELECT coalesce(session_id, ''), status_code, timestamp, duration_ms,
-		       tokens_per_second, input_tokens, output_tokens, cache_read_tokens,
-		       cache_write_tokens, reasoning_tokens, coalesce(model_id, ''),
-		       is_official_passthrough, coalesce(model_identity_json, ''),
-		       coalesce(error_source, ''), coalesce(error_message, ''), coalesce(extra_metadata_json, '')
-		FROM activity_logs
-		WHERE (
-			(json_valid(extra_metadata_json) AND json_extract(extra_metadata_json, '$.parent_session_id') = ?)
-			OR (is_subagent = 1 AND session_id LIKE ? ESCAPE '\')
-		)
-		AND lower(coalesce(compression_state, '')) NOT IN (
-			'terminal_classifier',
-			'title_generation',
-			'chapter_title',
-			'agent_monitoring',
-			'web_search',
-			'compression_task'
-		)
-		ORDER BY timestamp ASC, rowid ASC
-	`, convID, likePattern)
+	rows, err := s.activityStore.ListSubagentActivities(ctx, convID, likePattern)
 	if err != nil {
 		return
 	}
-	defer rows.Close()
 
-	for rows.Next() {
-		var (
-			rawSID, modelID, identityJSON, errSrc, errMsg, extraJSON string
-			statusCode                                               int
-			ts, durMs                                                int64
-			tps                                                      sql.NullFloat64
-			inTok, outTok, crTok, cwTok, reasTok                     sql.NullInt64
-			isOfficial                                               bool
-		)
-		if scanErr := rows.Scan(
-			&rawSID, &statusCode, &ts, &durMs,
-			&tps, &inTok, &outTok, &crTok,
-			&cwTok, &reasTok, &modelID,
-			&isOfficial, &identityJSON, &errSrc, &errMsg, &extraJSON,
-		); scanErr != nil {
-			continue
-		}
-		st := ensureState(rawSID)
+	for _, row := range rows {
+		st := ensureState(row.SessionID)
 		if st == nil {
 			continue
 		}
 		st.activityCount++
-		st.lastActivityTs = max(st.lastActivityTs, ts)
-		if m := strings.TrimSpace(modelID); m != "" {
+		st.lastActivityTs = max(st.lastActivityTs, row.Timestamp)
+		if m := strings.TrimSpace(row.ModelID); m != "" {
 			st.item.ModelID = m
 		}
 		if st.subagentTaskHint == "" {
-			if _, hint := parseHUDExtraParentAndTask(extraJSON); hint != "" {
+			if _, hint := parseHUDExtraParentAndTask(row.ExtraMetadataJSON); hint != "" {
 				st.subagentTaskHint = hint
 			}
 		}
@@ -600,38 +557,38 @@ func (s *StudioService) mergeHUDSubagentActivityLogs(
 			st.item.SourceKind = "gateway"
 		}
 
-		if statusCode == 0 {
+		if row.StatusCode == 0 {
 			st.hasPendingTurn = true
-			st.lastPendingTs = ts
+			st.lastPendingTs = row.Timestamp
 			st.lastErrKind = ""
 			st.lastErrCode = 0
 			continue
 		}
 
 		st.hasPendingTurn = false
-		isOK := statusCode >= 200 && statusCode < 400 && strings.TrimSpace(errSrc) == "" && strings.TrimSpace(errMsg) == ""
+		isOK := row.StatusCode >= 200 && row.StatusCode < 400 && strings.TrimSpace(row.ErrorSource) == "" && strings.TrimSpace(row.ErrorMessage) == ""
 		if !isOK {
-			st.lastErrKind = host.ClassifyHUDErrorStatus(statusCode, errSrc, errMsg)
-			st.lastErrCode = statusCode
+			st.lastErrKind = host.ClassifyHUDErrorStatus(row.StatusCode, row.ErrorSource, row.ErrorMessage)
+			st.lastErrCode = row.StatusCode
 			continue
 		}
 
 		st.lastErrKind = ""
 		st.lastErrCode = 0
-		_, inVal := nullInt64Ptr(inTok)
-		_, outVal := nullInt64Ptr(outTok)
-		_, crVal := nullInt64Ptr(crTok)
-		_, cwVal := nullInt64Ptr(cwTok)
-		_, reasVal := nullInt64Ptr(reasTok)
+		_, inVal := nullInt64Ptr(row.InputTokens)
+		_, outVal := nullInt64Ptr(row.OutputTokens)
+		_, crVal := nullInt64Ptr(row.CacheReadTokens)
+		_, cwVal := nullInt64Ptr(row.CacheWriteTokens)
+		_, reasVal := nullInt64Ptr(row.ReasoningTokens)
 
 		st.item.TotalTokens += int64(inVal) + int64(outVal) + int64(crVal) + int64(cwVal)
-		st.item.EstimatedCostUsd += s.estimateHUDActivityCostWithIdentity(modelID, isOfficial, identityJSON, extraJSON, inVal, outVal, crVal, cwVal, reasVal)
-		if durMs > 0 {
-			d := durMs
+		st.item.EstimatedCostUsd += s.estimateHUDActivityCostWithIdentity(row.ModelID, row.IsOfficialPassthrough, row.ModelIdentityJSON, row.ExtraMetadataJSON, inVal, outVal, crVal, cwVal, reasVal)
+		if row.DurationMs > 0 {
+			d := row.DurationMs
 			st.item.DurationMs = &d
 		}
-		if tps.Valid && tps.Float64 > 0 {
-			v := math.Round(tps.Float64*10) / 10
+		if row.TokensPerSecond.Valid && row.TokensPerSecond.Float64 > 0 {
+			v := math.Round(row.TokensPerSecond.Float64*10) / 10
 			st.item.TokensPerSecond = &v
 		}
 	}

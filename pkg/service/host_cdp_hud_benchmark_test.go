@@ -74,7 +74,7 @@ func BenchmarkHUDSessionActivityQueries(b *testing.B) {
 		b.Run("aggregates", func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				agg := svc.queryConversationSessionAggregates(ctx, db, "target")
+				agg := svc.queryConversationSessionAggregates(ctx, "target")
 				if agg.TotalTokens != 170 || agg.RequestCount != 10 {
 					b.Fatalf("unexpected aggregate: %+v", agg)
 				}

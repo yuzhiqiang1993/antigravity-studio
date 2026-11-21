@@ -12,7 +12,6 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
-	"sync"
 
 	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
@@ -20,8 +19,11 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 )
 
-// SetMainWindow 设置关联的主窗口引用
-func (s *StudioService) SetMainWindow(win *mygo.Window) {
+// SetMainWindow 设置关联的主窗口引用（包级函数，避免暴露为 MyGo 前端 RPC）。
+func SetMainWindow(s *StudioService, win *mygo.Window) {
+	if s == nil {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.mainWindow = win
@@ -37,9 +39,6 @@ func (s *StudioService) SetWindowBackgroundColor(color string) error {
 	}
 	return win.SetBackgroundColor(color)
 }
-
-// SetApp 兼容桌面生命周期测试注入
-func (s *StudioService) SetApp(app any) {}
 
 // =========================================================================
 // 1. 系统与生命周期管理 (System & App Lifecycle)
@@ -83,67 +82,15 @@ func (s *StudioService) OpenExternalURL(target string) error {
 	return auth.OpenBrowserURL(context.Background(), trimmed)
 }
 
-var (
-	mainHooksMu                sync.RWMutex
-	showWindowHookForMain      func()
-	hideWindowHookForMain      func()
-	isWindowVisibleHookForMain func() bool
-	openTrayPanelHookForMain   func()
-	lightweightModeHookForMain func(enabled bool)
-	quitBeforeApplication      func()
-)
-
-// SetWindowHooksForMain 由桌面组合根注入主窗口显隐控制逻辑（同步维护可见性标志、GC 档位与托盘浮窗收起）。
-func SetWindowHooksForMain(onShow, onHide func()) {
-	mainHooksMu.Lock()
-	showWindowHookForMain = onShow
-	hideWindowHookForMain = onHide
-	mainHooksMu.Unlock()
-}
-
-// SetWindowVisibilityHookForMain 由桌面组合根注入主窗口实时可见性查询。
-func SetWindowVisibilityHookForMain(fn func() bool) {
-	mainHooksMu.Lock()
-	isWindowVisibleHookForMain = fn
-	mainHooksMu.Unlock()
-}
-
-// SetTrayPanelHookForMain 由桌面组合根注入唤起托盘主悬浮面板钩子。
-func SetTrayPanelHookForMain(fn func()) {
-	mainHooksMu.Lock()
-	openTrayPanelHookForMain = fn
-	mainHooksMu.Unlock()
-}
-
-// SetLightweightModeHookForMain 由桌面主入口注入轻量模式切换钩子。
-func SetLightweightModeHookForMain(fn func(enabled bool)) {
-	mainHooksMu.Lock()
-	lightweightModeHookForMain = fn
-	mainHooksMu.Unlock()
-}
-
-func currentLightweightModeHook() func(enabled bool) {
-	mainHooksMu.RLock()
-	fn := lightweightModeHookForMain
-	mainHooksMu.RUnlock()
-	return fn
-}
-
 // OpenTrayPanel 收起右键菜单并打开托盘主悬浮面板。
 func (s *StudioService) OpenTrayPanel() {
-	mainHooksMu.RLock()
-	fn := openTrayPanelHookForMain
-	mainHooksMu.RUnlock()
-	if fn != nil {
+	if fn := s.desktopHostBridge().OpenTrayPanel; fn != nil {
 		fn()
 	}
 }
 
 func (s *StudioService) isMainWindowVisible() bool {
-	mainHooksMu.RLock()
-	fn := isWindowVisibleHookForMain
-	mainHooksMu.RUnlock()
-	if fn != nil {
+	if fn := s.desktopHostBridge().IsWindowVisible; fn != nil {
 		return fn()
 	}
 	s.mu.RLock()
@@ -154,10 +101,7 @@ func (s *StudioService) isMainWindowVisible() bool {
 
 // ShowWindow 呼出并聚焦主窗口
 func (s *StudioService) ShowWindow() {
-	mainHooksMu.RLock()
-	fn := showWindowHookForMain
-	mainHooksMu.RUnlock()
-	if fn != nil {
+	if fn := s.desktopHostBridge().ShowWindow; fn != nil {
 		fn()
 		return
 	}
@@ -185,10 +129,7 @@ func (s *StudioService) OpenRelayConfigDialog(targetMode string) {
 
 // HideWindow 最小化/隐藏主窗口至系统托盘，并执行内存修剪
 func (s *StudioService) HideWindow() {
-	mainHooksMu.RLock()
-	fn := hideWindowHookForMain
-	mainHooksMu.RUnlock()
-	if fn != nil {
+	if fn := s.desktopHostBridge().HideWindow; fn != nil {
 		fn()
 		return
 	}
@@ -202,19 +143,9 @@ func (s *StudioService) HideWindow() {
 	}
 }
 
-// SetQuitHookForMain 由桌面主入口注入退出前置钩子。
-func SetQuitHookForMain(hook func()) {
-	mainHooksMu.Lock()
-	quitBeforeApplication = hook
-	mainHooksMu.Unlock()
-}
-
 // QuitApp 退出应用（通过 MyGo App 退出循环）
 func (s *StudioService) QuitApp() {
-	mainHooksMu.RLock()
-	hook := quitBeforeApplication
-	mainHooksMu.RUnlock()
-	if hook != nil {
+	if hook := s.desktopHostBridge().BeforeQuit; hook != nil {
 		hook()
 	}
 	mygo.App.Quit()
@@ -307,7 +238,7 @@ func (s *StudioService) updateConfig(mutator func(*model.AppConfig) error) (mode
 }
 
 func (s *StudioService) updateConfigWithAccounts(mutator func(*model.AppConfig, []model.AccountInfo) error) (model.AppConfig, error) {
-	s.pricingMu.Lock()
+	s.pricing.commitMu.Lock()
 	prevLang := ""
 	if s.configStore != nil {
 		prevLang = model.NormalizeHUDLanguage(s.configStore.Get().Language)
@@ -328,7 +259,7 @@ func (s *StudioService) updateConfigWithAccounts(mutator func(*model.AppConfig, 
 		cfg.AccountPoolRelayConfig = relay
 		return nil
 	}); err != nil {
-		s.pricingMu.Unlock()
+		s.pricing.commitMu.Unlock()
 		return model.AppConfig{}, err
 	}
 	committed := s.configStore.Get()
@@ -337,13 +268,10 @@ func (s *StudioService) updateConfigWithAccounts(mutator func(*model.AppConfig, 
 	if s.cdpManager != nil {
 		s.cdpManager.SetHUDLanguage(nextLang)
 		if s.cdpManager.SetAutoInjectionEnabled(model.NormalizeComposerHUDConfig(committed.ComposerHUD).AutoInject) {
-			select {
-			case s.cdpAutoWakeCh <- struct{}{}:
-			default:
-			}
+			s.hud.wakeAutoInject()
 		}
 	}
-	s.pricingMu.Unlock()
+	s.pricing.commitMu.Unlock()
 	if prevLang != "" && prevLang != nextLang {
 		s.enqueueHUDPush("")
 	}
@@ -533,7 +461,7 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 		s.clientRegistry.InvalidateGlobalPool()
 	}
 	if previousLightweight != s.configStore.Get().LightweightMode {
-		if hook := currentLightweightModeHook(); hook != nil {
+		if hook := s.desktopHostBridge().SetLightweightMode; hook != nil {
 			hook(s.configStore.Get().LightweightMode)
 		}
 	}
@@ -560,7 +488,7 @@ func (s *StudioService) SetLightweightMode(enabled bool) error {
 		return err
 	}
 	if prev != enabled || enabled {
-		if hook := currentLightweightModeHook(); hook != nil {
+		if hook := s.desktopHostBridge().SetLightweightMode; hook != nil {
 			hook(enabled)
 		}
 	}

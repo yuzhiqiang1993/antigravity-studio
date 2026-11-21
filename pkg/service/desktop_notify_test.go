@@ -101,7 +101,7 @@ func TestNativeDesktopNotificationLifecycleAndFailure(t *testing.T) {
 func TestDesktopNotificationUsesServiceLifecycle(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	s := &StudioService{lifecycleCtx: ctx, lifecycleCancel: cancel}
+	s := &StudioService{lifecycle: serviceLifecycle{ctx: ctx, cancel: cancel}}
 	previous := desktopNotifier
 	started := make(chan struct{})
 	finished := make(chan struct{})
@@ -119,7 +119,7 @@ func TestDesktopNotificationUsesServiceLifecycle(t *testing.T) {
 	}
 	closed := make(chan struct{})
 	go func() {
-		s.Close()
+		CloseStudioService(s)
 		close(closed)
 	}()
 	select {
@@ -152,8 +152,7 @@ func TestNotifyDesktopHelper(t *testing.T) {
 	})
 
 	s := &StudioService{
-		lifecycleCtx: ctx,
-		lifecycleCancel: cancel,
+		lifecycle:   serviceLifecycle{ctx: ctx, cancel: cancel},
 		configStore: configStore,
 	}
 
@@ -336,15 +335,16 @@ func TestStudioServiceLightweightModeAndGCProfile(t *testing.T) {
 		clientRegistry: sClientRegistry(),
 	}
 
-	// 3. 注册 hook
+	// 3. 注册实例级 DesktopHostBridge
 	var hookCalls []bool
 	var mu sync.Mutex
-	SetLightweightModeHookForMain(func(enabled bool) {
-		mu.Lock()
-		defer mu.Unlock()
-		hookCalls = append(hookCalls, enabled)
+	SetDesktopHostBridge(s, DesktopHostBridge{
+		SetLightweightMode: func(enabled bool) {
+			mu.Lock()
+			defer mu.Unlock()
+			hookCalls = append(hookCalls, enabled)
+		},
 	})
-	t.Cleanup(func() { SetLightweightModeHookForMain(nil) })
 
 	var trayStateNotified int
 	unsub := bus.SubscribeTrayState(func() {

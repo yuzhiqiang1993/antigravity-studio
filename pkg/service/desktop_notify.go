@@ -38,24 +38,18 @@ func (s *StudioService) notifyDesktop(message string) {
 	if s.configStore != nil && !s.configStore.Get().DesktopNotificationsEnabled {
 		return
 	}
-	notifier := desktopNotifier
+	notifier := s.desktopHostBridge().DesktopNotifier
+	if notifier == nil {
+		notifier = desktopNotifier
+	}
 	if notifier == nil {
 		return
 	}
-	s.lifecycleMu.Lock()
-	if s.closed || s.lifecycleCtx == nil {
-		s.lifecycleMu.Unlock()
-		return
-	}
-	ctx := s.lifecycleCtx
-	s.backgroundWG.Add(1)
-	s.lifecycleMu.Unlock()
-	go func() {
-		defer s.backgroundWG.Done()
+	s.spawnBackground(false, false, func(ctx context.Context) {
 		if ctx.Err() == nil {
 			notifier(ctx, "Antigravity Studio", message)
 		}
-	}()
+	})
 }
 
 func defaultDesktopNotifier(parent context.Context, title, message string) {

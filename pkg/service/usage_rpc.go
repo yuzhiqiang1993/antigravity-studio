@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"log"
 	"os"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/usage"
 )
 
 // startActivityLogPruner 启动活动日志保留清理循环：启动即清理一轮，随后每小时一次。
@@ -21,11 +21,10 @@ func (s *StudioService) startActivityLogPruner(ctx context.Context) {
 	if s.activityStore == nil {
 		return
 	}
-	s.backgroundWG.Add(1)
-	go func() {
-		defer s.backgroundWG.Done()
+	prunerStop := s.lifecycle.prunerStop()
+	s.lifecycle.goTracked(func() {
 		s.pruneActivityLogsNowContext(ctx)
-		if flag.Lookup("test.v") != nil {
+		if shouldSkipAutoBackgroundTasks() {
 			return
 		}
 		ticker := time.NewTicker(time.Hour)
@@ -34,13 +33,13 @@ func (s *StudioService) startActivityLogPruner(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 				return
-			case <-s.prunerStopCh:
+			case <-prunerStop:
 				return
 			case <-ticker.C:
 				s.pruneActivityLogsNowContext(ctx)
 			}
 		}
-	}()
+	})
 }
 
 func (s *StudioService) activityRetentionDays() int {
@@ -91,15 +90,15 @@ func (s *StudioService) RefreshUsageStats(timeRange string, customRange *model.C
 }
 
 func (s *StudioService) queryUsageStats(timeRange string, customRange *model.CustomDateRange, filters *model.UsageFilter, force bool) (*model.UsageStats, error) {
-	s.pricingMu.Lock()
+	s.pricing.commitMu.Lock()
 	pricing, err := s.pricingSnapshotLocked()
 	repo := s.usageRepo
-	s.pricingMu.Unlock()
+	s.pricing.commitMu.Unlock()
 	if err != nil {
 		return nil, err
 	}
 	if repo == nil {
-		repo = store.NewUsageRepository(s.paths, pricing)
+		repo = usage.NewUsageRepository(s.paths, pricing)
 		if s.activityStore != nil && s.activityStore.DB() != nil {
 			repo.SetActivityStore(s.activityStore)
 		}
@@ -109,8 +108,8 @@ func (s *StudioService) queryUsageStats(timeRange string, customRange *model.Cus
 }
 
 func (s *StudioService) pricingSnapshot() (*store.PricingCatalog, error) {
-	s.pricingMu.Lock()
-	defer s.pricingMu.Unlock()
+	s.pricing.commitMu.Lock()
+	defer s.pricing.commitMu.Unlock()
 	return s.pricingSnapshotLocked()
 }
 
@@ -119,16 +118,10 @@ func (s *StudioService) currentPricingSnapshot() *store.PricingCatalog {
 	if s == nil {
 		return nil
 	}
-	s.pricingMu.Lock()
-	catalog := s.pricingCatalog
-	s.pricingMu.Unlock()
-	if catalog == nil {
-		return nil
-	}
-	return catalog.Snapshot()
+	return s.pricing.currentSnapshot()
 }
 
-// 调用方持有 pricingMu；配置必须在锁内读取，不能发布并发保存前的旧配置。
+// 调用方持有 pricing.commitMu；配置必须在锁内读取，不能发布并发保存前的旧配置。
 func (s *StudioService) pricingSnapshotLocked() (*store.PricingCatalog, error) {
 	var cfg model.AppConfig
 	if s.configStore != nil {
@@ -145,10 +138,10 @@ func (s *StudioService) pricingSnapshotLocked() (*store.PricingCatalog, error) {
 		}
 	}
 	providerNamespaces := store.BuildProviderPricingNamespaces(cfg.Providers)
-	if s.pricingCatalog == nil {
-		s.pricingCatalog = store.NewPricingCatalog(s.paths)
+	if s.pricing.catalog == nil {
+		s.pricing.catalog = store.NewPricingCatalog(s.paths)
 	}
-	catalog := s.pricingCatalog
+	catalog := s.pricing.catalog
 	if err := catalog.ConfigureWithOverrides(path, aliases, cfg.PricingOverrides, providerNamespaces); err != nil {
 		if path != "" || !errors.Is(err, os.ErrNotExist) {
 			if s.proxyServer != nil {
