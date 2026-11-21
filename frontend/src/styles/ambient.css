@@ -1,0 +1,82 @@
+/* ==========================================================================
+   Studio Ambient Background
+   自适应 8 大主题色彩体系（赤橙黄绿青蓝紫 + 极简纯白）
+   ========================================================================== */
+.studio-ambient-background {
+  /* 页面底读 background 而非 surface：surface 是卡片/弹窗的浅色，
+     两者同值时页面和卡片会糊成一片。 */
+  background-color: var(--md-sys-color-background, #FAF4F6);
+  background-image: linear-gradient(
+    135deg,
+    var(--md-sys-color-background) 0%,
+    var(--md-sys-color-background) 20%,
+    color-mix(in srgb, var(--md-sys-color-primary-container) 30%, transparent) 50%,
+    color-mix(in srgb, var(--md-sys-color-secondary-container) 35%, transparent) 80%,
+    var(--md-sys-color-background) 100%
+  );
+  transition: background-color 0.25s ease, background-image 0.25s ease;
+}
+
+html.dark .studio-ambient-background {
+  background-color: var(--md-sys-color-surface);
+  background-image: linear-gradient(
+    135deg,
+    var(--md-sys-color-surface) 0%,
+    var(--md-sys-color-surface-container-low) 30%,
+    var(--md-sys-color-surface-container) 70%,
+    var(--md-sys-color-surface) 100%
+  );
+}
+
+/* 纯白调色板下浅色模式保持 100% 纯白底，卡片靠 #F8FAFC 与描边、阴影分层。 */
+html[data-palette="white"]:not(.dark) .studio-ambient-background {
+  background-color: #FFFFFF;
+  background-image: none;
+}
+
+/* 氛围光斑 (右上 Primary 柔光 + 顶部 Tertiary 微光 + 左下 Secondary 漫射) */
+.studio-ambient-glows {
+  background-image:
+    radial-gradient(
+      circle at 92% 8%,
+      color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent) 0%,
+      color-mix(in srgb, var(--md-sys-color-primary) 4%, transparent) 40%,
+      transparent 70%
+    ),
+    radial-gradient(
+      circle at 40% 5%,
+      color-mix(in srgb, var(--md-sys-color-tertiary) 8%, transparent) 0%,
+      transparent 65%
+    ),
+    radial-gradient(
+      circle at 6% 92%,
+      color-mix(in srgb, var(--md-sys-color-secondary) 4%, transparent) 0%,
+      transparent 60%
+    );
+  background-repeat: no-repeat;
+  transition: background-image 0.25s ease;
+}
+
+html.dark .studio-ambient-glows {
+  background-image:
+    radial-gradient(
+      circle at 92% 8%,
+      color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent) 0%,
+      color-mix(in srgb, var(--md-sys-color-primary) 5%, transparent) 40%,
+      transparent 70%
+    ),
+    radial-gradient(
+      circle at 40% 5%,
+      color-mix(in srgb, var(--md-sys-color-tertiary) 10%, transparent) 0%,
+      transparent 65%
+    ),
+    radial-gradient(
+      circle at 6% 92%,
+      color-mix(in srgb, var(--md-sys-color-secondary) 8%, transparent) 0%,
+      transparent 60%
+    );
+}
+
+html[data-palette="white"]:not(.dark) .studio-ambient-glows {
+  display: none;
+}

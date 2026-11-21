@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 const { resolveAccountTier, isPaidTier, resolveTierGroup } = await import(
-  '../src/screens/Accounts/tierResolver.ts'
+  '../src/domain/quota/tierResolver.ts'
 );
 const { resolveAccountTierSortRank, sortAccountsByTier } = await import(
   '../src/screens/Accounts/tierBadge.ts'

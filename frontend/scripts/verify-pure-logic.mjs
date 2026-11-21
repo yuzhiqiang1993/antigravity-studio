@@ -17,7 +17,7 @@ const FRONTEND = resolve(HERE, '..');
 
 /** 收集源码树中可独立加载的纯逻辑模块（无 JSX/无 DOM 依赖）。 */
 const CASES_DIRS = [
-  'src/screens/Usage/lib',
+  'src/domain/usage',
   'src/screens/Activity',
   'src/components/lib',
   'src/screens/Overview',
@@ -52,7 +52,7 @@ async function loadModule(relPath) {
 
 async function main() {
   // ---------- usageNumberFormatter ----------
-  const fmt = await loadModule('src/screens/Usage/lib/usageNumberFormatter.ts');
+  const fmt = await loadModule('src/domain/usage/usageNumberFormatter.ts');
 
   check('fmt.zh 10000', fmt.formatTokens(10000), '1 万');
   check('fmt.zh 12345', fmt.formatTokens(12345), '1.23 万');
@@ -75,7 +75,7 @@ async function main() {
   check('date invalid', fmt.formatShortDate('bad'), 'bad');
 
   // ---------- chartGeometry ----------
-  const geo = await loadModule('src/screens/Usage/lib/chartGeometry.ts');
+  const geo = await loadModule('src/domain/usage/chartGeometry.ts');
   const set = (s) => [...s].sort((a, b) => a - b);
 
   check('axis empty', set(geo.calculateVisibleAxisIndices(0, 800)), []);
@@ -147,7 +147,7 @@ async function main() {
   check('damped zero base', mq.calculateDampedMarqueeSpeed(1000, 0, 4.5), 0);
 
   // ---------- Models 页 providerUtils ----------
-  const prov = await loadModule('src/screens/Models/providerUtils.ts');
+  const prov = await loadModule('src/domain/model/providerUtils.ts');
 
   // ---------- Accounts displaySorter ----------
   const accountsSorter = await loadModule('src/screens/Accounts/displaySorter.ts');
@@ -502,7 +502,7 @@ async function main() {
   check('preset blank', prov.detectPresetId('', provPresets), null);
 
   // ---------- endpointClassifier ----------
-  const ep = await loadModule('src/screens/Activity/endpointClassifier.ts');
+  const ep = await loadModule('src/domain/activity/endpointClassifier.ts');
   check('ep grep_search', ep.classifyAgentAction('grep_search'), 'code_search');
   check('ep run_command', ep.classifyAgentAction('run_command'), 'command_exec');
   check('ep invoke_subagent', ep.classifyAgentAction('invoke_subagent'), 'subagent');
@@ -564,6 +564,11 @@ async function main() {
   };
   const zhKeys = dictKeys('src/i18n/zh_CN.ts');
   const enKeys = dictKeys('src/i18n/en_US.ts');
+  const domainLocales = ['common', 'overview', 'accounts', 'models', 'sessions', 'activity', 'usage', 'settings', 'tray'];
+  for (const domain of domainLocales) {
+    for (const key of dictKeys(`src/i18n/locales/zh-CN/${domain}.ts`)) zhKeys.add(key);
+    for (const key of dictKeys(`src/i18n/locales/en-US/${domain}.ts`)) enKeys.add(key);
+  }
   // 各攻坚线增量词条（l5_*/l6_*）在运行时合并进同一字典，校验必须一并纳入，
   // 否则新增分区词条会被误判为悬空键。
   const incrementalDirs = ['l5_sessions', 'l5_activity', 'l5_usage', 'l6_settings', 'l6_global'];
@@ -625,7 +630,7 @@ async function main() {
   }
 
   // ---------- 拓扑卡片聚合键 ----------
-  const topo = await loadModule('src/screens/Overview/types.ts');
+  const topo = await loadModule('src/domain/topology/types.ts');
   const mkSession = (over) => ({
     sessionId: 'sess-1',
     sourceHost: 'app',
@@ -853,17 +858,22 @@ async function main() {
   try {
     // 只执行页面的保存回调，不加载 React 页面或连接桌面 RPC。
     const modelMapper = await loadModule('src/screens/Models/configMapper.ts');
-    const modelsSource = ts.createSourceFile('ModelsScreen.tsx',
-      readFileSync(join(FRONTEND, 'src/screens/Models/ModelsScreen.tsx'), 'utf8'),
-      ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
     let saveInitializer;
-    const findSaveHandler = (node) => {
-      if (ts.isVariableDeclaration(node) && node.name.getText(modelsSource) === 'handleSaveProvider') {
-        saveInitializer = node.initializer.getText(modelsSource);
-      }
-      ts.forEachChild(node, findSaveHandler);
-    };
-    findSaveHandler(modelsSource);
+    for (const relPath of [
+      'src/screens/Models/ModelsScreen.tsx',
+      'src/screens/Models/hooks/useProviderCrudActions.ts',
+    ]) {
+      const modelsSource = ts.createSourceFile(relPath,
+        readFileSync(join(FRONTEND, relPath), 'utf8'),
+        ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+      const findSaveHandler = (node) => {
+        if (ts.isVariableDeclaration(node) && node.name.getText(modelsSource) === 'handleSaveProvider') {
+          saveInitializer = node.initializer.getText(modelsSource);
+        }
+        ts.forEachChild(node, findSaveHandler);
+      };
+      findSaveHandler(modelsSource);
+    }
     if (!saveInitializer) throw new Error('ModelsScreen.handleSaveProvider not found');
     const saveHandlerCode = ts.transpileModule(`const handler = ${saveInitializer};`, {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
@@ -1011,19 +1021,30 @@ async function main() {
       const sourceFile = (path) => ts.createSourceFile(path,
         readFileSync(join(FRONTEND, path), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
       const screen = sourceFile('src/screens/Accounts/AccountsScreen.tsx');
-      const dialog = sourceFile('src/screens/Accounts/dialogs/AccountPoolRelayConfigDialog.tsx');
-      const compileDeclarations = (source, names, context) => {
+      const screenSources = [
+        screen,
+        sourceFile('src/screens/Accounts/hooks/useRelayConfigActions.ts'),
+      ];
+      const dialogSources = [
+        sourceFile('src/screens/Accounts/dialogs/RelayStrategySidebar.tsx'),
+        sourceFile('src/screens/Accounts/dialogs/RelayCandidatePoolSection.tsx'),
+        sourceFile('src/screens/Accounts/dialogs/AccountPoolRelayConfigDialog.tsx'),
+      ];
+      const compileDeclarations = (sourceOrSources, names, context) => {
+        const sources = Array.isArray(sourceOrSources) ? sourceOrSources : [sourceOrSources];
         const declarations = new Map();
-        const visit = (node) => {
-          if (ts.isVariableDeclaration(node) && names.includes(node.name.getText(source))) {
-            declarations.set(node.name.getText(source), `const ${node.name.getText(source)} = ${node.initializer.getText(source)};`);
-          }
-          if (ts.isFunctionDeclaration(node) && names.includes(node.name?.text)) {
-            declarations.set(node.name.text, node.getText(source));
-          }
-          ts.forEachChild(node, visit);
-        };
-        visit(source);
+        for (const source of sources) {
+          const visit = (node) => {
+            if (ts.isVariableDeclaration(node) && names.includes(node.name.getText(source))) {
+              declarations.set(node.name.getText(source), `const ${node.name.getText(source)} = ${node.initializer.getText(source)};`);
+            }
+            if (ts.isFunctionDeclaration(node) && names.includes(node.name?.text)) {
+              declarations.set(node.name.text, node.getText(source).replace(/^export\s+/, ''));
+            }
+            ts.forEachChild(node, visit);
+          };
+          visit(source);
+        }
         const code = names.map((name) => {
           if (!declarations.has(name)) throw new Error('Relay declaration not found: ' + name);
           return declarations.get(name);
@@ -1033,11 +1054,11 @@ async function main() {
         } }).outputText;
         return new Function(...Object.keys(context), js + `\nreturn { ${names.join(', ')} };`)(...Object.values(context));
       };
-      const relayTypes = await loadModule('src/screens/Accounts/types.ts');
-      const relayLogic = await loadModule('src/screens/Accounts/dialogs/accountPoolRelayLogic.ts');
-      const modelDispatchLogic = await loadModule('src/screens/Accounts/dialogs/modelDispatchLogic.ts');
-      const capabilities = await loadModule('src/screens/Accounts/modelCapabilities.ts');
-      const argonQuota = await loadModule('src/screens/Accounts/argonQuota.ts');
+      const relayTypes = await loadModule('src/domain/quota/types.ts');
+      const relayLogic = await loadModule('src/domain/quota/accountPoolRelayLogic.ts');
+      const modelDispatchLogic = await loadModule('src/domain/quota/modelDispatchLogic.ts');
+      const capabilities = await loadModule('src/domain/quota/modelCapabilities.ts');
+      const argonQuota = await loadModule('src/domain/quota/argonQuota.ts');
       const tierBadge = await loadModule('src/screens/Accounts/tierBadge.ts');
       const strategies = await loadModule('src/utils/accountPoolStrategy.ts');
       const relayError = new Error('fake relay disk full');
@@ -1068,7 +1089,7 @@ async function main() {
       check('relay IPC forwards the caller revision', writes[0], [initial, configRevision]);
       writes.length = 0;
       const t = (key, args) => args?.error ? `${key}: ${args.error}` : key;
-      const renderScreenHandlers = () => compileDeclarations(screen, [
+      const renderScreenHandlers = () => compileDeclarations(screenSources, [
         'saveRelayConfig', 'handleQuickRelaySave', 'handleSelectStrategy',
         'handleToggleModelDispatch', 'handleToggleRelayEnabled', 'handleUpdateCandidateMinPercent',
       ], {
@@ -1076,6 +1097,7 @@ async function main() {
         accounts: [{ id: 'a' }, { id: 'b' }],
         relayDisableReason: null,
         hasModelDispatchRules: modelDispatchLogic.hasModelDispatchRules,
+        openModelDispatchDialog: (focusId) => effects.push(['openModelDispatch', focusId]),
         setRelayDialogDraft: (draft) => effects.push(['draft', draft]),
         setShowRelayConfigModal: (open) => effects.push(['modal', open]),
         accountPoolStrategyLabel: strategies.accountPoolStrategyLabel,
@@ -1132,16 +1154,33 @@ async function main() {
         return [slots[index], (value) => { slots[index] = typeof value === 'function' ? value(slots[index]) : value; }];
       };
       const useRef = (value) => useState(() => ({ current: value }))[0];
-      const React = { useEffect: () => {}, createElement: (type, props, ...children) =>
-        ({ type, props: { ...props, children: children.flat(Infinity) } }) };
+      const useReducer = (reducer, initArg, init) => {
+        const [state, setState] = useState(() => (init ? init(initArg) : initArg));
+        return [state, (action) => setState((prev) => reducer(prev, action))];
+      };
+      const React = {
+        useEffect: () => {},
+        createElement: (type, props, ...children) => {
+          const flatChildren = children.flat(Infinity);
+          if (typeof type === 'function' && (type.name === 'RelayStrategySidebar' || type.name === 'RelayCandidatePoolSection')) {
+            return type({ ...props, children: flatChildren });
+          }
+          return { type, props: { ...props, children: flatChildren } };
+        },
+      };
       const leaves = Object.fromEntries(['Route', 'Check', 'Search', 'TriangleAlert', 'Info', 'ChevronDown',
         'StudioDialogScaffold', 'StudioButton', 'StudioSwitch', 'StudioTooltip', 'StudioSelect', 'FilterChip', 'EmptyCandidate', 'QuotaPill', 'RankBadge']
         .map((name) => [name, name]));
-      const { AccountPoolRelayConfigDialog: Dialog } = compileDeclarations(dialog,
-        ['normalizeExcludedIDs', 'STRATEGY_DETAILS', 'COOLDOWNS', 'AccountPoolRelayConfigDialog'], {
-          ...relayTypes, ...relayLogic, ...modelDispatchLogic, ...capabilities, ...argonQuota, ...tierBadge, ...strategies, ...leaves, React, useState, useRef,
+      const latestRequestGuardMod = await loadModule('src/utils/latestRequestGuard.ts');
+      const { AccountPoolRelayConfigDialog: Dialog } = compileDeclarations(dialogSources,
+        ['normalizeExcludedIDs', 'STRATEGY_DETAILS', 'COOLDOWNS', 'createInitialRelayDialogDraft', 'relayDialogDraftReducer', 'RelayStrategySidebar', 'RelayCandidatePoolSection', 'AccountPoolRelayConfigDialog'], {
+          ...relayTypes, ...relayLogic, ...modelDispatchLogic, ...capabilities, ...argonQuota, ...tierBadge, ...strategies, ...leaves,
+          ...latestRequestGuardMod, React, useState, useReducer, useRef,
           useMemo: (factory) => factory(), useEffect: () => {}, useTranslation: () => ({ t }), runConfigSave, configSaveErrorMessage,
-          StudioApi: { getOfficialCatalog: async () => ({ models: [] }), getAccountPoolCooldownScopes: async () => ({}) },
+          StudioApi: {
+            getOfficialCatalog: async () => ({ models: [] }),
+            evaluateModelDispatch: async () => ({ series_options: [], availability: {} }),
+          },
           StudioEvents: { onAccountPoolServingChanged: () => () => {}, onActivityLogAppended: () => () => {} },
           useModelStore: Object.assign((selector) => selector({ officialCatalog: { models: [] } }), { getState: () => ({ ensureAvailableOfficialCatalog: async () => {} }) }),
           ModelDispatchConfigSection: 'ModelDispatchConfigSection',
@@ -1886,7 +1925,7 @@ async function main() {
   check('gateway rejects NaN', gw.resolveGatewayPort(NaN, NaN), 8321);
 
   // ---------- Models 官方模型分组（M2 同名跨家族复合键隔离） ----------
-  const grouping = await loadModule('src/screens/Models/grouping.ts');
+  const grouping = await loadModule('src/domain/model/grouping.ts');
   const isolatedGroups = grouping.groupOfficialModels([
     {
       catalogModelId: 'gemini-alpha-low',
@@ -2005,7 +2044,7 @@ async function main() {
   check('wake progress status mapped', mappedProgress.states.a.geminiAssignedStatus, 'AVAILABLE');
 
   // ---------- Accounts 接力池候选逻辑 ----------
-  const relay = await loadModule('src/screens/Accounts/dialogs/accountPoolRelayLogic.ts');
+  const relay = await loadModule('src/domain/quota/accountPoolRelayLogic.ts');
   const quotaSnapshot = (accountId, {
     geminiFive = 80,
     geminiWeekly = 80,
@@ -2171,7 +2210,7 @@ async function main() {
   );
 
   // ---------- 活动隐私展示 ----------
-  const activityPrivacy = await loadModule('src/screens/Activity/displayPrivacy.ts');
+  const activityPrivacy = await loadModule('src/domain/activity/displayPrivacy.ts');
   check(
     'activity email visible when privacy off',
     activityPrivacy.displayActivityEmail('alice@example.com', false, '默认账号'),
@@ -2189,7 +2228,7 @@ async function main() {
   );
 
   // ---------- 模型分流纯逻辑与策略校验 ----------
-  const dispatchLogic = await loadModule('src/screens/Accounts/dialogs/modelDispatchLogic.ts');
+  const dispatchLogic = await loadModule('src/domain/quota/modelDispatchLogic.ts');
   const poolStrategies = await loadModule('src/utils/accountPoolStrategy.ts');
   check(
     'account pool strategies are strictly 4-choose-1 and exclude MODEL_DISPATCH',
@@ -2336,15 +2375,6 @@ async function main() {
       'gpt-oss-120b:GPT-OSS 120B',
     ]
   );
-  check(
-    'accountSupportsSeriesSnapshot distinguishes supported, disabled and unknown',
-    [
-      dispatchLogic.accountSupportsSeriesSnapshot({ models: [{ id: 'claude-4.6-opus-high', disabled: false }] }, 'claude-4.6-opus'),
-      dispatchLogic.accountSupportsSeriesSnapshot({ models: [{ id: 'claude-4.6-opus-high', disabled: true }] }, 'claude-4.6-opus'),
-      dispatchLogic.accountSupportsSeriesSnapshot(undefined, 'claude-4.6-opus'),
-    ],
-    ['supported', 'disabled', 'unknown']
-  );
   const byAccount = dispatchLogic.buildPreferredModelsByAccountMap({
     'models/gemini-2.5-flash-high': ['a1', 'a2'],
     'gemini-4-argon': ['a1'],
@@ -2358,128 +2388,28 @@ async function main() {
     }
   );
 
-  // 模型优先账号：过滤并排除所有当前不可用账号（含 429 限流 / 熔断 / 失效 / 403 / 不支持 / 额度耗尽 / 移出池）
-  const flashOpt = { seriesKey: 'gemini-3.8-flash', family: 'gemini', aliases: ['gemini-3.8-flash-high'] };
-  const argonOpt = { seriesKey: 'gemini-4-argon', family: 'gemini', aliases: ['gemini-4-argon-high'] };
-  const claudeOpt = { seriesKey: 'claude-sonnet-4-6', family: 'claude', aliases: ['claude-sonnet-4-6'] };
-  const gptOssOpt = { seriesKey: 'gpt-oss-120b', family: 'other', aliases: ['gpt-oss-120b'] };
-  const healthyFlashSnap = {
-    ...quotaSnapshot('ok', { geminiFive: 80, geminiWeekly: 80, isPro: true }),
-    models: [
-      { id: 'gemini-3.8-flash-high', window: 'unknown', remainingFraction: 0, percentage: 0, isExhausted: false, disabled: false, agentSortOrder: 0 },
-      { id: 'gemini-4-argon-high', window: 'weekly', remainingFraction: 0.004, percentage: 0, isExhausted: false, disabled: false, agentSortOrder: 1 },
-      { id: 'claude-sonnet-4-6', window: 'unknown', remainingFraction: 0, percentage: 0, isExhausted: false, disabled: false, agentSortOrder: 2 },
-    ],
-    groups: [
-      {
-        family: 'gemini',
-        buckets: [
-          { id: 'g5', window: '5h', remainingFraction: 0.8, percentage: 80, isExhausted: false },
-          { id: 'gw', window: 'weekly', remainingFraction: 0.8, percentage: 80, isExhausted: false },
-        ],
-      },
-      {
-        id: 'gemini-argon',
-        family: 'gemini',
-        buckets: [
-          { id: 'aw', window: 'weekly', remainingFraction: 0.004, percentage: 0, isExhausted: false },
-        ],
-      },
-      {
-        family: 'claude',
-        buckets: [
-          { id: 'c5', window: '5h', remainingFraction: 0.9, percentage: 90, isExhausted: false },
-          { id: 'cw', window: 'weekly', remainingFraction: 0.9, percentage: 90, isExhausted: false },
-        ],
-      },
-    ],
+  // 后端权威 EvaluateModelDispatch 原因码消费（真实准入与冷却规则已下沉 Go pkg/pool/model_dispatch_eval.go）
+  const backendAvail = {
+    'gemini-3.8-flash': {
+      ok: { available: true },
+      cd: { available: false, reason_code: 'rate_limited' },
+      ex: { available: false, reason_code: 'quota_exhausted' },
+      unsup: { available: false, reason_code: 'model_unsupported' },
+      unknown: { available: false, reason_code: 'unexpected_future_code' },
+    },
   };
   check(
-    'dispatch availability allows healthy Pro account and preserves rounded-0% positive Argon balance',
+    'resolveBackendDispatchUnavailableReason reads authoritative backend codes and honors local excluded draft',
     [
-      dispatchLogic.resolveDispatchAccountUnavailableReason(account('ok', 'ok@test.com'), healthyFlashSnap, flashOpt),
-      dispatchLogic.resolveDispatchAccountUnavailableReason(account('ok', 'ok@test.com'), healthyFlashSnap, argonOpt),
-      dispatchLogic.resolveDispatchAccountUnavailableReason(account('ok', 'ok@test.com'), healthyFlashSnap, claudeOpt),
+      dispatchLogic.resolveBackendDispatchUnavailableReason(backendAvail, 'gemini-3.8-flash', 'ok'),
+      dispatchLogic.resolveBackendDispatchUnavailableReason(backendAvail, 'gemini-3.8-flash', 'ok', new Set(['ok'])),
+      dispatchLogic.resolveBackendDispatchUnavailableReason(backendAvail, 'gemini-3.8-flash', 'cd'),
+      dispatchLogic.resolveBackendDispatchUnavailableReason(backendAvail, 'gemini-3.8-flash', 'ex'),
+      dispatchLogic.resolveBackendDispatchUnavailableReason(backendAvail, 'gemini-3.8-flash', 'unsup'),
+      dispatchLogic.resolveBackendDispatchUnavailableReason(backendAvail, 'gemini-3.8-flash', 'unknown'),
+      dispatchLogic.resolveBackendDispatchUnavailableReason(null, 'gemini-3.8-flash', 'ok'),
     ],
-    [null, null, null]
-  );
-  check(
-    'dispatch availability excludes excluded, invalid credential, 403 forbidden, error, 429 rate-limited, unsupported and exhausted accounts',
-    [
-      dispatchLogic.resolveDispatchAccountUnavailableReason(account('ex', 'ex@test.com'), healthyFlashSnap, flashOpt, { excludedIDs: new Set(['ex']) }),
-      dispatchLogic.resolveDispatchAccountUnavailableReason(account('bad', 'bad@test.com', { has_usable_credential: false }), healthyFlashSnap, flashOpt),
-      dispatchLogic.resolveDispatchAccountUnavailableReason(account('exp', 'exp@test.com', { status: 'EXPIRED' }), healthyFlashSnap, flashOpt),
-      dispatchLogic.resolveDispatchAccountUnavailableReason(account('forb', 'forb@test.com'), { ...healthyFlashSnap, isForbidden: true }, flashOpt),
-      dispatchLogic.resolveDispatchAccountUnavailableReason(account('err', 'err@test.com'), { ...healthyFlashSnap, isError: true }, flashOpt),
-      dispatchLogic.resolveDispatchAccountUnavailableReason(account('cd-fam', 'cd@test.com'), healthyFlashSnap, flashOpt, {
-        cooldownScopesByAccount: { 'cd-fam': ['quota/gemini'] },
-      }),
-      dispatchLogic.resolveDispatchAccountUnavailableReason(account('cd-model', 'cdm@test.com'), healthyFlashSnap, flashOpt, {
-        cooldownScopesByAccount: { 'cd-model': ['model/gemini-3.8-flash-high'] },
-      }),
-      dispatchLogic.resolveDispatchAccountUnavailableReason(account('wake-429', 'w@test.com', { gemini_status: 'RATE_LIMITED' }), healthyFlashSnap, flashOpt),
-      dispatchLogic.resolveDispatchAccountUnavailableReason(
-        account('free', 'free@test.com', { profile: { tier: 'FREE' } }),
-        {
-          ...healthyFlashSnap,
-          isPro: false,
-          tier: 'FREE',
-          models: healthyFlashSnap.models.filter((m) => !m.id.includes('claude')),
-          groups: [healthyFlashSnap.groups[0]],
-        },
-        claudeOpt,
-      ),
-      dispatchLogic.resolveDispatchAccountUnavailableReason(account('omitted', 'om@test.com'), {
-        ...healthyFlashSnap,
-        models: [{ id: 'gemini-3.8-flash-high', disabled: false, agentSortOrder: 0 }],
-      }, argonOpt),
-      dispatchLogic.resolveDispatchAccountUnavailableReason(account('zero', 'z@test.com'), {
-        ...healthyFlashSnap,
-        groups: [
-          {
-            family: 'gemini',
-            buckets: [
-              { id: 'g5', window: '5h', remainingFraction: 0, percentage: 0, isExhausted: true },
-              { id: 'gw', window: 'weekly', remainingFraction: 0.8, percentage: 80, isExhausted: false },
-            ],
-          },
-          healthyFlashSnap.groups[1],
-        ],
-      }, flashOpt),
-      // GPT-OSS belongs to Claude pool in Go, so Claude 429 also blocks GPT-OSS while Gemini 429 stays isolated from independent Argon.
-      dispatchLogic.resolveDispatchAccountUnavailableReason(
-        account('gpt-cd', 'gpt@test.com'),
-        {
-          ...healthyFlashSnap,
-          models: [
-            ...healthyFlashSnap.models,
-            { id: 'gpt-oss-120b', window: 'unknown', remainingFraction: 0, percentage: 0, isExhausted: false, disabled: false, agentSortOrder: 3 },
-          ],
-        },
-        gptOssOpt,
-        {
-          cooldownScopesByAccount: { 'gpt-cd': ['quota/claude'] },
-        },
-      ),
-      dispatchLogic.resolveDispatchAccountUnavailableReason(account('argon-isolated', 'ai@test.com'), healthyFlashSnap, argonOpt, {
-        cooldownScopesByAccount: { 'argon-isolated': ['gemini'] },
-      }),
-    ],
-    [
-      'excluded',
-      'invalid_credential',
-      'invalid_credential',
-      'forbidden',
-      'error',
-      'rate_limited',
-      'rate_limited',
-      'rate_limited',
-      'model_unsupported',
-      'model_unsupported',
-      'quota_exhausted',
-      'rate_limited',
-      null,
-    ]
+    [null, 'excluded', 'rate_limited', 'quota_exhausted', 'model_unsupported', 'model_unsupported', null]
   );
 
   const tierBadge = await loadModule('src/screens/Accounts/tierBadge.ts');

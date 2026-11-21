@@ -4,17 +4,17 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { argonQuotaDisplay, isArgonQuota, standardQuotaGroups } from '../src/screens/Accounts/argonQuota.ts';
+import { argonQuotaDisplay, isArgonQuota, standardQuotaGroups } from '../src/domain/quota/argonQuota.ts';
 import {
   aggregateFamilyQuota,
   calculatePoolQuotaSummaries,
   formatQuotaPercent,
   normalizedDisplayGroups,
   resolveQuotaPercent,
-} from '../src/screens/Accounts/types.ts';
+} from '../src/domain/quota/types.ts';
 import { calculateAccountDiagnosis } from '../src/screens/Accounts/displaySorter.ts';
-import { familyQuotaBuckets, lowestQuota } from '../src/screens/Accounts/quotaBuckets.ts';
-import { relayAccountWeeklyPercentAcrossFamilies } from '../src/screens/Accounts/dialogs/accountPoolRelayLogic.ts';
+import { familyQuotaBuckets, lowestQuota } from '../src/domain/quota/quotaBuckets.ts';
+import { relayAccountWeeklyPercentAcrossFamilies } from '../src/domain/quota/accountPoolRelayLogic.ts';
 
 const now = 1_800_000_000;
 const bucket = (id, window, percentage = 80) => ({
@@ -219,8 +219,8 @@ test('Argon 耗尽计为零，未知和共享池不伪造独立周额度', () =>
 });
 
 // 渲染真实配额行，验证占位状态与真实耗尽的区别。
-const cardSource = readFileSync(new URL('../src/screens/Accounts/AccountCard.tsx', import.meta.url), 'utf8');
-const cardAST = ts.createSourceFile('AccountCard.tsx', cardSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const cardSource = readFileSync(new URL('../src/screens/Accounts/cards/AccountQuotaViews.tsx', import.meta.url), 'utf8');
+const cardAST = ts.createSourceFile('AccountQuotaViews.tsx', cardSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 let blockInitializer;
 function findBlock(node) {
   if (ts.isVariableDeclaration(node) && node.name.getText(cardAST) === 'RingQuotaRow') blockInitializer = node.initializer;
@@ -262,8 +262,10 @@ test('无额度显示待确认而非 0%，不残留重置时间；有无额度�
       assert.doesNotMatch(html, /暂不可用/);
     }
   }
-  assert.match(cardSource, /state\.modelTab === 'GEMINI' && \(/);
-  assert.match(cardSource, /const argonWeekly/);
+  const compactBodySource = readFileSync(new URL('../src/screens/Accounts/cards/AccountCompactCardBody.tsx', import.meta.url), 'utf8');
+  const vmSource = readFileSync(new URL('../src/screens/Accounts/cards/useAccountCardViewModel.tsx', import.meta.url), 'utf8');
+  assert.match(compactBodySource, /state\.modelTab === 'GEMINI' && \(/);
+  assert.match(vmSource, /const argonWeekly/);
 });
 
 test('真实耗尽仍保留重置时间；共享池不显示暂不可用', () => {

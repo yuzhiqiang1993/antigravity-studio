@@ -21,7 +21,7 @@ mock.module('../src/components/StudioDialogScaffold.tsx', () => ({
   },
 }));
 mock.module('../src/i18n/index.ts', () => ({ useTranslation: () => ({ s }) }));
-const { UpdateDialog, getUpdateAssetPresentation } = await import('../src/screens/Settings/dialogs/UpdateDialog.tsx');
+const { UpdateDialog, getUpdateAssetPresentation } = await import('../src/components/UpdateDialog.tsx');
 const {
   buildUpdateMetaParts,
   countLiveInFlightSessions,

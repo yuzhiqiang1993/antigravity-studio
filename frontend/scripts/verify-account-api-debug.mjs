@@ -156,14 +156,14 @@ test('formatting indents JSON and preserves non-JSON, partial and empty bodies',
 
 test('menu, parent and IPC wiring retain developer gates and no global refresh fallback', () => {
   const read = (path) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
-  const card = read('../src/screens/Accounts/AccountCard.tsx');
+  const card = read('../src/screens/Accounts/cards/AccountCardMenu.tsx');
   assert.match(card, /state\.isDebugMode && actions\.onDebugAPI/);
   assert.ok(card.indexOf('accountsDebugApiMenu') < card.indexOf('text={s.accountsDeleteThisTooltip}'));
   const screen = read('../src/screens/Accounts/AccountsScreen.tsx');
   assert.match(screen, /if \(!isDebugMode\) setDebugAccount\(null\)/);
   assert.match(screen, /isDebugMode && debugAccount && accounts\.some/);
   assert.match(screen, /key=\{debugAccount\.id\}/);
-  const bindings = read('../src/ipc/bindings.ts');
+  const bindings = read('../src/ipc/domains/account.ts');
   assert.match(bindings, /debugAccountAPI:[\s\S]*?StudioService\.debugAccountAPI\(accountId, endpoint\)/);
 });
 

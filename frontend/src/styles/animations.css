@@ -1,0 +1,265 @@
+/* ==========================================================================
+   Global Animation Keyframes & Unified Reduced-Motion Rules
+   ========================================================================== */
+
+/* 极克制的微点呼吸动画：仅用于真实在途状态圆点，严禁作用于整个徽章容器或文字 */
+@keyframes studio-dot-gentle {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+.studio-dot-gentle {
+  animation: studio-dot-gentle 2200ms ease-in-out infinite;
+}
+
+/* 表格/列表在途状态圆点的柔光脉冲环（限定微型圆点，reduced-motion 下静态保留弱光圈） */
+@keyframes studio-dot-ripple {
+  0% {
+    transform: scale(0.78);
+    opacity: 0.7;
+  }
+  75%, 100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+.studio-dot-ripple {
+  animation: studio-dot-ripple 1800ms cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.studio-ticker-enter {
+  animation: studio-ticker-enter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.studio-ticker-outgoing {
+  animation: studio-ticker-exit 150ms linear both;
+}
+
+@keyframes studio-ticker-enter {
+  from { opacity: 0; transform: translateX(6px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes studio-ticker-exit {
+  to { opacity: 0; transform: translateX(-6px); }
+}
+
+/* 骨架屏扫光 */
+@keyframes studio-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.studio-skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--md-sys-color-surface-container, #F8FAFC) 25%,
+    var(--md-sys-color-surface-container-highest, #E2E8F0) 50%,
+    var(--md-sys-color-surface-container, #F8FAFC) 75%
+  );
+  background-size: 200% 100%;
+  animation: studio-shimmer 1200ms linear infinite;
+}
+
+@keyframes studio-shimmer-sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.studio-shimmer-sweep {
+  animation: studio-shimmer-sweep 1400ms linear infinite;
+  will-change: transform;
+}
+
+/* 旋转加载 */
+@keyframes studio-rotate {
+  to { transform: rotate(360deg); }
+}
+
+.studio-spin {
+  animation: studio-rotate 800ms linear infinite;
+}
+
+/* 页面导航进入 */
+@keyframes studio-navigation-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.studio-navigation-enter {
+  animation: studio-navigation-enter 180ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+/* 卡片入场 */
+@keyframes studio-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.studio-card-enter {
+  animation: studio-card-enter 240ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+/* 卡片视图/模型模式切换时内容的平滑交叉淡入 */
+@keyframes studio-card-content-fade {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
+}
+
+.studio-card-content-fade {
+  animation: studio-card-content-fade 200ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+/* 刷新中的细进度条：不定长滑块循环平移，不改变布局 */
+@keyframes studio-progress-indeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(320%); }
+}
+
+.studio-progress-indeterminate {
+  animation: studio-progress-indeterminate 1100ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* 会话数据更新时的轻微高亮，帮助发现哪条变了 */
+@keyframes studio-card-flash {
+  0% {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 45%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+
+.studio-card-flash {
+  animation: studio-card-flash 900ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* 版本升级信标槽微动效（干脆短促、严禁无限闪烁） */
+@keyframes studio-beacon-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.studio-beacon-enter {
+  animation: studio-beacon-enter 200ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+/* 在途会话归零放行时的一次性柔和边框高亮（reduced-motion 下仅保留静态边框提亮） */
+.studio-beacon-ready-pulse {
+  border-color: var(--md-sys-color-primary) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--md-sys-color-primary) 20%, transparent);
+}
+
+/* Brand Mark 流光关键帧 */
+@keyframes studio-brand-sheen {
+  0% { opacity: 0; transform: translateX(-140%); }
+  16% { opacity: 0.9; }
+  72% { opacity: 0.9; }
+  100% { opacity: 0; transform: translateX(140%); }
+}
+
+@keyframes studio-brand-sheen-hover {
+  0% { opacity: 0; transform: translateX(-140%); }
+  16% { opacity: 0.9; }
+  72% { opacity: 0.9; }
+  100% { opacity: 0; transform: translateX(140%); }
+}
+
+/* 应用与系统偏好合并后覆盖所有 CSS 动效，包括 Tailwind、内联动画和 Portal。
+   不覆盖 transform/opacity 本身，保留开关位置、展开状态及静态状态提示。 */
+html[data-reduced-motion="true"],
+html[data-reduced-motion="true"] *,
+html[data-reduced-motion="true"] *::before,
+html[data-reduced-motion="true"] *::after {
+  animation: none !important;
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+  scroll-behavior: auto !important;
+  will-change: auto !important;
+}
+
+html[data-reduced-motion="true"] .studio-ticker-outgoing {
+  display: none;
+}
+
+html[data-reduced-motion="true"] .studio-progress-indeterminate {
+  width: 100%;
+}
+
+html[data-reduced-motion="true"] .studio-shimmer-sweep {
+  animation: none;
+  transform: translateX(0);
+}
+
+html[data-reduced-motion="true"] .studio-beacon-ready-pulse {
+  box-shadow: none;
+}
+
+/* 统一的系统级 prefers-reduced-motion 规则 */
+@media (prefers-reduced-motion: reduce) {
+  .studio-dot-gentle,
+  .studio-model-status-pulse,
+  .studio-ticker-enter,
+  .studio-card-flash,
+  .studio-card-enter,
+  .studio-navigation-enter {
+    animation: none;
+  }
+
+  .studio-dot-ripple {
+    animation: none;
+    opacity: 0.25;
+  }
+
+  .studio-marquee-orbit,
+  .studio-ticker-outgoing {
+    display: none;
+  }
+
+  [data-topo-card-key],
+  [data-topo-host] {
+    transition: none !important;
+  }
+
+  .studio-shimmer-sweep {
+    animation: none;
+    transform: translateX(0);
+  }
+
+  .studio-progress-indeterminate {
+    animation: none;
+    width: 100%;
+  }
+
+  .studio-skeleton-shimmer,
+  .studio-spin,
+  .studio-card-content-fade,
+  [style*="hub-radar-pulse"],
+  [style*="hub-orbit-spin"],
+  [style*="hub-blast-wave"],
+  [style*="hub-dot-pulse"],
+  .studio-beacon-enter {
+    animation: none !important;
+  }
+
+  .studio-brand-mark__sheen {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+}

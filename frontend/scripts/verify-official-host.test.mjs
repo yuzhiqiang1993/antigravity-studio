@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { useModelStore } from '../src/stores/useModelStore.ts';
 import { StudioApi } from '../src/ipc/bindings.ts';
-import { resolveAccountHostEmails } from '../src/screens/Accounts/accountActivity.ts';
+import { resolveAccountHostEmails } from '../src/domain/quota/accountActivity.ts';
 import {
   normalizeOfficialCatalogHostPreference,
   resolveOfficialCatalogHostState,

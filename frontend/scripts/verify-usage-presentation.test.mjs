@@ -6,15 +6,15 @@ import {
   resolveUsageDisplayState,
   toggleMultiFilterItem,
   toggleMultiFilterBatch,
-} from '../src/screens/Usage/lib/usageStatsController.ts';
-import { usageCostLabel, formatUsdAmount, formatUsageAxisLabel } from '../src/screens/Usage/lib/usageNumberFormatter.ts';
-import { downsampleBuckets, prepareUsageTrendBuckets } from '../src/screens/Usage/lib/chartGeometry.ts';
+} from '../src/domain/usage/usageStatsController.ts';
+import { usageCostLabel, formatUsdAmount, formatUsageAxisLabel } from '../src/domain/usage/usageNumberFormatter.ts';
+import { downsampleBuckets, prepareUsageTrendBuckets } from '../src/domain/usage/chartGeometry.ts';
 import {
   derivePricingSearchHint,
   candidateToCustomDraft,
   summarizePricingOverride,
   stripProviderScopePrefix,
-} from '../src/screens/Usage/lib/pricingOverrideUtils.ts';
+} from '../src/domain/usage/pricingOverrideUtils.ts';
 import { zhCN } from '../src/i18n/zh_CN.ts';
 import { enUS } from '../src/i18n/en_US.ts';
 

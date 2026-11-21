@@ -7,6 +7,7 @@ import { StudioService } from '../src/mygo.ts';
 import { useThemeStore } from '../src/stores/useThemeStore.ts';
 import { L6_GLOBAL_ZH, L6_GLOBAL_EN } from '../src/i18n/l6_global.ts';
 import { useOverviewStore } from '../src/stores/useOverviewStore.ts';
+import { useInFlightSessionStore } from '../src/stores/useInFlightSessionStore.ts';
 import { useHostCdpStore } from '../src/stores/useHostCdpStore.ts';
 import { useActivityViewStore } from '../src/stores/useActivityViewStore.ts';
 import {
@@ -23,22 +24,24 @@ import {
   supportsArgvDebugEnable,
 } from '../src/components/hostCdpLogic.ts';
 import { TopologyTickerBar } from '../src/screens/Overview/TopologyTickerBar.tsx';
-import { buildTickerAttributions } from '../src/screens/Overview/tickerAttribution.ts';
+import { buildTickerAttributions } from '../src/domain/topology/tickerAttribution.ts';
 import { HostChannelColumn, getCliInstallCommand, getCliLaunchCommand } from '../src/screens/Overview/components/HostChannelColumn.tsx';
 import { resolveModelBrand } from '../src/screens/Models/components/ModelBrand.tsx';
 import { SessionCompactColumn } from '../src/screens/Overview/components/SessionCompactColumn.tsx';
-import { HOST_OFFICIAL_URL, normalizeTopologySessions } from '../src/screens/Overview/types.ts';
+import { HOST_OFFICIAL_URL, normalizeTopologySessions } from '../src/domain/topology/types.ts';
 import { zhCN } from '../src/i18n/zh_CN.ts';
 
 const originalApi = { ...StudioApi };
 const originalService = { ...StudioService };
 const initialState = useOverviewStore.getState();
+const initialInFlightState = useInFlightSessionStore.getState();
 const initialHostCdpState = useHostCdpStore.getState();
 const initialActivityViewState = useActivityViewStore.getState();
 afterEach(() => {
   Object.assign(StudioApi, originalApi);
   Object.assign(StudioService, originalService);
   useOverviewStore.setState(initialState, true);
+  useInFlightSessionStore.setState(initialInFlightState, true);
   useHostCdpStore.setState(initialHostCdpState, true);
   useActivityViewStore.setState(initialActivityViewState, true);
 });
@@ -127,7 +130,7 @@ test('overview errors retain hosts and invalid host payloads do not block sessio
     await store.fetchOverviewData();
     assert.deepEqual(useOverviewStore.getState().hosts, installedHosts);
     assert.match(useOverviewStore.getState().hostsError, /GetOverviewData.hosts/);
-    assert.equal(useOverviewStore.getState().activeSessions[0].id, 'live');
+    assert.equal(useInFlightSessionStore.getState().activeSessions[0].id, 'live');
   }
   StudioService.getOverviewData = async () => { throw new Error('overview bridge error'); };
   await store.fetchOverviewData();
@@ -151,7 +154,7 @@ test('host writes share freshness across both endpoints without suppressing over
   oldOverview.resolve({ hosts: [{ type: 'app', is_installed: false }], topology_sessions: [{ id: 'still-live' }] });
   await pendingOverview;
   assert.deepEqual(useOverviewStore.getState().hosts, installedHosts);
-  assert.equal(useOverviewStore.getState().activeSessions[0].id, 'still-live');
+  assert.equal(useInFlightSessionStore.getState().activeSessions[0].id, 'still-live');
 
   const oldHosts = deferred();
   StudioApi.getHosts = () => oldHosts.promise;
@@ -417,7 +420,7 @@ test('overview snapshots preserve in-flight proxy state while updating host deta
   await pendingOverview;
   assert.equal(useOverviewStore.getState().hosts[0].integration_state, 'MANAGED');
   assert.equal(useOverviewStore.getState().hosts[0].version, '2');
-  assert.equal(useOverviewStore.getState().activeSessions[0].id, 'live');
+  assert.equal(useInFlightSessionStore.getState().activeSessions[0].id, 'live');
   rpc.resolve();
   await operation;
 });

@@ -28,8 +28,8 @@ test('single-account copy reads credentials on demand without relying on redacte
   const failure = new Error('account has no usable token');
   getAccountToken.mockRejectedValueOnce(failure);
   await assert.rejects(StudioApi.getAccountToken('missing'), (error) => error === failure);
-  const screen = readFileSync(new URL('../src/screens/Accounts/AccountsScreen.tsx', import.meta.url), 'utf8');
-  const action = screen.slice(screen.indexOf('onCopyToken: async'), screen.indexOf('onDelete: () => handleDeleteAccount'));
+  const actions = readFileSync(new URL('../src/screens/Accounts/useAccountActions.tsx', import.meta.url), 'utf8');
+  const action = actions.slice(actions.indexOf('const handleCopyToken'), actions.indexOf('const handleCopyEmail'));
   assert.match(action, /await StudioApi\.getAccountToken\(acc\.id\)/);
   assert.doesNotMatch(action, /acc\.tokens/);
 });
@@ -71,7 +71,8 @@ test('account menu selects a format before copying or saving and does not copy e
   assert.match(screen, /exportAccountCount=\{exportAccountCount\}/);
   assert.match(screen, /accountCount=\{exportAccountCount\}/);
   assert.doesNotMatch(screen, /handleCopyAllEmails/);
-  const action = screen.slice(screen.indexOf('const handleAccountExport'), screen.indexOf('const unimportedHostEmail'));
+  const actions = readFileSync(new URL('../src/screens/Accounts/useAccountActions.tsx', import.meta.url), 'utf8');
+  const action = actions.slice(actions.indexOf('const handleAccountExport'), actions.indexOf('const handleCopyToken'));
   assert.match(action, /await StudioApi\.exportAccountsForFormat\(format\)/);
   assert.match(action, /copyTextToClipboard\(content,/);
   assert.match(action, /await StudioApi\.exportAccountsToFile\(format, title\)/);

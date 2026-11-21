@@ -6,31 +6,40 @@ import ts from 'typescript';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as icons from 'lucide-react';
-import * as accountTypes from '../src/screens/Accounts/types.ts';
-import * as capabilities from '../src/screens/Accounts/modelCapabilities.ts';
+import * as accountTypes from '../src/domain/quota/types.ts';
+import * as capabilities from '../src/domain/quota/modelCapabilities.ts';
 import * as availability from '../src/screens/Accounts/accountModelAvailability.ts';
-import * as accountActivity from '../src/screens/Accounts/accountActivity.ts';
+import * as accountActivity from '../src/domain/quota/accountActivity.ts';
 import * as accountRelayBadges from '../src/screens/Accounts/accountRelayBadges.ts';
-import * as argonQuota from '../src/screens/Accounts/argonQuota.ts';
+import * as argonQuota from '../src/domain/quota/argonQuota.ts';
 import * as sorter from '../src/screens/Accounts/displaySorter.ts';
 import * as activePromotionTracker from '../src/screens/Accounts/activePromotionTracker.ts';
-import * as quotaBuckets from '../src/screens/Accounts/quotaBuckets.ts';
+import * as quotaBuckets from '../src/domain/quota/quotaBuckets.ts';
 import * as tierBadge from '../src/screens/Accounts/tierBadge.ts';
-import * as relayLogic from '../src/screens/Accounts/dialogs/accountPoolRelayLogic.ts';
-import * as modelDispatchLogic from '../src/screens/Accounts/dialogs/modelDispatchLogic.ts';
+import * as relayLogic from '../src/domain/quota/accountPoolRelayLogic.ts';
+import * as modelDispatchLogic from '../src/domain/quota/modelDispatchLogic.ts';
 import * as strategies from '../src/utils/accountPoolStrategy.ts';
 import * as configSave from '../src/utils/configSave.ts';
+import { createLatestRequestGuard } from '../src/utils/latestRequestGuard.ts';
 import { zhCN } from '../src/i18n/zh_CN.ts';
 import { enUS } from '../src/i18n/en_US.ts';
-import { resolveTierGroup } from '../src/screens/Accounts/tierResolver.ts';
+import { resolveTierGroup } from '../src/domain/quota/tierResolver.ts';
 
 // Runs real component code with only shared control/animation leaves replaced.
 // This is markup and event regression coverage, not browser layout/visual validation.
-function compile(file, names, context) {
-  const source = ts.createSourceFile(file, readFileSync(new URL(`../src/screens/Accounts/${file}`, import.meta.url), 'utf8'),
-    ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const code = source.statements.filter((node) => !ts.isImportDeclaration(node) && !ts.isExportDeclaration(node) && !ts.isExportAssignment(node))
-    .map((node) => node.getText(source)).join('\n').replace(/^export\s+(?:default\s+)?/gm, '');
+function compile(fileOrFiles, names, context) {
+  const files = Array.isArray(fileOrFiles) ? fileOrFiles : [fileOrFiles];
+  const code = files
+    .map((file) => {
+      const source = ts.createSourceFile(file, readFileSync(new URL(`../src/screens/Accounts/${file}`, import.meta.url), 'utf8'),
+        ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+      return source.statements
+        .filter((node) => !ts.isImportDeclaration(node) && !ts.isExportDeclaration(node) && !ts.isExportAssignment(node))
+        .map((node) => node.getText(source))
+        .join('\n')
+        .replace(/^export\s+(?:default\s+)?/gm, '');
+    })
+    .join('\n');
   const js = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React } }).outputText;
   return new Function(...Object.keys(context), `${js}\nreturn {${names.join(',')}};`)(...Object.values(context));
 }
@@ -51,7 +60,15 @@ const base = { React, useState: React.useState, useMemo: React.useMemo, useRef: 
   ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...accountRelayBadges, ...argonQuota, ...sorter, ...quotaBuckets, ...tierBadge, ...relayLogic, ...modelDispatchLogic, ...strategies, ...configSave,
   useTranslation, ...animations, StudioAnimatedIcon,
 };
-const { AccountCardComponent: Card } = compile('AccountCard.tsx', ['AccountCardComponent'], {
+const { AccountCardComponent: Card } = compile([
+  'cards/AccountCardBadges.tsx',
+  'cards/AccountQuotaViews.tsx',
+  'cards/AccountCardMenu.tsx',
+  'cards/useAccountCardViewModel.tsx',
+  'cards/AccountFullCardBody.tsx',
+  'cards/AccountCompactCardBody.tsx',
+  'AccountCard.tsx',
+], ['AccountCardComponent'], {
   ...base, StudioTooltip: ({ text, children }) => React.createElement('span', { title: text }, children),
   StudioMarqueeBorder: ({ enabled, dualComet, primaryColor, secondaryColor, beamRatio, children, className }) => React.createElement('div', {
     'data-serving': enabled, 'data-beams': enabled ? dualComet ? 2 : 1 : 0,
@@ -287,34 +304,46 @@ test('Claude cards do not gain the embedded Argon row', () => {
   assert.ok(!html.includes(enUS.accountsArgonWeekly));
 });
 
+const SCREEN_FILES = [
+  'AccountsScreen.tsx',
+  'hooks/useAccountsDialogState.ts',
+  'hooks/useAccountSwitchAction.ts',
+  'hooks/useAccountsRuntimeSync.ts',
+  'hooks/useRelayConfigActions.ts',
+  'hooks/useAccountsListPipeline.ts',
+];
+
 function screenValues(names, context) {
-  const file = 'AccountsScreen.tsx';
-  const source = ts.createSourceFile(file, readFileSync(new URL(`../src/screens/Accounts/${file}`, import.meta.url), 'utf8'),
-    ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const declarations = new Map();
-  const visit = (node) => {
-    if (ts.isVariableDeclaration(node) && names.includes(node.name.getText(source))) {
-      declarations.set(node.name.getText(source), `const ${node.name.getText(source)} = ${node.initializer.getText(source)};`);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
+  for (const file of SCREEN_FILES) {
+    const source = ts.createSourceFile(file, readFileSync(new URL(`../src/screens/Accounts/${file}`, import.meta.url), 'utf8'),
+      ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const visit = (node) => {
+      if (ts.isVariableDeclaration(node) && names.includes(node.name.getText(source))) {
+        declarations.set(node.name.getText(source), `const ${node.name.getText(source)} = ${node.initializer.getText(source)};`);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
   const js = ts.transpileModule(names.map((name) => declarations.get(name)).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const deps = { ...base, useMemo: (fn) => fn(), resolveTierGroup, suppressedHostSyncEmails: [], ...context };
   return new Function(...Object.keys(deps), `${js}\nreturn {${names.join(',')}};`)(...Object.values(deps));
 }
 
 function screenEffect(marker, context) {
-  const source = ts.createSourceFile('AccountsScreen.tsx', readFileSync(new URL('../src/screens/Accounts/AccountsScreen.tsx', import.meta.url), 'utf8'),
-    ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   let callback;
-  const visit = (node) => {
-    if (ts.isCallExpression(node) && node.expression.getText(source) === 'useEffect' && node.arguments[0]?.getText(source).includes(marker)) {
-      callback = node.arguments[0].getText(source);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
+  for (const file of SCREEN_FILES) {
+    const source = ts.createSourceFile(file, readFileSync(new URL(`../src/screens/Accounts/${file}`, import.meta.url), 'utf8'),
+      ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const visit = (node) => {
+      if (ts.isCallExpression(node) && node.expression.getText(source) === 'useEffect' && node.arguments[0]?.getText(source).includes(marker)) {
+        callback = node.arguments[0].getText(source);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
   assert.ok(callback, `missing effect: ${marker}`);
   const js = ts.transpileModule(`const effect = ${callback};`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const deps = { ...base, ...context };
@@ -328,42 +357,30 @@ const deferred = () => {
 };
 const flushPromises = () => new Promise((done) => setImmediate(done));
 
-test('mount overview snapshot cannot overwrite a received in-flight event, including an empty event', async () => {
-  for (const timing of ['snapshot-only', 'before-sync', 'during-overview', 'after-cleanup']) {
-    const sync = deferred(), overview = deferred(), callbacks = {};
-    let activeSessions = [];
-    const latest = [{ session_id: 'new', flow_phase: 'THINKING', routing_strategy: 'ROUND_ROBIN' }];
-    const old = [{ session_id: 'old', flow_phase: 'THINKING', routing_strategy: 'FAILOVER_RELAY' }];
-    const noop = () => {};
-    const StudioEvents = Object.fromEntries(['onAccountPoolServingChanged', 'onActiveSessions', 'onHostStatusChanged',
-      'onHostActiveEmailsChanged', 'onClaudeScreeningProgress', 'onAccountWakeProgress'].map((name) => [name, (callback) => {
-      callbacks[name] = callback;
-      return noop;
-    }]));
-    const effect = screenEffect('StudioEvents.onActiveSessions', {
-      refreshServingState: async () => {}, StudioEvents,
-      refreshHostActiveEmails: async () => {}, hostEmailSnapshotVersion: { current: 0 },
-      useOverviewStore: { getState: () => ({ fetchHosts: async () => {} }) },
-      StudioApi: { syncHostAccounts: () => sync.promise, getOverviewData: () => overview.promise,
-        getHostActiveEmails: async () => ({ ide: '', app_cli: '' }),
-        getClaudeScreeningProgress: async () => null, getAccountWakeProgress: async () => null },
-      setActiveSessions: (next) => { activeSessions = typeof next === 'function' ? next(activeSessions) : next; },
-      setHostActiveEmails: noop, setClaudeScreeningProgress: noop, setAccountWakeProgress: noop,
-    });
-    const cleanup = effect();
-    if (timing === 'before-sync') callbacks.onActiveSessions(latest);
-    sync.resolve();
-    await flushPromises();
-    if (timing === 'during-overview') {
-      callbacks.onActiveSessions(latest);
-      callbacks.onActiveSessions([]);
-    }
-    if (timing === 'after-cleanup') cleanup();
-    overview.resolve({ topology_sessions: old });
-    await flushPromises();
-    assert.deepEqual(activeSessions, timing === 'snapshot-only' ? old : timing === 'before-sync' ? latest : []);
-    cleanup();
-  }
+test('mount overview sync delegates to shared overview/in-flight stores without duplicate session listeners', async () => {
+  const sync = deferred(), callbacks = {};
+  let overviewFetches = 0;
+  const noop = () => {};
+  const StudioEvents = Object.fromEntries(['onAccountPoolServingChanged', 'onHostStatusChanged',
+    'onHostActiveEmailsChanged', 'onClaudeScreeningProgress', 'onAccountWakeProgress'].map((name) => [name, (callback) => {
+    callbacks[name] = callback;
+    return noop;
+  }]));
+  const effect = screenEffect('StudioEvents.onHostActiveEmailsChanged', {
+    refreshServingState: async () => {}, StudioEvents,
+    refreshHostActiveEmails: async () => {}, hostEmailSnapshotVersion: { current: 0 },
+    useOverviewStore: { getState: () => ({ fetchHosts: async () => {}, fetchOverviewData: async () => { overviewFetches++; } }) },
+    StudioApi: { syncHostAccounts: () => sync.promise,
+      getHostActiveEmails: async () => ({ ide: '', app_cli: '' }),
+      getClaudeScreeningProgress: async () => null, getAccountWakeProgress: async () => null },
+    setHostActiveEmails: noop, setClaudeScreeningProgress: noop, setAccountWakeProgress: noop,
+  });
+  const cleanup = effect();
+  sync.resolve();
+  await flushPromises();
+  assert.equal(overviewFetches, 1);
+  assert.equal(callbacks.onActiveSessions, undefined);
+  cleanup();
 });
 
 test('host-email clearing events invalidate pending snapshots and keep stopped stale hosts cleared', async () => {
@@ -377,17 +394,17 @@ test('host-email clearing events invalidate pending snapshots and keep stopped s
     StudioApi: { getHostActiveEmails: () => pending.promise },
   });
   const noop = () => {};
-  const StudioEvents = Object.fromEntries(['onAccountPoolServingChanged', 'onActiveSessions', 'onHostStatusChanged',
+  const StudioEvents = Object.fromEntries(['onAccountPoolServingChanged', 'onHostStatusChanged',
     'onHostActiveEmailsChanged', 'onClaudeScreeningProgress', 'onAccountWakeProgress'].map((name) => [name, (callback) => {
     callbacks[name] = callback;
     return noop;
   }]));
-  const effect = screenEffect('StudioEvents.onActiveSessions', {
+  const effect = screenEffect('StudioEvents.onHostActiveEmailsChanged', {
     refreshServingState: async () => {}, StudioEvents, refreshHostActiveEmails, hostEmailSnapshotVersion,
-    useOverviewStore: { getState: () => ({ fetchHosts: async () => {} }) },
-    StudioApi: { syncHostAccounts: async () => {}, getOverviewData: async () => null,
+    useOverviewStore: { getState: () => ({ fetchHosts: async () => {}, fetchOverviewData: async () => {} }) },
+    StudioApi: { syncHostAccounts: async () => {},
       getClaudeScreeningProgress: async () => null, getAccountWakeProgress: async () => null },
-    setActiveSessions: noop, setHostActiveEmails, setClaudeScreeningProgress: noop, setAccountWakeProgress: noop,
+    setHostActiveEmails, setClaudeScreeningProgress: noop, setAccountWakeProgress: noop,
   });
   const cleanup = effect();
   await flushPromises();
@@ -741,21 +758,46 @@ function dialogHarness() {
     if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial;
     return [slots[index], (value) => { slots[index] = typeof value === 'function' ? value(slots[index]) : value; }];
   };
+  const useReducer = (reducer, initArg, init) => {
+    const [state, setState] = useState(() => (init ? init(initArg) : initArg));
+    return [state, (action) => setState((prev) => reducer(prev, action))];
+  };
   const effects = [];
-  const mockReact = { ...React, useEffect: (effect, dependencies) => {
-    const index = cursor++;
-    const previous = slots[index];
-    slots[index] = dependencies;
-    if (!previous || dependencies.some((value, i) => !Object.is(value, previous[i]))) effects.push(effect);
-  } };
+  const mockReact = {
+    ...React,
+    createElement: (type, props, ...children) => {
+      if (typeof type === 'function' && (type.name === 'RelayStrategySidebar' || type.name === 'RelayCandidatePoolSection')) {
+        return type({ ...props, children });
+      }
+      return React.createElement(type, props, ...children);
+    },
+    useEffect: (effect, dependencies) => {
+      const index = cursor++;
+      const previous = slots[index];
+      slots[index] = dependencies;
+      if (!previous || dependencies.some((value, i) => !Object.is(value, previous[i]))) effects.push(effect);
+    },
+  };
   const leaves = Object.fromEntries(['StudioDialogScaffold', 'StudioButton', 'StudioSwitch', 'StudioTooltip', 'StudioSelect'].map((key) => [key, key]));
-  const { AccountPoolRelayConfigDialog: Dialog } = compile('dialogs/AccountPoolRelayConfigDialog.tsx', ['AccountPoolRelayConfigDialog'], {
-    ...base, ...leaves, React: mockReact, useState, useRef: (value) => useState(() => ({ current: value }))[0], useMemo: (fn) => fn(), useEffect: () => {},
-    StudioApi: { getOfficialCatalog: async () => ({ models: [] }), getAccountPoolCooldownScopes: async () => ({}) },
-    StudioEvents: { onAccountPoolServingChanged: () => () => {}, onActivityLogAppended: () => () => {} },
-    useModelStore: Object.assign((selector) => selector({ officialCatalog: { models: [] } }), { getState: () => ({ ensureAvailableOfficialCatalog: async () => {} }) }),
-    ModelDispatchConfigSection: () => null,
-  });
+  const { AccountPoolRelayConfigDialog: Dialog } = compile(
+    [
+      'dialogs/RelayStrategySidebar.tsx',
+      'dialogs/RelayCandidatePoolSection.tsx',
+      'dialogs/AccountPoolRelayConfigDialog.tsx',
+    ],
+    ['AccountPoolRelayConfigDialog'],
+    {
+      ...base, ...leaves, createLatestRequestGuard, React: mockReact, useState, useReducer,
+      useRef: (value) => useState(() => ({ current: value }))[0], useMemo: (fn) => fn(), useEffect: () => {},
+      StudioApi: {
+        getOfficialCatalog: async () => ({ models: [] }),
+        evaluateModelDispatch: async () => ({ series_options: [], availability: {} }),
+      },
+      StudioEvents: { onAccountPoolServingChanged: () => () => {}, onActivityLogAppended: () => () => {} },
+      useModelStore: Object.assign((selector) => selector({ officialCatalog: { models: [] } }), { getState: () => ({ ensureAvailableOfficialCatalog: async () => {} }) }),
+      ModelDispatchConfigSection: () => null,
+    },
+  );
   const account = (id, extra = {}) => ({ id, profile: { email: `${id}@example.test` }, has_usable_credential: true, ...extra });
   const props = { open: true, configRevision: 7, previewGroup: 'gemini', onPreviewGroupChange: () => {},
     onRefreshConfig: async () => ({ config: props.config, revision: props.configRevision }),
@@ -1430,7 +1472,7 @@ test('wake views omit channel tags like pixel, render unified Pro badge variants
 });
 
 test('shared Model Dispatch and Pro Benefits entries live in AccountsTopBar menu instead of AccountCardMenu', () => {
-  const { AccountCardMenu } = compile('AccountCard.tsx', ['AccountCardMenu'], {
+  const { AccountCardMenu } = compile('cards/AccountCardMenu.tsx', ['AccountCardMenu'], {
     ...base,
     StudioTooltip: ({ children }) => React.createElement(React.Fragment, null, children),
     StudioMarqueeBorder: ({ children }) => React.createElement('div', null, children),
@@ -1651,13 +1693,24 @@ test('ModelDispatchConfigSection filters unavailable and 429 accounts, limits bu
     },
   };
   const excludedIDs = new Set(['excluded']);
-  const cooldownScopesByAccount = { ratelimited: ['gemini-argon'] };
+  const availabilityBySeries = {
+    'gemini-4-argon': {
+      'ok-account': { available: true },
+      excluded: { available: false, reason_code: 'excluded' },
+      expired: { available: false, reason_code: 'invalid_credential' },
+      forbidden: { available: false, reason_code: 'forbidden' },
+      error: { available: false, reason_code: 'error' },
+      ratelimited: { available: false, reason_code: 'rate_limited' },
+      unsupported: { available: false, reason_code: 'model_unsupported' },
+      exhausted: { available: false, reason_code: 'quota_exhausted' },
+    },
+  };
 
   const cleanHtml = renderToStaticMarkup(React.createElement(SectionMarkup, {
     accounts,
     quotas,
     excludedIDs,
-    cooldownScopesByAccount,
+    availabilityBySeries,
     modelOptions,
     preferredAccounts: {},
     isPrivacyMode: false,
@@ -1673,7 +1726,7 @@ test('ModelDispatchConfigSection filters unavailable and 429 accounts, limits bu
     accounts,
     quotas,
     excludedIDs,
-    cooldownScopesByAccount,
+    availabilityBySeries,
     modelOptions,
     preferredAccounts: { 'gemini-4-argon': ['ok-account', 'ratelimited'] },
     isPrivacyMode: false,
@@ -1691,7 +1744,7 @@ test('ModelDispatchConfigSection filters unavailable and 429 accounts, limits bu
     accounts: unavailableAccounts,
     quotas,
     excludedIDs,
-    cooldownScopesByAccount,
+    availabilityBySeries,
     modelOptions,
     preferredAccounts: {},
     isPrivacyMode: false,
@@ -1721,7 +1774,7 @@ test('ModelDispatchConfigSection filters unavailable and 429 accounts, limits bu
       accounts,
       quotas,
       excludedIDs,
-      cooldownScopesByAccount,
+      availabilityBySeries,
       modelOptions,
       preferredAccounts,
       isPrivacyMode: false,

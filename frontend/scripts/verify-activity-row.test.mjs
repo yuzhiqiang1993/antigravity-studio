@@ -3,19 +3,19 @@ import { afterEach, spyOn, test } from 'bun:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { useActivityViewStore } from '../src/stores/useActivityViewStore.ts';
-import { ActivityClusterList } from '../src/screens/Activity/ActivityClusterList.tsx';
+import { ActivityClusterList } from '../src/components/activity/ActivityClusterList.tsx';
 import { ActivityMasterHeader } from '../src/screens/Activity/ActivityMasterHeader.tsx';
 import {
   buildSessionCopyTooltip,
   resolveCompactActionTier,
   resolveCompactGridLayout,
-} from '../src/screens/Activity/ActivityStreamRow.tsx';
+} from '../src/components/activity/ActivityStreamRow.tsx';
 import { L5_ACTIVITY_ZH, L5_ACTIVITY_EN } from '../src/i18n/l5_activity.ts';
-import { ActivityDetailDialog } from '../src/screens/Activity/ActivityDetailDialog.tsx';
+import { ActivityDetailDialog } from '../src/components/activity/ActivityDetailDialog.tsx';
 import * as dialogScaffold from '../src/components/StudioDialogScaffold.tsx';
 import { ActivityFilterDialog, EMPTY_FILTER, isFilterActive } from '../src/screens/Activity/ActivityFilterDialog.tsx';
-import { resolveActivityPurposeMeta, resolveActivityTokenMetrics } from '../src/screens/Activity/activityDetailHelpers.ts';
-import { calculateModelLatencyStats, summarizeModelLatencyStats } from '../src/screens/Models/latencyStats.ts';
+import { resolveActivityPurposeMeta, resolveActivityTokenMetrics } from '../src/domain/activity/activityDetailHelpers.ts';
+import { calculateModelLatencyStats, summarizeModelLatencyStats } from '../src/domain/model/latencyStats.ts';
 import { useModelStore } from '../src/stores/useModelStore.ts';
 import { useThemeStore } from '../src/stores/useThemeStore.ts';
 import {
@@ -25,22 +25,22 @@ import {
   activityAccountTooltip,
   activityPurposeSummary, parseActivityPurposeDetail,
   activityCompressionMetrics, activityCacheHitPercent,
-} from '../src/screens/Activity/activityRow.ts';
+} from '../src/domain/activity/activityRow.ts';
 import {
   resolveActivityEndpoint,
   resolveEndpointPhaseLabel,
   buildCompressionFilterLabels,
-} from '../src/screens/Activity/endpointClassifier.ts';
+} from '../src/domain/activity/endpointClassifier.ts';
 import {
   buildStreamRowFromActivityLog,
   buildStreamRowFromTickerDispatch,
-} from '../src/screens/Activity/streamRowBuilders.ts';
-import { groupActivityStreamRows } from '../src/screens/Activity/activityCluster.ts';
+} from '../src/domain/activity/streamRowBuilders.ts';
+import { groupActivityStreamRows } from '../src/domain/activity/activityCluster.ts';
 import {
   createListMotionTracker,
   resolveListMotionStep,
 } from '../src/hooks/useSmoothListMotion.ts';
-import { displayActivityEmail } from '../src/screens/Activity/displayPrivacy.ts';
+import { displayActivityEmail } from '../src/domain/activity/displayPrivacy.ts';
 
 const log = (patch = {}) => ({
   model_id: null, provider_name: null, model_identity_json: null, is_official_passthrough: false,

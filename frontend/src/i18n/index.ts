@@ -1,65 +1,19 @@
 import { useMemo, useCallback } from 'react';
 import { useThemeStore } from '../stores/useThemeStore';
-import { zhCN } from './zh_CN';
-import { enUS } from './en_US';
-import { L5_SESSIONS_ZH, L5_SESSIONS_EN } from './l5_sessions';
-import { L5_ACTIVITY_ZH, L5_ACTIVITY_EN } from './l5_activity';
-import { L5_USAGE_ZH, L5_USAGE_EN } from './l5_usage';
-import { L6_SETTINGS_ZH, L6_SETTINGS_EN } from './l6_settings';
-import { L6_GLOBAL_ZH, L6_GLOBAL_EN } from './l6_global';
-import type { I18nDictionary, I18nKey, TranslationParams, TranslationContext } from './types';
+import { ZH_DICT, EN_DICT, interpolateMessage } from './lookup.ts';
+import type { I18nDictionary, I18nKey, TranslationParams, TranslationContext } from './types.ts';
 
-export * from './types';
-export { zhCN } from './zh_CN';
-export { enUS } from './en_US';
-export { L5_SESSIONS_ZH, L5_SESSIONS_EN } from './l5_sessions';
-export { L5_ACTIVITY_ZH, L5_ACTIVITY_EN } from './l5_activity';
-export { L5_USAGE_ZH, L5_USAGE_EN } from './l5_usage';
-export { L6_SETTINGS_ZH, L6_SETTINGS_EN } from './l6_settings';
-export { L6_GLOBAL_ZH, L6_GLOBAL_EN } from './l6_global';
-
-/**
- * 合并后的完整词典。
- *
- * 基础词条位于 `zh_CN` / `en_US`，按业务模块拆分的补充词条位于 `l5_*.ts` / `l6_*.ts`。
- */
-const ZH_DICT = {
-  ...zhCN,
-  ...L5_SESSIONS_ZH,
-  ...L5_ACTIVITY_ZH,
-  ...L5_USAGE_ZH,
-  ...L6_SETTINGS_ZH,
-  ...L6_GLOBAL_ZH,
-} as unknown as I18nDictionary;
-
-const EN_DICT = {
-  ...enUS,
-  ...L5_SESSIONS_EN,
-  ...L5_ACTIVITY_EN,
-  ...L5_USAGE_EN,
-  ...L6_SETTINGS_EN,
-  ...L6_GLOBAL_EN,
-} as unknown as I18nDictionary;
-
-/**
- * 词条模板替换，支持三种占位符风格：
- *   - `$count`
- *   - `${seconds}`
- *   - `{{param}}`
- *
- * `$name` 使用词边界匹配，避免 `$count` 误伤 `$counts` 之类的前缀词。
- */
-function interpolate(str: string, params?: TranslationParams): string {
-  if (!params) return str;
-  return Object.entries(params).reduce((acc, [key, value]) => {
-    const raw = String(value);
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return acc
-      .replace(new RegExp(`\\{\\{${escaped}\\}\\}`, 'g'), () => raw)
-      .replace(new RegExp(`\\$\\{${escaped}\\}`, 'g'), () => raw)
-      .replace(new RegExp(`\\$${escaped}(?![A-Za-z0-9_])`, 'g'), () => raw);
-  }, str);
-}
+export * from './types.ts';
+export { ZH_DICT, EN_DICT, translateMessage, interpolateMessage } from './lookup.ts';
+export { zhCN } from './zh_CN.ts';
+export { enUS } from './en_US.ts';
+export { L5_SESSIONS_ZH, L5_SESSIONS_EN } from './l5_sessions.ts';
+export { L5_ACTIVITY_ZH, L5_ACTIVITY_EN } from './l5_activity.ts';
+export { L5_USAGE_ZH, L5_USAGE_EN } from './l5_usage.ts';
+export { L6_SETTINGS_ZH, L6_SETTINGS_EN } from './l6_settings.ts';
+export { L6_GLOBAL_ZH, L6_GLOBAL_EN } from './l6_global.ts';
+export { ZH_TRAY } from './locales/zh-CN/tray.ts';
+export { EN_TRAY } from './locales/en-US/tray.ts';
 
 /**
  * Reactive useTranslation Hook
@@ -74,8 +28,8 @@ export function useTranslation(): TranslationContext {
 
   const t = useCallback(
     (key: I18nKey, params?: TranslationParams): string => {
-      const str = (dict[key] as string) ?? (ZH_DICT[key] as string) ?? String(key);
-      return interpolate(str, params);
+      const str = dict[key] ?? ZH_DICT[key] ?? String(key);
+      return interpolateMessage(str, params);
     },
     [dict]
   );

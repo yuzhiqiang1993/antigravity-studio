@@ -5,11 +5,11 @@ import {
   hasCompressionPolicyChanged,
   resolveOfficialContextLimit,
   resolveThresholdSliderBounds,
-} from '../src/screens/Models/policyUtils.ts';
+} from '../src/domain/model/policyUtils.ts';
 import { mergeDiscoveredTokenLimit } from '../src/screens/Models/configMapper.ts';
-import { resolveModelContextProfile, resolveModelContextWindow } from '../src/utils/modelContextWindow.ts';
+import { resolveModelContextProfile, resolveModelContextWindow } from '../src/domain/model/contextWindow.ts';
 import { formatContextSummaryText, resolveContextLimitMeta, resolveContextUsage } from '../src/utils/contextBreakdown.ts';
-import { resolveGroupDefaultPolicy, resolveGroupPolicy } from '../src/screens/Models/grouping.ts';
+import { resolveGroupDefaultPolicy, resolveGroupPolicy } from '../src/domain/model/grouping.ts';
 
 test('official context uses the catalog window instead of smaller maxTokens', () => {
   assert.equal(resolveOfficialContextLimit({ contextWindow: 10000, maxTokens: 2000, inputTokenLimit: 10000 }), 10000);
@@ -247,6 +247,12 @@ test('Plan A resolves checkpointer working limit, physical window, threshold, an
         identity_resolution: 'DYNAMIC',
         max_tokens: 1048576,
         output_token_limit: 65536,
+        effective_context_profile: {
+          working_limit: 256000,
+          physical_limit: 1048576,
+          compression_threshold: 50000,
+          limit_kind: 'official_compression',
+        },
         compression_policy: {
           enabled: true,
           checkpoint_model: 'MODEL_PLACEHOLDER_M50',
@@ -275,7 +281,7 @@ test('Plan A resolves checkpointer working limit, physical window, threshold, an
     ],
   };
 
-  // 1. 官方 checkpointer 生效（256K 工作上限 / 50K 预备线 / 1.05M 物理窗口）
+  // 1. 直接消费后端 GetOfficialCatalog 注入的权威 effective_context_profile
   const officialProfile = resolveModelContextProfile('gemini-4-argon-medium', null, officialCatalog);
   assert.deepEqual(officialProfile, {
     workingLimit: 256000,
@@ -285,7 +291,21 @@ test('Plan A resolves checkpointer working limit, physical window, threshold, an
   });
   assert.equal(resolveModelContextWindow('gemini-4-argon-medium', null, officialCatalog), 256000);
 
-  // 2. 用户在 -high 变体上配置的自定义压缩策略，对同家族 -medium 生效（1B）
+  // 2. 直接消费后端 ResolveModelContextProfiles 返回的权威 4-Pass 结果（含 1B 家族自定义压缩与 BYOK 压缩）
+  const backendResolved = {
+    'gemini-4-argon-medium': {
+      working_limit: 500000,
+      physical_limit: 1048576,
+      compression_threshold: 120000,
+      limit_kind: 'custom_compression',
+    },
+    'custom-200k': {
+      working_limit: 120000,
+      physical_limit: 200000,
+      compression_threshold: 40000,
+      limit_kind: 'custom_compression',
+    },
+  };
   const customCfg = {
     compression_policy_assignments: [
       {
@@ -298,36 +318,14 @@ test('Plan A resolves checkpointer working limit, physical window, threshold, an
         },
       },
     ],
-    provider_model_bindings: [
-      {
-        binding_id: 'bind-200k',
-        provider_config_id: 'prov-custom',
-        provider_model_id: 'custom-200k',
-        canonical_model_id: null,
-        provider_vendor: 'custom',
-        display_name: 'Custom 200K',
-        identity_resolution: 'USER_EXPLICIT',
-        source: 'byok',
-        capabilities: { supports_streaming: true, supports_reasoning: false, supports_tools: true, supports_vision: false },
-        token_limits: {
-          context_window: 200000,
-          output_token_limit: 16000,
-          context_window_source: 'configured',
-          input_token_limit_source: 'unknown',
-          output_token_limit_source: 'configured',
-        },
-        compression_policy: {
-          ...officialCatalog.models[0].compression_policy,
-          max_token_limit: 120000,
-          token_threshold: 40000,
-          max_output_tokens: 16000,
-        },
-        enabled: true,
-      },
-    ],
   };
 
-  const customProfile = resolveModelContextProfile('gemini-4-argon-medium', customCfg, officialCatalog);
+  const customProfile = resolveModelContextProfile(
+    'gemini-4-argon-medium',
+    customCfg,
+    officialCatalog,
+    backendResolved,
+  );
   assert.deepEqual(customProfile, {
     workingLimit: 500000,
     physicalLimit: 1048576,
@@ -335,8 +333,12 @@ test('Plan A resolves checkpointer working limit, physical window, threshold, an
     limitKind: 'custom_compression',
   });
 
-  // 3. BYOK 自定义压缩策略生效且受物理窗口约束
-  const byokProfile = resolveModelContextProfile('custom-200k', customCfg, officialCatalog);
+  const byokProfile = resolveModelContextProfile(
+    'custom-200k',
+    customCfg,
+    officialCatalog,
+    backendResolved,
+  );
   assert.deepEqual(byokProfile, {
     workingLimit: 120000,
     physicalLimit: 200000,
