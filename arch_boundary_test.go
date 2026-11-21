@@ -35,13 +35,18 @@ func TestPackageDependencyBoundaries(t *testing.T) {
 			return err
 		}
 		if info.IsDir() {
+			if info.Name() == "testdata" {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
 		pkgDir := filepath.ToSlash(filepath.Dir(path))
-		forbidden, ok := forbiddenEdges[pkgDir]
+		// 子包沿用所属业务域的规则，拆目录不应改变允许的依赖方向。
+		domain, _, _ := strings.Cut(strings.TrimPrefix(pkgDir, "pkg/"), "/")
+		forbidden, ok := forbiddenEdges["pkg/"+domain]
 		if !ok {
 			return nil
 		}
