@@ -130,7 +130,8 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 | 仅检查 RPC 方法绑定一致性 | `bun run --cwd frontend check:bindings` |
 | 生成并检查绑定（先确认工作树差异，无需退出应用） | `task bindings` |
 | 针对性后端验证（例：调度包） | `go test ./pkg/pool -count=1 -timeout=180s` |
-| 全量 Go 测试 | `task test` |
+| 生产源码体量（文件最多 600 行、函数含闭包最多 120 行；按物理行计） | `task check:lines`，无需 Task 时运行 `go test ./scripts -run '^TestProductionSourceLines$' -count=1 -v` |
+| 全量 Go 测试（含体量门禁，需先安装前端依赖） | `task test` |
 | 并发核心包 race 检查 | `task test:race` |
 | MyGo 与 Go 静态检查 | `task vet` |
 | 普通生产安装包 | `task build`（`task package` 为别名；可传 `PLATFORM=darwin/arm64` 等目标） |
