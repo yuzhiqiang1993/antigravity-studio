@@ -1,13 +1,18 @@
 import { create } from 'zustand';
 import type { AppConfig, ProviderConfig } from '../types';
-import type { OfficialCatalogSnapshot } from '../mygo';
+import type { EffectiveContextProfile, OfficialCatalogSnapshot } from '../types/ipc';
 import { StudioApi } from '../ipc/bindings';
+import { useConfigStore } from './useConfigStore';
 
 let ensureAvailableCatalogInFlight: { version: number; promise: Promise<void> } | null = null;
 
 export interface ModelState {
+  /** 从 useConfigStore 唯一真源单向同步的配置镜像（保持既有调用方只读兼容）。 */
   config: AppConfig | null;
   officialCatalog: OfficialCatalogSnapshot | null;
+  /** 后端 `ResolveModelContextProfiles` 返回的权威上下文画像缓存（配置/目录变更时自动清空）。 */
+  resolvedContextProfiles: Record<string, EffectiveContextProfile>;
+  ensureContextProfiles: (modelIDs: string[]) => Promise<void>;
 
   fetchConfig: () => Promise<void>;
   catalogSource: string;
@@ -26,15 +31,16 @@ export interface ModelState {
   saveConfig: (cfg: AppConfig) => Promise<void>;
   saveProvider: (provider: ProviderConfig) => Promise<void>;
   deleteProvider: (providerId: string) => Promise<void>;
-  /** 按配置版本归并后端推送或已持久化的快照（不触发额外 RPC） */
+  /** 委托给 useConfigStore 按配置版本归并后端推送或已持久化快照。 */
   applyConfig: (cfg: AppConfig) => void;
-  /** 本地乐观补丁，用于开关类操作的即时 UI 反馈 */
+  /** 委托给 useConfigStore 本地乐观补丁，用于开关类操作的即时 UI 反馈。 */
   patchConfig: (patch: Partial<AppConfig>) => void;
 }
 
 export const useModelStore = create<ModelState>()((set, get) => ({
-  config: null,
+  config: useConfigStore.getState().config,
   officialCatalog: null,
+  resolvedContextProfiles: {},
   catalogSource: '',
   catalogVersion: 0,
   catalogReadSequence: 0,
@@ -43,15 +49,47 @@ export const useModelStore = create<ModelState>()((set, get) => ({
   catalogSuspended: false,
   catalogRefreshing: false,
 
-  setCatalogSource: (source) => {
-    if (source === get().catalogSource) return;
-    set((state) => ({ catalogSource: source, officialCatalog: null, catalogVersion: state.catalogVersion + 1, catalogRefreshing: false, catalogError: null }));
+  ensureContextProfiles: async (modelIDs: string[]) => {
+    const existing = get().resolvedContextProfiles;
+    const missing = Array.from(
+      new Set(modelIDs.map((id) => id.trim()).filter((id) => id && !existing[id])),
+    );
+    if (missing.length === 0) return;
+    const version = get().catalogVersion;
+    const configRev = get().config?.config_revision ?? 0;
+    const resolved = await StudioApi.resolveModelContextProfiles(missing);
+    if (
+      version !== get().catalogVersion ||
+      configRev !== (get().config?.config_revision ?? 0) ||
+      !resolved ||
+      Object.keys(resolved).length === 0
+    ) {
+      return;
+    }
+    set((state) => ({
+      resolvedContextProfiles: { ...state.resolvedContextProfiles, ...resolved },
+    }));
   },
 
-  suspendCatalog: (suspended) => set((state) => ({
-    catalogSuspended: suspended, officialCatalog: null,
-    catalogVersion: state.catalogVersion + 1, catalogRefreshing: false, catalogError: null,
-  })),
+  setCatalogSource: (source) => {
+    if (source === get().catalogSource) return;
+    set((state) => ({
+      catalogSource: source,
+      officialCatalog: null,
+      catalogVersion: state.catalogVersion + 1,
+      catalogRefreshing: false,
+      catalogError: null,
+    }));
+  },
+
+  suspendCatalog: (suspended) =>
+    set((state) => ({
+      catalogSuspended: suspended,
+      officialCatalog: null,
+      catalogVersion: state.catalogVersion + 1,
+      catalogRefreshing: false,
+      catalogError: null,
+    })),
 
   ensureOfficialCatalog: async (source, unavailableError) => {
     get().setCatalogSource(source);
@@ -62,8 +100,13 @@ export const useModelStore = create<ModelState>()((set, get) => ({
     }
     const state = get();
     // 已有匹配目录或本来源版本已尝试同步时，切页/就绪态变化不再次请求上游。
-    if (state.officialCatalog?.models.length || state.catalogRefreshing
-      || state.catalogSyncVersion === state.catalogVersion) return;
+    if (
+      state.officialCatalog?.models.length ||
+      state.catalogRefreshing ||
+      state.catalogSyncVersion === state.catalogVersion
+    ) {
+      return;
+    }
     await get().refreshOfficialCatalog();
   },
 
@@ -98,12 +141,7 @@ export const useModelStore = create<ModelState>()((set, get) => ({
   },
 
   fetchConfig: async () => {
-    try {
-      const config = await StudioApi.getConfig();
-      get().applyConfig(config);
-    } catch (e) {
-      console.error('[useModelStore] fetchConfig error:', e);
-    }
+    await useConfigStore.getState().fetchConfig();
   },
 
   fetchOfficialCatalog: async (version) => {
@@ -135,53 +173,63 @@ export const useModelStore = create<ModelState>()((set, get) => ({
   },
 
   saveConfig: async (cfg: AppConfig) => {
-    await StudioApi.saveConfig(cfg);
-    await get().fetchConfig();
+    await useConfigStore.getState().saveConfig(cfg);
   },
 
   saveProvider: async (provider: ProviderConfig) => {
-    const config = get().config;
+    const config = useConfigStore.getState().config ?? get().config;
     if (!config) return;
-    const existingProviders = config.providers || [];
-    const index = existingProviders.findIndex((p: any) => p.id === provider.id);
-    let updatedProviders: ProviderConfig[];
-    if (index >= 0) {
-      updatedProviders = [...existingProviders];
-      updatedProviders[index] = provider;
-    } else {
-      updatedProviders = [...existingProviders, provider];
+    if (!useConfigStore.getState().config) {
+      useConfigStore.setState({ config });
     }
-    const updatedConfig = { ...config, providers: updatedProviders };
-    await StudioApi.saveConfig(updatedConfig);
-    await get().fetchConfig();
+    await useConfigStore.getState().saveProvider(provider);
   },
 
   deleteProvider: async (providerId: string) => {
-    const config = get().config;
+    const config = useConfigStore.getState().config ?? get().config;
     if (!config || !config.providers) return;
-    const updatedProviders = config.providers.filter((p: any) => p.id !== providerId);
-    const updatedConfig = { ...config, providers: updatedProviders };
-    await StudioApi.saveConfig(updatedConfig);
-    await get().fetchConfig();
+    if (!useConfigStore.getState().config) {
+      useConfigStore.setState({ config });
+    }
+    await useConfigStore.getState().deleteProvider(providerId);
   },
 
   applyConfig: (cfg: AppConfig) => {
     if (!cfg) return;
-    set((state) => {
-      if ((cfg.config_revision ?? 0) < (state.config?.config_revision ?? 0)) return state;
-      const changed = state.config?.official_catalog_host !== cfg.official_catalog_host
-        || state.config?.official_catalog_account_id !== cfg.official_catalog_account_id;
-      return changed
-        ? { config: cfg, officialCatalog: null, catalogVersion: state.catalogVersion + 1, catalogRefreshing: false, catalogError: null }
-        : { config: cfg };
-    });
+    // 同步单测中直接 setState 写入 useModelStore.config 的基线，防止版本号判断出现偏差
+    const localRevision = get().config?.config_revision ?? 0;
+    const storeRevision = useConfigStore.getState().config?.config_revision ?? 0;
+    if (localRevision > storeRevision && get().config) {
+      useConfigStore.setState({ config: get().config });
+    }
+    useConfigStore.getState().applyConfig(cfg);
   },
 
   patchConfig: (patch: Partial<AppConfig>) => {
-    set((state) => {
-      if (!state.config) return state;
-      const next = { ...state.config, ...patch };
-      return { config: next };
-    });
+    if (!useConfigStore.getState().config && get().config) {
+      useConfigStore.setState({ config: get().config });
+    }
+    useConfigStore.getState().patchConfig(patch);
   },
 }));
+
+// 单向订阅唯一真源 useConfigStore：同步配置镜像并在官方目录来源变化时使目录缓存失效。
+useConfigStore.subscribe((nextState, prevState) => {
+  const nextCfg = nextState.config;
+  if (nextCfg === prevState.config) return;
+  useModelStore.setState((state) => {
+    const changed =
+      state.config?.official_catalog_host !== nextCfg?.official_catalog_host ||
+      state.config?.official_catalog_account_id !== nextCfg?.official_catalog_account_id;
+    return changed
+      ? {
+          config: nextCfg,
+          officialCatalog: null,
+          resolvedContextProfiles: {},
+          catalogVersion: state.catalogVersion + 1,
+          catalogRefreshing: false,
+          catalogError: null,
+        }
+      : { config: nextCfg, resolvedContextProfiles: {} };
+  });
+});

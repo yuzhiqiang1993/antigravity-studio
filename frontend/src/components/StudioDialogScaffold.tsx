@@ -53,6 +53,15 @@ export interface StudioDialogScaffoldProps {
  * 6. 向导支持：bare 模式支持多步向导完全自定义内嵌面板，统一继承 Backdrop、卡片基底与平滑进场动效；
  * 7. 交互响应：Esc 关闭（可配置 disableEscapeKey）、点击遮罩关闭（可禁用）、打开自动聚焦。
  */
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(',');
+
 export const StudioDialogScaffold: React.FC<StudioDialogScaffoldProps> = ({
   title,
   onDismiss,
@@ -77,9 +86,47 @@ export const StudioDialogScaffold: React.FC<StudioDialogScaffoldProps> = ({
   const cardRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    const previouslyFocused =
+      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     const timer = requestAnimationFrame(() => setVisible(true));
     cardRef.current?.focus();
-    return () => cancelAnimationFrame(timer);
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return;
+      const container = cardRef.current;
+      if (!container) return;
+      const focusables = Array.from(
+        container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+      ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+      if (focusables.length === 0) {
+        event.preventDefault();
+        container.focus();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey) {
+        if (active === first || active === container || !container.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !container.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      cancelAnimationFrame(timer);
+      document.removeEventListener('keydown', handleKeyDown);
+      if (previouslyFocused && previouslyFocused.isConnected) {
+        previouslyFocused.focus();
+      }
+    };
   }, []);
 
   const resolvedMaxHeight =

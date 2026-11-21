@@ -1,9 +1,8 @@
 import { create } from 'zustand';
 import type { AccountInfo, AccountQuotaSnapshot } from '../types';
 import { StudioApi } from '../ipc/bindings';
-import type { QuotaRefreshResult, QuotaRefreshState } from '../mygo';
-import type { AccountModelTab, AccountsSortMode, AccountsSortDirection } from '../screens/Accounts/types';
-import type { TierFilterValue } from '../screens/Accounts/tierResolver';
+import type { QuotaRefreshResult, QuotaRefreshState } from '../types/ipc';
+import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 
 export interface AccountState {
   accounts: AccountInfo[];
@@ -16,24 +15,6 @@ export interface AccountState {
   isRefreshingAll: boolean;
   refreshingAccountIds: Set<string>;
   quotaRefreshStates: Record<string, QuotaRefreshState>;
-
-  /** 账号页面：模型族分段 (Gemini / Claude)，切页后保留 */
-  modelTab: AccountModelTab;
-  /** 账号页面：搜索关键词，切页后保留 */
-  searchQuery: string;
-  /** 账号页面：标签筛选，切页后保留 */
-  selectedTag: string | null;
-  /** 账号页面：层级筛选，切页后保留 */
-  tierFilter: TierFilterValue;
-  /** 账号页面：排序模式，切页后保留 */
-  sortMode: AccountsSortMode;
-  /** 账号页面：排序方向，切页后保留 */
-  sortDirection: AccountsSortDirection;
-
-  isRelayModalOpen: boolean;
-  isSwitchModalOpen: boolean;
-  isAnomalyModalOpen: boolean;
-  anomalyAccount: AccountInfo | null;
 
   fetchAccounts: () => Promise<void>;
   fetchCustomTags: () => Promise<void>;
@@ -50,25 +31,15 @@ export interface AccountState {
   setPrimaryAccount: (id: string) => Promise<void>;
   deleteAccount: (id: string) => Promise<void>;
   saveAccount: (account: AccountInfo) => Promise<void>;
-
-  setModelTab: (tab: AccountModelTab) => void;
-  setSearchQuery: (query: string) => void;
-  setSelectedTag: (tag: string | null) => void;
-  setTierFilter: (value: TierFilterValue) => void;
-  setSortMode: (mode: AccountsSortMode) => void;
-  setSortDirection: (direction: AccountsSortDirection) => void;
-  setRelayModalOpen: (open: boolean) => void;
-  setSwitchModalOpen: (open: boolean) => void;
-  setAnomalyModalOpen: (open: boolean, account?: AccountInfo | null) => void;
 }
 
 export const useAccountStore = create<AccountState>()((set, get) => {
-  let accountsRequest = 0;
-  let customTagsRequest = 0;
-  let suppressedHostSyncRequest = 0;
-  let accountListVersion = 0;
+  const accountsGuard = createLatestRequestGuard();
+  const customTagsGuard = createLatestRequestGuard();
+  const suppressedHostSyncGuard = createLatestRequestGuard();
+  const accountListVersionGuard = createLatestRequestGuard();
+  const refreshStatesGuard = createLatestRequestGuard();
   let quotaReadTask: Promise<void> | null = null;
-  let refreshStatesRequest = 0;
   let refreshAllTask: Promise<Record<string, QuotaRefreshResult>> | null = null;
   const accountTasks = new Map<string, Promise<QuotaRefreshResult>>();
 
@@ -159,48 +130,39 @@ export const useAccountStore = create<AccountState>()((set, get) => {
     isRefreshingAll: false,
     refreshingAccountIds: new Set<string>(),
     quotaRefreshStates: {},
-    modelTab: 'GEMINI',
-    searchQuery: '',
-    selectedTag: null,
-    tierFilter: 'ALL',
-    sortMode: 'DEFAULT',
-    sortDirection: 'DESC',
-
-    isRelayModalOpen: false,
-    isSwitchModalOpen: false,
-    isAnomalyModalOpen: false,
-    anomalyAccount: null,
 
     fetchAccounts: async () => {
-      const request = ++accountsRequest;
-      const version = accountListVersion;
+      const request = accountsGuard.next();
+      const version = accountListVersionGuard.current();
       set({ loading: true });
       try {
         const accounts = await StudioApi.getAccounts();
-        if (request === accountsRequest && version === accountListVersion) set({ accounts });
+        if (accountsGuard.isCurrent(request) && accountListVersionGuard.isCurrent(version)) {
+          set({ accounts });
+        }
       } catch (error) {
         // 读取失败保留已有账号，不把传输错误当作空快照。
         console.error('[useAccountStore] fetchAccounts error:', error);
       } finally {
-        if (request === accountsRequest) set({ loading: false });
+        if (accountsGuard.isCurrent(request)) set({ loading: false });
       }
     },
 
     fetchCustomTags: async () => {
-      const request = ++customTagsRequest;
+      const request = customTagsGuard.next();
       try {
         const customTags = await StudioApi.getCustomTags();
-        if (request === customTagsRequest) set({ customTags });
+        if (customTagsGuard.isCurrent(request)) set({ customTags });
       } catch (error) {
         console.error('[useAccountStore] fetchCustomTags error:', error);
       }
     },
 
     fetchSuppressedHostSyncEmails: async () => {
-      const request = ++suppressedHostSyncRequest;
+      const request = suppressedHostSyncGuard.next();
       try {
         const suppressedHostSyncEmails = await StudioApi.getSuppressedHostSyncEmails();
-        if (request === suppressedHostSyncRequest) set({ suppressedHostSyncEmails });
+        if (suppressedHostSyncGuard.isCurrent(request)) set({ suppressedHostSyncEmails });
       } catch (error) {
         console.error('[useAccountStore] fetchSuppressedHostSyncEmails error:', error);
       }
@@ -228,11 +190,11 @@ export const useAccountStore = create<AccountState>()((set, get) => {
     },
 
     fetchQuotaRefreshStates: async () => {
-      const request = ++refreshStatesRequest;
+      const request = refreshStatesGuard.next();
       const statesAtRead = get().quotaRefreshStates;
       try {
         const incoming = await StudioApi.getQuotaRefreshStates();
-        if (request !== refreshStatesRequest) return;
+        if (!refreshStatesGuard.isCurrent(request)) return;
         set((state) => {
           const quotaRefreshStates = { ...state.quotaRefreshStates };
           for (const [id, next] of Object.entries(incoming)) {
@@ -258,7 +220,7 @@ export const useAccountStore = create<AccountState>()((set, get) => {
     },
 
     applyAccountList: (accounts) => {
-      accountListVersion++;
+      accountListVersionGuard.invalidate();
       set({ accounts });
     },
 
@@ -321,16 +283,5 @@ export const useAccountStore = create<AccountState>()((set, get) => {
       await StudioApi.saveAccount(account);
       await get().fetchAccounts();
     },
-
-    setModelTab: (modelTab) => set({ modelTab }),
-    setSearchQuery: (searchQuery) => set({ searchQuery }),
-    setSelectedTag: (selectedTag) => set({ selectedTag }),
-    setTierFilter: (tierFilter) => set({ tierFilter }),
-    setSortMode: (sortMode) => set({ sortMode }),
-    setSortDirection: (sortDirection) => set({ sortDirection }),
-    setRelayModalOpen: (isRelayModalOpen) => set({ isRelayModalOpen }),
-    setSwitchModalOpen: (isSwitchModalOpen) => set({ isSwitchModalOpen }),
-    setAnomalyModalOpen: (isAnomalyModalOpen, anomalyAccount = null) =>
-      set({ isAnomalyModalOpen, anomalyAccount }),
   };
 });

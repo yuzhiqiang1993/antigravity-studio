@@ -1,5 +1,5 @@
-import type { ContextBreakdown } from '../mygo';
-import type { ContextLimitKind, ModelContextProfile } from './modelContextWindow';
+import type { ContextBreakdown } from '../types/ipc';
+import type { ContextLimitKind, ModelContextProfile } from '../domain/model/contextWindow';
 
 export interface ContextCategoryItem {
   key: 'system_prompt' | 'tools' | 'messages' | 'mcp' | 'skills';

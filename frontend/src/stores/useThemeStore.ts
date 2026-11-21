@@ -1,10 +1,34 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import type { AppConfig } from '../types';
 import { type ThemePaletteId, normalizePaletteId } from '../theme/tokens';
 import { applyTheme } from '../theme/applyTheme';
 import { StudioApi } from '../ipc/bindings';
 import { notify } from './useNotificationStore';
 import { configSaveErrorMessage, runConfigSave } from '../utils/configSave';
+import { translateMessage } from '../i18n/lookup';
+
+interface ThemeConfigBridge {
+  getCurrentConfig: () => AppConfig | null;
+  applyConfig: (cfg: AppConfig) => void;
+  refreshConfig: () => Promise<AppConfig | null>;
+}
+
+let themeConfigBridge: ThemeConfigBridge | null = null;
+
+/** 由 useConfigStore 在初始化时注册，避免 Store 间循环依赖。 */
+export function registerThemeConfigBridge(bridge: ThemeConfigBridge): void {
+  themeConfigBridge = bridge;
+}
+
+async function persistThemePatch(patch: Partial<AppConfig>): Promise<void> {
+  const baseConfig = themeConfigBridge?.getCurrentConfig() ?? (await StudioApi.getConfig());
+  const nextConfig = { ...baseConfig, ...patch };
+  await StudioApi.saveConfig(nextConfig);
+  if (themeConfigBridge) {
+    await themeConfigBridge.refreshConfig();
+  }
+}
 
 export interface ThemeState {
   themeMode: 'system' | 'light' | 'dark';
@@ -35,42 +59,47 @@ export const useThemeStore = create<ThemeState>()(
 
       setThemeMode: async (themeMode) => {
         await runConfigSave(
-          async () => {
-            const cfg = await StudioApi.getConfig();
-            await StudioApi.saveConfig({ ...cfg, theme_mode: themeMode });
-          },
+          () => persistThemePatch({ theme_mode: themeMode }),
           () => {
             set({ themeMode });
             applyTheme(themeMode, get().palette);
           },
-          (error) => notify.error(`保存主题失败: ${configSaveErrorMessage(error)}`),
+          (error) =>
+            notify.error(
+              translateMessage(get().language, 'storeSaveThemeFailed', {
+                error: configSaveErrorMessage(error),
+              }),
+            ),
         );
       },
 
       setPalette: async (palette) => {
         const normalized = normalizePaletteId(palette);
         await runConfigSave(
-          async () => {
-            const cfg = await StudioApi.getConfig();
-            await StudioApi.saveConfig({ ...cfg, theme_palette: normalized });
-          },
+          () => persistThemePatch({ theme_palette: normalized }),
           () => {
             set({ palette: normalized });
             applyTheme(get().themeMode, normalized);
           },
-          (error) => notify.error(`保存配色失败: ${configSaveErrorMessage(error)}`),
+          (error) =>
+            notify.error(
+              translateMessage(get().language, 'storeSavePaletteFailed', {
+                error: configSaveErrorMessage(error),
+              }),
+            ),
         );
       },
 
       setLanguage: async (language) => {
         await runConfigSave(
-          async () => {
-            const cfg = await StudioApi.getConfig();
-            // Keep backend config language in sync for system tray / menubar
-            await StudioApi.saveConfig({ ...cfg, language });
-          },
+          () => persistThemePatch({ language }),
           () => set({ language }),
-          (error) => notify.error(`保存语言失败: ${configSaveErrorMessage(error)}`),
+          (error) =>
+            notify.error(
+              translateMessage(get().language, 'storeSaveLanguageFailed', {
+                error: configSaveErrorMessage(error),
+              }),
+            ),
         );
       },
 
@@ -79,27 +108,48 @@ export const useThemeStore = create<ThemeState>()(
       },
 
       syncFromConfig: (cfg) => {
+        const current = get();
         const updates: Partial<ThemeState> = {};
-        if (cfg.theme_mode && (cfg.theme_mode === 'system' || cfg.theme_mode === 'light' || cfg.theme_mode === 'dark')) {
+        if (
+          cfg.theme_mode &&
+          (cfg.theme_mode === 'system' || cfg.theme_mode === 'light' || cfg.theme_mode === 'dark') &&
+          cfg.theme_mode !== current.themeMode
+        ) {
           updates.themeMode = cfg.theme_mode;
         }
         if (cfg.theme_palette) {
-          updates.palette = normalizePaletteId(cfg.theme_palette);
+          const normalized = normalizePaletteId(cfg.theme_palette);
+          if (normalized !== current.palette) {
+            updates.palette = normalized;
+          }
         }
-        if (cfg.language && (cfg.language === 'zh-CN' || cfg.language === 'en-US')) {
+        if (
+          cfg.language &&
+          (cfg.language === 'zh-CN' || cfg.language === 'en-US') &&
+          cfg.language !== current.language
+        ) {
           updates.language = cfg.language;
         }
-        if (typeof cfg.reduce_motion === 'boolean') {
+        if (typeof cfg.reduce_motion === 'boolean' && cfg.reduce_motion !== current.reduceMotion) {
           updates.reduceMotion = cfg.reduce_motion;
         }
-        set(updates);
+        if (Object.keys(updates).length > 0) {
+          set(updates);
+        }
         const state = get();
         applyTheme(state.themeMode, state.palette);
       },
 
       initTheme: async () => {
         try {
-          const cfg = await StudioApi.getConfig();
+          const cached = themeConfigBridge?.getCurrentConfig();
+          if (cached) {
+            get().syncFromConfig(cached);
+            return;
+          }
+          const cfg = themeConfigBridge
+            ? await themeConfigBridge.refreshConfig()
+            : await StudioApi.getConfig();
           if (cfg) {
             get().syncFromConfig(cfg);
             return;
@@ -118,6 +168,6 @@ export const useThemeStore = create<ThemeState>()(
           applyTheme(state.themeMode, state.palette);
         }
       },
-    }
-  )
+    },
+  ),
 );

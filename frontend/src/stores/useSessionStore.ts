@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import type { SessionItem } from '../types';
 import { StudioApi } from '../ipc/bindings';
 import { notify } from './useNotificationStore';
+import { useThemeStore } from './useThemeStore';
+import { translateMessage } from '../i18n/lookup';
 
 export interface SessionState {
   sessions: SessionItem[];
@@ -48,7 +50,9 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
       })
       .catch((err) => {
         console.error('[useSessionStore] fetchSessions error:', err);
-        const message = err?.message || '获取会话列表失败';
+        const message =
+          err?.message ||
+          translateMessage(useThemeStore.getState().language, 'storeFetchSessionsFailed');
         set({ sessionsError: message });
         notify.error(message);
       })

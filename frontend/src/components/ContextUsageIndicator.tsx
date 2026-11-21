@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Sparkles, X } from 'lucide-react';
-import type { ContextBreakdown } from '../mygo';
+import type { ContextBreakdown } from '../types/ipc';
 import { useTranslation } from '../i18n';
 import { StudioTooltip } from './StudioTooltip';
 import {
@@ -11,7 +11,7 @@ import {
   resolveContextUsage,
   type ResolvedContextUsage,
 } from '../utils/contextBreakdown';
-import type { ModelContextProfile } from '../utils/modelContextWindow';
+import type { ModelContextProfile } from '../domain/model/contextWindow';
 
 export interface ContextUsageCardBodyProps {
   usage: ResolvedContextUsage;

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { clsx } from 'clsx';
 import { ChevronDown, Zap } from 'lucide-react';
-import type { TitleModelOption } from '../mygo';
+import type { TitleModelOption } from '../types/ipc';
 import { useTranslation } from '../i18n';
 import { StudioDropdownMenu, StudioDropdownMenuItem } from './StudioMenu';
 import { buildOptimizeModelChoices, type OptimizeModelChoice } from './hostCdpLogic';

@@ -1,4 +1,4 @@
-import type { UpdateCheckResult, UpdateDownloadState } from '../mygo';
+import type { UpdateCheckResult, UpdateDownloadState } from '../types/ipc';
 import { formatBytes } from './format';
 
 export interface BilingualChangelog {

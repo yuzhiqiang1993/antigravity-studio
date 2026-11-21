@@ -1,0 +1,119 @@
+/**
+ * 用量页面唯一的数值展示入口。
+ *
+ * 中文规则与插件 shared/helpers.ts 的 fmtBig 保持一致 —— 小于 1 万显示原数，
+ * 1 万以上使用"万"，1 亿以上使用"亿"，最多两位小数并去掉尾零。
+ */
+
+const MONTH_NAMES_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** 固定小数位。 */
+function fixed(value: number, decimals: number): string {
+  if (!Number.isFinite(value)) value = 0;
+  if (value < 0) value = 0;
+  if (decimals <= 0) return String(Math.round(value));
+  const factor = Math.pow(10, decimals);
+  // 采用 half-up 舍入语义避免二进制浮点偏差
+  const scaled = value * factor;
+  const rounded = Math.floor(scaled + 0.5) / factor;
+  const whole = Math.floor(rounded);
+  let frac = Math.round((rounded - whole) * factor);
+  // 进位修正：frac 可能因浮点误差等于 factor
+  let wholeAdj = whole;
+  if (frac >= factor) {
+    frac -= factor;
+    wholeAdj += 1;
+  }
+  return `${wholeAdj}.${String(frac).padStart(decimals, '0')}`;
+}
+
+/** 固定小数位并去掉尾随零与小数点。 */
+function trimFixed(value: number, decimals: number): string {
+  return fixed(value, decimals).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+export function formatTokens(value: number, isEnglish = false): string {
+  const safe = Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+  if (!isEnglish) {
+    if (safe >= 100_000_000) return `${trimFixed(safe / 100_000_000, 2)} 亿`;
+    if (safe >= 10_000) return `${trimFixed(safe / 10_000, 2)} 万`;
+    return String(safe);
+  }
+  if (safe >= 1_000_000_000) return `${fixed(safe / 1_000_000_000, 2)}B`;
+  if (safe >= 1_000_000) return `${fixed(safe / 1_000_000, 1)}M`;
+  if (safe >= 1_000) return `${fixed(safe / 1_000, 1)}K`;
+  return String(safe);
+}
+
+/** 人民币金额（不带货币符号）。 */
+export function formatCnyAmount(value: number): string {
+  const safe = Number.isFinite(value) ? Math.max(0, value) : 0;
+  if (safe < 0.01) return '0';
+  if (safe < 1.0) return fixed(safe, 2);
+  if (safe < 10.0) return fixed(safe, 1);
+  return formatCount(Math.round(safe));
+}
+
+/** 美元金额（不带货币符号）。 */
+export function formatUsdAmount(value: number): string {
+  const safe = Number.isFinite(value) ? Math.max(0, value) : 0;
+  if (safe === 0) return '0';
+  if (safe < 0.01) return safe.toLocaleString('en-US', { maximumSignificantDigits: 2, useGrouping: false });
+  if (safe < 1.0) return fixed(safe, 2);
+  if (safe < 10.0) return fixed(safe, 1);
+  return formatCount(Math.round(safe));
+}
+
+export function usageCostLabel(
+  costUsd: number,
+  pricingMatched: boolean,
+  incomplete: boolean,
+  dict: { usageCostUnavailable: string; usageCostLowerBound: string; usageCostValue: string },
+): string {
+  if (!pricingMatched && costUsd <= 0) return dict.usageCostUnavailable;
+  return (incomplete ? dict.usageCostLowerBound : dict.usageCostValue)
+    .replace('$cost', formatUsdAmount(costUsd));
+}
+
+/** 整数千位分组（不使用 Token 缩写）。 */
+export function formatCount(value: number): string {
+  const safe = Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+  const s = String(safe);
+  if (s.length <= 3) return s;
+  const parts: string[] = [];
+  const firstGroup = s.length % 3;
+  let i = 0;
+  if (firstGroup > 0) {
+    parts.push(s.substring(0, firstGroup));
+    i = firstGroup;
+  }
+  while (i < s.length) {
+    parts.push(s.substring(i, i + 3));
+    i += 3;
+  }
+  return parts.join(',');
+}
+
+/** 百分比，默认保留一位小数。 */
+export function formatPercent(value: number, decimals = 1): string {
+  const safe = Number.isFinite(value) ? Math.max(0, value) : 0;
+  return fixed(safe, decimals);
+}
+
+export function formatUsageAxisLabel(date: string, hourly: boolean, isEnglish = false): string {
+  if (!hourly) return formatShortDate(date, isEnglish);
+  // 仅缩短展示，原始日期和 UTC offset 留在桶中供 tooltip 使用。
+  return date.match(/(?:^| )(\d{1,2}:\d{2})(?: |$)/)?.[1].padStart(5, '0') ?? date;
+}
+
+/** 短日期：中文 "M月D日"，英文 "Mon D"。 */
+export function formatShortDate(isoDate: string, isEnglish = false): string {
+  const parts = (isoDate ?? '').split('-');
+  if (parts.length < 3) return isoDate;
+  const month = Number.parseInt(parts[1], 10);
+  if (Number.isNaN(month)) return isoDate;
+  const day = Number.parseInt(parts[2].substring(0, 2), 10);
+  if (Number.isNaN(day)) return isoDate;
+  if (!isEnglish) return `${month}月${day}日`;
+  return `${MONTH_NAMES_EN[month - 1] ?? month} ${day}`;
+}
