@@ -1,0 +1,270 @@
+package quota
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+type parsedQuotaBucket struct {
+	groupID     string
+	family      string
+	displayName string
+	bucket      model.ModelQuotaInfo
+}
+
+// parseQuotaSummaryGroups 解析 retrieveUserQuotaSummary 响应为配额分组。
+//
+//   - 汇总中的 Claude / Anthropic / GPT / 3P 共享 claude 模型族，不改变模型目录分类；
+//   - 每个分组内按 5h / weekly 窗口归一化。
+func parseQuotaSummaryGroups(body string) []model.QuotaGroup {
+	var root map[string]any
+	if err := json.Unmarshal([]byte(body), &root); err != nil {
+		return nil
+	}
+
+	// 兼容 `{response:{...}}` 包装
+	if nested, ok := root["response"].(map[string]any); ok {
+		root = nested
+	}
+
+	container := root
+	if nested, ok := container["quotaSummary"].(map[string]any); ok {
+		container = nested
+	}
+	if nested, ok := container["groups"].(map[string]any); ok {
+		container = nested
+	}
+
+	items := make([]parsedQuotaBucket, 0, 8)
+	items = append(items, parseNestedSummaryGroupBuckets(container)...)
+	items = append(items, parseKeyedFamilySummaryBuckets(container)...)
+	items = append(items, parseFlatSummaryBuckets(container)...)
+
+	byID := map[string]*model.QuotaGroup{}
+	order := []string{}
+	bucketIDs := make(map[string]bool)
+
+	for _, item := range items {
+		group, exists := byID[item.groupID]
+		if !exists {
+			label := familyLabel(item.family)
+			displayName := item.displayName
+			if item.groupID == model.QuotaGroupGeminiArgon {
+				label = "Gemini Argon"
+				if displayName == familyLabel(item.family) {
+					displayName = label
+				}
+			}
+			group = &model.QuotaGroup{
+				ID:          item.groupID,
+				Family:      item.family,
+				Label:       label,
+				DisplayName: displayName,
+				Buckets:     []model.ModelQuotaInfo{},
+			}
+			byID[item.groupID] = group
+			order = append(order, item.groupID)
+		}
+		bucket := item.bucket
+		if bucket.ID == "" {
+			bucket.ID = fmt.Sprintf("%s-%s-%d", item.groupID, bucket.Window, len(group.Buckets))
+		}
+		baseID := bucket.ID
+		for suffix := 2; bucketIDs[item.groupID+":"+bucket.ID]; suffix++ {
+			bucket.ID = fmt.Sprintf("%s#%d", baseID, suffix)
+		}
+		bucketIDs[item.groupID+":"+bucket.ID] = true
+		group.Buckets = append(group.Buckets, bucket)
+	}
+
+	groups := make([]model.QuotaGroup, 0, len(order))
+	for _, groupID := range order {
+		groups = append(groups, *byID[groupID])
+	}
+	return groups
+}
+
+func buildSummaryBucketInfo(displayName, family string, obj map[string]any, fallbackWindow model.QuotaWindow) model.ModelQuotaInfo {
+	window := quotaSummaryWindow(obj)
+	if window == model.QuotaWindowUnknown {
+		window = fallbackWindow
+	}
+	fraction := rawFractionOf(obj)
+	return model.ModelQuotaInfo{
+		ID:                    firstString(obj, "id", "bucketId", "bucket_id"),
+		DisplayName:           displayName,
+		Family:                strPtr(family),
+		Window:                window,
+		RemainingFraction:     fraction,
+		Percentage:            percentOf(obj),
+		ResetTimeIso:          resetTimeIsoOf(obj),
+		ResetTimeEpochSeconds: resetEpochOf(obj),
+		IsExhausted:           fraction <= 0,
+	}
+}
+
+// parseNestedSummaryGroupBuckets 解析官方形态：groups[] 的族信息可能只出现在展示元数据或 bucket ID 中。
+func parseNestedSummaryGroupBuckets(container map[string]any) []parsedQuotaBucket {
+	groups, ok := container["groups"].([]any)
+	if !ok {
+		return nil
+	}
+	var out []parsedQuotaBucket
+	for _, entry := range groups {
+		obj, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		buckets, ok := obj["buckets"].([]any)
+		if !ok {
+			continue
+		}
+		groupMetadata := firstString(obj, "displayName", "label", "title") + " " + firstString(obj, "description") + " " + firstString(obj, "id", "name")
+		metadata := groupMetadata
+		for _, entry := range buckets {
+			if bucket, ok := entry.(map[string]any); ok {
+				metadata += " " + firstString(bucket, "bucketId", "bucket_id", "id")
+			}
+		}
+		family := quotaSummaryFamily(metadata)
+		if family == "other" || family == "" {
+			continue
+		}
+		displayName := firstString(obj, "displayName", "label", "title")
+		if displayName == "" {
+			displayName = familyLabel(family)
+		}
+		for _, entry := range buckets {
+			if bucket, ok := entry.(map[string]any); ok {
+				// A sibling Argon bucket must not reclassify ordinary Gemini quota.
+				bucketMetadata := groupMetadata + " " + firstString(bucket, "bucketId", "bucket_id", "id")
+				out = append(out, parsedQuotaBucket{
+					groupID:     quotaSummaryGroupID(family, bucketMetadata),
+					family:      family,
+					displayName: displayName,
+					bucket:      buildSummaryBucketInfo(displayName, family, bucket, model.QuotaWindowUnknown),
+				})
+			}
+		}
+	}
+	return out
+}
+
+// parseKeyedFamilySummaryBuckets 解析形态 A：`{ "claude": { "fiveHour": {...}, "weekly": {...} }, "gemini": {...} }`
+func parseKeyedFamilySummaryBuckets(container map[string]any) []parsedQuotaBucket {
+	var out []parsedQuotaBucket
+	for key, value := range container {
+		obj, ok := value.(map[string]any)
+		if !ok {
+			continue
+		}
+		family := quotaSummaryFamily(key)
+		if family == "" {
+			continue
+		}
+		groupID := quotaSummaryGroupID(family, key)
+		label := familyLabel(family)
+		for windowKey, windowValue := range obj {
+			windowObj, ok := windowValue.(map[string]any)
+			if !ok {
+				continue
+			}
+			window := normalizeWindow(windowKey)
+			if window == "" {
+				continue
+			}
+			fraction := rawFractionOf(windowObj)
+			out = append(out, parsedQuotaBucket{
+				groupID:     groupID,
+				family:      family,
+				displayName: label,
+				bucket: model.ModelQuotaInfo{
+					ID:                    groupID + "-" + window,
+					DisplayName:           label,
+					Family:                strPtr(family),
+					Window:                window,
+					RemainingFraction:     fraction,
+					Percentage:            percentOf(windowObj),
+					ResetTimeIso:          resetTimeIsoOf(windowObj),
+					ResetTimeEpochSeconds: resetEpochOf(windowObj),
+					IsExhausted:           fraction <= 0,
+				},
+			})
+		}
+	}
+	return out
+}
+
+// parseFlatSummaryBuckets 解析形态 B：`{ "buckets": [ {family, window, remainingFraction, ...}, ... ] }`
+func parseFlatSummaryBuckets(container map[string]any) []parsedQuotaBucket {
+	buckets, ok := container["buckets"].([]any)
+	if !ok {
+		return nil
+	}
+	var out []parsedQuotaBucket
+	for _, entry := range buckets {
+		obj, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		rawFamily := firstString(obj, "family", "modelFamily", "group", "id", "name", "bucketId", "bucket_id")
+		family := quotaSummaryFamily(rawFamily)
+		if family == "" {
+			family = "other"
+		}
+
+		displayName := firstString(obj, "displayName", "label", "title")
+		if displayName == "" {
+			displayName = familyLabel(family)
+		}
+		// 保留旧 flat buckets 格式未声明窗口时的 5h 默认值。
+		metadata := rawFamily + " " + displayName + " " + firstString(obj, "bucketId", "bucket_id", "id", "name")
+		out = append(out, parsedQuotaBucket{
+			groupID:     quotaSummaryGroupID(family, metadata),
+			family:      family,
+			displayName: displayName,
+			bucket:      buildSummaryBucketInfo(displayName, family, obj, model.QuotaWindowFiveHour),
+		})
+	}
+	return out
+}
+
+func quotaSummaryGroupID(family, metadata string) string {
+	if family == "gemini" && strings.Contains(strings.ToLower(metadata), "argon") {
+		return model.QuotaGroupGeminiArgon
+	}
+	return family
+}
+
+func quotaSummaryFamily(raw string) string {
+	// Gemini 元数据优先；第三方共享配额只在汇总边界归入 Claude。
+	if strings.Contains(strings.ToLower(raw), "gemini") {
+		return "gemini"
+	}
+	family := classifyFamily(raw)
+	if family == "gpt" || family == "3p" {
+		return "claude"
+	}
+	return family
+}
+
+func quotaSummaryWindow(obj map[string]any) model.QuotaWindow {
+	if window := normalizeWindow(firstString(obj, "window", "period", "interval")); window != "" {
+		return window
+	}
+	// 不对 ID 使用数字子串推断，避免模型版本号被误认成配额窗口。
+	id := strings.ToLower(firstString(obj, "bucketId", "bucket_id", "id"))
+	switch {
+	case strings.Contains(id, "weekly"):
+		return model.QuotaWindowWeekly
+	case strings.Contains(id, "5h"), strings.Contains(id, "fivehour"), strings.Contains(id, "five_hour"):
+		return model.QuotaWindowFiveHour
+	case strings.Contains(id, "daily"):
+		return model.QuotaWindowDaily
+	default:
+		return model.QuotaWindowUnknown
+	}
+}

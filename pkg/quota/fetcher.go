@@ -12,16 +12,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 const (
@@ -163,36 +159,6 @@ func (f *Fetcher) FetchAccountQuotaContext(ctx context.Context, account model.Ac
 	}
 }
 
-// buildForbiddenQuotaSnapshot 构造 403 风控/无许可快照，携带已探明的层级证据供前端区分原因。
-func buildForbiddenQuotaSnapshot(
-	account model.AccountInfo,
-	body string,
-	tierName *string,
-	detectedTier model.AccountTier,
-	isPro bool,
-	aiCredits *float64,
-	lead loadCodeAssistResult,
-) *model.AccountQuotaSnapshot {
-	raw := formatRawErrorResponse(body)
-	snapshot := &model.AccountQuotaSnapshot{
-		AccountID:      account.ID,
-		Email:          account.Profile.Email,
-		FetchedAt:      time.Now().UnixMilli(),
-		TierName:       tierName,
-		Tier:           detectedTier,
-		IsPro:          isPro,
-		ProChannelTier: proChannelTierOf(isPro),
-		AICredits:      aiCredits,
-		Models:         []model.ModelQuotaInfo{},
-		Groups:         []model.QuotaGroup{},
-		IsForbidden:    true,
-		IsError:        false,
-		ErrorMessage:   &raw,
-	}
-	applyTierEvidence(snapshot, lead)
-	return snapshot
-}
-
 // executeQuotaFetch 执行一次完整的三阶段抓取：loadCodeAssist → retrieveUserQuotaSummary → fetchAvailableModels。
 func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountInfo, token string) (*model.AccountQuotaSnapshot, error) {
 	if err := ctx.Err(); err != nil {
@@ -203,234 +169,24 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 		return nil, fmt.Errorf("缺少有效的 Access Token")
 	}
 
-	projectID := network.DefaultCloudCodeProjectID
-	var tierName *string
-	detectedTier := model.TierFree
-	isPro := false
-	var aiCredits *float64
-	var lastErr error
-	// lead 保存 loadCodeAssist 的完整解析结果，供 403 快照携带层级证据。
-	var lead loadCodeAssistResult
-	loadCodeAssistOK := false
-
-	// ===== 阶段 1：loadCodeAssist 获取项目 ID、订阅层级与 Google One AI 积分 =====
-	for _, host := range cloudCodeHosts() {
-		for attempt := 0; attempt < 2; attempt++ {
-			body, status, err := f.postJSON(ctx, client, host+"/v1internal:loadCodeAssist", token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
-			if err != nil {
-				if ctxErr := ctx.Err(); ctxErr != nil {
-					return nil, ctxErr
-				}
-				lastErr = err
-				continue
-			}
-			if status == http.StatusUnauthorized {
-				return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
-			}
-			if status == http.StatusForbidden {
-				if isGoogleValidationChallenge(body) {
-					return buildForbiddenQuotaSnapshot(account, body, tierName, detectedTier, isPro, aiCredits, lead), nil
-				}
-				lastErr = fmt.Errorf("loadCodeAssist HTTP 403 Forbidden: 非官方风控响应或代理网关拦截")
-				break
-			}
-			if status < 200 || status >= 300 {
-				lastErr = fmt.Errorf("loadCodeAssist HTTP %d", status)
-				if status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
-					continue
-				}
-				break
-			}
-
-			parsed, validJSON := tryParseLoadCodeAssist(body)
-			if !validJSON {
-				lastErr = fmt.Errorf("loadCodeAssist 响应不是有效 JSON")
-				continue
-			}
-			lead = parsed
-			loadCodeAssistOK = true
-			if parsed.ProjectID != "" {
-				projectID = parsed.ProjectID
-			}
-			if parsed.TierName != "" {
-				name := parsed.TierName
-				tierName = &name
-			} else {
-				tierName = nil
-			}
-			detectedTier = parsed.Tier
-			isPro = parsed.IsPro
-			aiCredits = parsed.AICredits
-			// 消费级账号（含 Google AI Pro）的 currentTier.id 恒为 free-tier，
-			// 真实套餐由 paidTier 决定（Pro 为 g1-pro-tier，Free 为 free-tier）。
-			// 若上游瞬时漏返 paidTier，立即重试一次 loadCodeAssist，避免把 Pro 误判成 Free。
-			if attempt == 0 && strings.EqualFold(parsed.CurrentTierID, "free-tier") &&
-				parsed.PaidTierID == "" && parsed.PaidTierName == "" && len(parsed.IneligibleTiers) == 0 {
-				continue
-			}
-			break
-		}
-		if loadCodeAssistOK {
-			break
-		}
+	q := quotaFetch{
+		fetcher:   f,
+		client:    client,
+		account:   account,
+		token:     token,
+		projectID: network.DefaultCloudCodeProjectID,
+		lead:      loadCodeAssistResult{Tier: model.TierFree},
 	}
-	if !loadCodeAssistOK {
-		if lastErr == nil {
-			lastErr = fmt.Errorf("loadCodeAssist 未返回有效响应")
-		}
-		return nil, fmt.Errorf("拉取账号配额失败: %w", lastErr)
+	if snapshot, err := q.loadTier(ctx); snapshot != nil || err != nil {
+		return snapshot, err
 	}
-
-	// ===== 阶段 2：retrieveUserQuotaSummary 拉取模型族配额分组 =====
-	var quotaGroups []model.QuotaGroup
-	for _, host := range cloudCodeHosts() {
-		reqBody := fmt.Sprintf(`{"project":%s}`, jsonString(projectID))
-		body, status, err := f.postJSON(ctx, client, host+"/v1internal:retrieveUserQuotaSummary", token, reqBody)
-		if err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return nil, ctxErr
-			}
-			lastErr = err
-			continue
-		}
-		if status == http.StatusUnauthorized {
-			return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
-		}
-		if status == http.StatusForbidden {
-			if isGoogleValidationChallenge(body) {
-				// 403 权限不足/需安全验证：返回 forbidden 标记与原始错误响应体，
-				// 同时保留层级证据，供前端区分「地区不支持/无许可」与真实验证挑战。
-				return buildForbiddenQuotaSnapshot(account, body, tierName, detectedTier, isPro, aiCredits, lead), nil
-			}
-			lastErr = fmt.Errorf("retrieveUserQuotaSummary HTTP 403 Forbidden: 非官方风控响应或代理网关拦截")
-			continue
-		}
-		if status < 200 || status >= 300 {
-			lastErr = fmt.Errorf("retrieveUserQuotaSummary HTTP %d", status)
-			continue
-		}
-
-		groups := parseQuotaSummaryGroups(body)
-		quotaGroups = append(quotaGroups, groups...)
-		break
+	if snapshot, err := q.loadGroups(ctx); snapshot != nil || err != nil {
+		return snapshot, err
 	}
-
-	// ===== 阶段 3：fetchAvailableModels 获取细分模型池列表 =====
-	var modelQuotas []model.ModelQuotaInfo
-	var stage3Err error
-	stage3OK := false
-	reqBody := network.BuildFetchAvailableModelsRequestBody(projectID)
-	for _, host := range cloudCodeHosts() {
-		body, status, err := f.postJSON(ctx, client, host+"/v1internal:fetchAvailableModels", token, reqBody)
-		if err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return nil, ctxErr
-			}
-			stage3Err = err
-			lastErr = err
-			log.Printf("[Quota] %s (%s) fetchAvailableModels 请求异常 (%s): %v",
-				account.Profile.Email, account.ID, host, err)
-			continue
-		}
-		if status == http.StatusUnauthorized {
-			return nil, fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
-		}
-		if status == http.StatusForbidden {
-			// 局部非核心端点 403 隔离：阶段 2 已成功时不把整个快照标记为 forbidden
-			if len(quotaGroups) == 0 && isGoogleValidationChallenge(body) {
-				return buildForbiddenQuotaSnapshot(account, body, tierName, detectedTier, isPro, aiCredits, lead), nil
-			}
-			stage3Err = fmt.Errorf("fetchAvailableModels HTTP 403 Forbidden: 非官方风控或局部模型限制")
-			lastErr = stage3Err
-			log.Printf("[Quota] %s (%s) fetchAvailableModels HTTP 403 (%s): %s",
-				account.Profile.Email, account.ID, host, network.SummarizeCloudCodeErrorBody(body, 200))
-			continue
-		}
-		if status < 200 || status >= 300 {
-			stage3Err = fmt.Errorf("fetchAvailableModels HTTP %d", status)
-			lastErr = stage3Err
-			log.Printf("[Quota] %s (%s) fetchAvailableModels HTTP %d (%s): %s",
-				account.Profile.Email, account.ID, status, host, network.SummarizeCloudCodeErrorBody(body, 200))
-			continue
-		}
-
-		parsedModels := parseModelQuotas(body, quotaGroups)
-		if parsedModels == nil {
-			stage3Err = fmt.Errorf("fetchAvailableModels 响应格式异常，缺少有效的 models 字段")
-			lastErr = stage3Err
-			log.Printf("[Quota] %s (%s) fetchAvailableModels 响应缺少 models (%s): %s",
-				account.Profile.Email, account.ID, host, network.SummarizeCloudCodeErrorBody(body, 200))
-			continue
-		}
-		modelQuotas = parsedModels
-		stage3OK = true
-		break
+	if snapshot, err := q.loadModels(ctx); snapshot != nil || err != nil {
+		return snapshot, err
 	}
-
-	if !stage3OK {
-		if stage3Err == nil {
-			stage3Err = lastErr
-		}
-		if stage3Err == nil {
-			stage3Err = fmt.Errorf("fetchAvailableModels 未返回有效模型列表")
-		}
-		return nil, fmt.Errorf("拉取账号可用模型列表失败: %w", stage3Err)
-	}
-
-	if len(quotaGroups) == 0 && len(modelQuotas) == 0 && lastErr != nil {
-		return nil, fmt.Errorf("拉取账号配额失败: %w", lastErr)
-	}
-
-	// ===== 阶段 4：探测底层 GCP 与推理服务可用性（识别 ToS 封禁与服务挂起） =====
-	probeModel := selectProbeModel(modelQuotas)
-	if probeModel != "" {
-		for _, host := range cloudCodeHosts() {
-			probeCtx, probeCancel := context.WithTimeout(ctx, 6*time.Second)
-			body, status, err := f.probeAccountInference(probeCtx, client, host, token, projectID, probeModel)
-			probeCancel()
-			if err == nil && IsFatalAccountProbeError(body, status) {
-				return buildForbiddenQuotaSnapshot(account, body, tierName, detectedTier, isPro, aiCredits, lead), nil
-			}
-			if status == http.StatusOK {
-				break
-			}
-		}
-	}
-
-	if len(quotaGroups) == 0 {
-		log.Printf("[Quota] retrieveUserQuotaSummary: no parsed summary buckets; retaining %d model quota slots without complete summary evidence", len(modelQuotas))
-	}
-	for _, group := range quotaGroups {
-		hasWeekly, hasFiveHour := false, false
-		for _, bucket := range group.Buckets {
-			hasWeekly = hasWeekly || bucket.Window == model.QuotaWindowWeekly
-			hasFiveHour = hasFiveHour || bucket.Window == model.QuotaWindowFiveHour
-		}
-		if !hasWeekly || (!hasFiveHour && group.ID != model.QuotaGroupGeminiArgon) {
-			log.Printf("[Quota] retrieveUserQuotaSummary: incomplete %s summary (weekly=%t, fiveHour=%t); retaining available quota slots", group.ID, hasWeekly, hasFiveHour)
-		}
-	}
-
-	// 归一化窗口顺序：5h 在前，weekly 在后
-	sortQuotaBuckets(quotaGroups)
-	sortModelQuotaWindows(modelQuotas)
-
-	snapshot := &model.AccountQuotaSnapshot{
-		AccountID:      account.ID,
-		Email:          account.Profile.Email,
-		FetchedAt:      time.Now().UnixMilli(),
-		TierName:       tierName,
-		Tier:           detectedTier,
-		IsPro:          isPro,
-		ProChannelTier: proChannelTierOf(isPro),
-		AICredits:      aiCredits,
-		Models:         modelQuotas,
-		Groups:         quotaGroups,
-	}
-	applyTierEvidence(snapshot, lead)
-	// 模型身份来自上游观测，不依赖账号额度快照是否随后提交。
-	store.DefaultOfficialIdentityRegistry().LearnFromQuotaSnapshot(*snapshot)
-	return snapshot, nil
+	return q.finish(ctx)
 }
 
 // proChannelTierOf 根据是否存在付费计划选择渠道层级。
@@ -506,185 +262,4 @@ func jsonString(s string) string {
 		return `""`
 	}
 	return string(b)
-}
-
-// probeAccountInference 执行一次 1-token 极简推理探测。
-//
-// 只要上游返回 HTTP 200，说明 GCP 与推理服务可用，立即关闭连接提前返回；
-// 若上游返回 403/400 等错误，则读取完整错误报文以供判定是否为 ToS 封禁。
-func (f *Fetcher) probeAccountInference(ctx context.Context, client *http.Client, host, token, projectID, modelID string) (string, int, error) {
-	payload := fmt.Sprintf(`{"project":%s,"model":%s,"request":{"model":%s,"contents":[{"role":"user","parts":[{"text":"ping"}]}],"generationConfig":{"maxOutputTokens":1}}}`,
-		jsonString(projectID), jsonString(modelID), jsonString(modelID))
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, host+"/v1internal:streamGenerateContent", bytes.NewBufferString(payload))
-	if err != nil {
-		return "", 0, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", network.ResolveCloudCodeUserAgent(f.userAgentProvider))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "text/event-stream")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", 0, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode == http.StatusOK {
-		return "", resp.StatusCode, nil
-	}
-
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxQuotaResponseBytes+1))
-	if err != nil {
-		return "", resp.StatusCode, err
-	}
-	return string(data), resp.StatusCode, nil
-}
-
-// IsFatalAccountProbeError 判定探针返回的响应是否属于账号级封号/禁用（如 ToS Violation / Project Suspended）。
-func IsFatalAccountProbeError(body string, statusCode int) bool {
-	if statusCode != http.StatusForbidden && statusCode != http.StatusBadRequest {
-		return false
-	}
-	lower := strings.ToLower(body)
-	fatalMarkers := []string{
-		"tos_violation",
-		"terms of service",
-		"service has been disabled",
-		"project_suspended",
-		"consumer_suspended",
-		"service_disabled",
-		"billing_disabled",
-		"account has been suspended",
-		"account_disabled",
-		"account_banned",
-	}
-	for _, marker := range fatalMarkers {
-		if strings.Contains(lower, marker) {
-			return true
-		}
-	}
-	return false
-}
-
-var probeVersionRegex = regexp.MustCompile(`(?i)(\d+)(?:[._-](\d+))?([bkm])?`)
-
-// selectProbeModel 从抓取到的模型列表中动态挑选最优轻量活跃文本模型作为探针：
-// 剔除 Disabled、内部专用模型、非纯文本媒体模型，并避开稀缺 Argon 周配额池；无可用模型时返回 ""。
-func selectProbeModel(modelQuotas []model.ModelQuotaInfo) string {
-	reg := store.DefaultOfficialIdentityRegistry()
-	hasAgentSortOrder := false
-	for _, m := range modelQuotas {
-		if m.AgentSortOrder != nil {
-			hasAgentSortOrder = true
-			break
-		}
-	}
-	bestModel := ""
-	bestScore := -1 << 30
-	for _, m := range modelQuotas {
-		rawID := strings.TrimSpace(m.ID)
-		if m.Disabled || m.IsInternal || m.IsDeprecated || rawID == "" {
-			continue
-		}
-		if m.IsRecommended != nil && !*m.IsRecommended {
-			continue
-		}
-		if hasAgentSortOrder && m.AgentSortOrder == nil {
-			continue
-		}
-		lowerRaw := strings.ToLower(rawID)
-		if strings.HasSuffix(lowerRaw, "-disabled") {
-			continue
-		}
-		scoreTarget := rawID
-		isUnresolvedPlaceholder := false
-		if strings.HasPrefix(lowerRaw, "model_placeholder_") {
-			if canon, ok := reg.LookupPlaceholder(rawID); ok {
-				scoreTarget = canon
-			} else {
-				isUnresolvedPlaceholder = true
-			}
-		}
-		if reg.IsArgonIdentifier(rawID) || reg.IsArgonIdentifier(scoreTarget) ||
-			(m.RuntimeModelID != "" && reg.IsArgonIdentifier(m.RuntimeModelID)) ||
-			(m.Family != nil && strings.EqualFold(*m.Family, model.QuotaGroupGeminiArgon)) ||
-			strings.Contains(strings.ToLower(m.DisplayName), "argon") {
-			continue
-		}
-		if isProbeExcludedModel(lowerRaw) || isProbeExcludedModel(strings.ToLower(scoreTarget)) {
-			continue
-		}
-		score := probeModelScore(scoreTarget)
-		if !m.IsExhausted {
-			score += 10
-		}
-		if isUnresolvedPlaceholder {
-			score -= 500
-		} else if scoreTarget != rawID {
-			score -= 50
-		}
-		if score > bestScore || (score == bestScore && (bestModel == "" || rawID < bestModel)) {
-			bestScore = score
-			bestModel = rawID
-		}
-	}
-	return bestModel
-}
-
-func isProbeExcludedModel(lower string) bool {
-	for _, prefix := range []string{"tab_", "chat_", "internal_", "checkpointer", "summarizer"} {
-		if strings.HasPrefix(lower, prefix) || strings.Contains(lower, "checkpointer") || strings.Contains(lower, "summarizer") {
-			return true
-		}
-	}
-	for _, media := range []string{"image", "imagen", "audio", "tts", "embedding", "veo", "live"} {
-		if strings.Contains(lower, media) {
-			return true
-		}
-	}
-	return false
-}
-
-func probeModelScore(id string) int {
-	lower := strings.ToLower(strings.TrimSpace(id))
-	score := 0
-	if strings.Contains(lower, "flash") {
-		score += 1000
-	} else if strings.Contains(lower, "pro") {
-		score += 400
-	}
-	if strings.Contains(lower, "lite") {
-		score += 20
-	}
-	if strings.Contains(lower, "gemini") {
-		score += 200
-	}
-	if strings.Contains(lower, "thinking") || strings.Contains(lower, "max") || strings.Contains(lower, "ultra") {
-		score -= 100
-	}
-	if !strings.HasPrefix(lower, "model_placeholder_") {
-		score += probeVersionBonus(lower)
-	}
-	return score
-}
-
-func probeVersionBonus(lower string) int {
-	for _, match := range probeVersionRegex.FindAllStringSubmatch(lower, -1) {
-		if len(match) < 4 || match[3] != "" || len(match[1]) >= 8 {
-			continue
-		}
-		major, err := strconv.Atoi(match[1])
-		if err != nil || major <= 0 || major >= 20 {
-			continue
-		}
-		minor := 0
-		if match[2] != "" && len(match[2]) < 8 {
-			if parsedMinor, err := strconv.Atoi(match[2]); err == nil && parsedMinor >= 0 && parsedMinor < 100 {
-				minor = parsedMinor
-			}
-		}
-		return major*100 + minor*10
-	}
-	return 0
 }
