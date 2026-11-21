@@ -27,7 +27,8 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 ## 3. 目录与职责
 
 ```text
-├── main.go                 # 组合根、单实例锁、窗口/托盘与退出生命周期
+├── main.go                 # 单实例锁、绑定生成与桌面启动入口
+├── desktop_app.go          # 依赖装配、窗口/托盘与退出生命周期
 ├── mygo.config.ts          # 桌面开发、前端产物、绑定输出与打包配置
 ├── Taskfile.yml            # 开发、构建、发布和检查入口
 ├── go.mod / go.sum         # Go 工具链与依赖
@@ -67,9 +68,9 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 
 ### 启动与关闭
 
-- `main.go` 创建共享 `AppDataPaths`、仓储、账号池、事件总线、代理与 `StudioService`，完成依赖装配后再启动监听和后台任务。
+- `main.go` 创建共享 `AppDataPaths`；`desktop_app.go` 的 `newDesktopApp` 装配仓储、账号池、事件总线、代理与 `StudioService`。代理监听和服务后台任务由 `startBackgroundServices` 启动。
 - `StudioService` 构造负责装配，后台任务由 `service.StartStudioService` 显式启动；`EventBus` 只负责通知，不承载调度或持久化业务。
-- 关闭顺序为在途会话广播器 → `StudioService` → 代理 → 活动日志仓储。新增 goroutine、ticker、事件监听或网络任务必须接入所属组件的取消与清理流程。
+- `desktopApp.Close` 先取消定期内存整理，关闭托盘、在途会话广播器和代理，再注销活动日志监听器，关闭并排空日志补全队列。队列消费者仍要调用 `StudioService`，因此在排空后才关闭服务，最后关闭活动日志仓储。新增后台任务必须接入所属组件的取消与清理流程。
 - 关闭主窗口默认隐藏到托盘，不等于退出；保持窗口可见性与后台任务/GC 策略的既有协作，窗口可见时不主动执行全量内存修剪。
 
 ### 代理、协议与账号调度
