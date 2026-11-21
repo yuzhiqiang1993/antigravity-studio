@@ -6,6 +6,7 @@
  * - `AccountQuotaSnapshot.kt` 扩展属性               —— 配额快照派生与分桶
  */
 import { isPaidTier, resolveAccountTier } from './tierResolver.ts';
+import { isCredentialFailureMessage } from './credentialFailure.ts';
 import { argonQuotaDisplay, isArgonQuota, standardQuotaGroups } from './argonQuota.ts';
 import { familyQuotaBuckets, lowestQuota } from './quotaBuckets.ts';
 import {
@@ -27,19 +28,7 @@ import type { AccountCardUiModel, AccountProChannelTier } from './types.ts';
 // 1. 配额快照派生与分桶（1:1 对齐 AccountQuotaSnapshot.kt 扩展属性）
 // ============================================================================
 
-/** 错误文本是否具有明确的 401 凭据失效特征 */
-export function isCredentialFailureMessage(msg?: string | null): boolean {
-  if (!msg) return false;
-  const lower = msg.toLowerCase();
-  return (
-    lower.includes('401') ||
-    lower.includes('unauthorized') ||
-    lower.includes('invalid_grant') ||
-    lower.includes('token expired') ||
-    msg.includes('Token 已失效') ||
-    lower.includes('token revoked')
-  );
-}
+export { isCredentialFailureMessage };
 
 /** 快照错误消息是否具有明确的 401 凭据失效特征 */
 export function isSnapshotCredentialExpired(snapshot?: AccountQuotaSnapshot | null): boolean {

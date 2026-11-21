@@ -11,6 +11,8 @@
  * 2. 有快照时以快照为准，绝不回退账号资料里的静态猜测；
  * 3. 快照里没有付费计划证据时视为 Free。
  */
+import { isCredentialFailureMessage } from './credentialFailure.ts';
+
 export type ResolvedTier = 'FREE' | 'PRO' | 'ULTRA' | 'ENTERPRISE';
 
 /** 解析所需的快照证据字段（结构兼容 AccountQuotaSnapshot）。 */
@@ -106,10 +108,7 @@ export function resolveTierGroup(
   if (String(accountStatus || '').trim().toUpperCase() === 'EXPIRED') return 'UNAVAILABLE';
   if (!snapshot) return 'UNKNOWN';
 
-  const message = String(snapshot.errorMessage || '');
-  if (/401|unauthorized|invalid_grant|token expired|token revoked|token 已失效/i.test(message)) {
-    return 'UNAVAILABLE';
-  }
+  if (isCredentialFailureMessage(snapshot.errorMessage)) return 'UNAVAILABLE';
   if (snapshot.isForbidden) return 'UNAVAILABLE';
 
   const legacyTier = String(snapshot.tier || '').trim().toUpperCase();
