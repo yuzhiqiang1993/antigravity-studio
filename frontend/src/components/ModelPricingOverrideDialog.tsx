@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, DollarSign, Link2, RotateCcw, Search, Sparkles } from 'lucide-react';
-import type { ModelPricingOverride, PricingCatalogCandidate } from '../mygo';
+import type { ModelPricingOverride, PricingCatalogCandidate } from '../types/ipc';
 import { StudioApi } from '../ipc/bindings';
 import { useTranslation } from '../i18n';
 import { StudioDialogScaffold } from './StudioDialogScaffold';
@@ -13,7 +13,7 @@ import {
   formatPricingRateNumber,
   stripProviderScopePrefix,
   type ModelPricingTarget,
-} from '../screens/Usage/lib/pricingOverrideUtils';
+} from '../domain/usage/pricingOverrideUtils';
 
 export interface ModelPricingOverrideDialogProps {
   open: boolean;

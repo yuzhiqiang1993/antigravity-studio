@@ -1,6 +1,6 @@
 import React from 'react';
 import { StudioApi } from '../ipc/bindings';
-import { UpdateDialog } from '../screens/Settings/dialogs/UpdateDialog';
+import { UpdateDialog } from './UpdateDialog';
 import { useUpdateStore } from '../stores/useUpdateStore';
 import { StudioDialogScaffold } from './StudioDialogScaffold';
 import { StudioButton } from './StudioButton';

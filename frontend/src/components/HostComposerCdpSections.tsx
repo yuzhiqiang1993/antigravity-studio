@@ -10,8 +10,8 @@ import {
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTranslation } from '../i18n';
-import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../mygo';
-import { SettingRow } from '../screens/Settings/components/SettingRow';
+import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../types/ipc';
+import { SettingRow } from './SettingRow';
 import { AuxiliaryModelSelector } from './AuxiliaryModelSelector';
 import { StatusBadge, type StatusBadgeVariant } from './StatusBadge';
 import { StudioButton } from './StudioButton';

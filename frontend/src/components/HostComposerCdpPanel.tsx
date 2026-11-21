@@ -9,7 +9,7 @@ import { useTranslation } from '../i18n';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { notify } from '../stores/useNotificationStore';
 import { acquireHostCdpSubscription, useHostCdpStore } from '../stores/useHostCdpStore';
-import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../mygo';
+import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../types/ipc';
 import { noDragStyle } from '../utils/windowControls';
 import { StatusBadge } from './StatusBadge';
 import { StudioDialogScaffold } from './StudioDialogScaffold';

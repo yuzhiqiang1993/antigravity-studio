@@ -1,8 +1,20 @@
 import { create } from 'zustand';
-import type { UpdateCheckResult, UpdateDownloadState } from '../mygo';
+import type { UpdateCheckResult, UpdateDownloadState } from '../types/ipc';
 import { StudioApi } from '../ipc/bindings';
 import { notify } from './useNotificationStore';
+import { useThemeStore } from './useThemeStore';
+import { translateMessage } from '../i18n/lookup';
 import { getUpdateAssetPresentation } from '../utils/updatePresentation';
+
+const storeMessage = (
+  key:
+    | 'storeUpdateCheckFailed'
+    | 'storeUpdateCheckFailedDetail'
+    | 'storeUpdateIgnoredNotice'
+    | 'storeUpdateStartDownloadFailed'
+    | 'storeUpdateAlreadyLatest',
+  params?: Record<string, string | number>,
+) => translateMessage(useThemeStore.getState().language, key, params);
 
 const IDLE_DOWNLOAD_STATE: UpdateDownloadState = {
   status: 'idle',
@@ -136,7 +148,7 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
           showUpdateDialog: true,
         });
       } catch (err: any) {
-        set({ updateRestrictedError: err?.message || '更新检查失败' });
+        set({ updateRestrictedError: err?.message || storeMessage('storeUpdateCheckFailed') });
       }
     })();
   },
@@ -154,7 +166,7 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
       hasNewVersionBadge: false,
       beaconMinimized: false,
     });
-    notify.info(`已忽略 v${release.latest_version}，可在关于页重新检查更新`);
+    notify.info(storeMessage('storeUpdateIgnoredNotice', { version: release.latest_version }));
   },
 
   refreshDownloadState: async () => {
@@ -202,7 +214,7 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
     try {
       await StudioApi.startUpdateDownload(activeRelease.latest_version);
     } catch (err: any) {
-      notify.error(err?.message || '启动下载失败');
+      notify.error(err?.message || storeMessage('storeUpdateStartDownloadFailed'));
     }
   },
 
@@ -218,7 +230,7 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
           hasNewVersionBadge: false,
         });
         if (isManual) {
-          notify.success('当前已是最新版本');
+          notify.success(storeMessage('storeUpdateAlreadyLatest'));
         }
         return;
       }
@@ -232,13 +244,13 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
         ...(isManual ? { showUpdateDialog: true } : {}),
       });
     } catch (err: any) {
-      const message = err?.message || '更新检查失败';
+      const message = err?.message || storeMessage('storeUpdateCheckFailed');
       const isRateLimited = message.includes('[rate_limited]');
       const displayMessage = message.replace(/^\[(rate_limited|server_error|network_error)\]\s*/, '');
       set({ updateRestrictedError: displayMessage });
       if (isManual) {
         set({ showUpdateRestrictedDialog: isRateLimited });
-        notify.error(`检查更新失败：${displayMessage}`);
+        notify.error(storeMessage('storeUpdateCheckFailedDetail', { error: displayMessage }));
       }
     } finally {
       set({ isChecking: false });
@@ -269,7 +281,7 @@ export const useUpdateStore = create<UpdateStore>()((set, get) => ({
       });
     } catch (err: any) {
       set({
-        updateRestrictedError: err?.message || '更新检查失败',
+        updateRestrictedError: err?.message || storeMessage('storeUpdateCheckFailed'),
         hasNewVersionBadge: Boolean(get().activeRelease?.has_update),
       });
     } finally {

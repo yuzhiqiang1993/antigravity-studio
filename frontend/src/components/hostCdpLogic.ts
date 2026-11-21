@@ -1,4 +1,4 @@
-import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../mygo';
+import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../types/ipc';
 
 export type CdpHostKey = 'app' | 'ide' | 'extension';
 export type CdpHostState = 'not_installed' | 'not_running' | 'debug_disabled' | 'ready' | 'injected';

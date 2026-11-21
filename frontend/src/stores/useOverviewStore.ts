@@ -3,20 +3,16 @@ import type {
   SystemSummary,
   HostDetailedStatus,
   ActivityLog,
-  TopologyEvent,
-  ActiveSessionTrack,
 } from '../types';
 import { StudioApi, requireHostStatuses } from '../ipc/bindings';
 import { resolveHostIntegrationState } from '../utils/hostIntegrationState';
-import {
-  activeSessionTracksEqual,
-  useInFlightSessionStore,
-} from './useInFlightSessionStore';
+import { createLatestRequestGuard } from '../utils/latestRequestGuard';
+import { useInFlightSessionStore } from './useInFlightSessionStore';
 
 export const RECENT_LOG_LIMIT = 20;
-let recentLogsRequest = 0;
+const recentLogsGuard = createLatestRequestGuard();
 // Both snapshot endpoints write hosts; only the latest-started request may commit them.
-let hostsRequest = 0;
+const hostsGuard = createLatestRequestGuard();
 const hostProxyOperations = new Set<string>();
 
 function hostProxyKey(hostType: string): string {
@@ -111,9 +107,6 @@ export interface OverviewState {
   hostsLoaded: boolean;
   hostsError: string | null;
   recentLogs: ActivityLog[];
-  latestEvent: TopologyEvent | null;
-  activeSessions: ActiveSessionTrack[];
-
 
   fetchSummary: () => Promise<void>;
   fetchOverviewData: () => Promise<void>;
@@ -126,10 +119,6 @@ export interface OverviewState {
   toggleHostProxy: (hostType: string, enabled: boolean) => Promise<void>;
   handleHostStatusChanged: (event: any) => void;
   restartProxy: (desiredPort: number) => Promise<number>;
-  setLatestEvent: (event: any) => void;
-
-  /** 事件入口；RPC 快照统一通过 fetchOverviewData 归并。 */
-  setActiveSessions: (sessions: ActiveSessionTrack[]) => void;
 }
 
 export const useOverviewStore = create<OverviewState>()((set, get) => ({
@@ -138,9 +127,6 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
   hostsLoaded: false,
   hostsError: null,
   recentLogs: [],
-  latestEvent: null,
-  activeSessions: [],
-
 
   fetchSummary: async () => {
     try {
@@ -155,7 +141,7 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
   },
 
   fetchOverviewData: async () => {
-    const request = ++hostsRequest;
+    const request = hostsGuard.next();
     const { request: sessionRequest, version } = useInFlightSessionStore.getState().beginOverviewRead();
     try {
       const data = await StudioApi.getOverviewData();
@@ -163,18 +149,9 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
       // Host-only reads stay independent; a newer session read or event invalidates this snapshot.
       const sessions = data.topology_sessions ?? data.active_sessions;
       if (Array.isArray(sessions)) {
-        const nextSessions = useInFlightSessionStore
-          .getState()
-          .commitOverviewRead(sessionRequest, version, sessions);
-        if (nextSessions) {
-          set((state) =>
-            activeSessionTracksEqual(state.activeSessions, nextSessions)
-              ? state
-              : { activeSessions: nextSessions }
-          );
-        }
+        useInFlightSessionStore.getState().commitOverviewRead(sessionRequest, version, sessions);
       }
-      if (request !== hostsRequest) return;
+      if (!hostsGuard.isCurrent(request)) return;
       const hosts = requireHostStatuses(data.hosts, 'StudioService.GetOverviewData.hosts');
       set((state) => {
         const nextHosts = mergeHostSnapshot(hosts, state.hosts);
@@ -184,17 +161,17 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
       });
     } catch (e) {
       console.error('[useOverviewStore] fetchOverviewData error:', e);
-      if (request === hostsRequest) {
+      if (hostsGuard.isCurrent(request)) {
         set({ hostsLoaded: true, hostsError: e instanceof Error ? e.message : String(e) });
       }
     }
   },
 
   fetchHosts: async (fresh: boolean = false) => {
-    const request = ++hostsRequest;
+    const request = hostsGuard.next();
     try {
       const hosts = fresh ? await StudioApi.refreshHosts() : await StudioApi.getHosts();
-      if (request === hostsRequest) {
+      if (hostsGuard.isCurrent(request)) {
         set((state) => {
           const nextHosts = mergeHostSnapshot(hosts, state.hosts);
           return state.hostsLoaded && !state.hostsError && hostsEqual(state.hosts, nextHosts)
@@ -206,17 +183,17 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
     } catch (e) {
       console.error('[useOverviewStore] fetchHosts error:', e);
       const error = e instanceof Error ? e.message : String(e);
-      if (request === hostsRequest) set({ hostsLoaded: true, hostsError: error });
+      if (hostsGuard.isCurrent(request)) set({ hostsLoaded: true, hostsError: error });
       return error;
     }
   },
 
   checkHostVersions: async (force: boolean = false) => {
-    const request = ++hostsRequest;
+    const request = hostsGuard.next();
     try {
       const hosts = await StudioApi.checkHostVersions(force);
       if (!Array.isArray(hosts) || hosts.length === 0) return null;
-      if (request === hostsRequest) {
+      if (hostsGuard.isCurrent(request)) {
         set((state) => {
           const nextHosts = mergeHostSnapshot(hosts, state.hosts);
           return state.hostsLoaded && !state.hostsError && hostsEqual(state.hosts, nextHosts)
@@ -232,11 +209,11 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
   },
 
   fetchRecentLogs: async () => {
-    const request = ++recentLogsRequest;
+    const request = recentLogsGuard.next();
     const before = new Map(get().recentLogs.map((log) => [log.id, log]));
     try {
       const snapshot = await StudioApi.getRecentLogs(RECENT_LOG_LIMIT);
-      if (request !== recentLogsRequest) return;
+      if (!recentLogsGuard.isCurrent(request)) return;
       set((state) => ({
         // 查询期间到达的终态事件优先，旧快照不能覆盖刚完成的请求。
         recentLogs: mergeRecentLogs([
@@ -352,30 +329,5 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
     const actualPort = await StudioApi.restartProxy(desiredPort);
     await get().fetchSummary();
     return actualPort;
-  },
-
-  setLatestEvent: (event: any) => {
-    if (!event) return;
-    useInFlightSessionStore.getState().setLatestEvent(event);
-    const { activeSessions: nextSessions, latestEvent: nextEvent } = useInFlightSessionStore.getState();
-    set((state) => {
-      const sessionsChanged = !activeSessionTracksEqual(state.activeSessions, nextSessions);
-      const eventChanged = state.latestEvent !== nextEvent;
-      if (!sessionsChanged && !eventChanged) return state;
-      return {
-        ...(eventChanged ? { latestEvent: nextEvent } : {}),
-        ...(sessionsChanged ? { activeSessions: nextSessions } : {}),
-      };
-    });
-  },
-
-  setActiveSessions: (activeSessions) => {
-    useInFlightSessionStore.getState().setActiveSessions(activeSessions);
-    const nextSessions = useInFlightSessionStore.getState().activeSessions;
-    set((state) =>
-      activeSessionTracksEqual(state.activeSessions, nextSessions)
-        ? state
-        : { activeSessions: nextSessions }
-    );
   },
 }));

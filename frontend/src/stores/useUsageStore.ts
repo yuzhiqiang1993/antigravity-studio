@@ -1,9 +1,9 @@
 import { create } from 'zustand';
-import type { CustomDateRange, UsageModelFilterOption } from '../mygo';
+import type { CustomDateRange, UsageModelFilterOption } from '../types/ipc';
 import {
   toggleMultiFilterItem,
   toggleMultiFilterBatch,
-} from '../screens/Usage/lib/usageStatsController';
+} from '../domain/usage/usageStatsController';
 
 export interface UsageState {
   timeRange: string;

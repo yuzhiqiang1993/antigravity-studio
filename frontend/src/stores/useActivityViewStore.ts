@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { ActivityListDensity, ActivityListMode } from '../screens/Activity/activityCluster';
+import type { ActivityListDensity, ActivityListMode } from '../domain/activity/activityCluster';
 
 interface ActivityViewState {
   density: ActivityListDensity;

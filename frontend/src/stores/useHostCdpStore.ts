@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { StudioApi } from '../ipc/bindings';
 import { StudioEvents } from '../ipc/events';
-import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../mygo';
+import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../types/ipc';
 import {
   DEFAULT_COMPOSER_HUD_CONFIG,
   normalizeCdpHostKey,

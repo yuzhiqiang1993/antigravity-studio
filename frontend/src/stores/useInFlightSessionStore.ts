@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { ActiveSessionTrack, TopologyEvent } from '../types';
+import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 
 export function mapSessionToTrack(s: any): ActiveSessionTrack {
   let phase: 'forward' | 'thinking' | 'streaming' | 'completed' = 'forward';
@@ -79,8 +80,8 @@ export function activeSessionTracksEqual(a: ActiveSessionTrack[], b: ActiveSessi
   return true;
 }
 
-let sessionsRequest = 0;
-let sessionsVersion = 0;
+const sessionsRequestGuard = createLatestRequestGuard();
+const sessionsVersionGuard = createLatestRequestGuard();
 
 export interface InFlightSessionState {
   activeSessions: ActiveSessionTrack[];
@@ -103,7 +104,7 @@ export const useInFlightSessionStore = create<InFlightSessionState>()((set) => (
   setLatestEvent: (event: any) => {
     if (!event) return;
     if (Array.isArray(event)) {
-      sessionsVersion++;
+      sessionsVersionGuard.invalidate();
       const nextSessions = event.map(mapSessionToTrack);
       set((state) =>
         activeSessionTracksEqual(state.activeSessions, nextSessions)
@@ -111,7 +112,7 @@ export const useInFlightSessionStore = create<InFlightSessionState>()((set) => (
           : { activeSessions: nextSessions }
       );
     } else if (event.sessions && Array.isArray(event.sessions)) {
-      sessionsVersion++;
+      sessionsVersionGuard.invalidate();
       const nextSessions = event.sessions.map(mapSessionToTrack);
       set((state) => ({
         latestEvent: event,
@@ -126,7 +127,7 @@ export const useInFlightSessionStore = create<InFlightSessionState>()((set) => (
 
   setActiveSessions: (activeSessions) => {
     // Even a deduplicated/empty event must invalidate older RPC snapshots.
-    sessionsVersion++;
+    sessionsVersionGuard.invalidate();
     const nextSessions = (activeSessions ?? []).map(mapSessionToTrack);
     set((state) =>
       activeSessionTracksEqual(state.activeSessions, nextSessions)
@@ -136,12 +137,16 @@ export const useInFlightSessionStore = create<InFlightSessionState>()((set) => (
   },
 
   beginOverviewRead: () => ({
-    request: ++sessionsRequest,
-    version: sessionsVersion,
+    request: sessionsRequestGuard.next(),
+    version: sessionsVersionGuard.current(),
   }),
 
   commitOverviewRead: (request, version, sessions) => {
-    if (request !== sessionsRequest || version !== sessionsVersion || !Array.isArray(sessions)) {
+    if (
+      !sessionsRequestGuard.isCurrent(request) ||
+      !sessionsVersionGuard.isCurrent(version) ||
+      !Array.isArray(sessions)
+    ) {
       return null;
     }
     const nextSessions = sessions.map(mapSessionToTrack);

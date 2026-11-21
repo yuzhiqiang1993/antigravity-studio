@@ -9,7 +9,7 @@ import { ActivityScreen } from './screens/Activity/ActivityScreen';
 import { SettingsScreen } from './screens/Settings/SettingsScreen';
 import type { SettingsSectionId } from './screens/Settings/components/SettingsSection';
 import type { NavTab } from './types';
-import { useThemeStore } from './stores/useThemeStore';
+import { useConfigStore } from './stores/useConfigStore';
 import { useOverviewStore } from './stores/useOverviewStore';
 import { useInFlightSessionStore } from './stores/useInFlightSessionStore';
 import { useAccountStore } from './stores/useAccountStore';
@@ -49,11 +49,8 @@ export default function App() {
     return () => { delete document.documentElement.dataset.reducedMotion; };
   }, [reducedMotion]);
 
-  // Initialize Material 3 theme & color scheme
-  const initTheme = useThemeStore((state) => state.initTheme);
-
   // 细粒度原子选择器订阅，彻底杜绝根组件因在途会话、配额或下载进度波动产生全局雪崩 Re-render
-  const autoCheckUpdate = useModelStore((s) => s.config?.auto_check_update);
+  const autoCheckUpdate = useConfigStore((s) => s.config?.auto_check_update);
 
   const loadData = useCallback(() => {
     useOverviewStore.getState().fetchSummary();
@@ -62,7 +59,8 @@ export default function App() {
     useAccountStore.getState().fetchSuppressedHostSyncEmails();
     useAccountStore.getState().fetchQuotas();
     useOverviewStore.getState().fetchRecentLogs();
-    useModelStore.getState().fetchConfig();
+    // 配置读取唯一真源：applyConfig 内部自动同步 useThemeStore，彻底消除启动双发 getConfig RPC。
+    void useConfigStore.getState().fetchConfig();
     void useModelStore.getState().fetchOfficialCatalog().catch(console.error);
   }, []);
 
@@ -74,7 +72,7 @@ export default function App() {
   });
 
   useEffect(() => {
-    initTheme();
+    // 主题与语言配置由 loadData 单次 fetchConfig 与 onConfigUpdated 统一同步，避免启动双发 getConfig RPC。
 
     // Bind the MyGo 'topology_event' event channel（直接注入独立流式 Store，不触碰 App 或 Overview 顶层渲染态）
     const cancelTopology = StudioEvents.onTopologyEvent((event) => {
@@ -96,10 +94,10 @@ export default function App() {
       useAccountStore.getState().applyQuotaRefreshState(state);
     });
 
-    // 系统配置变更直接采用后端推送的最新快照
+    // 系统配置变更直接归并到唯一真源 useConfigStore（内部自动同步主题/语言与模型目录）
     const cancelConfig = StudioEvents.onConfigUpdated((nextConfig) => {
       if (nextConfig && typeof nextConfig === 'object') {
-        useModelStore.getState().applyConfig(nextConfig as any);
+        useConfigStore.getState().applyConfig(nextConfig as any);
       }
     });
     const cancelModelCatalog = StudioEvents.onModelCatalogUpdated(() => {
@@ -203,7 +201,7 @@ export default function App() {
       window.removeEventListener('focus', handleWindowActive);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [initTheme, loadData]);
+  }, [loadData]);
 
   // 页面 + 视口感知心跳：仅当停留在「总览」页且窗口可见时才每 5s 刷新系统汇总。
   // summary / hosts / activeSessions 只被总览页消费，其它 Tab 停掉轮询可避免

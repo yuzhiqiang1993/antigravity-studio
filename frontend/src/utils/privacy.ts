@@ -18,6 +18,16 @@ export function maskEmail(email: string | null | undefined): string {
 }
 
 /**
+ * 幂等邮箱脱敏：非邮箱文本原样返回，已含 `*` 的脱敏邮箱不再二次打码。
+ */
+export function maskOverviewEmail(account: string): string {
+  const value = String(account ?? '');
+  if (!value.includes('@')) return value;
+  if (value.slice(0, value.indexOf('@')).includes('*')) return value;
+  return maskEmail(value);
+}
+
+/**
  * 根据隐私模式开关决定是否展示脱敏邮箱
  */
 export function displayMaskedEmail(
