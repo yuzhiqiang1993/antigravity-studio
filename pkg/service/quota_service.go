@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"strings"
 	"sync"
 	"time"
 
@@ -18,19 +17,19 @@ import (
 
 // QuotaService 组装手动刷新结果，并协调成功提交后的配额事件副作用。
 type QuotaService struct {
-	eventMu              sync.Mutex
-	refreshStateMu       sync.Mutex
-	refreshMu            sync.Mutex
-	refreshAll           *quotaRefreshBatch
-	refreshCalls         map[string]*quotaRefreshCall
-	manualSlots          chan struct{}
-	accountStore         *store.AccountStore
-	refresher            *quota.Refresher
-	proxyServer          *proxy.Server
-	accountPool          *pool.AccountPool
-	eventBus                   *EventBus
-	refreshStateProvider       func(string) model.QuotaRefreshState
-	onRelayEligibilityChanged  func()
+	eventMu                   sync.Mutex
+	refreshStateMu            sync.Mutex
+	refreshMu                 sync.Mutex
+	refreshAll                *quotaRefreshBatch
+	refreshCalls              map[string]*quotaRefreshCall
+	manualSlots               chan struct{}
+	accountStore              *store.AccountStore
+	refresher                 *quota.Refresher
+	proxyServer               *proxy.Server
+	accountPool               *pool.AccountPool
+	eventBus                  *EventBus
+	refreshStateProvider      func(string) model.QuotaRefreshState
+	onRelayEligibilityChanged func()
 }
 
 type quotaRefreshCall struct {
@@ -253,14 +252,6 @@ func (s *QuotaService) EmitQuotaRefreshState(accountID string) {
 func (s *QuotaService) EmitQuotaUpdated(event model.QuotaUpdateEvent) {
 	s.eventMu.Lock()
 	defer s.eventMu.Unlock()
-
-	if s.accountStore != nil && strings.TrimSpace(event.AccountID) != "" {
-		if snap, ok := s.accountStore.GetQuotas()[event.AccountID]; ok {
-			if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
-				reg.LearnFromQuotaSnapshot(snap)
-			}
-		}
-	}
 
 	if s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil {
 		s.proxyServer.GetInFlightRegistry().RefreshAccountQuotas(event.AccountID)

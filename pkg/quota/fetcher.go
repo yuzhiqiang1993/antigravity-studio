@@ -428,6 +428,7 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 		Groups:         quotaGroups,
 	}
 	applyTierEvidence(snapshot, lead)
+	// 模型身份来自上游观测，不依赖账号额度快照是否随后提交。
 	store.DefaultOfficialIdentityRegistry().LearnFromQuotaSnapshot(*snapshot)
 	return snapshot, nil
 }
