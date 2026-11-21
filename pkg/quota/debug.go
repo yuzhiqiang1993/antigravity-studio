@@ -109,25 +109,9 @@ func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo
 	if endpoint == "loadCodeAssist" {
 		return result
 	}
-	var root struct {
-		Project json.RawMessage `json:"cloudaicompanionProject"`
-	}
-	if err := json.Unmarshal([]byte(body), &root); err != nil {
-		result.Error = "loadCodeAssist 前置响应不是有效 JSON，无法解析 cloudaicompanionProject"
-		return result
-	}
-	var project string
-	if json.Unmarshal(root.Project, &project) != nil {
-		var object struct {
-			ID string `json:"id"`
-		}
-		if json.Unmarshal(root.Project, &object) == nil {
-			project = object.ID
-		}
-	}
-	project = strings.TrimSpace(project)
-	if project == "" {
-		result.Error = "loadCodeAssist 前置响应缺少有效 cloudaicompanionProject，未请求目标端点"
+	project, err := parseDebugProject(body)
+	if err != nil {
+		result.Error = err.Error()
 		return result
 	}
 	var requestBody []byte
@@ -171,6 +155,29 @@ func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo
 		result.Error = endpoint + " 失败: " + err.Error()
 	}
 	return result
+}
+
+func parseDebugProject(body string) (string, error) {
+	var root struct {
+		Project json.RawMessage `json:"cloudaicompanionProject"`
+	}
+	if err := json.Unmarshal([]byte(body), &root); err != nil {
+		return "", errors.New("loadCodeAssist 前置响应不是有效 JSON，无法解析 cloudaicompanionProject")
+	}
+	var project string
+	if json.Unmarshal(root.Project, &project) != nil {
+		var object struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(root.Project, &object) == nil {
+			project = object.ID
+		}
+	}
+	project = strings.TrimSpace(project)
+	if project == "" {
+		return "", errors.New("loadCodeAssist 前置响应缺少有效 cloudaicompanionProject，未请求目标端点")
+	}
+	return project, nil
 }
 
 func debugPostJSON(ctx context.Context, client *http.Client, target, endpoint, token, body string, provider ...func() string) (attempt model.AccountAPIDebugAttempt) {
