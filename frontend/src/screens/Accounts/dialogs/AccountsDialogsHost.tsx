@@ -117,73 +117,12 @@ export interface AccountsDialogsHostProps {
   hosts: HostDetailedStatus[];
 }
 
-export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
-  showAddModal,
-  setShowAddModal,
-  onRefresh,
-  showSwitchModal,
-  setShowSwitchModal,
-  accountToSwitch,
-  setAccountToSwitch,
-  switchingAccountId,
-  setSwitchingAccountId,
-  beginSwitchFeedback,
-  finishSwitchFeedback,
-  refreshSwitchHosts,
-  refreshHostActiveEmails,
-  refreshServingState,
-  showAnomalyModal,
-  setShowAnomalyModal,
-  accountForAnomaly,
-  setAccountForAnomaly,
-  handleRefreshSingleAccount,
-  showTagsModal,
-  setShowTagsModal,
-  accountForTags,
-  setAccountForTags,
-  allAvailableTags,
-  tagCounts,
-  showManageTagsModal,
-  setShowManageTagsModal,
-  selectedTag,
-  setSelectedTag,
-  showProxyModal,
-  setShowProxyModal,
-  accountForProxy,
-  setAccountForProxy,
-  showWakeModal,
-  setShowWakeModal,
-  wakeAccountId,
-  setWakeAccountId,
-  showRelayConfigModal,
-  setShowRelayConfigModal,
-  relayDialogDraft,
-  relayConfig,
-  configRevision,
-  refreshRelayConfig,
-  topRelayAccounts,
-  relayPreviewGroup,
-  setRelayPreviewGroup,
-  resolvedHostEmails,
-  saveRelayConfig,
-  onSave,
-  showQuotaRefreshModal,
-  setShowQuotaRefreshModal,
-  quotaAutoRefreshEnabled,
-  quotaActiveIntervalSeconds,
-  quotaBackgroundIntervalSeconds,
-  showClaudeScreeningModal,
-  setShowClaudeScreeningModal,
-  claudeScreeningAccountId,
-  setClaudeScreeningAccountId,
-  targetScopeAccounts,
-  accounts,
-  isPrivacyMode,
-  isDark,
-  quotas,
-  hosts,
-}) => {
-  const { t, s } = useTranslation();
+export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = (props) => {
+  const { showAddModal, setShowAddModal, onRefresh, showProxyModal, accountForProxy, setShowProxyModal,
+    setAccountForProxy, showWakeModal, accounts, quotas, isPrivacyMode, isDark, wakeAccountId,
+    setShowWakeModal, setWakeAccountId } = props;
+
+  const dialogStringsState = useDialogStrings();
 
   return (
     <>
@@ -199,6 +138,65 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
         />
       )}
 
+      {renderSwitchDialog(props, dialogStringsState)}
+
+      {renderAccountMaintenance(props, dialogStringsState)}
+
+      {renderTagDialogs(props, dialogStringsState)}
+
+      {/* 单账号代理配置弹窗 */}
+      {showProxyModal && accountForProxy && (
+        <AccountProxyConfigDialog
+          account={accountForProxy}
+          onDismiss={() => {
+            setShowProxyModal(false);
+            setAccountForProxy(null);
+          }}
+          onSave={async (cfg) => {
+            await StudioApi.updateAccountProxyConfig(accountForProxy.id, cfg);
+            setShowProxyModal(false);
+            setAccountForProxy(null);
+            onRefresh();
+          }}
+        />
+      )}
+
+      {/* 三步唤醒向导弹窗 */}
+      {showWakeModal && (
+        <AccountWakeDialog
+          accounts={accounts}
+          quotas={quotas}
+          isPrivacyMode={isPrivacyMode}
+          isDark={isDark}
+          initialSelectedAccountId={wakeAccountId}
+          onDismiss={() => {
+            setShowWakeModal(false);
+            setWakeAccountId(null);
+            onRefresh();
+          }}
+        />
+      )}
+
+      {renderPoolDialogs(props, dialogStringsState)}
+    </>
+  );
+};
+
+function useDialogStrings(
+
+) {
+  const { t, s } = useTranslation();
+  return { t, s };
+}
+
+function renderSwitchDialog(
+  { showSwitchModal, accountToSwitch, quotas, hosts, refreshSwitchHosts, isPrivacyMode, isDark,
+    switchingAccountId, beginSwitchFeedback, setSwitchingAccountId, setShowSwitchModal,
+    setAccountToSwitch, finishSwitchFeedback, refreshHostActiveEmails, refreshServingState, onRefresh }: AccountsDialogsHostProps,
+  { t }: ReturnType<typeof useDialogStrings>
+) {
+  return (
+    <>
       {/* 账号切换前确认需要重启的宿主 */}
       {showSwitchModal && accountToSwitch && (() => {
         return (
@@ -247,7 +245,7 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
                 await StudioApi.syncHostAccounts().catch(() => []);
                 await Promise.all([
                   useOverviewStore.getState().fetchHosts(),
-                  refreshHostActiveEmails().catch(() => {}),
+                  refreshHostActiveEmails().catch(() => { }),
                   refreshServingState(),
                 ]);
                 if (
@@ -257,7 +255,7 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
                     report.appCli.status === 'CONFIRMED' ||
                     report.appCli.status === 'PENDING_RESTART')
                 ) {
-                  await StudioApi.syncOfficialModels().catch(() => {});
+                  await StudioApi.syncOfficialModels().catch(() => { });
                 }
                 await useModelStore.getState().fetchConfig();
                 onRefresh();
@@ -268,7 +266,7 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
                 await StudioApi.syncHostAccounts().catch(() => []);
                 await Promise.all([
                   useOverviewStore.getState().fetchHosts(),
-                  refreshHostActiveEmails().catch(() => {}),
+                  refreshHostActiveEmails().catch(() => { }),
                   refreshServingState(),
                 ]);
                 onRefresh();
@@ -283,33 +281,17 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
           />
         );
       })()}
+    </>
+  );
+}
 
-      {/* 异常诊断弹窗 */}
-      {showAnomalyModal && accountForAnomaly && (
-        <AccountAnomalyDialog
-          anomaly={
-            resolveAccountAnomaly(
-              toUiModel(accountForAnomaly),
-              quotas[accountForAnomaly.id],
-              s
-            ) || {
-              badgeLabel: s.accountsAnomalyBadge || '异常',
-              title: s.accountsAnomalyTitle || '账号异常',
-              rawError: accountForAnomaly.last_error_message || s.accountsAnomalyUnknown || '未知异常',
-              suggestion: s.accountsAnomalyGenericSuggestion || '请尝试重新授权或刷新配额。',
-            }
-          }
-          accountEmail={accountForAnomaly.profile?.email || accountForAnomaly.id}
-          onDismiss={() => {
-            setShowAnomalyModal(false);
-            setAccountForAnomaly(null);
-          }}
-          onRefresh={() => {
-            if (accountForAnomaly) handleRefreshSingleAccount(accountForAnomaly.id);
-          }}
-        />
-      )}
-
+function renderTagDialogs(
+  { showTagsModal, accountForTags, allAvailableTags, setShowTagsModal, setAccountForTags, onRefresh,
+    showManageTagsModal, setShowManageTagsModal, tagCounts, selectedTag, setSelectedTag, isDark }: AccountsDialogsHostProps,
+  { t }: ReturnType<typeof useDialogStrings>
+) {
+  return (
+    <>
       {/* 单账号标签编辑弹窗 */}
       {showTagsModal && accountForTags && (
         <AccountTagsDialog
@@ -321,7 +303,7 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
           }}
           onSave={async (tags, note) => {
             for (const tag of tags) {
-              await StudioApi.createCustomTag(tag).catch(() => {});
+              await StudioApi.createCustomTag(tag).catch(() => { });
             }
             await StudioApi.updateAccountTags(accountForTags.id, tags, note || '');
             setShowTagsModal(false);
@@ -363,40 +345,21 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
           isDark={isDark}
         />
       )}
+    </>
+  );
+}
 
-      {/* 单账号代理配置弹窗 */}
-      {showProxyModal && accountForProxy && (
-        <AccountProxyConfigDialog
-          account={accountForProxy}
-          onDismiss={() => {
-            setShowProxyModal(false);
-            setAccountForProxy(null);
-          }}
-          onSave={async (cfg) => {
-            await StudioApi.updateAccountProxyConfig(accountForProxy.id, cfg);
-            setShowProxyModal(false);
-            setAccountForProxy(null);
-            onRefresh();
-          }}
-        />
-      )}
-
-      {/* 三步唤醒向导弹窗 */}
-      {showWakeModal && (
-        <AccountWakeDialog
-          accounts={accounts}
-          quotas={quotas}
-          isPrivacyMode={isPrivacyMode}
-          isDark={isDark}
-          initialSelectedAccountId={wakeAccountId}
-          onDismiss={() => {
-            setShowWakeModal(false);
-            setWakeAccountId(null);
-            onRefresh();
-          }}
-        />
-      )}
-
+function renderPoolDialogs(
+  { showRelayConfigModal, setShowRelayConfigModal, relayConfig, configRevision, refreshRelayConfig,
+    accounts, quotas, topRelayAccounts, relayPreviewGroup, setRelayPreviewGroup, resolvedHostEmails,
+    isPrivacyMode, onSave, saveRelayConfig, isDark, relayDialogDraft, showQuotaRefreshModal,
+    setShowQuotaRefreshModal, quotaAutoRefreshEnabled, quotaActiveIntervalSeconds,
+    quotaBackgroundIntervalSeconds, showClaudeScreeningModal, targetScopeAccounts,
+    claudeScreeningAccountId, setShowClaudeScreeningModal, setClaudeScreeningAccountId, onRefresh }: AccountsDialogsHostProps,
+  { t }: ReturnType<typeof useDialogStrings>
+) {
+  return (
+    <>
       {/* 自动换号与接力配置弹窗 */}
       {showRelayConfigModal && (
         <AccountPoolRelayConfigDialog
@@ -458,4 +421,40 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
       )}
     </>
   );
-};
+}
+
+function renderAccountMaintenance(
+  { showAnomalyModal, accountForAnomaly, quotas, setShowAnomalyModal, setAccountForAnomaly,
+    handleRefreshSingleAccount }: AccountsDialogsHostProps,
+  { s }: ReturnType<typeof useDialogStrings>
+) {
+  return (
+    <>
+      {/* 异常诊断弹窗 */}
+      {showAnomalyModal && accountForAnomaly && (
+        <AccountAnomalyDialog
+          anomaly={
+            resolveAccountAnomaly(
+              toUiModel(accountForAnomaly),
+              quotas[accountForAnomaly.id],
+              s
+            ) || {
+              badgeLabel: s.accountsAnomalyBadge || '异常',
+              title: s.accountsAnomalyTitle || '账号异常',
+              rawError: accountForAnomaly.last_error_message || s.accountsAnomalyUnknown || '未知异常',
+              suggestion: s.accountsAnomalyGenericSuggestion || '请尝试重新授权或刷新配额。',
+            }
+          }
+          accountEmail={accountForAnomaly.profile?.email || accountForAnomaly.id}
+          onDismiss={() => {
+            setShowAnomalyModal(false);
+            setAccountForAnomaly(null);
+          }}
+          onRefresh={() => {
+            if (accountForAnomaly) handleRefreshSingleAccount(accountForAnomaly.id);
+          }}
+        />
+      )}
+    </>
+  );
+}

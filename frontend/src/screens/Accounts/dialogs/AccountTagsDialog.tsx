@@ -3,7 +3,7 @@ import { Tag, Plus, X, NotebookPen } from 'lucide-react';
 import type { AccountInfo } from '../../../types';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { StudioTextField } from '../../../components/StudioTextField';
-import { useTranslation } from '../../../i18n';
+import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 
 /**
  * 账号标签与备注管理弹窗
@@ -80,102 +80,14 @@ export const AccountTagsDialog: React.FC<AccountTagsDialogProps> = ({
     >
       <div className="flex w-full flex-col gap-4">
         {/* 1. 已选标签区 */}
-        <div className="flex flex-col gap-1.5">
-          <span
-            className="text-[12px] font-semibold"
-            style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
-          >
-            {t('accountsCurrentTagsLabel')}
-          </span>
-
-          {currentTags.length === 0 ? (
-            <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
-              {t('accountsTagUntagged')}
-            </span>
-          ) : (
-            <div className="flex w-full flex-wrap gap-1.5">
-              {currentTags.map((tag) => (
-                <span
-                  key={tag}
-                  className="studio-badge-active inline-flex items-center gap-1 rounded border py-0.5 pl-2 pr-1 text-[12px] font-medium"
-                >
-                  {tag}
-                  <button
-                    type="button"
-                    aria-label={`Remove ${tag}`}
-                    onClick={() => removeTag(tag)}
-                    className="flex h-4 w-4 cursor-pointer items-center justify-center rounded-full"
-                  >
-                    <X size={12} />
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
+        {renderAssignedTags(t, currentTags, removeTag)}
 
         {/* 2. 快速输入添加新标签 */}
-        <div className="flex w-full items-center gap-2">
-          <StudioTextField
-            value={newTagInput}
-            onValueChange={setNewTagInput}
-            placeholder={t('accountsQuickAddTagPlaceholder')}
-            leadingIcon={<Tag size={16} style={{ color: 'var(--studio-text-muted, #64748B)' }} />}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') addNewTag();
-            }}
-            className="flex-1"
-          />
-          <button
-            type="button"
-            disabled={newTagInput.trim() === ''}
-            onClick={addNewTag}
-            className={`flex h-9 shrink-0 items-center gap-1.5 rounded-md border px-3 text-[12px] font-medium transition-colors ${
-              newTagInput.trim() !== '' ? 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/10' : 'cursor-not-allowed opacity-50'
-            }`}
-            style={{
-              borderColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
-              color: 'var(--md-sys-color-on-surface, #0F172A)',
-            }}
-          >
-            <Plus size={14} />
-            {t('accountsTagAdd')}
-          </button>
-        </div>
+        {renderNewTagField(newTagInput, setNewTagInput, t, addNewTag)}
 
         {/* 3. 从已有标签快速选择 */}
         {unselectedTags.length > 0 && (
-          <div className="flex flex-col gap-1.5">
-            <span
-              className="text-[10px] font-semibold"
-              style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
-            >
-              {t('accountsAvailableTagsLabel')}
-            </span>
-            <div className="flex w-full flex-wrap gap-1.5">
-              {unselectedTags.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => {
-                    if (!currentTags.includes(tag)) setCurrentTags([...currentTags, tag]);
-                  }}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded border px-2 py-1 text-[12px] transition-colors hover:brightness-[0.97]"
-                  style={{
-                    backgroundColor:
-                      'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 50%, transparent)',
-                    borderColor:
-                      'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-                    color: 'var(--md-sys-color-on-surface-variant, #475569)',
-                  }}
-                >
-                  <Plus size={12} />
-                  {tag}
-                </button>
-              ))}
-            </div>
-          </div>
+          renderAvailableTags(t, unselectedTags, currentTags, setCurrentTags)
         )}
 
         {/* 4. 账号个性化备注 */}
@@ -197,3 +109,97 @@ export const AccountTagsDialog: React.FC<AccountTagsDialogProps> = ({
     </StudioDialogScaffold>
   );
 };
+
+function renderAssignedTags(t: (key: I18nKey, params?: TranslationParams) => string, currentTags: string[], removeTag: (tag: string) => void) {
+  return <div className="flex flex-col gap-1.5">
+    <span
+      className="text-[12px] font-semibold"
+      style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+    >
+      {t('accountsCurrentTagsLabel')}
+    </span>
+
+    {currentTags.length === 0 ? (
+      <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+        {t('accountsTagUntagged')}
+      </span>
+    ) : (
+      <div className="flex w-full flex-wrap gap-1.5">
+        {currentTags.map((tag) => (
+          <span
+            key={tag}
+            className="studio-badge-active inline-flex items-center gap-1 rounded border py-0.5 pl-2 pr-1 text-[12px] font-medium"
+          >
+            {tag}
+            <button
+              type="button"
+              aria-label={`Remove ${tag}`}
+              onClick={() => removeTag(tag)}
+              className="flex h-4 w-4 cursor-pointer items-center justify-center rounded-full"
+            >
+              <X size={12} />
+            </button>
+          </span>
+        ))}
+      </div>
+    )}
+  </div>;
+}
+
+function renderNewTagField(newTagInput: string, setNewTagInput: React.Dispatch<React.SetStateAction<string>>, t: (key: I18nKey, params?: TranslationParams) => string, addNewTag: () => void) {
+  return <div className="flex w-full items-center gap-2">
+    <StudioTextField
+      value={newTagInput}
+      onValueChange={setNewTagInput}
+      placeholder={t('accountsQuickAddTagPlaceholder')}
+      leadingIcon={<Tag size={16} style={{ color: 'var(--studio-text-muted, #64748B)' }} />}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') addNewTag();
+      }}
+      className="flex-1" />
+    <button
+      type="button"
+      disabled={newTagInput.trim() === ''}
+      onClick={addNewTag}
+      className={`flex h-9 shrink-0 items-center gap-1.5 rounded-md border px-3 text-[12px] font-medium transition-colors ${newTagInput.trim() !== '' ? 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/10' : 'cursor-not-allowed opacity-50'}`}
+      style={{
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
+        color: 'var(--md-sys-color-on-surface, #0F172A)',
+      }}
+    >
+      <Plus size={14} />
+      {t('accountsTagAdd')}
+    </button>
+  </div>;
+}
+
+function renderAvailableTags(t: (key: I18nKey, params?: TranslationParams) => string, unselectedTags: string[], currentTags: string[], setCurrentTags: React.Dispatch<React.SetStateAction<string[]>>): React.ReactNode {
+  return <div className="flex flex-col gap-1.5">
+    <span
+      className="text-[10px] font-semibold"
+      style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
+    >
+      {t('accountsAvailableTagsLabel')}
+    </span>
+    <div className="flex w-full flex-wrap gap-1.5">
+      {unselectedTags.map((tag) => (
+        <button
+          key={tag}
+          type="button"
+          onClick={() => {
+            if (!currentTags.includes(tag)) setCurrentTags([...currentTags, tag]);
+          }}
+          className="inline-flex cursor-pointer items-center gap-1 rounded border px-2 py-1 text-[12px] transition-colors hover:brightness-[0.97]"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 50%, transparent)',
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+            color: 'var(--md-sys-color-on-surface-variant, #475569)',
+          }}
+        >
+          <Plus size={12} />
+          {tag}
+        </button>
+      ))}
+    </div>
+  </div>;
+}

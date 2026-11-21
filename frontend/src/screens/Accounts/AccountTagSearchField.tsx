@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { SearchIcon, LocalOfferIcon, ChevronDownIcon } from '../../components/icons/StudioIcons';
-import { useTranslation } from '../../i18n';
+import { TranslationParams, I18nKey, useTranslation } from '../../i18n';
 
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from '../../components/StudioMenu';
 
@@ -103,9 +103,8 @@ export const AccountTagSearchField: React.FC<AccountTagSearchFieldProps> = ({
 
   return (
     <div
-      className={`relative flex items-center gap-2 rounded-md border pl-3 pr-1 transition-colors ${
-        disabled ? 'opacity-60' : ''
-      } ${className}`}
+      className={`relative flex items-center gap-2 rounded-md border pl-3 pr-1 transition-colors ${disabled ? 'opacity-60' : ''
+        } ${className}`}
       style={{
         width,
         height,
@@ -118,24 +117,7 @@ export const AccountTagSearchField: React.FC<AccountTagSearchFieldProps> = ({
       <SearchIcon size={16} className="shrink-0" style={{ color: 'var(--studio-icon-base, #334155)' }} />
 
       {selectedTag != null && (
-        <span
-          className="flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium"
-          style={{
-            backgroundColor: 'var(--md-sys-color-primary-container, #E0F2FE)',
-            color: 'var(--md-sys-color-on-primary-container, #075985)',
-          }}
-        >
-          <span className="max-w-[80px] truncate">{selectedTag}</span>
-          <button
-            type="button"
-            disabled={disabled}
-            aria-label={t('commonClear')}
-            onClick={() => onSelectTag(null)}
-            className="flex cursor-pointer items-center disabled:cursor-not-allowed"
-          >
-            <X size={12} />
-          </button>
-        </span>
+        renderSelectedTag(selectedTag, disabled, t, onSelectTag)
       )}
 
       <input
@@ -199,9 +181,9 @@ export const AccountTagSearchField: React.FC<AccountTagSearchFieldProps> = ({
               onManageTags={
                 onManageTags
                   ? () => {
-                      setMenuOpen(false);
-                      onManageTags();
-                    }
+                    setMenuOpen(false);
+                    onManageTags();
+                  }
                   : undefined
               }
             />
@@ -211,3 +193,24 @@ export const AccountTagSearchField: React.FC<AccountTagSearchFieldProps> = ({
     </div>
   );
 };
+
+function renderSelectedTag(selectedTag: string, disabled: boolean, t: (key: I18nKey, params?: TranslationParams) => string, onSelectTag: (tag: string | null) => void): React.ReactNode {
+  return <span
+    className="flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium"
+    style={{
+      backgroundColor: 'var(--md-sys-color-primary-container, #E0F2FE)',
+      color: 'var(--md-sys-color-on-primary-container, #075985)',
+    }}
+  >
+    <span className="max-w-[80px] truncate">{selectedTag}</span>
+    <button
+      type="button"
+      disabled={disabled}
+      aria-label={t('commonClear')}
+      onClick={() => onSelectTag(null)}
+      className="flex cursor-pointer items-center disabled:cursor-not-allowed"
+    >
+      <X size={12} />
+    </button>
+  </span>;
+}

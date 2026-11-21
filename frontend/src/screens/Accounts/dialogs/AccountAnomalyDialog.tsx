@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Lightbulb, Copy, Check, Code, RefreshCw, TriangleAlert, CircleAlert } from 'lucide-react';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
-import { useTranslation } from '../../../i18n';
+import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { AccountAnomaly } from '../../../domain/quota/types';
 
 /**
@@ -102,144 +102,142 @@ export const AccountAnomalyDialog: React.FC<AccountAnomalyDialogProps> = ({
     >
       <div className="flex w-full flex-col gap-3.5">
         {/* 1. 后续操作建议与验证链接卡片 */}
-        <div
-          className="flex w-full flex-col gap-2.5 rounded-[10px] border p-3"
-          style={{
-            backgroundColor:
-              'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 32%, transparent)',
-            borderColor:
-              'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)',
-          }}
-        >
-          <div className="flex w-full items-start gap-2.5">
-            <span
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
-              style={{
-                backgroundColor:
-                  'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)',
-              }}
-            >
-              <Lightbulb size={14} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
-            </span>
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <span
-                className="text-[12px] font-bold"
-                style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
-              >
-                {t('accountsAnomalySuggestionLabel')}
-              </span>
-              <span
-                className="text-[12px] leading-[18px]"
-                style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
-              >
-                {anomaly.suggestion}
-              </span>
-            </div>
-          </div>
-
-          {anomaly.verificationUrl && anomaly.verificationUrl.trim() !== '' && (
-            <div
-              className="flex w-full items-center gap-2 rounded-lg border py-1.5 pl-2.5 pr-1.5"
-              style={{
-                backgroundColor:
-                  'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 85%, transparent)',
-                borderColor:
-                  'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-              }}
-            >
-              <span
-                className="min-w-0 flex-1 truncate font-mono text-[10px] leading-4"
-                style={{ color: 'var(--studio-text-accent, #075985)' }}
-                title={anomaly.verificationUrl}
-              >
-                {anomaly.verificationUrl}
-              </span>
-              <button
-                type="button"
-                onClick={() => copyWithFeedback(anomaly.verificationUrl!, setUrlCopied)}
-                className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2.5 py-1.5 text-[10px] font-semibold transition-all active:scale-[0.97]"
-                style={{
-                  backgroundColor: urlCopied
-                    ? 'var(--studio-badge-success-bg, rgba(16, 185, 129, 0.14))'
-                    : 'var(--md-sys-color-primary, #0284C7)',
-                  color: urlCopied
-                    ? 'var(--studio-badge-success-fg, #065F46)'
-                    : 'var(--md-sys-color-on-primary, #FFFFFF)',
-                }}
-              >
-                {urlCopied ? <Check size={14} /> : <Copy size={14} />}
-                {urlCopied ? t('commonCopied') : t('accountsAnomalyCopyVerificationUrl')}
-              </button>
-            </div>
-          )}
-        </div>
+        {renderVerificationLink(t, anomaly, copyWithFeedback, setUrlCopied, urlCopied)}
 
         {/* 2. 接口原始报错框 */}
-        <div
-          className="flex w-full flex-col overflow-hidden rounded-[10px] border"
-          style={{
-            backgroundColor:
-              'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 45%, transparent)',
-            borderColor:
-              'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-          }}
-        >
-          <div
-            className="flex w-full items-center justify-between px-3 py-1.5"
-            style={{
-              backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 65%, transparent)',
-            }}
-          >
-            <div className="flex items-center gap-1.5">
-              <Code size={14} style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }} />
-              <span
-                className="text-[12px] font-semibold"
-                style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
-              >
-                {t('accountsAnomalyRawErrorLabel')}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => copyWithFeedback(anomaly.rawError, setErrorCopied)}
-              className="flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium transition-colors"
-              style={{
-                backgroundColor: errorCopied
-                  ? 'color-mix(in srgb, var(--studio-status-success-container, #DCFCE7) 50%, transparent)'
-                  : 'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 85%, transparent)',
-                borderColor: errorCopied
-                  ? 'color-mix(in srgb, var(--studio-status-success, #047857) 50%, transparent)'
-                  : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
-                color: errorCopied
-                  ? 'var(--studio-status-success, #047857)'
-                  : 'var(--md-sys-color-on-surface-variant, #475569)',
-              }}
-            >
-              {errorCopied ? <Check size={12} /> : <Copy size={12} />}
-              {errorCopied ? t('commonCopied') : t('accountsAnomalyCopyError')}
-            </button>
-          </div>
-
-          <div
-            className="h-px w-full"
-            style={{
-              backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
-            }}
-          />
-
-          <div className="w-full p-3">
-            <pre
-              className="m-0 max-h-[180px] min-h-[60px] w-full select-text overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] leading-4"
-              style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
-            >
-              {anomaly.rawError}
-            </pre>
-          </div>
-        </div>
+        {renderRawAnomaly(t, copyWithFeedback, anomaly, setErrorCopied, errorCopied)}
       </div>
     </StudioDialogScaffold>
   );
 };
+
+function renderVerificationLink(t: (key: I18nKey, params?: TranslationParams) => string, anomaly: AccountAnomaly, copyWithFeedback: (text: string, setter: React.Dispatch<React.SetStateAction<boolean>>) => Promise<void>, setUrlCopied: React.Dispatch<React.SetStateAction<boolean>>, urlCopied: boolean) {
+  return <div
+    className="flex w-full flex-col gap-2.5 rounded-[10px] border p-3"
+    style={{
+      backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 32%, transparent)',
+      borderColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)',
+    }}
+  >
+    <div className="flex w-full items-start gap-2.5">
+      <span
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
+        style={{
+          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)',
+        }}
+      >
+        <Lightbulb size={14} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span
+          className="text-[12px] font-bold"
+          style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+        >
+          {t('accountsAnomalySuggestionLabel')}
+        </span>
+        <span
+          className="text-[12px] leading-[18px]"
+          style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
+        >
+          {anomaly.suggestion}
+        </span>
+      </div>
+    </div>
+
+    {anomaly.verificationUrl && anomaly.verificationUrl.trim() !== '' && (
+      <div
+        className="flex w-full items-center gap-2 rounded-lg border py-1.5 pl-2.5 pr-1.5"
+        style={{
+          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 85%, transparent)',
+          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+        }}
+      >
+        <span
+          className="min-w-0 flex-1 truncate font-mono text-[10px] leading-4"
+          style={{ color: 'var(--studio-text-accent, #075985)' }}
+          title={anomaly.verificationUrl}
+        >
+          {anomaly.verificationUrl}
+        </span>
+        <button
+          type="button"
+          onClick={() => copyWithFeedback(anomaly.verificationUrl!, setUrlCopied)}
+          className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2.5 py-1.5 text-[10px] font-semibold transition-all active:scale-[0.97]"
+          style={{
+            backgroundColor: urlCopied
+              ? 'var(--studio-badge-success-bg, rgba(16, 185, 129, 0.14))'
+              : 'var(--md-sys-color-primary, #0284C7)',
+            color: urlCopied
+              ? 'var(--studio-badge-success-fg, #065F46)'
+              : 'var(--md-sys-color-on-primary, #FFFFFF)',
+          }}
+        >
+          {urlCopied ? <Check size={14} /> : <Copy size={14} />}
+          {urlCopied ? t('commonCopied') : t('accountsAnomalyCopyVerificationUrl')}
+        </button>
+      </div>
+    )}
+  </div>;
+}
+
+function renderRawAnomaly(t: (key: I18nKey, params?: TranslationParams) => string, copyWithFeedback: (text: string, setter: React.Dispatch<React.SetStateAction<boolean>>) => Promise<void>, anomaly: AccountAnomaly, setErrorCopied: React.Dispatch<React.SetStateAction<boolean>>, errorCopied: boolean) {
+  return <div
+    className="flex w-full flex-col overflow-hidden rounded-[10px] border"
+    style={{
+      backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 45%, transparent)',
+      borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+    }}
+  >
+    <div
+      className="flex w-full items-center justify-between px-3 py-1.5"
+      style={{
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 65%, transparent)',
+      }}
+    >
+      <div className="flex items-center gap-1.5">
+        <Code size={14} style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }} />
+        <span
+          className="text-[12px] font-semibold"
+          style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
+        >
+          {t('accountsAnomalyRawErrorLabel')}
+        </span>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => copyWithFeedback(anomaly.rawError, setErrorCopied)}
+        className="flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium transition-colors"
+        style={{
+          backgroundColor: errorCopied
+            ? 'color-mix(in srgb, var(--studio-status-success-container, #DCFCE7) 50%, transparent)'
+            : 'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 85%, transparent)',
+          borderColor: errorCopied
+            ? 'color-mix(in srgb, var(--studio-status-success, #047857) 50%, transparent)'
+            : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
+          color: errorCopied
+            ? 'var(--studio-status-success, #047857)'
+            : 'var(--md-sys-color-on-surface-variant, #475569)',
+        }}
+      >
+        {errorCopied ? <Check size={12} /> : <Copy size={12} />}
+        {errorCopied ? t('commonCopied') : t('accountsAnomalyCopyError')}
+      </button>
+    </div>
+
+    <div
+      className="h-px w-full"
+      style={{
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
+      }} />
+
+    <div className="w-full p-3">
+      <pre
+        className="m-0 max-h-[180px] min-h-[60px] w-full select-text overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] leading-4"
+        style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+      >
+        {anomaly.rawError}
+      </pre>
+    </div>
+  </div>;
+}

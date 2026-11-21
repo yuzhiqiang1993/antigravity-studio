@@ -4,10 +4,10 @@ import type { AccountInfo, HostDetailedStatus } from '../../../types';
 
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { StudioCheckbox } from '../../../components/StudioCheckbox';
-import { useTranslation } from '../../../i18n';
+import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/StudioDialogScaffold';
 import { maskEmail, type AccountTier } from '../../../domain/quota/types';
-import { tierBadgeStyle } from '../tierBadge';
+import { TierBadgeStyle, tierBadgeStyle } from '../tierBadge';
 
 export type RestartHostKey = 'ide' | 'app' | 'extension';
 
@@ -151,140 +151,144 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
         </>
       }
     >
-      <div
-        className="flex w-full items-center justify-between rounded-[10px] border px-3 py-2.5"
-        style={{
-          backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${isDark ? 35 : 45}%, transparent)`,
-          borderColor: `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 30 : 45}%, transparent)`,
-        }}
-      >
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <span className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-full" style={{ backgroundColor: 'var(--md-sys-color-primary-container)' }}>
-            <UserCircle2 size={18} style={{ color: 'var(--md-sys-color-on-primary-container)' }} />
-          </span>
-          <StudioTooltip text={t('accountsEmailTooltip', { email: displayEmail })}>
-            <button
-              type="button"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(targetAccount.profile?.email || '');
-                  setEmailCopied(true);
-                } catch {
-                  // 剪贴板不可用不影响切号。
-                }
-              }}
-              className="flex max-w-full items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-            >
-              <span className="truncate text-[14px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>{displayEmail}</span>
-              {emailCopied && <Check size={12} style={{ color: 'var(--studio-status-success)' }} />}
-              <Copy size={12} style={{ color: 'var(--md-sys-color-on-surface-variant)' }} />
-            </button>
-          </StudioTooltip>
-        </div>
-        {tier != null && tierStyle && (
-          <span className="shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-bold" style={{ backgroundColor: tierStyle.bg, color: tierStyle.text, borderColor: tierStyle.border }}>
-            {tierLabel(tier)}
-          </span>
-        )}
-      </div>
+      {renderSwitchTarget(isDark, t, displayEmail, targetAccount, setEmailCopied, emailCopied, tier, tierStyle)}
 
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>{t(!isCheckingHosts && !hostCheckFailed && hasRunningClients ? 'accountsSwitchRestartTitle' : 'accountsSwitchHostStatusTitle')}</span>
-          <button
-            type="button"
-            disabled={isSwitching || isCheckingHosts}
-            onClick={() => {
-              setIsCheckingHosts(true);
-              setHostCheckAttempt((attempt) => attempt + 1);
-            }}
-            className="rounded px-2 py-1 text-[12px] hover:bg-black/5 disabled:opacity-50 dark:hover:bg-white/10"
-            style={{ color: 'var(--studio-text-accent)' }}
-          >
-            {t('accountsSwitchRefreshHosts')}
-          </button>
-        </div>
-        {isCheckingHosts ? (
-          <p role="status" className="py-2 text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchCheckingHosts')}</p>
-        ) : (
-          <>
-            {hostCheckFailed && (
-              <p role="status" className="rounded-[10px] border px-3 py-3 text-[12px] leading-relaxed" style={{ borderColor: 'var(--md-sys-color-outline-variant)', color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchHostCheckFailed')}</p>
-            )}
-            {hasRunningClients ? (
-              <>
-                <p className="text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchAutoRestartNotice')}</p>
-                <ul className="flex flex-col gap-2">
-                  {runningHosts.map((host) => {
-                    const checked = restartSelection[host.key];
-                    return (
-                      <li
-                        key={host.key}
-                        onClick={() => setRestartHostSelected(host.key, !checked)}
-                        className={`flex items-center justify-between gap-3 rounded-[10px] border px-3 py-2.5 transition-colors ${
-                          isSwitching
-                            ? 'cursor-not-allowed opacity-60'
-                            : 'cursor-pointer hover:bg-black/[0.02] dark:hover:bg-white/[0.04]'
-                        }`}
-                        style={{
-                          borderColor: checked
-                            ? 'color-mix(in srgb, var(--md-sys-color-primary) 45%, var(--md-sys-color-outline-variant))'
-                            : 'var(--md-sys-color-outline-variant)',
-                        }}
-                      >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <RotateCw
-                            size={15}
-                            aria-hidden="true"
-                            className="shrink-0 transition-colors"
-                            style={{
-                              color: checked ? 'var(--studio-text-accent)' : 'var(--studio-icon-muted)',
-                            }}
-                          />
-                          <span
-                            className="truncate text-[14px] font-medium"
-                            style={{
-                              color: checked ? 'var(--md-sys-color-on-surface)' : 'var(--studio-text-secondary)',
-                            }}
-                          >
-                            {host.title}
-                          </span>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-2">
-                          <span
-                            className="text-[11px] font-medium"
-                            style={{
-                              color: checked ? 'var(--studio-text-accent)' : 'var(--studio-text-muted)',
-                            }}
-                          >
-                            {checked ? t('accountsSwitchWillRestart') : t('accountsSwitchSkipRestart')}
-                          </span>
-                          <StudioCheckbox
-                            checked={checked}
-                            disabled={isSwitching}
-                            size={18}
-                            onChange={(next) => setRestartHostSelected(host.key, next)}
-                          />
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-                {extension?.is_running && restartSelection.extension && (
-                  <p className="text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchVsCodeRestartNotice')}</p>
-                )}
-              </>
-            ) : !hostCheckFailed && !cli?.is_running && (
-              <p className="py-2 text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchNoRunningApps')}</p>
-            )}
-            {cli?.is_running && (
-              <p role="status" className="rounded-[10px] border px-3 py-3 text-[12px] leading-relaxed" style={{ borderColor: 'var(--md-sys-color-outline-variant)', color: 'var(--md-sys-color-on-surface-variant)' }}>
-                {t('accountsSwitchCliManualRestart')}
-              </p>
-            )}
-          </>
-        )}
-      </div>
+      {renderHostRestartOptions(t, isCheckingHosts, hostCheckFailed, hasRunningClients, isSwitching, setIsCheckingHosts, setHostCheckAttempt, runningHosts, restartSelection, setRestartHostSelected, extension, cli)}
     </StudioDialogScaffold>
   );
 };
+
+function renderSwitchTarget(isDark: boolean, t: (key: I18nKey, params?: TranslationParams) => string, displayEmail: string, targetAccount: AccountInfo, setEmailCopied: React.Dispatch<React.SetStateAction<boolean>>, emailCopied: boolean, tier: AccountTier | null, tierStyle: TierBadgeStyle | null) {
+  return <div
+    className="flex w-full items-center justify-between rounded-[10px] border px-3 py-2.5"
+    style={{
+      backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${isDark ? 35 : 45}%, transparent)`,
+      borderColor: `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 30 : 45}%, transparent)`,
+    }}
+  >
+    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+      <span className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-full" style={{ backgroundColor: 'var(--md-sys-color-primary-container)' }}>
+        <UserCircle2 size={18} style={{ color: 'var(--md-sys-color-on-primary-container)' }} />
+      </span>
+      <StudioTooltip text={t('accountsEmailTooltip', { email: displayEmail })}>
+        <button
+          type="button"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(targetAccount.profile?.email || '');
+              setEmailCopied(true);
+            } catch {
+              // 剪贴板不可用不影响切号。
+            }
+          }}
+          className="flex max-w-full items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+        >
+          <span className="truncate text-[14px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>{displayEmail}</span>
+          {emailCopied && <Check size={12} style={{ color: 'var(--studio-status-success)' }} />}
+          <Copy size={12} style={{ color: 'var(--md-sys-color-on-surface-variant)' }} />
+        </button>
+      </StudioTooltip>
+    </div>
+    {tier != null && tierStyle && (
+      <span className="shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-bold" style={{ backgroundColor: tierStyle.bg, color: tierStyle.text, borderColor: tierStyle.border }}>
+        {tierLabel(tier)}
+      </span>
+    )}
+  </div>;
+}
+
+function renderHostRestartOptions(t: (key: I18nKey, params?: TranslationParams) => string, isCheckingHosts: boolean, hostCheckFailed: boolean, hasRunningClients: boolean, isSwitching: boolean, setIsCheckingHosts: React.Dispatch<React.SetStateAction<boolean>>, setHostCheckAttempt: React.Dispatch<React.SetStateAction<number>>, runningHosts: ({ key: "ide"; title: string; running: boolean; } | { key: "app"; title: string; running: boolean; } | { key: "extension"; title: string; running: boolean; })[], restartSelection: Record<RestartHostKey, boolean>, setRestartHostSelected: (key: RestartHostKey, next: boolean) => void, extension: HostDetailedStatus | undefined, cli: HostDetailedStatus | undefined) {
+  return <div className="flex flex-col gap-2">
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>{t(!isCheckingHosts && !hostCheckFailed && hasRunningClients ? 'accountsSwitchRestartTitle' : 'accountsSwitchHostStatusTitle')}</span>
+      <button
+        type="button"
+        disabled={isSwitching || isCheckingHosts}
+        onClick={() => {
+          setIsCheckingHosts(true);
+          setHostCheckAttempt((attempt) => attempt + 1);
+        }}
+        className="rounded px-2 py-1 text-[12px] hover:bg-black/5 disabled:opacity-50 dark:hover:bg-white/10"
+        style={{ color: 'var(--studio-text-accent)' }}
+      >
+        {t('accountsSwitchRefreshHosts')}
+      </button>
+    </div>
+    {isCheckingHosts ? (
+      <p role="status" className="py-2 text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchCheckingHosts')}</p>
+    ) : (
+      <>
+        {hostCheckFailed && (
+          <p role="status" className="rounded-[10px] border px-3 py-3 text-[12px] leading-relaxed" style={{ borderColor: 'var(--md-sys-color-outline-variant)', color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchHostCheckFailed')}</p>
+        )}
+        {hasRunningClients ? (
+          <>
+            <p className="text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchAutoRestartNotice')}</p>
+            <ul className="flex flex-col gap-2">
+              {runningHosts.map((host) => {
+                const checked = restartSelection[host.key];
+                return (
+                  <li
+                    key={host.key}
+                    onClick={() => setRestartHostSelected(host.key, !checked)}
+                    className={`flex items-center justify-between gap-3 rounded-[10px] border px-3 py-2.5 transition-colors ${isSwitching
+                      ? 'cursor-not-allowed opacity-60'
+                      : 'cursor-pointer hover:bg-black/[0.02] dark:hover:bg-white/[0.04]'}`}
+                    style={{
+                      borderColor: checked
+                        ? 'color-mix(in srgb, var(--md-sys-color-primary) 45%, var(--md-sys-color-outline-variant))'
+                        : 'var(--md-sys-color-outline-variant)',
+                    }}
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <RotateCw
+                        size={15}
+                        aria-hidden="true"
+                        className="shrink-0 transition-colors"
+                        style={{
+                          color: checked ? 'var(--studio-text-accent)' : 'var(--studio-icon-muted)',
+                        }} />
+                      <span
+                        className="truncate text-[14px] font-medium"
+                        style={{
+                          color: checked ? 'var(--md-sys-color-on-surface)' : 'var(--studio-text-secondary)',
+                        }}
+                      >
+                        {host.title}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span
+                        className="text-[11px] font-medium"
+                        style={{
+                          color: checked ? 'var(--studio-text-accent)' : 'var(--studio-text-muted)',
+                        }}
+                      >
+                        {checked ? t('accountsSwitchWillRestart') : t('accountsSwitchSkipRestart')}
+                      </span>
+                      <StudioCheckbox
+                        checked={checked}
+                        disabled={isSwitching}
+                        size={18}
+                        onChange={(next) => setRestartHostSelected(host.key, next)} />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            {extension?.is_running && restartSelection.extension && (
+              <p className="text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchVsCodeRestartNotice')}</p>
+            )}
+          </>
+        ) : !hostCheckFailed && !cli?.is_running && (
+          <p className="py-2 text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchNoRunningApps')}</p>
+        )}
+        {cli?.is_running && (
+          <p role="status" className="rounded-[10px] border px-3 py-3 text-[12px] leading-relaxed" style={{ borderColor: 'var(--md-sys-color-outline-variant)', color: 'var(--md-sys-color-on-surface-variant)' }}>
+            {t('accountsSwitchCliManualRestart')}
+          </p>
+        )}
+      </>
+    )}
+  </div>;
+}

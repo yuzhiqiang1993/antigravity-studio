@@ -15,22 +15,9 @@ import {
   resolveUnimportedHostEmail,
 } from '../../../domain/quota/accountActivity';
 
-export function useAccountsRuntimeSync(params: {
-  accounts: AccountInfo[];
-  hosts: any[];
-  suppressedHostSyncEmails: string[];
-  quotaAutoRefreshEnabled: boolean;
-  quotaActiveIntervalSeconds: number;
-  quotaBackgroundIntervalSeconds: number;
-}) {
-  const {
-    accounts,
-    hosts,
-    suppressedHostSyncEmails,
-    quotaAutoRefreshEnabled,
-    quotaActiveIntervalSeconds,
-    quotaBackgroundIntervalSeconds,
-  } = params;
+export function useAccountsRuntimeSync(props: UseAccountsRuntimeSyncOptions) {
+  const { accounts, quotaAutoRefreshEnabled, quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds,
+    suppressedHostSyncEmails } = props;
 
   useEffect(() => {
     // Only reads backend scheduling state; never starts an upstream quota fetch.
@@ -42,39 +29,11 @@ export function useAccountsRuntimeSync(params: {
     quotaBackgroundIntervalSeconds,
   ]);
 
-  const [activeSessions, setActiveSessions] = useState<any[]>(() =>
-    useInFlightSessionStore.getState().activeSessions
-  );
+  const activeSessionSnapshotState = useActiveSessionSnapshot();
+  const { activeSessions } = activeSessionSnapshotState;
 
-  useEffect(() => {
-    const syncSessions = (sessions: any[]) => {
-      setActiveSessions((prev) => {
-        if (prev.length !== sessions.length) return sessions;
-        for (let i = 0; i < sessions.length; i++) {
-          const a = prev[i];
-          const b = sessions[i];
-          if (!a || !b || accountSessionSignature(a) !== accountSessionSignature(b)) {
-            return sessions;
-          }
-        }
-        return prev;
-      });
-    };
-    syncSessions(useInFlightSessionStore.getState().activeSessions);
-    return useInFlightSessionStore.subscribe((state) => syncSessions(state.activeSessions));
-  }, []);
-
-  const [hostActiveEmails, setHostActiveEmails] = useState<Record<string, string>>({});
-  const resolvedHostEmails = useMemo(
-    () => resolveAccountHostEmails(hostActiveEmails, hosts),
-    [hostActiveEmails, hosts]
-  );
-  const hostEmailSnapshotVersion = useRef(0);
-  const refreshHostActiveEmails = useCallback(async () => {
-    const version = ++hostEmailSnapshotVersion.current;
-    const emails = await StudioApi.getHostActiveEmails();
-    if (version === hostEmailSnapshotVersion.current) setHostActiveEmails(emails);
-  }, []);
+  const hostEmailSnapshotState = useHostEmailSnapshot(props);
+  const { refreshHostActiveEmails, hostEmailSnapshotVersion, setHostActiveEmails, resolvedHostEmails } = hostEmailSnapshotState;
 
   const [claudeScreeningProgress, setClaudeScreeningProgress] = useState<ClaudeScreeningProgress | null>(null);
   const [accountWakeProgress, setAccountWakeProgress] = useState<BackendWakeProgress | null>(null);
@@ -100,7 +59,7 @@ export function useAccountsRuntimeSync(params: {
     const refreshHostsAndSessions = async () => {
       if (disposed) return;
       void useOverviewStore.getState().fetchOverviewData();
-      if (!disposed) await refreshHostActiveEmails().catch(() => {});
+      if (!disposed) await refreshHostActiveEmails().catch(() => { });
     };
 
     StudioApi.syncHostAccounts()
@@ -109,7 +68,7 @@ export function useAccountsRuntimeSync(params: {
 
     const unlistenHosts = StudioEvents.onHostStatusChanged(() => {
       void useOverviewStore.getState().fetchHosts();
-      void refreshHostActiveEmails().catch(() => {});
+      void refreshHostActiveEmails().catch(() => { });
     });
     const unlistenActiveEmails = StudioEvents.onHostActiveEmailsChanged((emails) => {
       if (disposed) return;
@@ -126,10 +85,10 @@ export function useAccountsRuntimeSync(params: {
     // 挂载时拉取一次当前筛查状态
     StudioApi.getClaudeScreeningProgress().then((p) => {
       if (p) setClaudeScreeningProgress(p);
-    }).catch(() => {});
+    }).catch(() => { });
     StudioApi.getAccountWakeProgress().then((p) => {
       if (p) setAccountWakeProgress(p);
-    }).catch(() => {});
+    }).catch(() => { });
 
     return () => {
       disposed = true;
@@ -157,4 +116,57 @@ export function useAccountsRuntimeSync(params: {
     refreshServingState,
     unimportedHostEmail,
   };
+}
+
+type UseAccountsRuntimeSyncOptions = {
+  accounts: AccountInfo[];
+  hosts: any[];
+  suppressedHostSyncEmails: string[];
+  quotaAutoRefreshEnabled: boolean;
+  quotaActiveIntervalSeconds: number;
+  quotaBackgroundIntervalSeconds: number;
+};
+
+function useActiveSessionSnapshot(
+
+) {
+  const [activeSessions, setActiveSessions] = useState<any[]>(() =>
+    useInFlightSessionStore.getState().activeSessions
+  );
+
+  useEffect(() => {
+    const syncSessions = (sessions: any[]) => {
+      setActiveSessions((prev) => {
+        if (prev.length !== sessions.length) return sessions;
+        for (let i = 0; i < sessions.length; i++) {
+          const a = prev[i];
+          const b = sessions[i];
+          if (!a || !b || accountSessionSignature(a) !== accountSessionSignature(b)) {
+            return sessions;
+          }
+        }
+        return prev;
+      });
+    };
+    syncSessions(useInFlightSessionStore.getState().activeSessions);
+    return useInFlightSessionStore.subscribe((state) => syncSessions(state.activeSessions));
+  }, []);
+  return { activeSessions };
+}
+
+function useHostEmailSnapshot(
+  { hosts }: UseAccountsRuntimeSyncOptions
+) {
+  const [hostActiveEmails, setHostActiveEmails] = useState<Record<string, string>>({});
+  const resolvedHostEmails = useMemo(
+    () => resolveAccountHostEmails(hostActiveEmails, hosts),
+    [hostActiveEmails, hosts]
+  );
+  const hostEmailSnapshotVersion = useRef(0);
+  const refreshHostActiveEmails = useCallback(async () => {
+    const version = ++hostEmailSnapshotVersion.current;
+    const emails = await StudioApi.getHostActiveEmails();
+    if (version === hostEmailSnapshotVersion.current) setHostActiveEmails(emails);
+  }, []);
+  return { refreshHostActiveEmails, hostEmailSnapshotVersion, setHostActiveEmails, resolvedHostEmails };
 }

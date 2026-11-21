@@ -62,11 +62,90 @@ export interface AccountAPIDebugDialogProps {
 /**
  * 开发者模式单账号接口调试台（焦点陷阱与恢复统一由 StudioDialogScaffold 托管）。
  */
-export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = ({
-  accountId,
-  accountEmail,
-  onDismiss,
-}) => {
+export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = (props) => {
+  const { accountEmail, onDismiss } = props;
+
+  const debugModelSelectionState = useDebugModelSelection(props);
+  const { t, endpoint } = debugModelSelectionState;
+
+  const debugRequestState = useDebugRequest(props, debugModelSelectionState);
+  const { copied, canCopy, copyResult, loading, error, result } = debugRequestState;
+
+  return (
+    <StudioDialogScaffold
+      title={t('accountsDebugApiTitle')}
+      subtitle={accountEmail}
+      icon={<Braces size={18} />}
+      maxWidth={1040}
+      contentClassName="flex min-h-0 flex-col"
+      onDismiss={onDismiss}
+      actions={
+        <>
+          <StudioButton
+            variant="outlined"
+            size="sm"
+            icon={copied === 'trace' ? <Check size={14} /> : <Copy size={14} />}
+            disabled={!canCopy}
+            onClick={() => void copyResult('trace')}
+          >
+            {t(copied === 'trace' ? 'accountsDebugApiCopied' : 'accountsDebugApiCopyTrace')}
+          </StudioButton>
+          <StudioButton variant="tonal" size="sm" onClick={onDismiss}>
+            {t('commonClose')}
+          </StudioButton>
+        </>
+      }
+    >
+      <div className="flex min-h-0 flex-col gap-3 pb-1 select-text" aria-busy={loading}>
+        {renderDebugForm(debugModelSelectionState, debugRequestState)}
+
+        <div className="flex items-start gap-2 text-[11px] leading-5" style={{ color: 'var(--studio-text-tertiary, #475569)' }}>
+          <Info size={13} className="mt-0.75 shrink-0" />
+          <p className="min-w-0 flex-1">
+            <code className="font-mono font-semibold" style={{ color: 'var(--studio-text-secondary, #334155)' }}>
+              {endpoint}
+            </code>
+            <span className="mx-1.5 opacity-50">·</span>
+            {t(endpointHintKeys[endpoint])}
+          </p>
+          <StudioTooltip text={`${t('accountsDebugApiPrerequisite')}\n${t('accountsDebugApiNotice')}`} maxWidth={420}>
+            <button
+              type="button"
+              aria-label={t('accountsDebugApiNotice')}
+              className="mt-0.5 flex h-5 w-5 shrink-0 cursor-help items-center justify-center rounded-md transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <ShieldCheck size={13} />
+            </button>
+          </StudioTooltip>
+        </div>
+
+        {error && (
+          <StudioInlineAlert variant="error" compact>
+            <span className="wrap-break-word">{error}</span>
+          </StudioInlineAlert>
+        )}
+
+        {renderDebugAttempts(debugRequestState)}
+
+        <p
+          className="line-clamp-2 text-[10px] leading-4"
+          style={{ color: 'var(--studio-text-muted, #64748B)' }}
+          title={t('accountsDebugApiNotice')}
+        >
+          {t('accountsDebugApiNotice')}
+        </p>
+
+        <div role="status" aria-live="polite" className="sr-only">
+          {error || (loading ? t('accountsDebugApiSending') : result ? t('accountsDebugApiComplete') : '')}
+        </div>
+      </div>
+    </StudioDialogScaffold>
+  );
+};
+
+function useDebugModelSelection(
+  { accountId }: AccountAPIDebugDialogProps
+) {
   const { t, language } = useTranslation();
   const [endpoint, setEndpoint] = useState<AccountDebugEndpoint>('loadCodeAssist');
   const quotaSnapshot = useAccountStore((state) => state.quotas[accountId]);
@@ -107,7 +186,13 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = ({
       setSelectedModel(availableModels[0].id);
     }
   }, [availableModels, selectedModel]);
+  return { selectedModel, t, endpoint, setEndpoint, setSelectedModel, availableModels, language };
+}
 
+function useDebugRequest(
+  { accountId }: AccountAPIDebugDialogProps,
+  { selectedModel, t, endpoint, setEndpoint }: ReturnType<typeof useDebugModelSelection>
+) {
   const [result, setResult] = useState<AccountAPIDebugResult | null>(null);
   const [failure, setFailure] = useState('');
   const [loading, setLoading] = useState(false);
@@ -208,155 +293,108 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = ({
 
   const isPreflight = attempt ? attempt.endpoint !== result?.endpoint : false;
   const attemptError = attempt && attempt.error && !attempt.error.startsWith('HTTP ') ? attempt.error : '';
+  return {
+    copied, canCopy, copyResult, loading, changeEndpoint, sendRequest, result, error, attemptIndex,
+    setAttemptIndex, setCopied, attempt, isPreflight, banned, appealUrl, attemptError, detailTab,
+    formatted, isStructuredBody, detailBody, setDetailTab, setFormatted
+  };
+}
 
+function renderDebugForm(
+  { t, endpoint, selectedModel, setSelectedModel, availableModels, language }: ReturnType<typeof useDebugModelSelection>,
+  { loading, changeEndpoint, sendRequest, result }: ReturnType<typeof useDebugRequest>
+) {
   return (
-    <StudioDialogScaffold
-      title={t('accountsDebugApiTitle')}
-      subtitle={accountEmail}
-      icon={<Braces size={18} />}
-      maxWidth={1040}
-      contentClassName="flex min-h-0 flex-col"
-      onDismiss={onDismiss}
-      actions={
-        <>
-          <StudioButton
-            variant="outlined"
-            size="sm"
-            icon={copied === 'trace' ? <Check size={14} /> : <Copy size={14} />}
-            disabled={!canCopy}
-            onClick={() => void copyResult('trace')}
-          >
-            {t(copied === 'trace' ? 'accountsDebugApiCopied' : 'accountsDebugApiCopyTrace')}
-          </StudioButton>
-          <StudioButton variant="tonal" size="sm" onClick={onDismiss}>
-            {t('commonClose')}
-          </StudioButton>
-        </>
-      }
-    >
-      <div className="flex min-h-0 flex-col gap-3 pb-1 select-text" aria-busy={loading}>
-        <div className="flex flex-wrap items-center gap-2">
-          <div
-            role="group"
-            aria-label={t('accountsDebugApiEndpoint')}
-            className={`min-w-0 transition-opacity ${loading ? 'pointer-events-none opacity-60' : ''}`}
-          >
-            <StudioSegmented
-              size="sm"
-              value={endpoint}
-              onChange={changeEndpoint}
-              options={endpoints.map((name) => ({ value: name, label: t(endpointLabelKeys[name]) }))}
-            />
-          </div>
-          {endpoint === 'streamGenerateContent' && (
-            <div className={`flex items-center gap-1.5 transition-opacity ${loading ? 'pointer-events-none opacity-60' : ''}`}>
-              <span className="text-[11px] font-medium" style={{ color: 'var(--studio-text-secondary, #334155)' }}>
-                {t('accountsDebugApiModelSelect')}:
-              </span>
-              <select
-                aria-label={t('accountsDebugApiModelSelect')}
-                value={selectedModel}
-                onChange={(e) => setSelectedModel(e.target.value)}
-                disabled={loading}
-                className="h-7.5 max-w-[220px] rounded-lg border px-2 py-0 font-mono text-[11px] transition-colors focus:outline-none focus:ring-1 focus:ring-(--md-sys-color-primary)"
-                style={{
-                  backgroundColor: 'var(--md-sys-color-surface-container-low, #F8FAFC)',
-                  borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-                  color: 'var(--studio-text-primary, #0F172A)',
-                }}
-              >
-                {availableModels.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.id}
-                  </option>
-                ))}
-                {availableModels.length === 0 && (
-                  <option value="" disabled>
-                    {language === 'en-US' ? 'No models synced — refresh quota first' : '暂无可用模型，请先刷新配额'}
-                  </option>
-                )}
-                {availableModels.length > 0 && <option value="">{t('accountsDebugApiAutoModel')}</option>}
-              </select>
-            </div>
-          )}
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            <StudioButton size="sm" loading={loading} icon={<Send size={14} />} onClick={() => void sendRequest()}>
-              {t(loading ? 'accountsDebugApiSending' : result ? 'accountsDebugApiResend' : 'accountsDebugApiSend')}
-            </StudioButton>
-          </div>
-        </div>
-
-        <div className="flex items-start gap-2 text-[11px] leading-5" style={{ color: 'var(--studio-text-tertiary, #475569)' }}>
-          <Info size={13} className="mt-0.75 shrink-0" />
-          <p className="min-w-0 flex-1">
-            <code className="font-mono font-semibold" style={{ color: 'var(--studio-text-secondary, #334155)' }}>
-              {endpoint}
-            </code>
-            <span className="mx-1.5 opacity-50">·</span>
-            {t(endpointHintKeys[endpoint])}
-          </p>
-          <StudioTooltip text={`${t('accountsDebugApiPrerequisite')}\n${t('accountsDebugApiNotice')}`} maxWidth={420}>
-            <button
-              type="button"
-              aria-label={t('accountsDebugApiNotice')}
-              className="mt-0.5 flex h-5 w-5 shrink-0 cursor-help items-center justify-center rounded-md transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-            >
-              <ShieldCheck size={13} />
-            </button>
-          </StudioTooltip>
-        </div>
-
-        {error && (
-          <StudioInlineAlert variant="error" compact>
-            <span className="wrap-break-word">{error}</span>
-          </StudioInlineAlert>
-        )}
-
-        <div className="flex min-h-0 gap-3 h-[clamp(300px,50vh,520px)]">
-          <DebugAttemptList
-            result={result}
-            loading={loading}
-            attemptIndex={attemptIndex}
-            isBannedAttempt={isBannedAttempt}
-            onSelectAttempt={(index) => {
-              setAttemptIndex(index);
-              setCopied(null);
-            }}
-          />
-          <DebugResponseInspector
-            attempt={attempt}
-            isPreflight={isPreflight}
-            banned={banned}
-            appealUrl={appealUrl}
-            attemptError={attemptError}
-            detailTab={detailTab}
-            formatted={formatted}
-            isStructuredBody={isStructuredBody}
-            detailBody={detailBody}
-            copiedBody={copied === 'body'}
-            loading={loading}
-            onChangeDetailTab={(next) => {
-              setDetailTab(next);
-              setCopied(null);
-            }}
-            onChangeFormatted={setFormatted}
-            onCopyBody={() => void copyResult('body')}
-            onSend={() => void sendRequest()}
-          />
-        </div>
-
-        <p
-          className="line-clamp-2 text-[10px] leading-4"
-          style={{ color: 'var(--studio-text-muted, #64748B)' }}
-          title={t('accountsDebugApiNotice')}
-        >
-          {t('accountsDebugApiNotice')}
-        </p>
-
-        <div role="status" aria-live="polite" className="sr-only">
-          {error || (loading ? t('accountsDebugApiSending') : result ? t('accountsDebugApiComplete') : '')}
-        </div>
+    <div className="flex flex-wrap items-center gap-2">
+      <div
+        role="group"
+        aria-label={t('accountsDebugApiEndpoint')}
+        className={`min-w-0 transition-opacity ${loading ? 'pointer-events-none opacity-60' : ''}`}
+      >
+        <StudioSegmented
+          size="sm"
+          value={endpoint}
+          onChange={changeEndpoint}
+          options={endpoints.map((name) => ({ value: name, label: t(endpointLabelKeys[name]) }))}
+        />
       </div>
-    </StudioDialogScaffold>
+      {endpoint === 'streamGenerateContent' && (
+        <div className={`flex items-center gap-1.5 transition-opacity ${loading ? 'pointer-events-none opacity-60' : ''}`}>
+          <span className="text-[11px] font-medium" style={{ color: 'var(--studio-text-secondary, #334155)' }}>
+            {t('accountsDebugApiModelSelect')}:
+          </span>
+          <select
+            aria-label={t('accountsDebugApiModelSelect')}
+            value={selectedModel}
+            onChange={(e) => setSelectedModel(e.target.value)}
+            disabled={loading}
+            className="h-7.5 max-w-[220px] rounded-lg border px-2 py-0 font-mono text-[11px] transition-colors focus:outline-none focus:ring-1 focus:ring-(--md-sys-color-primary)"
+            style={{
+              backgroundColor: 'var(--md-sys-color-surface-container-low, #F8FAFC)',
+              borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+              color: 'var(--studio-text-primary, #0F172A)',
+            }}
+          >
+            {availableModels.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.id}
+              </option>
+            ))}
+            {availableModels.length === 0 && (
+              <option value="" disabled>
+                {language === 'en-US' ? 'No models synced — refresh quota first' : '暂无可用模型，请先刷新配额'}
+              </option>
+            )}
+            {availableModels.length > 0 && <option value="">{t('accountsDebugApiAutoModel')}</option>}
+          </select>
+        </div>
+      )}
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        <StudioButton size="sm" loading={loading} icon={<Send size={14} />} onClick={() => void sendRequest()}>
+          {t(loading ? 'accountsDebugApiSending' : result ? 'accountsDebugApiResend' : 'accountsDebugApiSend')}
+        </StudioButton>
+      </div>
+    </div>
   );
-};
+}
+
+function renderDebugAttempts(
+  { result, loading, attemptIndex, setAttemptIndex, setCopied, attempt, isPreflight, banned, appealUrl,
+    attemptError, detailTab, formatted, isStructuredBody, detailBody, copied, setDetailTab,
+    setFormatted, copyResult, sendRequest }: ReturnType<typeof useDebugRequest>
+) {
+  return (
+    <div className="flex min-h-0 gap-3 h-[clamp(300px,50vh,520px)]">
+      <DebugAttemptList
+        result={result}
+        loading={loading}
+        attemptIndex={attemptIndex}
+        isBannedAttempt={isBannedAttempt}
+        onSelectAttempt={(index) => {
+          setAttemptIndex(index);
+          setCopied(null);
+        }}
+      />
+      <DebugResponseInspector
+        attempt={attempt}
+        isPreflight={isPreflight}
+        banned={banned}
+        appealUrl={appealUrl}
+        attemptError={attemptError}
+        detailTab={detailTab}
+        formatted={formatted}
+        isStructuredBody={isStructuredBody}
+        detailBody={detailBody}
+        copiedBody={copied === 'body'}
+        loading={loading}
+        onChangeDetailTab={(next) => {
+          setDetailTab(next);
+          setCopied(null);
+        }}
+        onChangeFormatted={setFormatted}
+        onCopyBody={() => void copyResult('body')}
+        onSend={() => void sendRequest()}
+      />
+    </div>
+  );
+}

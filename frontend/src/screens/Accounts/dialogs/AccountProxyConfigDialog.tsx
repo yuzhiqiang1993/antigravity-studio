@@ -32,12 +32,116 @@ export interface AccountProxyConfigDialogProps {
   }) => Promise<{ success: boolean; latencyMs: number; error?: string | null }>) | null;
 }
 
-export const AccountProxyConfigDialog: React.FC<AccountProxyConfigDialogProps> = ({
-  account,
-  onDismiss,
-  onSave,
-  onTestProxy,
-}) => {
+export const AccountProxyConfigDialog: React.FC<AccountProxyConfigDialogProps> = (props) => {
+  const { account, onDismiss } = props;
+
+  const proxyDraftState = useProxyDraft(props);
+  const { t, isCustomMode, setIsCustomMode, setTestResult, isPortValid, portText, isHostValid, username,
+    setUsername, password, setPassword } = proxyDraftState;
+
+  return (
+    <StudioDialogScaffold
+      title={(account.profile?.email || '').trim() !== '' ? account.profile.email : account.id}
+      subtitle={t('accountsProxyConfigDesc')}
+      icon={<Network size={18} />}
+      onDismiss={onDismiss}
+      maxWidth={490}
+      actions={
+        <>
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="h-8 cursor-pointer rounded-md border px-3 text-[12px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+            style={{
+              borderColor:
+                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
+              color: 'var(--md-sys-color-on-surface, #0F172A)',
+            }}
+          >
+            {t('commonCancel')}
+          </button>
+          {renderProxySave(props, proxyDraftState)}
+        </>
+      }
+    >
+      <div className="flex w-full flex-col gap-3.5">
+        {/* 1. 模式分段选择器 */}
+        <StudioSegmented<boolean>
+          options={[
+            { value: false, label: t('accountsProxyInheritGlobal') },
+            { value: true, label: t('accountsProxyCustomDedicated') },
+          ]}
+          value={isCustomMode}
+          onChange={(value) => {
+            setIsCustomMode(value);
+            setTestResult(null);
+          }}
+          size="md"
+          height={34}
+          equalWidth
+          className="w-full"
+        />
+
+        {/* 2. 跟随全局模式说明 */}
+        {!isCustomMode && (
+          renderSystemProxy(proxyDraftState)
+        )}
+
+        {/* 3. 独立专属代理配置 */}
+        {isCustomMode && (
+          <div
+            className="flex w-full flex-col gap-2.5 rounded-xl border p-3.5"
+            style={{
+              backgroundColor:
+                'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 40%, transparent)',
+              borderColor:
+                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 55%, transparent)',
+            }}
+          >
+            {/* 第一行：协议 + 主机 + 端口 */}
+            {renderProxyAddress(proxyDraftState)}
+
+            {!isPortValid && portText !== '' && (
+              <span className="text-[11px]" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>
+                {t('accountsProxyPortInvalid')}
+              </span>
+            )}
+            {!isHostValid && (
+              <span className="text-[11px]" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>
+                {t('accountsProxyHostRequired')}
+              </span>
+            )}
+
+            {/* 第二行：用户名 + 密码 */}
+            <div className="flex w-full items-center gap-2">
+              <StudioTextField
+                value={username}
+                onValueChange={setUsername}
+                placeholder={t('accountsProxyUsername')}
+                leadingIcon={<User size={16} style={{ color: 'var(--studio-text-muted, #64748B)' }} />}
+                className="flex-1"
+              />
+              <StudioTextField
+                value={password}
+                onValueChange={setPassword}
+                placeholder={t('accountsProxyPassword')}
+                leadingIcon={<Lock size={16} style={{ color: 'var(--studio-text-muted, #64748B)' }} />}
+                className="flex-1"
+              />
+            </div>
+
+            {/* 第三行：连通性测试 */}
+            {renderProxyTest(props, proxyDraftState)}
+          </div>
+        )}
+      </div>
+    </StudioDialogScaffold>
+  );
+};
+
+function useProxyDraft(
+  { account, onTestProxy }: AccountProxyConfigDialogProps
+) {
   const { t } = useTranslation();
   const initial = account.proxy_config as AccountProxyConfig | null | undefined;
 
@@ -92,265 +196,205 @@ export const AccountProxyConfigDialog: React.FC<AccountProxyConfigDialogProps> =
 
   const protocolLabel =
     PROTOCOLS.find((p) => p.value === protocol)?.label || protocol.toUpperCase();
+  return {
+    t, canSave, isCustomMode, protocol, host, isPortValid, portNumber, username, password,
+    setIsCustomMode, setTestResult, setProtocolMenuOpen, protocolLabel, protocolMenuOpen, setProtocol,
+    setHost, portText, setPortText, isHostValid, setUsername, setPassword, isTesting, runTest,
+    testResult
+  };
+}
 
+function renderProxySave(
+  { onSave }: AccountProxyConfigDialogProps,
+  { canSave, isCustomMode, protocol, host, isPortValid, portNumber, username, password, t }: ReturnType<typeof useProxyDraft>
+) {
   return (
-    <StudioDialogScaffold
-      title={(account.profile?.email || '').trim() !== '' ? account.profile.email : account.id}
-      subtitle={t('accountsProxyConfigDesc')}
-      icon={<Network size={18} />}
-      onDismiss={onDismiss}
-      maxWidth={490}
-      actions={
-        <>
-          <button
-            type="button"
-            onClick={onDismiss}
-            className="h-8 cursor-pointer rounded-md border px-3 text-[12px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-            style={{
-              borderColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
-              color: 'var(--md-sys-color-on-surface, #0F172A)',
-            }}
-          >
-            {t('commonCancel')}
-          </button>
-          <button
-            type="button"
-            disabled={!canSave}
-            onClick={() => {
-              if (!isCustomMode) {
-                onSave(null);
-              } else {
-                onSave({
-                  enabled: true,
-                  protocol,
-                  host: host.trim(),
-                  port: isPortValid ? portNumber : 1080,
-                  username: username.trim() !== '' ? username.trim() : undefined,
-                  password: password.trim() !== '' ? password.trim() : undefined,
-                });
-              }
-            }}
-            className={`h-8 rounded-md px-3.5 text-[12px] font-semibold transition-all ${
-              canSave ? 'cursor-pointer active:scale-[0.98]' : 'cursor-not-allowed opacity-50'
-            }`}
-            style={{
-              backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-              color: 'var(--md-sys-color-on-primary, #FFFFFF)',
-            }}
-          >
-            {t('commonSave')}
-          </button>
-        </>
-      }
+    <button
+      type="button"
+      disabled={!canSave}
+      onClick={() => {
+        if (!isCustomMode) {
+          onSave(null);
+        } else {
+          onSave({
+            enabled: true,
+            protocol,
+            host: host.trim(),
+            port: isPortValid ? portNumber : 1080,
+            username: username.trim() !== '' ? username.trim() : undefined,
+            password: password.trim() !== '' ? password.trim() : undefined,
+          });
+        }
+      }}
+      className={`h-8 rounded-md px-3.5 text-[12px] font-semibold transition-all ${canSave ? 'cursor-pointer active:scale-[0.98]' : 'cursor-not-allowed opacity-50'
+        }`}
+      style={{
+        backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
+        color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+      }}
     >
-      <div className="flex w-full flex-col gap-3.5">
-        {/* 1. 模式分段选择器 */}
-        <StudioSegmented<boolean>
-          options={[
-            { value: false, label: t('accountsProxyInheritGlobal') },
-            { value: true, label: t('accountsProxyCustomDedicated') },
-          ]}
-          value={isCustomMode}
-          onChange={(value) => {
-            setIsCustomMode(value);
-            setTestResult(null);
-          }}
-          size="md"
-          height={34}
-          equalWidth
-          className="w-full"
-        />
-
-        {/* 2. 跟随全局模式说明 */}
-        {!isCustomMode && (
-          <div
-            className="flex w-full items-center gap-3 rounded-xl border px-3.5 py-3"
-            style={{
-              backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 45%, transparent)',
-              borderColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 55%, transparent)',
-            }}
-          >
-            <span
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
-              style={{
-                backgroundColor:
-                  'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)',
-              }}
-            >
-              <Globe size={20} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
-            </span>
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <span
-                className="text-[14px] font-semibold"
-                style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
-              >
-                {t('accountsProxyInheritGlobal')}
-              </span>
-              <span
-                className="text-[12px]"
-                style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
-              >
-                {t('accountsProxyInheritGlobalDesc')}
-              </span>
-            </div>
-          </div>
-        )}
-
-        {/* 3. 独立专属代理配置 */}
-        {isCustomMode && (
-          <div
-            className="flex w-full flex-col gap-2.5 rounded-xl border p-3.5"
-            style={{
-              backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 40%, transparent)',
-              borderColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 55%, transparent)',
-            }}
-          >
-            {/* 第一行：协议 + 主机 + 端口 */}
-            <div className="flex w-full items-center gap-2">
-              <div className="relative w-[112px] shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setProtocolMenuOpen(true)}
-                  className="flex h-9 w-full cursor-pointer items-center justify-between rounded-md border px-2.5 text-[12px] font-medium transition-colors"
-                  style={{
-                    backgroundColor:
-                      'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 55%, transparent)',
-                    borderColor:
-                      'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
-                    color: 'var(--md-sys-color-on-surface, #0F172A)',
-                  }}
-                >
-                  <span>{protocolLabel}</span>
-                  <ChevronDown size={14} style={{ color: 'var(--studio-text-muted, #64748B)' }} />
-                </button>
-                <StudioDropdownMenu
-                  open={protocolMenuOpen}
-                  onClose={() => setProtocolMenuOpen(false)}
-                  minWidth={112}
-                >
-                  {PROTOCOLS.map((p) => (
-                    <StudioDropdownMenuItem
-                      key={p.value}
-                      text={p.label}
-                      isSelected={protocol === p.value}
-                      showCheckSlot
-                      onClick={() => {
-                        setProtocol(p.value);
-                        setProtocolMenuOpen(false);
-                        setTestResult(null);
-                      }}
-                    />
-                  ))}
-                </StudioDropdownMenu>
-              </div>
-
-              <StudioTextField
-                value={host}
-                onValueChange={(v) => {
-                  setHost(v);
-                  setTestResult(null);
-                }}
-                placeholder={t('accountsProxyHost')}
-                leadingIcon={<Network size={16} style={{ color: 'var(--studio-text-muted, #64748B)' }} />}
-                className="flex-1"
-              />
-
-              <StudioTextField
-                value={portText}
-                onValueChange={(v) => {
-                  setPortText(v.replace(/\D/g, '').slice(0, 5));
-                  setTestResult(null);
-                }}
-                placeholder={t('accountsProxyPort')}
-                isError={portText !== '' && !isPortValid}
-                className="w-[88px] shrink-0"
-              />
-            </div>
-
-            {!isPortValid && portText !== '' && (
-              <span className="text-[11px]" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>
-                {t('accountsProxyPortInvalid')}
-              </span>
-            )}
-            {!isHostValid && (
-              <span className="text-[11px]" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>
-                {t('accountsProxyHostRequired')}
-              </span>
-            )}
-
-            {/* 第二行：用户名 + 密码 */}
-            <div className="flex w-full items-center gap-2">
-              <StudioTextField
-                value={username}
-                onValueChange={setUsername}
-                placeholder={t('accountsProxyUsername')}
-                leadingIcon={<User size={16} style={{ color: 'var(--studio-text-muted, #64748B)' }} />}
-                className="flex-1"
-              />
-              <StudioTextField
-                value={password}
-                onValueChange={setPassword}
-                placeholder={t('accountsProxyPassword')}
-                leadingIcon={<Lock size={16} style={{ color: 'var(--studio-text-muted, #64748B)' }} />}
-                className="flex-1"
-              />
-            </div>
-
-            {/* 第三行：连通性测试 */}
-            <div className="flex w-full items-center justify-between">
-              <StudioTooltip
-                text={onTestProxy ? t('accountsProxyTestBtn') : t('accountsProxyTestUnavailable')}
-              >
-                <button
-                  type="button"
-                  disabled={isTesting || !isHostValid || !isPortValid || !onTestProxy}
-                  onClick={runTest}
-                  className={`flex h-[30px] items-center gap-1.5 rounded-md border px-3 text-[12px] font-medium transition-colors ${
-                    isTesting || !isHostValid || !isPortValid || !onTestProxy
-                      ? 'cursor-not-allowed opacity-50'
-                      : 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/10'
-                  }`}
-                  style={{
-                    borderColor:
-                      'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
-                    color: 'var(--md-sys-color-on-surface, #0F172A)',
-                  }}
-                >
-                  <RefreshCw size={14} className={isTesting ? 'animate-spin' : undefined} />
-                  {isTesting ? t('accountsProxyTesting') : t('accountsProxyTestBtn')}
-                </button>
-              </StudioTooltip>
-
-              {testResult && (
-                <StudioTooltip text={testResult.text}>
-                  <span
-                    className="flex max-w-[240px] items-center gap-1 rounded border px-2 py-1 text-[12px] font-medium"
-                    style={{
-                      backgroundColor: testResult.success
-                        ? 'color-mix(in srgb, var(--studio-status-success-container, #DCFCE7) 45%, transparent)'
-                        : 'color-mix(in srgb, var(--studio-status-error-container, #FEE2E2) 45%, transparent)',
-                      borderColor: testResult.success
-                        ? 'color-mix(in srgb, var(--studio-status-success, #047857) 30%, transparent)'
-                        : 'color-mix(in srgb, var(--studio-status-error, #B91C1C) 30%, transparent)',
-                      color: testResult.success
-                        ? 'var(--studio-status-success, #047857)'
-                        : 'var(--studio-status-error, #B91C1C)',
-                    }}
-                  >
-                    {testResult.success ? <CheckCircle2 size={14} /> : <CircleAlert size={14} />}
-                    <span className="truncate">{testResult.text}</span>
-                  </span>
-                </StudioTooltip>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-    </StudioDialogScaffold>
+      {t('commonSave')}
+    </button>
   );
-};
+}
+
+function renderSystemProxy(
+  { t }: ReturnType<typeof useProxyDraft>
+) {
+  return (
+    <div
+      className="flex w-full items-center gap-3 rounded-xl border px-3.5 py-3"
+      style={{
+        backgroundColor:
+          'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 45%, transparent)',
+        borderColor:
+          'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 55%, transparent)',
+      }}
+    >
+      <span
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+        style={{
+          backgroundColor:
+            'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)',
+        }}
+      >
+        <Globe size={20} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
+      </span>
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span
+          className="text-[14px] font-semibold"
+          style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+        >
+          {t('accountsProxyInheritGlobal')}
+        </span>
+        <span
+          className="text-[12px]"
+          style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
+        >
+          {t('accountsProxyInheritGlobalDesc')}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function renderProxyAddress(
+  { setProtocolMenuOpen, protocolLabel, protocolMenuOpen, protocol, setProtocol, setTestResult, host,
+    setHost, t, portText, setPortText, isPortValid }: ReturnType<typeof useProxyDraft>
+) {
+  return (
+    <div className="flex w-full items-center gap-2">
+      <div className="relative w-[112px] shrink-0">
+        <button
+          type="button"
+          onClick={() => setProtocolMenuOpen(true)}
+          className="flex h-9 w-full cursor-pointer items-center justify-between rounded-md border px-2.5 text-[12px] font-medium transition-colors"
+          style={{
+            backgroundColor:
+              'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 55%, transparent)',
+            borderColor:
+              'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
+            color: 'var(--md-sys-color-on-surface, #0F172A)',
+          }}
+        >
+          <span>{protocolLabel}</span>
+          <ChevronDown size={14} style={{ color: 'var(--studio-text-muted, #64748B)' }} />
+        </button>
+        <StudioDropdownMenu
+          open={protocolMenuOpen}
+          onClose={() => setProtocolMenuOpen(false)}
+          minWidth={112}
+        >
+          {PROTOCOLS.map((p) => (
+            <StudioDropdownMenuItem
+              key={p.value}
+              text={p.label}
+              isSelected={protocol === p.value}
+              showCheckSlot
+              onClick={() => {
+                setProtocol(p.value);
+                setProtocolMenuOpen(false);
+                setTestResult(null);
+              }}
+            />
+          ))}
+        </StudioDropdownMenu>
+      </div>
+
+      <StudioTextField
+        value={host}
+        onValueChange={(v) => {
+          setHost(v);
+          setTestResult(null);
+        }}
+        placeholder={t('accountsProxyHost')}
+        leadingIcon={<Network size={16} style={{ color: 'var(--studio-text-muted, #64748B)' }} />}
+        className="flex-1"
+      />
+
+      <StudioTextField
+        value={portText}
+        onValueChange={(v) => {
+          setPortText(v.replace(/\D/g, '').slice(0, 5));
+          setTestResult(null);
+        }}
+        placeholder={t('accountsProxyPort')}
+        isError={portText !== '' && !isPortValid}
+        className="w-[88px] shrink-0"
+      />
+    </div>
+  );
+}
+
+function renderProxyTest(
+  { onTestProxy }: AccountProxyConfigDialogProps,
+  { t, isTesting, isHostValid, isPortValid, runTest, testResult }: ReturnType<typeof useProxyDraft>
+) {
+  return (
+    <div className="flex w-full items-center justify-between">
+      <StudioTooltip
+        text={onTestProxy ? t('accountsProxyTestBtn') : t('accountsProxyTestUnavailable')}
+      >
+        <button
+          type="button"
+          disabled={isTesting || !isHostValid || !isPortValid || !onTestProxy}
+          onClick={runTest}
+          className={`flex h-[30px] items-center gap-1.5 rounded-md border px-3 text-[12px] font-medium transition-colors ${isTesting || !isHostValid || !isPortValid || !onTestProxy
+              ? 'cursor-not-allowed opacity-50'
+              : 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/10'
+            }`}
+          style={{
+            borderColor:
+              'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
+            color: 'var(--md-sys-color-on-surface, #0F172A)',
+          }}
+        >
+          <RefreshCw size={14} className={isTesting ? 'animate-spin' : undefined} />
+          {isTesting ? t('accountsProxyTesting') : t('accountsProxyTestBtn')}
+        </button>
+      </StudioTooltip>
+
+      {testResult && (
+        <StudioTooltip text={testResult.text}>
+          <span
+            className="flex max-w-[240px] items-center gap-1 rounded border px-2 py-1 text-[12px] font-medium"
+            style={{
+              backgroundColor: testResult.success
+                ? 'color-mix(in srgb, var(--studio-status-success-container, #DCFCE7) 45%, transparent)'
+                : 'color-mix(in srgb, var(--studio-status-error-container, #FEE2E2) 45%, transparent)',
+              borderColor: testResult.success
+                ? 'color-mix(in srgb, var(--studio-status-success, #047857) 30%, transparent)'
+                : 'color-mix(in srgb, var(--studio-status-error, #B91C1C) 30%, transparent)',
+              color: testResult.success
+                ? 'var(--studio-status-success, #047857)'
+                : 'var(--studio-status-error, #B91C1C)',
+            }}
+          >
+            {testResult.success ? <CheckCircle2 size={14} /> : <CircleAlert size={14} />}
+            <span className="truncate">{testResult.text}</span>
+          </span>
+        </StudioTooltip>
+      )}
+    </div>
+  );
+}

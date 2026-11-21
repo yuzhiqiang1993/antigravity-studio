@@ -30,7 +30,122 @@ import type { RelayDialogDraftInit } from './useAccountsDialogState';
 
 const EMPTY_PREFERRED_MODELS_MAP: Record<string, string[]> = {};
 
-export function useRelayConfigActions(params: {
+export function useRelayConfigActions(props: UseRelayConfigActionsOptions) {
+  const { t, refreshServingState, language, openModelDispatchDialog } = props;
+
+  const relaySettingsSnapshotState = useRelaySettingsSnapshot(props);
+  const { configRevision, relayConfig, excludedAccountSet, preferredModelsByAccountId } = relaySettingsSnapshotState;
+
+  const relaySavePending = useRef(false);
+  const [relaySaving, setRelaySaving] = useState(false);
+
+  const relayMembershipState = useRelayMembership(props, relaySettingsSnapshotState);
+  const { relayDisableReason, poolAccountCount, dashboardHostAccount } = relayMembershipState;
+
+  const relayPreviewState = useRelayPreview(props, relaySettingsSnapshotState, relayMembershipState);
+  const { relayPreviewGroup, setRelayPreviewGroup, topRelayAccounts } = relayPreviewState;
+
+  const saveRelayConfig = async (
+    next: AccountPoolRelayConfig,
+    expectedRevision: number,
+    successMessage = t('accountsRelayConfigSaved'),
+  ): Promise<boolean> => {
+    // 同页整份 relay 草稿只允许一个写入，防止快速操作用旧快照覆盖前一次保存。
+    if (relaySavePending.current) return false;
+    relaySavePending.current = true;
+    setRelaySaving(true);
+    try {
+      await StudioApi.setRelayConfig(next, expectedRevision);
+      await useModelStore.getState().fetchConfig();
+      notify.success(successMessage);
+      // 保存已经提交；刷新失败不能变成保存失败，也不应阻止弹窗关闭。
+      void refreshServingState().catch((error) => {
+        console.warn('[AccountsScreen] relay saved, refresh failed:', error);
+      });
+      return true;
+    } finally {
+      relaySavePending.current = false;
+      setRelaySaving(false);
+    }
+  };
+
+  const refreshRelayConfig = async () => {
+    const config = await StudioApi.getConfig();
+    useModelStore.getState().applyConfig(config);
+    const latest = useModelStore.getState().config;
+    if (!latest?.account_pool_relay_config || latest.config_revision == null) {
+      throw new Error(t('accountsRelayConfigUnavailable'));
+    }
+    return { config: latest.account_pool_relay_config as AccountPoolRelayConfig, revision: latest.config_revision };
+  };
+
+  const handleQuickRelaySave = (next: AccountPoolRelayConfig, successMessage?: string) =>
+    runConfigSave(
+      () => {
+        if (configRevision === null) throw new Error(t('accountsRelayConfigUnavailable'));
+        return saveRelayConfig(next, configRevision, successMessage);
+      },
+      () => { },
+      (error) => notify.error(t('accountsRelayConfigSaveFailed', { error: configSaveErrorMessage(error) })),
+    );
+
+  const handleSelectStrategy = (strategy: AccountPoolRelayStrategy) =>
+    handleQuickRelaySave(
+      { ...relayConfig, enabled: relayDisableReason !== null ? false : relayConfig.enabled, strategy },
+      `${t('accountsPoolStrategyLabel' as never) || '调度策略已切换'}: ${accountPoolStrategyLabel(strategy, t, language)}`,
+    );
+
+  const handleToggleModelDispatch = (enabled: boolean) => {
+    if (enabled && !hasModelDispatchRules(relayConfig)) {
+      notify.info(t('accountsModelDispatchNeedsConfigToast'));
+      openModelDispatchDialog(null);
+      return Promise.resolve(false);
+    }
+    const strategyName = accountPoolStrategyLabel(relayConfig.strategy, t, language);
+    const msg = enabled
+      ? `${t('accountsPoolModelDispatchLabel')} · ${t('accountsPoolModelDispatchOnDesc', { strategy: strategyName })}`
+      : `${t('accountsPoolModelDispatchLabel')} · ${t('accountsPoolModelDispatchOffDesc')}`;
+    return handleQuickRelaySave(
+      { ...relayConfig, enabled: relayDisableReason !== null ? false : relayConfig.enabled, model_dispatch_enabled: enabled },
+      msg,
+    );
+  };
+
+  const handleToggleRelayEnabled = (enabled: boolean) => {
+    if (enabled && relayDisableReason !== null) return Promise.resolve(false);
+    return handleQuickRelaySave({ ...relayConfig, enabled });
+  };
+
+  const handleUpdateCandidateMinPercent = (percent: number) =>
+    handleQuickRelaySave(
+      { ...relayConfig, enabled: relayDisableReason !== null ? false : relayConfig.enabled, candidate_min_percent: percent },
+      `${t('accountsPoolThreshold' as never) || '换号阈值已更新为'} ${percent}%`,
+    );
+
+  return {
+    configRevision,
+    relayConfig,
+    excludedAccountSet,
+    preferredModelsByAccountId,
+    relaySavePending,
+    relaySaving,
+    poolAccountCount,
+    relayDisableReason,
+    dashboardHostAccount,
+    relayPreviewGroup,
+    setRelayPreviewGroup,
+    topRelayAccounts,
+    saveRelayConfig,
+    refreshRelayConfig,
+    handleQuickRelaySave,
+    handleSelectStrategy,
+    handleToggleModelDispatch,
+    handleToggleRelayEnabled,
+    handleUpdateCandidateMinPercent,
+  };
+}
+
+type UseRelayConfigActionsOptions = {
   accounts: AccountInfo[];
   quotas: Record<string, AccountQuotaSnapshot>;
   modelTab: AccountModelTab;
@@ -41,18 +156,11 @@ export function useRelayConfigActions(params: {
   openModelDispatchDialog: (focusAccountId?: string | null) => void;
   t: (key: any, vars?: Record<string, any>) => string;
   language: string;
-}) {
-  const {
-    accounts,
-    quotas,
-    modelTab,
-    resolvedHostEmails,
-    refreshServingState,
-    openModelDispatchDialog,
-    t,
-    language,
-  } = params;
+};
 
+function useRelaySettingsSnapshot(
+  { quotas }: UseRelayConfigActionsOptions
+) {
   const configRevision = useModelStore((state) => state.config?.config_revision ?? null);
   const relayEnabled = useModelStore((state) => state.config?.account_pool_relay_config?.enabled ?? true);
   const modelDispatchEnabled = useModelStore((state) =>
@@ -115,10 +223,13 @@ export function useRelayConfigActions(params: {
     }
     return result;
   }, [relayConfig.enabled, modelDispatchEnabled, modelPreferredAccounts, officialCatalogModels, quotas]);
+  return { relayConfig, excludedAccountSet, configRevision, preferredModelsByAccountId };
+}
 
-  const relaySavePending = useRef(false);
-  const [relaySaving, setRelaySaving] = useState(false);
-
+function useRelayMembership(
+  { accounts, quotas, resolvedHostEmails }: UseRelayConfigActionsOptions,
+  { relayConfig, excludedAccountSet }: ReturnType<typeof useRelaySettingsSnapshot>
+) {
   const poolAccountCount = relayCandidateSelectionState(
     accounts, quotas, new Set(relayConfig.excluded_account_ids)
   ).selectedCount;
@@ -151,7 +262,14 @@ export function useRelayConfigActions(params: {
     () => accounts.find((account) => account.is_active) ?? accounts[0] ?? null,
     [accounts]
   );
+  return { dashboardHostAccount, relayDisableReason, poolAccountCount };
+}
 
+function useRelayPreview(
+  { modelTab, accounts, quotas }: UseRelayConfigActionsOptions,
+  { configRevision, relayConfig }: ReturnType<typeof useRelaySettingsSnapshot>,
+  { dashboardHostAccount }: ReturnType<typeof useRelayMembership>
+) {
   const [relayPreviewGroup, setRelayPreviewGroup] = useState<SchedulingGroup>(modelTabFamilyKey(modelTab));
   const [relayPreview, setRelayPreview] = useState<{
     group: SchedulingGroup;
@@ -198,103 +316,5 @@ export function useRelayConfigActions(params: {
     relayConfig.candidate_min_percent,
     relayConfig.excluded_account_ids,
   ]);
-
-  const saveRelayConfig = async (
-    next: AccountPoolRelayConfig,
-    expectedRevision: number,
-    successMessage = t('accountsRelayConfigSaved'),
-  ): Promise<boolean> => {
-    // 同页整份 relay 草稿只允许一个写入，防止快速操作用旧快照覆盖前一次保存。
-    if (relaySavePending.current) return false;
-    relaySavePending.current = true;
-    setRelaySaving(true);
-    try {
-      await StudioApi.setRelayConfig(next, expectedRevision);
-      await useModelStore.getState().fetchConfig();
-      notify.success(successMessage);
-      // 保存已经提交；刷新失败不能变成保存失败，也不应阻止弹窗关闭。
-      void refreshServingState().catch((error) => {
-        console.warn('[AccountsScreen] relay saved, refresh failed:', error);
-      });
-      return true;
-    } finally {
-      relaySavePending.current = false;
-      setRelaySaving(false);
-    }
-  };
-
-  const refreshRelayConfig = async () => {
-    const config = await StudioApi.getConfig();
-    useModelStore.getState().applyConfig(config);
-    const latest = useModelStore.getState().config;
-    if (!latest?.account_pool_relay_config || latest.config_revision == null) {
-      throw new Error(t('accountsRelayConfigUnavailable'));
-    }
-    return { config: latest.account_pool_relay_config as AccountPoolRelayConfig, revision: latest.config_revision };
-  };
-
-  const handleQuickRelaySave = (next: AccountPoolRelayConfig, successMessage?: string) =>
-    runConfigSave(
-      () => {
-        if (configRevision === null) throw new Error(t('accountsRelayConfigUnavailable'));
-        return saveRelayConfig(next, configRevision, successMessage);
-      },
-      () => {},
-      (error) => notify.error(t('accountsRelayConfigSaveFailed', { error: configSaveErrorMessage(error) })),
-    );
-
-  const handleSelectStrategy = (strategy: AccountPoolRelayStrategy) =>
-    handleQuickRelaySave(
-      { ...relayConfig, enabled: relayDisableReason !== null ? false : relayConfig.enabled, strategy },
-      `${t('accountsPoolStrategyLabel' as never) || '调度策略已切换'}: ${accountPoolStrategyLabel(strategy, t, language)}`,
-    );
-
-  const handleToggleModelDispatch = (enabled: boolean) => {
-    if (enabled && !hasModelDispatchRules(relayConfig)) {
-      notify.info(t('accountsModelDispatchNeedsConfigToast'));
-      openModelDispatchDialog(null);
-      return Promise.resolve(false);
-    }
-    const strategyName = accountPoolStrategyLabel(relayConfig.strategy, t, language);
-    const msg = enabled
-      ? `${t('accountsPoolModelDispatchLabel')} · ${t('accountsPoolModelDispatchOnDesc', { strategy: strategyName })}`
-      : `${t('accountsPoolModelDispatchLabel')} · ${t('accountsPoolModelDispatchOffDesc')}`;
-    return handleQuickRelaySave(
-      { ...relayConfig, enabled: relayDisableReason !== null ? false : relayConfig.enabled, model_dispatch_enabled: enabled },
-      msg,
-    );
-  };
-
-  const handleToggleRelayEnabled = (enabled: boolean) => {
-    if (enabled && relayDisableReason !== null) return Promise.resolve(false);
-    return handleQuickRelaySave({ ...relayConfig, enabled });
-  };
-
-  const handleUpdateCandidateMinPercent = (percent: number) =>
-    handleQuickRelaySave(
-      { ...relayConfig, enabled: relayDisableReason !== null ? false : relayConfig.enabled, candidate_min_percent: percent },
-      `${t('accountsPoolThreshold' as never) || '换号阈值已更新为'} ${percent}%`,
-    );
-
-  return {
-    configRevision,
-    relayConfig,
-    excludedAccountSet,
-    preferredModelsByAccountId,
-    relaySavePending,
-    relaySaving,
-    poolAccountCount,
-    relayDisableReason,
-    dashboardHostAccount,
-    relayPreviewGroup,
-    setRelayPreviewGroup,
-    topRelayAccounts,
-    saveRelayConfig,
-    refreshRelayConfig,
-    handleQuickRelaySave,
-    handleSelectStrategy,
-    handleToggleModelDispatch,
-    handleToggleRelayEnabled,
-    handleUpdateCandidateMinPercent,
-  };
+  return { relayPreviewGroup, setRelayPreviewGroup, topRelayAccounts };
 }
