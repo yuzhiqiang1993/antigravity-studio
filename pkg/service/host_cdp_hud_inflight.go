@@ -1,0 +1,298 @@
+package service
+
+import (
+	"math"
+	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+func (s *StudioService) findActiveInFlightSession(convID string) *model.ActiveSessionNodeState {
+	if s == nil || s.proxyServer == nil || convID == "" {
+		return nil
+	}
+	reg := s.proxyServer.GetInFlightRegistry()
+	if reg == nil {
+		return nil
+	}
+	sessions := reg.GetActiveSessions()
+	var retiringMatch *model.ActiveSessionNodeState
+	for i := range sessions {
+		sess := &sessions[i]
+		if sess.ActionKind == "prompt_optimize" || sess.ActionKind == "title_generation" {
+			continue
+		}
+		if sess.IsRetiring && sess.FlowPhase != model.PhaseCompleted {
+			continue
+		}
+		if sess.IsSubagent && strings.Contains(sess.SessionID, "::") {
+			continue
+		}
+		if id, ok := normalizeHUDConversationID(sess.SessionID); ok && id == convID {
+			if !sess.IsRetiring {
+				copySess := *sess
+				return &copySess
+			}
+			if retiringMatch == nil {
+				copySess := *sess
+				retiringMatch = &copySess
+			}
+		}
+	}
+	return retiringMatch
+}
+
+func (s *StudioService) applyInFlightHUDMetrics(
+	base *model.ComposerHUDMetrics,
+	sessionAgg hudSessionAggregates,
+	sess *model.ActiveSessionNodeState,
+	convID string,
+	style model.PromptOptimizeStyle,
+	domLimit int64,
+	lang string,
+	nowMs int64,
+) *model.ComposerHUDMetrics {
+	if sess == nil {
+		base.UpdatedAt = nowMs
+		return base
+	}
+	actionKind, actionLabel, actionTarget := model.ResolveSessionActionLabelForLang(sess, lang)
+	isCompletedRetiring := sess.IsRetiring && sess.FlowPhase == model.PhaseCompleted
+	isAuxLive := model.IsAuxiliaryActionKind(actionKind)
+	if isAuxLive && isCompletedRetiring && base != nil {
+		base.UpdatedAt = nowMs
+		return base
+	}
+	if isCompletedRetiring && base != nil && base.SourceKind == "gateway" {
+		ctxSynced := sess.ContextTokens <= 0 || (base.Context != nil && base.Context.UsedTokens == sess.ContextTokens)
+		outSynced := sess.TokenCount <= 0 || (base.Performance != nil && base.Performance.OutputTokens != nil && int64(*base.Performance.OutputTokens) == sess.TokenCount)
+		if ctxSynced && outSynced {
+			base.UpdatedAt = nowMs
+			return base
+		}
+	}
+
+	status := "streaming"
+	sourceLabel := actionLabel
+	if isCompletedRetiring {
+		status = "ok"
+		sourceLabel = hudLocalizedText(lang, "网关实时", "Gateway Live")
+		actionKind = ""
+		actionLabel = ""
+		actionTarget = ""
+	}
+
+	modelID := firstNonEmpty(
+		sess.RuntimeModelID,
+		sess.UpstreamModelID,
+		sess.ResponseModelID,
+		sess.RequestedModelID,
+		sess.ModelName,
+	)
+	if modelID == "" && base != nil {
+		if base.Context != nil && base.Context.ModelID != "" {
+			modelID = base.Context.ModelID
+		} else if base.Performance != nil && base.Performance.ModelID != "" {
+			modelID = base.Performance.ModelID
+		}
+	}
+
+	var prevCtx *model.ComposerHUDContextMetrics
+	var prevPerf *model.ComposerHUDPerfMetrics
+	if base != nil {
+		prevCtx = base.Context
+		prevPerf = base.Performance
+	}
+
+	ctxMetrics := s.inFlightHUDContext(sess, prevCtx, isAuxLive && !isCompletedRetiring, modelID, sourceLabel, domLimit)
+
+	var perf model.ComposerHUDPerfMetrics
+	if prevPerf != nil {
+		perf = *prevPerf
+	}
+	perf.Scope = "conversation"
+	perf.SourceKind = "gateway"
+	perf.SourceLabel = sourceLabel
+	perf.Status = status
+	perf.ActionKind = actionKind
+	perf.ActionLabel = actionLabel
+	perf.ActionTarget = actionTarget
+	perf.ErrorHint = ""
+	perf.Timestamp = nowMs
+	if modelID != "" {
+		perf.ModelID = modelID
+	}
+	effectiveAgg, prevStepsCount := inFlightHUDAggregates(sessionAgg, prevPerf, prevCtx)
+	s.applyInFlightTiming(&perf, sess, isCompletedRetiring, nowMs)
+	if !isCompletedRetiring {
+		applySessionPerfFallback(&perf, effectiveAgg, false)
+	} else {
+		applySessionPerfFallback(&perf, sessionAgg, true)
+		if perf.FirstTokenMs == nil || perf.DurationMs == nil || perf.TokensPerSecond == nil {
+			applySessionPerfFallback(&perf, effectiveAgg, false)
+		}
+	}
+	applySessionAggregatesToPerf(&perf, effectiveAgg, prevStepsCount)
+	s.applyInFlightUsage(&perf, sess, modelID)
+
+	var routing *model.ComposerHUDRoutingMetrics
+	if isAuxLive && !isCompletedRetiring && base != nil && base.Routing != nil {
+		copyRouting := *base.Routing
+		routing = &copyRouting
+	} else {
+		routing = buildComposerHUDRoutingFromSession(sess, perf.QuotaBadge, modelID, lang)
+	}
+
+	return &model.ComposerHUDMetrics{
+		ConversationID: convID,
+		Language:       lang,
+		SourceKind:     "gateway",
+		SourceLabel:    sourceLabel,
+		Context:        ctxMetrics,
+		Performance:    &perf,
+		Routing:        routing,
+		OptimizeStyle:  style,
+		UpdatedAt:      nowMs,
+	}
+}
+
+func (s *StudioService) inFlightHUDContext(sess *model.ActiveSessionNodeState, prevCtx *model.ComposerHUDContextMetrics, keepContext bool, modelID, sourceLabel string, domLimit int64) *model.ComposerHUDContextMetrics {
+	var ctxMetrics *model.ComposerHUDContextMetrics
+	if keepContext && prevCtx != nil {
+		copyCtx := *prevCtx
+		copyCtx.SourceKind = "gateway"
+		copyCtx.SourceLabel = sourceLabel
+		ctxMetrics = &copyCtx
+	} else if sess.ContextBreakdown != nil || sess.ContextTokens > 0 {
+		stepsCount := 0
+		if prevCtx != nil {
+			stepsCount = prevCtx.StepsCount
+		}
+		ctxMetrics = s.buildGatewayContextMetrics(modelID, sourceLabel, sess.ContextTokens, sess.ContextBreakdown, stepsCount, domLimit)
+	} else if prevCtx != nil {
+		copyCtx := *prevCtx
+		copyCtx.SourceKind = "gateway"
+		copyCtx.SourceLabel = sourceLabel
+		if modelID != "" {
+			copyCtx.ModelID = modelID
+		}
+		ctxMetrics = &copyCtx
+	}
+	return ctxMetrics
+}
+
+func inFlightHUDAggregates(effectiveAgg hudSessionAggregates, prevPerf *model.ComposerHUDPerfMetrics, prevCtx *model.ComposerHUDContextMetrics) (hudSessionAggregates, int) {
+	var prevStepsCount int
+	if prevPerf != nil {
+		prevStepsCount = prevPerf.SessionStepsCount
+		if effectiveAgg.RequestCount == 0 && prevPerf.SessionRequestCount > 0 {
+			effectiveAgg.RequestCount = prevPerf.SessionRequestCount
+		}
+		if effectiveAgg.AvgFirstTokenMs == nil {
+			if prevPerf.SessionAvgFirstTokenMs != nil && *prevPerf.SessionAvgFirstTokenMs > 0 {
+				v := *prevPerf.SessionAvgFirstTokenMs
+				effectiveAgg.AvgFirstTokenMs = &v
+			} else if prevPerf.FirstTokenMs != nil && *prevPerf.FirstTokenMs > 0 {
+				v := *prevPerf.FirstTokenMs
+				effectiveAgg.AvgFirstTokenMs = &v
+			}
+		}
+		if effectiveAgg.AvgDurationMs == nil {
+			if prevPerf.SessionAvgDurationMs != nil && *prevPerf.SessionAvgDurationMs > 0 {
+				v := *prevPerf.SessionAvgDurationMs
+				effectiveAgg.AvgDurationMs = &v
+			} else if prevPerf.DurationMs != nil && *prevPerf.DurationMs > 0 {
+				v := *prevPerf.DurationMs
+				effectiveAgg.AvgDurationMs = &v
+			}
+		}
+		if effectiveAgg.AvgTPS == nil {
+			if prevPerf.SessionAvgTokensPerSecond != nil && *prevPerf.SessionAvgTokensPerSecond > 0 {
+				v := *prevPerf.SessionAvgTokensPerSecond
+				effectiveAgg.AvgTPS = &v
+			} else if prevPerf.TokensPerSecond != nil && *prevPerf.TokensPerSecond > 0 {
+				v := *prevPerf.TokensPerSecond
+				effectiveAgg.AvgTPS = &v
+			}
+		}
+	}
+	if prevStepsCount == 0 && prevCtx != nil && prevCtx.StepsCount > 0 {
+		prevStepsCount = prevCtx.StepsCount
+	}
+	return effectiveAgg, prevStepsCount
+}
+
+func (s *StudioService) applyInFlightTiming(perf *model.ComposerHUDPerfMetrics, sess *model.ActiveSessionNodeState, isCompletedRetiring bool, nowMs int64) {
+	if sess.TimeToFirstTokenMs > 0 {
+		ttft := sess.TimeToFirstTokenMs
+		perf.FirstTokenMs = &ttft
+		perf.FirstTokenFallbackUsed = false
+	} else {
+		perf.FirstTokenMs = nil
+		perf.FirstTokenFallbackUsed = false
+	}
+	var startedAtMs, completedAtMs int64
+	var timingOK bool
+	if s != nil && s.proxyServer != nil && sess.RequestID != "" {
+		if reg := s.proxyServer.GetInFlightRegistry(); reg != nil {
+			startedAtMs, completedAtMs, timingOK = reg.GetSessionTimingMillis(sess.RequestID)
+		}
+	}
+	if !isCompletedRetiring {
+		if !timingOK || startedAtMs <= 0 {
+			if nowMs > 0 {
+				if sess.ElapsedSeconds > 0 {
+					startedAtMs = nowMs - int64(sess.ElapsedSeconds)*1000
+				} else {
+					startedAtMs = nowMs
+				}
+			}
+		}
+		elapsedMs := int64(0)
+		if startedAtMs > 0 && nowMs > startedAtMs {
+			elapsedMs = nowMs - startedAtMs
+		}
+		perf.StartedAtMs = startedAtMs
+		perf.DurationMs = &elapsedMs
+		perf.DurationFallbackUsed = false
+	} else {
+		perf.StartedAtMs = 0
+		if timingOK && startedAtMs > 0 && completedAtMs >= startedAtMs {
+			if completedDurMs := completedAtMs - startedAtMs; completedDurMs > 0 {
+				perf.DurationMs = &completedDurMs
+				perf.DurationFallbackUsed = false
+			} else {
+				perf.DurationMs = nil
+				perf.DurationFallbackUsed = false
+			}
+		}
+	}
+	if sess.TokensPerSecond > 0 {
+		tps := math.Round(sess.TokensPerSecond*10) / 10
+		perf.TokensPerSecond = &tps
+		perf.TpsFallbackUsed = false
+	} else {
+		perf.TokensPerSecond = nil
+		perf.TpsFallbackUsed = false
+	}
+}
+
+func (s *StudioService) applyInFlightUsage(perf *model.ComposerHUDPerfMetrics, sess *model.ActiveSessionNodeState, modelID string) {
+	if sess.TokenCount > 0 {
+		perf.OutputTokens = positiveInt64Ptr(sess.TokenCount)
+	}
+	if sess.ContextTokens > 0 {
+		perf.InputTokens = positiveInt64Ptr(sess.ContextTokens)
+	}
+	if sess.TokenCount > 0 {
+		perf.SessionTotalTokens += sess.TokenCount
+		perf.SessionOutputTokens += sess.TokenCount
+	}
+	if quotaBadge := strings.TrimSpace(sess.QuotaBadgeText); quotaBadge != "" {
+		perf.QuotaBadge = quotaBadge
+	} else if perf.QuotaBadge == "" {
+		if q := s.resolveHUDQuotaBadge(sess.AccountID, sess.AccountEmail, sess.IsOfficial, modelID); q != "" {
+			perf.QuotaBadge = q
+		}
+	}
+}

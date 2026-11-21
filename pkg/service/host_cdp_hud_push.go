@@ -163,48 +163,7 @@ func (s *StudioService) notifyInFlightHUD(sessions []model.ActiveSessionNodeStat
 		return
 	}
 	now := time.Now()
-	grouped := make(map[string]*hudGroupedInFlightSession, len(sessions))
-	ensureGroup := func(convID string) *hudGroupedInFlightSession {
-		g, ok := grouped[convID]
-		if !ok {
-			g = &hudGroupedInFlightSession{}
-			grouped[convID] = g
-		}
-		return g
-	}
-
-	for i := range sessions {
-		sess := &sessions[i]
-		if sess.ActionKind == "prompt_optimize" || sess.ActionKind == "title_generation" {
-			continue
-		}
-		if sess.IsRetiring && sess.FlowPhase != model.PhaseCompleted {
-			continue
-		}
-		if sess.IsSubagent || strings.Contains(sess.SessionID, "::") {
-			if model.IsAuxiliaryActionKind(sess.ActionKind) {
-				continue
-			}
-			parentID, _ := s.resolveHUDParentSessionID(sess.SessionID, "")
-			if parentID != "" {
-				g := ensureGroup(parentID)
-				g.children = append(g.children, sess)
-				continue
-			}
-			if strings.Contains(sess.SessionID, "::") {
-				continue
-			}
-		}
-		convID, ok := normalizeHUDConversationID(sess.SessionID)
-		if !ok || convID == "" {
-			continue
-		}
-		g := ensureGroup(convID)
-		// 若同一会话同时存在活跃在途与正在退场的旧请求，优先保留活跃在途快照。
-		if g.parent == nil || (g.parent.IsRetiring && !sess.IsRetiring) {
-			g.parent = sess
-		}
-	}
+	grouped := s.groupHUDInFlightSessions(sessions)
 
 	var toPush []string
 	s.hud.inFlightMu.Lock()
@@ -284,6 +243,52 @@ func (s *StudioService) notifyInFlightHUD(sessions []model.ActiveSessionNodeStat
 	for _, convID := range toPush {
 		s.enqueueHUDPush(convID)
 	}
+}
+
+func (s *StudioService) groupHUDInFlightSessions(sessions []model.ActiveSessionNodeState) map[string]*hudGroupedInFlightSession {
+	grouped := make(map[string]*hudGroupedInFlightSession, len(sessions))
+	ensureGroup := func(convID string) *hudGroupedInFlightSession {
+		g, ok := grouped[convID]
+		if !ok {
+			g = &hudGroupedInFlightSession{}
+			grouped[convID] = g
+		}
+		return g
+	}
+
+	for i := range sessions {
+		sess := &sessions[i]
+		if sess.ActionKind == "prompt_optimize" || sess.ActionKind == "title_generation" {
+			continue
+		}
+		if sess.IsRetiring && sess.FlowPhase != model.PhaseCompleted {
+			continue
+		}
+		if sess.IsSubagent || strings.Contains(sess.SessionID, "::") {
+			if model.IsAuxiliaryActionKind(sess.ActionKind) {
+				continue
+			}
+			parentID, _ := s.resolveHUDParentSessionID(sess.SessionID, "")
+			if parentID != "" {
+				g := ensureGroup(parentID)
+				g.children = append(g.children, sess)
+				continue
+			}
+			if strings.Contains(sess.SessionID, "::") {
+				continue
+			}
+		}
+		convID, ok := normalizeHUDConversationID(sess.SessionID)
+		if !ok || convID == "" {
+			continue
+		}
+		g := ensureGroup(convID)
+		// 若同一会话同时存在活跃在途与正在退场的旧请求，优先保留活跃在途快照。
+		if g.parent == nil || (g.parent.IsRetiring && !sess.IsRetiring) {
+			g.parent = sess
+		}
+	}
+	return grouped
 }
 
 func (s *StudioService) enqueueHUDPush(convID string) {

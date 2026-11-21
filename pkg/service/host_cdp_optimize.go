@@ -120,27 +120,7 @@ func (s *StudioService) prepareOptimizeAccounts(ctx context.Context) (*model.Acc
 		quotas = s.accountStore.GetQuotas()
 		activeID := strings.TrimSpace(s.accountStore.GetActiveAccountID())
 
-		orderedIdx := make([]int, 0, len(accounts))
-		seenIdx := make(map[int]bool, len(accounts))
-		addIdx := func(i int) {
-			if i >= 0 && i < len(accounts) && !seenIdx[i] {
-				seenIdx[i] = true
-				orderedIdx = append(orderedIdx, i)
-			}
-		}
-		for i := range accounts {
-			if accounts[i].ID == activeID {
-				addIdx(i)
-			}
-		}
-		for i := range accounts {
-			if accounts[i].IsActive {
-				addIdx(i)
-			}
-		}
-		for i := range accounts {
-			addIdx(i)
-		}
+		orderedIdx := optimizeAccountOrder(accounts, activeID)
 
 		hasReadyAccessToken := false
 		for _, idx := range orderedIdx {
@@ -232,6 +212,31 @@ func (s *StudioService) prepareOptimizeAccounts(ctx context.Context) (*model.Acc
 	}
 
 	return primary, accounts, quotas
+}
+
+func optimizeAccountOrder(accounts []model.AccountInfo, activeID string) []int {
+	orderedIdx := make([]int, 0, len(accounts))
+	seenIdx := make(map[int]bool, len(accounts))
+	addIdx := func(i int) {
+		if i >= 0 && i < len(accounts) && !seenIdx[i] {
+			seenIdx[i] = true
+			orderedIdx = append(orderedIdx, i)
+		}
+	}
+	for i := range accounts {
+		if accounts[i].ID == activeID {
+			addIdx(i)
+		}
+	}
+	for i := range accounts {
+		if accounts[i].IsActive {
+			addIdx(i)
+		}
+	}
+	for i := range accounts {
+		addIdx(i)
+	}
+	return orderedIdx
 }
 
 func (s *StudioService) currentOptimizeStyle() model.PromptOptimizeStyle {

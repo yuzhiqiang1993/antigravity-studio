@@ -1,0 +1,169 @@
+package service
+
+import (
+	"context"
+	"maps"
+	"strings"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/quota"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+)
+
+// activeQuotaAccounts 只使用网关实际观测到的官方在途会话，不把选号偏好当作活跃证据。
+func activeQuotaAccounts(accountStore *store.AccountStore, sessions []model.ActiveSessionNodeState) []model.AccountInfo {
+	ids := make(map[string]bool)
+	emails := make(map[string]bool)
+	for _, session := range sessions {
+		if !session.IsOfficial || session.IsRetiring || session.ActionKind == "local_tool" {
+			continue
+		}
+		if session.AccountID != "" {
+			ids[session.AccountID] = true
+		}
+		if email := strings.ToLower(strings.TrimSpace(session.AccountEmail)); email != "" {
+			emails[email] = true
+		}
+	}
+	if len(ids) == 0 && len(emails) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool)
+	var active []model.AccountInfo
+	for _, account := range accountStore.GetAccounts() {
+		if !seen[account.ID] && (ids[account.ID] || emails[strings.ToLower(strings.TrimSpace(account.Profile.Email))]) {
+			seen[account.ID] = true
+			active = append(active, account)
+		}
+	}
+	return active
+}
+
+func (svc *StudioService) wireAccountServices() {
+	accountStore, eventBus := svc.accountStore, svc.eventBus
+	proxyServer, clientRegistry := svc.proxyServer, svc.clientRegistry
+	userAgentProvider := svc.resolveOfficialCloudCodeUserAgent
+	quotaFetcher := quota.NewFetcher(svc.refreshAccountTokenContext, clientRegistry, userAgentProvider)
+	svc.quotaService = NewQuotaService(quotaFetcher, accountStore, proxyServer, svc.accountPool, eventBus)
+	svc.quotaService.onRelayEligibilityChanged = svc.enforceRelayAccountCountGuard
+	svc.catalogProbe = catalog.NewProbe(userAgentProvider)
+	svc.catalogProbe.SetSourceProvider(svc.officialCatalogSource)
+
+	if accountStore == nil {
+		return
+	}
+	svc.hostAccountSync = host.NewHostAccountSyncService(
+		accountStore,
+		svc.hostManager,
+		nil,
+		func(_, _ string) {
+			svc.enforceRelayAccountCountGuard()
+			if eventBus != nil && svc.hostAccountSync != nil {
+				eventBus.Emit(EventHostActiveEmailsChanged, svc.hostAccountSync.ActiveHostEmails())
+			}
+			svc.handleHostActiveAccountChanged()
+		},
+	)
+
+	svc.claudeScreening = auth.NewClaudeScreeningService(auth.ClaudeScreeningDeps{
+		UpdateClaudeStatus:      accountStore.UpdateClaudeStatus,
+		UpdateClaudeStatuses:    accountStore.UpdateClaudeStatuses,
+		UpdateTokensIfUnchanged: accountStore.UpdateTokensIfUnchanged,
+		RefreshAccessToken: func(ctx context.Context, refreshToken string) (string, int64, error) {
+			return auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refreshToken)
+		},
+		ClientRegistry: clientRegistry,
+		OnProgress: func(progress auth.ClaudeScreeningProgress) {
+			if eventBus != nil {
+				eventBus.Emit(EventClaudeScreeningProgress, progress)
+			}
+		},
+	})
+
+	svc.quotaPoller = quota.NewQuotaPollerWithRefresher(
+		svc.quotaService.refresher,
+		accountStore,
+		svc.configStore,
+		func() []model.AccountInfo {
+			if proxyServer == nil || proxyServer.GetInFlightRegistry() == nil {
+				return nil
+			}
+			return activeQuotaAccounts(accountStore, proxyServer.GetInFlightRegistry().GetActiveSessions())
+		},
+	)
+	svc.quotaService.refreshStateProvider = svc.quotaPoller.RefreshState
+
+	svc.accountWake = auth.NewAccountWakeRunner(
+		accountStore,
+		clientRegistry,
+		func(refreshToken string) (string, int64, error) {
+			accessToken, err := svc.refreshAccountToken(refreshToken)
+			return accessToken, 0, err
+		},
+		func() []model.OfficialCatalogModel {
+			if svc.catalogProbe != nil {
+				return svc.catalogProbe.Models()
+			}
+			return nil
+		},
+		func(progress model.AccountWakeProgress) {
+			if eventBus != nil {
+				eventBus.EmitAccountWakeProgress(progress)
+			}
+		},
+		func() {
+			if eventBus != nil {
+				eventBus.EmitAccountListChanged(accountStore.GetAccounts())
+			}
+		},
+	)
+}
+
+func (svc *StudioService) wireTopologyEvents() {
+	proxyServer, accountStore, eventBus := svc.proxyServer, svc.accountStore, svc.eventBus
+	if proxyServer != nil && proxyServer.GetInFlightRegistry() != nil {
+		var previousActiveIDs map[string]bool
+		proxyServer.GetInFlightRegistry().SetExternalSessionsProvider(svc.collectLocalRunningTopologySessions)
+		proxyServer.GetInFlightRegistry().SetBroadcaster(func(sessions []model.ActiveSessionNodeState) {
+			if svc.quotaPoller != nil {
+				activeIDs := make(map[string]bool)
+				for _, account := range activeQuotaAccounts(accountStore, sessions) {
+					activeIDs[account.ID] = true
+				}
+				// 只在账号集合变化时唤醒，不跟随流式指标或退场动画刷新调度器。
+				if !maps.Equal(previousActiveIDs, activeIDs) {
+					for id := range previousActiveIDs {
+						if !activeIDs[id] {
+							svc.quotaService.EmitQuotaRefreshState(id)
+						}
+					}
+					for id := range activeIDs {
+						if !previousActiveIDs[id] {
+							svc.quotaService.EmitQuotaRefreshState(id)
+						}
+					}
+					previousActiveIDs = activeIDs
+					svc.quotaPoller.Wake()
+				}
+			}
+			svc.enrichActiveSessionsTitles(sessions)
+			svc.notifyInFlightHUD(sessions)
+			eventBus.Emit(EventTopology, sessions)
+		})
+	}
+}
+
+// refreshAccountQuotaAsync 后台按需刷新单个账号配额，不阻塞当前请求。
+// 上游 429 与续签失败后的 401 都走这里：前者校正余量，后者落失效快照并标记账号。
+func (s *StudioService) refreshAccountQuotaAsync(accountID string, since time.Time) {
+	if s == nil || s.quotaService == nil || strings.TrimSpace(accountID) == "" {
+		return
+	}
+	s.spawnBackground(true, false, func(ctx context.Context) {
+		_, _ = s.quotaService.RefreshAccountSince(ctx, accountID, since)
+	})
+}

@@ -51,30 +51,8 @@ func (s *StudioService) queryHUDGatewaySession(
 	}
 
 	latest := list[0]
-	status := "ok"
-	errorHint := ""
-	if !hudActivitySucceeded(latest) {
-		status = host.ClassifyHUDErrorStatus(latest.StatusCode, hudStringPtrVal(latest.ErrorSource), hudStringPtrVal(latest.ErrorMessage))
-		errorHint = truncateHUDErrorText(hudStringPtrVal(latest.ErrorMessage))
-		if errorHint == "" {
-			errorHint = defaultHUDErrorHint(status, latest.StatusCode, lang)
-		}
-	}
-
-	var successRow *model.ActivityLog
-	for i := range list {
-		if hudActivitySucceeded(list[i]) {
-			successRow = &list[i]
-			break
-		}
-	}
-
-	anchor := latest
-	hasUsage := false
-	if successRow != nil {
-		anchor = *successRow
-		hasUsage = true
-	}
+	status, errorHint := hudGatewayStatus(latest, lang)
+	anchor, hasUsage := hudGatewayUsageAnchor(list)
 
 	inVal := int(hudIntPtrVal(anchor.InputTokens))
 	outVal := int(hudIntPtrVal(anchor.OutputTokens))
@@ -82,19 +60,7 @@ func (s *StudioService) queryHUDGatewaySession(
 	cwVal := int(hudIntPtrVal(anchor.CacheWriteTokens))
 	reasVal := int(hudIntPtrVal(anchor.ReasoningTokens))
 
-	var durPtr *int64
-	if anchor.DurationMs > 0 {
-		v := anchor.DurationMs
-		durPtr = &v
-	}
-	var ttftPtr *int64
-	if anchor.FirstTokenMs != nil && *anchor.FirstTokenMs > 0 {
-		ttftPtr = anchor.FirstTokenMs
-	}
-	var tpsPtr *float64
-	if anchor.TokensPerSecond != nil && *anchor.TokensPerSecond > 0 {
-		tpsPtr = anchor.TokensPerSecond
-	}
+	durPtr, ttftPtr, tpsPtr := hudActivityTiming(anchor)
 
 	modelID, identityJSON, extraJSON := hudStringPtrVal(anchor.ModelID), hudStringPtrVal(anchor.ModelIdentityJSON), hudStringPtrVal(anchor.ExtraMetadataJSON)
 	costUSD := s.estimateHUDActivityCostWithIdentity(modelID, anchor.IsOfficialPassthrough, identityJSON, extraJSON, inVal, outVal, crVal, cwVal, reasVal)
@@ -181,6 +147,45 @@ func (s *StudioService) queryHUDGatewaySession(
 		Routing:        routing,
 		OptimizeStyle:  style,
 	}, agg, hasUsage
+}
+
+func hudGatewayStatus(latest model.ActivityLog, lang string) (string, string) {
+	status := "ok"
+	errorHint := ""
+	if !hudActivitySucceeded(latest) {
+		status = host.ClassifyHUDErrorStatus(latest.StatusCode, hudStringPtrVal(latest.ErrorSource), hudStringPtrVal(latest.ErrorMessage))
+		errorHint = truncateHUDErrorText(hudStringPtrVal(latest.ErrorMessage))
+		if errorHint == "" {
+			errorHint = defaultHUDErrorHint(status, latest.StatusCode, lang)
+		}
+	}
+	return status, errorHint
+}
+
+func hudGatewayUsageAnchor(list []model.ActivityLog) (model.ActivityLog, bool) {
+	for i := range list {
+		if hudActivitySucceeded(list[i]) {
+			return list[i], true
+		}
+	}
+	return list[0], false
+}
+
+func hudActivityTiming(anchor model.ActivityLog) (*int64, *int64, *float64) {
+	var durPtr *int64
+	if anchor.DurationMs > 0 {
+		v := anchor.DurationMs
+		durPtr = &v
+	}
+	var ttftPtr *int64
+	if anchor.FirstTokenMs != nil && *anchor.FirstTokenMs > 0 {
+		ttftPtr = anchor.FirstTokenMs
+	}
+	var tpsPtr *float64
+	if anchor.TokensPerSecond != nil && *anchor.TokensPerSecond > 0 {
+		tpsPtr = anchor.TokensPerSecond
+	}
+	return durPtr, ttftPtr, tpsPtr
 }
 
 func (s *StudioService) queryConversationSessionAggregates(ctx context.Context, conversationID string) hudSessionAggregates {

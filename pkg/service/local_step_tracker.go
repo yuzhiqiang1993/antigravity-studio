@@ -209,23 +209,7 @@ func (s *StudioService) collectLocalRunningTopologySessions(
 	}
 	nowMs := now.UnixMilli()
 
-	activeInFlightBySession := make(map[string]bool, len(inFlight))
-	for i := range inFlight {
-		sess := &inFlight[i]
-		if sess.IsRetiring || sess.ActionKind == "terminal_classifier" {
-			continue
-		}
-		if norm, ok := normalizeHUDConversationID(sess.SessionID); ok && norm != "" {
-			activeInFlightBySession[norm] = true
-		}
-		if strings.Contains(sess.SessionID, "::") {
-			if _, child, found := strings.Cut(sess.SessionID, "::"); found {
-				if norm, ok := normalizeHUDConversationID(child); ok && norm != "" {
-					activeInFlightBySession[norm] = true
-				}
-			}
-		}
-	}
+	activeInFlightBySession := activeTopologySessionIDs(inFlight)
 
 	candidates := s.getLocalSessionCandidates(now)
 	if len(candidates) == 0 {
@@ -329,6 +313,27 @@ func (s *StudioService) collectLocalRunningTopologySessions(
 		})
 	}
 	return result
+}
+
+func activeTopologySessionIDs(inFlight []model.ActiveSessionNodeState) map[string]bool {
+	activeInFlightBySession := make(map[string]bool, len(inFlight))
+	for i := range inFlight {
+		sess := &inFlight[i]
+		if sess.IsRetiring || sess.ActionKind == "terminal_classifier" {
+			continue
+		}
+		if norm, ok := normalizeHUDConversationID(sess.SessionID); ok && norm != "" {
+			activeInFlightBySession[norm] = true
+		}
+		if strings.Contains(sess.SessionID, "::") {
+			if _, child, found := strings.Cut(sess.SessionID, "::"); found {
+				if norm, ok := normalizeHUDConversationID(child); ok && norm != "" {
+					activeInFlightBySession[norm] = true
+				}
+			}
+		}
+	}
+	return activeInFlightBySession
 }
 
 func (s *StudioService) getLocalSessionCandidates(now time.Time) []localSessionCandidate {

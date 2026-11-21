@@ -89,69 +89,7 @@ func formatHUDDecisionReason(rawReason, target string, isOfficial bool, provider
 		t = strings.TrimSpace(providerName)
 	}
 	if model.IsEnglishLanguage(lang) {
-		var translated string
-		switch raw {
-		case "Selected by earliest weekly reset priority":
-			translated = appendHUDReasonTarget("Prioritized by earliest weekly reset", t)
-		case "Reused sticky session binding",
-			"Reused existing sticky session binding",
-			"Auxiliary task reused existing sticky session binding",
-			"Auxiliary task reused session binding from another family":
-			translated = appendHUDReasonTarget("Reused session account", t)
-		case "Bound new sticky session to account":
-			translated = appendHUDReasonTarget("Bound session account", t)
-		case "Selected primary host account":
-			translated = appendHUDReasonTarget("Preferred client account", t)
-		case "Relay disabled or single account":
-			if t != "" {
-				translated = "Single account or relay off, using " + t
-			} else {
-				translated = "Single account or relay off"
-			}
-		case "Relay disabled; keep host account":
-			translated = appendHUDReasonTarget("Relay off, using host account", t)
-		case "Primary unavailable; failover relayed to optimal backup account":
-			translated = appendHUDReasonTarget("Primary unavailable, failed over to", t)
-		case "Keep current relay serving account", "Keep current relay serving account after failure":
-			translated = appendHUDReasonTarget("Keeping backup relay account", t)
-		case "Failover relayed to next optimal backup account":
-			translated = appendHUDReasonTarget("Retrying on next backup account", t)
-		case "Restored primary host account after failure":
-			translated = appendHUDReasonTarget("Primary restored, switched back to", t)
-		case "Auxiliary task selected without occupying a new session binding":
-			translated = appendHUDReasonTarget("Auxiliary task routed without binding", t)
-		case "Fallback to first eligible candidate":
-			translated = appendHUDReasonTarget("Fallback to eligible candidate", t)
-		case "Last-gasp fallback while all accounts are cooling down or circuit-open",
-			"Last-gasp fallback to host account with remaining 5h quota",
-			"Last-gasp fallback to backup with largest remaining 5h quota":
-			translated = appendHUDReasonTarget("All accounts cooling down, fallback", t)
-		default:
-			switch {
-			case strings.HasPrefix(raw, "Inherited parent sticky session binding: "):
-				translated = appendHUDReasonTarget("Inherited parent session account", t)
-			case strings.HasPrefix(raw, "Selected by SWRR after failure"):
-				translated = appendHUDReasonTarget("Retried via round robin", t)
-			case strings.HasPrefix(raw, "Selected by SWRR"):
-				translated = appendHUDReasonTarget("Routed via round robin", t)
-			case raw != "":
-				translated = raw
-			case !isOfficial && strings.TrimSpace(providerName) != "":
-				translated = "Converted and routed via provider " + strings.TrimSpace(providerName)
-			case isRelayed && t != "":
-				translated = "Account pool relay active via " + t
-			case t != "":
-				translated = "Handled by account " + t
-			}
-		}
-		if retryCount > 0 && translated != "" {
-			unit := "times"
-			if retryCount == 1 {
-				unit = "time"
-			}
-			translated = fmt.Sprintf("%s (retried %d %s)", translated, retryCount, unit)
-		}
-		return translated
+		return englishHUDDecisionReason(raw, t, isOfficial, providerName, retryCount, isRelayed)
 	}
 
 	var translated string
@@ -207,6 +145,72 @@ func formatHUDDecisionReason(rawReason, target string, isOfficial bool, provider
 	}
 	if retryCount > 0 && translated != "" {
 		translated = fmt.Sprintf("%s（已重试 %d 次）", translated, retryCount)
+	}
+	return translated
+}
+
+func englishHUDDecisionReason(raw, t string, isOfficial bool, providerName string, retryCount int, isRelayed bool) string {
+	var translated string
+	switch raw {
+	case "Selected by earliest weekly reset priority":
+		translated = appendHUDReasonTarget("Prioritized by earliest weekly reset", t)
+	case "Reused sticky session binding",
+		"Reused existing sticky session binding",
+		"Auxiliary task reused existing sticky session binding",
+		"Auxiliary task reused session binding from another family":
+		translated = appendHUDReasonTarget("Reused session account", t)
+	case "Bound new sticky session to account":
+		translated = appendHUDReasonTarget("Bound session account", t)
+	case "Selected primary host account":
+		translated = appendHUDReasonTarget("Preferred client account", t)
+	case "Relay disabled or single account":
+		if t != "" {
+			translated = "Single account or relay off, using " + t
+		} else {
+			translated = "Single account or relay off"
+		}
+	case "Relay disabled; keep host account":
+		translated = appendHUDReasonTarget("Relay off, using host account", t)
+	case "Primary unavailable; failover relayed to optimal backup account":
+		translated = appendHUDReasonTarget("Primary unavailable, failed over to", t)
+	case "Keep current relay serving account", "Keep current relay serving account after failure":
+		translated = appendHUDReasonTarget("Keeping backup relay account", t)
+	case "Failover relayed to next optimal backup account":
+		translated = appendHUDReasonTarget("Retrying on next backup account", t)
+	case "Restored primary host account after failure":
+		translated = appendHUDReasonTarget("Primary restored, switched back to", t)
+	case "Auxiliary task selected without occupying a new session binding":
+		translated = appendHUDReasonTarget("Auxiliary task routed without binding", t)
+	case "Fallback to first eligible candidate":
+		translated = appendHUDReasonTarget("Fallback to eligible candidate", t)
+	case "Last-gasp fallback while all accounts are cooling down or circuit-open",
+		"Last-gasp fallback to host account with remaining 5h quota",
+		"Last-gasp fallback to backup with largest remaining 5h quota":
+		translated = appendHUDReasonTarget("All accounts cooling down, fallback", t)
+	default:
+		switch {
+		case strings.HasPrefix(raw, "Inherited parent sticky session binding: "):
+			translated = appendHUDReasonTarget("Inherited parent session account", t)
+		case strings.HasPrefix(raw, "Selected by SWRR after failure"):
+			translated = appendHUDReasonTarget("Retried via round robin", t)
+		case strings.HasPrefix(raw, "Selected by SWRR"):
+			translated = appendHUDReasonTarget("Routed via round robin", t)
+		case raw != "":
+			translated = raw
+		case !isOfficial && strings.TrimSpace(providerName) != "":
+			translated = "Converted and routed via provider " + strings.TrimSpace(providerName)
+		case isRelayed && t != "":
+			translated = "Account pool relay active via " + t
+		case t != "":
+			translated = "Handled by account " + t
+		}
+	}
+	if retryCount > 0 && translated != "" {
+		unit := "times"
+		if retryCount == 1 {
+			unit = "time"
+		}
+		translated = fmt.Sprintf("%s (retried %d %s)", translated, retryCount, unit)
 	}
 	return translated
 }
