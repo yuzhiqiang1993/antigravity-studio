@@ -138,10 +138,16 @@ func (f *Fetcher) FetchAccountQuotaContext(ctx context.Context, account model.Ac
 		isUnauthorized := strings.Contains(err.Error(), "401") ||
 			strings.Contains(strings.ToUpper(err.Error()), "UNAUTHENTICATED")
 
-		// 遇到 401 且尚未续期过时，续期后重试一次
-		if isUnauthorized && !attemptedRefresh && f.tokenRefresh != nil && account.Tokens.RefreshToken != "" {
+		if !isUnauthorized {
+			return nil, err
+		}
+
+		// 旧 token 被拒绝后，无论续签在抓取前还是抓取后失败，都保留续签原因。
+		refreshErr := preflightRefreshErr
+		if !attemptedRefresh && f.tokenRefresh != nil && account.Tokens.RefreshToken != "" {
 			attemptedRefresh = true
-			newToken, refreshErr := f.tokenRefresh(ctx, account.Tokens.RefreshToken)
+			var newToken string
+			newToken, refreshErr = f.tokenRefresh(ctx, account.Tokens.RefreshToken)
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return nil, ctxErr
 			}
@@ -149,12 +155,10 @@ func (f *Fetcher) FetchAccountQuotaContext(ctx context.Context, account model.Ac
 				token = newToken
 				continue
 			}
-			if refreshErr != nil {
-				// 401 叠加续签失败才是凭据失效的完整证据；两个原因都要留给上层。
-				return nil, fmt.Errorf("%v；续签失败: %w", err, refreshErr)
-			}
 		}
-
+		if refreshErr != nil {
+			return nil, fmt.Errorf("%w；续签失败: %w", err, refreshErr)
+		}
 		return nil, err
 	}
 }
