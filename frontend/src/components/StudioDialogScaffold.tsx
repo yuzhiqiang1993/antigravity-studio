@@ -82,52 +82,7 @@ export const StudioDialogScaffold: React.FC<StudioDialogScaffoldProps> = ({
   cardStyle,
   children,
 }) => {
-  const [visible, setVisible] = useState(false);
-  const cardRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const previouslyFocused =
-      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    const timer = requestAnimationFrame(() => setVisible(true));
-    cardRef.current?.focus();
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Tab') return;
-      const container = cardRef.current;
-      if (!container) return;
-      const focusables = Array.from(
-        container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-      ).filter((el) => el.offsetParent !== null || el === document.activeElement);
-      if (focusables.length === 0) {
-        event.preventDefault();
-        container.focus();
-        return;
-      }
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      const active = document.activeElement;
-      if (event.shiftKey) {
-        if (active === first || active === container || !container.contains(active)) {
-          event.preventDefault();
-          last.focus();
-        }
-      } else if (active === last || !container.contains(active)) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      cancelAnimationFrame(timer);
-      document.removeEventListener('keydown', handleKeyDown);
-      if (previouslyFocused && previouslyFocused.isConnected) {
-        previouslyFocused.focus();
-      }
-    };
-  }, []);
+  const { visible, cardRef } = useDialogFocus();
 
   const resolvedMaxHeight =
     maxHeight !== undefined
@@ -177,52 +132,7 @@ export const StudioDialogScaffold: React.FC<StudioDialogScaffoldProps> = ({
           <>
             {/* 1. Header */}
             {(title !== undefined || icon !== undefined || headerAccessory !== undefined) && (
-              <div className="flex shrink-0 items-center justify-between gap-3 px-6 pt-6 pb-4">
-                <div className="flex min-w-0 flex-1 items-center gap-3">
-                  {icon && (
-                    <div
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border"
-                      style={{
-                        backgroundColor:
-                          'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)',
-                        borderColor:
-                          'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 20%, transparent)',
-                        color: 'var(--studio-text-accent, #075985)',
-                      }}
-                    >
-                      {icon}
-                    </div>
-                  )}
-                  <div className="flex min-w-0 flex-col gap-0.5">
-                    {typeof title === 'string' ? (
-                      <h2 className="truncate text-base font-bold leading-tight">{title}</h2>
-                    ) : (
-                      title
-                    )}
-                    {subtitle && subtitle.trim() !== '' && (
-                      <p
-                        className="truncate text-xs leading-snug"
-                        style={{ color: 'var(--studio-text-tertiary, #475569)' }}
-                      >
-                        {subtitle}
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  {headerAccessory}
-                  <button
-                    type="button"
-                    onClick={onDismiss}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
-                    style={{ color: 'var(--studio-text-tertiary, #475569)' }}
-                    aria-label="Close"
-                  >
-                    <X size={18} />
-                  </button>
-                </div>
-              </div>
+              <DialogHeader icon={icon} title={title} subtitle={subtitle} headerAccessory={headerAccessory} onDismiss={onDismiss} />
             )}
 
             {/* 2. Content */}
@@ -280,3 +190,111 @@ export const SkeletonCard: React.FC<SkeletonCardProps> = ({ height = 72, classNa
     </div>
   </div>
 );
+
+function useDialogFocus() {
+  const [visible, setVisible] = useState(false);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const previouslyFocused =
+      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const timer = requestAnimationFrame(() => setVisible(true));
+    cardRef.current?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return;
+      const container = cardRef.current;
+      if (!container) return;
+      const focusables = Array.from(
+        container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+      ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+      if (focusables.length === 0) {
+        event.preventDefault();
+        container.focus();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey) {
+        if (active === first || active === container || !container.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !container.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      cancelAnimationFrame(timer);
+      document.removeEventListener('keydown', handleKeyDown);
+      if (previouslyFocused && previouslyFocused.isConnected) {
+        previouslyFocused.focus();
+      }
+    };
+  }, []);
+  return { visible, cardRef };
+}
+
+
+function DialogHeader({icon, title, subtitle, headerAccessory, onDismiss}: {
+  icon: StudioDialogScaffoldProps["icon"];
+  title: StudioDialogScaffoldProps["title"];
+  subtitle: StudioDialogScaffoldProps["subtitle"];
+  headerAccessory: StudioDialogScaffoldProps["headerAccessory"];
+  onDismiss: () => void;
+}) {
+  return (
+    <div className="flex shrink-0 items-center justify-between gap-3 px-6 pt-6 pb-4">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        {icon && (
+          <div
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border"
+            style={{
+              backgroundColor:
+                'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)',
+              borderColor:
+                'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 20%, transparent)',
+              color: 'var(--studio-text-accent, #075985)',
+            }}
+          >
+            {icon}
+          </div>
+        )}
+        <div className="flex min-w-0 flex-col gap-0.5">
+          {typeof title === 'string' ? (
+            <h2 className="truncate text-base font-bold leading-tight">{title}</h2>
+          ) : (
+            title
+          )}
+          {subtitle && subtitle.trim() !== '' && (
+            <p
+              className="truncate text-xs leading-snug"
+              style={{ color: 'var(--studio-text-tertiary, #475569)' }}
+            >
+              {subtitle}
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 shrink-0">
+        {headerAccessory}
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+          style={{ color: 'var(--studio-text-tertiary, #475569)' }}
+          aria-label="Close"
+        >
+          <X size={18} />
+        </button>
+      </div>
+    </div>
+  );
+}

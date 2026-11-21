@@ -62,17 +62,8 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
 }) => {
   const [mounted, setMounted] = useState(false);
   const reducedMotion = useReducedMotion(mounted);
-  const [coords, setCoords] = useState<{
-    top: number;
-    left: number;
-    placement: TooltipPosition;
-  } | null>(null);
-
-  const anchorRef = useRef<HTMLSpanElement | null>(null);
-  const tooltipRef = useRef<HTMLDivElement | null>(null);
+  const { coords, anchorRef, tooltipRef, computePosition, resetPosition } = useTooltipPosition(position, mounted);
   const timerRef = useRef<number | null>(null);
-  const activeTweenRef = useRef<gsap.core.Tween | null>(null);
-  const isLeavingRef = useRef(false);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -81,6 +72,99 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
     }
   }, []);
 
+  const dismiss = useCallback(() => { setMounted(false); resetPosition(); }, [resetPosition]);
+  const { playEntranceAnimation, playExitAnimation } = useTooltipMotion(
+    tooltipRef, coords?.placement ?? position, mounted, reducedMotion, dismiss, coords,
+  );
+
+  const handleEnter = useCallback(() => {
+    if (!enabled || !text || !String(text).trim()) return;
+    clearTimer();
+
+    // 如果已经在退场动画中，立即复活并反转淡回
+    if (mounted && tooltipRef.current) {
+      playEntranceAnimation();
+      return;
+    }
+
+    timerRef.current = window.setTimeout(() => {
+      computePosition();
+      setMounted(true);
+    }, delay);
+  }, [enabled, text, delay, clearTimer, mounted, computePosition, playEntranceAnimation]);
+
+  const handleLeave = useCallback(() => {
+    clearTimer();
+    playExitAnimation(false);
+  }, [clearTimer, playExitAnimation]);
+
+  const handleClick = useCallback(() => {
+    // 桌面端规范：点击动作触发后立即自然消失提示，避免遮挡操作后的视觉变化
+    clearTimer();
+    playExitAnimation(true);
+  }, [clearTimer, playExitAnimation]);
+
+  useTooltipDismissListeners(mounted, anchorRef, playExitAnimation);
+
+  useEffect(() => clearTimer, [clearTimer]);
+
+  const showTooltip = mounted && coords !== null && enabled && !!text && !!String(text).trim();
+  const isFullWidth = Boolean(className && className.trim().split(/\s+/).includes('w-full'));
+
+  return (
+    <>
+      <span
+        ref={anchorRef}
+        className={className}
+        style={{
+          display: isFullWidth ? 'flex' : 'inline-flex',
+          minWidth: 0,
+          width: isFullWidth ? '100%' : undefined,
+        }}
+        onPointerEnter={handleEnter}
+        onPointerLeave={handleLeave}
+        onClick={handleClick}
+        onFocus={handleEnter}
+        onBlur={handleLeave}
+      >
+        {children}
+      </span>
+
+      {showTooltip &&
+        createPortal(
+          <div
+            ref={tooltipRef}
+            className="pointer-events-none fixed z-[9997] rounded-lg border px-2.5 py-1.5 text-[12px] font-medium leading-relaxed shadow-md whitespace-pre-line"
+            style={{
+              top: coords!.top,
+              left: coords!.left,
+              maxWidth,
+              backgroundColor: 'var(--md-sys-color-inverse-surface, #0F172A)',
+              color: 'var(--md-sys-color-inverse-on-surface, #F8FAFC)',
+              borderColor: 'rgba(248, 250, 252, 0.14)',
+              willChange: 'transform, opacity',
+            }}
+            role="tooltip"
+          >
+            {text}
+          </div>,
+          (typeof document !== 'undefined' &&
+            (document.getElementById('studio-dialog-root') || document.body)) ||
+            document.body
+        )}
+    </>
+  );
+};
+
+function useTooltipPosition(position: TooltipPosition, mounted: boolean) {
+  const [coords, setCoords] = useState<{
+    top: number;
+    left: number;
+    placement: TooltipPosition;
+  } | null>(null);
+
+  const anchorRef = useRef<HTMLSpanElement | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
   const computePosition = useCallback(() => {
     const anchor = anchorRef.current;
     if (!anchor) return;
@@ -132,7 +216,22 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
 
     setCoords({ top, left, placement });
   }, [position]);
+  // 浮层挂载后精准重测一次，修正文字折行或渲染尺寸导致的位置偏移
+  useEffect(() => {
+    if (mounted && coords && tooltipRef.current) {
+      const id = requestAnimationFrame(() => computePosition());
+      return () => cancelAnimationFrame(id);
+    }
+  }, [mounted, computePosition]);
+  const resetPosition = useCallback(() => setCoords(null), []);
+  return { coords, anchorRef, tooltipRef, computePosition, resetPosition };
+}
 
+
+function useTooltipMotion(tooltipRef: React.RefObject<HTMLDivElement | null>, placement: TooltipPosition,
+  mounted: boolean, reducedMotion: boolean, dismiss: () => void, coords: { top: number; left: number } | null) {
+  const activeTweenRef = useRef<gsap.core.Tween | null>(null);
+  const isLeavingRef = useRef(false);
   // GSAP 自然顺滑入场动画
   const playEntranceAnimation = useCallback(() => {
     const tipEl = tooltipRef.current;
@@ -141,7 +240,6 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
     isLeavingRef.current = false;
     activeTweenRef.current?.kill();
 
-    const placement = coords?.placement ?? position;
     const motion = getPlacementMotionConfig(placement);
 
     if (prefersReducedMotion()) {
@@ -168,17 +266,15 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
         overwrite: 'auto',
       }
     );
-  }, [coords?.placement, position]);
+  }, [placement, tooltipRef]);
 
   // GSAP 快速优雅退场动画
   const playExitAnimation = useCallback(
     (immediate = false) => {
-      clearTimer();
       const tipEl = tooltipRef.current;
       if (!tipEl || !mounted || isLeavingRef.current) {
         if (!tipEl) {
-          setMounted(false);
-          setCoords(null);
+          dismiss();
         }
         return;
       }
@@ -186,14 +282,12 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
       isLeavingRef.current = true;
       activeTweenRef.current?.kill();
 
-      const placement = coords?.placement ?? position;
       const motion = getPlacementMotionConfig(placement);
 
       if (immediate || prefersReducedMotion()) {
         activeTweenRef.current?.kill();
         gsap.set(tipEl, { autoAlpha: 0 });
-        setMounted(false);
-        setCoords(null);
+        dismiss();
         isLeavingRef.current = false;
         return;
       }
@@ -207,42 +301,13 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
         ease: 'power1.in',
         overwrite: 'auto',
         onComplete: () => {
-          setMounted(false);
-          setCoords(null);
+          dismiss();
           isLeavingRef.current = false;
         },
       });
     },
-    [clearTimer, mounted, coords?.placement, position]
+    [mounted, placement, dismiss, tooltipRef]
   );
-
-  const handleEnter = useCallback(() => {
-    if (!enabled || !text || !String(text).trim()) return;
-    clearTimer();
-
-    // 如果已经在退场动画中，立即复活并反转淡回
-    if (mounted && tooltipRef.current) {
-      playEntranceAnimation();
-      return;
-    }
-
-    timerRef.current = window.setTimeout(() => {
-      computePosition();
-      setMounted(true);
-    }, delay);
-  }, [enabled, text, delay, clearTimer, mounted, computePosition, playEntranceAnimation]);
-
-  const handleLeave = useCallback(() => {
-    clearTimer();
-    playExitAnimation(false);
-  }, [clearTimer, playExitAnimation]);
-
-  const handleClick = useCallback(() => {
-    // 桌面端规范：点击动作触发后立即自然消失提示，避免遮挡操作后的视觉变化
-    clearTimer();
-    playExitAnimation(true);
-  }, [clearTimer, playExitAnimation]);
-
   // 偏好切换只完成当前过渡，不重新触发入场或恢复已取消的退场。
   useLayoutEffect(() => {
     if (!reducedMotion) return;
@@ -251,8 +316,7 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
     const tipEl = tooltipRef.current;
     if (isLeavingRef.current) {
       if (tipEl) gsap.set(tipEl, { autoAlpha: 0 });
-      setMounted(false);
-      setCoords(null);
+      dismiss();
       isLeavingRef.current = false;
     } else if (tipEl) {
       gsap.set(tipEl, { autoAlpha: 1, scale: 1, x: 0, y: 0 });
@@ -265,15 +329,13 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
       playEntranceAnimation();
     }
   }, [mounted, coords, playEntranceAnimation]);
+  useEffect(() => () => { activeTweenRef.current?.kill(); }, []);
+  return { playEntranceAnimation, playExitAnimation };
+}
 
-  // 浮层挂载后精准重测一次，修正文字折行或渲染尺寸导致的位置偏移
-  useEffect(() => {
-    if (mounted && coords && tooltipRef.current) {
-      const id = requestAnimationFrame(() => computePosition());
-      return () => cancelAnimationFrame(id);
-    }
-  }, [mounted, computePosition]);
 
+function useTooltipDismissListeners(mounted: boolean, anchorRef: React.RefObject<HTMLSpanElement | null>,
+  playExitAnimation: (immediate?: boolean) => void) {
   // 【核心防御】：监听全局 pointermove
   // 彻底解决“鼠标移出后未及时消失”：
   // 当按钮点击后进入 disabled（例如刷新配额）时，浏览器原生事件流会切断子节点的 onMouseLeave。
@@ -316,59 +378,4 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
       window.removeEventListener('blur', handleScrollOrBlur);
     };
   }, [mounted, playExitAnimation]);
-
-  // 组件卸载时清理定时器与活动的 GSAP 补间
-  useEffect(() => {
-    return () => {
-      clearTimer();
-      activeTweenRef.current?.kill();
-    };
-  }, [clearTimer]);
-
-  const showTooltip = mounted && coords !== null && enabled && !!text && !!String(text).trim();
-  const isFullWidth = Boolean(className && className.trim().split(/\s+/).includes('w-full'));
-
-  return (
-    <>
-      <span
-        ref={anchorRef}
-        className={className}
-        style={{
-          display: isFullWidth ? 'flex' : 'inline-flex',
-          minWidth: 0,
-          width: isFullWidth ? '100%' : undefined,
-        }}
-        onPointerEnter={handleEnter}
-        onPointerLeave={handleLeave}
-        onClick={handleClick}
-        onFocus={handleEnter}
-        onBlur={handleLeave}
-      >
-        {children}
-      </span>
-
-      {showTooltip &&
-        createPortal(
-          <div
-            ref={tooltipRef}
-            className="pointer-events-none fixed z-[9997] rounded-lg border px-2.5 py-1.5 text-[12px] font-medium leading-relaxed shadow-md whitespace-pre-line"
-            style={{
-              top: coords!.top,
-              left: coords!.left,
-              maxWidth,
-              backgroundColor: 'var(--md-sys-color-inverse-surface, #0F172A)',
-              color: 'var(--md-sys-color-inverse-on-surface, #F8FAFC)',
-              borderColor: 'rgba(248, 250, 252, 0.14)',
-              willChange: 'transform, opacity',
-            }}
-            role="tooltip"
-          >
-            {text}
-          </div>,
-          (typeof document !== 'undefined' &&
-            (document.getElementById('studio-dialog-root') || document.body)) ||
-            document.body
-        )}
-    </>
-  );
-};
+}

@@ -1,0 +1,100 @@
+import { useCallback, useEffect } from 'react';
+import { useTranslation } from '../i18n';
+import { notify } from '../stores/useNotificationStore';
+import { acquireHostCdpSubscription, useHostCdpStore } from '../stores/useHostCdpStore';
+import type { ComposerHUDConfig } from '../types/ipc';
+import type { CdpHostKey } from './hostCdpLogic';
+
+/**
+ * 统一连接 `useHostCdpStore` 与用户操作反馈，避免顶栏入口、配置弹窗与设置卡片重复实现逻辑。
+ */
+export function useHostCdpController(onConfigSaved?: (config: ComposerHUDConfig) => void) {
+  const { s, t } = useTranslation();
+
+  const statuses = useHostCdpStore((state) => state.statuses);
+  const statusesLoaded = useHostCdpStore((state) => state.statusesLoaded);
+  const config = useHostCdpStore((state) => state.config);
+  const configLoaded = useHostCdpStore((state) => state.configLoaded);
+  const optimizeModelOptions = useHostCdpStore((state) => state.optimizeModelOptions);
+  const isProbing = useHostCdpStore((state) => state.isProbing);
+  const pendingActionHost = useHostCdpStore((state) => state.pendingActionHost);
+  const isSavingConfig = useHostCdpStore((state) => state.isSavingConfig);
+  const restartNoticeHosts = useHostCdpStore((state) => state.restartNoticeHosts);
+
+  useEffect(() => acquireHostCdpSubscription(), []);
+
+  const handleRefresh = useCallback(() => {
+    const store = useHostCdpStore.getState();
+    if (!store.configLoaded) void store.fetchConfig();
+    void store.fetchStatus(false);
+    void store.fetchOptimizeModelOptions();
+  }, []);
+
+  const handleEnableDebug = useCallback(
+    async (hostKey: CdpHostKey, hostName: string) => {
+      const res = await useHostCdpStore.getState().enableDebug(hostKey);
+      if (res.ok) {
+        notify.success(t('composerHudEnableDebugSuccess', { name: hostName }));
+      } else {
+        notify.error(t('composerHudEnableDebugFailed', { error: res.error || 'Unknown error' }));
+      }
+    },
+    [t],
+  );
+
+  const handleInject = useCallback(
+    async (hostType = 'all') => {
+      const res = await useHostCdpStore.getState().injectHost(hostType);
+      if (res.ok) {
+        notify.success(s.composerHudInjectSuccess);
+      } else {
+        notify.error(t('composerHudInjectFailed', { error: res.error || 'Unknown error' }));
+      }
+    },
+    [s.composerHudInjectSuccess, t],
+  );
+
+  const handleStop = useCallback(
+    async (hostType = 'all') => {
+      const res = await useHostCdpStore.getState().stopHost(hostType);
+      if (res.ok) {
+        notify.success(s.composerHudStopSuccess);
+      } else {
+        notify.error(t('composerHudStopFailed', { error: res.error || 'Unknown error' }));
+      }
+    },
+    [s.composerHudStopSuccess, t],
+  );
+
+  const handleSaveConfigPatch = useCallback(
+    async (patch: Partial<ComposerHUDConfig>) => {
+      const res = await useHostCdpStore.getState().saveConfig(patch);
+      if (res.ok) {
+        onConfigSaved?.(res.config);
+        notify.success(s.composerHudConfigSaved);
+      } else if (res.writtenButUnconfirmed) {
+        notify.warning(s.composerHudConfigUnconfirmed);
+      } else {
+        notify.error(t('composerHudConfigSaveFailed', { error: res.error || 'Unknown error' }));
+      }
+    },
+    [onConfigSaved, s.composerHudConfigSaved, s.composerHudConfigUnconfirmed, t],
+  );
+
+  return {
+    statuses,
+    statusesLoaded,
+    config,
+    configLoaded,
+    optimizeModelOptions,
+    isProbing,
+    pendingActionHost,
+    isSavingConfig,
+    restartNoticeHosts,
+    handleRefresh,
+    handleEnableDebug,
+    handleInject,
+    handleStop,
+    handleSaveConfigPatch,
+  };
+}

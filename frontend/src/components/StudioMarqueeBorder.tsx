@@ -45,25 +45,8 @@ export const StudioMarqueeBorder: React.FC<StudioMarqueeBorderProps> = ({
 }) => {
   const reducedMotion = useReducedMotion();
   const motionEnabled = enabled && !reducedMotion;
-  const containerRef = useRef<HTMLDivElement>(null);
+  const { containerRef, size } = useMarqueeSize(motionEnabled);
   const svgCacheRef = useRef<{ key: string; node: React.ReactElement } | null>(null);
-  const [size, setSize] = useState({ width: 0, height: 0 });
-
-  useLayoutEffect(() => {
-    const container = containerRef.current;
-    if (!container || !motionEnabled) return;
-    const report = () => {
-      // The SVG occupies the padding box, including when the caller owns a border.
-      const width = container.clientWidth;
-      const height = container.clientHeight;
-      setSize((previous) => previous.width === width && previous.height === height
-        ? previous : { width, height });
-    };
-    report();
-    const observer = new ResizeObserver(report);
-    observer.observe(container);
-    return () => observer.disconnect();
-  }, [motionEnabled]);
 
   const outline = buildMarqueeOutline(size.width, size.height, cornerRadius, strokeWidth);
   const beamLength = calculateMarqueeBeamLength(outline.perimeter, 1, beamRatio);
@@ -163,3 +146,25 @@ export const StudioMarqueeBorder: React.FC<StudioMarqueeBorderProps> = ({
     </div>
   );
 };
+
+function useMarqueeSize(motionEnabled: boolean) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!container || !motionEnabled) return;
+    const report = () => {
+      // The SVG occupies the padding box, including when the caller owns a border.
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      setSize((previous) => previous.width === width && previous.height === height
+        ? previous : { width, height });
+    };
+    report();
+    const observer = new ResizeObserver(report);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [motionEnabled]);
+  return { containerRef, size };
+}

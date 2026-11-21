@@ -57,12 +57,68 @@ export function StudioSegmented<T extends string | number | boolean = string>({
   role = 'tablist',
   'aria-label': ariaLabel,
 }: StudioSegmentedProps<T>) {
+  const { containerRef, pillRef, buttonRef } = useSegmentPill(options, value);
+
+  const sizeTrackClasses = {
+    xs: 'h-7 p-0.5 rounded-xl text-[11px]',
+    sm: 'h-8 p-1 rounded-xl text-xs',
+    md: 'h-9 p-1 rounded-xl text-xs',
+  }[size];
+
+  const itemSizeClasses = {
+    xs: 'px-2 py-0.5 gap-1 h-full text-[11px]',
+    sm: 'px-2.5 py-1 gap-1.5 h-full text-xs',
+    md: 'px-3 py-1 gap-2 h-full text-xs',
+  }[size];
+
+  const activeOption = options.find(
+    (opt) => value !== null && value !== undefined && opt.value === value
+  );
+  const activeColorVar = activeOption?.activeColor || 'var(--md-sys-color-primary, #0284C7)';
+
+  return (
+    <div
+      ref={containerRef}
+      role={role}
+      aria-label={ariaLabel}
+      data-app-region={dataAppRegion}
+      style={{
+        ['--segmented-active-color' as string]: activeColorVar,
+        ...(height ? { height: `${height}px` } : {}),
+        ...style,
+      }}
+      className={twMerge(
+        clsx(
+          'studio-segmented-track relative items-center border select-none transition-colors overflow-hidden',
+          equalWidth ? 'flex w-full' : 'inline-flex',
+          sizeTrackClasses,
+          className
+        )
+      )}
+    >
+      {/* 浮动白卡滑动指示器 */}
+      <span
+        ref={pillRef}
+        aria-hidden="true"
+        className="studio-segmented-pill opacity-0 pointer-events-none absolute left-0 top-0 rounded-lg z-0"
+      />
+
+      {options.map(opt => (
+        <SegmentOption key={String(opt.value)} opt={opt} isSelected={opt.value === value}
+          elementRef={buttonRef(String(opt.value))} onChange={onChange} equalWidth={equalWidth}
+          itemSizeClasses={itemSizeClasses} size={size} />
+      ))}
+    </div>
+  );
+}
+
+function useSegmentPill<T extends string | number | boolean>(options: StudioSegmentedOption<T>[], value?: T | null) {
   const reducedMotion = useReducedMotion();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pillRef = useRef<HTMLSpanElement | null>(null);
   const buttonsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
   const sizesRef = useRef<Map<HTMLElement, { w: number; h: number }>>(new Map());
-  const hasEverPositioned = useRef(false);
+
 
   const buttonRef = useMemo(() => {
     const cache = new Map<string, (element: HTMLButtonElement | null) => void>();
@@ -105,62 +161,7 @@ export function StudioSegmented<T extends string | number | boolean = string>({
       }
     }
   }, []);
-
-  const syncPill = useCallback(
-    (animate: boolean) => {
-      const container = containerRef.current;
-      const pill = pillRef.current;
-      if (!container || !pill) return;
-      gsap.killTweensOf(pill);
-      const shouldAnimate = animate && !prefersReducedMotion();
-
-      if (value === null || value === undefined) {
-        if (shouldAnimate) gsap.to(pill, { autoAlpha: 0, duration: 0.15, overwrite: 'auto' });
-        else gsap.set(pill, { autoAlpha: 0 });
-        return;
-      }
-
-      const activeKey = String(value);
-      const target = buttonsRef.current.get(activeKey);
-      if (!target) {
-        if (shouldAnimate) gsap.to(pill, { autoAlpha: 0, duration: 0.15, overwrite: 'auto' });
-        else gsap.set(pill, { autoAlpha: 0 });
-        return;
-      }
-
-      const width = target.offsetWidth;
-      const height = target.offsetHeight;
-
-      if (width === 0 || height === 0) {
-        return;
-      }
-
-      // 按钮与指示器共用 relative 容器；offset 布局坐标不受祖先入场 scale 影响。
-      const vars = {
-        x: target.offsetLeft,
-        y: target.offsetTop,
-        width,
-        height,
-        autoAlpha: 1,
-      };
-
-      const isHidden = gsap.getProperty(pill, 'autoAlpha') === 0;
-
-      if (!hasEverPositioned.current || isHidden || !shouldAnimate) {
-        gsap.set(pill, vars);
-        hasEverPositioned.current = true;
-        return;
-      }
-
-      gsap.to(pill, {
-        ...vars,
-        duration: MOTION.structural.duration,
-        ease: MOTION.structural.ease,
-        overwrite: 'auto',
-      });
-    },
-    [value]
-  );
+  const syncPill = usePillMotion(containerRef, pillRef, buttonsRef, value);
 
   const syncPillRef = useRef(syncPill);
   syncPillRef.current = syncPill;
@@ -227,127 +228,148 @@ export function StudioSegmented<T extends string | number | boolean = string>({
       };
     }
   }, [recordCurrentSizes]);
+  return { containerRef, pillRef, buttonRef };
+}
 
-  const sizeTrackClasses = {
-    xs: 'h-7 p-0.5 rounded-xl text-[11px]',
-    sm: 'h-8 p-1 rounded-xl text-xs',
-    md: 'h-9 p-1 rounded-xl text-xs',
-  }[size];
 
-  const itemSizeClasses = {
-    xs: 'px-2 py-0.5 gap-1 h-full text-[11px]',
-    sm: 'px-2.5 py-1 gap-1.5 h-full text-xs',
-    md: 'px-3 py-1 gap-2 h-full text-xs',
-  }[size];
+function usePillMotion(
+  containerRef: React.RefObject<HTMLDivElement | null>, pillRef: React.RefObject<HTMLSpanElement | null>,
+  buttonsRef: React.RefObject<Map<string, HTMLButtonElement>>, value?: string | number | boolean | null,
+) {
+  const hasEverPositioned = useRef(false);
+  const syncPill = useCallback(
+    (animate: boolean) => {
+      const container = containerRef.current;
+      const pill = pillRef.current;
+      if (!container || !pill) return;
+      gsap.killTweensOf(pill);
+      const shouldAnimate = animate && !prefersReducedMotion();
 
-  const activeOption = options.find(
-    (opt) => value !== null && value !== undefined && opt.value === value
+      if (value === null || value === undefined) {
+        if (shouldAnimate) gsap.to(pill, { autoAlpha: 0, duration: 0.15, overwrite: 'auto' });
+        else gsap.set(pill, { autoAlpha: 0 });
+        return;
+      }
+
+      const activeKey = String(value);
+      const target = buttonsRef.current.get(activeKey);
+      if (!target) {
+        if (shouldAnimate) gsap.to(pill, { autoAlpha: 0, duration: 0.15, overwrite: 'auto' });
+        else gsap.set(pill, { autoAlpha: 0 });
+        return;
+      }
+
+      const width = target.offsetWidth;
+      const height = target.offsetHeight;
+
+      if (width === 0 || height === 0) {
+        return;
+      }
+
+      // 按钮与指示器共用 relative 容器；offset 布局坐标不受祖先入场 scale 影响。
+      const vars = {
+        x: target.offsetLeft,
+        y: target.offsetTop,
+        width,
+        height,
+        autoAlpha: 1,
+      };
+
+      const isHidden = gsap.getProperty(pill, 'autoAlpha') === 0;
+
+      if (!hasEverPositioned.current || isHidden || !shouldAnimate) {
+        gsap.set(pill, vars);
+        hasEverPositioned.current = true;
+        return;
+      }
+
+      gsap.to(pill, {
+        ...vars,
+        duration: MOTION.structural.duration,
+        ease: MOTION.structural.ease,
+        overwrite: 'auto',
+      });
+    },
+    [value]
   );
-  const activeColorVar = activeOption?.activeColor || 'var(--md-sys-color-primary, #0284C7)';
+  return syncPill;
+}
+
+
+function SegmentOption<T extends string | number | boolean>({ opt, isSelected, elementRef, onChange, equalWidth, itemSizeClasses, size }: {
+  opt: StudioSegmentedOption<T>; isSelected: boolean; elementRef: React.Ref<HTMLButtonElement>;
+  onChange?: (value: T) => void; equalWidth: boolean; itemSizeClasses: string; size: StudioSegmentedProps<T>['size'];
+}) {
+  const effectiveActiveColor = opt.activeColor || 'var(--studio-text-accent, #075985)';
 
   return (
-    <div
-      ref={containerRef}
-      role={role}
-      aria-label={ariaLabel}
-      data-app-region={dataAppRegion}
-      style={{
-        ['--segmented-active-color' as string]: activeColorVar,
-        ...(height ? { height: `${height}px` } : {}),
-        ...style,
+    <button
+      ref={elementRef}
+      type="button"
+      role="tab"
+      aria-selected={isSelected}
+      title={opt.title}
+      disabled={opt.disabled}
+      onClick={() => {
+        if (!opt.disabled && onChange) {
+          onChange(opt.value);
+        }
       }}
-      className={twMerge(
-        clsx(
-          'studio-segmented-track relative items-center border select-none transition-colors overflow-hidden',
-          equalWidth ? 'flex w-full' : 'inline-flex',
-          sizeTrackClasses,
-          className
-        )
+      style={{
+        color: isSelected ? effectiveActiveColor : undefined,
+      }}
+      className={clsx(
+        'relative z-10 flex items-center justify-center rounded-lg cursor-pointer transition-colors duration-150',
+        equalWidth && 'flex-1',
+        itemSizeClasses,
+        opt.disabled && 'opacity-40 cursor-not-allowed',
+        isSelected
+          ? 'font-semibold'
+          : 'font-medium text-[var(--studio-text-secondary,#334155)] hover:text-[var(--md-sys-color-on-surface,#0F172A)]'
       )}
     >
-      {/* 浮动白卡滑动指示器 */}
-      <span
-        ref={pillRef}
-        aria-hidden="true"
-        className="studio-segmented-pill opacity-0 pointer-events-none absolute left-0 top-0 rounded-lg z-0"
-      />
+      {opt.icon && <span className="shrink-0 flex items-center">{opt.icon}</span>}
+      <span className="truncate leading-none">{opt.label}</span>
+      {opt.trailingIcon && (
+        <span className="shrink-0 flex items-center">{opt.trailingIcon}</span>
+      )}
 
-      {options.map((opt) => {
-        const isSelected = value !== null && value !== undefined && opt.value === value;
-        const effectiveActiveColor = opt.activeColor || 'var(--studio-text-accent, #075985)';
+      {opt.count !== undefined && (
+        <span
+          className={clsx(
+            'ml-1 font-mono rounded-full font-semibold leading-none shrink-0 transition-colors',
+            size === 'xs' ? 'px-1 py-0.5 text-[9px]' : 'px-1.5 py-0.5 text-[10px]'
+          )}
+          style={{
+            backgroundColor: isSelected
+              ? `color-mix(in srgb, ${effectiveActiveColor} 14%, transparent)`
+              : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 75%, transparent)',
+            color: isSelected ? effectiveActiveColor : 'var(--studio-text-muted, #4B5B70)',
+          }}
+        >
+          {opt.count}
+        </span>
+      )}
 
-        return (
-          <button
-            key={String(opt.value)}
-            ref={buttonRef(String(opt.value))}
-            type="button"
-            role="tab"
-            aria-selected={isSelected}
-            title={opt.title}
-            disabled={opt.disabled}
-            onClick={() => {
-              if (!opt.disabled && onChange) {
-                onChange(opt.value);
-              }
-            }}
+      {opt.badge !== undefined && opt.badge !== null && (
+        typeof opt.badge === 'string' || typeof opt.badge === 'number' ? (
+          <span
+            className="ml-1 rounded-sm px-1 py-px text-[10px] font-bold leading-none shrink-0 transition-colors"
             style={{
-              color: isSelected ? effectiveActiveColor : undefined,
+              backgroundColor: isSelected
+                ? `color-mix(in srgb, ${effectiveActiveColor} 14%, transparent)`
+                : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 75%, transparent)',
+              color: isSelected
+                ? effectiveActiveColor
+                : 'var(--studio-text-secondary, #475569)',
             }}
-            className={clsx(
-              'relative z-10 flex items-center justify-center rounded-lg cursor-pointer transition-colors duration-150',
-              equalWidth && 'flex-1',
-              itemSizeClasses,
-              opt.disabled && 'opacity-40 cursor-not-allowed',
-              isSelected
-                ? 'font-semibold'
-                : 'font-medium text-[var(--studio-text-secondary,#334155)] hover:text-[var(--md-sys-color-on-surface,#0F172A)]'
-            )}
           >
-            {opt.icon && <span className="shrink-0 flex items-center">{opt.icon}</span>}
-            <span className="truncate leading-none">{opt.label}</span>
-            {opt.trailingIcon && (
-              <span className="shrink-0 flex items-center">{opt.trailingIcon}</span>
-            )}
-
-            {opt.count !== undefined && (
-              <span
-                className={clsx(
-                  'ml-1 font-mono rounded-full font-semibold leading-none shrink-0 transition-colors',
-                  size === 'xs' ? 'px-1 py-0.5 text-[9px]' : 'px-1.5 py-0.5 text-[10px]'
-                )}
-                style={{
-                  backgroundColor: isSelected
-                    ? `color-mix(in srgb, ${effectiveActiveColor} 14%, transparent)`
-                    : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 75%, transparent)',
-                  color: isSelected ? effectiveActiveColor : 'var(--studio-text-muted, #4B5B70)',
-                }}
-              >
-                {opt.count}
-              </span>
-            )}
-
-            {opt.badge !== undefined && opt.badge !== null && (
-              typeof opt.badge === 'string' || typeof opt.badge === 'number' ? (
-                <span
-                  className="ml-1 rounded-sm px-1 py-px text-[10px] font-bold leading-none shrink-0 transition-colors"
-                  style={{
-                    backgroundColor: isSelected
-                      ? `color-mix(in srgb, ${effectiveActiveColor} 14%, transparent)`
-                      : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 75%, transparent)',
-                    color: isSelected
-                      ? effectiveActiveColor
-                      : 'var(--studio-text-secondary, #475569)',
-                  }}
-                >
-                  {opt.badge}
-                </span>
-              ) : (
-                <span className="ml-1 shrink-0">{opt.badge}</span>
-              )
-            )}
-          </button>
-        );
-      })}
-    </div>
+            {opt.badge}
+          </span>
+        ) : (
+          <span className="ml-1 shrink-0">{opt.badge}</span>
+        )
+      )}
+    </button>
   );
 }

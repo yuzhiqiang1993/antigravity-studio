@@ -40,39 +40,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleCollapse,
 }) => {
   const { t } = useTranslation();
-  const isDark = useIsDarkTheme();
-
-  const mainNavItems: { tab: NavTab; label: string; animation: Animation; icon: React.ReactNode }[] = [
-    { tab: 'overview', label: t('navOverview'), animation: grid, icon: <LayoutGrid size={22} /> },
-    { tab: 'accounts', label: t('navAccounts'), animation: users, icon: <Users size={22} /> },
-    { tab: 'models', label: t('navModels'), animation: layers, icon: <Layers size={22} /> },
-    { tab: 'sessions', label: t('navSessions'), animation: messageCircle, icon: <MessageCircle size={22} /> },
-    { tab: 'usage', label: t('navUsage'), animation: barChart, icon: <ChartColumn size={22} /> },
-    { tab: 'activity', label: t('navActivity'), animation: fileText, icon: <FileText size={22} /> },
-  ];
-
-  const activeIndex = mainNavItems.findIndex((item) => item.tab === currentTab);
   const isSettingsActive = currentTab === 'settings';
-  const navRef = React.useRef<HTMLElement | null>(null);
-  const itemRefs = React.useRef(new Map<NavTab, HTMLButtonElement>());
-  const [indicatorBounds, setIndicatorBounds] = React.useState({ top: 0, height: 46 });
-
-  React.useLayoutEffect(() => {
-    const nav = navRef.current;
-    const activeItem = itemRefs.current.get(currentTab);
-    if (!nav || !activeItem || activeIndex < 0) return;
-
-    const updateBounds = () => {
-      const navRect = nav.getBoundingClientRect();
-      const itemRect = activeItem.getBoundingClientRect();
-      setIndicatorBounds({ top: itemRect.top - navRect.top, height: itemRect.height });
-    };
-    updateBounds();
-    const observer = new ResizeObserver(updateBounds);
-    observer.observe(nav);
-    observer.observe(activeItem);
-    return () => observer.disconnect();
-  }, [activeIndex, currentTab, isCollapsed]);
 
   return (
     <aside
@@ -128,59 +96,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* 顶部 Brand 与主导航 */}
       <div className="flex min-h-0 flex-1 flex-col w-full overflow-y-auto">
         {/* 顶部 Header: Logo 与品牌标题 */}
-        <div
-          className="flex flex-col items-center justify-center pt-9 app-region-drag cursor-default"
-          data-app-region="drag"
-          style={dragRegionStyle}
-        >
-          {/* Logo 容器 (64dp <-> 44dp 平滑过渡，折叠时点击触发展开) */}
-          <div
-            onClick={() => {
-              if (isCollapsed) onToggleCollapse();
-            }}
-            data-app-region="no-drag"
-            className={`flex items-center justify-center select-none ${
-              isCollapsed ? 'cursor-pointer hover:scale-105' : ''
-            }`}
-            style={{
-              ...noDragStyle,
-              width: isCollapsed ? '44px' : '64px',
-              height: isCollapsed ? '44px' : '64px',
-              transition:
-                'width 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0), height 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0), transform 150ms ease-out',
-            }}
-          >
-            <StudioBrandMark
-              ariaLabel="Antigravity Logo"
-              className="h-full w-full"
-            />
-          </div>
-
-          {/* 品牌标题文字 (高度收缩与透明度/缩放联动，1:1 对齐 CMP) */}
-          <div
-            className="flex items-center justify-center overflow-hidden"
-            style={{
-              height: isCollapsed ? '0px' : '22px',
-              marginTop: isCollapsed ? '0px' : '8px',
-              opacity: isCollapsed ? 0 : 1,
-              transform: isCollapsed ? 'scale(0.85)' : 'scale(1)',
-              transition:
-                'height 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0), margin-top 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0), opacity 180ms cubic-bezier(0.4, 0.0, 0.2, 1.0), transform 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0)',
-            }}
-          >
-            <h1
-              className="text-[15px] font-bold tracking-tight text-center leading-none whitespace-nowrap"
-              style={{
-                backgroundImage:
-                  'linear-gradient(to right, var(--studio-text-accent, #075985), var(--md-sys-color-on-tertiary-container, #134E4A), var(--studio-text-primary, #0F172A))',
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
-              }}
-            >
-              Antigravity Studio
-            </h1>
-          </div>
-        </div>
+        <SidebarBrand isCollapsed={isCollapsed} onToggleCollapse={onToggleCollapse} />
 
         {/* 分割线 (Logo 与主导航之间：上 18px / 下 12px) */}
         <div
@@ -189,115 +105,89 @@ export const Sidebar: React.FC<SidebarProps> = ({
         />
 
         {/* 主导航条目列表 (带 1:1 对齐 CMP 的物理滑动胶囊指示器) */}
-        <nav ref={navRef} className="relative flex flex-col space-y-1 w-full">
-          {/* 滑动胶囊指示器 (drawBehind 胶囊动画仿真) */}
-          <div
-            className="absolute left-0 right-0 rounded-[10px] pointer-events-none z-0"
-            style={{
-              height: `${indicatorBounds.height}px`,
-              backgroundColor: 'var(--md-sys-color-primary-container)',
-              opacity: activeIndex >= 0 ? (isDark ? 0.65 : 0.85) : 0,
-              transform: `translateY(${indicatorBounds.top}px)`,
-              transition:
-                'transform 250ms cubic-bezier(0.2, 0.0, 0.0, 1.0), height 250ms cubic-bezier(0.2, 0.0, 0.0, 1.0), opacity 150ms ease-out',
-            }}
-          />
-
-          {mainNavItems.map((item) => {
-            const isActive = currentTab === item.tab;
-            const buttonElement = (
-              <StudioAnimatedIcon
-                key={item.tab}
-                animation={item.animation}
-                fallback={item.icon}
-                render={(events, icon) => (
-                  <button
-                    {...events}
-                    type="button"
-                    ref={(node) => {
-                      if (node) itemRefs.current.set(item.tab, node);
-                      else itemRefs.current.delete(item.tab);
-                    }}
-                    onClick={() => onSelectTab(item.tab)}
-                    data-app-region="no-drag"
-                    style={noDragStyle}
-                    className={`relative z-10 flex items-center w-full h-[46px] rounded-[10px] cursor-pointer select-none transition-colors duration-150 ${
-                      isCollapsed ? 'justify-center px-0' : 'px-3 space-x-3'
-                    } ${
-                      isActive
-                        ? 'text-[var(--md-sys-color-on-primary-container)] font-semibold'
-                        : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] font-medium hover:bg-[var(--md-sys-color-surface-container)]/50'
-                    }`}
-                    aria-label={item.label}
-                    aria-current={isActive ? 'page' : undefined}
-                  >
-                    <span
-                      className={`flex items-center justify-center shrink-0 transition-colors ${
-                        isActive
-                          ? 'text-[var(--md-sys-color-on-primary-container)]'
-                          : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
-                      }`}
-                    >
-                      {icon}
-                    </span>
-                    {!isCollapsed && (
-                      <span className="text-sm font-medium tracking-tight truncate leading-none">{item.label}</span>
-                    )}
-                  </button>
-                )}
-              />
-            );
-
-            if (isCollapsed) {
-              return (
-                <StudioTooltip key={item.tab} text={item.label} position="right" className="w-full">
-                  {buttonElement}
-                </StudioTooltip>
-              );
-            }
-            return buttonElement;
-          })}
-        </nav>
+        <SidebarNavigation currentTab={currentTab} isCollapsed={isCollapsed} onSelectTab={onSelectTab} />
       </div>
 
       {/* 底部：升级信标槽（自然留白区停靠） + 设置入口（告别错误红点） */}
-      <div className="w-full shrink-0 flex flex-col items-center pt-2">
-        <UpdateBeacon isCollapsed={isCollapsed} />
-        {/* 设置项上方分割线 (间距 8px) */}
-        <div className="w-full h-px bg-[var(--md-sys-color-outline-variant)]/40 mb-2" />
-        {isCollapsed ? (
-          <StudioTooltip text={t('navSettings')} position="right" className="w-full">
-            <StudioAnimatedIcon
-              animation={settings}
-              fallback={<Settings size={22} />}
-              render={(events, icon) => (
-                <button
-                  {...events}
-                  type="button"
-                  onClick={() => onSelectTab('settings')}
-                  data-app-region="no-drag"
-                  style={noDragStyle}
-                  className={`flex items-center justify-center w-full rounded-[10px] transition-colors duration-150 cursor-pointer h-[46px] select-none ${
-                    isSettingsActive
-                      ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] font-semibold shadow-xs'
-                      : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] hover:bg-[var(--md-sys-color-surface-container)] font-medium'
-                  }`}
-                  aria-label={t('navSettings')}
-                >
-                  <span
-                    className={`flex items-center justify-center shrink-0 transition-colors ${
-                      isSettingsActive
-                        ? 'text-[var(--md-sys-color-on-primary-container)]'
-                        : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
-                    }`}
-                  >
-                    {icon}
-                  </span>
-                </button>
-              )}
-            />
-          </StudioTooltip>
-        ) : (
+      <SidebarFooter isCollapsed={isCollapsed} onSelectTab={onSelectTab} isSettingsActive={isSettingsActive} />
+    </aside>
+  );
+};
+
+function SidebarBrand({isCollapsed, onToggleCollapse}: {
+  isCollapsed: boolean;
+  onToggleCollapse: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div
+      className="flex flex-col items-center justify-center pt-9 app-region-drag cursor-default"
+      data-app-region="drag"
+      style={dragRegionStyle}
+    >
+      {/* Logo 容器 (64dp <-> 44dp 平滑过渡，折叠时点击触发展开) */}
+      <button type="button" disabled={!isCollapsed} onClick={onToggleCollapse}
+        aria-label={t('sidebarExpand')}
+        data-app-region="no-drag"
+        className={`flex items-center justify-center select-none ${
+          isCollapsed ? 'cursor-pointer hover:scale-105' : ''
+        }`}
+        style={{
+          ...noDragStyle,
+          width: isCollapsed ? '44px' : '64px',
+          height: isCollapsed ? '44px' : '64px',
+          transition:
+            'width 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0), height 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0), transform 150ms ease-out',
+        }}
+      >
+        <StudioBrandMark
+          ariaLabel="Antigravity Logo"
+          className="h-full w-full"
+        />
+      </button>
+
+      {/* 品牌标题文字 (高度收缩与透明度/缩放联动，1:1 对齐 CMP) */}
+      <div
+        className="flex items-center justify-center overflow-hidden"
+        style={{
+          height: isCollapsed ? '0px' : '22px',
+          marginTop: isCollapsed ? '0px' : '8px',
+          opacity: isCollapsed ? 0 : 1,
+          transform: isCollapsed ? 'scale(0.85)' : 'scale(1)',
+          transition:
+            'height 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0), margin-top 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0), opacity 180ms cubic-bezier(0.4, 0.0, 0.2, 1.0), transform 280ms cubic-bezier(0.4, 0.0, 0.2, 1.0)',
+        }}
+      >
+        <h1
+          className="text-[15px] font-bold tracking-tight text-center leading-none whitespace-nowrap"
+          style={{
+            backgroundImage:
+              'linear-gradient(to right, var(--studio-text-accent, #075985), var(--md-sys-color-on-tertiary-container, #134E4A), var(--studio-text-primary, #0F172A))',
+            WebkitBackgroundClip: 'text',
+            WebkitTextFillColor: 'transparent',
+          }}
+        >
+          Antigravity Studio
+        </h1>
+      </div>
+    </div>
+  );
+}
+
+
+function SidebarFooter({isCollapsed, onSelectTab, isSettingsActive}: {
+  isCollapsed: boolean;
+  onSelectTab: (tab: NavTab) => void;
+  isSettingsActive: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="w-full shrink-0 flex flex-col items-center pt-2">
+      <UpdateBeacon isCollapsed={isCollapsed} />
+      {/* 设置项上方分割线 (间距 8px) */}
+      <div className="w-full h-px bg-[var(--md-sys-color-outline-variant)]/40 mb-2" />
+      {isCollapsed ? (
+        <StudioTooltip text={t('navSettings')} position="right" className="w-full">
           <StudioAnimatedIcon
             animation={settings}
             fallback={<Settings size={22} />}
@@ -308,11 +198,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onClick={() => onSelectTab('settings')}
                 data-app-region="no-drag"
                 style={noDragStyle}
-                className={`flex items-center w-full rounded-[10px] transition-colors duration-150 cursor-pointer h-[46px] px-3 space-x-3 select-none ${
+                className={`flex items-center justify-center w-full rounded-[10px] transition-colors duration-150 cursor-pointer h-[46px] select-none ${
                   isSettingsActive
                     ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] font-semibold shadow-xs'
                     : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] hover:bg-[var(--md-sys-color-surface-container)] font-medium'
                 }`}
+                aria-label={t('navSettings')}
               >
                 <span
                   className={`flex items-center justify-center shrink-0 transition-colors ${
@@ -323,12 +214,149 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 >
                   {icon}
                 </span>
-                <span className="text-sm font-medium tracking-tight truncate leading-none">{t('navSettings')}</span>
               </button>
             )}
           />
-        )}
-      </div>
-    </aside>
+        </StudioTooltip>
+      ) : (
+        <StudioAnimatedIcon
+          animation={settings}
+          fallback={<Settings size={22} />}
+          render={(events, icon) => (
+            <button
+              {...events}
+              type="button"
+              onClick={() => onSelectTab('settings')}
+              data-app-region="no-drag"
+              style={noDragStyle}
+              className={`flex items-center w-full rounded-[10px] transition-colors duration-150 cursor-pointer h-[46px] px-3 space-x-3 select-none ${
+                isSettingsActive
+                  ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] font-semibold shadow-xs'
+                  : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] hover:bg-[var(--md-sys-color-surface-container)] font-medium'
+              }`}
+            >
+              <span
+                className={`flex items-center justify-center shrink-0 transition-colors ${
+                  isSettingsActive
+                    ? 'text-[var(--md-sys-color-on-primary-container)]'
+                    : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
+                }`}
+              >
+                {icon}
+              </span>
+              <span className="text-sm font-medium tracking-tight truncate leading-none">{t('navSettings')}</span>
+            </button>
+          )}
+        />
+      )}
+    </div>
   );
-};
+}
+
+
+function SidebarNavigation({ currentTab, isCollapsed, onSelectTab }: Omit<SidebarProps, "onToggleCollapse">) {
+  const { t } = useTranslation();
+  const isDark = useIsDarkTheme();
+
+  const mainNavItems: { tab: NavTab; label: string; animation: Animation; icon: React.ReactNode }[] = [
+    { tab: 'overview', label: t('navOverview'), animation: grid, icon: <LayoutGrid size={22} /> },
+    { tab: 'accounts', label: t('navAccounts'), animation: users, icon: <Users size={22} /> },
+    { tab: 'models', label: t('navModels'), animation: layers, icon: <Layers size={22} /> },
+    { tab: 'sessions', label: t('navSessions'), animation: messageCircle, icon: <MessageCircle size={22} /> },
+    { tab: 'usage', label: t('navUsage'), animation: barChart, icon: <ChartColumn size={22} /> },
+    { tab: 'activity', label: t('navActivity'), animation: fileText, icon: <FileText size={22} /> },
+  ];
+
+  const activeIndex = mainNavItems.findIndex((item) => item.tab === currentTab);
+  const navRef = React.useRef<HTMLElement | null>(null);
+  const itemRefs = React.useRef(new Map<NavTab, HTMLButtonElement>());
+  const [indicatorBounds, setIndicatorBounds] = React.useState({ top: 0, height: 46 });
+
+  React.useLayoutEffect(() => {
+    const nav = navRef.current;
+    const activeItem = itemRefs.current.get(currentTab);
+    if (!nav || !activeItem || activeIndex < 0) return;
+
+    const updateBounds = () => {
+      const navRect = nav.getBoundingClientRect();
+      const itemRect = activeItem.getBoundingClientRect();
+      setIndicatorBounds({ top: itemRect.top - navRect.top, height: itemRect.height });
+    };
+    updateBounds();
+    const observer = new ResizeObserver(updateBounds);
+    observer.observe(nav);
+    observer.observe(activeItem);
+    return () => observer.disconnect();
+  }, [activeIndex, currentTab, isCollapsed]);
+  return (
+    <nav ref={navRef} className="relative flex flex-col space-y-1 w-full">
+      {/* 滑动胶囊指示器 (drawBehind 胶囊动画仿真) */}
+      <div
+        className="absolute left-0 right-0 rounded-[10px] pointer-events-none z-0"
+        style={{
+          height: `${indicatorBounds.height}px`,
+          backgroundColor: 'var(--md-sys-color-primary-container)',
+          opacity: activeIndex >= 0 ? (isDark ? 0.65 : 0.85) : 0,
+          transform: `translateY(${indicatorBounds.top}px)`,
+          transition:
+            'transform 250ms cubic-bezier(0.2, 0.0, 0.0, 1.0), height 250ms cubic-bezier(0.2, 0.0, 0.0, 1.0), opacity 150ms ease-out',
+        }}
+      />
+
+      {mainNavItems.map((item) => {
+        const isActive = currentTab === item.tab;
+        const buttonElement = (
+          <StudioAnimatedIcon
+            key={item.tab}
+            animation={item.animation}
+            fallback={item.icon}
+            render={(events, icon) => (
+              <button
+                {...events}
+                type="button"
+                ref={(node) => {
+                  if (node) itemRefs.current.set(item.tab, node);
+                  else itemRefs.current.delete(item.tab);
+                }}
+                onClick={() => onSelectTab(item.tab)}
+                data-app-region="no-drag"
+                style={noDragStyle}
+                className={`relative z-10 flex items-center w-full h-[46px] rounded-[10px] cursor-pointer select-none transition-colors duration-150 ${
+                  isCollapsed ? 'justify-center px-0' : 'px-3 space-x-3'
+                } ${
+                  isActive
+                    ? 'text-[var(--md-sys-color-on-primary-container)] font-semibold'
+                    : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] font-medium hover:bg-[var(--md-sys-color-surface-container)]/50'
+                }`}
+                aria-label={item.label}
+                aria-current={isActive ? 'page' : undefined}
+              >
+                <span
+                  className={`flex items-center justify-center shrink-0 transition-colors ${
+                    isActive
+                      ? 'text-[var(--md-sys-color-on-primary-container)]'
+                      : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
+                  }`}
+                >
+                  {icon}
+                </span>
+                {!isCollapsed && (
+                  <span className="text-sm font-medium tracking-tight truncate leading-none">{item.label}</span>
+                )}
+              </button>
+            )}
+          />
+        );
+
+        if (isCollapsed) {
+          return (
+            <StudioTooltip key={item.tab} text={item.label} position="right" className="w-full">
+              {buttonElement}
+            </StudioTooltip>
+          );
+        }
+        return buttonElement;
+      })}
+    </nav>
+  );
+}

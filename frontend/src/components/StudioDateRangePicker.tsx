@@ -3,6 +3,10 @@ import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { StudioDialogScaffold } from './StudioDialogScaffold';
 import { StudioSegmented } from './StudioSegmented';
+import { StudioTextField } from './StudioTextField';
+import { StudioCheckbox } from './StudioCheckbox';
+import { StudioButton } from './StudioButton';
+import { StudioIconButton } from './StudioIconButton';
 
 /**
  * 复合型日期与时间范围选择面板弹窗
@@ -76,64 +80,15 @@ function buildMonthGrid(year: number, month: number): (Date | null)[] {
   return cells;
 }
 
-export const StudioDateRangePicker: React.FC<StudioDateRangePickerProps> = ({
-  open,
-  initial,
-  onSelectPreset,
-  onConfirm,
-  onDismiss,
-}) => {
+export const StudioDateRangePicker: React.FC<StudioDateRangePickerProps> = ({ open, ...props }) =>
+  open ? <DateRangeEditor {...props} /> : null;
+
+function DateRangeEditor({ initial, onSelectPreset, onConfirm, onDismiss }: Omit<StudioDateRangePickerProps, 'open'>) {
   const { s, language } = useTranslation();
   const isEnglish = language === 'en-US';
-  const now = useMemo(() => new Date(), [open]);
-
-  // 初始化当前选中的预设
-  const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
-
-  // 初始化起止日期与时间
-  const [startDate, setStartDate] = useState<Date>(() => parseDateKey(initial?.start_date, now));
-  const [startTime, setStartTime] = useState<string>(() => initial?.start_time || '00:00');
-
-  const [endDate, setEndDate] = useState<Date>(() => parseDateKey(initial?.end_date, now));
-  const [endTime, setEndTime] = useState<string>(() => initial?.end_time || toTimeKey(now));
-
-  const [followNow, setFollowNow] = useState<boolean>(() => initial?.follow_now ?? true);
-
-  // 当前激活编辑的字段：'start' | 'end'
-  const [activeField, setActiveField] = useState<'start' | 'end'>('start');
-
-  // 右侧日历当前展示的年月
-  const [viewYear, setViewYear] = useState(() => startDate.getFullYear());
-  const [viewMonth, setViewMonth] = useState(() => startDate.getMonth());
-
-  // 每次打开弹窗时重新根据 initial 与当前时间同步新鲜状态
-  useEffect(() => {
-    if (open) {
-      const parsedStart = parseDateKey(initial?.start_date, now);
-      const parsedEnd = parseDateKey(initial?.end_date, now);
-      setStartDate(parsedStart);
-      setStartTime(initial?.start_time || '00:00');
-      setEndDate(parsedEnd);
-      setEndTime(initial?.end_time || toTimeKey(now));
-      setFollowNow(initial?.follow_now ?? true);
-      setViewYear(parsedStart.getFullYear());
-      setViewMonth(parsedStart.getMonth());
-      setActiveField('start');
-      setSelectedPreset(null);
-    }
-  }, [open, initial, now]);
-
-  // 月历网格计算：所有 Hook 必须无条件在顶部声明，严禁在 return null 之后调用（遵循 React Rules of Hooks）
-  const cells = useMemo(() => {
-    if (!open) return [];
-    return buildMonthGrid(viewYear, viewMonth);
-  }, [open, viewYear, viewMonth]);
-
-  if (!open) return null;
-
-  const todayKey = toDateKey(now);
-  const startKey = toDateKey(startDate);
-  const effectiveEndKey = followNow ? todayKey : toDateKey(endDate);
+  const [now] = useState(() => new Date());
+  const { draft, patch, todayKey, startKey, effectiveEndKey, applyPreset, pickDay } = useRangeDraft(initial, now);
+  const { startDate, endDate, startTime, endTime, followNow, activeField, selectedPreset, view } = draft;
   const getRangeError = () => {
     const currentNow = Date.now();
     const start = new Date(`${startKey}T${startTime || '00:00'}`).getTime();
@@ -147,61 +102,7 @@ export const StudioDateRangePicker: React.FC<StudioDateRangePickerProps> = ({
   };
   const rangeError = getRangeError();
 
-  // 更新弹窗内部状态，不立即关闭弹窗
-  const applyPreset = (key: string) => {
-    setSelectedPreset(key);
-    const currNow = new Date();
-    const currToday = currNow;
-    const currTimeStr = toTimeKey(currNow);
 
-    if (key === 'today') {
-      setStartDate(currToday);
-      setStartTime('00:00');
-      setEndDate(currToday);
-      setEndTime(currTimeStr);
-      setFollowNow(true);
-      setViewYear(currToday.getFullYear());
-      setViewMonth(currToday.getMonth());
-    } else {
-      const days = key === '1d' || key === '24h' ? 1 : Number(key.replace('d', ''));
-      const start = new Date(currNow);
-      // 与后端一致：1 天是 24 小时，7/14/30 天按本地日历日回退，跨夏令时不偏一小时。
-      if (days === 1) start.setTime(start.getTime() - 86_400_000);
-      else start.setDate(start.getDate() - days);
-      setStartDate(start);
-      setStartTime(toTimeKey(start));
-      setEndDate(currToday);
-      setEndTime(currTimeStr);
-      setFollowNow(true);
-      setViewYear(start.getFullYear());
-      setViewMonth(start.getMonth());
-    }
-  };
-
-  const shiftMonth = (delta: number) => {
-    const next = new Date(viewYear, viewMonth + delta, 1);
-    setViewYear(next.getFullYear());
-    setViewMonth(next.getMonth());
-  };
-
-  const pickDay = (d: Date) => {
-    const key = toDateKey(d);
-    if (key > todayKey) return;
-
-    if (activeField === 'start') {
-      setStartDate(d);
-      if (toDateKey(d) > effectiveEndKey && !followNow) {
-        setEndDate(d);
-      }
-      setSelectedPreset(null);
-    } else {
-      setEndDate(d);
-      if (toDateKey(d) < startKey) {
-        setStartDate(d);
-      }
-      setSelectedPreset(null);
-    }
-  };
 
   // 若选中了快捷预设则走 onSelectPreset，否则构造 CustomDateRange
   const handleConfirm = () => {
@@ -221,11 +122,15 @@ export const StudioDateRangePicker: React.FC<StudioDateRangePickerProps> = ({
 
   return (
     <StudioDialogScaffold
-      title={isEnglish ? 'Select Date & Time Range' : (s as any).usageDateRangeDialogTitle || '选择日期区间'}
+      title={isEnglish ? 'Select Date & Time Range' : '选择日期区间'}
       icon={<Calendar size={18} />}
       maxWidth={620}
       onDismiss={onDismiss}
-      contentClassName="pb-6"
+      contentClassName="pb-4"
+      actions={<>
+        <StudioButton size="sm" variant="text" onClick={onDismiss}>{s.commonCancel}</StudioButton>
+        <StudioButton size="sm" variant="primary" onClick={handleConfirm} disabled={Boolean(rangeError)}>{s.commonConfirm}</StudioButton>
+      </>}
     >
       {/* 1. 顶部快捷预设选项胶囊栏 [当天] [1天] [7天] [14天] [30天] (1:1 对齐 CMP PresetCapsule) */}
         <div className="mb-4">
@@ -249,99 +154,18 @@ export const StudioDateRangePicker: React.FC<StudioDateRangePickerProps> = ({
           <div className="w-60 shrink-0 flex flex-col justify-between space-y-3">
             <div className="space-y-3">
               <div className="text-[11px] text-[var(--studio-text-muted)]">
-                {(s as any).usageSupportDateAndTime || '支持按日期和时间筛选'}
+                {s.usageSupportDateAndTime}
               </div>
 
-              {/* 开始时间卡片 */}
-              <div
-                onClick={() => {
-                  setActiveField('start');
-                  setViewYear(startDate.getFullYear());
-                  setViewMonth(startDate.getMonth());
-                }}
-                className={`rounded-xl border p-2.5 cursor-pointer transition-all ${
-                  activeField === 'start'
-                    ? 'border-[var(--md-sys-color-primary)] bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_42%,transparent)] ring-1 ring-[color-mix(in_srgb,var(--md-sys-color-primary)_35%,transparent)] shadow-xs'
-                    : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] hover:border-[var(--md-sys-color-outline)]'
-                }`}
-              >
-                <div className="text-[10px] text-[var(--studio-text-muted)] mb-1">
-                  {(s as any).usageStartTimeLabel || '开始时间'}
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-[var(--studio-text-primary)]">
-                    {formatDateWithSlash(startDate)}
-                  </span>
-                  <input
-                    type="time"
-                    value={startTime}
-                    onChange={(e) => {
-                      setStartTime(e.target.value);
-                      setSelectedPreset(null);
-                    }}
-                    onClick={(e) => e.stopPropagation()}
-                    className="ml-auto px-1.5 py-0.5 text-[11px] border border-[var(--md-sys-color-outline-variant)] rounded-md bg-[var(--md-sys-color-surface-container-lowest)] text-[var(--studio-text-primary)] focus:outline-none focus:border-[var(--md-sys-color-primary)]"
-                  />
-                </div>
-              </div>
-
-              {/* 结束时间卡片 */}
-              <div
-                onClick={() => {
-                  if (!followNow) {
-                    setActiveField('end');
-                    setViewYear(endDate.getFullYear());
-                    setViewMonth(endDate.getMonth());
-                  }
-                }}
-                className={`rounded-xl border p-2.5 transition-all ${
-                  followNow
-                    ? 'opacity-60 cursor-not-allowed border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)]'
-                    : activeField === 'end'
-                      ? 'border-[var(--md-sys-color-primary)] bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_42%,transparent)] ring-1 ring-[color-mix(in_srgb,var(--md-sys-color-primary)_35%,transparent)] shadow-xs cursor-pointer'
-                      : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] hover:border-[var(--md-sys-color-outline)] cursor-pointer'
-                }`}
-              >
-                <div className="text-[10px] text-[var(--studio-text-muted)] mb-1">
-                  {(s as any).usageEndTimeLabel || '结束时间'}
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-[var(--studio-text-primary)]">
-                    {formatDateWithSlash(followNow ? now : endDate)}
-                  </span>
-                  <input
-                    type="time"
-                    disabled={followNow}
-                    value={followNow ? toTimeKey(now) : endTime}
-                    onChange={(e) => {
-                      setEndTime(e.target.value);
-                      setSelectedPreset(null);
-                    }}
-                    onClick={(e) => e.stopPropagation()}
-                    className={`ml-auto px-1.5 py-0.5 text-[11px] border border-[var(--md-sys-color-outline-variant)] rounded-md bg-[var(--md-sys-color-surface-container-lowest)] text-[var(--studio-text-primary)] focus:outline-none focus:border-[var(--md-sys-color-primary)] ${
-                      followNow ? 'cursor-not-allowed opacity-75' : ''
-                    }`}
-                  />
-                </div>
-              </div>
-
-              {/* 结束时间跟随当前时刻 Checkbox */}
-              <label className="flex items-center gap-2 text-xs text-[var(--studio-text-secondary)] cursor-pointer pt-1">
-                <input
-                  type="checkbox"
-                  checked={followNow}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setFollowNow(checked);
-                    if (checked) {
-                      setActiveField('start');
-                    }
-                    setSelectedPreset(null);
-                  }}
-                  className="w-3.5 h-3.5 rounded border-[var(--md-sys-color-outline-variant)] accent-[var(--md-sys-color-primary)] cursor-pointer"
-                />
-                <span>{(s as any).usageFollowNowLabel || '结束时间跟随当前时刻'}</span>
-              </label>
+              <RangeTimeField label={s.usageStartTimeLabel} date={startDate} time={startTime}
+                selected={activeField === 'start'} onSelect={() => patch({ activeField: 'start', view: startDate })}
+                onTime={startTime => patch({ startTime, selectedPreset: null })} />
+              <RangeTimeField label={s.usageEndTimeLabel} date={followNow ? now : endDate}
+                time={followNow ? toTimeKey(now) : endTime} selected={activeField === 'end'} disabled={followNow}
+                onSelect={() => patch({ activeField: 'end', view: endDate })}
+                onTime={endTime => patch({ endTime, selectedPreset: null })} />
+              <StudioCheckbox checked={followNow} label={s.usageFollowNowLabel}
+                onCheckedChange={checked => patch({ followNow: checked, activeField: checked ? 'start' : activeField, selectedPreset: null })} />
 
               {rangeError && (
                 <div role="alert" className="text-[11px] text-[var(--studio-text-error)] font-medium pt-1">
@@ -350,93 +174,137 @@ export const StudioDateRangePicker: React.FC<StudioDateRangePickerProps> = ({
               )}
             </div>
 
-            {/* 底部操作按钮 [取消] [确定] */}
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--md-sys-color-outline-variant)]/60">
-              <button
-                type="button"
-                onClick={onDismiss}
-                className="px-3.5 py-1.5 text-xs font-medium text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)]/70 rounded-lg cursor-pointer transition-colors"
-              >
-                {(s as any).commonCancel || '取消'}
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirm}
-                disabled={Boolean(rangeError)}
-                className="px-4 py-1.5 text-xs font-bold text-[var(--md-sys-color-on-primary)] bg-[var(--md-sys-color-primary)] hover:brightness-95 rounded-lg shadow-xs cursor-pointer transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {(s as any).commonConfirm || '确定'}
-              </button>
-            </div>
           </div>
 
           {/* 右侧：月度交互式日历网格 */}
-          <div className="flex-1 rounded-xl border border-[var(--md-sys-color-outline-variant)]/80 p-3 bg-[var(--md-sys-color-surface-container-low)]">
-            {/* 年月头部导航 */}
-            <div className="flex items-center justify-between mb-3">
-              <button
-                type="button"
-                onClick={() => shiftMonth(-1)}
-                className="p-1 rounded-lg text-[var(--studio-icon-muted)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)]/70 cursor-pointer transition-colors"
-              >
-                <ChevronLeft size={14} />
-              </button>
-              <span className="text-xs font-bold text-[var(--studio-text-primary)]">
-                {isEnglish
-                  ? `${new Date(viewYear, viewMonth).toLocaleString('en-US', { month: 'long', year: 'numeric' })}`
-                  : `${viewYear} 年 ${viewMonth + 1} 月`}
-              </span>
-              <button
-                type="button"
-                onClick={() => shiftMonth(1)}
-                className="p-1 rounded-lg text-[var(--studio-icon-muted)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)]/70 cursor-pointer transition-colors"
-              >
-                <ChevronRight size={14} />
-              </button>
-            </div>
-
-            {/* 星期行 */}
-            <div className="grid grid-cols-7 gap-1 text-center mb-1">
-              {(isEnglish ? WEEKDAYS_EN : WEEKDAYS).map((w) => (
-                <div key={w} className="text-[10px] text-[var(--studio-text-muted)] py-0.5">
-                  {w}
-                </div>
-              ))}
-            </div>
-
-            {/* 日历格子网格 */}
-            <div className="grid grid-cols-7 gap-1 text-center">
-              {cells.map((d, i) => {
-                if (!d) return <div key={`empty-${i}`} className="h-7" />;
-                const key = toDateKey(d);
-                const isStart = key === startKey;
-                const isEnd = key === effectiveEndKey;
-                const inRange = key > startKey && key < effectiveEndKey;
-                const isFuture = key > todayKey;
-
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    disabled={isFuture}
-                    onClick={() => pickDay(d)}
-                    className={`h-7 rounded-lg text-[11px] transition-all active:scale-90 ${
-                      isStart || isEnd
-                        ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] font-bold shadow-xs'
-                        : inRange
-                          ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_60%,transparent)] text-[var(--md-sys-color-on-primary-container)] font-medium'
-                          : isFuture
-                            ? 'text-[var(--studio-text-muted)] opacity-45 cursor-not-allowed'
-                            : 'text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] cursor-pointer'
-                    }`}
-                  >
-                    {d.getDate()}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <RangeCalendar view={view} todayKey={todayKey} startKey={startKey} effectiveEndKey={effectiveEndKey}
+            isEnglish={isEnglish} pickDay={pickDay} setView={view => patch({ view })} />
         </div>
     </StudioDialogScaffold>
   );
-};
+}
+
+function useRangeDraft(initial: StudioDateRangePickerProps['initial'], now: Date) {
+  const initialize = () => {
+    const startDate = parseDateKey(initial?.start_date, now);
+    return { startDate, endDate: parseDateKey(initial?.end_date, now), startTime: initial?.start_time || '00:00',
+      endTime: initial?.end_time || toTimeKey(now), followNow: initial?.follow_now ?? true,
+      activeField: 'start' as 'start' | 'end', selectedPreset: null as string | null, view: startDate };
+  };
+  const [draft, setDraft] = useState(initialize);
+  useEffect(() => setDraft(initialize()), [initial, now]);
+  const patch = (changes: Partial<typeof draft>) => setDraft(prev => ({ ...prev, ...changes }));
+  const todayKey = toDateKey(now);
+  const startKey = toDateKey(draft.startDate);
+  const effectiveEndKey = draft.followNow ? todayKey : toDateKey(draft.endDate);
+  const applyPreset = (key: string) => {
+    const endDate = new Date();
+    const startDate = new Date(endDate);
+    if (key !== 'today') {
+      const days = key === '24h' ? 1 : Number(key.replace('d', ''));
+      // 单天预设是精确的 24 小时，多天预设按本地日历回退。
+      if (days === 1) startDate.setTime(startDate.getTime() - 86_400_000);
+      else startDate.setDate(startDate.getDate() - days);
+    }
+    patch({ startDate, endDate, view: startDate, selectedPreset: key, followNow: true,
+      activeField: 'start', startTime: key === 'today' ? '00:00' : toTimeKey(startDate), endTime: toTimeKey(endDate) });
+  };
+  const pickDay = (day: Date) => {
+    const key = toDateKey(day);
+    if (key > todayKey) return;
+    if (draft.activeField === 'start') {
+      patch({ startDate: day, selectedPreset: null, ...(!draft.followNow && key > effectiveEndKey ? { endDate: day } : {}) });
+    } else {
+      patch({ endDate: day, selectedPreset: null, ...(key < startKey ? { startDate: day } : {}) });
+    }
+  };
+  return { draft, patch, todayKey, startKey, effectiveEndKey, applyPreset, pickDay };
+}
+
+
+function RangeCalendar({ view, todayKey, startKey, effectiveEndKey, isEnglish, pickDay, setView }: {
+  view: Date; todayKey: string; startKey: string; effectiveEndKey: string; isEnglish: boolean;
+  pickDay: (day: Date) => void; setView: (month: Date) => void;
+}) {
+  const viewYear = view.getFullYear();
+  const viewMonth = view.getMonth();
+  const cells = useMemo(() => buildMonthGrid(viewYear, viewMonth), [viewYear, viewMonth]);
+  const shiftMonth = (delta: number) => setView(new Date(viewYear, viewMonth + delta, 1));
+  return (
+    <div className="flex-1 rounded-xl border border-[var(--md-sys-color-outline-variant)]/80 p-3 bg-[var(--md-sys-color-surface-container-low)]">
+      {/* 年月头部导航 */}
+      <div className="flex items-center justify-between mb-3">
+        <StudioIconButton size="xs" icon={<ChevronLeft size={14} />} contentDescription={isEnglish ? 'Previous month' : '上个月'} onClick={() => shiftMonth(-1)} />
+        <span className="text-xs font-bold text-[var(--studio-text-primary)]">
+          {isEnglish
+            ? `${new Date(viewYear, viewMonth).toLocaleString('en-US', { month: 'long', year: 'numeric' })}`
+            : `${viewYear} 年 ${viewMonth + 1} 月`}
+        </span>
+        <StudioIconButton size="xs" icon={<ChevronRight size={14} />} contentDescription={isEnglish ? 'Next month' : '下个月'} onClick={() => shiftMonth(1)} />
+      </div>
+
+      {/* 星期行 */}
+      <div className="grid grid-cols-7 gap-1 text-center mb-1">
+        {(isEnglish ? WEEKDAYS_EN : WEEKDAYS).map((w) => (
+          <div key={w} className="text-[10px] text-[var(--studio-text-muted)] py-0.5">
+            {w}
+          </div>
+        ))}
+      </div>
+
+      {/* 日历格子网格 */}
+      <div className="grid grid-cols-7 gap-1 text-center">
+        {cells.map((d, i) => {
+          if (!d) return <div key={`empty-${i}`} className="h-7" />;
+          const key = toDateKey(d);
+          const isStart = key === startKey;
+          const isEnd = key === effectiveEndKey;
+          const inRange = key > startKey && key < effectiveEndKey;
+          const isFuture = key > todayKey;
+
+          return (
+            <button
+              key={key}
+              type="button"
+              aria-label={key}
+              aria-pressed={isStart || isEnd}
+              disabled={isFuture}
+              onClick={() => pickDay(d)}
+              className={`h-7 rounded-lg text-[11px] transition-all active:scale-90 ${
+                isStart || isEnd
+                  ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] font-bold shadow-xs'
+                  : inRange
+                    ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_60%,transparent)] text-[var(--md-sys-color-on-primary-container)] font-medium'
+                    : isFuture
+                      ? 'text-[var(--studio-text-muted)] opacity-45 cursor-not-allowed'
+                      : 'text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] cursor-pointer'
+              }`}
+            >
+              {d.getDate()}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+
+function RangeTimeField({ label, date, time, selected, disabled, onSelect, onTime }: {
+  label: string; date: Date; time: string; selected: boolean; disabled?: boolean;
+  onSelect: () => void; onTime: (value: string) => void;
+}) {
+  return (
+    <div className={`flex items-center gap-2 rounded-xl border p-2.5 ${selected && !disabled
+      ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)]'
+      : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)]'}`}>
+      <button type="button" className="flex flex-1 flex-col items-start text-xs disabled:opacity-60"
+        aria-pressed={selected} disabled={disabled} onClick={onSelect}>
+        <span className="text-[10px] text-[var(--studio-text-muted)]">{label}</span>
+        <strong>{formatDateWithSlash(date)}</strong>
+      </button>
+      <StudioTextField type="time" ariaLabel={label} height={26} fontSize={11} value={time}
+        className="w-24" disabled={disabled} onValueChange={onTime} />
+    </div>
+  );
+}

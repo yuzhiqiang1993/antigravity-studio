@@ -8,7 +8,22 @@ import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import * as marqueeGeometry from '../src/components/lib/marqueeGeometry.ts';
 
-// Execute actual component expressions with layout doubles; no browser layout is simulated.
+// Load the whole component, including its local hooks, with layout doubles instead of a DOM.
+function compileComponent(file, name, context) {
+  const source = ts.createSourceFile(file, readFileSync(
+    new URL(`../src/components/${file}`, import.meta.url), 'utf8',
+  ), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const body = source.statements.filter(node => !ts.isImportDeclaration(node))
+    .map(node => node.getText(source)).join('\n');
+  const { outputText } = ts.transpileModule(body, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
+  });
+  const exports = {};
+  new Function('exports', ...Object.keys(context), outputText)(exports, ...Object.values(context));
+  return exports[name];
+}
+
+// Some tests below exercise a single closure against exact layout measurements.
 function compileInitializer(file, name, context) {
   const source = ts.createSourceFile(file, readFileSync(
     new URL(`../src/components/${file}`, import.meta.url), 'utf8',
@@ -29,7 +44,7 @@ function compileInitializer(file, name, context) {
 }
 
 test('marquee heads and tails share a closed contour, clock and half-lap color separation', () => {
-  const Marquee = compileInitializer('StudioMarqueeBorder.tsx', 'StudioMarqueeBorder', {
+  const Marquee = compileComponent('StudioMarqueeBorder.tsx', 'StudioMarqueeBorder', {
     React, ...marqueeGeometry,
     useReducedMotion: () => false,
     useRef: () => ({ current: null }), useLayoutEffect: () => {},
@@ -68,7 +83,7 @@ test('marquee reduced motion removes SVG and observers while preserving card con
   let cleanup;
   const refs = [{ current: { clientWidth: 390, clientHeight: 450 } }, { current: null }];
   const child = React.createElement('button', null, 'Account');
-  const Marquee = compileInitializer('StudioMarqueeBorder.tsx', 'StudioMarqueeBorder', {
+  const Marquee = compileComponent('StudioMarqueeBorder.tsx', 'StudioMarqueeBorder', {
     React, ...marqueeGeometry,
     useReducedMotion: () => reduced,
     useRef: () => refs[cursor++],
@@ -218,7 +233,7 @@ test('animation events cannot re-enable a disabled tool button', () => {
   assert.equal(button.props.onClick, undefined);
 });
 
-const IconButton = compileInitializer('StudioIconButton.tsx', 'StudioIconButton', {
+const IconButton = compileComponent('StudioIconButton.tsx', 'StudioIconButton', {
   React, clsx, twMerge, Loader2: 'loader', StudioTooltip: (props) => props.children,
   StudioAnimatedIcon: 'animated-icon',
 });
@@ -424,7 +439,7 @@ test('useAccountsTransition determines correct slide directions and mode offsets
 
 test('StudioTooltip only applies full-width flex wrapper for exact w-full class, not max-w-full', () => {
   const noop = () => {};
-  const Tooltip = compileInitializer('StudioTooltip.tsx', 'StudioTooltip', {
+  const Tooltip = compileComponent('StudioTooltip.tsx', 'StudioTooltip', {
     React,
     useState: (init) => [init, noop],
     useRef: (init) => ({ current: init }),
@@ -435,7 +450,6 @@ test('StudioTooltip only applies full-width flex wrapper for exact w-full class,
     gsap: { set: noop, fromTo: noop, to: noop },
     prefersReducedMotion: () => false,
     useReducedMotion: () => false,
-    getPlacementMotionConfig: () => ({ fromX: 0, fromY: 0, transformOrigin: '50% 50%' }),
   });
 
   const maxWTree = Tooltip({ text: 'Neon', className: 'max-w-full', children: React.createElement('span', null, 'Neon') });
