@@ -245,64 +245,7 @@ func decodeAgyHubSummaries(raw []byte, fallbackMtime int64) (map[string]AgyHubSu
 		}
 		item.IsSubagent = findProtoField(sumFields, agyHubSubagentField, 0) != nil
 
-		var workspaces []string
-		for _, sf := range sumFields {
-			if sf.wire != 2 || sf.bytes == nil {
-				continue
-			}
-			switch sf.number {
-			case 9:
-				for _, sub := range readFields(sf.bytes) {
-					if sub.wire != 2 || (sub.number != 1 && sub.number != 2) {
-						continue
-					}
-					if uri := strings.TrimSpace(string(sub.bytes)); isValidWorkspaceURI(uri) {
-						workspaces = append(workspaces, SanitizeWorkspacePath(uri))
-					}
-				}
-			case 17:
-				for _, f17 := range readFields(sf.bytes) {
-					if f17.wire != 2 || f17.bytes == nil {
-						continue
-					}
-					switch f17.number {
-					case 7:
-						if uri := strings.TrimSpace(string(f17.bytes)); isValidWorkspaceURI(uri) {
-							workspaces = append(workspaces, SanitizeWorkspacePath(uri))
-						}
-					case 1:
-						for _, sub := range readFields(f17.bytes) {
-							if sub.wire != 2 || (sub.number != 1 && sub.number != 2) {
-								continue
-							}
-							if uri := strings.TrimSpace(string(sub.bytes)); isValidWorkspaceURI(uri) {
-								workspaces = append(workspaces, SanitizeWorkspacePath(uri))
-							}
-						}
-					}
-				}
-			}
-		}
-
-		// 兜底：规范字段未命中时，从其它字节字段里正则捞取合规 URI（跳过标题/快照/子代理标记）。
-		if len(workspaces) == 0 {
-			for _, sf := range sumFields {
-				if sf.wire != 2 || sf.bytes == nil {
-					continue
-				}
-				if sf.number == 1 || sf.number == 15 || sf.number == agyHubSubagentField {
-					continue
-				}
-				text := strings.TrimSpace(string(sf.bytes))
-				if match := workspaceURIRegex.FindString(text); match != "" {
-					workspaces = append(workspaces, SanitizeWorkspacePath(match))
-				} else if isValidWorkspaceURI(text) && (strings.HasPrefix(text, "file://") || strings.HasPrefix(text, "/")) {
-					workspaces = append(workspaces, SanitizeWorkspacePath(text))
-				}
-			}
-		}
-
-		item.WorkspacePaths = dedupePaths(workspaces)
+		item.WorkspacePaths = decodeSummaryWorkspaces(sumFields, readFields)
 		if len(item.WorkspacePaths) > 0 {
 			item.WorkspacePath = item.WorkspacePaths[0]
 		}
@@ -338,6 +281,67 @@ func decodeAgyHubSummaries(raw []byte, fallbackMtime int64) (map[string]AgyHubSu
 		return result, fmt.Errorf("invalid App summary protobuf")
 	}
 	return result, nil
+}
+
+func decodeSummaryWorkspaces(sumFields []protoField, readFields func([]byte) []protoField) []string {
+	var workspaces []string
+	for _, sf := range sumFields {
+		if sf.wire != 2 || sf.bytes == nil {
+			continue
+		}
+		switch sf.number {
+		case 9:
+			for _, sub := range readFields(sf.bytes) {
+				if sub.wire != 2 || (sub.number != 1 && sub.number != 2) {
+					continue
+				}
+				if uri := strings.TrimSpace(string(sub.bytes)); isValidWorkspaceURI(uri) {
+					workspaces = append(workspaces, SanitizeWorkspacePath(uri))
+				}
+			}
+		case 17:
+			for _, f17 := range readFields(sf.bytes) {
+				if f17.wire != 2 || f17.bytes == nil {
+					continue
+				}
+				switch f17.number {
+				case 7:
+					if uri := strings.TrimSpace(string(f17.bytes)); isValidWorkspaceURI(uri) {
+						workspaces = append(workspaces, SanitizeWorkspacePath(uri))
+					}
+				case 1:
+					for _, sub := range readFields(f17.bytes) {
+						if sub.wire != 2 || (sub.number != 1 && sub.number != 2) {
+							continue
+						}
+						if uri := strings.TrimSpace(string(sub.bytes)); isValidWorkspaceURI(uri) {
+							workspaces = append(workspaces, SanitizeWorkspacePath(uri))
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// 兜底：规范字段未命中时，从其它字节字段里正则捞取合规 URI（跳过标题/快照/子代理标记）。
+	if len(workspaces) == 0 {
+		for _, sf := range sumFields {
+			if sf.wire != 2 || sf.bytes == nil {
+				continue
+			}
+			if sf.number == 1 || sf.number == 15 || sf.number == agyHubSubagentField {
+				continue
+			}
+			text := strings.TrimSpace(string(sf.bytes))
+			if match := workspaceURIRegex.FindString(text); match != "" {
+				workspaces = append(workspaces, SanitizeWorkspacePath(match))
+			} else if isValidWorkspaceURI(text) && (strings.HasPrefix(text, "file://") || strings.HasPrefix(text, "/")) {
+				workspaces = append(workspaces, SanitizeWorkspacePath(text))
+			}
+		}
+	}
+
+	return dedupePaths(workspaces)
 }
 
 // SanitizeUTF8 丢弃非法 UTF-8 字节。

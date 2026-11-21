@@ -2,12 +2,12 @@ package usage
 
 import (
 	"cmp"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 // The caller holds queryMu; date filtering deliberately remains after reconciliation.
@@ -177,14 +177,6 @@ func reconcileUsageEntries(host, activity []ParsedEntry) ([]ParsedEntry, []Parse
 	return entries, excluded
 }
 
-type usageTimeBucketKey struct {
-	year   int
-	month  time.Month
-	day    int
-	hour   int
-	offset int
-}
-
 type cachedPricingLookup struct {
 	rate         store.ModelPricingRate
 	key          string
@@ -239,15 +231,9 @@ func compareUsageTokensDescID(aTokens int64, aID string, bTokens int64, bID stri
 	return cmp.Compare(aID, bID)
 }
 
-func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, loc *time.Location, kind string, matcher *usageFilterMatcher, pricing *store.PricingCatalog, cnyRate float64) *model.UsageStats {
-	stats := emptyUsageStats(cnyRate, pricing.Revision())
-	models := map[string]*model.UsageModelBucket{}
-	sources := map[string]*model.UsageSourceBucket{}
-	candidates := map[string]*model.UsageModelFilterOption{}
-	days := map[usageTimeBucketKey]*model.DailyUsageBucket{}
-	conversations := map[usageConvKey]bool{}
+func usagePriceLookup(pricing *store.PricingCatalog) func([]string) cachedPricingLookup {
 	priceKeyLookups := map[string]cachedPricingLookup{}
-	lookupPriceKeys := func(keys []string) cachedPricingLookup {
+	return func(keys []string) cachedPricingLookup {
 		if len(keys) == 0 {
 			return cachedPricingLookup{}
 		}
@@ -266,31 +252,17 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		priceKeyLookups[sig] = res
 		return res
 	}
-	// Rolling 24h includes a date in the label, so equal hours on two days never merge.
-	hourly := kind == "today" || kind == "1d" || kind == "24h"
-	dayStart := time.UnixMilli(start).In(loc)
-	dayStart = time.Date(dayStart.Year(), dayStart.Month(), dayStart.Day(), 0, 0, 0, 0, loc)
-	shortHours := kind == "today" && dayStart.AddDate(0, 0, 1).Sub(dayStart) == 24*time.Hour
-	bucketKey := func(t time.Time) string {
-		if shortHours {
-			return t.Format("15:00")
-		}
-		if hourly {
-			return t.Format("2006-01-02 15:00 -0700")
-		}
-		return t.Format("2006-01-02")
-	}
-	timeBucketKey := func(t time.Time) usageTimeBucketKey {
-		if shortHours {
-			return usageTimeBucketKey{hour: t.Hour()}
-		}
-		year, month, day := t.Date()
-		if hourly {
-			_, offset := t.Zone()
-			return usageTimeBucketKey{year: year, month: month, day: day, hour: t.Hour(), offset: offset / 60}
-		}
-		return usageTimeBucketKey{year: year, month: month, day: day}
-	}
+}
+
+func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, loc *time.Location, kind string, matcher *usageFilterMatcher, pricing *store.PricingCatalog, cnyRate float64) *model.UsageStats {
+	stats := emptyUsageStats(cnyRate, pricing.Revision())
+	models := map[string]*model.UsageModelBucket{}
+	sources := map[string]*model.UsageSourceBucket{}
+	candidates := map[string]*model.UsageModelFilterOption{}
+	days := map[usageTimeBucketKey]*model.DailyUsageBucket{}
+	conversations := map[usageConvKey]bool{}
+	lookupPriceKeys := usagePriceLookup(pricing)
+	calendar := newUsageCalendar(kind, start, loc)
 	inRange := func(entry ParsedEntry) bool {
 		return entry.EpochMillis >= start && entry.EpochMillis <= end && matcher.matchSource(entry.AppSource)
 	}
@@ -328,92 +300,13 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		}
 		uncertain := entry.IdentityUncertain || entry.UsageIncomplete || entry.TimeEstimated
 		unpriced := !estimate.Complete || entry.Unattributed > 0
-		stats.TotalCalls++
-		stats.TotalTokens += entry.TotalTokens
-		stats.TotalInput += entry.Input
-		stats.TotalOutput += entry.Output
-		stats.TotalCacheRead += entry.CacheRead
-		stats.TotalCacheWrite += entry.CacheWrite
-		stats.TotalReasoning += entry.Reasoning
-		stats.TotalUnattributed += entry.Unattributed
-		stats.EstimatedCostUsd += estimate.CostUSD
-		stats.EstimatedSavingsUsd += estimate.SavingsUSD
-		stats.CostLowerBound = stats.CostLowerBound || unpriced || uncertain
-		if uncertain {
-			stats.UncertainCalls++
-		}
-		if unpriced {
-			stats.UnpricedCalls++
-			stats.UnpricedTokens += entry.TotalTokens
-		}
+		addUsageTotals(stats, entry, estimate, uncertain, unpriced)
 		if key, ok := makeUsageConvKey(entry); ok {
 			conversations[key] = true
 		}
-		mb := models[entry.ModelID]
-		if mb == nil {
-			mb = &model.UsageModelBucket{ID: entry.ModelID, DisplayName: entry.DisplayName}
-			models[entry.ModelID] = mb
-		}
-		targetKey := entry.PricingTargetKey
-		if targetKey == "" {
-			targetKey = entry.ModelID
-		}
-		if mb.PricingTargetKey == "" && targetKey != "" {
-			mb.PricingTargetKey = targetKey
-		}
-		if mb.PricingResponseKey == "" && entry.PricingResponseKey != "" {
-			mb.PricingResponseKey = entry.PricingResponseKey
-		}
-		if mb.PricingMatchedKey == "" && estimate.Key != "" {
-			mb.PricingMatchedKey = estimate.Key
-		}
-		if mb.PricingOverrideKey == "" && estimate.OverrideKey != "" {
-			mb.PricingOverrideKey = estimate.OverrideKey
-		}
-		mb.Calls++
-		mb.TotalTokens += entry.TotalTokens
-		mb.Input += entry.Input
-		mb.Output += entry.Output
-		mb.CacheRead += entry.CacheRead
-		mb.CacheWrite += entry.CacheWrite
-		mb.Reasoning += entry.Reasoning
-		mb.Unattributed += entry.Unattributed
-		mb.CostUsd += estimate.CostUSD
-		mb.SavingsUsd += estimate.SavingsUSD
-		mb.PricingMatched = mb.PricingMatched || estimate.Matched
-		mb.CostLowerBound = mb.CostLowerBound || unpriced || uncertain
-		if unpriced {
-			mb.UnpricedCalls++
-			mb.UnpricedTokens += entry.TotalTokens
-		}
-		if uncertain {
-			mb.UncertainCalls++
-		}
-		source := normalizeSource(entry.AppSource)
-		sb := sources[source]
-		if sb == nil {
-			name, _ := usageSourceDisplayName(source)
-			sb = &model.UsageSourceBucket{ID: source, DisplayName: name}
-			sources[source] = sb
-		}
-		sb.Calls++
-		sb.TotalTokens += entry.TotalTokens
-		sb.CostUsd += estimate.CostUSD
-		tKey := timeBucketKey(time.UnixMilli(entry.EpochMillis).In(loc))
-		db := days[tKey]
-		if db == nil {
-			db = &model.DailyUsageBucket{}
-			days[tKey] = db
-		}
-		db.CallCount++
-		db.TotalTokens += entry.TotalTokens
-		db.InputTokens += entry.Input
-		db.OutputTokens += entry.Output
-		db.CacheTokens += entry.CacheRead
-		db.CacheWriteTokens += entry.CacheWrite
-		db.ReasoningTokens += entry.Reasoning
-		db.UnattributedTokens += entry.Unattributed
-		db.CostUsd += estimate.CostUSD
+		addUsageModel(models, entry, estimate, uncertain, unpriced)
+		addUsageSource(sources, entry, estimate)
+		addUsageTime(days, calendar.key(time.UnixMilli(entry.EpochMillis).In(loc)), entry, estimate)
 	}
 	stats.TotalConversations = int64(len(conversations))
 	stats.CostLowerBound = stats.CostLowerBound || stats.ExcludedCalls > 0
@@ -452,29 +345,7 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 	slices.SortFunc(stats.AvailableModels, func(a, b model.UsageModelFilterOption) int {
 		return compareUsageTokensDescID(a.TotalTokens, a.ID, b.TotalTokens, b.ID)
 	})
-	first, last := time.UnixMilli(start).In(loc), time.UnixMilli(end).In(loc)
-	if hourly {
-		first = first.Add(-time.Duration(first.Minute())*time.Minute - time.Duration(first.Second())*time.Second - time.Duration(first.Nanosecond()))
-	} else {
-		first = time.Date(first.Year(), first.Month(), first.Day(), 0, 0, 0, 0, loc)
-	}
-	if kind == "today" {
-		last = time.Date(first.Year(), first.Month(), first.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, 1).Add(-time.Millisecond)
-	}
-	for t := first; !t.After(last); {
-		key := bucketKey(t)
-		if bucket := days[timeBucketKey(t)]; bucket != nil {
-			bucket.Date = key
-			stats.DailyBuckets = append(stats.DailyBuckets, *bucket)
-		} else {
-			stats.DailyBuckets = append(stats.DailyBuckets, model.DailyUsageBucket{Date: key})
-		}
-		if hourly {
-			t = t.Add(time.Hour)
-		} else {
-			t = t.AddDate(0, 0, 1)
-		}
-	}
+	calendar.appendBuckets(stats, days, start, end, loc, kind)
 	return stats
 }
 

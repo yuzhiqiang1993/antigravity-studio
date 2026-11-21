@@ -146,44 +146,7 @@ func ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
 			return cachedFallback()
 		}
 		defer rows.Close()
-		for rows.Next() {
-			var (
-				rowIdx int64
-				blob   []byte
-			)
-			if err := rows.Scan(&rowIdx, &blob); err != nil {
-				continue
-			}
-			work.lastGenIdx = max(work.lastGenIdx, rowIdx)
-			if len(blob) == 0 {
-				continue
-			}
-			row := extractGenMetadataRow(blob)
-			if row.ModelID != "" || row.TotalTokens > 0 || row.ContextTokens > 0 || row.FirstTokenMs > 0 || row.DurationMs > 0 {
-				work.detail.Rows = append(work.detail.Rows, row)
-			}
-			if row.TotalTokens > 0 && row.TotalTokens <= math.MaxInt64-work.detail.TotalTokens {
-				work.detail.TotalTokens += row.TotalTokens
-			}
-			if row.ContextTokens > 0 {
-				work.detail.LastContextTokens = row.ContextTokens
-			}
-			if row.ModelID != "" {
-				work.detail.LastModelID = row.ModelID
-			}
-			if row.FirstTokenMs > 0 {
-				work.ttftSum += row.FirstTokenMs
-				work.ttftCount++
-			}
-			if row.DurationMs > 0 && row.OutputTotal > 0 {
-				work.durSum += row.DurationMs
-				work.durCount++
-			}
-			if row.TokensPerSecond > 0 {
-				work.tpsSum += row.TokensPerSecond
-				work.tpsCount++
-			}
-		}
+		work.readGenerationRows(rows)
 		if rows.Err() != nil && hasCached {
 			return cachedFallback()
 		}
@@ -193,6 +156,61 @@ func ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
 		work.genRowCount = genRowCount
 		work.lastGenIdx = max(work.lastGenIdx, maxGenIdx)
 	}
+	work.updateAverages()
+
+	if hasSig {
+		work.sig = sig
+		storeSessionDBHUDCache(dbFile, work)
+	}
+
+	if len(work.detail.Rows) == 0 && work.detail.StepCount == 0 && work.detail.LiveStep == nil {
+		return SessionDBHUDDetail{}, false
+	}
+	return cloneSessionDBHUDDetail(work.detail), true
+}
+
+func (work *sessionDBHUDCacheEntry) readGenerationRows(rows *sql.Rows) {
+	for rows.Next() {
+		var (
+			rowIdx int64
+			blob   []byte
+		)
+		if err := rows.Scan(&rowIdx, &blob); err != nil {
+			continue
+		}
+		work.lastGenIdx = max(work.lastGenIdx, rowIdx)
+		if len(blob) == 0 {
+			continue
+		}
+		row := extractGenMetadataRow(blob)
+		if row.ModelID != "" || row.TotalTokens > 0 || row.ContextTokens > 0 || row.FirstTokenMs > 0 || row.DurationMs > 0 {
+			work.detail.Rows = append(work.detail.Rows, row)
+		}
+		if row.TotalTokens > 0 && row.TotalTokens <= math.MaxInt64-work.detail.TotalTokens {
+			work.detail.TotalTokens += row.TotalTokens
+		}
+		if row.ContextTokens > 0 {
+			work.detail.LastContextTokens = row.ContextTokens
+		}
+		if row.ModelID != "" {
+			work.detail.LastModelID = row.ModelID
+		}
+		if row.FirstTokenMs > 0 {
+			work.ttftSum += row.FirstTokenMs
+			work.ttftCount++
+		}
+		if row.DurationMs > 0 && row.OutputTotal > 0 {
+			work.durSum += row.DurationMs
+			work.durCount++
+		}
+		if row.TokensPerSecond > 0 {
+			work.tpsSum += row.TokensPerSecond
+			work.tpsCount++
+		}
+	}
+}
+
+func (work *sessionDBHUDCacheEntry) updateAverages() {
 	if work.ttftCount > 0 {
 		avg := int64(math.Round(float64(work.ttftSum) / float64(work.ttftCount)))
 		work.detail.AvgFirstTokenMs = &avg
@@ -211,16 +229,6 @@ func ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
 	} else {
 		work.detail.AvgTPS = nil
 	}
-
-	if hasSig {
-		work.sig = sig
-		storeSessionDBHUDCache(dbFile, work)
-	}
-
-	if len(work.detail.Rows) == 0 && work.detail.StepCount == 0 && work.detail.LiveStep == nil {
-		return SessionDBHUDDetail{}, false
-	}
-	return cloneSessionDBHUDDetail(work.detail), true
 }
 
 // ReadSessionDBLiveStep 轻量读取会话物理库 steps 表尾部的实时活跃步骤（带 .db/.db-wal 签名缓存）。
