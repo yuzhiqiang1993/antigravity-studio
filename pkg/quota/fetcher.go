@@ -186,7 +186,7 @@ func (f *Fetcher) executeQuotaFetch(ctx context.Context, account model.AccountIn
 	if snapshot, err := q.loadModels(ctx); snapshot != nil || err != nil {
 		return snapshot, err
 	}
-	return q.finish(ctx)
+	return q.finish()
 }
 
 // proChannelTierOf 根据是否存在付费计划选择渠道层级。
@@ -225,8 +225,11 @@ func (f *Fetcher) postJSON(ctx context.Context, client *http.Client, url, token,
 	return string(data), resp.StatusCode, nil
 }
 
-// isGoogleValidationChallenge 判断 403 响应体是否为 Google 官方风控/安全验证挑战。
+// isGoogleValidationChallenge 判断 403 响应体是否为 Google 官方风控/安全验证或封禁响应。
 func isGoogleValidationChallenge(body string) bool {
+	if IsFatalAccountProbeError(body, http.StatusForbidden) {
+		return true
+	}
 	lower := strings.ToLower(body)
 	markers := []string{
 		"validation",

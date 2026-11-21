@@ -289,7 +289,11 @@ func isRefreshTokenRevoked(err error) bool {
 	if err == nil {
 		return false
 	}
-	message := strings.ToLower(err.Error())
+	return isRefreshTokenRevokedMessage(err.Error())
+}
+
+func isRefreshTokenRevokedMessage(raw string) bool {
+	message := strings.ToLower(raw)
 	for _, marker := range []string{"invalid_grant", "invalid grant", "revoked", "暂无可用凭据"} {
 		if strings.Contains(message, marker) {
 			return true

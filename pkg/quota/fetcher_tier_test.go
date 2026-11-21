@@ -242,18 +242,25 @@ func TestPreserveAuthoritativeTierEvidenceKeepsProOnTransientMissingPaidTier(t *
 	}
 }
 
-func TestExecuteQuotaFetchIdentifiesToSViolationProbe(t *testing.T) {
+func TestExecuteQuotaFetchIdentifiesToSViolationAndSkipsInferenceProbe(t *testing.T) {
+	var streamCalls atomic.Int32
+	var summaryForbidden atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1internal:loadCodeAssist":
 			_, _ = w.Write([]byte(`{"currentTier":{"id":"free-tier","name":"Antigravity"},"paidTier":{"id":"g1-pro-tier","name":"Google AI Pro"},"cloudaicompanionProject":"aicode-consumers"}`))
 		case "/v1internal:retrieveUserQuotaSummary":
+			if summaryForbidden.Load() {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`[{"error":{"code":403,"message":"This service has been disabled in this account for violation of Terms of Service.","details":[{"reason":"TOS_VIOLATION"}]}}]`))
+				return
+			}
 			_, _ = w.Write([]byte(`{"quotaSummary":{"groups":{"gemini":{"buckets":[{"window":"5h","remainingFraction":1.0}]}}}}`))
 		case "/v1internal:fetchAvailableModels":
 			_, _ = w.Write([]byte(`{"models":{"gemini-2.5-flash":{"displayName":"Gemini Flash"}}}`))
 		case "/v1internal:streamGenerateContent":
-			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte(`[{"error":{"code":403,"message":"This service has been disabled in this account for violation of Terms of Service.","details":[{"reason":"TOS_VIOLATION"}]}}]`))
+			streamCalls.Add(1)
+			w.WriteHeader(http.StatusOK)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -262,12 +269,24 @@ func TestExecuteQuotaFetchIdentifiesToSViolationProbe(t *testing.T) {
 	t.Setenv(network.EnvCloudCodeURL, server.URL)
 
 	fetcher := NewFetcher(nil, nil)
+	okSnap, err := fetcher.FetchAccountQuota(model.AccountInfo{
+		ID:     "acc-ok",
+		Tokens: model.OAuthTokens{AccessToken: "token"},
+	})
+	if err != nil || okSnap == nil || okSnap.IsForbidden || len(okSnap.Models) != 1 {
+		t.Fatalf("healthy quota fetch unexpected: snap=%+v err=%v", okSnap, err)
+	}
+	if streamCalls.Load() != 0 {
+		t.Fatalf("quota fetch must not send synthetic streamGenerateContent ping, got %d calls", streamCalls.Load())
+	}
+
+	summaryForbidden.Store(true)
 	snapshot, err := fetcher.FetchAccountQuota(model.AccountInfo{
 		ID:     "acc-tos",
 		Tokens: model.OAuthTokens{AccessToken: "token"},
 	})
 	if err != nil {
-		t.Fatalf("FetchAccountQuota should not return hard transport error on probe forbidden, got: %v", err)
+		t.Fatalf("FetchAccountQuota should not return hard transport error on 403 ToS, got: %v", err)
 	}
 	if !snapshot.IsForbidden {
 		t.Fatalf("expected snapshot.IsForbidden=true, got false")
