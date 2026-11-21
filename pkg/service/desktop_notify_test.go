@@ -25,26 +25,32 @@ func TestDesktopNotificationTextIsData(t *testing.T) {
 		t.Run(goos, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			err := sendDesktopNotificationCommand(ctx, goos, title, message, func(gotCtx context.Context, name string, args ...string) error {
-				if gotCtx != ctx {
-					t.Fatal("command lost its context")
+			var script string
+			for i, text := range [][2]string{{"first title", "first message"}, {title, message}} {
+				title, message := text[0], text[1]
+				err := sendDesktopNotificationCommand(ctx, goos, title, message, func(gotCtx context.Context, name string, args ...string) error {
+					if gotCtx != ctx {
+						t.Fatal("command lost its context")
+					}
+					if goos == "linux" {
+						if name != "notify-send" || !reflect.DeepEqual(args, []string{"--", title, message}) {
+							t.Fatalf("notify-send changed raw arguments: %q %q", name, args)
+						}
+					} else {
+						if name != "osascript" || len(args) != 5 || args[0] != "-e" || args[2] != "--" || args[3] != title || args[4] != message {
+							t.Fatalf("osascript changed raw arguments: %q %q", name, args)
+						}
+						if i == 0 {
+							script = args[1]
+						} else if args[1] != script {
+							t.Fatal("changing notification text changed the executed script")
+						}
+					}
+					return failure
+				})
+				if !errors.Is(err, failure) {
+					t.Fatalf("lost command failure: %v", err)
 				}
-				if goos == "linux" {
-					if name != "notify-send" || !reflect.DeepEqual(args, []string{"--", title, message}) {
-						t.Fatalf("notify-send changed raw arguments: %q %q", name, args)
-					}
-				} else {
-					if name != "osascript" || len(args) != 5 || args[0] != "-e" || args[2] != "--" || args[3] != title || args[4] != message {
-						t.Fatalf("osascript changed raw arguments: %q %q", name, args)
-					}
-					if strings.Contains(args[1], title) || strings.Contains(args[1], message) {
-						t.Fatal("notification data was interpolated into AppleScript")
-					}
-				}
-				return failure
-			})
-			if !errors.Is(err, failure) {
-				t.Fatalf("lost command failure: %v", err)
 			}
 		})
 	}

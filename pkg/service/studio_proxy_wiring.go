@@ -1,0 +1,109 @@
+package service
+
+import (
+	"context"
+	"log"
+	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+)
+
+func (svc *StudioService) wireProxyRouting() {
+	proxyServer, clientRegistry := svc.proxyServer, svc.clientRegistry
+	if proxyServer != nil {
+		if clientRegistry != nil {
+			proxyServer.SetClientRegistry(clientRegistry)
+		}
+		proxyServer.SetOfficialCatalogSourceProvider(svc.officialCatalogSource)
+		proxyServer.SetOfficialCatalogSync(svc.ensureOfficialCatalog)
+		proxyServer.SetCatalogProbe(svc.catalogProbe)
+		proxyServer.SetTokenRefresher(func(ctx context.Context, refreshToken string, acc *model.AccountInfo, cr *network.Registry) (string, int64, error) {
+			return auth.GetDefaultOAuthManager().RefreshAccessTokenContext(ctx, refreshToken, acc, cr)
+		})
+		proxyServer.SetClientSourceResolver(proxy.ClientSourceDetectors{
+			IsKnownVsCodeSessionFn: host.GetDefaultVsCodeSessionHelper().IsKnownVsCodeSession,
+			ResolvePortClientFn:    host.GetDefaultPortHostTracker().ResolveClient,
+		})
+	}
+}
+
+func (svc *StudioService) wireHostAccountProviders() {
+	proxyServer, accountPool, accountStore := svc.proxyServer, svc.accountPool, svc.accountStore
+	if proxyServer != nil && svc.hostAccountSync != nil {
+		hostAccountSync := svc.hostAccountSync
+		proxyServer.SetHostActiveEmailProvider(func(clientSource string) string {
+			emails := hostAccountSync.ActiveHostEmails()
+			switch clientSource {
+			case "Antigravity IDE":
+				return strings.TrimSpace(emails[model.HostTypeIDE])
+			case "Antigravity App", "Antigravity 2.0":
+				return firstNonEmpty(emails[model.HostTypeApp], emails["app_cli"])
+			case "Antigravity CLI":
+				return firstNonEmpty(emails[model.HostTypeCLI], emails["app_cli"])
+			case "VS Code":
+				return firstNonEmpty(emails[model.HostTypeVSCode], emails["app_cli"], emails[model.HostTypeApp])
+			default:
+				return ""
+			}
+		})
+		proxyServer.SetActiveHostEmailsProvider(func() []string {
+			emails := hostAccountSync.ActiveHostEmails()
+			return []string{emails[model.HostTypeIDE], emails[model.HostTypeApp], emails[model.HostTypeCLI], emails[model.HostTypeVSCode]}
+		})
+	}
+
+	// 备用候选预览与真实选号共用同一份「其它宿主登录账号」证据，避免界面显示
+	// 一个实际不会被选中的候选。账号池在此处才拿到宿主同步服务，故用 Option 后置注入。
+	if accountPool != nil && svc.hostAccountSync != nil && accountStore != nil {
+		hostAccountSync := svc.hostAccountSync
+		accountPool.SetActiveHostIDsProvider(func() []string {
+			emails := hostAccountSync.ActiveHostEmails()
+			var ids []string
+			seen := make(map[string]bool, 4)
+			for _, email := range []string{emails[model.HostTypeIDE], emails[model.HostTypeApp], emails[model.HostTypeCLI], emails[model.HostTypeVSCode]} {
+				email = strings.TrimSpace(email)
+				if email == "" {
+					continue
+				}
+				for _, acc := range accountStore.GetAccounts() {
+					if acc.ID == "" || seen[acc.ID] {
+						continue
+					}
+					if strings.EqualFold(acc.Profile.Email, email) {
+						seen[acc.ID] = true
+						ids = append(ids, acc.ID)
+					}
+				}
+			}
+			return ids
+		})
+	}
+}
+
+func (svc *StudioService) initializeProxyCatalog() {
+	proxyServer := svc.proxyServer
+	// 组合根可能先启动 proxy，再启动 service 的后台任务。
+	if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
+		if ver, cl := reg.CloudCodeHostBuild(); ver != "" || cl != "" {
+			network.AdvanceCloudCodeHostBuild(ver, cl)
+		}
+		for hostKey, entry := range reg.CloudCodeHostBuilds() {
+			network.AdvanceHostBuildProfile(hostKey, entry.Subclient, entry.Version, entry.BuildCL)
+		}
+	}
+	if proxyServer != nil {
+		proxyServer.SetParentSessionResolver(svc.parentSessionResolver)
+		proxyServer.SetQuotaRefreshTrigger(svc.refreshAccountQuotaAsync)
+		proxyServer.SetOnOfficialCatalogUpdated(svc.handleProxyOfficialCatalogUpdated)
+		proxyServer.SetOnOfficialHostBuildUpdated(svc.handleOfficialHostBuildUpdated)
+		proxyServer.SetOfficialCatalogHostProvider(svc.effectiveOfficialCatalogHost)
+		if _, err := svc.pricingSnapshot(); err != nil {
+			log.Printf("[Pricing] 初始化计价失败: %v", err)
+		}
+	}
+}

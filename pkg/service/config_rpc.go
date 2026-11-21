@@ -1,0 +1,239 @@
+package service
+
+import (
+	"fmt"
+	"reflect"
+	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+// GetConfig 获取当前系统配置
+func (s *StudioService) GetConfig() model.AppConfig {
+	cfg := s.configStore.Get()
+	if s.accountStore != nil {
+		cfg.AccountPoolRelayConfig = model.NormalizeRelayConfigWithAccounts(
+			cfg.AccountPoolRelayConfig, s.accountStore.GetAccounts(),
+		)
+	}
+	return cfg
+}
+
+// GetAppConfig 规范别名
+func (s *StudioService) GetAppConfig() model.AppConfig {
+	return s.GetConfig()
+}
+
+func (s *StudioService) updateConfig(mutator func(*model.AppConfig) error) (model.AppConfig, error) {
+	return s.updateConfigWithAccounts(func(cfg *model.AppConfig, _ []model.AccountInfo) error {
+		return mutator(cfg)
+	})
+}
+
+func (s *StudioService) updateConfigWithAccounts(mutator func(*model.AppConfig, []model.AccountInfo) error) (model.AppConfig, error) {
+	s.pricing.commitMu.Lock()
+	prevLang := ""
+	if s.configStore != nil {
+		prevLang = model.NormalizeHUDLanguage(s.configStore.Get().Language)
+	}
+	var accounts []model.AccountInfo
+	if s.accountStore != nil {
+		accounts = s.accountStore.GetAccounts()
+	}
+	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+		if err := mutator(cfg, accounts); err != nil {
+			return err
+		}
+		relay, err := model.NormalizeAccountPoolRelayConfig(cfg.AccountPoolRelayConfig)
+		if err != nil {
+			return err
+		}
+		relay = model.NormalizeRelayConfigWithAccounts(relay, accounts)
+		cfg.AccountPoolRelayConfig = relay
+		return nil
+	}); err != nil {
+		s.pricing.commitMu.Unlock()
+		return model.AppConfig{}, err
+	}
+	committed := s.configStore.Get()
+	nextLang := model.NormalizeHUDLanguage(committed.Language)
+	// 与提交顺序一致地同步策略，覆盖 Composer 专用保存和全量 SaveConfig；不在 Update 回调内做副作用。
+	if s.cdpManager != nil {
+		s.cdpManager.SetHUDLanguage(nextLang)
+		if s.cdpManager.SetAutoInjectionEnabled(model.NormalizeComposerHUDConfig(committed.ComposerHUD).AutoInject) {
+			s.hud.wakeAutoInject()
+		}
+	}
+	s.pricing.commitMu.Unlock()
+	if prevLang != "" && prevLang != nextLang {
+		s.enqueueHUDPush("")
+	}
+	if s.eventBus != nil {
+		s.eventBus.EmitConfigChanged(committed)
+	}
+	return committed, nil
+}
+
+// SaveConfig 保存整份快照，拒绝覆盖快照读取后已经提交的字段级更新。
+func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
+	relayChanged := false
+	previousOutbound := s.configStore.Get().OutboundProxy
+	previousLightweight := s.configStore.Get().LightweightMode
+	if _, err := s.updateConfigWithAccounts(func(current *model.AppConfig, accounts []model.AccountInfo) error {
+		if cfg.ConfigRevision != current.ConfigRevision {
+			return fmt.Errorf("%w (配置已更新，请重新加载后再保存)", ErrConfigConflict)
+		}
+		if err := s.validateRelayConfigWithAccounts(accounts, cfg.AccountPoolRelayConfig); err != nil {
+			return err
+		}
+		if cfg.QuotaActiveIntervalSeconds != current.QuotaActiveIntervalSeconds || cfg.QuotaBackgroundIntervalSeconds != current.QuotaBackgroundIntervalSeconds {
+			if err := validateQuotaRefreshIntervals(cfg.QuotaActiveIntervalSeconds, cfg.QuotaBackgroundIntervalSeconds); err != nil {
+				return err
+			}
+		}
+		relayChanged = !reflect.DeepEqual(current.AccountPoolRelayConfig, cfg.AccountPoolRelayConfig)
+		cfg.AITitleModel = strings.TrimSpace(cfg.AITitleModel)
+		// 只校验新选择的非空模型；旧型号下架不能阻止用户保存其他设置。
+		if cfg.AITitleModel != "" && cfg.AITitleModel != strings.TrimSpace(current.AITitleModel) {
+			if _, err := s.selectedAuxiliaryModelOption(*current, cfg.AITitleModel, auxiliaryPurposeSessionTitle); err != nil {
+				return err
+			}
+		}
+		if cfg.ComposerHUD != (model.ComposerHUDConfig{}) {
+			cfg.ComposerHUD = model.NormalizeComposerHUDConfig(cfg.ComposerHUD)
+		}
+		*current = cfg
+		return nil
+	}); err != nil {
+		return err
+	}
+	var pricingErr error
+	if s.proxyServer != nil {
+		_, pricingErr = s.pricingSnapshot()
+	}
+	if relayChanged {
+		s.applyRelayConfig()
+	}
+	if previousOutbound != s.configStore.Get().OutboundProxy && s.clientRegistry != nil {
+		// 出站代理目标切换后旧 Transport 仍持有指向旧代理的空闲连接，必须整体替换。
+		s.clientRegistry.InvalidateGlobalPool()
+	}
+	if previousLightweight != s.configStore.Get().LightweightMode {
+		if hook := s.desktopHostBridge().SetLightweightMode; hook != nil {
+			hook(s.configStore.Get().LightweightMode)
+		}
+	}
+	if s.quotaPoller != nil {
+		s.quotaPoller.Wake()
+	}
+	s.pruneActivityLogsNow()
+	if pricingErr != nil {
+		return fmt.Errorf("configuration saved, but pricing is unavailable: %w", pricingErr)
+	}
+	return nil
+}
+
+// SetLightweightMode 切换轻量模式并持久化配置，同步通知桌面宿主销毁或恢复主窗口。
+func (s *StudioService) SetLightweightMode(enabled bool) error {
+	prev := false
+	if s.configStore != nil {
+		prev = s.configStore.Get().LightweightMode
+	}
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.LightweightMode = enabled
+		return nil
+	}); err != nil {
+		return err
+	}
+	if prev != enabled || enabled {
+		if hook := s.desktopHostBridge().SetLightweightMode; hook != nil {
+			hook(enabled)
+		}
+	}
+	return nil
+}
+
+// SetActivityAutoScroll 持久化日志页自动滚动开关。
+func (s *StudioService) SetActivityAutoScroll(enabled bool) error {
+	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.ActivityAutoScroll = enabled
+		return nil
+	})
+	return err
+}
+
+// UpdateSessionAutoRefresh 持久化会话页自动刷新周期（秒，0 表示关闭）。
+func (s *StudioService) UpdateSessionAutoRefresh(seconds int) error {
+	if seconds < 0 {
+		return fmt.Errorf("session auto refresh interval must be non-negative")
+	}
+	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.SessionAutoRefreshSeconds = seconds
+		return nil
+	})
+	return err
+}
+
+// GetAiTitleModelOptions 返回 AI 标题可选的模型（与提示词优化共用同一数据源与默认轻量模型规则）。
+func (s *StudioService) GetAiTitleModelOptions() []model.TitleModelOption {
+	return s.auxiliaryModelOptionsFromConfig()
+}
+
+// UpdateAiTitleModel 更新会话 AI 标题使用的模型；传入空串表示恢复默认轻量模型。
+func (s *StudioService) UpdateAiTitleModel(modelID string) error {
+	trimmed := strings.TrimSpace(modelID)
+	if trimmed != "" {
+		var cfg model.AppConfig
+		if s.configStore != nil {
+			cfg = s.configStore.Get()
+		}
+		if _, err := s.selectedAuxiliaryModelOption(cfg, trimmed, auxiliaryPurposeSessionTitle); err != nil {
+			return err
+		}
+	}
+	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.AITitleModel = trimmed
+		return nil
+	})
+	return err
+}
+
+// UpdateLanguage 更新界面语言偏好
+func (s *StudioService) UpdateLanguage(lang string) error {
+	_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.Language = lang
+		return nil
+	})
+	return err
+}
+
+// 两档均允许 1 秒到 24 小时，拒绝无效输入而不改写用户配置。
+func validateQuotaRefreshIntervals(activeSec, bgSec int) error {
+	const maxSeconds = 24 * 60 * 60
+	if activeSec < 1 || activeSec > maxSeconds {
+		return fmt.Errorf("quota active interval must be between 1 and %d seconds", maxSeconds)
+	}
+	if bgSec < 1 || bgSec > maxSeconds {
+		return fmt.Errorf("quota background interval must be between 1 and %d seconds", maxSeconds)
+	}
+	return nil
+}
+
+// UpdateQuotaRefreshConfig 更新配额自动刷新配置并持久化至 config.v2.json
+func (s *StudioService) UpdateQuotaRefreshConfig(enabled bool, activeSec int, bgSec int) error {
+	if err := validateQuotaRefreshIntervals(activeSec, bgSec); err != nil {
+		return err
+	}
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.QuotaAutoRefreshEnabled = enabled
+		cfg.QuotaActiveIntervalSeconds = activeSec
+		cfg.QuotaBackgroundIntervalSeconds = bgSec
+		return nil
+	}); err != nil {
+		return err
+	}
+	if s.quotaPoller != nil {
+		s.quotaPoller.Wake()
+	}
+	return nil
+}

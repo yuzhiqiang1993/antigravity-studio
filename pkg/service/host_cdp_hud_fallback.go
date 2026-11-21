@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
@@ -34,44 +35,7 @@ func (s *StudioService) queryHUDCascadeRPCSnapshot(
 		return nil
 	}
 
-	var latestCost, sessionCost float64
-	var rpcInTok, rpcOutTok, rpcCacheRead, rpcCacheWrite, rpcReasoning int64
-	for i := range snap.Turns {
-		t := &snap.Turns[i]
-		if t.InputTokens > 0 {
-			rpcInTok += t.InputTokens
-		}
-		if t.OutputTokens > 0 {
-			rpcOutTok += t.OutputTokens
-		}
-		if t.CacheReadTokens > 0 {
-			rpcCacheRead += t.CacheReadTokens
-		}
-		if t.CacheWriteTokens > 0 {
-			rpcCacheWrite += t.CacheWriteTokens
-		}
-		if t.ReasoningTokens > 0 {
-			rpcReasoning += t.ReasoningTokens
-		}
-		// EstimateCost 要求 output 与 reasoning 互斥；t.OutputTokens 包含推理 Token，算价时扣除思考部分。
-		outTextTokens := max(int64(0), t.OutputTokens-t.ReasoningTokens)
-		c := s.estimateHUDActivityCost(
-			t.ModelID,
-			true,
-			"",
-			int(t.InputTokens),
-			int(outTextTokens),
-			int(t.CacheReadTokens),
-			int(t.CacheWriteTokens),
-			int(t.ReasoningTokens),
-		)
-		if c > 0 {
-			sessionCost += c
-			if i == len(snap.Turns)-1 {
-				latestCost = c
-			}
-		}
-	}
+	rpcAgg, latestCost := s.cascadeHUDUsage(snap)
 
 	srcLabel := hudLocalizedText(lang, "实时同步", "Live Sync")
 	limitTokens, physicalLimit, compThreshold, limitKind := s.resolveHUDContextProfile(snap.LatestModelID, snap.MaxContextTokens, domLimit)
@@ -106,7 +70,7 @@ func (s *StudioService) queryHUDCascadeRPCSnapshot(
 			CacheWriteTokens:       positiveInt64Ptr(snap.LatestCacheWrite),
 			ReasoningTokens:        positiveInt64Ptr(snap.LatestReasoning),
 			EstimatedCostUsd:       latestCost,
-			SessionCostUsd:         sessionCost,
+			SessionCostUsd:         rpcAgg.TotalCostUSD,
 			SessionTotalTokens:     snap.TotalTokens,
 			ModelID:                snap.LatestModelID,
 			Status:                 snap.Status,
@@ -115,17 +79,6 @@ func (s *StudioService) queryHUDCascadeRPCSnapshot(
 			Scope:                  "conversation",
 			SourceKind:             "rpc",
 			SourceLabel:            srcLabel,
-		}
-		rpcAgg := hudSessionAggregates{
-			InputTokens:      rpcInTok,
-			OutputTokens:     rpcOutTok,
-			CacheReadTokens:  rpcCacheRead,
-			CacheWriteTokens: rpcCacheWrite,
-			ReasoningTokens:  rpcReasoning,
-			RequestCount:     len(snap.Turns),
-			AvgFirstTokenMs:  snap.AvgFirstTokenMs,
-			AvgDurationMs:    snap.AvgDurationMs,
-			AvgTPS:           snap.AvgTPS,
 		}
 		applySessionPerfFallback(perf, rpcAgg, true)
 		applySessionAggregatesToPerf(perf, rpcAgg, snap.StepCount)
@@ -141,6 +94,53 @@ func (s *StudioService) queryHUDCascadeRPCSnapshot(
 		Routing:        buildPassiveModelHUDRouting(snap.LatestModelID),
 		OptimizeStyle:  style,
 	}
+}
+
+func (s *StudioService) cascadeHUDUsage(snap *host.CascadeGeneratorSnapshot) (hudSessionAggregates, float64) {
+	rpcAgg := hudSessionAggregates{
+		RequestCount:    len(snap.Turns),
+		AvgFirstTokenMs: snap.AvgFirstTokenMs,
+		AvgDurationMs:   snap.AvgDurationMs,
+		AvgTPS:          snap.AvgTPS,
+	}
+	var latestCost float64
+	for i := range snap.Turns {
+		t := &snap.Turns[i]
+		if t.InputTokens > 0 {
+			rpcAgg.InputTokens += t.InputTokens
+		}
+		if t.OutputTokens > 0 {
+			rpcAgg.OutputTokens += t.OutputTokens
+		}
+		if t.CacheReadTokens > 0 {
+			rpcAgg.CacheReadTokens += t.CacheReadTokens
+		}
+		if t.CacheWriteTokens > 0 {
+			rpcAgg.CacheWriteTokens += t.CacheWriteTokens
+		}
+		if t.ReasoningTokens > 0 {
+			rpcAgg.ReasoningTokens += t.ReasoningTokens
+		}
+		// EstimateCost 要求 output 与 reasoning 互斥；t.OutputTokens 包含推理 Token，算价时扣除思考部分。
+		outTextTokens := max(int64(0), t.OutputTokens-t.ReasoningTokens)
+		c := s.estimateHUDActivityCost(
+			t.ModelID,
+			true,
+			"",
+			int(t.InputTokens),
+			int(outTextTokens),
+			int(t.CacheReadTokens),
+			int(t.CacheWriteTokens),
+			int(t.ReasoningTokens),
+		)
+		if c > 0 {
+			rpcAgg.TotalCostUSD += c
+			if i == len(snap.Turns)-1 {
+				latestCost = c
+			}
+		}
+	}
+	return rpcAgg, latestCost
 }
 
 func (s *StudioService) readSessionDBHUDDetail(convID string) (session.SessionDBHUDDetail, bool) {
@@ -177,45 +177,7 @@ func (s *StudioService) buildHUDMetricsFromSessionDB(
 		return nil
 	}
 
-	var latestRow session.SessionDBGenRow
-	var latestCost, sessionCost float64
-	var dbInTok, dbOutTok, dbCacheRead, dbCacheWrite, dbReasoning int64
-	for i := range detail.Rows {
-		r := detail.Rows[i]
-		if r.TotalTokens > 0 || r.ModelID != "" {
-			latestRow = r
-		}
-		if r.InputTokens > 0 {
-			dbInTok += r.InputTokens
-		}
-		if r.OutputTotal > 0 {
-			dbOutTok += r.OutputTotal
-		}
-		if r.CacheRead > 0 {
-			dbCacheRead += r.CacheRead
-		}
-		if r.CacheWrite > 0 {
-			dbCacheWrite += r.CacheWrite
-		}
-		if r.Reasoning > 0 {
-			dbReasoning += r.Reasoning
-		}
-		// EstimateCost 要求 output 与 reasoning 互斥；r.OutputTotal 已含思考 Token，须传 r.OutputText。
-		c := s.estimateHUDActivityCost(
-			r.ModelID,
-			true,
-			"",
-			int(r.InputTokens),
-			int(r.OutputText),
-			int(r.CacheRead),
-			int(r.CacheWrite),
-			int(r.Reasoning),
-		)
-		if c > 0 {
-			sessionCost += c
-			latestCost = c
-		}
-	}
+	dbAgg, latestRow, latestCost := s.sessionDBHUDUsage(detail)
 
 	modelID := strings.TrimSpace(detail.LastModelID)
 	if modelID == "" {
@@ -271,7 +233,7 @@ func (s *StudioService) buildHUDMetricsFromSessionDB(
 			CacheWriteTokens:   positiveInt64Ptr(latestRow.CacheWrite),
 			ReasoningTokens:    positiveInt64Ptr(latestRow.Reasoning),
 			EstimatedCostUsd:   latestCost,
-			SessionCostUsd:     sessionCost,
+			SessionCostUsd:     dbAgg.TotalCostUSD,
 			SessionTotalTokens: detail.TotalTokens,
 			ModelID:            modelID,
 			Status:             "ok",
@@ -279,17 +241,6 @@ func (s *StudioService) buildHUDMetricsFromSessionDB(
 			Scope:              "conversation",
 			SourceKind:         "session_db",
 			SourceLabel:        srcLabel,
-		}
-		dbAgg := hudSessionAggregates{
-			InputTokens:      dbInTok,
-			OutputTokens:     dbOutTok,
-			CacheReadTokens:  dbCacheRead,
-			CacheWriteTokens: dbCacheWrite,
-			ReasoningTokens:  dbReasoning,
-			RequestCount:     len(detail.Rows),
-			AvgFirstTokenMs:  detail.AvgFirstTokenMs,
-			AvgDurationMs:    detail.AvgDurationMs,
-			AvgTPS:           detail.AvgTPS,
 		}
 		applySessionPerfFallback(perf, dbAgg, true)
 		applySessionAggregatesToPerf(perf, dbAgg, detail.StepCount)
@@ -305,6 +256,54 @@ func (s *StudioService) buildHUDMetricsFromSessionDB(
 		Routing:        buildPassiveModelHUDRouting(modelID),
 		OptimizeStyle:  style,
 	}
+}
+
+func (s *StudioService) sessionDBHUDUsage(detail session.SessionDBHUDDetail) (hudSessionAggregates, session.SessionDBGenRow, float64) {
+	dbAgg := hudSessionAggregates{
+		RequestCount:    len(detail.Rows),
+		AvgFirstTokenMs: detail.AvgFirstTokenMs,
+		AvgDurationMs:   detail.AvgDurationMs,
+		AvgTPS:          detail.AvgTPS,
+	}
+	var latestRow session.SessionDBGenRow
+	var latestCost float64
+	for i := range detail.Rows {
+		r := detail.Rows[i]
+		if r.TotalTokens > 0 || r.ModelID != "" {
+			latestRow = r
+		}
+		if r.InputTokens > 0 {
+			dbAgg.InputTokens += r.InputTokens
+		}
+		if r.OutputTotal > 0 {
+			dbAgg.OutputTokens += r.OutputTotal
+		}
+		if r.CacheRead > 0 {
+			dbAgg.CacheReadTokens += r.CacheRead
+		}
+		if r.CacheWrite > 0 {
+			dbAgg.CacheWriteTokens += r.CacheWrite
+		}
+		if r.Reasoning > 0 {
+			dbAgg.ReasoningTokens += r.Reasoning
+		}
+		// EstimateCost 要求 output 与 reasoning 互斥；r.OutputTotal 已含思考 Token，须传 r.OutputText。
+		c := s.estimateHUDActivityCost(
+			r.ModelID,
+			true,
+			"",
+			int(r.InputTokens),
+			int(r.OutputText),
+			int(r.CacheRead),
+			int(r.CacheWrite),
+			int(r.Reasoning),
+		)
+		if c > 0 {
+			dbAgg.TotalCostUSD += c
+			latestCost = c
+		}
+	}
+	return dbAgg, latestRow, latestCost
 }
 
 func (s *StudioService) buildHUDMetricsFromTranscript(
