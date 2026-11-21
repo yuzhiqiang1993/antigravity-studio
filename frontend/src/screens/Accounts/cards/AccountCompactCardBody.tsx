@@ -1,5 +1,5 @@
 import React from 'react';
-import { Network, TriangleAlert, GitBranch } from 'lucide-react';
+import { Network, TriangleAlert, GitBranch, Ban, LogIn, ShieldAlert, CircleAlert } from 'lucide-react';
 import moreVertical from 'react-useanimations/lib/moreVertical';
 import { StudioTooltip } from '../../../components/StudioTooltip';
 import { MoreVertIcon } from '../../../components/icons/StudioIcons';
@@ -42,7 +42,7 @@ export const AccountCompactCardBody: React.FC<AccountCompactCardBodyProps> = (pr
 };
 
 function renderCompactIdentity({ actions, state, menuOpen, setMenuOpen, vm }: AccountCompactCardBodyProps) {
-  const { dotTooltip, isAnyActive, isServingNow, primaryColor, isAnomaly, t, displayEmail, account, isAuthFailed, tier, tierStyle, tierTooltip, tierLabelMap, s } = vm;
+  const { dotTooltip, isAnyActive, isServingNow, primaryColor, isAnomaly, anomalyTone, isSuspended, t, displayEmail, account, isAuthFailed, tier, tierStyle, tierTooltip, tierLabelMap, s } = vm;
   return (
     <div className="flex h-6 w-full items-center justify-between gap-1.5">
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -55,7 +55,9 @@ function renderCompactIdentity({ actions, state, menuOpen, setMenuOpen, vm }: Ac
                 : isServingNow
                   ? primaryColor
                   : isAnomaly
-                    ? 'var(--studio-badge-warning-dot, #92400E)'
+                    ? anomalyTone === 'error'
+                      ? 'var(--studio-status-error, #B91C1C)'
+                      : 'var(--studio-badge-warning-dot, #92400E)'
                     : 'var(--studio-icon-muted, #4B5B70)',
               boxShadow: isAnyActive
                 ? '0 0 0 2px color-mix(in srgb, var(--studio-badge-success-dot, #065F46) 24%, transparent)'
@@ -137,14 +139,42 @@ function renderCompactIdentity({ actions, state, menuOpen, setMenuOpen, vm }: Ac
           s={s}
           t={t}
           includeActions={true}
+          isSuspended={isSuspended}
         />
       </div>
     </div>
   );
 }
 
-function renderCompactQuota({ state, vm }: AccountCompactCardBodyProps) {
-  const { t, fiveHour, isGeminiServing, isClaudeServing, weekly, argonWeekly, argon, isArgonServing } = vm;
+function renderCompactQuota({ state, onOpenAnomaly, vm }: AccountCompactCardBodyProps) {
+  const { t, fiveHour, isGeminiServing, isClaudeServing, weekly, argonWeekly, argon, isArgonServing, showAnomalyPanel, anomaly, anomalyTone, isDark } = vm;
+  if (showAnomalyPanel && anomaly) {
+    const isErrorTone = anomalyTone === 'error';
+    const containerBg = isErrorTone
+      ? `color-mix(in srgb, var(--studio-status-error-container, #FDECEC) ${isDark ? 32 : 55}%, transparent)`
+      : `color-mix(in srgb, var(--studio-status-warning-container, #FBF0D9) ${isDark ? 32 : 55}%, transparent)`;
+    const borderColor = isErrorTone
+      ? `color-mix(in srgb, var(--studio-status-error, #B91C1C) ${isDark ? 32 : 20}%, transparent)`
+      : `color-mix(in srgb, var(--studio-status-warning, #92400E) ${isDark ? 32 : 20}%, transparent)`;
+    return (
+      <button
+        type="button"
+        data-anomaly-kind={anomaly.kind}
+        onClick={onOpenAnomaly}
+        className={`flex w-full cursor-pointer items-center rounded-lg border px-2.5 py-1.5 text-left transition-all hover:brightness-95 ${
+          state.modelTab === 'GEMINI' ? 'min-h-[54px]' : 'min-h-[36px]'
+        }`}
+        style={{ backgroundColor: containerBg, borderColor }}
+      >
+        <span
+          className="line-clamp-2 text-[11px] leading-[16px] font-medium"
+          style={{ color: 'var(--studio-text-secondary, #334155)' }}
+        >
+          {anomaly.summary}
+        </span>
+      </button>
+    );
+  }
   return (
     <div className="flex flex-col gap-1 py-0.5">
       <CompactQuotaBar
@@ -196,8 +226,20 @@ function renderCompactQuota({ state, vm }: AccountCompactCardBodyProps) {
 }
 
 function renderCompactStatus({ onOpenAnomaly, actions, state, vm }: AccountCompactCardBodyProps) {
-  const { isServingNow, isGeminiServing, isArgonServing, isClaudeServing, t, anomaly, proxy, effectiveBoundCount, isRefreshingNow, timeStr } = vm;
+  const { isServingNow, isGeminiServing, isArgonServing, isClaudeServing, t, anomaly, anomalyTone, proxy, effectiveBoundCount, isRefreshingNow, timeStr } = vm;
   const { isDebugMode, quotaRefreshState } = state;
+  const anomalyIcon =
+    anomaly?.kind === 'suspended' ? (
+      <Ban size={11} className="shrink-0" />
+    ) : anomaly?.kind === 'expired' ? (
+      <LogIn size={11} className="shrink-0" />
+    ) : anomaly?.kind === 'verification' ? (
+      <ShieldAlert size={11} className="shrink-0" />
+    ) : anomalyTone === 'error' ? (
+      <CircleAlert size={11} className="shrink-0" />
+    ) : (
+      <TriangleAlert size={11} className="shrink-0" />
+    );
   return (
     <div className="flex h-4 w-full items-center justify-between text-[10px]">
       <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
@@ -227,9 +269,15 @@ function renderCompactStatus({ onOpenAnomaly, actions, state, vm }: AccountCompa
           <button
             type="button"
             onClick={onOpenAnomaly}
-            className="flex items-center gap-1 font-medium text-[var(--studio-text-warning)] truncate cursor-pointer hover:underline"
+            className="flex items-center gap-1 font-semibold truncate cursor-pointer hover:underline"
+            style={{
+              color:
+                anomalyTone === 'error'
+                  ? 'var(--studio-text-error, #7F1D1D)'
+                  : 'var(--studio-text-warning, #78350F)',
+            }}
           >
-            <TriangleAlert size={11} className="shrink-0" />
+            {anomalyIcon}
             <span className="truncate">{anomaly.badgeLabel || anomaly.title}</span>
           </button>
         )}

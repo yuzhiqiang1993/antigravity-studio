@@ -1,5 +1,5 @@
 import React from 'react';
-import { Repeat, GitBranch } from 'lucide-react';
+import { Repeat, GitBranch, Ban, LogIn, ShieldAlert, CircleAlert, ExternalLink } from 'lucide-react';
 import repeat from 'react-useanimations/lib/repeat';
 import refresh from 'react-useanimations/lib/refresh';
 import moreVertical from 'react-useanimations/lib/moreVertical';
@@ -35,22 +35,23 @@ export interface AccountFullCardBodyProps {
 
 export const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = (props) => {
   const { modelTab, isDebugMode } = props.state;
+  const { showAnomalyPanel } = props.vm;
 
   return (
     <div className="flex w-full flex-1 flex-col gap-2 px-4 py-3.5">
       {/* 1. 身份行：邮箱 + 备注（左） + 订阅徽章（右） */}
       {renderCardIdentity(props)}
 
-      {/* 2. 环形配额矩阵 + 运行时状态徽章 */}
-      {renderFamilyQuota(props)}
-
-      {modelTab === 'GEMINI' && (
-        renderArgonQuota(props)
-      )}
-
-      {/* 分组诊断不跨额度池相加，也不代表实际 SWRR 权重。 */}
-      {isDebugMode && (
-        renderQuotaDiagnostics(props)
+      {/* 2. 异常状态面板 或 环形配额矩阵 */}
+      {showAnomalyPanel ? (
+        renderAnomalyCardPanel(props)
+      ) : (
+        <>
+          {renderFamilyQuota(props)}
+          {modelTab === 'GEMINI' && renderArgonQuota(props)}
+          {/* 分组诊断不跨额度池相加，也不代表实际 SWRR 权重。 */}
+          {isDebugMode && renderQuotaDiagnostics(props)}
+        </>
       )}
 
       {/* 3. 底部元数据与操作栏 */}
@@ -145,6 +146,151 @@ function renderCardIdentity({ actions, state, vm }: AccountFullCardBodyProps) {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function resolveAnomalyPanelAction(
+  props: AccountFullCardBodyProps
+): { label: string; icon: React.ReactNode; onClick: () => void; disabled?: boolean } | null {
+  const { actions, onOpenAnomaly, vm } = props;
+  const { anomaly, isRefreshingNow, t } = vm;
+  if (!anomaly) return null;
+
+  const openTargetUrl = () => {
+    const target = anomaly.verificationUrl?.trim();
+    if (target && actions.onOpenExternalUrl) {
+      actions.onOpenExternalUrl(target);
+      return;
+    }
+    onOpenAnomaly?.();
+  };
+
+  if (anomaly.kind === 'suspended') {
+    return { label: t('accountsAnomalyAppealAction'), icon: <ExternalLink size={12} />, onClick: openTargetUrl };
+  }
+  if (anomaly.kind === 'expired') {
+    return {
+      label: t('accountsAnomalyReauthAction'),
+      icon: <LogIn size={12} />,
+      onClick: () => (actions.onReauth ? actions.onReauth() : onOpenAnomaly?.()),
+    };
+  }
+  if (anomaly.kind === 'verification') {
+    return { label: t('accountsAnomalyVerifyAction'), icon: <ExternalLink size={12} />, onClick: openTargetUrl };
+  }
+  if (anomaly.kind === 'error') {
+    return {
+      label: t('accountsAnomalyRetrySync'),
+      icon: <RefreshIcon size={12} className={isRefreshingNow ? 'animate-spin' : undefined} />,
+      onClick: () => {
+        if (!isRefreshingNow) actions.onRefresh();
+      },
+      disabled: isRefreshingNow,
+    };
+  }
+  return null;
+}
+
+function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
+  const { actions, onOpenAnomaly, vm } = props;
+  const { anomaly, anomalyTone, isDark, proxy, t } = vm;
+  if (!anomaly) return null;
+
+  const isErrorTone = anomalyTone === 'error';
+  const accentColor = isErrorTone
+    ? 'var(--studio-status-error, #B91C1C)'
+    : 'var(--studio-status-warning, #92400E)';
+  const containerBg = isErrorTone
+    ? `color-mix(in srgb, var(--studio-status-error-container, #FDECEC) ${isDark ? 34 : 58}%, transparent)`
+    : `color-mix(in srgb, var(--studio-status-warning-container, #FBF0D9) ${isDark ? 34 : 58}%, transparent)`;
+  const borderColor = isErrorTone
+    ? `color-mix(in srgb, var(--studio-status-error, #B91C1C) ${isDark ? 34 : 22}%, transparent)`
+    : `color-mix(in srgb, var(--studio-status-warning, #92400E) ${isDark ? 34 : 22}%, transparent)`;
+  const titleColor = isErrorTone
+    ? 'var(--studio-status-on-error-container, #7F1D1D)'
+    : 'var(--studio-status-on-warning-container, #78350F)';
+
+  const statusIcon =
+    anomaly.kind === 'suspended' ? (
+      <Ban size={15} />
+    ) : anomaly.kind === 'expired' ? (
+      <LogIn size={15} />
+    ) : anomaly.kind === 'verification' ? (
+      <ShieldAlert size={15} />
+    ) : (
+      <CircleAlert size={15} />
+    );
+
+  const primaryAction = resolveAnomalyPanelAction(props);
+
+  return (
+    <div
+      data-anomaly-kind={anomaly.kind}
+      className="flex w-full flex-1 flex-col justify-between gap-3 rounded-xl border p-3.5"
+      style={{ backgroundColor: containerBg, borderColor }}
+    >
+      <div className="flex flex-col gap-2">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+              style={{
+                backgroundColor: `color-mix(in srgb, ${accentColor} ${isDark ? 22 : 12}%, transparent)`,
+                color: accentColor,
+              }}
+            >
+              {statusIcon}
+            </span>
+            <span className="truncate text-[13px] font-semibold leading-5" style={{ color: titleColor }}>
+              {anomaly.title}
+            </span>
+          </div>
+          {isProxyValid(proxy) && proxy && (
+            <ProxyConfigBadge
+              protocol={proxy.protocol}
+              host={proxy.host}
+              port={proxy.port}
+              isDark={isDark}
+              onConfigureProxy={actions.onConfigureProxy}
+            />
+          )}
+        </div>
+
+        <p
+          className="m-0 text-[12px] leading-[18px]"
+          style={{ color: 'var(--studio-text-secondary, #334155)' }}
+        >
+          {anomaly.summary}
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+        {primaryAction && (
+          <button
+            type="button"
+            disabled={primaryAction.disabled}
+            onClick={primaryAction.onClick}
+            className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition-all hover:brightness-95 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+            style={{
+              backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+              borderColor: `color-mix(in srgb, ${accentColor} 35%, transparent)`,
+              color: titleColor,
+            }}
+          >
+            {primaryAction.icon}
+            <span>{primaryAction.label}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => onOpenAnomaly?.()}
+          className="inline-flex h-7 cursor-pointer items-center rounded-lg px-2 text-[11px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+          style={{ color: 'var(--studio-text-secondary, #334155)' }}
+        >
+          {t('accountsAnomalyViewDetails')}
+        </button>
+      </div>
     </div>
   );
 }
@@ -277,7 +423,7 @@ function renderQuotaDiagnostics({ state, vm }: AccountFullCardBodyProps) {
 }
 
 function renderCardActions({ actions, menuOpen, setMenuOpen, state, vm }: AccountFullCardBodyProps) {
-  const { operationFeedback, t, timeStr, feedbackColor, isRefreshingNow, switchFeedback, feedbackIcon, isSwitching, isAnyActive, refreshFeedback, s } = vm;
+  const { operationFeedback, t, timeStr, feedbackColor, isRefreshingNow, switchFeedback, feedbackIcon, isSwitching, isAnyActive, isSuspended, refreshFeedback, s } = vm;
   const { isDebugMode, quotaRefreshState } = state;
   return (
     <div className="mt-auto flex h-[34px] w-full shrink-0 items-center justify-between">
@@ -304,10 +450,12 @@ function renderCardActions({ actions, menuOpen, setMenuOpen, state, vm }: Accoun
           playing={isSwitching}
           rotating={switchFeedback?.kind == null && switchFeedback != null}
           tooltip={
-            switchFeedback?.message ??
-            (isAnyActive ? t('accountsSyncToOtherHost') : t('accountsSetAsActiveTooltip'))
+            isSuspended
+              ? t('accountsAnomalySuspendedSwitchDisabled')
+              : switchFeedback?.message ??
+                (isAnyActive ? t('accountsSyncToOtherHost') : t('accountsSetAsActiveTooltip'))
           }
-          enabled={!isSwitching}
+          enabled={!isSwitching && !isSuspended}
           onClick={actions.onSetActive}
         />
 
@@ -318,7 +466,11 @@ function renderCardActions({ actions, menuOpen, setMenuOpen, state, vm }: Accoun
           playing={isRefreshingNow}
           tooltip={
             refreshFeedback?.message ??
-            (isRefreshingNow ? t('accountsRefreshingTooltip') : t('accountsRefreshThisTooltip'))
+            (isRefreshingNow
+              ? t('accountsRefreshingTooltip')
+              : isSuspended
+                ? t('accountsAnomalySuspendedRefreshHint')
+                : t('accountsRefreshThisTooltip'))
           }
           enabled={!isRefreshingNow}
           rotating={isRefreshingNow}
@@ -342,6 +494,7 @@ function renderCardActions({ actions, menuOpen, setMenuOpen, state, vm }: Accoun
             state={state}
             s={s}
             t={t}
+            isSuspended={isSuspended}
           />
         </div>
       </div>

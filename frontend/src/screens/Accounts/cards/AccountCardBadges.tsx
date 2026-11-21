@@ -4,6 +4,9 @@ import {
   Link2,
   Repeat,
   CircleAlert,
+  Ban,
+  LogIn,
+  ShieldAlert,
 } from 'lucide-react';
 import type { Animation, Interaction } from 'react-useanimations';
 import { StudioTooltip } from '../../../components/StudioTooltip';
@@ -237,18 +240,31 @@ export const ProxyConfigBadge: React.FC<{
   );
 };
 
-/** 账号异常状态微徽章（悬浮展示原始报错，点击唤起诊断弹窗） */
+/** 账号异常状态微徽章（悬浮展示简明状态说明，点击唤起诊断弹窗） */
 export const AccountAnomalyBadge: React.FC<{
   anomaly: AccountAnomaly;
   isDark: boolean;
   onClick?: () => void;
 }> = ({ anomaly, isDark, onClick }) => {
   const { t } = useTranslation();
-  const style = errorBadgeStyle(isDark);
-  const tooltip = `${anomaly.rawError}\n${t('accountsAnomalyViewMoreHint')}`;
+  const isErrorTone =
+    anomaly.kind === 'suspended' || anomaly.kind === 'no_license' || anomaly.kind === 'region';
+  const style = isErrorTone ? errorBadgeStyle(isDark) : suspendedBadgeStyle(isDark);
+  const icon =
+    anomaly.kind === 'suspended' ? (
+      <Ban size={10} />
+    ) : anomaly.kind === 'expired' ? (
+      <LogIn size={10} />
+    ) : anomaly.kind === 'verification' ? (
+      <ShieldAlert size={10} />
+    ) : (
+      <CircleAlert size={10} />
+    );
+  const summaryLine = anomaly.summary || anomaly.title || anomaly.rawError;
+  const tooltip = `${summaryLine}\n${t('accountsAnomalyViewMoreHint')}`;
   return (
-    <StudioTooltip text={tooltip} position="below" maxWidth={360}>
-      <PillBadge style={style} icon={<CircleAlert size={10} />} onClick={onClick} isDark={isDark}>
+    <StudioTooltip text={tooltip} position="below" maxWidth={320}>
+      <PillBadge style={style} icon={icon} onClick={onClick} isDark={isDark}>
         {anomaly.badgeLabel}
       </PillBadge>
     </StudioTooltip>

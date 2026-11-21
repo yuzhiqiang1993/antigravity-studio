@@ -54,7 +54,8 @@ const animations = Object.fromEntries(['repeat', 'refresh', 'moreVertical', 'boo
 const StudioAnimatedIcon = ({ render, fallback, disabled, onActivate }) =>
   render(disabled ? {} : { onClick: onActivate }, fallback);
 const usedIcons = Object.fromEntries(['Key', 'Zap', 'Network', 'Trash2', 'Tags', 'Link2', 'Repeat', 'Check',
-  'TriangleAlert', 'CircleAlert', 'Unlock', 'Pin', 'Braces', 'Route', 'Search', 'Info', 'ChevronDown', 'Filter', 'Timer', 'GitBranch', 'Gift']
+  'TriangleAlert', 'CircleAlert', 'Unlock', 'Pin', 'Braces', 'Route', 'Search', 'Info', 'ChevronDown', 'Filter',
+  'Timer', 'GitBranch', 'Gift', 'Ban', 'LogIn', 'ShieldAlert', 'ExternalLink']
   .map((name) => [name, icons[name]]));
 const base = { React, useState: React.useState, useMemo: React.useMemo, useRef: React.useRef, ...usedIcons,
   ...accountTypes, ...capabilities, ...availability, ...accountActivity, ...accountRelayBadges, ...argonQuota, ...sorter, ...quotaBuckets, ...tierBadge, ...relayLogic, ...modelDispatchLogic, ...strategies, ...configSave,
@@ -2109,4 +2110,70 @@ test('quota refresh intervals keep independent drafts when hidden and save only 
   assert.deepEqual(saves, []);
   await findAll(tree.props.actions, (node) => node.type === 'button' && 'loading' in node.props)[0].props.onClick();
   assert.deepEqual(saves, [{ enabled: true, activeIntervalSeconds: 300, backgroundIntervalSeconds: 900 }]);
+});
+
+test('account anomaly resolver and cards distinguish suspended, expired, and verification states cleanly', () => {
+  for (const [locale, dict] of [['zh', zhCN], ['en', enUS]]) {
+    dictionary = dict;
+    const baseAccount = { id: 'acc-1', email: 'user@example.test', tags: [], status: 'VALID' };
+    const tosSnapshot = {
+      isForbidden: true,
+      errorMessage: 'HTTP 403 Forbidden: Your account has been suspended due to TOS_VIOLATION.',
+      groups: [],
+    };
+    const suspended = accountTypes.resolveAccountAnomaly(baseAccount, tosSnapshot, dict);
+    assert.equal(suspended?.kind, 'suspended', `expected suspended for ${locale}`);
+    assert.equal(suspended?.badgeLabel, dict.accountsBadgeSuspendedAccount);
+    assert.equal(suspended?.title, dict.accountsAnomalySuspendedTitle);
+    assert.ok(suspended?.verificationUrl?.startsWith('https://'));
+
+    const expired = accountTypes.resolveAccountAnomaly({ ...baseAccount, status: 'EXPIRED' }, null, dict);
+    assert.equal(expired?.kind, 'expired');
+    assert.equal(expired?.badgeLabel, dict.accountsBadgeExpired);
+    assert.equal(expired?.title, dict.accountsAnomalyExpiredTitle);
+
+    const verify = accountTypes.resolveAccountAnomaly(
+      baseAccount,
+      { isForbidden: true, errorMessage: '{"validation_url":"https://accounts.google.com/verify?id=1"}', groups: [] },
+      dict,
+    );
+    assert.equal(verify?.kind, 'verification');
+    assert.equal(verify?.badgeLabel, dict.accountsBadgeRestricted);
+    assert.equal(verify?.verificationUrl, 'https://accounts.google.com/verify?id=1');
+
+    for (const isCompact of [false, true]) {
+      const suspendedHtml = renderCard({
+        account: baseAccount,
+        quotaSnapshot: tosSnapshot,
+        anomaly: suspended,
+        isCompact,
+      });
+      assert.ok(suspendedHtml.includes('data-anomaly-kind="suspended"'));
+      assert.ok(suspendedHtml.includes(dict.accountsAnomalySuspendedSummary));
+      assert.doesNotMatch(suspendedHtml, /--%/);
+      assert.ok(!suspendedHtml.includes(dict.accountsNoFeatureModels));
+      assert.ok(!suspendedHtml.includes(dict.accountsQuotaUnknown));
+      if (!isCompact) {
+        assert.ok(suspendedHtml.includes(dict.accountsAnomalyAppealAction));
+        assert.ok(suspendedHtml.includes(dict.accountsAnomalySuspendedSwitchDisabled));
+      } else {
+        assert.ok(suspendedHtml.includes(dict.accountsBadgeSuspendedAccount));
+      }
+
+      const expiredHtml = renderCard({
+        account: { ...baseAccount, status: 'EXPIRED' },
+        quotaSnapshot: null,
+        anomaly: expired,
+        isCompact,
+      });
+      assert.ok(expiredHtml.includes('data-anomaly-kind="expired"'));
+      assert.ok(expiredHtml.includes(dict.accountsAnomalyExpiredSummary));
+      assert.doesNotMatch(expiredHtml, /--%/);
+      if (!isCompact) {
+        assert.ok(expiredHtml.includes(dict.accountsAnomalyReauthAction));
+      } else {
+        assert.ok(expiredHtml.includes(dict.accountsBadgeExpired));
+      }
+    }
+  }
 });

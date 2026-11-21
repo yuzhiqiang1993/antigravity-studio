@@ -115,13 +115,27 @@ export function normalizedDisplayGroups(
 // 2. 异常诊断（1:1 对齐 AccountAnomalyDiagnosticMapper.kt）
 // ============================================================================
 
+export type AccountAnomalyKind =
+  | 'suspended'
+  | 'expired'
+  | 'verification'
+  | 'no_license'
+  | 'region'
+  | 'error';
+
 export interface AccountAnomaly {
+  kind: AccountAnomalyKind;
   badgeLabel: string;
   title: string;
+  summary: string;
   rawError: string;
   suggestion: string;
   verificationUrl?: string | null;
 }
+
+const TOS_SUSPENSION_RE =
+  /tos_violation|terms of service|violation of terms|service has been disabled|project_suspended|consumer_suspended|service_disabled|billing_disabled|account has been suspended|project has been suspended|account_disabled|account_banned/i;
+const DEFAULT_APPEAL_URL = 'https://forms.gle/hGzM9MEUv2azZsrb9';
 
 const VALIDATION_FIELD_RE = /"?(?:validation_?url|appeal_?url)"?\s*:\s*"(https?:\/\/[^"]+)"/i;
 const ACCOUNTS_URL_RE = /https?:\/\/accounts\.google\.com\/[^\s"'<>]+/i;
@@ -212,93 +226,124 @@ export function extractVerificationUrl(rawError: string): string | null {
 }
 
 /**
- * 综合诊断账号异常分类（1:1 对齐 resolveAccountAnomaly）
+ * 综合诊断账号异常分类
  *
- * 优先级：凭据失效 > 403 风控（网络异常降级）> 通用异常
+ * 优先级：需重新登录 (401/EXPIRED) > 已封禁 (ToS/服务停用) > 403 地区/无许可/安全验证 > 同步失败
  */
 export function resolveAccountAnomaly(
   account: AccountCardUiModel,
   snapshot: AccountQuotaSnapshot | null | undefined,
   s: Record<string, string>
 ): AccountAnomaly | null {
-  // 1. 凭据失效（401 / EXPIRED / ERROR 携带失效原因）——最高优先级
-  const credentialFailureMessage = account.lastErrorMessage || snapshot?.errorMessage || '';
+  const combinedError = [account.lastErrorMessage, snapshot?.errorMessage]
+    .filter((msg): msg is string => typeof msg === 'string' && msg.trim() !== '')
+    .join('\n');
+
+  // 1. 登录失效（401 / EXPIRED / ERROR 携带凭据失效原因）
   const expiredErrorStatus =
-    account.status === 'ERROR' && isCredentialFailureMessage(credentialFailureMessage);
+    account.status === 'ERROR' && isCredentialFailureMessage(combinedError);
   if (account.status === 'EXPIRED' || expiredErrorStatus || isSnapshotCredentialExpired(snapshot)) {
-    const errorMsg =
-      snapshot?.errorMessage || account.lastErrorMessage || 'HTTP 401 Unauthorized';
+    const errorMsg = snapshot?.errorMessage || account.lastErrorMessage || 'HTTP 401 Unauthorized';
     return {
+      kind: 'expired',
       badgeLabel: s.accountsBadgeExpired,
       title: s.accountsAnomalyExpiredTitle,
+      summary: s.accountsAnomalyExpiredSummary,
       rawError: errorMsg,
       suggestion: s.accountsAnomalyExpiredSuggestion,
     };
   }
 
-  // 1.5 违反服务条款 / 账号或服务已被封禁 (ToS Violation / Suspended)
-  const isToSViolation = /tos_violation|terms of service|violation of terms|service has been disabled|account has been suspended|project has been suspended/i.test(credentialFailureMessage);
-  if (account.status === 'ERROR' && isToSViolation) {
+  // 2. 违反服务条款 / 服务已被 Google 停用（无论来自 ERROR 状态还是 403 快照）
+  const isSuspended =
+    (account.status === 'ERROR' || snapshot?.isForbidden === true || snapshot?.isError === true) &&
+    TOS_SUSPENSION_RE.test(combinedError);
+  if (isSuspended) {
+    const rawError = snapshot?.errorMessage || account.lastErrorMessage || combinedError;
     return {
-      badgeLabel: s.accountsBadgeRestricted || '服务封禁',
-      title: s.accountsAnomalyRestrictedTitle || '账号服务已被 Google 封禁',
-      rawError: credentialFailureMessage,
-      suggestion: '该账号因违反服务条款 (ToS) 或 GCP 项目被暂停，已无法调用模型生成。建议提交官方申诉或更换其他可用账号。',
-      verificationUrl: extractVerificationUrl(credentialFailureMessage) || 'https://forms.gle/hGzM9MEUv2azZsrb9',
+      kind: 'suspended',
+      badgeLabel: s.accountsBadgeSuspendedAccount,
+      title: s.accountsAnomalySuspendedTitle,
+      summary: s.accountsAnomalySuspendedSummary,
+      rawError,
+      suggestion: s.accountsAnomalySuspendedSuggestion,
+      verificationUrl: extractVerificationUrl(rawError) || DEFAULT_APPEAL_URL,
     };
   }
 
-  // 2. Google 403：优先区分「无可用层级许可 / 地区不支持」与真正的安全验证挑战
+  // 3. Google 403：区分地区不支持、无可用许可、网络误报与安全验证
   if (snapshot?.isForbidden) {
-    const specificError =
-      snapshot.errorMessage && snapshot.errorMessage.trim() !== ''
-        ? snapshot.errorMessage
-        : 'HTTP 403 Forbidden';
-
-    const ineligibleReason = String(snapshot.ineligibleReason || '').toUpperCase();
-    const licenseRejected = /SUBSCRIPTION_REQUIRED|does not have a valid license/i.test(specificError);
-    if (ineligibleReason === 'UNSUPPORTED_LOCATION' || licenseRejected) {
-      const isRegion = ineligibleReason === 'UNSUPPORTED_LOCATION';
-      return {
-        badgeLabel: s.accountsBadgeNoLicense,
-        title: isRegion ? s.accountsAnomalyRegionTitle : s.accountsAnomalyNoLicenseTitle,
-        rawError: specificError,
-        suggestion: isRegion
-          ? s.accountsAnomalyRegionSuggestion
-          : s.accountsAnomalyNoLicenseSuggestion,
-      };
-    }
-
-    if (isSnapshotNetworkError(snapshot)) {
-      return {
-        badgeLabel: s.accountsBadgeError,
-        title: s.accountsAnomalyErrorTitle,
-        rawError: specificError,
-        suggestion: s.accountsAnomalyErrorSuggestion,
-      };
-    }
-
-    return {
-      badgeLabel: s.accountsBadgeRestricted,
-      title: s.accountsAnomalyRestrictedTitle,
-      rawError: specificError,
-      suggestion: s.accountsAnomalyRestrictedSuggestion,
-      verificationUrl: extractVerificationUrl(specificError),
-    };
+    return resolveForbiddenAnomaly(snapshot, s);
   }
 
-  // 3. 通用配额拉取错误 / 网络异常
+  // 4. 通用同步失败 / 网络异常
   if (snapshot?.isError || account.status === 'ERROR') {
     const errorMsg = snapshot?.errorMessage || account.lastErrorMessage || s.commonFetchFailed;
     return {
+      kind: 'error',
       badgeLabel: s.accountsBadgeError,
       title: s.accountsAnomalyErrorTitle,
+      summary: s.accountsAnomalyErrorSummary,
       rawError: errorMsg,
       suggestion: s.accountsAnomalyErrorSuggestion,
     };
   }
 
   return null;
+}
+
+function resolveForbiddenAnomaly(
+  snapshot: AccountQuotaSnapshot,
+  s: Record<string, string>
+): AccountAnomaly {
+  const specificError =
+    snapshot.errorMessage && snapshot.errorMessage.trim() !== ''
+      ? snapshot.errorMessage
+      : 'HTTP 403 Forbidden';
+
+  const ineligibleReason = String(snapshot.ineligibleReason || '').toUpperCase();
+  if (ineligibleReason === 'UNSUPPORTED_LOCATION') {
+    return {
+      kind: 'region',
+      badgeLabel: s.accountsBadgeRegionUnsupported,
+      title: s.accountsAnomalyRegionTitle,
+      summary: s.accountsAnomalyRegionSummary,
+      rawError: specificError,
+      suggestion: s.accountsAnomalyRegionSuggestion,
+    };
+  }
+
+  if (/SUBSCRIPTION_REQUIRED|does not have a valid license/i.test(specificError)) {
+    return {
+      kind: 'no_license',
+      badgeLabel: s.accountsBadgeNoLicense,
+      title: s.accountsAnomalyNoLicenseTitle,
+      summary: s.accountsAnomalyNoLicenseSummary,
+      rawError: specificError,
+      suggestion: s.accountsAnomalyNoLicenseSuggestion,
+    };
+  }
+
+  if (isSnapshotNetworkError(snapshot)) {
+    return {
+      kind: 'error',
+      badgeLabel: s.accountsBadgeError,
+      title: s.accountsAnomalyErrorTitle,
+      summary: s.accountsAnomalyErrorSummary,
+      rawError: specificError,
+      suggestion: s.accountsAnomalyErrorSuggestion,
+    };
+  }
+
+  return {
+    kind: 'verification',
+    badgeLabel: s.accountsBadgeRestricted,
+    title: s.accountsAnomalyRestrictedTitle,
+    summary: s.accountsAnomalyRestrictedSummary,
+    rawError: specificError,
+    suggestion: s.accountsAnomalyRestrictedSuggestion,
+    verificationUrl: extractVerificationUrl(specificError),
+  };
 }
 
 // ============================================================================

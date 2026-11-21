@@ -22,7 +22,8 @@ export const AccountCardMenu: React.FC<{
   s: any;
   t: any;
   includeActions?: boolean;
-}> = ({ open, onClose, actions, state, s, t, includeActions = false }) => {
+  isSuspended?: boolean;
+}> = ({ open, onClose, actions, state, s, t, includeActions = false, isSuspended = false }) => {
   const isIdeActive = state.isIdeActive ?? false;
   const isAppCliActive = state.isAppCliActive ?? false;
   const isAppActive = state.isAppActive ?? false;
@@ -38,7 +39,7 @@ export const AccountCardMenu: React.FC<{
             text={isAnyActive ? t('accountsSyncToOtherHost') : t('accountsSetAsActiveTooltip')}
             animation={repeat}
             leadingIcon={<Repeat size={16} />}
-            disabled={isSwitching}
+            disabled={isSwitching || isSuspended}
             onClick={() => {
               onClose();
               actions.onSetActive();
@@ -81,7 +82,7 @@ export const AccountCardMenu: React.FC<{
           actions.onCopyToken();
         }}
       />
-      {actions.onWake && (
+      {!isSuspended && actions.onWake && (
         <StudioDropdownMenuItem
           text={s.accountsWakeMenuLabel}
           animation={zap}

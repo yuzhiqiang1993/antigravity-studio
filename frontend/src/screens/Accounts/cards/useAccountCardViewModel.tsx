@@ -66,7 +66,10 @@ export interface AccountCardViewModel {
   dotTooltip: string;
   isAuthFailed: boolean;
   isRestricted: boolean;
+  isSuspended: boolean;
   isAnomaly: boolean;
+  anomalyTone: 'error' | 'warning';
+  showAnomalyPanel: boolean;
   tier: string | null;
   tierStyle: BadgeStyle | null;
   tierTooltip: string | null;
@@ -134,20 +137,21 @@ export function useAccountCardViewModel(params: {
   const { currentRuntimeBadges, currentFamily, isServingNow, beamCount, effectiveBoundCount, relayBadges } = buildCardRuntimeBadges(state, isDark, actions);
 
   const tier = useMemo(() => resolveAccountTier(quotaSnapshot), [quotaSnapshot]);
-  const isRestricted = quotaSnapshot?.isForbidden === true;
-  const isAnomaly = anomaly != null;
   const proxy = account.proxyConfig;
   const hasRuntimeBadges = Boolean(currentRuntimeBadges || isProxyValid(proxy) || anomaly != null);
   const displayEmail = isPrivacyMode ? maskEmail(account.email) : account.email;
 
   const { capabilities, argonActive, primaryColor, groups, fiveHour, weekly, argon, argonWeekly, geminiAvailability, argonAvailability, claudeAvailability, diagnosis, argonDiagnosis } = useCardQuotaPresentation(quotaSnapshot, account, state, currentFamily);
 
-  const isAuthFailed =
-    account.status === 'EXPIRED' ||
-    (quotaSnapshot != null && isSnapshotCredentialExpired(quotaSnapshot)) ||
-    anomaly?.badgeLabel === s.accountsBadgeExpired;
+  const { isAuthFailed, isRestricted, isSuspended, isAnomaly, anomalyTone, showAnomalyPanel } = deriveCardAnomalyState(
+    account,
+    quotaSnapshot,
+    anomaly,
+    groups,
+    argonWeekly
+  );
 
-  const { tierStyle, tierTooltip, tierLabelMap, features, standardGeminiFeatures, advancedGeminiFeatures, claudeFeatures }: { tierStyle: import("/Users/fixture/workspace/personal/antigravity-studio-core/frontend/src/screens/Accounts/tierBadge").TierBadgeStyle | null; tierTooltip: string | null; tierLabelMap: Record<string, string>; features: FeatureModelCapability[]; standardGeminiFeatures: FeatureModelCapability[]; advancedGeminiFeatures: FeatureModelCapability[]; claudeFeatures: FeatureModelCapability[]; } = useCardTierPresentation(quotaSnapshot, account, t, tier, isDark, capabilities);
+  const { tierStyle, tierTooltip, tierLabelMap, features, standardGeminiFeatures, advancedGeminiFeatures, claudeFeatures } = useCardTierPresentation(quotaSnapshot, account, t, tier, isDark, capabilities);
 
   const { isRefreshingNow, operationFeedback, feedbackColor, feedbackIcon, timeStr } = buildCardFeedback(switchFeedback, refreshFeedback, isRefreshing, quotaSnapshot, account);
 
@@ -174,7 +178,10 @@ export function useAccountCardViewModel(params: {
     dotTooltip,
     isAuthFailed,
     isRestricted,
+    isSuspended,
     isAnomaly,
+    anomalyTone,
+    showAnomalyPanel,
     tier,
     tierStyle,
     tierTooltip,
@@ -207,6 +214,35 @@ export function useAccountCardViewModel(params: {
     s,
     t,
   };
+}
+
+function deriveCardAnomalyState(
+  account: AccountCardUiModel,
+  quotaSnapshot: AccountQuotaSnapshot | null | undefined,
+  anomaly: AccountAnomaly | null,
+  groups: QuotaGroup[],
+  argonWeekly: ModelQuotaInfo | null | undefined
+) {
+  const isRestricted = quotaSnapshot?.isForbidden === true;
+  const isAnomaly = anomaly != null;
+  const isAuthFailed =
+    anomaly?.kind === 'expired' ||
+    account.status === 'EXPIRED' ||
+    (quotaSnapshot != null && isSnapshotCredentialExpired(quotaSnapshot));
+  const isSuspended = anomaly?.kind === 'suspended';
+  const anomalyTone: 'error' | 'warning' =
+    anomaly?.kind === 'suspended' || anomaly?.kind === 'no_license' || anomaly?.kind === 'region'
+      ? 'error'
+      : 'warning';
+  const isTerminalAnomaly =
+    anomaly != null &&
+    (anomaly.kind === 'suspended' ||
+      anomaly.kind === 'expired' ||
+      anomaly.kind === 'no_license' ||
+      anomaly.kind === 'region');
+  const showAnomalyPanel =
+    anomaly != null && (isTerminalAnomaly || (groups.length === 0 && !argonWeekly));
+  return { isAuthFailed, isRestricted, isSuspended, isAnomaly, anomalyTone, showAnomalyPanel };
 }
 
 function buildCardRuntimeBadges(state: AccountCardState, isDark: boolean, actions: AccountCardActions) {
