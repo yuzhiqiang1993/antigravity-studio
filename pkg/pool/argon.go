@@ -193,13 +193,5 @@ func (p *AccountPool) passDirectModelRouting(acc *model.AccountInfo, modelID str
 	// Direct routing checks real balances, not rounded display percentages or pool thresholds.
 	// Validate every relevant bucket before minimum selection/deduplication can hide invalid evidence.
 	buckets := append(familyWeeklyQuotas(&snap, group), familyFiveHourQuotas(&snap, group)...)
-	if len(buckets) == 0 {
-		return false
-	}
-	for _, q := range buckets {
-		if q.Disabled || q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= 0 {
-			return false
-		}
-	}
-	return true
+	return allQuotaBalancesPositive(buckets)
 }

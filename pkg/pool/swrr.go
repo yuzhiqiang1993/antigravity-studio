@@ -189,12 +189,7 @@ func (s *SWRRAccountSelector) SelectNextAfterFailure(
 		sticky.InvalidateAccountFamily(failedAccountID, ResolveQuotaFamily(dCtx.ModelID))
 	}
 
-	remaining := make([]model.AccountInfo, 0, len(accounts))
-	for _, a := range accounts {
-		if a.ID != failedAccountID {
-			remaining = append(remaining, a)
-		}
-	}
+	remaining := accountsWithoutID(accounts, failedAccountID)
 	if len(remaining) == 0 {
 		return nil, fmt.Errorf("no candidate accounts available after failure")
 	}

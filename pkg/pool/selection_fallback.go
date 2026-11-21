@@ -1,0 +1,148 @@
+package pool
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+// selectLastGaspFallback 绝境保底（榨干模式）
+//  1. 优先宿主主号仍有 5h 余额且未被限流；
+//  2. 否则在备用号中挑选 5h 剩余比例最大者；
+//  3. 全池 5h 余额为零/全部限流时返回 nil，绝不强行使用耗尽账号。
+func (p *AccountPool) selectLastGaspFallback(
+	host *model.AccountInfo,
+	allAccounts []model.AccountInfo,
+	quotas map[string]model.AccountQuotaSnapshot,
+	family string,
+	cfg model.AccountPoolRelayConfig,
+	dCtx model.AccountDecisionContext,
+) *model.AccountSelectionDecision {
+	return p.selectLastGaspFallbackSubset(host, allAccounts, quotas, family, cfg, dCtx, nil)
+}
+
+func (p *AccountPool) selectLastGaspFallbackSubset(
+	host *model.AccountInfo,
+	allAccounts []model.AccountInfo,
+	quotas map[string]model.AccountQuotaSnapshot,
+	family string,
+	cfg model.AccountPoolRelayConfig,
+	dCtx model.AccountDecisionContext,
+	subsetIDs map[string]bool,
+) *model.AccountSelectionDecision {
+	// Exclude before any fallback candidate can acquire a half-open reservation.
+	allAccounts = excludeFailedAccounts(allAccounts, dCtx)
+	routingID, valid := routingModelID(allAccounts, quotas, dCtx.ModelID)
+	if !valid {
+		return nil
+	}
+	quotaFamily := ResolveQuotaFamily(routingID)
+	hostID := ""
+	if host != nil {
+		hostID = host.ID
+	}
+	// 绝境保底沿用统一准入的 Stage 1–3 与排除名单，额度门槛放宽为「5h 仍有余量」。
+	opts := AdmissionOptions{
+		ModelID:            dCtx.ModelID,
+		RoutingModelID:     routingID,
+		QuotaFamily:        quotaFamily,
+		HostAccountID:      hostID,
+		ActiveHostMap:      buildActiveHostAccountMap(dCtx.ActiveHostIDs, true),
+		ExcludedMap:        buildExcludedAccountMap(cfg.ExcludedAccountIDs),
+		PoolQuotas:         quotas,
+		Tracker:            p.cooldownTracker,
+		Breaker:            p.circuitBreaker,
+		ExcludeActiveHosts: true,
+	}
+	usableSnapshot := func(acc model.AccountInfo, requireRefresh bool) (*model.AccountQuotaSnapshot, bool) {
+		if subsetIDs != nil && !subsetIDs[acc.ID] {
+			return nil, false
+		}
+		if accountFailed(acc.ID, dCtx) {
+			return nil, false
+		}
+		if requireRefresh && strings.TrimSpace(acc.Tokens.RefreshToken) == "" {
+			return nil, false
+		}
+		res := EvaluateAccountAdmission(acc, opts)
+		if !res.PassedStage3 || res.Rejection == AdmissionRejectedExcluded {
+			return nil, false
+		}
+		return res.Snapshot, HasFiveHourQuotaRemaining(res.Snapshot, quotaFamily, false)
+	}
+
+	activeStrategy := effectivePoolStrategy(cfg, p.GetStrategy())
+
+	if host != nil {
+		if _, ok := usableSnapshot(*host, false); ok {
+			decision := &model.AccountSelectionDecision{
+				SelectedAccount: host,
+				Strategy:        activeStrategy,
+				IsRelayed:       false,
+				Reason:          "Last-gasp fallback to host account with remaining 5h quota",
+			}
+			if p.reserveDecision(decision, quotaFamily) {
+				return decision
+			}
+		}
+	}
+
+	type fallbackCandidate struct {
+		account  model.AccountInfo
+		fraction float64
+	}
+	var fallbackCandidates []fallbackCandidate
+	for i := range allAccounts {
+		acc := &allAccounts[i]
+		if host != nil && acc.ID == host.ID {
+			continue
+		}
+		snap, ok := usableSnapshot(*acc, true)
+		if !ok {
+			continue
+		}
+		fallbackCandidates = append(fallbackCandidates, fallbackCandidate{
+			account:  *acc,
+			fraction: lastGaspFraction(snap, quotaFamily),
+		})
+	}
+	if len(fallbackCandidates) == 0 {
+		return nil
+	}
+
+	// 备选按剩余额度比例从大到小稳定排序；若首选处于 HALF_OPEN 且单探针已被并发抢占，
+	// 顺延尝试次优备用号，避免单次抢占失败导致绝境保底直接弃权。
+	slices.SortStableFunc(fallbackCandidates, func(a, b fallbackCandidate) int {
+		if a.fraction != b.fraction {
+			if a.fraction > b.fraction {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.account.ID, b.account.ID)
+	})
+
+	for i := range fallbackCandidates {
+		cand := &fallbackCandidates[i].account
+		decision := &model.AccountSelectionDecision{
+			SelectedAccount: cand,
+			Strategy:        activeStrategy,
+			IsRelayed:       true,
+			Reason:          "Last-gasp fallback to backup with largest remaining 5h quota",
+		}
+		if p.reserveDecision(decision, quotaFamily) {
+			return decision
+		}
+	}
+	return nil
+}
+
+func lastGaspFraction(snap *model.AccountQuotaSnapshot, family string) float64 {
+	if family == model.QuotaGroupGeminiArgon && len(FamilyFiveHourQuotas(snap, family)) == 0 {
+		if w := FamilyWeeklyQuota(snap, family); w != nil {
+			return w.RemainingFraction
+		}
+	}
+	return FiveHourFraction(snap, family)
+}
