@@ -79,6 +79,38 @@ func TestSynchronizeProviderModelsKeepsBindingIdentityAndProviderIsolation(t *te
 	}
 }
 
+func TestSynchronizeProviderModelsReservesSelectedBindingBeforeAddingAnother(t *testing.T) {
+	provider := Provider{ID: "provider"}
+	added := ProviderModelBinding{BindingID: "new", ProviderModelID: "new-model"}
+	kept := ProviderModelBinding{BindingID: "saved", ProviderConfigID: provider.ID, ProviderModelID: "kept-model"}
+	removed := ProviderModelBinding{BindingID: "removed", ProviderConfigID: provider.ID, ProviderModelID: "removed-model"}
+	// 新模型的首选槽位已属于稍后才处理的存量绑定。
+	reserved := hashedRuntimeModelID(provider.ID + "\x00" + added.ProviderModelID)
+	cfg := AppConfig{
+		ProviderModelBindings: []ProviderModelBinding{removed, kept},
+		ModelRouteVariants: []ModelRouteVariant{
+			{VariantID: "removed-route", BindingID: &removed.BindingID},
+			{VariantID: "kept-route", BindingID: &kept.BindingID, RuntimeModelID: reserved},
+		},
+	}
+	selected := []ProviderModelBinding{
+		added,
+		{BindingID: "replacement", ProviderModelID: kept.ProviderModelID},
+		{BindingID: "duplicate", ProviderModelID: added.ProviderModelID},
+	}
+	got, err := SynchronizeProviderModels(&cfg, provider, selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.ProviderModelBindings) != 2 || got.ProviderModelBindings[0].BindingID != added.BindingID || got.ProviderModelBindings[1].BindingID != kept.BindingID {
+		t.Fatalf("unexpected bindings: %+v", got.ProviderModelBindings)
+	}
+	variants := got.ModelRouteVariants
+	if len(variants) != 2 || variants[0].RuntimeModelID == reserved || variants[1].RuntimeModelID != reserved || variants[1].VariantID != "kept-route" {
+		t.Fatalf("unexpected routes: %+v", variants)
+	}
+}
+
 func TestCustomRuntimeModelIDHighRangeDescendingAndDynamicAvoidance(t *testing.T) {
 	provider := Provider{ID: "provider-ds", Protocol: ProtocolOpenAIChatCompletions, Enabled: true}
 	selected := []ProviderModelBinding{{
@@ -129,6 +161,10 @@ func TestCustomRuntimeModelIDHighRangeDescendingAndDynamicAvoidance(t *testing.T
 	cfg.ProviderModelBindings = res.ProviderModelBindings
 	cfg.ModelRouteVariants = res.ModelRouteVariants
 	officialOccupied["MODEL_PLACEHOLDER_M997"] = true
+	effective := ResolveEffectiveRuntimeModelIDs(cfg.ModelRouteVariants, officialOccupied)
+	if cfg.ModelRouteVariants[1].RuntimeModelID != "MODEL_PLACEHOLDER_M997" {
+		t.Fatal("read-only runtime ID resolution changed the configuration")
+	}
 	if !MigrateCustomRuntimeModelIDs(&cfg, officialOccupied) {
 		t.Fatal("expected migration when official catalog occupies M997")
 	}
@@ -136,6 +172,11 @@ func TestCustomRuntimeModelIDHighRangeDescendingAndDynamicAvoidance(t *testing.T
 		cfg.ModelRouteVariants[2].RuntimeModelID != "MODEL_PLACEHOLDER_M996" ||
 		officialOccupied[cfg.ModelRouteVariants[1].RuntimeModelID] {
 		t.Fatalf("unexpected post-migration runtime ids: %+v", cfg.ModelRouteVariants)
+	}
+	for _, variant := range cfg.ModelRouteVariants {
+		if effective[variant.VariantID] != variant.RuntimeModelID {
+			t.Fatalf("resolved and migrated IDs differ for %q", variant.VariantID)
+		}
 	}
 	if MigrateCustomRuntimeModelIDs(&cfg, officialOccupied) {
 		t.Fatal("MigrateCustomRuntimeModelIDs must be idempotent")
