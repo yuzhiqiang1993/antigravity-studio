@@ -37,6 +37,7 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 	fullURL := officialUpstreamURL(r, cleanPath)
 
 	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
+	s.observeIncomingHostAccount(DetectClientSource(r), incomingToken, true)
 	relayDisabled := s.configStore != nil && !cfg.AccountPoolRelayConfig.Enabled
 	// 未手动固定官方目录账号，且当前尚未解析到已录入的宿主活跃账号时（如首次登录、登录新账号或切号重启恢复期），
 	// 若客户端已携带自身 Bearer Token，允许透传给上游，避免 502 导致宿主 GetUserStatus 丢失 email 形成环形死锁。

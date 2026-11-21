@@ -253,7 +253,14 @@ func (m *HostManager) readHostActiveEmailContext(parent context.Context, hostTyp
 		snapshots = scan.processes
 	}
 	if hostType == model.HostTypeApp || hostType == model.HostTypeCLI {
-		return probeLanguageServerEmailFromSnapshotContext(parent, hostType, snapshots)
+		email, err := probeLanguageServerEmailFromSnapshotContext(parent, hostType, snapshots)
+		if err == nil && email != nil && model.IsValidAccountEmail(*email) {
+			return email, nil
+		}
+		if observed := m.observedHostEmail(hostType); observed != "" {
+			return &observed, nil
+		}
+		return email, err
 	}
 
 	if hostType == model.HostTypeIDE || hostType == model.HostTypeExtension || hostType == model.HostTypeVSCode {

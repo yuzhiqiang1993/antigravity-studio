@@ -55,6 +55,8 @@ func (svc *StudioService) wireHostAccountProviders() {
 			emails := hostAccountSync.ActiveHostEmails()
 			return []string{emails[model.HostTypeIDE], emails[model.HostTypeApp], emails[model.HostTypeCLI], emails[model.HostTypeVSCode]}
 		})
+		proxyServer.SetOnObservedHostAccount(hostAccountSync.RecordObservedHostEmail)
+		proxyServer.SetTokenEmailResolver(auth.GetDefaultOAuthManager().ResolveUserEmailContext)
 	}
 
 	// 备用候选预览与真实选号共用同一份「其它宿主登录账号」证据，避免界面显示

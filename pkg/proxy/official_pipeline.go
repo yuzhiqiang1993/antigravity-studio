@@ -203,10 +203,22 @@ func (p *officialPipeline) selectInitialAccount() bool {
 		IsAuxiliaryTask: p.sess.IsAuxTask,
 	}
 	p.incomingToken = extractBearerToken(p.r.Header.Get("Authorization"))
+	s.observeIncomingHostAccount(p.sess.ClientSource, p.incomingToken, true)
 	if p.relayDisabled {
 		p.hostAccount = s.findHostAccount(p.incomingToken, p.sess.ClientSource)
 	} else {
 		p.hostAccount = s.findHostOrActiveAccount(p.incomingToken, p.sess.ClientSource)
+	}
+	if p.hostAccount == nil && p.incomingToken != "" && s.accountStore != nil {
+		if observedEmail := s.lookupObservedTokenEmail(p.incomingToken); observedEmail != "" {
+			for _, acc := range s.accountStore.GetAccounts() {
+				if strings.EqualFold(acc.Profile.Email, observedEmail) {
+					cp := acc
+					p.hostAccount = &cp
+					break
+				}
+			}
+		}
 	}
 	if p.hostAccount != nil {
 		p.dCtx.HostAccountEmail = p.hostAccount.Profile.Email

@@ -40,6 +40,7 @@ type HostAccountSyncService struct {
 	appCliActiveEmail string
 	appCliActiveAt    time.Time
 	activeByHost      map[model.HostType]hostAccountActivity
+	observedByHost    map[model.HostType]hostAccountActivity
 	generation        int64
 
 	running bool
@@ -169,11 +170,96 @@ func (s *HostAccountSyncService) PrepareForSwitch(appCli, ide bool) {
 		s.appCliActiveAt = time.Time{}
 		for _, hostType := range []model.HostType{model.HostTypeApp, model.HostTypeCLI, model.HostTypeVSCode} {
 			delete(s.activeByHost, hostType)
+			delete(s.observedByHost, hostType)
 		}
 	}
 	if ide {
 		s.ideActiveEmail = ""
 		s.ideActiveAt = time.Time{}
+		delete(s.observedByHost, model.HostTypeIDE)
+	}
+}
+
+func normalizeObservedHostType(hostType model.HostType) model.HostType {
+	if hostType == model.HostTypeExtension {
+		return model.HostTypeVSCode
+	}
+	switch hostType {
+	case model.HostTypeApp, model.HostTypeIDE, model.HostTypeCLI, model.HostTypeVSCode:
+		return hostType
+	default:
+		return ""
+	}
+}
+
+// ObservedHostEmail 返回由网关真实流量或切号事务观测到的宿主运行态邮箱。
+func (s *HostAccountSyncService) ObservedHostEmail(hostType model.HostType) string {
+	if s == nil {
+		return ""
+	}
+	hostType = normalizeObservedHostType(hostType)
+	if hostType == "" {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.observedByHost[hostType].email
+}
+
+// RecordObservedHostEmail 记录本地网关或切号事务确认的宿主当前登录账号，
+// 供无命令行 CSRF 令牌的新版宿主（如 Antigravity 2.34+）即时更新「当前登录」标记与默认目录账号。
+func (s *HostAccountSyncService) RecordObservedHostEmail(hostType model.HostType, email string) {
+	if s == nil {
+		return
+	}
+	hostType = normalizeObservedHostType(hostType)
+	email = strings.TrimSpace(email)
+	if hostType == "" || !model.IsValidAccountEmail(email) {
+		return
+	}
+	now := time.Now()
+	s.mu.Lock()
+	if s.syncBlockedErr != nil {
+		s.mu.Unlock()
+		return
+	}
+	if s.observedByHost == nil {
+		s.observedByHost = make(map[model.HostType]hostAccountActivity)
+	}
+	if s.activeByHost == nil {
+		s.activeByHost = make(map[model.HostType]hostAccountActivity)
+	}
+	prevObserved := s.observedByHost[hostType].email
+	prevActive := s.activeByHost[hostType]
+	prevIDE, prevAppCli := s.ideActiveEmail, s.appCliActiveEmail
+	s.observedByHost[hostType] = hostAccountActivity{email: email, at: now}
+
+	activeChanged := !strings.EqualFold(prevObserved, email)
+	if hostType == model.HostTypeIDE {
+		activeChanged = activeChanged || !strings.EqualFold(prevIDE, email) || now.Sub(s.ideActiveAt) > hostActiveGracePeriod
+		s.ideActiveEmail = email
+		s.ideActiveAt = now
+	} else {
+		activeChanged = activeChanged || !strings.EqualFold(prevActive.email, email) || now.Sub(prevActive.at) > hostActiveGracePeriod
+		s.activeByHost[hostType] = hostAccountActivity{email: email, at: now}
+		if hostType == model.HostTypeApp || (hostType == model.HostTypeCLI && s.activeByHost[model.HostTypeApp].email == "") {
+			activeChanged = activeChanged || !strings.EqualFold(prevAppCli, email) || now.Sub(s.appCliActiveAt) > hostActiveGracePeriod
+			s.appCliActiveEmail = email
+			s.appCliActiveAt = now
+		}
+	}
+	nextIDE, nextAppCli := s.ideActiveEmail, s.appCliActiveEmail
+	onChanged := s.onActiveChanged
+	hostManager := s.hostManager
+	s.mu.Unlock()
+
+	if activeChanged {
+		if hostManager != nil {
+			hostManager.InvalidateDetectCache()
+		}
+		if onChanged != nil {
+			onChanged(nextIDE, nextAppCli)
+		}
 	}
 }
 
@@ -237,16 +323,17 @@ func (s *HostAccountSyncService) SyncContext(ctx context.Context) error {
 	s.mu.Unlock()
 
 	var hosts []model.HostDetailedStatus
+	var detectErr error
 	if s.hostManager != nil {
-		var err error
-		hosts, err = s.hostManager.DetectAllContext(ctx, 0)
-		if err != nil {
-			return fmt.Errorf("sync host accounts: %w", err)
+		hosts, detectErr = s.hostManager.DetectAllContext(ctx, 0)
+		if detectErr != nil && !onlyHostAccountProbeErrors(detectErr) {
+			return fmt.Errorf("sync host accounts: %w", detectErr)
 		}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	hosts = s.reconcileObservedHosts(hosts)
 
 	ideEvidence := detectIdeEvidence(ctx, hosts)
 	appCliEvidence := detectAppCliEvidence(hosts)
@@ -327,7 +414,64 @@ func (s *HostAccountSyncService) SyncContext(ctx context.Context) error {
 	if activeChanged && s.onActiveChanged != nil {
 		s.onActiveChanged(nextIDE, nextAppCli)
 	}
+	if detectErr != nil && !allRunningHostsHaveActiveEmail(hosts) {
+		return fmt.Errorf("sync host accounts: %w", detectErr)
+	}
 	return nil
+}
+
+// reconcileObservedHosts 根据进程扫描结果清理已退出宿主的观测态，并在运行中宿主无 LS 邮箱时补全已观测邮箱。
+func (s *HostAccountSyncService) reconcileObservedHosts(hosts []model.HostDetailedStatus) []model.HostDetailedStatus {
+	if len(hosts) == 0 {
+		return hosts
+	}
+	running := make(map[model.HostType]bool, len(hosts))
+	for _, h := range hosts {
+		ht := normalizeObservedHostType(h.Type)
+		if ht != "" && h.IsRunning {
+			running[ht] = true
+		}
+	}
+	s.mu.Lock()
+	for ht := range s.observedByHost {
+		if !running[ht] {
+			delete(s.observedByHost, ht)
+		}
+	}
+	observedCopy := make(map[model.HostType]string, len(s.observedByHost))
+	for ht, act := range s.observedByHost {
+		observedCopy[ht] = act.email
+	}
+	s.mu.Unlock()
+
+	enriched := append([]model.HostDetailedStatus(nil), hosts...)
+	for i := range enriched {
+		h := &enriched[i]
+		if !h.IsRunning {
+			continue
+		}
+		ht := normalizeObservedHostType(h.Type)
+		if ht == "" {
+			continue
+		}
+		if h.ActiveEmail != nil && model.IsValidAccountEmail(*h.ActiveEmail) {
+			continue
+		}
+		if email := observedCopy[ht]; model.IsValidAccountEmail(email) {
+			emailCopy := email
+			h.ActiveEmail = &emailCopy
+		}
+	}
+	return enriched
+}
+
+func allRunningHostsHaveActiveEmail(hosts []model.HostDetailedStatus) bool {
+	for _, h := range hosts {
+		if h.IsRunning && (h.ActiveEmail == nil || !model.IsValidAccountEmail(*h.ActiveEmail)) {
+			return false
+		}
+	}
+	return true
 }
 
 func runtimeAccountEmails(hosts []model.HostDetailedStatus) map[model.HostType]string {

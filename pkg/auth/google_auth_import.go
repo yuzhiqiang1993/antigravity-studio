@@ -188,6 +188,25 @@ func (m *OAuthFlowManager) fetchGoogleUserInfo(ctx context.Context, client *http
 	return userInfo, nil
 }
 
+// ResolveUserEmailContext 通过合法 OAuth access_token 查询对应 Google 账号邮箱。
+// 复用共享全局出站代理与宿主 User-Agent，供本地代理观测无 CSRF 令牌宿主（如 Antigravity 2.34+）的登录身份。
+func (m *OAuthFlowManager) ResolveUserEmailContext(ctx context.Context, accessToken string) (string, error) {
+	accessToken = strings.TrimSpace(accessToken)
+	if accessToken == "" {
+		return "", fmt.Errorf("access token 为空")
+	}
+	client := m.resolveHTTPClient(nil, nil)
+	info, err := m.fetchGoogleUserInfo(ctx, client, accessToken)
+	if err != nil {
+		return "", err
+	}
+	email := strings.TrimSpace(info.Email)
+	if !model.IsValidAccountEmail(email) {
+		return "", fmt.Errorf("未返回有效邮箱")
+	}
+	return email, nil
+}
+
 // newAuthenticatedAccountInfo 按统一默认配置构造已完成 OAuth 鉴权的账号信息。
 func newAuthenticatedAccountInfo(
 	email, name, avatarURL string,

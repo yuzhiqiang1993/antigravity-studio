@@ -35,8 +35,41 @@ type HostManager struct {
 	detectCacheGeneration atomic.Uint64
 	detectTTL             time.Duration
 
+	// observedEmailProvider 提供由本地网关或切号事务观测到的宿主运行态邮箱；
+	// 仅在宿主运行中且 LS 无命令行 CSRF 令牌（如 Antigravity 2.34+）时作回退。
+	observedEmailMu       sync.RWMutex
+	observedEmailProvider func(model.HostType) string
+
 	// scanProcessesHook 供测试替换进程表扫描，用于断言单次探测只扫描一次。
 	scanProcessesHook func(ctx context.Context) ([]ProcessSnapshot, error)
+}
+
+// SetObservedHostEmailProvider 注入宿主运行态观测邮箱提供者，并刷新探测缓存。
+func (m *HostManager) SetObservedHostEmailProvider(provider func(model.HostType) string) {
+	if m == nil {
+		return
+	}
+	m.observedEmailMu.Lock()
+	m.observedEmailProvider = provider
+	m.observedEmailMu.Unlock()
+	m.InvalidateDetectCache()
+}
+
+func (m *HostManager) observedHostEmail(hostType model.HostType) string {
+	if m == nil {
+		return ""
+	}
+	m.observedEmailMu.RLock()
+	provider := m.observedEmailProvider
+	m.observedEmailMu.RUnlock()
+	if provider == nil {
+		return ""
+	}
+	email := strings.TrimSpace(provider(hostType))
+	if !model.IsValidAccountEmail(email) {
+		return ""
+	}
+	return email
 }
 
 // contextMutex 使用容量为 1 的缓冲 channel 实现可响应 ctx.Done() 的互斥信号量，

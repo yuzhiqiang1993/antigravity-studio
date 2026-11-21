@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
@@ -248,6 +249,17 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 	}
 
 	if err == nil && s.hostAccountSync != nil {
+		if report != nil && report.PrimaryAccountUpdated {
+			appliedEmail := strings.TrimSpace(report.AppliedAccount.Profile.Email)
+			if model.IsValidAccountEmail(appliedEmail) {
+				if req.ApplyToAppCli && (report.Targets[model.HostTypeApp].Status == model.SwitchTargetConfirmed || (req.RestartApp && report.AppWasRunning)) {
+					s.hostAccountSync.RecordObservedHostEmail(model.HostTypeApp, appliedEmail)
+				}
+				if req.ApplyToIDE && (report.Targets[model.HostTypeIDE].Status == model.SwitchTargetConfirmed || (req.RestartIDE && report.IDEWasRunning)) {
+					s.hostAccountSync.RecordObservedHostEmail(model.HostTypeIDE, appliedEmail)
+				}
+			}
+		}
 		if syncErr := s.hostAccountSync.SyncContext(ctx); syncErr != nil {
 			log.Printf("[Host] sync after switch: %v", syncErr)
 		}
