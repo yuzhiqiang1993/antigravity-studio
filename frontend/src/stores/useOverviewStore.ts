@@ -10,6 +10,7 @@ import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 import { useInFlightSessionStore } from './useInFlightSessionStore';
 
 export const RECENT_LOG_LIMIT = 20;
+const summaryGuard = createLatestRequestGuard();
 const recentLogsGuard = createLatestRequestGuard();
 // Both snapshot endpoints write hosts; only the latest-started request may commit them.
 const hostsGuard = createLatestRequestGuard();
@@ -129,8 +130,10 @@ export const useOverviewStore = create<OverviewState>()((set, get) => ({
   recentLogs: [],
 
   fetchSummary: async () => {
+    const request = summaryGuard.next();
     try {
       const summary = await StudioApi.getSummary();
+      if (!summaryGuard.isCurrent(request)) return;
       set((state) =>
         summaryEqual(state.summary, summary) ? state : { summary }
       );
