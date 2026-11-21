@@ -379,7 +379,6 @@ func probeOfficialGeneration(ctx context.Context, client *http.Client, account *
 	probeReq.Header.Set("Content-Type", "application/json")
 	probeReq.Header.Set("Accept", "text/event-stream")
 	probeReq.Header.Set("User-Agent", userAgent)
-	probeReq.Header.Set("X-Goog-Api-Client", "antigravity-cockpit")
 
 	probeResp, err := client.Do(probeReq)
 	latency := time.Since(start).Milliseconds()
