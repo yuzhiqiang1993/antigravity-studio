@@ -5,7 +5,16 @@ import ts from 'typescript';
 
 // Run the actual geometry, flight engine and canvas with a deterministic clock.
 // The canvas double checks lifecycle/coordinates, not browser visual appearance.
-const code = ['TopologyMotionLifecycle.ts', 'TopologyFlightPackets.ts', 'TopologyCanvas.tsx', 'StudioGatewayHub.tsx', 'TopologyCardMotion.ts'].map((name) => {
+const code = [
+  'TopologyMotionLifecycle.ts',
+  'TopologyFlightPackets.ts',
+  'canvasColorUtils.ts',
+  'topologyBezierMath.ts',
+  'TopologyCanvas.tsx',
+  'HubCenterVisual.tsx',
+  'StudioGatewayHub.tsx',
+  'TopologyCardMotion.ts',
+].map((name) => {
   const file = new URL(`../src/screens/Overview/components/${name}`, import.meta.url);
   const source = ts.createSourceFile(file.pathname, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
   const body = source.statements.filter((node) => !ts.isImportDeclaration(node) && !ts.isExportDeclaration(node))

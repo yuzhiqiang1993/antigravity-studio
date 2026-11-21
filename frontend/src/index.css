@@ -1,4 +1,7 @@
 @import "tailwindcss";
+@import "./styles/ambient.css";
+@import "./styles/topology.css";
+@import "./styles/animations.css";
 
 /*
  * Tailwind v4 规范：启用类名式暗色模式（跟随 html.dark，而不是仅依赖系统媒体查询）
@@ -77,164 +80,11 @@
   --studio-icon-hover: #075985;
   --studio-icon-muted: #4B5B70;
 
-  /* Legacy Bridge Variables */
-  --bg-main: var(--md-sys-color-background);
-  --bg-sidebar: var(--md-sys-color-surface);
-  --card-bg: var(--md-sys-color-surface-container);
-  --border-color: var(--md-sys-color-outline-variant);
-  --primary-blue: var(--md-sys-color-primary);
-  --primary-light: var(--md-sys-color-primary-container);
-
   /* Modal Scrim & Frosted Glass Tokens */
   --studio-modal-scrim: rgba(15, 23, 42, 0.42);
   --studio-modal-scrim-glow: radial-gradient(circle at 50% 35%, rgba(2, 132, 199, 0.08) 0%, transparent 72%);
-}
 
-body {
-  margin: 0;
-  padding: 0;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background-color: var(--md-sys-color-background, #FFFFFF);
-  color: var(--studio-text-primary, #0F172A);
-  /* 不覆盖字体平滑：antialiased 在 macOS 上会让字重变细一档，
-     与浅灰小字叠加后明显发虚。保留系统默认次像素渲染。 */
-  user-select: none;
-  overflow: hidden;
-  transition: background-color 0.2s ease, color 0.2s ease;
-}
-
-/* 隐藏滚动条但保留滚动能力 */
-html {
-  background-color: var(--md-sys-color-surface, #FFFFFF);
-  scrollbar-width: none; /* Firefox / 新版 WebKit */
-  -ms-overflow-style: none; /* 旧版 Edge / IE */
-}
-
-::-webkit-scrollbar {
-  width: 0;
-  height: 0;
-  display: none;
-}
-
-/*
- * 需要可见滚动条的区域（如 JSON 查看弹窗）：
- * 抵消上面的全局隐藏规则，给用户明确的可滚动反馈。
- */
-.studio-scroll-visible {
-  scrollbar-width: thin;
-  -ms-overflow-style: auto;
-}
-
-.studio-scroll-visible::-webkit-scrollbar {
-  display: block;
-  width: 8px;
-  height: 8px;
-}
-
-.studio-scroll-visible::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.studio-scroll-visible::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background-color: color-mix(in srgb, var(--md-sys-color-inverse-on-surface, #F8FAFC) 26%, transparent);
-}
-
-.studio-scroll-visible::-webkit-scrollbar-thumb:hover {
-  background-color: color-mix(in srgb, var(--md-sys-color-inverse-on-surface, #F8FAFC) 44%, transparent);
-}
-
-.studio-scroll-visible::-webkit-scrollbar-corner {
-  background: transparent;
-}
-
-/* ==========================================================================
-   Studio Ambient Background
-   自适应 8 大主题色彩体系（赤橙黄绿青蓝紫 + 极简纯白）
-   ========================================================================== */
-.studio-ambient-background {
-  /* 页面底读 background 而非 surface：surface 是卡片/弹窗的浅色，
-     两者同值时页面和卡片会糊成一片。 */
-  background-color: var(--md-sys-color-background, #FAF4F6);
-  background-image: linear-gradient(
-    135deg,
-    var(--md-sys-color-background) 0%,
-    var(--md-sys-color-background) 20%,
-    color-mix(in srgb, var(--md-sys-color-primary-container) 30%, transparent) 50%,
-    color-mix(in srgb, var(--md-sys-color-secondary-container) 35%, transparent) 80%,
-    var(--md-sys-color-background) 100%
-  );
-  transition: background-color 0.25s ease, background-image 0.25s ease;
-}
-
-html.dark .studio-ambient-background {
-  background-color: var(--md-sys-color-surface);
-  background-image: linear-gradient(
-    135deg,
-    var(--md-sys-color-surface) 0%,
-    var(--md-sys-color-surface-container-low) 30%,
-    var(--md-sys-color-surface-container) 70%,
-    var(--md-sys-color-surface) 100%
-  );
-}
-
-/* 纯白调色板下浅色模式保持 100% 纯白底，卡片靠 #F8FAFC 与描边、阴影分层。 */
-html[data-palette="white"]:not(.dark) .studio-ambient-background {
-  background-color: #FFFFFF;
-  background-image: none;
-}
-
-/* 氛围光斑 (右上 Primary 柔光 + 顶部 Tertiary 微光 + 左下 Secondary 漫射) */
-.studio-ambient-glows {
-  background-image:
-    radial-gradient(
-      circle at 92% 8%,
-      color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent) 0%,
-      color-mix(in srgb, var(--md-sys-color-primary) 4%, transparent) 40%,
-      transparent 70%
-    ),
-    radial-gradient(
-      circle at 40% 5%,
-      color-mix(in srgb, var(--md-sys-color-tertiary) 8%, transparent) 0%,
-      transparent 65%
-    ),
-    radial-gradient(
-      circle at 6% 92%,
-      color-mix(in srgb, var(--md-sys-color-secondary) 4%, transparent) 0%,
-      transparent 60%
-    );
-  background-repeat: no-repeat;
-  transition: background-image 0.25s ease;
-}
-
-html.dark .studio-ambient-glows {
-  background-image:
-    radial-gradient(
-      circle at 92% 8%,
-      color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent) 0%,
-      color-mix(in srgb, var(--md-sys-color-primary) 5%, transparent) 40%,
-      transparent 70%
-    ),
-    radial-gradient(
-      circle at 40% 5%,
-      color-mix(in srgb, var(--md-sys-color-tertiary) 10%, transparent) 0%,
-      transparent 65%
-    ),
-    radial-gradient(
-      circle at 6% 92%,
-      color-mix(in srgb, var(--md-sys-color-secondary) 8%, transparent) 0%,
-      transparent 60%
-    );
-}
-
-html[data-palette="white"]:not(.dark) .studio-ambient-glows {
-  display: none;
-}
-
-/* ==========================================================================
-   Status Semantic Tokens & Pill Badges (Theme-Harmonized + WCAG High Contrast)
-   ========================================================================== */
-:root {
+  /* Status Semantic Tokens & Pill Badges (Theme-Harmonized + WCAG High Contrast) */
   --studio-status-success: #065F46;
   --studio-status-on-success: #FFFFFF;
   --studio-status-success-container: #E6F2EC;
@@ -319,8 +169,6 @@ html[data-palette="white"]:not(.dark) .studio-ambient-glows {
   --studio-brand-deepseek: #0369A1;
   --studio-brand-qwen: #6B21A8;
   --studio-brand-custom: #2563EB;
-  --studio-brand-vscode: #007ACC;
-  --studio-brand-extension: #8B5CF6;
 }
 
 html.dark {
@@ -415,6 +263,64 @@ html.dark {
   --studio-modal-scrim-glow: radial-gradient(circle at 50% 35%, rgba(2, 132, 199, 0.12) 0%, transparent 72%);
 }
 
+body {
+  margin: 0;
+  padding: 0;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: var(--md-sys-color-background, #FFFFFF);
+  color: var(--studio-text-primary, #0F172A);
+  /* 不覆盖字体平滑：antialiased 在 macOS 上会让字重变细一档，
+     与浅灰小字叠加后明显发虚。保留系统默认次像素渲染。 */
+  user-select: none;
+  overflow: hidden;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* 隐藏滚动条但保留滚动能力 */
+html {
+  background-color: var(--md-sys-color-surface, #FFFFFF);
+  scrollbar-width: none; /* Firefox / 新版 WebKit */
+  -ms-overflow-style: none; /* 旧版 Edge / IE */
+}
+
+::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+/*
+ * 需要可见滚动条的区域（如 JSON 查看弹窗）：
+ * 抵消上面的全局隐藏规则，给用户明确的可滚动反馈。
+ */
+.studio-scroll-visible {
+  scrollbar-width: thin;
+  -ms-overflow-style: auto;
+}
+
+.studio-scroll-visible::-webkit-scrollbar {
+  display: block;
+  width: 8px;
+  height: 8px;
+}
+
+.studio-scroll-visible::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.studio-scroll-visible::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--md-sys-color-inverse-on-surface, #F8FAFC) 26%, transparent);
+}
+
+.studio-scroll-visible::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--md-sys-color-inverse-on-surface, #F8FAFC) 44%, transparent);
+}
+
+.studio-scroll-visible::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 /* 共享语义徽章工具类（按需直接套用，减少重复内联 color-mix 与硬编码） */
 .studio-badge-active {
   background-color: var(--studio-badge-active-bg);
@@ -445,412 +351,6 @@ html.dark {
   background-color: var(--studio-badge-neutral-bg);
   color: var(--studio-badge-neutral-fg);
   border-color: var(--studio-badge-neutral-border);
-}
-
-/* 极克制的微点呼吸动画：仅用于真实在途状态圆点，严禁作用于整个徽章容器或文字 */
-@keyframes studio-dot-gentle {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.45; }
-}
-.studio-dot-gentle {
-  animation: studio-dot-gentle 2200ms ease-in-out infinite;
-}
-/* 表格/列表在途状态圆点的柔光脉冲环（限定微型圆点，reduced-motion 下静态保留弱光圈） */
-@keyframes studio-dot-ripple {
-  0% {
-    transform: scale(0.78);
-    opacity: 0.7;
-  }
-  75%, 100% {
-    transform: scale(1.65);
-    opacity: 0;
-  }
-}
-.studio-dot-ripple {
-  animation: studio-dot-ripple 1800ms cubic-bezier(0.22, 1, 0.36, 1) infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .studio-dot-gentle {
-    animation: none;
-  }
-  .studio-dot-ripple {
-    animation: none;
-    opacity: 0.25;
-  }
-}
-
-/* One SVG contour, measured from the card; only the dash offset moves. */
-.studio-marquee {
-  position: relative;
-  min-width: 0;
-  border-radius: var(--marquee-radius, 12px);
-  transition: box-shadow 500ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-/* 激活时赋予整张卡片未来科技感环境漫射光 */
-.studio-marquee[data-marquee-enabled="true"] {
-  box-shadow: 0 0 24px -4px color-mix(in srgb, var(--marquee-primary) 18%, transparent),
-              0 0 8px -2px color-mix(in srgb, var(--marquee-primary) 12%, transparent);
-}
-
-.studio-marquee-orbit {
-  position: absolute;
-  inset: 0;
-  z-index: 10;
-  display: block;
-  overflow: visible;
-  pointer-events: none;
-  transition: opacity 600ms cubic-bezier(0.16, 1, 0.3, 1);
-  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--marquee-primary) 72%, transparent))
-          drop-shadow(0 0 6px color-mix(in srgb, var(--marquee-primary) 26%, transparent));
-}
-
-.studio-marquee-slice {
-  stroke-dashoffset: var(--marquee-start);
-  animation: studio-marquee-orbit var(--marquee-cycle) linear infinite;
-}
-
-/* 头部等离子光核与光晕呼吸律动，赋予粒子澎湃生命力 */
-.studio-marquee-head-core {
-  animation: studio-marquee-orbit var(--marquee-cycle) linear infinite,
-             studio-marquee-head-spark 2s ease-in-out infinite alternate;
-}
-
-.studio-marquee-head-glow {
-  animation: studio-marquee-orbit var(--marquee-cycle) linear infinite,
-             studio-marquee-head-corona 2s ease-in-out infinite alternate;
-}
-
-@keyframes studio-marquee-head-spark {
-  0% { filter: brightness(1); opacity: 0.92; }
-  100% { filter: brightness(1.35); opacity: 1; }
-}
-
-@keyframes studio-marquee-head-corona {
-  0% { opacity: 0.55; }
-  100% { opacity: 0.9; }
-}
-
-.studio-marquee[data-marquee-enabled="false"] .studio-marquee-orbit {
-  filter: none;
-}
-
-.studio-marquee[data-marquee-enabled="false"] .studio-marquee-slice,
-.studio-marquee[data-marquee-enabled="false"] .studio-marquee-head-core,
-.studio-marquee[data-marquee-enabled="false"] .studio-marquee-head-glow,
-.studio-marquee-orbit g[data-comet-active="false"] .studio-marquee-slice,
-.studio-marquee-orbit g[data-comet-active="false"] .studio-marquee-head-core,
-.studio-marquee-orbit g[data-comet-active="false"] .studio-marquee-head-glow {
-  animation: none;
-}
-
-@keyframes studio-marquee-orbit {
-  to { stroke-dashoffset: calc(var(--marquee-start) - var(--marquee-perimeter)); }
-}
-
-.studio-model-status-pulse {
-  opacity: 0.55;
-  animation: studio-model-status-pulse 1.4s ease-out infinite;
-}
-
-@keyframes studio-model-status-pulse {
-  0% { transform: scale(0.65); opacity: 0.8; }
-  80%, 100% { transform: scale(1.35); opacity: 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .studio-model-status-pulse { animation: none; }
-  .studio-marquee-orbit { display: none; }
-  [data-topo-card-key], [data-topo-host] { transition: none !important; }
-}
-
-.studio-marquee[data-marquee-enabled="true"][data-marquee-reduced="true"][data-marquee-reduced-border="true"]::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  border: var(--marquee-stroke) solid var(--marquee-primary);
-  border-right-color: var(--marquee-secondary);
-  border-bottom-color: var(--marquee-secondary);
-  border-radius: var(--marquee-radius);
-}
-
-/* 应用与系统偏好合并后覆盖所有 CSS 动效，包括 Tailwind、内联动画和 Portal。
-   不覆盖 transform/opacity 本身，保留开关位置、展开状态及静态状态提示。 */
-html[data-reduced-motion="true"],
-html[data-reduced-motion="true"] *,
-html[data-reduced-motion="true"] *::before,
-html[data-reduced-motion="true"] *::after {
-  animation: none !important;
-  transition-duration: 0s !important;
-  transition-delay: 0s !important;
-  scroll-behavior: auto !important;
-  will-change: auto !important;
-}
-
-html[data-reduced-motion="true"] .studio-ticker-outgoing {
-  display: none;
-}
-
-html[data-reduced-motion="true"] .studio-progress-indeterminate {
-  width: 100%;
-}
-
-.studio-ticker-enter {
-  animation: studio-ticker-enter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-.studio-ticker-outgoing {
-  animation: studio-ticker-exit 150ms linear both;
-}
-
-@keyframes studio-ticker-enter {
-  from { opacity: 0; transform: translateX(6px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-
-@keyframes studio-ticker-exit {
-  to { opacity: 0; transform: translateX(-6px); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .studio-ticker-enter { animation: none; }
-  .studio-ticker-outgoing { display: none; }
-}
-
-/* ==========================================================================
-   Global Animation Keyframes
-   ========================================================================== */
-
-/* 减弱动态时保留端点与活跃光晕，仅关闭装饰波纹和脉冲。 */
-.studio-topology-pin-ripple {
-  opacity: 0;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .studio-topology-pin[data-motion-enabled="true"] > svg {
-    transition: transform 120ms ease;
-  }
-
-  .studio-topology-pin[data-motion-enabled="true"] .studio-topology-pin-ripple {
-    animation: studio-semi-ripple 2200ms cubic-bezier(0.16, 0.4, 0.2, 1) infinite;
-  }
-
-  .studio-topology-pin[data-motion-enabled="true"] .studio-topology-pin-ring {
-    animation: studio-breathing 1800ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
-  }
-
-  .studio-topology-pin[data-motion-enabled="true"] .studio-topology-pin-core {
-    animation: studio-semi-core-pulse 2200ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
-  }
-}
-
-/* 呼吸聚能：拓扑端点 */
-@keyframes studio-breathing {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.08); opacity: 0.82; }
-}
-
-/* 活跃会话端点半圆波纹向外扩散动效 (极致轻柔微澜) */
-@keyframes studio-semi-ripple {
-  0% {
-    transform: scale(0.72);
-    opacity: 0.42;
-    stroke-width: 0.9px;
-  }
-  50% {
-    opacity: 0.16;
-    stroke-width: 0.65px;
-  }
-  100% {
-    transform: scale(1.85);
-    opacity: 0;
-    stroke-width: 0.35px;
-  }
-}
-
-/* 活跃会话端点中心点微脉冲 (温和轻柔) */
-@keyframes studio-semi-core-pulse {
-  0%, 100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  50% {
-    transform: scale(1.06);
-    opacity: 0.94;
-  }
-}
-
-/* 骨架屏扫光 */
-@keyframes studio-shimmer {
-  0% { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
-}
-
-.studio-skeleton-shimmer {
-  background: linear-gradient(
-    90deg,
-    var(--md-sys-color-surface-container, #F8FAFC) 25%,
-    var(--md-sys-color-surface-container-highest, #E2E8F0) 50%,
-    var(--md-sys-color-surface-container, #F8FAFC) 75%
-  );
-  background-size: 200% 100%;
-  animation: studio-shimmer 1200ms linear infinite;
-}
-
-@keyframes studio-shimmer-sweep {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(100%); }
-}
-
-.studio-shimmer-sweep {
-  animation: studio-shimmer-sweep 1400ms linear infinite;
-  will-change: transform;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .studio-shimmer-sweep {
-    animation: none;
-    transform: translateX(0);
-  }
-}
-
-html[data-reduced-motion="true"] .studio-shimmer-sweep {
-  animation: none;
-  transform: translateX(0);
-}
-
-/* 旋转加载 */
-@keyframes studio-rotate {
-  to { transform: rotate(360deg); }
-}
-
-.studio-spin {
-  animation: studio-rotate 800ms linear infinite;
-}
-
-/* 页面导航进入 */
-@keyframes studio-navigation-enter {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.studio-navigation-enter {
-  animation: studio-navigation-enter 180ms cubic-bezier(0.2, 0, 0, 1) both;
-}
-
-/* 卡片入场 */
-@keyframes studio-card-enter {
-  from {
-    opacity: 0;
-    transform: translateY(12px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.studio-card-enter {
-  animation: studio-card-enter 240ms cubic-bezier(0.2, 0, 0, 1) both;
-}
-
-/* 卡片视图/模型模式切换时内容的平滑交叉淡入 */
-@keyframes studio-card-content-fade {
-  from {
-    opacity: 0.35;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-.studio-card-content-fade {
-  animation: studio-card-content-fade 200ms cubic-bezier(0.2, 0, 0, 1) both;
-}
-
-/* 刷新中的细进度条：不定长滑块循环平移，不改变布局 */
-@keyframes studio-progress-indeterminate {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(320%);
-  }
-}
-
-.studio-progress-indeterminate {
-  animation: studio-progress-indeterminate 1100ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
-/* 会话数据更新时的轻微高亮，帮助发现哪条变了 */
-@keyframes studio-card-flash {
-  0% {
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 45%, transparent);
-  }
-  100% {
-    box-shadow: 0 0 0 2px transparent;
-  }
-}
-
-.studio-card-flash {
-  animation: studio-card-flash 900ms cubic-bezier(0.2, 0, 0, 1);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .studio-card-flash,
-  .studio-card-enter,
-  .studio-navigation-enter {
-    animation: none;
-  }
-
-  .studio-progress-indeterminate {
-    animation: none;
-    width: 100%;
-  }
-}
-
-/* ==========================================================================
-   Studio Gateway Hub — 中枢调度塔光效
-   ========================================================================== */
-
-/* 高能雷达声波双层扩散（1800ms，第二波延迟 900ms 形成错峰） */
-@keyframes hub-radar-pulse {
-  0% { transform: scale(1); opacity: 0.35; }
-  100% { transform: scale(1.31); opacity: 0; }
-}
-
-/* 反应堆外层能量光弧自转 */
-@keyframes hub-orbit-spin {
-  to { transform: rotate(360deg); }
-}
-
-/* 数据激波：新请求通过中枢时的瞬态扩散能量激波环（650ms） */
-@keyframes hub-blast-wave {
-  0% { transform: scale(0.5); opacity: 0.65; border-width: 2.2px; }
-  100% { transform: scale(1.5); opacity: 0; border-width: 1px; }
-}
-
-/* 网关状态点呼吸脉冲（空闲 1400ms / 活跃 600ms） */
-@keyframes hub-dot-pulse {
-  0% { transform: scale(1); opacity: 0.5; }
-  100% { transform: scale(1.8); opacity: 0.12; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .studio-skeleton-shimmer,
-  .studio-spin,
-  .studio-navigation-enter,
-  .studio-card-enter,
-  .studio-card-content-fade {
-    animation: none !important;
-  }
 }
 
 /* ==========================================================================
@@ -940,62 +440,6 @@ html.dark .studio-brand-mark {
 
 .studio-brand-mark--motion:hover .studio-brand-mark__sheen {
   animation: studio-brand-sheen-hover 760ms cubic-bezier(0.4, 0, 0.2, 1) 0ms 1 both;
-}
-
-@keyframes studio-brand-sheen {
-  0% { opacity: 0; transform: translateX(-140%); }
-  16% { opacity: 0.9; }
-  72% { opacity: 0.9; }
-  100% { opacity: 0; transform: translateX(140%); }
-}
-
-/* 独立的动画名，让悬停能重新触发已播放完的流光 */
-@keyframes studio-brand-sheen-hover {
-  0% { opacity: 0; transform: translateX(-140%); }
-  16% { opacity: 0.9; }
-  72% { opacity: 0.9; }
-  100% { opacity: 0; transform: translateX(140%); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .studio-brand-mark__sheen {
-    animation: none !important;
-    opacity: 0 !important;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [style*="hub-radar-pulse"],
-  [style*="hub-orbit-spin"],
-  [style*="hub-blast-wave"],
-  [style*="hub-dot-pulse"],
-  .studio-beacon-enter {
-    animation: none !important;
-  }
-}
-
-/* 版本升级信标槽微动效（干脆短促、严禁无限闪烁） */
-@keyframes studio-beacon-enter {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-.studio-beacon-enter {
-  animation: studio-beacon-enter 200ms cubic-bezier(0.2, 0, 0, 1) both;
-}
-
-/* 在途会话归零放行时的一次性柔和边框高亮（reduced-motion 下仅保留静态边框提亮） */
-.studio-beacon-ready-pulse {
-  border-color: var(--md-sys-color-primary) !important;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--md-sys-color-primary) 20%, transparent);
-}
-html[data-reduced-motion="true"] .studio-beacon-ready-pulse {
-  box-shadow: none;
 }
 
 /* ==========================================================================

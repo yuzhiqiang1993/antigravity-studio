@@ -3,13 +3,15 @@ import { afterEach, test } from 'bun:test';
 import { StudioApi } from '../src/ipc/bindings.ts';
 import { StudioService, events } from '../src/mygo.ts';
 import { StudioEvents } from '../src/ipc/events.ts';
+import { useConfigStore } from '../src/stores/useConfigStore.ts';
 import { useModelStore } from '../src/stores/useModelStore.ts';
 import { useAccountStore } from '../src/stores/useAccountStore.ts';
 import { useOverviewStore } from '../src/stores/useOverviewStore.ts';
+import { useInFlightSessionStore } from '../src/stores/useInFlightSessionStore.ts';
 
 const originalApi = { ...StudioApi };
 const originalService = { ...StudioService };
-const stores = [useModelStore, useAccountStore, useOverviewStore];
+const stores = [useConfigStore, useModelStore, useAccountStore, useOverviewStore, useInFlightSessionStore];
 const initialStates = stores.map((store) => store.getState());
 afterEach(() => {
   Object.assign(StudioApi, originalApi);
@@ -249,21 +251,22 @@ test('account events, including empty lists, win over pending reads; only the la
 });
 
 test('all in-flight event entrances invalidate pending snapshots, even for deduplicated empty events', async () => {
-  const store = useOverviewStore.getState();
+  const overview = useOverviewStore.getState();
+  const inFlight = useInFlightSessionStore.getState();
   for (const apply of [
-    (sessions) => store.setActiveSessions(sessions),
-    (sessions) => store.setLatestEvent(sessions),
-    (sessions) => store.setLatestEvent({ sessions }),
+    (sessions) => inFlight.setActiveSessions(sessions),
+    (sessions) => inFlight.setLatestEvent(sessions),
+    (sessions) => inFlight.setLatestEvent({ sessions }),
   ]) {
     for (const sessions of [[], [session('new')]]) {
-      store.setActiveSessions(sessions);
+      inFlight.setActiveSessions(sessions);
       const old = deferred();
       StudioApi.getOverviewData = () => old.promise;
-      const read = store.fetchOverviewData();
+      const read = overview.fetchOverviewData();
       apply(sessions);
       old.resolve({ hosts, topology_sessions: [session('old')] });
       await read;
-      assert.deepEqual(useOverviewStore.getState().activeSessions.map((entry) => entry.account_id),
+      assert.deepEqual(useInFlightSessionStore.getState().activeSessions.map((entry) => entry.account_id),
         sessions.map((entry) => entry.account_id));
       assert.equal(useOverviewStore.getState().hostsLoaded, true);
     }
@@ -279,7 +282,7 @@ test('in-flight snapshot ordering stays independent of host-only reads', async (
   await store.fetchHosts();
   pending.resolve({ hosts, topology_sessions: [session('fresh')] });
   await read;
-  assert.equal(useOverviewStore.getState().activeSessions[0].account_id, 'fresh');
+  assert.equal(useInFlightSessionStore.getState().activeSessions[0].account_id, 'fresh');
 
   const old = deferred();
   StudioApi.getOverviewData = () => old.promise;
@@ -288,11 +291,11 @@ test('in-flight snapshot ordering stays independent of host-only reads', async (
   await store.fetchOverviewData();
   old.resolve({ hosts, topology_sessions: [session('old')] });
   await oldRead;
-  assert.equal(useOverviewStore.getState().activeSessions[0].account_id, 'latest');
+  assert.equal(useInFlightSessionStore.getState().activeSessions[0].account_id, 'latest');
 });
 
 test('attribution-only events are not suppressed by the in-flight progress comparator', () => {
-  const store = useOverviewStore.getState();
+  const inFlight = useInFlightSessionStore.getState();
   const base = session('account');
   for (const [field, value] of Object.entries({
     account_id: 'different-id', is_official: false, is_relayed: true,
@@ -301,9 +304,9 @@ test('attribution-only events are not suppressed by the in-flight progress compa
     decision_reason: 'FALLBACK', host_account_email: 'host@example.invalid',
     provider_name: 'provider', status_code: 429, scheduling_group: 'gemini-argon',
   })) {
-    store.setActiveSessions([base]);
-    store.setActiveSessions([{ ...base, [field]: value }]);
-    assert.equal(useOverviewStore.getState().activeSessions[0][field], value, field);
+    inFlight.setActiveSessions([base]);
+    inFlight.setActiveSessions([{ ...base, [field]: value }]);
+    assert.equal(useInFlightSessionStore.getState().activeSessions[0][field], value, field);
   }
 });
 

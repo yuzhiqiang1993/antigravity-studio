@@ -4,7 +4,7 @@ import {
   aggregateModelLatencyStats,
   calculateModelLatencyStats,
   summarizeModelLatencyStats,
-} from '../src/screens/Models/latencyStats.ts';
+} from '../src/domain/model/latencyStats.ts';
 
 const log = (patch) => ({ status_code: 200, duration_ms: 0, stall_count: 0, ...patch });
 const logs = [

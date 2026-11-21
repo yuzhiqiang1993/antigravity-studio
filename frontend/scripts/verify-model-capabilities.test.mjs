@@ -8,12 +8,12 @@ import {
   isArgonModel,
   matchesCapabilityFilter,
   runtimeSchedulingGroup,
-} from '../src/screens/Accounts/modelCapabilities.ts';
-import { aggregateDispatchModelSeries, inferModelFamily } from '../src/screens/Accounts/dialogs/modelDispatchLogic.ts';
-import { argonQuotaDisplay } from '../src/screens/Accounts/argonQuota.ts';
+} from '../src/domain/quota/modelCapabilities.ts';
+import { aggregateDispatchModelSeries, inferModelFamily } from '../src/domain/quota/modelDispatchLogic.ts';
+import { argonQuotaDisplay } from '../src/domain/quota/argonQuota.ts';
 import { calculateAccountDiagnosis, calculateDisplayAccounts } from '../src/screens/Accounts/displaySorter.ts';
-import { isServingInCurrentTab, modelTabFamilyKey } from '../src/screens/Accounts/types.ts';
-import { accountSessionSignature, collectAccountModelActivity, collectActiveAccountRelays, resolveAccountHostEmails } from '../src/screens/Accounts/accountActivity.ts';
+import { isServingInCurrentTab, modelTabFamilyKey } from '../src/domain/quota/types.ts';
+import { accountSessionSignature, collectAccountModelActivity, collectActiveAccountRelays, resolveAccountHostEmails } from '../src/domain/quota/accountActivity.ts';
 
 const now = 1_800_000_000;
 const model = (id, percentage = 80, extra = {}) => ({ id, window: '5h', percentage, remainingFraction: percentage / 100, isExhausted: percentage === 0, ...extra });
