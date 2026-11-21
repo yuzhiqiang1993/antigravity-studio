@@ -157,22 +157,22 @@ function renderCompactQuota({ state, onOpenAnomaly, vm }: AccountCompactCardBody
       ? `color-mix(in srgb, var(--studio-status-error, #B91C1C) ${isDark ? 32 : 20}%, transparent)`
       : `color-mix(in srgb, var(--studio-status-warning, #92400E) ${isDark ? 32 : 20}%, transparent)`;
     return (
-      <button
-        type="button"
-        data-anomaly-kind={anomaly.kind}
-        onClick={onOpenAnomaly}
-        className={`flex w-full cursor-pointer items-center rounded-lg border px-2.5 py-1.5 text-left transition-all hover:brightness-95 ${
-          state.modelTab === 'GEMINI' ? 'min-h-[54px]' : 'min-h-[36px]'
-        }`}
-        style={{ backgroundColor: containerBg, borderColor }}
-      >
-        <span
-          className="line-clamp-2 text-[11px] leading-[16px] font-medium"
-          style={{ color: 'var(--studio-text-secondary, #334155)' }}
+      <div className={`flex w-full flex-1 items-center py-0.5 ${state.modelTab === 'GEMINI' ? 'min-h-[60px]' : 'min-h-[40px]'}`}>
+        <button
+          type="button"
+          data-anomaly-kind={anomaly.kind}
+          onClick={onOpenAnomaly}
+          className="flex h-full w-full cursor-pointer items-center rounded-lg border px-2.5 py-1.5 text-left transition-all hover:brightness-95"
+          style={{ backgroundColor: containerBg, borderColor }}
         >
-          {anomaly.summary}
-        </span>
-      </button>
+          <span
+            className={`line-clamp-2 text-[11px] font-medium ${state.modelTab === 'GEMINI' ? 'leading-[16px]' : 'leading-[14px]'}`}
+            style={{ color: 'var(--studio-text-secondary, #334155)' }}
+          >
+            {anomaly.summary}
+          </span>
+        </button>
+      </div>
     );
   }
   return (
