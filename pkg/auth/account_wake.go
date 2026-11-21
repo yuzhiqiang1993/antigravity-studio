@@ -170,6 +170,52 @@ func WakeAccountWithCandidatesContext(ctx context.Context, account *model.Accoun
 	baseURL := wakeCloudCodeBaseURL(clientRegistry...)
 	projectID := resolveCloudCodeProjectIDAtBaseURL(ctx, baseURL, account.Profile.Email, token, client)
 
+	probe := wakeProbeRequest{baseURL: baseURL, projectID: projectID, token: token, prompt: effectivePrompt}
+	return probe.run(ctx, client, account, uniqueCandidates)
+}
+
+type wakeProbeRequest struct{ baseURL, projectID, token, prompt string }
+
+func (p wakeProbeRequest) request(ctx context.Context, cand string) (*http.Request, error) {
+	payload := map[string]any{
+		"project": p.projectID,
+		"model":   cand,
+		"request": map[string]any{
+			"model": cand,
+			"contents": []any{
+				map[string]any{
+					"role": "user",
+					"parts": []any{
+						map[string]any{"text": p.prompt},
+					},
+				},
+			},
+			"generationConfig": map[string]any{
+				"candidateCount":  1,
+				"maxOutputTokens": 32,
+			},
+		},
+	}
+
+	bodyBytes, _ := json.Marshal(payload)
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		p.baseURL+"/v1internal:streamGenerateContent",
+		bytes.NewReader(bodyBytes),
+	)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+p.token)
+	req.Header.Set("User-Agent", network.DefaultCloudCodeHostUserAgent())
+	req.Header.Set("X-Goog-Api-Client", wakeClientHeader)
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Content-Type", "application/json")
+	return req, nil
+}
+
+func (p wakeProbeRequest) run(ctx context.Context, client *http.Client, account *model.AccountInfo, uniqueCandidates []string) (*AccountWakeResult, error) {
 	type wakeAttemptFailure struct {
 		modelID     string
 		errMsg      string
@@ -191,74 +237,39 @@ func WakeAccountWithCandidatesContext(ctx context.Context, account *model.Accoun
 
 	startTime := time.Now()
 
+	cancelled := func(cand string, rateLimited bool, err error) (*AccountWakeResult, error) {
+		return &AccountWakeResult{
+			AccountID:       account.ID,
+			Email:           account.Profile.Email,
+			ModelID:         uniqueCandidates[0],
+			LatencyMs:       time.Since(startTime).Milliseconds(),
+			ErrorMessage:    err.Error(),
+			IsRateLimited:   rateLimited,
+			ExecutedModelID: cand,
+		}, err
+	}
 	for _, cand := range uniqueCandidates {
 		if err := ctx.Err(); err != nil {
 			execModel := cand
 			if chosenFailure != nil && chosenFailure.modelID != "" {
 				execModel = chosenFailure.modelID
 			}
-			return &AccountWakeResult{
-				AccountID:       account.ID,
-				Email:           account.Profile.Email,
-				ModelID:         uniqueCandidates[0],
-				LatencyMs:       time.Since(startTime).Milliseconds(),
-				ErrorMessage:    err.Error(),
-				ExecutedModelID: execModel,
-			}, err
+			return cancelled(execModel, false, err)
 		}
 		if obs, ok := ctx.Value(wakeCandidateObserverKey{}).(func(string)); ok && obs != nil {
 			obs(cand)
 		}
 
-		payload := map[string]any{
-			"project": projectID,
-			"model":   cand,
-			"request": map[string]any{
-				"model": cand,
-				"contents": []any{
-					map[string]any{
-						"role": "user",
-						"parts": []any{
-							map[string]any{"text": effectivePrompt},
-						},
-					},
-				},
-				"generationConfig": map[string]any{
-					"candidateCount":  1,
-					"maxOutputTokens": 32,
-				},
-			},
-		}
-
-		bodyBytes, _ := json.Marshal(payload)
-		req, err := http.NewRequestWithContext(
-			ctx,
-			http.MethodPost,
-			baseURL+"/v1internal:streamGenerateContent",
-			bytes.NewReader(bodyBytes),
-		)
+		req, err := p.request(ctx, cand)
 		if err != nil {
 			recordFailure(cand, err.Error(), false)
 			continue
 		}
 
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("User-Agent", network.DefaultCloudCodeHostUserAgent())
-		req.Header.Set("X-Goog-Api-Client", wakeClientHeader)
-		req.Header.Set("Accept", "text/event-stream")
-		req.Header.Set("Content-Type", "application/json")
-
 		resp, err := client.Do(req)
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
-				return &AccountWakeResult{
-					AccountID:       account.ID,
-					Email:           account.Profile.Email,
-					ModelID:         uniqueCandidates[0],
-					LatencyMs:       time.Since(startTime).Milliseconds(),
-					ErrorMessage:    ctxErr.Error(),
-					ExecutedModelID: cand,
-				}, ctxErr
+				return cancelled(cand, false, ctxErr)
 			}
 			recordFailure(cand, err.Error(), false)
 			continue
@@ -271,15 +282,7 @@ func WakeAccountWithCandidatesContext(ctx context.Context, account *model.Accoun
 		rateLimited := resp.StatusCode == http.StatusTooManyRequests
 		if readErr != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
-				return &AccountWakeResult{
-					AccountID:       account.ID,
-					Email:           account.Profile.Email,
-					ModelID:         uniqueCandidates[0],
-					LatencyMs:       time.Since(startTime).Milliseconds(),
-					ErrorMessage:    ctxErr.Error(),
-					IsRateLimited:   rateLimited,
-					ExecutedModelID: cand,
-				}, ctxErr
+				return cancelled(cand, rateLimited, ctxErr)
 			}
 			recordFailure(cand, fmt.Sprintf("HTTP %d: 读取唤醒响应失败: %v", resp.StatusCode, readErr), rateLimited)
 			continue
