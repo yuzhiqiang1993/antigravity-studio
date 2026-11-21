@@ -113,6 +113,75 @@ func TestProviderModelWithClient(ctx context.Context, provider model.Provider, m
 		}
 	}
 
+	reqMethod, reqURL, reqBody := providerProbePayload(provider, baseURL, modelID)
+
+	// 服务账号 JSON 鉴权：换取 access token，并补全 Vertex 项目级地址
+	reqURL, googleToken, err := ResolveGoogleServiceAccountAuth(ctx, client, provider, reqURL)
+	if err != nil {
+		return &model.ModelTestResult{
+			BindingID: modelID,
+			Status:    "error",
+			LatencyMs: time.Since(start).Milliseconds(),
+			Error:     err.Error(),
+		}
+	}
+	if modelID == "" {
+		reqURL = VertexPublisherModelsEndpoint(reqURL)
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, reqMethod, reqURL, bytes.NewReader(reqBody))
+	if err != nil {
+		return &model.ModelTestResult{
+			BindingID:  modelID,
+			Status:     "error",
+			LatencyMs:  0,
+			StatusCode: 0,
+			Error:      "构造探测请求失败: " + err.Error(),
+		}
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/json")
+	ApplyProviderHeaders(httpReq.Header, provider)
+	ApplyGoogleBearer(httpReq.Header, provider, googleToken)
+
+	resp, err := client.Do(httpReq)
+	latency := time.Since(start).Milliseconds()
+	if err != nil {
+		return &model.ModelTestResult{
+			BindingID:  modelID,
+			Status:     "error",
+			LatencyMs:  latency,
+			StatusCode: 0,
+			Error:      "网络探测异常: " + err.Error(),
+		}
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return &model.ModelTestResult{
+			BindingID:  modelID,
+			Status:     "success",
+			LatencyMs:  latency,
+			StatusCode: resp.StatusCode,
+			Message:    fmt.Sprintf("HTTP %d OK", resp.StatusCode),
+		}
+	}
+
+	rawErr, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+	errText := strings.TrimSpace(string(rawErr))
+	if errText == "" {
+		errText = http.StatusText(resp.StatusCode)
+	}
+	return &model.ModelTestResult{
+		BindingID:  modelID,
+		Status:     "error",
+		LatencyMs:  latency,
+		StatusCode: resp.StatusCode,
+		Error:      fmt.Sprintf("HTTP %d: %s", resp.StatusCode, errText),
+	}
+}
+
+func providerProbePayload(provider model.Provider, baseURL, modelID string) (string, string, []byte) {
 	var reqURL string
 	var reqMethod string
 	var reqBody []byte
@@ -184,71 +253,7 @@ func TestProviderModelWithClient(ctx context.Context, provider model.Provider, m
 		reqMethod = http.MethodGet
 		reqURL = ResolveModelsEndpoint(provider)
 	}
-
-	// 服务账号 JSON 鉴权：换取 access token，并补全 Vertex 项目级地址
-	reqURL, googleToken, err := ResolveGoogleServiceAccountAuth(ctx, client, provider, reqURL)
-	if err != nil {
-		return &model.ModelTestResult{
-			BindingID: modelID,
-			Status:    "error",
-			LatencyMs: time.Since(start).Milliseconds(),
-			Error:     err.Error(),
-		}
-	}
-	if modelID == "" {
-		reqURL = VertexPublisherModelsEndpoint(reqURL)
-	}
-
-	httpReq, err := http.NewRequestWithContext(ctx, reqMethod, reqURL, bytes.NewReader(reqBody))
-	if err != nil {
-		return &model.ModelTestResult{
-			BindingID:  modelID,
-			Status:     "error",
-			LatencyMs:  0,
-			StatusCode: 0,
-			Error:      "构造探测请求失败: " + err.Error(),
-		}
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "application/json")
-	ApplyProviderHeaders(httpReq.Header, provider)
-	ApplyGoogleBearer(httpReq.Header, provider, googleToken)
-
-	resp, err := client.Do(httpReq)
-	latency := time.Since(start).Milliseconds()
-	if err != nil {
-		return &model.ModelTestResult{
-			BindingID:  modelID,
-			Status:     "error",
-			LatencyMs:  latency,
-			StatusCode: 0,
-			Error:      "网络探测异常: " + err.Error(),
-		}
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return &model.ModelTestResult{
-			BindingID:  modelID,
-			Status:     "success",
-			LatencyMs:  latency,
-			StatusCode: resp.StatusCode,
-			Message:    fmt.Sprintf("HTTP %d OK", resp.StatusCode),
-		}
-	}
-
-	rawErr, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-	errText := strings.TrimSpace(string(rawErr))
-	if errText == "" {
-		errText = http.StatusText(resp.StatusCode)
-	}
-	return &model.ModelTestResult{
-		BindingID:  modelID,
-		Status:     "error",
-		LatencyMs:  latency,
-		StatusCode: resp.StatusCode,
-		Error:      fmt.Sprintf("HTTP %d: %s", resp.StatusCode, errText),
-	}
+	return reqMethod, reqURL, reqBody
 }
 
 // TestOfficialModel 真实探测官方模型连通性与延迟。
@@ -336,6 +341,10 @@ func TestOfficialModel(ctx context.Context, account *model.AccountInfo, modelID 
 		projectID = DefaultCloudCodeProjectID
 	}
 
+	return probeOfficialGeneration(ctx, client, account, baseURL, userAgent, modelID, targetModel, projectID, start)
+}
+
+func probeOfficialGeneration(ctx context.Context, client *http.Client, account *model.AccountInfo, baseURL, userAgent, modelID, targetModel, projectID string, start time.Time) *model.ModelTestResult {
 	probePayload, _ := json.Marshal(map[string]any{
 		"project": projectID,
 		"model":   targetModel,
@@ -373,7 +382,7 @@ func TestOfficialModel(ctx context.Context, account *model.AccountInfo, modelID 
 	probeReq.Header.Set("X-Goog-Api-Client", "antigravity-cockpit")
 
 	probeResp, err := client.Do(probeReq)
-	latency = time.Since(start).Milliseconds()
+	latency := time.Since(start).Milliseconds()
 	if err != nil {
 		return &model.ModelTestResult{
 			BindingID:  modelID,

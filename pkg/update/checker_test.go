@@ -286,6 +286,33 @@ func TestDownloaderSignaturePolicy(t *testing.T) {
 	}
 }
 
+func TestDownloadCancellationRemovesPartialArtifact(t *testing.T) {
+	asset := releaseAsset("Antigravity Studio 1.2.0 arm64.dmg")
+	payload := make([]byte, 128<<10)
+	asset.SizeBytes = int64(len(payload))
+	dir := t.TempDir()
+	d := NewDownloaderWithTransport(dir, UnsignedAllowed, fakeTransport(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, manifestSuffix) {
+			return fakeResponse(r, http.StatusNotFound, nil), nil
+		}
+		return fakeResponse(r, http.StatusOK, payload), nil
+	}))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	artifact, err := d.Download(ctx, asset, "1.2.0", func(p model.UpdateDownloadProgress) {
+		if p.Done || p.BytesDownloaded <= 0 || p.BytesDownloaded >= asset.SizeBytes {
+			t.Errorf("expected partial progress before cancellation, got %+v", p)
+		}
+		cancel()
+	})
+	if artifact != nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation without an artifact, got %+v, %v", artifact, err)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+		t.Fatalf("cancelled download left files: %v, %v", files, err)
+	}
+}
+
 func TestUpdateArtifactTrustLifecycle(t *testing.T) {
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {

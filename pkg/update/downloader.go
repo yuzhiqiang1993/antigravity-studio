@@ -165,52 +165,9 @@ func (d *Downloader) Download(
 		expectedTotal = resp.ContentLength
 	}
 
-	buffer := make([]byte, 32*1024)
-	var downloaded int64
-	lastEmit := time.Now().Add(-time.Second)
-	var lastBytes int64
-	lastSpeedAt := downloadStarted
-	var ewmaSpeed float64 // EWMA 平滑速度（bytes/s）
-	const ewmaAlpha = 0.3 // 平滑因子：越小越平滑
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		n, readErr := resp.Body.Read(buffer)
-		if n > 0 {
-			if _, writeErr := file.Write(buffer[:n]); writeErr != nil {
-				return nil, fmt.Errorf("写入更新包失败: %w", writeErr)
-			}
-			downloaded += int64(n)
-			now := time.Now()
-			if now.Sub(lastEmit) >= 250*time.Millisecond {
-				if elapsed := now.Sub(lastSpeedAt); elapsed > 0 {
-					instantSpeed := float64(downloaded-lastBytes) / elapsed.Seconds()
-					if ewmaSpeed <= 0 {
-						ewmaSpeed = instantSpeed
-					} else {
-						ewmaSpeed = ewmaAlpha*instantSpeed + (1-ewmaAlpha)*ewmaSpeed
-					}
-				}
-				ratio := -1.0
-				if expectedTotal > 0 {
-					ratio = min(float64(downloaded)/float64(expectedTotal), 1.0)
-				}
-				if progress != nil {
-					progress(model.UpdateDownloadProgress{
-						BytesDownloaded: downloaded, TotalBytes: expectedTotal,
-						ProgressRatio: ratio, SpeedBytesPerSec: int64(ewmaSpeed),
-					})
-				}
-				lastEmit, lastSpeedAt, lastBytes = now, now, downloaded
-			}
-		}
-		if readErr == io.EOF {
-			break
-		}
-		if readErr != nil {
-			return nil, fmt.Errorf("读取更新包失败: %w", readErr)
-		}
+	downloaded, err := copyDownload(ctx, file, resp.Body, expectedTotal, downloadStarted, progress)
+	if err != nil {
+		return nil, err
 	}
 	if err := file.Sync(); err != nil {
 		return nil, fmt.Errorf("刷新更新包失败: %w", err)
@@ -248,6 +205,57 @@ func (d *Downloader) Download(
 		})
 	}
 	return artifact, nil
+}
+
+func copyDownload(ctx context.Context, file io.Writer, body io.Reader, expectedTotal int64, downloadStarted time.Time, progress func(model.UpdateDownloadProgress)) (int64, error) {
+	buffer := make([]byte, 32*1024)
+	var downloaded int64
+	lastEmit := time.Now().Add(-time.Second)
+	var lastBytes int64
+	lastSpeedAt := downloadStarted
+	var ewmaSpeed float64 // EWMA 平滑速度（bytes/s）
+	const ewmaAlpha = 0.3 // 平滑因子：越小越平滑
+	for {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		n, readErr := body.Read(buffer)
+		if n > 0 {
+			if _, writeErr := file.Write(buffer[:n]); writeErr != nil {
+				return 0, fmt.Errorf("写入更新包失败: %w", writeErr)
+			}
+			downloaded += int64(n)
+			now := time.Now()
+			if now.Sub(lastEmit) >= 250*time.Millisecond {
+				if elapsed := now.Sub(lastSpeedAt); elapsed > 0 {
+					instantSpeed := float64(downloaded-lastBytes) / elapsed.Seconds()
+					if ewmaSpeed <= 0 {
+						ewmaSpeed = instantSpeed
+					} else {
+						ewmaSpeed = ewmaAlpha*instantSpeed + (1-ewmaAlpha)*ewmaSpeed
+					}
+				}
+				ratio := -1.0
+				if expectedTotal > 0 {
+					ratio = min(float64(downloaded)/float64(expectedTotal), 1.0)
+				}
+				if progress != nil {
+					progress(model.UpdateDownloadProgress{
+						BytesDownloaded: downloaded, TotalBytes: expectedTotal,
+						ProgressRatio: ratio, SpeedBytesPerSec: int64(ewmaSpeed),
+					})
+				}
+				lastEmit, lastSpeedAt, lastBytes = now, now, downloaded
+			}
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return 0, fmt.Errorf("读取更新包失败: %w", readErr)
+		}
+	}
+	return downloaded, nil
 }
 
 func (d *Downloader) validateFile(
