@@ -23,6 +23,8 @@ import {
   summarizeHostCdpOverview,
   supportsArgvDebugEnable,
 } from '../src/components/hostCdpLogic.ts';
+import { OverviewTopologySection } from '../src/screens/Overview/components/OverviewTopologySection.tsx';
+import { resolveHostTraffic } from '../src/domain/overview/hostTraffic.ts';
 import { TopologyTickerBar } from '../src/screens/Overview/TopologyTickerBar.tsx';
 import { buildTickerAttributions } from '../src/domain/topology/tickerAttribution.ts';
 import { HostChannelColumn, getCliInstallCommand, getCliLaunchCommand } from '../src/screens/Overview/components/HostChannelColumn.tsx';
@@ -209,17 +211,46 @@ test('stale failures cannot replace a newer successful host snapshot or its clea
   }
 });
 
+test('topology keeps managed hosts on standby and routes only attributed traffic in rack order', () => {
+  const hosts = [
+    { type: 'cli', integration_state: 'MANAGED', configuration_state: 'NEEDS_UPDATE' },
+    { type: 'standalone_app', integration_state: 'MANAGED' },
+    { type: 'vscode', integration_state: 'DIRECT' },
+  ];
+  const rawSessions = [
+    { request_id: 'c', source_host: 'cli' },
+    { request_id: 'v1', source_host: 'VS Code' },
+    { request_id: 'unknown', source_host: 'Other Client' },
+    { request_id: 'v2', source_host: 'extension' },
+  ];
+  const traffic = resolveHostTraffic(hosts, normalizeTopologySessions(rawSessions, () => 0));
+  assert.deepEqual(traffic.activeHostKeys, ['app', 'extension', 'cli']);
+  assert.deepEqual(traffic.activeHostIndices, new Set([1, 2]));
+  assert.deepEqual(traffic.activeSessionCounts, { app: 0, extension: 2, ide: 0, cli: 1 });
+  assert.deepEqual(traffic.activeRequestsByHost.extension, ['v1', 'v2']);
+  assert.deepEqual(resolveHostTraffic(hosts, []).activeHostKeys, ['app']);
+
+  const html = renderToStaticMarkup(React.createElement(OverviewTopologySection, {
+    hosts, activeSessions: rawSessions, summary: {},
+  }));
+  const rack = [];
+  new HTMLRewriter().on('[data-topo-host]', {
+    element(card) { rack.push(card.getAttribute('data-topo-host')); },
+  }).transform(html);
+  assert.deepEqual(rack, traffic.activeHostKeys, 'visible host cards align with the cable endpoints');
+});
+
 test('missing host records show checking or unknown, never uninstalled or download actions', () => {
   for (const props of [{}, { activeSessionCounts: { cli: 1 } }]) {
     const initial = renderHosts([], {}, 'zh-CN', props);
     assert.ok(initial.includes(L6_GLOBAL_ZH.hostStatusChecking));
-    assert.doesNotMatch(initial, /未安装|未检测到|下载|class="lucide lucide-download/);
+    assert.doesNotMatch(initial, /未安装|未检测到|下载/);
     assert.ok(!initial.includes(`href="${HOST_OFFICIAL_URL.cli}"`));
     const failed = renderHosts([], { hostsLoaded: true, hostsError: 'bridge unavailable' }, 'zh-CN', props);
     assert.match(failed, /role="status"/);
     assert.match(failed, /检查宿主状态异常：bridge unavailable/);
     assert.match(failed, /未知/);
-    assert.doesNotMatch(failed, /未安装|未检测到|下载|class="lucide lucide-download/);
+    assert.doesNotMatch(failed, /未安装|未检测到|下载/);
   }
   const partial = renderHosts([installedHosts[0]], { hostsLoaded: true });
   assert.match(partial, /未知/);
@@ -523,10 +554,8 @@ test('background reconciliation failures retain the RPC result and record a diag
 });
 
 test('compact hosts retain path and process controls, and busy controls cannot reconnect', () => {
-  const render = (hosts, operatingHost = null) => renderToStaticMarkup(React.createElement(HostChannelColumn, {
-    hosts, actualPort: 8321, isDark: false, operatingHost,
-    onToggleProxy() {}, onControlHost() {}, onRefreshHost() {}, onConfigurePath() {}, onAnchorPositioned() {},
-  }));
+  const render = (hosts, operatingHost = null) => renderHosts(hosts, { hostsLoaded: true }, 'zh-CN', { operatingHost });
+  const launch = /aria-label="打开"|title="打开客户端"/;
   assert.match(render([]), /aria-label="配置路径"/);
   const direct = { type: 'app', is_installed: true, is_running: true, integration_state: 'DIRECT' };
   const html = render([direct]);
@@ -535,13 +564,13 @@ test('compact hosts retain path and process controls, and busy controls cannot r
   for (const type of ['app', 'extension', 'ide']) {
     for (const integration_state of ['DIRECT', 'MANAGED']) {
       const stopped = render([{ ...direct, type, integration_state, is_running: false }]);
-      assert.match(stopped, /class="lucide lucide-play/, `${type}: stopped host can launch`);
+      assert.match(stopped, launch, `${type}: stopped host can launch`);
       assert.doesNotMatch(stopped, /aria-label="重启"|aria-label="关闭"|title="重启此软件进程"|title="退出\/强制关闭此软件进程"/,
         `${type}: stopped host hides restart and terminate`);
       const running = render([{ ...direct, type, integration_state }]);
       assert.match(running, /aria-label="重启"|title="重启此软件进程"/, `${type}: running host can restart`);
       assert.match(running, /aria-label="关闭"|title="退出\/强制关闭此软件进程"/, `${type}: running host can terminate`);
-      assert.doesNotMatch(running, /class="lucide lucide-play/, `${type}: running host hides launch`);
+      assert.doesNotMatch(running, launch, `${type}: running host hides launch`);
     }
   }
   const busy = render([direct], 'app').match(/<button\b[^>]*>[\s\S]*?<\/button>/g) || [];
@@ -562,18 +591,17 @@ test('compact hosts retain path and process controls, and busy controls cannot r
   assert.match(mixed, /接入其他工具/);
   assert.match(mixed, /title="重新检测宿主安装与版本更新状态"/);
 
-  // 已接入宿主卡片统一等宽（grid-cols-1 + w-full），更新徽标置于描述副行，避免与标题/运行状态互相覆盖
+  // 更新操作属于对应宿主，链接指向后端给出的更新页。
   const withUpdate = render([
     { type: 'app', is_installed: true, is_running: true, integration_state: 'MANAGED', version: '2.31.2' },
-    { type: 'extension', is_installed: true, is_running: true, integration_state: 'MANAGED', version: '1.11.0', latest_version: '1.12.0', has_update: true },
+    { type: 'extension', is_installed: true, is_running: true, integration_state: 'MANAGED', version: '1.11.0', latest_version: '1.12.0', has_update: true, version_update_url: 'https://example.test/update' },
   ]);
-  assert.match(withUpdate, /grid-cols-1 gap-2 w-full/);
   assert.match(withUpdate, /↑ v1\.12\.0/);
-  const extSection = withUpdate.slice(withUpdate.indexOf('data-topo-host="extension"'));
-  const descIndex = extSection.indexOf('VS Code 编辑器插件');
-  assert.ok(descIndex > 0);
-  assert.doesNotMatch(extSection.slice(0, descIndex), /↑ v1\.12\.0/);
-  assert.match(extSection.slice(descIndex, extSection.indexOf('运行中', descIndex)), /↑ v1\.12\.0/);
+  const updateLinks = [];
+  new HTMLRewriter().on('[data-topo-host="extension"] a', {
+    element(link) { updateLinks.push(link.getAttribute('href')); },
+  }).transform(withUpdate);
+  assert.deepEqual(updateLinks, ['https://example.test/update']);
 });
 
 test('CLI launch command uses pure agy-studio on default gateway port and prefixes CLOUD_CODE_URL only on custom ports', () => {

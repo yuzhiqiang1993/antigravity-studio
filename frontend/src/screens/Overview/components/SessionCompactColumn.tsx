@@ -195,6 +195,144 @@ interface TargetCardItemProps {
   onMotion?: TopologyMotionScheduler;
 }
 
+function targetBorderColor(card: TargetCardNode, cableColor: string, isDark: boolean) {
+  const cableAlpha = (percent: number) => `color-mix(in srgb, ${cableColor} ${percent}%, transparent)`;
+  switch (card.phase) {
+    case 'COMPLETED':
+      return cableAlpha(isDark ? 55 : 35);
+    case 'STREAMING_BACK':
+    case 'THINKING':
+    case 'DISPATCHING':
+      return cableAlpha(isDark ? 60 : 40);
+    case 'FAILED':
+    case 'INTERRUPTED':
+    case 'CANCELLED':
+      return 'color-mix(in srgb, var(--md-sys-color-error) 40%, transparent)';
+    default:
+      return cableAlpha(isDark ? 45 : 30);
+  }
+}
+
+function phaseBadge(card: TargetCardNode) {
+  switch (card.phase) {
+    case 'STREAMING_BACK':
+      return 'studio-badge-active';
+    case 'COMPLETED':
+      return 'studio-badge-success';
+    case 'THINKING':
+    case 'DISPATCHING':
+      return 'studio-badge-info';
+    case 'FAILED':
+    case 'INTERRUPTED':
+    case 'CANCELLED':
+      return 'studio-badge-error';
+    default:
+      return 'studio-badge-neutral';
+  }
+}
+
+type TargetLabels = ReturnType<typeof useTranslation>;
+function targetIdentity(card: TargetCardNode, isDark: boolean, isPrivacy: boolean, { s, language }: TargetLabels) {
+  const modelColor = modelBrandColor(card.modelName, isDark);
+  const clientNames = deduplicateClientSourceNames(card.clientSourceNames);
+  const rawAccountLabel = card.accountEmailOrProvider.trim();
+  const displayAccount = rawAccountLabel
+    ? (isPrivacy && card.isOfficial ? maskOverviewEmail(rawAccountLabel) : rawAccountLabel)
+    : (card.isOfficial ? s.overviewOfficialDirect : (clientNames[0] || s.overviewOfficialDirect));
+  const modelLabel = composeModelLabel(card.modelName, card.inferenceTier);
+  const clientLabel = clientNames.join(', ');
+  const routeLabel = clientLabel ? `${clientLabel} · ${modelLabel}` : modelLabel;
+  const phaseBadgeClass = phaseBadge(card);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col justify-center gap-1.5 px-3.5 pt-2 pb-1.5">
+      {/* 第 1 行：账号/邮箱 + 子代理微标（左） | 阶段状态标签（右） */}
+      <div className="flex h-5 w-full min-w-0 items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+          <span
+            className="min-w-0 truncate text-[13.5px] font-semibold leading-5"
+            style={{ color: 'var(--md-sys-color-on-surface)' }}
+            title={displayAccount}
+          >
+            {displayAccount}
+          </span>
+
+          {card.isSubagent && (
+            <span
+              className="shrink-0 whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 text-[10.5px] font-bold leading-none"
+              style={{
+                backgroundColor: `color-mix(in srgb, var(--md-sys-color-tertiary-container) ${isDark ? 72 : 86}%, transparent)`,
+                borderColor: `color-mix(in srgb, var(--md-sys-color-on-tertiary-container) ${isDark ? 32 : 24}%, transparent)`,
+                color: 'var(--md-sys-color-on-tertiary-container)',
+              }}
+            >
+              {s.topologySubagentBadge}
+            </span>
+          )}
+        </div>
+
+        <span
+          className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 text-[11px] font-bold leading-none ${phaseBadgeClass}`}
+        >
+          {resolveLiveSessionActionLabel(
+            {
+              phase: card.phase,
+              actionKind: card.actionKind,
+              toolCallName: card.toolCallName,
+              actionLabel: card.actionLabel,
+            },
+            language === 'en-US',
+          )}
+        </span>
+      </div>
+
+      {/* 第 2 行：独占整行展示客户端来源 · 模型名称 */}
+      <div className="flex h-5 w-full min-w-0 items-center overflow-hidden">
+        <span
+          className="min-w-0 flex-1 truncate text-[12px] font-semibold leading-5"
+          style={{ color: modelColor }}
+          title={routeLabel}
+        >
+          {routeLabel}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function targetQuotaFooter(card: TargetCardNode, isDark: boolean, s: TargetLabels['s']) {
+  // 会话已用耗时统一保留两位小数展示
+  const elapsedLabel = `${card.elapsedSeconds.toFixed(2)}s`;
+  const quotaValue = card.quotaPercent ?? card.fiveHourQuotaPercent;
+  const hasQuotaBadge = card.isOfficial && quotaValue !== null && Boolean(card.quotaBadgeText);
+  return (
+    <div
+      className="flex h-[28px] w-full shrink-0 items-center justify-between gap-2 border-t px-3.5 font-mono text-[11px] tabular-nums"
+      style={{
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
+        backgroundColor: isDark
+          ? 'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 36%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 48%, transparent)',
+      }}
+    >
+      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-medium text-[var(--studio-text-secondary)]">
+        <Clock size={11} className="shrink-0 text-[var(--studio-text-muted)]" />
+        <span>{elapsedLabel}</span>
+      </span>
+
+      {/* 配额徽标：目标模型有 5h 显示 5h，无 5h 尝试显示周额度（如 Argon）；三方模型或都获取不到时不显示 */}
+      {hasQuotaBadge && quotaValue !== null && (
+        <span
+          className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none tabular-nums ${quotaBadgeClass(quotaValue)}`}
+        >
+          {card.quotaWindow === 'weekly'
+            ? `${s.accountsPoolQuotaWeeklyLabel} ${formatQuotaPercent(quotaValue)}%`
+            : `${s.accountsPoolQuotaFiveHourLabel} ${formatQuotaPercent(quotaValue)}%`}
+        </span>
+      )}
+    </div>
+  );
+}
+
 const TargetCardItem: React.FC<TargetCardItemProps> = ({
   card,
   present,
@@ -207,7 +345,7 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
   onAnchorPositioned,
   onMotion,
 }) => {
-  const { s, language } = useTranslation();
+  const labels = useTranslation();
   const cardRef = useRef<HTMLDivElement | null>(null);
   useTopologyCardMotion(cardRef, { present, dataAlpha: card.exitAlpha, onMotion });
   const pinSnapshot = useRef({ anchorOffsets, sessionColors });
@@ -227,7 +365,6 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
     };
   }, [card.key, onAnchorPositioned, layoutKey]);
 
-  const modelColor = modelBrandColor(card.modelName, isDark);
   const topologyColors = hostTopologyColors(card.sourceHost, isDark);
 
   // 提取接入当前目标卡片的光缆连线实际颜色（与 TopologyCanvas / TopologyPin 严格 1:1 同源）
@@ -237,60 +374,10 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
     ?? topologyColors.returnPipe;
 
   // 边框色：跟随左侧光缆连线的实际颜色（cableColor），实现全链路拓扑色彩贯通
-  const borderColor = (() => {
-    const cableAlpha = (percent: number) => `color-mix(in srgb, ${cableColor} ${percent}%, transparent)`;
-    switch (card.phase) {
-      case 'COMPLETED':
-        return cableAlpha(isDark ? 55 : 35);
-      case 'STREAMING_BACK':
-      case 'THINKING':
-      case 'DISPATCHING':
-        return cableAlpha(isDark ? 60 : 40);
-      case 'FAILED':
-      case 'INTERRUPTED':
-      case 'CANCELLED':
-        return 'color-mix(in srgb, var(--md-sys-color-error) 40%, transparent)';
-      default:
-        return cableAlpha(isDark ? 45 : 30);
-    }
-  })();
-
-  // 阶段徽标语义类：流式回传随当前 MD3 主题（studio-badge-active），完成用沉稳深墨绿（studio-badge-success），
-  // 思考/分发用 info，失败/中断/取消用 error，其余用 neutral。
-  const phaseBadgeClass = (() => {
-    switch (card.phase) {
-      case 'STREAMING_BACK':
-        return 'studio-badge-active';
-      case 'COMPLETED':
-        return 'studio-badge-success';
-      case 'THINKING':
-      case 'DISPATCHING':
-        return 'studio-badge-info';
-      case 'FAILED':
-      case 'INTERRUPTED':
-      case 'CANCELLED':
-        return 'studio-badge-error';
-      default:
-        return 'studio-badge-neutral';
-    }
-  })();
-
+  const borderColor = targetBorderColor(card, cableColor, isDark);
   // 直连真理源：跑马灯仅在底层执行状态切实为 WORKING 且节点尚未进入淡出退场时点亮
   const isServingActive = present && card.isActivelyWorking && card.exitAlpha >= 1;
   const deeperStreamerColor = deeperServingStreamerColor(cableColor, isDark);
-
-  const clientNames = deduplicateClientSourceNames(card.clientSourceNames);
-  const rawAccountLabel = card.accountEmailOrProvider.trim();
-  const displayAccount = rawAccountLabel
-    ? (isPrivacy && card.isOfficial ? maskOverviewEmail(rawAccountLabel) : rawAccountLabel)
-    : (card.isOfficial ? s.overviewOfficialDirect : (clientNames[0] || s.overviewOfficialDirect));
-  const modelLabel = composeModelLabel(card.modelName, card.inferenceTier);
-  const clientLabel = clientNames.join(', ');
-  const routeLabel = clientLabel ? `${clientLabel} · ${modelLabel}` : modelLabel;
-  // 会话已用耗时统一保留两位小数展示
-  const elapsedLabel = `${card.elapsedSeconds.toFixed(2)}s`;
-  const quotaValue = card.quotaPercent ?? card.fiveHourQuotaPercent;
-  const hasQuotaBadge = card.isOfficial && quotaValue !== null && Boolean(card.quotaBadgeText);
 
   return (
     <div
@@ -326,86 +413,8 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
             transition: 'border-color 300ms linear',
           }}
         >
-          {/* 上层主体：第 1 行账号与状态，第 2 行来源·模型 */}
-          <div className="flex min-h-0 flex-1 flex-col justify-center gap-1.5 px-3.5 pt-2 pb-1.5">
-            {/* 第 1 行：账号/邮箱 + 子代理微标（左） | 阶段状态标签（右） */}
-            <div className="flex h-5 w-full min-w-0 items-center justify-between gap-2">
-              <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-                <span
-                  className="min-w-0 truncate text-[13.5px] font-semibold leading-5"
-                  style={{ color: 'var(--md-sys-color-on-surface)' }}
-                  title={displayAccount}
-                >
-                  {displayAccount}
-                </span>
-
-                {card.isSubagent && (
-                  <span
-                    className="shrink-0 whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 text-[10.5px] font-bold leading-none"
-                    style={{
-                      backgroundColor: `color-mix(in srgb, var(--md-sys-color-tertiary-container) ${isDark ? 72 : 86}%, transparent)`,
-                      borderColor: `color-mix(in srgb, var(--md-sys-color-on-tertiary-container) ${isDark ? 32 : 24}%, transparent)`,
-                      color: 'var(--md-sys-color-on-tertiary-container)',
-                    }}
-                  >
-                    {s.topologySubagentBadge}
-                  </span>
-                )}
-              </div>
-
-              <span
-                className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 text-[11px] font-bold leading-none ${phaseBadgeClass}`}
-              >
-                {resolveLiveSessionActionLabel(
-                  {
-                    phase: card.phase,
-                    actionKind: card.actionKind,
-                    toolCallName: card.toolCallName,
-                    actionLabel: card.actionLabel,
-                  },
-                  language === 'en-US',
-                )}
-              </span>
-            </div>
-
-            {/* 第 2 行：独占整行展示客户端来源 · 模型名称 */}
-            <div className="flex h-5 w-full min-w-0 items-center overflow-hidden">
-              <span
-                className="min-w-0 flex-1 truncate text-[12px] font-semibold leading-5"
-                style={{ color: modelColor }}
-                title={routeLabel}
-              >
-                {routeLabel}
-              </span>
-            </div>
-          </div>
-
-          {/* 第 3 行：底栏（左：已用时间；右：模型额度徽标） */}
-          <div
-            className="flex h-[28px] w-full shrink-0 items-center justify-between gap-2 border-t px-3.5 font-mono text-[11px] tabular-nums"
-            style={{
-              borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
-              backgroundColor: isDark
-                ? 'color-mix(in srgb, var(--md-sys-color-surface-container-highest) 36%, transparent)'
-                : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 48%, transparent)',
-            }}
-          >
-            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-medium text-[var(--studio-text-secondary)]">
-              <Clock size={11} className="shrink-0 text-[var(--studio-text-muted)]" />
-              <span>{elapsedLabel}</span>
-            </span>
-
-            {/* 配额徽标：目标模型有 5h 显示 5h，无 5h 尝试显示周额度（如 Argon）；三方模型或都获取不到时不显示 */}
-            {hasQuotaBadge && quotaValue !== null && (
-              <span
-                className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none tabular-nums ${quotaBadgeClass(quotaValue)}`}
-              >
-                {card.quotaWindow === 'weekly'
-                  ? `${s.accountsPoolQuotaWeeklyLabel} ${formatQuotaPercent(quotaValue)}%`
-                  : `${s.accountsPoolQuotaFiveHourLabel} ${formatQuotaPercent(quotaValue)}%`}
-              </span>
-            )}
-          </div>
+          {targetIdentity(card, isDark, isPrivacy, labels)}
+          {targetQuotaFooter(card, isDark, labels.s)}
         </div>
       </StudioMarqueeBorder>
 

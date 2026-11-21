@@ -39,38 +39,9 @@ export interface TopologyRecentDispatchesPanelProps {
   onLayoutMotion?: (durationMs: number) => void;
 }
 
-export const TopologyRecentDispatchesPanel: React.FC<TopologyRecentDispatchesPanelProps> = ({
-  allDispatches,
-  logMap,
-  sessionTitleMap,
-  sessionWorkspaceMap,
-  streamLabels,
-  density,
-  onDensityChange,
-  listMode,
-  onListModeChange,
-  en,
-  effectivePrivacy,
-  config,
-  officialCatalog,
-  copiedSessionId,
-  s,
-  onCopySessionId,
-  onInspectLog,
-  onViewAllLogs,
-  onLayoutMotion,
-}) => {
-  const reducedMotion = useReducedMotion();
-  const [isTableExpanded, setIsTableExpanded] = useState(true);
+function useDispatchFilter({ allDispatches, en, s }: TopologyRecentDispatchesPanelProps) {
   const [filterMode, setFilterMode] = useState<string>('all');
-
-  const tableContentRef = useRef<HTMLDivElement | null>(null);
-  const tableArrowIconRef = useRef<HTMLSpanElement | null>(null);
-  const tableBodyRef = useRef<HTMLDivElement | null>(null);
   const errorBadgeRef = useRef<HTMLSpanElement | null>(null);
-  const isFirstRender = useRef(true);
-  const previousTableExpanded = useRef(isTableExpanded);
-
   const strategyFacets = useMemo(() => {
     const counts = new Map<string, number>();
     for (const d of allDispatches) {
@@ -142,22 +113,15 @@ export const TopologyRecentDispatchesPanel: React.FC<TopologyRecentDispatchesPan
     return opts;
   }, [allDispatches.length, effectiveFilterMode, en, errorCount, s, showStrategyFacetsInFilter, strategyFacets]);
 
-  const handleToggleTable = () => {
-    setIsTableExpanded((prev) => {
-      const next = !prev;
-      onLayoutMotion?.(320);
-      return next;
-    });
-  };
+  return { strategyFacets, effectiveFilterMode, errorCount, displayDispatches, showStrategyFacetsInFilter,
+    filterSegmentOptions, errorBadgeRef, setFilterMode };
+}
 
-  const handleFilterSelect = (mode: string) => {
-    setFilterMode(mode);
-    if (!isTableExpanded) {
-      setIsTableExpanded(true);
-      onLayoutMotion?.(320);
-    }
-  };
-
+function useTableExpansion(isTableExpanded: boolean, reducedMotion: boolean) {
+  const tableContentRef = useRef<HTMLDivElement | null>(null);
+  const tableArrowIconRef = useRef<HTMLSpanElement | null>(null);
+  const isFirstRender = useRef(true);
+  const previousTableExpanded = useRef(isTableExpanded);
   useLayoutEffect(() => {
     const arrow = tableArrowIconRef.current;
     if (!arrow) return;
@@ -239,6 +203,16 @@ export const TopologyRecentDispatchesPanel: React.FC<TopologyRecentDispatchesPan
     };
   }, [isTableExpanded, reducedMotion]);
 
+  useEffect(() => {
+    isFirstRender.current = false;
+  }, []);
+  return { tableContentRef, tableArrowIconRef };
+}
+
+function useDispatchListMotion({ listMode, density }: TopologyRecentDispatchesPanelProps,
+  { displayDispatches, effectiveFilterMode, errorCount, errorBadgeRef }: ReturnType<typeof useDispatchFilter>,
+  isTableExpanded: boolean, reducedMotion: boolean) {
+  const tableBodyRef = useRef<HTMLDivElement | null>(null);
   const dispatchItemKeys = useMemo(() => displayDispatches.map((d) => d.id), [displayDispatches]);
   useSmoothListMotion({
     containerRef: tableBodyRef,
@@ -261,10 +235,13 @@ export const TopologyRecentDispatchesPanel: React.FC<TopologyRecentDispatchesPan
     };
   }, [errorCount, reducedMotion]);
 
-  useEffect(() => {
-    isFirstRender.current = false;
-  }, []);
+  return tableBodyRef;
+}
 
+function dispatchHeader({ density, onDensityChange, listMode, onListModeChange, en, s, onViewAllLogs }: TopologyRecentDispatchesPanelProps,
+  { effectiveFilterMode, filterSegmentOptions, showStrategyFacetsInFilter, strategyFacets }: ReturnType<typeof useDispatchFilter>,
+  isTableExpanded: boolean, tableArrowIconRef: React.RefObject<HTMLSpanElement | null>, handleToggleTable: () => void,
+  handleFilterSelect: (mode: string) => void) {
   const tableCollapseButton = (
     <button
       type="button"
@@ -285,69 +262,99 @@ export const TopologyRecentDispatchesPanel: React.FC<TopologyRecentDispatchesPan
 
   return (
     <div
+      className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2.5 ${
+        isTableExpanded ? 'border-b border-[var(--md-sys-color-outline-variant)]/70' : ''
+      } text-xs`}
+    >
+      <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+        <span className="font-bold text-[var(--studio-text-primary)] text-[13px] tracking-tight shrink-0">
+          {s.dispatchTableTitle || '最近调度记录'}
+        </span>
+
+        <StudioSegmented<string>
+          size="sm"
+          value={effectiveFilterMode}
+          onChange={handleFilterSelect}
+          aria-label={s.dispatchTableTitle || '最近调度记录筛选'}
+          options={filterSegmentOptions}
+        />
+
+        {!showStrategyFacetsInFilter && strategyFacets.length === 1 && (
+          <span
+            title={
+              en
+                ? `Current routing strategy: ${strategyFacets[0].label}`
+                : `当前调度策略：${strategyFacets[0].label}`
+            }
+            className="inline-flex items-center gap-1 rounded-md bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_48%,transparent)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--studio-text-tertiary)] select-none"
+          >
+            <GitBranch size={11} className="shrink-0 opacity-75" />
+            <span>{strategyFacets[0].label}</span>
+          </span>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <ActivityViewMenuButton
+          density={density}
+          onDensityChange={onDensityChange}
+          listMode={listMode}
+          onListModeChange={onListModeChange}
+          en={en}
+          align="right"
+          s={s}
+        />
+
+        {onViewAllLogs && (
+          <>
+            <span className="h-4 w-px bg-[var(--md-sys-color-outline-variant)]/65 mx-0.5 shrink-0" />
+            <button
+              type="button"
+              onClick={onViewAllLogs}
+              className="flex h-8 items-center gap-1 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_80%,transparent)] bg-[var(--md-sys-color-surface)] px-2.5 text-xs font-semibold text-[var(--studio-text-accent)] hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_48%,transparent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_6%,var(--md-sys-color-surface))] transition-colors cursor-pointer active:scale-95"
+            >
+              <span>{s.dispatchTableOpenAll || '查看更多日志 ↗'}</span>
+            </button>
+          </>
+        )}
+        {tableCollapseButton}
+      </div>
+    </div>
+  );
+}
+
+export const TopologyRecentDispatchesPanel: React.FC<TopologyRecentDispatchesPanelProps> = (props) => {
+  const { logMap, sessionTitleMap, sessionWorkspaceMap, streamLabels, density, listMode, en, effectivePrivacy,
+    config, officialCatalog, copiedSessionId, s, onCopySessionId, onInspectLog, onLayoutMotion } = props;
+  const reducedMotion = useReducedMotion();
+  const [isTableExpanded, setIsTableExpanded] = useState(true);
+  const filter = useDispatchFilter(props);
+  const { displayDispatches, setFilterMode } = filter;
+  const { tableContentRef, tableArrowIconRef } = useTableExpansion(isTableExpanded, reducedMotion);
+  const tableBodyRef = useDispatchListMotion(props, filter, isTableExpanded, reducedMotion);
+  const handleToggleTable = () => {
+    setIsTableExpanded((prev) => {
+      const next = !prev;
+      onLayoutMotion?.(320);
+      return next;
+    });
+  };
+
+  const handleFilterSelect = (mode: string) => {
+    setFilterMode(mode);
+    if (!isTableExpanded) {
+      setIsTableExpanded(true);
+      onLayoutMotion?.(320);
+    }
+  };
+
+  return (
+    <div
       data-dispatch-table="true"
       className="border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface)_96%,transparent)] select-text"
     >
       <div className="w-full">
-        <div
-          className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2.5 ${
-            isTableExpanded ? 'border-b border-[var(--md-sys-color-outline-variant)]/70' : ''
-          } text-xs`}
-        >
-          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-            <span className="font-bold text-[var(--studio-text-primary)] text-[13px] tracking-tight shrink-0">
-              {s.dispatchTableTitle || '最近调度记录'}
-            </span>
-
-            <StudioSegmented<string>
-              size="sm"
-              value={effectiveFilterMode}
-              onChange={handleFilterSelect}
-              aria-label={s.dispatchTableTitle || '最近调度记录筛选'}
-              options={filterSegmentOptions}
-            />
-
-            {!showStrategyFacetsInFilter && strategyFacets.length === 1 && (
-              <span
-                title={
-                  en
-                    ? `Current routing strategy: ${strategyFacets[0].label}`
-                    : `当前调度策略：${strategyFacets[0].label}`
-                }
-                className="inline-flex items-center gap-1 rounded-md bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_48%,transparent)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--studio-text-tertiary)] select-none"
-              >
-                <GitBranch size={11} className="shrink-0 opacity-75" />
-                <span>{strategyFacets[0].label}</span>
-              </span>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <ActivityViewMenuButton
-              density={density}
-              onDensityChange={onDensityChange}
-              listMode={listMode}
-              onListModeChange={onListModeChange}
-              en={en}
-              align="right"
-              s={s}
-            />
-
-            {onViewAllLogs && (
-              <>
-                <span className="h-4 w-px bg-[var(--md-sys-color-outline-variant)]/65 mx-0.5 shrink-0" />
-                <button
-                  type="button"
-                  onClick={onViewAllLogs}
-                  className="flex h-8 items-center gap-1 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_80%,transparent)] bg-[var(--md-sys-color-surface)] px-2.5 text-xs font-semibold text-[var(--studio-text-accent)] hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_48%,transparent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_6%,var(--md-sys-color-surface))] transition-colors cursor-pointer active:scale-95"
-                >
-                  <span>{s.dispatchTableOpenAll || '查看更多日志 ↗'}</span>
-                </button>
-              </>
-            )}
-            {tableCollapseButton}
-          </div>
-        </div>
+        {dispatchHeader(props, filter, isTableExpanded, tableArrowIconRef, handleToggleTable, handleFilterSelect)}
 
         <div ref={tableContentRef} className="@container">
           {displayDispatches.length > 0 ? (

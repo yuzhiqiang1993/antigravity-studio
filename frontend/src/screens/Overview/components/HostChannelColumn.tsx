@@ -1,5 +1,4 @@
-import React, { useState, useLayoutEffect, useRef } from 'react';
-import gsap from 'gsap';
+import React from 'react';
 import {
   Download,
   FolderSearch,
@@ -7,77 +6,22 @@ import {
   Power,
   Play,
   Link,
-  Plus,
-  ChevronDown,
   Loader2,
 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { useOverviewStore } from '../../../stores/useOverviewStore';
 import type { HostDetailedStatus } from '../../../types';
-import type { HostKey } from '../../../domain/topology/types';
-import {
-  HOST_ICON_SRC,
-  HOST_DOWNLOAD_URL,
-  HOST_OFFICIAL_URL,
-  CLI_LAUNCH_COMMAND,
-} from '../../../domain/topology/types';
-import { DEFAULT_GATEWAY_PORT } from '../../../utils/gatewayPort';
+import { HOST_ICON_SRC, type HostKey } from '../../../domain/topology/types';
+import { getHostMeta } from '../../../domain/overview/hostMeta';
+import { SORTED_HOST_KEYS, classifyHostChannels } from '../../../domain/overview/hostTraffic';
 import { hostBrandColor } from './hostTheme';
-import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import type { TopologyMotionScheduler } from './TopologyCardMotion';
 import { HostChannelBayItem } from './HostChannelBayItem';
+import { IdleHostDrawer } from './IdleHostDrawer';
 
-export const SORTED_HOST_KEYS: HostKey[] = ['app', 'extension', 'ide', 'cli'];
+export { SORTED_HOST_KEYS };
 
-export function getCliInstallCommand(platform?: string): string | null {
-  return platform === 'darwin' || platform === 'linux'
-    ? 'curl -fsSL https://antigravity.google/install.sh | bash'
-    : null;
-}
-
-export function getCliLaunchCommand(actualPort: number): string {
-  return actualPort > 0 && actualPort !== DEFAULT_GATEWAY_PORT
-    ? `CLOUD_CODE_URL=http://127.0.0.1:${actualPort} agy-studio --dangerously-skip-permissions`
-    : CLI_LAUNCH_COMMAND;
-}
-
-export function getHostMeta(hostKey: HostKey, s: any) {
-  switch (hostKey) {
-    case 'app':
-      return {
-        title: 'Antigravity App',
-        downloadUrl: HOST_DOWNLOAD_URL.app,
-        officialUrl: HOST_OFFICIAL_URL.app,
-        desc: s.hostAppSubtitle || '官方桌面客户端 · 原生运行',
-        onboardingDesc: s.hostAppOnboardingShort || '支持官方客户端直接接入',
-      };
-    case 'extension':
-      return {
-        title: 'Antigravity for VS Code',
-        downloadUrl: HOST_DOWNLOAD_URL.extension,
-        officialUrl: HOST_OFFICIAL_URL.extension,
-        desc: s.hostExtensionSubtitle || 'VS Code 插件 · 实时拦截',
-        onboardingDesc: s.hostExtensionOnboardingShort || '支持官方插件直接转发',
-      };
-    case 'cli':
-      return {
-        title: 'Antigravity CLI',
-        downloadUrl: HOST_DOWNLOAD_URL.cli,
-        officialUrl: HOST_OFFICIAL_URL.cli,
-        desc: s.hostCliSubtitle || '命令行终端工具 · 守护进程',
-        onboardingDesc: s.hostCliOnboardingShort || '终端里直接用的命令行版本',
-      };
-    case 'ide':
-    default:
-      return {
-        title: 'Antigravity IDE',
-        downloadUrl: HOST_DOWNLOAD_URL.ide,
-        officialUrl: HOST_OFFICIAL_URL.ide,
-        desc: s.hostIdeSubtitle || '官方定制 IDE · 深度集成',
-        onboardingDesc: s.hostIdeOnboardingShort || '官方独立 IDE 版本',
-      };
-  }
-}
+export { getHostMeta, getCliInstallCommand, getCliLaunchCommand } from '../../../domain/overview/hostMeta';
 
 export interface HostChannelColumnProps {
   hosts: HostDetailedStatus[];
@@ -99,6 +43,56 @@ export interface HostChannelColumnProps {
   onRequestHover?: (requestId: string | null) => void;
   onMotion?: TopologyMotionScheduler;
   className?: string;
+}
+
+function HostDiscoveryPanel({ isDetecting, onRefresh, children }: {
+  isDetecting: boolean;
+  onRefresh: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className="rounded-xl border border-dashed border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-lowest)_84%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_78%,transparent)] p-2.5 select-none shadow-2xs relative overflow-hidden"
+    >
+      <div className="flex items-center justify-between pb-2 mb-2 border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]">
+        <div className="flex items-center gap-1.5">
+          <Link size={13} className="text-[var(--studio-text-accent)]" />
+          <span className="text-xs font-semibold text-[var(--studio-text-primary)]">
+            接入本地开发工具
+          </span>
+          {isDetecting && (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-semibold studio-badge-info border">
+              <Loader2 size={8} className="animate-spin text-[var(--studio-badge-info-fg)]" />
+              <span>检测中</span>
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          disabled={isDetecting}
+          onClick={onRefresh}
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-[var(--studio-text-tertiary)] hover:text-[var(--studio-text-accent)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+          title="重新检测本地开发工具安装状态"
+        >
+          <RotateCw
+            size={10}
+            className={isDetecting ? 'animate-spin text-[var(--studio-text-accent)]' : ''}
+          />
+          <span>{isDetecting ? '检测中…' : '检测'}</span>
+        </button>
+      </div>
+
+      {isDetecting && (
+        <div className="relative -mt-2 mb-2 h-0.5 w-full overflow-hidden bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_55%,transparent)] rounded-full">
+          <div className="h-full w-2/5 rounded-full bg-[var(--md-sys-color-primary)] studio-progress-indeterminate" />
+        </div>
+      )}
+
+      <div className="flex flex-col gap-1.5">
+        {children}
+      </div>
+    </div>
+  );
 }
 
 export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
@@ -126,155 +120,28 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
   const hostsLoaded = useOverviewStore((state) => state.hostsLoaded);
   const hostsError = useOverviewStore((state) => state.hostsError);
   const missingHostStatus = hostsError || hostsLoaded ? s.commonUnknown : s.hostStatusChecking;
-  const [showIdleExpanded, setShowIdleExpanded] = useState(false);
   const isBusy = !!operatingHost;
   const isDetecting = !hostsLoaded || Boolean(refreshingHost);
 
-  // 映射 hostKey -> HostDetailedStatus
-  const hostMap = React.useMemo(() => {
-    const map: Record<string, HostDetailedStatus | undefined> = {};
-    (hosts ?? []).forEach((h) => {
-      const type = (h.type || '').toLowerCase();
-      if (type === 'app' || type === 'standalone_app' || type.includes('app')) map.app = h;
-      else if (type === 'extension' || type === 'vscode' || type.includes('extension')) map.extension = h;
-      else if (type === 'cli') map.cli = h;
-      else if (type === 'ide') map.ide = h;
-    });
-    return map;
-  }, [hosts]);
+  const { hostMap, connectedKeys, idleKeys } = React.useMemo(
+    () => classifyHostChannels(hosts, activeSessionCounts), [hosts, activeSessionCounts],
+  );
 
-  // 判断是否为已接入拓扑网络的宿主
-  const isManaged = (h?: HostDetailedStatus) =>
-    h?.integration_state === 'MANAGED' && h?.configuration_state !== 'NEEDS_UPDATE';
-
-  // 1. 已接入 / 有活跃流量的通道列表
-  const connectedKeys = React.useMemo(() => {
-    return SORTED_HOST_KEYS.filter((key) => {
-      const h = hostMap[key];
-      const activeCount = activeSessionCounts[key] ?? 0;
-      return isManaged(h) || activeCount > 0;
-    });
-  }, [hostMap, activeSessionCounts]);
-
-  // 2. 待接入（闲置/官方直连/未安装）的通道列表
-  const idleKeys = React.useMemo(() => {
-    return SORTED_HOST_KEYS.filter((key) => !connectedKeys.includes(key));
-  }, [connectedKeys]);
-
-  // 3. 抽屉手风琴折叠展开与子项交错入场 (GSAP Core 驱动)
-  const drawerRef = useRef<HTMLDivElement | null>(null);
-  const drawerContentRef = useRef<HTMLDivElement | null>(null);
-  const arrowIconRef = useRef<SVGSVGElement | null>(null);
-  const previousDrawerExpanded = useRef(showIdleExpanded);
-  const reducedMotion = useReducedMotion();
-
-  useLayoutEffect(() => {
-    const el = drawerRef.current;
-    const arrow = arrowIconRef.current;
-    if (!el) return;
-
-    const children = Array.from(drawerContentRef.current?.children ?? []);
-    const changed = previousDrawerExpanded.current !== showIdleExpanded;
-    previousDrawerExpanded.current = showIdleExpanded;
-    if (!changed || reducedMotion) {
-      if (!showIdleExpanded) {
-        gsap.set(el, { height: 0, autoAlpha: 0, display: 'none', overflow: 'hidden' });
-        if (arrow) gsap.set(arrow, { rotation: 0 });
-      } else {
-        gsap.set(el, { height: 'auto', autoAlpha: 1, display: 'block', overflow: 'visible' });
-        if (arrow) gsap.set(arrow, { rotation: 180 });
-      }
-      gsap.set(children, { y: 0, autoAlpha: 1 });
-      return;
-    }
-
-    if (showIdleExpanded) {
-      if (arrow) {
-        gsap.to(arrow, {
-          rotation: 180,
-          duration: 0.28,
-          ease: 'power2.out',
-          overwrite: 'auto',
-        });
-      }
-
-      el.style.display = 'block';
-      el.style.overflow = 'hidden';
-      gsap.set(el, { height: 'auto', autoAlpha: 0 });
-      const targetHeight = el.scrollHeight;
-      gsap.set(el, { height: 0, autoAlpha: 0 });
-
-      onMotion?.(320);
-
-      gsap.to(el, {
-        height: targetHeight,
-        autoAlpha: 1,
-        duration: 0.32,
-        ease: 'power3.out',
-        overwrite: 'auto',
-        onComplete: () => {
-          if (drawerRef.current) {
-            drawerRef.current.style.height = 'auto';
-            drawerRef.current.style.overflow = 'visible';
-          }
-        },
-      });
-
-      if (drawerContentRef.current) {
-        const children = Array.from(drawerContentRef.current.children);
-        if (children.length > 0) {
-          gsap.fromTo(
-            children,
-            { y: -6, autoAlpha: 0 },
-            {
-              y: 0,
-              autoAlpha: 1,
-              duration: 0.22,
-              stagger: 0.04,
-              delay: 0.04,
-              ease: 'power2.out',
-              overwrite: 'auto',
-              clearProps: 'transform,opacity,visibility',
-            }
-          );
-        }
-      }
-    } else {
-      if (arrow) {
-        gsap.to(arrow, {
-          rotation: 0,
-          duration: 0.28,
-          ease: 'power2.out',
-          overwrite: 'auto',
-        });
-      }
-
-      const currentHeight = el.offsetHeight;
-      el.style.overflow = 'hidden';
-      onMotion?.(260);
-
-      gsap.fromTo(
-        el,
-        { height: currentHeight, autoAlpha: 1 },
-        {
-          height: 0,
-          autoAlpha: 0,
-          duration: 0.26,
-          ease: 'power3.inOut',
-          overwrite: 'auto',
-          onComplete: () => {
-            if (drawerRef.current) {
-              drawerRef.current.style.display = 'none';
-            }
-          },
-        }
-      );
-    }
-    return () => {
-      gsap.killTweensOf([el, ...children, ...(arrow ? [arrow] : [])]);
-      gsap.set(children, { y: 0, autoAlpha: 1 });
-    };
-  }, [showIdleExpanded, onMotion, reducedMotion]);
+  const renderIdleRow = (key: HostKey, compact = false) => (
+    <HostIdleRow
+      key={key}
+      compact={compact}
+      hostKey={key}
+      host={hostMap[key]}
+      missingHostStatus={missingHostStatus}
+      isDark={isDark}
+      operatingHost={operatingHost}
+      isBusy={isBusy}
+      onToggleProxy={onToggleProxy}
+      onControlHost={onControlHost}
+      onConfigurePath={onConfigurePath}
+    />
+  );
 
   return (
     <div className={className ?? 'w-[336px] xl:w-[356px] 2xl:w-[380px] shrink-0 transition-all duration-200'}>
@@ -286,61 +153,9 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
       {/* 活跃接入通道机架列表 */}
       <div>
         {connectedKeys.length === 0 ? (
-          /* 冷启动空态：就地展示 4 路可用客户端卡片，一目了然且绝无弹窗截断 */
-          <div
-            className="rounded-xl border border-dashed border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-lowest)_84%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_78%,transparent)] p-2.5 select-none shadow-2xs relative overflow-hidden"
-          >
-            <div className="flex items-center justify-between pb-2 mb-2 border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]">
-              <div className="flex items-center gap-1.5">
-                <Link size={13} className="text-[var(--studio-text-accent)]" />
-                <span className="text-xs font-semibold text-[var(--studio-text-primary)]">
-                  接入本地开发工具
-                </span>
-                {isDetecting && (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-semibold studio-badge-info border">
-                    <Loader2 size={8} className="animate-spin text-[var(--studio-badge-info-fg)]" />
-                    <span>检测中</span>
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                disabled={isDetecting}
-                onClick={() => onRefreshHost('cli')}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-[var(--studio-text-tertiary)] hover:text-[var(--studio-text-accent)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-                title="重新检测本地开发工具安装状态"
-              >
-                <RotateCw
-                  size={10}
-                  className={isDetecting ? 'animate-spin text-[var(--studio-text-accent)]' : ''}
-                />
-                <span>{isDetecting ? '检测中…' : '检测'}</span>
-              </button>
-            </div>
-
-            {isDetecting && (
-              <div className="relative -mt-2 mb-2 h-0.5 w-full overflow-hidden bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_55%,transparent)] rounded-full">
-                <div className="h-full w-2/5 rounded-full bg-[var(--md-sys-color-primary)] studio-progress-indeterminate" />
-              </div>
-            )}
-
-            <div className="flex flex-col gap-1.5">
-              {SORTED_HOST_KEYS.map((key) => (
-                <HostIdleRow
-                  key={key}
-                  hostKey={key}
-                  host={hostMap[key]}
-                  missingHostStatus={missingHostStatus}
-                  isDark={isDark}
-                  operatingHost={operatingHost}
-                  isBusy={isBusy}
-                  onToggleProxy={onToggleProxy}
-                  onControlHost={onControlHost}
-                  onConfigurePath={onConfigurePath}
-                />
-              ))}
-            </div>
-          </div>
+          <HostDiscoveryPanel isDetecting={isDetecting} onRefresh={() => onRefreshHost('cli')}>
+            {SORTED_HOST_KEYS.map((key) => renderIdleRow(key))}
+          </HostDiscoveryPanel>
         ) : (
           <div className="grid grid-cols-1 gap-2 w-full">
             {connectedKeys.map((key) => (
@@ -373,92 +188,15 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
       </div>
 
       {/* 已接入时：底部轻量把手与就地抽屉 (就地折叠展开，杜绝 absolute 浮窗截断) */}
-      {connectedKeys.length > 0 && idleKeys.length > 0 && (
-        <div className="mt-2 w-full min-w-0 rounded-xl border border-dashed border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-low)_74%,transparent)] overflow-hidden shadow-2xs">
-          <div className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] transition-colors">
-            <button
-              type="button"
-              onClick={() => setShowIdleExpanded((prev) => !prev)}
-              className="flex-1 flex items-center gap-1.5 min-w-0 overflow-hidden text-left text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] text-[11px] font-medium cursor-pointer group"
-              title="接入其他未接入的开发工具"
-            >
-              <Plus size={12} className="text-[var(--studio-text-tertiary)] group-hover:text-[var(--studio-text-accent)] transition-colors shrink-0" />
-              <span className="shrink-0 whitespace-nowrap">接入其他工具</span>
-              {idleKeys.some((k) => hostMap[k]?.has_update) ? (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-semibold studio-badge-warning border shrink-0 whitespace-nowrap">
-                  <span>↑ 有新版本</span>
-                </span>
-              ) : idleKeys.some((k) => hostMap[k]?.is_running) ? (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-semibold studio-badge-active border shrink-0 whitespace-nowrap">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-active-dot)]" />
-                  <span>有运行中工具</span>
-                </span>
-              ) : (
-                <span className="min-w-0 truncate text-[10px] text-[var(--studio-text-muted)] font-mono">
-                  ({idleKeys.map((k) => getHostMeta(k, s).title.replace('Antigravity ', '')).join(', ')})
-                </span>
-              )}
-            </button>
-            <div className="flex items-center gap-1 shrink-0 ml-1">
-              <button
-                type="button"
-                disabled={isDetecting}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRefreshHost(idleKeys[0] ?? 'cli');
-                }}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-[var(--studio-text-tertiary)] hover:text-[var(--studio-text-accent)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-                title="重新检测宿主安装与版本更新状态"
-              >
-                <RotateCw
-                  size={10}
-                  className={isDetecting ? 'animate-spin text-[var(--studio-text-accent)]' : ''}
-                />
-                <span>{isDetecting ? '检测中…' : '检测'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowIdleExpanded((prev) => !prev)}
-                className="p-0.5 text-[var(--studio-text-tertiary)] hover:text-[var(--studio-text-accent)] transition-colors cursor-pointer"
-                aria-label="展开或收起其他工具"
-              >
-                <ChevronDown
-                  ref={arrowIconRef}
-                  size={12}
-                  className="shrink-0"
-                />
-              </button>
-            </div>
-          </div>
-
-          {/* 就地展开的轻量抽屉列表 (在文档流内自适应自然展开，无需限高与滚动条，GSAP 驱动平滑手风琴折叠展开) */}
-          <div
-            ref={drawerRef}
-            style={{ height: 0, opacity: 0, display: 'none', overflow: 'hidden' }}
-          >
-            <div
-              ref={drawerContentRef}
-              className="px-2 pb-2 pt-1.5 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] flex flex-col gap-1.5"
-            >
-              {idleKeys.map((idleKey) => (
-                <HostIdleRow
-                  key={idleKey}
-                  hostKey={idleKey}
-                  host={hostMap[idleKey]}
-                  missingHostStatus={missingHostStatus}
-                  isDark={isDark}
-                  operatingHost={operatingHost}
-                  isBusy={isBusy}
-                  compact={true}
-                  onToggleProxy={onToggleProxy}
-                  onControlHost={onControlHost}
-                  onConfigurePath={onConfigurePath}
-                />
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+      <IdleHostDrawer
+        idleKeys={connectedKeys.length ? idleKeys : []}
+        hostMap={hostMap}
+        isDetecting={isDetecting}
+        onRefreshHost={onRefreshHost}
+        onMotion={onMotion}
+      >
+        {connectedKeys.length > 0 && idleKeys.map((key) => renderIdleRow(key, true))}
+      </IdleHostDrawer>
     </div>
   );
 };
@@ -474,6 +212,63 @@ interface HostIdleRowProps {
   onToggleProxy: HostChannelColumnProps['onToggleProxy'];
   onControlHost: HostChannelColumnProps['onControlHost'];
   onConfigurePath?: HostChannelColumnProps['onConfigurePath'];
+}
+
+function IdleHostIdentity({ hostKey, host, isDark, compact, meta }:
+  Pick<HostIdleRowProps, 'hostKey' | 'host' | 'isDark' | 'compact'> & { meta: ReturnType<typeof getHostMeta> }
+) {
+  const brand = hostBrandColor(hostKey, isDark);
+  const version = host?.version;
+  const hasUpdate = Boolean(host?.has_update);
+  const latestVersion = host?.latest_version;
+  const updateUrl = host?.version_update_url || meta.officialUrl;
+  return (
+    <div className="flex items-center gap-2 min-w-0">
+      <span
+        className={`${compact ? 'w-5 h-5' : 'w-6 h-6'} rounded-md border flex items-center justify-center shrink-0 ${
+          !host?.is_installed && host ? 'opacity-70' : ''
+        }`}
+        style={{
+          backgroundColor: isDark ? `${brand}22` : `${brand}12`,
+          borderColor: `${brand}44`,
+        }}
+      >
+        <img
+          src={HOST_ICON_SRC[hostKey]}
+          alt=""
+          className={compact ? 'w-3 h-3' : 'w-3.5 h-3.5'}
+          style={{ filter: isDark && hostKey !== 'extension' ? 'brightness(0) invert(1)' : undefined }}
+        />
+      </span>
+      <div className="flex items-center gap-1.5 min-w-0 flex-1">
+        <span
+          className={`font-semibold text-[var(--studio-text-primary)] leading-tight min-w-0 truncate ${
+            compact ? 'text-[11px]' : 'text-[11.5px]'
+          }`}
+          title={meta.title}
+        >
+          {meta.title}
+        </span>
+        {version && (
+          <span className="font-mono text-[9.5px] text-[var(--studio-text-tertiary)] shrink-0 whitespace-nowrap font-normal">
+            {version.startsWith('v') ? version : `v${version}`}
+          </span>
+        )}
+      </div>
+      {hasUpdate && latestVersion && (
+        <a
+          href={updateUrl}
+          target="_blank"
+          rel="noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex items-center gap-0.5 px-1.5 py-px rounded text-[8.5px] font-mono font-bold studio-badge-warning border hover:bg-[var(--studio-badge-warning-hover-bg)] transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
+          title={`发现官方新版本 v${latestVersion.replace(/^v/, '')}，点击前往官网查看或更新 ↗`}
+        >
+          <span>↑ v{latestVersion.replace(/^v/, '')}</span>
+        </a>
+      )}
+    </div>
+  );
 }
 
 const HostIdleRow: React.FC<HostIdleRowProps> = ({
@@ -492,11 +287,6 @@ const HostIdleRow: React.FC<HostIdleRowProps> = ({
   const meta = getHostMeta(hostKey, s);
   const isInstalled = host?.is_installed ?? false;
   const isRunning = host?.is_running ?? false;
-  const brand = hostBrandColor(hostKey, isDark);
-  const version = host?.version;
-  const hasUpdate = Boolean(host?.has_update);
-  const latestVersion = host?.latest_version;
-  const updateUrl = host?.version_update_url || meta.officialUrl;
   const isChecking = !host && missingHostStatus === s.hostStatusChecking;
 
   return (
@@ -507,52 +297,7 @@ const HostIdleRow: React.FC<HostIdleRowProps> = ({
           : 'px-2.5 py-2 border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_72%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-lowest)_88%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_66%,transparent)] hover:border-[var(--md-sys-color-outline)]'
       }`}
     >
-      {/* 上行：图标 + 完整宿主名称 + 版本 + 可选更新角标，避免与右侧按钮争抢横向空间 */}
-      <div className="flex items-center gap-2 min-w-0">
-        <span
-          className={`${compact ? 'w-5 h-5' : 'w-6 h-6'} rounded-md border flex items-center justify-center shrink-0 ${
-            !isInstalled && host ? 'opacity-70' : ''
-          }`}
-          style={{
-            backgroundColor: isDark ? `${brand}22` : `${brand}12`,
-            borderColor: `${brand}44`,
-          }}
-        >
-          <img
-            src={HOST_ICON_SRC[hostKey]}
-            alt=""
-            className={compact ? 'w-3 h-3' : 'w-3.5 h-3.5'}
-            style={{ filter: isDark && hostKey !== 'extension' ? 'brightness(0) invert(1)' : undefined }}
-          />
-        </span>
-        <div className="flex items-center gap-1.5 min-w-0 flex-1">
-          <span
-            className={`font-semibold text-[var(--studio-text-primary)] leading-tight min-w-0 truncate ${
-              compact ? 'text-[11px]' : 'text-[11.5px]'
-            }`}
-            title={meta.title}
-          >
-            {meta.title}
-          </span>
-          {version && (
-            <span className="font-mono text-[9.5px] text-[var(--studio-text-tertiary)] shrink-0 whitespace-nowrap font-normal">
-              {version.startsWith('v') ? version : `v${version}`}
-            </span>
-          )}
-        </div>
-        {hasUpdate && latestVersion && !isChecking && (
-          <a
-            href={updateUrl}
-            target="_blank"
-            rel="noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className="inline-flex items-center gap-0.5 px-1.5 py-px rounded text-[8.5px] font-mono font-bold studio-badge-warning border hover:bg-[var(--studio-badge-warning-hover-bg)] transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs"
-            title={`发现官方新版本 v${latestVersion.replace(/^v/, '')}，点击前往官网查看或更新 ↗`}
-          >
-            <span>↑ v{latestVersion.replace(/^v/, '')}</span>
-          </a>
-        )}
-      </div>
+      <IdleHostIdentity hostKey={hostKey} host={host} isDark={isDark} compact={compact} meta={meta} />
 
       {/* 下行：与名称左对齐的状态描述 + 右对齐的操作组（主 CTA 靠最右对齐） */}
       <div className={`flex items-center justify-between gap-2 min-w-0 ${compact ? 'pl-7' : 'pl-8'}`}>

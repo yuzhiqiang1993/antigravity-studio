@@ -160,6 +160,38 @@ function requestStatus(
   return { isPending: false, statusText, statusTone };
 }
 
+function tickerUsage(session: TopologySession | undefined, log: ActivityLog | undefined) {
+  const totalTokens = nonnegative(log?.total_tokens) ?? nonnegative(session?.tokenCount);
+  const inputTokens = nonnegative(log?.input_tokens);
+  const cacheTokens = nonnegative(log?.cache_read_tokens);
+  const cacheWriteTokens = nonnegative(log?.cache_write_tokens);
+  const logContextSum =
+    inputTokens !== null || cacheTokens !== null || cacheWriteTokens !== null
+      ? (inputTokens ?? 0) + (cacheTokens ?? 0) + (cacheWriteTokens ?? 0)
+      : null;
+  const contextTokens =
+    (logContextSum !== null && logContextSum > 0 ? logContextSum : null) ??
+    nonnegative(session?.contextTokens);
+  const cacheDenom = contextTokens ?? totalTokens;
+  const tokensPerSecond =
+    (log ? activityGenerationTps(log) : null) ?? nonnegative(session?.tokensPerSecond);
+  const firstTokenMs =
+    (log ? activityFirstOutputMs(log) : null) ?? nonnegative(session?.timeToFirstTokenMs);
+  return {
+    inputTokens,
+    outputTokens: nonnegative(log?.output_tokens),
+    cacheReadTokens: cacheTokens,
+    cacheWriteTokens,
+    totalTokens,
+    tokensPerSecond,
+    firstTokenMs,
+    cacheHitPercent: cacheTokens !== null && cacheDenom !== null && cacheDenom > 0
+      ? Math.max(0, Math.min(100, cacheTokens / cacheDenom * 100))
+      : null,
+    contextTokens,
+  };
+}
+
 /** One snapshot per request; the queue, not this builder, decides which requests enter. */
 export function buildTickerAttributions(
   sessions: TopologySession[],
@@ -190,136 +222,113 @@ export function buildTickerAttributions(
     }
   }
 
-  return [...new Set([...live.keys(), ...terminal.keys()])].map((id): TickerAttribution => {
-    const session = live.get(id);
-    const log = terminal.get(id);
-    const metadata = {
-      ...parseMetadata(log?.model_identity_json),
-      ...parseMetadata(log?.extra_metadata_json),
-    };
-    // Keep each identity's meaning: neither requested nor response is a display fallback.
-    const requestedModel = capturedText(metadata.requested_model_id, session?.requestModelId);
-    const runtimeModel = capturedText(metadata.runtime_model_id, session?.runtimeModelId);
-    const upstreamModel = capturedText(metadata.upstream_model_id, metadata.provider_model_id, session?.upstreamModelId);
-    const responseModel = capturedText(metadata.response_model_id, session?.responseModelId);
-    const displayModel = identityDisplayName(metadata) || session?.modelName || runtimeModel
-      || log?.model_id || upstreamModel || requestedModel || (en ? 'Unknown model' : '未知模型');
-    const rawProvider = capturedText(log?.provider_name, session?.providerName);
-    const rawAccount = firstNonBlankText(
-      log?.routed_account_email,
-      session?.accountEmailOrProvider,
-      log?.host_account_email,
-      session?.hostAccountEmail,
-    );
-    const accountKnown = rawAccount.trim() && rawAccount !== rawProvider
-      && !/^(BYOK|官方账号|Official Account)$/i.test(rawAccount.trim());
-    const account = mask(accountKnown ? rawAccount : (en ? 'Account unconfirmed' : '账号待确认'));
-    const provider = mask(rawProvider);
-    const official = log?.is_official_passthrough ?? session?.isOfficial ?? false;
-    const target = official ? account : provider;
-    const rawReason = capturedText(metadata.decision_reason, session?.decisionReason);
-    const relayDisabled = isRelayDisabledReason(rawReason);
-    const strategy = capturedText(metadata.routing_strategy, log?.routing_strategy, session?.routingStrategy);
-    const source = capturedText(log?.client_source, session?.clientSourceName,
-      session?.sourceHost ? HOST_DISPLAY_NAME[session.sourceHost] : undefined);
-    const timestamp = nonnegative(log?.timestamp) ?? nonnegative(session?.startedAtMs) ?? 0;
-    const totalTokens = nonnegative(log?.total_tokens) ?? nonnegative(session?.tokenCount);
-    const inputTokens = nonnegative(log?.input_tokens);
-    const cacheTokens = nonnegative(log?.cache_read_tokens);
-    const cacheWriteTokens = nonnegative(log?.cache_write_tokens);
-    const logContextSum =
-      inputTokens !== null || cacheTokens !== null || cacheWriteTokens !== null
-        ? (inputTokens ?? 0) + (cacheTokens ?? 0) + (cacheWriteTokens ?? 0)
-        : null;
-    const contextTokens =
-      (logContextSum !== null && logContextSum > 0 ? logContextSum : null) ??
-      nonnegative(session?.contextTokens);
-    const cacheDenom = contextTokens ?? totalTokens;
-    const tokensPerSecond =
-      (log ? activityGenerationTps(log) : null) ?? nonnegative(session?.tokensPerSecond);
-    const firstTokenMs =
-      (log ? activityFirstOutputMs(log) : null) ?? nonnegative(session?.timeToFirstTokenMs);
-    const status = requestStatus(session, log, en);
-    const outcome = outcomeReason(log, status, en);
-    const serving = official
+  return [...new Set([...live.keys(), ...terminal.keys()])]
+    .map((id) => describeDispatch(id, live.get(id), terminal.get(id), en, mask))
+    .sort((a, b) => a.timestamp - b.timestamp);
+}
+
+function describeDispatch(id: string, session: TopologySession | undefined, log: ActivityLog | undefined,
+  en: boolean, mask: (text: string) => string): TickerAttribution {
+  const metadata = {
+    ...parseMetadata(log?.model_identity_json),
+    ...parseMetadata(log?.extra_metadata_json),
+  };
+  // Keep each identity's meaning: neither requested nor response is a display fallback.
+  const requestedModel = capturedText(metadata.requested_model_id, session?.requestModelId);
+  const runtimeModel = capturedText(metadata.runtime_model_id, session?.runtimeModelId);
+  const upstreamModel = capturedText(metadata.upstream_model_id, metadata.provider_model_id, session?.upstreamModelId);
+  const responseModel = capturedText(metadata.response_model_id, session?.responseModelId);
+  const displayModel = identityDisplayName(metadata) || session?.modelName || runtimeModel
+    || log?.model_id || upstreamModel || requestedModel || (en ? 'Unknown model' : '未知模型');
+  const rawProvider = capturedText(log?.provider_name, session?.providerName);
+  const rawAccount = firstNonBlankText(
+    log?.routed_account_email,
+    session?.accountEmailOrProvider,
+    log?.host_account_email,
+    session?.hostAccountEmail,
+  );
+  const accountKnown = rawAccount.trim() && rawAccount !== rawProvider
+    && !/^(BYOK|官方账号|Official Account)$/i.test(rawAccount.trim());
+  const account = mask(accountKnown ? rawAccount : (en ? 'Account unconfirmed' : '账号待确认'));
+  const provider = mask(rawProvider);
+  const official = log?.is_official_passthrough ?? session?.isOfficial ?? false;
+  const target = official ? account : provider;
+  const rawReason = capturedText(metadata.decision_reason, session?.decisionReason);
+  const relayDisabled = isRelayDisabledReason(rawReason);
+  const strategy = capturedText(metadata.routing_strategy, log?.routing_strategy, session?.routingStrategy);
+  const source = capturedText(log?.client_source, session?.clientSourceName,
+    session?.sourceHost ? HOST_DISPLAY_NAME[session.sourceHost] : undefined);
+  const timestamp = nonnegative(log?.timestamp) ?? nonnegative(session?.startedAtMs) ?? 0;
+  const status = requestStatus(session, log, en);
+  const outcome = outcomeReason(log, status, en);
+  const serving = official
+    ? accountKnown
+      ? (en ? `Account ${account}` : `账号 ${account}`)
+      : relayDisabled
+        ? (en ? 'Client direct passthrough' : '客户端凭据直连')
+        : (en ? 'Serving account not recorded' : '账号未记录')
+    : provider ? (en ? `Provider ${provider}` : `服务商 ${provider}`) : (en ? 'Provider not recorded' : '服务商未记录');
+  const reason = outcome
+    ? `${outcome} · ${serving}`
+    : official
       ? accountKnown
-        ? (en ? `Account ${account}` : `账号 ${account}`)
+        ? selectionReason(rawReason, target, en)
         : relayDisabled
-          ? (en ? 'Client direct passthrough' : '客户端凭据直连')
-          : (en ? 'Serving account not recorded' : '账号未记录')
-      : provider ? (en ? `Provider ${provider}` : `服务商 ${provider}`) : (en ? 'Provider not recorded' : '服务商未记录');
-    const reason = outcome
-      ? `${outcome} · ${serving}`
-      : official
-        ? accountKnown
-          ? selectionReason(rawReason, target, en)
-          : relayDisabled
-            ? (en ? 'Relay disabled, passing through client credentials' : '未开启账号轮换，按客户端凭据直连')
-            : (en ? 'Serving account not recorded' : '尚未记录账号')
-        : provider
-          ? status.isPending
-            ? (en ? `Calling via ${provider}` : `正在通过 ${provider} 发起请求`)
-            : (en ? `Call completed via ${provider}` : `已通过 ${provider} 完成调用`)
-          : (en ? 'Provider not recorded' : '未记录服务商');
+          ? (en ? 'Relay disabled, passing through client credentials' : '未开启账号轮换，按客户端凭据直连')
+          : (en ? 'Serving account not recorded' : '尚未记录账号')
+      : provider
+        ? status.isPending
+          ? (en ? `Calling via ${provider}` : `正在通过 ${provider} 发起请求`)
+          : (en ? `Call completed via ${provider}` : `已通过 ${provider} 完成调用`)
+        : (en ? 'Provider not recorded' : '未记录服务商');
 
-    const parentSessionId = [metadata.parent_session_id, session?.parentSessionId]
-      .find((value): value is string => typeof value === 'string' && value.trim() !== '')?.trim();
-    const subagentTask = [metadata.subagent_task, session?.subagentTask]
-      .find((value): value is string => typeof value === 'string' && value.trim() !== '')?.trim();
-    const sessionId = [log?.session_id, parentSessionId, session?.sessionId]
-      .find((value): value is string => typeof value === 'string' && value.trim() !== '')?.trim();
-    const sessionTitle = [log?.session_title, session?.sessionTitle]
-      .find((value): value is string => typeof value === 'string' && value.trim() !== '')?.trim();
+  const parentSessionId = [metadata.parent_session_id, session?.parentSessionId]
+    .find((value): value is string => typeof value === 'string' && value.trim() !== '')?.trim();
+  const subagentTask = [metadata.subagent_task, session?.subagentTask]
+    .find((value): value is string => typeof value === 'string' && value.trim() !== '')?.trim();
+  const sessionId = [log?.session_id, parentSessionId, session?.sessionId]
+    .find((value): value is string => typeof value === 'string' && value.trim() !== '')?.trim();
+  const sessionTitle = [log?.session_title, session?.sessionTitle]
+    .find((value): value is string => typeof value === 'string' && value.trim() !== '')?.trim();
 
-    return {
-      id,
-      timestamp,
-      ...status,
-      official,
-      source: mask(source || (en ? 'Unknown source' : '来源未知')),
-      sessionId,
-      parentSessionId,
-      subagentTask,
-      sessionTitle,
-      isSubagent: log?.is_subagent ?? session?.isSubagent ?? false,
-      isRelayed: log?.is_relayed ?? session?.isRelayed ?? false,
-      requestedModel,
-      runtimeModel,
-      displayModel,
-      upstreamModel,
-      responseModel,
-      account,
-      hostAccount: mask(firstNonBlankText(log?.host_account_email, session?.hostAccountEmail)),
-      provider,
-      strategyLabel: mask(strategyLabel(strategy, en, rawReason)),
-      reason,
-      reasonDetail: mask([
-        rawReason && `${en ? 'Selection record' : '选号记录'}: ${rawReason}`,
-        log?.error_message && `${en ? 'Request error' : '请求错误'}: ${log.error_message}`,
-        log?.error_source,
-      ].filter(Boolean).join('\n')),
-      durationMs: nonnegative(log?.duration_ms) ?? nonnegative((session?.elapsedSeconds ?? 0) * 1000) ?? 0,
-      contextTokens,
-      contextBreakdown:
-        (metadata.context_breakdown as ContextBreakdown | undefined) ??
-        session?.contextBreakdown ??
-        null,
-      inputTokens,
-      outputTokens: nonnegative(log?.output_tokens),
-      cacheReadTokens: cacheTokens,
-      cacheWriteTokens,
-      totalTokens,
-      tokensPerSecond,
-      firstTokenMs,
-      cacheHitPercent: cacheTokens !== null && cacheDenom !== null && cacheDenom > 0
-        ? Math.max(0, Math.min(100, cacheTokens / cacheDenom * 100))
-        : null,
-      timeStr: formatClockTime(timestamp),
-      phase: session?.phase,
-      actionKind: session?.actionKind,
-      actionLabel: session?.actionLabel,
-      toolCallName: log?.tool_call_name ?? session?.toolCallName,
-      actionTarget: session?.actionTarget,
-    };
-  }).sort((a, b) => a.timestamp - b.timestamp);
+  return {
+    id,
+    timestamp,
+    ...status,
+    official,
+    source: mask(source || (en ? 'Unknown source' : '来源未知')),
+    sessionId,
+    parentSessionId,
+    subagentTask,
+    sessionTitle,
+    isSubagent: log?.is_subagent ?? session?.isSubagent ?? false,
+    isRelayed: log?.is_relayed ?? session?.isRelayed ?? false,
+    requestedModel,
+    runtimeModel,
+    displayModel,
+    upstreamModel,
+    responseModel,
+    account,
+    hostAccount: mask(firstNonBlankText(log?.host_account_email, session?.hostAccountEmail)),
+    provider,
+    strategyLabel: mask(strategyLabel(strategy, en, rawReason)),
+    reason,
+    reasonDetail: mask([
+      rawReason && `${en ? 'Selection record' : '选号记录'}: ${rawReason}`,
+      log?.error_message && `${en ? 'Request error' : '请求错误'}: ${log.error_message}`,
+      log?.error_source,
+    ].filter(Boolean).join('\n')),
+    durationMs: nonnegative(log?.duration_ms) ?? nonnegative((session?.elapsedSeconds ?? 0) * 1000) ?? 0,
+    ...tickerUsage(session, log),
+    contextBreakdown:
+      (metadata.context_breakdown as ContextBreakdown | undefined) ??
+      session?.contextBreakdown ??
+      null,
+    timeStr: formatClockTime(timestamp),
+    phase: session?.phase,
+    actionKind: session?.actionKind,
+    actionLabel: session?.actionLabel,
+    toolCallName: log?.tool_call_name ?? session?.toolCallName,
+    actionTarget: session?.actionTarget,
+  };
 }

@@ -167,14 +167,11 @@ function resolveSessionQuotaKey(
   return `${(session.accountEmailOrProvider || '').toLowerCase().trim()}@@${groupKey}`;
 }
 
-/** 将活跃会话列表按 (宿主, 账号, 模型) 聚合为目标卡片列表 */
-export function aggregateByAccountAndModel(
+function latestQuotasByGroup(
   sessions: TopologySession[],
   accounts?: AccountInfo[],
   quotas?: Record<string, AccountQuotaSnapshot>,
-): TargetCardNode[] {
-  if (sessions.length === 0) return [];
-
+) {
   // 1. 扫描当前同屏所有会话，按 (账号邮箱, 模型分组) 建立最新会话配额映射。
   const latestSessionQuotaMap = new Map<string, ResolvedModelQuota>();
   const sortedSessions = [...sessions].sort((a, b) => b.startedAtMs - a.startedAtMs);
@@ -200,7 +197,10 @@ export function aggregateByAccountAndModel(
       });
     }
   }
+  return latestSessionQuotaMap;
+}
 
+function groupSessionsByTarget(sessions: TopologySession[]) {
   const groups = new Map<string, TopologySession[]>();
   for (const session of sessions) {
     const key = targetCardKey(session);
@@ -208,9 +208,20 @@ export function aggregateByAccountAndModel(
     if (bucket) bucket.push(session);
     else groups.set(key, [session]);
   }
+  return groups;
+}
 
+/** 将活跃会话列表按 (宿主, 账号, 模型) 聚合为目标卡片列表 */
+export function aggregateByAccountAndModel(
+  sessions: TopologySession[],
+  accounts?: AccountInfo[],
+  quotas?: Record<string, AccountQuotaSnapshot>,
+): TargetCardNode[] {
+  if (sessions.length === 0) return [];
+
+  const latestSessionQuotaMap = latestQuotasByGroup(sessions, accounts, quotas);
   const result: TargetCardNode[] = [];
-  groups.forEach((list, key) => {
+  groupSessionsByTarget(sessions).forEach((list, key) => {
     const first = list[0];
     const totalTokens = list.map((s) => s.tokenCount).filter((v): v is number => v !== null && v !== undefined);
     const contextTokensList = list.map((s) => s.contextTokens).filter((v): v is number => v !== null && v !== undefined && v > 0);

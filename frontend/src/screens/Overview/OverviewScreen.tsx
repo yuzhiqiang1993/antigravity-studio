@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from "react";
+import React, { useState, useRef } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import type {
   AccountInfo,
@@ -25,7 +25,7 @@ import { useModelStore } from "../../stores/useModelStore";
 import { usePrivacyStore } from "../../stores/usePrivacyStore";
 import { useIsDarkTheme } from "../../hooks/useIsDarkTheme";
 import { useTranslation } from "../../i18n";
-import type { HostKey } from "../../domain/topology/types";
+import { HOST_DISPLAY_NAME, type HostKey } from "../../domain/topology/types";
 
 interface OverviewScreenProps {
   summary?: SystemSummary | null;
@@ -36,6 +36,90 @@ interface OverviewScreenProps {
   config?: any;
   onRefresh?: () => void;
   onNavigateTab?: (tab: any) => void;
+}
+import { useHostDetection, useHostOperations } from './useOverviewHostControls';
+
+function OverviewHeader({ s, isPrivacyMode, togglePrivacyMode, onOpen }: {
+  s: ReturnType<typeof useTranslation>['s']; isPrivacyMode: boolean; togglePrivacyMode: () => void; onOpen: () => void;
+}) {
+  return (
+    <div
+      className="shrink-0 px-8 pt-7 pb-3 z-20 cursor-default select-none app-region-drag"
+      data-app-region="drag"
+      style={dragRegionStyle}
+    >
+      <div className="flex items-center justify-between min-h-[36px]">
+        <h1 className="text-2xl font-bold text-[var(--studio-text-accent)] tracking-tight select-none">{s.navOverview}</h1>
+        <div
+          className="flex items-center gap-2 app-region-no-drag"
+          data-app-region="no-drag"
+          style={noDragStyle}
+        >
+          <HostComposerCdpHeaderControl
+            onOpenDialog={onOpen}
+          />
+          <button
+            type="button"
+            style={noDragStyle}
+            onClick={togglePrivacyMode}
+            className={`text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 ${
+              isPrivacyMode
+                ? 'bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] border-[var(--studio-badge-active-border)] shadow-2xs'
+                : 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] border-[var(--md-sys-color-outline-variant)]'
+            }`}
+            title={isPrivacyMode ? (s.privacyModeTooltipOn || '退出隐私模式（显示完整项目、会话与账号）') : (s.privacyModeTooltipOff || '开启隐私脱敏模式（脱敏项目、会话与账号，方便截图分享）')}
+          >
+            {isPrivacyMode ? <EyeOff size={14} className="text-[var(--studio-badge-active-fg)]" /> : <Eye size={14} />}
+            <span>{isPrivacyMode ? (s.privacyModeOn || '隐私模式已开') : (s.privacyModeOff || '隐私模式')}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function useHostPathDialog(config: OverviewScreenProps['config'], hostMap: Record<string, HostDetailedStatus | undefined>,
+  onRefresh: () => void, t: ReturnType<typeof useTranslation>['t']) {
+  const [customPathDialogState, setCustomPathDialogState] = useState<{
+    key: HostKey;
+    title: string;
+    path: string;
+    detectedPath?: string;
+  } | null>(null);
+  const configurePath = (k: HostKey, title = HOST_DISPLAY_NAME[k]) => {
+    const currentCustomPath =
+      (config?.custom_host_paths as any)?.[k] || hostMap[k]?.custom_path || "";
+    const detectedPath = hostMap[k]?.install_path || "";
+    setCustomPathDialogState({
+      key: k,
+      title: title,
+      path: currentCustomPath,
+      detectedPath,
+    });
+  };
+  const dialog = customPathDialogState && (
+    <CustomHostPathDialog
+      hostKey={customPathDialogState.key}
+      hostTitle={customPathDialogState.title}
+      initialPath={customPathDialogState.path}
+      detectedPath={customPathDialogState.detectedPath}
+      onSave={async (newPath) => {
+        const currentPaths = { ...(config?.custom_host_paths || {}) };
+        if (newPath) {
+          currentPaths[customPathDialogState.key] = newPath;
+        } else {
+          delete currentPaths[customPathDialogState.key];
+        }
+        if (config) {
+          await StudioApi.saveConfig({ ...config, custom_host_paths: currentPaths });
+          notify.success(t('overviewHostPathUpdated'));
+          onRefresh();
+        }
+      }}
+      onDismiss={() => setCustomPathDialogState(null)}
+    />
+  );
+  return { configurePath, dialog };
 }
 
 export const OverviewScreen: React.FC<OverviewScreenProps> = ({
@@ -56,182 +140,21 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   const summary = propSummary ?? storeSummary;
   const hosts = propHosts ?? storeHosts;
   const recentLogs = propRecentLogs ?? storeRecentLogs;
-  const { t, s } = useTranslation();
+  const translation = useTranslation();
+  const { t, s } = translation;
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
   const togglePrivacyMode = usePrivacyStore((state) => state.togglePrivacyMode);
   const isDark = useIsDarkTheme();
 
   const [tickerCollapsed, setTickerCollapsed] = useState(false);
-  const [operatingHost, setOperatingHost] = useState<string | null>(null);
-  const hostOperationInFlight = useRef(false);
-  const [refreshingHost, setRefreshingHost] = useState<string | null>(null);
-  const refreshingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showDiscoveryDialog, setShowDiscoveryDialog] = useState(false);
   const [showComposerCdpDialog, setShowComposerCdpDialog] = useState(false);
   const contentRef = useRef<HTMLDivElement | null>(null);
-  const [customPathDialogState, setCustomPathDialogState] = useState<{
-    key: HostKey;
-    title: string;
-    path: string;
-    detectedPath?: string;
-  } | null>(null);
-
   // 端口口径统一走 resolveGatewayPort：真实监听端口 > 配置端口 > Go 版默认端口
   const port = resolveGatewayPort(summary?.proxy_port, config?.go_proxy_port);
-
-  // 宿主映射表
-  const hostMap = useMemo(() => {
-    const map: Record<string, HostDetailedStatus | undefined> = {};
-    hosts.forEach((h) => {
-      if (h.type === "app" || h.type === "standalone_app") map["app"] = h;
-      else if (h.type === "extension" || h.type === "vscode") map["extension"] = h;
-      else if (h.type === "cli") map["cli"] = h;
-      else if (h.type === "ide") map["ide"] = h;
-    });
-    return map;
-  }, [hosts]);
-
-  // 挂载及切入概览页时即时同步宿主探测状态，并在卸载时清理微延时定时器
-  useEffect(() => {
-    if (!useOverviewStore.getState().hostsLoaded) {
-      useOverviewStore.getState().fetchHosts().catch(() => {});
-    }
-    return () => {
-      if (refreshingTimerRef.current !== null) {
-        clearTimeout(refreshingTimerRef.current);
-        refreshingTimerRef.current = null;
-      }
-    };
-  }, []);
-
-  // 当存在尚未安装的宿主时，设置 8 秒温和后台探测轮询，一旦全部安装完成立即自动停止
-  const hasUninstalledHosts = useMemo(() => {
-    return (
-      !hostMap['app']?.is_installed ||
-      !hostMap['extension']?.is_installed ||
-      !hostMap['cli']?.is_installed ||
-      !hostMap['ide']?.is_installed
-    );
-  }, [hostMap]);
-
-  useEffect(() => {
-    if (!hasUninstalledHosts) return;
-    const timer = setInterval(() => {
-      useOverviewStore.getState().fetchHosts(true).catch(() => {});
-    }, 8000);
-    return () => clearInterval(timer);
-  }, [hasUninstalledHosts]);
-
-  // 提取系统残留外部端点
-  const externalEndpoints = useMemo(() => {
-    const list: string[] = [];
-    hosts.forEach((h) => {
-      if (h.external_endpoint && !list.includes(h.external_endpoint)) {
-        list.push(h.external_endpoint);
-      }
-    });
-    return list;
-  }, [hosts]);
-
-  const handleToggleProxy = async (hostKey: HostKey, currentActive: boolean) => {
-    if (hostOperationInFlight.current) return;
-    hostOperationInFlight.current = true;
-    setOperatingHost(hostKey);
-    const targetEnabled = !currentActive;
-    try {
-      await useOverviewStore.getState().toggleHostProxy(hostKey, targetEnabled);
-      if (targetEnabled) {
-        notify.success(t('overviewProxyTakeoverSuccess', { host: getHostMetaTitle(hostKey) }));
-      } else {
-        notify.success(t('overviewProxyDirectSuccess', { host: getHostMetaTitle(hostKey) }));
-      }
-    } catch (err: any) {
-      notify.error(t('overviewProxyToggleFailed', { error: err?.message || s.commonUnknownError || "未知错误" }));
-    } finally {
-      hostOperationInFlight.current = false;
-      setOperatingHost(null);
-    }
-  };
-
-  const executeControlHost = async (hostKey: HostKey, action: string) => {
-    if (hostOperationInFlight.current) return;
-    hostOperationInFlight.current = true;
-    setOperatingHost(hostKey);
-    const hostTitle = getHostMetaTitle(hostKey);
-    try {
-      const res = await StudioApi.controlHostProcess(hostKey, action);
-      if (res?.success) {
-        const template =
-          action === "restart"
-            ? s.hostRestartSuccess
-            : action === "terminate" || action === "stop"
-              ? s.hostStopSuccess
-              : s.hostLaunchSuccess;
-        notify.success(template.replace("$hostName", hostTitle));
-      } else if (res) {
-        notify.error(
-          s.hostActionFailed
-            .replace("$host", hostTitle)
-            .replace("$error", res.message || s.commonUnknownError)
-        );
-      }
-      await useOverviewStore.getState().fetchHosts();
-    } catch (err: any) {
-      notify.error(
-        s.hostActionFailed
-          .replace("$host", hostTitle)
-          .replace("$error", err?.message || s.commonUnknownError)
-      );
-    } finally {
-      hostOperationInFlight.current = false;
-      setOperatingHost(null);
-    }
-  };
-
-  // 高危操作二次确认防护
-  const handleControlHost = (hostKey: HostKey, action: string) => {
-    if (hostOperationInFlight.current) return;
-    const hostTitle = getHostMetaTitle(hostKey);
-
-    if (action === "terminate" || action === "stop") {
-      notify.confirm({
-        title: (s.hostKillConfirmTitle || "确认终止 $hostName 进程").replace(
-          "$hostName",
-          hostTitle
-        ),
-        message: (
-          s.hostKillConfirmMessage ||
-          "确定要强制终止 $hostName 进程吗？未保存的工作可能会丢失。是否继续？"
-        ).replace("$hostName", hostTitle),
-        confirmLabel: s.hostKill || "强制关闭",
-        cancelLabel: s.commonCancel || "取消",
-        isDestructive: true,
-        onConfirm: () => executeControlHost(hostKey, action),
-      });
-      return;
-    }
-
-    if (action === "restart") {
-      notify.confirm({
-        title: (s.hostRestartConfirmTitle || "确认重启 $hostName").replace(
-          "$hostName",
-          hostTitle
-        ),
-        message: (
-          s.hostRestartConfirmMessage ||
-          "确定要重启 $hostName 吗？将关闭当前实例并重新打开。是否继续？"
-        ).replace("$hostName", hostTitle),
-        confirmLabel: s.hostRestart || "重启",
-        cancelLabel: s.commonCancel || "取消",
-        isDestructive: false,
-        onConfirm: () => executeControlHost(hostKey, action),
-      });
-      return;
-    }
-
-    executeControlHost(hostKey, action);
-  };
-
+  const { hostMap, externalEndpoints, refreshingHost, handleRefreshHost } = useHostDetection(hosts, onRefresh, s);
+  const { operatingHost, handleToggleProxy, handleControlHost } = useHostOperations(translation);
+  const { configurePath, dialog } = useHostPathDialog(config, hostMap, onRefresh, t);
   const handleMigrateEnvironment = async () => {
     try {
       await StudioApi.migrateSharedHostEnvironment();
@@ -242,83 +165,15 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
     }
   };
 
-  const handleRefreshHost = async (hostKey: HostKey) => {
-    setRefreshingHost(hostKey);
-    try {
-      const error = await useOverviewStore.getState().fetchHosts(true);
-      if (error !== null) {
-        notify.error(s.hostStatusCheckFailed.replace('$error', () => error));
-      } else {
-        await useOverviewStore.getState().checkHostVersions(true);
-        onRefresh();
-      }
-    } catch (error) {
-      notify.error(s.hostStatusCheckFailed.replace('$error', () =>
-        error instanceof Error ? error.message : String(error)));
-    } finally {
-      if (refreshingTimerRef.current !== null) {
-        clearTimeout(refreshingTimerRef.current);
-      }
-      refreshingTimerRef.current = setTimeout(() => {
-        refreshingTimerRef.current = null;
-        setRefreshingHost(null);
-      }, 600);
-    }
-  };
-
   const handleCopyAddress = () => {
     navigator.clipboard.writeText(`http://127.0.0.1:${port}`);
     notify.success(t('overviewProxyAddressCopied'));
   };
 
-  const getHostMetaTitle = (key: HostKey) => {
-    switch (key) {
-      case "app":
-        return "Antigravity App";
-      case "extension":
-        return "Antigravity for VS Code";
-      case "cli":
-        return "Antigravity CLI";
-      case "ide":
-        return "Antigravity IDE";
-    }
-  };
-
   return (
     <div className="flex flex-col h-full overflow-hidden bg-transparent text-[var(--md-sys-color-on-background)] select-none">
       {/* 顶部固定 Header 区域: 页面标题 (完全固定在顶部，不参与上下滚动，1:1 对齐 CMP OverviewScreen.kt) */}
-      <div
-        className="shrink-0 px-8 pt-7 pb-3 z-20 cursor-default select-none app-region-drag"
-        data-app-region="drag"
-        style={dragRegionStyle}
-      >
-        <div className="flex items-center justify-between min-h-[36px]">
-          <h1 className="text-2xl font-bold text-[var(--studio-text-accent)] tracking-tight select-none">{s.navOverview}</h1>
-          <div
-            className="flex items-center gap-2 app-region-no-drag"
-            data-app-region="no-drag"
-            style={noDragStyle}
-          >
-            <HostComposerCdpHeaderControl
-              onOpenDialog={() => setShowComposerCdpDialog(true)}
-            />
-            <button
-              type="button"
-              style={noDragStyle}
-              onClick={togglePrivacyMode}
-              className={`text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 ${
-                isPrivacyMode
-                  ? 'bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] border-[var(--studio-badge-active-border)] shadow-2xs'
-                  : 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] border-[var(--md-sys-color-outline-variant)]'
-              }`}
-              title={isPrivacyMode ? (s.privacyModeTooltipOn || '退出隐私模式（显示完整项目、会话与账号）') : (s.privacyModeTooltipOff || '开启隐私脱敏模式（脱敏项目、会话与账号，方便截图分享）')}
-            >
-              {isPrivacyMode ? <EyeOff size={14} className="text-[var(--studio-badge-active-fg)]" /> : <Eye size={14} />}
-              <span>{isPrivacyMode ? (s.privacyModeOn || '隐私模式已开') : (s.privacyModeOff || '隐私模式')}</span>
-            </button>
-          </div>
-        </div>
-      </div>
+      <OverviewHeader s={s} isPrivacyMode={isPrivacyMode} togglePrivacyMode={togglePrivacyMode} onOpen={() => setShowComposerCdpDialog(true)} />
 
       {/* 主体内容滚动容器 */}
       <div ref={contentRef} className="flex-1 min-h-0 overflow-y-auto px-8 pb-12 space-y-6">
@@ -341,17 +196,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
           onToggleProxy={handleToggleProxy}
           onControlHost={handleControlHost}
           onRefreshHost={handleRefreshHost}
-          onConfigurePath={(k) => {
-            const currentCustomPath =
-              (config?.custom_host_paths as any)?.[k] || hostMap[k]?.custom_path || "";
-            const detectedPath = hostMap[k]?.install_path || "";
-            setCustomPathDialogState({
-              key: k,
-              title: getHostMetaTitle(k),
-              path: currentCustomPath,
-              detectedPath,
-            });
-          }}
+          onConfigurePath={configurePath}
         />
 
         {/* 外部环境变量冲突预警条 (1:1 对齐 CMP ExternalEnvironmentNoticeBanner) */}
@@ -378,43 +223,12 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
         <HostDiscoveryDialog
           hosts={hosts}
           onDismiss={() => setShowDiscoveryDialog(false)}
-          onConfigurePath={(k, title) => {
-            const currentCustomPath =
-              (config?.custom_host_paths as any)?.[k] || hostMap[k]?.custom_path || "";
-            const detectedPath = hostMap[k]?.install_path || "";
-            setCustomPathDialogState({
-              key: k,
-              title: title,
-              path: currentCustomPath,
-              detectedPath,
-            });
-          }}
+          onConfigurePath={configurePath}
         />
       )}
 
       {/* 自定义宿主安装路径对话框 */}
-      {customPathDialogState && (
-        <CustomHostPathDialog
-          hostKey={customPathDialogState.key}
-          hostTitle={customPathDialogState.title}
-          initialPath={customPathDialogState.path}
-          detectedPath={customPathDialogState.detectedPath}
-          onSave={async (newPath) => {
-            const currentPaths = { ...(config?.custom_host_paths || {}) };
-            if (newPath) {
-              currentPaths[customPathDialogState.key] = newPath;
-            } else {
-              delete currentPaths[customPathDialogState.key];
-            }
-            if (config) {
-              await StudioApi.saveConfig({ ...config, custom_host_paths: currentPaths });
-              notify.success(t('overviewHostPathUpdated'));
-              onRefresh();
-            }
-          }}
-          onDismiss={() => setCustomPathDialogState(null)}
-        />
-      )}
+      {dialog}
     </div>
   );
 };
