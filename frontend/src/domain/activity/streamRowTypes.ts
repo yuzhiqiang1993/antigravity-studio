@@ -1,0 +1,94 @@
+import type { ContextBreakdown } from '../../types/ipc';
+import { resolveModelContextProfile } from '../model/contextWindow';
+import { type ActivityEndpointVisualCategory } from './endpointClassifier';
+
+export interface ActivityStreamLabels {
+  statusFailed?: string;
+  pending?: string;
+  cancelled?: string;
+  relay?: string;
+  sticky?: string;
+  roundRobin?: string;
+  resetFirst?: string;
+  modelDispatch?: string;
+  thirdPartyService?: string;
+  subagent?: string;
+  subagentTitle?: string;
+  upstreamModelTooltip?: string;
+  officialAccount?: string;
+  colTime?: string;
+  colAction?: string;
+  colSession?: string;
+  colModel?: string;
+  colAccount?: string;
+  colTtft?: string;
+  colDuration?: string;
+  colRate?: string;
+  colContext?: string;
+}
+
+export interface ActivityStreamRowItem {
+  id: string;
+  statusCode: number;
+  statusTone: 'pending' | 'success' | 'warning' | 'error' | 'cancelled' | 'neutral';
+  statusText: string;
+  mainTime: string;
+  millisPart?: string;
+  dateTimeTitle?: string;
+
+  phaseLabel: string;
+  visualCategory: ActivityEndpointVisualCategory;
+  actionTarget?: string | null;
+  retryCount: number;
+  sessionStep?: number | null;
+  checkpointIndex?: number | null;
+  isCompressionTask?: boolean;
+  isSubagent?: boolean;
+  parentSessionId?: string;
+  subagentTask?: string;
+
+  sessionId?: string;
+  sessionTitle?: string;
+  workspaceName?: string;
+  workspacePath?: string;
+  isPrivacyMode?: boolean;
+
+  displayModel: string;
+  upstreamModel?: string;
+  modelTooltip?: string;
+
+  clientKind: string;
+  clientLabel: string;
+  isOfficial: boolean;
+  routingStrategy?: string | null;
+  strategyLabel?: string | null;
+  isRelayed?: boolean;
+  hostAccount?: string | null;
+  routedAccount?: string | null;
+  providerName?: string | null;
+  accountTooltip?: string;
+  routingReason?: string | null;
+  routingReasonTitle?: string;
+
+  durationMs: number;
+  firstTokenMs?: number | null;
+
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  cacheReadTokens?: number | null;
+  totalTokens?: number | null;
+  cacheHitPct?: number | null;
+  compressionSummary?: string | null;
+  compressionTooltip?: string | null;
+  tokenTooltip?: string;
+
+  contextTokens?: number | null;
+  contextLimitProfile?: ReturnType<typeof resolveModelContextProfile>;
+  contextBreakdown?: ContextBreakdown | null;
+
+  tokensPerSecond?: number | null;
+  costLabel?: string | null;
+  costTooltip?: string;
+
+  errorMessage?: string | null;
+}

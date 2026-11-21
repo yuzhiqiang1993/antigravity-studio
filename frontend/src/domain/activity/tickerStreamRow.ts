@@ -1,0 +1,236 @@
+import type { ActivityLog, AppConfig } from '../../types';
+import type { OfficialCatalogSnapshot } from '../../types/ipc';
+import type { TickerAttribution } from '../topology/tickerAttribution';
+import { resolveModelContextProfile } from '../model/contextWindow';
+import { readableModelName } from '../../utils/modelDisplayName';
+import { classifyClientSource } from './clientClassifier';
+import { displayActivityEmail } from './displayPrivacy';
+import { parseCompressionState, resolveEndpointPhaseLabel, resolveEndpointVisualCategory } from './endpointClassifier';
+import { FLOW_PHASE_LABELS, resolveLiveSessionActionLabel } from '../../utils/actionLabels.ts';
+import { activityCompressionMetrics, activityCost, activityTimeParts } from './activityRow';
+import { type ActivityStreamRowItem, type ActivityStreamLabels } from './streamRowTypes';
+import { extractActionTarget } from './streamRowActionTarget';
+import { resolveRowSessionFields } from './streamRowSession';
+
+/** 精简调度理由摘要（去除重复的账号尾缀） */
+function extractConciseDispatchReason(
+  reason: string,
+  isPending: boolean,
+  statusTone: 'pending' | 'success' | 'error' | 'neutral',
+): string {
+  const trimmed = reason.trim();
+  if (!trimmed || isPending) return '';
+  let text = trimmed
+    .replace(/\s*·\s*(?:账号未记录|服务商未记录|Account unconfirmed|Serving account not recorded|Provider not recorded)$/i, '')
+    .replace(/\s*·\s*(?:账号|服务商|Account|Provider)\s+.+$/i, '')
+    .trim();
+  if (statusTone === 'error' || statusTone === 'neutral') {
+    return text;
+  }
+  text = text
+    .replace(/^Assigned to\s+\S+\s+by\s+/i, '')
+    .replace(/[，,]\s*分配给\s+.+$/i, '')
+    .replace(/\s*分配给\s+.+$/i, '')
+    .replace(/[：:]\s*.+$/, '')
+    .trim();
+  if (!text || /^(?:由账号|Serving account)/i.test(text) || /^Assigned to\s+/i.test(text)) {
+    return '';
+  }
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+interface TickerRowParams {
+  dispatch: TickerAttribution;
+  rawLog?: ActivityLog;
+  en: boolean;
+  isPrivacyMode?: boolean;
+  modelConfig: AppConfig | null;
+  officialCatalog: OfficialCatalogSnapshot | null;
+  sessionTitleMap?: Map<string, string>;
+  sessionWorkspaceMap?: Map<string, { name: string; path?: string }>;
+  labels?: ActivityStreamLabels;
+}
+
+function resolveTickerStatus({ dispatch, rawLog, en, labels }: TickerRowParams) {
+  const statusCode = rawLog?.status_code ?? 0;
+  const statusTone: ActivityStreamRowItem['statusTone'] = dispatch.isPending
+    ? 'pending'
+    : dispatch.statusTone === 'error'
+      ? 'error'
+      : dispatch.statusTone === 'neutral'
+        ? 'neutral'
+        : 'success';
+  const statusText = dispatch.isPending
+    ? (labels?.pending || (en ? 'Pending' : '请求中'))
+    : dispatch.statusTone === 'error'
+      ? (statusCode > 0 ? String(statusCode) : 'Err')
+      : String(statusCode > 0 ? statusCode : 200);
+
+  const timeParts = rawLog?.timestamp ? activityTimeParts(rawLog.timestamp, false) : null;
+  const mainTime = timeParts ? timeParts.time : dispatch.timeStr;
+  const millisPart = timeParts?.millis || '';
+
+  const syntheticToolLog = !rawLog && dispatch.toolCallName
+    ? { path: '/v1/generateContent', tool_call_name: dispatch.toolCallName }
+    : null;
+  const rawAuxState = rawLog ? parseCompressionState(rawLog.compression_state) : 'none';
+  const rawAuxKind = rawAuxState !== 'none' && rawAuxState !== 'compressed' ? rawAuxState : undefined;
+  let isSecondReview = false;
+  if (rawAuxKind === 'agent_monitoring' && rawLog?.extra_metadata_json) {
+    try {
+      isSecondReview = JSON.parse(rawLog.extra_metadata_json)?.is_second_review === true;
+    } catch {
+      // ignore invalid metadata
+    }
+  }
+  const phaseLabel = dispatch.isPending
+    ? resolveLiveSessionActionLabel({
+        phase: dispatch.phase,
+        actionKind: rawAuxKind ?? dispatch.actionKind,
+        toolCallName: dispatch.toolCallName || rawLog?.tool_call_name,
+        actionLabel: dispatch.actionLabel,
+        isSecondReview,
+      }, en)
+    : rawLog
+      ? resolveEndpointPhaseLabel(rawLog, en)
+      : syntheticToolLog || dispatch.actionKind
+        ? resolveLiveSessionActionLabel({
+            phase: 'COMPLETED',
+            actionKind: dispatch.actionKind,
+            toolCallName: dispatch.toolCallName,
+            actionLabel: dispatch.actionLabel,
+          }, en)
+        : (en ? FLOW_PHASE_LABELS.COMPLETED.en : FLOW_PHASE_LABELS.COMPLETED.zh);
+  const visualCategory: ActivityStreamRowItem['visualCategory'] = rawLog
+    ? resolveEndpointVisualCategory(rawLog)
+    : syntheticToolLog
+      ? resolveEndpointVisualCategory(syntheticToolLog)
+      : 'ai_chat';
+  return { statusCode, statusTone, statusText, mainTime, millisPart, phaseLabel, visualCategory };
+}
+
+function resolveTickerRoute({ dispatch, rawLog, en, labels, isPrivacyMode = false }: TickerRowParams) {
+  const clientInfo = classifyClientSource(rawLog?.client_source ?? dispatch.source);
+  const strategyDisplay = dispatch.official
+    ? dispatch.strategyLabel
+    : (labels?.thirdPartyService || (en ? 'Third-party' : '第三方服务'));
+
+  const hostDisplay = dispatch.hostAccount ? displayActivityEmail(dispatch.hostAccount, isPrivacyMode, '') : null;
+  const routedDisplay = dispatch.account ? displayActivityEmail(dispatch.account, isPrivacyMode, '') : null;
+  const accountDisplay = dispatch.official ? routedDisplay : (dispatch.provider || '--');
+  const hasDifferentHost = Boolean(
+    dispatch.official && dispatch.hostAccount && dispatch.account && dispatch.hostAccount !== dispatch.account,
+  );
+  const accountTooltip = hasDifferentHost
+    ? [
+        en ? '【Relayed Dispatch】' : '【代跑调度】',
+        hostDisplay && `${en ? 'Host Account' : '宿主账号'}: ${hostDisplay}`,
+        `${en ? 'Serving Account' : '承接账号'}: ${accountDisplay}`,
+        dispatch.strategyLabel && `${en ? 'Strategy' : '调度策略'}: ${dispatch.strategyLabel}`,
+        dispatch.reason && `${en ? 'Reason' : '选号原因'}: ${dispatch.reason}`,
+      ].filter(Boolean).join('\n')
+    : [
+        `${en ? 'Serving Account' : '承接账号'}: ${accountDisplay}`,
+        dispatch.strategyLabel && `${en ? 'Strategy' : '调度策略'}: ${dispatch.strategyLabel}`,
+        dispatch.reason && dispatch.reason !== dispatch.strategyLabel && `${en ? 'Reason' : '选号原因'}: ${dispatch.reason}`,
+      ].filter(Boolean).join('\n');
+
+  const conciseReason = extractConciseDispatchReason(dispatch.reason, dispatch.isPending, dispatch.statusTone);
+  return {
+    clientKind: clientInfo.kind,
+    clientLabel: dispatch.source,
+    isOfficial: dispatch.official,
+    routingStrategy: rawLog?.routing_strategy,
+    strategyLabel: strategyDisplay,
+    isRelayed: hasDifferentHost,
+    hostAccount: dispatch.official ? hostDisplay : null,
+    routedAccount: dispatch.official ? routedDisplay : null,
+    providerName: dispatch.official ? null : (dispatch.provider || '--'),
+    accountTooltip,
+    routingReason: conciseReason || undefined,
+    routingReasonTitle: dispatch.reason || undefined,
+  };
+}
+
+function resolveTickerMetrics({ dispatch, rawLog, en, modelConfig, officialCatalog }: TickerRowParams, upstreamModel: string) {
+  const compressionMetrics = rawLog ? activityCompressionMetrics(rawLog, en) : null;
+  const cost = rawLog ? activityCost(rawLog, en) : null;
+
+  const tokenTooltip = [
+    dispatch.inputTokens != null && dispatch.inputTokens > 0
+      ? `${en ? 'Input (uncached)' : '输入 (未缓存)'}: ${dispatch.inputTokens.toLocaleString()}`
+      : null,
+    dispatch.cacheReadTokens != null && dispatch.cacheReadTokens > 0
+      ? `${en ? 'Cache read' : '缓存读取'}: ${dispatch.cacheReadTokens.toLocaleString()}`
+      : null,
+    dispatch.cacheWriteTokens != null && dispatch.cacheWriteTokens > 0
+      ? `${en ? 'Cache write' : '缓存写入'}: ${dispatch.cacheWriteTokens.toLocaleString()}`
+      : null,
+    dispatch.outputTokens != null && dispatch.outputTokens > 0
+      ? `${en ? 'Output' : '输出'}: ${dispatch.outputTokens.toLocaleString()}`
+      : null,
+  ].filter(Boolean).join('\n');
+
+  return {
+    durationMs: dispatch.durationMs,
+    firstTokenMs: dispatch.firstTokenMs,
+
+    inputTokens: dispatch.inputTokens,
+    outputTokens: dispatch.outputTokens,
+    cacheReadTokens: dispatch.cacheReadTokens,
+    totalTokens: dispatch.totalTokens,
+    cacheHitPct: dispatch.cacheHitPercent,
+    compressionSummary: compressionMetrics?.summaryLabel || null,
+    compressionTooltip: compressionMetrics?.tooltip || null,
+    tokenTooltip: tokenTooltip || undefined,
+
+    contextTokens: dispatch.contextTokens,
+    contextLimitProfile: dispatch.contextTokens != null && dispatch.contextTokens > 0
+      ? resolveModelContextProfile(
+          [upstreamModel, dispatch.runtimeModel, dispatch.requestedModel, rawLog?.model_id],
+          modelConfig,
+          officialCatalog,
+        )
+      : undefined,
+    contextBreakdown: dispatch.contextBreakdown,
+
+    tokensPerSecond: dispatch.tokensPerSecond,
+    costLabel: cost?.label || null,
+    costTooltip: cost?.tooltip,
+  };
+}
+
+export function buildStreamRowFromTickerDispatch(params: TickerRowParams): ActivityStreamRowItem {
+  const { dispatch, rawLog, en, modelConfig } = params;
+  const modelDisplay = readableModelName(
+    dispatch.requestedModel || dispatch.runtimeModel,
+    dispatch.official && dispatch.requestedModel ? dispatch.requestedModel : dispatch.displayModel,
+    modelConfig,
+  );
+  const upstreamModel = (dispatch.responseModel || dispatch.upstreamModel || '').replace(/^models\//i, '').trim();
+  const modelTooltip = [
+    `${en ? 'Requested model' : '请求模型'}: ${dispatch.requestedModel || modelDisplay}`,
+    dispatch.runtimeModel && `${en ? 'Configured mapping' : '配置映射'}: ${dispatch.runtimeModel}`,
+    dispatch.upstreamModel && `${en ? 'Sent upstream' : '实际发往'}: ${dispatch.upstreamModel}`,
+    dispatch.responseModel && `${en ? 'Reported upstream' : '实际响应'}: ${dispatch.responseModel}`,
+  ].filter(Boolean).join('\n');
+
+  return {
+    id: dispatch.id,
+    ...resolveTickerStatus(params),
+    actionTarget: extractActionTarget(rawLog) || dispatch.actionTarget || null,
+    retryCount: rawLog?.retry_count || 0,
+    checkpointIndex: rawLog?.checkpoint_index,
+    isCompressionTask: (rawLog?.compression_state || '').trim().toLowerCase() === 'compression_task',
+    isSubagent: dispatch.isSubagent,
+    ...resolveRowSessionFields({ ...params, log: rawLog, live: dispatch }),
+
+    displayModel: modelDisplay,
+    upstreamModel: upstreamModel || undefined,
+    modelTooltip,
+    ...resolveTickerRoute(params),
+    ...resolveTickerMetrics(params, upstreamModel),
+
+    errorMessage: rawLog?.error_message,
+  };
+}

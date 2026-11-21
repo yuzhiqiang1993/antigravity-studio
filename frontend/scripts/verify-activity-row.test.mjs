@@ -484,8 +484,7 @@ test('activityCacheHitPercent computes prompt cache ratio correctly', () => {
   assert.equal(activityCacheHitPercent({ input_tokens: 0, cache_read_tokens: null }), null);
 });
 
-test('in-flight activity rows and ticker dispatches keep unified real-time action labels', () => {
-  const baseDispatch = {
+const baseDispatch = {
     id: 'req-1',
     timestamp: 1000,
     isPending: true,
@@ -519,8 +518,35 @@ test('in-flight activity rows and ticker dispatches keep unified real-time actio
     timeStr: '10:00:00',
     phase: 'STREAMING_BACK',
     actionKind: 'thinking',
-  };
+};
 
+test('child session rows in both sources inherit the parent workspace without exposing its path in privacy mode', () => {
+  const rawLog = log({ id: baseDispatch.id, session_id: 'parent::child', session_title: 'Sensitive session' });
+  const workspace = { name: 'private-project', path: '/private/project' };
+  for (const isPrivacyMode of [false, true]) {
+    const options = {
+      isPrivacyMode, en: true, modelConfig: null, officialCatalog: null,
+      sessionWorkspaceMap: new Map([['parent', workspace]]),
+    };
+    const rows = [
+      buildStreamRowFromActivityLog({ ...options, log: rawLog }),
+      buildStreamRowFromTickerDispatch({ ...options, rawLog, dispatch: baseDispatch }),
+    ];
+    for (const row of rows) {
+      assert.equal(row.parentSessionId, 'parent');
+      assert.equal(row.workspacePath, isPrivacyMode ? undefined : workspace.path);
+      if (isPrivacyMode) {
+        assert.match(row.workspaceName, /\*\*\*/);
+        assert.match(row.sessionTitle, /\*\*\*/);
+      } else {
+        assert.equal(row.workspaceName, workspace.name);
+        assert.equal(row.sessionTitle, rawLog.session_title);
+      }
+    }
+  }
+});
+
+test('in-flight activity rows and ticker dispatches keep unified real-time action labels', () => {
   assert.equal(
     buildStreamRowFromTickerDispatch({
       dispatch: baseDispatch,

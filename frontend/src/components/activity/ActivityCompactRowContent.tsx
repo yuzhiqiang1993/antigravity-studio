@@ -36,6 +36,60 @@ export interface ActivityCompactRowContentProps {
   renderSessionTitleNode: (showClientPrefix: boolean) => React.ReactNode;
 }
 
+function CompactRouteValue({ tooltip, tone, maxWidth = 480, children }: {
+  tooltip: string;
+  tone: string;
+  maxWidth?: number;
+  children: React.ReactNode;
+}) {
+  if (!children) return <span className="font-mono text-[13px] text-[var(--studio-text-muted)]">—</span>;
+  return (
+    <StudioTooltip position="above" maxWidth={maxWidth} className="min-w-0 shrink overflow-hidden" text={tooltip}>
+      <span className={`truncate font-mono text-[13px] font-semibold ${tone}`}>{children}</span>
+    </StudioTooltip>
+  );
+}
+
+function CompactMetrics({ item, meta, tooltip }: {
+  item: ActivityStreamRowItem;
+  meta: ActivityRowVisualMeta;
+  tooltip: string;
+}) {
+  return (
+    <>
+      {/* 首字耗时 */}
+      <StudioTooltip position="above" maxWidth={460} className="flex justify-end" text={tooltip}>
+        <span className={`font-mono text-[13px] font-semibold tabular-nums whitespace-nowrap ${meta.firstTone}`}>
+          {meta.hasFirstToken ? compactDuration(meta.firstTokenMs!) : '—'}
+        </span>
+      </StudioTooltip>
+
+      {/* 会话耗时 */}
+      <StudioTooltip position="above" maxWidth={460} className="flex justify-end" text={tooltip}>
+        <span className={`font-mono text-[13px] font-semibold tabular-nums whitespace-nowrap ${meta.durationTone}`}>
+          {compactDuration(item.durationMs)}
+        </span>
+      </StudioTooltip>
+
+      {/* 输出速率 */}
+      <StudioTooltip position="above" maxWidth={460} className="flex justify-end" text={tooltip}>
+        {meta.hasTps ? (
+          <span className="font-mono text-[13px] font-semibold tabular-nums whitespace-nowrap text-[var(--studio-text-primary)]">
+            {Math.round(item.tokensPerSecond!)}
+            <span className="text-[11.5px] font-medium text-[var(--studio-text-tertiary)] ml-0.5">t/s</span>
+          </span>
+        ) : (
+          <span className="font-mono text-[13px] text-[var(--studio-text-muted)]">—</span>
+        )}
+      </StudioTooltip>
+
+      <div className="flex items-center justify-end shrink-0">
+        <ActivityContextCell item={item} />
+      </div>
+    </>
+  );
+}
+
 export const ActivityCompactRowContent: React.FC<ActivityCompactRowContentProps> = ({
   item,
   meta,
@@ -71,24 +125,15 @@ export const ActivityCompactRowContent: React.FC<ActivityCompactRowContentProps>
     sessionOrderClass,
   } = resolveCompactGridLayout(isClustered, effectiveHasDate, compactActionTier);
 
-  const compactModelNode = meta.activeModel ? (
-    <StudioTooltip position="above" maxWidth={480} className="min-w-0 shrink overflow-hidden" text={modelTooltipText}>
-      <span className="truncate font-mono text-[13px] font-semibold text-[var(--studio-text-accent)]">
-        {highlight(meta.activeModel)}
-      </span>
-    </StudioTooltip>
-  ) : (
-    <span className="font-mono text-[13px] text-[var(--studio-text-muted)]">—</span>
+  const compactModelNode = (
+    <CompactRouteValue tooltip={modelTooltipText} tone="text-[var(--studio-text-accent)]">
+      {meta.activeModel ? highlight(meta.activeModel) : null}
+    </CompactRouteValue>
   );
-
-  const compactAccountNode = meta.accountLabel ? (
-    <StudioTooltip position="above" maxWidth={520} className="min-w-0 shrink overflow-hidden" text={accountTooltipText}>
-      <span className="truncate font-mono text-[13px] font-semibold text-[var(--studio-status-success)]">
-        {meta.accountLabel}
-      </span>
-    </StudioTooltip>
-  ) : (
-    <span className="font-mono text-[13px] text-[var(--studio-text-muted)]">—</span>
+  const compactAccountNode = (
+    <CompactRouteValue tooltip={accountTooltipText} tone="text-[var(--studio-status-success)]" maxWidth={520}>
+      {meta.accountLabel}
+    </CompactRouteValue>
   );
 
   return (
@@ -136,35 +181,7 @@ export const ActivityCompactRowContent: React.FC<ActivityCompactRowContentProps>
           {compactAccountNode}
         </div>
 
-        {/* 首字耗时 */}
-        <StudioTooltip position="above" maxWidth={460} className="flex justify-end" text={metricsTooltipText}>
-          <span className={`font-mono text-[13px] font-semibold tabular-nums whitespace-nowrap ${meta.firstTone}`}>
-            {meta.hasFirstToken ? compactDuration(meta.firstTokenMs!) : '—'}
-          </span>
-        </StudioTooltip>
-
-        {/* 会话耗时 */}
-        <StudioTooltip position="above" maxWidth={460} className="flex justify-end" text={metricsTooltipText}>
-          <span className={`font-mono text-[13px] font-semibold tabular-nums whitespace-nowrap ${meta.durationTone}`}>
-            {compactDuration(item.durationMs)}
-          </span>
-        </StudioTooltip>
-
-        {/* 输出速率 */}
-        <StudioTooltip position="above" maxWidth={460} className="flex justify-end" text={metricsTooltipText}>
-          {meta.hasTps ? (
-            <span className="font-mono text-[13px] font-semibold tabular-nums whitespace-nowrap text-[var(--studio-text-primary)]">
-              {Math.round(item.tokensPerSecond!)}
-              <span className="text-[11.5px] font-medium text-[var(--studio-text-tertiary)] ml-0.5">t/s</span>
-            </span>
-          ) : (
-            <span className="font-mono text-[13px] text-[var(--studio-text-muted)]">—</span>
-          )}
-        </StudioTooltip>
-
-        <div className="flex items-center justify-end shrink-0">
-          <ActivityContextCell item={item} />
-        </div>
+        <CompactMetrics item={item} meta={meta} tooltip={metricsTooltipText} />
       </div>
 
       <div
